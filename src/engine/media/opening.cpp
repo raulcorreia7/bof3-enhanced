@@ -14,8 +14,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::media
+namespace platform::media
 {
+using namespace runtime;
+
 namespace
 {
 struct Candidate
@@ -53,12 +55,12 @@ bool TryOpening(const IAssetSource& assets, const Candidate& stream, std::uint64
     std::memcpy(bytes.data(), raw->data(), raw->size());
     const bool automatic = tier == OpeningTier::Auto;
     const auto exact = automatic ? stream.height : static_cast<int>(tier);
-    auto movie = frontend::media::OpenMovie(std::move(bytes), exact, automatic, limit, buffered);
+    auto movie = platform::media::OpenMovie(std::move(bytes), exact, automatic, limit, buffered);
     if (!movie)
     {
         return false;
     }
-    frontend::SetMovieSource(std::move(movie));
+    platform::SetMovieSource(std::move(movie));
     core::Log::Info("disc", "Mounted {} ({} bytes), original XA timing", stream.path, size);
     return true;
 }
@@ -71,7 +73,7 @@ void InstallOpening(const IAssetSource& assets, OpeningTier tier, bool buffered)
         return;
     }
     const bool automatic = tier == OpeningTier::Auto;
-    const int limit = automatic ? frontend::media::OpeningDisplayHeight() : static_cast<int>(tier);
+    const int limit = automatic ? platform::media::OpeningDisplayHeight() : static_cast<int>(tier);
     bool found = false;
     for (const auto& stream : kStreams)
     {

@@ -10,33 +10,32 @@ import sys
 from pathlib import Path
 
 REQUIRED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("machine", re.compile(r"machine::Machine::(Create|RunVBlank|RunGameTrampoline)\b")),
+    ("machine", re.compile(r"runtime::Machine::(Create|RunVBlank|RunGameTrampoline)\b")),
     ("game", re.compile(r"\bSYS_Main\b")),
-    ("spu", re.compile(r"psx::Spu::")),
+    ("spu", re.compile(r"psx::SPU::")),
 )
 
 SCRIPT_RUNTIME = ("script_runtime", re.compile(r"\b(?:Luau::|lua[A-Z]?_|luau_)"))
 
 CLASSIC_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     SCRIPT_RUNTIME,
-    ("enhanced_engine", re.compile(r"\bengine::")),
-    ("settings_table", re.compile(r"engine::(SettingsTable|ApplyVanillaSettings|ReadSettings)\b")),
+    ("settings_table", re.compile(r"runtime::(SettingsTable|ApplyVanillaSettings|ReadSettings)\b")),
     (
         "feature_registry",
         re.compile(
-            r"engine::(CFeatureRegistry|CHudFeature|CRewindFeature|CFastForwardFeature|"
+            r"runtime::(CFeatureRegistry|CHUDFeature|CRewindFeature|CFastForwardFeature|"
             r"CWidescreenFeature|CFastStoryFeature|CCrashBackupFeature|CCrashRecorderFeature|"
             r"CScreenshotFeature|CInputDisplayFeature)\b"
         ),
     ),
-    ("overlay_ui", re.compile(r"engine::(OverlayController|SessionObserver|CSDLInput)\b")),
+    ("overlay_ui", re.compile(r"runtime::(OverlayController|SessionObserver|CSDLInput)\b")),
     (
         "engine_cheats",
-        re.compile(r"engine::CCheats\b|\bCheat|\bApplyFastStory\b|\bApplyMessageSpeed\b"),
+        re.compile(r"runtime::CCheats\b|\bCheat|\bApplyFastStory\b|\bApplyMessageSpeed\b"),
     ),
-    ("sim", re.compile(r"\bSim|game::SimSetupAdapter\b")),
-    ("save_codec", re.compile(r"\bSaveSlotCodec\b|engine::(RunSaveCli|SetSaveSlotCodec)\b")),
-    ("ui_skin", re.compile(r"game::(UISkinProvider|BakeUISkin|BakeFirstEmiSkin)\b")),
+    ("sim", re.compile(r"\bSim|bof3::SimSetupAdapter\b")),
+    ("save_codec", re.compile(r"\bSaveSlotCodec\b|runtime::(RunSaveCli|SetSaveSlotCodec)\b")),
+    ("ui_skin", re.compile(r"bof3::(UISkinProvider|BakeUISkin|BakeFirstEmiSkin)\b")),
     ("ui2d", re.compile(r"\bui2d::")),
     ("imgui", re.compile(r"\b(ImGui|ImDrawList|ImFont)\b")),
     ("stb", re.compile(r"\b(stbtt_|stbrp_)")),
@@ -44,18 +43,18 @@ CLASSIC_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "post_filters",
         re.compile(
-            r"frontend::RegisterPostFilters\b|\b(RunFxaaPass|TryRunCrtPass|RunSmaaPass|"
+            r"platform::RegisterPostFilters\b|\b(RunFxaaPass|TryRunCrtPass|RunSmaaPass|"
             r"RunPreScalePostPasses|TryRunFsr1Pass)\b"
         ),
     ),
-    ("tex_upscale", re.compile(r"frontend::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
+    ("tex_upscale", re.compile(r"platform::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
     ("toml", re.compile(r"\btoml::")),
 )
 
 HEADLESS_FORBIDDEN_PATTERNS = (
     *CLASSIC_FORBIDDEN_PATTERNS,
     ("sdl", re.compile(r"\bSDL_")),
-    ("frontend", re.compile(r"\bfrontend::")),
+    ("frontend", re.compile(r"\bplatform::")),
 )
 
 NONE_FEATURES_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -66,28 +65,28 @@ NONE_FEATURES_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "engine_cheats",
-        re.compile(r"engine::(CCheats|TurboConfirm|ClampCheatMultiplier|NextCheatMultiplier)\b"),
+        re.compile(r"runtime::(CCheats|TurboConfirm|ClampCheatMultiplier|NextCheatMultiplier)\b"),
     ),
     (
         "rewind_codec",
-        re.compile(r"engine::CRewindFeature\b|core::(RewindBuffer|DeltaCodec)\b|\bLZ4_"),
+        re.compile(r"runtime::CRewindFeature\b|core::(RewindBuffer|DeltaCodec)\b|\bLZ4_"),
     ),
     (
         "post_filters",
         re.compile(
-            r"frontend::RegisterPostFilters\b|\b(RunFxaaPass|TryRunCrtPass|RunSmaaPass|"
+            r"platform::RegisterPostFilters\b|\b(RunFxaaPass|TryRunCrtPass|RunSmaaPass|"
             r"RunPreScalePostPasses|TryRunFsr1Pass)\b"
         ),
     ),
-    ("tex_upscale", re.compile(r"frontend::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
+    ("tex_upscale", re.compile(r"platform::(UpscaleTextureRgba|RegisterTextureUpscaler)\b")),
     (
         "crash_recorder",
-        re.compile(r"engine::(CCrashRecorderFeature|CCrashReporter|SymbolizeCrashBundle)\b"),
+        re.compile(r"runtime::(CCrashRecorderFeature|CCrashReporter|SymbolizeCrashBundle)\b"),
     ),
     (
         "feature_modules",
         re.compile(
-            r"engine::(CHudFeature|CFastForwardFeature|CInputDisplayFeature|CScreenshotFeature|"
+            r"runtime::(CHUDFeature|CFastForwardFeature|CInputDisplayFeature|CScreenshotFeature|"
             r"CWidescreenFeature|CVideoFiltersFeature|CTextureScaleFeature|CAudioFiltersFeature|"
             r"CCrashBackupFeature|CFastStoryFeature|CBattleFastForwardFeature|CLogoSkipFeature|"
             r"CAutoSaveAreaFeature)\b"

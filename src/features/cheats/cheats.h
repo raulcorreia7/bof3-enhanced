@@ -7,21 +7,21 @@
 #include <filesystem>
 #include <span>
 
-namespace engine
+namespace runtime
 {
 
-inline constexpr int kMinCheatMultiplier = machine::scaling::kMinCheatMultiplier;
-inline constexpr int kMaxCheatMultiplier = machine::scaling::kMaxCheatMultiplier;
-inline constexpr int kMaxFishMultiplier = machine::scaling::kMaxFishMultiplier;
-inline constexpr int kApCostPercentMin = machine::scaling::kApCostPercentMin;
-inline constexpr int kApCostPercentMax = machine::scaling::kApCostPercentMax;
-inline constexpr int kApCostPercentDefault = machine::scaling::kApCostPercentDefault;
-inline constexpr int kApCostPercentStep = machine::scaling::kApCostPercentStep;
-inline constexpr int kLevelingSpeedMinPercent = machine::scaling::kLevelingSpeedMinPercent;
-inline constexpr int kLevelingSpeedMaxPercent = machine::scaling::kLevelingSpeedMaxPercent;
-inline constexpr int kLevelingSpeedStepPercent = machine::scaling::kLevelingSpeedStepPercent;
-inline constexpr int kLevelingSpeedNeutralPercent = machine::scaling::kLevelingSpeedNeutralPercent;
-inline constexpr int kLevelingSpeedDefaultPercent = machine::scaling::kLevelingSpeedDefaultPercent;
+inline constexpr int kMinCheatMultiplier = runtime::detail::kMinCheatMultiplier;
+inline constexpr int kMaxCheatMultiplier = runtime::detail::kMaxCheatMultiplier;
+inline constexpr int kMaxFishMultiplier = runtime::detail::kMaxFishMultiplier;
+inline constexpr int kApCostPercentMin = runtime::detail::kApCostPercentMin;
+inline constexpr int kApCostPercentMax = runtime::detail::kApCostPercentMax;
+inline constexpr int kApCostPercentDefault = runtime::detail::kApCostPercentDefault;
+inline constexpr int kApCostPercentStep = runtime::detail::kApCostPercentStep;
+inline constexpr int kLevelingSpeedMinPercent = runtime::detail::kLevelingSpeedMinPercent;
+inline constexpr int kLevelingSpeedMaxPercent = runtime::detail::kLevelingSpeedMaxPercent;
+inline constexpr int kLevelingSpeedStepPercent = runtime::detail::kLevelingSpeedStepPercent;
+inline constexpr int kLevelingSpeedNeutralPercent = runtime::detail::kLevelingSpeedNeutralPercent;
+inline constexpr int kLevelingSpeedDefaultPercent = runtime::detail::kLevelingSpeedDefaultPercent;
 inline constexpr std::uint32_t kTurboConfirmDelayFrames = 12U;
 
 struct TurboConfirm
@@ -43,7 +43,7 @@ struct CheatSettings
 {
     bool no_random_encounters = false;
     bool fast_run = false;
-    int fast_run_speed = machine::kFastRunSpeedDefaultPercent;
+    int fast_run_speed = runtime::kFastRunSpeedDefaultPercent;
     int leveling_speed = kLevelingSpeedDefaultPercent;
     int zenny_multiplier = 1;
     int drop_rate_multiplier = 1;
@@ -63,8 +63,8 @@ struct CheatSettings
     int skill_pwr_scaling = 0;
     int crit_agi_scaling = 0;
     int turn_speed_scaling = 0;
-    int monster_level_scaling = machine::kAreaScalingDefault;
-    int monster_level_offset = machine::kAreaScalingOffsetDefault;
+    int monster_level_scaling = runtime::kAreaScalingDefault;
+    int monster_level_offset = runtime::kAreaScalingOffsetDefault;
     int monster_level_target = 0;
     int field_step_regen = 0;
     int field_step_regen_percent = 0;
@@ -95,7 +95,7 @@ struct CheatSettings
 class CCheats final : public IFeature
 {
 public:
-    using ApplyFn = void (*)(const machine::CheatFrame& frame);
+    using ApplyFn = void (*)(const runtime::CheatFrame& frame);
     using LoadSortOrdersFn = void (*)(std::span<const int> orders);
     using PollSortOrdersFn = bool (*)(std::span<int> out);
 
@@ -139,7 +139,7 @@ public:
 
     void BindSortPersistence(LoadSortOrdersFn load_fn, PollSortOrdersFn poll_fn,
                              std::filesystem::path settings_file,
-                             engine::Settings* target_settings);
+                             runtime::Settings* target_settings);
 
     void SetSettings(const CheatSettings& settings) noexcept;
 
@@ -169,16 +169,16 @@ public:
 
     void OnVBlank(const FeatureVBlankContext& ctx) override;
 
-    void OnSettings(const engine::Settings& settings) override;
+    void OnSettings(const runtime::Settings& settings) override;
 
 private:
-    [[nodiscard]] machine::CheatFrame Frame() const noexcept;
+    [[nodiscard]] runtime::CheatFrame Frame() const noexcept;
 
     ApplyFn m_apply = nullptr;
     LoadSortOrdersFn m_load_sort_orders = nullptr;
     PollSortOrdersFn m_poll_sort_orders = nullptr;
     std::filesystem::path m_settings_file;
-    engine::Settings* m_target_settings = nullptr;
+    runtime::Settings* m_target_settings = nullptr;
     CheatSettings m_settings{};
     bool m_enabled = false;
     bool m_hardcore_locked = false;

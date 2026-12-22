@@ -14,30 +14,30 @@ namespace
 void OnModuleShutdown() {}
 }
 
-extern "C" CORE_EXPORT bool EngineGameModuleInit(const machine::GameModuleHost* host,
-                                                 machine::GameModuleDescriptor* out)
+extern "C" CORE_EXPORT bool EngineGameModuleInit(const runtime::GameModuleHost* host,
+                                                 runtime::GameModuleDescriptor* out)
 {
     if (host == nullptr || out == nullptr)
     {
         return false;
     }
-    if (host->magic != machine::kGameModuleMagic ||
-        host->abi_version != machine::kGameModuleAbiVersion ||
-        host->edition != machine::GameModuleEdition::kClassic ||
-        host->struct_size != sizeof(machine::GameModuleHost) ||
-        host->game_struct_size != sizeof(machine::Game))
+    if (host->magic != runtime::kGameModuleMagic ||
+        host->abi_version != runtime::kGameModuleABIVersion ||
+        host->edition != runtime::GameModuleEdition::kClassic ||
+        host->struct_size != sizeof(runtime::GameModuleHost) ||
+        host->game_struct_size != sizeof(runtime::Game))
     {
         return false;
     }
-    *out = machine::GameModuleDescriptor{
-        .magic = machine::kGameModuleMagic,
-        .abi_version = machine::kGameModuleAbiVersion,
-        .edition = machine::GameModuleEdition::kClassic,
-        .struct_size = sizeof(machine::GameModuleDescriptor),
-        .game_struct_size = sizeof(machine::Game),
+    *out = runtime::GameModuleDescriptor{
+        .magic = runtime::kGameModuleMagic,
+        .abi_version = runtime::kGameModuleABIVersion,
+        .edition = runtime::GameModuleEdition::kClassic,
+        .struct_size = sizeof(runtime::GameModuleDescriptor),
+        .game_struct_size = sizeof(runtime::Game),
         .module_id = "bof3-classic-game",
         .module_version = BOF3_CLASSIC_VERSION,
-        .game = game::GameDescriptor(),
+        .game = bof3::GameDescriptor(),
         .module_git_commit = ENHANCED_GIT_COMMIT,
         .module_git_commit_full = ENHANCED_GIT_COMMIT_FULL,
         .decomp_git_commit = DECOMP_GIT_COMMIT,

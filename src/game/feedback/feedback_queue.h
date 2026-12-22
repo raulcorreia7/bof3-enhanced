@@ -25,7 +25,7 @@ extern "C"
         FB_CAT_MOD = 4
     };
 
-    enum Bof3FeedbackCueId
+    enum Bof3FeedbackCueID
     {
         /* Core battle/field cues */
         FB_CUE_SPELL_CAST = 0,
@@ -197,7 +197,7 @@ extern "C"
     void Bof3FeedbackMinigameValue(int id, int64_t value, va_list context);
     void Bof3FeedbackMinigameEvent(int id, va_list context);
 
-    void Bof3FeedbackUiEvent(int id, va_list context);
+    void Bof3FeedbackUIEvent(int id, va_list context);
 
 #ifdef __cplusplus
 }

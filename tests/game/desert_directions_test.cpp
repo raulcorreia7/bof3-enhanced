@@ -47,8 +47,8 @@ void CheckUnloadedAndUnrecognizedText(std::span<std::uint8_t> table)
 {
     g_area = kFirstDesertCamp;
     std::ranges::fill(table, 0U);
-    game::ApplyDesertDirections(true);
-    game::ApplyDesertDirections(false);
+    bof3::ApplyDesertDirections(true);
+    bof3::ApplyDesertDirections(false);
     CHECK(std::ranges::all_of(table, [](std::uint8_t value) { return value == 0U; }));
 
     // The slot and action words alone are insufficient to identify the US record.
@@ -59,7 +59,7 @@ void CheckUnloadedAndUnrecognizedText(std::span<std::uint8_t> table)
         std::ranges::copy(kWest, table.data() + offset);
     }
     const std::vector<std::uint8_t> unrecognized(table.begin(), table.end());
-    game::ApplyDesertDirections(true);
+    bof3::ApplyDesertDirections(true);
     CHECK(std::ranges::equal(table, unrecognized));
 }
 
@@ -67,8 +67,8 @@ void CheckCampText(psx::IDiscSource& disc, std::string_view path, std::uint16_t 
                    std::span<std::uint8_t> table)
 {
     const auto archive = disc.ReadFile(path);
-    std::vector<game::EmiTocEntry> entries;
-    if (!archive || !game::ParseEmiToc(*archive, entries) || entries.size() <= kTextEntry)
+    std::vector<bof3::EmiTocEntry> entries;
+    if (!archive || !bof3::ParseEmiToc(*archive, entries) || entries.size() <= kTextEntry)
     {
         CHECK(false);
         return;
@@ -90,23 +90,23 @@ void CheckCampText(psx::IDiscSource& disc, std::string_view path, std::uint16_t 
 
     std::ranges::copy(original, table.begin());
     g_area = kDesertEntrance;
-    game::ApplyDesertDirections(true);
+    bof3::ApplyDesertDirections(true);
     CHECK(std::ranges::equal(table, original));
 
     g_area = area;
-    game::ApplyDesertDirections(true);
+    bof3::ApplyDesertDirections(true);
     CHECK(std::ranges::equal(table, corrected));
-    game::ApplyDesertDirections(true);
+    bof3::ApplyDesertDirections(true);
     CHECK(std::ranges::equal(table, corrected));
-    game::ApplyDesertDirections(false);
+    bof3::ApplyDesertDirections(false);
     CHECK(std::ranges::equal(table, original));
 
-    game::ApplyDesertDirections(true);
+    bof3::ApplyDesertDirections(true);
     CHECK(std::ranges::equal(table, corrected));
     std::ranges::copy(original, table.begin());
-    game::ApplyDesertDirections(true);
+    bof3::ApplyDesertDirections(true);
     CHECK(std::ranges::equal(table, corrected));
-    game::ApplyDesertDirections(false);
+    bof3::ApplyDesertDirections(false);
     CHECK(std::ranges::equal(table, original));
 }
 }

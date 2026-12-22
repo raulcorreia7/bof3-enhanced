@@ -17,14 +17,14 @@
 #include <string_view>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 namespace
 {
 bool SetCells(std::span<std::optional<TextCell>> cells, std::string_view text,
-              const machine::TextOutput& output)
+              const runtime::TextOutput& output)
 {
-    std::vector<machine::TextCluster> clusters;
+    std::vector<runtime::TextCluster> clusters;
     int width = 0;
     for (auto rest = text; !rest.empty();)
     {
@@ -79,7 +79,7 @@ bool TextCell::Wrap(int x, int left, int right) const noexcept
 namespace
 {
 std::string_view LookupWithAliases(const DiscTextTable& table, std::size_t slot,
-                                   const machine::TextOutput& output)
+                                   const runtime::TextOutput& output)
 {
     auto lookup = [&output](TextKey key)
     { return output.Lookup(std::format("{}.{}", key.table, key.slot)); };
@@ -103,7 +103,7 @@ std::string_view LookupWithAliases(const DiscTextTable& table, std::size_t slot,
 std::optional<TextReplacement> TextReplacement::Prepare(const DiscTextTable& table,
                                                         std::size_t slot,
                                                         std::span<const std::uint8_t> archive,
-                                                        const machine::TextOutput& output)
+                                                        const runtime::TextOutput& output)
 {
     const std::string_view translation = LookupWithAliases(table, slot, output);
     if (translation.empty())

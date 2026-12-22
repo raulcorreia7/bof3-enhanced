@@ -40,11 +40,11 @@ void Check(bool ok, std::source_location where = std::source_location::current()
     }
 }
 
-void Configure(bool always_sort, const std::array<int, machine::kMaxSortLists>& orders)
+void Configure(bool always_sort, const std::array<int, runtime::kMaxSortLists>& orders)
 {
-    const auto services = game::GameplayServices();
+    const auto services = bof3::GameplayServices();
     services.load_sort_orders(orders);
-    machine::CheatFrame frame{};
+    runtime::CheatFrame frame{};
     frame.always_sort = always_sort;
     services.apply_cheats(frame);
 }
@@ -52,104 +52,104 @@ void Configure(bool always_sort, const std::array<int, machine::kMaxSortLists>& 
 void CheckRetailOff()
 {
     AlwaysSortFixtureReset();
-    Configure(false, engine::kDefaultSortOrders);
+    Configure(false, runtime::kDefaultSortOrders);
     AlwaysSortFixtureSelect(kListWeapons, kOrderWeaponPower);
-    Check(AlwaysSortFixtureQueryOrder(kListWeapons) == machine::kSortOrderNone);
+    Check(AlwaysSortFixtureQueryOrder(kListWeapons) == runtime::kSortOrderNone);
     Check(AlwaysSortFixtureAddItem(kListWeapons, 1U, 2) == 1);
     Check(AlwaysSortFixtureAddItem(kListWeapons, 2U, 5) == 1);
-    Check(AlwaysSortFixtureItemId(kListWeapons, 0) == 1U);
+    Check(AlwaysSortFixtureItemID(kListWeapons, 0) == 1U);
     Check(AlwaysSortFixtureItemCount(kListWeapons, 0) == 2U);
-    Check(AlwaysSortFixtureItemId(kListWeapons, 1) == 2U);
+    Check(AlwaysSortFixtureItemID(kListWeapons, 1) == 2U);
     Check(AlwaysSortFixtureItemCount(kListWeapons, 1) == 5U);
-    std::array<int, machine::kMaxSortLists> polled = engine::kDefaultSortOrders;
-    Check(!game::GameplayServices().poll_sort_orders(polled));
+    std::array<int, runtime::kMaxSortLists> polled = runtime::kDefaultSortOrders;
+    Check(!bof3::GameplayServices().poll_sort_orders(polled));
 }
 
 void CheckWeaponsAndManualClear()
 {
     AlwaysSortFixtureReset();
-    Configure(true, engine::kDefaultSortOrders);
+    Configure(true, runtime::kDefaultSortOrders);
 
     AlwaysSortFixtureSelect(kListWeapons, kOrderWeaponPower);
     Check(AlwaysSortFixtureQueryOrder(kListWeapons) == kOrderWeaponPower);
     Check(AlwaysSortFixtureAddItem(kListWeapons, 1U, 2) == 1);
     Check(AlwaysSortFixtureAddItem(kListWeapons, 2U, 5) == 1);
     Check(AlwaysSortFixtureAddItem(kListWeapons, 3U, 3) == 1);
-    Check(AlwaysSortFixtureItemId(kListWeapons, 0) == 2U);
+    Check(AlwaysSortFixtureItemID(kListWeapons, 0) == 2U);
     Check(AlwaysSortFixtureItemCount(kListWeapons, 0) == 5U);
-    Check(AlwaysSortFixtureItemId(kListWeapons, 1) == 3U);
+    Check(AlwaysSortFixtureItemID(kListWeapons, 1) == 3U);
     Check(AlwaysSortFixtureItemCount(kListWeapons, 1) == 3U);
-    Check(AlwaysSortFixtureItemId(kListWeapons, 2) == 1U);
+    Check(AlwaysSortFixtureItemID(kListWeapons, 2) == 1U);
     Check(AlwaysSortFixtureItemCount(kListWeapons, 2) == 2U);
 
     Check(AlwaysSortFixtureRemoveItem(kListWeapons, 2U, 5) == 1);
-    Check(AlwaysSortFixtureItemId(kListWeapons, 0) == 3U);
+    Check(AlwaysSortFixtureItemID(kListWeapons, 0) == 3U);
     Check(AlwaysSortFixtureItemCount(kListWeapons, 0) == 3U);
-    Check(AlwaysSortFixtureItemId(kListWeapons, 1) == 1U);
+    Check(AlwaysSortFixtureItemID(kListWeapons, 1) == 1U);
     Check(AlwaysSortFixtureItemCount(kListWeapons, 1) == 2U);
-    Check(AlwaysSortFixtureItemId(kListWeapons, 2) == 0U);
+    Check(AlwaysSortFixtureItemID(kListWeapons, 2) == 0U);
 
     AlwaysSortFixtureSelect(kListWeapons, kOrderManual);
-    Check(AlwaysSortFixtureQueryOrder(kListWeapons) == machine::kSortOrderNone);
+    Check(AlwaysSortFixtureQueryOrder(kListWeapons) == runtime::kSortOrderNone);
     Check(AlwaysSortFixtureAddItem(kListWeapons, 2U, 4) == 1);
-    Check(AlwaysSortFixtureItemId(kListWeapons, 0) == 3U);
-    Check(AlwaysSortFixtureItemId(kListWeapons, 1) == 1U);
-    Check(AlwaysSortFixtureItemId(kListWeapons, 2) == 2U);
+    Check(AlwaysSortFixtureItemID(kListWeapons, 0) == 3U);
+    Check(AlwaysSortFixtureItemID(kListWeapons, 1) == 1U);
+    Check(AlwaysSortFixtureItemID(kListWeapons, 2) == 2U);
     Check(AlwaysSortFixtureItemCount(kListWeapons, 2) == 4U);
 }
 
 void CheckItemsArmorsAccessories()
 {
     AlwaysSortFixtureReset();
-    Configure(true, engine::kDefaultSortOrders);
+    Configure(true, runtime::kDefaultSortOrders);
 
     AlwaysSortFixtureSelect(kListItems, kOrderWeaponPower);
     Check(AlwaysSortFixtureAddItem(kListItems, 1U, 1) == 1);
     Check(AlwaysSortFixtureAddItem(kListItems, 2U, 4) == 1);
-    Check(AlwaysSortFixtureItemId(kListItems, 0) == 1U);
-    Check(AlwaysSortFixtureItemId(kListItems, 1) == 2U);
+    Check(AlwaysSortFixtureItemID(kListItems, 0) == 1U);
+    Check(AlwaysSortFixtureItemID(kListItems, 1) == 2U);
 
     AlwaysSortFixtureSelect(kListItems, kOrderItemNormal);
-    Check(AlwaysSortFixtureItemId(kListItems, 0) == 2U);
+    Check(AlwaysSortFixtureItemID(kListItems, 0) == 2U);
     Check(AlwaysSortFixtureItemCount(kListItems, 0) == 4U);
-    Check(AlwaysSortFixtureItemId(kListItems, 1) == 1U);
+    Check(AlwaysSortFixtureItemID(kListItems, 1) == 1U);
     Check(AlwaysSortFixtureItemCount(kListItems, 1) == 1U);
 
     AlwaysSortFixtureSelect(kListItems, kOrderItemCombat);
     Check(AlwaysSortFixtureAddItem(kListItems, 3U, 7) == 1);
-    Check(AlwaysSortFixtureItemId(kListItems, 0) == 3U);
+    Check(AlwaysSortFixtureItemID(kListItems, 0) == 3U);
     Check(AlwaysSortFixtureItemCount(kListItems, 0) == 7U);
 
     AlwaysSortFixtureSelect(kListArmors, kOrderArmorDefense);
     Check(AlwaysSortFixtureAddItem(kListArmors, 1U, 2) == 1);
     Check(AlwaysSortFixtureAddItem(kListArmors, 2U, 6) == 1);
     Check(AlwaysSortFixtureAddItem(kListArmors, 3U, 4) == 1);
-    Check(AlwaysSortFixtureItemId(kListArmors, 0) == 2U);
+    Check(AlwaysSortFixtureItemID(kListArmors, 0) == 2U);
     Check(AlwaysSortFixtureItemCount(kListArmors, 0) == 6U);
-    Check(AlwaysSortFixtureItemId(kListArmors, 1) == 3U);
+    Check(AlwaysSortFixtureItemID(kListArmors, 1) == 3U);
     Check(AlwaysSortFixtureItemCount(kListArmors, 1) == 4U);
 
     AlwaysSortFixtureSelect(kListArmors, kOrderKind);
-    Check(AlwaysSortFixtureItemId(kListArmors, 0) == 3U);
+    Check(AlwaysSortFixtureItemID(kListArmors, 0) == 3U);
     Check(AlwaysSortFixtureItemCount(kListArmors, 0) == 4U);
-    Check(AlwaysSortFixtureItemId(kListArmors, 1) == 2U);
+    Check(AlwaysSortFixtureItemID(kListArmors, 1) == 2U);
     Check(AlwaysSortFixtureItemCount(kListArmors, 1) == 6U);
-    Check(AlwaysSortFixtureItemId(kListArmors, 2) == 1U);
+    Check(AlwaysSortFixtureItemID(kListArmors, 2) == 1U);
     Check(AlwaysSortFixtureItemCount(kListArmors, 2) == 2U);
 
     AlwaysSortFixtureSelect(kListAccessories, kOrderKind);
     Check(AlwaysSortFixtureAddItem(kListAccessories, 1U, 1) == 1);
     Check(AlwaysSortFixtureAddItem(kListAccessories, 2U, 3) == 1);
-    Check(AlwaysSortFixtureItemId(kListAccessories, 0) == 2U);
+    Check(AlwaysSortFixtureItemID(kListAccessories, 0) == 2U);
     Check(AlwaysSortFixtureItemCount(kListAccessories, 0) == 3U);
-    Check(AlwaysSortFixtureItemId(kListAccessories, 1) == 1U);
+    Check(AlwaysSortFixtureItemID(kListAccessories, 1) == 1U);
     Check(AlwaysSortFixtureItemCount(kListAccessories, 1) == 1U);
 }
 
 void CheckSkillsAndStock()
 {
     AlwaysSortFixtureReset();
-    Configure(true, engine::kDefaultSortOrders);
+    Configure(true, runtime::kDefaultSortOrders);
 
     AlwaysSortFixtureSelect(kListAbilitiesAttack, kOrderApDesc);
     Check(AlwaysSortFixtureAddAbility(1, 0, 0) == 1);
@@ -179,27 +179,27 @@ void CheckSkillsAndStock()
 void CheckPersistenceRoundTrip()
 {
     AlwaysSortFixtureReset();
-    Configure(true, engine::kDefaultSortOrders);
+    Configure(true, runtime::kDefaultSortOrders);
     AlwaysSortFixtureSelect(kListWeapons, kOrderWeaponPower);
     AlwaysSortFixtureSelect(kListAbilityStock, kOrderApAsc);
 
-    std::array<int, machine::kMaxSortLists> polled = engine::kDefaultSortOrders;
-    Check(game::GameplayServices().poll_sort_orders(polled));
+    std::array<int, runtime::kMaxSortLists> polled = runtime::kDefaultSortOrders;
+    Check(bof3::GameplayServices().poll_sort_orders(polled));
     Check(polled[kListWeapons] == kOrderWeaponPower);
     Check(polled[kListAbilityStock] == kOrderApAsc);
-    Check(!game::GameplayServices().poll_sort_orders(polled));
+    Check(!bof3::GameplayServices().poll_sort_orders(polled));
 
     const std::filesystem::path file =
         std::filesystem::current_path() / "always_sort_settings_test.toml";
     std::error_code ec;
     std::filesystem::remove(file, ec);
 
-    engine::Settings saved{};
+    runtime::Settings saved{};
     saved.cheats.always_sort = true;
     saved.sort_orders = polled;
-    Check(engine::SaveSettings(file, saved));
+    Check(runtime::SaveSettings(file, saved));
 
-    const engine::Settings reloaded = engine::ReadSettings(file);
+    const runtime::Settings reloaded = runtime::ReadSettings(file);
     std::filesystem::remove(file, ec);
     Check(reloaded.cheats.always_sort);
     Check(reloaded.sort_orders[kListWeapons] == kOrderWeaponPower);
@@ -209,7 +209,7 @@ void CheckPersistenceRoundTrip()
     Configure(reloaded.cheats.always_sort, reloaded.sort_orders);
     Check(AlwaysSortFixtureAddItem(kListWeapons, 1U, 1) == 1);
     Check(AlwaysSortFixtureAddItem(kListWeapons, 2U, 4) == 1);
-    Check(AlwaysSortFixtureItemId(kListWeapons, 0) == 2U);
+    Check(AlwaysSortFixtureItemID(kListWeapons, 0) == 2U);
     Check(AlwaysSortFixtureItemCount(kListWeapons, 0) == 4U);
     Check(AlwaysSortFixtureAddAbility(5, 0, 1) == 1);
     Check(AlwaysSortFixtureAddAbility(4, 0, 1) == 1);

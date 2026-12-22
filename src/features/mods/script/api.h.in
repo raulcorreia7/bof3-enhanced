@@ -3,5 +3,5 @@
 
 namespace modding
 {
-inline constexpr std::string_view kApiLibrary = R"luau(@MOD_LIBRARY@)luau";
+inline constexpr std::string_view kAPILibrary = R"luau(@MOD_LIBRARY@)luau";
 }

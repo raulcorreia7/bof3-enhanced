@@ -21,15 +21,15 @@
   #include <arm_neon.h>
 #endif
 
-namespace frontend
+namespace platform
 {
 namespace
 {
 
-constexpr int kVramWidth = 1024;
-constexpr int kVramHeight = 512;
-constexpr int kVramMaskX = kVramWidth - 1;
-constexpr int kVramMaskY = kVramHeight - 1;
+constexpr int kVRAMWidth = 1024;
+constexpr int kVRAMHeight = 512;
+constexpr int kVRAMMaskX = kVRAMWidth - 1;
+constexpr int kVRAMMaskY = kVRAMHeight - 1;
 constexpr unsigned kMask5 = 0x1FU;
 constexpr unsigned kMask4 = 0x0FU;
 constexpr unsigned kMask8 = 0xFFU;
@@ -71,11 +71,11 @@ std::uint32_t Rgb5551ToRgba32(std::uint16_t v) noexcept
     return r8 | (g8 << kByteShiftG) | (b8 << kByteShiftB) | a8;
 }
 
-std::uint16_t FetchVramWord(std::span<const std::uint16_t> shadow, int x, int y) noexcept
+std::uint16_t FetchVRAMWord(std::span<const std::uint16_t> shadow, int x, int y) noexcept
 {
-    const int wx = x & kVramMaskX;
-    const int wy = y & kVramMaskY;
-    return shadow[(static_cast<std::size_t>(wy) * kVramWidth) + static_cast<std::size_t>(wx)];
+    const int wx = x & kVRAMMaskX;
+    const int wy = y & kVRAMMaskY;
+    return shadow[(static_cast<std::size_t>(wy) * kVRAMWidth) + static_cast<std::size_t>(wx)];
 }
 
 void DecodeClutTable(std::span<const std::uint16_t> shadow, std::uint16_t clut, int count,
@@ -85,7 +85,7 @@ void DecodeClutTable(std::span<const std::uint16_t> shadow, std::uint16_t clut, 
     const int cy = static_cast<int>((clut >> kClutShiftY) & kClutMaskY);
     for (int i = 0; i < count; ++i)
     {
-        table[static_cast<std::size_t>(i)] = Rgb5551ToRgba32(FetchVramWord(shadow, cx + i, cy));
+        table[static_cast<std::size_t>(i)] = Rgb5551ToRgba32(FetchVRAMWord(shadow, cx + i, cy));
     }
 }
 
@@ -433,7 +433,7 @@ void Decode4bppRowTail(const std::uint16_t* vram_row, int page_x, int u0, int co
     for (int col = col_start; col < w; ++col)
     {
         const int u = u0 + col;
-        const int wx = (page_x + (u >> 2)) & kVramMaskX;
+        const int wx = (page_x + (u >> 2)) & kVRAMMaskX;
         const unsigned idx =
             (vram_row[wx] >> (static_cast<unsigned>(u & kLane3) * kNibbleBits)) & kMask4;
         dst_row[col] = pal[idx];
@@ -447,7 +447,7 @@ void Decode8bppRowWrap(const std::uint16_t* vram_row, int page_x, int u0, int w,
     for (int col = 0; col < w; ++col)
     {
         const int u = u0 + col;
-        const int wx = (page_x + (u >> 1)) & kVramMaskX;
+        const int wx = (page_x + (u >> 1)) & kVRAMMaskX;
         const unsigned idx =
             (vram_row[wx] >> (static_cast<unsigned>(u & 1) * kByteShiftG)) & kMask8;
         dst_row[col] = pal[idx];
@@ -459,7 +459,7 @@ void Decode16bppRowTail(const std::uint16_t* vram_row, int page_x, int u0, int c
 {
     for (int col = col_start; col < w; ++col)
     {
-        const int wx = (page_x + u0 + col) & kVramMaskX;
+        const int wx = (page_x + u0 + col) & kVRAMMaskX;
         dst_row[col] = Rgb5551ToRgba32(vram_row[wx]);
     }
 }
@@ -479,8 +479,8 @@ void DecodePsxRegionScalarImpl(std::span<const std::uint16_t> vram_shadow, int p
     }
     for (int row = 0; row < h; ++row)
     {
-        const int wy = (page_y + v0 + row) & kVramMaskY;
-        const auto* vram_row = vram_shadow.data() + (static_cast<std::size_t>(wy) * kVramWidth);
+        const int wy = (page_y + v0 + row) & kVRAMMaskY;
+        const auto* vram_row = vram_shadow.data() + (static_cast<std::size_t>(wy) * kVRAMWidth);
         auto* dst_row =
             out_rgba.data() + (static_cast<std::size_t>(row) * static_cast<std::size_t>(w));
         if (bpp == 0)
@@ -702,11 +702,11 @@ void DecodePsx8bppFast(std::span<const std::uint16_t> vram_shadow, int page_x, i
     std::array<std::uint32_t, kClut8Colors> pal{};
     DecodeClutTable(vram_shadow, clut, kClut8Colors, pal);
     const bool linear = std::endian::native == std::endian::little && page_x + (u0 >> 1) >= 0 &&
-                        page_x + ((u0 + w - 1) >> 1) < kVramWidth;
+                        page_x + ((u0 + w - 1) >> 1) < kVRAMWidth;
     for (int row = 0; row < h; ++row)
     {
-        const int wy = (page_y + v0 + row) & kVramMaskY;
-        const auto* vram_row = vram_shadow.data() + (static_cast<std::size_t>(wy) * kVramWidth);
+        const int wy = (page_y + v0 + row) & kVRAMMaskY;
+        const auto* vram_row = vram_shadow.data() + (static_cast<std::size_t>(wy) * kVRAMWidth);
         auto* dst_row =
             out_rgba.data() + (static_cast<std::size_t>(row) * static_cast<std::size_t>(w));
         if (linear)
@@ -730,7 +730,7 @@ enum class TexDecodeIsa : std::uint8_t
 
 TexDecodeIsa SelectTexDecodeIsa() noexcept
 {
-    const core::CpuFeatureSet cpu = core::CpuFeatures();
+    const core::CPUFeatureSet cpu = core::CPUFeatures();
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
     if (cpu.avx2)
     {
@@ -761,7 +761,7 @@ TexDecodeIsa ActiveTexDecodeIsa() noexcept
 {
     static std::atomic<std::uint32_t> s_gen{0U};
     static std::atomic<TexDecodeIsa> s_isa{TexDecodeIsa::Scalar};
-    const std::uint32_t gen = core::CpuFeaturesGeneration();
+    const std::uint32_t gen = core::CPUFeaturesGeneration();
     if (gen != s_gen.load(std::memory_order_acquire)) [[unlikely]]
     {
         s_isa.store(SelectTexDecodeIsa(), std::memory_order_release);
@@ -817,11 +817,11 @@ void DecodePsx4bppSimd(std::span<const std::uint16_t> vram_shadow, int page_x, i
     DecodeClutTable(vram_shadow, clut, kClut4Colors, pal);
     const SplitClut4 lut = BuildSplitClut4(pal);
     const bool linear = std::endian::native == std::endian::little && (u0 & k4bppAlignMask) == 0 &&
-                        page_x + (u0 >> 2) >= 0 && page_x + ((u0 + w - 1) >> 2) < kVramWidth;
+                        page_x + (u0 >> 2) >= 0 && page_x + ((u0 + w - 1) >> 2) < kVRAMWidth;
     for (int row = 0; row < h; ++row)
     {
-        const int wy = (page_y + v0 + row) & kVramMaskY;
-        const auto* vram_row = vram_shadow.data() + (static_cast<std::size_t>(wy) * kVramWidth);
+        const int wy = (page_y + v0 + row) & kVRAMMaskY;
+        const auto* vram_row = vram_shadow.data() + (static_cast<std::size_t>(wy) * kVRAMWidth);
         auto* dst_row =
             out_rgba.data() + (static_cast<std::size_t>(row) * static_cast<std::size_t>(w));
         const int col =
@@ -871,11 +871,11 @@ void DecodePsx16bppSimd(std::span<const std::uint16_t> vram_shadow, int page_x, 
                         TexDecodeIsa isa) noexcept
 {
     const bool linear = std::endian::native == std::endian::little && page_x + u0 >= 0 &&
-                        page_x + u0 + w - 1 < kVramWidth;
+                        page_x + u0 + w - 1 < kVRAMWidth;
     for (int row = 0; row < h; ++row)
     {
-        const int wy = (page_y + v0 + row) & kVramMaskY;
-        const auto* vram_row = vram_shadow.data() + (static_cast<std::size_t>(wy) * kVramWidth);
+        const int wy = (page_y + v0 + row) & kVRAMMaskY;
+        const auto* vram_row = vram_shadow.data() + (static_cast<std::size_t>(wy) * kVRAMWidth);
         auto* dst_row =
             out_rgba.data() + (static_cast<std::size_t>(row) * static_cast<std::size_t>(w));
         const int col = linear ? Decode16bppRowSimd(vram_row + page_x + u0, w, dst_row, isa) : 0;
@@ -906,7 +906,7 @@ void DecodePsxRegionToRgbaScalar(std::span<const std::uint16_t> vram_shadow, int
                                  int bpp, std::uint16_t clut, int u0, int v0, int w, int h,
                                  std::span<std::uint32_t> out_rgba) noexcept
 {
-    if (vram_shadow.size() < static_cast<std::size_t>(kVramWidth) * kVramHeight || w <= 0 ||
+    if (vram_shadow.size() < static_cast<std::size_t>(kVRAMWidth) * kVRAMHeight || w <= 0 ||
         h <= 0 || out_rgba.size() < static_cast<std::size_t>(w) * static_cast<std::size_t>(h))
     {
         return;
@@ -918,7 +918,7 @@ void DecodePsxRegionToRgba(std::span<const std::uint16_t> vram_shadow, int page_
                            int bpp, std::uint16_t clut, int u0, int v0, int w, int h,
                            std::span<std::uint32_t> out_rgba) noexcept
 {
-    if (vram_shadow.size() < static_cast<std::size_t>(kVramWidth) * kVramHeight || w <= 0 ||
+    if (vram_shadow.size() < static_cast<std::size_t>(kVRAMWidth) * kVRAMHeight || w <= 0 ||
         h <= 0 || out_rgba.size() < static_cast<std::size_t>(w) * static_cast<std::size_t>(h))
     {
         return;
@@ -1034,7 +1034,7 @@ void UpscaleTextureRgba(std::span<const std::uint32_t> src, int w, int h, int sc
                        .scratch = scratch});
 }
 
-namespace gpu_detail
+namespace gfx::detail
 {
 using DecodePsxFn = void (*)(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
                              int bpp, std::uint16_t clut, int reg_x, int reg_y, int reg_w,
@@ -1045,7 +1045,7 @@ void SetTextureUpscaler(DecodePsxFn decode_fn, ResolveUpscalerFn resolve_fn) noe
 
 void RegisterTextureUpscaler() noexcept
 {
-    gpu_detail::SetTextureUpscaler(&DecodePsxRegionToRgba, &FindTextureUpscaler);
+    platform::gfx::detail::SetTextureUpscaler(&DecodePsxRegionToRgba, &FindTextureUpscaler);
 }
 
 }

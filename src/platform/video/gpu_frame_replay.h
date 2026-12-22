@@ -11,7 +11,7 @@
 #include <variant>
 #include <vector>
 
-namespace frontend::gpu_detail
+namespace platform::gfx::detail
 {
 
 struct ReplayWords

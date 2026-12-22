@@ -145,7 +145,7 @@ std::optional<ShopTable> ReadDefinitions(psx::IDiscSource& disc)
 
 std::optional<std::int64_t> Event(std::string_view event, const void* user)
 {
-    return static_cast<const engine::SessionObserver*>(user)->EventVBlank(event);
+    return static_cast<const runtime::SessionObserver*>(user)->EventVBlank(event);
 }
 
 bool CheckBuyMenu(const ShopTable& definitions)
@@ -165,7 +165,7 @@ bool SamePurchase(const ShopPurchaseState& actual, const ShopPurchaseState& expe
     return actual.zenny == expected.zenny && actual.herbs == expected.herbs;
 }
 
-bool PressShopButton(machine::Machine& machine, std::uint16_t button)
+bool PressShopButton(runtime::Machine& machine, std::uint16_t button)
 {
     // Match the route's button hold, then release long enough for a new press edge.
     constexpr int kHoldVBlanks = 6;
@@ -177,7 +177,7 @@ bool PressShopButton(machine::Machine& machine, std::uint16_t button)
             {
                 return false;
             }
-            frontend::DefaultVideo().Present();
+            platform::DefaultVideo().Present();
         }
     }
     return true;
@@ -189,7 +189,7 @@ bool AtHealingHerbRow()
            g_ShopItemCategory == ITEM_CATEGORY_ITEM && g_ShopItemId == ITEM_HEALING_HERB;
 }
 
-bool CheckInsufficientFunds(machine::Machine& machine)
+bool CheckInsufficientFunds(runtime::Machine& machine)
 {
     // Try this first, so the price set by item selection proves Confirm reached the game.
     if (!AtHealingHerbRow() || g_ShopItemPrice == kHerbPrice)
@@ -200,7 +200,7 @@ bool CheckInsufficientFunds(machine::Machine& machine)
     }
     ShopFixtureSetZenny(kInsufficientZenny);
     const ShopPurchaseState before = ShopFixtureReadPurchase();
-    if (!PressShopButton(machine, psx::PadBit::kCross))
+    if (!PressShopButton(machine, psx::detail::kCross))
     {
         return false;
     }
@@ -211,14 +211,14 @@ bool CheckInsufficientFunds(machine::Machine& machine)
     return g_ShopItemPrice == kHerbPrice && AtHealingHerbRow() && SamePurchase(after, before);
 }
 
-bool OpenHerbConfirmation(machine::Machine& machine, const ShopPurchaseState& before)
+bool OpenHerbConfirmation(runtime::Machine& machine, const ShopPurchaseState& before)
 {
     if (!AtHealingHerbRow())
     {
         std::fputs("purchase fixture did not start at the Healing Herb row\n", stderr);
         return false;
     }
-    if (!PressShopButton(machine, psx::PadBit::kCross) ||
+    if (!PressShopButton(machine, psx::detail::kCross) ||
         ShopFixtureBuyPhase() != kSelectQuantity || g_ShopItemCount != 1 ||
         g_ShopItemPrice != kHerbPrice)
     {
@@ -226,7 +226,7 @@ bool OpenHerbConfirmation(machine::Machine& machine, const ShopPurchaseState& be
                    stderr);
         return false;
     }
-    if (!PressShopButton(machine, psx::PadBit::kCross) ||
+    if (!PressShopButton(machine, psx::detail::kCross) ||
         ShopFixtureBuyPhase() != kConfirmPurchase ||
         !SamePurchase(ShopFixtureReadPurchase(), before))
     {
@@ -236,12 +236,12 @@ bool OpenHerbConfirmation(machine::Machine& machine, const ShopPurchaseState& be
     return true;
 }
 
-bool CheckCancelledPurchase(machine::Machine& machine)
+bool CheckCancelledPurchase(runtime::Machine& machine)
 {
     ShopFixtureSetZenny(kFixtureZenny);
     const ShopPurchaseState before = ShopFixtureReadPurchase();
     // The retail US route uses Cross to confirm and Triangle to cancel.
-    if (!OpenHerbConfirmation(machine, before) || !PressShopButton(machine, psx::PadBit::kTriangle))
+    if (!OpenHerbConfirmation(machine, before) || !PressShopButton(machine, psx::detail::kTriangle))
     {
         return false;
     }
@@ -251,11 +251,11 @@ bool CheckCancelledPurchase(machine::Machine& machine)
     return AtHealingHerbRow() && SamePurchase(after, before);
 }
 
-bool BuyOneHerb(machine::Machine& machine, ShopPurchaseState& expected)
+bool BuyOneHerb(runtime::Machine& machine, ShopPurchaseState& expected)
 {
     ShopFixtureSetZenny(kFixtureZenny);
     const ShopPurchaseState before = ShopFixtureReadPurchase();
-    if (!OpenHerbConfirmation(machine, before) || !PressShopButton(machine, psx::PadBit::kCross))
+    if (!OpenHerbConfirmation(machine, before) || !PressShopButton(machine, psx::detail::kCross))
     {
         return false;
     }
@@ -299,7 +299,7 @@ bool CheckPurchasedSave(const ShopPurchaseState& expected)
     ShopPurchaseState persisted{};
     if (size == 0 || !TransferSaveFile(saved_file, reopened_file) ||
         !std::ranges::equal(saved_file, reopened_file) ||
-        !game::VerifySaveChecksum(reopened_file) ||
+        !bof3::VerifySaveChecksum(reopened_file) ||
         !ShopFixtureReadSavedPurchase(reopened_file.data(), size, &persisted))
     {
         std::fputs("purchase fixture card file did not round-trip with a valid checksum\n", stderr);
@@ -309,21 +309,21 @@ bool CheckPurchasedSave(const ShopPurchaseState& expected)
     return SamePurchase(persisted, expected);
 }
 
-bool VisitShop(psx::IDiscSource& disc, const engine::InputScript& route,
+bool VisitShop(psx::IDiscSource& disc, const runtime::InputScript& route,
                const ShopTable& definitions)
 {
-    engine::SessionObserver observer;
-    auto machine = machine::Machine::Create(disc, game::GameDescriptor(), frontend::DefaultVideo());
+    runtime::SessionObserver observer;
+    auto machine = runtime::Machine::Create(disc, bof3::GameDescriptor(), platform::DefaultVideo());
     if (!machine || !MatchesStock(definitions))
     {
         return false;
     }
     psx::SetFastCdLoad(true);
     machine->SetOnImagesChanged(
-        [](const machine::OverlayRegistry& images, void* user)
-        { static_cast<engine::SessionObserver*>(user)->OnImagesChanged(images); }, &observer);
+        [](const runtime::OverlayRegistry& images, void* user)
+        { static_cast<runtime::SessionObserver*>(user)->OnImagesChanged(images); }, &observer);
 
-    const auto party_pos = game::GameplayServices().read_party_pos;
+    const auto party_pos = bof3::GameplayServices().read_party_pos;
     const auto* shop = machine->Images().Named("emi/etc/shop/00");
     if (shop == nullptr)
     {
@@ -332,13 +332,13 @@ bool VisitShop(psx::IDiscSource& disc, const engine::InputScript& route,
     for (int tick = 0; tick < kRouteBudget; ++tick)
     {
         const auto now = static_cast<std::int64_t>(machine->VSync());
-        const auto input = engine::SampleInputScript(route, now, Event, &observer, party_pos);
+        const auto input = runtime::SampleInputScript(route, now, Event, &observer, party_pos);
         if (route.failed || !machine->RunVBlank({input}).running)
         {
             std::fprintf(stderr, "McNeil route failed at %d\n", tick);
             return false;
         }
-        frontend::DefaultVideo().Present();
+        platform::DefaultVideo().Present();
         const auto vsync = static_cast<std::int64_t>(machine->VSync());
         observer.OnVBlank(vsync, machine->Frame().display_on);
         const auto opened = observer.EventVBlank("image:emi/etc/shop/00");
@@ -364,14 +364,14 @@ int main(int argc, char** argv)
         std::puts("shop_stock_test skipped (BOF3_DISC unavailable)");
         return kSkipExitCode;
     }
-    engine::InputScript route;
+    runtime::InputScript route;
     std::string error;
-    if (argc != 2 || !engine::ParseInputScript(argv[1], route, error))
+    if (argc != 2 || !runtime::ParseInputScript(argv[1], route, error))
     {
         std::fprintf(stderr, "expected flattened McNeil route: %s\n", error.c_str());
         return 1;
     }
-    const auto& game = game::GameDescriptor();
+    const auto& game = bof3::GameDescriptor();
     const std::array<std::filesystem::path, 1> candidates{path};
     const auto disc = psx::LocateDisc(candidates, game.boot_exe, game.catalog);
     if (!disc)
@@ -379,8 +379,8 @@ int main(int argc, char** argv)
         return 1;
     }
     const auto definitions = ReadDefinitions(*disc);
-    frontend::SetHeadlessMode(true);
+    platform::SetHeadlessMode(true);
     const bool success = definitions && VisitShop(*disc, route, *definitions);
-    frontend::ShutdownPlatform();
+    platform::ShutdownPlatform();
     return success ? 0 : 1;
 }

@@ -9,7 +9,7 @@ namespace
 {
 bool IsolatedPacks()
 {
-    const auto mods = engine::DiscoverMods("valid");
+    const auto mods = runtime::DiscoverMods("valid");
     constexpr std::size_t kExpected = 4;
     if (mods.size() != kExpected)
     {
@@ -25,7 +25,7 @@ bool IsolatedPacks()
 
 bool BundledPacks()
 {
-    const auto mods = engine::DiscoverMods("bundle");
+    const auto mods = runtime::DiscoverMods("bundle");
     constexpr std::size_t kExpected = 4;
     if (mods.size() != kExpected)
     {
@@ -46,10 +46,10 @@ bool BundledPacks()
 
 bool TexturePacks()
 {
-    const auto render = engine::DiscoverMods("render");
-    const auto dark = engine::DiscoverMods("dark");
-    const auto lit = engine::DiscoverMods("lit");
-    const auto raw = engine::DiscoverMods("raw");
+    const auto render = runtime::DiscoverMods("render");
+    const auto dark = runtime::DiscoverMods("dark");
+    const auto lit = runtime::DiscoverMods("lit");
+    const auto raw = runtime::DiscoverMods("raw");
     return render.size() == 1 && dark.size() == 1 && lit.size() == 1 && raw.size() == 1 &&
            dark.front().textures && !dark.front().texture_digest.empty() &&
            render.front().texture_digest != dark.front().texture_digest &&
@@ -58,19 +58,19 @@ bool TexturePacks()
 
 bool ExtraTexturePacks()
 {
-    const auto icons = engine::DiscoverMods("icons");
-    const auto recolored = engine::DiscoverMods("recolored");
-    const auto covered = engine::DiscoverMods("covered");
-    const auto lit = engine::DiscoverMods("lit");
+    const auto icons = runtime::DiscoverMods("icons");
+    const auto recolored = runtime::DiscoverMods("recolored");
+    const auto covered = runtime::DiscoverMods("covered");
+    const auto lit = runtime::DiscoverMods("lit");
     return icons.size() == 1 && recolored.size() == 1 && icons.front().textures &&
            icons.front().texture_digest != recolored.front().texture_digest &&
-           engine::DiscoverMods("raw-covered").size() == 1 && covered.size() == 1 &&
+           runtime::DiscoverMods("raw-covered").size() == 1 && covered.size() == 1 &&
            lit.size() == 1 && covered.front().texture_digest != lit.front().texture_digest;
 }
 
 bool ScriptEntryPacks()
 {
-    const auto mods = engine::DiscoverMods("script-entries");
+    const auto mods = runtime::DiscoverMods("script-entries");
     if (mods.size() != 2)
     {
         return false;
@@ -81,8 +81,8 @@ bool ScriptEntryPacks()
 
 bool Limited()
 {
-    const auto mods = engine::DiscoverMods("limit");
-    return mods.size() == engine::kMaxCatalogPacks && mods.front().id == "aa" &&
+    const auto mods = runtime::DiscoverMods("limit");
+    return mods.size() == runtime::kMaxCatalogPacks && mods.front().id == "aa" &&
            mods.back().id == "jv";
 }
 }
@@ -98,7 +98,7 @@ int main(int argc, char** argv)
     for (int i = 1; i < argc; ++i)
     {
         const auto* path = argv[i];
-        if (!engine::DiscoverMods(path).empty())
+        if (!runtime::DiscoverMods(path).empty())
         {
             std::fprintf(stderr, "Unexpected pack in %s\n", path);
             return 1;

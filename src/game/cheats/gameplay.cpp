@@ -38,7 +38,7 @@ extern "C"
     void CheatsReset(void);
 }
 
-namespace game
+namespace bof3
 {
 namespace
 {
@@ -70,7 +70,7 @@ std::array<ManagedHookCap, kManagedCapCount> s_managed_caps = {{
     {"enemy_level"},
 }};
 
-RewardOptions BuildRewardOptions(const machine::CheatFrame& frame) noexcept
+RewardOptions BuildRewardOptions(const runtime::CheatFrame& frame) noexcept
 {
     return RewardOptions{
         .leveling_speed = frame.leveling_speed,
@@ -119,18 +119,18 @@ RewardOptions BuildRewardOptions(const machine::CheatFrame& frame) noexcept
     };
 }
 
-void ApplyManagedCaps(const machine::CheatFrame& frame)
+void ApplyManagedCaps(const runtime::CheatFrame& frame)
 {
     const bool lift_battle_caps =
-        frame.uncapped_damage || frame.monster_level_scaling > machine::kAreaScalingOff;
-    s_managed_caps[0].Apply(frame.uncapped_damage, machine::scaling::kDamageCapUncapped);
-    s_managed_caps[1].Apply(lift_battle_caps, machine::scaling::kBattleStatCap);
-    s_managed_caps[2].Apply(lift_battle_caps, machine::scaling::kEnemyLevelCap);
+        frame.uncapped_damage || frame.monster_level_scaling > runtime::kAreaScalingOff;
+    s_managed_caps[0].Apply(frame.uncapped_damage, runtime::detail::kDamageCapUncapped);
+    s_managed_caps[1].Apply(lift_battle_caps, runtime::detail::kBattleStatCap);
+    s_managed_caps[2].Apply(lift_battle_caps, runtime::detail::kEnemyLevelCap);
 }
 
-void ApplyCheats(const machine::CheatFrame& raw_frame)
+void ApplyCheats(const runtime::CheatFrame& raw_frame)
 {
-    const machine::CheatFrame frame = IsVanillaMode() ? machine::CheatFrame{} : raw_frame;
+    const runtime::CheatFrame frame = IsVanillaMode() ? runtime::CheatFrame{} : raw_frame;
     CheatSetNoEncounters((frame.no_random_encounters || frame.encounter_rate_percent <= 0) ? 1 : 0);
     SetFastRunSpeed(frame.fast_run_speed_percent);
     SetFastRun((frame.fast_run || frame.always_run) ? 1 : 0);
@@ -160,8 +160,8 @@ void ApplyCheats(const machine::CheatFrame& raw_frame)
 
 void LoadSortOrders(std::span<const int> orders)
 {
-    std::array<std::int32_t, machine::kMaxSortLists> raw{};
-    raw.fill(machine::kSortOrderNone);
+    std::array<std::int32_t, runtime::kMaxSortLists> raw{};
+    raw.fill(runtime::kSortOrderNone);
     const std::size_t count = std::min(orders.size(), raw.size());
     for (std::size_t i = 0U; i < count; ++i)
     {
@@ -172,14 +172,14 @@ void LoadSortOrders(std::span<const int> orders)
 
 bool PollSortOrders(std::span<int> out)
 {
-    std::array<std::int32_t, machine::kMaxSortLists> raw{};
-    raw.fill(machine::kSortOrderNone);
+    std::array<std::int32_t, runtime::kMaxSortLists> raw{};
+    raw.fill(runtime::kSortOrderNone);
     std::size_t count = 0U;
     if (Rewards_PollSortOrders(raw.data(), raw.size(), &count) == 0)
     {
         return false;
     }
-    std::ranges::fill(out, machine::kSortOrderNone);
+    std::ranges::fill(out, runtime::kSortOrderNone);
     const std::size_t limit = std::min(count, out.size());
     for (std::size_t i = 0U; i < limit; ++i)
     {
@@ -188,16 +188,16 @@ bool PollSortOrders(std::span<int> out)
     return true;
 }
 
-static_assert(kQolPanelLines == machine::kInfoPanelLines &&
-              kQolPanelLineBytes == machine::kInfoPanelLineBytes);
+static_assert(kQolPanelLines == runtime::kInfoPanelLines &&
+              kQolPanelLineBytes == runtime::kInfoPanelLineBytes);
 
-bool ReadInfoPanel(machine::InfoPanel& out)
+bool ReadInfoPanel(runtime::InfoPanel& out)
 {
     out.line_count = static_cast<std::size_t>(QolFormatPanel(out.lines));
     return out.line_count != 0U;
 }
 
-bool PollNotice(machine::Notice& out)
+bool PollNotice(runtime::Notice& out)
 {
     QolMasterAlert alert{};
     if (QolPollMasterAlert(&alert) == 0)
@@ -209,7 +209,7 @@ bool PollNotice(machine::Notice& out)
     return true;
 }
 
-bool ReadCharacter(int index, machine::CharacterSnapshot& out)
+bool ReadCharacter(int index, runtime::CharacterSnapshot& out)
 {
     PartyEditorSnapshot snap{};
     if (PartyEditorRead(index, &snap) == 0)
@@ -244,7 +244,7 @@ bool ReadCharacter(int index, machine::CharacterSnapshot& out)
     return true;
 }
 
-bool WriteCharacter(int index, const machine::CharacterEdit& edit)
+bool WriteCharacter(int index, const runtime::CharacterEdit& edit)
 {
     const PartyEditorEdit raw{
         .base_hp = edit.base_hp,
@@ -296,7 +296,7 @@ void ResetGameplay()
     }
     SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(), nullptr);
     SetFastRun(0);
-    SetFastRunSpeed(machine::kFastRunSpeedDefaultPercent);
+    SetFastRunSpeed(runtime::kFastRunSpeedDefaultPercent);
     CheatsReset();
     PartyEditorReset();
     QolResetTelemetry();
@@ -305,7 +305,7 @@ void ResetGameplay()
 
 } // namespace
 
-machine::Gameplay GameplayServices() noexcept
+runtime::Gameplay GameplayServices() noexcept
 {
     return {
         .apply_cheats = &ApplyCheats,

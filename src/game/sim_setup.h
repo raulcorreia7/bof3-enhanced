@@ -1,13 +1,13 @@
 #pragma once
 
-namespace machine
+namespace runtime
 {
 class ISimSetup;
 }
 
-namespace game
+namespace bof3
 {
 
-[[nodiscard]] machine::ISimSetup* SimSetupAdapter();
+[[nodiscard]] runtime::ISimSetup* SimSetupAdapter();
 
 }

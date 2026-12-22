@@ -37,31 +37,31 @@
 
 namespace
 {
-constexpr std::size_t kHookSlotCount = static_cast<std::size_t>(game::HookSlot::Count);
+constexpr std::size_t kHookSlotCount = static_cast<std::size_t>(bof3::HookSlot::Count);
 constexpr std::array<std::size_t, kHookSlotCount> kDispatchOrder{
-    static_cast<std::size_t>(game::HookSlot::Mod),
-    static_cast<std::size_t>(game::HookSlot::Gameplay),
-    static_cast<std::size_t>(game::HookSlot::Observer),
+    static_cast<std::size_t>(bof3::HookSlot::Mod),
+    static_cast<std::size_t>(bof3::HookSlot::Gameplay),
+    static_cast<std::size_t>(bof3::HookSlot::Observer),
 };
 
 struct ValueSlot
 {
-    game::HookValueFn fn = nullptr;
+    bof3::HookValueFn fn = nullptr;
 };
 
 struct EventSlot
 {
-    game::HookEventFn fn = nullptr;
+    bof3::HookEventFn fn = nullptr;
 };
 
 struct FuncSlot
 {
-    game::HookFuncFn fn = nullptr;
+    bof3::HookFuncFn fn = nullptr;
 };
 
 constexpr int kToggleBitMaskBits = 64;
-static_assert(game::kMaxHookFixId <= kToggleBitMaskBits &&
-                  game::kMaxHookFeatureId <= kToggleBitMaskBits,
+static_assert(bof3::kMaxHookFixID <= kToggleBitMaskBits &&
+                  bof3::kMaxHookFeatureID <= kToggleBitMaskBits,
               "ToggleMaskState stores fix and feature flags in uint64_t bitmasks");
 
 struct ToggleMaskState
@@ -126,8 +126,8 @@ struct ToggleMaskState
 struct OverlayReplacement
 {
     int overlay_id = -1;
-    game::HookOverlayFn target = nullptr;
-    game::HookOverlayFn replacement = nullptr;
+    bof3::HookOverlayFn target = nullptr;
+    bof3::HookOverlayFn replacement = nullptr;
 };
 
 struct GenericHookEntry
@@ -259,27 +259,27 @@ struct BattleSpawnBinding
 
 struct HookRegistry
 {
-    game::HookTableBaseFn table_base_fn = nullptr;
-    game::HookCapFn cap_fn = nullptr;
-    game::HookOverlayDispatchFn overlay_dispatch_fn = nullptr;
-    game::HookScriptOpcodeFn script_opcode_fn = nullptr;
-    game::HookEmiLoadEntryFn emi_load_entry_fn = nullptr;
+    bof3::HookTableBaseFn table_base_fn = nullptr;
+    bof3::HookCapFn cap_fn = nullptr;
+    bof3::HookOverlayDispatchFn overlay_dispatch_fn = nullptr;
+    bof3::HookScriptOpcodeFn script_opcode_fn = nullptr;
+    bof3::HookEmiLoadEntryFn emi_load_entry_fn = nullptr;
     BattleSpawnBinding battle_spawn{};
     ToggleMaskState fixes{};
     ToggleMaskState features{};
     std::array<ValueSlot, kHookSlotCount> values{};
     std::array<EventSlot, kHookSlotCount> events{};
-    std::array<game::IListener*, kHookSlotCount> listeners{};
-    NamedOverrideStore<void*, game::kModBaseKeys.size()> table_bases{game::kModBaseKeys};
-    NamedOverrideStore<std::uint32_t, game::kModBaseKeys.size()> table_counts{game::kModBaseKeys};
+    std::array<bof3::IListener*, kHookSlotCount> listeners{};
+    NamedOverrideStore<void*, bof3::kModBaseKeys.size()> table_bases{bof3::kModBaseKeys};
+    NamedOverrideStore<std::uint32_t, bof3::kModBaseKeys.size()> table_counts{bof3::kModBaseKeys};
     NamedOverrideStore<std::int64_t, kKnownCapNames.size()> caps{kKnownCapNames};
     std::vector<OverlayReplacement> overlay_replacements;
     std::shared_ptr<const std::vector<GenericHookEntry>> generic_hooks;
     std::uint64_t next_generic_handle = 1U;
-    std::array<FuncSlot, static_cast<std::size_t>(game::kMaxHookFuncId)> funcs{};
-    std::array<game::HookScriptOpcodeFn, static_cast<std::size_t>(game::kMaxScriptOpcode)>
+    std::array<FuncSlot, static_cast<std::size_t>(bof3::kMaxHookFuncID)> funcs{};
+    std::array<bof3::HookScriptOpcodeFn, static_cast<std::size_t>(bof3::kMaxScriptOpcode)>
         script_opcodes{};
-    std::array<bool, static_cast<std::size_t>(game::kMaxHookFuncId)> in_func{};
+    std::array<bool, static_cast<std::size_t>(bof3::kMaxHookFuncID)> in_func{};
     bool vanilla = false;
     std::uint8_t active_value_mask = 0U;
     std::uint8_t active_event_mask = 0U;
@@ -311,7 +311,7 @@ struct HookRegistry
             std::ranges::any_of(script_opcodes, [](auto fn) { return fn != nullptr; });
     }
 
-    void SetSlot(game::HookSlot slot, game::HookValueFn value, game::HookEventFn event) noexcept
+    void SetSlot(bof3::HookSlot slot, bof3::HookValueFn value, bof3::HookEventFn event) noexcept
     {
         const auto index = static_cast<std::size_t>(slot);
         if (index >= kHookSlotCount)
@@ -330,9 +330,9 @@ struct HookRegistry
                          event != nullptr);
     }
 
-    void SetFunc(int func_id, game::HookFuncFn fn) noexcept
+    void SetFunc(int func_id, bof3::HookFuncFn fn) noexcept
     {
-        if (func_id < 0 || func_id >= game::kMaxHookFuncId)
+        if (func_id < 0 || func_id >= bof3::kMaxHookFuncID)
         {
             core::Log::Warn("hooks", "ignoring out-of-range func hook id={}", func_id);
             return;
@@ -349,30 +349,30 @@ struct HookRegistry
 };
 
 HookRegistry s_hooks{};
-game::TextPresentation* s_text = nullptr;
+bof3::TextPresentation* s_text = nullptr;
 bof3::CameraHistory s_camera;
-machine::FieldCameraHost s_field_camera_host{};
+runtime::FieldCameraHost s_field_camera_host{};
 
-template <game::HookSlot Slot>
+template <bof3::HookSlot Slot>
 std::int64_t ListenerValueThunk(int id, std::int64_t value, std::va_list context) noexcept
 {
-    game::IListener* listener = s_hooks.listeners[static_cast<std::size_t>(Slot)];
+    bof3::IListener* listener = s_hooks.listeners[static_cast<std::size_t>(Slot)];
     return listener != nullptr ? listener->OnHookValue(id, value, context) : value;
 }
 
-template <game::HookSlot Slot> int ListenerEventThunk(int id, std::va_list context) noexcept
+template <bof3::HookSlot Slot> int ListenerEventThunk(int id, std::va_list context) noexcept
 {
-    game::IListener* listener = s_hooks.listeners[static_cast<std::size_t>(Slot)];
+    bof3::IListener* listener = s_hooks.listeners[static_cast<std::size_t>(Slot)];
     return listener != nullptr ? listener->OnHookEvent(id, context) : 0;
 }
 
-constexpr std::array<std::pair<game::HookValueFn, game::HookEventFn>, kHookSlotCount>
+constexpr std::array<std::pair<bof3::HookValueFn, bof3::HookEventFn>, kHookSlotCount>
     kListenerThunks{{
-        {&ListenerValueThunk<game::HookSlot::Gameplay>,
-         &ListenerEventThunk<game::HookSlot::Gameplay>},
-        {&ListenerValueThunk<game::HookSlot::Observer>,
-         &ListenerEventThunk<game::HookSlot::Observer>},
-        {&ListenerValueThunk<game::HookSlot::Mod>, &ListenerEventThunk<game::HookSlot::Mod>},
+        {&ListenerValueThunk<bof3::HookSlot::Gameplay>,
+         &ListenerEventThunk<bof3::HookSlot::Gameplay>},
+        {&ListenerValueThunk<bof3::HookSlot::Observer>,
+         &ListenerEventThunk<bof3::HookSlot::Observer>},
+        {&ListenerValueThunk<bof3::HookSlot::Mod>, &ListenerEventThunk<bof3::HookSlot::Mod>},
     }};
 
 bool TraceCamera()
@@ -417,27 +417,27 @@ bool TraceCamera()
 [[nodiscard]] std::int64_t DispatchGenericValue(int id, std::int64_t value,
                                                 std::va_list args) noexcept
 {
-    const ModHook* hook = game::FindModHook(id);
+    const ModHook* hook = bof3::FindModHook(id);
     if (hook == nullptr || hook->kind != MOD_HOOK_VALUE || hook->api == nullptr)
     {
         return value;
     }
     Bof3HookPayload payload = Bof3HookMakePayload(value, hook->argc);
-    if (!game::UnpackModHookArgs(*hook, args, payload.args, &payload.argc))
+    if (!bof3::UnpackModHookArgs(*hook, args, payload.args, &payload.argc))
     {
         return value;
     }
     if (hook->has_range != 0U)
     {
-        const game::ModHookRange range =
-            game::ResolveModHookRange(*hook, std::span(payload.args).first(payload.argc));
+        const bof3::ModHookRange range =
+            bof3::ResolveModHookRange(*hook, std::span(payload.args).first(payload.argc));
         payload.has_range = 1U;
         payload.min_value = range.low;
         payload.max_value = range.high;
     }
     const Bof3HookEvent event =
         Bof3HookMakeEvent(hook->api, static_cast<std::uint32_t>(id), BOF3_HOOK_FLAG_INTERCEPTOR);
-    const Bof3HookResult res = game::DispatchGenericHook(event, payload);
+    const Bof3HookResult res = bof3::DispatchGenericHook(event, payload);
     if (res != BOF3_HOOK_MODIFY)
     {
         return value;
@@ -452,13 +452,13 @@ bool TraceCamera()
 
 [[nodiscard]] int DispatchGenericEvent(int id, std::va_list args) noexcept
 {
-    const ModHook* hook = game::FindModHook(id);
+    const ModHook* hook = bof3::FindModHook(id);
     if (hook == nullptr || hook->kind != MOD_HOOK_EVENT || hook->api == nullptr)
     {
         return 0;
     }
     Bof3HookPayload payload = Bof3HookMakePayload(0, hook->argc);
-    if (!game::UnpackModHookArgs(*hook, args, payload.args, &payload.argc))
+    if (!bof3::UnpackModHookArgs(*hook, args, payload.args, &payload.argc))
     {
         return 0;
     }
@@ -466,20 +466,20 @@ bool TraceCamera()
                                     ? (BOF3_HOOK_FLAG_INTERCEPTOR | BOF3_HOOK_FLAG_CANCELABLE)
                                     : BOF3_HOOK_FLAG_EVENT;
     const Bof3HookEvent event = Bof3HookMakeEvent(hook->api, static_cast<std::uint32_t>(id), flags);
-    const Bof3HookResult res = game::DispatchGenericHook(event, payload);
+    const Bof3HookResult res = bof3::DispatchGenericHook(event, payload);
     return (hook->cancel != 0U && res == BOF3_HOOK_CANCEL) ? 1 : 0;
 }
 
 std::uint64_t GenericRegisterThunk(void* /*registry*/,
                                    const Bof3HookRegistration* registration) noexcept
 {
-    return registration != nullptr ? game::RegisterGenericHook(*registration)
+    return registration != nullptr ? bof3::RegisterGenericHook(*registration)
                                    : BOF3_HOOK_INVALID_HANDLE;
 }
 
 int GenericUnregisterThunk(void* /*registry*/, std::uint64_t handle) noexcept
 {
-    return game::UnregisterGenericHook(handle) ? 1 : 0;
+    return bof3::UnregisterGenericHook(handle) ? 1 : 0;
 }
 
 Bof3HookResult GenericDispatchThunk(void* /*registry*/, const Bof3HookEvent* event,
@@ -489,11 +489,11 @@ Bof3HookResult GenericDispatchThunk(void* /*registry*/, const Bof3HookEvent* eve
     {
         return BOF3_HOOK_ERROR;
     }
-    return game::DispatchGenericHook(*event, *payload);
+    return bof3::DispatchGenericHook(*event, *payload);
 }
 }
 
-namespace game
+namespace bof3
 {
 
 void SetVanillaMode(bool vanilla) noexcept
@@ -514,13 +514,13 @@ void SetTextPresentation(TextPresentation* presentation) noexcept
 
 void SetHookFix(int fix_id, bool enabled) noexcept
 {
-    s_hooks.fixes.SetUser(fix_id, kMaxHookFixId, enabled);
+    s_hooks.fixes.SetUser(fix_id, kMaxHookFixID, enabled);
     core::Log::Debug("hooks", "fix id={} user_enabled={}", fix_id, enabled);
 }
 
 void SetModHookFix(int fix_id, bool enabled) noexcept
 {
-    s_hooks.fixes.SetMod(fix_id, kMaxHookFixId, enabled);
+    s_hooks.fixes.SetMod(fix_id, kMaxHookFixID, enabled);
     core::Log::Debug("hooks", "fix id={} mod_enabled={}", fix_id, enabled);
 }
 
@@ -531,13 +531,13 @@ void ClearAllHookFixes() noexcept
 
 void SetHookFeature(int feature_id, bool enabled) noexcept
 {
-    s_hooks.features.SetUser(feature_id, kMaxHookFeatureId, enabled);
+    s_hooks.features.SetUser(feature_id, kMaxHookFeatureID, enabled);
     core::Log::Debug("hooks", "feature id={} user_enabled={}", feature_id, enabled);
 }
 
 void SetModHookFeature(int feature_id, bool enabled) noexcept
 {
-    s_hooks.features.SetMod(feature_id, kMaxHookFeatureId, enabled);
+    s_hooks.features.SetMod(feature_id, kMaxHookFeatureID, enabled);
     core::Log::Debug("hooks", "feature id={} mod_enabled={}", feature_id, enabled);
 }
 
@@ -930,7 +930,7 @@ Bof3HookResult DispatchGenericHook(const Bof3HookEvent& event, Bof3HookPayload& 
     return DispatchGenericSnapshot(*snapshot, event, canonical, payload);
 }
 
-Bof3HookRegistryApi GenericHookRegistryApi() noexcept
+Bof3HookRegistryApi GenericHookRegistryAPI() noexcept
 {
     return Bof3HookRegistryApi{
         .abi_version = BOF3_HOOK_ABI_VERSION,
@@ -942,9 +942,9 @@ Bof3HookRegistryApi GenericHookRegistryApi() noexcept
     };
 }
 
-const machine::NativeHookSeamOps& NativeHookBindings() noexcept
+const runtime::NativeHookSeamOps& NativeHookBindings() noexcept
 {
-    static const machine::NativeHookSeamOps s_ops{
+    static const runtime::NativeHookSeamOps s_ops{
         .set_table_base =
             [](const char* name, void* base) noexcept
         {
@@ -986,7 +986,7 @@ const machine::NativeHookSeamOps& NativeHookBindings() noexcept
     return s_ops;
 }
 
-void SetFieldCameraHost(machine::FieldCameraHost host) noexcept
+void SetFieldCameraHost(runtime::FieldCameraHost host) noexcept
 {
     s_field_camera_host = host;
 }
@@ -998,12 +998,12 @@ extern "C"
 {
     int Port_HookFix(int id)
     {
-        return s_hooks.fixes.Test(id, game::kMaxHookFixId) ? 1 : 0;
+        return s_hooks.fixes.Test(id, bof3::kMaxHookFixID) ? 1 : 0;
     }
 
     int Port_HookFeature(int id)
     {
-        return s_hooks.features.Test(id, game::kMaxHookFeatureId) ? 1 : 0;
+        return s_hooks.features.Test(id, bof3::kMaxHookFeatureID) ? 1 : 0;
     }
 
     static void PollPendingBattleSpawns() noexcept
@@ -1014,8 +1014,8 @@ extern "C"
         {
             return;
         }
-        auto& ext = game::ActiveExtendedState();
-        game::EnemySpawnRequest req{};
+        auto& ext = bof3::ActiveExtendedState();
+        bof3::EnemySpawnRequest req{};
         while (!ext.PendingSpawns().empty())
         {
             const std::uint32_t current = *s_hooks.battle_spawn.enemy_count;
@@ -1057,7 +1057,7 @@ extern "C"
         {
             return value;
         }
-        const auto& ext = game::ActiveExtendedState();
+        const auto& ext = bof3::ActiveExtendedState();
         if (ext.EnemyScales().empty() && ext.GlobalEnemyScale() == nullptr)
         {
             return value;
@@ -1073,14 +1073,14 @@ extern "C"
             return value;
         }
         const auto enemy_id = static_cast<std::uint32_t>(enemy_index);
-        const game::EnemyScaleSpec* spec = ext.FindEnemyScale(enemy_id);
+        const bof3::EnemyScaleSpec* spec = ext.FindEnemyScale(enemy_id);
         if (spec == nullptr)
         {
             return value;
         }
         if (id == HOOK_ENEMY_LEVEL)
         {
-            return game::ApplyStatScale(value, spec->level);
+            return bof3::ApplyStatScale(value, spec->level);
         }
         if (id == HOOK_ENEMY_EXP)
         {
@@ -1090,17 +1090,17 @@ extern "C"
         switch (stat_kind)
         {
         case STAT_HP:
-            return game::ApplyStatScale(value, spec->hp);
+            return bof3::ApplyStatScale(value, spec->hp);
         case STAT_AP:
-            return game::ApplyStatScale(value, spec->ap);
+            return bof3::ApplyStatScale(value, spec->ap);
         case STAT_POWER:
-            return game::ApplyStatScale(value, spec->power);
+            return bof3::ApplyStatScale(value, spec->power);
         case STAT_DEFENSE:
-            return game::ApplyStatScale(value, spec->defense);
+            return bof3::ApplyStatScale(value, spec->defense);
         case STAT_AGILITY:
-            return game::ApplyStatScale(value, spec->agility);
+            return bof3::ApplyStatScale(value, spec->agility);
         case STAT_INTELLIGENCE:
-            return game::ApplyStatScale(value, spec->intelligence);
+            return bof3::ApplyStatScale(value, spec->intelligence);
         default:
             return value;
         }
@@ -1118,7 +1118,7 @@ extern "C"
         std::va_list context;
         va_start(context, value);
         std::int64_t text_result = value;
-        if (game::TryDispatchTextValue(s_text, id, value, context, text_result))
+        if (bof3::TryDispatchTextValue(s_text, id, value, context, text_result))
         {
             va_end(context);
             return text_result;
@@ -1138,7 +1138,7 @@ extern "C"
         }
         for (const std::size_t slot : kDispatchOrder)
         {
-            const game::HookValueFn handler = s_hooks.values[slot].fn;
+            const bof3::HookValueFn handler = s_hooks.values[slot].fn;
             if (handler == nullptr)
             {
                 continue;
@@ -1168,12 +1168,12 @@ extern "C"
         }
         else if (id == HOOK_BATTLE_END)
         {
-            game::ClearBattleSpawnBinding();
+            bof3::ClearBattleSpawnBinding();
         }
         std::va_list context;
         va_start(context, id);
         int text_result = 0;
-        if (game::TryDispatchTextEvent(s_text, id, context, text_result))
+        if (bof3::TryDispatchTextEvent(s_text, id, context, text_result))
         {
             va_end(context);
             return text_result;
@@ -1187,7 +1187,7 @@ extern "C"
         int combined = 0;
         for (const std::size_t slot : kDispatchOrder)
         {
-            const game::HookEventFn handler = s_hooks.events[slot].fn;
+            const bof3::HookEventFn handler = s_hooks.events[slot].fn;
             if (handler == nullptr)
             {
                 continue;
@@ -1211,12 +1211,12 @@ extern "C"
 
     int Port_HookFuncCall(int id, std::int32_t* out_ret, ...)
     {
-        if (id < 0 || id >= game::kMaxHookFuncId)
+        if (id < 0 || id >= bof3::kMaxHookFuncID)
         {
             return 0;
         }
         const auto index = static_cast<std::size_t>(id);
-        const game::HookFuncFn handler = s_hooks.funcs[index].fn;
+        const bof3::HookFuncFn handler = s_hooks.funcs[index].fn;
         if (handler == nullptr || s_hooks.in_func[index])
         {
             return 0;
@@ -1256,7 +1256,7 @@ extern "C"
 
     std::uint32_t Port_HookTableCount(const char* name, std::uint32_t default_count)
     {
-        return name != nullptr ? game::GetHookTableCount(name, default_count) : default_count;
+        return name != nullptr ? bof3::GetHookTableCount(name, default_count) : default_count;
     }
 
     std::int64_t Port_HookCap(const char* name, std::int64_t default_val)
@@ -1273,13 +1273,13 @@ extern "C"
         return current;
     }
 
-    game::HookOverlayFn Port_HookOverlayDispatch(int overlay_id, game::HookOverlayFn fn)
+    bof3::HookOverlayFn Port_HookOverlayDispatch(int overlay_id, bof3::HookOverlayFn fn)
     {
         if (s_hooks.vanilla || !s_hooks.has_overlay_hooks)
         {
             return fn;
         }
-        game::HookOverlayFn current = fn;
+        bof3::HookOverlayFn current = fn;
         for (const OverlayReplacement& entry : s_hooks.overlay_replacements)
         {
             if ((entry.overlay_id < 0 || entry.overlay_id == overlay_id) &&
@@ -1292,7 +1292,7 @@ extern "C"
         }
         if (s_hooks.overlay_dispatch_fn != nullptr)
         {
-            if (game::HookOverlayFn next = s_hooks.overlay_dispatch_fn(overlay_id, current);
+            if (bof3::HookOverlayFn next = s_hooks.overlay_dispatch_fn(overlay_id, current);
                 next != nullptr)
             {
                 current = next;
@@ -1307,9 +1307,9 @@ extern "C"
         {
             return 0;
         }
-        if (op >= 0 && op < game::kMaxScriptOpcode)
+        if (op >= 0 && op < bof3::kMaxScriptOpcode)
         {
-            if (const game::HookScriptOpcodeFn fn =
+            if (const bof3::HookScriptOpcodeFn fn =
                     s_hooks.script_opcodes[static_cast<std::size_t>(op)];
                 fn != nullptr)
             {
@@ -1358,12 +1358,12 @@ extern "C"
 
     int Port_PlayLogoMovie(void)
     {
-        return machine::Machine::PlayLogoMovie() ? 1 : 0;
+        return runtime::Machine::PlayLogoMovie() ? 1 : 0;
     }
 
     void Port_OnFrameBoundary(void)
     {
-        machine::Machine::OnFrameBoundary();
+        runtime::Machine::OnFrameBoundary();
     }
 
     void Port_SetResumeSite(std::uint8_t site)
@@ -1382,7 +1382,7 @@ extern "C"
                 return handled;
             }
         }
-        if (game::EmiLoader* loader = game::EmiLoader::Active())
+        if (bof3::EmiLoader* loader = bof3::EmiLoader::Active())
         {
             return loader->OnLoadEntry(load_arg, first_word, bytes_left);
         }

@@ -15,10 +15,10 @@
 namespace psx
 {
 
-inline constexpr std::size_t kCanonicalVramWidth = 1024U;
-inline constexpr std::size_t kCanonicalVramHeight = 512U;
-inline constexpr std::size_t kCanonicalVramBytes =
-    kCanonicalVramWidth * kCanonicalVramHeight * sizeof(std::uint16_t);
+inline constexpr std::size_t kCanonicalVRAMWidth = 1024U;
+inline constexpr std::size_t kCanonicalVRAMHeight = 512U;
+inline constexpr std::size_t kCanonicalVRAMBytes =
+    kCanonicalVRAMWidth * kCanonicalVRAMHeight * sizeof(std::uint16_t);
 inline constexpr int kRetailViewportWidth = 320;
 inline constexpr int kMaxWidescreenExtraCols = 368;
 inline constexpr int kWidescreenRenderGuardCols = 48;
@@ -81,7 +81,7 @@ struct VideoDisplayMode
 };
 
 // GPUS v1 registers shared by both video backends. Presentation resources stay local.
-struct GpuRegisters
+struct GPURegisters
 {
     static constexpr int kDefaultWidth = 256;
     static constexpr int kDefaultHeight = 240;
@@ -96,8 +96,8 @@ struct GpuRegisters
     std::int32_t draw_offset_y = 0;
     std::int32_t area_start_x = 0;
     std::int32_t area_start_y = 0;
-    std::int32_t area_end_x = kCanonicalVramWidth - 1;
-    std::int32_t area_end_y = kCanonicalVramHeight - 1;
+    std::int32_t area_end_x = kCanonicalVRAMWidth - 1;
+    std::int32_t area_end_y = kCanonicalVRAMHeight - 1;
     std::uint32_t cur_twin = kDefaultWindow;
     std::uint16_t cur_tpage = 0;
     bool disp_on = false;
@@ -120,7 +120,7 @@ struct GpuRegisters
     }
 
     [[nodiscard]] bool Encode(std::vector<std::uint8_t>& gpu) const;
-    [[nodiscard]] static std::optional<GpuRegisters>
+    [[nodiscard]] static std::optional<GPURegisters>
     Decode(std::span<const std::uint8_t> vram, std::span<const std::uint8_t> gpu) noexcept;
 };
 
@@ -214,13 +214,13 @@ void RestoreSceneOwners(std::span<const std::uint8_t> data);
 [[nodiscard]] std::uint16_t ItemIconKey(const void* packet) noexcept;
 [[nodiscard]] PrimitiveOwner FindPrimitiveOwner(const void* packet) noexcept;
 void SetGp0PacketObserver(Gp0PacketObserverFn observer) noexcept;
-void ResetGpuGlobals() noexcept;
-[[nodiscard]] bool HasPendingGpuStores() noexcept;
+void ResetGPUGlobals() noexcept;
+[[nodiscard]] bool HasPendingGPUStores() noexcept;
 void RegisterAllowedDrawSyncCallback(void (*fn)()) noexcept;
-[[nodiscard]] std::size_t GpuGlobalsSnapshotSize() noexcept;
-[[nodiscard]] bool CaptureGpuGlobalsSnapshot(std::vector<std::uint8_t>& out);
-[[nodiscard]] bool ValidateGpuGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;
-[[nodiscard]] bool RestoreGpuGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;
+[[nodiscard]] std::size_t GPUGlobalsSnapshotSize() noexcept;
+[[nodiscard]] bool CaptureGPUGlobalsSnapshot(std::vector<std::uint8_t>& out);
+[[nodiscard]] bool ValidateGPUGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;
+[[nodiscard]] bool RestoreGPUGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept;
 
 class IVideo
 {

@@ -35,17 +35,17 @@
 #include <string_view>
 #include <system_error>
 
-namespace classic_host::gpu_detail
+namespace platform::gfx::detail
 {
-bool InitGpuDevice(SDL_Window* window, bool headless);
-void ShutdownGpuDevice();
-void ResetGpuState();
-void GpuNotifyWindowResized(int width, int height);
-void GpuNotifyDisplayChanged();
-void GpuPrepareForSurfaceChange();
+bool InitGPUDevice(SDL_Window* window, bool headless);
+void ShutdownGPUDevice();
+void ResetGPUState();
+void GPUNotifyWindowResized(int width, int height);
+void GPUNotifyDisplayChanged();
+void GPUPrepareForSurfaceChange();
 }
 
-namespace classic_host
+namespace platform
 {
 namespace
 {
@@ -107,7 +107,7 @@ void ApplyFullscreenState(bool fullscreen)
     }
     SDL_SyncWindow(s_host.window.get());
     SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
-    gpu_detail::GpuNotifyWindowResized(s_host.win_w, s_host.win_h);
+    platform::gfx::detail::GPUNotifyWindowResized(s_host.win_w, s_host.win_h);
 }
 
 bool SDLCALL OnAppEvent([[maybe_unused]] void* userdata, SDL_Event* event)
@@ -125,7 +125,7 @@ bool SDLCALL OnAppEvent([[maybe_unused]] void* userdata, SDL_Event* event)
     {
         SDL_SetAtomicInt(&s_host.in_background, 0);
         SDL_SetAtomicInt(&s_host.timing_reset, static_cast<int>(TimingResetConsumer::Pacer) |
-                                                   static_cast<int>(TimingResetConsumer::Gpu));
+                                                   static_cast<int>(TimingResetConsumer::GPU));
     }
     return true;
 }
@@ -142,12 +142,12 @@ void HandleSystemEvent(const SDL_Event& event)
         if (s_host.window)
         {
             SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
-            gpu_detail::GpuNotifyWindowResized(s_host.win_w, s_host.win_h);
+            platform::gfx::detail::GPUNotifyWindowResized(s_host.win_w, s_host.win_h);
         }
         break;
     case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
     case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
-        gpu_detail::GpuNotifyDisplayChanged();
+        platform::gfx::detail::GPUNotifyDisplayChanged();
         break;
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
         SetHostWindowSizeInPixels(s_host.win_w, s_host.win_h);
@@ -210,7 +210,7 @@ bool InitHostVideo(bool headless)
         s_host.last_init_error = std::format("Video subsystem failed to start ({}).", err);
         return false;
     }
-    core::SetCpuFeatures({
+    core::SetCPUFeatures({
         .sse2 = SDL_HasSSE2(),
         .sse4_1 = SDL_HasSSE41(),
         .avx2 = SDL_HasAVX2(),
@@ -272,11 +272,11 @@ static bool InitRenderer()
     }
     if (renderer != "software")
     {
-        if (gpu_detail::InitGpuDevice(s_host.window.get(), s_host.headless_mode))
+        if (platform::gfx::detail::InitGPUDevice(s_host.window.get(), s_host.headless_mode))
         {
             return true;
         }
-        gpu_detail::ShutdownGpuDevice();
+        platform::gfx::detail::ShutdownGPUDevice();
         if (renderer == "vulkan")
         {
             return false;
@@ -318,7 +318,7 @@ bool InitHostPlatform()
     if (s_host.window)
     {
         SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
-        gpu_detail::GpuNotifyWindowResized(s_host.win_w, s_host.win_h);
+        platform::gfx::detail::GPUNotifyWindowResized(s_host.win_w, s_host.win_h);
     }
     if (s_host.pending_fullscreen || s_host.fullscreen)
     {
@@ -378,7 +378,7 @@ void ShutdownHostPlatform()
         psx::SetActiveVideo(nullptr);
     }
     s_host.software.reset();
-    gpu_detail::ShutdownGpuDevice();
+    platform::gfx::detail::ShutdownGPUDevice();
     s_host.window.reset();
     s_host.window_visible = false;
     SDL_Quit();
@@ -387,7 +387,7 @@ void ShutdownHostPlatform()
     s_host.last_init_error.clear();
 }
 
-namespace gpu_detail
+namespace gfx::detail
 {
 void SetHostInitError(std::string_view message)
 {
@@ -441,7 +441,7 @@ void ApplyPendingHostFullscreen()
     {
         return;
     }
-    gpu_detail::GpuPrepareForSurfaceChange();
+    platform::gfx::detail::GPUPrepareForSurfaceChange();
     ApplyFullscreenState(s_host.pending_fullscreen);
 }
 
@@ -461,7 +461,7 @@ void SetHostWindowSizeInPixels(int width, int height)
     SDL_SetWindowSize(s_host.window.get(),
                       core::RoundAwayFromZero(static_cast<float>(width) / density),
                       core::RoundAwayFromZero(static_cast<float>(height) / density));
-    gpu_detail::GpuNotifyWindowResized(width, height);
+    platform::gfx::detail::GPUNotifyWindowResized(width, height);
 }
 
 void SetHeadlessMode(bool headless)
@@ -677,18 +677,18 @@ extern "C"
 {
     bool Classic_InitPlatform(void)
     {
-        return classic_host::InitHostPlatform();
+        return platform::InitHostPlatform();
     }
 
     void ResetPlatform(void)
     {
-        classic_host::gpu_detail::ResetGpuState();
-        classic_host::ShutdownHostPlatform();
+        platform::gfx::detail::ResetGPUState();
+        platform::ShutdownHostPlatform();
     }
 
     void PsxBackend_SetTitle(const char* str)
     {
-        classic_host::SetWindowTitle(str);
+        platform::SetWindowTitle(str);
     }
 }
 // NOLINTEND(readability-identifier-naming)

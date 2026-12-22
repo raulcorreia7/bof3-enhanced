@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace game
+namespace bof3
 {
 
 enum class HookSlot : std::uint8_t
@@ -21,9 +21,9 @@ enum class HookSlot : std::uint8_t
     Count = 3,
 };
 
-inline constexpr int kMaxHookFixId = 64;
-inline constexpr int kMaxHookFeatureId = 64;
-inline constexpr int kMaxHookFuncId = 32;
+inline constexpr int kMaxHookFixID = 64;
+inline constexpr int kMaxHookFeatureID = 64;
+inline constexpr int kMaxHookFuncID = 32;
 inline constexpr int kMaxScriptOpcode = 256;
 inline constexpr int kHookFixItemRollback = 0;
 
@@ -51,7 +51,7 @@ using HookEmiLoadEntryFn = int (*)(std::uint32_t load_arg, std::uint32_t first_w
                                    std::uint32_t bytes_left);
 
 void SetHookHandlers(HookValueFn value, HookEventFn event) noexcept;
-void SetFieldCameraHost(machine::FieldCameraHost host) noexcept;
+void SetFieldCameraHost(runtime::FieldCameraHost host) noexcept;
 void SetHookSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept;
 void SetHookListener(HookSlot slot, IListener* listener) noexcept;
 void SetHookFuncHandler(int func_id, HookFuncFn fn) noexcept;
@@ -91,14 +91,14 @@ void ClearHookEmiLoadEntryHandler() noexcept;
 void ClearBattleSpawnBinding() noexcept;
 
 void ClearAllUnblockHooks() noexcept;
-[[nodiscard]] const machine::NativeHookSeamOps& NativeHookBindings() noexcept;
+[[nodiscard]] const runtime::NativeHookSeamOps& NativeHookBindings() noexcept;
 
 [[nodiscard]] std::uint64_t RegisterGenericHook(const Bof3HookRegistration& registration) noexcept;
 bool UnregisterGenericHook(std::uint64_t handle) noexcept;
 void ClearAllGenericHooks() noexcept;
 [[nodiscard]] bool HasGenericHooks() noexcept;
 Bof3HookResult DispatchGenericHook(const Bof3HookEvent& event, Bof3HookPayload& payload) noexcept;
-[[nodiscard]] Bof3HookRegistryApi GenericHookRegistryApi() noexcept;
+[[nodiscard]] Bof3HookRegistryApi GenericHookRegistryAPI() noexcept;
 
 struct TextCell;
 

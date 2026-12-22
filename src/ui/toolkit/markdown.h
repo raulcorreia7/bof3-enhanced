@@ -176,8 +176,7 @@ struct MarkdownLayoutKey
     [[nodiscard]] bool operator==(const MarkdownLayoutKey&) const noexcept = default;
 };
 
-[[nodiscard]] std::uint64_t
-ComputeMarkdownThemeSignature(const engine::theme::UITheme& theme) noexcept;
+[[nodiscard]] std::uint64_t ComputeMarkdownThemeSignature(const ui::UITheme& theme) noexcept;
 
 class MarkdownLayoutCache
 {
@@ -185,13 +184,12 @@ public:
     MarkdownLayoutCache() = default;
 
     const MarkdownLayout& EnsureLayout(std::string_view markdown_utf8, float wrap_width,
-                                       float base_font_px, const engine::ui::Canvas& canvas,
-                                       const engine::theme::UITheme& theme);
+                                       float base_font_px, const ui::Canvas& canvas,
+                                       const ui::UITheme& theme);
 
     const MarkdownLayout& EnsureLayoutForDocument(const MarkdownDocument& doc, float wrap_width,
-                                                  float base_font_px,
-                                                  const engine::ui::Canvas& canvas,
-                                                  const engine::theme::UITheme& theme);
+                                                  float base_font_px, const ui::Canvas& canvas,
+                                                  const ui::UITheme& theme);
 
     void Clear();
 
@@ -216,8 +214,8 @@ private:
 [[nodiscard]] std::vector<int> FindMarkdownMatches(const MarkdownLayout& layout,
                                                    std::string_view query);
 
-void DrawMarkdown(const engine::ui::Canvas& canvas, const core::Rect& area, float scroll_y,
-                  const MarkdownLayout& layout, const engine::theme::UITheme& theme,
+void DrawMarkdown(const ui::Canvas& canvas, const core::Rect& area, float scroll_y,
+                  const MarkdownLayout& layout, const ui::UITheme& theme,
                   const UITextureBank* textures = nullptr, std::string_view search_query = {},
                   int active_match_line = -1);
 

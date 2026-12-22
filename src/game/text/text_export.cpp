@@ -19,7 +19,7 @@
 #include <system_error>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 namespace
 {

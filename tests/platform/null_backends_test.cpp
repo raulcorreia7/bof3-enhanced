@@ -30,7 +30,7 @@ void Check(bool ok, std::source_location where = std::source_location::current()
 
 void TestNullBackends()
 {
-    std::unique_ptr<engine::IAssetSource> assets = std::make_unique<engine::NullAssetSource>();
+    std::unique_ptr<runtime::IAssetSource> assets = std::make_unique<runtime::NullAssetSource>();
     Check(!assets->Exists("mods/example.txt"));
     Check(!assets->FileSize("mods/example.txt").has_value());
     Check(!assets->ReadAll("mods/example.txt").has_value());
@@ -39,8 +39,8 @@ void TestNullBackends()
     Check(assets->Enumerate().empty());
     Check(!assets->FindEmiOverride("world00", 0U).has_value());
 
-    frontend::NullHostVideo video;
-    frontend::IHostVideo& video_iface = video;
+    platform::NullHostVideo video;
+    platform::IHostVideo& video_iface = video;
     video_iface.Reset();
     video_iface.DisplayEnable(true);
     const std::array<std::uint32_t, 4> pkt{0U, 0U, 0U, 0U};
@@ -50,8 +50,8 @@ void TestNullBackends()
     Check(video.ResetCount() == 1U && video.DisplayEnabled() && video.PrimPushCount() == 1U &&
           video.FlushCount() == 1U && video.PresentCount() == 1U);
 
-    frontend::NullAudioOutput audio;
-    frontend::IAudioOutput& audio_iface = audio;
+    platform::NullAudioOutput audio;
+    platform::IAudioOutput& audio_iface = audio;
     Check(audio_iface.Open());
     const std::array<std::int16_t, 8> pcm{1, 2, 3, 4, 5, 6, 7, 8};
     audio_iface.PushVBlank(pcm, 1U);
@@ -65,8 +65,8 @@ void TestNullBackends()
     audio_iface.Close();
     Check(!audio.IsOpen());
 
-    frontend::NullPadInputSource pad;
-    frontend::IPadInputSource& pad_iface = pad;
+    platform::NullPadInputSource pad;
+    platform::IPadInputSource& pad_iface = pad;
     Check(pad_iface.ConnectedCount() == 0);
     psx::PadDeviceState state{};
     Check(pad_iface.Sample(state) == 0);

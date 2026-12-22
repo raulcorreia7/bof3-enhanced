@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine::ui
+namespace ui
 {
 namespace
 {
@@ -51,7 +51,7 @@ void AppendF32(std::vector<std::uint8_t>& buf, float v)
     AppendU32(buf, std::bit_cast<std::uint32_t>(v));
 }
 
-void AppendUvRect(std::vector<std::uint8_t>& buf, const machine::SkinUvRect& r)
+void AppendUvRect(std::vector<std::uint8_t>& buf, const runtime::SkinUvRect& r)
 {
     AppendF32(buf, r.u0);
     AppendF32(buf, r.v0);
@@ -61,7 +61,7 @@ void AppendUvRect(std::vector<std::uint8_t>& buf, const machine::SkinUvRect& r)
     AppendU32(buf, static_cast<std::uint32_t>(r.height));
 }
 
-void AppendGlyph(std::vector<std::uint8_t>& buf, const machine::SkinGlyph& g)
+void AppendGlyph(std::vector<std::uint8_t>& buf, const runtime::SkinGlyph& g)
 {
     AppendUvRect(buf, g.uv);
     buf.push_back(static_cast<std::uint8_t>(g.bearing_x));
@@ -70,7 +70,7 @@ void AppendGlyph(std::vector<std::uint8_t>& buf, const machine::SkinGlyph& g)
     buf.push_back(0U);
 }
 
-void AppendNineSlice(std::vector<std::uint8_t>& buf, const machine::SkinNineSlice& ns)
+void AppendNineSlice(std::vector<std::uint8_t>& buf, const runtime::SkinNineSlice& ns)
 {
     AppendF32(buf, ns.u0);
     AppendF32(buf, ns.v0);
@@ -86,7 +86,7 @@ void AppendNineSlice(std::vector<std::uint8_t>& buf, const machine::SkinNineSlic
     AppendF32(buf, ns.border_b);
 }
 
-void AppendWindowFrame(std::vector<std::uint8_t>& buf, const machine::SkinWindowFrame& wf)
+void AppendWindowFrame(std::vector<std::uint8_t>& buf, const runtime::SkinWindowFrame& wf)
 {
     AppendUvRect(buf, wf.tl);
     AppendUvRect(buf, wf.t);
@@ -100,9 +100,9 @@ void AppendWindowFrame(std::vector<std::uint8_t>& buf, const machine::SkinWindow
 }
 
 void AppendSfxClips(std::vector<std::uint8_t>& buf,
-                    const std::array<machine::SkinSfxClip, machine::kSkinSfxCount>& clips)
+                    const std::array<runtime::SkinSfxClip, runtime::kSkinSfxCount>& clips)
 {
-    for (const machine::SkinSfxClip& clip : clips)
+    for (const runtime::SkinSfxClip& clip : clips)
     {
         AppendU32(buf, clip.sample_rate);
         AppendU32(buf, static_cast<std::uint32_t>(clip.pcm.size()));
@@ -144,7 +144,7 @@ struct Reader
         return true;
     }
 
-    bool ReadUvRect(machine::SkinUvRect& r) noexcept
+    bool ReadUvRect(runtime::SkinUvRect& r) noexcept
     {
         std::uint32_t w = 0U;
         std::uint32_t h = 0U;
@@ -155,7 +155,7 @@ struct Reader
         return ok;
     }
 
-    bool ReadGlyph(machine::SkinGlyph& g) noexcept
+    bool ReadGlyph(runtime::SkinGlyph& g) noexcept
     {
         std::uint8_t bx = 0U;
         std::uint8_t pad = 0U;
@@ -165,7 +165,7 @@ struct Reader
         return ok;
     }
 
-    bool ReadNineSlice(machine::SkinNineSlice& ns) noexcept
+    bool ReadNineSlice(runtime::SkinNineSlice& ns) noexcept
     {
         return ReadF32(ns.u0) && ReadF32(ns.v0) && ReadF32(ns.u1) && ReadF32(ns.v1) &&
                ReadF32(ns.inner_u0) && ReadF32(ns.inner_v0) && ReadF32(ns.inner_u1) &&
@@ -173,16 +173,16 @@ struct Reader
                ReadF32(ns.border_r) && ReadF32(ns.border_b);
     }
 
-    bool ReadWindowFrame(machine::SkinWindowFrame& wf) noexcept
+    bool ReadWindowFrame(runtime::SkinWindowFrame& wf) noexcept
     {
         return ReadUvRect(wf.tl) && ReadUvRect(wf.t) && ReadUvRect(wf.tr) && ReadUvRect(wf.l) &&
                ReadUvRect(wf.fill) && ReadUvRect(wf.r) && ReadUvRect(wf.bl) && ReadUvRect(wf.b) &&
                ReadUvRect(wf.br);
     }
 
-    bool ReadSfxClips(std::array<machine::SkinSfxClip, machine::kSkinSfxCount>& clips)
+    bool ReadSfxClips(std::array<runtime::SkinSfxClip, runtime::kSkinSfxCount>& clips)
     {
-        for (machine::SkinSfxClip& clip : clips)
+        for (runtime::SkinSfxClip& clip : clips)
         {
             std::uint32_t count = 0U;
             if (!ReadU32(clip.sample_rate) || !ReadU32(count) || count > kMaxSfxSamplesPerClip)
@@ -212,7 +212,7 @@ std::filesystem::path SkinCachePath(const std::filesystem::path& cache_dir,
     return cache_dir / std::format("ui-atlas-{:016x}.raw", source_hash);
 }
 
-bool SaveSkinCache(const std::filesystem::path& path, const machine::BakedUISkin& skin)
+bool SaveSkinCache(const std::filesystem::path& path, const runtime::BakedUISkin& skin)
 {
     if (!skin.Valid())
     {
@@ -227,7 +227,7 @@ bool SaveSkinCache(const std::filesystem::path& path, const machine::BakedUISkin
     AppendU32(buf, static_cast<std::uint32_t>(skin.width));
     AppendU32(buf, static_cast<std::uint32_t>(skin.height));
     AppendUvRect(buf, skin.panel_tile);
-    for (const machine::SkinUvRect& t : skin.panel_tiles)
+    for (const runtime::SkinUvRect& t : skin.panel_tiles)
     {
         AppendUvRect(buf, t);
     }
@@ -240,23 +240,23 @@ bool SaveSkinCache(const std::filesystem::path& path, const machine::BakedUISkin
     AppendUvRect(buf, skin.scrollbar_thumb);
     AppendUvRect(buf, skin.cursor);
     AppendUvRect(buf, skin.cursor_alt);
-    for (const machine::SkinUvRect& b : skin.ps_buttons)
+    for (const runtime::SkinUvRect& b : skin.ps_buttons)
     {
         AppendUvRect(buf, b);
     }
-    for (const machine::SkinGlyph& g : skin.font_ascii)
+    for (const runtime::SkinGlyph& g : skin.font_ascii)
     {
         AppendGlyph(buf, g);
     }
-    for (const machine::SkinUvRect& sym : skin.font_symbols)
+    for (const runtime::SkinUvRect& sym : skin.font_symbols)
     {
         AppendUvRect(buf, sym);
     }
-    for (const machine::SkinUvRect& ic : skin.icons8)
+    for (const runtime::SkinUvRect& ic : skin.icons8)
     {
         AppendUvRect(buf, ic);
     }
-    for (const machine::SkinUvRect& ic : skin.icons16)
+    for (const runtime::SkinUvRect& ic : skin.icons16)
     {
         AppendUvRect(buf, ic);
     }
@@ -266,9 +266,9 @@ bool SaveSkinCache(const std::filesystem::path& path, const machine::BakedUISkin
 }
 
 template <std::size_t N>
-bool ReadUvArray(Reader& rd, std::array<machine::SkinUvRect, N>& arr) noexcept
+bool ReadUvArray(Reader& rd, std::array<runtime::SkinUvRect, N>& arr) noexcept
 {
-    for (machine::SkinUvRect& r : arr)
+    for (runtime::SkinUvRect& r : arr)
     {
         if (!rd.ReadUvRect(r))
         {
@@ -278,7 +278,7 @@ bool ReadUvArray(Reader& rd, std::array<machine::SkinUvRect, N>& arr) noexcept
     return true;
 }
 
-bool ReadSkinMetadata(Reader& rd, machine::BakedUISkin& tmp)
+bool ReadSkinMetadata(Reader& rd, runtime::BakedUISkin& tmp)
 {
     if (!rd.ReadUvRect(tmp.panel_tile) || !ReadUvArray(rd, tmp.panel_tiles))
     {
@@ -297,7 +297,7 @@ bool ReadSkinMetadata(Reader& rd, machine::BakedUISkin& tmp)
     {
         return false;
     }
-    for (machine::SkinGlyph& g : tmp.font_ascii)
+    for (runtime::SkinGlyph& g : tmp.font_ascii)
     {
         if (!rd.ReadGlyph(g))
         {
@@ -309,7 +309,7 @@ bool ReadSkinMetadata(Reader& rd, machine::BakedUISkin& tmp)
 }
 
 bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_hash,
-                   machine::BakedUISkin& out)
+                   runtime::BakedUISkin& out)
 {
     const auto bytes = core::ReadFileBytes(path);
     if (!bytes)
@@ -329,11 +329,11 @@ bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_has
     {
         return false;
     }
-    machine::BakedUISkin tmp;
+    runtime::BakedUISkin tmp;
     tmp.width = static_cast<int>(w);
     tmp.height = static_cast<int>(h);
     tmp.source_hash = hash;
-    const auto pixel_bytes = machine::CheckedSkinRgbaBytes(tmp.width, tmp.height);
+    const auto pixel_bytes = runtime::CheckedSkinRgbaBytes(tmp.width, tmp.height);
     if (!pixel_bytes || !ReadSkinMetadata(rd, tmp) || *pixel_bytes != bytes->size() - rd.pos)
     {
         return false;
@@ -348,7 +348,7 @@ bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_has
     return true;
 }
 
-bool SkinAtlas::LoadFromBaked(Backend* backend, const machine::BakedUISkin& baked)
+bool SkinAtlas::LoadFromBaked(Backend* backend, const runtime::BakedUISkin& baked)
 {
     Release(backend);
     m_attempted = true;
@@ -382,7 +382,7 @@ bool SkinAtlas::LoadFromBaked(Backend* backend, const machine::BakedUISkin& bake
 }
 
 bool SkinAtlas::EnsureLoaded(Backend* backend, psx::IDiscSource* disc,
-                             const machine::IUISkinProvider* provider,
+                             const runtime::IUISkinProvider* provider,
                              const std::filesystem::path& cache_dir)
 {
     if (m_texture != kInvalidTexture)
@@ -399,7 +399,7 @@ bool SkinAtlas::EnsureLoaded(Backend* backend, psx::IDiscSource* disc,
     {
         return false;
     }
-    machine::BakedUISkin baked;
+    runtime::BakedUISkin baked;
     const std::filesystem::path cache_file =
         !cache_dir.empty() ? SkinCachePath(cache_dir, *hash) : std::filesystem::path{};
     if (!cache_file.empty() && LoadSkinCache(cache_file, *hash, baked))
@@ -420,14 +420,14 @@ bool SkinAtlas::EnsureLoaded(Backend* backend, psx::IDiscSource* disc,
     return LoadFromBaked(backend, baked);
 }
 
-void SkinAtlas::PlaySfx(frontend::AudioOut* audio, machine::SkinSfxId id, float gain) const
+void SkinAtlas::PlaySfx(platform::AudioOut* audio, runtime::SkinSfxID id, float gain) const
 {
     const auto idx = static_cast<std::size_t>(id);
     if (audio == nullptr || idx >= m_sfx.size() || !m_sfx[idx].Valid() || gain <= 0.0F)
     {
         return;
     }
-    const machine::SkinSfxClip& clip = m_sfx[idx];
+    const runtime::SkinSfxClip& clip = m_sfx[idx];
     audio->PlayUISfx(clip.pcm, static_cast<int>(clip.sample_rate), core::Clamp(gain, 0.0F, 1.0F));
 }
 
@@ -454,17 +454,17 @@ void SkinAtlas::Release(Backend* backend)
     m_font_symbols = {};
     m_icons8 = {};
     m_icons16 = {};
-    for (machine::SkinSfxClip& clip : m_sfx)
+    for (runtime::SkinSfxClip& clip : m_sfx)
     {
         clip.pcm.clear();
         clip.pcm.shrink_to_fit();
-        clip.sample_rate = machine::kSkinSfxSampleRate;
+        clip.sample_rate = runtime::kSkinSfxSampleRate;
     }
 }
 
 }
 
-namespace engine::theme
+namespace ui
 {
 
 UITheme MakeGameTheme(const ui::SkinAtlas* skin, bool game_style, float anim_time_sec) noexcept
@@ -501,7 +501,7 @@ UITheme MakeGameTheme(const ui::SkinAtlas* skin, bool game_style, float anim_tim
     t.quote_rail = game_style ? kGameNativeGold : kGameAccent;
     t.table_stripe = game_style ? kGameTableStripe : kGameAccentTint;
     t.skin_tex = skin->Texture();
-    const machine::SkinNineSlice& f = skin->Frame();
+    const runtime::SkinNineSlice& f = skin->Frame();
     t.frame = ui::NineSlice{
         .uv_min = {f.u0, f.v0},
         .uv_max = {f.u1, f.v1},

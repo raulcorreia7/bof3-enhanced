@@ -57,15 +57,15 @@ constexpr std::uint32_t kLeadInFrames = 150;
 constexpr std::uint32_t kFramesPerSecond = 75;
 constexpr std::uint32_t kSecondsPerMinute = 60;
 
-constexpr std::uint32_t kSpuMainVolumeLeft = 0x180U;
-constexpr std::uint32_t kSpuMainVolumeRight = 0x182U;
-constexpr std::uint32_t kSpuMainVolumeCurrentLeft = 0x1B8U;
-constexpr std::uint32_t kSpuMainVolumeCurrentRight = 0x1BAU;
-constexpr std::uint32_t kSpuControl = 0x1AAU;
-constexpr std::uint32_t kSpuCdVolumeLeft = 0x1B0U;
-constexpr std::uint32_t kSpuCdVolumeRight = 0x1B2U;
-constexpr std::uint16_t kSpuUnityVolume = 0x3FFFU;
-constexpr std::uint16_t kSpuControlOn = 0xC001U;
+constexpr std::uint32_t kSPUMainVolumeLeft = 0x180U;
+constexpr std::uint32_t kSPUMainVolumeRight = 0x182U;
+constexpr std::uint32_t kSPUMainVolumeCurrentLeft = 0x1B8U;
+constexpr std::uint32_t kSPUMainVolumeCurrentRight = 0x1BAU;
+constexpr std::uint32_t kSPUControl = 0x1AAU;
+constexpr std::uint32_t kSPUCdVolumeLeft = 0x1B0U;
+constexpr std::uint32_t kSPUCdVolumeRight = 0x1B2U;
+constexpr std::uint16_t kSPUUnityVolume = 0x3FFFU;
+constexpr std::uint16_t kSPUControlOn = 0xC001U;
 
 constexpr int kParamMissingError = -2;
 
@@ -81,21 +81,21 @@ constexpr std::size_t kStatusResultBytes = 4;
 
 // PS1 hardware CD-ROM drive timings in R3000A CPU cycles (33.8688 MHz, PSX-SPX
 // "CDROM - Response Timings" / KSM-440ACM drive specs).
-constexpr std::uint64_t kCpuHz = 33'868'800ULL;
+constexpr std::uint64_t kCPUHz = 33'868'800ULL;
 // Round the same field duration used by the SPU to the nearest whole CPU cycle.
 constexpr std::uint64_t kCyclesPerVBlankNtsc =
-    (kCpuHz * kNtscRateDen + kNtscRateNum / 2U) / kNtscRateNum;
+    (kCPUHz * kNtscRateDen + kNtscRateNum / 2U) / kNtscRateNum;
 constexpr std::uint64_t kCyclesPerVBlankPal =
-    (kCpuHz * kPalRateDen + kPalRateNum / 2U) / kPalRateNum;
-constexpr std::uint64_t kSectorCycles1x = kCpuHz / 75ULL; // 451,584 cycles (13.33 ms)
-constexpr std::uint64_t kSectorCycles2x = kCpuHz / 150ULL; // 225,792 cycles (6.67 ms)
+    (kCPUHz * kPalRateDen + kPalRateNum / 2U) / kPalRateNum;
+constexpr std::uint64_t kSectorCycles1x = kCPUHz / 75ULL; // 451,584 cycles (13.33 ms)
+constexpr std::uint64_t kSectorCycles2x = kCPUHz / 150ULL; // 225,792 cycles (6.67 ms)
 constexpr std::uint64_t kMaxBudgetSectors = 16ULL;
 constexpr std::uint64_t kFirstResponseCycles = 0xC4E1ULL; // ~1.49 ms INT3 ACK
 constexpr std::uint64_t kSeekMinCycles = 0x10000ULL; // ~1.94 ms zero-distance settle
 constexpr std::uint64_t kSeekBaseCycles = 677'376ULL; // 20 ms track jump base
 constexpr std::uint64_t kSeekFullStrokeCycles = 15'240'960ULL; // 450 ms full-disc stroke
 constexpr std::uint64_t kDiscSectors = 333'000ULL; // 74 min disc capacity
-constexpr std::uint64_t kSpinUpCycles = kCpuHz; // 1.0 s spindle spin-up
+constexpr std::uint64_t kSpinUpCycles = kCPUHz; // 1.0 s spindle spin-up
 constexpr std::uint64_t kSpeedSwitchCycles = 5'080'320ULL; // 150 ms 1x<->2x speed switch
 constexpr std::uint64_t kPauseCycles1x = 0x21181CULL; // ~64.0 ms pause from 1x read
 constexpr std::uint64_t kPauseCycles2x = 0x10BD93ULL; // ~32.4 ms pause from 2x read
@@ -1332,15 +1332,15 @@ extern "C"
     int CD_initvol(void)
     {
         CdlATV volume = {psx::kDefaultAtvVolume, 0, psx::kDefaultAtvVolume, 0};
-        if (PsxBackend_SpuRead(psx::kSpuMainVolumeCurrentLeft) == 0 &&
-            PsxBackend_SpuRead(psx::kSpuMainVolumeCurrentRight) == 0)
+        if (PsxBackend_SpuRead(psx::kSPUMainVolumeCurrentLeft) == 0 &&
+            PsxBackend_SpuRead(psx::kSPUMainVolumeCurrentRight) == 0)
         {
-            PsxBackend_SpuWrite(psx::kSpuMainVolumeLeft, psx::kSpuUnityVolume);
-            PsxBackend_SpuWrite(psx::kSpuMainVolumeRight, psx::kSpuUnityVolume);
+            PsxBackend_SpuWrite(psx::kSPUMainVolumeLeft, psx::kSPUUnityVolume);
+            PsxBackend_SpuWrite(psx::kSPUMainVolumeRight, psx::kSPUUnityVolume);
         }
-        PsxBackend_SpuWrite(psx::kSpuCdVolumeLeft, psx::kSpuUnityVolume);
-        PsxBackend_SpuWrite(psx::kSpuCdVolumeRight, psx::kSpuUnityVolume);
-        PsxBackend_SpuWrite(psx::kSpuControl, psx::kSpuControlOn);
+        PsxBackend_SpuWrite(psx::kSPUCdVolumeLeft, psx::kSPUUnityVolume);
+        PsxBackend_SpuWrite(psx::kSPUCdVolumeRight, psx::kSPUUnityVolume);
+        PsxBackend_SpuWrite(psx::kSPUControl, psx::kSPUControlOn);
         return CD_vol(&volume);
     }
 

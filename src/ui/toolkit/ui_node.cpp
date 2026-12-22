@@ -108,7 +108,7 @@ constexpr float kDefaultCardPadPx = 12.0F;
 constexpr float kDefaultCardGapPx = 6.0F;
 constexpr std::uint8_t kFullAlphaByte = 255U;
 
-engine::ui::Color4 ResolveToneColor(Tone tone, const engine::theme::UITheme& theme) noexcept
+ui::Color4 ResolveToneColor(Tone tone, const ui::UITheme& theme) noexcept
 {
     switch (tone)
     {
@@ -128,12 +128,12 @@ engine::ui::Color4 ResolveToneColor(Tone tone, const engine::theme::UITheme& the
     return theme.text_primary;
 }
 
-engine::ui::Color4 Darken(engine::ui::Color4 c, float mul) noexcept
+ui::Color4 Darken(ui::Color4 c, float mul) noexcept
 {
     return {c.r * mul, c.g * mul, c.b * mul, c.a};
 }
 
-engine::ui::Color4 Lighten(engine::ui::Color4 c, float add) noexcept
+ui::Color4 Lighten(ui::Color4 c, float add) noexcept
 {
     return {std::min(1.0F, c.r + add), std::min(1.0F, c.g + add), std::min(1.0F, c.b + add), c.a};
 }
@@ -237,7 +237,7 @@ core::Vec2 MeasureTextHelper(const LayoutContext& ctx, std::string_view text, fl
     }
     if (ctx.canvas != nullptr && ctx.theme != nullptr)
     {
-        return engine::ui::MeasureUIText(*ctx.canvas, text, px, *ctx.theme, bold);
+        return ui::MeasureUIText(*ctx.canvas, text, px, *ctx.theme, bold);
     }
     return {static_cast<float>(text.size()) * (px * kFallbackCharAdvance),
             px * kFallbackLineHeight};
@@ -747,7 +747,7 @@ private:
     LayoutResult& m_out;
 };
 
-std::string_view ResolveChromeSprite(const UINode& node, const engine::theme::UITheme& theme)
+std::string_view ResolveChromeSprite(const UINode& node, const ui::UITheme& theme)
 {
     if (!node.sprite_name.empty())
     {
@@ -772,9 +772,8 @@ std::string_view ResolveChromeSprite(const UINode& node, const engine::theme::UI
     return {};
 }
 
-bool TryDrawTexturedChrome(const engine::ui::Canvas& canvas, const core::Rect& r,
-                           const UINode& node, const engine::theme::UITheme& theme,
-                           const UITextureBank* textures, float alpha)
+bool TryDrawTexturedChrome(const ui::Canvas& canvas, const core::Rect& r, const UINode& node,
+                           const ui::UITheme& theme, const UITextureBank* textures, float alpha)
 {
     if (textures == nullptr)
     {
@@ -786,31 +785,30 @@ bool TryDrawTexturedChrome(const engine::ui::Canvas& canvas, const core::Rect& r
         return false;
     }
     const auto a_byte = static_cast<std::uint8_t>(static_cast<float>(kFullAlphaByte) * alpha);
-    const auto tint = engine::ui::Rgba32(kFullAlphaByte, kFullAlphaByte, kFullAlphaByte, a_byte);
+    const auto tint = ui::Rgba32(kFullAlphaByte, kFullAlphaByte, kFullAlphaByte, a_byte);
     if (!textures->DrawNineSliceSprite(canvas, sprite, r, tint))
     {
         return false;
     }
     if (node.focused)
     {
-        canvas.Border(r, engine::ui::Color(theme.accent, kFocusEdgeAlpha), kFocusStrokePx,
-                      theme.radius_md);
+        canvas.Border(r, ui::Color(theme.accent, kFocusEdgeAlpha), kFocusStrokePx, theme.radius_md);
     }
     return true;
 }
 
-void DrawVectorSurface(const engine::ui::Canvas& canvas, const core::Rect& r, const UINode& node,
-                       const engine::theme::UITheme& theme, float alpha)
+void DrawVectorSurface(const ui::Canvas& canvas, const core::Rect& r, const UINode& node,
+                       const ui::UITheme& theme, float alpha)
 {
     const float hover_add = node.hovered ? kHoverLighten : 0.0F;
     const float add = node.focused ? kFocusLighten : hover_add;
-    const engine::ui::Color4 top = Lighten(theme.surface_top, add);
-    const engine::ui::Color4 bot =
+    const ui::Color4 top = Lighten(theme.surface_top, add);
+    const ui::Color4 bot =
         node.focused ? Lighten(theme.surface_bottom, kFocusBotLighten) : theme.surface_bottom;
     const float rad = node.kind == NodeKind::Panel ? theme.radius_lg : theme.radius_md;
-    canvas.FillMultiColor(r, engine::ui::Color(top, alpha), engine::ui::Color(top, alpha),
-                          engine::ui::Color(bot, alpha), engine::ui::Color(bot, alpha));
-    engine::ui::Color4 edge = theme.border;
+    canvas.FillMultiColor(r, ui::Color(top, alpha), ui::Color(top, alpha), ui::Color(bot, alpha),
+                          ui::Color(bot, alpha));
+    ui::Color4 edge = theme.border;
     if (node.focused)
     {
         edge = theme.accent;
@@ -819,13 +817,12 @@ void DrawVectorSurface(const engine::ui::Canvas& canvas, const core::Rect& r, co
     {
         edge = ResolveToneColor(node.tone, theme);
     }
-    canvas.Border(
-        r, engine::ui::Color(edge, node.focused ? kFocusEdgeAlpha : kNormalEdgeAlpha * alpha),
-        node.focused ? kFocusStrokePx : 1.0F, rad);
+    canvas.Border(r, ui::Color(edge, node.focused ? kFocusEdgeAlpha : kNormalEdgeAlpha * alpha),
+                  node.focused ? kFocusStrokePx : 1.0F, rad);
 }
 
-void DrawSurfaceChrome(const engine::ui::Canvas& canvas, const core::Rect& r, const UINode& node,
-                       const engine::theme::UITheme& theme, const UITextureBank* textures,
+void DrawSurfaceChrome(const ui::Canvas& canvas, const core::Rect& r, const UINode& node,
+                       const ui::UITheme& theme, const UITextureBank* textures,
                        bool use_window_frame)
 {
     if (r.Empty())
@@ -837,7 +834,7 @@ void DrawSurfaceChrome(const engine::ui::Canvas& canvas, const core::Rect& r, co
     {
         const core::Rect sh{r.x0 + kShadowOffsetX, r.y0 + kShadowOffsetY, r.x1 + kShadowOffsetX,
                             r.y1 + kShadowOffsetY};
-        canvas.Fill(sh, engine::ui::Color(theme.shadow, theme.shadow.a * alpha), theme.radius_md);
+        canvas.Fill(sh, ui::Color(theme.shadow, theme.shadow.a * alpha), theme.radius_md);
     }
     if (TryDrawTexturedChrome(canvas, r, node, theme, textures, alpha))
     {
@@ -847,21 +844,21 @@ void DrawSurfaceChrome(const engine::ui::Canvas& canvas, const core::Rect& r, co
     {
         if (use_window_frame)
         {
-            engine::ui::DrawGameWindow(canvas, r, theme, alpha, 0, false);
+            ui::DrawGameWindow(canvas, r, theme, alpha, 0, false);
         }
         else
         {
-            engine::ui::DrawGameSubBox(canvas, r, theme, alpha, node.focused || node.hovered,
-                                       node.elevated);
+            ui::DrawGameSubBox(canvas, r, theme, alpha, node.focused || node.hovered,
+                               node.elevated);
         }
         return;
     }
     DrawVectorSurface(canvas, r, node, theme, alpha);
 }
 
-void DrawCardNode(const engine::ui::Canvas& canvas, const core::Rect& r, const UINode& node,
-                  float base_px, float alpha, const engine::theme::UITheme& theme,
-                  const UITextureBank* textures, const UIDataStore* store)
+void DrawCardNode(const ui::Canvas& canvas, const core::Rect& r, const UINode& node, float base_px,
+                  float alpha, const ui::UITheme& theme, const UITextureBank* textures,
+                  const UIDataStore* store)
 {
     DrawSurfaceChrome(canvas, r, node, theme, textures, false);
     const core::Rect inner = Deflate(r, node.style.padding);
@@ -870,26 +867,24 @@ void DrawCardNode(const engine::ui::Canvas& canvas, const core::Rect& r, const U
     if (!node.text.empty())
     {
         const std::string_view title = ResolveTextView(node.text, store, scratch);
-        const engine::ui::Color4 tc =
+        const ui::Color4 tc =
             (node.focused || node.tone == Tone::Accent) ? theme.accent : theme.text_primary;
-        engine::ui::DrawUIText(
-            canvas, {inner.x0, y}, base_px, tc, alpha,
-            engine::ui::FitUIText(canvas, title, base_px, inner.W(), theme, true), theme, true,
-            node.focused);
+        ui::DrawUIText(canvas, {inner.x0, y}, base_px, tc, alpha,
+                       ui::FitUIText(canvas, title, base_px, inner.W(), theme, true), theme, true,
+                       node.focused);
         y += base_px * kCardTitleHeightMul;
     }
     if (!node.subtitle.empty())
     {
         const std::string_view sub = ResolveTextView(node.subtitle, store, scratch);
         const float sf = base_px * kCardSubFontScale;
-        engine::ui::DrawUIText(canvas, {inner.x0, y}, sf, theme.text_secondary, alpha,
-                               engine::ui::FitUIText(canvas, sub, sf, inner.W(), theme, false),
-                               theme, false);
+        ui::DrawUIText(canvas, {inner.x0, y}, sf, theme.text_secondary, alpha,
+                       ui::FitUIText(canvas, sub, sf, inner.W(), theme, false), theme, false);
     }
 }
 
-void DrawBannerNode(const engine::ui::Canvas& canvas, const core::Rect& r, const UINode& node,
-                    float base_px, float alpha, const engine::theme::UITheme& theme,
+void DrawBannerNode(const ui::Canvas& canvas, const core::Rect& r, const UINode& node,
+                    float base_px, float alpha, const ui::UITheme& theme,
                     const UITextureBank* textures, const UIDataStore* store)
 {
     DrawSurfaceChrome(canvas, r, node, theme, textures, false);
@@ -912,24 +907,22 @@ void DrawBannerNode(const engine::ui::Canvas& canvas, const core::Rect& r, const
     const float tf = base_px * kBannerTitleFontScale;
     const float ty =
         sub.empty() ? inner.y0 + ((inner.H() - tf) * kHalf) : inner.y0 + kBannerTitleTopPad;
-    engine::ui::DrawUIText(canvas, {text_x, ty}, tf, ResolveToneColor(node.tone, theme), alpha,
-                           engine::ui::FitUIText(canvas, title, tf, text_w, theme, true), theme,
-                           true, true);
+    ui::DrawUIText(canvas, {text_x, ty}, tf, ResolveToneColor(node.tone, theme), alpha,
+                   ui::FitUIText(canvas, title, tf, text_w, theme, true), theme, true, true);
     if (!sub.empty())
     {
         const float sf = base_px * kBannerSubFontScale;
-        engine::ui::DrawUIText(canvas, {text_x, ty + tf + kBannerSubGap}, sf, theme.text_secondary,
-                               alpha, engine::ui::FitUIText(canvas, sub, sf, text_w, theme, false),
-                               theme, false);
+        ui::DrawUIText(canvas, {text_x, ty + tf + kBannerSubGap}, sf, theme.text_secondary, alpha,
+                       ui::FitUIText(canvas, sub, sf, text_w, theme, false), theme, false);
     }
 }
 
-void DrawProgressNode(const engine::ui::Canvas& canvas, const core::Rect& r, const UINode& node,
-                      float base_px, float alpha, const engine::theme::UITheme& theme,
+void DrawProgressNode(const ui::Canvas& canvas, const core::Rect& r, const UINode& node,
+                      float base_px, float alpha, const ui::UITheme& theme,
                       const UIDataStore* store)
 {
-    canvas.Fill(r, engine::ui::Color(theme.code_bg, kProgressBgAlpha * alpha), theme.radius_sm);
-    const engine::ui::Color4 fill_col = ResolveToneColor(node.tone, theme);
+    canvas.Fill(r, ui::Color(theme.code_bg, kProgressBgAlpha * alpha), theme.radius_sm);
+    const ui::Color4 fill_col = ResolveToneColor(node.tone, theme);
     const float frac = core::Clamp(node.value, 0.0F, 1.0F);
     const float fill_w = node.indeterminate ? (r.W() * kProgressIndetFrac) : (r.W() * frac);
     const float offset_x =
@@ -941,13 +934,12 @@ void DrawProgressNode(const engine::ui::Canvas& canvas, const core::Rect& r, con
     {
         const core::Rect filled{r.x0 + offset_x, r.y0, r.x0 + offset_x + fill_w, r.y1};
         const auto top =
-            engine::ui::Color(Lighten(fill_col, kProgressFillLighten), kProgressFillAlpha * alpha);
+            ui::Color(Lighten(fill_col, kProgressFillLighten), kProgressFillAlpha * alpha);
         const auto bot =
-            engine::ui::Color(Darken(fill_col, kProgressFillDarken), kProgressFillAlpha * alpha);
+            ui::Color(Darken(fill_col, kProgressFillDarken), kProgressFillAlpha * alpha);
         canvas.FillMultiColor(filled, top, top, bot, bot);
     }
-    canvas.Border(r, engine::ui::Color(theme.border, kProgressBorderAlpha * alpha), 1.0F,
-                  theme.radius_sm);
+    canvas.Border(r, ui::Color(theme.border, kProgressBorderAlpha * alpha), 1.0F, theme.radius_sm);
     std::string scratch;
     const std::string_view label = ResolveTextView(node.text, store, scratch);
     if (label.empty())
@@ -955,57 +947,53 @@ void DrawProgressNode(const engine::ui::Canvas& canvas, const core::Rect& r, con
         return;
     }
     const float lf = base_px * kProgressLabelScale;
-    const core::Vec2 lsz = engine::ui::MeasureUIText(canvas, label, lf, theme, true);
-    engine::ui::DrawUIText(canvas,
-                           {r.x0 + ((r.W() - lsz.x) * kHalf), r.y0 + ((r.H() - lsz.y) * kHalf)}, lf,
-                           theme.text_primary, alpha, label, theme, true, true);
+    const core::Vec2 lsz = ui::MeasureUIText(canvas, label, lf, theme, true);
+    ui::DrawUIText(canvas, {r.x0 + ((r.W() - lsz.x) * kHalf), r.y0 + ((r.H() - lsz.y) * kHalf)}, lf,
+                   theme.text_primary, alpha, label, theme, true, true);
 }
 
-void DrawButtonNode(const engine::ui::Canvas& canvas, const core::Rect& r, const UINode& node,
-                    float base_px, float alpha, const engine::theme::UITheme& theme,
+void DrawButtonNode(const ui::Canvas& canvas, const core::Rect& r, const UINode& node,
+                    float base_px, float alpha, const ui::UITheme& theme,
                     const UITextureBank* textures, const UIDataStore* store)
 {
     DrawSurfaceChrome(canvas, r, node, theme, textures, false);
     std::string scratch;
     const std::string_view label = ResolveTextView(node.text, store, scratch);
-    const core::Vec2 lsz = engine::ui::MeasureUIText(canvas, label, base_px, theme, true);
+    const core::Vec2 lsz = ui::MeasureUIText(canvas, label, base_px, theme, true);
     const float tx = r.x0 + ((r.W() - lsz.x) * kHalf);
     const float ty = r.y0 + ((r.H() - lsz.y) * kHalf);
     if (node.focused && theme.HasGameStyle())
     {
-        engine::ui::DrawCursorSprite(canvas, {tx - kCursorGapPx, r.y0 + (r.H() * kHalf)}, base_px,
-                                     theme, alpha);
+        ui::DrawCursorSprite(canvas, {tx - kCursorGapPx, r.y0 + (r.H() * kHalf)}, base_px, theme,
+                             alpha);
     }
-    const engine::ui::Color4 col = node.focused ? theme.accent : ResolveToneColor(node.tone, theme);
-    engine::ui::DrawUIText(canvas, {tx, ty}, base_px, col, alpha, label, theme, true, node.focused);
+    const ui::Color4 col = node.focused ? theme.accent : ResolveToneColor(node.tone, theme);
+    ui::DrawUIText(canvas, {tx, ty}, base_px, col, alpha, label, theme, true, node.focused);
 }
 
-void DrawSingleTab(const engine::ui::Canvas& canvas, const core::Rect& tr, std::string_view label,
-                   float tf, float tab_w, bool active, float alpha,
-                   const engine::theme::UITheme& theme)
+void DrawSingleTab(const ui::Canvas& canvas, const core::Rect& tr, std::string_view label, float tf,
+                   float tab_w, bool active, float alpha, const ui::UITheme& theme)
 {
     if (theme.HasGameStyle())
     {
-        engine::ui::DrawGameSubBox(canvas, tr, theme, alpha, active, false);
+        ui::DrawGameSubBox(canvas, tr, theme, alpha, active, false);
     }
     else
     {
-        canvas.Fill(
-            tr, engine::ui::Color(active ? theme.card_active : theme.card, kTabFillAlpha * alpha),
-            theme.radius_sm);
-        canvas.Border(tr, engine::ui::Color(active ? theme.accent : theme.border, alpha),
+        canvas.Fill(tr, ui::Color(active ? theme.card_active : theme.card, kTabFillAlpha * alpha),
+                    theme.radius_sm);
+        canvas.Border(tr, ui::Color(active ? theme.accent : theme.border, alpha),
                       active ? kTabActiveBorder : 1.0F, theme.radius_sm);
     }
-    const std::string fit =
-        engine::ui::FitUIText(canvas, label, tf, tab_w - kTabPadX, theme, active);
-    const core::Vec2 tsz = engine::ui::MeasureUIText(canvas, fit, tf, theme, active);
-    engine::ui::DrawUIText(
-        canvas, {tr.x0 + ((tr.W() - tsz.x) * kHalf), tr.y0 + ((tr.H() - tsz.y) * kHalf)}, tf,
-        active ? theme.accent : theme.text_secondary, alpha, fit, theme, active, active);
+    const std::string fit = ui::FitUIText(canvas, label, tf, tab_w - kTabPadX, theme, active);
+    const core::Vec2 tsz = ui::MeasureUIText(canvas, fit, tf, theme, active);
+    ui::DrawUIText(canvas, {tr.x0 + ((tr.W() - tsz.x) * kHalf), tr.y0 + ((tr.H() - tsz.y) * kHalf)},
+                   tf, active ? theme.accent : theme.text_secondary, alpha, fit, theme, active,
+                   active);
 }
 
-void DrawTabStripNode(const engine::ui::Canvas& canvas, const core::Rect& r, const UINode& node,
-                      float base_px, float alpha, const engine::theme::UITheme& theme)
+void DrawTabStripNode(const ui::Canvas& canvas, const core::Rect& r, const UINode& node,
+                      float base_px, float alpha, const ui::UITheme& theme)
 {
     const std::size_t count = node.tabs.size();
     if (count == 0U)
@@ -1023,8 +1011,7 @@ void DrawTabStripNode(const engine::ui::Canvas& canvas, const core::Rect& r, con
     }
 }
 
-void DrawScrollBarNode(const engine::ui::Canvas& canvas, const LayoutBox& box,
-                       const engine::theme::UITheme& theme)
+void DrawScrollBarNode(const ui::Canvas& canvas, const LayoutBox& box, const ui::UITheme& theme)
 {
     const core::Rect& r = box.rect;
     if (box.content_size.y <= r.H() + 1.0F)
@@ -1033,20 +1020,19 @@ void DrawScrollBarNode(const engine::ui::Canvas& canvas, const LayoutBox& box,
     }
     const core::Rect track{r.x1 - kScrollbarW, r.y0 + kScrollbarPadY, r.x1 - 1.0F,
                            r.y1 - kScrollbarPadY};
-    canvas.Fill(track, engine::ui::Color(theme.border, kScrollbarTrackAlpha), kScrollbarRadius);
+    canvas.Fill(track, ui::Color(theme.border, kScrollbarTrackAlpha), kScrollbarRadius);
     const float vis_frac = core::Clamp(r.H() / box.content_size.y, kScrollbarMinVisFrac, 1.0F);
     const float thumb_h = std::max(kScrollbarMinThumb, track.H() * vis_frac);
     const float max_scroll = std::max(1.0F, box.content_size.y - r.H());
     const float scroll_frac = core::Clamp(box.node->style.scroll_y / max_scroll, 0.0F, 1.0F);
     const float thumb_y = track.y0 + ((track.H() - thumb_h) * scroll_frac);
     canvas.Fill({track.x0, thumb_y, track.x1, thumb_y + thumb_h},
-                engine::ui::Color(theme.accent, kScrollbarThumbAlpha), kScrollbarRadius);
+                ui::Color(theme.accent, kScrollbarThumbAlpha), kScrollbarRadius);
 }
 
-void DrawMarkdownNode(const engine::ui::Canvas& canvas, const core::Rect& r, const UINode& node,
-                      float base_px, const engine::theme::UITheme& theme,
-                      const UITextureBank* textures, const UIDataStore* store,
-                      MarkdownLayoutCache* md_cache)
+void DrawMarkdownNode(const ui::Canvas& canvas, const core::Rect& r, const UINode& node,
+                      float base_px, const ui::UITheme& theme, const UITextureBank* textures,
+                      const UIDataStore* store, MarkdownLayoutCache* md_cache)
 {
     std::string scratch;
     const std::string_view src = ResolveTextView(node.text, store, scratch);
@@ -1057,23 +1043,21 @@ void DrawMarkdownNode(const engine::ui::Canvas& canvas, const core::Rect& r, con
     DrawMarkdown(canvas, r, 0.0F, lay, theme, textures);
 }
 
-void DrawImageOrPlaceholder(const engine::ui::Canvas& canvas, const core::Rect& r,
-                            const UINode& node, float alpha, const engine::theme::UITheme& theme,
-                            const UITextureBank* textures)
+void DrawImageOrPlaceholder(const ui::Canvas& canvas, const core::Rect& r, const UINode& node,
+                            float alpha, const ui::UITheme& theme, const UITextureBank* textures)
 {
     if (textures != nullptr && !node.sprite_name.empty() &&
         textures->DrawSprite(canvas, node.sprite_name, r, node.image_fit))
     {
         return;
     }
-    canvas.Fill(r, engine::ui::Color(theme.code_bg, kImagePlaceholderAlpha * alpha),
-                theme.radius_sm);
-    canvas.Border(r, engine::ui::Color(theme.border, kImagePlaceholderAlpha * alpha), 1.0F,
+    canvas.Fill(r, ui::Color(theme.code_bg, kImagePlaceholderAlpha * alpha), theme.radius_sm);
+    canvas.Border(r, ui::Color(theme.border, kImagePlaceholderAlpha * alpha), 1.0F,
                   theme.radius_sm);
 }
 
-void DrawLeafVisual(const engine::ui::Canvas& canvas, const LayoutBox& box, float base_px,
-                    float alpha, const engine::theme::UITheme& theme, const UITextureBank* textures,
+void DrawLeafVisual(const ui::Canvas& canvas, const LayoutBox& box, float base_px, float alpha,
+                    const ui::UITheme& theme, const UITextureBank* textures,
                     const UIDataStore* store, MarkdownLayoutCache* md_cache)
 {
     const UINode& node = *box.node;
@@ -1083,21 +1067,21 @@ void DrawLeafVisual(const engine::ui::Canvas& canvas, const LayoutBox& box, floa
     {
     case NodeKind::Text:
     {
-        const engine::ui::Color4 col =
+        const ui::Color4 col =
             node.tone == Tone::Neutral ? theme.text_primary : ResolveToneColor(node.tone, theme);
         const std::string fit =
-            engine::ui::FitUIText(canvas, ResolveTextView(node.text, store, scratch), base_px,
-                                  std::max(kMinFitTextW, r.W()), theme, node.bold);
-        engine::ui::DrawUIText(canvas, {r.x0, r.y0}, base_px, col, alpha, fit, theme, node.bold);
+            ui::FitUIText(canvas, ResolveTextView(node.text, store, scratch), base_px,
+                          std::max(kMinFitTextW, r.W()), theme, node.bold);
+        ui::DrawUIText(canvas, {r.x0, r.y0}, base_px, col, alpha, fit, theme, node.bold);
         return;
     }
     case NodeKind::Badge:
     {
-        const engine::ui::Color4 fg = ResolveToneColor(node.tone, theme);
-        const engine::ui::Color4 bg = Darken(fg, kBadgeDarken);
-        (void)engine::ui::DrawPillBadge(
-            canvas, {r.x0, r.y0}, ResolveTextView(node.text, store, scratch),
-            base_px * kDefaultBadgeFontScale, {bg.r, bg.g, bg.b, kBadgeFillAlpha}, fg, alpha);
+        const ui::Color4 fg = ResolveToneColor(node.tone, theme);
+        const ui::Color4 bg = Darken(fg, kBadgeDarken);
+        (void)ui::DrawPillBadge(canvas, {r.x0, r.y0}, ResolveTextView(node.text, store, scratch),
+                                base_px * kDefaultBadgeFontScale,
+                                {bg.r, bg.g, bg.b, kBadgeFillAlpha}, fg, alpha);
         return;
     }
     case NodeKind::Image:
@@ -1113,7 +1097,7 @@ void DrawLeafVisual(const engine::ui::Canvas& canvas, const LayoutBox& box, floa
         DrawTabStripNode(canvas, r, node, base_px, alpha, theme);
         return;
     case NodeKind::Divider:
-        canvas.Fill(r, engine::ui::Color(theme.border, kDividerAlpha * alpha), kDividerRadius);
+        canvas.Fill(r, ui::Color(theme.border, kDividerAlpha * alpha), kDividerRadius);
         return;
     case NodeKind::Markdown:
         DrawMarkdownNode(canvas, r, node, base_px, theme, textures, store, md_cache);
@@ -1123,9 +1107,9 @@ void DrawLeafVisual(const engine::ui::Canvas& canvas, const LayoutBox& box, floa
     }
 }
 
-void DrawNodeVisual(const engine::ui::Canvas& canvas, const LayoutBox& box,
-                    const engine::theme::UITheme& theme, const UITextureBank* textures,
-                    const UIDataStore* store, MarkdownLayoutCache* md_cache)
+void DrawNodeVisual(const ui::Canvas& canvas, const LayoutBox& box, const ui::UITheme& theme,
+                    const UITextureBank* textures, const UIDataStore* store,
+                    MarkdownLayoutCache* md_cache)
 {
     const UINode& node = *box.node;
     if (box.rect.Empty())
@@ -1134,10 +1118,9 @@ void DrawNodeVisual(const engine::ui::Canvas& canvas, const LayoutBox& box,
     }
     if (!node.id.empty())
     {
-        const engine::ui::ProbeKind pk =
-            (node.kind == NodeKind::Text || node.kind == NodeKind::Badge)
-                ? engine::ui::ProbeKind::Label
-                : engine::ui::ProbeKind::Region;
+        const ui::ProbeKind pk = (node.kind == NodeKind::Text || node.kind == NodeKind::Badge)
+                                     ? ui::ProbeKind::Label
+                                     : ui::ProbeKind::Region;
         canvas.Note(pk, node.id, box.rect);
     }
     const float base_px =
@@ -1167,7 +1150,7 @@ void DrawNodeVisual(const engine::ui::Canvas& canvas, const LayoutBox& box,
 
 } // namespace
 
-ResponsiveMetrics ComputeResponsiveMetrics(const engine::ui::UIFrame& frame) noexcept
+ResponsiveMetrics ComputeResponsiveMetrics(const ui::UIFrame& frame) noexcept
 {
     ResponsiveMetrics m{};
     m.safe = frame.Safe().Empty() ? frame.Window() : frame.Safe();
@@ -1380,7 +1363,7 @@ UINode Markdown(std::string source, float font_px)
     return n;
 }
 
-const LayoutBox* LayoutResult::FindById(std::string_view id) const noexcept
+const LayoutBox* LayoutResult::FindByID(std::string_view id) const noexcept
 {
     if (id.empty())
     {
@@ -1426,9 +1409,9 @@ LayoutResult ComputeLayout(const UINode& root, const core::Rect& bounds, const L
     return out;
 }
 
-void RenderUITree(const engine::ui::Canvas& canvas, const UINode& root, const LayoutResult& layout,
-                  const engine::theme::UITheme& theme, const UITextureBank* textures,
-                  const UIDataStore* store, MarkdownLayoutCache* md_cache)
+void RenderUITree(const ui::Canvas& canvas, const UINode& root, const LayoutResult& layout,
+                  const ui::UITheme& theme, const UITextureBank* textures, const UIDataStore* store,
+                  MarkdownLayoutCache* md_cache)
 {
     (void)root;
     for (const LayoutBox& box : layout.boxes)

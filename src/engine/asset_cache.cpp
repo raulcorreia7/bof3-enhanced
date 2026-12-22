@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 
 BoundedByteLruCache::BoundedByteLruCache(AssetCacheConfig config)

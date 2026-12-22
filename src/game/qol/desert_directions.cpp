@@ -14,7 +14,7 @@
 // NOLINTNEXTLINE(readability-identifier-naming)
 extern "C" std::uint16_t ObservedArea(void);
 
-namespace game
+namespace bof3
 {
 namespace
 {

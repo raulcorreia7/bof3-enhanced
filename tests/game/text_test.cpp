@@ -58,7 +58,7 @@ public:
     }
 };
 
-class Locale final : public machine::TextOutput
+class Locale final : public runtime::TextOutput
 {
 public:
     std::string_view first;
@@ -72,7 +72,7 @@ public:
         return key == "sample.0" ? first : alias;
     }
 
-    [[nodiscard]] machine::TextCluster MeasureNext(std::string_view text) const override
+    [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view text) const override
     {
         if (text.starts_with("界"))
         {
@@ -94,22 +94,22 @@ public:
 
 TEST_CASE("text: decode codec and controls")
 {
-    using game::TextForm;
+    using bof3::TextForm;
     constexpr std::array<std::uint8_t, 5> kMessage{'Q', 0x0f, 0, 0xff, 0};
-    CHECK(game::DecodeText(TextForm::Dialogue, kMessage) == "Q{STYLE0F:00} {END}");
-    CHECK_FALSE(game::DecodeText(TextForm::Resource, std::span(kMessage).first(2)).has_value());
-    CHECK_FALSE(game::DecodeText(TextForm::Resource, std::span(kMessage).first(3)).has_value());
-    CHECK(game::SameTextControls("A{PAGE}B{END}", "X{PAGE}Y{END}"));
-    CHECK_FALSE(game::SameTextControls("{PAGE}{END}", "{END}{PAGE}"));
-    CHECK_FALSE(game::SameTextControls("{COLOR:05}", "{COLOR:04}"));
-    CHECK_FALSE(game::SameTextControls("", "}"));
-    CHECK_FALSE(game::SameTextControls("", "{"));
+    CHECK(bof3::DecodeText(TextForm::Dialogue, kMessage) == "Q{STYLE0F:00} {END}");
+    CHECK_FALSE(bof3::DecodeText(TextForm::Resource, std::span(kMessage).first(2)).has_value());
+    CHECK_FALSE(bof3::DecodeText(TextForm::Resource, std::span(kMessage).first(3)).has_value());
+    CHECK(bof3::SameTextControls("A{PAGE}B{END}", "X{PAGE}Y{END}"));
+    CHECK_FALSE(bof3::SameTextControls("{PAGE}{END}", "{END}{PAGE}"));
+    CHECK_FALSE(bof3::SameTextControls("{COLOR:05}", "{COLOR:04}"));
+    CHECK_FALSE(bof3::SameTextControls("", "}"));
+    CHECK_FALSE(bof3::SameTextControls("", "{"));
     constexpr std::array<std::uint8_t, 5> kTitle{0x82, 0x60, '%', 's', 0};
-    CHECK(game::DecodeText(TextForm::SaveTitle, kTitle) == "A{ARG}{END}");
+    CHECK(bof3::DecodeText(TextForm::SaveTitle, kTitle) == "A{ARG}{END}");
     constexpr std::array<std::uint8_t, 3> kName{0x5d, 0, 0};
-    CHECK(game::DecodeText(TextForm::Name, kName) == "!{END}{END}");
+    CHECK(bof3::DecodeText(TextForm::Name, kName) == "!{END}{END}");
     constexpr std::array<std::uint8_t, 3> kCredit{'!', 9, 0};
-    CHECK(game::DecodeText(TextForm::Credits, kCredit) == "!{TAB}{END}");
+    CHECK(bof3::DecodeText(TextForm::Credits, kCredit) == "!{TAB}{END}");
 }
 
 TEST_CASE("text: export inventory and guards")
@@ -123,7 +123,7 @@ TEST_CASE("text: export inventory and guards")
     constexpr std::array<psx::DiscCatalogEntry, 1> kFiles{{{"BIN/TEMP.EMI", 0, 4096, "", false}}};
     const psx::DiscCatalog catalog{"SLUS-00422", kFiles};
     std::string report;
-    const bool exported = game::ExportText(disc, catalog, root / "out", report);
+    const bool exported = bof3::ExportText(disc, catalog, root / "out", report);
     CHECK_MESSAGE(exported, report);
     const auto data = core::ReadFileBytes(root / "out/slus-00422.bin.temp.emi.0.dialogue.toml");
     CHECK(data.has_value());
@@ -135,10 +135,10 @@ TEST_CASE("text: export inventory and guards")
     const std::string content(data->begin(), data->end());
     CHECK(content.contains(R"("slus-00422.bin.temp.emi.0.dialogue.0" = "A{COLOR:00}{END}")"));
     CHECK(content.contains("# 1 aliases 0"));
-    CHECK_FALSE(game::ExportText(disc, catalog, root / "out", report));
-    CHECK_FALSE(game::ExportText(disc, catalog, root / "output.pk4", report));
+    CHECK_FALSE(bof3::ExportText(disc, catalog, root / "out", report));
+    CHECK_FALSE(bof3::ExportText(disc, catalog, root / "output.pk4", report));
     CHECK(fs::create_directory(root / ".git", ec));
-    CHECK_FALSE(game::ExportText(disc, catalog, root / "new", report));
+    CHECK_FALSE(bof3::ExportText(disc, catalog, root / "new", report));
     CHECK_FALSE(fs::exists(root / "new", ec));
     fs::remove_all(root, ec);
     CHECK_FALSE(ec);
@@ -147,10 +147,10 @@ TEST_CASE("text: export inventory and guards")
 TEST_CASE("text: replacement runs and wrapping")
 {
     constexpr std::array<std::uint8_t, 10> kBytes{0, 'X', 0xff, 'Y', 5, 0, 'Z', 0xab, 'K', 0};
-    const game::DiscTextTable table{"sample", 0, game::TextForm::Dialogue, {{1, 9, 0}, {1, 9, 0}}};
+    const bof3::DiscTextTable table{"sample", 0, bof3::TextForm::Dialogue, {{1, 9, 0}, {1, 9, 0}}};
     Locale locale;
     locale.first = "界{COLOR:00}AB{RAW:ab}Z{END}";
-    auto result = game::TextReplacement::Prepare(table, 1, kBytes, locale);
+    auto result = bof3::TextReplacement::Prepare(table, 1, kBytes, locale);
     CHECK(result.has_value());
     if (!result.has_value())
     {
@@ -170,7 +170,7 @@ TEST_CASE("text: replacement runs and wrapping")
     CHECK(first.At(5)->advance == 12);
     CHECK(first.At(7)->text == "Z");
     locale.alias = "ABC{COLOR:00}D{RAW:ab}E{END}";
-    result = game::TextReplacement::Prepare(table, 1, kBytes, locale);
+    result = bof3::TextReplacement::Prepare(table, 1, kBytes, locale);
     CHECK(result.has_value());
     if (!result.has_value())
     {
@@ -184,28 +184,28 @@ TEST_CASE("text: replacement runs and wrapping")
     CHECK_FALSE(aliased.At(0)->Wrap(6, 0, 24));
     CHECK_FALSE(aliased.At(0)->Wrap(0, 0, 8));
     CHECK_FALSE(aliased.At(1)->Wrap(18, 0, 24));
-    CHECK_FALSE(game::TextReplacement::Prepare(table, 2, kBytes, locale).has_value());
+    CHECK_FALSE(bof3::TextReplacement::Prepare(table, 2, kBytes, locale).has_value());
     CHECK_FALSE(
-        game::TextReplacement::Prepare(table, 0, std::span{kBytes}.first(9), locale).has_value());
+        bof3::TextReplacement::Prepare(table, 0, std::span{kBytes}.first(9), locale).has_value());
 }
 
 TEST_CASE("text: replacement rejects malformed strings")
 {
     constexpr std::array<std::uint8_t, 5> kBytes{5, 0, 'X', 'Y', 0};
-    const game::DiscTextTable table{"sample", 0, game::TextForm::Resource, {{0, 5, 0}}};
+    const bof3::DiscTextTable table{"sample", 0, bof3::TextForm::Resource, {{0, 5, 0}}};
     Locale locale;
     for (const auto* invalid : {"", "A{END}", "{COLOR:01}A{END}", "A{COLOR:00}B{END}",
                                 "{COLOR:00}A{END}B", "{COLOR:00}\xff{END}", "{END}{COLOR:00}"})
     {
         locale.first = invalid;
-        CHECK_FALSE(game::TextReplacement::Prepare(table, 0, kBytes, locale).has_value());
+        CHECK_FALSE(bof3::TextReplacement::Prepare(table, 0, kBytes, locale).has_value());
     }
 }
 
 TEST_CASE("text: message table indexing and resolution")
 {
     const std::array<std::uint8_t, 16> bytes{10, 0, 14, 0, 12, 0, 14, 0, 16, 0, 1, 2, 3, 4, 5, 6};
-    const auto table = game::IndexMessages(bytes);
+    const auto table = bof3::IndexMessages(bytes);
     CHECK(table.has_value());
     if (!table)
     {
@@ -217,7 +217,7 @@ TEST_CASE("text: message table indexing and resolution")
     CHECK((*table)[3].first_slot == 1);
     CHECK((*table)[3].length == 2);
     CHECK((*table)[4].length == 0);
-    const auto provider = [](game::TextKey key) -> std::string_view
+    const auto provider = [](bof3::TextKey key) -> std::string_view
     {
         if (key.table == "fixture" && key.slot == 1)
         {
@@ -225,30 +225,30 @@ TEST_CASE("text: message table indexing and resolution")
         }
         return {};
     };
-    CHECK(game::ResolveText(*table, {"fixture", 3}, provider) == "shared");
-    CHECK(game::ResolveText(*table, {"other", 3}, provider).empty());
-    CHECK(game::ResolveText(*table, {"fixture", 0}, provider).empty());
-    const auto exact = [](game::TextKey key) -> std::string_view
+    CHECK(bof3::ResolveText(*table, {"fixture", 3}, provider) == "shared");
+    CHECK(bof3::ResolveText(*table, {"other", 3}, provider).empty());
+    CHECK(bof3::ResolveText(*table, {"fixture", 0}, provider).empty());
+    const auto exact = [](bof3::TextKey key) -> std::string_view
     { return key.slot == 3 ? "specific" : "default"; };
-    CHECK(game::ResolveText(*table, {"fixture", 3}, exact) == "specific");
-    CHECK(game::ResolveText(*table, {"fixture", 4}, exact).empty());
-    CHECK(game::ResolveText(*table, {"fixture", 5}, exact).empty());
-    CHECK_FALSE(game::IndexMessages({}).has_value());
+    CHECK(bof3::ResolveText(*table, {"fixture", 3}, exact) == "specific");
+    CHECK(bof3::ResolveText(*table, {"fixture", 4}, exact).empty());
+    CHECK(bof3::ResolveText(*table, {"fixture", 5}, exact).empty());
+    CHECK_FALSE(bof3::IndexMessages({}).has_value());
     for (const std::uint8_t bad : std::array<std::uint8_t, 3>{0, 3, 18})
     {
         auto malformed = bytes;
         malformed[0] = bad;
-        CHECK_FALSE(game::IndexMessages(malformed).has_value());
+        CHECK_FALSE(bof3::IndexMessages(malformed).has_value());
         malformed = bytes;
         malformed[2] = bad;
-        CHECK_FALSE(game::IndexMessages(malformed).has_value());
+        CHECK_FALSE(bof3::IndexMessages(malformed).has_value());
     }
 }
 
 TEST_CASE("text: resource table indexing")
 {
     std::array<std::uint8_t, 16> bytes{8, 0, 0, 0, 12, 0, 0, 0, 2, 0, 1, 2, 2, 0, 3, 4};
-    const auto groups = game::IndexResources(bytes);
+    const auto groups = bof3::IndexResources(bytes);
     CHECK(groups.has_value());
     if (!groups)
     {
@@ -257,39 +257,39 @@ TEST_CASE("text: resource table indexing")
     CHECK(groups->size() == 2);
     CHECK((*groups)[0][0].offset == 10);
     CHECK((*groups)[1][0].offset == 14);
-    CHECK_FALSE(game::IndexResources({}).has_value());
+    CHECK_FALSE(bof3::IndexResources({}).has_value());
     for (const std::uint8_t bad : std::array<std::uint8_t, 3>{8, 11, 16})
     {
         bytes[4] = bad;
-        CHECK_FALSE(game::IndexResources(bytes).has_value());
+        CHECK_FALSE(bof3::IndexResources(bytes).has_value());
     }
     bytes[4] = 12;
     bytes[12] = 6;
-    CHECK_FALSE(game::IndexResources(bytes).has_value());
+    CHECK_FALSE(bof3::IndexResources(bytes).has_value());
 }
 
 TEST_CASE("text: semantic aliases and plain fixed names")
 {
-    const auto item_aliases = game::SemanticTableAliases("slus-00422.bin.etc.game.emi.0.items");
+    const auto item_aliases = bof3::SemanticTableAliases("slus-00422.bin.etc.game.emi.0.items");
     CHECK(item_aliases.size() == 1U);
     CHECK(item_aliases[0] == "game.item");
     const auto dlg_aliases =
-        game::SemanticTableAliases("slus-00422.bin.world00.area001.emi.2.dialogue");
+        bof3::SemanticTableAliases("slus-00422.bin.world00.area001.emi.2.dialogue");
     CHECK(dlg_aliases.size() == 1U);
     CHECK(dlg_aliases[0] == "game.dialogue.area001");
     const auto shared_aliases =
-        game::SemanticTableAliases("slus-00422.bin.etc.game.emi.0.shared.1");
+        bof3::SemanticTableAliases("slus-00422.bin.etc.game.emi.0.shared.1");
     CHECK(shared_aliases.size() == 2U);
     CHECK(shared_aliases[0] == "game.shared.game.1");
     CHECK(shared_aliases[1] == "game.shared.1");
 
-    const auto prefixes = game::ArchiveSemanticPrefixes("BIN/ETC/GAME.EMI");
+    const auto prefixes = bof3::ArchiveSemanticPrefixes("BIN/ETC/GAME.EMI");
     CHECK(std::ranges::find(prefixes, "game.item.") != prefixes.end());
     CHECK(std::ranges::find(prefixes, "game.ability.") != prefixes.end());
 
     // Plain Name translations omit trailing {END} padding.
     constexpr std::array<std::uint8_t, 5> kNameBytes{'H', 'e', 'r', 'b', 0};
-    const auto plain_runs = game::TranslateRuns(game::TextForm::Name, kNameBytes, "Erva");
+    const auto plain_runs = bof3::TranslateRuns(bof3::TextForm::Name, kNameBytes, "Erva");
     CHECK(plain_runs.has_value());
     if (plain_runs.has_value())
     {
@@ -298,9 +298,9 @@ TEST_CASE("text: semantic aliases and plain fixed names")
     }
 
     // Dialogue still rejects missing controls.
-    CHECK_FALSE(game::TranslateRuns(game::TextForm::Dialogue, kNameBytes, "Erva").has_value());
+    CHECK_FALSE(bof3::TranslateRuns(bof3::TextForm::Dialogue, kNameBytes, "Erva").has_value());
 
-    struct SemanticLocale final : machine::TextOutput
+    struct SemanticLocale final : runtime::TextOutput
     {
         [[nodiscard]] bool Contains(std::string_view /*prefix*/) const override { return true; }
 
@@ -309,7 +309,7 @@ TEST_CASE("text: semantic aliases and plain fixed names")
             return key == "game.item.0" ? "Erva" : std::string_view{};
         }
 
-        [[nodiscard]] machine::TextCluster MeasureNext(std::string_view /*text*/) const override
+        [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view /*text*/) const override
         {
             return {1, 6, false};
         }
@@ -321,9 +321,9 @@ TEST_CASE("text: semantic aliases and plain fixed names")
         }
     } sem_locale;
 
-    const game::DiscTextTable items_table{
-        "slus-00422.bin.etc.game.emi.0.items", 0, game::TextForm::Name, {{0, 5, 0}}};
-    const auto rep = game::TextReplacement::Prepare(items_table, 0, kNameBytes, sem_locale);
+    const bof3::DiscTextTable items_table{
+        "slus-00422.bin.etc.game.emi.0.items", 0, bof3::TextForm::Name, {{0, 5, 0}}};
+    const auto rep = bof3::TextReplacement::Prepare(items_table, 0, kNameBytes, sem_locale);
     CHECK(rep.has_value());
     if (rep.has_value())
     {

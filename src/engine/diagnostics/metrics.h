@@ -7,7 +7,7 @@
 #include <string_view>
 #include <utility>
 
-namespace engine
+namespace runtime
 {
 
 template <std::size_t N> struct StackString

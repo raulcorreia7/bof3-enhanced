@@ -125,31 +125,7 @@ def missing_rule_globs(root: Path = ROOT) -> list[str]:
 
 CANONICAL_NAMESPACES = frozenset({"core", "psx", "runtime", "ui", "modding", "bof3"})
 CANONICAL_PLATFORM_SUB = frozenset({"gfx", "audio", "input", "net", "media"})
-LEGACY_NAMESPACE_LIMITS: dict[str, int] = {
-    "achievements": 4,
-    "classic": 5,
-    "classic_host": 16,
-    "classic_host::gpu_detail": 8,
-    "core::hash_detail": 1,
-    "engine": 122,
-    "engine::font_data": 2,
-    "engine::glyphs": 1,
-    "engine::media": 6,
-    "engine::overlay_detail": 17,
-    "engine::settings_detail": 7,
-    "engine::theme": 2,
-    "engine::ui": 44,
-    "frontend": 47,
-    "frontend::gpu_detail": 21,
-    "frontend::media": 2,
-    "game": 53,
-    "game::dev_room_layout": 1,
-    "launcher": 12,
-    "machine": 28,
-    "machine::scaling": 1,
-    "psx::PadBit": 1,
-    "sim": 2,
-}
+LEGACY_NAMESPACE_LIMITS: dict[str, int] = {}
 GENERIC_LAYER_DIRS = (
     "src/base/",
     "src/platform/",

@@ -18,8 +18,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::overlay_detail
+namespace ui::detail
 {
+using namespace runtime;
+
 namespace
 {
 constexpr float kNativeTitleHeight = 240.0F;
@@ -49,10 +51,10 @@ bool UsesGameLettering(std::string_view label)
 int TitleArtScale(const Settings* settings)
 {
     if (settings != nullptr &&
-        (settings->texture_scale == static_cast<int>(frontend::TextureScale::Scale2x) ||
-         settings->texture_scale == static_cast<int>(frontend::TextureScale::Scale4x) ||
-         settings->texture_scale == static_cast<int>(frontend::TextureScale::Scale8x) ||
-         settings->texture_scale == static_cast<int>(frontend::TextureScale::Scale16x)))
+        (settings->texture_scale == static_cast<int>(platform::TextureScale::Scale2x) ||
+         settings->texture_scale == static_cast<int>(platform::TextureScale::Scale4x) ||
+         settings->texture_scale == static_cast<int>(platform::TextureScale::Scale8x) ||
+         settings->texture_scale == static_cast<int>(platform::TextureScale::Scale16x)))
     {
         return settings->texture_scale;
     }
@@ -66,11 +68,11 @@ ui::Backend::TexFilter TitleArtFilter(const Settings* settings, int scale)
         return ui::Backend::TexFilter::PixelArtAA;
     }
     if (settings->linear_filter ||
-        settings->present_shader == static_cast<int>(frontend::OutputFilter::Bilinear))
+        settings->present_shader == static_cast<int>(platform::OutputFilter::Bilinear))
     {
         return ui::Backend::TexFilter::Linear;
     }
-    if (scale <= 1 && settings->present_shader == static_cast<int>(frontend::OutputFilter::Nearest))
+    if (scale <= 1 && settings->present_shader == static_cast<int>(platform::OutputFilter::Nearest))
     {
         return ui::Backend::TexFilter::Nearest;
     }
@@ -80,8 +82,8 @@ ui::Backend::TexFilter TitleArtFilter(const Settings* settings, int scale)
 ui::TextureHandle UploadTitleArtTexture(OverlayState& ov, const std::vector<std::uint32_t>& src,
                                         int scale, int algo, ui::Backend::TexFilter filter)
 {
-    constexpr int kArtW = machine::kTitleSettingsArtW;
-    constexpr int kArtH = machine::kTitleSettingsArtH;
+    constexpr int kArtW = runtime::kTitleSettingsArtW;
+    constexpr int kArtH = runtime::kTitleSettingsArtH;
     int out_w = kArtW;
     int out_h = kArtH;
     const std::vector<std::uint32_t>* pixels = &src;
@@ -91,8 +93,8 @@ ui::TextureHandle UploadTitleArtTexture(OverlayState& ov, const std::vector<std:
         out_w = kArtW * scale;
         out_h = kArtH * scale;
         scaled.resize(static_cast<std::size_t>(out_w) * static_cast<std::size_t>(out_h));
-        frontend::UpscaleTextureRgba(src, kArtW, kArtH, scale, {}, scaled,
-                                     static_cast<frontend::TextureScaleAlgo>(algo));
+        platform::UpscaleTextureRgba(src, kArtW, kArtH, scale, {}, scaled,
+                                     static_cast<platform::TextureScaleAlgo>(algo));
         pixels = &scaled;
     }
 
@@ -111,7 +113,7 @@ ui::TextureHandle EnsureTitleArtTexture(OverlayState& ov)
     }
 
     const int scale = TitleArtScale(ov.cfg.settings);
-    const int algo = static_cast<int>(frontend::TextureScaleAlgo::Mmpx);
+    const int algo = static_cast<int>(platform::TextureScaleAlgo::Mmpx);
     const ui::Backend::TexFilter filter = TitleArtFilter(ov.cfg.settings, scale);
     TitleSettingsState& ts = ov.title_settings;
     if (ts.art_texture != ui::kInvalidTexture && ts.art_scale == scale && ts.art_algo == algo &&
@@ -122,8 +124,8 @@ ui::TextureHandle EnsureTitleArtTexture(OverlayState& ov)
 
     ReleaseTitleSettingsTexture(ov);
 
-    std::vector<std::uint32_t> src(static_cast<std::size_t>(machine::kTitleSettingsArtW) *
-                                   static_cast<std::size_t>(machine::kTitleSettingsArtH));
+    std::vector<std::uint32_t> src(static_cast<std::size_t>(runtime::kTitleSettingsArtW) *
+                                   static_cast<std::size_t>(runtime::kTitleSettingsArtH));
     if (!ov.cfg.game->read_title_settings_art(src))
     {
         return ui::kInvalidTexture;
@@ -139,19 +141,19 @@ ui::TextureHandle EnsureTitleArtTexture(OverlayState& ov)
     return ts.art_texture;
 }
 
-machine::TitleSettingsRow CurrentTitleRow(const OverlayState& ov)
+runtime::TitleSettingsRow CurrentTitleRow(const OverlayState& ov)
 {
     if (!OffersTitleSettings(ov))
     {
-        return machine::TitleSettingsRow::Hidden;
+        return runtime::TitleSettingsRow::Hidden;
     }
     const bool lit =
         ov.title_settings.selected || ov.title_settings.hovered || ov.title_settings.opened;
     if (UsesGameLettering(TitleLabel(ov)))
     {
-        return lit ? machine::TitleSettingsRow::Lit : machine::TitleSettingsRow::Idle;
+        return lit ? runtime::TitleSettingsRow::Lit : runtime::TitleSettingsRow::Idle;
     }
-    return lit ? machine::TitleSettingsRow::LitLocalized : machine::TitleSettingsRow::IdleLocalized;
+    return lit ? runtime::TitleSettingsRow::LitLocalized : runtime::TitleSettingsRow::IdleLocalized;
 }
 
 void ShowTitleRow(const OverlayState& ov)
@@ -176,7 +178,7 @@ void StepConfirmSound(OverlayState& ov)
     }
 }
 
-void ApplyTitleAction(const OverlayState& ov, machine::TitleMenuAction action)
+void ApplyTitleAction(const OverlayState& ov, runtime::TitleMenuAction action)
 {
     if (ov.cfg.game != nullptr && ov.cfg.game->title_menu_action != nullptr)
     {
@@ -184,7 +186,7 @@ void ApplyTitleAction(const OverlayState& ov, machine::TitleMenuAction action)
     }
 }
 
-void UpdateTitleFocus(OverlayState& ov, const machine::TitleMenu& menu, std::uint16_t pressed)
+void UpdateTitleFocus(OverlayState& ov, const runtime::TitleMenu& menu, std::uint16_t pressed)
 {
     TitleSettingsState& input = ov.title_settings;
     if (input.selected)
@@ -192,24 +194,24 @@ void UpdateTitleFocus(OverlayState& ov, const machine::TitleMenu& menu, std::uin
         if ((pressed & menu.cancel_buttons) != 0U)
         {
             input.selected = false;
-            ApplyTitleAction(ov, machine::TitleMenuAction::Cancel);
+            ApplyTitleAction(ov, runtime::TitleMenuAction::Cancel);
         }
-        else if ((pressed & psx::PadBit::kUp) != 0U)
+        else if ((pressed & psx::detail::kUp) != 0U)
         {
             input.selected = false;
-            ApplyTitleAction(ov, machine::TitleMenuAction::SelectLast);
+            ApplyTitleAction(ov, runtime::TitleMenuAction::SelectLast);
         }
-        else if ((pressed & psx::PadBit::kDown) != 0U)
+        else if ((pressed & psx::detail::kDown) != 0U)
         {
             input.selected = false;
-            ApplyTitleAction(ov, machine::TitleMenuAction::SelectFirst);
+            ApplyTitleAction(ov, runtime::TitleMenuAction::SelectFirst);
         }
     }
-    else if ((menu.last_choice_selected && (pressed & psx::PadBit::kDown) != 0U) ||
-             (menu.first_choice_selected && (pressed & psx::PadBit::kUp) != 0U))
+    else if ((menu.last_choice_selected && (pressed & psx::detail::kDown) != 0U) ||
+             (menu.first_choice_selected && (pressed & psx::detail::kUp) != 0U))
     {
         input.selected = true;
-        ApplyTitleAction(ov, machine::TitleMenuAction::Move);
+        ApplyTitleAction(ov, runtime::TitleMenuAction::Move);
     }
 }
 
@@ -237,7 +239,7 @@ void DrawLocalizedTitle(const ui::Canvas& canvas, ui::Vec2 pos, ui::Vec2 label_s
     }
 }
 
-void DrawLocalizedTitleRow(const ui::Canvas& canvas, const machine::TitleMenu& menu,
+void DrawLocalizedTitleRow(const ui::Canvas& canvas, const runtime::TitleMenu& menu,
                            std::string_view label, ui::Vec2 center, float scale_x, float scale_y)
 {
     constexpr float kLocalizedFont = 19.0F;
@@ -255,7 +257,7 @@ void DrawLocalizedTitleRow(const ui::Canvas& canvas, const machine::TitleMenu& m
 }
 } // namespace
 
-machine::TitleMenu ReadTitleMenu(const OverlayState& ov)
+runtime::TitleMenu ReadTitleMenu(const OverlayState& ov)
 {
     if (!OffersTitleSettings(ov) || ov.mode != OverlayMode::Hidden)
     {
@@ -275,7 +277,7 @@ void ReleaseTitleSettingsTexture(OverlayState& ov)
 }
 
 bool TryDrawTitleSettingsArt(OverlayState& ov, const ui::Canvas& canvas,
-                             const machine::TitleMenu& menu, ui::Vec2 center, float scale_x,
+                             const runtime::TitleMenu& menu, ui::Vec2 center, float scale_x,
                              float scale_y)
 {
     const ui::TextureHandle tex = EnsureTitleArtTexture(ov);
@@ -283,8 +285,8 @@ bool TryDrawTitleSettingsArt(OverlayState& ov, const ui::Canvas& canvas,
     {
         return false;
     }
-    const float art_w = static_cast<float>(machine::kTitleSettingsArtW) * scale_x;
-    const float art_h = static_cast<float>(machine::kTitleSettingsArtH) * scale_y;
+    const float art_w = static_cast<float>(runtime::kTitleSettingsArtW) * scale_x;
+    const float art_h = static_cast<float>(runtime::kTitleSettingsArtH) * scale_y;
     const ui::Rect dst{center.x - (art_w * kHalf), center.y - (art_h * kHalf),
                        center.x + (art_w * kHalf), center.y + (art_h * kHalf)};
     canvas.Image(tex, dst, {0.0F, 0.0F}, {1.0F, 1.0F},
@@ -294,7 +296,7 @@ bool TryDrawTitleSettingsArt(OverlayState& ov, const ui::Canvas& canvas,
 
 void DrawTitleSettings(OverlayState& ov, const ui::UIFrame& frame, bool accept_input)
 {
-    const machine::TitleMenu menu = ReadTitleMenu(ov);
+    const runtime::TitleMenu menu = ReadTitleMenu(ov);
     if (menu.opacity <= 0.0F || frame.game.Empty())
     {
         ov.title_settings.hovered = false;
@@ -307,7 +309,7 @@ void DrawTitleSettings(OverlayState& ov, const ui::UIFrame& frame, bool accept_i
 
     const float scale_y = frame.game.H() / kNativeTitleHeight;
     const float scale_x =
-        frame.game.W() / static_cast<float>(std::max(1, frontend::GetDisplayViewport().disp_w));
+        frame.game.W() / static_cast<float>(std::max(1, platform::GetDisplayViewport().disp_w));
     const ui::Vec2 center{(frame.game.x0 + frame.game.x1) * kHalf,
                           frame.game.y0 + (menu.next_choice_y * frame.game.H())};
     const ui::Canvas canvas(ov.active_backend, frame);
@@ -360,7 +362,7 @@ bool HandleTitleSettingsModeChange(OverlayState& ov, OverlayMode previous)
         {
             ov.title_settings.selected = true;
             ShowTitleRow(ov);
-            ApplyTitleAction(ov, machine::TitleMenuAction::Cancel);
+            ApplyTitleAction(ov, runtime::TitleMenuAction::Cancel);
             return true;
         }
     }
@@ -368,30 +370,30 @@ bool HandleTitleSettingsModeChange(OverlayState& ov, OverlayMode previous)
 }
 } // namespace engine::overlay_detail
 
-namespace engine
+namespace runtime
 {
 std::uint16_t OverlayController::FilterTitleSettingsPad(std::uint16_t pad)
 {
     OverlayState& ov = *m_state;
     TitleSettingsState& input = ov.title_settings;
-    const machine::TitleMenu menu = overlay_detail::ReadTitleMenu(ov);
+    const runtime::TitleMenu menu = ui::detail::ReadTitleMenu(ov);
     const auto pressed = static_cast<std::uint16_t>(pad & ~std::exchange(input.last_pad, pad));
     input.consumed_pad &= pad;
-    overlay_detail::StepConfirmSound(ov);
+    ui::detail::StepConfirmSound(ov);
     if (!menu.ready)
     {
         input.selected = false;
         input.hovered = false;
         input.clicked = false;
-        overlay_detail::ShowTitleRow(ov);
+        ui::detail::ShowTitleRow(ov);
         return static_cast<std::uint16_t>(pad & ~input.consumed_pad);
     }
 
-    constexpr std::uint16_t kDirections = psx::PadBit::kUp | psx::PadBit::kDown;
+    constexpr std::uint16_t kDirections = psx::detail::kUp | psx::detail::kDown;
     const auto controls =
         static_cast<std::uint16_t>(kDirections | menu.confirm_buttons | menu.cancel_buttons);
     const bool was_selected = input.selected;
-    overlay_detail::UpdateTitleFocus(ov, menu, pressed);
+    ui::detail::UpdateTitleFocus(ov, menu, pressed);
 
     const bool activate = std::exchange(input.clicked, false) ||
                           (input.selected && (pressed & menu.confirm_buttons) != 0U);
@@ -402,11 +404,11 @@ std::uint16_t OverlayController::FilterTitleSettingsPad(std::uint16_t pad)
     if (activate)
     {
         input.opened = true;
-        input.confirm_sound_vblanks = overlay_detail::kConfirmSoundVBlanks;
-        overlay_detail::ApplyTitleAction(ov, machine::TitleMenuAction::Confirm);
-        overlay_detail::OpenMenuOnTab(ov, "gameplay");
+        input.confirm_sound_vblanks = ui::detail::kConfirmSoundVBlanks;
+        ui::detail::ApplyTitleAction(ov, runtime::TitleMenuAction::Confirm);
+        ui::detail::OpenMenuOnTab(ov, "gameplay");
     }
-    overlay_detail::ShowTitleRow(ov);
+    ui::detail::ShowTitleRow(ov);
     return static_cast<std::uint16_t>(pad & ~input.consumed_pad);
 }
 } // namespace engine

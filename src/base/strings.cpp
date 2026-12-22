@@ -191,7 +191,7 @@ std::optional<std::vector<std::uint8_t>> HexDecode(std::string_view hex)
     return out;
 }
 
-void AppendUtf8(std::string& out, char32_t codepoint)
+void AppendUTF8(std::string& out, char32_t codepoint)
 {
     constexpr char32_t kMaxAscii = 0x7FU;
     constexpr char32_t kMaxTwoByte = 0x7FFU;

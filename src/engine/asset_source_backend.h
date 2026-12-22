@@ -14,9 +14,9 @@
 
 namespace runtime::detail
 {
-using engine::AndroidInitContext;
-using engine::AssetLimits;
-using engine::MountPriority;
+using runtime::AndroidInitContext;
+using runtime::AssetLimits;
+using runtime::MountPriority;
 inline constexpr std::size_t kReadChunkBytes = 16UZ * 1024UZ;
 
 struct BackendState;
@@ -29,7 +29,7 @@ struct BackendDeleter
 using BackendPtr = std::unique_ptr<BackendState, BackendDeleter>;
 
 void SetError(std::string* error_out, std::string message);
-[[nodiscard]] std::optional<std::string> ResolveMountUtf8(const std::filesystem::path& path,
+[[nodiscard]] std::optional<std::string> ResolveMountUTF8(const std::filesystem::path& path,
                                                           std::string* error_out);
 
 [[nodiscard]] BackendPtr Create();

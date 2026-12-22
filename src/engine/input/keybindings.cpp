@@ -23,7 +23,7 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -72,7 +72,7 @@ constexpr std::array<ActionSpec, kInputActionCount> kActionSpecs = {{
     {InputAction::SoftReset, "soft_reset", "Ctrl+R", "", "Soft reset game", false},
     {InputAction::FastForwardCycle, "fast_forward_cycle", "Shift+Tab", "",
      "Cycle fast-forward multiplier", false},
-    {InputAction::MetricsHud, "metrics_hud", "F8", "", "Cycle live metrics HUD mode", false},
+    {InputAction::MetricsHUD, "metrics_hud", "F8", "", "Cycle live metrics HUD mode", false},
     {InputAction::FastForwardHold, "fast_forward_hold", "", "left_stick", "Hold to fast-forward",
      false, ActionScope::Game},
     {InputAction::PocketGuide, "pocket_guide", "F6", "back+north",
@@ -80,20 +80,20 @@ constexpr std::array<ActionSpec, kInputActionCount> kActionSpecs = {{
 }};
 
 constexpr std::array<PadChipSpec, 14> kPadInputChips = {{
-    {psx::PadBit::kUp, "U", PadToken::DpadUp},
-    {psx::PadBit::kDown, "D", PadToken::DpadDown},
-    {psx::PadBit::kLeft, "L", PadToken::DpadLeft},
-    {psx::PadBit::kRight, "R", PadToken::DpadRight},
-    {psx::PadBit::kCross, "X", PadToken::South},
-    {psx::PadBit::kCircle, "O", PadToken::East},
-    {psx::PadBit::kSquare, "[]", PadToken::West},
-    {psx::PadBit::kTriangle, "/\\", PadToken::North},
-    {psx::PadBit::kL1, "L1", PadToken::LeftShoulder},
-    {psx::PadBit::kR1, "R1", PadToken::RightShoulder},
-    {psx::PadBit::kL2, "L2", PadToken::LeftTrigger},
-    {psx::PadBit::kR2, "R2", PadToken::RightTrigger},
-    {psx::PadBit::kSelect, "SL", PadToken::Back},
-    {psx::PadBit::kStart, "ST", PadToken::Start},
+    {psx::detail::kUp, "U", PadToken::DpadUp},
+    {psx::detail::kDown, "D", PadToken::DpadDown},
+    {psx::detail::kLeft, "L", PadToken::DpadLeft},
+    {psx::detail::kRight, "R", PadToken::DpadRight},
+    {psx::detail::kCross, "X", PadToken::South},
+    {psx::detail::kCircle, "O", PadToken::East},
+    {psx::detail::kSquare, "[]", PadToken::West},
+    {psx::detail::kTriangle, "/\\", PadToken::North},
+    {psx::detail::kL1, "L1", PadToken::LeftShoulder},
+    {psx::detail::kR1, "R1", PadToken::RightShoulder},
+    {psx::detail::kL2, "L2", PadToken::LeftTrigger},
+    {psx::detail::kR2, "R2", PadToken::RightTrigger},
+    {psx::detail::kSelect, "SL", PadToken::Back},
+    {psx::detail::kStart, "ST", PadToken::Start},
 }};
 
 constexpr std::array<InputSettingSpec, 4> kInputSettingSpecs = {{
@@ -642,7 +642,7 @@ RouterOutput InputRouter::Update(ActionMask keyboard_action_mask, const PadDevic
     }
     m_suppressed_game_bits = static_cast<std::uint16_t>(m_suppressed_game_bits & raw_game);
     const auto effective = static_cast<std::uint16_t>(raw_game & ~m_suppressed_game_bits);
-    const std::uint16_t ps1_pad = psx::PadBit::FromPsyqMask(effective);
+    const std::uint16_t ps1_pad = psx::detail::FromPsyqMask(effective);
     return RouterOutput{
         .game_pad = ps1_pad,
         .overlay_actions = 0,

@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace engine::ui
+namespace ui
 {
 
 class Localization;
@@ -101,7 +101,7 @@ public:
         return {kHalf / static_cast<float>(m_width), kHalf / static_cast<float>(m_height)};
     }
 
-    [[nodiscard]] CpuTextureView TextureView() const noexcept
+    [[nodiscard]] CPUTextureView TextureView() const noexcept
     {
         return {m_pixels.data(), m_width, m_height, false};
     }

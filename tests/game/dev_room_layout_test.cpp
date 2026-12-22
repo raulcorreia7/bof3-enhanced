@@ -11,8 +11,8 @@
 
 namespace
 {
-namespace layout = game::dev_room_layout;
-using Phase = machine::DevRoomPhase;
+namespace layout = bof3::detail;
+using Phase = runtime::DevRoomPhase;
 
 constexpr std::size_t kGridCells =
     static_cast<std::size_t>(layout::kMapWidth) * static_cast<std::size_t>(layout::kMapHeight);
@@ -209,7 +209,7 @@ TEST_CASE("dev room fsm full lifecycle, sub-room return, and battle preview auto
     CHECK(fsm.CompleteTransition());
     CHECK(fsm.phase == Phase::GrandHall);
     CHECK(fsm.IsInDevRoom());
-    CHECK(fsm.ctx.active_room_id == layout::kGrandHallId);
+    CHECK(fsm.ctx.active_room_id == layout::kGrandHallID);
     CHECK(fsm.ctx.return_field_area == 24);
     CHECK(fsm.InvariantsHold());
 
@@ -263,7 +263,7 @@ TEST_CASE("dev room fsm full lifecycle, sub-room return, and battle preview auto
     CHECK(fsm.BeginReturnToHall());
     CHECK(fsm.CompleteTransition());
     CHECK(fsm.phase == Phase::GrandHall);
-    CHECK(fsm.ctx.active_room_id == layout::kGrandHallId);
+    CHECK(fsm.ctx.active_room_id == layout::kGrandHallID);
     CHECK(fsm.ctx.return_wing == -1);
     CHECK(fsm.InvariantsHold());
 
@@ -293,8 +293,8 @@ TEST_CASE("dev room content catalog has complete room graph and symmetric doorwa
 
     for (const layout::RoomSpec& spec : layout::kContentRooms)
     {
-        CHECK(spec.id > layout::kGrandHallId);
-        CHECK(spec.id < layout::kCustomRoomIdBase);
+        CHECK(spec.id > layout::kGrandHallID);
+        CHECK(spec.id < layout::kCustomRoomIDBase);
         CHECK(!seen_ids[static_cast<std::size_t>(spec.id)]);
         seen_ids[static_cast<std::size_t>(spec.id)] = true;
         CHECK(spec.slug != nullptr);
@@ -367,12 +367,12 @@ TEST_CASE("dev room content catalog has complete room graph and symmetric doorwa
 
 TEST_CASE("dev room custom room ids and sub-room auto-slots handle edge cases cleanly")
 {
-    CHECK(!layout::IsValidCustomRoomId(-1));
-    CHECK(!layout::IsValidCustomRoomId(0));
-    CHECK(!layout::IsValidCustomRoomId(layout::kRoomRetailPreview));
-    CHECK(!layout::IsValidCustomRoomId(layout::kCustomRoomIdBase - 1));
-    CHECK(layout::IsValidCustomRoomId(layout::kCustomRoomIdBase));
-    CHECK(layout::IsValidCustomRoomId(250));
+    CHECK(!layout::IsValidCustomRoomID(-1));
+    CHECK(!layout::IsValidCustomRoomID(0));
+    CHECK(!layout::IsValidCustomRoomID(layout::kRoomRetailPreview));
+    CHECK(!layout::IsValidCustomRoomID(layout::kCustomRoomIDBase - 1));
+    CHECK(layout::IsValidCustomRoomID(layout::kCustomRoomIDBase));
+    CHECK(layout::IsValidCustomRoomID(250));
 
     for (std::size_t i = 0; i < layout::kSubRoomCustomSlots.size(); ++i)
     {

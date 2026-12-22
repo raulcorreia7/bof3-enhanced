@@ -10,7 +10,7 @@
 #include <span>
 #include <unordered_map>
 
-namespace engine::ui
+namespace ui
 {
 namespace
 {

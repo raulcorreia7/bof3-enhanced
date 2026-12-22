@@ -2,11 +2,11 @@
 
 #include "platform/video/video.h"
 
-namespace engine
+namespace runtime
 {
 
-inline constexpr int kMetricsHudOff = 0;
-inline constexpr int kMetricsHudSimple = 1;
-inline constexpr int kMetricsHudDetailed = 2;
+inline constexpr int kMetricsHUDOff = 0;
+inline constexpr int kMetricsHUDSimple = 1;
+inline constexpr int kMetricsHUDDetailed = 2;
 
 } // namespace engine

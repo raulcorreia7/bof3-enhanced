@@ -5,17 +5,17 @@
 #include <cstdint>
 #include <filesystem>
 
-namespace engine
+namespace runtime
 {
 
-class SpuLogger
+class SPULogger
 {
 public:
-    SpuLogger() = default;
-    ~SpuLogger();
+    SPULogger() = default;
+    ~SPULogger();
 
-    SpuLogger(const SpuLogger&) = delete;
-    SpuLogger& operator=(const SpuLogger&) = delete;
+    SPULogger(const SPULogger&) = delete;
+    SPULogger& operator=(const SPULogger&) = delete;
 
     bool Open(const std::filesystem::path& file);
 
@@ -24,7 +24,7 @@ public:
     void Close();
 
 private:
-    static void OnSpuWrite(std::uint32_t reg_offset, std::uint16_t value, void* user);
+    static void OnSPUWrite(std::uint32_t reg_offset, std::uint16_t value, void* user);
 
     core::UniqueFile m_log;
     std::uint64_t m_vblank = 0;

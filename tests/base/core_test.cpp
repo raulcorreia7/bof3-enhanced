@@ -126,9 +126,9 @@ CORE_NOINLINE void TestStringsAndFs()
           u::SplitTrimmed("A ++ B", '+', false).size() == 3);
     const std::array<std::uint8_t, 4> hex = {0x00, 0x0A, 0xDE, 0xAF};
     CHECK(u::HexEncode(hex) == "000adeaf" && u::HexEncode(hex, true) == "000ADEAF");
-    CHECK(u::PathUtf8(fs::path{}).empty());
-    CHECK(u::PathUtf8(fs::path("dir/file name.bin")) == "dir/file name.bin");
-    CHECK(u::PathUtf8(fs::path(u8"caf\u00E9/\u65E5\u672C\u8A9E.bin")) ==
+    CHECK(u::PathUTF8(fs::path{}).empty());
+    CHECK(u::PathUTF8(fs::path("dir/file name.bin")) == "dir/file name.bin");
+    CHECK(u::PathUTF8(fs::path(u8"caf\u00E9/\u65E5\u672C\u8A9E.bin")) ==
           "caf\xC3\xA9/\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.bin");
 
     std::error_code ec;
@@ -808,7 +808,7 @@ void RunMetricsWorkerAsync()
 void CheckMetricsSubsystems(const u::FrameSummary& summary)
 {
     using u::Subsystem;
-    const auto gpu = static_cast<std::size_t>(Subsystem::Gpu);
+    const auto gpu = static_cast<std::size_t>(Subsystem::GPU);
     const auto asset = static_cast<std::size_t>(Subsystem::Asset);
     const auto texture = static_cast<std::size_t>(Subsystem::Texture);
     CHECK(summary.subsystems[gpu].active_max_us >= 1000U);
@@ -828,11 +828,11 @@ void TestMetricsAccounting()
     CHECK(metrics.CurrentFrameActiveNs() == 0U);
     metrics.BeginFrame();
     CHECK(metrics.IsFrameThread());
-    metrics.AddActiveNs(Subsystem::Gpu, 1'200'000U);
-    metrics.AddBlockingNs(Subsystem::Gpu, 400'000U, "test");
+    metrics.AddActiveNs(Subsystem::GPU, 1'200'000U);
+    metrics.AddBlockingNs(Subsystem::GPU, 400'000U, "test");
     CheckMetricsPausedScope();
     {
-        u::BlockingScope block(Subsystem::Gpu, "sleep", true);
+        u::BlockingScope block(Subsystem::GPU, "sleep", true);
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     CHECK(metrics.CurrentFrameActiveNs() >= 1'000'000U);
@@ -846,7 +846,7 @@ void TestMetricsAccounting()
     const auto last = metrics.LastFrame();
     CHECK(last.valid);
     CHECK(last.active_us == summary.max_us);
-    CHECK(last.active_us_by_subsystem[static_cast<std::size_t>(Subsystem::Gpu)] >= 1000U);
+    CHECK(last.active_us_by_subsystem[static_cast<std::size_t>(Subsystem::GPU)] >= 1000U);
     CHECK(summary.count == 1U);
     CHECK(summary.total_frames == 1U);
     CHECK(summary.budget_us == 1000U);
@@ -1411,30 +1411,30 @@ CORE_NOINLINE void TestHex()
     CHECK(!u::HexDecode("zz").has_value() && !u::HexDecode("0g").has_value());
 }
 
-CORE_NOINLINE void TestUtf8()
+CORE_NOINLINE void TestUTF8()
 {
     std::string utf8;
-    u::AppendUtf8(utf8, U'A');
-    u::AppendUtf8(utf8, 0x00U);
-    u::AppendUtf8(utf8, 0x7FU);
+    u::AppendUTF8(utf8, U'A');
+    u::AppendUTF8(utf8, 0x00U);
+    u::AppendUTF8(utf8, 0x7FU);
     CHECK(utf8 == std::string("A\0\x7F", 3U));
 
     utf8.clear();
-    u::AppendUtf8(utf8, 0x80U);
-    u::AppendUtf8(utf8, 0xE9U);
-    u::AppendUtf8(utf8, 0x7FFU);
+    u::AppendUTF8(utf8, 0x80U);
+    u::AppendUTF8(utf8, 0xE9U);
+    u::AppendUTF8(utf8, 0x7FFU);
     CHECK(utf8 == "\xC2\x80\xC3\xA9\xDF\xBF");
 
     utf8.clear();
-    u::AppendUtf8(utf8, 0x800U);
-    u::AppendUtf8(utf8, 0x3042U);
-    u::AppendUtf8(utf8, 0xFFFFU);
+    u::AppendUTF8(utf8, 0x800U);
+    u::AppendUTF8(utf8, 0x3042U);
+    u::AppendUTF8(utf8, 0xFFFFU);
     CHECK(utf8 == "\xE0\xA0\x80\xE3\x81\x82\xEF\xBF\xBF");
 
     utf8.clear();
-    u::AppendUtf8(utf8, 0x10000U);
-    u::AppendUtf8(utf8, 0x1F600U);
-    u::AppendUtf8(utf8, 0x10FFFFU);
+    u::AppendUTF8(utf8, 0x10000U);
+    u::AppendUTF8(utf8, 0x1F600U);
+    u::AppendUTF8(utf8, 0x10FFFFU);
     CHECK(utf8 == "\xF0\x90\x80\x80\xF0\x9F\x98\x80\xF4\x8F\xBF\xBF");
 
     const std::string replacement = "\xEF\xBF\xBD";
@@ -1442,7 +1442,7 @@ CORE_NOINLINE void TestUtf8()
          {char32_t{0xD800U}, char32_t{0xDFFFU}, char32_t{0x110000U}, char32_t{0xFFFFFFFFU}})
     {
         utf8.clear();
-        u::AppendUtf8(utf8, bad);
+        u::AppendUTF8(utf8, bad);
         CHECK(utf8 == replacement);
     }
 }
@@ -1455,7 +1455,7 @@ int main()
     core::test::TestStringsAndFs();
     core::test::TestMathEpsilon();
     core::test::TestHex();
-    core::test::TestUtf8();
+    core::test::TestUTF8();
     core::test::TestRaii();
     core::test::TestAsyncLog();
     core::test::TestLogChannelsAndDirectCalls();

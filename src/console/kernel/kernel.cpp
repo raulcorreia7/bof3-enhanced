@@ -34,8 +34,8 @@
 
 namespace
 {
-constexpr std::uint32_t kThreadIdBase = 0xFF000000U;
-constexpr std::int32_t kInvalidThreadId = -1;
+constexpr std::uint32_t kThreadIDBase = 0xFF000000U;
+constexpr std::int32_t kInvalidThreadID = -1;
 constexpr std::uint32_t kThreadIndexMask = 0xFFFFU;
 constexpr int kMaxThreads = static_cast<int>(psx::ResumeSites{}.size());
 constexpr std::uint8_t kMainResumeSite = 1;
@@ -477,11 +477,11 @@ extern "C"
                 break;
             }
             s_kernel.open[slot] = true;
-            return static_cast<std::int32_t>(kThreadIdBase | static_cast<std::uint32_t>(i));
+            return static_cast<std::int32_t>(kThreadIDBase | static_cast<std::uint32_t>(i));
         }
         core::Log::Warn(
             "game", "the game asked for a thread but all of them are in use; the request failed");
-        return kInvalidThreadId;
+        return kInvalidThreadID;
     }
 
     std::int32_t CloseTh(std::int32_t thread)

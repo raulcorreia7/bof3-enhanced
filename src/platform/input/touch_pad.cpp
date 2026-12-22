@@ -15,7 +15,7 @@
 #include <span>
 #include <utility>
 
-namespace frontend
+namespace platform
 {
 namespace
 {

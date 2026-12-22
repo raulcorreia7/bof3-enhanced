@@ -6,17 +6,17 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace game::dev_room_layout
+namespace bof3::detail
 {
 
-using Phase = machine::DevRoomPhase;
+using Phase = runtime::DevRoomPhase;
 
 // The unused retail area 190 slot provides a 100x80 placeholder map bundle.
-inline constexpr int kAreaId = 190;
+inline constexpr int kAreaID = 190;
 inline constexpr int kMapWidth = 100;
 inline constexpr int kMapHeight = 80;
-inline constexpr int kGrandHallId = machine::kDevRoomGrandHallId;
-inline constexpr int kCustomRoomIdBase = machine::kDevRoomCustomIdBase;
+inline constexpr int kGrandHallID = runtime::kDevRoomGrandHallID;
+inline constexpr int kCustomRoomIDBase = runtime::kDevRoomCustomIDBase;
 inline constexpr int kBuiltInWingCount = 9;
 inline constexpr int kMaxRoomStations = 4;
 
@@ -61,7 +61,7 @@ inline constexpr int kRoomPartyArmoryLab = 3;
 inline constexpr int kRoomSpriteGallery = 4;
 inline constexpr int kRoomRenderCameraLab = 5;
 inline constexpr int kRoomAudioReverbLab = 6;
-inline constexpr int kRoomLocalizationUiLab = 7;
+inline constexpr int kRoomLocalizationUILab = 7;
 inline constexpr int kRoomModderSandbox = 8;
 inline constexpr int kRoomRetailPreview = 9;
 
@@ -293,7 +293,7 @@ inline constexpr std::array<DoorwaySpec, kBuiltInWingCount> kGrandHallDoorways =
      "Audio & Reverb Studio",
      kColorAudioTeal,
      false},
-    {kRoomLocalizationUiLab,
+    {kRoomLocalizationUILab,
      7,
      {75, 66},
      {75, 64},
@@ -345,16 +345,16 @@ inline constexpr std::array<RoomSpec, kBuiltInWingCount> kContentRooms = {{
      "Bosses, encounters, battle reveal & auto-return",
      2,
      2,
-     static_cast<int>(machine::DevRoomTab::Bosses),
+     static_cast<int>(runtime::DevRoomTab::Bosses),
      kColorCombatRed,
      kSwatchCombat,
      false,
      {{
-         {"combat_bosses", 38, 32, 2, static_cast<int>(machine::DevRoomTab::Bosses),
+         {"combat_bosses", 38, 32, 2, static_cast<int>(runtime::DevRoomTab::Bosses),
           "Boss Encounters", "Launch scripted bosses with room auto-return", kColorCombatAccent},
-         {"combat_enemies", 50, 32, 2, static_cast<int>(machine::DevRoomTab::Enemies),
+         {"combat_enemies", 50, 32, 2, static_cast<int>(runtime::DevRoomTab::Enemies),
           "Enemy Catalog", "Inspect stats, drops, and formations", kColorCombatAccent},
-         {"combat_live", 62, 32, 0, static_cast<int>(machine::DevRoomTab::Battle),
+         {"combat_live", 62, 32, 0, static_cast<int>(runtime::DevRoomTab::Battle),
           "Battle Controls", "Toggle battle reveal, HP, and party state", kColorCombatRed},
          {},
      }},
@@ -365,17 +365,17 @@ inline constexpr std::array<RoomSpec, kBuiltInWingCount> kContentRooms = {{
      "Abilities, spells, dragon forms & lighting FX",
      4,
      4,
-     static_cast<int>(machine::DevRoomTab::Abilities),
+     static_cast<int>(runtime::DevRoomTab::Abilities),
      kColorTrainingGreen,
      kSwatchTraining,
      false,
      {{
-         {"vfx_abilities", 38, 32, 4, static_cast<int>(machine::DevRoomTab::Abilities),
+         {"vfx_abilities", 38, 32, 4, static_cast<int>(runtime::DevRoomTab::Abilities),
           "Spells & Skills", "Browse, learn, and equip abilities and breaths",
           kColorTrainingAccent},
-         {"vfx_masters", 50, 32, 4, static_cast<int>(machine::DevRoomTab::Masters),
+         {"vfx_masters", 50, 32, 4, static_cast<int>(runtime::DevRoomTab::Masters),
           "Masters & Lessons", "Assign masters and grant skill lessons", kColorTrainingAccent},
-         {"vfx_diag", 62, 32, 1, static_cast<int>(machine::DevRoomTab::Diagnostics),
+         {"vfx_diag", 62, 32, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics),
           "VFX Diagnostics", "Radiance Cascades, lighting & camera shake", kColorTrainingGreen},
          {},
      }},
@@ -386,16 +386,16 @@ inline constexpr std::array<RoomSpec, kBuiltInWingCount> kContentRooms = {{
      "Roster, dragon genes, stats, gear & shops",
      3,
      3,
-     static_cast<int>(machine::DevRoomTab::Items),
+     static_cast<int>(runtime::DevRoomTab::Items),
      kColorArmoryAmber,
      kSwatchArmory,
      false,
      {{
-         {"armory_party", 38, 32, 4, static_cast<int>(machine::DevRoomTab::Party), "Party & Genes",
+         {"armory_party", 38, 32, 4, static_cast<int>(runtime::DevRoomTab::Party), "Party & Genes",
           "Swap party, edit levels, unlock dragon genes", kColorArmoryAccent},
-         {"armory_items", 50, 32, 3, static_cast<int>(machine::DevRoomTab::Items), "Items & Gear",
+         {"armory_items", 50, 32, 3, static_cast<int>(runtime::DevRoomTab::Items), "Items & Gear",
           "Grant or clear items, weapons, and armor", kColorArmoryAccent},
-         {"armory_shops", 62, 32, 3, static_cast<int>(machine::DevRoomTab::Shops), "Shop Stocks",
+         {"armory_shops", 62, 32, 3, static_cast<int>(runtime::DevRoomTab::Shops), "Shop Stocks",
           "Inspect shop inventories and copy to bag", kColorArmoryAmber},
          {},
      }},
@@ -406,16 +406,16 @@ inline constexpr std::array<RoomSpec, kBuiltInWingCount> kContentRooms = {{
      "Party/NPC sheets, palettes, HFR & PBR maps",
      0,
      0,
-     static_cast<int>(machine::DevRoomTab::Sprites),
+     static_cast<int>(runtime::DevRoomTab::Sprites),
      kColorControlBlue,
      kSwatchControl,
      false,
      {{
-         {"gallery_sprites", 38, 32, 0, static_cast<int>(machine::DevRoomTab::Sprites),
+         {"gallery_sprites", 38, 32, 0, static_cast<int>(runtime::DevRoomTab::Sprites),
           "Sprite Inspector", "Cycle sheet page, row, CLUT, mirror & facing", kColorControlAccent},
-         {"gallery_actors", 50, 32, 0, static_cast<int>(machine::DevRoomTab::Actors),
+         {"gallery_actors", 50, 32, 0, static_cast<int>(runtime::DevRoomTab::Actors),
           "Actors & NPCs", "Inspect, hide, summon, and interact with actors", kColorControlAccent},
-         {"gallery_diag", 62, 32, 1, static_cast<int>(machine::DevRoomTab::Diagnostics),
+         {"gallery_diag", 62, 32, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics),
           "HFR & PBR Info", "Motion smoothing and material diagnostics", kColorControlBlue},
          {},
      }},
@@ -426,16 +426,16 @@ inline constexpr std::array<RoomSpec, kBuiltInWingCount> kContentRooms = {{
      "HD-2D, bloom, daylight, aspect ratios & PGXP",
      5,
      1,
-     static_cast<int>(machine::DevRoomTab::Diagnostics),
+     static_cast<int>(runtime::DevRoomTab::Diagnostics),
      kColorVisualViolet,
      kSwatchVisual,
      false,
      {{
-         {"render_camera", 38, 32, 1, static_cast<int>(machine::DevRoomTab::Diagnostics),
+         {"render_camera", 38, 32, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics),
           "Camera & Display", "Inspect camera coordinates, angle & aspect", kColorVisualAccent},
-         {"render_flags", 50, 32, 0, static_cast<int>(machine::DevRoomTab::Flags),
+         {"render_flags", 50, 32, 0, static_cast<int>(runtime::DevRoomTab::Flags),
           "World Occluders", "Toggle scene state and visual flags", kColorVisualAccent},
-         {"render_sprites", 62, 32, 0, static_cast<int>(machine::DevRoomTab::Sprites),
+         {"render_sprites", 62, 32, 0, static_cast<int>(runtime::DevRoomTab::Sprites),
           "Sprite Shading", "Compare sheets, palettes & scalers", kColorVisualViolet},
          {},
      }},
@@ -446,36 +446,36 @@ inline constexpr std::array<RoomSpec, kBuiltInWingCount> kContentRooms = {{
      "BGM/SFX audition, SPU reverb & StudioHd",
      6,
      1,
-     static_cast<int>(machine::DevRoomTab::Diagnostics),
+     static_cast<int>(runtime::DevRoomTab::Diagnostics),
      kColorAudioTeal,
      kSwatchAudio,
      false,
      {{
-         {"audio_bgm", 38, 32, 1, static_cast<int>(machine::DevRoomTab::Diagnostics),
+         {"audio_bgm", 38, 32, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics),
           "BGM & SFX Deck", "Play, step, and stop BGM tracks live", kColorAudioAccent},
-         {"audio_assets", 50, 32, 1, static_cast<int>(machine::DevRoomTab::Assets),
+         {"audio_assets", 50, 32, 1, static_cast<int>(runtime::DevRoomTab::Assets),
           "Audio Archives", "Browse scanned disc area archives", kColorAudioAccent},
-         {"audio_diag", 62, 32, 1, static_cast<int>(machine::DevRoomTab::Diagnostics),
+         {"audio_diag", 62, 32, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics),
           "Reverb Console", "Hardware vs StudioHd diagnostics", kColorAudioTeal},
          {},
      }},
      3},
-    {kRoomLocalizationUiLab,
+    {kRoomLocalizationUILab,
      "ui",
      "Localization & UI Lab",
      "Text tables, game/pixel/modern fonts & skins",
      7,
      0,
-     static_cast<int>(machine::DevRoomTab::Flags),
+     static_cast<int>(runtime::DevRoomTab::Flags),
      kColorScenarioOchre,
      kSwatchScenario,
      false,
      {{
-         {"ui_flags", 38, 32, 0, static_cast<int>(machine::DevRoomTab::Flags), "Text & Flags",
+         {"ui_flags", 38, 32, 0, static_cast<int>(runtime::DevRoomTab::Flags), "Text & Flags",
           "Inspect scenario text and puzzle flags", kColorScenarioAccent},
-         {"ui_diag", 50, 32, 1, static_cast<int>(machine::DevRoomTab::Diagnostics), "Font & Skins",
+         {"ui_diag", 50, 32, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics), "Font & Skins",
           "Verify UI font, HUD scaling & locale reload", kColorScenarioAccent},
-         {"ui_assets", 62, 32, 1, static_cast<int>(machine::DevRoomTab::Assets), "Locale Assets",
+         {"ui_assets", 62, 32, 1, static_cast<int>(runtime::DevRoomTab::Assets), "Locale Assets",
           "Review area data and text resources", kColorScenarioOchre},
          {},
      }},
@@ -486,14 +486,14 @@ inline constexpr std::array<RoomSpec, kBuiltInWingCount> kContentRooms = {{
      "Data-driven custom rooms & station registry",
      8,
      1,
-     static_cast<int>(machine::DevRoomTab::Extensions),
+     static_cast<int>(runtime::DevRoomTab::Extensions),
      kColorModderCyan,
      kSwatchModder,
      false,
      {{
-         {"mods_registry", 38, 32, 1, static_cast<int>(machine::DevRoomTab::Extensions),
+         {"mods_registry", 38, 32, 1, static_cast<int>(runtime::DevRoomTab::Extensions),
           "Extensions List", "Inspect registered mod rows & custom rooms", kColorModderAccent},
-         {"mods_diag", 62, 32, 1, static_cast<int>(machine::DevRoomTab::Diagnostics),
+         {"mods_diag", 62, 32, 1, static_cast<int>(runtime::DevRoomTab::Diagnostics),
           "Sandbox State", "Inspect FSM phase, room ID & runtime info", kColorModderCyan},
          {},
          {},
@@ -505,17 +505,17 @@ inline constexpr std::array<RoomSpec, kBuiltInWingCount> kContentRooms = {{
      "Optional warp to retail maps with auto-return",
      1,
      1,
-     static_cast<int>(machine::DevRoomTab::Areas),
+     static_cast<int>(runtime::DevRoomTab::Areas),
      kColorWorldEmerald,
      kSwatchWorld,
      true,
      {{
-         {"retail_areas", 38, 32, 1, static_cast<int>(machine::DevRoomTab::Areas),
+         {"retail_areas", 38, 32, 1, static_cast<int>(runtime::DevRoomTab::Areas),
           "Retail Area Warp", "Warp to any of 200 areas (keeps return bookmark)",
           kColorWorldAccent},
-         {"retail_battles", 50, 32, 1, static_cast<int>(machine::DevRoomTab::Battles),
+         {"retail_battles", 50, 32, 1, static_cast<int>(runtime::DevRoomTab::Battles),
           "Local Formations", "Launch current area encounter formations", kColorWorldAccent},
-         {"retail_assets", 62, 32, 1, static_cast<int>(machine::DevRoomTab::Assets),
+         {"retail_assets", 62, 32, 1, static_cast<int>(runtime::DevRoomTab::Assets),
           "Area Archives", "Browse disc EMI archives and jump in", kColorWorldEmerald},
          {},
      }},
@@ -645,9 +645,9 @@ inline constexpr std::array<RoomSpec, kBuiltInWingCount> kContentRooms = {{
     return kSubRoomCustomSlots[idx];
 }
 
-[[nodiscard]] constexpr bool IsValidCustomRoomId(int room_id) noexcept
+[[nodiscard]] constexpr bool IsValidCustomRoomID(int room_id) noexcept
 {
-    return room_id >= kCustomRoomIdBase;
+    return room_id >= kCustomRoomIDBase;
 }
 
 [[nodiscard]] constexpr int BuiltInStationNear(int x, int y, int radius) noexcept
@@ -685,8 +685,8 @@ inline constexpr std::array<RoomSpec, kBuiltInWingCount> kContentRooms = {{
 
 struct Context
 {
-    int active_room_id = kGrandHallId;
-    int target_room_id = kGrandHallId;
+    int active_room_id = kGrandHallID;
+    int target_room_id = kGrandHallID;
     int return_wing = -1;
     GridPoint return_position{kHubX, kHubY};
     std::uint8_t return_facing = kFacingEast;
@@ -694,7 +694,7 @@ struct Context
     int return_field_x = 0;
     int return_field_y = 0;
     int return_field_z = 0;
-    int battle_return_room_id = kGrandHallId;
+    int battle_return_room_id = kGrandHallID;
     GridPoint battle_return_position{kHubX, kHubY};
     std::uint8_t battle_return_facing = kFacingEast;
     bool return_pad_armed = false;
@@ -764,7 +764,7 @@ struct Fsm
             return false;
         }
         next_phase = Phase::GrandHall;
-        ctx.target_room_id = kGrandHallId;
+        ctx.target_room_id = kGrandHallID;
         ctx.return_field_area = field_area;
         ctx.return_field_x = fx;
         ctx.return_field_y = fy;
@@ -776,7 +776,7 @@ struct Fsm
     constexpr bool BeginEnterSubRoom(int room_id, int wing_index, GridPoint return_pos,
                                      std::uint8_t return_facing) noexcept
     {
-        if (room_id <= kGrandHallId || (phase != Phase::GrandHall && phase != Phase::SubRoom) ||
+        if (room_id <= kGrandHallID || (phase != Phase::GrandHall && phase != Phase::SubRoom) ||
             !TransitionTo(Phase::Transitioning))
         {
             return false;
@@ -801,7 +801,7 @@ struct Fsm
             return false;
         }
         next_phase = Phase::GrandHall;
-        ctx.target_room_id = kGrandHallId;
+        ctx.target_room_id = kGrandHallID;
         ctx.return_pad_armed = false;
         return true;
     }
@@ -827,9 +827,9 @@ struct Fsm
         {
             return false;
         }
-        const bool to_sub_room = ctx.battle_return_room_id > kGrandHallId;
+        const bool to_sub_room = ctx.battle_return_room_id > kGrandHallID;
         next_phase = to_sub_room ? Phase::SubRoom : Phase::GrandHall;
-        ctx.target_room_id = to_sub_room ? ctx.battle_return_room_id : kGrandHallId;
+        ctx.target_room_id = to_sub_room ? ctx.battle_return_room_id : kGrandHallID;
         ctx.return_pad_armed = false;
         return true;
     }
@@ -843,7 +843,7 @@ struct Fsm
             return false;
         }
         next_phase = Phase::Inactive;
-        ctx.target_room_id = kGrandHallId;
+        ctx.target_room_id = kGrandHallID;
         ctx.return_pad_armed = false;
         return true;
     }
@@ -865,7 +865,7 @@ struct Fsm
             ctx = {};
             break;
         case Phase::GrandHall:
-            ctx.active_room_id = kGrandHallId;
+            ctx.active_room_id = kGrandHallID;
             ctx.return_wing = -1;
             ctx.preview_area = -1;
             break;
@@ -885,13 +885,13 @@ struct Fsm
         switch (phase)
         {
         case Phase::Inactive:
-            return ctx.active_room_id == kGrandHallId && ctx.return_wing == -1;
+            return ctx.active_room_id == kGrandHallID && ctx.return_wing == -1;
         case Phase::GrandHall:
-            return ctx.active_room_id == kGrandHallId && ctx.return_wing == -1;
+            return ctx.active_room_id == kGrandHallID && ctx.return_wing == -1;
         case Phase::SubRoom:
-            return ctx.active_room_id > kGrandHallId;
+            return ctx.active_room_id > kGrandHallID;
         case Phase::BattlePreview:
-            return ctx.battle_return_room_id >= kGrandHallId;
+            return ctx.battle_return_room_id >= kGrandHallID;
         case Phase::Transitioning:
             return next_phase != Phase::Transitioning && prev_phase != Phase::Transitioning;
         }

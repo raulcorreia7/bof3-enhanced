@@ -16,7 +16,7 @@ constexpr char kTitleImage[] = "emi/etc/game/01";
 
 int BootToTitle(const std::filesystem::path& path)
 {
-    const machine::Game& game = game::GameDescriptor();
+    const runtime::Game& game = bof3::GameDescriptor();
     const auto disc = psx::LocateDisc(path, {}, game.boot_exe, game.catalog);
     if (!disc || !psx::VerifyDisc(*disc, game.serial, game.boot_exe).ok)
     {
@@ -25,14 +25,14 @@ int BootToTitle(const std::filesystem::path& path)
     }
 
     const auto video = psx::MakeHeadlessVideo();
-    const auto machine = machine::Machine::Create(*disc, game, *video);
+    const auto machine = runtime::Machine::Create(*disc, game, *video);
     if (!machine)
     {
         std::fprintf(stderr, "headless: machine boot failed\n");
         return 1;
     }
 
-    const machine::ProgramImage* title = machine->Images().Named(kTitleImage);
+    const runtime::ProgramImage* title = machine->Images().Named(kTitleImage);
     if (title == nullptr || machine->Images().IsInstalled(*title))
     {
         std::fprintf(stderr, "headless: title marker missing or installed before the game ran\n");

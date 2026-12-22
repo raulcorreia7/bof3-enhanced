@@ -21,7 +21,7 @@
 #include <zip.h>
 #include <zipconf.h>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -170,7 +170,7 @@ std::unique_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path
                                                      const PackLimits& limits)
 {
     // libzip's file source takes UTF-8 on Windows.
-    const std::string name = core::PathUtf8(path);
+    const std::string name = core::PathUTF8(path);
     zip_error_t error;
     zip_error_init(&error);
     zip_source_t* source = zip_source_file_create(name.c_str(), 0, -1, &error);

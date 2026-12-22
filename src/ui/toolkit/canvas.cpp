@@ -15,7 +15,7 @@
 #include <string>
 #include <string_view>
 
-namespace engine::ui
+namespace ui
 {
 namespace
 {

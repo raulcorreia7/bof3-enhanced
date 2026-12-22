@@ -21,12 +21,12 @@ constexpr long kConnectTimeoutSeconds = 10L;
 constexpr long kDefaultTimeoutSeconds = 30L;
 constexpr long kLargeTimeoutSeconds = 300L;
 constexpr std::size_t kLargeTransferBytes = 16UZ * 1024UZ * 1024UZ;
-constexpr long kHttpOk = 200L;
-constexpr long kHttpMoved = 301L;
-constexpr long kHttpFound = 302L;
-constexpr long kHttpSeeOther = 303L;
-constexpr long kHttpTempRedirect = 307L;
-constexpr long kHttpPermRedirect = 308L;
+constexpr long kHTTPOk = 200L;
+constexpr long kHTTPMoved = 301L;
+constexpr long kHTTPFound = 302L;
+constexpr long kHTTPSeeOther = 303L;
+constexpr long kHTTPTempRedirect = 307L;
+constexpr long kHTTPPermRedirect = 308L;
 
 struct CurlGlobalInit
 {
@@ -82,7 +82,7 @@ std::size_t WriteBodyCallback(const char* ptr, std::size_t size, std::size_t nme
     {
     case TransportScheme::Https:
         return "https";
-    case TransportScheme::Http:
+    case TransportScheme::HTTP:
         return "http";
     case TransportScheme::Sftp:
         return "sftp";
@@ -95,8 +95,8 @@ std::size_t WriteBodyCallback(const char* ptr, std::size_t size, std::size_t nme
 
 [[nodiscard]] bool IsRedirectCode(long code) noexcept
 {
-    return code == kHttpMoved || code == kHttpFound || code == kHttpSeeOther ||
-           code == kHttpTempRedirect || code == kHttpPermRedirect;
+    return code == kHTTPMoved || code == kHTTPFound || code == kHTTPSeeOther ||
+           code == kHTTPTempRedirect || code == kHTTPPermRedirect;
 }
 
 void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto,
@@ -120,7 +120,7 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
     }
 }
 
-[[nodiscard]] TransferResult CheckHttpResponse(CURL* handle, std::vector<std::byte> body,
+[[nodiscard]] TransferResult CheckHTTPResponse(CURL* handle, std::vector<std::byte> body,
                                                std::string& redirect_out)
 {
     long status = 0L;
@@ -136,7 +136,7 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
         redirect_out = redirect_url;
         return {.ok = false, .body = {}, .error = {}};
     }
-    if (status != kHttpOk)
+    if (status != kHTTPOk)
     {
         return {.ok = false, .body = {}, .error = std::format("Server returned HTTP {}", status)};
     }
@@ -170,9 +170,9 @@ void ConfigureCurlHandle(CURL* handle, const std::string& url, const char* proto
                 .body = {},
                 .error = std::format("libcurl transfer failed: {}", curl_easy_strerror(rc))};
     }
-    if (scheme == TransportScheme::Http || scheme == TransportScheme::Https)
+    if (scheme == TransportScheme::HTTP || scheme == TransportScheme::Https)
     {
-        return CheckHttpResponse(curl.ptr, std::move(body), redirect_out);
+        return CheckHTTPResponse(curl.ptr, std::move(body), redirect_out);
     }
     return {.ok = true, .body = std::move(body), .error = {}};
 }
@@ -184,7 +184,7 @@ public:
 
     [[nodiscard]] bool Supports(TransportScheme scheme) const noexcept override
     {
-        return scheme == TransportScheme::Https || scheme == TransportScheme::Http ||
+        return scheme == TransportScheme::Https || scheme == TransportScheme::HTTP ||
                scheme == TransportScheme::Sftp;
     }
 
@@ -273,7 +273,7 @@ void ConfigureCurlPost(CURL* handle, const std::string& url, const std::string& 
 }
 } // namespace
 
-HttpResponse HttpPostCurl(std::string_view url, std::string_view post_data,
+HTTPResponse HTTPPostCurl(std::string_view url, std::string_view post_data,
                           std::string_view content_type, std::string_view user_agent,
                           std::size_t max_bytes)
 {

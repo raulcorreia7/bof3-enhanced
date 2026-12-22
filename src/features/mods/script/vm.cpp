@@ -53,7 +53,7 @@ constexpr unsigned kRngU32Shift = 32U;
 constexpr double kRngFloatScale = 0x1p-53;
 constexpr std::size_t kRngMethodCount = 4U;
 constexpr int kMaxRumbleMs = 5000;
-constexpr int kMaxSeId = 65535;
+constexpr int kMaxSeID = 65535;
 constexpr int kArgThird = 3;
 constexpr int kMaxPercent = 100;
 constexpr int kMinArgIdx = 1;
@@ -396,7 +396,7 @@ struct Vm::Impl
         return result;
     }
 
-    static int LuaApiHas(lua_State* state)
+    static int LuaAPIHas(lua_State* state)
     {
         const auto& self = Self(state);
         const char* name = Text(state, kMinArgIdx);
@@ -1145,7 +1145,7 @@ struct Vm::Impl
     static int LuaAudioPlaySe(lua_State* state)
     {
         auto& self = Self(state);
-        const int id = Integer(state, kMinArgIdx, 0, kMaxSeId);
+        const int id = Integer(state, kMinArgIdx, 0, kMaxSeID);
         self.Stage(
             [&self, id]
             {
@@ -1292,7 +1292,7 @@ struct Vm::Impl
         return m_data_stage != nullptr ? *m_data_stage : m_own_data_stage;
     }
 
-    static std::string PrototypeIdKey(lua_State* state, int idx)
+    static std::string PrototypeIDKey(lua_State* state, int idx)
     {
         const int type = lua_type(state, idx);
         if (type == LUA_TSTRING)
@@ -1426,7 +1426,7 @@ struct Vm::Impl
     {
         const auto& self = Self(state);
         const char* domain = Text(state, kMinArgIdx);
-        const std::string key = PrototypeIdKey(state, kSecondArgIdx);
+        const std::string key = PrototypeIDKey(state, kSecondArgIdx);
         const auto& prototypes = self.ActiveDataStage().prototypes;
         const auto dom_it = prototypes.find(domain);
         if (dom_it == prototypes.end())
@@ -1453,7 +1453,7 @@ struct Vm::Impl
         {
             luaL_error(state, "prototype domain cannot be empty");
         }
-        const std::string key = PrototypeIdKey(state, kSecondArgIdx);
+        const std::string key = PrototypeIDKey(state, kSecondArgIdx);
         luaL_checktype(state, kThirdArgIdx, LUA_TTABLE);
         auto& fields = self.ActiveDataStage().prototypes[std::string(domain)][key];
         MergePrototypeFields(state, kThirdArgIdx, fields, false);
@@ -1501,7 +1501,7 @@ struct Vm::Impl
             lua_pop(state, 1);
 
             lua_getfield(state, entry_idx, "id");
-            const std::string key = PrototypeIdKey(state, -1);
+            const std::string key = PrototypeIDKey(state, -1);
             lua_pop(state, 1);
 
             auto& fields = self.ActiveDataStage().prototypes[domain][key];
@@ -1515,7 +1515,7 @@ struct Vm::Impl
     {
         const auto& self = Self(state);
         const char* domain = lua_tostring(state, lua_upvalueindex(1));
-        const std::string key = PrototypeIdKey(state, kSecondArgIdx);
+        const std::string key = PrototypeIDKey(state, kSecondArgIdx);
         const auto& prototypes = self.ActiveDataStage().prototypes;
         const auto dom_it = prototypes.find(domain);
         if (dom_it == prototypes.end())
@@ -1538,7 +1538,7 @@ struct Vm::Impl
         auto& self = Self(state);
         self.EnsurePrototypeWritable(state);
         const char* domain = lua_tostring(state, lua_upvalueindex(1));
-        const std::string key = PrototypeIdKey(state, kSecondArgIdx);
+        const std::string key = PrototypeIDKey(state, kSecondArgIdx);
         luaL_checktype(state, kThirdArgIdx, LUA_TTABLE);
         auto& fields = self.ActiveDataStage().prototypes[std::string(domain)][key];
         MergePrototypeFields(state, kThirdArgIdx, fields, false);
@@ -2213,8 +2213,8 @@ struct Vm::Impl
 
     static constexpr int kGlowColorCount = 4;
     static constexpr std::uint32_t kRenderRgbMask = 0x00FFFFFFU;
-    static constexpr int kRenderVramPageMask = 0x01FF;
-    static constexpr int kRenderMaxVramCoord = 255;
+    static constexpr int kRenderVRAMPageMask = 0x01FF;
+    static constexpr int kRenderMaxVRAMCoord = 255;
     static constexpr int kRenderMaxU16 = 0xFFFF;
     static constexpr float kDefaultLightRadius = 32.0F;
     static constexpr float kDefaultMaterialRoughness = 0.82F;
@@ -2312,17 +2312,17 @@ struct Vm::Impl
         return spec;
     }
 
-    static RenderVramLightRuleSpec ParseVramRuleTable(lua_State* state, int idx)
+    static RenderVRAMLightRuleSpec ParseVRAMRuleTable(lua_State* state, int idx)
     {
         luaL_checktype(state, idx, LUA_TTABLE);
-        RenderVramLightRuleSpec spec{};
+        RenderVRAMLightRuleSpec spec{};
         spec.page =
-            static_cast<std::uint16_t>(TableOptInt(state, idx, "page", 0) & kRenderVramPageMask);
+            static_cast<std::uint16_t>(TableOptInt(state, idx, "page", 0) & kRenderVRAMPageMask);
         spec.clut = TableOptInt(state, idx, "clut", -1);
         spec.u0 = static_cast<std::int16_t>(TableOptInt(state, idx, "u0", 0));
         spec.v0 = static_cast<std::int16_t>(TableOptInt(state, idx, "v0", 0));
-        spec.u1 = static_cast<std::int16_t>(TableOptInt(state, idx, "u1", kRenderMaxVramCoord));
-        spec.v1 = static_cast<std::int16_t>(TableOptInt(state, idx, "v1", kRenderMaxVramCoord));
+        spec.u1 = static_cast<std::int16_t>(TableOptInt(state, idx, "u1", kRenderMaxVRAMCoord));
+        spec.v1 = static_cast<std::int16_t>(TableOptInt(state, idx, "v1", kRenderMaxVRAMCoord));
         if (const auto c = TableOptIntOpt(state, idx, "color_rgb"))
         {
             spec.color_rgb = static_cast<std::uint32_t>(*c) & kRenderRgbMask;
@@ -2585,24 +2585,24 @@ struct Vm::Impl
         return 0;
     }
 
-    static int LuaRenderAddVramRule(lua_State* state)
+    static int LuaRenderAddVRAMRule(lua_State* state)
     {
         auto& self = Self(state);
         RequireRenderWrite(state, self, "render.lights.add_vram_rule");
-        const RenderVramLightRuleSpec spec = ParseVramRuleTable(state, kMinArgIdx);
+        const RenderVRAMLightRuleSpec spec = ParseVRAMRuleTable(state, kMinArgIdx);
         const std::uint32_t id =
-            self.m_actions != nullptr ? self.m_actions->RenderAddVramLightRule(spec) : 0U;
+            self.m_actions != nullptr ? self.m_actions->RenderAddVRAMLightRule(spec) : 0U;
         lua_pushinteger(state, static_cast<int>(id));
         return 1;
     }
 
-    static int LuaRenderClearVramRules(lua_State* state)
+    static int LuaRenderClearVRAMRules(lua_State* state)
     {
         auto& self = Self(state);
         RequireRenderWrite(state, self, "render.lights.clear_vram_rules");
         if (self.m_actions != nullptr)
         {
-            self.m_actions->RenderClearVramLightRules();
+            self.m_actions->RenderClearVRAMLightRules();
         }
         return 0;
     }
@@ -3394,8 +3394,8 @@ struct Vm::Impl
                                      luaL_Reg{"update_emitter", LuaRenderUpdateEmitter},
                                      luaL_Reg{"remove_emitter", LuaRenderRemoveEmitter},
                                      luaL_Reg{"clear_emitters", LuaRenderClearEmitters},
-                                     luaL_Reg{"add_vram_rule", LuaRenderAddVramRule},
-                                     luaL_Reg{"clear_vram_rules", LuaRenderClearVramRules},
+                                     luaL_Reg{"add_vram_rule", LuaRenderAddVRAMRule},
+                                     luaL_Reg{"clear_vram_rules", LuaRenderClearVRAMRules},
                                      luaL_Reg{"set_material", LuaRenderSetMaterial},
                                      luaL_Reg{"clear_material", LuaRenderClearMaterial},
                                      luaL_Reg{"clear_materials", LuaRenderClearMaterials},
@@ -3466,9 +3466,9 @@ struct Vm::Impl
         lua_newtable(thread);
 
         lua_newtable(thread);
-        lua_pushinteger(thread, kApiVersion);
+        lua_pushinteger(thread, kAPIVersion);
         lua_setfield(thread, -2, "revision");
-        lua_pushcfunction(thread, LuaApiHas, "has");
+        lua_pushcfunction(thread, LuaAPIHas, "has");
         lua_setfield(thread, -2, "has");
         lua_setreadonly(thread, -1, 1);
         lua_setfield(thread, -2, "api");
@@ -4316,7 +4316,7 @@ struct Vm::Impl
             return helpers;
         }
         m_in_load = true;
-        auto result = CompileAndRun("bof3", kApiLibrary);
+        auto result = CompileAndRun("bof3", kAPILibrary);
         m_in_load = false;
         return result;
     }

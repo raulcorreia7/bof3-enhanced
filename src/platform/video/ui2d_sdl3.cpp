@@ -19,7 +19,7 @@
 #include <memory>
 #include <span>
 
-namespace frontend::gpu_detail
+namespace platform::gfx::detail
 {
 SDL_GPUShader* CreateSpvShaderRaw(SDL_GPUDevice* dev, const std::uint8_t* code, std::size_t len,
                                   SDL_GPUShaderStage stage, std::uint32_t samplers,
@@ -28,7 +28,7 @@ SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
                                 SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage);
 }
 
-namespace frontend
+namespace platform
 {
 namespace
 {
@@ -60,7 +60,7 @@ ShaderHandle CreateSpvShader(SDL_GPUDevice* dev, const std::uint8_t* code, std::
                              std::uint32_t uniform_buffers)
 {
     SDL_GPUShader* s =
-        frontend::gpu_detail::CreateSpvShaderRaw(dev, code, len, stage, samplers, uniform_buffers);
+        platform::gfx::detail::CreateSpvShaderRaw(dev, code, len, stage, samplers, uniform_buffers);
     return s != nullptr ? ShaderHandle{dev, s} : ShaderHandle{};
 }
 
@@ -203,7 +203,7 @@ struct UI2dBatcher::Impl
         return static_cast<bool>(tex_transfer);
     }
 
-    bool EnsureGpuBuffer(BufferHandle& buf, std::uint32_t& cap_ref, std::uint32_t bytes,
+    bool EnsureGPUBuffer(BufferHandle& buf, std::uint32_t& cap_ref, std::uint32_t bytes,
                          std::uint32_t initial, SDL_GPUBufferUsageFlags usage) const
     {
         if (bytes > cap_ref)
@@ -218,10 +218,10 @@ struct UI2dBatcher::Impl
 
     bool EnsureGeometryBuffers(std::uint32_t vtx_bytes, std::uint32_t idx_bytes)
     {
-        const bool ok_v = EnsureGpuBuffer(vbuf, vbuf_cap, vtx_bytes, kInitialVtxBytes,
+        const bool ok_v = EnsureGPUBuffer(vbuf, vbuf_cap, vtx_bytes, kInitialVtxBytes,
                                           SDL_GPU_BUFFERUSAGE_VERTEX);
         const bool ok_i =
-            EnsureGpuBuffer(ibuf, ibuf_cap, idx_bytes, kInitialIdxBytes, SDL_GPU_BUFFERUSAGE_INDEX);
+            EnsureGPUBuffer(ibuf, ibuf_cap, idx_bytes, kInitialIdxBytes, SDL_GPU_BUFFERUSAGE_INDEX);
         const std::uint32_t total = vtx_bytes + idx_bytes;
         if (total > transfer_cap)
         {
@@ -264,10 +264,10 @@ bool UI2dBatcher::Init(SDL_GPUDevice* device, int color_format)
     }
     m_impl->device = device;
     const ShaderHandle vs =
-        CreateSpvShader(device, frontend::kUI2dVertSpv, frontend::kUI2dVertSpvLen,
+        CreateSpvShader(device, platform::kUI2dVertSpv, platform::kUI2dVertSpvLen,
                         SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
     const ShaderHandle fs =
-        CreateSpvShader(device, frontend::kUI2dFragSpv, frontend::kUI2dFragSpvLen,
+        CreateSpvShader(device, platform::kUI2dFragSpv, platform::kUI2dFragSpvLen,
                         SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
     if (!vs || !fs)
     {
@@ -302,7 +302,7 @@ SDL_GPUTexture* UI2dBatcher::CreateRgba8Texture(int width, int height)
     {
         return nullptr;
     }
-    return frontend::gpu_detail::CreateTexture2D(
+    return platform::gfx::detail::CreateTexture2D(
         m_impl->device, static_cast<unsigned>(width), static_cast<unsigned>(height),
         SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER);
 }

@@ -8,32 +8,32 @@
 #include <span>
 #include <string_view>
 
-namespace machine
+namespace runtime
 {
-inline constexpr int kAreaScalingOff = scaling::kAreaScalingOff;
-inline constexpr int kAreaScalingUnder = scaling::kAreaScalingUnder;
-inline constexpr int kAreaScalingClose = scaling::kAreaScalingClose;
-inline constexpr int kAreaScalingEqual = scaling::kAreaScalingEqual;
-inline constexpr int kAreaScalingOver = scaling::kAreaScalingOver;
-inline constexpr int kAreaScalingHard = scaling::kAreaScalingHard;
-inline constexpr int kAreaScalingCustom = scaling::kAreaScalingCustom;
-inline constexpr int kAreaScalingDefault = scaling::kAreaScalingDefault;
-inline constexpr int kAreaScalingOffsetMin = scaling::kAreaScalingOffsetMin;
-inline constexpr int kAreaScalingOffsetMax = scaling::kAreaScalingOffsetMax;
-inline constexpr int kAreaScalingOffsetDefault = scaling::kAreaScalingOffsetDefault;
-inline constexpr int kAreaScalingTargetMin = scaling::kAreaScalingTargetMin;
-inline constexpr int kAreaScalingTargetMax = scaling::kAreaScalingTargetMax;
+inline constexpr int kAreaScalingOff = runtime::detail::kAreaScalingOff;
+inline constexpr int kAreaScalingUnder = runtime::detail::kAreaScalingUnder;
+inline constexpr int kAreaScalingClose = runtime::detail::kAreaScalingClose;
+inline constexpr int kAreaScalingEqual = runtime::detail::kAreaScalingEqual;
+inline constexpr int kAreaScalingOver = runtime::detail::kAreaScalingOver;
+inline constexpr int kAreaScalingHard = runtime::detail::kAreaScalingHard;
+inline constexpr int kAreaScalingCustom = runtime::detail::kAreaScalingCustom;
+inline constexpr int kAreaScalingDefault = runtime::detail::kAreaScalingDefault;
+inline constexpr int kAreaScalingOffsetMin = runtime::detail::kAreaScalingOffsetMin;
+inline constexpr int kAreaScalingOffsetMax = runtime::detail::kAreaScalingOffsetMax;
+inline constexpr int kAreaScalingOffsetDefault = runtime::detail::kAreaScalingOffsetDefault;
+inline constexpr int kAreaScalingTargetMin = runtime::detail::kAreaScalingTargetMin;
+inline constexpr int kAreaScalingTargetMax = runtime::detail::kAreaScalingTargetMax;
 
-inline constexpr int kFieldStepRegenOff = scaling::kFieldStepRegenOff;
-inline constexpr int kFieldStepRegenLight = scaling::kFieldStepRegenLight;
-inline constexpr int kFieldStepRegenMedium = scaling::kFieldStepRegenMedium;
-inline constexpr int kFieldStepRegenStrong = scaling::kFieldStepRegenStrong;
-inline constexpr int kFieldStepRegenCustom = scaling::kFieldStepRegenCustom;
-inline constexpr int kFieldStepRegenPercentMin = scaling::kFieldStepRegenPercentMin;
-inline constexpr int kFieldStepRegenPercentMax = scaling::kFieldStepRegenPercentMax;
+inline constexpr int kFieldStepRegenOff = runtime::detail::kFieldStepRegenOff;
+inline constexpr int kFieldStepRegenLight = runtime::detail::kFieldStepRegenLight;
+inline constexpr int kFieldStepRegenMedium = runtime::detail::kFieldStepRegenMedium;
+inline constexpr int kFieldStepRegenStrong = runtime::detail::kFieldStepRegenStrong;
+inline constexpr int kFieldStepRegenCustom = runtime::detail::kFieldStepRegenCustom;
+inline constexpr int kFieldStepRegenPercentMin = runtime::detail::kFieldStepRegenPercentMin;
+inline constexpr int kFieldStepRegenPercentMax = runtime::detail::kFieldStepRegenPercentMax;
 
-inline constexpr int kCombatScalingMinPercent = scaling::kCombatScalingMinPercent;
-inline constexpr int kCombatScalingMaxPercent = scaling::kCombatScalingMaxPercent;
+inline constexpr int kCombatScalingMinPercent = runtime::detail::kCombatScalingMinPercent;
+inline constexpr int kCombatScalingMaxPercent = runtime::detail::kCombatScalingMaxPercent;
 
 inline constexpr std::size_t kPartyEditorNameMax = 16U;
 
@@ -96,9 +96,9 @@ inline constexpr std::size_t kInfoPanelLineBytes = 64U;
 inline constexpr std::size_t kMaxSortLists = 16U;
 inline constexpr int kSortOrderNone = -1;
 inline constexpr int kMaxSortOrder = 6;
-inline constexpr int kFastRunSpeedMinPercent = scaling::kFastRunSpeedMinPercent;
-inline constexpr int kFastRunSpeedMaxPercent = scaling::kFastRunSpeedMaxPercent;
-inline constexpr int kFastRunSpeedDefaultPercent = scaling::kFastRunSpeedDefaultPercent;
+inline constexpr int kFastRunSpeedMinPercent = runtime::detail::kFastRunSpeedMinPercent;
+inline constexpr int kFastRunSpeedMaxPercent = runtime::detail::kFastRunSpeedMaxPercent;
+inline constexpr int kFastRunSpeedDefaultPercent = runtime::detail::kFastRunSpeedDefaultPercent;
 
 struct InfoPanel
 {

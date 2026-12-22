@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine::ui
+namespace ui
 {
 
 struct UIFrame

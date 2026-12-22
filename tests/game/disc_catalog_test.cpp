@@ -10,10 +10,10 @@ extern "C" DiscLba g_EmiSlotLbas[EMI_SLOT_COUNT + 1];
 
 int main()
 {
-    static_assert(game::kDiscCatalog.size() == EMI_SLOT_COUNT);
-    for (std::size_t slot = 0; slot < game::kDiscCatalog.size(); ++slot)
+    static_assert(bof3::kDiscCatalog.size() == EMI_SLOT_COUNT);
+    for (std::size_t slot = 0; slot < bof3::kDiscCatalog.size(); ++slot)
     {
-        const auto& file = game::kDiscCatalog[slot];
+        const auto& file = bof3::kDiscCatalog[slot];
         if (file.lba != g_EmiSlotLbas[slot])
         {
             std::fprintf(stderr, "slot %zu (%.*s): catalog LBA %u, native LBA %u\n", slot,

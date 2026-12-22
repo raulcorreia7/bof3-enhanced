@@ -1,8 +1,9 @@
 id: machine-namespace-matches-dir
 valid:
-  - 'namespace machine { struct Game {}; }'
+  - 'namespace runtime { struct Game {}; }'
   - 'namespace psx { class IDiscSource; }'
   - 'namespace core { class Arena; }'
 invalid:
   - 'namespace engine { struct Game {}; }'
   - 'namespace engine::detail { int x = 0; }'
+  - 'namespace machine { struct Game {}; }'

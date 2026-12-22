@@ -12,7 +12,7 @@
 #include <string_view>
 #include <utility>
 
-namespace engine::ui
+namespace ui
 {
 
 struct BitmapGlyph

@@ -6,20 +6,20 @@
 #include <filesystem>
 #include <string>
 
-namespace engine
+namespace runtime
 {
 
-[[nodiscard]] bool ExportMcrSlot(const machine::ISaveSlotCodec& codec,
+[[nodiscard]] bool ExportMcrSlot(const runtime::ISaveSlotCodec& codec,
                                  const std::filesystem::path& mcr_path,
                                  const std::filesystem::path& out_path, int slot,
-                                 machine::SaveFormat format, std::string& error_out);
+                                 runtime::SaveFormat format, std::string& error_out);
 
-[[nodiscard]] bool ImportMcrSlot(const machine::ISaveSlotCodec& codec,
+[[nodiscard]] bool ImportMcrSlot(const runtime::ISaveSlotCodec& codec,
                                  const std::filesystem::path& mcr_path,
                                  const std::filesystem::path& in_path, int slot,
-                                 machine::SaveFormat format, std::string& error_out);
+                                 runtime::SaveFormat format, std::string& error_out);
 
-[[nodiscard]] int RunSaveCli(const Options& options, const machine::ISaveSlotCodec* codec,
+[[nodiscard]] int RunSaveCli(const Options& options, const runtime::ISaveSlotCodec* codec,
                              const std::string& command);
 
 } // namespace engine

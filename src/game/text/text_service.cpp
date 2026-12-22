@@ -14,7 +14,7 @@
 
 #include <hooks/mods.h>
 
-static_assert(game::kHookFixItemRollback == HOOK_FIX_ITEM_ROLLBACK);
+static_assert(bof3::kHookFixItemRollback == HOOK_FIX_ITEM_ROLLBACK);
 
 #include <cstdarg>
 #include <cstddef>
@@ -22,7 +22,7 @@ static_assert(game::kHookFixItemRollback == HOOK_FIX_ITEM_ROLLBACK);
 #include <memory>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 namespace
 {
@@ -37,7 +37,7 @@ struct Resident
 class Service final
 {
 public:
-    Service(psx::IDiscSource& disc, psx::DiscCatalog catalog, machine::TextOutput& output)
+    Service(psx::IDiscSource& disc, psx::DiscCatalog catalog, runtime::TextOutput& output)
         : m_disc(disc), m_catalog(catalog), m_output(output), m_runtime(output)
     {
     }
@@ -80,7 +80,7 @@ public:
 private:
     psx::IDiscSource& m_disc;
     psx::DiscCatalog m_catalog;
-    machine::TextOutput& m_output;
+    runtime::TextOutput& m_output;
     TextRuntime m_runtime;
 };
 
@@ -139,12 +139,12 @@ std::unique_ptr<Service> s_service;
 std::vector<Resident> s_entries;
 }
 
-bool HasText(const machine::TextOutput& output)
+bool HasText(const runtime::TextOutput& output)
 {
     return output.Contains("slus-00422.") || output.Contains("game.");
 }
 
-void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog, machine::TextOutput* output)
+void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog, runtime::TextOutput* output)
 {
     SetTextPresentation(nullptr);
     s_service.reset();

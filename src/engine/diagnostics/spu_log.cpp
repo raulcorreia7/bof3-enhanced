@@ -9,22 +9,22 @@
 #include <cstdio>
 #include <filesystem>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
-constexpr unsigned kSpuFifoReg = 0x1A8U;
+constexpr unsigned kSPUFifoReg = 0x1A8U;
 }
 
-SpuLogger::~SpuLogger()
+SPULogger::~SPULogger()
 {
     Close();
 }
 
-void SpuLogger::OnSpuWrite(std::uint32_t reg_offset, std::uint16_t value, void* user)
+void SPULogger::OnSPUWrite(std::uint32_t reg_offset, std::uint16_t value, void* user)
 {
-    auto* self = static_cast<SpuLogger*>(user);
-    if (self != nullptr && self->m_log && reg_offset != kSpuFifoReg)
+    auto* self = static_cast<SPULogger*>(user);
+    if (self != nullptr && self->m_log && reg_offset != kSPUFifoReg)
     {
         std::fprintf(self->m_log.get(), "%llu %03x %04x\n",
                      static_cast<unsigned long long>(self->m_vblank), reg_offset,
@@ -32,7 +32,7 @@ void SpuLogger::OnSpuWrite(std::uint32_t reg_offset, std::uint16_t value, void* 
     }
 }
 
-bool SpuLogger::Open(const std::filesystem::path& file)
+bool SPULogger::Open(const std::filesystem::path& file)
 {
     Close();
     m_log = core::OpenFile(file, "w");
@@ -42,15 +42,15 @@ bool SpuLogger::Open(const std::filesystem::path& file)
         return false;
     }
     m_vblank = 0;
-    psx::SetSpuWriteObserver(&SpuLogger::OnSpuWrite, this);
+    psx::SetSPUWriteObserver(&SPULogger::OnSPUWrite, this);
     return true;
 }
 
-void SpuLogger::Close()
+void SPULogger::Close()
 {
     if (m_log)
     {
-        psx::SetSpuWriteObserver(nullptr, nullptr);
+        psx::SetSPUWriteObserver(nullptr, nullptr);
         m_log.reset();
     }
 }

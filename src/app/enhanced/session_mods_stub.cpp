@@ -1,6 +1,6 @@
 #include "app/enhanced/session_mods.h"
 
-namespace engine
+namespace runtime
 {
 struct SessionMods
 {

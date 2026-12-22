@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 struct Options;
 struct Settings;
@@ -77,7 +77,7 @@ enum class InputAction : std::uint8_t
     Pause = 27,
     SoftReset = 28,
     FastForwardCycle = 29,
-    MetricsHud = 30,
+    MetricsHUD = 30,
     FastForwardHold = 31,
     PocketGuide = 32,
     Count = 33,

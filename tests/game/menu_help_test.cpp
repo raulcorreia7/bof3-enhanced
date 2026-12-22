@@ -25,7 +25,7 @@ constexpr int kSkipExitCode = 77;
 constexpr std::size_t kMinDialogueSlots = 64U;
 
 bool CheckTabHelpSlot(std::string_view label, int tab, std::uint16_t id,
-                      const game::DiscTextTable& table, std::span<const std::uint8_t> archive)
+                      const bof3::DiscTextTable& table, std::span<const std::uint8_t> archive)
 {
     if (id == 0 || id >= table.slots.size())
     {
@@ -41,7 +41,7 @@ bool CheckTabHelpSlot(std::string_view label, int tab, std::uint16_t id,
                      static_cast<int>(label.size()), label.data(), tab, static_cast<unsigned>(id));
         return false;
     }
-    const auto decoded = game::DecodeText(table.form, archive.subspan(slot.offset, slot.length));
+    const auto decoded = bof3::DecodeText(table.form, archive.subspan(slot.offset, slot.length));
     if (!decoded || decoded->empty() || decoded->find("{RAW:") != std::string::npos)
     {
         std::fprintf(stderr, "%.*s tab %d: message id %u failed to decode cleanly\n",
@@ -52,7 +52,7 @@ bool CheckTabHelpSlot(std::string_view label, int tab, std::uint16_t id,
 }
 
 bool CheckTabHelpIds(std::string_view label, int count, std::uint16_t (*read_id)(int),
-                     const game::DiscTextTable& table, std::span<const std::uint8_t> archive)
+                     const bof3::DiscTextTable& table, std::span<const std::uint8_t> archive)
 {
     if (count <= 0)
     {
@@ -77,11 +77,11 @@ bool CheckTabHelpIds(std::string_view label, int count, std::uint16_t (*read_id)
     return true;
 }
 
-const game::DiscTextTable* FindStartDialogueTable(const std::vector<game::DiscTextTable>& tables)
+const bof3::DiscTextTable* FindStartDialogueTable(const std::vector<bof3::DiscTextTable>& tables)
 {
     for (const auto& table : tables)
     {
-        if (table.form == game::TextForm::Resource && table.id.ends_with(".shared.0") &&
+        if (table.form == bof3::TextForm::Resource && table.id.ends_with(".shared.0") &&
             table.slots.size() > kMinDialogueSlots)
         {
             return &table;
@@ -99,7 +99,7 @@ int main()
         std::puts("menu help test skipped (BOF3_DISC unavailable)");
         return kSkipExitCode;
     }
-    const auto& game = game::GameDescriptor();
+    const auto& game = bof3::GameDescriptor();
     const std::array<std::filesystem::path, 1> candidates{path};
     const auto disc = psx::LocateDisc(candidates, game.boot_exe, game.catalog);
     if (!disc || !psx::VerifyDisc(*disc, game.serial, game.boot_exe).ok)
@@ -113,26 +113,26 @@ int main()
         std::fputs("cannot read BIN/ETC/FIRST.EMI\n", stderr);
         return 1;
     }
-    std::vector<game::DiscTextTable> tables;
-    if (!game::ReadTextArchive("BIN/ETC/FIRST.EMI", *bytes, tables))
+    std::vector<bof3::DiscTextTable> tables;
+    if (!bof3::ReadTextArchive("BIN/ETC/FIRST.EMI", *bytes, tables))
     {
         std::fputs("cannot read text tables from BIN/ETC/FIRST.EMI\n", stderr);
         return 1;
     }
-    const game::DiscTextTable* dialogue = FindStartDialogueTable(tables);
+    const bof3::DiscTextTable* dialogue = FindStartDialogueTable(tables);
     if (dialogue == nullptr)
     {
         std::fputs("missing start menu dialogue table\n", stderr);
         return 1;
     }
     const auto payload = std::span<const std::uint8_t>(*bytes);
-    const bool ok = CheckTabHelpIds("skills", MenuHelpSkillsTabCount(), MenuHelpSkillsTabMessageId,
+    const bool ok = CheckTabHelpIds("skills", MenuHelpSkillsTabCount(), MenuHelpSkillsTabMessageID,
                                     *dialogue, payload) &&
-                    CheckTabHelpIds("party", MenuHelpPartyTabCount(), MenuHelpPartyTabMessageId,
+                    CheckTabHelpIds("party", MenuHelpPartyTabCount(), MenuHelpPartyTabMessageID,
                                     *dialogue, payload) &&
-                    CheckTabHelpIds("items", MenuHelpItemsTabCount(), MenuHelpItemsTabMessageId,
+                    CheckTabHelpIds("items", MenuHelpItemsTabCount(), MenuHelpItemsTabMessageID,
                                     *dialogue, payload) &&
-                    CheckTabHelpIds("equip", MenuHelpEquipTabCount(), MenuHelpEquipTabMessageId,
+                    CheckTabHelpIds("equip", MenuHelpEquipTabCount(), MenuHelpEquipTabMessageID,
                                     *dialogue, payload);
     return ok ? 0 : 1;
 }

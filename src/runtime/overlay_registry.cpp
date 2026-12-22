@@ -18,7 +18,7 @@
 #include <string_view>
 #include <vector>
 
-namespace machine
+namespace runtime
 {
 namespace
 {
@@ -430,7 +430,7 @@ void OverlayRegistry::Forget(const ProgramImage& image)
 extern "C" [[noreturn]] void machine_unbound_call(std::uint32_t address, const char* name)
 {
     core::Log::Error("game", "{}",
-                     machine::FormatUnboundCall(machine::OverlayRegistry::Active(), address, name));
+                     runtime::FormatUnboundCall(runtime::OverlayRegistry::Active(), address, name));
     core::Log::Flush();
     std::abort();
 }

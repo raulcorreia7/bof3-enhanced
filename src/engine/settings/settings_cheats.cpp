@@ -11,7 +11,7 @@
 #include <span>
 #include <utility>
 
-namespace engine::settings_detail
+namespace runtime::detail
 {
 namespace
 {
@@ -83,17 +83,16 @@ template <int Min, int Max> int ClampInt64Setting(std::int64_t raw) noexcept
     return static_cast<int>(core::Clamp<std::int64_t>(raw, Min, Max));
 }
 
-constexpr int kCombatScalingMin = machine::scaling::kCombatScalingMinPercent;
-constexpr int kCombatScalingMax = machine::scaling::kCombatScalingMaxPercent;
-constexpr int kCombatScalingStep = machine::scaling::kCombatScalingStepPercent;
+constexpr int kCombatScalingMin = runtime::detail::kCombatScalingMinPercent;
+constexpr int kCombatScalingMax = runtime::detail::kCombatScalingMaxPercent;
+constexpr int kCombatScalingStep = runtime::detail::kCombatScalingStepPercent;
 
 void SetMonsterLevelScaling(Settings& s, int v)
 {
     s.cheats.monster_level_scaling =
-        core::Clamp(v, machine::kAreaScalingOff, machine::kAreaScalingCustom);
+        core::Clamp(v, runtime::kAreaScalingOff, runtime::kAreaScalingCustom);
     bool is_preset = false;
-    const int offset =
-        machine::scaling::AreaPresetOffset(s.cheats.monster_level_scaling, is_preset);
+    const int offset = runtime::detail::AreaPresetOffset(s.cheats.monster_level_scaling, is_preset);
     if (is_preset)
     {
         s.cheats.monster_level_offset = offset;
@@ -104,16 +103,16 @@ void SetMonsterLevelScaling(Settings& s, int v)
 void SetMonsterLevelOffset(Settings& s, int v)
 {
     const int clamped =
-        core::Clamp(v, machine::kAreaScalingOffsetMin, machine::kAreaScalingOffsetMax);
+        core::Clamp(v, runtime::kAreaScalingOffsetMin, runtime::kAreaScalingOffsetMax);
     s.cheats.monster_level_offset = clamped;
-    if (s.cheats.monster_level_scaling != machine::kAreaScalingOff)
+    if (s.cheats.monster_level_scaling != runtime::kAreaScalingOff)
     {
         bool is_preset = false;
         const int preset_offset =
-            machine::scaling::AreaPresetOffset(s.cheats.monster_level_scaling, is_preset);
+            runtime::detail::AreaPresetOffset(s.cheats.monster_level_scaling, is_preset);
         if (!is_preset || s.cheats.monster_level_target > 0 || clamped != preset_offset)
         {
-            s.cheats.monster_level_scaling = machine::kAreaScalingCustom;
+            s.cheats.monster_level_scaling = runtime::kAreaScalingCustom;
         }
     }
 }
@@ -121,20 +120,20 @@ void SetMonsterLevelOffset(Settings& s, int v)
 void SetMonsterLevelTarget(Settings& s, int v)
 {
     const int clamped =
-        core::Clamp(v, machine::kAreaScalingTargetMin, machine::kAreaScalingTargetMax);
+        core::Clamp(v, runtime::kAreaScalingTargetMin, runtime::kAreaScalingTargetMax);
     s.cheats.monster_level_target = clamped;
-    if (clamped > 0 && s.cheats.monster_level_scaling != machine::kAreaScalingOff)
+    if (clamped > 0 && s.cheats.monster_level_scaling != runtime::kAreaScalingOff)
     {
-        s.cheats.monster_level_scaling = machine::kAreaScalingCustom;
+        s.cheats.monster_level_scaling = runtime::kAreaScalingCustom;
     }
 }
 
 void SetFieldStepRegen(Settings& s, int v)
 {
-    const int clamped = core::Clamp(v, machine::kFieldStepRegenOff, machine::kFieldStepRegenCustom);
+    const int clamped = core::Clamp(v, runtime::kFieldStepRegenOff, runtime::kFieldStepRegenCustom);
     s.cheats.field_step_regen = clamped;
     bool matched = false;
-    const int preset_percent = machine::scaling::FieldRegenPresetPercent(clamped, matched);
+    const int preset_percent = runtime::detail::FieldRegenPresetPercent(clamped, matched);
     if (matched)
     {
         s.cheats.field_step_regen_percent = preset_percent;
@@ -144,9 +143,9 @@ void SetFieldStepRegen(Settings& s, int v)
 void SetFieldStepRegenPercent(Settings& s, int v)
 {
     const int clamped =
-        core::Clamp(v, machine::kFieldStepRegenPercentMin, machine::kFieldStepRegenPercentMax);
+        core::Clamp(v, runtime::kFieldStepRegenPercentMin, runtime::kFieldStepRegenPercentMax);
     s.cheats.field_step_regen_percent = clamped;
-    s.cheats.field_step_regen = machine::scaling::FieldRegenModeForPercent(clamped);
+    s.cheats.field_step_regen = runtime::detail::FieldRegenModeForPercent(clamped);
 }
 
 constexpr std::array<ChoiceOption, 4> kLearnRateChoices = {{
@@ -184,20 +183,20 @@ constexpr std::array<ChoiceOption, 4> kRecoveryChoices = {{
     {"full", "Full Heal", 3},
 }};
 constexpr std::array<ChoiceOption, 7> kAreaScalingChoices = {{
-    {"off", "Off", machine::kAreaScalingOff},
-    {"under", "Under (-2)", machine::kAreaScalingUnder},
-    {"close", "Close (-1)", machine::kAreaScalingClose},
-    {"equal", "Equal (0)", machine::kAreaScalingEqual},
-    {"over", "Over (+2)", machine::kAreaScalingOver},
-    {"hard", "Hard (+4)", machine::kAreaScalingHard},
-    {"custom", "Custom", machine::kAreaScalingCustom},
+    {"off", "Off", runtime::kAreaScalingOff},
+    {"under", "Under (-2)", runtime::kAreaScalingUnder},
+    {"close", "Close (-1)", runtime::kAreaScalingClose},
+    {"equal", "Equal (0)", runtime::kAreaScalingEqual},
+    {"over", "Over (+2)", runtime::kAreaScalingOver},
+    {"hard", "Hard (+4)", runtime::kAreaScalingHard},
+    {"custom", "Custom", runtime::kAreaScalingCustom},
 }};
 constexpr std::array<ChoiceOption, 5> kStepRegenChoices = {{
-    {"off", "Off", machine::kFieldStepRegenOff},
-    {"light", "Light", machine::kFieldStepRegenLight},
-    {"medium", "Medium", machine::kFieldStepRegenMedium},
-    {"strong", "Strong", machine::kFieldStepRegenStrong},
-    {"custom", "Custom", machine::kFieldStepRegenCustom},
+    {"off", "Off", runtime::kFieldStepRegenOff},
+    {"light", "Light", runtime::kFieldStepRegenLight},
+    {"medium", "Medium", runtime::kFieldStepRegenMedium},
+    {"strong", "Strong", runtime::kFieldStepRegenStrong},
+    {"custom", "Custom", runtime::kFieldStepRegenCustom},
 }};
 constexpr std::array<ChoiceOption, 4> kFishingTensionChoices = {{
     {"retail", "Retail", 0},
@@ -292,15 +291,15 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Field walking and running speed (15%-400%, default 150%; exact harmonic cadence)",
-        .default_int = machine::kFastRunSpeedDefaultPercent,
-        .int_min = machine::kFastRunSpeedMinPercent,
-        .int_max = machine::kFastRunSpeedMaxPercent,
+        .default_int = runtime::kFastRunSpeedDefaultPercent,
+        .int_min = runtime::kFastRunSpeedMinPercent,
+        .int_max = runtime::kFastRunSpeedMaxPercent,
         .int_step = 5,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::fast_run_speed>,
         .set_int = &SetCheatValue<&CheatSettings::fast_run_speed>,
         .normalize_int =
-            &ClampInt64Setting<machine::kFastRunSpeedMinPercent, machine::kFastRunSpeedMaxPercent>,
+            &ClampInt64Setting<runtime::kFastRunSpeedMinPercent, runtime::kFastRunSpeedMaxPercent>,
     },
     {
         .id = "qol.fast_forward_mode",
@@ -527,14 +526,14 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .config_as_int = true,
         .help = "Random battle frequency in percent of retail (0%-1000%, default 100%; 0% off)",
         .default_int = 100,
-        .int_min = machine::scaling::kEncounterRateMinPercent,
-        .int_max = machine::scaling::kEncounterRateMaxPercent,
-        .int_step = machine::scaling::kEncounterRateStepPercent,
+        .int_min = runtime::detail::kEncounterRateMinPercent,
+        .int_max = runtime::detail::kEncounterRateMaxPercent,
+        .int_step = runtime::detail::kEncounterRateStepPercent,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::encounter_rate>,
         .set_int = &SetCheatValue<&CheatSettings::encounter_rate>,
-        .normalize_int = &ClampInt64Setting<machine::scaling::kEncounterRateMinPercent,
-                                            machine::scaling::kEncounterRateMaxPercent>,
+        .normalize_int = &ClampInt64Setting<runtime::detail::kEncounterRateMinPercent,
+                                            runtime::detail::kEncounterRateMaxPercent>,
     },
     {
         .id = "cheats.uncapped_damage",
@@ -616,9 +615,9 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Share of battle EXP that benched party members earn (0%-1000%)",
         .default_int = 0,
-        .int_min = machine::scaling::kBenchExpMinPercent,
-        .int_max = machine::scaling::kBenchExpMaxPercent,
-        .int_step = machine::scaling::kBenchExpStepPercent,
+        .int_min = runtime::detail::kBenchExpMinPercent,
+        .int_max = runtime::detail::kBenchExpMaxPercent,
+        .int_step = runtime::detail::kBenchExpStepPercent,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::bench_exp_percent>,
         .set_int = &SetCheatValue<&CheatSettings::bench_exp_percent>,
@@ -851,7 +850,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Scale area enemies up or down to a party-level band or custom offset/target "
                 "(off, under -2, close -1, equal, over +2, hard +4, custom); +10% EXP/Zenny",
-        .default_int = machine::kAreaScalingDefault,
+        .default_int = runtime::kAreaScalingDefault,
         .choices = kAreaScalingChoices,
         .get_int = &GetCheatInt<&CheatSettings::monster_level_scaling>,
         .set_int = &SetMonsterLevelScaling,
@@ -868,9 +867,9 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Relative enemy level offset from party average (-999 to +999; editing switches "
                 "preset to custom when scaling is active)",
-        .default_int = machine::kAreaScalingOffsetDefault,
-        .int_min = machine::kAreaScalingOffsetMin,
-        .int_max = machine::kAreaScalingOffsetMax,
+        .default_int = runtime::kAreaScalingOffsetDefault,
+        .int_min = runtime::kAreaScalingOffsetMin,
+        .int_max = runtime::kAreaScalingOffsetMax,
         .int_step = 1,
         .get_int = &GetCheatInt<&CheatSettings::monster_level_offset>,
         .set_int = &SetMonsterLevelOffset,
@@ -888,8 +887,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .help = "Fixed enemy target level (0 = use offset, 1-9999 = force exact level; switches "
                 "preset to custom when scaling is active)",
         .default_int = 0,
-        .int_min = machine::kAreaScalingTargetMin,
-        .int_max = machine::kAreaScalingTargetMax,
+        .int_min = runtime::kAreaScalingTargetMin,
+        .int_max = runtime::kAreaScalingTargetMax,
         .int_step = 1,
         .get_int = &GetCheatInt<&CheatSettings::monster_level_target>,
         .set_int = &SetMonsterLevelTarget,
@@ -924,8 +923,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .help = "Exact HP and AP regen/drain rate while walking (-1000% drain to +1000% regen; "
                 "non-lethal HP floor 1, AP floor 0)",
         .default_int = 0,
-        .int_min = machine::kFieldStepRegenPercentMin,
-        .int_max = machine::kFieldStepRegenPercentMax,
+        .int_min = runtime::kFieldStepRegenPercentMin,
+        .int_max = runtime::kFieldStepRegenPercentMax,
         .int_step = 5,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::field_step_regen_percent>,
@@ -983,9 +982,9 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Shop buying price multiplier (1%-1000%, default 100%; cheaper or pricier)",
         .default_int = 100,
-        .int_min = machine::scaling::kShopPricePercentMin,
-        .int_max = machine::scaling::kShopPricePercentMax,
-        .int_step = machine::scaling::kShopPricePercentStep,
+        .int_min = runtime::detail::kShopPricePercentMin,
+        .int_max = runtime::detail::kShopPricePercentMax,
+        .int_step = runtime::detail::kShopPricePercentStep,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::shop_buy_percent>,
         .set_int = &SetCheatValue<&CheatSettings::shop_buy_percent>,
@@ -1002,9 +1001,9 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Shop selling price multiplier (1%-1000%, default 100%; lower or higher)",
         .default_int = 100,
-        .int_min = machine::scaling::kShopPricePercentMin,
-        .int_max = machine::scaling::kShopPricePercentMax,
-        .int_step = machine::scaling::kShopPricePercentStep,
+        .int_min = runtime::detail::kShopPricePercentMin,
+        .int_max = runtime::detail::kShopPricePercentMax,
+        .int_step = runtime::detail::kShopPricePercentStep,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::shop_sell_percent>,
         .set_int = &SetCheatValue<&CheatSettings::shop_sell_percent>,
@@ -1021,8 +1020,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Fairy Village progression ticks per battle (1x is retail, up to 100x)",
         .default_int = 1,
-        .int_min = machine::scaling::kFairySpeedMin,
-        .int_max = machine::scaling::kFairySpeedMax,
+        .int_min = runtime::detail::kFairySpeedMin,
+        .int_max = runtime::detail::kFairySpeedMax,
         .int_step = 1,
         .unit = "x",
         .get_int = &GetCheatInt<&CheatSettings::fairy_speed>,

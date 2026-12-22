@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine::ui
+namespace ui
 {
 
 class Localization;
@@ -88,7 +88,7 @@ struct Row
 
     [[nodiscard]] bool IsLink() const noexcept { return kind == Kind::Link || !link_page.empty(); }
 
-    [[nodiscard]] std::string_view StableId() const noexcept
+    [[nodiscard]] std::string_view StableID() const noexcept
     {
         if (!id.empty())
         {
@@ -158,7 +158,7 @@ struct Model
     std::string sub_breadcrumb;
     std::vector<Row> sub_rows;
     GridModel grid;
-    std::function<void(const Canvas&, const Rect&, const theme::UITheme&)> custom_draw{};
+    std::function<void(const Canvas&, const Rect&, const ui::UITheme&)> custom_draw{};
     std::function<void()> open_search;
     bool apply_changes_on_action = true;
 
@@ -271,7 +271,7 @@ struct MenuState
         return frames.empty() ? s_empty : frames.back();
     }
 
-    [[nodiscard]] std::string_view CurrentPageId() const noexcept
+    [[nodiscard]] std::string_view CurrentPageID() const noexcept
     {
         const std::vector<PageFrame>& frames = FramesFor(tab_id);
         return frames.empty() ? std::string_view{} : std::string_view(frames.back().page_id);
@@ -444,13 +444,13 @@ enum class Result : std::uint8_t
 
 [[nodiscard]] MenuInteraction MenuInteractionOf(const Model& model, const MenuState& st) noexcept;
 [[nodiscard]] Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st,
-                                   const theme::UITheme& ui_theme = theme::MakeNeutralTheme());
+                                   const ui::UITheme& ui_theme = ui::MakeNeutralTheme());
 Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const Mouse& mouse,
-              const theme::UITheme& ui_theme = theme::MakeNeutralTheme(),
-              machine::SkinSfxId* sfx_out = nullptr);
+              const ui::UITheme& ui_theme = ui::MakeNeutralTheme(),
+              runtime::SkinSfxID* sfx_out = nullptr);
 void Draw(const Canvas& c, const Model& model, const MenuState& st, Device device,
-          const Keybindings& bindings, float alpha, std::string_view title,
-          const theme::UITheme& ui_theme = theme::MakeNeutralTheme());
+          const runtime::Keybindings& bindings, float alpha, std::string_view title,
+          const ui::UITheme& ui_theme = ui::MakeNeutralTheme());
 
 [[nodiscard]] Row Toggle(std::string label, bool& value, std::string help = {});
 [[nodiscard]] Row Choice(std::string label, std::vector<std::string> options,

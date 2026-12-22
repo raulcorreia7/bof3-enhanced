@@ -6,9 +6,9 @@
 
 #include <algorithm>
 
-namespace classic_host
+namespace platform
 {
-namespace gpu_detail
+namespace gfx::detail
 {
 namespace
 {
@@ -40,7 +40,7 @@ void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
                      const SDL_Rect& src_rect, unsigned src_tex_w, unsigned src_tex_h,
                      const SDL_Rect& dst_rect)
 {
-    if (!ActiveGpu().sampler || dst_rect.w <= 0 || dst_rect.h <= 0 || src_rect.w <= 0 ||
+    if (!ActiveGPU().sampler || dst_rect.w <= 0 || dst_rect.h <= 0 || src_rect.w <= 0 ||
         src_rect.h <= 0)
     {
         BlitTexture(src_tex, src_rect, target_tex, dst_rect, true);
@@ -70,7 +70,7 @@ void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
         .max_depth = 1.0F,
     };
     SDL_SetGPUViewport(pass, &viewport);
-    const SDL_GPUTextureSamplerBinding binding{src_tex, ActiveGpu().sampler.Get()};
+    const SDL_GPUTextureSamplerBinding binding{src_tex, ActiveGPU().sampler.Get()};
     SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
     const PresentUbo ubo{
         .src_x = static_cast<float>(src_rect.x),
@@ -89,10 +89,10 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
                             SDL_GPUTextureFormat target_fmt, Uint32 sc_w, Uint32 sc_h,
                             SDL_GPUTexture* rgb24)
 {
-    const GpuContext& gpu = ActiveGpu();
+    const GPUContext& gpu = ActiveGPU();
     SDL_GPUTexture* tex = rgb24 != nullptr ? rgb24 : gpu.vram_1x.Get();
-    const unsigned tex_w = rgb24 != nullptr ? gpu.rgb24_tex_w : static_cast<unsigned>(kVramWidth);
-    const unsigned tex_h = rgb24 != nullptr ? gpu.rgb24_tex_h : static_cast<unsigned>(kVramHeight);
+    const unsigned tex_w = rgb24 != nullptr ? gpu.rgb24_tex_w : static_cast<unsigned>(kVRAMWidth);
+    const unsigned tex_h = rgb24 != nullptr ? gpu.rgb24_tex_h : static_cast<unsigned>(kVRAMHeight);
     const PresentRect full_src = rgb24 != nullptr
                                      ? PresentRect{0, 0, gpu.disp_w, gpu.disp_h}
                                      : PresentRect{gpu.disp_x, gpu.disp_y, gpu.disp_w, gpu.disp_h};
@@ -108,7 +108,7 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
                         SDL_GPUTextureFormat target_fmt, Uint32 sc_w, Uint32 sc_h,
                         SDL_GPUTexture* rgb24)
 {
-    if (!ActiveGpu().disp_on)
+    if (!ActiveGPU().disp_on)
     {
         SDL_GPUColorTargetInfo blank{};
         blank.texture = swapchain;
@@ -123,12 +123,12 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
 
 bool HasVisibleSwapchain() noexcept
 {
-    if (!ActiveGpu().window_claim || ActiveGpu().window == nullptr ||
-        !classic_host::IsHostWindowVisible())
+    if (!ActiveGPU().window_claim || ActiveGPU().window == nullptr ||
+        !platform::IsHostWindowVisible())
     {
         return false;
     }
-    const SDL_WindowFlags wflags = SDL_GetWindowFlags(ActiveGpu().window);
+    const SDL_WindowFlags wflags = SDL_GetWindowFlags(ActiveGPU().window);
     return (wflags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) == 0U;
 }
 
@@ -137,11 +137,11 @@ void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
     SDL_GPUTexture* swapchain = nullptr;
     Uint32 sc_w = 0;
     Uint32 sc_h = 0;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, ActiveGpu().window, &swapchain, &sc_w, &sc_h))
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, ActiveGPU().window, &swapchain, &sc_w, &sc_h))
     {
-        if (!ActiveGpu().swapchain_acquire_warned)
+        if (!ActiveGPU().swapchain_acquire_warned)
         {
-            ActiveGpu().swapchain_acquire_warned = true;
+            ActiveGPU().swapchain_acquire_warned = true;
             core::Log::Warn("psyz", "SDL_WaitAndAcquireGPUSwapchainTexture failed: {}",
                             SDL_GetError());
         }
@@ -150,7 +150,7 @@ void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
     if (swapchain != nullptr)
     {
         const SDL_GPUTextureFormat sc_fmt =
-            SDL_GetGPUSwapchainTextureFormat(ActiveGpu().device.get(), ActiveGpu().window);
+            SDL_GetGPUSwapchainTextureFormat(ActiveGPU().device.get(), ActiveGPU().window);
         PresentToSwapchain(cmd, swapchain, sc_fmt, sc_w, sc_h, rgb24);
     }
 }
@@ -159,11 +159,11 @@ void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
 
 void PresentFrame(bool flush_pending)
 {
-    if (!ActiveGpu().device && !Classic_InitPlatform())
+    if (!ActiveGPU().device && !Classic_InitPlatform())
     {
         return;
     }
-    if (classic_host::IsHostInBackground())
+    if (platform::IsHostInBackground())
     {
         return;
     }
@@ -174,7 +174,7 @@ void PresentFrame(bool flush_pending)
     }
     ApplyPendingHostFullscreen();
     SDL_GPUTexture* rgb24 =
-        (visible && ActiveGpu().disp_on && ActiveGpu().display_rgb24) ? PrepareRgb24() : nullptr;
+        (visible && ActiveGPU().disp_on && ActiveGPU().display_rgb24) ? PrepareRgb24() : nullptr;
     if (visible)
     {
         SDL_GPUCommandBuffer* cmd = AcquireCmd();
@@ -184,7 +184,7 @@ void PresentFrame(bool flush_pending)
         }
         PresentToVisibleSwapchain(cmd, rgb24);
     }
-    if (ActiveGpu().cmd != nullptr)
+    if (ActiveGPU().cmd != nullptr)
     {
         SubmitFrame();
     }
@@ -194,27 +194,30 @@ void PresentFrame(bool flush_pending)
 
 void PresentDisplay(bool flush_pending)
 {
-    if (ConsumeHostTimingReset(TimingResetConsumer::Gpu) && gpu_detail::ActiveGpu().init_ok)
+    if (ConsumeHostTimingReset(TimingResetConsumer::GPU) &&
+        platform::gfx::detail::ActiveGPU().init_ok)
     {
-        gpu_detail::ConfigureVSync();
+        platform::gfx::detail::ConfigureVSync();
     }
-    gpu_detail::PresentFrame(flush_pending);
+    platform::gfx::detail::PresentFrame(flush_pending);
 }
 
 PresentLayout ComputePresentLayout(int win_w, int win_h, PresentRect full_src,
                                    float display_aspect) noexcept
 {
-    return {full_src, gpu_detail::FitRectToWindow(display_aspect, win_w, win_h)};
+    return {full_src, platform::gfx::detail::FitRectToWindow(display_aspect, win_w, win_h)};
 }
 
 float ConsoleDisplayAspect(int disp_horiz, int disp_v_lines, bool is_pal) noexcept
 {
-    const float active_h =
-        is_pal ? gpu_detail::kPalActiveHorizRange : gpu_detail::kNtscActiveHorizRange;
-    const float active_v = is_pal ? gpu_detail::kPalVisibleLines : gpu_detail::kNtscVisibleLines;
-    const float h = disp_horiz > 0 ? static_cast<float>(disp_horiz) : gpu_detail::kBaseHorizRange;
+    const float active_h = is_pal ? platform::gfx::detail::kPalActiveHorizRange
+                                  : platform::gfx::detail::kNtscActiveHorizRange;
+    const float active_v =
+        is_pal ? platform::gfx::detail::kPalVisibleLines : platform::gfx::detail::kNtscVisibleLines;
+    const float h =
+        disp_horiz > 0 ? static_cast<float>(disp_horiz) : platform::gfx::detail::kBaseHorizRange;
     const float v = disp_v_lines > 0 ? static_cast<float>(disp_v_lines) : active_v;
-    return gpu_detail::kAspectFourThirds * (h / active_h) * (active_v / v);
+    return platform::gfx::detail::kAspectFourThirds * (h / active_h) * (active_v / v);
 }
 
 }

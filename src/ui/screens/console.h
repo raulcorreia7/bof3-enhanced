@@ -9,12 +9,16 @@
 #include <string_view>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
-struct OverlayState;
 }
 
-namespace engine::ui
+namespace runtime
+{
+struct OverlayState;
+} // namespace runtime
+
+namespace ui
 {
 
 struct ConsoleState
@@ -22,17 +26,17 @@ struct ConsoleState
     std::string input;
     std::vector<std::string> history;
     int history_cursor = -1;
-    std::vector<ConsoleLine> entries;
+    std::vector<runtime::ConsoleLine> entries;
     std::vector<std::string> output;
     std::string completion_hint;
     int scroll = 0;
     int quick_focus = 0;
 };
 
-void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayState& ov);
+void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, runtime::OverlayState& ov);
 bool UpdateConsole(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_fired,
-                   OverlayState& ov);
+                   runtime::OverlayState& ov);
 void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
-                 const Keybindings& bindings, const theme::UITheme& ui_theme);
+                 const runtime::Keybindings& bindings, const ui::UITheme& ui_theme);
 
 } // namespace engine::ui

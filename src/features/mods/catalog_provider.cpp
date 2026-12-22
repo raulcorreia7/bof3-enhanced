@@ -11,7 +11,7 @@
 #include <system_error>
 #include <utility>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -33,7 +33,7 @@ namespace
     return normalized;
 }
 
-[[nodiscard]] std::string BuildGitHubCatalogUrl(std::string_view owner_repo, std::string_view tag)
+[[nodiscard]] std::string BuildGitHubCatalogURL(std::string_view owner_repo, std::string_view tag)
 {
     if (tag.empty() || tag == "latest")
     {
@@ -89,7 +89,7 @@ std::shared_ptr<const CatalogProvider>
 GitHubReleasesProvider::Official(std::shared_ptr<const platform::net::ITransport> transport)
 {
     CatalogSource source{
-        .uri = std::string(kDefaultModCatalogUrl), .label = "GitHub (bof3-mods)", .official = true};
+        .uri = std::string(kDefaultModCatalogURL), .label = "GitHub (bof3-mods)", .official = true};
     return std::shared_ptr<const CatalogProvider>(
         new GitHubReleasesProvider(std::move(source), std::move(transport)));
 }
@@ -99,7 +99,7 @@ GitHubReleasesProvider::ForRepository(std::string_view owner_repo, std::string_v
                                       std::shared_ptr<const platform::net::ITransport> transport)
 {
     const bool is_official = owner_repo == kDefaultRepository && (tag.empty() || tag == "latest");
-    CatalogSource source{.uri = BuildGitHubCatalogUrl(owner_repo, tag),
+    CatalogSource source{.uri = BuildGitHubCatalogURL(owner_repo, tag),
                          .label = std::format("GitHub ({})", owner_repo),
                          .official = is_official};
     return std::shared_ptr<const CatalogProvider>(

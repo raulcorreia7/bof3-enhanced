@@ -4,12 +4,16 @@
 
 #include <string_view>
 
-namespace engine
+namespace runtime
 {
-struct OverlayState;
 }
 
-namespace engine::ui
+namespace runtime
+{
+struct OverlayState;
+} // namespace runtime
+
+namespace ui
 {
 
 /// Translates manifest and Luau menu declarations for installed mods into registry pages,
@@ -17,14 +21,14 @@ namespace engine::ui
 class ModMenuContributor final : public IMenuContributor
 {
 public:
-    explicit ModMenuContributor(OverlayState& overlay) noexcept : m_overlay(&overlay) {}
+    explicit ModMenuContributor(runtime::OverlayState& overlay) noexcept : m_overlay(&overlay) {}
 
-    [[nodiscard]] std::string_view Id() const noexcept override { return "mods"; }
+    [[nodiscard]] std::string_view ID() const noexcept override { return "mods"; }
 
     void Contribute(MenuContext& context, PageRegistry& registry) override;
 
 private:
-    OverlayState* m_overlay;
+    runtime::OverlayState* m_overlay;
 };
 
 } // namespace engine::ui

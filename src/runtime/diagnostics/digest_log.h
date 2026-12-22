@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace frontend
+namespace platform
 {
 
 struct VBlankDigests

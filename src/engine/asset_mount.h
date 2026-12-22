@@ -13,12 +13,12 @@ namespace psx
 class IDiscSource;
 }
 
-namespace machine
+namespace runtime
 {
 struct Game;
 }
 
-namespace engine
+namespace runtime
 {
 
 struct AssetReplacement
@@ -31,12 +31,12 @@ struct AssetReplacement
 
 [[nodiscard]] bool ReadAssets(const std::filesystem::path& path,
                               std::vector<AssetReplacement>& entries);
-[[nodiscard]] bool ValidateAssetReplacement(const machine::Game& game, psx::IDiscSource& disc,
+[[nodiscard]] bool ValidateAssetReplacement(const runtime::Game& game, psx::IDiscSource& disc,
                                             const AssetReplacement& entry, std::string& error);
-[[nodiscard]] bool MountAssets(const machine::Game& game, std::unique_ptr<psx::IDiscSource>& disc,
+[[nodiscard]] bool MountAssets(const runtime::Game& game, std::unique_ptr<psx::IDiscSource>& disc,
                                std::span<const AssetReplacement> entries, std::string& fingerprint,
                                std::string& error);
-[[nodiscard]] bool MountAssets(const machine::Game& game, std::unique_ptr<psx::IDiscSource>& disc,
+[[nodiscard]] bool MountAssets(const runtime::Game& game, std::unique_ptr<psx::IDiscSource>& disc,
                                std::vector<AssetReplacement>&& entries, std::string& fingerprint,
                                std::string& error);
 }

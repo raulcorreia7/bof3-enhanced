@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 
 namespace
@@ -514,9 +514,9 @@ Bof3HookResult CModHostAdapter::OnGenericDispatch(void* registry, const Bof3Hook
     return static_cast<CModHostAdapter*>(registry)->DispatchGeneric(*event, *payload);
 }
 
-Bof3HookRegistryApi CModHostAdapter::GenericApi() noexcept
+Bof3HookRegistryApi CModHostAdapter::GenericAPI() noexcept
 {
-    Bof3HookRegistryApi api = GenericHookRegistryApi();
+    Bof3HookRegistryApi api = GenericHookRegistryAPI();
     api.registry = this;
     api.dispatch = &OnGenericDispatch;
     return api;
@@ -713,9 +713,9 @@ int CModHostAdapter::OnEmiLoadEntry(void* context, std::uint32_t load_arg, std::
     return self.m_runtime.Notify("emi.load_entry", args, true) ? 1 : 0;
 }
 
-game::EnemyScaleSpec ToEnemyScale(const modding::ExtendedEnemyScaleSpec& s) noexcept
+bof3::EnemyScaleSpec ToEnemyScale(const modding::ExtendedEnemyScaleSpec& s) noexcept
 {
-    game::EnemyScaleSpec out{};
+    bof3::EnemyScaleSpec out{};
     out.level = {s.level.mult, s.level.flat, s.level.cap};
     out.hp = {s.hp.mult, s.hp.flat, s.hp.cap};
     out.ap = {s.ap.mult, s.ap.flat, s.ap.cap};
@@ -746,7 +746,7 @@ game::EnemyScaleSpec ToEnemyScale(const modding::ExtendedEnemyScaleSpec& s) noex
     return out;
 }
 
-modding::ExtendedEnemyScaleSpec FromEnemyScale(const game::EnemyScaleSpec& s) noexcept
+modding::ExtendedEnemyScaleSpec FromEnemyScale(const bof3::EnemyScaleSpec& s) noexcept
 {
     modding::ExtendedEnemyScaleSpec out{};
     out.level = {s.level.mult, s.level.flat, s.level.cap};
@@ -782,48 +782,48 @@ modding::ExtendedEnemyScaleSpec FromEnemyScale(const game::EnemyScaleSpec& s) no
 const modding::ExtendedSdkOps& ExtendedOps() noexcept
 {
     static const modding::ExtendedSdkOps s_ops{
-        .get_limit = &game::GetHookCap,
+        .get_limit = &bof3::GetHookCap,
         .set_limit =
             [](std::string_view name, std::int64_t value)
         {
-            if (!game::IsVanillaMode())
+            if (!bof3::IsVanillaMode())
             {
-                game::SetHookCap(name, value);
+                bof3::SetHookCap(name, value);
             }
         },
         .clear_limit =
             [](std::string_view name)
         {
-            if (!game::IsVanillaMode())
+            if (!bof3::IsVanillaMode())
             {
                 if (name.empty())
                 {
-                    game::ClearAllHookCaps();
+                    bof3::ClearAllHookCaps();
                 }
                 else
                 {
-                    game::ClearHookCap(name);
+                    bof3::ClearHookCap(name);
                 }
             }
         },
-        .visit_limits = &game::VisitHookCaps,
-        .table_count = &game::GetHookTableCount,
+        .visit_limits = &bof3::VisitHookCaps,
+        .table_count = &bof3::GetHookTableCount,
         .set_table_count =
             [](std::string_view name, std::uint32_t count)
         {
-            if (!game::IsVanillaMode())
+            if (!bof3::IsVanillaMode())
             {
-                game::SetHookTableCount(name, count);
+                bof3::SetHookTableCount(name, count);
             }
         },
-        .has_table_count = &game::HasHookTableCount,
+        .has_table_count = &bof3::HasHookTableCount,
         .get_entity = [](std::string_view id, modding::ExtendedEntitySnapshot& out) -> bool
         {
-            if (game::IsVanillaMode())
+            if (bof3::IsVanillaMode())
             {
                 return false;
             }
-            const game::ExtendedEntity* e = game::ActiveExtendedState().FindEntity(id);
+            const bof3::ExtendedEntity* e = bof3::ActiveExtendedState().FindEntity(id);
             if (e == nullptr)
             {
                 return false;
@@ -835,11 +835,11 @@ const modding::ExtendedSdkOps& ExtendedOps() noexcept
         .set_entity =
             [](const modding::ExtendedEntitySnapshot& spec)
         {
-            if (game::IsVanillaMode() || spec.id.empty())
+            if (bof3::IsVanillaMode() || spec.id.empty())
             {
                 return;
             }
-            game::ExtendedEntity& e = game::ActiveExtendedState().UpsertEntity(spec.id, spec.kind);
+            bof3::ExtendedEntity& e = bof3::ActiveExtendedState().UpsertEntity(spec.id, spec.kind);
             e.active = spec.active;
             e.stats.hp = spec.hp;
             e.stats.max_hp = spec.max_hp;
@@ -852,41 +852,41 @@ const modding::ExtendedSdkOps& ExtendedOps() noexcept
         .set_entity_attr =
             [](std::string_view id, std::string_view key, double value)
         {
-            if (game::IsVanillaMode() || id.empty() || key.empty())
+            if (bof3::IsVanillaMode() || id.empty() || key.empty())
             {
                 return;
             }
-            game::ActiveExtendedState().UpsertEntity(id).stats.SetAttr(key, value);
+            bof3::ActiveExtendedState().UpsertEntity(id).stats.SetAttr(key, value);
         },
         .visit_entity_attrs =
             [](std::string_view id, void* ctx, void (*cb)(void*, std::string_view, double))
         {
-            if (game::IsVanillaMode() || cb == nullptr)
+            if (bof3::IsVanillaMode() || cb == nullptr)
             {
                 return;
             }
-            const game::ExtendedEntity* e = game::ActiveExtendedState().FindEntity(id);
+            const bof3::ExtendedEntity* e = bof3::ActiveExtendedState().FindEntity(id);
             if (e == nullptr)
             {
                 return;
             }
-            for (const game::ExtendedAttr& attr : e->stats.attrs)
+            for (const bof3::ExtendedAttr& attr : e->stats.attrs)
             {
                 cb(ctx, attr.key, attr.value);
             }
         },
         .remove_entity = [](std::string_view id) -> bool
-        { return !game::IsVanillaMode() && game::ActiveExtendedState().RemoveEntity(id); },
+        { return !bof3::IsVanillaMode() && bof3::ActiveExtendedState().RemoveEntity(id); },
         .entity_count = []() -> std::size_t
-        { return game::IsVanillaMode() ? 0U : game::ActiveExtendedState().Entities().size(); },
+        { return bof3::IsVanillaMode() ? 0U : bof3::ActiveExtendedState().Entities().size(); },
         .visit_entities =
             [](void* ctx, void (*cb)(void*, const modding::ExtendedEntitySnapshot&))
         {
-            if (game::IsVanillaMode() || cb == nullptr)
+            if (bof3::IsVanillaMode() || cb == nullptr)
             {
                 return;
             }
-            for (const game::ExtendedEntity& e : game::ActiveExtendedState().Entities())
+            for (const bof3::ExtendedEntity& e : bof3::ActiveExtendedState().Entities())
             {
                 const modding::ExtendedEntitySnapshot snap{
                     e.id,       e.kind,         e.active,    e.stats.hp,    e.stats.max_hp,
@@ -897,38 +897,38 @@ const modding::ExtendedSdkOps& ExtendedOps() noexcept
         .clear_entities =
             []()
         {
-            if (!game::IsVanillaMode())
+            if (!bof3::IsVanillaMode())
             {
-                game::ActiveExtendedState().ClearEntities();
+                bof3::ActiveExtendedState().ClearEntities();
             }
         },
         .set_enemy_scale =
             [](std::int32_t enemy_id, const modding::ExtendedEnemyScaleSpec& spec)
         {
-            if (game::IsVanillaMode())
+            if (bof3::IsVanillaMode())
             {
                 return;
             }
-            const game::EnemyScaleSpec native = ToEnemyScale(spec);
+            const bof3::EnemyScaleSpec native = ToEnemyScale(spec);
             if (enemy_id < 0)
             {
-                game::ActiveExtendedState().SetGlobalEnemyScale(native);
+                bof3::ActiveExtendedState().SetGlobalEnemyScale(native);
             }
             else
             {
-                game::ActiveExtendedState().SetEnemyScale(static_cast<std::uint32_t>(enemy_id),
+                bof3::ActiveExtendedState().SetEnemyScale(static_cast<std::uint32_t>(enemy_id),
                                                           native);
             }
         },
         .get_enemy_scale = [](std::int32_t enemy_id, modding::ExtendedEnemyScaleSpec& out) -> bool
         {
-            if (game::IsVanillaMode())
+            if (bof3::IsVanillaMode())
             {
                 return false;
             }
-            const game::EnemyScaleSpec* found = enemy_id < 0
-                                                    ? game::ActiveExtendedState().GlobalEnemyScale()
-                                                    : game::ActiveExtendedState().FindEnemyScale(
+            const bof3::EnemyScaleSpec* found = enemy_id < 0
+                                                    ? bof3::ActiveExtendedState().GlobalEnemyScale()
+                                                    : bof3::ActiveExtendedState().FindEnemyScale(
                                                           static_cast<std::uint32_t>(enemy_id));
             if (found == nullptr)
             {
@@ -939,25 +939,25 @@ const modding::ExtendedSdkOps& ExtendedOps() noexcept
         },
         .clear_enemy_scale = [](std::int32_t enemy_id) -> bool
         {
-            if (game::IsVanillaMode())
+            if (bof3::IsVanillaMode())
             {
                 return false;
             }
             if (enemy_id < 0)
             {
-                game::ActiveExtendedState().ClearAllEnemyScales();
+                bof3::ActiveExtendedState().ClearAllEnemyScales();
                 return true;
             }
-            return game::ActiveExtendedState().ClearEnemyScale(
+            return bof3::ActiveExtendedState().ClearEnemyScale(
                 static_cast<std::uint32_t>(enemy_id));
         },
         .queue_enemy_spawn = [](const modding::ExtendedSpawnSpec& spec) -> std::size_t
         {
-            if (game::IsVanillaMode())
+            if (bof3::IsVanillaMode())
             {
                 return 0U;
             }
-            game::EnemySpawnRequest req{};
+            bof3::EnemySpawnRequest req{};
             req.enemy_id = spec.enemy_id;
             req.slot = spec.slot;
             req.x = spec.x;
@@ -967,11 +967,11 @@ const modding::ExtendedSdkOps& ExtendedOps() noexcept
             {
                 req.scale = ToEnemyScale(spec.scale);
             }
-            game::ActiveExtendedState().QueueEnemySpawn(req);
-            return game::ActiveExtendedState().PendingSpawns().size();
+            bof3::ActiveExtendedState().QueueEnemySpawn(req);
+            return bof3::ActiveExtendedState().PendingSpawns().size();
         },
         .pending_spawn_count = []() -> std::size_t
-        { return game::IsVanillaMode() ? 0U : game::ActiveExtendedState().PendingSpawns().size(); },
+        { return bof3::IsVanillaMode() ? 0U : bof3::ActiveExtendedState().PendingSpawns().size(); },
     };
     return s_ops;
 }

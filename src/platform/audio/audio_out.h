@@ -18,7 +18,7 @@
 
 struct SDL_AudioStream;
 
-namespace frontend
+namespace platform
 {
 
 struct AudioStreamDeleter

@@ -35,8 +35,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::overlay_detail
+namespace ui::detail
 {
+using namespace runtime;
+
 namespace
 {
 
@@ -97,7 +99,7 @@ public:
 
     void Search(std::string_view query) override
     {
-        NavigateMenuPage(m_ov, kSearchPageId);
+        NavigateMenuPage(m_ov, kSearchPageID);
         m_ov.menu.SearchQuery() = std::string(query);
     }
 
@@ -111,9 +113,9 @@ void OpenConfigFolder(OverlayState& ov)
 {
     const std::filesystem::path dir =
         !ov.cfg.settings_file.empty() ? ov.cfg.settings_file.parent_path() : ov.cfg.save_dir;
-    if (!dir.empty() && !frontend::OpenDirectoryUrl(dir))
+    if (!dir.empty() && !platform::OpenDirectoryURL(dir))
     {
-        PushToast(ov, "Could not open config folder", theme::kDanger);
+        PushToast(ov, "Could not open config folder", ui::kDanger);
     }
 }
 
@@ -125,7 +127,7 @@ void EnsureSkinAtlasLoaded(OverlayState& ov)
         return;
     }
     const std::filesystem::path base = !ExecutableDir().empty() ? ExecutableDir() : ov.cfg.data_dir;
-    const machine::IUISkinProvider* provider =
+    const runtime::IUISkinProvider* provider =
         ov.cfg.game != nullptr ? ov.cfg.game->ui_skin : nullptr;
     (void)ov.skin_atlas.EnsureLoaded(ov.active_backend, ov.cfg.disc, provider,
                                      base.empty() ? std::filesystem::path{} : (base / "cache"));
@@ -156,43 +158,43 @@ void TickSkinIdleEviction(OverlayState& ov, float dt_sec)
     }
 }
 
-void PlayUISfx(OverlayState& ov, machine::SkinSfxId id)
+void PlayUISfx(OverlayState& ov, runtime::SkinSfxID id)
 {
     if (ov.cfg.push_feedback)
     {
-        const auto push = [&ov](machine::FeedbackCueId cue)
+        const auto push = [&ov](runtime::FeedbackCueID cue)
         {
-            ov.cfg.push_feedback(machine::FeedbackEvent{
+            ov.cfg.push_feedback(runtime::FeedbackEvent{
                 .cue = cue,
-                .category = machine::FeedbackCategory::MenuUI,
+                .category = runtime::FeedbackCategory::MenuUI,
                 .style = 0U,
                 .intensity = 1.0F,
             });
         };
         switch (id)
         {
-        case machine::SkinSfxId::Move:
-            push(machine::FeedbackCueId::UiCursorMove);
+        case runtime::SkinSfxID::Move:
+            push(runtime::FeedbackCueID::UICursorMove);
             break;
-        case machine::SkinSfxId::Toggle:
-            push(machine::FeedbackCueId::UiCursorTab);
+        case runtime::SkinSfxID::Toggle:
+            push(runtime::FeedbackCueID::UICursorTab);
             break;
-        case machine::SkinSfxId::Open:
-            push(machine::FeedbackCueId::UiPanelOpen);
+        case runtime::SkinSfxID::Open:
+            push(runtime::FeedbackCueID::UIPanelOpen);
             break;
-        case machine::SkinSfxId::Confirm:
-            push(machine::FeedbackCueId::UiConfirm);
+        case runtime::SkinSfxID::Confirm:
+            push(runtime::FeedbackCueID::UIConfirm);
             break;
-        case machine::SkinSfxId::Decide:
-            push(machine::FeedbackCueId::UiPrimaryConfirm);
+        case runtime::SkinSfxID::Decide:
+            push(runtime::FeedbackCueID::UIPrimaryConfirm);
             break;
-        case machine::SkinSfxId::Cancel:
-            push(machine::FeedbackCueId::UiCancel);
+        case runtime::SkinSfxID::Cancel:
+            push(runtime::FeedbackCueID::UICancel);
             break;
-        case machine::SkinSfxId::Error:
-            push(machine::FeedbackCueId::UiError);
+        case runtime::SkinSfxID::Error:
+            push(runtime::FeedbackCueID::UIError);
             break;
-        case machine::SkinSfxId::Count:
+        case runtime::SkinSfxID::Count:
             break;
         }
     }
@@ -207,19 +209,19 @@ void PlayUISfx(OverlayState& ov, machine::SkinSfxId id)
                                         : 1.0F);
 }
 
-theme::UITheme ActiveTheme(const OverlayState& ov)
+ui::UITheme ActiveTheme(const OverlayState& ov)
 {
     const int mode = ov.cfg.settings != nullptr ? ov.cfg.settings->ui_font : 0;
-    const auto font_mode = (mode >= 0 && mode <= static_cast<int>(theme::UiFontMode::Modern))
-                               ? static_cast<theme::UiFontMode>(mode)
-                               : theme::UiFontMode::Game;
-    if (const auto mod = theme::ActiveModTheme())
+    const auto font_mode = (mode >= 0 && mode <= static_cast<int>(ui::UIFontMode::Modern))
+                               ? static_cast<ui::UIFontMode>(mode)
+                               : ui::UIFontMode::Game;
+    if (const auto mod = ui::ActiveModTheme())
     {
-        theme::UITheme out = *mod;
+        ui::UITheme out = *mod;
         out.ui_font = font_mode;
         return out;
     }
-    theme::UITheme out = theme::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
+    ui::UITheme out = ui::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
     out.ui_font = font_mode;
     return out;
 }
@@ -235,7 +237,7 @@ void ResolveRowFocus(ui::PageFrame& frame, std::span<const ui::Row> rows)
     {
         for (std::size_t i = 0; i < rows.size(); ++i)
         {
-            if (rows[i].StableId() == frame.focus_key)
+            if (rows[i].StableID() == frame.focus_key)
             {
                 frame.focus_index = static_cast<int>(i);
                 return;
@@ -252,7 +254,7 @@ void ResolveRowFocus(ui::PageFrame& frame, std::span<const ui::Row> rows)
     frame.focus_index = index;
     if (rows[static_cast<std::size_t>(index)].Focusable())
     {
-        frame.focus_key = std::string(rows[static_cast<std::size_t>(index)].StableId());
+        frame.focus_key = std::string(rows[static_cast<std::size_t>(index)].StableID());
     }
     else
     {
@@ -388,7 +390,7 @@ ui::MenuContext MakeMenuContext(OverlayState& ov, Settings& st)
     ctx.conditions.vanilla = ov.cfg.vanilla;
     ctx.conditions.assists_locked = AssistsLocked(ov);
     ctx.conditions.developer = st.developer_mode;
-    ctx.conditions.save_states = engine::kSaveStatesEnabled;
+    ctx.conditions.save_states = runtime::kSaveStatesEnabled;
     ctx.conditions.mods_manageable = CanManageMods(ov);
     ctx.conditions.mod_store = (ov.cfg.mod_store_refresh || ov.cfg.mod_store_refresh_async) &&
                                (ov.cfg.mod_store_install || ov.cfg.mod_store_install_async);
@@ -456,7 +458,7 @@ void PopulateSubpageContent(OverlayState& ov, ui::Model& model, const ui::PageRe
     model.apply_changes_on_action = built.apply_changes_on_action;
     model.custom_draw = std::move(built.custom_draw);
     model.sub_title = ui::PageRegistry::LocalizedTitle(page, ctx);
-    if (page.id == kSearchPageId && ov.menu.search_typing)
+    if (page.id == kSearchPageID && ov.menu.search_typing)
     {
         model.sub_title = SearchTypingTitle(ov);
     }
@@ -519,7 +521,7 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
     model.tab_id = ov.menu.tab_id;
     model.vanilla = ov.cfg.vanilla;
     model.localization = &ov.localization;
-    model.page_id = std::string(ov.menu.CurrentPageId());
+    model.page_id = std::string(ov.menu.CurrentPageID());
     model.in_subpage = ov.menu.HasSubPage();
     model.sub_title.clear();
     model.sub_breadcrumb.clear();
@@ -528,7 +530,7 @@ void BuildMenuModel(OverlayState& ov, ui::Model& model)
     PopulateSubpage(ov, model, registry, ctx, ov.menu.CurrentFrame(), model.in_subpage);
     model.open_search = [&ov]()
     {
-        NavigateMenuPage(ov, kSearchPageId);
+        NavigateMenuPage(ov, kSearchPageID);
         ov.menu.search_typing = !ov.last_input_gamepad;
     };
 }
@@ -570,7 +572,7 @@ ui::Device ActiveDevice(const OverlayState& ov)
 ui::Rect GameViewportRect(const ui::Vec2& disp, float dpi, SDL_Window* window)
 {
     ui::Rect game_rect{0.0F, 0.0F, disp.x, disp.y};
-    const frontend::DisplayViewport vp = frontend::GetDisplayViewport();
+    const platform::DisplayViewport vp = platform::GetDisplayViewport();
     if (vp.w <= 0 || vp.h <= 0)
     {
         return game_rect;
@@ -594,7 +596,7 @@ ui::Rect GameViewportRect(const ui::Vec2& disp, float dpi, SDL_Window* window)
                     y0 + (static_cast<float>(vp.h) / sy)};
 }
 
-ui::Rect WindowSafeArea(ui::Vec2 disp, const frontend::SafeFraction& f)
+ui::Rect WindowSafeArea(ui::Vec2 disp, const platform::SafeFraction& f)
 {
     return ui::Rect{f.x0 * disp.x, f.y0 * disp.y, f.x1 * disp.x, f.y1 * disp.y};
 }
@@ -606,7 +608,7 @@ ui::UIFrame CurrentFrame(const OverlayState& ov)
                               : ui::Vec2{ui::kDefaultDisplayW, ui::kDefaultDisplayH};
     const float dpi = ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F;
     return ui::MakeFrame(disp, dpi, GameViewportRect(disp, dpi, ov.window),
-                         WindowSafeArea(disp, frontend::WindowSafeFraction()));
+                         WindowSafeArea(disp, platform::WindowSafeFraction()));
 }
 
 void ExecuteSoftReset(OverlayState& ov)
@@ -615,7 +617,7 @@ void ExecuteSoftReset(OverlayState& ov)
     {
         return;
     }
-    if (machine::Machine* next = ov.cfg.reset_machine(); next != nullptr)
+    if (runtime::Machine* next = ov.cfg.reset_machine(); next != nullptr)
     {
         ov.cfg.machine = next;
         if (ov.cfg.audio != nullptr)
@@ -628,7 +630,7 @@ void ExecuteSoftReset(OverlayState& ov)
         return;
     }
     ov.cfg.machine = nullptr;
-    PushToast(ov, "Soft Reset failed", theme::kDanger);
+    PushToast(ov, "Soft Reset failed", ui::kDanger);
 }
 
 void ExecuteReturnToTitle(OverlayState& ov)
@@ -638,7 +640,7 @@ void ExecuteReturnToTitle(OverlayState& ov)
     {
         return;
     }
-    if (machine::Machine* next = reset(); next != nullptr)
+    if (runtime::Machine* next = reset(); next != nullptr)
     {
         next->SetSkipLogo(true);
         ov.cfg.machine = next;
@@ -652,7 +654,7 @@ void ExecuteReturnToTitle(OverlayState& ov)
         return;
     }
     ov.cfg.machine = nullptr;
-    PushToast(ov, "Return to title failed", theme::kDanger);
+    PushToast(ov, "Return to title failed", ui::kDanger);
 }
 
 void OpenSoftResetDialog(OverlayState& ov)
@@ -754,16 +756,16 @@ void DrawPocketGuideMode(OverlayState& ov)
         return;
     }
     EnsureSkinAtlasLoaded(ov);
-    const theme::UITheme ui_theme = ActiveTheme(ov);
+    const ui::UITheme ui_theme = ActiveTheme(ov);
     const ui::Canvas canvas(ov.active_backend, CurrentFrame(ov));
     const ui::InputState in = canvas.Input();
     const ui::Mouse mouse{in.mouse_pos, in.mouse_left_clicked, in.mouse_right_clicked,
                           in.mouse_wheel, in.mouse_press_pos};
-    machine::SkinSfxId sfx = machine::SkinSfxId::Count;
+    runtime::SkinSfxID sfx = runtime::SkinSfxID::Count;
     const bool close =
         ui::UpdatePocketGuide(canvas, ov.pocket_guide, ov.active_backend->ConsumeTextInput(),
                               ov.nav_fired, mouse, ui_theme, &sfx);
-    if (sfx != machine::SkinSfxId::Count)
+    if (sfx != runtime::SkinSfxID::Count)
     {
         PlayUISfx(ov, sfx);
     }
@@ -776,30 +778,30 @@ void DrawPocketGuideMode(OverlayState& ov)
     ui::DrawPocketGuide(canvas, ov.pocket_guide, ActiveDevice(ov), ov.bindings, ui_theme);
 }
 
-static void PlayMenuResultSfx(OverlayState& ov, machine::SkinSfxId sfx, ui::Result result,
+static void PlayMenuResultSfx(OverlayState& ov, runtime::SkinSfxID sfx, ui::Result result,
                               bool title_settings_open)
 {
     const bool title_close =
         title_settings_open && (result == ui::Result::Close || ov.mode == OverlayMode::Hidden);
-    if (sfx != machine::SkinSfxId::Count && !title_close)
+    if (sfx != runtime::SkinSfxID::Count && !title_close)
     {
         PlayUISfx(ov, sfx);
     }
 }
 
 static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::Model& model,
-                                const theme::UITheme& ui_theme)
+                                const ui::UITheme& ui_theme)
 {
     const ui::InputState in = canvas.Input();
     const ui::Mouse mouse{in.mouse_pos, in.mouse_left_clicked, in.mouse_right_clicked,
                           in.mouse_wheel, in.mouse_press_pos};
-    machine::SkinSfxId sfx = machine::SkinSfxId::Count;
-    const std::string previous_page(ov.menu.CurrentPageId());
+    runtime::SkinSfxID sfx = runtime::SkinSfxID::Count;
+    const std::string previous_page(ov.menu.CurrentPageID());
     const bool had_dialog = ov.menu.dialog;
     const bool title_settings_open = ov.title_settings.opened;
     const int previous_language = ov.cfg.language_index ? ov.cfg.language_index() : 0;
     const ui::Result res = ui::Update(canvas, model, ov.menu, ov.nav_fired, mouse, ui_theme, &sfx);
-    const bool changed_view = previous_page != ov.menu.CurrentPageId();
+    const bool changed_view = previous_page != ov.menu.CurrentPageID();
     if (changed_view || had_dialog != ov.menu.dialog)
     {
         ov.nav.RearmForTransition();
@@ -833,7 +835,7 @@ static void FocusFirstSearchResult(ui::MenuState& menu, const ui::Model& model)
     if (first != model.sub_rows.end())
     {
         menu.FocusIndex() = static_cast<int>(first - model.sub_rows.begin());
-        menu.CurrentFrame().focus_key = std::string(first->StableId());
+        menu.CurrentFrame().focus_key = std::string(first->StableID());
     }
 }
 

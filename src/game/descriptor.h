@@ -8,19 +8,19 @@
 #include <utility>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 
-[[nodiscard]] const machine::Game& GameDescriptor();
-[[nodiscard]] machine::Gameplay GameplayServices() noexcept;
-[[nodiscard]] machine::DevRoom DevRoomServices();
+[[nodiscard]] const runtime::Game& GameDescriptor();
+[[nodiscard]] runtime::Gameplay GameplayServices() noexcept;
+[[nodiscard]] runtime::DevRoom DevRoomServices();
 void DevRoomTick();
 void LoadMasterLessons(psx::IDiscSource& disc);
 
-inline void AppendResidentState(machine::Game& game, std::span<const machine::StateRegion> regions)
+inline void AppendResidentState(runtime::Game& game, std::span<const runtime::StateRegion> regions)
 {
-    static std::vector<machine::StateRegion> s_regions;
-    std::vector<machine::StateRegion> joined(game.resident_state.begin(),
+    static std::vector<runtime::StateRegion> s_regions;
+    std::vector<runtime::StateRegion> joined(game.resident_state.begin(),
                                              game.resident_state.end());
     joined.insert(joined.end(), regions.begin(), regions.end());
     s_regions = std::move(joined);

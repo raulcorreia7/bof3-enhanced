@@ -96,13 +96,13 @@ def render(entries: list[Entry]) -> str:
 
 #include <array>
 
-namespace game
+namespace bof3
 {{
 // Indexed by EMI slot. The audio track boundary is not a file.
 inline constexpr std::array<psx::DiscCatalogEntry, {len(entries)}> kDiscCatalog = {{{{
 {rows}
 }}}};
-}} // namespace game
+}} // namespace bof3
 """
 
 

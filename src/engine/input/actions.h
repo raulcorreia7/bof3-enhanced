@@ -6,12 +6,12 @@
 #include <filesystem>
 #include <string_view>
 
-namespace frontend
+namespace platform
 {
 class TouchPadController;
 }
 
-namespace engine
+namespace runtime
 {
 
 [[nodiscard]] int ResolveKeyName(std::string_view name);
@@ -41,7 +41,7 @@ public:
 
     [[nodiscard]] virtual PadKind ActivePadKind() const noexcept { return PadKind::Other; }
 
-    [[nodiscard]] virtual const frontend::TouchPadController* TouchPad() const noexcept
+    [[nodiscard]] virtual const platform::TouchPadController* TouchPad() const noexcept
     {
         return nullptr;
     }

@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <span>
 
-namespace frontend
+namespace platform
 {
 
 // Minimal audio output contract for swappable host/headless audio backends.

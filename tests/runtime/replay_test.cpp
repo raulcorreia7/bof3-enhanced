@@ -28,7 +28,7 @@
 #include <thread>
 #include <vector>
 
-namespace machine::test
+namespace runtime::test
 {
 namespace
 {
@@ -37,7 +37,7 @@ using namespace std::chrono_literals;
 
 constexpr std::size_t kTicks = 360;
 constexpr std::size_t kPress = 240;
-using Recording = std::array<machine::Pads, kTicks>;
+using Recording = std::array<runtime::Pads, kTicks>;
 
 constexpr Recording RecordInput()
 {
@@ -45,7 +45,7 @@ constexpr Recording RecordInput()
     Recording recording{};
     for (std::size_t i = kPress; i < kPress + kHold; ++i)
     {
-        recording[i].port1 = psx::PadBit::kStart;
+        recording[i].port1 = psx::detail::kStart;
     }
     return recording;
 }
@@ -97,7 +97,7 @@ struct Observation
 
 using Trace = std::vector<Observation>;
 
-bool Observe(const machine::Machine& machine, machine::VBlankStep step, Observation& out)
+bool Observe(const runtime::Machine& machine, runtime::VBlankStep step, Observation& out)
 {
     const auto& console = *psx::ActiveConsole();
     std::vector<std::uint8_t> ram;
@@ -117,17 +117,17 @@ bool Observe(const machine::Machine& machine, machine::VBlankStep step, Observat
                   core::FastHash64(kernel),
                   core::FastHash64(cd),
                   core::FastHash64(images.SerializeImagesChunk()),
-                  images.PendingTransferImage().value_or(machine::OverlayRegistry::kNoExecImage),
+                  images.PendingTransferImage().value_or(runtime::OverlayRegistry::kNoExecImage),
                   core::FastHash64(ram),
-                  core::FastHash64({console.spu.Ram(), psx::kSpuRamSize}),
+                  core::FastHash64({console.spu.Ram(), psx::kSPURamSize}),
                   core::Fnv1a64Le16(machine.Audio())};
     return true;
 }
 
-bool Replay(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video,
+bool Replay(psx::IDiscSource& disc, const runtime::Game& game, psx::IVideo& video,
             Schedule schedule, const Recording& input, Trace& trace)
 {
-    auto machine = machine::Machine::Create(disc, game, video);
+    auto machine = runtime::Machine::Create(disc, game, video);
     if (!machine)
     {
         return false;
@@ -187,7 +187,7 @@ bool RunTick(Machine& machine, Observation& row)
 {
     constexpr std::uint64_t kInputPeriod = 17;
     const auto buttons =
-        machine.VSync() % kInputPeriod == 0 ? psx::PadBit::kCross : std::uint16_t{};
+        machine.VSync() % kInputPeriod == 0 ? psx::detail::kCross : std::uint16_t{};
     const auto step = machine.RunVBlank({.port1 = buttons});
     return step.running && Observe(machine, step, row);
 }
@@ -231,7 +231,7 @@ bool VerifyFuture(Machine& machine, const Checkpoint& saved, std::span<const Obs
 
 } // namespace
 
-bool CheckContinuation(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video)
+bool CheckContinuation(psx::IDiscSource& disc, const runtime::Game& game, psx::IVideo& video)
 {
     auto machine = Machine::Create(disc, game, video);
     Trace trace;
@@ -265,7 +265,7 @@ bool CheckContinuation(psx::IDiscSource& disc, const machine::Game& game, psx::I
     return true;
 }
 
-bool CheckSchedules(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video)
+bool CheckSchedules(psx::IDiscSource& disc, const runtime::Game& game, psx::IVideo& video)
 {
     constexpr auto kRecording = RecordInput();
     Trace expected;

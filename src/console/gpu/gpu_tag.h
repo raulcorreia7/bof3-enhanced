@@ -11,80 +11,80 @@
 namespace psx
 {
 
-inline constexpr std::uint64_t kGpuTermAddr = 0x00FFFFFFFFFFFFFFULL;
-inline constexpr std::uint64_t kGpuLenMask = 0xFF00000000000000ULL;
-inline constexpr unsigned kGpuLenShift = 56U;
-inline constexpr std::size_t kGpuTagWords = sizeof(std::uint64_t) / sizeof(std::uint32_t);
-inline constexpr std::size_t kGpuCodeByteOffset = sizeof(std::uint64_t) + 3U;
-inline constexpr std::uint32_t kGpuLineTerminator = 0x55555555U;
+inline constexpr std::uint64_t kGPUTermAddr = 0x00FFFFFFFFFFFFFFULL;
+inline constexpr std::uint64_t kGPULenMask = 0xFF00000000000000ULL;
+inline constexpr unsigned kGPULenShift = 56U;
+inline constexpr std::size_t kGPUTagWords = sizeof(std::uint64_t) / sizeof(std::uint32_t);
+inline constexpr std::size_t kGPUCodeByteOffset = sizeof(std::uint64_t) + 3U;
+inline constexpr std::uint32_t kGPULineTerminator = 0x55555555U;
 
-inline std::uint64_t GpuLoadTag(const void* p) noexcept
+inline std::uint64_t GPULoadTag(const void* p) noexcept
 {
     std::uint64_t tag = 0U;
     core::MemoryCopy(&tag, p, sizeof(tag));
     return tag;
 }
 
-inline void GpuStoreTag(void* p, std::uint64_t tag) noexcept
+inline void GPUStoreTag(void* p, std::uint64_t tag) noexcept
 {
     core::MemoryCopy(p, &tag, sizeof(tag));
 }
 
-inline std::uint32_t* GpuPayloadWords(void* p) noexcept
+inline std::uint32_t* GPUPayloadWords(void* p) noexcept
 {
-    return static_cast<std::uint32_t*>(p) + kGpuTagWords;
+    return static_cast<std::uint32_t*>(p) + kGPUTagWords;
 }
 
-inline const std::uint32_t* GpuPayloadWords(const void* p) noexcept
+inline const std::uint32_t* GPUPayloadWords(const void* p) noexcept
 {
-    return static_cast<const std::uint32_t*>(p) + kGpuTagWords;
+    return static_cast<const std::uint32_t*>(p) + kGPUTagWords;
 }
 
-inline std::uint64_t GpuEncodePtr(const void* p) noexcept
+inline std::uint64_t GPUEncodePtr(const void* p) noexcept
 {
     if (p == nullptr)
     {
-        return kGpuTermAddr;
+        return kGPUTermAddr;
     }
-    return EncodeGpuTagAddress(p);
+    return EncodeGPUTagAddress(p);
 }
 
-inline void* GpuDecodePtr(std::uint64_t addr) noexcept
+inline void* GPUDecodePtr(std::uint64_t addr) noexcept
 {
-    return DecodeGpuTagAddress(addr);
+    return DecodeGPUTagAddress(addr);
 }
 
-inline void GpuSetLen(void* p, std::uint32_t len) noexcept
+inline void GPUSetLen(void* p, std::uint32_t len) noexcept
 {
-    GpuStoreTag(p,
-                (GpuLoadTag(p) & kGpuTermAddr) | (static_cast<std::uint64_t>(len) << kGpuLenShift));
+    GPUStoreTag(p,
+                (GPULoadTag(p) & kGPUTermAddr) | (static_cast<std::uint64_t>(len) << kGPULenShift));
 }
 
-inline void GpuSetAddr(void* p, std::uint64_t addr) noexcept
+inline void GPUSetAddr(void* p, std::uint64_t addr) noexcept
 {
-    GpuStoreTag(p, (GpuLoadTag(p) & kGpuLenMask) | (addr & kGpuTermAddr));
+    GPUStoreTag(p, (GPULoadTag(p) & kGPULenMask) | (addr & kGPUTermAddr));
 }
 
-inline void GpuSetCode(void* p, std::uint8_t code) noexcept
+inline void GPUSetCode(void* p, std::uint8_t code) noexcept
 {
-    static_cast<std::uint8_t*>(p)[kGpuCodeByteOffset] = code;
+    static_cast<std::uint8_t*>(p)[kGPUCodeByteOffset] = code;
 }
 
-inline std::uint8_t GpuGetCode(const void* p) noexcept
+inline std::uint8_t GPUGetCode(const void* p) noexcept
 {
-    return static_cast<const std::uint8_t*>(p)[kGpuCodeByteOffset];
+    return static_cast<const std::uint8_t*>(p)[kGPUCodeByteOffset];
 }
 
-inline void GpuSetPrim(void* p, std::uint32_t len, std::uint8_t code) noexcept
+inline void GPUSetPrim(void* p, std::uint32_t len, std::uint8_t code) noexcept
 {
-    GpuSetLen(p, len);
-    GpuSetCode(p, code);
+    GPUSetLen(p, len);
+    GPUSetCode(p, code);
 }
 
-inline void GpuSetLine(void* p, std::uint32_t len, std::uint8_t code) noexcept
+inline void GPUSetLine(void* p, std::uint32_t len, std::uint8_t code) noexcept
 {
-    GpuSetPrim(p, len, code);
-    GpuPayloadWords(p)[len - 1U] = kGpuLineTerminator;
+    GPUSetPrim(p, len, code);
+    GPUPayloadWords(p)[len - 1U] = kGPULineTerminator;
 }
 
 }

@@ -219,13 +219,13 @@ public:
 
     void RenderClearLights() override { dynamic_lights.clear(); }
 
-    std::uint32_t RenderAddVramLightRule(const RenderVramLightRuleSpec& rule) override
+    std::uint32_t RenderAddVRAMLightRule(const RenderVRAMLightRuleSpec& rule) override
     {
         vram_rules.push_back(rule);
         return static_cast<std::uint32_t>(vram_rules.size());
     }
 
-    void RenderClearVramLightRules() override { vram_rules.clear(); }
+    void RenderClearVRAMLightRules() override { vram_rules.clear(); }
 
     void RenderSetMaterialProfile(std::string_view key, const RenderMaterialSpec& mat) override
     {
@@ -247,7 +247,7 @@ public:
     std::map<std::uint16_t, RenderAtmosphereSpec> area_atmosphere;
     std::map<std::uint32_t, RenderDynamicLightSpec> dynamic_lights;
     std::uint32_t next_light_id = 1U;
-    std::vector<RenderVramLightRuleSpec> vram_rules;
+    std::vector<RenderVRAMLightRuleSpec> vram_rules;
     std::map<std::string, RenderMaterialSpec> materials;
     int render_reload_count = 0;
 
@@ -763,7 +763,7 @@ TEST_CASE("modding vm: storage cap and log severity")
     }
 }
 
-constexpr std::string_view kSdkAndHostApiSource = R"luau(
+constexpr std::string_view kSdkAndHostAPISource = R"luau(
 local Scaling = require("bof3/scaling")
 local Rules = require("bof3/rules")
 local Rng = require("bof3/rng")
@@ -844,7 +844,7 @@ TEST_CASE("modding vm: host apis rng custom and sdk")
     {
         return;
     }
-    CHECK((*vm_a)->Load("sdk_a", kSdkAndHostApiSource).has_value());
+    CHECK((*vm_a)->Load("sdk_a", kSdkAndHostAPISource).has_value());
     CHECK((*vm_a)->Notify("battle.end", {}, false).has_value());
     CHECK(actions.rumbles.size() == 2U);
     if (!actions.rumbles.empty())
@@ -875,7 +875,7 @@ TEST_CASE("modding vm: host apis rng custom and sdk")
     CHECK(vm_b.has_value());
     if (vm_b)
     {
-        CHECK((*vm_b)->Load("sdk_b", kSdkAndHostApiSource).has_value());
+        CHECK((*vm_b)->Load("sdk_b", kSdkAndHostAPISource).has_value());
         CHECK((*vm_a)->SerializeStorage() == (*vm_b)->SerializeStorage());
     }
     const auto storage = (*vm_a)->SerializeStorage();

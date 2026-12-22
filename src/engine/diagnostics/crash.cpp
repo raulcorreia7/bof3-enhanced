@@ -29,7 +29,7 @@
 #include <thread>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -111,7 +111,7 @@ struct FixedWriter
         Put(" hold");
         for (std::size_t i = 0; i < kPadButtonCount; ++i)
         {
-            const auto bit = psx::PadBit::FromPsyqMask(static_cast<std::uint16_t>(1U << i));
+            const auto bit = psx::detail::FromPsyqMask(static_cast<std::uint16_t>(1U << i));
             if ((press.mask & bit) != 0U)
             {
                 Put(" ");
@@ -312,9 +312,9 @@ void ProcessPendingCrashBundles(const CrashReporterConfig& config, std::string_v
     }
 }
 
-void InitShareIdentity(std::array<char, CCrashReporter::kBuildIdBufSize>& image_id_hex,
-                       std::array<char, CCrashReporter::kBuildIdBufSize>& source_kind,
-                       std::array<char, CCrashReporter::kBuildIdBufSize>& asset_fingerprint,
+void InitShareIdentity(std::array<char, CCrashReporter::kBuildIDBufSize>& image_id_hex,
+                       std::array<char, CCrashReporter::kBuildIDBufSize>& source_kind,
+                       std::array<char, CCrashReporter::kBuildIDBufSize>& asset_fingerprint,
                        const CrashReporterConfig& config) noexcept
 {
     if (config.image_id != 0U)

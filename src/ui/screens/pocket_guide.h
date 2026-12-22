@@ -19,7 +19,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine::ui
+namespace ui
 {
 
 enum class PocketGuideTab : std::uint8_t
@@ -153,17 +153,17 @@ bool SaveGuideBookmarks(const std::filesystem::path& file, const GuideBookmarks&
 
 [[nodiscard]] PocketGuideLayout
 ComputePocketGuideLayout(const Canvas& c, const PocketGuideState& st,
-                         const theme::UITheme& ui_theme = theme::MakeNeutralTheme());
+                         const ui::UITheme& ui_theme = ui::MakeNeutralTheme());
 
 // Returns true when the user requests closing the Pocket Guide.
 [[nodiscard]] bool UpdatePocketGuide(const Canvas& c, PocketGuideState& st,
                                      const TextInputEvent& text_ev, NavMask nav_fired,
                                      const Mouse& mouse,
-                                     const theme::UITheme& ui_theme = theme::MakeNeutralTheme(),
-                                     machine::SkinSfxId* sfx_out = nullptr);
+                                     const ui::UITheme& ui_theme = ui::MakeNeutralTheme(),
+                                     runtime::SkinSfxID* sfx_out = nullptr);
 
 void DrawPocketGuide(const Canvas& c, PocketGuideState& st, Device device,
-                     const Keybindings& bindings,
-                     const theme::UITheme& ui_theme = theme::MakeNeutralTheme());
+                     const runtime::Keybindings& bindings,
+                     const ui::UITheme& ui_theme = ui::MakeNeutralTheme());
 
 } // namespace engine::ui

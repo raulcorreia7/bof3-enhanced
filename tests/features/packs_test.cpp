@@ -26,7 +26,7 @@
 
 namespace
 {
-engine::Options Parse(std::vector<std::string> args)
+runtime::Options Parse(std::vector<std::string> args)
 {
     std::vector<char*> argv;
     argv.reserve(args.size());
@@ -34,11 +34,11 @@ engine::Options Parse(std::vector<std::string> args)
     {
         argv.push_back(arg.data());
     }
-    return engine::ParseOptions(static_cast<int>(argv.size()), argv.data());
+    return runtime::ParseOptions(static_cast<int>(argv.size()), argv.data());
 }
 
 #ifdef ENGINE_TEXTURE_PACK
-bool ResolveTexture(frontend::ITextureSource& source, std::uint32_t expected, bool mask = false)
+bool ResolveTexture(platform::ITextureSource& source, std::uint32_t expected, bool mask = false)
 {
     constexpr std::array<std::uint32_t, 1> kOriginal{0xFF030201U};
     std::array<std::uint32_t, 16> output{};
@@ -53,7 +53,7 @@ bool MotionLayers()
     using Paths = std::array<std::filesystem::path, 1>;
     const Paths mixed{"mixed.pk4"};
     auto audio = Parse({"game", "--pack", "audio.pk4"});
-    auto source = engine::CreateTextureSource(audio, false);
+    auto source = runtime::CreateTextureSource(audio, false);
     if (!audio.pack_files || audio.pack_files->Archives().front().use_count() != 1 ||
         source->HasItemIcons() || !ResolveTexture(*source, 0U))
     {
@@ -61,7 +61,7 @@ bool MotionLayers()
     }
 
     auto base = Parse({"game", "--pack", "motion.pk4", "--pack", "audio.pk4"});
-    source = engine::CreateTextureSource(base, false, mixed);
+    source = runtime::CreateTextureSource(base, false, mixed);
     constexpr std::uint32_t kMixed = 0xC0332211U;
     if (!source->HasItemIcons() || source->SpriteOffsetFor(nullptr).x != -5 ||
         !ResolveTexture(*source, kMixed, true) || source->SetModPacks(mixed))
@@ -79,7 +79,7 @@ bool MotionLayers()
     {
         return false;
     }
-    auto mod_only = engine::CreateTextureSource({}, false, mixed);
+    auto mod_only = runtime::CreateTextureSource({}, false, mixed);
     return mod_only->SpriteOffsetFor(nullptr).x == 0 && ResolveTexture(*mod_only, kMixed, true);
 }
 
@@ -88,7 +88,7 @@ bool TextureLayers()
     using Paths = std::array<std::filesystem::path, 1>;
     constexpr std::uint32_t kMixed = 0xC0332211U;
     auto explicit_pack = Parse({"game", "--pack", "mixed.pk4"});
-    auto source = engine::CreateTextureSource(explicit_pack, false);
+    auto source = runtime::CreateTextureSource(explicit_pack, false);
     if (!explicit_pack.pack_files ||
         explicit_pack.pack_files->Archives().front().use_count() != 2 ||
         source->SpriteOffsetFor(nullptr).x != 7 || !ResolveTexture(*source, kMixed, true))
@@ -108,10 +108,10 @@ bool TextureLayers()
            ResolveTexture(*source, kMixed, true);
 }
 
-bool CompanionPbrAndRenderToml()
+bool CompanionPbrAndRenderTOML()
 {
     using Paths = std::array<std::filesystem::path, 1>;
-    auto mod_only = engine::CreateTextureSource({}, false, Paths{"companion.pk4"});
+    auto mod_only = runtime::CreateTextureSource({}, false, Paths{"companion.pk4"});
     constexpr std::array<std::uint32_t, 1> kOriginal{0xFF030201U};
     std::array<std::uint32_t, 16> output{};
     std::vector<std::uint32_t> normals;
@@ -129,16 +129,16 @@ bool CompanionPbrAndRenderToml()
                                           .has_orm = &has_orm,
                                           .companion_only = &companion_only},
                                          kOriginal, output);
-    const auto atmo = frontend::GetEffectiveRenderAtmosphere();
-    const auto spell = frontend::ResolveRenderSpellRule(0x16DU);
+    const auto atmo = platform::GetEffectiveRenderAtmosphere();
+    const auto spell = platform::ResolveRenderSpellRule(0x16DU);
     const auto mat =
-        frontend::ResolveRenderMaterialForClass(frontend::MaterialSurfaceClass::Ground);
+        platform::ResolveRenderMaterialForClass(platform::MaterialSurfaceClass::Ground);
     const bool ok =
         found && companion_only && authored && has_normal && has_orm && normals.size() == 16U &&
         orm.size() == 16U && (normals.front() & 0x00FFFFFFU) == 0x00FF8080U &&
         atmo.fog_density.has_value() && *atmo.fog_density > 0.2F && spell.has_value() &&
         spell->suppress.has_value() && !*spell->suppress && mat.active && mat.roughness < 0.5F;
-    frontend::SetPackRenderOverrides({});
+    platform::SetPackRenderOverrides({});
     return ok;
 }
 #endif
@@ -148,27 +148,27 @@ bool Profiles()
     const auto options = Parse(
         {"game", "--config", "pack:profile.toml", "--pack", "base.pk4", "--pack=override.pk4"});
     if (!options.parse_error.empty() || !options.pack_files ||
-        !engine::ResolveConfigPath(options, "user", "settings").empty())
+        !runtime::ResolveConfigPath(options, "user", "settings").empty())
     {
         return false;
     }
     constexpr unsigned kOverrideWidth = 800;
-    const auto settings = engine::ReadLaunchSettings(options, {});
+    const auto settings = runtime::ReadLaunchSettings(options, {});
     if (settings.window_width != kOverrideWidth || !settings.disc.empty() ||
-        settings.memcard_slot1 != engine::Settings{}.memcard_slot1)
+        settings.memcard_slot1 != runtime::Settings{}.memcard_slot1)
     {
         return false;
     }
     std::array<std::byte, 2> bytes{};
     constexpr std::byte kLast{0xff};
-    const engine::PackSet& files = *options.pack_files;
+    const runtime::PackSet& files = *options.pack_files;
     const auto read = files.Read("DATA\\FILE.EMI;1", 1, bytes);
     return read && *read == bytes.size() && bytes.front() == std::byte{1} && bytes.back() == kLast;
 }
 
-machine::Game AssetGame()
+runtime::Game AssetGame()
 {
-    machine::Game game;
+    runtime::Game game;
     game.resolve_asset = [](std::string_view path, std::size_t entry, std::span<const std::uint8_t>,
                             std::uint32_t& offset, std::uint32_t& size)
     {
@@ -183,8 +183,8 @@ machine::Game AssetGame()
 bool VirtualReads()
 {
     auto game = AssetGame();
-    std::vector<engine::AssetReplacement> entries;
-    if (engine::ReadAssets("bad", entries) || !engine::ReadAssets("loose", entries) ||
+    std::vector<runtime::AssetReplacement> entries;
+    if (runtime::ReadAssets("bad", entries) || !runtime::ReadAssets("loose", entries) ||
         entries.size() != 1)
     {
         return false;
@@ -192,7 +192,7 @@ bool VirtualReads()
     auto disc = psx::OpenExtractedTree("disc", "BOOT");
     std::string hash;
     std::string error;
-    const auto mount = [&] { return engine::MountAssets(game, disc, entries, hash, error); };
+    const auto mount = [&] { return runtime::MountAssets(game, disc, entries, hash, error); };
     if (!disc)
     {
         return false;
@@ -226,7 +226,7 @@ bool VirtualReads()
     return !mount() && disc->ReadSector(file->lba + 1U, after.data()) && before == after;
 }
 
-bool CheckBatch(psx::IDiscSource& disc, std::span<const engine::AssetReplacement> entries)
+bool CheckBatch(psx::IDiscSource& disc, std::span<const runtime::AssetReplacement> entries)
 {
     const auto data = disc.ReadFile("BIN/BATCH");
     return data && std::ranges::all_of(
@@ -248,9 +248,9 @@ bool BatchAssets()
         size = 1;
         return true;
     };
-    std::vector<engine::AssetReplacement> entries;
+    std::vector<runtime::AssetReplacement> entries;
     constexpr std::size_t kBatchCount = 65;
-    if (!engine::ReadAssets("batch.pk4", entries) || entries.size() != kBatchCount)
+    if (!runtime::ReadAssets("batch.pk4", entries) || entries.size() != kBatchCount)
     {
         return false;
     }
@@ -260,7 +260,7 @@ bool BatchAssets()
         auto disc = psx::OpenExtractedTree("batch", "BOOT");
         std::string fingerprint;
         std::string error;
-        if (!engine::MountAssets(game, disc, entries, fingerprint, error) || fingerprint.empty() ||
+        if (!runtime::MountAssets(game, disc, entries, fingerprint, error) || fingerprint.empty() ||
             (pass != 0 && first != fingerprint))
         {
             return false;
@@ -279,8 +279,8 @@ bool Assets()
 {
     const auto options = Parse({"game", "--asset-pack", "assets.pk4"});
     auto disc = psx::OpenExtractedTree("disc", "BOOT");
-    std::vector<engine::AssetReplacement> entries;
-    if (!disc || !engine::ReadAssets(options.asset_pack, entries) || entries.size() != 1)
+    std::vector<runtime::AssetReplacement> entries;
+    if (!disc || !runtime::ReadAssets(options.asset_pack, entries) || entries.size() != 1)
     {
         return false;
     }
@@ -292,7 +292,7 @@ bool Assets()
     }
     std::string hash;
     std::string error;
-    const auto mount = [&] { return engine::MountAssets(game, disc, entries, hash, error); };
+    const auto mount = [&] { return runtime::MountAssets(game, disc, entries, hash, error); };
     entries.push_back(entries.front());
     if (mount() || !hash.empty() || original != disc->ReadFile("BIN/PAGE"))
     {
@@ -367,7 +367,7 @@ int main()
 #ifdef ENGINE_TEXTURE_PACK
     psx::SetPrimitiveOwner(nullptr,
                            {.sprite_key = [](const void*, bool*) -> std::uint64_t { return 1U; }});
-    const bool textures = MotionLayers() && TextureLayers() && CompanionPbrAndRenderToml();
+    const bool textures = MotionLayers() && TextureLayers() && CompanionPbrAndRenderTOML();
     psx::SetPrimitiveOwner(nullptr);
     if (!textures)
     {

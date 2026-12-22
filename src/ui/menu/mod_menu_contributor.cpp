@@ -21,8 +21,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::ui
+namespace ui
 {
+using namespace runtime;
+
 namespace
 {
 using modding::Manifest;
@@ -90,7 +92,7 @@ std::string ModKeywords(const OverlayState& ov, std::size_t index, const Manifes
 
 void SetModEnabled(OverlayState& ov, std::size_t index, bool enabled)
 {
-    if (!overlay_detail::CanManageMods(ov) || index >= ov.cfg.mod_count() ||
+    if (!ui::detail::CanManageMods(ov) || index >= ov.cfg.mod_count() ||
         ov.cfg.mod_enabled(index) == enabled)
     {
         return;
@@ -98,12 +100,11 @@ void SetModEnabled(OverlayState& ov, std::size_t index, bool enabled)
     const std::string name = ModName(ov, index);
     if (!ov.cfg.toggle_mod(index))
     {
-        overlay_detail::PushToast(
-            ov, std::format("Could not {} {}", enabled ? "enable" : "disable", name),
-            theme::kDanger);
+        ui::detail::PushToast(
+            ov, std::format("Could not {} {}", enabled ? "enable" : "disable", name), ui::kDanger);
         return;
     }
-    overlay_detail::ApplyOverlayRuntimeSettings(ov);
+    ui::detail::ApplyOverlayRuntimeSettings(ov);
 }
 
 Row ModSettingRow(OverlayState& ov, std::size_t index, std::size_t setting, const Setting& spec)
@@ -284,7 +285,7 @@ void AppendModListEntry(OverlayState& ov, PageBuilder& builder, std::size_t inde
 
 void AppendNativeModsPermissionRow(OverlayState& ov, PageBuilder& builder)
 {
-    if (ov.cfg.settings == nullptr || overlay_detail::AssistsLocked(ov))
+    if (ov.cfg.settings == nullptr || ui::detail::AssistsLocked(ov))
     {
         return;
     }
@@ -297,9 +298,9 @@ void AppendNativeModsPermissionRow(OverlayState& ov, PageBuilder& builder)
             [&ov, &st]
             {
                 st.allow_native_mods = true;
-                overlay_detail::SaveCurrentSettings(ov);
-                overlay_detail::PushToast(ov, "Native code mods allowed",
-                                          overlay_detail::ActiveTheme(ov).accent);
+                ui::detail::SaveCurrentSettings(ov);
+                ui::detail::PushToast(ov, "Native code mods allowed",
+                                      ui::detail::ActiveTheme(ov).accent);
             },
             [] { return std::string("Disabled"); },
             "Allow mods containing native code (.so/.dll) to run? Native code mods run with full "
@@ -315,9 +316,9 @@ void AppendNativeModsPermissionRow(OverlayState& ov, PageBuilder& builder)
         [&ov, &st]
         {
             st.allow_native_mods = false;
-            overlay_detail::SaveCurrentSettings(ov);
-            overlay_detail::PushToast(ov, "Native code mods disabled",
-                                      overlay_detail::ActiveTheme(ov).accent);
+            ui::detail::SaveCurrentSettings(ov);
+            ui::detail::PushToast(ov, "Native code mods disabled",
+                                  ui::detail::ActiveTheme(ov).accent);
         },
         [] { return std::string("Enabled"); }, {},
         "Disable loading of unsandboxed native code (.so/.dll) mod plugins.", "Caution");
@@ -358,7 +359,7 @@ bool AllowedPlacementPage(std::string_view page_id) noexcept
     return std::ranges::contains(kAllowed, page_id);
 }
 
-std::string_view PlacementPageId(std::string_view raw, const PageRegistry& registry)
+std::string_view PlacementPageID(std::string_view raw, const PageRegistry& registry)
 {
     if (raw.starts_with("tab:"))
     {
@@ -387,7 +388,7 @@ std::optional<std::string> ResolvePlacement(const PageRegistry& registry, std::s
     {
         return std::nullopt;
     }
-    const std::string_view page_id = PlacementPageId(raw, registry);
+    const std::string_view page_id = PlacementPageID(raw, registry);
     if (!AllowedPlacementPage(page_id) || registry.FindPage(page_id) == nullptr)
     {
         return std::nullopt;
@@ -578,7 +579,7 @@ void ContributeNativeSecurity(PageRegistry& registry, OverlayState& ov)
         [](const MenuContext& ctx)
         {
             return ctx.overlay != nullptr && ctx.overlay->cfg.settings != nullptr &&
-                   !overlay_detail::AssistsLocked(*ctx.overlay);
+                   !ui::detail::AssistsLocked(*ctx.overlay);
         },
         [&ov](PageBuilder& builder, MenuContext&) { AppendNativeModsPermissionRow(ov, builder); }));
 }
@@ -593,7 +594,7 @@ void ModMenuContributor::Contribute(MenuContext& context, PageRegistry& registry
         return;
     }
     OverlayState& ov = *m_overlay;
-    if (!overlay_detail::CanManageMods(ov))
+    if (!ui::detail::CanManageMods(ov))
     {
         return;
     }

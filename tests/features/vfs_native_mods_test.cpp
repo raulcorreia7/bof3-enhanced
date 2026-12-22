@@ -229,7 +229,7 @@ private:
     std::array<std::uint8_t, psx::kRawSectorSize> m_sector{};
 };
 
-void CheckLooseAndPk4Reads(engine::AssetSource& vfs)
+void CheckLooseAndPk4Reads(runtime::AssetSource& vfs)
 {
     const auto cfg = vfs.ReadAll("data/config.txt");
     CHECK(cfg.has_value());
@@ -280,7 +280,7 @@ void TestAssetSourceLooseAndPk4Overrides()
     }};
     WriteStoredPk4(langs_dir / "languages.pk4", lang_files);
 
-    engine::AssetSource vfs(engine::AssetLimits{.max_file_size = 1024U, .max_mounts = 32U});
+    runtime::AssetSource vfs(runtime::AssetLimits{.max_file_size = 1024U, .max_mounts = 32U});
     CHECK(vfs.MountModsDirectory(mods_dir) == 3U);
     CHECK(vfs.MountLanguages(langs_dir));
     CheckLooseAndPk4Reads(vfs);
@@ -312,7 +312,7 @@ void TestDisabledModsNotMountedByEnabledPacks()
     // Loose override file sitting in mods/ must NOT leak when mounting only enabled packs.
     WriteText(mods_dir / "emi/bin/area001.emi/0", "loose-disabled-override");
 
-    engine::AssetSource vfs;
+    runtime::AssetSource vfs;
     const std::array<fs::path, 1> enabled_list = {enabled_pk4};
     CHECK(vfs.MountEnabledPacks(enabled_list) == 1U);
 
@@ -335,24 +335,24 @@ void TestDisabledModsNotMountedByEnabledPacks()
 
 void TestAssetSourcePathTraversalRejection()
 {
-    CHECK(!engine::AssetSource::NormalizePath("").has_value());
-    CHECK(!engine::AssetSource::NormalizePath("/etc/passwd").has_value());
-    CHECK(!engine::AssetSource::NormalizePath("\\windows\\system32").has_value());
-    CHECK(!engine::AssetSource::NormalizePath("../secret.txt").has_value());
-    CHECK(!engine::AssetSource::NormalizePath("mods/../../secret.txt").has_value());
-    CHECK(!engine::AssetSource::NormalizePath("mods/./file.txt").has_value());
-    CHECK(!engine::AssetSource::NormalizePath("C:file.txt").has_value());
-    CHECK(!engine::AssetSource::NormalizePath("a/b/").has_value());
-    CHECK(engine::AssetSource::NormalizePath("BIN\\AREA001.EMI;1") == "BIN/AREA001.EMI");
-    CHECK(engine::AssetSource::EmiOverridePath("BIN/AREA001.EMI", 3U) == "emi/bin/area001.emi/3");
-    CHECK(!engine::AssetSource::EmiOverridePath("../AREA001.EMI", 0U).has_value());
+    CHECK(!runtime::AssetSource::NormalizePath("").has_value());
+    CHECK(!runtime::AssetSource::NormalizePath("/etc/passwd").has_value());
+    CHECK(!runtime::AssetSource::NormalizePath("\\windows\\system32").has_value());
+    CHECK(!runtime::AssetSource::NormalizePath("../secret.txt").has_value());
+    CHECK(!runtime::AssetSource::NormalizePath("mods/../../secret.txt").has_value());
+    CHECK(!runtime::AssetSource::NormalizePath("mods/./file.txt").has_value());
+    CHECK(!runtime::AssetSource::NormalizePath("C:file.txt").has_value());
+    CHECK(!runtime::AssetSource::NormalizePath("a/b/").has_value());
+    CHECK(runtime::AssetSource::NormalizePath("BIN\\AREA001.EMI;1") == "BIN/AREA001.EMI");
+    CHECK(runtime::AssetSource::EmiOverridePath("BIN/AREA001.EMI", 3U) == "emi/bin/area001.emi/3");
+    CHECK(!runtime::AssetSource::EmiOverridePath("../AREA001.EMI", 0U).has_value());
 
     const TempDir tmp("traversal");
     WriteText(tmp.path / "secret.txt", "top-secret");
     const fs::path mods_dir = tmp.path / "mods";
     WriteText(mods_dir / "ok.txt", "allowed");
 
-    engine::AssetSource vfs;
+    runtime::AssetSource vfs;
     CHECK(vfs.Mount(mods_dir));
     CHECK(vfs.Exists("ok.txt"));
     CHECK(!vfs.Exists("../secret.txt"));
@@ -379,9 +379,9 @@ void TestSharedXaAndEmiMount()
     };
     const auto path = temp.path / "media.pk4";
     WriteStoredPk4(path, files);
-    auto vfs = std::make_shared<engine::AssetSource>();
+    auto vfs = std::make_shared<runtime::AssetSource>();
     CHECK(vfs->Mount(path));
-    machine::Game game{};
+    runtime::Game game{};
     constexpr std::array kCatalog{
         psx::DiscCatalogEntry{"LOGO/MOVIE.STR", 13U, psx::kXaSectorSize * 2U, "", true},
     };
@@ -393,7 +393,7 @@ void TestSharedXaAndEmiMount()
         size = psx::kSectorSize;
         return true;
     };
-    auto disc = engine::WrapDiscWithEmiOverrides(std::move(raw), game, vfs, false);
+    auto disc = runtime::WrapDiscWithEmiOverrides(std::move(raw), game, vfs, false);
     CHECK(AsString(disc->XaPcm(14U, sector)) == audio);
     CHECK(disc->XaPcm(13U, sector).empty());
     sector.back() ^= 1U;
@@ -407,8 +407,8 @@ void TestSharedXaAndEmiMount()
 
 void TestVanillaDiscDeterminismBypass()
 {
-    auto vfs = std::make_shared<engine::AssetSource>();
-    machine::Game game{};
+    auto vfs = std::make_shared<runtime::AssetSource>();
+    runtime::Game game{};
     game.resolve_asset = [](std::string_view, std::size_t, std::span<const std::uint8_t>,
                             std::uint32_t& offset, std::uint32_t& size) -> bool
     {
@@ -421,7 +421,7 @@ void TestVanillaDiscDeterminismBypass()
     const psx::IDiscSource* raw_ptr = raw_disc.get();
 
     // --vanilla MUST return the exact underlying DiscSource untouched.
-    auto vanilla_disc = engine::WrapDiscWithEmiOverrides(std::move(raw_disc), game, vfs, true);
+    auto vanilla_disc = runtime::WrapDiscWithEmiOverrides(std::move(raw_disc), game, vfs, true);
     CHECK(vanilla_disc.get() == raw_ptr);
 
     std::array<std::uint8_t, psx::kRawSectorSize> sector{};
@@ -433,7 +433,7 @@ void TestVanillaDiscDeterminismBypass()
 void TestImageDecodeSeam()
 {
     // Minimal valid 1x1 red RGBA PNG (69 bytes).
-    static constexpr std::array<std::uint8_t, 69> kRed1x1Png = {
+    static constexpr std::array<std::uint8_t, 69> kRed1x1PNG = {
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
         0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
         0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78,
@@ -441,11 +441,12 @@ void TestImageDecodeSeam()
         0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60,
     };
     // Note: fix last byte of IEND CRC (0x82) using a full 70-byte valid PNG.
-    std::vector<std::uint8_t> png(kRed1x1Png.begin(), kRed1x1Png.end());
+    std::vector<std::uint8_t> png(kRed1x1PNG.begin(), kRed1x1PNG.end());
     png.push_back(0x82U);
 
-    CHECK(engine::media::ActiveImageDecoderBackend() != engine::media::ImageDecoderBackend::None);
-    const auto decoded = engine::media::DecodeRgba(png);
+    CHECK(platform::media::ActiveImageDecoderBackend() !=
+          platform::media::ImageDecoderBackend::None);
+    const auto decoded = platform::media::DecodeRgba(png);
     CHECK(decoded.has_value());
     if (!decoded)
     {
@@ -462,8 +463,8 @@ void TestImageDecodeSeam()
 
     // Reject corrupt payload and oversized limits.
     const std::array<std::uint8_t, 8> garbage = {1, 2, 3, 4, 5, 6, 7, 8};
-    CHECK(!engine::media::DecodeRgba(garbage).has_value());
-    CHECK(!engine::media::DecodeRgba(png, {.max_width = 0, .max_height = 0, .max_pixels = 0})
+    CHECK(!platform::media::DecodeRgba(garbage).has_value());
+    CHECK(!platform::media::DecodeRgba(png, {.max_width = 0, .max_height = 0, .max_pixels = 0})
                .has_value());
 }
 
@@ -474,8 +475,8 @@ void TestGameModuleCliValidation()
         const_cast<char*>("--game-module"),
         const_cast<char*>("/tmp/custom_game.so"),
     };
-    const engine::Options ok_opts =
-        engine::ParseOptions(static_cast<int>(valid_argv.size()), valid_argv.data());
+    const runtime::Options ok_opts =
+        runtime::ParseOptions(static_cast<int>(valid_argv.size()), valid_argv.data());
     CHECK(ok_opts.parse_error.empty());
     CHECK(ok_opts.game_module == "/tmp/custom_game.so");
 
@@ -483,37 +484,37 @@ void TestGameModuleCliValidation()
         const_cast<char*>("bof3-enhanced"),
         const_cast<char*>("--game-module="),
     };
-    const engine::Options bad_opts =
-        engine::ParseOptions(static_cast<int>(empty_argv.size()), empty_argv.data());
+    const runtime::Options bad_opts =
+        runtime::ParseOptions(static_cast<int>(empty_argv.size()), empty_argv.data());
     CHECK(!bad_opts.parse_error.empty());
 
     // CLI override takes precedence over default game.so resolution.
     const fs::path resolved =
-        machine::LoadedGameModule::ResolvePath("/opt/bof3/bof3-enhanced", "/tmp/custom_game.so");
+        runtime::LoadedGameModule::ResolvePath("/opt/bof3/bof3-enhanced", "/tmp/custom_game.so");
     CHECK(resolved == "/tmp/custom_game.so");
 }
 
 bool s_mock_open_called = false;
 bool s_mock_shutdown_called = false;
 
-bool MockNativeModInit(const engine::NativeModHost* host, engine::NativeModDescriptor* out)
+bool MockNativeModInit(const runtime::NativeModHost* host, runtime::NativeModDescriptor* out)
 {
-    if (host == nullptr || out == nullptr || host->magic != engine::kNativeModMagic ||
-        host->abi_version != engine::kNativeModAbiVersion)
+    if (host == nullptr || out == nullptr || host->magic != runtime::kNativeModMagic ||
+        host->abi_version != runtime::kNativeModABIVersion)
     {
         return false;
     }
-    out->magic = engine::kNativeModMagic;
-    out->abi_version = engine::kNativeModAbiVersion;
-    out->struct_size = sizeof(engine::NativeModDescriptor);
+    out->magic = runtime::kNativeModMagic;
+    out->abi_version = runtime::kNativeModABIVersion;
+    out->struct_size = sizeof(runtime::NativeModDescriptor);
     out->plugin_name = "mock-native-plugin";
     out->plugin_version = "1.0.0";
     out->on_shutdown = []() noexcept { s_mock_shutdown_called = true; };
     return true;
 }
 
-bool MockNativeModInvalidDescriptorInit(const engine::NativeModHost* host,
-                                        engine::NativeModDescriptor* out)
+bool MockNativeModInvalidDescriptorInit(const runtime::NativeModHost* host,
+                                        runtime::NativeModDescriptor* out)
 {
     if (host == nullptr || out == nullptr)
     {
@@ -527,7 +528,7 @@ bool MockNativeModInvalidDescriptorInit(const engine::NativeModHost* host,
 void TestNativeModInvalidDescriptorRunsShutdown(const fs::path& mod_root,
                                                 const modding::NativePluginSpec& spec)
 {
-    const machine::SharedLibraryOps mock_ops{
+    const runtime::SharedLibraryOps mock_ops{
         .open = [](const fs::path&, std::string&) -> void*
         {
             s_mock_open_called = true;
@@ -535,9 +536,9 @@ void TestNativeModInvalidDescriptorRunsShutdown(const fs::path& mod_root,
             return &s_token;
         },
         .find_function = [](void*, const char*,
-                            std::string&) -> machine::SharedLibraryOps::FunctionPtr
+                            std::string&) -> runtime::SharedLibraryOps::FunctionPtr
         {
-            return reinterpret_cast<machine::SharedLibraryOps::FunctionPtr>(
+            return reinterpret_cast<runtime::SharedLibraryOps::FunctionPtr>(
                 &MockNativeModInvalidDescriptorInit);
         },
         .close = [](void*) noexcept {},
@@ -545,7 +546,7 @@ void TestNativeModInvalidDescriptorRunsShutdown(const fs::path& mod_root,
     s_mock_open_called = false;
     s_mock_shutdown_called = false;
     std::string error;
-    const auto loaded = engine::LoadedNativeMod::Load(
+    const auto loaded = runtime::LoadedNativeMod::Load(
         mod_root, "custom-hook", spec,
         {.allow_native_mods = true, .vanilla = false, .from_untrusted_pack = false}, mock_ops,
         error);
@@ -556,12 +557,12 @@ void TestNativeModInvalidDescriptorRunsShutdown(const fs::path& mod_root,
 }
 
 void TestNativeModTrustGatePolicies(const fs::path& mod_root, const modding::NativePluginSpec& spec,
-                                    const machine::SharedLibraryOps& mock_ops)
+                                    const runtime::SharedLibraryOps& mock_ops)
 {
     // 1. Default policy (no --allow-native-mods): STRICTLY REFUSED, ops.open NEVER called.
     s_mock_open_called = false;
     std::string error;
-    const auto blocked_default = engine::LoadedNativeMod::Load(
+    const auto blocked_default = runtime::LoadedNativeMod::Load(
         mod_root, "custom-hook", spec,
         {.allow_native_mods = false, .vanilla = false, .from_untrusted_pack = false}, mock_ops,
         error);
@@ -571,7 +572,7 @@ void TestNativeModTrustGatePolicies(const fs::path& mod_root, const modding::Nat
 
     // 2. Untrusted Mod Store .pk4 pack: STRICTLY REFUSED even if --allow-native-mods is passed.
     s_mock_open_called = false;
-    const auto blocked_pk4 = engine::LoadedNativeMod::Load(
+    const auto blocked_pk4 = runtime::LoadedNativeMod::Load(
         mod_root, "custom-hook", spec,
         {.allow_native_mods = true, .vanilla = false, .from_untrusted_pack = true}, mock_ops,
         error);
@@ -580,7 +581,7 @@ void TestNativeModTrustGatePolicies(const fs::path& mod_root, const modding::Nat
 
     // 3. --vanilla mode: STRICTLY REFUSED even if --allow-native-mods is passed.
     s_mock_open_called = false;
-    const auto blocked_vanilla = engine::LoadedNativeMod::Load(
+    const auto blocked_vanilla = runtime::LoadedNativeMod::Load(
         mod_root, "custom-hook", spec,
         {.allow_native_mods = true, .vanilla = true, .from_untrusted_pack = false}, mock_ops,
         error);
@@ -589,13 +590,13 @@ void TestNativeModTrustGatePolicies(const fs::path& mod_root, const modding::Nat
 }
 
 void TestNativeModLoadSuccessAndCli(const fs::path& mod_root, const modding::NativePluginSpec& spec,
-                                    const machine::SharedLibraryOps& mock_ops)
+                                    const runtime::SharedLibraryOps& mock_ops)
 {
     s_mock_open_called = false;
     s_mock_shutdown_called = false;
     std::string error;
     {
-        const auto loaded = engine::LoadedNativeMod::Load(
+        const auto loaded = runtime::LoadedNativeMod::Load(
             mod_root, "custom-hook", spec,
             {.allow_native_mods = true, .vanilla = false, .from_untrusted_pack = false}, mock_ops,
             error);
@@ -614,8 +615,8 @@ void TestNativeModLoadSuccessAndCli(const fs::path& mod_root, const modding::Nat
         const_cast<char*>("bof3-enhanced"),
         const_cast<char*>("--allow-native-mods"),
     };
-    const engine::Options opts =
-        engine::ParseOptions(static_cast<int>(opt_argv.size()), opt_argv.data());
+    const runtime::Options opts =
+        runtime::ParseOptions(static_cast<int>(opt_argv.size()), opt_argv.data());
     CHECK(opts.parse_error.empty());
     CHECK(opts.allow_native_mods);
 }
@@ -670,7 +671,7 @@ void TestAllowNativeModsTrustGate()
     const fs::path mod_root = tmp.path / "custom-hook";
     WriteText(mod_root / "native/hook.so", "fake-elf-binary");
 
-    const machine::SharedLibraryOps mock_ops{
+    const runtime::SharedLibraryOps mock_ops{
         .open = [](const fs::path&, std::string&) -> void*
         {
             s_mock_open_called = true;
@@ -678,8 +679,8 @@ void TestAllowNativeModsTrustGate()
             return &s_token;
         },
         .find_function = [](void*, const char*,
-                            std::string&) -> machine::SharedLibraryOps::FunctionPtr
-        { return reinterpret_cast<machine::SharedLibraryOps::FunctionPtr>(&MockNativeModInit); },
+                            std::string&) -> runtime::SharedLibraryOps::FunctionPtr
+        { return reinterpret_cast<runtime::SharedLibraryOps::FunctionPtr>(&MockNativeModInit); },
         .close = [](void*) noexcept {},
     };
 
@@ -689,12 +690,12 @@ void TestAllowNativeModsTrustGate()
 }
 
 #ifdef ENHANCED_PK4
-void VerifyPk4NativeExtractAndLoad(const engine::NativeExtractRequest& req,
+void VerifyPk4NativeExtractAndLoad(const runtime::NativeExtractRequest& req,
                                    const modding::NativePluginSpec& native_spec,
-                                   const engine::NativeModPolicy& ok_policy, std::string_view sha)
+                                   const runtime::NativeModPolicy& ok_policy, std::string_view sha)
 {
     std::string error;
-    const auto extracted = engine::ExtractNativeModFromPk4(req, ok_policy, error);
+    const auto extracted = runtime::ExtractNativeModFromPk4(req, ok_policy, error);
     CHECK(extracted.has_value());
     if (!extracted)
     {
@@ -712,34 +713,34 @@ void VerifyPk4NativeExtractAndLoad(const engine::NativeExtractRequest& req,
     CHECK_FALSE(static_cast<bool>(ec));
     CHECK((perms & fs::perms::owner_all) == fs::perms::owner_all);
   #endif
-    const auto cached = engine::ExtractNativeModFromPk4(req, ok_policy, error);
+    const auto cached = runtime::ExtractNativeModFromPk4(req, ok_policy, error);
     CHECK(cached.has_value());
     if (cached)
     {
         CHECK(*cached == path);
     }
 
-    const machine::SharedLibraryOps mock_ops{
+    const runtime::SharedLibraryOps mock_ops{
         .open = [](const fs::path&, std::string&) -> void*
         {
             static int s_tok = 9;
             return &s_tok;
         },
         .find_function = [](void*, const char*,
-                            std::string&) -> machine::SharedLibraryOps::FunctionPtr
-        { return reinterpret_cast<machine::SharedLibraryOps::FunctionPtr>(&MockNativeModInit); },
+                            std::string&) -> runtime::SharedLibraryOps::FunctionPtr
+        { return reinterpret_cast<runtime::SharedLibraryOps::FunctionPtr>(&MockNativeModInit); },
         .close = [](void*) noexcept {},
     };
-    const auto loaded = engine::LoadedNativeMod::LoadFromPk4(
+    const auto loaded = runtime::LoadedNativeMod::LoadFromPk4(
         req.archive_path, req.cache_root, "pk4-hook", native_spec, ok_policy, mock_ops, error);
     CHECK(loaded.has_value());
 }
 #endif
 
-void CheckPk4NativePolicyRejections(const engine::NativeExtractRequest& req)
+void CheckPk4NativePolicyRejections(const runtime::NativeExtractRequest& req)
 {
     std::string error;
-    const std::array<engine::NativeModPolicy, 4> blocked{{
+    const std::array<runtime::NativeModPolicy, 4> blocked{{
         {.allow_native_mods = false, .vanilla = false, .hardcore = false},
         {.allow_native_mods = true, .vanilla = true, .hardcore = false},
         {.allow_native_mods = true, .vanilla = false, .hardcore = true},
@@ -750,20 +751,20 @@ void CheckPk4NativePolicyRejections(const engine::NativeExtractRequest& req)
     }};
     for (const auto& policy : blocked)
     {
-        CHECK(!engine::ExtractNativeModFromPk4(req, policy, error).has_value());
+        CHECK(!runtime::ExtractNativeModFromPk4(req, policy, error).has_value());
     }
 }
 
 void TestPk4NativeExtractionAndHardcoreGate()
 {
     const TempDir tmp("pk4-native");
-    const std::string entry = engine::DefaultPk4NativeEntryPath();
+    const std::string entry = runtime::DefaultPk4NativeEntryPath();
     const std::string_view payload = "fake-native-pk4-binary-payload";
-    const std::string sha = engine::ComputeTogglesDigest(payload);
+    const std::string sha = runtime::ComputeTogglesDigest(payload);
     const std::string manifest =
         std::string("api_version = 1\nid = \"pk4-hook\"\nname = \"PK4 Hook\"\n[native]\n"
                     "entry = \"EngineNativeModInit\"\n[native.platforms]\n\"") +
-        std::string(engine::CurrentNativePlatform()) + "\" = \"" + sha + "\"\n";
+        std::string(runtime::CurrentNativePlatform()) + "\" = \"" + sha + "\"\n";
     const auto parsed_spec = ParseNativeSpec(manifest);
     CHECK(parsed_spec.has_value());
     if (!parsed_spec)
@@ -778,7 +779,7 @@ void TestPk4NativeExtractionAndHardcoreGate()
         {entry, payload},
     }};
     WriteStoredPk4(pk4, files);
-    const engine::NativeExtractRequest req{
+    const runtime::NativeExtractRequest req{
         .archive_path = pk4,
         .cache_root = tmp.path / "cache",
         .mod_id = "pk4-hook",
@@ -786,14 +787,14 @@ void TestPk4NativeExtractionAndHardcoreGate()
         .expected_sha256 = sha,
     };
     CheckPk4NativePolicyRejections(req);
-    engine::NativeExtractRequest bad_sha = req;
+    runtime::NativeExtractRequest bad_sha = req;
     bad_sha.expected_sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
-    const engine::NativeModPolicy ok_policy{.allow_native_mods = true,
-                                            .vanilla = false,
-                                            .from_untrusted_pack = false,
-                                            .hardcore = false};
+    const runtime::NativeModPolicy ok_policy{.allow_native_mods = true,
+                                             .vanilla = false,
+                                             .from_untrusted_pack = false,
+                                             .hardcore = false};
     std::string error;
-    CHECK(!engine::ExtractNativeModFromPk4(bad_sha, ok_policy, error).has_value());
+    CHECK(!runtime::ExtractNativeModFromPk4(bad_sha, ok_policy, error).has_value());
 #ifdef ENHANCED_PK4
     VerifyPk4NativeExtractAndLoad(req, native_spec, ok_policy, sha);
 #else

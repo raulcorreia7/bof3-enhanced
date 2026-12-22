@@ -20,7 +20,7 @@
 #include <system_error>
 #include <thread>
 
-namespace launcher
+namespace runtime
 {
 namespace
 {
@@ -40,20 +40,20 @@ int LaunchGame(const Invocation& invocation)
     return 0;
 }
 
-const char* UpdateStatusText(const engine::UpdateCheck& check)
+const char* UpdateStatusText(const runtime::UpdateCheck& check)
 {
     if (check.update_available)
     {
         return "update available";
     }
-    if (engine::CompareVersions(check.latest_version, check.current_version) < 0)
+    if (runtime::CompareVersions(check.latest_version, check.current_version) < 0)
     {
         return "ahead of latest release";
     }
     return "up to date";
 }
 
-int PrintUpdateStatus(std::string_view command, const engine::UpdateCheck& check)
+int PrintUpdateStatus(std::string_view command, const runtime::UpdateCheck& check)
 {
     std::printf("%.*s %s (latest %s): %s\n", static_cast<int>(command.size()), command.data(),
                 check.current_version.c_str(), check.latest_version.c_str(),
@@ -66,16 +66,16 @@ int PrintUpdateStatus(std::string_view command, const engine::UpdateCheck& check
 }
 
 int RunUpdateDownload(const Invocation& invocation, std::string_view command,
-                      const engine::UpdateCheck& check, const engine::UpdateFetchFn& fetch)
+                      const runtime::UpdateCheck& check, const runtime::UpdateFetchFn& fetch)
 {
     std::error_code ec;
     const std::filesystem::path out =
         invocation.out_dir.empty() ? std::filesystem::current_path(ec) : invocation.out_dir;
-    const engine::UpdateDownload download =
-        engine::DownloadUpdateWithFetcher(check, out, true, fetch);
+    const runtime::UpdateDownload download =
+        runtime::DownloadUpdateWithFetcher(check, out, true, fetch);
     if (!download.ok)
     {
-        if (engine::CompareVersions(check.latest_version, check.current_version) < 0)
+        if (runtime::CompareVersions(check.latest_version, check.current_version) < 0)
         {
             std::printf("%.*s: %s\n", static_cast<int>(command.size()), command.data(),
                         download.message.c_str());
@@ -93,18 +93,18 @@ int RunUpdateDownload(const Invocation& invocation, std::string_view command,
 
 int RunUpdateCli(const Invocation& invocation, std::string_view command)
 {
-    const engine::UpdateSourceConfig config = invocation.settings.SourceConfig();
-    engine::ResolvedUpdateSource resolved;
+    const runtime::UpdateSourceConfig config = invocation.settings.SourceConfig();
+    runtime::ResolvedUpdateSource resolved;
     std::string error;
-    if (!engine::ResolveUpdateSource(config, resolved, error))
+    if (!runtime::ResolveUpdateSource(config, resolved, error))
     {
         std::fprintf(stderr, "%.*s: update source is invalid: %s\n",
                      static_cast<int>(command.size()), command.data(), error.c_str());
         return 1;
     }
-    const engine::UpdateFetchFn fetch = engine::MakeUpdateFetcher(resolved.custom);
-    const engine::UpdateCheck check =
-        engine::CheckForUpdateWithSourceAndFetcher(config, fetch, engine::GetBuildInfo().version);
+    const runtime::UpdateFetchFn fetch = runtime::MakeUpdateFetcher(resolved.custom);
+    const runtime::UpdateCheck check =
+        runtime::CheckForUpdateWithSourceAndFetcher(config, fetch, runtime::GetBuildInfo().version);
     if (!check.ok)
     {
         std::fprintf(stderr, "%.*s: update check failed: %s\n", static_cast<int>(command.size()),
@@ -424,7 +424,7 @@ private:
     const Invocation& m_invocation;
     UpdateSession m_session;
     const Strings m_strings;
-    const theme::UITheme m_ui_theme = theme::MakeNeutralTheme();
+    const ui::UITheme m_ui_theme = ui::MakeNeutralTheme();
     Window m_window;
     bool m_window_open = false;
     bool m_window_attempted = false;
@@ -470,5 +470,5 @@ int Main(int argc, char** argv)
 
 int main(int argc, char** argv)
 {
-    return launcher::Main(argc, argv);
+    return runtime::Main(argc, argv);
 }

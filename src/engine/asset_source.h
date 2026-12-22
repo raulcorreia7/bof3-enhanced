@@ -15,12 +15,12 @@ namespace psx
 class IDiscSource;
 }
 
-namespace machine
+namespace runtime
 {
 struct Game;
 }
 
-namespace engine
+namespace runtime
 {
 
 class BoundedByteLruCache;
@@ -182,7 +182,7 @@ private:
 // In --vanilla mode, returns the original disc source untouched so raw 2352-byte XA/STR
 // sectors remain bit-exact.
 [[nodiscard]] std::unique_ptr<psx::IDiscSource>
-WrapDiscWithEmiOverrides(std::unique_ptr<psx::IDiscSource> disc, const machine::Game& game,
+WrapDiscWithEmiOverrides(std::unique_ptr<psx::IDiscSource> disc, const runtime::Game& game,
                          std::shared_ptr<const AssetSource> vfs, bool vanilla);
 
 } // namespace engine

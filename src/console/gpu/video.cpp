@@ -8,7 +8,7 @@
 
 namespace psx
 {
-void GpuRegisters::SetDisplayMode(const VideoDisplayMode& mode) noexcept
+void GPURegisters::SetDisplayMode(const VideoDisplayMode& mode) noexcept
 {
     constexpr std::array kWidths{kDefaultWidth, kRetailViewportWidth, 512, 640};
     constexpr unsigned kWidthMask = 3U;
@@ -20,13 +20,13 @@ void GpuRegisters::SetDisplayMode(const VideoDisplayMode& mode) noexcept
     display_rgb24 = mode.rgb24 != 0U;
 }
 
-void GpuRegisters::SetHorizontalRange(unsigned int start, unsigned int end) noexcept
+void GPURegisters::SetHorizontalRange(unsigned int start, unsigned int end) noexcept
 {
     constexpr int kHorizRangeDivisor = 10;
     disp_horiz = static_cast<int>(end - start) / kHorizRangeDivisor;
 }
 
-void GpuRegisters::SetTexpageMode(const VideoTexpageMode& mode) noexcept
+void GPURegisters::SetTexpageMode(const VideoTexpageMode& mode) noexcept
 {
     constexpr unsigned kTexYShift = 4U;
     constexpr unsigned kSemiShift = 5U;
@@ -41,7 +41,7 @@ void GpuRegisters::SetTexpageMode(const VideoTexpageMode& mode) noexcept
     tex_flip_y = mode.tex_flip_y != 0U;
 }
 
-void GpuRegisters::SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
+void GPURegisters::SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
                                     unsigned int off_y) noexcept
 {
     constexpr unsigned kByteShift = 8U;

@@ -15,13 +15,13 @@
 #include <string_view>
 #include <vector>
 
-namespace machine
+namespace runtime
 {
 class Machine;
 class OverlayRegistry;
 }
 
-namespace engine
+namespace runtime
 {
 
 struct Settings;
@@ -354,7 +354,7 @@ public:
 private:
     ApplyFn m_apply = nullptr;
     int m_scale = 0;
-    int m_algo = static_cast<int>(frontend::TextureScaleAlgo::Mmpx);
+    int m_algo = static_cast<int>(platform::TextureScaleAlgo::Mmpx);
 };
 
 class CAudioFiltersFeature final : public IFeature
@@ -505,7 +505,7 @@ public:
 
     void OnSettings(const Settings& settings) override;
 
-    void OnImagesChanged(const machine::OverlayRegistry& registry);
+    void OnImagesChanged(const runtime::OverlayRegistry& registry);
 
     [[nodiscard]] bool IsBattleActive() const noexcept { return IsEnabled() && m_in_battle; }
 
@@ -525,7 +525,7 @@ class CLogoSkipFeature final : public CFlagFeature
 public:
     [[nodiscard]] std::string_view Name() const noexcept override { return "skip_logo"; }
 
-    void BindMachine(machine::Machine* machine) noexcept;
+    void BindMachine(runtime::Machine* machine) noexcept;
 
     void Enable() override;
 
@@ -534,7 +534,7 @@ public:
     void OnSettings(const Settings& settings) override;
 
 private:
-    machine::Machine* m_machine = nullptr;
+    runtime::Machine* m_machine = nullptr;
 };
 
 class CAutoSaveAreaFeature final : public CFlagFeature
@@ -552,7 +552,7 @@ public:
 
     [[nodiscard]] std::size_t HeapBytes() const noexcept override;
 
-    void OnImagesChanged(const machine::OverlayRegistry& registry);
+    void OnImagesChanged(const runtime::OverlayRegistry& registry);
 
     [[nodiscard]] const std::filesystem::path& SavePath() const noexcept { return m_save_path; }
 
@@ -575,7 +575,7 @@ class CFeedbackFeature final : public IFeature
 {
 public:
     using SetEnabledFn = void (*)(std::uint32_t category_mask);
-    using PollFn = bool (*)(machine::FeedbackEvent& out);
+    using PollFn = bool (*)(runtime::FeedbackEvent& out);
     using ResetFn = void (*)();
     using IsFocusedFn = bool (*)();
 
@@ -598,7 +598,7 @@ public:
 
     void StepPaused(std::uint64_t now_ms) noexcept;
     bool Preview(std::uint64_t now_ms) noexcept;
-    bool TriggerEvent(const machine::FeedbackEvent& event) noexcept;
+    bool TriggerEvent(const runtime::FeedbackEvent& event) noexcept;
     bool TriggerModRumble(std::uint16_t low, std::uint16_t high, std::uint32_t ms,
                           std::uint64_t now_ms) noexcept;
     void StopAll() noexcept;

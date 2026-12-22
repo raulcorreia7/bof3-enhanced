@@ -14,12 +14,12 @@
 #include <string_view>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 class DiskWorker;
 }
 
-namespace engine::media
+namespace platform::media
 {
 
 struct TextureDecodeCacheConfig
@@ -100,7 +100,7 @@ public:
     [[nodiscard]] ImagePtr DecodeOrGet(std::string_view key, std::span<const std::uint8_t> encoded,
                                        const ImageDecodeLimits& limits = {});
 
-    bool RequestAsyncDecode(std::string key, EncodedLoaderFn loader, DiskWorker& worker,
+    bool RequestAsyncDecode(std::string key, EncodedLoaderFn loader, runtime::DiskWorker& worker,
                             ImageDecodeLimits limits = {});
 
     bool RequestAsyncDecode(std::string key, EncodedLoaderFn loader, core::TaskPool& pool,
@@ -124,7 +124,7 @@ private:
                                                            ImageDecodeLimits limits);
     void CompleteAsyncDecode(const std::string& key, std::optional<DecodedImage> decoded);
 
-    BoundedLruCache<DecodedImage, ImageSize> m_cache;
+    runtime::BoundedLruCache<DecodedImage, ImageSize> m_cache;
 };
 
 } // namespace engine::media

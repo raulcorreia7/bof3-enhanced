@@ -21,16 +21,16 @@
 
 namespace
 {
-using psx::GpuDecodePtr;
-using psx::GpuEncodePtr;
-using psx::GpuLoadTag;
-using psx::GpuPayloadWords;
-using psx::GpuSetAddr;
-using psx::GpuSetLen;
-using psx::kGpuLenShift;
-using psx::kGpuTermAddr;
-constexpr int kVramWidth = static_cast<int>(psx::kCanonicalVramWidth);
-constexpr int kVramHeight = static_cast<int>(psx::kCanonicalVramHeight);
+using psx::GPUDecodePtr;
+using psx::GPUEncodePtr;
+using psx::GPULoadTag;
+using psx::GPUPayloadWords;
+using psx::GPUSetAddr;
+using psx::GPUSetLen;
+using psx::kGPULenShift;
+using psx::kGPUTermAddr;
+constexpr int kVRAMWidth = static_cast<int>(psx::kCanonicalVRAMWidth);
+constexpr int kVRAMHeight = static_cast<int>(psx::kCanonicalVRAMHeight);
 
 constexpr std::uint32_t kMaxPackets = 1U << 20U;
 constexpr int kNtscDitherFieldLines = 256;
@@ -38,7 +38,7 @@ constexpr int kPalDitherFieldLines = 288;
 
 constexpr std::uint32_t kGp0ClearCache = 0x01000000U;
 constexpr std::uint32_t kGp0FillRect = 0x02000000U;
-constexpr std::uint32_t kGp0VramCopy = 0x80000000U;
+constexpr std::uint32_t kGp0VRAMCopy = 0x80000000U;
 constexpr std::uint32_t kGp0DrawMode = 0xE1000000U;
 constexpr std::uint32_t kGp0TexWindow = 0xE2000000U;
 constexpr std::uint32_t kGp0AreaTopLeft = 0xE3000000U;
@@ -51,7 +51,7 @@ constexpr std::uint8_t kOpClearCache = 0x01U;
 constexpr std::uint8_t kOpFillRect = 0x02U;
 constexpr std::uint8_t kOpPrimMin = 0x20U;
 constexpr std::uint8_t kOpPrimMax = 0x80U;
-constexpr std::uint8_t kOpVramCopy = 0x80U;
+constexpr std::uint8_t kOpVRAMCopy = 0x80U;
 constexpr std::uint8_t kOpDrawMode = 0xE1U;
 constexpr std::uint8_t kOpTexWindow = 0xE2U;
 constexpr std::uint8_t kOpAreaStart = 0xE3U;
@@ -115,14 +115,14 @@ constexpr int kResetModeAlt = 5;
 constexpr int kMaxDrawLoadWords = 12;
 constexpr int kDrawLoadHeaderWords = 4;
 constexpr std::uint32_t kGp0LoadImage = 0xA0000000U;
-constexpr std::uint32_t kGpuPrimSetupCycles = 40U;
-constexpr std::uint32_t kGpuPrimWordCycles = 16U;
-constexpr std::uint32_t kGpuNopCycles = 4U;
-constexpr std::uint32_t kGpuStateOpCycles = 8U;
+constexpr std::uint32_t kGPUPrimSetupCycles = 40U;
+constexpr std::uint32_t kGPUPrimWordCycles = 16U;
+constexpr std::uint32_t kGPUNopCycles = 4U;
+constexpr std::uint32_t kGPUStateOpCycles = 8U;
 constexpr std::uint8_t kOpSemiTransBit = 0x02U;
 constexpr std::uint32_t kFillRectWords = 3U;
-constexpr std::uint32_t kVramCopyWords = 4U;
-constexpr std::size_t kVramCopySizeWord = 3U;
+constexpr std::uint32_t kVRAMCopyWords = 4U;
+constexpr std::size_t kVRAMCopySizeWord = 3U;
 
 std::uint32_t RectPixels(int w, int h) noexcept
 {
@@ -163,19 +163,19 @@ int s_graph_debug = 0;
 DRAWENV s_draw_env{};
 DISPENV s_disp_env{};
 
-constexpr std::size_t kGpuGlobalsPadBytes = 3U;
+constexpr std::size_t kGPUGlobalsPadBytes = 3U;
 
-struct GpuGlobalsPod
+struct GPUGlobalsPod
 {
     DRAWENV draw_env{};
     DISPENV disp_env{};
     std::uint32_t draw_sync_cb_guest = 0U;
     std::int32_t graph_debug = 0;
     std::uint8_t gpu_busy = 0U;
-    std::array<std::uint8_t, kGpuGlobalsPadBytes> pad{};
+    std::array<std::uint8_t, kGPUGlobalsPadBytes> pad{};
 };
 
-static_assert(std::is_trivially_copyable_v<GpuGlobalsPod>);
+static_assert(std::is_trivially_copyable_v<GPUGlobalsPod>);
 
 std::uint32_t PackXY(int x, int y) noexcept
 {
@@ -219,20 +219,20 @@ void ClearLinearOrderingTable(std::uint8_t* base, std::size_t count, std::uint64
 {
     if (reverse)
     {
-        psx::GpuStoreTag(base, kGpuTermAddr);
+        psx::GPUStoreTag(base, kGPUTermAddr);
         for (std::size_t i = 1U; i < count; ++i)
         {
-            psx::GpuStoreTag(base + (i * sizeof(OT_TYPE)),
+            psx::GPUStoreTag(base + (i * sizeof(OT_TYPE)),
                              first + (static_cast<std::uint64_t>(i - 1U) * sizeof(OT_TYPE)));
         }
         return;
     }
     for (std::size_t i = 0U; i + 1U < count; ++i)
     {
-        psx::GpuStoreTag(base + (i * sizeof(OT_TYPE)),
+        psx::GPUStoreTag(base + (i * sizeof(OT_TYPE)),
                          first + (static_cast<std::uint64_t>(i + 1U) * sizeof(OT_TYPE)));
     }
-    psx::GpuStoreTag(base + ((count - 1U) * sizeof(OT_TYPE)), kGpuTermAddr);
+    psx::GPUStoreTag(base + ((count - 1U) * sizeof(OT_TYPE)), kGPUTermAddr);
 }
 
 void ClearGeneralOrderingTable(std::uint8_t* base, std::size_t count, bool reverse) noexcept
@@ -241,18 +241,18 @@ void ClearGeneralOrderingTable(std::uint8_t* base, std::size_t count, bool rever
     {
         for (std::size_t idx = count - 1U; idx > 0U; --idx)
         {
-            psx::GpuStoreTag(base + (idx * sizeof(OT_TYPE)),
-                             GpuEncodePtr(base + ((idx - 1U) * sizeof(OT_TYPE))));
+            psx::GPUStoreTag(base + (idx * sizeof(OT_TYPE)),
+                             GPUEncodePtr(base + ((idx - 1U) * sizeof(OT_TYPE))));
         }
-        psx::GpuStoreTag(base, kGpuTermAddr);
+        psx::GPUStoreTag(base, kGPUTermAddr);
         return;
     }
     for (std::size_t idx = 0U; idx + 1U < count; ++idx)
     {
-        psx::GpuStoreTag(base + (idx * sizeof(OT_TYPE)),
-                         GpuEncodePtr(base + ((idx + 1U) * sizeof(OT_TYPE))));
+        psx::GPUStoreTag(base + (idx * sizeof(OT_TYPE)),
+                         GPUEncodePtr(base + ((idx + 1U) * sizeof(OT_TYPE))));
     }
-    psx::GpuStoreTag(base + ((count - 1U) * sizeof(OT_TYPE)), kGpuTermAddr);
+    psx::GPUStoreTag(base + ((count - 1U) * sizeof(OT_TYPE)), kGPUTermAddr);
 }
 
 OT_TYPE* ClearOrderingTable(OT_TYPE* ot, int n, bool reverse) noexcept
@@ -263,9 +263,9 @@ OT_TYPE* ClearOrderingTable(OT_TYPE* ot, int n, bool reverse) noexcept
     }
     auto* base = reinterpret_cast<std::uint8_t*>(ot);
     const auto count = static_cast<std::size_t>(n);
-    const std::uint64_t first = GpuEncodePtr(base);
+    const std::uint64_t first = GPUEncodePtr(base);
     const std::uint64_t last =
-        count > 1U ? GpuEncodePtr(base + ((count - 1U) * sizeof(OT_TYPE))) : first;
+        count > 1U ? GPUEncodePtr(base + ((count - 1U) * sizeof(OT_TYPE))) : first;
     const bool linear =
         count == 1U || (last >= first &&
                         (last - first) == static_cast<std::uint64_t>(count - 1U) * sizeof(OT_TYPE));
@@ -340,7 +340,7 @@ psx::VideoTexpageMode DecodeTexpageMode(std::uint32_t op) noexcept
     constexpr unsigned kBppShift = 7U;
     constexpr unsigned kDitherShift = 9U;
     constexpr unsigned kDfeShift = 10U;
-    constexpr unsigned kExtraVramShift = 11U;
+    constexpr unsigned kExtraVRAMShift = 11U;
     constexpr unsigned kFlipXShift = 12U;
     constexpr unsigned kFlipYShift = 13U;
     constexpr std::uint32_t kMask4 = 0xFU;
@@ -352,7 +352,7 @@ psx::VideoTexpageMode DecodeTexpageMode(std::uint32_t op) noexcept
         .bpp = (op >> kBppShift) & kMask2,
         .dither = (op >> kDitherShift) & 1U,
         .dfe = (op >> kDfeShift) & 1U,
-        .tex_y_extra_vram = (op >> kExtraVramShift) & 1U,
+        .tex_y_extra_vram = (op >> kExtraVRAMShift) & 1U,
         .tex_flip_x = (op >> kFlipXShift) & 1U,
         .tex_flip_y = (op >> kFlipYShift) & 1U,
     };
@@ -399,13 +399,13 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
     {
         const int consumed = video.PushPrim(words, static_cast<int>(remaining));
         const std::uint32_t n = consumed > 0 ? static_cast<std::uint32_t>(consumed) : 1U;
-        psx::NoteGpuCycles((kGpuPrimSetupCycles + (n * kGpuPrimWordCycles)) *
+        psx::NoteGPUCycles((kGPUPrimSetupCycles + (n * kGPUPrimWordCycles)) *
                            ((code & kOpSemiTransBit) != 0U ? 2U : 1U));
         return n;
     }
     if (code == kOpNop || code == kOpClearCache)
     {
-        psx::NoteGpuCycles(kGpuNopCycles);
+        psx::NoteGPUCycles(kGPUNopCycles);
         return 1U;
     }
     if (code == kOpFillRect && remaining >= kFillRectWords)
@@ -415,25 +415,25 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
             static_cast<std::int16_t>((words[1] >> kCoordHighShift) & kHalfMask),
             static_cast<std::int16_t>(words[2] & kHalfMask),
             static_cast<std::int16_t>((words[2] >> kCoordHighShift) & kHalfMask)};
-        psx::NoteGpuCycles(RectPixels(rect.w, rect.h) / 2U);
+        psx::NoteGPUCycles(RectPixels(rect.w, rect.h) / 2U);
         video.ClearImage(rect, static_cast<std::uint8_t>(op & kByteMask),
                          static_cast<std::uint8_t>((op >> kColorGreenShift) & kByteMask),
                          static_cast<std::uint8_t>((op >> kColorBlueShift) & kByteMask));
         return kFillRectWords;
     }
-    if (code == kOpVramCopy && remaining >= kVramCopyWords)
+    if (code == kOpVRAMCopy && remaining >= kVRAMCopyWords)
     {
         const psx::VideoRect rect{
             static_cast<std::int16_t>(words[1] & kHalfMask),
             static_cast<std::int16_t>((words[1] >> kCoordHighShift) & kHalfMask),
-            static_cast<std::int16_t>(words[kVramCopySizeWord] & kHalfMask),
-            static_cast<std::int16_t>((words[kVramCopySizeWord] >> kCoordHighShift) & kHalfMask)};
-        psx::NoteGpuCycles(RectPixels(rect.w, rect.h) * 2U);
+            static_cast<std::int16_t>(words[kVRAMCopySizeWord] & kHalfMask),
+            static_cast<std::int16_t>((words[kVRAMCopySizeWord] >> kCoordHighShift) & kHalfMask)};
+        psx::NoteGPUCycles(RectPixels(rect.w, rect.h) * 2U);
         video.MoveImage(rect, static_cast<unsigned int>(words[2] & kHalfMask),
                         static_cast<unsigned int>((words[2] >> kCoordHighShift) & kHalfMask));
-        return kVramCopyWords;
+        return kVRAMCopyWords;
     }
-    psx::NoteGpuCycles(kGpuStateOpCycles);
+    psx::NoteGPUCycles(kGPUStateOpCycles);
     return DispatchGp0StateOp(video, code, op);
 }
 
@@ -571,18 +571,18 @@ void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, co
     for (std::uint32_t n = 0; cur != nullptr && n < kMaxPackets; ++n)
     {
         AdvanceOrderingNode(video, cur, world_end, begin, end, clipped, saw_overlay);
-        const std::uint64_t tag = GpuLoadTag(cur);
-        const auto len = static_cast<std::uint32_t>(tag >> kGpuLenShift);
+        const std::uint64_t tag = GPULoadTag(cur);
+        const auto len = static_cast<std::uint32_t>(tag >> kGPULenShift);
         if (len > 0U)
         {
-            DispatchPacketWords(video, GpuPayloadWords(cur), len);
+            DispatchPacketWords(video, GPUPayloadWords(cur), len);
         }
-        const std::uint64_t next = tag & kGpuTermAddr;
-        if (next == kGpuTermAddr)
+        const std::uint64_t next = tag & kGPUTermAddr;
+        if (next == kGPUTermAddr)
         {
             break;
         }
-        cur = GpuDecodePtr(next);
+        cur = GPUDecodePtr(next);
     }
     if (world_end != nullptr && !saw_overlay)
     {
@@ -693,7 +693,7 @@ IVideo* SetActiveVideo(IVideo* video) noexcept
     return prev;
 }
 
-void ResetGpuGlobals() noexcept
+void ResetGPUGlobals() noexcept
 {
     InvalidateProjection();
     s_draw_sync_cb = nullptr;
@@ -705,7 +705,7 @@ void ResetGpuGlobals() noexcept
     s_disp_env = {};
 }
 
-bool HasPendingGpuStores() noexcept
+bool HasPendingGPUStores() noexcept
 {
     return s_pending_store_count != 0U;
 }
@@ -715,12 +715,12 @@ void RegisterAllowedDrawSyncCallback(void (*fn)()) noexcept
     DrawSyncAllowlist().Register(fn);
 }
 
-std::size_t GpuGlobalsSnapshotSize() noexcept
+std::size_t GPUGlobalsSnapshotSize() noexcept
 {
-    return sizeof(GpuGlobalsPod);
+    return sizeof(GPUGlobalsPod);
 }
 
-bool CaptureGpuGlobalsSnapshot(std::vector<std::uint8_t>& out)
+bool CaptureGPUGlobalsSnapshot(std::vector<std::uint8_t>& out)
 {
     std::uint32_t cb_guest = 0U;
     if (s_draw_sync_cb != nullptr)
@@ -732,7 +732,7 @@ bool CaptureGpuGlobalsSnapshot(std::vector<std::uint8_t>& out)
             return false;
         }
     }
-    const GpuGlobalsPod pod{
+    const GPUGlobalsPod pod{
         .draw_env = s_draw_env,
         .disp_env = s_disp_env,
         .draw_sync_cb_guest = cb_guest,
@@ -744,25 +744,25 @@ bool CaptureGpuGlobalsSnapshot(std::vector<std::uint8_t>& out)
     return true;
 }
 
-bool ValidateGpuGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept
+bool ValidateGPUGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept
 {
-    if (data.size() != sizeof(GpuGlobalsPod))
+    if (data.size() != sizeof(GPUGlobalsPod))
     {
         return false;
     }
-    GpuGlobalsPod pod{};
+    GPUGlobalsPod pod{};
     std::memcpy(&pod, data.data(), sizeof(pod));
     DrawSyncCbFn resolved = nullptr;
     return DrawSyncAllowlist().Resolve(pod.draw_sync_cb_guest, resolved);
 }
 
-bool RestoreGpuGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept
+bool RestoreGPUGlobalsSnapshot(std::span<const std::uint8_t> data) noexcept
 {
-    if (!ValidateGpuGlobalsSnapshot(data))
+    if (!ValidateGPUGlobalsSnapshot(data))
     {
         return false;
     }
-    GpuGlobalsPod pod{};
+    GPUGlobalsPod pod{};
     InvalidateProjection();
     std::memcpy(&pod, data.data(), sizeof(pod));
     s_draw_env = pod.draw_env;
@@ -843,11 +843,11 @@ extern "C"
             return -1;
         }
         RECT clamped = *rect;
-        clamped.w = static_cast<std::int16_t>(core::Clamp<int>(clamped.w, 0, kVramWidth - 1));
-        clamped.h = static_cast<std::int16_t>(core::Clamp<int>(clamped.h, 0, kVramHeight - 1));
+        clamped.w = static_cast<std::int16_t>(core::Clamp<int>(clamped.w, 0, kVRAMWidth - 1));
+        clamped.h = static_cast<std::int16_t>(core::Clamp<int>(clamped.h, 0, kVRAMHeight - 1));
         if (psx::IVideo* video = psx::ActiveVideo())
         {
-            psx::NoteGpuCycles(static_cast<std::uint32_t>(std::max<int>(0, clamped.w) *
+            psx::NoteGPUCycles(static_cast<std::uint32_t>(std::max<int>(0, clamped.w) *
                                                           std::max<int>(0, clamped.h)) /
                                2U);
             video->ClearImage(ToVideoRect(clamped), r, g, b);
@@ -873,7 +873,7 @@ extern "C"
             {
                 SyncPendingStores();
             }
-            psx::NoteGpuCycles(
+            psx::NoteGPUCycles(
                 static_cast<std::uint32_t>(std::max<int>(0, rect->w) * std::max<int>(0, rect->h)));
             video->LoadImage(ToVideoRect(*rect), p);
         }
@@ -893,7 +893,7 @@ extern "C"
             {
                 SyncPendingStores();
             }
-            psx::NoteGpuCycles(
+            psx::NoteGPUCycles(
                 static_cast<std::uint32_t>(std::max<int>(0, rect->w) * std::max<int>(0, rect->h)));
             video->StoreImage(ToVideoRect(*rect), p);
             s_pending_stores[s_pending_store_count++] = {reinterpret_cast<const std::uint8_t*>(p),
@@ -914,7 +914,7 @@ extern "C"
         }
         if (psx::IVideo* video = psx::ActiveVideo())
         {
-            psx::NoteGpuCycles(static_cast<std::uint32_t>(rect->w * rect->h) * 2U);
+            psx::NoteGPUCycles(static_cast<std::uint32_t>(rect->w * rect->h) * 2U);
             video->MoveImage(ToVideoRect(*rect), static_cast<unsigned int>(x),
                              static_cast<unsigned int>(y));
         }
@@ -937,8 +937,8 @@ extern "C"
         {
             return;
         }
-        const auto len = static_cast<std::uint32_t>(GpuLoadTag(p) >> kGpuLenShift);
-        DispatchGp0Words(GpuPayloadWords(p), len);
+        const auto len = static_cast<std::uint32_t>(GPULoadTag(p) >> kGPULenShift);
+        DispatchGp0Words(GPUPayloadWords(p), len);
     }
 
     void DrawOTag(OT_TYPE* p)
@@ -964,24 +964,24 @@ extern "C"
 
     void AddPrim(void* ot, void* p)
     {
-        GpuSetAddr(p, GpuLoadTag(ot));
-        GpuSetAddr(ot, GpuEncodePtr(p));
+        GPUSetAddr(p, GPULoadTag(ot));
+        GPUSetAddr(ot, GPUEncodePtr(p));
     }
 
     void AddPrims(void* ot, void* p0, void* p1)
     {
-        GpuSetAddr(p1, GpuLoadTag(ot));
-        GpuSetAddr(ot, GpuEncodePtr(p0));
+        GPUSetAddr(p1, GPULoadTag(ot));
+        GPUSetAddr(ot, GPUEncodePtr(p0));
     }
 
     void CatPrim(void* p0, void* p1)
     {
-        GpuSetAddr(p0, GpuEncodePtr(p1));
+        GPUSetAddr(p0, GPUEncodePtr(p1));
     }
 
     void TermPrim(void* p)
     {
-        GpuSetAddr(p, kGpuTermAddr);
+        GPUSetAddr(p, kGPUTermAddr);
     }
 
     int DrawSync(int mode)
@@ -1066,7 +1066,7 @@ extern "C"
             return;
         }
         const std::uint32_t count = EncodeDrawEnvWords(*env, dr_env->code);
-        GpuSetLen(dr_env, count);
+        GPUSetLen(dr_env, count);
     }
 
     void DrawOTagEnv(OT_TYPE* p, DRAWENV* env)
@@ -1138,8 +1138,8 @@ extern "C"
 
     static void SetDraw2(void* p, std::uint32_t w0, std::uint32_t w1)
     {
-        GpuSetLen(p, 2);
-        std::uint32_t* code = GpuPayloadWords(p);
+        GPUSetLen(p, 2);
+        std::uint32_t* code = GPUPayloadWords(p);
         code[0] = w0;
         code[1] = w1;
     }
@@ -1181,13 +1181,13 @@ extern "C"
     {
         if (rect->w == 0 || rect->h == 0)
         {
-            GpuSetLen(p, 0);
+            GPUSetLen(p, 0);
             return;
         }
-        GpuSetLen(p, kDrawMoveWords);
-        std::uint32_t* code = GpuPayloadWords(p);
+        GPUSetLen(p, kDrawMoveWords);
+        std::uint32_t* code = GPUPayloadWords(p);
         code[0] = kGp0ClearCache;
-        code[1] = kGp0VramCopy;
+        code[1] = kGp0VRAMCopy;
         code[kDrawMoveSrcWord - 1U] = PackXY(rect->x, rect->y);
         code[kDrawMoveDstWord - 1U] = PackXY(x, y);
         code[kDrawMoveSizeWord - 1U] = PackXY(rect->w, rect->h);
@@ -1198,8 +1198,8 @@ extern "C"
         const int words = ((rect->w * rect->h) + 1) / 2;
         const int len =
             (words >= 0 && words <= kMaxDrawLoadWords) ? (words + kDrawLoadHeaderWords) : 0;
-        GpuSetLen(p, static_cast<std::uint32_t>(len));
-        std::uint32_t* code = GpuPayloadWords(p);
+        GPUSetLen(p, static_cast<std::uint32_t>(len));
+        std::uint32_t* code = GPUPayloadWords(p);
         code[0] = kGp0LoadImage;
         code[1] = PackXY(rect->x, rect->y);
         code[2] = PackXY(rect->w, rect->h);

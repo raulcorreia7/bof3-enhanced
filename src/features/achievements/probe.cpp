@@ -34,7 +34,7 @@
 #include <utility>
 #include <vector>
 
-namespace achievements
+namespace runtime
 {
 namespace
 {
@@ -102,7 +102,7 @@ public:
     AsyncDispatcher(AsyncDispatcher&&) = delete;
     AsyncDispatcher& operator=(AsyncDispatcher&&) = delete;
 
-    void SetPost(SyncHttpPost post)
+    void SetPost(SyncHTTPPost post)
     {
         std::scoped_lock lock(m_mutex);
         m_post = std::move(post);
@@ -186,7 +186,7 @@ private:
         for (;;)
         {
             AsyncJob job;
-            SyncHttpPost post;
+            SyncHTTPPost post;
             {
                 std::unique_lock lock(m_mutex);
                 m_cv.wait(lock, [this]() { return m_stopping || !m_queue.empty(); });
@@ -217,7 +217,7 @@ private:
     std::condition_variable m_cv;
     std::deque<AsyncJob> m_queue;
     std::deque<CompletedJob> m_completed;
-    SyncHttpPost m_post;
+    SyncHTTPPost m_post;
     std::thread m_worker;
     bool m_worker_started = false;
     bool m_stopping = false;
@@ -592,7 +592,7 @@ void Probe::Configure(const ProbeConfig& config)
 #endif
 }
 
-void Probe::SetHttpPost(SyncHttpPost post)
+void Probe::SetHTTPPost(SyncHTTPPost post)
 {
     m_impl->dispatcher.SetPost(std::move(post));
 }
@@ -730,7 +730,7 @@ bool Probe::IsHardcoreActive() const noexcept
 
 bool Probe::HardcoreBlocksFeature(RestrictedFeature feature) const noexcept
 {
-    return ::achievements::HardcoreBlocksFeature(IsHardcoreActive(), feature);
+    return ::runtime::HardcoreBlocksFeature(IsHardcoreActive(), feature);
 }
 
 std::string Probe::StatusSummary() const

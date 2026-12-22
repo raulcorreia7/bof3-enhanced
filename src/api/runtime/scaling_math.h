@@ -7,7 +7,7 @@
 #include <cstdlib>
 #include <limits>
 
-namespace machine::scaling
+namespace runtime::detail
 {
 // Core units and fixed-point scales.
 inline constexpr int kPercent = 100;

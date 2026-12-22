@@ -9,7 +9,7 @@
 #include <optional>
 #include <string>
 
-namespace machine
+namespace runtime
 {
 
 struct SharedLibraryOps
@@ -82,11 +82,11 @@ public:
         return m_descriptor.export_text;
     }
 
-    [[nodiscard]] std::uint32_t AbiVersion() const noexcept { return m_descriptor.abi_version; }
+    [[nodiscard]] std::uint32_t ABIVersion() const noexcept { return m_descriptor.abi_version; }
 
     [[nodiscard]] GameModuleEdition Edition() const noexcept { return m_descriptor.edition; }
 
-    [[nodiscard]] const char* ModuleId() const noexcept { return m_descriptor.module_id; }
+    [[nodiscard]] const char* ModuleID() const noexcept { return m_descriptor.module_id; }
 
     [[nodiscard]] const char* ModuleVersion() const noexcept { return m_descriptor.module_version; }
 

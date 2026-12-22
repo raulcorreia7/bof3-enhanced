@@ -9,7 +9,7 @@
 
 struct SDL_Window;
 
-namespace classic_host
+namespace platform
 {
 
 struct PresentRect
@@ -37,8 +37,8 @@ struct PresentLayout
 void PresentDisplay(bool flush_pending = true);
 [[nodiscard]] psx::FrameInfo GetFrameInfo();
 [[nodiscard]] bool IsDriverVsyncActive() noexcept;
-void ResetGpuForSoftReset();
-[[nodiscard]] bool ReadCanonicalVram16(std::span<std::uint8_t> vram_out);
+void ResetGPUForSoftReset();
+[[nodiscard]] bool ReadCanonicalVRAM16(std::span<std::uint8_t> vram_out);
 
 class IHostVideo : public psx::IVideo
 {

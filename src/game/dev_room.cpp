@@ -71,7 +71,7 @@ extern "C"
 
 namespace
 {
-using machine::kDevRoomMasterSkillCount;
+using runtime::kDevRoomMasterSkillCount;
 
 #include "dev_room_catalog.inc"
 
@@ -121,8 +121,8 @@ constexpr int kDevSearchFlagBits = SEARCH_SPOT_FLAG_BYTES * kDevFlagBitsPerByte;
 constexpr int kDevChestFlagBits = CHEST_FLAG_BYTES * kDevFlagBitsPerByte;
 constexpr int kDevGameFlagBits = kDevFlagBitsPerByte;
 constexpr u8 kDevAllFlagsSet = 0xFF;
-namespace layout = game::dev_room_layout;
-constexpr int kDevRoomAreaId = layout::kAreaId;
+namespace layout = bof3::detail;
+constexpr int kDevRoomAreaID = layout::kAreaID;
 constexpr int kDevWorldMapWidth = layout::kMapWidth;
 constexpr int kDevWorldMapHeight = layout::kMapHeight;
 constexpr int kDevWorldHubX = layout::kHubX;
@@ -142,7 +142,7 @@ constexpr std::size_t kDevWorldCornerHeightOffset = 0x30U;
 constexpr std::size_t kDevWorldCornerHeightStride = 4U;
 constexpr std::size_t kDevStationResultCap = 192U;
 constexpr int kDevMaxEnemyHp = 65535;
-constexpr int kDevMaxBgmId = 255;
+constexpr int kDevMaxBgmID = 255;
 constexpr int kDevMaxEncounterSteps = 65535;
 // Area 190 tile palette swatches (upper byte selects palette cell 0..15).
 constexpr std::array<u32, 9> kDevWorldWingColors = {{
@@ -176,26 +176,26 @@ constexpr std::array<const char*, kDevScenarioCount> kDevScenarioNames = {
 
 struct ExtensionEntry
 {
-    machine::DevRoomExtension value{};
-    const machine::DevRoomExtension* key = nullptr;
+    runtime::DevRoomExtension value{};
+    const runtime::DevRoomExtension* key = nullptr;
 };
 
 struct WorldExtensionEntry
 {
-    machine::DevRoomWorldExtension value{};
-    const machine::DevRoomWorldExtension* key = nullptr;
+    runtime::DevRoomWorldExtension value{};
+    const runtime::DevRoomWorldExtension* key = nullptr;
 };
 
 struct CustomRoomEntry
 {
-    machine::DevRoomCustomRoom value{};
-    const machine::DevRoomCustomRoom* key = nullptr;
+    runtime::DevRoomCustomRoom value{};
+    const runtime::DevRoomCustomRoom* key = nullptr;
 };
 
 struct CustomStationEntry
 {
-    machine::DevRoomCustomStation value{};
-    const machine::DevRoomCustomStation* key = nullptr;
+    runtime::DevRoomCustomStation value{};
+    const runtime::DevRoomCustomStation* key = nullptr;
 };
 
 using WorldRoomStation = layout::StationSpec;
@@ -227,7 +227,7 @@ int DevRoomExtensionCount()
     return static_cast<int>(g_extensions.size());
 }
 
-bool DevRoomExtensionAt(int index, machine::DevRoomExtension& out)
+bool DevRoomExtensionAt(int index, runtime::DevRoomExtension& out)
 {
     if (index < 0 || std::cmp_greater_equal(index, g_extensions.size()))
     {
@@ -242,7 +242,7 @@ int DevRoomWorldExtensionCount()
     return static_cast<int>(g_world_extensions.size());
 }
 
-bool DevRoomWorldExtensionAt(int index, machine::DevRoomWorldExtension& out)
+bool DevRoomWorldExtensionAt(int index, runtime::DevRoomWorldExtension& out)
 {
     if (index < 0 || std::cmp_greater_equal(index, g_world_extensions.size()))
     {
@@ -316,9 +316,9 @@ void ResetWorldRoomState()
     g_station_latched = -1;
 }
 
-const machine::DevRoomCustomRoom* FindCustomRoom(int room_id)
+const runtime::DevRoomCustomRoom* FindCustomRoom(int room_id)
 {
-    if (!layout::IsValidCustomRoomId(room_id))
+    if (!layout::IsValidCustomRoomID(room_id))
     {
         return nullptr;
     }
@@ -341,7 +341,7 @@ layout::Phase ActiveMapPhase()
     return g_runtime.fsm.phase;
 }
 
-int ActiveMapRoomId()
+int ActiveMapRoomID()
 {
     if (g_runtime.fsm.phase == layout::Phase::Transitioning)
     {
@@ -367,8 +367,8 @@ struct CatalogEnemy
     int defense = 0;
     int agility = 0;
     int intelligence = 0;
-    char name[machine::kDevRoomNameChars] = {};
-    char drop_name[machine::kDevRoomNameChars] = {};
+    char name[runtime::kDevRoomNameChars] = {};
+    char drop_name[runtime::kDevRoomNameChars] = {};
 };
 
 std::vector<CatalogEnemy> g_disc_enemies;
@@ -380,12 +380,12 @@ struct CatalogAsset
     int size = 0;
     int entries = 0;
     int enemies = 0;
-    char path[machine::kDevRoomNameMax] = {};
+    char path[runtime::kDevRoomNameMax] = {};
 };
 
 std::vector<CatalogAsset> g_disc_assets;
-char g_disc_serial[machine::kDevRoomNameChars] = {};
-char g_disc_text[machine::kDevRoomNameMax] = {};
+char g_disc_serial[runtime::kDevRoomNameChars] = {};
+char g_disc_text[runtime::kDevRoomNameMax] = {};
 
 std::vector<CatalogEnemy> g_live_enemies;
 int g_live_enemy_area = -2;
@@ -452,12 +452,12 @@ void DecodeItemName(int category, int id, char* out, std::size_t cap)
     {
         return;
     }
-    game::DecodeRecordName(record, ITEM_NAME_LENGTH, out, cap);
+    bof3::DecodeRecordName(record, ITEM_NAME_LENGTH, out, cap);
 }
 
 void DecodeEnemyName(const Enemy& enemy, char* out, std::size_t cap)
 {
-    game::DecodeRecordName(enemy.name, ENEMY_NAME_LENGTH, out, cap);
+    bof3::DecodeRecordName(enemy.name, ENEMY_NAME_LENGTH, out, cap);
 }
 
 // ---- Field placement and world-room map --------------------------------------
@@ -600,11 +600,11 @@ void PaintWorldRoomTiles(u32* tiles)
     tiles[layout::kTileDoorway] = kDevWorldTileDoorwayColor; // doorway threshold tiles
     tiles[layout::kTileReturnDoorway] = kDevWorldTileReturnDoorColor; // silver return doorway
     u32 sub_color = kDevWorldWingColors[0];
-    if (const layout::RoomSpec* spec = layout::FindRoomSpec(ActiveMapRoomId()); spec != nullptr)
+    if (const layout::RoomSpec* spec = layout::FindRoomSpec(ActiveMapRoomID()); spec != nullptr)
     {
         sub_color = spec->tile_color;
     }
-    else if (const machine::DevRoomCustomRoom* custom = FindCustomRoom(ActiveMapRoomId());
+    else if (const runtime::DevRoomCustomRoom* custom = FindCustomRoom(ActiveMapRoomID());
              custom != nullptr)
     {
         sub_color = custom->tile_color;
@@ -616,7 +616,7 @@ void PaintWorldRoomTiles(u32* tiles)
     }
 }
 
-layout::GridPoint ResolveWorldStationCoords(const machine::DevRoomWorldStation& row, int& auto_slot)
+layout::GridPoint ResolveWorldStationCoords(const runtime::DevRoomWorldStation& row, int& auto_slot)
 {
     if (row.x >= 0 && row.y >= 0)
     {
@@ -639,7 +639,7 @@ void MarkStationCell(const u8* codes, u16* grid, int x, int y)
 }
 
 void MarkExtensionStationCells(const u8* codes, u16* grid,
-                               const machine::DevRoomWorldExtension& provider, int& auto_slot)
+                               const runtime::DevRoomWorldExtension& provider, int& auto_slot)
 {
     if (provider.count == nullptr || provider.station == nullptr)
     {
@@ -648,7 +648,7 @@ void MarkExtensionStationCells(const u8* codes, u16* grid,
     const int count = std::max(0, provider.count(provider.context));
     for (int index = 0; index < count; ++index)
     {
-        machine::DevRoomWorldStation row{};
+        runtime::DevRoomWorldStation row{};
         if (provider.station(provider.context, index, row))
         {
             const layout::GridPoint pt = ResolveWorldStationCoords(row, auto_slot);
@@ -701,7 +701,7 @@ void MarkStationPad(const u8* codes, u16* grid, const WorldRoomStation& station)
     MarkPad3x3(codes, grid, station.x, station.y, kDevWorldTileStation);
 }
 
-layout::GridPoint ResolveCustomStationCoords(const machine::DevRoomCustomStation& row,
+layout::GridPoint ResolveCustomStationCoords(const runtime::DevRoomCustomStation& row,
                                              int& auto_slot, bool is_sub_room)
 {
     if (row.x >= 0 && row.y >= 0 && row.x < kDevWorldMapWidth && row.y < kDevWorldMapHeight)
@@ -716,7 +716,7 @@ void MarkGrandHallCustomStations(const u8* codes, u16* grid, int& auto_slot)
 {
     for (const CustomStationEntry& entry : g_custom_stations)
     {
-        if (entry.value.room_id == layout::kGrandHallId)
+        if (entry.value.room_id == layout::kGrandHallID)
         {
             const layout::GridPoint pt = ResolveCustomStationCoords(entry.value, auto_slot, false);
             MarkStationCell(codes, grid, pt.x, pt.y);
@@ -728,7 +728,7 @@ void MarkGrandHallExtensions(const u8* codes, u16* grid, int& auto_slot)
 {
     for (int i = 0; i < DevRoomWorldExtensionCount(); ++i)
     {
-        machine::DevRoomWorldExtension provider{};
+        runtime::DevRoomWorldExtension provider{};
         if (DevRoomWorldExtensionAt(i, provider))
         {
             MarkExtensionStationCells(codes, grid, provider, auto_slot);
@@ -797,9 +797,9 @@ void FillSubRoomCells(int room_id, u8* codes, u16* grid)
 
 void FillWorldRoomCells(u8* codes, u16* grid)
 {
-    if (ActiveMapPhase() == layout::Phase::SubRoom && ActiveMapRoomId() > layout::kGrandHallId)
+    if (ActiveMapPhase() == layout::Phase::SubRoom && ActiveMapRoomID() > layout::kGrandHallID)
     {
-        FillSubRoomCells(ActiveMapRoomId(), codes, grid);
+        FillSubRoomCells(ActiveMapRoomID(), codes, grid);
         return;
     }
     FillGrandHallCells(codes, grid);
@@ -1019,7 +1019,7 @@ bool FindNearestExitPortalPair(const MapCellView& map, const AreaLoad* load, int
 bool IsWorldMapEntranceArea(int area, AreaLoad*& load_out)
 {
     if (!g_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || area < 0 || area >= AREA_COUNT ||
-        area == kDevRoomAreaId)
+        area == kDevRoomAreaID)
     {
         return false;
     }
@@ -1085,7 +1085,7 @@ void EnsureWorldMapEntrance()
         pair.portal_x, pair.portal_y, pair.landing_x, pair.landing_y, party_x, party_y);
 }
 
-void TriggerWorldExtensionStation(const machine::DevRoomWorldStation& row)
+void TriggerWorldExtensionStation(const runtime::DevRoomWorldStation& row)
 {
     if (row.invoke == nullptr)
     {
@@ -1102,8 +1102,8 @@ void TriggerWorldExtensionStation(const machine::DevRoomWorldStation& row)
     core::Log::Info("dev", "Dev Room station {} {}", row.id != nullptr ? row.id : "?", detail);
 }
 
-int FindProviderWorldStation(const machine::DevRoomWorldExtension& provider, int px, int py,
-                             int& auto_slot, machine::DevRoomWorldStation& out)
+int FindProviderWorldStation(const runtime::DevRoomWorldExtension& provider, int px, int py,
+                             int& auto_slot, runtime::DevRoomWorldStation& out)
 {
     if (provider.count == nullptr || provider.station == nullptr)
     {
@@ -1112,7 +1112,7 @@ int FindProviderWorldStation(const machine::DevRoomWorldExtension& provider, int
     const int count = std::max(0, provider.count(provider.context));
     for (int index = 0; index < count; ++index)
     {
-        machine::DevRoomWorldStation row{};
+        runtime::DevRoomWorldStation row{};
         if (!provider.station(provider.context, index, row))
         {
             continue;
@@ -1134,12 +1134,12 @@ bool TryEnterWorldExtensionStation(int px, int py)
     int auto_slot = 0;
     for (int i = 0; i < DevRoomWorldExtensionCount(); ++i)
     {
-        machine::DevRoomWorldExtension provider{};
+        runtime::DevRoomWorldExtension provider{};
         if (!DevRoomWorldExtensionAt(i, provider))
         {
             continue;
         }
-        machine::DevRoomWorldStation row{};
+        runtime::DevRoomWorldStation row{};
         const int index = FindProviderWorldStation(provider, px, py, auto_slot, row);
         if (index < 0)
         {
@@ -1185,7 +1185,7 @@ bool EnterSubRoomInPlace(int room_id, int wing_index, layout::GridPoint return_p
                          std::uint8_t return_facing)
 {
     if (!RoomExists(room_id) || g_GameMode != GAME_MODE_FIELD ||
-        !std::cmp_equal(g_GameAreaId, kDevRoomAreaId))
+        !std::cmp_equal(g_GameAreaId, kDevRoomAreaID))
     {
         return false;
     }
@@ -1204,7 +1204,7 @@ bool EnterSubRoomInPlace(int room_id, int wing_index, layout::GridPoint return_p
         ResetWorldRoomState();
         return false;
     }
-    if (const machine::DevRoomCustomRoom* custom = FindCustomRoom(room_id);
+    if (const runtime::DevRoomCustomRoom* custom = FindCustomRoom(room_id);
         custom != nullptr && custom->on_enter != nullptr)
     {
         char result[kDevStationResultCap] = {};
@@ -1216,7 +1216,7 @@ bool EnterSubRoomInPlace(int room_id, int wing_index, layout::GridPoint return_p
 
 bool ReturnToHallInPlace()
 {
-    if (g_GameMode != GAME_MODE_FIELD || !std::cmp_equal(g_GameAreaId, kDevRoomAreaId) ||
+    if (g_GameMode != GAME_MODE_FIELD || !std::cmp_equal(g_GameAreaId, kDevRoomAreaID) ||
         g_runtime.fsm.phase != layout::Phase::SubRoom)
     {
         return false;
@@ -1241,7 +1241,7 @@ bool ReturnToHallInPlace()
     return true;
 }
 
-void TriggerCustomStation(const machine::DevRoomCustomStation& row)
+void TriggerCustomStation(const runtime::DevRoomCustomStation& row)
 {
     if (row.invoke == nullptr)
     {
@@ -1262,11 +1262,11 @@ void TriggerCustomStation(const machine::DevRoomCustomStation& row)
 
 bool TryEnterCustomStation(int room_id, int px, int py)
 {
-    const bool is_sub = room_id > layout::kGrandHallId;
+    const bool is_sub = room_id > layout::kGrandHallID;
     int auto_slot = 0;
     for (std::size_t i = 0; i < g_custom_stations.size(); ++i)
     {
-        const machine::DevRoomCustomStation& row = g_custom_stations[i].value;
+        const runtime::DevRoomCustomStation& row = g_custom_stations[i].value;
         if (row.room_id != room_id)
         {
             continue;
@@ -1327,7 +1327,7 @@ void UpdateGrandHallDoorwaysAndStations(int px, int py)
         return;
     }
     if (!TryEnterWorldExtensionStation(px, py) &&
-        !TryEnterCustomStation(layout::kGrandHallId, px, py))
+        !TryEnterCustomStation(layout::kGrandHallID, px, py))
     {
         g_station_latched = -1;
     }
@@ -1381,7 +1381,7 @@ void UpdateSubRoomDoorwaysAndStations(int px, int py)
 
 void UpdateWorldRoomStations()
 {
-    if (!g_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || g_GameAreaId != kDevRoomAreaId ||
+    if (!g_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || g_GameAreaId != kDevRoomAreaID ||
         !g_world_room_map_ready)
     {
         return;
@@ -1470,7 +1470,7 @@ bool PrepareWorldRoomMap()
 
 void PrepareAreaChange(int area)
 {
-    if (area == kDevRoomAreaId && std::cmp_not_equal(g_GameAreaId, kDevRoomAreaId))
+    if (area == kDevRoomAreaID && std::cmp_not_equal(g_GameAreaId, kDevRoomAreaID))
     {
         if (g_runtime.fsm.phase == layout::Phase::Inactive)
         {
@@ -1488,7 +1488,7 @@ void PrepareAreaChange(int area)
 
 void EnterPreparedArea(int area)
 {
-    if (area != kDevRoomAreaId)
+    if (area != kDevRoomAreaID)
     {
         PlacePartyOnSafeCell();
         Area_InitMapRenderer();
@@ -1571,18 +1571,18 @@ bool EnterWorldRoom()
                         static_cast<int>(g_GameMode));
         return false;
     }
-    if (std::cmp_not_equal(g_GameAreaId, kDevRoomAreaId) &&
+    if (std::cmp_not_equal(g_GameAreaId, kDevRoomAreaID) &&
         g_runtime.fsm.phase != layout::Phase::Inactive)
     {
         ResetWorldRoomState();
     }
-    return QueueWarp(kDevRoomAreaId);
+    return QueueWarp(kDevRoomAreaID);
 }
 
 bool ExitWorldRoom()
 {
     if (g_GameMode != GAME_MODE_FIELD || g_runtime.pending.kind != PendingKind::None ||
-        std::cmp_not_equal(g_GameAreaId, kDevRoomAreaId) || !g_runtime.fsm.IsInDevRoom() ||
+        std::cmp_not_equal(g_GameAreaId, kDevRoomAreaID) || !g_runtime.fsm.IsInDevRoom() ||
         g_runtime.fsm.ctx.return_field_area < 0 ||
         g_runtime.fsm.ctx.return_field_area >= AREA_COUNT)
     {
@@ -1659,7 +1659,7 @@ bool QueueFormation(int area, int formation)
     return true;
 }
 
-int CharacterIdForIndex(int index)
+int CharacterIDForIndex(int index)
 {
     if (index < 0 || index >= CHAR_INDEX_COUNT)
     {
@@ -1674,7 +1674,7 @@ bool QueueCharacter(int index, PendingKind kind)
     {
         return false;
     }
-    const int id = CharacterIdForIndex(index);
+    const int id = CharacterIDForIndex(index);
     if (id == CHAR_ID_BLANK)
     {
         return false;
@@ -1702,7 +1702,7 @@ void SyncCharacterMirror(int index)
 
 void DecodeCharacterName(const Character& chr, char* out, std::size_t cap)
 {
-    game::DecodeRecordName(chr.name, CHARACTER_NAME_LENGTH, out, cap);
+    bof3::DecodeRecordName(chr.name, CHARACTER_NAME_LENGTH, out, cap);
 }
 
 const std::vector<CatalogEnemy>& EnemyCatalog();
@@ -1789,11 +1789,11 @@ const CatalogEnemy* CurrentCatalogEnemy(int index)
     return &list[(std::size_t)index];
 }
 
-const game::EmiTocEntry* FindEncounterBlockEntry(const std::vector<game::EmiTocEntry>& toc,
+const bof3::EmiTocEntry* FindEncounterBlockEntry(const std::vector<bof3::EmiTocEntry>& toc,
                                                  std::size_t archive_size)
 {
     constexpr std::uint32_t kEncounterAddress = 0x800E4000U;
-    for (const game::EmiTocEntry& entry : toc)
+    for (const bof3::EmiTocEntry& entry : toc)
     {
         if (entry.type == 0 && entry.load_arg == kEncounterAddress &&
             entry.size >= (std::uint32_t)kDevEncounterBlockBytes &&
@@ -1864,8 +1864,8 @@ void CollectAreaEnemies(int area, const u8* block, CatalogAsset& asset)
         if (drop != 0)
         {
             constexpr int kDropCategoryShift = 8;
-            constexpr int kDropIdMask = 0xFF;
-            DecodeItemName(drop >> kDropCategoryShift, drop & kDropIdMask, row.drop_name,
+            constexpr int kDropIDMask = 0xFF;
+            DecodeItemName(drop >> kDropCategoryShift, drop & kDropIDMask, row.drop_name,
                            sizeof(row.drop_name));
         }
         if (!IsDuplicateCatalogEnemy(row))
@@ -1898,8 +1898,8 @@ void LoadDiscCatalog(psx::IDiscSource* disc)
         {
             continue;
         }
-        std::vector<game::EmiTocEntry> toc;
-        if (!game::ParseEmiToc(*archive, toc))
+        std::vector<bof3::EmiTocEntry> toc;
+        if (!bof3::ParseEmiToc(*archive, toc))
         {
             continue;
         }
@@ -1908,7 +1908,7 @@ void LoadDiscCatalog(psx::IDiscSource* disc)
         asset.size = (int)archive->size();
         asset.entries = (int)toc.size();
         CopyText(asset.path, sizeof(asset.path), path);
-        if (const game::EmiTocEntry* block_entry = FindEncounterBlockEntry(toc, archive->size());
+        if (const bof3::EmiTocEntry* block_entry = FindEncounterBlockEntry(toc, archive->size());
             block_entry != nullptr)
         {
             CollectAreaEnemies(area, archive->data() + block_entry->data_offset, asset);
@@ -1922,7 +1922,7 @@ int DevRoomAreaCount()
     return AREA_COUNT;
 }
 
-bool DevRoomArea(int index, machine::DevRoomArea& out)
+bool DevRoomArea(int index, runtime::DevRoomArea& out)
 {
     if (index < 0 || index >= AREA_COUNT)
     {
@@ -1939,7 +1939,7 @@ int DevRoomScriptedCount()
     return BATTLE_ENC_COUNT;
 }
 
-bool DevRoomScripted(int id, machine::DevRoomEncounter& out)
+bool DevRoomScripted(int id, runtime::DevRoomEncounter& out)
 {
     const DevScriptedCatalog* row = ScriptedCatalogEntry(id);
     if (row == nullptr)
@@ -1959,7 +1959,7 @@ int DevRoomFormationCount()
     return FieldDataLoaded() ? kDevFormationSlots : 0;
 }
 
-bool DevRoomFormation(int index, machine::DevRoomFormation& out)
+bool DevRoomFormation(int index, runtime::DevRoomFormation& out)
 {
     if (index < 0 || index >= kDevFormationSlots || !FieldDataLoaded())
     {
@@ -1992,7 +1992,7 @@ int DevRoomItemCount(int category)
     return ItemCategoryLimit(category);
 }
 
-bool DevRoomItem(int category, int id, machine::DevRoomItem& out)
+bool DevRoomItem(int category, int id, runtime::DevRoomItem& out)
 {
     if (!ValidItemRecord(category, id))
     {
@@ -2013,7 +2013,7 @@ int DevRoomAbilityCount()
     return ABILITY_COUNT;
 }
 
-bool DevRoomAbility(int id, machine::DevRoomAbility& out)
+bool DevRoomAbility(int id, runtime::DevRoomAbility& out)
 {
     if (id <= 0 || id >= ABILITY_COUNT)
     {
@@ -2026,7 +2026,7 @@ bool DevRoomAbility(int id, machine::DevRoomAbility& out)
     out.element = (int)ability.element;
     out.cost = (int)ability.cost;
     out.power = (int)ability.power;
-    game::DecodeRecordName(const_cast<const u8*>(&ability.name[0]), ABILITY_NAME_LENGTH, out.name,
+    bof3::DecodeRecordName(const_cast<const u8*>(&ability.name[0]), ABILITY_NAME_LENGTH, out.name,
                            sizeof(out.name));
     return true;
 }
@@ -2036,7 +2036,7 @@ int DevRoomCharacterCount()
     return CHAR_INDEX_COUNT;
 }
 
-bool DevRoomCharacter(int index, machine::DevRoomCharacter& out)
+bool DevRoomCharacter(int index, runtime::DevRoomCharacter& out)
 {
     if (index < 0 || index >= CHAR_INDEX_COUNT)
     {
@@ -2065,7 +2065,7 @@ bool DevRoomCharacter(int index, machine::DevRoomCharacter& out)
     return true;
 }
 
-bool DevRoomBattleState(machine::DevRoomBattleState& out)
+bool DevRoomBattleState(runtime::DevRoomBattleState& out)
 {
     out = {};
     out.area = (int)g_GameAreaId;
@@ -2084,7 +2084,7 @@ bool DevRoomBattleState(machine::DevRoomBattleState& out)
     return true;
 }
 
-int DevRoomBattleSlots(machine::DevRoomBattleSlot* out, int capacity)
+int DevRoomBattleSlots(runtime::DevRoomBattleSlot* out, int capacity)
 {
     if (out == nullptr || capacity <= 0)
     {
@@ -2095,7 +2095,7 @@ int DevRoomBattleSlots(machine::DevRoomBattleSlot* out, int capacity)
     for (int slot = 0; slot < party_count && count < capacity; ++slot)
     {
         const Character& chr = g_Game.members[slot].chr;
-        machine::DevRoomBattleSlot& row = out[count++];
+        runtime::DevRoomBattleSlot& row = out[count++];
         row = {};
         row.slot = slot;
         row.party = true;
@@ -2109,7 +2109,7 @@ int DevRoomBattleSlots(machine::DevRoomBattleSlot* out, int capacity)
     for (int i = 0; i < enemy_count && count < capacity; ++i)
     {
         const EnemyBattler& enemy = g_BattleEnemyBattlers[i];
-        machine::DevRoomBattleSlot& row = out[count++];
+        runtime::DevRoomBattleSlot& row = out[count++];
         row = {};
         row.slot = BATTLE_PARTY_CHARACTERS_COUNT + i;
         row.party = false;
@@ -2117,7 +2117,7 @@ int DevRoomBattleSlots(machine::DevRoomBattleSlot* out, int capacity)
         row.max_hp = (int)enemy.stats.max_hp;
         row.ap = (int)enemy.ap;
         row.max_ap = (int)enemy.stats.max_ap;
-        game::DecodeRecordName(enemy.name, ENEMY_NAME_LENGTH, row.name, sizeof(row.name));
+        bof3::DecodeRecordName(enemy.name, ENEMY_NAME_LENGTH, row.name, sizeof(row.name));
     }
     return count;
 }
@@ -2336,7 +2336,7 @@ bool DevRoomWarpAreaAt(int area, int x, int y)
 
 bool DevRoomSetBgm(int bgm_id)
 {
-    if (bgm_id < 0 || bgm_id > kDevMaxBgmId)
+    if (bgm_id < 0 || bgm_id > kDevMaxBgmID)
     {
         return false;
     }
@@ -2433,7 +2433,7 @@ int DevRoomHallStationCount()
     return static_cast<int>(layout::kBuiltInStations.size());
 }
 
-bool DevRoomHallStation(int index, machine::DevRoomWorldStation& out)
+bool DevRoomHallStation(int index, runtime::DevRoomWorldStation& out)
 {
     if (index < 0 || std::cmp_greater_equal(index, layout::kBuiltInStations.size()))
     {
@@ -2450,7 +2450,7 @@ bool DevRoomHallStation(int index, machine::DevRoomWorldStation& out)
     return true;
 }
 
-void RecordNearbyHudStation(machine::DevRoomHudSnapshot& out, const machine::DevRoomHudStation& dst,
+void RecordNearbyHUDStation(runtime::DevRoomHUDSnapshot& out, const runtime::DevRoomHUDStation& dst,
                             int px, int py, int& best_dist_sq)
 {
     const int dx = dst.x - px;
@@ -2465,12 +2465,12 @@ void RecordNearbyHudStation(machine::DevRoomHudSnapshot& out, const machine::Dev
     }
 }
 
-void AppendExtensionHudStations(machine::DevRoomHudSnapshot& out, int px, int py, int& best_dist_sq)
+void AppendExtensionHUDStations(runtime::DevRoomHUDSnapshot& out, int px, int py, int& best_dist_sq)
 {
     int auto_slot = 0;
     for (int i = 0; i < DevRoomWorldExtensionCount(); ++i)
     {
-        machine::DevRoomWorldExtension provider{};
+        runtime::DevRoomWorldExtension provider{};
         if (!DevRoomWorldExtensionAt(i, provider) || provider.count == nullptr ||
             provider.station == nullptr)
         {
@@ -2479,17 +2479,17 @@ void AppendExtensionHudStations(machine::DevRoomHudSnapshot& out, int px, int py
         const int count = std::max(0, provider.count(provider.context));
         for (int index = 0; index < count; ++index)
         {
-            if (out.station_count >= machine::kDevRoomMaxHudStations)
+            if (out.station_count >= runtime::kDevRoomMaxHUDStations)
             {
                 return;
             }
-            machine::DevRoomWorldStation row{};
+            runtime::DevRoomWorldStation row{};
             if (!provider.station(provider.context, index, row))
             {
                 continue;
             }
             const layout::GridPoint pt = ResolveWorldStationCoords(row, auto_slot);
-            machine::DevRoomHudStation& dst = out.stations[out.station_count];
+            runtime::DevRoomHUDStation& dst = out.stations[out.station_count];
             dst.x = pt.x;
             dst.y = pt.y;
             dst.room = row.room;
@@ -2498,13 +2498,13 @@ void AppendExtensionHudStations(machine::DevRoomHudSnapshot& out, int px, int py
                      row.label != nullptr ? row.label : "Mod Station");
             CopyText(dst.detail, sizeof(dst.detail),
                      row.detail != nullptr ? row.detail : "Modder Wing extension");
-            RecordNearbyHudStation(out, dst, px, py, best_dist_sq);
+            RecordNearbyHUDStation(out, dst, px, py, best_dist_sq);
             ++out.station_count;
         }
     }
 }
 
-void RecordNearbyHudPrompt(machine::DevRoomHudSnapshot& out, int px, int py, int tx, int ty,
+void RecordNearbyHUDPrompt(runtime::DevRoomHUDSnapshot& out, int px, int py, int tx, int ty,
                            const char* label, const char* detail, int station_index,
                            int& best_dist_sq)
 {
@@ -2520,15 +2520,15 @@ void RecordNearbyHudPrompt(machine::DevRoomHudSnapshot& out, int px, int py, int
     }
 }
 
-void AppendGrandHallDoorways(machine::DevRoomHudSnapshot& out, int px, int py, int& best_dist_sq)
+void AppendGrandHallDoorways(runtime::DevRoomHUDSnapshot& out, int px, int py, int& best_dist_sq)
 {
     for (const layout::DoorwaySpec& dw : layout::kGrandHallDoorways)
     {
-        if (out.doorway_count >= machine::kDevRoomMaxHudDoorways)
+        if (out.doorway_count >= runtime::kDevRoomMaxHUDDoorways)
         {
             break;
         }
-        machine::DevRoomHudDoorway& dst = out.doorways[out.doorway_count++];
+        runtime::DevRoomHUDDoorway& dst = out.doorways[out.doorway_count++];
         dst.x = dw.pos.x;
         dst.y = dw.pos.y;
         dst.target_room_id = dw.target_room_id;
@@ -2538,31 +2538,31 @@ void AppendGrandHallDoorways(machine::DevRoomHudSnapshot& out, int px, int py, i
         CopyText(dst.label, sizeof(dst.label), dw.label);
         const char* detail = dw.is_retail_preview ? "Step in for retail warp preview"
                                                   : "Step in to enter content room";
-        RecordNearbyHudPrompt(out, px, py, dw.pos.x, dw.pos.y, dw.label, detail, -1, best_dist_sq);
+        RecordNearbyHUDPrompt(out, px, py, dw.pos.x, dw.pos.y, dw.label, detail, -1, best_dist_sq);
     }
 }
 
-void AppendGrandHallStations(machine::DevRoomHudSnapshot& out, int px, int py, int& best_dist_sq)
+void AppendGrandHallStations(runtime::DevRoomHUDSnapshot& out, int px, int py, int& best_dist_sq)
 {
     for (const auto& src : layout::kBuiltInStations)
     {
-        if (out.station_count >= machine::kDevRoomMaxHudStations)
+        if (out.station_count >= runtime::kDevRoomMaxHUDStations)
         {
             break;
         }
-        machine::DevRoomHudStation& dst = out.stations[out.station_count];
+        runtime::DevRoomHUDStation& dst = out.stations[out.station_count];
         dst.x = src.x;
         dst.y = src.y;
         dst.room = src.room;
         dst.is_modder = false;
         CopyText(dst.label, sizeof(dst.label), src.label);
         CopyText(dst.detail, sizeof(dst.detail), src.detail);
-        RecordNearbyHudStation(out, dst, px, py, best_dist_sq);
+        RecordNearbyHUDStation(out, dst, px, py, best_dist_sq);
         ++out.station_count;
     }
 }
 
-void FillGrandHallHudSnapshot(machine::DevRoomHudSnapshot& out, int px, int py, int& best_dist_sq)
+void FillGrandHallHUDSnapshot(runtime::DevRoomHUDSnapshot& out, int px, int py, int& best_dist_sq)
 {
     out.return_pad_x = (kDevWorldPadX0 + kDevWorldPadX1) / 2;
     out.return_pad_y = (kDevWorldPadY0 + kDevWorldPadY1) / 2;
@@ -2581,7 +2581,7 @@ void FillGrandHallHudSnapshot(machine::DevRoomHudSnapshot& out, int px, int py, 
         out.wing_color = layout::kColorControlAccent;
     }
     AppendGrandHallStations(out, px, py, best_dist_sq);
-    AppendExtensionHudStations(out, px, py, best_dist_sq);
+    AppendExtensionHUDStations(out, px, py, best_dist_sq);
     AppendGrandHallDoorways(out, px, py, best_dist_sq);
     if (out.nearby_station_index < 0 && out.nearby_label[0] == '\0' &&
         layout::ReturnPadContains(px, py))
@@ -2591,37 +2591,37 @@ void FillGrandHallHudSnapshot(machine::DevRoomHudSnapshot& out, int px, int py, 
     }
 }
 
-void AppendSubRoomBuiltInStations(machine::DevRoomHudSnapshot& out, const layout::RoomSpec& spec,
+void AppendSubRoomBuiltInStations(runtime::DevRoomHUDSnapshot& out, const layout::RoomSpec& spec,
                                   int px, int py, int& best_dist_sq)
 {
-    for (int i = 0; i < spec.station_count && out.station_count < machine::kDevRoomMaxHudStations;
+    for (int i = 0; i < spec.station_count && out.station_count < runtime::kDevRoomMaxHUDStations;
          ++i)
     {
         const layout::RoomStationSpec& st = spec.stations[static_cast<std::size_t>(i)];
-        machine::DevRoomHudStation& dst = out.stations[out.station_count];
+        runtime::DevRoomHUDStation& dst = out.stations[out.station_count];
         dst.x = st.x;
         dst.y = st.y;
         dst.room = st.workbench_room;
         dst.is_modder = false;
         CopyText(dst.label, sizeof(dst.label), st.label);
         CopyText(dst.detail, sizeof(dst.detail), st.detail);
-        RecordNearbyHudStation(out, dst, px, py, best_dist_sq);
+        RecordNearbyHUDStation(out, dst, px, py, best_dist_sq);
         ++out.station_count;
     }
 }
 
-void AppendSubRoomCustomStations(machine::DevRoomHudSnapshot& out, int room_id, int px, int py,
+void AppendSubRoomCustomStations(runtime::DevRoomHUDSnapshot& out, int room_id, int px, int py,
                                  int& best_dist_sq)
 {
     int auto_slot = 0;
     for (const CustomStationEntry& entry : g_custom_stations)
     {
-        if (entry.value.room_id != room_id || out.station_count >= machine::kDevRoomMaxHudStations)
+        if (entry.value.room_id != room_id || out.station_count >= runtime::kDevRoomMaxHUDStations)
         {
             continue;
         }
         const layout::GridPoint pt = ResolveCustomStationCoords(entry.value, auto_slot, true);
-        machine::DevRoomHudStation& dst = out.stations[out.station_count];
+        runtime::DevRoomHUDStation& dst = out.stations[out.station_count];
         dst.x = pt.x;
         dst.y = pt.y;
         dst.room = entry.value.workbench_room;
@@ -2630,12 +2630,12 @@ void AppendSubRoomCustomStations(machine::DevRoomHudSnapshot& out, int room_id, 
                  entry.value.label != nullptr ? entry.value.label : "Custom Station");
         CopyText(dst.detail, sizeof(dst.detail),
                  entry.value.detail != nullptr ? entry.value.detail : "Modder station");
-        RecordNearbyHudStation(out, dst, px, py, best_dist_sq);
+        RecordNearbyHUDStation(out, dst, px, py, best_dist_sq);
         ++out.station_count;
     }
 }
 
-void FillSubRoomHudSnapshot(machine::DevRoomHudSnapshot& out, int px, int py, int& best_dist_sq)
+void FillSubRoomHUDSnapshot(runtime::DevRoomHUDSnapshot& out, int px, int py, int& best_dist_sq)
 {
     const int room_id = g_runtime.fsm.ctx.active_room_id;
     out.active_room_id = room_id;
@@ -2654,7 +2654,7 @@ void FillSubRoomHudSnapshot(machine::DevRoomHudSnapshot& out, int px, int py, in
         CopyText(out.room_subtitle, sizeof(out.room_subtitle), spec->subtitle);
         AppendSubRoomBuiltInStations(out, *spec, px, py, best_dist_sq);
     }
-    else if (const machine::DevRoomCustomRoom* custom = FindCustomRoom(room_id); custom != nullptr)
+    else if (const runtime::DevRoomCustomRoom* custom = FindCustomRoom(room_id); custom != nullptr)
     {
         out.active_wing = custom->home_wing;
         out.wing_color = custom->accent_rgba;
@@ -2664,26 +2664,26 @@ void FillSubRoomHudSnapshot(machine::DevRoomHudSnapshot& out, int px, int py, in
                  custom->subtitle != nullptr ? custom->subtitle : "Custom modder content room");
     }
     AppendSubRoomCustomStations(out, room_id, px, py, best_dist_sq);
-    if (out.doorway_count < machine::kDevRoomMaxHudDoorways)
+    if (out.doorway_count < runtime::kDevRoomMaxHUDDoorways)
     {
-        machine::DevRoomHudDoorway& ret = out.doorways[out.doorway_count++];
+        runtime::DevRoomHUDDoorway& ret = out.doorways[out.doorway_count++];
         ret.x = layout::kSubRoomReturnX;
         ret.y = layout::kSubRoomReturnY;
-        ret.target_room_id = layout::kGrandHallId;
+        ret.target_room_id = layout::kGrandHallID;
         ret.accent_rgba = layout::kColorReturnBeacon;
         ret.is_return = true;
         CopyText(ret.label, sizeof(ret.label), "Return to Grand Hall");
     }
-    RecordNearbyHudPrompt(out, px, py, layout::kSubRoomReturnX, layout::kSubRoomReturnY,
+    RecordNearbyHUDPrompt(out, px, py, layout::kSubRoomReturnX, layout::kSubRoomReturnY,
                           "Return Doorway", "Step on pad to return to Grand Hall", -1,
                           best_dist_sq);
 }
 
-bool DevRoomHudSnapshotQuery(machine::DevRoomHudSnapshot& out)
+bool DevRoomHUDSnapshotQuery(runtime::DevRoomHUDSnapshot& out)
 {
-    constexpr int kDevHudMaxDistSq = 1000;
+    constexpr int kDevHUDMaxDistSq = 1000;
     out = {};
-    if (!g_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || g_GameAreaId != kDevRoomAreaId)
+    if (!g_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || g_GameAreaId != kDevRoomAreaID)
     {
         return false;
     }
@@ -2693,24 +2693,24 @@ bool DevRoomHudSnapshotQuery(machine::DevRoomHudSnapshot& out)
     out.phase = g_runtime.fsm.phase;
     out.player_x = px;
     out.player_y = py;
-    int best_dist_sq = kDevHudMaxDistSq;
+    int best_dist_sq = kDevHUDMaxDistSq;
     if (g_runtime.fsm.phase == layout::Phase::SubRoom)
     {
-        FillSubRoomHudSnapshot(out, px, py, best_dist_sq);
+        FillSubRoomHUDSnapshot(out, px, py, best_dist_sq);
     }
     else
     {
-        FillGrandHallHudSnapshot(out, px, py, best_dist_sq);
+        FillGrandHallHUDSnapshot(out, px, py, best_dist_sq);
     }
     return true;
 }
 
-machine::DevRoomPhase DevRoomPhaseQuery()
+runtime::DevRoomPhase DevRoomPhaseQuery()
 {
     return g_runtime.fsm.phase;
 }
 
-int DevRoomActiveRoomIdQuery()
+int DevRoomActiveRoomIDQuery()
 {
     return g_runtime.fsm.ctx.active_room_id;
 }
@@ -2720,7 +2720,7 @@ int DevRoomRoomCountQuery()
     return static_cast<int>(layout::kContentRooms.size() + g_custom_rooms.size());
 }
 
-bool DevRoomRoomInfoQuery(int index, machine::DevRoomCustomRoom& out)
+bool DevRoomRoomInfoQuery(int index, runtime::DevRoomCustomRoom& out)
 {
     if (index < 0)
     {
@@ -2752,7 +2752,7 @@ bool DevRoomRoomInfoQuery(int index, machine::DevRoomCustomRoom& out)
 
 bool DevRoomEnterRoom(int room_id)
 {
-    if (room_id == layout::kGrandHallId)
+    if (room_id == layout::kGrandHallID)
     {
         return ReturnToHallInPlace();
     }
@@ -2770,7 +2770,7 @@ bool DevRoomEnterRoom(int room_id)
         ret_pos = dw->return_pos;
         ret_facing = dw->return_facing;
     }
-    else if (const machine::DevRoomCustomRoom* custom = FindCustomRoom(room_id); custom != nullptr)
+    else if (const runtime::DevRoomCustomRoom* custom = FindCustomRoom(room_id); custom != nullptr)
     {
         home_wing = custom->home_wing;
         if (const layout::DoorwaySpec* wing_dw = layout::FindDoorwayForWing(home_wing);
@@ -2800,10 +2800,10 @@ void DevRoomReset()
     {
         entrance = {};
     }
-    machine::DevRoomClearExtensions();
-    machine::DevRoomClearWorldExtensions();
-    machine::DevRoomClearCustomRooms();
-    machine::DevRoomClearCustomStations();
+    runtime::DevRoomClearExtensions();
+    runtime::DevRoomClearWorldExtensions();
+    runtime::DevRoomClearCustomRooms();
+    runtime::DevRoomClearCustomStations();
 }
 
 void DevRoomLoadCatalog(psx::IDiscSource* disc)
@@ -2816,7 +2816,7 @@ int DevRoomEnemyCount()
     return (int)EnemyCatalog().size();
 }
 
-bool DevRoomEnemy(int index, machine::DevRoomEnemy& out)
+bool DevRoomEnemy(int index, runtime::DevRoomEnemy& out)
 {
     const CatalogEnemy* row = CurrentCatalogEnemy(index);
     if (row == nullptr)
@@ -2847,7 +2847,7 @@ int DevRoomShopCount()
     return SHOP_COUNT;
 }
 
-bool DevRoomShop(int index, machine::DevRoomShop& out)
+bool DevRoomShop(int index, runtime::DevRoomShop& out)
 {
     if (index < 0 || index >= SHOP_COUNT)
     {
@@ -2860,7 +2860,7 @@ bool DevRoomShop(int index, machine::DevRoomShop& out)
     return true;
 }
 
-int DevRoomShopStock(int shop, machine::DevRoomShopItem* out, int capacity)
+int DevRoomShopStock(int shop, runtime::DevRoomShopItem* out, int capacity)
 {
     if (shop < 0 || shop >= SHOP_COUNT || out == nullptr || capacity <= 0)
     {
@@ -2878,7 +2878,7 @@ int DevRoomShopStock(int shop, machine::DevRoomShopItem* out, int capacity)
         {
             continue;
         }
-        machine::DevRoomShopItem& row = out[filled++];
+        runtime::DevRoomShopItem& row = out[filled++];
         row = {};
         row.category = category;
         row.id = id;
@@ -2918,7 +2918,7 @@ int DevRoomMasterCount()
     return MASTER_COUNT;
 }
 
-bool DevRoomMaster(int index, machine::DevRoomMaster& out)
+bool DevRoomMaster(int index, runtime::DevRoomMaster& out)
 {
     if (index < 0 || index >= MASTER_COUNT)
     {
@@ -3021,7 +3021,7 @@ Actor* DevRoomActorAt(int index)
     return &g_Actors[index];
 }
 
-bool DevRoomActor(int index, machine::DevRoomActor& out)
+bool DevRoomActor(int index, runtime::DevRoomActor& out)
 {
     Actor* actor = DevRoomActorAt(index);
     if (actor == nullptr)
@@ -3236,7 +3236,7 @@ bool ResolveFlagSlot(int index, FlagSlot& out)
     return false;
 }
 
-void FillFlagInfo(const FlagSlot& slot, machine::DevRoomFlag& out)
+void FillFlagInfo(const FlagSlot& slot, runtime::DevRoomFlag& out)
 {
     out.kind = slot.kind;
     out.group = slot.group;
@@ -3277,7 +3277,7 @@ int DevRoomFlagCount()
            kDevGameFlagBits;
 }
 
-bool DevRoomFlag(int index, machine::DevRoomFlag& out)
+bool DevRoomFlag(int index, runtime::DevRoomFlag& out)
 {
     FlagSlot slot{};
     if (!ResolveFlagSlot(index, slot))
@@ -3308,7 +3308,7 @@ bool DevRoomSetFlag(int index, bool value)
     return true;
 }
 
-bool DevRoomScenarioState(machine::DevRoomScenarioState& out)
+bool DevRoomScenarioState(runtime::DevRoomScenarioState& out)
 {
     out = {};
     out.scenario_id = static_cast<int>(static_cast<unsigned char>(g_ScenarioState.scenario_id));
@@ -3349,7 +3349,7 @@ int DevRoomAssetCount()
     return (int)g_disc_assets.size();
 }
 
-bool DevRoomAsset(int index, machine::DevRoomAsset& out)
+bool DevRoomAsset(int index, runtime::DevRoomAsset& out)
 {
     if (index < 0 || std::cmp_greater_equal(index, g_disc_assets.size()))
     {
@@ -3365,11 +3365,11 @@ bool DevRoomAsset(int index, machine::DevRoomAsset& out)
     return true;
 }
 
-bool DevRoomDiagnostics(machine::DevRoomDiagnostics& out)
+bool DevRoomDiagnostics(runtime::DevRoomDiagnostics& out)
 {
     out = {};
     out.field = g_GameMode == GAME_MODE_FIELD;
-    out.in_world_room = (int)g_GameAreaId == kDevRoomAreaId;
+    out.in_world_room = (int)g_GameAreaId == kDevRoomAreaID;
     out.area = (int)g_GameAreaId;
     out.mode = (int)g_GameMode;
     out.request = (int)g_GameRequest;
@@ -3403,7 +3403,7 @@ bool DevRoomDiagnostics(machine::DevRoomDiagnostics& out)
 
 // ---- Public service table and frame tick -------------------------------------
 
-namespace machine
+namespace runtime
 {
 
 namespace
@@ -3485,7 +3485,7 @@ void DevRoomClearWorldExtensions()
 
 bool DevRoomRegisterCustomRoom(const DevRoomCustomRoom* room)
 {
-    if (room == nullptr || !layout::IsValidCustomRoomId(room->id) || room->name == nullptr ||
+    if (room == nullptr || !layout::IsValidCustomRoomID(room->id) || room->name == nullptr ||
         room->name[0] == '\0')
     {
         return false;
@@ -3565,12 +3565,12 @@ void DevRoomClearCustomStations()
 
 } // namespace machine
 
-namespace game
+namespace bof3
 {
 
 namespace
 {
-void BindDiscoveryServices(machine::DevRoom& services)
+void BindDiscoveryServices(runtime::DevRoom& services)
 {
     services.area_count = &DevRoomAreaCount;
     services.area = &DevRoomArea;
@@ -3588,7 +3588,7 @@ void BindDiscoveryServices(machine::DevRoom& services)
     services.battle_slots = &DevRoomBattleSlots;
 }
 
-void BindEditServices(machine::DevRoom& services)
+void BindEditServices(runtime::DevRoom& services)
 {
     services.warp_area = &DevRoomWarpArea;
     services.fight_formation = &DevRoomFightFormation;
@@ -3611,7 +3611,7 @@ void BindEditServices(machine::DevRoom& services)
     services.load_catalog = &DevRoomLoadCatalog;
 }
 
-void BindCatalogServices(machine::DevRoom& services)
+void BindCatalogServices(runtime::DevRoom& services)
 {
     services.enemy_count = &DevRoomEnemyCount;
     services.enemy = &DevRoomEnemy;
@@ -3626,7 +3626,7 @@ void BindCatalogServices(machine::DevRoom& services)
     services.zenny = &DevRoomZenny;
 }
 
-void BindActorServices(machine::DevRoom& services)
+void BindActorServices(runtime::DevRoom& services)
 {
     services.extension_count = &DevRoomExtensionCount;
     services.extension = &DevRoomExtensionAt;
@@ -3639,7 +3639,7 @@ void BindActorServices(machine::DevRoom& services)
     services.cycle_actor_sprite = &DevRoomCycleActorSprite;
 }
 
-void BindStateServices(machine::DevRoom& services)
+void BindStateServices(runtime::DevRoom& services)
 {
     services.flag_count = &DevRoomFlagCount;
     services.flag = &DevRoomFlag;
@@ -3657,10 +3657,10 @@ void BindStateServices(machine::DevRoom& services)
     services.world_extension = &DevRoomWorldExtensionAt;
     services.take_open_request = &TakeDevRoomOpenRequest;
     services.set_enabled = &SetDevRoomEnabled;
-    services.register_extension = &machine::DevRoomRegisterExtension;
-    services.unregister_extension = &machine::DevRoomUnregisterExtension;
-    services.register_world_extension = &machine::DevRoomRegisterWorldExtension;
-    services.unregister_world_extension = &machine::DevRoomUnregisterWorldExtension;
+    services.register_extension = &runtime::DevRoomRegisterExtension;
+    services.unregister_extension = &runtime::DevRoomUnregisterExtension;
+    services.register_world_extension = &runtime::DevRoomRegisterWorldExtension;
+    services.unregister_world_extension = &runtime::DevRoomUnregisterWorldExtension;
     services.warp_area_at = &DevRoomWarpAreaAt;
     services.set_bgm = &DevRoomSetBgm;
     services.set_encounter_steps = &DevRoomSetEncounterSteps;
@@ -3670,24 +3670,24 @@ void BindStateServices(machine::DevRoom& services)
     services.set_battle_party_full = &DevRoomSetBattlePartyFull;
     services.hall_station_count = &DevRoomHallStationCount;
     services.hall_station = &DevRoomHallStation;
-    services.hud_snapshot = &DevRoomHudSnapshotQuery;
+    services.hud_snapshot = &DevRoomHUDSnapshotQuery;
     services.phase = &DevRoomPhaseQuery;
-    services.active_room_id = &DevRoomActiveRoomIdQuery;
+    services.active_room_id = &DevRoomActiveRoomIDQuery;
     services.room_count = &DevRoomRoomCountQuery;
     services.room_info = &DevRoomRoomInfoQuery;
     services.enter_room = &DevRoomEnterRoom;
     services.return_to_hall = &DevRoomReturnToHall;
     services.take_open_tab_request = &TakeDevRoomOpenTabRequest;
-    services.register_custom_room = &machine::DevRoomRegisterCustomRoom;
-    services.unregister_custom_room = &machine::DevRoomUnregisterCustomRoom;
-    services.register_station = &machine::DevRoomRegisterStation;
-    services.unregister_station = &machine::DevRoomUnregisterStation;
+    services.register_custom_room = &runtime::DevRoomRegisterCustomRoom;
+    services.unregister_custom_room = &runtime::DevRoomUnregisterCustomRoom;
+    services.register_station = &runtime::DevRoomRegisterStation;
+    services.unregister_station = &runtime::DevRoomUnregisterStation;
 }
 } // namespace
 
-machine::DevRoom DevRoomServices()
+runtime::DevRoom DevRoomServices()
 {
-    machine::DevRoom services{};
+    runtime::DevRoom services{};
     BindDiscoveryServices(services);
     BindEditServices(services);
     BindCatalogServices(services);
@@ -3698,7 +3698,7 @@ machine::DevRoom DevRoomServices()
 
 void TickWorldRoomInit()
 {
-    if (g_GameMode != GAME_MODE_FIELD || !std::cmp_equal(g_GameAreaId, kDevRoomAreaId) ||
+    if (g_GameMode != GAME_MODE_FIELD || !std::cmp_equal(g_GameAreaId, kDevRoomAreaID) ||
         !FieldIdle() || g_AreaMapBundle.width != kDevWorldMapWidth ||
         g_AreaMapBundle.height != kDevWorldMapHeight || g_AreaMap.cell_codes == nullptr ||
         g_AreaMap.cell_codes[(kDevWorldHubY * kDevWorldMapWidth) + kDevWorldHubX] ==
@@ -3724,7 +3724,7 @@ void TickWorldRoomInit()
 
 void TickWorldRoomEntrance()
 {
-    if (g_GameMode != GAME_MODE_FIELD || g_GameAreaId == kDevRoomAreaId || !FieldIdle())
+    if (g_GameMode != GAME_MODE_FIELD || g_GameAreaId == kDevRoomAreaID || !FieldIdle())
     {
         return;
     }
@@ -3743,7 +3743,7 @@ void TickWorldRoomEntrance()
         const int rx = (entrance.landing_x << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
         const int ry = (entrance.landing_y << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
         (void)g_runtime.fsm.BeginEnterGrandHall(area, rx, ry, g_Game.members[0].pos.z.fixed);
-        QueuePending(PendingKind::Warp, kDevRoomAreaId, 0, 0, 0);
+        QueuePending(PendingKind::Warp, kDevRoomAreaID, 0, 0, 0);
         core::Log::Info("dev", "Entering Dev Room from area {} portal ({},{})", area, entrance.cx,
                         entrance.cy);
     }
@@ -3752,7 +3752,7 @@ void TickWorldRoomEntrance()
 void TickWorldRoomReturnPad()
 {
     if (g_runtime.pending.kind != PendingKind::None || g_GameMode != GAME_MODE_FIELD ||
-        !std::cmp_equal(g_GameAreaId, kDevRoomAreaId) || !FieldIdle() ||
+        !std::cmp_equal(g_GameAreaId, kDevRoomAreaID) || !FieldIdle() ||
         g_runtime.fsm.phase != layout::Phase::GrandHall)
     {
         return;
@@ -3794,7 +3794,7 @@ void TickBattlePreviewReturn()
     }
     if (g_runtime.fsm.BeginReturnFromBattle())
     {
-        QueuePending(PendingKind::Warp, kDevRoomAreaId, 0, 0, 0);
+        QueuePending(PendingKind::Warp, kDevRoomAreaID, 0, 0, 0);
         core::Log::Info("dev", "Battle preview ended; returning to Dev Room room {}",
                         g_runtime.fsm.ctx.target_room_id);
     }
@@ -3885,7 +3885,7 @@ bool StepPendingAction()
     case PendingKind::Warp:
     {
         const bool done = StepAreaWarp(g_runtime.pending.area);
-        if (done && g_runtime.pending.area != kDevRoomAreaId)
+        if (done && g_runtime.pending.area != kDevRoomAreaID)
         {
             ResetWorldRoomState();
         }
@@ -3919,7 +3919,7 @@ void DevRoomTick()
     TickWorldRoomInit();
     TickBattlePreviewReturn();
     TickWorldRoomEntrance();
-    if (g_GameMode == GAME_MODE_FIELD && std::cmp_equal(g_GameAreaId, kDevRoomAreaId))
+    if (g_GameMode == GAME_MODE_FIELD && std::cmp_equal(g_GameAreaId, kDevRoomAreaID))
     {
         UpdateWorldRoomStations();
     }

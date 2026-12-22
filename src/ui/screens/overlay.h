@@ -16,7 +16,7 @@
 #include <string_view>
 #include <vector>
 
-namespace frontend
+namespace platform
 {
 class AudioOut;
 }
@@ -31,22 +31,22 @@ namespace psx
 class IDiscSource;
 }
 
-namespace machine
+namespace runtime
 {
 class Machine;
 }
-
-namespace engine
-{
-struct InspectorSnapshot;
 
 namespace ui
 {
 class Canvas;
 class Localization;
-}
+} // namespace ui
 
-using frontend::AudioOut;
+namespace runtime
+{
+struct InspectorSnapshot;
+
+using platform::AudioOut;
 class CCheats;
 class CCrashReporter;
 class COverlayBridge;
@@ -55,7 +55,7 @@ class IInput;
 struct OverlayState;
 struct SaveStateEnvelope;
 
-void SyncRestoredRng(machine::Machine& machine, Settings* settings, bool vanilla);
+void SyncRestoredRng(runtime::Machine& machine, Settings* settings, bool vanilla);
 
 enum class BootPhase : std::uint8_t
 {
@@ -108,8 +108,8 @@ struct ModStoreUpdate
 
 struct OverlayConfig
 {
-    const machine::Game* game = nullptr;
-    machine::Machine* machine = nullptr;
+    const runtime::Game* game = nullptr;
+    runtime::Machine* machine = nullptr;
     psx::IDiscSource* disc = nullptr;
     Settings* settings = nullptr;
     CCheats* cheats = nullptr;
@@ -119,8 +119,8 @@ struct OverlayConfig
     DiskWorker* disk_worker = nullptr;
     std::function<CCrashReporter*()> crash_reporter = {};
     ui::Localization* localization = nullptr;
-    std::function<machine::Machine*()> reset_machine = {};
-    std::function<machine::Machine*()> reset_to_title = {};
+    std::function<runtime::Machine*()> reset_machine = {};
+    std::function<runtime::Machine*()> reset_to_title = {};
     std::function<bool()> open_card_save = {};
     std::function<bool()> save_suspend = {};
     /// The rewind feature's buffer, or null while rewind is off. The feature owns it (allocated on
@@ -158,7 +158,7 @@ struct OverlayConfig
     std::function<std::string()> console_mods_reload = {};
     std::function<void()> on_settings_changed = {};
     std::function<void()> test_feedback = {};
-    std::function<void(const machine::FeedbackEvent&)> push_feedback = {};
+    std::function<void(const runtime::FeedbackEvent&)> push_feedback = {};
     std::filesystem::path settings_file;
     const LaunchOverrides* launch_overrides = nullptr;
     std::filesystem::path save_dir;
@@ -230,18 +230,18 @@ void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio = nullptr);
 
 using DiscCheck = std::function<std::string(const std::filesystem::path&)>;
 
-std::string WrongDiscSentence(const std::optional<std::string>& found, const machine::Game& game,
+std::string WrongDiscSentence(const std::optional<std::string>& found, const runtime::Game& game,
                               std::string_view reason);
 std::filesystem::path ExecutableDir();
 [[nodiscard]] bool IsPortableMode();
 std::filesystem::path SettingsDir(std::string_view config_name);
-bool AskForDisc(const machine::Game& game, std::string_view message, const DiscCheck& check,
+bool AskForDisc(const runtime::Game& game, std::string_view message, const DiscCheck& check,
                 const std::filesystem::path& settings_file = {}, Settings* settings = nullptr);
-void ShowFatal(const machine::Game& game, std::string_view sentence);
+void ShowFatal(const runtime::Game& game, std::string_view sentence);
 
-bool RunBootDiscPicker(const machine::Game& game, std::string_view message, const DiscCheck& check,
+bool RunBootDiscPicker(const runtime::Game& game, std::string_view message, const DiscCheck& check,
                        const Settings* settings = nullptr);
-void RunBootFatal(const machine::Game& game, std::string_view sentence,
+void RunBootFatal(const runtime::Game& game, std::string_view sentence,
                   const std::filesystem::path& log_path);
 
 }

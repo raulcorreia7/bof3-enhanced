@@ -8,12 +8,12 @@
 #include <string_view>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 
 inline constexpr std::size_t kExtendedResistanceCount = 9U;
 inline constexpr std::int16_t kUnsetResistance = -32768;
-inline constexpr std::int32_t kUnsetId = -1;
+inline constexpr std::int32_t kUnsetID = -1;
 
 struct StatScale
 {
@@ -49,16 +49,16 @@ struct EnemyScaleSpec
     std::int16_t crit_rate_delta = 0;
     std::int16_t counter_rate_delta = 0;
 
-    std::int32_t phase_override = kUnsetId;
+    std::int32_t phase_override = kUnsetID;
 
     double exp_mult = 1.0;
     double zenny_mult = 1.0;
     std::int64_t exp_flat = 0;
     std::int64_t zenny_flat = 0;
-    std::int32_t drop_item_id = kUnsetId;
-    std::int32_t drop_rate = kUnsetId;
-    std::int32_t steal_item_id = kUnsetId;
-    std::int32_t steal_rate = kUnsetId;
+    std::int32_t drop_item_id = kUnsetID;
+    std::int32_t drop_rate = kUnsetID;
+    std::int32_t steal_item_id = kUnsetID;
+    std::int32_t steal_rate = kUnsetID;
 };
 
 struct EnemyScaleEntry
@@ -70,7 +70,7 @@ struct EnemyScaleEntry
 struct EnemySpawnRequest
 {
     std::uint32_t enemy_id = 0U;
-    std::int32_t slot = kUnsetId; // -1 selects the next free battle slot.
+    std::int32_t slot = kUnsetID; // -1 selects the next free battle slot.
     std::int32_t x = 0;
     std::int32_t y = 0;
     bool has_scale = false;

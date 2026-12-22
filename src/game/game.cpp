@@ -67,7 +67,7 @@ extern "C"
 
 // NOLINTEND(readability-identifier-naming)
 
-namespace game
+namespace bof3
 {
 namespace
 {
@@ -90,9 +90,9 @@ void RegisterBootCallbacks()
     psx::CdDrive::RegisterAllowedCallback(XaSyncCallback());
 }
 
-game::EmiLoaderBindings BuildEmiBindings() noexcept
+bof3::EmiLoaderBindings BuildEmiBindings() noexcept
 {
-    return game::EmiLoaderBindings{
+    return bof3::EmiLoaderBindings{
         .exe_image_name = "exe/slus_004_22",
         .slot_lbas = g_EmiSlotLbas,
         .slot_count = kDiscCatalog.size(),
@@ -125,7 +125,7 @@ bool InstallFieldAssets(psx::IDiscSource& disc)
     return true;
 }
 
-bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
+bool OnBoot(psx::IDiscSource& disc, runtime::OverlayRegistry& overlays)
 {
     if (!psx::TryBindDefaultArenas(s_psx_arenas, s_psx_scratchpad) ||
         !psx::ActiveArenas()->TryReset())
@@ -136,22 +136,22 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
     ClearAllHookFeatures();
     ClearAllHookFuncs();
     ClearAllUnblockHooks();
-    game::ReapplyModHost();
+    bof3::ReapplyModHost();
     s_psx_scratchpad.fill(0U);
     psx::ResetGuestRam();
     psx::ClearResidentRegions();
     RegisterBootCallbacks();
-    for (const machine::StateRegion& region : NativeStateRegions())
+    for (const runtime::StateRegion& region : NativeStateRegions())
     {
         psx::RegisterResidentRegion(static_cast<std::uint8_t*>(region.ResolvedPtr()),
                                     region.ResolvedSize());
     }
     NativeResetAll();
-    for (const ModTable& table : game::kModTables)
+    for (const ModTable& table : bof3::kModTables)
     {
         if (table.apply == MOD_APPLY_BOOT)
         {
-            DataTables_Apply(game::InstalledModHost(), DataTables_Find(table.row));
+            DataTables_Apply(bof3::InstalledModHost(), DataTables_Find(table.row));
         }
     }
     psx::SetOrderingTableClip(&MenuClip);
@@ -169,7 +169,7 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
     };
     psx::SetPrimitiveOwner(&FieldOwnerLookup, owners);
     overlays.SetSlotHooks(NativeSlotHooks());
-    return game::InstallEmiLoader(overlays, disc, BuildEmiBindings()) && InstallFieldAssets(disc);
+    return bof3::InstallEmiLoader(overlays, disc, BuildEmiBindings()) && InstallFieldAssets(disc);
 }
 
 void RunMain()
@@ -179,14 +179,14 @@ void RunMain()
 
 } // namespace
 
-machine::CardSaveReadiness ReadCardSaveReadiness()
+runtime::CardSaveReadiness ReadCardSaveReadiness()
 {
     const auto sites = psx::CurrentResumeSites();
     if (!sites || !psx::IsGameLoopSites(*sites))
     {
-        return machine::CardSaveReadiness::Unavailable;
+        return runtime::CardSaveReadiness::Unavailable;
     }
-    return static_cast<machine::CardSaveReadiness>(NativeCardSaveReadiness());
+    return static_cast<runtime::CardSaveReadiness>(NativeCardSaveReadiness());
 }
 
 bool OpenCardSave()
@@ -195,10 +195,10 @@ bool OpenCardSave()
     return sites && psx::IsGameLoopSites(*sites) && OpenCardSaveNative() != 0;
 }
 
-const machine::Game& GameDescriptor()
+const runtime::Game& GameDescriptor()
 {
     // NOLINTNEXTLINE(readability-identifier-naming)
-    static const machine::Game kGame{
+    static const runtime::Game kGame{
         .title = "Breath of Fire III",
         .short_name = "BOF III",
         .serial = kSerial,
@@ -234,7 +234,7 @@ const machine::Game& GameDescriptor()
         .read_battle_health =
             []()
         {
-            machine::BattleHealth health;
+            runtime::BattleHealth health;
             BattleHealthRead(&health.current, &health.maximum);
             return health;
         },

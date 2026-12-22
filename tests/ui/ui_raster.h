@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine::ui_test
+namespace runtime::ui_test
 {
 
 class Raster
@@ -40,7 +40,7 @@ public:
     {
         for (const ui::DrawCommand& cmd : data.cmds)
         {
-            const ui::CpuTextureView* tex =
+            const ui::CPUTextureView* tex =
                 (cmd.texture_index >= 0 &&
                  static_cast<std::size_t>(cmd.texture_index) < data.textures.size())
                     ? &data.textures[static_cast<std::size_t>(cmd.texture_index)]
@@ -55,7 +55,7 @@ public:
 
     [[nodiscard]] bool Save(const std::string& path) const
     {
-        return frontend::SaveRgba32Png(path, m_px, m_w, m_h);
+        return platform::SaveRgba32PNG(path, m_px, m_w, m_h);
     }
 
     [[nodiscard]] int Width() const noexcept { return m_w; }
@@ -67,7 +67,7 @@ public:
     [[nodiscard]] static bool SaveRgba(const std::string& path, int w, int h,
                                        std::span<const std::uint8_t> rgba)
     {
-        return frontend::SaveRgba32Png(path, rgba, w, h);
+        return platform::SaveRgba32PNG(path, rgba, w, h);
     }
 
 private:
@@ -87,7 +87,7 @@ private:
                 static_cast<float>((c >> kShiftA) & kMask)};
     }
 
-    static ui::Color4 FetchTexel(const ui::CpuTextureView* tex, int tx, int ty) noexcept
+    static ui::Color4 FetchTexel(const ui::CPUTextureView* tex, int tx, int ty) noexcept
     {
         constexpr float kByteMax = 255.0F;
         tx = core::Clamp(tx, 0, tex->width - 1);
@@ -105,7 +105,7 @@ private:
                 static_cast<float>(t[2]) / kByteMax, static_cast<float>(t[3]) / kByteMax};
     }
 
-    void SampleTexture(const ui::CpuTextureView* tex, float u, float v, ui::Color4& col) const
+    void SampleTexture(const ui::CPUTextureView* tex, float u, float v, ui::Color4& col) const
     {
         if (tex == nullptr || tex->pixels == nullptr || tex->width <= 0 || tex->height <= 0)
         {
@@ -144,7 +144,7 @@ private:
     }
 
     void Triangle(const ui::DrawVertex* verts, const std::uint32_t* idx, const ui::Rect& clip,
-                  const ui::CpuTextureView* tex)
+                  const ui::CPUTextureView* tex)
     {
         constexpr float kMinArea = 1.0e-6F;
         constexpr float kHalf = 0.5F;

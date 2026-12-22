@@ -60,9 +60,9 @@ constexpr std::size_t kBrokenFrameEnd = 36U;
 constexpr int kSlotOne = 1;
 constexpr int kInvalidSlotHigh = 16;
 
-constexpr std::int16_t kVramW = static_cast<std::int16_t>(psx::kCanonicalVramWidth);
-constexpr std::int16_t kVramH = static_cast<std::int16_t>(psx::kCanonicalVramHeight);
-constexpr std::size_t kVramPixels = psx::kCanonicalVramWidth * psx::kCanonicalVramHeight;
+constexpr std::int16_t kVRAMW = static_cast<std::int16_t>(psx::kCanonicalVRAMWidth);
+constexpr std::int16_t kVRAMH = static_cast<std::int16_t>(psx::kCanonicalVRAMHeight);
+constexpr std::size_t kVRAMPixels = psx::kCanonicalVRAMWidth * psx::kCanonicalVRAMHeight;
 
 constexpr std::int16_t kClut4X = 0;
 constexpr std::int16_t kClut4Y = 256;
@@ -256,10 +256,10 @@ std::vector<std::uint16_t> ReadPixels(psx::IVideo& video, psx::VideoRect rect)
     return out;
 }
 
-std::uint64_t HashFullVram(psx::IVideo& video)
+std::uint64_t HashFullVRAM(psx::IVideo& video)
 {
-    std::vector<std::uint32_t> words(kVramPixels / 2U, 0U);
-    video.StoreImage({0, 0, kVramW, kVramH}, words.data());
+    std::vector<std::uint32_t> words(kVRAMPixels / 2U, 0U);
+    video.StoreImage({0, 0, kVRAMW, kVRAMH}, words.data());
     const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(words.data()),
                                               words.size() * sizeof(std::uint32_t));
     return core::Fnv1a64(bytes);
@@ -353,11 +353,11 @@ void EmitSolidRect(psx::IVideo& video, int x, int y, int w, int h, unsigned r, u
           static_cast<int>(rect.size()));
 }
 
-void ReplayGpuParityScene(psx::IVideo& video)
+void ReplayGPUParityScene(psx::IVideo& video)
 {
     video.HardReset();
     video.SetAreaStart(0, 0);
-    video.SetAreaEnd(kVramW - 1, kVramH - 1);
+    video.SetAreaEnd(kVRAMW - 1, kVRAMH - 1);
     video.SetOffset(0, 0);
     video.SetMask(0, 0);
     UploadTestTexturesAndCluts(video);
@@ -396,7 +396,7 @@ void ReplayGpuParityScene(psx::IVideo& video)
 
 void TestLoadMoveStoreAndHeadlessParity()
 {
-    auto sw = classic_host::CreateSoftwareVideo(nullptr);
+    auto sw = platform::CreateSoftwareVideo(nullptr);
     auto headless = psx::MakeHeadlessVideo();
     CHECK(sw != nullptr && headless != nullptr);
     if (!sw || !headless)
@@ -460,33 +460,33 @@ void TestAbrModesDistinct(psx::IVideo& video)
     }
 }
 
-void TestGpuRasterizerAndVramDeterminism()
+void TestGPURasterizerAndVRAMDeterminism()
 {
-    auto first = classic_host::CreateSoftwareVideo(nullptr);
-    auto second = classic_host::CreateSoftwareVideo(nullptr);
+    auto first = platform::CreateSoftwareVideo(nullptr);
+    auto second = platform::CreateSoftwareVideo(nullptr);
     CHECK(first != nullptr && second != nullptr);
     if (!first || !second)
     {
         return;
     }
 
-    ReplayGpuParityScene(*first);
-    ReplayGpuParityScene(*second);
-    const std::uint64_t hash_first = HashFullVram(*first);
-    const std::uint64_t hash_second = HashFullVram(*second);
+    ReplayGPUParityScene(*first);
+    ReplayGPUParityScene(*second);
+    const std::uint64_t hash_first = HashFullVRAM(*first);
+    const std::uint64_t hash_second = HashFullVRAM(*second);
     CHECK(hash_first != core::kFnv1a64OffsetBasis);
     CHECK(hash_first == hash_second);
     TestAbrModesDistinct(*first);
 
-    classic_host::SetPreferredRenderer("software");
-    const bool ready = classic_host::InitHostPlatform();
+    platform::SetPreferredRenderer("software");
+    const bool ready = platform::InitHostPlatform();
     CHECK(ready);
     if (ready)
     {
-        auto& active = classic_host::HostVideo();
+        auto& active = platform::HostVideo();
         CHECK(psx::ActiveVideo() == &active);
-        ReplayGpuParityScene(active);
-        const std::uint64_t hash_active = HashFullVram(active);
+        ReplayGPUParityScene(active);
+        const std::uint64_t hash_active = HashFullVRAM(active);
         CHECK(hash_active == hash_first);
         std::printf(
             "parity vram fnv1a64: %016llx (replay1=%016llx replay2=%016llx active=%016llx)\n",
@@ -495,7 +495,7 @@ void TestGpuRasterizerAndVramDeterminism()
             static_cast<unsigned long long>(hash_second),
             static_cast<unsigned long long>(hash_active));
     }
-    classic_host::ShutdownHostPlatform();
+    platform::ShutdownHostPlatform();
     CHECK(psx::ActiveVideo() == nullptr);
 }
 
@@ -528,12 +528,12 @@ void CheckSingleButtonMap(psx::PadToken token, std::uint16_t expected_bit)
 {
     psx::PadDeviceState state{};
     state.buttons[static_cast<std::size_t>(token)] = true;
-    CHECK(classic_host::PadStateToDigital(state) == expected_bit);
+    CHECK(platform::PadStateToDigital(state) == expected_bit);
 }
 
 void TestAudioAndInputContract()
 {
-    classic_host::AudioOut audio;
+    platform::AudioOut audio;
     CHECK(!audio.IsOutputMuted());
     CHECK(!audio.IsLowPassEnabled());
 
@@ -543,21 +543,21 @@ void TestAudioAndInputContract()
     CHECK(std::ranges::any_of(pcm_a, [](std::int16_t sample) { return sample != 0; }));
 
     const psx::PadDeviceState empty{};
-    CHECK(classic_host::PadStateToDigital(empty) == 0U);
+    CHECK(platform::PadStateToDigital(empty) == 0U);
 
     constexpr std::array<std::pair<psx::PadToken, std::uint16_t>, 12> kButtonMap{{
-        {psx::PadToken::DpadUp, psx::PadBit::kUp},
-        {psx::PadToken::DpadDown, psx::PadBit::kDown},
-        {psx::PadToken::DpadLeft, psx::PadBit::kLeft},
-        {psx::PadToken::DpadRight, psx::PadBit::kRight},
-        {psx::PadToken::South, psx::PadBit::kCross},
-        {psx::PadToken::East, psx::PadBit::kCircle},
-        {psx::PadToken::West, psx::PadBit::kSquare},
-        {psx::PadToken::North, psx::PadBit::kTriangle},
-        {psx::PadToken::LeftShoulder, psx::PadBit::kL1},
-        {psx::PadToken::RightShoulder, psx::PadBit::kR1},
-        {psx::PadToken::Start, psx::PadBit::kStart},
-        {psx::PadToken::Back, psx::PadBit::kSelect},
+        {psx::PadToken::DpadUp, psx::detail::kUp},
+        {psx::PadToken::DpadDown, psx::detail::kDown},
+        {psx::PadToken::DpadLeft, psx::detail::kLeft},
+        {psx::PadToken::DpadRight, psx::detail::kRight},
+        {psx::PadToken::South, psx::detail::kCross},
+        {psx::PadToken::East, psx::detail::kCircle},
+        {psx::PadToken::West, psx::detail::kSquare},
+        {psx::PadToken::North, psx::detail::kTriangle},
+        {psx::PadToken::LeftShoulder, psx::detail::kL1},
+        {psx::PadToken::RightShoulder, psx::detail::kR1},
+        {psx::PadToken::Start, psx::detail::kStart},
+        {psx::PadToken::Back, psx::detail::kSelect},
     }};
     psx::PadDeviceState all_state{};
     std::uint16_t expected_all = 0U;
@@ -570,16 +570,16 @@ void TestAudioAndInputContract()
 
     psx::PadDeviceState triggers{};
     triggers.left_trigger = kAnalogThreshold;
-    CHECK(classic_host::PadStateToDigital(triggers) == psx::PadBit::kL2);
+    CHECK(platform::PadStateToDigital(triggers) == psx::detail::kL2);
     triggers = {};
     triggers.right_trigger = kAnalogThreshold;
-    CHECK(classic_host::PadStateToDigital(triggers) == psx::PadBit::kR2);
+    CHECK(platform::PadStateToDigital(triggers) == psx::detail::kR2);
 
     all_state.left_trigger = kAnalogThreshold;
     all_state.right_trigger = kAnalogThreshold;
-    expected_all = static_cast<std::uint16_t>(expected_all | psx::PadBit::kL2 | psx::PadBit::kR2);
-    CHECK(classic_host::PadStateToDigital(all_state) == expected_all);
-    CHECK(psx::PadBit::FromPsyqMask(psx::PadBit::ToPsyqMask(expected_all)) == expected_all);
+    expected_all = static_cast<std::uint16_t>(expected_all | psx::detail::kL2 | psx::detail::kR2);
+    CHECK(platform::PadStateToDigital(all_state) == expected_all);
+    CHECK(psx::detail::FromPsyqMask(psx::detail::ToPsyqMask(expected_all)) == expected_all);
 }
 
 void CheckCliRendererOption(std::string_view flag, std::string_view expected)
@@ -587,7 +587,7 @@ void CheckCliRendererOption(std::string_view flag, std::string_view expected)
     std::string arg0 = "bof3-classic";
     std::string arg1(flag);
     std::array<char*, 2> argv{arg0.data(), arg1.data()};
-    const classic::Options opts = classic::ParseOptions(2, argv.data());
+    const runtime::ClassicOptions opts = runtime::ParseOptions(2, argv.data());
     CHECK(!opts.invalid && opts.renderer == expected);
 }
 
@@ -599,10 +599,10 @@ void TestCliRendererContract()
     CheckCliRendererOption("--software", "software");
     CheckCliRendererOption("--vulkan", "vulkan");
 
-    CHECK(classic::ResolveRenderer("software", "vulkan", "auto") == "software");
-    CHECK(classic::ResolveRenderer("", "vulkan", "software") == "vulkan");
-    CHECK(classic::ResolveRenderer("", "", "software") == "software");
-    CHECK(classic::ResolveRenderer("", "", "") == "auto");
+    CHECK(runtime::ResolveRenderer("software", "vulkan", "auto") == "software");
+    CHECK(runtime::ResolveRenderer("", "vulkan", "software") == "vulkan");
+    CHECK(runtime::ResolveRenderer("", "", "software") == "software");
+    CHECK(runtime::ResolveRenderer("", "", "") == "auto");
 
     std::string arg0 = "bof3-classic";
     for (const std::string_view rejected :
@@ -610,7 +610,7 @@ void TestCliRendererContract()
     {
         std::string arg1(rejected);
         std::array<char*, 2> argv{arg0.data(), arg1.data()};
-        CHECK(classic::ParseOptions(2, argv.data()).invalid);
+        CHECK(runtime::ParseOptions(2, argv.data()).invalid);
     }
 }
 
@@ -621,7 +621,7 @@ int main()
 {
     classic_parity::TestMemoryCardParityAndGolden();
     classic_parity::TestLoadMoveStoreAndHeadlessParity();
-    classic_parity::TestGpuRasterizerAndVramDeterminism();
+    classic_parity::TestGPURasterizerAndVRAMDeterminism();
     classic_parity::TestAudioAndInputContract();
     classic_parity::TestCliRendererContract();
     return classic_parity::g_failures == 0 ? 0 : 1;

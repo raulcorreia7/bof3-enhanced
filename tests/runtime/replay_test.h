@@ -5,8 +5,8 @@
 
 #include "runtime/game.h"
 
-namespace machine::test
+namespace runtime::test
 {
-bool CheckContinuation(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video);
-bool CheckSchedules(psx::IDiscSource& disc, const machine::Game& game, psx::IVideo& video);
+bool CheckContinuation(psx::IDiscSource& disc, const runtime::Game& game, psx::IVideo& video);
+bool CheckSchedules(psx::IDiscSource& disc, const runtime::Game& game, psx::IVideo& video);
 }

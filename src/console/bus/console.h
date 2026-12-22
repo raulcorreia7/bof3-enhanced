@@ -18,7 +18,7 @@ struct Console
     void SoftReset();
     void Shutdown();
 
-    Spu spu{};
+    SPU spu{};
     XaDecoder xa{};
     CdDrive cd{};
     MemoryCards memcards{};
