@@ -6,6 +6,8 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.7.0-rc.1] - 2026-12-22
+
 ### Added
 
 - Quarantined SDL3 GPU video backend files under `src/platform/video/sdl/` (enforced by
@@ -24,9 +26,9 @@ All user-visible changes to the port. The format follows
   world lighting, weather sparks, and companion brightmaps (`_e.png`, `_brightmap.png`,
   `_emissive.png`) bloom into HDR headroom.
 - Schema 1 `render_overrides` and shader controls for Radiance Cascades shadow-casting / contact
-  shadows (`shadow_strength`, `shadow_softness`) and water/wet-floor screen-space planar
-  reflections (`reflection_strength`, `reflection_ripple`, `reflection_zone_mask`), strictly
-  behind `GameUI` and off under `--vanilla`.
+  shadows (`shadow_strength`, `shadow_softness`) and water/wet-floor screen-space planar reflections
+  (`reflection_strength`, `reflection_ripple`, `reflection_zone_mask`), strictly behind `GameUI` and
+  off under `--vanilla`.
 - Audio Studio DSP quality options under `[audio.output]` (locked to hardware defaults under
   `--vanilla`): selectable SPU voice interpolation (`voice_interpolation`: `gaussian`,
   `cubic_hermite`, or 8-tap Kaiser windowed `sinc8` with precomputed lookup table), 32-bit float
@@ -155,6 +157,9 @@ All user-visible changes to the port. The format follows
   branches from `tools/check_luau.py` and `tools/package.sh`, and documented the C++ backend vs Rust
   consumer boundary, target 7-layer namespace map, and modern idTech engineering principles in
   `docs/coding-style.md` and `AGENTS.md`.
+- Bumped `third_party/bof3-decomp` to `2a3eadc141` (`#4056`), consolidating split overlay/engine
+  TUs, unifying `SEAM_`/`Seam_` prefixes, adding verified retail bug-fix hook toggles, and guarding
+  div-zero, OOB, null, shift UB, and LP64 defects.
 - Unified mod hook argument unpacking (`UnpackModHookArgs`), hook lookup and named table/cap
   override storage (`NamedOverrideStore`), canonical table-name alias resolution
   (`ModCanonicalTableName`), `ModOriginal` support probing, and field-camera seam declarations in
@@ -892,4 +897,5 @@ All user-visible changes to the port. The format follows
 [0.6.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.5.0...v0.6.0
 [0.6.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.0...v0.6.1
 [0.6.4]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.1...v0.6.4
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.4...HEAD
+[0.7.0-rc.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.4...v0.7.0-rc.1
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0-rc.1...HEAD
