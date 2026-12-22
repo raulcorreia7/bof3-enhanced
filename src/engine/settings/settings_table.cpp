@@ -124,7 +124,8 @@ constexpr int kPresetMsgSpeedFast = 2;
 constexpr int kPresetMsgSpeedTurbo = 4;
 constexpr int kPresetMultiplier1x = 1;
 constexpr int kPresetMultiplier5x = 5;
-constexpr int kPresetMultiplier100x = 100;
+constexpr int kPresetMultiplier10x = 10;
+constexpr int kPresetShopMin = runtime::detail::kShopPricePercentMin;
 constexpr int kPresetPercentOff = 0;
 constexpr int kPresetPercentHalf = 50;
 constexpr int kPresetPercentThreeQuarters = 75;
@@ -281,8 +282,8 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .fast_cd_load = true,
         .fast_run = true,
         .always_run = true,
-        .zenny_multiplier = kPresetMultiplier100x,
-        .drop_rate_multiplier = kPresetMultiplier100x,
+        .zenny_multiplier = kPresetMultiplier10x,
+        .drop_rate_multiplier = kPresetMultiplier10x,
         .bench_exp_percent = kPresetPercentDefault,
         .encounter_rate = kPresetPercentOff,
         .no_random_encounters = true,
@@ -291,8 +292,8 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .field_step_regen_percent = kPresetFieldRegenStrongPercent,
         .ap_cost_percent = kPresetPercentOff,
         .dragon_ap_percent = kPresetPercentOff,
-        .shop_buy_percent = kPresetPercentOff,
-        .shop_sell_percent = kPresetPercentOff,
+        .shop_buy_percent = kPresetShopMin,
+        .shop_sell_percent = kPresetShopMin,
         .master_penalty_mode = kPresetMasterPenaltyNone,
         .free_skill_notes = true,
         .learn_rate_mode = 3,
@@ -486,7 +487,7 @@ ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view 
 
 ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view key)
 {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 32> kMap{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 33> kMap{{
         {"cheats.leveling_speed", "cheats.rewards"},
         {"cheats.zenny_multiplier", "cheats.rewards"},
         {"cheats.drop_rate_multiplier", "cheats.rewards"},
@@ -510,6 +511,7 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
         {"cheats.monster_level_scaling", "cheats.scaling"},
         {"cheats.monster_level_offset", "cheats.scaling"},
         {"cheats.monster_level_target", "cheats.scaling"},
+        {"cheats.dragon_trial", "cheats.scaling"},
         {"cheats.learn_rate_mode", "cheats.skills"},
         {"cheats.learn_rate_percent", "cheats.skills"},
         {"cheats.steal_rate_mode", "cheats.skills"},
@@ -1022,6 +1024,7 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.linear_filter = false;
     settings.cheats.field_step_regen = runtime::kFieldStepRegenOff;
     settings.cheats.field_step_regen_percent = 0;
+    settings.cheats.world_tier = runtime::detail::kWorldTierNeutral;
 }
 
 int ChoiceIndexForValue(const SettingSpec& spec, int value) noexcept

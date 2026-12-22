@@ -102,6 +102,7 @@ void FillCheatFrameScalingAndFlags(runtime::CheatFrame& out, const CheatSettings
     out.monster_level_scaling = s.monster_level_scaling;
     out.monster_level_offset = s.monster_level_offset;
     out.monster_level_target = s.monster_level_target;
+    out.world_tier = s.world_tier;
     out.field_step_regen = s.field_step_regen;
     out.field_step_regen_percent = s.field_step_regen_percent;
     out.ap_cost_percent = s.ap_cost_percent;
@@ -141,6 +142,7 @@ CheatSettings NeutralCheatSettings() noexcept
     neutral.monster_level_scaling = runtime::kAreaScalingOff;
     neutral.monster_level_offset = runtime::kAreaScalingOffsetDefault;
     neutral.monster_level_target = 0;
+    neutral.world_tier = runtime::detail::kWorldTierNeutral;
     return neutral;
 }
 
@@ -171,6 +173,8 @@ void ClampCombatScalingSettings(CheatSettings& out, const CheatSettings& setting
     out.monster_level_target =
         core::Clamp(settings.monster_level_target, runtime::kAreaScalingTargetMin,
                     runtime::kAreaScalingTargetMax);
+    out.world_tier = core::Clamp(settings.world_tier, runtime::detail::kWorldTierMin,
+                                 runtime::detail::kWorldTierMax);
 }
 
 void ClampEconomyAndModeSettings(CheatSettings& out, const CheatSettings& settings) noexcept

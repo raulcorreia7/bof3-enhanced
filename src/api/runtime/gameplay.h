@@ -148,6 +148,7 @@ struct CheatFrame
     int monster_level_scaling = 0;
     int monster_level_offset = kAreaScalingOffsetDefault;
     int monster_level_target = 0;
+    int world_tier = runtime::detail::kWorldTierNeutral;
     int field_step_regen = kFieldStepRegenDefault;
     int field_step_regen_percent = kFieldStepRegenDefaultPercent;
     int ap_cost_percent = 100;

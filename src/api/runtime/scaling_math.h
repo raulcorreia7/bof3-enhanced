@@ -24,7 +24,7 @@ inline constexpr int kEnemyApCap = 65534; // 65535 is infinite AP sentinel
 inline constexpr int kEnemyApSentinel = 65535;
 inline constexpr int kEnemyExpCap = 65535; // EnemyBattler.exp is u16
 inline constexpr int kEnemyZennyCap = 65535; // EnemyBattler.zenny is u16
-inline constexpr int kEnemyLevelCap = 9999; // Battle_RollBaseDamage overflows > 10922
+inline constexpr int kEnemyLevelCap = 255; // Matches kMaxLevelUnlocked (practical RPG cap)
 inline constexpr int kApCostCeiling = 255; // Ability.cost is u8
 inline constexpr int kChanceCeiling = 255; // drop roll is u8
 inline constexpr int kStealCeiling = 256;
@@ -40,16 +40,133 @@ inline constexpr int kAreaScalingOver = 4;
 inline constexpr int kAreaScalingHard = 5;
 inline constexpr int kAreaScalingCustom = 6;
 inline constexpr int kAreaScalingDefault = kAreaScalingClose;
-inline constexpr int kAreaScalingOffsetMin = -9999;
-inline constexpr int kAreaScalingOffsetMax = 9999;
+inline constexpr int kAreaScalingOffsetMin = -50;
+inline constexpr int kAreaScalingOffsetMax = 50;
 inline constexpr int kAreaScalingOffsetDefault = -1;
 inline constexpr int kAreaScalingTargetMin = 0;
 inline constexpr int kAreaScalingTargetMax = kEnemyLevelCap;
 
-inline constexpr int kAreaScalingOffsetUiMin = -50;
-inline constexpr int kAreaScalingOffsetUiMax = 50;
+inline constexpr int kAreaScalingOffsetUiMin = -25;
+inline constexpr int kAreaScalingOffsetUiMax = 25;
 inline constexpr int kAreaScalingTargetUiMin = 0;
-inline constexpr int kAreaScalingTargetUiMax = 999;
+inline constexpr int kAreaScalingTargetUiMax = kEnemyLevelCap;
+
+inline constexpr int kMaxLevelRetail = 99;
+inline constexpr int kMaxLevelUnlocked = 255;
+
+// Signed Dragon Trial bounds (-5 Whelp V .. 0 Standard .. +12 Brood XII .. +16 Kaiser XVI).
+inline constexpr int kWorldTierMin = -5;
+inline constexpr int kWorldTierNeutral = 0;
+inline constexpr int kWorldTierMax = 16;
+inline constexpr double kWorldTierPosHpBase = 1.22;
+inline constexpr double kWorldTierPosApBase = 1.12;
+inline constexpr double kWorldTierPosCoreBase = 1.10;
+inline constexpr double kWorldTierPosAgiBase = 1.04;
+inline constexpr double kWorldTierPosExpBase = 1.18;
+inline constexpr double kWorldTierPosZennyBase = 1.15;
+inline constexpr int kWorldTierPosRateBonusPerTier = 8;
+inline constexpr int kWorldTierPosPackDivisor = 4;
+inline constexpr double kWorldTierNegHpBase = 0.82;
+inline constexpr double kWorldTierNegCoreBase = 0.88;
+inline constexpr double kWorldTierNegAgiBase = 0.94;
+inline constexpr double kWorldTierNegRewardBase = 0.92;
+inline constexpr double kWorldTierNegRewardFloor = 0.65;
+inline constexpr int kProgressionRampStartLevel = 50;
+inline constexpr double kProgressionRampSpan = 49.0;
+inline constexpr double kProgressionRampMaxBonus = 0.15;
+inline constexpr double kPostGameLogCoeff = 0.45;
+inline constexpr double kPostGameLogKnee = 25.0;
+inline constexpr double kMagicWardHalfK = 250.0;
+
+[[nodiscard]] constexpr double EvalHyperbolicCap(double raw, double max_cap, double half_k) noexcept
+{
+    if (raw <= 0.0 || max_cap <= 0.0 || half_k <= 0.0)
+    {
+        return 0.0;
+    }
+    return max_cap * (raw / (raw + half_k));
+}
+
+struct WorldTierProfile
+{
+    int tier = kWorldTierNeutral;
+    double hp_mult = 1.0;
+    double ap_mult = 1.0;
+    double core_mult = 1.0;
+    double agi_mult = 1.0;
+    double ability_mult = 1.0;
+    double exp_mult = 1.0;
+    double zenny_mult = 1.0;
+    int pack_delta = 0;
+    int rate_bonus_pct = 0;
+};
+
+[[nodiscard]] inline double EvalDragonTrialProgression(int tier, int party_avg_level,
+                                                       int max_level) noexcept
+{
+    if (tier <= kWorldTierNeutral || party_avg_level <= kProgressionRampStartLevel)
+    {
+        return 1.0;
+    }
+    const int capped_lvl = std::min(party_avg_level, kMaxLevelRetail);
+    const double t_frac =
+        static_cast<double>(std::min(tier, kWorldTierMax)) / static_cast<double>(kWorldTierMax);
+    double pressure =
+        1.0 +
+        (kProgressionRampMaxBonus *
+         (static_cast<double>(capped_lvl - kProgressionRampStartLevel) / kProgressionRampSpan) *
+         t_frac);
+    if (max_level > kMaxLevelRetail && party_avg_level > kMaxLevelRetail)
+    {
+        const double over = static_cast<double>(party_avg_level - kMaxLevelRetail);
+        pressure *= 1.0 + (kPostGameLogCoeff * std::log(1.0 + (over / kPostGameLogKnee)) *
+                           (0.5 + (0.5 * t_frac)));
+    }
+    return pressure;
+}
+
+[[nodiscard]] inline WorldTierProfile EvalWorldTierProfile(int raw_tier, int party_avg_level = 1,
+                                                           int max_level = kMaxLevelRetail) noexcept
+{
+    const int t = std::clamp(raw_tier, kWorldTierMin, kWorldTierMax);
+    if (t == kWorldTierNeutral)
+    {
+        return WorldTierProfile{};
+    }
+    if (t > 0)
+    {
+        const auto e = static_cast<double>(t);
+        const double pressure = EvalDragonTrialProgression(t, party_avg_level, max_level);
+        const double core = std::pow(kWorldTierPosCoreBase, e) * pressure;
+        return WorldTierProfile{
+            .tier = t,
+            .hp_mult = std::pow(kWorldTierPosHpBase, e) * pressure,
+            .ap_mult = std::pow(kWorldTierPosApBase, e) * pressure,
+            .core_mult = core,
+            .agi_mult = std::pow(kWorldTierPosAgiBase, e) * std::sqrt(pressure),
+            .ability_mult = core,
+            .exp_mult = std::pow(kWorldTierPosExpBase, e) * pressure,
+            .zenny_mult = std::pow(kWorldTierPosZennyBase, e) * pressure,
+            .pack_delta = t / kWorldTierPosPackDivisor,
+            .rate_bonus_pct = t * kWorldTierPosRateBonusPerTier,
+        };
+    }
+    const auto u = static_cast<double>(-t);
+    const double core = std::pow(kWorldTierNegCoreBase, u);
+    const double rew = std::max(kWorldTierNegRewardFloor, std::pow(kWorldTierNegRewardBase, u));
+    return WorldTierProfile{
+        .tier = t,
+        .hp_mult = std::pow(kWorldTierNegHpBase, u),
+        .ap_mult = core,
+        .core_mult = core,
+        .agi_mult = std::pow(kWorldTierNegAgiBase, u),
+        .ability_mult = core,
+        .exp_mult = rew,
+        .zenny_mult = rew,
+        .pack_delta = -std::max(1, (-t + 1) / 2),
+        .rate_bonus_pct = 0,
+    };
+}
 
 struct ModeValue
 {
@@ -76,10 +193,10 @@ inline constexpr int kFieldStepRegenLight = 1;
 inline constexpr int kFieldStepRegenMedium = 2;
 inline constexpr int kFieldStepRegenStrong = 3;
 inline constexpr int kFieldStepRegenCustom = 4;
-inline constexpr int kFieldStepRegenPercentMin = -5000;
-inline constexpr int kFieldStepRegenPercentMax = 5000;
-inline constexpr int kFieldStepRegenPercentUiMin = -500;
-inline constexpr int kFieldStepRegenPercentUiMax = 500;
+inline constexpr int kFieldStepRegenPercentMin = -200;
+inline constexpr int kFieldStepRegenPercentMax = 300;
+inline constexpr int kFieldStepRegenPercentUiMin = -100;
+inline constexpr int kFieldStepRegenPercentUiMax = 200;
 
 inline constexpr std::array<ModeValue, 4> kFieldStepRegenPresets = {{
     {kFieldStepRegenOff, 0},
@@ -92,78 +209,181 @@ inline constexpr int kFieldStepRegenDefault = kFieldStepRegenLight;
 inline constexpr int kFieldStepRegenDefaultPercent = 50;
 
 // Lifted user-configurable setting bounds (hard bounds vs ergonomic UI slider hints).
-inline constexpr int kCombatScalingMinPercent = -5000;
-inline constexpr int kCombatScalingMaxPercent = 5000;
-inline constexpr int kCombatScalingUiMinPercent = -500;
-inline constexpr int kCombatScalingUiMaxPercent = 500;
+inline constexpr int kCombatScalingMinPercent = -200;
+inline constexpr int kCombatScalingMaxPercent = 300;
+inline constexpr int kCombatScalingUiMinPercent = -100;
+inline constexpr int kCombatScalingUiMaxPercent = 200;
 inline constexpr int kCombatScalingStepPercent = 5;
 
-inline constexpr int kFastRunSpeedMinPercent = 10;
-inline constexpr int kFastRunSpeedMaxPercent = 1000;
-inline constexpr int kFastRunSpeedUiMinPercent = 15;
-inline constexpr int kFastRunSpeedUiMaxPercent = 400;
+inline constexpr int kFastRunSpeedMinPercent = 50;
+inline constexpr int kFastRunSpeedMaxPercent = 300;
+inline constexpr int kFastRunSpeedUiMinPercent = 50;
+inline constexpr int kFastRunSpeedUiMaxPercent = 250;
 inline constexpr int kFastRunSpeedDefaultPercent = 150;
 
-inline constexpr int kLevelingSpeedMinPercent = -10'000;
-inline constexpr int kLevelingSpeedMaxPercent = 10'000;
-inline constexpr int kLevelingSpeedUiMinPercent = -500;
-inline constexpr int kLevelingSpeedUiMaxPercent = 1000;
+inline constexpr int kLevelingSpeedMinPercent = 0;
+inline constexpr int kLevelingSpeedMaxPercent = 500;
+inline constexpr int kLevelingSpeedUiMinPercent = 0;
+inline constexpr int kLevelingSpeedUiMaxPercent = 400;
 inline constexpr int kLevelingSpeedStepPercent = 25;
 inline constexpr int kLevelingSpeedNeutralPercent = 100;
 inline constexpr int kLevelingSpeedDefaultPercent = 150;
 
-inline constexpr int kMinCheatMultiplier = -1000;
-inline constexpr int kMaxCheatMultiplier = 1000;
-inline constexpr int kCheatMultiplierUiMin = -100;
-inline constexpr int kCheatMultiplierUiMax = 100;
-inline constexpr int kMaxFishMultiplier = 1000;
-inline constexpr int kFishMultiplierUiMin = -100;
-inline constexpr int kFishMultiplierUiMax = 100;
+inline constexpr int kMinCheatMultiplier = 0;
+inline constexpr int kMaxCheatMultiplier = 10;
+inline constexpr int kCheatMultiplierUiMin = 0;
+inline constexpr int kCheatMultiplierUiMax = 10;
+inline constexpr int kMaxFishMultiplier = 10;
+inline constexpr int kFishMultiplierUiMin = 0;
+inline constexpr int kFishMultiplierUiMax = 10;
 
-inline constexpr int kEncounterRateMinPercent = -10'000;
-inline constexpr int kEncounterRateMaxPercent = 10'000;
+inline constexpr int kEncounterRateMinPercent = 0;
+inline constexpr int kEncounterRateMaxPercent = 400;
 inline constexpr int kEncounterRateUiMinPercent = 0;
-inline constexpr int kEncounterRateUiMaxPercent = 500;
+inline constexpr int kEncounterRateUiMaxPercent = 300;
 inline constexpr int kEncounterRateStepPercent = 10;
 
-inline constexpr int kBenchExpMinPercent = -10'000;
-inline constexpr int kBenchExpMaxPercent = 10'000;
-inline constexpr int kBenchExpUiMinPercent = -500;
-inline constexpr int kBenchExpUiMaxPercent = 500;
+inline constexpr int kBenchExpMinPercent = 0;
+inline constexpr int kBenchExpMaxPercent = 200;
+inline constexpr int kBenchExpUiMinPercent = 0;
+inline constexpr int kBenchExpUiMaxPercent = 150;
 inline constexpr int kBenchExpStepPercent = 25;
 
-inline constexpr int kApCostPercentMin = -10'000;
-inline constexpr int kApCostPercentMax = 10'000;
-inline constexpr int kApCostPercentUiMin = -500;
-inline constexpr int kApCostPercentUiMax = 500;
+inline constexpr int kApCostPercentMin = 0;
+inline constexpr int kApCostPercentMax = 300;
+inline constexpr int kApCostPercentUiMin = 0;
+inline constexpr int kApCostPercentUiMax = 200;
 inline constexpr int kApCostPercentDefault = 100;
 inline constexpr int kApCostPercentStep = 25;
 
-inline constexpr int kShopPricePercentMin = -10'000;
-inline constexpr int kShopPricePercentMax = 10'000;
-inline constexpr int kShopPricePercentUiMin = -500;
-inline constexpr int kShopPricePercentUiMax = 500;
+inline constexpr int kShopPricePercentMin = 10;
+inline constexpr int kShopPricePercentMax = 300;
+inline constexpr int kShopPricePercentUiMin = 25;
+inline constexpr int kShopPricePercentUiMax = 200;
 inline constexpr int kShopPricePercentStep = 5;
 
-inline constexpr int kFairySpeedMin = 0;
-inline constexpr int kFairySpeedMax = 1000;
-inline constexpr int kFairySpeedUiMax = 100;
+inline constexpr int kFairySpeedMin = 1;
+inline constexpr int kFairySpeedMax = 10;
+inline constexpr int kFairySpeedUiMax = 10;
 
 inline constexpr int kRatePercentMin = 0;
 inline constexpr int kRatePercentDefault = 100;
 inline constexpr int kRatePercentStep = 25;
-inline constexpr int kLearnRatePercentMax = 10000;
-inline constexpr int kLearnRatePercentUiMax = 1000;
-inline constexpr int kStealRatePercentMax = 10000;
-inline constexpr int kStealRatePercentUiMax = 1000;
-inline constexpr int kEscapeRatePercentMax = 1000;
-inline constexpr int kEscapeRatePercentUiMax = 1000;
+inline constexpr int kLearnRatePercentMax = 500;
+inline constexpr int kLearnRatePercentUiMax = 400;
+inline constexpr int kStealRatePercentMax = 500;
+inline constexpr int kStealRatePercentUiMax = 400;
+inline constexpr int kEscapeRatePercentMax = 500;
+inline constexpr int kEscapeRatePercentUiMax = 400;
 
-inline constexpr int kMaxLevelRetail = 99;
-inline constexpr int kMaxLevelUnlocked = 255;
 inline constexpr int kMaxRngMode = 3;
 inline constexpr int kMaxScaleCurve = 2;
+
+// Unified enemy scaling exponents (regular and boss) shared across stats, abilities, and rewards.
+inline constexpr double kEnemyHpExponent = 1.30;
+inline constexpr double kEnemyApExponent = 1.05;
+inline constexpr double kEnemyCoreStatExponent = 1.08; // Power, Defense, Intelligence
+inline constexpr double kEnemyAgiExponent = 0.65;
 inline constexpr double kEnemyAbilityExponent = 0.90;
+inline constexpr double kBossHpExponent = 1.45;
+inline constexpr double kBossApExponent = 1.15;
+inline constexpr double kBossCoreStatExponent = 1.15;
+inline constexpr double kBossAgiExponent = 0.72;
+inline constexpr double kBossAbilityExponent = 1.00;
+inline constexpr double kBossDragonTrialBonusPerTier = 0.03;
+inline constexpr std::int64_t kBossRewardBonusPct = 25;
+inline constexpr double kEnemyExpExponent = 2.00;
+inline constexpr double kEnemyZennyExponent = 1.60;
+
+// Shared combat, consumable, breath, equipment regen, and field hazard reference constants.
+inline constexpr std::int64_t kMagicIntSoftCap = 200;
+inline constexpr std::int64_t kMagicIntDivisor = 400;
+inline constexpr std::int64_t kHealIntSoftCap = 200;
+inline constexpr std::int64_t kHealIntDivisor = 400;
+inline constexpr std::int64_t kApDrainIntDivisor = 800; // 0.5x dampened vs magic damage
+inline constexpr std::int64_t kSkillStatSoftCap = 250;
+inline constexpr std::int64_t kSkillPwrDivisor = 500;
+inline constexpr std::int64_t kSkillAgiHalfDivisor = 2;
+inline constexpr std::int64_t kBreathHpSoftCap = 1200;
+inline constexpr std::int64_t kBreathHpDivisor = 2400;
+inline constexpr std::int64_t kConsumableIntScaleFactor = 2; // 0.5x dampened INT bonus vs spells
+inline constexpr std::int64_t kRetailPoolRefHp = 999;
+inline constexpr std::int64_t kRetailPoolRefAp = 999;
+inline constexpr std::int64_t kEquipRegenRefHp = 500;
+inline constexpr std::int64_t kEquipRegenMax = 999;
+inline constexpr std::int64_t kFloorDamageRefHp = 999;
+inline constexpr std::int64_t kFloorDamageMax = 255;
+inline constexpr std::int64_t kFishingBiteChanceMax = 16;
+inline constexpr std::int64_t kCoreStatHpDivisor = 4; // Normalizes max_hp to PWR-like scale
+inline constexpr std::int64_t kOpposedAnchor = 100;
+inline constexpr std::int64_t kOpposedMinPct = 65;
+inline constexpr std::int64_t kOpposedMaxPct = 150;
+inline constexpr double kOpposedStrengthDivisor = 200.0;
+inline constexpr std::int64_t kTriageMaxBonusPct = 15;
+inline constexpr std::int64_t kDifficultyLevelStepPct = 2;
+inline constexpr std::int64_t kDifficultyPackStepPct = 8;
+inline constexpr std::int64_t kDifficultyMaxPct = 150;
+inline constexpr std::int64_t kBreathDefAgiOrLvlWeight = 4;
+
+enum class EnemyStatKind : std::uint8_t
+{
+    Hp,
+    Ap,
+    Power,
+    Defense,
+    Agility,
+    Intelligence,
+};
+
+enum class AbilityStatAxis : std::uint8_t
+{
+    None,
+    MaxHp,
+    MaxAp,
+    Power,
+    Defense,
+    Agility,
+    Intelligence,
+    Level,
+};
+
+struct CombatStatBlock
+{
+    std::int64_t max_hp = 0;
+    std::int64_t max_ap = 0;
+    std::int64_t power = 0;
+    std::int64_t defense = 0;
+    std::int64_t agility = 0;
+    std::int64_t intelligence = 0;
+    std::int64_t level = 0;
+};
+
+struct CombatantSnapshot
+{
+    std::int32_t level = 0;
+    std::int32_t hp = 0;
+    std::int32_t max_hp = 0;
+    std::int32_t ap = 0;
+    std::int32_t max_ap = 0;
+    std::int32_t power = 0;
+    std::int32_t defense = 0;
+    std::int32_t agility = 0;
+    std::int32_t intelligence = 0;
+    bool is_party = false;
+
+    [[nodiscard]] constexpr CombatStatBlock ToStatBlock() const noexcept
+    {
+        return CombatStatBlock{
+            .max_hp = max_hp,
+            .max_ap = max_ap,
+            .power = power,
+            .defense = defense,
+            .agility = agility,
+            .intelligence = intelligence,
+            .level = level,
+        };
+    }
+};
 
 enum class ScaleCurve : std::uint8_t
 {
@@ -224,13 +444,14 @@ struct StageCurveSpec
 
 [[nodiscard]] constexpr std::array<std::uint8_t, 8>
 ComputeEncounterSpawnChances(int scaling_mode, int level_offset, int level_target,
-                             int party_avg_level) noexcept
+                             int party_avg_level, int world_tier = kWorldTierNeutral) noexcept
 {
-    if (scaling_mode <= kAreaScalingOff)
-    {
-        return kRetailEncounterSpawnChances;
-    }
-    const int delta = AreaScalingDelta(scaling_mode, level_offset, level_target, party_avg_level);
+    const int base_delta =
+        (scaling_mode <= kAreaScalingOff)
+            ? 0
+            : AreaScalingDelta(scaling_mode, level_offset, level_target, party_avg_level);
+    const int wt = std::clamp(world_tier, kWorldTierMin, kWorldTierMax);
+    const int delta = base_delta + (wt > 0 ? wt : (wt < 0 ? wt : 0));
     if (delta == 0)
     {
         return kRetailEncounterSpawnChances;
@@ -259,28 +480,34 @@ ComputeEncounterSpawnChances(int scaling_mode, int level_offset, int level_targe
     return chances;
 }
 
-[[nodiscard]] constexpr int ComputeScalingReinforcementCount(int scaling_mode, int level_offset,
-                                                             int level_target,
-                                                             int party_avg_level) noexcept
+[[nodiscard]] constexpr int
+ComputeScalingReinforcementCount(int scaling_mode, int level_offset, int level_target,
+                                 int party_avg_level, int world_tier = kWorldTierNeutral) noexcept
 {
-    if (scaling_mode <= kAreaScalingOff)
+    int count = 0;
+    if (scaling_mode > kAreaScalingOff)
     {
-        return 0;
+        const int delta =
+            AreaScalingDelta(scaling_mode, level_offset, level_target, party_avg_level);
+        if (delta >= 12)
+        {
+            count = 3;
+        }
+        else if (delta >= 8)
+        {
+            count = 2;
+        }
+        else if (delta >= 4)
+        {
+            count = 1;
+        }
     }
-    const int delta = AreaScalingDelta(scaling_mode, level_offset, level_target, party_avg_level);
-    if (delta < 4)
+    const int wt = std::clamp(world_tier, kWorldTierMin, kWorldTierMax);
+    if (wt > 0)
     {
-        return 0;
+        count += wt / kWorldTierPosPackDivisor;
     }
-    if (delta >= 12)
-    {
-        return 3;
-    }
-    if (delta >= 8)
-    {
-        return 2;
-    }
-    return 1;
+    return std::min(count, 7);
 }
 
 [[nodiscard]] constexpr int FieldRegenPresetPercent(int mode, bool& matched) noexcept
@@ -758,9 +985,78 @@ ScaleCombatPercentWithCurve(std::int64_t raw_stat, std::int64_t soft_cap, std::i
                                     ceiling);
 }
 
+// Forward declarations for rate and fixed-point primitives defined below.
+[[nodiscard]] constexpr std::int64_t ApplyLearnRatePercent(std::int64_t denom,
+                                                           std::int32_t pct) noexcept;
+[[nodiscard]] constexpr std::int64_t ApplyEscapeRatePercent(std::int64_t value,
+                                                            std::int32_t pct) noexcept;
+[[nodiscard]] constexpr std::int64_t ApplyStealRatePercent(std::int64_t value,
+                                                           std::int32_t pct) noexcept;
+[[nodiscard]] constexpr std::uint64_t StepFixedPointPool(std::uint64_t& acc, std::uint64_t step_fp,
+                                                         std::uint64_t scale, std::uint64_t current,
+                                                         std::uint64_t max_val, bool healing,
+                                                         std::uint64_t drain_floor) noexcept;
+
+// Small composable primitives shared by all 9 typed domain scaling entrypoints.
+[[nodiscard]] constexpr std::int64_t AbsDamageClamped(std::int64_t value,
+                                                      std::int64_t ceiling) noexcept
+{
+    if (value >= 0)
+    {
+        return value;
+    }
+    return value == std::numeric_limits<std::int64_t>::min() ? ceiling : -value;
+}
+
+[[nodiscard]] constexpr std::int64_t ClampScaledResult(std::int64_t value, std::int64_t floor_val,
+                                                       std::int64_t ceiling) noexcept
+{
+    const std::int64_t limit = ceiling > 0 ? ceiling : kDamageCapUncapped;
+    return std::clamp<std::int64_t>(value, floor_val, limit);
+}
+
+[[nodiscard]] constexpr double EnemyStatExponent(EnemyStatKind kind, bool is_boss = false) noexcept
+{
+    switch (kind)
+    {
+    case EnemyStatKind::Hp:
+        return is_boss ? kBossHpExponent : kEnemyHpExponent;
+    case EnemyStatKind::Ap:
+        return is_boss ? kBossApExponent : kEnemyApExponent;
+    case EnemyStatKind::Agility:
+        return is_boss ? kBossAgiExponent : kEnemyAgiExponent;
+    case EnemyStatKind::Power:
+    case EnemyStatKind::Defense:
+    case EnemyStatKind::Intelligence:
+    default:
+        return is_boss ? kBossCoreStatExponent : kEnemyCoreStatExponent;
+    }
+}
+
+[[nodiscard]] constexpr double BossDragonTrialMult(int tier, bool is_boss) noexcept
+{
+    return (is_boss && tier > kWorldTierNeutral)
+               ? (1.0 + (kBossDragonTrialBonusPerTier *
+                         static_cast<double>(std::min(tier, kWorldTierMax))))
+               : 1.0;
+}
+
+[[nodiscard]] constexpr std::int64_t EnemyStatCap(EnemyStatKind kind) noexcept
+{
+    if (kind == EnemyStatKind::Hp)
+    {
+        return kEnemyHpCap;
+    }
+    if (kind == EnemyStatKind::Ap)
+    {
+        return kEnemyApCap;
+    }
+    return kBattleStatCap;
+}
+
 [[nodiscard]] inline std::int64_t ScaleEnemyAbilityPower(std::int64_t value, int base_level,
-                                                         int effective_level, int curve,
-                                                         int cap) noexcept
+                                                         int effective_level, int curve, int cap,
+                                                         bool is_boss = false) noexcept
 {
     if (value <= 0 || base_level <= 0 || effective_level <= 0 || effective_level == base_level)
     {
@@ -768,8 +1064,762 @@ ScaleCombatPercentWithCurve(std::int64_t raw_stat, std::int64_t soft_cap, std::i
     }
     const auto scale_curve = static_cast<ScaleCurve>(std::clamp(curve, 0, kMaxScaleCurve));
     const std::int64_t ceiling = cap > 0 ? static_cast<std::int64_t>(cap) : kDamageCapUncapped;
-    return ScaleRelativeLevel(value, effective_level, base_level, kEnemyAbilityExponent,
-                              scale_curve, 1, ceiling);
+    const double exp = is_boss ? kBossAbilityExponent : kEnemyAbilityExponent;
+    return ScaleRelativeLevel(value, effective_level, base_level, exp, scale_curve, 1, ceiling);
+}
+
+[[nodiscard]] constexpr std::int64_t EvalAbilityStatAxis(const CombatStatBlock& stats,
+                                                         AbilityStatAxis axis) noexcept
+{
+    switch (axis)
+    {
+    case AbilityStatAxis::MaxHp:
+        return stats.max_hp / kCoreStatHpDivisor;
+    case AbilityStatAxis::MaxAp:
+        return stats.max_ap;
+    case AbilityStatAxis::Power:
+        return stats.power;
+    case AbilityStatAxis::Defense:
+        return stats.defense;
+    case AbilityStatAxis::Agility:
+        return stats.agility;
+    case AbilityStatAxis::Intelligence:
+        return stats.intelligence;
+    case AbilityStatAxis::Level:
+        return stats.level;
+    case AbilityStatAxis::None:
+    default:
+        return 0;
+    }
+}
+
+[[nodiscard]] constexpr std::int64_t EvalCompositeStat(const CombatStatBlock& stats,
+                                                       AbilityStatAxis primary,
+                                                       AbilityStatAxis secondary) noexcept
+{
+    if (primary == AbilityStatAxis::None && secondary == AbilityStatAxis::None)
+    {
+        return stats.power + (stats.agility / kSkillAgiHalfDivisor);
+    }
+    const std::int64_t first = EvalAbilityStatAxis(stats, primary);
+    if (secondary == AbilityStatAxis::None || secondary == primary)
+    {
+        return first;
+    }
+    return first + (EvalAbilityStatAxis(stats, secondary) / kSkillAgiHalfDivisor);
+}
+
+[[nodiscard]] inline std::int64_t ApplyPlayerEdgeAndComeback(
+    std::int64_t value, std::int64_t raw_stat, std::int64_t soft_cap, std::int64_t divisor,
+    std::int32_t setting_pct, bool is_party, ScaleCurve curve, std::int32_t extra_edge_pct = 0,
+    std::int32_t comeback_pct = 0, std::int64_t ceiling = kDamageCapUncapped) noexcept
+{
+    if (value <= 0 || setting_pct == 0 || divisor <= 0)
+    {
+        return value;
+    }
+    const std::int64_t total_pct = ScaleCombatPercentWithCurve(
+        raw_stat, soft_cap, divisor, setting_pct, is_party, curve, extra_edge_pct, comeback_pct);
+    return ScalePercentRoundPositive(value, total_pct, ceiling);
+}
+
+[[nodiscard]] inline std::int64_t EvalCurveFactor(std::int64_t amount, double factor,
+                                                  std::int64_t ceiling) noexcept
+{
+    if (amount <= 0 || !std::isfinite(factor) || factor <= 0.0)
+    {
+        return amount <= 0 ? amount : 0;
+    }
+    const double scaled = static_cast<double>(amount) * factor;
+    if (!std::isfinite(scaled) || scaled >= static_cast<double>(ceiling))
+    {
+        return ceiling;
+    }
+    return ClampScaledResult(std::llround(scaled), 1, ceiling);
+}
+
+[[nodiscard]] inline std::int64_t EvalOpposedFactorPct(std::int64_t atk_stat, std::int64_t def_stat,
+                                                       std::int32_t scaling_pct,
+                                                       ScaleCurve curve) noexcept
+{
+    if (scaling_pct == 0 || atk_stat <= 0 || def_stat <= 0)
+    {
+        return kPercent;
+    }
+    const auto eff_atk = static_cast<double>(EvalEffectiveStat(atk_stat, kMagicIntSoftCap, curve));
+    const auto eff_def = static_cast<double>(EvalEffectiveStat(def_stat, kMagicIntSoftCap, curve));
+    const auto anchor = static_cast<double>(kOpposedAnchor);
+    const double ratio = (eff_atk + anchor) / (eff_def + anchor);
+    const double mag =
+        std::min(1.0, std::abs(static_cast<double>(scaling_pct)) / kOpposedStrengthDivisor);
+    const double sign = scaling_pct > 0 ? 1.0 : -1.0;
+    const double weighted = std::pow(ratio, sign * mag);
+    if (!std::isfinite(weighted) || weighted <= 0.0)
+    {
+        return kPercent;
+    }
+    return ClampScaledResult(std::llround(weighted * static_cast<double>(kPercent)), kOpposedMinPct,
+                             kOpposedMaxPct);
+}
+
+[[nodiscard]] inline std::int64_t EvalTriageUrgencyPct(std::int64_t hp,
+                                                       std::int64_t max_hp) noexcept
+{
+    if (max_hp <= 0 || hp <= 0 || hp * 2 >= max_hp)
+    {
+        return kPercent;
+    }
+    const double deficit = 1.0 - ((2.0 * static_cast<double>(hp)) / static_cast<double>(max_hp));
+    const std::int64_t bonus =
+        std::llround(static_cast<double>(kTriageMaxBonusPct) * deficit * deficit);
+    return kPercent + std::clamp<std::int64_t>(bonus, 0, kTriageMaxBonusPct);
+}
+
+[[nodiscard]] constexpr std::int64_t EvalEncounterDifficultyPct(int level_delta,
+                                                                int extra_pack_count) noexcept
+{
+    if (level_delta <= 0 && extra_pack_count <= 0)
+    {
+        return kPercent;
+    }
+    const std::int64_t lvl_bonus =
+        level_delta > 0 ? static_cast<std::int64_t>(level_delta) * kDifficultyLevelStepPct : 0;
+    const std::int64_t pack_bonus =
+        extra_pack_count > 0 ? static_cast<std::int64_t>(extra_pack_count) * kDifficultyPackStepPct
+                             : 0;
+    return std::clamp<std::int64_t>(kPercent + lvl_bonus + pack_bonus, kPercent, kDifficultyMaxPct);
+}
+
+[[nodiscard]] inline std::int64_t ApplyOpposedModifier(std::int64_t value, std::int64_t atk_stat,
+                                                       std::int64_t def_stat,
+                                                       std::int32_t scaling_pct, ScaleCurve curve,
+                                                       std::int64_t cap) noexcept
+{
+    const std::int64_t factor_pct = EvalOpposedFactorPct(atk_stat, def_stat, scaling_pct, curve);
+    if (factor_pct == kPercent)
+    {
+        return value;
+    }
+    return ScalePercentRoundPositive(value, factor_pct, cap);
+}
+
+[[nodiscard]] inline std::int64_t
+ScaleBreathValue(std::int64_t value, std::int64_t max_hp, std::int32_t skill_pwr_scaling,
+                 std::int32_t magic_int_scaling, bool is_party, ScaleCurve curve,
+                 std::int32_t extra_edge_pct = 0, std::int32_t comeback_pct = 0,
+                 std::int64_t cap = kDamageCapUncapped) noexcept
+{
+    if (value <= 0 || max_hp <= 0 || (skill_pwr_scaling == 0 && magic_int_scaling == 0))
+    {
+        return value;
+    }
+    const std::int32_t setting = skill_pwr_scaling != 0 ? skill_pwr_scaling : magic_int_scaling;
+    return ApplyPlayerEdgeAndComeback(value, max_hp, kBreathHpSoftCap, kBreathHpDivisor, setting,
+                                      is_party, curve, extra_edge_pct, comeback_pct, cap);
+}
+
+[[nodiscard]] inline std::int64_t
+ScaleConsumablePool(std::int64_t amount, std::int64_t user_int, std::int64_t target_max_pool,
+                    std::int64_t retail_ref_max, std::int32_t healing_int_scaling, int curve,
+                    std::int64_t cap = kDamageCapUncapped) noexcept
+{
+    if (amount <= 0)
+    {
+        return amount;
+    }
+    const bool over_retail = retail_ref_max > 0 && target_max_pool > retail_ref_max;
+    if (healing_int_scaling == 0 && !over_retail)
+    {
+        return amount;
+    }
+    const std::int64_t ceiling = cap > 0 ? cap : kDamageCapUncapped;
+    std::int64_t scaled = amount;
+    if (over_retail)
+    {
+        const double ratio =
+            static_cast<double>(target_max_pool) / static_cast<double>(retail_ref_max);
+        scaled = EvalCurveFactor(amount, std::sqrt(ratio), ceiling);
+    }
+    if (healing_int_scaling != 0)
+    {
+        const auto scale_curve = static_cast<ScaleCurve>(std::clamp(curve, 0, kMaxScaleCurve));
+        constexpr std::int64_t kItemIntDivisor = kHealIntDivisor * kConsumableIntScaleFactor;
+        scaled = ApplyPlayerEdgeAndComeback(scaled, user_int, kHealIntSoftCap, kItemIntDivisor,
+                                            healing_int_scaling, false, scale_curve, 0, 0, ceiling);
+    }
+    return ClampScaledResult(scaled, 1, ceiling);
+}
+
+[[nodiscard]] inline std::int64_t ScaleEquipRegen(std::int64_t value, std::int64_t max_hp,
+                                                  std::int32_t field_regen_pct) noexcept
+{
+    if (value <= 0 || (field_regen_pct <= 0 && max_hp <= kRetailPoolRefHp))
+    {
+        return value;
+    }
+    double factor = 1.0;
+    if (max_hp > kEquipRegenRefHp)
+    {
+        factor *= std::sqrt(static_cast<double>(max_hp) / static_cast<double>(kEquipRegenRefHp));
+    }
+    if (field_regen_pct > 0)
+    {
+        factor *= 1.0 + (static_cast<double>(field_regen_pct) / static_cast<double>(kPercent));
+    }
+    return EvalCurveFactor(value, factor, kEquipRegenMax);
+}
+
+[[nodiscard]] inline std::int64_t ScaleFloorDamage(std::int64_t value, std::int64_t max_hp,
+                                                   bool enemy_scaling_active) noexcept
+{
+    if (value <= 0 || !enemy_scaling_active || max_hp <= kFloorDamageRefHp)
+    {
+        return value;
+    }
+    const double factor =
+        std::sqrt(static_cast<double>(max_hp) / static_cast<double>(kFloorDamageRefHp));
+    return EvalCurveFactor(value, factor, kFloorDamageMax);
+}
+
+// 1. Enemy stats (HP/AP/Power/Defense/Agility/Intelligence).
+struct EnemyStatScaleRequest
+{
+    std::int64_t value = 0;
+    EnemyStatKind kind = EnemyStatKind::Hp;
+    int base_level = 0;
+    int effective_level = 0;
+    int world_tier = kWorldTierNeutral;
+    ScaleCurve curve = ScaleCurve::Classic;
+    bool at_sentinel = false;
+    bool is_boss = false;
+};
+
+[[nodiscard]] inline double WorldTierStatMult(const WorldTierProfile& p,
+                                              EnemyStatKind kind) noexcept
+{
+    switch (kind)
+    {
+    case EnemyStatKind::Hp:
+        return p.hp_mult;
+    case EnemyStatKind::Ap:
+        return p.ap_mult;
+    case EnemyStatKind::Agility:
+        return p.agi_mult;
+    case EnemyStatKind::Power:
+    case EnemyStatKind::Defense:
+    case EnemyStatKind::Intelligence:
+    default:
+        return p.core_mult;
+    }
+}
+
+[[nodiscard]] inline std::int64_t ScaleEnemyStat(const EnemyStatScaleRequest& req) noexcept
+{
+    if (req.at_sentinel || req.value <= 0)
+    {
+        return req.value;
+    }
+    const bool level_changed =
+        req.base_level > 0 && req.effective_level > 0 && req.effective_level != req.base_level;
+    std::int64_t out = req.value;
+    if (level_changed)
+    {
+        out = ScaleRelativeLevel(out, req.effective_level, req.base_level,
+                                 EnemyStatExponent(req.kind, req.is_boss), req.curve, 1,
+                                 EnemyStatCap(req.kind));
+    }
+    if (req.world_tier != kWorldTierNeutral)
+    {
+        double mult = WorldTierStatMult(
+            EvalWorldTierProfile(req.world_tier, req.effective_level, kMaxLevelUnlocked), req.kind);
+        if (req.kind != EnemyStatKind::Ap && req.kind != EnemyStatKind::Agility)
+        {
+            mult *= BossDragonTrialMult(req.world_tier, req.is_boss);
+        }
+        out = EvalCurveFactor(out, mult, EnemyStatCap(req.kind));
+    }
+    return out;
+}
+
+// 2. Ability damage & drains across all 15 semantic categories.
+enum class AbilityScaleCategory : std::uint8_t
+{
+    PhysicalAttack,
+    HybridPhysical,
+    MagicAttack,
+    Dragon,
+    Breath,
+    DrainHp,
+    DrainAp,
+    Heal,
+    Revive,
+    PercentHp,
+    InstantDeath,
+    Status,
+    StatChange,
+    Cleanse,
+    Utility,
+};
+
+struct AbilityScaleRequest
+{
+    std::int64_t value = 0;
+    AbilityScaleCategory category = AbilityScaleCategory::Utility;
+    CombatStatBlock attacker{};
+    CombatStatBlock defender{};
+    AbilityStatAxis primary_axis = AbilityStatAxis::None;
+    AbilityStatAxis secondary_axis = AbilityStatAxis::None;
+    std::int32_t magic_int_scaling = 0;
+    std::int32_t skill_pwr_scaling = 0;
+    int enemy_base_level = 0;
+    int enemy_effective_level = 0;
+    int world_tier = kWorldTierNeutral;
+    bool is_party = false;
+    bool is_boss = false;
+    ScaleCurve curve = ScaleCurve::Classic;
+    std::int32_t extra_edge_pct = 0;
+    std::int32_t comeback_pct = 0;
+    std::int64_t cap = kDamageCapUncapped;
+};
+
+[[nodiscard]] inline std::int64_t EvalPhysicalDefenderStat(const CombatStatBlock& def) noexcept
+{
+    if (def.defense <= 0)
+    {
+        return 0;
+    }
+    return def.defense + (def.agility / kBreathDefAgiOrLvlWeight);
+}
+
+[[nodiscard]] inline std::int64_t EvalBreathDefenderStat(const CombatStatBlock& def) noexcept
+{
+    if (def.max_hp <= 0 && def.level <= 0)
+    {
+        return 0;
+    }
+    return (def.max_hp / 2) + (def.level * kBreathDefAgiOrLvlWeight);
+}
+
+[[nodiscard]] inline std::int64_t ScaleAbilityDamage(const AbilityScaleRequest& req) noexcept
+{
+    if (req.value <= 0)
+    {
+        return req.value;
+    }
+    const auto with_enemy = [&req](std::int64_t v) noexcept
+    {
+        std::int64_t out = ScaleEnemyAbilityPower(
+            v, req.enemy_base_level, req.enemy_effective_level, static_cast<int>(req.curve),
+            static_cast<int>(req.cap), req.is_boss);
+        if (!req.is_party && req.world_tier != kWorldTierNeutral)
+        {
+            const double mult = EvalWorldTierProfile(req.world_tier).ability_mult *
+                                BossDragonTrialMult(req.world_tier, req.is_boss);
+            out = EvalCurveFactor(out, mult, req.cap);
+        }
+        return out;
+    };
+    const auto by_stat = [&req](std::int64_t v, std::int64_t atk_stat, std::int64_t def_stat,
+                                std::int64_t soft_cap, std::int64_t div, std::int32_t pct) noexcept
+    {
+        const std::int64_t base =
+            ApplyPlayerEdgeAndComeback(v, atk_stat, soft_cap, div, pct, req.is_party, req.curve,
+                                       req.extra_edge_pct, req.comeback_pct, req.cap);
+        return ApplyOpposedModifier(base, atk_stat, def_stat, pct, req.curve, req.cap);
+    };
+    switch (req.category)
+    {
+    case AbilityScaleCategory::MagicAttack:
+    case AbilityScaleCategory::Dragon:
+        return by_stat(with_enemy(req.value), req.attacker.intelligence, req.defender.intelligence,
+                       kMagicIntSoftCap, kMagicIntDivisor, req.magic_int_scaling);
+    case AbilityScaleCategory::PhysicalAttack:
+        return by_stat(req.value,
+                       req.attacker.power + (req.attacker.agility / kSkillAgiHalfDivisor),
+                       EvalPhysicalDefenderStat(req.defender), kSkillStatSoftCap, kSkillPwrDivisor,
+                       req.skill_pwr_scaling);
+    case AbilityScaleCategory::HybridPhysical:
+        return by_stat(req.value,
+                       EvalCompositeStat(req.attacker, req.primary_axis, req.secondary_axis),
+                       EvalPhysicalDefenderStat(req.defender), kSkillStatSoftCap, kSkillPwrDivisor,
+                       req.skill_pwr_scaling);
+    case AbilityScaleCategory::Breath:
+    {
+        const std::int32_t setting =
+            req.skill_pwr_scaling != 0 ? req.skill_pwr_scaling : req.magic_int_scaling;
+        const std::int64_t base = ScaleBreathValue(
+            req.value, req.attacker.max_hp, req.skill_pwr_scaling, req.magic_int_scaling,
+            req.is_party, req.curve, req.extra_edge_pct, req.comeback_pct, req.cap);
+        return ApplyOpposedModifier(base, req.attacker.max_hp, EvalBreathDefenderStat(req.defender),
+                                    setting, req.curve, req.cap);
+    }
+    case AbilityScaleCategory::DrainHp:
+        if (req.primary_axis == AbilityStatAxis::Power)
+        {
+            return by_stat(with_enemy(req.value), req.attacker.power,
+                           EvalPhysicalDefenderStat(req.defender), kSkillStatSoftCap,
+                           kSkillPwrDivisor, req.skill_pwr_scaling);
+        }
+        return by_stat(with_enemy(req.value), req.attacker.intelligence, req.defender.intelligence,
+                       kMagicIntSoftCap, kMagicIntDivisor, req.magic_int_scaling);
+    case AbilityScaleCategory::DrainAp:
+        return by_stat(with_enemy(req.value), req.attacker.intelligence, req.defender.intelligence,
+                       kMagicIntSoftCap, kApDrainIntDivisor, req.magic_int_scaling);
+    default:
+        return req.value;
+    }
+}
+
+// 3. Healing & revive amounts (sign-preserving for Heal vs undead and negative pool deltas).
+struct HealScaleRequest
+{
+    std::int64_t value = 0;
+    std::int64_t caster_int = 0;
+    std::int64_t target_hp = 0;
+    std::int64_t target_max_hp = 0;
+    std::int32_t healing_int_scaling = 0;
+    int enemy_base_level = 0;
+    int enemy_effective_level = 0;
+    int world_tier = kWorldTierNeutral;
+    bool is_party = false;
+    bool is_boss = false;
+    ScaleCurve curve = ScaleCurve::Classic;
+    std::int32_t extra_edge_pct = 0;
+    std::int32_t comeback_pct = 0;
+    std::int64_t cap = kDamageCapUncapped;
+};
+
+[[nodiscard]] inline std::int64_t ScaleHealAmount(const HealScaleRequest& req) noexcept
+{
+    const bool enemy_scaled = req.enemy_base_level > 0 && req.enemy_effective_level > 0 &&
+                              req.enemy_effective_level != req.enemy_base_level;
+    const bool wt_enemy = !req.is_party && req.world_tier != kWorldTierNeutral;
+    const std::int64_t triage_pct = req.healing_int_scaling != 0
+                                        ? EvalTriageUrgencyPct(req.target_hp, req.target_max_hp)
+                                        : kPercent;
+    if (req.value == 0 || (!enemy_scaled && !wt_enemy && req.healing_int_scaling == 0))
+    {
+        return req.value;
+    }
+    const bool negative = req.value < 0;
+    std::int64_t amount = AbsDamageClamped(req.value, req.cap);
+    amount =
+        ScaleEnemyAbilityPower(amount, req.enemy_base_level, req.enemy_effective_level,
+                               static_cast<int>(req.curve), static_cast<int>(req.cap), req.is_boss);
+    if (wt_enemy)
+    {
+        const double mult = EvalWorldTierProfile(req.world_tier).ability_mult *
+                            BossDragonTrialMult(req.world_tier, req.is_boss);
+        amount = EvalCurveFactor(amount, mult, req.cap);
+    }
+    amount = ApplyPlayerEdgeAndComeback(amount, req.caster_int, kHealIntSoftCap, kHealIntDivisor,
+                                        req.healing_int_scaling, req.is_party, req.curve,
+                                        req.extra_edge_pct, req.comeback_pct, req.cap);
+    if (triage_pct != kPercent)
+    {
+        amount = ScalePercentRoundPositive(amount, triage_pct, req.cap);
+    }
+    return negative ? -amount : amount;
+}
+
+// 4. Combat items (offensive attack items, HP healing items, AP restore items).
+enum class ItemEffectKind : std::uint8_t
+{
+    Damage,
+    HealHp,
+    RestoreAp,
+};
+
+struct ItemScaleRequest
+{
+    std::int64_t value = 0;
+    ItemEffectKind kind = ItemEffectKind::Damage;
+    std::int64_t user_int = 0;
+    std::int64_t defender_int = 0;
+    std::int64_t target_hp = 0;
+    std::int64_t target_max_pool = 0;
+    std::int32_t magic_int_scaling = 0;
+    std::int32_t healing_int_scaling = 0;
+    int enemy_base_level = 0;
+    int enemy_effective_level = 0;
+    int world_tier = kWorldTierNeutral;
+    bool is_party = false;
+    bool is_boss = false;
+    ScaleCurve curve = ScaleCurve::Classic;
+    std::int32_t extra_edge_pct = 0;
+    std::int32_t comeback_pct = 0;
+    std::int64_t cap = kDamageCapUncapped;
+};
+
+[[nodiscard]] inline std::int64_t ScaleItemEffect(const ItemScaleRequest& req) noexcept
+{
+    if (req.value == 0)
+    {
+        return 0;
+    }
+    if (req.kind == ItemEffectKind::Damage)
+    {
+        if (req.value < 0)
+        {
+            return req.value;
+        }
+        const std::int64_t base =
+            ScaleEnemyAbilityPower(req.value, req.enemy_base_level, req.enemy_effective_level,
+                                   static_cast<int>(req.curve), static_cast<int>(req.cap));
+        const std::int64_t scaled = ApplyPlayerEdgeAndComeback(
+            base, req.user_int, kMagicIntSoftCap, kMagicIntDivisor, req.magic_int_scaling,
+            req.is_party, req.curve, req.extra_edge_pct, req.comeback_pct, req.cap);
+        return ApplyOpposedModifier(scaled, req.user_int, req.defender_int, req.magic_int_scaling,
+                                    req.curve, req.cap);
+    }
+    const bool negative = req.value < 0;
+    const std::int64_t ref_pool =
+        req.kind == ItemEffectKind::RestoreAp ? kRetailPoolRefAp : kRetailPoolRefHp;
+    std::int64_t amount = ScaleConsumablePool(
+        AbsDamageClamped(req.value, req.cap), req.user_int, req.target_max_pool, ref_pool,
+        req.healing_int_scaling, static_cast<int>(req.curve), req.cap);
+    if (req.is_party && req.healing_int_scaling != 0)
+    {
+        amount =
+            ClampScaledResult(ApplyPlayerEdge(amount, true, req.healing_int_scaling), 1, req.cap);
+    }
+    if (req.healing_int_scaling != 0 && req.kind == ItemEffectKind::HealHp)
+    {
+        const std::int64_t triage_pct = EvalTriageUrgencyPct(req.target_hp, req.target_max_pool);
+        if (triage_pct != kPercent)
+        {
+            amount = ScalePercentRoundPositive(amount, triage_pct, req.cap);
+        }
+    }
+    return negative ? -amount : amount;
+}
+
+// 5. Regeneration & attrition (turn regen, field step regen, equipment regen).
+enum class RegenKind : std::uint8_t
+{
+    Equipment,
+    PoolStep,
+};
+
+struct RegenScaleRequest
+{
+    RegenKind kind = RegenKind::Equipment;
+    std::int64_t value = 0;
+    std::int64_t max_pool = 0;
+    std::int32_t percent = 0;
+    std::uint64_t current = 0U;
+    std::uint64_t step_fp = 0U;
+    std::uint64_t fp_scale = kFixedPointScale;
+    bool healing = true;
+    std::uint64_t drain_floor = 0U;
+    std::uint64_t* accumulator = nullptr;
+};
+
+[[nodiscard]] constexpr std::int64_t ScaleRegenStep(const RegenScaleRequest& req) noexcept
+{
+    if (req.kind == RegenKind::Equipment)
+    {
+        return std::is_constant_evaluated() ? req.value
+                                            : ScaleEquipRegen(req.value, req.max_pool, req.percent);
+    }
+    if (req.accumulator == nullptr || req.max_pool <= 0)
+    {
+        return 0;
+    }
+    return static_cast<std::int64_t>(
+        StepFixedPointPool(*req.accumulator, req.step_fp, req.fp_scale, req.current,
+                           static_cast<std::uint64_t>(req.max_pool), req.healing, req.drain_floor));
+}
+
+// 6. Field hazards (floor/trap damage, softened slightly for party).
+struct HazardScaleRequest
+{
+    std::int64_t value = 0;
+    std::int64_t max_hp = 0;
+    bool enemy_scaling_active = false;
+    bool is_party = true;
+    std::int32_t edge_setting_pct = 0;
+};
+
+[[nodiscard]] inline std::int64_t ScaleHazardDamage(const HazardScaleRequest& req) noexcept
+{
+    if (req.value <= 0 || !req.enemy_scaling_active || req.max_hp <= kFloorDamageRefHp)
+    {
+        return req.value;
+    }
+    std::int64_t scaled = ScaleFloorDamage(req.value, req.max_hp, req.enemy_scaling_active);
+    if (req.is_party && req.edge_setting_pct != 0)
+    {
+        scaled = ClampScaledResult(ApplyPartyDrainEdge(scaled, true, req.edge_setting_pct), 1,
+                                   kFloorDamageMax);
+    }
+    return scaled;
+}
+
+// 7. Rewards (enemy EXP/Zenny, party EXP share, Zenny payout, item count).
+enum class RewardKind : std::uint8_t
+{
+    EnemyExp,
+    EnemyZenny,
+    ExpShare,
+    ZennyPayout,
+    ItemCount,
+};
+
+struct RewardScaleRequest
+{
+    RewardKind kind = RewardKind::ExpShare;
+    std::int64_t value = 0;
+    std::int32_t factor = kPercent;
+    int base_level = 0;
+    int effective_level = 0;
+    int world_tier = kWorldTierNeutral;
+    ScaleCurve curve = ScaleCurve::Classic;
+    std::int32_t extra_edge_pct = 0;
+    std::int64_t ceiling = kSafeRewardCeiling;
+    bool is_boss = false;
+};
+
+[[nodiscard]] inline std::int64_t ScaleReward(const RewardScaleRequest& req) noexcept
+{
+    if (req.value <= 0)
+    {
+        return req.value;
+    }
+    switch (req.kind)
+    {
+    case RewardKind::EnemyExp:
+    case RewardKind::EnemyZenny:
+    {
+        const bool is_exp = req.kind == RewardKind::EnemyExp;
+        const bool level_changed =
+            req.base_level > 0 && req.effective_level > 0 && req.effective_level != req.base_level;
+        const std::int64_t cap = is_exp ? kEnemyExpCap : kEnemyZennyCap;
+        if (!level_changed && req.world_tier == kWorldTierNeutral)
+        {
+            return req.value;
+        }
+        std::int64_t out = req.value;
+        if (level_changed)
+        {
+            const double exp = is_exp ? kEnemyExpExponent : kEnemyZennyExponent;
+            out = ScaleRelativeLevel(out, req.effective_level, req.base_level, exp, req.curve, 1,
+                                     cap);
+            out = ClampScaledResult(
+                ApplyPartyFactor(out, kPercent + kPartyEdgeMaxPct +
+                                          std::max<std::int32_t>(0, req.extra_edge_pct)),
+                1, cap);
+        }
+        if (req.world_tier != kWorldTierNeutral)
+        {
+            const WorldTierProfile p = EvalWorldTierProfile(req.world_tier);
+            out = EvalCurveFactor(out, is_exp ? p.exp_mult : p.zenny_mult, cap);
+        }
+        if (req.is_boss && (level_changed || req.world_tier > kWorldTierNeutral))
+        {
+            out = ScalePercentRoundPositive(out, kPercent + kBossRewardBonusPct, cap);
+        }
+        return out;
+    }
+    case RewardKind::ExpShare:
+        return ScalePercentRound(req.value, req.factor, req.ceiling);
+    case RewardKind::ZennyPayout:
+    case RewardKind::ItemCount:
+    default:
+        return MultiplyCapped(req.value, req.factor, req.ceiling);
+    }
+}
+
+// 8. Economy prices (shop buy/sell, inn cost, AP cost, dragon AP cost).
+enum class EconomyKind : std::uint8_t
+{
+    ShopBuy,
+    ShopSell,
+    InnCost,
+    ApCost,
+    DragonApCost,
+};
+
+struct EconomyScaleRequest
+{
+    EconomyKind kind = EconomyKind::ShopBuy;
+    std::int64_t value = 0;
+    std::int32_t percent = kPercent;
+    std::int64_t ceiling = kSafeRewardCeiling;
+};
+
+[[nodiscard]] constexpr std::int64_t ScaleEconomyPrice(const EconomyScaleRequest& req) noexcept
+{
+    if (req.value <= 0 || req.percent == kPercent)
+    {
+        return req.value;
+    }
+    if (req.percent <= 0)
+    {
+        return 0;
+    }
+    const std::int64_t ceiling =
+        (req.kind == EconomyKind::ApCost || req.kind == EconomyKind::DragonApCost) ? kApCostCeiling
+                                                                                   : req.ceiling;
+    if (req.value > std::numeric_limits<std::int64_t>::max() / req.percent)
+    {
+        return ceiling;
+    }
+    const std::int64_t scaled = (req.value * req.percent) / kPercent;
+    return ClampScaledResult(scaled, 1, ceiling);
+}
+
+// 9. Adventure & minigame rates (casino payout, fairy build power, fishing bite chance, etc.).
+enum class AdventureKind : std::uint8_t
+{
+    CasinoPayout,
+    FairyBuildPower,
+    FishingBiteChance,
+    DropChance,
+    StealChance,
+    LearnChance,
+    EscapeChance,
+};
+
+struct AdventureScaleRequest
+{
+    AdventureKind kind = AdventureKind::CasinoPayout;
+    std::int64_t value = 0;
+    std::int32_t factor = 1;
+    std::int64_t ceiling = kSafeRewardCeiling;
+};
+
+[[nodiscard]] constexpr std::int64_t ScaleAdventureRate(const AdventureScaleRequest& req) noexcept
+{
+    switch (req.kind)
+    {
+    case AdventureKind::CasinoPayout:
+        return (req.value <= 0 || req.factor == 1)
+                   ? req.value
+                   : MultiplyCapped(req.value, req.factor, req.ceiling);
+    case AdventureKind::FairyBuildPower:
+        return (req.value <= 0 || req.factor <= 1)
+                   ? req.value
+                   : MultiplyCapped(req.value, req.factor, req.ceiling);
+    case AdventureKind::FishingBiteChance:
+        if (req.value <= 0 || req.factor == 1)
+        {
+            return req.value;
+        }
+        return req.factor <= 0
+                   ? 0
+                   : ClampScaledResult(MultiplyCapped(req.value, req.factor, kFishingBiteChanceMax),
+                                       0, kFishingBiteChanceMax);
+    case AdventureKind::DropChance:
+        return MultiplyCapped(req.value, req.factor, kChanceCeiling);
+    case AdventureKind::StealChance:
+        return ApplyStealRatePercent(req.value, req.factor);
+    case AdventureKind::LearnChance:
+        return ApplyLearnRatePercent(req.value, req.factor);
+    case AdventureKind::EscapeChance:
+    default:
+        return ApplyEscapeRatePercent(req.value, req.factor);
+    }
 }
 
 [[nodiscard]] inline std::uint32_t EvalPostTableExp(int row_index, int vanilla_rows,

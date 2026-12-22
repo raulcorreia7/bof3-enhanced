@@ -402,13 +402,13 @@ static int TestFastRun(void)
     /* Harmonic 150%: 2 fast (1f) + 1 normal (2f) = 4 frames vs retail 6 frames -> exact 1.50x */
     CHECK(fast_steps == 2 && slow_steps == 1 && total_frames == 4);
 
-    /* Slower run speeds: 50% (rate 4, timer 4), 25% (rate 2, timer 8) */
+    /* Slower run speed: 50% (rate 4, timer 4) is the minimum practical bound */
     SetFastRunSpeed(50);
     ResetRunner(FACING_RIGHT);
     CHECK(RunsAt(4, 4));
     SetFastRunSpeed(25);
     ResetRunner(FACING_RIGHT);
-    CHECK(RunsAt(2, 8));
+    CHECK(RunsAt(4, 4));
 
     SetFastRunSpeed(200);
     ResetRunner(FACING_RIGHT);
@@ -450,7 +450,7 @@ static int TestFastRun(void)
     ResetRunner(FACING_RIGHT);
     g_Game.members[0].u.field.counter.unsigned_value = FIELD_WALK_SPEED;
     Area_RunWalk();
-    CHECK(SELF(Actor)->timer == 16 &&
+    CHECK(SELF(Actor)->timer == 8 &&
           g_Game.members[0].u.field.counter.unsigned_value == FIELD_WALK_SPEED);
     SetFastRunSpeed(100);
     ResetRunner(FACING_RIGHT);
