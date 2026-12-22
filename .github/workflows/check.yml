@@ -95,10 +95,10 @@ jobs:
           enable-cache: true
       - name: Format, changelog, Python, and architecture checks
         run: |
-          if [ "${{ runner.environment }}" != "self-hosted" ]; then
-            make format CHECK=1 CLANG_FORMAT="uvx --quiet clang-format@23.1.8"
-          else
+          if clang-format --version 2>/dev/null | grep -q 'version 23\.1\.8'; then
             make format CHECK=1
+          else
+            make format CHECK=1 CLANG_FORMAT="uvx --quiet clang-format@23.1.8"
           fi
           make release-check
           python3 tools/check_luau.py --allow-missing-tools

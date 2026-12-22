@@ -6,6 +6,22 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.7.0-rc.2] - 2026-12-22
+
+### Fixed
+
+- Fixed Windows builds by calling `GetCurrentProcessId` instead of `GetCurrentProcessID` in
+  `src/base/os_win32.cpp`.
+- Fixed Android NDK builds by replacing floating-point `std::from_chars` with portable `std::strtof`
+  in `src/engine/settings/settings_io.cpp`.
+- Honored `CLANG_FORMAT` in `Makefile` and `tools/dev_tasks.py` and required `clang-format@23.1.8`
+  in CI so self-hosted runners with older system `clang-format` do not fail format checks.
+- Cleared `ruff` lint findings in `tools/l10n_tool.py` (`UP017`) and `tools/mods/validate_bundle.py`
+  (`C901`).
+- Fixed Linux ARM64 `-Werror=null-dereference` build failure in `tests/console/memcard_test.cpp`.
+- Gated system `md4c` lookup behind `BOF3_PREFER_SYSTEM_LIBS` in `cmake/Dependencies.cmake` so
+  release binaries link `md4c` statically instead of depending on host `libmd4c.so.0`.
+
 ## [0.7.0-rc.1] - 2026-12-22
 
 ### Added
@@ -928,4 +944,5 @@ All user-visible changes to the port. The format follows
 [0.6.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.0...v0.6.1
 [0.6.4]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.1...v0.6.4
 [0.7.0-rc.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.4...v0.7.0-rc.1
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0-rc.1...HEAD
+[0.7.0-rc.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0-rc.1...v0.7.0-rc.2
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0-rc.2...HEAD
