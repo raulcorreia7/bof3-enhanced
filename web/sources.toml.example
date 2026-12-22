@@ -1,0 +1,40 @@
+# Copy this file to web/sources.toml (gitignored) to configure dynamic WebAssembly loading.
+# Never commit personal disc URLs, copyrighted assets, or retail bytes.
+schema = 1
+
+[disc]
+# Optional direct URL to a legal user-hosted .iso/.cue/.bin disc image.
+url = ""
+# Optional JSON manifest URL listing { "files": [{ "name": "...", "url": "...", "sha256": "..." }] }.
+manifest = ""
+# Optional lowercase 64-character SHA-256 digest verified before staging into /disc.
+sha256 = ""
+# Cache strategy: "indexeddb", "cache-api", or "none".
+cache = "indexeddb"
+
+[[mods]]
+id = "example-mod"
+url = "https://example.invalid/mods/example-mod.pk4"
+sha256 = ""
+enabled = false
+
+[[catalogs]]
+id = "example-catalog"
+url = "https://example.invalid/catalogs/catalog.toml"
+sha256 = ""
+
+[saves]
+# Storage backend: "idbfs" or "memory".
+backend = "idbfs"
+mount = "/saves"
+# Save format preference: "auto", "classic", or "modern".
+format = "auto"
+default_card = "card1.mcr"
+
+[runtime]
+# Renderer preference: "auto", "webgl2", "webgpu", or "software".
+renderer = "auto"
+threads = true
+dev_mode = false
+vanilla = false
+locale = "en"
