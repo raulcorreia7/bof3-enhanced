@@ -5,27 +5,51 @@ game state and retail area data instead of authoring a separate map, so every ac
 current save immediately. Use a disposable save; the screen never writes a save by itself.
 
 It is available when `gameplay.developer_mode` is enabled; assist locks no longer hide the overlay.
-Open it with:
+Enter it with:
 
-- `F9` from the field or main menu
-- Developer settings → **Open Dev Room**
-- Console command `devroom` (requires developer mode)
+- Developer settings -> **Enter Dev Room** (warps directly into the physical hall; opens the workbench if outside the field, and shows **Leave Dev Room** while inside)
+- Developer settings -> **Open Dev Room Workbench** (opens the overlay without warping)
+- `F9` from the field or main menu (opens the workbench overlay)
+- Console command `devroom` (warps into the hall; `devroom menu` opens the workbench, `devroom exit` returns, `devroom hall <0..4>` jumps straight to a hall)
 - Walking onto the physical Dev Room entrance on a world map
 
-The header always shows `DEV ROOM — live save edits. Use a disposable save.`
+The header always shows `DEV ROOM - live save edits. Use a disposable save.`
 
 ## Physical world room
 
 On any world map, the first visit installs a visible entrance on a walkable cell beside the party's
-arrival point. Stepping onto it warps into the Dev Room's physical 100×80 area: a VR training-room
-grid with dark steel halls, medium steel corridors, light panel walls, a pale return pad and amber
-station pads. The party starts on the pale return pad; stepping off it and back on returns to the
-world map cell beside the entrance.
+arrival point. Stepping onto it warps into the Dev Room's physical 100x80 area (unused retail area
+slot 190): a connected 3x3 grand VR hall loop with dark steel halls, medium steel corridors, light
+panel walls, a pale return pad, and generous 3x3 amber station pads. The party spawns on the pale
+return pad; stepping off it and back on returns to the saved area and position.
 
-The physical room has five walkable halls arranged around the hub; each hall has a visible amber
-station pad. Walking onto a station opens that hall's overlay directly: control in the center, world
-north, bestiary east, inventory west and training south. Mod and native extensions can register
-additional physical stations through `machine::DevRoomRegisterWorldExtension`.
+All nine halls connect around both an inner cross and an outer perimeter ring with zero dead ends:
+
+- Center hub: **Control Room** (`control`)
+- North: **World Hall** (`world`)
+- East: **Bestiary Hall** (`bestiary`)
+- West: **Inventory Hall** (`inventory`)
+- South: **Training Hall** (`training`)
+- Northwest: **Visual Lab** (`visual_lab`)
+- Northeast: **Audio Lab** (`audio_lab`)
+- Southeast: **Scenario Lab** (`scenario_lab`)
+- Southwest: **Modder Wing** (`mod_wing`, gallery space for custom Luau/native physical stations)
+
+The canonical layout geometry lives in `src/game/dev_room_layout.h` and is verified by
+`tests/game/dev_room_layout_test.cpp` (BFS reachability from the hub, disjoint 3x3 station pads, and
+no overlap with the return pad). Mod and native extensions can register additional physical stations
+through `machine::DevRoomRegisterWorldExtension` or `dev.add_station` in Luau.
+
+### Extended testing hooks
+
+`machine::DevRoom` in `src/api/runtime/dev_room.h` exposes trailing defaulted testing hooks:
+
+- `warp_area_at(area, x, y)`: exact cell warp in the field
+- `set_bgm(bgm_id)`: audition any BGM track (`0` stops BGM)
+- `set_encounter_steps(steps)`: inspect or reset encounter pacing
+- `set_party_stats(character_index, hp, ap)` and `set_zenny(amount)`: exact stat/currency stress tests
+- `set_battle_all_enemies_hp(hp)` and `set_battle_party_full()`: fast battle verification
+- `hall_station_count()` / `hall_station(index, out)`: enumerate every built-in physical station
 
 ## Map and halls
 
