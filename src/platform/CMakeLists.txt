@@ -93,8 +93,7 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
     )
 endif()
 find_program(ENHANCED_GLSLANG_VALIDATOR glslangValidator)
-find_program(ENHANCED_XXD xxd)
-if(ENHANCED_GLSLANG_VALIDATOR AND ENHANCED_XXD)
+if(ENHANCED_GLSLANG_VALIDATOR)
     file(GLOB ENHANCED_SHADER_GLSL_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/video/shaders/*.glsl")
     set(ENHANCED_GENERATED_SPV_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated_shaders")
     set(ENHANCED_GENERATED_SPV_HEADER "${ENHANCED_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.h")
@@ -104,9 +103,11 @@ if(ENHANCED_GLSLANG_VALIDATOR AND ENHANCED_XXD)
         OUTPUT "${ENHANCED_GENERATED_SPV_HEADER}" "${ENHANCED_GENERATED_SPV_SOURCE}"
                "${ENHANCED_GENERATED_SPV_STAMP}"
         COMMAND
-            bash "${PROJECT_SOURCE_DIR}/tools/build_shaders.sh" --out "${ENHANCED_GENERATED_SPV_HEADER}"
+            "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/build_shaders.py"
+            --glslang "${ENHANCED_GLSLANG_VALIDATOR}"
+            --out "${ENHANCED_GENERATED_SPV_HEADER}"
             --stamp "${ENHANCED_GENERATED_SPV_STAMP}"
-        DEPENDS "${PROJECT_SOURCE_DIR}/tools/build_shaders.sh" ${ENHANCED_SHADER_GLSL_SOURCES}
+        DEPENDS "${PROJECT_SOURCE_DIR}/tools/build_shaders.py" ${ENHANCED_SHADER_GLSL_SOURCES}
         COMMENT "Compiling GLSL shaders to SPIR-V data"
         VERBATIM
     )

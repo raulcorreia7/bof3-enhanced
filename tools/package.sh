@@ -18,10 +18,6 @@ dist="$build_dir/dist"
 
 case "$edition" in
     all | enhanced) ;;
-    classic)
-        echo "Classic is packaged from the standalone bof3-classic repository" >&2
-        exit 2
-        ;;
     *)
         echo "Unknown edition '$edition' (want enhanced)" >&2
         exit 2
