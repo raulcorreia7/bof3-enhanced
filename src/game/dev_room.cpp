@@ -2682,7 +2682,7 @@ void FillSubRoomHUDSnapshot(runtime::DevRoomHUDSnapshot& out, int px, int py, in
 bool DevRoomHUDSnapshotQuery(runtime::DevRoomHUDSnapshot& out)
 {
     constexpr int kDevHUDMaxDistSq = 1000;
-    out = {};
+    out = runtime::DevRoomHUDSnapshot{};
     if (!s_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || g_GameAreaId != kDevRoomAreaID)
     {
         return false;
