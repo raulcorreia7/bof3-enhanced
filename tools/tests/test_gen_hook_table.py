@@ -183,8 +183,37 @@ class GenHookTableTest(unittest.TestCase):
             self.assertIn("std::array<std::int16_t, 0> kModHookIndex", text)
             self.assertIn("std::array<ModTable, 0> kModTables", text)
             self.assertIn("std::array<ModCap, 0> kModCaps", text)
+            self.assertIn("std::array<std::string_view, 0> kModBaseKeys", text)
             with self.assertRaises(SystemExit):
                 gen_hook_table.main([str(out)])
+
+    def test_base_keys_emission(self) -> None:
+        rows = [
+            {"id": 2, "name": "SHOPS", "kind": "base", "key": "shops"},
+            {"id": 0, "name": "ITEMS", "kind": "base", "key": "items"},
+            {
+                "id": 9,
+                "name": "INTERNAL",
+                "kind": "base",
+                "key": "hidden",
+                "tier": "internal",
+                "internal_reason": "host_only",
+            },
+        ]
+        found = gen_hook_table.bases(rows)
+        self.assertEqual(found, ["items", "shops"])
+        text = gen_hook_table.render([], [], [], [], [], [], found)
+        self.assertIn("std::array<std::string_view, 2> kModBaseKeys", text)
+        self.assertIn('"items",', text)
+        self.assertIn('"shops",', text)
+        self.assertNotIn('"hidden"', text)
+        with self.assertRaises(gen_hook_table.TableError):
+            gen_hook_table.bases(
+                [
+                    {"name": "A", "kind": "base", "key": "dup"},
+                    {"name": "B", "kind": "base", "key": "dup"},
+                ]
+            )
 
 
 if __name__ == "__main__":
