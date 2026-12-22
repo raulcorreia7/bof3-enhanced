@@ -415,6 +415,7 @@ extern "C"
         env->cam_y = (float)s_weather_state.accum_y;
         env->cam_yaw = (float)s_weather_state.accum_yaw;
         env->clock_tick = s_weather_state.clock_tick;
+        env->area_id = (uint16_t)g_GameArea.area_id;
         const bool chrysm = g_GameArea.area_id == AREA_ID_DAUNA_MINE_INTRO ||
                             g_GameArea.area_id == AREA_ID_DAUNA_MINE_WHELP;
         env->flags = (uint8_t)(SceneEnvFlagHasClock | (paused ? SceneEnvFlagPaused : 0U) |
@@ -520,6 +521,7 @@ extern "C"
         {
             environment->region = SceneWater;
             environment->frame = g_FrameCount;
+            environment->active_bmagic_id = 0U;
             UpdateWeatherAndClock(environment, 0, 0);
             return &g_GfxCurrentBuffer->ot[GFX_LAYER_BATTLE_SCENE];
         }
@@ -546,6 +548,7 @@ extern "C"
                   (AREA_WALK_MENU_ACTIVE | AREA_WALK_TRANSITION | AREA_WALK_MAP_LOADING)) != 0);
             environment->region = FieldRegion();
             environment->frame = g_FrameCount;
+            environment->active_bmagic_id = 0U;
             UpdateWeatherAndClock(environment, paused,
                                   environment->region != SceneMap && !world_menu_fade);
             if (environment->region == SceneMap)
@@ -563,12 +566,15 @@ extern "C"
             const SceneEnvironment region = FieldRegion();
             environment->frame = g_FrameCount;
             environment->region = RegionIsOutdoor(region) ? SceneOutdoorBattle : SceneBattle;
-            if ((g_Battle.flags & BATTLE_STATE_EFFECT_PLAYING) != 0U &&
-                IsNonLuminousBattleMagicModule(NativeActiveBattleMagicModuleId()))
+            UpdateWeatherAndClock(environment, 0, 1);
+            const uint32_t active_bmagic = (g_Battle.flags & BATTLE_STATE_EFFECT_PLAYING) != 0U
+                                               ? NativeActiveBattleMagicModuleId()
+                                               : 0U;
+            environment->active_bmagic_id = static_cast<uint16_t>(active_bmagic);
+            if (active_bmagic != 0U && IsNonLuminousBattleMagicModule(active_bmagic))
             {
                 environment->flags |= SceneEnvFlagNoEffectLight;
             }
-            UpdateWeatherAndClock(environment, 0, 1);
         }
         else
         {

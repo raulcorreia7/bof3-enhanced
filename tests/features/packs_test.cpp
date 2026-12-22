@@ -6,6 +6,7 @@
   #include "console/gpu/video.h"
 
   #include "engine/media/textures.h"
+  #include "platform/video/render_overrides.h"
   #include "platform/video/video.h"
 #endif
 #include "engine/settings/options.h"
@@ -105,6 +106,40 @@ bool TextureLayers()
     return source->SetModPacks(Paths{"raw.pk4"}) && ResolveTexture(*source, 0xFF070605U) &&
            source->SetModPacks({}) && source->SpriteOffsetFor(nullptr).x == 7 &&
            ResolveTexture(*source, kMixed, true);
+}
+
+bool CompanionPbrAndRenderToml()
+{
+    using Paths = std::array<std::filesystem::path, 1>;
+    auto mod_only = engine::CreateTextureSource({}, false, Paths{"companion.pk4"});
+    constexpr std::array<std::uint32_t, 1> kOriginal{0xFF030201U};
+    std::array<std::uint32_t, 16> output{};
+    std::vector<std::uint32_t> normals;
+    std::vector<std::uint32_t> orm;
+    bool authored = false;
+    bool has_normal = false;
+    bool has_orm = false;
+    bool companion_only = false;
+    const bool found = mod_only->Resolve(1, 1,
+                                         {.authored_brightmap = &authored,
+                                          .raw_vram_hash = 0xDEADBEEFULL,
+                                          .normal_rgba = &normals,
+                                          .orm_rgba = &orm,
+                                          .has_normal = &has_normal,
+                                          .has_orm = &has_orm,
+                                          .companion_only = &companion_only},
+                                         kOriginal, output);
+    const auto atmo = frontend::GetEffectiveRenderAtmosphere();
+    const auto spell = frontend::ResolveRenderSpellRule(0x16DU);
+    const auto mat =
+        frontend::ResolveRenderMaterialForClass(frontend::MaterialSurfaceClass::Ground);
+    const bool ok =
+        found && companion_only && authored && has_normal && has_orm && normals.size() == 16U &&
+        orm.size() == 16U && (normals.front() & 0x00FFFFFFU) == 0x00FF8080U &&
+        atmo.fog_density.has_value() && *atmo.fog_density > 0.2F && spell.has_value() &&
+        spell->suppress.has_value() && !*spell->suppress && mat.active && mat.roughness < 0.5F;
+    frontend::SetPackRenderOverrides({});
+    return ok;
 }
 #endif
 
@@ -332,7 +367,7 @@ int main()
 #ifdef ENGINE_TEXTURE_PACK
     psx::SetPrimitiveOwner(nullptr,
                            {.sprite_key = [](const void*, bool*) -> std::uint64_t { return 1U; }});
-    const bool textures = MotionLayers() && TextureLayers();
+    const bool textures = MotionLayers() && TextureLayers() && CompanionPbrAndRenderToml();
     psx::SetPrimitiveOwner(nullptr);
     if (!textures)
     {

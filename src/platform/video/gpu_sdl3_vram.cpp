@@ -1533,6 +1533,7 @@ void RestorePage(const std::uint8_t* info, std::size_t page)
     auto& gpu = ActiveGpu();
     gpu.present.light_pages[page] = info[0] != 0 && info[2] <= SceneOutdoorBattle;
     gpu.present.light_sources[page] = info[1] != 0;
+    gpu.present.material_normal_pages[page] = false;
     gpu.present.light_page_tick[page].reset();
     gpu.present.pending_world_layer = false;
     if (gpu.present.light_pages[page])
@@ -1548,6 +1549,8 @@ void RestorePage(const std::uint8_t* info, std::size_t page)
             .cam_yaw = std::bit_cast<float>(core::ReadLe32(info + kCamYawOffset)),
             .clock_tick = core::ReadLe32(info + kClockTickOffset),
             .flags = info[kEnvFlagsOffset],
+            .area_id = 0U,
+            .active_bmagic_id = 0U,
         };
     }
 }
@@ -2104,6 +2107,22 @@ extern "C"
         return static_cast<bool>(gpu.targets.light_mask_dst);
     }
 
+    bool EnsureMaterialNormalDst(unsigned width)
+    {
+        auto& gpu = ActiveGpu();
+        if (width == 0U || !gpu.res.device)
+        {
+            return false;
+        }
+        if (!gpu.targets.material_normal_dst || gpu.targets.material_normal_dst_w != width)
+        {
+            gpu.targets.material_normal_dst =
+                CreateVramTexture(width, kWideBaseHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+            gpu.targets.material_normal_dst_w = gpu.targets.material_normal_dst ? width : 0U;
+        }
+        return static_cast<bool>(gpu.targets.material_normal_dst);
+    }
+
     void MirrorMoveImageLightMaskCopy(SDL_GPUCopyPass* copy, const SDL_Rect& src_r, int dx, int dy,
                                       bool overlaps)
     {
@@ -2134,13 +2153,22 @@ extern "C"
         const int mask_dx = full_w ? 0 : (dx + extra);
         CopyMoveImageTarget(copy, mask.target.Get(), gpu.targets.light_mask_dst.Get(), mask_src_r,
                             mask_dx, dy, overlaps, 1);
+        const auto sp = static_cast<std::size_t>(src_page);
+        const auto dp = static_cast<std::size_t>(dst_page);
+        const auto& mat_mask = PostPass(PostSlot::MaterialNormal);
+        if (gpu.present.material_normal_pages[sp] && mat_mask.target &&
+            std::cmp_equal(mat_mask.target_w, WideLogicalWidth()) &&
+            EnsureMaterialNormalDst(mat_mask.target_w))
+        {
+            CopyMoveImageTarget(copy, mat_mask.target.Get(), gpu.targets.material_normal_dst.Get(),
+                                mask_src_r, mask_dx, dy, overlaps, 1);
+        }
         if (full_w && src_r.h == kPageHeight && src_r.y == src_page * kPageHeight &&
             dy == dst_page * kPageHeight)
         {
-            const auto sp = static_cast<std::size_t>(src_page);
-            const auto dp = static_cast<std::size_t>(dst_page);
             gpu.present.light_pages[dp] = true;
             gpu.present.light_sources[dp] = gpu.present.light_sources[sp];
+            gpu.present.material_normal_pages[dp] = gpu.present.material_normal_pages[sp];
             gpu.present.environment[dp] = gpu.present.environment[sp];
             gpu.present.light_page_tick[dp] = frontend::CurrentVideoTick();
         }

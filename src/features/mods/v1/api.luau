@@ -256,7 +256,11 @@ local domains = {["text"]=native.text, ["game.party"]=native.read, ["game.battle
     ["audio.play_bgm"]=native.command, ["ui.toast"]=hostUI and hostUI.toast,
     ["mod.emit"]=mods.emit, ["mod.on_custom"]=mods.on_custom, ["mod.export"]=mods.export,
     ["mod.call"]=mods.call, ["mod.read_asset"]=mods.read_asset, ["mod.off"]=mods.off,
-    ["host.settings"]=host and host.setting_get, ["console.register"]=console and console.register}
+    ["host.settings"]=host and host.setting_get, ["console.register"]=console and console.register,
+    ["render"]=render, ["render.lighting"]=render and render.set_spell_rule,
+    ["render.atmosphere"]=render and render.override_atmosphere,
+    ["render.lights"]=render and render.add_emitter,
+    ["render.materials"]=render and render.set_material}
 mod.api = table.freeze({
     revision=mods.api.revision,
     has=function(name) return domains[name] ~= nil or mods.api.has(eventAliases[name] or filterAliases[name] or name) end,
@@ -359,6 +363,38 @@ if host then
             get=host.setting_get,
             set=host.setting_set,
             list=host.setting_list,
+        },
+    }
+end
+if render then
+    local hostRender = render
+    render = {
+        lighting={
+            set_spell_rule=hostRender.set_spell_rule,
+            clear_spell_rule=hostRender.clear_spell_rule,
+            clear_spell_rules=hostRender.clear_spell_rules,
+            set_glow_colors=hostRender.set_glow_colors,
+        },
+        atmosphere={
+            get=hostRender.get_atmosphere,
+            override=hostRender.override_atmosphere,
+            clear=hostRender.clear_atmosphere,
+            set_area_profile=hostRender.set_area_profile,
+            clear_area_profile=hostRender.clear_area_profile,
+        },
+        lights={
+            add_emitter=hostRender.add_emitter,
+            update_emitter=hostRender.update_emitter,
+            remove_emitter=hostRender.remove_emitter,
+            clear=hostRender.clear_emitters,
+            add_vram_rule=hostRender.add_vram_rule,
+            clear_vram_rules=hostRender.clear_vram_rules,
+        },
+        materials={
+            set_profile=hostRender.set_material,
+            clear_profile=hostRender.clear_material,
+            clear_profiles=hostRender.clear_materials,
+            reload=hostRender.reload_materials,
         },
     }
 end

@@ -12,6 +12,10 @@ layout(set = 3, binding = 0) uniform LightAoUbo
     vec4 params;
     vec4 extra;
 };
+layout(set = 3, binding = 1) uniform LightAoModUbo
+{
+    vec4 modParams;
+};
 layout(location = 0) out vec4 result;
 
 #include "light_coverage.glsl"
@@ -43,7 +47,14 @@ vec2 shadowDirection(vec2 p, int flags, vec2 radMax, vec2 invRadSize, out float 
     float yaw = extra.y;
     shadowLen = longShadow ? 1.05 : 0.72;
     vec2 worldDir;
-    if (extra.x >= 0.0)
+    if (modParams.w > 0.5)
+    {
+        float sunAz = modParams.z;
+        float sunAlt = sin(sunAz);
+        worldDir = vec2(cos(sunAz) * 0.92, 0.56 + 0.28 * sunAlt);
+        shadowLen *= mix(1.08, 0.58, smoothstep(-0.25, 0.85, sunAlt));
+    }
+    else if (extra.x >= 0.0)
     {
         float sunAz = extra.x * kTwoPi;
         float sunAlt = sin(sunAz);
@@ -195,13 +206,16 @@ float occlusion(vec2 p, vec3 base, vec2 maskToSrc)
             }
         }
     }
-    return min(shade, 0.18) * darkGate;
+    return min(shade, 0.18) * darkGate * max(modParams.x, 0.0);
 }
 
 vec3 shafts(vec2 p, int flags, vec2 maskToSrc)
 {
     bool battle = (flags & 16) != 0;
-    float azimuth = (extra.x >= 0.0 ? extra.x * kTwoPi : kDefaultSunAzimuth) + extra.y;
+    float azimuth =
+        (modParams.w > 0.5 ? modParams.z
+                           : (extra.x >= 0.0 ? extra.x * kTwoPi : kDefaultSunAzimuth)) +
+        extra.y;
     vec2 dir = vec2(clamp(cos(azimuth) * 1.15, -1.2, 1.2), -2.0);
     vec3 scatter = vec3(0.0);
     float visibility = 1.0;
@@ -222,7 +236,7 @@ vec3 shafts(vec2 p, int flags, vec2 maskToSrc)
         if (visibility < 0.04)
             break;
     }
-    return min(scatter * 0.022 * params.z, vec3(0.08));
+    return min(scatter * 0.022 * params.z * max(modParams.y, 0.0), vec3(0.08));
 }
 
 void main()

@@ -177,6 +177,80 @@ public:
         return true;
     }
 
+    void RenderSetSpellRule(std::uint16_t module_id, const RenderSpellRuleSpec& rule) override
+    {
+        spell_rules[module_id] = rule;
+    }
+
+    void RenderClearSpellRule(std::uint16_t module_id) override { spell_rules.erase(module_id); }
+
+    void RenderClearSpellRules() override { spell_rules.clear(); }
+
+    void RenderSetGlowColors(const std::array<int, 4>& colors) override { glow_colors = colors; }
+
+    [[nodiscard]] RenderAtmosphereSpec RenderGetAtmosphere() const override { return atmosphere; }
+
+    void RenderSetAtmosphereOverride(const RenderAtmosphereSpec& patch) override
+    {
+        atmosphere = patch;
+    }
+
+    void RenderClearAtmosphereOverride() override { atmosphere = {}; }
+
+    void RenderSetAreaAtmosphere(std::uint16_t area_id, const RenderAtmosphereSpec& patch) override
+    {
+        area_atmosphere[area_id] = patch;
+    }
+
+    void RenderClearAreaAtmosphere(std::uint16_t area_id) override
+    {
+        area_atmosphere.erase(area_id);
+    }
+
+    std::uint32_t RenderUpsertLight(const RenderDynamicLightSpec& light) override
+    {
+        const std::uint32_t id = light.id != 0U ? light.id : next_light_id++;
+        dynamic_lights[id] = light;
+        dynamic_lights[id].id = id;
+        return id;
+    }
+
+    bool RenderRemoveLight(std::uint32_t id) override { return dynamic_lights.erase(id) > 0U; }
+
+    void RenderClearLights() override { dynamic_lights.clear(); }
+
+    std::uint32_t RenderAddVramLightRule(const RenderVramLightRuleSpec& rule) override
+    {
+        vram_rules.push_back(rule);
+        return static_cast<std::uint32_t>(vram_rules.size());
+    }
+
+    void RenderClearVramLightRules() override { vram_rules.clear(); }
+
+    void RenderSetMaterialProfile(std::string_view key, const RenderMaterialSpec& mat) override
+    {
+        materials[std::string(key)] = mat;
+    }
+
+    void RenderClearMaterialProfile(std::string_view key) override
+    {
+        materials.erase(std::string(key));
+    }
+
+    void RenderClearMaterialProfiles() override { materials.clear(); }
+
+    void RenderReloadOverrides() override { ++render_reload_count; }
+
+    std::map<std::uint16_t, RenderSpellRuleSpec> spell_rules;
+    std::array<int, 4> glow_colors{-1, -1, -1, -1};
+    RenderAtmosphereSpec atmosphere;
+    std::map<std::uint16_t, RenderAtmosphereSpec> area_atmosphere;
+    std::map<std::uint32_t, RenderDynamicLightSpec> dynamic_lights;
+    std::uint32_t next_light_id = 1U;
+    std::vector<RenderVramLightRuleSpec> vram_rules;
+    std::map<std::string, RenderMaterialSpec> materials;
+    int render_reload_count = 0;
+
     struct RumbleCall
     {
         float low = 0.0F;
@@ -962,6 +1036,79 @@ TEST_CASE("modding vm v2: dynamic hooks, chained replace, ipc, repl, canvas, hos
         CHECK(out.has_value());
         CHECK(out.value_or("") == "42");
     }
+
+    // Read-only render.atmosphere.get works without render.write; writes fail closed.
+    CFakeActions ro_actions;
+    VmConfig ro_cfg;
+    ro_cfg.specs = kDefaultSpecs;
+    ro_cfg.actions = &ro_actions;
+    ro_cfg.scripts = &empty_scripts;
+    CModRuntime ro_rt;
+    const auto ro_res = ro_rt.AddMod({
+        .id = "ro_render",
+        .control_source = "assert(mod.api.has('render'))\n"
+                          "assert(mod.api.has('render.lighting'))\n"
+                          "assert(mod.api.has('render.atmosphere'))\n"
+                          "assert(mod.api.has('render.lights'))\n"
+                          "assert(mod.api.has('render.materials'))\n"
+                          "local a = render.atmosphere.get()\n"
+                          "assert(type(a) == 'table')\n"
+                          "local ok = pcall(function() render.lights.add_emitter({x=1,y=2}) end)\n"
+                          "assert(not ok)\n",
+        .config = ro_cfg,
+    });
+    CHECK_MESSAGE(ro_res.has_value(), ro_res.error_or(""));
+
+    // Full render.* round-trip with render.write capability.
+    CFakeActions r_actions;
+    const std::array<std::string_view, 1> r_caps{"render.write"};
+    VmConfig r_cfg;
+    r_cfg.limits = Limits::Unblocked();
+    r_cfg.grants = {.capabilities = r_caps};
+    r_cfg.specs = kDefaultSpecs;
+    r_cfg.actions = &r_actions;
+    r_cfg.scripts = &empty_scripts;
+    CModRuntime r_rt;
+    const auto loaded = r_rt.AddMod({
+        .id = "rw_render",
+        .control_source =
+            "render.lighting.set_spell_rule(0x16d, {suppress=false, gain=1.8, tint=0x88ccff})\n"
+            "render.lighting.set_glow_colors({0xff0000, 0x00ff00})\n"
+            "render.atmosphere.override({region='woods', fog_density=0.25, fog_color=0x223344})\n"
+            "local atmo = render.atmosphere.get()\n"
+            "assert(atmo.region == 2 and atmo.fog_color == 0x223344)\n"
+            "render.atmosphere.set_area_profile(7, {day_phase=0.41, weather=2})\n"
+            "local id = render.lights.add_emitter({space='world', x=10, y=20, radius=48, "
+            "intensity=1.5, color=0xffaa44})\n"
+            "assert(id == 1)\n"
+            "assert(render.lights.update_emitter(id, {space='actor', x=5, y=6, radius=32, "
+            "intensity=2.0}))\n"
+            "local rid = render.lights.add_vram_rule({page=0x35, clut=-1, color=0x00ff88, "
+            "gain=1.2})\n"
+            "assert(rid == 1)\n"
+            "render.materials.set_profile('ground', {roughness=0.4, metallic=0.25, "
+            "normal_strength=0.9, specular_strength=0.6})\n"
+            "render.materials.reload()\n",
+        .config = r_cfg,
+    });
+    CHECK_MESSAGE(loaded.has_value(), loaded.error_or(""));
+    CHECK(r_actions.spell_rules.contains(0x16DU));
+    if (r_actions.spell_rules.contains(0x16DU))
+    {
+        CHECK(r_actions.spell_rules.at(0x16DU).suppress.has_value());
+        CHECK(!*r_actions.spell_rules.at(0x16DU).suppress);
+    }
+    CHECK(r_actions.glow_colors[0] == 0xFF0000);
+    CHECK(r_actions.glow_colors[1] == 0x00FF00);
+    CHECK(r_actions.area_atmosphere.contains(7U));
+    CHECK(r_actions.dynamic_lights.contains(1U));
+    if (r_actions.dynamic_lights.contains(1U))
+    {
+        CHECK(r_actions.dynamic_lights.at(1U).space == 2);
+    }
+    CHECK(r_actions.vram_rules.size() == 1U);
+    CHECK(r_actions.materials.contains("ground"));
+    CHECK(r_actions.render_reload_count == 1);
 }
 } // namespace
 } // namespace modding::v1::test
