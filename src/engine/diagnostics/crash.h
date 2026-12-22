@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/scratch_arena.h"
+#include "engine/diagnostics/flight_replay.h"
 #include "engine/input/keybindings.h"
 
 #include <array>
@@ -156,6 +157,13 @@ public:
 
     std::string_view DumpFault(const char* reason, std::span<const std::uintptr_t> stack) noexcept;
 
+    [[nodiscard]] ReplayState State() const noexcept
+    {
+        return m_state.load(std::memory_order_acquire);
+    }
+
+    bool TransitionTo(ReplayState next) noexcept;
+
     [[nodiscard]] std::string_view LastBundleDir() const noexcept;
     [[nodiscard]] std::size_t RecordedSpanCount() const noexcept;
 
@@ -236,6 +244,7 @@ private:
     std::atomic<bool> m_timeline_restored{false};
     std::atomic<bool> m_dumped{false};
     std::atomic<bool> m_stop_watchdog{false};
+    std::atomic<ReplayState> m_state{ReplayState::Idle};
 
     int m_hang_timeout_seconds = 0;
     int m_hang_poll_ms = 0;
