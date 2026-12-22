@@ -397,9 +397,11 @@ add_custom_target(
 # ==============================================================================
 set(_generated_notice "${CMAKE_CURRENT_BINARY_DIR}/NOTICE")
 set(_generated_game_notice "${CMAKE_CURRENT_BINARY_DIR}/NOTICE-game")
-set(_notice_args "")
+set(_notice_args --psyz "${BOF3_PSYZ_DIR}")
 if(NOT ENHANCED_HAS_SDL)
     list(APPEND _notice_args --no-sdl)
+elseif(EXISTS "${_bof3_sdl_dir}/LICENSE.txt")
+    list(APPEND _notice_args --sdl "${_bof3_sdl_dir}")
 endif()
 # Separate engine and game-module notices so each binary's third-party terms stay clear.
 set(_notice_engine_deps
