@@ -7,6 +7,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <doctest.h>
+#include <span>
+#include <string>
+#include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -666,4 +670,175 @@ TEST_CASE("feedback unknown flavor nibble falls back to default")
     CHECK(fallback_motor.high == base_motor.high);
     CHECK(fallback_shake.first == base_shake.first);
     CHECK(fallback_shake.second == base_shake.second);
+}
+
+TEST_CASE("feedback rich event ABI v2 invariants")
+{
+    static_assert(std::is_trivially_copyable_v<machine::FeedbackEvent>);
+    static_assert(machine::kFeedbackEventAbiVersion == 2U);
+    machine::FeedbackEvent ev{};
+    CHECK(ev.abi_version == 2U);
+    CHECK(ev.spell_id == 0U);
+    CHECK(ev.element_mask == 0U);
+    CHECK(ev.ability_category == machine::FeedbackAbilityCategory::Unknown);
+    CHECK(ev.surface_type == machine::FeedbackSurfaceType::Unknown);
+    CHECK(ev.actor_slot == 0xFFU);
+    CHECK(!ev.aoe);
+    CHECK(!ev.boss_flag);
+    CHECK(ev.damage_ratio == 0.0F);
+}
+
+TEST_CASE("feedback multi-phase haptic profiles are distinct and bounded")
+{
+    constexpr std::array<const char*, 12> kNames = {
+        "fire_crackle",  "thunder_snap",   "frost_crystalline", "earth_seismic",
+        "holy_harmonic", "dragon_roar",    "crit_thump",        "parry_metallic",
+        "miss_whisper",  "fishing_nibble", "fishing_bite",      "ui_tick",
+    };
+    for (const char* name : kNames)
+    {
+        const engine::HapticEnvelope* env = engine::FindDefaultHapticProfile(name);
+        CHECK(env != nullptr);
+        if (env == nullptr)
+        {
+            continue;
+        }
+        CHECK(env->keyframe_count >= 1U);
+        CHECK(env->keyframe_count <= engine::HapticEnvelope::kMaxKeyframes);
+        CHECK(env->TotalDurationMs() >= 10U);
+        CHECK(env->TotalDurationMs() <= 600U);
+        const auto mid = env->SampleAt(env->TotalDurationMs() / 2U);
+        CHECK(mid.low >= 0.0F);
+        CHECK(mid.low <= 1.0F);
+        CHECK(mid.high >= 0.0F);
+        CHECK(mid.high <= 1.0F);
+        const auto after = env->SampleAt(env->TotalDurationMs() + 1U);
+        CHECK(after.low == 0.0F);
+        CHECK(after.high == 0.0F);
+    }
+
+    const auto* thunder = engine::FindDefaultHapticProfile("thunder_snap");
+    const auto* earth = engine::FindDefaultHapticProfile("earth_seismic");
+    const auto* nibble = engine::FindDefaultHapticProfile("fishing_nibble");
+    const auto* bite = engine::FindDefaultHapticProfile("fishing_bite");
+    CHECK(thunder != nullptr);
+    CHECK(earth != nullptr);
+    CHECK(nibble != nullptr);
+    CHECK(bite != nullptr);
+    if (thunder == nullptr || earth == nullptr || nibble == nullptr || bite == nullptr)
+    {
+        return;
+    }
+    CHECK(thunder->keyframes[0].high > thunder->keyframes[0].low);
+    CHECK(earth->keyframes[1].low > earth->keyframes[1].high);
+    CHECK(bite->keyframes[0].high > nibble->keyframes[0].high);
+    CHECK(bite->TotalDurationMs() > nibble->TotalDurationMs());
+}
+
+TEST_CASE("feedback haptic envelope ducking and waveform seam")
+{
+    class WaveformSpySink final : public engine::IFeedbackSink
+    {
+    public:
+        bool SetMotors(std::uint16_t low, std::uint16_t high, std::uint32_t ms) noexcept override
+        {
+            motors.push_back(MotorCall{low, high, ms});
+            return true;
+        }
+
+        bool SetTriggers(std::uint16_t, std::uint16_t, std::uint32_t) noexcept override
+        {
+            return true;
+        }
+
+        bool SetWaveform(std::span<const std::uint32_t> durations,
+                         std::span<const std::uint8_t> amplitudes) noexcept override
+        {
+            last_waveform_count = durations.size();
+            return durations.size() == amplitudes.size() && !durations.empty();
+        }
+
+        void SetShake(float, float) noexcept override {}
+
+        void StopAll() noexcept override { ++stops; }
+
+        std::vector<MotorCall> motors;
+        std::size_t last_waveform_count = 0U;
+        int stops = 0;
+    };
+
+    WaveformSpySink sink;
+    engine::CFeedbackMixer mixer;
+    mixer.SetSink(&sink);
+    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+
+    // Start background bed (SpellCast: low=0.26, high=0.48, 130ms).
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::SpellCast), 100U));
+    const auto bed_low = static_cast<std::uint16_t>(std::lround(0.26F * 65535.0F));
+    CHECK(sink.motors.back().low == bed_low);
+
+    // Trigger ducking envelope with low=0.10, high=0.10, ms=40 -> bed must duck to 35% (~5964).
+    engine::HapticEnvelope duck{};
+    duck.category = machine::FeedbackCategory::Mod;
+    duck.priority = 6U;
+    duck.duck_background = true;
+    duck.keyframes[0] = engine::FeedbackStep{0.05F, 0.05F, 0.0F, 0.0F, 0.0F, 20U};
+    duck.keyframes[1] = engine::FeedbackStep{0.05F, 0.05F, 0.0F, 0.0F, 0.0F, 20U};
+    duck.keyframe_count = 2U;
+    CHECK(mixer.TriggerEnvelope(duck, 1.0F, 100U));
+    CHECK(sink.last_waveform_count == 2U);
+    const auto ducked_bed_low = static_cast<std::uint16_t>(std::lround(0.26F * 0.35F * 65535.0F));
+    CHECK(sink.motors.back().low == ducked_bed_low);
+
+    // After ducking envelope ends at 140ms, SpellCast bed restores full strength.
+    mixer.Step(140U);
+    CHECK(mixer.IsActive());
+    CHECK(sink.motors.back().low == bed_low);
+
+    // After bed finishes at 230ms, sink stops cleanly.
+    mixer.Step(230U);
+    CHECK(!mixer.IsActive());
+    CHECK(sink.stops == 1);
+}
+
+TEST_CASE("feedback schema=1 TOML haptic profile override")
+{
+    engine::HapticProfileRegistry registry;
+    std::string err;
+    CHECK(!engine::LoadHapticProfilesToml("schema = 2\n", registry, &err));
+    CHECK(!engine::LoadHapticProfilesToml("[profiles.fire_crackle]\nkeyframes = []\n", registry));
+
+    constexpr std::string_view kToml = R"(
+schema = 1
+
+[profiles.fire_crackle]
+priority = 7
+cooldown_ms = 55
+duck_background = true
+keyframes = [[0.9, 0.2, 40], [0.3, 0.1, 30]]
+
+[cues.spell_cast]
+priority = 5
+cooldown_ms = 40
+keyframes = [{ low = 0.77, high = 0.11, duration_ms = 50 }]
+)";
+    CHECK(engine::LoadHapticProfilesToml(kToml, registry, &err));
+    const auto* fire = registry.FindProfile("fire_crackle");
+    CHECK(fire != nullptr);
+    if (fire == nullptr)
+    {
+        return;
+    }
+    CHECK(fire->priority == 7U);
+    CHECK(fire->keyframe_count == 2U);
+    CHECK(fire->keyframes[0].low == doctest::Approx(0.9F));
+
+    SpyFeedbackSink sink;
+    engine::CFeedbackMixer mixer;
+    mixer.SetSink(&sink);
+    mixer.SetProfiles(&registry);
+    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::SpellCast), 100U));
+    CHECK(sink.motors.size() == 1U);
+    CHECK(sink.motors[0].low == static_cast<std::uint16_t>(std::lround(0.77F * 65535.0F)));
 }

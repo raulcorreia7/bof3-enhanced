@@ -16,6 +16,28 @@ All user-visible changes to the port. The format follows
   path via `AudioRingResampler::PushFloat` and `PullFloat`), Mid/Side stereo width control
   (`stereo_width`: `0.0` to `1.5`), and runtime-dispatched SSE2/AVX2/NEON/scalar DSP kernels via
   `core::CpuFeatures()`.
+- Rich ABI v2 `FeedbackEvent` metadata across battle, field, minigame, and UI emitters
+  (`spell_id`, `element_mask`, `ability_category`, `aoe`, `power`, `damage_ratio`, `combo_step`,
+  `surface_type`, `actor_slot`, `boss_flag`), plus new cues (`ParryBlock`, `Miss`, `SpellImpact`,
+  `DragonRevert`, `SuperComboStep`, `FieldFootstep`, `FieldDash`, `DoorWarp`, `CampInn`,
+  `FishingNibble`).
+- Data-driven multi-phase `HapticEnvelope` engine (`schema = 1` TOML overrides via
+  `LoadHapticProfilesToml`, priority ducking, optional `IFeedbackSink::SetWaveform` seam for
+  Android Vibrator waveforms, zero per-frame heap allocations) with built-in elemental and
+  event tactile profiles (`fire_crackle`, `thunder_snap`, `frost_crystalline`, `earth_seismic`,
+  `holy_harmonic`, `dragon_roar`, `crit_thump`, `parry_metallic`, `miss_whisper`,
+  `fishing_nibble`, `fishing_bite`, `ui_tick`, `wind_gust`, `psionic_pulse`, `breath_swell`).
+- Enhanced dynamic lighting and Radiance Cascades: fixed-pool decaying elemental lighting impulses
+  (`fire`, `thunder`, `frost`, `holy`, `earth`, `dragon`, `wind`, `heal`) with `schema = 1` TOML
+  overrides and `--vanilla` disable gate, zero-allocation brightest-first UBO slot packing,
+  built-in atmosphere presets (`camp`, `torch`, `crystal`, `sanctuary`, `lava`, `storm`),
+  spectral/chroma-gated legacy brightmap extraction, expanded field light-source catalog,
+  3x3 Scharr edge-preserving normal synthesis fallback (superseded by mod companion
+  `texMaterial` maps), and albedo-tinted GI bounce while preserving non-emissive spell
+  suppression.
+- Single-surface Luau SDK bindings on the existing `modding` script VM (`events.on`,
+  `events.off`, `haptics.play`, `lighting.pulse`) with per-listener error isolation, bounded
+  per-frame event dispatch budget, and strict type definitions in `sdk/luau/bof3.d.luau`.
 - Developer mode tooling (`--dev-mode`): top-right Profiler HUD (`F10`) with rolling frame-time
   sparkline, GPU batch/triangle/hazard counters, subsystem percentiles (`p50`/`p95`/`p99`/`max`),
   and hot-reload badge; bottom Developer Inspector panel (`F11`) with `Frame`, `Profiler`,

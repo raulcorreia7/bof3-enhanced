@@ -34,6 +34,19 @@ static_assert(static_cast<int>(machine::FeedbackFlavor::HeavyVisual) == FB_FLAVO
 static_assert(machine::kFeedbackStyleFlavorMask == FB_STYLE_FLAVOR_MASK);
 static_assert(machine::kFeedbackFlagBoss == FB_FLAG_BOSS);
 static_assert(machine::kFeedbackFlagSevere == FB_FLAG_SEVERE);
+static_assert(machine::kFeedbackEventAbiVersion == FB_EVENT_ABI_VERSION);
+static_assert(static_cast<int>(machine::FeedbackCueId::ParryBlock) == FB_CUE_PARRY_BLOCK);
+static_assert(static_cast<int>(machine::FeedbackCueId::Miss) == FB_CUE_MISS);
+static_assert(static_cast<int>(machine::FeedbackCueId::SpellImpact) == FB_CUE_SPELL_IMPACT);
+static_assert(static_cast<int>(machine::FeedbackCueId::DragonRevert) == FB_CUE_DRAGON_REVERT);
+static_assert(static_cast<int>(machine::FeedbackCueId::SuperComboStep) == FB_CUE_SUPER_COMBO_STEP);
+static_assert(static_cast<int>(machine::FeedbackCueId::FieldFootstep) == FB_CUE_FIELD_FOOTSTEP);
+static_assert(static_cast<int>(machine::FeedbackCueId::FieldDash) == FB_CUE_FIELD_DASH);
+static_assert(static_cast<int>(machine::FeedbackCueId::DoorWarp) == FB_CUE_DOOR_WARP);
+static_assert(static_cast<int>(machine::FeedbackCueId::CampInn) == FB_CUE_CAMP_INN);
+static_assert(static_cast<int>(machine::FeedbackCueId::FishingNibble) == FB_CUE_FISHING_NIBBLE);
+static_assert(static_cast<int>(machine::FeedbackAbilityCategory::Dragon) == FB_ABILITY_CAT_DRAGON);
+static_assert(static_cast<int>(machine::FeedbackSurfaceType::Snow) == FB_SURFACE_SNOW);
 
 class FeedbackListener final : public IListener
 {
@@ -103,6 +116,17 @@ bool PollFeedback(machine::FeedbackEvent& out) noexcept
         .category = static_cast<machine::FeedbackCategory>(raw.category),
         .style = raw.style,
         .intensity = raw.intensity,
+        .abi_version = raw.abi_version,
+        .spell_id = raw.spell_id,
+        .element_mask = raw.element_mask,
+        .ability_category = static_cast<machine::FeedbackAbilityCategory>(raw.ability_category),
+        .power = raw.power,
+        .combo_step = raw.combo_step,
+        .actor_slot = raw.actor_slot,
+        .surface_type = static_cast<machine::FeedbackSurfaceType>(raw.surface_type),
+        .aoe = raw.aoe != 0U,
+        .boss_flag = raw.boss_flag != 0U,
+        .damage_ratio = raw.damage_ratio,
     };
     return true;
 }

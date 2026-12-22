@@ -81,6 +81,14 @@ set(_engine_host_test_sources
     features/feedback_test.cpp
     features/flight_recorder_test.cpp
 )
+if(ENHANCED_HAS_SDL AND TARGET bof3_frontend AND TARGET bof3_psx_backend)
+    bof3_add_test(
+        render_lighting_test
+        features/render_lighting_test.cpp
+        LIBS bof3_frontend bof3_psx bof3_psx_backend SDL3::SDL3
+        DOCTEST
+    )
+endif()
 if(TARGET bof3_engine)
     bof3_add_test(
         engine_host_test
