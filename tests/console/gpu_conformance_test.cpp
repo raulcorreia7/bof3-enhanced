@@ -94,6 +94,7 @@ int main()
   #include "console/gpu/scene.h"
   #include "console/kernel/vsync.h"
   #include "console/psyq/libgpu.h"
+  #include "console/psyq/libgte.h"
   #include "console/psyq/precision.h"
 
   #include "base/math.h"
@@ -105,6 +106,7 @@ int main()
 
   #include <algorithm>
   #include <array>
+  #include <cmath>
   #include <cstddef>
   #include <cstdint>
   #include <cstdio>
@@ -5436,6 +5438,190 @@ void TestSemiTransOverlayPreservesActorShadow()
     frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
 }
 
+void DrawOverlayFadeScene(bool semi, std::uint8_t shade, int page = 0)
+{
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, page, kSwapBufferWidth, kSwapBufferHeight);
+    draw.isbg = 1;
+    PutDrawEnv(&draw);
+    ShowBuffer(page);
+    std::array<std::uint64_t, 2> ot{};
+    ClearOTagR(ot.data(), static_cast<int>(ot.size()));
+    (void)AddTestTile(ot.data(), 0, 0, kSwapBufferWidth, kSwapBufferHeight, shade, shade, shade,
+                      semi);
+    auto* mode = AllocPrim<DR_MODE>();
+    SetDrawMode(mode, 0, 0, GetTPage(1, 2, 320, 0), nullptr);
+    AddPrim(ot.data(), mode);
+    (void)AddTestTile(ot.data(), 108, 108, 20, 12, 32, 96, 128, true);
+    (void)AddTestTile(&ot[1], 128, 0, 8, 240, 0, 0, 0, false);
+    (void)AddTestTile(&ot[1], 100, 100, 10, 10, 192, 64, 0, true);
+    const auto* actor = AddTestTile(&ot[1], 180, 90, 12, 24, 240, 240, 240, false);
+    (void)AddTestTile(&ot[1], 0, 0, 320, 240, 48, 96, 128, false);
+    auto* light_mode = AllocPrim<DR_MODE>();
+    SetDrawMode(light_mode, 0, 0, GetTPage(0, 1, 0, 0), nullptr);
+    AddPrim(&ot[1], light_mode);
+    DrawWorldOt(&ot[1], &actor->r0);
+}
+
+void DrawWorldDimScene()
+{
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, kSwapBufferWidth, kSwapBufferHeight);
+    draw.isbg = 1;
+    PutDrawEnv(&draw);
+    ShowBuffer(0);
+    std::array<std::uint64_t, 2> ot{};
+    ClearOTagR(ot.data(), static_cast<int>(ot.size()));
+    (void)AddTestTile(&ot[1], 0, 0, kSwapBufferWidth, kSwapBufferHeight, 24, 24, 24, true);
+    auto* mode = AllocPrim<DR_MODE>();
+    SetDrawMode(mode, 0, 0, GetTPage(1, 2, 320, 0), nullptr);
+    AddPrim(&ot[1], mode);
+    const auto* actor = AddTestTile(&ot[1], 180, 90, 12, 24, 240, 240, 240, false);
+    (void)AddTestTile(&ot[1], 0, 0, 320, 240, 48, 96, 128, false);
+    auto* light_mode = AllocPrim<DR_MODE>();
+    SetDrawMode(light_mode, 0, 0, GetTPage(0, 1, 0, 0), nullptr);
+    AddPrim(&ot[1], light_mode);
+    DrawWorldOt(&ot[1], &actor->r0);
+}
+
+void DrawWideFadeScene(int extra, int wide_w)
+{
+    frontend::MarkWidescreenWorld(VSyncCount());
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, kSwapBufferWidth, kSwapBufferHeight);
+    draw.isbg = 1;
+    PutDrawEnv(&draw);
+    ShowBuffer(0);
+    std::array<std::uint64_t, 2> ot{};
+    ClearOTagR(ot.data(), static_cast<int>(ot.size()));
+    (void)AddTestTile(ot.data(), 0, 0, kSwapBufferWidth, kSwapBufferHeight, 24, 24, 24, true);
+    auto* mode = AllocPrim<DR_MODE>();
+    SetDrawMode(mode, 0, 0, GetTPage(1, 2, 320, 0), nullptr);
+    AddPrim(ot.data(), mode);
+    (void)AddTestTile(&ot[1], -extra, 0, wide_w, kSwapBufferHeight, 64, 96, 128, false);
+    DrawWorldOt(&ot[1], nullptr);
+}
+
+void CheckUiTileMatches(const std::vector<std::uint8_t>& actual,
+                        const std::vector<std::uint8_t>& expected)
+{
+    for (int y = 108; y < 120; ++y)
+    {
+        const auto offset = GridIdx(108, y, kSwapBufferWidth) * 3U;
+        CHECK(std::memcmp(actual.data() + offset, expected.data() + offset, std::size_t{20} * 3U) ==
+              0);
+    }
+}
+
+void TestOverlayFadePreservesShaders()
+{
+    frontend::SetSceneLighting(0, 0);
+    frontend::SetFieldEffects({});
+    DrawOverlayFadeScene(true, 32);
+    const auto base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+
+    frontend::SetSceneLighting(2, 2);
+    frontend::SetFieldEffects({});
+    DrawOverlayFadeScene(true, 32);
+    const auto faded_lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    const auto near_pixel = GridIdx(96, 104, kSwapBufferWidth) * 3U;
+    const auto feet_pixel = GridIdx(186, 115, kSwapBufferWidth) * 3U;
+    CHECK(faded_lit != base);
+    CHECK(faded_lit.at(near_pixel) > base.at(near_pixel));
+    CHECK(faded_lit.at(feet_pixel) < base.at(feet_pixel));
+    CheckUiTileMatches(faded_lit, base);
+
+    frontend::SetSceneLighting(0, 0);
+    frontend::SetFieldEffects({.weather = 3, .color_grade = 1});
+    DrawOverlayFadeScene(true, 32);
+    const auto faded_fx = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(faded_fx != base);
+    CheckUiTileMatches(faded_fx, base);
+
+    frontend::SetSceneLighting(0, 0);
+    frontend::SetFieldEffects({});
+    DrawOverlayFadeScene(false, 0);
+    const auto blackout_base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    frontend::SetSceneLighting(2, 2);
+    frontend::SetFieldEffects({.weather = 3, .color_grade = 1});
+    DrawOverlayFadeScene(false, 0);
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == blackout_base);
+}
+
+void TestWideFadeWingsPreserveEffects()
+{
+    constexpr int kExtra = 54;
+    const int wide_w = kSwapBufferWidth + (2 * kExtra);
+    s_field_environment = MakeFieldEnv(SceneRoad, 64U);
+    frontend::KeepWidescreenOverscan(true);
+    frontend::SetWidescreenExtraCols(kExtra);
+    frontend::MarkWidescreenWorld(VSyncCount());
+    frontend::SetSceneLighting(0, 0);
+    frontend::SetFieldEffects({});
+    DrawWideFadeScene(kExtra, wide_w);
+    const auto wide_base = CapturePresentVec(wide_w, kSwapBufferHeight);
+    frontend::SetFieldEffects({.color_grade = 1});
+    DrawWideFadeScene(kExtra, wide_w);
+    const auto wide_lit = CapturePresentVec(wide_w, kSwapBufferHeight);
+    for (const int x : {16, wide_w / 2, wide_w - 16})
+    {
+        const auto px = GridIdx(x, 120, wide_w) * 3U;
+        CHECK(std::memcmp(wide_lit.data() + px, wide_base.data() + px, 3U) != 0);
+    }
+    frontend::SetWidescreenExtraCols(0);
+    frontend::KeepWidescreenOverscan(false);
+}
+
+void TestWorldDimAndMoveImagePreserveShaders()
+{
+    const auto near_pixel = GridIdx(96, 104, kSwapBufferWidth) * 3U;
+    const auto feet_pixel = GridIdx(186, 115, kSwapBufferWidth) * 3U;
+    s_field_environment = MakeFieldEnv(SceneCamp, 64U);
+    frontend::SetFieldEffects({});
+    frontend::SetSceneLighting(0, 0);
+    DrawWorldDimScene();
+    const auto world_dim_base = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    frontend::SetSceneLighting(0, 2);
+    DrawWorldDimScene();
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight).at(feet_pixel) <
+          world_dim_base.at(feet_pixel));
+
+    frontend::SetSceneLighting(2, 2);
+    frontend::SetFieldEffects({});
+    DrawLightScene(true, 100, 0);
+    RECT copy_src{0, 0, kSwapBufferWidth, kSwapBufferHeight};
+    MoveImage(&copy_src, 0, kSwapBufferHeight);
+    DrawSync(0);
+    ShowBuffer(kSwapBufferHeight);
+    const auto moved_lit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    frontend::SetFieldEffects({.color_grade = 1});
+    frontend::SetSceneLighting(0, 0);
+    const auto moved_fx = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    frontend::SetFieldEffects({});
+    const auto moved_unlit = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(moved_lit != moved_unlit);
+    CHECK(moved_lit.at(near_pixel) > moved_unlit.at(near_pixel));
+    CHECK(moved_lit.at(feet_pixel) < moved_unlit.at(feet_pixel));
+    CHECK(moved_fx != moved_unlit);
+}
+
+void TestTransitionShaderPersistence()
+{
+    BeginCanvas(1U);
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::Stretch));
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    s_field_environment = MakeFieldEnv(SceneCamp, 64U);
+    TestOverlayFadePreservesShaders();
+    TestWideFadeWingsPreserveEffects();
+    TestWorldDimAndMoveImagePreserveShaders();
+    frontend::SetWidescreenExtraCols(0);
+    frontend::KeepWidescreenOverscan(false);
+    frontend::SetSceneLighting(0, 0);
+    frontend::SetFieldEffects({});
+    s_field_environment = {};
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+}
+
 void TestSceneLighting()
 {
     TestRadianceCascades();
@@ -5447,6 +5633,7 @@ void TestSceneLighting()
     TestPausedLightAndSecondaryOt();
     TestDeferredLightAndWidescreenRetention();
     TestSemiTransOverlayPreservesActorShadow();
+    TestTransitionShaderPersistence();
     TestRestoredLighting();
     TestLightDirection();
     TestLightControls();
@@ -5455,10 +5642,568 @@ void TestSceneLighting()
     TestDaylight();
 }
 
+void TestMotionDirectionReversal()
+{
+    for (const int mode : {static_cast<int>(frontend::MotionInterpolationMode::Standard),
+                           static_cast<int>(frontend::MotionInterpolationMode::Smooth),
+                           static_cast<int>(frontend::MotionInterpolationMode::Fluid)})
+    {
+        BeginCanvas(4U);
+        UploadTexPage16(std::vector<std::uint16_t>(
+            static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
+        frontend::SetMotionInterpolationMode(mode);
+        frontend::SetMotionInterpolationAlpha(0.0F, true);
+        // Move +8 px (10 -> 18) then reverse -8 px (18 -> 10).
+        DrawScrollingPage(0, 10, false, 24, 0, true);
+        DrawScrollingPage(240, 18, true, 24, 0, true);
+        DrawScrollingPage(0, 10, true, 24, 0, true);
+        int w = 0;
+        int h = 0;
+        ConsumeOneVBlank();
+        if (mode != static_cast<int>(frontend::MotionInterpolationMode::Standard))
+        {
+            frontend::SetMotionInterpolationAlpha(0.5F, true);
+            const auto q25 = CaptureFrameVec(w, h);
+            CHECK(w == 320 * 4 && h == 240 * 4 && !q25.empty());
+            if (w == 320 * 4 && h == 240 * 4 && !q25.empty())
+            {
+                const auto px = [&](int x) { return GridIdx((x * 4) + 2, (12 * 4) + 2, w) * 3U; };
+                // At alpha=0.25 from 18 toward 10, tile sits at [16, 20): no backward lurch >18.
+                CHECK(q25[px(16)] == 255U);
+                CHECK(q25[px(21)] == 0U);
+            }
+        }
+        ConsumeOneVBlank();
+        frontend::SetMotionInterpolationAlpha(0.0F, true);
+        const auto mid = CaptureFrameVec(w, h);
+        CHECK(w == 320 * 4 && h == 240 * 4 && !mid.empty());
+        if (w == 320 * 4 && h == 240 * 4 && !mid.empty())
+        {
+            const auto px = [&](int x) { return GridIdx((x * 4) + 2, (12 * 4) + 2, w) * 3U; };
+            // At alpha=0.5 from 18 toward 10, tile sits cleanly at [14, 18).
+            CHECK(mid[px(15)] == 255U);
+            CHECK(mid[px(19)] == 0U);
+            CHECK(mid[px(21)] == 0U);
+        }
+        frontend::SetMotionInterpolationMode(0);
+        frontend::SetMotionInterpolationAlpha(0.0F, true);
+    }
+    frontend::SetInternalResolution(1U);
+}
+
+void TestFixed60HzCadenceLocksAlpha()
+{
+    for (const int mode : {static_cast<int>(frontend::MotionInterpolationMode::Smooth),
+                           static_cast<int>(frontend::MotionInterpolationMode::Fluid)})
+    {
+        BeginCanvas(4U);
+        UploadTexPage16(std::vector<std::uint16_t>(
+            static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
+        frontend::SetMotionInterpolationMode(mode);
+        frontend::SetMotionInterpolationAlpha(0.0F, false);
+        DrawScrollingPage(0, 10, false, 24, 0, true);
+        DrawScrollingPage(240, 18, true, 24, 0, true);
+        int w = 0;
+        int h = 0;
+        ConsumeOneVBlank();
+        const auto endpoint = CaptureFrameVec(w, h);
+        CHECK(!endpoint.empty());
+        for (const float va : {0.25F, 0.5F, 0.75F, 0.99F})
+        {
+            frontend::SetMotionInterpolationAlpha(va, false);
+            CHECK(CaptureFrameVec(w, h) == endpoint);
+        }
+        ConsumeOneVBlank();
+        frontend::SetMotionInterpolationAlpha(0.0F, false);
+        const auto midpoint = CaptureFrameVec(w, h);
+        CHECK(!midpoint.empty() && midpoint != endpoint);
+        for (const float va : {0.25F, 0.5F, 0.75F, 0.99F})
+        {
+            frontend::SetMotionInterpolationAlpha(va, false);
+            CHECK(CaptureFrameVec(w, h) == midpoint);
+        }
+        frontend::SetMotionInterpolationMode(0);
+        frontend::SetMotionInterpolationAlpha(0.0F, true);
+    }
+    frontend::SetInternalResolution(1U);
+}
+
+std::vector<std::uint8_t> RenderStripedQuadAtDepth(const std::vector<std::uint16_t>& stripes,
+                                                   unsigned scale, float depth)
+{
+    BeginCanvas(scale);
+    UploadTexPage16(stripes);
+    const auto tpage = static_cast<std::uint16_t>(GetTPage(2, 0, kTexPageX, kTexPageY) | 0x2000U);
+    std::array<frontend::gpu_detail::GpuVertex, 4> q{};
+    constexpr std::array<std::int16_t, 4> kXs{16, 32, 16, 32};
+    constexpr std::array<std::int16_t, 4> kYs{16, 16, 32, 32};
+    constexpr std::array<std::int16_t, 4> kUs{0, 16, 0, 16};
+    constexpr std::array<std::int16_t, 4> kVs{0, 0, 16, 16};
+    for (std::size_t i = 0; i < q.size(); ++i)
+    {
+        q[i].x = kXs[i];
+        q[i].y = kYs[i];
+        q[i].u = kUs[i];
+        q[i].v = kVs[i];
+        q[i].tpage = tpage;
+        q[i].r = q[i].g = q[i].b = 128U;
+        q[i].a = 255U;
+        q[i].twin = frontend::gpu_detail::kDefaultTwin;
+        q[i].u_max = 16;
+        q[i].v_max = 16;
+        q[i].projected =
+            depth != 0.0F ? frontend::gpu_detail::ProjectedPoint{static_cast<float>(kXs[i]),
+                                                                 static_cast<float>(kYs[i]), depth}
+                          : frontend::gpu_detail::ProjectedPoint{};
+    }
+    constexpr std::array<std::uint16_t, 6> kIdx = {0, 1, 2, 2, 1, 3};
+    frontend::gpu_detail::AppendVertices(q.data(), q.size(), kIdx.data(), kIdx.size(), true, false,
+                                         frontend::gpu_detail::PsxBlendMode::Opaque,
+                                         {16, 16, 16, 16}, {0, 0, 0, 0});
+    Draw_FlushBuffer();
+    int w = 0;
+    int h = 0;
+    return CaptureFrameVec(w, h);
+}
+
+void TestSubpixelOrthographicUvMatchesInteger()
+{
+    constexpr unsigned kScale = 4U;
+    std::vector<std::uint16_t> stripes(static_cast<std::size_t>(kTexPageSize) * kTexPageSize,
+                                       Rgb5551(0, 0, 31));
+    for (int y = 0; y < kTexPageSize; ++y)
+    {
+        for (int x = 0; x < kTexPageSize; x += 2)
+        {
+            stripes[GridIdx(x, y, kTexPageSize)] = Rgb5551(31, 0, 0);
+        }
+    }
+    const auto integer_frame = RenderStripedQuadAtDepth(stripes, kScale, 0.0F);
+    const auto subpixel_ortho = RenderStripedQuadAtDepth(stripes, kScale, -1.0F);
+    CHECK(!integer_frame.empty() && subpixel_ortho == integer_frame);
+    frontend::SetInternalResolution(1U);
+}
+
+void CheckAllPositiveDepth(std::span<const PreciseVertex> verts)
+{
+    for (const auto& pv : verts)
+    {
+        CHECK(pv.depth > 0.0F);
+    }
+}
+
+void CheckPgxpCpuOverwriteAndClamp(POLY_F4* f4)
+{
+    int32_t p = 0;
+    int32_t flag = 0;
+    f4->x0 = static_cast<std::int16_t>(f4->x0 + 4);
+    Draw_ResetBuffer();
+    (void)Draw_PushPrim(reinterpret_cast<const std::uint32_t*>(&f4->r0), 5, 0U);
+    CHECK(frontend::gpu_detail::ActiveGpu().batch.vertex_count == 4U);
+    CHECK(frontend::gpu_detail::ActiveGpu().batch.vertices[0].projected.depth == 0.0F);
+    Draw_ResetBuffer();
+
+    SVECTOR off0{-1500, -10, 0, 0};
+    SVECTOR off1{-220, -10, 0, 0};
+    SVECTOR off2{-1500, 10, 0, 0};
+    SVECTOR off3{-220, 10, 0, 0};
+    auto* clamped = AllocPrim<POLY_F4>();
+    SetPolyF4(clamped);
+    PsxPrecision_RotTransPers4(&off0, &off1, &off2, &off3, reinterpret_cast<int32_t*>(&clamped->x0),
+                               reinterpret_cast<int32_t*>(&clamped->x1),
+                               reinterpret_cast<int32_t*>(&clamped->x2),
+                               reinterpret_cast<int32_t*>(&clamped->x3), &p, &flag);
+    CHECK(clamped->x0 == -1024 && clamped->x2 == -1024);
+    Draw_SetAreaStart(0, 0);
+    Draw_SetAreaEnd(1023, 511);
+    Draw_SetOffset(512, 0);
+    Draw_ResetBuffer();
+    (void)Draw_PushPrim(reinterpret_cast<const std::uint32_t*>(&clamped->r0), 5, 0U);
+    CHECK(frontend::gpu_detail::ActiveGpu().batch.vertex_count == 4U);
+    CHECK(frontend::gpu_detail::ActiveGpu().batch.vertices[0].projected.depth > 0.0F);
+    CHECK(frontend::gpu_detail::ActiveGpu().batch.vertices[0].projected.x < -1024.0F);
+    Draw_ResetBuffer();
+    Draw_SetOffset(0, 0);
+}
+
+POLY_F4* CheckPgxpQuadCaptures(SVECTOR& v0, SVECTOR& v1, SVECTOR& v2, SVECTOR& v3)
+{
+    int32_t p = 0;
+    int32_t flag = 0;
+    auto* f4 = AllocPrim<POLY_F4>();
+    SetPolyF4(f4);
+    setRGB0(f4, 200, 100, 50);
+    PsxPrecision_RotTransPers4(&v0, &v1, &v2, &v3, reinterpret_cast<int32_t*>(&f4->x0),
+                               reinterpret_cast<int32_t*>(&f4->x1),
+                               reinterpret_cast<int32_t*>(&f4->x2),
+                               reinterpret_cast<int32_t*>(&f4->x3), &p, &flag);
+    std::array<const void*, 4> addrs4{&f4->x0, &f4->x1, &f4->x2, &f4->x3};
+    std::array<PreciseVertex, 4> out4{};
+    CHECK(psx::FindProjectedVertices(addrs4.data(), 4U, out4.data()));
+    CheckAllPositiveDepth(out4);
+
+    auto* f3 = AllocPrim<POLY_F3>();
+    SetPolyF3(f3);
+    PsxPrecision_RotTransPers3(&v0, &v1, &v2, reinterpret_cast<int32_t*>(&f3->x0),
+                               reinterpret_cast<int32_t*>(&f3->x1),
+                               reinterpret_cast<int32_t*>(&f3->x2), &p, &flag);
+    std::array<const void*, 3> addrs3{&f3->x0, &f3->x1, &f3->x2};
+    std::array<PreciseVertex, 3> out3{};
+    CHECK(psx::FindProjectedVertices(addrs3.data(), 3U, out3.data()));
+    CheckAllPositiveDepth(out3);
+    return f4;
+}
+
+void TestPgxpMemoryCaptureAndClamping()
+{
+    BeginCanvas(4U);
+    psx::SetProjectionHooks({});
+    psx::SetPrecision(true);
+    InitGeom();
+    SetGeomOffset(160, 120);
+    SetGeomScreen(160);
+    MATRIX id{};
+    id.m[0][0] = id.m[1][1] = id.m[2][2] = ONE;
+    id.t[2] = 200;
+    SetRotMatrix(&id);
+    SetTransMatrix(&id);
+    SVECTOR v0{-40, -20, 0, 0};
+    SVECTOR v1{40, -20, 0, 0};
+    SVECTOR v2{-40, 20, 0, 0};
+    SVECTOR v3{40, 20, 0, 0};
+    auto* f4 = CheckPgxpQuadCaptures(v0, v1, v2, v3);
+
+    int32_t p = 0;
+    int32_t flag = 0;
+    auto* avg4 = AllocPrim<POLY_F4>();
+    SetPolyF4(avg4);
+    PsxPrecision_RotAverage4(&v0, &v1, &v2, &v3, reinterpret_cast<int32_t*>(&avg4->x0),
+                             reinterpret_cast<int32_t*>(&avg4->x1),
+                             reinterpret_cast<int32_t*>(&avg4->x2),
+                             reinterpret_cast<int32_t*>(&avg4->x3), &p, &flag);
+    std::array<const void*, 4> avg_addrs{&avg4->x0, &avg4->x1, &avg4->x2, &avg4->x3};
+    std::array<PreciseVertex, 4> avg_out{};
+    CHECK(psx::FindProjectedVertices(avg_addrs.data(), 4U, avg_out.data()));
+    CheckAllPositiveDepth(avg_out);
+    CheckPgxpCpuOverwriteAndClamp(f4);
+    psx::InvalidateTransientProjections();
+    psx::InvalidateTransientProjections();
+    CHECK(!psx::FindProjectedVertices(avg_addrs.data(), 4U, avg_out.data()));
+    psx::SetPrecision(false);
+    psx::SetProjectionHooks({});
+    frontend::SetInternalResolution(1U);
+}
+
+void EmitFlatQuad(int x0, int x1, int y0, int y1, std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                  bool semi)
+{
+    auto* q = AllocPrim<POLY_F4>();
+    SetPolyF4(q);
+    SetSemiTrans(q, semi ? 1 : 0);
+    setRGB0(q, r, g, b);
+    setXY4(q, static_cast<std::int16_t>(x0), static_cast<std::int16_t>(y0),
+           static_cast<std::int16_t>(x1), static_cast<std::int16_t>(y0),
+           static_cast<std::int16_t>(x0), static_cast<std::int16_t>(y1),
+           static_cast<std::int16_t>(x1), static_cast<std::int16_t>(y1));
+    SubmitPrim(q);
+}
+
+void TestWideBypassClipSemiTransMargins()
+{
+    constexpr int kExtra = 54;
+    constexpr int kFullW = 320 + (2 * kExtra);
+    constexpr int kHeight = 240;
+    BeginCanvas(1U);
+    frontend::KeepWidescreenOverscan(true);
+    frontend::SetWidescreenExtraCols(kExtra);
+    frontend::MarkWidescreenWorld(VSyncCount());
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, 320, kHeight);
+    PutDispEnv(&disp);
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, 320, kHeight);
+    draw.tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+    PutDrawEnv(&draw);
+
+    frontend::DefaultVideo().SetViewportClip(false);
+    EmitFlatQuad(-kExtra, 320 + kExtra, 0, kHeight, 0U, 0U, 198U, false);
+    frontend::DefaultVideo().SetViewportClip(true);
+    EmitFlatQuad(0, 319, 0, 239, 198U, 0U, 0U, true);
+    int w = 0;
+    int h = 0;
+    const auto frame_a = CaptureFrameVec(w, h);
+    CHECK(w == kFullW && h == kHeight && !frame_a.empty());
+    if (w == kFullW && h == kHeight && !frame_a.empty())
+    {
+        for (const int x : {10, kExtra + 160, kExtra + 319, kFullW - 10})
+        {
+            const auto idx = GridIdx(x, 120, w) * 3U;
+            CHECK(frame_a[idx] > 60U && frame_a[idx + 1U] < 16U && frame_a[idx + 2U] > 60U);
+        }
+    }
+    frontend::DefaultVideo().SetViewportClip(false);
+    EmitFlatQuad(-kExtra, 320 + kExtra, 0, kHeight, 0U, 198U, 0U, false);
+    frontend::DefaultVideo().SetViewportClip(true);
+    EmitFlatQuad(-kExtra, 320 + kExtra, 0, 239, 198U, 0U, 0U, true);
+    const auto frame_b = CaptureFrameVec(w, h);
+    CHECK(w == kFullW && h == kHeight && !frame_b.empty());
+    if (w == kFullW && h == kHeight && !frame_b.empty())
+    {
+        for (const int x : {10, kExtra + 160, kFullW - 10})
+        {
+            const auto idx = GridIdx(x, 120, w) * 3U;
+            CHECK(frame_b[idx] > 60U && frame_b[idx + 1U] > 60U && frame_b[idx + 2U] < 16U);
+        }
+    }
+    frontend::DefaultVideo().SetViewportClip(false);
+    frontend::SetWidescreenExtraCols(0);
+    frontend::KeepWidescreenOverscan(false);
+}
+
+std::uint64_t FixedModelOwner([[maybe_unused]] const void* packet,
+                              [[maybe_unused]] const std::int16_t** anchor)
+{
+    constexpr std::uint64_t kModelName = 0x1234U;
+    return kModelName;
+}
+
+void BeginMotionPage(int page, int page_height, bool scrolling)
+{
+    frontend::QueueFieldMotion(VSyncCount(), scrolling);
+    ConsumeOneVBlank();
+    ConsumeOneVBlank();
+    DISPENV display{};
+    SetDefDispEnv(&display, 0, page_height - page, 320, page_height);
+    PutDispEnv(&display);
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, page, 320, page_height);
+    draw.isbg = 1;
+    PutDrawEnv(&draw);
+}
+
+void TestNamedModelCullShiftNoWarp()
+{
+    constexpr int kPageHeight = 240;
+    BeginCanvas(1U);
+    UploadTexPage16(std::vector<std::uint16_t>(
+        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
+    frontend::SetMotionInterpolation(true);
+    psx::SetPrimitiveOwner(&FixedModelOwner);
+    const auto tpage = GetTPage(2, 0, kTexPageX, kTexPageY);
+
+    BeginMotionPage(0, kPageHeight, false);
+    EmitFt4(20, 40, 36, 40, 20, 56, 36, 56, 0, 0, 16, 16, tpage);
+    EmitFt4(120, 40, 136, 40, 120, 56, 136, 56, 32, 0, 48, 16, tpage);
+    EmitFt4(20, 120, 36, 120, 20, 136, 36, 136, 64, 0, 80, 16, tpage);
+    EmitFt4(20, 150, 36, 150, 20, 166, 36, 166, 80, 0, 96, 16, tpage);
+    EmitFt4(20, 180, 36, 180, 20, 196, 36, 196, 96, 0, 112, 16, tpage);
+
+    BeginMotionPage(kPageHeight, kPageHeight, true);
+    EmitFt4(122, 40, 138, 40, 122, 56, 138, 56, 32, 0, 48, 16, tpage);
+    EmitFt4(22, 120, 38, 120, 22, 136, 38, 136, 64, 0, 80, 16, tpage);
+    EmitFt4(22, 150, 38, 150, 22, 166, 38, 166, 80, 0, 96, 16, tpage);
+    EmitFt4(22, 180, 38, 180, 22, 196, 38, 196, 96, 0, 112, 16, tpage);
+
+    int w = 0;
+    int h = 0;
+    ConsumeOneVBlank();
+    ConsumeOneVBlank();
+    const auto mid = CaptureFrameVec(w, h);
+    CHECK(w == 320 && h == kPageHeight && !mid.empty());
+    if (w == 320 && h == kPageHeight && !mid.empty())
+    {
+        CHECK(mid[GridIdx(75, 48, w) * 3U] == 0U);
+        CHECK(mid[GridIdx(120, 48, w) * 3U] == 0U);
+        CHECK(mid[GridIdx(121, 48, w) * 3U] == 255U);
+        CHECK(mid[GridIdx(129, 48, w) * 3U] == 255U);
+    }
+    psx::SetPrimitiveOwner(nullptr);
+    frontend::SetMotionInterpolation(false);
+}
+
+struct RotationTestEntry
+{
+    const void* packet = nullptr;
+    std::array<PreciseVertex, 4> verts{};
+};
+
+std::vector<RotationTestEntry> s_rot_entries;
+std::uint64_t s_rot_owner = 0U;
+
+const PreciseVertex* LookupRotationEntry(const void* packet)
+{
+    for (const auto& e : s_rot_entries)
+    {
+        if (e.packet == packet)
+        {
+            return e.verts.data();
+        }
+    }
+    return nullptr;
+}
+
+std::uint64_t RotationModelOwner([[maybe_unused]] const void* packet,
+                                 [[maybe_unused]] const std::int16_t** anchor)
+{
+    return s_rot_owner;
+}
+
+void EmitRotationQuad(std::uint64_t owner, float qx, float qy, bool rotate, std::uint8_t r,
+                      std::uint8_t g, std::uint8_t b, float cos_t, float sin_t)
+{
+    constexpr float kCx = 160.0F;
+    constexpr float kCy = 120.0F;
+    s_rot_owner = owner;
+    const std::array<std::pair<float, float>, 4> base{{
+        {qx - 8.0F, qy - 8.0F},
+        {qx + 8.0F, qy - 8.0F},
+        {qx - 8.0F, qy + 8.0F},
+        {qx + 8.0F, qy + 8.0F},
+    }};
+    auto* q = AllocPrim<POLY_F4>();
+    SetPolyF4(q);
+    setRGB0(q, r, g, b);
+    RotationTestEntry entry{.packet = &q->r0, .verts = {}};
+    std::array<std::int16_t, 4> xs{};
+    std::array<std::int16_t, 4> ys{};
+    for (std::size_t i = 0; i < 4U; ++i)
+    {
+        const float rx = base[i].first - kCx;
+        const float ry = base[i].second - kCy;
+        const float px = rotate ? (kCx + (rx * cos_t) - (ry * sin_t)) : base[i].first;
+        const float py = rotate ? (kCy + (rx * sin_t) + (ry * cos_t)) : base[i].second;
+        xs[i] = static_cast<std::int16_t>(std::lround(px));
+        ys[i] = static_cast<std::int16_t>(std::lround(py));
+        const auto packed =
+            static_cast<std::uint16_t>(xs[i]) | (static_cast<std::uint32_t>(ys[i]) << 16U);
+        entry.verts[i] = {px, py, 200.0F, packed, 0U};
+    }
+    setXY4(q, xs[0], ys[0], xs[1], ys[1], xs[2], ys[2], xs[3], ys[3]);
+    s_rot_entries.push_back(entry);
+    SubmitPrim(q);
+}
+
+void EmitRotationScene(int page_height, float cos_t, float sin_t)
+{
+    s_rot_entries.clear();
+    BeginMotionPage(0, page_height, false);
+    EmitRotationQuad(1U, 80.0F, 60.0F, false, 200U, 0U, 0U, cos_t, sin_t);
+    EmitRotationQuad(2U, 80.0F, 180.0F, false, 200U, 0U, 0U, cos_t, sin_t);
+    EmitRotationQuad(3U, 220.0F, 60.0F, false, 200U, 0U, 0U, cos_t, sin_t);
+    BeginMotionPage(page_height, page_height, true);
+    EmitRotationQuad(1U, 80.0F, 60.0F, true, 200U, 0U, 0U, cos_t, sin_t);
+    EmitRotationQuad(2U, 80.0F, 180.0F, true, 200U, 0U, 0U, cos_t, sin_t);
+    EmitRotationQuad(3U, 220.0F, 60.0F, true, 200U, 0U, 0U, cos_t, sin_t);
+    EmitRotationQuad(4U, 300.0F, 120.0F, false, 0U, 255U, 0U, cos_t, sin_t);
+}
+
+void TestFluidCameraRotationBackfill()
+{
+    constexpr int kPageHeight = 240;
+    constexpr int kScale = 4;
+    constexpr float kTheta = 0.08F;
+    BeginCanvas(static_cast<unsigned>(kScale));
+    psx::SetPrecision(true);
+    psx::SetProjectionHooks({nullptr, &LookupRotationEntry});
+    psx::SetPrimitiveOwner(&RotationModelOwner);
+    frontend::SetMotionInterpolationMode(
+        static_cast<int>(frontend::MotionInterpolationMode::Fluid));
+    EmitRotationScene(kPageHeight, std::cos(kTheta), std::sin(kTheta));
+    int w = 0;
+    int h = 0;
+    ConsumeOneVBlank();
+    frontend::SetMotionInterpolationAlpha(0.5F, true);
+    const auto q25 = CaptureFrameVec(w, h);
+    CHECK(w == 320 * kScale && h == kPageHeight * kScale && !q25.empty());
+    if (w == 320 * kScale && h == kPageHeight * kScale && !q25.empty())
+    {
+        CHECK(q25[(GridIdx((300 * kScale) + 2, (106 * kScale) + 2, w) * 3U) + 1U] == 255U);
+        CHECK(q25[(GridIdx((300 * kScale) + 2, (123 * kScale) + 2, w) * 3U) + 1U] == 0U);
+    }
+    s_rot_entries.clear();
+    psx::SetPrimitiveOwner(nullptr);
+    psx::SetProjectionHooks({});
+    psx::SetPrecision(false);
+    frontend::SetMotionInterpolationMode(0);
+    frontend::SetMotionInterpolationAlpha(0.0F, true);
+    frontend::SetInternalResolution(1U);
+}
+
+void EmitSolidTile(int x, int y, int w, int h, std::uint8_t r, std::uint8_t g, std::uint8_t b)
+{
+    auto* t = AllocPrim<TILE>();
+    SetTile(t);
+    t->x0 = static_cast<std::int16_t>(x);
+    t->y0 = static_cast<std::int16_t>(y);
+    t->w = static_cast<std::int16_t>(w);
+    t->h = static_cast<std::int16_t>(h);
+    t->r0 = r;
+    t->g0 = g;
+    t->b0 = b;
+    SubmitPrim(t);
+}
+
+void TestWidescreenRenderGuardAndOverscanShake()
+{
+    constexpr int kMaxExtra = psx::kMaxWidescreenExtraCols;
+    constexpr int kPresentedW = 320 + (2 * kMaxExtra);
+    constexpr int kHeight = 240;
+    BeginCanvas(1U);
+    frontend::KeepWidescreenOverscan(true);
+    frontend::SetWidescreenExtraCols(kMaxExtra);
+    CHECK(psx::WidescreenHostExtraCols() == psx::kMaxWidescreenRenderExtraCols);
+    frontend::MarkWidescreenWorld(VSyncCount());
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, 320, kHeight);
+    PutDispEnv(&disp);
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, 320, kHeight);
+    draw.isbg = 1;
+    PutDrawEnv(&draw);
+    SetDispMask(1);
+
+    EmitSolidTile(-kMaxExtra, 0, kPresentedW, kHeight, 0U, 240U, 0U);
+    EmitSolidTile(-kMaxExtra - 8, 0, 8, kHeight, 240U, 0U, 0U);
+    DrawSync(0);
+    int cw = 0;
+    int ch = 0;
+    const auto cropped = CaptureFrameVec(cw, ch);
+    CHECK(cw == kPresentedW && ch == kHeight && !cropped.empty());
+    if (cw == kPresentedW && ch == kHeight && !cropped.empty())
+    {
+        const auto edge = SampleRgbPixel(cropped, cw, 0, 120);
+        CHECK(edge[1] > 200U && edge[0] < 32U && edge[2] < 32U);
+    }
+    frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::Nearest));
+    frontend::SetScreenShakeOffset(2.0F, 0.0F);
+    const auto shaken = CapturePresentVec(kPresentedW, kHeight);
+    CHECK(!shaken.empty());
+    if (!shaken.empty())
+    {
+        const auto left_guard = SampleRgbPixel(shaken, kPresentedW, 0, 120);
+        const auto interior = SampleRgbPixel(shaken, kPresentedW, 10, 120);
+        CHECK(left_guard[0] > 200U && left_guard[1] < 32U && left_guard[2] < 32U);
+        CHECK(interior[1] > 200U && interior[0] < 32U && interior[2] < 32U);
+    }
+    frontend::SetScreenShakeOffset(0.0F, 0.0F);
+    frontend::SetOutputFilter(static_cast<int>(frontend::OutputFilter::SharpBilinear));
+    frontend::SetWidescreenExtraCols(0);
+    frontend::KeepWidescreenOverscan(false);
+}
+
 void TestFieldMotionAndResNoOp()
 {
     TestFieldMotion();
     TestFractionalMotionModes();
+    TestMotionDirectionReversal();
+    TestFixed60HzCadenceLocksAlpha();
+    TestSubpixelOrthographicUvMatchesInteger();
+    TestPgxpMemoryCaptureAndClamping();
+    TestWideBypassClipSemiTransMargins();
+    TestNamedModelCullShiftNoWarp();
+    TestFluidCameraRotationBackfill();
+    TestWidescreenRenderGuardAndOverscanShake();
     TestInternalResNoOpDoesNotRebuild();
 }
 

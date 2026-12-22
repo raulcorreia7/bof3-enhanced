@@ -14,4 +14,5 @@ typedef struct
 PSYQ_EXTERN_C_BEGIN
 void CaptureProjection(unsigned count);
 void StoreProjection(const void* first);
+void StoreProjectionSingle(const void* dst, unsigned fifo_index);
 PSYQ_EXTERN_C_END
