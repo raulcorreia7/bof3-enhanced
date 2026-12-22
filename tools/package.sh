@@ -38,7 +38,16 @@ decomp_dir="$(sed -n 's/^BOF3_DECOMP_DIR:[^=]*=//p' "$build_dir/CMakeCache.txt" 
 if [ -n "$decomp_dir" ]; then
     decomp_args+=(--decomp "$decomp_dir")
 fi
-engine_notice_args=(--scope engine ${decomp_args[@]+"${decomp_args[@]}"})
+extra_notice_args=()
+psyz_dir="$(sed -n 's/^BOF3_PSYZ_DIR:[^=]*=//p' "$build_dir/CMakeCache.txt" 2>/dev/null || true)"
+if [ -n "$psyz_dir" ]; then
+    extra_notice_args+=(--psyz "$psyz_dir")
+fi
+sdl_dir="$(sed -n 's/^BOF3_SDL_DIR:[^=]*=//p' "$build_dir/CMakeCache.txt" 2>/dev/null || true)"
+if [ -n "$sdl_dir" ] && [ -f "$sdl_dir/LICENSE.txt" ]; then
+    extra_notice_args+=(--sdl "$sdl_dir")
+fi
+engine_notice_args=(--scope engine ${decomp_args[@]+"${decomp_args[@]}"} ${extra_notice_args[@]+"${extra_notice_args[@]}"})
 if grep -q '^BOF3_SDL:BOOL=OFF$' "$build_dir/CMakeCache.txt" 2>/dev/null; then
     engine_notice_args+=(--no-sdl)
 fi

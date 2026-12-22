@@ -209,6 +209,7 @@ void SetMemCardPath(int port, const std::filesystem::path& path);
 std::uint8_t MemCardFrameChecksum(std::span<const std::uint8_t, kMemCardFrameSize> frame);
 
 [[nodiscard]] bool IsMemCardImage(std::span<const std::uint8_t> card) noexcept;
+void FormatBlankMemCard(std::span<std::uint8_t> card) noexcept;
 void FormatBlankMemCard(std::vector<std::uint8_t>& card);
 [[nodiscard]] bool IsMemCardSlotOccupied(std::span<const std::uint8_t> card, int slot) noexcept;
 [[nodiscard]] bool CanWriteSingleBlockSlot(std::span<const std::uint8_t> card, int slot) noexcept;

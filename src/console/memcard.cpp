@@ -11,8 +11,6 @@
 #include "base/log.h"
 #include "base/memory.h"
 #include "base/os.h"
-#include "formats/memcard/abi.h"
-#include "formats/memcard/facade.hpp"
 
 #include <algorithm>
 #include <array>
@@ -124,11 +122,7 @@ bool VerifyHeader(std::span<const std::uint8_t> data)
 
 void FormatCardData(std::span<std::uint8_t, kMemCardSize> data)
 {
-    const formats::memcard::Codec codec(formats_memcard_api());
-    if (!codec.format_blank(data).has_value())
-    {
-        std::ranges::fill(data, std::uint8_t{0});
-    }
+    FormatBlankMemCard(std::span<std::uint8_t>(data));
 }
 
 std::optional<ParsedPath> ParseBuPath(std::string_view path, bool allow_no_colon)
