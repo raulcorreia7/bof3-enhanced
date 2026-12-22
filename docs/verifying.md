@@ -23,7 +23,7 @@ The attestation pins the archive digest to the `release` workflow at the release
 gh attestation verify bof3-enhanced-0.6.0-linux-x64.tar.gz \
   --repo raulcorreia7/bof3-enhanced \
   --signer-workflow raulcorreia7/bof3-enhanced/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.0
+  --source-ref refs/tags/v0.6.4
 ```
 
 Use the archive name and tag you downloaded. The command fails if the file was modified, came from
