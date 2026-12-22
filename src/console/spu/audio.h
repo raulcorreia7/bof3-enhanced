@@ -16,6 +16,9 @@ enum class FastForwardAudioMode : int
     Mute = 2,
 };
 
+enum class VoiceInterpolation : std::uint8_t;
+enum class MixQuality : std::uint8_t;
+
 inline constexpr std::uint32_t kAudioSampleRate = 44100U;
 inline constexpr std::size_t kAdpcmBlockBytes = 16U;
 inline constexpr std::size_t kAdpcmBlockSamples = 28U;
@@ -48,11 +51,15 @@ void InitSpu();
 void ResetAudioClock() noexcept;
 void DrainSpuWorker() noexcept;
 void PullSpuSamples(std::int16_t* dst, int frames);
+void PullSpuSamplesFloat(float* dst, int frames);
 void PumpAudioVBlank(std::vector<std::int16_t>& out);
 void PumpAudioVBlankAsync(std::vector<std::int16_t>& out, SpuAudioReadyFn on_ready, void* user,
                           double factor);
 void SetAudioMusicVolume(float volume);
 void SetAudioSfxVolume(float volume);
+void SetAudioVoiceInterpolation(VoiceInterpolation mode) noexcept;
+void SetAudioMixQuality(MixQuality quality) noexcept;
+void SetAudioStereoWidth(float width) noexcept;
 [[nodiscard]] std::uint32_t ActiveSpuVoices() noexcept;
 [[nodiscard]] bool CaptureSpuSnapshot(std::vector<std::uint8_t>& spu_out);
 [[nodiscard]] bool RestoreSpuSnapshot(std::span<const std::uint8_t> spu_in);
