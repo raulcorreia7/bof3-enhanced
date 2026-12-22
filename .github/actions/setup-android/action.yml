@@ -1,0 +1,78 @@
+name: Set up Android SDK and NDK
+description: Install Android host tools on GitHub-hosted runners and resolve SDK/NDK paths.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Android host tools (GitHub-hosted fallback)
+      if: runner.environment != 'self-hosted'
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends ninja-build cmake ccache default-jdk-headless
+    - name: Set up Android SDK (GitHub-hosted fallback)
+      if: runner.environment != 'self-hosted'
+      uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+      with:
+        packages: 'platforms;android-35 build-tools;35.0.0 ndk;30.0.16248370 platform-tools'
+    - name: Resolve Android SDK and NDK
+      shell: bash
+      run: |
+        set -euo pipefail
+        sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+        if [ -z "$sdk" ]; then
+          echo "ANDROID_HOME or ANDROID_SDK_ROOT must be set" >&2
+          exit 1
+        fi
+        export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+        sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+        missing=()
+        if ! find "$sdk/platforms" -mindepth 2 -maxdepth 2 -name android.jar -print -quit 2>/dev/null | grep -q .; then
+          missing+=("platforms;android-35")
+        fi
+        if ! find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -name aapt2 -print -quit 2>/dev/null | grep -q .; then
+          missing+=("build-tools;35.0.0")
+        fi
+        if [ ${#missing[@]} -gt 0 ]; then
+          if [ ! -x "$sdkmanager" ]; then
+            echo "sdkmanager is missing at $sdkmanager" >&2
+            exit 1
+          fi
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" "${missing[@]}"
+        fi
+        ndk="${ANDROID_NDK_HOME:-}"
+        if [ -z "$ndk" ] || [ ! -f "$ndk/build/cmake/android.toolchain.cmake" ]; then
+          ndk=""
+          if [ -d "$sdk/ndk" ]; then
+            while IFS= read -r candidate; do
+              if [ -f "$candidate/build/cmake/android.toolchain.cmake" ]; then
+                ndk="$candidate"
+              fi
+            done < <(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V)
+          fi
+        fi
+        if [ -z "$ndk" ]; then
+          if [ "${{ runner.environment }}" != "self-hosted" ] && [ -x "$sdkmanager" ]; then
+            yes | "$sdkmanager" --licenses >/dev/null || true
+            "$sdkmanager" "ndk;30.0.16248370"
+            ndk="$sdk/ndk/30.0.16248370"
+          fi
+        fi
+        if [ -z "$ndk" ] || [ ! -f "$ndk/build/cmake/android.toolchain.cmake" ]; then
+          echo "Android NDK is missing under $sdk/ndk" >&2
+          exit 1
+        fi
+        if ! command -v cmake >/dev/null 2>&1 && [ -x "$sdkmanager" ] && [ "${{ runner.environment }}" != "self-hosted" ]; then
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" "cmake;3.31.6"
+        fi
+        if ! command -v cmake >/dev/null 2>&1 && [ -d "$sdk/cmake" ]; then
+          cmake_bin="$(find "$sdk/cmake" -mindepth 2 -maxdepth 2 -type d -name bin | sort -V | tail -n 1)"
+          [ -n "$cmake_bin" ] && echo "$cmake_bin" >> "$GITHUB_PATH"
+        fi
+        echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+        echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+        echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+        test -f "$ndk/build/cmake/android.toolchain.cmake"
