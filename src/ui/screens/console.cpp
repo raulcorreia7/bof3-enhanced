@@ -317,19 +317,43 @@ bool TryEnterDevRoomHall(const machine::DevRoom& svc, OverlayState& ov)
     return false;
 }
 
-bool TryHandleDevRoomHall(ConsoleCommandContext& ctx, OverlayState& ov)
+bool TryHandleDevRoomRoom(ConsoleCommandContext& ctx, const machine::DevRoom& svc, OverlayState& ov)
 {
-    constexpr std::size_t kHallArgIndex = 2U;
-    if (ctx.args.size() <= kHallArgIndex)
+    constexpr std::size_t kRoomArgIndex = 2U;
+    if (ctx.args.size() <= kRoomArgIndex)
     {
-        return false;
-    }
-    if (const std::optional<int> room = ParseDecimalInt(ctx.args[kHallArgIndex]))
-    {
-        overlay_detail::OpenDevRoom(ov, *room);
+        AddLine(ctx, ConsoleSeverity::Warn, "usage: devroom room <id>");
         return true;
     }
-    AddLine(ctx, ConsoleSeverity::Error, "Invalid hall index");
+    if (const std::optional<int> room_id = ParseDecimalInt(ctx.args[kRoomArgIndex]);
+        room_id && svc.enter_room != nullptr && svc.enter_room(*room_id))
+    {
+        overlay_detail::CloseAllMenus(ov);
+        return true;
+    }
+    AddLine(ctx, ConsoleSeverity::Error, "Invalid or unavailable content room ID");
+    return true;
+}
+
+bool TryHandleDevRoomHall(ConsoleCommandContext& ctx, const machine::DevRoom& svc, OverlayState& ov)
+{
+    constexpr std::size_t kHallArgIndex = 2U;
+    if (ctx.args.size() > kHallArgIndex)
+    {
+        if (const std::optional<int> room = ParseDecimalInt(ctx.args[kHallArgIndex]))
+        {
+            overlay_detail::OpenDevRoom(ov, *room);
+            return true;
+        }
+        AddLine(ctx, ConsoleSeverity::Error, "Invalid hall index");
+        return true;
+    }
+    if (svc.return_to_hall != nullptr && svc.return_to_hall())
+    {
+        overlay_detail::CloseAllMenus(ov);
+        return true;
+    }
+    AddLine(ctx, ConsoleSeverity::Warn, "Already in Grand Hall or outside Dev Room");
     return true;
 }
 
@@ -351,9 +375,13 @@ bool TryHandleDevRoomSub(ConsoleCommandContext& ctx, const machine::DevRoom& svc
         AddLine(ctx, ConsoleSeverity::Warn, "Not inside the Dev Room hall");
         return true;
     }
+    if (sub == "room")
+    {
+        return TryHandleDevRoomRoom(ctx, svc, ov);
+    }
     if (sub == "hall")
     {
-        return TryHandleDevRoomHall(ctx, ov);
+        return TryHandleDevRoomHall(ctx, svc, ov);
     }
     return false;
 }
@@ -651,7 +679,7 @@ void RegisterDevAndModCommands(ConsoleRegistry& reg, OverlayState& ov)
 {
     static constexpr std::array<std::string_view, 1> kModSub = {"reload"};
     reg.Register({"devroom",
-                  "devroom [menu|exit|hall <n>]",
+                  "devroom [menu|exit|room <id>|hall [n]]",
                   "Open or warp to Dev Room",
                   "dev",
                   false,
