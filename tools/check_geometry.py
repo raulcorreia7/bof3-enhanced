@@ -158,9 +158,7 @@ def measure(
                 # 2D linear interpolation (and lround vs trunc at 1x); cracks, discontinuities,
                 # split cells, and layer mismatches remain strict zero-tolerance checks.
                 if scale == 1:
-                    bad = (
-                        abs(actual[0] - expected[0]) > 1.0 or abs(actual[1] - expected[1]) > 1.0
-                    )
+                    bad = abs(actual[0] - expected[0]) > 1.0 or abs(actual[1] - expected[1]) > 1.0
                 else:
                     bad = math.dist(expected, actual) > 1.0
                 counts["bad_midpoints"] += bad

@@ -91,8 +91,8 @@ generic, and reusable in any engine or game.
 - Do not add `C` class prefixes (such as `CApp` or `CSDL3Video`) or `Enhanced` prefixes to new types
   or files. Existing legacy names remain untouched outside scoped cleanups; do not copy them into
   new code.
-- Use simple, concrete domain names that read cleanly in their owning namespace (`core::`, `psx::`,
-  `frontend::`, `machine::`, `game::`, `sim::`, `engine::`, `classic::`).
+- Use simple, concrete domain names that read cleanly in their owning namespace (`core::`,
+  `platform::`, `psx::`, `runtime::`, `ui::`, `modding::`, `bof3::`).
 - Spell out `I` prefixes only where an established pure-interface pattern already requires it (such
   as `IDiscSource`, `IVideo`, `IFeature`).
 
@@ -103,7 +103,7 @@ layout rules (`LLVM` base, Allman braces, 4-space indent, 100-column limit, left
 
 | Construct                | Convention                           | Example                               |
 | ------------------------ | ------------------------------------ | ------------------------------------- |
-| Namespaces               | `lower_case`                         | `engine`, `frontend`, `machine`       |
+| Namespaces               | `lower_case`                         | `core`, `platform`, `runtime`, `ui`   |
 | Classes and structs      | `CamelCase`, noun phrase             | `TextureDecodeCache`, `DiscHeader`    |
 | Enums and enum constants | `CamelCase` (prefer `enum class`)    | `Capability::RenderWrite`             |
 | Functions and methods    | `CamelCase`, leading action verb     | `LoadCatalog`, `ValidateManifest`     |
@@ -120,6 +120,14 @@ Additional rules for functions and arguments:
 - Start function and method names with an action verb (`Open`, `Load`, `Parse`, `Validate`, `Build`,
   `Apply`, `Clear`, `Write`, `Render`) so call sites read as clear operations. Use `Is`/`Has`/`Can`
   for pure Boolean queries.
+- Write established acronyms in uppercase inside `CamelCase` types, enum constants, functions,
+  methods, and `k`-prefixed constants (`UI`, `IO`, `API`, `ABI`, `GPU`, `CPU`, `SPU`, `HUD`, `JSON`,
+  `TOML`, `URL`, `HTTP`, `PNG`, `VRAM`, `VFS`, `SHA256`, `UTF8`, `ID`; for example `UIState`,
+  `IOError`, `GPUContext`, `PathUTF8`, `VerifySHA256`, `kVRAMWidth`, `ArenaID`). Keep acronyms
+  lowercase in namespaces, `lower_case` variables, fields, and parameters, and `lower_snake_case`
+  filenames (for example `ui`, `vram_bytes`, `path_utf8`, `gpu_context.h`). Leave third-party and OS
+  API identifiers (`ImGui*`, `SDL_*`, `Vk*`, `WinHttp*`) and stable `extern "C"` ABI typedefs
+  unchanged unless bumped explicitly.
 - Avoid vague names such as `Handle`, `Process`, `DoWork`, `Manager`, `Helper`, or `Util` when a
   concrete domain verb or noun applies.
 - Keep parameter lists short and ordered consistently: target/state first, required inputs next,

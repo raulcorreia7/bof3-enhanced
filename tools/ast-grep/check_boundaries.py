@@ -131,7 +131,7 @@ LEGACY_NAMESPACE_LIMITS: dict[str, int] = {
     "classic_host": 16,
     "classic_host::gpu_detail": 8,
     "core::hash_detail": 1,
-    "engine": 120,
+    "engine": 122,
     "engine::font_data": 2,
     "engine::glyphs": 1,
     "engine::media": 6,

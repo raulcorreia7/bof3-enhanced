@@ -96,6 +96,8 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn("android.permission.VIBRATE", manifest)
         self.assertIn('android:icon="@mipmap/ic_launcher"', manifest)
         self.assertIn('android:theme="@style/Theme.Bof3Enhanced"', manifest)
+        self.assertIn('android:name="android.max_aspect" android:value="4.0"', manifest)
+        self.assertEqual(manifest.count('android:resizeableActivity="true"'), 2)
         self.assertNotIn("EDITION", manifest)
 
     def test_movie_assets_are_excluded_from_apk_packs(self) -> None:
