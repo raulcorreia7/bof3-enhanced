@@ -989,6 +989,7 @@ void BuildSystemPage(ui::PageBuilder& builder, ui::MenuContext& context)
     LinkIfVisible(builder, context, "system.guides");
     builder.EndGroup();
     builder.Group("System", "group:system");
+    LinkIfVisible(builder, context, "system.achievements");
     LinkIfVisible(builder, context, "system.updates");
     LinkIfVisible(builder, context, "system.diagnostics");
     LinkIfVisible(builder, context, "system.developer");
@@ -1070,6 +1071,51 @@ void BuildAccessibilityPage(ui::PageBuilder& builder, ui::MenuContext& context)
     LinkIfVisible(builder, context, "audio");
     LinkIfVisible(builder, context, "controls.prompts");
     LinkIfVisible(builder, context, "gameplay");
+    builder.EndGroup();
+}
+
+void BuildAchievementsPage(ui::PageBuilder& builder, ui::MenuContext& context)
+{
+    if (context.overlay == nullptr)
+    {
+        return;
+    }
+    OverlayState& ov = *context.overlay;
+    builder.Group("Status", "group:achievements_status");
+    const std::string status =
+        ov.cfg.achievements_status ? ov.cfg.achievements_status() : std::string("Disabled");
+    ui::Row summary = ui::Header(std::format("Status: {}", status));
+    summary.id = "achievements.status";
+    summary.help = "Current RetroAchievements session state, mode, and loaded set.";
+    builder.Add(std::move(summary));
+    if (ov.cfg.achievements_logout)
+    {
+        ui::Row sign_out = ui::Action(
+            "Sign Out",
+            [&ov]
+            {
+                if (ov.cfg.achievements_logout)
+                {
+                    ov.cfg.achievements_logout();
+                }
+            },
+            {}, {}, "Clear the saved token from the private local credentials file and sign out.");
+        sign_out.id = "action:achievements_logout";
+        builder.Add(std::move(sign_out));
+    }
+    builder.EndGroup();
+    builder.Group("RetroAchievements", "group:achievements");
+    (void)builder.Setting("achievements.enabled");
+    (void)builder.Setting("achievements.hardcore");
+    (void)builder.Setting("achievements.notifications");
+    (void)builder.Setting("achievements.username");
+    builder.EndGroup();
+    builder.Group("Privacy", "group:achievements_privacy");
+    ui::Row note = ui::Header(
+        "Tokens are stored in retroachievements.cred (0600 on POSIX), never in bof3.toml.");
+    note.id = "achievements.token_note";
+    note.help = "Passwords and auth tokens are never written to settings, logs, or crash reports.";
+    builder.Add(std::move(note));
     builder.EndGroup();
 }
 
@@ -1227,6 +1273,15 @@ void BuildDiagnosticsPage(ui::PageBuilder& builder, ui::MenuContext& context)
 
 void AppendDevRoomActions(ui::PageBuilder& builder, OverlayState& ov)
 {
+    if (AssistsLocked(ov))
+    {
+        ui::Row locked = ui::Header(ov.cfg.vanilla ? "Dev Room unavailable in vanilla mode"
+                                                   : "Dev Room disabled in Hardcore mode");
+        locked.id = "action:dev_room_locked";
+        locked.help = "Disable Hardcore mode to use Dev Room tools.";
+        builder.Add(std::move(locked));
+        return;
+    }
     const machine::DevRoom* svc = ov.cfg.game != nullptr ? &ov.cfg.game->dev_room : nullptr;
     machine::DevRoomDiagnostics diag{};
     const bool in_world_room = svc != nullptr && svc->diagnostics != nullptr &&
@@ -1774,6 +1829,17 @@ void RegisterSystemContentPages(ui::PageRegistry& registry)
 
 void RegisterSystemToolPages(ui::PageRegistry& registry)
 {
+    registry.AddPage(ui::PageSpec{
+        .id = "system.achievements",
+        .tab_id = "system",
+        .parent_id = "system",
+        .title = "RetroAchievements",
+        .help = "Configure RetroAchievements account status, Hardcore integrity, and toasts.",
+        .layout = ui::PageLayoutKind::List,
+        .order = kMenuOrderThird - 5,
+        .visible = [](const ui::MenuContext& context) { return !context.conditions.vanilla; },
+        .build = BuildAchievementsPage,
+    });
     registry.AddPage(ui::PageSpec{
         .id = "system.updates",
         .tab_id = "system",

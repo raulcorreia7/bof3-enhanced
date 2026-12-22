@@ -511,6 +511,7 @@ constexpr auto kCanonicalConfigSections = std::to_array<std::string_view>({
     "controls.radial",
     "controls.touch",
     "mods",
+    "achievements",
     "system.updates",
     "system.content",
     "system.log",

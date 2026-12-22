@@ -143,6 +143,8 @@ void WriteStackTraceRaw(int fd, std::span<const std::uintptr_t> stack) noexcept;
 
 std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode);
 
+std::FILE* OpenPrivateWriteFilePlatform(const std::filesystem::path& file_path);
+
 bool SeekFilePlatform(std::FILE* file, std::int64_t offset) noexcept;
 
 bool ReplaceFileAtomicPlatform(const std::filesystem::path& from, const std::filesystem::path& to,

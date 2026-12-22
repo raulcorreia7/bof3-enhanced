@@ -31,6 +31,9 @@
 #include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
+#ifdef BOF3_HAS_HTTP
+  #include "platform/net/http_client.h"
+#endif
 #include "runtime/dev_room.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/feedback.h"
@@ -488,8 +491,23 @@ void ApplySessionRules(const Session& app)
 namespace
 {
 
+achievements::ProbeConfig BuildAchievementsConfig(const Session& app)
+{
+    achievements::ProbeConfig cfg{};
+    cfg.enabled = !app.options.vanilla && app.settings.achievements_enabled;
+    cfg.hardcore = cfg.enabled && app.settings.achievements_hardcore;
+    cfg.notifications = app.settings.achievements_notifications;
+    cfg.username = app.settings.achievements_username;
+    if (!app.data_dir.empty())
+    {
+        cfg.credentials_path = app.data_dir / "retroachievements.cred";
+    }
+    return cfg;
+}
+
 void OnOverlaySettingsChanged(Session& app)
 {
+    app.achievements.Configure(BuildAchievementsConfig(app));
     const bool locked = SessionAssistsLocked(app);
     const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
     if (app.asset_cache)
@@ -498,6 +516,10 @@ void OnOverlaySettingsChanged(Session& app)
     }
     app.rewind.SetAllowAsyncCompress(!PerfRuntimePolicy::IsDeterministicMode(app.options));
     app.cheats.SetHardcoreLocked(locked);
+    if (app.game != nullptr && app.game->dev_room.set_enabled != nullptr)
+    {
+        app.game->dev_room.set_enabled(app.settings.developer_mode && !locked);
+    }
     SyncModPolicy(app, locked);
     app.features.OnSettingsAll(app.settings, locked);
     ApplySessionRules(app);
@@ -891,7 +913,9 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
         .force_fast_cd_load = app.options.fast_cd_load,
         .offscreen = app.options.offscreen,
         .vanilla = app.options.vanilla,
-        .is_hardcore = [&app]() { return app.achievements.Hardcore(); },
+        .is_hardcore = [&app]() { return app.achievements.IsHardcoreActive(); },
+        .achievements_status = [&app]() { return app.achievements.StatusSummary(); },
+        .achievements_logout = [&app]() { app.achievements.Logout(true); },
         .guides_dir = app.data_dir / "guides",
         .guide_bookmarks_file = app.data_dir / "guide_bookmarks.toml",
         .initial_surface = app.options.ui_open,
@@ -1574,6 +1598,16 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
         return nullptr;
     }
     app.disc_sha256 = ComputeDiscIdentitySha256(*disc, game.boot_exe);
+    app.achievements.Configure(BuildAchievementsConfig(app));
+#ifdef BOF3_HAS_HTTP
+    app.achievements.SetHttpPost(
+        [](const achievements::Request& req) -> achievements::Response
+        {
+            const auto res =
+                platform::net::HttpPost(req.url, req.post_data, req.content_type, req.user_agent);
+            return {.status = res.status, .body = res.body};
+        });
+#endif
     app.achievements.Start(*disc, game.read_area);
     core::Log::Info("disc", "{} (serial {})", disc->Describe(), game.serial);
     return disc;
@@ -1660,7 +1694,7 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, frontend::IHostV
     }
     if (app.game->dev_room.set_enabled != nullptr)
     {
-        app.game->dev_room.set_enabled(app.settings.developer_mode);
+        app.game->dev_room.set_enabled(app.settings.developer_mode && !SessionAssistsLocked(app));
     }
     app.machine = machine::Machine::Create(disc, *app.game, video);
     if (!app.machine)
@@ -1930,6 +1964,10 @@ void SyncSessionAssistPolicy(Session& app)
         app.fast_forward.Disable();
         app.battle_ff.Disable();
         app.fast_story.Disable();
+        if (app.game != nullptr && app.game->dev_room.set_enabled != nullptr)
+        {
+            app.game->dev_room.set_enabled(false);
+        }
     }
 }
 

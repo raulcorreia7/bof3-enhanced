@@ -571,6 +571,28 @@ std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* 
     return mode != nullptr ? std::fopen(file_path.c_str(), mode) : nullptr;
 }
 
+std::FILE* OpenPrivateWriteFilePlatform(const std::filesystem::path& file_path)
+{
+    constexpr mode_t kOwnerReadWrite = S_IRUSR | S_IWUSR;
+    const int flags = O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW;
+    const int fd = open(file_path.c_str(), flags, kOwnerReadWrite);
+    if (fd < 0)
+    {
+        return nullptr;
+    }
+    if (fchmod(fd, kOwnerReadWrite) != 0)
+    {
+        (void)close(fd);
+        return nullptr;
+    }
+    std::FILE* file = fdopen(fd, "wb");
+    if (file == nullptr)
+    {
+        (void)close(fd);
+    }
+    return file;
+}
+
 bool SeekFilePlatform(std::FILE* file, std::int64_t offset) noexcept
 {
     if (file == nullptr || offset < 0)

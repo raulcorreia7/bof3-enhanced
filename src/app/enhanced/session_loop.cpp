@@ -407,6 +407,19 @@ machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const m
     if (step.running)
     {
         app.achievements.Frame();
+        for (const auto& toast : app.achievements.TakePendingToasts())
+        {
+            std::string_view style = "info";
+            if (toast.kind == achievements::ToastKind::Success)
+            {
+                style = "success";
+            }
+            else if (toast.kind == achievements::ToastKind::Error)
+            {
+                style = "error";
+            }
+            app.overlay.ShowToast(toast.text, style);
+        }
         SyncSessionAssistPolicy(app);
     }
     return step;

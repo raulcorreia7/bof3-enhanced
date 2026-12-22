@@ -34,6 +34,11 @@
 
 namespace platform::net
 {
+#ifdef BOF3_HAVE_LIBCURL
+[[nodiscard]] HttpResponse HttpPostCurl(std::string_view url, std::string_view post_data,
+                                        std::string_view content_type, std::string_view user_agent,
+                                        std::size_t max_bytes);
+#endif
 namespace
 {
 constexpr int kMaxHttpRedirects = 5;
@@ -484,6 +489,232 @@ HttpResult HttpGet(std::string_view url, std::size_t max_bytes, UrlPolicy policy
     return HttpGetWindows(url, max_bytes, policy);
 #else
     return HttpGetPosix(url, max_bytes, policy);
+#endif
+}
+
+#if !defined(BOF3_HAVE_LIBCURL) && !defined(_WIN32)
+namespace
+{
+[[nodiscard]] HttpResponse HttpPostPosixFallback(std::string_view url, std::string_view post_data,
+                                                 std::string_view content_type,
+                                                 std::string_view user_agent, std::size_t max_bytes)
+{
+    const std::string max_size_str = std::to_string(max_bytes);
+    const std::string url_str(url);
+    const std::string content_header =
+        content_type.empty() ? std::string{} : std::format("Content-Type: {}", content_type);
+    const std::string agent_str(user_agent);
+    std::string last_error = "curl was not found; install curl or set BOF3_CURL";
+    for (const std::string& curl_exe : CurlExecutableCandidates())
+    {
+        std::vector<const char*> argv{
+            curl_exe.c_str(), "--silent", "--show-error",      "--include",
+            "--proto",        "=https",   "--connect-timeout", "10",
+            "--max-time",     "30",       "--max-filesize",    max_size_str.c_str(),
+            "--data-binary",  "@-",
+        };
+        if (!agent_str.empty())
+        {
+            argv.push_back("--user-agent");
+            argv.push_back(agent_str.c_str());
+        }
+        if (!content_header.empty())
+        {
+            argv.push_back("--header");
+            argv.push_back(content_header.c_str());
+        }
+        argv.push_back("--");
+        argv.push_back(url_str.c_str());
+        argv.push_back(nullptr);
+
+        const SDL_PropertiesID props = SDL_CreateProperties();
+        if (props == 0U)
+        {
+            return {.ok = false, .status = 0, .body = {}, .error = "Failed to configure curl"};
+        }
+        SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER,
+                               const_cast<void*>(static_cast<const void*>(argv.data())));
+        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_APP);
+        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
+        SDL_Process* const proc = SDL_CreateProcessWithProperties(props);
+        SDL_DestroyProperties(props);
+        if (proc == nullptr)
+        {
+            last_error = std::format("could not start curl: {}", SDL_GetError());
+            continue;
+        }
+        if (SDL_IOStream* const stdin_stream = SDL_GetProcessInput(proc); stdin_stream != nullptr)
+        {
+            std::size_t written = 0U;
+            while (written < post_data.size())
+            {
+                const std::size_t n = SDL_WriteIO(stdin_stream, post_data.data() + written,
+                                                  post_data.size() - written);
+                if (n == 0U)
+                {
+                    if (SDL_GetIOStatus(stdin_stream) == SDL_IO_STATUS_NOT_READY)
+                    {
+                        SDL_Delay(1);
+                        continue;
+                    }
+                    break;
+                }
+                written += n;
+            }
+            (void)SDL_CloseIO(stdin_stream);
+        }
+        const std::size_t pipe_cap =
+            max_bytes > std::numeric_limits<std::size_t>::max() - kMaxHttpHeaderBytes
+                ? std::numeric_limits<std::size_t>::max()
+                : max_bytes + kMaxHttpHeaderBytes;
+        HttpResult raw = ReadCurlStream(SDL_GetProcessOutput(proc), pipe_cap);
+        if (!raw.ok)
+        {
+            (void)SDL_KillProcess(proc, true);
+        }
+        int exit_code = -1;
+        const bool exited = SDL_WaitProcess(proc, true, &exit_code);
+        SDL_DestroyProcess(proc);
+        if (!raw.ok || !exited || exit_code != 0)
+        {
+            return {.ok = false,
+                    .status = 0,
+                    .body = {},
+                    .error =
+                        raw.ok ? std::format("curl POST failed (exit {})", exit_code) : raw.error};
+        }
+        int http_code = 0;
+        std::string location;
+        if (!ParseCurlHttpResponse(raw.body, max_bytes, http_code, location))
+        {
+            return {.ok = false,
+                    .status = 0,
+                    .body = {},
+                    .error = "Malformed or oversized HTTP response"};
+        }
+        std::string text;
+        text.resize(raw.body.size());
+        for (std::size_t i = 0U; i < raw.body.size(); ++i)
+        {
+            text[i] = static_cast<char>(raw.body[i]);
+        }
+        return {.ok = http_code > 0, .status = http_code, .body = std::move(text), .error = {}};
+    }
+    return {.ok = false, .status = 0, .body = {}, .error = std::move(last_error)};
+}
+} // namespace
+#endif
+
+#if defined(_WIN32) && !defined(BOF3_HAVE_LIBCURL)
+namespace
+{
+[[nodiscard]] HttpResponse HttpPostWindows(std::string_view url, std::string_view post_data,
+                                           std::string_view content_type,
+                                           std::string_view user_agent, std::size_t max_bytes)
+{
+    std::string host;
+    std::string path;
+    if (!SplitHttpsUrl(url, host, path))
+    {
+        return {.ok = false, .status = 0, .body = {}, .error = "URL is not a valid HTTPS source"};
+    }
+    const std::wstring whost = ToWideAscii(host);
+    const std::wstring wpath = ToWideAscii(path);
+    const WinHttpHandle session{WinHttpOpen(L"bof3-enhanced", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                            WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0U)};
+    if (session.handle == nullptr)
+    {
+        return {.ok = false, .status = 0, .body = {}, .error = "Failed to initialize WinHTTP"};
+    }
+    constexpr int kConnectTimeoutMs = 10000;
+    constexpr int kRequestTimeoutMs = 30000;
+    WinHttpSetTimeouts(session.handle, kConnectTimeoutMs, kConnectTimeoutMs, kRequestTimeoutMs,
+                       kRequestTimeoutMs);
+    const WinHttpHandle conn{
+        WinHttpConnect(session.handle, whost.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0U)};
+    if (conn.handle == nullptr)
+    {
+        return {.ok = false, .status = 0, .body = {}, .error = "Failed to connect over HTTPS"};
+    }
+    const WinHttpHandle req{WinHttpOpenRequest(conn.handle, L"POST", wpath.c_str(), nullptr,
+                                               WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                               WINHTTP_FLAG_SECURE)};
+    if (req.handle == nullptr)
+    {
+        return {.ok = false, .status = 0, .body = {}, .error = "Failed to create HTTPS request"};
+    }
+    std::wstring headers;
+    if (!user_agent.empty())
+    {
+        headers += L"User-Agent: " + ToWideAscii(user_agent) + L"\r\n";
+    }
+    if (!content_type.empty())
+    {
+        headers += L"Content-Type: " + ToWideAscii(content_type) + L"\r\n";
+    }
+    if (!headers.empty())
+    {
+        WinHttpAddRequestHeaders(req.handle, headers.c_str(), static_cast<DWORD>(-1L),
+                                 WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+    }
+    DWORD redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    WinHttpSetOption(req.handle, WINHTTP_OPTION_REDIRECT_POLICY, &redirect_policy,
+                     sizeof(redirect_policy));
+    const DWORD body_len = static_cast<DWORD>(post_data.size());
+    void* body_ptr =
+        post_data.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(post_data.data());
+    if (WinHttpSendRequest(req.handle, WINHTTP_NO_ADDITIONAL_HEADERS, 0U, body_ptr, body_len,
+                           body_len, 0U) == FALSE ||
+        WinHttpReceiveResponse(req.handle, nullptr) == FALSE)
+    {
+        return {.ok = false, .status = 0, .body = {}, .error = "HTTPS POST request failed"};
+    }
+    DWORD status = 0U;
+    DWORD status_size = sizeof(status);
+    if (WinHttpQueryHeaders(req.handle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_size,
+                            WINHTTP_NO_HEADER_INDEX) == FALSE)
+    {
+        return {.ok = false, .status = 0, .body = {}, .error = "Failed to read HTTP status"};
+    }
+    HttpResult res = ReadWinHttpBody(req.handle, max_bytes);
+    if (!res.ok)
+    {
+        return {.ok = false, .status = 0, .body = {}, .error = std::move(res.error)};
+    }
+    std::string text;
+    text.resize(res.body.size());
+    for (std::size_t i = 0U; i < res.body.size(); ++i)
+    {
+        text[i] = static_cast<char>(res.body[i]);
+    }
+    return {.ok = status > 0U,
+            .status = static_cast<int>(status),
+            .body = std::move(text),
+            .error = {}};
+}
+} // namespace
+#endif
+
+HttpResponse HttpPost(std::string_view url, std::string_view post_data,
+                      std::string_view content_type, std::string_view user_agent,
+                      std::size_t max_bytes)
+{
+    if (!IsAllowedUserSourceUrl(url))
+    {
+        return {.ok = false, .status = 0, .body = {}, .error = "URL is not a valid HTTPS source"};
+    }
+    if (max_bytes == 0U)
+    {
+        return {.ok = false, .status = 0, .body = {}, .error = "Invalid response size limit"};
+    }
+#ifdef BOF3_HAVE_LIBCURL
+    return HttpPostCurl(url, post_data, content_type, user_agent, max_bytes);
+#elif defined(_WIN32)
+    return HttpPostWindows(url, post_data, content_type, user_agent, max_bytes);
+#else
+    return HttpPostPosixFallback(url, post_data, content_type, user_agent, max_bytes);
 #endif
 }
 

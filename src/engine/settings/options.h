@@ -285,6 +285,10 @@ struct Settings
     bool fix_item_rollback = false;
     bool intro_fade = false;
     bool developer_mode = false;
+    bool achievements_enabled = false;
+    bool achievements_hardcore = false;
+    bool achievements_notifications = true;
+    std::string achievements_username{};
     bool update_check_automatically = true;
     std::string update_skip_version{};
     std::string update_channel = "stable";

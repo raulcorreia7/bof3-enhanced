@@ -55,5 +55,8 @@ ReadFileBytes(const std::filesystem::path& file_path, std::string* error_out = n
 [[nodiscard]] bool WriteFileAtomic(const std::filesystem::path& file_path,
                                    std::span<const std::uint8_t> data,
                                    std::string* error_out = nullptr);
+[[nodiscard]] bool WriteFilePrivateAtomic(const std::filesystem::path& file_path,
+                                          std::span<const std::uint8_t> data,
+                                          std::string* error_out = nullptr);
 
 }
