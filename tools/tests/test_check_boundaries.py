@@ -71,6 +71,125 @@ class BoundaryStructureTests(unittest.TestCase):
         self.assertIsNone(check_boundaries.MOD_API_OLD.search("modding::Vm"))
         self.assertIsNone(check_boundaries.MOD_API_OLD.search("mod_api.h"))
 
+    def test_namespace_ratchet_allows_canonical_and_detail_and_anon(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "src/a.h"
+            src.parent.mkdir(parents=True)
+            src.write_text(
+                "\n".join(
+                    [
+                        "namespace core {}",
+                        "namespace core::detail {}",
+                        "namespace platform::gfx {}",
+                        "namespace platform::gfx::detail {}",
+                        "namespace platform::audio {}",
+                        "namespace platform::input {}",
+                        "namespace platform::net {}",
+                        "namespace platform::media {}",
+                        "namespace psx {}",
+                        "namespace runtime {}",
+                        "namespace ui {}",
+                        "namespace modding {}",
+                        "namespace bof3 {}",
+                        "namespace { int s_x = 0; }",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                check_boundaries.namespace_ratchet_errors(root, ["src/a.h"], limits={}),
+                [],
+            )
+
+    def test_namespace_ratchet_handles_cpp14_digit_separators(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "src/a.cpp"
+            src.parent.mkdir(parents=True)
+            src.write_text(
+                "namespace core { constexpr int kNs = 1'500'000; }\nnamespace bogus { int x; }\n",
+                encoding="utf-8",
+            )
+            errors = check_boundaries.namespace_ratchet_errors(root, ["src/a.cpp"], limits={})
+            self.assertEqual(len(errors), 1)
+            self.assertIn("bogus", errors[0])
+
+    def test_namespace_ratchet_rejects_new_and_grown_and_retired_namespaces(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "src/a.h"
+            src.parent.mkdir(parents=True)
+            src.write_text(
+                "\n".join(
+                    [
+                        "namespace foo {}",
+                        "namespace engine {}",
+                        "namespace engine {}",
+                        "namespace sim {}",
+                        "namespace core { namespace bad_detail {} }",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            errors = check_boundaries.namespace_ratchet_errors(
+                root, ["src/a.h"], limits={"engine": 1}
+            )
+            joined = "\n".join(errors)
+            self.assertIn("foo", joined)
+            self.assertIn("grew: 2 > 1", joined)
+            self.assertIn("sim", joined)
+            self.assertIn("core::bad_detail", joined)
+
+    def test_generic_prefix_guard_rejects_declarations_and_ignores_non_decls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel, body in (
+                (
+                    "src/engine/ok.h",
+                    "\n".join(
+                        [
+                            "// Bof3Enhanced comment",
+                            'const char* kName = "BOF3_TEST";',
+                            "#define ENHANCED_PK4 1",
+                            "enum class LookPreset { Enhanced = 1 };",
+                        ]
+                    ),
+                ),
+                ("src/base/bad.h", "struct Bof3State {};\nclass EnhancedHost {};\n"),
+                ("src/runtime/bad.cpp", "enum class BOF3_Mode {};\nvoid EnhancedInit() {}\n"),
+                ("src/ui/bad.h", "namespace Bof3Util {}\n"),
+            ):
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(body, encoding="utf-8")
+
+            paths = [
+                "src/engine/ok.h",
+                "src/base/bad.h",
+                "src/runtime/bad.cpp",
+                "src/ui/bad.h",
+            ]
+            errors = check_boundaries.generic_prefix_errors(root, paths, baseline={})
+            joined = "\n".join(errors)
+            self.assertNotIn("src/engine/ok.h", joined)
+            self.assertIn("src/base/bad.h", joined)
+            self.assertIn("src/runtime/bad.cpp", joined)
+            self.assertIn("src/ui/bad.h", joined)
+            self.assertEqual(
+                check_boundaries.generic_prefix_errors(
+                    root,
+                    ["src/base/bad.h"],
+                    baseline={"src/base/bad.h": 2},
+                ),
+                [],
+            )
+
+    def test_repository_namespaces_and_prefixes_meet_baseline(self) -> None:
+        paths = check_boundaries.current_source_paths(REPO_ROOT)
+        self.assertEqual(check_boundaries.namespace_ratchet_errors(REPO_ROOT, paths), [])
+        self.assertEqual(check_boundaries.generic_prefix_errors(REPO_ROOT, paths), [])
+
 
 if __name__ == "__main__":
     unittest.main()

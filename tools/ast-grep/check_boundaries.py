@@ -123,12 +123,226 @@ def missing_rule_globs(root: Path = ROOT) -> list[str]:
     return missing
 
 
+CANONICAL_NAMESPACES = frozenset({"core", "psx", "runtime", "ui", "modding", "bof3"})
+CANONICAL_PLATFORM_SUB = frozenset({"gfx", "audio", "input", "net", "media"})
+LEGACY_NAMESPACE_LIMITS: dict[str, int] = {
+    "achievements": 4,
+    "classic": 5,
+    "classic_host": 16,
+    "classic_host::gpu_detail": 8,
+    "core::hash_detail": 1,
+    "engine": 107,
+    "engine::font_data": 2,
+    "engine::glyphs": 1,
+    "engine::media": 6,
+    "engine::overlay_detail": 17,
+    "engine::settings_detail": 7,
+    "engine::theme": 2,
+    "engine::ui": 42,
+    "frontend": 46,
+    "frontend::gpu_detail": 19,
+    "frontend::media": 2,
+    "game": 50,
+    "game::dev_room_layout": 1,
+    "launcher": 12,
+    "machine": 25,
+    "machine::scaling": 1,
+    "psx::PadBit": 1,
+    "sim": 2,
+}
+GENERIC_LAYER_DIRS = (
+    "src/base/",
+    "src/platform/",
+    "src/runtime/",
+    "src/engine/",
+    "src/ui/",
+    "src/features/",
+    "src/console/",
+    "src/updater/",
+    "src/launcher/",
+)
+GENERIC_PREFIX_BASELINE: dict[str, int] = {}
+
+_LEX_NOISE = re.compile(
+    r"//[^\n]*"
+    r"|/\*.*?\*/"
+    r'|R"([A-Za-z0-9_]*)\(.*?\)\1"'
+    r'|"(?:\\.|[^"\\])*"'
+    r"|(?:\b0[xXbB])?[0-9](?:'?[0-9a-fA-FA-Za-z_])*"
+    r"|'(?:\\.|[^'\\])'",
+    re.DOTALL,
+)
+_NS_TOKEN = re.compile(
+    r"\b(?:inline\s+)?namespace\s+([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*)\s*\{"
+    r"|\b(?:inline\s+)?namespace\s*\{"
+    r"|\{|\}"
+)
+_PREFIX = r"(?:Bof3|BOF3_|Enhanced|ENHANCED_)[A-Za-z0-9_]*"
+_PREFIX_TYPE_DECL = re.compile(
+    rf"\b(?:namespace|class|struct|union|enum(?:\s+(?:class|struct))?|using)\s+({_PREFIX})\b"
+    rf"|\btypedef\b[^;]*\b({_PREFIX})\s*;"
+)
+_PREFIX_FUNC_DECL = re.compile(
+    r"^\s*(?:(?:inline|static|constexpr|consteval|virtual|explicit|extern|nodiscard|friend)\s+|\[\[[^\]]*\]\]\s*)*"
+    rf"([A-Za-z_][A-Za-z0-9_:<>*&\s]*?)\s+({_PREFIX})\s*\(",
+    re.MULTILINE,
+)
+_NON_TYPE_KEYWORDS = frozenset(
+    {
+        "return",
+        "co_return",
+        "sizeof",
+        "alignof",
+        "decltype",
+        "typeid",
+        "if",
+        "while",
+        "for",
+        "switch",
+        "case",
+        "throw",
+        "new",
+        "delete",
+        "else",
+        "do",
+    }
+)
+
+
+def _strip_comments_and_literals(text: str) -> str:
+    def replace(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if token.startswith(("//", "/*", 'R"')):
+            return "\n" * token.count("\n") + " "
+        if token.startswith('"'):
+            return '""'
+        if token.startswith("'"):
+            return "''"
+        return token.replace("'", "")
+
+    return _LEX_NOISE.sub(replace, text)
+
+
+def is_canonical_namespace(name: str) -> bool:
+    parts = name.split("::")
+    if parts[0] in CANONICAL_NAMESPACES:
+        return len(parts) == 1 or (len(parts) == 2 and parts[1] == "detail")
+    if parts[0] == "platform":
+        if len(parts) == 1:
+            return True
+        if parts[1] == "detail":
+            return len(parts) == 2
+        if parts[1] in CANONICAL_PLATFORM_SUB:
+            return len(parts) == 2 or (len(parts) == 3 and parts[2] == "detail")
+    return False
+
+
+def namespace_ratchet_errors(
+    root: Path = ROOT,
+    paths: list[str] | None = None,
+    limits: dict[str, int] | None = None,
+) -> list[str]:
+    source_paths = current_source_paths(root) if paths is None else paths
+    allowed = LEGACY_NAMESPACE_LIMITS if limits is None else limits
+    counts: Counter[str] = Counter()
+    errors: list[str] = []
+
+    for rel in source_paths:
+        if Path(rel).suffix not in SOURCE_SUFFIXES:
+            continue
+        cleaned = _strip_comments_and_literals(
+            (root / rel).read_text(encoding="utf-8", errors="ignore")
+        )
+        depth = 0
+        stack: list[tuple[int, str | None]] = []
+        for match in _NS_TOKEN.finditer(cleaned):
+            token = match.group(0)
+            if token == "}":
+                if stack and stack[-1][0] == depth:
+                    stack.pop()
+                depth -= 1
+                continue
+            if token == "{":
+                depth += 1
+                continue
+            depth += 1
+            ns_name = match.group(1)
+            if ns_name is None:
+                stack.append((depth, None))
+                continue
+            if any(parent is None for _, parent in stack):
+                stack.append((depth, ns_name))
+                continue
+            parent_parts = [parent for _, parent in stack if parent is not None]
+            full_name = "::".join([*parent_parts, ns_name]) if parent_parts else ns_name
+            stack.append((depth, ns_name))
+            if not is_canonical_namespace(full_name):
+                counts[full_name] += 1
+        if depth != 0 or stack:
+            errors.append(f"{rel}: unbalanced braces during namespace scan (depth={depth})")
+
+    for ns_name, count in sorted(counts.items()):
+        if ns_name not in allowed:
+            errors.append(
+                f"new non-canonical namespace '{ns_name}' ({count}) - use one of the 7 canonical namespaces"
+            )
+        elif count > allowed[ns_name]:
+            errors.append(
+                f"legacy namespace '{ns_name}' grew: {count} > {allowed[ns_name]} (shrink-only)"
+            )
+    return errors
+
+
+def generic_prefix_errors(
+    root: Path = ROOT,
+    paths: list[str] | None = None,
+    baseline: dict[str, int] | None = None,
+) -> list[str]:
+    source_paths = current_source_paths(root) if paths is None else paths
+    allowed = GENERIC_PREFIX_BASELINE if baseline is None else baseline
+    errors: list[str] = []
+
+    for rel in source_paths:
+        if Path(rel).suffix not in SOURCE_SUFFIXES or not rel.startswith(GENERIC_LAYER_DIRS):
+            continue
+        cleaned = _strip_comments_and_literals(
+            (root / rel).read_text(encoding="utf-8", errors="ignore")
+        )
+        code = "\n".join(
+            "" if line.lstrip().startswith("#") else line for line in cleaned.splitlines()
+        )
+        hits: list[str] = []
+        for match in _PREFIX_TYPE_DECL.finditer(code):
+            symbol = match.group(1) or match.group(2)
+            if symbol:
+                hits.append(symbol)
+        for match in _PREFIX_FUNC_DECL.finditer(code):
+            prefix_text = match.group(1).strip()
+            symbol = match.group(2)
+            if "=" in prefix_text:
+                continue
+            last_word = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", prefix_text)
+            if last_word and last_word[-1] in _NON_TYPE_KEYWORDS:
+                continue
+            hits.append(symbol)
+        limit = allowed.get(rel, 0)
+        if len(hits) > limit:
+            sample = ", ".join(hits[:5])
+            errors.append(
+                f"{rel}: generic-layer game/edition prefix declarations ({len(hits)} > {limit}): {sample}"
+            )
+    return errors
+
+
 def structure_errors(root: Path = ROOT) -> list[str]:
+    paths = current_source_paths(root)
     errors = [
         f"{path}: unassigned source (add it to arch_rules.txt)"
-        for path in unassigned_sources(current_source_paths(root))
+        for path in unassigned_sources(paths)
     ]
     errors.extend(f"{item}: rule path does not exist" for item in missing_rule_globs(root))
+    errors.extend(namespace_ratchet_errors(root, paths))
+    errors.extend(generic_prefix_errors(root, paths))
     return errors
 
 
