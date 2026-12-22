@@ -8,6 +8,14 @@ All user-visible changes to the port. The format follows
 
 ### Changed
 
+- Removed artificial caps across combat scaling, combat/field regeneration, area enemy scaling,
+  economy/reward/QoL sliders, and non-retail `CalcRules` presets while preserving true ABI and
+  sentinel limits (`65534` finite HP/AP, `32767` battle stats/damage, `9999` enemy level,
+  `2,000,000,000` EXP/Zenny, `255` AP cost/character level).
+- Made area scaling, combat scaling (`-1000%` to `+1000%`), field step regen/drain (`-1000%` to
+  `+1000%`), and walking/running speed (`15%` to `400%` exact harmonic Bresenham cadence)
+  bidirectional with a consistent `+10%` party advantage, custom preset/value sync, and shared
+  overflow-safe helpers in `src/api/runtime/scaling_math.h`.
 - Scene presets now offer **2D HD** (low lighting and shadows) and **2D HD+** (high). Both keep the
   original palette, enable ambient occlusion and environmental light, and leave water effects off.
   **HD-2D Warm** is replaced by **2D HD**; its old config key remains an accepted alias.

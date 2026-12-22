@@ -127,6 +127,7 @@ constexpr int kPresetRecoveryOff = 0;
 constexpr int kPresetRecoveryCleanse = 1;
 constexpr int kPresetFieldRegenOff = 0;
 constexpr int kPresetFieldRegenLight = 1;
+constexpr int kPresetFieldRegenLightPercent = 50;
 constexpr int kPresetMasterPenaltyRetail = 0;
 constexpr int kPresetMasterPenaltyHalf = 1;
 
@@ -145,6 +146,7 @@ struct GameplayPresetSpec
     bool no_random_encounters = false;
     int post_battle_recovery = kPresetRecoveryOff;
     int field_step_regen = kPresetFieldRegenOff;
+    int field_step_regen_percent = kPresetPercentOff;
     int ap_cost_percent = kPresetPercentDefault;
     int dragon_ap_percent = kPresetPercentDefault;
     int shop_buy_percent = kPresetPercentDefault;
@@ -152,6 +154,7 @@ struct GameplayPresetSpec
     int master_penalty_mode = kPresetMasterPenaltyRetail;
     bool free_skill_notes = false;
     bool magic_int_boost = false;
+    int magic_int_scaling = kPresetPercentOff;
     int battle_regen_percent = kPresetPercentOff;
     int healing_int_scaling = kPresetPercentOff;
     int skill_pwr_scaling = kPresetPercentOff;
@@ -172,6 +175,7 @@ constexpr std::array<GameplayPresetSpec, 3> kGameplayPresets = {{
         .always_run = true,
         .post_battle_recovery = kPresetRecoveryCleanse,
         .field_step_regen = kPresetFieldRegenLight,
+        .field_step_regen_percent = kPresetFieldRegenLightPercent,
         .master_penalty_mode = kPresetMasterPenaltyHalf,
         .magic_int_boost = true,
         .battle_regen_percent = kPresetPercentDefault,
@@ -310,9 +314,9 @@ ConfigLocationPair VideoConfigLocation(std::string_view id, std::string_view key
     return {"display.atmosphere", key};
 }
 
-ConfigLocationPair LookupConfigLocation(
-    std::string_view id, std::string_view key,
-    std::span<const std::pair<std::string_view, std::string_view>> table)
+ConfigLocationPair
+LookupConfigLocation(std::string_view id, std::string_view key,
+                     std::span<const std::pair<std::string_view, std::string_view>> table)
 {
     for (const auto& [entry_id, mapped_section] : table)
     {
@@ -359,7 +363,7 @@ ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view 
 
 ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view key)
 {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 25> kMap{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 28> kMap{{
         {"cheats.leveling_speed", "cheats.rewards"},
         {"cheats.zenny_multiplier", "cheats.rewards"},
         {"cheats.drop_rate_multiplier", "cheats.rewards"},
@@ -373,11 +377,14 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
         {"cheats.magic_int_boost", "cheats.battle"},
         {"cheats.escape_rate_mode", "cheats.battle"},
         {"cheats.rng_mode", "cheats.battle"},
+        {"cheats.magic_int_scaling", "cheats.scaling"},
         {"cheats.healing_int_scaling", "cheats.scaling"},
         {"cheats.skill_pwr_scaling", "cheats.scaling"},
         {"cheats.crit_agi_scaling", "cheats.scaling"},
         {"cheats.turn_speed_scaling", "cheats.scaling"},
         {"cheats.monster_level_scaling", "cheats.scaling"},
+        {"cheats.monster_level_offset", "cheats.scaling"},
+        {"cheats.monster_level_target", "cheats.scaling"},
         {"cheats.learn_rate_mode", "cheats.skills"},
         {"cheats.steal_rate_mode", "cheats.skills"},
         {"cheats.master_learn_all", "cheats.skills"},
@@ -392,8 +399,9 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
 ConfigLocationPair CheatsProgressLocation(std::string_view id, std::string_view key)
 {
     if (id == "cheats.no_random_encounters" || id == "cheats.encounter_rate" ||
-        id == "cheats.field_step_regen" || id == "cheats.desert_water_mode" ||
-        id == "cheats.shop_buy_percent" || id == "cheats.shop_sell_percent")
+        id == "cheats.field_step_regen" || id == "cheats.field_step_regen_percent" ||
+        id == "cheats.desert_water_mode" || id == "cheats.shop_buy_percent" ||
+        id == "cheats.shop_sell_percent")
     {
         return {"cheats.exploration", key};
     }
@@ -665,17 +673,20 @@ bool MatchesGameplayCore(const Settings& s, const GameplayPresetSpec& p) noexcep
 
 bool MatchesGameplayEconomy(const CheatSettings& c, const GameplayPresetSpec& p) noexcept
 {
-    return c.encounter_rate == p.encounter_rate && c.no_random_encounters == p.no_random_encounters &&
+    return c.encounter_rate == p.encounter_rate &&
+           c.no_random_encounters == p.no_random_encounters &&
            c.post_battle_recovery == p.post_battle_recovery &&
-           c.field_step_regen == p.field_step_regen && c.ap_cost_percent == p.ap_cost_percent &&
-           c.dragon_ap_percent == p.dragon_ap_percent && c.shop_buy_percent == p.shop_buy_percent &&
-           c.shop_sell_percent == p.shop_sell_percent;
+           c.field_step_regen == p.field_step_regen &&
+           c.field_step_regen_percent == p.field_step_regen_percent &&
+           c.ap_cost_percent == p.ap_cost_percent && c.dragon_ap_percent == p.dragon_ap_percent &&
+           c.shop_buy_percent == p.shop_buy_percent && c.shop_sell_percent == p.shop_sell_percent;
 }
 
 bool MatchesGameplayScaling(const CheatSettings& c, const GameplayPresetSpec& p) noexcept
 {
     return c.master_penalty_mode == p.master_penalty_mode &&
            c.free_skill_notes == p.free_skill_notes && c.magic_int_boost == p.magic_int_boost &&
+           c.magic_int_scaling == p.magic_int_scaling &&
            c.battle_regen_percent == p.battle_regen_percent &&
            c.healing_int_scaling == p.healing_int_scaling &&
            c.skill_pwr_scaling == p.skill_pwr_scaling && c.crit_agi_scaling == p.crit_agi_scaling &&
@@ -746,6 +757,7 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     c.no_random_encounters = p.no_random_encounters;
     c.post_battle_recovery = p.post_battle_recovery;
     c.field_step_regen = p.field_step_regen;
+    c.field_step_regen_percent = p.field_step_regen_percent;
     c.ap_cost_percent = p.ap_cost_percent;
     c.dragon_ap_percent = p.dragon_ap_percent;
     c.shop_buy_percent = p.shop_buy_percent;
@@ -753,6 +765,7 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     c.master_penalty_mode = p.master_penalty_mode;
     c.free_skill_notes = p.free_skill_notes;
     c.magic_int_boost = p.magic_int_boost;
+    c.magic_int_scaling = p.magic_int_scaling;
     c.battle_regen_percent = p.battle_regen_percent;
     c.healing_int_scaling = p.healing_int_scaling;
     c.skill_pwr_scaling = p.skill_pwr_scaling;

@@ -4,6 +4,7 @@
 #include "engine/settings/options.h"
 #include "features/registry.h"
 #include "runtime/gameplay.h"
+#include "runtime/scaling_math.h"
 
 #include <array>
 #include <cstddef>
@@ -18,20 +19,12 @@ namespace engine
 
 namespace
 {
-constexpr int kPercentFull = 100;
-constexpr int kMaxEncounterRatePercent = 300;
-constexpr int kMinShopPricePercent = 25;
-constexpr int kMaxShopPricePercent = 300;
-constexpr int kMaxFairySpeed = 5;
 constexpr int kMaxLearnRateMode = 3;
 constexpr int kMaxStealRateMode = 4;
 constexpr int kMaxEscapeRateMode = 2;
 constexpr int kMaxMasterPenaltyMode = 2;
 constexpr int kMaxMasterLevelMode = 2;
 constexpr int kMaxPostBattleRecovery = 3;
-constexpr int kMaxBattleRegenPercent = 200;
-constexpr int kMaxCombatScalingPercent = 200;
-constexpr int kMaxFieldStepRegen = 3;
 constexpr int kMaxFishingTensionMode = 3;
 constexpr int kMaxDesertWaterMode = 2;
 constexpr int kMaxLevelLockMask = 0xFF;
@@ -89,12 +82,16 @@ machine::CheatFrame CCheats::Frame() const noexcept
         .master_level_mode = m_settings.master_level_mode,
         .post_battle_recovery = m_settings.post_battle_recovery,
         .battle_regen_percent = m_settings.battle_regen_percent,
+        .magic_int_scaling = m_settings.magic_int_scaling,
         .healing_int_scaling = m_settings.healing_int_scaling,
         .skill_pwr_scaling = m_settings.skill_pwr_scaling,
         .crit_agi_scaling = m_settings.crit_agi_scaling,
         .turn_speed_scaling = m_settings.turn_speed_scaling,
         .monster_level_scaling = m_settings.monster_level_scaling,
+        .monster_level_offset = m_settings.monster_level_offset,
+        .monster_level_target = m_settings.monster_level_target,
         .field_step_regen = m_settings.field_step_regen,
+        .field_step_regen_percent = m_settings.field_step_regen_percent,
         .ap_cost_percent = m_settings.ap_cost_percent,
         .dragon_ap_percent = m_settings.dragon_ap_percent,
         .shop_buy_percent = m_settings.shop_buy_percent,
@@ -123,7 +120,70 @@ CheatSettings NeutralCheatSettings() noexcept
     CheatSettings neutral{};
     neutral.leveling_speed = kLevelingSpeedNeutralPercent;
     neutral.monster_level_scaling = machine::kAreaScalingOff;
+    neutral.monster_level_offset = machine::kAreaScalingOffsetDefault;
+    neutral.monster_level_target = 0;
     return neutral;
+}
+
+void ClampCombatScalingSettings(CheatSettings& out, const CheatSettings& settings) noexcept
+{
+    out.battle_regen_percent =
+        core::Clamp(settings.battle_regen_percent, machine::kCombatScalingMinPercent,
+                    machine::kCombatScalingMaxPercent);
+    out.magic_int_scaling =
+        core::Clamp(settings.magic_int_scaling, machine::kCombatScalingMinPercent,
+                    machine::kCombatScalingMaxPercent);
+    out.healing_int_scaling =
+        core::Clamp(settings.healing_int_scaling, machine::kCombatScalingMinPercent,
+                    machine::kCombatScalingMaxPercent);
+    out.skill_pwr_scaling =
+        core::Clamp(settings.skill_pwr_scaling, machine::kCombatScalingMinPercent,
+                    machine::kCombatScalingMaxPercent);
+    out.crit_agi_scaling = core::Clamp(settings.crit_agi_scaling, machine::kCombatScalingMinPercent,
+                                       machine::kCombatScalingMaxPercent);
+    out.turn_speed_scaling =
+        core::Clamp(settings.turn_speed_scaling, machine::kCombatScalingMinPercent,
+                    machine::kCombatScalingMaxPercent);
+    out.monster_level_scaling = core::Clamp(settings.monster_level_scaling,
+                                            machine::kAreaScalingOff, machine::kAreaScalingCustom);
+    out.monster_level_offset =
+        core::Clamp(settings.monster_level_offset, machine::kAreaScalingOffsetMin,
+                    machine::kAreaScalingOffsetMax);
+    out.monster_level_target =
+        core::Clamp(settings.monster_level_target, machine::kAreaScalingTargetMin,
+                    machine::kAreaScalingTargetMax);
+}
+
+void ClampEconomyAndModeSettings(CheatSettings& out, const CheatSettings& settings) noexcept
+{
+    out.learn_rate_mode = core::Clamp(settings.learn_rate_mode, 0, kMaxLearnRateMode);
+    out.steal_rate_mode = core::Clamp(settings.steal_rate_mode, 0, kMaxStealRateMode);
+    out.escape_rate_mode = core::Clamp(settings.escape_rate_mode, 0, kMaxEscapeRateMode);
+    out.master_penalty_mode = core::Clamp(settings.master_penalty_mode, 0, kMaxMasterPenaltyMode);
+    out.master_level_mode = core::Clamp(settings.master_level_mode, 0, kMaxMasterLevelMode);
+    out.post_battle_recovery =
+        core::Clamp(settings.post_battle_recovery, 0, kMaxPostBattleRecovery);
+    out.field_step_regen = core::Clamp(settings.field_step_regen, machine::kFieldStepRegenOff,
+                                       machine::kFieldStepRegenCustom);
+    out.field_step_regen_percent =
+        core::Clamp(settings.field_step_regen_percent, machine::kFieldStepRegenPercentMin,
+                    machine::kFieldStepRegenPercentMax);
+    out.ap_cost_percent =
+        core::Clamp(settings.ap_cost_percent, kApCostPercentMin, kApCostPercentMax);
+    out.dragon_ap_percent =
+        core::Clamp(settings.dragon_ap_percent, kApCostPercentMin, kApCostPercentMax);
+    out.shop_buy_percent =
+        core::Clamp(settings.shop_buy_percent, machine::scaling::kShopPricePercentMin,
+                    machine::scaling::kShopPricePercentMax);
+    out.shop_sell_percent =
+        core::Clamp(settings.shop_sell_percent, machine::scaling::kShopPricePercentMin,
+                    machine::scaling::kShopPricePercentMax);
+    out.fairy_speed = core::Clamp(settings.fairy_speed, machine::scaling::kFairySpeedMin,
+                                  machine::scaling::kFairySpeedMax);
+    out.fishing_tension_mode =
+        core::Clamp(settings.fishing_tension_mode, 0, kMaxFishingTensionMode);
+    out.desert_water_mode = core::Clamp(settings.desert_water_mode, 0, kMaxDesertWaterMode);
+    out.level_lock = core::Clamp(settings.level_lock, 0, kMaxLevelLockMask);
 }
 
 CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
@@ -138,38 +198,14 @@ CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
     out.item_multiplier = ClampCheatMultiplier(settings.item_multiplier);
     out.fish_multiplier =
         core::Clamp(settings.fish_multiplier, kMinCheatMultiplier, kMaxFishMultiplier);
-    out.encounter_rate = core::Clamp(settings.encounter_rate, 0, kMaxEncounterRatePercent);
-    out.bench_exp_percent = core::Clamp(settings.bench_exp_percent, 0, kPercentFull);
-    out.learn_rate_mode = core::Clamp(settings.learn_rate_mode, 0, kMaxLearnRateMode);
-    out.steal_rate_mode = core::Clamp(settings.steal_rate_mode, 0, kMaxStealRateMode);
-    out.escape_rate_mode = core::Clamp(settings.escape_rate_mode, 0, kMaxEscapeRateMode);
-    out.master_penalty_mode = core::Clamp(settings.master_penalty_mode, 0, kMaxMasterPenaltyMode);
-    out.master_level_mode = core::Clamp(settings.master_level_mode, 0, kMaxMasterLevelMode);
-    out.post_battle_recovery =
-        core::Clamp(settings.post_battle_recovery, 0, kMaxPostBattleRecovery);
-    out.battle_regen_percent =
-        core::Clamp(settings.battle_regen_percent, 0, kMaxBattleRegenPercent);
-    out.healing_int_scaling =
-        core::Clamp(settings.healing_int_scaling, 0, kMaxCombatScalingPercent);
-    out.skill_pwr_scaling = core::Clamp(settings.skill_pwr_scaling, 0, kMaxCombatScalingPercent);
-    out.crit_agi_scaling = core::Clamp(settings.crit_agi_scaling, 0, kMaxCombatScalingPercent);
-    out.turn_speed_scaling = core::Clamp(settings.turn_speed_scaling, 0, kMaxCombatScalingPercent);
-    out.monster_level_scaling = core::Clamp(settings.monster_level_scaling,
-                                            machine::kAreaScalingOff, machine::kAreaScalingHard);
-    out.field_step_regen = core::Clamp(settings.field_step_regen, 0, kMaxFieldStepRegen);
-    out.ap_cost_percent =
-        core::Clamp(settings.ap_cost_percent, kApCostPercentMin, kApCostPercentMax);
-    out.dragon_ap_percent =
-        core::Clamp(settings.dragon_ap_percent, kApCostPercentMin, kApCostPercentMax);
-    out.shop_buy_percent =
-        core::Clamp(settings.shop_buy_percent, kMinShopPricePercent, kMaxShopPricePercent);
-    out.shop_sell_percent =
-        core::Clamp(settings.shop_sell_percent, kMinShopPricePercent, kMaxShopPricePercent);
-    out.fairy_speed = core::Clamp(settings.fairy_speed, 1, kMaxFairySpeed);
-    out.fishing_tension_mode =
-        core::Clamp(settings.fishing_tension_mode, 0, kMaxFishingTensionMode);
-    out.desert_water_mode = core::Clamp(settings.desert_water_mode, 0, kMaxDesertWaterMode);
-    out.level_lock = core::Clamp(settings.level_lock, 0, kMaxLevelLockMask);
+    out.encounter_rate =
+        core::Clamp(settings.encounter_rate, machine::scaling::kEncounterRateMinPercent,
+                    machine::scaling::kEncounterRateMaxPercent);
+    out.bench_exp_percent =
+        core::Clamp(settings.bench_exp_percent, machine::scaling::kBenchExpMinPercent,
+                    machine::scaling::kBenchExpMaxPercent);
+    ClampCombatScalingSettings(out, settings);
+    ClampEconomyAndModeSettings(out, settings);
     return out;
 }
 } // namespace
@@ -263,6 +299,19 @@ int NextCheatMultiplier(int current) noexcept
         }
     }
     return 1;
+}
+
+int NextLevelingSpeed(int current) noexcept
+{
+    constexpr std::array<int, 11> kSteps = {50, 75, 100, 125, 150, 175, 200, 250, 300, 500, 1000};
+    for (std::size_t i = 0U; i < kSteps.size(); ++i)
+    {
+        if (kSteps[i] == current)
+        {
+            return kSteps[(i + 1U) % kSteps.size()];
+        }
+    }
+    return kLevelingSpeedNeutralPercent;
 }
 
 } // namespace engine
