@@ -293,11 +293,17 @@ void PackTileSeamUv(std::array<GpuVertex, kQuadVertices>& verts) noexcept
     }
 }
 
+int MaxPrimitiveSpanX() noexcept
+{
+    return psx::WidescreenHostExtraCols() > 0 ? std::max(kVramWidth, WideLogicalWidth() + 1)
+                                              : kVramWidth;
+}
+
 bool ValidTriangleSpan(const GpuVertex& a, const GpuVertex& b, const GpuVertex& c)
 {
     const int dx = std::max({a.x, b.x, c.x}) - std::min({a.x, b.x, c.x});
     const int dy = std::max({a.y, b.y, c.y}) - std::min({a.y, b.y, c.y});
-    return dx < kVramWidth && dy < kVramHeight;
+    return dx < MaxPrimitiveSpanX() && dy < kVramHeight;
 }
 
 void StorePendingPreProj(FieldMotion& motion, std::size_t index, const PreciseVertex& point)
@@ -604,7 +610,7 @@ void EmitLineSegment(std::int16_t x0, std::int16_t y0, std::int16_t x1, std::int
 {
     const int dx = static_cast<int>(x1) - static_cast<int>(x0);
     const int dy = static_cast<int>(y1) - static_cast<int>(y0);
-    if (std::abs(dx) >= kVramWidth || std::abs(dy) >= kVramHeight)
+    if (std::abs(dx) >= MaxPrimitiveSpanX() || std::abs(dy) >= kVramHeight)
     {
         return;
     }
@@ -670,7 +676,10 @@ int DecodeTileSize(std::uint8_t code, const GpuPacketWord* packets, int& at, int
             return 0;
         }
         const auto wh = static_cast<std::uint32_t>(packets[at++]);
-        w = static_cast<int>(wh & kTileWidthMask);
+        constexpr std::uint32_t kWideTileWidthMask = 0x7FFU;
+        const std::uint32_t width_mask =
+            psx::WidescreenHostExtraCols() > 0 ? kWideTileWidthMask : kTileWidthMask;
+        w = static_cast<int>(wh & width_mask);
         h = static_cast<int>((wh >> kHalfWordShift) & kTileHeightMask);
         return 0;
     }
@@ -814,19 +823,19 @@ void ExtendMenuBackdrop(TileSpec tile)
     {
         MarkWidescreenWorld(gpu.present.guest_draw_tick);
     }
-    if (tile.x < extra)
+    const int base_x = tile.x;
+    for (int shifted_x = base_x + kWideBaseWidth; shifted_x < kWideBaseWidth + extra;
+         shifted_x += kWideBaseWidth)
     {
-        tile.x += kWideBaseWidth;
+        tile.x = shifted_x;
+        EmitTileQuad(tile);
     }
-    else if (tile.x + tile.w > kWideBaseWidth - extra)
+    for (int shifted_x = base_x - kWideBaseWidth; shifted_x + tile.w > -extra;
+         shifted_x -= kWideBaseWidth)
     {
-        tile.x -= kWideBaseWidth;
+        tile.x = shifted_x;
+        EmitTileQuad(tile);
     }
-    else
-    {
-        return;
-    }
-    EmitTileQuad(tile);
 }
 
 }

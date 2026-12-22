@@ -49,6 +49,7 @@ extern "C"
     void RecordSurface(const void*, const PreciseVertex*);
     const PreciseVertex* LookupSurface(const void*);
     bool RaisedSurface(std::uint64_t name);
+    std::uint8_t BattleCombatantRole(std::uint64_t name);
     std::size_t CaptureOwners(std::uint8_t* out);
     void RestoreOwners(const std::uint8_t* data, std::size_t bytes);
     std::uint64_t SpriteStepPacketKey(const void* packet, bool* mirror);
@@ -164,6 +165,7 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
     psx::SetProjectionHooks({&RecordSurface, &LookupSurface});
     const psx::SceneOwnerHooks owners{
         .raised = &RaisedSurface,
+        .battle_role = &BattleCombatantRole,
         .capture = &CaptureOwners,
         .restore = &RestoreOwners,
         .item_key = &ItemIconPacketKey,

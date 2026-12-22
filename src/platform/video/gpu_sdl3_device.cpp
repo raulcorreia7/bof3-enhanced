@@ -252,6 +252,8 @@ void ReleasePostAndPresentTargets()
     ActiveGpu().targets.light_mask_dst_w = 0U;
     ActiveGpu().targets.material_normal_dst.Reset();
     ActiveGpu().targets.material_normal_dst_w = 0U;
+    ActiveGpu().targets.battle_actor_dst.Reset();
+    ActiveGpu().targets.battle_actor_dst_w = 0U;
     ActiveGpu().targets.normal_fallback_tex.Reset();
     for (GpuComputePipelineHandle& pipe : ActiveGpu().tex_cache.upscale_compute_pipes)
     {
@@ -509,6 +511,13 @@ std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
     want[static_cast<std::size_t>(PostSlot::MaterialNormalMidpoint)] =
         want[static_cast<std::size_t>(PostSlot::MaterialNormal)] &&
         g.motion_state.motion_interpolation_mode > 0;
+    const bool battle_reveal_active =
+        g.present.BattleRevealActiveFor(g.present.environment[0].region) ||
+        g.present.BattleRevealActiveFor(g.present.environment[1].region);
+    want[static_cast<std::size_t>(PostSlot::BattleActor)] = battle_reveal_active;
+    want[static_cast<std::size_t>(PostSlot::BattleActorMidpoint)] =
+        battle_reveal_active && g.motion_state.motion_interpolation_mode > 0;
+    want[static_cast<std::size_t>(PostSlot::BattleReveal)] = battle_reveal_active;
     want[static_cast<std::size_t>(PostSlot::LightAo)] = g.SceneEffectsEnabled();
     want[static_cast<std::size_t>(PostSlot::LightComposite)] = g.SceneEffectsEnabled();
     want[static_cast<std::size_t>(PostSlot::FieldEffects)] = g.present.field_effects.Enabled();
@@ -579,6 +588,8 @@ void WarmDeferredPipelines()
                              kLightCompositeSpvLen, kPostFmt, kLightCompositeSamplers, kModUbos);
     (void)EnsurePostPipeline(PostPass(PostSlot::FieldEffects), kFieldEffectsSpv,
                              kFieldEffectsSpvLen, kPostFmt, kFieldEffectsSamplers, kModUbos);
+    (void)EnsurePostPipeline(PostPass(PostSlot::BattleReveal), kBattleRevealSpv,
+                             kBattleRevealSpvLen, kPostFmt, kLightAoSamplers, 1U);
     (void)EnsurePostPipeline(PostPass(PostSlot::LightEven), kLightCascadeSpv, kLightCascadeSpvLen,
                              light_fmt, kLightCascadeSamplers, 1U);
     (void)EnsurePostPipeline(PostPass(PostSlot::LightOdd), kLightCascadeSpv, kLightCascadeSpvLen,
@@ -683,7 +694,8 @@ unsigned TargetRenderScaleFor(unsigned logical_res) noexcept
     {
         scale = std::min(logical_res * 2U, kMaxInternalRes);
     }
-    while (scale > 1U && static_cast<unsigned>(kVramWidth) * scale > kMaxTextureDim)
+    const unsigned max_dim = static_cast<unsigned>(std::max(kVramWidth, WideLogicalWidth()));
+    while (scale > 1U && max_dim * scale > kMaxTextureDim)
     {
         --scale;
     }
@@ -1150,6 +1162,18 @@ void PrepareLightPipeline(PostPassResource& slot)
             mat_slot.pipe = CreatePsxPipeline(vs.Get(), fs.Get());
         }
     }
+    auto& actor_slot = PostPass(PostSlot::BattleActor);
+    if (!actor_slot.pipe)
+    {
+        const auto vs =
+            CreateSpvShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+        const auto fs = CreateSpvShader(
+            {kBattleActorSpv, kBattleActorSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 2});
+        if (vs && fs)
+        {
+            actor_slot.pipe = CreatePsxPipeline(vs.Get(), fs.Get());
+        }
+    }
 }
 
 void ClearLightPages() noexcept
@@ -1158,6 +1182,7 @@ void ClearLightPages() noexcept
     gpu.present.light_pages = {};
     gpu.present.light_sources = {};
     gpu.present.material_normal_pages = {};
+    gpu.present.battle_reveal_pages = {};
     gpu.present.environment = {};
     gpu.present.light_page_tick = {};
     gpu.present.pending_world_layer = false;
@@ -1175,6 +1200,19 @@ void ReleaseLightMaskDstIfWidthChanged(unsigned width) noexcept
     {
         targets.material_normal_dst.Reset();
         targets.material_normal_dst_w = 0U;
+    }
+    if (targets.battle_actor_dst && targets.battle_actor_dst_w != width)
+    {
+        targets.battle_actor_dst.Reset();
+        targets.battle_actor_dst_w = 0U;
+    }
+}
+
+void ClearPostPage(PostSlot slot, unsigned width, const SDL_Rect& clear)
+{
+    if (auto* target = EnsurePostTarget(PostPass(slot), width, kWideBaseHeight))
+    {
+        FillTargetRect(target, width, kWideBaseHeight, clear, 0, 0, 0);
     }
 }
 
@@ -1195,23 +1233,29 @@ void BeginLightPage(FieldEnvironment environment)
     const SDL_Rect clear{0, page * kPageHeight, WideLogicalWidth(), kPageHeight};
     gpu.present.light_pages[index] = false;
     gpu.present.light_page_tick[index].reset();
-    if (slot.pipe && EnsurePostTarget(slot, width, kWideBaseHeight))
+    if (!slot.pipe || !EnsurePostTarget(slot, width, kWideBaseHeight))
     {
-        FillTargetRect(slot.target.Get(), width, kWideBaseHeight, clear, 0, 0, 0);
-        gpu.present.light_pages[index] = true;
-        gpu.present.light_page_tick[index] = CurrentVideoTick();
-        gpu.present.light_sources[index] = environment.region == SceneCamp;
-        gpu.present.material_normal_pages[index] = false;
-        gpu.present.environment[index] = environment;
-        if (gpu.motion_state.motion.rendering)
+        return;
+    }
+    FillTargetRect(slot.target.Get(), width, kWideBaseHeight, clear, 0, 0, 0);
+    gpu.present.light_pages[index] = true;
+    gpu.present.light_page_tick[index] = CurrentVideoTick();
+    gpu.present.light_sources[index] = environment.region == SceneCamp;
+    gpu.present.material_normal_pages[index] = false;
+    gpu.present.battle_reveal_pages[index] = false;
+    gpu.present.environment[index] = environment;
+    const bool midpoint = gpu.motion_state.motion.rendering;
+    if (gpu.present.BattleRevealEnabled() && IsBattleRegion(environment.region))
+    {
+        ClearPostPage(PostSlot::BattleActor, width, clear);
+        if (midpoint)
         {
-            auto* midpoint =
-                EnsurePostTarget(PostPass(PostSlot::LightMidpoint), width, kWideBaseHeight);
-            if (midpoint)
-            {
-                FillTargetRect(midpoint, width, kWideBaseHeight, clear, 0, 0, 0);
-            }
+            ClearPostPage(PostSlot::BattleActorMidpoint, width, clear);
         }
+    }
+    if (midpoint)
+    {
+        ClearPostPage(PostSlot::LightMidpoint, width, clear);
     }
 }
 
@@ -1220,7 +1264,12 @@ void ActivateWorldLightPage(FieldEnvironment environment)
     auto& gpu = ActiveGpu();
     constexpr int kPageHeight = kWideBaseHeight / 2;
     const auto index = static_cast<std::size_t>(gpu.batch.scissor.y / kPageHeight);
-    if (!gpu.SceneEffectsEnabled() && !EnvironmentFlags(environment, gpu.present.field_effects))
+    const bool want_light_page =
+        gpu.SceneEffectsEnabled() ||
+        EnvironmentFlags(environment, gpu.present.field_effects) != 0U ||
+        gpu.present.render_overrides_any ||
+        (gpu.present.BattleRevealEnabled() && IsBattleRegion(environment.region));
+    if (!want_light_page)
     {
         gpu.present.scene_layer = psx::SceneLayer::Inactive;
         gpu.present.light_pages[index] = false;
@@ -1253,7 +1302,10 @@ void ClearInactiveLightPageIfNewTick(GpuContext& gpu) noexcept
 void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
 {
     auto& gpu = ActiveGpu();
-    if (!gpu.LightingEnabled() || !gpu.res.device)
+    const bool reveal_transition =
+        gpu.present.BattleRevealActiveFor(environment.region) ||
+        (gpu.present.scene_layer != psx::SceneLayer::Inactive && gpu.present.BattleRevealEnabled());
+    if ((!gpu.LightingEnabled() && !reveal_transition) || !gpu.res.device)
     {
         return;
     }
@@ -1403,13 +1455,9 @@ void SetWidescreenExtraCols(int extra_cols)
     GpuContext& gpu = ActiveGpu();
     gpu.present.present_widescreen_extra_cols =
         core::Clamp(extra_cols, 0, psx::kMaxWidescreenExtraCols);
-    int render_extra = gpu.present.keep_widescreen_overscan
-                           ? psx::kMaxWidescreenRenderExtraCols
-                           : gpu.present.present_widescreen_extra_cols;
-    if (SoftwareRendering())
-    {
-        render_extra = 0;
-    }
+    int render_extra =
+        ComputeRenderExtraCols(gpu.present.present_widescreen_extra_cols,
+                               gpu.present.keep_widescreen_overscan, SoftwareRendering());
     if (psx::WidescreenHostExtraCols() == render_extra)
     {
         return;
@@ -2212,7 +2260,11 @@ void CSDL3Video::SetSceneLayer(psx::SceneLayer layer, FieldEnvironment environme
     // Always record scene layers so paused-overlay replay works when toggling lighting ON from Off.
     ActiveGpu().motion_state.replay_world_layer = (layer == psx::SceneLayer::World);
     ActiveGpu().motion_state.frame_replay.Record(SceneLayerCommand{layer, environment});
-    if (ActiveGpu().LightingEnabled())
+    const auto& gpu = ActiveGpu();
+    const bool reveal_transition =
+        gpu.present.BattleRevealActiveFor(environment.region) ||
+        (gpu.present.scene_layer != psx::SceneLayer::Inactive && gpu.present.BattleRevealEnabled());
+    if (gpu.LightingEnabled() || reveal_transition)
     {
         SetSceneLayerNow(layer, environment);
     }

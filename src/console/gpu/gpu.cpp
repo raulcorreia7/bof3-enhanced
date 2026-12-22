@@ -668,6 +668,10 @@ PrimitiveOwner FindPrimitiveOwner(const void* packet) noexcept
         {
             owner.raised = s_owner_hooks.raised(owner.name);
         }
+        if (owner.name != 0U && s_owner_hooks.battle_role != nullptr)
+        {
+            owner.battle_role = s_owner_hooks.battle_role(owner.name);
+        }
     }
     return owner;
 }

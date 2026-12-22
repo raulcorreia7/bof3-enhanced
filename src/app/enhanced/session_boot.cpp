@@ -1148,6 +1148,10 @@ void BindVideoAudioFeatureCallbacks(Session& app)
 {
     // Keep the extra columns available before the overlay pauses native drawing.
     frontend::KeepWidescreenOverscan(!app.options.vanilla && !app.options.headless);
+    frontend::SetBattleOcclusionReveal(
+        app.options.vanilla
+            ? frontend::BattleOcclusionMode::Off
+            : static_cast<frontend::BattleOcclusionMode>(app.settings.battle_occlusion_reveal));
     app.widescreen.BindApply(+[](int aspect_mode, int extra_cols)
                              {
                                  frontend::SetAspectMode(aspect_mode);

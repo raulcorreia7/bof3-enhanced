@@ -46,13 +46,15 @@ constexpr std::array<ChoiceOption, 5> kAspectChoices = {{
     {"crop_16_9", "16:9 Crop", static_cast<int>(frontend::AspectMode::Crop16x9)},
 }};
 
-constexpr std::array<ChoiceOption, 6> kWidescreenChoices = {{
+constexpr std::array<ChoiceOption, 8> kWidescreenChoices = {{
     {"off", "Off", static_cast<int>(WidescreenMode::Off)},
     {"auto", "Auto", static_cast<int>(WidescreenMode::Auto)},
     {"16_10", "16:10", static_cast<int>(WidescreenMode::Aspect16x10)},
     {"16_9", "16:9", static_cast<int>(WidescreenMode::Aspect16x9)},
     {"18_9", "18:9", static_cast<int>(WidescreenMode::Aspect18x9)},
     {"21_9", "21:9", static_cast<int>(WidescreenMode::Aspect21x9)},
+    {"32_10", "32:10", static_cast<int>(WidescreenMode::Aspect32x10)},
+    {"32_9", "32:9", static_cast<int>(WidescreenMode::Aspect32x9)},
 }};
 
 constexpr std::array<ChoiceOption, 6> kLookPresetChoices = {{
@@ -135,6 +137,12 @@ constexpr std::array<ChoiceOption, 3> kMetricsHudChoices = {{
     {"off", "Off", kMetricsHudOff},
     {"simple", "Simple", kMetricsHudSimple},
     {"detailed", "Detailed", kMetricsHudDetailed},
+}};
+
+constexpr std::array<ChoiceOption, 3> kBattleOcclusionChoices = {{
+    {"off", "Off", static_cast<int>(frontend::BattleOcclusionMode::Off)},
+    {"silhouette", "Silhouette", static_cast<int>(frontend::BattleOcclusionMode::Silhouette)},
+    {"translucent", "Translucent", static_cast<int>(frontend::BattleOcclusionMode::Translucent)},
 }};
 
 constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
@@ -450,6 +458,24 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .choices = kPostAaChoices,
         .get_int = &GetIntField<&Settings::post_aa_mode>,
         .set_int = &SetIntField<&Settings::post_aa_mode>,
+    },
+    {
+        .id = "display.battle_occlusion_reveal",
+        .type = SettingType::Choice,
+        .section = "display",
+        .key = "battle_occlusion_reveal",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Basic,
+        .label = "Battle Occlusion Reveal",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Reveal battle combatants behind foreground pillars, trees, or walls "
+                "(off, silhouette, or translucent).",
+        .menu_help = "Silhouette draws a tinted rimmed outline. Translucent blends the sprite.",
+        .default_int = static_cast<int>(frontend::BattleOcclusionMode::Silhouette),
+        .choices = kBattleOcclusionChoices,
+        .get_int = &GetIntField<&Settings::battle_occlusion_reveal>,
+        .set_int = &SetIntField<&Settings::battle_occlusion_reveal>,
     },
 });
 

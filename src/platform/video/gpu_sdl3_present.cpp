@@ -841,8 +841,11 @@ unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
     int cap_h = 0;
     SDL_GPUTextureFormat fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
     const auto& gpu = ActiveGpu();
-    if (gpu.res.device && gpu.res.headless_mode && gpu.LightingEnabled() && gpu.scene_filter_fn &&
-        !gpu.display_rgb24 && !gpu.present.debug_show_vram && !gpu.overlay_hooks)
+    const bool battle_reveal = gpu.present.BattleRevealActiveFor(
+        gpu.present.environment[DisplayPageIndex(gpu.disp_y)].region);
+    if (gpu.res.device && gpu.res.headless_mode && (gpu.LightingEnabled() || battle_reveal) &&
+        gpu.scene_filter_fn && !gpu.display_rgb24 && !gpu.present.debug_show_vram &&
+        !gpu.overlay_hooks)
     {
         Draw_FlushBuffer();
         if (auto* cmd = AcquireCmd())

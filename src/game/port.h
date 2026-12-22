@@ -34,6 +34,7 @@ extern "C"
     int Port_ActivateOverlay(uint32_t load_arg, uint32_t first_word, uint32_t bytes_left);
     int Port_ViewportLeft(void);
     int Port_ViewportRight(void);
+    int Port_RingInset(int inset);
 #define HOOK_LOGO_MOVIE() Port_PlayLogoMovie()
 #define HOOK_FRAME_BOUNDARY() Port_OnFrameBoundary()
 #define HOOK_RESUME_SITE(site) Port_SetResumeSite((uint8_t)(site))
@@ -78,6 +79,7 @@ extern "C"
   #define HOOK_VIEWPORT_PANORAMA() Port_OnPanorama()
   #define HOOK_VIEWPORT_LEFT() Port_ViewportLeft()
   #define HOOK_VIEWPORT_RIGHT() Port_ViewportRight()
+  #define DECOMP_WS_RING_INSET(inset) Port_RingInset(inset)
 #endif
 
 #include <platform/mem.h>

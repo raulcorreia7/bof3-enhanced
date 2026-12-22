@@ -668,6 +668,10 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
     {
         return 0;
     }
+    if (spec.id == "display.battle_occlusion_reveal")
+    {
+        return 0;
+    }
     return spec.default_int;
 }
 
@@ -3225,6 +3229,12 @@ void CheckFeatureBehaviors()
     s.widescreen_mode = 5;
     host_reg.OnSettingsAll(s, false);
     CHECK(s_ws_extra == 80);
+    s.widescreen_mode = static_cast<int>(WidescreenMode::Aspect32x10);
+    host_reg.OnSettingsAll(s, false);
+    CHECK(s_ws_extra == CWidescreenFeature::kExtraCols32x10);
+    s.widescreen_mode = static_cast<int>(WidescreenMode::Aspect32x9);
+    host_reg.OnSettingsAll(s, false);
+    CHECK(s_ws_extra == CWidescreenFeature::kExtraCols32x9);
     host_reg.OnSettingsAll(s, true);
     CHECK(s_ws_extra == 0 && s_tex_scale == 0 && s_tex_algo == 1);
 

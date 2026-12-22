@@ -343,6 +343,16 @@ struct LightControls
 
 void SetSceneLighting(int radiance, int shadows, LightControls controls = {});
 
+enum class BattleOcclusionMode : std::uint8_t
+{
+    Off = 0,
+    Silhouette = 1,
+    Translucent = 2,
+};
+
+void SetBattleOcclusionReveal(BattleOcclusionMode mode) noexcept;
+[[nodiscard]] BattleOcclusionMode GetBattleOcclusionReveal() noexcept;
+
 struct FieldEffects
 {
     bool ambient_particles = false;

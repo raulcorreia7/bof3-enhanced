@@ -162,6 +162,8 @@ enum class WidescreenMode : int
     Aspect21x9 = 3,
     Auto = 4,
     Aspect18x9 = 5,
+    Aspect32x10 = 6,
+    Aspect32x9 = 7,
 };
 
 inline constexpr int kDefaultAspectMode = static_cast<int>(frontend::AspectMode::ConsolePar);
@@ -194,6 +196,7 @@ struct Settings
     bool linear_filter = false;
     int present_shader = static_cast<int>(frontend::OutputFilter::Nearest);
     int tex_3d_filter = static_cast<int>(frontend::TextureFilter::Nearest);
+    int battle_occlusion_reveal = static_cast<int>(frontend::BattleOcclusionMode::Silhouette);
     int texture_scale = static_cast<int>(frontend::TextureScale::Off);
     int texture_policy = kDefaultTexturePolicy;
     int aa_mode = static_cast<int>(frontend::AntiAliasMode::Off);
