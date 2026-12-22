@@ -868,49 +868,34 @@ bool HasPayloadKeys(const toml::table& root)
     return std::ranges::any_of(kPayloadKeys, [&](const auto key) { return root.contains(key); });
 }
 
+bool ReadOptionalTrueFlag(const toml::table& root, std::string_view key, bool& out)
+{
+    if (!root.contains(key))
+    {
+        return true;
+    }
+    if (root[key].value_exact<bool>() != true)
+    {
+        return false;
+    }
+    out = true;
+    return true;
+}
+
 bool ReadHybridPayload(const toml::table& root, PackManifest& pack)
 {
     const bool ok =
         OptionalText(root, "theme", pack.theme) && OptionalText(root, "profile", pack.profile) &&
         OptionalText(root, "localization", pack.localization) &&
         OptionalText(root, "emblem", pack.emblem) && OptionalText(root, "font", pack.font);
-    if (!ok)
+    if (!ok || (root.contains("emblem") && !root.contains("theme")) ||
+        (root.contains("font") && !root.contains("localization")))
     {
         return false;
     }
-    if (root.contains("emblem") && !root.contains("theme"))
-    {
-        return false;
-    }
-    if (root.contains("font") && !root.contains("localization"))
-    {
-        return false;
-    }
-    if (root.contains("textures"))
-    {
-        if (root["textures"].value_exact<bool>() != true)
-        {
-            return false;
-        }
-        pack.textures = true;
-    }
-    if (root.contains("movie"))
-    {
-        if (root["movie"].value_exact<bool>() != true)
-        {
-            return false;
-        }
-        pack.movie = true;
-    }
-    if (root.contains("media"))
-    {
-        if (root["media"].value_exact<bool>() != true)
-        {
-            return false;
-        }
-        pack.media = true;
-    }
-    return true;
+    return ReadOptionalTrueFlag(root, "textures", pack.textures) &&
+           ReadOptionalTrueFlag(root, "movie", pack.movie) &&
+           ReadOptionalTrueFlag(root, "media", pack.media);
 }
 
 bool ReadPackPayload(const toml::table& root, PackManifest& pack)
@@ -938,15 +923,20 @@ bool ReadPackPayload(const toml::table& root, PackManifest& pack)
     return true;
 }
 
+bool ReadPackMetadata(const toml::table& root, PackManifest& pack)
+{
+    return HasUnifiedSchemaVersion(root) && ReadIdentity(root, pack) &&
+           OptionalText(root, "version", pack.version) &&
+           OptionalText(root, "author", pack.author) &&
+           OptionalText(root, "category", pack.category) &&
+           OptionalText(root, "min_engine_version", pack.min_engine_version) &&
+           ReadOptionalPackMeta(root, pack);
+}
+
 std::optional<PackManifest> ReadPack(const toml::table& root)
 {
     PackManifest pack;
-    if (!HasUnifiedSchemaVersion(root) || !ReadIdentity(root, pack) ||
-        !OptionalText(root, "version", pack.version) ||
-        !OptionalText(root, "author", pack.author) ||
-        !OptionalText(root, "category", pack.category) ||
-        !OptionalText(root, "min_engine_version", pack.min_engine_version) ||
-        !ReadOptionalPackMeta(root, pack))
+    if (!ReadPackMetadata(root, pack))
     {
         return std::nullopt;
     }
@@ -961,11 +951,7 @@ std::optional<PackManifest> ReadPack(const toml::table& root)
     if (HasScriptSection(root))
     {
         pack.script = ReadScript(root);
-        if (!pack.script)
-        {
-            return std::nullopt;
-        }
-        if (HasPayloadKeys(root) && !ReadHybridPayload(root, pack))
+        if (!pack.script || (HasPayloadKeys(root) && !ReadHybridPayload(root, pack)))
         {
             return std::nullopt;
         }

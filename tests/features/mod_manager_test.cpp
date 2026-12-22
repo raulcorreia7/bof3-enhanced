@@ -202,6 +202,20 @@ bool Textured()
            h.manager.Manifest().empty();
 }
 
+bool CheckDefaultHudState(const char* config_name, bool expect_enabled)
+{
+    Harness h;
+    if (!h.Open("defaults", config_name) || h.manager.Items().size() != 2U)
+    {
+        return false;
+    }
+    const auto& items = h.manager.Items();
+    const std::size_t hud = items[0].pack.id == "widescreen-hud" ? 0U : 1U;
+    const std::size_t script = 1U - hud;
+    return items[hud].enabled == expect_enabled && !items[script].enabled &&
+           bool(ui::ActiveWidescreenHUDLayout()) == expect_enabled;
+}
+
 bool DefaultEnabledAndOptOut()
 {
     {
@@ -213,11 +227,8 @@ bool DefaultEnabledAndOptOut()
         const auto& items = first.manager.Items();
         const std::size_t hud = items[0].pack.id == "widescreen-hud" ? 0U : 1U;
         const std::size_t script = 1U - hud;
-        if (!items[hud].enabled || items[script].enabled || !ui::ActiveWidescreenHUDLayout())
-        {
-            return false;
-        }
-        if (!first.Toggle(hud) || items[hud].enabled || ui::ActiveWidescreenHUDLayout())
+        if (!items[hud].enabled || items[script].enabled || !ui::ActiveWidescreenHUDLayout() ||
+            !first.Toggle(hud) || items[hud].enabled || ui::ActiveWidescreenHUDLayout())
         {
             return false;
         }
@@ -231,27 +242,15 @@ bool DefaultEnabledAndOptOut()
         }
         const auto& items = opted_out.manager.Items();
         const std::size_t hud = items[0].pack.id == "widescreen-hud" ? 0U : 1U;
-        if (items[hud].enabled || ui::ActiveWidescreenHUDLayout())
-        {
-            return false;
-        }
-        if (!opted_out.Toggle(hud) || !items[hud].enabled || !ui::ActiveWidescreenHUDLayout())
+        if (items[hud].enabled || ui::ActiveWidescreenHUDLayout() || !opted_out.Toggle(hud) ||
+            !items[hud].enabled || !ui::ActiveWidescreenHUDLayout())
         {
             return false;
         }
     }
+    if (!CheckDefaultHudState("defaults-config", true))
     {
-        Harness reenabled;
-        if (!reenabled.Open("defaults", "defaults-config"))
-        {
-            return false;
-        }
-        const auto& items = reenabled.manager.Items();
-        const std::size_t hud = items[0].pack.id == "widescreen-hud" ? 0U : 1U;
-        if (!items[hud].enabled || !ui::ActiveWidescreenHUDLayout())
-        {
-            return false;
-        }
+        return false;
     }
     Harness vanilla;
     vanilla.options.vanilla = true;

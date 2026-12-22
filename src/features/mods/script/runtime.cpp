@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <format>
@@ -112,9 +113,9 @@ std::vector<ModInfo> CModRuntime::LoadedMods() const
     return out;
 }
 
-std::expected<std::string, std::string> CModRuntime::CallModExport(std::string_view target_id,
-                                                                   std::string_view name,
-                                                                   std::string_view encoded_args)
+std::expected<std::string, std::string>
+CModRuntime::CallModExport(std::string_view target_id, std::string_view name,
+                           std::string_view encoded_args) const
 {
     Vm* target = FindVm(target_id);
     if (target == nullptr || target->Disabled())
@@ -298,19 +299,24 @@ std::expected<void, std::string> CModRuntime::ReloadMod(ModLoadRequest request)
     return {};
 }
 
-std::vector<ModLoadError> CModRuntime::LoadAll(std::vector<ModLoadRequest> requests)
+struct StagedLoadMod
 {
-    Clear();
-    std::vector<ModLoadError> errors;
+    ModLoadRequest request;
+    std::unique_ptr<Vm> vm;
+    bool alive = true;
+};
 
-    struct StagedMod
-    {
-        ModLoadRequest request;
-        std::unique_ptr<Vm> vm;
-        bool alive = true;
-    };
+struct DataStagePass
+{
+    const char* stage;
+    const char* file;
+    std::string ModLoadRequest::* source;
+};
 
-    std::vector<StagedMod> staged;
+std::vector<StagedLoadMod> StageRequests(std::vector<ModLoadRequest> requests,
+                                         std::vector<ModLoadError>& errors, const auto& create_vm)
+{
+    std::vector<StagedLoadMod> staged;
     staged.reserve(requests.size());
     for (auto& request : requests)
     {
@@ -319,7 +325,7 @@ std::vector<ModLoadError> CModRuntime::LoadAll(std::vector<ModLoadRequest> reque
             errors.push_back(ModLoadError{.id = {}, .stage = "init", .message = "empty mod id"});
             continue;
         }
-        const bool duplicate = std::ranges::any_of(staged, [&](const StagedMod& entry)
+        const bool duplicate = std::ranges::any_of(staged, [&](const StagedLoadMod& entry)
                                                    { return entry.request.id == request.id; });
         if (duplicate)
         {
@@ -328,59 +334,50 @@ std::vector<ModLoadError> CModRuntime::LoadAll(std::vector<ModLoadRequest> reque
             continue;
         }
         std::string error;
-        auto vm = CreateConfiguredVm(request, error);
+        auto vm = create_vm(request, error);
         if (!vm)
         {
             errors.push_back(
                 ModLoadError{.id = request.id, .stage = "init", .message = std::move(error)});
             continue;
         }
-        staged.push_back(StagedMod{.request = std::move(request), .vm = std::move(vm)});
+        staged.push_back(StagedLoadMod{.request = std::move(request), .vm = std::move(vm)});
     }
+    return staged;
+}
 
-    struct StagePass
+void RunDataStagePass(const DataStagePass& pass, std::vector<StagedLoadMod>& staged,
+                      DataStageState& data_stage, std::vector<ModLoadError>& errors)
+{
+    for (auto& entry : staged)
     {
-        const char* stage;
-        const char* file;
-        std::string ModLoadRequest::* source;
-    };
-
-    constexpr std::array<StagePass, 3> kPasses{
-        StagePass{"data", "data.luau", &ModLoadRequest::data_source},
-        StagePass{"data-updates", "data-updates.luau", &ModLoadRequest::data_updates_source},
-        StagePass{"data-final-fixes", "data-final-fixes.luau",
-                  &ModLoadRequest::data_final_fixes_source},
-    };
-    for (const auto& pass : kPasses)
-    {
-        for (auto& entry : staged)
+        if (!entry.alive)
         {
-            if (!entry.alive)
-            {
-                continue;
-            }
-            const std::string& source = entry.request.*pass.source;
-            if (source.empty())
-            {
-                continue;
-            }
-            const DataStageState snapshot = *m_data_stage;
-            auto res =
-                entry.vm->RunStageChunk(entry.request.id + "/" + pass.file, source, pass.stage);
-            if (!res)
-            {
-                *m_data_stage = snapshot;
-                entry.vm->ClearDataOverrides();
-                entry.alive = false;
-                errors.push_back(ModLoadError{.id = entry.request.id,
-                                              .stage = pass.stage,
-                                              .message = std::move(res.error())});
-            }
+            continue;
+        }
+        const std::string& source = entry.request.*pass.source;
+        if (source.empty())
+        {
+            continue;
+        }
+        const DataStageState snapshot = data_stage;
+        auto res = entry.vm->RunStageChunk(entry.request.id + "/" + pass.file, source, pass.stage);
+        if (!res)
+        {
+            data_stage = snapshot;
+            entry.vm->ClearDataOverrides();
+            entry.alive = false;
+            errors.push_back(ModLoadError{
+                .id = entry.request.id, .stage = pass.stage, .message = std::move(res.error())});
         }
     }
+}
 
-    m_data_stage->frozen = true;
-    std::vector<std::pair<std::string, std::string>> control_sources;
+template <typename ModVec>
+void CollectControlSources(std::vector<StagedLoadMod>& staged,
+                           std::vector<std::pair<std::string, std::string>>& control_sources,
+                           ModVec& loaded_mods)
+{
     control_sources.reserve(staged.size());
     for (auto& entry : staged)
     {
@@ -392,13 +389,32 @@ std::vector<ModLoadError> CModRuntime::LoadAll(std::vector<ModLoadRequest> reque
         {
             control_sources.emplace_back(entry.request.id, std::move(entry.request.control_source));
         }
-        m_mods.push_back(LoadedMod{.id = std::move(entry.request.id),
-                                   .version = std::move(entry.request.version),
-                                   .vm = std::move(entry.vm)});
+        loaded_mods.push_back(
+            {std::move(entry.request.id), std::move(entry.request.version), std::move(entry.vm)});
     }
-    RebindCustomEmitters();
+}
 
-    std::vector<std::string> failed_control;
+std::vector<ModLoadError> CModRuntime::LoadAll(std::vector<ModLoadRequest> requests)
+{
+    Clear();
+    std::vector<ModLoadError> errors;
+    auto staged = StageRequests(std::move(requests), errors,
+                                [this](const ModLoadRequest& req, std::string& err)
+                                { return CreateConfiguredVm(req, err); });
+    constexpr std::array<DataStagePass, 3> kPasses{
+        DataStagePass{"data", "data.luau", &ModLoadRequest::data_source},
+        DataStagePass{"data-updates", "data-updates.luau", &ModLoadRequest::data_updates_source},
+        DataStagePass{"data-final-fixes", "data-final-fixes.luau",
+                      &ModLoadRequest::data_final_fixes_source},
+    };
+    for (const auto& pass : kPasses)
+    {
+        RunDataStagePass(pass, staged, *m_data_stage, errors);
+    }
+    m_data_stage->frozen = true;
+    std::vector<std::pair<std::string, std::string>> control_sources;
+    CollectControlSources(staged, control_sources, m_mods);
+    RebindCustomEmitters();
     for (const auto& [id, source] : control_sources)
     {
         Vm* vm = FindVm(id);
@@ -410,15 +426,7 @@ std::vector<ModLoadError> CModRuntime::LoadAll(std::vector<ModLoadRequest> reque
         {
             errors.push_back(
                 ModLoadError{.id = id, .stage = "control", .message = std::move(res.error())});
-            failed_control.push_back(id);
-        }
-    }
-    for (const auto& id : failed_control)
-    {
-        const auto it = std::ranges::find(m_mods, id, &LoadedMod::id);
-        if (it != m_mods.end())
-        {
-            m_mods.erase(it);
+            std::erase_if(m_mods, [&](const LoadedMod& mod) { return mod.id == id; });
         }
     }
     RebuildDispatchTable();
@@ -529,6 +537,16 @@ FuncCallResult CModRuntime::RunFuncPre(const HookDispatchSlot& slot, std::string
     return {};
 }
 
+std::int64_t CallReplaceOrNext(Vm* vm, std::string_view api, std::span<const std::int64_t> args,
+                               const OriginalFunc& next)
+{
+    if (const auto res = vm->CallFuncReplace(api, args, next); res && res->handled)
+    {
+        return res->value;
+    }
+    return next ? next(args) : 0;
+}
+
 FuncCallResult CModRuntime::RunFuncReplace(const HookDispatchSlot& slot, std::string_view api,
                                            std::span<const std::int64_t> args,
                                            const OriginalFunc& original)
@@ -541,30 +559,24 @@ FuncCallResult CModRuntime::RunFuncReplace(const HookDispatchSlot& slot, std::st
             replacers.push_back(vm);
         }
     }
-    if (!replacers.empty())
+    if (replacers.empty())
     {
-        OriginalFunc chain = original;
-        for (std::size_t i = 0; i + 1U < replacers.size(); ++i)
-        {
-            Vm* prev_vm = replacers[i];
-            OriginalFunc next_orig = std::move(chain);
-            chain = [prev_vm, api_copy = std::string(api),
-                     next = std::move(next_orig)](std::span<const std::int64_t> call_args)
-            {
-                const auto res = prev_vm->CallFuncReplace(api_copy, call_args, next);
-                return (res && res->handled) ? res->value : (next ? next(call_args) : 0);
-            };
-        }
-        Vm* outer = replacers.back();
-        if (auto rep = outer->CallFuncReplace(api, args, chain); rep && rep->handled)
-        {
-            return *rep;
-        }
-        return {};
+        return original ? FuncCallResult{.handled = true, .value = original(args)}
+                        : FuncCallResult{};
     }
-    if (original)
+    OriginalFunc chain = original;
+    for (std::size_t i = 0; i + 1U < replacers.size(); ++i)
     {
-        return FuncCallResult{.handled = true, .value = original(args)};
+        Vm* prev_vm = replacers[i];
+        OriginalFunc next_orig = std::move(chain);
+        chain = [prev_vm, api_copy = std::string(api),
+                 next = std::move(next_orig)](std::span<const std::int64_t> call_args)
+        { return CallReplaceOrNext(prev_vm, api_copy, call_args, next); };
+    }
+    Vm* outer = replacers.back();
+    if (auto rep = outer->CallFuncReplace(api, args, chain); rep && rep->handled)
+    {
+        return *rep;
     }
     return {};
 }

@@ -345,19 +345,19 @@ TEST_CASE("mods script: structured events, haptics, lighting, error isolation an
 {
     struct RecordingActions final : public IModActions
     {
-        [[nodiscard]] bool LevelLocked(int) const override { return false; }
+        [[nodiscard]] bool LevelLocked(int /*level*/) const override { return false; }
 
-        void SetLevelLocked(int, bool) override {}
+        void SetLevelLocked(int /*level*/, bool /*locked*/) override {}
 
-        void RestoreParty(int, int) override {}
+        void RestoreParty(int /*hp_pct*/, int /*ap_pct*/) override {}
 
-        void GrantItem(int, int, int) override {}
+        void GrantItem(int /*category*/, int /*id*/, int /*count*/) override {}
 
-        void Message(std::string_view) override {}
+        void Message(std::string_view /*text*/) override {}
 
-        void Cue(std::string_view) override {}
+        void Cue(std::string_view /*name*/) override {}
 
-        void SetFlag(int, bool) override {}
+        void SetFlag(int /*id*/, bool /*value*/) override {}
 
         [[nodiscard]] VictoryFacts Victory() const override { return {}; }
 
@@ -494,23 +494,23 @@ TEST_CASE("mods script: weather and particles SDK hooks and render.write gate")
 {
     struct WeatherActions final : public IModActions
     {
-        [[nodiscard]] bool LevelLocked(int) const override { return false; }
+        [[nodiscard]] bool LevelLocked(int /*level*/) const override { return false; }
 
-        void SetLevelLocked(int, bool) override {}
+        void SetLevelLocked(int /*level*/, bool /*locked*/) override {}
 
-        void RestoreParty(int, int) override {}
+        void RestoreParty(int /*hp_pct*/, int /*ap_pct*/) override {}
 
-        void GrantItem(int, int, int) override {}
+        void GrantItem(int /*category*/, int /*id*/, int /*count*/) override {}
 
-        void Message(std::string_view) override {}
+        void Message(std::string_view /*text*/) override {}
 
-        void Cue(std::string_view) override {}
+        void Cue(std::string_view /*name*/) override {}
 
-        void SetFlag(int, bool) override {}
+        void SetFlag(int /*id*/, bool /*value*/) override {}
 
         [[nodiscard]] VictoryFacts Victory() const override { return {}; }
 
-        void Log(LogSeverity, std::string_view) override {}
+        void Log(LogSeverity /*sev*/, std::string_view /*msg*/) override {}
 
         void WeatherSet(const WeatherSpec& spec) override { global_weather = spec; }
 
