@@ -1,18 +1,17 @@
 #include "base/fs.h"
 #include "base/os.h"
+#include "base/strings.h"
 #include "updater/component_updater.h"
 #include "updater/update.h"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <charconv>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <format>
-#include <iterator>
 #include <limits>
 #include <optional>
 #include <span>
@@ -72,12 +71,6 @@ struct ArchiveEntry
     bool executable = false;
 };
 
-std::string PathUtf8(const std::filesystem::path& path)
-{
-    const auto utf8 = path.u8string();
-    return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
-}
-
 bool HasUnsafePathChars(std::string_view raw) noexcept
 {
     if (raw.empty() || raw.size() > kMaxPathChars || raw.front() == '/' ||
@@ -91,41 +84,20 @@ bool HasUnsafePathChars(std::string_view raw) noexcept
                                { return static_cast<unsigned char>(c) < kMinPrintableAscii; });
 }
 
-bool EqualsIgnoreCase(std::string_view text, std::string_view upper) noexcept
-{
-    if (text.size() != upper.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0U; i < text.size(); ++i)
-    {
-        char c = text[i];
-        if (c >= 'a' && c <= 'z')
-        {
-            c = static_cast<char>(c - 'a' + 'A');
-        }
-        if (c != upper[i])
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
 bool IsWindowsReservedName(std::string_view part) noexcept
 {
     const std::string_view stem = part.substr(0U, part.find('.'));
     static constexpr std::array<std::string_view, 6> kReserved = {
         "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
     };
-    if (std::ranges::any_of(kReserved,
-                            [stem](std::string_view name) { return EqualsIgnoreCase(stem, name); }))
+    if (std::ranges::any_of(kReserved, [stem](std::string_view name)
+                            { return core::EqualsIgnoreCaseAscii(stem, name); }))
     {
         return true;
     }
     return stem.size() == kReservedDeviceStemLength &&
-           (EqualsIgnoreCase(stem.substr(0U, kReservedDevicePrefixLength), "COM") ||
-            EqualsIgnoreCase(stem.substr(0U, kReservedDevicePrefixLength), "LPT")) &&
+           (core::EqualsIgnoreCaseAscii(stem.substr(0U, kReservedDevicePrefixLength), "COM") ||
+            core::EqualsIgnoreCaseAscii(stem.substr(0U, kReservedDevicePrefixLength), "LPT")) &&
            stem[kReservedDevicePrefixLength] >= '1' && stem[kReservedDevicePrefixLength] <= '9';
 }
 
@@ -345,7 +317,7 @@ bool ExtractZipEntry(zip_t* archive, const ArchiveEntry& entry, const std::files
 bool ExtractZip(const std::filesystem::path& archive_path, const std::filesystem::path& dest,
                 std::string& error)
 {
-    const std::string text = PathUtf8(archive_path);
+    const std::string text = core::PathUtf8(archive_path);
     zip_error_t zip_error;
     zip_error_init(&zip_error);
     zip_source_t* source = zip_source_file_create(text.c_str(), 0, -1, &zip_error);
@@ -766,11 +738,7 @@ enum class ArchiveFormat : std::uint8_t
 
 [[nodiscard]] ArchiveFormat DetectArchiveFormat(const std::filesystem::path& archive_path)
 {
-    const std::string archive_name = archive_path.filename().string();
-    std::string lower_name;
-    lower_name.reserve(archive_name.size());
-    std::ranges::transform(archive_name, std::back_inserter(lower_name),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const std::string lower_name = core::LowerAscii(archive_path.filename().string());
     if (lower_name.ends_with(".zip"))
     {
         return ArchiveFormat::Zip;

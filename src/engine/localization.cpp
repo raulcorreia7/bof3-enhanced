@@ -1,6 +1,8 @@
 #include "engine/localization.h"
 
+#include "base/endian.h"
 #include "base/fs.h"
+#include "base/hash.h"
 #include "base/log.h"
 #include "engine/utf8.h"
 
@@ -36,27 +38,17 @@ constexpr std::size_t kMaxHexCodepointDigits = 6U;
 constexpr int kHexRadix = 16;
 constexpr int kBitsPerHexDigit = 4;
 
-constexpr std::uint64_t kFnvOffset = 14695981039346656037ULL;
-constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
-
 void HashBytes(std::uint64_t& hash, std::string_view bytes) noexcept
 {
-    for (const char ch : bytes)
-    {
-        hash ^= static_cast<std::uint8_t>(ch);
-        hash *= kFnvPrime;
-    }
+    hash = core::Fnv1a64Update(hash,
+                               {reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()});
 }
 
 void HashU64(std::uint64_t& hash, std::uint64_t value) noexcept
 {
-    constexpr unsigned kBitsPerByte = 8U;
-    constexpr std::uint64_t kByteMask = 0xFFULL;
-    for (unsigned shift = 0U; shift < sizeof(std::uint64_t) * kBitsPerByte; shift += kBitsPerByte)
-    {
-        hash ^= (value >> shift) & kByteMask;
-        hash *= kFnvPrime;
-    }
+    std::array<std::uint8_t, sizeof(value)> bytes{};
+    core::WriteInt<std::uint64_t, false>(bytes.data(), value);
+    hash = core::Fnv1a64Update(hash, bytes);
 }
 
 void HashFileStat(std::uint64_t& hash, const std::filesystem::path& path)
@@ -107,7 +99,7 @@ std::vector<std::filesystem::path> SortedTomlFiles(const std::filesystem::path& 
 
 std::uint64_t ComputeTableDirFingerprint(const std::filesystem::path& directory)
 {
-    std::uint64_t hash = kFnvOffset;
+    std::uint64_t hash = core::kFnv1a64OffsetBasis;
     std::error_code ec;
     const auto files = SortedTomlFiles(directory, ec);
     HashU64(hash, static_cast<std::uint64_t>(files.size()));
@@ -120,7 +112,7 @@ std::uint64_t ComputeTableDirFingerprint(const std::filesystem::path& directory)
 
 std::uint64_t ComputeLocalDirFingerprint(const std::filesystem::path& directory)
 {
-    std::uint64_t hash = kFnvOffset;
+    std::uint64_t hash = core::kFnv1a64OffsetBasis;
     HashFileStat(hash, directory / "localization.toml");
     HashFileStat(hash, directory / "localization.hex");
     HashU64(hash, ComputeTableDirFingerprint(directory / "localization"));

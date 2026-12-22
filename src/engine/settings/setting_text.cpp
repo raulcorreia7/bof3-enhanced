@@ -5,47 +5,30 @@
 #include "engine/settings/settings_table.h"
 
 #include <algorithm>
-#include <cstddef>
 #include <format>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#define TOML_EXCEPTIONS 0
+#include <toml++/toml.hpp>
 
 namespace engine
 {
 namespace
 {
 
-[[nodiscard]] std::string EscapeTomlBasicString(std::string_view value)
-{
-    std::string out;
-    out.reserve(value.size());
-    for (const char ch : value)
-    {
-        if (ch == '\\' || ch == '"')
-        {
-            out.push_back('\\');
-        }
-        out.push_back(ch);
-    }
-    return out;
-}
-
 [[nodiscard]] std::string FormatStringList(const std::vector<std::string>& items)
 {
-    std::string out = "[";
-    for (std::size_t i = 0U; i < items.size(); ++i)
+    toml::array array;
+    for (const std::string& item : items)
     {
-        if (i > 0U)
-        {
-            out += ", ";
-        }
-        out.push_back('"');
-        out += EscapeTomlBasicString(items[i]);
-        out.push_back('"');
+        array.push_back(item);
     }
-    out.push_back(']');
-    return out;
+    std::ostringstream out;
+    out << array;
+    return out.str();
 }
 
 [[nodiscard]] bool ContainsLowerNeedle(std::string_view haystack, std::string_view lower_needle)

@@ -41,7 +41,6 @@ constexpr std::uint32_t kMaxThumbWidth = 640U;
 constexpr std::uint32_t kMaxThumbHeight = 480U;
 constexpr int kTmYearBase = 1900;
 constexpr int kMaxDisplayYear = 9999;
-constexpr std::size_t kTimestampBufSize = 32U;
 constexpr std::string_view kModBindingPrefix = "# bof3-save-mods-v2 ";
 constexpr std::size_t kModBindingSize = kModBindingPrefix.size() + 16U + 1U;
 
@@ -531,15 +530,8 @@ std::string FormatSlotTimestamp(std::int64_t timestamp_sec)
     {
         return "Saved";
     }
-    std::array<char, kTimestampBufSize> buf{};
-    const int n = std::snprintf(buf.data(), buf.size(), "%04d-%02d-%02d %02d:%02d",
-                                tm_val.tm_year + kTmYearBase, tm_val.tm_mon + 1, tm_val.tm_mday,
-                                tm_val.tm_hour, tm_val.tm_min);
-    if (n <= 0 || !std::cmp_less(n, buf.size()))
-    {
-        return "Saved";
-    }
-    return {buf.data(), static_cast<std::size_t>(n)};
+    return std::format("{:04d}-{:02d}-{:02d} {:02d}:{:02d}", tm_val.tm_year + kTmYearBase,
+                       tm_val.tm_mon + 1, tm_val.tm_mday, tm_val.tm_hour, tm_val.tm_min);
 }
 
 namespace
