@@ -205,18 +205,26 @@ def _needs_external_glyph(cp: int) -> bool:
         return False
     if 0xA0 <= cp <= 0x17F:
         return False
-    if cp in (0x0218, 0x0219, 0x021A, 0x021B, 0x2013, 0x2014, 0x2022, 0x2026, 0x20AC, 0x2190, 0x2192):
+    if cp in (
+        0x0218,
+        0x0219,
+        0x021A,
+        0x021B,
+        0x2013,
+        0x2014,
+        0x2022,
+        0x2026,
+        0x20AC,
+        0x2190,
+        0x2192,
+    ):
         return False
     if 0x0391 <= cp <= 0x03C9 or 0x0401 <= cp <= 0x045F:
         return False
-    if cp in (0x3000, 0x3001, 0x3002, 0x300C, 0x300D, 0x30FB, 0x30FC, 0xFF1F):
-        return False
-    return True
+    return cp not in (0x3000, 0x3001, 0x3002, 0x300C, 0x300D, 0x30FB, 0x30FC, 0xFF1F)
 
 
-def _validate_against_source(
-    entries: dict[str, str], source_dir: Path
-) -> list[str]:
+def _validate_against_source(entries: dict[str, str], source_dir: Path) -> list[str]:
     source_entries: dict[str, str] = {}
     errors: list[str] = []
     for src_file in collect_toml_files([source_dir]):
@@ -227,7 +235,12 @@ def _validate_against_source(
         if key not in source_entries:
             continue
         original = source_entries[key]
-        if is_name_key(key) and "{" not in value and "}" not in value and is_trailing_end_only(original):
+        if (
+            is_name_key(key)
+            and "{" not in value
+            and "}" not in value
+            and is_trailing_end_only(original)
+        ):
             continue
         expected_markers = extract_markers(original)
         actual_markers = extract_markers(value)
@@ -428,6 +441,7 @@ def cmd_pack(args: argparse.Namespace) -> int:
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+
         def write_det(arcname: str, data: bytes) -> None:
             info = zipfile.ZipInfo(arcname, date_time=(2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
@@ -454,13 +468,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="BOF3 Enhanced localization tooling.")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    val = sub.add_parser("validate", help="Validate TOML catalogs, control markers, and .hex fonts.")
+    val = sub.add_parser(
+        "validate", help="Validate TOML catalogs, control markers, and .hex fonts."
+    )
     val.add_argument("paths", nargs="+", help="TOML files or directories to validate.")
     val.add_argument("--source", help="Reference export directory from --export-text.")
     val.add_argument("--font", help="Optional Unifont .hex bitmap font file.")
     val.set_defaults(func=cmd_validate)
 
-    ext = sub.add_parser("extract-overlay", help="Generate a starter overlay/master/area TOML template.")
+    ext = sub.add_parser(
+        "extract-overlay", help="Generate a starter overlay/master/area TOML template."
+    )
     ext.add_argument("--repo", default=".", help="Repository root.")
     ext.add_argument("--out", required=True, help="Output TOML file path.")
     ext.set_defaults(func=cmd_extract_overlay)
@@ -470,7 +488,9 @@ def build_parser() -> argparse.ArgumentParser:
     cov.add_argument("--translation", required=True, help="Translation catalog directory.")
     cov.set_defaults(func=cmd_coverage)
 
-    pk = sub.add_parser("pack", help="Validate and package a language directory into a .pk4 archive.")
+    pk = sub.add_parser(
+        "pack", help="Validate and package a language directory into a .pk4 archive."
+    )
     pk.add_argument("--id", required=True, help="Mod ID (for example, locale-pt-br).")
     pk.add_argument("--name", required=True, help="Display name (for example, Português (BR)).")
     pk.add_argument("--input", required=True, help="Directory with localization TOML files.")

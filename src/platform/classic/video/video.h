@@ -80,11 +80,13 @@ public:
     int ExequeSync() override;
 
     [[nodiscard]] psx::FrameInfo GetFrameInfo() const override;
+
     [[nodiscard]] bool CaptureSnapshot(std::vector<std::uint8_t>&,
                                        std::vector<std::uint8_t>&) override
     {
         return false;
     }
+
     [[nodiscard]] bool RestoreSnapshot(std::span<const std::uint8_t>,
                                        std::span<const std::uint8_t>) override
     {

@@ -38,13 +38,13 @@ class L10nToolTest(unittest.TestCase):
             src.mkdir()
             trans.mkdir()
             (src / "dialogue.toml").write_text(
-                'version = 1\n[strings]\n'
+                "version = 1\n[strings]\n"
                 '"slus-00422.bin.a.emi.0.dialogue.0" = "Hi{COLOR:02}!{END}"\n'
                 '"slus-00422.bin.etc.game.emi.0.items.1" = "Herb{END}{END}"\n',
                 encoding="utf-8",
             )
             (trans / "ok.toml").write_text(
-                'version = 1\n[strings]\n'
+                "version = 1\n[strings]\n"
                 '"slus-00422.bin.a.emi.0.dialogue.0" = "Olá{COLOR:02}!{END}"\n'
                 '"slus-00422.bin.etc.game.emi.0.items.1" = "Erva"\n',
                 encoding="utf-8",
@@ -53,8 +53,7 @@ class L10nToolTest(unittest.TestCase):
                 l10n_tool.main(["validate", str(trans / "ok.toml"), "--source", str(src)]), 0
             )
             (trans / "bad.toml").write_text(
-                'version = 1\n[strings]\n'
-                '"slus-00422.bin.a.emi.0.dialogue.0" = "Olá!{END}"\n',
+                'version = 1\n[strings]\n"slus-00422.bin.a.emi.0.dialogue.0" = "Olá!{END}"\n',
                 encoding="utf-8",
             )
             self.assertNotEqual(
@@ -77,8 +76,7 @@ class L10nToolTest(unittest.TestCase):
             hex_path = root / "ja.hex"
             hex_path.write_text(
                 "\n".join(
-                    f"{ord(ch):04X}:{'0000' * 16}"
-                    for ch in ("設", "定", "や", "く", "そ", "う")
+                    f"{ord(ch):04X}:{'0000' * 16}" for ch in ("設", "定", "や", "く", "そ", "う")
                 )
                 + "\n",
                 encoding="utf-8",
@@ -119,7 +117,9 @@ class L10nToolTest(unittest.TestCase):
             self.assertEqual(errs, [])
             self.assertIn("setting.video.ui_font.label", entries)
             self.assertEqual(
-                l10n_tool.main(["coverage", "--source", str(overlay), "--translation", str(overlay)]),
+                l10n_tool.main(
+                    ["coverage", "--source", str(overlay), "--translation", str(overlay)]
+                ),
                 0,
             )
 

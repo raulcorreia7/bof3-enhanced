@@ -1130,15 +1130,9 @@ void CheckPresentLayout()
     }
 }
 
-void CheckCuratedScenePresets()
+void CheckCoreScenePresets(const SettingSpec* spec)
 {
     constexpr std::array<std::string_view, 4> kCore = {"vanilla", "crisp_hd", "hd2d", "hd2d_plus"};
-    const auto* spec = FindSetting("video.scene_preset");
-    CHECK(spec != nullptr);
-    if (spec == nullptr)
-    {
-        return;
-    }
     for (std::size_t i = 0; i < kCore.size(); ++i)
     {
         Settings preset_s{};
@@ -1147,23 +1141,24 @@ void CheckCuratedScenePresets()
         CHECK(preset_s.light_intensity <= 115);
         CHECK(preset_s.shadow_strength <= 100);
     }
-    {
-        Settings hd{};
-        CHECK(ApplySettingAssignment(hd, "video.scene_preset=hd2d"));
-        CHECK(hd.radiance_cascades == 1 && hd.soft_shadows == 1);
-        CHECK(hd.color_grade == 0 && hd.ambient_occlusion && hd.environment_light &&
-              hd.scene_detail);
-        CHECK(!hd.water_effects && !hd.ambient_particles && !hd.footstep_particles);
-        Settings hd_plus{};
-        CHECK(ApplySettingAssignment(hd_plus, "video.scene_preset=hd2d_plus"));
-        CHECK(hd_plus.radiance_cascades == 2 && hd_plus.soft_shadows == 2);
-        CHECK(hd_plus.color_grade == 0 && hd_plus.ambient_occlusion && hd_plus.environment_light &&
-              hd_plus.scene_detail);
-        CHECK(!hd_plus.water_effects && !hd_plus.ambient_particles && !hd_plus.footstep_particles);
-        Settings legacy{};
-        CHECK(ApplySettingAssignment(legacy, "video.scene_preset=hd2d_warm"));
-        CHECK(spec->get_int(legacy) == 2);
-    }
+    Settings hd{};
+    CHECK(ApplySettingAssignment(hd, "video.scene_preset=hd2d"));
+    CHECK(hd.radiance_cascades == 1 && hd.soft_shadows == 1);
+    CHECK(hd.color_grade == 0 && hd.ambient_occlusion && hd.environment_light && hd.scene_detail);
+    CHECK(!hd.water_effects && !hd.ambient_particles && !hd.footstep_particles);
+    Settings hd_plus{};
+    CHECK(ApplySettingAssignment(hd_plus, "video.scene_preset=hd2d_plus"));
+    CHECK(hd_plus.radiance_cascades == 2 && hd_plus.soft_shadows == 2);
+    CHECK(hd_plus.color_grade == 0 && hd_plus.ambient_occlusion && hd_plus.environment_light &&
+          hd_plus.scene_detail);
+    CHECK(!hd_plus.water_effects && !hd_plus.ambient_particles && !hd_plus.footstep_particles);
+    Settings legacy{};
+    CHECK(ApplySettingAssignment(legacy, "video.scene_preset=hd2d_warm"));
+    CHECK(spec->get_int(legacy) == 2);
+}
+
+void CheckExtraScenePresets(const SettingSpec* spec)
+{
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
     constexpr std::array<std::string_view, 5> kExtra = {
         "cinematic_gi", "christmas", "night", "dusk", "rainy",
@@ -1172,15 +1167,13 @@ void CheckCuratedScenePresets()
     {
         Settings preset_s{};
         CHECK(ApplySettingAssignment(preset_s, std::format("video.scene_preset={}", kExtra[i])));
-        CHECK(spec->get_int(preset_s) == static_cast<int>(kCore.size() + i));
+        CHECK(spec->get_int(preset_s) == static_cast<int>(4U + i));
         CHECK(preset_s.light_intensity <= 115);
         CHECK(preset_s.shadow_strength <= 100);
     }
     Settings xmas{};
     CHECK(ApplySettingAssignment(xmas, "video.scene_preset=christmas"));
-    CHECK(xmas.weather == 3);
-    CHECK(xmas.mist);
-    CHECK(xmas.radiance_cascades == 2);
+    CHECK(xmas.weather == 3 && xmas.mist && xmas.radiance_cascades == 2);
 #else
     CHECK(spec->choices.size() == 5);
     for (const std::string_view disabled : {"cinematic_gi", "christmas", "night", "dusk", "rainy"})
@@ -1189,6 +1182,18 @@ void CheckCuratedScenePresets()
         CHECK(!ApplySettingAssignment(preset_s, std::format("video.scene_preset={}", disabled)));
     }
 #endif
+}
+
+void CheckCuratedScenePresets()
+{
+    const auto* spec = FindSetting("video.scene_preset");
+    CHECK(spec != nullptr);
+    if (spec == nullptr)
+    {
+        return;
+    }
+    CheckCoreScenePresets(spec);
+    CheckExtraScenePresets(spec);
     Settings golden_clock{};
     CHECK(ApplySettingAssignment(golden_clock, "video.day_night_cycle=golden"));
     CHECK(golden_clock.day_night_cycle == 7);

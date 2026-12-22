@@ -33,8 +33,7 @@ constexpr std::uint16_t PhaseBit(Phase phase) noexcept
     return static_cast<std::uint16_t>(1U << PhaseIndex(phase));
 }
 
-template <typename... Phases>
-constexpr std::uint16_t PhaseMask(Phases... phases) noexcept
+template <typename... Phases> constexpr std::uint16_t PhaseMask(Phases... phases) noexcept
 {
     return static_cast<std::uint16_t>((PhaseBit(phases) | ...));
 }
