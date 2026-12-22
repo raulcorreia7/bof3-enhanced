@@ -3,12 +3,12 @@
 - Keep the workspace checkout clean. Work in your own topic branch and worktree, never in a shared
   `main` or `enhanced` checkout. Decomp changes use a pull request in the Decomp repository. Never
   leak the private workspace repository into public repositories.
-- Keep `third_party/bof3-decomp` read-only (refresh upstream via `make sync`).
+- Keep `third_party/bof3-decomp` read-only (refresh pinned commits via `make sync`).
 - Retail game fixes go to `bof3-decomp` `main` as a pull request first, then sync through
   `bof3-decomp` `enhanced` into Enhanced. Mods target Enhanced and base hook/mod work on the
   `enhanced` branch or an Enhanced worktree; pack sources live in `bof3-modpacks` and releases in
   `bof3-mods`.
-- Author commits and PRs as the repository owner only; omit `Co-authored-by` trailers.
+- Author commits and PRs as the repository owner only; omit AI co-author trailers.
 - Run tests silently with `SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy`.
 - Pass `make format CHECK=1`, `cmake --build --preset linux-x64 -j`,
   `cmake --build --preset linux-x64 --target all_verify_interface_header_sets -j`,
@@ -19,6 +19,9 @@
   does in domain terms (and **why** where non-obvious), never narrating **how** the code works
   step-by-step.
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) for engineering rules and checks.
+- Start documentation lookup at [docs/README.md](docs/README.md) (index of all pages and owner
+  subsystems) and [llms.txt](llms.txt) (curated discovery guide). Keep one fact in one home and link
+  to the owning doc.
 
 ## Architecture and breadcrumbs
 
@@ -26,22 +29,32 @@
   or `api = 1`), settings (`schema_version = 1` or `schema = 1`), mod profiles, localization
   catalogs, mod store catalogs, and content registry/state documents all share base version `1`.
   Pack metadata (`version`, `author`, `category`, `min_engine_version`) is supported on all packs.
+  See [docs/mod-api.md](docs/mod-api.md) and [docs/packs.md](docs/packs.md).
 - **Single mod API boundary:** `tools/ast-grep/check_boundaries.py` enforces that all mod API
-  surfaces live under `src/features/mods/v1` and `src/api/mod/mod_api_v1.h`. Do not introduce a
-  second versioned mod API directory or `modding::v2` namespace.
+  surfaces live under `src/features/mods/v1/` and `src/api/mod/mod_api_v1.h`. Do not introduce a
+  second versioned mod API directory or `modding::v2` namespace. Run
+  `python3 tools/ast-grep/check_boundaries.py --structure` to verify `arch_rules.txt` layer coverage
+  and ast-grep rule globs; full `python3 tools/ast-grep/check_boundaries.py` also checks the
+  boundary baseline and mod API rule.
 - **Optional packs and validator:** `tools/mods/validate_bundle.py` validates selectable `.pk4`
-  packs (including hybrid script+asset packs and standalone `movie = true` / `media = true`
-  packs) up to 256 MiB and 1,024 entries. The legacy `themes.pk4` bundle is retired; custom user
-  `theme = "theme.toml"` packs remain supported.
-- **Updater and 60fps opening movie:** Self-updates and content updates preserve `mod-storage/`.
-  `ModManager::Install` and `ModStore` perform atomic in-place replacements and remove stale
-  `bof3-<id>.pk4` copies. `display.opening_movie` selects `auto`, `native`, `720`, `1080`, or
-  `1440` when an optional 60fps movie pack is installed.
+  packs (including hybrid script+asset packs and standalone `movie = true` / `media = true` packs)
+  up to 256 MiB and 1,024 entries. The legacy `themes.pk4` bundle is retired; custom user
+  `theme = "theme.toml"` packs remain supported. Check Luau SDK changes with
+  `python3 tools/check_luau.py` against `sdk/luau/bof3.d.luau`.
+- **Updater and 60fps opening movie:** Self-updates and content updates preserve `mod-storage/`
+  (`src/updater/update_apply.cpp`, `src/updater/content.cpp`). `ModManager::Install` and `ModStore`
+  handle in-place pack replacement and stale `bof3-<id>.pk4` cleanup. `display.opening_movie`
+  selects `auto`, `native`, `720`, `1080`, or `1440` when an optional 60fps movie pack is installed.
+- **Key entry points:**
+  - Enhanced desktop: `src/app/enhanced/main.cpp`, `src/launcher/main.cpp`
+  - Classic headless runner: `src/app/headless.cpp` (desktop Classic lives in `bof3-classic`)
+  - Android host: `android/` (see [docs/building.md](docs/building.md#android-cross-build))
+  - Build and check entry points: `CMakeLists.txt`, `CMakePresets.json`, `Makefile`, `justfile`
 - **Public cross-project links:** Pack sources live in
-  [bof3-modpacks](https://github.com/raulcorreia7/bof3-modpacks), published packs and
-  `catalog.toml` live in [bof3-mods](https://github.com/raulcorreia7/bof3-mods), and retail fixes
-  go through [bof3-decomp](https://github.com/raulcorreia7/bof3-decomp).
-- **Limitations:** Release desktop and Android archives never bundle opening movie videos.
-  `--vanilla` disables mods and scripts. `tools/ast-grep/check_boundaries.py` rejects files
-  outside `src/features/mods/v1`. PR CI in `check.yml` is gated on `ci` or `full-ci` labels, so
-  run the local gates listed above before opening or updating a PR.
+  [bof3-modpacks](https://github.com/raulcorreia7/bof3-modpacks), published packs and `catalog.toml`
+  live in [bof3-mods](https://github.com/raulcorreia7/bof3-mods), retail fixes go through
+  [bof3-decomp](https://github.com/raulcorreia7/bof3-decomp), and release archives are published to
+  [bof3-downloads](https://github.com/raulcorreia7/bof3-downloads).
+- **Limitations:** Release desktop and Android archives never bundle opening movie videos or game
+  data. `--vanilla` disables mods and scripts. PR CI in `.github/workflows/check.yml` is gated on
+  `ci` or `full-ci` labels, so run the local gates listed above before opening or updating a PR.
