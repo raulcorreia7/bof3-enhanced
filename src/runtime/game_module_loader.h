@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -56,6 +57,11 @@ public:
     Load(const std::filesystem::path& module_path, const GameModuleHost& host,
          const SharedLibraryOps& ops, std::string& error_out);
 
+    [[nodiscard]] static std::optional<LoadedGameModule>
+    LoadShadowCopy(const std::filesystem::path& source_path, const GameModuleHost& host,
+                   const SharedLibraryOps& ops, std::string& error_out,
+                   std::uint64_t generation = 0U);
+
     [[nodiscard]] static std::optional<GameModuleProbeInfo>
     Probe(const std::filesystem::path& module_path, const GameModuleHost& host,
           const SharedLibraryOps& ops, std::string& error_out);
@@ -97,11 +103,55 @@ public:
 
     [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_path; }
 
+    [[nodiscard]] const std::filesystem::path& SourcePath() const noexcept { return m_source_path; }
+
 private:
+    void Release() noexcept;
+
     void* m_handle = nullptr;
     SharedLibraryOps m_ops{};
     GameModuleDescriptor m_descriptor{};
     std::filesystem::path m_path;
+    std::filesystem::path m_source_path;
+    bool m_is_shadow_copy = false;
+};
+
+class GameModuleSlot
+{
+public:
+    [[nodiscard]] static std::unique_ptr<GameModuleSlot>
+    Create(std::filesystem::path source_path, GameModuleHost host, SharedLibraryOps ops,
+           std::string& error_out, bool shadow_copy = false);
+
+    [[nodiscard]] const LoadedGameModule* Active() const noexcept { return m_active.get(); }
+
+    [[nodiscard]] const std::filesystem::path& SourcePath() const noexcept { return m_source_path; }
+
+    [[nodiscard]] std::uint64_t Generation() const noexcept { return m_generation; }
+
+    [[nodiscard]] const Game& GameDescriptor() const noexcept { return m_active->GameDescriptor(); }
+
+    [[nodiscard]] GameTextExporter TextExporter() const noexcept
+    {
+        return m_active->TextExporter();
+    }
+
+    [[nodiscard]] std::unique_ptr<LoadedGameModule>
+    LoadReloadCandidate(std::string& error_out) const;
+
+    void SwapActive(std::unique_ptr<LoadedGameModule> next) noexcept;
+
+    [[nodiscard]] bool TryReload(std::string& error_out);
+
+private:
+    GameModuleSlot(std::filesystem::path source_path, GameModuleHost host, SharedLibraryOps ops,
+                   std::unique_ptr<LoadedGameModule> initial, std::uint64_t generation) noexcept;
+
+    std::filesystem::path m_source_path;
+    GameModuleHost m_host{};
+    SharedLibraryOps m_ops{};
+    std::unique_ptr<LoadedGameModule> m_active;
+    std::uint64_t m_generation = 0U;
 };
 
 }

@@ -82,19 +82,9 @@ bool ExtractGameModuleArg(int argc, char** argv, std::filesystem::path& out_path
     }
     return true;
 }
-#endif
-}
 
-#ifdef ENHANCED_ANDROID_APP
-extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv)
-#else
-int main(int argc, char** argv)
-#endif
+int RunSharedGameModule(int argc, char** argv)
 {
-    Psx_SndRegisterEventCallbacks();
-    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
-                             &Psx_SndValidateSnapshot, &Psx_SndRestoreSnapshot);
-#ifdef ENHANCED_SHARED_GAME_MODULE
     std::filesystem::path executable = core::MainExecutablePath();
     if (executable.empty() && argc > 0 && argv != nullptr && argv[0] != nullptr)
     {
@@ -119,27 +109,43 @@ int main(int argc, char** argv)
         .close = &frontend::CloseSharedLibrary,
     };
     std::string error;
-    const auto module = machine::LoadedGameModule::Load(module_path, host, ops, error);
-    if (!module)
+    auto slot = machine::GameModuleSlot::Create(module_path, host, ops, error);
+    if (!slot || slot->Active() == nullptr)
     {
         std::fprintf(stderr, "bof3-enhanced: %s\n", error.c_str());
         return 2;
     }
-    machine::Machine::SetResidentImagePath(module->Path());
+    const machine::LoadedGameModule& module = *slot->Active();
+    machine::Machine::SetResidentImagePath(module.Path());
     auto copy_cstr = [](const char* text) -> std::string
     { return text != nullptr ? std::string(text) : std::string{}; };
     engine::SetActiveGameModuleInfo(engine::RuntimeModuleInfo{
-        .id = copy_cstr(module->ModuleId()),
-        .version = copy_cstr(module->ModuleVersion()),
-        .git_commit = copy_cstr(module->ModuleGitCommit()),
-        .git_commit_full = copy_cstr(module->ModuleGitCommitFull()),
-        .decomp_git_commit = copy_cstr(module->DecompGitCommit()),
-        .decomp_git_commit_full = copy_cstr(module->DecompGitCommitFull()),
-        .abi_version = module->AbiVersion(),
-        .edition = std::string(machine::GameModuleEditionName(module->Edition())),
-        .path = module->Path().string(),
+        .id = copy_cstr(module.ModuleId()),
+        .version = copy_cstr(module.ModuleVersion()),
+        .git_commit = copy_cstr(module.ModuleGitCommit()),
+        .git_commit_full = copy_cstr(module.ModuleGitCommitFull()),
+        .decomp_git_commit = copy_cstr(module.DecompGitCommit()),
+        .decomp_git_commit_full = copy_cstr(module.DecompGitCommitFull()),
+        .abi_version = module.AbiVersion(),
+        .edition = std::string(machine::GameModuleEditionName(module.Edition())),
+        .path = slot->SourcePath().string(),
     });
-    return engine::GameMain(argc, argv, module->GameDescriptor(), module->TextExporter());
+    return engine::GameMain(argc, argv, *slot);
+}
+#endif
+}
+
+#ifdef ENHANCED_ANDROID_APP
+extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv)
+#else
+int main(int argc, char** argv)
+#endif
+{
+    Psx_SndRegisterEventCallbacks();
+    psx::SetSndSnapshotHooks(&Psx_SndSnapshotSize, &Psx_SndCaptureSnapshot,
+                             &Psx_SndValidateSnapshot, &Psx_SndRestoreSnapshot);
+#ifdef ENHANCED_SHARED_GAME_MODULE
+    return RunSharedGameModule(argc, argv);
 #else
     const engine::BuildInfo& build = engine::GetBuildInfo();
     engine::SetActiveGameModuleInfo(engine::RuntimeModuleInfo{

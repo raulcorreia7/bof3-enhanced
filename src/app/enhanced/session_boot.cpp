@@ -8,10 +8,13 @@
 #include "base/build_info.h"
 #include "base/fs.h"
 #include "base/log.h"
+#include "base/metrics.h"
+#include "base/os.h"
 #include "base/strings.h"
 #include "engine/asset_cache.h"
 #include "engine/asset_mount.h"
 #include "engine/asset_source.h"
+#include "engine/dev/inspector_model.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/feature_flags.h"
 #include "engine/input/keybindings.h"
@@ -32,11 +35,13 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
 #include "engine/worker.h"
+#include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/feedback.h"
 #include "runtime/game.h"
+#include "runtime/game_module_loader.h"
 #include "runtime/images.h"
 #include "runtime/machine.h"
 #include "runtime/overlay_registry.h"
@@ -870,8 +875,339 @@ void PreviewFeedbackFromOverlay(Session& app)
     (void)app.feedback.Preview(now_ms);
 }
 
+std::uint64_t SteadyNowMs() noexcept
+{
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                          std::chrono::steady_clock::now().time_since_epoch())
+                                          .count());
+}
+
+std::filesystem::path ResolveShaderOverrideDir(const Session& app)
+{
+    if (const char* env_dir = core::GetEnv("BOF3_SHADER_DIR");
+        env_dir != nullptr && env_dir[0] != '\0')
+    {
+        return {env_dir};
+    }
+    return app.data_dir.empty() ? std::filesystem::path{} : (app.data_dir / "shaders");
+}
+
+ReloadOutcome ReloadModsTarget(Session& app)
+{
+    if (SessionAssistsLocked(app))
+    {
+        return {false, "mods reload blocked in vanilla or hardcore mode"};
+    }
+#ifdef ENGINE_MOD_MANAGER
+    if (app.game == nullptr || app.game->scripts == nullptr)
+    {
+        return {false, "script bridge unavailable"};
+    }
+    if (!app.scripts)
+    {
+        app.scripts =
+            std::make_unique<ScriptSession>(*app.game->scripts, app.localization.Layers());
+        app.scripts->SetHostCallbacks(MakeScriptHostCallbacks(app));
+    }
+    app.scripts->Load(app.mods, app.options.victory_seed);
+    return {true, std::format("reloaded {} script mod(s)", app.scripts->LoadedMods().size())};
+#else
+    return {false, "mod manager disabled"};
+#endif
+}
+
+ReloadOutcome ReloadLocalesTarget(Session& app)
+{
+    const bool dir_changed = app.localization.PollDirectoryReload();
+    const bool tbl_changed = app.localization.PollLanguageTablesReload();
+    if (dir_changed || tbl_changed)
+    {
+        return {true, "localization catalogs reloaded"};
+    }
+    return {true, "localization catalogs up to date"};
+}
+
+ReloadOutcome ReloadTexturesTarget(Session& app)
+{
+    frontend::ReloadRenderOverrides();
+#ifdef ENGINE_TEXTURE_PACK
+    frontend::SetTextureModPacks(app.mods.TexturePackPaths());
+#else
+    (void)app;
+#endif
+    return {true, "render overrides and texture cache reloaded"};
+}
+
+ReloadOutcome ReloadShadersTarget(Session& app)
+{
+    const std::filesystem::path dir = ResolveShaderOverrideDir(app);
+    if (!dir.empty())
+    {
+        frontend::SetShaderOverrideDirectory(dir);
+    }
+    const frontend::ShaderReloadResult res = frontend::ReloadShaders();
+    if (!res.ok)
+    {
+        return {false, res.error.empty() ? "shader reload failed" : res.error};
+    }
+    return {true, std::format("reloaded {} shader override(s) (gen {})", res.reloaded_count,
+                              frontend::ShaderReloadGeneration())};
+}
+
+void UpdateModuleInfoFromSlot(const machine::GameModuleSlot& slot)
+{
+    const machine::LoadedGameModule* active = slot.Active();
+    if (active == nullptr)
+    {
+        return;
+    }
+    auto copy_cstr = [](const char* text) -> std::string
+    { return text != nullptr ? std::string(text) : std::string{}; };
+    SetActiveGameModuleInfo(RuntimeModuleInfo{
+        .id = copy_cstr(active->ModuleId()),
+        .version = copy_cstr(active->ModuleVersion()),
+        .git_commit = copy_cstr(active->ModuleGitCommit()),
+        .git_commit_full = copy_cstr(active->ModuleGitCommitFull()),
+        .decomp_git_commit = copy_cstr(active->DecompGitCommit()),
+        .decomp_git_commit_full = copy_cstr(active->DecompGitCommitFull()),
+        .abi_version = active->AbiVersion(),
+        .edition = std::string(machine::GameModuleEditionName(active->Edition())),
+        .path = slot.SourcePath().string(),
+    });
+    machine::Machine::SetResidentImagePath(active->Path());
+}
+
+bool CanReloadGameModule(const Session& app, std::string& reason)
+{
+#ifdef __ANDROID__
+    (void)app;
+    reason = "game module hot-reload is unavailable on Android";
+    return false;
+#else
+    if (SessionAssistsLocked(app))
+    {
+        reason = "game module reload blocked in vanilla or hardcore mode";
+        return false;
+    }
+    if (app.game_module_slot == nullptr)
+    {
+        reason = "game module is statically linked";
+        return false;
+    }
+    if (app.active_disc == nullptr || app.active_video == nullptr || !app.machine)
+    {
+        reason = "active runtime session is unavailable";
+        return false;
+    }
+    return true;
+#endif
+}
+
+ReloadOutcome ReloadGameModuleTarget(Session& app)
+{
+    std::string reason;
+    if (!CanReloadGameModule(app, reason))
+    {
+        return {false, std::move(reason)};
+    }
+    std::vector<std::uint8_t> snapshot;
+    const bool had_snapshot =
+        app.machine->CanSnapshot() && app.machine->Snapshot(snapshot) == psx::SnapshotError::Ok;
+    auto candidate = app.game_module_slot->LoadReloadCandidate(reason);
+    if (!candidate)
+    {
+        return {false, reason.empty() ? "failed to load game module candidate" : reason};
+    }
+    app.disk_worker.Flush();
+    psx::DrainSpuWorker();
+    app.logo_skip.BindMachine(nullptr);
+    app.machine.reset();
+#ifdef ENGINE_MOD_MANAGER
+    app.scripts.reset();
+#endif
+    if (app.game != nullptr && app.game->dev_room.reset != nullptr)
+    {
+        app.game->dev_room.reset();
+    }
+    app.game_module_slot->SwapActive(std::move(candidate));
+    app.game = &app.game_module_slot->GameDescriptor();
+    UpdateModuleInfoFromSlot(*app.game_module_slot);
+    if (!CreateOrResetMachine(app, *app.active_disc, *app.active_video))
+    {
+        return {false, "failed to recreate machine after module swap"};
+    }
+    if (had_snapshot && app.machine->Restore(snapshot) != psx::SnapshotError::Ok)
+    {
+        return {true, std::format("reloaded game module (gen {}); state reset",
+                                  app.game_module_slot->Generation())};
+    }
+    return {true, std::format("reloaded game module (gen {})", app.game_module_slot->Generation())};
+}
+
+void RegisterHotReloadWatches(Session& app)
+{
+    constexpr std::uint32_t kFastDebounceMs = 150U;
+    constexpr std::uint32_t kModuleDebounceMs = 400U;
+    if (!app.options.mods_dir.empty())
+    {
+        (void)app.hot_reload.WatchDirectory(ReloadCategory::Mods, "mods", app.options.mods_dir,
+                                            {".luau", ".lua", ".toml"}, true, kFastDebounceMs);
+        (void)app.hot_reload.WatchDirectory(ReloadCategory::Textures, "overrides",
+                                            app.options.mods_dir, {".toml", ".png"}, true,
+                                            kFastDebounceMs);
+    }
+    const std::filesystem::path shader_dir = ResolveShaderOverrideDir(app);
+    if (!shader_dir.empty())
+    {
+        frontend::SetShaderOverrideDirectory(shader_dir);
+        (void)app.hot_reload.WatchDirectory(ReloadCategory::Shaders, "shaders", shader_dir,
+                                            {".spv", ".glsl"}, false, kFastDebounceMs);
+    }
+    if (!app.data_dir.empty())
+    {
+        (void)app.hot_reload.WatchDirectory(ReloadCategory::Locales, "locales",
+                                            app.data_dir / "locales", {".toml"}, true,
+                                            kFastDebounceMs);
+    }
+    if (app.game_module_slot != nullptr && !app.game_module_slot->SourcePath().empty())
+    {
+        (void)app.hot_reload.WatchFile(ReloadCategory::GameModule, "game",
+                                       app.game_module_slot->SourcePath(), kModuleDebounceMs);
+    }
+}
+
+void SetupHotReload(Session& app)
+{
+    app.hot_reload.RegisterHandler(ReloadCategory::Mods,
+                                   [&app]() { return ReloadModsTarget(app); });
+    app.hot_reload.RegisterHandler(ReloadCategory::Locales,
+                                   [&app]() { return ReloadLocalesTarget(app); });
+    app.hot_reload.RegisterHandler(ReloadCategory::Textures,
+                                   [&app]() { return ReloadTexturesTarget(app); });
+    app.hot_reload.RegisterHandler(ReloadCategory::Shaders,
+                                   [&app]() { return ReloadShadersTarget(app); });
+    app.hot_reload.RegisterHandler(ReloadCategory::GameModule,
+                                   [&app]() { return ReloadGameModuleTarget(app); });
+    RegisterHotReloadWatches(app);
+    app.hot_reload.SetWatchingEnabled(app.settings.developer_mode || app.options.watch_mods);
+}
+
+std::pair<bool, std::string> HandleDevReloadCommand(Session& app, std::string_view target)
+{
+    const std::uint64_t now_ms = SteadyNowMs();
+    if (target.empty() || target == "all")
+    {
+        const auto events = app.hot_reload.ReloadAll(now_ms);
+        std::size_t ok_count = 0U;
+        std::string summary;
+        for (const auto& ev : events)
+        {
+            if (ev.ok)
+            {
+                ++ok_count;
+            }
+            if (!summary.empty())
+            {
+                summary += "; ";
+            }
+            summary += std::format("{}: {}", ReloadCategoryName(ev.category), ev.message);
+        }
+        return {ok_count == events.size(),
+                summary.empty() ? "no reload handlers registered" : summary};
+    }
+    const auto category = ParseReloadCategory(target);
+    if (!category.has_value())
+    {
+        return {false, std::format("unknown reload target '{}'", target)};
+    }
+    const auto ev = app.hot_reload.Reload(*category, now_ms);
+    return {ev.ok, ev.message};
+}
+
+std::string HandleDevWatchCommand(Session& app, std::string_view args)
+{
+    if (args == "on")
+    {
+        app.hot_reload.SetWatchingEnabled(true);
+        return "hot-reload watching: ON";
+    }
+    if (args == "off")
+    {
+        app.hot_reload.SetWatchingEnabled(false);
+        return "hot-reload watching: OFF";
+    }
+    std::string out = std::format("watch: {}", app.hot_reload.IsWatchingEnabled() ? "ON" : "OFF");
+    for (const auto& st : app.hot_reload.Status())
+    {
+        out += std::format(" | {}={}({})", ReloadCategoryName(st.category),
+                           st.watched ? "watch" : "idle", st.reload_count);
+    }
+    return out;
+}
+
+void PopulateInspectorEntities(const Session& app, InspectorSnapshot& out)
+{
+    if (app.game == nullptr || app.game->dev_room.actor_count == nullptr ||
+        app.game->dev_room.actor == nullptr)
+    {
+        return;
+    }
+    constexpr int kMaxEntities = 64;
+    const int count = std::min(app.game->dev_room.actor_count(), kMaxEntities);
+    out.entities.reserve(static_cast<std::size_t>(std::max(0, count)));
+    for (int i = 0; i < count; ++i)
+    {
+        machine::DevRoomActor actor{};
+        if (!app.game->dev_room.actor(i, actor))
+        {
+            continue;
+        }
+        out.entities.push_back(InspectorEntityRow{
+            .id = static_cast<std::uint32_t>(actor.index),
+            .name = actor.name[0] != '\0' ? std::string(actor.name) : std::format("actor_{}", i),
+            .coords = std::format("({}, {})", actor.x, actor.y),
+            .state = actor.hidden ? "hidden" : "active",
+            .detail = std::format("sheet {}", actor.sheet_page),
+        });
+    }
+}
+
+InspectorSnapshot BuildInspectorSnapshot(const Session& app)
+{
+    InspectorSnapshot snap;
+    PopulateCoreProfilerMetrics(snap, app.hud.Metrics());
+    InspectorSection session_sec{.title = "Session", .fields = {}};
+    session_sec.fields.push_back({"frame", std::to_string(app.frame)});
+    session_sec.fields.push_back({"vsync", std::to_string(app.vsyncs)});
+    session_sec.fields.push_back(
+        {"module_gen", app.game_module_slot != nullptr
+                           ? std::to_string(app.game_module_slot->Generation())
+                           : "static"});
+    session_sec.fields.push_back(
+        {"shader_gen", std::to_string(frontend::ShaderReloadGeneration())});
+    if (app.game != nullptr && app.game->dev_room.diagnostics != nullptr)
+    {
+        machine::DevRoomDiagnostics diag{};
+        if (app.game->dev_room.diagnostics(diag))
+        {
+            session_sec.fields.push_back({"area", std::to_string(diag.area)});
+            session_sec.fields.push_back(
+                {"camera_pos", std::format("({}, {})", diag.camera_x, diag.camera_y)});
+        }
+    }
+    snap.sections.push_back(std::move(session_sec));
+    PopulateInspectorEntities(app, snap);
+    snap.watchers = app.hot_reload.Status();
+    const auto recent = app.hot_reload.RecentEvents();
+    snap.recent_reloads.assign(recent.begin(), recent.end());
+    return snap;
+}
+
 OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::IHostVideo& video)
 {
+    app.active_disc = &disc;
+    app.active_video = &video;
+    SetupHotReload(app);
     OverlayConfig config{
         .game = app.game,
         .machine = app.machine.get(),
@@ -908,6 +1244,11 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
         .guide_bookmarks_file = app.data_dir / "guide_bookmarks.toml",
         .initial_surface = app.options.ui_open,
         .open_menu = app.options.open_menu,
+        .dev_reload = [&app](std::string_view target)
+        { return HandleDevReloadCommand(app, target); },
+        .dev_watch_cmd = [&app](std::string_view args) { return HandleDevWatchCommand(app, args); },
+        .read_dev_inspector = [&app]() { return BuildInspectorSnapshot(app); },
+        .dev_metrics_reset = []() { core::Metrics::Instance().Reset(); },
     };
 #ifdef ENGINE_MOD_MANAGER
     ConnectMods(config, app);

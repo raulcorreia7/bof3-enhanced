@@ -10,6 +10,7 @@
 #include "runtime/machine.h"
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/console.h"
+#include "ui/screens/dev_hud.h"
 #include "ui/screens/dev_room.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
@@ -158,6 +159,7 @@ struct OverlayState
     ui::Backend* active_backend = nullptr;
     ui::SkinAtlas skin_atlas;
     ui::ConsoleState console;
+    ui::DevHudState dev_hud;
     ui::PocketGuideState pocket_guide;
     ui::DevRoomState dev_room;
     OverlayMode mode = OverlayMode::Hidden;

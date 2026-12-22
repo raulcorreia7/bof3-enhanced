@@ -4,6 +4,7 @@
 #include "console/gpu/video.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -412,6 +413,19 @@ void ResetFieldMotion();
 [[nodiscard]] DisplayViewport GetDisplayViewport();
 [[nodiscard]] psx::FrameInfo GetFrameInfo();
 [[nodiscard]] const char* GetGpuDriverName();
+
+struct ShaderReloadResult
+{
+    bool ok = false;
+    std::size_t reloaded_count = 0U;
+    std::string error;
+};
+
+void SetShaderOverrideDirectory(const std::filesystem::path& dir);
+[[nodiscard]] std::filesystem::path ShaderOverrideDirectory();
+[[nodiscard]] ShaderReloadResult ReloadShaders();
+[[nodiscard]] std::size_t ShaderReloadGeneration() noexcept;
+
 void SetVsyncMode(int mode);
 void SetDebugShowVram(bool show);
 [[nodiscard]] VideoStats GetVideoStats();

@@ -4,6 +4,7 @@
 
 #include "engine/asset_cache.h"
 #include "engine/asset_source.h"
+#include "engine/dev/hot_reload.h"
 #include "engine/diagnostics/audio_recorder.h"
 #include "engine/feedback/feedback_sinks.h"
 #include "engine/input/host_input.h"
@@ -41,6 +42,11 @@
 namespace frontend
 {
 class IHostVideo;
+}
+
+namespace machine
+{
+class GameModuleSlot;
 }
 
 namespace psx
@@ -128,6 +134,10 @@ struct Session
     achievements::Probe achievements;
     frontend::AudioOut live_audio;
     const machine::Game* game = nullptr;
+    machine::GameModuleSlot* game_module_slot = nullptr;
+    psx::IDiscSource* active_disc = nullptr;
+    frontend::IHostVideo* active_video = nullptr;
+    HotReloadManager hot_reload;
     std::unique_ptr<machine::Machine> machine;
     std::int64_t frame = 0;
     std::int64_t vsyncs = 0;

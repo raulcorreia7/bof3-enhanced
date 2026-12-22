@@ -4,8 +4,12 @@
 #include "runtime/game.h"
 #include "runtime/game_module.h"
 
+#include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <format>
+#include <memory>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -15,10 +19,47 @@ namespace machine
 {
 namespace
 {
+std::atomic<std::uint64_t> s_shadow_seq{0U};
+
 std::string PathUtf8(const std::filesystem::path& path)
 {
     const std::u8string u8 = path.u8string();
     return {reinterpret_cast<const char*>(u8.data()), u8.size()};
+}
+
+std::filesystem::path MakeShadowCopyPath(const std::filesystem::path& source_path,
+                                         std::uint64_t generation, std::string& error_out)
+{
+    std::error_code ec;
+    const std::filesystem::path dir = std::filesystem::temp_directory_path(ec) / "game-reload";
+    if (ec)
+    {
+        error_out = "failed to resolve temp directory for game module shadow copy";
+        return {};
+    }
+    std::filesystem::create_directories(dir, ec);
+    if (ec)
+    {
+        error_out = std::format(R"(failed to create shadow copy directory "{}": {})", PathUtf8(dir),
+                                ec.message());
+        return {};
+    }
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::uint64_t seq = s_shadow_seq.fetch_add(1U, std::memory_order_relaxed);
+    const std::string filename =
+        std::format("{}.reload-{}-{}-{}{}", PathUtf8(source_path.stem()), stamp, generation, seq,
+                    PathUtf8(source_path.extension()));
+    return dir / filename;
+}
+
+void RemoveShadowFileQuietly(const std::filesystem::path& path) noexcept
+{
+    if (path.empty())
+    {
+        return;
+    }
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
 }
 
 bool ValidateDescriptor(const std::filesystem::path& module_path, const GameModuleHost& host,
@@ -62,38 +103,57 @@ bool ValidateDescriptor(const std::filesystem::path& module_path, const GameModu
 }
 }
 
-LoadedGameModule::~LoadedGameModule()
+void LoadedGameModule::Release() noexcept
 {
+    if (m_handle != nullptr && m_descriptor.on_shutdown != nullptr)
+    {
+        m_descriptor.on_shutdown();
+    }
     if (m_handle != nullptr && m_ops.close != nullptr)
     {
         m_ops.close(m_handle);
     }
+    if (m_is_shadow_copy)
+    {
+        RemoveShadowFileQuietly(m_path);
+    }
+    m_handle = nullptr;
+    m_ops = {};
+    m_descriptor = {};
+    m_is_shadow_copy = false;
+}
+
+LoadedGameModule::~LoadedGameModule()
+{
+    Release();
 }
 
 LoadedGameModule::LoadedGameModule(LoadedGameModule&& other) noexcept
     : m_handle(other.m_handle), m_ops(other.m_ops), m_descriptor(other.m_descriptor),
-      m_path(std::move(other.m_path))
+      m_path(std::move(other.m_path)), m_source_path(std::move(other.m_source_path)),
+      m_is_shadow_copy(other.m_is_shadow_copy)
 {
     other.m_handle = nullptr;
     other.m_ops = {};
     other.m_descriptor = {};
+    other.m_is_shadow_copy = false;
 }
 
 LoadedGameModule& LoadedGameModule::operator=(LoadedGameModule&& other) noexcept
 {
     if (this != &other)
     {
-        if (m_handle != nullptr && m_ops.close != nullptr)
-        {
-            m_ops.close(m_handle);
-        }
+        Release();
         m_handle = other.m_handle;
         m_ops = other.m_ops;
         m_descriptor = other.m_descriptor;
         m_path = std::move(other.m_path);
+        m_source_path = std::move(other.m_source_path);
+        m_is_shadow_copy = other.m_is_shadow_copy;
         other.m_handle = nullptr;
         other.m_ops = {};
         other.m_descriptor = {};
+        other.m_is_shadow_copy = false;
     }
     return *this;
 }
@@ -201,6 +261,44 @@ std::optional<LoadedGameModule> LoadedGameModule::Load(const std::filesystem::pa
     loaded.m_ops = ops;
     loaded.m_descriptor = descriptor;
     loaded.m_path = module_path;
+    loaded.m_source_path = module_path;
+    return loaded;
+}
+
+std::optional<LoadedGameModule>
+LoadedGameModule::LoadShadowCopy(const std::filesystem::path& source_path,
+                                 const GameModuleHost& host, const SharedLibraryOps& ops,
+                                 std::string& error_out, std::uint64_t generation)
+{
+    error_out.clear();
+    if (source_path.empty())
+    {
+        error_out = "game module path is empty";
+        return std::nullopt;
+    }
+    const std::filesystem::path shadow_path =
+        MakeShadowCopyPath(source_path, generation, error_out);
+    if (shadow_path.empty())
+    {
+        return std::nullopt;
+    }
+    std::error_code copy_ec;
+    std::filesystem::copy_file(source_path, shadow_path,
+                               std::filesystem::copy_options::overwrite_existing, copy_ec);
+    if (copy_ec)
+    {
+        error_out = std::format(R"(failed to load game module "{}": {})", PathUtf8(source_path),
+                                copy_ec.message());
+        return std::nullopt;
+    }
+    auto loaded = Load(shadow_path, host, ops, error_out);
+    if (!loaded)
+    {
+        RemoveShadowFileQuietly(shadow_path);
+        return std::nullopt;
+    }
+    loaded->m_source_path = source_path;
+    loaded->m_is_shadow_copy = true;
     return loaded;
 }
 
@@ -227,6 +325,64 @@ std::optional<GameModuleProbeInfo> LoadedGameModule::Probe(const std::filesystem
         .edition = loaded->Edition(),
         .path = loaded->Path(),
     };
+}
+
+GameModuleSlot::GameModuleSlot(std::filesystem::path source_path, GameModuleHost host,
+                               SharedLibraryOps ops, std::unique_ptr<LoadedGameModule> initial,
+                               std::uint64_t generation) noexcept
+    : m_source_path(std::move(source_path)), m_host(host), m_ops(ops), m_active(std::move(initial)),
+      m_generation(generation)
+{
+}
+
+std::unique_ptr<GameModuleSlot> GameModuleSlot::Create(std::filesystem::path source_path,
+                                                       GameModuleHost host, SharedLibraryOps ops,
+                                                       std::string& error_out, bool shadow_copy)
+{
+    constexpr std::uint64_t kInitialGeneration = 1U;
+    std::optional<LoadedGameModule> loaded =
+        shadow_copy ? LoadedGameModule::LoadShadowCopy(source_path, host, ops, error_out,
+                                                       kInitialGeneration)
+                    : LoadedGameModule::Load(source_path, host, ops, error_out);
+    if (!loaded)
+    {
+        return nullptr;
+    }
+    auto active = std::make_unique<LoadedGameModule>(std::move(*loaded));
+    return std::unique_ptr<GameModuleSlot>(new GameModuleSlot(
+        std::move(source_path), host, ops, std::move(active), kInitialGeneration));
+}
+
+std::unique_ptr<LoadedGameModule> GameModuleSlot::LoadReloadCandidate(std::string& error_out) const
+{
+    auto loaded = LoadedGameModule::LoadShadowCopy(m_source_path, m_host, m_ops, error_out,
+                                                   m_generation + 1U);
+    if (!loaded)
+    {
+        return nullptr;
+    }
+    return std::make_unique<LoadedGameModule>(std::move(*loaded));
+}
+
+void GameModuleSlot::SwapActive(std::unique_ptr<LoadedGameModule> next) noexcept
+{
+    if (!next)
+    {
+        return;
+    }
+    m_active = std::move(next);
+    ++m_generation;
+}
+
+bool GameModuleSlot::TryReload(std::string& error_out)
+{
+    std::unique_ptr<LoadedGameModule> next = LoadReloadCandidate(error_out);
+    if (!next)
+    {
+        return false;
+    }
+    SwapActive(std::move(next));
+    return true;
 }
 
 }
