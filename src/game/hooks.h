@@ -67,10 +67,14 @@ void ClearHookTableCount(std::string_view name) noexcept;
 void ClearAllHookTableCounts() noexcept;
 [[nodiscard]] std::uint32_t GetHookTableCount(std::string_view name,
                                               std::uint32_t default_count) noexcept;
+[[nodiscard]] bool HasHookTableCount(std::string_view name) noexcept;
 
 void SetHookCap(std::string_view name, std::int64_t value) noexcept;
 void ClearHookCap(std::string_view name) noexcept;
 void ClearAllHookCaps() noexcept;
+[[nodiscard]] std::int64_t GetHookCap(std::string_view name, std::int64_t default_val) noexcept;
+void VisitHookCaps(void* ctx,
+                   void (*cb)(void* ctx, std::string_view name, std::int64_t value)) noexcept;
 void SetHookCapHandler(HookCapFn fn) noexcept;
 
 void SetHookOverlayDispatchHandler(HookOverlayDispatchFn fn) noexcept;

@@ -59,6 +59,7 @@ extern "C"
 #define HOOK_TABLE_BASE(name, default_base) Port_HookTableBase(#name, (default_base))
 #define HOOK_TABLE_COUNT(name, default_count) Port_HookTableCount(#name, (uint32_t)(default_count))
 #define HOOK_CAP(name, default_val) Port_HookCap(#name, (int64_t)(default_val))
+#define HOOK_CAP_WIDE(name, default_val) Port_HookCap(#name, (int64_t)(default_val))
 #define HOOK_OVERLAY_DISPATCH(overlay_id, fn)                                                      \
     Port_HookOverlayDispatch((int)(overlay_id), (PortOverlayFn)(fn))
 #define HOOK_SCRIPT_OPCODE(ctx, op) Port_HookScriptOpcode((void*)(ctx), (int)(op))

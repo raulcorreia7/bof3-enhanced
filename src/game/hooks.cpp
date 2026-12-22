@@ -642,6 +642,15 @@ std::uint32_t GetHookTableCount(std::string_view name, std::uint32_t default_cou
     return s_hooks.table_counts.Find(name).value_or(default_count);
 }
 
+bool HasHookTableCount(std::string_view name) noexcept
+{
+    if (s_hooks.vanilla || !s_hooks.has_table_count_hooks || name.empty())
+    {
+        return false;
+    }
+    return s_hooks.table_counts.Find(name).has_value();
+}
+
 void SetHookCap(std::string_view name, std::int64_t value) noexcept
 {
     s_hooks.caps.Set(name, value);
@@ -659,6 +668,49 @@ void ClearAllHookCaps() noexcept
     s_hooks.caps.ClearAll();
     s_hooks.cap_fn = nullptr;
     s_hooks.has_cap_hooks = false;
+}
+
+std::int64_t GetHookCap(std::string_view name, std::int64_t default_val) noexcept
+{
+    if (s_hooks.vanilla || !s_hooks.has_cap_hooks || name.empty())
+    {
+        return default_val;
+    }
+    if (const auto val = s_hooks.caps.Find(name); val.has_value())
+    {
+        return *val;
+    }
+    if (s_hooks.cap_fn != nullptr)
+    {
+        if (name.size() < 128U)
+        {
+            std::array<char, 128> buf{};
+            std::copy_n(name.data(), name.size(), buf.data());
+            return s_hooks.cap_fn(buf.data(), default_val);
+        }
+        return s_hooks.cap_fn(std::string(name).c_str(), default_val);
+    }
+    return default_val;
+}
+
+void VisitHookCaps(void* ctx,
+                   void (*cb)(void* ctx, std::string_view name, std::int64_t value)) noexcept
+{
+    if (s_hooks.vanilla || !s_hooks.has_cap_hooks || cb == nullptr)
+    {
+        return;
+    }
+    for (std::size_t i = 0U; i < kKnownCapNames.size(); ++i)
+    {
+        if (s_hooks.caps.known[i].has_value())
+        {
+            cb(ctx, kKnownCapNames[i], *s_hooks.caps.known[i]);
+        }
+    }
+    for (const auto& entry : s_hooks.caps.custom)
+    {
+        cb(ctx, entry.name, entry.value);
+    }
 }
 
 void SetHookCapHandler(HookCapFn fn) noexcept
