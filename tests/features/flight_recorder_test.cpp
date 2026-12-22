@@ -4,11 +4,15 @@
 #include "base/log.h"
 #include "base/os.h"
 #include "engine/diagnostics/crash.h"
+#include "engine/diagnostics/flight_replay.h"
 #include "engine/input/keybindings.h"
+#include "engine/settings/options.h"
+#include "engine/settings/setting_text.h"
 #ifdef ENHANCED_PK4
   #include "engine/pack_archive.h"
 #endif
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -577,6 +581,356 @@ TEST_CASE("flight_recorder: crash resume zip and dismiss")
     CHECK(!FindLatestPendingCrash(root).has_value());
     std::error_code ec;
     std::filesystem::remove_all(root, ec);
+}
+
+FlightSessionEnvelope MakeSampleFlightEnvelope()
+{
+    FlightSessionEnvelope env{};
+    env.build = FlightBuildIdentity{
+        .engine_version = "0.9.0",
+        .engine_commit = "abc1234",
+        .game_id = "bof3-us",
+        .game_version = "1.2.0",
+        .game_commit = "def5678",
+        .game_abi_version = 3U,
+        .decomp_commit = "b0a8485",
+    };
+    env.disc_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    env.disc_id = "SLUS-00422";
+    env.active_profile = "enhanced-default";
+    env.replay_rules = "rng=modern";
+    env.initial_settings = {
+        {"cheats.no_random_encounters", "true"},
+        {"video.internal_res", "2"},
+        {"cheats.rng_mode", "modern"},
+    };
+    env.mod_stack = {
+        FlightModEntry{
+            .id = "battle-chain",
+            .version = "1.0.0",
+            .sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            .enabled = true,
+            .profile = "enhanced-default",
+        },
+        FlightModEntry{
+            .id = "ui-pixel-font",
+            .version = "2.1.0",
+            .sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            .enabled = true,
+            .profile = "enhanced-default",
+        },
+    };
+    return env;
+}
+
+TEST_CASE("flight_replay: explicit FSM transitions and reporter state")
+{
+    FlightSession session;
+    CHECK(session.State() == ReplayState::Idle);
+    CHECK(!session.TransitionTo(ReplayState::Diverged));
+    CHECK(session.TransitionTo(ReplayState::Recording));
+    CHECK(!session.TransitionTo(ReplayState::Replaying));
+    CHECK(!session.TransitionTo(ReplayState::Diverged));
+    CHECK(session.TransitionTo(ReplayState::Idle));
+
+    const FlightSessionEnvelope env = MakeSampleFlightEnvelope();
+    FlightBundle replay_bundle{};
+    replay_bundle.envelope = env;
+    CHECK(session.BeginReplay(std::move(replay_bundle), env));
+    CHECK(session.State() == ReplayState::Replaying);
+    CHECK(!session.TransitionTo(ReplayState::Recording));
+    CHECK(session.TransitionTo(ReplayState::Diverged));
+    CHECK(!session.TransitionTo(ReplayState::Recording));
+    CHECK(!session.TransitionTo(ReplayState::Replaying));
+    CHECK(session.TransitionTo(ReplayState::Idle));
+
+    auto reporter = test_util::MakeOnHeap<CCrashReporter>();
+    CHECK(reporter->State() == ReplayState::Idle);
+    reporter->Start(CrashReporterConfig{.hang_timeout_seconds = 0, .install_handlers = false});
+    CHECK(reporter->State() == ReplayState::Recording);
+    CHECK(!reporter->TransitionTo(ReplayState::Replaying));
+    reporter->Stop();
+    CHECK(reporter->State() == ReplayState::Idle);
+}
+
+TEST_CASE("flight_replay: envelope round trip and integrity check")
+{
+    const std::filesystem::path dir = MakeTempDir("envelope-rt");
+    const std::filesystem::path path = dir / "flight.toml";
+    const FlightBuildIdentity live_build = CaptureCurrentFlightBuildIdentity();
+    CHECK(!live_build.engine_commit.empty());
+
+    FlightSession recorder;
+    CHECK(recorder.StartRecording(MakeSampleFlightEnvelope()));
+    recorder.RecordPadInput(1U, 0x4000U);
+    recorder.RecordSettingChange(2U, "cheats.fast_run", "true");
+    recorder.RecordCommand(2U, "godmode on");
+    recorder.RecordModReload(3U, "battle-chain");
+    recorder.RecordLocaleReload(4U, "es");
+    recorder.RecordSnapshotRestore(5U, "slot-1");
+    recorder.RecordCheckpoint(10U, 0xFEDCBA9876543210ULL, 0x8000000000000001ULL,
+                              0x1122334455667788ULL);
+    CHECK(recorder.FinishRecording());
+
+    std::string err;
+    CHECK(SaveFlightBundle(path, recorder.Bundle(), &err));
+    FlightBundle loaded{};
+    CHECK(LoadFlightBundle(path, loaded, &err));
+    CHECK(loaded == recorder.Bundle());
+
+    std::string tampered = SerializeFlightBundleToml(recorder.Bundle());
+    const std::size_t pos = tampered.find("SLUS-00422");
+    CHECK(pos != std::string::npos);
+    tampered.replace(pos, 10U, "SLUS-99999");
+    FlightBundle bad{};
+    CHECK(!ParseFlightBundleToml(tampered, bad, err));
+    CHECK(err.find("integrity") != std::string::npos);
+
+    CHECK(!ParseFlightBundleToml("schema = 99\n", bad, err));
+    CHECK(err.find("schema") != std::string::npos);
+
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
+TEST_CASE("flight_replay: settings snapshot captures and reapplies")
+{
+    Settings src{};
+    src.cheats.no_random_encounters = true;
+    src.cheats.fast_run = true;
+    src.rng_mode = machine::RngMode::Modern;
+    src.internal_res = 3U;
+
+    const auto snap = CaptureSettingsSnapshot(src);
+    CHECK(snap.at("cheats.no_random_encounters") == "true");
+    CHECK(snap.at("qol.fast_run") == "true");
+    CHECK(snap.at("cheats.rng_mode") == "modern");
+    CHECK(snap.at("video.internal_res") == "3");
+
+    Settings dst{};
+    std::vector<std::string> errors;
+    ApplySettingsSnapshot(snap, dst, &errors);
+    CHECK(dst.cheats.no_random_encounters);
+    CHECK(dst.cheats.fast_run);
+    CHECK(dst.rng_mode == machine::RngMode::Modern);
+    CHECK(dst.internal_res == 3U);
+}
+
+TEST_CASE("flight_replay: mid-run event stream replication order")
+{
+    const FlightSessionEnvelope env = MakeSampleFlightEnvelope();
+    FlightSession recorder;
+    CHECK(recorder.StartRecording(env));
+    recorder.RecordPadInput(1U, 0x0008U);
+    recorder.RecordSettingChange(5U, "cheats.no_encounters", "false");
+    recorder.RecordCommand(5U, "warp world00 area024");
+    recorder.RecordModReload(5U, "ui-pixel-font");
+    recorder.RecordLocaleReload(8U, "ja");
+    recorder.RecordSnapshotRestore(12U, "rewind-12");
+    CHECK(recorder.FinishRecording());
+
+    FlightSession replayer;
+    CHECK(replayer.BeginReplay(recorder.Bundle(), env));
+    CHECK(replayer.EventsForFrame(5U).size() == 3U);
+
+    std::vector<std::string> trace;
+    const FlightReplayCallbacks cbs{
+        .on_pad = [&](std::uint16_t mask) { trace.push_back("pad:" + std::to_string(mask)); },
+        .on_setting = [&](std::string_view k, std::string_view v)
+        { trace.push_back("set:" + std::string(k) + "=" + std::string(v)); },
+        .on_command = [&](std::string_view c) { trace.push_back("cmd:" + std::string(c)); },
+        .on_mod_reload = [&](std::string_view d) { trace.push_back("mod:" + std::string(d)); },
+        .on_locale_reload = [&](std::string_view l) { trace.push_back("l10n:" + std::string(l)); },
+        .on_snapshot_restore = [&](std::string_view m)
+        { trace.push_back("snap:" + std::string(m)); },
+    };
+    for (std::uint64_t f = 0U; f <= 12U; ++f)
+    {
+        replayer.ReplayFrame(f, cbs);
+    }
+    const std::vector<std::string> expected = {
+        "pad:8",
+        "set:cheats.no_encounters=false",
+        "cmd:warp world00 area024",
+        "mod:ui-pixel-font",
+        "l10n:ja",
+        "snap:rewind-12",
+    };
+    CHECK(trace == expected);
+}
+
+TEST_CASE("flight_replay: compatibility mismatch diagnostics")
+{
+    const FlightSessionEnvelope expected = MakeSampleFlightEnvelope();
+    FlightSessionEnvelope actual = expected;
+    actual.build.game_abi_version = 9U;
+    actual.disc_sha256 = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+    actual.active_profile = "other-profile";
+    std::swap(actual.mod_stack[0], actual.mod_stack[1]);
+    actual.initial_settings["video.internal_res"] = "4";
+
+    FlightCompatibilityReport report{};
+    FlightSession replayer;
+    FlightBundle expected_bundle{};
+    expected_bundle.envelope = expected;
+    CHECK(!replayer.BeginReplay(std::move(expected_bundle), actual, &report));
+    CHECK(replayer.State() == ReplayState::Idle);
+    CHECK(!report.compatible);
+
+    const auto has_kind = [&](FlightMismatchKind kind)
+    {
+        return std::ranges::any_of(report.mismatches,
+                                   [kind](const FlightMismatch& m) { return m.kind == kind; });
+    };
+    CHECK(has_kind(FlightMismatchKind::GameAbiVersion));
+    CHECK(has_kind(FlightMismatchKind::DiscSha256));
+    CHECK(has_kind(FlightMismatchKind::ActiveProfile));
+    CHECK(has_kind(FlightMismatchKind::ModOrder));
+    CHECK(has_kind(FlightMismatchKind::SettingValue));
+
+    FlightSessionEnvelope digest_diff = expected;
+    digest_diff.mod_stack[0].sha256 =
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+    digest_diff.mod_stack[1].enabled = false;
+    const FlightCompatibilityReport mod_report = ValidateFlightCompatibility(expected, digest_diff);
+    CHECK(!mod_report.compatible);
+    CHECK(mod_report.mismatches.size() == 2U);
+    CHECK(mod_report.mismatches[0].kind == FlightMismatchKind::ModDigest);
+    CHECK(mod_report.mismatches[1].kind == FlightMismatchKind::ModEnabled);
+}
+
+TEST_CASE("flight_replay: first-frame desync detection by domain")
+{
+    const FlightSessionEnvelope env = MakeSampleFlightEnvelope();
+    FlightSession recorder;
+    CHECK(recorder.StartRecording(env));
+    recorder.RecordCheckpoint(10U, 100U, 200U, 300U);
+    recorder.RecordCheckpoint(20U, 400U, 500U, 600U);
+    recorder.RecordCheckpoint(30U, 700U, 800U, 900U);
+    CHECK(recorder.FinishRecording());
+
+    FlightSession replayer;
+    CHECK(replayer.BeginReplay(recorder.Bundle(), env));
+    CHECK(replayer.VerifyCheckpoint(10U, 100U, 200U, 300U));
+    CHECK(replayer.State() == ReplayState::Replaying);
+    CHECK(!replayer.VerifyCheckpoint(20U, 400U, 999U, 600U));
+    CHECK(replayer.State() == ReplayState::Diverged);
+    CHECK(replayer.DesyncReport().diverged);
+    CHECK(replayer.DesyncReport().frame == 20U);
+    CHECK(replayer.DesyncReport().domain == FlightHashDomain::Vram);
+    CHECK(replayer.DesyncReport().expected_hash == 500U);
+    CHECK(replayer.DesyncReport().actual_hash == 999U);
+    // Later checkpoint mismatches preserve the first desync frame and domain.
+    CHECK(!replayer.VerifyCheckpoint(30U, 1U, 2U, 3U));
+    CHECK(replayer.DesyncReport().frame == 20U);
+    CHECK(replayer.DesyncReport().domain == FlightHashDomain::Vram);
+
+    FlightSession rng_replayer;
+    CHECK(rng_replayer.BeginReplay(recorder.Bundle(), env));
+    CHECK(!rng_replayer.VerifyCheckpoint(10U, 100U, 200U, 301U));
+    CHECK(rng_replayer.DesyncReport().domain == FlightHashDomain::Rng);
+    CHECK(rng_replayer.DesyncReport().frame == 10U);
+}
+
+TEST_CASE("flight_replay: redacts secrets tokens usernames and paths")
+{
+    FlightSessionEnvelope env = MakeSampleFlightEnvelope();
+    env.active_profile = "alice-profile";
+    env.initial_settings["auth.token"] = "ghp_superSecretToken123";
+    env.initial_settings["network.api_key"] = "sk-live-secret";
+    env.initial_settings["account.username"] = "alice";
+    env.initial_settings["local.save_dir"] = "/home/alice/.local/share/bof3";
+    env.initial_settings["display.note"] = "opened /opt/private/disc.cue";
+
+    const FlightRedactionContext ctx{
+        .home_dir = "/home/alice",
+        .user_name = "alice",
+        .data_dir = "/home/alice/.local/share/bof3",
+        .exe_dir = "/home/alice/bin",
+        .disc_path = "/opt/private/disc.cue",
+        .crash_root = "/home/alice/crashes",
+    };
+
+    FlightSession recorder;
+    CHECK(recorder.StartRecording(env, ctx));
+    recorder.RecordCommand(3U, "auth --token=mysecretvalue /home/alice/key.pem");
+    recorder.RecordSettingChange(4U, "password", "hunter2");
+    CHECK(recorder.FinishRecording());
+
+    const std::string toml = SerializeFlightBundleToml(recorder.Bundle());
+    for (const std::string_view secret :
+         {"ghp_superSecretToken123", "sk-live-secret", "alice", "/home/alice",
+          "/opt/private/disc.cue", "mysecretvalue", "hunter2"})
+    {
+        CHECK(toml.find(secret) == std::string::npos);
+    }
+    CHECK(toml.find("cheats.no_random_encounters") != std::string::npos);
+
+    FlightBundle parsed{};
+    std::string parse_err;
+    CHECK(ParseFlightBundleToml(toml, parsed, parse_err));
+    CHECK(parsed.envelope.initial_settings.at("cheats.no_random_encounters") == "true");
+    CHECK(parsed.envelope.initial_settings.at("auth.token") == "<REDACTED>");
+    CHECK(parsed.envelope.initial_settings.at("local.save_dir") == "<PATH>");
+
+    FlightCompatibilityReport report{};
+    FlightSession replayer;
+    CHECK(replayer.BeginReplay(recorder.Bundle(), env, &report));
+    CHECK(report.compatible);
+}
+
+TEST_CASE("flight_replay: zero per-frame allocation on hot paths")
+{
+    const FlightSessionEnvelope env = MakeSampleFlightEnvelope();
+    FlightSession recorder;
+    CHECK(recorder.StartRecording(env));
+    constexpr std::size_t kFrames = 1024U;
+    constexpr std::uint64_t kCheckpointStride = 16U;
+    recorder.Reserve(kFrames, kFrames / kCheckpointStride);
+    const FlightEvent* const initial_events = recorder.Bundle().events.data();
+    const FlightCheckpoint* const initial_checkpoints = recorder.Bundle().checkpoints.data();
+    const std::size_t event_cap = recorder.Bundle().events.capacity();
+    const std::size_t cp_cap = recorder.Bundle().checkpoints.capacity();
+
+    for (std::uint64_t frame = 0U; frame < kFrames; ++frame)
+    {
+        recorder.RecordPadInput(frame, static_cast<std::uint16_t>(frame & 0xFFFFU));
+        if (frame % kCheckpointStride == 0U)
+        {
+            recorder.RecordCheckpoint(frame, frame + 1U, frame + 2U, frame + 3U);
+        }
+    }
+    CHECK(recorder.Bundle().events.data() == initial_events);
+    CHECK(recorder.Bundle().events.capacity() == event_cap);
+    CHECK(recorder.Bundle().checkpoints.data() == initial_checkpoints);
+    CHECK(recorder.Bundle().checkpoints.capacity() == cp_cap);
+    CHECK(recorder.FinishRecording());
+
+    FlightSession replayer;
+    CHECK(replayer.BeginReplay(recorder.Bundle(), env));
+    const FlightEvent* const replay_events = replayer.Bundle().events.data();
+    std::uint64_t pad_sum = 0U;
+    const FlightReplayCallbacks cbs{
+        .on_pad = [&](std::uint16_t mask) { pad_sum += mask; },
+        .on_setting = nullptr,
+        .on_command = nullptr,
+        .on_mod_reload = nullptr,
+        .on_locale_reload = nullptr,
+        .on_snapshot_restore = nullptr,
+    };
+    for (std::uint64_t frame = 0U; frame < kFrames; ++frame)
+    {
+        const std::span<const FlightEvent> frame_events = replayer.EventsForFrame(frame);
+        CHECK(frame_events.size() == 1U);
+        CHECK(frame_events.data() == replay_events + frame);
+        replayer.ReplayFrame(frame, cbs);
+        if (frame % kCheckpointStride == 0U)
+        {
+            CHECK(replayer.VerifyCheckpoint(frame, frame + 1U, frame + 2U, frame + 3U));
+        }
+    }
+    CHECK(replayer.State() == ReplayState::Replaying);
+    CHECK(pad_sum == (kFrames * (kFrames - 1U)) / 2U);
 }
 
 } // namespace
