@@ -1164,8 +1164,14 @@ bool MotionTargetReady(const GPUContext& gpu) noexcept
     const unsigned scale =
         WidePresentActive() ? gpu.targets.wide_target_scale : ActiveRenderScale();
     const auto& motion = gpu.motion_state.motion;
-    const bool match_ok = motion.matched >= (motion.tracked - motion.matched) * kMatchesPerMiss &&
-                          motion.matched >= motion.previous.remaining * kMatchesPerMiss;
+    const bool camera_reproj =
+        FractionalModeActive() && motion.fractional.valid && motion.fractional.has_camera_pair;
+    const std::size_t misses = motion.tracked - motion.matched;
+    const bool match_ok =
+        camera_reproj ? (motion.matched > 0U && motion.matched * kMatchesPerMiss >= misses &&
+                         motion.matched * kMatchesPerMiss >= motion.previous.remaining)
+                      : (motion.matched >= misses * kMatchesPerMiss &&
+                         motion.matched >= motion.previous.remaining * kMatchesPerMiss);
     const bool size_ok = motion.scale == scale && std::cmp_equal(motion.width, WideLogicalWidth());
     const bool display_ok = !gpu.present.debug_show_vram && !gpu.display_rgb24 && gpu.disp_on &&
                             IsWidescreenScene() && motion.target;
@@ -1181,19 +1187,25 @@ bool ResolveFractionalAlpha(const GPUContext& gpu, int mode, std::uint64_t dt,
         out_alpha = kMidpointAlpha;
         return dt == 2U;
     }
-    if (dt != 1U && dt != 2U)
+    if (dt == 0U)
+    {
+        return false;
+    }
+    const std::uint64_t stride = std::max<std::uint64_t>(2U, motion.last_draw_stride);
+    if (dt > stride)
     {
         return false;
     }
     const float va = core::Clamp(motion.pending_alpha, 0.0F, 1.0F);
-    const float raw = dt == 1U ? (kMidpointAlpha * va) : (kMidpointAlpha + (kMidpointAlpha * va));
+    const float raw = (static_cast<float>(dt - 1U) + va) / static_cast<float>(stride);
     constexpr float kSkipMinAlpha = 0.005F;
     constexpr float kMaxAlpha = 0.99F;
     const bool has_frac = motion.fractional.valid &&
                           motion.fractional.tex_cache_gen == gpu.tex_cache.tex_scale_generation;
     if (!has_frac)
     {
-        if (raw < kSkipMinAlpha)
+        const bool has_rendered = motion.target_is_midpoint || motion.rendered_alpha >= 0.0F;
+        if (!has_rendered || raw < kSkipMinAlpha)
         {
             return false;
         }
@@ -1428,11 +1440,47 @@ void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured
     }
 }
 
+void UpdateDrawStride(FieldMotion& motion) noexcept
+{
+    if (motion.draw_tick == motion.last_stride_draw_tick)
+    {
+        return;
+    }
+    motion.last_draw_stride =
+        (motion.draw_tick > motion.last_stride_draw_tick && motion.last_stride_draw_tick > 0U)
+            ? std::max<std::uint64_t>(2U, motion.draw_tick - motion.last_stride_draw_tick)
+            : 2U;
+    motion.last_stride_draw_tick = motion.draw_tick;
+}
+
+bool TryDeferFractionalMidpoint(GPUContext& gpu, FieldMotion& motion, bool needs_dst,
+                                bool draw_upscaled)
+{
+    if (!FractionalModeActive())
+    {
+        return false;
+    }
+    if (motion.fractional.valid)
+    {
+        RecordFractionalBatch(gpu, motion, needs_dst, draw_upscaled);
+        motion.rendered_alpha = -1.0F;
+        motion.target_is_midpoint = false;
+        return true;
+    }
+    // Earlier batches in this frame already skipped the midpoint pass.
+    return !motion.target_is_midpoint && motion.rendered_alpha < 0.0F;
+}
+
 void DrawFieldMidpoint(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_upscaled)
 {
-    constexpr int kHalfPixelUnits = 2;
     auto& gpu = ActiveGPU();
     auto& motion = gpu.motion_state.motion;
+    UpdateDrawStride(motion);
+    if (TryDeferFractionalMidpoint(gpu, motion, needs_dst, draw_upscaled))
+    {
+        return;
+    }
+    constexpr int kHalfPixelUnits = 2;
     Uint32 xfer_off = 0U;
     Uint32 vbuf_off = 0U;
     Uint32 bytes = 0U;
@@ -1469,7 +1517,6 @@ void DrawFieldMidpoint(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_upsc
         DispatchMaterialNormal(cmd, PostSlot::MaterialNormalMidpoint, vbuf_off, kHalfPixelUnits);
         DispatchBattleActor(cmd, PostSlot::BattleActorMidpoint, vbuf_off, kHalfPixelUnits);
     }
-    RecordFractionalBatch(gpu, motion, needs_dst, draw_upscaled);
 }
 
 bool CanPresentFieldMotion(const GPUContext& gpu, float& out_alpha) noexcept
@@ -1535,8 +1582,7 @@ void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd)
     {
         PrepareLightPipeline(PostPass(PostSlot::LightMask));
     }
-    const bool reproject_unmatched = FractionalModeActive();
-    InterpolateFractionalVertices(frac, alpha, motion.scale == 1U, reproject_unmatched);
+    InterpolateFractionalVertices(frac, alpha, motion.scale == 1U, true);
     ClearFractionalTargets(motion);
     ReplayFractionalBatches(cmd, gpu, motion);
     motion.rendered_alpha = alpha;

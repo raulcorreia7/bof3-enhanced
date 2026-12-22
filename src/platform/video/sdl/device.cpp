@@ -2336,6 +2336,16 @@ float MotionInterpolationAlphaValue() noexcept
     return ActiveGPU().motion_state.motion.pending_alpha;
 }
 
+void SetHostPresentSkip(bool skip) noexcept
+{
+    ActiveGPU().motion_state.host_skip_render = skip;
+}
+
+bool HostPresentSkipEnabled() noexcept
+{
+    return ActiveGPU().motion_state.host_skip_render;
+}
+
 double DisplayRefreshHz() noexcept
 {
     return DetectDisplayRefreshHz();
@@ -2781,6 +2791,14 @@ void CSDL3Video::DisplayArea(unsigned int x, unsigned int y)
 {
     ActiveGPU().motion_state.frame_replay.BeginDisplayFrame();
     ActiveGPU().motion_state.replay_dirty = false;
+    if (!ActiveGPU().motion_state.host_skip_render)
+    {
+        ActiveGPU().motion_state.host_skip_dirty = false;
+        if (ActiveGPU().motion_state.host_skip_readback_guard > 0U)
+        {
+            --ActiveGPU().motion_state.host_skip_readback_guard;
+        }
+    }
     Draw_DisplayArea(x, y);
 }
 
