@@ -1,4 +1,4 @@
-if(NOT ENHANCED_HAS_SDL)
+if(NOT ENHANCED_HAS_SDL OR NOT BOF3_ENHANCED)
     return()
 endif()
 

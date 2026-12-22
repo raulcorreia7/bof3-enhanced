@@ -36,6 +36,28 @@
             }
         },
         {
+            "name": "linux-classic",
+            "displayName": "Linux x86_64 Minimal Classic (Ninja, -Og -g1, zero Enhanced)",
+            "inherits": "linux-dev",
+            "cacheVariables": {
+                "BOF3_ENHANCED": "OFF",
+                "BOF3_CLASSIC": "ON",
+                "BOF3_PK4": "OFF",
+                "BOF3_SIM": "OFF"
+            }
+        },
+        {
+            "name": "linux-classic-release",
+            "displayName": "Linux x86_64 Minimal Classic (Release -O2, zero Enhanced)",
+            "inherits": "linux-x64-release",
+            "cacheVariables": {
+                "BOF3_ENHANCED": "OFF",
+                "BOF3_CLASSIC": "ON",
+                "BOF3_PK4": "OFF",
+                "BOF3_SIM": "OFF"
+            }
+        },
+        {
             "name": "linux-x64",
             "displayName": "Linux x86_64 (native 64-bit playable default + tests)",
             "inherits": "base",
@@ -297,6 +319,14 @@
             "configurePreset": "linux-dev"
         },
         {
+            "name": "linux-classic",
+            "configurePreset": "linux-classic"
+        },
+        {
+            "name": "linux-classic-release",
+            "configurePreset": "linux-classic-release"
+        },
+        {
             "name": "linux-x64",
             "configurePreset": "linux-x64"
         },
@@ -380,6 +410,16 @@
             "name": "linux-dev",
             "inherits": "test-base",
             "configurePreset": "linux-dev"
+        },
+        {
+            "name": "linux-classic",
+            "inherits": "test-base",
+            "configurePreset": "linux-classic"
+        },
+        {
+            "name": "linux-classic-release",
+            "inherits": "test-base",
+            "configurePreset": "linux-classic-release"
         },
         {
             "name": "linux-x64",

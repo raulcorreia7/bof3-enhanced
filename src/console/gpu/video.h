@@ -242,6 +242,7 @@ public:
 };
 
 [[nodiscard]] std::unique_ptr<IVideo> MakeHeadlessVideo();
+[[nodiscard]] const std::uint16_t* ResolveLoadImagePointer(const std::uint32_t* p) noexcept;
 [[nodiscard]] IVideo* ActiveVideo() noexcept;
 IVideo* SetActiveVideo(IVideo* video) noexcept;
 

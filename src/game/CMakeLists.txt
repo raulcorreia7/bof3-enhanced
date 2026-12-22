@@ -553,3 +553,14 @@ target_sources(
 
 add_library(bof3_code_enhanced INTERFACE)
 target_link_libraries(bof3_code_enhanced INTERFACE bof3_code)
+
+add_library(bof3_code_classic INTERFACE)
+target_sources(
+    bof3_code_classic
+    INTERFACE
+        $<TARGET_OBJECTS:bof3_native_bindings>
+        $<TARGET_OBJECTS:bof3_native_runtime>
+        $<TARGET_OBJECTS:bof3_data_tables>
+        $<TARGET_OBJECTS:native_game>
+        $<TARGET_OBJECTS:native_slots>
+)

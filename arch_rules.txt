@@ -33,8 +33,10 @@ layer machine     = src/api/runtime/ src/runtime/game_module_loader.cpp src/runt
 layer sim         = src/runtime/sim_setup.cpp src/runtime/sim_setup.h
 layer game        = src/api/mod/ src/game/
 layer frontend    = src/platform/audio/ src/platform/input/ src/platform/net/ src/platform/video/ src/platform/window/ src/runtime/diagnostics/digest_log.cpp src/runtime/diagnostics/digest_log.h
+layer classic_host = src/platform/classic/
 layer engine      = src/app/enhanced/doctor.cpp src/app/enhanced/doctor.h src/app/enhanced/game_main.cpp src/app/enhanced/game_main.h src/app/enhanced/session.h src/app/enhanced/session_boot.cpp src/app/enhanced/session_loop.cpp src/engine/ src/features/cheats/ src/features/mods/languages.cpp src/features/mods/mod_catalog.cpp src/features/mods/mod_catalog.h src/features/mods/mod_manager.cpp src/features/mods/mod_manager.h src/features/mods/mod_profile.cpp src/features/mods/mod_profile.h src/features/mods/mod_store.cpp src/features/mods/mod_store.h src/features/mods/packs.cpp src/features/mods/script_session.cpp src/features/mods/script_session.h src/features/registry.cpp src/features/registry.h src/ui/ src/updater/
 layer app         = src/app/headless.cpp src/app/enhanced/main.cpp src/launcher/
+layer classic_app = src/app/classic/
 layer third_party = third_party/
 
 # The optional client observes host state without a game, UI or scripting dependency.
@@ -168,3 +170,30 @@ deny path ^(?:src/engine/utf8\.h$|src/ui/toolkit/prompts\.h$) -> ^SDL3/
 deny path ^(?:src/ui/screens/views\.cpp$|src/ui/screens/views\.h$) -> ^SDL3/
 # The SDL event listener stays with the platform layer and its SDL adapters.
 deny path ^(?:src/api/|src/base/|src/console/|src/features/rewind/|src/game/|src/runtime/game_module_loader\.|src/runtime/machine\.|src/runtime/overlay_registry\.cpp$|src/runtime/saves/codec\.|src/runtime/sim_setup\.) -> ^src/platform/window/host_events\.h$
+
+# Classic host and app stay completely isolated from Enhanced frontend, engine, sim, mods, and game layers.
+deny classic_host -> frontend
+deny classic_host -> engine
+deny classic_host -> game
+deny classic_host -> sim
+deny classic_host -> machine
+deny classic_host -> app
+deny classic_host -> modding
+deny classic_host -> achievements
+deny classic_host -> classic_app
+deny classic_app -> frontend
+deny classic_app -> engine
+deny classic_app -> game
+deny classic_app -> sim
+deny classic_app -> modding
+deny classic_app -> achievements
+deny classic_app -> app
+deny platform -> classic_app
+deny core -> classic_app
+deny psyq -> classic_app
+deny psx -> classic_app
+deny machine -> classic_app
+deny sim -> classic_app
+deny game -> classic_app
+deny frontend -> classic_app
+deny engine -> classic_app

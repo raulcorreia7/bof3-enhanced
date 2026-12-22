@@ -79,17 +79,19 @@ set(_engine_host_test_sources
     features/feedback_test.cpp
     features/flight_recorder_test.cpp
 )
-bof3_add_test(
-    engine_host_test
-    SOURCES ${_engine_host_test_sources}
-    LIBS bof3_engine bof3_game_save
-    DOCTEST
-)
-if(TARGET modding)
-    bof3_add_test(mod_script_test features/mods/script_test.cpp LIBS bof3_engine modding DOCTEST)
-    target_sources(engine_host_test PRIVATE features/mods/vm_test.cpp)
-    target_link_libraries(engine_host_test PRIVATE modding)
-    target_compile_definitions(engine_host_test PRIVATE MODDING_ENABLED=1)
+if(TARGET bof3_engine)
+    bof3_add_test(
+        engine_host_test
+        SOURCES ${_engine_host_test_sources}
+        LIBS bof3_engine bof3_game_save
+        DOCTEST
+    )
+    if(TARGET modding)
+        bof3_add_test(mod_script_test features/mods/script_test.cpp LIBS bof3_engine modding DOCTEST)
+        target_sources(engine_host_test PRIVATE features/mods/vm_test.cpp)
+        target_link_libraries(engine_host_test PRIVATE modding)
+        target_compile_definitions(engine_host_test PRIVATE MODDING_ENABLED=1)
+    endif()
 endif()
 
 set(_psx_test_sources
@@ -140,11 +142,8 @@ endif()
 add_test(NAME psyq_compat_cpp_test COMMAND psyq_compat_cpp_test)
 set_tests_properties(psyq_compat_cpp_test PROPERTIES LABELS small)
 
-if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
-    set(_psx_provider_libs bof3_psx bof3_psx_backend)
-    if(ENHANCED_HAS_SDL)
-        list(APPEND _psx_provider_libs bof3_frontend)
-    endif()
+if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
+    set(_psx_provider_libs bof3_psx bof3_psx_backend bof3_frontend)
     if(
         CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
         OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
@@ -154,6 +153,16 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
         set(_engine_psx_link "$<LINK_GROUP:RESCAN,${_psx_provider_group}>")
     else()
         set(_engine_psx_link ${_psx_provider_libs})
+    endif()
+elseif(ENHANCED_BUILD_GAME)
+    if(
+        CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
+        OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
+            AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
+    )
+        set(_engine_psx_link "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
+    else()
+        set(_engine_psx_link bof3_psx bof3_psx_backend)
     endif()
 endif()
 
@@ -168,7 +177,7 @@ if(BOF3_PK4 AND BOF3_ENHANCED AND ENHANCED_HAS_SDL)
 endif()
 
 # SDL-backed unit & conformance tests
-if(ENHANCED_HAS_SDL)
+if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
     bof3_add_test(game_test game/game_test.cpp LIBS bof3_game bof3_game_ui_skin)
     if(TARGET bof3_symbol_db)
         add_library(symbol_db_test_fixture OBJECT game/symbol_db_test.c)
@@ -383,28 +392,30 @@ if(ENHANCED_BUILD_GAME)
         )
         target_include_directories(master_lesson_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 
-        add_library(always_sort_fixture OBJECT game/always_sort_fixture.c)
-        target_include_directories(
-            always_sort_fixture SYSTEM PRIVATE "${_bof3_decomp_resolved}/include" "${_bof3_decomp_resolved}/src"
-        )
-        target_compile_options(
-            always_sort_fixture PRIVATE "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>"
-        )
-        target_link_libraries(always_sort_fixture PRIVATE bof3_psyq_compat $<COMPILE_ONLY:native_slots>)
-        bof3_add_test(
-            always_sort_test
-            game/always_sort_test.cpp
-            LIBS
-                always_sort_fixture
-                bof3_gameplay
-                bof3_game
-                bof3_code
-                bof3_engine
-                bof3_machine
-                ${_engine_psx_link}
-                SDL3::SDL3
-        )
-        target_include_directories(always_sort_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+        if(TARGET bof3_engine)
+            add_library(always_sort_fixture OBJECT game/always_sort_fixture.c)
+            target_include_directories(
+                always_sort_fixture SYSTEM PRIVATE "${_bof3_decomp_resolved}/include" "${_bof3_decomp_resolved}/src"
+            )
+            target_compile_options(
+                always_sort_fixture PRIVATE "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>"
+            )
+            target_link_libraries(always_sort_fixture PRIVATE bof3_psyq_compat $<COMPILE_ONLY:native_slots>)
+            bof3_add_test(
+                always_sort_test
+                game/always_sort_test.cpp
+                LIBS
+                    always_sort_fixture
+                    bof3_gameplay
+                    bof3_game
+                    bof3_code
+                    bof3_engine
+                    bof3_machine
+                    ${_engine_psx_link}
+                    SDL3::SDL3
+            )
+            target_include_directories(always_sort_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+        endif()
     endif()
 endif()
 
