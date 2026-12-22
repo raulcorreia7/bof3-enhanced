@@ -905,7 +905,10 @@ void AppendExperimentalGroup(ui::PageBuilder& builder, ui::MenuContext& context,
     const std::string key = "display.atmosphere:section:" + std::string(group.name);
     const bool open =
         context.expander_open ? context.expander_open(key, default_open) : default_open;
-    builder.Expander(std::string(group.name), key, default_open);
+    const std::size_t count = group.specs.size();
+    std::string count_label = std::format("{} {}", count, count == 1U ? "setting" : "settings");
+    builder.Expander(std::string(group.name), key, default_open, {},
+                     [label = std::move(count_label)] { return label; });
     if (!open)
     {
         return;
@@ -1337,6 +1340,43 @@ void BuildDiagnosticsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.ModifiedFilter();
 }
 
+void AppendDevRoomWorldAction(ui::PageBuilder& builder, OverlayState& ov,
+                              const runtime::DevRoom* svc, bool in_world_room)
+{
+    if (in_world_room)
+    {
+        ui::Row leave_room = ui::Action(
+            "Leave Dev Room",
+            [&ov, svc]
+            {
+                if (svc->exit_world_room != nullptr && svc->exit_world_room())
+                {
+                    CloseAllMenus(ov);
+                }
+            },
+            {}, {}, "Return to the saved area and position outside the Dev Room hall.");
+        leave_room.id = "action:dev_room_exit";
+        builder.Add(std::move(leave_room));
+        return;
+    }
+    ui::Row enter_room = ui::Action(
+        "Enter Dev Room",
+        [&ov, svc]
+        {
+            if (svc != nullptr && svc->enter_world_room != nullptr && svc->enter_world_room())
+            {
+                CloseAllMenus(ov);
+                return;
+            }
+            OpenDevRoom(ov);
+        },
+        {}, {},
+        "Warp directly into the physical Dev Room hall (opens the workbench if outside the "
+        "field).");
+    enter_room.id = "action:dev_room";
+    builder.Add(std::move(enter_room));
+}
+
 void AppendDevRoomActions(ui::PageBuilder& builder, OverlayState& ov)
 {
     if (AssistsLocked(ov))
@@ -1352,40 +1392,7 @@ void AppendDevRoomActions(ui::PageBuilder& builder, OverlayState& ov)
     runtime::DevRoomDiagnostics diag{};
     const bool in_world_room = svc != nullptr && svc->diagnostics != nullptr &&
                                svc->diagnostics(diag) && diag.in_world_room;
-    if (in_world_room)
-    {
-        ui::Row leave_room = ui::Action(
-            "Leave Dev Room",
-            [&ov, svc]
-            {
-                if (svc->exit_world_room != nullptr && svc->exit_world_room())
-                {
-                    CloseAllMenus(ov);
-                }
-            },
-            {}, {}, "Return to the saved area and position outside the Dev Room hall.");
-        leave_room.id = "action:dev_room_exit";
-        builder.Add(std::move(leave_room));
-    }
-    else
-    {
-        ui::Row enter_room = ui::Action(
-            "Enter Dev Room",
-            [&ov, svc]
-            {
-                if (svc != nullptr && svc->enter_world_room != nullptr && svc->enter_world_room())
-                {
-                    CloseAllMenus(ov);
-                    return;
-                }
-                OpenDevRoom(ov);
-            },
-            {}, {},
-            "Warp directly into the physical Dev Room hall (opens the workbench if outside the "
-            "field).");
-        enter_room.id = "action:dev_room";
-        builder.Add(std::move(enter_room));
-    }
+    AppendDevRoomWorldAction(builder, ov, svc, in_world_room);
     ui::Row workbench = ui::Action(
         "Open Dev Room Workbench", [&ov] { OpenDevRoom(ov); }, {}, {},
         "Inspect areas, battles, bosses, items, abilities, party, flags, and live state.");
@@ -1895,8 +1902,34 @@ void RegisterSystemContentPages(ui::PageRegistry& registry)
     RegisterSystemLanguagePages(registry);
 }
 
+void RegisterDevRoomAndSearchPages(ui::PageRegistry& registry)
+{
+    registry.AddPage(ui::PageSpec{
+        .id = "system.developer",
+        .tab_id = "system",
+        .parent_id = "system",
+        .title = "Developer",
+        .help = "Debug rendering, audio output and developer tools.",
+        .layout = ui::PageLayoutKind::List,
+        .order = kMenuOrderFourth,
+        .visible = [](const ui::MenuContext& context) { return context.conditions.developer; },
+        .build = BuildDeveloperPage,
+    });
+    registry.AddPage(ui::PageSpec{
+        .id = std::string(kSearchPageID),
+        .label_key = "search.title",
+        .title = "Search Settings",
+        .help_key = "search.help",
+        .help = "Search settings by name, description, synonym or configuration key.",
+        .layout = ui::PageLayoutKind::Search,
+        .order = kMenuOrderSearch,
+        .build = BuildSearchPage,
+    });
+}
+
 void RegisterSystemToolPages(ui::PageRegistry& registry)
 {
+    constexpr int kAchievementsOrderOffset = 5;
     registry.AddPage(ui::PageSpec{
         .id = "system.achievements",
         .tab_id = "system",
@@ -1904,7 +1937,7 @@ void RegisterSystemToolPages(ui::PageRegistry& registry)
         .title = "RetroAchievements",
         .help = "Configure RetroAchievements account status, Hardcore integrity, and toasts.",
         .layout = ui::PageLayoutKind::List,
-        .order = kMenuOrderThird - 5,
+        .order = kMenuOrderThird - kAchievementsOrderOffset,
         .visible = [](const ui::MenuContext& context) { return !context.conditions.vanilla; },
         .build = BuildAchievementsPage,
     });
@@ -1928,27 +1961,7 @@ void RegisterSystemToolPages(ui::PageRegistry& registry)
         .order = kMenuOrderDiagnostics,
         .build = BuildDiagnosticsPage,
     });
-    registry.AddPage(ui::PageSpec{
-        .id = "system.developer",
-        .tab_id = "system",
-        .parent_id = "system",
-        .title = "Developer",
-        .help = "Debug rendering, audio output and developer tools.",
-        .layout = ui::PageLayoutKind::List,
-        .order = kMenuOrderFourth,
-        .visible = [](const ui::MenuContext& context) { return context.conditions.developer; },
-        .build = BuildDeveloperPage,
-    });
-    registry.AddPage(ui::PageSpec{
-        .id = std::string(kSearchPageID),
-        .label_key = "search.title",
-        .title = "Search Settings",
-        .help_key = "search.help",
-        .help = "Search settings by name, description, synonym or configuration key.",
-        .layout = ui::PageLayoutKind::Search,
-        .order = kMenuOrderSearch,
-        .build = BuildSearchPage,
-    });
+    RegisterDevRoomAndSearchPages(registry);
 }
 
 void RegisterSystemPages(ui::PageRegistry& registry)
@@ -2066,6 +2079,10 @@ void NavigateMenuPage(OverlayState& ov, std::string_view page_id, std::string_vi
         return;
     }
     ui::MenuState& menu = ov.menu;
+    if (menu.CurrentPageID() != page_id)
+    {
+        menu.ClearExpandersForPage(page_id);
+    }
     if (!spec->tab_id.empty() && spec->tab_id != menu.tab_id)
     {
         if (const ui::TabSpec* tab = registry.FindTab(spec->tab_id); tab != nullptr)
