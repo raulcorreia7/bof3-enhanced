@@ -5,15 +5,19 @@
 #include "engine/utf8.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
@@ -23,14 +27,106 @@ namespace engine::ui
 namespace
 {
 constexpr std::size_t kKibibyte = 1024U;
-constexpr std::size_t kMaxFontBytes = 8U * kKibibyte * kKibibyte;
-constexpr std::size_t kMaxTranslationBytes = 1024U;
-constexpr std::size_t kMaxIdentifierBytes = 128U;
+constexpr std::size_t kMaxTranslationBytes = 8192U;
+constexpr std::size_t kMaxIdentifierBytes = 256U;
 constexpr std::size_t kMaxGlyphs = 120000U;
+constexpr std::size_t kMaxTables = 8192U;
+constexpr std::size_t kMaxTableDepth = 8U;
 constexpr std::size_t kMinHexCodepointDigits = 4U;
 constexpr std::size_t kMaxHexCodepointDigits = 6U;
 constexpr int kHexRadix = 16;
 constexpr int kBitsPerHexDigit = 4;
+
+constexpr std::uint64_t kFnvOffset = 14695981039346656037ULL;
+constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
+
+void HashBytes(std::uint64_t& hash, std::string_view bytes) noexcept
+{
+    for (const char ch : bytes)
+    {
+        hash ^= static_cast<std::uint8_t>(ch);
+        hash *= kFnvPrime;
+    }
+}
+
+void HashU64(std::uint64_t& hash, std::uint64_t value) noexcept
+{
+    constexpr unsigned kBitsPerByte = 8U;
+    constexpr std::uint64_t kByteMask = 0xFFULL;
+    for (unsigned shift = 0U; shift < sizeof(std::uint64_t) * kBitsPerByte; shift += kBitsPerByte)
+    {
+        hash ^= (value >> shift) & kByteMask;
+        hash *= kFnvPrime;
+    }
+}
+
+void HashFileStat(std::uint64_t& hash, const std::filesystem::path& path)
+{
+    HashBytes(hash, path.filename().generic_string());
+    std::error_code ec;
+    const auto status = std::filesystem::status(path, ec);
+    if (ec || status.type() == std::filesystem::file_type::not_found ||
+        !std::filesystem::is_regular_file(status))
+    {
+        HashU64(hash, 0U);
+        return;
+    }
+    HashU64(hash, 1U);
+    HashU64(hash, static_cast<std::uint64_t>(std::filesystem::file_size(path, ec)));
+    const auto mtime = std::filesystem::last_write_time(path, ec);
+    HashU64(hash, static_cast<std::uint64_t>(mtime.time_since_epoch().count()));
+}
+
+std::vector<std::filesystem::path> SortedTomlFiles(const std::filesystem::path& directory,
+                                                   std::error_code& error)
+{
+    std::vector<std::filesystem::path> files;
+    if (directory.empty() || !std::filesystem::exists(directory, error) || error)
+    {
+        return files;
+    }
+    const std::filesystem::directory_iterator end;
+    for (std::filesystem::directory_iterator it(directory, error); !error && it != end;
+         it.increment(error))
+    {
+        const auto& path = it->path();
+        if (path.extension() != ".toml")
+        {
+            continue;
+        }
+        if (files.size() >= kMaxTables ||
+            !std::filesystem::is_regular_file(it->symlink_status(error)) || error)
+        {
+            files.clear();
+            return files;
+        }
+        files.push_back(path);
+    }
+    std::ranges::sort(files);
+    return files;
+}
+
+std::uint64_t ComputeTableDirFingerprint(const std::filesystem::path& directory)
+{
+    std::uint64_t hash = kFnvOffset;
+    std::error_code ec;
+    const auto files = SortedTomlFiles(directory, ec);
+    HashU64(hash, static_cast<std::uint64_t>(files.size()));
+    for (const auto& path : files)
+    {
+        HashFileStat(hash, path);
+    }
+    return hash;
+}
+
+std::uint64_t ComputeLocalDirFingerprint(const std::filesystem::path& directory)
+{
+    std::uint64_t hash = kFnvOffset;
+    HashFileStat(hash, directory / "localization.toml");
+    HashFileStat(hash, directory / "localization.hex");
+    HashU64(hash, ComputeTableDirFingerprint(directory / "localization"));
+    return hash;
+}
 
 bool IsScalar(std::uint32_t cp) noexcept
 {
@@ -145,11 +241,97 @@ std::optional<std::string> ReadBoundedFile(const std::filesystem::path& path, st
     data.resize(bytes);
     return data;
 }
+
+std::string JoinTableKey(std::string_view prefix, std::string_view key)
+{
+    if (prefix.empty())
+    {
+        return std::string(key);
+    }
+    std::string full_key;
+    full_key.reserve(prefix.size() + 1U + key.size());
+    full_key.append(prefix);
+    full_key.push_back('.');
+    full_key.append(key);
+    return full_key;
+}
+
+bool FlattenTable(const toml::table& table, std::string_view prefix, std::size_t depth,
+                  Localization::Catalog& out);
+
+bool InsertTableEntry(std::string full_key, const toml::node& value, std::size_t depth,
+                      Localization::Catalog& out)
+{
+    if (const auto* nested = value.as_table())
+    {
+        return FlattenTable(*nested, full_key, depth + 1U, out);
+    }
+    const auto* translated = value.as_string();
+    if (translated == nullptr || !Localization::ValidEntry(full_key, translated->get()))
+    {
+        return false;
+    }
+    return out.try_emplace(std::move(full_key), translated->get()).second;
+}
+
+bool FlattenTable(const toml::table& table, std::string_view prefix, std::size_t depth,
+                  Localization::Catalog& out)
+{
+    if (depth > kMaxTableDepth)
+    {
+        return false;
+    }
+    for (const auto& [key, value] : table)
+    {
+        if (!InsertTableEntry(JoinTableKey(prefix, key.str()), value, depth, out))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool HasValidSchemaVersion(const toml::table& parsed) noexcept
+{
+    return parsed["version"].value_exact<std::int64_t>() == Localization::kVersion ||
+           parsed["schema"].value_exact<std::int64_t>() == Localization::kVersion ||
+           parsed["schema_version"].value_exact<std::int64_t>() == Localization::kVersion;
+}
+
+bool ParseCatalogRoot(const toml::table& parsed, Localization::Catalog& out)
+{
+    constexpr std::array<std::string_view, 3> kDomainRoots{"game", "master", "area"};
+    bool found_any_table = false;
+    if (const auto* strings = parsed["strings"].as_table())
+    {
+        found_any_table = true;
+        if (!FlattenTable(*strings, {}, 0U, out))
+        {
+            return false;
+        }
+    }
+    for (const std::string_view root : kDomainRoots)
+    {
+        const auto* node = parsed.get(root);
+        if (node == nullptr)
+        {
+            continue;
+        }
+        const auto* subtable = node->as_table();
+        if (subtable == nullptr || !FlattenTable(*subtable, root, 0U, out))
+        {
+            return false;
+        }
+        found_any_table = true;
+    }
+    return found_any_table;
+}
+
 } // namespace
 
 bool BitmapFont::LoadHex(std::string_view data)
 {
-    if (data.size() > kMaxFontBytes)
+    if (data.size() > Localization::kMaxFontBytes)
     {
         return false;
     }
@@ -192,88 +374,69 @@ bool Localization::LoadCatalog(std::string_view data)
         return false;
     }
     const auto parsed = toml::parse(data);
-    if (!parsed)
+    if (!parsed || !HasValidSchemaVersion(parsed))
     {
         return false;
     }
-    const bool ok_version = parsed["version"].value_exact<std::int64_t>() == kVersion ||
-                            parsed["schema"].value_exact<std::int64_t>() == kVersion ||
-                            parsed["schema_version"].value_exact<std::int64_t>() == kVersion;
-    if (!ok_version)
+    Catalog strings;
+    if (!ParseCatalogRoot(parsed, strings))
     {
         return false;
-    }
-    const auto* entries = parsed["strings"].as_table();
-    if (entries == nullptr)
-    {
-        return false;
-    }
-    decltype(m_strings) strings;
-    for (const auto& [key, value] : *entries)
-    {
-        const auto* translated = value.as_string();
-        if (translated == nullptr || !ValidEntry(key.str(), translated->get()))
-        {
-            return false;
-        }
-        strings.emplace(key.str(), translated->get());
     }
     m_strings = std::move(strings);
     return true;
 }
 
-void Localization::LoadFromDirectory(const std::filesystem::path& directory)
+bool Localization::MergeCatalog(std::string_view data, std::size_t& remaining,
+                                bool require_empty_overlap)
 {
-    m_strings.clear();
-    m_font = {};
-    const auto catalog_path = directory / "localization.toml";
-    if (const auto catalog = ReadBoundedFile(catalog_path, kMaxCatalogBytes);
-        catalog && !LoadCatalog(*catalog))
-    {
-        core::Log::Warn("localization", "Invalid catalog {}", catalog_path.string());
-    }
-    const auto font_path = directory / "localization.hex";
-    if (const auto font = ReadBoundedFile(font_path, kMaxFontBytes); font && !m_font.LoadHex(*font))
-    {
-        core::Log::Warn("localization", "Invalid bitmap font {}", font_path.string());
-    }
-}
-
-bool Localization::ValidateModCatalog(std::string_view data, std::string_view font)
-{
-    Localization candidate;
-    return candidate.LoadCatalog(data) && !candidate.m_strings.empty() &&
-           candidate.m_font.LoadHex(font);
-}
-
-bool LocalizationLayers::ApplyModCatalog(std::string_view data, std::string_view font)
-{
-    Localization candidate;
-    if (!data.empty() && (!candidate.LoadCatalog(data) || candidate.m_strings.empty()))
+    if (data.size() > remaining || data.size() > kMaxCatalogBytes)
     {
         return false;
     }
-    if ((!font.empty() && data.empty()) || !candidate.m_font.LoadHex(font))
+    Localization table;
+    if (!table.LoadCatalog(data))
     {
         return false;
     }
-    m_mod_strings = std::move(candidate.m_strings);
-    m_mod_font = std::move(candidate.m_font);
-    ++m_revision;
+    remaining -= data.size();
+    for (auto& [key, value] : table.m_strings)
+    {
+        auto [it, inserted] = m_strings.try_emplace(key, std::move(value));
+        if (!inserted)
+        {
+            if (require_empty_overlap)
+            {
+                return false;
+            }
+            it->second = std::move(value);
+        }
+    }
     return true;
 }
 
-bool Localization::MergeTableFile(const std::filesystem::path& path, std::size_t& remaining)
+bool Localization::MergeExtraTables(std::span<const std::string> extra_tables,
+                                    std::size_t& remaining)
+{
+    for (const std::string& table_text : extra_tables)
+    {
+        if (!MergeCatalog(table_text, remaining, true))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Localization::MergeTableFile(const std::filesystem::path& path, std::size_t& remaining,
+                                  bool allow_override)
 {
     const auto data = ReadBoundedFile(path, std::min(remaining, kMaxCatalogBytes));
-    Localization table;
-    if (!data || !table.LoadCatalog(*data))
+    if (!data)
     {
         return false;
     }
-    remaining -= data->size();
-    m_strings.merge(table.m_strings);
-    return table.m_strings.empty();
+    return MergeCatalog(*data, remaining, !allow_override);
 }
 
 bool Localization::LoadTables(const std::filesystem::path& directory)
@@ -283,40 +446,147 @@ bool Localization::LoadTables(const std::filesystem::path& directory)
         return true;
     }
     std::error_code error;
-    if (!std::filesystem::exists(directory, error))
+    const auto files = SortedTomlFiles(directory, error);
+    if (error)
     {
-        return !error;
+        return false;
     }
-    constexpr std::size_t kMaxTables = 1024;
-    constexpr std::size_t kMaxTotal = 32U * kKibibyte * kKibibyte;
-    std::size_t remaining = kMaxTotal;
-    std::size_t count = 0;
-    const std::filesystem::directory_iterator end;
-    for (std::filesystem::directory_iterator it(directory, error); !error && it != end;
-         it.increment(error))
+    std::size_t remaining = kMaxTotalTableBytes;
+    for (const auto& path : files)
     {
-        const auto& path = it->path();
-        if (path.extension() != ".toml")
-        {
-            continue;
-        }
-        if (++count > kMaxTables || !std::filesystem::is_regular_file(it->symlink_status(error)))
-        {
-            return false;
-        }
-        if (!MergeTableFile(path, remaining))
+        if (!MergeTableFile(path, remaining, false))
         {
             return false;
         }
     }
-    return !error;
+    return true;
+}
+
+void Localization::LoadFromDirectory(const std::filesystem::path& directory)
+{
+    m_watch_directory = directory;
+    m_dir_fingerprint = ComputeLocalDirFingerprint(directory);
+    Localization candidate;
+    const auto catalog_path = directory / "localization.toml";
+    if (const auto catalog = ReadBoundedFile(catalog_path, kMaxCatalogBytes);
+        catalog && !candidate.LoadCatalog(*catalog))
+    {
+        core::Log::Warn("localization", "Invalid catalog {}", catalog_path.string());
+    }
+    std::error_code ec;
+    const auto table_files = SortedTomlFiles(directory / "localization", ec);
+    std::size_t remaining = kMaxTotalTableBytes;
+    for (const auto& path : table_files)
+    {
+        if (!candidate.MergeTableFile(path, remaining, true))
+        {
+            core::Log::Warn("localization", "Invalid table {}", path.string());
+        }
+    }
+    const auto font_path = directory / "localization.hex";
+    if (const auto font = ReadBoundedFile(font_path, kMaxFontBytes);
+        font && !candidate.m_font.LoadHex(*font))
+    {
+        core::Log::Warn("localization", "Invalid bitmap font {}", font_path.string());
+    }
+    m_strings = std::move(candidate.m_strings);
+    m_font = std::move(candidate.m_font);
+    m_layers->BumpRevision();
+}
+
+bool Localization::PollDirectoryReload()
+{
+    if (m_watch_directory.empty())
+    {
+        return false;
+    }
+    const std::uint64_t next_fp = ComputeLocalDirFingerprint(m_watch_directory);
+    if (next_fp == m_dir_fingerprint)
+    {
+        return false;
+    }
+    m_dir_fingerprint = next_fp;
+    Localization candidate;
+    const auto catalog_path = m_watch_directory / "localization.toml";
+    if (const auto catalog = ReadBoundedFile(catalog_path, kMaxCatalogBytes);
+        catalog && !candidate.LoadCatalog(*catalog))
+    {
+        core::Log::Warn("localization", "Keeping active catalog; invalid reload of {}",
+                        catalog_path.string());
+        return false;
+    }
+    std::error_code ec;
+    const auto table_files = SortedTomlFiles(m_watch_directory / "localization", ec);
+    if (ec)
+    {
+        return false;
+    }
+    std::size_t remaining = kMaxTotalTableBytes;
+    for (const auto& path : table_files)
+    {
+        if (!candidate.MergeTableFile(path, remaining, true))
+        {
+            core::Log::Warn("localization", "Keeping active catalog; invalid reload of {}",
+                            path.string());
+            return false;
+        }
+    }
+    const auto font_path = m_watch_directory / "localization.hex";
+    if (const auto font = ReadBoundedFile(font_path, kMaxFontBytes);
+        font && !candidate.m_font.LoadHex(*font))
+    {
+        core::Log::Warn("localization", "Keeping active bitmap font; invalid reload of {}",
+                        font_path.string());
+        return false;
+    }
+    m_strings = std::move(candidate.m_strings);
+    m_font = std::move(candidate.m_font);
+    m_layers->BumpRevision();
+    core::Log::Info("localization", "Reloaded local translations from {}",
+                    m_watch_directory.string());
+    return true;
+}
+
+bool Localization::ValidateModCatalog(std::string_view data, std::string_view font,
+                                      std::span<const std::string> extra_tables)
+{
+    Localization candidate;
+    std::size_t remaining = kMaxTotalTableBytes;
+    const bool base_ok = data.empty() || candidate.LoadCatalog(data);
+    return base_ok && candidate.MergeExtraTables(extra_tables, remaining) &&
+           !candidate.m_strings.empty() && candidate.m_font.LoadHex(font);
+}
+
+bool LocalizationLayers::ApplyModCatalog(std::string_view data, std::string_view font,
+                                         std::span<const std::string> extra_tables)
+{
+    Localization candidate;
+    std::size_t remaining = Localization::kMaxTotalTableBytes;
+    const bool has_catalog = !data.empty() || !extra_tables.empty();
+    if (has_catalog &&
+        ((!data.empty() && !candidate.LoadCatalog(data)) ||
+         !candidate.MergeExtraTables(extra_tables, remaining) || candidate.m_strings.empty()))
+    {
+        return false;
+    }
+    if ((!font.empty() && !has_catalog) || !candidate.m_font.LoadHex(font))
+    {
+        return false;
+    }
+    m_mod_strings = std::move(candidate.m_strings);
+    m_mod_font = std::move(candidate.m_font);
+    ++m_revision;
+    return true;
 }
 
 bool LocalizationLayers::ApplyLanguage(std::string_view data, std::string_view font,
-                                       const std::filesystem::path& directory)
+                                       const std::filesystem::path& directory,
+                                       std::span<const std::string> extra_tables)
 {
     Localization candidate;
-    if ((!data.empty() && !candidate.LoadCatalog(data)) || !candidate.m_font.LoadHex(font))
+    std::size_t remaining = Localization::kMaxTotalTableBytes;
+    if ((!data.empty() && !candidate.LoadCatalog(data)) ||
+        !candidate.MergeExtraTables(extra_tables, remaining) || !candidate.m_font.LoadHex(font))
     {
         return false;
     }
@@ -328,7 +598,40 @@ bool LocalizationLayers::ApplyLanguage(std::string_view data, std::string_view f
     }
     m_language_strings = std::move(candidate.m_strings);
     m_language_font = std::move(candidate.m_font);
+    m_language_base_data.assign(data);
+    m_language_base_tables.assign(extra_tables.begin(), extra_tables.end());
+    m_language_tables_dir = directory;
+    m_language_tables_fingerprint = ComputeTableDirFingerprint(directory);
     ++m_revision;
+    return true;
+}
+
+bool LocalizationLayers::PollLanguageTablesReload()
+{
+    if (m_language_tables_dir.empty())
+    {
+        return false;
+    }
+    const std::uint64_t next_fp = ComputeTableDirFingerprint(m_language_tables_dir);
+    if (next_fp == m_language_tables_fingerprint)
+    {
+        return false;
+    }
+    m_language_tables_fingerprint = next_fp;
+    Localization candidate;
+    std::size_t remaining = Localization::kMaxTotalTableBytes;
+    if ((!m_language_base_data.empty() && !candidate.LoadCatalog(m_language_base_data)) ||
+        !candidate.MergeExtraTables(m_language_base_tables, remaining) ||
+        !candidate.LoadTables(m_language_tables_dir))
+    {
+        core::Log::Warn("localization", "Keeping active language tables; invalid reload in {}",
+                        m_language_tables_dir.string());
+        return false;
+    }
+    m_language_strings = std::move(candidate.m_strings);
+    ++m_revision;
+    core::Log::Info("localization", "Reloaded language tables from {}",
+                    m_language_tables_dir.string());
     return true;
 }
 

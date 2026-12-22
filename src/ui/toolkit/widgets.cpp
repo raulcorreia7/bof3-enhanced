@@ -5,6 +5,7 @@
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/game_font.h"
 #include "ui/toolkit/theme.h"
 
 #include <algorithm>
@@ -145,6 +146,10 @@ void DrawOrnateWindowFrame(const Canvas& c, const Rect& rect, const theme::UIThe
 
 const machine::SkinGlyph* GameTextGlyph(char32_t cp, const theme::UITheme& theme)
 {
+    if (!theme.UsesSkinFont())
+    {
+        return nullptr;
+    }
     const auto code = static_cast<std::size_t>(cp);
     if (code < machine::kSkinAsciiStart ||
         code >= machine::kSkinAsciiStart + machine::kSkinAsciiCount)
@@ -227,6 +232,8 @@ Vec2 LayoutGameText(const Canvas& c, int scale, std::string_view text, const the
         const auto run = text.substr(start, pos - start);
         if (paint != nullptr)
         {
+            const Vec2 shadow_pos{position.x + sf, position.y + sf};
+            c.GameTextFallback(shadow_pos, height, Color(GameTextShadowColor()), run, bold);
             c.GameTextFallback(position, height, paint->color, run, bold);
         }
         x += c.MeasureGameTextFallback(run, height, bold).x;

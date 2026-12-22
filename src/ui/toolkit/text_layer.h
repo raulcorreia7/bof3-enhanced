@@ -19,7 +19,7 @@ public:
     [[nodiscard]] bool Contains(std::string_view prefix) const override;
     [[nodiscard]] std::string_view Lookup(std::string_view key) const override;
     [[nodiscard]] machine::TextCluster MeasureNext(std::string_view text) const override;
-    bool Draw(std::string_view text, int x, int y, int width, int height) override;
+    bool Draw(std::string_view text, int x, int y, int width, int height, int palette = 0) override;
     void Render();
 
 private:
@@ -30,6 +30,7 @@ private:
         int y;
         int width;
         int height;
+        int palette = 0;
     };
 
     OverlayState& m_owner;

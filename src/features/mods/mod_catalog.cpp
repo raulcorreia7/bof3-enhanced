@@ -94,7 +94,7 @@ std::unique_ptr<const PackArchive> OpenArchive(const std::filesystem::path& path
     {
         return nullptr;
     }
-    constexpr PackLimits kLimits{.max_entries = 1024, .max_total_size = kArchiveLimit};
+    constexpr PackLimits kLimits{.max_entries = 8192, .max_total_size = kArchiveLimit};
     return PackArchive::Open(path, kLimits);
 }
 
@@ -141,12 +141,43 @@ bool ReadTheme(const PackArchive& pack, const modding::v1::PackManifest& manifes
     return true;
 }
 
+bool ReadPackExtraTables(const PackArchive& pack, std::string_view prefix,
+                         std::vector<std::string>& out)
+{
+    std::vector<std::string> paths;
+    for (const auto file : pack.Files())
+    {
+        if (file.starts_with(prefix) && file.ends_with(".toml"))
+        {
+            paths.emplace_back(file);
+        }
+    }
+    std::ranges::sort(paths);
+    std::size_t remaining = ui::Localization::kMaxTotalTableBytes;
+    for (const auto& rel : paths)
+    {
+        const auto text =
+            ReadText(pack, rel, std::min(remaining, ui::Localization::kMaxCatalogBytes));
+        if (text.empty())
+        {
+            return false;
+        }
+        remaining -= text.size();
+        out.push_back(text);
+    }
+    return true;
+}
+
 bool ReadLanguage(const PackArchive& pack, const modding::v1::PackManifest& manifest, ModPack& mod)
 {
     mod.localization = ReadText(pack, kLocalizationAsset, ui::Localization::kMaxCatalogBytes);
+    if (!ReadPackExtraTables(pack, "assets/localizations/", mod.localization_tables))
+    {
+        return false;
+    }
     if (!manifest.font)
     {
-        return !mod.localization.empty();
+        return !mod.localization.empty() || !mod.localization_tables.empty();
     }
     constexpr std::string_view kFont = "assets/localization.hex";
     if (*manifest.font != kFont)
@@ -154,7 +185,7 @@ bool ReadLanguage(const PackArchive& pack, const modding::v1::PackManifest& mani
         return false;
     }
     mod.font_hex = ReadText(pack, kFont, ui::Localization::kMaxFontBytes);
-    return !mod.localization.empty() && !mod.font_hex.empty();
+    return (!mod.localization.empty() || !mod.localization_tables.empty()) && !mod.font_hex.empty();
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -438,7 +469,11 @@ bool ReadLanguageEntry(const PackArchive& pack, bool flagged, ModPack& mod)
     const std::string code = mod.id.substr(kPrefix.size());
     mod.localization = ReadText(pack, "assets/localizations/" + code + ".toml",
                                 ui::Localization::kMaxCatalogBytes);
-    if (mod.localization.empty())
+    if (!ReadPackExtraTables(pack, "assets/localizations/" + code + "/", mod.localization_tables))
+    {
+        return false;
+    }
+    if (mod.localization.empty() && mod.localization_tables.empty())
     {
         return false;
     }

@@ -4,6 +4,7 @@
 #include "console/cdrom/disc.h"
 #include "game/emi.h"
 #include "game/hooks.h"
+#include "game/text/text_aliases.h"
 #include "game/text/text_inventory.h"
 #include "game/text/text_runtime.h"
 
@@ -43,7 +44,19 @@ public:
             return;
         }
         const auto path = m_catalog.files[item.file].path;
-        if (!m_output.Contains(TextArchivePrefix(path)))
+        bool has_any = m_output.Contains(TextArchivePrefix(path));
+        if (!has_any)
+        {
+            for (const auto& prefix : ArchiveSemanticPrefixes(path))
+            {
+                if (m_output.Contains(prefix))
+                {
+                    has_any = true;
+                    break;
+                }
+            }
+        }
+        if (!has_any)
         {
             return;
         }
@@ -71,7 +84,7 @@ std::vector<Resident> s_entries;
 
 bool HasText(const machine::TextOutput& output)
 {
-    return output.Contains("slus-00422.");
+    return output.Contains("slus-00422.") || output.Contains("game.");
 }
 
 void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog, machine::TextOutput* output)

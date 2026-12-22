@@ -1,4 +1,5 @@
 #include "console/cdrom/disc.h"
+#include "game/text/text_aliases.h"
 #include "game/text/text_codec.h"
 #include "game/text/text_export.h"
 #include "game/text/text_inventory.h"
@@ -84,8 +85,8 @@ public:
         return {1, 6, false};
     }
 
-    bool Draw(std::string_view /*text*/, int /*x*/, int /*y*/, int /*width*/,
-              int /*height*/) override
+    bool Draw(std::string_view /*text*/, int /*x*/, int /*y*/, int /*width*/, int /*height*/,
+              int /*palette*/ = 0) override
     {
         return false;
     }
@@ -265,5 +266,73 @@ TEST_CASE("text: resource table indexing")
     bytes[4] = 12;
     bytes[12] = 6;
     CHECK_FALSE(game::IndexResources(bytes).has_value());
+}
+
+TEST_CASE("text: semantic aliases and plain fixed names")
+{
+    const auto item_aliases = game::SemanticTableAliases("slus-00422.bin.etc.game.emi.0.items");
+    CHECK(item_aliases.size() == 1U);
+    CHECK(item_aliases[0] == "game.item");
+    const auto dlg_aliases =
+        game::SemanticTableAliases("slus-00422.bin.world00.area001.emi.2.dialogue");
+    CHECK(dlg_aliases.size() == 1U);
+    CHECK(dlg_aliases[0] == "game.dialogue.area001");
+    const auto shared_aliases =
+        game::SemanticTableAliases("slus-00422.bin.etc.game.emi.0.shared.1");
+    CHECK(shared_aliases.size() == 2U);
+    CHECK(shared_aliases[0] == "game.shared.game.1");
+    CHECK(shared_aliases[1] == "game.shared.1");
+
+    const auto prefixes = game::ArchiveSemanticPrefixes("BIN/ETC/GAME.EMI");
+    CHECK(std::ranges::find(prefixes, "game.item.") != prefixes.end());
+    CHECK(std::ranges::find(prefixes, "game.ability.") != prefixes.end());
+
+    // Plain Name translations omit trailing {END} padding.
+    constexpr std::array<std::uint8_t, 5> kNameBytes{'H', 'e', 'r', 'b', 0};
+    const auto plain_runs = game::TranslateRuns(game::TextForm::Name, kNameBytes, "Erva");
+    CHECK(plain_runs.has_value());
+    if (plain_runs.has_value())
+    {
+        CHECK(plain_runs->size() == 2U);
+        CHECK((*plain_runs)[0].text == "Erva");
+    }
+
+    // Dialogue still rejects missing controls.
+    CHECK_FALSE(game::TranslateRuns(game::TextForm::Dialogue, kNameBytes, "Erva").has_value());
+
+    struct SemanticLocale final : machine::TextOutput
+    {
+        [[nodiscard]] bool Contains(std::string_view /*prefix*/) const override { return true; }
+
+        [[nodiscard]] std::string_view Lookup(std::string_view key) const override
+        {
+            return key == "game.item.0" ? "Erva" : std::string_view{};
+        }
+
+        [[nodiscard]] machine::TextCluster MeasureNext(std::string_view /*text*/) const override
+        {
+            return {1, 6, false};
+        }
+
+        bool Draw(std::string_view /*text*/, int /*x*/, int /*y*/, int /*width*/, int /*height*/,
+                  int /*palette*/ = 0) override
+        {
+            return true;
+        }
+    } sem_locale;
+
+    const game::DiscTextTable items_table{
+        "slus-00422.bin.etc.game.emi.0.items", 0, game::TextForm::Name, {{0, 5, 0}}};
+    const auto rep = game::TextReplacement::Prepare(items_table, 0, kNameBytes, sem_locale);
+    CHECK(rep.has_value());
+    if (rep.has_value())
+    {
+        const auto* cell = rep->At(0);
+        CHECK(cell != nullptr);
+        if (cell != nullptr)
+        {
+            CHECK(cell->text == "E");
+        }
+    }
 }
 }
