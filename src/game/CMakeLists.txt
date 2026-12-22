@@ -174,12 +174,13 @@ if(TARGET modding)
 endif()
 if(EXISTS "${_bof3_decomp_resolved}/include/hooks/text.h")
     target_sources(bof3_game PRIVATE text/text_runtime.cpp text/text_service.cpp)
-    target_compile_definitions(bof3_game PUBLIC PORT_TEXT_HOOKS)
     set_source_files_properties(
-        hooks.cpp text/text_runtime.cpp text/text_service.cpp
+        text/text_runtime.cpp text/text_service.cpp
         PROPERTIES
             INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/src;${_bof3_decomp_resolved}/include"
     )
+else()
+    target_sources(bof3_game PRIVATE text/text_service_stub.cpp)
 endif()
 set(_catalog_python "${ENHANCED_DECOMP_PYTHON}")
 if(NOT _catalog_python)
