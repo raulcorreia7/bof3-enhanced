@@ -4,6 +4,7 @@
 
 #include <cstdarg>
 #include <cstdint>
+#include <span>
 
 namespace game
 {
@@ -14,6 +15,9 @@ bool SetModHost(const ModHost* host) noexcept;
 [[nodiscard]] const ModHook* FindModFunc(int id) noexcept;
 [[nodiscard]] const ModHook* FindModFix(int id) noexcept;
 [[nodiscard]] const ModHook* FindModFeature(int id) noexcept;
+[[nodiscard]] bool UnpackModHookArgs(const ModHook& hook, std::va_list args,
+                                     std::span<std::int64_t> out,
+                                     std::uint8_t* out_count = nullptr) noexcept;
 std::int64_t ModHookValue(int id, std::int64_t value, std::va_list context);
 int ModHookEvent(int id, std::va_list context);
 int ModHookFuncCall(int id, std::int32_t* out_ret, std::va_list args);

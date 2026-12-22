@@ -26,6 +26,8 @@ extern "C"
 
     void Port_OnFieldCamera(Bof3FieldCamera pose);
     void Port_ResetFieldCamera(void);
+    int Port_HasRecentFieldCameraFrame(uint32_t frame);
+    void Port_ClearFieldCameraFrame(void);
 
 #ifdef __cplusplus
 }

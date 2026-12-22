@@ -118,18 +118,6 @@ struct OverlayReplacement
     game::HookOverlayFn replacement = nullptr;
 };
 
-struct NamedTableOverride
-{
-    std::string name;
-    void* base = nullptr;
-};
-
-struct NamedCapOverride
-{
-    std::string name;
-    std::int64_t value = 0;
-};
-
 struct GenericHookEntry
 {
     std::uint64_t handle = BOF3_HOOK_INVALID_HANDLE;
@@ -150,11 +138,13 @@ constexpr std::array<std::string_view, 9> kKnownCapNames{
     "ap", "damage", "enemy_level", "exp", "hp", "level", "stack", "stat", "zenny",
 };
 
-[[nodiscard]] int FindKnownTableIndex(std::string_view name) noexcept
+template <std::size_t N>
+[[nodiscard]] int FindKnownNameIndex(const std::array<std::string_view, N>& names,
+                                     std::string_view name) noexcept
 {
-    for (std::size_t i = 0U; i < kKnownTableNames.size(); ++i)
+    for (std::size_t i = 0U; i < N; ++i)
     {
-        if (kKnownTableNames[i] == name)
+        if (names[i] == name)
         {
             return static_cast<int>(i);
         }
@@ -162,16 +152,91 @@ constexpr std::array<std::string_view, 9> kKnownCapNames{
     return -1;
 }
 
-[[nodiscard]] int FindKnownCapIndex(std::string_view name) noexcept
+template <typename Value, std::size_t N> struct NamedOverrideStore
 {
-    for (std::size_t i = 0U; i < kKnownCapNames.size(); ++i)
+    struct CustomEntry
     {
-        if (kKnownCapNames[i] == name)
+        std::string name;
+        Value value{};
+    };
+
+    const std::array<std::string_view, N>* known_names = nullptr;
+    std::array<std::optional<Value>, N> known{};
+    std::vector<CustomEntry> custom;
+
+    explicit NamedOverrideStore(const std::array<std::string_view, N>& names) noexcept
+        : known_names(&names)
+    {
+    }
+
+    void Set(std::string_view name, Value value) noexcept
+    {
+        if (name.empty())
         {
-            return static_cast<int>(i);
+            return;
+        }
+        if (const int idx = FindKnownNameIndex(*known_names, name); idx >= 0)
+        {
+            known[static_cast<std::size_t>(idx)] = value;
+            return;
+        }
+        const auto it = std::ranges::find(custom, name, &CustomEntry::name);
+        if (it != custom.end())
+        {
+            it->value = value;
+        }
+        else
+        {
+            custom.push_back({std::string(name), value});
         }
     }
-    return -1;
+
+    void Clear(std::string_view name) noexcept
+    {
+        if (name.empty())
+        {
+            return;
+        }
+        if (const int idx = FindKnownNameIndex(*known_names, name); idx >= 0)
+        {
+            known[static_cast<std::size_t>(idx)].reset();
+            return;
+        }
+        std::erase_if(custom, [name](const CustomEntry& entry) { return entry.name == name; });
+    }
+
+    void ClearAll() noexcept
+    {
+        known.fill(std::nullopt);
+        custom.clear();
+    }
+
+    [[nodiscard]] std::optional<Value> Find(std::string_view name) const noexcept
+    {
+        if (const int idx = FindKnownNameIndex(*known_names, name); idx >= 0)
+        {
+            return known[static_cast<std::size_t>(idx)];
+        }
+        if (custom.empty())
+        {
+            return std::nullopt;
+        }
+        const auto it = std::ranges::find(custom, name, &CustomEntry::name);
+        return it != custom.end() ? std::optional<Value>(it->value) : std::nullopt;
+    }
+
+    [[nodiscard]] bool AnyActive() const noexcept
+    {
+        return !custom.empty() ||
+               std::ranges::any_of(known, [](const auto& v) { return v.has_value(); });
+    }
+};
+
+// Decomp tables are declared const/volatile in headers; host callers treat redirected bases as
+// void*.
+[[nodiscard]] void* ToMutableTableBase(const volatile void* ptr) noexcept
+{
+    return const_cast<void*>(ptr);
 }
 
 struct HookRegistry
@@ -186,13 +251,11 @@ struct HookRegistry
     std::array<ValueSlot, kHookSlotCount> values{};
     std::array<EventSlot, kHookSlotCount> events{};
     std::array<game::IListener*, kHookSlotCount> listeners{};
-    std::vector<NamedTableOverride> custom_table_bases;
-    std::vector<NamedCapOverride> custom_caps;
+    NamedOverrideStore<void*, kKnownTableNames.size()> table_bases{kKnownTableNames};
+    NamedOverrideStore<std::int64_t, kKnownCapNames.size()> caps{kKnownCapNames};
     std::vector<OverlayReplacement> overlay_replacements;
     std::vector<GenericHookEntry> generic_hooks;
     std::uint64_t next_generic_handle = 1U;
-    std::array<void*, kKnownTableNames.size()> known_table_bases{};
-    std::array<std::optional<std::int64_t>, kKnownCapNames.size()> known_caps{};
     std::array<FuncSlot, static_cast<std::size_t>(game::kMaxHookFuncId)> funcs{};
     std::array<game::HookScriptOpcodeFn, static_cast<std::size_t>(game::kMaxScriptOpcode)>
         script_opcodes{};
@@ -208,17 +271,10 @@ struct HookRegistry
 
     void RefreshTableBaseFlag() noexcept
     {
-        has_table_base_hooks =
-            table_base_fn != nullptr || !custom_table_bases.empty() ||
-            std::ranges::any_of(known_table_bases, [](void* p) { return p != nullptr; });
+        has_table_base_hooks = table_base_fn != nullptr || table_bases.AnyActive();
     }
 
-    void RefreshCapFlag() noexcept
-    {
-        has_cap_hooks =
-            cap_fn != nullptr || !custom_caps.empty() ||
-            std::ranges::any_of(known_caps, [](const auto& v) { return v.has_value(); });
-    }
+    void RefreshCapFlag() noexcept { has_cap_hooks = cap_fn != nullptr || caps.AnyActive(); }
 
     void RefreshOverlayFlag() noexcept
     {
@@ -343,17 +399,36 @@ int TextEvent(int id, std::va_list args)
     }
     return cell->text.empty() || s_text->Draw(*cell, {x, y, glyph, style, palette, layer});
 }
-#endif
 
-#ifdef PORT_TEXT_HOOKS
-bool IsTextValueHook(int id) noexcept
+bool TryDispatchTextValue(int id, std::int64_t fallback, std::va_list args, std::int64_t& out)
 {
-    return id == HOOK_TEXT_ADVANCE || id == HOOK_TEXT_WRAP;
+    if (id != HOOK_TEXT_ADVANCE && id != HOOK_TEXT_WRAP)
+    {
+        return false;
+    }
+    out = TextValue(id, fallback, args);
+    return true;
 }
 
-bool IsTextEventHook(int id) noexcept
+bool TryDispatchTextEvent(int id, std::va_list args, int& out)
 {
-    return id == HOOK_TEXT_GET || id == HOOK_TEXT_DRAW;
+    if (id != HOOK_TEXT_GET && id != HOOK_TEXT_DRAW)
+    {
+        return false;
+    }
+    out = TextEvent(id, args);
+    return true;
+}
+#else
+bool TryDispatchTextValue(int /*id*/, std::int64_t /*fallback*/, std::va_list /*args*/,
+                          std::int64_t& /*out*/) noexcept
+{
+    return false;
+}
+
+bool TryDispatchTextEvent(int /*id*/, std::va_list /*args*/, int& /*out*/) noexcept
+{
+    return false;
 }
 #endif
 
@@ -379,17 +454,7 @@ bool IsTextEventHook(int id) noexcept
 [[nodiscard]] bool UnpackGenericArgs(const ModHook& hook, std::va_list args,
                                      Bof3HookPayload& payload) noexcept
 {
-    const auto count = std::min<std::size_t>(hook.argc, BOF3_HOOK_MAX_ARGS);
-    payload.argc = static_cast<std::uint8_t>(count);
-    for (std::size_t i = 0U; i < count; ++i)
-    {
-        if (hook.arg_types[i] == MOD_ARG_FLAGS)
-        {
-            return false;
-        }
-        payload.args[i] = va_arg(args, int);
-    }
-    return true;
+    return game::UnpackModHookArgs(hook, args, payload.args, &payload.argc);
 }
 
 [[nodiscard]] std::int64_t DispatchGenericValue(int id, std::int64_t value,
@@ -597,33 +662,13 @@ void ClearAllHookFuncs() noexcept
 
 void SetHookTableBase(std::string_view name, void* base) noexcept
 {
-    if (name.empty())
+    if (base == nullptr)
     {
-        return;
-    }
-    if (const int idx = FindKnownTableIndex(name); idx >= 0)
-    {
-        s_hooks.known_table_bases[static_cast<std::size_t>(idx)] = base;
+        s_hooks.table_bases.Clear(name);
     }
     else
     {
-        const auto it =
-            std::ranges::find(s_hooks.custom_table_bases, name, &NamedTableOverride::name);
-        if (base == nullptr)
-        {
-            if (it != s_hooks.custom_table_bases.end())
-            {
-                s_hooks.custom_table_bases.erase(it);
-            }
-        }
-        else if (it != s_hooks.custom_table_bases.end())
-        {
-            it->base = base;
-        }
-        else
-        {
-            s_hooks.custom_table_bases.push_back({std::string(name), base});
-        }
+        s_hooks.table_bases.Set(name, base);
     }
     s_hooks.RefreshTableBaseFlag();
 }
@@ -635,8 +680,7 @@ void ClearHookTableBase(std::string_view name) noexcept
 
 void ClearAllHookTableBases() noexcept
 {
-    s_hooks.known_table_bases.fill(nullptr);
-    s_hooks.custom_table_bases.clear();
+    s_hooks.table_bases.ClearAll();
     s_hooks.table_base_fn = nullptr;
     s_hooks.has_table_base_hooks = false;
 }
@@ -649,51 +693,19 @@ void SetHookTableBaseHandler(HookTableBaseFn fn) noexcept
 
 void SetHookCap(std::string_view name, std::int64_t value) noexcept
 {
-    if (name.empty())
-    {
-        return;
-    }
-    if (const int idx = FindKnownCapIndex(name); idx >= 0)
-    {
-        s_hooks.known_caps[static_cast<std::size_t>(idx)] = value;
-    }
-    else
-    {
-        const auto it = std::ranges::find(s_hooks.custom_caps, name, &NamedCapOverride::name);
-        if (it != s_hooks.custom_caps.end())
-        {
-            it->value = value;
-        }
-        else
-        {
-            s_hooks.custom_caps.push_back({std::string(name), value});
-        }
-    }
+    s_hooks.caps.Set(name, value);
     s_hooks.RefreshCapFlag();
 }
 
 void ClearHookCap(std::string_view name) noexcept
 {
-    if (name.empty())
-    {
-        return;
-    }
-    if (const int idx = FindKnownCapIndex(name); idx >= 0)
-    {
-        s_hooks.known_caps[static_cast<std::size_t>(idx)].reset();
-    }
-    else
-    {
-        std::erase_if(s_hooks.custom_caps,
-                      [name](const NamedCapOverride& entry) { return entry.name == name; });
-    }
+    s_hooks.caps.Clear(name);
     s_hooks.RefreshCapFlag();
 }
 
 void ClearAllHookCaps() noexcept
 {
-    s_hooks.known_caps.fill(std::nullopt);
-    s_hooks.custom_caps.clear();
+    s_hooks.caps.ClearAll();
     s_hooks.cap_fn = nullptr;
     s_hooks.has_cap_hooks = false;
 }
@@ -963,23 +975,20 @@ extern "C"
 
     std::int64_t Port_HookValue(int id, std::int64_t value, ...)
     {
-#ifdef PORT_TEXT_HOOKS
-        if (IsTextValueHook(id))
+        std::va_list context;
+        va_start(context, value);
+        std::int64_t text_result = value;
+        if (TryDispatchTextValue(id, value, context, text_result))
         {
-            std::va_list context;
-            va_start(context, value);
-            const std::int64_t result = TextValue(id, value, context);
             va_end(context);
-            return result;
+            return text_result;
         }
-#endif
         const bool run_generic = !s_hooks.vanilla && s_hooks.has_generic_hooks;
         if (s_hooks.active_value_mask == 0U && !run_generic)
         {
+            va_end(context);
             return value;
         }
-        std::va_list context;
-        va_start(context, value);
         std::int64_t current = value;
         for (const std::size_t slot : kDispatchOrder)
         {
@@ -1007,23 +1016,20 @@ extern "C"
 
     int Port_HookEvent(int id, ...)
     {
-#ifdef PORT_TEXT_HOOKS
-        if (IsTextEventHook(id))
+        std::va_list context;
+        va_start(context, id);
+        int text_result = 0;
+        if (TryDispatchTextEvent(id, context, text_result))
         {
-            std::va_list context;
-            va_start(context, id);
-            const int result = TextEvent(id, context);
             va_end(context);
-            return result;
+            return text_result;
         }
-#endif
         const bool run_generic = !s_hooks.vanilla && s_hooks.has_generic_hooks;
         if (s_hooks.active_event_mask == 0U && !run_generic)
         {
+            va_end(context);
             return 0;
         }
-        std::va_list context;
-        va_start(context, id);
         int combined = 0;
         for (const std::size_t slot : kDispatchOrder)
         {
@@ -1074,28 +1080,15 @@ extern "C"
 
     void* Port_HookTableBase(const char* name, const volatile void* default_base)
     {
-        auto* fallback = const_cast<void*>(default_base);
+        void* fallback = ToMutableTableBase(default_base);
         if (s_hooks.vanilla || !s_hooks.has_table_base_hooks || name == nullptr)
         {
             return fallback;
         }
-        const std::string_view key(name);
-        if (const int idx = FindKnownTableIndex(key); idx >= 0)
+        if (const auto override_ptr = s_hooks.table_bases.Find(name);
+            override_ptr.has_value() && *override_ptr != nullptr)
         {
-            if (void* override_ptr = s_hooks.known_table_bases[static_cast<std::size_t>(idx)];
-                override_ptr != nullptr)
-            {
-                return override_ptr;
-            }
-        }
-        else if (!s_hooks.custom_table_bases.empty())
-        {
-            const auto it =
-                std::ranges::find(s_hooks.custom_table_bases, key, &NamedTableOverride::name);
-            if (it != s_hooks.custom_table_bases.end() && it->base != nullptr)
-            {
-                return it->base;
-            }
+            return *override_ptr;
         }
         if (s_hooks.table_base_fn != nullptr)
         {
@@ -1113,24 +1106,7 @@ extern "C"
         {
             return default_val;
         }
-        std::int64_t current = default_val;
-        const std::string_view key(name);
-        if (const int idx = FindKnownCapIndex(key); idx >= 0)
-        {
-            if (const auto& override_val = s_hooks.known_caps[static_cast<std::size_t>(idx)];
-                override_val.has_value())
-            {
-                current = *override_val;
-            }
-        }
-        else if (!s_hooks.custom_caps.empty())
-        {
-            const auto it = std::ranges::find(s_hooks.custom_caps, key, &NamedCapOverride::name);
-            if (it != s_hooks.custom_caps.end())
-            {
-                current = it->value;
-            }
-        }
+        std::int64_t current = s_hooks.caps.Find(name).value_or(default_val);
         if (s_hooks.cap_fn != nullptr)
         {
             current = s_hooks.cap_fn(name, current);
@@ -1258,12 +1234,12 @@ extern "C"
     static std::uint32_t s_last_field_camera_frame = 0U;
     static bool s_last_field_camera_valid = false;
 
-    int Port_HasRecentFieldCameraFrame(std::uint32_t frame) noexcept
+    int Port_HasRecentFieldCameraFrame(std::uint32_t frame)
     {
         return s_last_field_camera_valid && (frame - s_last_field_camera_frame) <= 1U ? 1 : 0;
     }
 
-    void Port_ClearFieldCameraFrame(void) noexcept
+    void Port_ClearFieldCameraFrame(void)
     {
         s_last_field_camera_valid = false;
     }
