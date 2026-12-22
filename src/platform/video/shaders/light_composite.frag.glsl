@@ -63,9 +63,11 @@ vec3 bounce(vec2 p, bool actor, vec2 maskToSrc, vec2 radMax, vec2 invRadSize)
         vec3 albedo = colorAt(q, maskToSrc);
         vec3 albedoLin = albedo * albedo;
         vec3 incidentLin = lightAtSingle(q, radMax, invRadSize);
-        reflected += incidentLin * albedoLin;
+        // Subtle albedo-tinted GI bounce keeps warm wood and cool crystal fills natural.
+        vec3 tint = mix(vec3(1.0), albedoLin * 1.35, 0.55);
+        reflected += incidentLin * albedoLin * tint;
         if (actor && neighbor > 0.9)
-            reflected += incidentLin * 0.10;
+            reflected += incidentLin * mix(vec3(1.0), albedoLin, 0.35) * 0.12;
     }
     return reflected * 0.04;
 }
@@ -269,11 +271,21 @@ void main()
         }
         if (!hasNormal && normalStrength > 0.001)
         {
-            float lL = luma709(texelFetch(scene, clamp(fragPx + ivec2(-1, 0), srcMin, srcMax), 0).rgb);
-            float lR = luma709(texelFetch(scene, clamp(fragPx + ivec2(1, 0), srcMin, srcMax), 0).rgb);
-            float lU = luma709(texelFetch(scene, clamp(fragPx + ivec2(0, -1), srcMin, srcMax), 0).rgb);
-            float lD = luma709(texelFetch(scene, clamp(fragPx + ivec2(0, 1), srcMin, srcMax), 0).rgb);
-            vec2 grad = vec2(lL - lR, lU - lD) * 2.2;
+            // 3x3 Scharr edge-preserving normal synthesis (automatically superseded when
+            // a mod supplies companion normal/roughness/metallic maps in texMaterial).
+            float tl = luma709(texelFetch(scene, clamp(fragPx + ivec2(-1, -1), srcMin, srcMax), 0).rgb);
+            float tc = luma709(texelFetch(scene, clamp(fragPx + ivec2(0, -1), srcMin, srcMax), 0).rgb);
+            float tr = luma709(texelFetch(scene, clamp(fragPx + ivec2(1, -1), srcMin, srcMax), 0).rgb);
+            float ml = luma709(texelFetch(scene, clamp(fragPx + ivec2(-1, 0), srcMin, srcMax), 0).rgb);
+            float mr = luma709(texelFetch(scene, clamp(fragPx + ivec2(1, 0), srcMin, srcMax), 0).rgb);
+            float bl = luma709(texelFetch(scene, clamp(fragPx + ivec2(-1, 1), srcMin, srcMax), 0).rgb);
+            float bc = luma709(texelFetch(scene, clamp(fragPx + ivec2(0, 1), srcMin, srcMax), 0).rgb);
+            float br = luma709(texelFetch(scene, clamp(fragPx + ivec2(1, 1), srcMin, srcMax), 0).rgb);
+            float gx = (3.0 * tl + 10.0 * ml + 3.0 * bl) - (3.0 * tr + 10.0 * mr + 3.0 * br);
+            float gy = (3.0 * tl + 10.0 * tc + 3.0 * tr) - (3.0 * bl + 10.0 * bc + 3.0 * br);
+            float edgeMag = length(vec2(gx, gy));
+            float edgeAtten = 1.0 / (1.0 + edgeMag * 0.45);
+            vec2 grad = vec2(gx, gy) * (0.28 * edgeAtten);
             surfNormal = normalize(vec3(grad, 1.0));
             hasNormal = true;
         }

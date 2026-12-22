@@ -31,6 +31,18 @@ void Bof3FeedbackMinigameValue(int id, int64_t value, va_list context)
         }
         break;
     }
+    case HOOK_FISHING_BITE_CHANCE:
+        if (value > 0)
+        {
+            Bof3FeedbackEvent ev{};
+            ev.cue = FB_CUE_FISHING_NIBBLE;
+            ev.category = FB_CAT_MINIGAME;
+            ev.intensity = 0.55F;
+            ev.actor_slot = 0U;
+            ev.surface_type = FB_SURFACE_WATER;
+            Bof3FeedbackPushRich(&ev);
+        }
+        break;
     case HOOK_CASINO_PAYOUT:
         if (value > 0)
         {

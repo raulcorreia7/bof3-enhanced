@@ -18,6 +18,33 @@ namespace frontend
 
 inline constexpr std::size_t kMaxDynamicLights = 16U;
 inline constexpr std::size_t kMaxVramLightRules = 16U;
+inline constexpr std::size_t kMaxActiveLightImpulses = 32U;
+
+enum class LightImpulsePreset : std::uint8_t
+{
+    Custom = 0,
+    Fire = 1,
+    Thunder = 2,
+    Frost = 3,
+    Holy = 4,
+    Earth = 5,
+    Dragon = 6,
+    Wind = 7,
+    Heal = 8,
+};
+
+struct RenderImpulseProfile
+{
+    LightImpulsePreset preset = LightImpulsePreset::Custom;
+    std::uint32_t color_rgb = 0xFFFFFFU;
+    float radius = 64.0F;
+    float peak_intensity = 1.0F;
+    float duration_sec = 0.35F;
+    float attack_sec = 0.03F;
+    float decay_power = 2.0F;
+    float flicker_amp = 0.0F;
+    float flicker_hz = 0.0F;
+};
 
 struct RenderSpellRule
 {
@@ -73,6 +100,24 @@ struct RenderDynamicLight
     bool enabled = true;
 };
 
+struct RenderLightImpulse
+{
+    std::uint32_t id = 0U;
+    LightSpace space = LightSpace::Screen;
+    float x = 0.0F;
+    float y = 0.0F;
+    float radius = 64.0F;
+    float peak_intensity = 1.0F;
+    std::uint32_t color_rgb = 0xFFFFFFU;
+    float duration_sec = 0.35F;
+    float attack_sec = 0.03F;
+    float decay_power = 2.0F;
+    float flicker_amp = 0.0F;
+    float flicker_hz = 0.0F;
+    float elapsed_sec = 0.0F;
+    bool active = false;
+};
+
 struct RenderVramLightRule
 {
     std::uint32_t id = 0U;
@@ -118,6 +163,8 @@ struct RenderOverrides
     std::vector<RenderDynamicLight> dynamic_lights;
     std::vector<RenderVramLightRule> vram_light_rules;
     std::array<RenderMaterialProfile, 4> surface_materials{};
+    std::array<RenderImpulseProfile, 9> impulse_profiles{};
+    std::array<bool, 9> has_impulse_override{};
 
     [[nodiscard]] bool HasAnyActive() const noexcept;
     [[nodiscard]] bool HasDynamicLights() const noexcept;
@@ -159,7 +206,31 @@ ResolveRenderMaterialForClass(MaterialSurfaceClass surface_class) noexcept;
 [[nodiscard]] bool HasRenderVramLightRules() noexcept;
 [[nodiscard]] bool HasRenderMaterialOverrides() noexcept;
 [[nodiscard]] std::vector<RenderDynamicLight> GetEffectiveDynamicLights();
+[[nodiscard]] std::size_t FillEffectiveDynamicLights(RenderDynamicLight* out,
+                                                     std::size_t capacity) noexcept;
 [[nodiscard]] std::vector<RenderVramLightRule> GetEffectiveVramLightRules();
+
+void SetRenderImpulsesEnabled(bool enabled) noexcept;
+[[nodiscard]] bool AreRenderImpulsesEnabled() noexcept;
+[[nodiscard]] const RenderImpulseProfile&
+GetDefaultLightImpulseProfile(LightImpulsePreset preset) noexcept;
+[[nodiscard]] std::optional<LightImpulsePreset>
+FindLightImpulsePreset(std::string_view name) noexcept;
+[[nodiscard]] float EvaluateLightImpulseIntensity(const RenderLightImpulse& impulse) noexcept;
+[[nodiscard]] std::uint32_t TriggerRenderLightImpulse(RenderLightImpulse impulse);
+[[nodiscard]] std::uint32_t TriggerRenderLightImpulsePreset(std::string_view preset_name, float x,
+                                                            float y,
+                                                            LightSpace space = LightSpace::Screen,
+                                                            float scale = 1.0F);
+void StepRenderLightImpulses(float dt_sec) noexcept;
+void ClearRenderLightImpulses() noexcept;
+[[nodiscard]] std::size_t ActiveRenderLightImpulseCount() noexcept;
+
+[[nodiscard]] bool IsNonEmissiveSpellName(std::string_view spell_name) noexcept;
+[[nodiscard]] bool ShouldSuppressSpellLight(std::uint16_t module_id,
+                                            bool is_non_emissive_status) noexcept;
+[[nodiscard]] std::optional<RenderAtmosphereOverride>
+GetBuiltinAtmospherePreset(std::string_view preset_name) noexcept;
 
 [[nodiscard]] bool ParseRenderOverridesToml(std::string_view text, RenderOverrides& out);
 

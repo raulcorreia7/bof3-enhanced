@@ -2644,6 +2644,214 @@ struct Vm::Impl
         return 0;
     }
 
+    static int LuaEventsOn(lua_State* state)
+    {
+        auto& self = Self(state);
+        const char* kind = Text(state, kMinArgIdx);
+        luaL_checktype(state, kSecondArgIdx, LUA_TFUNCTION);
+        if (kind == nullptr || kind[0] == '\0')
+        {
+            luaL_error(state, "events.on requires a non-empty event kind");
+        }
+        std::size_t slot_idx = kMaxStructuredListeners;
+        for (std::size_t i = 0U; i < kMaxStructuredListeners; ++i)
+        {
+            if (!self.m_structured_listeners[i].active)
+            {
+                slot_idx = i;
+                break;
+            }
+        }
+        if (slot_idx >= kMaxStructuredListeners)
+        {
+            luaL_error(state, "events.on listener limit reached");
+        }
+        lua_pushvalue(state, kSecondArgIdx);
+        const int ref = lua_ref(state, -1);
+        lua_pop(state, 1);
+        const int handle = self.m_next_event_handle++;
+        if (self.m_next_event_handle <= 0)
+        {
+            self.m_next_event_handle = 1;
+        }
+        auto& slot = self.m_structured_listeners[slot_idx];
+        slot.handle = handle;
+        slot.ref = ref;
+        slot.kind.assign(kind);
+        slot.active = true;
+        ++self.m_structured_listener_count;
+        lua_pushinteger(state, handle);
+        return 1;
+    }
+
+    static int LuaEventsOff(lua_State* state)
+    {
+        auto& self = Self(state);
+        const int handle = Integer(state, kMinArgIdx, 1);
+        for (auto& slot : self.m_structured_listeners)
+        {
+            if (slot.active && slot.handle == handle)
+            {
+                if (slot.ref != LUA_NOREF)
+                {
+                    lua_unref(state, slot.ref);
+                }
+                slot = StructuredListener{};
+                if (self.m_structured_listener_count > 0U)
+                {
+                    --self.m_structured_listener_count;
+                }
+                lua_pushboolean(state, 1);
+                return 1;
+            }
+        }
+        lua_pushboolean(state, 0);
+        return 1;
+    }
+
+    static int LuaHapticsPlay(lua_State* state)
+    {
+        auto& self = Self(state);
+        if (lua_isstring(state, kMinArgIdx) != 0)
+        {
+            const std::string profile = Text(state, kMinArgIdx);
+            const double scale = lua_isnoneornil(state, kSecondArgIdx) != 0
+                                     ? 1.0
+                                     : luaL_checknumber(state, kSecondArgIdx);
+            if (!std::isfinite(scale))
+            {
+                luaL_error(state, "haptics.play scale must be finite");
+            }
+            const auto scale_f = static_cast<float>(std::clamp(scale, 0.0, 2.0));
+            self.Stage(
+                [&self, profile, scale_f]
+                {
+                    if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+                    {
+                        self.m_actions->HapticsPlay(profile, scale_f);
+                    }
+                });
+            return 0;
+        }
+        luaL_checktype(state, kMinArgIdx, LUA_TTABLE);
+        HapticEnvelopeSpec spec{};
+        spec.priority = static_cast<std::uint8_t>(
+            std::clamp(TableOptIntOpt(state, kMinArgIdx, "priority").value_or(4), 1, 255));
+        spec.cooldown_ms = static_cast<std::uint32_t>(
+            std::clamp(TableOptIntOpt(state, kMinArgIdx, "cooldown_ms").value_or(50), 0, 10000));
+        spec.intensity = static_cast<float>(
+            std::clamp(TableOptFloat(state, kMinArgIdx, "intensity").value_or(1.0F), 0.0F, 2.0F));
+        spec.duck_background = TableOptBool(state, kMinArgIdx, "duck_background").value_or(false);
+        lua_getfield(state, kMinArgIdx, "keyframes");
+        if (lua_istable(state, -1) != 0)
+        {
+            const int len = lua_objlen(state, -1);
+            std::size_t out_n = 0U;
+            for (int i = 1; i <= len && out_n < HapticEnvelopeSpec::kMaxKeyframes; ++i)
+            {
+                lua_rawgeti(state, -1, i);
+                if (lua_istable(state, -1) != 0)
+                {
+                    HapticKeyframeSpec kf{};
+                    kf.low = std::clamp(TableOptFloat(state, -1, "low").value_or(0.0F), 0.0F, 1.0F);
+                    kf.high =
+                        std::clamp(TableOptFloat(state, -1, "high").value_or(0.0F), 0.0F, 1.0F);
+                    kf.trigger_left = std::clamp(
+                        TableOptFloat(state, -1, "trigger_left").value_or(0.0F), 0.0F, 1.0F);
+                    kf.trigger_right = std::clamp(
+                        TableOptFloat(state, -1, "trigger_right").value_or(0.0F), 0.0F, 1.0F);
+                    kf.shake_amp = std::clamp(TableOptFloat(state, -1, "shake_amp").value_or(0.0F),
+                                              0.0F, 2.4F);
+                    const int ms =
+                        TableOptIntOpt(state, -1, "ms")
+                            .value_or(TableOptIntOpt(state, -1, "duration_ms").value_or(0));
+                    if (ms > 0)
+                    {
+                        kf.ms = static_cast<std::uint32_t>(std::clamp(ms, 1, 2000));
+                        spec.keyframes[out_n++] = kf;
+                    }
+                }
+                lua_pop(state, 1);
+            }
+            spec.keyframe_count = static_cast<std::uint8_t>(out_n);
+        }
+        lua_pop(state, 1);
+        if (spec.keyframe_count == 0U)
+        {
+            luaL_error(state, "haptics.play envelope requires at least one keyframe");
+        }
+        self.Stage(
+            [&self, spec]
+            {
+                if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+                {
+                    self.m_actions->HapticsPlayEnvelope(spec);
+                }
+            });
+        return 0;
+    }
+
+    static int LuaLightingPulse(lua_State* state)
+    {
+        auto& self = Self(state);
+        luaL_checktype(state, kMinArgIdx, LUA_TTABLE);
+        RenderLightImpulseSpec spec{};
+        lua_getfield(state, kMinArgIdx, "preset");
+        if (lua_isstring(state, -1) != 0)
+        {
+            spec.preset = lua_tostring(state, -1);
+        }
+        lua_pop(state, 1);
+        lua_getfield(state, kMinArgIdx, "space");
+        if (lua_isstring(state, -1) != 0)
+        {
+            const std::string_view sp = lua_tostring(state, -1);
+            if (sp == "world")
+            {
+                spec.space = 1;
+            }
+            else if (sp == "actor")
+            {
+                spec.space = 2;
+            }
+        }
+        else if (lua_isnumber(state, -1) != 0)
+        {
+            spec.space = std::clamp(static_cast<int>(lua_tointeger(state, -1)), 0, 2);
+        }
+        lua_pop(state, 1);
+        spec.x = TableOptFloat(state, kMinArgIdx, "x").value_or(0.0F);
+        spec.y = TableOptFloat(state, kMinArgIdx, "y").value_or(0.0F);
+        spec.radius = TableOptFloat(state, kMinArgIdx, "radius").value_or(64.0F);
+        spec.peak_intensity =
+            TableOptFloat(state, kMinArgIdx, "intensity")
+                .value_or(TableOptFloat(state, kMinArgIdx, "peak_intensity").value_or(1.0F));
+        if (const auto c = TableOptIntOpt(state, kMinArgIdx, "color"))
+        {
+            spec.color_rgb = static_cast<std::uint32_t>(*c) & kRenderRgbMask;
+        }
+        else if (const auto c2 = TableOptIntOpt(state, kMinArgIdx, "color_rgb"))
+        {
+            spec.color_rgb = static_cast<std::uint32_t>(*c2) & kRenderRgbMask;
+        }
+        spec.duration_sec =
+            TableOptFloat(state, kMinArgIdx, "duration")
+                .value_or(TableOptFloat(state, kMinArgIdx, "duration_sec").value_or(0.35F));
+        spec.attack_sec =
+            TableOptFloat(state, kMinArgIdx, "attack")
+                .value_or(TableOptFloat(state, kMinArgIdx, "attack_sec").value_or(0.03F));
+        spec.decay_power =
+            TableOptFloat(state, kMinArgIdx, "decay")
+                .value_or(TableOptFloat(state, kMinArgIdx, "decay_power").value_or(2.0F));
+        spec.flicker_amp = TableOptFloat(state, kMinArgIdx, "flicker_amp").value_or(0.0F);
+        spec.flicker_hz = TableOptFloat(state, kMinArgIdx, "flicker_hz").value_or(0.0F);
+        spec.scale = TableOptFloat(state, kMinArgIdx, "scale").value_or(1.0F);
+        const std::uint32_t id =
+            self.m_actions != nullptr ? self.m_actions->RenderTriggerImpulse(spec) : 0U;
+        lua_pushinteger(state, static_cast<int>(id));
+        return 1;
+    }
+
     static int LuaRenderReloadMaterials(lua_State* state)
     {
         auto& self = Self(state);
@@ -3194,6 +3402,11 @@ struct Vm::Impl
                                      luaL_Reg{"clear_materials", LuaRenderClearMaterials},
                                      luaL_Reg{"reload_materials", LuaRenderReloadMaterials},
                                      luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kEvents{luaL_Reg{"on", LuaEventsOn}, luaL_Reg{"off", LuaEventsOff},
+                                     luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kHaptics{luaL_Reg{"play", LuaHapticsPlay}, luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kLighting{luaL_Reg{"pulse", LuaLightingPulse},
+                                       luaL_Reg{nullptr, nullptr}};
         RegisterGlobalTable(state, "data", kData.data());
         RegisterDataRawAndStage(state);
         RegisterGlobalTable(state, "party", kParty.data());
@@ -3238,6 +3451,9 @@ struct Vm::Impl
         RegisterGlobalTable(state, "host", kHost.data());
         RegisterGlobalTable(state, "console", kConsole.data());
         RegisterGlobalTable(state, "render", kRender.data());
+        RegisterGlobalTable(state, "events", kEvents.data());
+        RegisterGlobalTable(state, "haptics", kHaptics.data());
+        RegisterGlobalTable(state, "lighting", kLighting.data());
         if (HasCapability(kInternalsCapability))
         {
             constexpr std::array kInternals{luaL_Reg{"has", LuaInternalsHas},
@@ -4123,6 +4339,20 @@ struct Vm::Impl
     std::string m_id;
     Limits m_limits;
     IModActions* m_actions = nullptr;
+    static constexpr std::size_t kMaxStructuredListeners = 64U;
+
+    struct StructuredListener
+    {
+        int handle = 0;
+        int ref = LUA_NOREF;
+        std::string kind;
+        bool active = false;
+    };
+
+    std::array<StructuredListener, kMaxStructuredListeners> m_structured_listeners{};
+    std::size_t m_structured_listener_count = 0U;
+    std::size_t m_events_dispatched_this_frame = 0U;
+    int m_next_event_handle = 1;
     std::uint64_t m_rng_state = 1U;
     std::uint64_t m_rng_base_seed = 1U;
     std::map<std::string, Xoshiro256PlusPlus, std::less<>> m_domain_rngs;
@@ -4879,6 +5109,113 @@ void Vm::SetCustomEventCallback(CustomEventCallback callback)
 void Vm::DeliverCustom(std::string_view event, std::string_view payload)
 {
     m_impl->DeliverCustomImpl(event, payload);
+}
+
+void Vm::BeginEventFrame() noexcept
+{
+    m_impl->m_events_dispatched_this_frame = 0U;
+}
+
+std::size_t Vm::StructuredListenerCount() const noexcept
+{
+    return m_impl->m_structured_listener_count;
+}
+
+std::size_t Vm::DispatchStructuredEvent(const StructuredEvent& event)
+{
+    if (m_impl->IsDisabled() || m_impl->m_structured_listener_count == 0U ||
+        m_impl->m_events_dispatched_this_frame >= m_impl->m_limits.max_events_per_frame)
+    {
+        return 0U;
+    }
+    ++m_impl->m_events_dispatched_this_frame;
+    std::size_t invoked = 0U;
+    for (std::size_t i = 0U; i < Impl::kMaxStructuredListeners; ++i)
+    {
+        const auto& slot = m_impl->m_structured_listeners[i];
+        if (!slot.active || slot.ref == LUA_NOREF)
+        {
+            continue;
+        }
+        if (slot.kind != "*" && slot.kind != event.kind)
+        {
+            continue;
+        }
+        lua_State* state = m_impl->m_thread;
+        const int base = lua_gettop(state);
+        m_impl->m_interrupts_left = m_impl->m_limits.interrupts;
+        m_impl->m_mem_failed = false;
+        lua_getref(state, slot.ref);
+        lua_createtable(state, 0, 14);
+        lua_pushlstring(state, event.kind.data(), event.kind.size());
+        lua_setfield(state, -2, "kind");
+        lua_pushinteger(state, static_cast<int>(event.cue));
+        lua_setfield(state, -2, "cue");
+        lua_pushinteger(state, static_cast<int>(event.category));
+        lua_setfield(state, -2, "category");
+        lua_pushinteger(state, static_cast<int>(event.style));
+        lua_setfield(state, -2, "style");
+        lua_pushnumber(state, static_cast<double>(event.intensity));
+        lua_setfield(state, -2, "intensity");
+        lua_pushinteger(state, static_cast<int>(event.spell_id));
+        lua_setfield(state, -2, "spell_id");
+        lua_pushinteger(state, static_cast<int>(event.element_mask));
+        lua_setfield(state, -2, "element_mask");
+        lua_pushinteger(state, static_cast<int>(event.ability_category));
+        lua_setfield(state, -2, "ability_category");
+        lua_pushinteger(state, static_cast<int>(event.power));
+        lua_setfield(state, -2, "power");
+        lua_pushinteger(state, static_cast<int>(event.combo_step));
+        lua_setfield(state, -2, "combo_step");
+        lua_pushinteger(state, static_cast<int>(event.actor_slot));
+        lua_setfield(state, -2, "actor_slot");
+        lua_pushinteger(state, static_cast<int>(event.surface_type));
+        lua_setfield(state, -2, "surface_type");
+        lua_pushboolean(state, event.aoe ? 1 : 0);
+        lua_setfield(state, -2, "aoe");
+        lua_pushboolean(state, event.boss_flag ? 1 : 0);
+        lua_setfield(state, -2, "boss_flag");
+        lua_pushnumber(state, static_cast<double>(event.damage_ratio));
+        lua_setfield(state, -2, "damage_ratio");
+        const std::size_t staged_before = m_impl->m_staged.size();
+        const bool overflow_before = m_impl->m_overflow;
+        const int status = lua_pcall(state, 1, 0, 0);
+        if (status != LUA_OK)
+        {
+            const char* err = lua_tostring(state, -1);
+            if (m_impl->m_actions != nullptr)
+            {
+                m_impl->m_actions->Log(LogSeverity::Error,
+                                       err != nullptr ? err : "events.on listener error");
+            }
+            m_impl->m_staged.resize(staged_before);
+            m_impl->m_overflow = overflow_before;
+            lua_settop(state, base);
+            continue;
+        }
+        if (m_impl->m_overflow)
+        {
+            m_impl->m_staged.resize(staged_before);
+            m_impl->m_overflow = overflow_before;
+        }
+        else if (m_impl->m_staged.size() > staged_before)
+        {
+            // Run and drain only this listener's staged actions.
+            const std::size_t staged_after = m_impl->m_staged.size();
+            for (std::size_t s = staged_before; s < staged_after; ++s)
+            {
+                auto fn = std::move(m_impl->m_staged[s]);
+                if (fn)
+                {
+                    fn();
+                }
+            }
+            m_impl->m_staged.resize(staged_before);
+        }
+        lua_settop(state, base);
+        ++invoked;
+    }
+    return invoked;
 }
 
 bool Vm::Disabled() const

@@ -14,6 +14,8 @@ extern "C"
 {
 #endif
 
+#define FB_EVENT_ABI_VERSION 2U
+
     enum Bof3FeedbackCategory
     {
         FB_CAT_COMBAT = 0,
@@ -98,7 +100,43 @@ extern "C"
         FB_CUE_UI_MASTER_QUIT,
         FB_CUE_UI_SORT,
 
+        /* Rich combat, field, and minigame cues (ABI v2) */
+        FB_CUE_PARRY_BLOCK,
+        FB_CUE_MISS,
+        FB_CUE_SPELL_IMPACT,
+        FB_CUE_DRAGON_REVERT,
+        FB_CUE_SUPER_COMBO_STEP,
+        FB_CUE_FIELD_FOOTSTEP,
+        FB_CUE_FIELD_DASH,
+        FB_CUE_DOOR_WARP,
+        FB_CUE_CAMP_INN,
+        FB_CUE_FISHING_NIBBLE,
+
         FB_CUE_COUNT
+    };
+
+    enum Bof3FeedbackAbilityCategory
+    {
+        FB_ABILITY_CAT_UNKNOWN = 0,
+        FB_ABILITY_CAT_PHYSICAL = 1,
+        FB_ABILITY_CAT_OFFENSIVE = 2,
+        FB_ABILITY_CAT_SUPPORT = 3,
+        FB_ABILITY_CAT_STATUS = 4,
+        FB_ABILITY_CAT_HEAL = 5,
+        FB_ABILITY_CAT_BREATH = 6,
+        FB_ABILITY_CAT_DRAGON = 7
+    };
+
+    enum Bof3FeedbackSurfaceType
+    {
+        FB_SURFACE_UNKNOWN = 0,
+        FB_SURFACE_STONE = 1,
+        FB_SURFACE_GRASS = 2,
+        FB_SURFACE_WOOD = 3,
+        FB_SURFACE_WATER = 4,
+        FB_SURFACE_SAND = 5,
+        FB_SURFACE_METAL = 6,
+        FB_SURFACE_SNOW = 7
     };
 
     enum Bof3FeedbackFlavor
@@ -128,11 +166,23 @@ extern "C"
         uint8_t category;
         uint8_t style;
         float intensity;
+        uint16_t abi_version;
+        uint16_t spell_id;
+        uint16_t element_mask;
+        uint8_t ability_category;
+        uint8_t power;
+        uint8_t combo_step;
+        uint8_t actor_slot;
+        uint8_t surface_type;
+        uint8_t aoe;
+        uint8_t boss_flag;
+        float damage_ratio;
     } Bof3FeedbackEvent;
 
     void Bof3FeedbackSetEnabled(uint32_t mask);
     void Bof3FeedbackPush(uint16_t cue, uint8_t category, float intensity);
     void Bof3FeedbackPushStyled(uint16_t cue, uint8_t category, float intensity, uint8_t style);
+    void Bof3FeedbackPushRich(const Bof3FeedbackEvent* ev);
     int Bof3FeedbackPoll(Bof3FeedbackEvent* out);
     void Bof3FeedbackReset(void);
 
