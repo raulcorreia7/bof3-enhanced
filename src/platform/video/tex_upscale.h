@@ -61,6 +61,10 @@ void RegisterTextureUpscalerImpl(TextureScaleAlgo algo, const ITextureUpscaler* 
 void DecodePsxRegionToRgba(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
                            int bpp, std::uint16_t clut, int u0, int v0, int w, int h,
                            std::span<std::uint32_t> out_rgba) noexcept;
+void DecodePsxRegionToRgbaScalar(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
+                                 int bpp, std::uint16_t clut, int u0, int v0, int w, int h,
+                                 std::span<std::uint32_t> out_rgba) noexcept;
+[[nodiscard]] const char* ActiveTexDecodeSimdName() noexcept;
 
 void UpscaleTextureRgba(std::span<const std::uint32_t> src, int w, int h, int scale,
                         const TexWindowParams& twin, std::span<std::uint32_t> dst,

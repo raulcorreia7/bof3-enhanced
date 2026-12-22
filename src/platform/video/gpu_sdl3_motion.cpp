@@ -393,8 +393,9 @@ bool EvaluateAnchorPoint(const FieldMotion::MotionDelta& d, float alpha,
     {
         return false;
     }
-    out_x = d.to_x + (ix - tx);
-    out_y = d.to_y + (iy - ty);
+    constexpr float kSubpixelQuant = 16.0F;
+    out_x = d.to_x + (std::round((ix - tx) * kSubpixelQuant) / kSubpixelQuant);
+    out_y = d.to_y + (std::round((iy - ty) * kSubpixelQuant) / kSubpixelQuant);
     return true;
 }
 
@@ -732,16 +733,12 @@ void WriteAnchoredDelta(FieldMotion& motion, std::size_t idx, float raw_dx, floa
 }
 
 void ShiftAnchoredMotionVertex(FieldMotion& motion, std::size_t idx, float raw_dx, float raw_dy,
-                               int dx, int dy, bool snap, bool record_frac,
-                               const FieldMotion::Anchor& prev_anchor,
-                               const psx::PrimitiveOwner& cur_owner,
-                               const CameraPairContext& cam) noexcept
+                               int dx, int dy, float shift_x, float shift_y, bool used_world,
+                               bool snap, bool record_frac, const FieldMotion::Anchor& prev_anchor,
+                               const psx::PrimitiveOwner& cur_owner) noexcept
 {
     auto& vertex = motion.vertices[idx];
-    float shift_x = raw_dx;
-    float shift_y = raw_dy;
     const bool has_world = prev_anchor.has_world_pos && cur_owner.has_world_pos;
-    const bool used_world = ComputeWorldAnchorShift(prev_anchor, cur_owner, cam, shift_x, shift_y);
     if (snap)
     {
         const int sdx = used_world ? (static_cast<int>(std::lround(shift_x)) / 2 * 2) : dx;
@@ -803,10 +800,13 @@ void TrackAnchoredVertices(FieldMotion& motion, std::size_t count)
     const int dy = static_cast<int>(std::lround(raw_dy)) / 2 * 2;
     const CameraPairContext cam =
         BuildCameraPair(motion.prev_camera, motion.cur_camera, kMidpointAlpha);
+    float shift_x = raw_dx;
+    float shift_y = raw_dy;
+    const bool used_world = ComputeWorldAnchorShift(*origin, owner, cam, shift_x, shift_y);
     for (std::size_t i = 0; i < count; ++i)
     {
-        ShiftAnchoredMotionVertex(motion, base + i, raw_dx, raw_dy, dx, dy, snap, record_frac,
-                                  *origin, owner, cam);
+        ShiftAnchoredMotionVertex(motion, base + i, raw_dx, raw_dy, dx, dy, shift_x, shift_y,
+                                  used_world, snap, record_frac, *origin, owner);
     }
 }
 

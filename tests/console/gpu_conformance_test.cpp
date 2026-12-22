@@ -97,8 +97,10 @@ int main()
   #include "console/psyq/libgte.h"
   #include "console/psyq/precision.h"
 
+  #include "base/cpu.h"
   #include "base/math.h"
   #include "platform/video/gpu_sdl3_internal.h"
+  #include "platform/video/mpeg1.h"
   #include "platform/video/render_overrides.h"
   #include "platform/video/tex_upscale.h"
   #include "platform/video/video.h"
@@ -7140,6 +7142,179 @@ void TestShaderHotReloadAtomicSwap()
     std::filesystem::remove_all(dir, ec);
 }
 
+void TestRuntimeSimdParity()
+{
+    const core::CpuFeatureSet saved = core::CpuFeatures();
+
+    struct SimdTier
+    {
+        bool supported;
+        core::CpuFeatureSet features;
+        const char* vram_name;
+        const char* yuv_name;
+        const char* tex_name;
+    };
+  #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
+    const std::array<SimdTier, 4> kTiers = {{
+        {true, {}, "scalar", "scalar", "scalar"},
+        {saved.sse2, {.sse2 = true}, "sse2", "scalar", "sse2"},
+        {saved.sse2 && saved.sse4_1, {.sse2 = true, .sse4_1 = true}, "sse2", "sse4.1", "sse4.1"},
+        {saved.sse2 && saved.sse4_1 && saved.avx2,
+         {.sse2 = true, .sse4_1 = true, .avx2 = true},
+         "avx2",
+         "avx2",
+         "avx2"},
+    }};
+  #elif defined(__ARM_NEON)
+    const std::array<SimdTier, 2> kTiers = {{
+        {true, {}, "scalar", "scalar", "scalar"},
+        {saved.neon, {.neon = true}, "neon", "neon", "neon"},
+    }};
+  #else
+    const std::array<SimdTier, 1> kTiers = {{
+        {true, {}, "scalar", "scalar", "scalar"},
+    }};
+  #endif
+
+    // Precompute deterministic test inputs once across every supported ISA tier.
+    std::vector<std::uint16_t> all_words(65536U);
+    for (std::size_t i = 0; i < all_words.size(); ++i)
+    {
+        all_words[i] = static_cast<std::uint16_t>(i);
+    }
+    std::vector<std::uint8_t> rgba_ref(all_words.size() * 4U);
+    frontend::gpu_detail::ConvertRgb5551ToRgbaScalar(all_words.data(), rgba_ref.data(),
+                                                     all_words.size());
+    std::vector<std::uint8_t> back_ref(all_words.size() * 2U);
+    frontend::gpu_detail::ConvertRgbaToRgb5551Le16Scalar(rgba_ref.data(), back_ref.data(),
+                                                         all_words.size());
+
+    std::vector<std::uint8_t> sweep(512U * 4U);
+    for (std::size_t i = 0; i < 512U; ++i)
+    {
+        const auto c = static_cast<std::uint8_t>(i & 0xFFU);
+        sweep[i * 4U] = c;
+        sweep[(i * 4U) + 1U] = static_cast<std::uint8_t>(255U - c);
+        sweep[(i * 4U) + 2U] = static_cast<std::uint8_t>((c * 7U + 3U) & 0xFFU);
+        sweep[(i * 4U) + 3U] = i >= 256U ? 128U : 127U;
+    }
+    std::vector<std::uint8_t> sref(512U * 2U);
+    frontend::gpu_detail::ConvertRgbaToRgb5551Le16Scalar(sweep.data(), sref.data(), 512U);
+
+    std::vector<std::uint16_t> vram(1024U * 512U);
+    std::uint32_t vram_rng = 0xCAFEBABEU;
+    for (std::size_t i = 0; i < vram.size(); ++i)
+    {
+        vram_rng = (vram_rng * 1664525U) + 1013904223U;
+        vram[i] = (i % 13U == 0U) ? 0U : static_cast<std::uint16_t>(vram_rng >> 16U);
+    }
+    const auto clut = static_cast<std::uint16_t>((480U << 6U) | 2U);
+
+    for (const SimdTier& tier : kTiers)
+    {
+        if (!tier.supported)
+        {
+            continue;
+        }
+        core::SetCpuFeatures(tier.features);
+        CHECK(std::strcmp(frontend::gpu_detail::ActiveVramSimdName(), tier.vram_name) == 0);
+        CHECK(std::strcmp(frontend::media::ActiveYuvSimdName(), tier.yuv_name) == 0);
+        CHECK(std::strcmp(frontend::ActiveTexDecodeSimdName(), tier.tex_name) == 0);
+
+        // 1. Exhaustive VRAM RGB5551 <-> RGBA8888 parity (all 65536 words + edges + misaligned).
+        std::vector<std::uint8_t> rgba_simd(all_words.size() * 4U);
+        frontend::gpu_detail::ConvertRgb5551ToRgba(all_words.data(), rgba_simd.data(),
+                                                   all_words.size());
+        CHECK(rgba_simd == rgba_ref);
+
+        std::vector<std::uint8_t> back_simd(all_words.size() * 2U);
+        frontend::gpu_detail::ConvertRgbaToRgb5551Le16(rgba_ref.data(), back_simd.data(),
+                                                       all_words.size());
+        CHECK(back_simd == back_ref);
+
+        std::vector<std::uint8_t> ssimd(512U * 2U);
+        frontend::gpu_detail::ConvertRgbaToRgb5551Le16(sweep.data(), ssimd.data(), 512U);
+        CHECK(ssimd == sref);
+
+        for (std::size_t n : {0U, 1U, 2U, 3U, 7U, 8U, 15U, 16U, 17U, 31U, 32U, 33U, 64U})
+        {
+            std::vector<std::uint8_t> r1(n * 4U + 1U);
+            std::vector<std::uint8_t> s1(n * 4U + 1U);
+            frontend::gpu_detail::ConvertRgb5551ToRgbaScalar(all_words.data() + 1U, r1.data() + 1U,
+                                                             n);
+            frontend::gpu_detail::ConvertRgb5551ToRgba(all_words.data() + 1U, s1.data() + 1U, n);
+            CHECK(s1 == r1);
+            std::vector<std::uint8_t> r2(n * 2U + 1U);
+            std::vector<std::uint8_t> s2(n * 2U + 1U);
+            frontend::gpu_detail::ConvertRgbaToRgb5551Le16Scalar(sweep.data() + 4U, r2.data() + 1U,
+                                                                 n);
+            frontend::gpu_detail::ConvertRgbaToRgb5551Le16(sweep.data() + 4U, s2.data() + 1U, n);
+            CHECK(s2 == r2);
+        }
+
+        // 2. MPEG-1 BT.601 YCbCr 4:2:0 -> RGBA8888 parity across edge widths and extremes.
+        std::uint32_t rng = 0x12345678U;
+        auto next_byte = [&]() -> std::uint8_t
+        {
+            rng = (rng * 1664525U) + 1013904223U;
+            return static_cast<std::uint8_t>(rng >> 24U);
+        };
+        constexpr std::array<std::uint8_t, 6> kExtremes{{0U, 16U, 128U, 235U, 240U, 255U}};
+        for (auto [w, h] :
+             {std::pair{2, 2}, std::pair{6, 4}, std::pair{14, 6}, std::pair{16, 4},
+              std::pair{18, 6}, std::pair{32, 4}, std::pair{34, 6}, std::pair{64, 32}})
+        {
+            const int y_stride = w + 3;
+            const int c_stride = (w / 2) + 2;
+            std::vector<std::uint8_t> y(static_cast<std::size_t>(y_stride * h));
+            std::vector<std::uint8_t> cb(static_cast<std::size_t>(c_stride * (h / 2)));
+            std::vector<std::uint8_t> cr(static_cast<std::size_t>(c_stride * (h / 2)));
+            for (std::size_t i = 0; i < y.size(); ++i)
+            {
+                y[i] = i < 12U ? kExtremes[i % kExtremes.size()] : next_byte();
+            }
+            for (std::size_t i = 0; i < cb.size(); ++i)
+            {
+                cb[i] = i < 6U ? kExtremes[i] : next_byte();
+                cr[i] = i < 6U ? kExtremes[5U - i] : next_byte();
+            }
+            const int dst_stride = (w * 4) + 8;
+            std::vector<std::uint8_t> ref(static_cast<std::size_t>(dst_stride * h), 0xAAU);
+            std::vector<std::uint8_t> simd(static_cast<std::size_t>(dst_stride * h), 0xAAU);
+            frontend::media::ConvertYuv420ToRgbaScalar(y.data(), y_stride, cb.data(), cr.data(),
+                                                       c_stride, w, h, ref.data(), dst_stride);
+            frontend::media::ConvertYuv420ToRgba(y.data(), y_stride, cb.data(), cr.data(), c_stride,
+                                                 w, h, simd.data(), dst_stride);
+            CHECK(simd == ref);
+        }
+
+        // 3. DecodePsxRegionToRgba parity across 4bpp/8bpp/16bpp, alignment, wrapping, and v==0.
+        for (int bpp : {0, 1, 2})
+        {
+            for (int w : {1, 3, 7, 8, 15, 16, 17, 31, 32, 33, 64, 256})
+            {
+                for (int u0 : {0, 1, 2, 3})
+                {
+                    constexpr int kH = 5;
+                    std::vector<std::uint32_t> ref(static_cast<std::size_t>(w * kH), 0xDEADBEEFU);
+                    std::vector<std::uint32_t> simd(static_cast<std::size_t>(w * kH), 0xDEADBEEFU);
+                    frontend::DecodePsxRegionToRgbaScalar(vram, 128, 64, bpp, clut, u0, 10, w, kH,
+                                                          ref);
+                    frontend::DecodePsxRegionToRgba(vram, 128, 64, bpp, clut, u0, 10, w, kH, simd);
+                    CHECK(simd == ref);
+                }
+            }
+            std::vector<std::uint32_t> ref(48U * 4U);
+            std::vector<std::uint32_t> simd(48U * 4U);
+            frontend::DecodePsxRegionToRgbaScalar(vram, 1020, 510, bpp, clut, 0, 0, 48, 4, ref);
+            frontend::DecodePsxRegionToRgba(vram, 1020, 510, bpp, clut, 0, 0, 48, 4, simd);
+            CHECK(simd == ref);
+        }
+    }
+
+    core::SetCpuFeatures(saved);
+}
+
 int RunGpuConformanceTest()
 {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
@@ -7179,6 +7354,7 @@ int RunGpuConformanceTest()
     TestGpuBusyCounters();
     TestRenderOverridesAndCompanionPbr();
     TestBattleOcclusionRevealAndOverdraw();
+    TestRuntimeSimdParity();
     TestShaderHotReloadAtomicSwap();
     TestPresentationPipeline();
     frontend::ShutdownPlatform();
