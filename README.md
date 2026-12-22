@@ -1,19 +1,15 @@
 # Breath of Fire III Enhanced
 
-**BOF3 projects:** [Workspace](https://github.com/raulcorreia7/bof3) ·
-[Decompilation](https://github.com/raulcorreia7/bof3-decomp) ·
+**BOF3 projects:** [Decompilation](https://github.com/raulcorreia7/bof3-decomp) ·
 [Classic](https://github.com/raulcorreia7/bof3-classic) ·
 [Enhanced](https://github.com/raulcorreia7/bof3-enhanced) ·
 [Downloads](https://github.com/raulcorreia7/bof3-downloads)
 [Tools](https://github.com/raulcorreia7/bof3-tools) ·
 [Player](https://github.com/raulcorreia7/bof3-player) ·
-[Studio](https://github.com/raulcorreia7/bof3-studio) ·
 [Mod packs](https://github.com/raulcorreia7/bof3-modpacks) ·
 [Mod releases](https://github.com/raulcorreia7/bof3-mods) ·
-[OpenBOF](https://github.com/raulcorreia7/openbof3) ·
 [Wiki](https://github.com/raulcorreia7/bof3-wiki) ·
-[Status](https://github.com/raulcorreia7/bof3-status) ·
-[Remaster toolkit](https://github.com/raulcorreia7/bof3/tree/main/remaster-assets)
+[Status](https://github.com/raulcorreia7/bof3-status)
 
 A native port of *Breath of Fire III* for the USA release (`SLUS-00422`) with optional features:
 widescreen, filters, a settings overlay, and data packs. Bring your own disc image or extracted disc
@@ -50,7 +46,7 @@ retrieved 2026-12-19.)
    irm https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.ps1 | iex
    ```
 
-1. Extract the archive and double-click `bof3-launcher` (`bof3-launcher.exe` on Windows) — no
+1. Extract the archive and double-click `bof3-launcher` (`bof3-launcher.exe` on Windows): no
    terminal is required. The launcher checks for a newer release before the startup movie, then
    opens `bof3-enhanced`. When no update is available or the network is offline it goes straight to
    the game. The first-run setup window can drop, browse for, or validate your USA `.cue`, `.bin`,
