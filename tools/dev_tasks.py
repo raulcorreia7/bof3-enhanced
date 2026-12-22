@@ -243,6 +243,19 @@ def cmd_wasm(args: argparse.Namespace) -> None:
         )
 
 
+def cmd_wasm_web_image(args: argparse.Namespace) -> None:
+    if shutil.which("docker") is None:
+        raise SystemExit("docker not found; install Docker or add it to PATH")
+    _run([sys.executable, "tools/check_release_assets.py", "web"])
+    cmd = ["docker", "build", "-f", "tools/web.Dockerfile", "-t", args.tag]
+    if args.platform:
+        cmd.extend(["--platform", args.platform])
+    if args.push:
+        cmd.append("--push")
+    cmd.append(".")
+    _run(cmd)
+
+
 def cmd_bench(args: argparse.Namespace) -> None:
     extra = shlex.split(args.bench_args) if args.bench_args else []
     cmd = [
@@ -298,6 +311,14 @@ def build_parser() -> argparse.ArgumentParser:
     wasm.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     wasm.add_argument("--test", action="store_true")
     wasm.set_defaults(func=cmd_wasm)
+
+    wasm_img = sub.add_parser(
+        "wasm-web-image", help="Build the public WebAssembly static web container image."
+    )
+    wasm_img.add_argument("--tag", default="bof3-enhanced-web:local")
+    wasm_img.add_argument("--platform", default="")
+    wasm_img.add_argument("--push", action="store_true")
+    wasm_img.set_defaults(func=cmd_wasm_web_image)
 
     bench = sub.add_parser("bench", help="Run local gameplay benchmarks.")
     bench.add_argument("--preset", default="linux-x64-release")

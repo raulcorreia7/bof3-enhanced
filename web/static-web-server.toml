@@ -1,0 +1,27 @@
+[general]
+host = "::"
+port = 8080
+root = "/public"
+health = true
+compression = true
+compression-level = "default"
+compression-static = false
+directory-listing = false
+ignore-hidden-files = true
+cache-control-headers = true
+security-headers = false
+
+[[advanced.headers]]
+source = "**/*"
+
+[advanced.headers.headers]
+Cross-Origin-Opener-Policy = "same-origin"
+Cross-Origin-Embedder-Policy = "require-corp"
+Cross-Origin-Resource-Policy = "same-origin"
+X-Content-Type-Options = "nosniff"
+
+[[advanced.headers]]
+source = "**/*.wasm"
+
+[advanced.headers.headers]
+Content-Type = "application/wasm"
