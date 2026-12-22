@@ -3302,6 +3302,13 @@ void CheckEncounterPackScalingMath()
     CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 11, 0, 20) == 2);
     CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 12, 0, 20) == 3);
     CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 0, 50, 20) == 3);
+    CHECK(sc::ScaleEnemyAbilityPower(100, 10, 10, 0, sc::kDamageCapUncapped) == 100);
+    CHECK(sc::ScaleEnemyAbilityPower(0, 10, 40, 0, sc::kDamageCapUncapped) == 0);
+    CHECK(sc::ScaleEnemyAbilityPower(100, 0, 40, 0, sc::kDamageCapUncapped) == 100);
+    CHECK(sc::ScaleEnemyAbilityPower(100, 10, 40, 0, sc::kDamageCapUncapped) > 300);
+    CHECK(sc::ScaleEnemyAbilityPower(100, 40, 10, 0, sc::kDamageCapUncapped) < 40);
+    CHECK(sc::ScaleEnemyAbilityPower(20000, 10, 40, 0, sc::kDamageCapUncapped) ==
+          sc::kDamageCapUncapped);
 }
 
 void CheckCheatsAndFastStory()

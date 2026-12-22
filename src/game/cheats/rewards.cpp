@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <utility>
 extern "C"
 {
@@ -1568,31 +1569,81 @@ static int64_t HandleDamageHook(int64_t value, va_list context)
 }
 
 static int64_t ScaleAbilityByCategory(int64_t value, int attacker, int ability_id,
+                                      int32_t magic_scaling);
+
+struct ScaledEnemyLevel
+{
+    int slot;
+    int base_level;
+    int effective_level;
+};
+
+static std::optional<ScaledEnemyLevel> QueryScaledEnemy(int battler_index) noexcept
+{
+    if (s_options.monster_level_scaling <= sc::kAreaScalingOff ||
+        battler_index < BATTLE_PARTY_CHARACTERS_COUNT || battler_index >= COMBATANT_COUNT)
+    {
+        return std::nullopt;
+    }
+    const int slot = battler_index - BATTLE_PARTY_CHARACTERS_COUNT;
+    const int base_level = s_enemy_native_level[slot];
+    const int effective_level = s_enemy_effective_level[slot];
+    if (base_level <= 0 || effective_level <= 0 || effective_level == base_level)
+    {
+        return std::nullopt;
+    }
+    return ScaledEnemyLevel{
+        .slot = slot,
+        .base_level = base_level,
+        .effective_level = effective_level,
+    };
+}
+
+static int64_t MaybeScaleEnemyAbility(int64_t value, int attacker) noexcept
+{
+    const std::optional<ScaledEnemyLevel> scaled = QueryScaledEnemy(attacker);
+    if (!scaled.has_value())
+    {
+        return value;
+    }
+    return sc::ScaleEnemyAbilityPower(value, scaled->base_level, scaled->effective_level,
+                                      s_options.scaling_curve, sc::kDamageCapUncapped);
+}
+
+static int64_t ScaleAbilityByCategory(int64_t value, int attacker, int ability_id,
                                       int32_t magic_scaling)
 {
     switch (s_ability_category_fn(ability_id))
     {
     case CALC_VALUE_MAGIC_ATTACK:
     case CALC_VALUE_DRAGON:
-        return magic_scaling != 0 ? ScaleMagicHitHp(value, attacker) : value;
+    {
+        const int64_t scaled = MaybeScaleEnemyAbility(value, attacker);
+        return magic_scaling != 0 ? ScaleMagicHitHp(scaled, attacker) : scaled;
+    }
     case CALC_VALUE_PHYSICAL_ATTACK:
     case CALC_VALUE_HYBRID_PHYSICAL:
-    case CALC_VALUE_BREATH:
+        // Enemy PWR-derived attacks already inherit scaled stats->power; do not double-scale.
         return s_options.skill_pwr_scaling != 0 ? ScalePhysicalHit(value, attacker) : value;
+    case CALC_VALUE_BREATH:
+    {
+        const int64_t scaled = MaybeScaleEnemyAbility(value, attacker);
+        return s_options.skill_pwr_scaling != 0 ? ScalePhysicalHit(scaled, attacker) : scaled;
+    }
     default:
-        return value;
+        return MaybeScaleEnemyAbility(value, attacker);
     }
 }
 
 static int64_t ScaleAbilityFallback(int64_t value, int attacker, int ability_id,
                                     int32_t magic_scaling)
 {
-    const bool ability_is_magic = s_ability_magic_fn == nullptr
-                                      ? (magic_scaling != 0)
-                                      : (s_ability_magic_fn(ability_id) != 0);
+    const bool ability_is_magic =
+        s_ability_magic_fn == nullptr ? true : (s_ability_magic_fn(ability_id) != 0);
     if (ability_is_magic)
     {
-        return magic_scaling != 0 ? ScaleMagicHitHp(value, attacker) : value;
+        const int64_t scaled = MaybeScaleEnemyAbility(value, attacker);
+        return magic_scaling != 0 ? ScaleMagicHitHp(scaled, attacker) : scaled;
     }
     return s_options.skill_pwr_scaling != 0 ? ScalePhysicalHit(value, attacker) : value;
 }
@@ -1621,26 +1672,38 @@ static int64_t HandleHealAmountHook(int64_t value, va_list context)
     const int battler_index = va_arg(context, int);
     (void)va_arg(context, int);
     const int caster = s_active_ability_attacker;
-    if (s_options.healing_int_scaling == 0 || value == 0 || !IsValidCombatant(battler_index) ||
-        !IsValidCombatant(caster))
+    if (value == 0 || !IsValidCombatant(battler_index) || !IsValidCombatant(caster))
     {
         return value;
     }
-    const Stats* stats = BattlerStatsFor(caster);
-    if (stats == nullptr)
+    const std::optional<ScaledEnemyLevel> scaled_enemy = QueryScaledEnemy(caster);
+    if (!scaled_enemy.has_value() && s_options.healing_int_scaling == 0)
     {
         return value;
     }
-    if (value < 0)
+    const bool negative = value < 0;
+    int64_t abs_value = value;
+    if (negative)
     {
-        const int64_t abs_value = value == INT64_MIN ? sc::kDamageCapUncapped : -value;
-        return -ScaleCombatValue(abs_value, stats->intelligence, kHealIntSoftCap, kHealIntDivisor,
-                                 s_options.healing_int_scaling, IsPartySlot(caster),
-                                 sc::kDamageCapUncapped);
+        abs_value = value == INT64_MIN ? sc::kDamageCapUncapped : -value;
     }
-    return ScaleCombatValue(value, stats->intelligence, kHealIntSoftCap, kHealIntDivisor,
-                            s_options.healing_int_scaling, IsPartySlot(caster),
-                            sc::kDamageCapUncapped);
+    int64_t amount = abs_value;
+    if (scaled_enemy.has_value())
+    {
+        amount = sc::ScaleEnemyAbilityPower(amount, scaled_enemy->base_level,
+                                            scaled_enemy->effective_level, s_options.scaling_curve,
+                                            sc::kDamageCapUncapped);
+    }
+    if (s_options.healing_int_scaling != 0)
+    {
+        if (const Stats* stats = BattlerStatsFor(caster); stats != nullptr)
+        {
+            amount = ScaleCombatValue(amount, stats->intelligence, kHealIntSoftCap, kHealIntDivisor,
+                                      s_options.healing_int_scaling, IsPartySlot(caster),
+                                      sc::kDamageCapUncapped);
+        }
+    }
+    return negative ? -amount : amount;
 }
 
 static int64_t ScaleCritByAgility(int64_t value, int slot)

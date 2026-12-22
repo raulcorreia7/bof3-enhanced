@@ -160,6 +160,7 @@ inline constexpr int kMaxLevelRetail = 99;
 inline constexpr int kMaxLevelUnlocked = 255;
 inline constexpr int kMaxRngMode = 3;
 inline constexpr int kMaxScaleCurve = 2;
+inline constexpr double kEnemyAbilityExponent = 0.90;
 
 enum class ScaleCurve : std::uint8_t
 {
@@ -752,6 +753,20 @@ ScaleCombatPercentWithCurve(std::int64_t raw_stat, std::int64_t soft_cap, std::i
     }
     return std::clamp<std::int64_t>(static_cast<std::int64_t>(std::llround(raw)), floor_val,
                                     ceiling);
+}
+
+[[nodiscard]] inline std::int64_t ScaleEnemyAbilityPower(std::int64_t value, int base_level,
+                                                         int effective_level, int curve,
+                                                         int cap) noexcept
+{
+    if (value <= 0 || base_level <= 0 || effective_level <= 0 || effective_level == base_level)
+    {
+        return value;
+    }
+    const auto scale_curve = static_cast<ScaleCurve>(std::clamp(curve, 0, kMaxScaleCurve));
+    const std::int64_t ceiling = cap > 0 ? static_cast<std::int64_t>(cap) : kDamageCapUncapped;
+    return ScaleRelativeLevel(value, effective_level, base_level, kEnemyAbilityExponent,
+                              scale_curve, 1, ceiling);
 }
 
 [[nodiscard]] inline std::uint32_t EvalPostTableExp(int row_index, int vanilla_rows,
