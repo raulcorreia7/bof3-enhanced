@@ -8,7 +8,13 @@ import zipfile
 from pathlib import Path
 
 ARCHIVE_LIMIT = 256 * 1024 * 1024
-PAYLOAD_LIMITS = {"theme": 64 * 1024, "profile": 64 * 1024}
+PAYLOAD_LIMITS = {
+    "theme": 64 * 1024,
+    "profile": 64 * 1024,
+    "ui_layout": 64 * 1024,
+    "brightmaps": 64 * 1024,
+    "mapping": 64 * 1024,
+}
 BOOL_PAYLOAD_KEYS = {"scripts", "textures", "movie", "media"}
 COMMON_KEYS = {
     "schema",
@@ -20,6 +26,7 @@ COMMON_KEYS = {
     "author",
     "category",
     "min_engine_version",
+    "default_enabled",
 }
 SCRIPT_KEYS = {
     "api",
@@ -99,6 +106,9 @@ def validate_payload(archive: zipfile.ZipFile, manifest: dict, path: Path) -> No
     for key in BOOL_PAYLOAD_KEYS:
         if key in manifest and manifest[key] is not True:
             raise ValueError(f"expected {key} = true when present")
+
+    if "default_enabled" in manifest and manifest["default_enabled"] is not True:
+        raise ValueError("expected default_enabled = true when present")
 
     allowed = COMMON_KEYS | set(PAYLOAD_LIMITS) | BOOL_PAYLOAD_KEYS
     if has_scripts:
