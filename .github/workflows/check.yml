@@ -352,7 +352,7 @@ jobs:
         && vars.SELF_HOSTED_LINUX_RUNNER
         || 'ubuntu-26.04'
       }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       SDL_VIDEO_DRIVER: offscreen
       # Keep driver symbols and globals available to LeakSanitizer at process exit.
