@@ -248,7 +248,7 @@ def invalid_packs(root: Path) -> None:
     api = 'api_version = 1\napi = 1\nid = "zulu"\nname = "Mod"\n'
     for i, manifest in enumerate(
         [
-            api.replace("api = 1", "api = 2"),
+            api.replace("api = 1", "api = 3"),
             api + 'capabilities = ["host.files"]\n',
             api + "internals = true\n",
             api + "internals = []\n",

@@ -21,7 +21,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS v1/api.luau)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/v1/api.luau" MOD_LIBRARY)
 configure_file(v1/api.h.in generated/mod_library.h @ONLY)
 
-foreach(_sdk_mod scaling rules rng haptics state events ui)
+foreach(_sdk_mod scaling rules rng haptics state events ui constants color codec canvas dev)
     string(TOUPPER "${_sdk_mod}" _sdk_var)
     set(_sdk_path "${PROJECT_SOURCE_DIR}/sdk/luau/bof3/${_sdk_mod}.luau")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_sdk_path}")

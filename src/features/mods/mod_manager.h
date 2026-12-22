@@ -55,12 +55,22 @@ public:
 
     [[nodiscard]] bool AllowNativeMods() const noexcept { return m_allow_native_mods; }
 
+    void SetUnrestrictedMods(bool allow) noexcept
+    {
+        m_unrestricted_mods = allow && !m_vanilla && !m_hardcore;
+    }
+
+    [[nodiscard]] bool UnrestrictedMods() const noexcept { return m_unrestricted_mods; }
+
+    [[nodiscard]] std::filesystem::path StorageDir() const noexcept { return m_storage_dir; }
+
     void SetHardcore(bool hardcore) noexcept
     {
         m_hardcore = hardcore;
         if (m_hardcore)
         {
             m_allow_native_mods = false;
+            m_unrestricted_mods = false;
             UnloadNativeMods();
         }
     }
@@ -146,6 +156,7 @@ private:
     std::filesystem::path m_selection;
     std::filesystem::path m_consent_file;
     std::filesystem::path m_values_file;
+    std::filesystem::path m_storage_dir;
     std::set<std::string> m_consent;
     std::map<std::string, std::string> m_values;
     ModProfile m_profile;
@@ -156,6 +167,7 @@ private:
     bool m_has_scripts = false;
     bool m_start_pending = false;
     bool m_allow_native_mods = false;
+    bool m_unrestricted_mods = false;
     bool m_vanilla = false;
     bool m_hardcore = false;
 };

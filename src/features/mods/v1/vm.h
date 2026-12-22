@@ -21,12 +21,51 @@ namespace modding::v1
 {
 
 inline constexpr std::string_view kInternalsCapability = "internals";
-inline constexpr int kApiVersion = 1;
+inline constexpr std::string_view kUnrestrictedCapability = "unrestricted";
+inline constexpr int kApiVersion = 2;
 
 struct Limits
 {
     std::size_t heap_bytes = 16UZ * 1024 * 1024;
     std::uint32_t interrupts = 10000;
+    int max_failures = 3;
+    std::size_t max_hooks_per_api = 64U;
+    std::size_t max_registered_funcs = 256U;
+    std::size_t max_actions = 1024U;
+    std::size_t max_writes = 1024U;
+    std::size_t max_transfer = 4096U;
+    std::size_t max_text_bytes = 1024U;
+    std::size_t max_storage_entries = 16384U;
+    std::size_t max_storage_bytes = 2UZ * 1024 * 1024;
+    std::size_t max_custom_payload_bytes = 4096U;
+    unsigned max_depth = 8U;
+    unsigned max_custom_depth = 8U;
+    bool allow_runtime_hooks = false;
+    bool allow_runtime_data_override = false;
+
+    [[nodiscard]] static constexpr Limits Unblocked(std::size_t heap = 32UZ * 1024 * 1024,
+                                                    std::uint32_t interp = 1000000U,
+                                                    int failures = 0) noexcept
+    {
+        return Limits{
+            .heap_bytes = heap,
+            .interrupts = interp,
+            .max_failures = failures,
+            .max_hooks_per_api = 256U,
+            .max_registered_funcs = 1024U,
+            .max_actions = 16384U,
+            .max_writes = 16384U,
+            .max_transfer = 65536U,
+            .max_text_bytes = 16384U,
+            .max_storage_entries = 65536U,
+            .max_storage_bytes = 16UZ * 1024 * 1024,
+            .max_custom_payload_bytes = 256UZ * 1024,
+            .max_depth = 16U,
+            .max_custom_depth = 16U,
+            .allow_runtime_hooks = true,
+            .allow_runtime_data_override = true,
+        };
+    }
 };
 
 struct Grants
@@ -68,14 +107,87 @@ struct VictoryFacts
 using SettingValue = std::variant<bool, std::int64_t, std::string>;
 using SettingEntry = std::pair<std::string_view, SettingValue>;
 
+enum class DrawKind : std::uint8_t
+{
+    Rect = 0,
+    Text = 1,
+    Border = 2,
+    Gradient = 3,
+    Line = 4,
+    Circle = 5,
+    Triangle = 6,
+    ClipPush = 7,
+    ClipPop = 8,
+};
+
 struct DrawCommand
 {
-    int x;
-    int y;
-    int width;
-    int height;
-    std::uint32_t color;
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    std::uint32_t color = 0xFFFFFFU;
     std::string text;
+    DrawKind kind = DrawKind::Rect;
+    int x2 = 0;
+    int y2 = 0;
+    int x3 = 0;
+    int y3 = 0;
+    std::uint32_t color2 = 0U;
+    std::uint32_t color3 = 0U;
+    std::uint32_t color4 = 0U;
+    std::uint8_t alpha = 255U;
+    float thickness = 1.0F;
+    float rounding = 0.0F;
+    bool bold = false;
+    bool outline = true;
+};
+
+struct DevRoomRecordSpec
+{
+    int tab = 0;
+    std::string id;
+    std::string label;
+    std::string summary;
+    std::string detail;
+    std::string action_label;
+};
+
+struct DevRoomStationSpec
+{
+    int room = 0;
+    int x = 0;
+    int y = 0;
+    std::string id;
+    std::string label;
+    std::string detail;
+};
+
+struct ViewportInfo
+{
+    float width = 1280.0F;
+    float height = 720.0F;
+    float safe_x = 0.0F;
+    float safe_y = 0.0F;
+    float safe_w = 1280.0F;
+    float safe_h = 720.0F;
+    float dpi = 1.0F;
+};
+
+struct HostInfo
+{
+    std::string version;
+    std::string region;
+    std::string serial;
+    bool developer_mode = false;
+    bool vanilla = false;
+    bool hardcore = false;
+};
+
+struct ModInfo
+{
+    std::string id;
+    std::string version;
 };
 
 enum class LogSeverity : std::uint8_t
@@ -121,6 +233,64 @@ public:
     [[nodiscard]] virtual bool AssistsLocked() const { return false; }
 
     virtual void Log(LogSeverity severity, std::string_view message) = 0;
+
+    virtual void SaveStorage() {}
+
+    [[nodiscard]] virtual ViewportInfo Viewport() const { return {}; }
+
+    [[nodiscard]] virtual std::pair<float, float> MeasureText(std::string_view text, float size,
+                                                              bool /*bold*/) const
+    {
+        return {static_cast<float>(text.size()) * size * 0.55F, size};
+    }
+
+    [[nodiscard]] virtual std::optional<std::string> ReadAsset(std::string_view /*mod_id*/,
+                                                               std::string_view /*path*/) const
+    {
+        return std::nullopt;
+    }
+
+    [[nodiscard]] virtual std::vector<std::string> ListAssets(std::string_view /*mod_id*/,
+                                                              std::string_view /*prefix*/) const
+    {
+        return {};
+    }
+
+    [[nodiscard]] virtual std::optional<std::string> HostSettingGet(std::string_view /*id*/) const
+    {
+        return std::nullopt;
+    }
+
+    virtual bool HostSettingSet(std::string_view /*id*/, std::string_view /*value*/)
+    {
+        return false;
+    }
+
+    [[nodiscard]] virtual std::vector<std::string> HostSettingList() const { return {}; }
+
+    [[nodiscard]] virtual HostInfo GetHostInfo() const { return {}; }
+
+    virtual void SuppressInput(std::uint16_t /*mask*/) {}
+
+    virtual void InjectInput(std::uint16_t /*mask*/) {}
+
+    virtual bool RegisterDevRoomRecord(std::string_view /*mod_id*/,
+                                       const DevRoomRecordSpec& /*spec*/, int /*callback_id*/)
+    {
+        return false;
+    }
+
+    virtual bool RegisterDevRoomStation(std::string_view /*mod_id*/,
+                                        const DevRoomStationSpec& /*spec*/, int /*callback_id*/)
+    {
+        return false;
+    }
+
+    virtual bool RegisterConsoleCommand(std::string_view /*mod_id*/, std::string_view /*name*/,
+                                        std::string_view /*help*/, int /*callback_id*/)
+    {
+        return false;
+    }
 };
 
 struct RowOverride
@@ -207,6 +377,24 @@ public:
     std::expected<bool, std::string> CallScriptOpcode(int op, std::uint32_t ctx_addr);
     [[nodiscard]] std::span<const RowOverride> DataOverrides(std::string_view table_api) const;
 
+    [[nodiscard]] std::expected<std::string, std::string> Eval(std::string_view code);
+    std::expected<bool, std::string> InvokeCallback(int callback_id,
+                                                    std::span<const std::int64_t> args = {});
+    std::expected<std::string, std::string> InvokeConsoleCommand(int callback_id,
+                                                                 std::string_view arg_line);
+    [[nodiscard]] std::expected<std::string, std::string> CallExport(std::string_view name,
+                                                                     std::string_view encoded_args);
+
+    using HooksChangedCallback = std::function<void()>;
+    void SetHooksChangedCallback(HooksChangedCallback callback);
+
+    using RuntimeQueriesCallback = std::function<std::vector<ModInfo>()>;
+    void SetRuntimeQueriesCallback(RuntimeQueriesCallback callback);
+
+    using ExportCallCallback = std::function<std::expected<std::string, std::string>(
+        std::string_view, std::string_view, std::string_view)>;
+    void SetExportCallCallback(ExportCallCallback callback);
+
     [[nodiscard]] std::uint64_t RngState() const;
     void SetRngState(std::uint64_t state);
     [[nodiscard]] std::string SerializeStorage() const;
@@ -220,6 +408,7 @@ public:
     [[nodiscard]] const Catalog& Translations() const;
     [[nodiscard]] bool Disabled() const;
     [[nodiscard]] int Failures() const;
+    void ResetFailures() noexcept;
 
 private:
     struct Impl;

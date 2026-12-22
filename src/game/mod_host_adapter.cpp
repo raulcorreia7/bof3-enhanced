@@ -532,6 +532,18 @@ bool BindScripts(modding::v1::IModRuntime* runtime)
     return true;
 }
 
+std::uint32_t RegisterGlobalAddr(void* base, std::size_t length)
+{
+    auto address = psx::PackableGuestAddress(base);
+    if (!psx::FitsSnapshotRegion(address, length))
+    {
+        psx::RegisterResidentRegion(static_cast<std::uint8_t*>(base), length);
+        address = psx::PackableGuestAddress(base);
+    }
+    return (psx::FitsSnapshotRegion(address, length) && psx::HostPointer(address) == base) ? address
+                                                                                           : 0U;
+}
+
 std::uint32_t Symbol(const char* name)
 {
     for (const auto& table : kModTables)
@@ -539,29 +551,130 @@ std::uint32_t Symbol(const char* name)
         const auto* data = DataTables_Find(table.row);
         if (data != nullptr && std::string_view(name) == table.symbol && data->valid == nullptr)
         {
-            auto address = psx::PackableGuestAddress(data->base);
-            const auto length = static_cast<std::size_t>(data->count) * data->size;
-            if (!psx::FitsSnapshotRegion(address, length))
-            {
-                psx::RegisterResidentRegion(static_cast<std::uint8_t*>(data->base), length);
-                address = psx::PackableGuestAddress(data->base);
-            }
-            if (psx::FitsSnapshotRegion(address, length) && psx::HostPointer(address) == data->base)
-            {
-                return address;
-            }
+            return RegisterGlobalAddr(data->base,
+                                      static_cast<std::size_t>(data->count) * data->size);
+        }
+    }
+    for (int i = 0;; ++i)
+    {
+        const char* gname = nullptr;
+        void* gptr = nullptr;
+        std::size_t gsize = 0;
+        if (ModNamedGlobalAt(i, &gname, &gptr, &gsize) == 0)
+        {
+            break;
+        }
+        if (std::string_view(name) == gname)
+        {
+            return RegisterGlobalAddr(gptr, gsize);
         }
     }
     return 0;
 }
 
-std::uint8_t* ScriptMemory(std::uint32_t address, std::uint32_t size)
+std::uint32_t SymbolAt(int index, const char** out_name)
+{
+    if (out_name == nullptr || index < 0)
+    {
+        return 0;
+    }
+    int seen = 0;
+    for (const auto& table : kModTables)
+    {
+        const auto* data = DataTables_Find(table.row);
+        if (data != nullptr && data->valid == nullptr)
+        {
+            if (seen == index)
+            {
+                *out_name = table.symbol;
+                return RegisterGlobalAddr(data->base,
+                                          static_cast<std::size_t>(data->count) * data->size);
+            }
+            ++seen;
+        }
+    }
+    for (int i = 0;; ++i)
+    {
+        const char* gname = nullptr;
+        void* gptr = nullptr;
+        std::size_t gsize = 0;
+        if (ModNamedGlobalAt(i, &gname, &gptr, &gsize) == 0)
+        {
+            break;
+        }
+        if (seen == index)
+        {
+            *out_name = gname;
+            return RegisterGlobalAddr(gptr, gsize);
+        }
+        ++seen;
+    }
+    *out_name = nullptr;
+    return 0;
+}
+
+int TableInfo(const char* name, int* out_count, int* out_row_size)
+{
+    if (name == nullptr)
+    {
+        return 0;
+    }
+    const std::string_view target(name);
+    for (const auto& table : kModTables)
+    {
+        const auto* data = DataTables_Find(table.row);
+        if (data == nullptr)
+        {
+            continue;
+        }
+        std::string_view suffix(table.api);
+        if (const auto dot = suffix.find('.'); dot != std::string_view::npos)
+        {
+            suffix.remove_prefix(dot + 1U);
+        }
+        if (suffix == "abilities")
+        {
+            suffix = "spells";
+        }
+        else if (suffix == "armors")
+        {
+            suffix = "armor";
+        }
+        else if (suffix == "level_growth")
+        {
+            suffix = "growth";
+        }
+        if (suffix == target || table.api == target)
+        {
+            if (out_count != nullptr)
+            {
+                *out_count = static_cast<int>(data->count);
+            }
+            if (out_row_size != nullptr)
+            {
+                *out_row_size = static_cast<int>(data->size);
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
+std::uint8_t* ScriptMemoryEx(std::uint32_t address, std::uint32_t size, int full_ram)
 {
     if (!psx::FitsSnapshotRegion(address, size))
     {
         return nullptr;
     }
-    if (psx::InRam(address) && address - psx::kRamBase < psx::LowGuestRam().size())
+    if (psx::InRam(address))
+    {
+        if (full_ram != 0 || address - psx::kRamBase < psx::LowGuestRam().size())
+        {
+            return psx::HostPointer(address);
+        }
+        return nullptr;
+    }
+    if (full_ram != 0 && psx::InScratchpad(address))
     {
         return psx::HostPointer(address);
     }
@@ -579,7 +692,30 @@ std::uint8_t* ScriptMemory(std::uint32_t address, std::uint32_t size)
             return psx::HostPointer(address);
         }
     }
+    if (full_ram != 0)
+    {
+        for (int i = 0;; ++i)
+        {
+            const char* gname = nullptr;
+            void* gptr = nullptr;
+            std::size_t gsize = 0;
+            if (ModNamedGlobalAt(i, &gname, &gptr, &gsize) == 0)
+            {
+                break;
+            }
+            const auto start = RegisterGlobalAddr(gptr, gsize);
+            if (start != 0 && address >= start && size <= gsize && address - start <= gsize - size)
+            {
+                return psx::HostPointer(address);
+            }
+        }
+    }
     return nullptr;
+}
+
+std::uint8_t* ScriptMemory(std::uint32_t address, std::uint32_t size)
+{
+    return ScriptMemoryEx(address, size, 0);
 }
 }
 
@@ -588,7 +724,8 @@ const modding::v1::ScriptBridge& ScriptServices()
     static const modding::v1::ScriptBridge s_bridge{
         &CModHostAdapter::BuildSpecs,
         &BindScripts,
-        {&ModView, &ModInventory, &ModCommand, &Symbol, &ScriptMemory},
+        {&ModView, &ModInventory, &ModCommand, &Symbol, &ScriptMemory, &TableInfo, &SymbolAt,
+         &ScriptMemoryEx},
         []
         {
             constexpr std::size_t kFacts = 6;

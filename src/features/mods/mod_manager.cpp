@@ -206,6 +206,7 @@ bool ModManager::Open(const Options& options, const std::filesystem::path& exe_d
     m_vanilla = options.vanilla;
     m_allow_native_mods =
         (options.allow_native_mods || settings.allow_native_mods) && !options.vanilla;
+    m_unrestricted_mods = options.unrestricted_mods && !options.vanilla;
     if (options.vanilla || (options.headless && options.mod_ids.empty()))
     {
         return true;
@@ -224,6 +225,7 @@ bool ModManager::Open(const Options& options, const std::filesystem::path& exe_d
         constexpr std::size_t kMaxConsent = 16384;
         m_consent_file = settings_dir / "mods.internals";
         m_values_file = settings_dir / "mods.settings";
+        m_storage_dir = settings_dir / "mod-storage";
         if (m_native_cache_dir.empty())
         {
             m_native_cache_dir = settings_dir / "cache" / "native-mods";
@@ -437,7 +439,7 @@ std::vector<std::size_t> ModManager::LoadOrder() const
 
 bool ModManager::NeedsConsent(std::size_t index) const
 {
-    if (index >= m_items.size())
+    if (index >= m_items.size() || (m_unrestricted_mods && !m_vanilla && !m_hardcore))
     {
         return false;
     }
@@ -594,33 +596,36 @@ bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
                               LaunchOverrides& overrides)
 {
     const auto& pack = item.pack;
-    if (pack.native || pack.mod)
+    if (pack.native && !ApplyNativePlugin(item))
     {
-        return ApplyNativePlugin(item);
+        return false;
     }
-    if (!pack.theme.empty())
+    if (!pack.theme.empty() && !ApplyModTheme(item.enabled ? std::string_view{} : pack.theme))
     {
-        return ApplyModTheme(item.enabled ? std::string_view{} : pack.theme);
+        return false;
     }
     if (!pack.localization.empty())
     {
-        if (m_localization == nullptr)
+        const bool loc_ok =
+            m_localization == nullptr
+                ? (item.enabled ||
+                   ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex))
+                : (item.enabled
+                       ? m_localization->ApplyModCatalog({})
+                       : m_localization->ApplyModCatalog(pack.localization, pack.font_hex));
+        if (!loc_ok)
         {
-            return item.enabled ||
-                   ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex);
+            return false;
         }
-        return item.enabled ? m_localization->ApplyModCatalog({})
-                            : m_localization->ApplyModCatalog(pack.localization, pack.font_hex);
     }
-    if (pack.textures && pack.profile.empty())
+    if (!pack.profile.empty())
     {
-        return true;
+        if (!item.enabled)
+        {
+            return m_profile.Enable(pack.profile, settings, overrides);
+        }
+        m_profile.Disable(settings, overrides);
     }
-    if (!item.enabled)
-    {
-        return m_profile.Enable(pack.profile, settings, overrides);
-    }
-    m_profile.Disable(settings, overrides);
     return true;
 }
 

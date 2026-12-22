@@ -1,9 +1,19 @@
--- BOF3 Enhanced Luau v1 SDK type definitions.
+-- BOF3 Enhanced Luau v2 SDK type definitions.
 -- Every API surface uses explicit named types (zero `any`, zero anonymous table types).
 
 export type SettingValue = boolean | number | string
 export type LogSeverity = "error" | "warn" | "info" | "debug" | "trace"
 export type ToastStyle = "info" | "warn" | "warning" | "danger" | "error" | "success"
+export type DrawKindName =
+    "rect"
+    | "text"
+    | "border"
+    | "gradient"
+    | "line"
+    | "circle"
+    | "triangle"
+    | "clip_push"
+    | "clip_pop"
 export type ElementKey =
     "fire"
     | "frost"
@@ -28,16 +38,25 @@ export type TableName =
     | "encounters"
     | "masters"
     | "genes"
+    | "dragon_forms"
+    | "dragon_recipes"
+    | "dragon_form_abilities"
+    | "fishing_rods"
+    | "fishing_trades"
+    | "fairy_gifts"
+    | "battle_learn_odds"
 
 export type NumberList = { number }
 export type StringList = { string }
 export type Fields = { [string]: number }
 export type SettingsMap = { [string]: SettingValue }
-export type StorageMap = { [string]: SettingValue }
+export type StorageEntry = boolean | number | string | { [string]: unknown }
+export type StorageMap = { [string]: StorageEntry }
 export type ConditionMap = { [string]: SettingValue }
+export type SymbolMap = { [string]: number }
 
 export type CustomScalar = boolean | number | string
-export type CustomPayloadTable = { [string]: CustomScalar }
+export type CustomPayloadTable = { [string]: unknown }
 export type CustomPayload = CustomScalar | CustomPayloadTable | nil
 
 export type Record<T> = {
@@ -137,6 +156,14 @@ export type PartyMethods = {
     recalculate: (id: number) -> (),
     zenny: () -> number,
     set_zenny: (value: number) -> (),
+    learn_ability: (id: number, ability: number) -> (),
+    equip_ability: (id: number, ability: number) -> (),
+    clear_abilities: (id: number) -> (),
+    set_level: (id: number, level: number) -> (),
+    set_master: (id: number, master: number) -> (),
+    learn_master_skills: (id: number, master: number) -> (),
+    join: (id: number) -> (),
+    leave: (id: number) -> (),
 }
 
 export type Party = Record<Character> & PartyMethods
@@ -157,6 +184,8 @@ export type BattleState = {
     formation: number,
     boss: number,
     acting: number,
+    action_type: number,
+    action_id: number,
     target: number,
     enemy_count: number,
     party_count: number,
@@ -168,6 +197,9 @@ export type BattleState = {
 export type BattleMethods = {
     state: () -> BattleState,
     start: (encounter: number) -> (),
+    start_formation: (area: number, formation: number) -> (),
+    end_battle: (result: number?) -> (),
+    refill_ap: () -> (),
     damage: (slot: number, amount: number) -> (),
     heal: (slot: number, amount: number) -> (),
     status: (slot: number, mask: number, enabled: boolean) -> (),
@@ -198,6 +230,8 @@ export type FieldExtra = {
     muted: number,
     steps: number,
     water: number,
+    map_width: number,
+    map_height: number,
 }
 
 export type FieldState = Position & FieldExtra
@@ -205,6 +239,11 @@ export type FieldState = Position & FieldExtra
 export type FieldMethods = {
     actors: Record<Position>,
     warp: (area: number, x: number, y: number, facing: number?) -> (),
+    spawn_actor: (rawId: number, x: number?, y: number?, z: number?, vx: number?, selection: number?) -> (),
+    hide_actor: (slot: number, hidden: boolean) -> (),
+    interact_actor: (slot: number) -> (),
+    warp_to_actor: (slot: number) -> (),
+    bring_actor: (slot: number) -> (),
 }
 
 export type Field = Singleton<FieldState> & FieldMethods
@@ -217,6 +256,7 @@ export type Bits = {
 export type FlagCollections = {
     story: Bits,
     chests: Bits,
+    search_spots: Bits,
 }
 
 export type FlagsApi = Bits & FlagCollections
@@ -284,6 +324,26 @@ export type VictoryFacts = {
     party_count: number,
 }
 
+export type ModSummary = {
+    id: string,
+    version: string,
+}
+
+export type ModSummaryList = { ModSummary }
+
+export type HookSummary = {
+    filters: StringList,
+    events: StringList,
+    func_pre: StringList,
+    func_replace: StringList,
+    func_post: StringList,
+    opcodes: NumberList,
+    tables: StringList,
+}
+
+export type ExportCallback = (...unknown) -> unknown
+export type ConsoleCommandCallback = (args: string) -> string?
+
 export type Hook = (...number) -> number
 export type EventCallback = (...number) -> boolean?
 export type FuncPreCallback = (...number) -> (number | boolean)?
@@ -299,9 +359,10 @@ export type FuncHandlers = {
 }
 
 export type Events = {
-    on: (name: string, callback: EventCallback) -> (),
-    filter: (name: string, callback: Hook) -> (),
-    func: (name: string, handlers: FuncHandlers) -> (),
+    on: (name: string, callback: EventCallback) -> number,
+    off: (handle: number) -> boolean,
+    filter: (name: string, callback: Hook) -> number,
+    func: (name: string, handlers: FuncHandlers) -> number,
 }
 
 export type ApiInfo = {
@@ -322,11 +383,19 @@ export type CoreMethods = {
     api: ApiInfo,
     toggle: (key: string, enabled: boolean) -> (),
     cap: (name: string, value: number) -> (),
-    opcode: (op: number, callback: OpcodeCallback) -> (),
+    get_cap: (name: string) -> number?,
+    opcode: (op: number, callback: OpcodeCallback) -> number,
+    hooks: () -> HookSummary,
+    save_storage: () -> (),
+    mods: () -> ModSummaryList,
+    export: (name: string, callback: ExportCallback) -> (),
+    call: (modId: string, name: string, ...unknown) -> unknown,
+    read_asset: (path: string) -> string?,
+    list_assets: (prefix: string?) -> StringList,
     log: (message: string, severity: LogSeverity?) -> (),
     rng: RngFn,
     emit: (event: string, payload: CustomPayload?) -> (),
-    on_custom: (event: string, callback: CustomEventCallback) -> (),
+    on_custom: (event: string, callback: CustomEventCallback) -> number,
     storage: StorageMap,
 }
 
@@ -387,6 +456,61 @@ export type InputState = ((mask: number) -> boolean) & (() -> number)
 export type MemoryRead = (address: number) -> number
 export type MemoryWrite = (address: number, value: number) -> ()
 
+export type DrawCommandSpec = {
+    kind: DrawKindName?,
+    x: number,
+    y: number,
+    w: number?,
+    h: number?,
+    x2: number?,
+    y2: number?,
+    x3: number?,
+    y3: number?,
+    color: number?,
+    color2: number?,
+    color3: number?,
+    color4: number?,
+    alpha: number?,
+    thickness: number?,
+    rounding: number?,
+    text: string?,
+    bold: boolean?,
+    outline: boolean?,
+}
+
+export type ViewportInfo = {
+    width: number,
+    height: number,
+    safe_x: number,
+    safe_y: number,
+    safe_w: number,
+    safe_h: number,
+    dpi: number,
+}
+
+export type DevRoomRecordSpec = {
+    id: string,
+    tab: number?,
+    label: string,
+    summary: string?,
+    detail: string?,
+    action_label: string?,
+}
+
+export type DevRoomStationSpec = {
+    id: string,
+    room: number?,
+    x: number,
+    y: number,
+    label: string,
+    detail: string?,
+}
+
+export type DevRoomApi = {
+    add_record: (spec: DevRoomRecordSpec, callback: EventCallback?) -> boolean,
+    add_station: (spec: DevRoomStationSpec, callback: EventCallback?) -> boolean,
+}
+
 export type DataRowPatch = {
     table: TableName,
     id: number,
@@ -400,6 +524,9 @@ export type DataApi = {
     patch: (name: TableName, id: number, fields: Fields) -> (),
     apply: (rows: DataRowPatchList) -> (),
     has: (name: string) -> boolean,
+    count: (name: string) -> number,
+    row_size: (name: string) -> number,
+    tables: () -> StringList,
     override: (name: string, id: number, bytes: string) -> (),
 }
 
@@ -425,6 +552,53 @@ export type UIApi = {
     rect: Rect,
     panel: Rect,
     bar: (x: number, y: number, w: number, h: number, fraction: number, color: number) -> (),
+    draw_ex: (command: DrawCommandSpec) -> (),
+    border: (
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        color: number,
+        thickness: number?,
+        rounding: number?,
+        alpha: number?
+    ) -> (),
+    gradient: (
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        tl: number,
+        tr: number,
+        br: number,
+        bl: number,
+        alpha: number?
+    ) -> (),
+    line: (
+        x1: number,
+        y1: number,
+        x2: number,
+        y2: number,
+        color: number,
+        thickness: number?,
+        alpha: number?
+    ) -> (),
+    circle: (x: number, y: number, radius: number, color: number, alpha: number?) -> (),
+    triangle: (
+        x1: number,
+        y1: number,
+        x2: number,
+        y2: number,
+        x3: number,
+        y3: number,
+        color: number,
+        alpha: number?
+    ) -> (),
+    clip_push: (x: number, y: number, w: number, h: number) -> (),
+    clip_pop: () -> (),
+    viewport: () -> ViewportInfo,
+    measure_text: (text: string, size: number?, bold: boolean?) -> (number, number),
+    dev_room: DevRoomApi,
     toast: (message: string, style: ToastStyle?) -> (),
     menu: MenuApi,
 }
@@ -434,7 +608,9 @@ export type InputApi = {
     pressed: InputState,
     released: InputState,
     rumble: (low: number, high: number, ms: number) -> (),
-    bind: (mask: number, callback: Button) -> (),
+    suppress: (mask: number) -> (),
+    inject: (mask: number) -> (),
+    bind: (mask: number, callback: Button) -> number,
 }
 
 export type AudioApi = {
@@ -442,6 +618,33 @@ export type AudioApi = {
     play_se: (id: number) -> (),
     cue: (id: string) -> (),
     bgm: () -> number,
+    play_bgm: (track: number, level: number?, shape: number?) -> (),
+    stop_bgm: () -> (),
+    set_muted: (muted: boolean) -> (),
+}
+
+export type HostInfo = {
+    version: string,
+    region: string,
+    serial: string,
+    developer_mode: boolean,
+    vanilla: boolean,
+    hardcore: boolean,
+}
+
+export type HostSettingsApi = {
+    get: (id: string) -> string?,
+    set: (id: string, value: string) -> boolean,
+    list: () -> StringList,
+}
+
+export type HostApi = {
+    info: () -> HostInfo,
+    settings: HostSettingsApi,
+}
+
+export type ConsoleApi = {
+    register: (name: string, help: string, callback: ConsoleCommandCallback) -> boolean,
 }
 
 export type InternalsApi = {
@@ -450,6 +653,7 @@ export type InternalsApi = {
 
 export type MemoryApi = {
     sym: (symbol: string) -> number,
+    symbols: () -> SymbolMap,
     read_bytes: (address: number, size: number) -> string,
     write_bytes: (address: number, data: string) -> (),
     read_u8: MemoryRead,
@@ -470,6 +674,8 @@ export type GameApi = {
     battle: Battle,
     field: Field,
     world: Field,
+    camera: Singleton<Fields>,
+    scenario: Singleton<Fields>,
     flags: FlagsApi,
     time: TimeApi,
     timers: TimersApi,
@@ -498,5 +704,7 @@ declare text: TextApi
 declare ui: UIApi
 declare input: InputApi
 declare audio: AudioApi
+declare host: HostApi?
+declare console: ConsoleApi?
 declare internals: InternalsApi?
 declare mem: MemoryApi?

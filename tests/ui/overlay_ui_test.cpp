@@ -7432,6 +7432,66 @@ void TestPocketGuideOverlayTransitionAndTitleMenu()
     controller.Close();
 }
 
+void TestConsoleReplAndScriptCommands()
+{
+    Settings settings{};
+    settings.developer_mode = false;
+    OverlayConfig cfg{};
+    cfg.settings = &settings;
+    cfg.console_eval_lua = [](std::string_view code) -> std::pair<bool, std::string>
+    { return {true, "eval:" + std::string(code)}; };
+    cfg.console_script_cmd = [](std::string_view name,
+                                std::string_view args) -> std::optional<std::string>
+    {
+        if (name == "greet")
+        {
+            return "hello " + std::string(args);
+        }
+        return std::nullopt;
+    };
+    cfg.console_script_cmds = []() -> std::vector<std::pair<std::string, std::string>>
+    { return {{"greet", "say hi"}}; };
+    cfg.console_mods_list = []() -> std::string { return "mods: demo@1.0"; };
+    cfg.console_mods_reload = []() -> std::string { return "reloaded 1 script mod(s)"; };
+
+    OverlayController controller;
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    ui::ConsoleState con{};
+
+    // Gated off without developer_mode.
+    ui::ExecuteConsoleCommand(con, "lua return 1 + 1", ov);
+    CHECK(!con.output.empty() && con.output.back().contains("Developer mode"));
+
+    settings.developer_mode = true;
+    ui::ExecuteConsoleCommand(con, "lua return 2 + 2", ov);
+    CHECK(!con.output.empty() && con.output.back() == "eval:return 2 + 2");
+    ui::ExecuteConsoleCommand(con, "mods", ov);
+    CHECK(!con.output.empty() && con.output.back() == "mods: demo@1.0");
+    ui::ExecuteConsoleCommand(con, "mods reload", ov);
+    CHECK(!con.output.empty() && con.output.back() == "reloaded 1 script mod(s)");
+    ui::ExecuteConsoleCommand(con, "greet Ryu", ov);
+    CHECK(!con.output.empty() && con.output.back() == "hello Ryu");
+    ui::ExecuteConsoleCommand(con, "help", ov);
+    bool saw_greet = false;
+    for (const auto& line : con.output)
+    {
+        if (line.contains("greet"))
+        {
+            saw_greet = true;
+        }
+    }
+    CHECK(saw_greet);
+
+    // Gated off in vanilla/hardcore mode.
+    ov.cfg.vanilla = true;
+    ui::ExecuteConsoleCommand(con, "lua return 3", ov);
+    CHECK(!con.output.empty() && con.output.back().contains("disabled"));
+    ui::ExecuteConsoleCommand(con, "mods reload", ov);
+    CHECK(!con.output.empty() && con.output.back().contains("disabled"));
+    controller.Close();
+}
+
 void RunInputAndTouchTests()
 {
     TestTouchControlsDrawMatchesHitTest();
@@ -7443,6 +7503,7 @@ void RunInputAndTouchTests()
     TestNavigationRepeatAndCyclicTabs();
     TestNavigationStateMachines();
     TestZeroDuplicateOverlayEntries();
+    TestConsoleReplAndScriptCommands();
 }
 
 }

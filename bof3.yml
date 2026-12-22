@@ -29,6 +29,10 @@ globals:
     any: true
   audio:
     any: true
+  host:
+    any: true
+  console:
+    any: true
   internals:
     any: true
   mem:
