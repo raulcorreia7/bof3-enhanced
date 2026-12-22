@@ -126,6 +126,7 @@ struct BuiltPage
     GridModel grid{};
     PageLayoutKind layout = PageLayoutKind::List;
     bool apply_changes_on_action = true;
+    std::function<void(const Canvas&, const Rect&, const theme::UITheme&)> custom_draw{};
 };
 
 struct SearchHit
@@ -156,6 +157,17 @@ public:
     [[nodiscard]] PageLayoutKind Layout() const noexcept { return m_layout; }
 
     void SetLayout(PageLayoutKind layout) noexcept { m_layout = layout; }
+
+    void SetCustomDraw(std::function<void(const Canvas&, const Rect&, const theme::UITheme&)> fn)
+    {
+        m_custom_draw = std::move(fn);
+    }
+
+    [[nodiscard]] const std::function<void(const Canvas&, const Rect&, const theme::UITheme&)>&
+    CustomDraw() const noexcept
+    {
+        return m_custom_draw;
+    }
 
     void Add(Row row);
     void Header(std::string label, std::string id = {});
@@ -190,6 +202,7 @@ private:
     std::vector<Row> m_rows;
     std::vector<Row> m_advanced_rows;
     GridModel m_grid;
+    std::function<void(const Canvas&, const Rect&, const theme::UITheme&)> m_custom_draw{};
     std::string m_pending_group_title;
     std::string m_pending_group_id;
 };

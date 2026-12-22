@@ -5,7 +5,9 @@
 #include "ui/screens/menu.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/markdown.h"
 #include "ui/toolkit/prompts.h"
+#include "ui/toolkit/texture_bank.h"
 #include "ui/toolkit/theme.h"
 
 #include <cstddef>
@@ -113,6 +115,10 @@ struct PocketGuideState
     std::vector<std::string> raw_lines;
     std::vector<WrappedGuideLine> wrapped_lines;
     std::size_t wrapped_cols = 0U;
+    std::string raw_markdown;
+    bool use_markdown = false;
+    ::ui::MarkdownLayoutCache md_cache;
+    const ::ui::UITextureBank* textures = nullptr;
     std::string loaded_key;
     std::filesystem::path bookmarks_path;
     GuideBookmarks bookmarks;

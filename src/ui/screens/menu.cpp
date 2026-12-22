@@ -2451,6 +2451,17 @@ void Draw(const Canvas& c, const Model& model, const MenuState& st, Device devic
     {
         DrawGrid(ctx, lay, model, st);
     }
+    else if (model.in_subpage && model.page_layout == PageLayoutKind::Custom && model.custom_draw)
+    {
+        if (!model.sub_title.empty())
+        {
+            const std::string heading = model.sub_breadcrumb.empty()
+                                            ? model.sub_title
+                                            : (model.sub_breadcrumb + " > " + model.sub_title);
+            DrawSubViewTitle(ctx, lay, heading, ctx.theme.HasGameStyle());
+        }
+        model.custom_draw(ctx.canvas, lay.row_area, ctx.theme);
+    }
     else
     {
         DrawRows(ctx, lay, model, st);
