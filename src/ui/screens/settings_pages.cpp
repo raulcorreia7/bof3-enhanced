@@ -1,3 +1,4 @@
+#include "base/build_info.h"
 #include "base/log.h"
 #include "base/math.h"
 #include "engine/feature_flags.h"
@@ -1095,6 +1096,14 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     (void)builder.Setting("content.allow_custom_source");
     (void)builder.Setting("content.auto_update");
     builder.EndGroup();
+    const BuildInfo& build = GetBuildInfo();
+    builder.Group("Installed Build", "group:installed_build");
+    ui::Row version = ui::Header(std::format("v{} ({})", build.version, build.git_commit));
+    version.id = "updates.version";
+    version.help = "Current build version and commit. Start bof3-launcher to check for and install "
+                   "updates.";
+    builder.Add(std::move(version));
+    builder.EndGroup();
 }
 
 void BuildLanguagesPage(ui::PageBuilder& builder, ui::MenuContext& context)
@@ -1687,7 +1696,7 @@ void RegisterSystemToolPages(ui::PageRegistry& registry)
         .tab_id = "system",
         .parent_id = "system",
         .title = "Updates",
-        .help = "Check for updates and install verified releases.",
+        .help = "Show the installed version and configure verified launcher updates.",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderThird,
         .build = BuildUpdatesPage,

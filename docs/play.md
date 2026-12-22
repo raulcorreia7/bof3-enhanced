@@ -48,10 +48,10 @@ preserving saves, mods, `bof3.toml`, guides and language files, and keeps the pr
 (`prompt_enabled`, `auto_apply`, `show_changelog`, timeout, check frequency) and registered content
 manifest are configurable under `[system.updates]` and `[system.content]` in `bof3.toml`.
 
-Open **System → Updates** in the game to configure **Check for Updates Automatically**, channel and
-**Skip this version** (`updates.skip_version`); changes apply on the next launcher start. The
-launcher also provides `--check-update` and `--download-update --out DIR` for scripts.
-[Updates, verification and rollback](docs/updates.md)
+Open **System → Updates** in the game to see the installed build version and commit, and configure
+**Check for Updates Automatically**, channel and **Skip this version** (`updates.skip_version`);
+changes apply on the next launcher start. The launcher also provides `--check-update` and
+`--download-update --out DIR` for scripts. [Updates, verification and rollback](docs/updates.md)
 
 ## Open settings
 

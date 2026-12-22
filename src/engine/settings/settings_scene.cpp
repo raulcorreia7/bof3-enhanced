@@ -21,23 +21,25 @@ int NormalizeHudOpacity(std::int64_t raw)
 }
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-constexpr std::array<ChoiceOption, 9> kSceneChoices = {{
+constexpr std::array<ChoiceOption, 10> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
-    {"hd2d_warm", "HD-2D Warm", 2},
-    {"cinematic_gi", "Cinematic GI", 3},
-    {"christmas", "Christmas", 4},
-    {"night", "Night", 5},
-    {"dusk", "Golden Hour", 6},
-    {"rainy", "Rainy Evening", 7},
-    {"custom", "Custom", 8},
+    {"hd2d", "2D HD", 2, "hd2d_warm"},
+    {"hd2d_plus", "2D HD+", 3},
+    {"cinematic_gi", "Cinematic GI", 4},
+    {"christmas", "Christmas", 5},
+    {"night", "Night", 6},
+    {"dusk", "Golden Hour", 7},
+    {"rainy", "Rainy Evening", 8},
+    {"custom", "Custom", 9},
 }};
 #else
-constexpr std::array<ChoiceOption, 4> kSceneChoices = {{
+constexpr std::array<ChoiceOption, 5> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
-    {"hd2d_warm", "HD-2D Warm", 2},
-    {"custom", "Custom", 3},
+    {"hd2d", "2D HD", 2, "hd2d_warm"},
+    {"hd2d_plus", "2D HD+", 3},
+    {"custom", "Custom", 4},
 }};
 #endif
 
@@ -89,32 +91,36 @@ struct ScenePreset
 };
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-constexpr std::array<ScenePreset, 8> kScenePresets = {{
+constexpr std::array<ScenePreset, 9> kScenePresets = {{
     // 0: Vanilla — 100% original parity, all scene lighting & FX off.
     {0, 65, 80, 80, 0, 0, 0, false, false, false, false, false, false, false, false, false},
     // 1: Crisp HD — clean low-overhead half-res GI + bilateral AO + surface detail (RPi3/Deck).
     {1, 55, 75, 70, 0, 0, 0, false, false, true, false, false, false, true, false, true},
-    // 2: HD-2D Warm — balanced zero-bleed warm HD-2D look (clean by default; particles opt-in).
-    {2, 65, 80, 80, 0, 0, 1, false, false, true, false, false, true, true, false, true},
-    // 3: Cinematic GI — rich energy-conserving GI + 20-minute solar day/night cycle.
+    // 2: 2D HD — low lighting/shadows, ambient occlusion + environmental light, original palette.
+    {1, 55, 75, 70, 0, 0, 0, false, false, true, false, false, true, false, false, true},
+    // 3: 2D HD+ — high lighting/shadows, ambient occlusion + environmental light, original palette.
+    {2, 65, 80, 80, 0, 0, 0, false, false, true, false, false, true, false, false, true},
+    // 4: Cinematic GI — rich energy-conserving GI + 20-minute solar day/night cycle.
     {2, 80, 95, 85, 6, 0, 3, false, false, true, false, false, true, true, false, true},
-    // 4: Christmas — crisp winter light + world-anchored snow + subtle mist.
+    // 5: Christmas — crisp winter light + world-anchored snow + subtle mist.
     {2, 70, 85, 75, 2, 3, 2, true, false, true, false, false, true, true, false, true},
-    // 5: Night — serene moonlit Oklab night + fireflies + soft mist.
+    // 6: Night — serene moonlit Oklab night + fireflies + soft mist.
     {2, 75, 90, 80, 4, 1, 0, true, false, true, false, false, true, true, false, true},
-    // 6: Golden Hour — warm Kelvin sunset + drifting petals & leaves.
+    // 7: Golden Hour — warm Kelvin sunset + drifting petals & leaves.
     {2, 75, 90, 85, 7, 4, 1, false, false, true, false, false, true, true, false, true},
-    // 7: Rainy Evening — twilight rain streaks + cool tone + mist.
+    // 8: Rainy Evening — twilight rain streaks + cool tone + mist.
     {2, 70, 85, 80, 3, 2, 2, true, false, true, false, false, true, true, false, true},
 }};
 #else
-constexpr std::array<ScenePreset, 3> kScenePresets = {{
+constexpr std::array<ScenePreset, 4> kScenePresets = {{
     // 0: Vanilla — 100% original parity, all scene lighting & FX off.
     {0, 65, 80, 80, 0, 0, 0, false, false, false, false, false, false, false, false, false},
     // 1: Crisp HD — clean low-overhead half-res GI + bilateral AO + surface detail (RPi3/Deck).
     {1, 55, 75, 70, 0, 0, 0, false, false, true, false, false, false, true, false, true},
-    // 2: HD-2D Warm — balanced zero-bleed warm HD-2D look (clean by default; particles opt-in).
-    {2, 65, 80, 80, 0, 0, 1, false, false, true, false, false, true, true, false, true},
+    // 2: 2D HD — low lighting/shadows, ambient occlusion + environmental light, original palette.
+    {1, 55, 75, 70, 0, 0, 0, false, false, true, false, false, true, false, false, true},
+    // 3: 2D HD+ — high lighting/shadows, ambient occlusion + environmental light, original palette.
+    {2, 65, 80, 80, 0, 0, 0, false, false, true, false, false, true, false, false, true},
 }};
 #endif
 
@@ -234,11 +240,11 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .save_in_bulk = false,
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-        .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, HD-2D Warm, "
+        .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, "
                 "Cinematic GI, Christmas, Night, Golden Hour, Rainy Evening, or Custom). "
                 "Vanilla switches every effect off.",
 #else
-        .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, HD-2D Warm, or "
+        .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, or "
                 "Custom). Vanilla switches every effect off.",
 #endif
         .default_int = 0,
