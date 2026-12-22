@@ -6,6 +6,7 @@
 #include "base/log.h"
 #include "internal.h"
 #include "platform/input/touch_pad.h"
+#include "platform/video/quad_geometry.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
 #include <SDL3/SDL_error.h>
@@ -70,7 +71,6 @@ struct FragmentUbo
 
 constexpr std::size_t kTriangleCorners = 3U;
 using TrianglePoints = std::array<core::Vec2, kTriangleCorners>;
-constexpr std::array kQuadCorners = {0U, 1U, 2U, 0U, 2U, 3U};
 constexpr float kCrossStrokeScale = 2.0F;
 
 constexpr std::uint32_t kWhitePixel = 0xFFFFFFFFU;
@@ -400,9 +400,9 @@ void TouchOverlay::Fill(const core::Rect& r, std::uint32_t color)
     m_vertices.push_back({.x = r.x1, .y = r.y0, .col = color});
     m_vertices.push_back({.x = r.x1, .y = r.y1, .col = color});
     m_vertices.push_back({.x = r.x0, .y = r.y1, .col = color});
-    for (const std::uint32_t corner : kQuadCorners)
+    for (const std::uint16_t corner : kQuadLoopIndices)
     {
-        m_indices.push_back(base + corner);
+        m_indices.push_back(base + static_cast<std::uint32_t>(corner));
     }
 }
 
@@ -430,9 +430,9 @@ void TouchOverlay::Line(core::Vec2 from, core::Vec2 to, float width, std::uint32
     {
         m_vertices.push_back({.x = p.x, .y = p.y, .col = color});
     }
-    for (const std::uint32_t corner : kQuadCorners)
+    for (const std::uint16_t corner : kQuadLoopIndices)
     {
-        m_indices.push_back(base + corner);
+        m_indices.push_back(base + static_cast<std::uint32_t>(corner));
     }
 }
 
