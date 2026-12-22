@@ -46,19 +46,14 @@ constexpr Color32 kGreen = Rgba32(92U, 204U, 152U, 255U);
 constexpr Color32 kXGreen = Rgba32(108U, 192U, 72U, 255U);
 constexpr Color32 kXYellow = Rgba32(244U, 200U, 52U, 255U);
 
-constexpr char32_t kUtf8Lead3 = 0xE0U;
-constexpr char32_t kUtf8Cont = 0x80U;
-constexpr char32_t kUtf8Mask = 0x3FU;
-constexpr unsigned kUtf8ShiftHigh = 12U;
-constexpr unsigned kUtf8ShiftMid = 6U;
 constexpr char32_t kGlyphDefaultFace = 0x21D3;
 constexpr char32_t kGlyphDefaultPlain = 0x21CE;
 
 std::string Utf8(char32_t cp)
 {
-    return {static_cast<char>(kUtf8Lead3 | (cp >> kUtf8ShiftHigh)),
-            static_cast<char>(kUtf8Cont | ((cp >> kUtf8ShiftMid) & kUtf8Mask)),
-            static_cast<char>(kUtf8Cont | (cp & kUtf8Mask))};
+    std::string out;
+    core::AppendUtf8(out, cp);
+    return out;
 }
 
 struct Face

@@ -1,5 +1,6 @@
 #include "ui/toolkit/font_atlas.h"
 
+#include "base/endian.h"
 #include "engine/localization.h"
 #include "engine/utf8.h"
 #include "ui/toolkit/draw_backend.h"
@@ -84,19 +85,9 @@ std::vector<std::uint8_t> DecodeBase85(const char* src)
     return dst;
 }
 
-std::uint32_t ReadBe16(const std::uint8_t* p) noexcept
-{
-    return (static_cast<std::uint32_t>(p[0]) << kShift8) | static_cast<std::uint32_t>(p[1]);
-}
-
 std::uint32_t ReadBe24(const std::uint8_t* p) noexcept
 {
-    return (static_cast<std::uint32_t>(p[0]) << kShift16) | ReadBe16(p + 1);
-}
-
-std::uint32_t ReadBe32(const std::uint8_t* p) noexcept
-{
-    return (static_cast<std::uint32_t>(p[0]) << kShift24) | ReadBe24(p + 1);
+    return (static_cast<std::uint32_t>(p[0]) << kShift16) | core::ReadBe16(p + 1);
 }
 
 struct StbDecompState
@@ -154,7 +145,7 @@ bool StepSmallToken(StbDecompState& st, std::uint8_t b0)
     }
     if (b0 >= kTagMatchMed)
     {
-        st.CopyMatch(static_cast<std::size_t>(ReadBe16(p) - kMedBase) + 1U,
+        st.CopyMatch(static_cast<std::size_t>(core::ReadBe16(p) - kMedBase) + 1U,
                      static_cast<std::size_t>(p[2]) + 1U);
         st.in_pos += kTokLen3;
         return true;
@@ -187,20 +178,20 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
     if (b0 >= kTagMatch24B)
     {
         st.CopyMatch(static_cast<std::size_t>(ReadBe24(p) - kBase24B) + 1U,
-                     static_cast<std::size_t>(ReadBe16(p + kByteIdx3)) + 1U);
+                     static_cast<std::size_t>(core::ReadBe16(p + kByteIdx3)) + 1U);
         st.in_pos += kTokLen5;
         return true;
     }
     if (b0 >= kTagLitMed)
     {
-        const std::size_t len = static_cast<std::size_t>(ReadBe16(p) - kBaseLitMed) + 1U;
+        const std::size_t len = static_cast<std::size_t>(core::ReadBe16(p) - kBaseLitMed) + 1U;
         st.CopyLit(st.in_pos + 2U, len);
         st.in_pos += 2U + len;
         return true;
     }
     if (b0 == kTagLitLong)
     {
-        const std::size_t len = static_cast<std::size_t>(ReadBe16(p + 1)) + 1U;
+        const std::size_t len = static_cast<std::size_t>(core::ReadBe16(p + 1)) + 1U;
         st.CopyLit(st.in_pos + kTokLen3, len);
         st.in_pos += kTokLen3 + len;
         return true;
@@ -209,7 +200,7 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
     {
         const bool is_a = b0 == kTagMatchLongA;
         const std::size_t len =
-            (is_a ? static_cast<std::size_t>(p[kByteIdx4]) : ReadBe16(p + kByteIdx4)) + 1U;
+            (is_a ? static_cast<std::size_t>(p[kByteIdx4]) : core::ReadBe16(p + kByteIdx4)) + 1U;
         st.CopyMatch(static_cast<std::size_t>(ReadBe24(p + 1)) + 1U, len);
         st.in_pos += is_a ? kTokLen5 : kTokLen6;
         return true;
@@ -220,12 +211,12 @@ bool StepLargeToken(StbDecompState& st, std::uint8_t b0)
 std::vector<std::uint8_t> DecodeCompressedBase85(const char* b85)
 {
     const std::vector<std::uint8_t> comp = DecodeBase85(b85);
-    if (comp.size() < kStbHeaderBytes || ReadBe32(comp.data()) != kStbMagic ||
-        ReadBe32(comp.data() + kStbHeaderReservedOff) != 0U)
+    if (comp.size() < kStbHeaderBytes || core::ReadBe32(comp.data()) != kStbMagic ||
+        core::ReadBe32(comp.data() + kStbHeaderReservedOff) != 0U)
     {
         return {};
     }
-    const std::uint32_t out_len = ReadBe32(comp.data() + kStbHeaderSizeOff);
+    const std::uint32_t out_len = core::ReadBe32(comp.data() + kStbHeaderSizeOff);
     StbDecompState st{
         .in = comp, .in_pos = kStbHeaderBytes, .out = std::vector<std::uint8_t>(out_len)};
     constexpr std::uint8_t kSmallThreshold = 0x20U;

@@ -1,10 +1,13 @@
 #include "platform/net/http_client.h"
 
-#include <algorithm>
+#ifndef _WIN32
+  #include "base/strings.h"
+  #include "platform/net/curl_process.h"
+#endif
+
 #include <array>
 #include <charconv>
 #include <cstddef>
-#include <cstdlib>
 #include <format>
 #include <limits>
 #include <string>
@@ -26,10 +29,7 @@
 // clang-format on
 #else
   #include <SDL3/SDL_error.h>
-  #include <SDL3/SDL_iostream.h>
   #include <SDL3/SDL_process.h>
-  #include <SDL3/SDL_properties.h>
-  #include <SDL3/SDL_timer.h>
 #endif
 
 namespace platform::net
@@ -261,68 +261,6 @@ struct WinHttpHandle
 constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
 constexpr std::size_t kCurlArgCount = 15U;
 
-[[nodiscard]] HttpResult ReadCurlStream(SDL_IOStream* stream, std::size_t max_bytes)
-{
-    HttpResult result{};
-    if (stream == nullptr)
-    {
-        result.error = "Failed to open curl output stream";
-        return result;
-    }
-    constexpr std::size_t kChunkSize = 16384UZ;
-    std::array<std::byte, kChunkSize> buf{};
-    for (;;)
-    {
-        const std::size_t count = SDL_ReadIO(stream, buf.data(), buf.size());
-        if (count == 0U)
-        {
-            const SDL_IOStatus status = SDL_GetIOStatus(stream);
-            if (status == SDL_IO_STATUS_EOF)
-            {
-                break;
-            }
-            if (status == SDL_IO_STATUS_NOT_READY)
-            {
-                // SDL process pipes are non-blocking; wait for curl to produce the next chunk.
-                SDL_Delay(1);
-                continue;
-            }
-            result.error = "Failed while reading curl output";
-            result.body.clear();
-            return result;
-        }
-        if (count > max_bytes - result.body.size())
-        {
-            result.error = "Download exceeded maximum allowed size";
-            result.body.clear();
-            return result;
-        }
-        result.body.insert(result.body.end(), buf.begin(),
-                           buf.begin() + static_cast<std::ptrdiff_t>(count));
-    }
-    result.ok = true;
-    return result;
-}
-
-[[nodiscard]] bool StartsWithCaseInsensitive(std::string_view text,
-                                             std::string_view prefix) noexcept
-{
-    if (text.size() < prefix.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0U; i < prefix.size(); ++i)
-    {
-        const auto lower = [](char c) noexcept -> char
-        { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; };
-        if (lower(text[i]) != lower(prefix[i]))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
 [[nodiscard]] int ParseHttpStatusLine(std::string_view line) noexcept
 {
     if (!line.starts_with("HTTP/"))
@@ -340,20 +278,6 @@ constexpr std::size_t kCurlArgCount = 15U;
     return ec == std::errc{} ? code : 0;
 }
 
-[[nodiscard]] std::string_view TrimHttpWhitespace(std::string_view value) noexcept
-{
-    while (!value.empty() &&
-           (value.front() == ' ' || value.front() == '\t' || value.front() == '\r'))
-    {
-        value.remove_prefix(1U);
-    }
-    while (!value.empty() && (value.back() == ' ' || value.back() == '\t' || value.back() == '\r'))
-    {
-        value.remove_suffix(1U);
-    }
-    return value;
-}
-
 [[nodiscard]] std::string ExtractLocationHeader(std::string_view headers)
 {
     constexpr std::string_view kLocationPrefix = "location:";
@@ -367,10 +291,10 @@ constexpr std::size_t kCurlArgCount = 15U;
         {
             line.remove_suffix(1U);
         }
-        if (StartsWithCaseInsensitive(line, kLocationPrefix))
+        if (core::StartsWithIgnoreCaseAscii(line, kLocationPrefix))
         {
             line.remove_prefix(kLocationPrefix.size());
-            return std::string(TrimHttpWhitespace(line));
+            return std::string(core::TrimAscii(line));
         }
         pos = end == std::string_view::npos ? headers.size() : end + 1U;
     }
@@ -456,30 +380,6 @@ constexpr std::size_t kCurlArgCount = 15U;
     return result;
 }
 
-[[nodiscard]] std::vector<std::string> CurlExecutableCandidates()
-{
-    std::vector<std::string> candidates;
-    const auto add = [&candidates](std::string_view candidate)
-    {
-        if (!candidate.empty() && std::ranges::find(candidates, candidate) == candidates.end())
-        {
-            candidates.emplace_back(candidate);
-        }
-    };
-    if (const char* override_curl = std::getenv("BOF3_CURL");
-        override_curl != nullptr && override_curl[0] != '\0')
-    {
-        add(override_curl);
-    }
-    add("curl");
-    add("/usr/bin/curl");
-    add("/usr/local/bin/curl");
-    add("/opt/homebrew/bin/curl");
-    add("/opt/local/bin/curl");
-    add("/bin/curl");
-    return candidates;
-}
-
 [[nodiscard]] std::array<const char*, kCurlArgCount> MakeCurlArgv(const std::string& curl_exe,
                                                                   const std::string& max_time_str,
                                                                   const std::string& max_size_str,
@@ -512,22 +412,11 @@ constexpr std::size_t kCurlArgCount = 15U;
     const std::string max_time_str = max_bytes > kLargeDownloadBytes ? "300" : "30";
     const std::string url_str(url);
     std::string last_error = "curl was not found; install curl or set BOF3_CURL";
-    for (const std::string& curl_exe : CurlExecutableCandidates())
+    for (const std::string& curl_exe : CurlCandidates())
     {
         const std::array<const char*, kCurlArgCount> argv =
             MakeCurlArgv(curl_exe, max_time_str, max_size_str, url_str);
-        const SDL_PropertiesID props = SDL_CreateProperties();
-        if (props == 0U)
-        {
-            return {.ok = false, .body = {}, .error = "Failed to configure curl process"};
-        }
-        SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER,
-                               const_cast<void*>(static_cast<const void*>(argv.data())));
-        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_NULL);
-        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
-        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
-        SDL_Process* const proc = SDL_CreateProcessWithProperties(props);
-        SDL_DestroyProperties(props);
+        SDL_Process* const proc = SpawnCurlProcess(argv);
         if (proc == nullptr)
         {
             last_error =
@@ -538,7 +427,9 @@ constexpr std::size_t kCurlArgCount = 15U;
             max_bytes > std::numeric_limits<std::size_t>::max() - kMaxHttpHeaderBytes
                 ? std::numeric_limits<std::size_t>::max()
                 : max_bytes + kMaxHttpHeaderBytes;
-        HttpResult result = ReadCurlStream(SDL_GetProcessOutput(proc), pipe_cap);
+        HttpResult result{};
+        result.ok =
+            ReadProcessPipe(SDL_GetProcessOutput(proc), pipe_cap, result.body, result.error);
         if (!result.ok)
         {
             (void)SDL_KillProcess(proc, true);

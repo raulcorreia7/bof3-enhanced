@@ -6,19 +6,19 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <mutex>
 #include <optional>
-#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
+
+#define TOML_EXCEPTIONS 0
+#include <toml++/toml.hpp>
 
 namespace frontend
 {
@@ -29,7 +29,6 @@ constexpr std::uint32_t kRgbMask = 0x00FFFFFFU;
 constexpr std::uint16_t kVramPageMask = 0x01FFU;
 constexpr std::int64_t kMaxU16 = 0xFFFF;
 constexpr int kMaxVramCoord = 255;
-constexpr std::size_t kMaxFloatLen = 64U;
 constexpr std::size_t kGlowColorSlots = 4U;
 constexpr int kMaxWeatherOrGrade = 4;
 constexpr int kDecBase = 10;
@@ -53,9 +52,6 @@ constexpr float kMaxNormalOrSpec = 2.0F;
 constexpr float kMaxEmissiveGain = 4.0F;
 constexpr float kMaxRimGain = 3.0F;
 constexpr float kMaxAoGain = 2.0F;
-constexpr std::string_view kAreaPrefix = "area.";
-constexpr std::string_view kMaterialsPrefix = "materials.";
-constexpr std::size_t kDoubleBracketLen = 4U;
 
 constexpr std::array<std::pair<std::string_view, SceneEnvironment>, 11> kRegionNames = {{
     {"default", SceneDefault},
@@ -247,172 +243,130 @@ void MarkRenderOverridesDirty() noexcept
     gpu.present.scene_fade_valid = false;
 }
 
-// Lightweight TOML helpers for comments, strings, ints/hex, floats, bools, and int arrays.
-[[nodiscard]] std::string_view Trim(std::string_view sv) noexcept
+[[nodiscard]] std::optional<float> AsFloat(const toml::node& node) noexcept
 {
-    while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.front())) != 0)
+    double raw = 0.0;
+    if (const auto* real = node.as_floating_point())
     {
-        sv.remove_prefix(1U);
+        raw = real->get();
     }
-    while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.back())) != 0)
+    else if (const auto* integer = node.as_integer())
     {
-        sv.remove_suffix(1U);
+        raw = static_cast<double>(integer->get());
     }
-    return sv;
+    else
+    {
+        return std::nullopt;
+    }
+    const auto val = static_cast<float>(raw);
+    return std::isfinite(val) ? std::optional<float>(val) : std::nullopt;
 }
 
-[[nodiscard]] std::string_view StripComment(std::string_view line) noexcept
+[[nodiscard]] bool SetOptFloat(std::optional<float>& dst, const toml::node& node) noexcept
 {
-    bool in_quote = false;
-    for (std::size_t i = 0; i < line.size(); ++i)
-    {
-        if (line[i] == '"')
-        {
-            in_quote = !in_quote;
-        }
-        else if (line[i] == '#' && !in_quote)
-        {
-            return line.substr(0U, i);
-        }
-    }
-    return line;
+    dst = AsFloat(node);
+    return dst.has_value();
 }
 
-[[nodiscard]] bool ParseBool(std::string_view v, bool& out) noexcept
+[[nodiscard]] bool SetFloat(float& dst, const toml::node& node) noexcept
 {
-    if (v == "true" || v == "false")
-    {
-        out = (v == "true");
-        return true;
-    }
-    return false;
-}
-
-[[nodiscard]] bool ParseInt(std::string_view v, std::int64_t& out) noexcept
-{
-    v = Trim(v);
-    if (v.empty())
+    const auto f = AsFloat(node);
+    if (!f)
     {
         return false;
+    }
+    dst = *f;
+    return true;
+}
+
+[[nodiscard]] bool SetOptBool(std::optional<bool>& dst, const toml::node& node) noexcept
+{
+    const auto* b = node.as_boolean();
+    if (b == nullptr)
+    {
+        return false;
+    }
+    dst = b->get();
+    return true;
+}
+
+[[nodiscard]] bool SetBool(bool& dst, const toml::node& node) noexcept
+{
+    const auto* b = node.as_boolean();
+    if (b == nullptr)
+    {
+        return false;
+    }
+    dst = b->get();
+    return true;
+}
+
+[[nodiscard]] std::optional<std::uint16_t> ParseAreaId(std::string_view text) noexcept
+{
+    if (text.empty())
+    {
+        return std::nullopt;
     }
     int base = kDecBase;
-    bool neg = false;
-    if (v.front() == '-' || v.front() == '+')
-    {
-        neg = (v.front() == '-');
-        v.remove_prefix(1U);
-    }
-    if (v.size() > 2U && v[0] == '0' && (v[1] == 'x' || v[1] == 'X'))
+    if (text.size() > 2U && text[0] == '0' && (text[1] == 'x' || text[1] == 'X'))
     {
         base = kHexBase;
-        v.remove_prefix(2U);
+        text.remove_prefix(2U);
     }
-    std::uint64_t mag = 0U;
-    const auto [ptr, ec] = std::from_chars(v.data(), v.data() + v.size(), mag, base);
-    if (ec != std::errc{} || ptr != v.data() + v.size())
+    std::uint16_t id = 0U;
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), id, base);
+    if (ec != std::errc{} || ptr != text.data() + text.size())
     {
-        return false;
+        return std::nullopt;
     }
-    out = neg ? -static_cast<std::int64_t>(mag) : static_cast<std::int64_t>(mag);
-    return true;
+    return id;
 }
 
-[[nodiscard]] bool ParseFloat(std::string_view v, float& out) noexcept
+[[nodiscard]] std::optional<SceneEnvironment> ParseRegion(const toml::node& node) noexcept
 {
-    v = Trim(v);
-    if (v.empty() || v.size() >= kMaxFloatLen)
+    if (const auto* iv = node.as_integer())
     {
-        return false;
-    }
-    std::string buf(v);
-    char* end = nullptr;
-    const float val = std::strtof(buf.c_str(), &end);
-    if (end != buf.c_str() + buf.size() || !std::isfinite(val))
-    {
-        return false;
-    }
-    out = val;
-    return true;
-}
-
-[[nodiscard]] bool ParseString(std::string_view v, std::string& out)
-{
-    v = Trim(v);
-    if (v.size() >= 2U && v.front() == '"' && v.back() == '"')
-    {
-        out.assign(v.substr(1U, v.size() - 2U));
-        return true;
-    }
-    return false;
-}
-
-[[nodiscard]] bool ParseGlowColors(std::string_view v,
-                                   std::array<int, kGlowColorSlots>& out) noexcept
-{
-    v = Trim(v);
-    if (v.size() < 2U || v.front() != '[' || v.back() != ']')
-    {
-        return false;
-    }
-    v = v.substr(1U, v.size() - 2U);
-    out = {-1, -1, -1, -1};
-    for (std::size_t idx = 0U; !v.empty() && idx < out.size();)
-    {
-        const std::size_t comma = v.find(',');
-        const std::string_view elem =
-            Trim(comma == std::string_view::npos ? v : v.substr(0U, comma));
-        v = comma == std::string_view::npos ? std::string_view{} : v.substr(comma + 1U);
-        if (elem.empty())
+        const std::int64_t numeric = iv->get();
+        if (numeric >= static_cast<int>(SceneDefault) &&
+            numeric <= static_cast<int>(SceneOutdoorBattle))
         {
-            continue;
+            return static_cast<SceneEnvironment>(numeric);
         }
-        std::int64_t val = -1;
-        if (!ParseInt(elem, val))
+        return std::nullopt;
+    }
+    if (const auto* sv = node.as_string())
+    {
+        return LookupEnum(kRegionNames, sv->get());
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] std::optional<std::array<int, kGlowColorSlots>>
+ParseGlowColors(const toml::node& node) noexcept
+{
+    const auto* arr = node.as_array();
+    if (arr == nullptr)
+    {
+        return std::nullopt;
+    }
+    std::array<int, kGlowColorSlots> colors{-1, -1, -1, -1};
+    const std::size_t count = std::min(arr->size(), colors.size());
+    for (std::size_t i = 0U; i < count; ++i)
+    {
+        const auto* elem = (*arr)[i].as_integer();
+        if (elem == nullptr)
         {
-            return false;
+            return std::nullopt;
         }
-        out[idx++] = static_cast<int>(val);
+        colors[i] = static_cast<int>(elem->get());
     }
-    return true;
-}
-
-[[nodiscard]] std::optional<SceneEnvironment> ParseRegionName(std::string_view s) noexcept
-{
-    std::int64_t numeric = -1;
-    if (ParseInt(s, numeric) && numeric >= static_cast<int>(SceneDefault) &&
-        numeric <= static_cast<int>(SceneOutdoorBattle))
-    {
-        return static_cast<SceneEnvironment>(numeric);
-    }
-    return LookupEnum(kRegionNames, s);
-}
-
-[[nodiscard]] bool TrySetOptFloat(std::optional<float>& dst, std::string_view val) noexcept
-{
-    float f = 0.0F;
-    if (!ParseFloat(val, f))
-    {
-        return false;
-    }
-    dst = f;
-    return true;
-}
-
-[[nodiscard]] bool TrySetOptBool(std::optional<bool>& dst, std::string_view val) noexcept
-{
-    bool b = false;
-    if (!ParseBool(val, b))
-    {
-        return false;
-    }
-    dst = b;
-    return true;
+    return colors;
 }
 
 bool ApplyAtmosphereFloatField(RenderAtmosphereOverride& a, std::string_view key,
-                               std::string_view val) noexcept
+                               const toml::node& val) noexcept
 {
-    const std::array<std::pair<std::string_view, std::optional<float>*>, 8> fields = {{
+    const std::array<std::pair<std::string_view, std::optional<float>*>, 9> fields = {{
         {"day_phase", &a.day_phase},
         {"sun_azimuth", &a.sun_azimuth},
         {"radiance_gain", &a.radiance_gain},
@@ -421,19 +375,20 @@ bool ApplyAtmosphereFloatField(RenderAtmosphereOverride& a, std::string_view key
         {"ao_strength", &a.ao_strength},
         {"rim_strength", &a.rim_strength},
         {"shaft_strength", &a.shaft_strength},
+        {"fog_density", &a.fog_density},
     }};
     for (const auto& [name, ptr] : fields)
     {
         if (key == name)
         {
-            return TrySetOptFloat(*ptr, val);
+            return SetOptFloat(*ptr, val);
         }
     }
-    return key == "fog_density" && TrySetOptFloat(a.fog_density, val);
+    return false;
 }
 
 bool ApplyAtmosphereBoolField(RenderAtmosphereOverride& a, std::string_view key,
-                              std::string_view val) noexcept
+                              const toml::node& val) noexcept
 {
     const std::array<std::pair<std::string_view, std::optional<bool>*>, 5> fields = {{
         {"ambient_particles", &a.ambient_particles},
@@ -446,35 +401,36 @@ bool ApplyAtmosphereBoolField(RenderAtmosphereOverride& a, std::string_view key,
     {
         if (key == name)
         {
-            return TrySetOptBool(*ptr, val);
+            return SetOptBool(*ptr, val);
         }
     }
     return false;
 }
 
 void ApplyAtmosphereIntField(RenderAtmosphereOverride& a, std::string_view key,
-                             std::string_view val) noexcept
+                             const toml::node& val) noexcept
 {
-    std::int64_t iv = 0;
-    if (!ParseInt(val, iv))
+    const auto* iv = val.as_integer();
+    if (iv == nullptr)
     {
         return;
     }
     if (key == "fog_color")
     {
-        a.fog_color = MaskRgb(static_cast<std::uint32_t>(iv));
+        a.fog_color = MaskRgb(static_cast<std::uint32_t>(iv->get()));
     }
     else if (key == "weather")
     {
-        a.weather = static_cast<int>(iv);
+        a.weather = static_cast<int>(iv->get());
     }
     else if (key == "color_grade")
     {
-        a.color_grade = static_cast<int>(iv);
+        a.color_grade = static_cast<int>(iv->get());
     }
 }
 
-void ApplyAtmosphereField(RenderAtmosphereOverride& a, std::string_view key, std::string_view val)
+void ApplyAtmosphereField(RenderAtmosphereOverride& a, std::string_view key,
+                          const toml::node& val) noexcept
 {
     if (ApplyAtmosphereFloatField(a, key, val) || ApplyAtmosphereBoolField(a, key, val))
     {
@@ -482,9 +438,7 @@ void ApplyAtmosphereField(RenderAtmosphereOverride& a, std::string_view key, std
     }
     if (key == "region")
     {
-        std::string sv;
-        const std::string_view raw = ParseString(val, sv) ? std::string_view(sv) : val;
-        if (const auto r = ParseRegionName(raw))
+        if (const auto r = ParseRegion(val))
         {
             a.region = r;
         }
@@ -492,8 +446,7 @@ void ApplyAtmosphereField(RenderAtmosphereOverride& a, std::string_view key, std
     }
     if (key == "glow_colors")
     {
-        std::array<int, kGlowColorSlots> colors{};
-        if (ParseGlowColors(val, colors))
+        if (const auto colors = ParseGlowColors(val))
         {
             a.glow_colors = colors;
         }
@@ -502,84 +455,103 @@ void ApplyAtmosphereField(RenderAtmosphereOverride& a, std::string_view key, std
     ApplyAtmosphereIntField(a, key, val);
 }
 
-void ApplyMaterialField(RenderMaterialProfile& m, std::string_view key, std::string_view val)
+void ApplyAtmosphereTable(const toml::table& tbl, RenderAtmosphereOverride& a) noexcept
 {
-    const std::array<std::pair<std::string_view, float*>, 7> fields = {{
-        {"roughness", &m.roughness},
-        {"metallic", &m.metallic},
-        {"normal_strength", &m.normal_strength},
-        {"specular_strength", &m.specular_strength},
-        {"emissive_gain", &m.emissive_gain},
-        {"rim_gain", &m.rim_gain},
-        {"ao_gain", &m.ao_gain},
-    }};
-    float f = 0.0F;
-    for (const auto& [name, ptr] : fields)
+    for (const auto& [k, v] : tbl)
     {
-        if (key == name && ParseFloat(val, f))
+        ApplyAtmosphereField(a, k.str(), v);
+    }
+}
+
+void ParseAreaTables(const toml::table* areas, RenderOverrides& out)
+{
+    if (areas == nullptr)
+    {
+        return;
+    }
+    for (const auto& [k, v] : *areas)
+    {
+        const auto id = ParseAreaId(k.str());
+        const auto* tbl = v.as_table();
+        if (id && tbl != nullptr)
         {
-            *ptr = f;
-            m.active = true;
-            return;
+            ApplyAtmosphereTable(*tbl, out.area_atmosphere[*id]);
         }
     }
-    std::int64_t iv = 0;
-    if (key == "albedo_tint" && ParseInt(val, iv))
+}
+
+bool SetSpellIdField(std::uint16_t& spell_id, bool& has_id, const toml::node& val) noexcept
+{
+    const auto* iv = val.as_integer();
+    if (iv == nullptr || iv->get() < 0 || iv->get() > kMaxU16)
     {
-        m.albedo_tint = MaskRgb(static_cast<std::uint32_t>(iv));
-        m.active = true;
+        return false;
     }
+    spell_id = static_cast<std::uint16_t>(iv->get());
+    has_id = true;
+    return true;
 }
 
 void ApplySpellRuleField(RenderSpellRule& rule, std::uint16_t& spell_id, bool& has_id,
-                         std::string_view key, std::string_view val) noexcept
+                         std::string_view key, const toml::node& val) noexcept
 {
-    bool b = false;
-    float f = 0.0F;
-    std::int64_t iv = 0;
-    if ((key == "module_id" || key == "id") && ParseInt(val, iv) && iv >= 0 && iv <= kMaxU16)
+    if (key == "module_id" || key == "id")
     {
-        spell_id = static_cast<std::uint16_t>(iv);
-        has_id = true;
+        (void)SetSpellIdField(spell_id, has_id, val);
+        return;
     }
-    else if (key == "suppress" && ParseBool(val, b))
+    if (key == "suppress")
     {
-        rule.suppress = b;
+        (void)SetOptBool(rule.suppress, val);
+        return;
     }
-    else if (key == "gain" && ParseFloat(val, f))
+    if (key == "gain")
     {
-        rule.gain = f;
+        (void)SetFloat(rule.gain, val);
+        return;
     }
-    else if ((key == "color_tint" || key == "tint") && ParseInt(val, iv))
+    if (key == "color_tint" || key == "tint")
     {
-        rule.color_tint = MaskRgb(static_cast<std::uint32_t>(iv));
+        if (const auto* iv = val.as_integer())
+        {
+            rule.color_tint = MaskRgb(static_cast<std::uint32_t>(iv->get()));
+        }
     }
 }
 
-bool TrySetFloat(float& dst, std::string_view val) noexcept
+void ApplySpellRuleTable(const toml::table& tbl, RenderOverrides& out)
 {
-    float f = 0.0F;
-    if (!ParseFloat(val, f))
+    RenderSpellRule rule{};
+    std::uint16_t spell_id = 0U;
+    bool has_id = false;
+    for (const auto& [k, v] : tbl)
     {
-        return false;
+        ApplySpellRuleField(rule, spell_id, has_id, k.str(), v);
     }
-    dst = f;
-    return true;
+    if (has_id)
+    {
+        SanitizeSpellRule(rule);
+        out.spell_rules[spell_id] = rule;
+    }
 }
 
-bool TrySetBool(bool& dst, std::string_view val) noexcept
+void ParseSpellRuleArray(const toml::array* rules, RenderOverrides& out)
 {
-    bool b = false;
-    if (!ParseBool(val, b))
+    if (rules == nullptr)
     {
-        return false;
+        return;
     }
-    dst = b;
-    return true;
+    for (const toml::node& entry : *rules)
+    {
+        if (const auto* tbl = entry.as_table())
+        {
+            ApplySpellRuleTable(*tbl, out);
+        }
+    }
 }
 
 bool ApplyDynamicLightFloatField(RenderDynamicLight& l, std::string_view key,
-                                 std::string_view val) noexcept
+                                 const toml::node& val) noexcept
 {
     const std::array<std::pair<std::string_view, float*>, 6> floats = {{
         {"x", &l.x},
@@ -595,24 +567,25 @@ bool ApplyDynamicLightFloatField(RenderDynamicLight& l, std::string_view key,
     {
         return false;
     }
-    (void)TrySetFloat(*it->second, val);
+    (void)SetFloat(*it->second, val);
     return true;
 }
 
-void ApplyDynamicLightSpace(RenderDynamicLight& l, std::string_view val)
+void SetLightSpaceField(RenderDynamicLight& l, const toml::node& val) noexcept
 {
-    std::string sv;
-    if (!ParseString(val, sv))
+    const auto* sv = val.as_string();
+    if (sv == nullptr)
     {
         return;
     }
-    if (const auto sp = LookupEnum(kLightSpaces, sv))
+    if (const auto sp = LookupEnum(kLightSpaces, sv->get()))
     {
         l.space = *sp;
     }
 }
 
-void ApplyDynamicLightField(RenderDynamicLight& l, std::string_view key, std::string_view val)
+void ApplyDynamicLightField(RenderDynamicLight& l, std::string_view key,
+                            const toml::node& val) noexcept
 {
     if (ApplyDynamicLightFloatField(l, key, val))
     {
@@ -620,26 +593,49 @@ void ApplyDynamicLightField(RenderDynamicLight& l, std::string_view key, std::st
     }
     if (key == "space")
     {
-        ApplyDynamicLightSpace(l, val);
+        SetLightSpaceField(l, val);
         return;
     }
     if (key == "enabled")
     {
-        (void)TrySetBool(l.enabled, val);
+        (void)SetBool(l.enabled, val);
         return;
     }
-    std::int64_t iv = 0;
-    if (!ParseInt(val, iv))
+    const auto* iv = val.as_integer();
+    if (iv == nullptr)
     {
         return;
     }
-    if (key == "id" && iv > 0)
+    if (key == "id" && iv->get() > 0)
     {
-        l.id = static_cast<std::uint32_t>(iv);
+        l.id = static_cast<std::uint32_t>(iv->get());
     }
     else if (key == "color" || key == "color_rgb")
     {
-        l.color_rgb = MaskRgb(static_cast<std::uint32_t>(iv));
+        l.color_rgb = MaskRgb(static_cast<std::uint32_t>(iv->get()));
+    }
+}
+
+void ParseLightArray(const toml::array* lights, RenderOverrides& out)
+{
+    if (lights == nullptr)
+    {
+        return;
+    }
+    for (const toml::node& entry : *lights)
+    {
+        const auto* tbl = entry.as_table();
+        if (tbl == nullptr || out.dynamic_lights.size() >= kMaxDynamicLights)
+        {
+            continue;
+        }
+        RenderDynamicLight light{};
+        for (const auto& [k, v] : *tbl)
+        {
+            ApplyDynamicLightField(light, k.str(), v);
+        }
+        SanitizeDynamicLight(light);
+        out.dynamic_lights.push_back(light);
     }
 }
 
@@ -677,199 +673,117 @@ void ApplyVramRuleIntField(RenderVramLightRule& r, std::string_view key, std::in
     }
 }
 
-void ApplyVramRuleField(RenderVramLightRule& r, std::string_view key, std::string_view val) noexcept
+void ApplyVramRuleField(RenderVramLightRule& r, std::string_view key,
+                        const toml::node& val) noexcept
 {
     if (key == "gain")
     {
-        (void)TrySetFloat(r.gain, val);
+        (void)SetFloat(r.gain, val);
     }
     else if (key == "threshold")
     {
-        (void)TrySetFloat(r.threshold, val);
+        (void)SetFloat(r.threshold, val);
     }
     else if (key == "battle_only")
     {
-        (void)TrySetBool(r.battle_only, val);
+        (void)SetBool(r.battle_only, val);
     }
     else if (key == "field_only")
     {
-        (void)TrySetBool(r.field_only, val);
+        (void)SetBool(r.field_only, val);
     }
-    else if (std::int64_t iv = 0; ParseInt(val, iv))
+    else if (const auto* iv = val.as_integer())
     {
-        ApplyVramRuleIntField(r, key, iv);
-    }
-}
-
-enum class TomlSection : std::uint8_t
-{
-    None,
-    Atmosphere,
-    Area,
-    SpellRule,
-    Light,
-    VramRule,
-    Material,
-};
-
-struct TomlParseState
-{
-    TomlSection section = TomlSection::None;
-    std::uint16_t area_id = 0U;
-    std::uint16_t spell_id = 0U;
-    RenderSpellRule spell{};
-    bool has_spell_id = false;
-    RenderDynamicLight light{};
-    RenderVramLightRule vram{};
-    std::optional<MaterialSurfaceClass> material_class = std::nullopt;
-    RenderMaterialProfile material{};
-};
-
-void FlushTomlEntry(TomlParseState& st, RenderOverrides& out)
-{
-    switch (st.section)
-    {
-    case TomlSection::SpellRule:
-        if (st.has_spell_id)
-        {
-            SanitizeSpellRule(st.spell);
-            out.spell_rules[st.spell_id] = st.spell;
-        }
-        st.spell = {};
-        st.spell_id = 0U;
-        st.has_spell_id = false;
-        break;
-    case TomlSection::Light:
-        if (out.dynamic_lights.size() < kMaxDynamicLights)
-        {
-            SanitizeDynamicLight(st.light);
-            out.dynamic_lights.push_back(st.light);
-        }
-        st.light = {};
-        break;
-    case TomlSection::VramRule:
-        if (out.vram_light_rules.size() < kMaxVramLightRules)
-        {
-            SanitizeVramRule(st.vram);
-            out.vram_light_rules.push_back(st.vram);
-        }
-        st.vram = {};
-        break;
-    case TomlSection::Material:
-        if (st.material_class.has_value() && st.material.active)
-        {
-            SanitizeMaterial(st.material);
-            out.surface_materials[static_cast<std::size_t>(*st.material_class)] = st.material;
-        }
-        st.material = {};
-        st.material_class.reset();
-        break;
-    case TomlSection::None:
-    case TomlSection::Atmosphere:
-    case TomlSection::Area:
-        break;
+        ApplyVramRuleIntField(r, key, iv->get());
     }
 }
 
-void SelectArraySection(TomlParseState& st, std::string_view name) noexcept
+void ParseVramRuleArray(const toml::array* rules, RenderOverrides& out)
 {
-    if (name == "spell_rules")
+    if (rules == nullptr)
     {
-        st.section = TomlSection::SpellRule;
-    }
-    else if (name == "lights")
-    {
-        st.section = TomlSection::Light;
-    }
-    else if (name == "vram_rules")
-    {
-        st.section = TomlSection::VramRule;
-    }
-    else
-    {
-        st.section = TomlSection::None;
-    }
-}
-
-void SelectTableSection(TomlParseState& st, std::string_view name) noexcept
-{
-    if (name == "atmosphere")
-    {
-        st.section = TomlSection::Atmosphere;
         return;
     }
-    if (name.starts_with(kAreaPrefix))
+    for (const toml::node& entry : *rules)
     {
-        std::int64_t id = 0;
-        const bool ok = ParseInt(name.substr(kAreaPrefix.size()), id) && id >= 0 && id <= kMaxU16;
-        st.area_id = ok ? static_cast<std::uint16_t>(id) : 0U;
-        st.section = ok ? TomlSection::Area : TomlSection::None;
-        return;
-    }
-    if (name.starts_with(kMaterialsPrefix))
-    {
-        st.material_class = LookupEnum(kSurfaceClasses, Trim(name.substr(kMaterialsPrefix.size())));
-        st.material = {};
-        st.section = st.material_class.has_value() ? TomlSection::Material : TomlSection::None;
-        return;
-    }
-    st.section = TomlSection::None;
-}
-
-void ApplyTomlField(TomlParseState& st, RenderOverrides& out, std::string_view key,
-                    std::string_view val)
-{
-    switch (st.section)
-    {
-    case TomlSection::Atmosphere:
-        ApplyAtmosphereField(out.global_atmosphere, key, val);
-        break;
-    case TomlSection::Area:
-        ApplyAtmosphereField(out.area_atmosphere[st.area_id], key, val);
-        break;
-    case TomlSection::SpellRule:
-        ApplySpellRuleField(st.spell, st.spell_id, st.has_spell_id, key, val);
-        break;
-    case TomlSection::Light:
-        ApplyDynamicLightField(st.light, key, val);
-        break;
-    case TomlSection::VramRule:
-        ApplyVramRuleField(st.vram, key, val);
-        break;
-    case TomlSection::Material:
-        ApplyMaterialField(st.material, key, val);
-        break;
-    case TomlSection::None:
-        break;
+        const auto* tbl = entry.as_table();
+        if (tbl == nullptr || out.vram_light_rules.size() >= kMaxVramLightRules)
+        {
+            continue;
+        }
+        RenderVramLightRule rule{};
+        for (const auto& [k, v] : *tbl)
+        {
+            ApplyVramRuleField(rule, k.str(), v);
+        }
+        SanitizeVramRule(rule);
+        out.vram_light_rules.push_back(rule);
     }
 }
 
-bool ProcessTomlLine(TomlParseState& st, RenderOverrides& out, std::string_view raw_line)
+void ApplyMaterialField(RenderMaterialProfile& m, std::string_view key,
+                        const toml::node& val) noexcept
 {
-    const std::string_view line = Trim(StripComment(raw_line));
-    if (line.empty())
+    const std::array<std::pair<std::string_view, float*>, 7> fields = {{
+        {"roughness", &m.roughness},
+        {"metallic", &m.metallic},
+        {"normal_strength", &m.normal_strength},
+        {"specular_strength", &m.specular_strength},
+        {"emissive_gain", &m.emissive_gain},
+        {"rim_gain", &m.rim_gain},
+        {"ao_gain", &m.ao_gain},
+    }};
+    for (const auto& [name, ptr] : fields)
     {
-        return true;
+        if (key == name)
+        {
+            if (SetFloat(*ptr, val))
+            {
+                m.active = true;
+            }
+            return;
+        }
     }
-    if (line.starts_with("[[") && line.ends_with("]]"))
+    if (key == "albedo_tint")
     {
-        FlushTomlEntry(st, out);
-        SelectArraySection(st, Trim(line.substr(2U, line.size() - kDoubleBracketLen)));
-        return true;
+        if (const auto* iv = val.as_integer())
+        {
+            m.albedo_tint = MaskRgb(static_cast<std::uint32_t>(iv->get()));
+            m.active = true;
+        }
     }
-    if (line.starts_with('[') && line.ends_with(']'))
+}
+
+void ApplyMaterialTable(const toml::table& tbl, RenderMaterialProfile& m) noexcept
+{
+    for (const auto& [k, v] : tbl)
     {
-        FlushTomlEntry(st, out);
-        SelectTableSection(st, Trim(line.substr(1U, line.size() - 2U)));
-        return true;
+        ApplyMaterialField(m, k.str(), v);
     }
-    const std::size_t eq = line.find('=');
-    if (eq == std::string_view::npos)
+}
+
+void ParseMaterialTables(const toml::table* materials, RenderOverrides& out) noexcept
+{
+    if (materials == nullptr)
     {
-        return false;
+        return;
     }
-    ApplyTomlField(st, out, Trim(line.substr(0U, eq)), Trim(line.substr(eq + 1U)));
-    return true;
+    for (const auto& [k, v] : *materials)
+    {
+        const auto cls = LookupEnum(kSurfaceClasses, k.str());
+        const auto* tbl = v.as_table();
+        if (!cls || tbl == nullptr)
+        {
+            continue;
+        }
+        RenderMaterialProfile mat{};
+        ApplyMaterialTable(*tbl, mat);
+        if (mat.active)
+        {
+            SanitizeMaterial(mat);
+            out.surface_materials[static_cast<std::size_t>(*cls)] = mat;
+        }
+    }
 }
 
 void SanitizeOverrides(RenderOverrides& o) noexcept
@@ -1353,18 +1267,21 @@ std::vector<RenderVramLightRule> GetEffectiveVramLightRules()
 bool ParseRenderOverridesToml(std::string_view text, RenderOverrides& out)
 {
     out.Clear();
-    TomlParseState st{};
-    while (!text.empty())
+    const toml::parse_result parsed = toml::parse(text);
+    if (!parsed)
     {
-        const std::size_t nl = text.find('\n');
-        const std::string_view raw = nl == std::string_view::npos ? text : text.substr(0U, nl);
-        text = nl == std::string_view::npos ? std::string_view{} : text.substr(nl + 1U);
-        if (!ProcessTomlLine(st, out, raw))
-        {
-            return false;
-        }
+        return false;
     }
-    FlushTomlEntry(st, out);
+    const toml::table& root = parsed.table();
+    if (const auto* atmo = root["atmosphere"].as_table())
+    {
+        ApplyAtmosphereTable(*atmo, out.global_atmosphere);
+    }
+    ParseAreaTables(root["area"].as_table(), out);
+    ParseSpellRuleArray(root["spell_rules"].as_array(), out);
+    ParseLightArray(root["lights"].as_array(), out);
+    ParseVramRuleArray(root["vram_rules"].as_array(), out);
+    ParseMaterialTables(root["materials"].as_table(), out);
     SanitizeOverrides(out);
     return true;
 }

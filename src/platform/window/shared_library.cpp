@@ -1,5 +1,6 @@
 #include "platform/window/shared_library.h"
 
+#include "base/fs.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_loadso.h>
 
@@ -12,8 +13,7 @@ namespace frontend
 void* OpenSharedLibrary(const std::filesystem::path& path, std::string& error_out)
 {
     error_out.clear();
-    const std::u8string u8 = path.u8string();
-    const std::string utf8(reinterpret_cast<const char*>(u8.data()), u8.size());
+    const std::string utf8 = core::PathUtf8(path);
     SDL_SharedObject* const handle = SDL_LoadObject(utf8.c_str());
     if (handle == nullptr)
     {

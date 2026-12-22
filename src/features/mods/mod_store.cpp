@@ -2,6 +2,7 @@
 
 #include "base/fs.h"
 #include "base/os.h"
+#include "base/strings.h"
 #include "engine/pack_archive.h"
 #include "features/mods/catalog_provider.h"
 #include "features/mods/mod_catalog.h"
@@ -12,7 +13,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <charconv>
 #include <condition_variable>
 #include <cstddef>
@@ -41,24 +41,6 @@ constexpr std::size_t kSha256HexLength = 64UZ;
 constexpr std::size_t kMaxManifestBytes = 64UZ * 1024UZ;
 constexpr std::size_t kMaxStoreArchiveEntries = 1024UZ;
 constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
-
-[[nodiscard]] bool IsLowerHex64(std::string_view text) noexcept
-{
-    if (text.size() != kSha256HexLength)
-    {
-        return false;
-    }
-    return std::ranges::all_of(text, [](char ch) noexcept
-                               { return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'); });
-}
-
-[[nodiscard]] std::string NormalizeLower(std::string_view text)
-{
-    std::string out(text);
-    std::ranges::transform(out, out.begin(), [](unsigned char ch) noexcept
-                           { return static_cast<char>(std::tolower(ch)); });
-    return out;
-}
 
 [[nodiscard]] std::string Sha256Hex(std::span<const std::byte> data)
 {
@@ -194,13 +176,14 @@ void ApplyOptionalRestartFlag(const toml::table& tbl, StorePackEntry& out)
                                          ? std::string(*raw_url)
                                          : platform::net::ResolveRelativeUri(base_uri, *raw_url);
     const std::string_view desc = tbl["description"].value<std::string_view>().value_or("");
-    const std::string sha_lower = NormalizeLower(*sha);
+    const std::string sha_lower = core::LowerAscii(*sha);
     const auto policy = custom_source ? platform::net::TransferPolicy::UserConfigured
                                       : platform::net::TransferPolicy::ReleaseOnly;
-    const bool valid =
-        IsValidStorePackId(*id) && ValidModLabel(*name) && ValidStoreDescription(desc) &&
-        platform::net::IsAllowedTransferUri(resolved_url, policy) && IsLowerHex64(sha_lower) &&
-        *bytes > 0 && !std::cmp_greater(*bytes, kMaxModPackBytes);
+    const bool valid = IsValidStorePackId(*id) && ValidModLabel(*name) &&
+                       ValidStoreDescription(desc) &&
+                       platform::net::IsAllowedTransferUri(resolved_url, policy) &&
+                       core::IsHexDigest(sha_lower, kSha256HexLength, false) && *bytes > 0 &&
+                       !std::cmp_greater(*bytes, kMaxModPackBytes);
     if (!valid || !ReadOptionalEntryMetadata(tbl, out))
     {
         return false;
@@ -404,7 +387,7 @@ ModUpdateStatus CheckModUpdateStatus(const StorePackEntry& entry,
                    : ModUpdateStatus{.state = ModUpdateState::UpToDate};
     }
     if (!installed_sha256.empty() && !entry.sha256.empty() &&
-        NormalizeLower(installed_sha256) != NormalizeLower(entry.sha256))
+        core::LowerAscii(installed_sha256) != core::LowerAscii(entry.sha256))
     {
         return {.state = ModUpdateState::UpdateAvailable, .badge = "Update Available"};
     }
@@ -492,7 +475,7 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
     {
         return {.ok = false, .message = "Downloaded size does not match catalog"};
     }
-    if (Sha256Hex(data) != NormalizeLower(entry.sha256))
+    if (Sha256Hex(data) != core::LowerAscii(entry.sha256))
     {
         return {.ok = false, .message = "SHA-256 verification failed"};
     }

@@ -3,6 +3,9 @@
 #include "engine/diagnostics/crash.h"
 
 #include <array>
+#ifdef ENHANCED_PK4
+  #include <atomic>
+#endif
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -628,6 +631,41 @@ bool PopulateShareZipEntries(zip_t* archive, const std::filesystem::path& bundle
     return ok &&
            AddZipTextEntry(archive, "README.txt", BuildShareReadme(raw_bt, replayable), storage);
 }
+
+std::atomic<std::uint64_t> s_zip_tmp_seq{0U};
+
+template <typename PopulateFn>
+bool WriteZipAtomic(const std::filesystem::path& target, std::size_t reserve_count,
+                    PopulateFn&& populate, std::filesystem::path* out_zip)
+{
+    std::error_code ec;
+    std::filesystem::path tmp = target;
+    tmp += std::format(".tmp.{}", s_zip_tmp_seq.fetch_add(1U, std::memory_order_relaxed));
+    int zip_err = 0;
+    zip_t* archive = zip_open(tmp.string().c_str(), ZIP_CREATE | ZIP_TRUNCATE, &zip_err);
+    if (archive == nullptr)
+    {
+        return false;
+    }
+    std::vector<std::string> storage;
+    storage.reserve(reserve_count);
+    if (!std::forward<PopulateFn>(populate)(archive, storage) || zip_close(archive) != 0)
+    {
+        zip_discard(archive);
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    if (!core::ReplaceFileAtomicPlatform(tmp, target, nullptr))
+    {
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    if (out_zip != nullptr)
+    {
+        *out_zip = target;
+    }
+    return true;
+}
 #endif
 
 bool IsPendingCrashBundle(const std::filesystem::path& bundle_path) noexcept
@@ -664,34 +702,11 @@ bool BuildCrashShareZip(const std::filesystem::path& bundle_dir, const CrashShar
         return false;
     }
     const std::filesystem::path target = bundle_dir.string() + ".share.zip";
-    const std::filesystem::path tmp = target.string() + ".tmp";
-    std::filesystem::remove(tmp, ec);
-
-    int zip_err = 0;
-    zip_t* archive = zip_open(tmp.string().c_str(), ZIP_CREATE | ZIP_TRUNCATE, &zip_err);
-    if (archive == nullptr)
-    {
-        return false;
-    }
-    std::vector<std::string> storage;
-    storage.reserve(kShareTextWhitelist.size() + 2U);
-    const bool ok = PopulateShareZipEntries(archive, bundle_dir, ResolveSharePaths(paths), storage);
-    if (!ok || zip_close(archive) != 0)
-    {
-        zip_discard(archive);
-        std::filesystem::remove(tmp, ec);
-        return false;
-    }
-    if (!core::ReplaceFileAtomicPlatform(tmp, target, nullptr))
-    {
-        std::filesystem::remove(tmp, ec);
-        return false;
-    }
-    if (out_zip != nullptr)
-    {
-        *out_zip = target;
-    }
-    return true;
+    const CrashSharePaths resolved = ResolveSharePaths(paths);
+    return WriteZipAtomic(
+        target, kShareTextWhitelist.size() + 2U,
+        [&](zip_t* archive, std::vector<std::string>& storage)
+        { return PopulateShareZipEntries(archive, bundle_dir, resolved, storage); }, out_zip);
 #endif
 }
 
@@ -912,35 +927,10 @@ bool BuildCrashResumeZip(const std::filesystem::path& crash_root,
     }
     const std::string ts = ResolveCrashTimestamp(bundle_dir, inputs);
     const std::filesystem::path target = crash_root / std::format("crash-{}.zip", ts);
-    const std::filesystem::path tmp = target.string() + ".tmp";
-    std::filesystem::remove(tmp, ec);
-
-    int zip_err = 0;
-    zip_t* archive = zip_open(tmp.string().c_str(), ZIP_CREATE | ZIP_TRUNCATE, &zip_err);
-    if (archive == nullptr)
-    {
-        return false;
-    }
     constexpr std::size_t kResumeZipEntries = 6U;
-    std::vector<std::string> storage;
-    storage.reserve(kResumeZipEntries);
-    const bool ok = PopulateResumeZipEntries(archive, bundle_dir, inputs, storage);
-    if (!ok || zip_close(archive) != 0)
-    {
-        zip_discard(archive);
-        std::filesystem::remove(tmp, ec);
-        return false;
-    }
-    if (!core::ReplaceFileAtomicPlatform(tmp, target, nullptr))
-    {
-        std::filesystem::remove(tmp, ec);
-        return false;
-    }
-    if (out_zip != nullptr)
-    {
-        *out_zip = target;
-    }
-    return true;
+    return WriteZipAtomic(
+        target, kResumeZipEntries, [&](zip_t* archive, std::vector<std::string>& storage)
+        { return PopulateResumeZipEntries(archive, bundle_dir, inputs, storage); }, out_zip);
 #endif
 }
 

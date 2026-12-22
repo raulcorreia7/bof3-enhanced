@@ -25,10 +25,8 @@
 #include "ui/toolkit/theme.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <ctime>
 #include <filesystem>
 #include <format>
@@ -45,7 +43,6 @@ namespace
 {
 constexpr std::uint64_t kRewindCaptureIntervalVBlanks = 180U;
 constexpr int kTmYearBase = 1900;
-constexpr std::size_t kShotNameBufSize = 48U;
 constexpr std::size_t kRgbBpp = 3U;
 constexpr std::size_t kRgbaBpp = 4U;
 constexpr std::uint8_t kOpaqueAlpha = 0xFFU;
@@ -834,23 +831,21 @@ void DoScreenshot(OverlayState& ov)
     const std::string_view prefix = (ov.cfg.game != nullptr && !ov.cfg.game->config_name.empty())
                                         ? ov.cfg.game->config_name
                                         : std::string_view("shot");
-    std::array<char, kShotNameBufSize> name{};
-    (void)std::snprintf(name.data(), name.size(), "%.*s_%04d%02d%02d_%02d%02d%02d.png",
-                        static_cast<int>(prefix.size()), prefix.data(),
-                        tm_val.tm_year + kTmYearBase, tm_val.tm_mon + 1, tm_val.tm_mday,
-                        tm_val.tm_hour, tm_val.tm_min, tm_val.tm_sec);
-    const std::filesystem::path path = dir / "screenshots" / name.data();
+    const std::string name = std::format(
+        "{}_{:04d}{:02d}{:02d}_{:02d}{:02d}{:02d}.png", prefix, tm_val.tm_year + kTmYearBase,
+        tm_val.tm_mon + 1, tm_val.tm_mday, tm_val.tm_hour, tm_val.tm_min, tm_val.tm_sec);
+    const std::filesystem::path path = dir / "screenshots" / name;
     if (ov.cfg.disk_worker == nullptr)
     {
         WriteScreenshotPng(path, width, height, std::move(pixels));
-        PushToast(ov, std::format("Screenshot saved ({})", name.data()), theme::kAccent);
+        PushToast(ov, std::format("Screenshot saved ({})", name), theme::kAccent);
         return;
     }
     if (ov.cfg.disk_worker->EnqueueTask(
             [path, width, height, px = std::move(pixels)]() mutable
             { WriteScreenshotPng(path, width, height, std::move(px)); }))
     {
-        PushToast(ov, std::format("Screenshot saved ({})", name.data()), theme::kAccent);
+        PushToast(ov, std::format("Screenshot saved ({})", name), theme::kAccent);
     }
     else
     {
