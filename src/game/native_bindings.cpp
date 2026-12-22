@@ -1,5 +1,6 @@
 #include "console/bus/arena.h"
 #include "console/gpu/precision.h"
+#include "console/gpu/video.h"
 
 #include "base/endian.h"
 #include "base/hash.h"
@@ -572,6 +573,20 @@ extern "C"
             environment->flags |= SceneEnvFlagNoEffectLight;
         }
         return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
+    }
+
+    bool QueryOrderingTableBuckets(const void* root, psx::OrderingTableBuckets* out)
+    {
+        if (!out || !g_GfxCurrentBuffer || root != &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP])
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < psx::kDrawBucketCount; ++i)
+        {
+            out->heads[i] = &g_GfxCurrentBuffer->ot[i];
+        }
+        out->valid = true;
+        return true;
     }
 
     const void* WorldEnd(const void* root, FieldEnvironment* environment)

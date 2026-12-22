@@ -1,6 +1,6 @@
 #include "base/fs.h"
 #include "base/raii.h"
-#include "platform/video/gpu_sdl3_internal.h"
+#include "internal.h"
 #include "platform/video/video.h"
 #include "platform/window/shared_library.h"
 #include <SDL3/SDL_gpu.h>

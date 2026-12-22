@@ -4,7 +4,7 @@
 
 #include "base/bits.h"
 #include "base/math.h"
-#include "gpu_sdl3_internal.h"
+#include "internal.h"
 #include "platform/video/video.h"
 
 #include <algorithm>

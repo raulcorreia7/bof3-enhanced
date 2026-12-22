@@ -1,12 +1,14 @@
 #include "console/gpu/scene.h"
 
-#include "gpu_sdl3_internal.h"
+#include "internal.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
+#include "platform/video/weather_particles.h"
 #include "platform/window/host.h"
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_rect.h>
+#include <SDL3/SDL_timer.h>
 
 #include <algorithm>
 #include <array>
@@ -195,9 +197,14 @@ bool RunOutputScalePass(SDL_GPUCommandBuffer* cmd, const PassSource& src,
     {
         return false;
     }
-    DrawFullscreenPass(cmd, pipe, target_tex, clear_target, dst_rect, src.tex,
-                       MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst_rect,
-                                      static_cast<float>(output_filter)));
+    const PresentUbo pubo =
+        MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst_rect, static_cast<float>(output_filter));
+    const PresentHdrUbo hdr_ubo{};
+    const std::array<SDL_GPUTextureSamplerBinding, 1> bindings = {
+        {{src.tex, ActiveGPU().res.linear_sampler.Get()}}};
+    DrawFullscreenPassUbos(cmd, pipe, target_tex, clear_target, dst_rect, bindings, &pubo,
+                           static_cast<Uint32>(sizeof(pubo)), &hdr_ubo,
+                           static_cast<Uint32>(sizeof(hdr_ubo)));
     return true;
 }
 
@@ -241,6 +248,7 @@ struct LightSceneModUbo
 struct LightAoModUbo
 {
     std::array<float, 4> mod_params{1.0F, 1.0F, 0.0F, 0.0F};
+    std::array<float, 4> shadow_params{1.0F, 1.0F, 0.0F, 0.0F};
 };
 
 struct LightCompositeModUbo
@@ -250,18 +258,25 @@ struct LightCompositeModUbo
     std::array<float, 4> mat_raised{0.82F, 0.0F, 0.0F, 0.0F};
     std::array<float, 4> gain_rim_ao{1.0F, 1.0F, 1.0F, 0.0F};
     std::array<float, 4> sun_dir_pad{0.7071F, 0.7071F, 0.0F, 0.0F};
+    std::array<float, 4> hdr_shadow_params{1.0F, 1.0F, 1.0F, 1.0F};
 };
 
 struct FieldModUbo
 {
     std::array<float, 4> fog_params{0.0F, 0.0F, 0.0F, 0.0F};
     std::array<float, 4> tint_params{1.0F, 1.0F, 1.0F, 1.0F};
+    std::array<float, 4> reflect_params{0.0F, 1.0F, 0.0F, 0.0F};
 };
 
 static_assert(sizeof(LightSceneModUbo) == 528U);
-static_assert(sizeof(LightAoModUbo) == 16U);
-static_assert(sizeof(LightCompositeModUbo) == 80U);
-static_assert(sizeof(FieldModUbo) == 32U);
+static_assert(sizeof(LightAoModUbo) == 32U);
+static_assert(sizeof(LightCompositeModUbo) == 96U);
+static_assert(sizeof(FieldModUbo) == 48U);
+
+SDL_GPUTextureFormat ScenePostFmt() noexcept
+{
+    return ActiveGPU().present.HdrActive() ? SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT : kPostFmt;
+}
 
 constexpr float SrgbChannelToLinear(float c) noexcept
 {
@@ -528,6 +543,8 @@ SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
     const LightAoModUbo mod_ubo{
         .mod_params = {atmo.ao_strength.value_or(1.0F), atmo.shaft_strength.value_or(1.0F),
                        atmo.sun_azimuth.value_or(0.0F), atmo.sun_azimuth.has_value() ? 1.0F : 0.0F},
+        .shadow_params = {atmo.shadow_strength.value_or(1.0F), atmo.shadow_softness.value_or(1.0F),
+                          0.0F, 0.0F},
     };
     DrawFullscreenPassUbos(cmd, pipe, target, false, view.rect, inputs, &ubo,
                            static_cast<Uint32>(sizeof(ubo)), &mod_ubo,
@@ -565,9 +582,10 @@ void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightVi
     const int dst_h = capped.h;
     const auto w = static_cast<unsigned>(dst_w);
     const auto h = static_cast<unsigned>(dst_h);
-    auto* target = EnsurePostTarget(slot, w, h);
+    const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
+    auto* target = EnsurePostTarget(slot, w, h, post_fmt);
     constexpr unsigned kCompositeSamplers = 5U;
-    auto* pipe = EnsurePostPipeline(slot, kLightCompositeSpv, kLightCompositeSpvLen, kPostFmt,
+    auto* pipe = EnsurePostPipeline(slot, kLightCompositeSpv, kLightCompositeSpvLen, post_fmt,
                                     kCompositeSamplers, 2U);
     if (!gather || !pipe || !target)
     {
@@ -599,6 +617,7 @@ void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightVi
     const auto m_ground = ResolveRenderMaterialForClass(MaterialSurfaceClass::Ground);
     const auto m_actor = ResolveRenderMaterialForClass(MaterialSurfaceClass::Actor);
     const auto m_raised = ResolveRenderMaterialForClass(MaterialSurfaceClass::Raised);
+    const float hdr_headroom = HdrHeadroom(gpu.present.hdr, gpu.present.active_hdr_mode);
     const LightCompositeModUbo mod_ubo{
         .mat_ground = PackMatProfile(m_ground),
         .mat_actor = PackMatProfile(m_actor),
@@ -608,6 +627,9 @@ void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightVi
                         HasRenderMaterialOverrides() ? 1.0F : 0.0F},
         .sun_dir_pad = {std::cos(sun_az), std::sin(sun_az), has_mat_buf ? 1.0F : 0.0F,
                         IsBattle(field.region) ? 1.0F : 0.0F},
+        .hdr_shadow_params = {hdr_headroom, atmo.shadow_strength.value_or(1.0F),
+                              atmo.shadow_softness.value_or(1.0F),
+                              m_ground.active ? m_ground.emissive_gain : 1.0F},
     };
     const SDL_Rect dst{0, 0, dst_w, dst_h};
     DrawFullscreenPassUbos(cmd, pipe, target, false, dst, inputs, &view.ubo,
@@ -652,9 +674,11 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
     }
     const unsigned flags = EnvironmentFlags(field, eff);
     const bool has_fog = atmo.fog_density.has_value() && *atmo.fog_density > 0.001F;
+    const float refl_strength = atmo.reflection_strength.value_or(0.0F);
+    const bool has_reflection = refl_strength > 0.001F && atmo.reflection_zone_mask.value_or(3) > 0;
     const auto mat_g = ResolveRenderMaterialForClass(MaterialSurfaceClass::Ground);
     const bool has_tint = mat_g.active && mat_g.albedo_tint != 0x00FFFFFFU;
-    if (!flags && !has_fog && !has_tint)
+    if (!flags && !has_fog && !has_tint && !has_reflection)
     {
         return;
     }
@@ -664,8 +688,9 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
     const int dst_h = capped.h;
     const auto w = static_cast<unsigned>(dst_w);
     const auto h = static_cast<unsigned>(dst_h);
-    auto* target = EnsurePostTarget(slot, w, h);
-    auto* pipe = EnsurePostPipeline(slot, kFieldEffectsSpv, kFieldEffectsSpvLen, kPostFmt, 2U, 2U);
+    const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
+    auto* target = EnsurePostTarget(slot, w, h, post_fmt);
+    auto* pipe = EnsurePostPipeline(slot, kFieldEffectsSpv, kFieldEffectsSpvLen, post_fmt, 2U, 2U);
     if (!target || !pipe)
     {
         return;
@@ -696,6 +721,9 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
         .tint_params = {static_cast<float>((tint_rgb >> 16U) & 0xFFU) / 255.0F,
                         static_cast<float>((tint_rgb >> 8U) & 0xFFU) / 255.0F,
                         static_cast<float>(tint_rgb & 0xFFU) / 255.0F, 1.0F},
+        .reflect_params = {refl_strength, atmo.reflection_ripple.value_or(1.0F),
+                           static_cast<float>(atmo.reflection_zone_mask.value_or(3)),
+                           gpu.present.HdrActive() ? 1.0F : 0.0F},
     };
     auto* sampler = gpu.res.sampler.Get();
     auto* scene_sampler =
@@ -767,10 +795,11 @@ void RunBattleOcclusionReveal(SDL_GPUCommandBuffer* cmd, PassSource& src, const 
     }
     auto& slot = PostPass(PostSlot::BattleReveal);
     const SDL_Rect capped = LiveCappedPostRect(gpu, src.rect);
-    auto* dst =
-        EnsurePostTarget(slot, static_cast<unsigned>(capped.w), static_cast<unsigned>(capped.h));
+    const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
+    auto* dst = EnsurePostTarget(slot, static_cast<unsigned>(capped.w),
+                                 static_cast<unsigned>(capped.h), post_fmt);
     constexpr Uint32 kBattleRevealSamplers = 3U;
-    auto* pipe = EnsurePostPipeline(slot, kBattleRevealSpv, kBattleRevealSpvLen, kPostFmt,
+    auto* pipe = EnsurePostPipeline(slot, kBattleRevealSpv, kBattleRevealSpvLen, post_fmt,
                                     kBattleRevealSamplers);
     if (dst == nullptr || pipe == nullptr)
     {
@@ -788,19 +817,251 @@ void RunBattleOcclusionReveal(SDL_GPUCommandBuffer* cmd, PassSource& src, const 
     src.rect = capped;
 }
 
+struct LayerCompositeUbo
+{
+    std::array<float, 4> src_rect{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, 4> layer_uv_rect{0.0F, 0.0F, 1.0F, 1.0F};
+    std::array<float, 2> tex_size{1.0F, 1.0F};
+    std::array<float, 2> flags{0.0F, 0.0F};
+    std::array<float, 4> mode_info{0.0F, 0.0F, 0.0F, 0.0F};
+};
+
+static_assert(sizeof(LayerCompositeUbo) == 64U);
+
+struct WeatherParticleUbo
+{
+    float view_w = 1.0F;
+    float view_h = 1.0F;
+    float pad0 = 0.0F;
+    float pad1 = 0.0F;
+};
+
+static_assert(sizeof(WeatherParticleUbo) == 16U);
+
+std::array<WeatherParticleVertex, kMaxWeatherParticles * kVerticesPerWeatherParticle>
+    g_weather_vertices{};
+std::uint64_t g_last_weather_tick = 0U;
+Uint64 g_last_weather_ns = 0U;
+
+void StepWeatherForCurrentTick(std::uint16_t area_id) noexcept
+{
+    if (IsWeatherVanillaDisabled())
+    {
+        return;
+    }
+    const std::uint64_t tick = CurrentVideoTick();
+    if (tick == g_last_weather_tick)
+    {
+        return;
+    }
+    const Uint64 now_ns = SDL_GetTicksNS();
+    float dt_sec = 1.0F / 60.0F;
+    if (g_last_weather_ns != 0U && now_ns > g_last_weather_ns)
+    {
+        const double raw_dt = static_cast<double>(now_ns - g_last_weather_ns) / 1.0e9;
+        dt_sec = static_cast<float>(std::clamp(raw_dt, 0.0, 0.05));
+    }
+    g_last_weather_tick = tick;
+    g_last_weather_ns = now_ns;
+    StepWeatherParticles(dt_sec, area_id);
+}
+
+void RunWeatherParticlesPass(SDL_GPUCommandBuffer* cmd, PassSource& src, std::uint16_t area_id)
+{
+    if (IsWeatherVanillaDisabled() || !HasActiveWeatherParticles() || src.tex == nullptr ||
+        src.rect.w <= 0 || src.rect.h <= 0)
+    {
+        return;
+    }
+    StepWeatherForCurrentTick(area_id);
+    const auto view_w = static_cast<float>(src.rect.w);
+    const auto view_h = static_cast<float>(src.rect.h);
+    const std::size_t vcount =
+        FillParticleVertices(g_weather_vertices.data(), g_weather_vertices.size(), view_w, view_h);
+    const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
+    if (vcount == 0U || !EnsureWeatherPipeline(post_fmt))
+    {
+        return;
+    }
+    auto& gpu = ActiveGPU();
+    SDL_GPUTexture* target_tex = src.tex;
+    SDL_Rect target_rect = src.rect;
+    unsigned target_tex_w = src.tex_w;
+    unsigned target_tex_h = src.tex_h;
+    const bool persistent_src = src.tex == gpu.targets.wide_target.Get() ||
+                                src.tex == gpu.motion_state.motion.target.Get() ||
+                                src.tex == gpu.targets.display_nx.Get() ||
+                                src.tex == gpu.targets.vram_1x.Get();
+    if (persistent_src)
+    {
+        const auto tw = static_cast<unsigned>(src.rect.w);
+        const auto th = static_cast<unsigned>(src.rect.h);
+        SDL_GPUTexture* copy_tex =
+            EnsurePostTarget(PostPass(PostSlot::WeatherParticle), tw, th, post_fmt);
+        SDL_GPUGraphicsPipeline* copy_pipe = EnsurePresentPipeline(post_fmt);
+        if (copy_tex == nullptr || copy_pipe == nullptr)
+        {
+            return;
+        }
+        const SDL_Rect dst_rect{0, 0, src.rect.w, src.rect.h};
+        const PresentUbo pubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst_rect, 1.0F);
+        const PresentHdrUbo hdr_ubo{};
+        const std::array<SDL_GPUTextureSamplerBinding, 1> bindings = {
+            {{src.tex, gpu.res.linear_sampler.Get()}}};
+        DrawFullscreenPassUbos(cmd, copy_pipe, copy_tex, false, dst_rect, bindings, &pubo,
+                               static_cast<Uint32>(sizeof(pubo)), &hdr_ubo,
+                               static_cast<Uint32>(sizeof(hdr_ubo)));
+        target_tex = copy_tex;
+        target_rect = dst_rect;
+        target_tex_w = tw;
+        target_tex_h = th;
+    }
+    const auto vbytes = static_cast<Uint32>(vcount * sizeof(WeatherParticleVertex));
+    void* mapped =
+        SDL_MapGPUTransferBuffer(gpu.res.device.get(), gpu.res.weather_vtx_transfer.Get(), true);
+    if (mapped == nullptr)
+    {
+        return;
+    }
+    std::memcpy(mapped, g_weather_vertices.data(), vbytes);
+    SDL_UnmapGPUTransferBuffer(gpu.res.device.get(), gpu.res.weather_vtx_transfer.Get());
+
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    if (copy != nullptr)
+    {
+        const SDL_GPUTransferBufferLocation xsrc{gpu.res.weather_vtx_transfer.Get(), 0U};
+        const SDL_GPUBufferRegion vdst{gpu.res.weather_vbuf.Get(), 0U, vbytes};
+        SDL_UploadToGPUBuffer(copy, &xsrc, &vdst, true);
+        SDL_EndGPUCopyPass(copy);
+    }
+
+    SDL_GPUColorTargetInfo color{};
+    color.texture = target_tex;
+    color.load_op = SDL_GPU_LOADOP_LOAD;
+    color.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr);
+    if (pass != nullptr)
+    {
+        SDL_BindGPUGraphicsPipeline(pass, gpu.res.weather_pipe.Get());
+        const SDL_GPUViewport viewport{static_cast<float>(target_rect.x),
+                                       static_cast<float>(target_rect.y),
+                                       view_w,
+                                       view_h,
+                                       0.0F,
+                                       1.0F};
+        SDL_SetGPUViewport(pass, &viewport);
+        SDL_SetGPUScissor(pass, &target_rect);
+        const SDL_GPUBufferBinding vb{gpu.res.weather_vbuf.Get(), 0U};
+        SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
+        const WeatherParticleUbo ubo{view_w, view_h, 0.0F, 0.0F};
+        SDL_PushGPUVertexUniformData(cmd, 0, &ubo, sizeof(ubo));
+        SDL_DrawGPUPrimitives(pass, static_cast<Uint32>(vcount), 1, 0, 0);
+        SDL_EndGPURenderPass(pass);
+    }
+    src.tex = target_tex;
+    src.rect = target_rect;
+    src.tex_w = target_tex_w;
+    src.tex_h = target_tex_h;
+}
+
+void RunLayerCompositePass(SDL_GPUCommandBuffer* cmd, PassSource& cur,
+                           const SDL_Rect& orig_src_rect, int page_y)
+{
+    auto& gpu = ActiveGPU();
+    if (gpu.display_rgb24 || gpu.present.debug_show_vram || cur.tex == nullptr || cur.rect.w <= 0 ||
+        cur.rect.h <= 0)
+    {
+        return;
+    }
+    const LayerIsolationDebugMode mode = gpu.present.layer_isolation_debug;
+    if (mode == LayerIsolationDebugMode::Disabled)
+    {
+        return;
+    }
+    const std::size_t page = DisplayPageIndex(page_y);
+    const PostSlot ui_slot = page == 0U ? PostSlot::GameUIPage0 : PostSlot::GameUIPage1;
+    const PostSlot top_slot = page == 0U ? PostSlot::TopFadePage0 : PostSlot::TopFadePage1;
+    const auto& ui_res = PostPass(ui_slot);
+    const auto& top_res = PostPass(top_slot);
+    const bool has_ui = gpu.present.game_ui_pages[page] && ui_res.target;
+    const bool has_top = gpu.present.top_fade_pages[page] && top_res.target;
+    if (mode == LayerIsolationDebugMode::Composite && !has_ui && !has_top)
+    {
+        return;
+    }
+    const auto dst_w = static_cast<unsigned>(cur.rect.w);
+    const auto dst_h = static_cast<unsigned>(cur.rect.h);
+    const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
+    auto& comp_slot = PostPass(PostSlot::LayerComposite);
+    SDL_GPUTexture* out_tex = EnsurePostTarget(comp_slot, dst_w, dst_h, post_fmt);
+    constexpr Uint32 kLayerCompositeSamplers = 3U;
+    SDL_GPUGraphicsPipeline* pipe =
+        EnsurePostPipeline(comp_slot, kLayerCompositeFragSpv, kLayerCompositeFragSpvLen, post_fmt,
+                           kLayerCompositeSamplers);
+    if (out_tex == nullptr || pipe == nullptr)
+    {
+        return;
+    }
+    constexpr int kPageHeight = kWideBaseHeight / 2;
+    const unsigned scale =
+        WidePresentActive() ? std::max(1U, gpu.targets.wide_target_scale) : ActiveRenderScale();
+    const unsigned ref_w =
+        has_ui ? ui_res.target_w : (has_top ? top_res.target_w : gpu.targets.wide_target_w);
+    const unsigned ref_h =
+        has_ui ? ui_res.target_h
+               : (has_top ? top_res.target_h : static_cast<unsigned>(kPageHeight) * scale);
+    const float lw = static_cast<float>(std::max(1U, ref_w));
+    const float lh = static_cast<float>(std::max(1U, ref_h));
+    const float page_off_y =
+        static_cast<float>(static_cast<int>(page) * kPageHeight * static_cast<int>(scale));
+    const std::array<float, 4> layer_uv{
+        static_cast<float>(orig_src_rect.x) / lw,
+        (static_cast<float>(orig_src_rect.y) - page_off_y) / lh,
+        static_cast<float>(orig_src_rect.w) / lw,
+        static_cast<float>(orig_src_rect.h) / lh,
+    };
+    const LayerCompositeUbo ubo{
+        .src_rect = {static_cast<float>(cur.rect.x), static_cast<float>(cur.rect.y),
+                     static_cast<float>(cur.rect.w), static_cast<float>(cur.rect.h)},
+        .layer_uv_rect = layer_uv,
+        .tex_size = {static_cast<float>(std::max(1U, cur.tex_w)),
+                     static_cast<float>(std::max(1U, cur.tex_h))},
+        .flags = {has_ui ? 1.0F : 0.0F, has_top ? 1.0F : 0.0F},
+        .mode_info = {static_cast<float>(mode), 0.0F, 0.0F, 0.0F},
+    };
+    auto* ui_tex = has_ui ? ui_res.target.Get() : cur.tex;
+    auto* top_tex = has_top ? top_res.target.Get() : cur.tex;
+    const std::array<SDL_GPUTextureSamplerBinding, 3> bindings = {{
+        {cur.tex, gpu.res.linear_sampler.Get()},
+        {ui_tex, gpu.res.sampler.Get()},
+        {top_tex, gpu.res.sampler.Get()},
+    }};
+    const SDL_Rect dst_rect{0, 0, cur.rect.w, cur.rect.h};
+    DrawFullscreenPassUbo(cmd, pipe, out_tex, false, dst_rect, bindings, &ubo,
+                          static_cast<Uint32>(sizeof(ubo)));
+    cur.tex = out_tex;
+    cur.rect = dst_rect;
+    cur.tex_w = dst_w;
+    cur.tex_h = dst_h;
+}
+
 void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
 {
     auto& gpu = ActiveGPU();
     const bool midpoint = src.tex == gpu.motion_state.motion.target.Get();
     const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
+    const auto page = DisplayPageIndex(page_y);
     const auto& slot = PostPass(midpoint ? PostSlot::LightMidpoint : PostSlot::LightMask);
     if (!CanLightScene(slot, page_y))
     {
         gpu.present.scene_fade_valid = false;
         gpu.present.scene_fade = 1.0F;
+        if (!gpu.display_rgb24 && !gpu.present.debug_show_vram)
+        {
+            RunWeatherParticlesPass(cmd, src, gpu.present.environment[page].area_id);
+        }
         return;
     }
-    const auto page = DisplayPageIndex(page_y);
     FieldEnvironment field = gpu.present.environment[page];
     const RenderAtmosphereOverride atmo = ResolveAtmosphereForArea(field.area_id);
     if (atmo.region.has_value())
@@ -825,6 +1086,7 @@ void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
         RunBattleOcclusionReveal(cmd, src, view, mask, midpoint, page,
                                  gpu.present.battle_occlusion_mode);
     }
+    RunWeatherParticlesPass(cmd, src, field.area_id);
 }
 
 int CappedPostDim(int src_dim, int dst_dim) noexcept
@@ -927,9 +1189,11 @@ bool RunDisplayEffectPass(SDL_GPUCommandBuffer* cmd, const PassSource& cur,
 
 bool ApplyPostFilters(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture* target_tex,
                       SDL_GPUTextureFormat target_fmt, const SDL_Rect& dst_rect, PostAaMode post_aa,
-                      DisplayEffect disp_effect, int output_filter)
+                      DisplayEffect disp_effect, int output_filter, const SDL_Rect& orig_src_rect,
+                      int page_y)
 {
     RunPreScalePostPasses(cmd, cur, dst_rect, post_aa);
+    RunLayerCompositePass(cmd, cur, orig_src_rect, page_y);
 
     if (RunDisplayEffectPass(cmd, cur, target_tex, target_fmt, dst_rect, output_filter,
                              disp_effect))
@@ -1029,9 +1293,27 @@ BattleOcclusionMode GetBattleOcclusionReveal() noexcept
     return platform::gfx::detail::ActiveGPU().present.battle_occlusion_mode;
 }
 
+void SetLayerIsolationDebugMode(LayerIsolationDebugMode mode) noexcept
+{
+    auto& gpu = platform::gfx::detail::ActiveGPU();
+    if (gpu.present.layer_isolation_debug == mode)
+    {
+        return;
+    }
+    gpu.present.layer_isolation_debug = mode;
+    gpu.motion_state.replay_dirty = true;
+}
+
+LayerIsolationDebugMode GetLayerIsolationDebugMode() noexcept
+{
+    return platform::gfx::detail::ActiveGPU().present.layer_isolation_debug;
+}
+
 void RegisterPostFilters() noexcept
 {
     platform::gfx::detail::ActiveGPU().scene_filter_fn = &platform::gfx::detail::RunSceneLighting;
+    platform::gfx::detail::ActiveGPU().layer_composite_fn =
+        &platform::gfx::detail::RunLayerCompositePass;
     platform::gfx::detail::ActiveGPU().post_filter_fn = &platform::gfx::detail::ApplyPostFilters;
     platform::gfx::detail::ActiveGPU().post_warm_fn =
         &platform::gfx::detail::WarmPostFilterPipelines;

@@ -5,7 +5,7 @@
 #include "base/log.h"
 #include "base/math.h"
 #include "base/os.h"
-#include "gpu_sdl3_internal.h"
+#include "internal.h"
 #include "platform/video/gpu_frame_replay.h"
 #include "platform/video/shader_hot_reload.h"
 #include "platform/video/shaders/psx_spv.h"
@@ -330,16 +330,46 @@ bool SetDriverVsync(bool enable, bool allow_immediate)
             mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
         }
     }
-    if (static_cast<int>(mode) == ActiveGPU().present.applied_present_mode)
+    SDL_GPUSwapchainComposition composition = SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
+    HdrSwapchainMode hdr_mode = HdrSwapchainMode::Sdr;
+    const HdrConfig& hdr_cfg = ActiveGPU().present.hdr;
+    if (hdr_cfg.mode != HdrMode::Off)
+    {
+        if (SDL_WindowSupportsGPUSwapchainComposition(
+                dev, ActiveGPU().res.window, SDL_GPU_SWAPCHAINCOMPOSITION_HDR_EXTENDED_LINEAR))
+        {
+            composition = SDL_GPU_SWAPCHAINCOMPOSITION_HDR_EXTENDED_LINEAR;
+            hdr_mode = HdrSwapchainMode::ScRgbLinear;
+        }
+        else if (SDL_WindowSupportsGPUSwapchainComposition(
+                     dev, ActiveGPU().res.window, SDL_GPU_SWAPCHAINCOMPOSITION_HDR10_ST2084))
+        {
+            composition = SDL_GPU_SWAPCHAINCOMPOSITION_HDR10_ST2084;
+            hdr_mode = HdrSwapchainMode::Hdr10Pq;
+        }
+    }
+    if (static_cast<int>(mode) == ActiveGPU().present.applied_present_mode &&
+        static_cast<int>(composition) == ActiveGPU().present.applied_swapchain_composition)
     {
         return enable;
     }
-    if (!SDL_SetGPUSwapchainParameters(dev, ActiveGPU().res.window,
-                                       SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode))
+    if (!SDL_SetGPUSwapchainParameters(dev, ActiveGPU().res.window, composition, mode))
     {
-        return false;
+        if (composition != SDL_GPU_SWAPCHAINCOMPOSITION_SDR &&
+            SDL_SetGPUSwapchainParameters(dev, ActiveGPU().res.window,
+                                          SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode))
+        {
+            composition = SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
+            hdr_mode = HdrSwapchainMode::Sdr;
+        }
+        else
+        {
+            return false;
+        }
     }
     ActiveGPU().present.applied_present_mode = static_cast<int>(mode);
+    ActiveGPU().present.applied_swapchain_composition = static_cast<int>(composition);
+    ActiveGPU().present.active_hdr_mode = hdr_mode;
     return enable;
 }
 
@@ -386,6 +416,13 @@ void ReleaseGPUResources()
     {
         pipe.Reset();
     }
+    for (GPUPipelineHandle& pipe : ActiveGPU().res.psx_layer_pipes)
+    {
+        pipe.Reset();
+    }
+    ActiveGPU().res.weather_pipe.Reset();
+    ActiveGPU().res.weather_vbuf.Reset();
+    ActiveGPU().res.weather_vtx_transfer.Reset();
     ReleaseMsaaPipelines();
     ActiveGPU().res.clear_pipe.Reset();
     for (std::size_t i = 0U; i < kPresentPipelineCacheCount; ++i)
@@ -657,7 +694,7 @@ SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format)
     }
     SDL_GPUGraphicsPipeline* pipe = EnsureCachedFullscreenPipeline(
         res.present_pipes[slot], res.present_pipe_formats[slot], nullptr, platform::kPresentFragSpv,
-        platform::kPresentFragSpvLen, format, 1U);
+        platform::kPresentFragSpvLen, format, 1U, 2U);
     return pipe;
 }
 
@@ -830,7 +867,7 @@ bool LoadMsaaShaderSet(MsaaShaderSet& out)
                              nullptr, ignored_overrides, error);
     out.seed_fs =
         CreateResolvedShader({"present.frag", platform::kPresentFragSpv,
-                              platform::kPresentFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 1U, 1U},
+                              platform::kPresentFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 1U, 2U},
                              nullptr, ignored_overrides, error);
     if (!out.psx_vs || !out.psx_fs || !out.seed_vs || !out.seed_fs)
     {
@@ -1315,9 +1352,193 @@ void ClearLightPages() noexcept
     gpu.present.light_sources = {};
     gpu.present.material_normal_pages = {};
     gpu.present.battle_reveal_pages = {};
+    gpu.present.game_ui_pages = {};
+    gpu.present.top_fade_pages = {};
+    gpu.present.game_ui_cleared = {};
+    gpu.present.top_fade_cleared = {};
     gpu.present.environment = {};
     gpu.present.light_page_tick = {};
     gpu.present.pending_world_layer = false;
+}
+
+SDL_GPUColorTargetBlendState PsxLayerBlendState(std::size_t mode) noexcept
+{
+    SDL_GPUColorTargetBlendState state{};
+    state.enable_blend = true;
+    state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+    state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+    state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    if (mode == 0U)
+    {
+        state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+        state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+    }
+    else if (mode == 1U)
+    {
+        state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    }
+    else if (mode == 3U)
+    {
+        state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        state.color_blend_op = SDL_GPU_BLENDOP_REVERSE_SUBTRACT;
+        state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    }
+    else
+    {
+        state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    }
+    return state;
+}
+
+bool EnsureLayerPipelines()
+{
+    auto& res = ActiveGPU().res;
+    if (!res.device)
+    {
+        return false;
+    }
+    if (res.psx_layer_pipes[0])
+    {
+        return true;
+    }
+    const auto vs =
+        CreateSpvShader({kPsxVertSpv, kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+    const auto fs = CreateSpvShader(
+        {kPsxLayerFragSpv, kPsxLayerFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 2});
+    if (!vs || !fs)
+    {
+        return false;
+    }
+    static constexpr std::array<SDL_GPUVertexAttribute, 7> kAttribs = {{
+        {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GPUVertex, x))},
+        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, static_cast<Uint32>(offsetof(GPUVertex, u))},
+        {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT2, static_cast<Uint32>(offsetof(GPUVertex, clut))},
+        {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
+         static_cast<Uint32>(offsetof(GPUVertex, r))},
+        {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, static_cast<Uint32>(offsetof(GPUVertex, twin))},
+        {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4, static_cast<Uint32>(offsetof(GPUVertex, u_min))},
+        {6, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+         static_cast<Uint32>(offsetof(GPUVertex, projected))},
+    }};
+    for (std::size_t i = 0; i < res.psx_layer_pipes.size(); ++i)
+    {
+        res.psx_layer_pipes[i] =
+            CreateGraphicsPipeline(vs.Get(), fs.Get(), SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
+                                   SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, sizeof(GPUVertex), kAttribs,
+                                   SDL_GPU_SAMPLECOUNT_1, PsxLayerBlendState(i));
+        if (!res.psx_layer_pipes[i])
+        {
+            for (auto& pipe : res.psx_layer_pipes)
+            {
+                pipe.Reset();
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+bool EnsureWeatherPipeline(SDL_GPUTextureFormat target_fmt)
+{
+    auto& res = ActiveGPU().res;
+    if (!res.device)
+    {
+        return false;
+    }
+    if (res.weather_pipe && res.weather_pipe_format == target_fmt && res.weather_vbuf &&
+        res.weather_vtx_transfer)
+    {
+        return true;
+    }
+    const auto vs = CreateSpvShader(
+        {kWeatherParticleVertSpv, kWeatherParticleVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+    const auto fs = CreateSpvShader(
+        {kWeatherParticleFragSpv, kWeatherParticleFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
+    if (!vs || !fs)
+    {
+        return false;
+    }
+    static constexpr std::array<SDL_GPUVertexAttribute, 4> kAttribs = {{
+        {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
+         static_cast<Uint32>(offsetof(WeatherParticleVertex, x))},
+        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
+         static_cast<Uint32>(offsetof(WeatherParticleVertex, u))},
+        {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
+         static_cast<Uint32>(offsetof(WeatherParticleVertex, r))},
+        {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
+         static_cast<Uint32>(offsetof(WeatherParticleVertex, kind))},
+    }};
+    SDL_GPUColorTargetBlendState blend{};
+    blend.enable_blend = true;
+    blend.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    blend.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    blend.color_blend_op = SDL_GPU_BLENDOP_ADD;
+    blend.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    blend.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    blend.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    res.weather_pipe = CreateGraphicsPipeline(
+        vs.Get(), fs.Get(), target_fmt, SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+        sizeof(WeatherParticleVertex), kAttribs, SDL_GPU_SAMPLECOUNT_1, blend);
+    res.weather_pipe_format = res.weather_pipe ? target_fmt : SDL_GPU_TEXTUREFORMAT_INVALID;
+    constexpr Uint32 kWeatherBufBytes = static_cast<Uint32>(
+        kMaxWeatherParticles * kVerticesPerWeatherParticle * sizeof(WeatherParticleVertex));
+    if (!res.weather_vbuf)
+    {
+        SDL_GPUBufferCreateInfo bi{};
+        bi.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+        bi.size = kWeatherBufBytes;
+        res.weather_vbuf =
+            GPUBufferHandle{res.device.get(), SDL_CreateGPUBuffer(res.device.get(), &bi)};
+    }
+    if (!res.weather_vtx_transfer)
+    {
+        SDL_GPUTransferBufferCreateInfo ti{};
+        ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        ti.size = kWeatherBufBytes;
+        res.weather_vtx_transfer = GPUTransferBufferHandle{
+            res.device.get(), SDL_CreateGPUTransferBuffer(res.device.get(), &ti)};
+    }
+    return static_cast<bool>(res.weather_pipe && res.weather_vbuf && res.weather_vtx_transfer);
+}
+
+bool ClearLayerTargetPage(PostSlot slot, unsigned width, unsigned height, SDL_GPUCommandBuffer* cmd)
+{
+    auto& pass_slot = PostPass(slot);
+    if (!pass_slot.target || pass_slot.target_w != width || pass_slot.target_h != height ||
+        pass_slot.target_format != SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT)
+    {
+        SDL_GPUTextureCreateInfo info{};
+        info.type = SDL_GPU_TEXTURETYPE_2D;
+        info.format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+        info.width = width;
+        info.height = height;
+        info.layer_count_or_depth = 1U;
+        info.num_levels = 1U;
+        info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        SDL_GPUTexture* tex = SDL_CreateGPUTexture(ActiveGPU().res.device.get(), &info);
+        if (tex == nullptr)
+        {
+            return false;
+        }
+        pass_slot.target = GPUTextureHandle{ActiveGPU().res.device.get(), tex};
+        pass_slot.target_format = info.format;
+        pass_slot.target_w = width;
+        pass_slot.target_h = height;
+    }
+    SDL_GPUColorTargetInfo color{};
+    color.texture = pass_slot.target.Get();
+    color.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
+    color.load_op = SDL_GPU_LOADOP_CLEAR;
+    color.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr);
+    if (pass != nullptr)
+    {
+        SDL_EndGPURenderPass(pass);
+    }
+    return true;
 }
 
 void ReleaseLightMaskDstIfWidthChanged(unsigned width) noexcept
@@ -1375,6 +1596,10 @@ void BeginLightPage(FieldEnvironment environment)
     gpu.present.light_sources[index] = environment.region == SceneCamp;
     gpu.present.material_normal_pages[index] = false;
     gpu.present.battle_reveal_pages[index] = false;
+    gpu.present.game_ui_pages[index] = false;
+    gpu.present.top_fade_pages[index] = false;
+    gpu.present.game_ui_cleared[index] = false;
+    gpu.present.top_fade_cleared[index] = false;
     gpu.present.environment[index] = environment;
     const bool midpoint = gpu.motion_state.motion.rendering;
     if (gpu.present.BattleRevealEnabled() && IsBattleRegion(environment.region))
@@ -1473,6 +1698,31 @@ void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
         return;
     }
     ActivateWorldLightPage(environment);
+}
+
+void SetDrawBucketNow(psx::DrawBucket bucket)
+{
+    auto& gpu = ActiveGPU();
+    const psx::DrawBucket prev = gpu.present.draw_bucket;
+    if (prev == bucket)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    gpu.present.draw_bucket = bucket;
+    const bool is_world_bucket = bucket != psx::DrawBucket::Unknown &&
+                                 bucket != psx::DrawBucket::GameUI &&
+                                 bucket != psx::DrawBucket::TopFade;
+    if (((prev == psx::DrawBucket::Unknown && is_world_bucket) ||
+         bucket == psx::DrawBucket::Backdrop) &&
+        IsMainDisplayScissor(gpu.batch.scissor))
+    {
+        const auto page = DisplayPageIndex(gpu.batch.scissor.y);
+        gpu.present.game_ui_pages[page] = false;
+        gpu.present.top_fade_pages[page] = false;
+        gpu.present.game_ui_cleared[page] = false;
+        gpu.present.top_fade_cleared[page] = false;
+    }
 }
 
 void SetViewportClipNow(bool enabled)
@@ -1691,6 +1941,38 @@ void SetFieldEffects(FieldEffects effects)
         ClearLightPages();
     }
     ReleaseUnusedPostPasses();
+}
+
+void SetHdrConfig(const HdrConfig& config) noexcept
+{
+    auto& gpu = ActiveGPU();
+    HdrConfig clamped = config;
+    clamped.peak_nits = ClampHdrPeakNits(clamped.peak_nits);
+    clamped.paper_white_nits = ClampHdrPaperWhiteNits(clamped.paper_white_nits);
+    if (gpu.present.hdr == clamped)
+    {
+        return;
+    }
+    gpu.present.hdr = clamped;
+    gpu.present.applied_swapchain_composition = -1;
+    if (clamped.mode == HdrMode::Off)
+    {
+        gpu.present.active_hdr_mode = HdrSwapchainMode::Sdr;
+    }
+    if (gpu.res.device && gpu.res.window_claim && gpu.res.window != nullptr)
+    {
+        ConfigureVSync(gpu.present.target_fps);
+    }
+}
+
+HdrConfig GetHdrConfig() noexcept
+{
+    return ActiveGPU().present.hdr;
+}
+
+HdrSwapchainMode GetActiveHdrSwapchainMode() noexcept
+{
+    return ActiveGPU().present.active_hdr_mode;
 }
 
 void SetSceneLighting(int radiance, int shadows, LightControls controls)
@@ -2465,6 +2747,12 @@ void CSDL3Video::SetSceneLayer(psx::SceneLayer layer, FieldEnvironment environme
     {
         SetSceneLayerNow(layer, environment);
     }
+}
+
+void CSDL3Video::SetDrawBucket(psx::DrawBucket bucket)
+{
+    ActiveGPU().motion_state.frame_replay.Record(DrawBucketCommand{bucket});
+    SetDrawBucketNow(bucket);
 }
 
 void CSDL3Video::SetViewportClip(bool enabled)

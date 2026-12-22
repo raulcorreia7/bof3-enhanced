@@ -319,7 +319,9 @@ local domains = {["text"]=native.text, ["game.party"]=native.read, ["game.battle
     ["render.materials"]=render and render.set_material,
     ["events"]=events, ["events.on"]=events and events.on, ["events.off"]=events and events.off,
     ["haptics"]=haptics, ["haptics.play"]=haptics and haptics.play,
-    ["lighting"]=lighting, ["lighting.pulse"]=lighting and lighting.pulse}
+    ["lighting"]=lighting, ["lighting.pulse"]=lighting and lighting.pulse,
+    ["weather"]=weather, ["weather.set"]=weather and weather.set,
+    ["particles"]=particles, ["particles.emit"]=particles and particles.emit}
 mod.api = table.freeze({
     revision=mods.api.revision,
     has=function(name) return domains[name] ~= nil or mods.api.has(eventAliases[name] or filterAliases[name] or name) end,

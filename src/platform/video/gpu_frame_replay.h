@@ -68,6 +68,11 @@ struct SceneLayerCommand
     FieldEnvironment environment{};
 };
 
+struct DrawBucketCommand
+{
+    psx::DrawBucket bucket = psx::DrawBucket::Unknown;
+};
+
 struct ClearCommand
 {
     psx::VideoRect rect{};
@@ -101,8 +106,8 @@ struct PrimCommand
 
 using ReplayCommand =
     std::variant<TexpageCommand, TextureWindowCommand, AreaStartCommand, AreaEndCommand,
-                 OffsetCommand, MaskCommand, ViewportClipCommand, SceneLayerCommand, ClearCommand,
-                 LoadCommand, MoveCommand, PrimCommand>;
+                 OffsetCommand, MaskCommand, ViewportClipCommand, SceneLayerCommand,
+                 DrawBucketCommand, ClearCommand, LoadCommand, MoveCommand, PrimCommand>;
 
 inline constexpr std::size_t kDrawStateCommandCount = 7U;
 

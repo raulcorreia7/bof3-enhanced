@@ -14,6 +14,7 @@
 #include "base/raii.h"
 #include "platform/video/gpu_frame_replay.h"
 #include "platform/video/video.h"
+#include "platform/video/weather_particles.h"
 #include <SDL3/SDL.h>
 
 #include <array>
@@ -323,6 +324,12 @@ enum class PostSlot : std::size_t
     LightAo,
     LightComposite,
     FieldEffects,
+    GameUIPage0,
+    GameUIPage1,
+    TopFadePage0,
+    TopFadePage1,
+    LayerComposite,
+    WeatherParticle,
     Count,
 };
 
@@ -633,6 +640,14 @@ struct PresentUbo
     float pad = 0.0F;
 };
 
+struct PresentHdrUbo
+{
+    float swapchain_mode = 0.0F;
+    float tonemap_mode = 0.0F;
+    float paper_white_nits = 200.0F;
+    float peak_nits = 1000.0F;
+};
+
 struct FieldUbo
 {
     PresentUbo base{};
@@ -672,7 +687,8 @@ using ResolveUpscalerFn = const platform::ITextureUpscaler* (*)(TextureScaleAlgo
 using PostFilterFn = bool (*)(SDL_GPUCommandBuffer* cmd, PassSource& cur,
                               SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
                               const SDL_Rect& dst_rect, PostAaMode post_aa,
-                              DisplayEffect disp_effect, int output_filter);
+                              DisplayEffect disp_effect, int output_filter,
+                              const SDL_Rect& orig_src_rect, int page_y);
 }
 
 struct GPUDeviceResources
@@ -708,6 +724,13 @@ struct GPUDeviceResources
         psx_pipes{};
     std::array<platform::gfx::detail::GPUPipelineHandle, platform::gfx::detail::kPsxBlendPipeCount>
         psx_msaa_pipes{};
+    // 5 exact PS1 affine-transmittance pipelines (RGBA16F) for isolated GameUI / TopFade layers:
+    // 0=Opaque, 1=Mix50 (ABR 0), 2=Add (ABR 1), 3=Sub (ABR 2), 4=Add25 (ABR 3).
+    std::array<platform::gfx::detail::GPUPipelineHandle, 5U> psx_layer_pipes{};
+    platform::gfx::detail::GPUBufferHandle weather_vbuf;
+    platform::gfx::detail::GPUTransferBufferHandle weather_vtx_transfer;
+    platform::gfx::detail::GPUPipelineHandle weather_pipe;
+    SDL_GPUTextureFormat weather_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     platform::gfx::detail::GPUPipelineHandle psx_msaa_blend_pipe;
     platform::gfx::detail::GPUPipelineHandle msaa_seed_pipe;
     SDL_GPUSampleCount msaa_pipe_samples = SDL_GPU_SAMPLECOUNT_1;
@@ -872,6 +895,12 @@ struct GPUPresentConfig
     FieldEffects field_effects;
     std::array<FieldEnvironment, 2> environment{};
     psx::SceneLayer scene_layer = psx::SceneLayer::Inactive;
+    psx::DrawBucket draw_bucket = psx::DrawBucket::Unknown;
+    LayerIsolationDebugMode layer_isolation_debug = LayerIsolationDebugMode::Composite;
+    std::array<bool, 2> game_ui_pages{};
+    std::array<bool, 2> top_fade_pages{};
+    std::array<bool, 2> game_ui_cleared{};
+    std::array<bool, 2> top_fade_cleared{};
     std::array<bool, 2> light_pages{};
     std::array<bool, 2> light_sources{};
     std::array<bool, 2> material_normal_pages{};
@@ -907,6 +936,20 @@ struct GPUPresentConfig
     [[nodiscard]] bool LightingEnabled() const noexcept
     {
         return SceneEffectsEnabled() || field_effects.Enabled() || render_overrides_any;
+    }
+
+    [[nodiscard]] bool LayerIsolationEligible(bool display_rgb24,
+                                              bool has_wide_target) const noexcept
+    {
+        if (display_rgb24 || debug_show_vram || !has_wide_target ||
+            layer_isolation_debug == LayerIsolationDebugMode::Disabled)
+        {
+            return false;
+        }
+        return LightingEnabled() || post_aa_mode != PostAaMode::None ||
+               dither_setting == static_cast<int>(DitherMode::Deband) ||
+               layer_isolation_debug != LayerIsolationDebugMode::Composite ||
+               HasActiveWeatherParticles();
     }
 
     std::array<int, 4> glow_colors = {-1, -1, -1, -1};
@@ -950,7 +993,15 @@ struct GPUPresentConfig
     PsyzVsyncMode pending_vsync_mode = PSYZ_VSYNC_AUTO;
     bool vsync_dirty = false;
     int applied_present_mode = -1;
+    int applied_swapchain_composition = -1;
+    HdrConfig hdr{};
+    HdrSwapchainMode active_hdr_mode = HdrSwapchainMode::Sdr;
     bool use_driver_vsync = false;
+
+    [[nodiscard]] bool HdrActive() const noexcept
+    {
+        return active_hdr_mode != HdrSwapchainMode::Sdr;
+    }
 
     double target_fps = platform::gfx::detail::kNtscFps;
     double target_frame_us =
@@ -1003,6 +1054,8 @@ struct GPUContext : psx::GPURegisters
     platform::gfx::detail::DecodePsxFn decode_psx_fn = nullptr;
     platform::gfx::detail::ResolveUpscalerFn resolve_upscaler_fn = nullptr;
     void (*scene_filter_fn)(SDL_GPUCommandBuffer*, platform::gfx::detail::PassSource&) = nullptr;
+    void (*layer_composite_fn)(SDL_GPUCommandBuffer*, platform::gfx::detail::PassSource&,
+                               const SDL_Rect&, int) = nullptr;
     platform::gfx::detail::PostFilterFn post_filter_fn = nullptr;
     void (*post_warm_fn)() = nullptr;
     void (*gpu_rebuild_fn)(void*) noexcept = nullptr;
@@ -1294,6 +1347,11 @@ inline int ComputeRenderExtraCols(int present_extra, bool keep_overscan, bool so
 void ClearLightPages() noexcept;
 void ActivateWorldLightPage(FieldEnvironment environment);
 void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment);
+void SetDrawBucketNow(psx::DrawBucket bucket);
+bool EnsureLayerPipelines();
+bool EnsureWeatherPipeline(SDL_GPUTextureFormat target_fmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+bool ClearLayerTargetPage(PostSlot slot, unsigned width, unsigned height,
+                          SDL_GPUCommandBuffer* cmd);
 void SetViewportClipNow(bool enabled);
 [[nodiscard]] bool IsWidescreenScene() noexcept;
 [[nodiscard]] PresentRect DrawableSafeArea(int width, int height) noexcept;
@@ -1427,12 +1485,14 @@ struct BatchTargetSpec
     Uint32 ibuf_offset = 0U;
     unsigned scale = 1U;
     int offset_x_extra = 0;
+    int offset_y_extra = 0;
     int target_w = kVRAMWidth;
     int target_h = kVRAMHeight;
     SDL_Rect scissor_1x{0, 0, 0, 0};
     bool use_upscaled = false;
     bool canonical = false;
     bool needs_dst = false;
+    bool layer_pass = false;
     SDL_GPUGraphicsPipeline* light_mask = nullptr;
     SDL_GPUGraphicsPipeline* material_normal = nullptr;
     SDL_GPUGraphicsPipeline* battle_actor = nullptr;

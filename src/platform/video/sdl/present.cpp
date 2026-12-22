@@ -6,8 +6,9 @@
 #include "base/math.h"
 #include "base/profile.h"
 #include "base/raii.h"
-#include "gpu_sdl3_internal.h"
+#include "internal.h"
 #include "platform/video/video.h"
+#include "platform/video/weather_particles.h"
 #include "platform/window/host.h"
 
 #include <algorithm>
@@ -261,6 +262,8 @@ void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
         dbg_vram ? DisplayEffect::None : ActiveGPU().present.display_effect;
     const int output_filter = dbg_vram ? 1 : ActiveGPU().present.present_shader;
     PassSource cur{src_tex, src_rect, src_tex_w, src_tex_h};
+    const bool midpoint = src_tex == ActiveGPU().motion_state.motion.target.Get();
+    const int page_y = midpoint ? ActiveGPU().motion_state.motion.page : ActiveGPU().disp_y;
 
     if (!dbg_vram && ActiveGPU().scene_filter_fn)
     {
@@ -268,7 +271,7 @@ void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
     }
     if (!dbg_vram && ActiveGPU().post_filter_fn != nullptr &&
         ActiveGPU().post_filter_fn(cmd, cur, target_tex, target_fmt, dst_rect, post_aa, disp_effect,
-                                   output_filter))
+                                   output_filter, src_rect, page_y))
     {
         return;
     }
@@ -280,9 +283,20 @@ void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
                     ActiveGPU().present.present_linear);
         return;
     }
-    DrawFullscreenPass(cmd, pipe, target_tex, true, dst_rect, cur.tex,
-                       MakePresentUbo(cur.rect, cur.tex_w, cur.tex_h, dst_rect,
-                                      static_cast<float>(output_filter)));
+    const PresentUbo pubo =
+        MakePresentUbo(cur.rect, cur.tex_w, cur.tex_h, dst_rect, static_cast<float>(output_filter));
+    const auto& hdr = ActiveGPU().present.hdr;
+    const PresentHdrUbo hdr_ubo{
+        .swapchain_mode = static_cast<float>(ActiveGPU().present.active_hdr_mode),
+        .tonemap_mode = static_cast<float>(hdr.tonemap),
+        .paper_white_nits = ClampHdrPaperWhiteNits(hdr.paper_white_nits),
+        .peak_nits = ClampHdrPeakNits(hdr.peak_nits),
+    };
+    const std::array<SDL_GPUTextureSamplerBinding, 1> bindings = {
+        {{cur.tex, ActiveGPU().res.linear_sampler.Get()}}};
+    DrawFullscreenPassUbos(cmd, pipe, target_tex, true, dst_rect, bindings, &pubo,
+                           static_cast<Uint32>(sizeof(pubo)), &hdr_ubo,
+                           static_cast<Uint32>(sizeof(hdr_ubo)));
 }
 
 struct PresentSourceSpec
@@ -861,11 +875,16 @@ unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
     int cap_h = 0;
     SDL_GPUTextureFormat fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
     const auto& gpu = ActiveGPU();
-    const bool battle_reveal = gpu.present.BattleRevealActiveFor(
-        gpu.present.environment[DisplayPageIndex(gpu.disp_y)].region);
-    if (gpu.res.device && gpu.res.headless_mode && (gpu.LightingEnabled() || battle_reveal) &&
-        gpu.scene_filter_fn && !gpu.display_rgb24 && !gpu.present.debug_show_vram &&
-        !gpu.overlay_hooks)
+    const auto page_idx = DisplayPageIndex(gpu.disp_y);
+    const bool battle_reveal =
+        gpu.present.BattleRevealActiveFor(gpu.present.environment[page_idx].region);
+    const bool layer_or_weather =
+        HasActiveWeatherParticles() || gpu.present.game_ui_pages[page_idx] ||
+        gpu.present.top_fade_pages[page_idx] ||
+        gpu.present.layer_isolation_debug != LayerIsolationDebugMode::Composite;
+    if (gpu.res.device && gpu.res.headless_mode &&
+        (gpu.LightingEnabled() || battle_reveal || layer_or_weather) && gpu.scene_filter_fn &&
+        !gpu.display_rgb24 && !gpu.present.debug_show_vram && !gpu.overlay_hooks)
     {
         Draw_FlushBuffer();
         if (auto* cmd = AcquireCmd())
@@ -874,8 +893,29 @@ unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
             ResolveAllActiveMsaaTargets(cmd);
             const auto view = ResolvePresentSource(nullptr);
             const auto& rect = view.full_src;
-            PassSource src{view.tex, {rect.x, rect.y, rect.w, rect.h}, view.tex_w, view.tex_h};
+            const SDL_Rect orig_src{rect.x, rect.y, rect.w, rect.h};
+            PassSource src{view.tex, orig_src, view.tex_w, view.tex_h};
+            const bool midpoint = view.tex == gpu.motion_state.motion.target.Get();
+            const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
             gpu.scene_filter_fn(cmd, src);
+            if (gpu.post_filter_fn != nullptr && gpu.present.post_aa_mode != PostAaMode::None)
+            {
+                // Apply pre-scale AA + layer composite through an intermediate RGBA8 texture.
+                if (SDL_GPUTexture* comp_tex = EnsureCompositeTexture(
+                        static_cast<unsigned>(orig_src.w), static_cast<unsigned>(orig_src.h),
+                        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM))
+                {
+                    const SDL_Rect dst{0, 0, orig_src.w, orig_src.h};
+                    (void)gpu.post_filter_fn(
+                        cmd, src, comp_tex, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, dst,
+                        gpu.present.post_aa_mode, DisplayEffect::None,
+                        static_cast<int>(OutputFilter::Nearest), orig_src, page_y);
+                }
+            }
+            else if (gpu.layer_composite_fn != nullptr)
+            {
+                gpu.layer_composite_fn(cmd, src, orig_src, page_y);
+            }
             width = src.rect.w;
             height = src.rect.h;
             return AllocRgb888Region(src.tex, src.rect.x, src.rect.y, width, height);

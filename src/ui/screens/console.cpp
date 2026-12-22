@@ -9,6 +9,7 @@
 #include "engine/settings/options.h"
 #include "engine/settings/setting_text.h"
 #include "engine/settings/settings_table.h"
+#include "platform/video/video.h"
 #include "runtime/dev_room.h"
 #include "runtime/ui_skin.h"
 #include "ui/screens/dev_hud.h"
@@ -277,6 +278,63 @@ void CmdVRAM(ConsoleCommandContext& ctx, OverlayState& ov)
     ui::detail::SaveCurrentSettings(ov);
     AddLine(ctx, ConsoleSeverity::Success,
             std::string("debug_vram = ") + (ov.cfg.settings->debug_vram ? "true" : "false"));
+    ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Confirm);
+}
+
+void CmdLayer(ConsoleCommandContext& ctx, OverlayState& ov)
+{
+    const auto name_for = [](platform::LayerIsolationDebugMode m) -> std::string_view
+    {
+        switch (m)
+        {
+        case platform::LayerIsolationDebugMode::Composite:
+            return "composite";
+        case platform::LayerIsolationDebugMode::WorldOnly:
+            return "world";
+        case platform::LayerIsolationDebugMode::GameUIOnly:
+            return "ui";
+        case platform::LayerIsolationDebugMode::TopFadeOnly:
+            return "top";
+        case platform::LayerIsolationDebugMode::Disabled:
+            return "off";
+        }
+        return "composite";
+    };
+    if (ctx.args.size() < 2U)
+    {
+        AddLine(ctx, ConsoleSeverity::Info,
+                std::format("layer = {}", name_for(platform::GetLayerIsolationDebugMode())));
+        return;
+    }
+    const std::string mode_arg = core::LowerAscii(ctx.args[1]);
+    platform::LayerIsolationDebugMode next = platform::LayerIsolationDebugMode::Composite;
+    if (mode_arg == "composite")
+    {
+        next = platform::LayerIsolationDebugMode::Composite;
+    }
+    else if (mode_arg == "world")
+    {
+        next = platform::LayerIsolationDebugMode::WorldOnly;
+    }
+    else if (mode_arg == "ui")
+    {
+        next = platform::LayerIsolationDebugMode::GameUIOnly;
+    }
+    else if (mode_arg == "top")
+    {
+        next = platform::LayerIsolationDebugMode::TopFadeOnly;
+    }
+    else if (mode_arg == "off")
+    {
+        next = platform::LayerIsolationDebugMode::Disabled;
+    }
+    else
+    {
+        AddLine(ctx, ConsoleSeverity::Warn, "usage: layer [composite|world|ui|top|off]");
+        return;
+    }
+    platform::SetLayerIsolationDebugMode(next);
+    AddLine(ctx, ConsoleSeverity::Success, std::format("layer = {}", name_for(next)));
     ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Confirm);
 }
 
@@ -643,6 +701,13 @@ void RegisterSettingAndHUDCommands(ConsoleRegistry& reg, OverlayState& ov)
                   false,
                   {},
                   [&ov](ConsoleCommandContext& ctx) { CmdVRAM(ctx, ov); }});
+    static constexpr std::array<std::string_view, 5> kLayerModes = {
+        "composite", "world", "ui", "top", "off",
+    };
+    reg.Register({"layer", "layer [composite|world|ui|top|off]",
+                  "Inspect or disable Z-layer isolation", "core", false, false,
+                  [](std::string_view p) { return CompleteChoiceList(kLayerModes, p); },
+                  [&ov](ConsoleCommandContext& ctx) { CmdLayer(ctx, ov); }});
     reg.Register({"log", "log <error|warn|info|debug>", "Set log verbosity", "core", false, false,
                   [](std::string_view p) { return CompleteChoiceList(kLvls, p); },
                   [&ov](ConsoleCommandContext& ctx) { CmdLog(ctx, ov); }});

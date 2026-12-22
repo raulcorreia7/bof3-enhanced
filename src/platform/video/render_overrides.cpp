@@ -2,7 +2,8 @@
 
 #include "console/gpu/scene.h"
 
-#include "gpu_sdl3_internal.h"
+#include "platform/video/sdl/internal.h"
+#include "platform/video/weather_particles.h"
 
 #include <algorithm>
 #include <array>
@@ -194,9 +195,16 @@ void SanitizeAtmosphere(RenderAtmosphereOverride& a) noexcept
     ClampOptional(a.radiance_gain, 0.0F, kMaxRadianceGain, 1.0F);
     ClampOptional(a.radiance_reach, kMinRadianceReach, kMaxRadianceReach, 1.0F);
     ClampOptional(a.shadow_strength, 0.0F, kMaxShadowOrAo, 1.0F);
+    ClampOptional(a.shadow_softness, 0.25F, 3.0F, 1.0F);
     ClampOptional(a.ao_strength, 0.0F, kMaxShadowOrAo, 1.0F);
     ClampOptional(a.rim_strength, 0.0F, kMaxRimOrShaft, 1.0F);
     ClampOptional(a.shaft_strength, 0.0F, kMaxRimOrShaft, 1.0F);
+    ClampOptional(a.reflection_strength, 0.0F, 1.5F, 0.0F);
+    ClampOptional(a.reflection_ripple, 0.0F, 3.0F, 1.0F);
+    if (a.reflection_zone_mask.has_value())
+    {
+        *a.reflection_zone_mask = std::clamp(*a.reflection_zone_mask, 0, 7);
+    }
     ClampOptional(a.fog_density, 0.0F, 1.0F, 0.0F);
     if (a.fog_color.has_value())
     {
@@ -415,15 +423,18 @@ ParseGlowColors(const toml::node& node) noexcept
 bool ApplyAtmosphereFloatField(RenderAtmosphereOverride& a, std::string_view key,
                                const toml::node& val) noexcept
 {
-    const std::array<std::pair<std::string_view, std::optional<float>*>, 9> fields = {{
+    const std::array<std::pair<std::string_view, std::optional<float>*>, 12> fields = {{
         {"day_phase", &a.day_phase},
         {"sun_azimuth", &a.sun_azimuth},
         {"radiance_gain", &a.radiance_gain},
         {"radiance_reach", &a.radiance_reach},
         {"shadow_strength", &a.shadow_strength},
+        {"shadow_softness", &a.shadow_softness},
         {"ao_strength", &a.ao_strength},
         {"rim_strength", &a.rim_strength},
         {"shaft_strength", &a.shaft_strength},
+        {"reflection_strength", &a.reflection_strength},
+        {"reflection_ripple", &a.reflection_ripple},
         {"fog_density", &a.fog_density},
     }};
     for (const auto& [name, ptr] : fields)
@@ -475,6 +486,10 @@ void ApplyAtmosphereIntField(RenderAtmosphereOverride& a, std::string_view key,
     else if (key == "color_grade")
     {
         a.color_grade = static_cast<int>(iv->get());
+    }
+    else if (key == "reflection_zone_mask")
+    {
+        a.reflection_zone_mask = static_cast<int>(iv->get());
     }
 }
 
@@ -880,9 +895,10 @@ void SanitizeOverrides(RenderOverrides& o) noexcept
 bool RenderAtmosphereOverride::Empty() const noexcept
 {
     return !region && !day_phase && !sun_azimuth && !radiance_gain && !radiance_reach &&
-           !shadow_strength && !ao_strength && !rim_strength && !shaft_strength && !fog_density &&
-           !fog_color && !weather && !color_grade && !ambient_particles && !environment_light &&
-           !water_effects && !mist && !scene_detail && !glow_colors;
+           !shadow_strength && !shadow_softness && !ao_strength && !rim_strength &&
+           !shaft_strength && !reflection_strength && !reflection_ripple && !reflection_zone_mask &&
+           !fog_density && !fog_color && !weather && !color_grade && !ambient_particles &&
+           !environment_light && !water_effects && !mist && !scene_detail && !glow_colors;
 }
 
 void RenderAtmosphereOverride::MergeFrom(const RenderAtmosphereOverride& patch) noexcept
@@ -893,9 +909,13 @@ void RenderAtmosphereOverride::MergeFrom(const RenderAtmosphereOverride& patch) 
     MergeOptional(radiance_gain, patch.radiance_gain);
     MergeOptional(radiance_reach, patch.radiance_reach);
     MergeOptional(shadow_strength, patch.shadow_strength);
+    MergeOptional(shadow_softness, patch.shadow_softness);
     MergeOptional(ao_strength, patch.ao_strength);
     MergeOptional(rim_strength, patch.rim_strength);
     MergeOptional(shaft_strength, patch.shaft_strength);
+    MergeOptional(reflection_strength, patch.reflection_strength);
+    MergeOptional(reflection_ripple, patch.reflection_ripple);
+    MergeOptional(reflection_zone_mask, patch.reflection_zone_mask);
     MergeOptional(fog_density, patch.fog_density);
     MergeOptional(fog_color, patch.fog_color);
     MergeOptional(weather, patch.weather);
@@ -1242,9 +1262,14 @@ bool HasAnyRenderOverrides() noexcept
 
 bool HasDynamicRenderLights() noexcept
 {
-    std::lock_guard lock(g_overrides_mutex);
-    return (g_impulses_enabled && g_active_impulse_count > 0U) ||
-           g_pack_overrides.HasDynamicLights() || g_script_overrides.HasDynamicLights();
+    bool has_override_lights = false;
+    {
+        std::lock_guard lock(g_overrides_mutex);
+        has_override_lights = (g_impulses_enabled && g_active_impulse_count > 0U) ||
+                              g_pack_overrides.HasDynamicLights() ||
+                              g_script_overrides.HasDynamicLights();
+    }
+    return has_override_lights || HasActiveParticleLights();
 }
 
 bool HasRenderVRAMLightRules() noexcept
@@ -1498,8 +1523,16 @@ std::vector<RenderDynamicLight> GetEffectiveDynamicLights()
 
 std::size_t FillEffectiveDynamicLights(RenderDynamicLight* out, std::size_t capacity) noexcept
 {
-    std::lock_guard lock(g_overrides_mutex);
-    return FillDynamicLightsLocked(out, capacity);
+    std::size_t count = 0U;
+    {
+        std::lock_guard lock(g_overrides_mutex);
+        count = FillDynamicLightsLocked(out, capacity);
+    }
+    if (out != nullptr && count < capacity)
+    {
+        count += FillParticleLights(out + count, capacity - count);
+    }
+    return count;
 }
 
 void SetRenderImpulsesEnabled(bool enabled) noexcept
