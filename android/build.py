@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import tomllib
 import zipfile
@@ -13,6 +14,10 @@ from typing import NamedTuple
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+from check_release_assets import check_pk4_file, is_forbidden_asset_name, verify_archive  # noqa: E402
+
 EDITION = "enhanced"
 KEYSTORE_PASSWORD_ENV = "BOF3_ANDROID_KEYSTORE_PASS"
 TEST_PASSWORD = "android"
@@ -84,6 +89,10 @@ def collect_locale_packs(locales_dir: Path) -> list[Path]:
     return sorted(path for path in locales_dir.glob("languages.pk4") if path.is_file())
 
 
+def _is_forbidden_pack(path: Path) -> bool:
+    return is_forbidden_asset_name(path.name) or bool(check_pk4_file(path))
+
+
 def collect_mod_packs(mods_dir: Path) -> list[Path]:
     return sorted(
         path
@@ -91,6 +100,7 @@ def collect_mod_packs(mods_dir: Path) -> list[Path]:
         if path.is_file()
         and path.name != "languages.pk4"
         and not path.name.startswith("bof3-locale-")
+        and not _is_forbidden_pack(path)
     )
 
 
@@ -196,10 +206,14 @@ def package(
                 out.write(ROOT / "third_party/luau" / license_name, f"assets/luau/{license_name}")
         pack_entries: list[str] = []
         for locale in locales:
+            if _is_forbidden_pack(locale):
+                raise ValueError(f"Forbidden opening movie pack in locales: {locale}")
             asset = f"languages/{locale.name}"
             out.write(locale, f"assets/{asset}")
             pack_entries.append(asset)
         for mod in mods:
+            if _is_forbidden_pack(mod):
+                raise ValueError(f"Forbidden opening movie pack in mods: {mod}")
             asset = f"mods/{mod.name}"
             out.write(mod, f"assets/{asset}")
             pack_entries.append(asset)
@@ -211,6 +225,11 @@ def package(
     aligned = build / f"{stem}-{abi}-unsigned.apk"
     run(tools / "zipalign", "-f", "-P", "16", "4", apk, aligned)
     run(tools / "zipalign", "-c", "-P", "16", "4", aligned)
+    violations = verify_archive(aligned)
+    if violations:
+        raise ValueError(
+            "Forbidden optional opening movie assets in APK: " + ", ".join(violations)
+        )
     print(aligned)
     if signing:
         signed = build / f"{stem}-{abi}-{signing.suffix}.apk"

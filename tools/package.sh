@@ -82,6 +82,7 @@ package_edition() {
     fi
     if [ -s "$archive" ]; then
         python3 "$(dirname "$0")/recompress_archive.py" "$archive" >&2
+        python3 "$(dirname "$0")/check_release_assets.py" "$archive" >&2
     fi
     printf '%s\n' "$archive"
 }
