@@ -115,7 +115,9 @@ int main()
   #include <cstring>
   #include <filesystem>
   #include <memory>
+  #include <numbers>
   #include <span>
+  #include <string>
   #include <string_view>
   #include <utility>
   #include <vector>
@@ -2143,8 +2145,16 @@ void DrawSlopeTile(std::int16_t x, SlopeLayer layer = SlopeLayer::Opaque, float 
     {
         const auto packed =
             static_cast<std::uint32_t>(vx) | (static_cast<std::uint32_t>(vy) << 16U);
-        return PreciseVertex{static_cast<float>(vx) + shift, static_cast<float>(vy), depth, packed,
-                             packed};
+        return PreciseVertex{static_cast<float>(vx) + shift,
+                             static_cast<float>(vy),
+                             depth,
+                             packed,
+                             packed,
+                             0.0F,
+                             0.0F,
+                             0.0F,
+                             0.0F,
+                             0.0F};
     };
     s_slope = {corner(x, y, 1000), corner(right, y + 2, 1000), corner(x, bottom, 1250),
                corner(right, bottom + 2, 1250)};
@@ -6076,18 +6086,71 @@ std::uint64_t RotationModelOwner([[maybe_unused]] const void* packet,
     return s_rot_owner;
 }
 
-void EmitRotationQuad(std::uint64_t owner, float qx, float qy, bool rotate, std::uint8_t r,
-                      std::uint8_t g, std::uint8_t b, float cos_t, float sin_t)
+void SaveMotionPpmIfRequested(const char* name, int w, int h, const std::vector<std::uint8_t>& rgb)
 {
-    constexpr float kCx = 160.0F;
-    constexpr float kCy = 120.0F;
-    s_rot_owner = owner;
-    const std::array<std::pair<float, float>, 4> base{{
-        {qx - 8.0F, qy - 8.0F},
-        {qx + 8.0F, qy - 8.0F},
-        {qx - 8.0F, qy + 8.0F},
-        {qx + 8.0F, qy + 8.0F},
+    const char* dir = std::getenv("TEST_GPU_MOTION_SHOTS");
+    if (dir == nullptr || dir[0] == '\0' || w <= 0 || h <= 0 || rgb.empty())
+    {
+        return;
+    }
+    const std::string path = std::string(dir) + "/" + name + ".ppm";
+    if (std::FILE* fp = std::fopen(path.c_str(), "wb"))
+    {
+        std::fprintf(fp, "P6\n%d %d\n255\n", w, h);
+        (void)std::fwrite(rgb.data(), 1U, rgb.size(), fp);
+        std::fclose(fp);
+    }
+}
+
+void BeginMotionCameraPage(int page, int page_height, bool scrolling,
+                           const psx::FieldCameraSnapshot& camera)
+{
+    frontend::QueueFieldMotion(VSyncCount(), scrolling, &camera);
+    ConsumeOneVBlank();
+    ConsumeOneVBlank();
+    DISPENV display{};
+    SetDefDispEnv(&display, 0, page_height - page, 320, page_height);
+    PutDispEnv(&display);
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, page, 320, page_height);
+    draw.isbg = 1;
+    PutDrawEnv(&draw);
+}
+
+psx::FieldCameraSnapshot MakeTestFieldCamera(std::int16_t yaw, std::uint64_t epoch) noexcept
+{
+    return psx::FieldCameraSnapshot{
+        .x = 0,
+        .y = 0U,
+        .height = 0,
+        .pitch = 0,
+        .roll = 0,
+        .yaw = yaw,
+        .offset_x = 0,
+        .offset_y = 0,
+        .offset_z = 0,
+        .focal = 1000.0F,
+        .cx = 159.5F,
+        .cy = 119.5F,
+        .epoch = epoch,
+        .valid = true,
+    };
+}
+
+void EmitCameraWorldQuad(std::uint64_t owner, float wx, float wy, float wz, float half,
+                         const psx::FieldCameraSnapshot& cam, std::uint8_t r, std::uint8_t g,
+                         std::uint8_t b)
+{
+    constexpr double kAngleToRad = (2.0 * std::numbers::pi) / 4096.0;
+    const double sy = std::sin(static_cast<double>(cam.yaw) * kAngleToRad);
+    const double cy = std::cos(static_cast<double>(cam.yaw) * kAngleToRad);
+    const std::array<std::pair<float, float>, 4> corners{{
+        {wx - half, wy - half},
+        {wx + half, wy - half},
+        {wx - half, wy + half},
+        {wx + half, wy + half},
     }};
+    s_rot_owner = owner;
     auto* q = AllocPrim<POLY_F4>();
     SetPolyF4(q);
     setRGB0(q, r, g, b);
@@ -6096,62 +6159,248 @@ void EmitRotationQuad(std::uint64_t owner, float qx, float qy, bool rotate, std:
     std::array<std::int16_t, 4> ys{};
     for (std::size_t i = 0; i < 4U; ++i)
     {
-        const float rx = base[i].first - kCx;
-        const float ry = base[i].second - kCy;
-        const float px = rotate ? (kCx + (rx * cos_t) - (ry * sin_t)) : base[i].first;
-        const float py = rotate ? (kCy + (rx * sin_t) + (ry * cos_t)) : base[i].second;
+        const double vx = (cy * corners[i].first) + (sy * wz);
+        const double vy = corners[i].second;
+        const double vz = (-sy * corners[i].first) + (cy * wz) + 4500.0;
+        const auto px = static_cast<float>(cam.cx + (vx * cam.focal / vz));
+        const auto py = static_cast<float>(cam.cy + (vy * cam.focal / vz));
         xs[i] = static_cast<std::int16_t>(std::lround(px));
         ys[i] = static_cast<std::int16_t>(std::lround(py));
         const auto packed =
             static_cast<std::uint16_t>(xs[i]) | (static_cast<std::uint32_t>(ys[i]) << 16U);
-        entry.verts[i] = {px, py, 200.0F, packed, 0U};
+        entry.verts[i] = {px,
+                          py,
+                          static_cast<float>(vz),
+                          packed,
+                          0U,
+                          static_cast<float>(vx),
+                          static_cast<float>(vy),
+                          cam.focal,
+                          cam.cx,
+                          cam.cy};
     }
     setXY4(q, xs[0], ys[0], xs[1], ys[1], xs[2], ys[2], xs[3], ys[3]);
     s_rot_entries.push_back(entry);
     SubmitPrim(q);
 }
 
-void EmitRotationScene(int page_height, float cos_t, float sin_t)
+void EmitDepthQuad(std::uint64_t owner, float view_x, float view_y, float view_z, float half,
+                   std::uint8_t r, std::uint8_t g, std::uint8_t b)
 {
-    s_rot_entries.clear();
-    BeginMotionPage(0, page_height, false);
-    EmitRotationQuad(1U, 80.0F, 60.0F, false, 200U, 0U, 0U, cos_t, sin_t);
-    EmitRotationQuad(2U, 80.0F, 180.0F, false, 200U, 0U, 0U, cos_t, sin_t);
-    EmitRotationQuad(3U, 220.0F, 60.0F, false, 200U, 0U, 0U, cos_t, sin_t);
-    BeginMotionPage(page_height, page_height, true);
-    EmitRotationQuad(1U, 80.0F, 60.0F, true, 200U, 0U, 0U, cos_t, sin_t);
-    EmitRotationQuad(2U, 80.0F, 180.0F, true, 200U, 0U, 0U, cos_t, sin_t);
-    EmitRotationQuad(3U, 220.0F, 60.0F, true, 200U, 0U, 0U, cos_t, sin_t);
-    EmitRotationQuad(4U, 300.0F, 120.0F, false, 0U, 255U, 0U, cos_t, sin_t);
+    constexpr float kFocal = 250.0F;
+    constexpr float kCx = 160.0F;
+    constexpr float kCy = 120.0F;
+    const std::array<std::pair<float, float>, 4> corners{{
+        {view_x - half, view_y - half},
+        {view_x + half, view_y - half},
+        {view_x - half, view_y + half},
+        {view_x + half, view_y + half},
+    }};
+    s_rot_owner = owner;
+    auto* q = AllocPrim<POLY_F4>();
+    SetPolyF4(q);
+    setRGB0(q, r, g, b);
+    RotationTestEntry entry{.packet = &q->r0, .verts = {}};
+    std::array<std::int16_t, 4> xs{};
+    std::array<std::int16_t, 4> ys{};
+    for (std::size_t i = 0; i < 4U; ++i)
+    {
+        const float px = kCx + (corners[i].first * kFocal / view_z);
+        const float py = kCy + (corners[i].second * kFocal / view_z);
+        xs[i] = static_cast<std::int16_t>(std::lround(px));
+        ys[i] = static_cast<std::int16_t>(std::lround(py));
+        const auto packed =
+            static_cast<std::uint16_t>(xs[i]) | (static_cast<std::uint32_t>(ys[i]) << 16U);
+        entry.verts[i] = {px,     py,  view_z, packed, 0U, corners[i].first, corners[i].second,
+                          kFocal, kCx, kCy};
+    }
+    setXY4(q, xs[0], ys[0], xs[1], ys[1], xs[2], ys[2], xs[3], ys[3]);
+    s_rot_entries.push_back(entry);
+    SubmitPrim(q);
 }
 
 void TestFluidCameraRotationBackfill()
 {
     constexpr int kPageHeight = 240;
     constexpr int kScale = 4;
-    constexpr float kTheta = 0.08F;
+    constexpr std::int16_t kYaw = 16;
+    const auto cam0 = MakeTestFieldCamera(0, 1U);
+    const auto cam1 = MakeTestFieldCamera(kYaw, 1U);
     BeginCanvas(static_cast<unsigned>(kScale));
     psx::SetPrecision(true);
     psx::SetProjectionHooks({nullptr, &LookupRotationEntry});
     psx::SetPrimitiveOwner(&RotationModelOwner);
     frontend::SetMotionInterpolationMode(
         static_cast<int>(frontend::MotionInterpolationMode::Fluid));
-    EmitRotationScene(kPageHeight, std::cos(kTheta), std::sin(kTheta));
+    s_rot_entries.clear();
+    BeginMotionCameraPage(0, kPageHeight, false, cam0);
+    EmitCameraWorldQuad(1U, -160.0F, -120.0F, -2000.0F, 30.0F, cam0, 200U, 0U, 0U);
+    EmitCameraWorldQuad(2U, -160.0F, 120.0F, -2000.0F, 30.0F, cam0, 200U, 0U, 0U);
+    EmitCameraWorldQuad(3U, 0.0F, 0.0F, -2000.0F, 30.0F, cam0, 200U, 0U, 0U);
+    BeginMotionCameraPage(kPageHeight, kPageHeight, true, cam1);
+    EmitCameraWorldQuad(1U, -160.0F, -120.0F, -2000.0F, 30.0F, cam1, 200U, 0U, 0U);
+    EmitCameraWorldQuad(2U, -160.0F, 120.0F, -2000.0F, 30.0F, cam1, 200U, 0U, 0U);
+    EmitCameraWorldQuad(3U, 0.0F, 0.0F, -2000.0F, 30.0F, cam1, 200U, 0U, 0U);
+    // Newly entering outer-edge quad present only on cam1: must reproject via SE(3) cam(0.25).
+    EmitCameraWorldQuad(4U, 350.0F, 0.0F, -2000.0F, 25.0F, cam1, 0U, 255U, 0U);
     int w = 0;
     int h = 0;
     ConsumeOneVBlank();
     frontend::SetMotionInterpolationAlpha(0.5F, true);
     const auto q25 = CaptureFrameVec(w, h);
+    SaveMotionPpmIfRequested("motion_se3_rotation_q25", w, h, q25);
     CHECK(w == 320 * kScale && h == kPageHeight * kScale && !q25.empty());
     if (w == 320 * kScale && h == kPageHeight * kScale && !q25.empty())
     {
-        CHECK(q25[(GridIdx((300 * kScale) + 2, (106 * kScale) + 2, w) * 3U) + 1U] == 255U);
-        CHECK(q25[(GridIdx((300 * kScale) + 2, (123 * kScale) + 2, w) * 3U) + 1U] == 0U);
+        // At yaw=16->4 (alpha=0.25), world x=350,z=-2000 projects near x=295 (vs x=280 at cam1).
+        CHECK(q25[(GridIdx((276 * kScale) + 2, (120 * kScale) + 2, w) * 3U) + 1U] == 0U);
+        CHECK(q25[(GridIdx((298 * kScale) + 2, (120 * kScale) + 2, w) * 3U) + 1U] == 255U);
     }
     s_rot_entries.clear();
     psx::SetPrimitiveOwner(nullptr);
     psx::SetProjectionHooks({});
     psx::SetPrecision(false);
+    frontend::SetMotionInterpolationMode(0);
+    frontend::SetMotionInterpolationAlpha(0.0F, true);
+    frontend::SetInternalResolution(1U);
+}
+
+void TestPreProjectionPerspectiveMidpoint()
+{
+    constexpr int kPageHeight = 240;
+    constexpr int kScale = 4;
+    BeginCanvas(static_cast<unsigned>(kScale));
+    psx::SetPrecision(true);
+    psx::SetProjectionHooks({nullptr, &LookupRotationEntry});
+    psx::SetPrimitiveOwner(&RotationModelOwner);
+    frontend::SetMotionInterpolationMode(
+        static_cast<int>(frontend::MotionInterpolationMode::Smooth));
+    s_rot_entries.clear();
+    BeginMotionPage(0, kPageHeight, false);
+    EmitDepthQuad(10U, 20.0F, 0.0F, 200.0F, 10.0F, 255U, 80U, 0U);
+    BeginMotionPage(kPageHeight, kPageHeight, true);
+    EmitDepthQuad(10U, 20.0F, 0.0F, 600.0F, 10.0F, 255U, 80U, 0U);
+    int w = 0;
+    int h = 0;
+    ConsumeOneVBlank();
+    ConsumeOneVBlank();
+    frontend::SetMotionInterpolationAlpha(0.0F, true);
+    const auto mid = CaptureFrameVec(w, h);
+    SaveMotionPpmIfRequested("motion_preproj_persp_mid", w, h, mid);
+    CHECK(w == 320 * kScale && h == kPageHeight * kScale && !mid.empty());
+    if (w == 320 * kScale && h == kPageHeight * kScale && !mid.empty())
+    {
+        // True 3D midpoint Z=400 -> [166.25, 178.75]; naive 2D midpoint overhangs to x=185.0.
+        CHECK(mid[GridIdx((172 * kScale) + 2, (120 * kScale) + 2, w) * 3U] == 255U);
+        CHECK(mid[GridIdx((182 * kScale) + 2, (120 * kScale) + 2, w) * 3U] == 0U);
+    }
+    s_rot_entries.clear();
+    psx::SetPrimitiveOwner(nullptr);
+    psx::SetProjectionHooks({});
+    psx::SetPrecision(false);
+    frontend::SetMotionInterpolationMode(0);
+    frontend::SetMotionInterpolationAlpha(0.0F, true);
+    frontend::SetInternalResolution(1U);
+}
+
+void TestDiscontinuityEpochSuppressesCutBlend()
+{
+    constexpr int kPageHeight = 240;
+    constexpr int kScale = 4;
+    const auto cam_a = MakeTestFieldCamera(0, 1U);
+    const auto cam_b = MakeTestFieldCamera(0, 2U);
+    BeginCanvas(static_cast<unsigned>(kScale));
+    psx::SetPrecision(true);
+    psx::SetProjectionHooks({nullptr, &LookupRotationEntry});
+    psx::SetPrimitiveOwner(&RotationModelOwner);
+    frontend::SetMotionInterpolationMode(
+        static_cast<int>(frontend::MotionInterpolationMode::Smooth));
+    s_rot_entries.clear();
+    BeginMotionCameraPage(0, kPageHeight, false, cam_a);
+    EmitCameraWorldQuad(1U, -200.0F, 0.0F, -2000.0F, 40.0F, cam_a, 255U, 0U, 0U);
+    BeginMotionCameraPage(kPageHeight, kPageHeight, true, cam_b);
+    EmitCameraWorldQuad(1U, 200.0F, 0.0F, -2000.0F, 40.0F, cam_b, 0U, 0U, 255U);
+    // Flip to the committed post-cut page: epoch 1 -> 2 must suppress cross-cut blending.
+    DISPENV post_cut{};
+    SetDefDispEnv(&post_cut, 0, kPageHeight, 320, kPageHeight);
+    PutDispEnv(&post_cut);
+    int w = 0;
+    int h = 0;
+    ConsumeOneVBlank();
+    frontend::SetMotionInterpolationAlpha(0.5F, true);
+    const auto cut = CaptureFrameVec(w, h);
+    SaveMotionPpmIfRequested("motion_epoch_hard_cut", w, h, cut);
+    CHECK(w == 320 * kScale && h == kPageHeight * kScale && !cut.empty());
+    if (w == 320 * kScale && h == kPageHeight * kScale && !cut.empty())
+    {
+        // At cut boundary (epoch 1 -> 2), red frame-0 quad must NOT leak and midpoint x=160 stays
+        // empty.
+        CHECK(cut[GridIdx((160 * kScale) + 2, (120 * kScale) + 2, w) * 3U] == 0U);
+        CHECK(cut[GridIdx((79 * kScale) + 2, (120 * kScale) + 2, w) * 3U] == 0U);
+        CHECK(cut[(GridIdx((240 * kScale) + 2, (120 * kScale) + 2, w) * 3U) + 2U] == 255U);
+    }
+    s_rot_entries.clear();
+    psx::SetPrimitiveOwner(nullptr);
+    psx::SetProjectionHooks({});
+    psx::SetPrecision(false);
+    frontend::SetMotionInterpolationMode(0);
+    frontend::SetMotionInterpolationAlpha(0.0F, true);
+    frontend::SetInternalResolution(1U);
+}
+
+const void* s_test_world_end = nullptr;
+
+const void* TestOverlayWorldEnd(const void* /*root*/, FieldEnvironment* /*env*/)
+{
+    return s_test_world_end;
+}
+
+void TestOverlayHudStaysCrispDuringMotion()
+{
+    constexpr int kPageHeight = 240;
+    constexpr int kScale = 4;
+    BeginCanvas(static_cast<unsigned>(kScale));
+    UploadTexPage16(std::vector<std::uint16_t>(
+        static_cast<std::size_t>(kTexPageSize) * kTexPageSize, Rgb5551(31, 0, 0)));
+    frontend::SetMotionInterpolationMode(
+        static_cast<int>(frontend::MotionInterpolationMode::Fluid));
+    psx::SetOrderingTableWorldEnd(&TestOverlayWorldEnd);
+
+    const auto emit_frame = [&](int page, bool scrolling, int field_x)
+    {
+        static OT_TYPE s_ot[2]{};
+        ClearOTagR(s_ot, 2);
+        auto* field = AllocPrim<POLY_F4>();
+        SetPolyF4(field);
+        setRGB0(field, 255U, 0U, 0U);
+        setXY4(field, field_x, 40, field_x + 24, 40, field_x, 64, field_x + 24, 64);
+        AddPrim(&s_ot[0], field);
+        auto* hud = AllocPrim<POLY_F4>();
+        SetPolyF4(hud);
+        setRGB0(hud, 0U, 255U, 255U);
+        setXY4(hud, 200, 180, 224, 180, 200, 204, 224, 204);
+        AddPrim(&s_ot[1], hud);
+        s_test_world_end = &s_ot[1];
+        BeginMotionPage(page, kPageHeight, scrolling);
+        DrawOTag(&s_ot[1]);
+    };
+    emit_frame(0, false, 20);
+    emit_frame(kPageHeight, true, 32);
+    int w = 0;
+    int h = 0;
+    ConsumeOneVBlank();
+    frontend::SetMotionInterpolationAlpha(0.5F, true);
+    const auto q25 = CaptureFrameVec(w, h);
+    SaveMotionPpmIfRequested("motion_hud_crisp_q25", w, h, q25);
+    CHECK(w == 320 * kScale && h == kPageHeight * kScale && !q25.empty());
+    if (w == 320 * kScale && h == kPageHeight * kScale && !q25.empty())
+    {
+        // HUD quad stays locked at [200, 224) across every fractional alpha.
+        CHECK(q25[(GridIdx((202 * kScale) + 2, (190 * kScale) + 2, w) * 3U) + 1U] == 255U);
+        CHECK(q25[(GridIdx((222 * kScale) + 2, (190 * kScale) + 2, w) * 3U) + 2U] == 255U);
+    }
+    s_test_world_end = nullptr;
+    psx::SetOrderingTableWorldEnd(nullptr);
     frontend::SetMotionInterpolationMode(0);
     frontend::SetMotionInterpolationAlpha(0.0F, true);
     frontend::SetInternalResolution(1U);
@@ -6231,6 +6480,9 @@ void TestFieldMotionAndResNoOp()
     TestWideBypassClipSemiTransMargins();
     TestNamedModelCullShiftNoWarp();
     TestFluidCameraRotationBackfill();
+    TestPreProjectionPerspectiveMidpoint();
+    TestDiscontinuityEpochSuppressesCutBlend();
+    TestOverlayHudStaysCrispDuringMotion();
     TestWidescreenRenderGuardAndOverscanShake();
     TestInternalResNoOpDoesNotRebuild();
 }
