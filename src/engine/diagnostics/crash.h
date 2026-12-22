@@ -1,6 +1,6 @@
 #pragma once
 
-#include "base/arena.h"
+#include "base/scratch_arena.h"
 #include "engine/input/keybindings.h"
 
 #include <array>

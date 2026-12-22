@@ -2,6 +2,7 @@
 
 #include "base/arena.h"
 #include "base/endian.h"
+#include "base/scratch_arena.h"
 #include <lz4.h>
 
 #include <algorithm>
@@ -139,7 +140,8 @@ std::span<std::uint8_t> AllocCodecScratch(Arena& arena, std::size_t bytes,
     {
         return {};
     }
-    if (const std::span<std::uint8_t> view = arena.AllocSpan<std::uint8_t>(bytes); !view.empty())
+    if (const std::span<std::uint8_t> view = arena.AllocSpanNoZero<std::uint8_t>(bytes);
+        !view.empty())
     {
         return view;
     }

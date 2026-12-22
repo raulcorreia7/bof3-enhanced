@@ -19,6 +19,7 @@
 #include "base/math.h"
 #include "base/metrics.h"
 #include "base/profile.h"
+#include "base/scratch_arena.h"
 #include "base/trace.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"

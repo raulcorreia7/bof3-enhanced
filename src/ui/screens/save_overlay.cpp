@@ -7,6 +7,7 @@
 #include "base/log.h"
 #include "base/os.h"
 #include "base/raii.h"
+#include "base/scratch_arena.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/saves/saves.h"
 #include "engine/worker.h"

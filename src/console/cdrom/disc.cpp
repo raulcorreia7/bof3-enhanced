@@ -208,7 +208,7 @@ std::string_view NormalizeDiscPathInto(std::string_view path, core::Arena& arena
     {
         path.remove_prefix(1U);
     }
-    char* dst = arena.Alloc<char>(path.size() + 1U);
+    char* dst = arena.AllocNoZero<char>(path.size() + 1U);
     if (dst == nullptr)
     {
         return {};
