@@ -61,6 +61,13 @@ All user-visible changes to the port. The format follows
 
 ### Changed
 
+- Consolidated `tools/build_shaders.sh` and `tools/build_classic_shaders.py` into cross-platform
+  `tools/build_shaders.py` (removing `bash`/`xxd` requirements), replaced `tools/doctor.sh` with
+  portable `tools/doctor.cmake`, inlined `tools/bootstrap.sh` into direct `git submodule update`
+  commands in `Makefile` and CI workflows, refreshed `tools/ci_changes.py` prose paths, removed dead
+  branches from `tools/check_luau.py` and `tools/package.sh`, and documented the C++ backend vs Rust
+  consumer boundary, target 7-layer namespace map, and modern idTech engineering principles in
+  `docs/coding-style.md` and `AGENTS.md`.
 - Unified mod hook argument unpacking (`UnpackModHookArgs`), hook lookup and named table/cap
   override storage (`NamedOverrideStore`), canonical table-name alias resolution
   (`ModCanonicalTableName`), `ModOriginal` support probing, and field-camera seam declarations in

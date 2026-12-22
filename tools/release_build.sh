@@ -29,7 +29,10 @@ if [ "${#positional[@]}" -lt 1 ]; then
 fi
 cd "$(dirname "$0")/.."
 target="${positional[0]}"
-flavor="${positional[1]:-enhanced}"
+if [ "${positional[1]:-enhanced}" != "enhanced" ]; then
+    echo "Unknown flavor '${positional[1]}' (expected enhanced)" >&2
+    exit 2
+fi
 
 args=(-DBOF3_GAME=ON -DBOF3_PK4=ON -DCMAKE_BUILD_TYPE=Release
       "-DBOF3_LTO_JOBS=${BOF3_LTO_JOBS:-auto}" "-DBOF3_LINK_JOBS=${BOF3_LINK_JOBS:-1}"
@@ -146,7 +149,7 @@ if [ "$split_symbols" = 1 ]; then
     fi
 fi
 printf '%s\n' "${archives[@]}" > "$build/expected.txt"
-tools/package.sh "$build" "$flavor" > "$build/archives.txt"
+tools/package.sh "$build" enhanced > "$build/archives.txt"
 diff -u "$build/expected.txt" "$build/archives.txt"
 for archive in "${archives[@]}"; do
     test -s "$archive"
@@ -156,7 +159,7 @@ done
 
 # A new install time must not change the bytes of either archive.
 touch -t 200001010000 "$build/NOTICE" "$build/NOTICE-game"
-tools/package.sh "$build" "$flavor" > "$build/archives.txt"
+tools/package.sh "$build" enhanced > "$build/archives.txt"
 diff -u "$build/expected.txt" "$build/archives.txt"
 for archive in "${archives[@]}"; do
     copy="out/$(basename "$archive")"

@@ -222,10 +222,7 @@ def main(argv: list[str] | None = None) -> int:
 
     root = Path(__file__).resolve().parent.parent
     sdk_defs = root / "sdk" / "luau" / "bof3.d.luau"
-    types_defs = root / "types" / "bof3.d.luau"
-    defs = args.defs or (
-        sdk_defs if sdk_defs.is_file() else types_defs if types_defs.is_file() else None
-    )
+    defs = args.defs or (sdk_defs if sdk_defs.is_file() else None)
 
     errors: list[str] = []
 
@@ -233,13 +230,8 @@ def main(argv: list[str] | None = None) -> int:
     for item in args.paths:
         p = Path(item) if Path(item).is_absolute() else root / item
         files.extend(sorted(p.rglob("*.luau")) if p.is_dir() else [p] if p.is_file() else [])
-    if not args.paths:
-        if sdk_defs.is_file():
-            files.extend(sorted((root / "sdk" / "luau").rglob("*.luau")))
-        if types_defs.is_file():
-            files.append(types_defs)
-        if (root / "packs").is_dir():
-            files.extend(sorted((root / "packs").rglob("*.luau")))
+    if not args.paths and sdk_defs.is_file():
+        files.extend(sorted((root / "sdk" / "luau").rglob("*.luau")))
     files = list(dict.fromkeys(files))
     scripts = [p for p in files if not p.name.endswith(".d.luau")]
     if not files:

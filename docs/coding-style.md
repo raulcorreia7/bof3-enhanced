@@ -4,6 +4,9 @@ This document defines the coding standards for C++, C glue, headers, and support
 `bof3-enhanced`. It does not govern byte-matching retail C inside the read-only
 `third_party/bof3-decomp` submodule; those conventions live in `bof3-decomp`.
 
+Every file, line, folder, abstraction, doc, and word of prose must earn its keep
+(`readability >= speed > sprawl`); cut boilerplate, dead files, speculative wrappers, and filler.
+
 Automated formatting and linting rules live in `.clang-format`, `.clang-tidy`, `arch_rules.txt`, and
 `tools/ast-grep/check_boundaries.py`. When this document and a tool config disagree, update the
 stale reference rather than weakening a check.
@@ -27,6 +30,41 @@ Keep dependencies strictly downward along the layer DAG defined in `arch_rules.t
   of exposing internal container layouts or concrete host classes.
 - Never silently alter a layer rule or expand `tools/ast-grep/boundaries/baseline.txt` to hide a new
   upward include. Remove resolved entries from the baseline in the same change.
+
+### Language and ABI boundary
+
+All engine, runtime, renderer, audio/SPU, format, and game backends must be implemented in C++ under
+`src/`. Where external tools or runtimes consume those capabilities, expose narrow, stable C ABI
+headers (for example `src/api/hooks/bof3_hook_abi.h`, `src/api/runtime/game_module.h`, and
+`src/api/mod/mod_api.h`).
+
+Rust is strictly for application-level consumers: standalone CLIs, desktop GUI editors and
+inspectors, packaging and inspection tools, and out-of-process reference harnesses such as
+`tools/reference/`. Do not implement engine, runtime, renderer, audio/SPU, format, or game backends
+in Rust, and do not duplicate C++ backend logic inside Rust consumers.
+
+### Target namespace map
+
+Every subsystem must stay extensible, trivially replaceable, moddable, clean, organized, and
+reusable. Keep internal `.cpp` helpers in an anonymous namespace, and place header internals in
+`detail` only inside their owning namespace.
+
+| Namespace                               | Responsibility                                                                           |
+| --------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `core`                                  | Foundation primitives, math, hashing, logging, and utilities                             |
+| `platform::{gfx,audio,input,net,media}` | Swappable OS and hardware backends                                                       |
+| `psx`                                   | Virtual PS1 console (bus, GPU/VRAM, SPU, CD-ROM, ordering table)                         |
+| `runtime`                               | Engine host, session, saves, updater, settings, launcher, classic host, and achievements |
+| `ui`                                    | Overlay, HUD, widgets, themes, and fonts                                                 |
+| `modding`                               | Luau scripting, packs, catalog, and runtime overrides                                    |
+| `bof3`                                  | Game module, hooks, retail bindings, and gameplay formulas                               |
+
+### Engineering approach
+
+Apply modern idTech (7/8) engineering practices where they fit: data-oriented flat arrays and
+handles, zero per-frame heap allocations on hot paths, explicit pass data boundaries, narrow
+swappable engine/game DLL interfaces, composition over inheritance, zero legacy `id*` prefixes, and
+`readability >= speed > sprawl`.
 
 ## Naming and prefix policy
 

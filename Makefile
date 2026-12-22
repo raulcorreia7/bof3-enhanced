@@ -45,7 +45,7 @@ presets: ## List all OS/arch CMake presets (default PRESET=linux-x64).
 	@echo "Default PRESET=$(PRESET)."
 
 setup: ## Fetch the PsyZ, SDL3 and bof3-decomp submodules.
-	./tools/bootstrap.sh
+	git submodule update --init $(if $(filter true,$(CI)),--depth 1) third_party/psyz third_party/SDL third_party/bof3-decomp
 
 sync: ## Align the initialized submodules with their recorded commits.
 	git submodule sync -- third_party/psyz third_party/SDL third_party/bof3-decomp
@@ -194,8 +194,8 @@ check-luau: ## Verify strict named-type Luau SDK, types, and formatting.
 	python3 tools/check_luau.py
 
 lint: $(BUILD_DIR)/build.ninja check-boundaries check-luau ## Run clang-tidy, ruff, architecture rules and ast-grep.
-	@if command -v glslangValidator >/dev/null 2>&1 && command -v xxd >/dev/null 2>&1; then \
-		bash tools/build_shaders.sh --check; \
+	@if command -v glslangValidator >/dev/null 2>&1; then \
+		python3 tools/build_shaders.py --check; \
 	fi
 	@if command -v ast-grep >/dev/null 2>&1; then \
 		ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests && \
@@ -215,7 +215,7 @@ check: ## The full gate: format check, build, lint, tests, and slice when DISC i
 
 ##@ Housekeeping
 doctor: ## Report host tools, submodules, decomp and disc status.
-	@tools/doctor.sh "$(BOF3_DECOMP_DIR)"
+	@cmake -DBOF3_DECOMP_DIR="$(BOF3_DECOMP_DIR)" -P tools/doctor.cmake
 
 clean: ## Remove the build folder.
 	rm -rf build
