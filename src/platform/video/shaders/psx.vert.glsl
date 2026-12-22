@@ -30,6 +30,7 @@ layout(location = 9) flat out uint dither;
 layout(location = 10) flat out ivec2 pageBase;
 layout(location = 11) flat out uvec4 texWindow;
 layout(location = 12) flat out ivec4 uvBounds;
+layout(location = 13) out float vViewDepth;
 
 const uint kFlagPoly = 0x2000u;
 const uint kFlagWallSeam = 0x0200u;
@@ -54,6 +55,7 @@ void main()
     vec2 p = hasSubpixel ? projected.xy : vec2(pos);
     vec2 ndc = ((p + drawOffset + shift) / targetSize) * 2.0 - 1.0;
     gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0) * (usePerspective ? projected.z : 1.0);
+    vViewDepth = usePerspective ? projected.z : 0.0;
 
     vertexColor = color;
     ivec2 sampledUV = uv;

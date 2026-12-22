@@ -1361,7 +1361,7 @@ extern "C"
             constexpr int kRotationRingGuardCells = 2;
             return inset > kRotationRingGuardCells ? inset - kRotationRingGuardCells : 0;
         }
-        constexpr int kRingOverdrawMarginPx = 64;
+        constexpr int kRingOverdrawMarginPx = 128;
         constexpr int kPixelsPerCell = 20;
         const int cells = (margin + kRingOverdrawMarginPx + (kPixelsPerCell - 1)) / kPixelsPerCell;
         return inset > cells ? inset - cells : 0;

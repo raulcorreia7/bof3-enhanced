@@ -1570,8 +1570,9 @@ void ApplyPendingInternalRes()
                     log_scale, kVRAMWidth * log_scale, kVRAMHeight * log_scale);
 }
 
-void FillTargetRect(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
-                    const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b)
+void FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
+                            const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                            SDL_GPUGraphicsPipeline* pipe_override)
 {
     SDL_GPUCommandBuffer* cmd = AcquireCmd();
     if (cmd == nullptr || area.w <= 0 || area.h <= 0)
@@ -1612,13 +1613,39 @@ void FillTargetRect(SDL_GPUTexture* target, unsigned target_w, unsigned target_h
     color_target.load_op = SDL_GPU_LOADOP_LOAD;
     color_target.store_op = SDL_GPU_STOREOP_STORE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, nullptr);
-    SDL_BindGPUGraphicsPipeline(pass, ActiveGPU().res.clear_pipe.Get());
+    SDL_BindGPUGraphicsPipeline(pass, pipe_override != nullptr ? pipe_override
+                                                               : ActiveGPU().res.clear_pipe.Get());
     const ClearUbo ubo{static_cast<float>(target_w), static_cast<float>(target_h), 0.0F, 0.0F};
     SDL_PushGPUVertexUniformData(cmd, 0, &ubo, sizeof(ubo));
     const SDL_GPUBufferBinding vb{ActiveGPU().res.clear_vbuf.Get(), 0};
     SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
     SDL_DrawGPUPrimitives(pass, kClearQuadVertices, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
+}
+
+void FillTargetRect(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
+                    const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b)
+{
+    FillTargetRectWithPipe(target, target_w, target_h, area, r, g, b, nullptr);
+}
+
+SDL_GPUTexture* EnsureSceneDepthDst(unsigned width)
+{
+    auto& gpu = ActiveGPU();
+    if (width == 0U || !gpu.res.device || !gpu.targets.scene_depth_mrt_supported ||
+        gpu.targets.scene_depth_format == SDL_GPU_TEXTUREFORMAT_INVALID)
+    {
+        return nullptr;
+    }
+    if (!gpu.targets.scene_depth_dst || gpu.targets.scene_depth_dst_w != width)
+    {
+        gpu.targets.scene_depth_dst.Reset(
+            gpu.res.device.get(),
+            CreateTexture2D(gpu.res.device.get(), width, kWideBaseHeight,
+                            gpu.targets.scene_depth_format, SDL_GPU_TEXTUREUSAGE_SAMPLER));
+        gpu.targets.scene_depth_dst_w = gpu.targets.scene_depth_dst ? width : 0U;
+    }
+    return gpu.targets.scene_depth_dst.Get();
 }
 
 void CopyTextureBounced(SDL_GPUCopyPass* copy, SDL_GPUTexture* target, SDL_GPUTexture* staging,
@@ -2629,6 +2656,7 @@ extern "C"
         gpu.present.light_sources[dp] = gpu.present.light_sources[sp];
         gpu.present.material_normal_pages[dp] = gpu.present.material_normal_pages[sp];
         gpu.present.battle_reveal_pages[dp] = gpu.present.battle_reveal_pages[sp];
+        gpu.present.scene_depth_pages[dp] = gpu.present.scene_depth_pages[sp];
         gpu.present.game_ui_pages[dp] = false;
         gpu.present.top_fade_pages[dp] = false;
         gpu.present.game_ui_cleared[dp] = false;
@@ -2661,6 +2689,11 @@ extern "C"
                            EnsureMaterialNormalDst, mask_src_r, mask_dx, dy, overlaps);
         MirrorOptionalMask(copy, gpu.present.battle_reveal_pages[sp], PostSlot::BattleActor,
                            EnsureBattleActorDst, mask_src_r, mask_dx, dy, overlaps);
+        if (gpu.targets.scene_depth_mrt_supported && gpu.present.scene_depth_pages[sp])
+        {
+            MirrorOptionalMask(copy, true, PostSlot::SceneDepth, EnsureSceneDepthDst, mask_src_r,
+                               mask_dx, dy, overlaps);
+        }
         if (full_w && src_r.h == kPageHeight && src_r.y == src_page * kPageHeight &&
             dy == dst_page * kPageHeight)
         {
