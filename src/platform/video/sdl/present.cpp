@@ -7,6 +7,7 @@
 #include "base/profile.h"
 #include "base/raii.h"
 #include "internal.h"
+#include "platform/video/hdr_color.h"
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
 #include "platform/window/host.h"
@@ -867,14 +868,14 @@ unsigned char* CapturePresentedTarget(int width, int height, SDL_GPUTextureForma
     SubmitCmdAndWait();
     return AllocRgb888Region(target, 0, 0, width, height, bgra);
 }
-} // namespace
 
-unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
+bool NeedsHeadlessComposite(const GPUContext& gpu) noexcept
 {
-    int cap_w = 0;
-    int cap_h = 0;
-    SDL_GPUTextureFormat fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
-    const auto& gpu = ActiveGPU();
+    if (!gpu.res.device || !gpu.res.headless_mode || !gpu.scene_filter_fn || gpu.display_rgb24 ||
+        gpu.present.debug_show_vram || gpu.overlay_hooks != nullptr)
+    {
+        return false;
+    }
     float motion_alpha = 0.0F;
     const int active_page_y = gfx::detail::CanPresentFieldMotion(gpu, motion_alpha)
                                   ? gpu.motion_state.motion.page
@@ -886,46 +887,63 @@ unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
         HasActiveWeatherParticles() || gpu.present.game_ui_pages[page_idx] ||
         gpu.present.top_fade_pages[page_idx] ||
         gpu.present.layer_isolation_debug != LayerIsolationDebugMode::Composite;
-    if (gpu.res.device && gpu.res.headless_mode &&
-        (gpu.LightingEnabled() || battle_reveal || layer_or_weather) && gpu.scene_filter_fn &&
-        !gpu.display_rgb24 && !gpu.present.debug_show_vram && !gpu.overlay_hooks)
+    return gpu.LightingEnabled() || battle_reveal || layer_or_weather;
+}
+
+unsigned char* CaptureHeadlessComposite(const GPUContext& gpu, int& width, int& height)
+{
+    Draw_FlushBuffer();
+    auto* cmd = AcquireCmd();
+    if (cmd == nullptr)
     {
-        Draw_FlushBuffer();
-        if (auto* cmd = AcquireCmd())
+        return nullptr;
+    }
+    PrepareFractionalMotionForPresent(cmd);
+    ResolveAllActiveMsaaTargets(cmd);
+    const auto view = ResolvePresentSource(nullptr);
+    const auto& rect = view.full_src;
+    const SDL_Rect orig_src{rect.x, rect.y, rect.w, rect.h};
+    PassSource src{view.tex, orig_src, view.tex_w, view.tex_h};
+    const bool midpoint = view.tex == gpu.motion_state.motion.target.Get();
+    const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
+    gpu.scene_filter_fn(cmd, src);
+    if (gpu.post_filter_fn != nullptr && gpu.present.post_aa_mode != PostAaMode::None)
+    {
+        // Apply pre-scale AA + layer composite through an intermediate RGBA8 texture.
+        if (SDL_GPUTexture* comp_tex = EnsureCompositeTexture(static_cast<unsigned>(orig_src.w),
+                                                              static_cast<unsigned>(orig_src.h),
+                                                              SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM))
         {
-            PrepareFractionalMotionForPresent(cmd);
-            ResolveAllActiveMsaaTargets(cmd);
-            const auto view = ResolvePresentSource(nullptr);
-            const auto& rect = view.full_src;
-            const SDL_Rect orig_src{rect.x, rect.y, rect.w, rect.h};
-            PassSource src{view.tex, orig_src, view.tex_w, view.tex_h};
-            const bool midpoint = view.tex == gpu.motion_state.motion.target.Get();
-            const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
-            gpu.scene_filter_fn(cmd, src);
-            if (gpu.post_filter_fn != nullptr && gpu.present.post_aa_mode != PostAaMode::None)
-            {
-                // Apply pre-scale AA + layer composite through an intermediate RGBA8 texture.
-                if (SDL_GPUTexture* comp_tex = EnsureCompositeTexture(
-                        static_cast<unsigned>(orig_src.w), static_cast<unsigned>(orig_src.h),
-                        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM))
-                {
-                    const SDL_Rect dst{0, 0, orig_src.w, orig_src.h};
-                    (void)gpu.post_filter_fn(
-                        cmd, src, comp_tex, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, dst,
-                        gpu.present.post_aa_mode, DisplayEffect::None,
-                        static_cast<int>(OutputFilter::Nearest), orig_src, page_y);
-                }
-            }
-            else if (gpu.layer_composite_fn != nullptr)
-            {
-                gpu.layer_composite_fn(cmd, src, orig_src, page_y);
-            }
-            width = src.rect.w;
-            height = src.rect.h;
-            return AllocRgb888Region(src.tex, src.rect.x, src.rect.y, width, height);
+            const SDL_Rect dst{0, 0, orig_src.w, orig_src.h};
+            (void)gpu.post_filter_fn(cmd, src, comp_tex, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, dst,
+                                     gpu.present.post_aa_mode, DisplayEffect::None,
+                                     static_cast<int>(OutputFilter::Nearest), orig_src, page_y);
         }
     }
-    if (!ActiveGPU().res.device || ActiveGPU().overlay_hooks == nullptr ||
+    else if (gpu.layer_composite_fn != nullptr)
+    {
+        gpu.layer_composite_fn(cmd, src, orig_src, page_y);
+    }
+    width = src.rect.w;
+    height = src.rect.h;
+    return AllocRgb888Region(src.tex, src.rect.x, src.rect.y, width, height);
+}
+} // namespace
+
+unsigned char* AllocCapturedCompositeFrame(int& width, int& height)
+{
+    const auto& gpu = ActiveGPU();
+    if (NeedsHeadlessComposite(gpu))
+    {
+        if (unsigned char* out = CaptureHeadlessComposite(gpu, width, height))
+        {
+            return out;
+        }
+    }
+    int cap_w = 0;
+    int cap_h = 0;
+    SDL_GPUTextureFormat fmt = SDL_GPU_TEXTUREFORMAT_INVALID;
+    if (!gpu.res.device || gpu.overlay_hooks == nullptr ||
         !ResolveCompositeTargetParams(cap_w, cap_h, fmt))
     {
         return AllocCapturedFrame(width, height);

@@ -7,10 +7,12 @@
 #include "base/os.h"
 #include "internal.h"
 #include "platform/video/gpu_frame_replay.h"
+#include "platform/video/hdr_color.h"
 #include "platform/video/quad_geometry.h"
 #include "platform/video/shader_hot_reload.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
+#include "platform/video/weather_particles.h"
 #include "platform/window/host.h"
 
 #include <algorithm>
@@ -310,55 +312,71 @@ bool CreatePipelines()
     return true;
 }
 
+SDL_GPUPresentMode SelectPresentMode(SDL_GPUDevice* dev, SDL_Window* window, bool enable,
+                                     bool allow_immediate)
+{
+    if (enable)
+    {
+        return SDL_GPU_PRESENTMODE_VSYNC;
+    }
+    if (SDL_WindowSupportsGPUPresentMode(dev, window, SDL_GPU_PRESENTMODE_MAILBOX))
+    {
+        return SDL_GPU_PRESENTMODE_MAILBOX;
+    }
+    if (allow_immediate &&
+        SDL_WindowSupportsGPUPresentMode(dev, window, SDL_GPU_PRESENTMODE_IMMEDIATE))
+    {
+        return SDL_GPU_PRESENTMODE_IMMEDIATE;
+    }
+    return SDL_GPU_PRESENTMODE_VSYNC;
+}
+
+SDL_GPUSwapchainComposition SelectSwapchainComposition(SDL_GPUDevice* dev, SDL_Window* window,
+                                                       const HdrConfig& hdr_cfg,
+                                                       HdrSwapchainMode& hdr_mode)
+{
+    hdr_mode = HdrSwapchainMode::Sdr;
+    if (hdr_cfg.mode == HdrMode::Off)
+    {
+        return SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
+    }
+    if (SDL_WindowSupportsGPUSwapchainComposition(dev, window,
+                                                  SDL_GPU_SWAPCHAINCOMPOSITION_HDR_EXTENDED_LINEAR))
+    {
+        hdr_mode = HdrSwapchainMode::ScRgbLinear;
+        return SDL_GPU_SWAPCHAINCOMPOSITION_HDR_EXTENDED_LINEAR;
+    }
+    if (SDL_WindowSupportsGPUSwapchainComposition(dev, window,
+                                                  SDL_GPU_SWAPCHAINCOMPOSITION_HDR10_ST2084))
+    {
+        hdr_mode = HdrSwapchainMode::Hdr10Pq;
+        return SDL_GPU_SWAPCHAINCOMPOSITION_HDR10_ST2084;
+    }
+    return SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
+}
+
 bool SetDriverVsync(bool enable, bool allow_immediate)
 {
-    SDL_GPUDevice* dev = ActiveGPU().res.device.get();
-    if (dev == nullptr || !ActiveGPU().res.window_claim || ActiveGPU().res.window == nullptr)
+    auto& gpu = ActiveGPU();
+    SDL_GPUDevice* dev = gpu.res.device.get();
+    if (dev == nullptr || !gpu.res.window_claim || gpu.res.window == nullptr)
     {
         return false;
     }
-    SDL_GPUPresentMode mode = SDL_GPU_PRESENTMODE_VSYNC;
-    if (!enable)
-    {
-        if (SDL_WindowSupportsGPUPresentMode(dev, ActiveGPU().res.window,
-                                             SDL_GPU_PRESENTMODE_MAILBOX))
-        {
-            mode = SDL_GPU_PRESENTMODE_MAILBOX;
-        }
-        else if (allow_immediate && SDL_WindowSupportsGPUPresentMode(dev, ActiveGPU().res.window,
-                                                                     SDL_GPU_PRESENTMODE_IMMEDIATE))
-        {
-            mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
-        }
-    }
-    SDL_GPUSwapchainComposition composition = SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
+    const SDL_GPUPresentMode mode = SelectPresentMode(dev, gpu.res.window, enable, allow_immediate);
     HdrSwapchainMode hdr_mode = HdrSwapchainMode::Sdr;
-    const HdrConfig& hdr_cfg = ActiveGPU().present.hdr;
-    if (hdr_cfg.mode != HdrMode::Off)
-    {
-        if (SDL_WindowSupportsGPUSwapchainComposition(
-                dev, ActiveGPU().res.window, SDL_GPU_SWAPCHAINCOMPOSITION_HDR_EXTENDED_LINEAR))
-        {
-            composition = SDL_GPU_SWAPCHAINCOMPOSITION_HDR_EXTENDED_LINEAR;
-            hdr_mode = HdrSwapchainMode::ScRgbLinear;
-        }
-        else if (SDL_WindowSupportsGPUSwapchainComposition(
-                     dev, ActiveGPU().res.window, SDL_GPU_SWAPCHAINCOMPOSITION_HDR10_ST2084))
-        {
-            composition = SDL_GPU_SWAPCHAINCOMPOSITION_HDR10_ST2084;
-            hdr_mode = HdrSwapchainMode::Hdr10Pq;
-        }
-    }
-    if (static_cast<int>(mode) == ActiveGPU().present.applied_present_mode &&
-        static_cast<int>(composition) == ActiveGPU().present.applied_swapchain_composition)
+    SDL_GPUSwapchainComposition composition =
+        SelectSwapchainComposition(dev, gpu.res.window, gpu.present.hdr, hdr_mode);
+    if (static_cast<int>(mode) == gpu.present.applied_present_mode &&
+        static_cast<int>(composition) == gpu.present.applied_swapchain_composition)
     {
         return enable;
     }
-    if (!SDL_SetGPUSwapchainParameters(dev, ActiveGPU().res.window, composition, mode))
+    if (!SDL_SetGPUSwapchainParameters(dev, gpu.res.window, composition, mode))
     {
         if (composition != SDL_GPU_SWAPCHAINCOMPOSITION_SDR &&
-            SDL_SetGPUSwapchainParameters(dev, ActiveGPU().res.window,
-                                          SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode))
+            SDL_SetGPUSwapchainParameters(dev, gpu.res.window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
+                                          mode))
         {
             composition = SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
             hdr_mode = HdrSwapchainMode::Sdr;
@@ -368,9 +386,9 @@ bool SetDriverVsync(bool enable, bool allow_immediate)
             return false;
         }
     }
-    ActiveGPU().present.applied_present_mode = static_cast<int>(mode);
-    ActiveGPU().present.applied_swapchain_composition = static_cast<int>(composition);
-    ActiveGPU().present.active_hdr_mode = hdr_mode;
+    gpu.present.applied_present_mode = static_cast<int>(mode);
+    gpu.present.applied_swapchain_composition = static_cast<int>(composition);
+    gpu.present.active_hdr_mode = hdr_mode;
     return enable;
 }
 
@@ -1060,7 +1078,7 @@ bool CreateWeatherIndexBuffer()
         return false;
     }
     constexpr std::size_t kIndexCount = kMaxWeatherParticles * kIndicesPerWeatherParticle;
-    constexpr Uint32 kIndexBytes = static_cast<Uint32>(kIndexCount * sizeof(std::uint16_t));
+    constexpr auto kIndexBytes = static_cast<Uint32>(kIndexCount * sizeof(std::uint16_t));
     const SDL_GPUBufferCreateInfo bi{SDL_GPU_BUFFERUSAGE_INDEX, kIndexBytes, 0U};
     res.weather_ibuf.Reset(dev, SDL_CreateGPUBuffer(dev, &bi));
     const SDL_GPUTransferBufferCreateInfo ti{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, kIndexBytes, 0U};
@@ -1426,6 +1444,7 @@ SDL_GPUColorTargetBlendState PsxLayerBlendState(std::size_t mode) noexcept
     state.color_blend_op = SDL_GPU_BLENDOP_ADD;
     state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
     state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    constexpr std::size_t kLayerBlendSubMode = 3U;
     if (mode == 0U)
     {
         state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
@@ -1436,7 +1455,7 @@ SDL_GPUColorTargetBlendState PsxLayerBlendState(std::size_t mode) noexcept
         state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
         state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
     }
-    else if (mode == 3U)
+    else if (mode == kLayerBlendSubMode)
     {
         state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
         state.color_blend_op = SDL_GPU_BLENDOP_REVERSE_SUBTRACT;
@@ -1498,6 +1517,28 @@ bool EnsureLayerPipelines()
     return true;
 }
 
+void EnsureWeatherVertexBuffers(GPUDeviceResources& res)
+{
+    constexpr auto kWeatherBufBytes = static_cast<Uint32>(
+        kMaxWeatherParticles * kVerticesPerWeatherParticle * sizeof(WeatherParticleVertex));
+    if (!res.weather_vbuf)
+    {
+        SDL_GPUBufferCreateInfo bi{};
+        bi.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+        bi.size = kWeatherBufBytes;
+        res.weather_vbuf =
+            GPUBufferHandle{res.device.get(), SDL_CreateGPUBuffer(res.device.get(), &bi)};
+    }
+    if (!res.weather_vtx_transfer)
+    {
+        SDL_GPUTransferBufferCreateInfo ti{};
+        ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        ti.size = kWeatherBufBytes;
+        res.weather_vtx_transfer = GPUTransferBufferHandle{
+            res.device.get(), SDL_CreateGPUTransferBuffer(res.device.get(), &ti)};
+    }
+}
+
 bool EnsureWeatherPipeline(SDL_GPUTextureFormat target_fmt)
 {
     auto& res = ActiveGPU().res;
@@ -1540,26 +1581,8 @@ bool EnsureWeatherPipeline(SDL_GPUTextureFormat target_fmt)
         vs.Get(), fs.Get(), target_fmt, SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         sizeof(WeatherParticleVertex), kAttribs, SDL_GPU_SAMPLECOUNT_1, blend);
     res.weather_pipe_format = res.weather_pipe ? target_fmt : SDL_GPU_TEXTUREFORMAT_INVALID;
-    constexpr Uint32 kWeatherBufBytes = static_cast<Uint32>(
-        kMaxWeatherParticles * kVerticesPerWeatherParticle * sizeof(WeatherParticleVertex));
-    if (!res.weather_vbuf)
-    {
-        SDL_GPUBufferCreateInfo bi{};
-        bi.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
-        bi.size = kWeatherBufBytes;
-        res.weather_vbuf =
-            GPUBufferHandle{res.device.get(), SDL_CreateGPUBuffer(res.device.get(), &bi)};
-    }
-    if (!res.weather_vtx_transfer)
-    {
-        SDL_GPUTransferBufferCreateInfo ti{};
-        ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-        ti.size = kWeatherBufBytes;
-        res.weather_vtx_transfer = GPUTransferBufferHandle{
-            res.device.get(), SDL_CreateGPUTransferBuffer(res.device.get(), &ti)};
-    }
-    return static_cast<bool>(res.weather_pipe && res.weather_vbuf && res.weather_ibuf &&
-                             res.weather_vtx_transfer);
+    EnsureWeatherVertexBuffers(res);
+    return res.weather_pipe && res.weather_vbuf && res.weather_ibuf && res.weather_vtx_transfer;
 }
 
 bool ClearLayerTargetPage(PostSlot slot, unsigned width, unsigned height, SDL_GPUCommandBuffer* cmd)

@@ -2193,6 +2193,27 @@ extern "C"
         }
     }
 
+    void ResetClearedOverlayPages(const SDL_Rect& area)
+    {
+        constexpr int kPageHeight = kWideBaseHeight / 2;
+        if (!IsFullWidthMainDisplayScissor(area) || area.h < kPageHeight)
+        {
+            return;
+        }
+        auto& gpu = ActiveGPU();
+        for (std::size_t p = 0; p < 2U; ++p)
+        {
+            const int py = static_cast<int>(p) * kPageHeight;
+            if (area.y <= py && (area.y + area.h) >= (py + kPageHeight))
+            {
+                gpu.present.game_ui_pages[p] = false;
+                gpu.present.top_fade_pages[p] = false;
+                gpu.present.game_ui_cleared[p] = false;
+                gpu.present.top_fade_cleared[p] = false;
+            }
+        }
+    }
+
     void Draw_ClearImage(const psx::VideoRect* rect, std::uint8_t r, std::uint8_t g, std::uint8_t b)
     {
         if (rect == nullptr || rect->w <= 0 || rect->h <= 0 ||
@@ -2226,22 +2247,7 @@ extern "C"
         ResetHwBlendDepth(area);
         ClearScaledTargets(area, r5, g5, b5);
         BeginFieldPage(area, r5, g5, b5);
-        constexpr int kPageHeight = kWideBaseHeight / 2;
-        if (IsFullWidthMainDisplayScissor(area) && area.h >= kPageHeight)
-        {
-            auto& gpu = ActiveGPU();
-            for (std::size_t p = 0; p < 2U; ++p)
-            {
-                const int py = static_cast<int>(p) * kPageHeight;
-                if (area.y <= py && (area.y + area.h) >= (py + kPageHeight))
-                {
-                    gpu.present.game_ui_pages[p] = false;
-                    gpu.present.top_fade_pages[p] = false;
-                    gpu.present.game_ui_cleared[p] = false;
-                    gpu.present.top_fade_cleared[p] = false;
-                }
-            }
-        }
+        ResetClearedOverlayPages(area);
     }
 
     const std::uint16_t* ResolveLoadImageSource(const GPUPacketWord* p)
