@@ -1,9 +1,12 @@
 # BOF3 mod API (unified base version 1)
 
 All Enhanced modding, manifest, profile, settings, localization, and catalog schemas share a single
-base version: `1`. A script pack needs a `mod.toml` at its root (`schema = 1`, or `api_version = 1`
-for existing packs) and at least one of `scripts/control.luau` and `scripts/data.luau`. Both run in
-one private Luau VM per pack. Build and install it like any [selectable pack](packs.md). The
+base version: `1`. The runtime lives in one unversioned module (`src/features/mods/script/` and
+`src/api/mod/mod_api.h`, namespace `modding`). A script pack needs a `mod.toml` at its root
+(`schema = 1`, or `api_version = 1` for existing packs) and at least one script entry point:
+`scripts/data.luau`, `scripts/data-updates.luau`, `scripts/data-final-fixes.luau`,
+`scripts/control.luau`, or the compatibility alias `scripts/mod.luau`. All scripts run in one
+private Luau VM per pack. Build and install it like any [selectable pack](packs.md). The
 [workshop](../tests/features/mods/proofs/workshop) is runnable source.
 [Editor declarations](../sdk/luau/bof3.d.luau) cover the public tables; see [Hook ABI](hook-abi.md)
 for the native C hook seam.
@@ -70,14 +73,13 @@ end)
 Use `api = 1` on both Enhanced and future hosts. The portable surface consists of these Luau names,
 IDs, value types, units and callback conventions. Use `mod.api.revision` for the contract and
 `mod.api.has("battle.damage")` or `mod.api.has("ui.menu")` before using an optional feature. A
-hook's presence does not grant write access. OpenBOF support requires its own provider and
-conformance tests. Guest addresses, native layouts and experimental function hooks are
-host-specific.
+hook's presence does not grant write access. Guest addresses, native layouts and experimental
+function hooks are host-specific.
 
 ## Settings and buttons
 
-Use up to 128 rows per pack, counting rows added in Luau. Each needs a unique `key` of 1-32
-lowercase letters, digits or underscores and a `label` of 1-64 bytes. Optional `help` takes up to
+Use up to 128 rows per pack, counting rows added in Luau. Each needs a unique `key` of 1 to 32
+lowercase letters, digits or underscores and a `label` of 1 to 64 bytes. Optional `help` takes up to
 256 bytes. Declare parents and condition inputs before their children. `parent` names a page.
 `visible_when` and `enabled_when` each compare one earlier setting with a typed literal, for example
 `enabled_when = { mode = "custom" }`. Hidden rows disappear. Disabled rows stay visible.
@@ -152,10 +154,20 @@ The loader resolves `dependencies` in order. A bare ID is required, `"? other"` 
 `"! other"` is incompatible and `"~ other"` adds no ordering constraint. `author` and `version` are
 optional strings. `--vanilla` skips the manager entirely.
 
-1. `scripts/data.luau` edits rows once. Named table patches and legacy `data.override` work here.
-1. `scripts/control.luau` registers hooks, menus and timers. It sees pending data changes. Failed
-   initialization discards staged writes. Register hooks here, outside callbacks.
-1. Events run in load order. Filters receive the previous result as their first argument. A
+Mods run through a Factorio-inspired two-stage lifecycle in deterministic dependency order:
+
+1. **Stage 1 (data/prototype stage):** `scripts/data.luau`, then `scripts/data-updates.luau`, then
+   `scripts/data-final-fixes.luau`. Each pass runs across every loaded mod before the next pass
+   begins. `data.stage` reports the active pass (`"data"`, `"data-updates"`, or
+   `"data-final-fixes"`). Mods read and mutate shared prototype tables via `data.raw.<domain>[id]`
+   and register entries with `data.extend({ { type = "items", id = 1, ... } })`, and may also use
+   `data.override` for raw table rows. If a mod fails during any data pass, its prototype writes for
+   that pass and its staged row overrides roll back atomically without reverting earlier mods.
+2. **Stage 2 (runtime control stage):** `data.raw` is frozen read-only and `data.stage` reports
+   `"control"`. `scripts/control.luau` (or the compatibility alias `scripts/mod.luau` when
+   `control.luau` is absent) registers live hooks, menus, console commands, Dev Room entries, and
+   timers. Register hooks here, outside callbacks.
+3. Events run in load order. Filters receive the previous result as their first argument. A
    successful callback commits its writes. An error rejects its staged actions. Script-local
    mutations and calls already made to the original game function cannot be undone.
 
@@ -183,7 +195,13 @@ applied gameplay changes survive. Use absolute patches on reload. Restart to ret
 
 Use `mod.log`, `mod.warn` and `mod.error` with `--log-level info --log-file mod.log`. Errors include
 pack and failure count. Three failed calls disable that VM. Exhausting its heap disables it
+<<<<<<< HEAD
 immediately. `heap_mb` defaults to 16 (1-64), `interrupts` to 100000 (1-1000000) per call.
+||||||| parent of 903f72a (refactor(mods): unify scripting runtime and add two-stage lifecycle)
+immediately. `heap_mb` defaults to 16 (1–64), `interrupts` to 100000 (1–1000000) per call.
+=======
+immediately. `heap_mb` defaults to 16 (1 to 64), `interrupts` to 100000 (1 to 1000000) per call.
+>>>>>>> 903f72a (refactor(mods): unify scripting runtime and add two-stage lifecycle)
 Interrupts are Luau safepoints. Per invocation the host allows 1024 staged actions and 1024 writes.
 A hook accepts 64 handlers. Text arguments are limited to 512 bytes without NUL.
 
@@ -281,7 +299,13 @@ to the built-in Dev Room through `machine::DevRoomRegisterExtension` and
   centered 1280 × 720 safe frame using RGB integers. The queue holds 256 draws per frame across
   packs. Use `ui.toast` for a short message. Use `--offscreen --shot 120 --out build/hud` to capture
   the overlay. Headless screenshots show the game layer.
+<<<<<<< HEAD
 - `audio.sfx(id)` plays section sounds 0-23. `audio.cue("cancel")` and `audio.cue("confirm")` play
+||||||| parent of 903f72a (refactor(mods): unify scripting runtime and add two-stage lifecycle)
+- `audio.sfx(id)` plays section sounds 0–23. `audio.cue("cancel")` and `audio.cue("confirm")` play
+=======
+- `audio.sfx(id)` plays section sounds 0 to 23. `audio.cue("cancel")` and `audio.cue("confirm")` play
+>>>>>>> 903f72a (refactor(mods): unify scripting runtime and add two-stage lifecycle)
   menu cues. `audio.bgm()` reads the saved track ID.
 
 The original `mods` table, `game.victory()`, `game.message`, `game.cue`, `game.set_flag`,

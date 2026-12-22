@@ -381,12 +381,28 @@ def invalid_packs(root: Path) -> None:
             raise
 
 
+def script_entry_packs(root: Path) -> None:
+    entries = root / "script-entries"
+    entries.mkdir()
+    write_pack(
+        entries / "alias.pk4",
+        'schema = 1\napi = 1\nid = "alias-mod"\nname = "Alias"\n',
+        **{"scripts/mod.luau": SOURCE},
+    )
+    write_pack(
+        entries / "updates.pk4",
+        'schema = 1\napi = 1\nid = "updates-mod"\nname = "Updates"\n',
+        **{"scripts/data-updates.luau": SOURCE},
+    )
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         valid_packs(root)
         texture_packs(root)
         bundle_packs(root)
+        script_entry_packs(root)
         invalid_packs(root)
         (root / "conflict").mkdir()
         for name in ("one", "two", "three"):

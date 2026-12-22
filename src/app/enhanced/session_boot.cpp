@@ -22,7 +22,7 @@
   #include "engine/media/opening.h"
   #include "features/mods/mod_manager.h"
   #include "features/mods/mod_store.h"
-  #include "features/mods/v1/manifest.h"
+  #include "features/mods/script/manifest.h"
 #endif
 #ifdef ENGINE_TEXTURE_PACK
   #include "engine/media/textures.h"
@@ -618,7 +618,7 @@ ModStoreItem BuildModStoreItem(const Session& app, const StorePackEntry& entry,
     std::string installed_ver = FindInstalledModVersion(app.mods, entry.id);
     const std::string installed_sha = ReadInstalledPackSha(pk4, exists);
     const ModUpdateStatus status = CheckModUpdateStatus(entry, installed_ver, exists, installed_sha,
-                                                        modding::v1::kApiRevision, engine_ver);
+                                                        modding::kApiRevision, engine_ver);
     std::string badge = status.badge;
     if (badge.empty() && !exists && entry.category == "movie")
     {

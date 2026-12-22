@@ -5,7 +5,7 @@
 #include "engine/localization.h"
 #include "engine/media/image_decode.h"
 #include "engine/pack_archive.h"
-#include "features/mods/v1/manifest.h"
+#include "features/mods/script/manifest.h"
 #include <picosha2.h>
 
 #include <algorithm>
@@ -119,7 +119,7 @@ namespace
 {
 // Resolve the optional indexed texture inside this pack's mount. Only the four
 // pixel indices can enter the normalized palette, which also fingerprints the asset.
-bool ReadTheme(const PackArchive& pack, const modding::v1::PackManifest& manifest, ModPack& mod)
+bool ReadTheme(const PackArchive& pack, const modding::PackManifest& manifest, ModPack& mod)
 {
     mod.theme = ReadText(pack, "theme.toml", kDocumentLimit);
     if (!manifest.emblem)
@@ -168,7 +168,7 @@ bool ReadPackExtraTables(const PackArchive& pack, std::string_view prefix,
     return true;
 }
 
-bool ReadLanguage(const PackArchive& pack, const modding::v1::PackManifest& manifest, ModPack& mod)
+bool ReadLanguage(const PackArchive& pack, const modding::PackManifest& manifest, ModPack& mod)
 {
     mod.localization = ReadText(pack, kLocalizationAsset, ui::Localization::kMaxCatalogBytes);
     if (!ReadPackExtraTables(pack, "assets/localizations/", mod.localization_tables))
@@ -359,7 +359,7 @@ bool ReadTextures(const PackArchive& pack, ModPack& mod)
     return true;
 }
 
-bool ReadPayload(const PackArchive& pack, const modding::v1::PackManifest& manifest, ModPack& mod)
+bool ReadPayload(const PackArchive& pack, const modding::PackManifest& manifest, ModPack& mod)
 {
     if (manifest.movie || manifest.media)
     {
@@ -416,7 +416,9 @@ bool AddSource(ModPack& mod, std::string_view name, std::string source, std::siz
 
 bool HasEntry(const ModPack& mod)
 {
-    return mod.scripts.contains("control.luau") || mod.scripts.contains("data.luau");
+    return mod.scripts.contains("control.luau") || mod.scripts.contains("mod.luau") ||
+           mod.scripts.contains("data.luau") || mod.scripts.contains("data-updates.luau") ||
+           mod.scripts.contains("data-final-fixes.luau");
 }
 
 bool ReadScripts(const PackArchive& pack, ModPack& mod)
@@ -486,9 +488,8 @@ bool ReadLanguageEntry(const PackArchive& pack, bool flagged, ModPack& mod)
     return !mod.font_hex.empty();
 }
 
-std::optional<ModPack> ReadBundleEntry(const PackArchive& pack,
-                                       const modding::v1::BundleEntry& entry,
-                                       modding::v1::BundleKind kind,
+std::optional<ModPack> ReadBundleEntry(const PackArchive& pack, const modding::BundleEntry& entry,
+                                       modding::BundleKind kind,
                                        const std::filesystem::path& filename)
 {
     ModPack mod;
@@ -499,13 +500,13 @@ std::optional<ModPack> ReadBundleEntry(const PackArchive& pack,
     {
         return std::nullopt;
     }
-    const bool valid = kind == modding::v1::BundleKind::Themes
+    const bool valid = kind == modding::BundleKind::Themes
                            ? ReadThemeEntry(pack, entry.flagged, mod)
                            : ReadLanguageEntry(pack, entry.flagged, mod);
     return valid ? std::optional<ModPack>{std::move(mod)} : std::nullopt;
 }
 
-bool ValidBundleHeader(const modding::v1::BundleManifest& bundle)
+bool ValidBundleHeader(const modding::BundleManifest& bundle)
 {
     return ValidModId(bundle.id) && ValidModLabel(bundle.name) &&
            (!bundle.description || ValidModLabel(*bundle.description));
@@ -523,7 +524,7 @@ void AppendPack(std::vector<ModPack>& mods, std::set<std::string>& ids,
     mods.push_back(std::move(mod));
 }
 
-bool ReadIdentity(const modding::v1::PackManifest& manifest, ModPack& mod)
+bool ReadIdentity(const modding::PackManifest& manifest, ModPack& mod)
 {
     mod.id = manifest.id;
     mod.name = manifest.name;
@@ -587,8 +588,7 @@ bool ReadLooseScripts(const std::filesystem::path& dir, ModPack& mod)
     return !ec && HasEntry(mod);
 }
 
-bool ReadHybridAssets(const PackArchive& pack, const modding::v1::PackManifest& manifest,
-                      ModPack& mod)
+bool ReadHybridAssets(const PackArchive& pack, const modding::PackManifest& manifest, ModPack& mod)
 {
     if (manifest.movie || manifest.media)
     {
@@ -624,7 +624,7 @@ bool ReadHybridAssets(const PackArchive& pack, const modding::v1::PackManifest& 
 }
 
 bool ReadDevelopmentHybridAssets(const std::filesystem::path& path,
-                                 const modding::v1::PackManifest& manifest, ModPack& mod)
+                                 const modding::PackManifest& manifest, ModPack& mod)
 {
     if (manifest.theme == "theme.toml")
     {
@@ -669,8 +669,8 @@ std::optional<ModPack> ReadDevelopmentPack(const std::filesystem::path& path)
     mod.source_path = path;
     mod.from_archive = false;
     mod.manifest_text = ReadLoose(path / "mod.toml", kManifestLimit);
-    auto manifest = modding::v1::ParseCatalogManifest(mod.manifest_text);
-    auto* entry = manifest ? std::get_if<modding::v1::PackManifest>(&*manifest) : nullptr;
+    auto manifest = modding::ParseCatalogManifest(mod.manifest_text);
+    auto* entry = manifest ? std::get_if<modding::PackManifest>(&*manifest) : nullptr;
     if (!entry || !ReadIdentity(*entry, mod))
     {
         return std::nullopt;
@@ -705,7 +705,7 @@ bool IsSessionMedia(std::string_view path)
            path.starts_with("emi/");
 }
 
-std::optional<ModPack> ReadSingle(const PackArchive& pack, modding::v1::PackManifest& manifest,
+std::optional<ModPack> ReadSingle(const PackArchive& pack, modding::PackManifest& manifest,
                                   std::string text, const std::filesystem::path& full_path)
 {
     ModPack mod;
@@ -741,7 +741,7 @@ std::optional<ModPack> ReadSingle(const PackArchive& pack, modding::v1::PackMani
                : std::nullopt;
 }
 
-std::vector<ModPack> ReadBundle(const PackArchive& pack, const modding::v1::BundleManifest& bundle,
+std::vector<ModPack> ReadBundle(const PackArchive& pack, const modding::BundleManifest& bundle,
                                 const std::filesystem::path& filename)
 {
     if (!ValidBundleHeader(bundle) || bundle.entries.empty() ||
@@ -780,12 +780,12 @@ std::vector<ModPack> ReadCatalogFile(const std::filesystem::path& path, CatalogF
         return {};
     }
     auto text = ReadText(*pack, "mod.toml", kManifestLimit);
-    auto manifest = modding::v1::ParseCatalogManifest(text);
+    auto manifest = modding::ParseCatalogManifest(text);
     if (!manifest)
     {
         return {};
     }
-    auto* single = std::get_if<modding::v1::PackManifest>(&*manifest);
+    auto* single = std::get_if<modding::PackManifest>(&*manifest);
     if ((!single || !single->textures) &&
         std::ranges::any_of(pack->Files(),
                             [](std::string_view file)
@@ -813,8 +813,7 @@ std::vector<ModPack> ReadCatalogFile(const std::filesystem::path& path, CatalogF
     }
     return accept == CatalogFile::Single
                ? std::vector<ModPack>{}
-               : ReadBundle(*pack, std::get<modding::v1::BundleManifest>(*manifest),
-                            path.filename());
+               : ReadBundle(*pack, std::get<modding::BundleManifest>(*manifest), path.filename());
 }
 
 } // namespace

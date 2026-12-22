@@ -4,8 +4,8 @@
   #include "base/build_info.h"
   #include "base/strings.h"
   #include "engine/settings/settings_table.h"
+  #include "features/mods/script/vm.h"
   #include "features/mods/script_session.h"
-  #include "features/mods/v1/vm.h"
 #endif
 #include "console/cdrom/cd.h"
 #include "console/gpu/precision.h"
@@ -467,7 +467,7 @@ bool ApplyScriptSettingValue(const SettingSpec& spec, Settings& s, std::string_v
 #ifdef ENGINE_MOD_MANAGER
 namespace
 {
-frontend::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::v1::RenderAtmosphereSpec& s)
+frontend::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::RenderAtmosphereSpec& s)
 {
     frontend::RenderAtmosphereOverride out;
     if (s.region.has_value())
@@ -495,9 +495,9 @@ frontend::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::v1::Rende
     return out;
 }
 
-modding::v1::RenderAtmosphereSpec ToModAtmosphere(const frontend::RenderAtmosphereOverride& a)
+modding::RenderAtmosphereSpec ToModAtmosphere(const frontend::RenderAtmosphereOverride& a)
 {
-    modding::v1::RenderAtmosphereSpec out;
+    modding::RenderAtmosphereSpec out;
     if (a.region.has_value())
     {
         out.region = static_cast<int>(*a.region);
@@ -528,7 +528,7 @@ constexpr std::size_t kGlowColorSlots = 4U;
 void WireRenderCallbacks(Session& app, ScriptHostCallbacks& cb)
 {
     cb.render_set_spell_rule =
-        [&app](std::uint16_t module_id, const modding::v1::RenderSpellRuleSpec& spec)
+        [&app](std::uint16_t module_id, const modding::RenderSpellRuleSpec& spec)
     {
         if (!app.options.vanilla)
         {
@@ -560,9 +560,9 @@ void WireRenderCallbacks(Session& app, ScriptHostCallbacks& cb)
             frontend::SetRenderAtmosphereOverride(patch);
         }
     };
-    cb.render_get_atmosphere = []() -> modding::v1::RenderAtmosphereSpec
+    cb.render_get_atmosphere = []() -> modding::RenderAtmosphereSpec
     { return ToModAtmosphere(frontend::GetEffectiveRenderAtmosphere()); };
-    cb.render_set_atmosphere = [&app](const modding::v1::RenderAtmosphereSpec& spec)
+    cb.render_set_atmosphere = [&app](const modding::RenderAtmosphereSpec& spec)
     {
         if (!app.options.vanilla)
         {
@@ -577,7 +577,7 @@ void WireRenderCallbacks(Session& app, ScriptHostCallbacks& cb)
         }
     };
     cb.render_set_area_atmosphere =
-        [&app](std::uint16_t area_id, const modding::v1::RenderAtmosphereSpec& spec)
+        [&app](std::uint16_t area_id, const modding::RenderAtmosphereSpec& spec)
     {
         if (!app.options.vanilla)
         {
@@ -595,8 +595,7 @@ void WireRenderCallbacks(Session& app, ScriptHostCallbacks& cb)
 
 void WireRenderSceneCallbacks(Session& app, ScriptHostCallbacks& cb)
 {
-    cb.render_upsert_light =
-        [&app](const modding::v1::RenderDynamicLightSpec& spec) -> std::uint32_t
+    cb.render_upsert_light = [&app](const modding::RenderDynamicLightSpec& spec) -> std::uint32_t
     {
         if (app.options.vanilla)
         {
@@ -624,8 +623,7 @@ void WireRenderSceneCallbacks(Session& app, ScriptHostCallbacks& cb)
             frontend::ClearRenderDynamicLights();
         }
     };
-    cb.render_add_vram_rule =
-        [&app](const modding::v1::RenderVramLightRuleSpec& spec) -> std::uint32_t
+    cb.render_add_vram_rule = [&app](const modding::RenderVramLightRuleSpec& spec) -> std::uint32_t
     {
         if (app.options.vanilla)
         {
@@ -653,8 +651,7 @@ void WireRenderSceneCallbacks(Session& app, ScriptHostCallbacks& cb)
             frontend::ClearRenderVramLightRules();
         }
     };
-    cb.render_set_material =
-        [&app](std::string_view key, const modding::v1::RenderMaterialSpec& spec)
+    cb.render_set_material = [&app](std::string_view key, const modding::RenderMaterialSpec& spec)
     {
         if (!app.options.vanilla)
         {
@@ -754,9 +751,9 @@ ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
             }
             return ids;
         },
-        .host_info = [&app]() -> modding::v1::HostInfo
+        .host_info = [&app]() -> modding::HostInfo
         {
-            return modding::v1::HostInfo{
+            return modding::HostInfo{
                 .version = std::string(GetBuildInfo().version),
                 .region = app.game != nullptr ? std::string(app.game->region) : std::string{},
                 .serial = app.game != nullptr ? std::string(app.game->serial) : std::string{},

@@ -4,7 +4,7 @@
 #include "game/mod_hook_table.h"
 #include "game/native_runtime.h"
 
-#include "mod/mod_api_v1.h"
+#include "mod/mod_api.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
 

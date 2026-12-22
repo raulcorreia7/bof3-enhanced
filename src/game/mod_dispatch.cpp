@@ -5,7 +5,7 @@
 #include "game/mod_hook_table.h"
 
 #include "base/log.h"
-#include "mod/mod_api_v1.h"
+#include "mod/mod_api.h"
 
 #include <algorithm>
 #include <array>

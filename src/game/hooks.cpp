@@ -17,7 +17,7 @@
 #include "api/hooks/bof3_hook_abi.h"
 #include "base/log.h"
 #include "base/os.h"
-#include "mod/mod_api_v1.h"
+#include "mod/mod_api.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
 #include "runtime/machine.h"

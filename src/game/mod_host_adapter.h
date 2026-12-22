@@ -1,9 +1,9 @@
 #pragma once
 
 #include "api/hooks/bof3_hook_abi.h"
-#include "features/mods/v1/runtime.h"
-#include "features/mods/v1/vm.h"
-#include "mod/mod_api_v1.h"
+#include "features/mods/script/runtime.h"
+#include "features/mods/script/vm.h"
+#include "mod/mod_api.h"
 
 #include <cstdint>
 #include <map>
@@ -12,18 +12,18 @@
 namespace game
 {
 
-const modding::v1::ScriptBridge& ScriptServices();
+const modding::ScriptBridge& ScriptServices();
 
 class CModHostAdapter final
 {
 public:
-    explicit CModHostAdapter(modding::v1::IModRuntime& runtime);
+    explicit CModHostAdapter(modding::IModRuntime& runtime);
     ~CModHostAdapter();
 
     CModHostAdapter(const CModHostAdapter&) = delete;
     CModHostAdapter& operator=(const CModHostAdapter&) = delete;
 
-    [[nodiscard]] static std::vector<modding::v1::HookSpec> BuildSpecs();
+    [[nodiscard]] static std::vector<modding::HookSpec> BuildSpecs();
 
     [[nodiscard]] const ModHost* Host() const noexcept { return &m_host; }
 
@@ -63,7 +63,7 @@ private:
     static int OnEmiLoadEntry(void* context, std::uint32_t load_arg, std::uint32_t first_word,
                               std::uint32_t bytes_left);
 
-    modding::v1::IModRuntime& m_runtime;
+    modding::IModRuntime& m_runtime;
     ModHost m_host{};
     std::vector<FilterRole> m_filter_roles;
     std::vector<const ModTable*> m_tables_by_row;

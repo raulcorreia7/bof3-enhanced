@@ -1,4 +1,4 @@
-#include "features/mods/v1/vm_codec.h"
+#include "features/mods/script/vm_codec.h"
 
 #include <algorithm>
 #include <bit>
@@ -18,7 +18,7 @@
 #include <variant>
 #include <vector>
 
-namespace modding::v1
+namespace modding
 {
 namespace
 {

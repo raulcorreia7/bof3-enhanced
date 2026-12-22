@@ -1,7 +1,7 @@
 #include "ui/menu/mod_menu_contributor.h"
 
 #include "engine/settings/options.h"
-#include "features/mods/v1/manifest.h"
+#include "features/mods/script/manifest.h"
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
@@ -25,9 +25,9 @@ namespace engine::ui
 {
 namespace
 {
-using modding::v1::Manifest;
-using modding::v1::Setting;
-using modding::v1::SettingType;
+using modding::Manifest;
+using modding::Setting;
+using modding::SettingType;
 
 constexpr int kModInfoOrderBase = 1000;
 constexpr int kModRootPageOrderBase = 100;

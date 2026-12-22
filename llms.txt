@@ -6,7 +6,7 @@ Key contracts and limits:
 
 - Keep `third_party/bof3-decomp` read-only. Submit retail game fixes to [bof3-decomp](https://github.com/raulcorreia7/bof3-decomp) `main` first, then sync through its `enhanced` branch into this repo.
 - Mod manifests (`schema = 1` or `api_version = 1`; `scripts = true` or `api = 1`), settings, profiles, localization catalogs, mod store catalogs, and content registry/state documents share unified base version `1`.
-- All mod API surfaces live under `src/features/mods/v1/` and `src/api/mod/mod_api_v1.h`. Do not add a second versioned mod API directory or `modding::v2` namespace.
+- All mod API surfaces live under `src/features/mods/script/` and `src/api/mod/mod_api.h` (namespace `modding`, schema `1`). Do not add a versioned mod API directory or `modding::v1`/`modding::v2` namespace.
 - Release desktop and Android archives never bundle game data or opening movie videos. `--vanilla` disables mods and scripts.
 - The standalone `bof3-classic` desktop product builds from [bof3-classic](https://github.com/raulcorreia7/bof3-classic); this repo retains `bof3-classic-headless` for cross-edition parity tests.
 - PR CI in `.github/workflows/check.yml` is gated on `ci` or `full-ci` labels. Run local gates before opening or updating a PR.
@@ -36,7 +36,7 @@ Key contracts and limits:
 
 - [Architecture](docs/architecture.md): layer graph, directory layout, caching, and five runtime journeys.
 - [Hook ABI](docs/hook-abi.md): zero-dependency C11 Inversion-of-Control hook contract (`src/api/hooks/bof3_hook_abi.h`).
-- [Mod API header](src/api/mod/mod_api_v1.h): C-level host and hook interface for mod API v1.
+- [Mod API header](src/api/mod/mod_api.h): C-level host and hook interface for the unified modding runtime.
 - [Mod API reference](docs/mod-api.md): Luau scripting API, manifest settings, capabilities, data tables, and SDK additions.
 - [Luau declarations](sdk/luau/bof3.d.luau): strict type declarations for the public Luau SDK.
 - [PK4 packs](docs/packs.md): selectable pack formats, hybrid script+asset packs, textures, XA audio, and 60fps opening movies.

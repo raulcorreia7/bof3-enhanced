@@ -278,13 +278,13 @@ capabilities = ["field.write", "audio.write", "settings.write", "input.write", "
 heap_mb = 64
 interrupts = 0
 )";
-    const auto parsed = modding::v1::ParseCatalogManifest(kHybridManifest);
+    const auto parsed = modding::ParseCatalogManifest(kHybridManifest);
     CHECK(parsed.has_value());
     if (!parsed)
     {
         return;
     }
-    const auto* pack = std::get_if<modding::v1::PackManifest>(&*parsed);
+    const auto* pack = std::get_if<modding::PackManifest>(&*parsed);
     CHECK(pack != nullptr);
     if (pack == nullptr)
     {
@@ -307,7 +307,7 @@ interrupts = 0
     CHECK(pack->script->heap_mb == 64);
     CHECK(pack->script->interrupts == 0);
     const auto caps = pack->script->capabilities;
-    using Cap = modding::v1::Capability;
+    using Cap = modding::Capability;
     CHECK((caps & static_cast<std::uint32_t>(Cap::FieldWrite)) != 0U);
     CHECK((caps & static_cast<std::uint32_t>(Cap::AudioWrite)) != 0U);
     CHECK((caps & static_cast<std::uint32_t>(Cap::SettingsWrite)) != 0U);
@@ -324,11 +324,11 @@ id = "wildcard-cap"
 name = "Wildcard"
 capabilities = ["*"]
 )";
-    const auto wc = modding::v1::ParseCatalogManifest(kWildcardManifest);
+    const auto wc = modding::ParseCatalogManifest(kWildcardManifest);
     CHECK(wc.has_value());
     if (wc)
     {
-        const auto* wc_pack = std::get_if<modding::v1::PackManifest>(&*wc);
+        const auto* wc_pack = std::get_if<modding::PackManifest>(&*wc);
         CHECK(wc_pack != nullptr);
         if (wc_pack != nullptr && wc_pack->script.has_value())
         {
@@ -345,11 +345,11 @@ version = "1.0.0"
 category = "movie"
 movie = true
 )";
-    const auto movie = modding::v1::ParseCatalogManifest(kMovieManifest);
+    const auto movie = modding::ParseCatalogManifest(kMovieManifest);
     CHECK(movie.has_value());
     if (movie)
     {
-        const auto* movie_pack = std::get_if<modding::v1::PackManifest>(&*movie);
+        const auto* movie_pack = std::get_if<modding::PackManifest>(&*movie);
         CHECK(movie_pack != nullptr);
         if (movie_pack != nullptr)
         {
@@ -358,8 +358,8 @@ movie = true
             CHECK_FALSE(movie_pack->script.has_value());
         }
     }
-    CHECK_FALSE(modding::v1::ParseCatalogManifest("schema = 2\nid = \"bad\"\nname = \"Bad\"\n")
-                    .has_value());
+    CHECK_FALSE(
+        modding::ParseCatalogManifest("schema = 2\nid = \"bad\"\nname = \"Bad\"\n").has_value());
 }
 #endif
 } // namespace

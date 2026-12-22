@@ -12,7 +12,7 @@
 #include <variant>
 #include <vector>
 
-namespace modding::v1
+namespace modding
 {
 inline constexpr std::int64_t kBaseSchemaVersion = 1;
 inline constexpr std::int64_t kApiRevision = kBaseSchemaVersion;
@@ -173,4 +173,4 @@ struct Node
 
 [[nodiscard]] std::expected<std::vector<std::size_t>, std::string>
 LoadOrder(std::span<const Node> mods);
-} // namespace modding::v1
+} // namespace modding

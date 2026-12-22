@@ -3,7 +3,7 @@
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
-#include "features/mods/v1/manifest.h"
+#include "features/mods/script/manifest.h"
 #include "runtime/game.h"
 
 #include <cstddef>
@@ -128,7 +128,7 @@ struct OverlayConfig
     std::function<std::string(std::size_t)> mod_name = {};
     std::function<std::string(std::size_t)> mod_help = {};
     std::function<bool(std::size_t)> mod_enabled = {};
-    std::function<const modding::v1::Manifest*(std::size_t)> mod_info = {};
+    std::function<const modding::Manifest*(std::size_t)> mod_info = {};
     std::function<bool(std::size_t)> mod_needs_consent = {};
     std::function<bool(std::size_t)> consent_mod = {};
     std::function<int(std::size_t, std::size_t)> mod_setting = {};

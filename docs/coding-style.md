@@ -15,10 +15,11 @@ Keep dependencies strictly downward along the layer DAG defined in `arch_rules.t
 
 - Keep interfaces shallow, explicit, and testable without host globals or hidden singletons.
 - Keep pure contracts free of upper-layer dependencies: `hooks_abi` (`src/api/hooks/`) and `modding`
-  (`src/features/mods/v1/`) build without `platform`, `core`, `psx`, `game`, `frontend`, `engine`,
-  `app`, or `third_party` headers.
-- Keep all mod API surfaces inside `src/features/mods/v1/` and `src/api/mod/mod_api_v1.h`. Do not
-  add a second versioned mod API directory or `modding::v2` namespace.
+  (`src/features/mods/script/`) build without `platform`, `core`, `psx`, `game`, `frontend`,
+  `engine`, `app`, or `third_party` headers.
+- Keep all mod API surfaces inside `src/features/mods/script/` and `src/api/mod/mod_api.h`
+  (namespace `modding`). Do not add a versioned mod API directory or versioned `modding`
+  sub-namespace.
 - Put OS, SDL3, and rendering-backend details behind adapters in `src/platform/` and `src/base/`; do
   not leak `SDL3/`, shader headers, or `third_party/psyz/` into `core`, `machine`, `game`, or pure
   drawing UI modules.

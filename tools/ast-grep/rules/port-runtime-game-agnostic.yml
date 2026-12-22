@@ -22,7 +22,7 @@ ignores:
   - "src/base/os.cpp"
   - "src/base/os.h"
   - "src/base/os_symbolize.cpp"
-  - "src/features/mods/v1/**"
+  - "src/features/mods/script/**"
   - "src/runtime/sim_setup.cpp"
   - "src/runtime/sim_setup.h"
 rule:

@@ -137,7 +137,17 @@ def validate_scripts(archive: zipfile.ZipFile, manifest: dict) -> None:
         for entry in archive.infolist()
         if entry.filename.startswith("scripts/") and entry.filename.endswith(".luau")
     ]
-    if not any(entry.filename in {"scripts/control.luau", "scripts/data.luau"} for entry in files):
+    if not any(
+        entry.filename
+        in {
+            "scripts/control.luau",
+            "scripts/mod.luau",
+            "scripts/data.luau",
+            "scripts/data-updates.luau",
+            "scripts/data-final-fixes.luau",
+        }
+        for entry in files
+    ):
         raise ValueError("missing script entry point")
     if len(files) > 128 or sum(entry.file_size for entry in files) > 2 * 1024 * 1024:
         raise ValueError("too many scripts or too much source")
