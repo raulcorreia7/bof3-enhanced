@@ -1722,6 +1722,11 @@ void SetMotionInterpolationAlpha(float vblank_alpha, bool fractional_present) no
     motion.fractional_present = fractional_present;
 }
 
+float MotionInterpolationAlphaValue() noexcept
+{
+    return ActiveGpu().motion_state.motion.pending_alpha;
+}
+
 double DisplayRefreshHz() noexcept
 {
     return DetectDisplayRefreshHz();
