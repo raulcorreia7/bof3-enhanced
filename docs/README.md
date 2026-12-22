@@ -24,17 +24,18 @@ its owning code, the source wins and this index should be updated.
 
 ## Architecture and APIs
 
-| Document                                       | Purpose                                                                                   | Owner subsystem                                  |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| [architecture.md](architecture.md)             | Layer graph, public surface, directory layout, caching, and five runtime journeys.        | `src/`, `arch_rules.txt`                         |
-| [coding-style.md](coding-style.md)             | Coding standards: layer boundaries, naming, prefixes, minimal `#ifdef`, and file layout.  | `src/`, `.clang-format`, `.clang-tidy`           |
-| [hook-abi.md](hook-abi.md)                     | Zero-dependency C11 Inversion-of-Control hook ABI and priority bands.                     | `src/api/hooks/bof3_hook_abi.h`                  |
-| [tiers.md](tiers.md)                           | Edition contract between Classic and Enhanced, feature modules, and `--vanilla` parity.   | `CMakeLists.txt`, `src/features/`                |
-| [classic.md](classic.md)                       | Classic contract, host policies, link graph, and `bof3-classic-headless` runner.          | `src/app/classic/`, `src/platform/classic/`      |
-| [overlay-components.md](overlay-components.md) | Where settings menu rows, pages, and overlay widgets live.                                | `src/ui/screens/settings.cpp`, `src/ui/toolkit/` |
-| [virtual-disc.md](virtual-disc.md)             | Path-addressed disc adapter (`IDiscFileSystem`, `OpenFileDisc`) and EMI loads.            | `src/console/cdrom/`                             |
-| [pgxp-spike.md](pgxp-spike.md)                 | Subpixel geometry precision and perspective-correct texturing (`video.precise_geometry`). | `src/console/gpu/`, `src/platform/video/`        |
-| [retroachievements.md](retroachievements.md)   | Optional offline RetroAchievements probe and integration boundaries.                      | `src/features/achievements/`                     |
+| Document                                                             | Purpose                                                                                            | Owner subsystem                                                                |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| [architecture.md](architecture.md)                                   | Layer graph, public surface, directory layout, caching, and five runtime journeys.                 | `src/`, `arch_rules.txt`                                                       |
+| [coding-style.md](coding-style.md)                                   | Coding standards: layer boundaries, naming, prefixes, minimal `#ifdef`, and file layout.           | `src/`, `.clang-format`, `.clang-tidy`                                         |
+| [hook-abi.md](hook-abi.md)                                           | Zero-dependency C11 Inversion-of-Control hook ABI and priority bands.                              | `src/api/hooks/bof3_hook_abi.h`                                                |
+| [tiers.md](tiers.md)                                                 | Edition contract between Classic and Enhanced, feature modules, and `--vanilla` parity.            | `CMakeLists.txt`, `src/features/`                                              |
+| [classic.md](classic.md)                                             | Classic contract, host policies, link graph, and `bof3-classic-headless` runner.                   | `src/app/classic/`, `src/platform/classic/`                                    |
+| [overlay-components.md](overlay-components.md)                       | Where settings menu rows, pages, and overlay widgets live.                                         | `src/ui/screens/settings.cpp`, `src/ui/toolkit/`                               |
+| [virtual-disc.md](virtual-disc.md)                                   | Path-addressed disc adapter (`IDiscFileSystem`, `OpenFileDisc`) and EMI loads.                     | `src/console/cdrom/`                                                           |
+| [pgxp-spike.md](pgxp-spike.md)                                       | Subpixel geometry precision and perspective-correct texturing (`video.precise_geometry`).          | `src/console/gpu/`, `src/platform/video/`                                      |
+| [motion-smoothing-architecture.md](motion-smoothing-architecture.md) | Pre-projection 3D transform, camera SLERP, discontinuity epochs, and high-Hz VRR motion smoothing. | `src/console/gpu/`, `src/game/`, `src/platform/video/`, `src/platform/window/` |
+| [retroachievements.md](retroachievements.md)                         | Optional offline RetroAchievements probe and integration boundaries.                               | `src/features/achievements/`                                                   |
 
 ## Building, testing, and measurement
 

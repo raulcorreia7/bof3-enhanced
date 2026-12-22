@@ -65,6 +65,10 @@
   an APK. Never bundle 60fps, movie, or opening video assets into Android APKs (`android/build.py`
   and `tools/check_release_assets.py` enforce this). Touch overlay settings live under
   `[controls.touch]` in [docs/settings.md](docs/settings.md).
+- **High-refresh-rate motion smoothing:** `Smooth` and `Fluid` interpolate pre-projection 3D world
+  coordinates, `SE(3)` camera SLERP (`FieldCameraSnapshot`), and 3D world-anchored billboards with
+  `CameraHistory` discontinuity epochs while keeping `SceneLayer::Overlay` HUD locked to integer
+  pixels. See [docs/motion-smoothing-architecture.md](docs/motion-smoothing-architecture.md).
 - **Key entry points:**
   - Enhanced desktop: `src/app/enhanced/main.cpp`, `src/launcher/main.cpp`
   - Classic headless runner: `src/app/headless.cpp` (desktop Classic lives in `bof3-classic`)

@@ -72,9 +72,11 @@ All user-visible changes to the port. The format follows
 - Scene presets now offer **2D HD** (low lighting and shadows) and **2D HD+** (high). Both keep the
   original palette, enable ambient occlusion and environmental light, and leave water effects off.
   **HD-2D Warm** is replaced by **2D HD**; its old config key remains an accepted alias.
-- Improved **Motion Smoothing** responsiveness on direction changes and camera rotation with locked
-  60 Hz pacing, removal of backward-lurch fluid easing, a 2-pass camera velocity fit for outer-edge
-  backfill, and safer surface matching.
+- Improved **Motion Smoothing** with pre-projection 3D world-space transform interpolation,
+  quaternion `SE(3)` camera SLERP, discontinuity epochs for hard cuts, 3D world-anchored billboard
+  tracking, crisp `SceneLayer::Overlay` HUD isolation, and arbitrary high-Hz / VRR pacing (60, 90,
+  120, 144, 240, 360+ Hz) in **Smooth** and **Fluid** modes. Added
+  `docs/motion-smoothing-architecture.md`.
 - Upgraded **Precise Geometry (PGXP)** with a 32,768-slot two-generation vertex cache, broader
   projection capture, clamped-coordinate validation, and rigid `1/16`-pixel subpixel sprite
   placement.
