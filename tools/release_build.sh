@@ -1,24 +1,42 @@
 #!/usr/bin/env bash
 # Builds, tests, packages and verifies the release archives for one target.
 #
-# Usage: tools/release_build.sh TARGET [enhanced] [CMAKE_ARGS...]
-#   TARGET  linux-x64, windows-x86, windows-x64 or macos-arm64.
-#           Windows targets cross-compile with MinGW-w64 on Linux (no tests; Wine checks the archives).
+# Usage: tools/release_build.sh [--split-symbols] TARGET [enhanced] [CMAKE_ARGS...]
+#   TARGET           linux-x64, windows-x86, windows-x64 or macos-arm64.
+#                    Windows targets cross-compile with MinGW-w64 on Linux (no tests; Wine checks the archives).
+#   --split-symbols  Optional (Linux ELF only): extract .debug files into out/symbols/,
+#                    strip debug info, attach .gnu_debuglink, and write SHA-256 sums.
 # BOF3_PACKAGE_VERSION overrides the CMake version.
 # Archives land in out/.
 set -euo pipefail
 
-if [ "$#" -lt 1 ]; then
-    echo "Usage: $0 TARGET [enhanced] [CMAKE_ARGS...]" >&2
+split_symbols=0
+positional=()
+cmake_extra=()
+for arg in "$@"; do
+    if [ "$arg" = "--split-symbols" ]; then
+        split_symbols=1
+    elif [ "${#positional[@]}" -lt 2 ] && [[ "$arg" != -* ]]; then
+        positional+=("$arg")
+    else
+        cmake_extra+=("$arg")
+    fi
+done
+
+if [ "${#positional[@]}" -lt 1 ]; then
+    echo "Usage: $0 [--split-symbols] TARGET [enhanced] [CMAKE_ARGS...]" >&2
     exit 2
 fi
 cd "$(dirname "$0")/.."
-target="$1"
-flavor="${2:-enhanced}"
+target="${positional[0]}"
+flavor="${positional[1]:-enhanced}"
 
 args=(-DBOF3_GAME=ON -DBOF3_PK4=ON -DCMAKE_BUILD_TYPE=Release
       "-DBOF3_LTO_JOBS=${BOF3_LTO_JOBS:-auto}" "-DBOF3_LINK_JOBS=${BOF3_LINK_JOBS:-1}"
-      "-DBOF3_PACKAGE_VERSION=${BOF3_PACKAGE_VERSION:-}" "${@:3}")
+      "-DBOF3_PACKAGE_VERSION=${BOF3_PACKAGE_VERSION:-}")
+if [ "${#cmake_extra[@]}" -gt 0 ]; then
+    args+=("${cmake_extra[@]}")
+fi
 
 cross=0
 triple=""
@@ -79,7 +97,54 @@ extension=tar.gz
 case "$target" in windows-x86|windows-x64) extension=zip ;; esac
 archives=("$PWD/$build/dist/bof3-enhanced-$version-$target.$extension")
 
+split_elf_symbols() {
+    local build_dir="$1"
+    local out_dir="$2"
+    local sym_dir="$out_dir/symbols"
+    if ! command -v objcopy >/dev/null 2>&1; then
+        echo "--split-symbols requires objcopy on Linux" >&2
+        return 1
+    fi
+    if ! command -v readelf >/dev/null 2>&1; then
+        echo "--split-symbols requires readelf on Linux" >&2
+        return 1
+    fi
+    mkdir -p "$sym_dir"
+    local sums_file="$sym_dir/SHA256SUMS"
+    : > "$sums_file"
+    local found=0
+    local bin base dbg
+    for bin in "$build_dir"/bin/*; do
+        [ -f "$bin" ] || continue
+        case "$bin" in *.debug | *.map) continue ;; esac
+        readelf -h "$bin" >/dev/null 2>&1 || continue
+        base="$(basename "$bin")"
+        dbg="$sym_dir/$base.debug"
+        if ! readelf -S "$bin" 2>/dev/null | grep -q '[[:space:]]\.gnu_debuglink'; then
+            objcopy --only-keep-debug "$bin" "$dbg"
+            objcopy --strip-debug "$bin"
+            objcopy --add-gnu-debuglink="$dbg" "$bin"
+        fi
+        sha256sum "$bin" >> "$sums_file"
+        if [ -f "$dbg" ]; then
+            (cd "$sym_dir" && sha256sum "$base.debug") >> "$sums_file"
+        fi
+        found=$((found + 1))
+    done
+    if [ "$found" -eq 0 ]; then
+        echo "--split-symbols found no ELF binaries in $build_dir/bin" >&2
+        return 1
+    fi
+}
+
 mkdir -p out
+if [ "$split_symbols" = 1 ]; then
+    if [ "$cross" = 0 ] && [ "$(uname -s)" = Linux ]; then
+        split_elf_symbols "$build" out
+    else
+        echo "Note: --split-symbols is only supported for native Linux ELF builds; skipping." >&2
+    fi
+fi
 printf '%s\n' "${archives[@]}" > "$build/expected.txt"
 tools/package.sh "$build" "$flavor" > "$build/archives.txt"
 diff -u "$build/expected.txt" "$build/archives.txt"
