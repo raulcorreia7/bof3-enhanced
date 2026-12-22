@@ -1,4 +1,3 @@
-#include "console/backend.h"
 #include "console/gpu/video.h"
 #include "console/psyq/libgpu.h"
 
@@ -596,5 +595,3 @@ CSDL3Video& DefaultVideo() noexcept
 }
 
 }
-
-// NOLINTEND(readability-identifier-naming)

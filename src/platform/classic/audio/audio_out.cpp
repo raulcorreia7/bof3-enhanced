@@ -242,19 +242,19 @@ void AudioOut::PushVBlank(std::span<const std::int16_t> stereo_samples, unsigned
         m_resampler.Flush();
         CORE_TRACE_EVENT("audio_resume", "factor={} mode={}", ff_substeps, mode);
     }
-    if (ff_substeps > 1U)
+    if (ff_substeps <= 1U)
     {
-        if (mode == 0)
-        {
-            (void)m_resampler.PushTimeStretched(stereo_samples.data(), frames, ff_substeps);
-        }
-        else
-        {
-            (void)m_resampler.PushDecimated(stereo_samples.data(), frames, ff_substeps);
-        }
+        m_resampler.Push(stereo_samples.data(), frames);
         return;
     }
-    m_resampler.Push(stereo_samples.data(), frames);
+    if (mode == 0)
+    {
+        (void)m_resampler.PushTimeStretched(stereo_samples.data(), frames, ff_substeps);
+    }
+    else
+    {
+        (void)m_resampler.PushDecimated(stereo_samples.data(), frames, ff_substeps);
+    }
 }
 
 void AudioOut::SetFastForwardAudio(int mode) noexcept
