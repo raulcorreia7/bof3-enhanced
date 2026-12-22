@@ -728,6 +728,7 @@ struct GPUDeviceResources
     // 0=Opaque, 1=Mix50 (ABR 0), 2=Add (ABR 1), 3=Sub (ABR 2), 4=Add25 (ABR 3).
     std::array<platform::gfx::detail::GPUPipelineHandle, 5U> psx_layer_pipes{};
     platform::gfx::detail::GPUBufferHandle weather_vbuf;
+    platform::gfx::detail::GPUBufferHandle weather_ibuf;
     platform::gfx::detail::GPUTransferBufferHandle weather_vtx_transfer;
     platform::gfx::detail::GPUPipelineHandle weather_pipe;
     SDL_GPUTextureFormat weather_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;

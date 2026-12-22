@@ -162,6 +162,38 @@ bool UsesPixelArtAA(const UI2dDrawCmd& c)
     return c.filter == UITexFilter::PixelArtAA && c.tex_w > 0.0F && c.tex_h > 0.0F;
 }
 
+struct FragBindState
+{
+    SDL_GPUTexture* tex = nullptr;
+    SDL_GPUSampler* samp = nullptr;
+    float tex_w = 0.0F;
+    float tex_h = 0.0F;
+    bool pixel_aa = false;
+    bool has_ubo = false;
+
+    void Apply(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUTexture* next_tex,
+               SDL_GPUSampler* next_samp, const UI2dDrawCmd& draw_cmd) noexcept
+    {
+        const bool next_aa = UsesPixelArtAA(draw_cmd);
+        if (!has_ubo || draw_cmd.tex_w != tex_w || draw_cmd.tex_h != tex_h || next_aa != pixel_aa)
+        {
+            const UI2dFragUbo fubo{draw_cmd.tex_w, draw_cmd.tex_h, next_aa ? 1.0F : 0.0F, 0.0F};
+            SDL_PushGPUFragmentUniformData(cmd, 0, &fubo, sizeof(fubo));
+            tex_w = draw_cmd.tex_w;
+            tex_h = draw_cmd.tex_h;
+            pixel_aa = next_aa;
+            has_ubo = true;
+        }
+        if (next_tex != tex || next_samp != samp)
+        {
+            const SDL_GPUTextureSamplerBinding sbind{next_tex, next_samp};
+            SDL_BindGPUFragmentSamplers(pass, 0, &sbind, 1);
+            tex = next_tex;
+            samp = next_samp;
+        }
+    }
+};
+
 } // namespace
 
 struct UI2dBatcher::Impl
@@ -444,6 +476,7 @@ void UI2dBatcher::Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, flo
     const float sy = fb_h / display_h;
     const int max_w = static_cast<int>(fb_w);
     const int max_h = static_cast<int>(fb_h);
+    FragBindState frag_state{};
     for (const UI2dDrawCmd& c : cmds)
     {
         SDL_Rect scissor{};
@@ -455,11 +488,7 @@ void UI2dBatcher::Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, flo
         SDL_GPUTexture* tex = c.texture != nullptr ? c.texture : m_impl->white_tex.Get();
         SDL_GPUSampler* samp = c.filter == UITexFilter::Nearest ? m_impl->nearest_sampler.Get()
                                                                 : m_impl->sampler.Get();
-        const bool pixel_aa = UsesPixelArtAA(c);
-        const UI2dFragUbo fubo{c.tex_w, c.tex_h, pixel_aa ? 1.0F : 0.0F, 0.0F};
-        SDL_PushGPUFragmentUniformData(cmd, 0, &fubo, sizeof(fubo));
-        const SDL_GPUTextureSamplerBinding sbind{tex, samp};
-        SDL_BindGPUFragmentSamplers(pass, 0, &sbind, 1);
+        frag_state.Apply(cmd, pass, tex, samp, c);
         SDL_DrawGPUIndexedPrimitives(pass, c.elem_count, 1, c.idx_offset,
                                      static_cast<Sint32>(c.vtx_offset), 0);
     }
