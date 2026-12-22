@@ -2214,6 +2214,17 @@ extern "C"
         }
     }
 
+    void NoteDisplayReadbackIfOverlapping(const SDL_Rect& src_rect) noexcept
+    {
+        auto& gpu = ActiveGPU();
+        const SDL_Rect disp{gpu.disp_x, gpu.disp_y, gpu.disp_w, gpu.disp_h};
+        if (disp.w > 0 && disp.h > 0 && RectsIntersect(src_rect, disp))
+        {
+            constexpr unsigned kReadbackGuardFrames = 3U;
+            gpu.motion_state.host_skip_readback_guard = kReadbackGuardFrames;
+        }
+    }
+
     void Draw_ClearImage(const psx::VideoRect* rect, std::uint8_t r, std::uint8_t g, std::uint8_t b)
     {
         if (rect == nullptr || rect->w <= 0 || rect->h <= 0 ||
@@ -2225,6 +2236,13 @@ extern "C"
         const SDL_Rect area = ClampToVRAM({rect->x, rect->y, rect->w, rect->h});
         if (area.w <= 0 || area.h <= 0)
         {
+            return;
+        }
+        auto& gpu = ActiveGPU();
+        if (platform::HostPresentSkipEnabled() && gpu.motion_state.host_skip_readback_guard == 0U &&
+            IsMainDisplayScissor(area))
+        {
+            gpu.motion_state.host_skip_dirty = true;
             return;
         }
         const std::uint8_t r5 = To15BitChannel(r);
@@ -2425,6 +2443,7 @@ extern "C"
         {
             Draw_ExequeSync();
         }
+        NoteDisplayReadbackIfOverlapping({rect->x, rect->y, rect->w, rect->h});
         Draw_FlushBuffer();
         SDL_GPUCommandBuffer* cmd = AcquireCmd();
         if (cmd == nullptr)
@@ -2725,7 +2744,6 @@ extern "C"
         {
             return;
         }
-        Draw_FlushBuffer();
         const int sx = core::Clamp(static_cast<int>(rect->x), 0, kVRAMWidth - 1);
         const int sy = core::Clamp(static_cast<int>(rect->y), 0, kVRAMHeight - 1);
         const int dx = core::Clamp(static_cast<int>(x), 0, kVRAMWidth - 1);
@@ -2734,6 +2752,11 @@ extern "C"
             core::Clamp(static_cast<int>(rect->w), 0, std::min(kVRAMWidth - sx, kVRAMWidth - dx));
         const int ch =
             core::Clamp(static_cast<int>(rect->h), 0, std::min(kVRAMHeight - sy, kVRAMHeight - dy));
+        if (cw > 0 && ch > 0)
+        {
+            NoteDisplayReadbackIfOverlapping({sx, sy, cw, ch});
+        }
+        Draw_FlushBuffer();
         SDL_GPUCommandBuffer* cmd = (cw > 0 && ch > 0) ? AcquireCmd() : nullptr;
         if (cmd == nullptr)
         {
