@@ -1,8 +1,8 @@
 #pragma once
 
-#include "base/raii.h"
 #include "console/pad_bits.h"
 
+#include "base/raii.h"
 #include "platform/classic/window/host.h"
 #include "platform/classic/window/host_events.h"
 

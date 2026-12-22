@@ -1,9 +1,9 @@
 #include "app/classic/config.h"
 
-#include "base/fs.h"
-#include "base/strings.h"
 #include "console/cdrom/cd.h"
 
+#include "base/fs.h"
+#include "base/strings.h"
 #include "platform/classic/window/host.h"
 
 #include <cstddef>

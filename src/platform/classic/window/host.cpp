@@ -1,5 +1,9 @@
 #include "platform/classic/window/host.h"
 
+#include "console/backend.h"
+#include "console/gpu/video.h"
+#include "console/kernel/vsync.h"
+
 #include "base/bits.h"
 #include "base/clock.h"
 #include "base/log.h"
@@ -7,10 +11,6 @@
 #include "base/os.h"
 #include "base/raii.h"
 #include "base/trace.h"
-#include "console/backend.h"
-#include "console/gpu/video.h"
-#include "console/kernel/vsync.h"
-
 #include "platform/classic/video/video.h"
 #include "platform/classic/window/host_events.h"
 #ifdef __ANDROID__

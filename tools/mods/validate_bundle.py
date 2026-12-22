@@ -92,7 +92,9 @@ def validate_payload(archive: zipfile.ZipFile, manifest: dict, path: Path) -> No
     active_bools = {key for key in BOOL_PAYLOAD_KEYS if manifest.get(key) is True}
     active_files = {key for key in PAYLOAD_LIMITS if key in manifest}
     if not has_scripts and not active_bools and not active_files:
-        raise ValueError("expected at least one payload (scripts, textures, movie, media, theme, or profile)")
+        raise ValueError(
+            "expected at least one payload (scripts, textures, movie, media, theme, or profile)"
+        )
 
     for key in BOOL_PAYLOAD_KEYS:
         if key in manifest and manifest[key] is not True:
