@@ -16,11 +16,11 @@ its owning code, the source wins and this index should be updated.
 
 ## Modding and localization
 
-| Document                           | Purpose                                                                                           | Owner subsystem                                                  |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| [packs.md](packs.md)               | Selectable `.pk4` packs: scripts, themes, profiles, textures, XA audio, and 60fps opening movies. | `src/features/mods/`, `tools/mods/validate_bundle.py`            |
+| Document                           | Purpose                                                                                           | Owner subsystem                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| [packs.md](packs.md)               | Selectable `.pk4` packs: scripts, themes, profiles, textures, XA audio, and 60fps opening movies. | `src/features/mods/`, `tools/mods/validate_bundle.py`             |
 | [mod-api.md](mod-api.md)           | Luau scripting API, manifest settings, capabilities, data tables, hooks, and SDK modules.         | `src/features/mods/script/`, `src/api/mod/mod_api.h`, `sdk/luau/` |
-| [localization.md](localization.md) | Overlay menu languages, disc text export, catalog format, packaging, and bitmap glyphs.           | `src/features/mods/languages.cpp`, `src/game/text/`              |
+| [localization.md](localization.md) | Overlay menu languages, disc text export, catalog format, packaging, and bitmap glyphs.           | `src/features/mods/languages.cpp`, `src/game/text/`               |
 
 ## Architecture and APIs
 
