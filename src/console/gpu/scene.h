@@ -21,7 +21,8 @@ enum
 {
     SceneEnvFlagPaused = 1 << 0,
     SceneEnvFlagHasClock = 1 << 1,
-    SceneEnvFlagChrysm = 1 << 2
+    SceneEnvFlagChrysm = 1 << 2,
+    SceneEnvFlagNoEffectLight = 1 << 3
 };
 
 typedef struct
