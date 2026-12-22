@@ -47,6 +47,12 @@ class GeometryChecks(unittest.TestCase):
         measure([quad(0, 2)], {1: quad(0)}, 4, counts)
         self.assertEqual(counts["bad_midpoints"], 4)
 
+    def test_curved_preprojection_midpoint_allowed(self):
+        counts = Counter()
+        measure([quad(0, 0.7)], {1: quad(0)}, 4, counts)
+        self.assertEqual(counts["bad_midpoints"], 0)
+        self.assertEqual(counts["midpoints"], 4)
+
     def test_main_skips_without_disc(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertEqual(check_geometry.main(["./bof3-enhanced", "--case", "1x-raw"]), 77)
