@@ -1,10 +1,12 @@
 #include "engine/media/texture_decode_cache.h"
 
+#include "base/task_pool.h"
 #include "engine/lru_cache.h"
 #include "engine/media/image_decode.h"
 #include "engine/worker.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -56,33 +58,63 @@ TextureDecodeCache::ImagePtr TextureDecodeCache::DecodeOrGet(std::string_view ke
     return Insert(std::string(key), std::move(*decoded));
 }
 
-bool TextureDecodeCache::RequestAsyncDecode(std::string key, EncodedLoaderFn loader,
-                                            DiskWorker& worker, ImageDecodeLimits limits)
+std::function<void()> TextureDecodeCache::PrepareAsyncDecode(std::string key,
+                                                             EncodedLoaderFn loader,
+                                                             ImageDecodeLimits limits)
 {
     if (key.empty() || !loader || !m_cache.BeginAsync(key))
     {
-        return false;
+        return {};
     }
     std::weak_ptr<TextureDecodeCache> weak_self = weak_from_this();
     if (weak_self.expired())
     {
         m_cache.CancelAsync(key);
+        return {};
+    }
+    return
+        [weak_self = std::move(weak_self), key = std::move(key), loader = std::move(loader), limits]
+    {
+        std::optional<DecodedImage> decoded;
+        if (const auto encoded = loader(); encoded && !encoded->empty())
+        {
+            decoded = DecodeRgba(*encoded, limits);
+        }
+        if (auto self = weak_self.lock())
+        {
+            self->CompleteAsyncDecode(key, std::move(decoded));
+        }
+    };
+}
+
+bool TextureDecodeCache::RequestAsyncDecode(std::string key, EncodedLoaderFn loader,
+                                            DiskWorker& worker, ImageDecodeLimits limits)
+{
+    const std::string in_flight_key = key;
+    auto task = PrepareAsyncDecode(std::move(key), std::move(loader), limits);
+    if (!task)
+    {
         return false;
     }
+    const bool queued = worker.EnqueueTask(std::move(task));
+    if (!queued)
+    {
+        m_cache.CancelAsync(in_flight_key);
+    }
+    return queued;
+}
+
+bool TextureDecodeCache::RequestAsyncDecode(std::string key, EncodedLoaderFn loader,
+                                            core::TaskPool& pool, ImageDecodeLimits limits,
+                                            core::TaskPriority priority)
+{
     const std::string in_flight_key = key;
-    const bool queued = worker.EnqueueTask(
-        [weak_self = std::move(weak_self), key = std::move(key), loader = std::move(loader), limits]
-        {
-            std::optional<DecodedImage> decoded;
-            if (const auto encoded = loader(); encoded && !encoded->empty())
-            {
-                decoded = DecodeRgba(*encoded, limits);
-            }
-            if (auto self = weak_self.lock())
-            {
-                self->CompleteAsyncDecode(key, std::move(decoded));
-            }
-        });
+    auto task = PrepareAsyncDecode(std::move(key), std::move(loader), limits);
+    if (!task)
+    {
+        return false;
+    }
+    const bool queued = pool.Submit(std::move(task), priority);
     if (!queued)
     {
         m_cache.CancelAsync(in_flight_key);

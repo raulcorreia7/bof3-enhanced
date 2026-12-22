@@ -2,6 +2,7 @@
 
 #include "base/cpu.h"
 #include "base/math.h"
+#include "base/task_pool.h"
 #include "platform/video/video.h"
 
 #include <algorithm>
@@ -319,11 +320,22 @@ bool IsFlat3x3(std::span<const std::uint32_t> src, int w, int h, const TexWindow
     return false;
 }
 
-void UpscaleMmpx2x(std::span<const std::uint32_t> src, int w, int h, const TexWindowParams& twin,
-                   std::span<std::uint32_t> dst) noexcept
+constexpr std::size_t kParallelUpscaleMinPixels = 16384U;
+constexpr int kParallelUpscaleMinHeight = 32;
+constexpr std::size_t kParallelUpscaleRowGrain = 16U;
+
+core::TaskPool& UpscaleTaskPool() noexcept
+{
+    static core::TaskPool s_pool;
+    return s_pool;
+}
+
+void UpscaleMmpx2xRows(std::span<const std::uint32_t> src, int w, int h,
+                       const TexWindowParams& twin, std::span<std::uint32_t> dst, int y_begin,
+                       int y_end) noexcept
 {
     const std::size_t dst_stride = static_cast<std::size_t>(w) * kScale2x;
-    for (int y = 0; y < h; ++y)
+    for (int y = y_begin; y < y_end; ++y)
     {
         for (int x = 0; x < w; ++x)
         {
@@ -350,6 +362,23 @@ void UpscaleMmpx2x(std::span<const std::uint32_t> src, int w, int h, const TexWi
             WriteBlock2x(dst, dst_stride, x, y, blk);
         }
     }
+}
+
+void UpscaleMmpx2x(std::span<const std::uint32_t> src, int w, int h, const TexWindowParams& twin,
+                   std::span<std::uint32_t> dst) noexcept
+{
+    const std::size_t pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    if (pixels < kParallelUpscaleMinPixels || h < kParallelUpscaleMinHeight)
+    {
+        UpscaleMmpx2xRows(src, w, h, twin, dst, 0, h);
+        return;
+    }
+    UpscaleTaskPool().ParallelFor(
+        static_cast<std::size_t>(h), kParallelUpscaleRowGrain,
+        [src, w, h, &twin, dst](std::size_t begin, std::size_t end)
+        {
+            UpscaleMmpx2xRows(src, w, h, twin, dst, static_cast<int>(begin), static_cast<int>(end));
+        });
 }
 
 void UpscaleMmpx(std::span<const std::uint32_t> src, int w, int h, int scale,
