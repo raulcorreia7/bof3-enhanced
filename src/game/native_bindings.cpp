@@ -1,4 +1,5 @@
 #include "console/bus/arena.h"
+#include "console/gpu/precision.h"
 
 #include "base/endian.h"
 #include "base/hash.h"
@@ -6,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -47,6 +49,7 @@ extern "C"
 #include <game/item.h>
 #include <hooks/runtime.h>
 #include <libgpu.h>
+#include <libgte.h>
 #include <libsnd.h>
 #include <match/bss_aliases.h>
 #include <menu/panel.h>
@@ -415,6 +418,11 @@ extern "C"
                                (chrysm ? SceneEnvFlagChrysm : 0U));
     }
 
+    // NOLINTNEXTLINE(readability-identifier-naming)
+    int Port_HasRecentFieldCameraFrame(uint32_t frame);
+    // NOLINTNEXTLINE(readability-identifier-naming)
+    void Port_ClearFieldCameraFrame(void);
+
     static unsigned s_field_owner_count;
     static u32 s_field_owners_frame;
 
@@ -433,19 +441,22 @@ extern "C"
             UpdateWeatherAndClock(environment, 0, 0);
             return &g_GfxCurrentBuffer->ot[GFX_LAYER_BATTLE_SCENE];
         }
+        const int has_field_frame =
+            ((g_FrameCount - s_field_owners_frame) <= 1U && s_field_owner_count > 0U) ||
+            (Port_HasRecentFieldCameraFrame(g_FrameCount) != 0);
         const int world_menu_fade =
             (g_GameMode == GAME_MODE_MENU || g_GameMode == GAME_MODE_ABILITY_MENU ||
              g_GameMode == GAME_MODE_SHISU) &&
-            g_GameEntrySubstate != 1 && s_field_owners_frame + 1U == g_FrameCount &&
-            s_field_owner_count > 0;
+            g_GameEntrySubstate != 1 && has_field_frame;
+        const int battle_transition =
+            g_GameMode == GAME_MODE_BATTLE && g_GameEntrySubstate != kBattleUpdateStep;
         if (g_GameMode == GAME_MODE_FIELD || g_GameMode == GAME_MODE_MESSAGE ||
             g_GameMode == GAME_MODE_CAMERA_LOOK || g_GameMode == GAME_MODE_SHOP ||
             g_GameMode == GAME_MODE_SCENE_CAMERA || g_GameMode == GAME_MODE_AREA_LOAD ||
-            world_menu_fade)
+            world_menu_fade || battle_transition)
         {
             const PartyMember* leader = &g_Game.members[0];
             const int is_field = g_GameMode == GAME_MODE_FIELD;
-            const int is_loading = g_GameMode == GAME_MODE_AREA_LOAD;
             const int paused =
                 !is_field ||
                 ((g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) != 0) ||
@@ -454,8 +465,7 @@ extern "C"
             environment->region = FieldRegion();
             environment->frame = g_FrameCount;
             UpdateWeatherAndClock(environment, paused,
-                                  environment->region != SceneMap && !is_loading &&
-                                      !world_menu_fade);
+                                  environment->region != SceneMap && !world_menu_fade);
             if (environment->region == SceneMap)
             {
                 return &g_GfxCurrentBuffer->ot[GFX_LAYER_SCENE_BACK];
@@ -558,6 +568,8 @@ extern "C"
         const u8* end;
         u32 address;
         s16 anchor[2];
+        float sub_x;
+        float sub_y;
         u8 anchored;
         u8 buffer;
         unsigned first_part;
@@ -691,6 +703,7 @@ extern "C"
 
     void RestoreOwners(const u8* data, size_t bytes)
     {
+        Port_ClearFieldCameraFrame();
         s_panel_start = nullptr;
         s_icon_count = 0;
         s_label_key = 0;
@@ -722,6 +735,8 @@ extern "C"
                 .address = words[2],
                 .anchor = {(s16)words[kOwnerAnchorWord],
                            (s16)(words[kOwnerAnchorWord] >> kHalfWordBits)},
+                .sub_x = 0.0F,
+                .sub_y = 0.0F,
                 .anchored = words[kOwnerFlagsWord] != 0,
                 .buffer = (u8)(words[0] / kPrimPageBytes),
                 .sample = {},
@@ -736,8 +751,10 @@ extern "C"
         if (slot != 0 && slot < DECOMP_CELL_STORAGE)
         {
             const u32 tile = ((u32)cell->tile_x << BYTE_WIDTH) | cell->tile_y;
-            s_field_surfaces[slot] =
-                (((slot << kFieldSurfaceTileBits) | tile) << kFieldSurfaceRoleBits) | role;
+            if (tile != 0U)
+            {
+                s_field_surfaces[slot] = (tile << kFieldSurfaceRoleBits) | role;
+            }
         }
     }
 
@@ -779,6 +796,8 @@ extern "C"
         entry->address = address;
         entry->anchor[0] = (s16)x;
         entry->anchor[1] = (s16)y;
+        entry->sub_x = 0.0F;
+        entry->sub_y = 0.0F;
         entry->anchored = (u8)anchored;
         entry->buffer = g_GfxBufferIndex;
         entry->first_part = s_part_count;
@@ -786,11 +805,84 @@ extern "C"
         entry->sample = {};
     }
 
+    static double TransformCameraRow(const MATRIX& m, int row, double vx, double vy, double vz)
+    {
+        constexpr double kInvOne = 1.0 / static_cast<double>(ONE);
+        return static_cast<double>(m.t[row]) +
+               (((static_cast<double>(m.m[row][0]) * vx) + (static_cast<double>(m.m[row][1]) * vy) +
+                 (static_cast<double>(m.m[row][2]) * vz)) *
+                kInvOne);
+    }
+
+    static bool ProjectActorToScreen(const Actor* sprite, double& out_fx, double& out_fy)
+    {
+        MATRIX m{};
+        std::memcpy(&m, const_cast<const void*>(static_cast<const volatile void*>(&g_CameraMatrix)),
+                    sizeof(m));
+        int32_t cx = 0;
+        int32_t cy = 0;
+        ReadGeomOffset(&cx, &cy);
+        const auto focal = static_cast<double>(ReadGeomScreen());
+        if (focal <= 0.0)
+        {
+            return false;
+        }
+        constexpr auto kOrigin = static_cast<double>(AREA_CELL_ORIGIN);
+        constexpr double kXyScale = 1.0 / 512.0;
+        constexpr double kZScale = -1.0 / 131072.0;
+        constexpr double kCenter = 0.5;
+        const double vx = (static_cast<double>(sprite->pos.x.fixed) * kXyScale) - kOrigin;
+        const double vy = (static_cast<double>(sprite->pos.y.fixed) * kXyScale) - kOrigin;
+        const double vz = static_cast<double>(sprite->pos.z.fixed) * kZScale;
+        const double view_z = TransformCameraRow(m, 2, vx, vy, vz);
+        if (view_z <= focal * kCenter)
+        {
+            return false;
+        }
+        out_fx = (static_cast<double>(cx) - kCenter) +
+                 (TransformCameraRow(m, 0, vx, vy, vz) * focal / view_z);
+        out_fy = (static_cast<double>(cy) - kCenter) +
+                 (TransformCameraRow(m, 1, vx, vy, vz) * focal / view_z);
+        return true;
+    }
+
+    static void ComputeSpriteSubpixel(const Actor* sprite, float* out_x, float* out_y)
+    {
+        *out_x = 0.0F;
+        *out_y = 0.0F;
+        constexpr unsigned kOffscreenActorFlag = 8U;
+        if ((sprite->active_flags & kOffscreenActorFlag) != 0U)
+        {
+            return;
+        }
+        double fx = 0.0;
+        double fy = 0.0;
+        if (!ProjectActorToScreen(sprite, fx, fy))
+        {
+            return;
+        }
+        constexpr double kMaxResidual = 1.5;
+        constexpr double kSubpixelGrid = 16.0;
+        const auto sx = static_cast<double>(static_cast<s16>(sprite->screen_x));
+        const auto sy = static_cast<double>(sprite->screen_y);
+        if (std::isfinite(fx) && std::isfinite(fy) && std::fabs(fx - sx) < kMaxResidual &&
+            std::fabs(fy - sy) < kMaxResidual)
+        {
+            *out_x = static_cast<float>(std::round((fx - sx) * kSubpixelGrid) / kSubpixelGrid);
+            *out_y = static_cast<float>(std::round((fy - sy) * kSubpixelGrid) / kSubpixelGrid);
+        }
+    }
+
     // NOLINTNEXTLINE(readability-identifier-naming)
     void Port_BeginFieldSprite(const void* actor)
     {
         const auto* sprite = static_cast<const Actor*>(actor);
         BeginFieldOwner(actor, 1, sprite->screen_x, sprite->screen_y);
+        if (s_field_owner_open && psx::PrecisionEnabled())
+        {
+            FieldOwner* entry = &s_field_owners[s_field_owner_count];
+            ComputeSpriteSubpixel(sprite, &entry->sub_x, &entry->sub_y);
+        }
         // Only ordinary party-bank actors. Offscreen render-to-texture actors
         // and area scripts have different data layouts.
         constexpr unsigned kBankAndOffscreen = 9;
@@ -943,6 +1035,7 @@ extern "C"
     {
         if (!first)
         {
+            Port_ClearFieldCameraFrame();
             s_index_buffer = -1;
             s_field_surfaces_frame = ~g_FrameCount;
             s_field_owner_count = 0;
@@ -1123,6 +1216,25 @@ extern "C"
             return name;
         }
         return name | (uint32_t)((const u8*)packet - owner->begin);
+    }
+
+    void SpriteSubpixelOffset(const void* packet, float* out_x, float* out_y)
+    {
+        if (out_x == nullptr || out_y == nullptr)
+        {
+            return;
+        }
+        const FieldOwner* owner = FindFieldOwner(static_cast<const u8*>(packet));
+        if (owner != nullptr && owner->anchored != 0U)
+        {
+            *out_x = owner->sub_x;
+            *out_y = owner->sub_y;
+        }
+        else
+        {
+            *out_x = 0.0F;
+            *out_y = 0.0F;
+        }
     }
 
     u16 ObservedArea(void)

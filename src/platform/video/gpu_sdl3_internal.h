@@ -406,8 +406,8 @@ struct FieldMotion
     struct Anchor
     {
         std::uint64_t name = 0;
-        std::int16_t x = 0;
-        std::int16_t y = 0;
+        float x = 0.0F;
+        float y = 0.0F;
     };
 
     struct Page
@@ -510,10 +510,8 @@ struct FieldMotion
     FractionalFrame fractional;
     float pending_alpha = 0.0F;
     float rendered_alpha = -1.0F;
-    std::uint64_t smooth_vel_tick = 0;
-    float smooth_dx = 0.0F;
-    float smooth_dy = 0.0F;
-    bool has_smooth_vel = false;
+    bool fractional_present = true;
+    bool target_is_midpoint = false;
     GpuTextureHandle target;
     GpuTextureHandle dst;
     GpuTextureHandle msaa_target;
@@ -691,6 +689,8 @@ struct GpuVramTargets
 
     gpu_detail::GpuTextureHandle wide_target;
     gpu_detail::GpuTextureHandle wide_dst;
+    gpu_detail::GpuTextureHandle light_mask_dst;
+    unsigned light_mask_dst_w = 0;
     gpu_detail::GpuTextureHandle wide_msaa_target;
     gpu_detail::GpuTextureHandle wide_msaa_dst;
     SDL_Rect wide_msaa_dirty_rect{0, 0, 0, 0};
@@ -1322,7 +1322,8 @@ void FlushForHazard(bool is_textured, PsxBlendMode blend, std::uint16_t tpage, s
                     std::size_t need_indices);
 void AppendVertices(const GpuVertex* verts, std::size_t n_verts, const std::uint16_t* idx,
                     std::size_t n_idx, bool is_textured, bool is_semi, PsxBlendMode blend,
-                    const SDL_Rect& box, const SDL_Rect& wide_box, std::uint16_t item_key = 0U);
+                    const SDL_Rect& box, const SDL_Rect& wide_box, std::uint16_t item_key = 0U,
+                    bool force_passthrough = false);
 void CommitPrimitive(const std::array<GpuVertex, kQuadVertices>& vertices, std::size_t n_verts,
                      const std::uint16_t* idx, std::size_t n_idx, bool textured, bool semi,
                      std::uint16_t tpage, std::uint16_t clut, std::uint16_t item_key = 0U);

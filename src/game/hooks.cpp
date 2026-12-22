@@ -1254,8 +1254,23 @@ extern "C"
         }
     }
 
+    static std::uint32_t s_last_field_camera_frame = 0U;
+    static bool s_last_field_camera_valid = false;
+
+    int Port_HasRecentFieldCameraFrame(std::uint32_t frame) noexcept
+    {
+        return s_last_field_camera_valid && (frame - s_last_field_camera_frame) <= 1U ? 1 : 0;
+    }
+
+    void Port_ClearFieldCameraFrame(void) noexcept
+    {
+        s_last_field_camera_valid = false;
+    }
+
     void Port_OnFieldCamera(Bof3FieldCamera pose)
     {
+        s_last_field_camera_frame = pose.frame;
+        s_last_field_camera_valid = true;
         const auto tick = psx::VSyncCount();
         if (s_field_camera_host.mark_widescreen_world != nullptr)
         {

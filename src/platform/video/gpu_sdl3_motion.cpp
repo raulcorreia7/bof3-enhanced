@@ -23,21 +23,8 @@ namespace frontend::gpu_detail
 namespace
 {
 
-bool SameSurface(std::span<const GpuVertex> a, std::span<const GpuVertex> b)
+bool SameSurfaceUvAndTwin(std::span<const GpuVertex> a, std::span<const GpuVertex> b) noexcept
 {
-    if (a.size() != b.size() || a.front().a != b.front().a)
-    {
-        return false;
-    }
-    // Allow fast-run camera steps up to 15 px/frame while preserving 16 px tile disambiguation.
-    constexpr int kMaxTravel = 15;
-    constexpr int kMaxWarp = 3;
-    const int dx = a.front().x - b.front().x;
-    const int dy = a.front().y - b.front().y;
-    if (std::abs(dx) > kMaxTravel || std::abs(dy) > kMaxTravel)
-    {
-        return false;
-    }
     // A projected seam may collapse or reopen between frames. Its high UV bytes
     // are a sampling correction, not part of the original texture coordinates.
     const bool seam = ((a.front().tpage | b.front().tpage) & kTpageTileSeamBit) != 0U;
@@ -45,8 +32,7 @@ bool SameSurface(std::span<const GpuVertex> a, std::span<const GpuVertex> b)
     for (std::size_t i = 0; i < a.size(); ++i)
     {
         if ((a[i].u & uv_mask) != (b[i].u & uv_mask) || (a[i].v & uv_mask) != (b[i].v & uv_mask) ||
-            a[i].twin != b[i].twin || std::abs(a[i].x - b[i].x - dx) > kMaxWarp ||
-            std::abs(a[i].y - b[i].y - dy) > kMaxWarp)
+            a[i].twin != b[i].twin)
         {
             return false;
         }
@@ -60,6 +46,37 @@ bool AxisAligned(std::span<const GpuVertex> q)
            q[1].x == q.back().x && q[2].y == q.back().y;
 }
 
+bool SameSurface(std::span<const GpuVertex> a, std::span<const GpuVertex> b)
+{
+    if (a.size() != b.size() || a.front().a != b.front().a)
+    {
+        return false;
+    }
+    const bool flat_2d = AxisAligned(a) || AxisAligned(b);
+    // Flat 2D tiles keep tight thresholds for 16 px disambiguation; non-axis-aligned 3D
+    // perspective polygons allow AREA_CAMERA_STEP (22 px) at outer widescreen orbit radius.
+    const int max_travel = flat_2d ? 15 : 22;
+    const int max_warp = flat_2d ? 3 : 6;
+    const int dx = a.front().x - b.front().x;
+    const int dy = a.front().y - b.front().y;
+    if (std::abs(dx) > max_travel || std::abs(dy) > max_travel)
+    {
+        return false;
+    }
+    if (!SameSurfaceUvAndTwin(a, b))
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i)
+    {
+        if (std::abs(a[i].x - b[i].x - dx) > max_warp || std::abs(a[i].y - b[i].y - dy) > max_warp)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool FractionalModeActive() noexcept
 {
     return ActiveGpu().motion_state.motion_interpolation_mode >=
@@ -69,25 +86,26 @@ bool FractionalModeActive() noexcept
 constexpr float kMidpointAlpha = 0.5F;
 
 FieldMotion::MotionDelta MakeMatchedDelta(const GpuVertex& origin, const GpuVertex& current,
-                                          bool has_proj) noexcept
+                                          bool has_sub, bool has_persp) noexcept
 {
     return FieldMotion::MotionDelta{
-        .from_x = has_proj ? origin.projected.x : static_cast<float>(origin.x),
-        .from_y = has_proj ? origin.projected.y : static_cast<float>(origin.y),
-        .from_depth = has_proj ? origin.projected.depth : 0.0F,
-        .to_x = has_proj ? current.projected.x : static_cast<float>(current.x),
-        .to_y = has_proj ? current.projected.y : static_cast<float>(current.y),
-        .to_depth = has_proj ? current.projected.depth : 0.0F,
+        .from_x = has_sub ? origin.projected.x : static_cast<float>(origin.x),
+        .from_y = has_sub ? origin.projected.y : static_cast<float>(origin.y),
+        .from_depth = has_persp ? origin.projected.depth : 0.0F,
+        .to_x = has_sub ? current.projected.x : static_cast<float>(current.x),
+        .to_y = has_sub ? current.projected.y : static_cast<float>(current.y),
+        .to_depth = has_persp ? current.projected.depth : 0.0F,
         .matched = true,
     };
 }
 
 FieldMotion::MotionDelta MakeStaticDelta(const GpuVertex& source) noexcept
 {
-    const bool has_proj = source.projected.depth > 0.0F;
-    const float px = has_proj ? source.projected.x : static_cast<float>(source.x);
-    const float py = has_proj ? source.projected.y : static_cast<float>(source.y);
-    const float depth = has_proj ? source.projected.depth : 0.0F;
+    const bool has_sub = source.projected.depth != 0.0F;
+    const bool has_persp = source.projected.depth > 0.0F;
+    const float px = has_sub ? source.projected.x : static_cast<float>(source.x);
+    const float py = has_sub ? source.projected.y : static_cast<float>(source.y);
+    const float depth = has_persp ? source.projected.depth : 0.0F;
     return FieldMotion::MotionDelta{
         .from_x = px,
         .from_y = py,
@@ -112,15 +130,16 @@ bool WriteMidpointVertex(FieldMotion& motion, std::size_t index, const GpuVertex
     vertex.y = MidpointCoord(origin.y, current.y, snap);
     const auto& a = origin.projected;
     const auto& b = current.projected;
-    const bool has_proj = a.depth > 0.0F && b.depth > 0.0F;
-    vertex.projected = has_proj
-                           ? ProjectedPoint{a.x + b.x, a.y + b.y, std::midpoint(a.depth, b.depth)}
-                           : ProjectedPoint{};
+    const bool has_persp = a.depth > 0.0F && b.depth > 0.0F;
+    const bool has_sub = a.depth != 0.0F && b.depth != 0.0F;
+    vertex.projected = has_sub ? ProjectedPoint{a.x + b.x, a.y + b.y,
+                                                has_persp ? std::midpoint(a.depth, b.depth) : -1.0F}
+                               : ProjectedPoint{};
     if (record_frac && index < motion.batch_deltas.size())
     {
-        motion.batch_deltas[index] = MakeMatchedDelta(origin, current, has_proj);
+        motion.batch_deltas[index] = MakeMatchedDelta(origin, current, has_sub, has_persp);
     }
-    const bool proj_moved = has_proj && (a.x != b.x || a.y != b.y);
+    const bool proj_moved = has_sub && (a.x != b.x || a.y != b.y);
     const bool mid_moved = vertex.x != 2 * origin.x || vertex.y != 2 * origin.y;
     return proj_moved || mid_moved || origin.x != current.x || origin.y != current.y;
 }
@@ -194,31 +213,105 @@ FieldMotion::Surface* FindPreviousSurface(FieldMotion::Page& previous, std::size
     return match;
 }
 
+bool IsNamedSurfaceCandidate(const FieldMotion::Surface& surface,
+                             const FieldMotion::Surface& current,
+                             std::span<const GpuVertex> cur_pts, int& out_distance)
+{
+    constexpr int kMaxNamedTravel = 28;
+    if (surface.matched || surface.name != current.name || surface.count != current.count ||
+        surface.key != current.key)
+    {
+        return false;
+    }
+    const auto prev_pts = surface.Points();
+    if (!SameSurfaceUvAndTwin(prev_pts, cur_pts))
+    {
+        return false;
+    }
+    out_distance = SurfaceTravel(prev_pts, cur_pts);
+    return out_distance <= kMaxNamedTravel;
+}
+
 FieldMotion::Surface* FindNamedSurface(FieldMotion::Page& previous, std::size_t bucket,
                                        const FieldMotion::Surface& current)
 {
+    constexpr int kNoMatch = std::numeric_limits<int>::max();
+    constexpr int kDisambigNum = 3;
+    constexpr int kDisambigDen = 2;
+    FieldMotion::Surface* nearest_match = nullptr;
+    int nearest = kNoMatch;
+    int next = kNoMatch;
+    const auto cur_pts = current.Points();
     auto index = previous.heads[bucket];
     while (index != 0U)
     {
         auto& surface = previous.surfaces[index - 1U];
         index = surface.next;
-        if (surface.name == current.name && surface.part == current.part &&
-            surface.count == current.count && !surface.matched)
+        int distance = 0;
+        if (!IsNamedSurfaceCandidate(surface, current, cur_pts, distance))
+        {
+            continue;
+        }
+        if (surface.part == current.part)
         {
             return &surface;
         }
+        if (distance < nearest)
+        {
+            next = nearest;
+            nearest = distance;
+            nearest_match = &surface;
+        }
+        else
+        {
+            next = std::min(next, distance);
+        }
     }
-    return nullptr;
+    return (next != kNoMatch && kDisambigNum * nearest >= kDisambigDen * next) ? nullptr
+                                                                               : nearest_match;
+}
+
+void ShiftAnchoredMotionVertex(FieldMotion& motion, std::size_t idx, float raw_dx, float raw_dy,
+                               int dx, int dy, bool snap, bool record_frac)
+{
+    auto& vertex = motion.vertices[idx];
+    if (snap)
+    {
+        vertex.x = static_cast<std::int16_t>(vertex.x - dx);
+        vertex.y = static_cast<std::int16_t>(vertex.y - dy);
+    }
+    else if (vertex.projected.depth != 0.0F)
+    {
+        vertex.projected.x -= raw_dx;
+        vertex.projected.y -= raw_dy;
+    }
+    else
+    {
+        vertex.projected = {static_cast<float>(vertex.x) - raw_dx,
+                            static_cast<float>(vertex.y) - raw_dy, -1.0F};
+    }
+    if (record_frac && idx < motion.batch_deltas.size())
+    {
+        auto& delta = motion.batch_deltas[idx];
+        delta.from_x = delta.to_x - raw_dx;
+        delta.from_y = delta.to_y - raw_dy;
+        delta.from_depth = 0.0F;
+        delta.to_depth = 0.0F;
+        delta.matched = true;
+    }
 }
 
 void TrackAnchoredVertices(FieldMotion& motion, std::size_t count)
 {
+    constexpr float kAnchorMoveEps = 0.001F;
     const auto& owner = motion.owner;
+    const float cur_x = static_cast<float>(owner.anchor_x) + owner.sub_x;
+    const float cur_y = static_cast<float>(owner.anchor_y) + owner.sub_y;
     const auto named = [&owner](const FieldMotion::Anchor& anchor)
     { return anchor.name == owner.name; };
     if (std::ranges::none_of(motion.current.anchors, named))
     {
-        motion.current.anchors.push_back({owner.name, owner.anchor_x, owner.anchor_y});
+        motion.current.anchors.push_back({owner.name, cur_x, cur_y});
     }
     ++motion.tracked;
     const auto origin = std::ranges::find_if(motion.previous.anchors, named);
@@ -227,32 +320,21 @@ void TrackAnchoredVertices(FieldMotion& motion, std::size_t count)
         return;
     }
     ++motion.matched;
-    const int snap = motion.scale == 1U ? 2 : 1;
-    const int raw_dx = owner.anchor_x - origin->x;
-    const int raw_dy = owner.anchor_y - origin->y;
-    const int dx = raw_dx / snap * snap;
-    const int dy = raw_dy / snap * snap;
-    if (raw_dx == 0 && raw_dy == 0)
+    const float raw_dx = cur_x - origin->x;
+    const float raw_dy = cur_y - origin->y;
+    if (std::fabs(raw_dx) <= kAnchorMoveEps && std::fabs(raw_dy) <= kAnchorMoveEps)
     {
         return;
     }
     ++motion.moved;
     const std::size_t base = ActiveGpu().batch.vertex_count;
     const bool record_frac = motion.fractional.valid && FractionalModeActive();
+    const bool snap = motion.scale == 1U;
+    const int dx = static_cast<int>(std::lround(raw_dx)) / 2 * 2;
+    const int dy = static_cast<int>(std::lround(raw_dy)) / 2 * 2;
     for (std::size_t i = 0; i < count; ++i)
     {
-        auto& vertex = motion.vertices[base + i];
-        vertex.x = static_cast<std::int16_t>(vertex.x - dx);
-        vertex.y = static_cast<std::int16_t>(vertex.y - dy);
-        if (record_frac && base + i < motion.batch_deltas.size())
-        {
-            auto& delta = motion.batch_deltas[base + i];
-            delta.from_x = delta.to_x - static_cast<float>(raw_dx);
-            delta.from_y = delta.to_y - static_cast<float>(raw_dy);
-            delta.from_depth = 0.0F;
-            delta.to_depth = 0.0F;
-            delta.matched = true;
-        }
+        ShiftAnchoredMotionVertex(motion, base + i, raw_dx, raw_dy, dx, dy, snap, record_frac);
     }
 }
 
@@ -275,10 +357,11 @@ const GpuVertex* PreviousCorner(const FieldMotion::Page& page, std::uint64_t key
     return nullptr;
 }
 
-void TrackCorners(FieldMotion& motion, std::span<const GpuVertex> points)
+bool TrackCorners(FieldMotion& motion, std::span<const GpuVertex> points)
 {
     std::array<GpuVertex, kQuadVertices> origin{};
     auto& page = motion.current;
+    bool all_matched = true;
     for (std::size_t i = 0; i < points.size(); ++i)
     {
         const auto key = motion.sources[i];
@@ -286,12 +369,21 @@ void TrackCorners(FieldMotion& motion, std::span<const GpuVertex> points)
         page.corners.push_back({key, head, page.surfaces.size() - 1U, i});
         head = page.corners.size();
         const auto* previous = PreviousCorner(motion.previous, key);
-        origin[i] = previous ? *previous : points[i];
+        if (previous)
+        {
+            origin[i] = *previous;
+        }
+        else
+        {
+            origin[i] = points[i];
+            all_matched = false;
+        }
     }
     if (motion.rendering)
     {
         SetFieldMidpoint(motion, std::span{origin}.first(points.size()), points);
     }
+    return all_matched;
 }
 
 void TrackFieldSurface(FieldMotion& motion, std::span<const GpuVertex> points)
@@ -311,8 +403,8 @@ void TrackFieldSurface(FieldMotion& motion, std::span<const GpuVertex> points)
                              ((static_cast<std::uint32_t>(first.v) & kByteMask) << kByteShift);
     const std::uint64_t name = motion.owner.name;
     const std::uint32_t part = motion.owner_part++;
-    const auto bucket = static_cast<std::size_t>((name != 0U ? name + part : key ^ uv) %
-                                                 motion.current.heads.size());
+    const auto bucket =
+        static_cast<std::size_t>((name != 0U ? name : (key ^ uv)) % motion.current.heads.size());
     auto& head = motion.current.heads[bucket];
     auto& surface = motion.current.surfaces.emplace_back(
         FieldMotion::Surface{{}, key, head, points.size(), name, part});
@@ -321,10 +413,7 @@ void TrackFieldSurface(FieldMotion& motion, std::span<const GpuVertex> points)
     ++motion.current.remaining;
     ++motion.tracked;
     const bool shared = motion.sources.front() != 0;
-    if (shared)
-    {
-        TrackCorners(motion, points);
-    }
+    const bool all_matched = shared ? TrackCorners(motion, points) : false;
     if (!motion.rendering)
     {
         return;
@@ -333,6 +422,10 @@ void TrackFieldSurface(FieldMotion& motion, std::span<const GpuVertex> points)
                              : FindPreviousSurface(motion.previous, bucket, key, points);
     if (match == nullptr)
     {
+        if (shared && all_matched)
+        {
+            ++motion.matched;
+        }
         return;
     }
     ++motion.matched;
@@ -569,25 +662,11 @@ bool MotionTargetReady(const GpuContext& gpu) noexcept
     return motion.rendering && motion.moved != 0U && match_ok && size_ok && display_ok;
 }
 
-float ApplyFluidEasing(float raw, int mode) noexcept
-{
-    if (mode != static_cast<int>(MotionInterpolationMode::Fluid))
-    {
-        return raw;
-    }
-    constexpr float kHermiteThree = 3.0F;
-    constexpr float kHermiteTwo = 2.0F;
-    constexpr float kFluidLinearWeight = 0.65F;
-    constexpr float kFluidHermiteWeight = 0.35F;
-    // Gentle monotonic Hermite micro-smoothing across the 30Hz interval (zero overshoot).
-    const float hermite = raw * raw * (kHermiteThree - (kHermiteTwo * raw));
-    return (kFluidLinearWeight * raw) + (kFluidHermiteWeight * hermite);
-}
-
 bool ResolveFractionalAlpha(const GpuContext& gpu, int mode, std::uint64_t dt,
                             float& out_alpha) noexcept
 {
-    if (mode == static_cast<int>(MotionInterpolationMode::Standard))
+    const auto& motion = gpu.motion_state.motion;
+    if (mode == static_cast<int>(MotionInterpolationMode::Standard) || !motion.fractional_present)
     {
         out_alpha = kMidpointAlpha;
         return dt == 2U;
@@ -596,7 +675,6 @@ bool ResolveFractionalAlpha(const GpuContext& gpu, int mode, std::uint64_t dt,
     {
         return false;
     }
-    const auto& motion = gpu.motion_state.motion;
     const float va = core::Clamp(motion.pending_alpha, 0.0F, 1.0F);
     float raw = dt == 1U ? (kMidpointAlpha * va) : (kMidpointAlpha + (kMidpointAlpha * va));
     constexpr float kSkipMinAlpha = 0.02F;
@@ -605,7 +683,7 @@ bool ResolveFractionalAlpha(const GpuContext& gpu, int mode, std::uint64_t dt,
     {
         return false;
     }
-    raw = ApplyFluidEasing(std::min(raw, kMaxAlpha), mode);
+    raw = std::min(raw, kMaxAlpha);
     const bool has_frac = motion.fractional.valid &&
                           motion.fractional.tex_cache_gen == gpu.tex_cache.tex_scale_generation;
     constexpr float kMidEps = 0.05F;
@@ -617,88 +695,190 @@ bool ResolveFractionalAlpha(const GpuContext& gpu, int mode, std::uint64_t dt,
     return true;
 }
 
-bool MeanMatchedDelta(const FieldMotion::FractionalFrame& frac, float& out_dx,
-                      float& out_dy) noexcept
+struct CameraMotionField
 {
+    static constexpr float kCenterX = 160.0F;
+    static constexpr float kCenterY = 120.0F;
+
+    float tx = 0.0F;
+    float ty = 0.0F;
+    float a = 0.0F;
+    float b = 0.0F;
+
+    [[nodiscard]] float Dx(float x, float y) const noexcept
+    {
+        return tx + (a * (x - kCenterX)) - (b * (y - kCenterY));
+    }
+
+    [[nodiscard]] float Dy(float x, float y) const noexcept
+    {
+        return ty + (b * (x - kCenterX)) + (a * (y - kCenterY));
+    }
+
+    [[nodiscard]] bool NonZero() const noexcept
+    {
+        return tx != 0.0F || ty != 0.0F || a != 0.0F || b != 0.0F;
+    }
+};
+
+struct CameraFitAccum
+{
+    std::size_t n = 0U;
+    double sum_rx = 0.0;
+    double sum_ry = 0.0;
     double sum_dx = 0.0;
     double sum_dy = 0.0;
-    std::size_t moved_n = 0U;
+    double sum_rr = 0.0;
+    double sum_xdx = 0.0;
+    double sum_ydy = 0.0;
+    double sum_xdy = 0.0;
+    double sum_ydx = 0.0;
+
+    void Add(double rx, double ry, double dx, double dy) noexcept
+    {
+        ++n;
+        sum_rx += rx;
+        sum_ry += ry;
+        sum_dx += dx;
+        sum_dy += dy;
+        sum_rr += (rx * rx) + (ry * ry);
+        sum_xdx += rx * dx;
+        sum_ydy += ry * dy;
+        sum_xdy += rx * dy;
+        sum_ydx += ry * dx;
+    }
+
+    [[nodiscard]] bool Solve(CameraMotionField& out) const noexcept
+    {
+        if (n == 0U)
+        {
+            return false;
+        }
+        const auto count = static_cast<double>(n);
+        const double mean_rx = sum_rx / count;
+        const double mean_ry = sum_ry / count;
+        const double mean_dx = sum_dx / count;
+        const double mean_dy = sum_dy / count;
+        const double srr = sum_rr - (((sum_rx * sum_rx) + (sum_ry * sum_ry)) / count);
+        constexpr std::size_t kMinSimilarityCount = 8U;
+        constexpr double kMinRadialVar = 100.0;
+        double a = 0.0;
+        double b = 0.0;
+        if (n >= kMinSimilarityCount && srr >= kMinRadialVar)
+        {
+            const double dot =
+                (sum_xdx + sum_ydy) - (((sum_rx * sum_dx) + (sum_ry * sum_dy)) / count);
+            const double cross =
+                (sum_xdy - sum_ydx) - (((sum_rx * sum_dy) - (sum_ry * sum_dx)) / count);
+            a = dot / srr;
+            b = cross / srr;
+        }
+        const double tx = mean_dx - (a * mean_rx) + (b * mean_ry);
+        const double ty = mean_dy - (b * mean_rx) - (a * mean_ry);
+        constexpr double kMaxScaleRot = 0.15;
+        constexpr double kMaxTranslation = 32.0;
+        if (!std::isfinite(a) || !std::isfinite(b) || !std::isfinite(tx) || !std::isfinite(ty) ||
+            std::fabs(a) > kMaxScaleRot || std::fabs(b) > kMaxScaleRot ||
+            std::fabs(tx) > kMaxTranslation || std::fabs(ty) > kMaxTranslation)
+        {
+            return false;
+        }
+        out = CameraMotionField{.tx = static_cast<float>(tx),
+                                .ty = static_cast<float>(ty),
+                                .a = static_cast<float>(a),
+                                .b = static_cast<float>(b)};
+        return true;
+    }
+};
+
+CameraFitAccum AccumulateCameraFitPass(const FieldMotion::FractionalFrame& frac,
+                                       const CameraMotionField* filter,
+                                       float max_residual_sq) noexcept
+{
+    CameraFitAccum accum{};
     for (const auto& d : frac.deltas)
     {
-        if (d.matched && (d.from_x != d.to_x || d.from_y != d.to_y))
+        if (!d.matched || d.from_depth <= 0.0F || d.to_depth <= 0.0F)
         {
-            sum_dx += static_cast<double>(d.to_x - d.from_x);
-            sum_dy += static_cast<double>(d.to_y - d.from_y);
-            ++moved_n;
+            continue;
         }
+        const float dx = d.to_x - d.from_x;
+        const float dy = d.to_y - d.from_y;
+        if (filter != nullptr)
+        {
+            const float err_x = dx - filter->Dx(d.to_x, d.to_y);
+            const float err_y = dy - filter->Dy(d.to_x, d.to_y);
+            if ((err_x * err_x) + (err_y * err_y) > max_residual_sq)
+            {
+                continue;
+            }
+        }
+        accum.Add(static_cast<double>(d.to_x) - CameraMotionField::kCenterX,
+                  static_cast<double>(d.to_y) - CameraMotionField::kCenterY,
+                  static_cast<double>(dx), static_cast<double>(dy));
     }
-    if (moved_n == 0U)
+    return accum;
+}
+
+bool FitCameraMotionField(const FieldMotion::FractionalFrame& frac, CameraMotionField& out) noexcept
+{
+    constexpr float kMaxResidualSq = 36.0F;
+    CameraMotionField initial{};
+    if (!AccumulateCameraFitPass(frac, nullptr, kMaxResidualSq).Solve(initial))
     {
         return false;
     }
-    out_dx = static_cast<float>(sum_dx / static_cast<double>(moved_n));
-    out_dy = static_cast<float>(sum_dy / static_cast<double>(moved_n));
+    if (!AccumulateCameraFitPass(frac, &initial, kMaxResidualSq).Solve(out))
+    {
+        out = initial;
+    }
     return true;
 }
 
-void ComputeFluidCameraNudge(FieldMotion& motion, float alpha, bool enabled, float& nudge_x,
-                             float& nudge_y) noexcept
+void InterpolateSingleVertex(GpuVertex& v, const FieldMotion::MotionDelta& d, float alpha,
+                             bool snap, bool has_cam, const CameraMotionField& cam_field) noexcept
 {
-    float mean_dx = 0.0F;
-    float mean_dy = 0.0F;
-    if (!enabled || !MeanMatchedDelta(motion.fractional, mean_dx, mean_dy))
+    float from_x = d.from_x;
+    float from_y = d.from_y;
+    float from_depth = d.from_depth;
+    if (!d.matched)
     {
+        // In Fluid mode, newly entering PGXP world edge vertices backfill from the fitted
+        // 2D similarity camera velocity field so outer tiles glide smoothly during rotation.
+        if (!has_cam || d.from_depth <= 0.0F)
+        {
+            return;
+        }
+        from_x = d.to_x - cam_field.Dx(d.to_x, d.to_y);
+        from_y = d.to_y - cam_field.Dy(d.to_x, d.to_y);
+        from_depth = d.to_depth;
+    }
+    const float ix = from_x + ((d.to_x - from_x) * alpha);
+    const float iy = from_y + ((d.to_y - from_y) * alpha);
+    if (snap)
+    {
+        v.x = static_cast<std::int16_t>(std::lround(ix));
+        v.y = static_cast<std::int16_t>(std::lround(iy));
+        v.projected = {};
         return;
     }
-    if (motion.smooth_vel_tick != motion.draw_tick)
-    {
-        const bool continuous =
-            motion.has_smooth_vel && (motion.draw_tick == motion.smooth_vel_tick + 2U);
-        constexpr float kVelAlpha = 0.35F;
-        constexpr float kMaxVelJump = 6.0F;
-        const bool within_jump = std::fabs(mean_dx - motion.smooth_dx) <= kMaxVelJump &&
-                                 std::fabs(mean_dy - motion.smooth_dy) <= kMaxVelJump;
-        motion.smooth_dx = (continuous && within_jump)
-                               ? (motion.smooth_dx + (kVelAlpha * (mean_dx - motion.smooth_dx)))
-                               : mean_dx;
-        motion.smooth_dy = (continuous && within_jump)
-                               ? (motion.smooth_dy + (kVelAlpha * (mean_dy - motion.smooth_dy)))
-                               : mean_dy;
-        motion.has_smooth_vel = true;
-        motion.smooth_vel_tick = motion.draw_tick;
-    }
-    // Bell curve peaks at mid-frame and vanishes at endpoints so cuts/flips never jump.
-    constexpr float kMicroGain = 0.18F;
-    const float bell = alpha * (1.0F - alpha) * kMicroGain;
-    nudge_x = (motion.smooth_dx - mean_dx) * bell;
-    nudge_y = (motion.smooth_dy - mean_dy) * bell;
+    const float depth = (from_depth > 0.0F && d.to_depth > 0.0F)
+                            ? (from_depth + ((d.to_depth - from_depth) * alpha))
+                            : -1.0F;
+    v.projected = ProjectedPoint{ix, iy, depth};
 }
 
 void InterpolateFractionalVertices(FieldMotion::FractionalFrame& frac, float alpha, bool snap,
-                                   float nudge_x, float nudge_y)
+                                   bool backfill_world_edges)
 {
+    CameraMotionField cam_field{};
+    const bool has_cam =
+        backfill_world_edges && FitCameraMotionField(frac, cam_field) && cam_field.NonZero();
     frac.scratch_vertices = frac.vertices;
     for (std::size_t i = 0; i < frac.scratch_vertices.size(); ++i)
     {
-        const auto& d = frac.deltas[i];
-        if (!d.matched)
-        {
-            continue;
-        }
-        const float ix = d.from_x + ((d.to_x - d.from_x) * alpha) + nudge_x;
-        const float iy = d.from_y + ((d.to_y - d.from_y) * alpha) + nudge_y;
-        auto& v = frac.scratch_vertices[i];
-        if (snap)
-        {
-            v.x = static_cast<std::int16_t>(std::lround(ix));
-            v.y = static_cast<std::int16_t>(std::lround(iy));
-            v.projected = {};
-            continue;
-        }
-        const float depth = (d.from_depth > 0.0F && d.to_depth > 0.0F)
-                                ? (d.from_depth + ((d.to_depth - d.from_depth) * alpha))
-                                : 1.0F;
-        v.projected = ProjectedPoint{ix, iy, depth};
+        InterpolateSingleVertex(frac.scratch_vertices[i], frac.deltas[i], alpha, snap, has_cam,
+                                cam_field);
     }
 }
 
@@ -905,43 +1085,17 @@ bool CanPresentFieldMotion(const GpuContext& gpu, float& out_alpha) noexcept
     return ResolveFractionalAlpha(gpu, mode, tick - draw_tick, out_alpha);
 }
 
-void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd)
+bool NeedsFractionalReplay(const FieldMotion& motion, float alpha) noexcept
 {
-    auto& gpu = ActiveGpu();
-    if (!FractionalModeActive())
-    {
-        return;
-    }
-    float alpha = 0.0F;
-    if (!CanPresentFieldMotion(gpu, alpha))
-    {
-        return;
-    }
-    auto& motion = gpu.motion_state.motion;
-    // Cap effective fractional interpolation cadence around ~120 Hz (min ~8% alpha step) so
-    // unlocked 240+ Hz presentation does not micro-twitch on sub-pixel vertex updates.
-    constexpr float kAlphaEps = 0.08F;
-    if (std::fabs(alpha - motion.rendered_alpha) <= kAlphaEps)
-    {
-        return;
-    }
-    auto& frac = motion.fractional;
-    if (!frac.valid || frac.tex_cache_gen != gpu.tex_cache.tex_scale_generation ||
-        frac.vertices.size() != frac.deltas.size() || !motion.target)
-    {
-        frac.valid = false;
-        return;
-    }
-    const bool snap = motion.scale == 1U;
-    const bool fluid = gpu.motion_state.motion_interpolation_mode ==
-                       static_cast<int>(MotionInterpolationMode::Fluid);
-    float nudge_x = 0.0F;
-    float nudge_y = 0.0F;
-    ComputeFluidCameraNudge(motion, alpha, fluid && !snap, nudge_x, nudge_y);
-    InterpolateFractionalVertices(frac, alpha, snap, nudge_x, nudge_y);
-    ClearFractionalTargets(motion);
+    constexpr float kAlphaEps = 0.015F;
+    const float rendered = motion.target_is_midpoint ? kMidpointAlpha : motion.rendered_alpha;
+    return std::fabs(alpha - rendered) > kAlphaEps;
+}
+
+void ReplayFractionalBatches(SDL_GPUCommandBuffer* cmd, GpuContext& gpu, FieldMotion& motion)
+{
     const ScopedBatchState saved(gpu);
-    for (const auto& batch : frac.batches)
+    for (const auto& batch : motion.fractional.batches)
     {
         if (batch.vertex_count == 0U || batch.index_count == 0U)
         {
@@ -952,7 +1106,35 @@ void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd)
             break;
         }
     }
+}
+
+void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd)
+{
+    auto& gpu = ActiveGpu();
+    float alpha = 0.0F;
+    if (!FractionalModeActive() || !CanPresentFieldMotion(gpu, alpha))
+    {
+        return;
+    }
+    auto& motion = gpu.motion_state.motion;
+    if (!NeedsFractionalReplay(motion, alpha))
+    {
+        return;
+    }
+    auto& frac = motion.fractional;
+    if (!frac.valid || frac.tex_cache_gen != gpu.tex_cache.tex_scale_generation ||
+        frac.vertices.size() != frac.deltas.size() || !motion.target)
+    {
+        frac.valid = false;
+        return;
+    }
+    const bool fluid = gpu.motion_state.motion_interpolation_mode ==
+                       static_cast<int>(MotionInterpolationMode::Fluid);
+    InterpolateFractionalVertices(frac, alpha, motion.scale == 1U, fluid);
+    ClearFractionalTargets(motion);
+    ReplayFractionalBatches(cmd, gpu, motion);
     motion.rendered_alpha = alpha;
+    motion.target_is_midpoint = false;
 }
 
 }

@@ -248,6 +248,8 @@ void ReleasePostAndPresentTargets()
     {
         slot.Reset();
     }
+    ActiveGpu().targets.light_mask_dst.Reset();
+    ActiveGpu().targets.light_mask_dst_w = 0U;
     for (GpuComputePipelineHandle& pipe : ActiveGpu().tex_cache.upscale_compute_pipes)
     {
         pipe.Reset();
@@ -1101,8 +1103,20 @@ void ClearLightPages() noexcept
 {
     auto& gpu = ActiveGpu();
     gpu.present.light_pages = {};
+    gpu.present.light_sources = {};
+    gpu.present.environment = {};
     gpu.present.light_page_tick = {};
     gpu.present.pending_world_layer = false;
+}
+
+void ReleaseLightMaskDstIfWidthChanged(unsigned width) noexcept
+{
+    auto& targets = ActiveGpu().targets;
+    if (targets.light_mask_dst && targets.light_mask_dst_w != width)
+    {
+        targets.light_mask_dst.Reset();
+        targets.light_mask_dst_w = 0U;
+    }
 }
 
 void BeginLightPage(FieldEnvironment environment)
@@ -1113,6 +1127,7 @@ void BeginLightPage(FieldEnvironment environment)
     if (!slot.target || slot.target_w != width)
     {
         ClearLightPages();
+        ReleaseLightMaskDstIfWidthChanged(width);
     }
     PrepareLightPipeline(slot);
     constexpr int kPageHeight = kWideBaseHeight / 2;
@@ -1329,7 +1344,7 @@ void SetWidescreenExtraCols(int extra_cols)
     gpu.present.present_widescreen_extra_cols =
         core::Clamp(extra_cols, 0, psx::kMaxWidescreenExtraCols);
     int render_extra = gpu.present.keep_widescreen_overscan
-                           ? psx::kMaxWidescreenExtraCols
+                           ? psx::kMaxWidescreenRenderExtraCols
                            : gpu.present.present_widescreen_extra_cols;
     if (SoftwareRendering())
     {
@@ -1700,9 +1715,11 @@ bool MotionInterpolationEnabled() noexcept
     return ActiveGpu().motion_state.motion_interpolation_mode > 0;
 }
 
-void SetMotionInterpolationAlpha(float vblank_alpha) noexcept
+void SetMotionInterpolationAlpha(float vblank_alpha, bool fractional_present) noexcept
 {
-    ActiveGpu().motion_state.motion.pending_alpha = core::Clamp(vblank_alpha, 0.0F, 1.0F);
+    auto& motion = ActiveGpu().motion_state.motion;
+    motion.pending_alpha = core::Clamp(vblank_alpha, 0.0F, 1.0F);
+    motion.fractional_present = fractional_present;
 }
 
 double DisplayRefreshHz() noexcept
@@ -1750,8 +1767,10 @@ void QueueFieldMotion(std::uint64_t vblank, bool continuous)
 void ResetFieldMotion()
 {
     const float pending_alpha = ActiveGpu().motion_state.motion.pending_alpha;
+    const bool fractional_present = ActiveGpu().motion_state.motion.fractional_present;
     ActiveGpu().motion_state.motion = {};
     ActiveGpu().motion_state.motion.pending_alpha = pending_alpha;
+    ActiveGpu().motion_state.motion.fractional_present = fractional_present;
 }
 
 void SetFlashReduction(bool enabled)

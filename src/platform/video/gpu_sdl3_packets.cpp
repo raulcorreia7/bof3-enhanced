@@ -1,5 +1,6 @@
 #include "console/gpu/precision.h"
 #include "console/gpu/video.h"
+#include "console/psyq/precision.h"
 
 #include "base/bits.h"
 #include "base/math.h"
@@ -61,13 +62,15 @@ void DecodeVertexUv(GpuVertex& v, std::uint32_t uv, std::size_t index, std::uint
 
 int ParsePolygonVertices(const GpuPacketWord* packets, int max_len, const PolygonFlags& flags,
                          std::size_t n_verts, std::array<GpuVertex, kQuadVertices>& verts,
-                         std::uint16_t& clut, std::uint16_t& tpage)
+                         std::array<const void*, kQuadVertices>& xy_addrs, std::uint16_t& clut,
+                         std::uint16_t& tpage)
 {
     auto color_word = static_cast<std::uint32_t>(packets[0]);
     int at = 1;
     for (std::size_t i = 0; i < n_verts && at < max_len; ++i)
     {
         SetVertexColor(verts[i], color_word, flags.shade, flags.semi);
+        xy_addrs[i] = &packets[at];
         const auto xy = static_cast<std::uint32_t>(packets[at++]);
         verts[i].x = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy));
         verts[i].y = static_cast<std::int16_t>(core::SignExtend<kCoordBits>(xy >> kHalfWordShift));
@@ -297,23 +300,38 @@ bool ValidTriangleSpan(const GpuVertex& a, const GpuVertex& b, const GpuVertex& 
     return dx < kVramWidth && dy < kVramHeight;
 }
 
-void ApplyProjection(const GpuPacketWord* packets, std::span<GpuVertex> vertices)
+void ApplyProjection(const GpuPacketWord* packets,
+                     const std::array<const void*, kQuadVertices>& xy_addrs,
+                     std::span<GpuVertex> vertices)
 {
-    const auto* points = psx::FindProjection(packets);
+    std::array<PreciseVertex, kQuadVertices> fallback_points{};
+    const PreciseVertex* points = psx::FindProjection(packets);
+    if (!points &&
+        psx::FindProjectedVertices(xy_addrs.data(), vertices.size(), fallback_points.data()))
+    {
+        points = fallback_points.data();
+    }
     if (!points)
     {
         return;
     }
     constexpr float kTolerance = 1.5F;
+    constexpr float kMaxCoord = 4096.0F;
+    constexpr float kClampMin = -1024.0F;
+    constexpr float kClampMax = 1023.0F;
     for (std::size_t i = 0; i < vertices.size(); ++i)
     {
         const auto& v = vertices[i];
         const auto& point = points[i];
         const auto packed =
             static_cast<std::uint16_t>(v.x) | (static_cast<std::uint32_t>(v.y) << kHalfWordShift);
-        const bool valid = point.depth > 0 &&
-                           std::abs(point.x - static_cast<float>(v.x)) < kTolerance &&
-                           std::abs(point.y - static_cast<float>(v.y)) < kTolerance;
+        const bool finite = point.depth > 0.0F && std::isfinite(point.x) &&
+                            std::isfinite(point.y) && std::fabs(point.x) <= kMaxCoord &&
+                            std::fabs(point.y) <= kMaxCoord;
+        const float clamped_x = std::clamp(point.x, kClampMin, kClampMax);
+        const float clamped_y = std::clamp(point.y, kClampMin, kClampMax);
+        const bool valid = finite && std::fabs(clamped_x - static_cast<float>(v.x)) < kTolerance &&
+                           std::fabs(clamped_y - static_cast<float>(v.y)) < kTolerance;
         if (point.packed != packed || !valid)
         {
             return;
@@ -704,13 +722,23 @@ std::uint16_t ResolveItemIcon(const TileSpec& tile, std::uint16_t item_key)
 // its original actor coordinates, culling, packet order and collision shape.
 void ApplySpriteOffset(std::array<GpuVertex, kQuadVertices>& quad)
 {
-    const auto offset = ActiveGpu().motion_state.motion.owner.offset;
+    const auto& owner = ActiveGpu().motion_state.motion.owner;
+    const auto offset = owner.offset;
     if (offset.x != 0 || offset.y != 0)
     {
         for (auto& vertex : quad)
         {
             vertex.x = static_cast<std::int16_t>(vertex.x + offset.x);
             vertex.y = static_cast<std::int16_t>(vertex.y + offset.y);
+        }
+    }
+    if (psx::PrecisionEnabled() && owner.anchored && (owner.sub_x != 0.0F || owner.sub_y != 0.0F) &&
+        quad[0].projected.depth == 0.0F)
+    {
+        for (auto& vertex : quad)
+        {
+            vertex.projected = {static_cast<float>(vertex.x) + owner.sub_x,
+                                static_cast<float>(vertex.y) + owner.sub_y, -1.0F};
         }
     }
 }
@@ -800,9 +828,11 @@ int PushPolygon(const GpuPacketWord* packets, int max_len, std::uint8_t code)
     std::array<GpuVertex, kQuadVertices> verts{};
     std::uint16_t clut = 0;
     std::uint16_t tpage = ActiveGpu().cur_tpage;
-    const int at = ParsePolygonVertices(packets, max_len, flags, n_verts, verts, clut, tpage);
+    std::array<const void*, kQuadVertices> xy_addrs{};
+    const int at =
+        ParsePolygonVertices(packets, max_len, flags, n_verts, verts, xy_addrs, clut, tpage);
     FinalizePolygonAttributes(verts, n_verts, flags, clut, tpage);
-    ApplyProjection(packets, std::span{verts}.first(n_verts));
+    ApplyProjection(packets, xy_addrs, std::span{verts}.first(n_verts));
     if (flags.textured && flags.quad && !flags.gouraud &&
         (!flags.semi || ActiveGpu().motion_state.motion.sources.front() != 0))
     {
