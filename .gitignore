@@ -5,3 +5,4 @@ __pycache__/
 /bu10/
 deploy/.env
 deploy/.env.*
+web/sources.toml

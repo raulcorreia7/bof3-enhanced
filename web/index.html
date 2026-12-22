@@ -13,6 +13,7 @@
         <h1>BOF3 Enhanced</h1>
       </div>
       <div class="status-group">
+        <span id="sources-status" class="pill pill-muted">sources.toml: checking</span>
         <span id="saves-status" class="pill pill-muted">IDBFS: initializing</span>
         <span id="disc-status" class="pill pill-muted">No disc loaded</span>
       </div>
@@ -38,7 +39,10 @@
       <aside class="controls-panel">
         <section class="card">
           <h2>Disc image</h2>
-          <p class="hint">Supply your own PlayStation disc dump (.cue + .bin or .iso).</p>
+          <p class="hint">
+            Loaded from optional <code>./sources.toml</code> or your local disc dump (.cue + .bin
+            or .iso).
+          </p>
           <label class="button primary" for="disc-input">Select disc files</label>
           <input
             id="disc-input"
@@ -47,22 +51,41 @@
             accept=".cue,.bin,.iso"
             hidden
           />
+          <div id="progress-wrap" class="progress-wrap hidden">
+            <div class="progress-meta">
+              <span id="progress-label">Idle</span>
+              <span id="progress-pct">0%</span>
+            </div>
+            <progress id="load-progress" max="100" value="0"></progress>
+          </div>
           <ul id="disc-files" class="file-list"></ul>
         </section>
 
         <section class="card">
+          <h2>Mods and catalogs</h2>
+          <p class="hint">
+            Verified <code>[[mods]]</code> and <code>[[catalogs]]</code> entries from
+            <code>sources.toml</code> stage into <code>/mods</code> and <code>/catalogs</code>.
+          </p>
+          <ul id="mods-list" class="file-list"></ul>
+        </section>
+
+        <section class="card">
           <h2>Saves (IDBFS)</h2>
-          <p class="hint">Memory cards persist locally in IndexedDB under <code>/saves</code>.</p>
+          <p class="hint">
+            Saves persist locally in IndexedDB under <code>/saves</code> (<code>.mcr</code>,
+            <code>.mcd</code>, <code>.srm</code>, or <code>.bof3save</code>).
+          </p>
           <div class="button-row">
             <button id="sync-saves" class="button" type="button">Sync saves</button>
-            <label class="button" for="import-save">Import card</label>
+            <label class="button" for="import-save">Import save</label>
             <input
               id="import-save"
               type="file"
-              accept=".mcr,.mcd,.srm"
+              accept=".mcr,.mcd,.srm,.bof3save"
               hidden
             />
-            <button id="export-save" class="button" type="button">Export card</button>
+            <button id="export-save" class="button" type="button">Export save</button>
           </div>
         </section>
 
@@ -73,6 +96,7 @@
       </aside>
     </main>
 
+    <script src="sources.js"></script>
     <script src="shell.js"></script>
     {{{ SCRIPT }}}
   </body>
