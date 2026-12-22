@@ -77,6 +77,15 @@ struct ScriptHostCallbacks
     std::function<void()> render_clear_materials = {};
     std::function<void()> render_reload = {};
     std::function<void()> render_clear_all = {};
+    std::function<void(const modding::WeatherSpec&)> weather_set = {};
+    std::function<void()> weather_clear = {};
+    std::function<modding::WeatherSpec(std::uint16_t)> weather_get = {};
+    std::function<void(std::uint16_t, const modding::WeatherSpec&)> weather_set_area = {};
+    std::function<void(std::uint16_t)> weather_clear_area = {};
+    std::function<std::size_t(const modding::ParticleEmitSpec&)> particles_emit = {};
+    std::function<void()> particles_clear = {};
+    std::function<std::size_t()> particles_count = {};
+    std::function<void()> weather_clear_all = {};
 };
 
 class ScriptSession final : public modding::IModActions
@@ -203,6 +212,14 @@ private:
     void RenderClearMaterialProfile(std::string_view key) override;
     void RenderClearMaterialProfiles() override;
     void RenderReloadOverrides() override;
+    void WeatherSet(const modding::WeatherSpec& spec) override;
+    void WeatherClear() override;
+    [[nodiscard]] modding::WeatherSpec WeatherGet(std::uint16_t area_id) const override;
+    void WeatherSetArea(std::uint16_t area_id, const modding::WeatherSpec& spec) override;
+    void WeatherClearArea(std::uint16_t area_id) override;
+    std::size_t ParticlesEmit(const modding::ParticleEmitSpec& spec) override;
+    void ParticlesClear() override;
+    [[nodiscard]] std::size_t ParticlesCount() const override;
 
     static int DevRecordCount(void* context);
     static bool DevRecordAt(void* context, int index, runtime::DevRoomExtensionRecord& out);

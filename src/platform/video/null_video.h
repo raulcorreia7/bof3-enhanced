@@ -41,6 +41,8 @@ public:
 
     void SetSceneLayer(psx::SceneLayer /*layer*/, FieldEnvironment /*environment*/) override {}
 
+    void SetDrawBucket(psx::DrawBucket /*bucket*/) override {}
+
     void CaptureScene(std::vector<std::uint8_t>& out) override { out.clear(); }
 
     void RestoreScene(std::span<const std::uint8_t> /*data*/) override {}

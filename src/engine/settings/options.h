@@ -203,6 +203,10 @@ struct Settings
     int dither_mode = static_cast<int>(platform::DitherMode::Auto);
     bool color_24bit = false;
     bool chroma_smooth = false;
+    int hdr_mode = 0; // 0=off, 1=auto, 2=on
+    int hdr_peak_nits = 1000;
+    int hdr_paper_white_nits = 200;
+    int tonemap_mode = 0; // 0=none, 1=reinhard, 2=aces, 3=agx
     int post_aa_mode = static_cast<int>(platform::PostAaMode::None);
     int display_effect = static_cast<int>(platform::DisplayEffect::None);
     int radiance_cascades = 0;

@@ -2,7 +2,7 @@
 
 #include "console/gpu/video.h"
 
-#include "platform/video/gpu_sdl3_internal.h"
+#include "platform/video/sdl/internal.h"
 
 #include <cstdint>
 #include <optional>
@@ -122,6 +122,8 @@ struct ReplayVisitor
 
     void operator()(const SceneLayerCommand& c) const { SetSceneLayerNow(c.layer, c.environment); }
 
+    void operator()(const DrawBucketCommand& c) const { SetDrawBucketNow(c.bucket); }
+
     void operator()(const ClearCommand& c) const { Draw_ClearImage(&c.rect, c.r, c.g, c.b); }
 
     void operator()(const LoadCommand& c) const { Draw_LoadImage(&c.rect, words.data()); }
@@ -174,6 +176,7 @@ void ReplayRecordedFrames()
     }
     Draw_FlushBuffer();
     gpu.present.scene_layer = psx::SceneLayer::Inactive;
+    gpu.present.draw_bucket = psx::DrawBucket::Unknown;
     ClearLightPages();
     gpu.present.scene_fade = 1.0F;
     gpu.present.scene_fade_valid = false;

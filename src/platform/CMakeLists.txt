@@ -11,22 +11,23 @@ add_library(
     input/input_sdl.cpp
     input/pad_input.cpp
     video/gpu_frame_replay.cpp
-    video/gpu_busy.cpp
-    video/gpu_sdl3_device.cpp
-    video/gpu_sdl3_draw.cpp
-    video/gpu_sdl3_motion.cpp
-    video/gpu_sdl3_packets.cpp
-    video/gpu_sdl3_present.cpp
-    video/gpu_sdl3_texcache.cpp
-    video/gpu_sdl3_vram.cpp
+    video/sdl/busy.cpp
+    video/sdl/device.cpp
+    video/sdl/draw.cpp
+    video/sdl/motion.cpp
+    video/sdl/packets.cpp
+    video/sdl/present.cpp
+    video/sdl/texcache.cpp
+    video/sdl/vram.cpp
     video/render_overrides.cpp
     video/shader_hot_reload.cpp
+    video/weather_particles.cpp
     window/shared_library.cpp
     window/update_process.cpp
     video/software_video.cpp
-    video/touch_overlay.cpp
+    video/sdl/touch_overlay.cpp
     input/touch_pad.cpp
-    video/ui2d_sdl3.cpp
+    video/sdl/ui2d.cpp
 )
 if((BOF3_PK4 OR BOF3_RETROACHIEVEMENTS) AND BOF3_ENHANCED)
     option(BOF3_USE_LIBCURL "Use libcurl for network transports when available" ON)
@@ -65,9 +66,11 @@ target_sources(
             input/pad_input.h
             window/shared_library.h
             window/update_process.h
+            video/hdr_color.h
             video/null_video.h
             video/render_overrides.h
             video/shader_hot_reload.h
+            video/weather_particles.h
             video/touch_overlay.h
             input/touch_pad.h
             video/ui2d_sdl3.h
@@ -139,7 +142,7 @@ if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
     )
 endif()
 
-add_library(bof3_post_filters STATIC video/gpu_sdl3_filters.cpp)
+add_library(bof3_post_filters STATIC video/sdl/filters.cpp)
 target_link_libraries(
     bof3_post_filters
     PUBLIC bof3_frontend

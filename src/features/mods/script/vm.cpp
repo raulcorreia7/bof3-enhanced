@@ -2249,9 +2249,13 @@ struct Vm::Impl
         spec.radiance_gain = TableOptFloat(state, idx, "radiance_gain");
         spec.radiance_reach = TableOptFloat(state, idx, "radiance_reach");
         spec.shadow_strength = TableOptFloat(state, idx, "shadow_strength");
+        spec.shadow_softness = TableOptFloat(state, idx, "shadow_softness");
         spec.ao_strength = TableOptFloat(state, idx, "ao_strength");
         spec.rim_strength = TableOptFloat(state, idx, "rim_strength");
         spec.shaft_strength = TableOptFloat(state, idx, "shaft_strength");
+        spec.reflection_strength = TableOptFloat(state, idx, "reflection_strength");
+        spec.reflection_ripple = TableOptFloat(state, idx, "reflection_ripple");
+        spec.reflection_zone_mask = TableOptIntOpt(state, idx, "reflection_zone_mask");
         spec.fog_density = TableOptFloat(state, idx, "fog_density");
         if (const auto c = TableOptIntOpt(state, idx, "fog_color"))
         {
@@ -2460,9 +2464,13 @@ struct Vm::Impl
         PushOptNumber(state, "radiance_gain", a.radiance_gain);
         PushOptNumber(state, "radiance_reach", a.radiance_reach);
         PushOptNumber(state, "shadow_strength", a.shadow_strength);
+        PushOptNumber(state, "shadow_softness", a.shadow_softness);
         PushOptNumber(state, "ao_strength", a.ao_strength);
         PushOptNumber(state, "rim_strength", a.rim_strength);
         PushOptNumber(state, "shaft_strength", a.shaft_strength);
+        PushOptNumber(state, "reflection_strength", a.reflection_strength);
+        PushOptNumber(state, "reflection_ripple", a.reflection_ripple);
+        PushOptInt(state, "reflection_zone_mask", a.reflection_zone_mask);
         PushOptNumber(state, "fog_density", a.fog_density);
         if (a.fog_color.has_value())
         {
@@ -2860,6 +2868,187 @@ struct Vm::Impl
             self.m_actions->RenderReloadOverrides();
         }
         return 0;
+    }
+
+    static WeatherSpec ParseWeatherTable(lua_State* state, int idx)
+    {
+        WeatherSpec spec{};
+        if (lua_type(state, idx) == LUA_TSTRING)
+        {
+            spec.preset = lua_tostring(state, idx);
+            spec.enabled = spec.preset != "clear";
+            spec.intensity = spec.enabled ? 1.0F : 0.0F;
+            return spec;
+        }
+        luaL_checktype(state, idx, LUA_TTABLE);
+        lua_rawgetfield(state, idx, "preset");
+        if (lua_type(state, -1) == LUA_TSTRING)
+        {
+            spec.preset = lua_tostring(state, -1);
+        }
+        lua_pop(state, 1);
+        const auto intensity = TableOptFloat(state, idx, "intensity");
+        spec.intensity = intensity.value_or(spec.preset == "clear" ? 0.0F : 1.0F);
+        spec.wind_x = TableOptFloat(state, idx, "wind_x").value_or(0.0F);
+        spec.wind_y = TableOptFloat(state, idx, "wind_y").value_or(0.0F);
+        if (const auto c = TableOptIntOpt(state, idx, "tint_rgb"))
+        {
+            spec.tint_rgb = static_cast<std::uint32_t>(*c) & kRenderRgbMask;
+        }
+        else if (const auto c2 = TableOptIntOpt(state, idx, "tint"))
+        {
+            spec.tint_rgb = static_cast<std::uint32_t>(*c2) & kRenderRgbMask;
+        }
+        spec.light_gain = TableOptFloat(state, idx, "light_gain").value_or(1.0F);
+        spec.enabled = TableOptBool(state, idx, "enabled")
+                           .value_or(spec.preset != "clear" && spec.intensity > 0.0F);
+        return spec;
+    }
+
+    static ParticleEmitSpec ParseParticleEmitTable(lua_State* state, int idx)
+    {
+        luaL_checktype(state, idx, LUA_TTABLE);
+        ParticleEmitSpec spec{};
+        lua_rawgetfield(state, idx, "kind");
+        if (lua_type(state, -1) == LUA_TSTRING)
+        {
+            spec.kind = lua_tostring(state, -1);
+        }
+        lua_pop(state, 1);
+        lua_rawgetfield(state, idx, "layer");
+        if (lua_type(state, -1) == LUA_TSTRING)
+        {
+            spec.layer = lua_tostring(state, -1);
+        }
+        lua_pop(state, 1);
+        if (const auto count = TableOptIntOpt(state, idx, "count"))
+        {
+            spec.count = static_cast<std::size_t>(std::max(0, *count));
+        }
+        spec.origin_x = TableOptFloat(state, idx, "origin_x").value_or(0.5F);
+        spec.origin_y = TableOptFloat(state, idx, "origin_y").value_or(0.5F);
+        spec.spread_x = TableOptFloat(state, idx, "spread_x").value_or(0.12F);
+        spec.spread_y = TableOptFloat(state, idx, "spread_y").value_or(0.08F);
+        spec.speed = TableOptFloat(state, idx, "speed").value_or(0.25F);
+        spec.size = TableOptFloat(state, idx, "size").value_or(1.0F);
+        spec.life_sec = TableOptFloat(state, idx, "life_sec").value_or(1.2F);
+        spec.emissive = TableOptFloat(state, idx, "emissive").value_or(0.0F);
+        if (const auto c = TableOptIntOpt(state, idx, "color_rgb"))
+        {
+            spec.color_rgb = static_cast<std::uint32_t>(*c) & kRenderRgbMask;
+        }
+        else if (const auto c2 = TableOptIntOpt(state, idx, "color"))
+        {
+            spec.color_rgb = static_cast<std::uint32_t>(*c2) & kRenderRgbMask;
+        }
+        return spec;
+    }
+
+    static int LuaWeatherSet(lua_State* state)
+    {
+        auto& self = Self(state);
+        RequireRenderWrite(state, self, "weather.set");
+        const WeatherSpec spec = ParseWeatherTable(state, kMinArgIdx);
+        if (self.m_actions != nullptr)
+        {
+            self.m_actions->WeatherSet(spec);
+        }
+        return 0;
+    }
+
+    static int LuaWeatherClear(lua_State* state)
+    {
+        auto& self = Self(state);
+        RequireRenderWrite(state, self, "weather.clear");
+        if (self.m_actions != nullptr)
+        {
+            self.m_actions->WeatherClear();
+        }
+        return 0;
+    }
+
+    static int LuaWeatherGet(lua_State* state)
+    {
+        const auto& self = Self(state);
+        const auto area_id = lua_gettop(state) >= kMinArgIdx && !lua_isnil(state, kMinArgIdx)
+                                 ? static_cast<std::uint16_t>(std::clamp(
+                                       luaL_checkinteger(state, kMinArgIdx), 0, kRenderMaxU16))
+                                 : std::uint16_t{0U};
+        const WeatherSpec w =
+            self.m_actions != nullptr ? self.m_actions->WeatherGet(area_id) : WeatherSpec{};
+        lua_newtable(state);
+        lua_pushlstring(state, w.preset.data(), w.preset.size());
+        lua_setfield(state, -2, "preset");
+        lua_pushnumber(state, w.intensity);
+        lua_setfield(state, -2, "intensity");
+        lua_pushnumber(state, w.wind_x);
+        lua_setfield(state, -2, "wind_x");
+        lua_pushnumber(state, w.wind_y);
+        lua_setfield(state, -2, "wind_y");
+        lua_pushinteger(state, static_cast<int>(w.tint_rgb));
+        lua_setfield(state, -2, "tint_rgb");
+        lua_pushnumber(state, w.light_gain);
+        lua_setfield(state, -2, "light_gain");
+        lua_pushboolean(state, w.enabled ? 1 : 0);
+        lua_setfield(state, -2, "enabled");
+        return 1;
+    }
+
+    static int LuaWeatherSetArea(lua_State* state)
+    {
+        auto& self = Self(state);
+        RequireRenderWrite(state, self, "weather.set_area");
+        const auto area_id = static_cast<std::uint16_t>(
+            std::clamp(luaL_checkinteger(state, kMinArgIdx), 0, kRenderMaxU16));
+        const WeatherSpec spec = ParseWeatherTable(state, kSecondArgIdx);
+        if (self.m_actions != nullptr)
+        {
+            self.m_actions->WeatherSetArea(area_id, spec);
+        }
+        return 0;
+    }
+
+    static int LuaWeatherClearArea(lua_State* state)
+    {
+        auto& self = Self(state);
+        RequireRenderWrite(state, self, "weather.clear_area");
+        const auto area_id = static_cast<std::uint16_t>(
+            std::clamp(luaL_checkinteger(state, kMinArgIdx), 0, kRenderMaxU16));
+        if (self.m_actions != nullptr)
+        {
+            self.m_actions->WeatherClearArea(area_id);
+        }
+        return 0;
+    }
+
+    static int LuaParticlesEmit(lua_State* state)
+    {
+        auto& self = Self(state);
+        RequireRenderWrite(state, self, "particles.emit");
+        const ParticleEmitSpec spec = ParseParticleEmitTable(state, kMinArgIdx);
+        const std::size_t emitted =
+            self.m_actions != nullptr ? self.m_actions->ParticlesEmit(spec) : 0U;
+        lua_pushinteger(state, static_cast<int>(emitted));
+        return 1;
+    }
+
+    static int LuaParticlesClear(lua_State* state)
+    {
+        auto& self = Self(state);
+        RequireRenderWrite(state, self, "particles.clear");
+        if (self.m_actions != nullptr)
+        {
+            self.m_actions->ParticlesClear();
+        }
+        return 0;
+    }
+
+    static int LuaParticlesCount(lua_State* state)
+    {
+        const auto& self = Self(state);
+        const std::size_t count = self.m_actions != nullptr ? self.m_actions->ParticlesCount() : 0U;
+        lua_pushinteger(state, static_cast<int>(count));
+        return 1;
     }
 
     static std::string_view ViewText(lua_State* state, int idx)
@@ -3406,6 +3595,15 @@ struct Vm::Impl
         constexpr std::array kHaptics{luaL_Reg{"play", LuaHapticsPlay}, luaL_Reg{nullptr, nullptr}};
         constexpr std::array kLighting{luaL_Reg{"pulse", LuaLightingPulse},
                                        luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kWeather{luaL_Reg{"set", LuaWeatherSet},
+                                      luaL_Reg{"clear", LuaWeatherClear},
+                                      luaL_Reg{"get", LuaWeatherGet},
+                                      luaL_Reg{"set_area", LuaWeatherSetArea},
+                                      luaL_Reg{"clear_area", LuaWeatherClearArea},
+                                      luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kParticles{
+            luaL_Reg{"emit", LuaParticlesEmit}, luaL_Reg{"clear", LuaParticlesClear},
+            luaL_Reg{"count", LuaParticlesCount}, luaL_Reg{nullptr, nullptr}};
         RegisterGlobalTable(state, "data", kData.data());
         RegisterDataRawAndStage(state);
         RegisterGlobalTable(state, "party", kParty.data());
@@ -3453,6 +3651,8 @@ struct Vm::Impl
         RegisterGlobalTable(state, "events", kEvents.data());
         RegisterGlobalTable(state, "haptics", kHaptics.data());
         RegisterGlobalTable(state, "lighting", kLighting.data());
+        RegisterGlobalTable(state, "weather", kWeather.data());
+        RegisterGlobalTable(state, "particles", kParticles.data());
         if (HasCapability(kInternalsCapability))
         {
             constexpr std::array kInternals{luaL_Reg{"has", LuaInternalsHas},

@@ -30,6 +30,7 @@
 #include "features/registry.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
+#include "platform/video/weather_particles.h"
 #include "platform/window/host.h"
 #ifdef BOF3_HAS_HTTP
   #include "platform/net/http_client.h"
@@ -1161,10 +1162,20 @@ void BindVideoAudioFeatureCallbacks(Session& app)
 {
     // Keep the extra columns available before the overlay pauses native drawing.
     platform::KeepWidescreenOverscan(!app.options.vanilla && !app.options.headless);
+    platform::SetWeatherVanillaDisabled(app.options.vanilla);
     platform::SetBattleOcclusionReveal(
         app.options.vanilla
             ? platform::BattleOcclusionMode::Off
             : static_cast<platform::BattleOcclusionMode>(app.settings.battle_occlusion_reveal));
+    platform::SetHdrConfig(
+        app.options.vanilla
+            ? platform::HdrConfig{}
+            : platform::HdrConfig{
+                  .mode = static_cast<platform::HdrMode>(app.settings.hdr_mode),
+                  .tonemap = static_cast<platform::TonemapMode>(app.settings.tonemap_mode),
+                  .peak_nits = static_cast<float>(app.settings.hdr_peak_nits),
+                  .paper_white_nits = static_cast<float>(app.settings.hdr_paper_white_nits),
+              });
     app.widescreen.BindApply(+[](int aspect_mode, int extra_cols)
                              {
                                  platform::SetAspectMode(aspect_mode);

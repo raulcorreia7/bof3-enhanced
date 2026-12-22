@@ -8,6 +8,25 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Quarantined SDL3 GPU video backend files under `src/platform/video/sdl/` (enforced by
+  `arch_rules.txt`), keeping `<SDL3/SDL_gpu.h>` out of sibling video modules.
+- Exact 8-bucket PS1 ordering-table Z-layer tracking (`Backdrop` through `TopFade`) with isolated
+  `RGBA16F` affine-transmittance per-page `GameUI` (`ot[1]`) and `TopFade` (`ot[0]`) compositing
+  after world lighting and pre-scale anti-aliasing, before display CRT/LCD/FSR1 scaling, plus the
+  Dev Mode `layer [composite|world|ui|top|off]` console command. `--vanilla` remains bit-exact.
+- Zero-frame-allocation SOA weather and depth-sorted particle subsystem
+  (`src/platform/video/weather_particles.{h,cpp}`) with 11 presets, 8 particle archetypes,
+  `schema = 1` TOML parsing, Radiance Cascades spark light extraction (up to 8 lights), and Luau
+  `weather.*` / `particles.*` SDK hooks gated on `render.write` (hard-disabled under `--vanilla`).
+- True HDR swapchain output (`HDR_EXTENDED_LINEAR` scRGB and `HDR10_ST2084` Rec.2020 PQ with
+  automatic SDR fallback), `[display.color]` `hdr`, `hdr_peak_nits`, `hdr_paper_white_nits`, and
+  `tonemap` (`none`, `reinhard`, `aces`, `agx`), keeping isolated `GameUI` at paper white while
+  world lighting, weather sparks, and companion brightmaps (`_e.png`, `_brightmap.png`,
+  `_emissive.png`) bloom into HDR headroom.
+- Schema 1 `render_overrides` and shader controls for Radiance Cascades shadow-casting / contact
+  shadows (`shadow_strength`, `shadow_softness`) and water/wet-floor screen-space planar
+  reflections (`reflection_strength`, `reflection_ripple`, `reflection_zone_mask`), strictly
+  behind `GameUI` and off under `--vanilla`.
 - Audio Studio DSP quality options under `[audio.output]` (locked to hardware defaults under
   `--vanilla`): selectable SPU voice interpolation (`voice_interpolation`: `gaussian`,
   `cubic_hermite`, or 8-tap Kaiser windowed `sinc8` with precomputed lookup table), 32-bit float

@@ -99,11 +99,12 @@ int main()
 
   #include "base/cpu.h"
   #include "base/math.h"
-  #include "platform/video/gpu_sdl3_internal.h"
   #include "platform/video/mpeg1.h"
   #include "platform/video/render_overrides.h"
+  #include "platform/video/sdl/internal.h"
   #include "platform/video/tex_upscale.h"
   #include "platform/video/video.h"
+  #include "platform/video/weather_particles.h"
   #include "platform/window/host.h"
   #include <SDL3/SDL_hints.h>
 
@@ -7178,6 +7179,222 @@ void TestBattleOcclusionRevealAndOverdraw()
 
 }
 
+void WriteZLayerShotIfRequested(const char* name, const std::vector<std::uint8_t>& rgb, int w,
+                                int h)
+{
+    const char* dir = std::getenv("TEST_ZLAYER_SHOTS");
+    if (dir == nullptr || dir[0] == '\0' || w <= 0 || h <= 0 || rgb.empty())
+    {
+        return;
+    }
+    const std::string path = std::string(dir) + "/" + name + ".ppm";
+    if (std::FILE* fp = std::fopen(path.c_str(), "wb"))
+    {
+        std::fprintf(fp, "P6\n%d %d\n255\n", w, h);
+        (void)std::fwrite(rgb.data(), 1U, rgb.size(), fp);
+        std::fclose(fp);
+    }
+}
+
+psx::OrderingTableBuckets s_test_ot_buckets{};
+
+bool QueryTestOtBuckets(const void* /*root*/, psx::OrderingTableBuckets* out) noexcept
+{
+    if (out == nullptr || !s_test_ot_buckets.valid)
+    {
+        return false;
+    }
+    *out = s_test_ot_buckets;
+    return true;
+}
+
+void EmitSemiTile(OT_TYPE* ot, int x0, int y0, int x1, int y1, std::uint8_t r, std::uint8_t g,
+                  std::uint8_t b, std::uint8_t abr)
+{
+    auto* dt = AllocPrim<DR_TPAGE>();
+    setDrawTPage(dt, 0, 0, getTPage(0, static_cast<int>(abr), 0, 0));
+    auto* q = AllocPrim<POLY_F4>();
+    SetPolyF4(q);
+    SetSemiTrans(q, 1);
+    setRGB0(q, r, g, b);
+    setXY4(q, static_cast<std::int16_t>(x0), static_cast<std::int16_t>(y0),
+           static_cast<std::int16_t>(x1), static_cast<std::int16_t>(y0),
+           static_cast<std::int16_t>(x0), static_cast<std::int16_t>(y1),
+           static_cast<std::int16_t>(x1), static_cast<std::int16_t>(y1));
+    // AddPrim prepends LIFO, so add the quad before the DR_TPAGE that sets its ABR mode.
+    AddPrim(ot, q);
+    AddPrim(ot, dt);
+}
+
+void TestZLayerIsolationAndWeather()
+{
+    BeginCanvas(1U);
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, 320, 240);
+    draw.isbg = 1U;
+    PutDrawEnv(&draw);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, 320, 240);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+    DrawSync(0);
+    platform::KeepWidescreenOverscan(true);
+    platform::SetSceneLighting(1, 0);
+    platform::SetPostAaMode(static_cast<int>(platform::PostAaMode::Fxaa));
+    platform::ClearWeatherModOverrides();
+    platform::SetWeatherVanillaDisabled(false);
+    platform::SeedWeatherParticles(4242U);
+    platform::SetWeatherOverride(
+        platform::MakeDefaultWeatherConfig(platform::WeatherPreset::Rain, 1.4F));
+    platform::StepWeatherParticles(0.4F, 0U);
+    (void)platform::EmitParticles({
+        .kind = platform::ParticleKind::ChrysmSparkle,
+        .layer = platform::ParticleLayer::EffectFront,
+        .count = 36U,
+        .origin_x = 0.5F,
+        .origin_y = 0.45F,
+        .spread_x = 0.42F,
+        .spread_y = 0.35F,
+        .speed = 0.02F,
+        .size = 2.6F,
+        .life_sec = 4.0F,
+        .emissive = 1.6F,
+        .color_rgb = 0x60EEFFU,
+    });
+    (void)platform::EmitParticles({
+        .kind = platform::ParticleKind::Ember,
+        .layer = platform::ParticleLayer::Effect,
+        .count = 24U,
+        .origin_x = 0.35F,
+        .origin_y = 0.5F,
+        .spread_x = 0.35F,
+        .spread_y = 0.35F,
+        .speed = 0.03F,
+        .size = 2.4F,
+        .life_sec = 4.0F,
+        .emissive = 1.5F,
+        .color_rgb = 0xFF9030U,
+    });
+
+    const FieldEnvironment prev_env = s_field_environment;
+    s_field_environment = MakeFieldEnv(SceneDefault, 1U);
+    platform::SetRenderAtmosphereOverride({
+        .shadow_strength = 1.3F,
+        .shadow_softness = 1.6F,
+        .reflection_strength = 0.85F,
+        .reflection_ripple = 1.2F,
+        .reflection_zone_mask = 3,
+    });
+    psx::SetOrderingTableBuckets(&QueryTestOtBuckets);
+    psx::SetOrderingTableWorldEnd(
+        [](const void* root, FieldEnvironment* field) -> const void*
+        {
+            *field = s_field_environment;
+            return static_cast<const OT_TYPE*>(root) - 6;
+        });
+
+    const auto render_scene = [&](platform::LayerIsolationDebugMode mode,
+                                  const char* shot_name) -> std::vector<std::uint8_t>
+    {
+        platform::SetLayerIsolationDebugMode(mode);
+        s_prim_pool_used = 0U;
+        OT_TYPE ot[8]{};
+        ClearOTagR(ot, 8);
+
+        // Backdrop (ot[7]): dark night indigo sky.
+        EmitBattleFlatQuadToOt(&ot[7], 0, 320, 0, 240, 20, 26, 54);
+        // FieldScene (ot[6]): LIFO order -> add pillar first so mossy ground draws behind it.
+        EmitBattleFlatQuadToOt(&ot[6], 140, 180, 60, 180, 90, 74, 60);
+        EmitBattleFlatQuadToOt(&ot[6], 0, 320, 140, 240, 34, 62, 42);
+        // GameUI (ot[1]): LIFO order -> add 4 swatches first so opaque blue panel draws behind.
+        EmitSemiTile(&ot[1], 24, 184, 72, 220, 200, 100, 40, 0); // ABR 0: Mix50
+        EmitSemiTile(&ot[1], 88, 184, 136, 220, 60, 80, 40, 1); // ABR 1: Add
+        EmitSemiTile(&ot[1], 152, 184, 200, 220, 16, 32, 64, 2); // ABR 2: Sub
+        EmitSemiTile(&ot[1], 216, 184, 264, 220, 80, 80, 80, 3); // ABR 3: Add25
+        EmitBattleFlatQuadToOt(&ot[1], 16, 304, 176, 228, 28, 52, 128);
+        // TopFade (ot[0]): top-right red status indicator pill (semi-trans Add25).
+        EmitSemiTile(&ot[0], 270, 12, 308, 32, 120, 40, 20, 3);
+
+        s_test_ot_buckets.valid = true;
+        for (std::size_t i = 0; i < 8U; ++i)
+        {
+            s_test_ot_buckets.heads[i] = &ot[i];
+        }
+        DrawOTag(ot + 7);
+        int cap_w = 0;
+        int cap_h = 0;
+        unsigned char* raw = platform::AllocCapturedCompositeFrame(cap_w, cap_h);
+        CHECK(raw != nullptr);
+        CHECK(cap_w == 320);
+        CHECK(cap_h == 240);
+        std::vector<std::uint8_t> out;
+        if (raw != nullptr && cap_w > 0 && cap_h > 0)
+        {
+            out.assign(raw, raw + (static_cast<std::size_t>(cap_w) *
+                                   static_cast<std::size_t>(cap_h) * 3U));
+            WriteZLayerShotIfRequested(shot_name, out, cap_w, cap_h);
+            std::free(raw);
+        }
+        return out;
+    };
+
+    const auto world_only =
+        render_scene(platform::LayerIsolationDebugMode::WorldOnly, "zlayer_world_only");
+    const auto ui_only =
+        render_scene(platform::LayerIsolationDebugMode::GameUIOnly, "zlayer_ui_only");
+    const auto composite =
+        render_scene(platform::LayerIsolationDebugMode::Composite, "zlayer_composite_weather");
+
+    if (!world_only.empty() && !ui_only.empty() && !composite.empty())
+    {
+        const auto px_at = [](const std::vector<std::uint8_t>& f, int x, int y)
+        {
+            const auto off = GridIdx(x, y, 320) * 3U;
+            return std::array<int, 3>{f[off], f[off + 1], f[off + 2]};
+        };
+
+        // Opaque GameUI panel (40, 224) is isolated: absent in WorldOnly, crisp blue in Composite.
+        const auto world_hud = px_at(world_only, 40, 224);
+        const auto comp_hud = px_at(composite, 40, 224);
+        CHECK(world_hud[2] < comp_hud[2]);
+        CHECK(comp_hud[0] == 28 || std::abs(comp_hud[0] - 28) <= 8);
+        CHECK(comp_hud[1] == 52 || std::abs(comp_hud[1] - 52) <= 8);
+        CHECK(comp_hud[2] == 128 || std::abs(comp_hud[2] - 128) <= 8);
+
+        // Verify all 4 PS1 affine blend swatches inside GameUI (Mix50, Add, Sub, Add25).
+        const auto mix50 = px_at(composite, 48, 200);
+        const auto add = px_at(composite, 112, 200);
+        const auto sub = px_at(composite, 176, 200);
+        const auto add25 = px_at(composite, 240, 200);
+        CHECK(mix50[0] > comp_hud[0]);
+        CHECK(add[1] > comp_hud[1]);
+        CHECK(sub[2] < comp_hud[2]);
+        CHECK(add25[0] > comp_hud[0]);
+
+        // TopFade pill (288, 22) appears in Composite and is absent from GameUIOnly.
+        const auto ui_pill = px_at(ui_only, 288, 22);
+        const auto comp_pill = px_at(composite, 288, 22);
+        CHECK(comp_pill[0] > px_at(world_only, 288, 22)[0]);
+        CHECK(ui_pill[0] != comp_pill[0] || ui_pill[2] != comp_pill[2]);
+    }
+    else
+    {
+        CHECK(!world_only.empty());
+        CHECK(!ui_only.empty());
+        CHECK(!composite.empty());
+    }
+
+    psx::SetOrderingTableWorldEnd(nullptr);
+    psx::SetOrderingTableBuckets(nullptr);
+    s_field_environment = prev_env;
+    platform::SetLayerIsolationDebugMode(platform::LayerIsolationDebugMode::Composite);
+    platform::SetPostAaMode(static_cast<int>(platform::PostAaMode::None));
+    platform::SetSceneLighting(0, 0);
+    platform::ClearRenderAtmosphereOverride();
+    platform::ClearWeatherModOverrides();
+    platform::KeepWidescreenOverscan(false);
+}
+
 void TestShaderHotReloadAtomicSwap()
 {
     const std::filesystem::path dir =
@@ -7421,6 +7638,7 @@ int RunGPUConformanceTest()
     TestGPUBusyCounters();
     TestRenderOverridesAndCompanionPbr();
     TestBattleOcclusionRevealAndOverdraw();
+    TestZLayerIsolationAndWeather();
     TestRuntimeSimdParity();
     TestShaderHotReloadAtomicSwap();
     TestPresentationPipeline();
