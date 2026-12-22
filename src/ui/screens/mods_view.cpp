@@ -31,7 +31,7 @@ using namespace runtime;
 namespace
 {
 
-enum class ModCategoryFilter : std::uint8_t
+enum class StoreFilter : std::uint8_t
 {
     All = 0,
     Installed = 1,
@@ -45,7 +45,7 @@ constexpr std::array<std::string_view, 6> kCategoryFilterLabels = {
     "All", "Installed", "Updates", "Gameplay", "Visuals & UI", "Languages",
 };
 
-enum class StoreActionKind : std::uint8_t
+enum class PackAction : std::uint8_t
 {
     Install,
     Update,
@@ -53,17 +53,17 @@ enum class StoreActionKind : std::uint8_t
     Remove,
 };
 
-struct ModStoreViewModel
+struct StoreView
 {
-    CatalogSyncFSM catalog_fsm;
-    std::map<std::string, ModPackLifecycle> packs;
-    ModCategoryFilter filter = ModCategoryFilter::All;
+    CatalogState catalog;
+    std::map<std::string, PackState> packs;
+    StoreFilter filter = StoreFilter::All;
     std::uint64_t ui_revision = 0U;
 };
 
-std::map<const OverlayState*, ModStoreViewModel>& StoreViewModels()
+std::map<const OverlayState*, StoreView>& StoreViews()
 {
-    static std::map<const OverlayState*, ModStoreViewModel> s_models;
+    static std::map<const OverlayState*, StoreView> s_models;
     return s_models;
 }
 
@@ -72,86 +72,86 @@ bool IsStoreBusy(const OverlayState& ov) noexcept
     return ov.cfg.mod_store_busy && ov.cfg.mod_store_busy();
 }
 
-void BeginPendingFromItem(ModPackLifecycle& lc, const ModStoreItem& item)
+void MarkPendingAction(PackState& lc, const ModStoreItem& item)
 {
-    if (!item.install_pending || lc.State() == ModInstallState::Failed)
+    if (!item.install_pending || lc.Status() == PackStatus::Failed)
     {
         return;
     }
     if (item.update_available)
     {
-        (void)lc.BeginUpdate();
+        (void)lc.StartUpdate();
         return;
     }
-    (void)(item.installed ? lc.BeginReinstall() : lc.BeginInstall());
+    (void)(item.installed ? lc.StartReinstall() : lc.StartInstall());
 }
 
-void SyncOverlayCatalogState(const OverlayState& ov, ModStoreViewModel& vm, bool busy)
+void SyncCatalog(const OverlayState& ov, StoreView& vm, bool busy)
 {
     if (busy || !ov.mod_store_loaded)
     {
         return;
     }
-    const CatalogSyncState target =
-        ov.mod_store_status.empty() ? CatalogSyncState::Ready : CatalogSyncState::Error;
+    const CatalogStatus target =
+        ov.mod_store_status.empty() ? CatalogStatus::Ready : CatalogStatus::Error;
     const bool status_changed =
-        target == CatalogSyncState::Error && vm.catalog_fsm.Error() != ov.mod_store_status;
-    if (vm.catalog_fsm.State() != target || status_changed)
+        target == CatalogStatus::Error && vm.catalog.Error() != ov.mod_store_status;
+    if (vm.catalog.Status() != target || status_changed)
     {
-        (void)vm.catalog_fsm.TransitionTo(target, ov.mod_store_status);
+        (void)vm.catalog.Transition(target, ov.mod_store_status);
     }
 }
 
-void SyncOverlayPackStates(const OverlayState& ov, ModStoreViewModel& vm)
+void SyncPacks(const OverlayState& ov, StoreView& vm)
 {
     for (const ModStoreItem& item : ov.mod_store_items)
     {
-        ModPackLifecycle& lc = vm.packs[item.id];
+        PackState& lc = vm.packs[item.id];
         if (!lc.IsBusy())
         {
-            lc.SyncObservedInstalled(item.installed);
-            BeginPendingFromItem(lc, item);
+            lc.SyncInstalled(item.installed);
+            MarkPendingAction(lc, item);
         }
     }
 }
 
-void SyncViewModelFromOverlay(const OverlayState& ov, ModStoreViewModel& vm)
+void SyncStoreView(const OverlayState& ov, StoreView& vm)
 {
     const bool busy = IsStoreBusy(ov);
     const bool fresh_idle = !busy && !ov.mod_store_loaded && ov.mod_store_items.empty() &&
                             ov.mod_store_status.empty() &&
-                            vm.catalog_fsm.State() != CatalogSyncState::Refreshing;
+                            vm.catalog.Status() != CatalogStatus::Refreshing;
     if (fresh_idle)
     {
-        if (vm.catalog_fsm.State() != CatalogSyncState::Idle)
+        if (vm.catalog.Status() != CatalogStatus::Idle)
         {
-            (void)vm.catalog_fsm.TransitionTo(CatalogSyncState::Idle);
+            (void)vm.catalog.Transition(CatalogStatus::Idle);
         }
         vm.packs.clear();
         return;
     }
-    SyncOverlayCatalogState(ov, vm, busy);
-    SyncOverlayPackStates(ov, vm);
+    SyncCatalog(ov, vm, busy);
+    SyncPacks(ov, vm);
 }
 
-ModStoreViewModel& GetViewModel(const OverlayState& ov)
+StoreView& ViewFor(const OverlayState& ov)
 {
-    ModStoreViewModel& vm = StoreViewModels()[&ov];
-    SyncViewModelFromOverlay(ov, vm);
+    StoreView& vm = StoreViews()[&ov];
+    SyncStoreView(ov, vm);
     return vm;
 }
 
-const ModPackLifecycle& LookupPackLifecycle(const ModStoreViewModel& vm, const ModStoreItem& item)
+const PackState& PackFor(const StoreView& vm, const ModStoreItem& item)
 {
-    static const ModPackLifecycle s_default_lifecycle{};
+    static const PackState s_empty_pack{};
     if (const auto it = vm.packs.find(item.id); it != vm.packs.end())
     {
         return it->second;
     }
-    return s_default_lifecycle;
+    return s_empty_pack;
 }
 
-std::string_view FormatCategoryLabel(std::string_view raw_category)
+std::string_view CategoryName(std::string_view raw_category)
 {
     const std::string lower = core::LowerAscii(raw_category);
     if (lower == "language" || lower == "languages" || lower == "localization" ||
@@ -172,29 +172,28 @@ std::string_view FormatCategoryLabel(std::string_view raw_category)
     return "Gameplay";
 }
 
-bool MatchesCategoryFilter(const ModStoreItem& item, const ModPackLifecycle& lc,
-                           ModCategoryFilter filter)
+bool MatchesFilter(const ModStoreItem& item, const PackState& lc, StoreFilter filter)
 {
     switch (filter)
     {
-    case ModCategoryFilter::All:
+    case StoreFilter::All:
         return true;
-    case ModCategoryFilter::Installed:
-        return item.installed || lc.EffectiveInstalled();
-    case ModCategoryFilter::Updates:
+    case StoreFilter::Installed:
+        return item.installed || lc.IsInstalled();
+    case StoreFilter::Updates:
         return item.update_available && !item.incompatible;
-    case ModCategoryFilter::Gameplay:
-        return FormatCategoryLabel(item.category) == "Gameplay";
-    case ModCategoryFilter::VisualsUI:
-        return FormatCategoryLabel(item.category) == "Visuals & UI" ||
-               FormatCategoryLabel(item.category) == "Optional Media";
-    case ModCategoryFilter::Languages:
-        return FormatCategoryLabel(item.category) == "Languages";
+    case StoreFilter::Gameplay:
+        return CategoryName(item.category) == "Gameplay";
+    case StoreFilter::VisualsUI:
+        return CategoryName(item.category) == "Visuals & UI" ||
+               CategoryName(item.category) == "Optional Media";
+    case StoreFilter::Languages:
+        return CategoryName(item.category) == "Languages";
     }
     return true;
 }
 
-std::optional<std::size_t> FindInstalledModIndex(const OverlayState& ov, const ModStoreItem& item)
+std::optional<std::size_t> FindModIndex(const OverlayState& ov, const ModStoreItem& item)
 {
     if (!ov.cfg.mod_count)
     {
@@ -211,13 +210,13 @@ std::optional<std::size_t> FindInstalledModIndex(const OverlayState& ov, const M
     return std::nullopt;
 }
 
-bool IsInstalledPackEnabled(const OverlayState& ov, const ModStoreItem& item)
+bool IsModEnabled(const OverlayState& ov, const ModStoreItem& item)
 {
     if (!ov.cfg.mod_enabled)
     {
         return false;
     }
-    const auto idx = FindInstalledModIndex(ov, item);
+    const auto idx = FindModIndex(ov, item);
     return idx.has_value() && ov.cfg.mod_enabled(*idx);
 }
 
@@ -257,19 +256,17 @@ void MarkStoreInstallPending(OverlayState& ov, std::string_view id, bool pending
 
 void RefreshModStoreCatalog(OverlayState& ov)
 {
-    ModStoreViewModel& vm = GetViewModel(ov);
+    StoreView& vm = ViewFor(ov);
     if (ov.cfg.mod_store_refresh_async)
     {
-        if (IsStoreBusy(ov) || vm.catalog_fsm.Busy())
+        if (IsStoreBusy(ov) || vm.catalog.IsBusy())
         {
             PushToast(ov, "Mod store is busy; wait for the current job", ActiveTheme(ov).accent);
             return;
         }
-        if (!vm.catalog_fsm.TransitionTo(CatalogSyncState::Refreshing) ||
-            !ov.cfg.mod_store_refresh_async())
+        if (!vm.catalog.Transition(CatalogStatus::Refreshing) || !ov.cfg.mod_store_refresh_async())
         {
-            (void)vm.catalog_fsm.TransitionTo(CatalogSyncState::Error,
-                                              "Could not start catalog refresh");
+            (void)vm.catalog.Transition(CatalogStatus::Error, "Could not start catalog refresh");
             ++vm.ui_revision;
             PushToast(ov, "Could not start catalog refresh", ActiveTheme(ov).danger);
             return;
@@ -283,55 +280,53 @@ void RefreshModStoreCatalog(OverlayState& ov)
     {
         return;
     }
-    (void)vm.catalog_fsm.TransitionTo(CatalogSyncState::Refreshing);
+    (void)vm.catalog.Transition(CatalogStatus::Refreshing);
     ov.mod_store_items.clear();
     ov.mod_store_status = ov.cfg.mod_store_refresh(ov.mod_store_items);
     ov.mod_store_loaded = true;
     if (!ov.mod_store_status.empty())
     {
-        (void)vm.catalog_fsm.TransitionTo(CatalogSyncState::Error, ov.mod_store_status);
+        (void)vm.catalog.Transition(CatalogStatus::Error, ov.mod_store_status);
         ++vm.ui_revision;
         PushToast(ov, ov.mod_store_status, ActiveTheme(ov).danger);
         return;
     }
-    (void)vm.catalog_fsm.TransitionTo(CatalogSyncState::Ready);
+    (void)vm.catalog.Transition(CatalogStatus::Ready);
     for (const ModStoreItem& item : ov.mod_store_items)
     {
-        vm.packs[item.id].SyncObservedInstalled(item.installed);
+        vm.packs[item.id].SyncInstalled(item.installed);
     }
     ++vm.ui_revision;
     PushToast(ov, std::format("Loaded {} pack(s)", ov.mod_store_items.size()),
               ActiveTheme(ov).accent);
 }
 
-bool BeginPackAction(ModPackLifecycle& lc, StoreActionKind kind)
+bool BeginPackAction(PackState& lc, PackAction kind)
 {
     switch (kind)
     {
-    case StoreActionKind::Install:
-        return lc.BeginInstall();
-    case StoreActionKind::Update:
-        return lc.BeginUpdate();
-    case StoreActionKind::Reinstall:
-        return lc.BeginReinstall();
-    case StoreActionKind::Remove:
-        return lc.BeginRemove();
+    case PackAction::Install:
+        return lc.StartInstall();
+    case PackAction::Update:
+        return lc.StartUpdate();
+    case PackAction::Reinstall:
+        return lc.StartReinstall();
+    case PackAction::Remove:
+        return lc.StartRemove();
     }
     return false;
 }
 
-StoreActionKind ResolvePrimaryActionKind(const ModStoreItem& item, const ModPackLifecycle& lc)
+PackAction PrimaryAction(const ModStoreItem& item, const PackState& lc)
 {
     if (item.update_available)
     {
-        return StoreActionKind::Update;
+        return PackAction::Update;
     }
-    return (item.installed || lc.EffectiveInstalled()) ? StoreActionKind::Reinstall
-                                                       : StoreActionKind::Install;
+    return (item.installed || lc.IsInstalled()) ? PackAction::Reinstall : PackAction::Install;
 }
 
-std::string FormatSyncActionToast(std::string_view id, bool is_remove, bool ok,
-                                  std::string_view msg)
+std::string ActionMessage(std::string_view id, bool is_remove, bool ok, std::string_view msg)
 {
     if (!msg.empty())
     {
@@ -344,8 +339,8 @@ std::string FormatSyncActionToast(std::string_view id, bool is_remove, bool ok,
     return std::format("{} {}", is_remove ? "Removed" : "Installed", id);
 }
 
-void ApplyAsyncStoreAction(OverlayState& ov, ModStoreViewModel& vm, ModPackLifecycle& lc,
-                           const std::string& id, StoreActionKind kind)
+void StartPackAction(OverlayState& ov, StoreView& vm, PackState& lc, const std::string& id,
+                     PackAction kind)
 {
     if (!BeginPackAction(lc, kind))
     {
@@ -355,22 +350,22 @@ void ApplyAsyncStoreAction(OverlayState& ov, ModStoreViewModel& vm, ModPackLifec
     }
     if (!ov.cfg.mod_store_install_async(id))
     {
-        (void)lc.CompleteFailure(std::format("{} is not available in the loaded catalog", id));
-        (void)lc.RestorePriorState();
+        (void)lc.Fail(std::format("{} is not available in the loaded catalog", id));
+        (void)lc.Revert();
         ++vm.ui_revision;
         PushToast(ov, std::format("{} is not in the loaded catalog", id), ActiveTheme(ov).danger);
         return;
     }
     MarkStoreInstallPending(ov, id, true);
     ++vm.ui_revision;
-    PushToast(ov, std::format("{} {} in background...", ModInstallStateName(lc.State()), id),
+    PushToast(ov, std::format("{} {} in background...", ToString(lc.Status()), id),
               ActiveTheme(ov).accent);
 }
 
-void ApplySyncStoreAction(OverlayState& ov, ModStoreViewModel& vm, ModPackLifecycle& lc,
-                          const std::string& id, StoreActionKind kind)
+void RunPackAction(OverlayState& ov, StoreView& vm, PackState& lc, const std::string& id,
+                   PackAction kind)
 {
-    const bool is_remove = kind == StoreActionKind::Remove;
+    const bool is_remove = kind == PackAction::Remove;
     const auto& action = is_remove ? ov.cfg.mod_store_remove : ov.cfg.mod_store_install;
     if (!action)
     {
@@ -385,44 +380,43 @@ void ApplySyncStoreAction(OverlayState& ov, ModStoreViewModel& vm, ModPackLifecy
     const auto [ok, msg] = action(id);
     if (ok)
     {
-        (void)lc.CompleteSuccess();
+        (void)lc.Finish();
         MarkStoreItemState(ov, id, !is_remove);
     }
     else
     {
-        (void)lc.CompleteFailure(msg);
+        (void)lc.Fail(msg);
         MarkStoreInstallPending(ov, id, false);
     }
     ++vm.ui_revision;
-    PushToast(ov, FormatSyncActionToast(id, is_remove, ok, msg),
+    PushToast(ov, ActionMessage(id, is_remove, ok, msg),
               ok ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
 }
 
-void ApplyStoreAction(OverlayState& ov, const std::string& id, StoreActionKind kind)
+void RunAction(OverlayState& ov, const std::string& id, PackAction kind)
 {
-    ModStoreViewModel& vm = GetViewModel(ov);
-    ModPackLifecycle& lc = vm.packs[id];
+    StoreView& vm = ViewFor(ov);
+    PackState& lc = vm.packs[id];
     if (lc.IsBusy())
     {
-        PushToast(ov, std::format("{} is already busy ({})", id, ModInstallStateName(lc.State())),
+        PushToast(ov, std::format("{} is already busy ({})", id, ToString(lc.Status())),
                   ActiveTheme(ov).accent);
         return;
     }
-    if (kind != StoreActionKind::Remove && ov.cfg.mod_store_install_async)
+    if (kind != PackAction::Remove && ov.cfg.mod_store_install_async)
     {
-        ApplyAsyncStoreAction(ov, vm, lc, id, kind);
+        StartPackAction(ov, vm, lc, id, kind);
         return;
     }
-    ApplySyncStoreAction(ov, vm, lc, id, kind);
+    RunPackAction(ov, vm, lc, id, kind);
 }
 
-std::vector<std::string> UpdatableStoreIds(const OverlayState& ov, const ModStoreViewModel& vm)
+std::vector<std::string> UpdatableStoreIds(const OverlayState& ov, const StoreView& vm)
 {
     std::vector<std::string> ids;
     for (const ModStoreItem& entry : ov.mod_store_items)
     {
-        if (entry.update_available && !entry.incompatible &&
-            !LookupPackLifecycle(vm, entry).IsBusy())
+        if (entry.update_available && !entry.incompatible && !PackFor(vm, entry).IsBusy())
         {
             ids.push_back(entry.id);
         }
@@ -430,13 +424,13 @@ std::vector<std::string> UpdatableStoreIds(const OverlayState& ov, const ModStor
     return ids;
 }
 
-void QueueStoreUpdates(OverlayState& ov, ModStoreViewModel& vm, const std::vector<std::string>& ids)
+void QueueStoreUpdates(OverlayState& ov, StoreView& vm, const std::vector<std::string>& ids)
 {
     std::size_t queued = 0U;
     for (const std::string& id : ids)
     {
-        ModPackLifecycle& lc = vm.packs[id];
-        if (!lc.BeginUpdate())
+        PackState& lc = vm.packs[id];
+        if (!lc.StartUpdate())
         {
             continue;
         }
@@ -447,8 +441,8 @@ void QueueStoreUpdates(OverlayState& ov, ModStoreViewModel& vm, const std::vecto
         }
         else
         {
-            (void)lc.CompleteFailure(std::format("Failed to queue update for {}", id));
-            (void)lc.RestorePriorState();
+            (void)lc.Fail(std::format("Failed to queue update for {}", id));
+            (void)lc.Revert();
         }
     }
     ++vm.ui_revision;
@@ -456,28 +450,27 @@ void QueueStoreUpdates(OverlayState& ov, ModStoreViewModel& vm, const std::vecto
     PushToast(ov, summary, queued == ids.size() ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
 }
 
-void InstallStoreUpdatesSync(OverlayState& ov, ModStoreViewModel& vm,
-                             const std::vector<std::string>& ids)
+void InstallStoreUpdatesSync(OverlayState& ov, StoreView& vm, const std::vector<std::string>& ids)
 {
     std::size_t updated = 0U;
     std::size_t failed = 0U;
     for (const std::string& id : ids)
     {
-        ModPackLifecycle& lc = vm.packs[id];
-        if (!lc.BeginUpdate())
+        PackState& lc = vm.packs[id];
+        if (!lc.StartUpdate())
         {
             continue;
         }
         const auto [ok, msg] = ov.cfg.mod_store_install(id);
         if (ok)
         {
-            (void)lc.CompleteSuccess();
+            (void)lc.Finish();
             ++updated;
             MarkStoreItemState(ov, id, true);
         }
         else
         {
-            (void)lc.CompleteFailure(msg);
+            (void)lc.Fail(msg);
             ++failed;
         }
     }
@@ -490,7 +483,7 @@ void InstallStoreUpdatesSync(OverlayState& ov, ModStoreViewModel& vm,
 
 void UpdateAllStoreItems(OverlayState& ov)
 {
-    ModStoreViewModel& vm = GetViewModel(ov);
+    StoreView& vm = ViewFor(ov);
     const std::vector<std::string> ids = UpdatableStoreIds(ov, vm);
     if (ids.empty())
     {
@@ -523,11 +516,11 @@ std::string FormatStoreBytes(std::uint64_t bytes)
     return std::format("{} B", bytes);
 }
 
-std::string FormatStoreHelp(const ModStoreItem& item, const ModPackLifecycle& lc)
+std::string FormatStoreHelp(const ModStoreItem& item, const PackState& lc)
 {
-    if (lc.State() == ModInstallState::Failed && !lc.LastError().empty())
+    if (lc.Status() == PackStatus::Failed && !lc.Error().empty())
     {
-        return std::format("Last error: {}. Select to retry.", lc.LastError());
+        return std::format("Last error: {}. Select to retry.", lc.Error());
     }
     std::string help =
         item.description.empty() ? std::string("Verified official PK4 pack.") : item.description;
@@ -557,25 +550,23 @@ std::string FormatStoreHelp(const ModStoreItem& item, const ModPackLifecycle& lc
     return help;
 }
 
-std::pair<::ui::Tone, std::string> ResolveLiveStatusBadge(const OverlayState& ov,
-                                                          const ModStoreItem& item,
-                                                          const ModPackLifecycle& lc,
-                                                          ::ui::ViewState view_state)
+std::pair<::ui::Tone, std::string> PackBadge(const OverlayState& ov, const ModStoreItem& item,
+                                             const PackState& lc, ::ui::ViewState view_state)
 {
-    switch (lc.State())
+    switch (lc.Status())
     {
-    case ModInstallState::Failed:
+    case PackStatus::Failed:
         return {::ui::Tone::Error, "Error"};
-    case ModInstallState::Installing:
+    case PackStatus::Installing:
         return {::ui::Tone::Info, "Installing..."};
-    case ModInstallState::Updating:
+    case PackStatus::Updating:
         return {::ui::Tone::Info, "Updating..."};
-    case ModInstallState::Reinstalling:
+    case PackStatus::Reinstalling:
         return {::ui::Tone::Info, "Reinstalling..."};
-    case ModInstallState::Removing:
+    case PackStatus::Removing:
         return {::ui::Tone::Warning, "Removing..."};
-    case ModInstallState::Installed:
-    case ModInstallState::NotInstalled:
+    case PackStatus::Installed:
+    case PackStatus::NotInstalled:
         break;
     }
     if (item.incompatible)
@@ -586,9 +577,9 @@ std::pair<::ui::Tone, std::string> ResolveLiveStatusBadge(const OverlayState& ov
     {
         return {::ui::Tone::Warning, "Update"};
     }
-    if (item.installed || lc.EffectiveInstalled())
+    if (item.installed || lc.IsInstalled())
     {
-        if (IsInstalledPackEnabled(ov, item))
+        if (IsModEnabled(ov, item))
         {
             return {::ui::Tone::Success, item.badge == "Default On" ? std::string("Default On")
                                                                     : std::string("Enabled")};
@@ -606,13 +597,13 @@ std::pair<::ui::Tone, std::string> ResolveLiveStatusBadge(const OverlayState& ov
     return {::ui::Tone::Accent, std::string(::ui::ViewStateName(view_state))};
 }
 
-std::string StoreActionVerb(const ModStoreItem& item, const ModPackLifecycle& lc)
+std::string ActionLabel(const ModStoreItem& item, const PackState& lc)
 {
     if (lc.IsBusy())
     {
-        return std::string(ModInstallStateName(lc.State()));
+        return std::string(ToString(lc.Status()));
     }
-    if (lc.State() == ModInstallState::Failed)
+    if (lc.Status() == PackStatus::Failed)
     {
         return "Retry";
     }
@@ -620,11 +611,10 @@ std::string StoreActionVerb(const ModStoreItem& item, const ModPackLifecycle& lc
     {
         return "Update";
     }
-    return (item.installed || lc.EffectiveInstalled()) ? "Reinstall" : "Install";
+    return (item.installed || lc.IsInstalled()) ? "Reinstall" : "Install";
 }
 
-void ToggleMatchedInstalledMod(OverlayState& ov, ModStoreViewModel& vm, std::size_t mod_index,
-                               const std::string& name)
+void ToggleMod(OverlayState& ov, StoreView& vm, std::size_t mod_index, const std::string& name)
 {
     if (!ov.cfg.toggle_mod)
     {
@@ -655,14 +645,14 @@ std::string EnabledBadgeLabel(const ModStoreItem& item, bool enabled)
     return item.badge == "Default On" ? std::string("Default On") : std::string("Enabled");
 }
 
-void AppendModToggleRow(OverlayState& ov, ModStoreViewModel& vm, ui::PageBuilder& builder,
-                        const ModStoreItem& item, std::size_t mod_idx, std::string_view id_prefix)
+void AddToggleRow(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
+                  const ModStoreItem& item, std::size_t mod_idx, std::string_view id_prefix)
 {
     const bool enabled = ov.cfg.mod_enabled && ov.cfg.mod_enabled(mod_idx);
     const std::string name = item.name;
     ui::Row toggle = ui::Action(
         std::format("  {} {}", enabled ? "Disable" : "Enable", name),
-        [&ov, &vm, mod_idx, name] { ToggleMatchedInstalledMod(ov, vm, mod_idx, name); },
+        [&ov, &vm, mod_idx, name] { ToggleMod(ov, vm, mod_idx, name); },
         [enabled] { return std::string(enabled ? "Enabled" : "Disabled"); }, {},
         enabled ? "Turn this installed pack off." : "Turn this installed pack on.",
         EnabledBadgeLabel(item, enabled));
@@ -670,8 +660,8 @@ void AppendModToggleRow(OverlayState& ov, ModStoreViewModel& vm, ui::PageBuilder
     builder.Add(std::move(toggle));
 }
 
-void AppendModConfigureLink(const OverlayState& ov, ui::PageBuilder& builder,
-                            const ModStoreItem& item, std::size_t mod_idx)
+void AddSettingsLink(const OverlayState& ov, ui::PageBuilder& builder, const ModStoreItem& item,
+                     std::size_t mod_idx)
 {
     if (!ov.cfg.mod_info)
     {
@@ -687,8 +677,8 @@ void AppendModConfigureLink(const OverlayState& ov, ui::PageBuilder& builder,
         [] { return std::string("Settings"); }, "Open this mod's settings and options.");
 }
 
-void AppendUninstallRow(OverlayState& ov, ui::PageBuilder& builder, const ModStoreItem& item,
-                        const ModPackLifecycle& lc, std::string_view id_prefix)
+void AddUninstallRow(OverlayState& ov, ui::PageBuilder& builder, const ModStoreItem& item,
+                     const PackState& lc, std::string_view id_prefix)
 {
     if (!ov.cfg.mod_store_remove || lc.IsBusy())
     {
@@ -697,34 +687,33 @@ void AppendUninstallRow(OverlayState& ov, ui::PageBuilder& builder, const ModSto
     const std::string id = item.id;
     ui::Row remove = ui::Action(
         std::format("  Uninstall {}", item.name),
-        [&ov, id] { ApplyStoreAction(ov, id, StoreActionKind::Remove); }, {},
+        [&ov, id] { RunAction(ov, id, PackAction::Remove); }, {},
         std::format("Uninstall {}.pk4 from the mods folder?", id),
         "Delete the downloaded .pk4 file from the mods folder.");
     remove.id = std::format("{}.remove:{}", id_prefix, id);
     builder.Add(std::move(remove));
 }
 
-void AppendInstalledPackExtras(OverlayState& ov, ModStoreViewModel& vm, ui::PageBuilder& builder,
-                               const ModStoreItem& item, const ModPackLifecycle& lc,
-                               std::string_view id_prefix)
+void AddInstalledActions(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
+                         const ModStoreItem& item, const PackState& lc, std::string_view id_prefix)
 {
-    if (const auto mod_idx = FindInstalledModIndex(ov, item))
+    if (const auto mod_idx = FindModIndex(ov, item))
     {
-        AppendModToggleRow(ov, vm, builder, item, *mod_idx, id_prefix);
-        AppendModConfigureLink(ov, builder, item, *mod_idx);
+        AddToggleRow(ov, vm, builder, item, *mod_idx, id_prefix);
+        AddSettingsLink(ov, builder, item, *mod_idx);
     }
-    AppendUninstallRow(ov, builder, item, lc, id_prefix);
+    AddUninstallRow(ov, builder, item, lc, id_prefix);
 }
 
-void AppendPackControls(OverlayState& ov, ModStoreViewModel& vm, ui::PageBuilder& builder,
-                        const ModStoreItem& item, std::string_view id_prefix,
-                        bool include_installed_extras)
+void AddPackRows(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
+                 const ModStoreItem& item, std::string_view id_prefix,
+                 bool include_installed_extras)
 {
-    const ModPackLifecycle& lc = LookupPackLifecycle(vm, item);
+    const PackState& lc = PackFor(vm, item);
     const std::string id = item.id;
     const std::string name = item.name;
     const std::string help = FormatStoreHelp(item, lc);
-    const auto [tone, badge_label] = ResolveLiveStatusBadge(ov, item, lc, ResolveModStoreState(ov));
+    const auto [tone, badge_label] = PackBadge(ov, item, lc, ResolveModStoreState(ov));
     (void)tone;
     if (item.incompatible)
     {
@@ -738,8 +727,8 @@ void AppendPackControls(OverlayState& ov, ModStoreViewModel& vm, ui::PageBuilder
         builder.Add(std::move(row));
         return;
     }
-    const std::string verb = StoreActionVerb(item, lc);
-    const StoreActionKind kind = ResolvePrimaryActionKind(item, lc);
+    const std::string verb = ActionLabel(item, lc);
+    const PackAction kind = PrimaryAction(item, lc);
     std::string confirm;
     if (!lc.IsBusy())
     {
@@ -756,22 +745,22 @@ void AppendPackControls(OverlayState& ov, ModStoreViewModel& vm, ui::PageBuilder
                           ActiveTheme(ov).accent);
                 return;
             }
-            ApplyStoreAction(ov, id, kind);
+            RunAction(ov, id, kind);
         },
         [label = verb] { return label; }, confirm, help, badge_label);
     row.id = std::format("{}.install:{}", id_prefix, id);
     builder.Add(std::move(row));
-    if (include_installed_extras && (item.installed || lc.EffectiveInstalled()))
+    if (include_installed_extras && (item.installed || lc.IsInstalled()))
     {
-        AppendInstalledPackExtras(ov, vm, builder, item, lc, id_prefix);
+        AddInstalledActions(ov, vm, builder, item, lc, id_prefix);
     }
 }
 
-void ReapplyBusyMarkers(OverlayState& ov, const ModStoreViewModel& vm)
+void MarkBusyItems(OverlayState& ov, const StoreView& vm)
 {
     for (ModStoreItem& item : ov.mod_store_items)
     {
-        if (LookupPackLifecycle(vm, item).IsBusy())
+        if (PackFor(vm, item).IsBusy())
         {
             item.install_pending = true;
         }
@@ -780,14 +769,14 @@ void ReapplyBusyMarkers(OverlayState& ov, const ModStoreViewModel& vm)
 
 void ApplyCatalogUpdate(OverlayState& ov, ModStoreUpdate& update)
 {
-    ModStoreViewModel& vm = GetViewModel(ov);
+    StoreView& vm = ViewFor(ov);
     const bool notify = ov.mode != OverlayMode::Hidden;
     ov.mod_store_loaded = true;
     if (!update.ok)
     {
         ov.mod_store_status =
             update.message.empty() ? "Catalog refresh failed" : std::move(update.message);
-        (void)vm.catalog_fsm.TransitionTo(CatalogSyncState::Error, ov.mod_store_status);
+        (void)vm.catalog.Transition(CatalogStatus::Error, ov.mod_store_status);
         ++vm.ui_revision;
         if (notify)
         {
@@ -798,11 +787,11 @@ void ApplyCatalogUpdate(OverlayState& ov, ModStoreUpdate& update)
     ov.mod_store_items = std::move(update.items);
     for (const ModStoreItem& item : ov.mod_store_items)
     {
-        vm.packs[item.id].SyncObservedInstalled(item.installed);
+        vm.packs[item.id].SyncInstalled(item.installed);
     }
-    ReapplyBusyMarkers(ov, vm);
+    MarkBusyItems(ov, vm);
     ov.mod_store_status.clear();
-    (void)vm.catalog_fsm.TransitionTo(CatalogSyncState::Ready);
+    (void)vm.catalog.Transition(CatalogStatus::Ready);
     ++vm.ui_revision;
     if (!notify)
     {
@@ -819,7 +808,7 @@ void ApplyCatalogUpdate(OverlayState& ov, ModStoreUpdate& update)
     }
 }
 
-std::string FormatInstallUpdateMessage(const ModStoreUpdate& update)
+std::string InstallMessage(const ModStoreUpdate& update)
 {
     if (!update.message.empty())
     {
@@ -829,32 +818,32 @@ std::string FormatInstallUpdateMessage(const ModStoreUpdate& update)
                      : std::format("Failed to install {}", update.id);
 }
 
-void UpdatePackLifecycleFromResult(ModPackLifecycle& lc, bool ok, const std::string& message)
+void ApplyPackResult(PackState& lc, bool ok, const std::string& message)
 {
     if (ok)
     {
-        if (!lc.CompleteSuccess())
+        if (!lc.Finish())
         {
-            (void)lc.TransitionTo(ModInstallState::Installed);
+            (void)lc.Transition(PackStatus::Installed);
         }
         return;
     }
-    if (!lc.CompleteFailure(message))
+    if (!lc.Fail(message))
     {
-        (void)lc.RollbackToFailed(lc.PriorStableState(), message);
+        (void)lc.SetFailed(lc.LastStable(), message);
     }
 }
 
-void ReconcileInstalledItems(OverlayState& ov, ModStoreViewModel& vm, ModStoreUpdate& update)
+void RefreshStoreItems(OverlayState& ov, StoreView& vm, ModStoreUpdate& update)
 {
     if (!update.items.empty())
     {
         ov.mod_store_items = std::move(update.items);
         for (const ModStoreItem& item : ov.mod_store_items)
         {
-            vm.packs[item.id].SyncObservedInstalled(item.installed);
+            vm.packs[item.id].SyncInstalled(item.installed);
         }
-        ReapplyBusyMarkers(ov, vm);
+        MarkBusyItems(ov, vm);
         return;
     }
     if (update.ok)
@@ -867,10 +856,10 @@ void ReconcileInstalledItems(OverlayState& ov, ModStoreViewModel& vm, ModStoreUp
 
 void ApplyInstallUpdate(OverlayState& ov, ModStoreUpdate& update)
 {
-    ModStoreViewModel& vm = GetViewModel(ov);
-    const std::string message = FormatInstallUpdateMessage(update);
-    UpdatePackLifecycleFromResult(vm.packs[update.id], update.ok, message);
-    ReconcileInstalledItems(ov, vm, update);
+    StoreView& vm = ViewFor(ov);
+    const std::string message = InstallMessage(update);
+    ApplyPackResult(vm.packs[update.id], update.ok, message);
+    RefreshStoreItems(ov, vm, update);
     ++vm.ui_revision;
     PushToast(ov, message, update.ok ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
 }
@@ -953,37 +942,17 @@ bool AppendModStoreStatus(OverlayState& ov, ui::PageBuilder& builder)
     return false;
 }
 
-void AppendCategoryFilterRow(ModStoreViewModel& vm, ui::PageBuilder& builder)
+void AppendCategoryFilterRow(StoreView& vm, ui::PageBuilder& builder)
 {
-    ui::Row filter_row;
-    filter_row.kind = ui::Row::Kind::Value;
-    filter_row.id = "store.filter";
-    filter_row.label = "Category";
-    filter_row.help = "Filter packs by install status, updates, gameplay, visuals, or language.";
-    filter_row.min = 0;
-    filter_row.max = static_cast<int>(kCategoryFilterLabels.size()) - 1;
-    filter_row.step = 1;
-    for (const std::string_view label : kCategoryFilterLabels)
-    {
-        filter_row.options.emplace_back(label);
-    }
-    filter_row.get = [&vm] { return static_cast<int>(vm.filter); };
-    filter_row.set = [&vm](int next)
-    {
-        const int max_idx = static_cast<int>(kCategoryFilterLabels.size()) - 1;
-        int clamped = next;
-        if (next < 0)
+    builder.Filter(
+        "store.filter", "Category", kCategoryFilterLabels,
+        [&vm] { return static_cast<int>(vm.filter); },
+        [&vm](int next)
         {
-            clamped = max_idx;
-        }
-        else if (next > max_idx)
-        {
-            clamped = 0;
-        }
-        vm.filter = static_cast<ModCategoryFilter>(clamped);
-        ++vm.ui_revision;
-    };
-    builder.Add(std::move(filter_row));
+            vm.filter = static_cast<StoreFilter>(next);
+            ++vm.ui_revision;
+        },
+        "Filter packs by install status, updates, gameplay, visuals, or language.");
 }
 
 void AppendUpdateAllRow(OverlayState& ov, ui::PageBuilder& builder, std::size_t update_count,
@@ -1027,12 +996,6 @@ void AppendUpdateAllRow(OverlayState& ov, ui::PageBuilder& builder, std::size_t 
 
 namespace
 {
-constexpr float kModHeaderGapPx = 6.0F;
-constexpr float kModBannerAspect = 3.0F;
-constexpr float kModThumbAspect = 1.5F;
-constexpr float kModThumbMaxW = 180.0F;
-constexpr float kModThumbMaxH = 120.0F;
-
 std::pair<::ui::Tone, std::string> ResolveModItemBadge(const ModStoreItem& item,
                                                        ::ui::ViewState state)
 {
@@ -1069,7 +1032,7 @@ std::string FormatModCardSubtitle(const ModStoreItem& item)
                        ? std::format("v{} -> v{}", item.installed_version, item.version)
                        : ("v" + item.version);
     }
-    const std::string_view category = FormatCategoryLabel(item.category);
+    const std::string_view category = CategoryName(item.category);
     subtitle += subtitle.empty() ? std::string(category) : std::format(" / {}", category);
     if (const std::string size = FormatStoreBytes(item.bytes); !size.empty())
     {
@@ -1077,63 +1040,51 @@ std::string FormatModCardSubtitle(const ModStoreItem& item)
     }
     return subtitle;
 }
+
+::ui::DetailCardSpec MakeModDetailCardSpec(const ModStoreItem& item, ::ui::ViewState state)
+{
+    auto [tone, status_label] = ResolveModItemBadge(item, state);
+    ::ui::DetailCardSpec spec{
+        .id = "mod.detail_card",
+        .title = item.name,
+        .subtitle = FormatModCardSubtitle(item),
+        .badges = {{.label = std::move(status_label), .tone = tone, .id = "mod.status_badge"}},
+        .banner_sprite = item.banner_sprite,
+        .thumbnail_sprite = item.thumbnail_sprite,
+        .markdown = item.description.empty()
+                        ? std::string("Verified **PK4** pack ready for installation.")
+                        : item.description,
+        .tone = tone,
+        .elevated = true,
+    };
+    if (!item.badge.empty() && item.badge != "Default On")
+    {
+        spec.badges.push_back(
+            {.label = item.badge, .tone = ::ui::Tone::Accent, .id = "mod.tag_badge"});
+    }
+    if (!item.incompatible)
+    {
+        spec.badges.push_back(
+            {.label = "SHA-256 Verified", .tone = ::ui::Tone::Success, .id = "mod.verified_badge"});
+    }
+    return spec;
+}
 } // namespace
 
 ::ui::UINode BuildModDetailCardNode(const ModStoreItem& item, ::ui::ViewState state)
 {
-    auto [tone, status_label] = ResolveModItemBadge(item, state);
-    ::ui::UINode header = ::ui::HStack(
-        {::ui::Badge(std::move(status_label), tone).ID("mod.status_badge")}, kModHeaderGapPx);
-    if (!item.badge.empty() && item.badge != "Default On")
-    {
-        header.Add(::ui::Badge(item.badge, ::ui::Tone::Accent).ID("mod.tag_badge"));
-    }
-    if (!item.incompatible)
-    {
-        header.Add(::ui::Badge("SHA-256 Verified", ::ui::Tone::Success).ID("mod.verified_badge"));
-    }
-    std::vector<::ui::UINode> body;
-    if (!item.banner_sprite.empty())
-    {
-        body.push_back(::ui::Image(item.banner_sprite, ::ui::ImageFit::Cover, kModBannerAspect)
-                           .ID("mod.banner"));
-    }
-    else if (!item.thumbnail_sprite.empty())
-    {
-        body.push_back(::ui::Image(item.thumbnail_sprite, ::ui::ImageFit::Contain, kModThumbAspect)
-                           .MaxSize(kModThumbMaxW, kModThumbMaxH)
-                           .ID("mod.thumbnail"));
-    }
-    body.push_back(std::move(header));
-    const std::string md = item.description.empty()
-                               ? std::string("Verified **PK4** pack ready for installation.")
-                               : item.description;
-    body.push_back(::ui::Markdown(md).ID("mod.description"));
-    return ::ui::Card(item.name, FormatModCardSubtitle(item), std::move(body), tone)
-        .Elevated(true)
-        .ID("mod.detail_card");
+    return ::ui::DetailCard(MakeModDetailCardSpec(item, state));
 }
 
 void DrawModDetailCard(const ui::Canvas& c, const ui::Rect& bounds, const ModStoreItem& item,
                        ::ui::ViewState state, const ui::UITheme& ui_theme,
                        const ::ui::UITextureBank* textures, ::ui::MarkdownLayoutCache* md_cache)
 {
-    const ::ui::UINode card = BuildModDetailCardNode(item, state);
-    ::ui::MarkdownLayoutCache local_cache;
-    ::ui::MarkdownLayoutCache* cache = md_cache != nullptr ? md_cache : &local_cache;
-    const ::ui::LayoutContext ctx{
-        .canvas = &c,
-        .theme = &ui_theme,
-        .store = nullptr,
-        .md_cache = cache,
-        .base_font_px = 14.0F * c.Frame().scale,
-        .scale = c.Frame().scale,
-    };
-    const ::ui::LayoutResult layout = ::ui::ComputeLayout(card, bounds, ctx);
-    ::ui::RenderUITree(c, card, layout, ui_theme, textures, nullptr, cache);
+    ::ui::DrawDetailCard(c, bounds, MakeModDetailCardSpec(item, state), ui_theme, textures,
+                         md_cache);
 }
 
-std::function<std::string()> BuildBrowseSummaryValue(const OverlayState& ov)
+std::function<std::string()> BrowseSummary(const OverlayState& ov)
 {
     if (!ov.mod_store_loaded || !ov.mod_store_status.empty() || ov.mod_store_items.empty())
     {
@@ -1160,21 +1111,19 @@ void AppendModStoreBrowseRow(ui::PageBuilder& builder, const OverlayState& ov)
     {
         return;
     }
-    builder.Link("Browse Mods (catalogs and custom sources)", "system.mod_store",
-                 BuildBrowseSummaryValue(ov),
+    builder.Link("Browse Mods (catalogs and custom sources)", "system.mod_store", BrowseSummary(ov),
                  "Download and verify official packs from GitHub and custom sources.");
 }
 
-std::vector<const ModStoreItem*> CollectInstalledStorePacks(const OverlayState& ov,
-                                                            const ModStoreViewModel& vm,
-                                                            std::size_t& update_count)
+std::vector<const ModStoreItem*> InstalledStorePacks(const OverlayState& ov, const StoreView& vm,
+                                                     std::size_t& update_count)
 {
     std::vector<const ModStoreItem*> installed_store;
     update_count = 0U;
     for (const ModStoreItem& item : ov.mod_store_items)
     {
-        const ModPackLifecycle& lc = LookupPackLifecycle(vm, item);
-        if (!item.installed && !lc.EffectiveInstalled())
+        const PackState& lc = PackFor(vm, item);
+        if (!item.installed && !lc.IsInstalled())
         {
             continue;
         }
@@ -1187,9 +1136,9 @@ std::vector<const ModStoreItem*> CollectInstalledStorePacks(const OverlayState& 
     return installed_store;
 }
 
-void AppendInstalledStoreSection(OverlayState& ov, ModStoreViewModel& vm, ui::PageBuilder& builder,
-                                 const std::vector<const ModStoreItem*>& installed_store,
-                                 std::size_t update_count)
+void AddInstalledSection(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder,
+                         const std::vector<const ModStoreItem*>& installed_store,
+                         std::size_t update_count)
 {
     if (installed_store.empty())
     {
@@ -1199,7 +1148,7 @@ void AppendInstalledStoreSection(OverlayState& ov, ModStoreViewModel& vm, ui::Pa
     AppendUpdateAllRow(ov, builder, update_count, "mods.store.update_all");
     for (const ModStoreItem* item : installed_store)
     {
-        AppendPackControls(ov, vm, builder, *item, "mods.store", true);
+        AddPackRows(ov, vm, builder, *item, "mods.store", true);
     }
 }
 
@@ -1211,11 +1160,11 @@ void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     OverlayState& ov = *context.overlay;
     PollModStore(ov);
-    ModStoreViewModel& vm = GetViewModel(ov);
+    StoreView& vm = ViewFor(ov);
     AppendModStoreBrowseRow(builder, ov);
     std::size_t installed_updates = 0U;
-    const auto installed_store = CollectInstalledStorePacks(ov, vm, installed_updates);
-    AppendInstalledStoreSection(ov, vm, builder, installed_store, installed_updates);
+    const auto installed_store = InstalledStorePacks(ov, vm, installed_updates);
+    AddInstalledSection(ov, vm, builder, installed_store, installed_updates);
     if (ov.cfg.mod_count() == 0U && installed_store.empty())
     {
         builder.Empty("No mods installed",
@@ -1225,9 +1174,8 @@ void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context)
 
 namespace
 {
-void AppendPackGroupSection(OverlayState& ov, ModStoreViewModel& vm, ui::PageBuilder& builder,
-                            std::string title, std::string group_id,
-                            const std::vector<const ModStoreItem*>& items)
+void AddPackGroup(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder, std::string title,
+                  std::string group_id, const std::vector<const ModStoreItem*>& items)
 {
     if (items.empty())
     {
@@ -1236,17 +1184,17 @@ void AppendPackGroupSection(OverlayState& ov, ModStoreViewModel& vm, ui::PageBui
     builder.Header(std::move(title), std::move(group_id));
     for (const ModStoreItem* item : items)
     {
-        AppendPackControls(ov, vm, builder, *item, "store", true);
+        AddPackRows(ov, vm, builder, *item, "store", true);
     }
 }
 
-void AppendStorePackGroups(OverlayState& ov, ModStoreViewModel& vm, ui::PageBuilder& builder)
+void AppendStorePackGroups(OverlayState& ov, StoreView& vm, ui::PageBuilder& builder)
 {
     std::vector<const ModStoreItem*> standard_packs;
     std::vector<const ModStoreItem*> optional_media;
     for (const ModStoreItem& item : ov.mod_store_items)
     {
-        if (!MatchesCategoryFilter(item, LookupPackLifecycle(vm, item), vm.filter))
+        if (!MatchesFilter(item, PackFor(vm, item), vm.filter))
         {
             continue;
         }
@@ -1261,10 +1209,9 @@ void AppendStorePackGroups(OverlayState& ov, ModStoreViewModel& vm, ui::PageBuil
         builder.Add(std::move(empty));
         return;
     }
-    AppendPackGroupSection(ov, vm, builder, "Available Packs", "group:available_packs",
-                           standard_packs);
-    AppendPackGroupSection(ov, vm, builder, "Optional Media & 60fps Opening",
-                           "group:optional_media", optional_media);
+    AddPackGroup(ov, vm, builder, "Available Packs", "group:available_packs", standard_packs);
+    AddPackGroup(ov, vm, builder, "Optional Media & 60fps Opening", "group:optional_media",
+                 optional_media);
 }
 } // namespace
 
@@ -1276,7 +1223,7 @@ void BuildModStorePage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     OverlayState& ov = *context.overlay;
     PollModStore(ov);
-    ModStoreViewModel& vm = GetViewModel(ov);
+    StoreView& vm = ViewFor(ov);
     if (AppendModStoreStatus(ov, builder))
     {
         return;

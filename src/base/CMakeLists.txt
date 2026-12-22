@@ -76,6 +76,7 @@ target_sources(
             profile.h
             raii.h
             scratch_arena.h
+            state_machine.h
             strings.h
             sys_stats.h
             task_pool.h

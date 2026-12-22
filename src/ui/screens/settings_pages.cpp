@@ -1340,8 +1340,8 @@ void BuildDiagnosticsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.ModifiedFilter();
 }
 
-void AppendDevRoomWorldAction(ui::PageBuilder& builder, OverlayState& ov,
-                              const runtime::DevRoom* svc, bool in_world_room)
+void AddDevRoomWarpRow(ui::PageBuilder& builder, OverlayState& ov, const runtime::DevRoom* svc,
+                       bool in_world_room)
 {
     if (in_world_room)
     {
@@ -1392,7 +1392,7 @@ void AppendDevRoomActions(ui::PageBuilder& builder, OverlayState& ov)
     runtime::DevRoomDiagnostics diag{};
     const bool in_world_room = svc != nullptr && svc->diagnostics != nullptr &&
                                svc->diagnostics(diag) && diag.in_world_room;
-    AppendDevRoomWorldAction(builder, ov, svc, in_world_room);
+    AddDevRoomWarpRow(builder, ov, svc, in_world_room);
     ui::Row workbench = ui::Action(
         "Open Dev Room Workbench", [&ov] { OpenDevRoom(ov); }, {}, {},
         "Inspect areas, battles, bosses, items, abilities, party, flags, and live state.");
@@ -1902,7 +1902,7 @@ void RegisterSystemContentPages(ui::PageRegistry& registry)
     RegisterSystemLanguagePages(registry);
 }
 
-void RegisterDevRoomAndSearchPages(ui::PageRegistry& registry)
+void RegisterUtilityPages(ui::PageRegistry& registry)
 {
     registry.AddPage(ui::PageSpec{
         .id = "system.developer",
@@ -1961,7 +1961,7 @@ void RegisterSystemToolPages(ui::PageRegistry& registry)
         .order = kMenuOrderDiagnostics,
         .build = BuildDiagnosticsPage,
     });
-    RegisterDevRoomAndSearchPages(registry);
+    RegisterUtilityPages(registry);
 }
 
 void RegisterSystemPages(ui::PageRegistry& registry)

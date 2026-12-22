@@ -536,7 +536,7 @@ default_enabled = "yes"
     CHECK_FALSE(parsed.entries[2].default_enabled);
 }
 
-TEST_CASE("mod_store: worker e2e refresh verify install and manager reload")
+TEST_CASE("mod_store: worker refresh, install, and reload")
 {
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() / "bof3_mod_store_e2e_test_dir";
@@ -588,7 +588,7 @@ TEST_CASE("mod_store: worker e2e refresh verify install and manager reload")
 
     {
         runtime::ModStoreWorker worker(mods_dir, runtime::CatalogProviders({provider}));
-        CHECK(worker.SyncState() == runtime::CatalogSyncState::Idle);
+        CHECK(worker.Status() == runtime::CatalogStatus::Idle);
         CHECK(worker.RequestRefresh());
         const auto refreshed = WaitForWorkerResults(worker, 1U);
         CHECK(refreshed.size() == 1U);
@@ -599,8 +599,8 @@ TEST_CASE("mod_store: worker e2e refresh verify install and manager reload")
         }
         CHECK(refreshed[0].task == runtime::ModStoreTask::RefreshCatalog);
         CHECK(refreshed[0].ok);
-        CHECK(refreshed[0].catalog_state == runtime::CatalogSyncState::Ready);
-        CHECK(worker.SyncState() == runtime::CatalogSyncState::Ready);
+        CHECK(refreshed[0].catalog_status == runtime::CatalogStatus::Ready);
+        CHECK(worker.Status() == runtime::CatalogStatus::Ready);
         CHECK(refreshed[0].catalog.size() == 2U);
         if (refreshed[0].catalog.size() != 2U)
         {
@@ -625,7 +625,7 @@ TEST_CASE("mod_store: worker e2e refresh verify install and manager reload")
             CHECK(res.task == runtime::ModStoreTask::InstallPack);
             CHECK(res.ok);
             CHECK(res.default_enabled);
-            CHECK(res.install_state == runtime::ModInstallState::Installed);
+            CHECK(res.pack_status == runtime::PackStatus::Installed);
             CHECK(std::filesystem::exists(mods_dir / std::format("{}.pk4", res.id)));
             CHECK_FALSE(std::filesystem::exists(mods_dir / std::format(".{}.pk4.tmp", res.id)));
         }
@@ -751,8 +751,8 @@ TEST_CASE("mod_store: worker rejects corrupted sha256")
             return;
         }
         CHECK_FALSE(installed[0].ok);
-        CHECK(installed[0].install_state == runtime::ModInstallState::Failed);
-        CHECK(installed[0].prior_state == runtime::ModInstallState::NotInstalled);
+        CHECK(installed[0].pack_status == runtime::PackStatus::Failed);
+        CHECK(installed[0].previous_status == runtime::PackStatus::NotInstalled);
         CHECK(installed[0].message.contains("SHA-256"));
         CHECK_FALSE(std::filesystem::exists(mods_dir / "corrupt-pack.pk4"));
         CHECK_FALSE(std::filesystem::exists(mods_dir / ".corrupt-pack.pk4.tmp"));
@@ -764,70 +764,70 @@ TEST_CASE("mod_store: worker rejects corrupted sha256")
     std::filesystem::remove_all(root, ec);
 }
 
-TEST_CASE("mod_store: fsm transitions duplicate blocking and rollback")
+TEST_CASE("mod_store: catalog and pack state transitions")
 {
-    runtime::CatalogSyncFSM sync;
-    CHECK(sync.State() == runtime::CatalogSyncState::Idle);
+    runtime::CatalogState sync;
+    CHECK(sync.Status() == runtime::CatalogStatus::Idle);
     CHECK(sync.Revision() == 0U);
-    CHECK(sync.TransitionTo(runtime::CatalogSyncState::Refreshing));
-    CHECK(sync.Busy());
+    CHECK(sync.Transition(runtime::CatalogStatus::Refreshing));
+    CHECK(sync.IsBusy());
     CHECK(sync.Revision() == 1U);
-    CHECK_FALSE(sync.TransitionTo(runtime::CatalogSyncState::Refreshing));
+    CHECK_FALSE(sync.Transition(runtime::CatalogStatus::Refreshing));
     CHECK(sync.Revision() == 1U);
-    CHECK(sync.TransitionTo(runtime::CatalogSyncState::Error, "offline"));
-    CHECK(sync.State() == runtime::CatalogSyncState::Error);
+    CHECK(sync.Transition(runtime::CatalogStatus::Error, "offline"));
+    CHECK(sync.Status() == runtime::CatalogStatus::Error);
     CHECK(sync.Error() == "offline");
     CHECK(sync.Revision() == 2U);
-    CHECK(sync.TransitionTo(runtime::CatalogSyncState::Refreshing));
+    CHECK(sync.Transition(runtime::CatalogStatus::Refreshing));
     CHECK(sync.Error().empty());
-    CHECK(sync.TransitionTo(runtime::CatalogSyncState::Ready));
-    CHECK(sync.State() == runtime::CatalogSyncState::Ready);
+    CHECK(sync.Transition(runtime::CatalogStatus::Ready));
+    CHECK(sync.Status() == runtime::CatalogStatus::Ready);
     CHECK(sync.Revision() == 4U);
 
-    runtime::ModPackLifecycle lc;
-    CHECK(lc.State() == runtime::ModInstallState::NotInstalled);
-    CHECK_FALSE(lc.BeginUpdate());
-    CHECK_FALSE(lc.BeginReinstall());
-    CHECK_FALSE(lc.BeginRemove());
-    CHECK(lc.BeginInstall());
+    runtime::PackState lc;
+    CHECK(lc.Status() == runtime::PackStatus::NotInstalled);
+    CHECK_FALSE(lc.StartUpdate());
+    CHECK_FALSE(lc.StartReinstall());
+    CHECK_FALSE(lc.StartRemove());
+    CHECK(lc.StartInstall());
     CHECK(lc.IsBusy());
-    CHECK_FALSE(lc.BeginInstall());
-    CHECK_FALSE(lc.BeginUpdate());
-    CHECK_FALSE(lc.BeginRemove());
-    CHECK(lc.CompleteFailure("checksum mismatch"));
-    CHECK(lc.State() == runtime::ModInstallState::Failed);
-    CHECK(lc.PriorStableState() == runtime::ModInstallState::NotInstalled);
-    CHECK(lc.LastError() == "checksum mismatch");
-    CHECK_FALSE(lc.EffectiveInstalled());
-    CHECK(lc.BeginInstall());
-    CHECK(lc.CompleteSuccess());
-    CHECK(lc.State() == runtime::ModInstallState::Installed);
-    CHECK(lc.LastError().empty());
-    CHECK(lc.EffectiveInstalled());
+    CHECK_FALSE(lc.StartInstall());
+    CHECK_FALSE(lc.StartUpdate());
+    CHECK_FALSE(lc.StartRemove());
+    CHECK(lc.Fail("checksum mismatch"));
+    CHECK(lc.Status() == runtime::PackStatus::Failed);
+    CHECK(lc.LastStable() == runtime::PackStatus::NotInstalled);
+    CHECK(lc.Error() == "checksum mismatch");
+    CHECK_FALSE(lc.IsInstalled());
+    CHECK(lc.StartInstall());
+    CHECK(lc.Finish());
+    CHECK(lc.Status() == runtime::PackStatus::Installed);
+    CHECK(lc.Error().empty());
+    CHECK(lc.IsInstalled());
 
-    CHECK(lc.BeginUpdate());
-    CHECK(lc.EffectiveInstalled());
-    CHECK_FALSE(lc.BeginReinstall());
-    CHECK(lc.CompleteFailure("network reset"));
-    CHECK(lc.State() == runtime::ModInstallState::Failed);
-    CHECK(lc.PriorStableState() == runtime::ModInstallState::Installed);
-    CHECK(lc.EffectiveInstalled());
-    CHECK(lc.LastError() == "network reset");
-    CHECK(lc.RestorePriorState());
-    CHECK(lc.State() == runtime::ModInstallState::Installed);
-    CHECK(lc.LastError() == "network reset");
+    CHECK(lc.StartUpdate());
+    CHECK(lc.IsInstalled());
+    CHECK_FALSE(lc.StartReinstall());
+    CHECK(lc.Fail("network reset"));
+    CHECK(lc.Status() == runtime::PackStatus::Failed);
+    CHECK(lc.LastStable() == runtime::PackStatus::Installed);
+    CHECK(lc.IsInstalled());
+    CHECK(lc.Error() == "network reset");
+    CHECK(lc.Revert());
+    CHECK(lc.Status() == runtime::PackStatus::Installed);
+    CHECK(lc.Error() == "network reset");
 
-    CHECK(lc.BeginReinstall());
-    CHECK(lc.CompleteSuccess());
-    CHECK(lc.State() == runtime::ModInstallState::Installed);
+    CHECK(lc.StartReinstall());
+    CHECK(lc.Finish());
+    CHECK(lc.Status() == runtime::PackStatus::Installed);
 
-    CHECK(lc.BeginRemove());
-    CHECK(lc.CompleteSuccess());
-    CHECK(lc.State() == runtime::ModInstallState::NotInstalled);
-    CHECK_FALSE(lc.EffectiveInstalled());
+    CHECK(lc.StartRemove());
+    CHECK(lc.Finish());
+    CHECK(lc.Status() == runtime::PackStatus::NotInstalled);
+    CHECK_FALSE(lc.IsInstalled());
 }
 
-TEST_CASE("mod_store: worker reinstall failure preserves installed pack and tracks revision")
+TEST_CASE("mod_store: failed update keeps installed pack")
 {
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() / "bof3_mod_store_reinstall_test_dir";
@@ -874,46 +874,46 @@ TEST_CASE("mod_store: worker reinstall failure preserves installed pack and trac
     CHECK(refreshed[0].ok);
     const std::uint64_t rev_after_refresh = worker.Revision();
 
-    CHECK(worker.RequestInstall("sample-mod", runtime::ModInstallState::Installing));
+    CHECK(worker.RequestInstall("sample-mod", runtime::PackStatus::Installing));
     const auto installed = WaitForWorkerResults(worker, 1U);
     CHECK(installed.size() == 1U);
     if (installed.size() == 1U)
     {
         CHECK(installed[0].ok);
     }
-    CHECK(worker.PackState("sample-mod").State() == runtime::ModInstallState::Installed);
+    CHECK(worker.Pack("sample-mod").Status() == runtime::PackStatus::Installed);
     CHECK(worker.Revision() > rev_after_refresh);
     const auto original_bytes = core::ReadFileBytes(mods_dir / "sample-mod.pk4");
     CHECK(original_bytes.has_value());
 
     // Reinstall with matching digest succeeds cleanly.
-    CHECK(worker.RequestInstall("sample-mod", runtime::ModInstallState::Reinstalling));
+    CHECK(worker.RequestInstall("sample-mod", runtime::PackStatus::Reinstalling));
     const auto reinstalled = WaitForWorkerResults(worker, 1U);
     CHECK(reinstalled.size() == 1U);
     if (reinstalled.size() == 1U)
     {
         CHECK(reinstalled[0].ok);
-        CHECK(reinstalled[0].prior_state == runtime::ModInstallState::Installed);
+        CHECK(reinstalled[0].previous_status == runtime::PackStatus::Installed);
     }
-    CHECK(worker.PackState("sample-mod").State() == runtime::ModInstallState::Installed);
+    CHECK(worker.Pack("sample-mod").Status() == runtime::PackStatus::Installed);
 
-    // Failed update rolls back FSM to Failed with prior_state=Installed and keeps disk intact.
+    // Failed update rolls back FSM to Failed with previous_status=Installed and keeps disk intact.
     transport->files["https://example.org/bof3/sample-mod.pk4"] = bad_pk4;
-    CHECK(worker.RequestInstall("sample-mod", runtime::ModInstallState::Updating));
+    CHECK(worker.RequestInstall("sample-mod", runtime::PackStatus::Updating));
     const auto failed_update = WaitForWorkerResults(worker, 1U);
     CHECK(failed_update.size() == 1U);
     if (failed_update.size() == 1U)
     {
         CHECK_FALSE(failed_update[0].ok);
-        CHECK(failed_update[0].install_state == runtime::ModInstallState::Failed);
-        CHECK(failed_update[0].prior_state == runtime::ModInstallState::Installed);
+        CHECK(failed_update[0].pack_status == runtime::PackStatus::Failed);
+        CHECK(failed_update[0].previous_status == runtime::PackStatus::Installed);
     }
-    CHECK(worker.PackState("sample-mod").EffectiveInstalled());
+    CHECK(worker.Pack("sample-mod").IsInstalled());
     CHECK(core::ReadFileBytes(mods_dir / "sample-mod.pk4") == original_bytes);
 
     const std::uint64_t rev_before_remove = worker.Revision();
-    worker.ReportRemoved("sample-mod");
-    CHECK(worker.PackState("sample-mod").State() == runtime::ModInstallState::NotInstalled);
+    worker.MarkRemoved("sample-mod");
+    CHECK(worker.Pack("sample-mod").Status() == runtime::PackStatus::NotInstalled);
     CHECK(worker.Revision() > rev_before_remove);
 
     std::filesystem::remove_all(root, ec);
