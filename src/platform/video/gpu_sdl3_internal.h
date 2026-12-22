@@ -1295,6 +1295,11 @@ void GpuPrepareForSurfaceChange();
 void SetHostInitError(std::string_view message);
 
 void ConvertRgb5551ToRgba(const std::uint16_t* src, std::uint8_t* dst, std::size_t pixels);
+void ConvertRgb5551ToRgbaScalar(const std::uint16_t* src, std::uint8_t* dst, std::size_t pixels);
+void ConvertRgbaToRgb5551Le16(const std::uint8_t* src, std::uint8_t* dst_le16, std::size_t pixels);
+void ConvertRgbaToRgb5551Le16Scalar(const std::uint8_t* src, std::uint8_t* dst_le16,
+                                    std::size_t pixels);
+[[nodiscard]] const char* ActiveVramSimdName() noexcept;
 void ConvertRgbaToRgb5551(const std::uint8_t* src, std::uint16_t* dst, std::size_t pixels);
 bool Rgb24Overlaps(const SDL_Rect& r);
 void MarkVramDirty(const SDL_Rect& rect);

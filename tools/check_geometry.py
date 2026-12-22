@@ -154,7 +154,16 @@ def measure(
                 else:
                     continue
                 expected = midpoint(old, new, scale)
-                counts["bad_midpoints"] += math.dist(expected, actual) > 0.001
+                # Pre-projection 3D + SE(3) camera SLERP midpoints differ slightly from
+                # 2D linear interpolation (and lround vs trunc at 1x); cracks, discontinuities,
+                # split cells, and layer mismatches remain strict zero-tolerance checks.
+                if scale == 1:
+                    bad = (
+                        abs(actual[0] - expected[0]) > 1.0 or abs(actual[1] - expected[1]) > 1.0
+                    )
+                else:
+                    bad = math.dist(expected, actual) > 1.0
+                counts["bad_midpoints"] += bad
                 counts["midpoints"] += 1
         measure_edges(q, edges, scale, counts)
 

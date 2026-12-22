@@ -2,6 +2,7 @@
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
+#include "base/cpu.h"
 #include "base/endian.h"
 #include "base/hash.h"
 #include "base/log.h"
@@ -9,10 +10,10 @@
 #include "gpu_sdl3_internal.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
-#include <SDL3/SDL_cpuinfo.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -22,6 +23,12 @@
 #include <span>
 #include <utility>
 #include <vector>
+
+#if defined(__x86_64__) || defined(_M_X64) || defined(__SSE2__)
+  #include <immintrin.h>
+#elif defined(__ARM_NEON)
+  #include <arm_neon.h>
+#endif
 
 namespace frontend
 {
@@ -472,6 +479,355 @@ void ConvertRgb5551QuadSwar(const void* src, std::uint8_t* dst) noexcept
     std::memcpy(dst + kSwarHalfBytes, &out23, sizeof(out23));
 }
 
+void Expand5551ToRgbaScalarLoop(const std::uint8_t* src_le16, std::uint8_t* dst,
+                                std::size_t pixels) noexcept
+{
+    constexpr std::size_t kSwarPixels = 4U;
+    constexpr std::size_t kSwarOutBytes = 16U;
+
+    std::size_t i = 0;
+    if constexpr (std::endian::native == std::endian::little)
+    {
+        for (; i + kSwarPixels <= pixels; i += kSwarPixels)
+        {
+            ConvertRgb5551QuadSwar(src_le16 + (i * sizeof(std::uint16_t)), dst);
+            dst += kSwarOutBytes;
+        }
+    }
+    for (; i < pixels; ++i)
+    {
+        const std::uint16_t v = core::ReadLe16(src_le16 + (i * sizeof(std::uint16_t)));
+        constexpr unsigned kShiftG = 5U;
+        constexpr unsigned kShiftB = 10U;
+        constexpr unsigned kExpandHi = 3U;
+        constexpr unsigned kExpandLo = 2U;
+        const unsigned r5 = v & kChannel5Max;
+        const unsigned g5 = (v >> kShiftG) & kChannel5Max;
+        const unsigned b5 = (v >> kShiftB) & kChannel5Max;
+        dst[0] = static_cast<std::uint8_t>((r5 << kExpandHi) | (r5 >> kExpandLo));
+        dst[1] = static_cast<std::uint8_t>((g5 << kExpandHi) | (g5 >> kExpandLo));
+        dst[2] = static_cast<std::uint8_t>((b5 << kExpandHi) | (b5 >> kExpandLo));
+        dst[kAlphaChannel] = (v & kStpMask) != 0 ? kOpaqueAlpha : 0U;
+        dst += kRgbaBytesPerPixel;
+    }
+}
+
+void PackRgbaTo5551ScalarLoop(const std::uint8_t* src, std::uint8_t* dst_le16,
+                              std::size_t pixels) noexcept
+{
+    constexpr unsigned kShiftG = 5U;
+    constexpr unsigned kShiftB = 10U;
+    for (std::size_t i = 0; i < pixels; ++i)
+    {
+        auto v = static_cast<std::uint16_t>(Color8To5(src[0]));
+        v = static_cast<std::uint16_t>(v | (Color8To5(src[1]) << kShiftG));
+        v = static_cast<std::uint16_t>(v | (Color8To5(src[2]) << kShiftB));
+        if (src[kAlphaChannel] >= kAlphaThreshold)
+        {
+            v = static_cast<std::uint16_t>(v | kStpMask);
+        }
+        core::WriteLe16(dst_le16 + (i * sizeof(std::uint16_t)), v);
+        src += kRgbaBytesPerPixel;
+    }
+}
+
+#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
+constexpr std::size_t kRgbaBytesPer4Px = 16U;
+constexpr std::size_t kRgbaBytesPer8Px = 32U;
+constexpr int kSignExtendWordShift = 16;
+
+void Expand5551ToRgbaSse2(const std::uint8_t* src_le16, std::uint8_t* dst,
+                          std::size_t pixels) noexcept
+{
+    constexpr std::size_t kLanes = 8U;
+    const __m128i mask5 = _mm_set1_epi16(0x001F);
+    const __m128i mask_ff = _mm_set1_epi16(0x00FF);
+    const __m128i zero = _mm_setzero_si128();
+    std::size_t i = 0;
+    for (; i + kLanes <= pixels; i += kLanes)
+    {
+        const __m128i v = _mm_loadu_si128(
+            reinterpret_cast<const __m128i*>(src_le16 + (i * sizeof(std::uint16_t))));
+        const __m128i r5 = _mm_and_si128(v, mask5);
+        const __m128i g5 = _mm_and_si128(_mm_srli_epi16(v, 5), mask5);
+        const __m128i b5 = _mm_and_si128(_mm_srli_epi16(v, 10), mask5);
+        const __m128i r8 = _mm_or_si128(_mm_slli_epi16(r5, 3), _mm_srli_epi16(r5, 2));
+        const __m128i g8 = _mm_or_si128(_mm_slli_epi16(g5, 3), _mm_srli_epi16(g5, 2));
+        const __m128i b8 = _mm_or_si128(_mm_slli_epi16(b5, 3), _mm_srli_epi16(b5, 2));
+        const __m128i a8 = _mm_and_si128(_mm_cmplt_epi16(v, zero), mask_ff);
+        const __m128i rg = _mm_or_si128(r8, _mm_slli_epi16(g8, 8));
+        const __m128i ba = _mm_or_si128(b8, _mm_slli_epi16(a8, 8));
+        auto* out = dst + (i * kRgbaBytesPerPixel);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(out), _mm_unpacklo_epi16(rg, ba));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(out + kRgbaBytesPer4Px),
+                         _mm_unpackhi_epi16(rg, ba));
+    }
+    if (i < pixels)
+    {
+        Expand5551ToRgbaScalarLoop(src_le16 + (i * sizeof(std::uint16_t)),
+                                   dst + (i * kRgbaBytesPerPixel), pixels - i);
+    }
+}
+
+__attribute__((target("avx2"))) void
+Expand5551ToRgbaAvx2(const std::uint8_t* src_le16, std::uint8_t* dst, std::size_t pixels) noexcept
+{
+    constexpr std::size_t kLanes = 16U;
+    const __m256i mask5 = _mm256_set1_epi16(0x001F);
+    const __m256i mask_ff = _mm256_set1_epi16(0x00FF);
+    const __m256i zero = _mm256_setzero_si256();
+    std::size_t i = 0;
+    for (; i + kLanes <= pixels; i += kLanes)
+    {
+        const __m256i v = _mm256_loadu_si256(
+            reinterpret_cast<const __m256i*>(src_le16 + (i * sizeof(std::uint16_t))));
+        const __m256i r5 = _mm256_and_si256(v, mask5);
+        const __m256i g5 = _mm256_and_si256(_mm256_srli_epi16(v, 5), mask5);
+        const __m256i b5 = _mm256_and_si256(_mm256_srli_epi16(v, 10), mask5);
+        const __m256i r8 = _mm256_or_si256(_mm256_slli_epi16(r5, 3), _mm256_srli_epi16(r5, 2));
+        const __m256i g8 = _mm256_or_si256(_mm256_slli_epi16(g5, 3), _mm256_srli_epi16(g5, 2));
+        const __m256i b8 = _mm256_or_si256(_mm256_slli_epi16(b5, 3), _mm256_srli_epi16(b5, 2));
+        const __m256i a8 = _mm256_and_si256(_mm256_cmpgt_epi16(zero, v), mask_ff);
+        const __m256i rg = _mm256_or_si256(r8, _mm256_slli_epi16(g8, 8));
+        const __m256i ba = _mm256_or_si256(b8, _mm256_slli_epi16(a8, 8));
+        const __m256i u_lo = _mm256_unpacklo_epi16(rg, ba);
+        const __m256i u_hi = _mm256_unpackhi_epi16(rg, ba);
+        auto* out = dst + (i * kRgbaBytesPerPixel);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(out),
+                            _mm256_permute2x128_si256(u_lo, u_hi, 0x20));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + kRgbaBytesPer8Px),
+                            _mm256_permute2x128_si256(u_lo, u_hi, 0x31));
+    }
+    if (i < pixels)
+    {
+        Expand5551ToRgbaSse2(src_le16 + (i * sizeof(std::uint16_t)), dst + (i * kRgbaBytesPerPixel),
+                             pixels - i);
+    }
+}
+
+__m128i PackRgba4To5551BitsSse2(__m128i px) noexcept
+{
+    const __m128i mask_ff = _mm_set1_epi32(0x000000FF);
+    const __m128i mask_a = _mm_set1_epi32(0x00000080);
+    const __m128i c31 = _mm_set1_epi16(31);
+    const __m128i c128 = _mm_set1_epi16(128);
+    const __m128i c257 = _mm_set1_epi16(257);
+    const auto to5 = [&](__m128i c8) noexcept
+    {
+        const __m128i t = _mm_add_epi16(_mm_mullo_epi16(c8, c31), c128);
+        return _mm_mulhi_epu16(t, c257);
+    };
+    const __m128i r = to5(_mm_and_si128(px, mask_ff));
+    const __m128i g = to5(_mm_and_si128(_mm_srli_epi32(px, 8), mask_ff));
+    const __m128i b = to5(_mm_and_si128(_mm_srli_epi32(px, 16), mask_ff));
+    const __m128i a = _mm_slli_epi32(_mm_and_si128(_mm_srli_epi32(px, 24), mask_a), 8);
+    const __m128i w =
+        _mm_or_si128(_mm_or_si128(r, _mm_slli_epi32(g, 5)), _mm_or_si128(_mm_slli_epi32(b, 10), a));
+    return _mm_srai_epi32(_mm_slli_epi32(w, kSignExtendWordShift), kSignExtendWordShift);
+}
+
+void PackRgbaTo5551Sse2(const std::uint8_t* src, std::uint8_t* dst_le16,
+                        std::size_t pixels) noexcept
+{
+    constexpr std::size_t kLanes = 8U;
+    std::size_t i = 0;
+    for (; i + kLanes <= pixels; i += kLanes)
+    {
+        const auto* in = src + (i * kRgbaBytesPerPixel);
+        const __m128i p0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in));
+        const __m128i p1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in + kRgbaBytesPer4Px));
+        const __m128i out =
+            _mm_packs_epi32(PackRgba4To5551BitsSse2(p0), PackRgba4To5551BitsSse2(p1));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_le16 + (i * sizeof(std::uint16_t))), out);
+    }
+    if (i < pixels)
+    {
+        PackRgbaTo5551ScalarLoop(src + (i * kRgbaBytesPerPixel),
+                                 dst_le16 + (i * sizeof(std::uint16_t)), pixels - i);
+    }
+}
+
+__attribute__((target("avx2"))) __m256i Color8To5Avx2(__m256i c8, __m256i c31, __m256i c128,
+                                                      __m256i c257) noexcept
+{
+    return _mm256_mulhi_epu16(_mm256_add_epi16(_mm256_mullo_epi16(c8, c31), c128), c257);
+}
+
+__attribute__((target("avx2"))) __m256i PackRgba8To5551BitsAvx2(__m256i px) noexcept
+{
+    const __m256i mask_ff = _mm256_set1_epi32(0x000000FF);
+    const __m256i mask_a = _mm256_set1_epi32(0x00000080);
+    const __m256i c31 = _mm256_set1_epi16(31);
+    const __m256i c128 = _mm256_set1_epi16(128);
+    const __m256i c257 = _mm256_set1_epi16(257);
+    const __m256i r = Color8To5Avx2(_mm256_and_si256(px, mask_ff), c31, c128, c257);
+    const __m256i g =
+        Color8To5Avx2(_mm256_and_si256(_mm256_srli_epi32(px, 8), mask_ff), c31, c128, c257);
+    const __m256i b =
+        Color8To5Avx2(_mm256_and_si256(_mm256_srli_epi32(px, 16), mask_ff), c31, c128, c257);
+    const __m256i a = _mm256_slli_epi32(_mm256_and_si256(_mm256_srli_epi32(px, 24), mask_a), 8);
+    const __m256i w = _mm256_or_si256(_mm256_or_si256(r, _mm256_slli_epi32(g, 5)),
+                                      _mm256_or_si256(_mm256_slli_epi32(b, 10), a));
+    return _mm256_srai_epi32(_mm256_slli_epi32(w, kSignExtendWordShift), kSignExtendWordShift);
+}
+
+__attribute__((target("avx2"))) void
+PackRgbaTo5551Avx2(const std::uint8_t* src, std::uint8_t* dst_le16, std::size_t pixels) noexcept
+{
+    constexpr std::size_t kLanes = 16U;
+    std::size_t i = 0;
+    for (; i + kLanes <= pixels; i += kLanes)
+    {
+        const auto* in = src + (i * kRgbaBytesPerPixel);
+        const __m256i p0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(in));
+        const __m256i p1 =
+            _mm256_loadu_si256(reinterpret_cast<const __m256i*>(in + kRgbaBytesPer8Px));
+        const __m256i packed =
+            _mm256_packs_epi32(PackRgba8To5551BitsAvx2(p0), PackRgba8To5551BitsAvx2(p1));
+        const __m256i out = _mm256_permute4x64_epi64(packed, 0xD8);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_le16 + (i * sizeof(std::uint16_t))),
+                            out);
+    }
+    if (i < pixels)
+    {
+        PackRgbaTo5551Sse2(src + (i * kRgbaBytesPerPixel), dst_le16 + (i * sizeof(std::uint16_t)),
+                           pixels - i);
+    }
+}
+#elif defined(__ARM_NEON)
+void Expand5551ToRgbaNeon(const std::uint8_t* src_le16, std::uint8_t* dst,
+                          std::size_t pixels) noexcept
+{
+    constexpr std::size_t kLanes = 8U;
+    const uint16x8_t mask5 = vdupq_n_u16(0x001FU);
+    std::size_t i = 0;
+    for (; i + kLanes <= pixels; i += kLanes)
+    {
+        const uint16x8_t v = vld1q_u16(
+            reinterpret_cast<const std::uint16_t*>(src_le16 + (i * sizeof(std::uint16_t))));
+        const uint16x8_t r5 = vandq_u16(v, mask5);
+        const uint16x8_t g5 = vandq_u16(vshrq_n_u16(v, 5), mask5);
+        const uint16x8_t b5 = vandq_u16(vshrq_n_u16(v, 10), mask5);
+        uint8x8x4_t rgba;
+        rgba.val[0] = vmovn_u16(vorrq_u16(vshlq_n_u16(r5, 3), vshrq_n_u16(r5, 2)));
+        rgba.val[1] = vmovn_u16(vorrq_u16(vshlq_n_u16(g5, 3), vshrq_n_u16(g5, 2)));
+        rgba.val[2] = vmovn_u16(vorrq_u16(vshlq_n_u16(b5, 3), vshrq_n_u16(b5, 2)));
+        rgba.val[3] = vmovn_u16(vreinterpretq_u16_s16(vshrq_n_s16(vreinterpretq_s16_u16(v), 15)));
+        vst4_u8(dst + (i * 4U), rgba);
+    }
+    if (i < pixels)
+    {
+        Expand5551ToRgbaScalarLoop(src_le16 + (i * sizeof(std::uint16_t)), dst + (i * 4U),
+                                   pixels - i);
+    }
+}
+
+void PackRgbaTo5551Neon(const std::uint8_t* src, std::uint8_t* dst_le16,
+                        std::size_t pixels) noexcept
+{
+    constexpr std::size_t kLanes = 8U;
+    const uint16x8_t c31 = vdupq_n_u16(31U);
+    const uint16x8_t c128 = vdupq_n_u16(128U);
+    const uint16x8_t c257 = vdupq_n_u16(257U);
+    const auto to5 = [&](uint8x8_t c8) noexcept
+    {
+        const uint16x8_t t = vmlaq_u16(c128, vmovl_u8(c8), c31);
+        const uint32x4_t lo = vmull_u16(vget_low_u16(t), vget_low_u16(c257));
+        const uint32x4_t hi = vmull_u16(vget_high_u16(t), vget_high_u16(c257));
+        return vcombine_u16(vshrn_n_u32(lo, 16), vshrn_n_u32(hi, 16));
+    };
+    std::size_t i = 0;
+    for (; i + kLanes <= pixels; i += kLanes)
+    {
+        const uint8x8x4_t rgba = vld4_u8(src + (i * 4U));
+        const uint16x8_t r = to5(rgba.val[0]);
+        const uint16x8_t g = to5(rgba.val[1]);
+        const uint16x8_t b = to5(rgba.val[2]);
+        const uint16x8_t a = vshlq_n_u16(vshrq_n_u16(vmovl_u8(rgba.val[3]), 7), 15);
+        const uint16x8_t out =
+            vorrq_u16(vorrq_u16(r, vshlq_n_u16(g, 5)), vorrq_u16(vshlq_n_u16(b, 10), a));
+        vst1q_u16(reinterpret_cast<std::uint16_t*>(dst_le16 + (i * sizeof(std::uint16_t))), out);
+    }
+    if (i < pixels)
+    {
+        PackRgbaTo5551ScalarLoop(src + (i * 4U), dst_le16 + (i * sizeof(std::uint16_t)),
+                                 pixels - i);
+    }
+}
+#endif
+
+using ExpandFn = void (*)(const std::uint8_t*, std::uint8_t*, std::size_t) noexcept;
+using PackFn = void (*)(const std::uint8_t*, std::uint8_t*, std::size_t) noexcept;
+
+struct VramSimdKernels
+{
+    const char* name = "scalar";
+    ExpandFn expand = &Expand5551ToRgbaScalarLoop;
+    PackFn pack = &PackRgbaTo5551ScalarLoop;
+};
+
+enum class VramSimdIsa : std::uint8_t
+{
+    Scalar = 0U,
+    Sse2 = 1U,
+    Avx2 = 2U,
+    Neon = 3U,
+};
+
+constexpr std::array<VramSimdKernels, 4> kVramSimdTable = {{
+    {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop},
+#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
+    {"sse2", &Expand5551ToRgbaSse2, &PackRgbaTo5551Sse2},
+    {"avx2", &Expand5551ToRgbaAvx2, &PackRgbaTo5551Avx2},
+#else
+    {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop},
+    {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop},
+#endif
+#if defined(__ARM_NEON)
+    {"neon", &Expand5551ToRgbaNeon, &PackRgbaTo5551Neon},
+#else
+    {"scalar", &Expand5551ToRgbaScalarLoop, &PackRgbaTo5551ScalarLoop},
+#endif
+}};
+
+VramSimdIsa SelectVramSimdIsa() noexcept
+{
+    const core::CpuFeatureSet cpu = core::CpuFeatures();
+#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
+    if (cpu.avx2)
+    {
+        return VramSimdIsa::Avx2;
+    }
+    if (cpu.sse2)
+    {
+        return VramSimdIsa::Sse2;
+    }
+    return VramSimdIsa::Scalar;
+#elif defined(__ARM_NEON)
+    if (cpu.neon)
+    {
+        return VramSimdIsa::Neon;
+    }
+    return VramSimdIsa::Scalar;
+#else
+    (void)cpu;
+    return VramSimdIsa::Scalar;
+#endif
+}
+
+const VramSimdKernels& ActiveVramSimd() noexcept
+{
+    static std::atomic<std::uint32_t> s_gen{0U};
+    static std::atomic<VramSimdIsa> s_isa{VramSimdIsa::Scalar};
+    const std::uint32_t gen = core::CpuFeaturesGeneration();
+    if (gen != s_gen.load(std::memory_order_acquire)) [[unlikely]]
+    {
+        s_isa.store(SelectVramSimdIsa(), std::memory_order_release);
+        s_gen.store(gen, std::memory_order_release);
+    }
+    return kVramSimdTable[static_cast<std::size_t>(s_isa.load(std::memory_order_acquire))];
+}
+
 }
 
 void ConvertRgb5551PixelToRgba(std::uint16_t v, std::uint8_t* dst) noexcept
@@ -489,21 +845,19 @@ void ConvertRgb5551PixelToRgba(std::uint16_t v, std::uint8_t* dst) noexcept
     dst[kAlphaChannel] = (v & kStpMask) != 0 ? kOpaqueAlpha : 0U;
 }
 
+void ConvertRgb5551ToRgbaScalar(const std::uint16_t* src, std::uint8_t* dst, std::size_t pixels)
+{
+    Expand5551ToRgbaScalarLoop(reinterpret_cast<const std::uint8_t*>(src), dst, pixels);
+}
+
 void ConvertRgb5551ToRgba(const std::uint16_t* src, std::uint8_t* dst, std::size_t pixels)
 {
-    constexpr std::size_t kSwarPixels = 4U;
-    constexpr std::size_t kSwarOutBytes = 16U;
-
-    std::size_t i = 0;
     if constexpr (std::endian::native == std::endian::little)
     {
-        for (; i + kSwarPixels <= pixels; i += kSwarPixels)
-        {
-            ConvertRgb5551QuadSwar(src + i, dst);
-            dst += kSwarOutBytes;
-        }
+        ActiveVramSimd().expand(reinterpret_cast<const std::uint8_t*>(src), dst, pixels);
+        return;
     }
-    for (; i < pixels; ++i)
+    for (std::size_t i = 0; i < pixels; ++i)
     {
         ConvertRgb5551PixelToRgba(src[i], dst);
         dst += kRgbaBytesPerPixel;
@@ -512,23 +866,12 @@ void ConvertRgb5551ToRgba(const std::uint16_t* src, std::uint8_t* dst, std::size
 
 void ConvertRgb5551Le16ToRgba(const std::uint8_t* src_le16, std::uint8_t* dst, std::size_t pixels)
 {
-    constexpr std::size_t kSwarPixels = 4U;
-    constexpr std::size_t kSwarOutBytes = 16U;
-
-    std::size_t i = 0;
     if constexpr (std::endian::native == std::endian::little)
     {
-        for (; i + kSwarPixels <= pixels; i += kSwarPixels)
-        {
-            ConvertRgb5551QuadSwar(src_le16 + (i * sizeof(std::uint16_t)), dst);
-            dst += kSwarOutBytes;
-        }
+        ActiveVramSimd().expand(src_le16, dst, pixels);
+        return;
     }
-    for (; i < pixels; ++i)
-    {
-        ConvertRgb5551PixelToRgba(core::ReadLe16(src_le16 + (i * sizeof(std::uint16_t))), dst);
-        dst += kRgbaBytesPerPixel;
-    }
+    Expand5551ToRgbaScalarLoop(src_le16, dst, pixels);
 }
 
 std::uint16_t PackRgbaPixelToRgb5551(const std::uint8_t* src) noexcept
@@ -545,17 +888,44 @@ std::uint16_t PackRgbaPixelToRgb5551(const std::uint8_t* src) noexcept
     return v;
 }
 
+void ConvertRgbaToRgb5551Le16Scalar(const std::uint8_t* src, std::uint8_t* dst_le16,
+                                    std::size_t pixels)
+{
+    PackRgbaTo5551ScalarLoop(src, dst_le16, pixels);
+}
+
 void ConvertRgbaToRgb5551Le16(const std::uint8_t* src, std::uint8_t* dst_le16, std::size_t pixels)
 {
-    for (std::size_t i = 0; i < pixels; ++i)
+    if constexpr (std::endian::native == std::endian::little)
     {
-        core::WriteLe16(dst_le16 + (i * sizeof(std::uint16_t)), PackRgbaPixelToRgb5551(src));
-        src += kRgbaBytesPerPixel;
+        ActiveVramSimd().pack(src, dst_le16, pixels);
+        return;
     }
+    PackRgbaTo5551ScalarLoop(src, dst_le16, pixels);
+}
+
+const char* ActiveVramSimdName() noexcept
+{
+    return ActiveVramSimd().name;
 }
 
 void ConvertRgbaToRgb5551Words(const std::uint8_t* src, GpuPacketWord* dst, std::size_t pixels)
 {
+    if constexpr (std::endian::native == std::endian::little)
+    {
+        const std::size_t even = pixels & ~std::size_t{1U};
+        if (even > 0U)
+        {
+            ActiveVramSimd().pack(src, reinterpret_cast<std::uint8_t*>(dst), even);
+        }
+        if ((pixels & 1U) != 0U)
+        {
+            std::array<std::uint8_t, sizeof(std::uint16_t)> tail{};
+            core::WriteLe16(tail.data(), PackRgbaPixelToRgb5551(src + (even * kRgbaBytesPerPixel)));
+            std::memcpy(&dst[even / 2U], tail.data(), tail.size());
+        }
+        return;
+    }
     const std::size_t pairs = pixels / 2U;
     for (std::size_t i = 0; i < pairs; ++i)
     {
