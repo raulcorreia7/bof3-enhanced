@@ -14,6 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -169,12 +170,12 @@ ConvertYuv420ToRgbaSse41(const std::uint8_t* y_plane, int y_stride, const std::u
         int col = 0;
         for (; col + kSse41ChromaCols <= cols; col += kSse41ChromaCols)
         {
-            const __m128i cbv = _mm_sub_epi32(
-                _mm_cvtepu8_epi32(_mm_cvtsi32_si128(*reinterpret_cast<const int*>(cb + col))),
-                c_off);
-            const __m128i crv = _mm_sub_epi32(
-                _mm_cvtepu8_epi32(_mm_cvtsi32_si128(*reinterpret_cast<const int*>(cr + col))),
-                c_off);
+            std::int32_t cb_word = 0;
+            std::int32_t cr_word = 0;
+            std::memcpy(&cb_word, cb + col, sizeof(cb_word));
+            std::memcpy(&cr_word, cr + col, sizeof(cr_word));
+            const __m128i cbv = _mm_sub_epi32(_mm_cvtepu8_epi32(_mm_cvtsi32_si128(cb_word)), c_off);
+            const __m128i crv = _mm_sub_epi32(_mm_cvtepu8_epi32(_mm_cvtsi32_si128(cr_word)), c_off);
             const __m128i r = _mm_srai_epi32(_mm_mullo_epi32(crv, cr_r), 16);
             const __m128i g = _mm_srai_epi32(
                 _mm_add_epi32(_mm_mullo_epi32(cbv, cb_g), _mm_mullo_epi32(crv, cr_g)), 16);

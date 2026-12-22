@@ -489,4 +489,122 @@ TEST_CASE("mods script: structured events, haptics, lighting, error isolation an
     (*vm)->BeginEventFrame();
     CHECK((*vm)->DispatchStructuredEvent(ev) == 1U);
 }
+
+TEST_CASE("mods script: weather and particles SDK hooks and render.write gate")
+{
+    struct WeatherActions final : public IModActions
+    {
+        [[nodiscard]] bool LevelLocked(int) const override { return false; }
+
+        void SetLevelLocked(int, bool) override {}
+
+        void RestoreParty(int, int) override {}
+
+        void GrantItem(int, int, int) override {}
+
+        void Message(std::string_view) override {}
+
+        void Cue(std::string_view) override {}
+
+        void SetFlag(int, bool) override {}
+
+        [[nodiscard]] VictoryFacts Victory() const override { return {}; }
+
+        void Log(LogSeverity, std::string_view) override {}
+
+        void WeatherSet(const WeatherSpec& spec) override { global_weather = spec; }
+
+        void WeatherClear() override { global_weather = {}; }
+
+        [[nodiscard]] WeatherSpec WeatherGet(std::uint16_t area_id) const override
+        {
+            return area_id == 7U ? area_weather : global_weather;
+        }
+
+        void WeatherSetArea(std::uint16_t area_id, const WeatherSpec& spec) override
+        {
+            if (area_id == 7U)
+            {
+                area_weather = spec;
+            }
+        }
+
+        void WeatherClearArea(std::uint16_t area_id) override
+        {
+            if (area_id == 7U)
+            {
+                area_weather = {};
+            }
+        }
+
+        std::size_t ParticlesEmit(const ParticleEmitSpec& spec) override
+        {
+            last_emit = spec;
+            particle_count += spec.count;
+            return spec.count;
+        }
+
+        void ParticlesClear() override { particle_count = 0U; }
+
+        [[nodiscard]] std::size_t ParticlesCount() const override { return particle_count; }
+
+        WeatherSpec global_weather{};
+        WeatherSpec area_weather{};
+        ParticleEmitSpec last_emit{};
+        std::size_t particle_count = 0U;
+    };
+
+    WeatherActions actions;
+    // Without render.write capability, read-only calls succeed and mutators fail loudly.
+    auto ro_vm = Vm::Create(VmConfig{.actions = &actions});
+    CHECK(ro_vm.has_value());
+    if (!ro_vm.has_value())
+    {
+        return;
+    }
+    const auto ro_load = (*ro_vm)->Load("weather_ro", R"(
+        assert(weather.get().preset == "clear")
+        assert(particles.count() == 0)
+        local ok1 = pcall(function() weather.set("rain") end)
+        local ok2 = pcall(function() particles.emit({kind="ember", count=3}) end)
+        assert(not ok1 and not ok2)
+    )");
+    if (!ro_load.has_value())
+    {
+        CHECK_MESSAGE(ro_load.has_value(), ro_load.error());
+    }
+
+    // With render.write capability, all weather and particle calls round-trip cleanly.
+    constexpr std::array<std::string_view, 1> kRenderCaps = {"render.write"};
+    auto rw_vm =
+        Vm::Create(VmConfig{.grants = Grants{.capabilities = kRenderCaps}, .actions = &actions});
+    CHECK(rw_vm.has_value());
+    if (!rw_vm.has_value())
+    {
+        return;
+    }
+    const auto rw_load = (*rw_vm)->Load("weather_rw", R"(
+        assert(weather ~= nil and particles ~= nil)
+        weather.set({preset="storm", intensity=1.4, wind_x=-0.2, tint_rgb=0x90B0FF, light_gain=1.2})
+        assert(weather.get().preset == "storm")
+        assert(weather.get().enabled == true)
+        weather.set_area(7, "snow")
+        assert(weather.get(7).preset == "snow")
+        local n = particles.emit({kind="chrysm_sparkle", layer="effect_front", count=12, emissive=1.5, color=0x50E0FF})
+        assert(n == 12 and particles.count() == 12)
+        weather.clear_area(7)
+        assert(weather.get(7).preset == "clear")
+        particles.clear()
+        assert(particles.count() == 0)
+        weather.clear()
+        assert(weather.get().preset == "clear")
+    )");
+    if (!rw_load.has_value())
+    {
+        CHECK_MESSAGE(rw_load.has_value(), rw_load.error());
+    }
+    CHECK(actions.last_emit.kind == "chrysm_sparkle");
+    CHECK(actions.last_emit.layer == "effect_front");
+    CHECK(actions.last_emit.color_rgb == 0x50E0FFU);
+}
 } // namespace

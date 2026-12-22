@@ -148,6 +148,7 @@ psx::Gp0PacketObserverFn s_gp0_observer = nullptr;
 psx::IVideo* s_active_video = nullptr;
 psx::OrderingTableClipFn s_ordering_table_clip = nullptr;
 psx::OrderingTableWorldEndFn s_world_end = nullptr;
+psx::OrderingTableBucketsFn s_ot_buckets = nullptr;
 psx::PrimitiveOwnerFn s_primitive_owner = nullptr;
 psx::SceneOwnerHooks s_owner_hooks{};
 
@@ -547,9 +548,43 @@ const void* BeginScene(psx::IVideo* video, const void* root)
     return world_end;
 }
 
-void AdvanceOrderingNode(psx::IVideo* video, void* cur, const void* world_end, const void* begin,
-                         const void* end, bool& clipped, bool& saw_overlay)
+void UpdateDrawBucketForNode(psx::IVideo* video, const void* cur,
+                             const psx::OrderingTableBuckets& buckets, psx::DrawBucket& current)
 {
+    if (!buckets.valid)
+    {
+        return;
+    }
+    // Check next expected bucket downward (Backdrop 7 -> TopFade 0) first for O(1) common case.
+    const auto idx_start = current == psx::DrawBucket::Unknown
+                               ? static_cast<int>(psx::kDrawBucketCount) - 1
+                               : static_cast<int>(current) - 1;
+    if (idx_start >= 0 && cur == buckets.heads[static_cast<std::size_t>(idx_start)])
+    {
+        current = static_cast<psx::DrawBucket>(idx_start);
+        video->SetDrawBucket(current);
+        return;
+    }
+    for (int i = static_cast<int>(psx::kDrawBucketCount) - 1; i >= 0; --i)
+    {
+        if (cur == buckets.heads[static_cast<std::size_t>(i)])
+        {
+            const auto next = static_cast<psx::DrawBucket>(i);
+            if (next != current)
+            {
+                current = next;
+                video->SetDrawBucket(current);
+            }
+            return;
+        }
+    }
+}
+
+void AdvanceOrderingNode(psx::IVideo* video, void* cur, const void* world_end, const void* begin,
+                         const void* end, const psx::OrderingTableBuckets& buckets,
+                         psx::DrawBucket& bucket, bool& clipped, bool& saw_overlay)
+{
+    UpdateDrawBucketForNode(video, cur, buckets, bucket);
     if (cur == world_end)
     {
         saw_overlay = true;
@@ -565,12 +600,19 @@ void AdvanceOrderingNode(psx::IVideo* video, void* cur, const void* world_end, c
 void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, const void* end)
 {
     const void* world_end = BeginScene(video, root);
+    psx::OrderingTableBuckets buckets{};
+    if (video && s_ot_buckets)
+    {
+        buckets.valid = s_ot_buckets(root, &buckets);
+    }
+    psx::DrawBucket bucket = psx::DrawBucket::Unknown;
     bool clipped = false;
     bool saw_overlay = false;
     void* cur = root;
     for (std::uint32_t n = 0; cur != nullptr && n < kMaxPackets; ++n)
     {
-        AdvanceOrderingNode(video, cur, world_end, begin, end, clipped, saw_overlay);
+        AdvanceOrderingNode(video, cur, world_end, begin, end, buckets, bucket, clipped,
+                            saw_overlay);
         const std::uint64_t tag = GPULoadTag(cur);
         const auto len = static_cast<std::uint32_t>(tag >> kGPULenShift);
         if (len > 0U)
@@ -583,6 +625,10 @@ void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, co
             break;
         }
         cur = GPUDecodePtr(next);
+    }
+    if (bucket != psx::DrawBucket::Unknown)
+    {
+        video->SetDrawBucket(psx::DrawBucket::Unknown);
     }
     if (world_end != nullptr && !saw_overlay)
     {
@@ -601,6 +647,11 @@ namespace psx
 void SetOrderingTableWorldEnd(OrderingTableWorldEndFn query) noexcept
 {
     s_world_end = query;
+}
+
+void SetOrderingTableBuckets(OrderingTableBucketsFn query) noexcept
+{
+    s_ot_buckets = query;
 }
 
 void SetOrderingTableClip(OrderingTableClipFn query) noexcept

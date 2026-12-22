@@ -7,7 +7,7 @@
 #include "base/hash.h"
 #include "base/log.h"
 #include "base/math.h"
-#include "gpu_sdl3_internal.h"
+#include "internal.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 
@@ -1099,7 +1099,9 @@ void SeedMsaaTargetRect(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* resolved_tex,
     const SDL_GPUTextureSamplerBinding binding{resolved_tex, ActiveGPU().res.sampler.Get()};
     SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
     const PresentUbo ubo{0.0F, 0.0F, fw, fh, fw, fh, fw, fh, 1.0F, fh, fw, 0.0F};
+    const PresentHdrUbo hdr_ubo{};
     SDL_PushGPUFragmentUniformData(cmd, 0, &ubo, sizeof(ubo));
+    SDL_PushGPUFragmentUniformData(cmd, 1, &hdr_ubo, sizeof(hdr_ubo));
     SDL_DrawGPUPrimitives(pass, kPresentTriangleVertices, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
 }
@@ -1931,6 +1933,10 @@ void RestorePage(const std::uint8_t* info, std::size_t page)
     gpu.present.light_sources[page] = info[1] != 0;
     gpu.present.material_normal_pages[page] = false;
     gpu.present.battle_reveal_pages[page] = false;
+    gpu.present.game_ui_pages[page] = false;
+    gpu.present.top_fade_pages[page] = false;
+    gpu.present.game_ui_cleared[page] = false;
+    gpu.present.top_fade_cleared[page] = false;
     gpu.present.light_page_tick[page].reset();
     gpu.present.pending_world_layer = false;
     if (gpu.present.light_pages[page])
@@ -2219,6 +2225,22 @@ extern "C"
         ResetHwBlendDepth(area);
         ClearScaledTargets(area, r5, g5, b5);
         BeginFieldPage(area, r5, g5, b5);
+        constexpr int kPageHeight = kWideBaseHeight / 2;
+        if (IsFullWidthMainDisplayScissor(area) && area.h >= kPageHeight)
+        {
+            auto& gpu = ActiveGPU();
+            for (std::size_t p = 0; p < 2U; ++p)
+            {
+                const int py = static_cast<int>(p) * kPageHeight;
+                if (area.y <= py && (area.y + area.h) >= (py + kPageHeight))
+                {
+                    gpu.present.game_ui_pages[p] = false;
+                    gpu.present.top_fade_pages[p] = false;
+                    gpu.present.game_ui_cleared[p] = false;
+                    gpu.present.top_fade_cleared[p] = false;
+                }
+            }
+        }
     }
 
     const std::uint16_t* ResolveLoadImageSource(const GPUPacketWord* p)
@@ -2578,6 +2600,10 @@ extern "C"
         gpu.present.light_sources[dp] = gpu.present.light_sources[sp];
         gpu.present.material_normal_pages[dp] = gpu.present.material_normal_pages[sp];
         gpu.present.battle_reveal_pages[dp] = gpu.present.battle_reveal_pages[sp];
+        gpu.present.game_ui_pages[dp] = false;
+        gpu.present.top_fade_pages[dp] = false;
+        gpu.present.game_ui_cleared[dp] = false;
+        gpu.present.top_fade_cleared[dp] = false;
         gpu.present.environment[dp] = gpu.present.environment[sp];
         gpu.present.light_page_tick[dp] = platform::CurrentVideoTick();
     }

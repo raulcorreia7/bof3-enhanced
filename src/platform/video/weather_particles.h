@@ -1,0 +1,143 @@
+#pragma once
+
+#include "platform/video/render_overrides.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string_view>
+
+namespace platform
+{
+
+inline constexpr std::size_t kMaxWeatherParticles = 1024U;
+inline constexpr std::size_t kMaxWeatherParticleLights = 8U;
+inline constexpr std::size_t kVerticesPerWeatherParticle = 6U;
+
+enum class WeatherPreset : std::uint8_t
+{
+    Clear = 0,
+    Rain = 1,
+    Storm = 2,
+    Snow = 3,
+    Blizzard = 4,
+    Dust = 5,
+    Fireflies = 6,
+    Embers = 7,
+    Sandstorm = 8,
+    Chrysm = 9,
+    Leaves = 10,
+};
+
+enum class ParticleKind : std::uint8_t
+{
+    Rain = 0,
+    RainSplash = 1,
+    Snow = 2,
+    Firefly = 3,
+    Ember = 4,
+    DesertSand = 5,
+    ChrysmSparkle = 6,
+    LeafPetal = 7,
+};
+
+enum class ParticleLayer : std::uint8_t
+{
+    Effect = 0, // ot[3] - behind foreground effects and strictly behind GameUI
+    EffectFront = 1, // ot[2] - foreground weather, still strictly behind GameUI
+};
+
+struct WeatherConfig
+{
+    WeatherPreset preset = WeatherPreset::Clear;
+    float intensity = 0.0F; // [0.0, 2.0]
+    float wind_x = 0.0F; // normalized screen units/sec
+    float wind_y = 0.0F;
+    std::uint32_t tint_rgb = 0xFFFFFFU;
+    float light_gain = 1.0F; // Radiance Cascades emissive spark multiplier
+    bool enabled = false;
+};
+
+struct WeatherPresetTable
+{
+    WeatherConfig global{};
+    std::array<std::optional<WeatherConfig>, 512> area_overrides{};
+    std::uint32_t schema = 1U;
+};
+
+struct ParticleEmitParams
+{
+    ParticleKind kind = ParticleKind::Ember;
+    ParticleLayer layer = ParticleLayer::Effect;
+    std::size_t count = 8U;
+    float origin_x = 0.5F; // [0.0, 1.0] normalized screen space
+    float origin_y = 0.5F;
+    float spread_x = 0.12F;
+    float spread_y = 0.08F;
+    float speed = 0.25F;
+    float size = 1.0F;
+    float life_sec = 1.2F;
+    float emissive = 0.0F;
+    std::uint32_t color_rgb = 0xFFFFFFU;
+};
+
+struct WeatherParticleVertex
+{
+    float x = 0.0F;
+    float y = 0.0F;
+    float u = 0.0F;
+    float v = 0.0F;
+    float r = 1.0F;
+    float g = 1.0F;
+    float b = 1.0F;
+    float a = 1.0F;
+    float kind = 0.0F;
+    float emissive = 0.0F;
+};
+
+[[nodiscard]] std::optional<WeatherPreset> FindWeatherPreset(std::string_view name) noexcept;
+[[nodiscard]] std::string_view WeatherPresetName(WeatherPreset preset) noexcept;
+[[nodiscard]] std::optional<ParticleKind> FindParticleKind(std::string_view name) noexcept;
+[[nodiscard]] std::string_view ParticleKindName(ParticleKind kind) noexcept;
+[[nodiscard]] WeatherConfig MakeDefaultWeatherConfig(WeatherPreset preset,
+                                                     float intensity = 1.0F) noexcept;
+
+// Parses schema=1 TOML containing [weather] and optional [area.<id>] sections.
+[[nodiscard]] bool ParseWeatherPresetsTOML(std::string_view text, WeatherPresetTable& out);
+
+// Runtime state API (zero heap allocation in steady state; hard-disabled in --vanilla).
+void SetWeatherVanillaDisabled(bool disabled) noexcept;
+[[nodiscard]] bool IsWeatherVanillaDisabled() noexcept;
+
+void SetWeatherOverride(const WeatherConfig& config) noexcept;
+void ClearWeatherOverride() noexcept;
+void SetAreaWeatherOverride(std::uint16_t area_id, const WeatherConfig& config) noexcept;
+void ClearAreaWeatherOverride(std::uint16_t area_id) noexcept;
+void SetPackWeatherTable(const WeatherPresetTable& table) noexcept;
+void ClearWeatherModOverrides() noexcept;
+
+[[nodiscard]] WeatherConfig GetEffectiveWeather(std::uint16_t area_id = 0U) noexcept;
+
+// Pre-allocated SOA particle pool operations (zero heap allocations per frame).
+void SeedWeatherParticles(std::uint32_t seed) noexcept;
+void ClearParticles() noexcept;
+[[nodiscard]] std::size_t ActiveParticleCount() noexcept;
+[[nodiscard]] bool HasActiveWeatherParticles() noexcept;
+
+// Returns number of particles actually emitted into the fixed-capacity pool.
+std::size_t EmitParticles(const ParticleEmitParams& params) noexcept;
+
+// Steps active weather spawner and particle physics by dt_sec for the active area.
+void StepWeatherParticles(float dt_sec, std::uint16_t area_id = 0U) noexcept;
+
+// Writes depth-sorted billboard triangles (Effect first, then EffectFront) into out.
+// Returns vertex count (always a multiple of 6). Zero allocations.
+std::size_t FillParticleVertices(WeatherParticleVertex* out, std::size_t capacity, float view_w,
+                                 float view_h) noexcept;
+
+// Extracts up to kMaxWeatherParticleLights brightest emissive sparks for Radiance Cascades.
+std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity) noexcept;
+[[nodiscard]] bool HasActiveParticleLights() noexcept;
+
+} // namespace platform

@@ -17,6 +17,7 @@
 #include "features/mods/script_session.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
+#include "platform/video/weather_particles.h"
 #include "platform/window/bundled_packs.h"
 #include "platform/window/host.h"
 #include "runtime/dev_room.h"
@@ -82,9 +83,13 @@ platform::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::RenderAtm
     out.radiance_gain = s.radiance_gain;
     out.radiance_reach = s.radiance_reach;
     out.shadow_strength = s.shadow_strength;
+    out.shadow_softness = s.shadow_softness;
     out.ao_strength = s.ao_strength;
     out.rim_strength = s.rim_strength;
     out.shaft_strength = s.shaft_strength;
+    out.reflection_strength = s.reflection_strength;
+    out.reflection_ripple = s.reflection_ripple;
+    out.reflection_zone_mask = s.reflection_zone_mask;
     out.fog_density = s.fog_density;
     out.fog_color = s.fog_color;
     out.weather = s.weather;
@@ -110,9 +115,13 @@ modding::RenderAtmosphereSpec ToModAtmosphere(const platform::RenderAtmosphereOv
     out.radiance_gain = a.radiance_gain;
     out.radiance_reach = a.radiance_reach;
     out.shadow_strength = a.shadow_strength;
+    out.shadow_softness = a.shadow_softness;
     out.ao_strength = a.ao_strength;
     out.rim_strength = a.rim_strength;
     out.shaft_strength = a.shaft_strength;
+    out.reflection_strength = a.reflection_strength;
+    out.reflection_ripple = a.reflection_ripple;
+    out.reflection_zone_mask = a.reflection_zone_mask;
     out.fog_density = a.fog_density;
     out.fog_color = a.fog_color;
     out.weather = a.weather;
@@ -263,6 +272,76 @@ void WireMaterialCallbacks(Session& app, ScriptHostCallbacks& cb)
     cb.render_reload = [&app]()
     { RunIfNotVanilla(app, [] { platform::ReloadRenderOverrides(); }); };
     cb.render_clear_all = []() { platform::ClearRenderModOverrides(); };
+    const auto to_weather_cfg = [](const modding::WeatherSpec& spec)
+    {
+        const platform::WeatherPreset preset =
+            platform::FindWeatherPreset(spec.preset).value_or(platform::WeatherPreset::Clear);
+        platform::WeatherConfig cfg = platform::MakeDefaultWeatherConfig(preset, spec.intensity);
+        if (spec.wind_x != 0.0F)
+        {
+            cfg.wind_x = spec.wind_x;
+        }
+        if (spec.wind_y != 0.0F)
+        {
+            cfg.wind_y = spec.wind_y;
+        }
+        cfg.tint_rgb = spec.tint_rgb;
+        cfg.light_gain = spec.light_gain;
+        cfg.enabled = spec.enabled && preset != platform::WeatherPreset::Clear;
+        return cfg;
+    };
+    cb.weather_set = [&app, to_weather_cfg](const modding::WeatherSpec& spec)
+    { RunIfNotVanilla(app, [&] { platform::SetWeatherOverride(to_weather_cfg(spec)); }); };
+    cb.weather_clear = [&app]() { RunIfNotVanilla(app, [] { platform::ClearWeatherOverride(); }); };
+    cb.weather_get = [](std::uint16_t area_id)
+    {
+        const platform::WeatherConfig cfg = platform::GetEffectiveWeather(area_id);
+        return modding::WeatherSpec{
+            .preset = std::string(platform::WeatherPresetName(cfg.preset)),
+            .intensity = cfg.intensity,
+            .wind_x = cfg.wind_x,
+            .wind_y = cfg.wind_y,
+            .tint_rgb = cfg.tint_rgb,
+            .light_gain = cfg.light_gain,
+            .enabled = cfg.enabled,
+        };
+    };
+    cb.weather_set_area =
+        [&app, to_weather_cfg](std::uint16_t area_id, const modding::WeatherSpec& spec)
+    {
+        RunIfNotVanilla(app,
+                        [&] { platform::SetAreaWeatherOverride(area_id, to_weather_cfg(spec)); });
+    };
+    cb.weather_clear_area = [&app](std::uint16_t area_id)
+    { RunIfNotVanilla(app, [&] { platform::ClearAreaWeatherOverride(area_id); }); };
+    cb.particles_emit = [&app](const modding::ParticleEmitSpec& spec) -> std::size_t
+    {
+        if (app.options.vanilla)
+        {
+            return 0U;
+        }
+        const auto kind =
+            platform::FindParticleKind(spec.kind).value_or(platform::ParticleKind::Ember);
+        const auto layer = spec.layer == "effect_front" ? platform::ParticleLayer::EffectFront
+                                                        : platform::ParticleLayer::Effect;
+        return platform::EmitParticles({
+            .kind = kind,
+            .layer = layer,
+            .count = spec.count,
+            .origin_x = spec.origin_x,
+            .origin_y = spec.origin_y,
+            .spread_x = spec.spread_x,
+            .spread_y = spec.spread_y,
+            .speed = spec.speed,
+            .size = spec.size,
+            .life_sec = spec.life_sec,
+            .emissive = spec.emissive,
+            .color_rgb = spec.color_rgb,
+        });
+    };
+    cb.particles_clear = [&app]() { RunIfNotVanilla(app, [] { platform::ClearParticles(); }); };
+    cb.particles_count = []() { return platform::ActiveParticleCount(); };
+    cb.weather_clear_all = []() { platform::ClearWeatherModOverrides(); };
 }
 
 void WireHostSettingsCallbacks(Session& app, ScriptHostCallbacks& cb)

@@ -6,7 +6,7 @@
 #include "base/fs.h"
 #include "base/os.h"
 #include "base/profile.h"
-#include "gpu_sdl3_internal.h"
+#include "internal.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
@@ -148,7 +148,8 @@ void PushVertexUniforms(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec, 
     const VertexUbo vubo{
         .draw_offset_x =
             static_cast<float>(ActiveGPU().draw_offset_x + spec.offset_x_extra) * units,
-        .draw_offset_y = static_cast<float>(ActiveGPU().draw_offset_y) * units,
+        .draw_offset_y =
+            static_cast<float>(ActiveGPU().draw_offset_y + spec.offset_y_extra) * units,
         .half_pixel_x = half_x,
         .half_pixel_y = half_y,
         .target_width = static_cast<float>(spec.target_w) * units,
@@ -458,6 +459,78 @@ void EmitMaterialRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo
     SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), static_cast<Uint32>(bindings.size()));
     SDL_PushGPUFragmentUniformData(cmd, 0, &ubo, sizeof(ubo));
     SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
+}
+
+bool IsIsolatedOverlayBucket(psx::DrawBucket bucket) noexcept
+{
+    return bucket == psx::DrawBucket::GameUI || bucket == psx::DrawBucket::TopFade;
+}
+
+SDL_GPUGraphicsPipeline* LayerPipelineForRun(PsxBlendMode blend) noexcept
+{
+    const auto& pipes = ActiveGPU().res.psx_layer_pipes;
+    // Pipeline 3 (REVERSE_SUBTRACT) handles untextured Sub; pipeline 1 (ONE / ONE_MINUS_SRC_ALPHA,
+    // ZERO / ONE_MINUS_SRC_ALPHA) is exact for Opaque, Mix50, Add, and Add25 including mixed
+    // opaque/semi-transparent texels within a textured sprite.
+    return blend == PsxBlendMode::HwSub ? pipes[3].Get() : pipes[1].Get();
+}
+
+void EmitLayerRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
+{
+    const auto& gpu = ActiveGPU();
+    SDL_GPUGraphicsPipeline* bound_pipe = nullptr;
+    SDL_GPUTexture* bound_tex = nullptr;
+    bool bound_any = false;
+    bool has_pushed = false;
+    int pushed_scale = -1;
+    SDL_Rect pushed_rect{0, 0, 0, 0};
+    bool pushed_authored = false;
+    auto* vram = gpu.targets.vram_sample.Get();
+    if (spec.use_upscaled && !gpu.batch.batch_tex_runs.empty())
+    {
+        for (const BatchTexRun& run : gpu.batch.batch_tex_runs)
+        {
+            SDL_GPUGraphicsPipeline* pipe = LayerPipelineForRun(run.blend);
+            if (pipe != bound_pipe)
+            {
+                SDL_BindGPUGraphicsPipeline(pass, pipe);
+                bound_pipe = pipe;
+            }
+            if (!bound_any || run.tex != bound_tex)
+            {
+                BindFragmentTextures(pass, vram, run.tex);
+                bound_tex = run.tex;
+                bound_any = true;
+            }
+            const bool rect_same =
+                run.texel_rect.x == pushed_rect.x && run.texel_rect.y == pushed_rect.y &&
+                run.texel_rect.w == pushed_rect.w && run.texel_rect.h == pushed_rect.h;
+            if (!has_pushed || run.scale != pushed_scale || !rect_same ||
+                pushed_authored != run.authored_brightmap)
+            {
+                PushFragUniforms(cmd, spec.scale, run.scale, run.texel_rect, false, false,
+                                 spec.offset_x_extra, false, run.authored_brightmap);
+                pushed_scale = run.scale;
+                pushed_rect = run.texel_rect;
+                pushed_authored = run.authored_brightmap;
+                has_pushed = true;
+            }
+            SDL_DrawGPUIndexedPrimitives(pass, run.index_count, 1, run.first_index, 0, 0);
+        }
+        return;
+    }
+    BindFragmentTextures(pass, vram, nullptr);
+    PushFragUniforms(cmd, spec.scale, 0, {0, 0, 0, 0}, false, false, spec.offset_x_extra, false);
+    for (const BatchDrawRun& run : gpu.batch.batch_runs)
+    {
+        SDL_GPUGraphicsPipeline* pipe = LayerPipelineForRun(run.blend);
+        if (pipe != bound_pipe)
+        {
+            SDL_BindGPUGraphicsPipeline(pass, pipe);
+            bound_pipe = pipe;
+        }
+        SDL_DrawGPUIndexedPrimitives(pass, run.index_count, 1, run.first_index, 0, 0);
+    }
 }
 
 void EmitMaterialNormal(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
@@ -1544,6 +1617,10 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
     {
         EmitBattleActor(pass, cmd, spec.battle_actor);
     }
+    else if (spec.layer_pass)
+    {
+        EmitLayerRuns(pass, cmd, spec);
+    }
     else if (spec.use_upscaled && !ActiveGPU().batch.batch_tex_runs.empty())
     {
         EmitUpscaledBatchRuns(pass, cmd, spec, use_msaa, use_msaa_blend);
@@ -2219,7 +2296,65 @@ extern "C"
                   .needs_dst = needs_dst});
     }
 
-    void DispatchFlushTargets(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wide,
+    void DispatchLayerFlushTarget(SDL_GPUCommandBuffer* cmd, bool draw_upscaled)
+    {
+        platform::GPUContext& gpu = ActiveGPU();
+        if (!EnsureLayerPipelines())
+        {
+            return;
+        }
+        constexpr int kPageHeight = kWideBaseHeight / 2;
+        const bool is_ui = gpu.present.draw_bucket == psx::DrawBucket::GameUI;
+        const std::size_t page = DisplayPageIndex(gpu.batch.scissor.y);
+        const PostSlot slot = is_ui
+                                  ? (page == 0U ? PostSlot::GameUIPage0 : PostSlot::GameUIPage1)
+                                  : (page == 0U ? PostSlot::TopFadePage0 : PostSlot::TopFadePage1);
+        const unsigned scale = std::max(1U, gpu.targets.wide_target_scale);
+        const unsigned layer_w = gpu.targets.wide_target_w;
+        const unsigned layer_h = static_cast<unsigned>(kPageHeight) * scale;
+        auto& cleared =
+            is_ui ? gpu.present.game_ui_cleared[page] : gpu.present.top_fade_cleared[page];
+        auto& has_page = is_ui ? gpu.present.game_ui_pages[page] : gpu.present.top_fade_pages[page];
+        auto& pass_slot = PostPass(slot);
+        if (!cleared || !pass_slot.target || pass_slot.target_w != layer_w ||
+            pass_slot.target_h != layer_h)
+        {
+            if (!ClearLayerTargetPage(slot, layer_w, layer_h, cmd))
+            {
+                return;
+            }
+            cleared = true;
+            has_page = false;
+        }
+        const int extra = psx::WidescreenHostExtraCols();
+        const int page_y = static_cast<int>(page) * kPageHeight;
+        SDL_Rect page_scissor = BatchWideClip(extra);
+        const int y0 = std::clamp(page_scissor.y - page_y, 0, kPageHeight);
+        const int y1 = std::clamp(page_scissor.y + page_scissor.h - page_y, y0, kPageHeight);
+        page_scissor.y = y0;
+        page_scissor.h = y1 - y0;
+        if (page_scissor.w <= 0 || page_scissor.h <= 0)
+        {
+            return;
+        }
+        DrawBatchToTarget(cmd, {.target = pass_slot.target.Get(),
+                                .dst_tex = gpu.targets.vram_sample.Get(),
+                                .vbuf_offset = gpu.res.batch_vbuf_offset,
+                                .ibuf_offset = gpu.res.batch_ibuf_offset,
+                                .scale = scale,
+                                .offset_x_extra = extra,
+                                .offset_y_extra = -page_y,
+                                .target_w = WideLogicalWidth(),
+                                .target_h = kPageHeight,
+                                .scissor_1x = page_scissor,
+                                .use_upscaled = draw_upscaled,
+                                .canonical = false,
+                                .needs_dst = false,
+                                .layer_pass = true});
+        has_page = true;
+    }
+
+    bool DispatchFlushTargets(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wide,
                               bool draw_upscaled)
     {
         platform::GPUContext& gpu = ActiveGPU();
@@ -2236,6 +2371,14 @@ extern "C"
                                 .canonical = true,
                                 .needs_dst = needs_dst});
         DispatchScaledFlushTarget(cmd, needs_dst, draw_upscaled);
+        const bool isolate_layer =
+            draw_wide && gpu.present.LayerIsolationEligible(gpu.display_rgb24, draw_wide) &&
+            IsIsolatedOverlayBucket(gpu.present.draw_bucket);
+        if (isolate_layer)
+        {
+            DispatchLayerFlushTarget(cmd, draw_upscaled);
+            return true;
+        }
         DispatchWideFlushTarget(cmd, needs_dst, draw_wide, draw_upscaled);
         if (gpu.present.scene_layer != psx::SceneLayer::Inactive)
         {
@@ -2243,6 +2386,7 @@ extern "C"
             DispatchMaterialNormal(cmd, PostSlot::MaterialNormal, gpu.res.batch_vbuf_offset, 1.0F);
             DispatchBattleActor(cmd, PostSlot::BattleActor, gpu.res.batch_vbuf_offset, 1.0F);
         }
+        return false;
     }
 
     bool ShouldDrawUpscaledBatch(bool draw_wide) noexcept
@@ -2304,8 +2448,8 @@ extern "C"
         {
             return;
         }
-        DispatchFlushTargets(cmd, needs_dst, draw_wide, draw_upscaled);
-        if (ActiveGPU().motion_state.motion.rendering)
+        const bool isolated = DispatchFlushTargets(cmd, needs_dst, draw_wide, draw_upscaled);
+        if (!isolated && ActiveGPU().motion_state.motion.rendering)
         {
             DrawFieldMidpoint(cmd, needs_dst, draw_upscaled);
         }

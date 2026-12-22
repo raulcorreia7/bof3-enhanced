@@ -61,9 +61,13 @@ struct RenderAtmosphereOverride
     std::optional<float> radiance_gain = std::nullopt;
     std::optional<float> radiance_reach = std::nullopt;
     std::optional<float> shadow_strength = std::nullopt;
+    std::optional<float> shadow_softness = std::nullopt;
     std::optional<float> ao_strength = std::nullopt;
     std::optional<float> rim_strength = std::nullopt;
     std::optional<float> shaft_strength = std::nullopt;
+    std::optional<float> reflection_strength = std::nullopt;
+    std::optional<float> reflection_ripple = std::nullopt;
+    std::optional<int> reflection_zone_mask = std::nullopt;
     std::optional<float> fog_density = std::nullopt;
     std::optional<std::uint32_t> fog_color = std::nullopt;
     std::optional<int> weather = std::nullopt;

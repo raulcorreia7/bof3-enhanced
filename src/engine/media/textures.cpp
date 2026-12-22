@@ -143,8 +143,15 @@ public:
         {
             if (file.starts_with("media/render/"))
             {
-                Claim(file, std::string_view("media/render/").size(), archive.get());
-                m_raw |= file.ends_with(".rgba");
+                if (IsCompanionBrightmapFilename(file))
+                {
+                    m_companions = true;
+                }
+                else
+                {
+                    Claim(file, std::string_view("media/render/").size(), archive.get());
+                    m_raw |= file.ends_with(".rgba");
+                }
             }
             else if (file.starts_with("media/items/"))
             {
@@ -432,6 +439,10 @@ public:
         {
             mask = ResolveCompanionMask(pack, "emissive", width, height, id, raw_id);
         }
+        if (!mask && (info.authored_brightmap || !has_albedo))
+        {
+            mask = ResolveCompanionMask(pack, "render", width, height, id, raw_id);
+        }
         const bool want_normal = info.normal_rgba != nullptr || !has_albedo;
         const bool want_orm = info.orm_rgba != nullptr || !has_albedo;
         const auto normal_img =
@@ -620,17 +631,32 @@ private:
         const auto try_id =
             [&](std::string_view key) -> platform::media::TextureDecodeCache::ImagePtr
         {
-            const auto path = std::format("media/{}/{}.png", folder, key);
-            const PackArchive* pack = m_mods.Resolve(path, &m_base);
-            if (!pack && preferred && preferred->FileSize(path))
+            const std::array<std::string_view, 4> suffixes =
+                folder == "render"
+                    ? std::array<std::string_view, 4>{"_e", "_brightmap", "_emissive", ""}
+                    : kBrightmapSuffixes;
+            for (const std::string_view suffix : suffixes)
             {
-                pack = preferred;
+                if (folder == "render" && suffix.empty())
+                {
+                    continue;
+                }
+                const auto path = std::format("media/{}/{}{}.png", folder, key, suffix);
+                const PackArchive* pack = m_mods.Resolve(path, &m_base);
+                if (!pack && preferred && preferred->FileSize(path))
+                {
+                    pack = preferred;
+                }
+                if (!pack)
+                {
+                    continue;
+                }
+                if (auto img = ReadBrightmapMask(*pack, path, width, height))
+                {
+                    return img;
+                }
             }
-            if (!pack)
-            {
-                return {};
-            }
-            return ReadMask(*pack, folder, width, height, key);
+            return {};
         };
         if (auto img = try_id(id))
         {
@@ -720,6 +746,56 @@ private:
                        std::span<const std::uint32_t>(src, static_cast<std::size_t>(width) *
                                                                static_cast<std::size_t>(height)),
                        out);
+    }
+
+    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
+    ReadBrightmapMask(const PackArchive& pack, std::string_view path, int width, int height) const
+    {
+        if (!pack.FileSize(path))
+        {
+            return {};
+        }
+        const int max_w = width * kScale;
+        const int max_h = height * kScale;
+        auto image = ReadImage(pack, path, {.max_width = max_w, .max_height = max_h});
+        if (!image)
+        {
+            return {};
+        }
+        if (image->width == width && image->height == height)
+        {
+            return image;
+        }
+        if (image->width != max_w || image->height != max_h)
+        {
+            core::Log::Warn("disc", "Invalid brightmap {}, expected {}x{} or {}x{}", path, width,
+                            height, max_w, max_h);
+            return {};
+        }
+        // Downsample 4x companion brightmaps to native texel grid for RestoreCoverage().
+        constexpr std::size_t kRgbaChannels = 4U;
+        auto down = std::make_shared<platform::media::DecodedImage>();
+        down->width = width;
+        down->height = height;
+        down->rgba.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) *
+                          kRgbaChannels);
+        const std::size_t src_pitch = static_cast<std::size_t>(max_w);
+        constexpr std::size_t kHalfScale = kScale / 2U;
+        for (int y = 0; y < height; ++y)
+        {
+            for (int x = 0; x < width; ++x)
+            {
+                const std::size_t sy = (static_cast<std::size_t>(y) * kScale) + kHalfScale;
+                const std::size_t sx = (static_cast<std::size_t>(x) * kScale) + kHalfScale;
+                const std::size_t si = ((sy * src_pitch) + sx) * kRgbaChannels;
+                const std::size_t di =
+                    ((static_cast<std::size_t>(y) * static_cast<std::size_t>(width)) +
+                     static_cast<std::size_t>(x)) *
+                    kRgbaChannels;
+                std::memcpy(down->rgba.data() + di, image->rgba.data() + si, kRgbaChannels);
+            }
+        }
+        return down;
     }
 
     [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr ReadMask(const PackArchive& pack,

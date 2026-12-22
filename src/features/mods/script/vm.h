@@ -259,9 +259,13 @@ struct RenderAtmosphereSpec
     std::optional<float> radiance_gain = std::nullopt;
     std::optional<float> radiance_reach = std::nullopt;
     std::optional<float> shadow_strength = std::nullopt;
+    std::optional<float> shadow_softness = std::nullopt;
     std::optional<float> ao_strength = std::nullopt;
     std::optional<float> rim_strength = std::nullopt;
     std::optional<float> shaft_strength = std::nullopt;
+    std::optional<float> reflection_strength = std::nullopt;
+    std::optional<float> reflection_ripple = std::nullopt;
+    std::optional<int> reflection_zone_mask = std::nullopt;
     std::optional<float> fog_density = std::nullopt;
     std::optional<std::uint32_t> fog_color = std::nullopt;
     std::optional<int> weather = std::nullopt;
@@ -314,6 +318,33 @@ struct RenderMaterialSpec
     float rim_gain = 1.0F;
     float ao_gain = 1.0F;
     std::uint32_t albedo_tint = 0xFFFFFFU;
+};
+
+struct WeatherSpec
+{
+    std::string preset = "clear";
+    float intensity = 0.0F;
+    float wind_x = 0.0F;
+    float wind_y = 0.0F;
+    std::uint32_t tint_rgb = 0xFFFFFFU;
+    float light_gain = 1.0F;
+    bool enabled = false;
+};
+
+struct ParticleEmitSpec
+{
+    std::string kind = "ember";
+    std::string layer = "effect";
+    std::size_t count = 8U;
+    float origin_x = 0.5F;
+    float origin_y = 0.5F;
+    float spread_x = 0.12F;
+    float spread_y = 0.08F;
+    float speed = 0.25F;
+    float size = 1.0F;
+    float life_sec = 1.2F;
+    float emissive = 0.0F;
+    std::uint32_t color_rgb = 0xFFFFFFU;
 };
 
 struct ModInfo
@@ -480,6 +511,22 @@ public:
     virtual void RenderClearMaterialProfiles() {}
 
     virtual void RenderReloadOverrides() {}
+
+    virtual void WeatherSet(const WeatherSpec& /*spec*/) {}
+
+    virtual void WeatherClear() {}
+
+    [[nodiscard]] virtual WeatherSpec WeatherGet(std::uint16_t /*area_id*/) const { return {}; }
+
+    virtual void WeatherSetArea(std::uint16_t /*area_id*/, const WeatherSpec& /*spec*/) {}
+
+    virtual void WeatherClearArea(std::uint16_t /*area_id*/) {}
+
+    virtual std::size_t ParticlesEmit(const ParticleEmitSpec& /*spec*/) { return 0U; }
+
+    virtual void ParticlesClear() {}
+
+    [[nodiscard]] virtual std::size_t ParticlesCount() const { return 0U; }
 };
 
 struct RowOverride

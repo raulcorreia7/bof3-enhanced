@@ -133,7 +133,8 @@ deny frontend -> game
 deny frontend -> sim
 deny frontend -> machine
 deny frontend -> app
-deny path ^src/platform/video/gpu_sdl3_ -> ^(?:src/console/bus/events\.cpp$|src/console/cdrom/|src/console/kernel/|src/console/memcard\.|src/console/pad_bits\.h$|src/console/snapshot\.|src/console/spu/)
+deny path ^src/platform/video/sdl/ -> ^(?:src/console/bus/events\.cpp$|src/console/cdrom/|src/console/kernel/|src/console/memcard\.|src/console/pad_bits\.h$|src/console/snapshot\.|src/console/spu/)
+deny path ^src/platform/video/(?!sdl/|video\.h$|ui2d_sdl3\.h$) -> ^SDL3/SDL_gpu\.h$
 deny path ^src/platform/audio/ -> ^src/console/spu/spu\.h$
 
 # engine may depend on frontend, machine, psx public headers, core, platform (never game, sim, private psx headers, or psyz)

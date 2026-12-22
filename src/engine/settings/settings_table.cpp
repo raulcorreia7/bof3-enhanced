@@ -269,7 +269,9 @@ ConfigLocationPair VideoTextureLocation(std::string_view id, std::string_view ke
 
 ConfigLocationPair VideoColorHUDLocation(std::string_view id, std::string_view key)
 {
-    if (id == "video.dither" || id == "video.color_24bit" || id == "video.chroma_smooth")
+    if (id == "video.dither" || id == "video.color_24bit" || id == "video.chroma_smooth" ||
+        id == "video.hdr" || id == "video.hdr_peak_nits" || id == "video.hdr_paper_white_nits" ||
+        id == "video.tonemap")
     {
         return {"display.color", key};
     }
@@ -884,6 +886,8 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.dither_mode = static_cast<int>(platform::DitherMode::Auto);
     settings.color_24bit = false;
     settings.chroma_smooth = false;
+    settings.hdr_mode = static_cast<int>(platform::HdrMode::Off);
+    settings.tonemap_mode = static_cast<int>(platform::TonemapMode::None);
     settings.linear_filter = false;
 }
 
