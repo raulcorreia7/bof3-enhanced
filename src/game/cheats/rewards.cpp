@@ -8,20 +8,25 @@
 #include "runtime/scaling_math.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <utility>
 extern "C"
 {
 #include "game/character.h"
 #include "game/enemy.h"
+#include "game/game.h"
+#include "game/records.h"
 
 #include "engine/game/00/game_00.h"
 #include "menu/inventory.h"
+#include "slus/exports.h"
 
 #include <platform/native/types.h>
 }
@@ -138,6 +143,8 @@ static RewardsAutoSortFn s_auto_sort_fn = nullptr;
 static RewardsNextLevelExpFn s_next_level_exp_fn = nullptr;
 static RewardsAbilityMagicFn s_ability_magic_fn = nullptr;
 static RewardsAbilityCategoryFn s_ability_category_fn = nullptr;
+static RewardsQueueEnemySpawnFn s_queue_enemy_spawn_fn = nullptr;
+static bool s_reinforcements_queued_for_battle = false;
 static int s_current_exp_slot = -1;
 static int s_active_ability_attacker = -1;
 static int s_active_ability_id = 0;
@@ -364,6 +371,9 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
     return out;
 }
 
+static void ApplyEncounterSpawnScaling();
+static void RestoreRetailEncounterSpawnChances();
+
 void Rewards_Configure(const RewardOptions* options)
 {
     if (options == nullptr)
@@ -371,6 +381,7 @@ void Rewards_Configure(const RewardOptions* options)
         return;
     }
     s_options = NormalizeOptions(options);
+    ApplyEncounterSpawnScaling();
     if (s_options.always_run)
     {
         g_SaveData.auto_run = 1;
@@ -407,6 +418,11 @@ void Rewards_SetAbilityCategoryFn(RewardsAbilityCategoryFn fn)
     s_ability_category_fn = fn;
 }
 
+void Rewards_SetQueueEnemySpawnFn(RewardsQueueEnemySpawnFn fn)
+{
+    s_queue_enemy_spawn_fn = fn;
+}
+
 static void ResetEnemyLevelTracking()
 {
     memset(s_enemy_native_level, 0, sizeof(s_enemy_native_level));
@@ -441,6 +457,8 @@ void Rewards_ResetRuntime(void)
     s_field_regen_sign = 0;
     s_battle_regen_sign = 0;
     ResetEnemyLevelTracking();
+    RestoreRetailEncounterSpawnChances();
+    s_reinforcements_queued_for_battle = false;
     s_runtime_level_lock_override = 0U;
     s_runtime_level_lock_value = 0U;
     s_current_exp_slot = -1;
@@ -649,6 +667,77 @@ static int PartyAverageLevel()
         sum += level > 0 ? level : 1;
     }
     return sum / count > 0 ? sum / count : 1;
+}
+
+static void WriteEncounterSpawnChances(const std::array<uint8_t, ENCOUNTER_ENEMY_COUNT>& chances)
+{
+    for (size_t i = 0U; i < ENCOUNTER_ENEMY_COUNT; ++i)
+    {
+        s_EncounterSpawnChances[i] = chances[i];
+    }
+}
+
+static void RestoreRetailEncounterSpawnChances()
+{
+    WriteEncounterSpawnChances(sc::kRetailEncounterSpawnChances);
+}
+
+static void ApplyEncounterSpawnScaling()
+{
+    WriteEncounterSpawnChances(sc::ComputeEncounterSpawnChances(
+        s_options.monster_level_scaling, s_options.monster_level_offset,
+        s_options.monster_level_target, PartyAverageLevel()));
+}
+
+static void MaybeQueueScalingReinforcements(int slot)
+{
+    if (s_reinforcements_queued_for_battle || s_queue_enemy_spawn_fn == nullptr ||
+        s_options.monster_level_scaling <= sc::kAreaScalingOff)
+    {
+        return;
+    }
+    if (g_Battle.encounter != BATTLE_ENC_RANDOM)
+    {
+        s_reinforcements_queued_for_battle = true;
+        return;
+    }
+    if (slot < 0 || slot >= BATTLE_ENEMY_SLOT_COUNT || EnemyNativeLevelBaseline(slot, 1) <= 0)
+    {
+        return;
+    }
+    s_reinforcements_queued_for_battle = true;
+    const int extra = sc::ComputeScalingReinforcementCount(
+        s_options.monster_level_scaling, s_options.monster_level_offset,
+        s_options.monster_level_target, PartyAverageLevel());
+    if (extra <= 0)
+    {
+        return;
+    }
+    int initial_count = 0;
+    for (const EncounterEnemy& entry : g_EncounterEnemies)
+    {
+        if (entry.active != 0U)
+        {
+            ++initial_count;
+        }
+    }
+    const int occupied = std::max({initial_count, static_cast<int>(g_Battle.enemy_count), 1});
+    const int to_queue = std::min(extra, BATTLE_ENEMY_SLOT_COUNT - occupied);
+    if (to_queue <= 0)
+    {
+        return;
+    }
+    static constexpr std::array<std::pair<int32_t, int32_t>, 3> kOffsets = {{
+        {1 << 16, 1 << 15},
+        {-(1 << 16), 1 << 15},
+        {0, 1 << 16},
+    }};
+    const EnemyBattler& tmpl = g_BattleEnemyBattlers[slot];
+    for (int i = 0; i < to_queue; ++i)
+    {
+        const auto [dx, dy] = kOffsets[static_cast<size_t>(i)];
+        s_queue_enemy_spawn_fn(tmpl.type, tmpl.pos.x.fixed + dx, tmpl.pos.y.fixed + dy);
+    }
 }
 
 static int EffectiveEnemyLevel(int base_level)
@@ -1480,31 +1569,81 @@ static int64_t HandleDamageHook(int64_t value, va_list context)
 }
 
 static int64_t ScaleAbilityByCategory(int64_t value, int attacker, int ability_id,
+                                      int32_t magic_scaling);
+
+struct ScaledEnemyLevel
+{
+    int slot;
+    int base_level;
+    int effective_level;
+};
+
+static std::optional<ScaledEnemyLevel> QueryScaledEnemy(int battler_index) noexcept
+{
+    if (s_options.monster_level_scaling <= sc::kAreaScalingOff ||
+        battler_index < BATTLE_PARTY_CHARACTERS_COUNT || battler_index >= COMBATANT_COUNT)
+    {
+        return std::nullopt;
+    }
+    const int slot = battler_index - BATTLE_PARTY_CHARACTERS_COUNT;
+    const int base_level = s_enemy_native_level[slot];
+    const int effective_level = s_enemy_effective_level[slot];
+    if (base_level <= 0 || effective_level <= 0 || effective_level == base_level)
+    {
+        return std::nullopt;
+    }
+    return ScaledEnemyLevel{
+        .slot = slot,
+        .base_level = base_level,
+        .effective_level = effective_level,
+    };
+}
+
+static int64_t MaybeScaleEnemyAbility(int64_t value, int attacker) noexcept
+{
+    const std::optional<ScaledEnemyLevel> scaled = QueryScaledEnemy(attacker);
+    if (!scaled.has_value())
+    {
+        return value;
+    }
+    return sc::ScaleEnemyAbilityPower(value, scaled->base_level, scaled->effective_level,
+                                      s_options.scaling_curve, sc::kDamageCapUncapped);
+}
+
+static int64_t ScaleAbilityByCategory(int64_t value, int attacker, int ability_id,
                                       int32_t magic_scaling)
 {
     switch (s_ability_category_fn(ability_id))
     {
     case CALC_VALUE_MAGIC_ATTACK:
     case CALC_VALUE_DRAGON:
-        return magic_scaling != 0 ? ScaleMagicHitHp(value, attacker) : value;
+    {
+        const int64_t scaled = MaybeScaleEnemyAbility(value, attacker);
+        return magic_scaling != 0 ? ScaleMagicHitHp(scaled, attacker) : scaled;
+    }
     case CALC_VALUE_PHYSICAL_ATTACK:
     case CALC_VALUE_HYBRID_PHYSICAL:
-    case CALC_VALUE_BREATH:
+        // Enemy PWR-derived attacks already inherit scaled stats->power; do not double-scale.
         return s_options.skill_pwr_scaling != 0 ? ScalePhysicalHit(value, attacker) : value;
+    case CALC_VALUE_BREATH:
+    {
+        const int64_t scaled = MaybeScaleEnemyAbility(value, attacker);
+        return s_options.skill_pwr_scaling != 0 ? ScalePhysicalHit(scaled, attacker) : scaled;
+    }
     default:
-        return value;
+        return MaybeScaleEnemyAbility(value, attacker);
     }
 }
 
 static int64_t ScaleAbilityFallback(int64_t value, int attacker, int ability_id,
                                     int32_t magic_scaling)
 {
-    const bool ability_is_magic = s_ability_magic_fn == nullptr
-                                      ? (magic_scaling != 0)
-                                      : (s_ability_magic_fn(ability_id) != 0);
+    const bool ability_is_magic =
+        s_ability_magic_fn == nullptr ? true : (s_ability_magic_fn(ability_id) != 0);
     if (ability_is_magic)
     {
-        return magic_scaling != 0 ? ScaleMagicHitHp(value, attacker) : value;
+        const int64_t scaled = MaybeScaleEnemyAbility(value, attacker);
+        return magic_scaling != 0 ? ScaleMagicHitHp(scaled, attacker) : scaled;
     }
     return s_options.skill_pwr_scaling != 0 ? ScalePhysicalHit(value, attacker) : value;
 }
@@ -1533,26 +1672,38 @@ static int64_t HandleHealAmountHook(int64_t value, va_list context)
     const int battler_index = va_arg(context, int);
     (void)va_arg(context, int);
     const int caster = s_active_ability_attacker;
-    if (s_options.healing_int_scaling == 0 || value == 0 || !IsValidCombatant(battler_index) ||
-        !IsValidCombatant(caster))
+    if (value == 0 || !IsValidCombatant(battler_index) || !IsValidCombatant(caster))
     {
         return value;
     }
-    const Stats* stats = BattlerStatsFor(caster);
-    if (stats == nullptr)
+    const std::optional<ScaledEnemyLevel> scaled_enemy = QueryScaledEnemy(caster);
+    if (!scaled_enemy.has_value() && s_options.healing_int_scaling == 0)
     {
         return value;
     }
-    if (value < 0)
+    const bool negative = value < 0;
+    int64_t abs_value = value;
+    if (negative)
     {
-        const int64_t abs_value = value == INT64_MIN ? sc::kDamageCapUncapped : -value;
-        return -ScaleCombatValue(abs_value, stats->intelligence, kHealIntSoftCap, kHealIntDivisor,
-                                 s_options.healing_int_scaling, IsPartySlot(caster),
-                                 sc::kDamageCapUncapped);
+        abs_value = value == INT64_MIN ? sc::kDamageCapUncapped : -value;
     }
-    return ScaleCombatValue(value, stats->intelligence, kHealIntSoftCap, kHealIntDivisor,
-                            s_options.healing_int_scaling, IsPartySlot(caster),
-                            sc::kDamageCapUncapped);
+    int64_t amount = abs_value;
+    if (scaled_enemy.has_value())
+    {
+        amount = sc::ScaleEnemyAbilityPower(amount, scaled_enemy->base_level,
+                                            scaled_enemy->effective_level, s_options.scaling_curve,
+                                            sc::kDamageCapUncapped);
+    }
+    if (s_options.healing_int_scaling != 0)
+    {
+        if (const Stats* stats = BattlerStatsFor(caster); stats != nullptr)
+        {
+            amount = ScaleCombatValue(amount, stats->intelligence, kHealIntSoftCap, kHealIntDivisor,
+                                      s_options.healing_int_scaling, IsPartySlot(caster),
+                                      sc::kDamageCapUncapped);
+        }
+    }
+    return negative ? -amount : amount;
 }
 
 static int64_t ScaleCritByAgility(int64_t value, int slot)
@@ -2008,6 +2159,7 @@ static void HandleBattleStartEvent(va_list context)
     memset(s_battle_ap_regen_acc, 0, sizeof(s_battle_ap_regen_acc));
     s_battle_regen_sign = 0;
     ResetEnemyLevelTracking();
+    ApplyEncounterSpawnScaling();
     s_last_battle_exp = 0;
     s_current_exp_slot = -1;
     s_active_ability_attacker = -1;
@@ -2060,6 +2212,7 @@ static void HandleEnemySpawnEvent(va_list context)
     {
         return;
     }
+    MaybeQueueScalingReinforcements(slot);
     const int base_level = s_enemy_native_level[slot];
     const int effective = s_enemy_effective_level[slot];
     const uint16_t zenny = g_BattleEnemyBattlers[slot].zenny;
@@ -2090,6 +2243,7 @@ static void HandleBattleEndEvent(va_list context)
     DispatchAutoSort(HOOK_SORT_LIST_ITEMS, -1, 0);
     ResetStealState();
     ResetEnemyLevelTracking();
+    s_reinforcements_queued_for_battle = false;
     s_last_battle_exp = 0;
     s_current_exp_slot = -1;
     s_active_ability_attacker = -1;
@@ -2099,6 +2253,7 @@ static void HandleBattleEndEvent(va_list context)
 static void HandleFieldStepEvent(va_list context)
 {
     (void)context;
+    ApplyEncounterSpawnScaling();
     ApplyFieldStepRegen();
 }
 

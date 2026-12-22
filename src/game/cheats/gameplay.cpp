@@ -5,6 +5,7 @@
 #include "game/cheats/rewards.h"
 #include "game/descriptor.h"
 #include "game/emi.h"
+#include "game/extended_state.h"
 #include "game/feedback/feedback_observer.h"
 #include "game/hooks.h"
 #include "game/party_editor.h"
@@ -178,6 +179,16 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
     Rewards_SetNextLevelExpFn(&PartyEditorNextLevelExp);
     Rewards_SetAbilityMagicFn(&AbilityIsOffensiveMagic);
     Rewards_SetAbilityCategoryFn(&AbilityScalingCategory);
+    Rewards_SetQueueEnemySpawnFn(
+        [](std::uint16_t enemy_index, std::int32_t x, std::int32_t y)
+        {
+            bof3::ActiveExtendedState().QueueEnemySpawn({
+                .enemy_id = enemy_index,
+                .slot = bof3::kUnsetID,
+                .x = x,
+                .y = y,
+            });
+        });
     Rewards_Configure(&options);
     SetHookHandlers(&Rewards_FilterValue, &Rewards_OnEvent);
     const bool hook_level_up =
