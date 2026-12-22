@@ -12,7 +12,8 @@ Enter it with:
 - Developer settings -> **Open Dev Room Workbench** (opens the overlay without warping)
 - `F9` from the field or main menu (opens the workbench overlay)
 - Console command `devroom` (warps into the hall; `devroom menu` opens the workbench, `devroom exit`
-  returns, `devroom hall <0..4>` jumps straight to a hall)
+  returns, `devroom hall` returns to the Grand Hall from a content room, `devroom hall <0..4>` jumps
+  straight to a workbench hall, `devroom room <1..9|custom>` enters a specialized content room)
 - Walking onto the physical Dev Room entrance on a world map
 
 The header always shows `DEV ROOM - live save edits. Use a disposable save.`
@@ -37,10 +38,50 @@ All nine halls connect around both an inner cross and an outer perimeter ring wi
 - Southeast: **Scenario Lab** (`scenario_lab`)
 - Southwest: **Modder Wing** (`mod_wing`, gallery space for custom Luau/native physical stations)
 
-The canonical layout geometry lives in `src/game/dev_room_layout.h` and is verified by
-`tests/game/dev_room_layout_test.cpp` (BFS reachability from the hub, disjoint 3x3 station pads, and
-no overlap with the return pad). Mod and native extensions can register additional physical stations
-through `machine::DevRoomRegisterWorldExtension` or `dev.add_station` in Luau.
+The canonical layout geometry and explicit `DevRoomPhase` state machine live in
+`src/game/dev_room_layout.h` and are verified by `tests/game/dev_room_layout_test.cpp` (full 5x5 FSM
+transition matrix, BFS reachability from the hub, disjoint 3x3 station pads, symmetric wing doorways,
+SubRoom bounds, and no overlap with the return pad).
+
+### Explicit state machine
+
+All Dev Room navigation flows through `game::dev_room_layout::Fsm` using `machine::DevRoomPhase`:
+
+- `Inactive`: party is in normal retail play outside area 190.
+- `GrandHall`: party is inside the 3x3 Grand Hall (`active_room_id = 0`).
+- `SubRoom`: party is inside a walk-in specialized content room (`active_room_id > 0`) with a
+  bookmarked `return_wing`, `return_position`, and `return_facing`.
+- `BattlePreview`: battle launched from the Grand Hall or a SubRoom; returning to field mode
+  automatically transitions back to the exact bookmarked room and position.
+- `Transitioning`: transient guard phase enforcing that every state change passes validation.
+
+### Walk-in specialized content rooms
+
+Each Grand Hall wing provides a distinct walk-in **Doorway** (clear of the wing's station pad, hub
+return pad, and modder pedestals) into a self-contained 40x32 content room with interactive stations
+and a guaranteed **Return Doorway** at `(50, 53)` back to the exact wing entrance:
+
+| ID | Wing            | Content Room                 | Focus                                            |
+| -- | --------------- | ---------------------------- | ------------------------------------------------ |
+| 1  | Bestiary Hall   | **Combat & Enemy Lab**       | Bosses, enemies, battle reveal toggle & return   |
+| 2  | Training Hall   | **Spell & VFX Showcase**     | Abilities, masters, lighting & camera shake      |
+| 3  | Inventory Hall  | **Party & Armory Lab**       | Party swap, dragon genes, stats, gear & shops    |
+| 4  | Control Room    | **Sprite & Animation Lab**   | Sprite sheets, actors, HFR & PBR diagnostics     |
+| 5  | Visual Lab      | **Render & Camera Lab**      | HD-2D, bloom, daylight, aspect ratios & PGXP     |
+| 6  | Audio Lab       | **Audio & Reverb Studio**    | BGM/SFX audition, SPU reverb & StudioHd          |
+| 7  | Scenario Lab    | **Localization & UI Lab**    | Text flags, fonts, skins & locale reload         |
+| 8  | Modder Wing     | **Modder Sandbox**           | Custom room & station registry sandbox           |
+| 9  | World Hall      | **Retail Area Preview**      | Optional retail map warp with return bookmark    |
+
+Custom rooms and stations can be registered through native C++ hooks:
+
+- `machine::DevRoomRegisterCustomRoom` / `DevRoomUnregisterCustomRoom` (IDs `>= 100`)
+- `machine::DevRoomRegisterStation` / `DevRoomUnregisterStation` (targeting Grand Hall `0` or any
+  built-in/custom content room; negative `(x, y)` coordinates auto-slot cleanly)
+
+Mod and native extensions can also register legacy physical stations through
+`machine::DevRoomRegisterWorldExtension`. The Luau scripting surface remains intentionally narrow on
+`ui.dev_room.add_record` and `ui.dev_room.add_station`.
 
 ### In-world HUD and quick jumps
 

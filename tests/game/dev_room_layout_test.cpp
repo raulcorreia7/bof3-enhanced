@@ -1,23 +1,31 @@
 #include "game/dev_room_layout.h"
 
+#include "runtime/dev_room.h"
+
 #include <array>
 #include <cstddef>
 #include <doctest.h>
 #include <queue>
+#include <string_view>
 #include <utility>
 
 namespace
 {
 namespace layout = game::dev_room_layout;
+using Phase = machine::DevRoomPhase;
+
+constexpr std::size_t kGridCells =
+    static_cast<std::size_t>(layout::kMapWidth) * static_cast<std::size_t>(layout::kMapHeight);
 
 constexpr std::size_t CellIndex(int x, int y) noexcept
 {
-    return static_cast<std::size_t>((y * layout::kMapWidth) + x);
+    return (static_cast<std::size_t>(y) * static_cast<std::size_t>(layout::kMapWidth)) +
+           static_cast<std::size_t>(x);
 }
 
-std::array<bool, layout::kMapWidth * layout::kMapHeight> FloodFillFromHub()
+std::array<bool, kGridCells> FloodFillFromHub()
 {
-    std::array<bool, layout::kMapWidth * layout::kMapHeight> visited{};
+    std::array<bool, kGridCells> visited{};
     std::queue<std::pair<int, int>> frontier;
     visited[CellIndex(layout::kHubX, layout::kHubY)] = true;
     frontier.emplace(layout::kHubX, layout::kHubY);
@@ -157,4 +165,235 @@ TEST_CASE("dev room wings have distinct tile indices and station proximity helpe
     CHECK(layout::BuiltInStationNear(50, 36, 2) == 0);
     CHECK(layout::BuiltInStationNear(25, 61, 2) == 8);
     CHECK(layout::BuiltInStationNear(0, 0, 2) == -1);
+}
+
+TEST_CASE("dev room fsm transition matrix allows only legal transitions")
+{
+    constexpr std::array<Phase, 5> kPhases = {Phase::Inactive, Phase::GrandHall, Phase::SubRoom,
+                                              Phase::BattlePreview, Phase::Transitioning};
+
+    for (const Phase from : kPhases)
+    {
+        for (const Phase to : kPhases)
+        {
+            layout::Fsm fsm{};
+            fsm.phase = from;
+            const bool expected = (from == Phase::Transitioning) ? (to != Phase::Transitioning)
+                                                                 : (to == Phase::Transitioning);
+            CHECK(fsm.CanTransitionTo(to) == expected);
+            const bool applied = fsm.TransitionTo(to);
+            CHECK(applied == expected);
+            if (expected)
+            {
+                CHECK(fsm.phase == to);
+            }
+            else
+            {
+                CHECK(fsm.phase == from);
+            }
+        }
+    }
+}
+
+TEST_CASE("dev room fsm full lifecycle, sub-room return, and battle preview auto-return")
+{
+    layout::Fsm fsm{};
+    CHECK(fsm.phase == Phase::Inactive);
+    CHECK(fsm.InvariantsHold());
+    CHECK(!fsm.IsInDevRoom());
+
+    // Enter Grand Hall from field area 24.
+    CHECK(fsm.BeginEnterGrandHall(24, 100, 200, 0));
+    CHECK(fsm.phase == Phase::Transitioning);
+    CHECK(fsm.InvariantsHold());
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.phase == Phase::GrandHall);
+    CHECK(fsm.IsInDevRoom());
+    CHECK(fsm.ctx.active_room_id == layout::kGrandHallId);
+    CHECK(fsm.ctx.return_field_area == 24);
+    CHECK(fsm.InvariantsHold());
+
+    // Illegal operations while in Grand Hall.
+    CHECK(!fsm.BeginEnterGrandHall(1, 0, 0, 0));
+    CHECK(!fsm.BeginReturnToHall());
+    CHECK(!fsm.BeginReturnFromBattle());
+    CHECK(!fsm.BeginEnterSubRoom(0, 0, {50, 40}, 0U));
+    CHECK(!fsm.BeginEnterSubRoom(-5, 0, {50, 40}, 0U));
+
+    // Walk into Combat & Enemy Lab from Bestiary wing (2).
+    const layout::DoorwaySpec* dw = layout::FindDoorwayForWing(2);
+    CHECK(dw != nullptr);
+    if (dw == nullptr)
+    {
+        return;
+    }
+    CHECK(fsm.BeginEnterSubRoom(dw->target_room_id, dw->home_wing, dw->return_pos,
+                                dw->return_facing));
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.phase == Phase::SubRoom);
+    CHECK(fsm.ctx.active_room_id == layout::kRoomCombatLab);
+    CHECK(fsm.ctx.return_wing == 2);
+    CHECK(fsm.ctx.return_position == dw->return_pos);
+    CHECK(fsm.InvariantsHold());
+
+    // Launch a battle preview directly from Combat Lab and auto-return back to the room.
+    const layout::GridPoint battle_spot{38, 34};
+    CHECK(fsm.BeginBattlePreview(battle_spot, layout::kFacingNorth));
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.phase == Phase::BattlePreview);
+    CHECK(!fsm.IsInDevRoom());
+    CHECK(fsm.InvariantsHold());
+
+    CHECK(fsm.BeginReturnFromBattle());
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.phase == Phase::SubRoom);
+    CHECK(fsm.ctx.active_room_id == layout::kRoomCombatLab);
+    CHECK(fsm.ctx.battle_return_position == battle_spot);
+    CHECK(fsm.InvariantsHold());
+
+    // Direct jump between sub-rooms keeps the original Grand Hall wing bookmark.
+    CHECK(fsm.BeginEnterSubRoom(layout::kRoomAudioReverbLab, 6, {75, 17}, layout::kFacingSouth));
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.phase == Phase::SubRoom);
+    CHECK(fsm.ctx.active_room_id == layout::kRoomAudioReverbLab);
+    CHECK(fsm.ctx.return_wing == 2);
+    CHECK(fsm.ctx.return_position == dw->return_pos);
+
+    // Return doorway takes party back to Grand Hall cleanly.
+    CHECK(fsm.BeginReturnToHall());
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.phase == Phase::GrandHall);
+    CHECK(fsm.ctx.active_room_id == layout::kGrandHallId);
+    CHECK(fsm.ctx.return_wing == -1);
+    CHECK(fsm.InvariantsHold());
+
+    // Exit to field.
+    CHECK(fsm.BeginExitToField());
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.phase == Phase::Inactive);
+    CHECK(fsm.ctx.return_field_area == -1);
+    CHECK(fsm.InvariantsHold());
+
+    // Reset from BattlePreview clears cleanly (interrupted battle recovery).
+    CHECK(fsm.BeginEnterGrandHall(10, 1, 2, 3));
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.BeginBattlePreview({50, 40}, layout::kFacingSouth));
+    CHECK(fsm.CompleteTransition());
+    fsm.Reset();
+    CHECK(fsm.phase == Phase::Inactive);
+    CHECK(fsm.InvariantsHold());
+}
+
+TEST_CASE("dev room content catalog has complete room graph and symmetric doorways")
+{
+    const auto visited = FloodFillFromHub();
+    std::array<bool, layout::kBuiltInWingCount> seen_wings{};
+    std::array<bool, 16> seen_ids{};
+    int retail_preview_count = 0;
+
+    for (const layout::RoomSpec& spec : layout::kContentRooms)
+    {
+        CHECK(spec.id > layout::kGrandHallId);
+        CHECK(spec.id < layout::kCustomRoomIdBase);
+        CHECK(!seen_ids[static_cast<std::size_t>(spec.id)]);
+        seen_ids[static_cast<std::size_t>(spec.id)] = true;
+        CHECK(spec.slug != nullptr);
+        CHECK(std::string_view(spec.slug).size() > 0U);
+        CHECK(spec.name != nullptr);
+        CHECK(spec.subtitle != nullptr);
+        CHECK(spec.accent_rgba != 0U);
+        CHECK(spec.home_wing >= 0);
+        CHECK(spec.home_wing < layout::kBuiltInWingCount);
+        CHECK(!seen_wings[static_cast<std::size_t>(spec.home_wing)]);
+        seen_wings[static_cast<std::size_t>(spec.home_wing)] = true;
+        CHECK(layout::FindRoomSpec(spec.id) == &spec);
+        if (spec.is_retail_preview)
+        {
+            ++retail_preview_count;
+        }
+
+        // Verify matching Grand Hall doorway and symmetry.
+        const layout::DoorwaySpec* dw = layout::FindDoorwayForRoom(spec.id);
+        CHECK(dw != nullptr);
+        if (dw == nullptr)
+        {
+            continue;
+        }
+        CHECK(dw->home_wing == spec.home_wing);
+        CHECK(layout::FindDoorwayForWing(spec.home_wing) == dw);
+        CHECK(layout::FindDoorwayAt(dw->pos.x, dw->pos.y) == dw);
+        CHECK(visited[CellIndex(dw->pos.x, dw->pos.y)]);
+        CHECK(visited[CellIndex(dw->return_pos.x, dw->return_pos.y)]);
+        CHECK(!layout::DoorwayContains(*dw, dw->return_pos.x, dw->return_pos.y));
+        CHECK(!layout::ReturnPadContains(dw->pos.x, dw->pos.y));
+        CHECK(layout::FindDoorwayAt(dw->return_pos.x, dw->return_pos.y) == nullptr);
+
+        // Doorway must stay strictly clear of every built-in station pad and modder pedestal.
+        for (const layout::StationSpec& st : layout::kBuiltInStations)
+        {
+            CHECK(!layout::StationPadContains(st, dw->pos.x, dw->pos.y));
+        }
+        for (const layout::GridPoint& slot : layout::kModderPedestalSlots)
+        {
+            CHECK(!(slot == dw->pos));
+        }
+
+        // Verify SubRoom interior geometry, spawn safety, and station disjointness.
+        CHECK(layout::SubRoomContains(layout::kSubRoomSpawnX, layout::kSubRoomSpawnY));
+        CHECK(layout::SubRoomContains(layout::kSubRoomReturnX, layout::kSubRoomReturnY));
+        CHECK(
+            !layout::SubRoomReturnDoorwayContains(layout::kSubRoomSpawnX, layout::kSubRoomSpawnY));
+        CHECK(spec.station_count >= 1);
+        CHECK(spec.station_count <= layout::kMaxRoomStations);
+        for (int i = 0; i < spec.station_count; ++i)
+        {
+            const layout::RoomStationSpec& st = spec.stations[static_cast<std::size_t>(i)];
+            CHECK(st.id != nullptr);
+            CHECK(st.label != nullptr);
+            CHECK(layout::SubRoomContains(st.x, st.y));
+            CHECK(!layout::SubRoomReturnDoorwayContains(st.x, st.y));
+            for (int j = i + 1; j < spec.station_count; ++j)
+            {
+                const layout::RoomStationSpec& other = spec.stations[static_cast<std::size_t>(j)];
+                CHECK(!layout::RoomStationPadContains(other, st.x, st.y));
+            }
+        }
+    }
+    CHECK(retail_preview_count == 1);
+    CHECK(layout::FindRoomSpec(-1) == nullptr);
+    CHECK(layout::FindRoomSpec(999) == nullptr);
+    CHECK(layout::FindDoorwayAt(0, 0) == nullptr);
+}
+
+TEST_CASE("dev room custom room ids and sub-room auto-slots handle edge cases cleanly")
+{
+    CHECK(!layout::IsValidCustomRoomId(-1));
+    CHECK(!layout::IsValidCustomRoomId(0));
+    CHECK(!layout::IsValidCustomRoomId(layout::kRoomRetailPreview));
+    CHECK(!layout::IsValidCustomRoomId(layout::kCustomRoomIdBase - 1));
+    CHECK(layout::IsValidCustomRoomId(layout::kCustomRoomIdBase));
+    CHECK(layout::IsValidCustomRoomId(250));
+
+    for (std::size_t i = 0; i < layout::kSubRoomCustomSlots.size(); ++i)
+    {
+        const layout::GridPoint pt = layout::ResolveSubRoomModderSlot(static_cast<int>(i));
+        CHECK(layout::SubRoomContains(pt.x, pt.y));
+        CHECK(!layout::SubRoomReturnDoorwayContains(pt.x, pt.y));
+        CHECK(!(pt == layout::GridPoint{layout::kSubRoomSpawnX, layout::kSubRoomSpawnY}));
+        for (const layout::RoomSpec& spec : layout::kContentRooms)
+        {
+            for (int s = 0; s < spec.station_count; ++s)
+            {
+                CHECK(!layout::RoomStationPadContains(spec.stations[static_cast<std::size_t>(s)],
+                                                      pt.x, pt.y));
+            }
+        }
+    }
+    CHECK(layout::ResolveSubRoomModderSlot(-7) == layout::kSubRoomCustomSlots[0]);
+    CHECK(layout::ResolveSubRoomModderSlot(static_cast<int>(layout::kSubRoomCustomSlots.size())) ==
+          layout::kSubRoomCustomSlots[0]);
+    CHECK(std::string_view(layout::PhaseName(Phase::GrandHall)) == "Grand Hall");
+    CHECK(std::string_view(layout::PhaseName(Phase::SubRoom)) == "SubRoom");
+    CHECK(std::string_view(layout::PhaseName(Phase::BattlePreview)) == "Battle Preview");
+    CHECK(std::string_view(layout::PhaseName(Phase::Transitioning)) == "Transitioning");
 }
