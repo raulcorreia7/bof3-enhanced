@@ -1,4 +1,5 @@
 #include "platform/video/quad_geometry.h"
+#include "platform/video/render_overrides.h"
 #include "platform/video/weather_particles.h"
 
 #include <array>
@@ -80,11 +81,12 @@ light_gain = 2.0
     CHECK(table.global.intensity == doctest::Approx(1.25F));
     CHECK(table.global.wind_x == doctest::Approx(-0.35F));
     CHECK(table.global.tint_rgb == 0x80B0FFU);
-    CHECK(table.area_overrides[42].has_value());
-    if (table.area_overrides[42].has_value())
+    const auto& area_override = table.area_overrides[42];
+    CHECK(area_override.has_value());
+    if (area_override.has_value())
     {
-        CHECK(table.area_overrides[42]->preset == WeatherPreset::Embers);
-        CHECK(table.area_overrides[42]->light_gain == doctest::Approx(2.0F));
+        CHECK(area_override->preset == WeatherPreset::Embers);
+        CHECK(area_override->light_gain == doctest::Approx(2.0F));
     }
 
     SetPackWeatherTable(table);

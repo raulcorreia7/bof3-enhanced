@@ -3,7 +3,6 @@
 #include "platform/video/render_overrides.h"
 
 #include <array>
-#include <cmath>
 #include <doctest.h>
 
 namespace
