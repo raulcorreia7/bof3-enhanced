@@ -699,9 +699,10 @@ std::int64_t GetHookCap(std::string_view name, std::int64_t default_val) noexcep
     }
     if (s_hooks.cap_fn != nullptr)
     {
-        if (name.size() < 128U)
+        constexpr std::size_t kCapStackNameLimit = 128U;
+        if (name.size() < kCapStackNameLimit)
         {
-            std::array<char, 128> buf{};
+            std::array<char, kCapStackNameLimit> buf{};
             std::copy_n(name.data(), name.size(), buf.data());
             return s_hooks.cap_fn(buf.data(), default_val);
         }
@@ -719,9 +720,9 @@ void VisitHookCaps(void* ctx,
     }
     for (std::size_t i = 0U; i < kKnownCapNames.size(); ++i)
     {
-        if (s_hooks.caps.known[i].has_value())
+        if (const auto value = s_hooks.caps.known[i])
         {
-            cb(ctx, kKnownCapNames[i], *s_hooks.caps.known[i]);
+            cb(ctx, kKnownCapNames[i], *value);
         }
     }
     for (const auto& entry : s_hooks.caps.custom)
@@ -1009,11 +1010,39 @@ extern "C"
         return s_hooks.features.Test(id, bof3::kMaxHookFeatureID) ? 1 : 0;
     }
 
+    static bool CanPollBattleSpawns() noexcept
+    {
+        return !s_hooks.vanilla && s_hooks.battle_spawn.spawn_enemy != nullptr &&
+               s_hooks.battle_spawn.enemy_count != nullptr &&
+               s_hooks.battle_spawn.living_count != nullptr;
+    }
+
+    static void ExecuteBattleSpawn(bof3::ExtendedState& ext, const bof3::EnemySpawnRequest& req,
+                                   std::uint32_t current) noexcept
+    {
+        std::uint32_t slot = current;
+        if (req.slot >= 0 && std::cmp_less(req.slot, s_hooks.battle_spawn.max_slots))
+        {
+            slot = static_cast<std::uint32_t>(req.slot);
+        }
+        if (req.has_scale)
+        {
+            ext.SetEnemyScale(req.enemy_id, req.scale);
+        }
+        const std::uint8_t prev_count = *s_hooks.battle_spawn.enemy_count;
+        s_hooks.battle_spawn.spawn_enemy(static_cast<std::uint8_t>(slot),
+                                         static_cast<std::uint16_t>(req.enemy_id), req.x, req.y);
+        if (*s_hooks.battle_spawn.enemy_count > prev_count)
+        {
+            *s_hooks.battle_spawn.living_count =
+                static_cast<std::uint8_t>(*s_hooks.battle_spawn.living_count +
+                                          (*s_hooks.battle_spawn.enemy_count - prev_count));
+        }
+    }
+
     static void PollPendingBattleSpawns() noexcept
     {
-        if (s_hooks.vanilla || s_hooks.battle_spawn.spawn_enemy == nullptr ||
-            s_hooks.battle_spawn.enemy_count == nullptr ||
-            s_hooks.battle_spawn.living_count == nullptr)
+        if (!CanPollBattleSpawns())
         {
             return;
         }
@@ -1022,50 +1051,46 @@ extern "C"
         while (!ext.PendingSpawns().empty())
         {
             const std::uint32_t current = *s_hooks.battle_spawn.enemy_count;
-            if (current >= s_hooks.battle_spawn.max_slots)
+            if (current >= s_hooks.battle_spawn.max_slots || !ext.PopEnemySpawn(req))
             {
                 break;
             }
-            if (!ext.PopEnemySpawn(req))
-            {
-                break;
-            }
-            std::uint32_t slot = current;
-            if (req.slot >= 0 &&
-                static_cast<std::uint32_t>(req.slot) < s_hooks.battle_spawn.max_slots)
-            {
-                slot = static_cast<std::uint32_t>(req.slot);
-            }
-            if (req.has_scale)
-            {
-                ext.SetEnemyScale(req.enemy_id, req.scale);
-            }
-            const std::uint8_t prev_count = *s_hooks.battle_spawn.enemy_count;
-            s_hooks.battle_spawn.spawn_enemy(static_cast<std::uint8_t>(slot),
-                                             static_cast<std::uint16_t>(req.enemy_id), req.x,
-                                             req.y);
-            if (*s_hooks.battle_spawn.enemy_count > prev_count)
-            {
-                *s_hooks.battle_spawn.living_count =
-                    static_cast<std::uint8_t>(*s_hooks.battle_spawn.living_count +
-                                              (*s_hooks.battle_spawn.enemy_count - prev_count));
-            }
+            ExecuteBattleSpawn(ext, req, current);
+        }
+    }
+
+    static std::int64_t ApplyScaledEnemyStat(std::int64_t value, const bof3::EnemyScaleSpec& spec,
+                                             int stat_kind) noexcept
+    {
+        switch (stat_kind)
+        {
+        case STAT_HP:
+            return bof3::ApplyStatScale(value, spec.hp);
+        case STAT_AP:
+            return bof3::ApplyStatScale(value, spec.ap);
+        case STAT_POWER:
+            return bof3::ApplyStatScale(value, spec.power);
+        case STAT_DEFENSE:
+            return bof3::ApplyStatScale(value, spec.defense);
+        case STAT_AGILITY:
+            return bof3::ApplyStatScale(value, spec.agility);
+        case STAT_INTELLIGENCE:
+            return bof3::ApplyStatScale(value, spec.intelligence);
+        default:
+            return value;
         }
     }
 
     static std::int64_t ApplyExtendedEnemyValueScale(int id, std::int64_t value,
                                                      std::va_list context) noexcept
     {
-        if (s_hooks.vanilla)
+        if (s_hooks.vanilla ||
+            (id != HOOK_ENEMY_LEVEL && id != HOOK_ENEMY_STAT && id != HOOK_ENEMY_EXP))
         {
             return value;
         }
         const auto& ext = bof3::ActiveExtendedState();
         if (ext.EnemyScales().empty() && ext.GlobalEnemyScale() == nullptr)
-        {
-            return value;
-        }
-        if (id != HOOK_ENEMY_LEVEL && id != HOOK_ENEMY_STAT && id != HOOK_ENEMY_EXP)
         {
             return value;
         }
@@ -1089,24 +1114,7 @@ extern "C"
         {
             return ext.ScaleEnemyExp(enemy_id, value);
         }
-        const int stat_kind = va_arg(context, int);
-        switch (stat_kind)
-        {
-        case STAT_HP:
-            return bof3::ApplyStatScale(value, spec->hp);
-        case STAT_AP:
-            return bof3::ApplyStatScale(value, spec->ap);
-        case STAT_POWER:
-            return bof3::ApplyStatScale(value, spec->power);
-        case STAT_DEFENSE:
-            return bof3::ApplyStatScale(value, spec->defense);
-        case STAT_AGILITY:
-            return bof3::ApplyStatScale(value, spec->agility);
-        case STAT_INTELLIGENCE:
-            return bof3::ApplyStatScale(value, spec->intelligence);
-        default:
-            return value;
-        }
+        return ApplyScaledEnemyStat(value, *spec, va_arg(context, int));
     }
 
     void Port_BattlePollSpawn(BattleInitEnemyFn spawn_enemy, std::uint8_t* enemy_count,

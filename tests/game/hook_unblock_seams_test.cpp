@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
@@ -457,13 +458,8 @@ void TestScriptSymbolAndMemoryBounds()
     }
 }
 
-void TestExtendedStateAndEnemyScaling()
+void CheckExtendedEntityAndCounts(bof3::ExtendedState& state)
 {
-    bof3::ResetExtendedState();
-    bof3::ClearAllUnblockHooks();
-    bof3::SetVanillaMode(false);
-
-    auto& state = bof3::ActiveExtendedState();
     state.Reserve(4U, 4U, 4U, 4U, 4U);
 
     // Wide 64-bit entity stats & float attrs (well beyond PS1 u16/u8 limits).
@@ -488,7 +484,10 @@ void TestExtendedStateAndEnemyScaling()
     state.SetAbilityCount(700U, 0);
     Check(state.GetAbilityCount(700U) == 0);
     state.SetAbilityCount(700U, 50000LL);
+}
 
+void CheckExtendedEnemyScaling(bof3::ExtendedState& state)
+{
     // Enemy scaling (global default + per-enemy override) & combat math.
     bof3::EnemyScaleSpec global{};
     global.hp = {2.0, 100, 0};
@@ -527,7 +526,10 @@ void TestExtendedStateAndEnemyScaling()
     enemy_stats.level = 40;
     state.ApplyEnemyScaleToStats(717U, enemy_stats);
     Check(enemy_stats.hp == 15000 && enemy_stats.level == 70);
+}
 
+void CheckExtendedStateSerialization(bof3::ExtendedState& state)
+{
     // B3EX v1 serialize/deserialize roundtrip + corruption safety.
     std::vector<std::uint8_t> blob;
     state.Serialize(blob);
@@ -551,63 +553,10 @@ void TestExtendedStateAndEnemyScaling()
     blob[0] ^= 0xFFU;
     Check(!restored.Deserialize(blob));
     Check(restored.FindEntity("ryu_ex") != nullptr);
+}
 
-    // Live Luau SDK wiring through game::ScriptServices() (zero separate API surface!).
-    const auto& bridge = bof3::ScriptServices();
-    Check(bridge.extended != nullptr);
-    const std::array<std::string_view, 1> caps{"unrestricted"};
-    auto vm = modding::Vm::Create(modding::VmConfig{
-        .limits = modding::Limits::Unblocked(),
-        .grants = {caps, true, caps},
-        .extended = bridge.extended,
-    });
-    Check(vm.has_value());
-    const auto loaded = (*vm)->Load("extended_sdk_test.luau", R"lua(
-        game.limits.set("hp", 5000000)
-        assert(game.limits.get("hp", 999) == 5000000)
-        local all = game.limits.all()
-        assert(all.hp == 5000000)
-
-        game.tables.set_count("items", 512)
-        assert(game.tables.has("items") == true)
-        assert(game.tables.count("items", 99) == 512)
-
-        game.entities.set("custom_boss", {
-            kind = "boss", active = true, hp = 1234567, max_hp = 2000000, level = 250,
-            attrs = { rage = 1.75 }
-        })
-        assert(game.entities.get("custom_boss").hp == 1234567)
-        assert(game.entities.get("custom_boss").attrs.rage == 1.75)
-
-        battle.scale_enemy(999, {
-            hp = { mult = 4.5, flat = 1000, cap = 99999999 },
-            phys_out_mult = 2.0,
-            resistances = { 150 },
-            phase_override = 3,
-            exp_mult = 2.5,
-            drop_item_id = 77,
-            drop_rate = 100,
-        })
-        local sc = battle.get_enemy_scale(999)
-        assert(sc ~= nil and sc.hp.mult == 4.5 and sc.hp.flat == 1000 and sc.phase_override == 3)
-        assert(sc.resistances[1] == 150 and sc.drop_item_id == 77)
-        assert(battle.spawn_enemy(999, { x = 12, y = 34, slot = 2 }) == 1)
-        assert(battle.pending_spawns() == 1)
-    )lua");
-    Check(loaded.has_value());
-    Check(bof3::GetHookCap("hp", 999) == 5000000LL);
-    Check(bof3::GetHookTableCount("items", 99U) == 512U);
-    Check(state.FindEntity("custom_boss") != nullptr);
-    Check(state.PendingSpawns().size() == 1U);
-
-    // --vanilla strictly bypasses all limit/table/entity/scale/spawn reads and writes.
-    bof3::SetVanillaMode(true);
-    Check(bof3::GetHookCap("hp", 999) == 999);
-    Check(bof3::GetHookTableCount("items", 99U) == 99U);
-    Check(bridge.extended->entity_count() == 0U);
-    Check(bridge.extended->pending_spawn_count() == 0U);
-    bof3::SetVanillaMode(false);
-
+void CheckExtendedLiveSpawnAndScaling(bof3::ExtendedState& state)
+{
     // Live HOOK_BATTLE_POLL_SPAWN + HOOK_ROUND_START dequeue + HOOK_ENEMY_* scaling + cleanup.
     static int s_spawn_calls = 0;
     static std::uint8_t s_last_slot = 0U;
@@ -651,6 +600,81 @@ void TestExtendedStateAndEnemyScaling()
     Port_HookEvent(HOOK_BATTLE_END);
     Port_HookEvent(HOOK_ROUND_START);
     Check(s_spawn_calls == 2);
+}
+
+constexpr std::string_view kExtendedSdkTestScript = R"lua(
+        game.limits.set("hp", 5000000)
+        assert(game.limits.get("hp", 999) == 5000000)
+        local all = game.limits.all()
+        assert(all.hp == 5000000)
+
+        game.tables.set_count("items", 512)
+        assert(game.tables.has("items") == true)
+        assert(game.tables.count("items", 99) == 512)
+
+        game.entities.set("custom_boss", {
+            kind = "boss", active = true, hp = 1234567, max_hp = 2000000, level = 250,
+            attrs = { rage = 1.75 }
+        })
+        assert(game.entities.get("custom_boss").hp == 1234567)
+        assert(game.entities.get("custom_boss").attrs.rage == 1.75)
+
+        battle.scale_enemy(999, {
+            hp = { mult = 4.5, flat = 1000, cap = 99999999 },
+            phys_out_mult = 2.0,
+            resistances = { 150 },
+            phase_override = 3,
+            exp_mult = 2.5,
+            drop_item_id = 77,
+            drop_rate = 100,
+        })
+        local sc = battle.get_enemy_scale(999)
+        assert(sc ~= nil and sc.hp.mult == 4.5 and sc.hp.flat == 1000 and sc.phase_override == 3)
+        assert(sc.resistances[1] == 150 and sc.drop_item_id == 77)
+        assert(battle.spawn_enemy(999, { x = 12, y = 34, slot = 2 }) == 1)
+        assert(battle.pending_spawns() == 1)
+    )lua";
+
+void CheckExtendedLuauSdk(bof3::ExtendedState& state)
+{
+    // Live Luau SDK wiring through game::ScriptServices() (zero separate API surface!).
+    const auto& bridge = bof3::ScriptServices();
+    Check(bridge.extended != nullptr);
+    const std::array<std::string_view, 1> caps{"unrestricted"};
+    auto vm = modding::Vm::Create(modding::VmConfig{
+        .limits = modding::Limits::Unblocked(),
+        .grants = {caps, true, caps},
+        .extended = bridge.extended,
+    });
+    Check(vm.has_value());
+    const auto loaded = (*vm)->Load("extended_sdk_test.luau", kExtendedSdkTestScript);
+    Check(loaded.has_value());
+    Check(bof3::GetHookCap("hp", 999) == 5000000LL);
+    Check(bof3::GetHookTableCount("items", 99U) == 512U);
+    Check(state.FindEntity("custom_boss") != nullptr);
+    Check(state.PendingSpawns().size() == 1U);
+
+    // --vanilla strictly bypasses all limit/table/entity/scale/spawn reads and writes.
+    bof3::SetVanillaMode(true);
+    Check(bof3::GetHookCap("hp", 999) == 999);
+    Check(bof3::GetHookTableCount("items", 99U) == 99U);
+    Check(bridge.extended->entity_count() == 0U);
+    Check(bridge.extended->pending_spawn_count() == 0U);
+    bof3::SetVanillaMode(false);
+}
+
+void TestExtendedStateAndEnemyScaling()
+{
+    bof3::ResetExtendedState();
+    bof3::ClearAllUnblockHooks();
+    bof3::SetVanillaMode(false);
+
+    auto& state = bof3::ActiveExtendedState();
+    CheckExtendedEntityAndCounts(state);
+    CheckExtendedEnemyScaling(state);
+    CheckExtendedStateSerialization(state);
+    CheckExtendedLuauSdk(state);
+    CheckExtendedLiveSpawnAndScaling(state);
 
     // Clear() retains capacity (zero unnecessary re-allocation on reset).
     const std::size_t cap_before = state.Entities().size();

@@ -9,6 +9,7 @@ namespace
 
 constexpr float kDishScoreScale = 100.0F;
 constexpr float kDishMinIntensity = 0.35F;
+constexpr float kFishingNibbleIntensity = 0.55F;
 
 } // namespace
 
@@ -37,7 +38,7 @@ void Bof3FeedbackMinigameValue(int id, int64_t value, va_list context)
             Bof3FeedbackEvent ev{};
             ev.cue = FB_CUE_FISHING_NIBBLE;
             ev.category = FB_CAT_MINIGAME;
-            ev.intensity = 0.55F;
+            ev.intensity = kFishingNibbleIntensity;
             ev.actor_slot = 0U;
             ev.surface_type = FB_SURFACE_WATER;
             Bof3FeedbackPushRich(&ev);
