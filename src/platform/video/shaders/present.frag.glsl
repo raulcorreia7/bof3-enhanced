@@ -4,6 +4,11 @@
 #include "post_common.glsl"
 #include "color_space.glsl"
 
+layout(set = 3, binding = 1) uniform PresentHdrUbo
+{
+    vec4 hdrParams; // x=swapchain_mode (0=SDR,1=scRGB,2=PQ), y=tonemap (0..3), z=paper_nits, w=peak_nits
+};
+
 vec3 SampleSharpBilinear(PostBounds b)
 {
     vec2 scale = max(texSize.zw / max(srcRect.zw, vec2(1.0)), vec2(1.0));
@@ -69,7 +74,7 @@ vec3 SampleBicubic(PostBounds b)
                  + textureLod(texSrc, vec2(sx.z, y), 0.0).rgb * wx3.z;
         sum += row * wy3[j];
     }
-    return clamp(sum, 0.0, 1.0);
+    return max(sum, vec3(0.0));
 }
 
 vec4 Lanczos2Weight(vec4 x)
@@ -130,7 +135,93 @@ vec3 SampleCas(PostBounds b)
     vec3 w = amp * peak;
     vec3 num = (top + left + right + bottom) * w + e;
     vec3 den = 1.0 + 4.0 * w;
-    return clamp(num / max(den, vec3(1e-4)), 0.0, 1.0);
+    return max(num / max(den, vec3(1e-4)), vec3(0.0));
+}
+
+vec3 LinearToPq(vec3 nitsNorm)
+{
+    vec3 y = clamp(nitsNorm, 0.0, 1.0);
+    vec3 ym1 = pow(y, vec3(0.1593017578125));
+    vec3 num = vec3(0.8359375) + 18.8515625 * ym1;
+    vec3 den = vec3(1.0) + 18.6875 * ym1;
+    return pow(num / den, vec3(78.84375));
+}
+
+vec3 Rec709ToRec2020(vec3 c)
+{
+    return vec3(
+        dot(c, vec3(0.6274039, 0.3292830, 0.0433131)),
+        dot(c, vec3(0.0690973, 0.9195404, 0.0113623)),
+        dot(c, vec3(0.0163914, 0.0880133, 0.8955953)));
+}
+
+vec3 TonemapReinhard(vec3 rgb, float headroom)
+{
+    float h = max(headroom, 1.0);
+    float wp = h * 2.0;
+    float wp2 = wp * wp;
+    vec3 v = max(rgb, vec3(0.0));
+    return min((v * (1.0 + v / wp2)) / (1.0 + v), vec3(h));
+}
+
+vec3 TonemapAces(vec3 rgb, float headroom)
+{
+    float h = max(headroom, 1.0);
+    vec3 v = max(rgb, vec3(0.0)) / h;
+    vec3 num = v * (2.51 * v + 0.03);
+    vec3 den = v * (2.43 * v + 0.59) + 0.14;
+    return clamp(num / max(den, vec3(1e-6)), 0.0, 1.0) * h;
+}
+
+vec3 AgxContrastApprox(vec3 x)
+{
+    vec3 v = clamp(x, 0.0, 1.0);
+    vec3 x2 = v * v;
+    vec3 x4 = x2 * x2;
+    return 15.5 * x4 * x2 - 40.14 * x4 * v + 31.96 * x4 - 6.868 * x2 * v + 0.4298 * x2 +
+           0.1191 * v - 0.00232;
+}
+
+vec3 TonemapAgx(vec3 rgb, float headroom)
+{
+    float h = max(headroom, 1.0);
+    vec3 scaled = max(rgb, vec3(0.0)) / h;
+    vec3 inset = vec3(
+        dot(scaled, vec3(0.842479, 0.0784336, 0.0792237)),
+        dot(scaled, vec3(0.0423282, 0.8784686, 0.0791661)),
+        dot(scaled, vec3(0.0423756, 0.0784336, 0.8791430)));
+    vec3 ev = clamp(log2(max(inset, vec3(1e-6))), -12.47393, 4.026069);
+    vec3 curved = max(AgxContrastApprox((ev - (-12.47393)) / (4.026069 - (-12.47393))), vec3(0.0));
+    vec3 outset = vec3(
+        dot(curved, vec3(1.1968790, -0.0980208, -0.0990297)),
+        dot(curved, vec3(-0.0528968, 1.1519031, -0.0989611)),
+        dot(curved, vec3(-0.0529716, -0.0980434, 1.1510736)));
+    return clamp(pow(max(outset, vec3(0.0)), vec3(2.2)), 0.0, 1.0) * h;
+}
+
+vec3 ApplyTonemapAndEncode(vec3 color)
+{
+    int swapMode = int(hdrParams.x + 0.5);
+    int toneMode = int(hdrParams.y + 0.5);
+    if (swapMode == 0 && toneMode == 0)
+        return clamp(color, 0.0, 1.0);
+    float paperNits = clamp(hdrParams.z > 0.0 ? hdrParams.z : 200.0, 80.0, 500.0);
+    float peakNits = clamp(hdrParams.w > 0.0 ? hdrParams.w : 1000.0, 200.0, 4000.0);
+    float headroom = swapMode == 0 ? 1.0 : max(1.0, peakNits / paperNits);
+    vec3 lin = pow(max(color, vec3(0.0)), vec3(2.2));
+    if (toneMode == 1)
+        lin = TonemapReinhard(lin, headroom);
+    else if (toneMode == 2)
+        lin = TonemapAces(lin, headroom);
+    else if (toneMode == 3)
+        lin = TonemapAgx(lin, headroom);
+    else
+        lin = clamp(lin, 0.0, headroom);
+    if (swapMode == 1)
+        return lin * (paperNits / 80.0);
+    if (swapMode == 2)
+        return LinearToPq(max(Rec709ToRec2020(lin), vec3(0.0)) * (paperNits / 10000.0));
+    return pow(clamp(lin, 0.0, 1.0), vec3(1.0 / 2.2));
 }
 
 void main()
@@ -154,5 +245,5 @@ void main()
     else
         color = SampleSharpBilinear(b);
 
-    FragColor = vec4(color, 1.0);
+    FragColor = vec4(ApplyTonemapAndEncode(color), 1.0);
 }

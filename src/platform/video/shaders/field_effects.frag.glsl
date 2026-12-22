@@ -15,6 +15,7 @@ layout(set = 3, binding = 1) uniform FieldModUbo
 {
     vec4 fogParams;
     vec4 tintParams;
+    vec4 reflectParams; // x=strength, y=ripple, z=zone_mask (bit0=water, bit1=wet_floor), w=hdr_active
 };
 layout(location = 0) out vec4 result;
 
@@ -176,6 +177,38 @@ vec3 water(vec2 p, float t, vec3 base, vec2 maskToSrc)
         }
     }
     return color;
+}
+
+vec3 planarReflection(vec2 p, float t, vec3 base, vec2 maskToSrc, float strength, float ripple,
+                       int zoneMask)
+{
+    bool isWater = min(base.g, base.b) - base.r >= 0.065 && base.b >= 0.20;
+    float baseLuma = luma709(base);
+    bool isWetFloor = !isWater && baseLuma >= 0.08 && baseLuma <= 0.72;
+    bool zoneActive = (((zoneMask & 1) != 0) && isWater) || (((zoneMask & 2) != 0) && isWetFloor);
+    if (!zoneActive || strength <= 0.001)
+        return base;
+    float wave = sin(0.32 * p.y + t * 1.7 + sin(p.x * 0.10)) + sin(0.17 * p.x - t);
+    float rx = round(wave * 0.65 * ripple);
+    for (int i = 1; i <= 18; ++i)
+    {
+        float h = float(i);
+        vec2 samplePoint = vec2(p.x + rx, p.y - h * 2.0);
+        float sampleTag = surface(samplePoint).a;
+        bool hitActor = sampleTag >= 0.1 && sampleTag <= 0.9;
+        bool hitRaised = sampleTag > 0.9 && sampleTag < 0.98;
+        if (hitActor && abs(actorHeight(sampleTag) - h) < 0.95)
+        {
+            float fade = (1.0 - h / 19.0) * (isWater ? 1.0 : 0.65);
+            return mix(base, colorAt(samplePoint, maskToSrc), clamp(strength * 0.35 * fade, 0.0, 0.70));
+        }
+        if (hitRaised && i <= 14)
+        {
+            float fade = (1.0 - h / 15.0) * (isWater ? 0.85 : 0.50);
+            return mix(base, colorAt(samplePoint, maskToSrc), clamp(strength * 0.28 * fade, 0.0, 0.60));
+        }
+    }
+    return base;
 }
 
 // World-space anchored 3-layer parallax weather with independent wind/gravity velocity,
@@ -492,6 +525,9 @@ void main()
     }
     if ((flags & 64) != 0)
         base = water(pCell, t, base, maskToSrc);
+    int reflMask = int(reflectParams.z + 0.5);
+    if (reflectParams.x > 0.001 && reflMask > 0 && ground)
+        base = planarReflection(pCell, t, base, maskToSrc, reflectParams.x, reflectParams.y, reflMask);
     if ((flags & 16) != 0 && !(mode == 4 && region == 2))
         base += particles(p, t, region, cam, yaw, aa, sizeScale);
     if (mode != 0)
@@ -515,5 +551,6 @@ void main()
     {
         base *= tintParams.rgb;
     }
-    result.rgb = mix(result.rgb, clamp(base, 0.0, 1.0), visibility);
+    vec3 finalRgb = reflectParams.w > 0.5 ? max(base, vec3(0.0)) : clamp(base, 0.0, 1.0);
+    result.rgb = mix(result.rgb, finalRgb, visibility);
 }

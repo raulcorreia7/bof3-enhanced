@@ -43,6 +43,7 @@ extern "C"
     void NativeTextSource(std::uint32_t* file, std::uint32_t* entry);
     void SYS_Main(void);
     const void* WorldEnd(const void* root, FieldEnvironment* environment);
+    bool QueryOrderingTableBuckets(const void* root, psx::OrderingTableBuckets* out);
     void MenuClip(const void* root, const void** begin, const void** end);
     void RecordSurface(const void*, const PreciseVertex*);
     const PreciseVertex* LookupSurface(const void*);
@@ -156,6 +157,7 @@ bool OnBoot(psx::IDiscSource& disc, runtime::OverlayRegistry& overlays)
     }
     psx::SetOrderingTableClip(&MenuClip);
     psx::SetOrderingTableWorldEnd(&WorldEnd);
+    psx::SetOrderingTableBuckets(&QueryOrderingTableBuckets);
     psx::SetProjectionHooks({&RecordSurface, &LookupSurface});
     const psx::SceneOwnerHooks owners{
         .raised = &RaisedSurface,

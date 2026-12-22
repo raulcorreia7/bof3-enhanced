@@ -385,9 +385,11 @@ automatically when a script session reloads or exits so stale lighting state nev
   (`0xRRGGBB`). Module ID `0` acts as a wildcard fallback.
 - `render.atmosphere`: `get()`, `override(patch)`, `clear()`, `set_area_profile(area_id, patch)`,
   and `clear_area_profile(area_id)`. Supported patch fields: `region`, `day_phase`, `sun_azimuth`,
-  `radiance_gain`, `radiance_reach`, `shadow_strength`, `ao_strength`, `rim_strength`,
-  `shaft_strength`, `fog_density`, `fog_color`, `weather`, `color_grade`, `ambient_particles`,
-  `environment_light`, `water_effects`, `mist`, `scene_detail`, and `glow_colors`.
+  `radiance_gain`, `radiance_reach`, `shadow_strength`, `shadow_softness`, `ao_strength`,
+  `rim_strength`, `shaft_strength`, `reflection_strength`, `reflection_ripple`,
+  `reflection_zone_mask`, `fog_density`, `fog_color`, `weather`, `color_grade`,
+  `ambient_particles`, `environment_light`, `water_effects`, `mist`, `scene_detail`, and
+  `glow_colors`.
 - `render.lights`: `add_emitter(spec)`, `update_emitter(id, spec)`, `remove_emitter(id)`, `clear()`,
   `add_vram_rule(spec)`, and `clear_vram_rules()`. Emitters support `space` (`"screen"`, `"world"`,
   or `"actor"`), `x`, `y`, `radius` (`1..240`), `intensity` (`0..4`), `color_rgb` / `color`,
@@ -408,3 +410,33 @@ Limits and invariants:
 - Pack-level declarative defaults and companion PBR textures (`media/normals/`, `media/orm/`,
   `media/emissive/`, and `media/materials/render.toml`) are documented in
   [Enhanced mods and PK4 packs](packs.md#companion-pbr-maps-and-render-overrides).
+
+## Weather and particle hooks
+
+All mutating `weather.*` and `particles.*` calls require the `render.write` capability (or
+`unrestricted`) and stay disabled under `--vanilla`. `weather.get(area_id)` and `particles.count()`
+are read-only. Active script overrides clear automatically when a script session reloads or exits.
+
+- `weather`: `set(spec_or_preset)`, `clear()`, `get(area_id?)`, `set_area(area_id, spec_or_preset)`,
+  and `clear_area(area_id)`. Supported presets: `"clear"`, `"rain"`, `"storm"`, `"snow"`,
+  `"blizzard"`, `"dust"`, `"fireflies"`, `"embers"`, `"sandstorm"`, `"chrysm"`, and `"leaves"`.
+  Optional table fields: `intensity` (`0.0..2.0`), `wind_x`, `wind_y`, `tint_rgb` / `tint`
+  (`0xRRGGBB`), `light_gain`, and `enabled`.
+- `particles`: `emit(spec)`, `clear()`, and `count()`. Supported kinds: `"rain"`, `"rain_splash"`,
+  `"snow"`, `"firefly"`, `"ember"`, `"desert_sand"`, `"chrysm_sparkle"`, and `"leaf_petal"`. Layer
+  values `"effect"` and `"effect_front"` sort strictly behind `GameUI`. Optional fields: `count`,
+  `origin_x`, `origin_y`, `spread_x`, `spread_y`, `speed`, `size`, `life_sec`, `emissive`, and
+  `color_rgb` / `color`.
+
+Limits and invariants:
+
+- Particles share a pre-allocated SOA pool capped at 1024 active instances with zero per-frame heap
+  allocations.
+- Up to 8 brightest emissive sparks feed Radiance Cascades dynamic light slots per frame.
+- Weather renders strictly into the world pass behind isolated `GameUI` (`ot[1]`) and `TopFade`
+  (`ot[0]`).
+- True HDR swapchain output (`[display.color]` `hdr = off|auto|on`, `hdr_peak_nits`,
+  `hdr_paper_white_nits`, `tonemap = none|reinhard|aces|agx`) negotiates scRGB (`HDR_EXTENDED_LINEAR`)
+  or HDR10 PQ (`HDR10_ST2084`) with automatic SDR fallback, keeps isolated `GameUI` at paper white,
+  and lets world lights, spells, weather sparks, and companion brightmaps (`_e.png`,
+  `_brightmap.png`, `_emissive.png`) bloom into HDR headroom.

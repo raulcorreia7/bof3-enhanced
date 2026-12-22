@@ -3,6 +3,8 @@
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
+#include "platform/video/hdr_color.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -360,6 +362,22 @@ enum class BattleOcclusionMode : std::uint8_t
 };
 
 void SetBattleOcclusionReveal(BattleOcclusionMode mode) noexcept;
+enum class LayerIsolationDebugMode : std::uint8_t
+{
+    Composite = 0,
+    WorldOnly = 1,
+    GameUIOnly = 2,
+    TopFadeOnly = 3,
+    Disabled = 4,
+};
+
+void SetLayerIsolationDebugMode(LayerIsolationDebugMode mode) noexcept;
+[[nodiscard]] LayerIsolationDebugMode GetLayerIsolationDebugMode() noexcept;
+
+void SetHdrConfig(const HdrConfig& config) noexcept;
+[[nodiscard]] HdrConfig GetHdrConfig() noexcept;
+[[nodiscard]] HdrSwapchainMode GetActiveHdrSwapchainMode() noexcept;
+
 [[nodiscard]] BattleOcclusionMode GetBattleOcclusionReveal() noexcept;
 
 struct FieldEffects
@@ -503,6 +521,7 @@ public:
     void SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
                           unsigned int off_y) override;
     void SetSceneLayer(psx::SceneLayer layer, FieldEnvironment environment) override;
+    void SetDrawBucket(psx::DrawBucket bucket) override;
     void CaptureScene(std::vector<std::uint8_t>& out) override;
     void RestoreScene(std::span<const std::uint8_t> data) override;
     void SetViewportClip(bool enabled) override;

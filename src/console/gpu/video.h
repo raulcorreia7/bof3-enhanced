@@ -142,6 +142,31 @@ void SetOrderingTableClip(OrderingTableClipFn query) noexcept;
 using OrderingTableWorldEndFn = const void* (*)(const void* root, FieldEnvironment* environment);
 void SetOrderingTableWorldEnd(OrderingTableWorldEndFn query) noexcept;
 
+inline constexpr std::size_t kDrawBucketCount = 8U;
+
+// Exact retail PS1 ordering-table buckets (g_GfxCurrentBuffer->ot[0..7]).
+enum class DrawBucket : std::uint8_t
+{
+    TopFade = 0,
+    GameUI = 1,
+    EffectFront = 2,
+    Effect = 3,
+    BattleScene = 4,
+    SceneBack = 5,
+    FieldScene = 6,
+    Backdrop = 7,
+    Unknown = 255,
+};
+
+struct OrderingTableBuckets
+{
+    std::array<const void*, kDrawBucketCount> heads{};
+    bool valid = false;
+};
+
+using OrderingTableBucketsFn = bool (*)(const void* root, OrderingTableBuckets* out);
+void SetOrderingTableBuckets(OrderingTableBucketsFn query) noexcept;
+
 enum class SceneLayer : std::uint8_t
 {
     Inactive,
@@ -239,6 +264,8 @@ public:
                                   unsigned int off_y) = 0;
 
     virtual void SetSceneLayer(SceneLayer, FieldEnvironment) {}
+
+    virtual void SetDrawBucket(DrawBucket /*bucket*/) {}
 
     virtual void CaptureScene(std::vector<std::uint8_t>& out) { out.clear(); }
 

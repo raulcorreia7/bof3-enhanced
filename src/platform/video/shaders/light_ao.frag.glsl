@@ -15,6 +15,7 @@ layout(set = 3, binding = 0) uniform LightAoUbo
 layout(set = 3, binding = 1) uniform LightAoModUbo
 {
     vec4 modParams;
+    vec4 shadowParams; // x = shadow_strength, y = shadow_softness
 };
 layout(location = 0) out vec4 result;
 
@@ -100,6 +101,7 @@ vec2 shadowDirection(vec2 p, int flags, vec2 radMax, vec2 invRadSize, out float 
 float contact(vec2 p, int flags, vec2 radMax, vec2 invRadSize)
 {
     bool longShadow = (flags & 1) != 0;
+    float shadowSoftness = clamp(shadowParams.y > 0.0 ? shadowParams.y : 1.0, 0.25, 3.0);
     float strength;
     float shadowLen;
     vec2 baseDir = shadowDirection(p, flags, radMax, invRadSize, strength, shadowLen);
@@ -118,8 +120,8 @@ float contact(vec2 p, int flags, vec2 radMax, vec2 invRadSize)
         float rayCov = 0.0;
         float rayRel = 0.0;
 
-        float spread0 = rayAngle * 0.14;
-        float dSpread = rayAngle * 0.36 * invTaps;
+        float spread0 = rayAngle * 0.14 * shadowSoftness;
+        float dSpread = rayAngle * 0.36 * shadowSoftness * invTaps;
         float c0 = cos(spread0);
         float s0 = sin(spread0);
         float cStep = cos(dSpread);
@@ -277,7 +279,9 @@ void main()
             vec2 invRadSize = params.x > 0.0 ? (1.0 / vec2(textureSize(radiance, 0))) : vec2(0.0);
             float baseLuma = luma709(base);
             float darkGate = smoothstep(0.04, 0.20, baseLuma);
-            shadow = min(contact(p, flags, radMax, invRadSize) * params.y * darkGate, 0.50);
+            float shadowMul = max(shadowParams.x, 0.0);
+            shadow = min(contact(p, flags, radMax, invRadSize) * params.y * shadowMul * darkGate,
+                         0.65);
         }
         if ((flags & 2) != 0)
         {

@@ -461,6 +461,29 @@ void main()
     bool texStp = (textureMode != 0u) && (texColor.a >= 0.5);
     bool doBlend = isSemiTrans && ((textureMode == 0u) || texStp);
 
+#ifdef PSX_LAYER_PASS
+    uint layerAbr = (tpage >> 5u) & 3u;
+    vec3 layerRgb = color24 ? (vec3(rgb8) / 255.0) : (vec3(c5) / 31.0);
+    float layerAlpha = 1.0;
+    if (doBlend)
+    {
+        if (layerAbr == 0u)
+        {
+            layerRgb *= 0.5;
+            layerAlpha = 0.5;
+        }
+        else if (layerAbr == 1u || layerAbr == 2u)
+        {
+            layerAlpha = 0.0;
+        }
+        else
+        {
+            layerRgb *= 0.25;
+            layerAlpha = 0.0;
+        }
+    }
+    FragColor = vec4(layerRgb, layerAlpha);
+#else
     if (hwBlend)
     {
         if (doBlend && (((tpage >> 5u) & 3u) == 3u))
@@ -529,4 +552,5 @@ void main()
     float outStp = (fragCtrl.x != 0u || texStp) ? 1.0 : 0.0;
     vec3 outRgb = color24 ? (vec3(rgb8) / 255.0) : (vec3(c5) / 31.0);
     FragColor = vec4(outRgb, outStp);
+#endif
 }

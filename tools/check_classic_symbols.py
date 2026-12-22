@@ -102,7 +102,7 @@ ENHANCED_INPUT = re.compile(
     r"\b(?:libbof3_(?:engine|gameplay|game_save|game_ui_skin|sim|stb|post_filters|tex_upscale)\.a"
     r"|libLuau\.[A-Za-z]+\.a\b"
     r"|CMakeFiles/(?:bof3-enhanced|bof3_game_cheats|bof3_sim_glue|native_game_widescreen)\.dir/"
-    r"|(?:ui2d_sdl3|rewind|codec)\.cpp\.o\b)"
+    r"|(?:ui2d(?:_sdl3)?|rewind|codec)\.cpp\.o\b)"
 )
 
 

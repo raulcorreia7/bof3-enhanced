@@ -5,7 +5,7 @@
 #include "base/geometry.h"
 #include "base/log.h"
 #include "platform/input/touch_pad.h"
-#include "platform/video/gpu_sdl3_internal.h"
+#include "internal.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
 #include <SDL3/SDL_error.h>

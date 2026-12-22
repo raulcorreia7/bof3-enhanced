@@ -266,6 +266,10 @@ void ScriptSession::ClearExtensions()
     {
         m_callbacks.render_clear_all();
     }
+    if (m_callbacks.weather_clear_all)
+    {
+        m_callbacks.weather_clear_all();
+    }
 }
 
 std::string ScriptSession::LoadStoredData(std::string_view id) const
@@ -1090,6 +1094,61 @@ void ScriptSession::RenderReloadOverrides()
     {
         m_callbacks.render_reload();
     }
+}
+
+void ScriptSession::WeatherSet(const modding::WeatherSpec& spec)
+{
+    if (m_callbacks.weather_set)
+    {
+        m_callbacks.weather_set(spec);
+    }
+}
+
+void ScriptSession::WeatherClear()
+{
+    if (m_callbacks.weather_clear)
+    {
+        m_callbacks.weather_clear();
+    }
+}
+
+modding::WeatherSpec ScriptSession::WeatherGet(std::uint16_t area_id) const
+{
+    return m_callbacks.weather_get ? m_callbacks.weather_get(area_id) : modding::WeatherSpec{};
+}
+
+void ScriptSession::WeatherSetArea(std::uint16_t area_id, const modding::WeatherSpec& spec)
+{
+    if (m_callbacks.weather_set_area)
+    {
+        m_callbacks.weather_set_area(area_id, spec);
+    }
+}
+
+void ScriptSession::WeatherClearArea(std::uint16_t area_id)
+{
+    if (m_callbacks.weather_clear_area)
+    {
+        m_callbacks.weather_clear_area(area_id);
+    }
+}
+
+std::size_t ScriptSession::ParticlesEmit(const modding::ParticleEmitSpec& spec)
+{
+    return m_callbacks.particles_emit ? m_callbacks.particles_emit(spec) : 0U;
+}
+
+void ScriptSession::ParticlesClear()
+{
+    if (m_callbacks.particles_clear)
+    {
+        m_callbacks.particles_clear();
+    }
+}
+
+std::size_t ScriptSession::ParticlesCount() const
+{
+    return m_callbacks.particles_count ? m_callbacks.particles_count() : 0U;
 }
 
 std::optional<std::string> ScriptSession::ExecuteConsoleCommand(std::string_view name,

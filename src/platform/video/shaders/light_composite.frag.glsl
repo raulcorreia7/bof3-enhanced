@@ -20,6 +20,7 @@ layout(set = 3, binding = 1) uniform LightCompositeModUbo
     vec4 matRaised;
     vec4 gainRimAo;
     vec4 sunDirPad;
+    vec4 hdrShadowParams; // x=hdr_headroom, y=shadow_strength, z=shadow_softness, w=emissive_hdr_gain
 };
 layout(location = 0) out vec4 result;
 
@@ -121,6 +122,8 @@ float filteredShadow(vec2 p, vec3 baseSrgb, vec2 maskToSrc, ivec2 gatherMax, flo
     if (darkGate <= 0.001)
         return 0.0;
 
+    float soft = clamp(hdrShadowParams.z > 0.0 ? hdrShadowParams.z : 1.0, 0.25, 3.0);
+    float invSoft2 = 1.0 / max(soft * soft, 0.0625);
     bool upsample = srcRect.z > maskRect.z * 1.25;
     if (upsample)
     {
@@ -136,7 +139,7 @@ float filteredShadow(vec2 p, vec3 baseSrgb, vec2 maskToSrc, ivec2 gatherMax, flo
         float samples[4] = float[4](s00, s10, s01, s11);
         const vec2 offsets[4] = vec2[4](
             vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(1.0, 1.0));
-        const float kSpatialLog2 = -(1.0 / 1.45) * kLog2E;
+        float kSpatialLog2 = -(1.0 / 1.45) * invSoft2 * kLog2E;
         const float kLumaLog2 = -28.0 * kLog2E;
         float sum = 0.0;
         float wSum = 0.0;
@@ -157,7 +160,7 @@ float filteredShadow(vec2 p, vec3 baseSrgb, vec2 maskToSrc, ivec2 gatherMax, flo
     }
 
     vec2 center = floor(p) + 0.5;
-    const float kSpatialLog2 = -0.5 * kLog2E;
+    float kSpatialLog2 = -0.5 * invSoft2 * kLog2E;
     const float kLumaLog2 = -28.0 * kLog2E;
     float sum = 0.0;
     float wSum = 0.0;
@@ -226,7 +229,9 @@ void main()
     if (shadow <= 0.0 && !doGi && !doRim && !doShafts)
         return;
 
-    vec3 baseLin = srgbToLinear(baseSrgb);
+    float hdrHeadroom = max(hdrShadowParams.x, 1.0);
+    bool hdrActive = hdrHeadroom > 1.01;
+    vec3 baseLin = hdrActive ? pow(max(baseSrgb, vec3(0.0)), vec3(2.2)) : srgbToLinear(baseSrgb);
     vec2 radMax = doGi ? (ceil(maskRect.zw / params.x) - 0.5) : vec2(0.5);
     vec2 invRadSize = doGi ? (1.0 / vec2(textureSize(radiance, 0))) : vec2(0.0);
 
@@ -310,10 +315,24 @@ void main()
             }
         }
         float peak = max3(rawLight);
-        float ceiling = (flags & 16) != 0 ? 0.10 : 0.18;
+        float ceiling = ((flags & 16) != 0 ? 0.10 : 0.18) * (hdrActive ? hdrHeadroom : 1.0);
         float softPeak = (peak * ceiling) / (peak + ceiling);
         vec3 exposure = rawLight * (softPeak / max(peak, 1e-5));
-        litLin += (1.0 - litLin) * exposure * lumaGate;
+        if (hdrActive)
+        {
+            litLin = min(litLin + exposure * lumaGate, vec3(hdrHeadroom));
+        }
+        else
+        {
+            litLin += (1.0 - litLin) * exposure * lumaGate;
+        }
+    }
+
+    if (hdrActive && any(greaterThan(material.rgb, vec3(0.02))))
+    {
+        float emGain = max(hdrShadowParams.w, 0.0);
+        vec3 emBoost = srgbToLinear(material.rgb) * emGain * (hdrHeadroom - 1.0) * 0.45;
+        litLin = min(litLin + emBoost, vec3(hdrHeadroom));
     }
 
     if (doRim)
@@ -346,6 +365,6 @@ void main()
     vec3 outLin = litLin * (1.0 - vec3(1.0, 0.96, 0.86) * shadow);
     if (shadow <= 0.0 && all(equal(litLin, baseLin)))
         return;
-    vec3 outSrgb = linearToSrgb(outLin);
+    vec3 outSrgb = hdrActive ? pow(max(outLin, vec3(0.0)), vec3(1.0 / 2.2)) : linearToSrgb(outLin);
     result.rgb = mix(baseSrgb, outSrgb, vec3(notEqual(outLin, baseLin)));
 }
