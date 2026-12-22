@@ -4,10 +4,13 @@ FROM ubuntu:24.04
 ARG MSVC_WINE_COMMIT=38ecd7f1e1d8a0d247e68e1c35499ae089b4fe02
 ARG ZLIB_VERSION=1.3.1
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    binutils ca-certificates cmake curl diffutils git msitools ninja-build procps \
-    python3 python3-yaml unzip wine winbind \
-    && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+    && printf 'Binary::apt::APT::Keep-Downloaded-Packages "true";\n' > /etc/apt/apt.conf.d/keep-cache \
+    && apt-get update && apt-get install -y --no-install-recommends \
+    binutils ca-certificates ccache cmake curl diffutils git msitools ninja-build procps \
+    python3 python3-yaml unzip wine winbind
 RUN mkdir -p /opt/msvc \
     && curl -fsSL "https://github.com/mstorsjo/msvc-wine/archive/${MSVC_WINE_COMMIT}.tar.gz" \
         | tar -xz --strip-components=1 -C /opt/msvc \
