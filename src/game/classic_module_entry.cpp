@@ -9,6 +9,11 @@
   #define BOF3_CLASSIC_VERSION "0.0.0"
 #endif
 
+namespace
+{
+void OnModuleShutdown() {}
+}
+
 extern "C" CORE_EXPORT bool EngineGameModuleInit(const machine::GameModuleHost* host,
                                                  machine::GameModuleDescriptor* out)
 {
@@ -37,6 +42,7 @@ extern "C" CORE_EXPORT bool EngineGameModuleInit(const machine::GameModuleHost* 
         .module_git_commit_full = ENHANCED_GIT_COMMIT_FULL,
         .decomp_git_commit = DECOMP_GIT_COMMIT,
         .decomp_git_commit_full = DECOMP_GIT_COMMIT_FULL,
+        .on_shutdown = &OnModuleShutdown,
     };
     return true;
 }

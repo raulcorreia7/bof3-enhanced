@@ -2,7 +2,6 @@
   #include "console/gpu/scene.h"
 
   #include "base/build_info.h"
-  #include "base/strings.h"
   #include "engine/settings/settings_table.h"
   #include "features/mods/script/vm.h"
   #include "features/mods/script_session.h"
@@ -28,6 +27,7 @@
 #include "engine/perf_loading.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
+#include "engine/settings/setting_text.h"
 #include "engine/worker.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
@@ -399,68 +399,6 @@ unsigned TurboSpeed(const Session& app)
 
 #ifdef ENGINE_MOD_MANAGER
 constexpr int kMaxRumbleStrength = 100;
-
-std::string FormatScriptSettingValue(const SettingSpec& spec, const Settings& s)
-{
-    if (spec.type == SettingType::Bool && spec.get_bool != nullptr)
-    {
-        return spec.get_bool(s) ? "true" : "false";
-    }
-    if (spec.type == SettingType::Choice && spec.get_int != nullptr)
-    {
-        return std::string(ChoiceConfigName(spec, spec.get_int(s)));
-    }
-    if (spec.type == SettingType::IntRange && spec.get_int != nullptr)
-    {
-        return std::to_string(spec.get_int(s));
-    }
-    if (spec.type == SettingType::FloatRange && spec.get_float != nullptr)
-    {
-        return std::to_string(spec.get_float(s));
-    }
-    return spec.get_string != nullptr ? spec.get_string(s) : std::string{};
-}
-
-bool ApplyScriptSettingValue(const SettingSpec& spec, Settings& s, std::string_view val)
-{
-    const std::string lower = core::LowerAscii(val);
-    if (spec.type == SettingType::Bool && spec.set_bool != nullptr)
-    {
-        spec.set_bool(s, lower == "1" || lower == "true" || lower == "on");
-        return true;
-    }
-    if (spec.type == SettingType::Choice && spec.set_int != nullptr)
-    {
-        for (const ChoiceOption& opt : spec.choices)
-        {
-            if (opt.config_name == lower || core::LowerAscii(opt.label) == lower)
-            {
-                spec.set_int(s, opt.value);
-                return true;
-            }
-        }
-        return false;
-    }
-    if (spec.type == SettingType::IntRange && spec.set_int != nullptr)
-    {
-        const long parsed = std::strtol(std::string(val).c_str(), nullptr, 10);
-        spec.set_int(s, static_cast<int>(core::Clamp<long>(parsed, spec.int_min, spec.int_max)));
-        return true;
-    }
-    if (spec.type == SettingType::FloatRange && spec.set_float != nullptr)
-    {
-        const float parsed = std::strtof(std::string(val).c_str(), nullptr);
-        spec.set_float(s, core::Clamp(parsed, spec.float_min, spec.float_max));
-        return true;
-    }
-    if (spec.set_string != nullptr)
-    {
-        spec.set_string(s, val);
-        return true;
-    }
-    return false;
-}
-
 #endif
 
 } // namespace
@@ -723,7 +661,7 @@ ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
         {
             const SettingSpec* spec = FindSetting(id);
             return spec != nullptr
-                       ? std::optional<std::string>(FormatScriptSettingValue(*spec, app.settings))
+                       ? std::optional<std::string>(FormatSettingValue(app.settings, id))
                        : std::nullopt;
         },
         .host_setting_set = [&app](std::string_view id, std::string_view value) -> bool
@@ -733,7 +671,8 @@ ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
             {
                 return false;
             }
-            if (!ApplyScriptSettingValue(*spec, app.settings, value))
+            std::string error;
+            if (!ApplySettingText(app.settings, id, value, error))
             {
                 return false;
             }
@@ -1347,6 +1286,20 @@ public:
         if (sample.presented && sample.vblanks > 0U)
         {
             app.observer.OnTick(sample, step.presented);
+        }
+        if (app.hot_reload.IsWatchingEnabled() &&
+            (app.settings.developer_mode || app.options.watch_mods))
+        {
+            const auto now_ms =
+                static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                               std::chrono::steady_clock::now().time_since_epoch())
+                                               .count());
+            for (const auto& ev : app.hot_reload.Poll(now_ms))
+            {
+                const std::string text =
+                    std::format("[reload:{}] {}", ReloadCategoryName(ev.category), ev.message);
+                app.overlay.ShowToast(text, ev.ok ? "info" : "error");
+            }
         }
         app.overlay.AfterVBlank(m_router, true, sample, !app.start_snapshot.has_value());
     }

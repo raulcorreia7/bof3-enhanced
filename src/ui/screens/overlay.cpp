@@ -10,6 +10,7 @@
 #include "base/math.h"
 #include "base/sys_stats.h"
 #include "base/trace.h"
+#include "engine/dev/inspector_model.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
 #include "engine/input/actions.h"
@@ -28,6 +29,7 @@
 #include "runtime/machine.h"
 #include "runtime/ui_skin.h"
 #include "ui/screens/console.h"
+#include "ui/screens/dev_hud.h"
 #include "ui/screens/dev_room.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
@@ -237,6 +239,7 @@ bool NeedsOverlayUI(const OverlayState& ov) noexcept
     if (ov.boot_phase != BootPhase::Running || ov.mode != OverlayMode::Hidden ||
         !ov.cfg.initial_surface.empty() || !ov.toasts.empty() || ov.intro_fade_active ||
         ov.fast_forward_active || !ov.card_save.status_label.empty() ||
+        ov.dev_hud.profiler_visible || ov.dev_hud.inspector_visible ||
         overlay_detail::ReadTitleMenu(ov).opacity > 0.0F)
     {
         return true;
@@ -402,6 +405,26 @@ bool HandleDevRoomQuickJumpKey(OverlayState& ov, const SDL_Event& event)
     return false;
 }
 
+bool HandleDevHudToggleKey(OverlayState& ov, const SDL_Event& event)
+{
+    if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat || ov.cfg.settings == nullptr ||
+        !ov.cfg.settings->developer_mode)
+    {
+        return false;
+    }
+    if (event.key.key == SDLK_F10)
+    {
+        ov.dev_hud.profiler_visible = !ov.dev_hud.profiler_visible;
+        return true;
+    }
+    if (event.key.key == SDLK_F11)
+    {
+        ov.dev_hud.inspector_visible = !ov.dev_hud.inspector_visible;
+        return true;
+    }
+    return false;
+}
+
 bool HandleDevRoomToggleKey(OverlayState& ov, const SDL_Event& event)
 {
     if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat || event.key.key != SDLK_F9 ||
@@ -486,8 +509,8 @@ void OnSDLEvent(OverlayState& ov, const SDL_Event& event)
         return;
     }
     if (HandleConsoleToggleKey(ov, event) || HandleDevRoomToggleKey(ov, event) ||
-        HandleDevRoomQuickJumpKey(ov, event) || event.type == SDL_EVENT_GAMEPAD_ADDED ||
-        event.type == SDL_EVENT_GAMEPAD_REMOVED)
+        HandleDevHudToggleKey(ov, event) || HandleDevRoomQuickJumpKey(ov, event) ||
+        event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED)
     {
         return;
     }
@@ -578,7 +601,7 @@ bool HasActiveHud(const OverlayState& ov, const Settings* st) noexcept
     machine::DevRoomHudSnapshot dev_hud{};
     const bool has_dev_hud = ReadDevRoomHud(ov, dev_hud);
     const bool has_hud =
-        has_dev_hud ||
+        has_dev_hud || ov.dev_hud.profiler_visible || ov.dev_hud.inspector_visible ||
         (st != nullptr && (st->metrics_hud_mode > 0 || st->input_display || st->info_panel ||
                            (!overlay_detail::AssistsLocked(ov) && st->cheats.desert_compass))) ||
         ov.mode == OverlayMode::QuickPause || ov.mode == OverlayMode::RewindBar ||
@@ -645,6 +668,26 @@ void DrawScriptHud(OverlayState& ov, const ui::UIFrame& frame)
     }
 }
 
+void DrawDevOverlays(OverlayState& ov, const ui::UIFrame& frame, const theme::UITheme& ui_theme)
+{
+    if (!ov.dev_hud.profiler_visible && !ov.dev_hud.inspector_visible)
+    {
+        return;
+    }
+    InspectorSnapshot snap{};
+    if (ov.cfg.read_dev_inspector)
+    {
+        snap = ov.cfg.read_dev_inspector();
+    }
+    else
+    {
+        PopulateCoreProfilerMetrics(snap, ov.metrics.tracker);
+    }
+    const ui::Canvas dev_canvas(ov.active_backend, frame);
+    ui::DrawDevProfilerHud(dev_canvas, ov.dev_hud, snap, ui_theme);
+    ui::DrawDevInspectorPanel(dev_canvas, ov.dev_hud, snap, ui_theme);
+}
+
 void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false,
                       bool suppress_title_input = false)
 {
@@ -696,6 +739,7 @@ void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false,
         .dev_room_hud = has_dev_hud ? &dev_hud : nullptr,
     };
     DrawHudScene(ui::Canvas(ov.active_backend, frame), scene);
+    DrawDevOverlays(ov, frame, ui_theme);
     if (in_rewind && !suppress_rewind_input)
     {
         overlay_detail::ApplyRewindView(ov, rewind);
@@ -1113,7 +1157,8 @@ void UpdateNav(OverlayState& ov, float dt)
     {
         ov.pad_device = PadDeviceForKind(ov.cfg.input->ActivePadKind());
     }
-    if (!overlay_detail::IsInteractiveMode(ov.mode) && ov.boot_phase == BootPhase::Running)
+    if (!overlay_detail::IsInteractiveMode(ov.mode) && !ov.dev_hud.inspector_visible &&
+        ov.boot_phase == BootPhase::Running)
     {
         return;
     }
@@ -1125,6 +1170,10 @@ void UpdateNav(OverlayState& ov, float dt)
     }
     ov.nav_fired = ov.nav.Update(held, dt);
     ov.menu.step_multiplier = ov.nav.StepMultiplier(ov.nav_fired);
+    if (!overlay_detail::IsInteractiveMode(ov.mode) && ov.dev_hud.inspector_visible)
+    {
+        ui::UpdateDevInspector(ov.dev_hud, ov.nav_fired);
+    }
 }
 
 void DrawActiveOverlayLayers(OverlayState& ov)
