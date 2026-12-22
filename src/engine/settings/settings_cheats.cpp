@@ -993,7 +993,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Scale area enemies up or down to a party-level band or custom offset/target "
-                "(off, under -2, close -1, equal, over +2, hard +4, custom); +10% EXP/Zenny",
+                "(off, under -2, close -1, equal, over +2, hard +4, custom); also scales enemy "
+                "count; +10% EXP/Zenny",
         .default_int = runtime::kAreaScalingDefault,
         .choices = kAreaScalingChoices,
         .get_int = &GetCheatInt<&CheatSettings::monster_level_scaling>,
@@ -1009,8 +1010,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Monster Level Offset",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Relative enemy level offset from party average (-9999 to +9999; editing "
-                "switches preset to custom when scaling is active)",
+        .help = "Relative enemy level offset from party average (-9999 to +9999; also scales "
+                "enemy count; editing switches preset to custom when scaling is active)",
         .default_int = runtime::kAreaScalingOffsetDefault,
         .int_min = runtime::detail::kAreaScalingOffsetUiMin,
         .int_max = runtime::detail::kAreaScalingOffsetUiMax,
@@ -1033,8 +1034,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Monster Target Level",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Fixed enemy target level (0 = use offset, 1-9999 = force exact level; switches "
-                "preset to custom when scaling is active)",
+        .help = "Fixed enemy target level (0 = use offset, 1-9999 = force exact level; also "
+                "scales enemy count; switches preset to custom when scaling is active)",
         .default_int = 0,
         .int_min = runtime::detail::kAreaScalingTargetUiMin,
         .int_max = runtime::detail::kAreaScalingTargetUiMax,

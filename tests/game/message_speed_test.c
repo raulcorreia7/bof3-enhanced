@@ -30,6 +30,8 @@ void CheatsReset(void);
 BattleState g_Battle;
 EnemyBattler g_BattleEnemyBattlers[8];
 u8 g_BattleDropChances[8];
+u8 s_EncounterSpawnChances[ENCOUNTER_ENEMY_COUNT];
+EncounterEnemy g_EncounterEnemies[ENCOUNTER_ENEMY_COUNT];
 s16 g_EncounterSteps;
 GameState g_Game;
 GameAreaState g_GameArea;
@@ -1431,11 +1433,106 @@ static int TestReworkedRatesRngAndCurves(void)
     return 0;
 }
 
+static int s_spawn_queue_count;
+static uint16_t s_spawn_queue_enemy[8];
+static int32_t s_spawn_queue_x[8];
+static int32_t s_spawn_queue_y[8];
+
+static void FakeQueueEnemySpawn(uint16_t enemy_index, int32_t x, int32_t y)
+{
+    if (s_spawn_queue_count < 8)
+    {
+        s_spawn_queue_enemy[s_spawn_queue_count] = enemy_index;
+        s_spawn_queue_x[s_spawn_queue_count] = x;
+        s_spawn_queue_y[s_spawn_queue_count] = y;
+        ++s_spawn_queue_count;
+    }
+}
+
+static int TestEncounterPackScaling(void)
+{
+    static const u8 kRetail[ENCOUNTER_ENEMY_COUNT] = {0x10, 0x10, 0x10, 0x0A,
+                                                      0x08, 0x06, 0x04, 0x02};
+    RewardOptions options = {
+        .leveling_speed = 100,
+        .zenny_multiplier = 1,
+        .drop_rate_multiplier = 1,
+        .item_multiplier = 1,
+        .monster_level_scaling = 0,
+    };
+    memset(&g_Battle, 0, sizeof(g_Battle));
+    memset(&g_Game, 0, sizeof(g_Game));
+    memset(g_BattleEnemyBattlers, 0, sizeof(g_BattleEnemyBattlers));
+    memset(g_EncounterEnemies, 0, sizeof(g_EncounterEnemies));
+    s_spawn_queue_count = 0;
+    Rewards_ResetRuntime();
+    Rewards_SetQueueEnemySpawnFn(FakeQueueEnemySpawn);
+
+    g_Battle.party_count = 1;
+    g_Game.party_size = 1;
+    g_Game.members[0].chr.level = 20;
+
+    // Off restores exact retail chances.
+    CHECK(memcmp(s_EncounterSpawnChances, kRetail, sizeof(kRetail)) == 0);
+
+    // Negative delta shrinks slots 1..7 while keeping slot 0 guaranteed.
+    options.monster_level_scaling = 1; // under (-2)
+    Rewards_Configure(&options);
+    CHECK(s_EncounterSpawnChances[0] == 0x10);
+    CHECK(s_EncounterSpawnChances[1] < kRetail[1]);
+    CHECK(s_EncounterSpawnChances[3] < kRetail[3]);
+
+    // High scaling boosts slots 3..7 and queues reinforcements once per random battle.
+    options.monster_level_scaling = 6;
+    options.monster_level_offset = 10;
+    options.monster_level_target = 0;
+    Rewards_Configure(&options);
+    CHECK(s_EncounterSpawnChances[0] == 0x10);
+    CHECK(s_EncounterSpawnChances[7] == 0x10);
+
+    g_EncounterEnemies[0].active = 1;
+    g_EncounterEnemies[1].active = 1;
+    g_Battle.encounter = BATTLE_ENC_RANDOM;
+    g_BattleEnemyBattlers[0].type = 2;
+    g_BattleEnemyBattlers[0].pos.x.fixed = 1000;
+    g_BattleEnemyBattlers[0].pos.y.fixed = 2000;
+    CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0);
+    CHECK(s_spawn_queue_count == 2);
+    CHECK(s_spawn_queue_enemy[0] == 2 && s_spawn_queue_enemy[1] == 2);
+    CHECK(s_spawn_queue_x[0] != 1000 || s_spawn_queue_y[0] != 2000);
+    // Repeated spawn event in same battle must not double-queue.
+    CHECK(Event(HOOK_ENEMY_SPAWN, 1) == 0);
+    CHECK(s_spawn_queue_count == 2);
+    // Reset on battle end allows next random battle to queue again.
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    // Cap at BATTLE_ENEMY_SLOT_COUNT = 8.
+    for (int i = 0; i < 7; ++i)
+    {
+        g_EncounterEnemies[i].active = 1;
+    }
+    CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0);
+    CHECK(s_spawn_queue_count == 3);
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+
+    // Scripted/boss battles never queue reinforcements.
+    g_Battle.encounter = 1;
+    CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0);
+    CHECK(s_spawn_queue_count == 3);
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+
+    // Reset restores retail chances cleanly.
+    Rewards_ResetRuntime();
+    Rewards_SetQueueEnemySpawnFn(NULL);
+    CHECK(memcmp(s_EncounterSpawnChances, kRetail, sizeof(kRetail)) == 0);
+    return 0;
+}
+
 int main(void)
 {
     if (TestRewards() != 0 || TestLevelLock() != 0 || TestStealPityFishAndSkillNotes() != 0 ||
         TestPerCharLevelLockAndQolHooks() != 0 || TestAllRemainingHooks() != 0 ||
-        TestCombatScaling() != 0 || TestAreaScaling() != 0 || TestReworkedRatesRngAndCurves() != 0)
+        TestCombatScaling() != 0 || TestAreaScaling() != 0 || TestEncounterPackScaling() != 0 ||
+        TestReworkedRatesRngAndCurves() != 0)
     {
         return 1;
     }
