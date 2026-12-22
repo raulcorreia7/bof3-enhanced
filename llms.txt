@@ -65,6 +65,7 @@ Key contracts and limits:
 - [VBlank timing](docs/timing.md): seven-column digest log cadence analysis.
 - [Benchmarking](docs/benchmarking.md): local performance harness (`tools/bench.py`).
 - [Dev Room](docs/dev-room.md): developer-mode debugging workbench and registration API.
+- [Developer mode](docs/developer-mode.md): `--dev-mode`, hotkeys, live hot reload, console commands with Tab completion, Profiler HUD, and Inspector panel.
 - [RetroAchievements probe](docs/retroachievements.md): optional offline developer probe and boundaries.
 - [CI runners](docs/ci.md): runner policy, variables, jobs, and cross-compile limits.
 - [Releasing](docs/releasing.md): release cadence, packaging, and dry-run checks.
