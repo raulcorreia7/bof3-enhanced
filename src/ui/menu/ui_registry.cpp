@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <format>
 #include <functional>
 #include <initializer_list>
 #include <optional>
@@ -229,7 +230,8 @@ void PageBuilder::Action(std::string label, std::function<void()> run,
     Add(std::move(row));
 }
 
-void PageBuilder::Expander(std::string label, std::string key, bool default_open, std::string help)
+void PageBuilder::Expander(std::string label, std::string key, bool default_open, std::string help,
+                           std::function<std::string()> detail)
 {
     const std::function<bool(std::string_view, bool)> open = m_context.expander_open;
     const std::function<void(std::string_view, bool)> toggle = m_context.expander_toggle;
@@ -237,6 +239,7 @@ void PageBuilder::Expander(std::string label, std::string key, bool default_open
     Row row = ui::Expander(std::move(label), expanded, nullptr, std::move(help));
     row.id = "expander:" + key;
     row.advanced = false;
+    row.detail = std::move(detail);
     row.run = [toggle, key = std::move(key), default_open]()
     {
         if (toggle)
@@ -293,6 +296,9 @@ void PageBuilder::FlushAdvanced()
     Row expander =
         ui::Expander("Advanced", m_context.advanced_open, nullptr, "Show advanced settings.");
     expander.id = "ui.advanced";
+    const std::size_t count = m_advanced_rows.size();
+    std::string count_label = std::format("{} {}", count, count == 1U ? "setting" : "settings");
+    expander.detail = [label = std::move(count_label)] { return label; };
     const auto toggle = m_context.toggle_advanced;
     expander.run = [toggle]()
     {
