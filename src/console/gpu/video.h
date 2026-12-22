@@ -5,6 +5,7 @@
 #include "base/math.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
