@@ -382,6 +382,24 @@ int AbilityScalingCategoryFor(int ability_id)
     return spec != nullptr ? static_cast<int>(spec->category) : -1;
 }
 
+bool CalcAbilityLookup(int ability_id, CalcAbilityInfo* out)
+{
+    if (out == nullptr)
+    {
+        return false;
+    }
+    const AbilityScalingSpec* spec = AbilityScalingSpecFor(ability_id);
+    if (spec == nullptr)
+    {
+        return false;
+    }
+    out->category = spec->category;
+    out->flags = spec->flags;
+    out->primary_stat = spec->primary_stat;
+    out->secondary_stat = spec->secondary_stat;
+    return true;
+}
+
 int AbilityScalingValidate(void)
 {
     const int canonical_count = GameCanonicalAbilityCount();

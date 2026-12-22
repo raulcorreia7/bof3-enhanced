@@ -2611,12 +2611,11 @@ void CheckDecoupledHostLoopMetrics()
 void CheckTurboConfirmAndClamp()
 {
     CHECK(ClampCheatMultiplier(kMinCheatMultiplier - 5) == kMinCheatMultiplier);
-    CHECK(ClampCheatMultiplier(-100) == -100);
     CHECK(ClampCheatMultiplier(0) == 0);
-    CHECK(ClampCheatMultiplier(101) == 101);
-    CHECK(ClampCheatMultiplier(1000) == 1000);
+    CHECK(ClampCheatMultiplier(5) == 5);
+    CHECK(ClampCheatMultiplier(10) == 10);
     CHECK(ClampCheatMultiplier(kMaxCheatMultiplier + 1) == kMaxCheatMultiplier);
-    CHECK(ClampCheatMultiplier(99) == 99);
+    CHECK(ClampCheatMultiplier(9) == 9);
     CHECK(NextCheatMultiplier(1) == 2 && NextCheatMultiplier(2) == 5 &&
           NextCheatMultiplier(5) == 10 && NextCheatMultiplier(10) == 25 &&
           NextCheatMultiplier(25) == 50 && NextCheatMultiplier(50) == 100 &&
@@ -3034,16 +3033,16 @@ void CheckFastRunSpeedSettings()
     CHECK(speed_settings.cheats.fast_run_speed == 150);
     CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=175"));
     CHECK(speed_settings.cheats.fast_run_speed == 175);
-    CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=999"));
-    CHECK(speed_settings.cheats.fast_run_speed == 999);
-    CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=1000"));
-    CHECK(speed_settings.cheats.fast_run_speed == 1000);
+    CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=250"));
+    CHECK(speed_settings.cheats.fast_run_speed == 250);
+    CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=300"));
+    CHECK(speed_settings.cheats.fast_run_speed == 300);
     CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=9999"));
-    CHECK(speed_settings.cheats.fast_run_speed == 1000);
+    CHECK(speed_settings.cheats.fast_run_speed == 300);
     CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=0"));
-    CHECK(speed_settings.cheats.fast_run_speed == 10);
+    CHECK(speed_settings.cheats.fast_run_speed == 50);
     CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=10"));
-    CHECK(speed_settings.cheats.fast_run_speed == 10);
+    CHECK(speed_settings.cheats.fast_run_speed == 50);
     CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=50"));
     CHECK(speed_settings.cheats.fast_run_speed == 50);
     Settings modern{};
@@ -3078,14 +3077,14 @@ void CheckAreaScalingSettings()
           s.cheats.field_step_regen_percent == 50);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=300"));
     CHECK(s.cheats.leveling_speed == 300);
-    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=9999"));
-    CHECK(s.cheats.leveling_speed == 9999);
-    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=10000"));
-    CHECK(s.cheats.leveling_speed == 10000);
+    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=400"));
+    CHECK(s.cheats.leveling_speed == 400);
+    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=500"));
+    CHECK(s.cheats.leveling_speed == 500);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=99999"));
-    CHECK(s.cheats.leveling_speed == 10000);
-    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=-10000"));
-    CHECK(s.cheats.leveling_speed == -10000);
+    CHECK(s.cheats.leveling_speed == 500);
+    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=-100"));
+    CHECK(s.cheats.leveling_speed == 0);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=0"));
     CHECK(s.cheats.leveling_speed == 0);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=1"));
@@ -3096,19 +3095,23 @@ void CheckAreaScalingSettings()
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_scaling=under"));
     CHECK(s.cheats.monster_level_scaling == runtime::kAreaScalingUnder &&
           s.cheats.monster_level_offset == -2 && s.cheats.monster_level_target == 0);
-    CHECK(ApplySettingAssignment(s, "cheats.monster_level_offset=-500"));
+    CHECK(ApplySettingAssignment(s, "cheats.monster_level_offset=-50"));
     CHECK(s.cheats.monster_level_scaling == runtime::kAreaScalingCustom &&
-          s.cheats.monster_level_offset == -500);
-    CHECK(ApplySettingAssignment(s, "cheats.monster_level_target=5000"));
+          s.cheats.monster_level_offset == -50);
+    CHECK(ApplySettingAssignment(s, "cheats.monster_level_target=255"));
     CHECK(s.cheats.monster_level_scaling == runtime::kAreaScalingCustom &&
-          s.cheats.monster_level_target == 5000);
-    CHECK(ApplySettingAssignment(s, "cheats.magic_int_scaling=-1000"));
-    CHECK(s.cheats.magic_int_scaling == -1000);
-    CHECK(ApplySettingAssignment(s, "cheats.battle_regen_percent=1000"));
-    CHECK(s.cheats.battle_regen_percent == 1000);
-    CHECK(ApplySettingAssignment(s, "cheats.field_step_regen_percent=-1000"));
+          s.cheats.monster_level_target == 255);
+    CHECK(ApplySettingAssignment(s, "cheats.dragon_trial=16"));
+    CHECK(s.cheats.world_tier == 16);
+    CHECK(ApplySettingAssignment(s, "cheats.dragon_trial=-5"));
+    CHECK(s.cheats.world_tier == -5);
+    CHECK(ApplySettingAssignment(s, "cheats.magic_int_scaling=-200"));
+    CHECK(s.cheats.magic_int_scaling == -200);
+    CHECK(ApplySettingAssignment(s, "cheats.battle_regen_percent=300"));
+    CHECK(s.cheats.battle_regen_percent == 300);
+    CHECK(ApplySettingAssignment(s, "cheats.field_step_regen_percent=-200"));
     CHECK(s.cheats.field_step_regen == runtime::kFieldStepRegenCustom &&
-          s.cheats.field_step_regen_percent == -1000);
+          s.cheats.field_step_regen_percent == -200);
     CHECK(ApplySettingAssignment(s, "cheats.field_step_regen=strong"));
     CHECK(s.cheats.field_step_regen == runtime::kFieldStepRegenStrong &&
           s.cheats.field_step_regen_percent == 200);
@@ -3150,7 +3153,7 @@ void CheckCheatFeatureHooks()
         FeatureVBlankContext{.frame = 2, .vsync = 2U, .presented = true, .before_step = true});
     CHECK(spy.no_enc && spy.fast_run && spy.restore == 1 && spy.zenny_req == 1 &&
           spy.story_on == 1);
-    CHECK(spy.leveling == 10000 && spy.zenny == 3 && spy.drop == 0 && spy.item == 4);
+    CHECK(spy.leveling == 500 && spy.zenny == 3 && spy.drop == 0 && spy.item == 4);
     reg.OnVBlankAll(
         FeatureVBlankContext{.frame = 3, .vsync = 3U, .presented = true, .before_step = true});
     CHECK(spy.restore == 1 && spy.zenny_req == 1);
@@ -3317,10 +3320,210 @@ void CheckEncounterPackScalingMath()
           sc::kDamageCapUncapped);
 }
 
+void CheckCompleteScalingArchitecture()
+{
+    namespace sc = runtime::detail;
+    // 1. Tougher unified enemy stat exponents (HP 1.30, AP 1.05, core 1.08, AGI 0.65).
+    CHECK(sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Hp,
+                              .base_level = 10,
+                              .effective_level = 20}) == 246);
+    CHECK(sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Hp,
+                              .base_level = 10,
+                              .effective_level = 60}) == 1027);
+    CHECK(sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Ap,
+                              .base_level = 10,
+                              .effective_level = 20}) == 207);
+    CHECK(sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Power,
+                              .base_level = 10,
+                              .effective_level = 20}) == 211);
+    CHECK(sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Agility,
+                              .base_level = 10,
+                              .effective_level = 20}) == 157);
+    CHECK(sc::ScaleEnemyStat({.value = 65535,
+                              .kind = sc::EnemyStatKind::Hp,
+                              .base_level = 10,
+                              .effective_level = 40,
+                              .at_sentinel = true}) == 65535);
+
+    // 2. Closed-loop opposed factor, triage urgency, and encounter difficulty.
+    CHECK(sc::EvalOpposedFactorPct(200, 200, 100, sc::ScaleCurve::Classic) == 100);
+    CHECK(sc::EvalOpposedFactorPct(200, 0, 100, sc::ScaleCurve::Classic) == 100);
+    CHECK(sc::EvalOpposedFactorPct(500, 100, 200, sc::ScaleCurve::Classic) <= sc::kOpposedMaxPct);
+    CHECK(sc::EvalOpposedFactorPct(100, 500, 200, sc::ScaleCurve::Classic) >= sc::kOpposedMinPct);
+    CHECK(sc::EvalTriageUrgencyPct(500, 1000) == 100);
+    CHECK(sc::EvalTriageUrgencyPct(100, 1000) > 100);
+    CHECK(sc::EvalEncounterDifficultyPct(0, 0) == 100);
+    CHECK(sc::EvalEncounterDifficultyPct(4, 1) > 100);
+
+    // 3. All 9 typed domain entrypoints + zero double-scaling checks.
+    const sc::CombatStatBlock mage{
+        .max_hp = 1200, .power = 100, .defense = 100, .intelligence = 300};
+    const sc::CombatStatBlock tank{
+        .max_hp = 2000, .power = 200, .defense = 350, .agility = 100, .intelligence = 80};
+    CHECK(sc::ScaleAbilityDamage({.value = 500,
+                                  .category = sc::AbilityScaleCategory::PercentHp,
+                                  .attacker = mage,
+                                  .enemy_base_level = 10,
+                                  .enemy_effective_level = 40}) == 500);
+    CHECK(sc::ScaleAbilityDamage({.value = 500,
+                                  .category = sc::AbilityScaleCategory::InstantDeath,
+                                  .attacker = mage,
+                                  .enemy_base_level = 10,
+                                  .enemy_effective_level = 40}) == 500);
+    CHECK(sc::ScaleAbilityDamage({.value = 500,
+                                  .category = sc::AbilityScaleCategory::Breath,
+                                  .attacker = mage,
+                                  .enemy_base_level = 10,
+                                  .enemy_effective_level = 40}) == 500);
+    CHECK(sc::ScaleAbilityDamage({.value = 500,
+                                  .category = sc::AbilityScaleCategory::PhysicalAttack,
+                                  .attacker = mage,
+                                  .defender = tank,
+                                  .skill_pwr_scaling = 100}) <
+          sc::ScaleAbilityDamage({.value = 500,
+                                  .category = sc::AbilityScaleCategory::PhysicalAttack,
+                                  .attacker = mage,
+                                  .skill_pwr_scaling = 100}));
+    CHECK(sc::ScaleHealAmount({.value = 200,
+                               .caster_int = 200,
+                               .target_hp = 100,
+                               .target_max_hp = 1000,
+                               .healing_int_scaling = 100,
+                               .is_party = true}) > sc::ScaleHealAmount({.value = 200,
+                                                                         .caster_int = 200,
+                                                                         .target_hp = 900,
+                                                                         .target_max_hp = 1000,
+                                                                         .healing_int_scaling = 100,
+                                                                         .is_party = true}));
+    CHECK(sc::ScaleItemEffect({.value = 100,
+                               .kind = sc::ItemEffectKind::HealHp,
+                               .target_max_pool = 999,
+                               .healing_int_scaling = 0}) == 100);
+    CHECK(sc::ScaleItemEffect({.value = 100,
+                               .kind = sc::ItemEffectKind::HealHp,
+                               .target_max_pool = 3996,
+                               .healing_int_scaling = 0}) == 200);
+    CHECK(sc::ScaleRegenStep(
+              {.kind = sc::RegenKind::Equipment, .value = 1, .max_pool = 999, .percent = 0}) == 1);
+    CHECK(sc::ScaleRegenStep(
+              {.kind = sc::RegenKind::Equipment, .value = 1, .max_pool = 2000, .percent = 0}) == 2);
+    CHECK(sc::ScaleHazardDamage({.value = 10, .max_hp = 999, .enemy_scaling_active = true}) == 10);
+    CHECK(sc::ScaleHazardDamage({.value = 10, .max_hp = 3996, .enemy_scaling_active = true}) == 20);
+    CHECK(sc::ScaleEconomyPrice({.kind = sc::EconomyKind::InnCost, .value = 200, .percent = 100}) ==
+          200);
+    CHECK(sc::ScaleAdventureRate(
+              {.kind = sc::AdventureKind::FishingBiteChance, .value = 7, .factor = 3}) == 16);
+
+    // 4. Signed Dragon Trial (Whelp V..I, Standard, Brood I..XII, Kaiser XIII..XVI) + log post-99.
+    CHECK(sc::EvalHyperbolicCap(0.0, 1.0, sc::kMagicWardHalfK) == 0.0);
+    CHECK(sc::EvalHyperbolicCap(250.0, 1.0, sc::kMagicWardHalfK) == 0.5);
+    CHECK(sc::EvalHyperbolicCap(100000.0, 1.0, sc::kMagicWardHalfK) < 1.0);
+    const sc::WorldTierProfile std99 = sc::EvalWorldTierProfile(0, 99, 99);
+    const sc::WorldTierProfile std200 = sc::EvalWorldTierProfile(0, 200, 255);
+    CHECK(std99.hp_mult == 1.0 && std99.exp_mult == 1.0 && std99.pack_delta == 0);
+    CHECK(std200.hp_mult == 1.0 && std200.core_mult == 1.0 && std200.rate_bonus_pct == 0);
+    const sc::WorldTierProfile whelp5 = sc::EvalWorldTierProfile(-5, 30, 99);
+    CHECK(whelp5.hp_mult < 0.40 && whelp5.core_mult < 0.60 && whelp5.exp_mult >= 0.65);
+    const sc::WorldTierProfile brood8_30 = sc::EvalWorldTierProfile(8, 30, 99);
+    const sc::WorldTierProfile brood8_99 = sc::EvalWorldTierProfile(8, 99, 99);
+    const sc::WorldTierProfile kaiser16_180 = sc::EvalWorldTierProfile(16, 180, 255);
+    CHECK(brood8_30.hp_mult > 4.5 && brood8_30.pack_delta == 2 && brood8_30.rate_bonus_pct == 64);
+    CHECK(brood8_99.hp_mult > brood8_30.hp_mult && brood8_99.exp_mult > brood8_30.exp_mult);
+    CHECK(kaiser16_180.hp_mult > brood8_99.hp_mult && kaiser16_180.exp_mult > brood8_99.exp_mult);
+
+    // 5. Harder Boss Scaling (exponents, Dragon Trial +3%/tier bonus, +25% reward, no
+    // double-scale).
+    CHECK(sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Hp,
+                              .base_level = 10,
+                              .effective_level = 20,
+                              .is_boss = true}) > sc::ScaleEnemyStat({.value = 100,
+                                                                      .kind = sc::EnemyStatKind::Hp,
+                                                                      .base_level = 10,
+                                                                      .effective_level = 20,
+                                                                      .is_boss = false}));
+    CHECK(sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Ap,
+                              .base_level = 10,
+                              .effective_level = 20,
+                              .is_boss = true}) > sc::ScaleEnemyStat({.value = 100,
+                                                                      .kind = sc::EnemyStatKind::Ap,
+                                                                      .base_level = 10,
+                                                                      .effective_level = 20,
+                                                                      .is_boss = false}));
+    CHECK(sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Power,
+                              .base_level = 10,
+                              .effective_level = 20,
+                              .is_boss = true}) >
+          sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Power,
+                              .base_level = 10,
+                              .effective_level = 20,
+                              .is_boss = false}));
+    CHECK(sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Agility,
+                              .base_level = 10,
+                              .effective_level = 20,
+                              .is_boss = true}) >
+          sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Agility,
+                              .base_level = 10,
+                              .effective_level = 20,
+                              .is_boss = false}));
+    CHECK(sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Hp,
+                              .base_level = 20,
+                              .effective_level = 20,
+                              .world_tier = 16,
+                              .is_boss = true}) > sc::ScaleEnemyStat({.value = 100,
+                                                                      .kind = sc::EnemyStatKind::Hp,
+                                                                      .base_level = 20,
+                                                                      .effective_level = 20,
+                                                                      .world_tier = 16,
+                                                                      .is_boss = false}));
+    CHECK(sc::ScaleAbilityDamage({.value = 100,
+                                  .category = sc::AbilityScaleCategory::MagicAttack,
+                                  .enemy_base_level = 10,
+                                  .enemy_effective_level = 20,
+                                  .is_boss = true}) >
+          sc::ScaleAbilityDamage({.value = 100,
+                                  .category = sc::AbilityScaleCategory::MagicAttack,
+                                  .enemy_base_level = 10,
+                                  .enemy_effective_level = 20,
+                                  .is_boss = false}));
+    CHECK(sc::ScaleAbilityDamage({.value = 100,
+                                  .category = sc::AbilityScaleCategory::Breath,
+                                  .enemy_base_level = 10,
+                                  .enemy_effective_level = 40,
+                                  .is_boss = true}) == 100);
+    CHECK(sc::ScaleReward({.kind = sc::RewardKind::EnemyExp,
+                           .value = 100,
+                           .base_level = 10,
+                           .effective_level = 20,
+                           .is_boss = true}) > sc::ScaleReward({.kind = sc::RewardKind::EnemyExp,
+                                                                .value = 100,
+                                                                .base_level = 10,
+                                                                .effective_level = 20,
+                                                                .is_boss = false}));
+    CHECK(sc::ScaleReward({.kind = sc::RewardKind::EnemyZenny,
+                           .value = 100,
+                           .base_level = 10,
+                           .effective_level = 10,
+                           .world_tier = 0,
+                           .is_boss = true}) == 100);
+}
+
 void CheckCheatsAndFastStory()
 {
     CheckScalingMathPrimitives();
     CheckEncounterPackScalingMath();
+    CheckCompleteScalingArchitecture();
     CheckHarmonicSpeedCadence();
     CheckFastRunSpeedSettings();
     CheckAreaScalingSettings();
@@ -3522,31 +3725,33 @@ void CheckFeatureBehaviors()
 
 void AssignUnboundScalingCheats(Settings& s)
 {
-    CHECK(ApplySettingAssignment(s, "cheats.magic_int_scaling=-5000"));
-    CHECK(ApplySettingAssignment(s, "cheats.battle_regen_percent=5000"));
-    CHECK(ApplySettingAssignment(s, "cheats.healing_int_scaling=-5000"));
-    CHECK(ApplySettingAssignment(s, "cheats.skill_pwr_scaling=5000"));
-    CHECK(ApplySettingAssignment(s, "cheats.crit_agi_scaling=-5000"));
-    CHECK(ApplySettingAssignment(s, "cheats.turn_speed_scaling=5000"));
-    CHECK(ApplySettingAssignment(s, "cheats.field_step_regen_percent=-5000"));
-    CHECK(ApplySettingAssignment(s, "cheats.monster_level_offset=-9999"));
-    CHECK(ApplySettingAssignment(s, "cheats.monster_level_target=9999"));
-    CHECK(ApplySettingAssignment(s, "qol.fairy_speed=0"));
-    CHECK(s.cheats.fairy_speed == 0);
-    CHECK(ApplySettingAssignment(s, "qol.fairy_speed=1000"));
-    CHECK(s.cheats.fairy_speed == 1000);
-    CHECK(ApplySettingAssignment(s, "cheats.encounter_rate=-10000"));
-    CHECK(s.cheats.encounter_rate == -10000);
-    CHECK(ApplySettingAssignment(s, "cheats.encounter_rate=10000"));
-    CHECK(ApplySettingAssignment(s, "cheats.bench_exp_percent=-10000"));
-    CHECK(s.cheats.bench_exp_percent == -10000);
-    CHECK(ApplySettingAssignment(s, "cheats.bench_exp_percent=10000"));
-    CHECK(ApplySettingAssignment(s, "cheats.ap_cost_percent=-10000"));
-    CHECK(s.cheats.ap_cost_percent == -10000);
-    CHECK(ApplySettingAssignment(s, "cheats.ap_cost_percent=10000"));
-    CHECK(ApplySettingAssignment(s, "cheats.dragon_ap_percent=-10000"));
-    CHECK(s.cheats.dragon_ap_percent == -10000);
-    CHECK(ApplySettingAssignment(s, "cheats.dragon_ap_percent=10000"));
+    CHECK(ApplySettingAssignment(s, "cheats.magic_int_scaling=-200"));
+    CHECK(ApplySettingAssignment(s, "cheats.battle_regen_percent=300"));
+    CHECK(ApplySettingAssignment(s, "cheats.healing_int_scaling=-200"));
+    CHECK(ApplySettingAssignment(s, "cheats.skill_pwr_scaling=300"));
+    CHECK(ApplySettingAssignment(s, "cheats.crit_agi_scaling=-200"));
+    CHECK(ApplySettingAssignment(s, "cheats.turn_speed_scaling=300"));
+    CHECK(ApplySettingAssignment(s, "cheats.field_step_regen_percent=-200"));
+    CHECK(ApplySettingAssignment(s, "cheats.monster_level_offset=-50"));
+    CHECK(ApplySettingAssignment(s, "cheats.monster_level_target=255"));
+    CHECK(ApplySettingAssignment(s, "cheats.dragon_trial=16"));
+    CHECK(s.cheats.world_tier == 16);
+    CHECK(ApplySettingAssignment(s, "qol.fairy_speed=1"));
+    CHECK(s.cheats.fairy_speed == 1);
+    CHECK(ApplySettingAssignment(s, "qol.fairy_speed=10"));
+    CHECK(s.cheats.fairy_speed == 10);
+    CHECK(ApplySettingAssignment(s, "cheats.encounter_rate=0"));
+    CHECK(s.cheats.encounter_rate == 0);
+    CHECK(ApplySettingAssignment(s, "cheats.encounter_rate=400"));
+    CHECK(ApplySettingAssignment(s, "cheats.bench_exp_percent=0"));
+    CHECK(s.cheats.bench_exp_percent == 0);
+    CHECK(ApplySettingAssignment(s, "cheats.bench_exp_percent=200"));
+    CHECK(ApplySettingAssignment(s, "cheats.ap_cost_percent=0"));
+    CHECK(s.cheats.ap_cost_percent == 0);
+    CHECK(ApplySettingAssignment(s, "cheats.ap_cost_percent=300"));
+    CHECK(ApplySettingAssignment(s, "cheats.dragon_ap_percent=0"));
+    CHECK(s.cheats.dragon_ap_percent == 0);
+    CHECK(ApplySettingAssignment(s, "cheats.dragon_ap_percent=300"));
 }
 
 void CheckCustomPresetTOMLLoading(const fs::path& tmp, const fs::path& cfg)
@@ -3557,7 +3762,7 @@ name = "Extreme"
 description = "Test unlocked values"
 
 [cheats.rewards]
-leveling_speed = -5000
+leveling_speed = 0
 zenny_multiplier = 0
 
 [gameplay.speed]
@@ -3566,40 +3771,40 @@ fast_forward_speed = 50
     Settings preset_out{};
     std::string err;
     CHECK(LoadPresetToml(preset_toml, {}, preset_out, &err));
-    CHECK(preset_out.cheats.leveling_speed == -5000 && preset_out.cheats.zenny_multiplier == 0);
+    CHECK(preset_out.cheats.leveling_speed == 0 && preset_out.cheats.zenny_multiplier == 0);
     CHECK(preset_out.fast_forward_speed == 50U);
     const std::string_view inline_presets = R"(
 schema = 1
 
 [presets.mega]
-"cheats.zenny_multiplier" = 250
+"cheats.zenny_multiplier" = 10
 "qol.message_speed" = 16
 )";
     CHECK(LoadPresetToml(inline_presets, "mega", preset_out, &err));
-    CHECK(preset_out.cheats.zenny_multiplier == 250 && preset_out.message_speed == 16);
+    CHECK(preset_out.cheats.zenny_multiplier == 10 && preset_out.message_speed == 16);
     Settings unchanged = preset_out;
     CHECK(!LoadPresetToml("schema = 2\n[cheats.rewards]\nzenny_multiplier = 9\n", {}, unchanged,
                           &err));
     CHECK(!LoadPresetToml("schema = 1\n[cheats.rewards]\nbogus_key = 1\n", {}, unchanged, &err));
-    CHECK(unchanged.cheats.zenny_multiplier == 250);
+    CHECK(unchanged.cheats.zenny_multiplier == 10);
     const fs::path pfile = tmp / "presets" / "turbo.toml";
-    const std::string pbody = "schema = 1\n[cheats.rewards]\nitem_multiplier = 777\n";
+    const std::string pbody = "schema = 1\n[cheats.rewards]\nitem_multiplier = 7\n";
     CHECK(core::WriteFileAtomic(
         pfile, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(pbody.data()),
                                              pbody.size())));
     const auto names = ListCustomPresets(tmp / "presets");
     CHECK(names.size() == 1U && names[0] == "turbo");
     CHECK(LoadPresetFromDirectory(tmp / "presets", "turbo", preset_out, &err));
-    CHECK(preset_out.cheats.item_multiplier == 777);
+    CHECK(preset_out.cheats.item_multiplier == 7);
     CHECK(!LoadPresetFromDirectory(tmp / "presets", "../escape", preset_out, &err));
     const std::string cfg_with_preset =
-        "schema_version = 1\n\n[presets.custom_run]\n\"cheats.leveling_speed\" = 4200\n";
+        "schema_version = 1\n\n[presets.custom_run]\n\"cheats.leveling_speed\" = 420\n";
     CHECK(core::WriteFileAtomic(
         cfg,
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(cfg_with_preset.data()),
                                       cfg_with_preset.size())));
     CHECK(LoadPresetToml(cfg_with_preset, "custom_run", preset_out, &err));
-    CHECK(preset_out.cheats.leveling_speed == 4200);
+    CHECK(preset_out.cheats.leveling_speed == 420);
 }
 
 void CheckUnboundTomlRoundTripAndLocks(const Settings& s)
@@ -3611,13 +3816,13 @@ void CheckUnboundTomlRoundTripAndLocks(const Settings& s)
     CHECK(SaveSettings(cfg, s));
     const Settings loaded = ReadSettings(cfg);
     CHECK(loaded.fast_forward_speed == 77U && loaded.message_speed == 32);
-    CHECK(loaded.cheats.zenny_multiplier == 1000 && loaded.cheats.drop_rate_multiplier == 1000);
-    CHECK(loaded.cheats.item_multiplier == 0 && loaded.cheats.fish_multiplier == 1000);
-    CHECK(loaded.cheats.shop_buy_percent == 0 && loaded.cheats.shop_sell_percent == 10000);
-    CHECK(loaded.cheats.magic_int_scaling == -5000 && loaded.cheats.battle_regen_percent == 5000);
-    CHECK(loaded.cheats.monster_level_offset == -9999 &&
-          loaded.cheats.monster_level_target == 9999);
-    CHECK(loaded.cheats.fairy_speed == 1000);
+    CHECK(loaded.cheats.zenny_multiplier == 10 && loaded.cheats.drop_rate_multiplier == 10);
+    CHECK(loaded.cheats.item_multiplier == 0 && loaded.cheats.fish_multiplier == 10);
+    CHECK(loaded.cheats.shop_buy_percent == 10 && loaded.cheats.shop_sell_percent == 300);
+    CHECK(loaded.cheats.magic_int_scaling == -200 && loaded.cheats.battle_regen_percent == 300);
+    CHECK(loaded.cheats.monster_level_offset == -50 && loaded.cheats.monster_level_target == 255);
+    CHECK(loaded.cheats.world_tier == 16);
+    CHECK(loaded.cheats.fairy_speed == 10);
     if constexpr (runtime::kSaveStatesEnabled)
     {
         CHECK(loaded.rewind_memory_mb == 4096 && loaded.crash_backup_minutes == 1440);
@@ -3626,6 +3831,7 @@ void CheckUnboundTomlRoundTripAndLocks(const Settings& s)
     ApplyVanillaSettings(vanilla);
     CHECK(vanilla.cheats.zenny_multiplier == 1 && vanilla.cheats.leveling_speed == 150);
     CHECK(vanilla.cheats.shop_buy_percent == 100 && vanilla.cheats.magic_int_scaling == 0);
+    CHECK(vanilla.cheats.world_tier == 0);
     CHECK(vanilla.cheats.fairy_speed == 1 && vanilla.message_speed == 1);
     CHECK(vanilla.fast_forward_speed == kDefaultFastForwardSpeed);
     CCheats cheats;
@@ -3644,27 +3850,23 @@ void CheckUnboundCheatsAndCustomPresets()
     CHECK(s.fast_forward_speed == 77U);
     CHECK(ApplySettingAssignment(s, "qol.message_speed=32"));
     CHECK(s.message_speed == 32);
-    CHECK(ApplySettingAssignment(s, "cheats.zenny_multiplier=-1000"));
-    CHECK(s.cheats.zenny_multiplier == -1000);
     CHECK(ApplySettingAssignment(s, "cheats.zenny_multiplier=0"));
     CHECK(s.cheats.zenny_multiplier == 0);
-    CHECK(ApplySettingAssignment(s, "cheats.zenny_multiplier=1000"));
-    CHECK(s.cheats.zenny_multiplier == 1000);
-    CHECK(ApplySettingAssignment(s, "cheats.drop_rate_multiplier=-500"));
-    CHECK(s.cheats.drop_rate_multiplier == -500);
-    CHECK(ApplySettingAssignment(s, "cheats.drop_rate_multiplier=1000"));
-    CHECK(s.cheats.drop_rate_multiplier == 1000);
+    CHECK(ApplySettingAssignment(s, "cheats.zenny_multiplier=10"));
+    CHECK(s.cheats.zenny_multiplier == 10);
+    CHECK(ApplySettingAssignment(s, "cheats.drop_rate_multiplier=5"));
+    CHECK(s.cheats.drop_rate_multiplier == 5);
+    CHECK(ApplySettingAssignment(s, "cheats.drop_rate_multiplier=10"));
+    CHECK(s.cheats.drop_rate_multiplier == 10);
     CHECK(ApplySettingAssignment(s, "cheats.item_multiplier=0"));
     CHECK(s.cheats.item_multiplier == 0);
-    CHECK(ApplySettingAssignment(s, "cheats.fish_multiplier=-1000"));
-    CHECK(s.cheats.fish_multiplier == -1000);
-    CHECK(ApplySettingAssignment(s, "cheats.fish_multiplier=1000"));
-    CHECK(s.cheats.fish_multiplier == 1000);
-    CHECK(ApplySettingAssignment(s, "cheats.shop_buy_percent=-500"));
-    CHECK(s.cheats.shop_buy_percent == -500);
-    CHECK(ApplySettingAssignment(s, "cheats.shop_buy_percent=0"));
-    CHECK(ApplySettingAssignment(s, "cheats.shop_sell_percent=10000"));
-    CHECK(s.cheats.shop_buy_percent == 0 && s.cheats.shop_sell_percent == 10000);
+    CHECK(ApplySettingAssignment(s, "cheats.fish_multiplier=0"));
+    CHECK(s.cheats.fish_multiplier == 0);
+    CHECK(ApplySettingAssignment(s, "cheats.fish_multiplier=10"));
+    CHECK(s.cheats.fish_multiplier == 10);
+    CHECK(ApplySettingAssignment(s, "cheats.shop_buy_percent=10"));
+    CHECK(ApplySettingAssignment(s, "cheats.shop_sell_percent=300"));
+    CHECK(s.cheats.shop_buy_percent == 10 && s.cheats.shop_sell_percent == 300);
     AssignUnboundScalingCheats(s);
     if constexpr (runtime::kSaveStatesEnabled)
     {

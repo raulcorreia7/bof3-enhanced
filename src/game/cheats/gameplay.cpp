@@ -7,6 +7,7 @@
 #include "game/emi.h"
 #include "game/extended_state.h"
 #include "game/feedback/feedback_observer.h"
+#include "game/formulas/calc_abilities.h"
 #include "game/hooks.h"
 #include "game/party_editor.h"
 #include "game/qol_hud.h"
@@ -32,6 +33,8 @@ extern "C"
     void CheatGrantMaxZenny(void);
     // NOLINTNEXTLINE(readability-identifier-naming)
     void Char_ApplyLevelUps(std::int32_t char_id);
+    // NOLINTNEXTLINE(readability-identifier-naming)
+    void Char_RebuildStats(Character* record);
     void ApplyMessageSpeed(int multiplier);
     int ReadPartyPosition(std::int32_t* x, std::int32_t* y);
     void SetFastRun(int enabled);
@@ -116,6 +119,7 @@ void FillRewardScalingAndFlags(RewardOptions& out, const runtime::CheatFrame& fr
     out.monster_level_scaling = frame.monster_level_scaling;
     out.monster_level_offset = frame.monster_level_offset;
     out.monster_level_target = frame.monster_level_target;
+    out.world_tier = frame.world_tier;
     out.field_step_regen = frame.field_step_regen;
     out.field_step_regen_percent = frame.field_step_regen_percent;
     out.ap_cost_percent = frame.ap_cost_percent;
@@ -179,6 +183,8 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
     Rewards_SetNextLevelExpFn(&PartyEditorNextLevelExp);
     Rewards_SetAbilityMagicFn(&AbilityIsOffensiveMagic);
     Rewards_SetAbilityCategoryFn(&AbilityScalingCategory);
+    Rewards_SetAbilityInfoFn(&CalcAbilityLookup);
+    Rewards_SetRebuildStatsFn(&Char_RebuildStats);
     Rewards_SetQueueEnemySpawnFn(
         [](std::uint16_t enemy_index, std::int32_t x, std::int32_t y)
         {
