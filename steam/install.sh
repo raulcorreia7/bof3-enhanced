@@ -2,7 +2,7 @@
 # Install or update Breath of Fire III Enhanced for desktop Linux / macOS / Steam Deck.
 #
 #   bash install.sh            # install or update to the newest published release
-#   bash install.sh v0.6.0     # install a specific tag
+#   bash install.sh v0.6.4     # install a specific tag
 #   bash install.sh --rollback # restore the install saved by the last update
 #   INSTALL_DIR=~/games/bof3 bash install.sh
 #   curl -fsSL https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.sh | bash

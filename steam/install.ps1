@@ -1,7 +1,7 @@
 # Install or update Breath of Fire III Enhanced on Windows x64.
 #
 #   powershell -ExecutionPolicy Bypass -File install.ps1
-#   powershell -ExecutionPolicy Bypass -File install.ps1 v0.6.0
+#   powershell -ExecutionPolicy Bypass -File install.ps1 v0.6.4
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -Rollback
 #   irm https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.ps1 | iex
 #
