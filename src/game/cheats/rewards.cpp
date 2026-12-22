@@ -3,7 +3,9 @@
 #include "game/item.h"
 #include "game/state.h"
 
+#include "../formulas/calc_rules.h"
 #include "battle/records.h"
+#include "runtime/scaling_math.h"
 
 #include <algorithm>
 #include <cmath>
@@ -11,10 +13,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <utility>
 extern "C"
 {
 #include "game/character.h"
+#include "game/enemy.h"
 
 #include "engine/game/00/game_00.h"
 #include "menu/inventory.h"
@@ -24,53 +28,30 @@ extern "C"
 #include "hooks/mods.h"
 #include "menu/save_data.h"
 
+namespace sc = machine::scaling;
+
 enum
 {
-    kRewardCeiling = 9999999,
-    kChanceCeiling = 255,
-    kStealCeiling = 256,
     kStealPitySteps = 4,
     kStealEnemySlots = 8,
     kLearnAbilitySlots = 256,
     kLearnPityMaxShift = 7,
-    kEscapeCeiling = 64,
-    kApCostCeiling = 255,
-    kItemStackCeiling = 99,
     kEncounterDisableThreshold = 0x7FFFFFFF,
     kFishingNoSnapThreshold = 0x7FFFFFFF,
     kBattleVictory = 1,
-    kPercent = 100,
-    kEnemyHpCap = 65534,
-    kEnemyHpSentinel = 65535,
-    kEnemyApCap = 65535,
-    kEnemyExpCap = 65535,
-    kEnemyLevelCap = 999,
-    kEnemyStatCap = 999,
-    kAreaScalingOff = 0,
-    kAreaScalingUnder = 1,
-    kAreaScalingClose = 2,
-    kAreaScalingEqual = 3,
-    kAreaScalingOver = 4,
-    kAreaScalingHard = 5,
-    kAreaScalingUnderOffset = -2,
-    kAreaScalingCloseOffset = -1,
-    kAreaScalingEqualOffset = 0,
-    kAreaScalingOverOffset = 2,
-    kAreaScalingHardOffset = 4,
-    kLevelingSpeedMax = 1000,
-    kApCostPercentMax = 200,
-    kDamageCapUncapped = 32767,
-    kMagicIntDivisor = 200,
-    kMagicIntMaxBonusPct = 400,
-    kHealIntDivisor = 220,
-    kHealIntMaxBonusPct = 150,
+    kDrakNativeLevelFloor = 45,
+    kEnemyTypeByteMask = 0xFF,
+    kMagicIntSoftCap = 200,
+    kMagicIntDivisor = 400,
+    kHealIntSoftCap = 200,
+    kHealIntDivisor = 400,
     kSkillAgiHalfDivisor = 2,
-    kSkillPwrDivisor = 360,
-    kSkillPwrMaxBonusPct = 120,
-    kCritAgiDivisor = 600,
-    kCritAgiMaxBonus = 45,
-    kTurnSpeedDivisor = 350,
-    kTurnSpeedMaxBonusPct = 60,
+    kSkillStatSoftCap = 250,
+    kSkillPwrDivisor = 500,
+    kCritAgiSoftCap = 120,
+    kCritAgiDivisor = 800,
+    kTurnSpeedAgiSoftCap = 120,
+    kTurnSpeedDivisor = 400,
     kCleanseStatusMask = STATUS_AILMENT_MASK,
     kLearnModePity = 1,
     kLearnModeDouble = 2,
@@ -90,37 +71,28 @@ enum
     kRecoveryModeFull = 3,
     kBattleEndToArea = 3,
     kCharacterStatCount = 6,
-    kTurnRegenScale = 10000U,
-    kTurnRegenBaseBp = 400U,
-    kTurnRegenDefenseCap = 200U,
-    kPecoRegenPercent = 125U,
-    kFieldRegenLightHpRate = 12U,
-    kFieldRegenLightHpBase = 400U,
-    kFieldRegenLightApRate = 7U,
-    kFieldRegenLightApBase = 200U,
-    kFieldRegenMediumHpRate = 25U,
-    kFieldRegenMediumHpBase = 800U,
-    kFieldRegenMediumApRate = 15U,
-    kFieldRegenMediumApBase = 400U,
-    kFieldRegenStrongHpRate = 60U,
-    kFieldRegenStrongHpBase = 1500U,
-    kFieldRegenStrongApRate = 35U,
-    kFieldRegenStrongApBase = 800U,
-    kFieldRegenModeLight = 1,
-    kFieldRegenModeMedium = 2,
-    kFieldRegenModeStrong = 3
+    kTurnRegenBaseBp = 200U,
+    kTurnRegenApBaseBp = 150U,
+    kTurnRegenStatSoftCap = 200U,
+    kTurnRegenStatDivisor = 2U,
+    kPecoRegenPercent = 110U,
+    kPecoDrainPercent = 90U,
+    kFieldRegenBaseHpRate = 25U,
+    kFieldRegenBaseHpFlat = 800U,
+    kFieldRegenBaseApRate = 15U,
+    kFieldRegenBaseApFlat = 400U,
 };
 
 static RewardOptions s_options = {
-    .leveling_speed = kPercent,
+    .leveling_speed = sc::kPercent,
     .zenny_multiplier = 1,
     .drop_rate_multiplier = 1,
     .item_multiplier = 1,
-    .encounter_rate_percent = kPercent,
-    .ap_cost_percent = kPercent,
-    .dragon_ap_percent = kPercent,
-    .shop_buy_percent = kPercent,
-    .shop_sell_percent = kPercent,
+    .encounter_rate_percent = sc::kPercent,
+    .ap_cost_percent = sc::kPercent,
+    .dragon_ap_percent = sc::kPercent,
+    .shop_buy_percent = sc::kPercent,
+    .shop_sell_percent = sc::kPercent,
     .fairy_speed = 1,
 };
 
@@ -129,17 +101,22 @@ static RewardsLevelUpFn s_level_up_note_fn = nullptr;
 static RewardsAutoSortFn s_auto_sort_fn = nullptr;
 static RewardsNextLevelExpFn s_next_level_exp_fn = nullptr;
 static RewardsAbilityMagicFn s_ability_magic_fn = nullptr;
+static RewardsAbilityCategoryFn s_ability_category_fn = nullptr;
 static int s_current_exp_slot = -1;
 static int s_active_ability_attacker = -1;
 static int s_active_ability_id = 0;
+static int s_enemy_native_level[BATTLE_ENEMY_SLOT_COUNT] = {0};
+static int s_enemy_effective_level[BATTLE_ENEMY_SLOT_COUNT] = {0};
 static uint8_t s_steal_misses[kStealEnemySlots] = {0};
 static int s_last_steal_slot = -1;
 static uint8_t s_learn_attempts[kLearnAbilitySlots] = {0};
 static int64_t s_last_battle_exp = 0;
-static uint32_t s_hp_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
-static uint32_t s_ap_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
-static uint64_t s_battle_hp_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
-static uint64_t s_battle_ap_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
+static uint64_t s_hp_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
+static uint64_t s_ap_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
+static uint64_t s_battle_hp_regen_acc[COMBATANT_COUNT] = {0};
+static uint64_t s_battle_ap_regen_acc[COMBATANT_COUNT] = {0};
+static int s_field_regen_sign = 0;
+static int s_battle_regen_sign = 0;
 static int32_t s_sort_orders[HOOK_SORT_LIST_COUNT];
 static uint8_t s_sort_orders_init = 0;
 static uint8_t s_sort_orders_dirty = 0;
@@ -217,16 +194,18 @@ static uint32_t s_runtime_level_lock_value = 0U;
 
 static int32_t ClampApCostPercent(int32_t value)
 {
-    if (value < 0)
-    {
-        return 0;
-    }
-    return value > kApCostPercentMax ? kApCostPercentMax : value;
+    return std::clamp(value, static_cast<int32_t>(sc::kApCostPercentMin),
+                      static_cast<int32_t>(sc::kApCostPercentMax));
 }
 
-static RewardOptions NormalizeOptions(const RewardOptions* in)
+static int32_t ClampCombatScaling(int32_t value)
 {
-    RewardOptions out = *in;
+    return std::clamp(value, static_cast<int32_t>(sc::kCombatScalingMinPercent),
+                      static_cast<int32_t>(sc::kCombatScalingMaxPercent));
+}
+
+static void NormalizeRewardMultipliers(RewardOptions& out)
+{
     if (out.zenny_multiplier <= 0)
     {
         out.zenny_multiplier = 1;
@@ -246,29 +225,53 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
     if (out.shop_buy_percent == 0 && out.shop_sell_percent == 0 && out.fairy_speed == 0)
     {
         /* Zero-initialized tail: 0 was not a valid shop/fairy value. */
-        out.encounter_rate_percent = kPercent;
-        out.ap_cost_percent = kPercent;
-        out.dragon_ap_percent = kPercent;
-        out.shop_buy_percent = kPercent;
-        out.shop_sell_percent = kPercent;
-        out.fairy_speed = 1;
+        out.encounter_rate_percent = sc::kPercent;
+        out.ap_cost_percent = sc::kPercent;
+        out.dragon_ap_percent = sc::kPercent;
+        out.shop_buy_percent = sc::kPercent;
+        out.shop_sell_percent = sc::kPercent;
+        out.fairy_speed = sc::kFairySpeedMin;
     }
+}
+
+static void NormalizeScalingOptions(RewardOptions& out)
+{
+    out.monster_level_scaling =
+        std::clamp(out.monster_level_scaling, static_cast<int32_t>(sc::kAreaScalingOff),
+                   static_cast<int32_t>(sc::kAreaScalingCustom));
+    out.monster_level_offset =
+        std::clamp(out.monster_level_offset, static_cast<int32_t>(sc::kAreaScalingOffsetMin),
+                   static_cast<int32_t>(sc::kAreaScalingOffsetMax));
+    out.monster_level_target =
+        std::clamp(out.monster_level_target, static_cast<int32_t>(sc::kAreaScalingTargetMin),
+                   static_cast<int32_t>(sc::kAreaScalingTargetMax));
+    out.field_step_regen =
+        std::clamp(out.field_step_regen, static_cast<int32_t>(sc::kFieldStepRegenOff),
+                   static_cast<int32_t>(sc::kFieldStepRegenCustom));
+    out.field_step_regen_percent = std::clamp(out.field_step_regen_percent,
+                                              static_cast<int32_t>(sc::kFieldStepRegenPercentMin),
+                                              static_cast<int32_t>(sc::kFieldStepRegenPercentMax));
+    out.magic_int_scaling = ClampCombatScaling(out.magic_int_scaling);
+    out.healing_int_scaling = ClampCombatScaling(out.healing_int_scaling);
+    out.skill_pwr_scaling = ClampCombatScaling(out.skill_pwr_scaling);
+    out.crit_agi_scaling = ClampCombatScaling(out.crit_agi_scaling);
+    out.turn_speed_scaling = ClampCombatScaling(out.turn_speed_scaling);
+    out.battle_regen_percent = ClampCombatScaling(out.battle_regen_percent);
+}
+
+static RewardOptions NormalizeOptions(const RewardOptions* in)
+{
+    RewardOptions out = *in;
+    NormalizeRewardMultipliers(out);
     if (out.leveling_speed <= 0)
     {
-        out.leveling_speed = kPercent;
+        out.leveling_speed = sc::kPercent;
     }
-    out.leveling_speed = std::min<int32_t>(out.leveling_speed, kLevelingSpeedMax);
+    out.leveling_speed = std::min<int32_t>(out.leveling_speed, sc::kLevelingSpeedMaxPercent);
     out.ap_cost_percent = ClampApCostPercent(out.ap_cost_percent);
     out.dragon_ap_percent = ClampApCostPercent(out.dragon_ap_percent);
-    out.monster_level_scaling =
-        std::clamp(out.monster_level_scaling, static_cast<int32_t>(kAreaScalingOff),
-                   static_cast<int32_t>(kAreaScalingHard));
-    out.healing_int_scaling = ClampApCostPercent(out.healing_int_scaling);
-    out.skill_pwr_scaling = ClampApCostPercent(out.skill_pwr_scaling);
-    out.crit_agi_scaling = ClampApCostPercent(out.crit_agi_scaling);
-    out.turn_speed_scaling = ClampApCostPercent(out.turn_speed_scaling);
-    out.battle_regen_percent = ClampApCostPercent(out.battle_regen_percent);
-    out.fairy_speed = std::max(out.fairy_speed, 1);
+    NormalizeScalingOptions(out);
+    out.fairy_speed = std::max(out.fairy_speed, sc::kFairySpeedMin);
     return out;
 }
 
@@ -305,6 +308,17 @@ void Rewards_SetAbilityMagicFn(RewardsAbilityMagicFn fn)
     s_ability_magic_fn = fn;
 }
 
+void Rewards_SetAbilityCategoryFn(RewardsAbilityCategoryFn fn)
+{
+    s_ability_category_fn = fn;
+}
+
+static void ResetEnemyLevelTracking()
+{
+    memset(s_enemy_native_level, 0, sizeof(s_enemy_native_level));
+    memset(s_enemy_effective_level, 0, sizeof(s_enemy_effective_level));
+}
+
 static void ResetStealState()
 {
     unsigned i;
@@ -328,6 +342,9 @@ void Rewards_ResetRuntime(void)
     memset(s_ap_regen_acc, 0, sizeof(s_ap_regen_acc));
     memset(s_battle_hp_regen_acc, 0, sizeof(s_battle_hp_regen_acc));
     memset(s_battle_ap_regen_acc, 0, sizeof(s_battle_ap_regen_acc));
+    s_field_regen_sign = 0;
+    s_battle_regen_sign = 0;
+    ResetEnemyLevelTracking();
     s_runtime_level_lock_override = 0U;
     s_runtime_level_lock_value = 0U;
     s_current_exp_slot = -1;
@@ -399,12 +416,12 @@ uint32_t Rewards_LevelLockExpCap(int char_index)
 {
     if (char_index < 0 || char_index >= CHAR_INDEX_COUNT || !Rewards_LevelLocked(char_index))
     {
-        return (uint32_t)kRewardCeiling;
+        return static_cast<uint32_t>(sc::kSafeRewardCeiling);
     }
     if (s_next_level_exp_fn != nullptr)
     {
         const uint32_t next_exp = s_next_level_exp_fn(char_index);
-        return next_exp > 0U ? next_exp - 1U : (uint32_t)kRewardCeiling;
+        return next_exp > 0U ? next_exp - 1U : static_cast<uint32_t>(sc::kSafeRewardCeiling);
     }
     return g_SaveData.characters[char_index].exp;
 }
@@ -426,35 +443,69 @@ int Rewards_HandleLevelUpFunc(int id, int32_t* out_ret, va_list args)
     return Rewards_LevelLocked(char_index) ? 1 : 0;
 }
 
-static int64_t Cap(int64_t value, int64_t ceiling)
+static constexpr double kEnemyAgiExponent = 0.55;
+static constexpr double kEnemyApExponent = 0.85;
+static constexpr double kEnemyZennyExponent = 1.60;
+
+static bool IsPartySlot(int slot)
 {
-    return value > ceiling ? ceiling : value;
+    return slot >= 0 && slot < BATTLE_PARTY_CHARACTERS_COUNT;
 }
 
-static int64_t Multiply(int64_t value, int32_t multiplier, int64_t ceiling)
+static bool IsValidCombatant(int slot)
 {
-    if (value <= 0)
-    {
-        return value;
-    }
-    if (multiplier <= 1)
-    {
-        return Cap(value, ceiling);
-    }
-    return Cap(value * multiplier, ceiling);
+    return slot >= 0 && slot < COMBATANT_COUNT;
 }
 
-static int64_t ScalePercentRound(int64_t value, int32_t percent, int64_t ceiling)
+static const Stats* BattlerStatsFor(int slot)
 {
-    if (value <= 0)
+    if (IsPartySlot(slot))
     {
-        return value;
+        return &g_Game.members[slot].chr.stats;
     }
-    if (percent <= 0 || percent == kPercent)
+    if (slot >= BATTLE_PARTY_CHARACTERS_COUNT && slot < COMBATANT_COUNT)
     {
-        return Cap(value, ceiling);
+        return &g_BattleEnemyBattlers[slot - BATTLE_PARTY_CHARACTERS_COUNT].stats;
     }
-    return Cap((value * (int64_t)percent + kPercent / 2) / kPercent, ceiling);
+    return nullptr;
+}
+
+static int64_t ScaleCombatValue(int64_t value, int64_t raw_stat, int64_t soft_cap, int64_t divisor,
+                                int32_t setting_pct, bool is_party, int64_t ceiling)
+{
+    const int64_t eff_stat = sc::SoftCap(raw_stat, soft_cap);
+    const int64_t total_pct = sc::CombatScalePercent(eff_stat, divisor, setting_pct, is_party);
+    return sc::ScalePercentRoundPositive(value, total_pct, ceiling);
+}
+
+static int32_t EffectiveMagicScaling()
+{
+    if (s_options.magic_int_scaling != 0)
+    {
+        return s_options.magic_int_scaling;
+    }
+    return s_options.magic_int_boost != 0U ? sc::kPercent : 0;
+}
+
+static int EnemyNativeLevelBaseline(int slot, int native_level)
+{
+    if (native_level <= 0 || slot < 0 || slot >= BATTLE_ENEMY_SLOT_COUNT)
+    {
+        return native_level;
+    }
+    const uint8_t enemy_type = g_BattleEnemyBattlers[slot].enemy_id.byte.type;
+    switch (enemy_type)
+    {
+    case ENEMY_ID_DODAI_1:
+    case ENEMY_ID_DODAI_2:
+    case ENEMY_ID_BEYD:
+    case ENEMY_ID_BEYD_ALT:
+        return -1;
+    case (static_cast<int>(ENEMY_ID_DRAK) & kEnemyTypeByteMask):
+        return std::max<int>(native_level, kDrakNativeLevelFloor);
+    default:
+        return native_level;
+    }
 }
 
 static int PartyAverageLevel()
@@ -475,121 +526,145 @@ static int PartyAverageLevel()
     return sum / count > 0 ? sum / count : 1;
 }
 
-static int AreaScalingLevelOffset(int mode)
+static int EffectiveEnemyLevel(int base_level)
 {
-    switch (mode)
+    if (base_level <= 0 || s_options.monster_level_scaling <= sc::kAreaScalingOff)
     {
-    case kAreaScalingUnder:
-        return kAreaScalingUnderOffset;
-    case kAreaScalingClose:
-        return kAreaScalingCloseOffset;
-    case kAreaScalingEqual:
-        return kAreaScalingEqualOffset;
-    case kAreaScalingOver:
-        return kAreaScalingOverOffset;
-    case kAreaScalingHard:
-        return kAreaScalingHardOffset;
-    default:
-        return kAreaScalingEqualOffset;
+        return base_level;
     }
-}
-
-static int EffectiveEnemyLevel(int native_level)
-{
     int target;
-    if (native_level <= 0 || s_options.monster_level_scaling <= kAreaScalingOff)
+    if (s_options.monster_level_scaling == sc::kAreaScalingCustom)
     {
-        return native_level;
+        target = s_options.monster_level_target > 0
+                     ? s_options.monster_level_target
+                     : PartyAverageLevel() + s_options.monster_level_offset;
     }
-    target = PartyAverageLevel() + AreaScalingLevelOffset(s_options.monster_level_scaling);
-    target = std::max(target, 1);
-    target = std::min<int>(target, kEnemyLevelCap);
-    return std::max(target, native_level);
+    else
+    {
+        target = PartyAverageLevel() + sc::AreaPresetOffset(s_options.monster_level_scaling);
+    }
+    return std::clamp<int>(target, 1, sc::kEnemyLevelCap);
 }
 
 static int64_t HandleEnemyLevelHook(int64_t value, va_list context)
 {
-    (void)va_arg(context, int);
+    const int slot = va_arg(context, int);
     (void)va_arg(context, int);
     (void)va_arg(context, int);
     if (value <= 0)
     {
         return value;
     }
-    return EffectiveEnemyLevel((int)value);
+    const int native_level = (int)value;
+    const int base_level = EnemyNativeLevelBaseline(slot, native_level);
+    if (base_level < 0)
+    {
+        if (slot >= 0 && slot < BATTLE_ENEMY_SLOT_COUNT)
+        {
+            s_enemy_native_level[slot] = 0;
+            s_enemy_effective_level[slot] = 0;
+        }
+        return value;
+    }
+    const int effective = EffectiveEnemyLevel(base_level);
+    const bool changed = effective != base_level;
+    const int out_level = changed ? effective : native_level;
+    if (slot >= 0 && slot < BATTLE_ENEMY_SLOT_COUNT)
+    {
+        if (changed)
+        {
+            s_enemy_native_level[slot] = base_level;
+            s_enemy_effective_level[slot] = effective;
+        }
+        else
+        {
+            s_enemy_native_level[slot] = 0;
+            s_enemy_effective_level[slot] = 0;
+        }
+    }
+    return out_level;
+}
+
+static bool IsEnemyStatAtSentinel(int stat, int64_t value) noexcept
+{
+    return (stat == STAT_HP && value >= sc::kEnemyHpSentinel) ||
+           (stat == STAT_AP && value >= sc::kEnemyApSentinel);
+}
+
+static int64_t EnemyStatCap(int stat) noexcept
+{
+    if (stat == STAT_HP)
+    {
+        return sc::kEnemyHpCap;
+    }
+    if (stat == STAT_AP)
+    {
+        return sc::kEnemyApCap;
+    }
+    return sc::kBattleStatCap;
 }
 
 static int64_t HandleEnemyStatHook(int64_t value, va_list context)
 {
-    int stat;
-    int64_t level;
-    int64_t native_level;
-    int64_t scaled;
+    const int slot = va_arg(context, int);
     (void)va_arg(context, int);
+    const int stat = va_arg(context, int);
+    const int64_t level = va_arg(context, int);
+    const int64_t native_level = va_arg(context, int);
     (void)va_arg(context, int);
-    stat = va_arg(context, int);
-    level = va_arg(context, int);
-    native_level = va_arg(context, int);
-    (void)va_arg(context, int);
-    if (value <= 0 || native_level <= 0 || level <= native_level)
+    if (value <= 0 || native_level <= 0)
     {
         return value;
     }
-    if (stat == STAT_HP && value >= kEnemyHpSentinel)
+    const int base_level = EnemyNativeLevelBaseline(slot, (int)native_level);
+    if (base_level <= 0 || level == base_level || IsEnemyStatAtSentinel(stat, value))
     {
         return value;
     }
-    if (stat == STAT_AGILITY || stat == STAT_INTELLIGENCE)
+    const int64_t cap = EnemyStatCap(stat);
+    if (stat == STAT_AGILITY || stat == STAT_AP)
     {
-        const double exponent = stat == STAT_AGILITY ? 0.75 : 0.9;
-        scaled = static_cast<int64_t>(std::llround(
-            static_cast<double>(value) *
-            std::pow(static_cast<double>(level) / static_cast<double>(native_level), exponent)));
+        const double exponent = stat == STAT_AGILITY ? kEnemyAgiExponent : kEnemyApExponent;
+        return sc::ScalePowerLaw(value, level, base_level, exponent, 1, cap);
     }
-    else
-    {
-        scaled = (value * level + native_level / 2) / native_level;
-    }
-    switch (stat)
-    {
-    case STAT_HP:
-        scaled = Cap(scaled, kEnemyHpCap);
-        break;
-    case STAT_AP:
-        scaled = Cap(scaled, kEnemyApCap);
-        break;
-    default:
-        scaled = Cap(scaled, kEnemyStatCap);
-        break;
-    }
-    return scaled > value ? scaled : value;
+    const int64_t scaled = (value * level + base_level / 2) / base_level;
+    return std::clamp<int64_t>(scaled, 1, cap);
 }
 
 static int64_t HandleEnemyExpHook(int64_t value, va_list context)
 {
-    int native_level;
-    int effective;
-    int64_t numerator;
-    int64_t denominator;
-    int64_t scaled;
+    const int slot = va_arg(context, int);
     (void)va_arg(context, int);
+    const int native_level = va_arg(context, int);
     (void)va_arg(context, int);
-    native_level = va_arg(context, int);
-    (void)va_arg(context, int);
-    if (value <= 0 || native_level <= 0 || s_options.monster_level_scaling <= kAreaScalingOff)
+    if (value <= 0 || native_level <= 0 || s_options.monster_level_scaling <= sc::kAreaScalingOff)
     {
         return value;
     }
-    effective = EffectiveEnemyLevel(native_level);
-    if (effective <= native_level)
+    const int base_level = EnemyNativeLevelBaseline(slot, native_level);
+    if (base_level <= 0)
     {
         return value;
     }
-    /* Native enemy EXP grows ~level^2.4; square the effective/native ratio, rounding half up. */
-    numerator = (int64_t)effective * effective;
-    denominator = (int64_t)native_level * native_level;
-    scaled = (value * numerator + denominator / 2) / denominator;
-    return Cap(scaled > value ? scaled : value, kEnemyExpCap);
+    const int effective = EffectiveEnemyLevel(base_level);
+    if (effective == base_level)
+    {
+        return value;
+    }
+    /* Native enemy EXP grows ~level^2.15; single-division squared ratio plus 10% player edge. */
+    constexpr int64_t kExpEdgeFactor = sc::kPercent + sc::kPartyEdgeMaxPct;
+    const int64_t eff64 = effective;
+    const int64_t base64 = base_level;
+    const int64_t den = base64 * base64 * sc::kPercent;
+    const int64_t max_safe_val =
+        (std::numeric_limits<int64_t>::max() - den / 2) / (eff64 * eff64 * kExpEdgeFactor);
+    if (value > max_safe_val)
+    {
+        return sc::kEnemyExpCap;
+    }
+    const int64_t num = value * eff64 * eff64 * kExpEdgeFactor;
+    const int64_t scaled = (num + den / 2) / den;
+    return std::clamp<int64_t>(scaled, 1, sc::kEnemyExpCap);
 }
 
 static int64_t FilterExp(int64_t share, int source)
@@ -601,16 +676,17 @@ static int64_t FilterExp(int64_t share, int source)
         {
             share = g_Battle.outcome.reward_exp;
         }
-        final_share = ScalePercentRound(share, s_options.leveling_speed, kRewardCeiling);
+        final_share =
+            sc::ScalePercentRound(share, s_options.leveling_speed, sc::kSafeRewardCeiling);
         s_last_battle_exp = final_share;
         return final_share;
     }
-    return ScalePercentRound(share, s_options.leveling_speed, kRewardCeiling);
+    return sc::ScalePercentRound(share, s_options.leveling_speed, sc::kSafeRewardCeiling);
 }
 
 static int64_t FilterZenny(int64_t zenny)
 {
-    return Multiply(zenny, s_options.zenny_multiplier, kRewardCeiling);
+    return sc::MultiplyCapped(zenny, s_options.zenny_multiplier, sc::kSafeRewardCeiling);
 }
 
 static int64_t HeldItemCount(int category, int item_id)
@@ -638,23 +714,23 @@ static int64_t HeldItemCount(int category, int item_id)
 static int64_t ClampScaledItemCount(int64_t count, int64_t scaled, int category, int item_id)
 {
     const int64_t held = HeldItemCount(category, item_id);
-    if (held < kItemStackCeiling && held + scaled > kItemStackCeiling)
+    if (held < sc::kItemStackCeiling && held + scaled > sc::kItemStackCeiling)
     {
-        const int64_t room = kItemStackCeiling - held;
-        return (room < count && held + count <= kItemStackCeiling) ? count : room;
+        const int64_t room = sc::kItemStackCeiling - held;
+        return (room < count && held + count <= sc::kItemStackCeiling) ? count : room;
     }
     return scaled;
 }
 
 static int64_t FilterItemCount(int64_t count, int category, int item_id)
 {
-    int64_t scaled;
     if (count <= 0 || s_options.item_multiplier <= 1 || category < ITEM_CATEGORY_ITEM ||
         category >= ITEM_CATEGORY_VITAL)
     {
         return count;
     }
-    scaled = Multiply(count, s_options.item_multiplier, kItemStackCeiling);
+    const int64_t scaled =
+        sc::MultiplyCapped(count, s_options.item_multiplier, sc::kItemStackCeiling);
     return ClampScaledItemCount(count, scaled, category, item_id);
 }
 
@@ -664,12 +740,12 @@ static int64_t FilterEncounter(int64_t threshold)
     {
         return kEncounterDisableThreshold;
     }
-    if (s_options.encounter_rate_percent == kPercent || threshold <= 0)
+    if (s_options.encounter_rate_percent == sc::kPercent || threshold <= 0)
     {
         return threshold;
     }
     {
-        const int64_t scaled = (threshold * kPercent) / s_options.encounter_rate_percent;
+        const int64_t scaled = (threshold * sc::kPercent) / s_options.encounter_rate_percent;
         return scaled < 1 ? 1 : scaled;
     }
 }
@@ -739,14 +815,14 @@ static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
             }
             s_last_steal_slot = enemy_slot;
         }
-        return Cap(threshold + bonus, kStealCeiling);
+        return std::min<int64_t>(threshold + bonus, sc::kStealCeiling);
     }
     case kStealModeDouble: /* 2x */
-        return Cap(threshold * 2, kStealCeiling);
+        return sc::MultiplyCapped(threshold, 2, sc::kStealCeiling);
     case kStealModeTriple: /* 3x */
-        return Cap(threshold * kStealTripleMultiplier, kStealCeiling);
+        return sc::MultiplyCapped(threshold, kStealTripleMultiplier, sc::kStealCeiling);
     case kStealModeGuaranteed: /* guaranteed */
-        return kStealCeiling;
+        return sc::kStealCeiling;
     default:
         return threshold;
     }
@@ -757,9 +833,9 @@ static int64_t FilterEscapeChance(int64_t roll)
     switch (s_options.escape_rate_mode)
     {
     case 1: /* 2x */
-        return Cap(roll * 2, kEscapeCeiling);
+        return sc::MultiplyCapped(roll, 2, sc::kEscapeCeiling);
     case 2: /* guaranteed (non-boss) */
-        return kEscapeCeiling;
+        return sc::kEscapeCeiling;
     default:
         return roll;
     }
@@ -806,8 +882,7 @@ int64_t Rewards_MasterLevels(int64_t required)
 
 static int64_t FilterApCost(int64_t cost, int32_t percent)
 {
-    int64_t scaled;
-    if (cost <= 0 || percent == kPercent)
+    if (cost <= 0 || percent == sc::kPercent)
     {
         return cost;
     }
@@ -815,21 +890,27 @@ static int64_t FilterApCost(int64_t cost, int32_t percent)
     {
         return 0;
     }
-    scaled = (cost * percent) / kPercent;
-    scaled = std::max<int64_t>(scaled, 1);
-    return Cap(scaled, kApCostCeiling);
+    const int64_t scaled = (cost * percent) / sc::kPercent;
+    return std::clamp<int64_t>(scaled, 1, sc::kApCostCeiling);
+}
+
+static int64_t FilterShopPrice(int64_t price, int32_t percent)
+{
+    if (price <= 0 || percent == sc::kPercent)
+    {
+        return price;
+    }
+    if (percent <= 0)
+    {
+        return 1;
+    }
+    const int64_t scaled = (price * percent) / sc::kPercent;
+    return std::clamp<int64_t>(scaled, 1, sc::kSafeRewardCeiling);
 }
 
 static int64_t FilterShopBuy(int64_t price)
 {
-    if (price <= 0 || s_options.shop_buy_percent == kPercent)
-    {
-        return price;
-    }
-    {
-        const int64_t scaled = (price * s_options.shop_buy_percent) / kPercent;
-        return scaled < 1 ? 1 : Cap(scaled, kRewardCeiling);
-    }
+    return FilterShopPrice(price, s_options.shop_buy_percent);
 }
 
 static int32_t EffectiveShopSellPercent()
@@ -842,15 +923,7 @@ static int32_t EffectiveShopSellPercent()
 
 static int64_t FilterShopSell(int64_t price)
 {
-    const int32_t sell_percent = EffectiveShopSellPercent();
-    if (price <= 0 || sell_percent == kPercent)
-    {
-        return price;
-    }
-    {
-        const int64_t scaled = (price * sell_percent) / kPercent;
-        return scaled < 1 ? 1 : Cap(scaled, kRewardCeiling);
-    }
+    return FilterShopPrice(price, EffectiveShopSellPercent());
 }
 
 static int64_t FilterFishingTension(int64_t threshold)
@@ -907,7 +980,8 @@ static int64_t HandleItemCountHook(int64_t value, va_list context)
     }
     if (source == SOURCE_FISHING && s_options.fish_multiplier > 1)
     {
-        const int64_t scaled = Multiply(value, s_options.fish_multiplier, kItemStackCeiling);
+        const int64_t scaled =
+            sc::MultiplyCapped(value, s_options.fish_multiplier, sc::kItemStackCeiling);
         return ClampScaledItemCount(value, scaled, category, item_id);
     }
     return FilterItemCount(value, category, item_id);
@@ -916,7 +990,7 @@ static int64_t HandleItemCountHook(int64_t value, va_list context)
 static int64_t HandleDropChanceHook(int64_t value, va_list context)
 {
     (void)context;
-    return Multiply(value, s_options.drop_rate_multiplier, kChanceCeiling);
+    return sc::MultiplyCapped(value, s_options.drop_rate_multiplier, sc::kChanceCeiling);
 }
 
 static int64_t HandleEncounterHook(int64_t value, va_list context)
@@ -1063,36 +1137,74 @@ static int64_t HandleLimitExpHook(int64_t value, va_list context)
 
 static int64_t ScaleMagicHitHp(int64_t value, int attacker)
 {
-    const int64_t caster_int = g_Game.members[attacker].chr.stats.intelligence;
-    const int64_t extra_pct =
-        Cap((caster_int * caster_int) / kMagicIntDivisor, kMagicIntMaxBonusPct);
-    if (extra_pct <= 0)
+    const Stats* stats = BattlerStatsFor(attacker);
+    const int32_t setting = EffectiveMagicScaling();
+    if (stats == nullptr || setting == 0)
     {
         return value;
     }
-    if (value >= kDamageCapUncapped)
-    {
-        return kDamageCapUncapped;
-    }
-    return Cap((value * (kPercent + extra_pct)) / kPercent, kDamageCapUncapped);
+    return ScaleCombatValue(value, stats->intelligence, kMagicIntSoftCap, kMagicIntDivisor, setting,
+                            IsPartySlot(attacker), sc::kDamageCapUncapped);
 }
 
-static int64_t ScaleSkillPwrHitHp(int64_t value, int attacker)
+static int64_t ScalePhysicalHit(int64_t value, int attacker)
 {
-    const Character* c = &g_Game.members[attacker].chr;
-    const int64_t stat =
-        (int64_t)c->stats.power + ((int64_t)c->stats.agility / kSkillAgiHalfDivisor);
-    const int64_t bonus_pct =
-        Cap((stat * s_options.skill_pwr_scaling) / kSkillPwrDivisor, kSkillPwrMaxBonusPct);
-    if (bonus_pct <= 0)
+    const Stats* stats = BattlerStatsFor(attacker);
+    if (stats == nullptr || s_options.skill_pwr_scaling == 0)
     {
         return value;
     }
-    if (value >= kDamageCapUncapped)
+    const int64_t raw_stat = static_cast<int64_t>(stats->power) +
+                             (static_cast<int64_t>(stats->agility) / kSkillAgiHalfDivisor);
+    return ScaleCombatValue(value, raw_stat, kSkillStatSoftCap, kSkillPwrDivisor,
+                            s_options.skill_pwr_scaling, IsPartySlot(attacker),
+                            sc::kDamageCapUncapped);
+}
+
+static int64_t HandleDamageHook(int64_t value, va_list context)
+{
+    const int attacker = va_arg(context, int);
+    (void)va_arg(context, int);
+    (void)va_arg(context, int);
+    if (s_active_ability_attacker >= 0)
     {
-        return kDamageCapUncapped;
+        return value;
     }
-    return Cap((value * (kPercent + bonus_pct)) / kPercent, kDamageCapUncapped);
+    if (value <= 0 || s_options.skill_pwr_scaling == 0 || !IsValidCombatant(attacker))
+    {
+        return value;
+    }
+    return ScalePhysicalHit(value, attacker);
+}
+
+static int64_t ScaleAbilityByCategory(int64_t value, int attacker, int ability_id,
+                                      int32_t magic_scaling)
+{
+    switch (s_ability_category_fn(ability_id))
+    {
+    case CALC_VALUE_MAGIC_ATTACK:
+    case CALC_VALUE_DRAGON:
+        return magic_scaling != 0 ? ScaleMagicHitHp(value, attacker) : value;
+    case CALC_VALUE_PHYSICAL_ATTACK:
+    case CALC_VALUE_HYBRID_PHYSICAL:
+    case CALC_VALUE_BREATH:
+        return s_options.skill_pwr_scaling != 0 ? ScalePhysicalHit(value, attacker) : value;
+    default:
+        return value;
+    }
+}
+
+static int64_t ScaleAbilityFallback(int64_t value, int attacker, int ability_id,
+                                    int32_t magic_scaling)
+{
+    const bool ability_is_magic = s_ability_magic_fn == nullptr
+                                      ? (magic_scaling != 0)
+                                      : (s_ability_magic_fn(ability_id) != 0);
+    if (ability_is_magic)
+    {
+        return magic_scaling != 0 ? ScaleMagicHitHp(value, attacker) : value;
+    }
+    return s_options.skill_pwr_scaling != 0 ? ScalePhysicalHit(value, attacker) : value;
 }
 
 static int64_t HandleHitHpHook(int64_t value, va_list context)
@@ -1102,23 +1214,16 @@ static int64_t HandleHitHpHook(int64_t value, va_list context)
     const int ability_id = s_active_ability_id;
     s_active_ability_attacker = -1;
     s_active_ability_id = 0;
-    if (value <= 0 || attacker < 0 || attacker >= BATTLE_PARTY_CHARACTERS_COUNT ||
-        target < BATTLE_PARTY_CHARACTERS_COUNT)
+    if (value <= 0 || !IsValidCombatant(attacker) || !IsValidCombatant(target))
     {
         return value;
     }
-    const bool ability_is_magic = (s_ability_magic_fn == nullptr)
-                                      ? (s_options.magic_int_boost != 0U)
-                                      : (s_ability_magic_fn(ability_id) != 0);
-    if (ability_is_magic)
+    const int32_t magic_scaling = EffectiveMagicScaling();
+    if (s_ability_category_fn != nullptr)
     {
-        return s_options.magic_int_boost != 0U ? ScaleMagicHitHp(value, attacker) : value;
+        return ScaleAbilityByCategory(value, attacker, ability_id, magic_scaling);
     }
-    if (s_options.skill_pwr_scaling > 0)
-    {
-        return ScaleSkillPwrHitHp(value, attacker);
-    }
-    return value;
+    return ScaleAbilityFallback(value, attacker, ability_id, magic_scaling);
 }
 
 static int64_t HandleHealAmountHook(int64_t value, va_list context)
@@ -1126,60 +1231,67 @@ static int64_t HandleHealAmountHook(int64_t value, va_list context)
     const int battler_index = va_arg(context, int);
     (void)va_arg(context, int);
     const int caster = s_active_ability_attacker;
-    if (s_options.healing_int_scaling <= 0 || value <= 0 || battler_index < 0 ||
-        battler_index >= BATTLE_PARTY_CHARACTERS_COUNT || caster < 0 ||
-        caster >= BATTLE_PARTY_CHARACTERS_COUNT)
+    if (s_options.healing_int_scaling == 0 || value == 0 || !IsValidCombatant(battler_index) ||
+        !IsValidCombatant(caster))
     {
         return value;
     }
-    const int64_t caster_int = g_Game.members[caster].chr.stats.intelligence;
-    const int64_t bonus_pct =
-        Cap((caster_int * s_options.healing_int_scaling) / kHealIntDivisor, kHealIntMaxBonusPct);
-    if (bonus_pct <= 0)
+    const Stats* stats = BattlerStatsFor(caster);
+    if (stats == nullptr)
     {
         return value;
     }
-    if (value >= kDamageCapUncapped)
+    if (value < 0)
     {
-        return kDamageCapUncapped;
+        const int64_t abs_value = value == INT64_MIN ? sc::kDamageCapUncapped : -value;
+        return -ScaleCombatValue(abs_value, stats->intelligence, kHealIntSoftCap, kHealIntDivisor,
+                                 s_options.healing_int_scaling, IsPartySlot(caster),
+                                 sc::kDamageCapUncapped);
     }
-    return Cap((value * (kPercent + bonus_pct)) / kPercent, kDamageCapUncapped);
+    return ScaleCombatValue(value, stats->intelligence, kHealIntSoftCap, kHealIntDivisor,
+                            s_options.healing_int_scaling, IsPartySlot(caster),
+                            sc::kDamageCapUncapped);
 }
 
 static int64_t HandleCritChanceHook(int64_t value, va_list context)
 {
     const int slot = va_arg(context, int);
     (void)va_arg(context, int);
-    if (s_options.crit_agi_scaling <= 0 || slot < 0 || slot >= BATTLE_PARTY_CHARACTERS_COUNT)
+    if (s_options.crit_agi_scaling == 0 || !IsValidCombatant(slot))
     {
         return value;
     }
-    const int64_t agi = g_Game.members[slot].chr.stats.agility;
-    const int64_t bonus =
-        Cap((agi * s_options.crit_agi_scaling) / kCritAgiDivisor, kCritAgiMaxBonus);
-    return Cap(value + bonus, kChanceCeiling);
+    const Stats* stats = BattlerStatsFor(slot);
+    if (stats == nullptr)
+    {
+        return value;
+    }
+    const int64_t eff_agi = sc::SoftCap(stats->agility, kCritAgiSoftCap);
+    const int64_t mag = std::abs(static_cast<int64_t>(s_options.crit_agi_scaling));
+    const int64_t delta = (eff_agi * mag + kCritAgiDivisor / 2) / kCritAgiDivisor;
+    const int64_t symmetric = s_options.crit_agi_scaling > 0 ? (value + delta) : (value - delta);
+    if (symmetric <= 0)
+    {
+        return 0;
+    }
+    return std::min<int64_t>(
+        sc::ApplyPartyEdge(symmetric, IsPartySlot(slot), s_options.crit_agi_scaling), sc::kPercent);
 }
 
 static int64_t HandleTurnSpeedHook(int64_t value, va_list context)
 {
     const int index = va_arg(context, int);
-    if (s_options.turn_speed_scaling <= 0 || value <= 0 || index < 0 ||
-        index >= BATTLE_PARTY_CHARACTERS_COUNT)
+    if (s_options.turn_speed_scaling == 0 || value <= 0 || !IsValidCombatant(index))
     {
         return value;
     }
-    const int64_t agi = g_Game.members[index].chr.stats.agility;
-    const int64_t bonus_pct =
-        Cap((agi * s_options.turn_speed_scaling) / kTurnSpeedDivisor, kTurnSpeedMaxBonusPct);
-    if (bonus_pct <= 0)
+    const Stats* stats = BattlerStatsFor(index);
+    if (stats == nullptr)
     {
         return value;
     }
-    if (value >= INT16_MAX)
-    {
-        return INT16_MAX;
-    }
-    return Cap((value * (kPercent + bonus_pct)) / kPercent, INT16_MAX);
+    return ScaleCombatValue(value, stats->agility, kTurnSpeedAgiSoftCap, kTurnSpeedDivisor,
+                            s_options.turn_speed_scaling, IsPartySlot(index), sc::kBattleStatCap);
 }
 
 static int64_t HandleFishingLureKeepHook(int64_t value, va_list context)
@@ -1188,74 +1300,112 @@ static int64_t HandleFishingLureKeepHook(int64_t value, va_list context)
     return s_options.keep_fishing_lure != 0U ? 1 : value;
 }
 
-static int64_t HandleTurnRegenHpHook(int64_t value, va_list context)
+static void SyncBattleRegenSign(int sign)
 {
-    const int slot = va_arg(context, int);
-    if (s_options.battle_regen_percent <= 0 || slot < 0 || slot >= BATTLE_PARTY_CHARACTERS_COUNT)
+    if (sign != s_battle_regen_sign)
+    {
+        memset(s_battle_hp_regen_acc, 0, sizeof(s_battle_hp_regen_acc));
+        memset(s_battle_ap_regen_acc, 0, sizeof(s_battle_ap_regen_acc));
+        s_battle_regen_sign = sign;
+    }
+}
+
+struct CombatPoolState
+{
+    uint64_t hp = 0U;
+    uint64_t current = 0U;
+    uint64_t max_val = 0U;
+    uint64_t sentinel = 0U;
+    uint64_t drain_floor = 0U;
+};
+
+static CombatPoolState CombatPoolCurrentAndMax(int slot, bool is_party, bool is_hp,
+                                               const Stats& stats)
+{
+    const uint64_t hp = is_party ? g_Game.members[slot].chr.hp
+                                 : g_BattleEnemyBattlers[slot - BATTLE_PARTY_CHARACTERS_COUNT].hp;
+    const uint64_t ap = is_party ? g_Game.members[slot].chr.ap
+                                 : g_BattleEnemyBattlers[slot - BATTLE_PARTY_CHARACTERS_COUNT].ap;
+    return CombatPoolState{
+        .hp = hp,
+        .current = is_hp ? hp : ap,
+        .max_val = is_hp ? stats.max_hp : stats.max_ap,
+        .sentinel = static_cast<uint64_t>(is_hp ? sc::kEnemyHpSentinel : sc::kEnemyApSentinel),
+        .drain_floor = is_hp ? 1U : 0U,
+    };
+}
+
+static uint64_t ComputeCombatRegenRateBp(int slot, bool is_party, bool is_hp, bool healing,
+                                         const Stats& stats)
+{
+    const int64_t raw_stat = is_hp ? stats.defense : stats.intelligence;
+    const int64_t eff_stat = sc::SoftCap(raw_stat, kTurnRegenStatSoftCap);
+    uint64_t rate_bp = (is_hp ? kTurnRegenBaseBp : kTurnRegenApBaseBp) +
+                       (static_cast<uint64_t>(eff_stat) / kTurnRegenStatDivisor);
+    if (!is_party)
+    {
+        return rate_bp;
+    }
+    const int64_t edged = healing ? sc::ApplyPartyEdge(static_cast<int64_t>(rate_bp), true,
+                                                       s_options.battle_regen_percent)
+                                  : sc::ApplyPartyDrainEdge(static_cast<int64_t>(rate_bp), true,
+                                                            s_options.battle_regen_percent);
+    rate_bp = static_cast<uint64_t>(std::max<int64_t>(edged, 0));
+    if (is_hp && g_Game.members[slot].chr.character_id == CHAR_ID_PECO)
+    {
+        const int64_t peco_factor = healing ? kPecoRegenPercent : kPecoDrainPercent;
+        rate_bp =
+            static_cast<uint64_t>(sc::ApplyPartyFactor(static_cast<int64_t>(rate_bp), peco_factor));
+    }
+    return rate_bp;
+}
+
+static int64_t StepCombatPoolRegen(int slot, bool is_hp, int64_t value)
+{
+    if (s_options.battle_regen_percent == 0 || !IsValidCombatant(slot))
     {
         return value;
     }
+    const bool healing = s_options.battle_regen_percent > 0;
+    SyncBattleRegenSign(healing ? 1 : -1);
+    const bool is_party = IsPartySlot(slot);
+    const Stats* stats = BattlerStatsFor(slot);
+    if (stats == nullptr)
     {
-        const Character* c = &g_Game.members[slot].chr;
-        const uint64_t max_hp = c->stats.max_hp;
-        const uint64_t hp = c->hp;
-        if (hp == 0 || max_hp == 0 || hp >= max_hp)
-        {
-            s_battle_hp_regen_acc[slot] = 0;
-            return value;
-        }
-        /* Deterministic per-round HP regen: steady 4% max-HP base + up to 2% DEF vitality
-         * (1/10000 fixed-point, zero RNG, independent of damage variance); Peco gets +25%. */
-        const uint64_t missing = max_hp - hp;
-        const uint64_t def_cap =
-            c->stats.defense > kTurnRegenDefenseCap ? kTurnRegenDefenseCap : c->stats.defense;
-        uint64_t rate_bp = kTurnRegenBaseBp + def_cap;
-        if (c->character_id == CHAR_ID_PECO)
-        {
-            rate_bp = (rate_bp * kPecoRegenPercent) / kPercent;
-        }
-        const uint64_t per_round_fp =
-            (max_hp * rate_bp * (uint64_t)s_options.battle_regen_percent) / kPercent;
-        s_battle_hp_regen_acc[slot] += per_round_fp;
-        uint64_t heal = s_battle_hp_regen_acc[slot] / kTurnRegenScale;
-        s_battle_hp_regen_acc[slot] %= kTurnRegenScale;
-        heal = std::min(heal, missing);
-        /* Negative turn hp_change represents healing in Battle_ApplyTurnDamage. */
-        return value - (int64_t)heal;
+        return value;
     }
+    const CombatPoolState pool = CombatPoolCurrentAndMax(slot, is_party, is_hp, *stats);
+    uint64_t& acc = is_hp ? s_battle_hp_regen_acc[slot] : s_battle_ap_regen_acc[slot];
+    if (pool.hp == 0U || pool.max_val == 0U || pool.max_val >= pool.sentinel)
+    {
+        acc = 0U;
+        return value;
+    }
+    const uint64_t rate_bp = ComputeCombatRegenRateBp(slot, is_party, is_hp, healing, *stats);
+    const auto mag =
+        static_cast<uint64_t>(std::abs(static_cast<int64_t>(s_options.battle_regen_percent)));
+    const uint64_t per_round_fp = (pool.max_val * rate_bp * mag) / sc::kPercent;
+    const uint64_t amount =
+        sc::StepFixedPointPool(acc, per_round_fp, sc::kFixedPointScale, pool.current, pool.max_val,
+                               healing, pool.drain_floor);
+    if (healing)
+    {
+        /* Negative turn hp_change/ap_change represents healing in Battle_ApplyTurnDamage. */
+        return value - static_cast<int64_t>(amount);
+    }
+    const int64_t next = value + static_cast<int64_t>(amount);
+    const auto max_drain = static_cast<int64_t>(pool.current - pool.drain_floor);
+    return next > max_drain ? max_drain : next;
+}
+
+static int64_t HandleTurnRegenHpHook(int64_t value, va_list context)
+{
+    return StepCombatPoolRegen(va_arg(context, int), true, value);
 }
 
 static int64_t HandleTurnRegenApHook(int64_t value, va_list context)
 {
-    const int slot = va_arg(context, int);
-    if (s_options.battle_regen_percent <= 0 || slot < 0 || slot >= BATTLE_PARTY_CHARACTERS_COUNT)
-    {
-        return value;
-    }
-    {
-        const Character* c = &g_Game.members[slot].chr;
-        const uint64_t max_ap = c->stats.max_ap;
-        const uint64_t ap = c->ap;
-        if (c->hp == 0 || max_ap == 0 || ap >= max_ap)
-        {
-            s_battle_ap_regen_acc[slot] = 0;
-            return value;
-        }
-        /* Deterministic per-round AP regen (~60% of HP rate): steady 2.5% max-AP base + up to
-         * 1.5% INT scaling (zero RNG, steady every round). */
-        const uint64_t missing = max_ap - ap;
-        const uint64_t int_cap = c->stats.intelligence > kTurnRegenDefenseCap
-                                     ? kTurnRegenDefenseCap
-                                     : c->stats.intelligence;
-        const uint64_t rate_bp = 250U + ((int_cap * 150U) / kTurnRegenDefenseCap);
-        const uint64_t per_round_fp =
-            (max_ap * rate_bp * (uint64_t)s_options.battle_regen_percent) / kPercent;
-        s_battle_ap_regen_acc[slot] += per_round_fp;
-        uint64_t heal = s_battle_ap_regen_acc[slot] / kTurnRegenScale;
-        s_battle_ap_regen_acc[slot] %= kTurnRegenScale;
-        heal = std::min(heal, missing);
-        return value - (int64_t)heal;
-    }
+    return StepCombatPoolRegen(va_arg(context, int), false, value);
 }
 
 using HookValueHandler = int64_t (*)(int64_t value, va_list context);
@@ -1276,6 +1426,7 @@ int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
         {HOOK_REWARD_ZENNY, HandleZennyHook},
         {HOOK_REWARD_ITEM_COUNT, HandleItemCountHook},
         {HOOK_LIMIT_EXP, HandleLimitExpHook},
+        {HOOK_DAMAGE, HandleDamageHook},
         {HOOK_HIT_HP, HandleHitHpHook},
         {HOOK_DROP_CHANCE, HandleDropChanceHook},
         {HOOK_ENCOUNTER, HandleEncounterHook},
@@ -1325,62 +1476,34 @@ static Character* FindSavedCharacter(u8 character_id)
     return nullptr;
 }
 
-static void ApplyFullRecovery(Character* target)
+static void ApplyRecoveryToCharacter(Character* target, int mode)
 {
     if (target == nullptr)
     {
         return;
     }
-    const u16 clear_mask =
-        static_cast<u16>(static_cast<u16>(kCleanseStatusMask) | static_cast<u16>(STATUS_KO));
-    target->status &= static_cast<u16>(~clear_mask);
-    target->hp = target->stats.max_hp;
-    target->ap = target->stats.max_ap;
-}
-
-static void ApplyReviveRecovery(Character* target)
-{
-    if (target == nullptr)
-    {
-        return;
-    }
-    target->status &= (u16)(~kCleanseStatusMask);
-    if (target->hp == 0)
-    {
-        target->hp = 1;
-        target->status &= (u16)(~STATUS_KO);
-    }
-}
-
-static void ApplyCleanseRecovery(Character* member, Character* saved)
-{
-    if (member->hp == 0)
-    {
-        return;
-    }
-    member->status &= (u16)(~kCleanseStatusMask);
-    if (saved != nullptr)
-    {
-        saved->status &= (u16)(~kCleanseStatusMask);
-    }
-}
-
-static void ApplyMemberPostBattleRecovery(Character* member, int mode)
-{
-    Character* saved = FindSavedCharacter(member->character_id);
     if (mode == kRecoveryModeFull)
     {
-        ApplyFullRecovery(member);
-        ApplyFullRecovery(saved);
+        const auto clear_mask =
+            static_cast<u16>(static_cast<u16>(kCleanseStatusMask) | static_cast<u16>(STATUS_KO));
+        target->status &= static_cast<u16>(~clear_mask);
+        target->hp = target->stats.max_hp;
+        target->ap = target->stats.max_ap;
+        return;
     }
-    else if (mode == kRecoveryModeRevive)
+    if (mode == kRecoveryModeRevive)
     {
-        ApplyReviveRecovery(member);
-        ApplyReviveRecovery(saved);
+        target->status &= static_cast<u16>(~kCleanseStatusMask);
+        if (target->hp == 0)
+        {
+            target->hp = 1;
+            target->status &= static_cast<u16>(~STATUS_KO);
+        }
+        return;
     }
-    else if (mode == kRecoveryModeCleanse)
+    if (mode == kRecoveryModeCleanse && target->hp > 0)
     {
-        ApplyCleanseRecovery(member, saved);
+        target->status &= static_cast<u16>(~kCleanseStatusMask);
     }
 }
 
@@ -1395,127 +1518,101 @@ static void ApplyPostBattleRecovery()
     for (unsigned i = 0; i < count && i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
     {
         Character* member = &g_Game.members[i].chr;
-        if (member->stats.max_hp != 0)
+        if (member->stats.max_hp == 0)
         {
-            ApplyMemberPostBattleRecovery(member, mode);
+            continue;
+        }
+        Character* saved = FindSavedCharacter(member->character_id);
+        const bool member_alive = member->hp > 0;
+        ApplyRecoveryToCharacter(member, mode);
+        if (saved != nullptr && (mode != kRecoveryModeCleanse || member_alive))
+        {
+            ApplyRecoveryToCharacter(saved, mode);
         }
     }
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static bool IsCharacterInBattle(u8 character_id)
+{
+    for (unsigned slot = 0; slot < g_Battle.party_count && slot < BATTLE_PARTY_CHARACTERS_COUNT;
+         ++slot)
+    {
+        if (g_Game.members[slot].chr.character_id == character_id)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void ApplyBenchExpShare()
 {
-    int64_t gain;
-    unsigned i;
     if (s_options.bench_exp_percent <= 0 || s_last_battle_exp <= 0)
     {
         return;
     }
-    gain = (s_last_battle_exp * s_options.bench_exp_percent) / kPercent;
+    const int64_t gain = (s_last_battle_exp * s_options.bench_exp_percent) / sc::kPercent;
     if (gain <= 0)
     {
         return;
     }
-    for (i = 0; i < CHAR_INDEX_COUNT; ++i)
+    for (unsigned i = 0; i < CHAR_INDEX_COUNT; ++i)
     {
         Character* saved = &g_SaveData.characters[i];
-        unsigned slot;
-        int in_battle = 0;
-        if (saved->level == 0 || saved->stats.max_hp == 0 || saved->name[0] == 0)
+        if (saved->level == 0 || saved->stats.max_hp == 0 || saved->name[0] == 0 ||
+            Rewards_LevelLocked(static_cast<int>(i)) || IsCharacterInBattle(saved->character_id))
         {
             continue;
         }
-        if (Rewards_LevelLocked((int)i))
+        if (static_cast<int64_t>(saved->exp) + gain >= sc::kSafeRewardCeiling)
         {
-            continue;
-        }
-        for (slot = 0; slot < g_Battle.party_count && slot < BATTLE_PARTY_CHARACTERS_COUNT; ++slot)
-        {
-            if (g_Game.members[slot].chr.character_id == saved->character_id)
-            {
-                in_battle = 1;
-                break;
-            }
-        }
-        if (in_battle)
-        {
-            continue;
-        }
-        if ((int64_t)saved->exp + gain >= kRewardCeiling)
-        {
-            saved->exp = (u32)kRewardCeiling;
+            saved->exp = static_cast<u32>(sc::kSafeRewardCeiling);
         }
         else
         {
-            saved->exp += (u32)gain;
+            saved->exp += static_cast<u32>(gain);
         }
         if (s_level_up_fn != nullptr)
         {
-            s_level_up_fn((int)i);
+            s_level_up_fn(static_cast<int>(i));
         }
     }
 }
 
-struct FieldRegenProfile
+static void StepFieldPool(u16& value, u16 max_val, uint64_t& acc, uint64_t base_rate,
+                          uint64_t base_flat, uint64_t mag, bool healing, uint64_t drain_floor)
 {
-    int mode;
-    u32 hp_rate_bp;
-    u32 hp_base_fp;
-    u32 ap_rate_bp;
-    u32 ap_base_fp;
-};
-
-static const FieldRegenProfile* LookupFieldRegenProfile(int mode)
-{
-    static constexpr FieldRegenProfile kProfiles[] = {
-        {kFieldRegenModeLight, kFieldRegenLightHpRate, kFieldRegenLightHpBase,
-         kFieldRegenLightApRate, kFieldRegenLightApBase},
-        {kFieldRegenModeMedium, kFieldRegenMediumHpRate, kFieldRegenMediumHpBase,
-         kFieldRegenMediumApRate, kFieldRegenMediumApBase},
-        {kFieldRegenModeStrong, kFieldRegenStrongHpRate, kFieldRegenStrongHpBase,
-         kFieldRegenStrongApRate, kFieldRegenStrongApBase},
-    };
-    for (const FieldRegenProfile& profile : kProfiles)
+    const uint64_t step_fp =
+        ((static_cast<uint64_t>(max_val) * base_rate) + base_flat) * mag / sc::kPercent;
+    const uint64_t delta = sc::StepFixedPointPool(acc, step_fp, sc::kFixedPointScale, value,
+                                                  max_val, healing, drain_floor);
+    if (delta > 0U)
     {
-        if (profile.mode == mode)
-        {
-            return &profile;
-        }
-    }
-    return nullptr;
-}
-
-static void ApplyFieldRegenChannel(u16& value, u16 max_val, u32& acc, u32 rate_bp, u32 base_fp)
-{
-    if (max_val == 0 || value >= max_val)
-    {
-        acc = 0U;
-        return;
-    }
-    acc += ((u32)max_val * rate_bp) + base_fp;
-    const u32 add = acc / kTurnRegenScale;
-    acc %= kTurnRegenScale;
-    if (add > 0U)
-    {
-        const u32 next = (u32)value + add;
-        value = (u16)(next > max_val ? max_val : next);
+        value = static_cast<u16>(healing ? (value + delta) : (value - delta));
     }
 }
 
 static void ApplyFieldStepRegen()
 {
-    /* Fixed-point 1/10000 per-step accumulators: separate HP and AP curves where AP recovers
-     * ~58-60% as fast as HP relative to max, avoiding both floating-point drift and early-game
-     * integer-clamp distortion. */
     if (s_options.always_run)
     {
         g_SaveData.auto_run = 1;
     }
-    const FieldRegenProfile* profile = LookupFieldRegenProfile(s_options.field_step_regen);
-    if (profile == nullptr)
+    const int32_t effective_pct = sc::EffectiveFieldRegenPercent(
+        s_options.field_step_regen, s_options.field_step_regen_percent);
+    if (effective_pct == 0)
     {
         return;
     }
+    const bool healing = effective_pct > 0;
+    const int sign = healing ? 1 : -1;
+    if (sign != s_field_regen_sign)
+    {
+        memset(s_hp_regen_acc, 0, sizeof(s_hp_regen_acc));
+        memset(s_ap_regen_acc, 0, sizeof(s_ap_regen_acc));
+        s_field_regen_sign = sign;
+    }
+    const auto mag = static_cast<uint64_t>(std::abs(static_cast<int64_t>(effective_pct)));
     for (unsigned i = 0; i < g_Game.party_size && i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
     {
         Character* member = &g_Game.members[i].chr;
@@ -1525,10 +1622,10 @@ static void ApplyFieldStepRegen()
             s_ap_regen_acc[i] = 0U;
             continue;
         }
-        ApplyFieldRegenChannel(member->hp, member->stats.max_hp, s_hp_regen_acc[i],
-                               profile->hp_rate_bp, profile->hp_base_fp);
-        ApplyFieldRegenChannel(member->ap, member->stats.max_ap, s_ap_regen_acc[i],
-                               profile->ap_rate_bp, profile->ap_base_fp);
+        StepFieldPool(member->hp, member->stats.max_hp, s_hp_regen_acc[i], kFieldRegenBaseHpRate,
+                      kFieldRegenBaseHpFlat, mag, healing, 1U);
+        StepFieldPool(member->ap, member->stats.max_ap, s_ap_regen_acc[i], kFieldRegenBaseApRate,
+                      kFieldRegenBaseApFlat, mag, healing, 0U);
         if (Character* saved = FindSavedCharacter(member->character_id); saved != nullptr)
         {
             saved->hp = member->hp;
@@ -1543,6 +1640,8 @@ static void HandleBattleStartEvent(va_list context)
     ResetStealState();
     memset(s_battle_hp_regen_acc, 0, sizeof(s_battle_hp_regen_acc));
     memset(s_battle_ap_regen_acc, 0, sizeof(s_battle_ap_regen_acc));
+    s_battle_regen_sign = 0;
+    ResetEnemyLevelTracking();
     s_last_battle_exp = 0;
     s_current_exp_slot = -1;
     s_active_ability_attacker = -1;
@@ -1554,7 +1653,7 @@ static void HandleAbilityUseEvent(va_list context)
     const int attacker = va_arg(context, int);
     (void)va_arg(context, int);
     const int ability_id = va_arg(context, int);
-    if (attacker >= 0 && attacker < BATTLE_PARTY_CHARACTERS_COUNT && ability_id > 0)
+    if (IsValidCombatant(attacker) && ability_id > 0)
     {
         s_active_ability_attacker = attacker;
         s_active_ability_id = ability_id;
@@ -1564,6 +1663,13 @@ static void HandleAbilityUseEvent(va_list context)
         s_active_ability_attacker = -1;
         s_active_ability_id = 0;
     }
+}
+
+static void HandleItemUseEvent(va_list context)
+{
+    (void)context;
+    s_active_ability_attacker = -1;
+    s_active_ability_id = 0;
 }
 
 static void HandleFairyTickEvent(va_list context)
@@ -1578,7 +1684,24 @@ static void HandleFairyTickEvent(va_list context)
 
 static void HandleEnemySpawnEvent(va_list context)
 {
-    (void)va_arg(context, int);
+    const int slot = va_arg(context, int);
+    if (s_options.monster_level_scaling <= sc::kAreaScalingOff || slot < 0 ||
+        slot >= BATTLE_ENEMY_SLOT_COUNT)
+    {
+        return;
+    }
+    const int base_level = s_enemy_native_level[slot];
+    const int effective = s_enemy_effective_level[slot];
+    const uint16_t zenny = g_BattleEnemyBattlers[slot].zenny;
+    if (base_level <= 0 || effective == base_level || zenny == 0U)
+    {
+        return;
+    }
+    int64_t scaled =
+        sc::ScalePowerLaw(zenny, effective, base_level, kEnemyZennyExponent, 1, sc::kEnemyZennyCap);
+    scaled = sc::ApplyPartyFactor(scaled, sc::kPercent + sc::kPartyEdgeMaxPct);
+    g_BattleEnemyBattlers[slot].zenny =
+        static_cast<uint16_t>(std::clamp<int64_t>(scaled, 1, sc::kEnemyZennyCap));
 }
 
 static void HandleBattleEndEvent(va_list context)
@@ -1595,6 +1718,7 @@ static void HandleBattleEndEvent(va_list context)
     }
     DispatchAutoSort(HOOK_SORT_LIST_ITEMS, -1, 0);
     ResetStealState();
+    ResetEnemyLevelTracking();
     s_last_battle_exp = 0;
     s_current_exp_slot = -1;
     s_active_ability_attacker = -1;
@@ -1667,6 +1791,9 @@ int Rewards_OnEvent(int id, va_list context)
         break;
     case HOOK_ABILITY_USE:
         HandleAbilityUseEvent(context);
+        break;
+    case HOOK_ITEM_USE:
+        HandleItemUseEvent(context);
         break;
     case HOOK_ENEMY_SPAWN:
         HandleEnemySpawnEvent(context);

@@ -32,6 +32,7 @@
 #include "runtime/images.h"
 #include "runtime/machine.h"
 #include "runtime/overlay_registry.h"
+#include "runtime/scaling_math.h"
 #include "ui/screens/overlay.h"
 #ifdef ENHANCED_WITH_SIM
   #include "runtime/sim_setup.h"
@@ -2457,7 +2458,8 @@ void CheckDecoupledHostLoopMetrics()
 void CheckTurboConfirmAndClamp()
 {
     CHECK(ClampCheatMultiplier(-5) == kMinCheatMultiplier);
-    CHECK(ClampCheatMultiplier(101) == 100);
+    CHECK(ClampCheatMultiplier(101) == 101);
+    CHECK(ClampCheatMultiplier(1001) == kMaxCheatMultiplier);
     CHECK(ClampCheatMultiplier(99) == 99);
     CHECK(NextCheatMultiplier(1) == 2 && NextCheatMultiplier(2) == 5 &&
           NextCheatMultiplier(5) == 10 && NextCheatMultiplier(10) == 25 &&
@@ -2877,9 +2879,11 @@ void CheckFastRunSpeedSettings()
     CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=175"));
     CHECK(speed_settings.cheats.fast_run_speed == 175);
     CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=999"));
-    CHECK(speed_settings.cheats.fast_run_speed == 200);
+    CHECK(speed_settings.cheats.fast_run_speed == 400);
     CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=1"));
-    CHECK(speed_settings.cheats.fast_run_speed == 100);
+    CHECK(speed_settings.cheats.fast_run_speed == 15);
+    CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=50"));
+    CHECK(speed_settings.cheats.fast_run_speed == 50);
     Settings modern{};
     ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
     CHECK(modern.cheats.fast_run && modern.cheats.always_run &&
@@ -2893,14 +2897,32 @@ void CheckAreaScalingSettings()
           s.cheats.monster_level_scaling == machine::kAreaScalingDefault);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=300"));
     CHECK(s.cheats.leveling_speed == 300);
-    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=999"));
-    CHECK(s.cheats.leveling_speed == 300);
+    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=99999"));
+    CHECK(s.cheats.leveling_speed == 10000);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=1"));
-    CHECK(s.cheats.leveling_speed == 50);
+    CHECK(s.cheats.leveling_speed == 10);
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_scaling=hard"));
-    CHECK(s.cheats.monster_level_scaling == machine::kAreaScalingHard);
+    CHECK(s.cheats.monster_level_scaling == machine::kAreaScalingHard &&
+          s.cheats.monster_level_offset == 4 && s.cheats.monster_level_target == 0);
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_scaling=under"));
-    CHECK(s.cheats.monster_level_scaling == machine::kAreaScalingUnder);
+    CHECK(s.cheats.monster_level_scaling == machine::kAreaScalingUnder &&
+          s.cheats.monster_level_offset == -2 && s.cheats.monster_level_target == 0);
+    CHECK(ApplySettingAssignment(s, "cheats.monster_level_offset=-500"));
+    CHECK(s.cheats.monster_level_scaling == machine::kAreaScalingCustom &&
+          s.cheats.monster_level_offset == -500);
+    CHECK(ApplySettingAssignment(s, "cheats.monster_level_target=5000"));
+    CHECK(s.cheats.monster_level_scaling == machine::kAreaScalingCustom &&
+          s.cheats.monster_level_target == 5000);
+    CHECK(ApplySettingAssignment(s, "cheats.magic_int_scaling=-1000"));
+    CHECK(s.cheats.magic_int_scaling == -1000);
+    CHECK(ApplySettingAssignment(s, "cheats.battle_regen_percent=1000"));
+    CHECK(s.cheats.battle_regen_percent == 1000);
+    CHECK(ApplySettingAssignment(s, "cheats.field_step_regen_percent=-1000"));
+    CHECK(s.cheats.field_step_regen == machine::kFieldStepRegenCustom &&
+          s.cheats.field_step_regen_percent == -1000);
+    CHECK(ApplySettingAssignment(s, "cheats.field_step_regen=strong"));
+    CHECK(s.cheats.field_step_regen == machine::kFieldStepRegenStrong &&
+          s.cheats.field_step_regen_percent == 200);
     CHECK(!ApplySettingAssignment(s, "cheats.monster_level_scaling=bogus"));
     CHECK(!ApplySettingAssignment(s, "cheats.exp_multiplier=2"));
     CHECK(!ApplySettingAssignment(s, "cheats.area_exp_scaling=75"));
@@ -2936,7 +2958,7 @@ void CheckCheatFeatureHooks()
     s.message_speed = kInstantMessageSpeed;
     s.cheats = CheatSettings{.no_random_encounters = true,
                              .fast_run = true,
-                             .leveling_speed = 999,
+                             .leveling_speed = 99999,
                              .zenny_multiplier = 3,
                              .drop_rate_multiplier = 0,
                              .item_multiplier = 4};
@@ -2952,7 +2974,7 @@ void CheckCheatFeatureHooks()
         FeatureVBlankContext{.frame = 2, .vsync = 2U, .presented = true, .before_step = true});
     CHECK(spy.no_enc && spy.fast_run && spy.restore == 1 && spy.zenny_req == 1 &&
           spy.story_on == 1);
-    CHECK(spy.leveling == 300 && spy.zenny == 3 && spy.drop == kMinCheatMultiplier &&
+    CHECK(spy.leveling == 10000 && spy.zenny == 3 && spy.drop == kMinCheatMultiplier &&
           spy.item == 4);
     reg.OnVBlankAll(
         FeatureVBlankContext{.frame = 3, .vsync = 3U, .presented = true, .before_step = true});
@@ -2962,8 +2984,73 @@ void CheckCheatFeatureHooks()
     reg.DisableAll();
 }
 
+void CheckScalingMathPrimitives()
+{
+    namespace sc = machine::scaling;
+    CHECK(sc::SoftCap(500, 200) == 350);
+    CHECK(sc::SoftCap(150, 200) == 150);
+    CHECK(sc::CombatScalePercent(350, 400, 100, false) == 188);
+    CHECK(sc::CombatScalePercent(350, 400, 100, true) == 207);
+    CHECK(sc::CombatScalePercent(350, 400, -1000, false) == 1);
+    CHECK(sc::ScalePercentRoundPositive(200, 0, 32767) == 1);
+    CHECK(sc::ScalePercentRoundPositive(200, 100000, 32767) == 32767);
+    CHECK(sc::MultiplyCapped(INT64_MAX / 2, 10, sc::kSafeRewardCeiling) == sc::kSafeRewardCeiling);
+    CHECK(sc::ScalePowerLaw(100, 9999, 1, 5.0, 1, sc::kEnemyExpCap) == sc::kEnemyExpCap);
+    CHECK(sc::ScalePowerLaw(100, 1, 9999, 5.0, 1, sc::kEnemyExpCap) == 1);
+
+    std::uint64_t acc = 0U;
+    CHECK(sc::StepFixedPointPool(acc, 55000U, sc::kFixedPointScale, 10U, 100U, true, 1U) == 5U);
+    CHECK(sc::StepFixedPointPool(acc, 55000U, sc::kFixedPointScale, 15U, 100U, true, 1U) == 6U);
+    acc = 0U;
+    CHECK(sc::StepFixedPointPool(acc, 999999U, sc::kFixedPointScale, 5U, 100U, false, 1U) == 4U);
+    CHECK(sc::StepFixedPointPool(acc, 999999U, sc::kFixedPointScale, 5U, 100U, false, 0U) == 5U);
+
+    CHECK(sc::AreaPresetOffset(sc::kAreaScalingHard) == 4);
+    CHECK(sc::FieldRegenModeForPercent(200) == sc::kFieldStepRegenStrong);
+    CHECK(sc::FieldRegenModeForPercent(-100) == sc::kFieldStepRegenCustom);
+    CHECK(sc::EffectiveFieldRegenPercent(sc::kFieldStepRegenOff, 50) == 0);
+    CHECK(sc::EffectiveFieldRegenPercent(sc::kFieldStepRegenCustom, -250) == -250);
+    CHECK(NextLevelingSpeed(150) == 175 && NextLevelingSpeed(1000) == 50);
+}
+
+void CheckHarmonicSpeedCadence()
+{
+    namespace sc = machine::scaling;
+    constexpr std::array<int, 6> kRates = {0, 1, 2, 4, 8, 16};
+    for (const int base_idx : {3, 4})
+    {
+        const double base_frames =
+            16.0 / static_cast<double>(kRates[static_cast<std::size_t>(base_idx)]);
+        const double min_pct = 100.0 * static_cast<double>(kRates[1]) /
+                               static_cast<double>(kRates[static_cast<std::size_t>(base_idx)]);
+        const double max_pct = 100.0 * static_cast<double>(kRates[5]) /
+                               static_cast<double>(kRates[static_cast<std::size_t>(base_idx)]);
+        for (int speed_pct = sc::kFastRunSpeedMinPercent; speed_pct <= sc::kFastRunSpeedMaxPercent;
+             speed_pct += 5)
+        {
+            int accum = 0;
+            double total_frames = 0.0;
+            constexpr int kSteps = 20000;
+            for (int step = 0; step < kSteps; ++step)
+            {
+                const int idx = sc::SelectHarmonicSpeedIndex(base_idx, speed_pct, accum);
+                CHECK(idx >= 1 && idx <= 5);
+                total_frames += 16.0 / static_cast<double>(kRates[static_cast<std::size_t>(idx)]);
+            }
+            const double actual_pct =
+                100.0 * (static_cast<double>(kSteps) * base_frames) / total_frames;
+            const double expected_pct =
+                std::clamp(static_cast<double>(speed_pct), min_pct, max_pct);
+            const double rel_err = std::abs(actual_pct - expected_pct) / expected_pct;
+            CHECK(rel_err < 0.0005);
+        }
+    }
+}
+
 void CheckCheatsAndFastStory()
 {
+    CheckScalingMathPrimitives();
+    CheckHarmonicSpeedCadence();
     CheckFastRunSpeedSettings();
     CheckAreaScalingSettings();
     CheckCheatFeatureHooks();

@@ -1,4 +1,5 @@
 #include "api/runtime/gameplay.h"
+#include "api/runtime/scaling_math.h"
 #include "base/math.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
@@ -77,28 +78,75 @@ int NormalizeFastForwardSpeedValue(std::int64_t value)
     return static_cast<int>(kMaxFastForwardSpeed);
 }
 
-int NormalizeCheatMult(std::int64_t raw)
+template <int Min, int Max> int ClampInt64Setting(std::int64_t raw) noexcept
 {
-    return static_cast<int>(
-        core::Clamp<std::int64_t>(raw, kMinCheatMultiplier, kMaxCheatMultiplier));
+    return static_cast<int>(core::Clamp<std::int64_t>(raw, Min, Max));
 }
 
-int NormalizeLevelingSpeedValue(std::int64_t raw)
+constexpr int kCombatScalingMin = machine::scaling::kCombatScalingMinPercent;
+constexpr int kCombatScalingMax = machine::scaling::kCombatScalingMaxPercent;
+constexpr int kCombatScalingStep = machine::scaling::kCombatScalingStepPercent;
+
+void SetMonsterLevelScaling(Settings& s, int v)
 {
-    return static_cast<int>(
-        core::Clamp<std::int64_t>(raw, kLevelingSpeedMinPercent, kLevelingSpeedMaxPercent));
+    s.cheats.monster_level_scaling =
+        core::Clamp(v, machine::kAreaScalingOff, machine::kAreaScalingCustom);
+    bool is_preset = false;
+    const int offset =
+        machine::scaling::AreaPresetOffset(s.cheats.monster_level_scaling, is_preset);
+    if (is_preset)
+    {
+        s.cheats.monster_level_offset = offset;
+        s.cheats.monster_level_target = 0;
+    }
 }
 
-constexpr int kEncounterRateMin = 0;
-constexpr int kEncounterRateMax = 300;
-constexpr int kEncounterRateStep = 10;
-constexpr int kCombatScalingMin = 0;
-constexpr int kCombatScalingMax = 200;
-constexpr int kCombatScalingStep = 5;
-
-int NormalizeEncounterRateValue(std::int64_t value)
+void SetMonsterLevelOffset(Settings& s, int v)
 {
-    return static_cast<int>(core::Clamp<std::int64_t>(value, kEncounterRateMin, kEncounterRateMax));
+    const int clamped =
+        core::Clamp(v, machine::kAreaScalingOffsetMin, machine::kAreaScalingOffsetMax);
+    s.cheats.monster_level_offset = clamped;
+    if (s.cheats.monster_level_scaling != machine::kAreaScalingOff)
+    {
+        bool is_preset = false;
+        const int preset_offset =
+            machine::scaling::AreaPresetOffset(s.cheats.monster_level_scaling, is_preset);
+        if (!is_preset || s.cheats.monster_level_target > 0 || clamped != preset_offset)
+        {
+            s.cheats.monster_level_scaling = machine::kAreaScalingCustom;
+        }
+    }
+}
+
+void SetMonsterLevelTarget(Settings& s, int v)
+{
+    const int clamped =
+        core::Clamp(v, machine::kAreaScalingTargetMin, machine::kAreaScalingTargetMax);
+    s.cheats.monster_level_target = clamped;
+    if (clamped > 0 && s.cheats.monster_level_scaling != machine::kAreaScalingOff)
+    {
+        s.cheats.monster_level_scaling = machine::kAreaScalingCustom;
+    }
+}
+
+void SetFieldStepRegen(Settings& s, int v)
+{
+    const int clamped = core::Clamp(v, machine::kFieldStepRegenOff, machine::kFieldStepRegenCustom);
+    s.cheats.field_step_regen = clamped;
+    bool matched = false;
+    const int preset_percent = machine::scaling::FieldRegenPresetPercent(clamped, matched);
+    if (matched)
+    {
+        s.cheats.field_step_regen_percent = preset_percent;
+    }
+}
+
+void SetFieldStepRegenPercent(Settings& s, int v)
+{
+    const int clamped =
+        core::Clamp(v, machine::kFieldStepRegenPercentMin, machine::kFieldStepRegenPercentMax);
+    s.cheats.field_step_regen_percent = clamped;
+    s.cheats.field_step_regen = machine::scaling::FieldRegenModeForPercent(clamped);
 }
 
 constexpr std::array<ChoiceOption, 4> kLearnRateChoices = {{
@@ -135,19 +183,21 @@ constexpr std::array<ChoiceOption, 4> kRecoveryChoices = {{
     {"revive", "Revive 1 HP", 2},
     {"full", "Full Heal", 3},
 }};
-constexpr std::array<ChoiceOption, 6> kAreaScalingChoices = {{
+constexpr std::array<ChoiceOption, 7> kAreaScalingChoices = {{
     {"off", "Off", machine::kAreaScalingOff},
     {"under", "Under (-2)", machine::kAreaScalingUnder},
     {"close", "Close (-1)", machine::kAreaScalingClose},
     {"equal", "Equal (0)", machine::kAreaScalingEqual},
     {"over", "Over (+2)", machine::kAreaScalingOver},
     {"hard", "Hard (+4)", machine::kAreaScalingHard},
+    {"custom", "Custom", machine::kAreaScalingCustom},
 }};
-constexpr std::array<ChoiceOption, 4> kStepRegenChoices = {{
-    {"off", "Off", 0},
-    {"light", "Light", 1},
-    {"medium", "Medium", 2},
-    {"strong", "Strong", 3},
+constexpr std::array<ChoiceOption, 5> kStepRegenChoices = {{
+    {"off", "Off", machine::kFieldStepRegenOff},
+    {"light", "Light", machine::kFieldStepRegenLight},
+    {"medium", "Medium", machine::kFieldStepRegenMedium},
+    {"strong", "Strong", machine::kFieldStepRegenStrong},
+    {"custom", "Custom", machine::kFieldStepRegenCustom},
 }};
 constexpr std::array<ChoiceOption, 4> kFishingTensionChoices = {{
     {"retail", "Retail", 0},
@@ -241,7 +291,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Fast Run Speed",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Running speed while Fast Run is enabled (100%-200%, default 150%)",
+        .help = "Field walking and running speed (15%-400%, default 150%; exact harmonic cadence)",
         .default_int = machine::kFastRunSpeedDefaultPercent,
         .int_min = machine::kFastRunSpeedMinPercent,
         .int_max = machine::kFastRunSpeedMaxPercent,
@@ -250,11 +300,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .get_int = &GetCheatInt<&CheatSettings::fast_run_speed>,
         .set_int = &SetCheatValue<&CheatSettings::fast_run_speed>,
         .normalize_int =
-            [](std::int64_t value)
-        {
-            return static_cast<int>(core::Clamp<std::int64_t>(
-                value, machine::kFastRunSpeedMinPercent, machine::kFastRunSpeedMaxPercent));
-        },
+            &ClampInt64Setting<machine::kFastRunSpeedMinPercent, machine::kFastRunSpeedMaxPercent>,
     },
     {
         .id = "qol.fast_forward_mode",
@@ -334,7 +380,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Leveling Speed",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Global EXP multiplier for all rewards (50%-300%, default 150%; 100% is retail)",
+        .help = "Global EXP multiplier for all rewards (10%-10000%, default 150%; 100% is retail)",
         .default_int = kLevelingSpeedDefaultPercent,
         .int_min = kLevelingSpeedMinPercent,
         .int_max = kLevelingSpeedMaxPercent,
@@ -342,7 +388,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::leveling_speed>,
         .set_int = &SetCheatValue<&CheatSettings::leveling_speed>,
-        .normalize_int = &NormalizeLevelingSpeedValue,
+        .normalize_int = &ClampInt64Setting<kLevelingSpeedMinPercent, kLevelingSpeedMaxPercent>,
     },
     {
         .id = "cheats.zenny_multiplier",
@@ -362,7 +408,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .unit = "x",
         .get_int = &GetCheatInt<&CheatSettings::zenny_multiplier>,
         .set_int = &SetCheatInt<&CheatSettings::zenny_multiplier>,
-        .normalize_int = &NormalizeCheatMult,
+        .normalize_int = &ClampInt64Setting<kMinCheatMultiplier, kMaxCheatMultiplier>,
     },
     {
         .id = "cheats.drop_rate_multiplier",
@@ -382,7 +428,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .unit = "x",
         .get_int = &GetCheatInt<&CheatSettings::drop_rate_multiplier>,
         .set_int = &SetCheatInt<&CheatSettings::drop_rate_multiplier>,
-        .normalize_int = &NormalizeCheatMult,
+        .normalize_int = &ClampInt64Setting<kMinCheatMultiplier, kMaxCheatMultiplier>,
     },
     {
         .id = "cheats.item_multiplier",
@@ -402,7 +448,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .unit = "x",
         .get_int = &GetCheatInt<&CheatSettings::item_multiplier>,
         .set_int = &SetCheatInt<&CheatSettings::item_multiplier>,
-        .normalize_int = &NormalizeCheatMult,
+        .normalize_int = &ClampInt64Setting<kMinCheatMultiplier, kMaxCheatMultiplier>,
     },
     {
         .id = "cheats.fish_multiplier",
@@ -414,7 +460,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Fish Multiplier",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Multiplier applied to caught fish quantities (1x-10x)",
+        .help = "Multiplier applied to caught fish quantities (1x-1000x, capped by 99 stack)",
         .default_int = 1,
         .int_min = kMinCheatMultiplier,
         .int_max = kMaxFishMultiplier,
@@ -479,15 +525,16 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .config_as_int = true,
-        .help = "Random battle frequency in percent of retail (0%-300%, default 100%; 0% off)",
+        .help = "Random battle frequency in percent of retail (0%-1000%, default 100%; 0% off)",
         .default_int = 100,
-        .int_min = kEncounterRateMin,
-        .int_max = kEncounterRateMax,
-        .int_step = kEncounterRateStep,
+        .int_min = machine::scaling::kEncounterRateMinPercent,
+        .int_max = machine::scaling::kEncounterRateMaxPercent,
+        .int_step = machine::scaling::kEncounterRateStepPercent,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::encounter_rate>,
         .set_int = &SetCheatValue<&CheatSettings::encounter_rate>,
-        .normalize_int = &NormalizeEncounterRateValue,
+        .normalize_int = &ClampInt64Setting<machine::scaling::kEncounterRateMinPercent,
+                                            machine::scaling::kEncounterRateMaxPercent>,
     },
     {
         .id = "cheats.uncapped_damage",
@@ -499,7 +546,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Uncapped Damage (32767)",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Raise the 9999 battle damage limit to 32767 (via HOOK_CAP)",
+        .help = "Raise damage (9999 -> 32767), battle stat (999 -> 32767), and enemy level "
+                "(999 -> 9999) limits via HOOK_CAP",
         .default_bool = false,
         .get_bool = &GetCheatBool<&CheatSettings::uncapped_damage>,
         .set_bool = &SetCheatBool<&CheatSettings::uncapped_damage>,
@@ -514,10 +562,32 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Magic INT Scaling Boost",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Scale player offensive magic damage more strongly with high Intelligence",
+        .help = "Scale offensive magic and dragon damage for party and enemies with soft-capped "
+                "Intelligence (preset toggle; use Magic INT Scaling for -1000% to +1000%)",
         .default_bool = false,
         .get_bool = &GetCheatBool<&CheatSettings::magic_int_boost>,
         .set_bool = &SetCheatBool<&CheatSettings::magic_int_boost>,
+    },
+    {
+        .id = "cheats.magic_int_scaling",
+        .type = SettingType::IntRange,
+        .section = "cheats",
+        .key = "magic_int_scaling",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Magic INT Scaling",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Scale offensive magic and dragon damage for party and enemies with soft-capped "
+                "Intelligence (-1000% to +1000%, 0% follows toggle; uncapped curve, party +10% "
+                "edge)",
+        .default_int = 0,
+        .int_min = kCombatScalingMin,
+        .int_max = kCombatScalingMax,
+        .int_step = kCombatScalingStep,
+        .unit = "%",
+        .get_int = &GetCheatInt<&CheatSettings::magic_int_scaling>,
+        .set_int = &SetCheatValue<&CheatSettings::magic_int_scaling>,
     },
     {
         .id = "qol.desert_compass",
@@ -544,11 +614,11 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Bench EXP",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Share of battle EXP that benched party members earn",
+        .help = "Share of battle EXP that benched party members earn (0%-1000%)",
         .default_int = 0,
-        .int_min = 0,
-        .int_max = 100,
-        .int_step = 25,
+        .int_min = machine::scaling::kBenchExpMinPercent,
+        .int_max = machine::scaling::kBenchExpMaxPercent,
+        .int_step = machine::scaling::kBenchExpStepPercent,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::bench_exp_percent>,
         .set_int = &SetCheatValue<&CheatSettings::bench_exp_percent>,
@@ -677,12 +747,14 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Combat Regeneration",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "End-of-round HP/AP regeneration in combat (0%-200%, 0% off; HP scales with "
-                "DEF, AP with INT, stops at full HP/AP, and Peco heals more)",
+        .help =
+            "End-of-round HP/AP regen or drain for party and enemies (-1000% to +1000%, 0% off; "
+            "HP 2% + soft-capped DEF, AP 1.5% + soft-capped INT, non-lethal drain, party +10% "
+            "edge, Peco extra +10%)",
         .default_int = 0,
-        .int_min = 0,
-        .int_max = 200,
-        .int_step = 5,
+        .int_min = kCombatScalingMin,
+        .int_max = kCombatScalingMax,
+        .int_step = kCombatScalingStep,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::battle_regen_percent>,
         .set_int = &SetCheatValue<&CheatSettings::battle_regen_percent>,
@@ -697,8 +769,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Healing INT Scaling",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Modestly boost party HP healing with Intelligence (0%-200%, 0% off; capped at "
-                "+150%)",
+        .help = "Scale HP healing (and Heal vs undead) for party and enemies with soft-capped "
+                "Intelligence (-1000% to +1000%, 0% off; uncapped curve, party +10% edge)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
@@ -717,8 +789,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Skill PWR/AGI Scaling",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Modestly boost non-magic party attacks with Power and Agility (0%-200%, 0% off; "
-                "capped at +120%)",
+        .help = "Scale physical attacks, skills and breath for party and enemies with soft-capped "
+                "Power+Agility/2 (-1000% to +1000%, 0% off; uncapped curve, party +10% edge)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
@@ -737,8 +809,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Crit & Reprisal AGI Scaling",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Add a modest Agility bonus to party critical and reprisal chance (0%-200%, 0% "
-                "off; capped at +45)",
+        .help = "Adjust critical and reprisal chance with soft-capped Agility for party and "
+                "enemies (-1000% to +1000%, 0% off; clamped 0-100%, party +10% edge)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
@@ -757,8 +829,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Turn Speed AGI Scaling",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Modestly boost party turn-order priority with Agility (0%-200%, 0% off; capped "
-                "at +60%)",
+        .help = "Scale turn-order priority for party and enemies with soft-capped Agility "
+                "(-1000% to +1000%, 0% off; s16 max 32767, party +10% edge)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
@@ -777,12 +849,50 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Monster Level Scaling (Area)",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Scale lower-level area enemies to a party-level band (off; under -2, close -1, "
-                "equal, over +2, hard +4); stats and EXP follow effective level",
+        .help = "Scale area enemies up or down to a party-level band or custom offset/target "
+                "(off, under -2, close -1, equal, over +2, hard +4, custom); +10% EXP/Zenny",
         .default_int = machine::kAreaScalingDefault,
         .choices = kAreaScalingChoices,
         .get_int = &GetCheatInt<&CheatSettings::monster_level_scaling>,
-        .set_int = &SetCheatValue<&CheatSettings::monster_level_scaling>,
+        .set_int = &SetMonsterLevelScaling,
+    },
+    {
+        .id = "cheats.monster_level_offset",
+        .type = SettingType::IntRange,
+        .section = "cheats",
+        .key = "monster_level_offset",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Monster Level Offset",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Relative enemy level offset from party average (-999 to +999; editing switches "
+                "preset to custom when scaling is active)",
+        .default_int = machine::kAreaScalingOffsetDefault,
+        .int_min = machine::kAreaScalingOffsetMin,
+        .int_max = machine::kAreaScalingOffsetMax,
+        .int_step = 1,
+        .get_int = &GetCheatInt<&CheatSettings::monster_level_offset>,
+        .set_int = &SetMonsterLevelOffset,
+    },
+    {
+        .id = "cheats.monster_level_target",
+        .type = SettingType::IntRange,
+        .section = "cheats",
+        .key = "monster_level_target",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Monster Target Level",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Fixed enemy target level (0 = use offset, 1-9999 = force exact level; switches "
+                "preset to custom when scaling is active)",
+        .default_int = 0,
+        .int_min = machine::kAreaScalingTargetMin,
+        .int_max = machine::kAreaScalingTargetMax,
+        .int_step = 1,
+        .get_int = &GetCheatInt<&CheatSettings::monster_level_target>,
+        .set_int = &SetMonsterLevelTarget,
     },
     {
         .id = "cheats.field_step_regen",
@@ -794,11 +904,32 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Field Step Regen",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Recover HP and AP while walking on the field (light, medium, strong)",
+        .help = "HP and AP regen/drain preset while walking (off, light 50%, medium 100%, strong "
+                "200%, custom)",
         .default_int = 0,
         .choices = kStepRegenChoices,
         .get_int = &GetCheatInt<&CheatSettings::field_step_regen>,
-        .set_int = &SetCheatValue<&CheatSettings::field_step_regen>,
+        .set_int = &SetFieldStepRegen,
+    },
+    {
+        .id = "cheats.field_step_regen_percent",
+        .type = SettingType::IntRange,
+        .section = "cheats",
+        .key = "field_step_regen_percent",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Field Step Regen Rate",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Exact HP and AP regen/drain rate while walking (-1000% drain to +1000% regen; "
+                "non-lethal HP floor 1, AP floor 0)",
+        .default_int = 0,
+        .int_min = machine::kFieldStepRegenPercentMin,
+        .int_max = machine::kFieldStepRegenPercentMax,
+        .int_step = 5,
+        .unit = "%",
+        .get_int = &GetCheatInt<&CheatSettings::field_step_regen_percent>,
+        .set_int = &SetFieldStepRegenPercent,
     },
     {
         .id = "cheats.ap_cost_percent",
@@ -811,7 +942,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help =
-            "Ability AP cost in percent of retail (0%-200%, default 100%; 0% free, 200% double)",
+            "Ability AP cost in percent of retail (0%-1000%, default 100%; 0% free, 255 AP cap)",
         .default_int = kApCostPercentDefault,
         .int_min = kApCostPercentMin,
         .int_max = kApCostPercentMax,
@@ -830,8 +961,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Dragon AP Cost",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Dragon transformation AP cost in percent of retail (0%-200%, default 100%; 0% "
-                "free, 200% double)",
+        .help = "Dragon transformation AP cost in percent of retail (0%-1000%, default 100%; 0% "
+                "free, 255 AP cap)",
         .default_int = kApCostPercentDefault,
         .int_min = kApCostPercentMin,
         .int_max = kApCostPercentMax,
@@ -850,11 +981,11 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Shop Buy Price",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Shop buying price multiplier (25%-300%, default 100%; cheaper or pricier)",
+        .help = "Shop buying price multiplier (1%-1000%, default 100%; cheaper or pricier)",
         .default_int = 100,
-        .int_min = 25,
-        .int_max = 300,
-        .int_step = 5,
+        .int_min = machine::scaling::kShopPricePercentMin,
+        .int_max = machine::scaling::kShopPricePercentMax,
+        .int_step = machine::scaling::kShopPricePercentStep,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::shop_buy_percent>,
         .set_int = &SetCheatValue<&CheatSettings::shop_buy_percent>,
@@ -869,11 +1000,11 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Shop Sell Price",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Shop selling price multiplier (25%-300%, default 100%; lower or higher)",
+        .help = "Shop selling price multiplier (1%-1000%, default 100%; lower or higher)",
         .default_int = 100,
-        .int_min = 25,
-        .int_max = 300,
-        .int_step = 5,
+        .int_min = machine::scaling::kShopPricePercentMin,
+        .int_max = machine::scaling::kShopPricePercentMax,
+        .int_step = machine::scaling::kShopPricePercentStep,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::shop_sell_percent>,
         .set_int = &SetCheatValue<&CheatSettings::shop_sell_percent>,
@@ -888,10 +1019,10 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Fairy Village Speed",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Fairy Village progression ticks per battle (1x is retail, up to 5x)",
+        .help = "Fairy Village progression ticks per battle (1x is retail, up to 100x)",
         .default_int = 1,
-        .int_min = 1,
-        .int_max = 5,
+        .int_min = machine::scaling::kFairySpeedMin,
+        .int_max = machine::scaling::kFairySpeedMax,
         .int_step = 1,
         .unit = "x",
         .get_int = &GetCheatInt<&CheatSettings::fairy_speed>,

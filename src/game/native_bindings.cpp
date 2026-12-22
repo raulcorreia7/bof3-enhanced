@@ -4,6 +4,7 @@
 #include "base/endian.h"
 #include "base/hash.h"
 #include "runtime/gameplay.h"
+#include "runtime/scaling_math.h"
 
 #include <algorithm>
 #include <array>
@@ -1518,6 +1519,8 @@ extern "C"
     enum : std::uint8_t
     {
         kFieldLeaderFreeMode = 1,
+        kFieldSpeedMin = 1,
+        kFieldSpeedWalk = 3,
         kFieldSpeedFastRun = 5,
         kFastRunMemberSlots = 3,
     };
@@ -1564,86 +1567,71 @@ extern "C"
         return 0;
     }
 
-    bool UseFastRunStep(int slot) noexcept
+    int SelectWalkSpeedIndex(int slot, int base_idx) noexcept
     {
-        if (s_fast_run_speed <= machine::kFastRunSpeedMinPercent)
-        {
-            return false;
-        }
-        if (s_fast_run_speed >= machine::kFastRunSpeedMaxPercent)
-        {
-            return true;
-        }
         int& accum = s_fast_run_accum[static_cast<std::size_t>(
             std::clamp(slot, 0, kFastRunMemberSlots - 1))];
-        accum += s_fast_run_speed - machine::kFastRunSpeedMinPercent;
-        if (accum >= machine::kFastRunSpeedMinPercent)
-        {
-            accum -= machine::kFastRunSpeedMinPercent;
-            return true;
-        }
-        return false;
+        return machine::scaling::SelectHarmonicSpeedIndex(base_idx, s_fast_run_speed, accum,
+                                                          static_cast<int>(kFieldSpeedMin),
+                                                          static_cast<int>(kFieldSpeedFastRun));
     }
 
-    static int CanBoostRunSpeed(int include_followers)
+    static bool IsFreeFieldActor(const Actor* self, int include_followers) noexcept
     {
-        const Actor* self;
-        if (!s_fast_run)
-        {
-            return 0;
-        }
-        self = (const Actor*)g_Self;
-        if (self == nullptr || g_Game.current == nullptr)
-        {
-            return 0;
-        }
-        if ((g_Game.flags & GAME_FLAG_SCRIPT_ACTIVE) != 0 ||
-            (g_Game.walk_flags & AREA_WALK_ENTRY_PENDING) != 0)
-        {
-            return 0;
-        }
-        if (g_Game.current->u.field.counter.unsigned_value != FIELD_SPEED_RUN)
-        {
-            return 0;
-        }
         if (self == (const Actor*)&g_Game.members[0])
         {
             return self->header.mode == kFieldLeaderFreeMode;
         }
-        if (include_followers &&
-            (self == (const Actor*)&g_Game.members[1] || self == (const Actor*)&g_Game.members[2]))
+        return include_followers != 0 &&
+               (self == (const Actor*)&g_Game.members[1] ||
+                self == (const Actor*)&g_Game.members[2]) &&
+               self->header.mode == kFieldLeaderFreeMode &&
+               g_Game.members[0].header.mode == kFieldLeaderFreeMode;
+    }
+
+    static int CanBoostRunSpeed(int include_followers)
+    {
+        if (!s_fast_run || s_fast_run_speed == machine::scaling::kPercent)
         {
-            return self->header.mode == kFieldLeaderFreeMode &&
-                   g_Game.members[0].header.mode == kFieldLeaderFreeMode;
+            return 0;
         }
-        return 0;
+        const auto* self = (const Actor*)g_Self;
+        if (self == nullptr || g_Game.current == nullptr ||
+            (g_Game.flags & GAME_FLAG_SCRIPT_ACTIVE) != 0 ||
+            (g_Game.walk_flags & AREA_WALK_ENTRY_PENDING) != 0)
+        {
+            return 0;
+        }
+        const unsigned speed = g_Game.current->u.field.counter.unsigned_value;
+        if (speed != kFieldSpeedWalk && speed != FIELD_SPEED_RUN)
+        {
+            return 0;
+        }
+        return IsFreeFieldActor(self, include_followers) ? 1 : 0;
+    }
+
+    static void RunWithScaledWalkSpeed(int include_followers, void (*retail_fn)())
+    {
+        if (CanBoostRunSpeed(include_followers))
+        {
+            const int slot = FastRunMemberSlot((const Actor*)g_Self);
+            const u8 saved_speed = g_Game.current->u.field.counter.unsigned_value;
+            g_Game.current->u.field.counter.unsigned_value =
+                static_cast<u8>(SelectWalkSpeedIndex(slot, static_cast<int>(saved_speed)));
+            retail_fn();
+            g_Game.current->u.field.counter.unsigned_value = saved_speed;
+            return;
+        }
+        retail_fn();
     }
 
     void Area_RunWalk(void)
     {
-        if (CanBoostRunSpeed(0))
-        {
-            const int slot = FastRunMemberSlot((const Actor*)g_Self);
-            g_Game.current->u.field.counter.unsigned_value =
-                UseFastRunStep(slot) ? kFieldSpeedFastRun : FIELD_SPEED_RUN;
-            RetailAreaRunWalk();
-            g_Game.current->u.field.counter.unsigned_value = FIELD_SPEED_RUN;
-            return;
-        }
-        RetailAreaRunWalk();
+        RunWithScaledWalkSpeed(0, &RetailAreaRunWalk);
     }
 
     void Area_SetWalkVelocity(void)
     {
-        if (CanBoostRunSpeed(1))
-        {
-            const int slot = FastRunMemberSlot((const Actor*)g_Self);
-            g_Game.current->u.field.counter.unsigned_value =
-                UseFastRunStep(slot) ? kFieldSpeedFastRun : FIELD_SPEED_RUN;
-            RetailAreaSetWalkVelocity();
-            g_Game.current->u.field.counter.unsigned_value = FIELD_SPEED_RUN;
-            return;
-        }
-        RetailAreaSetWalkVelocity();
+        RunWithScaledWalkSpeed(1, &RetailAreaSetWalkVelocity);
     }
 } // extern "C"

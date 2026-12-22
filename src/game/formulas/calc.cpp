@@ -28,13 +28,33 @@ const CalcOps* ActiveOps(const CalcOps* ops)
     return CalcOpsValid(active) ? active : nullptr;
 }
 
+int64_t ComputeRegenAmount(const CalcRegenRule& rule, int32_t max_value, uint64_t ticks,
+                           bool draining)
+{
+    const int64_t rate_mag =
+        draining ? -(int64_t)rule.rate_basis_points : (int64_t)rule.rate_basis_points;
+    int64_t per_tick = (int64_t)max_value * rate_mag / CALC_BASIS_POINTS;
+    if (rule.min_flat > 0 && per_tick < (int64_t)rule.min_flat)
+    {
+        per_tick = rule.min_flat;
+    }
+    return per_tick > 0 ? per_tick * (int64_t)ticks : 0;
+}
+
 void AdvanceRegenRule(uint32_t* step_counter, const CalcRegenRule* rule, int32_t steps,
-                      int32_t current, int32_t max_value, int32_t* out_ticks, int32_t* out_delta)
+                      int32_t current, int32_t max_value, bool non_lethal, int32_t* out_ticks,
+                      int32_t* out_delta)
 {
     *out_ticks = 0;
     *out_delta = 0;
     if (rule == nullptr || rule->enabled == 0 || rule->interval_steps <= 0 || steps <= 0 ||
-        max_value <= 0 || current >= max_value)
+        max_value <= 0 || rule->rate_basis_points == 0)
+    {
+        return;
+    }
+    const bool draining = rule->rate_basis_points < 0;
+    const int32_t floor_value = non_lethal ? 1 : 0;
+    if ((!draining && current >= max_value) || (draining && current <= floor_value))
     {
         return;
     }
@@ -46,20 +66,16 @@ void AdvanceRegenRule(uint32_t* step_counter, const CalcRegenRule* rule, int32_t
     {
         return;
     }
-    int64_t per_tick = (int64_t)max_value * (int64_t)rule->rate_basis_points / CALC_BASIS_POINTS;
-    if (rule->min_flat > 0 && per_tick < (int64_t)rule->min_flat)
-    {
-        per_tick = rule->min_flat;
-    }
-    if (per_tick <= 0)
+    const int64_t total = ComputeRegenAmount(*rule, max_value, ticks, draining);
+    if (total <= 0)
     {
         return;
     }
-    int64_t total = per_tick * (int64_t)ticks;
-    const int64_t room = (int64_t)max_value - current;
-    total = std::min(total, room);
+    const int64_t room =
+        draining ? ((int64_t)current - floor_value) : ((int64_t)max_value - current);
+    const int32_t magnitude = ClampI64ToI32(std::min(total, room), 0, INT_MAX);
     *out_ticks = ClampI64ToI32((int64_t)ticks, 0, INT_MAX);
-    *out_delta = ClampI64ToI32(total, 0, INT_MAX);
+    *out_delta = draining ? -magnitude : magnitude;
 }
 
 int32_t ChanceWithPity(int32_t base_chance, int32_t ceiling, int32_t misses, int32_t step,
@@ -282,10 +298,10 @@ void DefaultFieldRegen(void* context, const CalcRules* rules, CalcRegenState* st
     if (input->current_hp > 0)
     {
         AdvanceRegenRule(&state->hp_steps, &rules->regen.hp, input->steps, input->current_hp,
-                         input->max_hp, &out->hp_ticks, &out->hp_delta);
+                         input->max_hp, true, &out->hp_ticks, &out->hp_delta);
     }
     AdvanceRegenRule(&state->ap_steps, &rules->regen.ap, input->steps, input->current_ap,
-                     input->max_ap, &out->ap_ticks, &out->ap_delta);
+                     input->max_ap, false, &out->ap_ticks, &out->ap_delta);
 }
 
 int32_t DefaultPityChance(const CalcRules* rules, const CalcChanceInput* input)

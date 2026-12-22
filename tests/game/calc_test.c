@@ -28,9 +28,10 @@ enum
     kExtendedMaxLevel = 150,
     kExtendedExpCeiling = 25000000,
     kExtendedStatCap = 2999,
-    kUnboundedStatCap = 4999,
-    kUnboundedHpCap = 9999,
-    kUnboundedApCap = 9999,
+    kUnboundedStatCap = 32767,
+    kUnboundedHpCap = 65534,
+    kUnboundedApCap = 65534,
+    kUnboundedExpCeiling = 2000000000U,
     kTailWindowRows = 19,
     kProbeMidLevel = 50,
 };
@@ -198,21 +199,46 @@ static bool CheckScaling(void)
     memset(&sources, 0, sizeof(sources));
     sources.value[CALC_SOURCE_INTELLIGENCE] = 500;
     CHECK(CalcScaleEffectiveSource(500, balanced_attack) == 375);
-    CHECK(CalcScalePercent(balanced_attack, &sources) == 475);
+    CHECK(CalcScalePercent(balanced_attack, &sources) == 522);
     sources.value[CALC_SOURCE_INTELLIGENCE] = 10000;
     CHECK(CalcScaleEffectiveSource(10000, balanced_attack) == 5125);
-    CHECK(CalcScalePercent(balanced_attack, &sources) == 1000);
+    CHECK(CalcScalePercent(balanced_attack, &sources) == 5747);
+    sources.value[CALC_SOURCE_POWER] = 100;
+    sources.value[CALC_SOURCE_AGILITY] = 100;
+    sources.value[CALC_SOURCE_INTELLIGENCE] = 100;
+    sources.value[CALC_SOURCE_LEVEL] = 100;
+    sources.value[CALC_SOURCE_MAX_HP] = 100;
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_PHYSICAL_ATTACK], &sources) == 143);
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_HYBRID_PHYSICAL], &sources) == 143);
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_STATUS], &sources) == 130);
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_DRAIN_HP], &sources) == 135);
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_DRAIN_AP], &sources) == 125);
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_PERCENT_HP], &sources) == 115);
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_INSTANT_DEATH], &sources) == 125);
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_BREATH], &sources) == 120);
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_REVIVE], &sources) == 130);
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_CRIT_CHANCE], &sources) == 125);
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_REPRISAL], &sources) == 125);
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_SPEED], &sources) == 135);
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_WALK_SPEED], &sources) == 100);
+    CHECK(balanced.scaling[CALC_VALUE_WALK_SPEED].min_percent == 15 &&
+          balanced.scaling[CALC_VALUE_WALK_SPEED].max_percent == 400);
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_CLEANSE], &sources) == 100);
+    CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_UTILITY], &sources) == 100);
 
     CalcRules extended;
     CalcRulesLoadPreset(&extended, CALC_PRESET_EXTENDED);
     memset(&sources, 0, sizeof(sources));
     sources.value[CALC_SOURCE_INTELLIGENCE] = 100;
     sources.value[CALC_SOURCE_LEVEL] = 100;
-    CHECK(CalcScalePercent(&extended.scaling[CALC_VALUE_MAGIC_ATTACK], &sources) == 200);
-    CHECK(CalcScalePercent(&extended.scaling[CALC_VALUE_STATUS], &sources) == 130);
-    CHECK(CalcScalePercent(&extended.scaling[CALC_VALUE_DRAIN_HP], &sources) == 150);
-    CHECK(CalcScalePercent(&extended.scaling[CALC_VALUE_BREATH], &sources) == 105);
-    CHECK(CalcScalePercent(&extended.scaling[CALC_VALUE_HYBRID_PHYSICAL], &sources) == 105);
+    sources.value[CALC_SOURCE_POWER] = 100;
+    sources.value[CALC_SOURCE_AGILITY] = 100;
+    CHECK(CalcScalePercent(&extended.scaling[CALC_VALUE_MAGIC_ATTACK], &sources) == 220);
+    CHECK(CalcScalePercent(&extended.scaling[CALC_VALUE_PHYSICAL_ATTACK], &sources) == 147);
+    CHECK(CalcScalePercent(&extended.scaling[CALC_VALUE_STATUS], &sources) == 140);
+    CHECK(CalcScalePercent(&extended.scaling[CALC_VALUE_DRAIN_HP], &sources) == 160);
+    CHECK(CalcScalePercent(&extended.scaling[CALC_VALUE_BREATH], &sources) == 115);
+    CHECK(CalcScalePercent(&extended.scaling[CALC_VALUE_HYBRID_PHYSICAL], &sources) == 115);
     CHECK(CalcScalePercent(&extended.scaling[CALC_VALUE_CLEANSE], &sources) == 100);
 
     CalcRules unbounded;
@@ -221,15 +247,17 @@ static bool CheckScaling(void)
     sources.value[CALC_SOURCE_INTELLIGENCE] = 100;
     sources.value[CALC_SOURCE_LEVEL] = UINT8_MAX;
     sources.value[CALC_SOURCE_AGILITY] = 100;
-    CHECK(CalcScalePercent(&unbounded.scaling[CALC_VALUE_MAGIC_ATTACK], &sources) == 225);
-    CHECK(CalcScalePercent(&unbounded.scaling[CALC_VALUE_HYBRID_PHYSICAL], &sources) == 122);
+    sources.value[CALC_SOURCE_POWER] = 100;
+    CHECK(CalcScalePercent(&unbounded.scaling[CALC_VALUE_MAGIC_ATTACK], &sources) == 245);
+    CHECK(CalcScalePercent(&unbounded.scaling[CALC_VALUE_PHYSICAL_ATTACK], &sources) == 155);
+    CHECK(CalcScalePercent(&unbounded.scaling[CALC_VALUE_HYBRID_PHYSICAL], &sources) == 132);
     sources.value[CALC_SOURCE_INTELLIGENCE] = 1000;
     sources.value[CALC_SOURCE_LEVEL] = 200;
-    CHECK(CalcScalePercent(&unbounded.scaling[CALC_VALUE_STATUS], &sources) == 400);
+    CHECK(CalcScalePercent(&unbounded.scaling[CALC_VALUE_STATUS], &sources) == 619);
     sources.value[CALC_SOURCE_INTELLIGENCE] = 2000;
     sources.value[CALC_SOURCE_LEVEL] = 0;
     CHECK(CalcScaleEffectiveSource(2000, &unbounded.scaling[CALC_VALUE_MAGIC_ATTACK]) == 1499);
-    CHECK(CalcScalePercent(&unbounded.scaling[CALC_VALUE_MAGIC_ATTACK], &sources) == 1599);
+    CHECK(CalcScalePercent(&unbounded.scaling[CALC_VALUE_MAGIC_ATTACK], &sources) == 1758);
 
     CalcScaleRule disabled = *attack;
     disabled.enabled = 0;
@@ -292,6 +320,28 @@ static bool CheckFieldRegen(void)
     CalcAdvanceFieldRegen(ops, &unbounded, &state, &input, &delta);
     CHECK(delta.hp_delta == 100 && delta.ap_delta == 20);
     CalcAdvanceFieldRegen(ops, &balanced, 0, &input, &delta);
+    CHECK(delta.hp_delta == 0 && delta.ap_delta == 0);
+
+    // Negative regen rate drains non-lethally (HP stops at 1, AP stops at 0).
+    CalcRules drain = balanced;
+    drain.regen.hp.rate_basis_points = -drain.regen.hp.rate_basis_points;
+    drain.regen.ap.rate_basis_points = -drain.regen.ap.rate_basis_points;
+    CHECK(CalcRulesValidate(&drain) == 1);
+    memset(&state, 0, sizeof(state));
+    input.steps = 10;
+    input.current_hp = 3;
+    input.max_hp = 500;
+    input.current_ap = 2;
+    input.max_ap = 300;
+    CalcAdvanceFieldRegen(ops, &drain, &state, &input, &delta);
+    CHECK(delta.hp_delta == -2 && delta.ap_delta == 0);
+    input.steps = 10;
+    CalcAdvanceFieldRegen(ops, &drain, &state, &input, &delta);
+    CHECK(delta.hp_delta == -2 && delta.ap_delta == -1);
+    input.current_hp = 1;
+    input.current_ap = 0;
+    input.steps = 20;
+    CalcAdvanceFieldRegen(ops, &drain, &state, &input, &delta);
     CHECK(delta.hp_delta == 0 && delta.ap_delta == 0);
     return true;
 }
@@ -542,6 +592,7 @@ static bool CheckLevelProgress(void)
     CalcRules unbounded;
     CalcRulesLoadPreset(&unbounded, CALC_PRESET_UNBOUNDED);
     CHECK(unbounded.levels.max_level == UINT8_MAX);
+    CHECK(unbounded.levels.exp_ceiling == kUnboundedExpCeiling);
     CHECK(unbounded.levels.stat_hard_cap == kUnboundedStatCap);
     CHECK(unbounded.levels.hp_cap == kUnboundedHpCap && unbounded.levels.ap_cap == kUnboundedApCap);
     const int unbounded_soft = unbounded.levels.stat_soft_cap;

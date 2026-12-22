@@ -249,8 +249,7 @@ void CycleLevelingSpeed(OverlayState& ov)
         return;
     }
     int& speed = ov.cfg.settings->cheats.leveling_speed;
-    speed = speed >= kLevelingSpeedMaxPercent ? kLevelingSpeedMinPercent
-                                              : speed + kLevelingSpeedStepPercent;
+    speed = NextLevelingSpeed(speed);
     if (ov.cfg.cheats != nullptr)
     {
         ov.cfg.cheats->SetSettings(ov.cfg.settings->cheats);

@@ -2,6 +2,7 @@
 #include "calc_detail.h"
 #include "calc_rules.h"
 #include "game_canonical.h"
+#include "runtime/scaling_math.h"
 
 #include <algorithm>
 #include <array>
@@ -220,18 +221,9 @@ int32_t CapStat(const CalcLevelRules* levels, CalcValue stat, int32_t raw_value)
     {
         hard_cap = levels->ap_cap;
     }
-    if (raw_value <= levels->stat_soft_cap)
-    {
-        return raw_value > hard_cap ? hard_cap : raw_value;
-    }
     const int32_t full = GameCanonicalPercentFull();
-    if (levels->stat_soft_cap <= 0 || levels->post_cap_efficiency_pct >= full)
-    {
-        return raw_value > hard_cap ? hard_cap : raw_value;
-    }
-    const int64_t value =
-        (int64_t)levels->stat_soft_cap +
-        (((int64_t)raw_value - levels->stat_soft_cap) * levels->post_cap_efficiency_pct / full);
+    const int64_t value = machine::scaling::SoftCap(raw_value, levels->stat_soft_cap,
+                                                    levels->post_cap_efficiency_pct, full);
     if (value > hard_cap)
     {
         return hard_cap;

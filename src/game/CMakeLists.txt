@@ -417,6 +417,7 @@ set_target_properties(
         CXX_EXTENSIONS OFF
         UNITY_BUILD OFF
 )
+target_include_directories(bof3_game_cheats PRIVATE "${PROJECT_SOURCE_DIR}/src/api")
 target_link_libraries(bof3_game_cheats PRIVATE bof3_psyq_compat)
 target_compile_options(bof3_game_cheats PRIVATE ${_port_game_c_args})
 

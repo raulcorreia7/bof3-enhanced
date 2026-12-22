@@ -63,6 +63,7 @@ extern "C"
     uint32_t PartyEditorReadZenny(void);
     void PartyEditorWriteZenny(uint32_t amount);
     uint32_t PartyEditorNextLevelExp(int index);
+    int AbilityScalingCategory(int ability_id);
     int AbilityIsOffensiveMagic(int ability_id);
 
     /* Active formula rules used by SetLevel/Write/NextLevelExp. Passing NULL resets to Retail.
