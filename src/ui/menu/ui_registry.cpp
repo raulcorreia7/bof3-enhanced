@@ -608,6 +608,7 @@ BuiltPage PageRegistry::BuildPage(std::string_view page_id, MenuContext& context
     built.grid = builder.Grid();
     built.layout = builder.Layout();
     built.apply_changes_on_action = spec->apply_changes_on_action;
+    built.custom_draw = builder.CustomDraw();
     return built;
 }
 

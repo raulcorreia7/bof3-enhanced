@@ -158,6 +158,7 @@ struct Model
     std::string sub_breadcrumb;
     std::vector<Row> sub_rows;
     GridModel grid;
+    std::function<void(const Canvas&, const Rect&, const theme::UITheme&)> custom_draw{};
     std::function<void()> open_search;
     bool apply_changes_on_action = true;
 
