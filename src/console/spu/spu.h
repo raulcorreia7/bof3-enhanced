@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <utility>
 
 namespace psx
@@ -24,6 +25,12 @@ enum class AdsrPhase : std::uint8_t
     Sustain = 2,
     Release = 3,
     Off = 4,
+};
+
+enum class ReverbQuality : std::uint8_t
+{
+    Hardware = 0,
+    StudioHd = 1,
 };
 
 struct VolumeSweep
@@ -73,7 +80,12 @@ struct SpuReverbState
 class Spu
 {
 public:
-    Spu() = default;
+    Spu();
+    ~Spu();
+    Spu(const Spu&) = delete;
+    Spu& operator=(const Spu&) = delete;
+    Spu(Spu&&) = delete;
+    Spu& operator=(Spu&&) = delete;
 
     void Init();
     void Reset(bool hot);
@@ -93,8 +105,16 @@ public:
     void SetSfxVolume(float volume) noexcept;
     void SetMusicVoiceMask(std::uint32_t mask) noexcept;
     void MarkNextKeyOnMusic(std::size_t voice) noexcept;
+    void SetReverbQuality(ReverbQuality quality) noexcept;
 
-    [[nodiscard]] std::uint8_t* Ram() { return m_ram.data(); }
+    [[nodiscard]] ReverbQuality GetReverbQuality() const noexcept { return m_reverb_quality; }
+
+    [[nodiscard]] std::uint8_t* Ram()
+    {
+        m_reverb_zero_base = static_cast<std::uint32_t>(kSpuRamSize);
+        m_reverb_ram_scanned = false;
+        return m_ram.data();
+    }
 
     [[nodiscard]] const std::uint8_t* Ram() const { return m_ram.data(); }
 
@@ -121,7 +141,9 @@ private:
     void AdvanceNoiseSilent(int block);
     [[nodiscard]] std::int16_t StepNoise();
     [[nodiscard]] std::uint32_t ReverbBase() const;
+    void InvalidateReverbZero(std::uint32_t offset, std::uint32_t size) noexcept;
     struct ReverbBlockParams;
+    struct StudioHdReverbState;
     [[nodiscard]] ReverbBlockParams BuildReverbBlockParams() const noexcept;
     template <bool WriteEnabled>
     [[nodiscard]] std::int16_t ReverbNetworkImpl(int ch, std::int32_t input,
@@ -132,6 +154,28 @@ private:
     [[nodiscard]] std::int32_t ReverbUpsample(int ch, bool on_output_frame) const;
     [[nodiscard]] std::pair<std::int32_t, std::int32_t>
     ReverbTick(std::int32_t in_left, std::int32_t in_right, const ReverbBlockParams& rp);
+    void AdvanceReverbCursor(std::uint32_t base, std::uint32_t pairs) noexcept;
+    void ResetReverbCaches(std::uint32_t zero_base, std::uint16_t quiet_in, bool out_zero,
+                           bool ram_scanned) noexcept;
+    void AdvanceDormantReverb(int block, const ReverbBlockParams& rp) noexcept;
+    [[nodiscard]] bool TrySkipDormantReverb(std::int32_t* out_l, std::int32_t* out_r, int block,
+                                            const ReverbBlockParams& rp, bool in_zero) noexcept;
+    template <bool WriteEnabled, bool ZeroInput>
+    std::int32_t ReverbProcessChunk(std::size_t pairs, const std::int16_t* in_l,
+                                    const std::int16_t* in_r, std::int32_t* out_l,
+                                    std::int32_t* out_r, const ReverbBlockParams& rp) noexcept;
+    template <bool WriteEnabled, bool ZeroInput>
+    int ReverbProcessPairs(const std::int16_t* in_l, const std::int16_t* in_r, std::int32_t* out_l,
+                           std::int32_t* out_r, int pos, int block,
+                           const ReverbBlockParams& rp) noexcept;
+    void ReverbProcessHardware(const std::int16_t* in_l, const std::int16_t* in_r,
+                               std::int32_t* out_l, std::int32_t* out_r, int block,
+                               const ReverbBlockParams& rp);
+    void ReverbProcessStudioHd(const std::int16_t* in_l, const std::int16_t* in_r,
+                               std::int32_t* out_l, std::int32_t* out_r, int block,
+                               const ReverbBlockParams& rp) noexcept;
+    void ReverbProcessBlock(const std::int16_t* in_l, const std::int16_t* in_r, std::int32_t* out_l,
+                            std::int32_t* out_r, int block, const ReverbBlockParams& rp);
     void RenderBlock(std::int16_t* out, int block, SpuCdPullFn cd_pull);
     struct VoiceBlockCtx;
     struct VoiceBlockParams;
@@ -163,6 +207,17 @@ private:
                      const ReverbBlockParams& rp, std::int32_t dl, std::int32_t dr, std::int32_t rl,
                      std::int32_t rr, std::int16_t cd_l, std::int16_t cd_r, std::int16_t cap_v1,
                      std::int16_t cap_v3);
+    static void MixBlockPrepareReverbInputs(int block, const MixBlockParams& params,
+                                            const std::int32_t* dry_l, const std::int32_t* dry_r,
+                                            const std::int32_t* rev_l, const std::int32_t* rev_r,
+                                            const std::int16_t* cd_pcm, std::int32_t* mix_dl,
+                                            std::int32_t* mix_dr, std::int16_t* rev_in_l,
+                                            std::int16_t* rev_in_r) noexcept;
+    void MixBlockWithReverb(std::int16_t* out, int block, const MixBlockParams& params,
+                            const ReverbBlockParams& rp, const std::int32_t* dry_l,
+                            const std::int32_t* dry_r, const std::int32_t* rev_l,
+                            const std::int32_t* rev_r, const std::int16_t* cd_pcm,
+                            const std::int16_t* cap_v1, const std::int16_t* cap_v3);
     void MixBlockOutput(std::int16_t* out, int block, const std::int32_t* dry_l,
                         const std::int32_t* dry_r, const std::int32_t* rev_l,
                         const std::int32_t* rev_r, const std::int16_t* cd_pcm,
@@ -187,6 +242,13 @@ private:
     std::int32_t m_sfx_gain_q8 = 256;
     std::uint32_t m_music_voice_mask = 0U;
     std::uint32_t m_next_keyon_music_mask = 0U;
+    std::uint32_t m_reverb_zero_base = static_cast<std::uint32_t>(kSpuRamSize);
+    std::uint16_t m_reverb_quiet_in = 0U;
+    std::uint8_t m_reverb_quiet_blocks = 0U;
+    bool m_reverb_out_zero = false;
+    bool m_reverb_ram_scanned = false;
+    ReverbQuality m_reverb_quality = ReverbQuality::Hardware;
+    std::unique_ptr<StudioHdReverbState> m_studio_hd;
     bool m_initialized = false;
 };
 
