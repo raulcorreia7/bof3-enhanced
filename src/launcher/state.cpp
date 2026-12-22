@@ -2,7 +2,9 @@
 
 #include "base/fs.h"
 
+#include <array>
 #include <charconv>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <span>
@@ -17,6 +19,49 @@ namespace
 
 constexpr std::int64_t kMillisecondsPerSecond = 1000;
 constexpr std::int64_t kCountdownRoundingMs = kMillisecondsPerSecond - 1;
+
+constexpr std::size_t PhaseIndex(Phase phase) noexcept
+{
+    return static_cast<std::size_t>(phase);
+}
+
+constexpr std::size_t kPhaseCount = PhaseIndex(Phase::Failed) + 1U;
+static_assert(kPhaseCount <= 16U, "PhaseMask uses std::uint16_t");
+
+constexpr std::uint16_t PhaseBit(Phase phase) noexcept
+{
+    return static_cast<std::uint16_t>(1U << PhaseIndex(phase));
+}
+
+template <typename... Phases>
+constexpr std::uint16_t PhaseMask(Phases... phases) noexcept
+{
+    return static_cast<std::uint16_t>((PhaseBit(phases) | ...));
+}
+
+constexpr std::array<std::uint16_t, kPhaseCount> MakeTransitionTable() noexcept
+{
+    std::array<std::uint16_t, kPhaseCount> table{};
+    table[PhaseIndex(Phase::Checking)] =
+        PhaseMask(Phase::UpdateAvailable, Phase::UpToDate, Phase::Failed, Phase::Launching);
+    table[PhaseIndex(Phase::UpdateAvailable)] = PhaseMask(Phase::Downloading, Phase::Launching);
+    table[PhaseIndex(Phase::UpToDate)] = PhaseMask(Phase::Launching);
+    table[PhaseIndex(Phase::Downloading)] =
+        PhaseMask(Phase::Verifying, Phase::Failed, Phase::Launching);
+    table[PhaseIndex(Phase::Verifying)] =
+        PhaseMask(Phase::Extracting, Phase::Failed, Phase::Launching);
+    table[PhaseIndex(Phase::Extracting)] =
+        PhaseMask(Phase::Preparing, Phase::Failed, Phase::Launching);
+    table[PhaseIndex(Phase::Preparing)] =
+        PhaseMask(Phase::Applying, Phase::Failed, Phase::Launching);
+    table[PhaseIndex(Phase::Applying)] = PhaseMask(Phase::Launching, Phase::Failed);
+    table[PhaseIndex(Phase::Launching)] = 0U;
+    table[PhaseIndex(Phase::Failed)] =
+        PhaseMask(Phase::Checking, Phase::Downloading, Phase::Launching);
+    return table;
+}
+
+constexpr auto kTransitionTable = MakeTransitionTable();
 
 } // namespace
 
@@ -54,31 +99,13 @@ bool CanTransition(Phase from, Phase to) noexcept
     {
         return true;
     }
-    switch (from)
+    const std::size_t from_idx = PhaseIndex(from);
+    const std::size_t to_idx = PhaseIndex(to);
+    if (from_idx >= kPhaseCount || to_idx >= kPhaseCount)
     {
-    case Phase::Checking:
-        return to == Phase::UpdateAvailable || to == Phase::UpToDate || to == Phase::Failed ||
-               to == Phase::Launching;
-    case Phase::UpdateAvailable:
-        return to == Phase::Downloading || to == Phase::Launching;
-    case Phase::Downloading:
-        return to == Phase::Verifying || to == Phase::Failed || to == Phase::Launching;
-    case Phase::Verifying:
-        return to == Phase::Extracting || to == Phase::Failed || to == Phase::Launching;
-    case Phase::Extracting:
-        return to == Phase::Preparing || to == Phase::Failed || to == Phase::Launching;
-    case Phase::Preparing:
-        return to == Phase::Applying || to == Phase::Failed || to == Phase::Launching;
-    case Phase::Applying:
-        return to == Phase::Launching || to == Phase::Failed;
-    case Phase::Failed:
-        return to == Phase::Checking || to == Phase::Downloading || to == Phase::Launching;
-    case Phase::UpToDate:
-        return to == Phase::Launching;
-    case Phase::Launching:
         return false;
     }
-    return false;
+    return (kTransitionTable[from_idx] & PhaseBit(to)) != 0U;
 }
 
 bool EnterPhase(Phase& current, Phase next) noexcept

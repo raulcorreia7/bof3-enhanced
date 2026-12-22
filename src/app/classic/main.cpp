@@ -82,6 +82,39 @@ void ConfigureCards(const Config& cfg, const std::filesystem::path& cfg_dir)
     }
 }
 
+bool IsQuickTitleEnabled()
+{
+    const char* retail_timing = core::GetEnv("BOF3_RETAIL_TITLE_TIMING");
+    return retail_timing == nullptr || std::string_view(retail_timing) != "1";
+}
+
+bool IsLoadingTitle(const machine::Game& game)
+{
+    return game.loading_title != nullptr && game.loading_title();
+}
+
+bool RunTickVBlanks(const machine::Game& game, machine::Machine& machine,
+                    classic_host::AudioOut& audio, const classic_host::DefaultPadHost& input,
+                    unsigned vblanks, unsigned speed, bool loading_title)
+{
+    bool running = true;
+    for (unsigned i = 0U; i < vblanks && running; ++i)
+    {
+        const machine::VBlankStep step = machine.RunVBlank({.port1 = input.PollPort1()});
+        running = step.running;
+        if (running)
+        {
+            audio.PushVBlank(machine.Audio(), speed);
+            TraceVBlankAudio(audio, step, speed);
+        }
+        if (loading_title && !IsLoadingTitle(game))
+        {
+            break;
+        }
+    }
+    return running;
+}
+
 void RunPaced(const machine::LoadedGameModule& module, machine::Machine& machine,
               classic_host::IHostVideo& video, classic_host::AudioOut& audio,
               const classic_host::DefaultPadHost& input)
@@ -90,17 +123,14 @@ void RunPaced(const machine::LoadedGameModule& module, machine::Machine& machine
     (void)audio.Open();
 
     const machine::Game& game = module.GameDescriptor();
-    const char* retail_timing = core::GetEnv("BOF3_RETAIL_TITLE_TIMING");
-    const bool quick_title = retail_timing == nullptr || std::string_view(retail_timing) != "1";
-    const auto is_loading_title = [&game]()
-    { return game.loading_title != nullptr && game.loading_title(); };
+    const bool quick_title = IsQuickTitleEnabled();
 
     classic_host::PacedLoop loop(game.is_pal);
     while (!classic_host::QuitRequested())
     {
         classic_host::PollHostEvents();
         classic_host::ApplyPendingHostFullscreen();
-        const bool loading_title = quick_title && is_loading_title();
+        const bool loading_title = quick_title && IsLoadingTitle(game);
         const unsigned speed = loading_title ? kTitleLoadSpeed : 1U;
         const classic_host::PacedPlan plan = loop.BeginTick(speed);
         if (plan.slept || plan.vblanks == 0U)
@@ -109,21 +139,8 @@ void RunPaced(const machine::LoadedGameModule& module, machine::Machine& machine
         }
         CORE_TRACE_EVENT("tick_begin", "speed={} vblanks={} loading={}", speed, plan.vblanks,
                          loading_title ? 1 : 0);
-        bool running = true;
-        for (unsigned i = 0U; i < plan.vblanks && running; ++i)
-        {
-            const machine::VBlankStep step = machine.RunVBlank({.port1 = input.PollPort1()});
-            running = step.running;
-            if (running)
-            {
-                audio.PushVBlank(machine.Audio(), speed);
-                TraceVBlankAudio(audio, step, speed);
-            }
-            if (loading_title && !(quick_title && is_loading_title()))
-            {
-                break;
-            }
-        }
+        const bool running =
+            RunTickVBlanks(game, machine, audio, input, plan.vblanks, speed, loading_title);
         (void)loop.EndTick(video, plan, false, true);
         if (!running)
         {

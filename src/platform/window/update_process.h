@@ -11,8 +11,8 @@ namespace frontend
 inline constexpr std::chrono::hours kStaleUpdateTempAge{24};
 
 /// Writable candidate roots for update downloads, extracted payloads and the self-update helper.
-/// Prefers SDL's per-user writable data folder, then platform temp folders, data_dir and the
-/// executable folder.
+/// Prefers the OS per-user writable data path (avoiding SDL env-cache allocations), then platform
+/// temp folders, data_dir and the executable folder.
 [[nodiscard]] std::vector<std::filesystem::path>
 UpdateTempRootCandidates(const std::filesystem::path& data_dir);
 

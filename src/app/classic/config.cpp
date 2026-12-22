@@ -83,6 +83,76 @@ void ApplyConfigEntry(std::string_view key, std::string_view val, Config& out)
     }
 }
 
+void SetRendererOption(std::string_view raw, Options& opt)
+{
+    const std::string v = core::LowerAscii(raw);
+    if (IsValidRenderer(v))
+    {
+        opt.renderer = v;
+    }
+    else
+    {
+        opt.invalid = true;
+    }
+}
+
+bool TryApplyFlag(std::string_view arg, Options& opt)
+{
+    if (arg == "-h" || arg == "--help")
+    {
+        opt.help = true;
+    }
+    else if (arg == "--version")
+    {
+        opt.version = true;
+    }
+    else if (arg == "--build-info")
+    {
+        opt.build_info = true;
+    }
+    else if (arg == "--fullscreen")
+    {
+        opt.fullscreen = true;
+    }
+    else if (arg == "--software")
+    {
+        opt.renderer = "software";
+    }
+    else if (arg == "--vulkan")
+    {
+        opt.renderer = "vulkan";
+    }
+    else
+    {
+        return false;
+    }
+    return true;
+}
+
+bool TryApplyRendererArg(std::string_view arg, std::span<char*> args, std::size_t& index,
+                         Options& opt)
+{
+    constexpr std::string_view kRendererPrefix = "--renderer=";
+    if (arg.starts_with(kRendererPrefix))
+    {
+        SetRendererOption(arg.substr(kRendererPrefix.size()), opt);
+        return true;
+    }
+    if (arg != "--renderer")
+    {
+        return false;
+    }
+    if (index + 1U >= args.size())
+    {
+        opt.invalid = true;
+    }
+    else
+    {
+        SetRendererOption(args[++index], opt);
+    }
+    return true;
+}
+
 } // namespace
 
 bool IsValidRenderer(std::string_view value) noexcept
@@ -115,62 +185,11 @@ Options ParseOptions(int argc, char** argv)
     for (std::size_t i = 1U; i < args.size(); ++i)
     {
         const std::string_view arg(args[i]);
-        if (arg == "-h" || arg == "--help")
+        if (TryApplyFlag(arg, opt) || TryApplyRendererArg(arg, args, i, opt))
         {
-            opt.help = true;
+            continue;
         }
-        else if (arg == "--version")
-        {
-            opt.version = true;
-        }
-        else if (arg == "--build-info")
-        {
-            opt.build_info = true;
-        }
-        else if (arg == "--fullscreen")
-        {
-            opt.fullscreen = true;
-        }
-        else if (arg == "--software")
-        {
-            opt.renderer = "software";
-        }
-        else if (arg == "--vulkan")
-        {
-            opt.renderer = "vulkan";
-        }
-        else if (arg.starts_with("--renderer="))
-        {
-            const std::string v = core::LowerAscii(arg.substr(std::string_view("--renderer=").size()));
-            if (IsValidRenderer(v))
-            {
-                opt.renderer = v;
-            }
-            else
-            {
-                opt.invalid = true;
-            }
-        }
-        else if (arg == "--renderer")
-        {
-            if (i + 1U >= args.size())
-            {
-                opt.invalid = true;
-            }
-            else
-            {
-                const std::string v = core::LowerAscii(args[++i]);
-                if (IsValidRenderer(v))
-                {
-                    opt.renderer = v;
-                }
-                else
-                {
-                    opt.invalid = true;
-                }
-            }
-        }
-        else if (!arg.empty() && !arg.starts_with('-') && opt.disc.empty())
+        if (!arg.empty() && !arg.starts_with('-') && opt.disc.empty())
         {
             opt.disc = arg;
         }
