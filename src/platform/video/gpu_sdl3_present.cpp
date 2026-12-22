@@ -42,7 +42,11 @@ bool DisplaySupportsWidescreen(const GpuContext& gpu) noexcept
 
 PresentRect FitRectToWindow(float aspect, int win_w, int win_h) noexcept
 {
-    if (aspect <= 0.0F || win_w <= 0 || win_h <= 0)
+    if (win_w <= 0 || win_h <= 0)
+    {
+        return {0, 0, 0, 0};
+    }
+    if (!std::isfinite(aspect) || aspect <= 0.0F)
     {
         return {0, 0, win_w, win_h};
     }
@@ -51,12 +55,12 @@ PresentRect FitRectToWindow(float aspect, int win_w, int win_h) noexcept
     if (win_aspect > aspect)
     {
         r.h = win_h;
-        r.w = core::RoundAwayFromZero(static_cast<float>(win_h) * aspect);
+        r.w = core::Clamp(core::RoundAwayFromZero(static_cast<float>(win_h) * aspect), 1, win_w);
     }
     else
     {
         r.w = win_w;
-        r.h = core::RoundAwayFromZero(static_cast<float>(win_w) / aspect);
+        r.h = core::Clamp(core::RoundAwayFromZero(static_cast<float>(win_w) / aspect), 1, win_h);
     }
     r.x = (win_w - r.w) / 2;
     r.y = (win_h - r.h) / 2;
@@ -83,10 +87,15 @@ PresentRect IntegerRectInWindow(int win_w, int win_h, int disp_w, int disp_h,
 PresentLayout Crop16x9Layout(int win_w, int win_h, PresentRect full_src,
                              float display_aspect) noexcept
 {
+    if (win_w <= 0 || win_h <= 0)
+    {
+        return {full_src, {0, 0, 0, 0}};
+    }
     constexpr float kAspect16x9 = 16.0F / 9.0F;
     const PresentRect dst = FitRectToWindow(kAspect16x9, win_w, win_h);
     PresentRect src = full_src;
-    if (display_aspect > 0.0F && display_aspect < kAspect16x9 && full_src.h > 0)
+    if (std::isfinite(display_aspect) && display_aspect > 0.0F && display_aspect < kAspect16x9 &&
+        full_src.h > 0)
     {
         const float keep = display_aspect / kAspect16x9;
         const int crop_h = core::Clamp(
@@ -94,7 +103,7 @@ PresentLayout Crop16x9Layout(int win_w, int win_h, PresentRect full_src,
         src.y = full_src.y + ((full_src.h - crop_h) / 2);
         src.h = crop_h;
     }
-    else if (display_aspect > kAspect16x9 && full_src.w > 0)
+    else if (std::isfinite(display_aspect) && display_aspect > kAspect16x9 && full_src.w > 0)
     {
         const float keep = kAspect16x9 / display_aspect;
         const int crop_w = core::Clamp(
@@ -371,6 +380,10 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
                             SDL_GPUTextureFormat target_fmt, Uint32 sc_w, Uint32 sc_h,
                             SDL_GPUTexture* rgb24)
 {
+    if (sc_w == 0U || sc_h == 0U)
+    {
+        return;
+    }
     const PresentSourceSpec src = ResolvePresentSource(rgb24);
     const PresentRect safe = DrawableSafeArea(static_cast<int>(sc_w), static_cast<int>(sc_h));
     const bool auto_fill = ActiveGpu().present.widescreen_auto && WidePresentActive() &&
@@ -752,6 +765,10 @@ bool ResolveCompositeTargetParams(int& cap_w, int& cap_h, SDL_GPUTextureFormat& 
 PresentLayout ComputePresentLayout(AspectMode mode, int win_w, int win_h, PresentRect full_src,
                                    int disp_w, int disp_h, float display_aspect) noexcept
 {
+    if (win_w <= 0 || win_h <= 0)
+    {
+        return {full_src, {0, 0, 0, 0}};
+    }
     if (mode == AspectMode::Stretch)
     {
         return {full_src, {0, 0, win_w, win_h}};
@@ -771,21 +788,24 @@ PresentLayout ComputePresentLayout(AspectMode mode, int win_w, int win_h, Presen
 PresentRect MapSafeAreaToDrawable(PresentRect safe, int window_w, int window_h, int drawable_w,
                                   int drawable_h) noexcept
 {
-    const PresentRect full{0, 0, drawable_w, drawable_h};
+    const PresentRect full{0, 0, std::max(0, drawable_w), std::max(0, drawable_h)};
     if (window_w <= 0 || window_h <= 0 || drawable_w <= 0 || drawable_h <= 0 || safe.w <= 0 ||
         safe.h <= 0)
     {
         return full;
     }
-    const auto scale_edge = [](int pos, int window, int drawable, bool round_up)
+    const auto scale_edge = [](std::int64_t pos, int window, int drawable, bool round_up)
     {
-        const auto numerator = static_cast<std::int64_t>(core::Clamp(pos, 0, window)) * drawable;
+        const std::int64_t clamped = std::clamp<std::int64_t>(pos, 0, window);
+        const std::int64_t numerator = clamped * drawable;
         return static_cast<int>((numerator + (round_up ? window - 1 : 0)) / window);
     };
+    const std::int64_t safe_right = static_cast<std::int64_t>(safe.x) + safe.w;
+    const std::int64_t safe_bottom = static_cast<std::int64_t>(safe.y) + safe.h;
     const int left = scale_edge(safe.x, window_w, drawable_w, true);
     const int top = scale_edge(safe.y, window_h, drawable_h, true);
-    const int right = scale_edge(safe.x + safe.w, window_w, drawable_w, false);
-    const int bottom = scale_edge(safe.y + safe.h, window_h, drawable_h, false);
+    const int right = scale_edge(safe_right, window_w, drawable_w, false);
+    const int bottom = scale_edge(safe_bottom, window_h, drawable_h, false);
     if (right <= left || bottom <= top)
     {
         return full;

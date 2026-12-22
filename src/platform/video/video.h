@@ -95,6 +95,14 @@ inline constexpr int kVsyncOff = 1;
 inline constexpr int kVsyncOn = 2;
 inline constexpr int kVsyncLimitless = 3;
 
+enum class VsyncMode : int
+{
+    Auto = kVsyncAuto,
+    Off = kVsyncOff,
+    On = kVsyncOn,
+    Limitless = kVsyncLimitless,
+};
+
 enum class AspectMode : int
 {
     FourThree = 0,
@@ -233,10 +241,10 @@ struct VideoConfigSnapshot
 {
     std::uint32_t internal_res = 1;
     AspectMode aspect_mode = AspectMode::FourThree;
-    int output_filter = 0;
-    int post_filter = 0;
-    int post_aa_mode = 0;
-    int display_effect = 0;
+    OutputFilter output_filter = OutputFilter::SharpBilinear;
+    PostFilter post_filter = PostFilter::None;
+    PostAaMode post_aa_mode = PostAaMode::None;
+    DisplayEffect display_effect = DisplayEffect::None;
     int radiance_cascades = 0;
     int soft_shadows = 0;
     int light_intensity = 65;
@@ -254,16 +262,16 @@ struct VideoConfigSnapshot
     int color_grade = 0;
     bool mist = false;
     bool scene_detail = false;
-    int tex_3d_filter = 0;
-    int texture_policy = 0;
-    int dither_mode = 0;
+    TextureFilter tex_3d_filter = TextureFilter::Nearest;
+    TexturePolicy texture_policy = TexturePolicy::All;
+    DitherMode dither_mode = DitherMode::Auto;
     bool color_24bit = false;
     bool chroma_smooth = false;
-    int aa_mode = 0;
-    int tex_scale_algo = 0;
+    AntiAliasMode aa_mode = AntiAliasMode::Off;
+    TextureScaleAlgo tex_scale_algo = TextureScaleAlgo::Mmpx;
     bool present_linear = false;
     bool flash_reduction = false;
-    int vsync_mode = kVsyncAuto;
+    VsyncMode vsync_mode = VsyncMode::Auto;
 };
 
 [[nodiscard]] VideoConfigSnapshot GetVideoConfigSnapshot() noexcept;

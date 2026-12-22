@@ -2141,29 +2141,60 @@ void SetDebugShowVram(bool show)
     }
 }
 
+namespace
+{
+OutputFilter SafeOutputFilter(int raw) noexcept
+{
+    return raw >= static_cast<int>(OutputFilter::SharpBilinear) &&
+                   raw <= static_cast<int>(OutputFilter::Fsr1)
+               ? static_cast<OutputFilter>(raw)
+               : OutputFilter::Nearest;
+}
+
+TextureFilter SafeTextureFilter(int raw) noexcept
+{
+    return raw >= static_cast<int>(TextureFilter::Nearest) &&
+                   raw <= static_cast<int>(TextureFilter::PixelArtAA)
+               ? static_cast<TextureFilter>(raw)
+               : TextureFilter::Nearest;
+}
+
+DitherMode SafeDitherMode(int raw) noexcept
+{
+    return raw >= static_cast<int>(DitherMode::Auto) && raw <= static_cast<int>(DitherMode::Deband)
+               ? static_cast<DitherMode>(raw)
+               : DitherMode::Auto;
+}
+
+TextureScaleAlgo SafeTextureScaleAlgo([[maybe_unused]] int raw) noexcept
+{
+    return TextureScaleAlgo::Mmpx;
+}
+} // namespace
+
 VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
 {
     const GpuContext& g = ActiveGpu();
-    int vsync = kVsyncAuto;
+    VsyncMode vsync = VsyncMode::Auto;
     if (g.present.pending_vsync_mode == PSYZ_VSYNC_OFF)
     {
-        vsync = kVsyncOff;
+        vsync = VsyncMode::Off;
     }
     else if (g.present.pending_vsync_mode == PSYZ_VSYNC_ON)
     {
-        vsync = kVsyncOn;
+        vsync = VsyncMode::On;
     }
     else if (g.present.pending_vsync_mode == PSYZ_VSYNC_LIMITLESS)
     {
-        vsync = kVsyncLimitless;
+        vsync = VsyncMode::Limitless;
     }
     return VideoConfigSnapshot{
         .internal_res = g.present.pending_internal_res,
         .aspect_mode = g.present.present_aspect_mode,
-        .output_filter = g.present.present_shader,
-        .post_filter = static_cast<int>(g.present.post_filter),
-        .post_aa_mode = static_cast<int>(g.present.post_aa_mode),
-        .display_effect = static_cast<int>(g.present.display_effect),
+        .output_filter = SafeOutputFilter(g.present.present_shader),
+        .post_filter = g.present.post_filter,
+        .post_aa_mode = g.present.post_aa_mode,
+        .display_effect = g.present.display_effect,
         .radiance_cascades = g.present.radiance_cascades,
         .soft_shadows = g.present.soft_shadows,
         .light_intensity = g.present.light_controls.light_intensity,
@@ -2181,13 +2212,13 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
         .color_grade = g.present.field_effects.color_grade,
         .mist = g.present.field_effects.mist,
         .scene_detail = g.present.field_effects.scene_detail,
-        .tex_3d_filter = g.present.tex_3d_filter,
-        .texture_policy = static_cast<int>(g.present.texture_policy),
-        .dither_mode = g.present.dither_setting,
+        .tex_3d_filter = SafeTextureFilter(g.present.tex_3d_filter),
+        .texture_policy = g.present.texture_policy,
+        .dither_mode = SafeDitherMode(g.present.dither_setting),
         .color_24bit = g.present.color_24bit,
         .chroma_smooth = g.present.chroma_smooth,
-        .aa_mode = static_cast<int>(g.present.aa_mode),
-        .tex_scale_algo = g.present.texture_scale_algo,
+        .aa_mode = g.present.aa_mode,
+        .tex_scale_algo = SafeTextureScaleAlgo(g.present.texture_scale_algo),
         .present_linear = g.present.present_linear,
         .flash_reduction = g.present.flash_reduction,
         .vsync_mode = vsync,
