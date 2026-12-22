@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -14,8 +16,15 @@
 #include <thread>
 #include <vector>
 
+namespace platform::net
+{
+class ITransport;
+} // namespace platform::net
+
 namespace engine
 {
+
+class CatalogProvider;
 
 inline constexpr std::string_view kDefaultModCatalogUrl =
     "https://github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml";
@@ -84,14 +93,17 @@ struct StoreActionResult
 
 [[nodiscard]] bool IsValidStorePackId(std::string_view id) noexcept;
 [[nodiscard]] StoreCatalogResult ParseModCatalog(std::string_view toml_text,
-                                                 bool custom_source = false);
-[[nodiscard]] StoreCatalogResult FetchModCatalog(std::string_view url = kDefaultModCatalogUrl,
-                                                 bool custom_source = false);
+                                                 bool custom_source = false,
+                                                 std::string_view base_uri = {});
+[[nodiscard]] StoreCatalogResult
+FetchModCatalog(std::string_view url = kDefaultModCatalogUrl, bool custom_source = false,
+                const platform::net::ITransport* transport = nullptr);
 [[nodiscard]] StoreActionResult InstallModFromBytes(const StorePackEntry& entry,
                                                     std::span<const std::byte> data,
                                                     const std::filesystem::path& mods_dir);
-[[nodiscard]] StoreActionResult DownloadAndInstallMod(const StorePackEntry& entry,
-                                                      const std::filesystem::path& mods_dir);
+[[nodiscard]] StoreActionResult
+DownloadAndInstallMod(const StorePackEntry& entry, const std::filesystem::path& mods_dir,
+                      const platform::net::ITransport* transport = nullptr);
 [[nodiscard]] StoreActionResult RemoveInstalledMod(std::string_view id,
                                                    const std::filesystem::path& mods_dir);
 
@@ -110,12 +122,24 @@ struct ModStoreResult
     std::vector<StorePackEntry> catalog;
 };
 
+struct CatalogProviders
+{
+    std::vector<std::shared_ptr<const CatalogProvider>> items;
+
+    explicit CatalogProviders(std::vector<std::shared_ptr<const CatalogProvider>> list)
+        : items(std::move(list))
+    {
+    }
+};
+
 /// Runs catalog downloads and pack installs on a background thread; callers enqueue jobs and poll
 /// completed results on the main thread.
 class ModStoreWorker
 {
 public:
-    ModStoreWorker(std::filesystem::path mods_dir, std::vector<std::string> extra_catalog_urls);
+    ModStoreWorker(std::filesystem::path mods_dir,
+                   const std::vector<std::string>& extra_catalog_urls);
+    ModStoreWorker(std::filesystem::path mods_dir, CatalogProviders providers);
     ~ModStoreWorker();
 
     ModStoreWorker(const ModStoreWorker&) = delete;
@@ -149,12 +173,13 @@ private:
     [[nodiscard]] ModStoreResult RunInstall(const StorePackEntry& entry);
 
     std::filesystem::path m_mods_dir;
-    std::vector<std::string> m_extra_sources;
+    std::vector<std::shared_ptr<const CatalogProvider>> m_providers;
     mutable std::mutex m_mutex;
     std::condition_variable m_cv;
     std::deque<Job> m_jobs;
     std::vector<ModStoreResult> m_results;
     std::vector<StorePackEntry> m_catalog;
+    std::map<std::string, std::shared_ptr<const CatalogProvider>> m_entry_providers;
     bool m_stop = false;
     std::atomic<std::size_t> m_pending{0U};
     std::thread m_thread;

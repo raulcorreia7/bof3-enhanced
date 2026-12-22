@@ -3,9 +3,10 @@
 #include "base/fs.h"
 #include "base/os.h"
 #include "engine/pack_archive.h"
+#include "features/mods/catalog_provider.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/v1/manifest.h"
-#include "platform/net/http_client.h"
+#include "platform/net/transport.h"
 #include <picosha2.h>
 #include <toml++/toml.hpp>
 
@@ -18,6 +19,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -130,6 +133,18 @@ constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
     return true;
 }
 
+void ApplyOptionalRestartFlag(const toml::table& tbl, StorePackEntry& out)
+{
+    if (const auto restart = tbl["restart_required"].value<bool>())
+    {
+        out.restart_required = *restart;
+    }
+    else if (out.category == "movie")
+    {
+        out.restart_required = true;
+    }
+}
+
 [[nodiscard]] bool ReadOptionalEntryMetadata(const toml::table& tbl, StorePackEntry& out)
 {
     if (!ReadOptionalSemVer(tbl, "version", out.version) ||
@@ -141,14 +156,7 @@ constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
     {
         out.category = std::string(*cat);
     }
-    if (const auto restart = tbl["restart_required"].value<bool>())
-    {
-        out.restart_required = *restart;
-    }
-    else if (out.category == "movie")
-    {
-        out.restart_required = true;
-    }
+    ApplyOptionalRestartFlag(tbl, out);
     if (tbl.contains("api_version"))
     {
         const auto api = tbl["api_version"].value<std::int64_t>();
@@ -170,25 +178,29 @@ constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
     return true;
 }
 
-[[nodiscard]] bool ParseSingleEntry(const toml::table& tbl, StorePackEntry& out, bool custom_source)
+[[nodiscard]] bool ParseSingleEntry(const toml::table& tbl, StorePackEntry& out, bool custom_source,
+                                    std::string_view base_uri)
 {
     const auto id = tbl["id"].value<std::string_view>();
     const auto name = tbl["name"].value<std::string_view>();
-    const auto url = tbl["url"].value<std::string_view>();
+    const auto raw_url = tbl["url"].value<std::string_view>();
     const auto sha = tbl["sha256"].value<std::string_view>();
     const auto bytes = tbl["bytes"].value<std::int64_t>();
-    if (!id || !name || !url || !sha || !bytes)
+    if (!id || !name || !raw_url || !sha || !bytes)
     {
         return false;
     }
+    const std::string resolved_url = base_uri.empty()
+                                         ? std::string(*raw_url)
+                                         : platform::net::ResolveRelativeUri(base_uri, *raw_url);
     const std::string_view desc = tbl["description"].value<std::string_view>().value_or("");
     const std::string sha_lower = NormalizeLower(*sha);
-    const auto policy = custom_source ? platform::net::UrlPolicy::UserConfigured
-                                      : platform::net::UrlPolicy::ReleaseOnly;
-    const bool valid = IsValidStorePackId(*id) && ValidModLabel(*name) &&
-                       ValidStoreDescription(desc) && platform::net::IsAllowedUrl(*url, policy) &&
-                       IsLowerHex64(sha_lower) && *bytes > 0 &&
-                       !std::cmp_greater(*bytes, kMaxModPackBytes);
+    const auto policy = custom_source ? platform::net::TransferPolicy::UserConfigured
+                                      : platform::net::TransferPolicy::ReleaseOnly;
+    const bool valid =
+        IsValidStorePackId(*id) && ValidModLabel(*name) && ValidStoreDescription(desc) &&
+        platform::net::IsAllowedTransferUri(resolved_url, policy) && IsLowerHex64(sha_lower) &&
+        *bytes > 0 && !std::cmp_greater(*bytes, kMaxModPackBytes);
     if (!valid || !ReadOptionalEntryMetadata(tbl, out))
     {
         return false;
@@ -196,14 +208,15 @@ constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
     out.id = std::string(*id);
     out.name = std::string(*name);
     out.description = std::string(desc);
-    out.url = std::string(*url);
+    out.url = resolved_url;
     out.sha256 = sha_lower;
     out.bytes = static_cast<std::uint64_t>(*bytes);
     out.custom_source = custom_source;
     return true;
 }
 
-std::vector<StorePackEntry> ParseCatalogEntries(const toml::array& packs, bool custom_source)
+std::vector<StorePackEntry> ParseCatalogEntries(const toml::array& packs, bool custom_source,
+                                                std::string_view base_uri)
 {
     std::vector<StorePackEntry> entries;
     std::set<std::string> seen_ids;
@@ -211,7 +224,7 @@ std::vector<StorePackEntry> ParseCatalogEntries(const toml::array& packs, bool c
     {
         const auto* tbl = node.as_table();
         StorePackEntry entry{};
-        if (tbl != nullptr && ParseSingleEntry(*tbl, entry, custom_source) &&
+        if (tbl != nullptr && ParseSingleEntry(*tbl, entry, custom_source, base_uri) &&
             seen_ids.insert(entry.id).second)
         {
             entries.push_back(std::move(entry));
@@ -403,7 +416,8 @@ bool IsValidStorePackId(std::string_view id) noexcept
     return ValidModId(id);
 }
 
-StoreCatalogResult ParseModCatalog(std::string_view toml_text, bool custom_source)
+StoreCatalogResult ParseModCatalog(std::string_view toml_text, bool custom_source,
+                                   std::string_view base_uri)
 {
     StoreCatalogResult result{};
     if (toml_text.size() > kMaxModCatalogBytes || toml_text.contains('\0'))
@@ -439,23 +453,32 @@ StoreCatalogResult ParseModCatalog(std::string_view toml_text, bool custom_sourc
         result.error = "Catalog exceeds maximum entry limit";
         return result;
     }
-    result.entries = ParseCatalogEntries(*packs, custom_source);
+    result.entries = ParseCatalogEntries(*packs, custom_source, base_uri);
     result.ok = true;
     return result;
 }
 
-StoreCatalogResult FetchModCatalog(std::string_view url, bool custom_source)
+StoreCatalogResult FetchModCatalog(std::string_view url, bool custom_source,
+                                   const platform::net::ITransport* transport)
 {
-    const auto policy = custom_source ? platform::net::UrlPolicy::UserConfigured
-                                      : platform::net::UrlPolicy::ReleaseOnly;
-    const auto response = platform::net::HttpGet(url, kMaxModCatalogBytes, policy);
+    const platform::net::ITransport& active =
+        transport != nullptr ? *transport : platform::net::DefaultTransport();
+    const std::string normalized = platform::net::NormalizeSourceUri(url);
+    const auto policy = custom_source ? platform::net::TransferPolicy::UserConfigured
+                                      : platform::net::TransferPolicy::ReleaseOnly;
+    if (!platform::net::IsAllowedTransferUri(normalized, policy))
+    {
+        return StoreCatalogResult{
+            .ok = false, .entries = {}, .error = "Catalog source URI is not allowed by policy"};
+    }
+    const auto response = active.Fetch(normalized, kMaxModCatalogBytes, policy);
     if (!response.ok)
     {
         return StoreCatalogResult{.ok = false, .entries = {}, .error = response.error};
     }
     const std::string_view text(reinterpret_cast<const char*>(response.body.data()),
                                 response.body.size());
-    return ParseModCatalog(text, custom_source);
+    return ParseModCatalog(text, custom_source, normalized);
 }
 
 StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<const std::byte> data,
@@ -508,15 +531,18 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
 }
 
 StoreActionResult DownloadAndInstallMod(const StorePackEntry& entry,
-                                        const std::filesystem::path& mods_dir)
+                                        const std::filesystem::path& mods_dir,
+                                        const platform::net::ITransport* transport)
 {
-    const auto policy = entry.custom_source ? platform::net::UrlPolicy::UserConfigured
-                                            : platform::net::UrlPolicy::ReleaseOnly;
-    if (!platform::net::IsAllowedUrl(entry.url, policy))
+    const auto policy = entry.custom_source ? platform::net::TransferPolicy::UserConfigured
+                                            : platform::net::TransferPolicy::ReleaseOnly;
+    if (!platform::net::IsAllowedTransferUri(entry.url, policy))
     {
         return {.ok = false, .message = "Pack URL is not allowed"};
     }
-    const auto response = platform::net::HttpGet(entry.url, kMaxModPackBytes, policy);
+    const platform::net::ITransport& active =
+        transport != nullptr ? *transport : platform::net::DefaultTransport();
+    const auto response = active.Fetch(entry.url, kMaxModPackBytes, policy);
     if (!response.ok)
     {
         return {.ok = false, .message = response.error};
@@ -555,12 +581,39 @@ StoreActionResult RemoveInstalledMod(std::string_view id, const std::filesystem:
     return {.ok = true, .message = std::format("Removed {}.pk4", id)};
 }
 
-ModStoreWorker::ModStoreWorker(std::filesystem::path mods_dir,
-                               std::vector<std::string> extra_catalog_urls)
-    : m_mods_dir(std::move(mods_dir)), m_extra_sources(std::move(extra_catalog_urls))
+namespace
 {
-    std::erase_if(m_extra_sources, [](const std::string& url)
-                  { return !platform::net::IsAllowedUserSourceUrl(url); });
+std::vector<std::shared_ptr<const CatalogProvider>>
+BuildDefaultProviders(const std::vector<std::string>& extra_catalog_urls)
+{
+    auto transport = platform::net::MakeDefaultTransport();
+    std::vector<std::shared_ptr<const CatalogProvider>> providers;
+    providers.push_back(GitHubReleasesProvider::Official(transport));
+    for (const std::string& raw : extra_catalog_urls)
+    {
+        const std::string uri = platform::net::NormalizeSourceUri(raw);
+        if (!platform::net::IsAllowedTransferUri(uri,
+                                                 platform::net::TransferPolicy::UserConfigured))
+        {
+            continue;
+        }
+        providers.push_back(std::make_shared<TransportCatalogProvider>(
+            CatalogSource{.uri = uri, .label = uri, .official = false}, transport));
+    }
+    return providers;
+}
+} // namespace
+
+ModStoreWorker::ModStoreWorker(std::filesystem::path mods_dir,
+                               const std::vector<std::string>& extra_catalog_urls)
+    : ModStoreWorker(std::move(mods_dir),
+                     CatalogProviders(BuildDefaultProviders(extra_catalog_urls)))
+{
+}
+
+ModStoreWorker::ModStoreWorker(std::filesystem::path mods_dir, CatalogProviders providers)
+    : m_mods_dir(std::move(mods_dir)), m_providers(std::move(providers.items))
+{
     m_thread = std::thread([this] { Run(); });
 }
 
@@ -647,11 +700,16 @@ void ModStoreWorker::Run()
 
 namespace
 {
-void MergeCatalogSource(std::string_view url, bool custom_source,
-                        std::vector<StorePackEntry>& merged, std::set<std::string>& seen,
-                        std::vector<std::string>& failed)
+void MergeProviderCatalog(const std::shared_ptr<const CatalogProvider>& provider,
+                          std::vector<StorePackEntry>& merged,
+                          std::map<std::string, std::shared_ptr<const CatalogProvider>>& owners,
+                          std::set<std::string>& seen, std::vector<std::string>& failed)
 {
-    StoreCatalogResult fetched = FetchModCatalog(url, custom_source);
+    if (!provider)
+    {
+        return;
+    }
+    StoreCatalogResult fetched = provider->FetchCatalog();
     if (!fetched.ok)
     {
         failed.push_back(fetched.error.empty() ? std::string("catalog fetch failed")
@@ -666,11 +724,12 @@ void MergeCatalogSource(std::string_view url, bool custom_source,
         }
         if (seen.insert(entry.id).second)
         {
+            owners.emplace(entry.id, provider);
             merged.push_back(std::move(entry));
         }
     }
 }
-}
+} // namespace
 
 ModStoreResult ModStoreWorker::RunRefresh()
 {
@@ -678,11 +737,11 @@ ModStoreResult ModStoreWorker::RunRefresh()
         .task = ModStoreTask::RefreshCatalog, .ok = false, .id = {}, .message = {}, .catalog = {}};
     std::vector<std::string> failed;
     std::vector<StorePackEntry> merged;
+    std::map<std::string, std::shared_ptr<const CatalogProvider>> owners;
     std::set<std::string> seen;
-    MergeCatalogSource(kDefaultModCatalogUrl, false, merged, seen, failed);
-    for (const std::string& url : m_extra_sources)
+    for (const auto& provider : m_providers)
     {
-        MergeCatalogSource(url, true, merged, seen, failed);
+        MergeProviderCatalog(provider, merged, owners, seen, failed);
     }
     if (merged.empty())
     {
@@ -697,6 +756,7 @@ ModStoreResult ModStoreWorker::RunRefresh()
     {
         const std::scoped_lock lock(m_mutex);
         m_catalog = merged;
+        m_entry_providers = std::move(owners);
     }
     result.catalog = std::move(merged);
     result.ok = true;
@@ -705,7 +765,25 @@ ModStoreResult ModStoreWorker::RunRefresh()
 
 ModStoreResult ModStoreWorker::RunInstall(const StorePackEntry& entry)
 {
-    const StoreActionResult action = DownloadAndInstallMod(entry, m_mods_dir);
+    std::shared_ptr<const CatalogProvider> provider;
+    {
+        const std::scoped_lock lock(m_mutex);
+        if (const auto it = m_entry_providers.find(entry.id); it != m_entry_providers.end())
+        {
+            provider = it->second;
+        }
+    }
+    StoreActionResult action;
+    if (provider)
+    {
+        const auto response = provider->FetchPack(entry);
+        action = response.ok ? InstallModFromBytes(entry, response.body, m_mods_dir)
+                             : StoreActionResult{.ok = false, .message = response.error};
+    }
+    else
+    {
+        action = DownloadAndInstallMod(entry, m_mods_dir);
+    }
     return ModStoreResult{
         .task = ModStoreTask::InstallPack,
         .ok = action.ok,

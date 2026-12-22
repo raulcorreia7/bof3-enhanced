@@ -190,10 +190,11 @@ changes. Keep the game disc separate. Before sharing, test in a clean `mods/` di
 disable the pack, and check its behavior alongside compatible packs. For scripts that change
 rewards, use a copy of your saves.
 
-For a store listing, host the final archive at an HTTPS release URL and add it to a unified base
-version `1` catalog (`schema = 1` or `version = 1`). The entry below describes the `battle-chain`
-pack from the v0.3.0 Mod Packs release. For your own pack, replace the metadata, URL, SHA-256 and
-exact byte count with values for your archive.
+For a store listing, host the final archive at an HTTPS release URL, an SFTP path (no embedded
+password), a loopback HTTP server (for local testing), or a local folder/`file://` URI, and add it to
+a unified base version `1` catalog (`schema = 1` or `version = 1`). Pack `url` entries may be full
+URIs or paths relative to the catalog URI (for example `packs/battle-chain.pk4`). Enhanced checks
+every downloaded archive's exact byte size and SHA-256 before staging.
 
 ```toml
 schema = 1
@@ -207,6 +208,10 @@ url = "https://github.com/raulcorreia7/bof3-mods/releases/download/v0.3.0/battle
 sha256 = "a1bb8f4782bfc9ca31d6cead8f49ea9a5ce34a953ab74a6c2828eabd0d850592"
 bytes = 1753
 ```
+
+Pass extra catalog sources with `--mod-source URI` or `[system.mods] catalog_urls`. The default
+official catalog is provided through the thin `GitHubReleasesProvider` adapter; `ModStore` and
+`ModStoreWorker` depend only on `CatalogProvider` and `platform::net::ITransport`.
 
 Each catalog allows up to 128 packs and 128 KiB. Pack IDs must be unique within the catalog and
 match the archive manifests. The merged store list holds up to 128 entries. On Linux, run

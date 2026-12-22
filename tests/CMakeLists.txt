@@ -679,6 +679,8 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
     if(ENHANCED_HAS_SDL)
         bof3_add_test(mod_store_test features/mod_store_test.cpp LIBS bof3_engine libzip::zip DOCTEST)
         target_include_directories(mod_store_test SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
+        bof3_add_test(catalog_transport_test features/catalog_transport_test.cpp LIBS bof3_engine libzip::zip DOCTEST)
+        target_include_directories(catalog_transport_test SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
         add_executable(mod_manager_test features/mod_manager_test.cpp)
         target_link_libraries(mod_manager_test PRIVATE bof3_engine ${_engine_psx_link} SDL3::SDL3 bof3_warnings)
         add_test(
