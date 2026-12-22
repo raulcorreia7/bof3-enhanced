@@ -123,19 +123,24 @@ bool CheckHotReloadAndSubfolder()
     }
     Localization locale;
     locale.LoadFromDirectory(root);
+    const fs::path items_path = root / "localization/items.toml";
+    std::error_code ec;
+    auto mtime = fs::last_write_time(items_path, ec);
     const auto rev0 = locale.FontRevision();
     const bool initial_ok = locale.Text("title.settings", "") == "First" &&
                             locale.Text("game.item.1", "") == "Herb" &&
                             !locale.PollDirectoryReload();
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(15));
-    const bool write_ok = test_util::WriteText(root / "localization/items.toml",
-                                               "version = 1\n[game.item]\n\"1\" = \"Erva\"\n");
+    const bool write_ok =
+        test_util::WriteText(items_path, "version = 1\n[game.item]\n\"1\" = \"Erva\"\n");
+    mtime += std::chrono::seconds(2);
+    fs::last_write_time(items_path, mtime, ec);
     const bool reloaded = write_ok && locale.PollDirectoryReload() &&
                           locale.FontRevision() != rev0 && locale.Text("game.item.1", "") == "Erva";
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(15));
-    (void)test_util::WriteText(root / "localization/items.toml", "version = 999 broken");
+    (void)test_util::WriteText(items_path, "version = 999 broken");
+    mtime += std::chrono::seconds(2);
+    fs::last_write_time(items_path, mtime, ec);
     const bool kept_previous =
         !locale.PollDirectoryReload() && locale.Text("game.item.1", "") == "Erva";
 
