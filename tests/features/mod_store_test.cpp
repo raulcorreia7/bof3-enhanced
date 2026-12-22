@@ -299,13 +299,60 @@ min_engine_version = "0.2.0"
         CHECK(upd.badge == "Update Available");
         CHECK(engine::CheckModUpdateStatus(entry, "1.1.0", true, "", 1, "0.5.0").state ==
               engine::ModUpdateState::UpToDate);
-        CHECK(engine::CheckModUpdateStatus(entry, "1.0.0", true, "", 2, "0.5.0").state ==
+        engine::StorePackEntry future_entry = entry;
+        future_entry.api_version = 2;
+        CHECK(engine::CheckModUpdateStatus(future_entry, "1.0.0", true, "", 1, "0.5.0").state ==
               engine::ModUpdateState::Incompatible);
+        CHECK(engine::CheckModUpdateStatus(entry, "1.0.0", true, "", 2, "0.5.0").state ==
+              engine::ModUpdateState::UpdateAvailable);
         CHECK(engine::CheckModUpdateStatus(entry, "1.0.0", true, "", 1, "0.1.9").state ==
               engine::ModUpdateState::Incompatible);
         CHECK(engine::CheckModUpdateStatus(entry, "", false, "", 1, "0.5.0").state ==
               engine::ModUpdateState::NotInstalled);
     }
+
+    constexpr std::string_view kMovieCatalog = R"(
+schema = 1
+[[packs]]
+id = "opening-60fps"
+name = "Opening Movie 60fps"
+url = "https://github.com/raulcorreia7/bof3-mods/releases/download/v1.0.0/opening-60fps.pk4"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+bytes = 1024
+version = "1.0.0"
+category = "movie"
+schema = 1
+)";
+    const auto movie_parsed = engine::ParseModCatalog(kMovieCatalog);
+    CHECK(movie_parsed.ok);
+    CHECK(movie_parsed.entries.size() == 1U);
+    if (movie_parsed.entries.size() == 1U)
+    {
+        const auto& movie = movie_parsed.entries.front();
+        CHECK(movie.category == "movie");
+        CHECK(movie.restart_required);
+        CHECK(movie.api_version == 1);
+    }
+    CHECK_FALSE(engine::ParseModCatalog("schema = 2\n[[packs]]\n").ok);
+}
+
+TEST_CASE("mod_store: remove prefixed pack name")
+{
+    const std::filesystem::path mods_dir =
+        std::filesystem::temp_directory_path() / "bof3_mod_store_prefixed_test";
+    std::error_code ec;
+    std::filesystem::remove_all(mods_dir, ec);
+    std::filesystem::create_directories(mods_dir, ec);
+    const std::filesystem::path prefixed = mods_dir / "bof3-sample-pack.pk4";
+    {
+        std::ofstream out(prefixed, std::ios::binary);
+        out << "stub";
+    }
+    CHECK(std::filesystem::exists(prefixed));
+    const auto removed = engine::RemoveInstalledMod("sample-pack", mods_dir);
+    CHECK(removed.ok);
+    CHECK_FALSE(std::filesystem::exists(prefixed));
+    std::filesystem::remove_all(mods_dir, ec);
 }
 
 }

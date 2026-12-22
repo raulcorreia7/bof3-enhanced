@@ -10,7 +10,7 @@
 
 namespace
 {
-constexpr std::string_view kHd = R"(schema_version = 2
+constexpr std::string_view kHd = R"(schema_version = 1
 [display.resolution]
 internal_res = 4
 aspect = "display"
@@ -89,7 +89,7 @@ TEST_CASE("mod_profile: saved edit restores launch value")
     settings.internal_res = 2U;
     engine::ModProfile profile;
     CHECK(engine::SaveSettings(file, settings, &overrides));
-    CHECK(profile.Enable("schema_version = 2\n[display.resolution]\ninternal_res = 1\n", settings,
+    CHECK(profile.Enable("schema_version = 1\n[display.resolution]\ninternal_res = 1\n", settings,
                          overrides));
     CHECK(engine::SaveSettings(file, settings, &overrides));
     profile.Disable(settings, overrides);
@@ -104,7 +104,7 @@ TEST_CASE("mod_profile: canonical fields")
     engine::Settings settings;
     engine::LaunchOverrides overrides{settings, settings};
     engine::ModProfile profile;
-    constexpr std::string_view kCanonical = R"(schema_version = 2
+    constexpr std::string_view kCanonical = R"(schema_version = 1
 [display.resolution]
 internal_res = 4
 [display.rendering]
@@ -141,7 +141,7 @@ TEST_CASE("mod_profile: switching profiles")
     engine::Settings settings;
     engine::LaunchOverrides overrides{};
     engine::ModProfile profile;
-    constexpr std::string_view kSwitch = R"(schema_version = 2
+    constexpr std::string_view kSwitch = R"(schema_version = 1
 [display.resolution]
 internal_res = 2
 [display]
@@ -151,7 +151,7 @@ look_preset = "modern_hd"
     CHECK(settings.internal_res == 2U);
     CHECK(settings.color_24bit);
     settings.internal_res = kHdScale;
-    CHECK(profile.Enable("schema_version = 2\n[display.accessibility]\nflash_reduction=true",
+    CHECK(profile.Enable("schema_version = 1\n[display.accessibility]\nflash_reduction=true",
                          settings, overrides));
     CHECK(settings.flash_reduction);
     CHECK_FALSE(settings.color_24bit);
@@ -173,7 +173,7 @@ TEST_CASE("mod_profile: glow color persistence")
     engine::Settings settings = engine::ReadSettings(file);
     engine::LaunchOverrides overrides{settings, settings};
     engine::ModProfile profile;
-    constexpr std::string_view kGlow = R"(schema_version = 2
+    constexpr std::string_view kGlow = R"(schema_version = 1
 [display.filters]
 display_effect = "selective_glow"
 [display.atmosphere]
@@ -186,7 +186,7 @@ glow_colors = [0xC073FF, 0xFFE593]
     const auto saved = engine::ReadSettings(file);
     CHECK(saved.glow_colors == kUser);
     CHECK(saved.display_effect == 0);
-    CHECK(profile.Enable("schema_version = 2\n[display.atmosphere]\nglow_colors = []", settings,
+    CHECK(profile.Enable("schema_version = 1\n[display.atmosphere]\nglow_colors = []", settings,
                          overrides));
     CHECK(settings.glow_colors == engine::Settings{}.glow_colors);
     CHECK(settings.display_effect == 0);
@@ -199,44 +199,44 @@ glow_colors = [0xC073FF, 0xFFE593]
 
 constexpr auto kBad = std::to_array<std::string_view>({
     "",
-    "schema_version = 1\n[display.resolution]\ninternal_res = 2",
+    "schema_version = 2\n[display.resolution]\ninternal_res = 2",
     "[video]\ninternal_res = 2",
-    "schema_version = 2\n[video]\ninternal_res = 2",
-    "schema_version = 2\n[audio]\nlow_pass = true",
-    "schema_version = 2\n[glow]\ncolors = [1]",
-    "schema_version = 2",
-    "schema_version = 2\n[display]",
-    "schema_version = 2\n[display.unknown]\nfoo = 1",
-    "schema_version = 2\n[[display]]",
-    "schema_version = 2\n[display.resolution]\ninternal_res = 9",
-    "schema_version = 2\n[display.resolution]\ninternal_res = 2.0",
-    "schema_version = 2\n[display.resolution]\ninternal_res = \"2\"",
-    "schema_version = 2\n[display.hud]\nhud_opacity = -1",
-    "schema_version = 2\n[display.window]\nfullscreen = \"false\"",
-    "schema_version = 2\n[display]\nvsync = 1234",
-    "schema_version = 2\n[display]\nvsync = \"automatic\"",
-    "schema_version = 2\n[display]\nlook_preset = \"faithful\"",
-    "schema_version = 2\n[display]\nlook_preset = \"recommended\"",
-    "schema_version = 2\n[display.filters]\npost_aa = \"invalid\"",
-    "schema_version = 2\n[display.filters]\nfilter = []",
-    "schema_version = 2\n[display.rendering]\nmotion_interpolation = true",
-    "schema_version = 2\n[display.resolution]\ninternal_res = 1\nfoo = 2",
-    "schema_version = 2\n[display.resolution]\ninternal_res = 1\ninternal_res = 2",
-    "schema_version = 2\n[display.resolution]\nwidescreen = \"16:9\"",
-    "schema_version = 2\n[display.resolution]\ninternal_res = 1\n[saves]\ncard1 = \"other.mcr\"",
-    "schema_version = 2\n[disc]\npath = \"game.cue\"",
-    "schema_version = 2\n[display]\nfullscreen = true\n[scripts]\nsource = \"test\"",
-    "schema_version = 2\n[cheats.battle]\nrng = \"lively\"",
-    "schema_version = 2\n[cheats.battle]\nrng = 2",
-    "schema_version = 2\n[audio.output]\nlow_pass = 1",
-    "schema_version = 2\n[audio.output]\ncharacter = 1",
-    "schema_version = 2\n[display.atmosphere]\nglow_colors = [0x1000000]",
-    "schema_version = 2\n[display.atmosphere]\nglow_colors = [-1]",
-    "schema_version = 2\n[display.atmosphere]\nglow_colors = [false]",
-    "schema_version = 2\n[display.atmosphere]\nglow_colors = [1.0]",
-    "schema_version = 2\n[display.atmosphere]\nglow_colors = [1, 2, 3, 4, 5]",
-    "schema_version = 2\n[display.atmosphere]\nglow_colors = 1",
-    "schema_version = 2\n[display.atmosphere]\nglow_colors = [1]\nextra = 2",
+    "schema_version = 1\n[video]\ninternal_res = 2",
+    "schema_version = 1\n[audio]\nlow_pass = true",
+    "schema_version = 1\n[glow]\ncolors = [1]",
+    "schema_version = 1",
+    "schema_version = 1\n[display]",
+    "schema_version = 1\n[display.unknown]\nfoo = 1",
+    "schema_version = 1\n[[display]]",
+    "schema_version = 1\n[display.resolution]\ninternal_res = 9",
+    "schema_version = 1\n[display.resolution]\ninternal_res = 2.0",
+    "schema_version = 1\n[display.resolution]\ninternal_res = \"2\"",
+    "schema_version = 1\n[display.hud]\nhud_opacity = -1",
+    "schema_version = 1\n[display.window]\nfullscreen = \"false\"",
+    "schema_version = 1\n[display]\nvsync = 1234",
+    "schema_version = 1\n[display]\nvsync = \"automatic\"",
+    "schema_version = 1\n[display]\nlook_preset = \"faithful\"",
+    "schema_version = 1\n[display]\nlook_preset = \"recommended\"",
+    "schema_version = 1\n[display.filters]\npost_aa = \"invalid\"",
+    "schema_version = 1\n[display.filters]\nfilter = []",
+    "schema_version = 1\n[display.rendering]\nmotion_interpolation = true",
+    "schema_version = 1\n[display.resolution]\ninternal_res = 1\nfoo = 2",
+    "schema_version = 1\n[display.resolution]\ninternal_res = 1\ninternal_res = 2",
+    "schema_version = 1\n[display.resolution]\nwidescreen = \"16:9\"",
+    "schema_version = 1\n[display.resolution]\ninternal_res = 1\n[saves]\ncard1 = \"other.mcr\"",
+    "schema_version = 1\n[disc]\npath = \"game.cue\"",
+    "schema_version = 1\n[display]\nfullscreen = true\n[scripts]\nsource = \"test\"",
+    "schema_version = 1\n[cheats.battle]\nrng = \"lively\"",
+    "schema_version = 1\n[cheats.battle]\nrng = 2",
+    "schema_version = 1\n[audio.output]\nlow_pass = 1",
+    "schema_version = 1\n[audio.output]\ncharacter = 1",
+    "schema_version = 1\n[display.atmosphere]\nglow_colors = [0x1000000]",
+    "schema_version = 1\n[display.atmosphere]\nglow_colors = [-1]",
+    "schema_version = 1\n[display.atmosphere]\nglow_colors = [false]",
+    "schema_version = 1\n[display.atmosphere]\nglow_colors = [1.0]",
+    "schema_version = 1\n[display.atmosphere]\nglow_colors = [1, 2, 3, 4, 5]",
+    "schema_version = 1\n[display.atmosphere]\nglow_colors = 1",
+    "schema_version = 1\n[display.atmosphere]\nglow_colors = [1]\nextra = 2",
 });
 
 TEST_CASE("mod_profile: rejects invalid profiles")

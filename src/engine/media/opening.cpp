@@ -26,6 +26,7 @@ struct Candidate
 
 constexpr std::array kStreams{
     Candidate{"media/movies/opening-1440.mpg", static_cast<int>(OpeningTier::Qhd)},
+    Candidate{"media/movies/opening-1080.mpg", static_cast<int>(OpeningTier::Hd)},
     Candidate{"media/movies/opening.mpg", 0},
     Candidate{"media/movies/opening-720.mpg", static_cast<int>(OpeningTier::Small)},
 };
@@ -38,7 +39,7 @@ bool Eligible(int height, int limit, bool automatic)
 bool TryOpening(const IAssetSource& assets, const Candidate& stream, std::uint64_t size,
                 OpeningTier tier, int limit, bool buffered)
 {
-    constexpr std::size_t kMaxBytes = 64UZ * 1024 * 1024;
+    constexpr std::size_t kMaxBytes = 256UZ * 1024 * 1024;
     if (size == 0 || size > kMaxBytes)
     {
         return false;

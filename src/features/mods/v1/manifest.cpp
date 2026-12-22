@@ -487,13 +487,43 @@ bool OptionalText(const toml::table& root, std::string_view key, std::optional<s
 
 bool KnownKeys(const toml::table& root)
 {
-    constexpr std::array<std::string_view, 20> kKeys{
-        "api_version", "id",           "name",         "description", "api",
-        "internals",   "version",      "dependencies", "settings",    "capabilities",
-        "author",      "heap_mb",      "interrupts",   "native",      "theme",
-        "profile",     "localization", "emblem",       "font",        "textures"};
+    constexpr std::array<std::string_view, 26> kKeys{
+        "schema",       "api_version",  "id",        "name",     "description",
+        "api",          "scripts",      "internals", "version",  "dependencies",
+        "settings",     "capabilities", "author",    "category", "min_engine_version",
+        "heap_mb",      "interrupts",   "native",    "theme",    "profile",
+        "localization", "emblem",       "font",      "textures", "movie",
+        "media"};
     return std::ranges::all_of(root, [&](const auto& entry)
                                { return std::ranges::contains(kKeys, entry.first.str()); });
+}
+
+bool HasUnifiedSchemaVersion(const toml::table& root)
+{
+    const bool has_schema = root.contains("schema");
+    const bool has_api_ver = root.contains("api_version");
+    if (!has_schema && !has_api_ver)
+    {
+        return false;
+    }
+    if (has_schema && root["schema"].value_exact<std::int64_t>() != kBaseSchemaVersion)
+    {
+        return false;
+    }
+    if (has_api_ver && root["api_version"].value_exact<std::int64_t>() != kBaseSchemaVersion)
+    {
+        return false;
+    }
+    return true;
+}
+
+bool HasScriptSection(const toml::table& root)
+{
+    if (root.contains("api"))
+    {
+        return true;
+    }
+    return root.contains("scripts") && root["scripts"].value_exact<bool>() == true;
 }
 
 bool ValidRelativeLibraryPath(std::string_view path)
@@ -638,7 +668,8 @@ std::optional<Manifest> ReadScript(const toml::table& root)
         return std::nullopt;
     }
     Manifest manifest;
-    manifest.api = root["api"].value_exact<std::int64_t>().value_or(0);
+    manifest.api =
+        root.contains("api") ? root["api"].value_exact<std::int64_t>().value_or(0) : kApiRevision;
     if (manifest.api < 1 || manifest.api > kApiRevision || !ReadInternals(root, manifest) ||
         !OptionalText(root, "version", manifest.version) ||
         !OptionalText(root, "author", manifest.author) || !ReadDependencies(root, manifest) ||
@@ -683,20 +714,34 @@ bool PackShape(const toml::table& root)
     constexpr std::size_t kFieldCount = 4;
     const bool asset = root.contains("emblem") || root.contains("font");
     const bool textures = root.contains("textures");
-    const auto count = kFieldCount + static_cast<std::size_t>(root.contains("description")) +
-                       static_cast<std::size_t>(asset) +
-                       static_cast<std::size_t>(textures && root.contains("profile"));
+    const bool movie = root.contains("movie");
+    const bool media = root.contains("media");
+    const auto meta = static_cast<std::size_t>(root.contains("description")) +
+                      static_cast<std::size_t>(root.contains("version")) +
+                      static_cast<std::size_t>(root.contains("author")) +
+                      static_cast<std::size_t>(root.contains("category")) +
+                      static_cast<std::size_t>(root.contains("min_engine_version"));
+    const auto count = kFieldCount + meta + static_cast<std::size_t>(asset) +
+                       static_cast<std::size_t>(textures && root.contains("profile")) +
+                       static_cast<std::size_t>(movie && media);
     return root.size() == count && (!root.contains("emblem") || root.contains("theme")) &&
            (!root.contains("font") || root.contains("localization")) &&
            (!textures || (root["textures"].value_exact<bool>() == true && !root.contains("theme") &&
-                          !root.contains("localization") && !asset));
+                          !root.contains("localization") && !asset)) &&
+           (!movie || root["movie"].value_exact<bool>() == true) &&
+           (!media || root["media"].value_exact<bool>() == true);
 }
 
 bool BundleShape(const toml::table& root)
 {
     constexpr std::size_t kFieldCount = 4;
-    const auto count = kFieldCount + static_cast<std::size_t>(root.contains("description"));
-    return root.size() == count && root["api_version"].value_exact<std::int64_t>() == 1;
+    const auto meta = static_cast<std::size_t>(root.contains("description")) +
+                      static_cast<std::size_t>(root.contains("version")) +
+                      static_cast<std::size_t>(root.contains("author")) +
+                      static_cast<std::size_t>(root.contains("category")) +
+                      static_cast<std::size_t>(root.contains("min_engine_version"));
+    const auto count = kFieldCount + meta;
+    return root.size() == count && HasUnifiedSchemaVersion(root);
 }
 
 std::optional<BundleEntry> ReadBundleEntry(const toml::table* table, std::string_view flag)
@@ -805,6 +850,22 @@ bool ReadHybridPayload(const toml::table& root, PackManifest& pack)
         }
         pack.textures = true;
     }
+    if (root.contains("movie"))
+    {
+        if (root["movie"].value_exact<bool>() != true)
+        {
+            return false;
+        }
+        pack.movie = true;
+    }
+    if (root.contains("media"))
+    {
+        if (root["media"].value_exact<bool>() != true)
+        {
+            return false;
+        }
+        pack.media = true;
+    }
     return true;
 }
 
@@ -812,7 +873,11 @@ bool ReadPackPayload(const toml::table& root, PackManifest& pack)
 {
     if (pack.native)
     {
-        const std::size_t expected = 4UZ + static_cast<std::size_t>(root.contains("description"));
+        const std::size_t expected = 4UZ + static_cast<std::size_t>(root.contains("description")) +
+                                     static_cast<std::size_t>(root.contains("version")) +
+                                     static_cast<std::size_t>(root.contains("author")) +
+                                     static_cast<std::size_t>(root.contains("category")) +
+                                     static_cast<std::size_t>(root.contains("min_engine_version"));
         return root.size() == expected;
     }
     const bool payload =
@@ -824,13 +889,19 @@ bool ReadPackPayload(const toml::table& root, PackManifest& pack)
         return false;
     }
     pack.textures = root.contains("textures");
+    pack.movie = root.contains("movie");
+    pack.media = root.contains("media");
     return true;
 }
 
 std::optional<PackManifest> ReadPack(const toml::table& root)
 {
     PackManifest pack;
-    if (root["api_version"].value_exact<std::int64_t>() != 1 || !ReadIdentity(root, pack))
+    if (!HasUnifiedSchemaVersion(root) || !ReadIdentity(root, pack) ||
+        !OptionalText(root, "version", pack.version) ||
+        !OptionalText(root, "author", pack.author) ||
+        !OptionalText(root, "category", pack.category) ||
+        !OptionalText(root, "min_engine_version", pack.min_engine_version))
     {
         return std::nullopt;
     }
@@ -842,7 +913,7 @@ std::optional<PackManifest> ReadPack(const toml::table& root)
             return std::nullopt;
         }
     }
-    if (root.contains("api"))
+    if (HasScriptSection(root))
     {
         pack.script = ReadScript(root);
         if (!pack.script)
@@ -854,6 +925,10 @@ std::optional<PackManifest> ReadPack(const toml::table& root)
             return std::nullopt;
         }
         return std::optional{std::move(pack)};
+    }
+    if (root.contains("scripts") && root["scripts"].value_exact<bool>() != false)
+    {
+        return std::nullopt;
     }
     return ReadPackPayload(root, pack) ? std::optional{std::move(pack)} : std::nullopt;
 }

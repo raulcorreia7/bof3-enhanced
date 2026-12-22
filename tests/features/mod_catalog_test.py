@@ -73,7 +73,7 @@ def valid_packs(root: Path) -> None:
     write_pack(valid / "a.pk4", MANIFEST, **{THEME_FILE: THEME_SOURCE})
     for key, text in [
         ("theme", "color = 1"),
-        ("profile", "schema_version = 2\n[display.resolution]\ninternal_res = 2"),
+        ("profile", "schema_version = 1\n[display.resolution]\ninternal_res = 2"),
     ]:
         filename = f"{key}.toml"
         manifest = (
@@ -248,7 +248,7 @@ def invalid_packs(root: Path) -> None:
     api = 'api_version = 1\napi = 1\nid = "zulu"\nname = "Mod"\n'
     for i, manifest in enumerate(
         [
-            api.replace("api = 1", "api = 3"),
+            api.replace("api = 1", "api = 2"),
             api + 'capabilities = ["host.files"]\n',
             api + "internals = true\n",
             api + "internals = []\n",

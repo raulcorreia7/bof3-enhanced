@@ -547,10 +547,46 @@ std::string FindInstalledModVersion(const ModManager& mods, std::string_view id)
 {
     for (const InstalledMod& item : mods.Items())
     {
-        if (item.pack.id == id && item.pack.mod && item.pack.mod->version)
+        if (item.pack.id != id)
+        {
+            continue;
+        }
+        if (!item.pack.version.empty())
+        {
+            return item.pack.version;
+        }
+        if (item.pack.mod && item.pack.mod->version)
         {
             return *item.pack.mod->version;
         }
+    }
+    return {};
+}
+
+std::filesystem::path FindInstalledPackPath(const ModManager& mods,
+                                            const std::filesystem::path& dir, std::string_view id)
+{
+    for (const InstalledMod& item : mods.Items())
+    {
+        if (item.pack.id == id && !item.pack.source_path.empty())
+        {
+            std::error_code ec;
+            if (std::filesystem::exists(item.pack.source_path, ec) && !ec)
+            {
+                return item.pack.source_path;
+            }
+        }
+    }
+    std::error_code ec;
+    const std::filesystem::path primary = dir / std::format("{}.pk4", id);
+    if (std::filesystem::exists(primary, ec) && !ec)
+    {
+        return primary;
+    }
+    const std::filesystem::path prefixed = dir / std::format("bof3-{}.pk4", id);
+    if (std::filesystem::exists(prefixed, ec) && !ec)
+    {
+        return prefixed;
     }
     return {};
 }
@@ -573,21 +609,28 @@ std::string ReadInstalledPackSha(const std::filesystem::path& pk4, bool exists)
 ModStoreItem BuildModStoreItem(const Session& app, const StorePackEntry& entry,
                                const std::filesystem::path& dir, std::string_view engine_ver)
 {
-    const std::filesystem::path pk4 = dir / std::format("{}.pk4", entry.id);
-    std::error_code ec;
-    const bool exists = std::filesystem::exists(pk4, ec) && !ec;
+    const std::filesystem::path pk4 = FindInstalledPackPath(app.mods, dir, entry.id);
+    const bool exists = !pk4.empty();
     std::string installed_ver = FindInstalledModVersion(app.mods, entry.id);
     const std::string installed_sha = ReadInstalledPackSha(pk4, exists);
     const ModUpdateStatus status = CheckModUpdateStatus(entry, installed_ver, exists, installed_sha,
                                                         modding::v1::kApiRevision, engine_ver);
+    std::string badge = status.badge;
+    if (badge.empty() && !exists && entry.category == "movie")
+    {
+        badge = "Optional";
+    }
     return ModStoreItem{
         .id = entry.id,
         .name = entry.name,
         .description = entry.description,
         .version = entry.version,
         .installed_version = std::move(installed_ver),
-        .badge = status.badge,
+        .category = entry.category,
+        .badge = std::move(badge),
         .incompatible_reason = status.reason,
+        .bytes = entry.bytes,
+        .restart_required = entry.restart_required,
         .installed = exists,
         .update_available = status.state == ModUpdateState::UpdateAvailable,
         .incompatible = status.state == ModUpdateState::Incompatible,
@@ -668,8 +711,13 @@ void ConnectModStore(OverlayConfig& config, Session& app)
     config.mod_store_busy = [worker] { return worker->Busy(); };
     config.mod_store_remove = [&app](std::string_view id) -> std::pair<bool, std::string>
     {
+        const bool removed_mgr = app.mods.Remove(id, app.settings, app.launch_overrides);
         const StoreActionResult res = RemoveInstalledMod(id, app.mods.Directory());
-        return {res.ok, res.message};
+        if (removed_mgr || res.ok)
+        {
+            return {true, res.ok ? res.message : std::format("Removed {}.pk4", id)};
+        }
+        return {false, res.message};
     };
     config.mod_store_poll = [&app, worker] { return PollModStoreUpdates(app, *worker); };
 }
@@ -1734,7 +1782,29 @@ static void InstallOpeningIfAvailable(const Session& app)
                           !frontend::IsWindowlessVideoDriver();
     // PhysFS mounts are process-wide. A temporary second mount of the same pack
     // would unmount the session's XA and EMI entries when the logo is selected.
-    media::InstallOpening(*app.asset_vfs, app.options.opening_tier, buffered);
+    OpeningTier tier = app.options.opening_tier;
+    if (!app.options.opening_tier_given)
+    {
+        switch (app.settings.opening_movie_tier)
+        {
+        case 1:
+            tier = OpeningTier::Native;
+            break;
+        case 2:
+            tier = OpeningTier::Small;
+            break;
+        case 3:
+            tier = OpeningTier::Hd;
+            break;
+        case 4:
+            tier = OpeningTier::Qhd;
+            break;
+        default:
+            tier = OpeningTier::Auto;
+            break;
+        }
+    }
+    media::InstallOpening(*app.asset_vfs, tier, buffered);
 }
 #endif
 

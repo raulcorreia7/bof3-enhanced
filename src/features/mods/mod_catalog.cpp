@@ -330,6 +330,12 @@ bool ReadTextures(const PackArchive& pack, ModPack& mod)
 
 bool ReadPayload(const PackArchive& pack, const modding::v1::PackManifest& manifest, ModPack& mod)
 {
+    if (manifest.movie || manifest.media)
+    {
+        mod.movie = manifest.movie;
+        mod.media = manifest.media;
+        mod.session_media = mod.session_media || manifest.movie || manifest.media;
+    }
     if (manifest.textures)
     {
         mod.textures = true;
@@ -487,6 +493,11 @@ bool ReadIdentity(const modding::v1::PackManifest& manifest, ModPack& mod)
     mod.id = manifest.id;
     mod.name = manifest.name;
     mod.description = manifest.description.value_or(std::string{});
+    mod.version = manifest.version.value_or(std::string{});
+    mod.category = manifest.category.value_or(std::string{});
+    mod.min_engine_version = manifest.min_engine_version.value_or(std::string{});
+    mod.movie = manifest.movie;
+    mod.media = manifest.media;
     return (!manifest.description || ValidModLabel(mod.description)) && ValidModId(mod.id) &&
            ValidModLabel(mod.name);
 }
@@ -544,6 +555,12 @@ bool ReadLooseScripts(const std::filesystem::path& dir, ModPack& mod)
 bool ReadHybridAssets(const PackArchive& pack, const modding::v1::PackManifest& manifest,
                       ModPack& mod)
 {
+    if (manifest.movie || manifest.media)
+    {
+        mod.movie = manifest.movie;
+        mod.media = manifest.media;
+        mod.session_media = mod.session_media || manifest.movie || manifest.media;
+    }
     if (manifest.textures)
     {
         mod.textures = true;
@@ -639,6 +656,11 @@ std::optional<ModPack> ReadDevelopmentPack(const std::filesystem::path& path)
         mod.native = std::move(entry->native);
         return mod;
     }
+    if (entry->movie || entry->media)
+    {
+        mod.session_media = true;
+        return mod;
+    }
     return std::nullopt;
 }
 
@@ -667,6 +689,12 @@ std::optional<ModPack> ReadSingle(const PackArchive& pack, modding::v1::PackMani
         if (mod.native)
         {
             mod.manifest_text = std::move(text);
+            return mod;
+        }
+        if (manifest.movie || manifest.media)
+        {
+            mod.manifest_text = std::move(text);
+            mod.session_media = mod.session_media || manifest.movie || manifest.media;
             return mod;
         }
         return ReadPayload(pack, manifest, mod) ? std::optional{std::move(mod)} : std::nullopt;

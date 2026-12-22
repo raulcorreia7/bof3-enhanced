@@ -197,12 +197,28 @@ bool CollectLeaves(const toml::table& table, std::vector<std::string>& prefix,
 bool ValidateProfileSchema(const toml::table& profile)
 {
     const toml::node* node = profile.get("schema_version");
-    if (node == nullptr)
+    const toml::node* schema = profile.get("schema");
+    if (node == nullptr && schema == nullptr)
     {
         return false;
     }
-    const auto* version = node->as_integer();
-    return version != nullptr && version->get() == kSettingsSchemaVersion;
+    if (node != nullptr)
+    {
+        const auto* version = node->as_integer();
+        if (version == nullptr || version->get() != kSettingsSchemaVersion)
+        {
+            return false;
+        }
+    }
+    if (schema != nullptr)
+    {
+        const auto* version = schema->as_integer();
+        if (version == nullptr || version->get() != kSettingsSchemaVersion)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool CollectProfileSections(const toml::table& profile, std::vector<Leaf>& leaves)
@@ -211,7 +227,7 @@ bool CollectProfileSections(const toml::table& profile, std::vector<Leaf>& leave
     std::vector<std::string> prefix;
     for (const auto& [key, node] : profile)
     {
-        if (key == "schema_version")
+        if (key == "schema_version" || key == "schema")
         {
             continue;
         }

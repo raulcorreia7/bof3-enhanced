@@ -194,6 +194,8 @@ constexpr SettingMetadata kMeta[] = {
      false, false, false, false},
     {"video.chroma_smooth", "display.color", "Color", 30, "", "", "fmv video smoothing", "", false,
      false, false, false},
+    {"display.opening_movie", "display.color", "Opening Movie", 40, "", "",
+     "opening movie fmv intro 60fps 720 1080 1440", "", false, false, false, false},
     {"video.metrics_hud_mode", "display.hud", "Performance HUD", 10, "", "",
      "fps performance overlay", "", false, false, false, false},
     {"video.hud_opacity", "display.hud", "Performance HUD", 20, "", "", "hud transparency",
