@@ -70,7 +70,7 @@ std::vector<std::string> CollectCardNames(const std::filesystem::path& dir, cons
     {
         for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
         {
-            if (entry.is_regular_file(ec) && entry.path().extension() == ".mcr")
+            if (entry.is_regular_file(ec) && psx::IsMemCardPath(entry.path()))
             {
                 AddUniqueName(names, entry.path().filename().generic_string());
             }
@@ -99,8 +99,7 @@ std::string NextFreeCardName(const std::filesystem::path& dir, std::string_view 
                              std::string_view slot1 = {}, std::string_view slot2 = {})
 {
     std::error_code ec;
-    constexpr int kMaxCards = 99;
-    for (int i = 1; i <= kMaxCards; ++i)
+    for (std::uint64_t i = 1U;; ++i)
     {
         const std::string cand = std::format("{}{}.mcr", stem, i);
         if (cand != slot1 && cand != slot2 &&
@@ -109,7 +108,6 @@ std::string NextFreeCardName(const std::filesystem::path& dir, std::string_view 
             return cand;
         }
     }
-    return std::format("{}_new.mcr", stem);
 }
 
 void WriteCardImage(OverlayState& ov, const std::filesystem::path& dir, const std::string& name,

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -206,14 +207,33 @@ void SetMemCardStore(ICardStore* store);
 void SetMemCardName(int port, std::string_view name);
 void SetMemCardPath(int port, const std::filesystem::path& path);
 
+struct MemCardSlotInfo
+{
+    int first_slot = 0;
+    std::uint32_t block_count = 0U;
+    std::uint32_t byte_size = 0U;
+    std::string filename;
+};
+
+[[nodiscard]] bool IsMemCardExtension(std::string_view ext) noexcept;
+[[nodiscard]] bool IsMemCardPath(const std::filesystem::path& path);
+
 std::uint8_t MemCardFrameChecksum(std::span<const std::uint8_t, kMemCardFrameSize> frame);
 
 [[nodiscard]] bool IsMemCardImage(std::span<const std::uint8_t> card) noexcept;
+[[nodiscard]] bool ValidateMemCardImage(std::span<const std::uint8_t> card) noexcept;
 void FormatBlankMemCard(std::span<std::uint8_t> card) noexcept;
 void FormatBlankMemCard(std::vector<std::uint8_t>& card);
 [[nodiscard]] bool IsMemCardSlotOccupied(std::span<const std::uint8_t> card, int slot) noexcept;
 [[nodiscard]] bool CanWriteSingleBlockSlot(std::span<const std::uint8_t> card, int slot) noexcept;
 [[nodiscard]] std::string ReadMemCardSlotFilename(std::span<const std::uint8_t> card, int slot);
 void WriteMemCardSlotEntry(std::span<std::uint8_t> card, int slot, std::string_view filename);
+[[nodiscard]] std::vector<MemCardSlotInfo> ListMemCardSlots(std::span<const std::uint8_t> card);
+[[nodiscard]] std::optional<std::vector<std::uint8_t>>
+ReadMemCardSlotPayload(std::span<const std::uint8_t> card, int first_slot);
+[[nodiscard]] bool WriteMemCardSlotPayload(std::span<std::uint8_t> card, int first_slot,
+                                           std::string_view filename,
+                                           std::span<const std::uint8_t> payload);
+[[nodiscard]] bool EraseMemCardSlot(std::span<std::uint8_t> card, int first_slot) noexcept;
 
 }
