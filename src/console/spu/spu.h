@@ -33,6 +33,19 @@ enum class ReverbQuality : std::uint8_t
     StudioHd = 1,
 };
 
+enum class VoiceInterpolation : std::uint8_t
+{
+    Gaussian = 0,
+    CubicHermite = 1,
+    Sinc8 = 2,
+};
+
+enum class MixQuality : std::uint8_t
+{
+    Hardware16 = 0,
+    StudioFloat32 = 1,
+};
+
 enum class ReverbSimdKernel : std::uint8_t
 {
     Auto = 0,
@@ -109,14 +122,27 @@ public:
     void MemWrite(std::uint32_t offset, const void* src, std::uint32_t size);
 
     void PullSamples(std::int16_t* out, int frames, SpuCdPullFn cd_pull);
+    void PullSamplesFloat(float* out, int frames, SpuCdPullFn cd_pull);
 
     void SetMusicVolume(float volume) noexcept;
     void SetSfxVolume(float volume) noexcept;
     void SetMusicVoiceMask(std::uint32_t mask) noexcept;
     void MarkNextKeyOnMusic(std::size_t voice) noexcept;
     void SetReverbQuality(ReverbQuality quality) noexcept;
+    void SetVoiceInterpolation(VoiceInterpolation mode) noexcept;
+    void SetMixQuality(MixQuality quality) noexcept;
+    void SetStereoWidth(float width) noexcept;
 
     [[nodiscard]] ReverbQuality GetReverbQuality() const noexcept { return m_reverb_quality; }
+
+    [[nodiscard]] VoiceInterpolation GetVoiceInterpolation() const noexcept
+    {
+        return m_voice_interpolation;
+    }
+
+    [[nodiscard]] MixQuality GetMixQuality() const noexcept { return m_mix_quality; }
+
+    [[nodiscard]] float GetStereoWidth() const noexcept { return m_stereo_width; }
 
     [[nodiscard]] std::uint8_t* Ram()
     {
@@ -199,32 +225,56 @@ private:
     void ReverbProcessStudioHd(const std::int16_t* in_l, const std::int16_t* in_r,
                                std::int32_t* out_l, std::int32_t* out_r, int block,
                                const ReverbBlockParams& rp) noexcept;
+    void ReverbProcessStudioHdFloat(const float* in_l, const float* in_r, float* out_l,
+                                    float* out_r, int block, const ReverbBlockParams& rp) noexcept;
     void ReverbProcessBlock(const std::int16_t* in_l, const std::int16_t* in_r, std::int32_t* out_l,
                             std::int32_t* out_r, int block, const ReverbBlockParams& rp);
     void RenderBlock(std::int16_t* out, int block, SpuCdPullFn cd_pull);
+    void RenderBlockFloat(float* out, int block, SpuCdPullFn cd_pull);
     struct VoiceBlockCtx;
+    struct VoiceBlockCtxFloat;
     struct VoiceBlockParams;
     [[nodiscard]] VoiceBlockParams BuildVoiceBlockParams(std::size_t voice) const noexcept;
     template <bool ReverbSend>
     void RenderSimpleVoiceChunk(std::size_t voice, int start, int count, const VoiceBlockCtx& ctx,
                                 std::int32_t vl_cur, std::int32_t vr_cur, std::uint32_t step);
+    template <VoiceInterpolation Interp, bool ReverbSend>
+    void RenderSimpleVoiceChunkFloat(std::size_t voice, int start, int count,
+                                     const VoiceBlockCtxFloat& ctx, std::int32_t vl_cur,
+                                     std::int32_t vr_cur, std::uint32_t step) noexcept;
+    [[nodiscard]] float SampleVoiceFloat(std::size_t voice, std::size_t idx,
+                                         std::uint32_t counter) const noexcept;
     [[nodiscard]] bool AdvanceToReadyBlock(std::size_t voice);
     [[nodiscard]] std::int64_t StationarySustainCycles(std::size_t voice) const noexcept;
     void EmitSimpleVoiceRun(std::size_t voice, int start, int run, const VoiceBlockCtx& ctx,
                             std::int32_t vl_cur, std::int32_t vr_cur, std::uint32_t step);
+    void EmitSimpleVoiceRunFloat(std::size_t voice, int start, int run,
+                                 const VoiceBlockCtxFloat& ctx, std::int32_t vl_cur,
+                                 std::int32_t vr_cur, std::uint32_t step) noexcept;
     [[nodiscard]] bool StepSimpleVoiceEnvelope(std::size_t voice, int run,
                                                std::int64_t& stuck_cycles);
     void RenderSimpleVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ctx,
                                 const VoiceBlockParams& p);
+    void RenderSimpleVoiceBlockFloat(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx,
+                                     const VoiceBlockParams& p);
     template <bool SimpleVoice>
     [[nodiscard]] bool RenderVoiceFrame(std::size_t voice, int i, const VoiceBlockCtx& ctx,
                                         const VoiceBlockParams& p);
     template <bool SimpleVoice>
+    [[nodiscard]] bool RenderVoiceFrameFloat(std::size_t voice, int i,
+                                             const VoiceBlockCtxFloat& ctx,
+                                             const VoiceBlockParams& p);
+    template <bool SimpleVoice>
     void RenderVoiceBlockImpl(std::size_t voice, int block, const VoiceBlockCtx& ctx);
+    template <bool SimpleVoice>
+    void RenderVoiceBlockFloatImpl(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx);
     void RenderVoiceBlock(std::size_t voice, int block, const VoiceBlockCtx& ctx);
+    void RenderVoiceBlockFloat(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx);
     void RenderActiveVoices(int block, std::int32_t* dry_l, std::int32_t* dry_r,
                             std::int32_t* rev_l, std::int32_t* rev_r, std::int16_t* cap_v1,
                             std::int16_t* cap_v3);
+    void RenderActiveVoicesFloat(int block, float* dry_l, float* dry_r, float* rev_l, float* rev_r,
+                                 std::int16_t* cap_v1, std::int16_t* cap_v3);
     struct MixBlockParams;
     [[nodiscard]] MixBlockParams BuildMixBlockParams() const noexcept;
     void FillNoiseBuffer(int block, std::uint32_t noise_mask, std::int16_t* noise_buf);
@@ -247,11 +297,20 @@ private:
                         const std::int32_t* dry_r, const std::int32_t* rev_l,
                         const std::int32_t* rev_r, const std::int16_t* cd_pcm,
                         const std::int16_t* cap_v1, const std::int16_t* cap_v3);
+    void MixBlockRunReverbFloat(int block, bool reverb_active, const ReverbBlockParams& rp,
+                                const float* rev_in_fl, const float* rev_in_fr, float* rev_out_fl,
+                                float* rev_out_fr);
+    void MixBlockOutputFloat(float* out, int block, const float* dry_l, const float* dry_r,
+                             const float* rev_l, const float* rev_r, const std::int16_t* cd_pcm,
+                             const std::int16_t* cap_v1, const std::int16_t* cap_v3);
+    void ApplyMasteringFloat(float* interleaved_stereo, int frames) noexcept;
     void WriteCapture(std::uint32_t idx, std::int16_t value);
 
+    static constexpr std::size_t kVoiceWindowSize = 40U;
     alignas(64) std::array<std::uint8_t, kSpuRamSize> m_ram{};
     alignas(64) std::array<SpuVoice, kSpuNumVoices> m_voices{};
-    alignas(64) std::array<std::array<std::int16_t, 32>, kSpuNumVoices> m_voice_window{};
+    alignas(
+        64) std::array<std::array<std::int16_t, kVoiceWindowSize>, kSpuNumVoices> m_voice_window{};
     std::array<std::uint16_t, kSpuRegHalfwords> m_regs{};
     std::uint16_t* m_external_regs = nullptr;
     std::uint32_t m_active_mask = 0U;
@@ -273,6 +332,11 @@ private:
     bool m_reverb_out_zero = false;
     bool m_reverb_ram_scanned = false;
     ReverbQuality m_reverb_quality = ReverbQuality::Hardware;
+    VoiceInterpolation m_voice_interpolation = VoiceInterpolation::Gaussian;
+    MixQuality m_mix_quality = MixQuality::Hardware16;
+    float m_stereo_width = 1.0F;
+    std::array<float, 2> m_dc_x_prev{};
+    std::array<float, 2> m_dc_y_prev{};
     std::unique_ptr<StudioHdReverbState> m_studio_hd;
     bool m_initialized = false;
 };
@@ -284,6 +348,17 @@ Spu& GlobalSpu();
 [[nodiscard]] bool IsReverbSimdKernelSupported(ReverbSimdKernel kernel) noexcept;
 [[nodiscard]] std::int32_t ReverbFirDot20ForTest(const std::int16_t* samples,
                                                  ReverbSimdKernel kernel) noexcept;
+[[nodiscard]] float Sinc8DotForTest(const std::int16_t* samples, const float* weights,
+                                    ReverbSimdKernel kernel) noexcept;
+[[nodiscard]] float CubicHermiteDotForTest(const std::int16_t* samples, float frac,
+                                           ReverbSimdKernel kernel) noexcept;
+void ApplyStereoWidthFloatForTest(float* interleaved_stereo, std::size_t frames, float width,
+                                  ReverbSimdKernel kernel) noexcept;
+void ApplySoftLimiterFloatForTest(float* samples, std::size_t count,
+                                  ReverbSimdKernel kernel) noexcept;
+void ApplyDcBlockerFloatForTest(float* interleaved_stereo, std::size_t frames,
+                                std::array<float, 2>& x_prev,
+                                std::array<float, 2>& y_prev) noexcept;
 void SetSpuWorkerDrainFn(SpuDrainFn fn) noexcept;
 void DrainSpuWorker() noexcept;
 void SetGlobalSpuWriteObserver(SpuWriteObserver observer, void* user = nullptr);

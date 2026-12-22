@@ -22,6 +22,17 @@ constexpr std::array<ChoiceOption, 3> kAudioLatencyChoices = {{
     {"safe", "Safe (75 ms)", 2},
 }};
 
+constexpr std::array<ChoiceOption, 3> kVoiceInterpolationChoices = {{
+    {"gaussian", "Gaussian (PS1)", 0},
+    {"cubic_hermite", "Cubic Hermite", 1},
+    {"sinc8", "Windowed Sinc (8-tap)", 2},
+}};
+
+constexpr std::array<ChoiceOption, 2> kMixQualityChoices = {{
+    {"hardware16", "Hardware 16-bit", 0},
+    {"studio_float32", "Studio Float32", 1},
+}};
+
 constexpr auto kAudioSettings = std::to_array<SettingSpec>({
     {
         .id = "audio.volume",
@@ -136,6 +147,57 @@ constexpr auto kAudioSettings = std::to_array<SettingSpec>({
         .choices = kAudioCharacterChoices,
         .get_int = &GetIntField<&Settings::audio_character>,
         .set_int = &SetIntField<&Settings::audio_character>,
+    },
+    {
+        .id = "audio.voice_interpolation",
+        .type = SettingType::Choice,
+        .section = "audio",
+        .key = "voice_interpolation",
+        .menu_page = SettingPage::Sound,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Voice Interpolation",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "SPU voice resampling filter (gaussian, cubic_hermite, or sinc8)",
+        .default_int = 0,
+        .choices = kVoiceInterpolationChoices,
+        .get_int = &GetIntField<&Settings::audio_voice_interpolation>,
+        .set_int = &SetIntField<&Settings::audio_voice_interpolation>,
+    },
+    {
+        .id = "audio.mix_quality",
+        .type = SettingType::Choice,
+        .section = "audio",
+        .key = "mix_quality",
+        .menu_page = SettingPage::Sound,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Mix Quality",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Internal SPU mixer precision (hardware16 or studio_float32)",
+        .default_int = 0,
+        .choices = kMixQualityChoices,
+        .get_int = &GetIntField<&Settings::audio_mix_quality>,
+        .set_int = &SetIntField<&Settings::audio_mix_quality>,
+    },
+    {
+        .id = "audio.stereo_width",
+        .type = SettingType::FloatRange,
+        .section = "audio",
+        .key = "stereo_width",
+        .menu_page = SettingPage::Sound,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Stereo Width",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Stereo imaging width for Studio Float32 mixing (0.0 mono, 1.0 natural, 1.5 wide)",
+        .default_float = 1.0F,
+        .float_min = 0.0F,
+        .float_max = 1.5F,
+        .float_step = 0.05F,
+        .unit = "",
+        .get_float = &GetFloatField<&Settings::audio_stereo_width>,
+        .set_float = &SetFloatField<&Settings::audio_stereo_width>,
     },
     {
         .id = "audio.device",

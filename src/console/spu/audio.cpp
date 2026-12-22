@@ -219,6 +219,12 @@ void PullSpuSamples(std::int16_t* dst, int frames)
     GlobalSpu().PullSamples(dst, frames, XaPullSamples);
 }
 
+void PullSpuSamplesFloat(float* dst, int frames)
+{
+    DrainSpuWorker();
+    GlobalSpu().PullSamplesFloat(dst, frames, XaPullSamples);
+}
+
 void PumpAudioVBlank(std::vector<std::int16_t>& out)
 {
     CORE_ZONE_SCOPED_N("SPU::PumpVBlank");
@@ -246,6 +252,24 @@ void SetAudioSfxVolume(float volume)
 {
     DrainSpuWorker();
     GlobalSpu().SetSfxVolume(volume);
+}
+
+void SetAudioVoiceInterpolation(VoiceInterpolation mode) noexcept
+{
+    DrainSpuWorker();
+    GlobalSpu().SetVoiceInterpolation(mode);
+}
+
+void SetAudioMixQuality(MixQuality quality) noexcept
+{
+    DrainSpuWorker();
+    GlobalSpu().SetMixQuality(quality);
+}
+
+void SetAudioStereoWidth(float width) noexcept
+{
+    DrainSpuWorker();
+    GlobalSpu().SetStereoWidth(width);
 }
 
 std::uint32_t ActiveSpuVoices() noexcept
