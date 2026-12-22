@@ -505,7 +505,7 @@ namespace
         content_type.empty() ? std::string{} : std::format("Content-Type: {}", content_type);
     const std::string agent_str(user_agent);
     std::string last_error = "curl was not found; install curl or set BOF3_CURL";
-    for (const std::string& curl_exe : CurlExecutableCandidates())
+    for (const std::string& curl_exe : CurlCandidates())
     {
         std::vector<const char*> argv{
             curl_exe.c_str(), "--silent", "--show-error",      "--include",
@@ -568,7 +568,8 @@ namespace
             max_bytes > std::numeric_limits<std::size_t>::max() - kMaxHTTPHeaderBytes
                 ? std::numeric_limits<std::size_t>::max()
                 : max_bytes + kMaxHTTPHeaderBytes;
-        HTTPResult raw = ReadCurlStream(SDL_GetProcessOutput(proc), pipe_cap);
+        HTTPResult raw{};
+        raw.ok = ReadProcessPipe(SDL_GetProcessOutput(proc), pipe_cap, raw.body, raw.error);
         if (!raw.ok)
         {
             (void)SDL_KillProcess(proc, true);
