@@ -14,7 +14,8 @@
 
 namespace modding::v1
 {
-inline constexpr std::int64_t kApiRevision = 2;
+inline constexpr std::int64_t kBaseSchemaVersion = 1;
+inline constexpr std::int64_t kApiRevision = kBaseSchemaVersion;
 
 enum class Capability : std::uint32_t
 {
@@ -123,12 +124,18 @@ struct PackManifest
     std::string id;
     std::string name;
     std::optional<std::string> description;
+    std::optional<std::string> version;
+    std::optional<std::string> author;
+    std::optional<std::string> category;
+    std::optional<std::string> min_engine_version;
     std::optional<std::string> theme;
     std::optional<std::string> profile;
     std::optional<std::string> localization;
     std::optional<std::string> emblem;
     std::optional<std::string> font;
     bool textures = false;
+    bool movie = false;
+    bool media = false;
     std::optional<Manifest> script;
     std::optional<NativePluginSpec> native;
 };

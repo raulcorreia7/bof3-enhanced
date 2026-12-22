@@ -37,8 +37,8 @@ Steam Deck 1280×800 as well as desktop sizes.
    drive or `:` names, links, unsupported entries, excessive counts, oversized files and
    decompression bombs are rejected.
 1. Builds a merged install tree in one sibling staging folder (`INSTALL_DIR.update-staging`) while
-   preserving user files (`saves/`, `mods/`, `guides/`, `languages/`, `states/`, `cache/`,
-   `bof3.toml`, `portable.txt` and logs). No recursive `.update-new` folders are created.
+   preserving user files (`saves/`, `mods/`, `mod-storage/`, `guides/`, `languages/`, `states/`,
+   `cache/`, `bof3.toml`, `portable.txt` and logs). No recursive `.update-new` folders are created.
 1. On Linux and macOS the launcher swaps the install and staging folders atomically while the game
    has not started. The previous install stays at `INSTALL_DIR.previous` for rollback. On Windows a
    small self-copied helper in the writable temp root waits for the launcher to exit, performs the
@@ -159,9 +159,10 @@ IDs, revisions, source digest and installed file paths/sizes/SHA-256 values. At 
 launcher compares that state with the manifest and verifies existing owned files; only entries whose
 revision, source digest, target/root or installed bytes changed are downloaded. Removed manifest
 entries and files removed from a changed entry are deleted from the install/data roots, but only
-when they were recorded as owned by the registry; unrelated user saves, mods, settings, guides and
-language files are never deleted. Paths under `saves/`, `states/`, `crashes/`, configuration/log
-files and launcher/game binaries are rejected for registered content targets.
+when they were recorded as owned by the registry; unrelated user saves, mods, `mod-storage`,
+settings, guides and language files are never deleted. Paths under `saves/`, `states/`, `crashes/`,
+`mod-storage/`, configuration/log files and launcher/game binaries are rejected for registered
+content targets.
 
 Content jobs share the updater's unique writable temp roots and state machine phases. All selected
 sources are downloaded, then size/SHA-256 verified, then extracted/copied into a fresh staging tree.
@@ -171,8 +172,10 @@ backed up under the temp work folder, and any failure rolls back every file and 
 Successful installations save `content-state.toml` atomically and remove backups/staging. When a
 game self-update is also selected, content is applied first, the self-update staging copies the
 updated tree, and a self-update failure rolls content back too; user data is preserved throughout.
-Selected content sources/archives are capped at 128 MiB, 4096 installed files and 1 GiB extracted
-bytes.
+Selected content sources/archives and downloadable mod packs (including optional 60fps opening movie
+packs) are capped at 256 MiB, 4096 installed files and 1 GiB extracted bytes. Mod store updates
+atomically replace installed `.pk4` files (cleaning any stale `bof3-<id>.pk4` copy) after SHA-256
+and manifest validation.
 
 ### Integrity and signing status
 

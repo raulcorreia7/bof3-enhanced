@@ -137,16 +137,36 @@ constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
     {
         return false;
     }
-    if (!tbl.contains("api_version"))
+    if (const auto cat = tbl["category"].value<std::string_view>())
     {
-        return true;
+        out.category = std::string(*cat);
     }
-    const auto api = tbl["api_version"].value<std::int64_t>();
-    if (!api || *api < 1)
+    if (const auto restart = tbl["restart_required"].value<bool>())
     {
-        return false;
+        out.restart_required = *restart;
     }
-    out.api_version = *api;
+    else if (out.category == "movie")
+    {
+        out.restart_required = true;
+    }
+    if (tbl.contains("api_version"))
+    {
+        const auto api = tbl["api_version"].value<std::int64_t>();
+        if (!api || *api < 1)
+        {
+            return false;
+        }
+        out.api_version = *api;
+    }
+    else if (tbl.contains("schema"))
+    {
+        const auto schema = tbl["schema"].value<std::int64_t>();
+        if (!schema || *schema < 1)
+        {
+            return false;
+        }
+        out.api_version = *schema;
+    }
     return true;
 }
 
@@ -268,7 +288,7 @@ std::optional<ModUpdateStatus> CheckEntryCompatibility(const StorePackEntry& ent
                                                        std::int64_t host_api_version,
                                                        std::string_view engine_version)
 {
-    if (entry.api_version != host_api_version)
+    if (entry.api_version < 1 || entry.api_version > host_api_version)
     {
         return ModUpdateStatus{.state = ModUpdateState::Incompatible,
                                .badge = "Incompatible",
@@ -398,8 +418,12 @@ StoreCatalogResult ParseModCatalog(std::string_view toml_text, bool custom_sourc
         return result;
     }
     const toml::table& root = parsed.table();
+    const bool has_schema = root.contains("schema");
+    const bool has_version = root.contains("version");
+    const auto schema_v = root["schema"].value<std::int64_t>();
     const auto version = root["version"].value<std::int64_t>();
-    if (!version || *version != 1)
+    if ((!has_schema && !has_version) || (has_schema && (!schema_v || *schema_v != 1)) ||
+        (has_version && (!version || *version != 1)))
     {
         result.error = "Unsupported catalog version";
         return result;
@@ -475,6 +499,11 @@ StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<con
         std::filesystem::remove(tmp_path, ec);
         return {.ok = false, .message = "Failed to install pack into mods directory"};
     }
+    const std::filesystem::path prefixed = mods_dir / std::format("bof3-{}.pk4", entry.id);
+    if (std::filesystem::exists(prefixed, ec))
+    {
+        std::filesystem::remove(prefixed, ec);
+    }
     return {.ok = true, .message = std::format("Installed {}", entry.name)};
 }
 
@@ -501,13 +530,25 @@ StoreActionResult RemoveInstalledMod(std::string_view id, const std::filesystem:
     {
         return {.ok = false, .message = "Invalid mod ID or mods directory"};
     }
-    const std::filesystem::path dst_path = mods_dir / std::format("{}.pk4", id);
+    const std::filesystem::path primary = mods_dir / std::format("{}.pk4", id);
+    const std::filesystem::path prefixed = mods_dir / std::format("bof3-{}.pk4", id);
     std::error_code ec;
-    if (!std::filesystem::exists(dst_path, ec))
+    const bool has_primary = std::filesystem::exists(primary, ec);
+    const bool has_prefixed = std::filesystem::exists(prefixed, ec);
+    if (!has_primary && !has_prefixed)
     {
         return {.ok = false, .message = "Pack is not installed"};
     }
-    if (!std::filesystem::remove(dst_path, ec) || ec)
+    bool ok = true;
+    if (has_primary)
+    {
+        ok = std::filesystem::remove(primary, ec) && !ec && ok;
+    }
+    if (has_prefixed)
+    {
+        ok = std::filesystem::remove(prefixed, ec) && !ec && ok;
+    }
+    if (!ok)
     {
         return {.ok = false, .message = "Failed to remove installed pack"};
     }

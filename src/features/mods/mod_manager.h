@@ -103,6 +103,7 @@ public:
 
     void ResetSettings(std::size_t index);
     bool Install(std::string_view id, std::span<const std::uint8_t> bytes);
+    bool Remove(std::string_view id, Settings& settings, LaunchOverrides& overrides);
     bool Toggle(std::size_t index, Settings& settings, LaunchOverrides& overrides);
 
     [[nodiscard]] const auto& Items() const { return m_items; }

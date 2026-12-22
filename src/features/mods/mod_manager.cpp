@@ -296,17 +296,25 @@ bool ModManager::RefreshScripts(const std::function<bool(std::size_t)>& reload)
 
 bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> bytes)
 {
-    if (!CanInstall() || !ValidModId(id) || bytes.empty() || bytes.size() > kArchiveLimit ||
-        std::ranges::any_of(m_items, [&](const auto& item) { return item.pack.id == id; }))
+    if (!CanInstall() || !ValidModId(id) || bytes.empty() || bytes.size() > kArchiveLimit)
     {
         return false;
     }
-    const auto file = m_directory / std::format("bof3-{}.pk4", id);
+    const auto existing =
+        std::ranges::find(m_items, id, [](const auto& item) { return item.pack.id; });
+    const bool replacing = existing != m_items.end();
+    const auto file =
+        replacing ? existing->pack.source_path : (m_directory / std::format("bof3-{}.pk4", id));
     const auto stage = m_directory / std::format(".bof3-{}.install", id);
     std::error_code ec;
     if (!core::EnsureParentDir(file) ||
         !std::filesystem::is_directory(core::LinkStatus(m_directory, ec)) ||
-        !CanAddMod(m_directory, id) || !std::filesystem::create_directory(stage, ec))
+        (!replacing && !CanAddMod(m_directory, id)))
+    {
+        return false;
+    }
+    std::filesystem::remove_all(stage, ec);
+    if (!std::filesystem::create_directory(stage, ec))
     {
         return false;
     }
@@ -317,23 +325,85 @@ bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> byte
         pack && pack->id == id && !pack->native.has_value() && ValidDisplayPayload(*pack);
     // A previous installation may still be selected on disk. Never reactivate it silently.
     const bool ready =
-        valid && (!ReadSelection(m_selection).contains(SelectionKey(*pack)) || SaveSelection());
+        valid &&
+        (replacing || !ReadSelection(m_selection).contains(SelectionKey(*pack)) || SaveSelection());
+    bool installed = false;
     if (ready)
     {
-        // Publish the verified inode without replacing an existing file or link.
-        std::filesystem::create_hard_link(temp, file, ec);
+        if (replacing)
+        {
+            std::string replace_err;
+            installed = core::ReplaceFileAtomicPlatform(temp, file, &replace_err);
+        }
+        else
+        {
+            std::filesystem::create_hard_link(temp, file, ec);
+            installed = !ec;
+        }
     }
-    const bool installed = ready && !ec;
     std::filesystem::remove(temp, ec);
     std::filesystem::remove(stage, ec);
     if (!installed)
     {
         return false;
     }
+    pack->source_path = file;
+    pack->filename = file.filename();
+    if (replacing)
+    {
+        const bool was_enabled = existing->enabled;
+        existing->pack = std::move(*pack);
+        existing->enabled = was_enabled;
+        existing->started = false;
+        if (was_enabled && !existing->pack.scripts.empty())
+        {
+            m_start_pending = true;
+        }
+        m_has_scripts = std::ranges::any_of(m_items, [](const auto& mod)
+                                            { return mod.enabled && !mod.pack.scripts.empty(); });
+        if (!m_selection.empty())
+        {
+            (void)SaveSelection();
+        }
+        return true;
+    }
     const auto pos = std::ranges::lower_bound(m_items, pack->filename, {},
                                               [](const auto& item) { return item.pack.filename; });
     m_items.insert(pos, InstalledMod{std::move(*pack)});
     return true;
+}
+
+bool ModManager::Remove(std::string_view id, Settings& settings, LaunchOverrides& overrides)
+{
+    if (!CanInstall() || !ValidModId(id))
+    {
+        return false;
+    }
+    const auto it = std::ranges::find(m_items, id, [](const auto& item) { return item.pack.id; });
+    if (it != m_items.end())
+    {
+        if (it->enabled)
+        {
+            (void)Change(static_cast<std::size_t>(it - m_items.begin()), settings, overrides);
+        }
+        const auto path = it->pack.source_path;
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+        m_items.erase(it);
+        m_has_scripts = std::ranges::any_of(m_items, [](const auto& mod)
+                                            { return mod.enabled && !mod.pack.scripts.empty(); });
+        if (!m_selection.empty())
+        {
+            (void)SaveSelection();
+        }
+        return !ec;
+    }
+    const auto fallback_a = m_directory / std::format("{}.pk4", id);
+    const auto fallback_b = m_directory / std::format("bof3-{}.pk4", id);
+    std::error_code ec;
+    const bool removed_a = std::filesystem::remove(fallback_a, ec);
+    const bool removed_b = std::filesystem::remove(fallback_b, ec);
+    return removed_a || removed_b;
 }
 
 bool ModManager::Activate(const Options& options, Settings& settings, LaunchOverrides& overrides)
@@ -696,7 +766,9 @@ std::string ModManager::ActiveModSetToken() const
             summary.push_back(',');
         }
         const std::string_view ver =
-            pack.mod && pack.mod->version ? std::string_view(*pack.mod->version) : "0";
+            !pack.version.empty()
+                ? std::string_view(pack.version)
+                : (pack.mod && pack.mod->version ? std::string_view(*pack.mod->version) : "0");
         summary += std::format("{}@{}", pack.id, ver);
         payload += SelectionKey(pack);
         payload.push_back('\n');

@@ -47,19 +47,21 @@ Repeat `--mod` to select more packs. Explicit choices take precedence over `mods
 Create a directory with two files. Save this manifest as `mod.toml`.
 
 ```toml
-api_version = 1
+schema = 1
 id = "first-look"
 name = "First Look"
+version = "1.0.0"
+category = "profile"
 description = "Render at 2x with a sharp output filter."
 profile = "profile.toml"
 ```
 
-Save the display settings as `profile.toml` using the canonical capture schema (`schema_version = 2`
-is required; only canonical `[display.*]`, `[audio.*]`, `[gameplay.*]`, `[cheats.*]` and
-`[controls.*]` sections are accepted; other schemas and sections are rejected).
+Save the display settings as `profile.toml` using the unified base schema (`schema_version = 1` or
+`schema = 1` is required; only canonical `[display.*]`, `[audio.*]`, `[gameplay.*]`, `[cheats.*]`
+and `[controls.*]` sections are accepted; other schemas and sections are rejected).
 
 ```toml
-schema_version = 2
+schema_version = 1
 [display.resolution]
 internal_res = 2
 
@@ -110,10 +112,11 @@ bytes.
 | Pack type       | `mod.toml` entry                                           | Use it to…                                                                                                                                                                                                                         |
 | --------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Display profile | `profile = "profile.toml"`                                 | Apply immediate canonical `[display.*]`/`[audio.*]`/`[gameplay.*]`/`[cheats.*]`/`[controls.*]` settings and glow palettes.                                                                                                         |
-| Overlay theme   | `theme = "theme.toml"`                                     | Set a modern overlay palette and an optional pixel emblem.                                                                                                                                                                         |
+| Overlay theme   | `theme = "theme.toml"`                                     | Set a modern overlay palette and an optional pixel emblem. (The legacy bundled `themes.pk4` pack is retired; custom user themes remain supported.)                                                                                 |
 | Language bundle | `[[languages]]` entries in `languages.pk4`                 | Not a selectable mod. Optional pack in `languages/` beside the executable carries the menu catalogs (and, as they land, full-game text families); official desktop archives do not bundle it. See [Localization](localization.md). |
-| Script mod      | `api = 1` and `scripts/control.luau`                       | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                                                                                          |
+| Script mod      | `scripts = true` (or `api = 1`) and `scripts/control.luau` | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                                                                                          |
 | Texture pack    | `textures = true` with optional `profile = "profile.toml"` | Replace 4x textures from `media/render/` while the pack is enabled.                                                                                                                                                                |
+| Opening movie   | `movie = true` (optional `media = true`)                   | Optional downloadable 60fps MPEG-1 opening video pack (`media/movies/opening-{720,1080,1440}.mpg`, up to 256 MiB). Never bundled in release binaries or APKs.                                                                        |
 
 A texture pack stores 4x RGB or RGBA PNGs (or raw `.rgba`) under
 `media/render/<width>x<height>-<fnv64>.png`, where the width and height are the original draw
@@ -170,11 +173,15 @@ accent, primary text and danger colors. For an emblem in its own file, omit the 
 `emblem = "assets/ui/emblem.txt"` to `mod.toml`. Store the 256 digits without a newline. The emblem
 resolves inside its own pack.
 
-Selectable packs allow up to 1,024 entries, a 64 MiB archive and 64 MiB total uncompressed. The
-manifest allows 4 KiB for assets and 64 KiB for scripts. Profiles and themes allow 64 KiB. A script
-pack allows 128 files under `scripts/`, 256 KiB per source and 2 MiB combined. Payload text must be
-nonempty and contain no NUL bytes. A language bundle allows up to 32 catalogs, each at most 256 KiB,
-with at most 256 KiB of bitmap glyphs per catalog.
+Selectable packs allow up to 1,024 entries, a 256 MiB archive and 256 MiB total uncompressed (raised
+to accommodate optional 60fps opening movie packs). The manifest allows 4 KiB for assets and 64 KiB
+for scripts. Profiles and themes allow 64 KiB. A script pack allows 128 files under `scripts/`, 256
+KiB per source and 2 MiB combined. Payload text must be nonempty and contain no NUL bytes. A language
+bundle allows up to 32 catalogs, each at most 256 KiB, with at most 256 KiB of bitmap glyphs per
+catalog.
+
+Optional self-describing pack metadata fields are accepted on all packs: `version`, `author`,
+`category`, and `min_engine_version`.
 
 ## Distribute a pack
 
@@ -183,11 +190,13 @@ changes. Keep the game disc separate. Before sharing, test in a clean `mods/` di
 disable the pack, and check its behavior alongside compatible packs. For scripts that change
 rewards, use a copy of your saves.
 
-For a store listing, host the final archive at an HTTPS release URL and add it to a version 1
-catalog. The entry below describes the `battle-chain` pack from the v0.3.0 Mod Packs release. For
-your own pack, replace the metadata, URL, SHA-256 and exact byte count with values for your archive.
+For a store listing, host the final archive at an HTTPS release URL and add it to a unified base
+version `1` catalog (`schema = 1` or `version = 1`). The entry below describes the `battle-chain`
+pack from the v0.3.0 Mod Packs release. For your own pack, replace the metadata, URL, SHA-256 and
+exact byte count with values for your archive.
 
 ```toml
+schema = 1
 version = 1
 
 [[packs]]
