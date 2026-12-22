@@ -23,9 +23,10 @@ ANDROID_BUILD_DIR ?= build/$(ANDROID_PRESET)
 ANDROID_TEST_DIR := build/android-tests
 GIT_CLIFF ?= $(if $(shell command -v git-cliff 2>/dev/null),git-cliff,uvx --quiet git-cliff@2.10.1)
 KACL ?= $(if $(shell command -v kacl-cli 2>/dev/null),kacl-cli,uvx --quiet --from python-kacl==0.6.7 kacl-cli)
+WASM_WEB_IMAGE ?= bof3-enhanced-web:local
 
 .DEFAULT_GOAL := help
-.PHONY: help doctor setup sync presets decomp-bump dev build release debug test-dev classic test-classic headers tests pgo package deploy android android-test bof3-classic-psx wasm-dev wasm-release test-wasm changelog release-check release-notes release-prepare run run-dev test test-asan test-rpi3 test-steamdeck slice sim soak bench format format-check check-luau check-boundaries lint check-fast check clean distclean distclean-all
+.PHONY: help doctor setup sync presets decomp-bump dev build release debug test-dev classic test-classic headers tests pgo package deploy android android-test bof3-classic-psx wasm-dev wasm-release test-wasm wasm-web-image changelog release-check release-notes release-prepare run run-dev test test-asan test-rpi3 test-steamdeck slice sim soak bench format format-check check-luau check-boundaries lint check-fast check clean distclean distclean-all
 
 ##@ Start
 help: ## Show available targets.
@@ -110,6 +111,9 @@ wasm-release: ## Configure and build optimized WebAssembly targets (Emscripten -
 
 test-wasm: ## Build and run headless Node.js WebAssembly smoke tests.
 	$(DEV_TASKS) wasm --preset wasm-dev --cmake-args "$(CMAKE_ARGS)" --jobs $(JOBS) --test
+
+wasm-web-image: ## Build the public WebAssembly static web container image.
+	$(DEV_TASKS) wasm-web-image --tag "$(WASM_WEB_IMAGE)"
 
 ##@ Release notes and tags
 changelog: ## Draft CHANGELOG bullets since last tag (SINCE=ref).
