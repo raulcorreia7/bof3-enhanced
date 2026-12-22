@@ -653,6 +653,99 @@ const GamePixelGlyph* LookupGamePixelGlyph(char32_t cp) noexcept
     return it == table.extended.end() ? nullptr : &it->second;
 }
 
+namespace
+{
+template <typename SampleFn>
+void WriteScale2xCell(UpscaledGlyphMask& out, int x, int y, SampleFn&& sample) noexcept
+{
+    const bool e = sample(x, y);
+    const bool a = sample(x, y - 1);
+    const bool b = sample(x + 1, y);
+    const bool c = sample(x - 1, y);
+    const bool d = sample(x, y + 1);
+    bool e0 = e;
+    bool e1 = e;
+    bool e2 = e;
+    bool e3 = e;
+    if (c != b && a != d)
+    {
+        e0 = c == a ? a : e;
+        e1 = a == b ? b : e;
+        e2 = c == d ? c : e;
+        e3 = d == b ? b : e;
+    }
+    constexpr std::uint32_t kMsb = 0x80000000U;
+    auto set_pixel = [&out](int px, int py, bool on) noexcept
+    {
+        if (on)
+        {
+            out.rows[static_cast<std::size_t>(py)] |= kMsb >> static_cast<unsigned>(px);
+        }
+    };
+    const int ox = x * kGameHQScale;
+    const int oy = y * kGameHQScale;
+    set_pixel(ox, oy, e0);
+    set_pixel(ox + 1, oy, e1);
+    set_pixel(ox, oy + 1, e2);
+    set_pixel(ox + 1, oy + 1, e3);
+}
+
+template <typename SampleFn>
+[[nodiscard]] UpscaledGlyphMask Scale2xGlyph(int src_w, int src_h, int bearing_x, int advance,
+                                             SampleFn&& sample) noexcept
+{
+    UpscaledGlyphMask out{};
+    const int clamped_w = std::clamp(src_w, 0, kGameHQGlyphMaxWidth / kGameHQScale);
+    const int clamped_h = std::clamp(src_h, 0, kGameHQGlyphMaxHeight / kGameHQScale);
+    out.width = clamped_w * kGameHQScale;
+    out.height = clamped_h * kGameHQScale;
+    out.bearing_x = bearing_x * kGameHQScale;
+    out.advance = advance * kGameHQScale;
+    for (int y = 0; y < clamped_h; ++y)
+    {
+        for (int x = 0; x < clamped_w; ++x)
+        {
+            WriteScale2xCell(out, x, y, sample);
+        }
+    }
+    return out;
+}
+} // namespace
+
+UpscaledGlyphMask UpscaleGameGlyph2x(const GamePixelGlyph& glyph) noexcept
+{
+    constexpr std::uint8_t kHighBit = 0x80U;
+    const int src_w = std::clamp(glyph.width, 0, kGamePixelGlyphWidth);
+    auto sample = [&glyph, src_w](int x, int y) noexcept -> bool
+    {
+        if (x < 0 || x >= src_w || x >= kGamePixelGlyphWidth || y < 0 || y >= kGamePixelGlyphHeight)
+        {
+            return false;
+        }
+        return (glyph.rows[static_cast<std::size_t>(y)] & (kHighBit >> static_cast<unsigned>(x))) !=
+               0U;
+    };
+    return Scale2xGlyph(src_w, kGamePixelGlyphHeight, glyph.bearing_x, glyph.advance, sample);
+}
+
+UpscaledGlyphMask UpscaleBitmapGlyph2x(std::span<const std::uint16_t> rows, int width,
+                                       int bearing_x, int advance) noexcept
+{
+    const int src_w = std::clamp(width, 0, kGameHQGlyphMaxWidth / kGameHQScale);
+    const int src_h = std::min(static_cast<int>(rows.size()), kGameHQGlyphMaxHeight / kGameHQScale);
+    const int effective_advance = advance > 0 ? advance : src_w;
+    auto sample = [rows, src_w, src_h](int x, int y) noexcept -> bool
+    {
+        if (x < 0 || x >= src_w || y < 0 || y >= src_h)
+        {
+            return false;
+        }
+        const auto shift = static_cast<unsigned>(src_w - 1 - x);
+        return (rows[static_cast<std::size_t>(y)] & (1U << shift)) != 0U;
+    };
+    return Scale2xGlyph(src_w, src_h, bearing_x, effective_advance, sample);
+}
+
 Color4 GameTextPaletteColor(int palette_index) noexcept
 {
     constexpr int kPaletteMask = 0x7;

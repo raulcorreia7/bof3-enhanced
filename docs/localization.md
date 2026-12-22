@@ -134,11 +134,24 @@ Built-in coverage includes:
 
 Choose the overlay font under **Display > Overlays > UI Font** (or `[display.hud] ui_font` in TOML):
 
-| Value    | Behavior                                                                    |
-| -------- | --------------------------------------------------------------------------- |
-| `game`   | Uses disc `SkinAtlas` ASCII when loaded, plus built-in BOF3 pixel fallback. |
-| `pixel`  | Uses the built-in BOF3 8x12 pixel font everywhere with drop-shadows.        |
-| `modern` | Uses the embedded Inter TrueType typeface.                                  |
+| Value     | Behavior                                                                        |
+| --------- | ------------------------------------------------------------------------------- |
+| `game`    | Uses disc `SkinAtlas` ASCII when loaded, plus built-in BOF3 pixel fallback.     |
+| `pixel`   | Uses the built-in BOF3 8x12 pixel font everywhere with drop-shadows.            |
+| `modern`  | Uses the embedded Inter TrueType typeface (or a drop-in custom TTF/OTF).        |
+| `game_hq` | Uses 2x Scale2x/EPX edge-smoothed BOF3 pixel glyphs with original drop-shadows. |
+
+To override the `modern` typeface with a custom TTF or OTF font (up to 16 MiB per file), place:
+
+- Local overrides: `localization/fonts/ui.ttf` (or `ui.otf`) and optional `ui_bold.ttf` (or
+  `ui_bold.otf`). Changes hot-reload automatically through `Localization::FontRevision()`.
+- Mod or language packs: `fonts/ui.ttf` (or `assets/fonts/ui.ttf` / `.otf`) and optional
+  `ui_bold.ttf` (or `.otf`).
+
+Priority order is active mod pack, then local `localization/fonts/`, then active language pack.
+Every candidate font is validated with `stbtt_InitFont` before swapping; missing or invalid fonts
+fall back cleanly to the built-in Inter typeface (and missing bold weights reuse the validated
+custom regular font).
 
 For CJK, Hangul, or scripts outside the built-in 8x12 set, supply an optional Unifont `.hex` bitmap
 file (`localization.hex` locally, or `assets/localization.hex` / `assets/localizations/<code>.hex`
