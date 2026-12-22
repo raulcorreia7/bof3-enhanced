@@ -302,6 +302,35 @@ struct DevRoomDiagnostics
     char disc_text[kDevRoomNameMax];
 };
 
+inline constexpr int kDevRoomMaxHudStations = 24;
+
+struct DevRoomHudStation
+{
+    int x = 0;
+    int y = 0;
+    int room = 0;
+    bool is_modder = false;
+    char label[kDevRoomNameMax]{};
+    char detail[kDevRoomNameMax]{};
+};
+
+struct DevRoomHudSnapshot
+{
+    bool in_dev_room = false;
+    int player_x = 0;
+    int player_y = 0;
+    int active_wing = -1;
+    char wing_name[kDevRoomNameMax]{};
+    std::uint32_t wing_color = 0U;
+    int nearby_station_index = -1;
+    char nearby_label[kDevRoomNameMax]{};
+    char nearby_detail[kDevRoomNameMax]{};
+    int return_pad_x = 0;
+    int return_pad_y = 0;
+    int station_count = 0;
+    DevRoomHudStation stations[kDevRoomMaxHudStations]{};
+};
+
 struct DevRoom
 {
     int (*area_count)();
@@ -395,6 +424,7 @@ struct DevRoom
     bool (*set_battle_party_full)() = nullptr;
     int (*hall_station_count)() = nullptr;
     bool (*hall_station)(int index, DevRoomWorldStation& out) = nullptr;
+    bool (*hud_snapshot)(DevRoomHudSnapshot& out) = nullptr;
 };
 
 } // namespace machine

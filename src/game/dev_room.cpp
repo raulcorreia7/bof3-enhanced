@@ -144,8 +144,19 @@ constexpr std::size_t kDevStationResultCap = 192U;
 constexpr int kDevMaxEnemyHp = 65535;
 constexpr int kDevMaxBgmId = 255;
 constexpr int kDevMaxEncounterSteps = 65535;
+// Area 190 tile palette swatches (upper byte selects palette cell 0..15).
+constexpr std::array<u32, 9> kDevWorldWingColors = {{
+    0x0E800000U, // Control Room (hub)
+    0x0A800000U, // World Hall
+    0x04800000U, // Bestiary Hall
+    0x09800000U, // Inventory Hall
+    0x0B800000U, // Training Hall
+    0x05800000U, // Visual Lab
+    0x08800000U, // Audio Lab
+    0x03800000U, // Scenario Lab
+    0x0F800000U, // Modder Wing
+}};
 constexpr u32 kDevWorldTileWallColor = 0x07800000U;
-constexpr u32 kDevWorldTileFloorColor = 0x0E800000U;
 constexpr u32 kDevWorldTileCorridorColor = 0x06800000U;
 constexpr u32 kDevWorldTilePadColor = 0x0D800000U;
 constexpr u32 kDevWorldTileStationColor = 0x0C800000U;
@@ -535,10 +546,22 @@ void ClearWorldRoomGrid(u8* codes, u16* grid, int cells)
 void PaintWorldRoomTiles(u32* tiles)
 {
     tiles[kDevWorldTileWall] = kDevWorldTileWallColor; // light steel panel walls
-    tiles[kDevWorldTileFloor] = kDevWorldTileFloorColor; // dark VR training grid floor
     tiles[kDevWorldTileCorridor] = kDevWorldTileCorridorColor; // medium steel corridor grid
     tiles[kDevWorldTilePad] = kDevWorldTilePadColor; // pale return pad
     tiles[kDevWorldTileStation] = kDevWorldTileStationColor; // amber station pads
+    for (std::size_t i = 0; i < kDevWorldWingColors.size(); ++i)
+    {
+        tiles[layout::kTileWingBase + i] = kDevWorldWingColors[i];
+    }
+}
+
+layout::GridPoint ResolveWorldStationCoords(const machine::DevRoomWorldStation& row, int& auto_slot)
+{
+    if (row.x >= 0 && row.y >= 0)
+    {
+        return {row.x, row.y};
+    }
+    return layout::ResolveModderSlot(auto_slot++);
 }
 
 void MarkStationCell(const u8* codes, u16* grid, int x, int y)
@@ -555,7 +578,7 @@ void MarkStationCell(const u8* codes, u16* grid, int x, int y)
 }
 
 void MarkExtensionStationCells(const u8* codes, u16* grid,
-                               const machine::DevRoomWorldExtension& provider)
+                               const machine::DevRoomWorldExtension& provider, int& auto_slot)
 {
     if (provider.count == nullptr || provider.station == nullptr)
     {
@@ -567,7 +590,8 @@ void MarkExtensionStationCells(const u8* codes, u16* grid,
         machine::DevRoomWorldStation row{};
         if (provider.station(provider.context, index, row))
         {
-            MarkStationCell(codes, grid, row.x, row.y);
+            const layout::GridPoint pt = ResolveWorldStationCoords(row, auto_slot);
+            MarkStationCell(codes, grid, pt.x, pt.y);
         }
     }
 }
@@ -615,12 +639,13 @@ void FillWorldRoomCells(u8* codes, u16* grid)
     {
         MarkStationPad(codes, grid, station);
     }
+    int auto_slot = 0;
     for (int i = 0; i < DevRoomWorldExtensionCount(); ++i)
     {
         machine::DevRoomWorldExtension provider{};
         if (DevRoomWorldExtensionAt(i, provider))
         {
-            MarkExtensionStationCells(codes, grid, provider);
+            MarkExtensionStationCells(codes, grid, provider, auto_slot);
         }
     }
 }
@@ -923,7 +948,7 @@ void TriggerWorldExtensionStation(const machine::DevRoomWorldStation& row)
 }
 
 int FindProviderWorldStation(const machine::DevRoomWorldExtension& provider, int px, int py,
-                             machine::DevRoomWorldStation& out)
+                             int& auto_slot, machine::DevRoomWorldStation& out)
 {
     if (provider.count == nullptr || provider.station == nullptr)
     {
@@ -933,8 +958,15 @@ int FindProviderWorldStation(const machine::DevRoomWorldExtension& provider, int
     for (int index = 0; index < count; ++index)
     {
         machine::DevRoomWorldStation row{};
-        if (provider.station(provider.context, index, row) && row.x == px && row.y == py)
+        if (!provider.station(provider.context, index, row))
         {
+            continue;
+        }
+        const layout::GridPoint pt = ResolveWorldStationCoords(row, auto_slot);
+        if (pt.x == px && pt.y == py)
+        {
+            row.x = pt.x;
+            row.y = pt.y;
             out = row;
             return index;
         }
@@ -944,6 +976,7 @@ int FindProviderWorldStation(const machine::DevRoomWorldExtension& provider, int
 
 bool TryEnterWorldExtensionStation(int px, int py)
 {
+    int auto_slot = 0;
     for (int i = 0; i < DevRoomWorldExtensionCount(); ++i)
     {
         machine::DevRoomWorldExtension provider{};
@@ -952,7 +985,7 @@ bool TryEnterWorldExtensionStation(int px, int py)
             continue;
         }
         machine::DevRoomWorldStation row{};
-        const int index = FindProviderWorldStation(provider, px, py, row);
+        const int index = FindProviderWorldStation(provider, px, py, auto_slot, row);
         if (index < 0)
         {
             continue;
@@ -1051,7 +1084,7 @@ bool PrepareWorldRoomMap()
 
     const std::size_t tile_offset =
         grid_offset + (((static_cast<std::size_t>(cells) + 1U) / 2U) * sizeof(u32));
-    if (tile_offset + ((static_cast<std::size_t>(kDevWorldTileStation) + 1U) * sizeof(u32)) >
+    if (tile_offset + ((static_cast<std::size_t>(layout::kTileWingMax) + 1U) * sizeof(u32)) >
         kDevWorldMapArenaBytes)
     {
         return false;
@@ -2024,6 +2057,111 @@ bool DevRoomHallStation(int index, machine::DevRoomWorldStation& out)
     return true;
 }
 
+void RecordNearbyHudStation(machine::DevRoomHudSnapshot& out, const machine::DevRoomHudStation& dst,
+                            int px, int py, int& best_dist_sq)
+{
+    const int dx = dst.x - px;
+    const int dy = dst.y - py;
+    const int dist_sq = (dx * dx) + (dy * dy);
+    if (std::abs(dx) <= 2 && std::abs(dy) <= 2 && dist_sq < best_dist_sq)
+    {
+        best_dist_sq = dist_sq;
+        out.nearby_station_index = out.station_count;
+        CopyText(out.nearby_label, sizeof(out.nearby_label), dst.label);
+        CopyText(out.nearby_detail, sizeof(out.nearby_detail), dst.detail);
+    }
+}
+
+void AppendExtensionHudStations(machine::DevRoomHudSnapshot& out, int px, int py, int& best_dist_sq)
+{
+    int auto_slot = 0;
+    for (int i = 0; i < DevRoomWorldExtensionCount(); ++i)
+    {
+        machine::DevRoomWorldExtension provider{};
+        if (!DevRoomWorldExtensionAt(i, provider) || provider.count == nullptr ||
+            provider.station == nullptr)
+        {
+            continue;
+        }
+        const int count = std::max(0, provider.count(provider.context));
+        for (int index = 0; index < count; ++index)
+        {
+            if (out.station_count >= machine::kDevRoomMaxHudStations)
+            {
+                return;
+            }
+            machine::DevRoomWorldStation row{};
+            if (!provider.station(provider.context, index, row))
+            {
+                continue;
+            }
+            const layout::GridPoint pt = ResolveWorldStationCoords(row, auto_slot);
+            machine::DevRoomHudStation& dst = out.stations[out.station_count];
+            dst.x = pt.x;
+            dst.y = pt.y;
+            dst.room = row.room;
+            dst.is_modder = true;
+            CopyText(dst.label, sizeof(dst.label),
+                     row.label != nullptr ? row.label : "Mod Station");
+            CopyText(dst.detail, sizeof(dst.detail),
+                     row.detail != nullptr ? row.detail : "Modder Wing extension");
+            RecordNearbyHudStation(out, dst, px, py, best_dist_sq);
+            ++out.station_count;
+        }
+    }
+}
+
+bool DevRoomHudSnapshotQuery(machine::DevRoomHudSnapshot& out)
+{
+    out = {};
+    if (!g_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || g_GameAreaId != kDevRoomAreaId)
+    {
+        return false;
+    }
+    const int px = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
+    const int py = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
+    out.in_dev_room = true;
+    out.player_x = px;
+    out.player_y = py;
+    out.return_pad_x = (kDevWorldPadX0 + kDevWorldPadX1) / 2;
+    out.return_pad_y = (kDevWorldPadY0 + kDevWorldPadY1) / 2;
+    if (const layout::RoomRect* room = layout::RoomAt(px, py); room != nullptr)
+    {
+        out.active_wing = room->wing_index;
+        CopyText(out.wing_name, sizeof(out.wing_name), room->name);
+        out.wing_color = room->minimap_rgba;
+    }
+    else
+    {
+        CopyText(out.wing_name, sizeof(out.wing_name), "Dev Room");
+        out.wing_color = 0x5FA8E0FFU;
+    }
+    int best_dist_sq = 1000;
+    for (const auto& src : layout::kBuiltInStations)
+    {
+        if (out.station_count >= machine::kDevRoomMaxHudStations)
+        {
+            break;
+        }
+        machine::DevRoomHudStation& dst = out.stations[out.station_count];
+        dst.x = src.x;
+        dst.y = src.y;
+        dst.room = src.room;
+        dst.is_modder = false;
+        CopyText(dst.label, sizeof(dst.label), src.label);
+        CopyText(dst.detail, sizeof(dst.detail), src.detail);
+        RecordNearbyHudStation(out, dst, px, py, best_dist_sq);
+        ++out.station_count;
+    }
+    AppendExtensionHudStations(out, px, py, best_dist_sq);
+    if (out.nearby_station_index < 0 && layout::ReturnPadContains(px, py))
+    {
+        CopyText(out.nearby_label, sizeof(out.nearby_label), "Return Pad");
+        CopyText(out.nearby_detail, sizeof(out.nearby_detail), "Press R to return to the field");
+    }
+    return true;
+}
+
 void DevRoomReset()
 {
     ClearPending();
@@ -2823,6 +2961,7 @@ void BindStateServices(machine::DevRoom& services)
     services.set_battle_party_full = &DevRoomSetBattlePartyFull;
     services.hall_station_count = &DevRoomHallStationCount;
     services.hall_station = &DevRoomHallStation;
+    services.hud_snapshot = &DevRoomHudSnapshotQuery;
 }
 } // namespace
 
