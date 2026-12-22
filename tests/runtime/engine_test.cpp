@@ -3411,6 +3411,40 @@ void CheckPacedLoopClearsMotionAlphaWithoutIdlePresent()
     CHECK(frontend::MotionInterpolationAlphaValue() == 0.0F);
 }
 
+void CheckPacedLoopHighHzUnlockForSmoothModes()
+{
+    constexpr int kTargetHz = 120;
+    frontend::SetMotionInterpolationMode(static_cast<int>(frontend::MotionInterpolationMode::Off));
+    frontend::PacedLoop locked;
+    locked.SetFrameLimit(kTargetHz);
+    const frontend::PacedPlan locked_plan = locked.BeginTick();
+    CHECK(!locked_plan.idle_present);
+
+    frontend::SetMotionInterpolationMode(
+        static_cast<int>(frontend::MotionInterpolationMode::Standard));
+    const frontend::PacedPlan std_plan = locked.BeginTick();
+    CHECK(!std_plan.idle_present);
+
+    frontend::SetMotionInterpolationMode(
+        static_cast<int>(frontend::MotionInterpolationMode::Smooth));
+    frontend::PacedLoop hfr;
+    hfr.SetFrameLimit(kTargetHz);
+    const frontend::PacedPlan hfr_plan = hfr.BeginTick(1U, false, true);
+    CHECK(hfr_plan.idle_present && hfr_plan.present_interval_ns > 0 &&
+          hfr_plan.present_interval_ns <= 9'000'000);
+
+    frontend::NullHostVideo video;
+    frontend::PacedPlan vblank_plan = hfr_plan;
+    vblank_plan.vblanks = 1U;
+    vblank_plan.present = true;
+    vblank_plan.clock_plan.alpha = 0.37;
+    (void)hfr.EndTick(video, vblank_plan, false, false);
+    CHECK(std::fabs(frontend::MotionInterpolationAlphaValue() - 0.37F) < 0.001F);
+
+    frontend::SetMotionInterpolationMode(static_cast<int>(frontend::MotionInterpolationMode::Off));
+    frontend::SetMotionInterpolationAlpha(0.0F, false);
+}
+
 void CheckMetricsRingAndFormatStack()
 {
     auto near = [](float a, float b, float eps = 0.05F) { return std::fabs(a - b) <= eps; };
@@ -3674,6 +3708,7 @@ void TestOptions()
     CheckPacedLoopFrameLimit();
     CheckPacedLoopExplicitRateNoSpinAndPresentTiming();
     CheckPacedLoopClearsMotionAlphaWithoutIdlePresent();
+    CheckPacedLoopHighHzUnlockForSmoothModes();
     CheckMetricsRingAndFormatStack();
     CheckInputStepSummary();
     CheckDigestLogAndFnv();

@@ -309,6 +309,7 @@ void TestFieldCameraSampling()
     CHECK(saved && saved->x == 8);
     history.Reset();
     CHECK(!history.HasPair() && !history.At(11U));
+    CHECK(history.Epoch() == 2U);
 }
 
 void TestFieldCameraCuts()
@@ -316,9 +317,11 @@ void TestFieldCameraCuts()
     const auto cut = [](Bof3FieldCamera next, std::uint64_t tick)
     {
         CameraHistory history;
+        const std::uint64_t initial_epoch = history.Epoch();
         history.Record({{}, 10U});
         history.Record({next, tick});
         CHECK(!history.HasPair());
+        CHECK(history.Epoch() == initial_epoch + 1U);
         const auto current = history.At(11U);
         CHECK(current && current->frame == next.frame);
     };
