@@ -11,13 +11,95 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
+  resolve-runners:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.runners.outputs.android }}
+    steps:
+      - name: Resolve runner with online probe and hosted fallback
+        id: runners
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          IS_OWNER: ${{ github.actor == github.repository_owner }}
+          IS_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RUNNER_PROBE_TOKEN: ${{ secrets.RUNNER_PROBE_TOKEN }}
+          RUNNER_API_URL: ${{ github.api_url }}
+          SELF_HOSTED_ANDROID_RUNNER: ${{ vars.SELF_HOSTED_ANDROID_RUNNER }}
+          SELF_HOSTED_LINUX_RUNNER: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          eligible = (
+              os.environ.get("IS_OWNER") == "true"
+              and os.environ.get("IS_FORK") != "true"
+              and os.environ.get("EVENT_NAME") != "pull_request_target"
+          )
+
+          online_label_sets = None
+          token = os.environ.get("RUNNER_PROBE_TOKEN", "").strip()
+          repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+          api_url = os.environ.get("RUNNER_API_URL", "https://api.github.com").rstrip("/")
+          if eligible and token and repo:
+              url = f"{api_url}/repos/{repo}/actions/runners?per_page=100"
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "User-Agent": "bof3-ci-runner-resolver",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=5) as resp:
+                      if resp.status == 200:
+                          payload = json.loads(resp.read().decode("utf-8"))
+                          online_label_sets = [
+                              {label["name"].lower() for label in runner.get("labels", []) if "name" in label}
+                              for runner in payload.get("runners", [])
+                              if runner.get("status") == "online"
+                          ]
+              except Exception:
+                  print("::notice title=Runner probe::Could not query runner status; using configured runner variables.")
+
+          def candidate_labels(raw: str) -> set[str]:
+              raw = raw.strip()
+              if raw.startswith("["):
+                  try:
+                      parsed = json.loads(raw)
+                      if isinstance(parsed, list):
+                          return {str(item).lower() for item in parsed}
+                  except Exception:
+                      pass
+              return {raw.lower()}
+
+          def pick(slot: str, candidates: list[str], hosted: str) -> str:
+              if eligible:
+                  for var_name in candidates:
+                      val = os.environ.get(var_name, "").strip()
+                      if not val:
+                          continue
+                      if online_label_sets is None:
+                          return val
+                      required = candidate_labels(val)
+                      if any(required <= labels for labels in online_label_sets):
+                          return val
+              print(f"::notice title=Runner fallback::Slot {slot} using GitHub-hosted {hosted}.")
+              return hosted
+
+          android = pick("android", ["SELF_HOSTED_ANDROID_RUNNER", "SELF_HOSTED_LINUX_RUNNER"], "ubuntu-24.04")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"android={android}", file=output)
+          PY
+
   arm64:
-    if: >-
-      ${{
-        !cancelled()
-        && github.actor == github.repository_owner
-      }}
-    runs-on: ${{ vars.SELF_HOSTED_ANDROID_RUNNER || 'ubuntu-24.04' }}
+    needs: [resolve-runners]
+    if: ${{ !cancelled() && needs.resolve-runners.result == 'success' }}
+    runs-on: ${{ needs.resolve-runners.outputs.android || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -22,6 +22,14 @@ runs:
         set -euo pipefail
         sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
         if [ -z "$sdk" ]; then
+          for candidate in /opt/android-sdk "$HOME/Android/sdk"; do
+            if [ -d "$candidate" ]; then
+              sdk="$candidate"
+              break
+            fi
+          done
+        fi
+        if [ -z "$sdk" ]; then
           echo "ANDROID_HOME or ANDROID_SDK_ROOT must be set" >&2
           exit 1
         fi
@@ -45,7 +53,9 @@ runs:
         ndk="${ANDROID_NDK_HOME:-}"
         if [ -z "$ndk" ] || [ ! -f "$ndk/build/cmake/android.toolchain.cmake" ]; then
           ndk=""
-          if [ -d "$sdk/ndk" ]; then
+          if [ -f "/opt/android-ndk/build/cmake/android.toolchain.cmake" ]; then
+            ndk="/opt/android-ndk"
+          elif [ -d "$sdk/ndk" ]; then
             while IFS= read -r candidate; do
               if [ -f "$candidate/build/cmake/android.toolchain.cmake" ]; then
                 ndk="$candidate"

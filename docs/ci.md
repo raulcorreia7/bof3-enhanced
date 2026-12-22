@@ -1,34 +1,43 @@
 # CI runners
 
 Enhanced workflows prefer self-hosted runners selected through repository variables and fall back to
-GitHub-hosted runners when a variable is empty and a hosted equivalent exists. Android builds fall
-back to GitHub-hosted `ubuntu-24.04` using `setup-android` and a resolved SDK/NDK. Jobs without a
-hosted equivalent (`SELF_HOSTED_MSVC_RUNNER` and the manual desktop runners) run only when their
-variable is set.
+GitHub-hosted runners when a variable is empty, the run is from a non-owner or fork, or the runner
+is offline. Lightweight GitHub-hosted resolver jobs (`changes` in `check.yml`, `prepare` in
+`release.yml`, and `resolve-runners` in `android.yml` and `desktop.yml`) run on `ubuntu-24.04` so
+workflows never stall when self-hosted runners are unavailable. When `secrets.RUNNER_PROBE_TOKEN` is
+configured, resolver jobs query the repository Actions runners API to skip offline runners before
+falling back; if the token is unset or the probe fails, configured variables are used directly.
 
 ## Runner policy
 
-- Repository-owner runs use the matching `SELF_HOSTED_*_RUNNER` variable when set and otherwise fall
-  back to the GitHub-hosted runner listed below. Pull requests from forks run on hosted runners and
-  never reach a self-hosted runner.
-- Linux ARM64 checks run natively on GitHub-hosted `ubuntu-26.04-arm`; Linux ARM64 releases are not
-  produced and there is no self-hosted ARM64 or emulation path.
-- `windows-msvc-wine` is gated on its variable and skips when it is unset. Android check and release
-  jobs run on `SELF_HOSTED_ANDROID_RUNNER` when set and otherwise on GitHub-hosted `ubuntu-24.04`.
-- `desktop.yml` jobs run only when `DESKTOP_LINUX_RUNNER` or `DESKTOP_WINDOWS_RUNNER` is set.
+- Repository-owner runs use the matching `SELF_HOSTED_*_RUNNER` (or `DESKTOP_*_RUNNER`) variable
+  when configured and online, and otherwise fall back to the GitHub-hosted runner listed below. Pull
+  requests from forks and `pull_request_target` runs always use hosted runners and never reach a
+  self-hosted runner.
+- Linux ARM64 checks prefer `SELF_HOSTED_LINUX_ARM64_RUNNER` and fall back to `ubuntu-26.04-arm`.
+- `windows-msvc-wine` prefers `SELF_HOSTED_MSVC_RUNNER` (running `windows-x64-msvc-wine` on Linux
+  when `/opt/msvc` is mounted) and falls back to GitHub-hosted `windows-2025` running native MSVC
+  (`windows-x64-msvc`).
+- Android check and release jobs prefer `SELF_HOSTED_ANDROID_RUNNER`, then
+  `SELF_HOSTED_LINUX_RUNNER`, and otherwise fall back to GitHub-hosted `ubuntu-24.04`.
+- `desktop.yml` jobs prefer `DESKTOP_LINUX_RUNNER` (then `SELF_HOSTED_LINUX_RUNNER`) and
+  `DESKTOP_WINDOWS_RUNNER` (then `SELF_HOSTED_WINDOWS_RUNNER`), falling back to `ubuntu-24.04` and
+  `windows-2025`.
 - Third-party actions stay pinned to a full commit SHA.
 
 ## Variables
 
-| Variable                     | Used by                                                                          | Hosted fallback                                   |
-| ---------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `SELF_HOSTED_LINUX_RUNNER`   | Check builds, lint, release prepare/publish and Linux/Windows x64 release builds | `ubuntu-26.04` (checks), `ubuntu-24.04` (release) |
-| `SELF_HOSTED_WINDOWS_RUNNER` | Native Windows MinGW check builds                                                | `windows-2025`                                    |
-| `SELF_HOSTED_MSVC_RUNNER`    | Windows MSVC check builds via Wine                                               | none; job skips                                   |
-| `SELF_HOSTED_ANDROID_RUNNER` | Android check builds and release APK builds                                      | `ubuntu-24.04`                                    |
-| `SELF_HOSTED_MACOS_RUNNER`   | macOS check and release builds                                                   | `macos-latest`                                    |
-| `DESKTOP_LINUX_RUNNER`       | Manual `desktop.yml` Linux run                                                   | none; job skips                                   |
-| `DESKTOP_WINDOWS_RUNNER`     | Manual `desktop.yml` Windows run                                                 | none; job skips                                   |
+| Variable                         | Used by                                                                              | Hosted fallback                                   |
+| -------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| `SELF_HOSTED_LINUX_RUNNER`       | Check builds, lint, release prepare/publish, Linux/Windows release, Android fallback | `ubuntu-26.04` (checks), `ubuntu-24.04` (release) |
+| `SELF_HOSTED_LINUX_ARM64_RUNNER` | Linux ARM64 check builds                                                             | `ubuntu-26.04-arm`                                |
+| `SELF_HOSTED_WINDOWS_RUNNER`     | Native Windows MinGW check builds and desktop fallback                               | `windows-2025`                                    |
+| `SELF_HOSTED_MSVC_RUNNER`        | Windows MSVC check builds via Wine                                                   | `windows-2025` (native MSVC)                      |
+| `SELF_HOSTED_ANDROID_RUNNER`     | Android check builds and release APK builds                                          | `SELF_HOSTED_LINUX_RUNNER`, then `ubuntu-24.04`   |
+| `SELF_HOSTED_MACOS_RUNNER`       | macOS check and release builds                                                       | `macos-latest`                                    |
+| `DESKTOP_LINUX_RUNNER`           | Manual `desktop.yml` Linux run                                                       | `SELF_HOSTED_LINUX_RUNNER`, then `ubuntu-24.04`   |
+| `DESKTOP_WINDOWS_RUNNER`         | Manual `desktop.yml` Windows run                                                     | `SELF_HOSTED_WINDOWS_RUNNER`, then `windows-2025` |
+| `secrets.RUNNER_PROBE_TOKEN`     | Optional token for online runner status checks in resolver jobs                      | Trusts non-empty vars when unset or unreachable   |
 
 ## Jobs
 
@@ -37,7 +46,7 @@ variable is set.
 | `check.yml`   | Linux x64/arm64, Windows MinGW, MSVC (gated), Android, macOS                | format, static checks, clang-tidy, ASan, builds and tests |
 | `release.yml` | Linux x64, Windows x86/x64 cross-builds, macOS arm64 (Darwin host), Android | release builds, verification, draft release               |
 | `android.yml` | `SELF_HOSTED_ANDROID_RUNNER` or `ubuntu-24.04`; called by `release.yml`     | arm64-v8a and x86_64 APKs on release/dispatch             |
-| `desktop.yml` | `DESKTOP_LINUX_RUNNER` and `DESKTOP_WINDOWS_RUNNER` (gated)                 | manual desktop checks                                     |
+| `desktop.yml` | `DESKTOP_LINUX_RUNNER` / `DESKTOP_WINDOWS_RUNNER` or hosted fallback        | manual desktop checks                                     |
 
 The Linux x64 and arm64 images already provide CMake 4.5.2, Ninja 1.13.2, ccache 4.14.4, mold 3.0.0,
 Clang 22.1, GCC 14.2, Python with PyYAML, `uv`/`uvx` 0.14.0, Rust 1.100.1 and the documentation
