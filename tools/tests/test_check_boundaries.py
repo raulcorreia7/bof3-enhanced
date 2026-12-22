@@ -59,6 +59,18 @@ class BoundaryStructureTests(unittest.TestCase):
         )
         self.assertEqual(check_boundaries.missing_rule_globs(REPO_ROOT), [])
 
+    def test_rejects_versioned_mod_api_tokens(self) -> None:
+        for bad in (
+            "modding::v1::Vm",
+            "modding::v2::Runtime",
+            "mod_api_v1.h",
+            "mod_api_v2.h",
+            "ModApiV1",
+        ):
+            self.assertIsNotNone(check_boundaries.MOD_API_OLD.search(bad), bad)
+        self.assertIsNone(check_boundaries.MOD_API_OLD.search("modding::Vm"))
+        self.assertIsNone(check_boundaries.MOD_API_OLD.search("mod_api.h"))
+
 
 if __name__ == "__main__":
     unittest.main()

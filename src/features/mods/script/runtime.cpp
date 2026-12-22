@@ -1,6 +1,6 @@
-#include "features/mods/v1/runtime.h"
+#include "features/mods/script/runtime.h"
 
-#include "features/mods/v1/vm.h"
+#include "features/mods/script/vm.h"
 
 #include <algorithm>
 #include <array>
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace modding::v1
+namespace modding
 {
 namespace
 {
@@ -52,9 +52,14 @@ void HashText(std::uint64_t& hash, std::string_view text)
 CModRuntime::CModRuntime(CModRuntime&& other) noexcept
     : m_mods(std::move(other.m_mods)), m_table_apis(std::move(other.m_table_apis)),
       m_merged_rows(std::move(other.m_merged_rows)), m_dispatch(std::move(other.m_dispatch)),
-      m_script_opcodes(std::move(other.m_script_opcodes)), m_emit_depth(other.m_emit_depth),
+      m_script_opcodes(std::move(other.m_script_opcodes)),
+      m_data_stage(std::move(other.m_data_stage)), m_emit_depth(other.m_emit_depth),
       m_dispatch_dirty(other.m_dispatch_dirty)
 {
+    if (!m_data_stage)
+    {
+        m_data_stage = std::make_unique<DataStageState>();
+    }
     RebindCustomEmitters();
 }
 
@@ -67,6 +72,11 @@ CModRuntime& CModRuntime::operator=(CModRuntime&& other) noexcept
         m_merged_rows = std::move(other.m_merged_rows);
         m_dispatch = std::move(other.m_dispatch);
         m_script_opcodes = std::move(other.m_script_opcodes);
+        m_data_stage = std::move(other.m_data_stage);
+        if (!m_data_stage)
+        {
+            m_data_stage = std::make_unique<DataStageState>();
+        }
         m_emit_depth = other.m_emit_depth;
         m_dispatch_dirty = other.m_dispatch_dirty;
         RebindCustomEmitters();
@@ -143,6 +153,74 @@ void CModRuntime::RegisterTableSpecs(std::span<const HookSpec> specs)
     }
 }
 
+std::unique_ptr<Vm> CModRuntime::CreateConfiguredVm(const ModLoadRequest& request,
+                                                    std::string& error)
+{
+    auto vm = Vm::Create(request.config);
+    if (!vm)
+    {
+        error = std::move(vm.error());
+        return nullptr;
+    }
+    RegisterTableSpecs(request.config.specs);
+    (*vm)->SetCustomEventCallback([this](std::string_view event, std::string_view payload)
+                                  { EmitCustom(event, payload); });
+    (*vm)->SetHooksChangedCallback([this] { m_dispatch_dirty = true; });
+    (*vm)->SetRuntimeQueriesCallback([this] { return LoadedMods(); });
+    (*vm)->SetExportCallCallback(
+        [this](std::string_view target, std::string_view name, std::string_view args)
+        { return CallModExport(target, name, args); });
+    (*vm)->SetDataStage(m_data_stage.get(), "data");
+    return std::move(*vm);
+}
+
+namespace
+{
+
+std::expected<void, std::string> RunAllDataPasses(Vm& vm, const ModLoadRequest& request,
+                                                  DataStageState& stage)
+{
+    const bool prev_frozen = stage.frozen;
+    const DataStageState snapshot = stage;
+    stage.frozen = false;
+    const auto fail = [&](std::expected<void, std::string> err)
+    {
+        stage = snapshot;
+        vm.ClearDataOverrides();
+        return err;
+    };
+    if (!request.data_source.empty())
+    {
+        if (auto res = vm.RunStageChunk(request.id + "/data.luau", request.data_source, "data");
+            !res)
+        {
+            return fail(std::move(res));
+        }
+    }
+    if (!request.data_updates_source.empty())
+    {
+        if (auto res = vm.RunStageChunk(request.id + "/data-updates.luau",
+                                        request.data_updates_source, "data-updates");
+            !res)
+        {
+            return fail(std::move(res));
+        }
+    }
+    if (!request.data_final_fixes_source.empty())
+    {
+        if (auto res = vm.RunStageChunk(request.id + "/data-final-fixes.luau",
+                                        request.data_final_fixes_source, "data-final-fixes");
+            !res)
+        {
+            return fail(std::move(res));
+        }
+    }
+    stage.frozen = prev_frozen;
+    return {};
+}
+
+}
+
 std::expected<void, std::string> CModRuntime::AddMod(ModLoadRequest request)
 {
     if (request.id.empty())
@@ -153,26 +231,30 @@ std::expected<void, std::string> CModRuntime::AddMod(ModLoadRequest request)
     {
         return std::unexpected("mod already loaded: " + request.id);
     }
-    auto vm = Vm::Create(request.config);
+    std::string error;
+    auto vm = CreateConfiguredVm(request, error);
     if (!vm)
     {
-        return std::unexpected(std::move(vm.error()));
+        return std::unexpected(std::move(error));
     }
-    RegisterTableSpecs(request.config.specs);
-    (*vm)->SetCustomEventCallback([this](std::string_view event, std::string_view payload)
-                                  { EmitCustom(event, payload); });
-    (*vm)->SetHooksChangedCallback([this] { m_dispatch_dirty = true; });
-    (*vm)->SetRuntimeQueriesCallback([this] { return LoadedMods(); });
-    (*vm)->SetExportCallCallback(
-        [this](std::string_view target, std::string_view name, std::string_view args)
-        { return CallModExport(target, name, args); });
-    if (auto loaded = (*vm)->LoadPack(request.id, request.data_source, request.control_source);
-        !loaded)
+    const DataStageState snapshot = *m_data_stage;
+    if (auto data_res = RunAllDataPasses(*vm, request, *m_data_stage); !data_res)
     {
-        return loaded;
+        return data_res;
+    }
+    m_data_stage->frozen = true;
+    if (!request.control_source.empty())
+    {
+        if (auto loaded =
+                vm->RunStageChunk(request.id + "/control.luau", request.control_source, "control");
+            !loaded)
+        {
+            *m_data_stage = snapshot;
+            return loaded;
+        }
     }
     m_mods.push_back(LoadedMod{
-        .id = std::move(request.id), .version = std::move(request.version), .vm = std::move(*vm)});
+        .id = std::move(request.id), .version = std::move(request.version), .vm = std::move(vm)});
     RebindCustomEmitters();
     RebuildDispatchTable();
     RebuildTableCache();
@@ -186,16 +268,162 @@ std::expected<void, std::string> CModRuntime::ReloadMod(ModLoadRequest request)
     {
         return AddMod(std::move(request));
     }
-    CModRuntime next;
-    if (auto loaded = next.AddMod(std::move(request)); !loaded)
+    std::string error;
+    auto vm = CreateConfiguredVm(request, error);
+    if (!vm)
     {
-        return loaded;
+        return std::unexpected(std::move(error));
     }
-    *it = std::move(next.m_mods.front());
+    const DataStageState snapshot = *m_data_stage;
+    if (auto data_res = RunAllDataPasses(*vm, request, *m_data_stage); !data_res)
+    {
+        return data_res;
+    }
+    m_data_stage->frozen = true;
+    if (!request.control_source.empty())
+    {
+        if (auto loaded =
+                vm->RunStageChunk(request.id + "/control.luau", request.control_source, "control");
+            !loaded)
+        {
+            *m_data_stage = snapshot;
+            return loaded;
+        }
+    }
+    it->version = std::move(request.version);
+    it->vm = std::move(vm);
     RebindCustomEmitters();
     RebuildDispatchTable();
     RebuildTableCache();
     return {};
+}
+
+std::vector<ModLoadError> CModRuntime::LoadAll(std::vector<ModLoadRequest> requests)
+{
+    Clear();
+    std::vector<ModLoadError> errors;
+
+    struct StagedMod
+    {
+        ModLoadRequest request;
+        std::unique_ptr<Vm> vm;
+        bool alive = true;
+    };
+
+    std::vector<StagedMod> staged;
+    staged.reserve(requests.size());
+    for (auto& request : requests)
+    {
+        if (request.id.empty())
+        {
+            errors.push_back(ModLoadError{.id = {}, .stage = "init", .message = "empty mod id"});
+            continue;
+        }
+        const bool duplicate = std::ranges::any_of(staged, [&](const StagedMod& entry)
+                                                   { return entry.request.id == request.id; });
+        if (duplicate)
+        {
+            errors.push_back(ModLoadError{
+                .id = request.id, .stage = "init", .message = "duplicate mod id: " + request.id});
+            continue;
+        }
+        std::string error;
+        auto vm = CreateConfiguredVm(request, error);
+        if (!vm)
+        {
+            errors.push_back(
+                ModLoadError{.id = request.id, .stage = "init", .message = std::move(error)});
+            continue;
+        }
+        staged.push_back(StagedMod{.request = std::move(request), .vm = std::move(vm)});
+    }
+
+    struct StagePass
+    {
+        const char* stage;
+        const char* file;
+        std::string ModLoadRequest::* source;
+    };
+
+    constexpr std::array<StagePass, 3> kPasses{
+        StagePass{"data", "data.luau", &ModLoadRequest::data_source},
+        StagePass{"data-updates", "data-updates.luau", &ModLoadRequest::data_updates_source},
+        StagePass{"data-final-fixes", "data-final-fixes.luau",
+                  &ModLoadRequest::data_final_fixes_source},
+    };
+    for (const auto& pass : kPasses)
+    {
+        for (auto& entry : staged)
+        {
+            if (!entry.alive)
+            {
+                continue;
+            }
+            const std::string& source = entry.request.*pass.source;
+            if (source.empty())
+            {
+                continue;
+            }
+            const DataStageState snapshot = *m_data_stage;
+            auto res =
+                entry.vm->RunStageChunk(entry.request.id + "/" + pass.file, source, pass.stage);
+            if (!res)
+            {
+                *m_data_stage = snapshot;
+                entry.vm->ClearDataOverrides();
+                entry.alive = false;
+                errors.push_back(ModLoadError{.id = entry.request.id,
+                                              .stage = pass.stage,
+                                              .message = std::move(res.error())});
+            }
+        }
+    }
+
+    m_data_stage->frozen = true;
+    std::vector<std::pair<std::string, std::string>> control_sources;
+    control_sources.reserve(staged.size());
+    for (auto& entry : staged)
+    {
+        if (!entry.alive)
+        {
+            continue;
+        }
+        if (!entry.request.control_source.empty())
+        {
+            control_sources.emplace_back(entry.request.id, std::move(entry.request.control_source));
+        }
+        m_mods.push_back(LoadedMod{.id = std::move(entry.request.id),
+                                   .version = std::move(entry.request.version),
+                                   .vm = std::move(entry.vm)});
+    }
+    RebindCustomEmitters();
+
+    std::vector<std::string> failed_control;
+    for (const auto& [id, source] : control_sources)
+    {
+        Vm* vm = FindVm(id);
+        if (vm == nullptr)
+        {
+            continue;
+        }
+        if (auto res = vm->RunStageChunk(id + "/control.luau", source, "control"); !res)
+        {
+            errors.push_back(
+                ModLoadError{.id = id, .stage = "control", .message = std::move(res.error())});
+            failed_control.push_back(id);
+        }
+    }
+    for (const auto& id : failed_control)
+    {
+        const auto it = std::ranges::find(m_mods, id, &LoadedMod::id);
+        if (it != m_mods.end())
+        {
+            m_mods.erase(it);
+        }
+    }
+    RebuildDispatchTable();
+    RebuildTableCache();
+    return errors;
 }
 
 bool CModRuntime::RemoveMod(std::string_view id)
@@ -217,6 +445,14 @@ void CModRuntime::Clear()
     m_merged_rows.clear();
     m_dispatch.clear();
     m_script_opcodes.clear();
+    if (!m_data_stage)
+    {
+        m_data_stage = std::make_unique<DataStageState>();
+    }
+    else
+    {
+        *m_data_stage = DataStageState{};
+    }
 }
 
 std::int64_t CModRuntime::Filter(std::string_view api, std::int64_t value,

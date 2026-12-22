@@ -7,10 +7,10 @@
 #include "engine/localization.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/mod_manager.h"
-#include "features/mods/v1/manifest.h"
-#include "features/mods/v1/records.h"
-#include "features/mods/v1/runtime.h"
-#include "features/mods/v1/vm.h"
+#include "features/mods/script/manifest.h"
+#include "features/mods/script/records.h"
+#include "features/mods/script/runtime.h"
+#include "features/mods/script/vm.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
 
@@ -32,12 +32,22 @@ namespace engine
 {
 namespace
 {
-using namespace modding::v1;
+using namespace modding;
 
 std::string Source(const ModPack& pack, const char* file)
 {
     const auto it = pack.scripts.find(file);
     return it == pack.scripts.end() ? std::string{} : it->second;
+}
+
+std::string ControlSource(const ModPack& pack)
+{
+    std::string source = Source(pack, "control.luau");
+    if (source.empty())
+    {
+        source = Source(pack, "mod.luau");
+    }
+    return source;
 }
 
 MenuBindings BindMenu(ModManager& manager, std::size_t index)
@@ -347,8 +357,15 @@ bool ScriptSession::Add(CModRuntime& next, ModManager& manager, std::size_t inde
         { return layers != nullptr ? layers->Text(key, "") : std::string_view{}; },
         .valid_text = &ui::Localization::ValidEntry,
     };
-    auto loaded = next.ReloadMod({pack.id, mod.version.value_or("0"), Source(pack, "control.luau"),
-                                  Source(pack, "data.luau"), config});
+    auto loaded = next.ReloadMod({
+        .id = pack.id,
+        .version = mod.version.value_or("0"),
+        .control_source = ControlSource(pack),
+        .data_source = Source(pack, "data.luau"),
+        .data_updates_source = Source(pack, "data-updates.luau"),
+        .data_final_fixes_source = Source(pack, "data-final-fixes.luau"),
+        .config = config,
+    });
     item.started = loaded.has_value() || next.FindVm(pack.id) != nullptr;
     if (!loaded)
     {
@@ -374,10 +391,92 @@ void ScriptSession::Load(ModManager& manager, std::uint32_t seed)
         m_runtime.Clear();
         return;
     }
-    CModRuntime next;
-    for (const auto index : manager.LoadOrder())
+
+    struct GrantBacking
     {
-        Add(next, manager, index, seed);
+        std::vector<std::string_view> grants;
+        std::vector<std::string_view> paths;
+        std::string storage;
+    };
+
+    const auto order = manager.LoadOrder();
+    std::vector<std::size_t> indices;
+    std::vector<GrantBacking> backings;
+    std::vector<ModLoadRequest> requests;
+    indices.reserve(order.size());
+    backings.reserve(order.size());
+    requests.reserve(order.size());
+    constexpr std::size_t kMiB = 1024UZ * 1024;
+    for (const auto index : order)
+    {
+        auto& item = manager.Items()[index];
+        const auto& pack = item.pack;
+        if (!item.pack.mod)
+        {
+            continue;
+        }
+        auto& mod = *item.pack.mod;
+        mod.settings.resize(mod.declared);
+        m_pack_assets[pack.id] = PackAssetSource{
+            .id = pack.id,
+            .source_path = pack.source_path,
+            .from_archive = pack.from_archive,
+        };
+        GrantBacking backing;
+        backing.grants.assign(mod.grants.begin(), mod.grants.end());
+        backing.paths.assign(mod.internals.begin(), mod.internals.end());
+        backing.storage = LoadStoredData(pack.id);
+        backings.push_back(std::move(backing));
+        auto& stored = backings.back();
+        const auto* bytes = reinterpret_cast<const std::uint8_t*>(pack.id.data());
+        const bool unrestricted = manager.UnrestrictedMods() || HasUnrestrictedCap(mod);
+        const int failure_limit = unrestricted ? 0 : Vm::kMaxFailures;
+        const VmConfig config{
+            .limits = Limits::Unblocked(static_cast<std::size_t>(mod.heap_mb) * kMiB,
+                                        static_cast<std::uint32_t>(mod.interrupts), failure_limit),
+            .grants = {stored.grants, !stored.paths.empty() && !manager.NeedsConsent(index),
+                       stored.paths},
+            .specs = m_specs,
+            .actions = this,
+            .rng_seed = core::Fnv1a64({bytes, pack.id.size()}) ^ seed,
+            .records = &m_bridge.records,
+            .scripts = &pack.scripts,
+            .storage = stored.storage,
+            .id = pack.id,
+            .menu = BindMenu(manager, index),
+            .lookup = [layers = m_localization](std::string_view key)
+            { return layers != nullptr ? layers->Text(key, "") : std::string_view{}; },
+            .valid_text = &ui::Localization::ValidEntry,
+        };
+        indices.push_back(index);
+        requests.push_back(ModLoadRequest{
+            .id = pack.id,
+            .version = mod.version.value_or("0"),
+            .control_source = ControlSource(pack),
+            .data_source = Source(pack, "data.luau"),
+            .data_updates_source = Source(pack, "data-updates.luau"),
+            .data_final_fixes_source = Source(pack, "data-final-fixes.luau"),
+            .config = config,
+        });
+    }
+    CModRuntime next;
+    const auto errors = next.LoadAll(std::move(requests));
+    for (const auto& err : errors)
+    {
+        core::Log::Error("mods", "pack={} stage={} error={}", err.id, err.stage, err.message);
+    }
+    for (const auto index : indices)
+    {
+        auto& item = manager.Items()[index];
+        auto& mod = *item.pack.mod;
+        item.started = next.FindVm(item.pack.id) != nullptr;
+        if (!item.started)
+        {
+            mod.settings.resize(mod.declared);
+            continue;
+        }
+        core::Log::Info("mods", "pack={} api={} scripts={} status=started", item.pack.id, mod.api,
+                        item.pack.scripts.size());
     }
     m_runtime = std::move(next);
     PublishText(manager);
@@ -856,7 +955,7 @@ bool ScriptSession::RegisterConsoleCommand(std::string_view mod_id, std::string_
 }
 
 void ScriptSession::RenderSetSpellRule(std::uint16_t module_id,
-                                       const modding::v1::RenderSpellRuleSpec& rule)
+                                       const modding::RenderSpellRuleSpec& rule)
 {
     if (m_callbacks.render_set_spell_rule)
     {
@@ -888,13 +987,13 @@ void ScriptSession::RenderSetGlowColors(const std::array<int, 4>& colors)
     }
 }
 
-modding::v1::RenderAtmosphereSpec ScriptSession::RenderGetAtmosphere() const
+modding::RenderAtmosphereSpec ScriptSession::RenderGetAtmosphere() const
 {
     return m_callbacks.render_get_atmosphere ? m_callbacks.render_get_atmosphere()
-                                             : modding::v1::RenderAtmosphereSpec{};
+                                             : modding::RenderAtmosphereSpec{};
 }
 
-void ScriptSession::RenderSetAtmosphereOverride(const modding::v1::RenderAtmosphereSpec& patch)
+void ScriptSession::RenderSetAtmosphereOverride(const modding::RenderAtmosphereSpec& patch)
 {
     if (m_callbacks.render_set_atmosphere)
     {
@@ -911,7 +1010,7 @@ void ScriptSession::RenderClearAtmosphereOverride()
 }
 
 void ScriptSession::RenderSetAreaAtmosphere(std::uint16_t area_id,
-                                            const modding::v1::RenderAtmosphereSpec& patch)
+                                            const modding::RenderAtmosphereSpec& patch)
 {
     if (m_callbacks.render_set_area_atmosphere)
     {
@@ -927,7 +1026,7 @@ void ScriptSession::RenderClearAreaAtmosphere(std::uint16_t area_id)
     }
 }
 
-std::uint32_t ScriptSession::RenderUpsertLight(const modding::v1::RenderDynamicLightSpec& light)
+std::uint32_t ScriptSession::RenderUpsertLight(const modding::RenderDynamicLightSpec& light)
 {
     return m_callbacks.render_upsert_light ? m_callbacks.render_upsert_light(light) : 0U;
 }
@@ -945,8 +1044,7 @@ void ScriptSession::RenderClearLights()
     }
 }
 
-std::uint32_t
-ScriptSession::RenderAddVramLightRule(const modding::v1::RenderVramLightRuleSpec& rule)
+std::uint32_t ScriptSession::RenderAddVramLightRule(const modding::RenderVramLightRuleSpec& rule)
 {
     return m_callbacks.render_add_vram_rule ? m_callbacks.render_add_vram_rule(rule) : 0U;
 }
@@ -960,7 +1058,7 @@ void ScriptSession::RenderClearVramLightRules()
 }
 
 void ScriptSession::RenderSetMaterialProfile(std::string_view key,
-                                             const modding::v1::RenderMaterialSpec& mat)
+                                             const modding::RenderMaterialSpec& mat)
 {
     if (m_callbacks.render_set_material)
     {
@@ -1066,23 +1164,23 @@ std::expected<std::string, std::string> ScriptSession::EvalRepl(std::string_view
     return m_repl_vm->Eval(code);
 }
 
-void ScriptSession::Log(modding::v1::LogSeverity severity, std::string_view message)
+void ScriptSession::Log(modding::LogSeverity severity, std::string_view message)
 {
     switch (severity)
     {
-    case modding::v1::LogSeverity::Error:
+    case modding::LogSeverity::Error:
         core::Log::Error("mods", "{}", message);
         break;
-    case modding::v1::LogSeverity::Warn:
+    case modding::LogSeverity::Warn:
         core::Log::Warn("mods", "{}", message);
         break;
-    case modding::v1::LogSeverity::Info:
+    case modding::LogSeverity::Info:
         core::Log::Info("mods", "{}", message);
         break;
-    case modding::v1::LogSeverity::Debug:
+    case modding::LogSeverity::Debug:
         core::Log::Debug("mods", "{}", message);
         break;
-    case modding::v1::LogSeverity::Trace:
+    case modding::LogSeverity::Trace:
         core::Log::Trace("mods", "{}", message);
         break;
     }

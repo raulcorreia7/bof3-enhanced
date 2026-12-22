@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/mods/v1/records.h"
+#include "features/mods/script/records.h"
 
 #ifdef __cplusplus
 extern "C"

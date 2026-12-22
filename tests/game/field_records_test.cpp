@@ -1,6 +1,6 @@
 #include "game/mod_records.h"
 
-#include "features/mods/v1/records.h"
+#include "features/mods/script/records.h"
 
 #include <doctest.h>
 #include <span>

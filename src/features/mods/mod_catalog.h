@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/mods/v1/manifest.h"
+#include "features/mods/script/manifest.h"
 
 #include <cstddef>
 #include <filesystem>
@@ -30,8 +30,8 @@ struct ModPack
     bool movie = false;
     bool media = false;
     std::string texture_digest;
-    std::optional<modding::v1::Manifest> mod;
-    std::optional<modding::v1::NativePluginSpec> native;
+    std::optional<modding::Manifest> mod;
+    std::optional<modding::NativePluginSpec> native;
     std::filesystem::path source_path;
     bool from_archive = false;
     bool session_media = false;

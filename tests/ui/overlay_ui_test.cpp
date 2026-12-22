@@ -18,7 +18,7 @@
 #include "engine/settings/settings_table.h"
 #include "engine/settings/video_settings.h"
 #include "features/cheats/cheats.h"
-#include "features/mods/v1/manifest.h"
+#include "features/mods/script/manifest.h"
 #include "features/registry.h"
 #include "features/rewind/rewind.h"
 #include "platform/input/touch_pad.h"
@@ -1845,7 +1845,7 @@ void TestModsMenuNavigation()
 }
 
 #ifdef ENGINE_MOD_MANAGER
-void InnSettings(modding::v1::Manifest& info)
+void InnSettings(modding::Manifest& info)
 {
     CHECK(AppendSetting(info, R"(key="rules"
 type="page"
@@ -1864,7 +1864,7 @@ visible_when={free=true})"));
 
 void TestModSettingsPage()
 {
-    modding::v1::Manifest info;
+    modding::Manifest info;
     InnSettings(info);
     int value = 0;
     bool rest = false;
@@ -1904,17 +1904,17 @@ struct ModContributorFixture
 {
     OverlayState ov;
     Settings settings;
-    modding::v1::Manifest alpha;
-    modding::v1::Manifest beta;
+    modding::Manifest alpha;
+    modding::Manifest beta;
     std::array<bool, 2> enabled{true, true};
     std::array<std::array<int, 8>, 2> values{};
     std::size_t count = 2U;
-    std::array<const modding::v1::Manifest*, 2> infos{&alpha, &beta};
+    std::array<const modding::Manifest*, 2> infos{&alpha, &beta};
 };
 
-void AddModSetting(modding::v1::Manifest& manifest, std::string_view text)
+void AddModSetting(modding::Manifest& manifest, std::string_view text)
 {
-    CHECK(modding::v1::AppendSetting(manifest, text));
+    CHECK(modding::AppendSetting(manifest, text));
 }
 
 void ConfigureModContributorToggle(ModContributorFixture& fx)
@@ -2201,7 +2201,7 @@ void TestInternalsModDisclosure()
 {
     bool enabled = false;
     bool accepted = false;
-    modding::v1::Manifest info;
+    modding::Manifest info;
     info.internals = {"party.gold"};
     OverlayState ov;
     ov.cfg.mod_count = [] { return std::size_t{1}; };

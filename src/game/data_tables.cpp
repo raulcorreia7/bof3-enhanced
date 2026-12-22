@@ -6,7 +6,7 @@
 #include "game/records.h"
 
 #include "hooks/mods.h"
-#include "mod/mod_api_v1.h"
+#include "mod/mod_api.h"
 
 #include <area/area.h>
 #include <area/map.h>

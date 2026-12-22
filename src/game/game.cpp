@@ -8,7 +8,7 @@
 #include "game/mod_hook_table.h"
 #include "game/native_runtime.h"
 
-#include "mod/mod_api_v1.h"
+#include "mod/mod_api.h"
 #ifdef PORT_TEXT_HOOKS
   #include "game/text/text_service.h"
 #endif

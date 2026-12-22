@@ -6,7 +6,7 @@ target_sources(
     bof3_engine
     PRIVATE
         cheats/cheats.cpp
-        mods/v1/manifest.cpp
+        mods/script/manifest.cpp
         registry.cpp
 )
 

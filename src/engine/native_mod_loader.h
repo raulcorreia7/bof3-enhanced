@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/mods/v1/manifest.h"
+#include "features/mods/script/manifest.h"
 #include "runtime/game.h"
 #include "runtime/game_module_loader.h"
 
@@ -84,13 +84,13 @@ public:
 
     [[nodiscard]] static std::optional<LoadedNativeMod>
     Load(const std::filesystem::path& mod_root, std::string_view mod_id,
-         const modding::v1::NativePluginSpec& spec, const NativeModPolicy& policy,
+         const modding::NativePluginSpec& spec, const NativeModPolicy& policy,
          const machine::SharedLibraryOps& ops, std::string& error_out,
          const machine::NativeHookSeamOps* hooks = nullptr);
 
     [[nodiscard]] static std::optional<LoadedNativeMod>
     LoadFromPk4(const std::filesystem::path& archive_path, const std::filesystem::path& cache_root,
-                std::string_view mod_id, const modding::v1::NativePluginSpec& spec,
+                std::string_view mod_id, const modding::NativePluginSpec& spec,
                 const NativeModPolicy& policy, const machine::SharedLibraryOps& ops,
                 std::string& error_out, const machine::NativeHookSeamOps* hooks = nullptr);
 

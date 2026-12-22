@@ -224,7 +224,7 @@ def render(
     lines = [
         "#pragma once",
         "",
-        '#include "mod/mod_api_v1.h"',
+        '#include "mod/mod_api.h"',
         "",
         "#include <array>",
         "#include <cstdint>",

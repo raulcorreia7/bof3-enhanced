@@ -68,6 +68,17 @@ bool ExtraTexturePacks()
            lit.size() == 1 && covered.front().texture_digest != lit.front().texture_digest;
 }
 
+bool ScriptEntryPacks()
+{
+    const auto mods = engine::DiscoverMods("script-entries");
+    if (mods.size() != 2)
+    {
+        return false;
+    }
+    return mods[0].id == "alias-mod" && mods[0].scripts.contains("mod.luau") &&
+           mods[1].id == "updates-mod" && mods[1].scripts.contains("data-updates.luau");
+}
+
 bool Limited()
 {
     const auto mods = engine::DiscoverMods("limit");
@@ -79,7 +90,7 @@ bool Limited()
 int main(int argc, char** argv)
 {
     if (!IsolatedPacks() || !BundledPacks() || !TexturePacks() || !ExtraTexturePacks() ||
-        !Limited())
+        !ScriptEntryPacks() || !Limited())
     {
         std::fputs("Pack order, isolation, content or limit failed\n", stderr);
         return 1;
