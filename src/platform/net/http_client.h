@@ -30,8 +30,21 @@ enum class UrlPolicy : std::uint8_t
 [[nodiscard]] bool IsAllowedReleaseUrl(std::string_view url) noexcept;
 [[nodiscard]] bool IsAllowedModStoreUrl(std::string_view url) noexcept;
 [[nodiscard]] bool IsAllowedUserSourceUrl(std::string_view url) noexcept;
+
+struct HttpResponse
+{
+    bool ok = false;
+    int status = 0;
+    std::string body;
+    std::string error;
+};
+
 [[nodiscard]] HttpResult HttpGet(std::string_view url,
                                  std::size_t max_bytes = kDefaultMaxDownloadBytes,
                                  UrlPolicy policy = UrlPolicy::ReleaseOnly);
+// Sends an HTTPS POST without following redirects and never logs request or response bodies.
+[[nodiscard]] HttpResponse HttpPost(std::string_view url, std::string_view post_data,
+                                    std::string_view content_type, std::string_view user_agent,
+                                    std::size_t max_bytes = kDefaultMaxDownloadBytes);
 
 }

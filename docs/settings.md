@@ -698,6 +698,12 @@ slot_6 = "menu"  # Command assigned to radial menu wedge 6 (North-West)
 allow_native_mods = false  # Allow unsandboxed native code (.so/.dll) mod plugins to load
 catalog_urls = []  # Extra HTTPS mod catalog URLs as a TOML array, in addition to the official catalog
 
+[achievements]
+enabled = false  # Enable RetroAchievements integration using a saved local token
+hardcore = false  # Enforce Hardcore integrity rules (locks cheats, rewind, save-state load, and Dev Room)
+notifications = true  # Show HUD toast notifications for sign-in, game load, and achievement unlocks
+username = ""  # RetroAchievements display username (tokens stay in a private 0600 credentials file, never in bof3.toml)
+
 [system.updates]
 check_automatically = true  # Check the update feed before the startup movie without blocking startup or play
 channel = "stable"  # Release channel: stable (latest release) or prerelease (newest release)

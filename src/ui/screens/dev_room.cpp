@@ -3314,6 +3314,14 @@ void OpenDevRoom(OverlayState& ov, int room, int tab)
 {
     const Settings* settings = ov.cfg.settings;
     const machine::DevRoom* svc = ov.cfg.game != nullptr ? &ov.cfg.game->dev_room : nullptr;
+    if (AssistsLocked(ov))
+    {
+        PushToast(ov,
+                  ov.cfg.vanilla ? "Dev Room is unavailable in vanilla mode"
+                                 : "Dev Room is disabled in Hardcore mode",
+                  ActiveTheme(ov).danger);
+        return;
+    }
     if (settings == nullptr || !settings->developer_mode || svc == nullptr ||
         svc->area_count == nullptr)
     {

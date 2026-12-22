@@ -715,12 +715,16 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
 endif()
 
 
+add_executable(achievements_probe_test features/probe_test.cpp)
+target_link_libraries(achievements_probe_test PRIVATE bof3_achievements bof3_psx bof3_core bof3_warnings)
+add_test(NAME achievements_memory_test COMMAND achievements_probe_test)
+set_tests_properties(achievements_memory_test PROPERTIES LABELS small TIMEOUT 15)
+
 if(BOF3_RETROACHIEVEMENTS)
-    add_executable(achievements_probe_test features/probe_test.cpp)
-    target_link_libraries(achievements_probe_test PRIVATE bof3_achievements bof3_rcheevos bof3_psx bof3_core bof3_warnings)
-    add_test(NAME achievements_memory_test COMMAND achievements_probe_test)
+    if(TARGET bof3_rcheevos)
+        target_link_libraries(achievements_probe_test PRIVATE bof3_rcheevos)
+    endif()
     add_test(NAME achievements_disc_test COMMAND achievements_probe_test --disc)
-    set_tests_properties(achievements_memory_test PROPERTIES LABELS small)
     set_tests_properties(achievements_disc_test PROPERTIES LABELS medium SKIP_RETURN_CODE 77)
 
     add_executable(achievements_test features/client_test.cpp)
