@@ -245,6 +245,26 @@ asset exclusion without game data using `make android-test`.
 | `make lint`                | `clang-tidy`, `ruff`, `ripwire --arch=arch_rules.txt`, and `ast-grep`                |
 | `make check`               | Format check, build, lint, tests, and `slice` when `DISC` is set                     |
 | `make slice DISC=game.cue` | Boot to the title screen on your disc and compare ([reference renderer](porting.md)) |
+| `make test-rpi3`           | Artificial Raspberry Pi 3B+ profile (4 cores, 1280x720 software, RSS \<= 256 MiB)    |
+| `make test-steamdeck`      | Artificial Steam Deck profile (4 cores, 1280x800 Vulkan HD-2D, RSS \<= 512 MiB)      |
+
+### Artificial hardware profiles
+
+`tools/hw_profile.py` runs reproducible local smoke and benchmark checks for constrained targets,
+reusing `tools/bench.py` for frame timing extraction (`p50`, `p95`, `p99`, `max`). Pass `DISC=` (or
+set `BOF3_DISC`) for disc-backed frame benchmarks and steady-state RSS drift sampling; omit it for a
+fast binary smoke and toolchain check. Use `HW_PROFILE_PRESET=<preset>` to pick a build preset and
+`HW_PROFILE_ARGS=...` for flags such as `--frames`, `--renderer`, `--package`, or `--strict-abi`.
+
+- `make test-rpi3`: constrains to 4 cores via `taskset -c 0-3` and
+  `systemd-run --user --scope -p CPUQuota=200% -p MemoryMax=512M` when available, runs 1280x720 at
+  1x with heavy post-FX off under software rendering, enforces peak RSS \<= 256 MiB and steady-state
+  drift \<= 16 MiB, and reports optional `aarch64-linux-gnu-gcc` and `qemu-aarch64` availability.
+- `make test-steamdeck`: constrains to 4 cores via `taskset -c 0-3` and `MemoryMax=1024M` when
+  available, runs 1280x800 (16:10) Vulkan with `steam_deck`, `hd2d`, low Radiance Cascades, and 90Hz
+  motion interpolation, enforces peak RSS \<= 512 MiB, and reports ELF baseline x86-64 ISA and glibc
+  requirements against SteamOS 3.8 (glibc 2.41). Pass `--strict-abi` to fail on dev toolchain
+  floors.
 
 Clang-tidy defaults to `min(cpu_count, 8)` workers (pass `--shard INDEX/TOTAL` to split a run across
 hosts). Use `make lint JOBS=1` or `python3 tools/lint.py --jobs 1` for one worker. The smallest of
