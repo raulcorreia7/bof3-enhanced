@@ -98,6 +98,15 @@ enum ActionId : std::uint8_t
     kActGoAssets,
     kActEnterWorldRoom,
     kActExitWorldRoom,
+    kActBgmPrev,
+    kActBgmNext,
+    kActBgmStop,
+    kActEncountersZero,
+    kActEncountersNormal,
+    kActZennyZero,
+    kActZenny10k,
+    kActPartyLowHp,
+    kActWarpHub,
 };
 
 enum class ActionResult : std::uint8_t
@@ -1343,6 +1352,15 @@ void SelectDiagnosticRow(DevRoomState& st, const machine::DevRoom& svc, const De
                                          diag.party_size, diag.encounter_steps));
         st.details.push_back(
             std::format("BGM {}  Map {}x{}", diag.bgm, diag.map_width, diag.map_height));
+        AddAction(st, kActBgmPrev, "Previous BGM track");
+        AddAction(st, kActBgmNext, "Next BGM track");
+        AddAction(st, kActBgmStop, "Stop BGM");
+        AddAction(st, kActEncountersZero, "Clear encounter steps");
+        AddAction(st, kActEncountersNormal, "Set encounter steps (100)");
+        AddAction(st, kActZennyZero, "Set zenny to 0");
+        AddAction(st, kActZenny10k, "Set zenny to 10000");
+        AddAction(st, kActPartyLowHp, "Set leader low HP (1 HP)");
+        AddAction(st, kActWarpHub, "Warp to hall hub (50, 40)");
     }
     else if (row.id == kDiagRowScenarioCamera)
     {
@@ -1532,7 +1550,7 @@ std::string ItemActionSuccessMessage(int action_id, const DevRoomRow& row,
     return count == 0 ? std::format("Cleared {}.", name) : std::format("Set {} to {}.", name, count);
 }
 
-constexpr std::array<std::pair<int, const char*>, 39> kActionSuccessMessages{{
+constexpr std::array<std::pair<int, const char*>, 48> kActionSuccessMessages{{
     {kActGiveAll, "Filled all item/equipment records."},
     {kActGiveShopStock, "Added shop stock to the bag."},
     {kActSetMaster, "Assigned master to target."},
@@ -1572,6 +1590,15 @@ constexpr std::array<std::pair<int, const char*>, 39> kActionSuccessMessages{{
     {kActAllChestsClear, "Cleared all chest flags."},
     {kActAllSpotsFound, "Marked all search spots found."},
     {kActAllSpotsClear, "Cleared all search spot flags."},
+    {kActBgmPrev, "Stepped to previous BGM track."},
+    {kActBgmNext, "Stepped to next BGM track."},
+    {kActBgmStop, "Stopped BGM playback."},
+    {kActEncountersZero, "Cleared encounter steps."},
+    {kActEncountersNormal, "Set encounter steps to 100."},
+    {kActZennyZero, "Set zenny to 0."},
+    {kActZenny10k, "Set zenny to 10000."},
+    {kActPartyLowHp, "Set leader HP to 1 for low-HP testing."},
+    {kActWarpHub, "Warped to Grand Hall hub (50, 40)."},
 }};
 
 std::string ActionSuccessMessage(int action_id, const DevRoomRow& row, const machine::DevRoom& svc)
@@ -1813,7 +1840,8 @@ bool TryExecutePartyStatAction(const machine::DevRoom& svc, const DevRoomRow& ro
     {
     case kActHealParty:
     case kActRestorePartyHpAp:
-        ok = svc.heal_party != nullptr && svc.heal_party();
+        ok = (svc.set_battle_party_full != nullptr && svc.set_battle_party_full()) ||
+             (svc.heal_party != nullptr && svc.heal_party());
         return true;
     case kActMaxZenny:
         ok = svc.max_zenny != nullptr && svc.max_zenny();
@@ -1831,6 +1859,10 @@ bool TryExecutePartyStatAction(const machine::DevRoom& svc, const DevRoomRow& ro
 
 bool SetAllEnemiesHp(const machine::DevRoom& svc, bool one_hp)
 {
+    if (one_hp && svc.set_battle_all_enemies_hp != nullptr && svc.set_battle_all_enemies_hp(1))
+    {
+        return true;
+    }
     machine::DevRoomBattleState state{};
     if (svc.battle_state == nullptr || !svc.battle_state(state) || !state.active ||
         svc.battle_slots == nullptr || svc.set_enemy_hp == nullptr)
@@ -1946,6 +1978,45 @@ bool TryExecuteFlagAction(const machine::DevRoom& svc, const DevRoomRow& row, in
     }
 }
 
+bool TryExecuteLabAction(const machine::DevRoom& svc, int id, bool& ok)
+{
+    machine::DevRoomDiagnostics diag{};
+    switch (id)
+    {
+    case kActBgmPrev:
+        ok = svc.diagnostics != nullptr && svc.diagnostics(diag) && svc.set_bgm != nullptr &&
+             svc.set_bgm(std::max(0, diag.bgm - 1));
+        return true;
+    case kActBgmNext:
+        ok = svc.diagnostics != nullptr && svc.diagnostics(diag) && svc.set_bgm != nullptr &&
+             svc.set_bgm(std::min(255, diag.bgm + 1));
+        return true;
+    case kActBgmStop:
+        ok = svc.set_bgm != nullptr && svc.set_bgm(0);
+        return true;
+    case kActEncountersZero:
+        ok = svc.set_encounter_steps != nullptr && svc.set_encounter_steps(0);
+        return true;
+    case kActEncountersNormal:
+        ok = svc.set_encounter_steps != nullptr && svc.set_encounter_steps(100);
+        return true;
+    case kActZennyZero:
+        ok = svc.set_zenny != nullptr && svc.set_zenny(0);
+        return true;
+    case kActZenny10k:
+        ok = svc.set_zenny != nullptr && svc.set_zenny(10000);
+        return true;
+    case kActPartyLowHp:
+        ok = svc.set_party_stats != nullptr && svc.set_party_stats(0, 1, -1);
+        return true;
+    case kActWarpHub:
+        ok = svc.warp_area_at != nullptr && svc.warp_area_at(190, 50, 40);
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool ExecuteImmediateAction(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row,
                             int id)
 {
@@ -1953,7 +2024,8 @@ bool ExecuteImmediateAction(DevRoomState& st, const machine::DevRoom& svc, const
     if (TryExecuteItemAction(svc, row, id, ok) ||
         TryExecutePartyAndAbilityAction(st, svc, row, id, ok) ||
         TryExecutePartyStatAction(svc, row, id, ok) ||
-        TryExecuteActorSpriteAction(svc, row, id, ok) || TryExecuteFlagAction(svc, row, id, ok))
+        TryExecuteActorSpriteAction(svc, row, id, ok) || TryExecuteFlagAction(svc, row, id, ok) ||
+        TryExecuteLabAction(svc, id, ok))
     {
         return ok;
     }

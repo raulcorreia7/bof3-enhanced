@@ -112,3 +112,49 @@ TEST_CASE("dev room hub return pad lies strictly inside the walkable hub")
     }
     CHECK(layout::ReturnPadContains(layout::kHubX, layout::kHubY));
 }
+
+TEST_CASE("dev room modder pedestal slots are inside modder wing and disjoint")
+{
+    const auto visited = FloodFillFromHub();
+    const auto& mod_wing = layout::kBuiltInStations[8];
+    for (std::size_t i = 0; i < layout::kModderPedestalSlots.size(); ++i)
+    {
+        const layout::GridPoint pt = layout::ResolveModderSlot(static_cast<int>(i));
+        const layout::RoomRect* room = layout::RoomAt(pt.x, pt.y);
+        CHECK(room != nullptr);
+        if (room != nullptr)
+        {
+            CHECK(room->wing_index == 8);
+        }
+        CHECK(visited[CellIndex(pt.x, pt.y)]);
+        CHECK(!layout::StationPadContains(mod_wing, pt.x, pt.y));
+        CHECK(!layout::ReturnPadContains(pt.x, pt.y));
+        for (std::size_t j = i + 1U; j < layout::kModderPedestalSlots.size(); ++j)
+        {
+            const layout::GridPoint other = layout::kModderPedestalSlots[j];
+            CHECK((pt.x != other.x || pt.y != other.y));
+        }
+    }
+    CHECK(layout::ResolveModderSlot(-3).x == layout::kModderPedestalSlots[0].x);
+    CHECK(layout::ResolveModderSlot(static_cast<int>(layout::kModderPedestalSlots.size())).x ==
+          layout::kModderPedestalSlots[0].x);
+}
+
+TEST_CASE("dev room wings have distinct tile indices and station proximity helper")
+{
+    std::array<bool, 16> seen_tiles{};
+    for (int i = 0; i < 9; ++i)
+    {
+        const auto& room = layout::kRooms[static_cast<std::size_t>(i)];
+        CHECK(room.wing_index == i);
+        CHECK(room.name != nullptr);
+        CHECK(room.minimap_rgba != 0U);
+        CHECK(room.tile >= layout::kTileWingBase);
+        CHECK(room.tile <= layout::kTileWingMax);
+        CHECK(!seen_tiles[room.tile]);
+        seen_tiles[room.tile] = true;
+    }
+    CHECK(layout::BuiltInStationNear(50, 36, 2) == 0);
+    CHECK(layout::BuiltInStationNear(25, 61, 2) == 8);
+    CHECK(layout::BuiltInStationNear(0, 0, 2) == -1);
+}
