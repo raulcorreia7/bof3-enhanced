@@ -1288,4 +1288,4 @@ std::uint64_t Machine::ResidentImageID() noexcept
     return ::runtime::ResidentImageID();
 }
 
-} // namespace machine
+} // namespace runtime

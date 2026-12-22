@@ -146,8 +146,8 @@ psyq/psx (precision sideband + FieldCameraSnapshot)
    `world_y`, `world_z`) computed with the exact scale factors already used by
    `ProjectActorToScreen`. `SceneOwnerHooks::sprite_world_pos` exposes them to the renderer without
    exposing guest memory pointers.
-1. **Pre-projection vertex evaluation (`src/platform/video/gpu_sdl3_motion.cpp`,
-   `src/platform/video/gpu_sdl3_vram.cpp`).** When `prev_camera.epoch != cur_camera.epoch`,
+1. **Pre-projection vertex evaluation (`src/platform/video/sdl/motion.cpp`,
+   `src/platform/video/sdl/vram.cpp`).** When `prev_camera.epoch != cur_camera.epoch`,
    `BeginFieldPage` suppresses interpolation for that frame so camera cuts render cleanly with zero
    cross-cut blending. For continuous pairs, a single unified evaluator (`EvaluateMotionPoint`)
    drives both midpoint pre-rendering ($\\alpha = 0.5$) and arbitrary fractional replays ($\\alpha

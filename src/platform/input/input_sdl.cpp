@@ -181,4 +181,4 @@ std::unique_ptr<IEventListener> CreateSdlInputEventListener(IInputEventSink& sin
     return std::make_unique<SdlInputEventListener>(sink, touch);
 }
 
-} // namespace frontend
+} // namespace platform

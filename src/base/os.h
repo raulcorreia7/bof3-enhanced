@@ -153,6 +153,8 @@ void WriteStackTraceRaw(int fd, std::span<const std::uintptr_t> stack) noexcept;
 [[nodiscard]] std::filesystem::file_status LinkStatus(const std::filesystem::path& path,
                                                       std::error_code& ec);
 
+[[nodiscard]] bool IsExecutableFile(const std::filesystem::path& path) noexcept;
+
 std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* mode);
 
 std::FILE* OpenPrivateWriteFilePlatform(const std::filesystem::path& file_path);

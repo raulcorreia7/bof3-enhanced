@@ -42,4 +42,4 @@ public:
 [[nodiscard]] std::unique_ptr<IEventListener> CreateSdlInputEventListener(IInputEventSink& sink,
                                                                           TouchInput& touch);
 
-} // namespace frontend
+} // namespace platform

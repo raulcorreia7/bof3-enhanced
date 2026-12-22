@@ -387,4 +387,4 @@ std::vector<ConsoleLine> ConsoleRegistry::FormatHelp(std::string_view topic, boo
                         .text = std::format("unknown help topic: {}", trimmed)}};
 }
 
-} // namespace engine
+} // namespace runtime

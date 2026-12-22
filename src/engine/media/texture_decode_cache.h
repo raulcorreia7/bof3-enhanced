@@ -127,4 +127,4 @@ private:
     runtime::BoundedLruCache<DecodedImage, ImageSize> m_cache;
 };
 
-} // namespace engine::media
+} // namespace platform::media

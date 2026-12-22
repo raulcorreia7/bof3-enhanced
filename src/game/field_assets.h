@@ -47,4 +47,4 @@ struct FieldMap
                                      std::span<const std::uint8_t> replacement,
                                      runtime::CheckedAsset& result);
 
-} // namespace game
+} // namespace bof3

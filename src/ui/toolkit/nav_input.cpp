@@ -326,4 +326,4 @@ int NavInput::StepMultiplier(NavMask fired) const noexcept
     return 1;
 }
 
-} // namespace engine::ui
+} // namespace ui

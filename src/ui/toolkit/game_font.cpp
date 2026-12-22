@@ -664,4 +664,4 @@ Color4 GameTextShadowColor() noexcept
     return kGameTextShadowColor;
 }
 
-} // namespace engine::ui
+} // namespace ui

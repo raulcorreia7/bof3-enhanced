@@ -597,4 +597,4 @@ void MergeHeldState(psx::PadDeviceState& held, const psx::PadDeviceState& state)
     }
 }
 
-} // namespace frontend
+} // namespace platform

@@ -47,4 +47,4 @@ inline void DecodeRecordName(const std::uint8_t* src, std::size_t max_in, char* 
     dst[out_len] = '\0';
 }
 
-} // namespace game
+} // namespace bof3

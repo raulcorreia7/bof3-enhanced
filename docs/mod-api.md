@@ -270,8 +270,8 @@ separate save when developing. Check the
 and validation examples.
 
 Native game modules and native plugins can also add rows, actions and physical world-room stations
-to the built-in Dev Room through `machine::DevRoomRegisterExtension` and
-`machine::DevRoomRegisterWorldExtension`; see [Dev Room](dev-room.md).
+to the built-in Dev Room through `runtime::DevRoomRegisterExtension` and
+`runtime::DevRoomRegisterWorldExtension`; see [Dev Room](dev-room.md).
 
 ## Hooks, HUD and input
 
@@ -387,9 +387,8 @@ automatically when a script session reloads or exits so stale lighting state nev
   and `clear_area_profile(area_id)`. Supported patch fields: `region`, `day_phase`, `sun_azimuth`,
   `radiance_gain`, `radiance_reach`, `shadow_strength`, `shadow_softness`, `ao_strength`,
   `rim_strength`, `shaft_strength`, `reflection_strength`, `reflection_ripple`,
-  `reflection_zone_mask`, `fog_density`, `fog_color`, `weather`, `color_grade`,
-  `ambient_particles`, `environment_light`, `water_effects`, `mist`, `scene_detail`, and
-  `glow_colors`.
+  `reflection_zone_mask`, `fog_density`, `fog_color`, `weather`, `color_grade`, `ambient_particles`,
+  `environment_light`, `water_effects`, `mist`, `scene_detail`, and `glow_colors`.
 - `render.lights`: `add_emitter(spec)`, `update_emitter(id, spec)`, `remove_emitter(id)`, `clear()`,
   `add_vram_rule(spec)`, and `clear_vram_rules()`. Emitters support `space` (`"screen"`, `"world"`,
   or `"actor"`), `x`, `y`, `radius` (`1..240`), `intensity` (`0..4`), `color_rgb` / `color`,
@@ -436,7 +435,7 @@ Limits and invariants:
 - Weather renders strictly into the world pass behind isolated `GameUI` (`ot[1]`) and `TopFade`
   (`ot[0]`).
 - True HDR swapchain output (`[display.color]` `hdr = off|auto|on`, `hdr_peak_nits`,
-  `hdr_paper_white_nits`, `tonemap = none|reinhard|aces|agx`) negotiates scRGB (`HDR_EXTENDED_LINEAR`)
-  or HDR10 PQ (`HDR10_ST2084`) with automatic SDR fallback, keeps isolated `GameUI` at paper white,
-  and lets world lights, spells, weather sparks, and companion brightmaps (`_e.png`,
-  `_brightmap.png`, `_emissive.png`) bloom into HDR headroom.
+  `hdr_paper_white_nits`, `tonemap = none|reinhard|aces|agx`) negotiates scRGB
+  (`HDR_EXTENDED_LINEAR`) or HDR10 PQ (`HDR10_ST2084`) with automatic SDR fallback, keeps isolated
+  `GameUI` at paper white, and lets world lights, spells, weather sparks, and companion brightmaps
+  (`_e.png`, `_brightmap.png`, `_emissive.png`) bloom into HDR headroom.

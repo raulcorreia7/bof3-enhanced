@@ -163,4 +163,4 @@ std::vector<std::string> ArchiveSemanticPrefixes(std::string_view archive_path)
     return out;
 }
 
-} // namespace game
+} // namespace bof3

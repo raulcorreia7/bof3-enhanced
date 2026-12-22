@@ -49,4 +49,4 @@ public:
     void StopRumble() noexcept override {}
 };
 
-} // namespace frontend
+} // namespace platform

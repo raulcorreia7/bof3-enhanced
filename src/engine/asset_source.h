@@ -185,4 +185,4 @@ private:
 WrapDiscWithEmiOverrides(std::unique_ptr<psx::IDiscSource> disc, const runtime::Game& game,
                          std::shared_ptr<const AssetSource> vfs, bool vanilla);
 
-} // namespace engine
+} // namespace runtime

@@ -30,7 +30,7 @@ flowchart TD
 
 | If you are changing…                    | Start here                                                                                      |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Boot, session policy, or settings       | [`src/app/enhanced`](../src/app/enhanced), starting at `engine::GameMain`                       |
+| Boot, session policy, or settings       | [`src/app/enhanced`](../src/app/enhanced), starting at `runtime::GameMain`                      |
 | Menu navigation or rendering            | [Overlay boundaries](overlay-components.md), then [`src/ui`](../src/ui)                         |
 | Saves, snapshots, or loaded game images | [`src/runtime`](../src/runtime) and [`src/console`](../src/console)                             |
 | Timing, video, audio, or host input     | [`src/platform`](../src/platform) for SDL3 and [`src/console`](../src/console) for PS1 behavior |
@@ -39,15 +39,14 @@ flowchart TD
 `arch_rules.txt` governs include edges, including helper layers omitted from the diagram.
 
 **Game code and namespace rules:** `third_party/bof3-decomp` is read-only and compiles unmodified
-with `-DTARGET_PSX=0` against `src/console/psyq/` (`bof3_psyq_compat`). The existing C++ namespaces
-(`core::`, `psx::`, `frontend::`, `machine::`, `game::`, `sim::`, `engine::`, `classic::`) remain in
-use. Optional features register in one table (`src/features/registry.*`) backed by one settings
-table (`src/engine/settings/settings_table.cpp`), stay off by default and under `--vanilla`, and
-remain dormant while disabled. See [Feature modules](tiers.md#feature-modules) for the configuration
-rules.
+with `-DTARGET_PSX=0` against `src/console/psyq/` (`bof3_psyq_compat`). Code uses the seven flat C++
+layer namespaces (`core`, `platform`, `psx`, `runtime`, `ui`, `modding`, and `bof3`). Optional
+features register in one table (`src/features/registry.*`) backed by one settings table
+(`src/engine/settings/settings_table.cpp`), stay off by default and under `--vanilla`, and remain
+dormant while disabled. See [Feature modules](tiers.md#feature-modules) for the configuration rules.
 
-The enhanced app attaches optional services to `machine::Game` before calling `engine::GameMain`.
-The `machine::Gameplay` table in `runtime/gameplay.h` holds one callback per feature, a position
+The enhanced app attaches optional services to `runtime::Game` before calling `runtime::GameMain`.
+The `runtime::Gameplay` table in `runtime/gameplay.h` holds one callback per feature, a position
 reader for scripted input and a reset callback. `game/cheats/gameplay.cpp` translates each cheat
 update into native calls. Under `--vanilla`, the engine leaves the cheat and message speed callbacks
 unbound. Position reads and reset remain available when linked.
@@ -93,34 +92,34 @@ to `false` under `--vanilla`, scripted input, soak, digest, screenshot, or headl
 sequenceDiagram
     participant App as app/enhanced/main.cpp
     participant Engine as app/enhanced/game_main.cpp + session_boot.cpp
-    participant Mach as machine::Machine
+    participant Mach as runtime::Machine
     participant Game as game/game.cpp
     participant Kernel as console/kernel/kernel.cpp
-    App->>Engine: engine::GameMain(argc, argv, machine::Game)
+    App->>Engine: runtime::GameMain(argc, argv, runtime::Game)
     Engine->>Engine: ParseOptions -> OpenDisc(IDiscSource)
-    Engine->>Mach: machine::Machine::Create(disc, game, frontend::CSDL3Video)
+    Engine->>Mach: runtime::Machine::Create(disc, game, platform::CSDL3Video)
     Mach->>Game: game.on_boot(disc, overlays) -> InstallEmiLoader
     Mach->>Kernel: psx::AttachDisc + StartGame(RunGameTrampoline)
     Engine->>Engine: PrepareToRun -> InitHostPlatform + RegisterAndEnableFeatures
     Engine->>Mach: CApp::Tick (session_loop.cpp) -> RunVBlank
 ```
 
-- **Functions crossed:** `main` -> `game::EnhancedGame` -> `engine::GameMain` -> `RunSession` ->
+- **Functions crossed:** `main` -> `bof3::EnhancedGame` -> `runtime::GameMain` -> `RunSession` ->
   `OpenDisc` (`psx::LocateDisc`, `psx::VerifyDisc`) -> `CreateOrResetMachine` ->
-  `machine::Machine::Create` -> `game::OnBoot` (`BindDefaultArenas`, `RegisterBssSlab`,
+  `runtime::Machine::Create` -> `bof3::OnBoot` (`BindDefaultArenas`, `RegisterBssSlab`,
   `RegisterResidentRegion`, `InstallEmiLoader`) -> `psx::AttachDisc` ->
-  `psx::StartGame(RunGameTrampoline)` -> `PrepareToRun` (`frontend::InitHostPlatform`,
+  `psx::StartGame(RunGameTrampoline)` -> `PrepareToRun` (`platform::InitHostPlatform`,
   `RegisterAndEnableFeatures`, `InstallWindowedServices`) -> `RunGameLoop` -> `CApp::Run`
-  (`bof3-classic` takes the shorter `classic::RunApp` -> `machine::Machine::Create` -> `RunPaced`
-  path with no `engine` layer).
+  (`bof3-classic` takes the shorter `bof3::RunApp` -> `runtime::Machine::Create` -> `RunPaced` path
+  with no `engine` layer).
 - **Interfaces crossed:** `psx::IDiscSource` (CUE image or `OpenExtractedTree`), `psx::IVideo`
-  (`frontend::CSDL3Video`), `machine::ISaveSlotCodec`, `machine::IUISkinProvider`,
-  `machine::ISimSetup`, `engine::IFeature`.
-- **Copies:** Disc boot sectors read into `std::vector<uint8_t>` during verification; `game::OnBoot`
+  (`platform::CSDL3Video`), `runtime::ISaveSlotCodec`, `runtime::IUISkinProvider`,
+  `runtime::ISimSetup`, `runtime::IFeature`.
+- **Copies:** Disc boot sectors read into `std::vector<uint8_t>` during verification; `bof3::OnBoot`
   binds static PS1 arena and BSS slabs by raw pointer (zero copy).
 - **Ownership:** `RunSession` owns `std::unique_ptr<psx::IDiscSource>` and `Session` (which owns
-  `std::unique_ptr<machine::Machine>`, `SessionObserver`, `SpuLogger`, and
-  `frontend::DigestLogger`); `machine::Machine` owns `psx::Console`, `machine::OverlayRegistry`, and
+  `std::unique_ptr<runtime::Machine>`, `SessionObserver`, `SpuLogger`, and
+  `platform::DigestLogger`); `runtime::Machine` owns `psx::Console`, `runtime::OverlayRegistry`, and
   the `minicoro` game coroutine, and binds itself as active `Console`/`IVideo` for its lifetime.
 
 ### 2. One VBlank (`input -> machine step -> audio -> present`)
@@ -134,17 +133,17 @@ flowchart TD
     Audio --> Pres["Present the frame and overlay"]
 ```
 
-- **Functions crossed:** `CApp::Tick` -> `IHost::PlanTicks` (`frontend::PollHostEvents`,
-  `CSDLInput::PollRouter`, `frontend::PacedLoop::BeginTick`) -> `CApp::StepVBlanks` ->
+- **Functions crossed:** `CApp::Tick` -> `IHost::PlanTicks` (`platform::PollHostEvents`,
+  `CSDLInput::PollRouter`, `platform::PacedLoop::BeginTick`) -> `CApp::StepVBlanks` ->
   `IHost::PollInput` -> `features.OnInputAll` -> `features.OnVBlankAll(before)` ->
-  `machine::Machine::RunVBlank` (`SetPads`, `psx::RefreshPadBuffers`, `psx::ResumeGame` -> game C
+  `runtime::Machine::RunVBlank` (`SetPads`, `psx::RefreshPadBuffers`, `psx::ResumeGame` -> game C
   runs to `VSync` -> `psx::YieldAtVSync`, `psx::DeliverCdSectors`, `psx::RunKernelVBlank`,
-  `psx::PumpAudioVBlank`, `psx::ConsumeOneVBlank`) -> `frontend::AudioOut::PushVBlank` ->
+  `psx::PumpAudioVBlank`, `psx::ConsumeOneVBlank`) -> `platform::AudioOut::PushVBlank` ->
   `ObserveVBlank` -> `features.OnVBlankAll(after)` -> `IHost::Present`
-  (`frontend::PacedLoop::EndTick` -> GPU submit, `frontend::IOverlayHooks::OnPrepare`/`OnRender`,
+  (`platform::PacedLoop::EndTick` -> GPU submit, `platform::IOverlayHooks::OnPrepare`/`OnRender`,
   swapchain present) -> `IHost::AfterTick` (`OverlayController::AfterVBlank`).
 - **Interfaces crossed:** `IHost` (`CWindowHost`/`CHeadlessHost`), `IInput`, `IFeature`, `IVideo`,
-  `frontend::IOverlayHooks`, `frontend::IEventListener`.
+  `platform::IOverlayHooks`, `platform::IEventListener`.
 - **Copies:** `PumpAudioVBlank` fills `Machine::m_audio` (`std::vector<int16_t>`, 735 stereo
   frames/VBlank); `AudioOut::PushVBlank` copies into `AudioRingResampler`'s lock-free ring, which
   the SDL audio pull thread resamples into the SDL3 audio stream.
@@ -209,7 +208,7 @@ flowchart TD
 - **Functions crossed:** Game C calls PsyQ CD APIs -> `psx::CdDrive` (`src/console/cdrom/cd.cpp`)
   reads sectors from `IDiscSource` (CUE image or extracted tree) into PS1 arena RAM
   (`psx::MemoryArenas`) -> game's EMI loader calls C hook
-  `Port_ActivateOverlay(load_arg, first_word, bytes_left)` -> `game::EmiLoader::OnLoadEntry` -> on
+  `Port_ActivateOverlay(load_arg, first_word, bytes_left)` -> `bof3::EmiLoader::OnLoadEntry` -> on
   step 0: `ForgetClamped` (`OverlayRegistry::ForgetOverlapping`)
   - `OverlayRegistry::Find(load_arg, first_word)` + `SetPendingTransferImage` (blocks snapshots
     mid-transfer); on final sector (`bytes_left <= 2048`): `OverlayRegistry::Activate` (resets
@@ -220,5 +219,5 @@ flowchart TD
 - **Copies:** Disc sectors copy once from `IDiscSource::ReadSector` into the PS1 arena destination
   address; overlay code itself is already compiled natively into the binary (zero code copying) and
   only mutable data regions are copied from `OverlayRegistry::m_initial_mutable` on activation.
-- **Ownership:** `game::generated::kProgramImages` owns static image descriptors; `OverlayRegistry`
+- **Ownership:** `bof3::generated::kProgramImages` owns static image descriptors; `OverlayRegistry`
   (owned by `Machine`) owns the installed-image list and initial mutable-data snapshots.

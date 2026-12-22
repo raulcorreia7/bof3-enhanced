@@ -9,7 +9,7 @@
 namespace runtime
 {
 class MetricsTracker;
-} // namespace engine
+} // namespace runtime
 
 namespace runtime
 {
@@ -64,4 +64,4 @@ struct InspectorSnapshot
 
 void PopulateCoreProfilerMetrics(InspectorSnapshot& out, const MetricsTracker* tracker);
 
-} // namespace engine
+} // namespace runtime

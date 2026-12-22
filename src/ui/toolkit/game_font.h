@@ -39,4 +39,4 @@ struct GamePixelGlyph
 /// Returns the crisp dark drop-shadow color paired with BOF3 pixel and disc text.
 [[nodiscard]] Color4 GameTextShadowColor() noexcept;
 
-} // namespace engine::ui
+} // namespace ui

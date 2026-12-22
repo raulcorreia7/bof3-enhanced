@@ -203,4 +203,4 @@ std::optional<DecodedImage> DecodeRgba(std::span<const std::uint8_t> encoded,
 #endif
 }
 
-} // namespace engine::media
+} // namespace platform::media

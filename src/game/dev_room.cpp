@@ -200,15 +200,15 @@ struct CustomStationEntry
 
 using WorldRoomStation = layout::StationSpec;
 
-std::vector<ExtensionEntry> g_extensions;
-std::vector<WorldExtensionEntry> g_world_extensions;
-std::vector<CustomRoomEntry> g_custom_rooms;
-std::vector<CustomStationEntry> g_custom_stations;
-int g_open_request = -1;
-int g_open_tab_request = -1;
-bool g_dev_room_enabled = false;
-int g_station_latched = -1;
-bool g_world_room_map_ready = false;
+std::vector<ExtensionEntry> s_extensions;
+std::vector<WorldExtensionEntry> s_world_extensions;
+std::vector<CustomRoomEntry> s_custom_rooms;
+std::vector<CustomStationEntry> s_custom_stations;
+int s_open_request = -1;
+int s_open_tab_request = -1;
+bool s_dev_room_enabled = false;
+int s_station_latched = -1;
+bool s_world_room_map_ready = false;
 
 struct WorldRoomEntrance
 {
@@ -220,55 +220,55 @@ struct WorldRoomEntrance
     u16 tile = 0;
 };
 
-std::array<WorldRoomEntrance, AREA_COUNT> g_world_entrances{};
+std::array<WorldRoomEntrance, AREA_COUNT> s_world_entrances{};
 
 int DevRoomExtensionCount()
 {
-    return static_cast<int>(g_extensions.size());
+    return static_cast<int>(s_extensions.size());
 }
 
 bool DevRoomExtensionAt(int index, runtime::DevRoomExtension& out)
 {
-    if (index < 0 || std::cmp_greater_equal(index, g_extensions.size()))
+    if (index < 0 || std::cmp_greater_equal(index, s_extensions.size()))
     {
         return false;
     }
-    out = g_extensions[static_cast<std::size_t>(index)].value;
+    out = s_extensions[static_cast<std::size_t>(index)].value;
     return true;
 }
 
 int DevRoomWorldExtensionCount()
 {
-    return static_cast<int>(g_world_extensions.size());
+    return static_cast<int>(s_world_extensions.size());
 }
 
 bool DevRoomWorldExtensionAt(int index, runtime::DevRoomWorldExtension& out)
 {
-    if (index < 0 || std::cmp_greater_equal(index, g_world_extensions.size()))
+    if (index < 0 || std::cmp_greater_equal(index, s_world_extensions.size()))
     {
         return false;
     }
-    out = g_world_extensions[static_cast<std::size_t>(index)].value;
+    out = s_world_extensions[static_cast<std::size_t>(index)].value;
     return true;
 }
 
 int TakeDevRoomOpenRequest()
 {
-    const int request = g_open_request;
-    g_open_request = -1;
+    const int request = s_open_request;
+    s_open_request = -1;
     return request;
 }
 
 int TakeDevRoomOpenTabRequest()
 {
-    const int tab = g_open_tab_request;
-    g_open_tab_request = -1;
+    const int tab = s_open_tab_request;
+    s_open_tab_request = -1;
     return tab;
 }
 
 void SetDevRoomEnabled(bool enabled)
 {
-    g_dev_room_enabled = enabled;
+    s_dev_room_enabled = enabled;
 }
 
 // ---- Queued field/battle actions and explicit Dev Room FSM -------------------
@@ -305,15 +305,15 @@ struct DevRoomRuntime
     int battle_preview_ticks = 0;
 };
 
-DevRoomRuntime g_runtime{};
+DevRoomRuntime s_runtime{};
 
 void ResetWorldRoomState()
 {
-    g_runtime.fsm.Reset();
-    g_runtime.battle_preview_started = false;
-    g_runtime.battle_preview_ticks = 0;
-    g_world_room_map_ready = false;
-    g_station_latched = -1;
+    s_runtime.fsm.Reset();
+    s_runtime.battle_preview_started = false;
+    s_runtime.battle_preview_ticks = 0;
+    s_world_room_map_ready = false;
+    s_station_latched = -1;
 }
 
 const runtime::DevRoomCustomRoom* FindCustomRoom(int room_id)
@@ -322,9 +322,9 @@ const runtime::DevRoomCustomRoom* FindCustomRoom(int room_id)
     {
         return nullptr;
     }
-    const auto found = std::ranges::find_if(g_custom_rooms, [room_id](const CustomRoomEntry& entry)
+    const auto found = std::ranges::find_if(s_custom_rooms, [room_id](const CustomRoomEntry& entry)
                                             { return entry.value.id == room_id; });
-    return found != g_custom_rooms.end() ? &found->value : nullptr;
+    return found != s_custom_rooms.end() ? &found->value : nullptr;
 }
 
 bool RoomExists(int room_id)
@@ -334,20 +334,20 @@ bool RoomExists(int room_id)
 
 layout::Phase ActiveMapPhase()
 {
-    if (g_runtime.fsm.phase == layout::Phase::Transitioning)
+    if (s_runtime.fsm.phase == layout::Phase::Transitioning)
     {
-        return g_runtime.fsm.next_phase;
+        return s_runtime.fsm.next_phase;
     }
-    return g_runtime.fsm.phase;
+    return s_runtime.fsm.phase;
 }
 
 int ActiveMapRoomID()
 {
-    if (g_runtime.fsm.phase == layout::Phase::Transitioning)
+    if (s_runtime.fsm.phase == layout::Phase::Transitioning)
     {
-        return g_runtime.fsm.ctx.target_room_id;
+        return s_runtime.fsm.ctx.target_room_id;
     }
-    return g_runtime.fsm.ctx.active_room_id;
+    return s_runtime.fsm.ctx.active_room_id;
 }
 
 // ---- Retail catalog and disc scan -------------------------------------------
@@ -371,8 +371,8 @@ struct CatalogEnemy
     char drop_name[runtime::kDevRoomNameChars] = {};
 };
 
-std::vector<CatalogEnemy> g_disc_enemies;
-bool g_disc_catalog_loaded = false;
+std::vector<CatalogEnemy> s_disc_enemies;
+bool s_disc_catalog_loaded = false;
 
 struct CatalogAsset
 {
@@ -383,13 +383,13 @@ struct CatalogAsset
     char path[runtime::kDevRoomNameMax] = {};
 };
 
-std::vector<CatalogAsset> g_disc_assets;
-char g_disc_serial[runtime::kDevRoomNameChars] = {};
-char g_disc_text[runtime::kDevRoomNameMax] = {};
+std::vector<CatalogAsset> s_disc_assets;
+char s_disc_serial[runtime::kDevRoomNameChars] = {};
+char s_disc_text[runtime::kDevRoomNameMax] = {};
 
-std::vector<CatalogEnemy> g_live_enemies;
-int g_live_enemy_area = -2;
-bool g_live_enemies_ready = false;
+std::vector<CatalogEnemy> s_live_enemies;
+int s_live_enemy_area = -2;
+bool s_live_enemies_ready = false;
 
 void CopyText(char* dst, std::size_t cap, const char* src)
 {
@@ -714,7 +714,7 @@ layout::GridPoint ResolveCustomStationCoords(const runtime::DevRoomCustomStation
 
 void MarkGrandHallCustomStations(const u8* codes, u16* grid, int& auto_slot)
 {
-    for (const CustomStationEntry& entry : g_custom_stations)
+    for (const CustomStationEntry& entry : s_custom_stations)
     {
         if (entry.value.room_id == layout::kGrandHallID)
         {
@@ -785,7 +785,7 @@ void FillSubRoomCells(int room_id, u8* codes, u16* grid)
         }
     }
     int auto_slot = 0;
-    for (const CustomStationEntry& entry : g_custom_stations)
+    for (const CustomStationEntry& entry : s_custom_stations)
     {
         if (entry.value.room_id == room_id)
         {
@@ -1018,7 +1018,7 @@ bool FindNearestExitPortalPair(const MapCellView& map, const AreaLoad* load, int
 
 bool IsWorldMapEntranceArea(int area, AreaLoad*& load_out)
 {
-    if (!g_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || area < 0 || area >= AREA_COUNT ||
+    if (!s_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || area < 0 || area >= AREA_COUNT ||
         area == kDevRoomAreaID)
     {
         return false;
@@ -1050,7 +1050,7 @@ void EnsureWorldMapEntrance()
             reinterpret_cast<u8*>(&g_AreaMapBundle) +
             (static_cast<std::size_t>(g_AreaMapBundle.grid_offset) * kDevAreaMapOffsetUnitBytes)),
     };
-    WorldRoomEntrance& entrance = g_world_entrances[static_cast<std::size_t>(area)];
+    WorldRoomEntrance& entrance = s_world_entrances[static_cast<std::size_t>(area)];
     if (entrance.installed)
     {
         if (map.InMap(entrance.cx, entrance.cy) &&
@@ -1089,7 +1089,7 @@ void TriggerWorldExtensionStation(const runtime::DevRoomWorldStation& row)
 {
     if (row.invoke == nullptr)
     {
-        g_open_request = row.room;
+        s_open_request = row.room;
         return;
     }
     char result[kDevStationResultCap] = {};
@@ -1146,9 +1146,9 @@ bool TryEnterWorldExtensionStation(int px, int py)
             continue;
         }
         const int key = 1000 + ((i * 256) + index);
-        if (g_station_latched != key)
+        if (s_station_latched != key)
         {
-            g_station_latched = key;
+            s_station_latched = key;
             TriggerWorldExtensionStation(row);
         }
         return true;
@@ -1177,7 +1177,7 @@ bool RebuildActiveWorldRoomMap(int x, int y, std::uint8_t facing)
     PlacePartyAtFixedCell(x, y);
     SetPartyFacing(facing);
     Area_InitMapRenderer();
-    g_station_latched = -1;
+    s_station_latched = -1;
     return true;
 }
 
@@ -1189,7 +1189,7 @@ bool EnterSubRoomInPlace(int room_id, int wing_index, layout::GridPoint return_p
     {
         return false;
     }
-    if (!g_runtime.fsm.BeginEnterSubRoom(room_id, wing_index, return_pos, return_facing))
+    if (!s_runtime.fsm.BeginEnterSubRoom(room_id, wing_index, return_pos, return_facing))
     {
         return false;
     }
@@ -1199,7 +1199,7 @@ bool EnterSubRoomInPlace(int room_id, int wing_index, layout::GridPoint return_p
         ResetWorldRoomState();
         return false;
     }
-    if (!g_runtime.fsm.CompleteTransition())
+    if (!s_runtime.fsm.CompleteTransition())
     {
         ResetWorldRoomState();
         return false;
@@ -1217,13 +1217,13 @@ bool EnterSubRoomInPlace(int room_id, int wing_index, layout::GridPoint return_p
 bool ReturnToHallInPlace()
 {
     if (g_GameMode != GAME_MODE_FIELD || !std::cmp_equal(g_GameAreaId, kDevRoomAreaID) ||
-        g_runtime.fsm.phase != layout::Phase::SubRoom)
+        s_runtime.fsm.phase != layout::Phase::SubRoom)
     {
         return false;
     }
-    const layout::GridPoint ret_pos = g_runtime.fsm.ctx.return_position;
-    const std::uint8_t ret_facing = g_runtime.fsm.ctx.return_facing;
-    if (!g_runtime.fsm.BeginReturnToHall())
+    const layout::GridPoint ret_pos = s_runtime.fsm.ctx.return_position;
+    const std::uint8_t ret_facing = s_runtime.fsm.ctx.return_facing;
+    if (!s_runtime.fsm.BeginReturnToHall())
     {
         return false;
     }
@@ -1232,7 +1232,7 @@ bool ReturnToHallInPlace()
         ResetWorldRoomState();
         return false;
     }
-    if (!g_runtime.fsm.CompleteTransition())
+    if (!s_runtime.fsm.CompleteTransition())
     {
         ResetWorldRoomState();
         return false;
@@ -1245,8 +1245,8 @@ void TriggerCustomStation(const runtime::DevRoomCustomStation& row)
 {
     if (row.invoke == nullptr)
     {
-        g_open_request = row.workbench_room;
-        g_open_tab_request = row.default_tab;
+        s_open_request = row.workbench_room;
+        s_open_tab_request = row.default_tab;
         return;
     }
     char result[kDevStationResultCap] = {};
@@ -1264,9 +1264,9 @@ bool TryEnterCustomStation(int room_id, int px, int py)
 {
     const bool is_sub = room_id > layout::kGrandHallID;
     int auto_slot = 0;
-    for (std::size_t i = 0; i < g_custom_stations.size(); ++i)
+    for (std::size_t i = 0; i < s_custom_stations.size(); ++i)
     {
-        const runtime::DevRoomCustomStation& row = g_custom_stations[i].value;
+        const runtime::DevRoomCustomStation& row = s_custom_stations[i].value;
         if (row.room_id != room_id)
         {
             continue;
@@ -1280,9 +1280,9 @@ bool TryEnterCustomStation(int room_id, int px, int py)
             continue;
         }
         const int key = kDevCustomStationLatchBase + static_cast<int>(i);
-        if (g_station_latched != key)
+        if (s_station_latched != key)
         {
-            g_station_latched = key;
+            s_station_latched = key;
             TriggerCustomStation(row);
         }
         return true;
@@ -1300,9 +1300,9 @@ void UpdateGrandHallDoorwaysAndStations(int px, int py)
             continue;
         }
         const int latch_key = kDevDoorwayLatchBase + static_cast<int>(i);
-        if (g_station_latched != latch_key)
+        if (s_station_latched != latch_key)
         {
-            g_station_latched = latch_key;
+            s_station_latched = latch_key;
             (void)EnterSubRoomInPlace(doorway.target_room_id, doorway.home_wing, doorway.return_pos,
                                       doorway.return_facing);
         }
@@ -1316,11 +1316,11 @@ void UpdateGrandHallDoorwaysAndStations(int px, int py)
             continue;
         }
         const int latch_key = static_cast<int>(idx);
-        if (g_station_latched != latch_key)
+        if (s_station_latched != latch_key)
         {
-            g_station_latched = latch_key;
-            g_open_request = station.room;
-            g_open_tab_request = -1;
+            s_station_latched = latch_key;
+            s_open_request = station.room;
+            s_open_tab_request = -1;
             core::Log::Info("dev", "Dev Room station entered: {} (room {})", station.id,
                             station.room);
         }
@@ -1329,7 +1329,7 @@ void UpdateGrandHallDoorwaysAndStations(int px, int py)
     if (!TryEnterWorldExtensionStation(px, py) &&
         !TryEnterCustomStation(layout::kGrandHallID, px, py))
     {
-        g_station_latched = -1;
+        s_station_latched = -1;
     }
 }
 
@@ -1348,11 +1348,11 @@ bool TryEnterSubRoomBuiltInStation(int room_id, int px, int py)
             continue;
         }
         const int latch_key = kDevDoorwayLatchBase + 100 + i;
-        if (g_station_latched != latch_key)
+        if (s_station_latched != latch_key)
         {
-            g_station_latched = latch_key;
-            g_open_request = st.workbench_room;
-            g_open_tab_request = st.default_tab;
+            s_station_latched = latch_key;
+            s_open_request = st.workbench_room;
+            s_open_tab_request = st.default_tab;
             core::Log::Info("dev", "Dev Room sub-room station entered: {} (tab {})", st.id,
                             st.default_tab);
         }
@@ -1365,34 +1365,34 @@ void UpdateSubRoomDoorwaysAndStations(int px, int py)
 {
     if (layout::SubRoomReturnDoorwayContains(px, py))
     {
-        if (g_station_latched != kDevReturnDoorLatchKey)
+        if (s_station_latched != kDevReturnDoorLatchKey)
         {
-            g_station_latched = kDevReturnDoorLatchKey;
+            s_station_latched = kDevReturnDoorLatchKey;
             (void)ReturnToHallInPlace();
         }
         return;
     }
-    const int room_id = g_runtime.fsm.ctx.active_room_id;
+    const int room_id = s_runtime.fsm.ctx.active_room_id;
     if (!TryEnterSubRoomBuiltInStation(room_id, px, py) && !TryEnterCustomStation(room_id, px, py))
     {
-        g_station_latched = -1;
+        s_station_latched = -1;
     }
 }
 
 void UpdateWorldRoomStations()
 {
-    if (!g_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || g_GameAreaId != kDevRoomAreaID ||
-        !g_world_room_map_ready)
+    if (!s_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || g_GameAreaId != kDevRoomAreaID ||
+        !s_world_room_map_ready)
     {
         return;
     }
     const int px = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
     const int py = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
-    if (g_runtime.fsm.phase == layout::Phase::SubRoom)
+    if (s_runtime.fsm.phase == layout::Phase::SubRoom)
     {
         UpdateSubRoomDoorwaysAndStations(px, py);
     }
-    else if (g_runtime.fsm.phase == layout::Phase::GrandHall)
+    else if (s_runtime.fsm.phase == layout::Phase::GrandHall)
     {
         UpdateGrandHallDoorwaysAndStations(px, py);
     }
@@ -1464,7 +1464,7 @@ bool PrepareWorldRoomMap()
     {
         return false;
     }
-    g_world_room_map_ready = true;
+    s_world_room_map_ready = true;
     return true;
 }
 
@@ -1472,9 +1472,9 @@ void PrepareAreaChange(int area)
 {
     if (area == kDevRoomAreaID && std::cmp_not_equal(g_GameAreaId, kDevRoomAreaID))
     {
-        if (g_runtime.fsm.phase == layout::Phase::Inactive)
+        if (s_runtime.fsm.phase == layout::Phase::Inactive)
         {
-            (void)g_runtime.fsm.BeginEnterGrandHall(
+            (void)s_runtime.fsm.BeginEnterGrandHall(
                 (int)g_GameAreaId, g_Game.members[0].pos.x.fixed, g_Game.members[0].pos.y.fixed,
                 g_Game.members[0].pos.z.fixed);
         }
@@ -1494,25 +1494,25 @@ void EnterPreparedArea(int area)
         Area_InitMapRenderer();
         return;
     }
-    const bool returning_from_battle = g_runtime.fsm.phase == layout::Phase::Transitioning &&
-                                       g_runtime.fsm.prev_phase == layout::Phase::BattlePreview;
+    const bool returning_from_battle = s_runtime.fsm.phase == layout::Phase::Transitioning &&
+                                       s_runtime.fsm.prev_phase == layout::Phase::BattlePreview;
     const layout::GridPoint spawn = returning_from_battle
-                                        ? g_runtime.fsm.ctx.battle_return_position
+                                        ? s_runtime.fsm.ctx.battle_return_position
                                         : layout::GridPoint{kDevWorldHubX, kDevWorldHubY};
     const std::uint8_t facing =
-        returning_from_battle ? g_runtime.fsm.ctx.battle_return_facing : layout::kFacingEast;
+        returning_from_battle ? s_runtime.fsm.ctx.battle_return_facing : layout::kFacingEast;
     if (RebuildActiveWorldRoomMap(spawn.x, spawn.y, facing))
     {
-        if (g_runtime.fsm.phase == layout::Phase::Inactive)
+        if (s_runtime.fsm.phase == layout::Phase::Inactive)
         {
-            (void)g_runtime.fsm.BeginEnterGrandHall(-1, 0, 0, 0);
+            (void)s_runtime.fsm.BeginEnterGrandHall(-1, 0, 0, 0);
         }
-        if (g_runtime.fsm.phase == layout::Phase::Transitioning)
+        if (s_runtime.fsm.phase == layout::Phase::Transitioning)
         {
-            (void)g_runtime.fsm.CompleteTransition();
+            (void)s_runtime.fsm.CompleteTransition();
         }
-        g_runtime.battle_preview_started = false;
-        g_runtime.battle_preview_ticks = 0;
+        s_runtime.battle_preview_started = false;
+        s_runtime.battle_preview_ticks = 0;
         return;
     }
     core::Log::Warn("dev", "world room bundle unavailable in area {}", area);
@@ -1539,18 +1539,18 @@ bool StepAreaWarp(int area)
 
 void ClearPending()
 {
-    g_runtime.pending = {};
+    s_runtime.pending = {};
 }
 
 void QueuePending(PendingKind kind, int area, int formation, int encounter, int character_id)
 {
-    g_runtime.pending = {};
-    g_runtime.pending.kind = kind;
-    g_runtime.pending.area = area;
-    g_runtime.pending.formation = formation;
-    g_runtime.pending.encounter = encounter;
-    g_runtime.pending.character_id = character_id;
-    g_runtime.pending.ticks = 0;
+    s_runtime.pending = {};
+    s_runtime.pending.kind = kind;
+    s_runtime.pending.area = area;
+    s_runtime.pending.formation = formation;
+    s_runtime.pending.encounter = encounter;
+    s_runtime.pending.character_id = character_id;
+    s_runtime.pending.ticks = 0;
 }
 
 bool QueueWarp(int area)
@@ -1565,14 +1565,14 @@ bool QueueWarp(int area)
 
 bool EnterWorldRoom()
 {
-    if (g_GameMode != GAME_MODE_FIELD || g_runtime.pending.kind != PendingKind::None)
+    if (g_GameMode != GAME_MODE_FIELD || s_runtime.pending.kind != PendingKind::None)
     {
         core::Log::Warn("dev", "Cannot enter Dev Room hall outside idle field (mode {})",
                         static_cast<int>(g_GameMode));
         return false;
     }
     if (std::cmp_not_equal(g_GameAreaId, kDevRoomAreaID) &&
-        g_runtime.fsm.phase != layout::Phase::Inactive)
+        s_runtime.fsm.phase != layout::Phase::Inactive)
     {
         ResetWorldRoomState();
     }
@@ -1581,35 +1581,35 @@ bool EnterWorldRoom()
 
 bool ExitWorldRoom()
 {
-    if (g_GameMode != GAME_MODE_FIELD || g_runtime.pending.kind != PendingKind::None ||
-        std::cmp_not_equal(g_GameAreaId, kDevRoomAreaID) || !g_runtime.fsm.IsInDevRoom() ||
-        g_runtime.fsm.ctx.return_field_area < 0 ||
-        g_runtime.fsm.ctx.return_field_area >= AREA_COUNT)
+    if (g_GameMode != GAME_MODE_FIELD || s_runtime.pending.kind != PendingKind::None ||
+        std::cmp_not_equal(g_GameAreaId, kDevRoomAreaID) || !s_runtime.fsm.IsInDevRoom() ||
+        s_runtime.fsm.ctx.return_field_area < 0 ||
+        s_runtime.fsm.ctx.return_field_area >= AREA_COUNT)
     {
         return false;
     }
-    const int return_area = g_runtime.fsm.ctx.return_field_area;
+    const int return_area = s_runtime.fsm.ctx.return_field_area;
     QueuePending(PendingKind::Return, return_area, 0, 0, 0);
-    g_runtime.pending.return_x = g_runtime.fsm.ctx.return_field_x;
-    g_runtime.pending.return_y = g_runtime.fsm.ctx.return_field_y;
-    g_runtime.pending.return_z = g_runtime.fsm.ctx.return_field_z;
-    (void)g_runtime.fsm.BeginExitToField();
+    s_runtime.pending.return_x = s_runtime.fsm.ctx.return_field_x;
+    s_runtime.pending.return_y = s_runtime.fsm.ctx.return_field_y;
+    s_runtime.pending.return_z = s_runtime.fsm.ctx.return_field_z;
+    (void)s_runtime.fsm.BeginExitToField();
     return true;
 }
 
 void BookmarkBattlePreviewIfInDevRoom()
 {
-    if (!g_runtime.fsm.IsInDevRoom())
+    if (!s_runtime.fsm.IsInDevRoom())
     {
         return;
     }
     const layout::GridPoint cur{g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift,
                                 g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift};
     const auto facing = static_cast<std::uint8_t>(g_Game.members[0].facing);
-    if (g_runtime.fsm.BeginBattlePreview(cur, facing) && g_runtime.fsm.CompleteTransition())
+    if (s_runtime.fsm.BeginBattlePreview(cur, facing) && s_runtime.fsm.CompleteTransition())
     {
-        g_runtime.battle_preview_started = false;
-        g_runtime.battle_preview_ticks = 0;
+        s_runtime.battle_preview_started = false;
+        s_runtime.battle_preview_ticks = 0;
     }
 }
 
@@ -1710,7 +1710,7 @@ const std::vector<CatalogEnemy>& EnemyCatalog();
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
 void RebuildLiveEnemies(int area)
 {
-    g_live_enemies.clear();
+    s_live_enemies.clear();
     if (area < 0 || !FieldDataLoaded())
     {
         return;
@@ -1759,24 +1759,24 @@ void RebuildLiveEnemies(int area)
             const int id = drop & 0xFF;
             DecodeItemName(category, id, row.drop_name, sizeof(row.drop_name));
         }
-        g_live_enemies.push_back(row);
+        s_live_enemies.push_back(row);
     }
 }
 
 const std::vector<CatalogEnemy>& EnemyCatalog()
 {
-    if (!g_disc_enemies.empty())
+    if (!s_disc_enemies.empty())
     {
-        return g_disc_enemies;
+        return s_disc_enemies;
     }
     const int area = FieldDataLoaded() ? (int)g_GameAreaId : -1;
-    if (!g_live_enemies_ready || g_live_enemy_area != area)
+    if (!s_live_enemies_ready || s_live_enemy_area != area)
     {
-        g_live_enemies_ready = true;
-        g_live_enemy_area = area;
+        s_live_enemies_ready = true;
+        s_live_enemy_area = area;
         RebuildLiveEnemies(area);
     }
-    return g_live_enemies;
+    return s_live_enemies;
 }
 
 const CatalogEnemy* CurrentCatalogEnemy(int index)
@@ -1822,7 +1822,7 @@ int FindEnemyFormation(const EncounterFormation* formations, int slot)
 
 bool IsDuplicateCatalogEnemy(const CatalogEnemy& row)
 {
-    return std::ranges::any_of(g_disc_enemies,
+    return std::ranges::any_of(s_disc_enemies,
                                [&row](const CatalogEnemy& existing)
                                {
                                    return existing.id == row.id &&
@@ -1870,24 +1870,24 @@ void CollectAreaEnemies(int area, const u8* block, CatalogAsset& asset)
         }
         if (!IsDuplicateCatalogEnemy(row))
         {
-            g_disc_enemies.push_back(row);
+            s_disc_enemies.push_back(row);
         }
     }
 }
 
 void LoadDiscCatalog(psx::IDiscSource* disc)
 {
-    if (disc == nullptr || g_disc_catalog_loaded)
+    if (disc == nullptr || s_disc_catalog_loaded)
     {
         return;
     }
-    g_disc_catalog_loaded = true;
-    g_disc_enemies.clear();
-    g_disc_assets.clear();
+    s_disc_catalog_loaded = true;
+    s_disc_enemies.clear();
+    s_disc_assets.clear();
     const std::string serial(disc->DataSerial());
     const std::string disc_text = disc->Describe();
-    CopyText(g_disc_serial, sizeof(g_disc_serial), serial.c_str());
-    CopyText(g_disc_text, sizeof(g_disc_text), disc_text.c_str());
+    CopyText(s_disc_serial, sizeof(s_disc_serial), serial.c_str());
+    CopyText(s_disc_text, sizeof(s_disc_text), disc_text.c_str());
     for (int area = 0; area < AREA_COUNT; ++area)
     {
         const int world = std::min(area / kDevBaseWorldAreas, kDevLastWorld);
@@ -1913,7 +1913,7 @@ void LoadDiscCatalog(psx::IDiscSource* disc)
         {
             CollectAreaEnemies(area, archive->data() + block_entry->data_offset, asset);
         }
-        g_disc_assets.push_back(asset);
+        s_disc_assets.push_back(asset);
     }
 }
 
@@ -2328,9 +2328,9 @@ bool DevRoomWarpAreaAt(int area, int x, int y)
         return false;
     }
     QueuePending(PendingKind::Return, area, 0, 0, 0);
-    g_runtime.pending.return_x = (x << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
-    g_runtime.pending.return_y = (y << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
-    g_runtime.pending.return_z = g_Game.members[0].pos.z.fixed;
+    s_runtime.pending.return_x = (x << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
+    s_runtime.pending.return_y = (y << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
+    s_runtime.pending.return_z = g_Game.members[0].pos.z.fixed;
     return true;
 }
 
@@ -2614,7 +2614,7 @@ void AppendSubRoomCustomStations(runtime::DevRoomHUDSnapshot& out, int room_id, 
                                  int& best_dist_sq)
 {
     int auto_slot = 0;
-    for (const CustomStationEntry& entry : g_custom_stations)
+    for (const CustomStationEntry& entry : s_custom_stations)
     {
         if (entry.value.room_id != room_id || out.station_count >= runtime::kDevRoomMaxHUDStations)
         {
@@ -2637,9 +2637,9 @@ void AppendSubRoomCustomStations(runtime::DevRoomHUDSnapshot& out, int room_id, 
 
 void FillSubRoomHUDSnapshot(runtime::DevRoomHUDSnapshot& out, int px, int py, int& best_dist_sq)
 {
-    const int room_id = g_runtime.fsm.ctx.active_room_id;
+    const int room_id = s_runtime.fsm.ctx.active_room_id;
     out.active_room_id = room_id;
-    out.return_wing = g_runtime.fsm.ctx.return_wing;
+    out.return_wing = s_runtime.fsm.ctx.return_wing;
     out.has_return_doorway = true;
     out.return_doorway_x = layout::kSubRoomReturnX;
     out.return_doorway_y = layout::kSubRoomReturnY;
@@ -2683,18 +2683,18 @@ bool DevRoomHUDSnapshotQuery(runtime::DevRoomHUDSnapshot& out)
 {
     constexpr int kDevHUDMaxDistSq = 1000;
     out = {};
-    if (!g_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || g_GameAreaId != kDevRoomAreaID)
+    if (!s_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || g_GameAreaId != kDevRoomAreaID)
     {
         return false;
     }
     const int px = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
     const int py = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
     out.in_dev_room = true;
-    out.phase = g_runtime.fsm.phase;
+    out.phase = s_runtime.fsm.phase;
     out.player_x = px;
     out.player_y = py;
     int best_dist_sq = kDevHUDMaxDistSq;
-    if (g_runtime.fsm.phase == layout::Phase::SubRoom)
+    if (s_runtime.fsm.phase == layout::Phase::SubRoom)
     {
         FillSubRoomHUDSnapshot(out, px, py, best_dist_sq);
     }
@@ -2707,17 +2707,17 @@ bool DevRoomHUDSnapshotQuery(runtime::DevRoomHUDSnapshot& out)
 
 runtime::DevRoomPhase DevRoomPhaseQuery()
 {
-    return g_runtime.fsm.phase;
+    return s_runtime.fsm.phase;
 }
 
 int DevRoomActiveRoomIDQuery()
 {
-    return g_runtime.fsm.ctx.active_room_id;
+    return s_runtime.fsm.ctx.active_room_id;
 }
 
 int DevRoomRoomCountQuery()
 {
-    return static_cast<int>(layout::kContentRooms.size() + g_custom_rooms.size());
+    return static_cast<int>(layout::kContentRooms.size() + s_custom_rooms.size());
 }
 
 bool DevRoomRoomInfoQuery(int index, runtime::DevRoomCustomRoom& out)
@@ -2742,9 +2742,9 @@ bool DevRoomRoomInfoQuery(int index, runtime::DevRoomCustomRoom& out)
         return true;
     }
     const std::size_t custom_idx = idx - layout::kContentRooms.size();
-    if (custom_idx < g_custom_rooms.size())
+    if (custom_idx < s_custom_rooms.size())
     {
-        out = g_custom_rooms[custom_idx].value;
+        out = s_custom_rooms[custom_idx].value;
         return true;
     }
     return false;
@@ -2792,11 +2792,11 @@ void DevRoomReset()
 {
     ClearPending();
     ResetWorldRoomState();
-    g_open_request = -1;
-    g_open_tab_request = -1;
-    g_station_latched = -1;
-    g_world_room_map_ready = false;
-    for (WorldRoomEntrance& entrance : g_world_entrances)
+    s_open_request = -1;
+    s_open_tab_request = -1;
+    s_station_latched = -1;
+    s_world_room_map_ready = false;
+    for (WorldRoomEntrance& entrance : s_world_entrances)
     {
         entrance = {};
     }
@@ -3346,16 +3346,16 @@ bool DevRoomSetAllSearchSpots(bool found)
 
 int DevRoomAssetCount()
 {
-    return (int)g_disc_assets.size();
+    return (int)s_disc_assets.size();
 }
 
 bool DevRoomAsset(int index, runtime::DevRoomAsset& out)
 {
-    if (index < 0 || std::cmp_greater_equal(index, g_disc_assets.size()))
+    if (index < 0 || std::cmp_greater_equal(index, s_disc_assets.size()))
     {
         return false;
     }
-    const CatalogAsset& row = g_disc_assets[(std::size_t)index];
+    const CatalogAsset& row = s_disc_assets[(std::size_t)index];
     out = {};
     out.area = row.area;
     out.size = row.size;
@@ -3394,8 +3394,8 @@ bool DevRoomDiagnostics(runtime::DevRoomDiagnostics& out)
     out.scroll_x = (int)g_AreaCamera.scroll_x.fixed;
     out.scroll_y = (int)g_AreaCamera.scroll_y.fixed;
     out.bgm = (int)g_SaveData.snd_bgm_id;
-    CopyText(out.disc_serial, sizeof(out.disc_serial), g_disc_serial);
-    CopyText(out.disc_text, sizeof(out.disc_text), g_disc_text);
+    CopyText(out.disc_serial, sizeof(out.disc_serial), s_disc_serial);
+    CopyText(out.disc_text, sizeof(out.disc_text), s_disc_text);
     return true;
 }
 
@@ -3444,20 +3444,20 @@ bool DevRoomRegisterExtension(const DevRoomExtension* extension)
     {
         return false;
     }
-    return RegisterEntry(g_extensions, extension);
+    return RegisterEntry(s_extensions, extension);
 }
 
 void DevRoomUnregisterExtension(const DevRoomExtension* extension)
 {
     if (extension != nullptr)
     {
-        EraseRegistered(g_extensions, extension);
+        EraseRegistered(s_extensions, extension);
     }
 }
 
 void DevRoomClearExtensions()
 {
-    g_extensions.clear();
+    s_extensions.clear();
 }
 
 bool DevRoomRegisterWorldExtension(const DevRoomWorldExtension* extension)
@@ -3467,20 +3467,20 @@ bool DevRoomRegisterWorldExtension(const DevRoomWorldExtension* extension)
     {
         return false;
     }
-    return RegisterEntry(g_world_extensions, extension);
+    return RegisterEntry(s_world_extensions, extension);
 }
 
 void DevRoomUnregisterWorldExtension(const DevRoomWorldExtension* extension)
 {
     if (extension != nullptr)
     {
-        EraseRegistered(g_world_extensions, extension);
+        EraseRegistered(s_world_extensions, extension);
     }
 }
 
 void DevRoomClearWorldExtensions()
 {
-    g_world_extensions.clear();
+    s_world_extensions.clear();
 }
 
 bool DevRoomRegisterCustomRoom(const DevRoomCustomRoom* room)
@@ -3490,15 +3490,15 @@ bool DevRoomRegisterCustomRoom(const DevRoomCustomRoom* room)
     {
         return false;
     }
-    const auto found = std::ranges::find_if(g_custom_rooms, [room](const CustomRoomEntry& entry)
+    const auto found = std::ranges::find_if(s_custom_rooms, [room](const CustomRoomEntry& entry)
                                             { return entry.value.id == room->id; });
-    if (found != g_custom_rooms.end())
+    if (found != s_custom_rooms.end())
     {
         found->value = *room;
         found->key = room;
         return true;
     }
-    g_custom_rooms.push_back(CustomRoomEntry{*room, room});
+    s_custom_rooms.push_back(CustomRoomEntry{*room, room});
     return true;
 }
 
@@ -3508,13 +3508,13 @@ void DevRoomUnregisterCustomRoom(const DevRoomCustomRoom* room)
     {
         return;
     }
-    std::erase_if(g_custom_rooms, [room](const CustomRoomEntry& entry)
+    std::erase_if(s_custom_rooms, [room](const CustomRoomEntry& entry)
                   { return entry.key == room || entry.value.id == room->id; });
 }
 
 void DevRoomClearCustomRooms()
 {
-    g_custom_rooms.clear();
+    s_custom_rooms.clear();
 }
 
 bool DevRoomRegisterStation(const DevRoomCustomStation* station)
@@ -3525,20 +3525,20 @@ bool DevRoomRegisterStation(const DevRoomCustomStation* station)
         return false;
     }
     const auto found =
-        std::ranges::find_if(g_custom_stations,
+        std::ranges::find_if(s_custom_stations,
                              [station](const CustomStationEntry& entry)
                              {
                                  return entry.value.room_id == station->room_id &&
                                         entry.value.id != nullptr &&
                                         std::strcmp(entry.value.id, station->id) == 0;
                              });
-    if (found != g_custom_stations.end())
+    if (found != s_custom_stations.end())
     {
         found->value = *station;
         found->key = station;
         return true;
     }
-    g_custom_stations.push_back(CustomStationEntry{*station, station});
+    s_custom_stations.push_back(CustomStationEntry{*station, station});
     return true;
 }
 
@@ -3548,7 +3548,7 @@ void DevRoomUnregisterStation(const DevRoomCustomStation* station)
     {
         return;
     }
-    std::erase_if(g_custom_stations,
+    std::erase_if(s_custom_stations,
                   [station](const CustomStationEntry& entry)
                   {
                       return entry.key == station ||
@@ -3560,10 +3560,10 @@ void DevRoomUnregisterStation(const DevRoomCustomStation* station)
 
 void DevRoomClearCustomStations()
 {
-    g_custom_stations.clear();
+    s_custom_stations.clear();
 }
 
-} // namespace machine
+} // namespace runtime
 
 namespace bof3
 {
@@ -3711,13 +3711,13 @@ void TickWorldRoomInit()
         ForceFieldPartyState();
         PlacePartyAtFixedCell(kDevWorldHubX, kDevWorldHubY);
         Area_InitMapRenderer();
-        if (g_runtime.fsm.phase == layout::Phase::Inactive)
+        if (s_runtime.fsm.phase == layout::Phase::Inactive)
         {
-            (void)g_runtime.fsm.BeginEnterGrandHall(-1, 0, 0, 0);
+            (void)s_runtime.fsm.BeginEnterGrandHall(-1, 0, 0, 0);
         }
-        if (g_runtime.fsm.phase == layout::Phase::Transitioning)
+        if (s_runtime.fsm.phase == layout::Phase::Transitioning)
         {
-            (void)g_runtime.fsm.CompleteTransition();
+            (void)s_runtime.fsm.CompleteTransition();
         }
     }
 }
@@ -3730,19 +3730,19 @@ void TickWorldRoomEntrance()
     }
     EnsureWorldMapEntrance();
     const int area = static_cast<int>(g_GameAreaId);
-    if (!g_dev_room_enabled || g_runtime.pending.kind != PendingKind::None || area < 0 ||
-        area >= AREA_COUNT || g_runtime.fsm.phase != layout::Phase::Inactive)
+    if (!s_dev_room_enabled || s_runtime.pending.kind != PendingKind::None || area < 0 ||
+        area >= AREA_COUNT || s_runtime.fsm.phase != layout::Phase::Inactive)
     {
         return;
     }
-    const WorldRoomEntrance& entrance = g_world_entrances[static_cast<std::size_t>(area)];
+    const WorldRoomEntrance& entrance = s_world_entrances[static_cast<std::size_t>(area)];
     const int px = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
     const int py = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
     if (entrance.installed && px == entrance.cx && py == entrance.cy)
     {
         const int rx = (entrance.landing_x << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
         const int ry = (entrance.landing_y << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
-        (void)g_runtime.fsm.BeginEnterGrandHall(area, rx, ry, g_Game.members[0].pos.z.fixed);
+        (void)s_runtime.fsm.BeginEnterGrandHall(area, rx, ry, g_Game.members[0].pos.z.fixed);
         QueuePending(PendingKind::Warp, kDevRoomAreaID, 0, 0, 0);
         core::Log::Info("dev", "Entering Dev Room from area {} portal ({},{})", area, entrance.cx,
                         entrance.cy);
@@ -3751,20 +3751,20 @@ void TickWorldRoomEntrance()
 
 void TickWorldRoomReturnPad()
 {
-    if (g_runtime.pending.kind != PendingKind::None || g_GameMode != GAME_MODE_FIELD ||
+    if (s_runtime.pending.kind != PendingKind::None || g_GameMode != GAME_MODE_FIELD ||
         !std::cmp_equal(g_GameAreaId, kDevRoomAreaID) || !FieldIdle() ||
-        g_runtime.fsm.phase != layout::Phase::GrandHall)
+        s_runtime.fsm.phase != layout::Phase::GrandHall)
     {
         return;
     }
     const int cell_x = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
     const int cell_y = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
     const bool on_pad = WorldPadContains(cell_x, cell_y);
-    if (!g_runtime.fsm.ctx.return_pad_armed && !on_pad)
+    if (!s_runtime.fsm.ctx.return_pad_armed && !on_pad)
     {
-        g_runtime.fsm.ctx.return_pad_armed = true;
+        s_runtime.fsm.ctx.return_pad_armed = true;
     }
-    else if (g_runtime.fsm.ctx.return_pad_armed && on_pad && !ExitWorldRoom())
+    else if (s_runtime.fsm.ctx.return_pad_armed && on_pad && !ExitWorldRoom())
     {
         core::Log::Warn("dev", "world room return pad has no stored field position");
     }
@@ -3772,37 +3772,37 @@ void TickWorldRoomReturnPad()
 
 void TickBattlePreviewReturn()
 {
-    if (g_runtime.fsm.phase != layout::Phase::BattlePreview)
+    if (s_runtime.fsm.phase != layout::Phase::BattlePreview)
     {
         return;
     }
     if (g_GameMode == GAME_MODE_BATTLE)
     {
-        g_runtime.battle_preview_started = true;
+        s_runtime.battle_preview_started = true;
         return;
     }
-    if (g_runtime.pending.kind != PendingKind::None || g_GameMode != GAME_MODE_FIELD ||
+    if (s_runtime.pending.kind != PendingKind::None || g_GameMode != GAME_MODE_FIELD ||
         !FieldIdle())
     {
         return;
     }
-    ++g_runtime.battle_preview_ticks;
-    if (!g_runtime.battle_preview_started &&
-        g_runtime.battle_preview_ticks < kDevBattleStartGraceTicks)
+    ++s_runtime.battle_preview_ticks;
+    if (!s_runtime.battle_preview_started &&
+        s_runtime.battle_preview_ticks < kDevBattleStartGraceTicks)
     {
         return;
     }
-    if (g_runtime.fsm.BeginReturnFromBattle())
+    if (s_runtime.fsm.BeginReturnFromBattle())
     {
         QueuePending(PendingKind::Warp, kDevRoomAreaID, 0, 0, 0);
         core::Log::Info("dev", "Battle preview ended; returning to Dev Room room {}",
-                        g_runtime.fsm.ctx.target_room_id);
+                        s_runtime.fsm.ctx.target_room_id);
     }
 }
 
 bool StepPendingFormation()
 {
-    if (!StepAreaWarp(g_runtime.pending.area))
+    if (!StepAreaWarp(s_runtime.pending.area))
     {
         return false;
     }
@@ -3811,7 +3811,7 @@ bool StepPendingFormation()
     {
         saved_weights[i] = ENCOUNTER_FORMATIONS[i].weight;
         ENCOUNTER_FORMATIONS[i].weight =
-            (u8)(i == g_runtime.pending.formation ? kDevForcedFormationWeight : 0);
+            (u8)(i == s_runtime.pending.formation ? kDevForcedFormationWeight : 0);
     }
     const s32 built = Area_EncounterBuild(4, 0);
     for (int i = 0; i < kDevFormationSlots; ++i)
@@ -3821,7 +3821,7 @@ bool StepPendingFormation()
     if (built == 0)
     {
         core::Log::Warn("dev", "formation {} in area {} could not be built",
-                        g_runtime.pending.formation, g_runtime.pending.area);
+                        s_runtime.pending.formation, s_runtime.pending.area);
         return true;
     }
     const auto& leader = g_Game.members[0].pos;
@@ -3832,22 +3832,22 @@ bool StepPendingFormation()
 
 bool StepPendingReturn()
 {
-    if (!StepAreaWarp(g_runtime.pending.area))
+    if (!StepAreaWarp(s_runtime.pending.area))
     {
         return false;
     }
-    if (g_runtime.pending.return_x != 0 || g_runtime.pending.return_y != 0)
+    if (s_runtime.pending.return_x != 0 || s_runtime.pending.return_y != 0)
     {
         const int count = std::clamp((int)g_Game.party_size, 1, (int)PARTY_SLOT_COUNT);
         for (int slot = 0; slot < count; ++slot)
         {
             auto& pos = g_Game.members[slot].pos;
-            pos.x.fixed = g_runtime.pending.return_x;
-            pos.y.fixed = g_runtime.pending.return_y;
-            pos.z.fixed = g_runtime.pending.return_z;
+            pos.x.fixed = s_runtime.pending.return_x;
+            pos.y.fixed = s_runtime.pending.return_y;
+            pos.z.fixed = s_runtime.pending.return_z;
         }
-        g_AreaScrollTargetX = g_runtime.pending.return_x;
-        g_AreaScrollTargetY = g_runtime.pending.return_y;
+        g_AreaScrollTargetX = s_runtime.pending.return_x;
+        g_AreaScrollTargetY = s_runtime.pending.return_y;
     }
     ForceFieldPartyState();
     Area_InitMapRenderer();
@@ -3863,42 +3863,42 @@ bool StepPendingPartyAction(bool join)
     }
     if (!join)
     {
-        Party_MemberRemove(g_runtime.pending.character_id);
+        Party_MemberRemove(s_runtime.pending.character_id);
         return true;
     }
     if (g_Game.party_size < PARTY_SLOT_COUNT)
     {
-        (void)Party_MemberJoin(g_runtime.pending.character_id);
+        (void)Party_MemberJoin(s_runtime.pending.character_id);
     }
     else
     {
         core::Log::Warn("dev", "party full; cannot join character id {}",
-                        g_runtime.pending.character_id);
+                        s_runtime.pending.character_id);
     }
     return true;
 }
 
 bool StepPendingAction()
 {
-    switch (g_runtime.pending.kind)
+    switch (s_runtime.pending.kind)
     {
     case PendingKind::Warp:
     {
-        const bool done = StepAreaWarp(g_runtime.pending.area);
-        if (done && g_runtime.pending.area != kDevRoomAreaID)
+        const bool done = StepAreaWarp(s_runtime.pending.area);
+        if (done && s_runtime.pending.area != kDevRoomAreaID)
         {
             ResetWorldRoomState();
         }
         return done;
     }
     case PendingKind::Encounter:
-        if (!StepAreaWarp(g_runtime.pending.area))
+        if (!StepAreaWarp(s_runtime.pending.area))
         {
             return false;
         }
         Game_BattleStartEncounter(g_Game.members[0].pos.x.fixed, g_Game.members[0].pos.y.fixed,
-                                  g_runtime.pending.encounter);
-        Game_BattleStartScripted((u8)g_runtime.pending.encounter);
+                                  s_runtime.pending.encounter);
+        Game_BattleStartScripted((u8)s_runtime.pending.encounter);
         return true;
     case PendingKind::Formation:
         return StepPendingFormation();
@@ -3924,7 +3924,7 @@ void DevRoomTick()
         UpdateWorldRoomStations();
     }
     TickWorldRoomReturnPad();
-    if (g_runtime.pending.kind == PendingKind::None)
+    if (s_runtime.pending.kind == PendingKind::None)
     {
         return;
     }
@@ -3933,8 +3933,8 @@ void DevRoomTick()
         ClearPending();
         return;
     }
-    ++g_runtime.pending.ticks;
-    if (g_runtime.pending.ticks >= kDevPendingDeadlineTicks)
+    ++s_runtime.pending.ticks;
+    if (s_runtime.pending.ticks >= kDevPendingDeadlineTicks)
     {
         core::Log::Warn("dev", "queued action timed out in area {} mode {}", (int)g_GameAreaId,
                         (int)g_GameMode);
@@ -3942,4 +3942,4 @@ void DevRoomTick()
     }
 }
 
-} // namespace game
+} // namespace bof3

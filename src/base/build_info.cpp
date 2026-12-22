@@ -36,9 +36,9 @@ namespace runtime
 {
 namespace
 {
-std::mutex g_module_info_mutex;
-RuntimeModuleInfo g_module_info;
-bool g_has_module_info = false;
+std::mutex s_module_info_mutex;
+RuntimeModuleInfo s_module_info;
+bool s_has_module_info = false;
 
 RuntimeModuleInfo DefaultModuleInfo()
 {
@@ -74,17 +74,17 @@ const BuildInfo& GetBuildInfo() noexcept
 
 void SetActiveGameModuleInfo(RuntimeModuleInfo info)
 {
-    const std::scoped_lock lock(g_module_info_mutex);
-    g_module_info = std::move(info);
-    g_has_module_info = true;
+    const std::scoped_lock lock(s_module_info_mutex);
+    s_module_info = std::move(info);
+    s_has_module_info = true;
 }
 
 RuntimeModuleInfo GetActiveGameModuleInfo()
 {
-    const std::scoped_lock lock(g_module_info_mutex);
-    if (g_has_module_info)
+    const std::scoped_lock lock(s_module_info_mutex);
+    if (s_has_module_info)
     {
-        return g_module_info;
+        return s_module_info;
     }
     return DefaultModuleInfo();
 }

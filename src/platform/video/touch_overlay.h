@@ -11,4 +11,4 @@ class IOverlayHooks;
 
 [[nodiscard]] std::unique_ptr<IOverlayHooks> MakeTouchOverlay(const TouchPadController& pad);
 
-} // namespace frontend
+} // namespace platform

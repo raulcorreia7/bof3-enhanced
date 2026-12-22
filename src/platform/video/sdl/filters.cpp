@@ -839,9 +839,9 @@ struct WeatherParticleUbo
 static_assert(sizeof(WeatherParticleUbo) == 16U);
 
 std::array<WeatherParticleVertex, kMaxWeatherParticles * kVerticesPerWeatherParticle>
-    g_weather_vertices{};
-std::uint64_t g_last_weather_tick = 0U;
-Uint64 g_last_weather_ns = 0U;
+    s_weather_vertices{};
+std::uint64_t s_last_weather_tick = 0U;
+Uint64 s_last_weather_ns = 0U;
 
 void StepWeatherForCurrentTick(std::uint16_t area_id) noexcept
 {
@@ -850,19 +850,19 @@ void StepWeatherForCurrentTick(std::uint16_t area_id) noexcept
         return;
     }
     const std::uint64_t tick = CurrentVideoTick();
-    if (tick == g_last_weather_tick)
+    if (tick == s_last_weather_tick)
     {
         return;
     }
     const Uint64 now_ns = SDL_GetTicksNS();
     float dt_sec = 1.0F / 60.0F;
-    if (g_last_weather_ns != 0U && now_ns > g_last_weather_ns)
+    if (s_last_weather_ns != 0U && now_ns > s_last_weather_ns)
     {
-        const double raw_dt = static_cast<double>(now_ns - g_last_weather_ns) / 1.0e9;
+        const double raw_dt = static_cast<double>(now_ns - s_last_weather_ns) / 1.0e9;
         dt_sec = static_cast<float>(std::clamp(raw_dt, 0.0, 0.05));
     }
-    g_last_weather_tick = tick;
-    g_last_weather_ns = now_ns;
+    s_last_weather_tick = tick;
+    s_last_weather_ns = now_ns;
     StepWeatherParticles(dt_sec, area_id);
 }
 
@@ -877,7 +877,7 @@ void RunWeatherParticlesPass(SDL_GPUCommandBuffer* cmd, PassSource& src, std::ui
     const auto view_w = static_cast<float>(src.rect.w);
     const auto view_h = static_cast<float>(src.rect.h);
     const std::size_t vcount =
-        FillParticleVertices(g_weather_vertices.data(), g_weather_vertices.size(), view_w, view_h);
+        FillParticleVertices(s_weather_vertices.data(), s_weather_vertices.size(), view_w, view_h);
     const SDL_GPUTextureFormat post_fmt = ScenePostFmt();
     if (vcount == 0U || !EnsureWeatherPipeline(post_fmt))
     {
@@ -923,7 +923,7 @@ void RunWeatherParticlesPass(SDL_GPUCommandBuffer* cmd, PassSource& src, std::ui
     {
         return;
     }
-    std::memcpy(mapped, g_weather_vertices.data(), vbytes);
+    std::memcpy(mapped, s_weather_vertices.data(), vbytes);
     SDL_UnmapGPUTransferBuffer(gpu.res.device.get(), gpu.res.weather_vtx_transfer.Get());
 
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);

@@ -899,4 +899,4 @@ struct Fsm
     }
 };
 
-} // namespace game::dev_room_layout
+} // namespace bof3::detail

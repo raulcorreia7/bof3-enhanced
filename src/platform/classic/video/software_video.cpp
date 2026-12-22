@@ -1415,12 +1415,12 @@ void SoftwareVideo::RasterTexturedTriangle(const Vertex& a, const Vertex& b, con
     const Plane u_plane = AttributePlane(a, b, c, area, 3);
     const Plane v_plane = AttributePlane(a, b, c, area, 4);
     Plane r_plane{};
-    Plane g_plane{};
+    Plane green_plane{};
     Plane b_plane{};
     if constexpr (Shaded)
     {
         r_plane = AttributePlane(a, b, c, area, 0);
-        g_plane = AttributePlane(a, b, c, area, 1);
+        green_plane = AttributePlane(a, b, c, area, 1);
         b_plane = AttributePlane(a, b, c, area, 2);
     }
     EdgeStepper e0 = MakeEdgeStepper(a, b, y0);
@@ -1442,13 +1442,14 @@ void SoftwareVideo::RasterTexturedTriangle(const Vertex& a, const Vertex& b, con
             const std::int64_t v_cur = v_plane.base + (v_plane.dx * start) + (v_plane.dy * y);
             const std::int64_t r_cur =
                 Shaded ? (r_plane.base + (r_plane.dx * start) + (r_plane.dy * y)) : a.attributes[0];
-            const std::int64_t g_cur =
-                Shaded ? (g_plane.base + (g_plane.dx * start) + (g_plane.dy * y)) : a.attributes[1];
+            const std::int64_t green_cur =
+                Shaded ? (green_plane.base + (green_plane.dx * start) + (green_plane.dy * y))
+                       : a.attributes[1];
             const std::int64_t b_cur =
                 Shaded ? (b_plane.base + (b_plane.dx * start) + (b_plane.dy * y)) : a.attributes[2];
             DrawTexturedSpan<Depth, Raw, Semi, Dither, Shaded>(
-                dst_row, start, end, kDither[y & kDitherMask], st, r_cur, r_plane.dx, g_cur,
-                g_plane.dx, b_cur, b_plane.dx, u_cur, u_plane.dx, v_cur, v_plane.dx);
+                dst_row, start, end, kDither[y & kDitherMask], st, r_cur, r_plane.dx, green_cur,
+                green_plane.dx, b_cur, b_plane.dx, u_cur, u_plane.dx, v_cur, v_plane.dx);
         }
         e0.Step();
         e1.Step();
@@ -1529,12 +1530,12 @@ void SoftwareVideo::RasterUntexturedTriangle(const Vertex& a, const Vertex& b, c
                                              const RasterState& st)
 {
     Plane r_plane{};
-    Plane g_plane{};
+    Plane green_plane{};
     Plane b_plane{};
     if constexpr (Shaded)
     {
         r_plane = AttributePlane(a, b, c, area, 0);
-        g_plane = AttributePlane(a, b, c, area, 1);
+        green_plane = AttributePlane(a, b, c, area, 1);
         b_plane = AttributePlane(a, b, c, area, 2);
     }
     EdgeStepper e0 = MakeEdgeStepper(a, b, y0);
@@ -1554,13 +1555,14 @@ void SoftwareVideo::RasterUntexturedTriangle(const Vertex& a, const Vertex& b, c
             Pixel* dst_row = m_vram.data() + (static_cast<std::size_t>(y) * kWidth);
             const std::int64_t r_cur =
                 Shaded ? (r_plane.base + (r_plane.dx * start) + (r_plane.dy * y)) : a.attributes[0];
-            const std::int64_t g_cur =
-                Shaded ? (g_plane.base + (g_plane.dx * start) + (g_plane.dy * y)) : a.attributes[1];
+            const std::int64_t green_cur =
+                Shaded ? (green_plane.base + (green_plane.dx * start) + (green_plane.dy * y))
+                       : a.attributes[1];
             const std::int64_t b_cur =
                 Shaded ? (b_plane.base + (b_plane.dx * start) + (b_plane.dy * y)) : a.attributes[2];
             DrawUntexturedSpan<Semi, Dither, Shaded>(dst_row, start, end, kDither[y & kDitherMask],
-                                                     st, r_cur, r_plane.dx, g_cur, g_plane.dx,
-                                                     b_cur, b_plane.dx);
+                                                     st, r_cur, r_plane.dx, green_cur,
+                                                     green_plane.dx, b_cur, b_plane.dx);
         }
         e0.Step();
         e1.Step();

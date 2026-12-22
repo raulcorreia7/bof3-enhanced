@@ -668,4 +668,4 @@ void ShowFatal(const runtime::Game& game, std::string_view sentence)
     platform::ShowHostErrorDialog(game.title, text);
 }
 
-} // namespace engine
+} // namespace runtime

@@ -338,4 +338,4 @@ bool ResolveFieldSetup(psx::IDiscSource& disc, std::uint32_t area, FieldMap map,
     }
     return true;
 }
-} // namespace game
+} // namespace bof3

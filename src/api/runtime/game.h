@@ -183,4 +183,4 @@ struct Game
                                   CheckedAsset& result) = nullptr;
 };
 
-} // namespace machine
+} // namespace runtime

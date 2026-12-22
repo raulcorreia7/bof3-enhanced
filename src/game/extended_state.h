@@ -208,4 +208,4 @@ private:
 [[nodiscard]] ExtendedState& ActiveExtendedState() noexcept;
 void ResetExtendedState() noexcept;
 
-} // namespace game
+} // namespace bof3

@@ -246,4 +246,4 @@ const runtime::Game& GameDescriptor()
     return kGame;
 }
 
-} // namespace game
+} // namespace bof3

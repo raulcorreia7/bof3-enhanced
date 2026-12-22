@@ -250,7 +250,7 @@ void DrawConfirmDialogBox(const Canvas& c, const ConfirmDialogSpec& spec,
     }
 }
 
-} // namespace engine::ui
+} // namespace ui
 
 namespace ui
 {
@@ -698,4 +698,4 @@ void DrawReaderPanel(const Canvas& c, const ReaderPanelSpec& spec, const ui::UIT
     }
 }
 
-} // namespace engine::ui
+} // namespace ui

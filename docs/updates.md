@@ -336,8 +336,8 @@ Custom sources support `https://`, loopback `http://`, `sftp://` (without embedd
 ### Safety guarantees
 
 - Every component payload must pass SHA-256 verification before staging.
-- Game module updates check `abi_version` against `machine::kGameModuleAbiVersion` and probe the
-  staged shared library via `machine::LoadedGameModule::Probe` before replacing the active module.
+- Game module updates check `abi_version` against `runtime::kGameModuleABIVersion` and probe the
+  staged shared library via `runtime::LoadedGameModule::Probe` before replacing the active module.
 - Engine and asset updates reject protected user paths (`saves/`, `mods/`, `mod-storage/`,
   `guides/`, `states/`, `crashes/`, `cache/`, `bof3.toml`, `portable.txt`, logs, and state files).
 - Engine and asset updates and `ExtractUpdateArchive` reject bundled 60fps opening movie assets
@@ -349,7 +349,7 @@ Custom sources support `https://`, loopback `http://`, `sftp://` (without embedd
 ## Build and module version metadata
 
 Builds embed Engine version and commit, Game module version, commit, and ABI version (via
-`machine::GameModuleDescriptor`), and the pinned Decomp commit (`cmake/BuildCommit.cmake`,
+`runtime::GameModuleDescriptor`), and the pinned Decomp commit (`cmake/BuildCommit.cmake`,
 `src/base/build_info.h`). The active values appear in `--version`, `--build-info`, `--doctor`,
 **System -> Updates -> Installed Build**, **Diagnostics -> Build & Modules**, and the Dev Room
 **Diagnostics -> Build & modules** view.

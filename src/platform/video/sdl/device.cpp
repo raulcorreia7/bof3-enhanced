@@ -2881,7 +2881,7 @@ CSDL3Video& DefaultVideo() noexcept
     return s_video;
 }
 
-} // namespace frontend
+} // namespace platform
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"

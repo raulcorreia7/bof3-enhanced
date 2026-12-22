@@ -26,4 +26,4 @@ struct BundledPackSource
                                     const BundledPackSource& source);
 void SyncAndroidBundledPacks(const std::filesystem::path& files_dir);
 
-} // namespace frontend
+} // namespace platform

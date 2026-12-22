@@ -106,4 +106,4 @@ GitHubReleasesProvider::ForRepository(std::string_view owner_repo, std::string_v
         new GitHubReleasesProvider(std::move(source), std::move(transport)));
 }
 
-} // namespace engine
+} // namespace runtime

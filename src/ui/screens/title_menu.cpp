@@ -368,7 +368,7 @@ bool HandleTitleSettingsModeChange(OverlayState& ov, OverlayMode previous)
     }
     return false;
 }
-} // namespace engine::overlay_detail
+} // namespace ui::detail
 
 namespace runtime
 {
@@ -411,4 +411,4 @@ std::uint16_t OverlayController::FilterTitleSettingsPad(std::uint16_t pad)
     ui::detail::ShowTitleRow(ov);
     return static_cast<std::uint16_t>(pad & ~input.consumed_pad);
 }
-} // namespace engine
+} // namespace runtime

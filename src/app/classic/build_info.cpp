@@ -50,4 +50,4 @@ std::string BuildInfoText(std::string_view command)
                        build.target);
 }
 
-} // namespace classic
+} // namespace runtime

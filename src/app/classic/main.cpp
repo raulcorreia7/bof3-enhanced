@@ -251,7 +251,7 @@ int RunApp(int argc, char** argv)
 }
 
 } // namespace
-} // namespace classic
+} // namespace runtime
 
 int main(int argc, char** argv)
 {

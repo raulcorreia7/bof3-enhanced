@@ -74,4 +74,4 @@ void NavigateMenuPage(runtime::OverlayState& ov, std::string_view page_id,
                       std::string_view focus_row = {});
 [[nodiscard]] std::string_view CurrentMenuPage(const runtime::OverlayState& ov) noexcept;
 
-} // namespace engine::overlay_detail
+} // namespace ui::detail

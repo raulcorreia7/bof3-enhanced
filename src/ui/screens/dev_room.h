@@ -104,4 +104,4 @@ void DevRoomScroll(DevRoomState& st, const runtime::DevRoom& svc, int delta);
 void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
                  const runtime::Keybindings& bindings, const ui::UITheme& ui_theme);
 
-} // namespace engine::ui
+} // namespace ui
