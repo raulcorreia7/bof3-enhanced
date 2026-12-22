@@ -140,6 +140,18 @@ class ReleaseMovieGuardTest(unittest.TestCase):
         self.assertIn("opening-*.mpg", release_yml)
         self.assertIn("check_release_assets.py", release_yml)
 
+    def test_verify_directory_clean_web_shell_and_rejects_disc_images(self) -> None:
+        self.assertEqual(check_release_assets.verify_directory(REPO_ROOT / "web"), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "game.bin").write_bytes(b"disc")
+            (root / "game.cue").write_text("FILE game.bin BINARY\n", encoding="utf-8")
+            (root / "opening-60fps.pk4").write_bytes(b"movie")
+            violations = check_release_assets.verify_directory(root)
+            joined = "\n".join(violations)
+            for forbidden in ("game.bin", "game.cue", "opening-60fps.pk4"):
+                self.assertIn(forbidden, joined)
+
 
 if __name__ == "__main__":
     unittest.main()

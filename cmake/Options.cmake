@@ -8,6 +8,9 @@ option(BOF3_SDL "Build SDL3 desktop providers and applications" ON)
 option(BOF3_ENHANCED "Build the Enhanced desktop application" ON)
 option(BOF3_CLASSIC "Build the minimal portable Classic desktop application" ON)
 option(BOF3_RETROACHIEVEMENTS "Build RetroAchievements integration with rcheevos" OFF)
+if(EMSCRIPTEN)
+    set(BOF3_RETROACHIEVEMENTS OFF)
+endif()
 set(BOF3_DEPS_CACHE "" CACHE PATH "Optional shared offline dependency cache directory")
 option(BOF3_SIM "Build optional simulation harness library (src/runtime)" ON)
 option(BOF3_PREFER_SYSTEM_LIBS "Prefer installed SDL3, toml++ and libzip for local builds" OFF)
@@ -30,7 +33,7 @@ option(BOF3_PK4 "Enable read-only PK4 mounts in Enhanced" ${_desktop_mods})
 # Desktop and Android engines always load the game layer as a separate shared library (no static
 # fallback). iOS keeps static linking because its app bundle packages a single native binary.
 set(ENHANCED_SHARED_GAME_MODULE OFF)
-if(ENHANCED_BUILD_GAME AND BOF3_SDL AND NOT IOS
+if(ENHANCED_BUILD_GAME AND BOF3_SDL AND NOT IOS AND NOT EMSCRIPTEN
    AND (BOF3_ANDROID_APP OR CMAKE_SYSTEM_NAME MATCHES "^(Windows|Darwin|Linux)$"))
     set(ENHANCED_SHARED_GAME_MODULE ON)
 endif()
