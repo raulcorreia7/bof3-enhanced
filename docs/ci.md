@@ -49,6 +49,30 @@ baseline required by SteamOS 3.8 (glibc 2.41). Ubuntu 26.10 ships GCC 15.3/Clang
 used for the Steam Deck release. Latest compilers are for checks and local development unless the
 runtime and sysroot remain on the release baseline.
 
+## Shared actions and caching
+
+Local composite actions under `.github/actions/` deduplicate setup and caching across `check.yml`,
+`release.yml`, and `android.yml`:
+
+- `setup-linux-deps` installs profile-scoped apt packages (`gcc15`, `clang22`, `gcc14-release`,
+  `lint-headers`, `windows-x64`, `windows-x86`) with `--no-install-recommends` on GitHub-hosted
+  Linux runners and is a no-op on self-hosted runners.
+- `ccache-restore` enables `CCACHE_COMPRESS=1`, `CCACHE_COMPRESSLEVEL=6`,
+  `CCACHE_SLOPPINESS=time_macros,pch_defines,include_file_mtime`, and a configurable
+  `CCACHE_MAXSIZE` (default `2G`). On self-hosted runners it reuses `/cache/ccache` or
+  `$RUNNER_TOOL_CACHE/../ccache`; on GitHub-hosted runners it restores caches keyed on the pinned
+  `third_party/bof3-decomp` commit.
+- `ccache-save` prints `ccache -s` on every run and saves caches on GitHub-hosted runners when
+  `save` is `true` (default: `refs/heads/main`, plus release tags in `release.yml`).
+- `setup-android` installs Android host tools (`ninja-build`, `cmake`, `ccache`,
+  `default-jdk-headless`) and SDK packages (`platforms;android-35`, `build-tools;35.0.0`,
+  `ndk;30.0.16248370`, `platform-tools`) on GitHub-hosted runners, then exports `ANDROID_HOME`,
+  `ANDROID_SDK_ROOT`, and `ANDROID_NDK_HOME`.
+
+Build steps combine `all` and `all_verify_interface_header_sets` into one Ninja invocation, and
+`linux-build` packs `linux-lint-context` with `GZIP=-1`. `linux-static` runs the Python unit test
+suite under `tools/tests`, including `test_workflows.py` and `test_release_assets.py`.
+
 ## Profile images and mounted data
 
 - The self-hosted Android image carries the licensed SDK/NDK under `/opt/android-sdk`; builds run
@@ -67,7 +91,12 @@ runtime and sysroot remain on the release baseline.
   and `release.yml` therefore warn and skip the native macOS build on the Linux profile. When
   `SELF_HOSTED_MACOS_RUNNER` is unset, both workflows fall back to GitHub-hosted `macos-latest` and
   build macOS natively there.
-- Android builds target arm64-v8a and x86_64.
+- Android builds target arm64-v8a and x86_64 via the `android-arm64` and `android-x86_64` CMake
+  presets. Both presets configure `ANDROID_STL=c++_shared` so `libbof3-enhanced.so` and `libgame.so`
+  share one C++ runtime; `android/build.py` strips and packages `libc++_shared.so`, `libSDL3.so`,
+  `libbof3-enhanced.so`, and `libgame.so`, and `android/Game.java` loads `c++_shared` first.
+- `android.yml` and `release.yml` run `tools/check_release_assets.py` to reject any optional 60fps
+  opening movie pack or video file from release artifacts and APKs.
 - Windows x64 and Windows x86 are covered by MinGW (native and Linux cross-compile) and MSVC via
   Wine.
 - Android APKs (arm64-v8a and x86_64) are built by the reusable `android.yml` workflow during every

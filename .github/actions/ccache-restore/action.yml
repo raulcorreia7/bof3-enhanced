@@ -1,0 +1,63 @@
+name: Restore ccache
+description: Configure ccache compression and restore compiler cache keyed on the pinned decomp commit.
+
+inputs:
+  prefix:
+    description: Cache key prefix (for example linux-x64, win-x64, android).
+    required: true
+  max-size:
+    description: Maximum ccache size.
+    default: 2G
+  path:
+    description: Workspace-relative ccache directory on GitHub-hosted runners.
+    default: .ccache
+
+outputs:
+  decomp-rev:
+    description: Pinned third_party/bof3-decomp git commit.
+    value: ${{ steps.pin.outputs.rev }}
+  primary-key:
+    description: Primary cache key for ccache-save.
+    value: ${{ steps.cache.outputs.cache-primary-key }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read pinned bof3-decomp revision and configure ccache
+      id: pin
+      shell: bash
+      env:
+        CACHE_PATH: ${{ inputs.path }}
+        MAX_SIZE: ${{ inputs.max-size }}
+      run: |
+        set -euo pipefail
+        rev="$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')"
+        echo "rev=$rev" >> "$GITHUB_OUTPUT"
+        echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
+        echo "CCACHE_COMPRESSLEVEL=6" >> "$GITHUB_ENV"
+        echo "CCACHE_SLOPPINESS=time_macros,pch_defines,include_file_mtime" >> "$GITHUB_ENV"
+        echo "CCACHE_MAXSIZE=$MAX_SIZE" >> "$GITHUB_ENV"
+        if [ "${{ runner.environment }}" = "self-hosted" ]; then
+          if [ -d /cache/ccache ]; then
+            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
+          elif [ -n "${RUNNER_TOOL_CACHE:-}" ] && [ -d "$RUNNER_TOOL_CACHE/.." ]; then
+            mkdir -p "$RUNNER_TOOL_CACHE/../ccache"
+            echo "CCACHE_DIR=$(cd "$RUNNER_TOOL_CACHE/../ccache" && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
+          fi
+        else
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/$CACHE_PATH" >> "$GITHUB_ENV"
+        fi
+    - name: Restore ccache archive (GitHub-hosted fallback)
+      id: cache
+      if: runner.environment != 'self-hosted'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: ccache-${{ inputs.prefix }}-${{ steps.pin.outputs.rev }}-${{ github.run_id }}
+        restore-keys: |
+          ccache-${{ inputs.prefix }}-${{ steps.pin.outputs.rev }}-
+          ccache-${{ inputs.prefix }}-
+    - name: Zero ccache statistics
+      shell: bash
+      run: |
+        command -v ccache >/dev/null 2>&1 && ccache -z >/dev/null 2>&1 || true
