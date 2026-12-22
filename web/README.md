@@ -17,8 +17,15 @@ Copy `web/sources.toml.example` to `web/sources.toml` (gitignored) when hosting 
 deployment. At runtime, `web/shell.js` calls `fetch("./sources.toml")` and validates strict
 `schema = 1` via `web/sources.js`:
 
-- `[disc]`: optional `url`, JSON `manifest`, optional 64-hex `sha256`, and `cache` (`indexeddb`,
-  `cache-api`, or `none`) with streaming progress reporting.
+- `[disc]`: optional `url`, JSON `manifest`, `format` (`auto`, `7z`, `zip`, `cue`, `iso`, `bfs`, or
+  `manifest`), optional `entry_cue`, optional `extractor_wasm_url` (for pluggable `7z-wasm`
+  extraction), optional 64-hex `sha256`, and `cache` (`indexeddb`, `opfs`, `cache-api`, or `none`)
+  with streaming progress reporting.
+- Archive extraction pipeline (`web/archive_extractor.js`): verifies SHA-256 via Web Crypto, caches
+  extracted bundles once per SHA-256, supports built-in zero-dependency `.zip` Deflate
+  (`DecompressionStream("deflate-raw")`) and pluggable Emscripten `7z-wasm` adapters, rejects path
+  traversal entries, stages files into `/disc/`, resolves `.cue` tracks case-insensitively (or
+  synthesizes `auto.cue` for raw `.bin`/`.iso`), and passes `.bfs` files directly through.
 - `[[mods]]` and `[[catalogs]]`: optional `.pk4` and `catalog.toml` URLs with optional `sha256`
   verification, staged into `/mods/` and `/catalogs/`.
 - `[saves]`: `backend` (`idbfs` or `memory`), `mount` (default `/saves`), `format` (`auto`,

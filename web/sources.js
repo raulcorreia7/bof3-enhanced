@@ -11,7 +11,15 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const SCHEMA_VERSION = 1;
   const ALLOWED_TOP_KEYS = new Set(["schema", "disc", "mods", "catalogs", "saves", "runtime"]);
-  const ALLOWED_DISC_KEYS = new Set(["url", "manifest", "sha256", "cache"]);
+  const ALLOWED_DISC_KEYS = new Set([
+    "url",
+    "manifest",
+    "format",
+    "entry_cue",
+    "extractor_wasm_url",
+    "sha256",
+    "cache",
+  ]);
   const ALLOWED_MOD_KEYS = new Set(["id", "url", "sha256", "enabled"]);
   const ALLOWED_CATALOG_KEYS = new Set(["id", "url", "sha256"]);
   const ALLOWED_SAVE_KEYS = new Set(["backend", "mount", "format", "default_card"]);
@@ -22,7 +30,8 @@
     "vanilla",
     "locale",
   ]);
-  const ALLOWED_CACHE_MODES = new Set(["indexeddb", "cache-api", "none"]);
+  const ALLOWED_DISC_FORMATS = new Set(["auto", "7z", "zip", "cue", "iso", "bfs", "manifest"]);
+  const ALLOWED_CACHE_MODES = new Set(["indexeddb", "opfs", "cache-api", "none"]);
   const ALLOWED_SAVE_BACKENDS = new Set(["idbfs", "memory"]);
   const ALLOWED_SAVE_FORMATS = new Set(["auto", "classic", "modern"]);
   const ALLOWED_RENDERERS = new Set(["auto", "webgl2", "webgpu", "software"]);
@@ -227,10 +236,25 @@
       checkKeys(disc, ALLOWED_DISC_KEYS, "disc", errors);
       validateOptionalURL(disc.url, "disc.url", false, errors);
       validateOptionalURL(disc.manifest, "disc.manifest", false, errors);
+      validateOptionalURL(disc.extractor_wasm_url, "disc.extractor_wasm_url", false, errors);
       validateOptionalSHA256(disc.sha256, "disc.sha256", errors);
+      const format = disc.format === undefined ? "auto" : disc.format;
+      if (!ALLOWED_DISC_FORMATS.has(format)) {
+        errors.push("disc.format must be one of: auto, 7z, zip, cue, iso, bfs, manifest");
+      }
+      if (disc.entry_cue !== undefined && disc.entry_cue !== "") {
+        if (
+          typeof disc.entry_cue !== "string" ||
+          disc.entry_cue.startsWith("/") ||
+          disc.entry_cue.startsWith("\\") ||
+          disc.entry_cue.includes("..")
+        ) {
+          errors.push("disc.entry_cue must be a safe relative path");
+        }
+      }
       const cache = disc.cache === undefined ? "indexeddb" : disc.cache;
       if (!ALLOWED_CACHE_MODES.has(cache)) {
-        errors.push("disc.cache must be one of: indexeddb, cache-api, none");
+        errors.push("disc.cache must be one of: indexeddb, opfs, cache-api, none");
       }
     }
 
@@ -326,6 +350,9 @@
         disc: {
           url: disc.url || "",
           manifest: disc.manifest || "",
+          format: disc.format || "auto",
+          entry_cue: disc.entry_cue || "",
+          extractor_wasm_url: disc.extractor_wasm_url || "",
           sha256: (disc.sha256 || "").toLowerCase(),
           cache: disc.cache || "indexeddb",
         },
@@ -406,9 +433,52 @@
     });
   }
 
+  async function opfsFileKey(url) {
+    const encoded = new TextEncoder().encode(url);
+    if (globalThis.crypto && globalThis.crypto.subtle) {
+      const digest = await globalThis.crypto.subtle.digest("SHA-256", encoded);
+      return "src-" + bytesToHex(digest);
+    }
+    return "src-" + encodeURIComponent(url).slice(0, 120);
+  }
+
+  async function readOPFS(key) {
+    if (!globalThis.navigator || !globalThis.navigator.storage || !globalThis.navigator.storage.getDirectory) {
+      return null;
+    }
+    try {
+      const rootDir = await globalThis.navigator.storage.getDirectory();
+      const cacheDir = await rootDir.getDirectoryHandle("bof3-cache", { create: false });
+      const handle = await cacheDir.getFileHandle(key, { create: false });
+      const file = await handle.getFile();
+      return new Uint8Array(await file.arrayBuffer());
+    } catch (err) {
+      return null;
+    }
+  }
+
+  async function writeOPFS(key, bytes) {
+    if (!globalThis.navigator || !globalThis.navigator.storage || !globalThis.navigator.storage.getDirectory) {
+      return;
+    }
+    try {
+      const rootDir = await globalThis.navigator.storage.getDirectory();
+      const cacheDir = await rootDir.getDirectoryHandle("bof3-cache", { create: true });
+      const handle = await cacheDir.getFileHandle(key, { create: true });
+      const writable = await handle.createWritable();
+      await writable.write(bytes);
+      await writable.close();
+    } catch (err) {
+      // Ignore quota or unavailable OPFS errors.
+    }
+  }
+
   async function readCached(url, cacheMode) {
     if (cacheMode === "none") {
       return null;
+    }
+    if (cacheMode === "opfs") {
+      return readOPFS(await opfsFileKey(url));
     }
     if (cacheMode === "cache-api" && typeof caches !== "undefined") {
       const cache = await caches.open(CACHE_API_NAME);
@@ -436,6 +506,10 @@
 
   async function writeCached(url, bytes, cacheMode) {
     if (cacheMode === "none") {
+      return;
+    }
+    if (cacheMode === "opfs") {
+      await writeOPFS(await opfsFileKey(url), bytes);
       return;
     }
     if (cacheMode === "cache-api" && typeof caches !== "undefined") {
