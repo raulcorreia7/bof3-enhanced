@@ -44,7 +44,7 @@ std::filesystem::path ResolveClassicModulePath(const std::filesystem::path& exe_
         return {override_path};
     }
     const std::string classic_name = core::SharedLibraryFilename(kClassicModuleStem);
-    const std::filesystem::path candidate = exe_dir / classic_name;
+    std::filesystem::path candidate = exe_dir / classic_name;
     std::error_code ec;
     if (std::filesystem::is_regular_file(candidate, ec))
     {
@@ -175,44 +175,33 @@ int ReportInitFailure(std::string_view title)
     return 1;
 }
 
-int RunApp(int argc, char** argv)
+bool HandleCliFlags(const ClassicOptions& opt, const char* exe, int& exit_code)
 {
-    const ClassicOptions opt = ParseOptions(argc, argv);
-    const char* exe = argc > 0 ? argv[0] : "bof3-classic";
     if (opt.help || opt.invalid)
     {
         std::fputs(HelpText(exe).c_str(), opt.invalid ? stderr : stdout);
-        return opt.invalid ? kUsageExitCode : 0;
+        exit_code = opt.invalid ? kUsageExitCode : 0;
+        return true;
     }
     if (opt.version)
     {
         std::fputs(VersionText().c_str(), stdout);
-        return 0;
+        exit_code = 0;
+        return true;
     }
     if (opt.build_info)
     {
         std::fputs(BuildInfoText().c_str(), stdout);
-        return 0;
+        exit_code = 0;
+        return true;
     }
-    const std::filesystem::path exe_dir = platform::ExecutableDir();
-    const std::filesystem::path module_path = ResolveClassicModulePath(exe_dir);
-    const runtime::GameModuleHost module_host{
-        .edition = runtime::GameModuleEdition::kClassic,
-    };
-    const runtime::SharedLibraryOps library_ops{
-        .open = &platform::OpenSharedLibrary,
-        .find_function = &platform::FindSharedLibraryFunction,
-        .close = &platform::CloseSharedLibrary,
-    };
-    std::string module_error;
-    auto game_module =
-        runtime::LoadedGameModule::Load(module_path, module_host, library_ops, module_error);
-    if (!game_module)
-    {
-        std::fprintf(stderr, "bof3-classic: %s\n", module_error.c_str());
-        return kUsageExitCode;
-    }
-    const runtime::Game& game = game_module->GameDescriptor();
+    return false;
+}
+
+int RunLoadedModule(const ClassicOptions& opt, const std::filesystem::path& exe_dir,
+                    runtime::LoadedGameModule& game_module)
+{
+    const runtime::Game& game = game_module.GameDescriptor();
     const std::filesystem::path cfg_dir =
         platform::ResolveConfigDir(game.config_name, FindConfigName(exe_dir));
     const Config cfg = LoadConfig(exe_dir, cfg_dir);
@@ -243,11 +232,41 @@ int RunApp(int argc, char** argv)
     platform::DefaultPadHost input;
     platform::AudioOut audio;
     audio.SetFastForwardAudio(cfg.fast_forward_audio);
-    RunPaced(*game_module, *machine, video, audio, input);
+    RunPaced(game_module, *machine, video, audio, input);
     machine.reset();
     platform::ShutdownPlatform();
     core::Log::Close();
     return 0;
+}
+
+int RunApp(int argc, char** argv)
+{
+    const ClassicOptions opt = ParseOptions(argc, argv);
+    const char* exe = argc > 0 ? argv[0] : "bof3-classic";
+    int exit_code = 0;
+    if (HandleCliFlags(opt, exe, exit_code))
+    {
+        return exit_code;
+    }
+    const std::filesystem::path exe_dir = platform::ExecutableDir();
+    const std::filesystem::path module_path = ResolveClassicModulePath(exe_dir);
+    const runtime::GameModuleHost module_host{
+        .edition = runtime::GameModuleEdition::kClassic,
+    };
+    const runtime::SharedLibraryOps library_ops{
+        .open = &platform::OpenSharedLibrary,
+        .find_function = &platform::FindSharedLibraryFunction,
+        .close = &platform::CloseSharedLibrary,
+    };
+    std::string module_error;
+    auto game_module =
+        runtime::LoadedGameModule::Load(module_path, module_host, library_ops, module_error);
+    if (!game_module)
+    {
+        std::fprintf(stderr, "bof3-classic: %s\n", module_error.c_str());
+        return kUsageExitCode;
+    }
+    return RunLoadedModule(opt, exe_dir, *game_module);
 }
 
 } // namespace

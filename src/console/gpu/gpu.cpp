@@ -597,11 +597,32 @@ void AdvanceOrderingNode(psx::IVideo* video, void* cur, const void* world_end, c
     }
 }
 
+void FinishOrderingTable(psx::IVideo* video, const void* world_end, psx::DrawBucket bucket,
+                         bool saw_overlay, bool clipped)
+{
+    if (video == nullptr)
+    {
+        return;
+    }
+    if (bucket != psx::DrawBucket::Unknown)
+    {
+        video->SetDrawBucket(psx::DrawBucket::Unknown);
+    }
+    if (world_end != nullptr && !saw_overlay)
+    {
+        video->SetSceneLayer(psx::SceneLayer::Overlay, {});
+    }
+    if (clipped)
+    {
+        video->SetViewportClip(false);
+    }
+}
+
 void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, const void* end)
 {
     const void* world_end = BeginScene(video, root);
     psx::OrderingTableBuckets buckets{};
-    if (video && s_ot_buckets)
+    if (video != nullptr && s_ot_buckets != nullptr)
     {
         buckets.valid = s_ot_buckets(root, &buckets);
     }
@@ -626,18 +647,7 @@ void DispatchOrderingTable(psx::IVideo* video, void* root, const void* begin, co
         }
         cur = GPUDecodePtr(next);
     }
-    if (bucket != psx::DrawBucket::Unknown)
-    {
-        video->SetDrawBucket(psx::DrawBucket::Unknown);
-    }
-    if (world_end != nullptr && !saw_overlay)
-    {
-        video->SetSceneLayer(psx::SceneLayer::Overlay, {});
-    }
-    if (clipped)
-    {
-        video->SetViewportClip(false);
-    }
+    FinishOrderingTable(video, world_end, bucket, saw_overlay, clipped);
 }
 
 }
@@ -693,36 +703,46 @@ std::uint16_t ItemIconKey(const void* packet) noexcept
     return s_owner_hooks.item_key ? s_owner_hooks.item_key(packet) : 0U;
 }
 
+namespace
+{
+void PopulateAnchoredOwner(const void* packet, const std::int16_t* anchor,
+                           PrimitiveOwner& owner) noexcept
+{
+    owner.anchor_x = anchor[0];
+    owner.anchor_y = anchor[1];
+    owner.anchored = true;
+    if (s_owner_hooks.sprite_subpixel != nullptr)
+    {
+        s_owner_hooks.sprite_subpixel(packet, &owner.sub_x, &owner.sub_y);
+    }
+    if (s_owner_hooks.sprite_world_pos != nullptr)
+    {
+        s_owner_hooks.sprite_world_pos(packet, &owner.world_x, &owner.world_y, &owner.world_z,
+                                       &owner.has_world_pos);
+    }
+}
+} // namespace
+
 PrimitiveOwner FindPrimitiveOwner(const void* packet) noexcept
 {
     PrimitiveOwner owner{};
-    if (s_primitive_owner != nullptr)
+    if (s_primitive_owner == nullptr)
     {
-        const std::int16_t* anchor = nullptr;
-        owner.name = s_primitive_owner(packet, &anchor);
-        if (anchor != nullptr)
-        {
-            owner.anchor_x = anchor[0];
-            owner.anchor_y = anchor[1];
-            owner.anchored = true;
-            if (s_owner_hooks.sprite_subpixel != nullptr)
-            {
-                s_owner_hooks.sprite_subpixel(packet, &owner.sub_x, &owner.sub_y);
-            }
-            if (s_owner_hooks.sprite_world_pos != nullptr)
-            {
-                s_owner_hooks.sprite_world_pos(packet, &owner.world_x, &owner.world_y,
-                                               &owner.world_z, &owner.has_world_pos);
-            }
-        }
-        else if (owner.name && s_owner_hooks.raised)
-        {
-            owner.raised = s_owner_hooks.raised(owner.name);
-        }
-        if (owner.name != 0U && s_owner_hooks.battle_role != nullptr)
-        {
-            owner.battle_role = s_owner_hooks.battle_role(owner.name);
-        }
+        return owner;
+    }
+    const std::int16_t* anchor = nullptr;
+    owner.name = s_primitive_owner(packet, &anchor);
+    if (anchor != nullptr)
+    {
+        PopulateAnchoredOwner(packet, anchor, owner);
+    }
+    else if (owner.name != 0U && s_owner_hooks.raised != nullptr)
+    {
+        owner.raised = s_owner_hooks.raised(owner.name);
+    }
+    if (owner.name != 0U && s_owner_hooks.battle_role != nullptr)
+    {
+        owner.battle_role = s_owner_hooks.battle_role(owner.name);
     }
     return owner;
 }

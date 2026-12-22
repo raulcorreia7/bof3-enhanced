@@ -1,3 +1,4 @@
+#include "console/gpu/video.h"
 #include "console/psyq/libgpu.h"
 
 #include "base/endian.h"
@@ -13,7 +14,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <limits>
 #include <span>
 #include <utility>
 #include <vector>

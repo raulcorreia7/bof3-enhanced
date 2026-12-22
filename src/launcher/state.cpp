@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -26,7 +27,8 @@ constexpr std::size_t PhaseIndex(Phase phase) noexcept
 }
 
 constexpr std::size_t kPhaseCount = PhaseIndex(Phase::Failed) + 1U;
-static_assert(kPhaseCount <= 16U, "PhaseMask uses std::uint16_t");
+static_assert(kPhaseCount <= std::numeric_limits<std::uint16_t>::digits,
+              "PhaseMask uses std::uint16_t");
 
 constexpr std::uint16_t PhaseBit(Phase phase) noexcept
 {
