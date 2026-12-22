@@ -1776,17 +1776,41 @@ void CheckFrameLimitAndVsync(const fs::path& folder)
     Settings def{};
     CHECK(def.vsync_mode == platform::kVsyncOff);
     CHECK(def.frame_limit == kFrameLimitFollowVsync);
+    CHECK(!def.decoupled_render);
     CHECK(def.widescreen_mode == static_cast<int>(WidescreenMode::Auto));
     const SettingSpec* frame_limit = FindSetting("video.frame_limit");
     const SettingSpec* vsync = FindSetting("video.vsync");
-    CHECK(frame_limit != nullptr && vsync != nullptr);
-    if (frame_limit == nullptr || vsync == nullptr)
+    const SettingSpec* decoupled = FindSetting("video.decoupled_render");
+    CHECK(frame_limit != nullptr && vsync != nullptr && decoupled != nullptr);
+    if (frame_limit == nullptr || vsync == nullptr || decoupled == nullptr)
     {
         return;
     }
     CheckFrameLimitChoiceTokens(*frame_limit, *vsync);
     CheckFrameLimitSaveAndReset(folder / "pacing.toml");
     CheckFrameLimitCliAndPresets();
+
+    Settings dec{};
+    CHECK(ApplySettingAssignment(dec, "video.decoupled_render=true"));
+    CHECK(dec.decoupled_render);
+    const fs::path dec_file = folder / "decoupled.toml";
+    CHECK(SaveSettings(dec_file, dec));
+    const std::string dec_saved = ReadTestText(dec_file);
+    CHECK(dec_saved.find("[display]") != std::string::npos &&
+          dec_saved.find("decoupled_render = true") != std::string::npos);
+    CHECK(ReadSettings(dec_file).decoupled_render);
+
+    Settings cli_dec{};
+    CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--decoupled-render"}), cli_dec));
+    CHECK(cli_dec.decoupled_render);
+    ApplyVanillaSettings(cli_dec);
+    CHECK(!cli_dec.decoupled_render);
+    const Options vanilla_opts = Parse({"bof3", "--decoupled-render", "--vanilla"});
+    CHECK(vanilla_opts.vanilla);
+    Settings cli_vanilla{};
+    CHECK(ApplyCliSettingOverrides(vanilla_opts, cli_vanilla));
+    ApplyVanillaSettings(cli_vanilla);
+    CHECK(!cli_vanilla.decoupled_render);
 }
 
 void CheckVideoSettings(const fs::path& folder)
@@ -3746,6 +3770,83 @@ void CheckPacedLoopHighHzUnlockForSmoothModes()
     platform::SetMotionInterpolationAlpha(0.0F, false);
 }
 
+void CheckDecoupledExplicitRates(platform::NullHostVideo& video)
+{
+    // Decoupled render presents at explicit 120/240 Hz even with Motion Smoothing Off or Standard,
+    // while keeping fractional motion alpha disabled (0.0).
+    for (const int mode : {static_cast<int>(platform::MotionInterpolationMode::Off),
+                           static_cast<int>(platform::MotionInterpolationMode::Standard)})
+    {
+        platform::SetMotionInterpolationMode(mode);
+        for (const int target_hz : {120, 240})
+        {
+            platform::PacedLoop loop;
+            loop.SetDecoupledRender(true);
+            loop.SetFrameLimit(target_hz);
+            const platform::PacedPlan plan = loop.BeginTick(1U, false, true);
+            const std::int64_t expected_ns =
+                std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / target_hz);
+            const std::int64_t diff_ns = plan.present_interval_ns >= expected_ns
+                                             ? plan.present_interval_ns - expected_ns
+                                             : expected_ns - plan.present_interval_ns;
+            CHECK(plan.idle_present && diff_ns <= 1);
+            platform::PacedPlan present_plan = plan;
+            present_plan.vblanks = 1U;
+            present_plan.present = true;
+            present_plan.clock_plan.alpha = 0.42;
+            platform::SetMotionInterpolationAlpha(0.85F, true);
+            (void)loop.EndTick(video, present_plan, false, false);
+            CHECK(platform::MotionInterpolationAlphaValue() == 0.0F);
+        }
+    }
+}
+
+void CheckDecoupledUnlimitedAndSmooth(platform::NullHostVideo& video)
+{
+    // Unlimited + decoupled render presents immediately with interval 0 and no sleep.
+    platform::SetMotionInterpolationMode(static_cast<int>(platform::MotionInterpolationMode::Off));
+    platform::PacedLoop unlimited;
+    unlimited.SetDecoupledRender(true);
+    unlimited.SetFrameLimit(core::kFrameLimitUnlimited);
+    const platform::PacedPlan first = unlimited.BeginTick(1U, false, true);
+    CHECK(first.idle_present && first.present && first.present_interval_ns == 0 && !first.slept);
+    (void)unlimited.EndTick(video, first, false, false);
+    CHECK(platform::MotionInterpolationAlphaValue() == 0.0F);
+    const platform::PacedPlan second = unlimited.BeginTick(1U, false, true);
+    CHECK(second.idle_present && second.present && second.present_interval_ns == 0 &&
+          !second.slept);
+    (void)unlimited.EndTick(video, second, false, false);
+    CHECK(platform::MotionInterpolationAlphaValue() == 0.0F);
+
+    // Smooth mode still receives live fractional alpha with decoupled render enabled.
+    platform::SetMotionInterpolationMode(
+        static_cast<int>(platform::MotionInterpolationMode::Smooth));
+    platform::PacedLoop smooth;
+    smooth.SetDecoupledRender(true);
+    smooth.SetFrameLimit(120);
+    const platform::PacedPlan plan = smooth.BeginTick(1U, false, true);
+    CHECK(plan.idle_present && plan.present_interval_ns > 0);
+    platform::PacedPlan vblank_plan = plan;
+    vblank_plan.vblanks = 1U;
+    vblank_plan.present = true;
+    vblank_plan.clock_plan.alpha = 0.37;
+    (void)smooth.EndTick(video, vblank_plan, false, false);
+    CHECK(std::fabs(platform::MotionInterpolationAlphaValue() - 0.37F) < 0.05F);
+}
+
+void CheckPacedLoopDecoupledRender()
+{
+    platform::NullHostVideo video;
+    CheckDecoupledExplicitRates(video);
+    CheckDecoupledUnlimitedAndSmooth(video);
+    platform::SetMotionInterpolationMode(static_cast<int>(platform::MotionInterpolationMode::Off));
+    platform::PacedLoop gated;
+    gated.SetDecoupledRender(false);
+    gated.SetFrameLimit(120);
+    CHECK(!gated.BeginTick(1U, false, true).idle_present);
+    platform::SetMotionInterpolationAlpha(0.0F, false);
+}
+
 void CheckMetricsRingAndFormatStack()
 {
     auto near = [](float a, float b, float eps = 0.05F) { return std::fabs(a - b) <= eps; };
@@ -4010,6 +4111,7 @@ void TestOptions()
     CheckPacedLoopExplicitRateNoSpinAndPresentTiming();
     CheckPacedLoopClearsMotionAlphaWithoutIdlePresent();
     CheckPacedLoopHighHzUnlockForSmoothModes();
+    CheckPacedLoopDecoupledRender();
     CheckMetricsRingAndFormatStack();
     CheckInputStepSummary();
     CheckDigestLogAndFnv();

@@ -315,7 +315,8 @@ ConfigLocationPair QolConfigLocation(std::string_view id, std::string_view key)
 
 ConfigLocationPair VideoScreenLocation(std::string_view id, std::string_view key)
 {
-    if (id == "video.look_preset" || id == "video.vsync" || id == "video.frame_limit")
+    if (id == "video.look_preset" || id == "video.vsync" || id == "video.frame_limit" ||
+        id == "video.decoupled_render")
     {
         return {"display", key};
     }
