@@ -315,6 +315,31 @@ UINode Divider(float thickness = 1.0F);
 UINode Spacer(float size = 0.0F, float flex_grow = 1.0F);
 UINode Markdown(std::string source, float font_px = 0.0F);
 
+struct DetailCardBadge
+{
+    std::string label;
+    Tone tone = Tone::Accent;
+    std::string id{};
+};
+
+struct DetailCardSpec
+{
+    std::string id{};
+    std::string title;
+    std::string subtitle{};
+    std::vector<DetailCardBadge> badges{};
+    std::string banner_sprite{};
+    std::string thumbnail_sprite{};
+    std::string markdown{};
+    Tone tone = Tone::Accent;
+    bool elevated = true;
+};
+
+[[nodiscard]] UINode DetailCard(const DetailCardSpec& spec);
+void DrawDetailCard(const ui::Canvas& canvas, const core::Rect& bounds, const DetailCardSpec& spec,
+                    const ui::UITheme& theme, const UITextureBank* textures = nullptr,
+                    MarkdownLayoutCache* md_cache = nullptr);
+
 struct LayoutBox
 {
     const UINode* node = nullptr;

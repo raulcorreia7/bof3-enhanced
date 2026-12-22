@@ -296,7 +296,7 @@ void WireParticleCallbacks(Session& app, ScriptHostCallbacks& cb)
     cb.particles_count = []() { return platform::ActiveParticleCount(); };
 }
 
-void WireWeatherAndParticleCallbacks(Session& app, ScriptHostCallbacks& cb)
+void WireWeatherCallbacks(Session& app, ScriptHostCallbacks& cb)
 {
     cb.weather_set = [&app](const modding::WeatherSpec& spec)
     { RunIfNotVanilla(app, [&] { platform::SetWeatherOverride(ToFrontendWeatherConfig(spec)); }); };
@@ -353,7 +353,7 @@ void WireMaterialCallbacks(Session& app, ScriptHostCallbacks& cb)
     cb.render_reload = [&app]()
     { RunIfNotVanilla(app, [] { platform::ReloadRenderOverrides(); }); };
     cb.render_clear_all = []() { platform::ClearRenderModOverrides(); };
-    WireWeatherAndParticleCallbacks(app, cb);
+    WireWeatherCallbacks(app, cb);
 }
 
 void WireHostSettingsCallbacks(Session& app, ScriptHostCallbacks& cb)
@@ -582,8 +582,8 @@ ModStoreItem BuildModStoreItem(const Session& app, const StorePackEntry& entry,
     };
 }
 
-std::vector<ModStoreItem> BuildCatalogItems(const Session& app,
-                                            const std::vector<StorePackEntry>& entries)
+std::vector<ModStoreItem> BuildStoreItems(const Session& app,
+                                          const std::vector<StorePackEntry>& entries)
 {
     std::vector<ModStoreItem> items;
     items.reserve(entries.size());
@@ -596,7 +596,7 @@ std::vector<ModStoreItem> BuildCatalogItems(const Session& app,
     return items;
 }
 
-std::vector<std::string> CollectInstalledModIDs(const ModManager& mgr)
+std::vector<std::string> InstalledModIDs(const ModManager& mgr)
 {
     std::vector<std::string> ids;
     ids.reserve(mgr.Items().size());
@@ -620,11 +620,11 @@ ModStoreUpdate MakeCatalogUpdate(Session& app, const ModStoreResult& result)
     {
         return update;
     }
-    update.items = BuildCatalogItems(app, result.catalog);
+    update.items = BuildStoreItems(app, result.catalog);
     return update;
 }
 
-[[nodiscard]] bool ShouldAutoRefreshModStore(const Session& app) noexcept
+[[nodiscard]] bool CanAutoRefreshStore(const Session& app) noexcept
 {
     return !app.options.vanilla && !app.options.headless && !app.options.offscreen &&
            !platform::IsHeadlessMode() && !platform::IsWindowlessVideoDriver() &&
@@ -709,8 +709,8 @@ ModStoreUpdate MakeCatalogUpdate(Session& app, const ModStoreResult& result)
     return true;
 }
 
-void ActivateInstalledPackIfDefault(Session& app, std::string_view id, bool was_present,
-                                    bool catalog_default_enabled)
+void EnableDefaultPack(Session& app, std::string_view id, bool was_present,
+                       bool catalog_default_enabled)
 {
     ModManager& mgr = app.mods->manager;
     const auto idx = FindModIndex(mgr, id);
@@ -750,7 +750,7 @@ ModStoreUpdate MakeInstallUpdate(Session& app, ModStoreWorker& worker, const Mod
         {
             update.message = std::format("Failed to install {}", result.id);
         }
-        update.items = BuildCatalogItems(app, worker.CachedCatalog());
+        update.items = BuildStoreItems(app, worker.Entries());
         return update;
     }
     ModManager& mgr = app.mods->manager;
@@ -760,8 +760,8 @@ ModStoreUpdate MakeInstallUpdate(Session& app, ModStoreWorker& worker, const Mod
     {
         update.ok = false;
         update.message = "Downloaded pack could not be read";
-        worker.ReportInstallReloadFailure(result.id, update.message, result.prior_state);
-        update.items = BuildCatalogItems(app, worker.CachedCatalog());
+        worker.FailInstall(result.id, update.message, result.previous_status);
+        update.items = BuildStoreItems(app, worker.Entries());
         return update;
     }
     const auto existing_index = FindModIndex(mgr, result.id);
@@ -771,32 +771,32 @@ ModStoreUpdate MakeInstallUpdate(Session& app, ModStoreWorker& worker, const Mod
                     : ReloadFreshPack(mgr, result.id, pk4, *bytes, update);
     if (reloaded)
     {
-        ActivateInstalledPackIfDefault(app, result.id, was_present, result.default_enabled);
-        worker.SyncInstalledPacks(CollectInstalledModIDs(mgr));
+        EnableDefaultPack(app, result.id, was_present, result.default_enabled);
+        worker.SetInstalled(InstalledModIDs(mgr));
     }
     else if (!update.ok)
     {
-        worker.ReportInstallReloadFailure(result.id, update.message, result.prior_state);
+        worker.FailInstall(result.id, update.message, result.previous_status);
     }
-    update.items = BuildCatalogItems(app, worker.CachedCatalog());
+    update.items = BuildStoreItems(app, worker.Entries());
     return update;
 }
 
-ModStoreUpdate MapWorkerResult(Session& app, ModStoreWorker& worker, const ModStoreResult& result)
+ModStoreUpdate HandleStoreResult(Session& app, ModStoreWorker& worker, const ModStoreResult& result)
 {
     if (result.task == ModStoreTask::RefreshCatalog)
     {
         if (result.ok)
         {
-            worker.SyncInstalledPacks(CollectInstalledModIDs(app.mods->manager));
+            worker.SetInstalled(InstalledModIDs(app.mods->manager));
         }
         return MakeCatalogUpdate(app, result);
     }
     return MakeInstallUpdate(app, worker, result);
 }
 
-void MaybeEmitRevisionCatalog(const Session& app, const ModStoreWorker& worker,
-                              std::uint64_t& last_revision, std::vector<ModStoreUpdate>& updates)
+void EmitCatalogIfChanged(const Session& app, const ModStoreWorker& worker,
+                          std::uint64_t& last_revision, std::vector<ModStoreUpdate>& updates)
 {
     const std::uint64_t current_rev = worker.Revision();
     if (!updates.empty() || current_rev <= last_revision)
@@ -804,15 +804,15 @@ void MaybeEmitRevisionCatalog(const Session& app, const ModStoreWorker& worker,
         last_revision = std::max(last_revision, current_rev);
         return;
     }
-    const auto catalog = worker.CachedCatalog();
-    if (!catalog.empty() && worker.SyncState() == CatalogSyncState::Ready)
+    const auto catalog = worker.Entries();
+    if (!catalog.empty() && worker.Status() == CatalogStatus::Ready)
     {
         updates.push_back(ModStoreUpdate{
             .kind = ModStoreUpdateKind::Catalog,
             .ok = true,
             .id = {},
             .message = {},
-            .items = BuildCatalogItems(app, catalog),
+            .items = BuildStoreItems(app, catalog),
         });
     }
     last_revision = current_rev;
@@ -824,10 +824,10 @@ std::vector<ModStoreUpdate> PollModStoreUpdates(Session& app, ModStoreWorker& wo
     std::vector<ModStoreUpdate> updates;
     for (const ModStoreResult& result : worker.Poll())
     {
-        updates.push_back(MapWorkerResult(app, worker, result));
+        updates.push_back(HandleStoreResult(app, worker, result));
         last_revision = std::max(last_revision, result.revision);
     }
-    MaybeEmitRevisionCatalog(app, worker, last_revision, updates);
+    EmitCatalogIfChanged(app, worker, last_revision, updates);
     return updates;
 }
 
@@ -843,7 +843,7 @@ void ConnectModStore(OverlayConfig& config, Session& app)
     }
     auto worker =
         std::make_shared<ModStoreWorker>(app.mods->manager.Directory(), std::move(sources));
-    worker->SyncInstalledPacks(CollectInstalledModIDs(app.mods->manager));
+    worker->SetInstalled(InstalledModIDs(app.mods->manager));
     auto last_revision = std::make_shared<std::uint64_t>(0U);
     config.mod_store_refresh_async = [worker] { return worker->RequestRefresh(); };
     config.mod_store_install_async = [worker](std::string_view id)
@@ -859,14 +859,14 @@ void ConnectModStore(OverlayConfig& config, Session& app)
 #ifdef ENGINE_TEXTURE_PACK
             platform::SetTextureModPacks(mgr.TexturePackPaths());
 #endif
-            worker->ReportRemoved(id);
+            worker->MarkRemoved(id);
             return {true, res.ok ? res.message : std::format("Removed {}.pk4", id)};
         }
         return {false, res.message};
     };
     config.mod_store_poll = [&app, worker, last_revision]
     { return PollModStoreUpdates(app, *worker, *last_revision); };
-    if (ShouldAutoRefreshModStore(app))
+    if (CanAutoRefreshStore(app))
     {
         (void)worker->RequestRefresh();
     }

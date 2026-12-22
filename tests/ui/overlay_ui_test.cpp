@@ -8095,7 +8095,7 @@ void CheckSubmenuModifiedBadgesAndSectionReset()
     controller.Close();
 }
 
-void CheckCollapseMenuResetAndDirectionalUX()
+void CheckExpanderResetAndInput()
 {
     Settings settings{};
     OverlayController controller;
@@ -8161,7 +8161,7 @@ void TestMenuGamerUXPolish()
     CheckPerPageCursorAndScrollMemory();
     CheckDynamicRowAwareFooterHints();
     CheckSubmenuModifiedBadgesAndSectionReset();
-    CheckCollapseMenuResetAndDirectionalUX();
+    CheckExpanderResetAndInput();
 }
 
 void RunInputAndTouchTests()
