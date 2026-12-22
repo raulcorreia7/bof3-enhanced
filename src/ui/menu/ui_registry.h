@@ -189,6 +189,8 @@ public:
     void Expander(std::string label, std::string key, bool default_open, std::string help = {},
                   std::function<std::string()> detail = {});
     void Empty(std::string title, std::string help = {});
+    void Filter(std::string id, std::string label, std::span<const std::string_view> options,
+                std::function<int()> get, std::function<void(int)> set, std::string help = {});
     void ModifiedFilter();
     void FlushAdvanced();
 

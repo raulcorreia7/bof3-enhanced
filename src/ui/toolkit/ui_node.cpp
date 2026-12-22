@@ -1437,4 +1437,71 @@ void RenderUITree(const ui::Canvas& canvas, const UINode& root, const LayoutResu
     }
 }
 
+UINode DetailCard(const DetailCardSpec& spec)
+{
+    constexpr float kHeaderGapPx = 6.0F;
+    constexpr float kBannerAspect = 3.0F;
+    constexpr float kThumbAspect = 1.5F;
+    constexpr float kThumbMaxW = 180.0F;
+    constexpr float kThumbMaxH = 120.0F;
+
+    std::vector<UINode> body;
+    if (!spec.banner_sprite.empty())
+    {
+        body.push_back(Image(spec.banner_sprite, ImageFit::Cover, kBannerAspect).ID("mod.banner"));
+    }
+    else if (!spec.thumbnail_sprite.empty())
+    {
+        body.push_back(Image(spec.thumbnail_sprite, ImageFit::Contain, kThumbAspect)
+                           .MaxSize(kThumbMaxW, kThumbMaxH)
+                           .ID("mod.thumbnail"));
+    }
+    if (!spec.badges.empty())
+    {
+        std::vector<UINode> badge_nodes;
+        badge_nodes.reserve(spec.badges.size());
+        for (const DetailCardBadge& item : spec.badges)
+        {
+            UINode node = Badge(item.label, item.tone);
+            if (!item.id.empty())
+            {
+                node.ID(item.id);
+            }
+            badge_nodes.push_back(std::move(node));
+        }
+        body.push_back(HStack(std::move(badge_nodes), kHeaderGapPx));
+    }
+    if (!spec.markdown.empty())
+    {
+        body.push_back(Markdown(spec.markdown).ID("mod.description"));
+    }
+    UINode card =
+        Card(spec.title, spec.subtitle, std::move(body), spec.tone).Elevated(spec.elevated);
+    if (!spec.id.empty())
+    {
+        card.ID(spec.id);
+    }
+    return card;
+}
+
+void DrawDetailCard(const ui::Canvas& canvas, const core::Rect& bounds, const DetailCardSpec& spec,
+                    const ui::UITheme& theme, const UITextureBank* textures,
+                    MarkdownLayoutCache* md_cache)
+{
+    constexpr float kBaseFontPx = 14.0F;
+    const UINode card = DetailCard(spec);
+    MarkdownLayoutCache local_cache;
+    MarkdownLayoutCache* cache = md_cache != nullptr ? md_cache : &local_cache;
+    const LayoutContext ctx{
+        .canvas = &canvas,
+        .theme = &theme,
+        .store = nullptr,
+        .md_cache = cache,
+        .base_font_px = kBaseFontPx * canvas.Frame().scale,
+        .scale = canvas.Frame().scale,
+    };
+    const LayoutResult layout = ComputeLayout(card, bounds, ctx);
+    RenderUITree(canvas, card, layout, theme, textures, nullptr, cache);
+}
+
 } // namespace ui
