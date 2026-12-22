@@ -150,9 +150,9 @@ std::string ReadMemCardSlotFilename(std::span<const std::uint8_t> card, int slot
     }
     const char* name = reinterpret_cast<const char*>(frame + kDirNameOffset);
     const void* end = std::memchr(name, '\0', kSlotNameBytes);
-    const std::size_t length =
-        end != nullptr ? static_cast<std::size_t>(static_cast<const char*>(end) - name)
-                       : kSlotNameBytes;
+    const std::size_t length = end != nullptr
+                                   ? static_cast<std::size_t>(static_cast<const char*>(end) - name)
+                                   : kSlotNameBytes;
     return {name, length};
 }
 

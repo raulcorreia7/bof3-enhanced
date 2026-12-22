@@ -1,10 +1,10 @@
 #include "app/classic/build_info.h"
 #include "app/classic/config.h"
-#include "base/endian.h"
 #include "console/gpu/video.h"
 #include "console/memcard.h"
 #include "console/pad_bits.h"
 
+#include "base/endian.h"
 #include "platform/classic/audio/audio_out.h"
 #include "platform/classic/input/pad_input.h"
 #include "platform/classic/video/video.h"

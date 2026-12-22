@@ -1,12 +1,12 @@
 #include "app/classic/config.h"
-#include "base/fs.h"
-#include "base/hash.h"
-#include "base/os.h"
 #include "console/gpu/video.h"
 #include "console/memcard.h"
 #include "console/pad_bits.h"
 #include "console/spu/resampler.h"
 
+#include "base/fs.h"
+#include "base/hash.h"
+#include "base/os.h"
 #include "platform/classic/audio/audio_out.h"
 #include "platform/classic/input/pad_input.h"
 #include "platform/classic/video/video.h"
@@ -296,9 +296,8 @@ void UploadTestTexturesAndCluts(psx::IVideo& video)
     {
         const auto n0 = static_cast<unsigned>(((i * 4U) + 1U) % kClut4Count);
         const auto n1 = static_cast<unsigned>(((i * 4U) + 2U) % kClut4Count);
-        tex4[i] = static_cast<std::uint16_t>(n0 | (n1 << kNibbleShift) |
-                                             (n0 << (kNibbleShift * 2U)) |
-                                             (n1 << (kNibbleShift * 3U)));
+        tex4[i] = static_cast<std::uint16_t>(
+            n0 | (n1 << kNibbleShift) | (n0 << (kNibbleShift * 2U)) | (n1 << (kNibbleShift * 3U)));
     }
     UploadPixels(video, {kTex4X, kTex4Y, kTexTile / 4, kTexTile}, tex4);
 
@@ -316,9 +315,8 @@ void UploadTestTexturesAndCluts(psx::IVideo& video)
     {
         for (std::size_t x = 0U; x < kTex15Side; ++x)
         {
-            tex15[(y * kTex15Side) + x] =
-                Rgb555(static_cast<unsigned>(x * 2U), static_cast<unsigned>(y * 2U), kFullBright,
-                       true);
+            tex15[(y * kTex15Side) + x] = Rgb555(static_cast<unsigned>(x * 2U),
+                                                 static_cast<unsigned>(y * 2U), kFullBright, true);
         }
     }
     UploadPixels(video, {kTex15X, kTex15Y, kTexTile, kTexTile}, tex15);
@@ -490,11 +488,12 @@ void TestGpuRasterizerAndVramDeterminism()
         ReplayGpuParityScene(active);
         const std::uint64_t hash_active = HashFullVram(active);
         CHECK(hash_active == hash_first);
-        std::printf("parity vram fnv1a64: %016llx (replay1=%016llx replay2=%016llx active=%016llx)\n",
-                    static_cast<unsigned long long>(hash_first),
-                    static_cast<unsigned long long>(hash_first),
-                    static_cast<unsigned long long>(hash_second),
-                    static_cast<unsigned long long>(hash_active));
+        std::printf(
+            "parity vram fnv1a64: %016llx (replay1=%016llx replay2=%016llx active=%016llx)\n",
+            static_cast<unsigned long long>(hash_first),
+            static_cast<unsigned long long>(hash_first),
+            static_cast<unsigned long long>(hash_second),
+            static_cast<unsigned long long>(hash_active));
     }
     classic_host::ShutdownHostPlatform();
     CHECK(psx::ActiveVideo() == nullptr);

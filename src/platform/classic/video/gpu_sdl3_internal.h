@@ -1,11 +1,11 @@
 #pragma once
 
-#include "base/math.h"
-#include "base/raii.h"
 #include "console/backend.h"
 #include "console/gpu/video.h"
 #include "console/psyq/libgpu.h"
 
+#include "base/math.h"
+#include "base/raii.h"
 #include "platform/classic/video/video.h"
 #include <SDL3/SDL.h>
 
@@ -29,7 +29,7 @@ extern "C"
     void Classic_Draw_SetDisplayMode(const psx::VideoDisplayMode* mode);
     void Classic_Draw_SetTexpageMode(const psx::VideoTexpageMode* p);
     void Classic_Draw_SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
-                               unsigned int off_y);
+                                       unsigned int off_y);
     void Classic_Draw_SetAreaStart(int x, int y);
     void Classic_Draw_SetAreaEnd(int x, int y);
     void Classic_Draw_SetOffset(int x, int y);

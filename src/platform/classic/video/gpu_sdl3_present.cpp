@@ -1,6 +1,5 @@
 #include "base/bits.h"
 #include "base/log.h"
-
 #include "gpu_sdl3_internal.h"
 #include "platform/classic/video/video.h"
 #include "platform/classic/window/host.h"
@@ -124,7 +123,8 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
 
 bool HasVisibleSwapchain() noexcept
 {
-    if (!ActiveGpu().window_claim || ActiveGpu().window == nullptr || !classic_host::IsHostWindowVisible())
+    if (!ActiveGpu().window_claim || ActiveGpu().window == nullptr ||
+        !classic_host::IsHostWindowVisible())
     {
         return false;
     }

@@ -1,7 +1,7 @@
-#include "base/bits.h"
-#include "base/math.h"
 #include "console/gpu/video.h"
 
+#include "base/bits.h"
+#include "base/math.h"
 #include "gpu_sdl3_internal.h"
 
 #include <algorithm>
@@ -973,7 +973,7 @@ extern "C"
     }
 
     void Classic_Draw_SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
-                               unsigned int off_y)
+                                       unsigned int off_y)
     {
         constexpr unsigned kMask5 = 0x1FU;
         constexpr unsigned kStep = 8U;
