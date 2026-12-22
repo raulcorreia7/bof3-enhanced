@@ -714,6 +714,17 @@ bool ReadLooseScripts(const std::filesystem::path& dir, ModPack& mod)
     return !ec && HasEntry(mod);
 }
 
+bool ReadOptionalArchiveText(const PackArchive& pack, const std::string& field,
+                             std::string_view asset_name, std::string& out)
+{
+    if (field != asset_name)
+    {
+        return true;
+    }
+    out = ReadText(pack, asset_name, kDocumentLimit);
+    return !out.empty();
+}
+
 bool ReadHybridAssets(const PackArchive& pack, const modding::PackManifest& manifest, ModPack& mod)
 {
     if (manifest.movie || manifest.media)
@@ -730,23 +741,12 @@ bool ReadHybridAssets(const PackArchive& pack, const modding::PackManifest& mani
             return false;
         }
     }
-    if (manifest.theme == "theme.toml" && !ReadTheme(pack, manifest, mod))
-    {
-        return false;
-    }
-    if (manifest.profile == "profile.toml")
-    {
-        mod.profile = ReadText(pack, "profile.toml", kDocumentLimit);
-        if (mod.profile.empty())
-        {
-            return false;
-        }
-    }
-    if (manifest.localization == kLocalizationAsset && !ReadLanguage(pack, manifest, mod))
-    {
-        return false;
-    }
-    return ReadAuxiliaryAssets(pack, manifest, mod);
+    const bool theme_ok = manifest.theme != "theme.toml" || ReadTheme(pack, manifest, mod);
+    const bool profile_ok =
+        ReadOptionalArchiveText(pack, manifest.profile.value_or(""), "profile.toml", mod.profile);
+    const bool lang_ok =
+        manifest.localization != kLocalizationAsset || ReadLanguage(pack, manifest, mod);
+    return theme_ok && profile_ok && lang_ok && ReadAuxiliaryAssets(pack, manifest, mod);
 }
 
 bool ReadLooseAsset(const std::filesystem::path& path, const std::optional<std::string>& rel,
@@ -760,41 +760,36 @@ bool ReadLooseAsset(const std::filesystem::path& path, const std::optional<std::
     return !out.empty();
 }
 
+bool ReadLooseLocalization(const std::filesystem::path& path, const modding::PackManifest& manifest,
+                           ModPack& mod)
+{
+    if (manifest.localization != kLocalizationAsset)
+    {
+        return true;
+    }
+    mod.localization = ReadLoose(path / kLocalizationAsset, ui::Localization::kMaxCatalogBytes);
+    if (mod.localization.empty())
+    {
+        return false;
+    }
+    if (manifest.font == "assets/localization.hex")
+    {
+        mod.font_hex = ReadLoose(path / "assets/localization.hex", ui::Localization::kMaxFontBytes);
+        return !mod.font_hex.empty();
+    }
+    return true;
+}
+
 bool ReadDevelopmentHybridAssets(const std::filesystem::path& path,
                                  const modding::PackManifest& manifest, ModPack& mod)
 {
-    if (manifest.theme == "theme.toml")
+    const bool theme_ok =
+        manifest.theme != "theme.toml" || ReadLooseAsset(path, manifest.theme, mod.theme);
+    const bool profile_ok =
+        manifest.profile != "profile.toml" || ReadLooseAsset(path, manifest.profile, mod.profile);
+    if (!theme_ok || !profile_ok || !ReadLooseLocalization(path, manifest, mod))
     {
-        mod.theme = ReadLoose(path / "theme.toml", kDocumentLimit);
-        if (mod.theme.empty())
-        {
-            return false;
-        }
-    }
-    if (manifest.profile == "profile.toml")
-    {
-        mod.profile = ReadLoose(path / "profile.toml", kDocumentLimit);
-        if (mod.profile.empty())
-        {
-            return false;
-        }
-    }
-    if (manifest.localization == kLocalizationAsset)
-    {
-        mod.localization = ReadLoose(path / kLocalizationAsset, ui::Localization::kMaxCatalogBytes);
-        if (mod.localization.empty())
-        {
-            return false;
-        }
-        if (manifest.font == "assets/localization.hex")
-        {
-            mod.font_hex =
-                ReadLoose(path / "assets/localization.hex", ui::Localization::kMaxFontBytes);
-            if (mod.font_hex.empty())
-            {
-                return false;
-            }
-        }
+        return false;
     }
     mod.font_ui_ttf = ReadFirstLooseFont(
         path, {"fonts/ui.ttf", "fonts/ui.otf", "assets/fonts/ui.ttf", "assets/fonts/ui.otf"});
@@ -804,6 +799,11 @@ bool ReadDevelopmentHybridAssets(const std::filesystem::path& path,
     return ReadLooseAsset(path, manifest.ui_layout, mod.ui_layout) &&
            ReadLooseAsset(path, manifest.brightmaps, mod.brightmaps) &&
            ReadLooseAsset(path, manifest.mapping, mod.mapping);
+}
+
+bool HasDevelopmentAuxAssets(const modding::PackManifest& entry) noexcept
+{
+    return entry.movie || entry.media || entry.ui_layout || entry.brightmaps || entry.mapping;
 }
 
 std::optional<ModPack> ReadDevelopmentPack(const std::filesystem::path& path)
@@ -835,18 +835,13 @@ std::optional<ModPack> ReadDevelopmentPack(const std::filesystem::path& path)
         mod.native = std::move(entry->native);
         return mod;
     }
-    if (entry->movie || entry->media)
+    if (!HasDevelopmentAuxAssets(*entry))
     {
-        mod.session_media = true;
-        return ReadDevelopmentHybridAssets(path, *entry, mod) ? std::optional{std::move(mod)}
-                                                              : std::nullopt;
+        return std::nullopt;
     }
-    if (entry->ui_layout || entry->brightmaps || entry->mapping)
-    {
-        return ReadDevelopmentHybridAssets(path, *entry, mod) ? std::optional{std::move(mod)}
-                                                              : std::nullopt;
-    }
-    return std::nullopt;
+    mod.session_media = entry->movie || entry->media;
+    return ReadDevelopmentHybridAssets(path, *entry, mod) ? std::optional{std::move(mod)}
+                                                          : std::nullopt;
 }
 
 bool IsSessionMedia(std::string_view path)
@@ -966,51 +961,38 @@ std::vector<ModPack> ReadCatalogFile(const std::filesystem::path& path, CatalogF
                : ReadBundle(*pack, std::get<modding::BundleManifest>(*manifest), path.filename());
 }
 
-} // namespace
+constexpr std::size_t kMaxAssetPathBytes = 256U;
+constexpr unsigned char kAsciiDel = 0x7FU;
+constexpr std::size_t kMaxListedAssets = 4096U;
 
-bool IsSafeAssetPath(std::string_view rel_path) noexcept
+std::optional<std::string> ReadArchivePackAsset(const std::filesystem::path& archive_path,
+                                                std::string_view rel_path, std::size_t max_bytes)
 {
-    if (rel_path.empty() || rel_path.size() > 256U || rel_path.front() == '/' ||
-        rel_path.back() == '/' || rel_path.contains('\\') || rel_path.contains(':') ||
-        rel_path.contains('\0') || rel_path.contains(".."))
-    {
-        return false;
-    }
-    return std::ranges::none_of(rel_path, [](char ch) noexcept
-                                { return static_cast<unsigned char>(ch) < ' ' || ch == 0x7F; });
-}
-
-std::optional<std::string> ReadPackAsset(const ModPack& pack, std::string_view rel_path,
-                                         std::size_t max_bytes)
-{
-    if (pack.source_path.empty() || !IsSafeAssetPath(rel_path))
+    const auto archive = OpenArchive(archive_path);
+    if (!archive)
     {
         return std::nullopt;
     }
-    if (pack.from_archive)
+    const auto size = archive->FileSize(rel_path);
+    if (!size || *size > max_bytes)
     {
-        const auto archive = OpenArchive(pack.source_path);
-        if (!archive)
-        {
-            return std::nullopt;
-        }
-        const auto size = archive->FileSize(rel_path);
-        if (!size || *size > max_bytes)
-        {
-            return std::nullopt;
-        }
-        std::string data(static_cast<std::size_t>(*size), '\0');
-        if (*size > 0)
-        {
-            const auto got = archive->Read(rel_path, 0, std::as_writable_bytes(std::span(data)));
-            if (!got || *got != data.size())
-            {
-                return std::nullopt;
-            }
-        }
-        return data;
+        return std::nullopt;
     }
-    const auto target = pack.source_path / rel_path;
+    std::string data(static_cast<std::size_t>(*size), '\0');
+    if (*size > 0)
+    {
+        const auto got = archive->Read(rel_path, 0, std::as_writable_bytes(std::span(data)));
+        if (!got || *got != data.size())
+        {
+            return std::nullopt;
+        }
+    }
+    return data;
+}
+
+std::optional<std::string> ReadLoosePackAsset(const std::filesystem::path& target,
+                                              std::size_t max_bytes)
+{
     std::error_code ec;
     const auto st = core::LinkStatus(target, ec);
     if (ec || std::filesystem::is_symlink(st) || !std::filesystem::is_regular_file(st))
@@ -1035,60 +1017,100 @@ std::optional<std::string> ReadPackAsset(const ModPack& pack, std::string_view r
     return data;
 }
 
-std::vector<std::string> ListPackAssets(const ModPack& pack, std::string_view prefix)
+std::vector<std::string> ListArchivePackAssets(const std::filesystem::path& archive_path,
+                                               std::string_view prefix)
 {
     std::vector<std::string> out;
-    if (pack.source_path.empty())
+    const auto archive = OpenArchive(archive_path);
+    if (!archive)
     {
         return out;
     }
-    constexpr std::size_t kMaxListed = 4096U;
-    if (pack.from_archive)
+    for (const auto& file : archive->Files())
     {
-        const auto archive = OpenArchive(pack.source_path);
-        if (!archive)
+        if (!prefix.empty() && !file.starts_with(prefix))
         {
-            return out;
+            continue;
         }
-        for (const auto& file : archive->Files())
+        out.emplace_back(file);
+        if (out.size() >= kMaxListedAssets)
         {
-            if (prefix.empty() || file.starts_with(prefix))
-            {
-                out.emplace_back(file);
-                if (out.size() >= kMaxListed)
-                {
-                    break;
-                }
-            }
+            break;
         }
-        std::ranges::sort(out);
-        return out;
     }
+    std::ranges::sort(out);
+    return out;
+}
+
+std::vector<std::string> ListLoosePackAssets(const std::filesystem::path& root,
+                                             std::string_view prefix)
+{
+    std::vector<std::string> out;
     std::error_code ec;
-    if (!std::filesystem::is_directory(core::LinkStatus(pack.source_path, ec)))
+    if (!std::filesystem::is_directory(core::LinkStatus(root, ec)))
     {
         return out;
     }
-    for (std::filesystem::recursive_directory_iterator it(pack.source_path, ec), end;
-         !ec && it != end; it.increment(ec))
+    for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end;
+         it.increment(ec))
     {
         const auto st = core::LinkStatus(it->path(), ec);
         if (std::filesystem::is_symlink(st) || !std::filesystem::is_regular_file(st))
         {
             continue;
         }
-        const std::string rel = it->path().lexically_relative(pack.source_path).generic_string();
-        if (IsSafeAssetPath(rel) && (prefix.empty() || rel.starts_with(prefix)))
+        const std::string rel = it->path().lexically_relative(root).generic_string();
+        if (!IsSafeAssetPath(rel) || (!prefix.empty() && !rel.starts_with(prefix)))
         {
-            out.push_back(rel);
-            if (out.size() >= kMaxListed)
-            {
-                break;
-            }
+            continue;
+        }
+        out.push_back(rel);
+        if (out.size() >= kMaxListedAssets)
+        {
+            break;
         }
     }
     std::ranges::sort(out);
     return out;
+}
+
+} // namespace
+
+bool IsSafeAssetPath(std::string_view rel_path) noexcept
+{
+    if (rel_path.empty() || rel_path.size() > kMaxAssetPathBytes || rel_path.front() == '/' ||
+        rel_path.back() == '/' || rel_path.contains('\\') || rel_path.contains(':') ||
+        rel_path.contains('\0') || rel_path.contains(".."))
+    {
+        return false;
+    }
+    return std::ranges::none_of(rel_path,
+                                [](char ch) noexcept
+                                {
+                                    const auto byte = static_cast<unsigned char>(ch);
+                                    return byte < ' ' || byte == kAsciiDel;
+                                });
+}
+
+std::optional<std::string> ReadPackAsset(const ModPack& pack, std::string_view rel_path,
+                                         std::size_t max_bytes)
+{
+    if (pack.source_path.empty() || !IsSafeAssetPath(rel_path))
+    {
+        return std::nullopt;
+    }
+    return pack.from_archive ? ReadArchivePackAsset(pack.source_path, rel_path, max_bytes)
+                             : ReadLoosePackAsset(pack.source_path / rel_path, max_bytes);
+}
+
+std::vector<std::string> ListPackAssets(const ModPack& pack, std::string_view prefix)
+{
+    if (pack.source_path.empty())
+    {
+        return {};
+    }
+    return pack.from_archive ? ListArchivePackAssets(pack.source_path, prefix)
+                             : ListLoosePackAssets(pack.source_path, prefix);
 }
 
 std::optional<ModPack> ReadModFile(const std::filesystem::path& path)

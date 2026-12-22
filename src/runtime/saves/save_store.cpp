@@ -387,7 +387,8 @@ bool IsValidModernCardName(std::string_view name) noexcept
     {
         return false;
     }
-    return name.find_first_of("/\\\0", 0U, 3U) == std::string_view::npos;
+    constexpr std::size_t kForbiddenCharCount = 3U;
+    return name.find_first_of("/\\\0", 0U, kForbiddenCharCount) == std::string_view::npos;
 }
 
 bool DirectoryContainsModernSave(const std::filesystem::path& dir)
@@ -949,7 +950,7 @@ BackupSaveSlot(const ISaveStore& store, std::string_view slot_id, const BackupOp
     {
         return std::unexpected(std::move(encoded.error()));
     }
-    const std::filesystem::path backup_path = NextBackupPath(options.backup_dir, slot_id);
+    std::filesystem::path backup_path = NextBackupPath(options.backup_dir, slot_id);
     std::string io_err;
     if (!core::WriteFileAtomic(backup_path, *encoded, &io_err))
     {
@@ -1007,6 +1008,25 @@ MoveSaveSlot(ISaveStore& src_store, std::string_view src_slot_id, ISaveStore& ds
     return src_store.DeleteSlot(src_slot_id);
 }
 
+std::expected<void, SaveStoreError> BackupSwapPair(ISaveStore& store_a, std::string_view slot_a,
+                                                   ISaveStore& store_b, std::string_view slot_b,
+                                                   const BackupOptions& options)
+{
+    if (options.backup_dir.empty())
+    {
+        return {};
+    }
+    if (auto bak_a = BackupSaveSlot(store_a, slot_a, options); !bak_a)
+    {
+        return std::unexpected(std::move(bak_a.error()));
+    }
+    if (auto bak_b = BackupSaveSlot(store_b, slot_b, options); !bak_b)
+    {
+        return std::unexpected(std::move(bak_b.error()));
+    }
+    return {};
+}
+
 std::expected<void, SaveStoreError> SwapSaveSlots(ISaveStore& store_a, std::string_view slot_a,
                                                   ISaveStore& store_b, std::string_view slot_b,
                                                   const BackupOptions& options)
@@ -1029,16 +1049,9 @@ std::expected<void, SaveStoreError> SwapSaveSlots(ISaveStore& store_a, std::stri
     {
         return {};
     }
-    if (!options.backup_dir.empty())
+    if (auto backed_up = BackupSwapPair(store_a, slot_a, store_b, slot_b, options); !backed_up)
     {
-        if (auto bak_a = BackupSaveSlot(store_a, slot_a, options); !bak_a)
-        {
-            return std::unexpected(std::move(bak_a.error()));
-        }
-        if (auto bak_b = BackupSaveSlot(store_b, slot_b, options); !bak_b)
-        {
-            return std::unexpected(std::move(bak_b.error()));
-        }
+        return std::unexpected(std::move(backed_up.error()));
     }
     SaveRecord new_a = *rec_b;
     new_a.meta.slot_id = std::string(slot_a);
@@ -1050,7 +1063,10 @@ std::expected<void, SaveStoreError> SwapSaveSlots(ISaveStore& store_a, std::stri
     }
     if (auto write_b = store_b.SaveSlot(new_b); !write_b)
     {
-        static_cast<void>(store_a.SaveSlot(*rec_a));
+        if (const auto rollback = store_a.SaveSlot(*rec_a); !rollback)
+        {
+            return std::unexpected(std::move(write_b.error()));
+        }
         return std::unexpected(std::move(write_b.error()));
     }
     return {};
@@ -1103,7 +1119,7 @@ CreateModernCardStore(const std::filesystem::path& cards_root, std::string_view 
         return MakeError(SaveStoreErrorCode::InvalidArgument,
                          "cards_root and card_name must be valid non-empty names");
     }
-    const std::filesystem::path card_dir = cards_root / std::string(card_name);
+    std::filesystem::path card_dir = cards_root / std::string(card_name);
     const std::filesystem::path marker = card_dir / kModernCardMarkerFilename;
     std::error_code ec;
     if (std::filesystem::exists(marker, ec))

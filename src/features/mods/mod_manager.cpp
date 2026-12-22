@@ -25,6 +25,7 @@
 #include <format>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -70,48 +71,42 @@ std::pair<std::string_view, std::string_view> AuxiliaryKey(const ModPack& pack) 
     return {"profile", pack.profile};
 }
 
-std::string SelectionKey(const ModPack& pack)
+std::pair<std::string_view, std::string_view> ResolveSelectionPayload(const ModPack& pack,
+                                                                      std::string& scratch)
 {
-    std::string_view kind = "profile";
-    std::string_view data = pack.profile;
-    std::string source;
     if (pack.mod)
     {
-        kind = "script";
-        source = pack.manifest_text;
+        scratch = pack.manifest_text;
         for (const auto& [name, text] : pack.scripts)
         {
-            source.append(1, '\0').append(name).append(1, '\0').append(text);
+            scratch.append(1, '\0').append(name).append(1, '\0').append(text);
         }
-        data = source;
+        return {"script", scratch};
     }
-    else if (!pack.theme.empty())
+    if (!pack.theme.empty())
     {
-        kind = "theme";
-        data = pack.theme;
+        return {"theme", pack.theme};
     }
-    else if (!pack.localization.empty())
+    if (!pack.localization.empty())
     {
-        kind = "localization";
-        data = pack.localization;
+        return {"localization", pack.localization};
     }
-    else if (pack.textures)
+    if (pack.textures)
     {
-        kind = "textures";
-        source = pack.profile + '\0' + pack.texture_digest;
-        data = source;
+        scratch = pack.profile + '\0' + pack.texture_digest;
+        return {"textures", scratch};
     }
-    else if (pack.native)
+    if (pack.native)
     {
-        kind = "native";
-        data = pack.manifest_text;
+        return {"native", pack.manifest_text};
     }
-    else
-    {
-        const auto [aux_kind, aux_data] = AuxiliaryKey(pack);
-        kind = aux_kind;
-        data = aux_data;
-    }
+    return AuxiliaryKey(pack);
+}
+
+std::string SelectionKey(const ModPack& pack)
+{
+    std::string source;
+    const auto [kind, data] = ResolveSelectionPayload(pack, source);
     std::string combined;
     combined.reserve(data.size() + 2U + pack.font_hex.size() + pack.ui_layout.size());
     combined.append(data).push_back('\0');
@@ -333,6 +328,54 @@ bool ModManager::RefreshScripts(const std::function<bool(std::size_t)>& reload)
     return changed;
 }
 
+bool CommitStagedPack(const std::filesystem::path& temp, const std::filesystem::path& file,
+                      bool replacing)
+{
+    if (replacing)
+    {
+        std::string replace_err;
+        return core::ReplaceFileAtomicPlatform(temp, file, &replace_err);
+    }
+    std::error_code ec;
+    std::filesystem::create_hard_link(temp, file, ec);
+    return !ec;
+}
+
+std::optional<ModPack> StageAndCommitPack(const std::filesystem::path& directory,
+                                          const std::filesystem::path& file, std::string_view id,
+                                          std::span<const std::uint8_t> bytes, bool replacing,
+                                          const std::filesystem::path& selection,
+                                          const std::function<bool()>& save_selection)
+{
+    const auto stage = directory / std::format(".bof3-{}.install", id);
+    std::error_code ec;
+    if (!core::EnsureParentDir(file) ||
+        !std::filesystem::is_directory(core::LinkStatus(directory, ec)) ||
+        (!replacing && !CanAddMod(directory, id)))
+    {
+        return std::nullopt;
+    }
+    std::filesystem::remove_all(stage, ec);
+    if (!std::filesystem::create_directory(stage, ec))
+    {
+        return std::nullopt;
+    }
+    const auto temp = stage / file.filename();
+    auto pack = core::WriteFileAtomic(temp, bytes) ? ReadModFile(temp) : std::nullopt;
+    // A previous installation may still be selected on disk. Never reactivate it silently.
+    const bool valid =
+        pack && pack->id == id && !pack->native.has_value() && ValidDisplayPayload(*pack) &&
+        (replacing || !ReadSelection(selection).contains(SelectionKey(*pack)) || save_selection());
+    const bool installed = valid && CommitStagedPack(temp, file, replacing);
+    std::filesystem::remove(temp, ec);
+    std::filesystem::remove(stage, ec);
+    if (!installed)
+    {
+        return std::nullopt;
+    }
+    return pack;
+}
+
 bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> bytes)
 {
     if (!CanInstall() || !ValidModID(id) || bytes.empty() || bytes.size() > kArchiveLimit)
@@ -344,71 +387,30 @@ bool ModManager::Install(std::string_view id, std::span<const std::uint8_t> byte
     const bool replacing = existing != m_items.end();
     const auto file =
         replacing ? existing->pack.source_path : (m_directory / std::format("bof3-{}.pk4", id));
-    const auto stage = m_directory / std::format(".bof3-{}.install", id);
-    std::error_code ec;
-    if (!core::EnsureParentDir(file) ||
-        !std::filesystem::is_directory(core::LinkStatus(m_directory, ec)) ||
-        (!replacing && !CanAddMod(m_directory, id)))
-    {
-        return false;
-    }
-    std::filesystem::remove_all(stage, ec);
-    if (!std::filesystem::create_directory(stage, ec))
-    {
-        return false;
-    }
-    const auto temp = stage / file.filename();
-    auto pack = core::WriteFileAtomic(temp, bytes) ? ReadModFile(temp) : std::nullopt;
-    // Untrusted Mod Store .pk4 packs must never install or auto-load native binaries.
-    const bool valid =
-        pack && pack->id == id && !pack->native.has_value() && ValidDisplayPayload(*pack);
-    // A previous installation may still be selected on disk. Never reactivate it silently.
-    const bool ready =
-        valid &&
-        (replacing || !ReadSelection(m_selection).contains(SelectionKey(*pack)) || SaveSelection());
-    bool installed = false;
-    if (ready)
-    {
-        if (replacing)
-        {
-            std::string replace_err;
-            installed = core::ReplaceFileAtomicPlatform(temp, file, &replace_err);
-        }
-        else
-        {
-            std::filesystem::create_hard_link(temp, file, ec);
-            installed = !ec;
-        }
-    }
-    std::filesystem::remove(temp, ec);
-    std::filesystem::remove(stage, ec);
-    if (!installed)
+    auto pack = StageAndCommitPack(m_directory, file, id, bytes, replacing, m_selection,
+                                   [this] { return SaveSelection(); });
+    if (!pack)
     {
         return false;
     }
     pack->source_path = file;
     pack->filename = file.filename();
-    if (replacing)
+    if (!replacing)
     {
-        const bool was_enabled = existing->enabled;
-        existing->pack = std::move(*pack);
-        existing->enabled = was_enabled;
-        existing->started = false;
-        if (was_enabled && !existing->pack.scripts.empty())
-        {
-            m_start_pending = true;
-        }
-        m_has_scripts = std::ranges::any_of(m_items, [](const auto& mod)
-                                            { return mod.enabled && !mod.pack.scripts.empty(); });
-        if (!m_selection.empty())
-        {
-            (void)SaveSelection();
-        }
+        const auto pos = std::ranges::lower_bound(m_items, pack->filename, {}, [](const auto& item)
+                                                  { return item.pack.filename; });
+        m_items.insert(pos, InstalledMod{std::move(*pack)});
         return true;
     }
-    const auto pos = std::ranges::lower_bound(m_items, pack->filename, {},
-                                              [](const auto& item) { return item.pack.filename; });
-    m_items.insert(pos, InstalledMod{std::move(*pack)});
+    existing->pack = std::move(*pack);
+    existing->started = false;
+    m_start_pending = m_start_pending || (existing->enabled && !existing->pack.scripts.empty());
+    m_has_scripts = std::ranges::any_of(m_items, [](const auto& mod)
+                                        { return mod.enabled && !mod.pack.scripts.empty(); });
+    if (!m_selection.empty())
+    {
+        (void)SaveSelection();
+    }
     return true;
 }
 
@@ -462,6 +464,28 @@ std::set<std::string> ParseOptedOutIDs(const std::set<std::string>& saved)
     return opted_out;
 }
 
+void PartitionActivationCandidates(const auto& items, const std::set<std::string>& saved,
+                                   const std::set<std::string>& opted_out, bool allow_defaults,
+                                   std::set<std::string>& requested,
+                                   std::vector<std::pair<std::size_t, bool>>& pending,
+                                   std::vector<std::size_t>& auto_defaults)
+{
+    for (std::size_t i = 0; i < items.size(); ++i)
+    {
+        const auto& pack = items[i].pack;
+        const bool explicit_id = requested.erase(pack.id) != 0;
+        if (explicit_id || saved.contains(SelectionKey(pack)))
+        {
+            pending.emplace_back(i, explicit_id);
+        }
+        else if (allow_defaults && IsDefaultAutoEnableEligible(pack) &&
+                 !opted_out.contains(pack.id))
+        {
+            auto_defaults.push_back(i);
+        }
+    }
+}
+
 bool ModManager::Activate(const Options& options, Settings& settings, LaunchOverrides& overrides)
 {
     auto requested = std::set<std::string>(options.mod_ids.begin(), options.mod_ids.end());
@@ -469,20 +493,8 @@ bool ModManager::Activate(const Options& options, Settings& settings, LaunchOver
     m_opted_out = ParseOptedOutIDs(saved);
     std::vector<std::pair<std::size_t, bool>> pending;
     std::vector<std::size_t> auto_defaults;
-    for (std::size_t i = 0; i < m_items.size(); ++i)
-    {
-        const auto& pack = m_items[i].pack;
-        const bool explicit_id = requested.erase(pack.id) != 0;
-        if (explicit_id || saved.contains(SelectionKey(pack)))
-        {
-            pending.emplace_back(i, explicit_id);
-        }
-        else if (options.mod_ids.empty() && IsDefaultAutoEnableEligible(pack) &&
-                 !m_opted_out.contains(pack.id))
-        {
-            auto_defaults.push_back(i);
-        }
-    }
+    PartitionActivationCandidates(m_items, saved, m_opted_out, options.mod_ids.empty(), requested,
+                                  pending, auto_defaults);
     const auto enable = [&](const auto& entry)
     {
         const auto [i, explicit_id] = entry;
@@ -492,13 +504,14 @@ bool ModManager::Activate(const Options& options, Settings& settings, LaunchOver
     while (std::erase_if(pending, enable) != 0)
     {
     }
-    for (const std::size_t i : auto_defaults)
-    {
-        if (!ConflictsWithActive(m_items[i].pack) && DependenciesAllow(i))
-        {
-            (void)Change(i, settings, overrides);
-        }
-    }
+    std::ranges::for_each(auto_defaults,
+                          [&](std::size_t i)
+                          {
+                              if (!ConflictsWithActive(m_items[i].pack) && DependenciesAllow(i))
+                              {
+                                  (void)Change(i, settings, overrides);
+                              }
+                          });
     if (!ReportUnresolved(pending))
     {
         return false;
@@ -731,6 +744,34 @@ bool ModManager::ApplyNativePlugin(const InstalledMod& item)
     return true;
 }
 
+bool ApplyLocalizationPayload(const std::shared_ptr<ui::LocalizationLayers>& localization,
+                              const ModPack& pack, bool disabling)
+{
+    const bool has_outline_fonts = !pack.font_ui_ttf.empty() || !pack.font_ui_bold_ttf.empty();
+    if (pack.localization.empty())
+    {
+        if (has_outline_fonts && localization != nullptr)
+        {
+            localization->SetModOutlineFonts(
+                disabling ? ui::OutlineFontSet{}
+                          : ui::OutlineFontSet{.regular = pack.font_ui_ttf,
+                                               .bold = pack.font_ui_bold_ttf});
+        }
+        return true;
+    }
+    if (localization == nullptr)
+    {
+        return disabling || ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex);
+    }
+    if (disabling)
+    {
+        return localization->ApplyModCatalog({});
+    }
+    return localization->ApplyModCatalog(
+        pack.localization, pack.font_hex, {},
+        ui::OutlineFontSet{.regular = pack.font_ui_ttf, .bold = pack.font_ui_bold_ttf});
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
                               LaunchOverrides& overrides)
@@ -749,41 +790,9 @@ bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
     {
         return false;
     }
-    const bool has_outline_fonts = !pack.font_ui_ttf.empty() || !pack.font_ui_bold_ttf.empty();
-    if (!pack.localization.empty())
+    if (!ApplyLocalizationPayload(m_localization, pack, item.enabled))
     {
-        bool loc_ok = false;
-        if (m_localization == nullptr)
-        {
-            loc_ok = item.enabled ||
-                     ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex);
-        }
-        else if (item.enabled)
-        {
-            loc_ok = m_localization->ApplyModCatalog({});
-        }
-        else
-        {
-            loc_ok = m_localization->ApplyModCatalog(
-                pack.localization, pack.font_hex, {},
-                ui::OutlineFontSet{.regular = pack.font_ui_ttf, .bold = pack.font_ui_bold_ttf});
-        }
-        if (!loc_ok)
-        {
-            return false;
-        }
-    }
-    else if (has_outline_fonts && m_localization != nullptr)
-    {
-        if (item.enabled)
-        {
-            m_localization->SetModOutlineFonts({});
-        }
-        else
-        {
-            m_localization->SetModOutlineFonts(
-                ui::OutlineFontSet{.regular = pack.font_ui_ttf, .bold = pack.font_ui_bold_ttf});
-        }
+        return false;
     }
     if (!pack.profile.empty())
     {
@@ -846,6 +855,19 @@ std::string ModManager::Manifest(bool scripts_only) const
     return contents;
 }
 
+std::string_view PackVersionToken(const ModPack& pack) noexcept
+{
+    if (!pack.version.empty())
+    {
+        return pack.version;
+    }
+    if (pack.mod && pack.mod->version)
+    {
+        return *pack.mod->version;
+    }
+    return "0";
+}
+
 std::string ModManager::ActiveModSetToken() const
 {
     const auto order = LoadOrder();
@@ -862,20 +884,16 @@ std::string ModManager::ActiveModSetToken() const
         {
             summary.push_back(',');
         }
-        const std::string_view ver =
-            !pack.version.empty()
-                ? std::string_view(pack.version)
-                : (pack.mod && pack.mod->version ? std::string_view(*pack.mod->version) : "0");
-        summary += std::format("{}@{}", pack.id, ver);
+        summary += std::format("{}@{}", pack.id, PackVersionToken(pack));
         payload += SelectionKey(pack);
         payload.push_back('\n');
-        if (pack.mod)
+        if (!pack.mod)
         {
-            for (std::size_t s = 0; s < pack.mod->settings.size(); ++s)
-            {
-                payload +=
-                    std::format("{}={}\n", pack.mod->settings[s].key, SettingValue(index, s));
-            }
+            continue;
+        }
+        for (std::size_t s = 0; s < pack.mod->settings.size(); ++s)
+        {
+            payload += std::format("{}={}\n", pack.mod->settings[s].key, SettingValue(index, s));
         }
     }
     const auto* bytes = reinterpret_cast<const std::uint8_t*>(payload.data());

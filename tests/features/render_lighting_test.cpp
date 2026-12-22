@@ -1,7 +1,10 @@
+#include "console/gpu/scene.h"
+
 #include "platform/video/render_overrides.h"
 
+#include <algorithm>
 #include <array>
-#include <cstdint>
+#include <cstddef>
 #include <doctest.h>
 #include <string_view>
 
@@ -93,8 +96,14 @@ flicker_hz = 12
     const auto crystal = platform::GetBuiltinAtmospherePreset("crystal");
     CHECK(camp.has_value());
     CHECK(crystal.has_value());
-    CHECK(camp->region == SceneCamp);
-    CHECK(crystal->region == SceneMine);
+    if (camp.has_value())
+    {
+        CHECK(camp->region == SceneCamp);
+    }
+    if (crystal.has_value())
+    {
+        CHECK(crystal->region == SceneMine);
+    }
 }
 
 TEST_CASE("render lighting zero-alloc fill prioritizes brightest lights under UBO cap")
@@ -122,10 +131,7 @@ TEST_CASE("render lighting zero-alloc fill prioritizes brightest lights under UB
     float min_kept = 100.0F;
     for (std::size_t i = 0U; i < n; ++i)
     {
-        if (buf[i].intensity < min_kept)
-        {
-            min_kept = buf[i].intensity;
-        }
+        min_kept = std::min(buf[i].intensity, min_kept);
     }
     // Weakest 4 (0.1..0.4) should have been evicted in favor of brightest 16.
     CHECK(min_kept >= 0.45F);

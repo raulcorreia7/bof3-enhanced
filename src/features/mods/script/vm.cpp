@@ -25,6 +25,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -565,6 +566,23 @@ struct Vm::Impl
         return 1;
     }
 
+    template <typename MapT, typename KeyT>
+    static void EraseHookRef(lua_State* state, MapT& map, const KeyT& key, int ref)
+    {
+        if (const auto found = map.find(key); found != map.end())
+        {
+            std::erase(found->second, ref);
+            if (found->second.empty())
+            {
+                map.erase(found);
+            }
+        }
+        if (ref != LUA_NOREF)
+        {
+            lua_unref(state, ref);
+        }
+    }
+
     static int LuaModsOff(lua_State* state)
     {
         auto& self = Self(state);
@@ -577,35 +595,19 @@ struct Vm::Impl
         }
         const HookHandle entry = std::move(it->second);
         self.m_handles.erase(it);
-        const auto erase_ref = [&](auto& map, const auto& key, int ref)
-        {
-            const auto found = map.find(key);
-            if (found != map.end())
-            {
-                std::erase(found->second, ref);
-                if (found->second.empty())
-                {
-                    map.erase(found);
-                }
-            }
-            if (ref != LUA_NOREF)
-            {
-                lua_unref(state, ref);
-            }
-        };
         switch (entry.kind)
         {
         case HookHandleKind::Event:
-            erase_ref(self.m_events, entry.key, entry.ref);
+            EraseHookRef(state, self.m_events, entry.key, entry.ref);
             break;
         case HookHandleKind::Filter:
-            erase_ref(self.m_filters, entry.key, entry.ref);
+            EraseHookRef(state, self.m_filters, entry.key, entry.ref);
             break;
         case HookHandleKind::Custom:
-            erase_ref(self.m_custom_events, entry.key, entry.ref);
+            EraseHookRef(state, self.m_custom_events, entry.key, entry.ref);
             break;
         case HookHandleKind::Opcode:
-            erase_ref(self.m_script_opcodes, entry.opcode, entry.ref);
+            EraseHookRef(state, self.m_script_opcodes, entry.opcode, entry.ref);
             break;
         case HookHandleKind::Func:
             if (const auto found = self.m_funcs.find(entry.key); found != self.m_funcs.end())
@@ -1303,7 +1305,7 @@ struct Vm::Impl
             {
                 luaL_error(state, "prototype id cannot be empty");
             }
-            return std::string(ptr, len);
+            return {ptr, len};
         }
         if (type == LUA_TNUMBER)
         {
@@ -1350,10 +1352,43 @@ struct Vm::Impl
         }
     }
 
+    static void AssignPrototypeFieldValue(lua_State* state, const std::string_view key,
+                                          const char* key_ptr, PrototypeFields& target)
+    {
+        constexpr double kMaxExactInt = 9007199254740992.0;
+        const int vtype = lua_type(state, -1);
+        if (vtype == LUA_TBOOLEAN)
+        {
+            target[std::string(key)] = lua_toboolean(state, -1) != 0;
+            return;
+        }
+        if (vtype == LUA_TNUMBER)
+        {
+            const double num = lua_tonumber(state, -1);
+            if (std::isfinite(num) && std::trunc(num) == num && num >= -kMaxExactInt &&
+                num <= kMaxExactInt)
+            {
+                target[std::string(key)] = static_cast<std::int64_t>(num);
+            }
+            else
+            {
+                target[std::string(key)] = num;
+            }
+            return;
+        }
+        if (vtype == LUA_TSTRING)
+        {
+            std::size_t val_len = 0;
+            const char* val_ptr = lua_tolstring(state, -1, &val_len);
+            target[std::string(key)] = std::string(val_ptr, val_len);
+            return;
+        }
+        luaL_error(state, "prototype field '%s' must be a boolean, number, or string", key_ptr);
+    }
+
     static void MergePrototypeFields(lua_State* state, int table_idx, PrototypeFields& target,
                                      bool skip_entry_meta)
     {
-        constexpr double kMaxExactInt = 9007199254740992.0;
         const int abs_idx = table_idx < 0 ? lua_gettop(state) + table_idx + 1 : table_idx;
         lua_pushnil(state);
         while (lua_next(state, abs_idx) != 0)
@@ -1369,39 +1404,9 @@ struct Vm::Impl
             {
                 luaL_error(state, "prototype field name cannot be empty");
             }
-            if (skip_entry_meta && (key == "type" || key == "id"))
+            if (!skip_entry_meta || (key != "type" && key != "id"))
             {
-                lua_pop(state, 1);
-                continue;
-            }
-            const int vtype = lua_type(state, -1);
-            if (vtype == LUA_TBOOLEAN)
-            {
-                target[std::string(key)] = lua_toboolean(state, -1) != 0;
-            }
-            else if (vtype == LUA_TNUMBER)
-            {
-                const double num = lua_tonumber(state, -1);
-                if (std::isfinite(num) && std::trunc(num) == num && num >= -kMaxExactInt &&
-                    num <= kMaxExactInt)
-                {
-                    target[std::string(key)] = static_cast<std::int64_t>(num);
-                }
-                else
-                {
-                    target[std::string(key)] = num;
-                }
-            }
-            else if (vtype == LUA_TSTRING)
-            {
-                std::size_t val_len = 0;
-                const char* val_ptr = lua_tolstring(state, -1, &val_len);
-                target[std::string(key)] = std::string(val_ptr, val_len);
-            }
-            else
-            {
-                luaL_error(state, "prototype field '%s' must be a boolean, number, or string",
-                           key_ptr);
+                AssignPrototypeFieldValue(state, key, key_ptr, target);
             }
             lua_pop(state, 1);
         }
@@ -1604,13 +1609,14 @@ struct Vm::Impl
         lua_pop(state, 1);
     }
 
+    // NOLINTNEXTLINE(readability-make-member-function-const)
     void SyncDataStageGlobal()
     {
         if (m_thread == nullptr)
         {
             return;
         }
-        (void)Protected(
+        const auto synced = Protected(
             [](lua_State* state) -> int
             {
                 const auto& self = Self(state);
@@ -1624,7 +1630,7 @@ struct Vm::Impl
                     }
                     lua_pushstring(state, "stage");
                     lua_pushlstring(state, self.m_stage.data(), self.m_stage.size());
-                    lua_rawset(state, -3);
+                    lua_rawset(state, -kThirdArgIdx);
                     if (was_ro != 0)
                     {
                         lua_setreadonly(state, -1, 1);
@@ -1634,6 +1640,7 @@ struct Vm::Impl
                 return 0;
             },
             nullptr);
+        (void)synced;
     }
 
     static int LuaDataTableInfo(lua_State* state)
@@ -1939,7 +1946,7 @@ struct Vm::Impl
     {
         const auto& self = Self(state);
         const std::string_view text = Text(state, kMinArgIdx);
-        const float size = static_cast<float>(luaL_optnumber(state, kSecondArgIdx, 20.0));
+        const auto size = static_cast<float>(luaL_optnumber(state, kSecondArgIdx, 20.0));
         const bool bold =
             !lua_isnoneornil(state, kThirdArgIdx) && lua_toboolean(state, kThirdArgIdx) != 0;
         const auto [w, h] =
@@ -2057,8 +2064,9 @@ struct Vm::Impl
             luaL_error(state, "ui.dev_room.add_record requires dev.write capability");
         }
         luaL_checktype(state, kMinArgIdx, LUA_TTABLE);
+        constexpr int kDefaultDevRoomTab = 15;
         DevRoomRecordSpec spec{
-            .tab = TableOptInt(state, kMinArgIdx, "tab", 15),
+            .tab = TableOptInt(state, kMinArgIdx, "tab", kDefaultDevRoomTab),
             .id = TableOptStr(state, kMinArgIdx, "id"),
             .label = TableOptStr(state, kMinArgIdx, "label"),
             .summary = TableOptStr(state, kMinArgIdx, "summary"),
@@ -2291,7 +2299,18 @@ struct Vm::Impl
             std::size_t len = 0;
             const char* ptr = lua_tolstring(state, -1, &len);
             const std::string_view s(ptr != nullptr ? ptr : "", len);
-            spec.space = s == "world" ? 1 : (s == "actor" ? 2 : 0);
+            if (s == "world")
+            {
+                spec.space = 1;
+            }
+            else if (s == "actor")
+            {
+                spec.space = 2;
+            }
+            else
+            {
+                spec.space = 0;
+            }
         }
         else if (lua_type(state, -1) == LUA_TNUMBER)
         {
@@ -2716,40 +2735,51 @@ struct Vm::Impl
         return 1;
     }
 
-    static int LuaHapticsPlay(lua_State* state)
+    static std::optional<HapticKeyframeSpec> ParseHapticKeyframe(lua_State* state)
     {
-        auto& self = Self(state);
-        if (lua_isstring(state, kMinArgIdx) != 0)
+        constexpr float kMaxShakeAmp = 2.4F;
+        constexpr int kMaxKeyframeMs = 2000;
+        if (lua_istable(state, -1) == 0)
         {
-            const std::string profile = Text(state, kMinArgIdx);
-            const double scale = lua_isnoneornil(state, kSecondArgIdx) != 0
-                                     ? 1.0
-                                     : luaL_checknumber(state, kSecondArgIdx);
-            if (!std::isfinite(scale))
-            {
-                luaL_error(state, "haptics.play scale must be finite");
-            }
-            const auto scale_f = static_cast<float>(std::clamp(scale, 0.0, 2.0));
-            self.Stage(
-                [&self, profile, scale_f]
-                {
-                    if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
-                    {
-                        self.m_actions->HapticsPlay(profile, scale_f);
-                    }
-                });
-            return 0;
+            return std::nullopt;
         }
-        luaL_checktype(state, kMinArgIdx, LUA_TTABLE);
+        const int ms = TableOptIntOpt(state, -1, "ms")
+                           .value_or(TableOptIntOpt(state, -1, "duration_ms").value_or(0));
+        if (ms <= 0)
+        {
+            return std::nullopt;
+        }
+        HapticKeyframeSpec kf{};
+        kf.low = std::clamp(TableOptFloat(state, -1, "low").value_or(0.0F), 0.0F, 1.0F);
+        kf.high = std::clamp(TableOptFloat(state, -1, "high").value_or(0.0F), 0.0F, 1.0F);
+        kf.trigger_left =
+            std::clamp(TableOptFloat(state, -1, "trigger_left").value_or(0.0F), 0.0F, 1.0F);
+        kf.trigger_right =
+            std::clamp(TableOptFloat(state, -1, "trigger_right").value_or(0.0F), 0.0F, 1.0F);
+        kf.shake_amp =
+            std::clamp(TableOptFloat(state, -1, "shake_amp").value_or(0.0F), 0.0F, kMaxShakeAmp);
+        kf.ms = static_cast<std::uint32_t>(std::clamp(ms, 1, kMaxKeyframeMs));
+        return kf;
+    }
+
+    static HapticEnvelopeSpec ParseHapticEnvelope(lua_State* state, int idx)
+    {
+        constexpr int kDefaultPriority = 4;
+        constexpr int kMaxPriority = 255;
+        constexpr int kDefaultCooldownMs = 50;
+        constexpr int kMaxCooldownMs = 10000;
+        constexpr float kMaxHapticIntensity = 2.0F;
+        luaL_checktype(state, idx, LUA_TTABLE);
         HapticEnvelopeSpec spec{};
-        spec.priority = static_cast<std::uint8_t>(
-            std::clamp(TableOptIntOpt(state, kMinArgIdx, "priority").value_or(4), 1, 255));
+        spec.priority = static_cast<std::uint8_t>(std::clamp(
+            TableOptIntOpt(state, idx, "priority").value_or(kDefaultPriority), 1, kMaxPriority));
         spec.cooldown_ms = static_cast<std::uint32_t>(
-            std::clamp(TableOptIntOpt(state, kMinArgIdx, "cooldown_ms").value_or(50), 0, 10000));
-        spec.intensity = static_cast<float>(
-            std::clamp(TableOptFloat(state, kMinArgIdx, "intensity").value_or(1.0F), 0.0F, 2.0F));
-        spec.duck_background = TableOptBool(state, kMinArgIdx, "duck_background").value_or(false);
-        lua_getfield(state, kMinArgIdx, "keyframes");
+            std::clamp(TableOptIntOpt(state, idx, "cooldown_ms").value_or(kDefaultCooldownMs), 0,
+                       kMaxCooldownMs));
+        spec.intensity = static_cast<float>(std::clamp(
+            TableOptFloat(state, idx, "intensity").value_or(1.0F), 0.0F, kMaxHapticIntensity));
+        spec.duck_background = TableOptBool(state, idx, "duck_background").value_or(false);
+        lua_getfield(state, idx, "keyframes");
         if (lua_istable(state, -1) != 0)
         {
             const int len = lua_objlen(state, -1);
@@ -2757,32 +2787,48 @@ struct Vm::Impl
             for (int i = 1; i <= len && out_n < HapticEnvelopeSpec::kMaxKeyframes; ++i)
             {
                 lua_rawgeti(state, -1, i);
-                if (lua_istable(state, -1) != 0)
+                if (const auto kf = ParseHapticKeyframe(state))
                 {
-                    HapticKeyframeSpec kf{};
-                    kf.low = std::clamp(TableOptFloat(state, -1, "low").value_or(0.0F), 0.0F, 1.0F);
-                    kf.high =
-                        std::clamp(TableOptFloat(state, -1, "high").value_or(0.0F), 0.0F, 1.0F);
-                    kf.trigger_left = std::clamp(
-                        TableOptFloat(state, -1, "trigger_left").value_or(0.0F), 0.0F, 1.0F);
-                    kf.trigger_right = std::clamp(
-                        TableOptFloat(state, -1, "trigger_right").value_or(0.0F), 0.0F, 1.0F);
-                    kf.shake_amp = std::clamp(TableOptFloat(state, -1, "shake_amp").value_or(0.0F),
-                                              0.0F, 2.4F);
-                    const int ms =
-                        TableOptIntOpt(state, -1, "ms")
-                            .value_or(TableOptIntOpt(state, -1, "duration_ms").value_or(0));
-                    if (ms > 0)
-                    {
-                        kf.ms = static_cast<std::uint32_t>(std::clamp(ms, 1, 2000));
-                        spec.keyframes[out_n++] = kf;
-                    }
+                    spec.keyframes[out_n++] = *kf;
                 }
                 lua_pop(state, 1);
             }
             spec.keyframe_count = static_cast<std::uint8_t>(out_n);
         }
         lua_pop(state, 1);
+        return spec;
+    }
+
+    static void StageHapticProfile(Impl& self, lua_State* state)
+    {
+        const std::string profile = Text(state, kMinArgIdx);
+        const double scale = lua_isnoneornil(state, kSecondArgIdx) != 0
+                                 ? 1.0
+                                 : luaL_checknumber(state, kSecondArgIdx);
+        if (!std::isfinite(scale))
+        {
+            luaL_error(state, "haptics.play scale must be finite");
+        }
+        const auto scale_f = static_cast<float>(std::clamp(scale, 0.0, 2.0));
+        self.Stage(
+            [&self, profile, scale_f]
+            {
+                if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+                {
+                    self.m_actions->HapticsPlay(profile, scale_f);
+                }
+            });
+    }
+
+    static int LuaHapticsPlay(lua_State* state)
+    {
+        auto& self = Self(state);
+        if (lua_isstring(state, kMinArgIdx) != 0)
+        {
+            StageHapticProfile(self, state);
+            return 0;
+        }
+        const HapticEnvelopeSpec spec = ParseHapticEnvelope(state, kMinArgIdx);
         if (spec.keyframe_count == 0U)
         {
             luaL_error(state, "haptics.play envelope requires at least one keyframe");
@@ -2798,8 +2844,36 @@ struct Vm::Impl
         return 0;
     }
 
+    static int ParseLightSpaceField(lua_State* state, int idx)
+    {
+        int space = 0;
+        lua_getfield(state, idx, "space");
+        if (lua_isstring(state, -1) != 0)
+        {
+            const std::string_view sp = lua_tostring(state, -1);
+            if (sp == "world")
+            {
+                space = 1;
+            }
+            else if (sp == "actor")
+            {
+                space = 2;
+            }
+        }
+        else if (lua_isnumber(state, -1) != 0)
+        {
+            space = std::clamp(lua_tointeger(state, -1), 0, 2);
+        }
+        lua_pop(state, 1);
+        return space;
+    }
+
     static int LuaLightingPulse(lua_State* state)
     {
+        constexpr float kDefaultPulseRadius = 64.0F;
+        constexpr float kDefaultPulseDuration = 0.35F;
+        constexpr float kDefaultPulseAttack = 0.03F;
+        constexpr float kDefaultPulseDecay = 2.0F;
         auto& self = Self(state);
         luaL_checktype(state, kMinArgIdx, LUA_TTABLE);
         RenderLightImpulseSpec spec{};
@@ -2809,27 +2883,10 @@ struct Vm::Impl
             spec.preset = lua_tostring(state, -1);
         }
         lua_pop(state, 1);
-        lua_getfield(state, kMinArgIdx, "space");
-        if (lua_isstring(state, -1) != 0)
-        {
-            const std::string_view sp = lua_tostring(state, -1);
-            if (sp == "world")
-            {
-                spec.space = 1;
-            }
-            else if (sp == "actor")
-            {
-                spec.space = 2;
-            }
-        }
-        else if (lua_isnumber(state, -1) != 0)
-        {
-            spec.space = std::clamp(static_cast<int>(lua_tointeger(state, -1)), 0, 2);
-        }
-        lua_pop(state, 1);
+        spec.space = ParseLightSpaceField(state, kMinArgIdx);
         spec.x = TableOptFloat(state, kMinArgIdx, "x").value_or(0.0F);
         spec.y = TableOptFloat(state, kMinArgIdx, "y").value_or(0.0F);
-        spec.radius = TableOptFloat(state, kMinArgIdx, "radius").value_or(64.0F);
+        spec.radius = TableOptFloat(state, kMinArgIdx, "radius").value_or(kDefaultPulseRadius);
         spec.peak_intensity =
             TableOptFloat(state, kMinArgIdx, "intensity")
                 .value_or(TableOptFloat(state, kMinArgIdx, "peak_intensity").value_or(1.0F));
@@ -2841,15 +2898,17 @@ struct Vm::Impl
         {
             spec.color_rgb = static_cast<std::uint32_t>(*c2) & kRenderRgbMask;
         }
-        spec.duration_sec =
-            TableOptFloat(state, kMinArgIdx, "duration")
-                .value_or(TableOptFloat(state, kMinArgIdx, "duration_sec").value_or(0.35F));
+        spec.duration_sec = TableOptFloat(state, kMinArgIdx, "duration")
+                                .value_or(TableOptFloat(state, kMinArgIdx, "duration_sec")
+                                              .value_or(kDefaultPulseDuration));
         spec.attack_sec =
             TableOptFloat(state, kMinArgIdx, "attack")
-                .value_or(TableOptFloat(state, kMinArgIdx, "attack_sec").value_or(0.03F));
+                .value_or(
+                    TableOptFloat(state, kMinArgIdx, "attack_sec").value_or(kDefaultPulseAttack));
         spec.decay_power =
             TableOptFloat(state, kMinArgIdx, "decay")
-                .value_or(TableOptFloat(state, kMinArgIdx, "decay_power").value_or(2.0F));
+                .value_or(
+                    TableOptFloat(state, kMinArgIdx, "decay_power").value_or(kDefaultPulseDecay));
         spec.flicker_amp = TableOptFloat(state, kMinArgIdx, "flicker_amp").value_or(0.0F);
         spec.flicker_hz = TableOptFloat(state, kMinArgIdx, "flicker_hz").value_or(0.0F);
         spec.scale = TableOptFloat(state, kMinArgIdx, "scale").value_or(1.0F);
@@ -2925,13 +2984,18 @@ struct Vm::Impl
         {
             spec.count = static_cast<std::size_t>(std::max(0, *count));
         }
-        spec.origin_x = TableOptFloat(state, idx, "origin_x").value_or(0.5F);
-        spec.origin_y = TableOptFloat(state, idx, "origin_y").value_or(0.5F);
-        spec.spread_x = TableOptFloat(state, idx, "spread_x").value_or(0.12F);
-        spec.spread_y = TableOptFloat(state, idx, "spread_y").value_or(0.08F);
-        spec.speed = TableOptFloat(state, idx, "speed").value_or(0.25F);
+        constexpr float kDefaultOrigin = 0.5F;
+        constexpr float kDefaultSpreadX = 0.12F;
+        constexpr float kDefaultSpreadY = 0.08F;
+        constexpr float kDefaultSpeed = 0.25F;
+        constexpr float kDefaultLifeSec = 1.2F;
+        spec.origin_x = TableOptFloat(state, idx, "origin_x").value_or(kDefaultOrigin);
+        spec.origin_y = TableOptFloat(state, idx, "origin_y").value_or(kDefaultOrigin);
+        spec.spread_x = TableOptFloat(state, idx, "spread_x").value_or(kDefaultSpreadX);
+        spec.spread_y = TableOptFloat(state, idx, "spread_y").value_or(kDefaultSpreadY);
+        spec.speed = TableOptFloat(state, idx, "speed").value_or(kDefaultSpeed);
         spec.size = TableOptFloat(state, idx, "size").value_or(1.0F);
-        spec.life_sec = TableOptFloat(state, idx, "life_sec").value_or(1.2F);
+        spec.life_sec = TableOptFloat(state, idx, "life_sec").value_or(kDefaultLifeSec);
         spec.emissive = TableOptFloat(state, idx, "emissive").value_or(0.0F);
         if (const auto c = TableOptIntOpt(state, idx, "color_rgb"))
         {
@@ -3167,16 +3231,9 @@ struct Vm::Impl
         lua_setfield(state, -2, key);
     }
 
-    static void PushEnemyScaleTable(lua_State* state, const ExtendedEnemyScaleSpec& s)
+    static void PushEnemyCombatMultipliers(lua_State* state, const ExtendedEnemyScaleSpec& s)
     {
-        lua_newtable(state);
-        PushStatScale(state, "level", s.level);
-        PushStatScale(state, "hp", s.hp);
-        PushStatScale(state, "ap", s.ap);
-        PushStatScale(state, "power", s.power);
-        PushStatScale(state, "defense", s.defense);
-        PushStatScale(state, "agility", s.agility);
-        PushStatScale(state, "intelligence", s.intelligence);
+        constexpr std::int16_t kUnsetResistance = -32768;
         lua_pushnumber(state, s.phys_out_mult);
         lua_setfield(state, -2, "phys_out_mult");
         lua_pushnumber(state, s.phys_in_mult);
@@ -3192,13 +3249,26 @@ struct Vm::Impl
         lua_newtable(state);
         for (std::size_t i = 0U; i < s.resistance_overrides.size(); ++i)
         {
-            if (s.resistance_overrides[i] != -32768)
+            if (s.resistance_overrides[i] != kUnsetResistance)
             {
                 lua_pushinteger(state, s.resistance_overrides[i]);
                 lua_rawseti(state, -2, static_cast<int>(i + 1U));
             }
         }
         lua_setfield(state, -2, "resistances");
+    }
+
+    static void PushEnemyScaleTable(lua_State* state, const ExtendedEnemyScaleSpec& s)
+    {
+        lua_newtable(state);
+        PushStatScale(state, "level", s.level);
+        PushStatScale(state, "hp", s.hp);
+        PushStatScale(state, "ap", s.ap);
+        PushStatScale(state, "power", s.power);
+        PushStatScale(state, "defense", s.defense);
+        PushStatScale(state, "agility", s.agility);
+        PushStatScale(state, "intelligence", s.intelligence);
+        PushEnemyCombatMultipliers(state, s);
         lua_pushinteger(state, s.hit_rate_delta);
         lua_setfield(state, -2, "hit_rate_delta");
         lua_pushinteger(state, s.evasion_rate_delta);
@@ -3260,7 +3330,7 @@ struct Vm::Impl
                                         auto* st = static_cast<lua_State*>(ctx);
                                         lua_pushlstring(st, key.data(), key.size());
                                         lua_pushnumber(st, value);
-                                        lua_rawset(st, -3);
+                                        lua_rawset(st, -kThirdArgIdx);
                                     });
         }
         lua_setfield(state, -2, "attrs");
@@ -3315,7 +3385,7 @@ struct Vm::Impl
                                   auto* st = static_cast<lua_State*>(ctx);
                                   lua_pushlstring(st, key.data(), key.size());
                                   lua_pushnumber(st, static_cast<double>(value));
-                                  lua_rawset(st, -3);
+                                  lua_rawset(st, -kThirdArgIdx);
                               });
         }
         return 1;
@@ -3542,34 +3612,37 @@ struct Vm::Impl
         return 1;
     }
 
-    void RegisterHostTables(lua_State* state) const
+    static void RegisterGameSubtables(lua_State* state)
     {
-        constexpr std::array kData{luaL_Reg{"has", LuaDataHas},
-                                   luaL_Reg{"override", LuaDataOverride},
-                                   luaL_Reg{"extend", LuaDataExtend}, luaL_Reg{nullptr, nullptr}};
-        constexpr std::array kParty{luaL_Reg{"level_locked", LuaPartyLevelLocked},
-                                    luaL_Reg{"set_level_locked", LuaPartySetLevelLocked},
-                                    luaL_Reg{"restore", LuaPartyRestore},
-                                    luaL_Reg{nullptr, nullptr}};
-        constexpr std::array kInventory{luaL_Reg{"grant", LuaInventoryGrant},
-                                        luaL_Reg{nullptr, nullptr}};
-        constexpr std::array kGame{luaL_Reg{"message", LuaGameMessage}, luaL_Reg{"cue", LuaGameCue},
-                                   luaL_Reg{"set_flag", LuaGameSetFlag},
-                                   luaL_Reg{"victory", LuaGameVictory}, luaL_Reg{nullptr, nullptr}};
-        constexpr std::array kInput{luaL_Reg{"rumble", LuaInputRumble},
-                                    luaL_Reg{"suppress", LuaInputSuppress},
-                                    luaL_Reg{"inject", LuaInputInject}, luaL_Reg{nullptr, nullptr}};
-        constexpr std::array kAudio{luaL_Reg{"play_se", LuaAudioPlaySe},
-                                    luaL_Reg{nullptr, nullptr}};
-        constexpr std::array kUI{luaL_Reg{"toast", LuaUIToast}, luaL_Reg{"viewport", LuaUIViewport},
-                                 luaL_Reg{"measure_text", LuaUIMeasureText},
-                                 luaL_Reg{nullptr, nullptr}};
-        constexpr std::array kHost{
-            luaL_Reg{"info", LuaHostInfo}, luaL_Reg{"setting_get", LuaHostSettingGet},
-            luaL_Reg{"setting_set", LuaHostSettingSet},
-            luaL_Reg{"setting_list", LuaHostSettingList}, luaL_Reg{nullptr, nullptr}};
-        constexpr std::array kConsole{luaL_Reg{"register", LuaConsoleRegister},
-                                      luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kGameLimits{
+            luaL_Reg{"get", LuaGameLimitsGet}, luaL_Reg{"set", LuaGameLimitsSet},
+            luaL_Reg{"clear", LuaGameLimitsClear}, luaL_Reg{"all", LuaGameLimitsAll},
+            luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kGameTables{
+            luaL_Reg{"count", LuaGameTablesCount}, luaL_Reg{"set_count", LuaGameTablesSetCount},
+            luaL_Reg{"has", LuaGameTablesHas}, luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kGameEntities{luaL_Reg{"get", LuaGameEntitiesGet},
+                                           luaL_Reg{"set", LuaGameEntitiesSet},
+                                           luaL_Reg{"remove", LuaGameEntitiesRemove},
+                                           luaL_Reg{"count", LuaGameEntitiesCount},
+                                           luaL_Reg{"list", LuaGameEntitiesList},
+                                           luaL_Reg{"clear", LuaGameEntitiesClear},
+                                           luaL_Reg{nullptr, nullptr}};
+        lua_getglobal(state, "game");
+        lua_newtable(state);
+        luaL_register(state, nullptr, kGameLimits.data());
+        lua_setfield(state, -2, "limits");
+        lua_newtable(state);
+        luaL_register(state, nullptr, kGameTables.data());
+        lua_setfield(state, -2, "tables");
+        lua_newtable(state);
+        luaL_register(state, nullptr, kGameEntities.data());
+        lua_setfield(state, -2, "entities");
+        lua_pop(state, 1);
+    }
+
+    static void RegisterRenderAndEffectsTables(lua_State* state)
+    {
         constexpr std::array kRender{luaL_Reg{"set_spell_rule", LuaRenderSetSpellRule},
                                      luaL_Reg{"clear_spell_rule", LuaRenderClearSpellRule},
                                      luaL_Reg{"clear_spell_rules", LuaRenderClearSpellRules},
@@ -3604,55 +3677,71 @@ struct Vm::Impl
         constexpr std::array kParticles{
             luaL_Reg{"emit", LuaParticlesEmit}, luaL_Reg{"clear", LuaParticlesClear},
             luaL_Reg{"count", LuaParticlesCount}, luaL_Reg{nullptr, nullptr}};
-        RegisterGlobalTable(state, "data", kData.data());
-        RegisterDataRawAndStage(state);
-        RegisterGlobalTable(state, "party", kParty.data());
-        RegisterGlobalTable(state, "inventory", kInventory.data());
-        RegisterGlobalTable(state, "game", kGame.data());
-        constexpr std::array kGameLimits{
-            luaL_Reg{"get", LuaGameLimitsGet}, luaL_Reg{"set", LuaGameLimitsSet},
-            luaL_Reg{"clear", LuaGameLimitsClear}, luaL_Reg{"all", LuaGameLimitsAll},
-            luaL_Reg{nullptr, nullptr}};
-        constexpr std::array kGameTables{
-            luaL_Reg{"count", LuaGameTablesCount}, luaL_Reg{"set_count", LuaGameTablesSetCount},
-            luaL_Reg{"has", LuaGameTablesHas}, luaL_Reg{nullptr, nullptr}};
-        constexpr std::array kGameEntities{luaL_Reg{"get", LuaGameEntitiesGet},
-                                           luaL_Reg{"set", LuaGameEntitiesSet},
-                                           luaL_Reg{"remove", LuaGameEntitiesRemove},
-                                           luaL_Reg{"count", LuaGameEntitiesCount},
-                                           luaL_Reg{"list", LuaGameEntitiesList},
-                                           luaL_Reg{"clear", LuaGameEntitiesClear},
-                                           luaL_Reg{nullptr, nullptr}};
-        lua_getglobal(state, "game");
-        lua_newtable(state);
-        luaL_register(state, nullptr, kGameLimits.data());
-        lua_setfield(state, -2, "limits");
-        lua_newtable(state);
-        luaL_register(state, nullptr, kGameTables.data());
-        lua_setfield(state, -2, "tables");
-        lua_newtable(state);
-        luaL_register(state, nullptr, kGameEntities.data());
-        lua_setfield(state, -2, "entities");
-        lua_pop(state, 1);
-
-        constexpr std::array kBattle{luaL_Reg{"scale_enemy", LuaBattleScaleEnemy},
-                                     luaL_Reg{"get_enemy_scale", LuaBattleGetEnemyScale},
-                                     luaL_Reg{"clear_enemy_scale", LuaBattleClearEnemyScale},
-                                     luaL_Reg{"spawn_enemy", LuaBattleSpawnEnemy},
-                                     luaL_Reg{"pending_spawns", LuaBattlePendingSpawns},
-                                     luaL_Reg{nullptr, nullptr}};
-        RegisterGlobalTable(state, "battle", kBattle.data());
-        RegisterGlobalTable(state, "input", kInput.data());
-        RegisterGlobalTable(state, "audio", kAudio.data());
-        RegisterGlobalTable(state, "ui", kUI.data());
-        RegisterGlobalTable(state, "host", kHost.data());
-        RegisterGlobalTable(state, "console", kConsole.data());
         RegisterGlobalTable(state, "render", kRender.data());
         RegisterGlobalTable(state, "events", kEvents.data());
         RegisterGlobalTable(state, "haptics", kHaptics.data());
         RegisterGlobalTable(state, "lighting", kLighting.data());
         RegisterGlobalTable(state, "weather", kWeather.data());
         RegisterGlobalTable(state, "particles", kParticles.data());
+    }
+
+    static void RegisterCoreHostTables(lua_State* state)
+    {
+        constexpr std::array kData{luaL_Reg{"has", LuaDataHas},
+                                   luaL_Reg{"override", LuaDataOverride},
+                                   luaL_Reg{"extend", LuaDataExtend}, luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kParty{luaL_Reg{"level_locked", LuaPartyLevelLocked},
+                                    luaL_Reg{"set_level_locked", LuaPartySetLevelLocked},
+                                    luaL_Reg{"restore", LuaPartyRestore},
+                                    luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kInventory{luaL_Reg{"grant", LuaInventoryGrant},
+                                        luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kGame{luaL_Reg{"message", LuaGameMessage}, luaL_Reg{"cue", LuaGameCue},
+                                   luaL_Reg{"set_flag", LuaGameSetFlag},
+                                   luaL_Reg{"victory", LuaGameVictory}, luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kBattle{luaL_Reg{"scale_enemy", LuaBattleScaleEnemy},
+                                     luaL_Reg{"get_enemy_scale", LuaBattleGetEnemyScale},
+                                     luaL_Reg{"clear_enemy_scale", LuaBattleClearEnemyScale},
+                                     luaL_Reg{"spawn_enemy", LuaBattleSpawnEnemy},
+                                     luaL_Reg{"pending_spawns", LuaBattlePendingSpawns},
+                                     luaL_Reg{nullptr, nullptr}};
+        RegisterGlobalTable(state, "data", kData.data());
+        RegisterDataRawAndStage(state);
+        RegisterGlobalTable(state, "party", kParty.data());
+        RegisterGlobalTable(state, "inventory", kInventory.data());
+        RegisterGlobalTable(state, "game", kGame.data());
+        RegisterGameSubtables(state);
+        RegisterGlobalTable(state, "battle", kBattle.data());
+    }
+
+    static void RegisterPlatformHostTables(lua_State* state)
+    {
+        constexpr std::array kInput{luaL_Reg{"rumble", LuaInputRumble},
+                                    luaL_Reg{"suppress", LuaInputSuppress},
+                                    luaL_Reg{"inject", LuaInputInject}, luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kAudio{luaL_Reg{"play_se", LuaAudioPlaySe},
+                                    luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kUI{luaL_Reg{"toast", LuaUIToast}, luaL_Reg{"viewport", LuaUIViewport},
+                                 luaL_Reg{"measure_text", LuaUIMeasureText},
+                                 luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kHost{
+            luaL_Reg{"info", LuaHostInfo}, luaL_Reg{"setting_get", LuaHostSettingGet},
+            luaL_Reg{"setting_set", LuaHostSettingSet},
+            luaL_Reg{"setting_list", LuaHostSettingList}, luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kConsole{luaL_Reg{"register", LuaConsoleRegister},
+                                      luaL_Reg{nullptr, nullptr}};
+        RegisterGlobalTable(state, "input", kInput.data());
+        RegisterGlobalTable(state, "audio", kAudio.data());
+        RegisterGlobalTable(state, "ui", kUI.data());
+        RegisterGlobalTable(state, "host", kHost.data());
+        RegisterGlobalTable(state, "console", kConsole.data());
+    }
+
+    void RegisterHostTables(lua_State* state) const
+    {
+        RegisterCoreHostTables(state);
+        RegisterPlatformHostTables(state);
+        RegisterRenderAndEffectsTables(state);
         if (HasCapability(kInternalsCapability))
         {
             constexpr std::array kInternals{luaL_Reg{"has", LuaInternalsHas},
@@ -4105,86 +4194,85 @@ struct Vm::Impl
         return 0;
     }
 
-    static int LuaDrawEx(lua_State* state)
+    static DrawKind ParseDrawKind(std::string_view kind_str) noexcept
+    {
+        if (kind_str == "text")
+        {
+            return DrawKind::Text;
+        }
+        if (kind_str == "border")
+        {
+            return DrawKind::Border;
+        }
+        if (kind_str == "gradient")
+        {
+            return DrawKind::Gradient;
+        }
+        if (kind_str == "line")
+        {
+            return DrawKind::Line;
+        }
+        if (kind_str == "circle")
+        {
+            return DrawKind::Circle;
+        }
+        if (kind_str == "triangle")
+        {
+            return DrawKind::Triangle;
+        }
+        if (kind_str == "clip_push")
+        {
+            return DrawKind::ClipPush;
+        }
+        if (kind_str == "clip_pop")
+        {
+            return DrawKind::ClipPop;
+        }
+        return DrawKind::Rect;
+    }
+
+    static DrawCommand ParseDrawCommand(lua_State* state, int idx)
     {
         constexpr int kMinCoord = -4096;
         constexpr int kMaxCoord = 8192;
+        constexpr int kOpaqueAlpha = 255;
+        DrawCommand cmd{};
+        cmd.kind = ParseDrawKind(TableOptStr(state, idx, "kind"));
+        cmd.x = std::clamp(TableOptInt(state, idx, "x", 0), kMinCoord, kMaxCoord);
+        cmd.y = std::clamp(TableOptInt(state, idx, "y", 0), kMinCoord, kMaxCoord);
+        cmd.width = std::clamp(TableOptInt(state, idx, "w", 0), 0, kMaxCoord);
+        cmd.height = std::clamp(TableOptInt(state, idx, "h", 0), 0, kMaxCoord);
+        cmd.x2 = std::clamp(TableOptInt(state, idx, "x2", 0), kMinCoord, kMaxCoord);
+        cmd.y2 = std::clamp(TableOptInt(state, idx, "y2", 0), kMinCoord, kMaxCoord);
+        cmd.x3 = std::clamp(TableOptInt(state, idx, "x3", 0), kMinCoord, kMaxCoord);
+        cmd.y3 = std::clamp(TableOptInt(state, idx, "y3", 0), kMinCoord, kMaxCoord);
+        cmd.color = static_cast<std::uint32_t>(
+                        TableOptInt(state, idx, "color", static_cast<int>(kRenderRgbMask))) &
+                    kRenderRgbMask;
+        cmd.color2 = static_cast<std::uint32_t>(
+                         TableOptInt(state, idx, "color2", static_cast<int>(cmd.color))) &
+                     kRenderRgbMask;
+        cmd.color3 = static_cast<std::uint32_t>(
+                         TableOptInt(state, idx, "color3", static_cast<int>(cmd.color))) &
+                     kRenderRgbMask;
+        cmd.color4 = static_cast<std::uint32_t>(
+                         TableOptInt(state, idx, "color4", static_cast<int>(cmd.color))) &
+                     kRenderRgbMask;
+        cmd.alpha = static_cast<std::uint8_t>(
+            std::clamp(TableOptInt(state, idx, "alpha", kOpaqueAlpha), 0, kOpaqueAlpha));
+        cmd.thickness = TableOptFloat(state, idx, "thickness").value_or(1.0F);
+        cmd.rounding = TableOptFloat(state, idx, "rounding").value_or(0.0F);
+        cmd.bold = TableOptBool(state, idx, "bold").value_or(false);
+        cmd.outline = TableOptBool(state, idx, "outline").value_or(true);
+        cmd.text = TableOptStr(state, idx, "text");
+        return cmd;
+    }
+
+    static int LuaDrawEx(lua_State* state)
+    {
         auto& self = Self(state);
         luaL_checktype(state, kMinArgIdx, LUA_TTABLE);
-        const std::string kind_str = TableOptStr(state, kMinArgIdx, "kind");
-        DrawCommand cmd{};
-        if (kind_str == "text")
-        {
-            cmd.kind = DrawKind::Text;
-        }
-        else if (kind_str == "border")
-        {
-            cmd.kind = DrawKind::Border;
-        }
-        else if (kind_str == "gradient")
-        {
-            cmd.kind = DrawKind::Gradient;
-        }
-        else if (kind_str == "line")
-        {
-            cmd.kind = DrawKind::Line;
-        }
-        else if (kind_str == "circle")
-        {
-            cmd.kind = DrawKind::Circle;
-        }
-        else if (kind_str == "triangle")
-        {
-            cmd.kind = DrawKind::Triangle;
-        }
-        else if (kind_str == "clip_push")
-        {
-            cmd.kind = DrawKind::ClipPush;
-        }
-        else if (kind_str == "clip_pop")
-        {
-            cmd.kind = DrawKind::ClipPop;
-        }
-        else
-        {
-            cmd.kind = DrawKind::Rect;
-        }
-        cmd.x = std::clamp(TableOptInt(state, kMinArgIdx, "x", 0), kMinCoord, kMaxCoord);
-        cmd.y = std::clamp(TableOptInt(state, kMinArgIdx, "y", 0), kMinCoord, kMaxCoord);
-        cmd.width = std::clamp(TableOptInt(state, kMinArgIdx, "w", 0), 0, kMaxCoord);
-        cmd.height = std::clamp(TableOptInt(state, kMinArgIdx, "h", 0), 0, kMaxCoord);
-        cmd.x2 = std::clamp(TableOptInt(state, kMinArgIdx, "x2", 0), kMinCoord, kMaxCoord);
-        cmd.y2 = std::clamp(TableOptInt(state, kMinArgIdx, "y2", 0), kMinCoord, kMaxCoord);
-        cmd.x3 = std::clamp(TableOptInt(state, kMinArgIdx, "x3", 0), kMinCoord, kMaxCoord);
-        cmd.y3 = std::clamp(TableOptInt(state, kMinArgIdx, "y3", 0), kMinCoord, kMaxCoord);
-        cmd.color = static_cast<std::uint32_t>(TableOptInt(state, kMinArgIdx, "color", 0xFFFFFF)) &
-                    0xFFFFFFU;
-        cmd.color2 = static_cast<std::uint32_t>(
-                         TableOptInt(state, kMinArgIdx, "color2", static_cast<int>(cmd.color))) &
-                     0xFFFFFFU;
-        cmd.color3 = static_cast<std::uint32_t>(
-                         TableOptInt(state, kMinArgIdx, "color3", static_cast<int>(cmd.color))) &
-                     0xFFFFFFU;
-        cmd.color4 = static_cast<std::uint32_t>(
-                         TableOptInt(state, kMinArgIdx, "color4", static_cast<int>(cmd.color))) &
-                     0xFFFFFFU;
-        cmd.alpha = static_cast<std::uint8_t>(
-            std::clamp(TableOptInt(state, kMinArgIdx, "alpha", 255), 0, 255));
-        lua_rawgetfield(state, kMinArgIdx, "thickness");
-        cmd.thickness =
-            lua_type(state, -1) == LUA_TNUMBER ? static_cast<float>(lua_tonumber(state, -1)) : 1.0F;
-        lua_pop(state, 1);
-        lua_rawgetfield(state, kMinArgIdx, "rounding");
-        cmd.rounding =
-            lua_type(state, -1) == LUA_TNUMBER ? static_cast<float>(lua_tonumber(state, -1)) : 0.0F;
-        lua_pop(state, 1);
-        lua_rawgetfield(state, kMinArgIdx, "bold");
-        cmd.bold = lua_toboolean(state, -1) != 0;
-        lua_pop(state, 1);
-        lua_rawgetfield(state, kMinArgIdx, "outline");
-        cmd.outline = lua_isnil(state, -1) ? true : (lua_toboolean(state, -1) != 0);
-        lua_pop(state, 1);
-        cmd.text = TableOptStr(state, kMinArgIdx, "text");
+        DrawCommand cmd = ParseDrawCommand(state, kMinArgIdx);
         self.Stage(
             [&self, cmd = std::move(cmd)]
             {
@@ -4236,12 +4324,14 @@ struct Vm::Impl
         const auto size = static_cast<std::uint32_t>(
             Integer(state, 2, 1, static_cast<int>(self.m_limits.max_transfer)));
         const int full_ram = (self.HasInternal("ram") || self.HasInternal("unrestricted")) ? 1 : 0;
-        auto* ptr =
-            !address ? nullptr
-                     : (self.m_records->memory_ex != nullptr
-                            ? self.m_records->memory_ex(static_cast<std::uint32_t>(*address), size,
-                                                        full_ram)
-                            : self.m_records->memory(static_cast<std::uint32_t>(*address), size));
+        std::uint8_t* ptr = nullptr;
+        if (address)
+        {
+            const auto addr = static_cast<std::uint32_t>(*address);
+            ptr = self.m_records->memory_ex != nullptr
+                      ? self.m_records->memory_ex(addr, size, full_ram)
+                      : self.m_records->memory(addr, size);
+        }
         if (!ptr)
         {
             luaL_error(state, "outside permitted guest data");
@@ -4399,6 +4489,28 @@ struct Vm::Impl
         return 0;
     }
 
+    static void RegisterRecordExtensions(lua_State* state, const Impl& self)
+    {
+        constexpr std::array kFunctions{luaL_Reg{"read", LuaRead},
+                                        luaL_Reg{"patch", LuaPatch},
+                                        luaL_Reg{"table_info", LuaDataTableInfo},
+                                        luaL_Reg{"inventory", LuaInventory},
+                                        luaL_Reg{"command", LuaCommand},
+                                        luaL_Reg{"draw", LuaDraw},
+                                        luaL_Reg{nullptr, nullptr}};
+        luaL_register(state, nullptr, kFunctions.data());
+        if (self.HasInternal("memory") || self.HasInternal("ram") || self.HasInternal("symbols") ||
+            self.HasInternal("unrestricted"))
+        {
+            lua_pushcfunction(state, LuaMemory, "memory");
+            lua_setfield(state, -2, "memory");
+            lua_pushcfunction(state, LuaSymbol, "symbol");
+            lua_setfield(state, -2, "symbol");
+            lua_pushcfunction(state, LuaSymbols, "symbols");
+            lua_setfield(state, -2, "symbols");
+        }
+    }
+
     static int RegisterExtensions(lua_State* state)
     {
         auto& self = Self(state);
@@ -4432,24 +4544,7 @@ struct Vm::Impl
         }
         if (self.m_records)
         {
-            constexpr std::array kFunctions{luaL_Reg{"read", LuaRead},
-                                            luaL_Reg{"patch", LuaPatch},
-                                            luaL_Reg{"table_info", LuaDataTableInfo},
-                                            luaL_Reg{"inventory", LuaInventory},
-                                            luaL_Reg{"command", LuaCommand},
-                                            luaL_Reg{"draw", LuaDraw},
-                                            luaL_Reg{nullptr, nullptr}};
-            luaL_register(state, nullptr, kFunctions.data());
-            if (self.HasInternal("memory") || self.HasInternal("ram") ||
-                self.HasInternal("symbols") || self.HasInternal("unrestricted"))
-            {
-                lua_pushcfunction(state, LuaMemory, "memory");
-                lua_setfield(state, -2, "memory");
-                lua_pushcfunction(state, LuaSymbol, "symbol");
-                lua_setfield(state, -2, "symbol");
-                lua_pushcfunction(state, LuaSymbols, "symbols");
-                lua_setfield(state, -2, "symbols");
-            }
+            RegisterRecordExtensions(state, self);
         }
         lua_setreadonly(state, -1, 1);
         lua_setglobal(state, "_bindings");
@@ -4692,57 +4787,43 @@ std::expected<void, std::string> Vm::LoadPack(const std::string& id, std::string
                                               std::string_view data_updates,
                                               std::string_view data_final_fixes)
 {
+    struct DataPass
+    {
+        std::string_view file;
+        std::string_view src;
+        std::string_view stage;
+    };
+
     const bool own_stage = (m_impl->m_data_stage == nullptr);
     const DataStageState snapshot = m_impl->ActiveDataStage();
-    const bool has_data_pass = !data.empty() || !data_updates.empty() || !data_final_fixes.empty();
-    const auto fail = [&](std::expected<void, std::string> err)
+    m_impl->m_defer = !control.empty();
+    const std::array<DataPass, 3> passes{
+        {{"/data.luau", data, "data"},
+         {"/data-updates.luau", data_updates, "data-updates"},
+         {"/data-final-fixes.luau", data_final_fixes, "data-final-fixes"}}};
+    for (const auto& pass : passes)
     {
-        m_impl->m_defer = false;
-        m_impl->m_load_actions.clear();
-        m_impl->m_load_writes = {};
-        m_impl->ActiveDataStage() = snapshot;
-        ClearDataOverrides();
-        return err;
-    };
-    if (has_data_pass)
-    {
-        m_impl->m_defer = !control.empty();
-        if (!data.empty())
+        if (pass.src.empty())
         {
-            if (auto loaded = RunStageChunk(id + "/data.luau", data, "data"); !loaded)
-            {
-                return fail(std::move(loaded));
-            }
+            continue;
         }
-        if (!data_updates.empty())
+        if (auto loaded = RunStageChunk(id + std::string(pass.file), pass.src, pass.stage); !loaded)
         {
-            if (auto loaded =
-                    RunStageChunk(id + "/data-updates.luau", data_updates, "data-updates");
-                !loaded)
-            {
-                return fail(std::move(loaded));
-            }
+            m_impl->m_defer = false;
+            m_impl->m_load_actions.clear();
+            m_impl->m_load_writes = {};
+            m_impl->ActiveDataStage() = snapshot;
+            ClearDataOverrides();
+            return loaded;
         }
-        if (!data_final_fixes.empty())
-        {
-            if (auto loaded = RunStageChunk(id + "/data-final-fixes.luau", data_final_fixes,
-                                            "data-final-fixes");
-                !loaded)
-            {
-                return fail(std::move(loaded));
-            }
-        }
-        m_impl->m_defer = false;
     }
+    m_impl->m_defer = false;
     if (own_stage)
     {
         m_impl->ActiveDataStage().frozen = true;
     }
-    if (!control.empty())
-    {
-        return RunStageChunk(id + "/control.luau", control, "control");
-    }
-    return {};
+    return control.empty() ? std::expected<void, std::string>{}
+                           : RunStageChunk(id + "/control.luau", control, "control");
 }
 
 std::expected<void, std::string> Vm::LoadData(std::string_view chunk, std::string_view source)
@@ -5077,6 +5158,92 @@ bool Vm::RestoreStorage(std::string_view encoded)
     return m_impl->Protected(restore, &entries).has_value();
 }
 
+namespace
+{
+struct ReplEvalCtx
+{
+    const char* code = nullptr;
+    std::size_t len = 0;
+    std::string output;
+};
+
+struct ReplLoadProbe
+{
+    const char* code = nullptr;
+    std::size_t len = 0;
+};
+
+int RunReplEvalChunk(lua_State* state)
+{
+    auto& ctx = *static_cast<ReplEvalCtx*>(lua_touserdata(state, 1));
+    const int base = lua_gettop(state);
+    if (luau_load(state, "=repl", ctx.code, ctx.len, 0) != LUA_OK)
+    {
+        lua_error(state);
+    }
+    lua_call(state, 0, LUA_MULTRET);
+    const int nret = lua_gettop(state) - base;
+    for (int i = 1; i <= nret; ++i)
+    {
+        if (i > 1)
+        {
+            ctx.output += "\t";
+        }
+        ctx.output += FormatLuaValue(state, base + i);
+    }
+    lua_settop(state, base);
+    return 0;
+}
+
+int ProbeReplLoad(lua_State* state)
+{
+    const auto& probe = *static_cast<const ReplLoadProbe*>(lua_touserdata(state, 1));
+    const int rc = luau_load(state, "=repl", probe.code, probe.len, 0);
+    if (rc == LUA_OK)
+    {
+        lua_pop(state, 1);
+        return 0;
+    }
+    lua_error(state);
+}
+
+void PushStructuredEventTable(lua_State* state, const StructuredEvent& event)
+{
+    constexpr int kEventFieldCount = 15;
+    lua_createtable(state, 0, kEventFieldCount);
+    lua_pushlstring(state, event.kind.data(), event.kind.size());
+    lua_setfield(state, -2, "kind");
+    lua_pushinteger(state, static_cast<int>(event.cue));
+    lua_setfield(state, -2, "cue");
+    lua_pushinteger(state, static_cast<int>(event.category));
+    lua_setfield(state, -2, "category");
+    lua_pushinteger(state, static_cast<int>(event.style));
+    lua_setfield(state, -2, "style");
+    lua_pushnumber(state, static_cast<double>(event.intensity));
+    lua_setfield(state, -2, "intensity");
+    lua_pushinteger(state, static_cast<int>(event.spell_id));
+    lua_setfield(state, -2, "spell_id");
+    lua_pushinteger(state, static_cast<int>(event.element_mask));
+    lua_setfield(state, -2, "element_mask");
+    lua_pushinteger(state, static_cast<int>(event.ability_category));
+    lua_setfield(state, -2, "ability_category");
+    lua_pushinteger(state, static_cast<int>(event.power));
+    lua_setfield(state, -2, "power");
+    lua_pushinteger(state, static_cast<int>(event.combo_step));
+    lua_setfield(state, -2, "combo_step");
+    lua_pushinteger(state, static_cast<int>(event.actor_slot));
+    lua_setfield(state, -2, "actor_slot");
+    lua_pushinteger(state, static_cast<int>(event.surface_type));
+    lua_setfield(state, -2, "surface_type");
+    lua_pushboolean(state, event.aoe ? 1 : 0);
+    lua_setfield(state, -2, "aoe");
+    lua_pushboolean(state, event.boss_flag ? 1 : 0);
+    lua_setfield(state, -2, "boss_flag");
+    lua_pushnumber(state, static_cast<double>(event.damage_ratio));
+    lua_setfield(state, -2, "damage_ratio");
+}
+} // namespace
+
 std::expected<std::string, std::string> Vm::Eval(std::string_view code)
 {
     if (m_impl->IsDisabled())
@@ -5090,86 +5257,26 @@ std::expected<std::string, std::string> Vm::Eval(std::string_view code)
     options.mutableGlobals = kMutable.data();
     const std::string expr_src = "return " + std::string(code);
     std::size_t length = 0;
-    std::unique_ptr<char, decltype(&std::free)> bytecode(
+    const std::unique_ptr<char, decltype(&std::free)> expr_bc(
         luau_compile(expr_src.data(), expr_src.size(), &options, &length), &std::free);
-
-    struct EvalCtx
+    ReplLoadProbe probe{expr_bc.get(), length};
+    const bool is_expr = expr_bc != nullptr && m_impl->Protected(ProbeReplLoad, &probe).has_value();
+    const std::string_view chosen = is_expr ? std::string_view(expr_src) : code;
+    std::size_t len = 0;
+    const std::unique_ptr<char, decltype(&std::free)> bc(
+        luau_compile(chosen.data(), chosen.size(), &options, &len), &std::free);
+    if (bc == nullptr)
     {
-        const char* code = nullptr;
-        std::size_t len = 0;
-        std::string output;
-    };
-
-    const auto run_eval = [](lua_State* state) -> int
-    {
-        auto& ctx = *static_cast<EvalCtx*>(lua_touserdata(state, 1));
-        const int base = lua_gettop(state);
-        if (luau_load(state, "=repl", ctx.code, ctx.len, 0) != LUA_OK)
-        {
-            lua_error(state);
-        }
-        lua_call(state, 0, LUA_MULTRET);
-        const int nret = lua_gettop(state) - base;
-        for (int i = 1; i <= nret; ++i)
-        {
-            if (i > 1)
-            {
-                ctx.output += "\t";
-            }
-            ctx.output += FormatLuaValue(state, base + i);
-        }
-        lua_settop(state, base);
-        return 0;
-    };
-    auto try_compile = [&](std::string_view src) -> std::expected<std::string, std::string>
-    {
-        std::size_t len = 0;
-        const std::unique_ptr<char, decltype(&std::free)> bc(
-            luau_compile(src.data(), src.size(), &options, &len), &std::free);
-        if (bc == nullptr)
-        {
-            return std::unexpected("compile OOM");
-        }
-        EvalCtx ctx{bc.get(), len, {}};
-        const auto res = m_impl->Transaction(run_eval, &ctx, nullptr,
-                                             [] { return std::expected<void, std::string>{}; });
-        if (!res)
-        {
-            return std::unexpected(res.error());
-        }
-        return ctx.output;
-    };
-    // Probe whether `return <code>` compiles cleanly as an expression before falling back to
-    // executing statements.
-    bool is_expr = false;
-    if (bytecode != nullptr)
-    {
-        struct LoadProbe
-        {
-            const char* code;
-            std::size_t len;
-        } probe{bytecode.get(), length};
-
-        is_expr = m_impl
-                      ->Protected(
-                          [](lua_State* s)
-                          {
-                              const auto& p = *static_cast<const LoadProbe*>(lua_touserdata(s, 1));
-                              const int rc = luau_load(s, "=repl", p.code, p.len, 0);
-                              if (rc == LUA_OK)
-                              {
-                                  lua_pop(s, 1);
-                              }
-                              return rc == LUA_OK ? 0 : (lua_error(s), 0);
-                          },
-                          &probe)
-                      .has_value();
+        return std::unexpected("compile OOM");
     }
-    if (is_expr)
+    ReplEvalCtx ctx{bc.get(), len, {}};
+    const auto res = m_impl->Transaction(RunReplEvalChunk, &ctx, nullptr,
+                                         [] { return std::expected<void, std::string>{}; });
+    if (!res)
     {
-        return try_compile(expr_src);
+        return std::unexpected(res.error());
     }
-    return try_compile(code);
+    return ctx.output;
 }
 
 std::expected<bool, std::string> Vm::InvokeCallback(int callback_id,
@@ -5320,6 +5427,56 @@ std::size_t Vm::StructuredListenerCount() const noexcept
     return m_impl->m_structured_listener_count;
 }
 
+namespace
+{
+void FlushStagedRange(std::vector<std::function<void()>>& staged, std::size_t begin_idx)
+{
+    const std::size_t end_idx = staged.size();
+    for (std::size_t s = begin_idx; s < end_idx; ++s)
+    {
+        if (auto fn = std::move(staged[s]))
+        {
+            fn();
+        }
+    }
+    staged.resize(begin_idx);
+}
+
+bool InvokeStructuredSlot(lua_State* state, int ref, const StructuredEvent& event,
+                          std::vector<std::function<void()>>& staged, bool& overflow,
+                          IModActions* actions)
+{
+    const int base = lua_gettop(state);
+    lua_getref(state, ref);
+    PushStructuredEventTable(state, event);
+    const std::size_t staged_before = staged.size();
+    const bool overflow_before = overflow;
+    if (lua_pcall(state, 1, 0, 0) != LUA_OK)
+    {
+        const char* err = lua_tostring(state, -1);
+        if (actions != nullptr)
+        {
+            actions->Log(LogSeverity::Error, err != nullptr ? err : "events.on listener error");
+        }
+        staged.resize(staged_before);
+        overflow = overflow_before;
+        lua_settop(state, base);
+        return false;
+    }
+    if (overflow)
+    {
+        staged.resize(staged_before);
+        overflow = overflow_before;
+    }
+    else if (staged.size() > staged_before)
+    {
+        FlushStagedRange(staged, staged_before);
+    }
+    lua_settop(state, base);
+    return true;
+}
+} // namespace
+
 std::size_t Vm::DispatchStructuredEvent(const StructuredEvent& event)
 {
     if (m_impl->IsDisabled() || m_impl->m_structured_listener_count == 0U ||
@@ -5332,87 +5489,17 @@ std::size_t Vm::DispatchStructuredEvent(const StructuredEvent& event)
     for (std::size_t i = 0U; i < Impl::kMaxStructuredListeners; ++i)
     {
         const auto& slot = m_impl->m_structured_listeners[i];
-        if (!slot.active || slot.ref == LUA_NOREF)
+        if (!slot.active || slot.ref == LUA_NOREF || (slot.kind != "*" && slot.kind != event.kind))
         {
             continue;
         }
-        if (slot.kind != "*" && slot.kind != event.kind)
-        {
-            continue;
-        }
-        lua_State* state = m_impl->m_thread;
-        const int base = lua_gettop(state);
         m_impl->m_interrupts_left = m_impl->m_limits.interrupts;
         m_impl->m_mem_failed = false;
-        lua_getref(state, slot.ref);
-        lua_createtable(state, 0, 14);
-        lua_pushlstring(state, event.kind.data(), event.kind.size());
-        lua_setfield(state, -2, "kind");
-        lua_pushinteger(state, static_cast<int>(event.cue));
-        lua_setfield(state, -2, "cue");
-        lua_pushinteger(state, static_cast<int>(event.category));
-        lua_setfield(state, -2, "category");
-        lua_pushinteger(state, static_cast<int>(event.style));
-        lua_setfield(state, -2, "style");
-        lua_pushnumber(state, static_cast<double>(event.intensity));
-        lua_setfield(state, -2, "intensity");
-        lua_pushinteger(state, static_cast<int>(event.spell_id));
-        lua_setfield(state, -2, "spell_id");
-        lua_pushinteger(state, static_cast<int>(event.element_mask));
-        lua_setfield(state, -2, "element_mask");
-        lua_pushinteger(state, static_cast<int>(event.ability_category));
-        lua_setfield(state, -2, "ability_category");
-        lua_pushinteger(state, static_cast<int>(event.power));
-        lua_setfield(state, -2, "power");
-        lua_pushinteger(state, static_cast<int>(event.combo_step));
-        lua_setfield(state, -2, "combo_step");
-        lua_pushinteger(state, static_cast<int>(event.actor_slot));
-        lua_setfield(state, -2, "actor_slot");
-        lua_pushinteger(state, static_cast<int>(event.surface_type));
-        lua_setfield(state, -2, "surface_type");
-        lua_pushboolean(state, event.aoe ? 1 : 0);
-        lua_setfield(state, -2, "aoe");
-        lua_pushboolean(state, event.boss_flag ? 1 : 0);
-        lua_setfield(state, -2, "boss_flag");
-        lua_pushnumber(state, static_cast<double>(event.damage_ratio));
-        lua_setfield(state, -2, "damage_ratio");
-        const std::size_t staged_before = m_impl->m_staged.size();
-        const bool overflow_before = m_impl->m_overflow;
-        const int status = lua_pcall(state, 1, 0, 0);
-        if (status != LUA_OK)
+        if (InvokeStructuredSlot(m_impl->m_thread, slot.ref, event, m_impl->m_staged,
+                                 m_impl->m_overflow, m_impl->m_actions))
         {
-            const char* err = lua_tostring(state, -1);
-            if (m_impl->m_actions != nullptr)
-            {
-                m_impl->m_actions->Log(LogSeverity::Error,
-                                       err != nullptr ? err : "events.on listener error");
-            }
-            m_impl->m_staged.resize(staged_before);
-            m_impl->m_overflow = overflow_before;
-            lua_settop(state, base);
-            continue;
+            ++invoked;
         }
-        if (m_impl->m_overflow)
-        {
-            m_impl->m_staged.resize(staged_before);
-            m_impl->m_overflow = overflow_before;
-        }
-        else if (m_impl->m_staged.size() > staged_before)
-        {
-            // Run and drain only this listener's staged actions.
-            const std::size_t staged_after = m_impl->m_staged.size();
-            for (std::size_t s = staged_before; s < staged_after; ++s)
-            {
-                auto fn = std::move(m_impl->m_staged[s]);
-                if (fn)
-                {
-                    fn();
-                }
-            }
-            m_impl->m_staged.resize(staged_before);
-        }
-        lua_settop(state, base);
-        ++invoked;
     }
     return invoked;
 }
