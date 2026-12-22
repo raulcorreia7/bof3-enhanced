@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 
 FORBIDDEN_PK4_PREFIXES = ("opening-60fps", "bof3-opening-60fps")
+FORBIDDEN_DISC_EXTENSIONS = (".bin", ".cue", ".iso", ".emi")
 
 
 def _normalize(name: str) -> str:
@@ -27,6 +28,12 @@ def is_forbidden_asset_name(name: str) -> bool:
     if base.startswith("opening-") and base.endswith(".mpg"):
         return True
     return "/media/movies/" in f"/{norm}" and base.endswith(".mpg")
+
+
+def is_forbidden_disc_name(name: str) -> bool:
+    """Return True if a path names a retail disc image or game archive."""
+    norm = _normalize(name)
+    return posixpath.basename(norm).endswith(FORBIDDEN_DISC_EXTENSIONS)
 
 
 def check_pk4_bytes(data: bytes, label: str) -> list[str]:
@@ -95,6 +102,24 @@ def verify_archive(path: Path) -> list[str]:
     raise ValueError(f"Unsupported archive format: {path}")
 
 
+def verify_directory(path: Path) -> list[str]:
+    """Inspect a directory (such as web/) for forbidden movie assets or retail disc images."""
+    violations: list[str] = []
+    for entry in sorted(path.rglob("*")):
+        if not entry.is_file():
+            continue
+        rel = entry.relative_to(path).as_posix()
+        if is_forbidden_asset_name(rel):
+            violations.append(f"{path.name}/{rel}: forbidden opening movie asset")
+        if is_forbidden_disc_name(rel):
+            violations.append(f"{path.name}/{rel}: forbidden retail disc image")
+        if entry.suffix.lower() == ".pk4":
+            violations.extend(
+                f"{path.name}/{hit}" for hit in check_pk4_bytes(entry.read_bytes(), rel)
+            )
+    return violations
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archives", nargs="+", type=Path)
@@ -102,7 +127,10 @@ def main(argv: list[str] | None = None) -> int:
     all_violations: list[str] = []
     for archive in args.archives:
         try:
-            all_violations.extend(verify_archive(archive))
+            if archive.is_dir():
+                all_violations.extend(verify_directory(archive))
+            else:
+                all_violations.extend(verify_archive(archive))
         except (OSError, ValueError, tarfile.TarError, zipfile.BadZipFile) as error:
             print(f"{archive}: {error}", file=sys.stderr)
             return 1

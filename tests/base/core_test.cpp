@@ -62,8 +62,9 @@ CORE_API CORE_FORCEINLINE constexpr int ForceInlineAdd(int x)
     return x >= 0 ? x + 1 : (CORE_UNREACHABLE(), 0);
 }
 
-static_assert((CORE_PLATFORM_WINDOWS + CORE_PLATFORM_LINUX + CORE_PLATFORM_MACOS) == 1);
-static_assert((CORE_ARCH_X86 + CORE_ARCH_X64 + CORE_ARCH_ARM64) == 1);
+static_assert((CORE_PLATFORM_WINDOWS + CORE_PLATFORM_LINUX + CORE_PLATFORM_MACOS +
+               CORE_PLATFORM_WASM) == 1);
+static_assert((CORE_ARCH_X86 + CORE_ARCH_X64 + CORE_ARCH_ARM64 + CORE_ARCH_WASM) == 1);
 static_assert((CORE_COMPILER_GCC + CORE_COMPILER_CLANG + CORE_COMPILER_MSVC) == 1);
 static_assert(alignof(AlignedProbe) == 16 && ForceInlineAdd(41) == 42);
 

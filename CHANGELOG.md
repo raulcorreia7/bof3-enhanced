@@ -11,33 +11,31 @@ All user-visible changes to the port. The format follows
 - Audio Studio DSP quality options under `[audio.output]` (locked to hardware defaults under
   `--vanilla`): selectable SPU voice interpolation (`voice_interpolation`: `gaussian`,
   `cubic_hermite`, or 8-tap Kaiser windowed `sinc8` with precomputed lookup table), 32-bit float
-  internal mixing and mastering pipeline (`mix_quality`: `hardware16` or `studio_float32` with
-  12 Hz 1-pole DC blocker, -1.5 dBFS soft-knee mastering limiter, and direct float resampler ring
-  path via `AudioRingResampler::PushFloat` and `PullFloat`), Mid/Side stereo width control
-  (`stereo_width`: `0.0` to `1.5`), and runtime-dispatched SSE2/AVX2/NEON/scalar DSP kernels via
+  internal mixing and mastering pipeline (`mix_quality`: `hardware16` or `studio_float32` with 12 Hz
+  1-pole DC blocker, -1.5 dBFS soft-knee mastering limiter, and direct float resampler ring path via
+  `AudioRingResampler::PushFloat` and `PullFloat`), Mid/Side stereo width control (`stereo_width`:
+  `0.0` to `1.5`), and runtime-dispatched SSE2/AVX2/NEON/scalar DSP kernels via
   `core::CpuFeatures()`.
-- Rich ABI v2 `FeedbackEvent` metadata across battle, field, minigame, and UI emitters
-  (`spell_id`, `element_mask`, `ability_category`, `aoe`, `power`, `damage_ratio`, `combo_step`,
-  `surface_type`, `actor_slot`, `boss_flag`), plus new cues (`ParryBlock`, `Miss`, `SpellImpact`,
-  `DragonRevert`, `SuperComboStep`, `FieldFootstep`, `FieldDash`, `DoorWarp`, `CampInn`,
-  `FishingNibble`).
+- Rich ABI v2 `FeedbackEvent` metadata across battle, field, minigame, and UI emitters (`spell_id`,
+  `element_mask`, `ability_category`, `aoe`, `power`, `damage_ratio`, `combo_step`, `surface_type`,
+  `actor_slot`, `boss_flag`), plus new cues (`ParryBlock`, `Miss`, `SpellImpact`, `DragonRevert`,
+  `SuperComboStep`, `FieldFootstep`, `FieldDash`, `DoorWarp`, `CampInn`, `FishingNibble`).
 - Data-driven multi-phase `HapticEnvelope` engine (`schema = 1` TOML overrides via
-  `LoadHapticProfilesToml`, priority ducking, optional `IFeedbackSink::SetWaveform` seam for
-  Android Vibrator waveforms, zero per-frame heap allocations) with built-in elemental and
-  event tactile profiles (`fire_crackle`, `thunder_snap`, `frost_crystalline`, `earth_seismic`,
-  `holy_harmonic`, `dragon_roar`, `crit_thump`, `parry_metallic`, `miss_whisper`,
-  `fishing_nibble`, `fishing_bite`, `ui_tick`, `wind_gust`, `psionic_pulse`, `breath_swell`).
+  `LoadHapticProfilesToml`, priority ducking, optional `IFeedbackSink::SetWaveform` seam for Android
+  Vibrator waveforms, zero per-frame heap allocations) with built-in elemental and event tactile
+  profiles (`fire_crackle`, `thunder_snap`, `frost_crystalline`, `earth_seismic`, `holy_harmonic`,
+  `dragon_roar`, `crit_thump`, `parry_metallic`, `miss_whisper`, `fishing_nibble`, `fishing_bite`,
+  `ui_tick`, `wind_gust`, `psionic_pulse`, `breath_swell`).
 - Enhanced dynamic lighting and Radiance Cascades: fixed-pool decaying elemental lighting impulses
   (`fire`, `thunder`, `frost`, `holy`, `earth`, `dragon`, `wind`, `heal`) with `schema = 1` TOML
-  overrides and `--vanilla` disable gate, zero-allocation brightest-first UBO slot packing,
-  built-in atmosphere presets (`camp`, `torch`, `crystal`, `sanctuary`, `lava`, `storm`),
-  spectral/chroma-gated legacy brightmap extraction, expanded field light-source catalog,
-  3x3 Scharr edge-preserving normal synthesis fallback (superseded by mod companion
-  `texMaterial` maps), and albedo-tinted GI bounce while preserving non-emissive spell
-  suppression.
-- Single-surface Luau SDK bindings on the existing `modding` script VM (`events.on`,
-  `events.off`, `haptics.play`, `lighting.pulse`) with per-listener error isolation, bounded
-  per-frame event dispatch budget, and strict type definitions in `sdk/luau/bof3.d.luau`.
+  overrides and `--vanilla` disable gate, zero-allocation brightest-first UBO slot packing, built-in
+  atmosphere presets (`camp`, `torch`, `crystal`, `sanctuary`, `lava`, `storm`),
+  spectral/chroma-gated legacy brightmap extraction, expanded field light-source catalog, 3x3 Scharr
+  edge-preserving normal synthesis fallback (superseded by mod companion `texMaterial` maps), and
+  albedo-tinted GI bounce while preserving non-emissive spell suppression.
+- Single-surface Luau SDK bindings on the existing `modding` script VM (`events.on`, `events.off`,
+  `haptics.play`, `lighting.pulse`) with per-listener error isolation, bounded per-frame event
+  dispatch budget, and strict type definitions in `sdk/luau/bof3.d.luau`.
 - Developer mode tooling (`--dev-mode`): top-right Profiler HUD (`F10`) with rolling frame-time
   sparkline, GPU batch/triangle/hazard counters, subsystem percentiles (`p50`/`p95`/`p99`/`max`),
   and hot-reload badge; bottom Developer Inspector panel (`F11`) with `Frame`, `Profiler`,
@@ -50,13 +48,13 @@ All user-visible changes to the port. The format follows
   pedestals when `dev.add_station` omits `x, y`, and Diagnostics lab workbench actions wired to all
   extended runtime testing hooks.
 - Added runtime-dispatched SIMD kernels backed by `core::CpuFeatures()` (AVX2, SSE4.1, SSE2, NEON,
-  and portable scalar fallback, keeping baseline `x86-64` builds portable) for VRAM
-  RGB5551/RGBA8888 conversion, MPEG-1 BT.601 YCbCr 4:2:0 to RGBA conversion, and PSX
-  4bpp/8bpp/16bpp texture decoding, with cross-ISA parity tests.
-- Added the behind-occluder reveal in battle (`display.battle_occlusion_reveal`: `silhouette` default,
-  `translucent`, or `off`; disabled under `--vanilla`), drawing occluded party and enemy pixels with
-  team-tinted silhouettes and subtle 1-texel rims behind foreground pillars, trees, and walls while
-  keeping foreground art and battle UI untouched.
+  and portable scalar fallback, keeping baseline `x86-64` builds portable) for VRAM RGB5551/RGBA8888
+  conversion, MPEG-1 BT.601 YCbCr 4:2:0 to RGBA conversion, and PSX 4bpp/8bpp/16bpp texture
+  decoding, with cross-ISA parity tests.
+- Added the behind-occluder reveal in battle (`display.battle_occlusion_reveal`: `silhouette`
+  default, `translucent`, or `off`; disabled under `--vanilla`), drawing occluded party and enemy
+  pixels with team-tinted silhouettes and subtle 1-texel rims behind foreground pillars, trees, and
+  walls while keeping foreground art and battle UI untouched.
 - Added `Port_RingInset` (`DECOMP_WS_RING_INSET`) to expand terrain ring overdraw margins alongside
   widescreen rendering.
 - Added super-ultrawide widescreen presets (`32_10`, `32_9`) and raised the horizontal extension cap
@@ -186,9 +184,8 @@ All user-visible changes to the port. The format follows
   VBlanks in `ResolveFractionalAlpha`, refreshed `pending_alpha` after software-present sleeps in
   `PacedLoop::EndTick`, kept `SceneLayer::Overlay` HUD isolation active when lighting and battle
   reveal are disabled, scaled 3D perspective motion-matching travel limits with ultrawide width
-  (clamped to `2x`), fixed Android ARM64 `-Werror` unused-const warnings in
-  `shader_hot_reload.cpp`, `spu.cpp`, `tex_upscale.cpp`, and `skin_atlas.cpp`, and guarded null
-  frames in `WriteDirFrame`.
+  (clamped to `2x`), fixed Android ARM64 `-Werror` unused-const warnings in `shader_hot_reload.cpp`,
+  `spu.cpp`, `tex_upscale.cpp`, and `skin_atlas.cpp`, and guarded null frames in `WriteDirFrame`.
 - Fixed `Smooth` and `Fluid` world-anchored billboard displacement quantization (`1/16 px` in
   `EvaluateAnchorPoint`, eliminating `split_cells` at 4x) and updated `tools/check_geometry.py`
   midpoint checks for pre-projection 3D and `SE(3)` camera SLERP curvature so all four

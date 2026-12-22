@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BOF3 Enhanced (Web)</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge">WASM</span>
+        <h1>BOF3 Enhanced</h1>
+      </div>
+      <div class="status-group">
+        <span id="saves-status" class="pill pill-muted">IDBFS: initializing</span>
+        <span id="disc-status" class="pill pill-muted">No disc loaded</span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="viewport-panel">
+        <div id="drop-zone" class="canvas-frame">
+          <canvas
+            id="canvas"
+            width="640"
+            height="480"
+            oncontextmenu="event.preventDefault()"
+            tabindex="-1"
+          ></canvas>
+          <div id="drop-overlay" class="drop-overlay">
+            <p>Drop your legal PS1 disc image (.cue + .bin or .iso) here</p>
+            <p class="hint">Disc images stay local in browser memory and are never uploaded.</p>
+          </div>
+        </div>
+      </section>
+
+      <aside class="controls-panel">
+        <section class="card">
+          <h2>Disc image</h2>
+          <p class="hint">Supply your own PlayStation disc dump (.cue + .bin or .iso).</p>
+          <label class="button primary" for="disc-input">Select disc files</label>
+          <input
+            id="disc-input"
+            type="file"
+            multiple
+            accept=".cue,.bin,.iso"
+            hidden
+          />
+          <ul id="disc-files" class="file-list"></ul>
+        </section>
+
+        <section class="card">
+          <h2>Saves (IDBFS)</h2>
+          <p class="hint">Memory cards persist locally in IndexedDB under <code>/saves</code>.</p>
+          <div class="button-row">
+            <button id="sync-saves" class="button" type="button">Sync saves</button>
+            <label class="button" for="import-save">Import card</label>
+            <input
+              id="import-save"
+              type="file"
+              accept=".mcr,.mcd,.srm"
+              hidden
+            />
+            <button id="export-save" class="button" type="button">Export card</button>
+          </div>
+        </section>
+
+        <section class="card log-card">
+          <h2>Runtime log</h2>
+          <pre id="console-log" class="console-log" aria-live="polite"></pre>
+        </section>
+      </aside>
+    </main>
+
+    <script src="shell.js"></script>
+    {{{ SCRIPT }}}
+  </body>
+</html>

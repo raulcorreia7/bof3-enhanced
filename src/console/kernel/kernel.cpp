@@ -27,6 +27,11 @@
   #include <vector>
 #else
   #define PSX_KERNEL_USE_UCONTEXT 0
+  // Pre-include Emscripten headers outside minicoro's extern "C" block.
+  #if defined(__EMSCRIPTEN__)
+    #include <emscripten/emscripten.h>
+    #include <emscripten/fiber.h>
+  #endif
   #define MINICORO_IMPL
   #define MCO_NO_MULTITHREAD
   #include <minicoro.h>
