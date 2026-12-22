@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,6 +21,7 @@ class Localization;
 
 inline constexpr std::size_t kMaxMenuTabs = 6U;
 inline constexpr std::size_t kDefaultGridColumns = 5U;
+inline constexpr std::size_t kMaxMenuFooterHints = 6U;
 
 enum class PageLayoutKind : std::uint8_t
 {
@@ -211,6 +213,7 @@ struct MenuState
 {
     std::string tab_id = "play";
     std::vector<TabFrames> histories;
+    std::vector<PageFrame> page_memory;
     bool in_tabs = false;
     bool search_typing = false;
     int editing_row = -1;
@@ -307,6 +310,59 @@ struct MenuState
         return CurrentFrame().search_query;
     }
 
+    void RememberPage(const PageFrame& frame)
+    {
+        if (frame.page_id.empty())
+        {
+            return;
+        }
+        for (PageFrame& saved : page_memory)
+        {
+            if (saved.page_id == frame.page_id)
+            {
+                saved.focus_key = frame.focus_key;
+                saved.scroll = frame.scroll;
+                saved.focus_index = frame.focus_index;
+                return;
+            }
+        }
+        page_memory.push_back(PageFrame{.page_id = frame.page_id,
+                                        .focus_key = frame.focus_key,
+                                        .scroll = frame.scroll,
+                                        .search_query = {},
+                                        .focus_index = frame.focus_index});
+    }
+
+    [[nodiscard]] const PageFrame* RecallPage(std::string_view page_id) const noexcept
+    {
+        for (const PageFrame& saved : page_memory)
+        {
+            if (saved.page_id == page_id)
+            {
+                return &saved;
+            }
+        }
+        return nullptr;
+    }
+
+    void RestoreFrame(PageFrame& frame) const
+    {
+        const PageFrame* saved = RecallPage(frame.page_id);
+        if (saved == nullptr)
+        {
+            return;
+        }
+        frame.focus_key = saved->focus_key;
+        frame.scroll = saved->scroll;
+        frame.focus_index = saved->focus_index;
+    }
+
+    void ClearHistory() noexcept
+    {
+        histories.clear();
+        page_memory.clear();
+    }
+
     void PushPage(std::string_view page_id)
     {
         std::vector<PageFrame>& frames = FramesFor(tab_id);
@@ -314,24 +370,34 @@ struct MenuState
         {
             frames.push_back(PageFrame{});
         }
-        frames.push_back(PageFrame{.page_id = std::string(page_id),
-                                   .focus_key = {},
-                                   .scroll = 0.0F,
-                                   .search_query = {},
-                                   .focus_index = 0});
+        else
+        {
+            RememberPage(frames.back());
+        }
+        PageFrame next{.page_id = std::string(page_id),
+                       .focus_key = {},
+                       .scroll = 0.0F,
+                       .search_query = {},
+                       .focus_index = 0};
+        RestoreFrame(next);
+        frames.push_back(std::move(next));
     }
 
     void ShowPage(std::string_view page_id)
     {
         std::vector<PageFrame>& frames = FramesFor(tab_id);
-        const std::string root = frames.empty() ? std::string{} : frames.front().page_id;
+        if (!frames.empty())
+        {
+            RememberPage(frames.back());
+        }
         frames.clear();
-        frames.push_back(PageFrame{.page_id = std::string(page_id),
-                                   .focus_key = {},
-                                   .scroll = 0.0F,
-                                   .search_query = {},
-                                   .focus_index = 0});
-        (void)root;
+        PageFrame next{.page_id = std::string(page_id),
+                       .focus_key = {},
+                       .scroll = 0.0F,
+                       .search_query = {},
+                       .focus_index = 0};
+        RestoreFrame(next);
+        frames.push_back(std::move(next));
     }
 
     bool PopPage()
@@ -341,20 +407,31 @@ struct MenuState
         {
             return false;
         }
+        RememberPage(frames.back());
         frames.pop_back();
         return true;
     }
 
     void SetTab(std::string_view id, std::string_view root_page)
     {
+        if (!histories.empty())
+        {
+            const std::vector<PageFrame>& prev_frames = FramesFor(tab_id);
+            if (!prev_frames.empty())
+            {
+                RememberPage(prev_frames.back());
+            }
+        }
         tab_id = std::string(id);
         std::vector<PageFrame>& frames = FramesFor(tab_id);
         frames.clear();
-        frames.push_back(PageFrame{.page_id = std::string(root_page),
-                                   .focus_key = {},
-                                   .scroll = 0.0F,
-                                   .search_query = {},
-                                   .focus_index = 0});
+        PageFrame next{.page_id = std::string(root_page),
+                       .focus_key = {},
+                       .scroll = 0.0F,
+                       .search_query = {},
+                       .focus_index = 0};
+        RestoreFrame(next);
+        frames.push_back(std::move(next));
         ClearEdit();
     }
 
@@ -456,6 +533,10 @@ enum class Result : std::uint8_t
 };
 
 [[nodiscard]] MenuInteraction MenuInteractionOf(const Model& model, const MenuState& st) noexcept;
+[[nodiscard]] std::string_view FormatSubpageBreadcrumb(const Model& model,
+                                                       std::span<char> buf) noexcept;
+[[nodiscard]] std::size_t BuildFooterHints(std::span<HintSpec, kMaxMenuFooterHints> hints,
+                                           const Model& model, const MenuState& st, Device device);
 [[nodiscard]] Layout ComputeLayout(const Canvas& c, const Model& model, const MenuState& st,
                                    const ui::UITheme& ui_theme = ui::MakeNeutralTheme());
 Result Update(const Canvas& c, Model& model, MenuState& st, NavMask fired, const Mouse& mouse,

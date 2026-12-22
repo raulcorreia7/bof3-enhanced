@@ -220,7 +220,7 @@ void ShowTestPage(ui::MenuState& st, std::string_view page_id)
 void ResetTabFocus(ui::MenuState& st)
 {
     st.tab_id = "play";
-    st.histories.clear();
+    st.ClearHistory();
     for (std::size_t tab = 0; tab < kTabIds.size(); ++tab)
     {
         auto& frame = RootFrameFor(st, static_cast<int>(tab));
@@ -633,10 +633,11 @@ void TestNavigation()
         {kD, 1, 1, 1, false, 40, 2, true, Res::None},
         {kL, 1, 1, 1, true, 40, 2, true, Res::None},
         {kU, 1, 0, 0, true, 40, 2, true, Res::None},
-        {kR, 1, 0, 1, false, 40, 2, true, Res::None},
-        {kU, 5, 0, 1, false, 40, 2, true, Res::None},
-        {kBack, 1, 0, 1, false, 40, 2, true, Res::Close},
-        {kL, 1, 0, 1, true, 40, 2, true, Res::None},
+        // Returning to tab 0 restores row 6; 5 upward steps wrap 6->5->3->2->1->6.
+        {kR, 1, 0, 6, false, 40, 2, true, Res::None},
+        {kU, 5, 0, 6, false, 40, 2, true, Res::None},
+        {kBack, 1, 0, 6, false, 40, 2, true, Res::Close},
+        {kL, 1, 0, 6, true, 40, 2, true, Res::None},
     }};
     int n = 0;
     for (const NavStep& step : script)
@@ -7862,6 +7863,246 @@ void TestDevModeConsoleTabAndOverlays()
     controller.Close();
 }
 
+bool HasFooterHint(std::span<const ui::HintSpec> hints, std::string_view label,
+                   const char* literal = nullptr) noexcept
+{
+    return std::ranges::any_of(
+        hints,
+        [label, literal](const ui::HintSpec& h)
+        {
+            return label == h.label &&
+                   (literal == nullptr ||
+                    (h.literal != nullptr && std::string_view(h.literal) == literal));
+        });
+}
+
+void CheckBreadcrumbHeaderAndProbes()
+{
+    ui::Model model{};
+    InitManualTabs(model);
+    model.in_subpage = true;
+    model.sub_breadcrumb = "Gameplay > Cheats & Assists";
+    model.sub_title = "Combat & Survival";
+    std::array<char, 128> buf{};
+    CHECK(ui::FormatSubpageBreadcrumb(model, buf) ==
+          "Gameplay > Cheats & Assists > Combat & Survival");
+    model.sub_breadcrumb.clear();
+    CHECK(ui::FormatSubpageBreadcrumb(model, buf) == "Combat & Survival");
+    model.sub_breadcrumb = "Display > Atmosphere";
+    model.sub_title.clear();
+    CHECK(ui::FormatSubpageBreadcrumb(model, buf) == "Display > Atmosphere");
+
+    Gui gui;
+    const ui::Vec2 size{1280.0F, 720.0F};
+    const ui::UIFrame frame = ui::MakeFrame(size, 1.0F, {});
+    const ui::UITheme ui_theme = ui::MakeNeutralTheme();
+    const Keybindings bindings = DefaultKeybindings();
+    ui::MenuState st{};
+    model.sub_title = "Saves";
+    model.sub_breadcrumb = "Play";
+    model.page_layout = ui::PageLayoutKind::Grid;
+    model.grid.cards.push_back(ui::GridCard{.id = "slot1", .title = "Slot 1", .occupied = true});
+    ui::Probe grid_probe_buf;
+    gui.Begin(size);
+    ui::Draw(ui::Canvas(gui.backend.get(), frame, &grid_probe_buf), model, st, ui::Device::Xbox,
+             bindings, 1.0F, "BOF3", ui_theme);
+    const bool grid_probe = std::ranges::any_of(
+        grid_probe_buf.items, [](const ui::ProbeItem& p)
+        { return p.kind == ui::ProbeKind::Label && p.name == "subpage-breadcrumb"; });
+    gui.End();
+    CHECK(grid_probe);
+
+    model.page_layout = ui::PageLayoutKind::Custom;
+    model.custom_draw = [](const ui::Canvas&, const ui::Rect&, const ui::UITheme&) {};
+    ui::Probe custom_probe_buf;
+    gui.Begin(size);
+    ui::Draw(ui::Canvas(gui.backend.get(), frame, &custom_probe_buf), model, st, ui::Device::Xbox,
+             bindings, 1.0F, "BOF3", ui_theme);
+    const bool custom_probe = std::ranges::any_of(
+        custom_probe_buf.items, [](const ui::ProbeItem& p)
+        { return p.kind == ui::ProbeKind::Label && p.name == "subpage-breadcrumb"; });
+    gui.End();
+    CHECK(custom_probe);
+}
+
+void SetFrameCursor(ui::MenuState& st, int row, std::string_view key, float scroll)
+{
+    ui::PageFrame& frame = st.CurrentFrame();
+    frame.focus_index = row;
+    frame.focus_key = std::string(key);
+    frame.scroll = scroll;
+}
+
+bool FrameMatches(const ui::MenuState& st, std::string_view page, int row, std::string_view key,
+                  float scroll) noexcept
+{
+    const ui::PageFrame& f = st.CurrentFrame();
+    return f.page_id == page && f.focus_index == row && f.focus_key == key && f.scroll == scroll;
+}
+
+void CheckPerPageCursorAndScrollMemory()
+{
+    constexpr int kPlayRow = 3;
+    constexpr float kPlayScroll = 64.0F;
+    constexpr int kSubRow = 2;
+    constexpr float kSubScroll = 48.0F;
+    constexpr int kNestedRow = 4;
+    constexpr float kNestedScroll = 96.0F;
+    constexpr int kDisplayRow = 1;
+    constexpr float kDisplayScroll = 24.0F;
+
+    ui::MenuState st{};
+    st.SetTab("play", "play");
+    SetFrameCursor(st, kPlayRow, "play.row3", kPlayScroll);
+    st.PushPage("gameplay.cheats");
+    SetFrameCursor(st, kSubRow, "cheats.battle", kSubScroll);
+    st.PushPage("cheats.battle");
+    SetFrameCursor(st, kNestedRow, "cheats.rng_mode", kNestedScroll);
+    CHECK(st.PopPage() &&
+          FrameMatches(st, "gameplay.cheats", kSubRow, "cheats.battle", kSubScroll));
+    CHECK(st.PopPage() && FrameMatches(st, "play", kPlayRow, "play.row3", kPlayScroll));
+    st.SetTab("display", "display");
+    SetFrameCursor(st, kDisplayRow, "display.filters", kDisplayScroll);
+    st.SetTab("play", "play");
+    CHECK(FrameMatches(st, "play", kPlayRow, "play.row3", kPlayScroll));
+    st.PushPage("gameplay.cheats");
+    CHECK(FrameMatches(st, "gameplay.cheats", kSubRow, "cheats.battle", kSubScroll));
+    st.SetTab("display", "display");
+    CHECK(FrameMatches(st, "display", kDisplayRow, "display.filters", kDisplayScroll));
+    st.ClearHistory();
+    st.SetTab("play", "play");
+    CHECK(FrameMatches(st, "play", 0, "", 0.0F));
+}
+
+void CheckEditingAndSearchFooterHints(ui::Model& model, ui::MenuState& st, int slider)
+{
+    std::array<ui::HintSpec, ui::kMaxMenuFooterHints> hints{};
+    st.CurrentFrame().focus_index = 1;
+    st.BeginEdit(1, slider);
+    const std::size_t pad_n = ui::BuildFooterHints(hints, model, st, ui::Device::Xbox);
+    CHECK(HasFooterHint(std::span(hints).first(pad_n), "Done") &&
+          HasFooterHint(std::span(hints).first(pad_n), "Change") &&
+          HasFooterHint(std::span(hints).first(pad_n), "Coarse") &&
+          HasFooterHint(std::span(hints).first(pad_n), "Accelerate", "Hold") &&
+          HasFooterHint(std::span(hints).first(pad_n), "Cancel"));
+    const std::size_t kb_n = ui::BuildFooterHints(hints, model, st, ui::Device::Keyboard);
+    CHECK(HasFooterHint(std::span(hints).first(kb_n), "Coarse", "Shift") &&
+          HasFooterHint(std::span(hints).first(kb_n), "Accelerate", "Hold"));
+    st.ClearEdit();
+    model.in_subpage = true;
+    model.page_layout = ui::PageLayoutKind::Search;
+    st.search_typing = true;
+    const std::size_t search_n = ui::BuildFooterHints(hints, model, st, ui::Device::Xbox);
+    CHECK(search_n == 2U && HasFooterHint(std::span(hints).first(search_n), "Browse") &&
+          HasFooterHint(std::span(hints).first(search_n), "Cancel"));
+}
+
+void CheckDynamicRowAwareFooterHints()
+{
+    bool flag = false;
+    int choice = 0;
+    int slider = 50;
+    int number = 5;
+    ui::Model model{};
+    InitManualTabs(model);
+    ui::Row search_row = ui::Action("Search Settings", [] {});
+    search_row.id = "action:search";
+    model[kTabPlay].rows = {
+        ui::Toggle("Toggle Item", flag),
+        ui::Slider(
+            "Slider Item", 0, 100, 5, "%", [&slider] { return slider; },
+            [&slider](int v) { slider = v; }),
+        ui::Choice(
+            "Choice Item", {"A", "B"}, [&choice] { return choice; },
+            [&choice](int v) { choice = v; }),
+        ui::Number(
+            "Number Item", 0, 10, 1, "", [&number] { return number; },
+            [&number](int v) { number = v; }),
+        ui::Expander("Group Item", false, [] {}),
+        ui::Expander("Open Group", true, [] {}),
+        ui::LinkRow("Submenu Item", "display.filters"),
+        ui::Action("Run Item", [] {}),
+        std::move(search_row),
+    };
+    ui::MenuState st{};
+    st.SetTab("play", "play");
+    std::array<ui::HintSpec, ui::kMaxMenuFooterHints> hints{};
+    constexpr std::array<std::string_view, 9> kExpected = {
+        "Toggle", "Adjust", "Choose", "Edit", "Expand", "Collapse", "Open", "Select", "Search",
+    };
+    for (std::size_t i = 0U; i < kExpected.size(); ++i)
+    {
+        st.ClearEdit();
+        st.CurrentFrame().focus_index = static_cast<int>(i);
+        const std::size_t n = ui::BuildFooterHints(hints, model, st, ui::Device::Xbox);
+        CHECK_MSG(HasFooterHint(std::span(hints).first(n), kExpected[i]),
+                  "Expected footer hint: " + std::string(kExpected[i]));
+    }
+    CheckEditingAndSearchFooterHints(model, st, slider);
+}
+
+const ui::Row* FindLinkByPage(const ui::Model& model, std::string_view tab_id,
+                              std::string_view page_id) noexcept
+{
+    const int tab = model.TabIndex(tab_id);
+    if (tab < 0)
+    {
+        return nullptr;
+    }
+    const auto& rows = model[static_cast<std::size_t>(tab)].rows;
+    const auto it = std::ranges::find(rows, page_id, &ui::Row::link_page);
+    return it == rows.end() ? nullptr : &*it;
+}
+
+void CheckSubmenuModifiedBadgesAndSectionReset()
+{
+    Settings settings{};
+    OverlayController controller;
+    OverlayConfig cfg{};
+    cfg.settings = &settings;
+    cfg.offscreen = true;
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    ui::Model model{};
+    InitManualTabs(model);
+    ui::detail::BuildMenuModel(ov, model);
+    const ui::Row* rendering_link = FindLinkByPage(model, "display", "display.rendering");
+    CHECK(rendering_link != nullptr && rendering_link->detail && rendering_link->detail().empty());
+    settings.texture_scale = 2;
+    ui::detail::BuildMenuModel(ov, model);
+    rendering_link = FindLinkByPage(model, "display", "display.rendering");
+    CHECK(rendering_link != nullptr && rendering_link->detail &&
+          rendering_link->detail() == "1 modified");
+    const ui::Row* sticks_link = FindLinkByPage(model, "controls", "controls.sticks");
+    CHECK(sticks_link != nullptr && sticks_link->detail && sticks_link->detail().empty());
+    ov.bindings.sticks.left_deadzone = 0.35F;
+    sticks_link = FindLinkByPage(model, "controls", "controls.sticks");
+    CHECK(sticks_link != nullptr && sticks_link->detail && sticks_link->detail() == "1 modified");
+    ui::detail::NavigateMenuPage(ov, "display.rendering");
+    ui::detail::BuildMenuModel(ov, model);
+    const auto reset_it =
+        std::ranges::find(model.sub_rows, "action:reset_display.rendering", &ui::Row::id);
+    CHECK(reset_it != model.sub_rows.end() && !reset_it->confirm.empty());
+    reset_it->run();
+    CHECK(settings.texture_scale == Settings{}.texture_scale);
+    ui::detail::NavigateMenuPage(ov, "controls.sticks");
+    ui::detail::BuildMenuModel(ov, model);
+    const auto reset_sticks =
+        std::ranges::find(model.sub_rows, "action:reset_controls.sticks", &ui::Row::id);
+    CHECK(reset_sticks != model.sub_rows.end() && !reset_sticks->confirm.empty());
+    reset_sticks->run();
+    CHECK(ov.bindings.sticks == StickConfig{});
+    controller.Close();
+}
+
+void TestMenuGamerUXPolish()
+{
+    CheckBreadcrumbHeaderAndProbes();
+    CheckPerPageCursorAndScrollMemory();
+    CheckDynamicRowAwareFooterHints();
+    CheckSubmenuModifiedBadgesAndSectionReset();
+}
+
 void RunInputAndTouchTests()
 {
     TestTouchControlsDrawMatchesHitTest();
@@ -7877,6 +8118,7 @@ void RunInputAndTouchTests()
     TestNavigationStateMachines();
     TestZeroDuplicateOverlayEntries();
     TestConsoleReplAndScriptCommands();
+    TestMenuGamerUXPolish();
 }
 
 }
