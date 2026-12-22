@@ -1341,13 +1341,22 @@ void ComputeQuadExtents(const GPUVertex* verts, int& min_x, int& max_x, int& min
     }
 }
 
-bool FindAlignedFullscreenCorners(const GPUVertex* verts, int& min_x, int& max_x, int& min_y,
-                                  int& max_y, std::array<const GPUVertex*, kQuadVertices>& corners)
+bool BackdropExtentsMatch(int min_x, int max_x, int min_y, int max_y, bool is_semi) noexcept
 {
     constexpr int kWideMinCoverW = 319;
     constexpr int kWideMinCoverH = 239;
+    constexpr int kWideMinStripH = 16;
+    const bool full_height = min_y <= 0 && max_y >= kWideMinCoverH;
+    const bool opaque_strip = !is_semi && (max_y - min_y) >= kWideMinStripH;
+    return min_x <= 0 && max_x >= kWideMinCoverW && (full_height || opaque_strip);
+}
+
+bool FindAlignedBackdropCorners(const GPUVertex* verts, int& min_x, int& max_x, int& min_y,
+                                int& max_y, std::array<const GPUVertex*, kQuadVertices>& corners,
+                                bool is_semi)
+{
     ComputeQuadExtents(verts, min_x, max_x, min_y, max_y);
-    if (min_x > 0 || max_x < kWideMinCoverW || min_y > 0 || max_y < kWideMinCoverH)
+    if (!BackdropExtentsMatch(min_x, max_x, min_y, max_y, is_semi))
     {
         return false;
     }
@@ -1362,7 +1371,9 @@ bool FindAlignedFullscreenCorners(const GPUVertex* verts, int& min_x, int& max_x
         {
             return false;
         }
-        corners[(is_right ? 1U : 0U) | (is_bot ? 2U : 0U)] = &verts[i];
+        const std::size_t slot =
+            static_cast<std::size_t>(is_right) | (static_cast<std::size_t>(is_bot) << 1U);
+        corners[slot] = &verts[i];
     }
     return std::ranges::all_of(corners, [](const GPUVertex* p) { return p != nullptr; });
 }
@@ -1381,7 +1392,7 @@ void MaybeAppendWideFadeWings(const GPUVertex* verts, std::size_t n_verts, bool 
     int min_y = 0;
     int max_y = 0;
     std::array<const GPUVertex*, kQuadVertices> corners{};
-    if (!FindAlignedFullscreenCorners(verts, min_x, max_x, min_y, max_y, corners))
+    if (!FindAlignedBackdropCorners(verts, min_x, max_x, min_y, max_y, corners, is_semi))
     {
         return;
     }
@@ -1431,7 +1442,7 @@ bool BypassesViewportClip(const GPUVertex* verts, std::size_t n_verts, bool text
         return true;
     }
     std::array<const GPUVertex*, kQuadVertices> corners{};
-    return FindAlignedFullscreenCorners(verts, min_x, max_x, min_y, max_y, corners);
+    return FindAlignedBackdropCorners(verts, min_x, max_x, min_y, max_y, corners, true);
 }
 
 void UpdateScissor()
@@ -1661,12 +1672,21 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
             static_cast<unsigned>(spec.target_h) * spec.scale, *spec.msaa_dirty_rect);
     }
     const SDL_GPUViewport viewport = MakeBatchViewport(spec);
-    SDL_GPUColorTargetInfo color_target{};
-    color_target.texture = use_msaa ? spec.msaa_target : spec.target;
-    color_target.load_op = SDL_GPU_LOADOP_LOAD;
-    color_target.store_op = SDL_GPU_STOREOP_STORE;
+    std::array<SDL_GPUColorTargetInfo, 2> color_targets{};
+    color_targets[0].texture = use_msaa ? spec.msaa_target : spec.target;
+    color_targets[0].load_op = SDL_GPU_LOADOP_LOAD;
+    color_targets[0].store_op = SDL_GPU_STOREOP_STORE;
+    Uint32 num_targets = 1U;
+    if (spec.light_mask != nullptr && spec.depth_target != nullptr)
+    {
+        color_targets[1].texture = spec.depth_target;
+        color_targets[1].load_op = SDL_GPU_LOADOP_LOAD;
+        color_targets[1].store_op = SDL_GPU_STOREOP_STORE;
+        num_targets = 2U;
+    }
 
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, nullptr);
+    SDL_GPURenderPass* pass =
+        SDL_BeginGPURenderPass(cmd, color_targets.data(), num_targets, nullptr);
     SDL_SetGPUViewport(pass, &viewport);
     SDL_SetGPUScissor(pass, &scissor);
     const SDL_GPUBufferBinding vb{ActiveGPU().res.vbuf.Get(), spec.vbuf_offset};
@@ -1992,6 +2012,15 @@ void DispatchLightMask(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, 
         return;
     }
     const int extra = psx::WidescreenHostExtraCols();
+    SDL_GPUTexture* depth_tex = nullptr;
+    if (gpu.targets.scene_depth_mrt_supported)
+    {
+        const PostSlot depth_slot =
+            slot == PostSlot::LightMidpoint ? PostSlot::SceneDepthMidpoint : PostSlot::SceneDepth;
+        depth_tex =
+            EnsurePostTarget(PostPass(depth_slot), static_cast<unsigned>(WideLogicalWidth()),
+                             kWideBaseHeight, gpu.targets.scene_depth_format);
+    }
     DrawBatchToTarget(cmd, {.target = mask.target.Get(),
                             .vbuf_offset = offset,
                             .ibuf_offset = gpu.res.batch_ibuf_offset,
@@ -2000,6 +2029,7 @@ void DispatchLightMask(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, 
                             .target_h = kWideBaseHeight,
                             .scissor_1x = BatchWideClip(extra),
                             .light_mask = pipe,
+                            .depth_target = depth_tex,
                             .units_per_pixel = units});
 }
 

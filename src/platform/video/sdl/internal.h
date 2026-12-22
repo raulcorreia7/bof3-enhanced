@@ -206,7 +206,7 @@ inline constexpr int kWideBaseHeight = 480;
 inline constexpr int kOutputFilterMax = static_cast<int>(OutputFilter::Fsr1);
 inline constexpr int kTextureFilterMax = static_cast<int>(TextureFilter::PixelArtAA);
 inline constexpr int kPostFilterMax = static_cast<int>(PostFilter::SmaaCrtHeavy);
-inline constexpr int kPostAaModeMax = static_cast<int>(PostAaMode::Smaa);
+inline constexpr int kPostAaModeMax = static_cast<int>(PostAaMode::Cmaa2);
 inline constexpr int kDisplayEffectMax = static_cast<int>(DisplayEffect::CoolShadows);
 inline constexpr int kTexturePolicyMax = static_cast<int>(TexturePolicy::Smart);
 inline constexpr int kMotionInterpolationModeMax = static_cast<int>(MotionInterpolationMode::Fluid);
@@ -300,6 +300,12 @@ enum class PostSlot : std::size_t
     SmaaEdge = 4U,
     SmaaWeight = 5U,
     SmaaBlend = 6U,
+    Cmaa2Edge,
+    Cmaa2Blend,
+    BloomDown0,
+    BloomDown1,
+    BloomUp,
+    Dof,
     FsrEasu = 7U,
     FsrRcas = 8U,
     DisplayPre = 9U,
@@ -313,6 +319,8 @@ enum class PostSlot : std::size_t
     DisplayCoolShadows,
     LightMask,
     LightMidpoint,
+    SceneDepth,
+    SceneDepthMidpoint,
     MaterialNormal,
     MaterialNormalMidpoint,
     BattleActor,
@@ -738,6 +746,7 @@ struct GPUDeviceResources
     platform::gfx::detail::GPUPipelineHandle msaa_seed_pipe;
     SDL_GPUSampleCount msaa_pipe_samples = SDL_GPU_SAMPLECOUNT_1;
     platform::gfx::detail::GPUPipelineHandle clear_pipe;
+    platform::gfx::detail::GPUPipelineHandle clear_depth_pipe;
     std::array<platform::gfx::detail::GPUPipelineHandle,
                platform::gfx::detail::kPresentPipelineCacheCount>
         present_pipes{};
@@ -781,6 +790,11 @@ struct GPUVramTargets
     unsigned material_normal_dst_w = 0;
     platform::gfx::detail::GPUTextureHandle battle_actor_dst;
     unsigned battle_actor_dst_w = 0;
+    platform::gfx::detail::GPUTextureHandle scene_depth_dst;
+    unsigned scene_depth_dst_w = 0;
+    platform::gfx::detail::GPUTextureHandle depth_fallback_tex;
+    SDL_GPUTextureFormat scene_depth_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    bool scene_depth_mrt_supported = false;
     platform::gfx::detail::GPUTextureHandle normal_fallback_tex;
     platform::gfx::detail::GPUTextureHandle wide_msaa_target;
     platform::gfx::detail::GPUTextureHandle wide_msaa_dst;
@@ -909,6 +923,8 @@ struct GPUPresentConfig
     std::array<bool, 2> material_normal_pages{};
     std::array<bool, 2> battle_reveal_pages{};
     std::array<bool, 2> battle_reveal_midpoint_pages{};
+    std::array<bool, 2> scene_depth_pages{};
+    std::array<bool, 2> scene_depth_midpoint_pages{};
     std::array<std::optional<std::uint64_t>, 2> light_page_tick{};
     bool pending_world_layer = false;
     FieldEnvironment pending_world_env{};
@@ -1442,6 +1458,11 @@ struct RasterSettings
 void ReplayRecordedFrames();
 void FillTargetRect(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
                     const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b);
+void FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
+                            const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                            SDL_GPUGraphicsPipeline* pipe_override);
+void ClearSceneDepthPage(PostSlot slot, unsigned width, const SDL_Rect& clear);
+SDL_GPUTexture* EnsureSceneDepthDst(unsigned width);
 void BlitTexture(SDL_GPUTexture* src, const SDL_Rect& s, SDL_GPUTexture* dst, const SDL_Rect& d,
                  bool clear, bool linear = false);
 void CopyTextureRegion(SDL_GPUCopyPass* copy, SDL_GPUTexture* src_tex, SDL_GPUTexture* dst_tex,
@@ -1503,6 +1524,7 @@ struct BatchTargetSpec
     bool needs_dst = false;
     bool layer_pass = false;
     SDL_GPUGraphicsPipeline* light_mask = nullptr;
+    SDL_GPUTexture* depth_target = nullptr;
     SDL_GPUGraphicsPipeline* material_normal = nullptr;
     SDL_GPUGraphicsPipeline* battle_actor = nullptr;
     float units_per_pixel = 1.0F;

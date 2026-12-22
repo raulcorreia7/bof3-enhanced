@@ -7,6 +7,7 @@ layout(set = 2, binding = 1) uniform sampler2D mask;
 layout(set = 2, binding = 2) uniform sampler2D radiance;
 layout(set = 2, binding = 3) uniform sampler2D gather;
 layout(set = 2, binding = 4) uniform sampler2D texMaterial;
+layout(set = 2, binding = 5) uniform sampler2D texDepth;
 layout(set = 3, binding = 0) uniform LightUbo
 {
     vec4 srcRect;
@@ -21,11 +22,45 @@ layout(set = 3, binding = 1) uniform LightCompositeModUbo
     vec4 gainRimAo;
     vec4 sunDirPad;
     vec4 hdrShadowParams; // x=hdr_headroom, y=shadow_strength, z=shadow_softness, w=emissive_hdr_gain
+    vec4 depthWetParams;  // x=wetness, y=has_depth, z=unused, w=unused
 };
 layout(location = 0) out vec4 result;
 
 #include "color_space.glsl"
 #include "light_surface.glsl"
+
+float sampleViewDepth(vec2 p)
+{
+    ivec2 sz = textureSize(texDepth, 0);
+    ivec2 c = clamp(ivec2(maskRect.xy + p), ivec2(0), max(sz - ivec2(1), ivec2(0)));
+    return texelFetch(texDepth, c, 0).r;
+}
+
+vec3 reconstructDepthNormal(vec2 p, float dC)
+{
+    float dR = sampleViewDepth(p + vec2(1.0, 0.0));
+    float dL = sampleViewDepth(p + vec2(-1.0, 0.0));
+    float dD = sampleViewDepth(p + vec2(0.0, 1.0));
+    float dU = sampleViewDepth(p + vec2(0.0, -1.0));
+    float dx = 0.0;
+    if (dR > 0.0 && dL > 0.0)
+        dx = (dR - dL) * 0.5;
+    else if (dR > 0.0)
+        dx = dR - dC;
+    else if (dL > 0.0)
+        dx = dC - dL;
+    float dy = 0.0;
+    if (dD > 0.0 && dU > 0.0)
+        dy = (dD - dU) * 0.5;
+    else if (dD > 0.0)
+        dy = dD - dC;
+    else if (dU > 0.0)
+        dy = dC - dU;
+    float maxJump = max(dC * 0.25, 1e-3);
+    dx = clamp(dx, -maxJump, maxJump);
+    dy = clamp(dy, -maxJump, maxJump);
+    return safeNormalize(vec3(-dx * 64.0, -dy * 64.0, 1.0), vec3(0.0, 0.0, 1.0));
+}
 
 vec3 lightAtSingle(vec2 p, vec2 radMax, vec2 invRadSize)
 {
@@ -292,7 +327,22 @@ void main()
             float edgeAtten = 1.0 / (1.0 + edgeMag * 0.45);
             vec2 grad = vec2(gx, gy) * (0.28 * edgeAtten);
             surfNormal = normalize(vec3(grad, 1.0));
+            if (depthWetParams.y > 0.5)
+            {
+                float dC = sampleViewDepth(p);
+                if (dC > 0.0)
+                    surfNormal = safeNormalize(mix(surfNormal, reconstructDepthNormal(p, dC), 0.65),
+                                               vec3(0.0, 0.0, 1.0));
+            }
             hasNormal = true;
+        }
+        float wetness = clamp(depthWetParams.x, 0.0, 1.0);
+        if (wetness > 0.01 && ground)
+        {
+            roughness = mix(roughness, 0.14, wetness);
+            specStrength = max(specStrength, 0.55 * wetness);
+            float fresnel = fresnelSchlick(max(surfNormal.z, 0.0), 0.04);
+            rawLight += vec3(0.18, 0.24, 0.34) * fresnel * wetness * (0.12 + 0.35 * max3(incomingLin));
         }
         if (hasNormal && (normalStrength > 0.001 || specStrength > 0.001))
         {
