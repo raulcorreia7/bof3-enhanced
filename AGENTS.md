@@ -23,7 +23,9 @@
   [docs/mod-api.md](docs/mod-api.md), and [docs/packs.md](docs/packs.md). Keep
   `src/features/mods/v1/` STL-only per `arch_rules.txt` (bridge to `frontend::` in
   `src/app/enhanced/session_loop.cpp`).
-- Follow [CONTRIBUTING.md](CONTRIBUTING.md) for engineering rules and checks.
+- Follow [CONTRIBUTING.md](CONTRIBUTING.md) for engineering rules and checks, and
+  [docs/coding-style.md](docs/coding-style.md) for naming, prefix, `#ifdef`, and decomposition
+  standards.
 - Start documentation lookup at [docs/README.md](docs/README.md) (index of all pages and owner
   subsystems) and [llms.txt](llms.txt) (curated discovery guide). Keep one fact in one home and link
   to the owning doc.
