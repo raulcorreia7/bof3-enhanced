@@ -1131,7 +1131,7 @@ void CheckPresentLayout()
 
 void CheckCuratedScenePresets()
 {
-    constexpr std::array<std::string_view, 3> kCore = {"vanilla", "crisp_hd", "hd2d_warm"};
+    constexpr std::array<std::string_view, 4> kCore = {"vanilla", "crisp_hd", "hd2d", "hd2d_plus"};
     const auto* spec = FindSetting("video.scene_preset");
     CHECK(spec != nullptr);
     if (spec == nullptr)
@@ -1145,6 +1145,23 @@ void CheckCuratedScenePresets()
         CHECK(spec->get_int(preset_s) == static_cast<int>(i));
         CHECK(preset_s.light_intensity <= 115);
         CHECK(preset_s.shadow_strength <= 100);
+    }
+    {
+        Settings hd{};
+        CHECK(ApplySettingAssignment(hd, "video.scene_preset=hd2d"));
+        CHECK(hd.radiance_cascades == 1 && hd.soft_shadows == 1);
+        CHECK(hd.color_grade == 0 && hd.ambient_occlusion && hd.environment_light &&
+              hd.scene_detail);
+        CHECK(!hd.water_effects && !hd.ambient_particles && !hd.footstep_particles);
+        Settings hd_plus{};
+        CHECK(ApplySettingAssignment(hd_plus, "video.scene_preset=hd2d_plus"));
+        CHECK(hd_plus.radiance_cascades == 2 && hd_plus.soft_shadows == 2);
+        CHECK(hd_plus.color_grade == 0 && hd_plus.ambient_occlusion && hd_plus.environment_light &&
+              hd_plus.scene_detail);
+        CHECK(!hd_plus.water_effects && !hd_plus.ambient_particles && !hd_plus.footstep_particles);
+        Settings legacy{};
+        CHECK(ApplySettingAssignment(legacy, "video.scene_preset=hd2d_warm"));
+        CHECK(spec->get_int(legacy) == 2);
     }
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
     constexpr std::array<std::string_view, 5> kExtra = {
@@ -1164,7 +1181,7 @@ void CheckCuratedScenePresets()
     CHECK(xmas.mist);
     CHECK(xmas.radiance_cascades == 2);
 #else
-    CHECK(spec->choices.size() == 4);
+    CHECK(spec->choices.size() == 5);
     for (const std::string_view disabled : {"cinematic_gi", "christmas", "night", "dusk", "rainy"})
     {
         Settings preset_s{};
@@ -1251,7 +1268,7 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
 
 void CheckScenePresetAtmosphereDefaults()
 {
-    for (const std::string_view preset : {"crisp_hd", "hd2d_warm"})
+    for (const std::string_view preset : {"crisp_hd", "hd2d", "hd2d_plus"})
     {
         Settings s{};
         CHECK(ApplySettingAssignment(s, std::format("video.scene_preset={}", preset)));

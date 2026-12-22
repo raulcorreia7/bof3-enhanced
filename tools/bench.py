@@ -172,9 +172,14 @@ MATRIX_SCENARIOS: tuple[Scenario, ...] = (
         ("video.scene_preset", "crisp_hd"),
     ),
     _field_effect(
-        "fx-scene-hd2d-warm",
-        "field route with the HD-2D Warm lighting preset",
-        ("video.scene_preset", "hd2d_warm"),
+        "fx-scene-hd2d",
+        "field route with the 2D HD lighting preset",
+        ("video.scene_preset", "hd2d"),
+    ),
+    _field_effect(
+        "fx-scene-hd2d-plus",
+        "field route with the 2D HD+ lighting preset",
+        ("video.scene_preset", "hd2d_plus"),
     ),
     _field_effect(
         "fx-upscale-mmpx",

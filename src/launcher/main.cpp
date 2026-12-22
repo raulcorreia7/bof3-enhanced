@@ -75,7 +75,7 @@ int RunUpdateDownload(const Invocation& invocation, std::string_view command,
         engine::DownloadUpdateWithFetcher(check, out, true, fetch);
     if (!download.ok)
     {
-        if (!check.update_available)
+        if (engine::CompareVersions(check.latest_version, check.current_version) < 0)
         {
             std::printf("%.*s: %s\n", static_cast<int>(command.size()), command.data(),
                         download.message.c_str());
