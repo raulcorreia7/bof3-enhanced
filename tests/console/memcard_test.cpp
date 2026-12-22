@@ -604,6 +604,78 @@ void TestGoldenMemCardVectors()
     CHECK(ReadMemCardSlotFilename(card, 1) == "BASLUS-00422TEST");
 }
 
+void TestMemCardExtensionsAndValidation()
+{
+    CHECK(IsMemCardExtension(".mcr"));
+    CHECK(IsMemCardExtension(".MCR"));
+    CHECK(IsMemCardExtension(".mcd"));
+    CHECK(IsMemCardExtension(".SRM"));
+    CHECK(!IsMemCardExtension(".sav"));
+    CHECK(!IsMemCardExtension(".txt"));
+    CHECK(IsMemCardPath("/tmp/slot1.srm"));
+    CHECK(IsMemCardPath("/tmp/duckstation.MCD"));
+    CHECK(!IsMemCardPath("/tmp/notes.md"));
+
+    std::vector<std::uint8_t> card;
+    FormatBlankMemCard(card);
+    CHECK(ValidateMemCardImage(card));
+    CHECK(ListMemCardSlots(card).empty());
+
+    std::vector<std::uint8_t> short_card(64U, 0U);
+    CHECK(!ValidateMemCardImage(short_card));
+
+    std::vector<std::uint8_t> bad_hdr = card;
+    bad_hdr[0] = 'X';
+    CHECK(!ValidateMemCardImage(bad_hdr));
+
+    std::vector<std::uint8_t> bad_cksum = card;
+    bad_cksum[kMemCardFrameSize + 10U] ^= 0xFFU;
+    CHECK(!ValidateMemCardImage(bad_cksum));
+}
+
+void TestMemCardPayloadHelpers()
+{
+    std::vector<std::uint8_t> card;
+    FormatBlankMemCard(card);
+
+    std::vector<std::uint8_t> one_block(kMemCardBlockSize, 0x33U);
+    CHECK(WriteMemCardSlotPayload(card, 1, "BASLUS-00422BOF301", one_block));
+    std::vector<std::uint8_t> multi_block(kMemCardBlockSize + 250U, 0x7AU);
+    multi_block[0] = 'S';
+    multi_block[multi_block.size() - 1U] = 'Z';
+    CHECK(WriteMemCardSlotPayload(card, 2, "BASLUS-00422MULTI", multi_block));
+    CHECK(ValidateMemCardImage(card));
+
+    const auto slots = ListMemCardSlots(card);
+    CHECK(slots.size() == 2U);
+    CHECK(slots[0].first_slot == 1 && slots[0].block_count == 1U);
+    CHECK(slots[1].first_slot == 2 && slots[1].block_count == 2U);
+
+    // Continuation block 3 cannot be overwritten as an independent slot.
+    CHECK(!WriteMemCardSlotPayload(card, 3, "COLLIDE", one_block));
+    const auto read_multi = ReadMemCardSlotPayload(card, 2);
+    CHECK(read_multi.has_value());
+    if (read_multi)
+    {
+        CHECK(read_multi->size() == 2U * kMemCardBlockSize);
+        CHECK(std::equal(multi_block.begin(), multi_block.end(), read_multi->begin()));
+        CHECK((*read_multi)[multi_block.size()] == 0U);
+    }
+
+    // Overwriting slot 1 must leave slot 2 untouched; out-of-space must leave card unchanged.
+    const std::vector<std::uint8_t> updated_one(128U, 0x99U);
+    CHECK(WriteMemCardSlotPayload(card, 1, "BASLUS-00422BOF301", updated_one));
+    const auto snapshot_before_fail = card;
+    const std::vector<std::uint8_t> too_big(kMemCardSlotCount * kMemCardBlockSize, 0x11U);
+    CHECK(!WriteMemCardSlotPayload(card, 4, "TOOBIG", too_big));
+    CHECK(card == snapshot_before_fail);
+
+    CHECK(EraseMemCardSlot(card, 2));
+    CHECK(ValidateMemCardImage(card));
+    CHECK(!ReadMemCardSlotPayload(card, 2).has_value());
+    CHECK(ListMemCardSlots(card).size() == 1U);
+}
+
 } // namespace
 } // namespace psx::test
 
@@ -627,6 +699,8 @@ int RunMemcardTest()
     TestTruncatedWriteFailsAndShortReadSucceeds();
     TestCardNameNormalization();
     TestGoldenMemCardVectors();
+    TestMemCardExtensionsAndValidation();
+    TestMemCardPayloadHelpers();
     ConfigureMemCards({});
     return g_failures == 0 ? 0 : 1;
 }
