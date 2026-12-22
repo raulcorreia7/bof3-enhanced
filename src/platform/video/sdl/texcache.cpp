@@ -835,6 +835,29 @@ bool CanBuildUpscaledMiss(GPUContext& gpu) noexcept
     return true;
 }
 
+ReplacementResult BuildUpscaledTexture(SDL_GPUCommandBuffer* cmd, GPUContext& gpu,
+                                       const ITextureUpscaler& upscaler,
+                                       const SampledPageSpec& spec, const GPUVertex& v,
+                                       const SDL_Rect& texel_rect, const TexScaleKey& key,
+                                       const TexWindowParams& twin_params, std::size_t dst_pixels)
+{
+    auto rep = ReplacementTexture(cmd, gpu, texel_rect, dst_pixels, spec, v.clut, key.item_key,
+                                  key.tex_hash);
+    if (!rep.albedo)
+    {
+        rep.authored_brightmap = false;
+        rep.albedo = BuildGPUComputeUpscaledTexture(
+            cmd, upscaler.ComputeKind(), twin_params, texel_rect.w, texel_rect.h,
+            gpu.present.texture_scale, gpu.tex_cache.tex_scale_src_scratch);
+    }
+    if (!rep.albedo)
+    {
+        rep.albedo =
+            BuildCPUUpscaledTexture(cmd, gpu, upscaler, twin_params, texel_rect, dst_pixels);
+    }
+    return rep;
+}
+
 const TexScaleEntry* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const SampledPageSpec& spec,
                                         const GPUVertex& v, const SDL_Rect& texel_rect,
                                         const TexScaleKey& key, std::uint64_t pinned_clock)
@@ -862,37 +885,22 @@ const TexScaleEntry* BuildUpscaledEntry(SDL_GPUCommandBuffer* cmd, const Sampled
 
     const auto base_bytes = static_cast<std::uint64_t>(dst_pixels) * sizeof(std::uint32_t);
     EvictForBudget(base_bytes, pinned_clock);
-    auto rep = ReplacementTexture(cmd, gpu, texel_rect, dst_pixels, spec, v.clut, key.item_key,
-                                  key.tex_hash);
-    bool authored = rep.authored_brightmap;
-    GPUTextureHandle tex = std::move(rep.albedo);
-    GPUTextureHandle normal_tex = std::move(rep.normal);
-    GPUTextureHandle orm_tex = std::move(rep.orm);
-    if (!tex)
-    {
-        authored = false;
-        tex = BuildGPUComputeUpscaledTexture(cmd, upscaler->ComputeKind(), twin_params,
-                                             texel_rect.w, texel_rect.h, gpu.present.texture_scale,
-                                             gpu.tex_cache.tex_scale_src_scratch);
-    }
-    if (!tex)
-    {
-        tex = BuildCPUUpscaledTexture(cmd, gpu, *upscaler, twin_params, texel_rect, dst_pixels);
-    }
+    auto rep = BuildUpscaledTexture(cmd, gpu, *upscaler, spec, v, texel_rect, key, twin_params,
+                                    dst_pixels);
     const std::uint64_t t1 = SDL_GetPerformanceCounter();
     if (gpu.present.perf_freq > 0U)
     {
         gpu.tex_cache.tex_scale_upload_us += static_cast<double>(t1 - t0) * kMicrosPerSecond /
                                              static_cast<double>(gpu.present.perf_freq);
     }
-    if (!tex)
+    if (!rep.albedo)
     {
         return nullptr;
     }
     const std::uint64_t entry_bytes =
-        base_bytes * (1ULL + (normal_tex ? 1ULL : 0ULL) + (orm_tex ? 1ULL : 0ULL));
-    return InsertCacheEntry(gpu, key, std::move(tex), std::move(normal_tex), std::move(orm_tex),
-                            entry_bytes, authored);
+        base_bytes * (1ULL + (rep.normal ? 1ULL : 0ULL) + (rep.orm ? 1ULL : 0ULL));
+    return InsertCacheEntry(gpu, key, std::move(rep.albedo), std::move(rep.normal),
+                            std::move(rep.orm), entry_bytes, rep.authored_brightmap);
 }
 
 std::uint8_t TextureAlgorithm(int /*setting*/, bool /*isolated*/)
