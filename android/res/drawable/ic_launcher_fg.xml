@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle azure dragon-eye diamond behind emblem -->
+    <path
+        android:pathData="M54,28 L76,54 L54,80 L32,54 Z"
+        android:fillColor="#2A5A9CE2"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FF5A9CE2" />
+    <!-- Top and bottom gilded wing bars -->
+    <path
+        android:pathData="M30,36 L78,36 L74,40 L34,40 Z"
+        android:fillColor="#FFE2B45A" />
+    <path
+        android:pathData="M34,68 L74,68 L78,72 L30,72 Z"
+        android:fillColor="#FFE2B45A" />
+    <!-- Stylized Roman numeral III crest -->
+    <path
+        android:pathData="M38,42 L44,42 L44,66 L38,66 Z"
+        android:fillColor="#FFF3EFE6" />
+    <path
+        android:pathData="M51,40 L57,40 L57,68 L51,68 Z"
+        android:fillColor="#FFE2B45A" />
+    <path
+        android:pathData="M64,42 L70,42 L70,66 L64,66 Z"
+        android:fillColor="#FFF3EFE6" />
+    <!-- Crest jewel -->
+    <path
+        android:pathData="M54,22 L59,28 L54,34 L49,28 Z"
+        android:fillColor="#FF5A9CE2"
+        android:strokeWidth="1.2"
+        android:strokeColor="#FFE2B45A" />
+</vector>
