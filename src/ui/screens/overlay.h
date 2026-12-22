@@ -81,6 +81,8 @@ struct ModStoreItem
     std::string category;
     std::string badge;
     std::string incompatible_reason;
+    std::string thumbnail_sprite;
+    std::string banner_sprite;
     std::uint64_t bytes = 0U;
     bool restart_required = false;
     bool installed = false;

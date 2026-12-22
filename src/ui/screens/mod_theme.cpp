@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -40,6 +42,39 @@ constexpr std::array kFields{
     PaletteField{"danger", &theme::UITheme::danger},
 };
 
+constexpr std::array kOptionalColorFields{
+    PaletteField{"surface_elevated", &theme::UITheme::surface_elevated},
+    PaletteField{"shadow", &theme::UITheme::shadow},
+    PaletteField{"surface_top", &theme::UITheme::surface_top},
+    PaletteField{"surface_bottom", &theme::UITheme::surface_bottom},
+    PaletteField{"info", &theme::UITheme::info},
+    PaletteField{"success", &theme::UITheme::success},
+    PaletteField{"warning", &theme::UITheme::warning},
+    PaletteField{"error", &theme::UITheme::error},
+    PaletteField{"code_bg", &theme::UITheme::code_bg},
+    PaletteField{"code_text", &theme::UITheme::code_text},
+    PaletteField{"quote_rail", &theme::UITheme::quote_rail},
+    PaletteField{"table_stripe", &theme::UITheme::table_stripe},
+};
+
+struct FloatField
+{
+    std::string_view key;
+    float theme::UITheme::* value;
+    float min_val;
+    float max_val;
+};
+
+constexpr std::array kFloatFields{
+    FloatField{"radius_sm", &theme::UITheme::radius_sm, 0.0F, 64.0F},
+    FloatField{"radius_md", &theme::UITheme::radius_md, 0.0F, 64.0F},
+    FloatField{"radius_lg", &theme::UITheme::radius_lg, 0.0F, 64.0F},
+    FloatField{"space_xs", &theme::UITheme::space_xs, 0.0F, 128.0F},
+    FloatField{"space_sm", &theme::UITheme::space_sm, 0.0F, 128.0F},
+    FloatField{"space_md", &theme::UITheme::space_md, 0.0F, 128.0F},
+    FloatField{"space_lg", &theme::UITheme::space_lg, 0.0F, 128.0F},
+};
+
 ui::Color4 FromRgb(std::uint32_t rgb, float alpha)
 {
     constexpr auto kByte = 0xFFU;
@@ -51,14 +86,212 @@ ui::Color4 FromRgb(std::uint32_t rgb, float alpha)
             static_cast<float>(rgb & kByte) / kScale, alpha};
 }
 
-bool ParsePalette(std::string_view text, theme::UITheme& out)
+bool ParseRgbField(const toml::table& table, std::string_view key, ui::Color4& out)
 {
-    const auto parsed = toml::parse(text);
-    if (!parsed || parsed.table().size() != 1U)
+    constexpr int kMaxRgb24 = 0xFFFFFF;
+    const auto* value = table[key].as_integer();
+    if (value == nullptr || value->get() < 0 || value->get() > kMaxRgb24)
     {
         return false;
     }
-    const auto* palette = parsed["ui"].as_table();
+    out = FromRgb(static_cast<std::uint32_t>(value->get()), out.a);
+    return true;
+}
+
+bool ParseEmblem(const toml::table& palette, theme::UITheme& out)
+{
+    if (!palette.contains("emblem"))
+    {
+        return true;
+    }
+    const auto pattern = palette["emblem"].value_or(std::string_view{});
+    if (pattern.size() != out.emblem.size() ||
+        pattern.find_first_not_of("0123") != std::string_view::npos)
+    {
+        return false;
+    }
+    std::ranges::copy(pattern, out.emblem.begin());
+    return true;
+}
+
+bool ParseOptionalFloat(const toml::table& table, const FloatField& field, theme::UITheme& out)
+{
+    if (!table.contains(field.key))
+    {
+        return true;
+    }
+    const auto val = table[field.key].value<double>();
+    if (!val || !std::isfinite(*val))
+    {
+        return false;
+    }
+    const auto f = static_cast<float>(*val);
+    if (f < field.min_val || f > field.max_val)
+    {
+        return false;
+    }
+    out.*field.value = f;
+    return true;
+}
+
+bool ParseOptionalColorGroup(const toml::table& root, std::string_view table_name,
+                             theme::UITheme& out)
+{
+    if (!root.contains(table_name))
+    {
+        return true;
+    }
+    const auto* tbl = root[table_name].as_table();
+    if (tbl == nullptr)
+    {
+        return false;
+    }
+    for (const auto& [k, node] : *tbl)
+    {
+        const auto* const match =
+            std::ranges::find(kOptionalColorFields, k.str(), &PaletteField::key);
+        if (match == kOptionalColorFields.end())
+        {
+            return false;
+        }
+        (void)node;
+        if (!ParseRgbField(*tbl, match->key, out.*match->color))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ParseOptionalTokens(const toml::table& root, theme::UITheme& out)
+{
+    if (!root.contains("tokens"))
+    {
+        return true;
+    }
+    const auto* tbl = root["tokens"].as_table();
+    if (tbl == nullptr)
+    {
+        return false;
+    }
+    for (const auto& [k, node] : *tbl)
+    {
+        (void)node;
+        const auto* const f_it = std::ranges::find(kFloatFields, k.str(), &FloatField::key);
+        if (f_it != kFloatFields.end())
+        {
+            if (!ParseOptionalFloat(*tbl, *f_it, out))
+            {
+                return false;
+            }
+            continue;
+        }
+        const auto* const c_it =
+            std::ranges::find(kOptionalColorFields, k.str(), &PaletteField::key);
+        if (c_it == kOptionalColorFields.end() || !ParseRgbField(*tbl, c_it->key, out.*c_it->color))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ParseTextureEntry(const toml::table& tbl, std::string_view key, std::string& out_name,
+                       float* out_border)
+{
+    if (!tbl.contains(key))
+    {
+        return true;
+    }
+    if (const auto s = tbl[key].value<std::string>())
+    {
+        if (s->empty())
+        {
+            return false;
+        }
+        out_name = *s;
+        return true;
+    }
+    const auto* entry = tbl[key].as_table();
+    if (entry == nullptr)
+    {
+        return false;
+    }
+    const auto sprite = (*entry)["sprite"].value<std::string>();
+    if (!sprite || sprite->empty())
+    {
+        return false;
+    }
+    out_name = *sprite;
+    constexpr double kMaxNineSliceBorderPx = 256.0;
+    if (out_border != nullptr && entry->contains("border"))
+    {
+        const auto border = (*entry)["border"].value<double>();
+        if (!border || !std::isfinite(*border) || *border < 0.0 || *border > kMaxNineSliceBorderPx)
+        {
+            return false;
+        }
+        *out_border = static_cast<float>(*border);
+    }
+    return true;
+}
+
+struct TextureFieldSpec
+{
+    std::string_view key;
+    std::string theme::ThemeSpriteOverrides::* sprite;
+    float theme::ThemeSpriteOverrides::* border;
+};
+
+constexpr std::array kTextureFields{
+    TextureFieldSpec{"panel", &theme::ThemeSpriteOverrides::panel,
+                     &theme::ThemeSpriteOverrides::panel_border},
+    TextureFieldSpec{"card", &theme::ThemeSpriteOverrides::card,
+                     &theme::ThemeSpriteOverrides::card_border},
+    TextureFieldSpec{"button", &theme::ThemeSpriteOverrides::button,
+                     &theme::ThemeSpriteOverrides::button_border},
+    TextureFieldSpec{"badge", &theme::ThemeSpriteOverrides::badge,
+                     &theme::ThemeSpriteOverrides::badge_border},
+    TextureFieldSpec{"banner", &theme::ThemeSpriteOverrides::banner, nullptr},
+};
+
+bool ParseOptionalTextures(const toml::table& root, theme::UITheme& out)
+{
+    if (!root.contains("textures"))
+    {
+        return true;
+    }
+    const auto* tbl = root["textures"].as_table();
+    if (tbl == nullptr)
+    {
+        return false;
+    }
+    auto overrides = std::make_shared<theme::ThemeSpriteOverrides>();
+    for (const auto& [k, node] : *tbl)
+    {
+        (void)node;
+        const auto* const spec = std::ranges::find(kTextureFields, k.str(), &TextureFieldSpec::key);
+        if (spec == kTextureFields.end())
+        {
+            return false;
+        }
+        float* border = spec->border != nullptr ? &(overrides.get()->*(spec->border)) : nullptr;
+        if (!ParseTextureEntry(*tbl, spec->key, overrides.get()->*(spec->sprite), border))
+        {
+            return false;
+        }
+    }
+    out.sprite_overrides = std::move(overrides);
+    return true;
+}
+
+bool ParseLegacyPalette(const toml::table& root, theme::UITheme& out)
+{
+    if (root.size() != 1U)
+    {
+        return false;
+    }
+    const auto* palette = root["ui"].as_table();
     if (palette == nullptr ||
         palette->size() !=
             kFields.size() + 1U + static_cast<unsigned>(palette->contains("emblem")) ||
@@ -66,29 +299,72 @@ bool ParsePalette(std::string_view text, theme::UITheme& out)
     {
         return false;
     }
-    if (palette->contains("emblem"))
+    if (!ParseEmblem(*palette, out))
     {
-        const auto pattern = (*palette)["emblem"].value_or(std::string_view{});
-        if (pattern.size() != out.emblem.size() ||
-            pattern.find_first_not_of("0123") != std::string_view::npos)
-        {
-            return false;
-        }
-        std::ranges::copy(pattern, out.emblem.begin());
+        return false;
     }
-    constexpr int kMaxRgb24 = 0xFFFFFF;
     for (const auto& field : kFields)
     {
-        const auto* value = (*palette)[field.key].as_integer();
-        if (value == nullptr || value->get() < 0 || value->get() > kMaxRgb24)
+        if (!ParseRgbField(*palette, field.key, out.*field.color))
         {
             return false;
         }
-        auto& color = out.*field.color;
-        color = FromRgb(static_cast<std::uint32_t>(value->get()), color.a);
     }
     out.accent_tint = {out.accent.r, out.accent.g, out.accent.b, out.accent_tint.a};
     return true;
+}
+
+bool HasAllowedSchema1Keys(const toml::table& root) noexcept
+{
+    constexpr std::array<std::string_view, 5> kAllowed = {
+        "schema", "ui", "tokens", "tones", "textures",
+    };
+    return std::ranges::all_of(
+        root, [&](const auto& kv)
+        { return std::ranges::find(kAllowed, kv.first.str()) != kAllowed.end(); });
+}
+
+bool ParseSchema1Theme(const toml::table& root, theme::UITheme& out)
+{
+    const auto schema = root["schema"].value<std::int64_t>();
+    if (!schema || *schema != 1 || !HasAllowedSchema1Keys(root))
+    {
+        return false;
+    }
+    const auto* palette = root["ui"].as_table();
+    if (palette == nullptr || (*palette)["style"].value<std::string_view>() != "modern" ||
+        !ParseEmblem(*palette, out))
+    {
+        return false;
+    }
+    for (const auto& field : kFields)
+    {
+        if (!ParseRgbField(*palette, field.key, out.*field.color))
+        {
+            return false;
+        }
+    }
+    out.accent_tint = {out.accent.r, out.accent.g, out.accent.b, out.accent_tint.a};
+    out.surface_top = out.card;
+    out.surface_bottom = out.rail;
+    out.quote_rail = {out.accent.r, out.accent.g, out.accent.b, out.quote_rail.a};
+    return ParseOptionalTokens(root, out) && ParseOptionalColorGroup(root, "tones", out) &&
+           ParseOptionalTextures(root, out);
+}
+
+bool ParsePalette(std::string_view text, theme::UITheme& out)
+{
+    const auto parsed = toml::parse(text);
+    if (!parsed)
+    {
+        return false;
+    }
+    const toml::table& root = parsed.table();
+    if (root.contains("schema"))
+    {
+        return ParseSchema1Theme(root, out);
+    }
+    return ParseLegacyPalette(root, out);
 }
 }
 

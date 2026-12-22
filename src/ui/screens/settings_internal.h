@@ -6,6 +6,8 @@
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
+#include "ui/toolkit/ui_node.h"
+#include "ui/toolkit/ui_state.h"
 
 #include <functional>
 #include <initializer_list>
@@ -54,6 +56,12 @@ void BuildSearchPage(ui::PageBuilder& builder, ui::MenuContext& context);
 [[nodiscard]] bool HasPartyEditor(const OverlayState& ov) noexcept;
 [[nodiscard]] bool CanManageMods(const OverlayState& ov) noexcept;
 void PollModStore(OverlayState& ov);
+[[nodiscard]] ::ui::ViewState ResolveModStoreState(const OverlayState& ov) noexcept;
+[[nodiscard]] ::ui::UINode BuildModDetailCardNode(const ModStoreItem& item, ::ui::ViewState state);
+void DrawModDetailCard(const ui::Canvas& c, const ui::Rect& bounds, const ModStoreItem& item,
+                       ::ui::ViewState state, const theme::UITheme& ui_theme,
+                       const ::ui::UITextureBank* textures = nullptr,
+                       ::ui::MarkdownLayoutCache* md_cache = nullptr);
 
 [[nodiscard]] bool EditingSearch(const OverlayState& ov) noexcept;
 [[nodiscard]] bool UpdateSearchText(OverlayState& ov, bool clicked_cancel);
