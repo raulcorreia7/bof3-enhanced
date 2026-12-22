@@ -141,6 +141,37 @@ inline constexpr int kFairySpeedMin = 0;
 inline constexpr int kFairySpeedMax = 1000;
 inline constexpr int kFairySpeedUiMax = 100;
 
+inline constexpr int kRatePercentMin = 0;
+inline constexpr int kRatePercentDefault = 100;
+inline constexpr int kRatePercentStep = 25;
+inline constexpr int kLearnRatePercentMax = 10000;
+inline constexpr int kLearnRatePercentUiMax = 1000;
+inline constexpr int kStealRatePercentMax = 10000;
+inline constexpr int kStealRatePercentUiMax = 1000;
+inline constexpr int kEscapeRatePercentMax = 1000;
+inline constexpr int kEscapeRatePercentUiMax = 1000;
+
+inline constexpr int kMaxLevelRetail = 99;
+inline constexpr int kMaxLevelUnlocked = 255;
+inline constexpr int kMaxRngMode = 3;
+inline constexpr int kMaxScaleCurve = 2;
+
+enum class ScaleCurve : std::uint8_t
+{
+    Classic = 0,
+    Revamped = 1,
+    Surge = 2,
+};
+
+struct StageCurveSpec
+{
+    double knee_early = 0.0;
+    double knee_late = 0.0;
+    double mid_boost = 0.0;
+    double mid_exp = 1.0;
+    double late_exp = 1.0;
+};
+
 [[nodiscard]] constexpr int AreaPresetOffset(int mode, bool& matched) noexcept
 {
     for (const ModeValue& entry : kAreaScalingPresets)
@@ -388,6 +419,190 @@ ScalePercentRoundPositive(std::int64_t value, std::int64_t percent, std::int64_t
     return ApplyPartyEdge(sym_pct, is_party, setting_pct);
 }
 
+// C1-continuous 3-stage progression curve:
+//   [0, knee_early]: 1:1 early ramp
+//   (knee_early, knee_late]: accelerating quadratic/power-law mid-to-late surge
+//   (knee_late, inf): sub-quadratic soft-landing keeping unlocked endgame inside engine caps
+[[nodiscard]] inline double EvalStageCurve(double x, const StageCurveSpec& spec) noexcept
+{
+    if (x <= 0.0 || !std::isfinite(x))
+    {
+        return 0.0;
+    }
+    const double k1 = spec.knee_early;
+    const double k2 = spec.knee_late;
+    if (k1 <= 0.0 || k2 <= k1 || x <= k1)
+    {
+        return x;
+    }
+    const double span = k2 - k1;
+    if (x <= k2)
+    {
+        const double u = (x - k1) / span;
+        return k1 + (span * (u + (spec.mid_boost * std::pow(u, spec.mid_exp))));
+    }
+    const double f2 = k1 + (span * (1.0 + spec.mid_boost));
+    const double s2 = 1.0 + (spec.mid_boost * spec.mid_exp);
+    const double v = (x - k2) / k2;
+    const double late_exp = spec.late_exp > 0.0 ? spec.late_exp : 1.0;
+    return f2 + ((s2 * k2 / late_exp) * (std::pow(1.0 + v, late_exp) - 1.0));
+}
+
+[[nodiscard]] constexpr StageCurveSpec StatCurveSpec(double soft_cap, ScaleCurve curve) noexcept
+{
+    const double base = soft_cap > 0.0 ? soft_cap : 200.0;
+    if (curve == ScaleCurve::Surge)
+    {
+        return StageCurveSpec{
+            .knee_early = base * 0.25,
+            .knee_late = base * 1.15,
+            .mid_boost = 1.00,
+            .mid_exp = 2.25,
+            .late_exp = 0.78,
+        };
+    }
+    return StageCurveSpec{
+        .knee_early = base * 0.30,
+        .knee_late = base * 1.10,
+        .mid_boost = 0.65,
+        .mid_exp = 2.00,
+        .late_exp = 0.70,
+    };
+}
+
+[[nodiscard]] constexpr StageCurveSpec LevelCurveSpec(ScaleCurve curve) noexcept
+{
+    if (curve == ScaleCurve::Surge)
+    {
+        return StageCurveSpec{
+            .knee_early = 18.0,
+            .knee_late = 60.0,
+            .mid_boost = 0.85,
+            .mid_exp = 2.10,
+            .late_exp = 0.78,
+        };
+    }
+    return StageCurveSpec{
+        .knee_early = 20.0,
+        .knee_late = 65.0,
+        .mid_boost = 0.55,
+        .mid_exp = 1.85,
+        .late_exp = 0.72,
+    };
+}
+
+[[nodiscard]] inline std::int64_t EvalEffectiveStat(std::int64_t raw, std::int64_t soft_cap,
+                                                    ScaleCurve curve) noexcept
+{
+    if (raw <= 0)
+    {
+        return 0;
+    }
+    if (curve == ScaleCurve::Classic)
+    {
+        return SoftCap(raw, soft_cap);
+    }
+    const double curved = EvalStageCurve(static_cast<double>(raw),
+                                         StatCurveSpec(static_cast<double>(soft_cap), curve));
+    if (!std::isfinite(curved) || curved <= 0.0)
+    {
+        return 0;
+    }
+    const double cap = static_cast<double>(std::numeric_limits<std::int64_t>::max() / 4);
+    if (curved >= cap)
+    {
+        return std::numeric_limits<std::int64_t>::max() / 4;
+    }
+    return std::llround(curved);
+}
+
+[[nodiscard]] constexpr std::int64_t ApplyPlayerEdge(std::int64_t sym_pct, bool is_party,
+                                                     std::int32_t setting_pct,
+                                                     std::int32_t extra_edge_pct = 0) noexcept
+{
+    if (!is_party || sym_pct <= 0)
+    {
+        return sym_pct;
+    }
+    const std::int32_t edge =
+        PartyEdgePercent(setting_pct) + std::max<std::int32_t>(0, extra_edge_pct);
+    if (edge <= 0)
+    {
+        return sym_pct;
+    }
+    return ApplyPartyFactor(sym_pct, kPercent + edge);
+}
+
+[[nodiscard]] inline std::int32_t EvalComebackBonusPct(std::int64_t hp, std::int64_t max_hp,
+                                                       bool is_party, ScaleCurve curve) noexcept
+{
+    if (curve == ScaleCurve::Classic || !is_party || max_hp <= 0 || hp <= 0 || hp * 4 > max_hp)
+    {
+        return 0;
+    }
+    const double deficit = 1.0 - ((4.0 * static_cast<double>(hp)) / static_cast<double>(max_hp));
+    const double peak = curve == ScaleCurve::Surge ? 20.0 : 12.0;
+    return static_cast<std::int32_t>(std::llround(peak * deficit * deficit));
+}
+
+// Fire Emblem style 2RN "True Hit" S-curve: suppresses outlier misses at high % and noise at low %.
+[[nodiscard]] constexpr std::int64_t EvalTrueHit2RN(std::int64_t pct) noexcept
+{
+    const std::int64_t p = std::clamp<std::int64_t>(pct, 0, kPercent);
+    if (p <= 50)
+    {
+        return ((p * p) + 25) / 50;
+    }
+    const std::int64_t inv = kPercent - p;
+    return kPercent - (((inv * inv) + 25) / 50);
+}
+
+[[nodiscard]] constexpr double EvalRationalMitigation(double stat, double k_scale) noexcept
+{
+    if (stat <= 0.0 || k_scale <= 0.0)
+    {
+        return 0.0;
+    }
+    return stat / (stat + k_scale);
+}
+
+[[nodiscard]] inline std::int64_t
+ScaleCombatPercentWithCurve(std::int64_t raw_stat, std::int64_t soft_cap, std::int64_t divisor,
+                            std::int32_t setting_pct, bool is_party, ScaleCurve curve,
+                            std::int32_t extra_edge_pct = 0, std::int32_t comeback_pct = 0,
+                            std::int64_t min_sym_pct = 1) noexcept
+{
+    if (setting_pct == 0 || divisor <= 0)
+    {
+        return kPercent;
+    }
+    const std::int64_t eff_stat = EvalEffectiveStat(raw_stat, soft_cap, curve);
+    if (curve == ScaleCurve::Classic && extra_edge_pct == 0 && comeback_pct == 0)
+    {
+        return CombatScalePercent(eff_stat, divisor, setting_pct, is_party, min_sym_pct);
+    }
+    const std::int64_t wide = static_cast<std::int64_t>(setting_pct);
+    const std::int64_t mag = wide < 0 ? -wide : wide;
+    const std::int64_t half_div = divisor / 2;
+    std::int64_t delta = 0;
+    if (eff_stat > 0)
+    {
+        if (eff_stat > (std::numeric_limits<std::int64_t>::max() - half_div) / mag)
+        {
+            delta = std::numeric_limits<std::int64_t>::max() / 4;
+        }
+        else
+        {
+            delta = (eff_stat * mag + half_div) / divisor;
+        }
+    }
+    const std::int64_t sym_pct = setting_pct > 0
+                                     ? (kPercent + delta)
+                                     : std::max<std::int64_t>(kPercent - delta, min_sym_pct);
+    return ApplyPlayerEdge(sym_pct, is_party, setting_pct,
+                           extra_edge_pct + std::max<std::int32_t>(0, comeback_pct));
+}
+
 [[nodiscard]] inline std::int64_t ScalePowerLaw(std::int64_t value, std::int64_t target_level,
                                                 std::int64_t base_level, double exponent,
                                                 std::int64_t floor_val,
@@ -413,6 +628,197 @@ ScalePercentRoundPositive(std::int64_t value, std::int64_t percent, std::int64_t
     }
     return std::clamp<std::int64_t>(static_cast<std::int64_t>(std::llround(raw)), floor_val,
                                     ceiling);
+}
+
+[[nodiscard]] inline std::int64_t ScaleRelativeLevel(std::int64_t value, std::int64_t target_level,
+                                                     std::int64_t base_level, double exponent,
+                                                     ScaleCurve curve, std::int64_t floor_val,
+                                                     std::int64_t ceiling) noexcept
+{
+    if (value <= 0 || target_level <= 0 || base_level <= 0)
+    {
+        return value;
+    }
+    if (curve == ScaleCurve::Classic)
+    {
+        return ScalePowerLaw(value, target_level, base_level, exponent, floor_val, ceiling);
+    }
+    const StageCurveSpec spec = LevelCurveSpec(curve);
+    const double eff_target = EvalStageCurve(static_cast<double>(target_level), spec);
+    const double eff_base = EvalStageCurve(static_cast<double>(base_level), spec);
+    if (eff_base <= 0.0)
+    {
+        return value;
+    }
+    const double raw = static_cast<double>(value) * std::pow(eff_target / eff_base, exponent);
+    if (!std::isfinite(raw))
+    {
+        return raw > 0.0 ? ceiling : floor_val;
+    }
+    if (raw >= static_cast<double>(ceiling))
+    {
+        return ceiling;
+    }
+    if (raw <= static_cast<double>(floor_val))
+    {
+        return floor_val;
+    }
+    return std::clamp<std::int64_t>(static_cast<std::int64_t>(std::llround(raw)), floor_val,
+                                    ceiling);
+}
+
+[[nodiscard]] inline std::uint32_t EvalPostTableExp(int row_index, int vanilla_rows,
+                                                    std::uint64_t base, std::uint64_t step,
+                                                    std::uint64_t ceiling,
+                                                    ScaleCurve curve) noexcept
+{
+    const auto k = static_cast<std::uint64_t>(std::max(0, row_index - (vanilla_rows - 1)));
+    if (curve == ScaleCurve::Classic)
+    {
+        if (step > 0U && k > (ceiling > base ? (ceiling - base) / step : 0U))
+        {
+            return static_cast<std::uint32_t>(std::min<std::uint64_t>(ceiling, UINT32_MAX));
+        }
+        return static_cast<std::uint32_t>(std::min<std::uint64_t>(
+            base + (step * k), std::min<std::uint64_t>(ceiling, UINT32_MAX)));
+    }
+    const double exp = curve == ScaleCurve::Surge ? 1.08 : 1.15;
+    const double extra = static_cast<double>(step) * std::pow(static_cast<double>(k), exp);
+    const double total = static_cast<double>(base) + extra;
+    const double limit = static_cast<double>(std::min<std::uint64_t>(ceiling, UINT32_MAX));
+    if (!std::isfinite(total) || total >= limit)
+    {
+        return static_cast<std::uint32_t>(std::min<std::uint64_t>(ceiling, UINT32_MAX));
+    }
+    return static_cast<std::uint32_t>(std::max(0.0, std::round(total)));
+}
+
+// Composable probability and bad-luck protection (PRD / BLP) primitives.
+[[nodiscard]] constexpr std::int32_t EvalPityThreshold(std::int32_t base_chance,
+                                                       std::int32_t ceiling, std::int32_t misses,
+                                                       std::int32_t step,
+                                                       std::int32_t max_misses) noexcept
+{
+    if (ceiling <= 0)
+    {
+        return 0;
+    }
+    const std::int32_t base = std::clamp(base_chance, 0, ceiling);
+    if (max_misses <= 0 || misses <= 0)
+    {
+        return base;
+    }
+    if (misses >= max_misses)
+    {
+        return ceiling;
+    }
+    if (step <= 0)
+    {
+        return base;
+    }
+    const std::int64_t adjusted =
+        static_cast<std::int64_t>(base) + (static_cast<std::int64_t>(misses) * step);
+    return static_cast<std::int32_t>(std::clamp<std::int64_t>(adjusted, 0, ceiling));
+}
+
+[[nodiscard]] constexpr std::int64_t EvalLearnDenomFair(std::int64_t denom, int attempts) noexcept
+{
+    if (denom <= 1)
+    {
+        return denom;
+    }
+    if (attempts >= 4)
+    {
+        return 1;
+    }
+    const std::int64_t start =
+        std::min<std::int64_t>(denom, std::max<std::int64_t>(1, ((denom * 2) + 2) / 3));
+    const std::int64_t shifted = start >> std::clamp(attempts, 0, 7);
+    return std::max<std::int64_t>(1, shifted);
+}
+
+[[nodiscard]] constexpr std::int64_t EvalLearnDenomSmooth(std::int64_t denom, int attempts) noexcept
+{
+    if (denom <= 1)
+    {
+        return denom;
+    }
+    if (attempts >= 3)
+    {
+        return 1;
+    }
+    const std::int64_t start =
+        std::min<std::int64_t>(std::max<std::int64_t>(1, (denom + 1) / 2), 8);
+    const std::int64_t shifted = start >> std::clamp(attempts, 0, 3);
+    return std::max<std::int64_t>(1, shifted);
+}
+
+[[nodiscard]] constexpr std::int64_t EvalLearnDenomFast(std::int64_t denom, int attempts) noexcept
+{
+    if (denom <= 1)
+    {
+        return denom;
+    }
+    if (attempts >= 2)
+    {
+        return 1;
+    }
+    const std::int64_t start =
+        std::min<std::int64_t>(std::max<std::int64_t>(1, (denom + 3) / 4), 4);
+    const std::int64_t shifted = start >> std::clamp(attempts, 0, 2);
+    return std::max<std::int64_t>(1, shifted);
+}
+
+// Clamped to 1..255 so HOOK_LEARN_ROLL_CHECK's ((RANDOM_MOD(d) & 0xFFU) == 0) never wraps/stalls.
+[[nodiscard]] constexpr std::int64_t ApplyLearnRatePercent(std::int64_t denom,
+                                                           std::int32_t pct) noexcept
+{
+    if (pct <= 0)
+    {
+        return 0;
+    }
+    if (pct == kPercent)
+    {
+        return denom;
+    }
+    const std::int64_t wide = static_cast<std::int64_t>(pct);
+    if (denom <= 0)
+    {
+        return 0;
+    }
+    const std::int64_t half = wide / 2;
+    const std::int64_t num = denom > (std::numeric_limits<std::int64_t>::max() - half) / kPercent
+                                 ? std::numeric_limits<std::int64_t>::max()
+                                 : ((denom * kPercent) + half);
+    return std::clamp<std::int64_t>(num / wide, 1, 255);
+}
+
+[[nodiscard]] constexpr std::int64_t ApplyEscapeRatePercent(std::int64_t value,
+                                                            std::int32_t pct) noexcept
+{
+    if (pct <= 0)
+    {
+        return -1;
+    }
+    if (pct == kPercent)
+    {
+        return value;
+    }
+    return ScalePercentRound(value, pct, kEscapeCeiling);
+}
+
+[[nodiscard]] constexpr std::int64_t ApplyStealRatePercent(std::int64_t value,
+                                                           std::int32_t pct) noexcept
+{
+    if (pct <= 0)
+    {
+        return 0;
+    }
+    if (pct == kPercent)
+    {
+        return value;
+    }
+    return ScalePercentRound(value, pct, kStealCeiling);
 }
 
 [[nodiscard]] constexpr std::uint64_t StepFixedPointPool(std::uint64_t& acc, std::uint64_t step_fp,
@@ -485,4 +891,4 @@ ScalePercentRoundPositive(std::int64_t value, std::int64_t percent, std::int64_t
     return lo_idx;
 }
 
-} // namespace machine::scaling
+} // namespace runtime::detail

@@ -54,6 +54,11 @@ struct CheatSettings
     int learn_rate_mode = 0;
     int steal_rate_mode = 0;
     int escape_rate_mode = 0;
+    int learn_rate_percent = runtime::detail::kRatePercentDefault;
+    int steal_rate_percent = runtime::detail::kRatePercentDefault;
+    int escape_rate_percent = runtime::detail::kRatePercentDefault;
+    int scaling_curve = 0;
+    int max_level = runtime::detail::kMaxLevelRetail;
     int master_penalty_mode = 0;
     int master_level_mode = 0;
     int post_battle_recovery = 0;
@@ -83,7 +88,6 @@ struct CheatSettings
     bool master_learn_all = false;
     bool free_skill_notes = false;
     bool uncapped_damage = false;
-    bool magic_int_boost = false;
     bool desert_compass = false;
     int level_lock = 0;
 
@@ -115,6 +119,7 @@ public:
 
     void Disable() override
     {
+        m_rng_mode = 0;
         if (m_apply != nullptr)
         {
             m_apply({});
@@ -123,6 +128,13 @@ public:
         m_restore_party_pending = false;
         m_max_zenny_pending = false;
     }
+
+    void SetRngMode(int mode) noexcept
+    {
+        m_rng_mode = (mode >= 0 && mode <= runtime::detail::kMaxRngMode) ? mode : 0;
+    }
+
+    [[nodiscard]] int RngMode() const noexcept { return m_rng_mode; }
 
     void SetHardcoreLocked(bool locked) noexcept
     {
@@ -180,6 +192,7 @@ private:
     std::filesystem::path m_settings_file;
     runtime::Settings* m_target_settings = nullptr;
     CheatSettings m_settings{};
+    int m_rng_mode = 0;
     bool m_enabled = false;
     bool m_hardcore_locked = false;
     bool m_restore_party_pending = false;

@@ -107,12 +107,9 @@ uint32_t RowExp(int character_index, int row_index, const CalcLevelRules* levels
     {
         return static_cast<uint32_t>(VanillaRow(character_index, row_index).exp);
     }
-    const uint64_t base = levels->past_table_exp_base;
-    const uint64_t step = levels->past_table_exp_step;
-    const auto rows_after_last_retail_row = static_cast<uint64_t>(row_index - (vanilla_rows - 1));
-    uint64_t cost = base + (step * rows_after_last_retail_row);
-    cost = std::min(cost, static_cast<uint64_t>(levels->exp_ceiling));
-    return static_cast<uint32_t>(cost);
+    return runtime::detail::EvalPostTableExp(row_index, vanilla_rows, levels->past_table_exp_base,
+                                             levels->past_table_exp_step, levels->exp_ceiling,
+                                             runtime::detail::ScaleCurve::Classic);
 }
 
 void RowGains(int character_index, int row_index, const CalcLevelRules* levels, CalcLevelGains* out)

@@ -34,6 +34,33 @@ enum
 {
     kStealPitySteps = 4,
     kStealEnemySlots = 8,
+    kStealFairMissCap = 8,
+    kDropEnemyTypes = 256,
+    kDropModernStep = 16,
+    kDropModernMissCap = 16,
+    kDropLuckyStep = 32,
+    kDropLuckyMissCap = 8,
+    kStealModernStep = 32,
+    kStealLuckyStep = 64,
+    kEscapeModernFloor = 36,
+    kEscapeModernStep = 14,
+    kEscapeLuckyBonus = 16,
+    kEscapeLuckyFloor = 48,
+    kEscapeLuckyStep = 16,
+    kEscapePityBonus1 = 12,
+    kEscapePityFloor1 = 42,
+    kEscapePityBonus2 = 28,
+    kEscapePityFloor2 = 56,
+    kCritModernBonus = 5,
+    kCritLuckyBonus = 15,
+    kLuckyExtraEdgePct = 5,
+    kEvadeModernBonus = 4,
+    kEvadeLuckyBonus = 10,
+    kEvadeBonusCap = 75,
+    kRngModeOriginal = 0,
+    kRngModeModern = 1,
+    kRngModeLucky = 2,
+    kRngModeRawModern = 3,
     kLearnAbilitySlots = 256,
     kLearnPityMaxShift = 7,
     kEncounterDisableThreshold = 0x7FFFFFFF,
@@ -56,11 +83,15 @@ enum
     kLearnModePity = 1,
     kLearnModeDouble = 2,
     kLearnModeGuaranteed = 3,
+    kLearnModeFast = 4,
     kStealModePity = 1,
     kStealModeDouble = 2,
     kStealModeTriple = 3,
     kStealModeGuaranteed = 4,
     kStealTripleMultiplier = 3,
+    kEscapeModeDouble = 1,
+    kEscapeModeGuaranteed = 2,
+    kEscapeModePity = 3,
     kFishingModeForgiving = 1,
     kFishingModeRelaxed = 2,
     kFishingModeNoSnap = 3,
@@ -89,6 +120,10 @@ static RewardOptions s_options = {
     .drop_rate_multiplier = 1,
     .item_multiplier = 1,
     .encounter_rate_percent = sc::kPercent,
+    .learn_rate_percent = sc::kRatePercentDefault,
+    .steal_rate_percent = sc::kRatePercentDefault,
+    .escape_rate_percent = sc::kRatePercentDefault,
+    .max_level = sc::kMaxLevelRetail,
     .ap_cost_percent = sc::kPercent,
     .dragon_ap_percent = sc::kPercent,
     .shop_buy_percent = sc::kPercent,
@@ -98,6 +133,7 @@ static RewardOptions s_options = {
 
 static RewardsLevelUpFn s_level_up_fn = nullptr;
 static RewardsLevelUpFn s_level_up_note_fn = nullptr;
+static RewardsExtendedLevelUpFn s_extended_level_up_fn = nullptr;
 static RewardsAutoSortFn s_auto_sort_fn = nullptr;
 static RewardsNextLevelExpFn s_next_level_exp_fn = nullptr;
 static RewardsAbilityMagicFn s_ability_magic_fn = nullptr;
@@ -109,6 +145,8 @@ static int s_enemy_native_level[BATTLE_ENEMY_SLOT_COUNT] = {0};
 static int s_enemy_effective_level[BATTLE_ENEMY_SLOT_COUNT] = {0};
 static uint8_t s_steal_misses[kStealEnemySlots] = {0};
 static int s_last_steal_slot = -1;
+static uint8_t s_drop_misses[kDropEnemyTypes] = {0};
+static int s_last_drop_enemy_type = -1;
 static uint8_t s_learn_attempts[kLearnAbilitySlots] = {0};
 static int64_t s_last_battle_exp = 0;
 static uint64_t s_hp_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
@@ -277,6 +315,28 @@ static void NormalizeScalingOptions(RewardOptions& out)
     out.battle_regen_percent = ClampCombatScaling(out.battle_regen_percent);
 }
 
+static void NormalizeRateOptions(RewardOptions& out)
+{
+    out.rng_mode = std::clamp(out.rng_mode, 0, sc::kMaxRngMode);
+    out.scaling_curve = std::clamp(out.scaling_curve, 0, sc::kMaxScaleCurve);
+    const bool keep_zero = out.explicit_zeros != 0U;
+    out.learn_rate_percent =
+        (!keep_zero && out.learn_rate_percent == 0)
+            ? sc::kRatePercentDefault
+            : std::clamp(out.learn_rate_percent, sc::kRatePercentMin, sc::kLearnRatePercentMax);
+    out.steal_rate_percent =
+        (!keep_zero && out.steal_rate_percent == 0)
+            ? sc::kRatePercentDefault
+            : std::clamp(out.steal_rate_percent, sc::kRatePercentMin, sc::kStealRatePercentMax);
+    out.escape_rate_percent =
+        (!keep_zero && out.escape_rate_percent == 0)
+            ? sc::kRatePercentDefault
+            : std::clamp(out.escape_rate_percent, sc::kRatePercentMin, sc::kEscapeRatePercentMax);
+    out.max_level = (!keep_zero && out.max_level <= 0)
+                        ? sc::kMaxLevelRetail
+                        : std::clamp(out.max_level, sc::kMaxLevelRetail, sc::kMaxLevelUnlocked);
+}
+
 static RewardOptions NormalizeOptions(const RewardOptions* in)
 {
     RewardOptions out = *in;
@@ -299,6 +359,7 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
     }
     out.ap_cost_percent = ClampApCostPercent(out.ap_cost_percent);
     out.dragon_ap_percent = ClampApCostPercent(out.dragon_ap_percent);
+    NormalizeRateOptions(out);
     NormalizeScalingOptions(out);
     return out;
 }
@@ -324,6 +385,11 @@ void Rewards_SetLevelUpFn(RewardsLevelUpFn fn)
 void Rewards_SetLevelUpNoteFn(RewardsLevelUpFn fn)
 {
     s_level_up_note_fn = fn;
+}
+
+void Rewards_SetExtendedLevelUpFn(RewardsExtendedLevelUpFn fn)
+{
+    s_extended_level_up_fn = fn;
 }
 
 void Rewards_SetNextLevelExpFn(RewardsNextLevelExpFn fn)
@@ -361,6 +427,8 @@ void Rewards_ResetRuntime(void)
 {
     unsigned i;
     ResetStealState();
+    memset(s_drop_misses, 0, sizeof(s_drop_misses));
+    s_last_drop_enemy_type = -1;
     for (i = 0; i < kLearnAbilitySlots; ++i)
     {
         s_learn_attempts[i] = 0;
@@ -468,7 +536,16 @@ int Rewards_HandleLevelUpFunc(int id, int32_t* out_ret, va_list args)
     {
         return 0;
     }
-    return Rewards_LevelLocked(char_index) ? 1 : 0;
+    if (Rewards_LevelLocked(char_index))
+    {
+        return 1;
+    }
+    if (s_options.max_level > sc::kMaxLevelRetail && s_extended_level_up_fn != nullptr)
+    {
+        s_extended_level_up_fn(char_index, s_options.max_level, s_options.scaling_curve);
+        return 1;
+    }
+    return 0;
 }
 
 static constexpr double kEnemyAgiExponent = 0.55;
@@ -498,21 +575,41 @@ static const Stats* BattlerStatsFor(int slot)
     return nullptr;
 }
 
-static int64_t ScaleCombatValue(int64_t value, int64_t raw_stat, int64_t soft_cap, int64_t divisor,
-                                int32_t setting_pct, bool is_party, int64_t ceiling)
+static sc::ScaleCurve ActiveScaleCurve() noexcept
 {
-    const int64_t eff_stat = sc::SoftCap(raw_stat, soft_cap);
-    const int64_t total_pct = sc::CombatScalePercent(eff_stat, divisor, setting_pct, is_party);
+    return static_cast<sc::ScaleCurve>(
+        std::clamp<int32_t>(s_options.scaling_curve, 0, sc::kMaxScaleCurve));
+}
+
+static int32_t ExtraPlayerEdgePct() noexcept
+{
+    return s_options.rng_mode == kRngModeLucky ? kLuckyExtraEdgePct : 0;
+}
+
+static int32_t ComebackBonusForSlot(int slot)
+{
+    if (ActiveScaleCurve() == sc::ScaleCurve::Classic || !IsPartySlot(slot))
+    {
+        return 0;
+    }
+    return sc::EvalComebackBonusPct(g_Game.members[slot].chr.hp,
+                                    g_Game.members[slot].chr.stats.max_hp, true,
+                                    ActiveScaleCurve());
+}
+
+static int64_t ScaleCombatValue(int64_t value, int64_t raw_stat, int64_t soft_cap, int64_t divisor,
+                                int32_t setting_pct, bool is_party, int64_t ceiling,
+                                int32_t comeback_pct = 0)
+{
+    const int64_t total_pct =
+        sc::ScaleCombatPercentWithCurve(raw_stat, soft_cap, divisor, setting_pct, is_party,
+                                        ActiveScaleCurve(), ExtraPlayerEdgePct(), comeback_pct);
     return sc::ScalePercentRoundPositive(value, total_pct, ceiling);
 }
 
 static int32_t EffectiveMagicScaling()
 {
-    if (s_options.magic_int_scaling != 0)
-    {
-        return s_options.magic_int_scaling;
-    }
-    return s_options.magic_int_boost != 0U ? sc::kPercent : 0;
+    return s_options.magic_int_scaling;
 }
 
 static int EnemyNativeLevelBaseline(int slot, int native_level)
@@ -653,7 +750,12 @@ static int64_t HandleEnemyStatHook(int64_t value, va_list context)
     if (stat == STAT_AGILITY || stat == STAT_AP)
     {
         const double exponent = stat == STAT_AGILITY ? kEnemyAgiExponent : kEnemyApExponent;
-        return sc::ScalePowerLaw(value, level, base_level, exponent, 1, cap);
+        return sc::ScaleRelativeLevel(value, level, base_level, exponent, ActiveScaleCurve(), 1,
+                                      cap);
+    }
+    if (ActiveScaleCurve() != sc::ScaleCurve::Classic)
+    {
+        return sc::ScaleRelativeLevel(value, level, base_level, 1.0, ActiveScaleCurve(), 1, cap);
     }
     const int64_t scaled = (value * level + base_level / 2) / base_level;
     return std::clamp<int64_t>(scaled, 1, cap);
@@ -681,6 +783,14 @@ static int64_t HandleEnemyExpHook(int64_t value, va_list context)
     }
     /* Native enemy EXP grows ~level^2.15; single-division squared ratio plus 10% player edge. */
     constexpr int64_t kExpEdgeFactor = sc::kPercent + sc::kPartyEdgeMaxPct;
+    if (ActiveScaleCurve() != sc::ScaleCurve::Classic)
+    {
+        const int64_t curved = sc::ScaleRelativeLevel(value, effective, base_level, 2.0,
+                                                      ActiveScaleCurve(), 1, sc::kEnemyExpCap);
+        return std::clamp<int64_t>(
+            sc::ApplyPartyFactor(curved, kExpEdgeFactor + ExtraPlayerEdgePct()), 1,
+            sc::kEnemyExpCap);
+    }
     const int64_t eff64 = effective;
     const int64_t base64 = base_level;
     const int64_t den = base64 * base64 * sc::kPercent;
@@ -785,37 +895,56 @@ static int64_t FilterEncounter(int64_t threshold)
     }
 }
 
-static int64_t FilterLearnChance(int64_t denom, int ability)
+static int64_t EvalLearnModeDenom(int64_t denom, int attempts, bool& advance_attempts) noexcept
 {
-    if (denom <= 1)
-    {
-        return denom;
-    }
+    advance_attempts = false;
     switch (s_options.learn_rate_mode)
     {
     case kLearnModePity:
-    {
-        unsigned shift = 0;
-        if (ability >= 0 && ability < kLearnAbilitySlots)
-        {
-            shift = s_learn_attempts[ability];
-            if (s_learn_attempts[ability] < kLearnPityMaxShift)
-            {
-                s_learn_attempts[ability]++;
-            }
-        }
-        {
-            const int64_t scaled = denom >> shift;
-            return scaled > 1 ? scaled : 1;
-        }
-    }
+        advance_attempts = true;
+        return sc::EvalLearnDenomSmooth(denom, attempts);
     case kLearnModeDouble:
         return (denom + 1) / 2;
     case kLearnModeGuaranteed:
         return 1;
+    case kLearnModeFast:
+        advance_attempts = true;
+        return sc::EvalLearnDenomFast(denom, attempts);
     default:
-        return denom;
+        break;
     }
+    if (s_options.rng_mode == kRngModeModern)
+    {
+        advance_attempts = true;
+        return sc::EvalLearnDenomFair(denom, attempts);
+    }
+    if (s_options.rng_mode == kRngModeLucky)
+    {
+        advance_attempts = true;
+        return sc::EvalLearnDenomFast(denom, attempts);
+    }
+    return denom;
+}
+
+static int64_t FilterLearnChance(int64_t denom, int ability)
+{
+    if (s_options.learn_rate_percent <= 0)
+    {
+        return 0;
+    }
+    int64_t result = denom;
+    if (denom > 1)
+    {
+        const bool valid = ability >= 0 && ability < kLearnAbilitySlots;
+        const int attempts = valid ? s_learn_attempts[ability] : 0;
+        bool advance_attempts = false;
+        result = EvalLearnModeDenom(denom, attempts, advance_attempts);
+        if (advance_attempts && valid && s_learn_attempts[ability] < kLearnPityMaxShift)
+        {
+            s_learn_attempts[ability]++;
+        }
+    }
+    return sc::ApplyLearnRatePercent(result, s_options.learn_rate_percent);
 }
 
 static int IsStealSlotEmpty(int enemy_slot)
@@ -825,55 +954,154 @@ static int IsStealSlotEmpty(int enemy_slot)
            g_BattleEnemyBattlers[enemy_slot].drops[0].item == 0;
 }
 
+static int64_t ApplyStealPityMode(int64_t threshold, int enemy_slot)
+{
+    static constexpr int64_t kStealPityBonus[kStealPitySteps] = {0, 64, 144, 256};
+    if (enemy_slot < 0 || enemy_slot >= kStealEnemySlots)
+    {
+        return std::min<int64_t>(threshold, sc::kStealCeiling);
+    }
+    const uint8_t misses = s_steal_misses[enemy_slot];
+    const auto idx = std::min<unsigned>(misses, kStealPitySteps - 1);
+    if (s_steal_misses[enemy_slot] < (uint8_t)(kStealPitySteps - 1))
+    {
+        s_steal_misses[enemy_slot]++;
+    }
+    s_last_steal_slot = enemy_slot;
+    return std::min<int64_t>(threshold + kStealPityBonus[idx], sc::kStealCeiling);
+}
+
+static int64_t ApplyStealFairPity(int64_t threshold, int enemy_slot)
+{
+    const bool lucky = s_options.rng_mode == kRngModeLucky;
+    const int64_t base = lucky ? sc::MultiplyCapped(threshold, 2, sc::kStealCeiling) : threshold;
+    if (enemy_slot < 0 || enemy_slot >= kStealEnemySlots)
+    {
+        return std::min<int64_t>(base, sc::kStealCeiling);
+    }
+    const int64_t step = lucky ? kStealLuckyStep : kStealModernStep;
+    const int64_t bonus = static_cast<int64_t>(s_steal_misses[enemy_slot]) * step;
+    if (s_steal_misses[enemy_slot] < (uint8_t)kStealFairMissCap)
+    {
+        s_steal_misses[enemy_slot]++;
+    }
+    s_last_steal_slot = enemy_slot;
+    return std::min<int64_t>(base + bonus, sc::kStealCeiling);
+}
+
 static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
 {
-    if (threshold <= 0 || IsStealSlotEmpty(enemy_slot))
+    if (threshold <= 0 || IsStealSlotEmpty(enemy_slot) || s_options.steal_rate_percent <= 0)
     {
         return 0;
     }
+    int64_t result = threshold;
     switch (s_options.steal_rate_mode)
     {
     case kStealModePity:
-    {
-        static const int64_t s_steal_pity_bonus[kStealPitySteps] = {0, 64, 144, 256};
-        int64_t bonus = 0;
-        if (enemy_slot >= 0 && enemy_slot < kStealEnemySlots)
-        {
-            const uint8_t misses = s_steal_misses[enemy_slot];
-            const unsigned idx = misses < (uint8_t)kStealPitySteps
-                                     ? (unsigned)misses
-                                     : (unsigned)(kStealPitySteps - 1);
-            bonus = s_steal_pity_bonus[idx];
-            if (s_steal_misses[enemy_slot] < (uint8_t)(kStealPitySteps - 1))
-            {
-                s_steal_misses[enemy_slot]++;
-            }
-            s_last_steal_slot = enemy_slot;
-        }
-        return std::min<int64_t>(threshold + bonus, sc::kStealCeiling);
-    }
+        result = ApplyStealPityMode(threshold, enemy_slot);
+        break;
     case kStealModeDouble: /* 2x */
-        return sc::MultiplyCapped(threshold, 2, sc::kStealCeiling);
+        result = sc::MultiplyCapped(threshold, 2, sc::kStealCeiling);
+        break;
     case kStealModeTriple: /* 3x */
-        return sc::MultiplyCapped(threshold, kStealTripleMultiplier, sc::kStealCeiling);
+        result = sc::MultiplyCapped(threshold, kStealTripleMultiplier, sc::kStealCeiling);
+        break;
     case kStealModeGuaranteed: /* guaranteed */
-        return sc::kStealCeiling;
+        result = sc::kStealCeiling;
+        break;
     default:
-        return threshold;
+        if (s_options.rng_mode == kRngModeModern || s_options.rng_mode == kRngModeLucky)
+        {
+            result = ApplyStealFairPity(threshold, enemy_slot);
+        }
+        break;
     }
+    return sc::ApplyStealRatePercent(result, s_options.steal_rate_percent);
 }
 
-static int64_t FilterEscapeChance(int64_t roll)
+static int64_t FilterEscapeChance(int64_t roll, int attempts)
 {
+    if (s_options.escape_rate_percent <= 0)
+    {
+        return -1;
+    }
+    const int64_t extra_attempts = std::max(0, attempts - 1);
+    int64_t result = roll;
     switch (s_options.escape_rate_mode)
     {
-    case 1: /* 2x */
-        return sc::MultiplyCapped(roll, 2, sc::kEscapeCeiling);
-    case 2: /* guaranteed (non-boss) */
-        return sc::kEscapeCeiling;
+    case kEscapeModeDouble: /* 2x */
+        result = sc::MultiplyCapped(roll, 2, sc::kEscapeCeiling);
+        break;
+    case kEscapeModeGuaranteed: /* guaranteed (non-boss) */
+        result = sc::kEscapeCeiling;
+        break;
+    case kEscapeModePity: /* smart pity */
+        if (attempts <= 1)
+        {
+            result = std::max<int64_t>(roll + kEscapePityBonus1, kEscapePityFloor1);
+        }
+        else if (attempts == 2)
+        {
+            result = std::max<int64_t>(roll + kEscapePityBonus2, kEscapePityFloor2);
+        }
+        else
+        {
+            result = sc::kEscapeCeiling;
+        }
+        result = std::min<int64_t>(result, sc::kEscapeCeiling);
+        break;
     default:
-        return roll;
+        if (s_options.rng_mode == kRngModeModern)
+        {
+            result = std::clamp<int64_t>(std::max<int64_t>(roll, kEscapeModernFloor) +
+                                             (extra_attempts * kEscapeModernStep),
+                                         0, sc::kEscapeCeiling);
+        }
+        else if (s_options.rng_mode == kRngModeLucky)
+        {
+            result =
+                std::clamp<int64_t>(std::max<int64_t>(roll + kEscapeLuckyBonus, kEscapeLuckyFloor) +
+                                        (extra_attempts * kEscapeLuckyStep),
+                                    0, sc::kEscapeCeiling);
+        }
+        break;
     }
+    return sc::ApplyEscapeRatePercent(result, s_options.escape_rate_percent);
+}
+
+static int64_t ApplyDropFairPity(int64_t scaled, int enemy_type)
+{
+    const bool lucky = s_options.rng_mode == kRngModeLucky;
+    const int64_t base = lucky ? (((scaled * 3) + 1) / 2) : scaled;
+    if (enemy_type < 0 || enemy_type >= kDropEnemyTypes)
+    {
+        return std::min<int64_t>(base, sc::kChanceCeiling);
+    }
+    const int64_t step = lucky ? kDropLuckyStep : kDropModernStep;
+    const auto miss_cap = static_cast<uint8_t>(lucky ? kDropLuckyMissCap : kDropModernMissCap);
+    const int64_t bonus = static_cast<int64_t>(s_drop_misses[enemy_type]) * step;
+    if (s_drop_misses[enemy_type] < miss_cap)
+    {
+        s_drop_misses[enemy_type]++;
+    }
+    s_last_drop_enemy_type = enemy_type;
+    return std::min<int64_t>(base + bonus, sc::kChanceCeiling);
+}
+
+static int64_t FilterDropChance(int64_t value, int enemy_type)
+{
+    const int64_t scaled =
+        sc::MultiplyCapped(value, s_options.drop_rate_multiplier, sc::kChanceCeiling);
+    if (scaled <= 0 || s_options.drop_rate_multiplier <= 0)
+    {
+        return scaled;
+    }
+    if (s_options.rng_mode == kRngModeModern || s_options.rng_mode == kRngModeLucky)
+    {
+        return ApplyDropFairPity(scaled, enemy_type);
+    }
+    return scaled;
 }
 
 static int64_t FilterLevelUp(int64_t gain, int char_id, int stat)
@@ -1021,6 +1249,11 @@ static int64_t HandleItemCountHook(int64_t value, va_list context)
     {
         s_steal_misses[s_last_steal_slot] = 0;
     }
+    if (source == SOURCE_BATTLE && s_last_drop_enemy_type >= 0 &&
+        s_last_drop_enemy_type < kDropEnemyTypes)
+    {
+        s_drop_misses[s_last_drop_enemy_type] = 0;
+    }
     if (source == SOURCE_FISHING)
     {
         if (s_options.fish_multiplier <= 0)
@@ -1039,8 +1272,8 @@ static int64_t HandleItemCountHook(int64_t value, va_list context)
 
 static int64_t HandleDropChanceHook(int64_t value, va_list context)
 {
-    (void)context;
-    return sc::MultiplyCapped(value, s_options.drop_rate_multiplier, sc::kChanceCeiling);
+    const int enemy_type = va_arg(context, int);
+    return FilterDropChance(value, enemy_type);
 }
 
 static int64_t HandleEncounterHook(int64_t value, va_list context)
@@ -1062,8 +1295,26 @@ static int64_t HandleStealChanceHook(int64_t value, va_list context)
 
 static int64_t HandleEscapeChanceHook(int64_t value, va_list context)
 {
-    (void)context;
-    return FilterEscapeChance(value);
+    const int attempts = va_arg(context, int);
+    return FilterEscapeChance(value, attempts);
+}
+
+static int64_t HandleHitChanceHook(int64_t value, va_list context)
+{
+    (void)va_arg(context, int);
+    (void)va_arg(context, int);
+    const int is_evasion = va_arg(context, int);
+    if (s_options.rng_mode != kRngModeModern && s_options.rng_mode != kRngModeLucky)
+    {
+        return value;
+    }
+    if (is_evasion == 0)
+    {
+        return sc::EvalTrueHit2RN(value);
+    }
+    const int64_t bonus =
+        s_options.rng_mode == kRngModeLucky ? kEvadeLuckyBonus : kEvadeModernBonus;
+    return std::min<int64_t>(std::max<int64_t>(0, value) + bonus, kEvadeBonusCap);
 }
 
 static int64_t HandleLevelUpHook(int64_t value, va_list context)
@@ -1194,7 +1445,8 @@ static int64_t ScaleMagicHitHp(int64_t value, int attacker)
         return value;
     }
     return ScaleCombatValue(value, stats->intelligence, kMagicIntSoftCap, kMagicIntDivisor, setting,
-                            IsPartySlot(attacker), sc::kDamageCapUncapped);
+                            IsPartySlot(attacker), sc::kDamageCapUncapped,
+                            ComebackBonusForSlot(attacker));
 }
 
 static int64_t ScalePhysicalHit(int64_t value, int attacker)
@@ -1208,7 +1460,7 @@ static int64_t ScalePhysicalHit(int64_t value, int attacker)
                              (static_cast<int64_t>(stats->agility) / kSkillAgiHalfDivisor);
     return ScaleCombatValue(value, raw_stat, kSkillStatSoftCap, kSkillPwrDivisor,
                             s_options.skill_pwr_scaling, IsPartySlot(attacker),
-                            sc::kDamageCapUncapped);
+                            sc::kDamageCapUncapped, ComebackBonusForSlot(attacker));
 }
 
 static int64_t HandleDamageHook(int64_t value, va_list context)
@@ -1303,20 +1555,15 @@ static int64_t HandleHealAmountHook(int64_t value, va_list context)
                             sc::kDamageCapUncapped);
 }
 
-static int64_t HandleCritChanceHook(int64_t value, va_list context)
+static int64_t ScaleCritByAgility(int64_t value, int slot)
 {
-    const int slot = va_arg(context, int);
-    (void)va_arg(context, int);
-    if (s_options.crit_agi_scaling == 0 || !IsValidCombatant(slot))
-    {
-        return value;
-    }
     const Stats* stats = BattlerStatsFor(slot);
     if (stats == nullptr)
     {
         return value;
     }
-    const int64_t eff_agi = sc::SoftCap(stats->agility, kCritAgiSoftCap);
+    const int64_t eff_agi =
+        sc::EvalEffectiveStat(stats->agility, kCritAgiSoftCap, ActiveScaleCurve());
     const int64_t mag = std::abs(static_cast<int64_t>(s_options.crit_agi_scaling));
     constexpr int64_t kHalfDiv = kCritAgiDivisor / 2;
     const int64_t delta =
@@ -1328,8 +1575,32 @@ static int64_t HandleCritChanceHook(int64_t value, va_list context)
     {
         return 0;
     }
-    return std::min<int64_t>(
-        sc::ApplyPartyEdge(symmetric, IsPartySlot(slot), s_options.crit_agi_scaling), sc::kPercent);
+    return std::min<int64_t>(sc::ApplyPlayerEdge(symmetric, IsPartySlot(slot),
+                                                 s_options.crit_agi_scaling, ExtraPlayerEdgePct()),
+                             sc::kPercent);
+}
+
+static int64_t HandleCritChanceHook(int64_t value, va_list context)
+{
+    const int slot = va_arg(context, int);
+    (void)va_arg(context, int);
+    int64_t result = (s_options.crit_agi_scaling != 0 && IsValidCombatant(slot))
+                         ? ScaleCritByAgility(value, slot)
+                         : value;
+    if (IsPartySlot(slot) && result > 0)
+    {
+        int64_t bonus = 0;
+        if (s_options.rng_mode == kRngModeLucky)
+        {
+            bonus = kCritLuckyBonus;
+        }
+        else if (s_options.rng_mode == kRngModeModern)
+        {
+            bonus = kCritModernBonus;
+        }
+        result = std::min<int64_t>(result + bonus, sc::kPercent);
+    }
+    return result;
 }
 
 static int64_t HandleTurnSpeedHook(int64_t value, va_list context)
@@ -1393,7 +1664,8 @@ static uint64_t ComputeCombatRegenRateBp(int slot, bool is_party, bool is_hp, bo
                                          const Stats& stats)
 {
     const int64_t raw_stat = is_hp ? stats.defense : stats.intelligence;
-    const int64_t eff_stat = sc::SoftCap(raw_stat, kTurnRegenStatSoftCap);
+    const int64_t eff_stat =
+        sc::EvalEffectiveStat(raw_stat, kTurnRegenStatSoftCap, ActiveScaleCurve());
     uint64_t rate_bp = (is_hp ? kTurnRegenBaseBp : kTurnRegenApBaseBp) +
                        (static_cast<uint64_t>(eff_stat) / kTurnRegenStatDivisor);
     if (!is_party)
@@ -1515,6 +1787,7 @@ int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
         {HOOK_LEARN_CHANCE, HandleLearnChanceHook},
         {HOOK_STEAL_CHANCE, HandleStealChanceHook},
         {HOOK_ESCAPE_CHANCE, HandleEscapeChanceHook},
+        {HOOK_HIT_CHANCE, HandleHitChanceHook},
         {HOOK_LEVEL_UP, HandleLevelUpHook},
         {HOOK_MASTER_LEVELS, HandleMasterLevelsHook},
         {HOOK_MASTER_TEACH_AGAIN, HandleMasterTeachAgainHook},
@@ -1794,9 +2067,10 @@ static void HandleEnemySpawnEvent(va_list context)
     {
         return;
     }
-    int64_t scaled =
-        sc::ScalePowerLaw(zenny, effective, base_level, kEnemyZennyExponent, 1, sc::kEnemyZennyCap);
-    scaled = sc::ApplyPartyFactor(scaled, sc::kPercent + sc::kPartyEdgeMaxPct);
+    int64_t scaled = sc::ScaleRelativeLevel(zenny, effective, base_level, kEnemyZennyExponent,
+                                            ActiveScaleCurve(), 1, sc::kEnemyZennyCap);
+    scaled =
+        sc::ApplyPartyFactor(scaled, sc::kPercent + sc::kPartyEdgeMaxPct + ExtraPlayerEdgePct());
     g_BattleEnemyBattlers[slot].zenny =
         static_cast<uint16_t>(std::clamp<int64_t>(scaled, 1, sc::kEnemyZennyCap));
 }

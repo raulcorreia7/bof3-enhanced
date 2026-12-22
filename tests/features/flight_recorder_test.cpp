@@ -161,7 +161,7 @@ void VerifyDumpBundle(const std::filesystem::path& bundle,
         bt_text.find("cheats: no_encounters=true, fast_run=true, leveling=200%, zenny=3x, drop=5x, "
                      "item=4x") != std::string::npos);
     CHECK(bt_text.find("vanilla: false") != std::string::npos);
-    CHECK(bt_text.find("rng_mode: modern") != std::string::npos);
+    CHECK(bt_text.find("rng_mode: lucky") != std::string::npos);
     CHECK(bt_text.find("emi/world00/area024/14") != std::string::npos);
     CHECK(bt_text.find("12345678") != std::string::npos);
 #if CORE_PLATFORM_LINUX
@@ -174,7 +174,7 @@ void VerifyDumpBundle(const std::filesystem::path& bundle,
     CHECK(replay_text.find("--input \"") != std::string::npos);
     CHECK(replay_text.find("--frames 64") != std::string::npos);
     CHECK(replay_text.find("--fast-cd-load") != std::string::npos);
-    CHECK(replay_text.find("--rng-mode modern") != std::string::npos);
+    CHECK(replay_text.find("--rng-mode lucky") != std::string::npos);
     CHECK(replay_text.find("--vanilla") == std::string::npos);
 }
 
