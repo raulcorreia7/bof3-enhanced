@@ -24,15 +24,7 @@ endif()
 
 if(NOT ENHANCED_HAS_SDL)
     add_executable(bof3-classic-headless ../headless.cpp)
-    if(
-        CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
-        OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
-            AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
-    )
-        set(_headless_psx_link "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
-    else()
-        set(_headless_psx_link bof3_psx bof3_psx_backend)
-    endif()
+    format_rescan_group(_headless_psx_link bof3_psx bof3_psx_backend)
     target_link_libraries(
         bof3-classic-headless
         PRIVATE bof3_game bof3_code bof3_machine ${_headless_psx_link} bof3_warnings
@@ -65,14 +57,7 @@ else()
 endif()
 bof3_strip_release(bof3-enhanced)
 
-if(
-    CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
-    OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
-)
-    set(_bof3_psx_link "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend,bof3_frontend>")
-else()
-    set(_bof3_psx_link bof3_psx bof3_psx_backend bof3_frontend)
-endif()
+format_rescan_group(_bof3_psx_link bof3_psx bof3_psx_backend bof3_frontend)
 
 if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
     add_library(
@@ -151,11 +136,8 @@ if(ENHANCED_SHARED_GAME_MODULE)
     if(TARGET bof3_gameplay)
         target_link_libraries(
             bof3_game_module
-            PRIVATE $<COMPILE_ONLY:bof3_gameplay> $<TARGET_FILE:bof3_gameplay> bof3_game_cheats
+            PRIVATE $<COMPILE_ONLY:bof3_gameplay> $<TARGET_FILE:bof3_gameplay>
         )
-        if(TARGET bof3_auto_battle)
-            target_link_libraries(bof3_game_module PRIVATE bof3_auto_battle)
-        endif()
         add_dependencies(bof3_game_module bof3_gameplay)
     endif()
     if(TARGET content::retail)

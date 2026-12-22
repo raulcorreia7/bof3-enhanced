@@ -57,12 +57,23 @@ function(bof3_export_runtime target)
 endfunction()
 
 function(bof3_configure_shared_game_module target)
-    cmake_parse_arguments(ARG "" "ENGINE;OUTPUT_DIR" "" ${ARGN})
-    set(_version "${ENHANCED_DISPLAY_VERSION}")
+    cmake_parse_arguments(ARG "" "ENGINE;OUTPUT_DIR;OUTPUT_NAME;VERSION_DEFINE;VERSION" "" ${ARGN})
+    set(_version "${ARG_VERSION}")
+    if(NOT _version)
+        set(_version "${ENHANCED_DISPLAY_VERSION}")
+    endif()
     if(NOT _version)
         set(_version "${PROJECT_VERSION}")
     endif()
-    target_compile_definitions(${target} PRIVATE ENHANCED_VERSION="${_version}")
+    set(_version_define "${ARG_VERSION_DEFINE}")
+    if(NOT _version_define)
+        set(_version_define "ENHANCED_VERSION")
+    endif()
+    target_compile_definitions(${target} PRIVATE ${_version_define}="${_version}")
+    set(_output_name "${ARG_OUTPUT_NAME}")
+    if(NOT _output_name)
+        set(_output_name "game")
+    endif()
     set(_out_dir "${CMAKE_BINARY_DIR}/bin")
     if(ARG_OUTPUT_DIR)
         set(_out_dir "${ARG_OUTPUT_DIR}")
@@ -76,7 +87,7 @@ function(bof3_configure_shared_game_module target)
     set_target_properties(
         ${target}
         PROPERTIES
-            OUTPUT_NAME "game"
+            OUTPUT_NAME "${_output_name}"
             PREFIX "${_mod_prefix}"
             RUNTIME_OUTPUT_DIRECTORY "${_out_dir}"
             LIBRARY_OUTPUT_DIRECTORY "${_out_dir}"

@@ -110,8 +110,52 @@ Each preset has its own directory under `build/<preset>/`:
 | `compile_commands.json` | Compilation database for clang-tidy and tooling.                                 |
 
 `make build` builds only the game binary and game module; `make test` builds the test targets and
-runs CTest. `PRESET=linux-x64` is the Debug development preset with tests; `make release` uses
-`RELEASE_PRESET=linux-x64-release`. The same target names and layout are used by Classic.
+runs CTest. `PRESET=linux-x64` is the Debug development preset with tests; `PRESET=linux-dev` is the
+fast iterative preset; `make release` uses `RELEASE_PRESET=linux-x64-release`. The same target names
+and layout are used by Classic.
+
+### Modular CMake helpers
+
+Top-level build logic is split under `cmake/`:
+
+| File                       | Responsibility                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| `cmake/BuildCommit.cmake`  | Refresh the generated commit header only when its content changes                 |
+| `cmake/BuildInfo.cmake`    | Resolve compiler and target metadata for `--version` and `--build-info`           |
+| `cmake/Decomp.cmake`       | `bof3-decomp` checkout discovery and `CMAKE_CONFIGURE_DEPENDS` wiring             |
+| `cmake/Dependencies.cmake` | Third-party dependency resolution with interface header verification suspended    |
+| `cmake/GameModule.cmake`   | Shared engine executable and loadable `game` module link/export rules             |
+| `cmake/LinkRescan.cmake`   | Wrap mutually dependent static libraries in a linker rescan group when supported  |
+| `cmake/Notice.cmake`       | Third-party license notice generation for the engine and loadable game module     |
+| `cmake/Optimization.cmake` | Release IPO/LTO, link job pooling, stripping, hot-path tuning, and linker maps    |
+| `cmake/Options.cmake`      | Build feature options and platform-derived defaults                               |
+| `cmake/Packaging.cmake`    | Install rules and CPack packaging configuration                                   |
+| `cmake/Toolchain.cmake`    | `ccache`/`sccache`, fast linker, split DWARF, PCH, unity build, and warning flags |
+| `cmake/Version.cmake`      | Package version validation and display version resolution                         |
+
+### Fast iterative preset (`linux-dev`)
+
+Use `linux-dev` for fast local compile and link loops:
+
+```sh
+cmake --preset linux-dev
+cmake --build --preset linux-dev -j
+```
+
+Key preset defaults:
+
+- `BOF3_CLASSIC=OFF` (skips the Classic target when iterating on Enhanced)
+- `BOF3_PCH=ON` (enables precompiled headers; pairs with `ccache` when
+  `sloppiness=pch_defines,time_macros` is set)
+- `BOF3_SPLIT_DWARF=ON` (passes `-gsplit-dwarf` and `-gz=zstd` when supported to shrink links)
+- `BOF3_LTO=OFF` (disables interprocedural optimization for quick incremental links)
+- `CMAKE_VERIFY_INTERFACE_HEADER_SETS=OFF` (skips header-set verification targets during day-to-day
+  edits; keep `linux-x64` or `--target all_verify_interface_header_sets` for pre-PR checks)
+
+`cmake/Toolchain.cmake` automatically uses `ccache` or `sccache` when installed on `PATH`, and
+prefers `mold` then `ld.lld` on Linux when `BOF3_FAST_LINKER=ON`. Measured on Linux x64, `linux-dev`
+drops the Ninja build graph from 5,506 to 3,071 commands (-44.2%) with 2.91 s single-file
+incremental rebuilds for `bof3-enhanced`.
 
 Save states, rewind, suspend and crash backup are compiled out by default
 (`-DBOF3_SAVE_STATES=OFF`); configure with `-DBOF3_SAVE_STATES=ON` in a developer build to test

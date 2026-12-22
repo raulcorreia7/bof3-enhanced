@@ -3,10 +3,15 @@
 #include "base/log.h"
 #include "base/math.h"
 #include "base/strings.h"
+#include "engine/dev/console_registry.h"
+#include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
+#include "engine/settings/setting_text.h"
 #include "engine/settings/settings_table.h"
+#include "runtime/dev_room.h"
 #include "runtime/ui_skin.h"
+#include "ui/screens/dev_hud.h"
 #include "ui/screens/internal.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/components.h"
@@ -22,6 +27,7 @@
 #include <cstdlib>
 #include <format>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,6 +37,7 @@ namespace engine::ui
 {
 namespace
 {
+
 constexpr float kFontPx = 14.0F;
 constexpr float kHalf = 0.5F;
 constexpr float kDouble = 2.0F;
@@ -51,10 +58,15 @@ constexpr float kGameGlyphBaseH = 12.0F;
 constexpr std::size_t kLogTailBytes = 8192U;
 constexpr std::size_t kMaxOutputLines = 64U;
 constexpr std::size_t kQuickCmdCount = 6U;
+constexpr std::size_t kMaxSearchResults = 24U;
+constexpr std::size_t kMaxHintCandidates = 8U;
 constexpr int kDecimalBase = 10;
 
+constexpr Color4 kSuccessColor{0.48F, 0.85F, 0.54F, 1.0F};
+constexpr Color4 kWarnColor{0.96F, 0.74F, 0.32F, 1.0F};
+
 constexpr std::array<const char*, kQuickCmdCount> kQuickCmds = {
-    "help", "status", "hud", "vram", "clear", "close",
+    "help", "status", "reload", "profiler", "clear", "close",
 };
 
 constexpr std::array<HintSpec, 4> kConsoleHints = {{
@@ -64,148 +76,162 @@ constexpr std::array<HintSpec, 4> kConsoleHints = {{
     {"Quick Cmd", {NavKey::Left, NavKey::Right}},
 }};
 
-using Args = std::vector<std::string>;
-
-void PushOutput(ConsoleState& st, std::string line)
+void PushEntry(ConsoleState& st, ConsoleSeverity severity, std::string text)
 {
-    st.output.push_back(std::move(line));
+    st.entries.push_back(ConsoleLine{.severity = severity, .text = text});
+    st.output.push_back(std::move(text));
+    if (st.entries.size() > kMaxOutputLines)
+    {
+        st.entries.erase(st.entries.begin());
+    }
     if (st.output.size() > kMaxOutputLines)
     {
         st.output.erase(st.output.begin());
     }
 }
 
-Args SplitArgs(std::string_view line)
+void FlushLines(ConsoleState& st, const std::vector<ConsoleLine>& lines)
 {
-    Args out;
-    std::size_t i = 0U;
-    while (i < line.size())
+    for (const ConsoleLine& line : lines)
     {
-        while (i < line.size() && (line[i] == ' ' || line[i] == '\t'))
+        PushEntry(st, line.severity, line.text);
+    }
+}
+
+void ClearConsoleOutput(ConsoleState& st)
+{
+    st.entries.clear();
+    st.output.clear();
+    st.completion_hint.clear();
+}
+
+void AddLine(ConsoleCommandContext& ctx, ConsoleSeverity severity, std::string text)
+{
+    if (ctx.out != nullptr)
+    {
+        ctx.out->push_back(ConsoleLine{.severity = severity, .text = std::move(text)});
+    }
+}
+
+[[nodiscard]] bool IsDevEnabled(const OverlayState& ov) noexcept
+{
+    return ov.cfg.settings != nullptr && ov.cfg.settings->developer_mode;
+}
+
+[[nodiscard]] std::vector<std::string> CompleteSettingPrefix(std::string_view prefix)
+{
+    const auto ids = MatchingSettingIds(prefix);
+    std::vector<std::string> out;
+    out.reserve(ids.size());
+    for (const std::string_view id : ids)
+    {
+        out.emplace_back(id);
+    }
+    return out;
+}
+
+[[nodiscard]] std::vector<std::string> CompleteReloadCategory(std::string_view prefix)
+{
+    constexpr std::array<std::string_view, 6> kCats = {
+        "all", "mods", "locales", "shaders", "textures", "game",
+    };
+    std::vector<std::string> out;
+    for (const std::string_view cat : kCats)
+    {
+        if (prefix.empty() || core::StartsWithIgnoreCaseAscii(cat, prefix))
         {
-            ++i;
-        }
-        const std::size_t start = i;
-        while (i < line.size() && line[i] != ' ' && line[i] != '\t')
-        {
-            ++i;
-        }
-        if (i > start)
-        {
-            out.emplace_back(line.substr(start, i - start));
+            out.emplace_back(cat);
         }
     }
     return out;
 }
 
-std::string FormatSettingValue(const SettingSpec& spec, const Settings& s)
+[[nodiscard]] std::vector<std::string> CompleteChoiceList(std::span<const std::string_view> items,
+                                                          std::string_view prefix)
 {
-    if (spec.type == SettingType::Bool && spec.get_bool != nullptr)
+    std::vector<std::string> out;
+    for (const std::string_view item : items)
     {
-        return spec.get_bool(s) ? "true" : "false";
-    }
-    if (spec.type == SettingType::Choice && spec.get_int != nullptr)
-    {
-        return std::string(ChoiceConfigName(spec, spec.get_int(s)));
-    }
-    if (spec.type == SettingType::IntRange && spec.get_int != nullptr)
-    {
-        return std::to_string(spec.get_int(s));
-    }
-    if (spec.type == SettingType::FloatRange && spec.get_float != nullptr)
-    {
-        return std::format("{:.2f}", spec.get_float(s));
-    }
-    return spec.get_string != nullptr ? spec.get_string(s) : std::string("?");
-}
-
-bool ApplyChoiceSetting(const SettingSpec& spec, Settings& s, std::string_view lower)
-{
-    for (const ChoiceOption& opt : spec.choices)
-    {
-        if (opt.config_name == lower || core::LowerAscii(opt.label) == lower)
+        if (prefix.empty() || core::StartsWithIgnoreCaseAscii(item, prefix))
         {
-            spec.set_int(s, opt.value);
-            return true;
+            out.emplace_back(item);
         }
     }
-    return false;
+    return out;
 }
 
-bool ApplySettingText(const SettingSpec& spec, Settings& s, std::string_view val)
+void CmdGetSet(ConsoleCommandContext& ctx, OverlayState& ov)
 {
-    const std::string lower = core::LowerAscii(val);
-    if (spec.type == SettingType::Bool && spec.set_bool != nullptr)
+    if (ov.cfg.settings == nullptr || ctx.args.size() < 2U)
     {
-        spec.set_bool(s, lower == "1" || lower == "true" || lower == "on");
-        return true;
-    }
-    if (spec.type == SettingType::Choice && spec.set_int != nullptr)
-    {
-        return ApplyChoiceSetting(spec, s, lower);
-    }
-    if (spec.type == SettingType::IntRange && spec.set_int != nullptr)
-    {
-        const long parsed = std::strtol(std::string(val).c_str(), nullptr, kDecimalBase);
-        spec.set_int(s, static_cast<int>(core::Clamp<long>(parsed, spec.int_min, spec.int_max)));
-        return true;
-    }
-    if (spec.type == SettingType::FloatRange && spec.set_float != nullptr)
-    {
-        const float parsed = std::strtof(std::string(val).c_str(), nullptr);
-        spec.set_float(s, core::Clamp(parsed, spec.float_min, spec.float_max));
-        return true;
-    }
-    if (spec.set_string != nullptr)
-    {
-        spec.set_string(s, val);
-        return true;
-    }
-    return false;
-}
-
-void HandleGetSet(ConsoleState& st, const Args& args, OverlayState& ov)
-{
-    if (ov.cfg.settings == nullptr || args.size() < 2U)
-    {
-        PushOutput(st, "usage: get <id> | set <id> <value>");
+        AddLine(ctx, ConsoleSeverity::Warn, "usage: get <id> | set <id> <value>");
         return;
     }
-    const SettingSpec* spec = FindSetting(args[1]);
+    const std::string_view id = ctx.args[1];
+    const SettingSpec* spec = FindSetting(id);
     if (spec == nullptr)
     {
-        PushOutput(st, "unknown setting: " + args[1]);
+        AddLine(ctx, ConsoleSeverity::Error, std::format("unknown setting: {}", id));
         return;
     }
-    if (args[0] == "get")
+    if (core::EqualsIgnoreCaseAscii(ctx.args[0], "get"))
     {
-        PushOutput(st,
-                   std::format("{} = {}", spec->id, FormatSettingValue(*spec, *ov.cfg.settings)));
+        AddLine(ctx, ConsoleSeverity::Info,
+                std::format("{} = {}", spec->id, FormatSettingValue(*ov.cfg.settings, spec->id)));
         return;
     }
     if (overlay_detail::AssistsLocked(ov) && spec->vanilla_off)
     {
-        PushOutput(st, "disabled in vanilla/hardcore mode: " + std::string(spec->id));
+        AddLine(ctx, ConsoleSeverity::Warn,
+                std::format("disabled in vanilla/hardcore mode: {}", spec->id));
         return;
     }
     constexpr std::size_t kSetMinArgs = 3U;
-    if (args.size() < kSetMinArgs || !ApplySettingText(*spec, *ov.cfg.settings, args[2]))
+    std::string err;
+    if (ctx.args.size() < kSetMinArgs ||
+        !ApplySettingText(*ov.cfg.settings, spec->id, ctx.args[2], err))
     {
-        PushOutput(st, "invalid value for " + std::string(spec->id));
+        AddLine(ctx, ConsoleSeverity::Error,
+                err.empty() ? std::format("invalid value for {}", spec->id) : std::move(err));
         return;
     }
     overlay_detail::SaveCurrentSettings(ov);
-    PushOutput(st, std::format("{} = {}", spec->id, FormatSettingValue(*spec, *ov.cfg.settings)));
+    AddLine(ctx, ConsoleSeverity::Success,
+            std::format("{} = {}", spec->id, FormatSettingValue(*ov.cfg.settings, spec->id)));
 }
 
-void HandleHudCmd(ConsoleState& st, const Args& args, OverlayState& ov)
+void CmdFind(ConsoleCommandContext& ctx, OverlayState& ov)
+{
+    const auto matches = SearchSettingIds(ctx.raw_args);
+    if (matches.empty())
+    {
+        AddLine(ctx, ConsoleSeverity::Info, "no matching settings");
+        return;
+    }
+    const std::size_t shown = std::min(matches.size(), kMaxSearchResults);
+    for (std::size_t i = 0U; i < shown; ++i)
+    {
+        const std::string_view id = matches[i];
+        const std::string val =
+            ov.cfg.settings != nullptr ? FormatSettingValue(*ov.cfg.settings, id) : std::string{};
+        AddLine(ctx, ConsoleSeverity::Info,
+                val.empty() ? std::string(id) : std::format("{} = {}", id, val));
+    }
+    if (matches.size() > shown)
+    {
+        AddLine(ctx, ConsoleSeverity::Info,
+                std::format("... {} more (narrow query)", matches.size() - shown));
+    }
+}
+
+void CmdHud(ConsoleCommandContext& ctx, OverlayState& ov)
 {
     if (ov.cfg.settings == nullptr)
     {
         return;
     }
     Settings& s = *ov.cfg.settings;
-    if (args.size() < 2U)
+    if (ctx.args.size() < 2U)
     {
         overlay_detail::DispatchCommand(ov, overlay_detail::OverlayCommand::CycleMetricsHud);
     }
@@ -213,15 +239,16 @@ void HandleHudCmd(ConsoleState& st, const Args& args, OverlayState& ov)
     {
         constexpr int kHudModes = 3;
         s.metrics_hud_mode =
-            core::Clamp(static_cast<int>(std::strtol(args[1].c_str(), nullptr, kDecimalBase)), 0,
-                        kHudModes - 1);
+            core::Clamp(static_cast<int>(std::strtol(ctx.args[1].c_str(), nullptr, kDecimalBase)),
+                        0, kHudModes - 1);
         overlay_detail::SaveCurrentSettings(ov);
     }
-    PushOutput(st, std::format("metrics_hud_mode = {}", s.metrics_hud_mode));
+    AddLine(ctx, ConsoleSeverity::Success,
+            std::format("metrics_hud_mode = {}", s.metrics_hud_mode));
     overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Confirm);
 }
 
-void HandleVramCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayState& ov)
+void CmdVram(ConsoleCommandContext& ctx, OverlayState& ov)
 {
     if (ov.cfg.settings == nullptr)
     {
@@ -229,61 +256,285 @@ void HandleVramCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayS
     }
     ov.cfg.settings->debug_vram = !ov.cfg.settings->debug_vram;
     overlay_detail::SaveCurrentSettings(ov);
-    PushOutput(st, std::string("debug_vram = ") + (ov.cfg.settings->debug_vram ? "true" : "false"));
+    AddLine(ctx, ConsoleSeverity::Success,
+            std::string("debug_vram = ") + (ov.cfg.settings->debug_vram ? "true" : "false"));
     overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Confirm);
 }
 
-void HandleStatusCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayState& ov)
+void CmdStatus(ConsoleCommandContext& ctx, OverlayState& ov)
 {
     const Settings* s = ov.cfg.settings;
-    PushOutput(st, std::format("skin={} slot={} hud={}", ov.skin_atlas.Loaded() ? "loaded" : "none",
-                               ov.active_slot, s != nullptr ? s->metrics_hud_mode : 0));
+    AddLine(ctx, ConsoleSeverity::Info,
+            std::format("skin={} slot={} hud={} profiler={} inspector={}",
+                        ov.skin_atlas.Loaded() ? "loaded" : "none", ov.active_slot,
+                        s != nullptr ? s->metrics_hud_mode : 0,
+                        ov.dev_hud.profiler_visible ? "on" : "off",
+                        ov.dev_hud.inspector_visible ? "on" : "off"));
 }
 
-void HandleLogCmd(ConsoleState& st, const Args& args, OverlayState& ov)
+void CmdLog(ConsoleCommandContext& ctx, OverlayState& ov)
 {
-    const auto lvl = args.size() >= 2U ? core::Log::ParseLevel(args[1]) : std::nullopt;
+    const auto lvl = ctx.args.size() >= 2U ? core::Log::ParseLevel(ctx.args[1]) : std::nullopt;
     if (!lvl)
     {
-        PushOutput(st, "log levels: error, warn, info, debug");
+        AddLine(ctx, ConsoleSeverity::Warn, "log levels: error, warn, info, debug");
         return;
     }
     core::Log::SetLevel(*lvl);
-    const std::string lower = core::LowerAscii(args[1]);
+    const std::string lower = core::LowerAscii(ctx.args[1]);
     if (ov.cfg.settings != nullptr)
     {
         ov.cfg.settings->log_level = lower;
         overlay_detail::SaveCurrentSettings(ov);
     }
-    PushOutput(st, "log.level = " + lower);
+    AddLine(ctx, ConsoleSeverity::Success, "log.level = " + lower);
 }
 
-void HandleHelpCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayState& ov)
+bool TryEnterDevRoomHall(const machine::DevRoom& svc, OverlayState& ov)
 {
-    PushOutput(st, "commands: help, status, get <id>, set <id> <val>, log <lvl>, hud, vram, "
-                   "devroom, lua <code>, mods [reload], clear, close");
-    if (ov.cfg.console_script_cmds)
+    if (svc.enter_world_room != nullptr && svc.enter_world_room())
     {
-        const auto script_cmds = ov.cfg.console_script_cmds();
-        if (!script_cmds.empty())
+        overlay_detail::CloseAllMenus(ov);
+        return true;
+    }
+    return false;
+}
+
+bool TryHandleDevRoomHall(ConsoleCommandContext& ctx, OverlayState& ov)
+{
+    constexpr std::size_t kHallArgIndex = 2U;
+    if (ctx.args.size() <= kHallArgIndex)
+    {
+        return false;
+    }
+    char* end = nullptr;
+    const long room = std::strtol(ctx.args[kHallArgIndex].c_str(), &end, kDecimalBase);
+    if (end != ctx.args[kHallArgIndex].c_str() && *end == '\0')
+    {
+        overlay_detail::OpenDevRoom(ov, static_cast<int>(room));
+        return true;
+    }
+    AddLine(ctx, ConsoleSeverity::Error, "Invalid hall index");
+    return true;
+}
+
+bool TryHandleDevRoomSub(ConsoleCommandContext& ctx, const machine::DevRoom& svc, OverlayState& ov)
+{
+    const std::string sub = ctx.args.size() > 1U ? core::LowerAscii(ctx.args[1]) : std::string{};
+    if (sub == "menu" || sub == "overlay")
+    {
+        overlay_detail::OpenDevRoom(ov);
+        return true;
+    }
+    if (sub == "exit" || sub == "leave")
+    {
+        if (svc.exit_world_room != nullptr && svc.exit_world_room())
         {
-            std::string line = "mod cmds:";
-            for (const auto& [name, help] : script_cmds)
-            {
-                line += ' ';
-                line += name;
-                if (!help.empty())
-                {
-                    line += " (" + help + ")";
-                }
-                line += ',';
-            }
-            if (line.ends_with(','))
-            {
-                line.pop_back();
-            }
-            PushOutput(st, std::move(line));
+            overlay_detail::CloseAllMenus(ov);
+            return true;
         }
+        AddLine(ctx, ConsoleSeverity::Warn, "Not inside the Dev Room hall");
+        return true;
+    }
+    if (sub == "hall")
+    {
+        return TryHandleDevRoomHall(ctx, ov);
+    }
+    return false;
+}
+
+void CmdDevRoom(ConsoleCommandContext& ctx, OverlayState& ov)
+{
+    if (!IsDevEnabled(ov) || ov.cfg.game == nullptr || ov.cfg.game->dev_room.area_count == nullptr)
+    {
+        AddLine(ctx, ConsoleSeverity::Error, "Developer mode required");
+        return;
+    }
+    const machine::DevRoom& svc = ov.cfg.game->dev_room;
+    if (TryHandleDevRoomSub(ctx, svc, ov) || TryEnterDevRoomHall(svc, ov))
+    {
+        return;
+    }
+    overlay_detail::OpenDevRoom(ov);
+}
+
+void CmdMods(ConsoleCommandContext& ctx, OverlayState& ov)
+{
+    if (ctx.args.size() >= 2U && core::LowerAscii(ctx.args[1]) == "reload")
+    {
+        if (overlay_detail::AssistsLocked(ov))
+        {
+            AddLine(ctx, ConsoleSeverity::Warn, "disabled in vanilla/hardcore mode");
+            return;
+        }
+        AddLine(ctx, ov.cfg.console_mods_reload ? ConsoleSeverity::Success : ConsoleSeverity::Warn,
+                ov.cfg.console_mods_reload ? ov.cfg.console_mods_reload()
+                                           : std::string("mods reload unavailable"));
+        return;
+    }
+    AddLine(ctx, ConsoleSeverity::Info,
+            ov.cfg.console_mods_list ? ov.cfg.console_mods_list()
+                                     : std::string("no script mods loaded"));
+}
+
+void CmdReload(ConsoleCommandContext& ctx, OverlayState& ov)
+{
+    if (overlay_detail::AssistsLocked(ov))
+    {
+        AddLine(ctx, ConsoleSeverity::Warn, "disabled in vanilla/hardcore mode");
+        return;
+    }
+    const std::string_view target = ctx.args.size() >= 2U ? std::string_view(ctx.args[1]) : "all";
+    if (!ov.cfg.dev_reload)
+    {
+        AddLine(ctx, ConsoleSeverity::Warn, "hot reload unavailable");
+        return;
+    }
+    const auto [ok, msg] = ov.cfg.dev_reload(target);
+    AddLine(ctx, ok ? ConsoleSeverity::Success : ConsoleSeverity::Error, msg);
+    overlay_detail::PlayUISfx(ov, ok ? machine::SkinSfxId::Confirm : machine::SkinSfxId::Error);
+}
+
+void CmdWatch(ConsoleCommandContext& ctx, OverlayState& ov)
+{
+    if (!ov.cfg.dev_watch_cmd)
+    {
+        AddLine(ctx, ConsoleSeverity::Warn, "watch controller unavailable");
+        return;
+    }
+    AddLine(ctx, ConsoleSeverity::Info, ov.cfg.dev_watch_cmd(ctx.raw_args));
+}
+
+void CmdProfiler(ConsoleCommandContext& ctx, OverlayState& ov)
+{
+    if (ctx.args.size() >= 2U)
+    {
+        const std::string sub = core::LowerAscii(ctx.args[1]);
+        ov.dev_hud.profiler_visible = (sub == "on" || sub == "1" || sub == "true");
+    }
+    else
+    {
+        ov.dev_hud.profiler_visible = !ov.dev_hud.profiler_visible;
+    }
+    AddLine(ctx, ConsoleSeverity::Success,
+            std::format("profiler = {}", ov.dev_hud.profiler_visible ? "on" : "off"));
+}
+
+bool TrySetInspectorTab(DevHudState& hud, std::string_view arg) noexcept
+{
+    const std::string lower = core::LowerAscii(arg);
+    if (lower == "frame")
+    {
+        hud.inspector_tab = DevInspectorTab::Frame;
+    }
+    else if (lower == "profiler")
+    {
+        hud.inspector_tab = DevInspectorTab::Profiler;
+    }
+    else if (lower == "entities")
+    {
+        hud.inspector_tab = DevInspectorTab::Entities;
+    }
+    else if (lower == "reloads")
+    {
+        hud.inspector_tab = DevInspectorTab::Reloads;
+    }
+    else
+    {
+        return false;
+    }
+    hud.inspector_visible = true;
+    return true;
+}
+
+void CmdInspector(ConsoleCommandContext& ctx, OverlayState& ov)
+{
+    if (ctx.args.size() >= 2U)
+    {
+        const std::string sub = core::LowerAscii(ctx.args[1]);
+        if (sub == "on" || sub == "1" || sub == "true")
+        {
+            ov.dev_hud.inspector_visible = true;
+        }
+        else if (sub == "off" || sub == "0" || sub == "false")
+        {
+            ov.dev_hud.inspector_visible = false;
+        }
+        else if (!TrySetInspectorTab(ov.dev_hud, sub))
+        {
+            AddLine(ctx, ConsoleSeverity::Warn,
+                    "usage: inspector [on|off|frame|profiler|entities|reloads]");
+            return;
+        }
+    }
+    else
+    {
+        ov.dev_hud.inspector_visible = !ov.dev_hud.inspector_visible;
+    }
+    AddLine(ctx, ConsoleSeverity::Success,
+            std::format("inspector = {}", ov.dev_hud.inspector_visible ? "on" : "off"));
+}
+
+void CmdMetrics(ConsoleCommandContext& ctx, OverlayState& ov)
+{
+    if (ctx.args.size() >= 2U && core::LowerAscii(ctx.args[1]) == "reset")
+    {
+        if (ov.cfg.dev_metrics_reset)
+        {
+            ov.cfg.dev_metrics_reset();
+            AddLine(ctx, ConsoleSeverity::Success, "metrics reset");
+        }
+        else
+        {
+            AddLine(ctx, ConsoleSeverity::Warn, "metrics reset unavailable");
+        }
+        return;
+    }
+    const MetricsSummary& s = ov.metrics.summary;
+    AddLine(ctx, ConsoleSeverity::Info,
+            std::format("fps={:.1f} avg={:.2f}ms p95={:.2f}ms p99={:.2f}ms max={:.2f}ms",
+                        s.display_fps, s.avg_ms, s.p95_ms, s.p99_ms, s.max_ms));
+}
+
+void CmdLua(ConsoleCommandContext& ctx, OverlayState& ov)
+{
+    if (!IsDevEnabled(ov))
+    {
+        AddLine(ctx, ConsoleSeverity::Error, "Developer mode required");
+        return;
+    }
+    if (overlay_detail::AssistsLocked(ov))
+    {
+        AddLine(ctx, ConsoleSeverity::Warn, "disabled in vanilla/hardcore mode");
+        return;
+    }
+    if (ctx.raw_args.empty())
+    {
+        AddLine(ctx, ConsoleSeverity::Warn, "usage: lua <code>");
+        return;
+    }
+    if (!ov.cfg.console_eval_lua)
+    {
+        AddLine(ctx, ConsoleSeverity::Error, "Luau REPL unavailable");
+        return;
+    }
+    const auto [ok, text] = ov.cfg.console_eval_lua(ctx.raw_args);
+    AddLine(ctx, ok ? ConsoleSeverity::Success : ConsoleSeverity::Error,
+            ok ? text : ("error: " + text));
+    overlay_detail::PlayUISfx(ov, ok ? machine::SkinSfxId::Decide : machine::SkinSfxId::Error);
+}
+
+void CmdHelp(ConsoleCommandContext& ctx, const ConsoleRegistry& reg, OverlayState& ov)
+{
+    const auto help_lines =
+        reg.FormatHelp(ctx.raw_args, IsDevEnabled(ov), overlay_detail::AssistsLocked(ov));
+    for (const ConsoleLine& line : help_lines)
+    {
+        AddLine(ctx, line.severity, line.text);
+    }
+    if (!ctx.raw_args.empty())
+    {
+        return;
     }
     std::string actions = "actions:";
     for (const overlay_detail::OverlayCommandInfo& info : overlay_detail::OverlayCommandCatalog())
@@ -299,130 +550,191 @@ void HandleHelpCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayS
     {
         actions.pop_back();
     }
-    PushOutput(st, std::move(actions));
+    AddLine(ctx, ConsoleSeverity::Info, std::move(actions));
 }
 
-struct BuiltinCmd
+void RegisterSettingCommands(ConsoleRegistry& reg, OverlayState& ov)
 {
-    std::string_view name;
-    void (*run)(ConsoleState&, const Args&, OverlayState&);
-};
-
-bool TryEnterDevRoomHall(const machine::DevRoom& svc, OverlayState& ov)
-{
-    if (svc.enter_world_room != nullptr && svc.enter_world_room())
-    {
-        overlay_detail::CloseAllMenus(ov);
-        return true;
-    }
-    return false;
+    reg.Register({"get", "get <id>", "Read a setting value", "settings", false, false,
+                  CompleteSettingPrefix,
+                  [&ov](ConsoleCommandContext& ctx) { CmdGetSet(ctx, ov); }});
+    reg.Register({"set", "set <id> <value>", "Write a setting value", "settings", false, false,
+                  CompleteSettingPrefix,
+                  [&ov](ConsoleCommandContext& ctx) { CmdGetSet(ctx, ov); }});
+    reg.Register({"find",
+                  "find <query>",
+                  "Search settings",
+                  "settings",
+                  false,
+                  false,
+                  {},
+                  [&ov](ConsoleCommandContext& ctx) { CmdFind(ctx, ov); }});
 }
 
-bool TryHandleDevRoomSubcommand(ConsoleState& st, const Args& args, const machine::DevRoom& svc,
-                                OverlayState& ov)
+void RegisterSettingAndHudCommands(ConsoleRegistry& reg, OverlayState& ov)
 {
-    constexpr std::size_t kHallArgIndex = 2U;
-    const std::string sub = args.size() > 1U ? core::LowerAscii(args[1]) : std::string{};
-    if (sub == "menu" || sub == "overlay")
-    {
-        overlay_detail::OpenDevRoom(ov);
-        return true;
-    }
-    if (sub == "exit" || sub == "leave")
-    {
-        if (svc.exit_world_room != nullptr && svc.exit_world_room())
-        {
-            overlay_detail::CloseAllMenus(ov);
-            return true;
-        }
-        PushOutput(st, "Not inside the Dev Room hall");
-        return true;
-    }
-    if (sub == "hall" && args.size() > kHallArgIndex)
-    {
-        char* end = nullptr;
-        const long room = std::strtol(args[kHallArgIndex].c_str(), &end, 10);
-        if (end != args[kHallArgIndex].c_str() && *end == '\0')
-        {
-            overlay_detail::OpenDevRoom(ov, static_cast<int>(room));
-            return true;
-        }
-        PushOutput(st, "Invalid hall index");
-        return true;
-    }
-    return false;
+    static constexpr std::array<std::string_view, 4> kLvls = {"error", "warn", "info", "debug"};
+    reg.Register({"status",
+                  "status",
+                  "Print runtime status",
+                  "core",
+                  false,
+                  false,
+                  {},
+                  [&ov](ConsoleCommandContext& ctx) { CmdStatus(ctx, ov); }});
+    reg.Register({"hud",
+                  "hud [0..2]",
+                  "Cycle or set metrics HUD mode",
+                  "core",
+                  false,
+                  false,
+                  {},
+                  [&ov](ConsoleCommandContext& ctx) { CmdHud(ctx, ov); }});
+    reg.Register({"vram",
+                  "vram",
+                  "Toggle debug VRAM overlay",
+                  "core",
+                  false,
+                  false,
+                  {},
+                  [&ov](ConsoleCommandContext& ctx) { CmdVram(ctx, ov); }});
+    reg.Register({"log", "log <error|warn|info|debug>", "Set log verbosity", "core", false, false,
+                  [](std::string_view p) { return CompleteChoiceList(kLvls, p); },
+                  [&ov](ConsoleCommandContext& ctx) { CmdLog(ctx, ov); }});
+    RegisterSettingCommands(reg, ov);
 }
 
-void HandleDevRoomCmd(ConsoleState& st, const Args& args, OverlayState& ov)
+void RegisterDevReloadAndHudCommands(ConsoleRegistry& reg, OverlayState& ov)
 {
-    const Settings* settings = ov.cfg.settings;
-    if (settings == nullptr || !settings->developer_mode || ov.cfg.game == nullptr ||
-        ov.cfg.game->dev_room.area_count == nullptr)
+    static constexpr std::array<std::string_view, 2> kOnOff = {"on", "off"};
+    static constexpr std::array<std::string_view, 6> kInsp = {"on",       "off",      "frame",
+                                                              "profiler", "entities", "reloads"};
+    static constexpr std::array<std::string_view, 1> kReset = {"reset"};
+    reg.Register({"reload", "reload [category]", "Trigger live hot reload", "dev", true, false,
+                  CompleteReloadCategory,
+                  [&ov](ConsoleCommandContext& ctx) { CmdReload(ctx, ov); }});
+    reg.Register({"watch",
+                  "watch [args]",
+                  "Control file watch mode",
+                  "dev",
+                  true,
+                  false,
+                  {},
+                  [&ov](ConsoleCommandContext& ctx) { CmdWatch(ctx, ov); }});
+    reg.Register({"profiler", "profiler [on|off]", "Toggle Profiler HUD", "dev", true, false,
+                  [](std::string_view p) { return CompleteChoiceList(kOnOff, p); },
+                  [&ov](ConsoleCommandContext& ctx) { CmdProfiler(ctx, ov); }});
+    reg.Register({"inspector", "inspector [on|off|tab]", "Toggle Developer Inspector", "dev", true,
+                  false, [](std::string_view p) { return CompleteChoiceList(kInsp, p); },
+                  [&ov](ConsoleCommandContext& ctx) { CmdInspector(ctx, ov); }});
+    reg.Register({"metrics", "metrics [reset]", "Print or reset metrics", "dev", true, false,
+                  [](std::string_view p) { return CompleteChoiceList(kReset, p); },
+                  [&ov](ConsoleCommandContext& ctx) { CmdMetrics(ctx, ov); }});
+}
+
+void RegisterDevAndModCommands(ConsoleRegistry& reg, OverlayState& ov)
+{
+    static constexpr std::array<std::string_view, 1> kModSub = {"reload"};
+    reg.Register({"devroom",
+                  "devroom [menu|exit|hall <n>]",
+                  "Open or warp to Dev Room",
+                  "dev",
+                  false,
+                  false,
+                  {},
+                  [&ov](ConsoleCommandContext& ctx) { CmdDevRoom(ctx, ov); }});
+    reg.Register({"mods", "mods [reload]", "List or reload script mods", "mods", false, false,
+                  [](std::string_view p) { return CompleteChoiceList(kModSub, p); },
+                  [&ov](ConsoleCommandContext& ctx) { CmdMods(ctx, ov); }});
+    reg.Register({"lua",
+                  "lua <code>",
+                  "Evaluate Luau REPL snippet",
+                  "dev",
+                  false,
+                  false,
+                  {},
+                  [&ov](ConsoleCommandContext& ctx) { CmdLua(ctx, ov); }});
+    reg.Register({"luau",
+                  "luau <code>",
+                  "Evaluate Luau REPL snippet",
+                  "dev",
+                  false,
+                  false,
+                  {},
+                  [&ov](ConsoleCommandContext& ctx) { CmdLua(ctx, ov); }});
+    RegisterDevReloadAndHudCommands(reg, ov);
+}
+
+void RegisterDynamicScriptCommands(ConsoleRegistry& reg, OverlayState& ov)
+{
+    if (!ov.cfg.console_script_cmds)
     {
-        PushOutput(st, "Developer mode required");
         return;
     }
-    const machine::DevRoom& svc = ov.cfg.game->dev_room;
-    if (TryHandleDevRoomSubcommand(st, args, svc, ov) || TryEnterDevRoomHall(svc, ov))
+    for (const auto& [name, help] : ov.cfg.console_script_cmds())
     {
-        return;
+        std::string cmd_name = name;
+        reg.Register({name,
+                      name,
+                      help,
+                      "mod",
+                      false,
+                      false,
+                      {},
+                      [&ov, cmd_name = std::move(cmd_name)](ConsoleCommandContext& ctx)
+                      {
+                          if (!ov.cfg.console_script_cmd)
+                          {
+                              return;
+                          }
+                          const auto res = ov.cfg.console_script_cmd(cmd_name, ctx.raw_args);
+                          if (res && !res->empty())
+                          {
+                              AddLine(ctx, ConsoleSeverity::Info, *res);
+                          }
+                          overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Decide);
+                      }});
     }
-    overlay_detail::OpenDevRoom(ov);
 }
 
-void HandleModsCmd(ConsoleState& st, const Args& args, OverlayState& ov)
+ConsoleRegistry BuildConsoleRegistry(ConsoleState& st, OverlayState& ov)
 {
-    if (args.size() >= 2U && core::LowerAscii(args[1]) == "reload")
-    {
-        if (overlay_detail::AssistsLocked(ov))
-        {
-            PushOutput(st, "disabled in vanilla/hardcore mode");
-            return;
-        }
-        PushOutput(st, ov.cfg.console_mods_reload ? ov.cfg.console_mods_reload()
-                                                  : std::string("mods reload unavailable"));
-        return;
-    }
-    PushOutput(st, ov.cfg.console_mods_list ? ov.cfg.console_mods_list()
-                                            : std::string("no script mods loaded"));
+    ConsoleRegistry reg;
+    reg.Register({"clear",
+                  "clear",
+                  "Clear console output",
+                  "core",
+                  false,
+                  false,
+                  {},
+                  [&st](ConsoleCommandContext&) { ClearConsoleOutput(st); }});
+    reg.Register(
+        {"close",
+         "close",
+         "Close developer console",
+         "core",
+         false,
+         false,
+         {},
+         [&ov](ConsoleCommandContext&)
+         { overlay_detail::DispatchCommand(ov, overlay_detail::OverlayCommand::Resume); }});
+    RegisterSettingAndHudCommands(reg, ov);
+    RegisterDevAndModCommands(reg, ov);
+    RegisterDynamicScriptCommands(reg, ov);
+    reg.Register({"help",
+                  "help [topic]",
+                  "List commands and actions",
+                  "core",
+                  false,
+                  false,
+                  {},
+                  [&reg, &ov](ConsoleCommandContext& ctx) { CmdHelp(ctx, reg, ov); }});
+    return reg;
 }
 
-std::string_view CommandRemainder(std::string_view raw_line) noexcept
+std::vector<ConsoleLine> CollectLines(const ConsoleState& st)
 {
-    std::size_t i = 0U;
-    while (i < raw_line.size() && (raw_line[i] == ' ' || raw_line[i] == '\t'))
-    {
-        ++i;
-    }
-    while (i < raw_line.size() && raw_line[i] != ' ' && raw_line[i] != '\t')
-    {
-        ++i;
-    }
-    while (i < raw_line.size() && (raw_line[i] == ' ' || raw_line[i] == '\t'))
-    {
-        ++i;
-    }
-    return raw_line.substr(i);
-}
-
-constexpr std::array<BuiltinCmd, 11> kBuiltinCmds = {{
-    {"help", HandleHelpCmd},
-    {"clear", [](ConsoleState& st, const Args&, OverlayState&) { st.output.clear(); }},
-    {"close", [](ConsoleState&, const Args&, OverlayState& ov)
-     { overlay_detail::DispatchCommand(ov, overlay_detail::OverlayCommand::Resume); }},
-    {"status", HandleStatusCmd},
-    {"hud", HandleHudCmd},
-    {"vram", HandleVramCmd},
-    {"log", HandleLogCmd},
-    {"get", HandleGetSet},
-    {"set", HandleGetSet},
-    {"devroom", HandleDevRoomCmd},
-    {"mods", HandleModsCmd},
-}};
-
-std::vector<std::string> CollectLines(const ConsoleState& st)
-{
-    std::vector<std::string> lines;
+    std::vector<ConsoleLine> lines;
     std::string tail(kLogTailBytes, '\0');
     tail.resize(core::Log::CopyTailUnsafe(tail));
     for (std::size_t pos = 0U; pos < tail.size();)
@@ -431,12 +743,28 @@ std::vector<std::string> CollectLines(const ConsoleState& st)
         const std::size_t end = nl == std::string::npos ? tail.size() : nl;
         if (end > pos)
         {
-            lines.push_back(tail.substr(pos, end - pos));
+            lines.push_back(ConsoleLine{.severity = ConsoleSeverity::Info,
+                                        .text = tail.substr(pos, end - pos)});
         }
         pos = nl == std::string::npos ? tail.size() : nl + 1U;
     }
-    lines.insert(lines.end(), st.output.begin(), st.output.end());
+    lines.insert(lines.end(), st.entries.begin(), st.entries.end());
     return lines;
+}
+
+Color4 SeverityColor(ConsoleSeverity severity, const theme::UITheme& ui_theme) noexcept
+{
+    switch (severity)
+    {
+    case ConsoleSeverity::Success:
+        return kSuccessColor;
+    case ConsoleSeverity::Warn:
+        return kWarnColor;
+    case ConsoleSeverity::Error:
+        return ui_theme.danger;
+    default:
+        return ui_theme.text_primary;
+    }
 }
 
 void HandleHistoryNav(ConsoleState& st, int dir)
@@ -452,6 +780,39 @@ void HandleHistoryNav(ConsoleState& st, int dir)
     st.input = (st.history_cursor >= 0 && st.history_cursor < n)
                    ? st.history[static_cast<std::size_t>(st.history_cursor)]
                    : std::string{};
+    st.completion_hint.clear();
+}
+
+void HandleTabComplete(ConsoleState& st, OverlayState& ov)
+{
+    const ConsoleRegistry reg = BuildConsoleRegistry(st, ov);
+    const CompletionResult res =
+        reg.Complete(st.input, IsDevEnabled(ov), overlay_detail::AssistsLocked(ov));
+    if (!res.completed.empty())
+    {
+        st.input = res.completed;
+    }
+    if (res.candidates.size() <= 1U)
+    {
+        st.completion_hint.clear();
+        return;
+    }
+    std::string list;
+    const std::size_t shown = std::min(res.candidates.size(), kMaxHintCandidates);
+    for (std::size_t i = 0U; i < shown; ++i)
+    {
+        if (i > 0U)
+        {
+            list += "  ";
+        }
+        list += res.candidates[i];
+    }
+    if (res.candidates.size() > shown)
+    {
+        list += std::format("  (+{})", res.candidates.size() - shown);
+    }
+    st.completion_hint = list;
+    PushEntry(st, ConsoleSeverity::Info, "matches: " + list);
 }
 
 void StepQuickFocus(ConsoleState& st, NavMask nav_fired, OverlayState& ov)
@@ -491,7 +852,7 @@ void HandleConsoleNav(ConsoleState& st, const TextInputEvent& text_ev, NavMask n
 void DrawConsoleLog(const Canvas& c, const ConsoleState& st, const Rect& log_box, float f,
                     const theme::UITheme& ui_theme)
 {
-    const std::vector<std::string> lines = CollectLines(st);
+    const std::vector<ConsoleLine> lines = CollectLines(st);
     const bool gs = ui_theme.HasGameStyle();
     const float line_f =
         gs ? (static_cast<float>(std::max(1, GamePixelScale(c))) * kGameGlyphBaseH) : f;
@@ -504,9 +865,10 @@ void DrawConsoleLog(const Canvas& c, const ConsoleState& st, const Rect& log_box
     float y = log_box.y0;
     for (int i = std::max(0, end_idx - vis); i < end_idx; ++i)
     {
-        const std::string fit =
-            FitUIText(c, lines[static_cast<std::size_t>(i)], line_f, log_box.W(), ui_theme);
-        DrawUIText(c, {log_box.x0, y}, line_f, ui_theme.text_primary, 1.0F, fit, ui_theme);
+        const ConsoleLine& entry = lines[static_cast<std::size_t>(i)];
+        const std::string fit = FitUIText(c, entry.text, line_f, log_box.W(), ui_theme);
+        DrawUIText(c, {log_box.x0, y}, line_f, SeverityColor(entry.severity, ui_theme), 1.0F, fit,
+                   ui_theme);
         y += step;
     }
     c.PopClipRect();
@@ -573,87 +935,80 @@ bool AppendTypedChars(ConsoleState& st, std::string_view text)
         if (static_cast<unsigned char>(ch) >= kAsciiPrintableMin)
         {
             st.input.push_back(ch);
+            st.completion_hint.clear();
         }
     }
     return false;
 }
 
+void DrawConsoleInputBox(const Canvas& c, const ConsoleState& st, const Rect& input_box, float f,
+                         float radius, const theme::UITheme& ui_theme)
+{
+    DrawUIBox(c, input_box, ui_theme, kPanelAlpha, radius * kHalf, true);
+    const std::string prompt = "> " + st.input + "_";
+    const float inner_w = input_box.W() - f;
+    const std::string fit_p = FitUIText(c, prompt, f, inner_w, ui_theme);
+    const float py =
+        input_box.y0 + ((input_box.H() - MeasureUIText(c, fit_p, f, ui_theme).y) * kHalf);
+    DrawUIText(c, {input_box.x0 + (f * kHalf), py}, f, ui_theme.text_primary, 1.0F, fit_p,
+               ui_theme);
+    if (!st.completion_hint.empty())
+    {
+        const float used = MeasureUIText(c, fit_p, f, ui_theme).x + f;
+        const float rem = inner_w - used;
+        constexpr float kMinHintWidthEm = 4.0F;
+        if (rem > f * kMinHintWidthEm)
+        {
+            const std::string hint = FitUIText(c, "[" + st.completion_hint + "]", f, rem, ui_theme);
+            DrawUIText(c, {input_box.x0 + (f * kHalf) + used, py}, f, ui_theme.text_muted, 1.0F,
+                       hint, ui_theme);
+        }
+    }
 }
+
+} // namespace
 
 void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayState& ov)
 {
-    const Args args = SplitArgs(raw_line);
-    if (args.empty())
+    const auto tokens = ConsoleRegistry::Tokenize(raw_line);
+    if (tokens.empty())
     {
         return;
     }
-    PushOutput(st, "> " + std::string(raw_line));
-    const std::string cmd = core::LowerAscii(args[0]);
-    if (cmd == "lua" || cmd == "luau")
+    PushEntry(st, ConsoleSeverity::Info, "> " + std::string(raw_line));
+    ConsoleRegistry reg = BuildConsoleRegistry(st, ov);
+    const std::string cmd = core::LowerAscii(tokens[0]);
+    if (reg.Find(cmd) != nullptr)
     {
-        const Settings* settings = ov.cfg.settings;
-        if (settings == nullptr || !settings->developer_mode)
-        {
-            PushOutput(st, "Developer mode required");
-            return;
-        }
-        if (overlay_detail::AssistsLocked(ov))
-        {
-            PushOutput(st, "disabled in vanilla/hardcore mode");
-            return;
-        }
-        const std::string_view code = CommandRemainder(raw_line);
-        if (code.empty())
-        {
-            PushOutput(st, "usage: lua <code>");
-            return;
-        }
-        if (!ov.cfg.console_eval_lua)
-        {
-            PushOutput(st, "Luau REPL unavailable");
-            return;
-        }
-        const auto [ok, text] = ov.cfg.console_eval_lua(code);
-        PushOutput(st, ok ? text : ("error: " + text));
-        overlay_detail::PlayUISfx(ov, ok ? machine::SkinSfxId::Decide : machine::SkinSfxId::Error);
+        std::vector<ConsoleLine> out;
+        ConsoleCommandContext ctx{
+            .args = {},
+            .raw_args = {},
+            .out = &out,
+            .developer_mode = IsDevEnabled(ov),
+            .vanilla = overlay_detail::AssistsLocked(ov),
+            .hardcore = ov.cfg.ra_hardcore || (ov.cfg.is_hardcore && ov.cfg.is_hardcore()),
+        };
+        (void)reg.Execute(raw_line, ctx);
+        FlushLines(st, out);
         return;
-    }
-    for (const BuiltinCmd& b : kBuiltinCmds)
-    {
-        if (b.name == cmd)
-        {
-            b.run(st, args, ov);
-            return;
-        }
-    }
-    if (ov.cfg.console_script_cmd)
-    {
-        if (const auto output = ov.cfg.console_script_cmd(cmd, CommandRemainder(raw_line)))
-        {
-            if (!output->empty())
-            {
-                PushOutput(st, *output);
-            }
-            overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Decide);
-            return;
-        }
     }
     if (const overlay_detail::OverlayCommandInfo* info = overlay_detail::FindOverlayCommand(cmd);
         info != nullptr)
     {
         if (overlay_detail::AssistsLocked(ov) && info->vanilla_disabled)
         {
-            PushOutput(st, "disabled in vanilla/hardcore mode: " + cmd);
+            PushEntry(st, ConsoleSeverity::Warn, "disabled in vanilla/hardcore mode: " + cmd);
         }
         else
         {
             overlay_detail::DispatchCommand(ov, info->id);
-            PushOutput(st, "ran: " + std::string(info->label));
+            PushEntry(st, ConsoleSeverity::Success, "ran: " + std::string(info->label));
         }
         overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Decide);
         return;
     }
-    PushOutput(st, "unknown command: " + cmd + " (try 'help')");
+    PushEntry(st, ConsoleSeverity::Error, "unknown command: " + cmd + " (try 'help')");
     overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Error);
 }
 
@@ -663,17 +1018,24 @@ bool UpdateConsole(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_
     if (text_ev.escape || (nav_fired & Bit(NavKey::Back)) != 0U ||
         AppendTypedChars(st, text_ev.text))
     {
+        st.completion_hint.clear();
         return true;
     }
     if (text_ev.backspace && !st.input.empty())
     {
         st.input.pop_back();
+        st.completion_hint.clear();
+    }
+    if (text_ev.tab)
+    {
+        HandleTabComplete(st, ov);
     }
     HandleConsoleNav(st, text_ev, nav_fired, ov);
     if (text_ev.enter)
     {
         const std::string cmd = std::exchange(st.input, {});
         st.history_cursor = -1;
+        st.completion_hint.clear();
         if (!cmd.empty())
         {
             st.history.push_back(cmd);
@@ -687,15 +1049,20 @@ bool UpdateConsole(ConsoleState& st, const TextInputEvent& text_ev, NavMask nav_
     return false;
 }
 
-void DrawConsoleInputBox(const Canvas& c, const ConsoleState& st, const Rect& input_box, float f,
-                         float radius, const theme::UITheme& ui_theme)
+void DrawConsoleFooter(const Canvas& c, const Rect& footer, float f, Device device,
+                       const Keybindings& bindings, const theme::UITheme& ui_theme)
 {
-    DrawUIBox(c, input_box, ui_theme, kPanelAlpha, radius * kHalf, true);
-    const std::string fit_p = FitUIText(c, "> " + st.input + "_", f, input_box.W() - f, ui_theme);
-    DrawUIText(c,
-               {input_box.x0 + (f * kHalf),
-                input_box.y0 + ((input_box.H() - MeasureUIText(c, fit_p, f, ui_theme).y) * kHalf)},
-               f, ui_theme.text_primary, 1.0F, fit_p, ui_theme);
+    const FooterHintBarSpec spec{.area = footer,
+                                 .font = f,
+                                 .hint_font = f,
+                                 .status_font = f,
+                                 .alpha = 1.0F,
+                                 .pad = 0.0F,
+                                 .hints = kConsoleHints,
+                                 .status = {},
+                                 .probe_name = {},
+                                 .draw_box = false};
+    DrawFooterHintBar(c, spec, device, bindings, ui_theme);
 }
 
 void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
@@ -736,18 +1103,7 @@ void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
     DrawConsoleLog(c, st, log_box, f, ui_theme);
     DrawConsoleInputBox(c, st, input_box, f, radius, ui_theme);
     DrawQuickCmdBar(c, st, quick_bar, f, ui_theme);
-    DrawFooterHintBar(c,
-                      FooterHintBarSpec{.area = footer,
-                                        .font = f,
-                                        .hint_font = f,
-                                        .status_font = f,
-                                        .alpha = 1.0F,
-                                        .pad = 0.0F,
-                                        .hints = kConsoleHints,
-                                        .status = {},
-                                        .probe_name = {},
-                                        .draw_box = false},
-                      device, bindings, ui_theme);
+    DrawConsoleFooter(c, footer, f, device, bindings, ui_theme);
 }
 
-}
+} // namespace engine::ui

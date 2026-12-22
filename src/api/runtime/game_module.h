@@ -85,6 +85,7 @@ struct GameModuleDescriptor
     const char* module_git_commit_full = nullptr;
     const char* decomp_git_commit = nullptr;
     const char* decomp_git_commit_full = nullptr;
+    void (*on_shutdown)() = nullptr;
 };
 
 using GameModuleInitFn = bool (*)(const GameModuleHost* host, GameModuleDescriptor* out);

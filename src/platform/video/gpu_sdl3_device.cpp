@@ -7,6 +7,7 @@
 #include "base/os.h"
 #include "gpu_sdl3_internal.h"
 #include "platform/video/gpu_frame_replay.h"
+#include "platform/video/shader_hot_reload.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
@@ -22,6 +23,7 @@
 #include <format>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -189,23 +191,122 @@ GpuPipelineHandle CreatePresentPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
                                   sample_count);
 }
 
+constexpr std::size_t kCoreShaderCount = 4U;
+
+struct CorePipelinesCandidate
+{
+    std::array<GpuPipelineHandle, kPsxBlendPipeCount> psx_pipes{};
+    GpuPipelineHandle clear_pipe;
+    std::size_t override_count = 0U;
+};
+
+struct ResolvedShaderSpec
+{
+    std::string_view stem;
+    const std::uint8_t* fallback = nullptr;
+    std::size_t fallback_len = 0U;
+    SDL_GPUShaderStage stage = SDL_GPU_SHADERSTAGE_VERTEX;
+    std::uint32_t samplers = 0U;
+    std::uint32_t uniform_buffers = 0U;
+};
+
+GpuShaderHandle CreateResolvedShader(const ResolvedShaderSpec& spec,
+                                     const CompiledShaderCache* cache, std::size_t& override_count,
+                                     std::string& error_out)
+{
+    std::vector<std::uint8_t> override_bytes;
+    ShaderSpvView view{};
+    if (!ResolveShaderSpv(spec.stem, spec.fallback, spec.fallback_len, override_bytes, view,
+                          error_out, cache))
+    {
+        return {};
+    }
+    if (view.from_override)
+    {
+        ++override_count;
+    }
+    GpuShaderHandle shader =
+        CreateSpvShader({view.data, view.size, spec.stage, spec.samplers, spec.uniform_buffers});
+    if (!shader)
+    {
+        error_out = std::format(R"(failed to create shader "{}": {})", spec.stem, SDL_GetError());
+    }
+    return shader;
+}
+
+bool BuildCorePipelines(CorePipelinesCandidate& out, const CompiledShaderCache* cache,
+                        std::string& error_out)
+{
+    constexpr std::uint32_t kPsxFragSamplers = 3U;
+    std::size_t overrides = 0U;
+    const GpuShaderHandle psx_vs =
+        CreateResolvedShader({"psx.vert", frontend::kPsxVertSpv, frontend::kPsxVertSpvLen,
+                              SDL_GPU_SHADERSTAGE_VERTEX, 0U, 1U},
+                             cache, overrides, error_out);
+    const GpuShaderHandle psx_fs =
+        CreateResolvedShader({"psx.frag", frontend::kPsxFragSpv, frontend::kPsxFragSpvLen,
+                              SDL_GPU_SHADERSTAGE_FRAGMENT, kPsxFragSamplers, 1U},
+                             cache, overrides, error_out);
+    const GpuShaderHandle clr_vs =
+        CreateResolvedShader({"clear.vert", frontend::kClearVertSpv, frontend::kClearVertSpvLen,
+                              SDL_GPU_SHADERSTAGE_VERTEX, 0U, 1U},
+                             cache, overrides, error_out);
+    const GpuShaderHandle clr_fs =
+        CreateResolvedShader({"clear.frag", frontend::kClearFragSpv, frontend::kClearFragSpvLen,
+                              SDL_GPU_SHADERSTAGE_FRAGMENT, 0U, 0U},
+                             cache, overrides, error_out);
+    if (!psx_vs || !psx_fs || !clr_vs || !clr_fs)
+    {
+        return false;
+    }
+    if (!CreatePsxPipelineSet(psx_vs.Get(), psx_fs.Get(), SDL_GPU_SAMPLECOUNT_1, out.psx_pipes))
+    {
+        error_out = std::format("failed to create PSX graphics pipelines: {}", SDL_GetError());
+        return false;
+    }
+    out.clear_pipe = CreateClearPipeline(clr_vs.Get(), clr_fs.Get());
+    if (!out.clear_pipe)
+    {
+        error_out = std::format("failed to create clear graphics pipeline: {}", SDL_GetError());
+        return false;
+    }
+    out.override_count = overrides;
+    return true;
+}
+
+void ResetLazyPipelinesAfterReload()
+{
+    auto& res = ActiveGpu().res;
+    ReleaseMsaaPipelines();
+    for (std::size_t i = 0U; i < kPresentPipelineCacheCount; ++i)
+    {
+        res.present_pipes[i].Reset();
+        res.present_pipe_formats[i] = SDL_GPU_TEXTUREFORMAT_INVALID;
+    }
+    for (PostPassResource& slot : res.post_passes)
+    {
+        slot.pipe.Reset();
+        slot.pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+        slot.pipe_spv = nullptr;
+    }
+    for (GpuComputePipelineHandle& pipe : ActiveGpu().tex_cache.upscale_compute_pipes)
+    {
+        pipe.Reset();
+    }
+}
+
 bool CreatePipelines()
 {
-    const GpuShaderHandle psx_vs = CreateSpvShader(
-        {frontend::kPsxVertSpv, frontend::kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-    const GpuShaderHandle psx_fs = CreateSpvShader(
-        {frontend::kPsxFragSpv, frontend::kPsxFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1});
-    const GpuShaderHandle clr_vs = CreateSpvShader(
-        {frontend::kClearVertSpv, frontend::kClearVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-    const GpuShaderHandle clr_fs = CreateSpvShader(
-        {frontend::kClearFragSpv, frontend::kClearFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
-    if (psx_vs && psx_fs && clr_vs && clr_fs)
+    CorePipelinesCandidate candidate;
+    std::string error;
+    if (!BuildCorePipelines(candidate, nullptr, error))
     {
-        (void)CreatePsxPipelineSet(psx_vs.Get(), psx_fs.Get(), SDL_GPU_SAMPLECOUNT_1,
-                                   ActiveGpu().res.psx_pipes);
-        ActiveGpu().res.clear_pipe = CreateClearPipeline(clr_vs.Get(), clr_fs.Get());
+        core::Log::Error("psyz", "{}", error);
+        return false;
     }
-    return ActiveGpu().res.psx_pipes[0] && ActiveGpu().res.clear_pipe;
+    ActiveGpu().res.psx_pipes = std::move(candidate.psx_pipes);
+    ActiveGpu().res.clear_pipe = std::move(candidate.clear_pipe);
+    return true;
 }
 
 bool SetDriverVsync(bool enable, bool allow_immediate)
@@ -702,6 +803,44 @@ unsigned TargetRenderScaleFor(unsigned logical_res) noexcept
     return scale;
 }
 
+namespace
+{
+struct MsaaShaderSet
+{
+    GpuShaderHandle psx_vs;
+    GpuShaderHandle psx_fs;
+    GpuShaderHandle seed_vs;
+    GpuShaderHandle seed_fs;
+};
+
+bool LoadMsaaShaderSet(MsaaShaderSet& out)
+{
+    constexpr std::uint32_t kPsxFragSamplers = 3U;
+    std::size_t ignored_overrides = 0U;
+    std::string error;
+    out.psx_vs = CreateResolvedShader({"psx.vert", frontend::kPsxVertSpv, frontend::kPsxVertSpvLen,
+                                       SDL_GPU_SHADERSTAGE_VERTEX, 0U, 1U},
+                                      nullptr, ignored_overrides, error);
+    out.psx_fs = CreateResolvedShader({"psx.frag", frontend::kPsxFragSpv, frontend::kPsxFragSpvLen,
+                                       SDL_GPU_SHADERSTAGE_FRAGMENT, kPsxFragSamplers, 1U},
+                                      nullptr, ignored_overrides, error);
+    out.seed_vs =
+        CreateResolvedShader({"present.vert", frontend::kPresentVertSpv,
+                              frontend::kPresentVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0U, 0U},
+                             nullptr, ignored_overrides, error);
+    out.seed_fs =
+        CreateResolvedShader({"present.frag", frontend::kPresentFragSpv,
+                              frontend::kPresentFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 1U, 1U},
+                             nullptr, ignored_overrides, error);
+    if (!out.psx_vs || !out.psx_fs || !out.seed_vs || !out.seed_fs)
+    {
+        core::Log::Error("psyz", "MSAA shader load failed: {}", error);
+        return false;
+    }
+    return true;
+}
+} // namespace
+
 bool EnsureMsaaPipelines(SDL_GPUSampleCount samples)
 {
     if (!ActiveGpu().res.device || samples == SDL_GPU_SAMPLECOUNT_1)
@@ -713,32 +852,25 @@ bool EnsureMsaaPipelines(SDL_GPUSampleCount samples)
     {
         return true;
     }
-    const GpuShaderHandle psx_vs = CreateSpvShader(
-        {frontend::kPsxVertSpv, frontend::kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-    const GpuShaderHandle psx_fs = CreateSpvShader(
-        {frontend::kPsxFragSpv, frontend::kPsxFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1});
-    const GpuShaderHandle seed_vs =
-        CreateSpvShader({frontend::kPresentVertSpv, frontend::kPresentVertSpvLen,
-                         SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
-    const GpuShaderHandle seed_fs =
-        CreateSpvShader({frontend::kPresentFragSpv, frontend::kPresentFragSpvLen,
-                         SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1});
-    if (!psx_vs || !psx_fs || !seed_vs || !seed_fs)
+    MsaaShaderSet shaders;
+    if (!LoadMsaaShaderSet(shaders))
     {
         return false;
     }
-    const bool pipes_ok =
-        CreatePsxPipelineSet(psx_vs.Get(), psx_fs.Get(), samples, ActiveGpu().res.psx_msaa_pipes);
+    constexpr std::uint32_t kPsxFragSamplers = 3U;
+    const bool pipes_ok = CreatePsxPipelineSet(shaders.psx_vs.Get(), shaders.psx_fs.Get(), samples,
+                                               ActiveGpu().res.psx_msaa_pipes);
     const GpuShaderHandle psx_msaa_blend_fs =
         CreateSpvShader({frontend::kPsxMsaaBlendFragSpv, frontend::kPsxMsaaBlendFragSpvLen,
-                         SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1});
+                         SDL_GPU_SHADERSTAGE_FRAGMENT, kPsxFragSamplers, 1U});
     if (psx_msaa_blend_fs)
     {
         ActiveGpu().res.psx_msaa_blend_pipe =
-            CreatePsxPipeline(psx_vs.Get(), psx_msaa_blend_fs.Get(), samples);
+            CreatePsxPipeline(shaders.psx_vs.Get(), psx_msaa_blend_fs.Get(), samples);
     }
-    ActiveGpu().res.msaa_seed_pipe = CreatePresentPipeline(
-        seed_vs.Get(), seed_fs.Get(), SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, samples);
+    ActiveGpu().res.msaa_seed_pipe =
+        CreatePresentPipeline(shaders.seed_vs.Get(), shaders.seed_fs.Get(),
+                              SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, samples);
     ActiveGpu().res.msaa_pipe_samples =
         (pipes_ok && ActiveGpu().res.msaa_seed_pipe) ? samples : SDL_GPU_SAMPLECOUNT_1;
     return pipes_ok && ActiveGpu().res.msaa_seed_pipe;
@@ -1940,6 +2072,39 @@ const char* GetGpuDriverName()
     }
     const char* name = SDL_GetGPUDeviceDriver(ActiveGpu().res.device.get());
     return name != nullptr ? name : "unknown";
+}
+
+ShaderReloadResult ReloadShaders()
+{
+    using namespace gpu_detail;
+    const std::filesystem::path dir = ShaderOverrideDirectory();
+    CompiledShaderCache compiled_cache;
+    std::size_t validated_count = 0U;
+    std::string error;
+    if (!dir.empty() &&
+        !ValidateShaderOverrideDirectory(dir, validated_count, &compiled_cache, error))
+    {
+        return {.ok = false, .reloaded_count = 0U, .error = std::move(error)};
+    }
+    if (!ActiveGpu().res.device || !ActiveGpu().res.init_ok)
+    {
+        BumpShaderReloadGeneration();
+        return {.ok = true, .reloaded_count = validated_count, .error = {}};
+    }
+    CorePipelinesCandidate candidate;
+    if (!BuildCorePipelines(candidate, &compiled_cache, error))
+    {
+        return {.ok = false, .reloaded_count = 0U, .error = std::move(error)};
+    }
+    WaitGpuIdle();
+    ActiveGpu().res.psx_pipes = std::move(candidate.psx_pipes);
+    ActiveGpu().res.clear_pipe = std::move(candidate.clear_pipe);
+    ResetLazyPipelinesAfterReload();
+    ActiveGpu().motion_state.replay_dirty = true;
+    BumpShaderReloadGeneration();
+    const std::size_t count =
+        dir.empty() ? kCoreShaderCount : std::max(candidate.override_count, validated_count);
+    return {.ok = true, .reloaded_count = count, .error = {}};
 }
 
 void SetVsyncMode(int mode)

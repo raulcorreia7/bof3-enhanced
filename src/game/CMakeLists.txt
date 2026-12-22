@@ -361,21 +361,63 @@ else()
     )
 endif()
 
-add_library(bof3_data_tables OBJECT data_tables.cpp)
-set_target_properties(bof3_data_tables PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
-target_include_directories(bof3_data_tables PRIVATE "${PROJECT_SOURCE_DIR}/src/api")
-target_link_libraries(bof3_data_tables PRIVATE bof3_psyq_compat)
-target_compile_options(bof3_data_tables PRIVATE ${_port_game_c_args})
+function(add_game_object_library target)
+    cmake_parse_arguments(
+        ARG
+        "EXCLUDE_FROM_ALL;C_ONLY"
+        ""
+        "SOURCES;INCLUDE_DIRS;PUBLIC_INCLUDE_DIRS;EXTRA_COMPILE_OPTIONS"
+        ${ARGN}
+    )
+    set(_obj_args OBJECT)
+    if(ARG_EXCLUDE_FROM_ALL)
+        list(APPEND _obj_args EXCLUDE_FROM_ALL)
+    endif()
+    add_library(${target} ${_obj_args} ${ARG_SOURCES})
+    if(ARG_C_ONLY)
+        set_target_properties(
+            ${target}
+            PROPERTIES
+                C_STANDARD 17
+                C_STANDARD_REQUIRED ON
+                C_EXTENSIONS OFF
+                UNITY_BUILD OFF
+        )
+    else()
+        set_target_properties(
+            ${target}
+            PROPERTIES
+                CXX_STANDARD 23
+                CXX_STANDARD_REQUIRED ON
+                CXX_EXTENSIONS OFF
+                UNITY_BUILD OFF
+        )
+    endif()
+    if(ARG_PUBLIC_INCLUDE_DIRS)
+        target_include_directories(${target} PUBLIC ${ARG_PUBLIC_INCLUDE_DIRS})
+    endif()
+    if(ARG_INCLUDE_DIRS)
+        target_include_directories(${target} PRIVATE ${ARG_INCLUDE_DIRS})
+    endif()
+    target_link_libraries(${target} PRIVATE bof3_psyq_compat)
+    target_compile_options(${target} PRIVATE ${_port_game_c_args} ${ARG_EXTRA_COMPILE_OPTIONS})
+endfunction()
+
+add_game_object_library(
+    bof3_data_tables
+    SOURCES data_tables.cpp
+    INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/api"
+)
 
 if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
-    add_library(bof3_title_menu OBJECT title/title_menu.cpp inventory_edit.cpp)
-    target_include_directories(bof3_title_menu PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
+    add_game_object_library(
+        bof3_title_menu
+        SOURCES title/title_menu.cpp inventory_edit.cpp
+        INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api"
+    )
     if(TARGET modding)
         target_sources(bof3_title_menu PRIVATE mod_records.cpp)
     endif()
-    set_target_properties(bof3_title_menu PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
-    target_link_libraries(bof3_title_menu PRIVATE bof3_psyq_compat)
-    target_compile_options(bof3_title_menu PRIVATE ${_port_game_c_args})
 endif()
 
 if(BOF3_ENHANCED)
@@ -395,10 +437,12 @@ if(BOF3_ENHANCED)
         COMMENT "Generating the raw symbol and type registry"
         VERBATIM
     )
-    add_library(bof3_symbol_db_table OBJECT "${_symbol_db_table}")
-    set_target_properties(bof3_symbol_db_table PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF UNITY_BUILD OFF)
-    target_compile_options(bof3_symbol_db_table PRIVATE ${_port_game_c_args} "-I${PROJECT_SOURCE_DIR}/src")
-    target_link_libraries(bof3_symbol_db_table PRIVATE bof3_psyq_compat)
+    add_game_object_library(
+        bof3_symbol_db_table
+        C_ONLY
+        SOURCES "${_symbol_db_table}"
+        EXTRA_COMPILE_OPTIONS "-I${PROJECT_SOURCE_DIR}/src"
+    )
     add_library(bof3_symbol_db STATIC symbol_db.cpp $<TARGET_OBJECTS:bof3_symbol_db_table>)
     target_sources(
         bof3_symbol_db
@@ -410,22 +454,16 @@ if(BOF3_ENHANCED)
     target_link_libraries(bof3_symbol_db PRIVATE bof3_warnings)
 endif()
 
-add_library(bof3_game_cheats OBJECT EXCLUDE_FROM_ALL cheats/cheats.cpp cheats/rewards.cpp)
-set_target_properties(
+add_game_object_library(
     bof3_game_cheats
-    PROPERTIES
-        CXX_STANDARD 23
-        CXX_STANDARD_REQUIRED ON
-        CXX_EXTENSIONS OFF
-        UNITY_BUILD OFF
+    EXCLUDE_FROM_ALL
+    SOURCES cheats/cheats.cpp cheats/rewards.cpp
+    INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/api"
 )
-target_include_directories(bof3_game_cheats PRIVATE "${PROJECT_SOURCE_DIR}/src/api")
-target_link_libraries(bof3_game_cheats PRIVATE bof3_psyq_compat)
-target_compile_options(bof3_game_cheats PRIVATE ${_port_game_c_args})
 
-add_library(
+add_game_object_library(
     bof3_party_editor
-    OBJECT
+    SOURCES
         party_editor.cpp
         formulas/calc.cpp
         formulas/calc_rules.cpp
@@ -433,55 +471,34 @@ add_library(
         formulas/calc_abilities.cpp
         formulas/game_canonical.cpp
         formulas/game_limits.cpp
+    PUBLIC_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/game"
+    INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src/api"
 )
-set_target_properties(bof3_party_editor PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
-target_link_libraries(bof3_party_editor PRIVATE bof3_psyq_compat)
-target_compile_options(bof3_party_editor PRIVATE ${_port_game_c_args})
 target_sources(bof3_party_editor PRIVATE "${_mod_hook_header}")
-target_include_directories(
-    bof3_party_editor
-    PUBLIC "${PROJECT_SOURCE_DIR}/src/game"
-    PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src/api"
-)
 
 if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
-    add_library(bof3_dev_room OBJECT dev_room.cpp)
-    set_target_properties(bof3_dev_room PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
-    target_link_libraries(bof3_dev_room PRIVATE bof3_psyq_compat)
-    target_compile_options(bof3_dev_room PRIVATE ${_port_game_c_args})
-    target_include_directories(
+    add_game_object_library(
         bof3_dev_room
-        PUBLIC "${PROJECT_SOURCE_DIR}/src/game"
-        PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src/api" "${PROJECT_SOURCE_DIR}/src"
+        SOURCES dev_room.cpp
+        PUBLIC_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/game"
+        INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src/api" "${PROJECT_SOURCE_DIR}/src"
     )
 endif()
 
 if(ENHANCED_HAS_SDL)
     add_library(bof3_gameplay STATIC cheats/gameplay.cpp feedback/feedback_observer.cpp)
-    add_library(
+    add_game_object_library(
         bof3_feedback
-        OBJECT
+        SOURCES
             feedback/feedback_queue.cpp
             feedback/feedback_battle.cpp
             feedback/feedback_field.cpp
             feedback/feedback_minigames.cpp
             feedback/feedback_ui.cpp
     )
-    set_target_properties(bof3_feedback PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
-    target_link_libraries(bof3_feedback PRIVATE bof3_psyq_compat)
-    target_compile_options(bof3_feedback PRIVATE ${_port_game_c_args})
-    add_library(bof3_qol_hud OBJECT qol_hud.cpp)
-    set_target_properties(bof3_qol_hud PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
-    target_link_libraries(bof3_qol_hud PRIVATE bof3_psyq_compat)
-    target_compile_options(bof3_qol_hud PRIVATE ${_port_game_c_args})
-    add_library(bof3_auto_battle OBJECT qol/auto_battle.cpp)
-    set_target_properties(bof3_auto_battle PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
-    target_link_libraries(bof3_auto_battle PRIVATE bof3_psyq_compat)
-    target_compile_options(bof3_auto_battle PRIVATE ${_port_game_c_args})
-    add_library(bof3_auto_sort OBJECT auto_sort.cpp)
-    set_target_properties(bof3_auto_sort PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF UNITY_BUILD OFF)
-    target_link_libraries(bof3_auto_sort PRIVATE bof3_psyq_compat)
-    target_compile_options(bof3_auto_sort PRIVATE ${_port_game_c_args})
+    add_game_object_library(bof3_qol_hud SOURCES qol_hud.cpp)
+    add_game_object_library(bof3_auto_battle SOURCES qol/auto_battle.cpp)
+    add_game_object_library(bof3_auto_sort SOURCES auto_sort.cpp)
     target_link_libraries(
         bof3_gameplay
         PUBLIC bof3_machine
@@ -490,17 +507,7 @@ if(ENHANCED_HAS_SDL)
 endif()
 
 if(BOF3_SIM)
-    add_library(bof3_sim_glue OBJECT sim_save.cpp)
-    set_target_properties(
-        bof3_sim_glue
-        PROPERTIES
-            CXX_STANDARD 23
-            CXX_STANDARD_REQUIRED ON
-            CXX_EXTENSIONS OFF
-            UNITY_BUILD OFF
-    )
-    target_link_libraries(bof3_sim_glue PRIVATE bof3_psyq_compat)
-    target_compile_options(bof3_sim_glue PRIVATE ${_port_game_c_args})
+    add_game_object_library(bof3_sim_glue SOURCES sim_save.cpp)
 
     add_library(bof3_game_sim STATIC sim_setup.cpp)
     target_sources(
@@ -517,21 +524,11 @@ if(BOF3_SIM)
     )
 endif()
 
-add_library(bof3_native_bindings OBJECT native_bindings.cpp field_runtime.cpp)
-set_target_properties(
+add_game_object_library(
     bof3_native_bindings
-    PROPERTIES
-        CXX_STANDARD 23
-        CXX_STANDARD_REQUIRED ON
-        CXX_EXTENSIONS OFF
-        UNITY_BUILD OFF
+    SOURCES native_bindings.cpp field_runtime.cpp
+    INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api"
 )
-target_include_directories(
-    bof3_native_bindings
-    PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api"
-)
-target_link_libraries(bof3_native_bindings PRIVATE bof3_psyq_compat)
-target_compile_options(bof3_native_bindings PRIVATE ${_port_game_c_args})
 
 add_library(bof3_native_runtime OBJECT native_runtime.cpp)
 target_link_libraries(
@@ -557,13 +554,15 @@ target_sources(
 add_library(bof3_code_enhanced INTERFACE)
 target_link_libraries(bof3_code_enhanced INTERFACE bof3_code)
 
-add_library(bof3_code_classic INTERFACE)
-target_sources(
-    bof3_code_classic
-    INTERFACE
-        $<TARGET_OBJECTS:bof3_native_bindings>
-        $<TARGET_OBJECTS:bof3_native_runtime>
-        $<TARGET_OBJECTS:bof3_data_tables>
-        $<TARGET_OBJECTS:native_game>
-        $<TARGET_OBJECTS:native_slots>
-)
+if(BOF3_CLASSIC)
+    add_library(bof3_code_classic INTERFACE)
+    target_sources(
+        bof3_code_classic
+        INTERFACE
+            $<TARGET_OBJECTS:bof3_native_bindings>
+            $<TARGET_OBJECTS:bof3_native_runtime>
+            $<TARGET_OBJECTS:bof3_data_tables>
+            $<TARGET_OBJECTS:native_game>
+            $<TARGET_OBJECTS:native_slots>
+    )
+endif()
