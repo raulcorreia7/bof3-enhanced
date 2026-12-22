@@ -119,6 +119,7 @@ std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path&
     const std::string filename = core::SharedLibraryFilename(kDefaultGameModuleStem);
 #if defined(__ANDROID__)
     // Android packages libgame.so in the APK nativeLibraryDir and resolves bare sonames via bionic.
+    (void)executable_path;
     return {filename};
 #else
     if (!executable_path.empty())

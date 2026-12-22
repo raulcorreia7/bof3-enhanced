@@ -12,13 +12,13 @@ CMAKE_ARGS ?=
 JOBS ?= $(shell nproc 2>/dev/null || echo 4)
 ANDROID_HOME ?= $(HOME)/Android/sdk
 ANDROID_NDK_VERSION := 30.0.16248370
-ANDROID_NDK_HOME ?= $(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)
+ANDROID_NDK_HOME ?= $(if $(wildcard $(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)/build/cmake/android.toolchain.cmake),$(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION),$(if $(wildcard /opt/android-ndk/build/cmake/android.toolchain.cmake),/opt/android-ndk,$(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)))
 ANDROID_ABI ?= arm64-v8a
 ANDROID_BUILD_DIR ?= build/android-$(ANDROID_ABI)
 ANDROID_TEST_DIR := build/android-tests
 ANDROID_PYTHON ?= $(shell command -v python3)
 
-PY_SOURCES = tools
+PY_SOURCES = tools android/build.py android/tests
 MD_SOURCES = AGENTS.md README.md CONTRIBUTING.md CHANGELOG.md docs/*.md
 CLANG_FORMAT ?= $(if $(shell command -v clang-format 2>/dev/null),clang-format,uvx --quiet clang-format@23.1.8)
 RUFF ?= $(if $(shell command -v ruff 2>/dev/null),ruff,uvx --quiet ruff@0.17.8)
@@ -60,7 +60,7 @@ $(BUILD_DIR)/build.ninja:
 	cmake --preset $(PRESET) -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
 
 build: $(BUILD_DIR)/build.ninja ## Build the game binary and module for PRESET into build/<preset>/bin.
-	cmake --build --preset $(PRESET) --target bof3-enhanced $(if $(filter android-%,$(PRESET)),,bof3_game_module bof3-launcher) $(if $(JOBS),-j $(JOBS))
+	cmake --build --preset $(PRESET) --target bof3-enhanced bof3_game_module $(if $(filter android-%,$(PRESET)),,bof3-launcher) $(if $(JOBS),-j $(JOBS))
 
 debug: build ## Alias for build (debug preset).
 
@@ -90,10 +90,10 @@ tests: $(BUILD_DIR)/build.ninja ## Build all test binaries for PRESET into build
 pgo: ## Train PGO on the suite routes and build the optimized Release binary.
 	rm -rf build/pgo-gen build/pgo-use
 	cmake --preset $(RELEASE_PRESET) -B build/pgo-gen -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) -DBOF3_PGO=GENERATE -DBOF3_PGO_DIR=$(abspath build/pgo-gen/pgo-data) $(CMAKE_ARGS)
-	cmake --build build/pgo-gen --target bof3-enhanced $(if $(JOBS),-j $(JOBS))
+	cmake --build build/pgo-gen --target bof3-enhanced bof3_game_module $(if $(JOBS),-j $(JOBS))
 	python3 tools/simulate.py --suite frontier,slice --binary build/pgo-gen/bin/bof3-enhanced $(if $(DISC),--disc "$(DISC)") --out build/pgo-gen/observe/train
 	cmake --preset $(RELEASE_PRESET) -B build/pgo-use -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) -DBOF3_PGO=USE -DBOF3_PGO_DIR=$(abspath build/pgo-gen/pgo-data) $(CMAKE_ARGS)
-	cmake --build build/pgo-use --target bof3-enhanced $(if $(JOBS),-j $(JOBS))
+	cmake --build build/pgo-use --target bof3-enhanced bof3_game_module $(if $(JOBS),-j $(JOBS))
 
 package: ## Package Enhanced release archive via CPack.
 	$(MAKE) build PRESET=$(PACKAGE_PRESET)
@@ -106,7 +106,7 @@ android: ## Build test-signed Enhanced APK: ANDROID_ABI=arm64-v8a|x86_64.
 	ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" cmake --preset android-arm64 -B "$(ANDROID_BUILD_DIR)" \
 		-DANDROID_ABI=$(ANDROID_ABI) -DBOF3_DECOMP_DIR="$(BOF3_DECOMP_DIR)" -DBOF3_GAME=ON \
 		-DBOF3_ANDROID_APP=ON -DBOF3_SIM=OFF -DPython3_EXECUTABLE="$(ANDROID_PYTHON)" $(CMAKE_ARGS)
-	cmake --build "$(ANDROID_BUILD_DIR)" --target bof3-enhanced $(if $(JOBS),-j $(JOBS))
+	cmake --build "$(ANDROID_BUILD_DIR)" --target bof3-enhanced bof3_game_module $(if $(JOBS),-j $(JOBS))
 	ANDROID_HOME="$(ANDROID_HOME)" ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" \
 		python3 android/build.py "$(ANDROID_BUILD_DIR)" --test-sign
 
