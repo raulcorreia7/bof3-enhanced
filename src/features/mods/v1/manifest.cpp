@@ -22,11 +22,11 @@ namespace modding::v1
 {
 namespace
 {
-constexpr std::size_t kMaxList = 256;
-constexpr std::size_t kMaxSettings = 512;
+constexpr std::size_t kMaxList = 1024;
+constexpr std::size_t kMaxSettings = 2048;
 constexpr std::size_t kMaxKey = 64;
-constexpr std::size_t kMaxText = 256;
-constexpr std::size_t kMaxHelp = 1024;
+constexpr std::size_t kMaxText = 1024;
+constexpr std::size_t kMaxHelp = 4096;
 constexpr std::size_t kMaxSection = 64;
 constexpr int kMinSettingOrder = -100000;
 constexpr int kMaxSettingOrder = 100000;
@@ -155,7 +155,7 @@ bool ReadInternals(const toml::table& root, Manifest& manifest)
 
 bool ReadCapabilities(const toml::table& root, Manifest& manifest)
 {
-    constexpr std::array<std::pair<std::string_view, Capability>, 8> kNames{{
+    constexpr std::array<std::pair<std::string_view, Capability>, 17> kNames{{
         {"party.write", Capability::PartyWrite},
         {"battle.write", Capability::BattleWrite},
         {"wallet.write", Capability::WalletWrite},
@@ -164,6 +164,15 @@ bool ReadCapabilities(const toml::table& root, Manifest& manifest)
         {"text.write", Capability::TextWrite},
         {"data.write", Capability::DataWrite},
         {"internals", Capability::Internals},
+        {"field.write", Capability::FieldWrite},
+        {"audio.write", Capability::AudioWrite},
+        {"settings.write", Capability::SettingsWrite},
+        {"input.write", Capability::InputWrite},
+        {"render.write", Capability::RenderWrite},
+        {"dev.write", Capability::DevWrite},
+        {"asset.read", Capability::AssetRead},
+        {"unrestricted", Capability::Unrestricted},
+        {"*", Capability::Unrestricted},
     }};
     const auto names = Strings(root, "capabilities");
     if (!names)
@@ -183,8 +192,8 @@ bool ReadCapabilities(const toml::table& root, Manifest& manifest)
         {
             return false;
         }
-        manifest.grants.push_back(name);
-        manifest.capabilities |= static_cast<std::uint8_t>(found->second);
+        manifest.grants.push_back(name == "*" ? std::string("unrestricted") : name);
+        manifest.capabilities |= static_cast<std::uint32_t>(found->second);
     }
     return true;
 }
@@ -478,10 +487,11 @@ bool OptionalText(const toml::table& root, std::string_view key, std::optional<s
 
 bool KnownKeys(const toml::table& root)
 {
-    constexpr std::array<std::string_view, 14> kKeys{
-        "api_version", "id",      "name",         "description", "api",
-        "internals",   "version", "dependencies", "settings",    "capabilities",
-        "author",      "heap_mb", "interrupts",   "native"};
+    constexpr std::array<std::string_view, 20> kKeys{
+        "api_version", "id",           "name",         "description", "api",
+        "internals",   "version",      "dependencies", "settings",    "capabilities",
+        "author",      "heap_mb",      "interrupts",   "native",      "theme",
+        "profile",     "localization", "emblem",       "font",        "textures"};
     return std::ranges::all_of(root, [&](const auto& entry)
                                { return std::ranges::contains(kKeys, entry.first.str()); });
 }
@@ -636,18 +646,18 @@ std::optional<Manifest> ReadScript(const toml::table& root)
     {
         return std::nullopt;
     }
-    constexpr int kMaxHeap = 64;
+    constexpr int kMaxHeap = 512;
     constexpr int kMinHeap = 1;
-    constexpr int kMaxInterrupts = 1000000;
+    constexpr int kMaxInterrupts = 100000000;
     if (root.contains("heap_mb"))
     {
         manifest.heap_mb = Integer(root, "heap_mb").value_or(0);
     }
     if (root.contains("interrupts"))
     {
-        manifest.interrupts = Integer(root, "interrupts").value_or(0);
+        manifest.interrupts = Integer(root, "interrupts").value_or(-1);
     }
-    if (manifest.heap_mb < kMinHeap || manifest.heap_mb > kMaxHeap || manifest.interrupts <= 0 ||
+    if (manifest.heap_mb < kMinHeap || manifest.heap_mb > kMaxHeap || manifest.interrupts < 0 ||
         manifest.interrupts > kMaxInterrupts)
     {
         return std::nullopt;
@@ -762,6 +772,42 @@ std::size_t NextReady(std::span<const Node> mods, std::span<const std::vector<st
     return next;
 }
 
+bool HasPayloadKeys(const toml::table& root)
+{
+    constexpr std::array<std::string_view, 6> kPayloadKeys{"theme",  "profile", "localization",
+                                                           "emblem", "font",    "textures"};
+    return std::ranges::any_of(kPayloadKeys, [&](const auto key) { return root.contains(key); });
+}
+
+bool ReadHybridPayload(const toml::table& root, PackManifest& pack)
+{
+    const bool ok =
+        OptionalText(root, "theme", pack.theme) && OptionalText(root, "profile", pack.profile) &&
+        OptionalText(root, "localization", pack.localization) &&
+        OptionalText(root, "emblem", pack.emblem) && OptionalText(root, "font", pack.font);
+    if (!ok)
+    {
+        return false;
+    }
+    if (root.contains("emblem") && !root.contains("theme"))
+    {
+        return false;
+    }
+    if (root.contains("font") && !root.contains("localization"))
+    {
+        return false;
+    }
+    if (root.contains("textures"))
+    {
+        if (root["textures"].value_exact<bool>() != true)
+        {
+            return false;
+        }
+        pack.textures = true;
+    }
+    return true;
+}
+
 bool ReadPackPayload(const toml::table& root, PackManifest& pack)
 {
     if (pack.native)
@@ -799,7 +845,15 @@ std::optional<PackManifest> ReadPack(const toml::table& root)
     if (root.contains("api"))
     {
         pack.script = ReadScript(root);
-        return pack.script ? std::optional{std::move(pack)} : std::nullopt;
+        if (!pack.script)
+        {
+            return std::nullopt;
+        }
+        if (HasPayloadKeys(root) && !ReadHybridPayload(root, pack))
+        {
+            return std::nullopt;
+        }
+        return std::optional{std::move(pack)};
     }
     return ReadPackPayload(root, pack) ? std::optional{std::move(pack)} : std::nullopt;
 }

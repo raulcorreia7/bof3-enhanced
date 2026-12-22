@@ -1,4 +1,7 @@
 #ifdef ENGINE_MOD_MANAGER
+  #include "base/build_info.h"
+  #include "base/strings.h"
+  #include "engine/settings/settings_table.h"
   #include "features/mods/script_session.h"
 #endif
 #include "console/cdrom/cd.h"
@@ -391,6 +394,72 @@ unsigned TurboSpeed(const Session& app)
 #ifdef ENGINE_MOD_MANAGER
 constexpr int kMaxRumbleStrength = 100;
 
+std::string FormatScriptSettingValue(const SettingSpec& spec, const Settings& s)
+{
+    if (spec.type == SettingType::Bool && spec.get_bool != nullptr)
+    {
+        return spec.get_bool(s) ? "true" : "false";
+    }
+    if (spec.type == SettingType::Choice && spec.get_int != nullptr)
+    {
+        return std::string(ChoiceConfigName(spec, spec.get_int(s)));
+    }
+    if (spec.type == SettingType::IntRange && spec.get_int != nullptr)
+    {
+        return std::to_string(spec.get_int(s));
+    }
+    if (spec.type == SettingType::FloatRange && spec.get_float != nullptr)
+    {
+        return std::to_string(spec.get_float(s));
+    }
+    return spec.get_string != nullptr ? spec.get_string(s) : std::string{};
+}
+
+bool ApplyScriptSettingValue(const SettingSpec& spec, Settings& s, std::string_view val)
+{
+    const std::string lower = core::LowerAscii(val);
+    if (spec.type == SettingType::Bool && spec.set_bool != nullptr)
+    {
+        spec.set_bool(s, lower == "1" || lower == "true" || lower == "on");
+        return true;
+    }
+    if (spec.type == SettingType::Choice && spec.set_int != nullptr)
+    {
+        for (const ChoiceOption& opt : spec.choices)
+        {
+            if (opt.config_name == lower || core::LowerAscii(opt.label) == lower)
+            {
+                spec.set_int(s, opt.value);
+                return true;
+            }
+        }
+        return false;
+    }
+    if (spec.type == SettingType::IntRange && spec.set_int != nullptr)
+    {
+        const long parsed = std::strtol(std::string(val).c_str(), nullptr, 10);
+        spec.set_int(s, static_cast<int>(core::Clamp<long>(parsed, spec.int_min, spec.int_max)));
+        return true;
+    }
+    if (spec.type == SettingType::FloatRange && spec.set_float != nullptr)
+    {
+        const float parsed = std::strtof(std::string(val).c_str(), nullptr);
+        spec.set_float(s, core::Clamp(parsed, spec.float_min, spec.float_max));
+        return true;
+    }
+    if (spec.set_string != nullptr)
+    {
+        spec.set_string(s, val);
+        return true;
+    }
+    return false;
+}
+
+#endif
+
+} // namespace
+
+#ifdef ENGINE_MOD_MANAGER
 ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
 {
     return ScriptHostCallbacks{
@@ -414,9 +483,84 @@ ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
         .assists_locked = [&app]() { return SessionAssistsLocked(app); },
         .toast = [&app](std::string_view text, std::string_view style)
         { app.overlay.ShowToast(text, style); },
+        .viewport = {},
+        .measure_text = {},
+        .host_setting_get = [&app](std::string_view id) -> std::optional<std::string>
+        {
+            const SettingSpec* spec = FindSetting(id);
+            return spec != nullptr
+                       ? std::optional<std::string>(FormatScriptSettingValue(*spec, app.settings))
+                       : std::nullopt;
+        },
+        .host_setting_set = [&app](std::string_view id, std::string_view value) -> bool
+        {
+            const SettingSpec* spec = FindSetting(id);
+            if (spec == nullptr || (SessionAssistsLocked(app) && spec->vanilla_off))
+            {
+                return false;
+            }
+            if (!ApplyScriptSettingValue(*spec, app.settings, value))
+            {
+                return false;
+            }
+            ApplySessionRules(app);
+            ApplyGameFixes(app);
+            return true;
+        },
+        .host_setting_list = []() -> std::vector<std::string>
+        {
+            std::vector<std::string> ids;
+            const auto table = SettingsTable();
+            ids.reserve(table.size());
+            for (const SettingSpec& spec : table)
+            {
+                ids.emplace_back(spec.id);
+            }
+            return ids;
+        },
+        .host_info = [&app]() -> modding::v1::HostInfo
+        {
+            return modding::v1::HostInfo{
+                .version = std::string(GetBuildInfo().version),
+                .region = app.game != nullptr ? std::string(app.game->region) : std::string{},
+                .serial = app.game != nullptr ? std::string(app.game->serial) : std::string{},
+                .developer_mode = app.settings.developer_mode,
+                .vanilla = app.options.vanilla,
+                .hardcore = app.achievements.Hardcore(),
+            };
+        },
+        .dev_room_register_ext = [&app](const machine::DevRoomExtension* ext) -> bool
+        {
+            return app.game != nullptr && app.game->dev_room.register_extension != nullptr &&
+                   app.game->dev_room.register_extension(ext);
+        },
+        .dev_room_unregister_ext =
+            [&app](const machine::DevRoomExtension* ext)
+        {
+            if (app.game != nullptr && app.game->dev_room.unregister_extension != nullptr)
+            {
+                app.game->dev_room.unregister_extension(ext);
+            }
+        },
+        .dev_room_register_world_ext = [&app](const machine::DevRoomWorldExtension* ext) -> bool
+        {
+            return app.game != nullptr && app.game->dev_room.register_world_extension != nullptr &&
+                   app.game->dev_room.register_world_extension(ext);
+        },
+        .dev_room_unregister_world_ext =
+            [&app](const machine::DevRoomWorldExtension* ext)
+        {
+            if (app.game != nullptr && app.game->dev_room.unregister_world_extension != nullptr)
+            {
+                app.game->dev_room.unregister_world_extension(ext);
+            }
+        },
     };
 }
 #endif
+
+namespace
+{
 
 machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const machine::Pads& pads)
 {
@@ -448,7 +592,14 @@ machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const m
 #endif
     SyncSessionAssistPolicy(app);
     ApplyGameFixes(app);
-    const auto step = machine.RunVBlank(pads);
+    machine::Pads effective_pads = pads;
+#ifdef ENGINE_MOD_MANAGER
+    if (app.scripts && !SessionAssistsLocked(app)) [[unlikely]]
+    {
+        effective_pads.port1 = app.scripts->ApplyInputOverrides(pads.port1);
+    }
+#endif
+    const auto step = machine.RunVBlank(effective_pads);
     if (step.running)
     {
         app.achievements.Frame();

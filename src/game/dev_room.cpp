@@ -777,7 +777,8 @@ bool FindLandingAdjacentTo(const MapCellView& map, const AreaLoad* load, int px,
     {
         const int lx = px + dir[0];
         const int ly = py + dir[1];
-        if (!map.OpenAt(lx, ly) || InExitRecordCell(load, lx, ly) || (lx == avoid_x && ly == avoid_y))
+        if (!map.OpenAt(lx, ly) || InExitRecordCell(load, lx, ly) ||
+            (lx == avoid_x && ly == avoid_y))
         {
             continue;
         }
@@ -817,9 +818,8 @@ bool FindPortalPairAround(const MapCellView& map, const AreaLoad* load, int anch
     return false;
 }
 
-bool UpdateBestExitLinkPortal(const MapCellView& map, const AreaLoad* load,
-                              const GameLocale& link, int party_x, int party_y, int& best_dist,
-                              PortalPair& best)
+bool UpdateBestExitLinkPortal(const MapCellView& map, const AreaLoad* load, const GameLocale& link,
+                              int party_x, int party_y, int& best_dist, PortalPair& best)
 {
     bool found = false;
     const int span = std::max(1, static_cast<int>(link.span));
@@ -929,10 +929,9 @@ void EnsureWorldMapEntrance()
                 .landing_x = pair.landing_x,
                 .landing_y = pair.landing_y,
                 .tile = portal_grid};
-    core::Log::Info("dev",
-                    "Dev Room entrance on area {} at cell ({},{}) landing ({},{}); party ({},{})",
-                    area, pair.portal_x, pair.portal_y, pair.landing_x, pair.landing_y, party_x,
-                    party_y);
+    core::Log::Info(
+        "dev", "Dev Room entrance on area {} at cell ({},{}) landing ({},{}); party ({},{})", area,
+        pair.portal_x, pair.portal_y, pair.landing_x, pair.landing_y, party_x, party_y);
 }
 
 void TriggerWorldExtensionStation(const machine::DevRoomWorldStation& row)
@@ -1415,14 +1414,15 @@ int FindEnemyFormation(const EncounterFormation* formations, int slot)
 
 bool IsDuplicateCatalogEnemy(const CatalogEnemy& row)
 {
-    return std::ranges::any_of(
-        g_disc_enemies,
-        [&row](const CatalogEnemy& existing)
-        {
-            return existing.id == row.id && std::strcmp(existing.name, row.name) == 0 &&
-                   existing.level == row.level && existing.hp == row.hp &&
-                   existing.power == row.power && existing.defense == row.defense;
-        });
+    return std::ranges::any_of(g_disc_enemies,
+                               [&row](const CatalogEnemy& existing)
+                               {
+                                   return existing.id == row.id &&
+                                          std::strcmp(existing.name, row.name) == 0 &&
+                                          existing.level == row.level && existing.hp == row.hp &&
+                                          existing.power == row.power &&
+                                          existing.defense == row.defense;
+                               });
 }
 
 void CollectAreaEnemies(int area, const u8* block, CatalogAsset& asset)
@@ -2699,6 +2699,10 @@ void BindStateServices(machine::DevRoom& services)
     services.world_extension = &DevRoomWorldExtensionAt;
     services.take_open_request = &TakeDevRoomOpenRequest;
     services.set_enabled = &SetDevRoomEnabled;
+    services.register_extension = &machine::DevRoomRegisterExtension;
+    services.unregister_extension = &machine::DevRoomUnregisterExtension;
+    services.register_world_extension = &machine::DevRoomRegisterWorldExtension;
+    services.unregister_world_extension = &machine::DevRoomUnregisterWorldExtension;
 }
 } // namespace
 

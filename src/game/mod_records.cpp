@@ -1,11 +1,16 @@
 #include "mod_records.h"
 
 #include "game/cheats/rewards.h"
+#include "game/hooks.h"
+#include "game/mod_dispatch.h"
 
 #include "data_tables.h"
+#include "descriptor.h"
 #include "features/mods/v1/records.h"
 #include "inventory_edit.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 
 extern "C"
@@ -13,6 +18,7 @@ extern "C"
 #include "game/ability.h"
 #include "game/character.h"
 #include "game/enemy.h"
+#include "game/fairy.h"
 #include "game/game.h"
 #include "game/gene.h"
 #include "game/item.h"
@@ -21,7 +27,9 @@ extern "C"
 
 #include "area/area.h"
 #include "area/fishing.h"
+#include "audio/bgm.h"
 #include "battle/functions.h"
+#include "battle/handlers.h"
 #include "battle/records.h"
 #include "common/geometry.h"
 #include "common/util.h"
@@ -43,6 +51,38 @@ extern "C"
 #include <platform/native/types.h>
 // NOLINTNEXTLINE(misc-include-cleaner)
 #include "sys/sched.h"
+
+    void SND_SEPlay(u16 se_id);
+    void SND_BGMPlay(s32 selection_id, s32 cue_level, s32 cue_shape);
+    void SND_BGMFadeOut(u8 selection_id, s32 cue_level, s32 cue_shape);
+    s32 Char_AbilityGetCost(u8 character_index, u8 ability_type, u8 mode);
+    u8 Char_CanUseAbility(s32 item_category, s32 character_index, s32 ability_type);
+    u8 Item_Remove(s32 category, u8 item_id, s32 count, s32 unused);
+    s32 Party_AddZenny(s32 amount, s32 skip_earned);
+    bool Party_SpendZenny(u32 amount, s32 unused);
+    void Battle_ChooseEnemyAction(u8 battler);
+    void Battle_RebuildFormBattler(void);
+    s32 Area_EncounterBuild(u8 work_mode, s32 work_index);
+    void Game_EnterArea(u16 area_id, u32 entry_x, u32 entry_y, u8 entry_facing);
+    s32 Actor_SpawnAt(s32 raw_id, s32 vx, s32 selection, s32 x, s32 y, s32 z);
+    void Camera_Update(void);
+    s32 Script_ReadValue(u32 type);
+    u8 Battle_FlagPreemptiveTurns(void);
+    s32 Battle_CalcHeal(u8 unused, u8 battler_index);
+    u8 Battle_CanPartyReprisal(void);
+    void Fairy_SumClearBuildPower(void);
+    void Shop_BuyOpen(void);
+    void Battle_BuildTurnOrder__emi_battle_battle_03(void);
+    s32 Battle_GivePartyExp__emi_battle_battle_03(s32 exp_gain);
+    void Battle_RescaleStats__emi_battle_battle_15(u8 slot);
+    s32 Battle_LearnSkill__emi_battle_battle_15(void);
+
+    extern DragonFormStats g_DragonFormStats[DRAGON_FORM_STATS_COUNT];
+    extern u8 g_BattleFormAbilityIds[DRAGON_FORM_STATS_COUNT][DRAGON_FORM_ABILITY_SLOTS];
+    extern FishingRod g_FishingRods[10];
+    extern u8 g_BattleLearnOdds[4];
+    extern const FairyGift g_FairyGifts[20];
+    extern ManilloTrade g_FishingTrades__emi_world00_area030_04[MANILLO_TRADE_ROW_COUNT];
 }
 
 #include <cstring>
@@ -56,6 +96,15 @@ extern "C"
             out->fields[out->count++] = (ModField){key, &(member), low, high, sizeof(member)};     \
     } while (0)
 #define READ(key, member) FIELD(key, member, 1, 0)
+#define READ_CONST(key, member)                                                                    \
+    do                                                                                             \
+    {                                                                                              \
+        static_assert(sizeof(member) <= sizeof(uint32_t), "record fields must be scalar");         \
+        if (out->count < MOD_MAX_FIELDS)                                                           \
+            out->fields[out->count++] =                                                            \
+                (ModField){key, const_cast<void*>(static_cast<const void*>(&(member))), 1, 0,      \
+                           sizeof(member)};                                                        \
+    } while (0)
 #define BYTE(key, member) FIELD(key, member, 0, UINT8_MAX)
 #define WORD(key, member) FIELD(key, member, 0, UINT16_MAX)
 
@@ -74,16 +123,24 @@ enum : std::uint8_t
     kVictoryPartyCount = 5,
 };
 
+static std::int64_t DynamicCap(const char* name, std::int64_t floor_val, std::int64_t type_max)
+{
+    return std::clamp<std::int64_t>(game::ModHookCap(name, floor_val), floor_val, type_max);
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void StatsView(ModRecord* out, Stats* stats)
 {
-    WORD("max_hp", stats->max_hp);
-    WORD("max_ap", stats->max_ap);
-    WORD("power", stats->power);
-    WORD("defense", stats->defense);
-    WORD("agility", stats->agility);
-    WORD("intelligence", stats->intelligence);
-    BYTE("willpower", stats->willpower);
+    const auto hp_cap = DynamicCap("hp", 9999, UINT16_MAX - 1);
+    const auto ap_cap = DynamicCap("ap", 9999, UINT16_MAX - 1);
+    const auto stat_cap = DynamicCap("stat", 999, INT16_MAX);
+    FIELD("max_hp", stats->max_hp, 0, hp_cap);
+    FIELD("max_ap", stats->max_ap, 0, ap_cap);
+    FIELD("power", stats->power, 0, stat_cap);
+    FIELD("defense", stats->defense, 0, stat_cap);
+    FIELD("agility", stats->agility, 0, stat_cap);
+    FIELD("intelligence", stats->intelligence, 0, stat_cap);
+    FIELD("willpower", stats->willpower, 0, std::min<std::int64_t>(stat_cap, UINT8_MAX));
     BYTE("critical", stats->critical_chance);
     BYTE("reprisal", stats->reprisal_chance);
     BYTE("evasion", stats->evasion);
@@ -102,9 +159,11 @@ static void StatsView(ModRecord* out, Stats* stats)
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void CharacterView(ModRecord* out, Character* member)
 {
+    const auto level_cap = DynamicCap("level", 99, UINT8_MAX);
+    const auto exp_cap = DynamicCap("exp", 9999999, INT32_MAX);
     READ("id", member->character_id);
-    FIELD("level", member->level, 1, 99);
-    FIELD("exp", member->exp, 0, 9999999);
+    FIELD("level", member->level, 1, level_cap);
+    FIELD("exp", member->exp, 0, exp_cap);
     WORD("hp", member->hp);
     WORD("ap", member->ap);
     WORD("status", member->status);
@@ -133,7 +192,7 @@ static void EnemyView(ModRecord* out, EnemyBattler* enemy)
     READ("id", enemy->enemy_id.value);
     WORD("hp", enemy->hp);
     WORD("ap", enemy->ap);
-    WORD("level", enemy->level);
+    FIELD("level", enemy->level, 0, DynamicCap("enemy_level", 99, 9999));
     WORD("status", enemy->status);
     WORD("exp", enemy->exp);
     WORD("zenny", enemy->zenny);
@@ -149,18 +208,18 @@ static void EnemyView(ModRecord* out, EnemyBattler* enemy)
 static void BattleView(ModRecord* out)
 {
     READ("mode", g_GameMode);
-    READ("turn", g_Battle.round);
+    FIELD("turn", g_Battle.round, 0, UINT16_MAX);
     READ("formation", g_Battle.encounter);
-    READ("boss", g_Battle.boss_flags);
-    READ("acting", g_Battle.active_battler);
-    READ("action_type", g_Battle.action_type);
-    READ("action_id", g_Battle.action_id);
-    READ("target", g_Battle.target_selector);
+    BYTE("boss", g_Battle.boss_flags);
+    BYTE("acting", g_Battle.active_battler);
+    BYTE("action_type", g_Battle.action_type);
+    WORD("action_id", g_Battle.action_id);
+    BYTE("target", g_Battle.target_selector);
     READ("enemy_count", g_Battle.enemy_count);
     READ("party_count", g_Battle.party_count);
     READ("battle_count", g_SaveData.battle_count);
     READ("turn_count", g_Battle.turn_count);
-    READ("turn_cursor", g_Battle.turn_cursor);
+    BYTE("turn_cursor", g_Battle.turn_cursor);
 }
 
 static void PositionView(ModRecord* out, WorldPos& pos, std::uint8_t& facing,
@@ -174,7 +233,23 @@ static void PositionView(ModRecord* out, WorldPos& pos, std::uint8_t& facing,
 
 static void ActorView(ModRecord* out, Actor* actor)
 {
-    READ("flags", actor->header.flags);
+    BYTE("flags", actor->header.flags);
+    BYTE("active_flags", actor->active_flags);
+    BYTE("interaction_flags", actor->interaction_flags);
+    BYTE("option_flags", actor->option_flags);
+    BYTE("mode", actor->header.mode);
+    BYTE("sheet_page", actor->sheet_page);
+    BYTE("sheet_row", actor->sheet_row);
+    BYTE("clut", actor->clut_select);
+    BYTE("palette_mode", actor->palette_8bit);
+    BYTE("draw_layer", actor->draw_layer);
+    BYTE("mirror", actor->mirror);
+    BYTE("rotation", actor->rotation);
+    WORD("script_section", actor->script_section);
+    BYTE("script_record", actor->script_record);
+    BYTE("script_index", actor->script_index);
+    BYTE("callback_index", actor->callback_index);
+    WORD("message_id", actor->message_id);
     PositionView(out, actor->pos, actor->direction);
 }
 
@@ -222,6 +297,8 @@ static void AreaView(ModRecord* out)
     FIELD("muted", g_SaveData.bgm_muted, 0, 1);
     FIELD("steps", g_EncounterSteps, 0, INT16_MAX);
     BYTE("water", g_SaveData.desert.reserve);
+    READ("map_width", g_AreaMapBundle.width);
+    READ("map_height", g_AreaMapBundle.height);
     LeaderView(out);
 }
 
@@ -376,6 +453,24 @@ static int EncounterView(ModRecord* out, const char* name, int index)
         WORD("zenny", row->zenny);
         WORD("level", row->level);
         BYTE("status", row->status);
+        BYTE("ai", row->choice_ai);
+        WORD("event_flags", row->event_flags);
+        WORD("scene_id", row->scene_id);
+        BYTE("reach", row->reach);
+        BYTE("height", row->height);
+        BYTE("steal", row->drops[0].item);
+        BYTE("drop", row->drops[1].item);
+        FIELD("steal_rate", row->drops[0].rate, 0, 7);
+        FIELD("drop_rate", row->drops[1].rate, 0, 7);
+        BYTE("fire", row->resistances[RES_INDEX_FIRE]);
+        BYTE("frost", row->resistances[RES_INDEX_FROST]);
+        BYTE("electric", row->resistances[RES_INDEX_ELECTRIC]);
+        BYTE("earth", row->resistances[RES_INDEX_EARTH]);
+        BYTE("wind", row->resistances[RES_INDEX_WIND]);
+        BYTE("holy", row->resistances[RES_INDEX_HOLY]);
+        BYTE("psionic", row->resistances[RES_INDEX_PSIONIC]);
+        BYTE("ailment", row->resistances[RES_INDEX_STATUS]);
+        BYTE("death", row->resistances[RES_INDEX_DEATH]);
         READ("id", row->enemy_id.value);
     }
     else if (strcmp(name, "formations") == 0 && index < kEncounterFormationCount)
@@ -385,7 +480,7 @@ static int EncounterView(ModRecord* out, const char* name, int index)
                                               "enemy5", "enemy6", "enemy7", "enemy8"};
         for (int i = 0; i < ENCOUNTER_ENEMY_COUNT; ++i)
         {
-            READ(s_slots[i], row->enemies[i]);
+            BYTE(s_slots[i], row->enemies[i]);
         }
         BYTE("weight", row->weight);
     }
@@ -402,12 +497,81 @@ static int EncounterView(ModRecord* out, const char* name, int index)
     {
         BYTE("cost", g_GeneAPCosts[index]);
     }
+    else if (strcmp(name, "dragon_forms") == 0 && index < DRAGON_FORM_STATS_COUNT)
+    {
+        auto* row = &g_DragonFormStats[index];
+        BYTE("hp_mul", row->multipliers[0]);
+        BYTE("ap_mul", row->multipliers[1]);
+        BYTE("power_mul", row->multipliers[2]);
+        BYTE("defense_mul", row->multipliers[3]);
+        BYTE("agility_mul", row->multipliers[4]);
+        BYTE("fire", row->resistances[RES_INDEX_FIRE]);
+        BYTE("frost", row->resistances[RES_INDEX_FROST]);
+        BYTE("electric", row->resistances[RES_INDEX_ELECTRIC]);
+        BYTE("earth", row->resistances[RES_INDEX_EARTH]);
+        BYTE("wind", row->resistances[RES_INDEX_WIND]);
+        BYTE("holy", row->resistances[RES_INDEX_HOLY]);
+        BYTE("psionic", row->resistances[RES_INDEX_PSIONIC]);
+        BYTE("ailment", row->resistances[RES_INDEX_STATUS]);
+        BYTE("death", row->resistances[RES_INDEX_DEATH]);
+    }
+    else if (strcmp(name, "dragon_recipes") == 0 && index < DRAGON_FORM_RECIPE_COUNT)
+    {
+        BYTE("gene1", g_DragonFormRecipes[index][0]);
+        BYTE("gene2", g_DragonFormRecipes[index][1]);
+        BYTE("gene3", g_DragonFormRecipes[index][2]);
+    }
+    else if (strcmp(name, "dragon_form_abilities") == 0 && index < DRAGON_FORM_STATS_COUNT)
+    {
+        static const char* const s_ab[] = {"ab1", "ab2", "ab3", "ab4", "ab5", "ab6", "ab7", "ab8"};
+        for (int i = 0; i < DRAGON_FORM_ABILITY_SLOTS; ++i)
+        {
+            BYTE(s_ab[i], g_BattleFormAbilityIds[index][i]);
+        }
+    }
+    else if (strcmp(name, "fishing_rods") == 0 && index < 10)
+    {
+        auto* row = &g_FishingRods[index];
+        BYTE("cast_power_speed", row->cast_power_speed);
+        BYTE("cast_sweep_direction", row->cast_sweep_direction);
+        BYTE("max_distance", row->max_distance);
+        BYTE("reel_cursor_size", row->reel_cursor_size);
+        FIELD("cursor_return_speed", row->cursor_return_speed, INT8_MIN, INT8_MAX);
+        FIELD("cursor_left_speed", row->cursor_left_speed, INT8_MIN, INT8_MAX);
+        FIELD("cursor_right_speed", row->cursor_right_speed, INT8_MIN, INT8_MAX);
+        FIELD("cursor_fast_return_speed", row->cursor_fast_return_speed, INT8_MIN, INT8_MAX);
+        BYTE("snap_left_tension", row->snap_left_tension);
+        BYTE("snap_right_tension", row->snap_right_tension);
+    }
+    else if (strcmp(name, "fishing_trades") == 0 && index < MANILLO_TRADE_ROW_COUNT)
+    {
+        auto* row = &g_FishingTrades__emi_world00_area030_04[index];
+        BYTE("item", row->item_index);
+        BYTE("category", row->item_type);
+        BYTE("fish1", row->fish_indexes[0]);
+        BYTE("fish2", row->fish_indexes[1]);
+        BYTE("fish3", row->fish_indexes[2]);
+        BYTE("qty1", row->fish_quantities[0]);
+        BYTE("qty2", row->fish_quantities[1]);
+        BYTE("qty3", row->fish_quantities[2]);
+    }
+    else if (strcmp(name, "fairy_gifts") == 0 && index < 20)
+    {
+        const auto* row = &g_FairyGifts[index];
+        READ_CONST("battles", row->num_battles);
+        READ_CONST("item", row->item_index);
+        READ_CONST("category", row->item_type);
+    }
+    else if (strcmp(name, "battle_learn_odds") == 0 && index < 4)
+    {
+        BYTE("odds", g_BattleLearnOdds[index]);
+    }
     else if (strcmp(name, "encounters") == 0 && index < BATTLE_ENC_COUNT)
     {
         BattleEncounter* row = &s_BattleEncounters[index];
         BYTE("options", row->options);
-        READ("group", row->enemy_group);
-        READ("boss", row->boss_slot);
+        WORD("group", row->enemy_group);
+        BYTE("boss", row->boss_slot);
     }
     return out->count != 0;
 }
@@ -459,6 +623,12 @@ static bool SaveFlagsView(ModRecord* out, const char* name, int index)
         BYTE("bits", g_SaveData.chest_flags[index]);
         return true;
     }
+    if (strcmp(name, "search_spots") == 0 &&
+        std::cmp_less(index, sizeof(g_SaveData.search_spot_flags)))
+    {
+        BYTE("bits", g_SaveData.search_spot_flags[index]);
+        return true;
+    }
     if (strcmp(name, "story") == 0 && std::cmp_less(index, sizeof(g_SaveData.scene_flag_rows)))
     {
         BYTE(
@@ -486,7 +656,7 @@ static bool SaveMiscView(ModRecord* out, const char* name, int index)
     if (strcmp(name, "wallet") == 0 && index == 0)
     {
         out->capability = "wallet.write";
-        FIELD("zenny", g_SaveData.zenny, 0, 9999999);
+        FIELD("zenny", g_SaveData.zenny, 0, DynamicCap("zenny", 9999999, INT32_MAX));
         return true;
     }
     if (strcmp(name, "time") == 0 && index == 0)
@@ -520,11 +690,36 @@ static int SaveView(ModRecord* out, const char* name, int index)
     {
         if (strcmp(name, "field") == 0 && index == 0)
         {
+            out->capability = "field.write";
             AreaView(out);
+        }
+        else if (strcmp(name, "camera") == 0 && index == 0)
+        {
+            out->capability = "field.write";
+            FIELD("x", g_AreaCamera.x, INT32_MIN, INT32_MAX);
+            FIELD("y", g_AreaCamera.y, 0, UINT32_MAX);
+            FIELD("height", g_AreaCamera.height, INT32_MIN, INT32_MAX);
+            FIELD("scroll_x", g_AreaCamera.scroll_x.part.integer, 0, UINT16_MAX);
+            FIELD("scroll_y", g_AreaCamera.scroll_y.part.integer, 0, UINT16_MAX);
+            FIELD("angle_x", g_AreaCamera.angle.vx, INT16_MIN, INT16_MAX);
+            FIELD("angle_y", g_AreaCamera.angle.vy, INT16_MIN, INT16_MAX);
+            FIELD("angle_z", g_AreaCamera.angle.vz, INT16_MIN, INT16_MAX);
+        }
+        else if (strcmp(name, "scenario") == 0 && index == 0)
+        {
+            FIELD("scenario_id", g_ScenarioState.scenario_id, INT8_MIN, INT8_MAX);
+            BYTE("flags", g_ScenarioState.flags_01);
+            BYTE("mode", g_ScenarioState.mode);
+            BYTE("staged_actor", g_ScenarioState.staged_actor_slot);
+            FIELD("step", g_ScenarioState.step, INT8_MIN, INT8_MAX);
+            BYTE("sub_step", g_ScenarioState.sub_step);
+            WORD("timer", g_ScenarioState.timer);
+            WORD("last_encounter_steps", g_ScenarioState.last_encounter_steps);
         }
         else if (strcmp(name, "actors") == 0 && index < ACTOR_COUNT &&
                  g_GameMode == GAME_MODE_FIELD)
         {
+            out->capability = "field.write";
             ActorView(out, &g_Actors[index]);
         }
     }
@@ -835,6 +1030,221 @@ using ModCommandEntry = struct ModCommandEntry
     ModCommandFn handler;
 };
 
+static int CmdSe(int a, int b, int c, int d, int execute)
+{
+    (void)b;
+    (void)c;
+    (void)d;
+    if (a < 0 || a > UINT16_MAX)
+    {
+        return 0;
+    }
+    if (execute)
+    {
+        SND_SEPlay((u16)a);
+    }
+    return 1;
+}
+
+static int CmdBgm(int a, int b, int c, int d, int execute)
+{
+    (void)d;
+    if (a < 0 || a >= BGM_TRACK_COUNT)
+    {
+        return 0;
+    }
+    if (execute)
+    {
+        const int level = (b > 0 && b <= 255) ? b : BGM_CUE_LEVEL_DEFAULT;
+        const int shape = (c > 0 && c <= 255) ? c : BGM_CUE_SHAPE_DEFAULT;
+        SND_BGMPlay(a, level, shape);
+    }
+    return 1;
+}
+
+static int CmdBgmStop(int a, int b, int c, int d, int execute)
+{
+    (void)a;
+    (void)b;
+    (void)c;
+    (void)d;
+    if (execute && g_SaveData.snd_bgm_id != BGM_NONE)
+    {
+        SND_BGMFadeOut(g_SaveData.snd_bgm_id, 0, BGM_CUE_SHAPE_DEFAULT);
+        g_SaveData.snd_bgm_id = BGM_NONE;
+    }
+    return 1;
+}
+
+static int CmdBgmMute(int a, int b, int c, int d, int execute)
+{
+    (void)b;
+    (void)c;
+    (void)d;
+    if (execute)
+    {
+        g_SaveData.bgm_muted = a != 0 ? 1 : 0;
+    }
+    return 1;
+}
+
+static int CmdLearnAbility(int a, int b, int c, int d, int execute)
+{
+    (void)c;
+    (void)d;
+    const auto dev = game::DevRoomServices();
+    return dev.learn_ability && (!execute || dev.learn_ability(a, b)) ? 1 : 0;
+}
+
+static int CmdEquipAbility(int a, int b, int c, int d, int execute)
+{
+    (void)c;
+    (void)d;
+    const auto dev = game::DevRoomServices();
+    return dev.equip_ability && (!execute || dev.equip_ability(a, b)) ? 1 : 0;
+}
+
+static int CmdClearAbilities(int a, int b, int c, int d, int execute)
+{
+    (void)b;
+    (void)c;
+    (void)d;
+    const auto dev = game::DevRoomServices();
+    return dev.clear_abilities && (!execute || dev.clear_abilities(a)) ? 1 : 0;
+}
+
+static int CmdSetLevel(int a, int b, int c, int d, int execute)
+{
+    (void)c;
+    (void)d;
+    const auto dev = game::DevRoomServices();
+    return dev.set_level && (!execute || dev.set_level(a, b)) ? 1 : 0;
+}
+
+static int CmdSetMaster(int a, int b, int c, int d, int execute)
+{
+    (void)c;
+    (void)d;
+    const auto dev = game::DevRoomServices();
+    return dev.set_master && (!execute || dev.set_master(a, b)) ? 1 : 0;
+}
+
+static int CmdLearnMasterSkills(int a, int b, int c, int d, int execute)
+{
+    (void)c;
+    (void)d;
+    const auto dev = game::DevRoomServices();
+    return dev.learn_master_skills && (!execute || dev.learn_master_skills(a, b)) ? 1 : 0;
+}
+
+static int CmdJoinChar(int a, int b, int c, int d, int execute)
+{
+    (void)b;
+    (void)c;
+    (void)d;
+    const auto dev = game::DevRoomServices();
+    return dev.join_character && (!execute || dev.join_character(a)) ? 1 : 0;
+}
+
+static int CmdRemoveChar(int a, int b, int c, int d, int execute)
+{
+    (void)b;
+    (void)c;
+    (void)d;
+    const auto dev = game::DevRoomServices();
+    return dev.remove_character && (!execute || dev.remove_character(a)) ? 1 : 0;
+}
+
+static int CmdEncounterFormation(int a, int b, int c, int d, int execute)
+{
+    (void)c;
+    (void)d;
+    const auto dev = game::DevRoomServices();
+    return dev.fight_formation && (!execute || dev.fight_formation(a, b)) ? 1 : 0;
+}
+
+static int CmdBattleEnd(int a, int b, int c, int d, int execute)
+{
+    (void)b;
+    (void)c;
+    (void)d;
+    if (g_GameMode != GAME_MODE_BATTLE)
+    {
+        return 0;
+    }
+    if (execute)
+    {
+        if (a == 1)
+        {
+            Battle_EndVictory();
+        }
+        else if (a == 2)
+        {
+            Battle_EndDefeat();
+        }
+        else
+        {
+            Battle_EndToArea();
+        }
+    }
+    return 1;
+}
+
+static int CmdRefillAp(int a, int b, int c, int d, int execute)
+{
+    (void)a;
+    (void)b;
+    (void)c;
+    (void)d;
+    const auto dev = game::DevRoomServices();
+    return dev.refill_party_ap && (!execute || dev.refill_party_ap()) ? 1 : 0;
+}
+
+static int CmdActorSpawn(int a, int b, int c, int d, int execute)
+{
+    if (execute)
+    {
+        Actor_SpawnAt(a, 0, 0, (s32)((u32)b << kHalfWordBits), (s32)((u32)c << kHalfWordBits),
+                      (s32)((u32)d << kHalfWordBits));
+    }
+    return 1;
+}
+
+static int CmdActorHide(int a, int b, int c, int d, int execute)
+{
+    (void)c;
+    (void)d;
+    const auto dev = game::DevRoomServices();
+    return dev.set_actor_hidden && (!execute || dev.set_actor_hidden(a, b != 0)) ? 1 : 0;
+}
+
+static int CmdActorInteract(int a, int b, int c, int d, int execute)
+{
+    (void)b;
+    (void)c;
+    (void)d;
+    const auto dev = game::DevRoomServices();
+    return dev.trigger_actor_interaction && (!execute || dev.trigger_actor_interaction(a)) ? 1 : 0;
+}
+
+static int CmdActorWarpTo(int a, int b, int c, int d, int execute)
+{
+    (void)b;
+    (void)c;
+    (void)d;
+    const auto dev = game::DevRoomServices();
+    return dev.warp_party_to_actor && (!execute || dev.warp_party_to_actor(a)) ? 1 : 0;
+}
+
+static int CmdActorBring(int a, int b, int c, int d, int execute)
+{
+    (void)b;
+    (void)c;
+    (void)d;
+    const auto dev = game::DevRoomServices();
+    return dev.bring_actor_to_party && (!execute || dev.bring_actor_to_party(a)) ? 1 : 0;
+}
+
 static const ModCommandEntry kModCommands[] = {
     {"mode", 0, CmdMode},
     {"lock", 0, CmdLock},
@@ -843,9 +1253,29 @@ static const ModCommandEntry kModCommands[] = {
     {"recalculate", 0, CmdRecalculate},
     {"lineup", 0, CmdLineup},
     {"sfx", 0, CmdSfx},
+    {"se", 0, CmdSe},
+    {"bgm", 0, CmdBgm},
+    {"bgm_stop", 0, CmdBgmStop},
+    {"bgm_mute", 0, CmdBgmMute},
     {"swap_turns", 0, CmdSwapTurns},
     {"warp", 1, CmdWarp},
     {"encounter", 1, CmdEncounter},
+    {"encounter_formation", 1, CmdEncounterFormation},
+    {"battle_end", 0, CmdBattleEnd},
+    {"refill_ap", 0, CmdRefillAp},
+    {"learn_ability", 0, CmdLearnAbility},
+    {"equip_ability", 0, CmdEquipAbility},
+    {"clear_abilities", 0, CmdClearAbilities},
+    {"set_level", 0, CmdSetLevel},
+    {"set_master", 0, CmdSetMaster},
+    {"learn_master_skills", 0, CmdLearnMasterSkills},
+    {"join_char", 0, CmdJoinChar},
+    {"remove_char", 0, CmdRemoveChar},
+    {"actor_spawn", 1, CmdActorSpawn},
+    {"actor_hide", 0, CmdActorHide},
+    {"actor_interact", 0, CmdActorInteract},
+    {"actor_warp_to", 0, CmdActorWarpTo},
+    {"actor_bring", 0, CmdActorBring},
 };
 
 int ModCommand(const char* action, int a, int b, int c, int d, int execute)
@@ -874,6 +1304,8 @@ int ModOriginal(int id, const int64_t* args)
     {
     case HOOK_FUNC_BATTLE_CALC_DAMAGE:
         return args ? Battle_CalcDamage((u8)args[0], (u8)args[1], (u16)args[2]) : 1;
+    case HOOK_FUNC_BATTLE_LEARN_SKILL:
+        return args ? Battle_LearnSkill__emi_battle_battle_15() : 1;
     case HOOK_FUNC_ITEM_ADD:
         return args ? Item_Add((s32)args[0], (u8)args[1], (s32)args[2], 0) : 1;
     case HOOK_FUNC_CHAR_APPLY_LEVEL_UPS:
@@ -885,7 +1317,148 @@ int ModOriginal(int id, const int64_t* args)
         return 0;
     case HOOK_FUNC_AREA_ENCOUNTER_CAN_RUN:
         return args ? Area_EncounterCanStart() : 1;
+    case HOOK_FUNC_CHAR_ABILITY_GET_COST:
+        return args ? Char_AbilityGetCost((u8)args[0], (u8)args[1], (u8)args[2]) : 1;
+    case HOOK_FUNC_CHAR_CAN_USE_ABILITY:
+        return args ? Char_CanUseAbility((s32)args[0], (s32)args[1], (s32)args[2]) : 1;
+    case HOOK_FUNC_ITEM_REMOVE:
+        return args ? Item_Remove((s32)args[0], (u8)args[1], (s32)args[2], 0) : 1;
+    case HOOK_FUNC_PARTY_ADD_ZENNY:
+        return args ? Party_AddZenny((s32)args[0], (s32)args[1]) : 1;
+    case HOOK_FUNC_PARTY_SPEND_ZENNY:
+        return args ? (Party_SpendZenny((u32)args[0], 0) ? 1 : 0) : 1;
+    case HOOK_FUNC_BATTLE_BUILD_TURN_ORDER:
+        if (!args)
+        {
+            return 1;
+        }
+        Battle_BuildTurnOrder__emi_battle_battle_03();
+        return 0;
+    case HOOK_FUNC_BATTLE_CHOOSE_ENEMY_ACTION:
+        if (!args)
+        {
+            return 1;
+        }
+        Battle_ChooseEnemyAction((u8)args[0]);
+        return 0;
+    case HOOK_FUNC_BATTLE_GIVE_PARTY_EXP:
+        return args ? Battle_GivePartyExp__emi_battle_battle_03((s32)args[0]) : 1;
+    case HOOK_FUNC_BATTLE_REBUILD_FORM_BATTLER:
+        if (!args)
+        {
+            return 1;
+        }
+        Battle_RebuildFormBattler();
+        return 0;
+    case HOOK_FUNC_AREA_ENCOUNTER_BUILD:
+        return args ? Area_EncounterBuild((u8)args[0], (s32)args[1]) : 1;
+    case HOOK_FUNC_GAME_AREA_LOAD:
+        if (!args)
+        {
+            return 1;
+        }
+        Game_EnterArea((u16)args[0], (u32)args[1], (u32)args[2], (u8)args[3]);
+        return 0;
+    case HOOK_FUNC_ACTOR_SPAWN_AT:
+        return args ? Actor_SpawnAt((s32)args[0], (s32)args[1], (s32)args[2], (s32)args[3],
+                                    (s32)args[4], (s32)args[5])
+                    : 1;
+    case HOOK_FUNC_GAME_REQUEST_AREA_CHANGE:
+        if (!args)
+        {
+            return 1;
+        }
+        Game_RequestAreaChange((u16)args[0], (u32)args[1], (u32)args[2], (u8)args[3]);
+        return 0;
+    case HOOK_FUNC_CAMERA_UPDATE:
+        if (!args)
+        {
+            return 1;
+        }
+        Camera_Update();
+        return 0;
+    case HOOK_FUNC_SCRIPT_READ_VALUE:
+        return args ? Script_ReadValue((u32)args[0]) : 1;
+    case HOOK_FUNC_BATTLE_RESCALE_STATS:
+        if (!args)
+        {
+            return 1;
+        }
+        Battle_RescaleStats__emi_battle_battle_15((u8)args[0]);
+        return 0;
+    case HOOK_FUNC_BATTLE_FLAG_PREEMPTIVE_TURNS:
+        return args ? Battle_FlagPreemptiveTurns() : 1;
+    case HOOK_FUNC_BATTLE_CALC_HEAL:
+        return args ? Battle_CalcHeal(0, (u8)args[0]) : 1;
+    case HOOK_FUNC_BATTLE_CAN_PARTY_REPRISAL:
+        return args ? Battle_CanPartyReprisal() : 1;
+    case HOOK_FUNC_FAIRY_SUM_BUILD_POWER:
+        if (!args)
+        {
+            return 1;
+        }
+        Fairy_SumClearBuildPower();
+        return 0;
+    case HOOK_FUNC_SHOP_OPEN_BUY:
+        if (!args)
+        {
+            return 1;
+        }
+        Shop_BuyOpen();
+        return 0;
     default:
+        // HOOK_FUNC_BATTLE_ROLL_DROPS and HOOK_FUNC_BATTLE_TRY_ESCAPE are static in decomp.
         return 0;
     }
+}
+
+int ModNamedGlobalAt(int index, const char** out_name, void** out_ptr, size_t* out_size)
+{
+    struct GlobalEntry
+    {
+        const char* name;
+        void* ptr;
+        size_t size;
+    };
+
+    static const GlobalEntry kGlobals[] = {
+        {"g_SaveData", &g_SaveData, sizeof(g_SaveData)},
+        {"g_Game", &g_Game, sizeof(g_Game)},
+        {"g_Battle", &g_Battle, sizeof(g_Battle)},
+        {"g_BattleEnemyBattlers", g_BattleEnemyBattlers, sizeof(g_BattleEnemyBattlers)},
+        {"g_Actors", g_Actors, sizeof(g_Actors)},
+        {"g_AreaMapBundle", &g_AreaMapBundle, sizeof(g_AreaMapBundle)},
+        {"g_AreaCamera", &g_AreaCamera, sizeof(g_AreaCamera)},
+        {"g_ScenarioState", &g_ScenarioState, sizeof(g_ScenarioState)},
+        {"g_DragonFormStats", g_DragonFormStats, sizeof(g_DragonFormStats)},
+        {"g_DragonFormRecipes", g_DragonFormRecipes,
+         static_cast<size_t>(DRAGON_FORM_RECIPE_COUNT) * DRAGON_GENE_SLOTS},
+        {"g_BattleFormAbilityIds", g_BattleFormAbilityIds, sizeof(g_BattleFormAbilityIds)},
+        {"g_GeneAPCosts", g_GeneAPCosts, sizeof(g_GeneAPCosts)},
+        {"g_BattleLearnOdds", g_BattleLearnOdds, sizeof(g_BattleLearnOdds)},
+        {"g_FishingRods", g_FishingRods, sizeof(g_FishingRods)},
+        {"g_FishingTrades", g_FishingTrades__emi_world00_area030_04,
+         sizeof(g_FishingTrades__emi_world00_area030_04)},
+    };
+    if (index < 0 || std::cmp_greater_equal(index, std::size(kGlobals)))
+    {
+        if (out_name != nullptr)
+        {
+            *out_name = nullptr;
+        }
+        return 0;
+    }
+    if (out_name != nullptr)
+    {
+        *out_name = kGlobals[index].name;
+    }
+    if (out_ptr != nullptr)
+    {
+        *out_ptr = kGlobals[index].ptr;
+    }
+    if (out_size != nullptr)
+    {
+        *out_size = kGlobals[index].size;
+    }
+    return 1;
 }

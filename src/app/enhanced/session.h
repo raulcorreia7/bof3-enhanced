@@ -212,6 +212,10 @@ void ReportMissingBodies(const machine::OverlayRegistry& overlays, bool list);
 [[nodiscard]] std::string SetupFailureMessage(std::string_view command);
 void FatalSessionError(const Session& app, std::string_view sentence);
 void ApplyGameFixes(const Session& app);
+void ApplySessionRules(const Session& app);
+#ifdef ENGINE_MOD_MANAGER
+[[nodiscard]] ScriptHostCallbacks MakeScriptHostCallbacks(Session& app);
+#endif
 [[nodiscard]] bool SessionAssistsLocked(const Session& app) noexcept;
 void SyncSessionAssistPolicy(Session& app);
 bool OpenCardSave(Session& app);

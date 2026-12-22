@@ -14,9 +14,9 @@
 
 namespace modding::v1
 {
-inline constexpr std::int64_t kApiRevision = 1;
+inline constexpr std::int64_t kApiRevision = 2;
 
-enum class Capability : std::uint8_t
+enum class Capability : std::uint32_t
 {
     PartyWrite = 1U << 0U,
     BattleWrite = 1U << 1U,
@@ -26,6 +26,14 @@ enum class Capability : std::uint8_t
     DataWrite = 1U << 5U,
     Internals = 1U << 6U,
     TextWrite = 1U << 7U,
+    FieldWrite = 1U << 8U,
+    AudioWrite = 1U << 9U,
+    SettingsWrite = 1U << 10U,
+    InputWrite = 1U << 11U,
+    RenderWrite = 1U << 12U,
+    DevWrite = 1U << 13U,
+    AssetRead = 1U << 14U,
+    Unrestricted = 1U << 15U,
 };
 
 enum class DependencyKind : std::uint8_t
@@ -91,10 +99,10 @@ struct Manifest
     std::vector<std::string> internals;
     std::optional<std::string> version;
     std::optional<std::string> author;
-    std::uint8_t capabilities = 0;
+    std::uint32_t capabilities = 0;
     std::vector<std::string> grants;
-    int heap_mb = 16;
-    int interrupts = 100000;
+    int heap_mb = 32;
+    int interrupts = 1000000;
     std::vector<Dependency> dependencies;
     std::vector<Setting> settings;
     std::size_t declared = 0;

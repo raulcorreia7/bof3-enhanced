@@ -16,7 +16,7 @@ export type StateModule = {
 }
 
 local function get_bool(key: string, fallback: boolean): boolean
-    local value: SettingValue? = mods.storage[key]
+    local value: StorageEntry? = mods.storage[key]
     if type(value) == "boolean" then
         return value
     end
@@ -28,7 +28,7 @@ local function set_bool(key: string, value: boolean): ()
 end
 
 local function get_number(key: string, fallback: number): number
-    local value: SettingValue? = mods.storage[key]
+    local value: StorageEntry? = mods.storage[key]
     if type(value) == "number" then
         return value
     end
@@ -40,7 +40,7 @@ local function set_number(key: string, value: number): ()
 end
 
 local function get_string(key: string, fallback: string): string
-    local value: SettingValue? = mods.storage[key]
+    local value: StorageEntry? = mods.storage[key]
     if type(value) == "string" then
         return value
     end
