@@ -150,6 +150,7 @@ public:
     void SetPaused(bool paused) noexcept { m_clock.SetPaused(paused); }
 
     void SetFrameLimit(int mode) noexcept;
+    void SetDecoupledRender(bool enabled) noexcept;
 
     [[nodiscard]] double VBlankHz() const noexcept
     {
@@ -191,6 +192,7 @@ private:
     double m_display_hz = 0.0;
     std::chrono::steady_clock::time_point m_display_hz_tp{};
     int m_frame_limit = 0;
+    bool m_decoupled_render = false;
     unsigned m_pending_vblanks = 0U;
     float m_pending_sim_ms = 0.0F;
     float m_pending_input_step_ms = 0.0F;

@@ -237,6 +237,7 @@ struct Settings
     bool flash_reduction = false;
     int vsync_mode = platform::kVsyncOff;
     int frame_limit = kFrameLimitFollowVsync;
+    bool decoupled_render = false;
     int metrics_hud_mode = kMetricsHUDOff;
     bool debug_vram = false;
     int hud_opacity = kDefaultHUDOpacity;
