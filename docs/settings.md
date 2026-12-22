@@ -141,8 +141,8 @@ direction hysteresis, immediate first press and calmer hold-to-repeat cadence. T
 digital pad (`PadInit(0)`) and has no native rumble output. Enhanced can pulse the last active
 gamepad for battle impacts, field events, minigames, and menu interactions, plus optional
 present-time visual micro-shake on heavy impacts. Open **Controls → Options** to set **Controller
-Vibration** (`0–100%`, default `0`), toggle the **Combat**, **Field & Minigame**, and **Menu & UI**
-categories, adjust **Impact Screen Shake** (`0–100%`, default `0`), or click **Test Vibration**
+Vibration** (`0-100%`, default `0`), toggle the **Combat**, **Field & Minigame**, and **Menu & UI**
+categories, adjust **Impact Screen Shake** (`0-100%`, default `0`), or click **Test Vibration**
 while paused. Changes apply immediately. Classic and Enhanced's `--vanilla` mode do not expose these
 settings.
 
@@ -233,7 +233,7 @@ an action. Press Back, **G** or **R3** to close without activating the highlight
 
 - On **Fast-Forward**, use **Q/E**, the shoulder buttons or the mouse wheel to change speed. Confirm
   to toggle fast-forward. Back keeps the selected speed without toggling.
-- Fast Run speed defaults to 150% (`qol.fast_run_speed`, range 100–200%). Change it from the overlay
+- Fast Run speed defaults to 150% (`qol.fast_run_speed`, range 15-400%). Change it from the overlay
   menu: **Gameplay → Movement & World → Fast Run Speed**, or by adjusting the radial **Fast Run**
   wedge while the overlay is open. It is not changed during play by shoulder buttons, keyboard
   shortcuts, or the mouse wheel. **Always Run** uses the configured speed even when Fast Run is off.

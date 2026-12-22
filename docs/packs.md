@@ -140,11 +140,11 @@ IDs without leading zeros. Missing icons fall back to the normal texture lookup.
 
 | Category | ID range | Contents    |
 | -------- | -------- | ----------- |
-| 0        | 1–91     | Items       |
-| 1        | 1–82     | Weapons     |
-| 2        | 1–67     | Armor       |
-| 3        | 1–51     | Accessories |
-| 4        | 1–15     | Key items   |
+| 0        | 1-91     | Items       |
+| 1        | 1-82     | Weapons     |
+| 2        | 1-67     | Armor       |
+| 3        | 1-51     | Accessories |
+| 4        | 1-15     | Key items   |
 
 A profile can include `[audio.output]` with `character = "warm"` (softer highs), `"clear"` (more
 treble on quieter sounds) or `"off"`. The separate `low_pass = true` filter runs first. Both filters
@@ -288,10 +288,10 @@ Only the source-checked `--asset-pack` route accepts these field edits.
 | ------------ | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0x80104000` | Four signed corner heights, cell trigger codes, tile grid, tile descriptors and stored cell height bytes | Use known trigger codes and valid tile and UV references. Keep table lengths, dimensions, offsets, object lists and padding unchanged.                        |
 | `0x80032000` | Movement clearance grid                                                                                  | Each cell uses four bits, starting with the high nibble. Preserve all unused cells.                                                                           |
-| `0x800E4000` | Eight encounter formations and pick weights                                                              | Each formation has eight slots (enemy indices 0–7 or 255 for empty) then a byte for the weight. Enemy records stay fixed.                                     |
-| `0x800D3800` | Area animation delays and poses                                                                          | Keep each step in its original clip. Use a delay of 1–127 ticks or 0 for 256. Select a pose defined in that clip.                                             |
-| `0x800E3800` | Scene palette, texture page, vertical offset and texture mode                                            | Choose a palette used by this area, page 7, 9, 11 or 13, an offset divisible by 8 and mode 1–4. Keep IDs and script sections fixed.                           |
-| `0x801F2C00` | Actor positions, facing, scene references and direct exit destinations                                   | Place whole or half cells fully on the map. Use facing 0–7 and a scene from the same script section. Reuse an existing destination from the same source area. |
+| `0x800E4000` | Eight encounter formations and pick weights                                                              | Each formation has eight slots (enemy indices 0-7 or 255 for empty) then a byte for the weight. Enemy records stay fixed.                                     |
+| `0x800D3800` | Area animation delays and poses                                                                          | Keep each step in its original clip. Use a delay of 1-127 ticks or 0 for 256. Select a pose defined in that clip.                                             |
+| `0x800E3800` | Scene palette, texture page, vertical offset and texture mode                                            | Choose a palette used by this area, page 7, 9, 11 or 13, an offset divisible by 8 and mode 1-4. Keep IDs and script sections fixed.                           |
+| `0x801F2C00` | Actor positions, facing, scene references and direct exit destinations                                   | Place whole or half cells fully on the map. Use facing 0-7 and a scene from the same script section. Reuse an existing destination from the same source area. |
 
 For a random encounter, the game rolls from 1 to 16. It selects the first formation whose cumulative
 weight reaches the roll and falls back to formation 0 if no row matches. Use weights totaling 16 for
