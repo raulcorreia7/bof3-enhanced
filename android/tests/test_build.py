@@ -95,6 +95,8 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn('android:enableOnBackInvokedCallback="true"', manifest)
         self.assertIn("android.permission.VIBRATE", manifest)
         self.assertIn('android:icon="@mipmap/ic_launcher"', manifest)
+        self.assertIn('android:roundIcon="@mipmap/ic_launcher_round"', manifest)
+        self.assertIn('android:banner="@drawable/tv_banner"', manifest)
         self.assertIn('android:theme="@style/Theme.Bof3Enhanced"', manifest)
         self.assertIn('android:name="android.max_aspect" android:value="4.0"', manifest)
         self.assertIn(
@@ -128,13 +130,37 @@ class AndroidBuildTest(unittest.TestCase):
         for rel in (
             "res/drawable/ic_launcher_bg.xml",
             "res/drawable/ic_launcher_fg.xml",
+            "res/drawable/ic_launcher_monochrome.xml",
+            "res/drawable-xxxhdpi/ic_launcher_fg_art.png",
+            "res/drawable-xxxhdpi/splash_emblem.png",
+            "res/drawable-xhdpi/tv_banner.png",
             "res/drawable/splash_screen.xml",
             "res/mipmap-anydpi-v26/ic_launcher.xml",
+            "res/mipmap-mdpi/ic_launcher.png",
+            "res/mipmap-hdpi/ic_launcher.png",
+            "res/mipmap-xhdpi/ic_launcher.png",
+            "res/mipmap-xxhdpi/ic_launcher.png",
+            "res/mipmap-xxxhdpi/ic_launcher.png",
+            "res/mipmap-mdpi/ic_launcher_round.png",
+            "res/mipmap-hdpi/ic_launcher_round.png",
+            "res/mipmap-xhdpi/ic_launcher_round.png",
+            "res/mipmap-xxhdpi/ic_launcher_round.png",
+            "res/mipmap-xxxhdpi/ic_launcher_round.png",
             "res/values/styles.xml",
             "res/values-v28/styles.xml",
             "res/values-v31/styles.xml",
         ):
             self.assertTrue((ANDROID_DIR / rel).is_file(), rel)
+
+        adaptive = (ANDROID_DIR / "res/mipmap-anydpi-v26/ic_launcher.xml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("@drawable/ic_launcher_fg_art", adaptive)
+        self.assertIn("<monochrome", adaptive)
+        self.assertIn("@drawable/ic_launcher_monochrome", adaptive)
+
+        splash = (ANDROID_DIR / "res/drawable/splash_screen.xml").read_text(encoding="utf-8")
+        self.assertIn("@drawable/splash_emblem", splash)
 
         styles_v31 = (ANDROID_DIR / "res/values-v31/styles.xml").read_text(encoding="utf-8")
         self.assertIn("windowSplashScreenBackground", styles_v31)
