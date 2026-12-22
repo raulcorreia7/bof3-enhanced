@@ -902,6 +902,20 @@ bool IsLightGradient(std::span<const GpuVertex> vertices) noexcept
     return std::ranges::count_if(vertices, black) == 2;
 }
 
+bool IsBattleEffectLightPage(std::uint16_t tpage) noexcept
+{
+    constexpr unsigned kBattleFx4BitPage = 0x35U;
+    constexpr unsigned kBattleFx8BitPage = 0xB5U;
+    constexpr unsigned kBattleAtlas4BitPage = 0x3DU;
+    constexpr unsigned kBattleAtlas8BitPage = 0xBDU;
+    constexpr unsigned kBattleBreath4BitPage = 0x3EU;
+    constexpr unsigned kBattleBreath8BitPage = 0xBEU;
+    const unsigned page = tpage & kTpageMask;
+    return page == kBattleFx4BitPage || page == kBattleFx8BitPage || page == kBattleAtlas4BitPage ||
+           page == kBattleAtlas8BitPage || page == kBattleBreath4BitPage ||
+           page == kBattleBreath8BitPage;
+}
+
 void TagLightEffect(std::span<GpuVertex> vertices, bool raised)
 {
     constexpr unsigned kAdditiveBit = 1U << 5U;
@@ -909,10 +923,20 @@ void TagLightEffect(std::span<GpuVertex> vertices, bool raised)
     {
         return;
     }
-    RecordLightSource();
     // Keep tags within the semi-transparent range shared with the colour pass.
     constexpr auto kRaisedEffect = kSemiAlpha + 1;
     constexpr auto kLightGradient = kSemiAlpha + 2;
+    constexpr auto kNoLightEffect = kSemiAlpha + 3;
+    const auto& gpu = ActiveGpu();
+    const auto page_idx =
+        static_cast<std::size_t>(std::clamp(gpu.batch.scissor.y / (kWideBaseHeight / 2), 0, 1));
+    if ((gpu.present.environment[page_idx].flags & SceneEnvFlagNoEffectLight) != 0U &&
+        IsBattleEffectLightPage(vertices.front().tpage))
+    {
+        SetLightTag(vertices, kNoLightEffect);
+        return;
+    }
+    RecordLightSource();
     if (raised)
     {
         SetLightTag(vertices, kRaisedEffect);

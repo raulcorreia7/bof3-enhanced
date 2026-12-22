@@ -33,6 +33,18 @@ All user-visible changes to the port. The format follows
 - Restored retail 1x dialogue timing during scripted `--input` replays while keeping live confirm
   reveal-skip enabled.
 
+### Fixed
+
+- Motion Smoothing (**Smooth** and **Fluid**) no longer jitters from sub-VBlank phase noise above 60
+  fps, removes Fluid velocity pulsing and camera nudge lurch, and preserves 2D sprite UV sampling
+  above 1× scale.
+- Radiance cascade lighting in battle no longer treats non-luminous spells (such as Influence,
+  Identify, poison, wind, water, dark, and physical strike effects) as light sources while keeping
+  fire, lightning, holy, and stage chrysm lighting intact.
+- Exiting the Pocket Guide back to the title menu no longer bleeds input across overlay modes,
+  leaves stale menu ghosts or stuck key releases, or keeps the title confirm timer running behind
+  the guide; Backspace in Pocket Guide search now deletes characters instead of closing search.
+
 ## [0.6.4] - 2026-12-21
 
 ### Added

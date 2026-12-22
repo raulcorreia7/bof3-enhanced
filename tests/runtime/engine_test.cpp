@@ -3311,6 +3311,19 @@ void CheckPacedLoopExplicitRateNoSpinAndPresentTiming()
     CHECK(idle.vblanks == 0U && !idle.present && idle.slept);
 }
 
+void CheckPacedLoopClearsMotionAlphaWithoutIdlePresent()
+{
+    frontend::NullHostVideo video;
+    frontend::PacedLoop loop;
+    loop.SetFrameLimit(120);
+    frontend::PacedPlan plan = loop.BeginTick();
+    plan.idle_present = false;
+    plan.clock_plan.alpha = 0.63;
+    frontend::SetMotionInterpolationAlpha(0.75F);
+    (void)loop.EndTick(video, plan, false, false);
+    CHECK(frontend::MotionInterpolationAlphaValue() == 0.0F);
+}
+
 void CheckMetricsRingAndFormatStack()
 {
     auto near = [](float a, float b, float eps = 0.05F) { return std::fabs(a - b) <= eps; };
@@ -3573,6 +3586,7 @@ void TestOptions()
     CheckFrameClockCadenceAndPause();
     CheckPacedLoopFrameLimit();
     CheckPacedLoopExplicitRateNoSpinAndPresentTiming();
+    CheckPacedLoopClearsMotionAlphaWithoutIdlePresent();
     CheckMetricsRingAndFormatStack();
     CheckInputStepSummary();
     CheckDigestLogAndFnv();

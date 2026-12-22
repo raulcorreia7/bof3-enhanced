@@ -3705,6 +3705,19 @@ void TestEffectLighting()
     frontend::SetAspectMode(static_cast<int>(frontend::AspectMode::FourThree));
 }
 
+void CheckSuppressedSpellLighting(const auto& sample, std::uint8_t base)
+{
+    // Non-luminous battle magic suppresses additive effect pages without blocking stage lights.
+    s_field_environment.flags = SceneEnvFlagNoEffectLight;
+    for (int page : {320, 832, 896})
+    {
+        CHECK(sample(SceneBattle, page, 255) == base);
+        CHECK(sample(SceneOutdoorBattle, page, 255) == base);
+    }
+    CHECK(sample(SceneBattle, 640, 255) > base);
+    s_field_environment = {};
+}
+
 void TestSpellLighting()
 {
     BeginCanvas(1U);
@@ -3732,7 +3745,7 @@ void TestSpellLighting()
         CHECK(sample(SceneBattle, page, 255) > base);
         CHECK(sample(SceneOutdoorBattle, page, 255) > base);
     }
-    s_field_environment = {};
+    CheckSuppressedSpellLighting(sample, base);
     const auto beam = [](std::uint8_t edge)
     {
         auto* ribbon = AllocPrim<POLY_G4>();
@@ -5351,6 +5364,16 @@ void TestFractionalMotionModes()
         const auto a75 = CaptureFrameVec(w, h);
         CHECK(!a0.empty() && !a25.empty() && !a50.empty() && !a75.empty());
         CHECK(a25 != a0 && a25 != a50 && a75 != a50 && a75 != a25);
+        // On a 60 Hz cadence (va == 0.0), dt == 1 must stay at the endpoint without backward jumps.
+        frontend::SetMotionInterpolationAlpha(0.0F);
+        DrawScrollingPage(0, 10, false, 24, 0, true);
+        DrawScrollingPage(240, 18, true, 24, 0, true);
+        ConsumeOneVBlank();
+        const auto hold0 = CaptureFrameVec(w, h);
+        const auto hold1 = CaptureFrameVec(w, h);
+        ConsumeOneVBlank();
+        const auto mid = CaptureFrameVec(w, h);
+        CHECK(hold0 == hold1 && mid != hold0);
         frontend::SetMotionInterpolationMode(0);
         frontend::SetMotionInterpolationAlpha(0.0F);
     }

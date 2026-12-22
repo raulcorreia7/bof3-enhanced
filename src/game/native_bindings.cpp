@@ -59,6 +59,8 @@ extern "C"
 #include <platform/native/types.h>
 #include <scenario/state.h>
 
+    uint32_t NativeActiveBattleMagicModuleId(void);
+
     constexpr unsigned kNibbleBits = 4U;
     constexpr std::size_t kSetupConditionBytes = 3U;
     constexpr std::size_t kQuadCornerCount = 4U;
@@ -426,6 +428,85 @@ extern "C"
     static unsigned s_field_owner_count;
     static u32 s_field_owners_frame;
 
+    enum : std::uint16_t
+    {
+        kBmagicChlorine = 0x149U, // magic009
+        kBmagicSnap = 0x14CU, // magic013
+        kBmagicDisembowel = 0x150U, // magic020
+        kBmagicBonebreak = 0x151U, // magic021
+        kBmagicCounter = 0x156U, // magic042
+        kBmagicEvilEye = 0x158U, // magic044
+        kBmagicDreamBreath = 0x15BU, // magic048
+        kBmagicPollen = 0x15CU, // magic050
+        kBmagicTornado = 0x164U, // magic059
+        kBmagicIdentify = 0x165U, // magic060
+        kBmagicSuddenDeath = 0x167U, // magic063
+        kBmagicTsunami = 0x16AU, // magic066
+        kBmagicInfluence = 0x16DU, // magic069
+        kBmagicSilence = 0x17BU, // magic087
+        kBmagicMolasses = 0x17CU, // magic088
+        kBmagicCyclone = 0x186U, // magic100
+        kBmagicTyphoon = 0x187U, // magic101
+        kBmagicDeath = 0x18CU, // magic106
+        kBmagicSleep = 0x18DU, // magic107
+        kBmagicHypnotize = 0x18EU, // magic108
+        kBmagicNoting = 0x192U, // magic113
+        kBmagicUtmostAttack = 0x195U, // magic116
+        kBmagicShadowBreath = 0x19EU, // magic126
+        kBmagicVenom = 0x1A0U, // magic130
+        kBmagicDoomBreath = 0x1A2U, // magic132
+        kBmagicMightyChop = 0x1ABU, // magic154
+        kBmagicGloom = 0x1ADU, // magic159
+        kBmagicTimedBlow = 0x1AEU, // magic161
+        kBmagicIntimidate = 0x1B5U, // magic173
+        kBmagicTempest = 0x1BCU, // magic223
+    };
+
+    static bool IsNonLuminousBattleMagicModule(uint32_t module_id)
+    {
+        switch (module_id)
+        {
+        // Targeting, scanning, mental, status, and taunt effects.
+        case kBmagicDreamBreath:
+        case kBmagicIdentify:
+        case kBmagicInfluence:
+        case kBmagicSilence:
+        case kBmagicSleep:
+        case kBmagicHypnotize:
+        case kBmagicNoting:
+        case kBmagicIntimidate:
+        // Poison, gas, spores, and sticky/slowing effects.
+        case kBmagicChlorine:
+        case kBmagicPollen:
+        case kBmagicMolasses:
+        case kBmagicVenom:
+        // Non-emitting wind and water effects.
+        case kBmagicTornado:
+        case kBmagicTsunami:
+        case kBmagicCyclone:
+        case kBmagicTyphoon:
+        case kBmagicTempest:
+        // Darkness, shadow, curse, and death effects.
+        case kBmagicEvilEye:
+        case kBmagicSuddenDeath:
+        case kBmagicDeath:
+        case kBmagicShadowBreath:
+        case kBmagicDoomBreath:
+        case kBmagicGloom:
+        // Physical strikes and stances.
+        case kBmagicSnap:
+        case kBmagicDisembowel:
+        case kBmagicBonebreak:
+        case kBmagicCounter:
+        case kBmagicUtmostAttack:
+        case kBmagicMightyChop:
+        case kBmagicTimedBlow:
+            return true;
+        default:
+            return false;
+        }
+    }
+
     // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
     const void* WorldEnd(const void* root, FieldEnvironment* environment)
     {
@@ -481,6 +562,11 @@ extern "C"
             const SceneEnvironment region = FieldRegion();
             environment->frame = g_FrameCount;
             environment->region = RegionIsOutdoor(region) ? SceneOutdoorBattle : SceneBattle;
+            if ((g_Battle.flags & BATTLE_STATE_EFFECT_PLAYING) != 0U &&
+                IsNonLuminousBattleMagicModule(NativeActiveBattleMagicModuleId()))
+            {
+                environment->flags |= SceneEnvFlagNoEffectLight;
+            }
             UpdateWeatherAndClock(environment, 0, 1);
         }
         else

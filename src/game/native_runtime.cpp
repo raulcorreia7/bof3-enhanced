@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <string_view>
 #include <vector>
 
 // NOLINTBEGIN(readability-identifier-naming)
@@ -21,6 +22,7 @@ extern "C"
     void RunContiguousSetup(std::uint8_t* script);
     int NativeIsGpuTag(const void* base, unsigned long offset);
     std::uint32_t* NativeEmiStepPointer(void);
+    std::uint32_t NativeActiveBattleMagicModuleId(void);
     void* NativeSeqStateA(void);
     void* NativeSeqStateB(void);
     unsigned long NativeSeqStride(void);
@@ -189,6 +191,13 @@ const NativeTables& Tables()
     return s_tables;
 }
 
+std::uint32_t s_active_bmagic_module_id = 0U;
+
+bool IsBattleMagicImage(const NativeImage& img) noexcept
+{
+    return img.id != nullptr && std::string_view(img.id).starts_with("emi/bmagic/");
+}
+
 void OnSlotActivate(std::uint32_t index, bool reset_mutable)
 {
     const int image = static_cast<int>(index);
@@ -201,6 +210,10 @@ void OnSlotActivate(std::uint32_t index, bool reset_mutable)
         native_image_reset(image);
     }
     native_slot_load(image);
+    if (IsBattleMagicImage(native_images[image]))
+    {
+        s_active_bmagic_module_id = static_cast<std::uint32_t>(native_images[image].module_id);
+    }
 }
 
 void OnSlotForget(std::uint32_t index)
@@ -210,15 +223,27 @@ void OnSlotForget(std::uint32_t index)
     {
         return;
     }
+    if (IsBattleMagicImage(native_images[image]) &&
+        s_active_bmagic_module_id == static_cast<std::uint32_t>(native_images[image].module_id))
+    {
+        s_active_bmagic_module_id = 0U;
+    }
     native_slot_unload(image);
 }
 
 void OnSlotForgetAll()
 {
+    s_active_bmagic_module_id = 0U;
     native_slot_reset();
 }
 
 } // namespace
+
+// NOLINTNEXTLINE(readability-identifier-naming)
+extern "C" std::uint32_t NativeActiveBattleMagicModuleId(void)
+{
+    return game::s_active_bmagic_module_id;
+}
 
 namespace
 {

@@ -69,6 +69,10 @@ void main()
         color = min(texel.rgb * color * (255.0 / 128.0), vec3(1.0));
     }
     float tag = vertexColor.a * 255.0;
+    // Tag 131 marks non-luminous translucent effects that should not emit light
+    // or overwrite underlying light-mask occluders.
+    if (int(round(tag)) == 131)
+        discard;
     float coverage = tag > 191.5 && tag < 252.5 ? (tag - 160.0) / 128.0 : 1.0;
     if (tag > 252.5 && tag < 254.5)
         coverage = 0.94;
