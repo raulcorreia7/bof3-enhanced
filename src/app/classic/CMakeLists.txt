@@ -72,7 +72,8 @@ target_link_libraries(
         bof3_code_classic
         bof3_warnings
 )
-add_dependencies(bof3_classic_game_module bof3_game)
+add_dependencies(bof3_classic_game_module bof3_game bof3_build_commit)
+target_include_directories(bof3_classic_game_module PRIVATE "${ENGINE_BUILD_COMMIT_INCLUDE_DIR}")
 if(APPLE)
     target_link_options(bof3_classic_game_module PRIVATE -Wl,-undefined,dynamic_lookup)
     add_dependencies(bof3-classic bof3_classic_game_module)

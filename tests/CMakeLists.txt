@@ -270,6 +270,29 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
             update_pipeline_test
             SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2"
         )
+        bof3_add_test(
+            component_updater_test
+            runtime/component_updater_test.cpp
+            LIBS bof3_updater bof3_build_info bof3_machine bof3_http bof3_frontend bof3_core ${_engine_psx_link} SDL3::SDL3 libzip::zip ZLIB::ZLIB
+            DOCTEST
+        )
+        target_include_directories(
+            component_updater_test
+            SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2"
+        )
+        if(TARGET bof3_test_valid_game_module AND TARGET bof3_test_bad_abi_game_module)
+            target_compile_definitions(
+                component_updater_test
+                PRIVATE
+                    "TEST_VALID_GAME_MODULE_PATH=\"$<TARGET_FILE:bof3_test_valid_game_module>\""
+                    "TEST_BAD_ABI_GAME_MODULE_PATH=\"$<TARGET_FILE:bof3_test_bad_abi_game_module>\""
+            )
+            add_dependencies(
+                component_updater_test
+                bof3_test_valid_game_module
+                bof3_test_bad_abi_game_module
+            )
+        endif()
         if(TARGET bof3_launcher_core)
             bof3_add_test(
                 launcher_test

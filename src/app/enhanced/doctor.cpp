@@ -94,12 +94,20 @@ int RunDoctor(const Options& options, const machine::Game& game)
     const auto& config_name = options.packed_config ? options.config : config_path;
     const std::filesystem::path save_dir = psx::ResolveSaveDir(settings_dir, false);
     const BuildInfo& build = GetBuildInfo();
+    const RuntimeModuleInfo mod_info = GetActiveGameModuleInfo();
     const core::ProcessBinaryInfo bin_info = core::ReadProcessBinaryInfo();
 
     std::printf("%.*s (%.*s) Diagnostics\n", static_cast<int>(game.title.size()), game.title.data(),
                 static_cast<int>(game.serial.size()), game.serial.data());
-    std::printf("Build:         commit %s (%s, %s)\n", build.git_commit, build.build_type,
-                build.compiler);
+    std::printf("Engine:        %s (%s, %s, %s)\n", build.version, build.git_commit,
+                build.build_type, build.compiler);
+    std::printf("Game module:   %s %s (%s, ABI %u)\n", mod_info.id.c_str(),
+                mod_info.version.c_str(),
+                mod_info.git_commit.empty() ? build.git_commit : mod_info.git_commit.c_str(),
+                mod_info.abi_version);
+    std::printf("Decomp:        %s\n", mod_info.decomp_git_commit.empty()
+                                           ? build.decomp_git_commit
+                                           : mod_info.decomp_git_commit.c_str());
     if (!bin_info.build_id.empty())
     {
         std::printf("Build ID:      %s\n", bin_info.build_id.c_str());

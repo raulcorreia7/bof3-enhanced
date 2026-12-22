@@ -8,6 +8,14 @@ target_sources(
 )
 target_include_directories(bof3_build_info PUBLIC "${PROJECT_SOURCE_DIR}/src")
 set(_build_commit_header "${CMAKE_CURRENT_BINARY_DIR}/generated/build_commit.h")
+set(ENGINE_BUILD_COMMIT_INCLUDE_DIR
+    "${CMAKE_CURRENT_BINARY_DIR}/generated"
+    CACHE INTERNAL "Directory containing generated build_commit.h"
+)
+set(_decomp_commit_dir "${BOF3_DECOMP_DIR}")
+if(NOT _decomp_commit_dir)
+    set(_decomp_commit_dir "${PROJECT_SOURCE_DIR}/third_party/bof3-decomp")
+endif()
 target_include_directories(bof3_build_info PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 add_custom_target(
     bof3_build_commit
@@ -15,6 +23,7 @@ add_custom_target(
         "${CMAKE_COMMAND}"
         "-DHEADER=${_build_commit_header}"
         "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DDECOMP_DIR=${_decomp_commit_dir}"
         "-DGIT_EXECUTABLE=${ENHANCED_GIT_EXECUTABLE}"
         "-DBUILD_COMMIT=${BOF3_BUILD_COMMIT}"
         -P "${PROJECT_SOURCE_DIR}/cmake/BuildCommit.cmake"

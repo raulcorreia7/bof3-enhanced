@@ -1,5 +1,6 @@
 #include "ui/screens/dev_room.h"
 
+#include "base/build_info.h"
 #include "base/strings.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
@@ -146,6 +147,7 @@ constexpr int kDiagRowRuntime = 0;
 constexpr int kDiagRowScenarioCamera = 1;
 constexpr int kDiagRowAreaActors = 2;
 constexpr int kDiagRowDiscAssets = 3;
+constexpr int kDiagRowBuildInfo = 5;
 constexpr int kSpritePartPage = 0;
 constexpr int kSpritePartRow = 1;
 constexpr int kSpritePartClut = 2;
@@ -442,7 +444,7 @@ bool ResolveExtension(const machine::DevRoom& svc, int provider_index, int recor
 // ---- Row catalogs, search and filtering --------------------------------------
 
 DevRoomRow BuildExtensionRow(int provider, int index, const machine::DevRoomExtension& extension,
-                            const machine::DevRoomExtensionRecord& record, bool show_all)
+                             const machine::DevRoomExtensionRecord& record, bool show_all)
 {
     DevRoomRow row{};
     row.id = index;
@@ -451,10 +453,10 @@ DevRoomRow BuildExtensionRow(int provider, int index, const machine::DevRoomExte
     const bool has_name = extension.name != nullptr && extension.name[0] != '\0';
     row.label = (show_all && has_name) ? std::format("[{}] {}", extension.name, record.label)
                                        : std::string(record.label);
-    row.search = Lower(std::format("{} {} {} {}", row.label,
-                                   record.summary != nullptr ? record.summary : "",
-                                   record.detail != nullptr ? record.detail : "",
-                                   extension.name != nullptr ? extension.name : ""));
+    row.search =
+        Lower(std::format("{} {} {} {}", row.label, record.summary != nullptr ? record.summary : "",
+                          record.detail != nullptr ? record.detail : "",
+                          extension.name != nullptr ? extension.name : ""));
     return row;
 }
 
@@ -566,8 +568,8 @@ void RefreshEnemyRows(DevRoomState& st, const machine::DevRoom& svc)
         row.area = enemy.area;
         row.slot = enemy.slot;
         row.formation = enemy.formation;
-        row.label = std::format("{:03d}  {}  Lv.{}  HP {}", enemy.area, enemy.name, enemy.level,
-                                enemy.hp);
+        row.label =
+            std::format("{:03d}  {}  Lv.{}  HP {}", enemy.area, enemy.name, enemy.level, enemy.hp);
         row.search = Lower(row.label) + " " + Lower(AreaNameFor(st, enemy.area));
         st.rows.push_back(std::move(row));
     }
@@ -717,9 +719,9 @@ void RefreshActorRows(DevRoomState& st, const machine::DevRoom& svc)
         row.label =
             std::format("NPC {:02}  sheet {}:{}  dir {}  {}", actor.index, actor.sheet_page,
                         actor.sheet_row, actor.direction, actor.hidden ? "hidden" : "visible");
-        row.search = Lower(std::format("actor npc {} flags {} script {} sheet {} {}", i,
-                                       actor.flags, actor.script_index, actor.sheet_page,
-                                       actor.sheet_row));
+        row.search =
+            Lower(std::format("actor npc {} flags {} script {} sheet {} {}", i, actor.flags,
+                              actor.script_index, actor.sheet_page, actor.sheet_row));
         st.rows.push_back(std::move(row));
     }
     if (st.rows.empty())
@@ -800,9 +802,8 @@ void RefreshAssetRows(DevRoomState& st, const machine::DevRoom& svc)
         DevRoomRow row{};
         row.id = i;
         row.area = asset.area;
-        row.label =
-            std::format("{:03d}  {}  ·  {} entries  {} KiB", asset.area,
-                        AreaNameFor(st, asset.area), asset.entries, BytesToKiB(asset.size));
+        row.label = std::format("{:03d}  {}  ·  {} entries  {} KiB", asset.area,
+                                AreaNameFor(st, asset.area), asset.entries, BytesToKiB(asset.size));
         row.search = Lower(std::format("{} {} {} asset emi disc", asset.path,
                                        AreaNameFor(st, asset.area), asset.area));
         st.rows.push_back(std::move(row));
@@ -815,9 +816,9 @@ void RefreshAssetRows(DevRoomState& st, const machine::DevRoom& svc)
 
 void RefreshDiagnosticRows(DevRoomState& st, [[maybe_unused]] const machine::DevRoom& svc)
 {
-    static constexpr std::array<const char*, 5> kDiagNames = {
+    static constexpr std::array<const char*, 6> kDiagNames = {
         "Runtime state", "Scenario & camera",   "Current area & actors",
-        "Disc & assets", "Dev Room world room",
+        "Disc & assets", "Dev Room world room", "Build & modules",
     };
     for (std::size_t i = 0; i < kDiagNames.size(); ++i)
     {
@@ -886,7 +887,8 @@ void AppendDetailLines(std::vector<std::string>& details, std::string_view text)
     while (!text.empty())
     {
         const std::size_t split = text.find('\n');
-        const std::string_view line = split == std::string_view::npos ? text : text.substr(0, split);
+        const std::string_view line =
+            split == std::string_view::npos ? text : text.substr(0, split);
         if (!line.empty())
         {
             details.emplace_back(line);
@@ -1007,7 +1009,8 @@ void SelectItemRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomR
     if (row.synthetic)
     {
         st.details.emplace_back("Give all items & equipment");
-        st.details.emplace_back("Fills every valid item, weapon, armor, accessory and vital record.");
+        st.details.emplace_back(
+            "Fills every valid item, weapon, armor, accessory and vital record.");
         st.details.emplace_back("Standard stacks are set to 255; vital items are set to 1.");
         AddAction(st, kActGiveAll, "Fill inventory");
         return;
@@ -1016,9 +1019,8 @@ void SelectItemRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomR
     if (svc.item != nullptr && svc.item(row.category, row.id, item))
     {
         st.details.emplace_back(item.name);
-        st.details.push_back(
-            std::format("[{}] category {}  id {}", CategoryLabel(item.category), item.category,
-                        item.id));
+        st.details.push_back(std::format("[{}] category {}  id {}", CategoryLabel(item.category),
+                                         item.category, item.id));
         st.details.push_back(std::format("Current count: {}", item.count));
     }
     AddAction(st, kActGive1, "Give 1");
@@ -1139,7 +1141,8 @@ void SelectPartyRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoom
         st.details.push_back(std::format("ID {}  Level {}", chr.id, chr.level));
         st.details.push_back(
             std::format("HP {}/{}  AP {}/{}", chr.hp, chr.max_hp, chr.ap, chr.max_ap));
-        st.details.emplace_back(chr.active ? "Active party member: yes" : "Active party member: no");
+        st.details.emplace_back(chr.active ? "Active party member: yes"
+                                           : "Active party member: no");
     }
     AddAction(st, kActSetLevel50, "Set Lv 50");
     AddAction(st, kActSetLevel99, "Set Lv 99");
@@ -1385,6 +1388,27 @@ void SelectDiagnosticRow(DevRoomState& st, const machine::DevRoom& svc, const De
     {
         SelectDiagnosticDiscAssets(st, svc, diag);
     }
+    else if (row.id == kDiagRowBuildInfo)
+    {
+        const BuildInfo& build = GetBuildInfo();
+        const RuntimeModuleInfo mod = GetActiveGameModuleInfo();
+        const std::string_view mod_commit = mod.git_commit.empty()
+                                                ? std::string_view(build.git_commit)
+                                                : std::string_view(mod.git_commit);
+        const std::string_view decomp_commit = mod.decomp_git_commit.empty()
+                                                   ? std::string_view(build.decomp_git_commit)
+                                                   : std::string_view(mod.decomp_git_commit);
+        st.details.emplace_back("Build & modules");
+        st.details.push_back(
+            std::format("Engine: {} ({}, {})", build.version, build.git_commit, build.build_type));
+        st.details.push_back(std::format("Game module: {} {} ({}, ABI {})", mod.id, mod.version,
+                                         mod_commit, mod.abi_version));
+        st.details.push_back(std::format("Decomp: {}", decomp_commit));
+        if (!mod.path.empty())
+        {
+            st.details.push_back(std::format("Module path: {}", mod.path));
+        }
+    }
     else
     {
         SelectDiagnosticWorldRoom(st, diag);
@@ -1547,7 +1571,8 @@ std::string ItemActionSuccessMessage(int action_id, const DevRoomRow& row,
     }
     const std::string name =
         svc.item != nullptr && svc.item(row.category, row.id, item) ? item.name : "item";
-    return count == 0 ? std::format("Cleared {}.", name) : std::format("Set {} to {}.", name, count);
+    return count == 0 ? std::format("Cleared {}.", name)
+                      : std::format("Set {} to {}.", name, count);
 }
 
 constexpr std::array<std::pair<int, const char*>, 48> kActionSuccessMessages{{
@@ -1914,12 +1939,14 @@ bool TryExecuteActorSpriteAction(const machine::DevRoom& svc, const DevRoomRow& 
              svc.set_actor_hidden(row.id, !actor.hidden);
         return true;
     }
+
     struct SpriteCmd
     {
         int id;
         int part;
         int delta;
     };
+
     static constexpr std::array<SpriteCmd, 9> kSpriteCmds{{
         {kActSpritePagePrev, kSpritePartPage, -1},
         {kActSpritePageNext, kSpritePartPage, 1},
@@ -2580,7 +2607,7 @@ void DrawMapView(const Canvas& c, const DevRoomState& st, const Rect& body,
 }
 
 Rect DrawHallSearchBox(const Canvas& c, const DevRoomState& st, const Rect& left,
-                        const theme::UITheme& ui_theme, float font, float pad)
+                       const theme::UITheme& ui_theme, float font, float pad)
 {
     const float search_h = font * 1.9F;
     const Rect search_rect{left.x0 + pad * 0.6F, left.y0 + pad * 0.6F, left.x1 - pad * 0.6F,
@@ -2649,8 +2676,8 @@ void DrawHallListRow(const Canvas& c, const DevRoomRow& row, const Rect& row_rec
                list_font, text_color, 1.0F, label, ui_theme, selected && !action_focus);
 }
 
-void DrawHallList(const Canvas& c, const DevRoomState& st, const Rect& left, const Rect& search_rect,
-                  const theme::UITheme& ui_theme, float font, float pad)
+void DrawHallList(const Canvas& c, const DevRoomState& st, const Rect& left,
+                  const Rect& search_rect, const theme::UITheme& ui_theme, float font, float pad)
 {
     const float list_top = search_rect.y1 + pad * 0.6F;
     const float list_bottom = left.y1 - pad * 0.6F;

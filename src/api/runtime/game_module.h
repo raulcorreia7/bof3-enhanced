@@ -75,6 +75,10 @@ struct GameModuleDescriptor
     const char* module_version = nullptr;
     Game game{};
     GameTextExporter export_text = nullptr;
+    const char* module_git_commit = nullptr;
+    const char* module_git_commit_full = nullptr;
+    const char* decomp_git_commit = nullptr;
+    const char* decomp_git_commit_full = nullptr;
 };
 
 using GameModuleInitFn = bool (*)(const GameModuleHost* host, GameModuleDescriptor* out);
