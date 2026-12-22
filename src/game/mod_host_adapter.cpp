@@ -176,6 +176,11 @@ void CModHostAdapter::Uninstall() noexcept
     {
         SetModHost(nullptr);
     }
+    for (const auto& [key, _] : m_expanded_tables)
+    {
+        ClearHookTableCount(key);
+    }
+    m_expanded_tables.clear();
     m_installed = false;
 }
 
@@ -460,11 +465,13 @@ void* CModHostAdapter::OnTableBase(void* context, const char* name,
     {
         return fallback;
     }
+    const std::size_t expanded_count = ExpandedRowCount(*dt, rows);
     std::vector<std::uint8_t> expanded = BuildExpandedTable(*dt, rows);
-    if (expanded.empty())
+    if (expanded.empty() || expanded_count == 0U)
     {
         return fallback;
     }
+    SetHookTableCount(key, static_cast<std::uint32_t>(expanded_count));
     auto [it, inserted] = self.m_expanded_tables.emplace(std::string(key), std::move(expanded));
     return it->second.data();
 }

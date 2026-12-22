@@ -13,7 +13,7 @@ namespace
 /* Decomp config/hooks.toml publishes every cap key and default; gen_hook_table.py emits the
  * generated table read here. Decomp count macros remain the oracle when a build omits caps. */
 constexpr const char* kLimitKeys[GAME_LIMIT_COUNT] = {
-    "hp", "ap", "stat", "level", "damage", "zenny", "exp", "stack",
+    "hp", "ap", "stat", "level", "damage", "zenny", "exp", "stack", "enemy_level",
 };
 
 const game::ModCap* FindCap(const char* key)
@@ -26,6 +26,11 @@ const game::ModCap* FindCap(const char* key)
         }
     }
     return nullptr;
+}
+
+int64_t ClampCapWide(int64_t value)
+{
+    return value <= 0 ? 0 : value;
 }
 
 int32_t ClampCap(int64_t value)
@@ -41,9 +46,9 @@ int32_t ClampCap(int64_t value)
     return static_cast<int32_t>(value);
 }
 
-int32_t ClampLevelRows(GameLimit limit, int32_t value)
+int64_t ClampLevelRowsWide(GameLimit limit, int64_t value)
 {
-    const int32_t growth_rows = GameCanonicalCountsGet()->growth_level_count;
+    const int64_t growth_rows = GameCanonicalCountsGet()->growth_level_count;
     if (limit == GAME_LIMIT_LEVEL && growth_rows > 0 && value > growth_rows)
     {
         return growth_rows;
@@ -61,7 +66,7 @@ const char* GameLimitKey(GameLimit limit)
     return kLimitKeys[limit];
 }
 
-int32_t GameLimitDefault(GameLimit limit)
+int64_t GameLimitDefaultWide(GameLimit limit)
 {
     const char* key = GameLimitKey(limit);
     if (key == nullptr)
@@ -70,7 +75,7 @@ int32_t GameLimitDefault(GameLimit limit)
     }
     if (const game::ModCap* cap = FindCap(key))
     {
-        const int32_t value = ClampLevelRows(limit, ClampCap(cap->default_value));
+        const int64_t value = ClampLevelRowsWide(limit, ClampCapWide(cap->default_value));
         if (value > 0)
         {
             return value;
@@ -88,20 +93,30 @@ int32_t GameLimitDefault(GameLimit limit)
     }
 }
 
-int32_t GameLimitHook(GameLimit limit)
+int32_t GameLimitDefault(GameLimit limit)
+{
+    return ClampCap(GameLimitDefaultWide(limit));
+}
+
+int64_t GameLimitHookWide(GameLimit limit)
 {
     const char* key = GameLimitKey(limit);
     if (key == nullptr)
     {
         return 0;
     }
-    const int32_t default_value = GameLimitDefault(limit);
+    const int64_t default_value = GameLimitDefaultWide(limit);
     if (default_value <= 0)
     {
         return 0;
     }
     const int64_t value = GameCanonicalHookCap(key, default_value);
-    return ClampLevelRows(limit, ClampCap(value));
+    return ClampCapWide(value);
+}
+
+int32_t GameLimitHook(GameLimit limit)
+{
+    return ClampCap(GameLimitHookWide(limit));
 }
 
 void GameLimitDefaultsGet(GameLimitValues* out)

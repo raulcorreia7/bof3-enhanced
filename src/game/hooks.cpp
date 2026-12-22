@@ -252,6 +252,7 @@ struct HookRegistry
     std::array<EventSlot, kHookSlotCount> events{};
     std::array<game::IListener*, kHookSlotCount> listeners{};
     NamedOverrideStore<void*, kKnownTableNames.size()> table_bases{kKnownTableNames};
+    NamedOverrideStore<std::uint32_t, kKnownTableNames.size()> table_counts{kKnownTableNames};
     NamedOverrideStore<std::int64_t, kKnownCapNames.size()> caps{kKnownCapNames};
     std::vector<OverlayReplacement> overlay_replacements;
     std::vector<GenericHookEntry> generic_hooks;
@@ -264,6 +265,7 @@ struct HookRegistry
     std::uint8_t active_value_mask = 0U;
     std::uint8_t active_event_mask = 0U;
     bool has_table_base_hooks = false;
+    bool has_table_count_hooks = false;
     bool has_cap_hooks = false;
     bool has_overlay_hooks = false;
     bool has_script_opcode_hooks = false;
@@ -273,6 +275,8 @@ struct HookRegistry
     {
         has_table_base_hooks = table_base_fn != nullptr || table_bases.AnyActive();
     }
+
+    void RefreshTableCountFlag() noexcept { has_table_count_hooks = table_counts.AnyActive(); }
 
     void RefreshCapFlag() noexcept { has_cap_hooks = cap_fn != nullptr || caps.AnyActive(); }
 
@@ -691,6 +695,33 @@ void SetHookTableBaseHandler(HookTableBaseFn fn) noexcept
     s_hooks.RefreshTableBaseFlag();
 }
 
+void SetHookTableCount(std::string_view name, std::uint32_t count) noexcept
+{
+    s_hooks.table_counts.Set(name, count);
+    s_hooks.RefreshTableCountFlag();
+}
+
+void ClearHookTableCount(std::string_view name) noexcept
+{
+    s_hooks.table_counts.Clear(name);
+    s_hooks.RefreshTableCountFlag();
+}
+
+void ClearAllHookTableCounts() noexcept
+{
+    s_hooks.table_counts.ClearAll();
+    s_hooks.has_table_count_hooks = false;
+}
+
+std::uint32_t GetHookTableCount(std::string_view name, std::uint32_t default_count) noexcept
+{
+    if (s_hooks.vanilla || !s_hooks.has_table_count_hooks || name.empty())
+    {
+        return default_count;
+    }
+    return s_hooks.table_counts.Find(name).value_or(default_count);
+}
+
 void SetHookCap(std::string_view name, std::int64_t value) noexcept
 {
     s_hooks.caps.Set(name, value);
@@ -790,6 +821,7 @@ void ClearHookEmiLoadEntryHandler() noexcept
 void ClearAllUnblockHooks() noexcept
 {
     ClearAllHookTableBases();
+    ClearAllHookTableCounts();
     ClearAllHookCaps();
     ClearAllOverlayHooks();
     ClearAllScriptOpcodeHooks();
@@ -1098,6 +1130,11 @@ extern "C"
             }
         }
         return fallback;
+    }
+
+    std::uint32_t Port_HookTableCount(const char* name, std::uint32_t default_count)
+    {
+        return name != nullptr ? game::GetHookTableCount(name, default_count) : default_count;
     }
 
     std::int64_t Port_HookCap(const char* name, std::int64_t default_val)
