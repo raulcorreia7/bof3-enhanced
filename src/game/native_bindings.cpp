@@ -663,6 +663,10 @@ extern "C"
         s16 anchor[2];
         float sub_x;
         float sub_y;
+        float world_x;
+        float world_y;
+        float world_z;
+        u8 has_world_pos;
         u8 anchored;
         u8 buffer;
         unsigned first_part;
@@ -830,6 +834,10 @@ extern "C"
                            (s16)(words[kOwnerAnchorWord] >> kHalfWordBits)},
                 .sub_x = 0.0F,
                 .sub_y = 0.0F,
+                .world_x = 0.0F,
+                .world_y = 0.0F,
+                .world_z = 0.0F,
+                .has_world_pos = 0U,
                 .anchored = words[kOwnerFlagsWord] != 0,
                 .buffer = (u8)(words[0] / kPrimPageBytes),
                 .sample = {},
@@ -891,6 +899,10 @@ extern "C"
         entry->anchor[1] = (s16)y;
         entry->sub_x = 0.0F;
         entry->sub_y = 0.0F;
+        entry->world_x = 0.0F;
+        entry->world_y = 0.0F;
+        entry->world_z = 0.0F;
+        entry->has_world_pos = 0U;
         entry->anchored = (u8)anchored;
         entry->buffer = g_GfxBufferIndex;
         entry->first_part = s_part_count;
@@ -907,6 +919,17 @@ extern "C"
                 kInvOne);
     }
 
+    static void ActorWorldPosition(const Actor* sprite, double& out_vx, double& out_vy,
+                                   double& out_vz) noexcept
+    {
+        constexpr auto kOrigin = static_cast<double>(AREA_CELL_ORIGIN);
+        constexpr double kXyScale = 1.0 / 512.0;
+        constexpr double kZScale = -1.0 / 131072.0;
+        out_vx = (static_cast<double>(sprite->pos.x.fixed) * kXyScale) - kOrigin;
+        out_vy = (static_cast<double>(sprite->pos.y.fixed) * kXyScale) - kOrigin;
+        out_vz = static_cast<double>(sprite->pos.z.fixed) * kZScale;
+    }
+
     static bool ProjectActorToScreen(const Actor* sprite, double& out_fx, double& out_fy)
     {
         MATRIX m{};
@@ -920,13 +943,11 @@ extern "C"
         {
             return false;
         }
-        constexpr auto kOrigin = static_cast<double>(AREA_CELL_ORIGIN);
-        constexpr double kXyScale = 1.0 / 512.0;
-        constexpr double kZScale = -1.0 / 131072.0;
         constexpr double kCenter = 0.5;
-        const double vx = (static_cast<double>(sprite->pos.x.fixed) * kXyScale) - kOrigin;
-        const double vy = (static_cast<double>(sprite->pos.y.fixed) * kXyScale) - kOrigin;
-        const double vz = static_cast<double>(sprite->pos.z.fixed) * kZScale;
+        double vx = 0.0;
+        double vy = 0.0;
+        double vz = 0.0;
+        ActorWorldPosition(sprite, vx, vy, vz);
         const double view_z = TransformCameraRow(m, 2, vx, vy, vz);
         if (view_z <= focal * kCenter)
         {
@@ -971,10 +992,25 @@ extern "C"
     {
         const auto* sprite = static_cast<const Actor*>(actor);
         BeginFieldOwner(actor, 1, sprite->screen_x, sprite->screen_y);
-        if (s_field_owner_open && psx::PrecisionEnabled())
+        if (s_field_owner_open)
         {
             FieldOwner* entry = &s_field_owners[s_field_owner_count];
-            ComputeSpriteSubpixel(sprite, &entry->sub_x, &entry->sub_y);
+            constexpr unsigned kOffscreenActorFlag = 8U;
+            if ((sprite->active_flags & kOffscreenActorFlag) == 0U)
+            {
+                double wx = 0.0;
+                double wy = 0.0;
+                double wz = 0.0;
+                ActorWorldPosition(sprite, wx, wy, wz);
+                entry->world_x = static_cast<float>(wx);
+                entry->world_y = static_cast<float>(wy);
+                entry->world_z = static_cast<float>(wz);
+                entry->has_world_pos = 1U;
+            }
+            if (psx::PrecisionEnabled())
+            {
+                ComputeSpriteSubpixel(sprite, &entry->sub_x, &entry->sub_y);
+            }
         }
         // Only ordinary party-bank actors. Offscreen render-to-texture actors
         // and area scripts have different data layouts.
@@ -1328,6 +1364,28 @@ extern "C"
             *out_x = 0.0F;
             *out_y = 0.0F;
         }
+    }
+
+    void SpriteWorldPosition(const void* packet, float* out_x, float* out_y, float* out_z,
+                             bool* out_valid)
+    {
+        if (out_x == nullptr || out_y == nullptr || out_z == nullptr || out_valid == nullptr)
+        {
+            return;
+        }
+        const FieldOwner* owner = FindFieldOwner(static_cast<const u8*>(packet));
+        if (owner != nullptr && owner->anchored != 0U && owner->has_world_pos != 0U)
+        {
+            *out_x = owner->world_x;
+            *out_y = owner->world_y;
+            *out_z = owner->world_z;
+            *out_valid = true;
+            return;
+        }
+        *out_x = 0.0F;
+        *out_y = 0.0F;
+        *out_z = 0.0F;
+        *out_valid = false;
     }
 
     u16 ObservedArea(void)

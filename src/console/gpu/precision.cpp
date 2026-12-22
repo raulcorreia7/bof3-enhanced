@@ -145,7 +145,7 @@ PreciseVertex ProjectVec(const MATRIX& matrix, const SVECTOR& v, float focal, fl
     {
         return {};
     }
-    return {x, y, view[2], 0, 0};
+    return {x, y, view[2], 0, 0, view[0], view[1], focal, cx, cy};
 }
 
 PreciseVertex Project(const MATRIX& matrix, unsigned index, float focal, float cx, float cy)

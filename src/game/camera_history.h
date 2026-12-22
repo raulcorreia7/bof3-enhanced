@@ -24,6 +24,7 @@ public:
     {
         m_previous.reset();
         m_current.reset();
+        ++m_epoch;
     }
 
     void Record(CameraSample sample) noexcept
@@ -33,10 +34,20 @@ public:
         if (m_previous && !Continuous(*m_previous, sample))
         {
             m_previous.reset();
+            ++m_epoch;
         }
     }
 
     [[nodiscard]] bool HasPair() const noexcept { return m_previous.has_value(); }
+
+    [[nodiscard]] std::uint64_t Epoch() const noexcept { return m_epoch; }
+
+    [[nodiscard]] const std::optional<CameraSample>& Previous() const noexcept
+    {
+        return m_previous;
+    }
+
+    [[nodiscard]] const std::optional<CameraSample>& Current() const noexcept { return m_current; }
 
     [[nodiscard]] std::optional<Bof3FieldCamera> At(std::uint64_t vblank) const noexcept
     {
@@ -105,6 +116,7 @@ private:
 
     std::optional<CameraSample> m_previous;
     std::optional<CameraSample> m_current;
+    std::uint64_t m_epoch = 1U;
 };
 
 } // namespace bof3
