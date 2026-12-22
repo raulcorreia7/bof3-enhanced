@@ -99,6 +99,7 @@ void ComputeSampleRects(std::uint16_t tpage, std::uint16_t clut, SDL_Rect& page_
     constexpr int kClutUnitX = 16;
     constexpr int kClutMaskX = 63;
     constexpr int kClutMaskY = 511;
+    constexpr unsigned kPageXMask = 15U;
     constexpr unsigned kBppShift = 7U;
     constexpr unsigned kPageYShift = 4U;
     constexpr unsigned kClutYShift = 6U;
@@ -106,7 +107,7 @@ void ComputeSampleRects(std::uint16_t tpage, std::uint16_t clut, SDL_Rect& page_
     constexpr int kClut8Colors = 256;
 
     const int bpp = std::min(static_cast<int>((tpage >> kBppShift) & 3U), 2);
-    page_out = {static_cast<int>(tpage & 0xFU) * kPageUnitW,
+    page_out = {static_cast<int>(tpage & kPageXMask) * kPageUnitW,
                 static_cast<int>((tpage >> kPageYShift) & 1U) * kPageH,
                 kPageUnitW << static_cast<unsigned>(bpp), kPageH};
     has_pal = bpp < 2;
@@ -694,18 +695,13 @@ struct TileSpec
     bool shade = false;
 };
 
-void EmitTileQuad(const TileSpec& tile)
+std::array<GPUVertex, kQuadVertices> BuildTileQuad(const GPUContext& gpu,
+                                                   const TileSpec& tile) noexcept
 {
-    GPUContext& gpu = ActiveGPU();
     const int u0 = gpu.tex_flip_x ? (tile.tu + 1) : tile.tu;
     const int u1 = gpu.tex_flip_x ? (tile.tu + 1 - tile.w) : (tile.tu + tile.w);
     const int v0 = gpu.tex_flip_y ? (tile.tv + 1) : tile.tv;
     const int v1 = gpu.tex_flip_y ? (tile.tv + 1 - tile.h) : (tile.tv + tile.h);
-    const auto u_min = static_cast<std::int16_t>(gpu.tex_flip_x ? (tile.tu - tile.w + 1) : tile.tu);
-    const auto u_max = static_cast<std::int16_t>(gpu.tex_flip_x ? tile.tu : (tile.tu + tile.w - 1));
-    const auto v_min = static_cast<std::int16_t>(gpu.tex_flip_y ? (tile.tv - tile.h + 1) : tile.tv);
-    const auto v_max = static_cast<std::int16_t>(gpu.tex_flip_y ? tile.tv : (tile.tv + tile.h - 1));
-
     const std::uint16_t tpage =
         tile.textured
             ? static_cast<std::uint16_t>(gpu.cur_tpage & kTpageMask)
@@ -715,13 +711,12 @@ void EmitTileQuad(const TileSpec& tile)
     tmpl.clut = tile.clut;
     tmpl.tpage = tpage;
     tmpl.twin = gpu.cur_twin;
-    tmpl.u_min = u_min;
-    tmpl.v_min = v_min;
-    tmpl.u_max = u_max;
-    tmpl.v_max = v_max;
+    tmpl.u_min = static_cast<std::int16_t>(gpu.tex_flip_x ? (tile.tu - tile.w + 1) : tile.tu);
+    tmpl.v_min = static_cast<std::int16_t>(gpu.tex_flip_y ? (tile.tv - tile.h + 1) : tile.tv);
+    tmpl.u_max = static_cast<std::int16_t>(gpu.tex_flip_x ? tile.tu : (tile.tu + tile.w - 1));
+    tmpl.v_max = static_cast<std::int16_t>(gpu.tex_flip_y ? tile.tv : (tile.tv + tile.h - 1));
     SetVertexColor(tmpl, tile.color_word, tile.shade, tile.semi);
 
-    std::array<GPUVertex, kQuadVertices> q = {tmpl, tmpl, tmpl, tmpl};
     const auto x0 = static_cast<std::int16_t>(tile.x);
     const auto x1 = static_cast<std::int16_t>(tile.x + tile.w);
     const auto y0 = static_cast<std::int16_t>(tile.y);
@@ -730,6 +725,8 @@ void EmitTileQuad(const TileSpec& tile)
     const auto su1 = static_cast<std::int16_t>(u1);
     const auto sv0 = static_cast<std::int16_t>(v0);
     const auto sv1 = static_cast<std::int16_t>(v1);
+
+    std::array<GPUVertex, kQuadVertices> q = {tmpl, tmpl, tmpl, tmpl};
     constexpr std::size_t kV3 = 3U;
     q[0].x = x0;
     q[0].y = y0;
@@ -747,7 +744,13 @@ void EmitTileQuad(const TileSpec& tile)
     q[kV3].y = y1;
     q[kV3].u = su1;
     q[kV3].v = sv1;
+    return q;
+}
 
+void EmitTileQuad(const TileSpec& tile)
+{
+    GPUContext& gpu = ActiveGPU();
+    const std::array<GPUVertex, kQuadVertices> q = BuildTileQuad(gpu, tile);
     const SDL_Rect box = VerticesBounds(q.data(), q.size());
     if (box.w <= 0 || box.h <= 0)
     {
@@ -814,18 +817,12 @@ void UpdateScissor()
     ActiveGPU().scissor = next;
 }
 
-bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst)
+bool CopyBatchToTransfer(GPUContext& gpu, Uint32 vtx_bytes, Uint32 idx_bytes, Uint32 vtx_aligned,
+                         Uint32& xfer_off)
 {
-    GPUContext& gpu = ActiveGPU();
     SDL_GPUDevice* dev = gpu.device.get();
-    const auto vtx_bytes = static_cast<Uint32>(gpu.vertex_count * sizeof(GPUVertex));
-    const auto idx_bytes = static_cast<Uint32>(gpu.index_count * sizeof(std::uint16_t));
-    const Uint32 vtx_aligned = AlignRingBytes(vtx_bytes);
-    const Uint32 total_bytes = vtx_aligned + idx_bytes;
-
-    Uint32 xfer_off = 0U;
     bool xfer_cycle = true;
-    AllocGPURingSlot(total_bytes, kVtxTransferRingBytes, gpu.vtx_transfer_used,
+    AllocGPURingSlot(vtx_aligned + idx_bytes, kVtxTransferRingBytes, gpu.vtx_transfer_used,
                      gpu.vtx_transfer_cycle, xfer_off, xfer_cycle);
     auto* mapped = static_cast<std::uint8_t*>(
         SDL_MapGPUTransferBuffer(dev, gpu.vtx_transfer.Get(), xfer_cycle));
@@ -836,6 +833,20 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst)
     std::memcpy(mapped + xfer_off, gpu.vertices.data(), vtx_bytes);
     std::memcpy(mapped + xfer_off + vtx_aligned, gpu.indices.data(), idx_bytes);
     SDL_UnmapGPUTransferBuffer(dev, gpu.vtx_transfer.Get());
+    return true;
+}
+
+bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst)
+{
+    GPUContext& gpu = ActiveGPU();
+    const auto vtx_bytes = static_cast<Uint32>(gpu.vertex_count * sizeof(GPUVertex));
+    const auto idx_bytes = static_cast<Uint32>(gpu.index_count * sizeof(std::uint16_t));
+    const Uint32 vtx_aligned = AlignRingBytes(vtx_bytes);
+    Uint32 xfer_off = 0U;
+    if (!CopyBatchToTransfer(gpu, vtx_bytes, idx_bytes, vtx_aligned, xfer_off))
+    {
+        return false;
+    }
 
     bool vbuf_cycle = true;
     AllocGPURingSlot(vtx_bytes, kVbufRingBytes, gpu.vbuf_used, gpu.vbuf_cycle,
@@ -847,10 +858,9 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst)
     const bool sync_vram_tex =
         gpu.batch_has_texture && TilesOverlap(gpu.vram_dirty_tiles, gpu.batch_sample_tiles);
     SDL_Rect copy_1x = sync_vram_tex ? gpu.vram_dirty : SDL_Rect{0, 0, 0, 0};
-    const SDL_Rect dst_box = ClampToVRAM(gpu.pending_box);
     if (needs_dst)
     {
-        copy_1x = UnionRect(copy_1x, dst_box);
+        copy_1x = UnionRect(copy_1x, ClampToVRAM(gpu.pending_box));
     }
 
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
