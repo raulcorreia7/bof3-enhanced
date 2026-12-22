@@ -159,6 +159,11 @@ if(BOF3_ENHANCED AND BOF3_SDL)
                     )
                 endif()
                 FetchContent_MakeAvailable(md4c)
+                if(TARGET md4c)
+                    target_include_directories(
+                        md4c SYSTEM PUBLIC "$<BUILD_INTERFACE:${md4c_SOURCE_DIR}/src>"
+                    )
+                endif()
             endblock()
             if(TARGET md4c)
                 bof3_disable_ipo(md4c)
