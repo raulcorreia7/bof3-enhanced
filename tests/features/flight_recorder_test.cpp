@@ -8,6 +8,7 @@
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/setting_text.h"
+#include "runtime/machine.h"
 #ifdef ENHANCED_PK4
   #include "engine/pack_archive.h"
 #endif
@@ -22,14 +23,12 @@
 #include <cstdlib>
 #include <doctest.h>
 #include <filesystem>
-#include <fstream>
-#include <ios>
 #include <mutex>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #if CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS

@@ -53,6 +53,48 @@ bool AppendChecked(std::string& out, std::string_view chunk, std::size_t max_byt
     return true;
 }
 
+constexpr std::size_t kTableEncodeOverhead = 16U;
+constexpr std::size_t kDecimalBase = 10U;
+constexpr std::size_t kMaxTableCount = 65536U;
+
+bool EncodeTableEntry(lua_State* state, std::string& key_enc, std::string& val_enc,
+                      std::size_t max_bytes, std::size_t& total, int depth,
+                      std::set<const void*>& visiting)
+{
+    const int key_abs = lua_gettop(state) - 1;
+    const int val_abs = lua_gettop(state);
+    if (!EncodeValueInner(state, key_abs, key_enc, max_bytes, depth + 1, visiting) ||
+        !EncodeValueInner(state, val_abs, val_enc, max_bytes, depth + 1, visiting))
+    {
+        return false;
+    }
+    if (key_enc.size() + val_enc.size() > max_bytes ||
+        total > max_bytes - (key_enc.size() + val_enc.size()))
+    {
+        return false;
+    }
+    total += key_enc.size() + val_enc.size();
+    return true;
+}
+
+bool AppendEncodedEntries(std::string& out,
+                          const std::vector<std::pair<std::string, std::string>>& entries,
+                          std::size_t max_bytes)
+{
+    if (!AppendChecked(out, std::format("T{}:", entries.size()), max_bytes))
+    {
+        return false;
+    }
+    for (const auto& [k, v] : entries)
+    {
+        if (!AppendChecked(out, k, max_bytes) || !AppendChecked(out, v, max_bytes))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool EncodeTableInner(lua_State* state, int abs_idx, std::string& out, std::size_t max_bytes,
                       int depth, std::set<const void*>& visiting)
 {
@@ -67,45 +109,23 @@ bool EncodeTableInner(lua_State* state, int abs_idx, std::string& out, std::size
     }
     std::vector<std::pair<std::string, std::string>> entries;
     lua_pushnil(state);
-    std::size_t total = out.size() + 16U;
+    std::size_t total = out.size() + kTableEncodeOverhead;
     while (lua_next(state, abs_idx) != 0)
     {
         std::string key_enc;
         std::string val_enc;
-        const int key_abs = lua_gettop(state) - 1;
-        const int val_abs = lua_gettop(state);
-        if (!EncodeValueInner(state, key_abs, key_enc, max_bytes, depth + 1, visiting) ||
-            !EncodeValueInner(state, val_abs, val_enc, max_bytes, depth + 1, visiting))
+        if (!EncodeTableEntry(state, key_enc, val_enc, max_bytes, total, depth, visiting))
         {
             lua_pop(state, 2);
             visiting.erase(ptr);
             return false;
         }
-        if (key_enc.size() + val_enc.size() > max_bytes ||
-            total > max_bytes - (key_enc.size() + val_enc.size()))
-        {
-            lua_pop(state, 2);
-            visiting.erase(ptr);
-            return false;
-        }
-        total += key_enc.size() + val_enc.size();
         entries.emplace_back(std::move(key_enc), std::move(val_enc));
         lua_pop(state, 1);
     }
     visiting.erase(ptr);
     std::ranges::sort(entries);
-    if (!AppendChecked(out, std::format("T{}:", entries.size()), max_bytes))
-    {
-        return false;
-    }
-    for (const auto& [k, v] : entries)
-    {
-        if (!AppendChecked(out, k, max_bytes) || !AppendChecked(out, v, max_bytes))
-        {
-            return false;
-        }
-    }
-    return true;
+    return AppendEncodedEntries(out, entries, max_bytes);
 }
 
 bool EncodeValueInner(lua_State* state, int index, std::string& out, std::size_t max_bytes,
@@ -180,14 +200,73 @@ bool ParseLengthHeader(std::string_view& rest, std::size_t& out_len) noexcept
             return false;
         }
         const auto digit = static_cast<std::size_t>(ch - '0');
-        if (len > (SIZE_MAX - digit) / 10U)
+        if (len > (SIZE_MAX - digit) / kDecimalBase)
         {
             return false;
         }
-        len = (len * 10U) + digit;
+        len = (len * kDecimalBase) + digit;
     }
     rest.remove_prefix(colon + 1U);
     out_len = len;
+    return true;
+}
+
+bool DecodeValueInner(lua_State* state, std::string_view& rest, int depth);
+
+bool DecodeBoolPayload(lua_State* state, std::string_view& rest)
+{
+    if (rest.empty() || (rest.front() != '0' && rest.front() != '1'))
+    {
+        return false;
+    }
+    lua_pushboolean(state, rest.front() == '1' ? 1 : 0);
+    rest.remove_prefix(1U);
+    return true;
+}
+
+bool DecodeTableInner(lua_State* state, std::string_view& rest, std::size_t len, int depth)
+{
+    if (len > kMaxTableCount)
+    {
+        return false;
+    }
+    lua_newtable(state);
+    for (std::size_t i = 0; i < len; ++i)
+    {
+        if (!DecodeValueInner(state, rest, depth + 1))
+        {
+            lua_pop(state, 1);
+            return false;
+        }
+        if (!DecodeValueInner(state, rest, depth + 1))
+        {
+            lua_pop(state, 2);
+            return false;
+        }
+        lua_rawset(state, -kThirdArgIdx);
+    }
+    return true;
+}
+
+bool DecodeScalarPayload(lua_State* state, char tag, std::string_view& rest, std::size_t len)
+{
+    if (rest.size() < len)
+    {
+        return false;
+    }
+    const std::string_view chunk = rest.substr(0, len);
+    rest.remove_prefix(len);
+    if (tag == 's')
+    {
+        lua_pushlstring(state, chunk.data(), chunk.size());
+        return true;
+    }
+    double val = 0.0;
+    if (!ParseFiniteDouble(chunk, val))
+    {
+        return false;
+    }
+    lua_pushnumber(state, val);
     return true;
 }
 
@@ -206,64 +285,20 @@ bool DecodeValueInner(lua_State* state, std::string_view& rest, int depth)
     }
     if (tag == 'b')
     {
-        if (rest.empty() || (rest.front() != '0' && rest.front() != '1'))
-        {
-            return false;
-        }
-        lua_pushboolean(state, rest.front() == '1' ? 1 : 0);
-        rest.remove_prefix(1U);
-        return true;
+        return DecodeBoolPayload(state, rest);
     }
     std::size_t len = 0U;
     if (!ParseLengthHeader(rest, len))
     {
         return false;
     }
-    if (tag == 's')
+    if (tag == 's' || tag == 'n')
     {
-        if (rest.size() < len)
-        {
-            return false;
-        }
-        lua_pushlstring(state, rest.data(), len);
-        rest.remove_prefix(len);
-        return true;
-    }
-    if (tag == 'n')
-    {
-        if (rest.size() < len)
-        {
-            return false;
-        }
-        const std::string_view num_text = rest.substr(0, len);
-        rest.remove_prefix(len);
-        double val = 0.0;
-        if (!ParseFiniteDouble(num_text, val))
-        {
-            return false;
-        }
-        lua_pushnumber(state, val);
-        return true;
+        return DecodeScalarPayload(state, tag, rest, len);
     }
     if (tag == 'T')
     {
-        constexpr std::size_t kMaxTableCount = 65536U;
-        if (len > kMaxTableCount)
-        {
-            return false;
-        }
-        lua_newtable(state);
-        for (std::size_t i = 0; i < len; ++i)
-        {
-            if (!DecodeValueInner(state, rest, depth + 1) ||
-                !DecodeValueInner(state, rest, depth + 1))
-            {
-                lua_pop(state, i == 0 ? 1 : 2);
-                return false;
-            }
-            lua_rawset(state, -kThirdArgIdx);
-        }
-        return true;
+        return DecodeTableInner(state, rest, len, depth);
     }
     return false;
 }
@@ -573,6 +608,33 @@ bool DecodeValue(lua_State* state, std::string_view payload)
     return DecodeValueInner(state, rest, 0) && rest.empty();
 }
 
+std::string FormatLuaTable(lua_State* state, int abs_idx)
+{
+    std::string out = "{";
+    int count = 0;
+    constexpr int kMaxPreview = 16;
+    lua_pushnil(state);
+    while (lua_next(state, abs_idx) != 0 && count < kMaxPreview)
+    {
+        if (count > 0)
+        {
+            out += ", ";
+        }
+        out += FormatLuaValue(state, -2);
+        out += "=";
+        out += FormatLuaValue(state, -1);
+        lua_pop(state, 1);
+        ++count;
+    }
+    if (count == kMaxPreview)
+    {
+        lua_pop(state, 1);
+        out += ", ...";
+    }
+    out += "}";
+    return out;
+}
+
 std::string FormatLuaValue(lua_State* state, int index)
 {
     const int abs_idx = index > 0 ? index : (lua_gettop(state) + index + 1);
@@ -593,33 +655,11 @@ std::string FormatLuaValue(lua_State* state, int index)
     {
         std::size_t len = 0;
         const char* data = lua_tolstring(state, abs_idx, &len);
-        return std::string(data, len);
+        return {data, len};
     }
     if (kind == LUA_TTABLE)
     {
-        std::string out = "{";
-        int count = 0;
-        constexpr int kMaxPreview = 16;
-        lua_pushnil(state);
-        while (lua_next(state, abs_idx) != 0 && count < kMaxPreview)
-        {
-            if (count > 0)
-            {
-                out += ", ";
-            }
-            out += FormatLuaValue(state, -2);
-            out += "=";
-            out += FormatLuaValue(state, -1);
-            lua_pop(state, 1);
-            ++count;
-        }
-        if (count == kMaxPreview)
-        {
-            lua_pop(state, 1);
-            out += ", ...";
-        }
-        out += "}";
-        return out;
+        return FormatLuaTable(state, abs_idx);
     }
     return lua_typename(state, kind);
 }

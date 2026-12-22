@@ -7,7 +7,6 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
 #include <cstring>
 #include <doctest.h>
 #include <filesystem>
@@ -20,13 +19,14 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 #include <zip.h>
 
 #ifndef _WIN32
-  #include <arpa/inet.h>
   #include <netinet/in.h>
   #include <sys/socket.h>
+  #include <sys/types.h>
   #include <unistd.h>
 #endif
 
@@ -95,7 +95,7 @@ void WriteText(const std::filesystem::path& path, std::string_view text)
 std::vector<std::byte> ToBytes(std::string_view text)
 {
     const auto* raw = reinterpret_cast<const std::byte*>(text.data());
-    return std::vector<std::byte>(raw, raw + text.size());
+    return {raw, raw + text.size()};
 }
 
 std::vector<runtime::ModStoreResult> WaitForResults(runtime::ModStoreWorker& worker,
@@ -333,6 +333,7 @@ TEST_CASE("catalog_transport: live loopback HTTP server")
         return;
     }
     int opt = 1;
+    // NOLINTNEXTLINE(misc-include-cleaner): SOL_SOCKET/SO_REUSEADDR come from <sys/socket.h>
     setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
     sockaddr_in addr{};
     addr.sin_family = AF_INET;

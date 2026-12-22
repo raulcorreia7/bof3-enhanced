@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <doctest.h>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -135,6 +136,7 @@ public:
     [[nodiscard]] std::vector<std::string> HostSettingList() const override
     {
         std::vector<std::string> out;
+        out.reserve(host_settings.size());
         for (const auto& [k, _] : host_settings)
         {
             out.push_back(k);
@@ -1093,10 +1095,13 @@ TEST_CASE("modding vm v2: dynamic hooks, chained replace, ipc, repl, canvas, hos
     });
     CHECK_MESSAGE(loaded.has_value(), loaded.error_or(""));
     CHECK(r_actions.spell_rules.contains(0x16DU));
-    if (r_actions.spell_rules.contains(0x16DU))
+    if (const auto it = r_actions.spell_rules.find(0x16DU); it != r_actions.spell_rules.end())
     {
-        CHECK(r_actions.spell_rules.at(0x16DU).suppress.has_value());
-        CHECK(!*r_actions.spell_rules.at(0x16DU).suppress);
+        CHECK(it->second.suppress.has_value());
+        if (it->second.suppress.has_value())
+        {
+            CHECK(!*it->second.suppress);
+        }
     }
     CHECK(r_actions.glow_colors[0] == 0xFF0000);
     CHECK(r_actions.glow_colors[1] == 0x00FF00);
