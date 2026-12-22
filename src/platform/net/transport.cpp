@@ -1,17 +1,20 @@
 #include "platform/net/transport.h"
 
+#include "base/fs.h"
+#include "base/strings.h"
 #include "platform/net/http_client.h"
+
+#ifndef _WIN32
+  #include "platform/net/curl_process.h"
+#endif
 
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
-#include <cstdint>
-#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <ios>
 #include <memory>
 #include <optional>
 #include <string>
@@ -22,9 +25,7 @@
 
 #ifndef _WIN32
   #include <SDL3/SDL_error.h>
-  #include <SDL3/SDL_iostream.h>
   #include <SDL3/SDL_process.h>
-  #include <SDL3/SDL_properties.h>
 #endif
 
 namespace platform::net
@@ -152,46 +153,6 @@ constexpr unsigned kMaxPort = 65535U;
     return path_only.starts_with('/');
 }
 
-[[nodiscard]] bool StartsWithSchemeIgnoreCase(std::string_view uri,
-                                              std::string_view prefix) noexcept
-{
-    if (uri.size() < prefix.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0U; i < prefix.size(); ++i)
-    {
-        char ch = uri[i];
-        if (ch >= 'A' && ch <= 'Z')
-        {
-            ch = static_cast<char>(ch - 'A' + 'a');
-        }
-        if (ch != prefix[i])
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-[[nodiscard]] int HexValue(char ch) noexcept
-{
-    constexpr int kHexAlphaBase = 10;
-    if (ch >= '0' && ch <= '9')
-    {
-        return ch - '0';
-    }
-    if (ch >= 'a' && ch <= 'f')
-    {
-        return ch - 'a' + kHexAlphaBase;
-    }
-    if (ch >= 'A' && ch <= 'F')
-    {
-        return ch - 'A' + kHexAlphaBase;
-    }
-    return -1;
-}
-
 [[nodiscard]] std::string PercentEncodePath(std::string_view path)
 {
     constexpr std::string_view kHex = "0123456789ABCDEF";
@@ -219,20 +180,18 @@ constexpr unsigned kMaxPort = 65535U;
     return out;
 }
 
-[[nodiscard]] bool DecodePercentByte(std::string_view encoded, std::size_t& index,
-                                     char& out) noexcept
+[[nodiscard]] bool DecodePercentByte(std::string_view encoded, std::size_t& index, char& out)
 {
     if (index + 2U >= encoded.size())
     {
         return false;
     }
-    const int hi = HexValue(encoded[index + 1U]);
-    const int lo = HexValue(encoded[index + 2U]);
-    if (hi < 0 || lo < 0)
+    const auto bytes = core::HexDecode(encoded.substr(index + 1U, 2U));
+    if (!bytes || bytes->size() != 1U)
     {
         return false;
     }
-    const char decoded = static_cast<char>((hi << 4) | lo);
+    const char decoded = static_cast<char>((*bytes)[0]);
     if (decoded == '\0' || decoded == '\\')
     {
         return false;
@@ -296,96 +255,76 @@ public:
                     .error =
                         std::format("Local source is not a regular file: {}", resolved->string())};
         }
-        const std::uintmax_t file_size = std::filesystem::file_size(*resolved, ec);
-        if (ec || file_size > static_cast<std::uintmax_t>(max_bytes))
+        std::string read_error;
+        const auto bytes = core::ReadFileBytes(*resolved, &read_error, max_bytes);
+        if (!bytes)
         {
             return {.ok = false,
                     .body = {},
-                    .error = std::format("Local file exceeds size limit ({} bytes)", max_bytes)};
+                    .error = read_error.empty()
+                                 ? std::format("Failed to read local file: {}", resolved->string())
+                                 : std::move(read_error)};
         }
-        std::ifstream input(*resolved, std::ios::binary);
-        if (!input)
+        std::vector<std::byte> body(bytes->size());
+        if (!body.empty())
         {
-            return {.ok = false,
-                    .body = {},
-                    .error = std::format("Failed to open local file: {}", resolved->string())};
+            std::memcpy(body.data(), bytes->data(), bytes->size());
         }
-        std::vector<std::byte> bytes(static_cast<std::size_t>(file_size));
-        if (!bytes.empty() && !input.read(reinterpret_cast<char*>(bytes.data()),
-                                          static_cast<std::streamsize>(bytes.size())))
-        {
-            return {.ok = false, .body = {}, .error = "Failed to read local file"};
-        }
-        return {.ok = true, .body = std::move(bytes), .error = {}};
+        return {.ok = true, .body = std::move(body), .error = {}};
     }
 };
 
 #ifndef _WIN32
-[[nodiscard]] std::vector<std::string> CurlCandidates()
+[[nodiscard]] TransferResult ExecuteCurlAttempt(const std::string& exe, const std::string& uri,
+                                                const std::string& proto_arg,
+                                                std::string_view proto, const std::string& max_time,
+                                                const std::string& max_size, std::size_t max_bytes,
+                                                std::string& last_error)
 {
-    std::vector<std::string> candidates;
-    const auto add = [&candidates](std::string_view item)
+    const auto full_argv = std::to_array<const char*>({
+        exe.c_str(),
+        "--silent",
+        "--show-error",
+        "--fail",
+        "--proto",
+        proto_arg.c_str(),
+        "--connect-timeout",
+        "10",
+        "--max-time",
+        max_time.c_str(),
+        "--max-filesize",
+        max_size.c_str(),
+        "--",
+        uri.c_str(),
+        nullptr,
+    });
+    SDL_Process* const proc = SpawnCurlProcess(full_argv);
+    if (proc == nullptr)
     {
-        if (!item.empty() && std::ranges::find(candidates, item) == candidates.end())
-        {
-            candidates.emplace_back(item);
-        }
-    };
-    if (const char* override_curl = std::getenv("BOF3_CURL");
-        override_curl != nullptr && override_curl[0] != '\0')
-    {
-        add(override_curl);
+        last_error = std::format("could not start curl \"{}\": {}", exe, SDL_GetError());
+        return {.ok = false, .body = {}, .error = {}};
     }
-    add("curl");
-    add("/usr/bin/curl");
-    add("/usr/local/bin/curl");
-    add("/opt/homebrew/bin/curl");
-    add("/opt/local/bin/curl");
-    add("/bin/curl");
-    return candidates;
-}
-
-[[nodiscard]] bool ReadProcessPipe(SDL_Process* proc, std::size_t max_bytes,
-                                   std::vector<std::byte>& body)
-{
-    SDL_IOStream* const stream = SDL_GetProcessOutput(proc);
-    constexpr std::size_t kChunkBytes = 8192UZ;
-    std::array<std::byte, kChunkBytes> chunk{};
-    while (stream != nullptr)
+    std::vector<std::byte> body;
+    std::string read_error;
+    const bool ok_read = ReadProcessPipe(SDL_GetProcessOutput(proc), max_bytes, body, read_error);
+    if (!ok_read)
     {
-        const std::size_t n = SDL_ReadIO(stream, chunk.data(), chunk.size());
-        if (n == 0U)
-        {
-            break;
-        }
-        if (n > max_bytes || body.size() > max_bytes - n)
-        {
-            (void)SDL_KillProcess(proc, true);
-            return false;
-        }
-        body.insert(body.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(n));
+        (void)SDL_KillProcess(proc, true);
     }
-    return true;
-}
-
-constexpr std::size_t kCurlSubprocessArgCount = 15UZ;
-
-[[nodiscard]] SDL_Process*
-SpawnCurlProcess(const std::array<const char*, kCurlSubprocessArgCount>& argv)
-{
-    const SDL_PropertiesID props = SDL_CreateProperties();
-    if (props == 0U)
+    int exit_code = -1;
+    const bool exited = SDL_WaitProcess(proc, true, &exit_code);
+    SDL_DestroyProcess(proc);
+    if (!ok_read)
     {
-        return nullptr;
+        return {.ok = false, .body = {}, .error = std::move(read_error)};
     }
-    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER,
-                           const_cast<void*>(static_cast<const void*>(argv.data())));
-    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_NULL);
-    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
-    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
-    SDL_Process* const proc = SDL_CreateProcessWithProperties(props);
-    SDL_DestroyProperties(props);
-    return proc;
+    if (!exited || exit_code != 0)
+    {
+        return {.ok = false,
+                .body = {},
+                .error = std::format("curl failed for {} (exit {})", proto, exit_code)};
+    }
+    return {.ok = true, .body = std::move(body), .error = {}};
 }
 
 [[nodiscard]] TransferResult FetchViaCurlSubprocess(std::string_view uri, std::string_view proto,
@@ -399,45 +338,13 @@ SpawnCurlProcess(const std::array<const char*, kCurlSubprocessArgCount>& argv)
     std::string last_error = "curl was not found; install curl or set BOF3_CURL";
     for (const std::string& exe : CurlCandidates())
     {
-        const auto full_argv = std::to_array<const char*>({
-            exe.c_str(),
-            "--silent",
-            "--show-error",
-            "--fail",
-            "--proto",
-            proto_arg.c_str(),
-            "--connect-timeout",
-            "10",
-            "--max-time",
-            max_time.c_str(),
-            "--max-filesize",
-            max_size.c_str(),
-            "--",
-            uri_str.c_str(),
-            nullptr,
-        });
-        SDL_Process* const proc = SpawnCurlProcess(full_argv);
-        if (proc == nullptr)
+        const std::string prev_err = last_error;
+        TransferResult res = ExecuteCurlAttempt(exe, uri_str, proto_arg, proto, max_time, max_size,
+                                                max_bytes, last_error);
+        if (res.ok || !res.error.empty() || last_error == prev_err)
         {
-            last_error = std::format("could not start curl \"{}\": {}", exe, SDL_GetError());
-            continue;
+            return res;
         }
-        std::vector<std::byte> body;
-        const bool ok_size = ReadProcessPipe(proc, max_bytes, body);
-        int exit_code = -1;
-        const bool exited = SDL_WaitProcess(proc, true, &exit_code);
-        SDL_DestroyProcess(proc);
-        if (!ok_size)
-        {
-            return {.ok = false, .body = {}, .error = "Download exceeded maximum allowed size"};
-        }
-        if (!exited || exit_code != 0)
-        {
-            return {.ok = false,
-                    .body = {},
-                    .error = std::format("curl failed for {} (exit {})", proto, exit_code)};
-        }
-        return {.ok = true, .body = std::move(body), .error = {}};
     }
     return {.ok = false, .body = {}, .error = last_error};
 }
@@ -534,19 +441,19 @@ private:
 
 TransportScheme DetectScheme(std::string_view uri) noexcept
 {
-    if (StartsWithSchemeIgnoreCase(uri, kHttpsPrefix))
+    if (core::StartsWithIgnoreCaseAscii(uri, kHttpsPrefix))
     {
         return TransportScheme::Https;
     }
-    if (StartsWithSchemeIgnoreCase(uri, kHttpPrefix))
+    if (core::StartsWithIgnoreCaseAscii(uri, kHttpPrefix))
     {
         return TransportScheme::Http;
     }
-    if (StartsWithSchemeIgnoreCase(uri, kSftpPrefix))
+    if (core::StartsWithIgnoreCaseAscii(uri, kSftpPrefix))
     {
         return TransportScheme::Sftp;
     }
-    if (StartsWithSchemeIgnoreCase(uri, kFilePrefix))
+    if (core::StartsWithIgnoreCaseAscii(uri, kFilePrefix))
     {
         return TransportScheme::File;
     }

@@ -1,5 +1,6 @@
 #include "platform/video/shader_hot_reload.h"
 
+#include "base/fs.h"
 #include "base/os.h"
 #include "platform/video/video.h"
 
@@ -10,9 +11,6 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <ios>
-#include <iosfwd>
 #include <mutex>
 #include <span>
 #include <string>
@@ -22,12 +20,15 @@
 #include <utility>
 #include <vector>
 
-#if !defined(__ANDROID__) && !defined(_WIN32)
-  #include <cerrno>
-  #include <cstdlib>
-  #include <sys/types.h>
-  #include <sys/wait.h>
-  #include <unistd.h>
+#ifndef __ANDROID__
+  #include <SDL3/SDL_error.h>
+  #include <SDL3/SDL_iostream.h>
+  #include <SDL3/SDL_process.h>
+  #include <SDL3/SDL_properties.h>
+  #include <SDL3/SDL_timer.h>
+  #ifndef _WIN32
+    #include <unistd.h>
+  #endif
 #endif
 
 namespace frontend
@@ -41,66 +42,55 @@ std::mutex s_override_mutex;
 std::filesystem::path s_override_dir;
 std::atomic<std::size_t> s_reload_generation{0U};
 
-std::string PathUtf8(const std::filesystem::path& path)
-{
-    const std::u8string u8 = path.u8string();
-    return {reinterpret_cast<const char*>(u8.data()), u8.size()};
-}
-
-bool EndsWith(std::string_view text, std::string_view suffix) noexcept
-{
-    return text.size() >= suffix.size() && text.substr(text.size() - suffix.size()) == suffix;
-}
-
 bool IsShaderStageSuffix(std::string_view stem) noexcept
 {
-    return EndsWith(stem, ".vert") || EndsWith(stem, ".frag") || EndsWith(stem, ".comp");
-}
-
-bool ReadBinaryFile(const std::filesystem::path& path, std::vector<std::uint8_t>& out,
-                    std::string& error_out)
-{
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file)
-    {
-        error_out = std::format(R"(failed to open shader file "{}")", PathUtf8(path));
-        return false;
-    }
-    const std::streampos end_pos = file.tellg();
-    if (end_pos < 0)
-    {
-        error_out = std::format(R"(failed to determine size of shader file "{}")", PathUtf8(path));
-        return false;
-    }
-    out.resize(static_cast<std::size_t>(end_pos));
-    file.seekg(0, std::ios::beg);
-    if (!out.empty() && !file.read(reinterpret_cast<char*>(out.data()), end_pos))
-    {
-        out.clear();
-        error_out = std::format(R"(failed to read shader file "{}")", PathUtf8(path));
-        return false;
-    }
-    return true;
+    return stem.ends_with(".vert") || stem.ends_with(".frag") || stem.ends_with(".comp");
 }
 
 bool LoadAndValidateSpvFile(const std::filesystem::path& path, std::vector<std::uint8_t>& out,
                             std::string& error_out)
 {
-    if (!ReadBinaryFile(path, out, error_out))
+    auto bytes = core::ReadFileBytes(path, &error_out);
+    if (!bytes)
     {
+        error_out =
+            std::format(R"(failed to read shader file "{}": {})", core::PathUtf8(path), error_out);
         return false;
     }
     std::string spv_error;
-    if (!gpu_detail::ValidateSpirvBytes(out, spv_error))
+    if (!gpu_detail::ValidateSpirvBytes(*bytes, spv_error))
     {
         out.clear();
-        error_out = std::format(R"(invalid SPIR-V "{}": {})", PathUtf8(path), spv_error);
+        error_out = std::format(R"(invalid SPIR-V "{}": {})", core::PathUtf8(path), spv_error);
         return false;
     }
+    out = std::move(*bytes);
     return true;
 }
 
-#if !defined(__ANDROID__) && !defined(_WIN32)
+#ifndef __ANDROID__
+  #ifdef _WIN32
+constexpr char kPathListSep = ';';
+constexpr std::string_view kExeSuffix = ".exe";
+  #else
+constexpr char kPathListSep = ':';
+constexpr std::string_view kExeSuffix;
+  #endif
+
+bool IsExecutableFile(const std::filesystem::path& path) noexcept
+{
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec))
+    {
+        return false;
+    }
+  #ifdef _WIN32
+    return true;
+  #else
+    return ::access(path.c_str(), X_OK) == 0;
+  #endif
+}
+
 std::string_view ExtractStage(std::string_view stem) noexcept
 {
     const std::size_t dot = stem.rfind('.');
@@ -118,18 +108,17 @@ std::filesystem::path FindExecutableOnPath(std::string_view name)
     {
         return {};
     }
+    const std::string filename = std::string(name) + std::string(kExeSuffix);
     const std::string_view path_env(raw_path);
     std::size_t start = 0U;
     while (start <= path_env.size())
     {
-        const std::size_t sep = path_env.find(':', start);
+        const std::size_t sep = path_env.find(kPathListSep, start);
         const std::string_view entry = sep == std::string_view::npos
                                            ? path_env.substr(start)
                                            : path_env.substr(start, sep - start);
-        const std::filesystem::path candidate = std::filesystem::path(entry) / name;
-        std::error_code ec;
-        if (!entry.empty() && std::filesystem::is_regular_file(candidate, ec) &&
-            ::access(candidate.c_str(), X_OK) == 0)
+        const std::filesystem::path candidate = std::filesystem::path(entry) / filename;
+        if (!entry.empty() && IsExecutableFile(candidate))
         {
             return candidate;
         }
@@ -158,95 +147,106 @@ ShaderCompiler FindGlslCompiler()
     return {.path = FindExecutableOnPath("glslangValidator"), .is_glslc = false};
 }
 
-std::string ReadAllFromFd(int fd)
+bool ReadProcessOutput(SDL_Process* proc, std::string& output_out, std::string& error_out)
 {
+    SDL_IOStream* const stream = SDL_GetProcessOutput(proc);
+    if (stream == nullptr)
+    {
+        return true;
+    }
     constexpr std::size_t kChunkBytes = 256U;
-    std::string output;
     std::array<char, kChunkBytes> buf{};
     for (;;)
     {
-        const ssize_t n = ::read(fd, buf.data(), buf.size());
-        if (n > 0)
+        const std::size_t n = SDL_ReadIO(stream, buf.data(), buf.size());
+        if (n > 0U)
         {
-            output.append(buf.data(), static_cast<std::size_t>(n));
+            output_out.append(buf.data(), n);
             continue;
         }
-        if (n < 0 && errno == EINTR)
+        const SDL_IOStatus status = SDL_GetIOStatus(stream);
+        if (status == SDL_IO_STATUS_EOF)
         {
+            return true;
+        }
+        if (status == SDL_IO_STATUS_NOT_READY)
+        {
+            SDL_Delay(1);
             continue;
         }
-        break;
+        error_out = "failed to read shader compiler output";
+        return false;
     }
-    return output;
-}
-
-[[noreturn]] void ExecChildProcess(const std::vector<std::string>& args, int read_fd, int write_fd)
-{
-    constexpr int kExecFailCode = 127;
-    ::dup2(write_fd, STDOUT_FILENO);
-    ::dup2(write_fd, STDERR_FILENO);
-    ::close(read_fd);
-    ::close(write_fd);
-    std::vector<char*> argv;
-    argv.reserve(args.size() + 1U);
-    for (const std::string& arg : args)
-    {
-        argv.push_back(const_cast<char*>(arg.c_str()));
-    }
-    argv.push_back(nullptr);
-    ::execv(argv[0], argv.data());
-    ::_exit(kExecFailCode);
 }
 
 bool RunProcessCaptureOutput(const std::vector<std::string>& args, int& exit_code_out,
                              std::string& output_out, std::string& error_out)
 {
-    std::array<int, 2> pipe_fds{-1, -1};
-    if (::pipe(pipe_fds.data()) != 0)
+    output_out.clear();
+    std::vector<const char*> argv;
+    argv.reserve(args.size() + 1U);
+    for (const std::string& arg : args)
     {
-        error_out = "failed to create pipe for shader compiler";
+        argv.push_back(arg.c_str());
+    }
+    argv.push_back(nullptr);
+
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    if (props == 0U)
+    {
+        error_out = "failed to configure shader compiler process";
         return false;
     }
-    const pid_t pid = ::fork();
-    if (pid < 0)
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER,
+                           const_cast<void*>(static_cast<const void*>(argv.data())));
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_NULL);
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
+    SDL_Process* const proc = SDL_CreateProcessWithProperties(props);
+    SDL_DestroyProperties(props);
+    if (proc == nullptr)
     {
-        ::close(pipe_fds[0]);
-        ::close(pipe_fds[1]);
-        error_out = "failed to fork shader compiler process";
+        error_out = std::format("failed to launch shader compiler: {}", SDL_GetError());
         return false;
     }
-    if (pid == 0)
+    const bool read_ok = ReadProcessOutput(proc, output_out, error_out);
+    if (!read_ok)
     {
-        ExecChildProcess(args, pipe_fds[0], pipe_fds[1]);
+        (void)SDL_KillProcess(proc, true);
     }
-    ::close(pipe_fds[1]);
-    output_out = ReadAllFromFd(pipe_fds[0]);
-    ::close(pipe_fds[0]);
-    int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR)
+    if (!SDL_WaitProcess(proc, true, &exit_code_out))
     {
+        exit_code_out = -1;
     }
-    exit_code_out = WIFEXITED(status) ? WEXITSTATUS(status) : -1; // NOLINT(misc-include-cleaner)
-    return true;
+    SDL_DestroyProcess(proc);
+    return read_ok;
 }
 
 std::vector<std::string> BuildCompilerArgs(const ShaderCompiler& compiler, std::string_view stage,
                                            const std::filesystem::path& glsl_path,
                                            const std::filesystem::path& spv_out)
 {
-    const std::string inc_flag = "-I" + PathUtf8(glsl_path.parent_path());
+    const std::string inc_flag = "-I" + core::PathUtf8(glsl_path.parent_path());
     if (compiler.is_glslc)
     {
-        return {PathUtf8(compiler.path),
+        return {core::PathUtf8(compiler.path),
                 "--target-env=vulkan1.0",
                 std::format("-fshader-stage={}", stage),
                 inc_flag,
-                PathUtf8(glsl_path),
+                core::PathUtf8(glsl_path),
                 "-o",
-                PathUtf8(spv_out)};
+                core::PathUtf8(spv_out)};
     }
-    return {PathUtf8(compiler.path), "-V",     "--target-env",      "vulkan1.0", "-S",
-            std::string(stage),      inc_flag, PathUtf8(glsl_path), "-o",        PathUtf8(spv_out)};
+    return {core::PathUtf8(compiler.path),
+            "-V",
+            "--target-env",
+            "vulkan1.0",
+            "-S",
+            std::string(stage),
+            inc_flag,
+            core::PathUtf8(glsl_path),
+            "-o",
+            core::PathUtf8(spv_out)};
 }
 
 bool CompileGlslToSpvBytes(std::string_view stem, const std::filesystem::path& glsl_path,
@@ -260,7 +260,7 @@ bool CompileGlslToSpvBytes(std::string_view stem, const std::filesystem::path& g
             stage.empty()
                 ? std::format(R"(cannot infer shader stage from "{}")", stem)
                 : std::format(R"(cannot compile "{}": glslc or glslangValidator not found on PATH)",
-                              PathUtf8(glsl_path));
+                              core::PathUtf8(glsl_path));
         return false;
     }
     std::error_code ec;
@@ -282,7 +282,7 @@ bool CompileGlslToSpvBytes(std::string_view stem, const std::filesystem::path& g
     }
     if (exit_code != 0)
     {
-        error_out = std::format(R"(failed to compile "{}": {})", PathUtf8(glsl_path), output);
+        error_out = std::format(R"(failed to compile "{}": {})", core::PathUtf8(glsl_path), output);
         std::filesystem::remove(temp_spv, ec);
         return false;
     }
@@ -318,7 +318,7 @@ bool LoadOverrideStem(const std::filesystem::path& dir, std::string_view stem,
 {
     found_out = false;
     const std::filesystem::path spv_path = dir / (std::string(stem) + std::string(kSpvSuffix));
-#if !defined(__ANDROID__) && !defined(_WIN32)
+#ifndef __ANDROID__
     const std::filesystem::path glsl_path = dir / (std::string(stem) + std::string(kGlslSuffix));
     if (ShouldCompileGlsl(glsl_path, spv_path))
     {
@@ -337,7 +337,7 @@ bool LoadOverrideStem(const std::filesystem::path& dir, std::string_view stem,
 
 bool ExtractShaderStemFromFilename(std::string_view filename, std::string_view& stem_out) noexcept
 {
-    if (EndsWith(filename, kSpvSuffix))
+    if (filename.ends_with(kSpvSuffix))
     {
         const std::string_view stem = filename.substr(0U, filename.size() - kSpvSuffix.size());
         if (IsShaderStageSuffix(stem))
@@ -346,8 +346,8 @@ bool ExtractShaderStemFromFilename(std::string_view filename, std::string_view& 
             return true;
         }
     }
-#if !defined(__ANDROID__) && !defined(_WIN32)
-    if (EndsWith(filename, kGlslSuffix))
+#ifndef __ANDROID__
+    if (filename.ends_with(kGlslSuffix))
     {
         const std::string_view stem = filename.substr(0U, filename.size() - kGlslSuffix.size());
         if (IsShaderStageSuffix(stem))
@@ -370,7 +370,7 @@ bool ValidateOverrideEntry(const std::filesystem::path& dir,
     {
         return true;
     }
-    const std::string filename = PathUtf8(entry.path().filename());
+    const std::string filename = core::PathUtf8(entry.path().filename());
     std::string_view stem;
     if (!ExtractShaderStemFromFilename(filename, stem))
     {
@@ -483,7 +483,8 @@ bool ValidateShaderOverrideDirectory(const std::filesystem::path& dir, std::size
     std::error_code ec;
     if (!std::filesystem::is_directory(dir, ec))
     {
-        error_out = std::format(R"(shader override directory "{}" does not exist)", PathUtf8(dir));
+        error_out =
+            std::format(R"(shader override directory "{}" does not exist)", core::PathUtf8(dir));
         return false;
     }
     std::unordered_set<std::string> seen;
@@ -493,7 +494,7 @@ bool ValidateShaderOverrideDirectory(const std::filesystem::path& dir, std::size
         if (ec)
         {
             error_out = std::format(R"(failed to scan shader override directory "{}": {})",
-                                    PathUtf8(dir), ec.message());
+                                    core::PathUtf8(dir), ec.message());
             return false;
         }
         if (!ValidateOverrideEntry(dir, entry, seen, valid_count_out, cache_out, error_out))
