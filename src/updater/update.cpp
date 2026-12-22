@@ -5,6 +5,7 @@
 #include "base/os.h"
 #include "base/strings.h"
 #include "platform/net/http_client.h"
+#include "platform/net/transport.h"
 #include <picosha2.h>
 
 #include <algorithm>
@@ -594,11 +595,31 @@ std::string_view ReleaseExecutableName() noexcept
 
 UpdateFetchFn MakeUpdateFetcher(bool custom_source)
 {
-    const platform::net::UrlPolicy policy = custom_source ? platform::net::UrlPolicy::UserConfigured
-                                                          : platform::net::UrlPolicy::ReleaseOnly;
-    return [policy](std::string_view url, std::size_t max_bytes)
+    const char* override_curl = core::GetEnv("BOF3_CURL");
+    if (override_curl != nullptr && override_curl[0] != '\0')
     {
-        platform::net::HttpResult response = platform::net::HttpGet(url, max_bytes, policy);
+        const platform::net::UrlPolicy policy = custom_source
+                                                    ? platform::net::UrlPolicy::UserConfigured
+                                                    : platform::net::UrlPolicy::ReleaseOnly;
+        return [policy](std::string_view url, std::size_t max_bytes)
+        {
+            platform::net::HttpResult response = platform::net::HttpGet(url, max_bytes, policy);
+            return UpdateFetchResult{.ok = response.ok,
+                                     .body = std::move(response.body),
+                                     .error = std::move(response.error)};
+        };
+    }
+    return MakeUpdateFetcher(platform::net::DefaultTransport(), custom_source);
+}
+
+UpdateFetchFn MakeUpdateFetcher(const platform::net::ITransport& transport, bool custom_source)
+{
+    const platform::net::TransferPolicy policy = custom_source
+                                                     ? platform::net::TransferPolicy::UserConfigured
+                                                     : platform::net::TransferPolicy::ReleaseOnly;
+    return [&transport, policy](std::string_view url, std::size_t max_bytes)
+    {
+        platform::net::TransferResult response = transport.Fetch(url, max_bytes, policy);
         return UpdateFetchResult{.ok = response.ok,
                                  .body = std::move(response.body),
                                  .error = std::move(response.error)};
@@ -607,8 +628,10 @@ UpdateFetchFn MakeUpdateFetcher(bool custom_source)
 
 bool IsAllowedUpdateUrl(std::string_view url, bool custom_source) noexcept
 {
-    return custom_source ? platform::net::IsAllowedUserSourceUrl(url)
-                         : platform::net::IsAllowedReleaseUrl(url);
+    const platform::net::TransferPolicy policy = custom_source
+                                                     ? platform::net::TransferPolicy::UserConfigured
+                                                     : platform::net::TransferPolicy::ReleaseOnly;
+    return platform::net::IsAllowedTransferUri(url, policy);
 }
 
 namespace

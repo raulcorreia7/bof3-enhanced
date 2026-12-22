@@ -279,3 +279,77 @@ hosts.
 Manual installation is still supported: copy a trusted `.pk4` beside the settings file or the
 executable. Mods and settings are never replaced by a game update; the update backup/rollback only
 swaps the installed game files.
+
+## Universal component updater
+
+The component updater (`src/updater/component_updater.h`) uses the shared
+`platform::net::ITransport` interface to update engine binaries, game modules
+(`game.so` / `game.dylib` / `game.dll`), engine assets (fonts, shaders, locales), and `.pk4` mod
+packs either independently or in one atomic transaction.
+
+### Component manifest format
+
+Component manifests use unified base version `schema = 1` (or `schema_version = 1`):
+
+```toml
+schema = 1
+channel = "stable"
+
+[[components]]
+id = "engine"
+kind = "engine"
+version = "0.7.0"
+target = "linux-x64"
+url = "bof3-enhanced"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+[[components]]
+id = "game-module"
+kind = "game_module"
+version = "0.7.0"
+target = "linux-x64"
+abi_version = 1
+url = "game.so"
+sha256 = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+
+[[components]]
+id = "shaders"
+kind = "assets"
+version = "0.7.0"
+url = "assets/shaders.tar.gz"
+archive = true
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+[[components]]
+id = "example-mod"
+kind = "mod"
+version = "1.0.0"
+url = "mods/example-mod.pk4"
+destination = "example-mod.pk4"
+sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+```
+
+Relative `url` values resolve against the manifest URI via `platform::net::ResolveRelativeUri`.
+Custom sources support `https://`, loopback `http://`, `sftp://` (without embedded passwords), and
+`file://` paths under `TransferPolicy::UserConfigured`.
+
+### Safety guarantees
+
+- Every component payload must pass SHA-256 verification before staging.
+- Game module updates check `abi_version` against `machine::kGameModuleAbiVersion` and probe the
+  staged shared library via `machine::LoadedGameModule::Probe` before replacing the active module.
+- Engine and asset updates reject protected user paths (`saves/`, `mods/`, `mod-storage/`,
+  `guides/`, `states/`, `crashes/`, `cache/`, `bof3.toml`, `portable.txt`, logs, and state files).
+- Engine and asset updates and `ExtractUpdateArchive` reject bundled 60fps opening movie assets
+  (`opening-60fps*.pk4`, `bof3-opening-60fps*.pk4`, `opening-*.mpg`, `media/movies/*.mpg`),
+  matching `tools/check_release_assets.py`.
+- Overwritten files and stale `bof3-<id>.pk4` packs are backed up before replacement. Any failure
+  during apply rolls back every file and restores `components-state.toml`.
+
+## Build and module version metadata
+
+Builds embed Engine version and commit, Game module version, commit, and ABI version (via
+`machine::GameModuleDescriptor`), and the pinned Decomp commit (`cmake/BuildCommit.cmake`,
+`src/base/build_info.h`). The active values appear in `--version`, `--build-info`, `--doctor`,
+**System -> Updates -> Installed Build**, **Diagnostics -> Build & Modules**, and the Dev Room
+**Diagnostics -> Build & modules** view.

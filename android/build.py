@@ -216,7 +216,7 @@ def package(
     strip = find_ndk_strip(Path(os.environ["ANDROID_NDK_HOME"]))
     with zipfile.ZipFile(apk, "a", compression=zipfile.ZIP_DEFLATED) as out:
         out.write(work / "classes.dex", "classes.dex")
-        # The game module is linked into the Enhanced library, so both notices apply.
+        # Both engine and game module ship as separate shared libraries, so both notices apply.
         for notice in ("NOTICE", "NOTICE-game"):
             out.write(build / notice, f"assets/{notice}")
         out.writestr("assets/SOURCE", f"edition={EDITION}\nversion={version}\n{source}")
@@ -239,7 +239,7 @@ def package(
             pack_entries.append(asset)
         if pack_entries:
             out.writestr("assets/PACKS", "\n".join(pack_entries) + "\n")
-        for lib in ("libSDL3.so", f"lib{stem}.so"):
+        for lib in ("libSDL3.so", f"lib{stem}.so", "libgame.so"):
             run(strip, "--strip-unneeded", "-o", work / lib, build / "lib" / lib)
             out.write(work / lib, f"lib/{abi}/{lib}")
     aligned = build / f"{stem}-{abi}-unsigned.apk"

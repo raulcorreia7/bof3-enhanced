@@ -1,14 +1,22 @@
-add_library(bof3_updater STATIC content.cpp update.cpp update_archive.cpp update_apply.cpp)
+add_library(
+    bof3_updater
+    STATIC
+    component_updater.cpp
+    content.cpp
+    update.cpp
+    update_archive.cpp
+    update_apply.cpp
+)
 target_sources(
     bof3_updater
     PUBLIC
         FILE_SET HEADERS
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
-        FILES content.h update.h
+        FILES component_updater.h content.h update.h
 )
 target_link_libraries(
     bof3_updater
-    PUBLIC bof3_core
+    PUBLIC bof3_core bof3_machine
     PRIVATE
         bof3_build_info
         bof3_http

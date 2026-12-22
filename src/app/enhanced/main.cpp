@@ -2,6 +2,7 @@
 #include "console/spu/audio.h"
 #include "console/spu/snd_snapshot.h"
 
+#include "base/build_info.h"
 #include "base/os.h"
 #include "platform/video/video.h"
 #include "runtime/game_module.h"
@@ -125,8 +126,33 @@ int main(int argc, char** argv)
         return 2;
     }
     machine::Machine::SetResidentImagePath(module->Path());
+    auto copy_cstr = [](const char* text) -> std::string
+    { return text != nullptr ? std::string(text) : std::string{}; };
+    engine::SetActiveGameModuleInfo(engine::RuntimeModuleInfo{
+        .id = copy_cstr(module->ModuleId()),
+        .version = copy_cstr(module->ModuleVersion()),
+        .git_commit = copy_cstr(module->ModuleGitCommit()),
+        .git_commit_full = copy_cstr(module->ModuleGitCommitFull()),
+        .decomp_git_commit = copy_cstr(module->DecompGitCommit()),
+        .decomp_git_commit_full = copy_cstr(module->DecompGitCommitFull()),
+        .abi_version = module->AbiVersion(),
+        .edition = std::string(machine::GameModuleEditionName(module->Edition())),
+        .path = module->Path().string(),
+    });
     return engine::GameMain(argc, argv, module->GameDescriptor(), module->TextExporter());
 #else
+    const engine::BuildInfo& build = engine::GetBuildInfo();
+    engine::SetActiveGameModuleInfo(engine::RuntimeModuleInfo{
+        .id = "bof3-enhanced-game",
+        .version = build.version,
+        .git_commit = build.git_commit,
+        .git_commit_full = build.git_commit_full,
+        .decomp_git_commit = build.decomp_git_commit,
+        .decomp_git_commit_full = build.decomp_git_commit_full,
+        .abi_version = machine::kGameModuleAbiVersion,
+        .edition = "enhanced",
+        .path = "static",
+    });
     game::SetFieldCameraHost(MakeFieldCameraHost());
     const machine::Game game = game::EnhancedGame();
     return engine::GameMain(argc, argv, game, &game::ExportText);
