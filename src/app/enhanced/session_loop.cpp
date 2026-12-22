@@ -24,6 +24,7 @@
 #include "engine/settings/options.h"
 #include "engine/settings/setting_text.h"
 #include "engine/worker.h"
+#include "features/achievements/probe.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
 #include "platform/video/video.h"
@@ -583,8 +584,8 @@ unsigned TitleLoadSpeed(const Session& app)
 {
     // Accelerate only the silent archive waits. Keep every guest step and disc callback.
     constexpr unsigned kTitleLoadSpeed = 8U;
-    return app.settings.quick_title && !app.options.vanilla && app.game->loading_title &&
-                   app.game->loading_title()
+    return app.settings.quick_title && !app.options.vanilla && app.game != nullptr &&
+                   app.game->loading_title && app.game->loading_title()
                ? kTitleLoadSpeed
                : 1U;
 }

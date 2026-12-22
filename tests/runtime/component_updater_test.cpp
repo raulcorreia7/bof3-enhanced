@@ -78,7 +78,7 @@ std::string ReadTextFile(const fs::path& path)
     {
         return {};
     }
-    return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    return {reinterpret_cast<const char*>(bytes->data()), bytes->size()};
 }
 
 class MemoryTransport final : public platform::net::ITransport
@@ -344,13 +344,20 @@ TEST_CASE("component updater: real game module probe validates ABI and rejects b
     std::string error;
     const auto probed = runtime::LoadedGameModule::Probe(valid_path, host, ops, error);
     CHECK(probed.has_value());
-    CHECK(probed->module_id == "bof3-fixture-game");
-    CHECK(probed->module_git_commit == "testmod");
-    CHECK(probed->decomp_git_commit == "testdec");
-    CHECK(probed->abi_version == runtime::kGameModuleABIVersion);
+    if (probed)
+    {
+        CHECK(probed->module_id == "bof3-fixture-game");
+        CHECK(probed->module_git_commit == "testmod");
+        CHECK(probed->decomp_git_commit == "testdec");
+        CHECK(probed->abi_version == runtime::kGameModuleABIVersion);
+    }
 
     const auto bad_bytes = core::ReadFileBytes(bad_abi_path);
     CHECK(bad_bytes.has_value());
+    if (!bad_bytes)
+    {
+        return;
+    }
     const std::string bad_sha = SHA256Hex(*bad_bytes);
     const std::string bad_toml =
         std::format(R"(

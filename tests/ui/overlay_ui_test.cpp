@@ -7,6 +7,7 @@
 #include "base/build_info.h"
 #include "base/geometry.h"
 #include "base/raii.h"
+#include "engine/dev/hot_reload.h"
 #include "engine/dev/inspector_model.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
@@ -7201,6 +7202,40 @@ void CheckMenuInteractionStateMachine(const ui::Canvas& canvas)
     CHECK(fx.slider == 50 && !st.IsEditing());
 }
 
+void CheckUnlockedLevelingSpeedSlider(const ui::Canvas& canvas)
+{
+    constexpr ui::NavMask kRight = ui::Bit(ui::NavKey::Right);
+    const auto* leveling = FindSetting("cheats.leveling_speed");
+    CHECK(leveling != nullptr);
+    if (leveling == nullptr)
+    {
+        return;
+    }
+    Settings profile;
+    profile.cheats.leveling_speed = 5000;
+    const auto row = ui::MakeSettingRow(*leveling, profile);
+    CHECK(row.min == leveling->int_min && row.max == leveling->int_max);
+    CHECK(row.has_hard_bounds && row.HardMin() == -10000 && row.HardMax() == 10000 &&
+          row.step == 25);
+    ui::Model model;
+    ui::Tab tab{.id = "play", .root_page = "play", .name = "Play", .help = {}, .rows = {row}};
+    model.tabs.push_back(std::move(tab));
+    model.tab_count = 1;
+    ui::MenuState st;
+    st.tab_id = "play";
+    SetFocus(st, 0);
+    st.BeginEdit(0, row.get());
+    CHECK(ui::Update(canvas, model, st, kRight, {}) == ui::Result::Changed);
+    CHECK(profile.cheats.leveling_speed == 5000 + row.step);
+    CHECK(ui::Update(canvas, model, st, ui::Bit(ui::NavKey::Left), {}) == ui::Result::Changed);
+    CHECK(profile.cheats.leveling_speed == 5000);
+    profile.cheats.leveling_speed = -5000;
+    st.BeginEdit(0, row.get());
+    st.step_multiplier = 25;
+    CHECK(ui::Update(canvas, model, st, ui::Bit(ui::NavKey::Left), {}) == ui::Result::Changed);
+    CHECK(profile.cheats.leveling_speed == -5000 - (25 * row.step));
+}
+
 void CheckSliderHoldRampAndCoarseStep(const ui::Canvas& canvas)
 {
     ui::NavInput nav;
@@ -7222,34 +7257,7 @@ void CheckSliderHoldRampAndCoarseStep(const ui::Canvas& canvas)
     }
     // Unlocked IntRange settings keep UI slider hints separate from hard bounds and never snap
     // out-of-range values back down on focus, step, or draw.
-    const auto* leveling = FindSetting("cheats.leveling_speed");
-    CHECK(leveling != nullptr);
-    if (leveling != nullptr)
-    {
-        Settings profile;
-        profile.cheats.leveling_speed = 5000;
-        const auto row = ui::MakeSettingRow(*leveling, profile);
-        CHECK(row.min == leveling->int_min && row.max == leveling->int_max);
-        CHECK(row.has_hard_bounds && row.HardMin() == -10000 && row.HardMax() == 10000 &&
-              row.step == 25);
-        ui::Model model;
-        ui::Tab tab{.id = "play", .root_page = "play", .name = "Play", .help = {}, .rows = {row}};
-        model.tabs.push_back(std::move(tab));
-        model.tab_count = 1;
-        ui::MenuState st;
-        st.tab_id = "play";
-        SetFocus(st, 0);
-        st.BeginEdit(0, row.get());
-        CHECK(ui::Update(canvas, model, st, kRight, {}) == ui::Result::Changed);
-        CHECK(profile.cheats.leveling_speed == 5000 + row.step);
-        CHECK(ui::Update(canvas, model, st, ui::Bit(ui::NavKey::Left), {}) == ui::Result::Changed);
-        CHECK(profile.cheats.leveling_speed == 5000);
-        profile.cheats.leveling_speed = -5000;
-        st.BeginEdit(0, row.get());
-        st.step_multiplier = 25;
-        CHECK(ui::Update(canvas, model, st, ui::Bit(ui::NavKey::Left), {}) == ui::Result::Changed);
-        CHECK(profile.cheats.leveling_speed == -5000 - (25 * row.step));
-    }
+    CheckUnlockedLevelingSpeedSlider(canvas);
     CHECK(hit_mid && hit_fast && hit_ultra);
     CHECK(nav.Update({}, 0.016F) == 0U);
     CHECK(nav.Update(kDigital, 0.016F) == kRight && nav.StepMultiplier(kRight) == 1);
@@ -7528,10 +7536,8 @@ void TestPocketGuideOverlayTransitionAndTitleMenu()
     controller.Close();
 }
 
-void TestConsoleReplAndScriptCommands()
+OverlayConfig MakeReplTestConfig(Settings& settings)
 {
-    Settings settings{};
-    settings.developer_mode = false;
     OverlayConfig cfg{};
     cfg.settings = &settings;
     cfg.console_eval_lua = [](std::string_view code) -> std::pair<bool, std::string>
@@ -7549,9 +7555,15 @@ void TestConsoleReplAndScriptCommands()
     { return {{"greet", "say hi"}}; };
     cfg.console_mods_list = []() -> std::string { return "mods: demo@1.0"; };
     cfg.console_mods_reload = []() -> std::string { return "reloaded 1 script mod(s)"; };
+    return cfg;
+}
 
+void TestConsoleReplAndScriptCommands()
+{
+    Settings settings{};
+    settings.developer_mode = false;
     OverlayController controller;
-    controller.Install(cfg);
+    controller.Install(MakeReplTestConfig(settings));
     OverlayState& ov = controller.State();
     ui::ConsoleState con{};
 
@@ -7569,14 +7581,8 @@ void TestConsoleReplAndScriptCommands()
     ui::ExecuteConsoleCommand(con, "greet Ryu", ov);
     CHECK(!con.output.empty() && con.output.back() == "hello Ryu");
     ui::ExecuteConsoleCommand(con, "help", ov);
-    bool saw_greet = false;
-    for (const auto& line : con.output)
-    {
-        if (line.contains("greet"))
-        {
-            saw_greet = true;
-        }
-    }
+    const bool saw_greet = std::ranges::any_of(con.output, [](const std::string& line)
+                                               { return line.contains("greet"); });
     CHECK(saw_greet);
 
     // Gated off in vanilla/hardcore mode.
@@ -7811,16 +7817,8 @@ void TestDevRoomHUDRendersProbes()
     }
 }
 
-void TestDevModeConsoleTabAndOverlays()
+InspectorSnapshot MakeDevInspectorFixture()
 {
-    Settings settings{};
-    settings.developer_mode = true;
-    OverlayConfig cfg{};
-    cfg.settings = &settings;
-    cfg.dev_reload = [](std::string_view target) -> std::pair<bool, std::string>
-    { return {true, std::string("reloaded:") + std::string(target)}; };
-    cfg.dev_watch_cmd = [](std::string_view args) -> std::string
-    { return std::string("watch:") + std::string(args); };
     InspectorSnapshot snap{};
     snap.fps = 60.0F;
     snap.frame_ms = 16.4F;
@@ -7836,7 +7834,46 @@ void TestDevModeConsoleTabAndOverlays()
     snap.entities.push_back({1U, "Nina", "(136, 88)", "active", "sheet 7"});
     snap.watchers.push_back({ReloadCategory::Shaders, true, true, 1U, 3U, true, "ok", 100U});
     snap.recent_reloads.push_back({ReloadCategory::Shaders, true, 100U, 12U, "reloaded 2"});
-    cfg.read_dev_inspector = [&snap]() { return snap; };
+    return snap;
+}
+
+void CaptureDevOverlayShots(OverlayState& ov, const ui::ConsoleState& con,
+                            const InspectorSnapshot& snap)
+{
+    const char* dir = std::getenv("TEST_UI_SHOTS");
+    if (dir == nullptr)
+    {
+        return;
+    }
+    Gui gui;
+    const ui::Vec2 size{1280.0F, 720.0F};
+    const ui::UIFrame frame = ui::MakeFrame(size, 1.0F, {});
+    const ui::UITheme ui_theme = ui::MakeNeutralTheme();
+    gui.Begin(size);
+    const ui::Canvas c(gui.backend.get(), frame);
+    ui::DrawDevProfilerHUD(c, ov.dev_hud, snap, ui_theme);
+    ui::DrawDevInspectorPanel(c, ov.dev_hud, snap, ui_theme);
+    Shot(dir, "dev_profiler_inspector", gui.backend.get(), size);
+    gui.End();
+    gui.Begin(size);
+    ui::DrawConsole(ui::Canvas(gui.backend.get(), frame), con, ui::Device::Keyboard, ov.bindings,
+                    ui_theme);
+    Shot(dir, "dev_console", gui.backend.get(), size);
+    gui.End();
+}
+
+void TestDevModeConsoleTabAndOverlays()
+{
+    Settings settings{};
+    settings.developer_mode = true;
+    OverlayConfig cfg{};
+    cfg.settings = &settings;
+    cfg.dev_reload = [](std::string_view target) -> std::pair<bool, std::string>
+    { return {true, std::string("reloaded:") + std::string(target)}; };
+    cfg.dev_watch_cmd = [](std::string_view args) -> std::string
+    { return std::string("watch:") + std::string(args); };
+    const InspectorSnapshot snap = MakeDevInspectorFixture();
+    cfg.read_dev_inspector = [&snap]() { return InspectorSnapshot(snap); };
 
     OverlayController controller;
     controller.Install(cfg);
@@ -7857,24 +7894,7 @@ void TestDevModeConsoleTabAndOverlays()
     CHECK(ov.dev_hud.profiler_visible);
     ui::ExecuteConsoleCommand(con, "inspector on", ov);
     CHECK(ov.dev_hud.inspector_visible);
-    if (const char* dir = std::getenv("TEST_UI_SHOTS"))
-    {
-        Gui gui;
-        const ui::Vec2 size{1280.0F, 720.0F};
-        const ui::UIFrame frame = ui::MakeFrame(size, 1.0F, {});
-        const ui::UITheme ui_theme = ui::MakeNeutralTheme();
-        gui.Begin(size);
-        const ui::Canvas c(gui.backend.get(), frame);
-        ui::DrawDevProfilerHUD(c, ov.dev_hud, snap, ui_theme);
-        ui::DrawDevInspectorPanel(c, ov.dev_hud, snap, ui_theme);
-        Shot(dir, "dev_profiler_inspector", gui.backend.get(), size);
-        gui.End();
-        gui.Begin(size);
-        ui::DrawConsole(ui::Canvas(gui.backend.get(), frame), con, ui::Device::Keyboard,
-                        ov.bindings, ui_theme);
-        Shot(dir, "dev_console", gui.backend.get(), size);
-        gui.End();
-    }
+    CaptureDevOverlayShots(ov, con, snap);
     controller.Close();
 }
 
@@ -8110,6 +8130,35 @@ void CheckSubmenuModifiedBadgesAndSectionReset()
     controller.Close();
 }
 
+void CheckExpanderRowInput(OverlayState& ov, const ui::Canvas& canvas)
+{
+    ui::Model model{};
+    InitManualTabs(model);
+    ui::detail::BuildMenuModel(ov, model);
+    const auto adv = std::ranges::find(model.sub_rows, "ui.advanced", &ui::Row::id);
+    CHECK(adv != model.sub_rows.end());
+    if (adv == model.sub_rows.end())
+    {
+        return;
+    }
+    CHECK(!adv->expanded);
+    CHECK(adv->detail && adv->detail().contains("setting"));
+    ov.menu.CurrentFrame().focus_index = static_cast<int>(adv - model.sub_rows.begin());
+    const ui::Result open_res = ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Right),
+                                           ui::Mouse{}, ui::detail::ActiveTheme(ov));
+    CHECK(open_res == ui::Result::Changed);
+    CHECK(ov.menu.IsExpanderOpen("display.rendering:advanced", false));
+    ui::detail::BuildMenuModel(ov, model);
+    const ui::Result close_res = ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Left),
+                                            ui::Mouse{}, ui::detail::ActiveTheme(ov));
+    CHECK(close_res == ui::Result::Changed);
+    CHECK(!ov.menu.IsExpanderOpen("display.rendering:advanced", false));
+    ui::detail::BuildMenuModel(ov, model);
+    (void)ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Left), ui::Mouse{},
+                     ui::detail::ActiveTheme(ov));
+    CHECK(!ov.menu.HasSubPage());
+}
+
 void CheckExpanderResetAndInput()
 {
     Settings settings{};
@@ -8135,30 +8184,7 @@ void CheckExpanderResetAndInput()
     CHECK(!ov.menu.IsExpanderOpen("display.rendering:advanced", false));
 
     // 2. Advanced expander shows setting count detail and responds to Right/Left.
-    ui::Model model{};
-    InitManualTabs(model);
-    ui::detail::BuildMenuModel(ov, model);
-    const auto adv = std::ranges::find(model.sub_rows, "ui.advanced", &ui::Row::id);
-    CHECK(adv != model.sub_rows.end());
-    if (adv != model.sub_rows.end())
-    {
-        CHECK(!adv->expanded);
-        CHECK(adv->detail && adv->detail().contains("setting"));
-        ov.menu.CurrentFrame().focus_index = static_cast<int>(adv - model.sub_rows.begin());
-        const ui::Result open_res = ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Right),
-                                               ui::Mouse{}, ui::detail::ActiveTheme(ov));
-        CHECK(open_res == ui::Result::Changed);
-        CHECK(ov.menu.IsExpanderOpen("display.rendering:advanced", false));
-        ui::detail::BuildMenuModel(ov, model);
-        const ui::Result close_res = ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Left),
-                                                ui::Mouse{}, ui::detail::ActiveTheme(ov));
-        CHECK(close_res == ui::Result::Changed);
-        CHECK(!ov.menu.IsExpanderOpen("display.rendering:advanced", false));
-        ui::detail::BuildMenuModel(ov, model);
-        (void)ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Left), ui::Mouse{},
-                         ui::detail::ActiveTheme(ov));
-        CHECK(!ov.menu.HasSubPage());
-    }
+    CheckExpanderRowInput(ov, canvas);
 
     // 3. Switching tabs clears section expanders and resets Atmosphere defaults.
     ui::detail::NavigateMenuPage(ov, "display.atmosphere");

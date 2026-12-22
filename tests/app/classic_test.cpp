@@ -11,7 +11,6 @@
 #include "platform/classic/window/host.h"
 #include <SDL3/SDL_events.h>
 
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -36,34 +35,8 @@ void Check(bool ok, const char* expr, const char* file, int line)
     }
 }
 
-void TestConfigRendererAndCli()
+void TestCliParsing()
 {
-    Config cfg{};
-    ParsePlainConfig("# comment\n"
-                     "disc = \"/games/bof3.cue\" # inline\n"
-                     "card1 = '/saves/slot1.mcr'\n"
-                     "card2 = /saves/slot2.mcr\n"
-                     "fullscreen = true\n"
-                     "renderer = vulkan\n"
-                     "fast_forward_audio = pitch_shift\n"
-                     "unknown_key = ignored\n",
-                     cfg);
-    CHECK(cfg.disc == std::filesystem::path("/games/bof3.cue"));
-    CHECK(cfg.card1 == std::filesystem::path("/saves/slot1.mcr"));
-    CHECK(cfg.card2 == std::filesystem::path("/saves/slot2.mcr"));
-    CHECK(cfg.fullscreen);
-    CHECK(cfg.renderer == "vulkan");
-    CHECK(cfg.fast_forward_audio == 1);
-
-    Config bad_cfg{};
-    ParsePlainConfig("renderer = bogus\n", bad_cfg);
-    CHECK(bad_cfg.renderer.empty());
-
-    CHECK(ResolveRenderer("software", "vulkan", "auto") == "software");
-    CHECK(ResolveRenderer("", "vulkan", "software") == "vulkan");
-    CHECK(ResolveRenderer("", "", "software") == "software");
-    CHECK(ResolveRenderer("", "", "") == "auto");
-
     char arg0[] = "bof3-classic";
     char arg_disc[] = "/tmp/disc.cue";
     char arg_fs[] = "--fullscreen";
@@ -109,6 +82,36 @@ void TestConfigRendererAndCli()
         char* argv_bad[] = {arg0, copy.data()};
         CHECK(ParseOptions(2, argv_bad).invalid);
     }
+}
+
+void TestConfigRendererAndCli()
+{
+    Config cfg{};
+    ParsePlainConfig("# comment\n"
+                     "disc = \"/games/bof3.cue\" # inline\n"
+                     "card1 = '/saves/slot1.mcr'\n"
+                     "card2 = /saves/slot2.mcr\n"
+                     "fullscreen = true\n"
+                     "renderer = vulkan\n"
+                     "fast_forward_audio = pitch_shift\n"
+                     "unknown_key = ignored\n",
+                     cfg);
+    CHECK(cfg.disc == std::filesystem::path("/games/bof3.cue"));
+    CHECK(cfg.card1 == std::filesystem::path("/saves/slot1.mcr"));
+    CHECK(cfg.card2 == std::filesystem::path("/saves/slot2.mcr"));
+    CHECK(cfg.fullscreen);
+    CHECK(cfg.renderer == "vulkan");
+    CHECK(cfg.fast_forward_audio == 1);
+
+    Config bad_cfg{};
+    ParsePlainConfig("renderer = bogus\n", bad_cfg);
+    CHECK(bad_cfg.renderer.empty());
+
+    CHECK(ResolveRenderer("software", "vulkan", "auto") == "software");
+    CHECK(ResolveRenderer("", "vulkan", "software") == "vulkan");
+    CHECK(ResolveRenderer("", "", "software") == "software");
+    CHECK(ResolveRenderer("", "", "") == "auto");
+    TestCliParsing();
 }
 
 void TestControllerHotplugAndDefaults()
