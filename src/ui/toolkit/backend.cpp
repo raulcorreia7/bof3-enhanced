@@ -396,7 +396,7 @@ struct NativeDrawList
         }
         const core::ArenaScope scratch_scope(frame_scratch.Get());
         std::vector<Vec2> normals_fallback;
-        std::span<Vec2> normals = frame_scratch.Get().AllocSpan<Vec2>(n);
+        std::span<Vec2> normals = frame_scratch.Get().AllocSpanNoZero<Vec2>(n);
         if (normals.empty())
         {
             normals_fallback.resize(n);
@@ -446,7 +446,8 @@ struct NativeDrawList
         const core::ArenaScope scratch_scope(frame_scratch.Get());
         const std::size_t tri_count = (n - 2U) * kTriVerts;
         std::vector<std::uint32_t> tris_fallback;
-        std::span<std::uint32_t> tris = frame_scratch.Get().AllocSpan<std::uint32_t>(tri_count);
+        std::span<std::uint32_t> tris =
+            frame_scratch.Get().AllocSpanNoZero<std::uint32_t>(tri_count);
         if (tris.empty())
         {
             tris_fallback.resize(tri_count);

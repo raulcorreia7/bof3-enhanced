@@ -4,7 +4,6 @@
 
 #include "base/endian.h"
 #include "base/memory.h"
-#include "base/os.h"
 
 #include <algorithm>
 #include <atomic>
@@ -23,19 +22,9 @@ namespace
 MemoryArenas* s_active_arenas = nullptr;
 // Binding is machine-thread only. Owned bytes must never outlive their owner via a peer.
 std::vector<MemoryArenas*> s_live_arenas;
-constexpr std::uint32_t kScratchAfterAreaLoadPs1Offset = 0x14U;
-constexpr std::uint32_t kScratchAfterSelfPs1Offset = 0x48U;
-#if CORE_PTR32
-constexpr std::uint32_t kScratchPtrDelta1 = 0U;
-constexpr std::uint32_t kScratchPtrDelta2 = 0U;
-#else
-constexpr std::uint32_t kScratchPtrDelta1 = 4U;
-constexpr std::uint32_t kScratchPtrDelta2 = 8U;
-#endif
-constexpr std::uint32_t kScratchAfterAreaLoadHostOffset =
-    kScratchAfterAreaLoadPs1Offset + kScratchPtrDelta1;
-constexpr std::uint32_t kScratchAfterSelfHostOffset =
-    kScratchAfterSelfPs1Offset + kScratchPtrDelta2;
+constexpr std::uint32_t kScratchPtrDelta1 =
+    static_cast<std::uint32_t>(sizeof(std::uintptr_t) - sizeof(std::uint32_t));
+constexpr std::uint32_t kScratchPtrDelta2 = kScratchPtrDelta1 * 2U;
 constexpr std::size_t kScratchCellsBytes = 0x10U;
 constexpr std::size_t kScratchVectorsBytes = 0x30U;
 constexpr std::size_t kScratchTailBytes = 0x3B8U;
@@ -47,6 +36,7 @@ constexpr std::size_t kScratchHostAreaLoadOff = 0x10U;
 constexpr std::size_t kScratchHostVecOff = kScratchPs1VecOff + kScratchPtrDelta1;
 constexpr std::size_t kScratchHostSelfOff = kScratchPs1SelfOff + kScratchPtrDelta1;
 constexpr std::size_t kScratchHostTailOff = kScratchPs1TailOff + kScratchPtrDelta2;
+static_assert(kScratchPs1TailOff + kScratchTailBytes == kArenaScratchpadBytes);
 
 std::uint32_t PackScratchPointerSlot(const std::uint8_t* slot) noexcept
 {
@@ -343,11 +333,11 @@ std::uint32_t ScratchGuestToHostOffset(std::uint32_t off, bool external) noexcep
     {
         return off;
     }
-    if (off >= kScratchAfterSelfPs1Offset)
+    if (off >= kScratchPs1TailOff)
     {
         return off + kScratchPtrDelta2;
     }
-    if (off >= kScratchAfterAreaLoadPs1Offset)
+    if (off >= kScratchPs1VecOff)
     {
         return off + kScratchPtrDelta1;
     }
@@ -436,11 +426,11 @@ std::uint32_t ScratchHostToGuestOffset(std::uint32_t host_off, bool external) no
     {
         return host_off;
     }
-    if (host_off >= kScratchAfterSelfHostOffset)
+    if (host_off >= kScratchHostTailOff)
     {
         return host_off - kScratchPtrDelta2;
     }
-    if (host_off >= kScratchAfterAreaLoadHostOffset)
+    if (host_off >= kScratchHostVecOff)
     {
         return host_off - kScratchPtrDelta1;
     }

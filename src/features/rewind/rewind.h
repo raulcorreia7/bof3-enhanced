@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/arena.h"
+#include "base/scratch_arena.h"
 #include "runtime/saves/codec.h"
 
 #include <condition_variable>

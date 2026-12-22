@@ -52,6 +52,7 @@ add_library(
     sys_stats.cpp
     task_pool.cpp
     metrics.cpp
+    scratch_arena.cpp
 )
 target_sources(
     bof3_core
@@ -71,6 +72,7 @@ target_sources(
             memory.h
             profile.h
             raii.h
+            scratch_arena.h
             strings.h
             sys_stats.h
             task_pool.h
