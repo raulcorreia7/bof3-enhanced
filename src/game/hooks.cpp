@@ -1,19 +1,15 @@
 #include "game/hooks.h"
 
+#include "console/gpu/video.h"
+#include "console/kernel/kernel.h"
+#include "console/kernel/vsync.h"
+#include "console/psyq/libgte.h"
 #include "game/camera_history.h"
 #include "game/emi.h"
 #include "game/field_camera.h"
 #include "game/listener.h"
 #include "game/mod_dispatch.h"
-#include "game/text/text_provider.h"
-
-#ifdef PORT_TEXT_HOOKS
-  #include <hooks/mods.h>
-#endif
-#include "console/gpu/video.h"
-#include "console/kernel/kernel.h"
-#include "console/kernel/vsync.h"
-#include "console/psyq/libgte.h"
+#include "game/text/text_service.h"
 
 #include "api/hooks/bof3_hook_abi.h"
 #include "base/log.h"
@@ -28,9 +24,12 @@
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -57,31 +56,41 @@ struct FuncSlot
     game::HookFuncFn fn = nullptr;
 };
 
+constexpr int kToggleBitMaskBits = 64;
+static_assert(game::kMaxHookFixId <= kToggleBitMaskBits &&
+                  game::kMaxHookFeatureId <= kToggleBitMaskBits,
+              "ToggleMaskState stores fix and feature flags in uint64_t bitmasks");
+
 struct ToggleMaskState
 {
     std::uint64_t user_mask = 0U;
     std::uint64_t mod_set_mask = 0U;
     std::uint64_t mod_val_mask = 0U;
 
+    [[nodiscard]] static constexpr std::uint64_t TryBit(int id, int max_id) noexcept
+    {
+        return (id >= 0 && id < max_id) ? (std::uint64_t{1U} << static_cast<unsigned>(id)) : 0U;
+    }
+
     void SetUser(int id, int max_id, bool enabled) noexcept
     {
-        if (id < 0 || id >= max_id)
+        const std::uint64_t bit = TryBit(id, max_id);
+        if (bit == 0U)
         {
             core::Log::Warn("hooks", "ignoring out-of-range user toggle id={}", id);
             return;
         }
-        const std::uint64_t bit = std::uint64_t{1U} << static_cast<unsigned>(id);
         user_mask = enabled ? (user_mask | bit) : (user_mask & ~bit);
     }
 
     void SetMod(int id, int max_id, bool enabled) noexcept
     {
-        if (id < 0 || id >= max_id)
+        const std::uint64_t bit = TryBit(id, max_id);
+        if (bit == 0U)
         {
             core::Log::Warn("hooks", "ignoring out-of-range mod toggle id={}", id);
             return;
         }
-        const std::uint64_t bit = std::uint64_t{1U} << static_cast<unsigned>(id);
         mod_set_mask |= bit;
         mod_val_mask = enabled ? (mod_val_mask | bit) : (mod_val_mask & ~bit);
     }
@@ -101,11 +110,11 @@ struct ToggleMaskState
 
     [[nodiscard]] bool Test(int id, int max_id) const noexcept
     {
-        if (id < 0 || id >= max_id)
+        const std::uint64_t bit = TryBit(id, max_id);
+        if (bit == 0U)
         {
             return false;
         }
-        const std::uint64_t bit = std::uint64_t{1U} << static_cast<unsigned>(id);
         const std::uint64_t effective = (user_mask & ~mod_set_mask) | (mod_val_mask & mod_set_mask);
         return (effective & bit) != 0U;
     }
@@ -255,7 +264,7 @@ struct HookRegistry
     NamedOverrideStore<std::uint32_t, kKnownTableNames.size()> table_counts{kKnownTableNames};
     NamedOverrideStore<std::int64_t, kKnownCapNames.size()> caps{kKnownCapNames};
     std::vector<OverlayReplacement> overlay_replacements;
-    std::vector<GenericHookEntry> generic_hooks;
+    std::shared_ptr<const std::vector<GenericHookEntry>> generic_hooks;
     std::uint64_t next_generic_handle = 1U;
     std::array<FuncSlot, static_cast<std::size_t>(game::kMaxHookFuncId)> funcs{};
     std::array<game::HookScriptOpcodeFn, static_cast<std::size_t>(game::kMaxScriptOpcode)>
@@ -347,94 +356,20 @@ template <game::HookSlot Slot> int ListenerEventThunk(int id, std::va_list conte
     return listener != nullptr ? listener->OnHookEvent(id, context) : 0;
 }
 
+constexpr std::array<std::pair<game::HookValueFn, game::HookEventFn>, kHookSlotCount>
+    kListenerThunks{{
+        {&ListenerValueThunk<game::HookSlot::Gameplay>,
+         &ListenerEventThunk<game::HookSlot::Gameplay>},
+        {&ListenerValueThunk<game::HookSlot::Observer>,
+         &ListenerEventThunk<game::HookSlot::Observer>},
+        {&ListenerValueThunk<game::HookSlot::Mod>, &ListenerEventThunk<game::HookSlot::Mod>},
+    }};
+
 bool TraceCamera()
 {
     const char* value = core::GetEnv("ENHANCED_CAMERA_TRACE");
     return value != nullptr && std::string_view(value) == "1";
 }
-
-#ifdef PORT_TEXT_HOOKS
-std::int64_t TextValue(int id, std::int64_t fallback, std::va_list args)
-{
-    if (s_text == nullptr)
-    {
-        return fallback;
-    }
-    if (id == HOOK_TEXT_ADVANCE)
-    {
-        (void)va_arg(args, int);
-        const int style = va_arg(args, int);
-        const auto* cell = s_text->Find(va_arg(args, const std::uint8_t*), style);
-        return cell != nullptr ? cell->advance : fallback;
-    }
-    const int x = va_arg(args, int);
-    const int y = va_arg(args, int);
-    const int left = va_arg(args, int);
-    const int style = va_arg(args, int);
-    const auto* cell = s_text->Find(va_arg(args, const std::uint8_t*), style);
-    return cell != nullptr ? static_cast<int>(cell->Wrap(x, left, s_text->Right(y, style)))
-                           : fallback;
-}
-
-int TextEvent(int id, std::va_list args)
-{
-    if (s_text == nullptr)
-    {
-        return 0;
-    }
-    if (id == HOOK_TEXT_GET)
-    {
-        const auto* source = va_arg(args, const std::uint8_t*);
-        const game::TextRequest request{va_arg(args, int), va_arg(args, int), va_arg(args, int),
-                                        va_arg(args, int)};
-        s_text->Observe(source, request);
-        return 0;
-    }
-    const int x = va_arg(args, int);
-    const int y = va_arg(args, int);
-    const int glyph = va_arg(args, int);
-    const int style = va_arg(args, int);
-    const int palette = va_arg(args, int);
-    const auto* cell = s_text->Find(va_arg(args, const std::uint8_t*), style);
-    const int layer = va_arg(args, int);
-    if (cell == nullptr)
-    {
-        return 0;
-    }
-    return cell->text.empty() || s_text->Draw(*cell, {x, y, glyph, style, palette, layer});
-}
-
-bool TryDispatchTextValue(int id, std::int64_t fallback, std::va_list args, std::int64_t& out)
-{
-    if (id != HOOK_TEXT_ADVANCE && id != HOOK_TEXT_WRAP)
-    {
-        return false;
-    }
-    out = TextValue(id, fallback, args);
-    return true;
-}
-
-bool TryDispatchTextEvent(int id, std::va_list args, int& out)
-{
-    if (id != HOOK_TEXT_GET && id != HOOK_TEXT_DRAW)
-    {
-        return false;
-    }
-    out = TextEvent(id, args);
-    return true;
-}
-#else
-bool TryDispatchTextValue(int /*id*/, std::int64_t /*fallback*/, std::va_list /*args*/,
-                          std::int64_t& /*out*/) noexcept
-{
-    return false;
-}
-
-bool TryDispatchTextEvent(int /*id*/, std::va_list /*args*/, int& /*out*/) noexcept
-{
-    return false;
-}
-#endif
 
 [[nodiscard]] bool GenericEntryMatches(const GenericHookEntry& entry, const Bof3HookEvent& event,
                                        std::string_view canonical_name) noexcept
@@ -455,10 +390,18 @@ bool TryDispatchTextEvent(int /*id*/, std::va_list /*args*/, int& /*out*/) noexc
     return entry.runtime_name.empty() || entry.runtime_name == canonical_name;
 }
 
-[[nodiscard]] bool UnpackGenericArgs(const ModHook& hook, std::va_list args,
-                                     Bof3HookPayload& payload) noexcept
+[[nodiscard]] Bof3HookResult InvokeGenericEntry(const GenericHookEntry& entry,
+                                                const Bof3HookEvent& event,
+                                                Bof3HookPayload& payload,
+                                                bool event_read_only) noexcept
 {
-    return game::UnpackModHookArgs(hook, args, payload.args, &payload.argc);
+    if (event_read_only || Bof3HookIsObserver(entry.priority) != 0)
+    {
+        Bof3HookPayload copy = payload;
+        (void)entry.callback(&event, &copy, entry.userdata);
+        return BOF3_HOOK_CONTINUE;
+    }
+    return entry.callback(&event, &payload, entry.userdata);
 }
 
 [[nodiscard]] std::int64_t DispatchGenericValue(int id, std::int64_t value,
@@ -470,18 +413,17 @@ bool TryDispatchTextEvent(int /*id*/, std::va_list /*args*/, int& /*out*/) noexc
         return value;
     }
     Bof3HookPayload payload = Bof3HookMakePayload(value, hook->argc);
-    if (!UnpackGenericArgs(*hook, args, payload))
+    if (!game::UnpackModHookArgs(*hook, args, payload.args, &payload.argc))
     {
         return value;
     }
     if (hook->has_range != 0U)
     {
+        const game::ModHookRange range =
+            game::ResolveModHookRange(*hook, std::span(payload.args).first(payload.argc));
         payload.has_range = 1U;
-        payload.min_value = hook->range_min;
-        payload.max_value = (hook->range_max_arg != MOD_HOOK_NO_ARG &&
-                             static_cast<std::size_t>(hook->range_max_arg) < payload.argc)
-                                ? std::min(hook->range_max, payload.args[hook->range_max_arg])
-                                : hook->range_max;
+        payload.min_value = range.low;
+        payload.max_value = range.high;
     }
     const Bof3HookEvent event =
         Bof3HookMakeEvent(hook->api, static_cast<std::uint32_t>(id), BOF3_HOOK_FLAG_INTERCEPTOR);
@@ -506,7 +448,7 @@ bool TryDispatchTextEvent(int /*id*/, std::va_list /*args*/, int& /*out*/) noexc
         return 0;
     }
     Bof3HookPayload payload = Bof3HookMakePayload(0, hook->argc);
-    if (!UnpackGenericArgs(*hook, args, payload))
+    if (!game::UnpackModHookArgs(*hook, args, payload.args, &payload.argc))
     {
         return 0;
     }
@@ -603,7 +545,7 @@ void ClearModHookOverrides() noexcept
 
 void SetItemRollbackFix(bool enabled) noexcept
 {
-    SetHookFix(HOOK_FIX_ITEM_ROLLBACK, enabled);
+    SetHookFix(kHookFixItemRollback, enabled);
 }
 
 void SetHookSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept
@@ -625,27 +567,9 @@ void SetHookListener(HookSlot slot, IListener* listener) noexcept
         return;
     }
     s_hooks.listeners[index] = nullptr;
-    HookValueFn value = nullptr;
-    HookEventFn event = nullptr;
-    switch (slot)
-    {
-    case HookSlot::Gameplay:
-        value = &ListenerValueThunk<HookSlot::Gameplay>;
-        event = &ListenerEventThunk<HookSlot::Gameplay>;
-        break;
-    case HookSlot::Observer:
-        value = &ListenerValueThunk<HookSlot::Observer>;
-        event = &ListenerEventThunk<HookSlot::Observer>;
-        break;
-    case HookSlot::Mod:
-        value = &ListenerValueThunk<HookSlot::Mod>;
-        event = &ListenerEventThunk<HookSlot::Mod>;
-        break;
-    case HookSlot::Count:
-        break;
-    }
-    s_hooks.SetSlot(slot, listener != nullptr ? value : nullptr,
-                    listener != nullptr ? event : nullptr);
+    const auto [value_thunk, event_thunk] = kListenerThunks[index];
+    s_hooks.SetSlot(slot, listener != nullptr ? value_thunk : nullptr,
+                    listener != nullptr ? event_thunk : nullptr);
     s_hooks.listeners[index] = listener;
 }
 
@@ -842,7 +766,10 @@ std::uint64_t RegisterGenericHook(const Bof3HookRegistration& registration) noex
     const std::uint32_t domain = registration.domain != BOF3_HOOK_DOMAIN_GENERIC
                                      ? registration.domain
                                      : Bof3HookDomainFromName(raw_name);
-    s_hooks.generic_hooks.push_back(GenericHookEntry{
+    auto next = s_hooks.generic_hooks
+                    ? std::make_shared<std::vector<GenericHookEntry>>(*s_hooks.generic_hooks)
+                    : std::make_shared<std::vector<GenericHookEntry>>();
+    next->push_back(GenericHookEntry{
         .handle = handle,
         .runtime_name = canonical != nullptr ? std::string(canonical) : std::string{},
         .primitive = registration.primitive,
@@ -851,32 +778,38 @@ std::uint64_t RegisterGenericHook(const Bof3HookRegistration& registration) noex
         .callback = registration.callback,
         .userdata = registration.userdata,
     });
-    std::ranges::stable_sort(s_hooks.generic_hooks,
+    std::ranges::stable_sort(*next,
                              [](const GenericHookEntry& lhs, const GenericHookEntry& rhs) noexcept
                              {
                                  return lhs.priority != rhs.priority ? lhs.priority < rhs.priority
                                                                      : lhs.handle < rhs.handle;
                              });
+    s_hooks.generic_hooks = std::move(next);
     s_hooks.has_generic_hooks = true;
     return handle;
 }
 
 bool UnregisterGenericHook(std::uint64_t handle) noexcept
 {
-    if (handle == BOF3_HOOK_INVALID_HANDLE)
+    if (handle == BOF3_HOOK_INVALID_HANDLE || !s_hooks.generic_hooks)
     {
         return false;
     }
-    const std::size_t removed =
-        std::erase_if(s_hooks.generic_hooks,
-                      [handle](const GenericHookEntry& entry) { return entry.handle == handle; });
-    s_hooks.has_generic_hooks = !s_hooks.generic_hooks.empty();
-    return removed > 0U;
+    auto next = std::make_shared<std::vector<GenericHookEntry>>(*s_hooks.generic_hooks);
+    const std::size_t removed = std::erase_if(*next, [handle](const GenericHookEntry& entry)
+                                              { return entry.handle == handle; });
+    if (removed == 0U)
+    {
+        return false;
+    }
+    s_hooks.has_generic_hooks = !next->empty();
+    s_hooks.generic_hooks = next->empty() ? nullptr : std::move(next);
+    return true;
 }
 
 void ClearAllGenericHooks() noexcept
 {
-    s_hooks.generic_hooks.clear();
+    s_hooks.generic_hooks.reset();
     s_hooks.has_generic_hooks = false;
 }
 
@@ -885,28 +818,11 @@ bool HasGenericHooks() noexcept
     return s_hooks.has_generic_hooks;
 }
 
-static Bof3HookResult InvokeGenericEntry(const GenericHookEntry& entry, const Bof3HookEvent& event,
-                                         Bof3HookPayload& payload, bool event_read_only) noexcept
+[[nodiscard]] Bof3HookResult DispatchGenericSnapshot(const std::vector<GenericHookEntry>& snapshot,
+                                                     const Bof3HookEvent& event,
+                                                     std::string_view canonical,
+                                                     Bof3HookPayload& payload) noexcept
 {
-    if (event_read_only || Bof3HookIsObserver(entry.priority) != 0)
-    {
-        Bof3HookPayload copy = payload;
-        (void)entry.callback(&event, &copy, entry.userdata);
-        return BOF3_HOOK_CONTINUE;
-    }
-    return entry.callback(&event, &payload, entry.userdata);
-}
-
-Bof3HookResult DispatchGenericHook(const Bof3HookEvent& event, Bof3HookPayload& payload) noexcept
-{
-    if (s_hooks.vanilla || !s_hooks.has_generic_hooks ||
-        event.abi_version != BOF3_HOOK_ABI_VERSION || event.name == nullptr)
-    {
-        return BOF3_HOOK_CONTINUE;
-    }
-    const char* canonical_ptr = Bof3HookToRuntimeName(event.name);
-    const std::string_view canonical = canonical_ptr != nullptr ? canonical_ptr : event.name;
-    const std::vector<GenericHookEntry> snapshot = s_hooks.generic_hooks;
     const bool event_read_only = event.primitive == BOF3_HOOK_PRIMITIVE_EVENT;
     const bool cancelable = (event.flags & BOF3_HOOK_FLAG_CANCELABLE) != 0U;
     Bof3HookResult outcome = BOF3_HOOK_CONTINUE;
@@ -927,6 +843,23 @@ Bof3HookResult DispatchGenericHook(const Bof3HookEvent& event, Bof3HookPayload& 
         }
     }
     return outcome;
+}
+
+Bof3HookResult DispatchGenericHook(const Bof3HookEvent& event, Bof3HookPayload& payload) noexcept
+{
+    if (s_hooks.vanilla || !s_hooks.has_generic_hooks ||
+        event.abi_version != BOF3_HOOK_ABI_VERSION || event.name == nullptr)
+    {
+        return BOF3_HOOK_CONTINUE;
+    }
+    const std::shared_ptr<const std::vector<GenericHookEntry>> snapshot = s_hooks.generic_hooks;
+    if (!snapshot || snapshot->empty())
+    {
+        return BOF3_HOOK_CONTINUE;
+    }
+    const char* canonical_ptr = Bof3HookToRuntimeName(event.name);
+    const std::string_view canonical = canonical_ptr != nullptr ? canonical_ptr : event.name;
+    return DispatchGenericSnapshot(*snapshot, event, canonical, payload);
 }
 
 Bof3HookRegistryApi GenericHookRegistryApi() noexcept
@@ -1010,7 +943,7 @@ extern "C"
         std::va_list context;
         va_start(context, value);
         std::int64_t text_result = value;
-        if (TryDispatchTextValue(id, value, context, text_result))
+        if (game::TryDispatchTextValue(s_text, id, value, context, text_result))
         {
             va_end(context);
             return text_result;
@@ -1051,7 +984,7 @@ extern "C"
         std::va_list context;
         va_start(context, id);
         int text_result = 0;
-        if (TryDispatchTextEvent(id, context, text_result))
+        if (game::TryDispatchTextEvent(s_text, id, context, text_result))
         {
             va_end(context);
             return text_result;

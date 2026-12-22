@@ -25,6 +25,7 @@ inline constexpr int kMaxHookFixId = 64;
 inline constexpr int kMaxHookFeatureId = 64;
 inline constexpr int kMaxHookFuncId = 32;
 inline constexpr int kMaxScriptOpcode = 256;
+inline constexpr int kHookFixItemRollback = 0;
 
 void SetVanillaMode(bool vanilla) noexcept;
 [[nodiscard]] bool IsVanillaMode() noexcept;

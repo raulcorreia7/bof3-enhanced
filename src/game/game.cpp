@@ -1,17 +1,5 @@
-#include "game/data_tables.h"
-#include "game/descriptor.h"
-#include "game/disc_catalog.h"
-#include "game/emi.h"
-#include "game/field_assets.h"
-#include "game/hooks.h"
-#include "game/mod_dispatch.h"
-#include "game/mod_hook_table.h"
-#include "game/native_runtime.h"
+#include "runtime/game.h"
 
-#include "mod/mod_api.h"
-#ifdef PORT_TEXT_HOOKS
-  #include "game/text/text_service.h"
-#endif
 #include "console/bus/address_space.h"
 #include "console/bus/arena.h"
 #include "console/cdrom/cd.h"
@@ -21,9 +9,19 @@
 #include "console/kernel/kernel.h"
 #include "console/kernel/vsync.h"
 #include "console/psyq/precision.h"
+#include "game/data_tables.h"
+#include "game/descriptor.h"
+#include "game/disc_catalog.h"
+#include "game/emi.h"
+#include "game/field_assets.h"
+#include "game/hooks.h"
+#include "game/mod_dispatch.h"
+#include "game/mod_hook_table.h"
+#include "game/native_runtime.h"
+#include "game/text/text_service.h"
 
 #include "base/log.h"
-#include "runtime/game.h"
+#include "mod/mod_api.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
 
@@ -58,9 +56,7 @@ extern "C"
     void SpriteSubpixelOffset(const void* packet, float* out_x, float* out_y);
     void SpriteWorldPosition(const void* packet, float* out_x, float* out_y, float* out_z,
                              bool* out_valid);
-#ifdef ENHANCED_RETROACHIEVEMENTS
     std::uint16_t ObservedArea(void);
-#endif
     int NativeHasResumeSites(void);
     std::int32_t ResumeGameLoop(void);
     int OpenCardSaveNative(void);
@@ -101,7 +97,6 @@ game::EmiLoaderBindings BuildEmiBindings() noexcept
         .slot_lbas = g_EmiSlotLbas,
         .slot_count = kDiscCatalog.size(),
         .step = NativeEmiStepPtr(),
-#ifdef PORT_TEXT_HOOKS
         .on_transfer =
             [](std::uint32_t base, std::uint32_t size)
         {
@@ -110,7 +105,6 @@ game::EmiLoaderBindings BuildEmiBindings() noexcept
             NativeTextSource(&file, &entry);
             TextTransfer(base, size, file, entry);
         },
-#endif
     };
 }
 
@@ -229,9 +223,7 @@ const machine::Game& GameDescriptor()
         .open_card_save = &OpenCardSave,
         .card_save_readiness = &ReadCardSaveReadiness,
 
-#ifdef ENHANCED_RETROACHIEVEMENTS
         .read_area = &ObservedArea,
-#endif
         .set_item_rollback_fix = &SetItemRollbackFix,
         .loading_title =
             []()

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <source_location>
 #include <span>
 
@@ -317,6 +318,25 @@ void TestUnpackHelperAndFinders()
     }
     Check(game::FindModFix(0) != nullptr && game::FindModFix(99) == nullptr);
     Check(game::FindModFeature(99) == nullptr);
+
+    ModHook synthetic{};
+    synthetic.has_range = 1U;
+    synthetic.range_min = 10;
+    synthetic.range_max = 500;
+    synthetic.range_max_arg = 2;
+    const std::array<std::int64_t, 2> short_args{99, 100};
+    const game::ModHookRange short_range = game::ResolveModHookRange(synthetic, short_args);
+    Check(short_range.low == 10 && short_range.high == 500);
+    synthetic.range_max_arg = MOD_HOOK_MAX_ARGS + 1;
+    const game::ModHookRange oob_range = game::ResolveModHookRange(synthetic, short_args);
+    Check(oob_range.low == 10 && oob_range.high == 500);
+    synthetic.range_max_arg = 1;
+    const game::ModHookRange capped_range = game::ResolveModHookRange(synthetic, short_args);
+    Check(capped_range.low == 10 && capped_range.high == 100);
+    synthetic.has_range = 0U;
+    const game::ModHookRange unbounded = game::ResolveModHookRange(synthetic, short_args);
+    Check(unbounded.low == std::numeric_limits<std::int64_t>::min() &&
+          unbounded.high == std::numeric_limits<std::int64_t>::max());
 }
 
 void TestHostVersionAndAbsence(Recorder& r, const ModHost& host)

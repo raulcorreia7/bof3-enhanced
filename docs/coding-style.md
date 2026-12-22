@@ -33,12 +33,12 @@ Keep dependencies strictly downward along the layer DAG defined in `arch_rules.t
 
 ### Language and ABI boundary
 
-All engine, runtime, renderer, audio/SPU, format, and game backends must be implemented in C++ under
-`src/`. Where external tools or runtimes consume those capabilities, expose narrow, stable C ABI
-headers (for example `src/api/hooks/bof3_hook_abi.h`, `src/api/runtime/game_module.h`, and
-`src/api/mod/mod_api.h`).
+Everything below the application layer (engine, runtime, renderer, audio/SPU, format, and game
+backends) is implemented in C++ under `src/`, exposing narrow C ABI headers for cross-language, FFI,
+and plugin consumers (for example `src/api/hooks/bof3_hook_abi.h`, `src/api/runtime/game_module.h`,
+and `src/api/mod/mod_api.h`) or C++ ABI interfaces for native C++ consumers.
 
-Rust is strictly for application-level consumers: standalone CLIs, desktop GUI editors and
+Rust is allowed at the application and consumer layer only: standalone CLIs, desktop GUI editors and
 inspectors, packaging and inspection tools, and out-of-process reference harnesses such as
 `tools/reference/`. Do not implement engine, runtime, renderer, audio/SPU, format, or game backends
 in Rust, and do not duplicate C++ backend logic inside Rust consumers.
@@ -64,7 +64,20 @@ reusable. Keep internal `.cpp` helpers in an anonymous namespace, and place head
 Apply modern idTech (7/8) engineering practices where they fit: data-oriented flat arrays and
 handles, zero per-frame heap allocations on hot paths, explicit pass data boundaries, narrow
 swappable engine/game DLL interfaces, composition over inheritance, zero legacy `id*` prefixes, and
-`readability >= speed > sprawl`.
+`readability >= speed > sprawl`. Prefer explicit state (`enum class State` or `std::variant` with
+validated `TransitionTo`) over scattered booleans, flags, or stacked conditional branches. Enforce
+strict typed interfaces, ABIs, and arguments with clean prefix-free generic naming, prefer clear
+data structures over clever code unless there is a clear measurable gain, and solve foundational
+edge cases at the seam so edge cases become normal cases cleanly everywhere. Replace raw magic hex
+literals with named typed constants or `enum class` values, and prefer `std::move_only_function` or
+`std::function` over manual `void*` plus function-pointer callbacks outside strict `extern "C"` ABIs
+and zero-allocation hot paths. Always reuse libraries already in the repository before hand-rolling
+custom implementations or introducing a new dependency, and only add a new library when it is
+clearly better. Avoid artificial, synthetic, or fixed-width limitations across types and platforms
+by computing in modern floating-point, wide native types (`float`, `double`, `std::int64_t`), and
+dynamic containers unless bit-exact PS1 retail parity is specifically required (such as `--vanilla`
+or hardware SPU). Use `core::kEpsilon<T>`, `NearZero`, and `NearlyEqual` instead of ad-hoc magic
+float epsilon literals.
 
 ## Naming and prefix policy
 

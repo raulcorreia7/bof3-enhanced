@@ -200,6 +200,45 @@ Bof3HookResult GenericObsCb(const Bof3HookEvent* /*event*/, Bof3HookPayload* p, 
     return BOF3_HOOK_MODIFY;
 }
 
+void TestGenericHookReentrancy(const Bof3HookRegistryApi& api)
+{
+    struct ReentrancyState
+    {
+        const Bof3HookRegistryApi* api = nullptr;
+        std::uint64_t self_handle = BOF3_HOOK_INVALID_HANDLE;
+        std::uint64_t added_handle = BOF3_HOOK_INVALID_HANDLE;
+        int self_calls = 0;
+        int added_calls = 0;
+    } state{.api = &api};
+
+    const auto self_cb = +[](const Bof3HookEvent*, Bof3HookPayload*, void* u) -> Bof3HookResult
+    {
+        auto* s = static_cast<ReentrancyState*>(u);
+        ++s->self_calls;
+        (void)s->api->unregister_hook(s->api->registry, s->self_handle);
+        const auto next_reg = Bof3HookMakeRegistration(
+            BOF3_HOOK_DRAGON_FORM, BOF3_HOOK_PRIORITY_PLAYER_QOL,
+            +[](const Bof3HookEvent*, Bof3HookPayload*, void* inner) -> Bof3HookResult
+            {
+                ++static_cast<ReentrancyState*>(inner)->added_calls;
+                return BOF3_HOOK_CONTINUE;
+            },
+            s);
+        s->added_handle = s->api->register_hook(s->api->registry, &next_reg);
+        return BOF3_HOOK_MODIFY;
+    };
+    const auto r_self = Bof3HookMakeRegistration(BOF3_HOOK_DRAGON_FORM,
+                                                 BOF3_HOOK_PRIORITY_VANILLA_FIX, self_cb, &state);
+    state.self_handle = api.register_hook(api.registry, &r_self);
+    Bof3HookEvent ev = Bof3HookMakeEvent(BOF3_HOOK_DRAGON_FORM, 0U, BOF3_HOOK_FLAG_INTERCEPTOR);
+    Bof3HookPayload re_payload = Bof3HookMakePayload(1, 0U);
+    Check(api.dispatch(api.registry, &ev, &re_payload) == BOF3_HOOK_MODIFY);
+    Check(state.self_calls == 1 && state.added_calls == 0);
+    Check(api.dispatch(api.registry, &ev, &re_payload) == BOF3_HOOK_CONTINUE);
+    Check(state.self_calls == 1 && state.added_calls == 1);
+    Check(api.unregister_hook(api.registry, state.added_handle) == 1 && !game::HasGenericHooks());
+}
+
 void TestGenericHookAbiAndDomains()
 {
     TestGenericHookDomains();
@@ -231,6 +270,7 @@ void TestGenericHookAbiAndDomains()
     Check(api.unregister_hook(api.registry, h_obs) == 1 &&
           api.unregister_hook(api.registry, h_qol) == 1 &&
           api.unregister_hook(api.registry, h_fix) == 1 && !game::HasGenericHooks());
+    TestGenericHookReentrancy(api);
 }
 }
 

@@ -13,10 +13,8 @@
 #ifdef ENHANCED_WITH_SIM
   #include "game/sim_setup.h"
 #endif
-#ifdef PORT_TEXT_HOOKS
-  #include "game/text/text_service.h"
-#endif
 #include "console/pad_bits.h"
+#include "game/text/text_service.h"
 #include "game/title/title_menu.h"
 #include "game/ui_skin.h"
 
@@ -120,10 +118,8 @@ machine::Game EnhancedGame()
     game.validate_asset = &ValidateEmiAsset;
     game.resolve_checked_asset = &ResolveFieldAsset;
     game.save_codec = &SaveSlotCodec();
-#ifdef PORT_TEXT_HOOKS
     game.has_text = &HasText;
     game.connect_text = &ConnectText;
-#endif
     game.apply_text_fixes = &ApplyDesertDirections;
     game.ui_skin = &UISkinProvider();
     ConnectTitleMenu(game);
