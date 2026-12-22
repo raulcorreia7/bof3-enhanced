@@ -259,7 +259,7 @@ TEST_CASE("mod_manifest: save envelope")
 }
 
 #ifdef ENGINE_MOD_MANAGER
-TEST_CASE("mod_manifest: api v2 capabilities and hybrid packs")
+TEST_CASE("mod_manifest: capabilities and hybrid packs")
 {
     constexpr std::string_view kHybridManifest = R"(
 schema = 1

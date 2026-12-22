@@ -40,8 +40,8 @@ All nine halls connect around both an inner cross and an outer perimeter ring wi
 
 The canonical layout geometry and explicit `DevRoomPhase` state machine live in
 `src/game/dev_room_layout.h` and are verified by `tests/game/dev_room_layout_test.cpp` (full 5x5 FSM
-transition matrix, BFS reachability from the hub, disjoint 3x3 station pads, symmetric wing doorways,
-SubRoom bounds, and no overlap with the return pad).
+transition matrix, BFS reachability from the hub, disjoint 3x3 station pads, symmetric wing
+doorways, SubRoom bounds, and no overlap with the return pad).
 
 ### Explicit state machine
 
@@ -61,17 +61,17 @@ Each Grand Hall wing provides a distinct walk-in **Doorway** (clear of the wing'
 return pad, and modder pedestals) into a self-contained 40x32 content room with interactive stations
 and a guaranteed **Return Doorway** at `(50, 53)` back to the exact wing entrance:
 
-| ID | Wing            | Content Room                 | Focus                                            |
-| -- | --------------- | ---------------------------- | ------------------------------------------------ |
-| 1  | Bestiary Hall   | **Combat & Enemy Lab**       | Bosses, enemies, battle reveal toggle & return   |
-| 2  | Training Hall   | **Spell & VFX Showcase**     | Abilities, masters, lighting & camera shake      |
-| 3  | Inventory Hall  | **Party & Armory Lab**       | Party swap, dragon genes, stats, gear & shops    |
-| 4  | Control Room    | **Sprite & Animation Lab**   | Sprite sheets, actors, HFR & PBR diagnostics     |
-| 5  | Visual Lab      | **Render & Camera Lab**      | HD-2D, bloom, daylight, aspect ratios & PGXP     |
-| 6  | Audio Lab       | **Audio & Reverb Studio**    | BGM/SFX audition, SPU reverb & StudioHd          |
-| 7  | Scenario Lab    | **Localization & UI Lab**    | Text flags, fonts, skins & locale reload         |
-| 8  | Modder Wing     | **Modder Sandbox**           | Custom room & station registry sandbox           |
-| 9  | World Hall      | **Retail Area Preview**      | Optional retail map warp with return bookmark    |
+| ID  | Wing           | Content Room               | Focus                                          |
+| --- | -------------- | -------------------------- | ---------------------------------------------- |
+| 1   | Bestiary Hall  | **Combat & Enemy Lab**     | Bosses, enemies, battle reveal toggle & return |
+| 2   | Training Hall  | **Spell & VFX Showcase**   | Abilities, masters, lighting & camera shake    |
+| 3   | Inventory Hall | **Party & Armory Lab**     | Party swap, dragon genes, stats, gear & shops  |
+| 4   | Control Room   | **Sprite & Animation Lab** | Sprite sheets, actors, HFR & PBR diagnostics   |
+| 5   | Visual Lab     | **Render & Camera Lab**    | HD-2D, bloom, daylight, aspect ratios & PGXP   |
+| 6   | Audio Lab      | **Audio & Reverb Studio**  | BGM/SFX audition, SPU reverb & StudioHd        |
+| 7   | Scenario Lab   | **Localization & UI Lab**  | Text flags, fonts, skins & locale reload       |
+| 8   | Modder Wing    | **Modder Sandbox**         | Custom room & station registry sandbox         |
+| 9   | World Hall     | **Retail Area Preview**    | Optional retail map warp with return bookmark  |
 
 Custom rooms and stations can be registered through native C++ hooks:
 
