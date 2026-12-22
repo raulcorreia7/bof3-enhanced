@@ -161,6 +161,22 @@ def caps(rows: list[dict]) -> list[dict]:
     return sorted(found, key=lambda row: row["id"])
 
 
+def bases(rows: list[dict]) -> list[str]:
+    found = []
+    for row in rows:
+        if _validate_internal(row):
+            continue
+        if row.get("kind") != "base":
+            continue
+        key = row.get("key")
+        if not isinstance(key, str) or not key:
+            raise TableError(f"base {row.get('name')}: key is required")
+        found.append(key)
+    if len(found) != len(set(found)):
+        raise TableError("duplicate base key")
+    return sorted(found)
+
+
 def c_string(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -220,6 +236,7 @@ def render(
     fix_hooks: list[dict] = (),
     feature_hooks: list[dict] = (),
     cap_rows: list[dict] = (),
+    base_keys: list[str] = (),
 ) -> str:
     lines = [
         "#pragma once",
@@ -228,6 +245,7 @@ def render(
         "",
         "#include <array>",
         "#include <cstdint>",
+        "#include <string_view>",
         "",
         "namespace game",
         "{",
@@ -245,6 +263,9 @@ def render(
         *_array_lines("ModHook", "kModFixes", [entry(h) for h in fix_hooks]),
         *_array_lines("ModHook", "kModFeatures", [entry(h) for h in feature_hooks]),
         *_array_lines("ModCap", "kModCaps", [cap_entry(c) for c in cap_rows]),
+        *_array_lines(
+            "std::string_view", "kModBaseKeys", [f"    {c_string(k)}," for k in base_keys]
+        ),
         "}",
         "",
     ]
@@ -278,6 +299,7 @@ def main(argv: list[str] | None = None) -> int:
                 fixes(rows),
                 features(rows),
                 caps(rows),
+                bases(rows),
             )
         except (TableError, tomllib.TOMLDecodeError) as error:
             print(f"{options.hooks}: {error}", file=sys.stderr)
