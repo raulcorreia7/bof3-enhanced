@@ -26,8 +26,11 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
 #include "engine/worker.h"
+#include "features/achievements/client.h"
+#include "features/achievements/probe.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
+#include "platform/video/hdr_color.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
@@ -1172,6 +1175,31 @@ void ApplyVideoFilters(const VideoFilterState& state)
     platform::SetChromaSmoothing(state.chroma_smooth);
 }
 
+void BindAudioAndRebuildCallbacks(Session& app)
+{
+    app.audio_filters.BindApply(
+        +[](void* user, bool low_pass, int character, const std::string& device)
+        {
+            if (auto* audio = static_cast<AudioOut*>(user); audio != nullptr)
+            {
+                audio->SetLowPassEnabled(low_pass);
+                audio->SetCharacter(character);
+                psx::DrainSPUWorker();
+                audio->SetDeviceName(device);
+            }
+        },
+        &app.live_audio);
+    platform::SetGPURebuildCallback(
+        +[](void* user) noexcept
+        {
+            if (auto* audio = static_cast<AudioOut*>(user); audio != nullptr)
+            {
+                audio->RequestRefill();
+            }
+        },
+        &app.live_audio);
+}
+
 void BindVideoAudioFeatureCallbacks(Session& app)
 {
     // Keep the extra columns available before the overlay pauses native drawing.
@@ -1202,28 +1230,7 @@ void BindVideoAudioFeatureCallbacks(Session& app)
                                     platform::SetTextureScaleAlgo(algo);
                                     platform::SetTextureScale(scale);
                                 });
-    app.audio_filters.BindApply(
-        +[](void* user, bool low_pass, int character, const std::string& device)
-        {
-            if (auto* audio = static_cast<AudioOut*>(user); audio != nullptr)
-            {
-                audio->SetLowPassEnabled(low_pass);
-                audio->SetCharacter(character);
-                psx::DrainSPUWorker();
-                audio->SetDeviceName(device);
-            }
-        },
-        &app.live_audio);
-    platform::SetGPURebuildCallback(
-        +[](void* user) noexcept
-        {
-            if (auto* audio = static_cast<AudioOut*>(user); audio != nullptr)
-            {
-                audio->RequestRefill();
-            }
-        },
-        &app.live_audio);
-    (void)app;
+    BindAudioAndRebuildCallbacks(app);
 }
 
 void BindFeatureCallbacks(Session& app)

@@ -939,6 +939,28 @@ bool AssignChoiceValue(const SettingSpec& spec, std::string_view trimmed, Settin
                               std::format(R"(unknown choice "{}" for "{}")", trimmed, spec.id));
 }
 
+bool AssignFloatValue(const SettingSpec& spec, std::string_view trimmed, Settings& settings,
+                      std::string* error_out)
+{
+    if (trimmed.empty() || std::isspace(static_cast<unsigned char>(trimmed.front())) != 0 ||
+        spec.set_float == nullptr)
+    {
+        return SetAssignmentError(
+            error_out, std::format(R"(expected number for "{}" (got "{}"))", spec.id, trimmed));
+    }
+    const std::string buf(trimmed);
+    char* end = nullptr;
+    errno = 0;
+    const float val = std::strtof(buf.c_str(), &end);
+    if (errno == ERANGE || end != buf.c_str() + buf.size() || !std::isfinite(val))
+    {
+        return SetAssignmentError(
+            error_out, std::format(R"(expected number for "{}" (got "{}"))", spec.id, trimmed));
+    }
+    spec.set_float(settings, core::Clamp(val, spec.float_min, spec.float_max));
+    return true;
+}
+
 bool AssignScalarValue(const SettingSpec& spec, std::string_view trimmed, Settings& settings,
                        std::string* error_out)
 {
@@ -967,23 +989,7 @@ bool AssignScalarValue(const SettingSpec& spec, std::string_view trimmed, Settin
         spec.set_int(settings, NormalizedIntValue(num, spec));
         return true;
     }
-    if (trimmed.empty() || std::isspace(static_cast<unsigned char>(trimmed.front())) != 0 ||
-        spec.set_float == nullptr)
-    {
-        return SetAssignmentError(
-            error_out, std::format(R"(expected number for "{}" (got "{}"))", spec.id, trimmed));
-    }
-    const std::string buf(trimmed);
-    char* end = nullptr;
-    errno = 0;
-    const float val = std::strtof(buf.c_str(), &end);
-    if (errno == ERANGE || end != buf.c_str() + buf.size() || !std::isfinite(val))
-    {
-        return SetAssignmentError(
-            error_out, std::format(R"(expected number for "{}" (got "{}"))", spec.id, trimmed));
-    }
-    spec.set_float(settings, core::Clamp(val, spec.float_min, spec.float_max));
-    return true;
+    return AssignFloatValue(spec, trimmed, settings, error_out);
 }
 
 bool AssignStringListValue(const SettingSpec& spec, std::string_view raw_val, Settings& settings,

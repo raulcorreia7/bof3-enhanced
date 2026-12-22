@@ -6,6 +6,7 @@
 #include "console/kernel/vsync.h"
 #include "console/spu/audio.h"
 
+#include "api/runtime/dev_room.h"
 #include "base/geometry.h"
 #include "base/math.h"
 #include "base/sys_stats.h"
@@ -688,6 +689,32 @@ void DrawDevOverlays(OverlayState& ov, const ui::UIFrame& frame, const ui::UIThe
     ui::DrawDevInspectorPanel(dev_canvas, ov.dev_hud, snap, ui_theme);
 }
 
+HUDScene BuildHUDScene(OverlayState& ov, const Settings* st, const ui::UITheme& ui_theme,
+                       RewindBarViewData* rewind, const runtime::InfoPanel* panel,
+                       const runtime::DevRoomHUDSnapshot* dev_hud)
+{
+    return HUDScene{
+        .metrics = &ov.metrics,
+        .level = st != nullptr ? st->metrics_hud_mode : 0,
+        .opacity = st != nullptr ? st->hud_opacity : kDefaultHUDOpacity,
+        .corner = st != nullptr ? st->hud_corner : 0,
+        .fast_forward = ov.fast_forward_active,
+        .ff_speed = st != nullptr ? st->fast_forward_speed : 0U,
+        .banner = ov.mode == OverlayMode::QuickPause,
+        .input_display = st != nullptr && st->input_display,
+        .pad_mask = ov.last_game_pad,
+        .toasts = ov.toasts,
+        .rewind = rewind,
+        .device = ui::detail::ActiveDevice(ov),
+        .bindings = &ov.bindings,
+        .ui_theme = &ui_theme,
+        .info_panel = panel,
+        .card_save_status = ov.card_save.status_label,
+        .touch_pad = ActiveTouchPad(ov),
+        .dev_room_hud = dev_hud,
+    };
+}
+
 void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false,
                       bool suppress_title_input = false)
 {
@@ -708,37 +735,19 @@ void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false,
     ui::detail::EnsureSkinAtlasLoaded(ov);
     const ui::UITheme ui_theme = ui::detail::ActiveTheme(ov);
     RewindBarViewData rewind{};
-    if (ov.mode == OverlayMode::RewindBar)
+    const bool in_rewind = ov.mode == OverlayMode::RewindBar;
+    if (in_rewind)
     {
         rewind = ui::detail::RewindView(ov);
         rewind.accept_input = !suppress_rewind_input;
     }
-    const bool in_rewind = ov.mode == OverlayMode::RewindBar;
     runtime::InfoPanel panel;
     const bool has_panel = ReadInfoPanel(ov, st, panel);
     runtime::DevRoomHUDSnapshot dev_hud{};
     const bool has_dev_hud = ReadDevRoomHUD(ov, dev_hud);
-    const HUDScene scene{
-        .metrics = &ov.metrics,
-        .level = st != nullptr ? st->metrics_hud_mode : 0,
-        .opacity = st != nullptr ? st->hud_opacity : kDefaultHUDOpacity,
-        .corner = st != nullptr ? st->hud_corner : 0,
-        .fast_forward = ov.fast_forward_active,
-        .ff_speed = st != nullptr ? st->fast_forward_speed : 0U,
-        .banner = ov.mode == OverlayMode::QuickPause,
-        .input_display = st != nullptr && st->input_display,
-        .pad_mask = ov.last_game_pad,
-        .toasts = ov.toasts,
-        .rewind = in_rewind ? &rewind : nullptr,
-        .device = ui::detail::ActiveDevice(ov),
-        .bindings = &ov.bindings,
-        .ui_theme = &ui_theme,
-        .info_panel = has_panel ? &panel : nullptr,
-        .card_save_status = ov.card_save.status_label,
-        .touch_pad = ActiveTouchPad(ov),
-        .dev_room_hud = has_dev_hud ? &dev_hud : nullptr,
-    };
-    DrawHUDScene(ui::Canvas(ov.active_backend, frame), scene);
+    DrawHUDScene(ui::Canvas(ov.active_backend, frame),
+                 BuildHUDScene(ov, st, ui_theme, in_rewind ? &rewind : nullptr,
+                               has_panel ? &panel : nullptr, has_dev_hud ? &dev_hud : nullptr));
     DrawDevOverlays(ov, frame, ui_theme);
     if (in_rewind && !suppress_rewind_input)
     {

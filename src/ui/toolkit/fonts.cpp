@@ -5,11 +5,6 @@
 #include <string>
 #include <string_view>
 
-namespace runtime
-{
-[[nodiscard]] const char* FontInterRegularBase85();
-} // namespace runtime
-
 namespace ui::detail
 {
 [[nodiscard]] std::span<const std::string_view> InterRegularParts() noexcept;
