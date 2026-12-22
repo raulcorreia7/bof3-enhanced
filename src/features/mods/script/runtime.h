@@ -60,6 +60,7 @@ struct ScriptBridge
     bool (*bind)(IModRuntime*);
     ModRecords records;
     VictoryFacts (*victory)();
+    const ExtendedSdkOps* extended = nullptr;
 };
 
 class CModRuntime final : public IModRuntime

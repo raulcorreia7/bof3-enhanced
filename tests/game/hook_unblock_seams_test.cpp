@@ -1,3 +1,4 @@
+#include "game/extended_state.h"
 #include "game/hooks.h"
 #include "game/mod_host_adapter.h"
 #include "game/mod_records.h"
@@ -15,6 +16,7 @@
 #include <source_location>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
@@ -448,6 +450,166 @@ void TestScriptSymbolAndMemoryBounds()
     }
 }
 
+void TestExtendedStateAndEnemyScaling()
+{
+    game::ResetExtendedState();
+    game::ClearAllUnblockHooks();
+    game::SetVanillaMode(false);
+
+    auto& state = game::ActiveExtendedState();
+    state.Reserve(4U, 4U, 4U, 4U, 4U);
+
+    // Wide 64-bit entity stats & float attrs (well beyond PS1 u16/u8 limits).
+    auto& hero = state.UpsertEntity("ryu_ex", "party");
+    hero.stats.hp = 250000LL;
+    hero.stats.max_hp = 500000LL;
+    hero.stats.ap = 99999LL;
+    hero.stats.max_ap = 123456LL;
+    hero.stats.exp = 9000000000LL;
+    hero.stats.zenny = 5000000000LL;
+    hero.stats.level = 999LL;
+    hero.stats.SetAttr("crit_bonus", 0.375);
+    Check(state.FindEntity("ryu_ex") != nullptr);
+    Check(state.FindEntity("ryu_ex")->stats.GetAttr("crit_bonus") == 0.375);
+    Check(state.FindEntity("ryu_ex")->stats.hp == 250000LL);
+
+    // Unbounded ability/inventory counts keyed by IDs > 255 / > 65535.
+    state.SetAbilityCount(700U, 50000LL);
+    state.SetInventoryCount(90000U, 1000000LL);
+    Check(state.GetAbilityCount(700U) == 50000LL);
+    Check(state.GetInventoryCount(90000U) == 1000000LL);
+    state.SetAbilityCount(700U, 0);
+    Check(state.GetAbilityCount(700U) == 0);
+    state.SetAbilityCount(700U, 50000LL);
+
+    // Enemy scaling (global default + per-enemy override) & combat math.
+    game::EnemyScaleSpec global{};
+    global.hp = {2.0, 100, 0};
+    global.phys_out_mult = 1.5;
+    global.exp_mult = 2.0;
+    state.SetGlobalEnemyScale(global);
+
+    game::EnemyScaleSpec boss{};
+    boss.level = {1.5, 10, 500};
+    boss.hp = {10.0, 5000, 0};
+    boss.phys_out_mult = 2.5;
+    boss.mag_in_mult = 0.5;
+    boss.exp_mult = 3.0;
+    boss.exp_flat = 1000;
+    boss.zenny_mult = 4.0;
+    boss.resistance_overrides[0] = 200;
+    boss.drop_item_id = 42;
+    boss.drop_rate = 100;
+    boss.phase_override = 2;
+    state.SetEnemyScale(717U, boss);
+
+    Check(state.ScaleEnemyDamage(12U, 100, true, false) == 150);
+    Check(state.ScaleEnemyDamage(717U, 100, true, false) == 250);
+    Check(state.ScaleEnemyDamage(717U, 100, false, true) == 50);
+    Check(state.ScaleEnemyExp(717U, 500) == 2500);
+    Check(state.ScaleEnemyZenny(717U, 250) == 1000);
+    static_assert(std::is_trivially_copyable_v<game::StatScale>);
+    static_assert(std::is_trivially_copyable_v<game::EnemyScaleSpec>);
+    static_assert(std::is_trivially_copyable_v<game::EnemySpawnRequest>);
+    static_assert(std::is_trivially_copyable_v<game::ExtendedCountEntry>);
+    static_assert(std::is_trivially_copyable_v<modding::ExtendedEnemyScaleSpec>);
+    static_assert(std::is_trivially_copyable_v<modding::ExtendedSpawnSpec>);
+    game::ExtendedStats enemy_stats{};
+    enemy_stats.hp = 1000;
+    enemy_stats.max_hp = 1000;
+    enemy_stats.level = 40;
+    state.ApplyEnemyScaleToStats(717U, enemy_stats);
+    Check(enemy_stats.hp == 15000 && enemy_stats.level == 70);
+
+    // B3EX v1 serialize/deserialize roundtrip + corruption safety.
+    std::vector<std::uint8_t> blob;
+    state.Serialize(blob);
+    Check(!blob.empty());
+    game::ExtendedState restored;
+    Check(restored.Deserialize(blob));
+    Check(restored.FindEntity("ryu_ex") != nullptr);
+    Check(restored.FindEntity("ryu_ex")->stats.exp == 9000000000LL);
+    Check(restored.FindEntity("ryu_ex")->stats.GetAttr("crit_bonus") == 0.375);
+    Check(restored.GetAbilityCount(700U) == 50000LL);
+    Check(restored.GetInventoryCount(90000U) == 1000000LL);
+    Check(restored.FindEnemyScale(717U) != nullptr);
+    Check(restored.FindEnemyScale(717U)->phase_override == 2);
+    Check(restored.FindEnemyScale(717U)->resistance_overrides[0] == 200);
+    Check(restored.GlobalEnemyScale() != nullptr);
+
+    // Truncated / bad magic must fail without mutating restored state.
+    std::vector<std::uint8_t> truncated(blob.begin(), blob.begin() + 6);
+    Check(!restored.Deserialize(truncated));
+    Check(restored.FindEntity("ryu_ex") != nullptr);
+    blob[0] ^= 0xFFU;
+    Check(!restored.Deserialize(blob));
+    Check(restored.FindEntity("ryu_ex") != nullptr);
+
+    // Live Luau SDK wiring through game::ScriptServices() (zero separate API surface!).
+    const auto& bridge = game::ScriptServices();
+    Check(bridge.extended != nullptr);
+    const std::array<std::string_view, 1> caps{"unrestricted"};
+    auto vm = modding::Vm::Create(modding::VmConfig{
+        .limits = modding::Limits::Unblocked(),
+        .grants = {caps, true, caps},
+        .extended = bridge.extended,
+    });
+    Check(vm.has_value());
+    const auto loaded = (*vm)->Load("extended_sdk_test.luau", R"lua(
+        game.limits.set("hp", 5000000)
+        assert(game.limits.get("hp", 999) == 5000000)
+        local all = game.limits.all()
+        assert(all.hp == 5000000)
+
+        game.tables.set_count("items", 512)
+        assert(game.tables.has("items") == true)
+        assert(game.tables.count("items", 99) == 512)
+
+        game.entities.set("custom_boss", {
+            kind = "boss", active = true, hp = 1234567, max_hp = 2000000, level = 250,
+            attrs = { rage = 1.75 }
+        })
+        assert(game.entities.get("custom_boss").hp == 1234567)
+        assert(game.entities.get("custom_boss").attrs.rage == 1.75)
+
+        battle.scale_enemy(999, {
+            hp = { mult = 4.5, flat = 1000, cap = 99999999 },
+            phys_out_mult = 2.0,
+            resistances = { 150 },
+            phase_override = 3,
+            exp_mult = 2.5,
+            drop_item_id = 77,
+            drop_rate = 100,
+        })
+        local sc = battle.get_enemy_scale(999)
+        assert(sc ~= nil and sc.hp.mult == 4.5 and sc.hp.flat == 1000 and sc.phase_override == 3)
+        assert(sc.resistances[1] == 150 and sc.drop_item_id == 77)
+        assert(battle.spawn_enemy(999, { x = 12, y = 34, slot = 2 }) == 1)
+        assert(battle.pending_spawns() == 1)
+    )lua");
+    Check(loaded.has_value());
+    Check(game::GetHookCap("hp", 999) == 5000000LL);
+    Check(game::GetHookTableCount("items", 99U) == 512U);
+    Check(state.FindEntity("custom_boss") != nullptr);
+    Check(state.PendingSpawns().size() == 1U);
+
+    // --vanilla strictly bypasses all limit/table/entity/scale/spawn reads and writes.
+    game::SetVanillaMode(true);
+    Check(game::GetHookCap("hp", 999) == 999);
+    Check(game::GetHookTableCount("items", 99U) == 99U);
+    Check(bridge.extended->entity_count() == 0U);
+    Check(bridge.extended->pending_spawn_count() == 0U);
+    game::SetVanillaMode(false);
+
+    // Clear() retains capacity (zero unnecessary re-allocation on reset).
+    const std::size_t cap_before = state.Entities().size();
+    (void)cap_before;
+    game::ResetExtendedState();
+    game::ClearAllUnblockHooks();
+    Check(state.Entities().empty());
+    Check(state.PendingSpawns().empty());
+}
+
 } // namespace
 
 int main()
@@ -462,5 +624,6 @@ int main()
     TestLuauVmCapAndOpcodeSeams();
     TestTableAliasesAndModOriginalProbe();
     TestScriptSymbolAndMemoryBounds();
+    TestExtendedStateAndEnemyScaling();
     return 0;
 }

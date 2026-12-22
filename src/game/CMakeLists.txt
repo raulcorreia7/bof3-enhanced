@@ -28,6 +28,7 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
         STATIC
         emi.cpp
         emi_archive.cpp
+        extended_state.cpp
         field_animation.cpp
         field_assets.cpp
         field_setup.cpp
@@ -46,6 +47,7 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
             FILES
                 descriptor.h
                 emi.h
+                extended_state.h
                 field_assets.h
                 text/text_aliases.h
                 text/text_codec.h
