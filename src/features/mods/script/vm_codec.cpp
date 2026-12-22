@@ -2,11 +2,10 @@
 
 #include <algorithm>
 #include <bit>
-#include <cerrno>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <format>
 #include <lua.h>
 #include <lualib.h>
@@ -14,6 +13,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -145,6 +145,22 @@ bool EncodeValueInner(lua_State* state, int index, std::string& out, std::size_t
     return false;
 }
 
+bool ParseFiniteDouble(std::string_view text, double& out) noexcept
+{
+    if (text.empty())
+    {
+        return false;
+    }
+    double val = 0.0;
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), val);
+    if (ec != std::errc{} || ptr != text.data() + text.size() || !std::isfinite(val))
+    {
+        return false;
+    }
+    out = val;
+    return true;
+}
+
 bool ParseLengthHeader(std::string_view& rest, std::size_t& out_len) noexcept
 {
     const std::size_t colon = rest.find(':');
@@ -212,16 +228,14 @@ bool DecodeValueInner(lua_State* state, std::string_view& rest, int depth)
     }
     if (tag == 'n')
     {
-        if (rest.size() < len || len == 0U)
+        if (rest.size() < len)
         {
             return false;
         }
-        const std::string buf(rest.substr(0, len));
+        const std::string_view num_text = rest.substr(0, len);
         rest.remove_prefix(len);
-        char* end = nullptr;
-        errno = 0;
-        const double val = std::strtod(buf.c_str(), &end);
-        if (errno != 0 || end != buf.c_str() + buf.size() || !std::isfinite(val))
+        double val = 0.0;
+        if (!ParseFiniteDouble(num_text, val))
         {
             return false;
         }
@@ -319,15 +333,12 @@ bool PushDecodedScalar(lua_State* state, std::string_view token)
         lua_pushlstring(state, text.data(), text.size());
         return true;
     }
-    if (!token.starts_with("n:") || token.size() <= 2U)
+    if (!token.starts_with("n:"))
     {
         return false;
     }
-    const std::string buf(token.substr(2));
-    char* end = nullptr;
-    errno = 0;
-    const double val = std::strtod(buf.c_str(), &end);
-    if (errno != 0 || end != buf.c_str() + buf.size() || !std::isfinite(val))
+    double val = 0.0;
+    if (!ParseFiniteDouble(token.substr(2), val))
     {
         return false;
     }
@@ -455,17 +466,13 @@ bool ParseStorageLine(std::string_view line, StorageLine& out)
     {
         return false;
     }
-    const auto number = typed.substr(2);
-    if (number.empty())
+    double value = 0.0;
+    if (!ParseFiniteDouble(typed.substr(2), value))
     {
         return false;
     }
-    const std::string buf(number);
-    char* end = nullptr;
-    errno = 0;
-    const double value = std::strtod(buf.c_str(), &end);
     out.value = value;
-    return errno == 0 && end == buf.c_str() + buf.size() && std::isfinite(value);
+    return true;
 }
 
 }

@@ -1,10 +1,10 @@
 #include "engine/settings/settings_meta.h"
 
+#include "base/strings.h"
 #include "engine/settings/settings_table.h"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstddef>
 #include <span>
 #include <string_view>
@@ -376,19 +376,6 @@ constexpr SettingMetadata kMeta[] = {
      false, false, false, false},
 };
 
-std::string_view Trim(std::string_view text) noexcept
-{
-    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())) != 0)
-    {
-        text.remove_prefix(1);
-    }
-    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0)
-    {
-        text.remove_suffix(1);
-    }
-    return text;
-}
-
 struct ConditionField
 {
     std::string_view name;
@@ -415,7 +402,7 @@ constexpr std::array<ConditionField, 2> kLanguageFields = {{
 
 bool EvaluateTerm(std::string_view term, const SettingConditionContext& context) noexcept
 {
-    term = Trim(term);
+    term = core::TrimAscii(term);
     if (term.empty())
     {
         return true;
@@ -423,7 +410,7 @@ bool EvaluateTerm(std::string_view term, const SettingConditionContext& context)
     const bool negate = term.front() == '!';
     if (negate)
     {
-        term = Trim(term.substr(1U));
+        term = core::TrimAscii(term.substr(1U));
     }
     bool value = false;
     if (term == "always")
@@ -475,7 +462,7 @@ constexpr SettingPreset kAccessibilityPresets[] = {
 bool EvaluateSettingCondition(std::string_view expression,
                               const SettingConditionContext& context) noexcept
 {
-    expression = Trim(expression);
+    expression = core::TrimAscii(expression);
     if (expression.empty())
     {
         return true;

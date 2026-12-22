@@ -97,28 +97,6 @@ struct ParsedVersion
     return out;
 }
 
-[[nodiscard]] bool IsHexChar(char c) noexcept
-{
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-}
-
-[[nodiscard]] bool IsLowerHex64(std::string_view text) noexcept
-{
-    return text.size() == kSha256HexLength && std::ranges::all_of(text, IsHexChar);
-}
-
-[[nodiscard]] char LowerChar(char c) noexcept
-{
-    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-}
-
-[[nodiscard]] std::string Lower(std::string_view text)
-{
-    std::string out(text);
-    std::ranges::transform(out, out.begin(), LowerChar);
-    return out;
-}
-
 [[nodiscard]] std::string Sha256Hex(std::span<const std::byte> data)
 {
     const auto* begin = reinterpret_cast<const unsigned char*>(data.data());
@@ -404,11 +382,6 @@ void ParseReleaseMetadata(std::string_view json, UpdateCheck& out)
     ParseAssetMetadata(json, out);
 }
 
-[[nodiscard]] std::string TrimSourceText(std::string_view text)
-{
-    return std::string(core::TrimAscii(text));
-}
-
 [[nodiscard]] bool SafeRepositoryComponent(std::string_view part) noexcept
 {
     if (part.empty() || part == "." || part == ".." || part.front() == '-' || part.back() == '-')
@@ -461,11 +434,11 @@ void ParseReleaseMetadata(std::string_view json, UpdateCheck& out)
 
 bool VerifySha256(std::span<const std::byte> data, std::string_view expected_hex) noexcept
 {
-    if (!IsLowerHex64(expected_hex))
+    if (!core::IsHexDigest(expected_hex, kSha256HexLength, true))
     {
         return false;
     }
-    return Sha256Hex(data) == Lower(expected_hex);
+    return Sha256Hex(data) == core::LowerAscii(expected_hex);
 }
 
 int CompareVersions(std::string_view lhs, std::string_view rhs) noexcept
@@ -530,11 +503,11 @@ bool ParseChecksumLine(std::string_view line, std::string_view asset, std::strin
     {
         ++name_start;
     }
-    if (line.substr(name_start) != asset || !IsLowerHex64(hash))
+    if (line.substr(name_start) != asset || !core::IsHexDigest(hash, kSha256HexLength, true))
     {
         return false;
     }
-    hash_out = Lower(hash);
+    hash_out = core::LowerAscii(hash);
     return true;
 }
 } // namespace
@@ -640,7 +613,7 @@ namespace
                                            std::string& repository, std::string& error)
 {
     repository = config.repository.empty() ? std::string(kDefaultUpdateRepository)
-                                           : TrimSourceText(config.repository);
+                                           : std::string(core::TrimAscii(config.repository));
     if (!ValidRepository(repository))
     {
         error =
@@ -654,7 +627,7 @@ namespace
                                         std::string& error)
 {
     channel = config.channel.empty() ? std::string(kDefaultUpdateChannel)
-                                     : TrimSourceText(config.channel);
+                                     : std::string(core::TrimAscii(config.channel));
     channel = core::LowerAscii(channel);
     if (channel != "stable" && channel != "prerelease")
     {
@@ -667,8 +640,9 @@ namespace
 [[nodiscard]] bool ResolveUpdateTarget(const UpdateSourceConfig& config, std::string& target,
                                        std::string& error)
 {
-    const std::string configured_target =
-        config.target.empty() ? std::string(kDefaultUpdateTarget) : TrimSourceText(config.target);
+    const std::string configured_target = config.target.empty()
+                                              ? std::string(kDefaultUpdateTarget)
+                                              : std::string(core::TrimAscii(config.target));
     if (core::LowerAscii(configured_target) == "auto")
     {
         target = UpdateTargetTriple();
@@ -703,12 +677,12 @@ namespace
                                      const std::string& default_base, std::string& feed_url,
                                      std::string& download_base, std::string& error)
 {
-    feed_url = TrimSourceText(config.feed_url);
+    feed_url = core::TrimAscii(config.feed_url);
     if (feed_url.empty())
     {
         feed_url = default_feed;
     }
-    download_base = TrimSourceText(config.download_base);
+    download_base = core::TrimAscii(config.download_base);
     if (download_base.empty())
     {
         download_base = default_base;
@@ -994,7 +968,7 @@ std::optional<std::vector<std::byte>> FetchVerifiedArchive(const UpdateCheck& ch
     {
         progress(UpdatePhase::Verifying);
     }
-    if (Lower(Sha256Hex(archive->body)) != *expected_sha)
+    if (core::LowerAscii(Sha256Hex(archive->body)) != *expected_sha)
     {
         error = "downloaded archive failed SHA-256 verification";
         return std::nullopt;

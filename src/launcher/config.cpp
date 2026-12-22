@@ -2,6 +2,7 @@
 
 #include "base/os.h"
 #include "base/strings.h"
+#include "engine/settings/options.h"
 #include "updater/content.h"
 #include "updater/update.h"
 #include <SDL3/SDL_filesystem.h>
@@ -52,20 +53,6 @@ std::optional<bool> BoolValue(const toml::node* node)
     return value != nullptr ? std::optional<bool>(value->get()) : std::nullopt;
 }
 
-std::optional<bool> ParseBoolText(std::string_view raw)
-{
-    const std::string text = core::LowerAscii(core::TrimAscii(raw));
-    if (text == "true" || text == "1" || text == "on" || text == "yes")
-    {
-        return true;
-    }
-    if (text == "false" || text == "0" || text == "off" || text == "no")
-    {
-        return false;
-    }
-    return std::nullopt;
-}
-
 bool ParseIntText(std::string_view raw, int min_value, int max_value, int& out)
 {
     const std::string_view text = core::TrimAscii(raw);
@@ -96,7 +83,7 @@ bool ApplyBoolSettingText(Settings& settings, std::string_view key, const std::s
     {
         if (key == name)
         {
-            if (const auto parsed = ParseBoolText(value); parsed)
+            if (const auto parsed = engine::ParseBoolText(value); parsed)
             {
                 settings.*field = *parsed;
             }
@@ -169,21 +156,21 @@ void ApplyContentSettingText(Settings& settings, std::string_view key, std::stri
     const std::string value(core::TrimAscii(raw));
     if (key == "enabled")
     {
-        if (const auto parsed = ParseBoolText(value); parsed)
+        if (const auto parsed = engine::ParseBoolText(value); parsed)
         {
             settings.content.enabled = *parsed;
         }
     }
     else if (key == "auto_update")
     {
-        if (const auto parsed = ParseBoolText(value); parsed)
+        if (const auto parsed = engine::ParseBoolText(value); parsed)
         {
             settings.content.auto_update = *parsed;
         }
     }
     else if (key == "allow_custom_source")
     {
-        if (const auto parsed = ParseBoolText(value); parsed)
+        if (const auto parsed = engine::ParseBoolText(value); parsed)
         {
             settings.content.allow_custom_source = *parsed;
         }

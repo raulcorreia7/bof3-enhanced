@@ -1,5 +1,6 @@
 #include "engine/pack_archive.h"
 
+#include "base/fs.h"
 #include "base/strings.h"
 #include "engine/asset_source.h"
 
@@ -169,8 +170,7 @@ std::unique_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path
                                                      const PackLimits& limits)
 {
     // libzip's file source takes UTF-8 on Windows.
-    const auto utf8 = path.u8string();
-    const std::string name(utf8.begin(), utf8.end());
+    const std::string name = core::PathUtf8(path);
     zip_error_t error;
     zip_error_init(&error);
     zip_source_t* source = zip_source_file_create(name.c_str(), 0, -1, &error);

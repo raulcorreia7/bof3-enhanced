@@ -4,9 +4,9 @@
 
 #ifndef ENGINE_HAS_PHYSFS
   #include "base/endian.h"
-  #include "base/fs.h"
   #include "base/raii.h"
 #endif
+#include "base/fs.h"
 #include "base/hash.h"
 #include "base/os.h"
 #include "base/strings.h"
@@ -55,12 +55,6 @@ constexpr std::size_t kMaxComponentBytes = 255U;
 #if defined(ENGINE_HAS_PHYSFS) || defined(ENHANCED_PK4)
 constexpr std::size_t kReadChunkBytes = 16UZ * 1024UZ;
 #endif
-
-std::string PathUtf8(const std::filesystem::path& path)
-{
-    const std::u8string u8 = path.u8string();
-    return {reinterpret_cast<const char*>(u8.data()), u8.size()};
-}
 
 bool IsSeparator(char c) noexcept
 {
@@ -417,7 +411,7 @@ bool OpenFallbackZipMount(const std::filesystem::path& path, FallbackMount& out)
     out.root = path;
   #ifdef ENHANCED_PK4
     int zip_err = 0;
-    UniqueZipArchive archive(zip_open(PathUtf8(path).c_str(), ZIP_RDONLY, &zip_err));
+    UniqueZipArchive archive(zip_open(core::PathUtf8(path).c_str(), ZIP_RDONLY, &zip_err));
     if (!archive)
     {
         return false;
@@ -451,28 +445,6 @@ bool OpenFallbackZipMount(const std::filesystem::path& path, FallbackMount& out)
   #else
     return ParseStoredZipEntries(path, out.entries);
   #endif
-}
-
-std::optional<std::vector<std::uint8_t>>
-ReadFallbackFileBounded(const std::filesystem::path& file_path, std::uint64_t effective_limit)
-{
-    std::error_code ec;
-    const std::uint64_t sz = std::filesystem::file_size(file_path, ec);
-    if (ec || sz > effective_limit)
-    {
-        return std::nullopt;
-    }
-    const core::UniqueFile file = core::OpenFile(file_path, "rb");
-    if (!file)
-    {
-        return std::nullopt;
-    }
-    std::vector<std::uint8_t> out(static_cast<std::size_t>(sz));
-    if (sz > 0U && std::fread(out.data(), 1U, out.size(), file.get()) != out.size())
-    {
-        return std::nullopt;
-    }
-    return out;
 }
 
 std::optional<std::vector<std::uint8_t>> ReadFallbackZipEntry(const FallbackMount& mount,
@@ -939,16 +911,16 @@ std::optional<std::string> ResolveMountUtf8(const std::filesystem::path& path,
     {
         SetError(error_out,
                  std::format(R"(cannot mount "{}": missing, symlink, or unsupported type)",
-                             PathUtf8(path)));
+                             core::PathUtf8(path)));
         return std::nullopt;
     }
     const std::filesystem::path canonical = std::filesystem::canonical(path, ec);
     if (ec)
     {
-        SetError(error_out, std::format(R"(cannot resolve mount path "{}")", PathUtf8(path)));
+        SetError(error_out, std::format(R"(cannot resolve mount path "{}")", core::PathUtf8(path)));
         return std::nullopt;
     }
-    return PathUtf8(canonical);
+    return core::PathUtf8(canonical);
 }
 
 std::set<std::filesystem::path> CollectLocalePacks(const std::filesystem::path& dir)
@@ -1047,7 +1019,15 @@ std::optional<std::vector<std::uint8_t>> FallbackMountRead(const FallbackMount& 
         if (full && std::filesystem::is_regular_file(core::LinkStatus(*full, ec)) && !ec)
         {
             found = true;
-            return ReadFallbackFileBounded(*full, effective_limit);
+            const auto max_bytes = static_cast<std::size_t>(
+                std::min<std::uint64_t>(effective_limit, std::numeric_limits<std::size_t>::max()));
+            if (max_bytes == 0U)
+            {
+                return (!ec && std::filesystem::file_size(*full, ec) == 0U && !ec)
+                           ? std::optional<std::vector<std::uint8_t>>(std::in_place)
+                           : std::nullopt;
+            }
+            return core::ReadFileBytes(*full, nullptr, max_bytes);
         }
         return std::nullopt;
     }
@@ -1074,7 +1054,7 @@ void EnumerateFallbackDir(const std::filesystem::path& root, std::string_view pr
         const auto st = core::LinkStatus(it->path(), ec);
         if (!ec && !std::filesystem::is_symlink(st))
         {
-            names.insert(PathUtf8(it->path().filename()));
+            names.insert(core::PathUtf8(it->path().filename()));
         }
     }
 }

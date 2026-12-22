@@ -44,22 +44,6 @@ constexpr std::size_t kMaxStateFiles = 65536U;
 constexpr std::size_t kSha256HexChars = 64U;
 constexpr unsigned char kMinPrintableAscii = 0x20U;
 
-std::string TrimSource(std::string_view text)
-{
-    return std::string(core::TrimAscii(text));
-}
-
-bool IsHex64(std::string_view text) noexcept
-{
-    return text.size() == kSha256HexChars &&
-           std::ranges::all_of(text,
-                               [](char c) noexcept
-                               {
-                                   return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
-                                          (c >= 'A' && c <= 'F');
-                               });
-}
-
 std::string Sha256Text(std::string_view text)
 {
     const auto* begin = reinterpret_cast<const unsigned char*>(text.data());
@@ -222,7 +206,7 @@ std::string RootName(ContentRoot root)
 
 std::optional<ContentRoot> ParseRoot(std::string_view text)
 {
-    const std::string lower = core::LowerAscii(TrimSource(text));
+    const std::string lower = core::LowerAscii(core::TrimAscii(text));
     if (lower == "install")
     {
         return ContentRoot::Install;
@@ -236,7 +220,7 @@ std::optional<ContentRoot> ParseRoot(std::string_view text)
 
 std::optional<ContentType> ParseType(std::string_view text)
 {
-    const std::string lower = core::LowerAscii(TrimSource(text));
+    const std::string lower = core::LowerAscii(core::TrimAscii(text));
     if (lower == "archive")
     {
         return ContentType::Archive;
@@ -288,7 +272,7 @@ std::optional<std::uint64_t> TomlSize(const toml::table& table, std::string_view
 
 std::string NormalizeSha(std::string_view sha)
 {
-    return core::LowerAscii(TrimSource(sha));
+    return core::LowerAscii(core::TrimAscii(sha));
 }
 
 bool ParseFileSource(const toml::table& table, ContentFileSource& source, std::string& error)
@@ -312,7 +296,7 @@ bool ParseFileSource(const toml::table& table, ContentFileSource& source, std::s
         error = std::format("registered content file URL must be HTTPS: {}", *url);
         return false;
     }
-    if (!IsHex64(*sha))
+    if (!core::IsHexDigest(*sha, kSha256HexChars, true))
     {
         error = std::format("registered content file {} has an invalid sha256", *path);
         return false;
@@ -359,7 +343,7 @@ bool ParseEntryChannelRoot(const toml::table& table, ContentEntry& entry, std::s
 {
     if (const auto channel = TomlString(table, "channel"); channel)
     {
-        entry.channel = core::LowerAscii(TrimSource(*channel));
+        entry.channel = core::LowerAscii(core::TrimAscii(*channel));
         if (!ValidChannel(entry.channel))
         {
             error = std::format("content entry {} has invalid channel {}", entry.id, *channel);
@@ -445,7 +429,7 @@ bool ParseEntrySource(const toml::table& table, ContentEntry& entry, std::string
         error = std::format("content entry {} URL must be HTTPS", entry.id);
         return false;
     }
-    if (!IsHex64(*sha))
+    if (!core::IsHexDigest(*sha, kSha256HexChars, true))
     {
         error = std::format("content entry {} has an invalid sha256", entry.id);
         return false;
@@ -520,7 +504,7 @@ bool VerifyInstalledEntry(const ContentInstalledEntry& entry,
     for (const auto& file : entry.files)
     {
         if (!SafeRelativePath(file.path) || IsProtectedContentPath(file.path) ||
-            !IsHex64(file.sha256))
+            !core::IsHexDigest(file.sha256, kSha256HexChars, true))
         {
             return false;
         }
@@ -543,7 +527,7 @@ bool ParseStateFileRecord(const toml::table& file_table, const std::string& entr
     const auto size = TomlSize(file_table, "size");
     const auto sha = TomlString(file_table, "sha256");
     if (!path || !size || !sha || !SafeRelativePath(*path) || IsProtectedContentPath(*path) ||
-        !IsHex64(*sha) || !seen.insert(*path).second)
+        !core::IsHexDigest(*sha, kSha256HexChars, true) || !seen.insert(*path).second)
     {
         error = std::format("content state entry {} has invalid file record", entry_id);
         return false;
@@ -600,7 +584,8 @@ bool ParseStateEntry(const toml::table& table, ContentInstalledEntry& entry, std
     entry.revision = *revision;
     entry.root = *parsed_root;
     entry.source_digest = digest ? NormalizeSha(*digest) : std::string{};
-    if (!entry.source_digest.empty() && !IsHex64(entry.source_digest))
+    if (!entry.source_digest.empty() &&
+        !core::IsHexDigest(entry.source_digest, kSha256HexChars, true))
     {
         error = std::format("content state entry {} has invalid source digest", *id);
         return false;
@@ -619,7 +604,8 @@ bool SerializeState(const ContentState& state, std::string& output, std::string&
     for (const auto& entry : sorted)
     {
         if (!ValidId(entry.id) || !ValidRevision(entry.revision) ||
-            (!entry.source_digest.empty() && !IsHex64(entry.source_digest)))
+            (!entry.source_digest.empty() &&
+             !core::IsHexDigest(entry.source_digest, kSha256HexChars, true)))
         {
             error = "cannot write invalid content state entry";
             return false;
@@ -633,7 +619,7 @@ bool SerializeState(const ContentState& state, std::string& output, std::string&
         for (const auto& file : entry.files)
         {
             if (!SafeRelativePath(file.path) || IsProtectedContentPath(file.path) ||
-                !IsHex64(file.sha256))
+                !core::IsHexDigest(file.sha256, kSha256HexChars, true))
             {
                 error = "cannot write invalid content state file record";
                 return false;
@@ -806,7 +792,7 @@ bool ResolveLocalManifest(const ContentSourceConfig& config,
 bool ResolveManifestUrl(const ContentSourceConfig& config, ResolvedContentSource& out,
                         std::string& error)
 {
-    const std::string url = TrimSource(config.manifest_url);
+    const std::string url(core::TrimAscii(config.manifest_url));
     if (!ValidContentUrl(url, config.allow_custom))
     {
         error = config.allow_custom
@@ -1289,7 +1275,7 @@ ContentPlan PlanContentUpdates(const ContentRegistry& registry, const ContentSta
     ContentPlan plan;
     plan.custom = custom_source;
     plan.error.clear();
-    const std::string channel_text = core::LowerAscii(TrimSource(channel));
+    const std::string channel_text = core::LowerAscii(core::TrimAscii(channel));
     if (!ValidateRegistrySources(registry, custom_source, plan.error))
     {
         return plan;
@@ -1430,7 +1416,7 @@ bool AppendFileJobs(const ContentEntry& entry, bool custom_source,
     for (const auto& file : entry.files)
     {
         if (!ValidContentUrl(file.url, custom_source) || file.size > kMaxContentDownloadBytes ||
-            !IsHex64(file.sha256))
+            !core::IsHexDigest(file.sha256, kSha256HexChars, true))
         {
             error = std::format("content entry {} has an invalid source", entry.id);
             return false;
@@ -1450,7 +1436,7 @@ bool AppendSingleJob(const ContentEntry& entry, bool custom_source,
                      std::string& error)
 {
     if (!ValidContentUrl(entry.url, custom_source) || entry.size > kMaxContentDownloadBytes ||
-        !IsHex64(entry.sha256) || entry.size == 0U)
+        !core::IsHexDigest(entry.sha256, kSha256HexChars, true) || entry.size == 0U)
     {
         error = std::format("content entry {} has an invalid source", entry.id);
         return false;
