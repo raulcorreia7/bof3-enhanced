@@ -9,7 +9,7 @@ struct SDL_GPUDevice;
 struct SDL_GPURenderPass;
 struct SDL_GPUTexture;
 
-namespace frontend
+namespace platform
 {
 
 struct UI2dVertex

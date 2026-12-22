@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <span>
 
-namespace engine::settings_detail
+namespace runtime::detail
 {
 namespace
 {
@@ -21,9 +21,9 @@ int NormalizeInternalRes(std::int64_t raw)
         core::Clamp<std::int64_t>(raw, 0, static_cast<std::int64_t>(kMaxInternalResSetting)));
 }
 
-int NormalizeHudMode(std::int64_t raw)
+int NormalizeHUDMode(std::int64_t raw)
 {
-    return static_cast<int>(core::Clamp<std::int64_t>(raw, kMetricsHudOff, kMetricsHudDetailed));
+    return static_cast<int>(core::Clamp<std::int64_t>(raw, kMetricsHUDOff, kMetricsHUDDetailed));
 }
 
 constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
@@ -39,11 +39,11 @@ constexpr std::array<ChoiceOption, 9> kInternalResChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 5> kAspectChoices = {{
-    {"console", "Original", static_cast<int>(frontend::AspectMode::ConsolePar)},
-    {"display", "Native", static_cast<int>(frontend::AspectMode::FourThree)},
-    {"integer", "Integer", static_cast<int>(frontend::AspectMode::Integer)},
-    {"fill", "Stretch", static_cast<int>(frontend::AspectMode::Stretch)},
-    {"crop_16_9", "16:9 Crop", static_cast<int>(frontend::AspectMode::Crop16x9)},
+    {"console", "Original", static_cast<int>(platform::AspectMode::ConsolePar)},
+    {"display", "Native", static_cast<int>(platform::AspectMode::FourThree)},
+    {"integer", "Integer", static_cast<int>(platform::AspectMode::Integer)},
+    {"fill", "Stretch", static_cast<int>(platform::AspectMode::Stretch)},
+    {"crop_16_9", "16:9 Crop", static_cast<int>(platform::AspectMode::Crop16x9)},
 }};
 
 constexpr std::array<ChoiceOption, 8> kWidescreenChoices = {{
@@ -77,42 +77,42 @@ void SetLookPresetField(Settings& s, int v)
 }
 
 constexpr std::array<ChoiceOption, 8> kOutputFilterChoices = {{
-    {"sharp_bilinear", "Sharp Bilinear", static_cast<int>(frontend::OutputFilter::SharpBilinear)},
-    {"nearest", "Nearest", static_cast<int>(frontend::OutputFilter::Nearest)},
-    {"bilinear", "Bilinear", static_cast<int>(frontend::OutputFilter::Bilinear)},
-    {"bicubic", "Bicubic", static_cast<int>(frontend::OutputFilter::Bicubic)},
-    {"pixel_art_aa", "Pixel Art AA", static_cast<int>(frontend::OutputFilter::PixelArtAA)},
-    {"lanczos", "Lanczos", static_cast<int>(frontend::OutputFilter::Lanczos)},
-    {"cas", "Sharpen (CAS)", static_cast<int>(frontend::OutputFilter::Cas)},
-    {"fsr1", "AMD FSR 1", static_cast<int>(frontend::OutputFilter::Fsr1)},
+    {"sharp_bilinear", "Sharp Bilinear", static_cast<int>(platform::OutputFilter::SharpBilinear)},
+    {"nearest", "Nearest", static_cast<int>(platform::OutputFilter::Nearest)},
+    {"bilinear", "Bilinear", static_cast<int>(platform::OutputFilter::Bilinear)},
+    {"bicubic", "Bicubic", static_cast<int>(platform::OutputFilter::Bicubic)},
+    {"pixel_art_aa", "Pixel Art AA", static_cast<int>(platform::OutputFilter::PixelArtAA)},
+    {"lanczos", "Lanczos", static_cast<int>(platform::OutputFilter::Lanczos)},
+    {"cas", "Sharpen (CAS)", static_cast<int>(platform::OutputFilter::Cas)},
+    {"fsr1", "AMD FSR 1", static_cast<int>(platform::OutputFilter::Fsr1)},
 }};
 
 constexpr std::array<ChoiceOption, 4> kTexFilterChoices = {{
-    {"nearest", "Nearest", static_cast<int>(frontend::TextureFilter::Nearest)},
-    {"bilinear", "Bilinear", static_cast<int>(frontend::TextureFilter::Bilinear)},
-    {"sharp_bilinear", "Sharp Bilinear", static_cast<int>(frontend::TextureFilter::SharpBilinear)},
-    {"pixel_art_aa", "Pixel Art AA", static_cast<int>(frontend::TextureFilter::PixelArtAA)},
+    {"nearest", "Nearest", static_cast<int>(platform::TextureFilter::Nearest)},
+    {"bilinear", "Bilinear", static_cast<int>(platform::TextureFilter::Bilinear)},
+    {"sharp_bilinear", "Sharp Bilinear", static_cast<int>(platform::TextureFilter::SharpBilinear)},
+    {"pixel_art_aa", "Pixel Art AA", static_cast<int>(platform::TextureFilter::PixelArtAA)},
 }};
 
 constexpr std::array<ChoiceOption, 5> kTexScaleChoices = {{
-    {"off", "Off", static_cast<int>(frontend::TextureScale::Off)},
-    {"2x", "2x", static_cast<int>(frontend::TextureScale::Scale2x)},
-    {"4x", "4x", static_cast<int>(frontend::TextureScale::Scale4x)},
-    {"8x", "8x", static_cast<int>(frontend::TextureScale::Scale8x)},
-    {"16x", "16x", static_cast<int>(frontend::TextureScale::Scale16x)},
+    {"off", "Off", static_cast<int>(platform::TextureScale::Off)},
+    {"2x", "2x", static_cast<int>(platform::TextureScale::Scale2x)},
+    {"4x", "4x", static_cast<int>(platform::TextureScale::Scale4x)},
+    {"8x", "8x", static_cast<int>(platform::TextureScale::Scale8x)},
+    {"16x", "16x", static_cast<int>(platform::TextureScale::Scale16x)},
 }};
 
 constexpr std::array<ChoiceOption, 4> kAaModeChoices = {{
-    {"off", "Off", static_cast<int>(frontend::AntiAliasMode::Off)},
-    {"msaa_2x", "MSAA 2x", static_cast<int>(frontend::AntiAliasMode::Msaa2x)},
-    {"msaa_4x", "MSAA 4x", static_cast<int>(frontend::AntiAliasMode::Msaa4x)},
-    {"ssaa_2x", "SSAA 2x", static_cast<int>(frontend::AntiAliasMode::Ssaa2x)},
+    {"off", "Off", static_cast<int>(platform::AntiAliasMode::Off)},
+    {"msaa_2x", "MSAA 2x", static_cast<int>(platform::AntiAliasMode::Msaa2x)},
+    {"msaa_4x", "MSAA 4x", static_cast<int>(platform::AntiAliasMode::Msaa4x)},
+    {"ssaa_2x", "SSAA 2x", static_cast<int>(platform::AntiAliasMode::Ssaa2x)},
 }};
 
 constexpr std::array<ChoiceOption, 3> kVsyncChoices = {{
-    {"auto", "Auto", frontend::kVsyncAuto},
-    {"off", "Off", frontend::kVsyncOff},
-    {"on", "On", frontend::kVsyncOn},
+    {"auto", "Auto", platform::kVsyncAuto},
+    {"off", "Off", platform::kVsyncOff},
+    {"on", "On", platform::kVsyncOn},
 }};
 
 constexpr std::array<ChoiceOption, 9> kFrameLimitChoices = {{
@@ -128,21 +128,21 @@ constexpr std::array<ChoiceOption, 9> kFrameLimitChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 3> kPostAaChoices = {{
-    {"off", "Off", static_cast<int>(frontend::PostAaMode::None)},
-    {"fxaa", "FXAA", static_cast<int>(frontend::PostAaMode::Fxaa)},
-    {"smaa", "SMAA", static_cast<int>(frontend::PostAaMode::Smaa)},
+    {"off", "Off", static_cast<int>(platform::PostAaMode::None)},
+    {"fxaa", "FXAA", static_cast<int>(platform::PostAaMode::Fxaa)},
+    {"smaa", "SMAA", static_cast<int>(platform::PostAaMode::Smaa)},
 }};
 
-constexpr std::array<ChoiceOption, 3> kMetricsHudChoices = {{
-    {"off", "Off", kMetricsHudOff},
-    {"simple", "Simple", kMetricsHudSimple},
-    {"detailed", "Detailed", kMetricsHudDetailed},
+constexpr std::array<ChoiceOption, 3> kMetricsHUDChoices = {{
+    {"off", "Off", kMetricsHUDOff},
+    {"simple", "Simple", kMetricsHUDSimple},
+    {"detailed", "Detailed", kMetricsHUDDetailed},
 }};
 
 constexpr std::array<ChoiceOption, 3> kBattleOcclusionChoices = {{
-    {"off", "Off", static_cast<int>(frontend::BattleOcclusionMode::Off)},
-    {"silhouette", "Silhouette", static_cast<int>(frontend::BattleOcclusionMode::Silhouette)},
-    {"translucent", "Translucent", static_cast<int>(frontend::BattleOcclusionMode::Translucent)},
+    {"off", "Off", static_cast<int>(platform::BattleOcclusionMode::Off)},
+    {"silhouette", "Silhouette", static_cast<int>(platform::BattleOcclusionMode::Silhouette)},
+    {"translucent", "Translucent", static_cast<int>(platform::BattleOcclusionMode::Translucent)},
 }};
 
 constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
@@ -311,7 +311,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Vertical sync (auto, off, or on). Auto matches the display refresh; On forces "
                 "driver vsync.",
-        .default_int = frontend::kVsyncOff,
+        .default_int = platform::kVsyncOff,
         .choices = kVsyncChoices,
         .get_int = &GetIntField<&Settings::vsync_mode>,
         .set_int = &SetIntField<&Settings::vsync_mode>,
@@ -365,11 +365,11 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Performance HUD",
         .apply_mode = ApplyMode::Immediate,
         .help = "Performance HUD layout (off, simple, or detailed)",
-        .default_int = kMetricsHudOff,
-        .choices = kMetricsHudChoices,
+        .default_int = kMetricsHUDOff,
+        .choices = kMetricsHUDChoices,
         .get_int = &GetIntField<&Settings::metrics_hud_mode>,
         .set_int = &SetIntField<&Settings::metrics_hud_mode>,
-        .normalize_int = &NormalizeHudMode,
+        .normalize_int = &NormalizeHUDMode,
     },
     {
         .id = "video.present_shader",
@@ -384,7 +384,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .help = "Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, "
                 "lanczos, cas, or fsr1)",
         .menu_help = "Choose how smooth or sharp the scaled image looks.",
-        .default_int = static_cast<int>(frontend::OutputFilter::Nearest),
+        .default_int = static_cast<int>(platform::OutputFilter::Nearest),
         .choices = kOutputFilterChoices,
         .get_int = &GetIntField<&Settings::present_shader>,
         .set_int = &SetIntField<&Settings::present_shader>,
@@ -402,7 +402,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .help = "Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, "
                 "sharp_bilinear, or pixel_art_aa)",
         .menu_help = "Blend texture pixels for a smoother look or keep them sharp.",
-        .default_int = static_cast<int>(frontend::TextureFilter::Nearest),
+        .default_int = static_cast<int>(platform::TextureFilter::Nearest),
         .choices = kTexFilterChoices,
         .get_int = &GetIntField<&Settings::tex_3d_filter>,
         .set_int = &SetIntField<&Settings::tex_3d_filter>,
@@ -419,7 +419,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Upscale sprites and textures with MMPX (off, 2x, 4x, 8x, or 16x)",
         .menu_help = "Enlarge sprites and textures to smooth their edges.",
-        .default_int = static_cast<int>(frontend::TextureScale::Off),
+        .default_int = static_cast<int>(platform::TextureScale::Off),
         .choices = kTexScaleChoices,
         .get_int = &GetIntField<&Settings::texture_scale>,
         .set_int = &SetIntField<&Settings::texture_scale>,
@@ -436,7 +436,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)",
         .menu_help = "Smooth jagged edges in the game scene.",
-        .default_int = static_cast<int>(frontend::AntiAliasMode::Off),
+        .default_int = static_cast<int>(platform::AntiAliasMode::Off),
         .choices = kAaModeChoices,
         .get_int = &GetIntField<&Settings::aa_mode>,
         .set_int = &SetIntField<&Settings::aa_mode>,
@@ -454,7 +454,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .help = "Anti-aliasing pass before scaling (off, fxaa, or smaa); combines freely with the "
                 "display effect",
         .menu_help = "Smooth edges in the finished image. Text may look softer.",
-        .default_int = static_cast<int>(frontend::PostAaMode::None),
+        .default_int = static_cast<int>(platform::PostAaMode::None),
         .choices = kPostAaChoices,
         .get_int = &GetIntField<&Settings::post_aa_mode>,
         .set_int = &SetIntField<&Settings::post_aa_mode>,
@@ -472,7 +472,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .help = "Reveal battle combatants behind foreground pillars, trees, or walls "
                 "(off, silhouette, or translucent).",
         .menu_help = "Silhouette draws a tinted rimmed outline. Translucent blends the sprite.",
-        .default_int = static_cast<int>(frontend::BattleOcclusionMode::Silhouette),
+        .default_int = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
         .choices = kBattleOcclusionChoices,
         .get_int = &GetIntField<&Settings::battle_occlusion_reveal>,
         .set_int = &SetIntField<&Settings::battle_occlusion_reveal>,

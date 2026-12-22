@@ -247,7 +247,7 @@ def render(
         "#include <cstdint>",
         "#include <string_view>",
         "",
-        "namespace game",
+        "namespace bof3",
         "{",
         "struct ModCap",
         "{",

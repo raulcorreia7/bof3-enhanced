@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 
 enum class SettingType : std::uint8_t
@@ -205,6 +205,6 @@ private:
     std::vector<Slot> m_providers;
 };
 
-[[nodiscard]] std::string FormatSettingsTomlMarkdown();
+[[nodiscard]] std::string FormatSettingsTOMLMarkdown();
 
 }

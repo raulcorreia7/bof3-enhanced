@@ -18,9 +18,9 @@
 #include <cstdint>
 #include <cstdio>
 
-#define CHECK(expr) ::engine::test::Check((expr), #expr, __FILE__, __LINE__)
+#define CHECK(expr) ::runtime::test::Check((expr), #expr, __FILE__, __LINE__)
 
-namespace engine::test
+namespace runtime::test
 {
 namespace
 {
@@ -32,9 +32,9 @@ constexpr std::uint64_t kFrameBudgetNs = 8'000'000U;
 constexpr std::uint64_t kNsPerUs = 1'000U;
 int s_failures = 0;
 
-using frontend::TouchControl;
-using frontend::TouchLayoutInput;
-using frontend::TouchPadController;
+using platform::TouchControl;
+using platform::TouchLayoutInput;
+using platform::TouchPadController;
 
 void Check(bool ok, const char* what, const char* file, int line)
 {
@@ -109,7 +109,7 @@ void TestHotplugKeepsFramesWithinBudget()
             CHECK(SDL_DetachVirtualJoystick(id));
         }
         const std::uint64_t t0 = SDL_GetTicksNS();
-        frontend::PollHostEvents();
+        platform::PollHostEvents();
         (void)input.PollRouter();
         const std::uint64_t dt = SDL_GetTicksNS() - t0;
         if (dt > worst_ns)
@@ -145,7 +145,7 @@ void TestCoalescedAndPacedHotplug()
     const SDL_JoystickID transient = AttachVirtualPad();
     CHECK(transient != 0);
     CHECK(SDL_DetachVirtualJoystick(transient));
-    frontend::PollHostEvents();
+    platform::PollHostEvents();
     (void)input.PollRouter();
     CHECK(input.ConnectedGamepadCount() == base);
 
@@ -157,7 +157,7 @@ void TestCoalescedAndPacedHotplug()
             id = AttachVirtualPad();
             CHECK(id != 0);
         }
-        frontend::PollHostEvents();
+        platform::PollHostEvents();
         (void)input.PollRouter();
         CHECK(input.ConnectedGamepadCount() == base + 1);
         (void)input.PollRouter();
@@ -166,7 +166,7 @@ void TestCoalescedAndPacedHotplug()
         {
             CHECK(SDL_DetachVirtualJoystick(id));
         }
-        frontend::PollHostEvents();
+        platform::PollHostEvents();
         (void)input.PollRouter();
         CHECK(input.ConnectedGamepadCount() == base);
     }
@@ -176,7 +176,7 @@ void TestCoalescedAndPacedHotplug()
 void PollPads(CSDLInput& input)
 {
     SDL_UpdateJoysticks();
-    frontend::PollHostEvents();
+    platform::PollHostEvents();
     (void)input.PollRouter();
 }
 
@@ -354,38 +354,38 @@ void TestIdleCursorHides()
     SDL_Event motion{};
     motion.type = SDL_EVENT_MOUSE_MOTION;
     CHECK(SDL_PushEvent(&motion));
-    frontend::PollHostEvents();
+    platform::PollHostEvents();
     CHECK(SDL_CursorVisible());
-    frontend::HideIdleHostCursor(SDL_GetTicksNS() + kLongIdleNs);
+    platform::HideIdleHostCursor(SDL_GetTicksNS() + kLongIdleNs);
     CHECK(!SDL_CursorVisible());
     CHECK(SDL_PushEvent(&motion));
-    frontend::PollHostEvents();
+    platform::PollHostEvents();
     CHECK(SDL_CursorVisible());
 
     SDL_Event pad_btn{};
     pad_btn.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
     CHECK(SDL_PushEvent(&pad_btn));
-    frontend::PollHostEvents();
+    platform::PollHostEvents();
     CHECK(!SDL_CursorVisible());
 
     CHECK(SDL_PushEvent(&motion));
-    frontend::PollHostEvents();
+    platform::PollHostEvents();
     CHECK(SDL_CursorVisible());
 
     SDL_Event pad_axis{};
     pad_axis.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
     pad_axis.gaxis.value = 1000;
     CHECK(SDL_PushEvent(&pad_axis));
-    frontend::PollHostEvents();
+    platform::PollHostEvents();
     CHECK(SDL_CursorVisible());
 
     pad_axis.gaxis.value = 20000;
     CHECK(SDL_PushEvent(&pad_axis));
-    frontend::PollHostEvents();
+    platform::PollHostEvents();
     CHECK(!SDL_CursorVisible());
 
     CHECK(SDL_PushEvent(&motion));
-    frontend::PollHostEvents();
+    platform::PollHostEvents();
     CHECK(SDL_CursorVisible());
 }
 
@@ -421,10 +421,10 @@ TouchLayoutInput Input(const Surface& s, bool shortcuts)
 
 void CheckLayoutKeepsControlsApart(const Surface& s, bool shortcuts)
 {
-    const auto layout = frontend::TouchLayout::Place(Input(s, shortcuts));
+    const auto layout = platform::TouchLayout::Place(Input(s, shortcuts));
     CHECK(layout.size > 0.0F);
     const core::Rect safe = core::Rect{0.0F, 0.0F, s.size.x, s.size.y}.Deflate(s.safe);
-    for (std::size_t i = 0U; i < frontend::kTouchControlCount; ++i)
+    for (std::size_t i = 0U; i < platform::kTouchControlCount; ++i)
     {
         const auto& r = layout.rects[i];
         if (r.Empty())
@@ -432,7 +432,7 @@ void CheckLayoutKeepsControlsApart(const Surface& s, bool shortcuts)
             continue;
         }
         CHECK(r.Inside(safe));
-        for (std::size_t j = i + 1U; j < frontend::kTouchControlCount; ++j)
+        for (std::size_t j = i + 1U; j < platform::kTouchControlCount; ++j)
         {
             CHECK(layout.rects[j].Empty() || !r.Overlaps(layout.rects[j]));
         }
@@ -585,7 +585,7 @@ void TestEventDrivenGamepadCacheTracksButtonsAxesAndFocusLoss()
     input.Install({});
     const SDL_JoystickID id = AttachVirtualPad();
     CHECK(id != 0);
-    frontend::PollHostEvents();
+    platform::PollHostEvents();
     (void)input.PollRouter();
 
     SDL_Joystick* joy = SDL_OpenJoystick(id);
@@ -593,7 +593,7 @@ void TestEventDrivenGamepadCacheTracksButtonsAxesAndFocusLoss()
     constexpr auto kSouth = static_cast<std::size_t>(PadToken::South);
     CHECK(SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_SOUTH, true));
     CHECK(SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFTX, SDL_JOYSTICK_AXIS_MAX));
-    frontend::PollHostEvents();
+    platform::PollHostEvents();
     (void)input.PollRouter();
     CHECK(input.GamepadState().buttons[kSouth]);
     CHECK(input.GamepadState().left_x > kAxisPressedThreshold);
@@ -614,7 +614,7 @@ void TestEventDrivenGamepadCacheTracksButtonsAxesAndFocusLoss()
 
     CHECK(SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_SOUTH, false));
     CHECK(SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_LEFTX, 0));
-    frontend::PollHostEvents();
+    platform::PollHostEvents();
     (void)input.PollRouter();
     CHECK(!input.GamepadState().buttons[kSouth]);
     CHECK(input.GamepadState().left_x < kAxisCenterTolerance &&
@@ -622,7 +622,7 @@ void TestEventDrivenGamepadCacheTracksButtonsAxesAndFocusLoss()
 
     SDL_CloseJoystick(joy);
     CHECK(SDL_DetachVirtualJoystick(id));
-    frontend::PollHostEvents();
+    platform::PollHostEvents();
     (void)input.PollRouter();
     input.Close();
 }

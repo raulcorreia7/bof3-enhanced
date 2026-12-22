@@ -33,7 +33,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -250,7 +250,7 @@ private:
     bool m_companions = false;
 };
 
-class TexturePack final : public frontend::ITextureSource
+class TexturePack final : public platform::ITextureSource
 {
 public:
     TexturePack(const Options& options, bool use_decode_cache,
@@ -259,9 +259,9 @@ public:
     {
         if (use_decode_cache)
         {
-            const frontend::HostHardwareInfo hw = frontend::ProbeHostHardware();
-            m_decode_cache = std::make_shared<media::TextureDecodeCache>(
-                media::TextureDecodeCacheConfig::ForSystemRamMiB(hw.system_ram_mib));
+            const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
+            m_decode_cache = std::make_shared<platform::media::TextureDecodeCache>(
+                platform::media::TextureDecodeCacheConfig::ForSystemRamMiB(hw.system_ram_mib));
         }
         // Motion is an explicit --pack opt-in. Texture mods do not declare
         // motion in their manifest or include it in their texture digest.
@@ -288,15 +288,15 @@ public:
         }
     }
 
-    [[nodiscard]] std::optional<std::string> ReadRenderOverridesToml() const override
+    [[nodiscard]] std::optional<std::string> ReadRenderOverridesTOML() const override
     {
         const PackArchive* pack = m_mods.RenderOverridesPack(&m_base);
         if (!pack)
         {
             return std::nullopt;
         }
-        constexpr std::size_t kMaxRenderTomlBytes = 256UZ * 1024UZ;
-        const auto bytes = pack->ReadAll("media/materials/render.toml", kMaxRenderTomlBytes);
+        constexpr std::size_t kMaxRenderTOMLBytes = 256UZ * 1024UZ;
+        const auto bytes = pack->ReadAll("media/materials/render.toml", kMaxRenderTOMLBytes);
         if (!bytes || bytes->empty())
         {
             return std::nullopt;
@@ -359,7 +359,7 @@ public:
         return true;
     }
 
-    bool Resolve(int width, int height, const frontend::TextureSourceInfo& info,
+    bool Resolve(int width, int height, const platform::TextureSourceInfo& info,
                  std::span<const std::uint32_t> original, std::span<std::uint32_t> output) override
     {
         if (info.authored_brightmap)
@@ -416,14 +416,14 @@ public:
         const bool has_albedo = pack != nullptr;
         const bool raw = has_albedo && path.ends_with(".rgba");
         if (has_albedo && !(raw ? ResolveRawRgba(*pack, path, chosen_id, output)
-                                : ResolvePng(*pack, width, height, path, output)))
+                                : ResolvePNG(*pack, width, height, path, output)))
         {
             return false;
         }
         // Legacy brightmaps stay paired with the albedo archive so mixed packs keep
         // exact ownership and PackSet hiding. New companion maps (emissive/normals/orm)
         // layer across packs or standalone over vanilla VRAM.
-        media::TextureDecodeCache::ImagePtr mask;
+        platform::media::TextureDecodeCache::ImagePtr mask;
         if (has_albedo && info.authored_brightmap)
         {
             mask = ReadMask(*pack, "brightmaps", width, height, chosen_id);
@@ -485,7 +485,7 @@ public:
 
 private:
     static constexpr int kScale = 4;
-    static constexpr std::size_t kMaxEncodedPngBytes = 16UZ * 1024UZ * 1024UZ;
+    static constexpr std::size_t kMaxEncodedPNGBytes = 16UZ * 1024UZ * 1024UZ;
 
     [[nodiscard]] std::pair<const PackArchive*, std::string> RenderFile(std::string_view id) const
     {
@@ -523,9 +523,9 @@ private:
         return true;
     }
 
-    [[nodiscard]] media::TextureDecodeCache::ImagePtr
+    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
     ReadImage(const PackArchive& pack, std::string_view path,
-              const media::ImageDecodeLimits& limits = {}) const
+              const platform::media::ImageDecodeLimits& limits = {}) const
     {
         if (m_decode_cache)
         {
@@ -534,17 +534,17 @@ private:
                 return cached;
             }
         }
-        const auto encoded = pack.ReadAll(path, kMaxEncodedPngBytes);
+        const auto encoded = pack.ReadAll(path, kMaxEncodedPNGBytes);
         if (!encoded)
         {
             return {};
         }
         const std::span<const std::uint8_t> raw(
             reinterpret_cast<const std::uint8_t*>(encoded->data()), encoded->size());
-        constexpr std::string_view kPngSignature = "\x89PNG\r\n\x1a\n";
+        constexpr std::string_view kPNGSignature = "\x89PNG\r\n\x1a\n";
         if (!path.starts_with("media/render/") &&
-            (raw.size() < kPngSignature.size() ||
-             std::memcmp(raw.data(), kPngSignature.data(), kPngSignature.size()) != 0))
+            (raw.size() < kPNGSignature.size() ||
+             std::memcmp(raw.data(), kPNGSignature.data(), kPNGSignature.size()) != 0))
         {
             return {};
         }
@@ -552,8 +552,9 @@ private:
         {
             return m_decode_cache->DecodeOrGet(path, raw, limits);
         }
-        auto decoded = media::DecodeRgba(raw, limits);
-        return decoded ? std::make_shared<media::DecodedImage>(std::move(*decoded)) : nullptr;
+        auto decoded = platform::media::DecodeRgba(raw, limits);
+        return decoded ? std::make_shared<platform::media::DecodedImage>(std::move(*decoded))
+                       : nullptr;
     }
 
     [[nodiscard]] bool ResolveItem(std::uint16_t key, std::span<std::uint32_t> output)
@@ -590,12 +591,12 @@ private:
 
     void ApplyPackRenderOverrides() const
     {
-        if (const auto toml = ReadRenderOverridesToml())
+        if (const auto toml = ReadRenderOverridesTOML())
         {
-            frontend::RenderOverrides parsed;
-            if (frontend::ParseRenderOverridesToml(*toml, parsed))
+            platform::RenderOverrides parsed;
+            if (platform::ParseRenderOverridesTOML(*toml, parsed))
             {
-                frontend::SetPackRenderOverrides(parsed);
+                platform::SetPackRenderOverrides(parsed);
             }
             else
             {
@@ -604,11 +605,11 @@ private:
         }
         else
         {
-            frontend::SetPackRenderOverrides({});
+            platform::SetPackRenderOverrides({});
         }
     }
 
-    [[nodiscard]] media::TextureDecodeCache::ImagePtr
+    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
     ResolveCompanionMask(const PackArchive* preferred, std::string_view folder, int width,
                          int height, std::string_view id, std::string_view raw_id) const
     {
@@ -616,7 +617,8 @@ private:
         {
             return {};
         }
-        const auto try_id = [&](std::string_view key) -> media::TextureDecodeCache::ImagePtr
+        const auto try_id =
+            [&](std::string_view key) -> platform::media::TextureDecodeCache::ImagePtr
         {
             const auto path = std::format("media/{}/{}.png", folder, key);
             const PackArchive* pack = m_mods.Resolve(path, &m_base);
@@ -637,7 +639,7 @@ private:
         return raw_id.empty() ? nullptr : try_id(raw_id);
     }
 
-    [[nodiscard]] media::TextureDecodeCache::ImagePtr
+    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
     ResolveCompanionMap(const PackArchive* preferred, std::string_view folder, int width,
                         int height, std::string_view id, std::string_view raw_id) const
     {
@@ -645,7 +647,8 @@ private:
         {
             return {};
         }
-        const auto try_id = [&](std::string_view key) -> media::TextureDecodeCache::ImagePtr
+        const auto try_id =
+            [&](std::string_view key) -> platform::media::TextureDecodeCache::ImagePtr
         {
             const auto path = std::format("media/{}/{}.png", folder, key);
             const PackArchive* pack = m_mods.Resolve(path, &m_base);
@@ -701,7 +704,7 @@ private:
         }
     }
 
-    static void ExpandMapToScaled(const media::DecodedImage& img, int width, int height,
+    static void ExpandMapToScaled(const platform::media::DecodedImage& img, int width, int height,
                                   std::vector<std::uint32_t>& out)
     {
         const auto out_w = static_cast<std::size_t>(width) * kScale;
@@ -719,10 +722,10 @@ private:
                        out);
     }
 
-    [[nodiscard]] media::TextureDecodeCache::ImagePtr ReadMask(const PackArchive& pack,
-                                                               std::string_view folder, int width,
-                                                               int height,
-                                                               std::string_view id) const
+    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr ReadMask(const PackArchive& pack,
+                                                                         std::string_view folder,
+                                                                         int width, int height,
+                                                                         std::string_view id) const
     {
         const auto path = std::format("media/{}/{}.png", folder, id);
         if (!pack.FileSize(path))
@@ -739,7 +742,7 @@ private:
         return image;
     }
 
-    [[nodiscard]] bool ResolvePng(const PackArchive& pack, int width, int height,
+    [[nodiscard]] bool ResolvePNG(const PackArchive& pack, int width, int height,
                                   std::string_view path, std::span<std::uint32_t> output) const
     {
         const auto image = ReadImage(pack, path);
@@ -758,7 +761,7 @@ private:
         return true;
     }
 
-    static std::uint8_t CoverageAt(const media::DecodedImage* coverage, std::size_t i,
+    static std::uint8_t CoverageAt(const platform::media::DecodedImage* coverage, std::size_t i,
                                    std::uint32_t pixel) noexcept
     {
         constexpr std::size_t kRgbaChannels = 4;
@@ -770,8 +773,9 @@ private:
     }
 
     static void RestoreCoverage(std::size_t pitch, std::span<const std::uint32_t> original,
-                                std::span<std::uint32_t> output, const media::DecodedImage* mask,
-                                const media::DecodedImage* coverage)
+                                std::span<std::uint32_t> output,
+                                const platform::media::DecodedImage* mask,
+                                const platform::media::DecodedImage* coverage)
     {
         for (std::size_t i = 0; i < original.size(); ++i)
         {
@@ -794,7 +798,7 @@ private:
     }
 
     void Capture(std::string_view id, std::span<const std::uint8_t> data, int width, int height,
-                 const frontend::TextureSourceInfo& info)
+                 const platform::TextureSourceInfo& info)
     {
         if (m_dump.empty() || data.size() > m_remaining)
         {
@@ -820,7 +824,7 @@ private:
     TextureIndex m_base;
     TextureIndex m_mods;
     std::vector<std::filesystem::path> m_mod_paths;
-    std::shared_ptr<media::TextureDecodeCache> m_decode_cache;
+    std::shared_ptr<platform::media::TextureDecodeCache> m_decode_cache;
     std::filesystem::path m_dump;
     static constexpr std::size_t kCaptureBudget = 256UZ * 1024 * 1024;
     std::size_t m_remaining = kCaptureBudget;
@@ -830,7 +834,7 @@ private:
 };
 }
 
-std::unique_ptr<frontend::ITextureSource>
+std::unique_ptr<platform::ITextureSource>
 CreateTextureSource(const Options& options, bool use_decode_cache,
                     std::span<const std::filesystem::path> mod_packs)
 {
@@ -854,7 +858,7 @@ bool InstallTextures(const Options& options, const Settings* settings, DiskWorke
     (void)worker;
     const bool use_cache =
         settings != nullptr && PerfRuntimePolicy::Resolve(options, *settings).async_texture_decode;
-    frontend::SetTextureSource(CreateTextureSource(options, use_cache, mod_packs));
+    platform::SetTextureSource(CreateTextureSource(options, use_cache, mod_packs));
     return true;
 }
 }

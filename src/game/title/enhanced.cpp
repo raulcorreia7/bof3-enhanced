@@ -25,66 +25,66 @@
 #include <cstdint>
 #include <span>
 
-namespace game
+namespace bof3
 {
 namespace
 {
-void ApplyTitleMenuAction(machine::TitleMenuAction action)
+void ApplyTitleMenuAction(runtime::TitleMenuAction action)
 {
     switch (action)
     {
-    case machine::TitleMenuAction::Move:
+    case runtime::TitleMenuAction::Move:
         TitleMenuApplyAction(TITLE_MOVE);
         break;
-    case machine::TitleMenuAction::SelectFirst:
+    case runtime::TitleMenuAction::SelectFirst:
         TitleMenuApplyAction(TITLE_SELECT_FIRST);
         break;
-    case machine::TitleMenuAction::SelectLast:
+    case runtime::TitleMenuAction::SelectLast:
         TitleMenuApplyAction(TITLE_SELECT_LAST);
         break;
-    case machine::TitleMenuAction::Confirm:
+    case runtime::TitleMenuAction::Confirm:
         TitleMenuApplyAction(TITLE_CONFIRM);
         break;
-    case machine::TitleMenuAction::Cancel:
+    case runtime::TitleMenuAction::Cancel:
         TitleMenuApplyAction(TITLE_CANCEL);
         break;
     }
 }
 
-void ShowTitleSettingsRow(machine::TitleSettingsRow row)
+void ShowTitleSettingsRow(runtime::TitleSettingsRow row)
 {
     switch (row)
     {
-    case machine::TitleSettingsRow::Hidden:
+    case runtime::TitleSettingsRow::Hidden:
         TitleMenuShowSettings(TITLE_SETTINGS_HIDDEN);
         break;
-    case machine::TitleSettingsRow::Idle:
+    case runtime::TitleSettingsRow::Idle:
         TitleMenuShowSettings(TITLE_SETTINGS_IDLE);
         break;
-    case machine::TitleSettingsRow::Lit:
+    case runtime::TitleSettingsRow::Lit:
         TitleMenuShowSettings(TITLE_SETTINGS_LIT);
         break;
-    case machine::TitleSettingsRow::IdleLocalized:
+    case runtime::TitleSettingsRow::IdleLocalized:
         TitleMenuShowSettings(TITLE_SETTINGS_IDLE_LOCALIZED);
         break;
-    case machine::TitleSettingsRow::LitLocalized:
+    case runtime::TitleSettingsRow::LitLocalized:
         TitleMenuShowSettings(TITLE_SETTINGS_LIT_LOCALIZED);
         break;
     }
 }
 
-void ConnectTitleMenu(machine::Game& game)
+void ConnectTitleMenu(runtime::Game& game)
 {
     game.read_title_menu = []
     {
         const TitleMenuState menu = TitleMenuRead();
-        return machine::TitleMenu{
+        return runtime::TitleMenu{
             .ready = menu.ready,
             .first_choice_selected = menu.first_choice_selected,
             .last_choice_selected = menu.last_choice_selected,
             .native_sprite_active = menu.native_sprite_active,
-            .confirm_buttons = psx::PadBit::FromPsyqMask(menu.confirm_buttons),
-            .cancel_buttons = psx::PadBit::FromPsyqMask(menu.cancel_buttons),
+            .confirm_buttons = psx::detail::FromPsyqMask(menu.confirm_buttons),
+            .cancel_buttons = psx::detail::FromPsyqMask(menu.cancel_buttons),
             .next_choice_y = menu.next_choice_y,
             .opacity = menu.opacity,
             .brightness = menu.brightness,
@@ -97,20 +97,20 @@ void ConnectTitleMenu(machine::Game& game)
 
     std::size_t state_size = 0;
     void* const state = TitleMenuSettingsState(&state_size);
-    const machine::StateRegion region{.ptr = state, .size = state_size};
+    const runtime::StateRegion region{.ptr = state, .size = state_size};
     AppendResidentState(game, {&region, 1U});
 }
 
-bool BootEnhanced(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
+bool BootEnhanced(psx::IDiscSource& disc, runtime::OverlayRegistry& overlays)
 {
     LoadMasterLessons(disc);
     return GameDescriptor().on_boot(disc, overlays);
 }
 }
 
-machine::Game EnhancedGame()
+runtime::Game EnhancedGame()
 {
-    machine::Game game = GameDescriptor();
+    runtime::Game game = GameDescriptor();
 #ifdef GAME_SCRIPT_BRIDGE
     game.scripts = &ScriptServices();
 #endif

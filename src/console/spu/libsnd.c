@@ -155,7 +155,7 @@ extern char _ss_spu_vm_rec[0x110];
 extern s32 _spu_isCalled;
 extern char _svm_auto_kof_mode;
 
-static void WriteSpuWords(unsigned base, const unsigned short* data, unsigned count)
+static void WriteSPUWords(unsigned base, const unsigned short* data, unsigned count)
 {
     for (unsigned i = 0; i < count; i++)
     {
@@ -176,9 +176,9 @@ void _SsInit(void)
     Psx_SpuSetMusicVoiceMask(0);
     for (int i = 0; i < NUM_VOICES; i++)
     {
-        WriteSpuWords((unsigned)i * 0x10, default_voice, LEN(default_voice));
+        WriteSPUWords((unsigned)i * 0x10, default_voice, LEN(default_voice));
     }
-    WriteSpuWords(0x180, default_state, LEN(default_state));
+    WriteSPUWords(0x180, default_state, LEN(default_state));
     memset(_ss_spu_vm_rec, 0, sizeof(_ss_spu_vm_rec));
     _SsVmInit(NUM_VOICES);
     CoreMemorySet(_SsMarkCallback, 0, sizeof(_SsMarkCallback));

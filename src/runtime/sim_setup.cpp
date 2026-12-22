@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace sim
+namespace runtime
 {
 namespace
 {
@@ -57,7 +57,7 @@ bool SimSetup::Active() const noexcept
            !video_mode.empty() || has_rng_seed;
 }
 
-bool LoadSimSetupToml(const std::filesystem::path& path, SimSetup& out, std::string& error)
+bool LoadSimSetupTOML(const std::filesystem::path& path, SimSetup& out, std::string& error)
 {
     error.clear();
     out = SimSetup{};

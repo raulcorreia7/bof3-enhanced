@@ -37,13 +37,13 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
 constexpr int kUsageExitCode = 2;
 
-bool CaptureAndWriteSnapshot(const machine::Machine& machine, const std::filesystem::path& path,
+bool CaptureAndWriteSnapshot(const runtime::Machine& machine, const std::filesystem::path& path,
                              std::string* error_out = nullptr)
 {
     if (path.empty() || !machine.CanSnapshot())
@@ -118,13 +118,13 @@ std::unique_ptr<psx::IDiscSource> PrepareSessionDisc(Session& app)
         app.observer.WriteReport(kUsageExitCode, "invalid mod selection");
         return nullptr;
     }
-    MountSessionVfs(app, ExecutableDir(), *app.game, disc);
+    MountSessionVFS(app, ExecutableDir(), *app.game, disc);
     return disc;
 }
 
 void SaveQuitSuspendState(const Session& app)
 {
-    if constexpr (engine::kSaveStatesEnabled)
+    if constexpr (runtime::kSaveStatesEnabled)
     {
         if (app.machine && !app.start_snapshot)
         {
@@ -145,7 +145,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
     {
         return kUsageExitCode;
     }
-    if (!PrepareFeatures(app, *disc) || !CreateOrResetMachine(app, *disc, frontend::HostVideo()))
+    if (!PrepareFeatures(app, *disc) || !CreateOrResetMachine(app, *disc, platform::HostVideo()))
     {
         FatalSessionError(app, "The game could not start. Check the preceding log messages for "
                                "details about the session setup.");
@@ -169,7 +169,7 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
         ShutdownSession(app, kUsageExitCode, "invalid initial snapshot or simulation setup");
         return kUsageExitCode;
     }
-    RunGameLoop(app, frontend::HostVideo(), started);
+    RunGameLoop(app, platform::HostVideo(), started);
     if (app.RequiredSnapshotPending())
     {
         ShutdownSession(app, 1, "game ended before snapshot restore");
@@ -182,9 +182,9 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
 
 } // namespace
 
-void TrySaveSuspendState(const Session& app, const machine::Machine& machine)
+void TrySaveSuspendState(const Session& app, const runtime::Machine& machine)
 {
-    if constexpr (!engine::kSaveStatesEnabled)
+    if constexpr (!runtime::kSaveStatesEnabled)
     {
         return;
     }
@@ -235,7 +235,7 @@ bool TryWriteSaveSnapshot(const Session& app, int status)
 void ShutdownSession(Session& app, int status, const char* why)
 {
     TryWriteSaveSnapshot(app, status);
-    if constexpr (engine::kSaveStatesEnabled)
+    if constexpr (runtime::kSaveStatesEnabled)
     {
         if (status == 0)
         {
@@ -247,7 +247,7 @@ void ShutdownSession(Session& app, int status, const char* why)
     app.logo_skip.BindMachine(nullptr);
     app.observer.SetDigestLogger(nullptr);
     app.observer.SetCrashReporter({});
-    frontend::SetGpuRebuildCallback(nullptr, nullptr);
+    platform::SetGPURebuildCallback(nullptr, nullptr);
     app.features.DisableAll();
     app.overlay.Close();
     app.machine.reset();
@@ -257,14 +257,14 @@ void ShutdownSession(Session& app, int status, const char* why)
     app.live_audio.Close();
     app.audio_out.Close();
     app.spu_log.Close();
-    frontend::ShutdownPlatform();
+    platform::ShutdownPlatform();
     core::Log::Close();
     std::fflush(nullptr);
 }
 
 namespace
 {
-int RunTextExport(const Options& options, const machine::Game& game, TextExporter export_text)
+int RunTextExport(const Options& options, const runtime::Game& game, TextExporter export_text)
 {
     if (options.disc.empty())
     {
@@ -298,7 +298,7 @@ int PrintBuildInfo(const std::string& command)
 }
 
 std::optional<int> RunInformationalCli(Session& app, const std::string& command,
-                                       const machine::Game& game, TextExporter export_text)
+                                       const runtime::Game& game, TextExporter export_text)
 {
     if (app.options.version)
     {
@@ -332,8 +332,8 @@ std::optional<int> RunInformationalCli(Session& app, const std::string& command,
     return std::nullopt;
 }
 
-int RunGameMainImpl(int argc, char** argv, const machine::Game& game, TextExporter export_text,
-                    machine::GameModuleSlot* slot)
+int RunGameMainImpl(int argc, char** argv, const runtime::Game& game, TextExporter export_text,
+                    runtime::GameModuleSlot* slot)
 {
     const auto started = std::chrono::steady_clock::now();
     auto app = std::make_unique<Session>();
@@ -364,7 +364,7 @@ int RunGameMainImpl(int argc, char** argv, const machine::Game& game, TextExport
     {
         return kUsageExitCode;
     }
-    frontend::InstallHostLog();
+    platform::InstallHostLog();
     app->observer.Start(app->options, game.overlays, &app->audio_out, nullptr);
     app->observer.SetCrashReporter([ptr = app.get()]() -> CCrashReporter*
                                    { return ptr->flight.Reporter(); });
@@ -372,12 +372,12 @@ int RunGameMainImpl(int argc, char** argv, const machine::Game& game, TextExport
 }
 }
 
-int GameMain(int argc, char** argv, const machine::Game& game, TextExporter export_text)
+int GameMain(int argc, char** argv, const runtime::Game& game, TextExporter export_text)
 {
     return RunGameMainImpl(argc, argv, game, export_text, nullptr);
 }
 
-int GameMain(int argc, char** argv, machine::GameModuleSlot& module_slot)
+int GameMain(int argc, char** argv, runtime::GameModuleSlot& module_slot)
 {
     return RunGameMainImpl(argc, argv, module_slot.GameDescriptor(), module_slot.TextExporter(),
                            &module_slot);

@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine::ui
+namespace ui
 {
 namespace
 {
@@ -294,9 +294,9 @@ bool FontAtlas::Init()
     {
         m_stb = std::make_unique<StbState>();
     }
-    if (!InitTtf(FontInterRegularBase85(), m_regular_ttf, m_stb->regular) ||
-        !InitTtf(FontInterSemiBoldBase85(), m_semibold_ttf, m_stb->semibold) ||
-        !InitTtf(FontPromptIconsBase85(), m_icons_ttf, m_stb->icons))
+    if (!InitTtf(runtime::FontInterRegularBase85(), m_regular_ttf, m_stb->regular) ||
+        !InitTtf(runtime::FontInterSemiBoldBase85(), m_semibold_ttf, m_stb->semibold) ||
+        !InitTtf(runtime::FontPromptIconsBase85(), m_icons_ttf, m_stb->icons))
     {
         return false;
     }
@@ -416,7 +416,7 @@ FontAtlas::GlyphSource FontAtlas::PickGlyphSource(char32_t cp, bool bold) const 
     {
         return {};
     }
-    if (cp >= glyphs::kPromptRangeStart && cp <= glyphs::kPromptRangeEnd)
+    if (cp >= ui::detail::kPromptRangeStart && cp <= ui::detail::kPromptRangeEnd)
     {
         if (const int index = stbtt_FindGlyphIndex(&m_stb->icons, static_cast<int>(cp)); index != 0)
         {
@@ -526,7 +526,7 @@ Vec2 FontAtlas::MeasureText(std::string_view text, float size, bool bold, FontLa
     std::size_t pos = 0U;
     while (pos < text.size())
     {
-        const char32_t cp = NextUtf8Codepoint(text, pos);
+        const char32_t cp = NextUTF8Codepoint(text, pos);
         if (cp == U'\r')
         {
             continue;
@@ -566,7 +566,7 @@ std::string FontAtlas::FitText(std::string_view text, float size, float max_w, b
         {
             best_prefix = pos;
         }
-        const char32_t cp = NextUtf8Codepoint(text, pos);
+        const char32_t cp = NextUTF8Codepoint(text, pos);
         if (cp == U'\n')
         {
             prev_max_w = std::max(prev_max_w, line_w);

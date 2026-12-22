@@ -7,6 +7,8 @@ files:
 ignores:
   - "src/api/hooks/**"
   - "src/api/mod/**"
+  - "src/app/enhanced/main.cpp"
+  - "src/app/headless.cpp"
   - "src/game/**"
 rule:
   any:

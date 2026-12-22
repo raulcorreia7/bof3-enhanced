@@ -14,10 +14,10 @@ namespace
 {
 struct Harness
 {
-    engine::Options options;
-    engine::Settings settings;
-    engine::LaunchOverrides overrides{settings, settings};
-    engine::ModManager manager;
+    runtime::Options options;
+    runtime::Settings settings;
+    runtime::LaunchOverrides overrides{settings, settings};
+    runtime::ModManager manager;
 
     bool Open(const char* root = ".", const char* config = "config")
     {
@@ -37,8 +37,7 @@ bool Select()
     return h.Open() && h.manager.Items().size() == kCount && h.manager.Manifest().empty() &&
            !h.Toggle(kCount) && h.Toggle(kProfile) && !h.manager.HasScripts() && h.Toggle(kSky) &&
            h.Toggle(kSun) && !h.manager.Items()[kSky].enabled && h.manager.Items()[kSun].enabled &&
-           engine::theme::ActiveModTheme() &&
-           engine::theme::ActiveModTheme()->emblem.front() == '1' &&
+           ui::ActiveModTheme() && ui::ActiveModTheme()->emblem.front() == '1' &&
            h.manager.Manifest().contains("fast-profile profile ") &&
            h.manager.Manifest().contains("sun2 theme ");
 }
@@ -81,7 +80,7 @@ bool ExternalMedia()
     {
         return false;
     }
-    engine::AssetSource vfs;
+    runtime::AssetSource vfs;
     using Bytes = std::vector<std::uint8_t>;
     return vfs.MountEnabledPacks(h.manager.SessionMediaPaths()) == 3U &&
            vfs.ReadAll("media/xa/pcm16-v1") == Bytes{'1'} &&
@@ -102,7 +101,7 @@ bool Changed()
 bool Localized()
 {
     constexpr std::string_view kKey = "tab.game.label";
-    engine::ui::Localization text;
+    ui::Localization text;
     {
         Harness h;
         h.manager.SetLocalization(text.Layers());
@@ -205,9 +204,8 @@ bool Textured()
 
 int main()
 {
-    if (!Select() || engine::theme::ActiveModTheme() || !Isolated() || !BundledAndInstalled() ||
-        !Changed() || !Localized() || !ConflictingLocales() || !Scripted() || !Textured() ||
-        !ExternalMedia())
+    if (!Select() || ui::ActiveModTheme() || !Isolated() || !BundledAndInstalled() || !Changed() ||
+        !Localized() || !ConflictingLocales() || !Scripted() || !Textured() || !ExternalMedia())
     {
         std::fputs("Selection, exclusivity or invalidation failed\n", stderr);
         return 1;

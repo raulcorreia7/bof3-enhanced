@@ -67,7 +67,7 @@ class ParseDefinedSymbolsTest(unittest.TestCase):
     def test_macho_prefixed_symbols_match_required_game_group(self) -> None:
         stdout = (
             "_SYS_Main T 0000000000000000\n"
-            "_machine::Machine::Create T 0000000000000010\n"
+            "_runtime::Machine::Create T 0000000000000010\n"
             "___Z13some_mangled_v T 0000000000000020\n"
         )
         defined = check_classic_symbols._parse_defined_symbols(stdout)

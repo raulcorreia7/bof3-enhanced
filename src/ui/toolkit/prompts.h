@@ -12,7 +12,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine::ui
+namespace ui
 {
 
 enum class Device : std::uint8_t
@@ -32,18 +32,18 @@ struct Chip
     std::string game_label;
 };
 
-[[nodiscard]] Chip PadChip(Device device, PadToken token);
+[[nodiscard]] Chip PadChip(Device device, runtime::PadToken token);
 [[nodiscard]] Chip KeyChip(std::string_view name);
 [[nodiscard]] std::vector<Chip> NavChips(NavKey key, Device device);
-[[nodiscard]] std::vector<Chip> BindingChips(const Keybindings& bindings, InputAction action,
-                                             Device device);
+[[nodiscard]] std::vector<Chip> BindingChips(const runtime::Keybindings& bindings,
+                                             runtime::InputAction action, Device device);
 [[nodiscard]] std::vector<Chip> SpecChips(std::string_view spec, Device device);
 
 struct HintSpec
 {
     const char* label = "";
     std::array<NavKey, 2> nav{NavKey::Count, NavKey::Count};
-    InputAction action = InputAction::Count;
+    runtime::InputAction action = runtime::InputAction::Count;
     const char* literal = nullptr;
 };
 
@@ -62,11 +62,11 @@ inline constexpr std::array<HintSpec, 3> kRewindHints = {{
     {"Cancel", {NavKey::Back, NavKey::Count}},
 }};
 inline constexpr std::array<HintSpec, 2> kPauseHints = {{
-    {"Resume", {NavKey::Count, NavKey::Count}, InputAction::Pause},
-    {"Menu", {NavKey::Count, NavKey::Count}, InputAction::Menu},
+    {"Resume", {NavKey::Count, NavKey::Count}, runtime::InputAction::Pause},
+    {"Menu", {NavKey::Count, NavKey::Count}, runtime::InputAction::Menu},
 }};
 inline constexpr std::array<HintSpec, 3> kRadialHints = {{
-    {"Close", {NavKey::Count, NavKey::Count}, InputAction::Radial},
+    {"Close", {NavKey::Count, NavKey::Count}, runtime::InputAction::Radial},
     {"Slot", {NavKey::TabPrev, NavKey::TabNext}},
     {"Step", {NavKey::Left, NavKey::Right}},
 }};
@@ -81,13 +81,13 @@ inline constexpr std::array<HintSpec, 6> kGridHints = {{
 inline constexpr std::array<HintSpec, 4> kPickerHints = {{
     {"Move", {NavKey::Left, NavKey::Right}},
     {"Select", {NavKey::Confirm, NavKey::Count}},
-    {"Folder", {NavKey::Count, NavKey::Count}, InputAction::Count, "F"},
+    {"Folder", {NavKey::Count, NavKey::Count}, runtime::InputAction::Count, "F"},
     {"Exit", {NavKey::Back, NavKey::Count}},
 }};
 inline constexpr std::array<HintSpec, 4> kPickerSuccessHints = {{
     {"Move", {NavKey::Left, NavKey::Right}},
     {"Select", {NavKey::Confirm, NavKey::Count}},
-    {"Folder", {NavKey::Count, NavKey::Count}, InputAction::Count, "F"},
+    {"Folder", {NavKey::Count, NavKey::Count}, runtime::InputAction::Count, "F"},
     {"Continue", {NavKey::Back, NavKey::Count}},
 }};
 inline constexpr std::array<HintSpec, 2> kPickerPathHints = {{
@@ -109,16 +109,16 @@ inline constexpr std::array<HintSpec, 3> kUpdateModalHints = {{
     {"Later", {NavKey::Back, NavKey::Count}},
 }};
 
-[[nodiscard]] std::vector<Chip> HintChips(const HintSpec& hint, const Keybindings& bindings,
-                                          Device device);
+[[nodiscard]] std::vector<Chip> HintChips(const HintSpec& hint,
+                                          const runtime::Keybindings& bindings, Device device);
 
 [[nodiscard]] float ChipsWidth(const Canvas& c, std::span<const Chip> chips, float size,
-                               const theme::UITheme* ui_theme = nullptr);
+                               const ui::UITheme* ui_theme = nullptr);
 float DrawChips(const Canvas& c, Vec2 pos, float size, std::span<const Chip> chips,
-                const theme::UITheme* ui_theme = nullptr);
+                const ui::UITheme* ui_theme = nullptr);
 
 Rect DrawHints(const Canvas& c, const Rect& area, float size, std::span<const HintSpec> hints,
-               const Keybindings& bindings, Device device, bool draw = true,
-               const theme::UITheme* ui_theme = nullptr);
+               const runtime::Keybindings& bindings, Device device, bool draw = true,
+               const ui::UITheme* ui_theme = nullptr);
 
 }

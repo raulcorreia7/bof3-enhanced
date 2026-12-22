@@ -187,7 +187,7 @@ std::string FormatHexLower(std::span<const char> bytes)
     return out;
 }
 
-std::string ParseBuildIdNote(std::span<const char> bytes)
+std::string ParseBuildIDNote(std::span<const char> bytes)
 {
     std::size_t pos = 0U;
     while (pos + sizeof(ElfW(Nhdr)) <= bytes.size())
@@ -274,7 +274,7 @@ bool ReadElfSectionHeaders(std::ifstream& in, std::uint64_t file_size, const Elf
     return ReadVectorSlice(in, file_size, ehdr.e_shoff, ehdr.e_shnum, shdrs);
 }
 
-std::string ReadElfBuildIdFromSections(std::ifstream& in, std::uint64_t file_size,
+std::string ReadElfBuildIDFromSections(std::ifstream& in, std::uint64_t file_size,
                                        std::span<const ElfW(Shdr)> shdrs)
 {
     for (const ElfW(Shdr) & sh : shdrs)
@@ -288,7 +288,7 @@ std::string ReadElfBuildIdFromSections(std::ifstream& in, std::uint64_t file_siz
         {
             continue;
         }
-        std::string id = ParseBuildIdNote(note_buf);
+        std::string id = ParseBuildIDNote(note_buf);
         if (!id.empty())
         {
             return id;
@@ -396,7 +396,7 @@ bool LoadElfImage(const std::filesystem::path& binary_path, bool load_symbols, E
         error_out = "truncated ELF tables in \"" + binary_path.string() + "\"";
         return false;
     }
-    out.build_id = ReadElfBuildIdFromSections(in, file_size, shdrs);
+    out.build_id = ReadElfBuildIDFromSections(in, file_size, shdrs);
     if (load_symbols && !ReadElfFuncSymbols(in, file_size, shdrs, out))
     {
         error_out = "no function symbol table in \"" + binary_path.string() + "\"";

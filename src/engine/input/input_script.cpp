@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -90,7 +90,7 @@ struct RouteParser
             {
                 const auto button = static_cast<PadButton>(i);
                 bit = PadButtonName(button) == word
-                          ? psx::PadBit::FromPsyqMask(static_cast<std::uint16_t>(1U << i))
+                          ? psx::detail::FromPsyqMask(static_cast<std::uint16_t>(1U << i))
                           : std::uint16_t{0};
             }
             if (bit == 0)
@@ -381,13 +381,13 @@ void StepEveryUntil(const InputScript& script, RouteCursor& cursor, const RouteS
 }
 
 constexpr std::array<std::uint16_t, 8> kWalkCompassMasks = {
-    psx::PadBit::kUp,    static_cast<std::uint16_t>(psx::PadBit::kUp | psx::PadBit::kRight),
-    psx::PadBit::kRight, static_cast<std::uint16_t>(psx::PadBit::kDown | psx::PadBit::kRight),
-    psx::PadBit::kDown,  static_cast<std::uint16_t>(psx::PadBit::kDown | psx::PadBit::kLeft),
-    psx::PadBit::kLeft,  static_cast<std::uint16_t>(psx::PadBit::kUp | psx::PadBit::kLeft),
+    psx::detail::kUp,    static_cast<std::uint16_t>(psx::detail::kUp | psx::detail::kRight),
+    psx::detail::kRight, static_cast<std::uint16_t>(psx::detail::kDown | psx::detail::kRight),
+    psx::detail::kDown,  static_cast<std::uint16_t>(psx::detail::kDown | psx::detail::kLeft),
+    psx::detail::kLeft,  static_cast<std::uint16_t>(psx::detail::kUp | psx::detail::kLeft),
 };
 constexpr std::uint16_t kWalkDirBits = static_cast<std::uint16_t>(
-    psx::PadBit::kUp | psx::PadBit::kRight | psx::PadBit::kDown | psx::PadBit::kLeft);
+    psx::detail::kUp | psx::detail::kRight | psx::detail::kDown | psx::detail::kLeft);
 constexpr std::array<int, 5> kWalkProbeOffsets = {0, 1, -1, 2, -2};
 constexpr std::int64_t kWalkCheckInterval = 24;
 constexpr std::int64_t kWalkNudgeVBlanks = 28;
@@ -632,11 +632,11 @@ std::optional<int> ParseReplayRngMode(std::string_view value) noexcept
     const std::string lower = core::LowerAscii(value);
     if (lower == "original")
     {
-        return static_cast<int>(machine::RngMode::Original);
+        return static_cast<int>(runtime::RngMode::Original);
     }
     if (lower == "modern")
     {
-        return static_cast<int>(machine::RngMode::Modern);
+        return static_cast<int>(runtime::RngMode::Modern);
     }
     return std::nullopt;
 }
@@ -893,11 +893,11 @@ void ApplyReplayHeader(const ReplayHeader& header, Options& options, Settings& s
     {
         options.victory_seed = *header.seed;
     }
-    const int min_rng = static_cast<int>(machine::RngMode::Original);
-    const int max_rng = static_cast<int>(machine::RngMode::Modern);
+    const int min_rng = static_cast<int>(runtime::RngMode::Original);
+    const int max_rng = static_cast<int>(runtime::RngMode::Modern);
     if (header.rng_mode && *header.rng_mode >= min_rng && *header.rng_mode <= max_rng)
     {
-        settings.rng_mode = static_cast<machine::RngMode>(*header.rng_mode);
+        settings.rng_mode = static_cast<runtime::RngMode>(*header.rng_mode);
     }
     if (!header.mod_ids.empty() && options.mod_ids.empty())
     {

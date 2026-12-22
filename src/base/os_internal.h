@@ -21,7 +21,7 @@ void StoreCrashHandler(CrashHandlerFn handler) noexcept;
 [[nodiscard]] CrashHandlerFn LoadCrashHandler() noexcept;
 void SetProcessError(std::string* error_out, std::string_view message);
 
-[[nodiscard]] unsigned long ProcessIdForNames() noexcept;
+[[nodiscard]] unsigned long ProcessIDForNames() noexcept;
 void MarkExecutable(const std::filesystem::path& path) noexcept;
 [[nodiscard]] bool WaitForParentExit(unsigned long pid) noexcept;
 [[nodiscard]] bool LaunchDetached(const std::filesystem::path& executable,

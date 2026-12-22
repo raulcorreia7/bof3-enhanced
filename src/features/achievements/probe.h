@@ -19,10 +19,10 @@ class IDiscSource;
 class MemoryArenas;
 } // namespace psx
 
-namespace achievements
+namespace runtime
 {
 using AreaReader = std::uint16_t (*)();
-using SyncHttpPost = std::function<Response(const Request&)>;
+using SyncHTTPPost = std::function<Response(const Request&)>;
 
 enum class RestrictedFeature : std::uint8_t
 {
@@ -92,7 +92,7 @@ public:
     Probe& operator=(Probe&&) = delete;
 
     void Configure(const ProbeConfig& config);
-    void SetHttpPost(SyncHttpPost post);
+    void SetHTTPPost(SyncHTTPPost post);
     void Start(psx::IDiscSource& disc, AreaReader read = nullptr);
     void Login(const std::string& username, const std::string& token, bool persist = false);
     void Logout(bool clear_saved = true);

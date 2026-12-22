@@ -24,23 +24,23 @@
 #include <span>
 #include <vector>
 
-namespace frontend::gpu_detail
+namespace platform::gfx::detail
 {
 SDL_GPUShader* CreateSpvShaderRaw(SDL_GPUDevice* dev, const std::uint8_t* code, std::size_t len,
                                   SDL_GPUShaderStage stage, std::uint32_t samplers,
                                   std::uint32_t uniform_buffers);
 }
 
-namespace frontend
+namespace platform
 {
 namespace
 {
-using gpu_detail::GpuBufferHandle;
-using gpu_detail::GpuPipelineHandle;
-using gpu_detail::GpuSamplerHandle;
-using gpu_detail::GpuShaderHandle;
-using gpu_detail::GpuTextureHandle;
-using gpu_detail::GpuTransferBufferHandle;
+using platform::gfx::detail::GPUBufferHandle;
+using platform::gfx::detail::GPUPipelineHandle;
+using platform::gfx::detail::GPUSamplerHandle;
+using platform::gfx::detail::GPUShaderHandle;
+using platform::gfx::detail::GPUTextureHandle;
+using platform::gfx::detail::GPUTransferBufferHandle;
 using psx::PadToken;
 
 struct Vertex
@@ -121,18 +121,18 @@ bool TokenHeld(const TouchPadController& pad, PadToken token) noexcept
     return pad.State().buttons[static_cast<std::size_t>(token)];
 }
 
-GpuShaderHandle CreateShader(SDL_GPUDevice* device, std::span<const std::uint8_t> code,
+GPUShaderHandle CreateShader(SDL_GPUDevice* device, std::span<const std::uint8_t> code,
                              SDL_GPUShaderStage stage, std::uint32_t samplers)
 {
-    return {device,
-            gpu_detail::CreateSpvShaderRaw(device, code.data(), code.size(), stage, samplers, 1U)};
+    return {device, platform::gfx::detail::CreateSpvShaderRaw(device, code.data(), code.size(),
+                                                              stage, samplers, 1U)};
 }
 
 SDL_GPUGraphicsPipeline* CreatePipeline(SDL_GPUDevice* device, SDL_GPUTextureFormat format)
 {
-    const GpuShaderHandle vs =
+    const GPUShaderHandle vs =
         CreateShader(device, {kUI2dVertSpv, kUI2dVertSpvLen}, SDL_GPU_SHADERSTAGE_VERTEX, 0U);
-    const GpuShaderHandle fs =
+    const GPUShaderHandle fs =
         CreateShader(device, {kUI2dFragSpv, kUI2dFragSpvLen}, SDL_GPU_SHADERSTAGE_FRAGMENT, 1U);
     if (!vs || !fs)
     {
@@ -208,12 +208,12 @@ private:
     const TouchPadController& m_pad;
     SDL_Window* m_window = nullptr;
     SDL_GPUDevice* m_device = nullptr;
-    GpuPipelineHandle m_pipeline;
-    GpuSamplerHandle m_sampler;
-    GpuTextureHandle m_white;
-    GpuBufferHandle m_vertex_buffer;
-    GpuBufferHandle m_index_buffer;
-    GpuTransferBufferHandle m_transfer;
+    GPUPipelineHandle m_pipeline;
+    GPUSamplerHandle m_sampler;
+    GPUTextureHandle m_white;
+    GPUBufferHandle m_vertex_buffer;
+    GPUBufferHandle m_index_buffer;
+    GPUTransferBufferHandle m_transfer;
     std::uint32_t m_vertex_capacity = 0U;
     std::uint32_t m_index_capacity = 0U;
     bool m_white_uploaded = false;
@@ -230,14 +230,14 @@ void TouchOverlay::OnInit(SDL_Window* window, SDL_GPUDevice* device)
                      CreatePipeline(device, SDL_GetGPUSwapchainTextureFormat(device, window)));
     const SDL_GPUSamplerCreateInfo sampler{};
     m_sampler.Reset(device, SDL_CreateGPUSampler(device, &sampler));
-    m_white.Reset(device,
-                  gpu_detail::CreateTexture2D(device, 1U, 1U, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                                              SDL_GPU_TEXTUREUSAGE_SAMPLER));
+    m_white.Reset(device, platform::gfx::detail::CreateTexture2D(
+                              device, 1U, 1U, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                              SDL_GPU_TEXTUREUSAGE_SAMPLER));
 }
 
 bool TouchOverlay::EnsureBuffers(std::uint32_t vertex_bytes, std::uint32_t index_bytes)
 {
-    const auto ensure = [this](GpuBufferHandle& buffer, std::uint32_t& capacity,
+    const auto ensure = [this](GPUBufferHandle& buffer, std::uint32_t& capacity,
                                std::uint32_t bytes, SDL_GPUBufferUsageFlags usage)
     {
         if (bytes > capacity)

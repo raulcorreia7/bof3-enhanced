@@ -27,7 +27,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace frontend
+namespace platform
 {
 namespace
 {
@@ -92,7 +92,7 @@ void ApplyLowPass(std::span<Sample> stereo, float alpha, std::array<float, 2>& s
     }
 }
 
-SDL_AudioDeviceID ResolvePlaybackDeviceId(std::string_view device_name)
+SDL_AudioDeviceID ResolvePlaybackDeviceID(std::string_view device_name)
 {
     if (device_name.empty())
     {
@@ -393,7 +393,7 @@ const SDL_AudioSpec* ResolvePreferredStreamSpec(SDL_AudioDeviceID dev_id,
 
 bool AudioOut::OpenStream()
 {
-    const SDL_AudioDeviceID dev_id = ResolvePlaybackDeviceId(m_device_name);
+    const SDL_AudioDeviceID dev_id = ResolvePlaybackDeviceID(m_device_name);
     SDL_AudioSpec desired{};
     const SDL_AudioSpec* desired_ptr = ResolvePreferredStreamSpec(dev_id, desired);
     m_stream.reset(SDL_OpenAudioDeviceStream(dev_id, desired_ptr, &AudioOut::OnPullCallback, this));

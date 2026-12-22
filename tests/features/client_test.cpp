@@ -11,14 +11,14 @@
 
 namespace
 {
-using achievements::Client;
-using achievements::Complete;
-using achievements::Event;
-using achievements::Request;
-using achievements::Response;
+using runtime::Client;
+using runtime::Complete;
+using runtime::Event;
+using runtime::Request;
+using runtime::Response;
 
 constexpr auto kHash = "00000000000000000000000000000000";
-constexpr auto kHttpOk = 200;
+constexpr auto kHTTPOk = 200;
 constexpr auto kSession = R"({"Success":true,"Unlocks":[],"HardcoreUnlocks":[]})";
 constexpr auto kAward =
     R"({"Success":true,"Score":0,"SoftcoreScore":5,"AchievementID":1,"AchievementsRemaining":0})";
@@ -80,24 +80,24 @@ struct Fixture
         {
             CHECK(request.post_data.contains("&t="));
             CHECK(!request.post_data.contains("&p="));
-            return {kHttpOk, R"({"Success":true,"User":"Fixture","Score":0,"Token":")" +
+            return {kHTTPOk, R"({"Success":true,"User":"Fixture","Score":0,"Token":")" +
                                  std::string(1, 'x') + R"("})"};
         }
         if (request.post_data.starts_with("r=achievementsets&"))
         {
             CHECK(request.post_data.contains(kHash));
-            return {kHttpOk, kGame};
+            return {kHTTPOk, kGame};
         }
         if (request.post_data.starts_with("r=startsession&"))
         {
             CHECK(request.post_data.contains("&h=0&"));
-            return {kHttpOk, kSession};
+            return {kHTTPOk, kSession};
         }
         if (request.post_data.starts_with("r=awardachievement&"))
         {
             CHECK(request.post_data.contains("&h=0&"));
             ++awards;
-            return {kHttpOk, kAward};
+            return {kHTTPOk, kAward};
         }
         CHECK(false);
         return {};
@@ -245,26 +245,26 @@ void CheckHardcoreSession()
                       if (request.post_data.starts_with("r=startsession&"))
                       {
                           CHECK(request.post_data.contains("&h=1&"));
-                          done({kHttpOk, kSession});
+                          done({kHTTPOk, kSession});
                           return;
                       }
                       if (request.post_data.starts_with("r=awardachievement&"))
                       {
                           CHECK(request.post_data.contains("&h=1&"));
                           ++fixture.awards;
-                          done({kHttpOk, kAward});
+                          done({kHTTPOk, kAward});
                           return;
                       }
                       done(fixture.Respond(request));
                   },
                   [&](Event event, std::string_view text) { fixture.Notify(event, text); });
     client.SetHardcore(true);
-    CHECK(client.CurrentState() == achievements::State::Offline && client.Hardcore());
+    CHECK(client.CurrentState() == runtime::State::Offline && client.Hardcore());
     client.Login("Fixture", std::string(1, 'x'));
-    CHECK(client.CurrentState() == achievements::State::Ready);
+    CHECK(client.CurrentState() == runtime::State::Ready);
     client.LoadGame(kHash);
     client.Idle();
-    CHECK(client.CurrentState() == achievements::State::Active && client.Ready());
+    CHECK(client.CurrentState() == runtime::State::Active && client.Ready());
     client.Frame();
     // Save-state progress serialization is blocked in hardcore mode.
     CHECK(client.SaveProgress().empty());
@@ -275,7 +275,7 @@ void CheckHardcoreSession()
     client.Frame();
     CHECK(fixture.awards == 1 && fixture.notifications == 1);
     client.SetEnabled(false);
-    CHECK(client.CurrentState() == achievements::State::Disabled && !client.Ready());
+    CHECK(client.CurrentState() == runtime::State::Disabled && !client.Ready());
 }
 } // namespace
 

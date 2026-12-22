@@ -5,10 +5,10 @@
 #include <cstddef>
 #include <string_view>
 
-namespace engine::ui
+namespace ui
 {
 
-char32_t NextUtf8Codepoint(std::string_view text, std::size_t& pos) noexcept
+char32_t NextUTF8Codepoint(std::string_view text, std::size_t& pos) noexcept
 {
     if (pos >= text.size())
     {
@@ -26,7 +26,7 @@ char32_t NextUtf8Codepoint(std::string_view text, std::size_t& pos) noexcept
     return cp;
 }
 
-void RemoveLastUtf8Codepoint(std::string_view& text) noexcept
+void RemoveLastUTF8Codepoint(std::string_view& text) noexcept
 {
     if (text.empty())
     {

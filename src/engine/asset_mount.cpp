@@ -24,7 +24,7 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -222,8 +222,8 @@ struct Archive
     std::optional<std::vector<std::uint8_t>> data;
 };
 
-bool ResolveRange(const machine::Game& game, psx::IDiscSource& disc, const AssetReplacement& entry,
-                  std::span<const std::uint8_t> archive, machine::CheckedAsset& result)
+bool ResolveRange(const runtime::Game& game, psx::IDiscSource& disc, const AssetReplacement& entry,
+                  std::span<const std::uint8_t> archive, runtime::CheckedAsset& result)
 {
     if (game.resolve_asset(entry.archive, entry.entry, archive, result.offset, result.size))
     {
@@ -234,8 +234,8 @@ bool ResolveRange(const machine::Game& game, psx::IDiscSource& disc, const Asset
                                       result);
 }
 
-bool Resolve(const machine::Game& game, psx::IDiscSource& disc, const AssetReplacement& entry,
-             Archive& archive, machine::CheckedAsset& result, std::string& error)
+bool Resolve(const runtime::Game& game, psx::IDiscSource& disc, const AssetReplacement& entry,
+             Archive& archive, runtime::CheckedAsset& result, std::string& error)
 {
     if (entry.archive.empty() || entry.archive != psx::NormalizeDiscPath(entry.archive))
     {
@@ -318,10 +318,10 @@ bool ReadAssets(const std::filesystem::path& path, std::vector<AssetReplacement>
     return true;
 }
 
-bool ValidateAssetReplacement(const machine::Game& game, psx::IDiscSource& disc,
+bool ValidateAssetReplacement(const runtime::Game& game, psx::IDiscSource& disc,
                               const AssetReplacement& entry, std::string& error)
 {
-    machine::CheckedAsset result;
+    runtime::CheckedAsset result;
     Archive archive;
     return Resolve(game, disc, entry, archive, result, error);
 }
@@ -349,7 +349,7 @@ bool ValidBatch(std::span<const AssetReplacement> entries, std::string& error)
 }
 }
 
-bool MountAssets(const machine::Game& game, std::unique_ptr<psx::IDiscSource>& disc,
+bool MountAssets(const runtime::Game& game, std::unique_ptr<psx::IDiscSource>& disc,
                  std::span<const AssetReplacement> entries, std::string& fingerprint,
                  std::string& error)
 {
@@ -361,7 +361,7 @@ bool MountAssets(const machine::Game& game, std::unique_ptr<psx::IDiscSource>& d
                        fingerprint, error);
 }
 
-bool MountAssets(const machine::Game& game, std::unique_ptr<psx::IDiscSource>& disc,
+bool MountAssets(const runtime::Game& game, std::unique_ptr<psx::IDiscSource>& disc,
                  std::vector<AssetReplacement>&& entries, std::string& fingerprint,
                  std::string& error)
 {
@@ -388,7 +388,7 @@ bool MountAssets(const machine::Game& game, std::unique_ptr<psx::IDiscSource>& d
     for (const auto& [key, index] : ordered)
     {
         const auto& entry = entries[index];
-        machine::CheckedAsset result;
+        runtime::CheckedAsset result;
         if (!Resolve(game, *disc, entry, archive, result, error))
         {
             error = std::format("{} entry {}: {}", key.first, key.second, error);

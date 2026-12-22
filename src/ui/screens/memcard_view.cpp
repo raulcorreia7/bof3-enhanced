@@ -25,8 +25,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::overlay_detail
+namespace ui::detail
 {
+using namespace runtime;
+
 namespace
 {
 
@@ -115,7 +117,7 @@ void WriteCardImage(OverlayState& ov, const std::filesystem::path& dir, const st
                     const std::string& fail_msg)
 {
     const bool ok = core::WriteFileAtomic(dir / name, data);
-    PushToast(ov, ok ? ok_msg : fail_msg, ok ? ActiveTheme(ov).accent : theme::kDanger);
+    PushToast(ov, ok ? ok_msg : fail_msg, ok ? ActiveTheme(ov).accent : ui::kDanger);
 }
 
 void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const Settings& st,
@@ -123,7 +125,7 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
 {
     if (dir.empty())
     {
-        PushToast(ov, "Memory card directory unavailable", theme::kDanger);
+        PushToast(ov, "Memory card directory unavailable", ui::kDanger);
         return;
     }
     if (ov.cfg.disk_worker != nullptr)
@@ -147,7 +149,7 @@ void CreateOrCopyCard(OverlayState& ov, const std::filesystem::path& dir, const 
     {
         if (!psx::IsMemCardImage(*bytes))
         {
-            PushToast(ov, std::format("Invalid memory card image {}", safe_src), theme::kDanger);
+            PushToast(ov, std::format("Invalid memory card image {}", safe_src), ui::kDanger);
             return;
         }
         data = *bytes;
@@ -173,7 +175,7 @@ void DeleteCardImage(OverlayState& ov, const std::filesystem::path& dir, Setting
     {
         if (!dir.empty())
         {
-            PushToast(ov, std::format("Could not delete {}", name), theme::kDanger);
+            PushToast(ov, std::format("Could not delete {}", name), ui::kDanger);
         }
         return;
     }
@@ -356,8 +358,8 @@ void BuildSaveStatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     OverlayState& ov = *context.overlay;
     ui::GridModel grid;
     grid.columns = static_cast<int>(ui::kDefaultGridColumns);
-    grid.cards.reserve(engine::kSaveStateSlotCount);
-    for (std::size_t i = 0U; i < engine::kSaveStateSlotCount; ++i)
+    grid.cards.reserve(runtime::kSaveStateSlotCount);
+    for (std::size_t i = 0U; i < runtime::kSaveStateSlotCount; ++i)
     {
         grid.cards.push_back(MakeSaveStateCard(ov, i));
     }

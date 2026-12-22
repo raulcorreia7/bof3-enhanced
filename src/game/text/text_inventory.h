@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 [[nodiscard]] std::string TextArchivePrefix(std::string_view path);
 

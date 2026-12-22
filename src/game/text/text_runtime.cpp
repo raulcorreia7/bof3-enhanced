@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 namespace
 {
@@ -70,7 +70,7 @@ void TextRuntime::Forget(std::uint32_t address, std::size_t size)
 namespace
 {
 void LoadTableSlots(const DiscTextTable& table, const EmiTocEntry& row,
-                    std::span<const std::uint8_t> archive, const machine::TextOutput& output,
+                    std::span<const std::uint8_t> archive, const runtime::TextOutput& output,
                     auto& messages)
 {
     for (std::size_t slot = 0; slot < table.slots.size(); ++slot)

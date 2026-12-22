@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace frontend
+namespace platform
 {
 
 enum class TouchControl : std::uint8_t

@@ -60,7 +60,7 @@ void CheckMsg(bool ok, const char* expr, const char* file, int line)
 
 struct HeadlessGui
 {
-    HeadlessGui() : backend(std::make_unique<engine::ui::Backend>()) { backend->InitHeadless(); }
+    HeadlessGui() : backend(std::make_unique<ui::Backend>()) { backend->InitHeadless(); }
 
     ~HeadlessGui()
     {
@@ -73,7 +73,7 @@ struct HeadlessGui
     HeadlessGui(const HeadlessGui&) = delete;
     HeadlessGui& operator=(const HeadlessGui&) = delete;
 
-    std::unique_ptr<engine::ui::Backend> backend;
+    std::unique_ptr<ui::Backend> backend;
 };
 
 struct GradientSpec
@@ -122,13 +122,13 @@ std::vector<std::uint8_t> MakeSolidGradientRgba(const GradientSpec& s)
     return px;
 }
 
-std::vector<std::uint8_t> MakeTestPanelPngBytes()
+std::vector<std::uint8_t> MakeTestPanelPNGBytes()
 {
     constexpr int kDim = 32;
     const auto temp = test_util::MakeTempDir("ui-tex-bank-png");
     const auto path = temp / "panel.png";
     const auto rgba = MakeSolidGradientRgba({kDim, kDim, 34U, 42U, 58U, 54U, 64U, 88U, true});
-    (void)engine::ui_test::Raster::SaveRgba(path.string(), kDim, kDim, rgba);
+    (void)runtime::ui_test::Raster::SaveRgba(path.string(), kDim, kDim, rgba);
     std::ifstream ifs(path, std::ios::binary);
     std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(ifs)),
                                     std::istreambuf_iterator<char>());
@@ -242,8 +242,8 @@ void TestMarkdownParsingAndCache()
     constexpr float kFontPx = 15.0F;
     HeadlessGui gui;
     gui.backend->BeginFrame({kW, kH});
-    const engine::ui::Canvas canvas(gui.backend.get(), engine::ui::MakeFrame({kW, kH}, 1.0F, {}));
-    const engine::theme::UITheme theme = engine::theme::MakeNeutralTheme();
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame({kW, kH}, 1.0F, {}));
+    const ui::UITheme theme = ui::MakeNeutralTheme();
     ui::MarkdownLayoutCache cache;
     const auto& l1 = cache.EnsureLayout(kSampleMarkdown, kWrapA, kFontPx, canvas, theme);
     CHECK(cache.ParseCount() == 1U && cache.LayoutBuildCount() == 1U && !l1.lines.empty());
@@ -293,21 +293,21 @@ void TestTextureBankLifecycle()
     const auto rgba = MakeSolidGradientRgba({16, 16, 10U, 20U, 30U, 80U, 90U, 100U, true});
     CHECK(bank.RegisterRgba(gui.backend.get(), "card", 16, 16, rgba, ui::SpriteFilter::Nearest,
                             ui::BorderInsets::All(4.0F)));
-    CHECK(bank.Count() == 1U && bank.TotalGpuBytes() == kRgba16 && bank.Revision() > rev0);
+    CHECK(bank.Count() == 1U && bank.TotalGPUBytes() == kRgba16 && bank.Revision() > rev0);
     const ui::SpriteSpec* sp = bank.Find("card");
     CHECK(sp != nullptr && sp->Valid() && sp->has_nine_slice);
     const std::uint64_t rev1 = bank.Revision();
     CHECK(bank.RegisterRgba(gui.backend.get(), "card", 8, 8,
                             std::span<const std::uint8_t>(rgba.data(), kRgba8)));
-    CHECK(bank.Revision() > rev1 && bank.TotalGpuBytes() == kRgba8);
-    const auto png = MakeTestPanelPngBytes();
+    CHECK(bank.Revision() > rev1 && bank.TotalGPUBytes() == kRgba8);
+    const auto png = MakeTestPanelPNGBytes();
     CHECK(!png.empty() &&
           bank.RegisterEncoded(gui.backend.get(), "panel_png", png, ui::SpriteFilter::Linear,
                                ui::BorderInsets::All(6.0F)));
     CHECK(bank.Find("panel_png") != nullptr && bank.Find("panel_png")->width == 32);
     CHECK(bank.Remove(gui.backend.get(), "card") && bank.Find("card") == nullptr);
     bank.ReleaseAll(gui.backend.get());
-    CHECK(bank.Count() == 0U && bank.TotalGpuBytes() == 0U);
+    CHECK(bank.Count() == 0U && bank.TotalGPUBytes() == 0U);
 }
 
 void TestUIDataStoreAndFsm()
@@ -341,16 +341,12 @@ void TestUIDataStoreAndFsm()
 
 void TestResponsiveBreakpoints()
 {
-    const auto m43 =
-        ui::ComputeResponsiveMetrics(engine::ui::MakeFrame({640.0F, 480.0F}, 1.0F, {}));
-    const auto m169 =
-        ui::ComputeResponsiveMetrics(engine::ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {}));
-    const auto m219 =
-        ui::ComputeResponsiveMetrics(engine::ui::MakeFrame({2560.0F, 1080.0F}, 1.0F, {}));
-    const auto m329 =
-        ui::ComputeResponsiveMetrics(engine::ui::MakeFrame({5120.0F, 1440.0F}, 1.0F, {}));
+    const auto m43 = ui::ComputeResponsiveMetrics(ui::MakeFrame({640.0F, 480.0F}, 1.0F, {}));
+    const auto m169 = ui::ComputeResponsiveMetrics(ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {}));
+    const auto m219 = ui::ComputeResponsiveMetrics(ui::MakeFrame({2560.0F, 1080.0F}, 1.0F, {}));
+    const auto m329 = ui::ComputeResponsiveMetrics(ui::MakeFrame({5120.0F, 1440.0F}, 1.0F, {}));
     const auto mport = ui::ComputeResponsiveMetrics(
-        engine::ui::MakeFrame({412.0F, 915.0F}, 1.0F, {}, {12.0F, 48.0F, 400.0F, 880.0F}));
+        ui::MakeFrame({412.0F, 915.0F}, 1.0F, {}, {12.0F, 48.0F, 400.0F, 880.0F}));
     CHECK(m43.breakpoint == ui::Breakpoint::Standard && m43.recommended_columns == 2);
     CHECK(m169.breakpoint == ui::Breakpoint::Standard && m169.recommended_columns == 3);
     CHECK(m219.breakpoint == ui::Breakpoint::Wide && m219.recommended_columns == 3);
@@ -367,15 +363,15 @@ void TestUINodeResponsiveLayoutAndScroll()
     const ui::UINode root = ui::VStack(
         {
             ui::HStack(
-                {ui::Card("Left").Id("left").Flex(1.0F), ui::Card("Right").Id("right").Flex(3.0F)},
+                {ui::Card("Left").ID("left").Flex(1.0F), ui::Card("Right").ID("right").Flex(3.0F)},
                 10.0F),
-            ui::Text("Hidden").Id("secret").VisibleWhen("show_secret"),
-            ui::ScrollView({ui::Card("Top").Id("s0").Size(-1.0F, 100.0F),
-                            ui::Card("Mid").Id("s1").Size(-1.0F, 100.0F),
-                            ui::Card("Bot").Id("s2").Size(-1.0F, 100.0F),
-                            ui::Card("Far").Id("s3").Size(-1.0F, 100.0F)},
+            ui::Text("Hidden").ID("secret").VisibleWhen("show_secret"),
+            ui::ScrollView({ui::Card("Top").ID("s0").Size(-1.0F, 100.0F),
+                            ui::Card("Mid").ID("s1").Size(-1.0F, 100.0F),
+                            ui::Card("Bot").ID("s2").Size(-1.0F, 100.0F),
+                            ui::Card("Far").ID("s3").Size(-1.0F, 100.0F)},
                            0.0F, 10.0F)
-                .Id("scroll")
+                .ID("scroll")
                 .Size(-1.0F, 150.0F),
         },
         12.0F);
@@ -383,16 +379,16 @@ void TestUINodeResponsiveLayoutAndScroll()
     ctx.store = &store;
     ui::LayoutResult res;
     ui::ComputeLayout(root, {0.0F, 0.0F, 810.0F, 400.0F}, ctx, res);
-    const auto* left = res.FindById("left");
-    const auto* right = res.FindById("right");
+    const auto* left = res.FindByID("left");
+    const auto* right = res.FindByID("right");
     CHECK(left != nullptr && right != nullptr);
     if (left != nullptr && right != nullptr)
     {
         CHECK(right->rect.W() > left->rect.W() * 2.0F);
     }
-    CHECK(res.FindById("secret") == nullptr);
-    const auto* s0 = res.FindById("s0");
-    const auto* s3 = res.FindById("s3");
+    CHECK(res.FindByID("secret") == nullptr);
+    const auto* s0 = res.FindByID("s0");
+    const auto* s3 = res.FindByID("s3");
     CHECK(s0 != nullptr && !s0->clipped_out && s3 != nullptr && s3->clipped_out);
     const std::size_t cap_boxes = res.boxes.capacity();
     const std::size_t cap_nodes = res.scratch_nodes.capacity();
@@ -474,13 +470,13 @@ void TestUIDocumentAndSchema1Theme()
         CHECK(loaded.document->root.children[2].kind == ui::NodeKind::Markdown);
         CHECK(loaded.document->root.children[3].action_id == "mod.install");
     }
-    CHECK(engine::ValidateModTheme(kSchema1Theme) && engine::ApplyModTheme(kSchema1Theme));
-    const auto active = engine::theme::ActiveModTheme();
+    CHECK(runtime::ValidateModTheme(kSchema1Theme) && runtime::ApplyModTheme(kSchema1Theme));
+    const auto active = ui::ActiveModTheme();
     CHECK(active != nullptr && std::fabs(active->radius_md - 8.0F) < kEps);
     CHECK(active != nullptr && active->sprite_overrides != nullptr &&
           active->sprite_overrides->panel == "custom_panel" &&
           active->sprite_overrides->card == "custom_card");
-    CHECK(engine::ApplyModTheme(""));
+    CHECK(runtime::ApplyModTheme(""));
 }
 
 void TestPocketGuideMarkdownAndModCard()
@@ -494,31 +490,30 @@ void TestPocketGuideMarkdownAndModCard()
 
     HeadlessGui gui;
     gui.backend->BeginFrame({1280.0F, 720.0F});
-    const engine::ui::Canvas canvas(gui.backend.get(),
-                                    engine::ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {}));
-    const engine::Keybindings bindings = engine::DefaultKeybindings();
-    const engine::theme::UITheme theme = engine::theme::MakeNeutralTheme();
-    engine::ui::PocketGuideState guide;
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {}));
+    const runtime::Keybindings bindings = runtime::DefaultKeybindings();
+    const ui::UITheme theme = ui::MakeNeutralTheme();
+    ui::PocketGuideState guide;
     guide.Open({guides_dir}, temp / "bm.toml");
-    guide.SelectTab(engine::ui::PocketGuideTab::LocalGuides);
+    guide.SelectTab(ui::PocketGuideTab::LocalGuides);
     guide.SelectFile(0);
     guide.OpenReader();
     CHECK(guide.use_markdown);
-    engine::ui::DrawPocketGuide(canvas, guide, engine::ui::Device::Keyboard, bindings, theme);
+    ui::DrawPocketGuide(canvas, guide, ui::Device::Keyboard, bindings, theme);
     CHECK(guide.md_cache.ParseCount() == 1U);
     guide.SetSearchQuery("Ivory", true);
     CHECK(!guide.search_matches.empty());
-    engine::ui::DrawPocketGuide(canvas, guide, engine::ui::Device::Keyboard, bindings, theme);
+    ui::DrawPocketGuide(canvas, guide, ui::Device::Keyboard, bindings, theme);
     CHECK(guide.md_cache.ParseCount() == 1U);
     guide.SelectFile(1);
     guide.OpenReader();
     CHECK(!guide.use_markdown);
-    engine::ui::DrawPocketGuide(canvas, guide, engine::ui::Device::Keyboard, bindings, theme);
+    ui::DrawPocketGuide(canvas, guide, ui::Device::Keyboard, bindings, theme);
     gui.backend->EndFrame();
     std::filesystem::remove_all(temp);
 
     constexpr std::uint64_t kFourMiB = 4ULL * 1024ULL * 1024ULL;
-    engine::ModStoreItem item{};
+    runtime::ModStoreItem item{};
     item.id = "hd_ui";
     item.name = "HD Interface Pack";
     item.version = "1.2.0";
@@ -526,8 +521,7 @@ void TestPocketGuideMarkdownAndModCard()
     item.installed = true;
     item.banner_sprite = "banner_art";
     item.description = "Crisp **4x** window frames and `glyphs`.";
-    const ui::UINode card =
-        engine::overlay_detail::BuildModDetailCardNode(item, ui::ViewState::Ready);
+    const ui::UINode card = ui::detail::BuildModDetailCardNode(item, ui::ViewState::Ready);
     CHECK(card.kind == ui::NodeKind::Card && card.children.size() == 3U);
 }
 
@@ -535,7 +529,7 @@ ui::UINode BuildShowcaseScreen()
 {
     return ui::Panel(
         {
-            ui::TabStrip({"Installed", "Browse Catalog", "Themes", "Docs"}, 1).Id("tabs"),
+            ui::TabStrip({"Installed", "Browse Catalog", "Themes", "Docs"}, 1).ID("tabs"),
             ui::Banner("${title}", "Breath of Fire III Overlay Kit v${version}", "banner_art",
                        ui::Tone::Accent)
                 .Elevated(true),
@@ -578,35 +572,34 @@ ui::UINode BuildShowcaseScreen()
         ui::Insets::All(18.0F), 14.0F);
 }
 
-engine::theme::UITheme MakeStyledGameSkinPreview()
+ui::UITheme MakeStyledGameSkinPreview()
 {
-    engine::theme::UITheme t = engine::theme::MakeNeutralTheme();
+    ui::UITheme t = ui::MakeNeutralTheme();
     t.game_skin = true;
     t.game_style = true;
-    t.backdrop = engine::theme::kGameNativeBackdrop;
-    t.rail = engine::theme::kGameNativeRail;
-    t.card = engine::theme::kGameNativeCard;
-    t.card_active = engine::theme::kGameNativeCardActive;
-    t.border = engine::theme::kGameNativeBorder;
-    t.accent = engine::theme::kGameNativeGold;
-    t.surface_top = engine::theme::kGameSurfaceTop;
-    t.surface_bottom = engine::theme::kGameSurfaceBottom;
-    t.code_bg = engine::theme::kGameCodeBg;
-    t.quote_rail = engine::theme::kGameNativeGold;
-    t.table_stripe = engine::theme::kGameTableStripe;
-    auto overrides = std::make_shared<engine::theme::ThemeSpriteOverrides>();
+    t.backdrop = ui::kGameNativeBackdrop;
+    t.rail = ui::kGameNativeRail;
+    t.card = ui::kGameNativeCard;
+    t.card_active = ui::kGameNativeCardActive;
+    t.border = ui::kGameNativeBorder;
+    t.accent = ui::kGameNativeGold;
+    t.surface_top = ui::kGameSurfaceTop;
+    t.surface_bottom = ui::kGameSurfaceBottom;
+    t.code_bg = ui::kGameCodeBg;
+    t.quote_rail = ui::kGameNativeGold;
+    t.table_stripe = ui::kGameTableStripe;
+    auto overrides = std::make_shared<ui::ThemeSpriteOverrides>();
     overrides->panel = "gold_panel";
     t.sprite_overrides = overrides;
     return t;
 }
 
 void DumpMarkdownGuideShot(HeadlessGui& gui, const ui::UITextureBank& bank,
-                           const engine::theme::UITheme& neutral,
-                           const std::filesystem::path& out_dir)
+                           const ui::UITheme& neutral, const std::filesystem::path& out_dir)
 {
     constexpr int kW = 1280;
     constexpr int kH = 720;
-    const engine::ui::Vec2 sz{static_cast<float>(kW), static_cast<float>(kH)};
+    const ui::Vec2 sz{static_cast<float>(kW), static_cast<float>(kH)};
     const auto temp = test_util::MakeTempDir("ui-md-dump");
     const auto guides_dir = temp / "guides";
     std::filesystem::create_directories(guides_dir);
@@ -619,18 +612,18 @@ void DumpMarkdownGuideShot(HeadlessGui& gui, const ui::UITextureBank& bank,
         << "- [x] Collect Flame gene\n- [ ] Cross Desert of Death\n\n"
         << "```lua\nreturn 240\n```\n";
     gui.backend->BeginFrame(sz);
-    const engine::ui::Canvas md_canvas(gui.backend.get(), engine::ui::MakeFrame(sz, 1.0F, {}));
-    engine::ui::PocketGuideState guide;
+    const ui::Canvas md_canvas(gui.backend.get(), ui::MakeFrame(sz, 1.0F, {}));
+    ui::PocketGuideState guide;
     guide.textures = &bank;
     guide.Open({guides_dir}, temp / "bm.toml");
-    guide.SelectTab(engine::ui::PocketGuideTab::LocalGuides);
+    guide.SelectTab(ui::PocketGuideTab::LocalGuides);
     guide.SelectFile(0);
     guide.OpenReader();
     guide.SetSearchQuery("Kaiser", false);
-    engine::ui::DrawPocketGuide(md_canvas, guide, engine::ui::Device::Keyboard,
-                                engine::DefaultKeybindings(), neutral);
+    ui::DrawPocketGuide(md_canvas, guide, ui::Device::Keyboard, runtime::DefaultKeybindings(),
+                        neutral);
     gui.backend->EndFrame();
-    engine::ui_test::Raster md_raster(kW, kH, true);
+    runtime::ui_test::Raster md_raster(kW, kH, true);
     md_raster.Draw(gui.backend->CaptureDrawData());
     CHECK(md_raster.Save((out_dir / "pocket_guide_markdown.png").string()));
     std::filesystem::remove_all(temp);
@@ -642,7 +635,7 @@ void DumpScreenshots(const std::filesystem::path& out_dir)
     constexpr int kW = 1280;
     constexpr int kH = 720;
     constexpr float kPad = 24.0F;
-    const engine::ui::Vec2 sz{static_cast<float>(kW), static_cast<float>(kH)};
+    const ui::Vec2 sz{static_cast<float>(kW), static_cast<float>(kH)};
     HeadlessGui gui;
     ui::UITextureBank bank;
     (void)bank.RegisterRgba(gui.backend.get(), "banner_art", 128, 64,
@@ -650,7 +643,7 @@ void DumpScreenshots(const std::filesystem::path& out_dir)
     (void)bank.RegisterRgba(gui.backend.get(), "gold_panel", 32, 32,
                             MakeSolidGradientRgba({32, 32, 36U, 34U, 26U, 22U, 22U, 18U, true}),
                             ui::SpriteFilter::Nearest, ui::BorderInsets::All(4.0F));
-    const engine::theme::UITheme neutral = engine::theme::MakeNeutralTheme();
+    const ui::UITheme neutral = ui::MakeNeutralTheme();
     DumpMarkdownGuideShot(gui, bank, neutral, out_dir);
     ui::UIDataStore store;
     store.SetString("title", "Enhanced Mod Browser");
@@ -658,17 +651,17 @@ void DumpScreenshots(const std::filesystem::path& out_dir)
     store.SetString("pack_name", "HD Interface & Portraits");
     store.SetString("state", "Ready");
     const ui::UINode screen = BuildShowcaseScreen();
-    auto render_screen = [&](const engine::theme::UITheme& th, std::string_view name)
+    auto render_screen = [&](const ui::UITheme& th, std::string_view name)
     {
         gui.backend->BeginFrame(sz);
-        const engine::ui::Canvas c(gui.backend.get(), engine::ui::MakeFrame(sz, 1.0F, {}));
+        const ui::Canvas c(gui.backend.get(), ui::MakeFrame(sz, 1.0F, {}));
         ui::MarkdownLayoutCache md_cache;
         const ui::LayoutContext ctx{&c, &th, &store, &md_cache, 15.0F, 1.0F};
         const ui::LayoutResult lay =
             ui::ComputeLayout(screen, {kPad, kPad, sz.x - kPad, sz.y - kPad}, ctx);
         ui::RenderUITree(c, screen, lay, th, &bank, &store, &md_cache);
         gui.backend->EndFrame();
-        engine::ui_test::Raster r(kW, kH, true);
+        runtime::ui_test::Raster r(kW, kH, true);
         r.Draw(gui.backend->CaptureDrawData());
         CHECK(r.Save((out_dir / name).string()));
     };

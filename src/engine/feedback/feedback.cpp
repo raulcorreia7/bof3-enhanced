@@ -17,13 +17,13 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
 
-using Cat = machine::FeedbackCategory;
-using Cue = machine::FeedbackCueId;
+using Cat = runtime::FeedbackCategory;
+using Cue = runtime::FeedbackCueID;
 
 constexpr float kMaxMotor = 65535.0F;
 constexpr float kMaxShakeAmp = 2.4F;
@@ -61,16 +61,16 @@ constexpr FlavorProfile ResolveStyleProfile(std::uint8_t style) noexcept
     {
         return kFlavorProfiles[0];
     }
-    const auto flavor_idx = static_cast<std::size_t>(style & machine::kFeedbackStyleFlavorMask);
+    const auto flavor_idx = static_cast<std::size_t>(style & runtime::kFeedbackStyleFlavorMask);
     FlavorProfile profile =
         flavor_idx < kFlavorProfiles.size() ? kFlavorProfiles[flavor_idx] : kFlavorProfiles[0];
-    if ((style & machine::kFeedbackFlagBoss) != 0U)
+    if ((style & runtime::kFeedbackFlagBoss) != 0U)
     {
         profile.low_mul *= kBossLowMul;
         profile.trig_mul *= kBossTrigMul;
         profile.shake_mul *= kBossShakeMul;
     }
-    if ((style & machine::kFeedbackFlagSevere) != 0U)
+    if ((style & runtime::kFeedbackFlagSevere) != 0U)
     {
         profile.low_mul *= kSevereLowMul;
         profile.high_mul *= kSevereHighMul;
@@ -128,42 +128,42 @@ constexpr float HashToSignedUnit(std::uint32_t h) noexcept
 // Menu / UI / Common SE: short, low-amplitude ticks (no trigger/screen-shake
 // noise); each label is one of three perceptible strength tiers: tick, confirm,
 // milestone.
-constexpr std::array kUiCursorMove{FeedbackStep{0.00F, 0.10F, 0.0F, 0.0F, 0.0F, 18U}};
-constexpr std::array kUiCursorTab{FeedbackStep{0.00F, 0.14F, 0.0F, 0.0F, 0.0F, 24U}};
-constexpr std::array kUiPanelOpen{FeedbackStep{0.04F, 0.18F, 0.0F, 0.0F, 0.0F, 32U}};
-constexpr std::array kUiConfirm{FeedbackStep{0.08F, 0.25F, 0.0F, 0.0F, 0.0F, 36U}};
-constexpr std::array kUiPrimaryConfirm{FeedbackStep{0.12F, 0.30F, 0.0F, 0.0F, 0.0F, 42U}};
-constexpr std::array kUiTitleConfirm{
+constexpr std::array kUICursorMove{FeedbackStep{0.00F, 0.10F, 0.0F, 0.0F, 0.0F, 18U}};
+constexpr std::array kUICursorTab{FeedbackStep{0.00F, 0.14F, 0.0F, 0.0F, 0.0F, 24U}};
+constexpr std::array kUIPanelOpen{FeedbackStep{0.04F, 0.18F, 0.0F, 0.0F, 0.0F, 32U}};
+constexpr std::array kUIConfirm{FeedbackStep{0.08F, 0.25F, 0.0F, 0.0F, 0.0F, 36U}};
+constexpr std::array kUIPrimaryConfirm{FeedbackStep{0.12F, 0.30F, 0.0F, 0.0F, 0.0F, 42U}};
+constexpr std::array kUITitleConfirm{
     FeedbackStep{0.22F, 0.40F, 0.0F, 0.0F, 0.0F, 45U},
     FeedbackStep{0.12F, 0.18F, 0.0F, 0.0F, 0.0F, 50U},
 };
-constexpr std::array kUiCancel{FeedbackStep{0.16F, 0.06F, 0.0F, 0.0F, 0.0F, 30U}};
-constexpr std::array kUiError{
+constexpr std::array kUICancel{FeedbackStep{0.16F, 0.06F, 0.0F, 0.0F, 0.0F, 30U}};
+constexpr std::array kUIError{
     FeedbackStep{0.32F, 0.32F, 0.0F, 0.0F, 0.0F, 40U},
     FeedbackStep{0.00F, 0.00F, 0.0F, 0.0F, 0.0F, 30U},
     FeedbackStep{0.36F, 0.36F, 0.0F, 0.0F, 0.0F, 50U},
 };
-constexpr std::array kUiEquip{FeedbackStep{0.18F, 0.36F, 0.0F, 0.0F, 0.0F, 48U}};
-constexpr std::array kUiItemUse{FeedbackStep{0.10F, 0.28F, 0.0F, 0.0F, 0.0F, 50U}};
-constexpr std::array kUiSave{
+constexpr std::array kUIEquip{FeedbackStep{0.18F, 0.36F, 0.0F, 0.0F, 0.0F, 48U}};
+constexpr std::array kUIItemUse{FeedbackStep{0.10F, 0.28F, 0.0F, 0.0F, 0.0F, 50U}};
+constexpr std::array kUISave{
     FeedbackStep{0.16F, 0.28F, 0.0F, 0.0F, 0.0F, 55U},
     FeedbackStep{0.00F, 0.00F, 0.0F, 0.0F, 0.0F, 40U},
     FeedbackStep{0.28F, 0.45F, 0.0F, 0.0F, 0.0F, 85U},
 };
-constexpr std::array kUiLoad{FeedbackStep{0.18F, 0.32F, 0.0F, 0.0F, 0.0F, 75U}};
-constexpr std::array kUiSkillLearn{
+constexpr std::array kUILoad{FeedbackStep{0.18F, 0.32F, 0.0F, 0.0F, 0.0F, 75U}};
+constexpr std::array kUISkillLearn{
     FeedbackStep{0.12F, 0.38F, 0.0F, 0.0F, 0.0F, 65U},
     FeedbackStep{0.22F, 0.52F, 0.0F, 0.0F, 0.0F, 85U},
 };
-constexpr std::array kUiMasterEnroll{
+constexpr std::array kUIMasterEnroll{
     FeedbackStep{0.24F, 0.20F, 0.0F, 0.0F, 0.0F, 80U},
     FeedbackStep{0.38F, 0.44F, 0.0F, 0.0F, 0.0F, 105U},
 };
-constexpr std::array kUiMasterQuit{
+constexpr std::array kUIMasterQuit{
     FeedbackStep{0.24F, 0.14F, 0.0F, 0.0F, 0.0F, 60U},
     FeedbackStep{0.12F, 0.06F, 0.0F, 0.0F, 0.0F, 65U},
 };
-constexpr std::array kUiSort{FeedbackStep{0.05F, 0.20F, 0.0F, 0.0F, 0.0F, 28U}};
+constexpr std::array kUISort{FeedbackStep{0.05F, 0.20F, 0.0F, 0.0F, 0.0F, 28U}};
 
 // Rich ABI v2 cues: concise, distinct tactile signatures bounded within design limits.
 constexpr std::array kParryBlock{
@@ -467,22 +467,22 @@ constexpr std::array<FeedbackPattern, static_cast<std::size_t>(Cue::Count)> kFee
     {Cat::Minigame, 4U, 150U, kWoodchopFail},
     {Cat::Minigame, 4U, 150U, kCasinoPayout},
     {Cat::Minigame, 3U, 200U, kFairyNews},
-    {Cat::MenuUI, 1U, 45U, kUiCursorMove},
-    {Cat::MenuUI, 1U, 45U, kUiCursorTab},
-    {Cat::MenuUI, 2U, 60U, kUiPanelOpen},
-    {Cat::MenuUI, 2U, 40U, kUiConfirm},
-    {Cat::MenuUI, 2U, 50U, kUiPrimaryConfirm},
-    {Cat::MenuUI, 3U, 120U, kUiTitleConfirm},
-    {Cat::MenuUI, 2U, 40U, kUiCancel},
-    {Cat::MenuUI, 3U, 90U, kUiError},
-    {Cat::MenuUI, 2U, 60U, kUiEquip},
-    {Cat::MenuUI, 3U, 200U, kUiSave},
-    {Cat::MenuUI, 3U, 200U, kUiLoad},
-    {Cat::MenuUI, 2U, 60U, kUiItemUse},
-    {Cat::MenuUI, 3U, 120U, kUiSkillLearn},
-    {Cat::MenuUI, 3U, 150U, kUiMasterEnroll},
-    {Cat::MenuUI, 3U, 150U, kUiMasterQuit},
-    {Cat::MenuUI, 2U, 80U, kUiSort},
+    {Cat::MenuUI, 1U, 45U, kUICursorMove},
+    {Cat::MenuUI, 1U, 45U, kUICursorTab},
+    {Cat::MenuUI, 2U, 60U, kUIPanelOpen},
+    {Cat::MenuUI, 2U, 40U, kUIConfirm},
+    {Cat::MenuUI, 2U, 50U, kUIPrimaryConfirm},
+    {Cat::MenuUI, 3U, 120U, kUITitleConfirm},
+    {Cat::MenuUI, 2U, 40U, kUICancel},
+    {Cat::MenuUI, 3U, 90U, kUIError},
+    {Cat::MenuUI, 2U, 60U, kUIEquip},
+    {Cat::MenuUI, 3U, 200U, kUISave},
+    {Cat::MenuUI, 3U, 200U, kUILoad},
+    {Cat::MenuUI, 2U, 60U, kUIItemUse},
+    {Cat::MenuUI, 3U, 120U, kUISkillLearn},
+    {Cat::MenuUI, 3U, 150U, kUIMasterEnroll},
+    {Cat::MenuUI, 3U, 150U, kUIMasterQuit},
+    {Cat::MenuUI, 2U, 80U, kUISort},
     {Cat::Combat, 5U, 65U, kParryBlock},
     {Cat::Combat, 2U, 60U, kMiss},
     {Cat::Combat, 5U, 65U, kSpellImpact},
@@ -508,7 +508,7 @@ namespace
 constexpr float kDuckBedFactor = 0.35F;
 constexpr std::uint32_t kMaxKeyframeMs = 2000U;
 constexpr std::uint8_t kDefaultEnvelopePriority = 4U;
-constexpr int kHapticTomlSchemaVersion = 1;
+constexpr int kHapticTOMLSchemaVersion = 1;
 
 constexpr HapticEnvelope MakeEnvelope(std::initializer_list<FeedbackStep> steps,
                                       std::uint8_t priority, std::uint32_t cooldown_ms, Cat cat,
@@ -852,7 +852,7 @@ FeedbackStep HapticEnvelope::SampleAt(std::uint64_t elapsed_ms, float scale) con
     return FeedbackStep{};
 }
 
-const HapticEnvelope& GetDefaultHapticProfile(HapticProfileId id) noexcept
+const HapticEnvelope& GetDefaultHapticProfile(HapticProfileID id) noexcept
 {
     const auto idx = static_cast<std::size_t>(id);
     return idx < kDefaultProfiles.size() ? kDefaultProfiles[idx] : kDefaultProfiles[0];
@@ -877,7 +877,7 @@ void HapticProfileRegistry::LoadDefaults() noexcept
     cue_overrides = {};
 }
 
-const HapticEnvelope& HapticProfileRegistry::GetProfile(HapticProfileId id) const noexcept
+const HapticEnvelope& HapticProfileRegistry::GetProfile(HapticProfileID id) const noexcept
 {
     const auto idx = static_cast<std::size_t>(id);
     return idx < profiles.size() ? profiles[idx] : profiles[0];
@@ -895,7 +895,7 @@ const HapticEnvelope* HapticProfileRegistry::FindProfile(std::string_view name) 
     return nullptr;
 }
 
-bool LoadHapticProfilesToml(std::string_view text, HapticProfileRegistry& out, std::string* error)
+bool LoadHapticProfilesTOML(std::string_view text, HapticProfileRegistry& out, std::string* error)
 {
     out.LoadDefaults();
     const toml::parse_result parsed = toml::parse(text);
@@ -909,7 +909,7 @@ bool LoadHapticProfilesToml(std::string_view text, HapticProfileRegistry& out, s
     }
     const toml::table& root = parsed.table();
     const auto* schema = root.get_as<std::int64_t>("schema");
-    if (schema == nullptr || schema->get() != kHapticTomlSchemaVersion)
+    if (schema == nullptr || schema->get() != kHapticTOMLSchemaVersion)
     {
         if (error != nullptr)
         {
@@ -1003,18 +1003,18 @@ std::uint32_t CFeedbackMixer::ActiveCategoryMask() const noexcept
     {
         return 0U;
     }
-    std::uint32_t mask = machine::kFeedbackMaskMod;
+    std::uint32_t mask = runtime::kFeedbackMaskMod;
     if (m_settings.combat)
     {
-        mask |= machine::kFeedbackMaskCombat;
+        mask |= runtime::kFeedbackMaskCombat;
     }
     if (m_settings.field)
     {
-        mask |= machine::kFeedbackMaskField | machine::kFeedbackMaskMinigame;
+        mask |= runtime::kFeedbackMaskField | runtime::kFeedbackMaskMinigame;
     }
     if (m_settings.menu_ui)
     {
-        mask |= machine::kFeedbackMaskMenuUI;
+        mask |= runtime::kFeedbackMaskMenuUI;
     }
     return mask;
 }
@@ -1062,7 +1062,7 @@ void CFeedbackMixer::MixChannelOutput(const ChannelState& ch, float master_scale
     ms = std::max(ms, RemainingStepMs(ch.steps, ch.step_index, ch.step_start_ms, now_ms));
 }
 
-bool CFeedbackMixer::IsTriggerEligible(const machine::FeedbackEvent& event,
+bool CFeedbackMixer::IsTriggerEligible(const runtime::FeedbackEvent& event,
                                        std::uint64_t now_ms) const noexcept
 {
     const auto cue_index = static_cast<std::size_t>(event.cue);
@@ -1096,7 +1096,7 @@ float CFeedbackMixer::ApplyOutgoingComboStreak(float intensity, std::uint64_t no
 }
 
 bool CFeedbackMixer::IsChannelBlocked(const ChannelState& channel, bool is_impact,
-                                      machine::FeedbackCueId cue, const FeedbackPattern& pattern,
+                                      runtime::FeedbackCueID cue, const FeedbackPattern& pattern,
                                       std::uint64_t now_ms) const noexcept
 {
     const bool blocked_by_channel =
@@ -1108,7 +1108,7 @@ bool CFeedbackMixer::IsChannelBlocked(const ChannelState& channel, bool is_impac
     return blocked_by_channel || blocked_by_impact;
 }
 
-bool CFeedbackMixer::Trigger(const machine::FeedbackEvent& event, std::uint64_t now_ms) noexcept
+bool CFeedbackMixer::Trigger(const runtime::FeedbackEvent& event, std::uint64_t now_ms) noexcept
 {
     if (!IsTriggerEligible(event, now_ms))
     {

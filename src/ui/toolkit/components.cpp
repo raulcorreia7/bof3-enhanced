@@ -17,8 +17,10 @@
 #include <string_view>
 #include <utility>
 
-namespace engine::ui
+namespace ui
 {
+using namespace runtime;
+
 namespace
 {
 constexpr float kHalf = 0.5F;
@@ -34,7 +36,7 @@ constexpr float kDialogLineHeightFrac = 1.4F;
 constexpr float kFooterPadPx = 8.0F;
 
 float CenterY(const Canvas& c, float cy, std::string_view text, float font,
-              const theme::UITheme& ui_theme, bool bold = false)
+              const ui::UITheme& ui_theme, bool bold = false)
 {
     if (!ui_theme.HasGameFont())
     {
@@ -43,8 +45,7 @@ float CenterY(const Canvas& c, float cy, std::string_view text, float font,
     return std::floor(cy - (MeasureUIText(c, text, font, ui_theme, bold).y * kHalf));
 }
 
-void DrawStepperArrows(const Canvas& c, const StepperValueSpec& spec,
-                       const theme::UITheme& ui_theme)
+void DrawStepperArrows(const Canvas& c, const StepperValueSpec& spec, const ui::UITheme& ui_theme)
 {
     if (!spec.show_arrows || spec.arrow_l.Empty() || spec.arrow_r.Empty())
     {
@@ -69,7 +70,7 @@ void DrawStepperArrows(const Canvas& c, const StepperValueSpec& spec,
 }
 
 void DrawStepperSlider(const Canvas& c, const StepperValueSpec& spec, float cy,
-                       const theme::UITheme& ui_theme)
+                       const ui::UITheme& ui_theme)
 {
     if (!spec.has_slider || spec.track.Empty())
     {
@@ -86,7 +87,7 @@ void DrawStepperSlider(const Canvas& c, const StepperValueSpec& spec, float cy,
 }
 } // namespace
 
-void DrawStepperValue(const Canvas& c, const StepperValueSpec& spec, const theme::UITheme& ui_theme)
+void DrawStepperValue(const Canvas& c, const StepperValueSpec& spec, const ui::UITheme& ui_theme)
 {
     const bool gs = ui_theme.HasGameStyle();
     const float cy = (spec.row.y0 + spec.row.y1) * kHalf;
@@ -113,7 +114,7 @@ void DrawStepperValue(const Canvas& c, const StepperValueSpec& spec, const theme
 }
 
 void DrawSectionHeader(const Canvas& c, const Rect& area, std::string_view title, float font,
-                       float pad_x, float alpha, const theme::UITheme& ui_theme, bool draw_divider,
+                       float pad_x, float alpha, const ui::UITheme& ui_theme, bool draw_divider,
                        bool note_probe)
 {
     if (area.Empty())
@@ -137,7 +138,7 @@ void DrawSectionHeader(const Canvas& c, const Rect& area, std::string_view title
     }
 }
 
-void DrawSearchBarBox(const Canvas& c, const SearchBarSpec& spec, const theme::UITheme& ui_theme)
+void DrawSearchBarBox(const Canvas& c, const SearchBarSpec& spec, const ui::UITheme& ui_theme)
 {
     DrawUIBox(c, spec.bar, ui_theme, spec.alpha, spec.radius, spec.active);
     const std::string fit_search = FitUIText(
@@ -162,7 +163,7 @@ void DrawSearchBarBox(const Canvas& c, const SearchBarSpec& spec, const theme::U
 }
 
 void DrawFooterHintBar(const Canvas& c, const FooterHintBarSpec& spec, Device device,
-                       const Keybindings& bindings, const theme::UITheme& ui_theme)
+                       const Keybindings& bindings, const ui::UITheme& ui_theme)
 {
     if (spec.area.Empty())
     {
@@ -208,7 +209,7 @@ void DrawFooterHintBar(const Canvas& c, const FooterHintBarSpec& spec, Device de
 }
 
 void DrawConfirmDialogBox(const Canvas& c, const ConfirmDialogSpec& spec,
-                          const theme::UITheme& ui_theme)
+                          const ui::UITheme& ui_theme)
 {
     constexpr float kDialogBtnCursorFrac = 0.4F;
     const bool gs = ui_theme.HasGameStyle();
@@ -251,8 +252,10 @@ void DrawConfirmDialogBox(const Canvas& c, const ConfirmDialogSpec& spec,
 
 } // namespace engine::ui
 
-namespace engine::ui
+namespace ui
 {
+using namespace runtime;
+
 namespace
 {
 constexpr float kCardHalf = 0.5F;
@@ -288,7 +291,7 @@ float MeasureBadgeList(const Canvas& c, std::span<const std::string> labels, flo
     return width;
 }
 
-float DrawBadgeList(const Canvas& c, const BadgeListSpec& spec, const theme::UITheme& ui_theme)
+float DrawBadgeList(const Canvas& c, const BadgeListSpec& spec, const ui::UITheme& ui_theme)
 {
     float x = spec.pos.x;
     float total = 0.0F;
@@ -313,7 +316,7 @@ Rect GridThumbRect(const GridCardSpec& spec, float pad)
 }
 
 void DrawGridThumb(const Canvas& c, const GridCardSpec& spec, const Rect& thumb,
-                   const theme::UITheme& ui_theme, bool gs)
+                   const ui::UITheme& ui_theme, bool gs)
 {
     if (spec.thumbnail != kInvalidTexture && spec.occupied)
     {
@@ -324,7 +327,7 @@ void DrawGridThumb(const Canvas& c, const GridCardSpec& spec, const Rect& thumb,
     c.Fill(thumb, Color(ui_theme.rail, spec.alpha), radius);
 }
 
-void DrawGridTitle(const Canvas& c, const GridCardSpec& spec, const theme::UITheme& ui_theme,
+void DrawGridTitle(const Canvas& c, const GridCardSpec& spec, const ui::UITheme& ui_theme,
                    float title_f, float title_y, float text_x, float title_h, bool lift)
 {
     Color4 title_col = lift ? ui_theme.accent : ui_theme.text_primary;
@@ -343,7 +346,7 @@ void DrawGridTitle(const Canvas& c, const GridCardSpec& spec, const theme::UIThe
 }
 
 void DrawGridSubtitle(const Canvas& c, const GridCardSpec& spec, const Rect& thumb,
-                      const theme::UITheme& ui_theme, float sub_f, float title_y, float title_h,
+                      const ui::UITheme& ui_theme, float sub_f, float title_y, float title_h,
                       float text_x, bool gs)
 {
     const std::string sub = spec.corrupted ? std::string("Unreadable") : std::string(spec.subtitle);
@@ -362,8 +365,7 @@ void DrawGridSubtitle(const Canvas& c, const GridCardSpec& spec, const Rect& thu
 
 } // namespace
 
-void DrawGridCardComponent(const Canvas& c, const GridCardSpec& spec,
-                           const theme::UITheme& ui_theme)
+void DrawGridCardComponent(const Canvas& c, const GridCardSpec& spec, const ui::UITheme& ui_theme)
 {
     const float f = spec.font;
     const bool gs = ui_theme.HasGameStyle();
@@ -396,7 +398,7 @@ void DrawGridCardComponent(const Canvas& c, const GridCardSpec& spec,
     }
 }
 
-void DrawEmptyState(const Canvas& c, const EmptyStateSpec& spec, const theme::UITheme& ui_theme)
+void DrawEmptyState(const Canvas& c, const EmptyStateSpec& spec, const ui::UITheme& ui_theme)
 {
     if (spec.area.Empty())
     {
@@ -435,7 +437,7 @@ void DrawEmptyState(const Canvas& c, const EmptyStateSpec& spec, const theme::UI
     }
 }
 
-void DrawProgressBar(const Canvas& c, const ProgressBarSpec& spec, const theme::UITheme& ui_theme)
+void DrawProgressBar(const Canvas& c, const ProgressBarSpec& spec, const ui::UITheme& ui_theme)
 {
     if (spec.bar.Empty())
     {
@@ -477,7 +479,7 @@ constexpr float kActionPadEm = 1.1F;
 constexpr float kActionCursorGapEm = 0.35F;
 constexpr float kDisabledAlphaScale = 0.55F;
 
-Color4 ToneColor(StatusTone tone, const theme::UITheme& ui_theme) noexcept
+Color4 ToneColor(StatusTone tone, const ui::UITheme& ui_theme) noexcept
 {
     constexpr Color4 kSuccess{0.596F, 0.765F, 0.475F, 1.0F};
     constexpr Color4 kWarning{0.898F, 0.753F, 0.482F, 1.0F};
@@ -498,11 +500,11 @@ Color4 ToneColor(StatusTone tone, const theme::UITheme& ui_theme) noexcept
 
 float MeasureStatusBadge(const Canvas& c, std::string_view text, float font)
 {
-    const Vec2 size = MeasureUIText(c, text, font, theme::MakeNeutralTheme(), true);
+    const Vec2 size = MeasureUIText(c, text, font, ui::MakeNeutralTheme(), true);
     return size.x + (font * kBadgePadXEm * kBadgePadXScale);
 }
 
-float DrawStatusBadge(const Canvas& c, const StatusBadgeSpec& spec, const theme::UITheme& ui_theme)
+float DrawStatusBadge(const Canvas& c, const StatusBadgeSpec& spec, const ui::UITheme& ui_theme)
 {
     const Color4 tone = ToneColor(spec.tone, ui_theme);
     const std::string fitted =
@@ -522,7 +524,7 @@ float DrawStatusBadge(const Canvas& c, const StatusBadgeSpec& spec, const theme:
 }
 
 void DrawActionButtonFocus(const Canvas& c, const ActionButtonSpec& spec,
-                           const theme::UITheme& ui_theme, float alpha)
+                           const ui::UITheme& ui_theme, float alpha)
 {
     if (!spec.focused)
     {
@@ -539,7 +541,7 @@ void DrawActionButtonFocus(const Canvas& c, const ActionButtonSpec& spec,
     }
 }
 
-Color4 ActionButtonTextColor(const ActionButtonSpec& spec, const theme::UITheme& ui_theme) noexcept
+Color4 ActionButtonTextColor(const ActionButtonSpec& spec, const ui::UITheme& ui_theme) noexcept
 {
     if (spec.disabled)
     {
@@ -552,7 +554,7 @@ Color4 ActionButtonTextColor(const ActionButtonSpec& spec, const theme::UITheme&
     return ui_theme.text_primary;
 }
 
-void DrawActionButton(const Canvas& c, const ActionButtonSpec& spec, const theme::UITheme& ui_theme)
+void DrawActionButton(const Canvas& c, const ActionButtonSpec& spec, const ui::UITheme& ui_theme)
 {
     if (spec.rect.Empty())
     {
@@ -582,7 +584,7 @@ void DrawActionButton(const Canvas& c, const ActionButtonSpec& spec, const theme
     }
 }
 
-void DrawDropZone(const Canvas& c, const DropZoneSpec& spec, const theme::UITheme& ui_theme)
+void DrawDropZone(const Canvas& c, const DropZoneSpec& spec, const ui::UITheme& ui_theme)
 {
     if (spec.zone.Empty())
     {
@@ -626,7 +628,7 @@ void DrawDropZone(const Canvas& c, const DropZoneSpec& spec, const theme::UIThem
     }
 }
 
-void DrawSetupCard(const Canvas& c, const SetupCardSpec& spec, const theme::UITheme& ui_theme)
+void DrawSetupCard(const Canvas& c, const SetupCardSpec& spec, const ui::UITheme& ui_theme)
 {
     if (spec.panel.Empty())
     {
@@ -663,7 +665,7 @@ void DrawSetupCard(const Canvas& c, const SetupCardSpec& spec, const theme::UITh
     }
 }
 
-void DrawReaderPanel(const Canvas& c, const ReaderPanelSpec& spec, const theme::UITheme& ui_theme)
+void DrawReaderPanel(const Canvas& c, const ReaderPanelSpec& spec, const ui::UITheme& ui_theme)
 {
     if (spec.panel.Empty())
     {

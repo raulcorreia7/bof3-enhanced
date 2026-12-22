@@ -43,7 +43,7 @@ void Check(bool ok, std::source_location where = std::source_location::current()
 
 constexpr std::array<std::uint8_t, 3> kMessage{'X', 0xff, 0};
 
-class Output final : public machine::TextOutput
+class Output final : public runtime::TextOutput
 {
 public:
     [[nodiscard]] bool Contains(std::string_view /*prefix*/) const override { return true; }
@@ -54,7 +54,7 @@ public:
         return key == "slus-00422.bin.temp.emi.0.dialogue.0" ? "PQ{END}" : "Z{END}";
     }
 
-    [[nodiscard]] machine::TextCluster MeasureNext(std::string_view /*text*/) const override
+    [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view /*text*/) const override
     {
         return {1, 6, false};
     }
@@ -90,7 +90,7 @@ public:
     [[nodiscard]] std::string Describe() const override { return "fixture"; }
 };
 
-class Layer final : public machine::TextOutput
+class Layer final : public runtime::TextOutput
 {
 public:
     std::string_view localized;
@@ -107,7 +107,7 @@ public:
         return key == "slus-00422.bin.temp.emi.0.dialogue.0" ? localized : std::string_view{};
     }
 
-    [[nodiscard]] machine::TextCluster MeasureNext(std::string_view /*text*/) const override
+    [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view /*text*/) const override
     {
         return {1, 6, false};
     }
@@ -127,18 +127,18 @@ void TestSelection(Disc& disc, const std::uint8_t* source)
     Layer layer;
     const auto draw = [source]()
     { return Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 'X', HOOK_TEXT_NORMAL, 3, source, 7); };
-    game::ConnectText(&disc, {"SLUS-00422", files}, &layer);
-    game::TextTransfer(0x80010000U, 7, 0, 0);
+    bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer);
+    bof3::TextTransfer(0x80010000U, 7, 0, 0);
     Check(draw() == 0);
     layer.localized = "QP{END}";
-    game::ConnectText(&disc, {"SLUS-00422", files}, &layer);
+    bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer);
     Check(draw() == 1 && layer.rendered == "Q");
     layer.localized = "R{END}";
-    game::ConnectText(&disc, {"SLUS-00422", files}, &layer);
+    bof3::ConnectText(&disc, {"SLUS-00422", files}, &layer);
     Check(draw() == 1 && layer.rendered == "QR");
-    game::TextTransfer(0x80010000U, 7, 1, 0);
+    bof3::TextTransfer(0x80010000U, 7, 1, 0);
     Check(draw() == 0);
-    game::ConnectText(nullptr, {}, nullptr);
+    bof3::ConnectText(nullptr, {}, nullptr);
 }
 
 void TestArchive()
@@ -158,9 +158,9 @@ void TestArchive()
     const auto* source = ram + 4;
     TestSelection(disc, source);
     Output output;
-    game::TextRuntime runtime(output, 64);
+    bof3::TextRuntime runtime(output, 64);
     runtime.Load("BIN/TEMP.EMI", bytes, 0);
-    game::SetTextPresentation(&runtime);
+    bof3::SetTextPresentation(&runtime);
     Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 6);
     Check(Port_HookEvent(HOOK_TEXT_GET, source, HOOK_TEXT_DIALOGUE, 0, 1, 41) == 0);
     Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, source + 1) == 0);
@@ -171,17 +171,17 @@ void TestArchive()
     ram[4] = 'X';
     runtime.Forget(kBase, kPayload.size());
     Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 8);
-    game::SetTextPresentation(nullptr);
+    bof3::SetTextPresentation(nullptr);
 }
 
-class Presentation final : public game::TextPresentation
+class Presentation final : public bof3::TextPresentation
 {
 public:
-    game::TextCell cell{"界", 12, 12};
+    bof3::TextCell cell{"界", 12, 12};
     int draws = 0;
     int observations = 0;
 
-    void Observe(const std::uint8_t* source, game::TextRequest request) override
+    void Observe(const std::uint8_t* source, bof3::TextRequest request) override
     {
         Check(source == kMessage.data());
         Check(request.family == HOOK_TEXT_SHARED && request.group == 2 && request.slot == 19 &&
@@ -189,7 +189,7 @@ public:
         ++observations;
     }
 
-    const game::TextCell* Find(const std::uint8_t* source, int style) const override
+    const bof3::TextCell* Find(const std::uint8_t* source, int style) const override
     {
         Check(style == HOOK_TEXT_NORMAL);
         return source == kMessage.data() + 1 ? &cell : nullptr;
@@ -201,7 +201,7 @@ public:
         return 64;
     }
 
-    bool Draw(const game::TextCell& selected, game::TextPosition pos) override
+    bool Draw(const bof3::TextCell& selected, bof3::TextPosition pos) override
     {
         Check(&selected == &cell && pos.x == 8 && pos.y == 16 && pos.glyph == 255);
         Check(pos.style == HOOK_TEXT_NORMAL && pos.palette == 3 && pos.layer == 7);
@@ -217,7 +217,7 @@ int main()
     const auto* start = kMessage.data();
     const auto* space = start + 1;
     Presentation presentation;
-    game::SetHookHandlers(
+    bof3::SetHookHandlers(
         [](int id, std::int64_t value, std::va_list args)
         {
             Check(id == HOOK_REWARD_EXP);
@@ -228,7 +228,7 @@ int main()
             Check(id == HOOK_FIELD_STEP);
             return va_arg(args, int);
         });
-    game::SetTextPresentation(&presentation);
+    bof3::SetTextPresentation(&presentation);
     Check(Port_HookEvent(HOOK_TEXT_GET, start, HOOK_TEXT_SHARED, 2, 19, 41) == 0);
     Check(presentation.observations == 1);
     Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, start) == 8);
@@ -241,8 +241,8 @@ int main()
     Check(presentation.draws == 1);
     Check(Port_HookValue(HOOK_REWARD_EXP, 4, 5) == 9);
     Check(Port_HookEvent(HOOK_FIELD_STEP, 6) == 6);
-    game::SetTextPresentation(nullptr);
+    bof3::SetTextPresentation(nullptr);
     Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, space) == 8);
     Check(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 255, HOOK_TEXT_NORMAL, 3, space, 7) == 0);
-    game::SetHookHandlers(nullptr, nullptr);
+    bof3::SetHookHandlers(nullptr, nullptr);
 }

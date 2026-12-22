@@ -11,7 +11,7 @@
 #include <span>
 #include <utility>
 
-namespace engine::ui
+namespace ui
 {
 namespace
 {
@@ -28,8 +28,8 @@ const std::array<NavKeyCodes, kNavKeyCount>& ResolvedNavKeys()
         std::array<NavKeyCodes, kNavKeyCount> out{};
         for (std::size_t i = 0; i < kNavKeyCount; ++i)
         {
-            out[i].key = engine::ResolveKeyName(kNavBindings[i].key);
-            out[i].alt = engine::ResolveKeyName(kNavBindings[i].alt);
+            out[i].key = runtime::ResolveKeyName(kNavBindings[i].key);
+            out[i].alt = runtime::ResolveKeyName(kNavBindings[i].alt);
         }
         return out;
     }();
@@ -63,12 +63,12 @@ constexpr std::array<NavKey, NavInput::kRepeatKeyCount> kRepeatableNavKeys = {
 
 constexpr float RepeatDelay(bool analog_only) noexcept
 {
-    return analog_only ? kUiRepeatDelayAnalogSec : kUiRepeatDelayDigitalSec;
+    return analog_only ? kUIRepeatDelayAnalogSec : kUIRepeatDelayDigitalSec;
 }
 
 constexpr float RepeatStartInterval(bool analog_only) noexcept
 {
-    return analog_only ? kUiRepeatIntervalAnalogSec : kUiRepeatIntervalDigitalSec;
+    return analog_only ? kUIRepeatIntervalAnalogSec : kUIRepeatIntervalDigitalSec;
 }
 
 NavMask AxisDirection(float value, float magnitude, NavKey positive, NavKey negative,
@@ -81,7 +81,7 @@ NavMask AxisDirection(float value, float magnitude, NavKey positive, NavKey nega
     const NavKey direction = value < 0.0F ? negative : positive;
     const NavMask bit = Bit(direction);
     const bool was_held = (static_cast<unsigned>(held) & static_cast<unsigned>(bit)) != 0U;
-    const float threshold = was_held ? kUiStickReleaseDeadzone : kUiStickPressDeadzone;
+    const float threshold = was_held ? kUIStickReleaseDeadzone : kUIStickPressDeadzone;
     return magnitude >= threshold ? bit : 0;
 }
 
@@ -118,11 +118,11 @@ NavMask NavStickFilter::ChooseAxis(NavMask horizontal, NavMask vertical, Axis ax
     }
     if (axis == Axis::Horizontal)
     {
-        return y_magnitude > x_magnitude * kUiStickAxisDominance ? vertical : horizontal;
+        return y_magnitude > x_magnitude * kUIStickAxisDominance ? vertical : horizontal;
     }
     if (axis == Axis::Vertical)
     {
-        return x_magnitude > y_magnitude * kUiStickAxisDominance ? horizontal : vertical;
+        return x_magnitude > y_magnitude * kUIStickAxisDominance ? horizontal : vertical;
     }
     return y_magnitude > x_magnitude ? vertical : horizontal;
 }
@@ -199,9 +199,9 @@ bool NavRepeatState::Step(bool held, bool first_press, bool analog_only, float d
         return false;
     }
     phase = NavRepeatPhase::Repeating;
-    const float interval = std::max(kUiRepeatMinIntervalSec,
+    const float interval = std::max(kUIRepeatMinIntervalSec,
                                     RepeatStartInterval(analog_only) *
-                                        std::pow(kUiRepeatDecay, static_cast<float>(repeat_count)));
+                                        std::pow(kUIRepeatDecay, static_cast<float>(repeat_count)));
     ++repeat_count;
     timer += interval;
     if (timer <= 0.0F)
@@ -253,7 +253,7 @@ NavMask NavInput::Update(const NavSample& sample, float dt)
         else
         {
             m_buffer_timer += dt;
-            if (m_buffer_timer >= kUiTransitionBufferSec)
+            if (m_buffer_timer >= kUITransitionBufferSec)
             {
                 m_prev = static_cast<NavMask>(static_cast<unsigned>(m_prev) &
                                               ~static_cast<unsigned>(m_suppressed));

@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -371,8 +371,8 @@ bool PreviewSnapshotVisuals(std::span<const std::uint8_t> snapshot_bytes, psx::I
     {
         return false;
     }
-    const auto vram = reader.FindChunk(psx::kChunkVram);
-    const auto gpu = reader.FindChunk(psx::kChunkGpu);
+    const auto vram = reader.FindChunk(psx::kChunkVRAM);
+    const auto gpu = reader.FindChunk(psx::kChunkGPU);
     if (!vram || !gpu)
     {
         return false;
@@ -649,7 +649,7 @@ bool ParseEnvelopeText(std::string_view text, SaveStateEnvelope& out)
 }
 } // namespace
 
-std::string ComputeDiscIdentitySha256(psx::IDiscSource& disc, std::string_view boot_exe)
+std::string ComputeDiscIdentitySHA256(psx::IDiscSource& disc, std::string_view boot_exe)
 {
     picosha2::hash256_one_by_one hasher;
     std::size_t hashed_items = 0U;

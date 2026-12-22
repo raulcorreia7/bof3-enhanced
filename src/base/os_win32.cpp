@@ -48,7 +48,7 @@ LONG WINAPI WindowsCrashFilter([[maybe_unused]] EXCEPTION_POINTERS* info)
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
-std::wstring WideFromUtf8(std::string_view text)
+std::wstring WideFromUTF8(std::string_view text)
 {
     if (text.empty())
     {
@@ -348,9 +348,9 @@ std::string_view SharedLibraryExtension() noexcept
 
 namespace detail
 {
-unsigned long ProcessIdForNames() noexcept
+unsigned long ProcessIDForNames() noexcept
 {
-    return static_cast<unsigned long>(GetCurrentProcessId());
+    return static_cast<unsigned long>(GetCurrentProcessID());
 }
 
 void MarkExecutable(const std::filesystem::path& /*path*/) noexcept {}
@@ -380,7 +380,7 @@ bool WaitForParentExit(unsigned long pid) noexcept
 bool LaunchDetached(const std::filesystem::path& executable, const std::vector<std::string>& args,
                     bool helper, std::string* error_out)
 {
-    const std::wstring wide_exe = WideFromUtf8(executable.string());
+    const std::wstring wide_exe = WideFromUTF8(executable.string());
     if (wide_exe.empty())
     {
         SetProcessError(error_out, std::format("could not encode \"{}\"", executable.string()));
@@ -390,7 +390,7 @@ bool LaunchDetached(const std::filesystem::path& executable, const std::vector<s
     for (const std::string& arg : args)
     {
         command.push_back(L' ');
-        command += QuoteWindowsArg(WideFromUtf8(arg));
+        command += QuoteWindowsArg(WideFromUTF8(arg));
     }
     std::vector<wchar_t> cmdline(command.begin(), command.end());
     cmdline.push_back(L'\0');

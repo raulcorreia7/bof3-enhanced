@@ -29,12 +29,12 @@
   #include <arm_neon.h>
 #endif
 
-namespace frontend
+namespace platform
 {
 namespace
 {
-constexpr int kWidth = static_cast<int>(psx::kCanonicalVramWidth);
-constexpr int kHeight = static_cast<int>(psx::kCanonicalVramHeight);
+constexpr int kWidth = static_cast<int>(psx::kCanonicalVRAMWidth);
+constexpr int kHeight = static_cast<int>(psx::kCanonicalVRAMHeight);
 constexpr int kXMask = kWidth - 1;
 constexpr int kYMask = kHeight - 1;
 constexpr int kByteXMask = (kWidth * 2) - 1;
@@ -47,7 +47,7 @@ constexpr int kByteXMask = (kWidth * 2) - 1;
 [[maybe_unused]] constexpr int kAvx2PermLo = 0x20;
 [[maybe_unused]] constexpr int kAvx2PermHi = 0x31;
 constexpr int kBlueChannelShift = 10;
-constexpr int kDefaultLines = psx::GpuRegisters::kDefaultHeight;
+constexpr int kDefaultLines = psx::GPURegisters::kDefaultHeight;
 constexpr int kMaxDisplayWidth = 640;
 constexpr int kMaxDisplayHeight = 480;
 constexpr unsigned kCoordBits = 11U;
@@ -368,7 +368,7 @@ Pixel PackColor(std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept
 
 std::size_t Address(int x, int y) noexcept
 {
-    return (static_cast<std::size_t>(y & kYMask) * psx::kCanonicalVramWidth) +
+    return (static_cast<std::size_t>(y & kYMask) * psx::kCanonicalVRAMWidth) +
            static_cast<std::size_t>(x & kXMask);
 }
 
@@ -435,7 +435,7 @@ template <int Depth> inline Pixel SampleTexel(const RasterState& st, int u_raw, 
 {
     const int v = (v_raw & st.keep_v) | st.set_v;
     const Pixel* tex_row =
-        st.vram + (static_cast<std::size_t>((st.page_y + v) & kYMask) * psx::kCanonicalVramWidth);
+        st.vram + (static_cast<std::size_t>((st.page_y + v) & kYMask) * psx::kCanonicalVRAMWidth);
     return SampleTexelRow<Depth>(st, tex_row, u_raw);
 }
 
@@ -981,7 +981,7 @@ void DrawFlatOpaqueTexturedSpan(Pixel* dst_row, int start, int end, const Raster
                                 int g, int b, SpanUv uv) noexcept
 {
     const int count = end - start + 1;
-    alignas(kSimdAlign) std::array<Pixel, psx::kCanonicalVramWidth> texels;
+    alignas(kSimdAlign) std::array<Pixel, psx::kCanonicalVRAMWidth> texels;
     for (int i = 0; i < count; ++i)
     {
         texels[static_cast<std::size_t>(i)] = SampleTexel<Depth>(
@@ -999,7 +999,7 @@ void DrawTexturedSpanConstV(Pixel* dst_row, int start, int end, const int* dithe
     const int check = st.check_mask;
     const int v = (static_cast<int>(uv.v >> kFracBits) & st.keep_v) | st.set_v;
     const Pixel* tex_row =
-        st.vram + (static_cast<std::size_t>((st.page_y + v) & kYMask) * psx::kCanonicalVramWidth);
+        st.vram + (static_cast<std::size_t>((st.page_y + v) & kYMask) * psx::kCanonicalVRAMWidth);
     for (int x = start; x <= end; ++x)
     {
         Pixel& dest = dst_row[x];
@@ -1143,7 +1143,7 @@ void RasterTexturedTriangle(Pixel* vram, const Vertex& a, const Vertex& b, const
         e2.Clip(start, end);
         if (start <= end)
         {
-            Pixel* dst_row = vram + (static_cast<std::size_t>(y) * psx::kCanonicalVramWidth);
+            Pixel* dst_row = vram + (static_cast<std::size_t>(y) * psx::kCanonicalVRAMWidth);
             const SpanUv uv{.u = u_plane.base + (u_plane.dx * start) + (u_plane.dy * y),
                             .u_dx = u_plane.dx,
                             .v = v_plane.base + (v_plane.dx * start) + (v_plane.dy * y),
@@ -1175,7 +1175,7 @@ void RasterUntexturedTriangle(Pixel* vram, const Vertex& a, const Vertex& b, con
         e2.Clip(start, end);
         if (start <= end)
         {
-            Pixel* dst_row = vram + (static_cast<std::size_t>(y) * psx::kCanonicalVramWidth);
+            Pixel* dst_row = vram + (static_cast<std::size_t>(y) * psx::kCanonicalVRAMWidth);
             DrawUntexturedSpan<Semi, Dither, Shaded>(dst_row, start, end, kDither[y & kDitherMask],
                                                      st,
                                                      EvalSpanColor<Shaded>(colors, a, start, y));
@@ -1380,10 +1380,10 @@ public:
         {
             return false;
         }
-        vram_out.resize(psx::kCanonicalVramBytes);
+        vram_out.resize(psx::kCanonicalVRAMBytes);
         if constexpr (std::endian::native == std::endian::little)
         {
-            std::memcpy(vram_out.data(), m_vram.data(), psx::kCanonicalVramBytes);
+            std::memcpy(vram_out.data(), m_vram.data(), psx::kCanonicalVRAMBytes);
         }
         else
         {
@@ -1399,13 +1399,13 @@ public:
     ValidateSnapshot(std::span<const std::uint8_t> vram_in,
                      std::span<const std::uint8_t> gpu_in) const noexcept override
     {
-        return psx::GpuRegisters::Decode(vram_in, gpu_in).has_value();
+        return psx::GPURegisters::Decode(vram_in, gpu_in).has_value();
     }
 
     bool RestoreSnapshot(std::span<const std::uint8_t> vram_in,
                          std::span<const std::uint8_t> gpu_in) override
     {
-        const auto registers = psx::GpuRegisters::Decode(vram_in, gpu_in);
+        const auto registers = psx::GPURegisters::Decode(vram_in, gpu_in);
         if (!registers)
         {
             return false;
@@ -1450,8 +1450,8 @@ private:
                                                                              SDL_DestroyRenderer};
     std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> m_texture{nullptr,
                                                                           SDL_DestroyTexture};
-    std::array<Pixel, psx::kCanonicalVramWidth * psx::kCanonicalVramHeight> m_vram{};
-    psx::GpuRegisters m_gpu{};
+    std::array<Pixel, psx::kCanonicalVRAMWidth * psx::kCanonicalVRAMHeight> m_vram{};
+    psx::GPURegisters m_gpu{};
     int m_vertical = kDefaultLines;
     bool m_pal = false;
     int m_left = 0;
@@ -1486,7 +1486,7 @@ RasterState SoftwareVideo::MakeRasterState(int clut) const noexcept
     const int clut_x = (clut & kClutXMask) * kClutXStep;
     const int clut_y = (clut >> kClutYShift) & kYMask;
     const Pixel* clut_row =
-        m_vram.data() + (static_cast<std::size_t>(clut_y) * psx::kCanonicalVramWidth);
+        m_vram.data() + (static_cast<std::size_t>(clut_y) * psx::kCanonicalVRAMWidth);
     return {
         .vram = m_vram.data(),
         .clut_row = clut_row,
@@ -1514,7 +1514,7 @@ void SoftwareVideo::Reset()
 
 void SoftwareVideo::HardReset()
 {
-    m_gpu = psx::GpuRegisters{.disp_w = psx::kRetailViewportWidth};
+    m_gpu = psx::GPURegisters{.disp_w = psx::kRetailViewportWidth};
     m_vram.fill(0);
     m_vertical = kDefaultLines;
     m_pal = false;
@@ -1535,7 +1535,7 @@ void SoftwareVideo::ClearImage(const psx::VideoRect& rect, std::uint8_t r, std::
         for (int y = 0; y < rect.h; ++y)
         {
             Pixel* row = m_vram.data() + (static_cast<std::size_t>((rect.y + y) & kYMask) *
-                                          psx::kCanonicalVramWidth);
+                                          psx::kCanonicalVRAMWidth);
             std::fill_n(row + rx, rect.w, color);
         }
         return;
@@ -1561,7 +1561,7 @@ void SoftwareVideo::LoadImage(const psx::VideoRect& rect, const Word* pixels)
             for (int y = 0; y < rect.h; ++y, bytes += row_bytes)
             {
                 Pixel* row = m_vram.data() + (static_cast<std::size_t>((rect.y + y) & kYMask) *
-                                              psx::kCanonicalVramWidth);
+                                              psx::kCanonicalVRAMWidth);
                 std::memcpy(row + rx, bytes, row_bytes);
             }
             return;
@@ -1589,7 +1589,7 @@ void SoftwareVideo::StoreImage(const psx::VideoRect& rect, Word* pixels)
             {
                 const Pixel* row =
                     m_vram.data() +
-                    (static_cast<std::size_t>((rect.y + y) & kYMask) * psx::kCanonicalVramWidth);
+                    (static_cast<std::size_t>((rect.y + y) & kYMask) * psx::kCanonicalVRAMWidth);
                 std::memcpy(bytes, row + rx, row_bytes);
             }
             return;
@@ -1622,15 +1622,15 @@ void SoftwareVideo::MoveImage(const psx::VideoRect& rect, unsigned x, unsigned y
         {
             const Pixel* src_row =
                 m_vram.data() +
-                (static_cast<std::size_t>((rect.y + j) & kYMask) * psx::kCanonicalVramWidth) + sx;
+                (static_cast<std::size_t>((rect.y + j) & kYMask) * psx::kCanonicalVRAMWidth) + sx;
             Pixel* dst_row =
                 m_vram.data() +
-                (static_cast<std::size_t>((dst_y + j) & kYMask) * psx::kCanonicalVramWidth) + dst_x;
+                (static_cast<std::size_t>((dst_y + j) & kYMask) * psx::kCanonicalVRAMWidth) + dst_x;
             std::memmove(dst_row, src_row, row_bytes);
         }
         return;
     }
-    std::array<Pixel, psx::kCanonicalVramWidth> row{};
+    std::array<Pixel, psx::kCanonicalVRAMWidth> row{};
     for (int j = 0; j < height; ++j)
     {
         for (int i = 0; i < width; ++i)
@@ -1672,14 +1672,14 @@ void SoftwareVideo::DrawUntexturedRect(const SpanBounds& b, const Attributes& at
         for (int y = b.y0; y <= b.y1; ++y)
         {
             Pixel* dst_row =
-                m_vram.data() + (static_cast<std::size_t>(y) * psx::kCanonicalVramWidth);
+                m_vram.data() + (static_cast<std::size_t>(y) * psx::kCanonicalVRAMWidth);
             WriteSolidSpan(dst_row, b.left, b.right, solid, st.check_mask);
         }
         return;
     }
     for (int y = b.y0; y <= b.y1; ++y)
     {
-        Pixel* dst_row = m_vram.data() + (static_cast<std::size_t>(y) * psx::kCanonicalVramWidth);
+        Pixel* dst_row = m_vram.data() + (static_cast<std::size_t>(y) * psx::kCanonicalVRAMWidth);
         for (int x = b.left; x <= b.right; ++x)
         {
             if (st.check_mask == 0 || (dst_row[x] & st.check_mask) == 0)
@@ -1718,9 +1718,9 @@ void SoftwareVideo::DrawTexturedRect(const Vertex& origin, const SpanBounds& b, 
                                 const Pixel* tex_row =
                                     m_vram.data() +
                                     (static_cast<std::size_t>((st.page_y + v) & kYMask) *
-                                     psx::kCanonicalVramWidth);
+                                     psx::kCanonicalVRAMWidth);
                                 Pixel* dst_row = m_vram.data() + (static_cast<std::size_t>(y) *
-                                                                  psx::kCanonicalVramWidth);
+                                                                  psx::kCanonicalVRAMWidth);
                                 DrawTexturedRectRow<Depth, Raw, Semi>(dst_row, b.left, b.right,
                                                                       tex_row, u0, du,
                                                                       origin.attributes, st);
@@ -1979,7 +1979,7 @@ void SoftwareVideo::ScanoutRows(std::uint8_t* dst_bytes, int pitch, int w, int h
         auto* row = reinterpret_cast<Word*>(dst_bytes + (static_cast<std::ptrdiff_t>(y) * pitch));
         const Pixel* src_row =
             m_vram.data() +
-            (static_cast<std::size_t>((m_gpu.disp_y + y) & kYMask) * psx::kCanonicalVramWidth);
+            (static_cast<std::size_t>((m_gpu.disp_y + y) & kYMask) * psx::kCanonicalVRAMWidth);
         ExpandScanoutRow15(row, src_row, dx, w, wraps);
     }
 }

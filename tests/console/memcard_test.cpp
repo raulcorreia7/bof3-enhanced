@@ -380,7 +380,7 @@ void TestCorruptCardFallback()
     SetMemCardStore(nullptr);
 }
 
-void TestPerFrameIoLatency()
+void TestPerFrameIOLatency()
 {
     ConfigureMemCards({});
     ResetMemCardPacedVBlanks();
@@ -691,7 +691,7 @@ int RunMemcardTest()
     TestCardEventsAndRawSectors();
     TestMissingCardCreatesBlank();
     TestCorruptCardFallback();
-    TestPerFrameIoLatency();
+    TestPerFrameIOLatency();
     TestEmptyPatternAndFull20CharName();
     TestCapacityAndSectorHardening();
     TestDirtyFlushAndNewCardEvent();

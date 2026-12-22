@@ -19,15 +19,15 @@
 #include <utility>
 #include <vector>
 
-namespace engine
-{
-class ModManager;
-
 namespace ui
 {
 class Canvas;
 class LocalizationLayers;
-}
+} // namespace ui
+
+namespace runtime
+{
+class ModManager;
 
 struct RumbleOutput
 {
@@ -51,10 +51,10 @@ struct ScriptHostCallbacks
     std::function<bool(std::string_view, std::string_view)> host_setting_set;
     std::function<std::vector<std::string>()> host_setting_list;
     std::function<modding::HostInfo()> host_info;
-    std::function<bool(const machine::DevRoomExtension*)> dev_room_register_ext;
-    std::function<void(const machine::DevRoomExtension*)> dev_room_unregister_ext;
-    std::function<bool(const machine::DevRoomWorldExtension*)> dev_room_register_world_ext;
-    std::function<void(const machine::DevRoomWorldExtension*)> dev_room_unregister_world_ext;
+    std::function<bool(const runtime::DevRoomExtension*)> dev_room_register_ext;
+    std::function<void(const runtime::DevRoomExtension*)> dev_room_unregister_ext;
+    std::function<bool(const runtime::DevRoomWorldExtension*)> dev_room_register_world_ext;
+    std::function<void(const runtime::DevRoomWorldExtension*)> dev_room_unregister_world_ext;
     std::function<void(std::uint16_t, const modding::RenderSpellRuleSpec&)> render_set_spell_rule =
         {};
     std::function<void(std::uint16_t)> render_clear_spell_rule = {};
@@ -69,7 +69,7 @@ struct ScriptHostCallbacks
     std::function<std::uint32_t(const modding::RenderDynamicLightSpec&)> render_upsert_light = {};
     std::function<bool(std::uint32_t)> render_remove_light = {};
     std::function<void()> render_clear_lights = {};
-    std::function<std::uint32_t(const modding::RenderVramLightRuleSpec&)> render_add_vram_rule = {};
+    std::function<std::uint32_t(const modding::RenderVRAMLightRuleSpec&)> render_add_vram_rule = {};
     std::function<void()> render_clear_vram_rules = {};
     std::function<void(std::string_view, const modding::RenderMaterialSpec&)> render_set_material =
         {};
@@ -196,8 +196,8 @@ private:
     std::uint32_t RenderUpsertLight(const modding::RenderDynamicLightSpec& light) override;
     bool RenderRemoveLight(std::uint32_t id) override;
     void RenderClearLights() override;
-    std::uint32_t RenderAddVramLightRule(const modding::RenderVramLightRuleSpec& rule) override;
-    void RenderClearVramLightRules() override;
+    std::uint32_t RenderAddVRAMLightRule(const modding::RenderVRAMLightRuleSpec& rule) override;
+    void RenderClearVRAMLightRules() override;
     void RenderSetMaterialProfile(std::string_view key,
                                   const modding::RenderMaterialSpec& mat) override;
     void RenderClearMaterialProfile(std::string_view key) override;
@@ -205,11 +205,11 @@ private:
     void RenderReloadOverrides() override;
 
     static int DevRecordCount(void* context);
-    static bool DevRecordAt(void* context, int index, machine::DevRoomExtensionRecord& out);
+    static bool DevRecordAt(void* context, int index, runtime::DevRoomExtensionRecord& out);
     static bool DevRecordInvoke(void* context, int record_index, char* result,
                                 std::size_t result_cap);
     static int DevStationCount(void* context);
-    static bool DevStationAt(void* context, int index, machine::DevRoomWorldStation& out);
+    static bool DevStationAt(void* context, int index, runtime::DevRoomWorldStation& out);
     static bool DevStationInvoke(void* context, char* result, std::size_t result_cap);
 
     void ClearExtensions();
@@ -230,8 +230,8 @@ private:
     std::vector<RegisteredDevRecord> m_ext_records;
     std::deque<RegisteredDevStation> m_ext_stations;
     std::vector<RegisteredConsoleCmd> m_console_cmds;
-    machine::DevRoomExtension m_dev_ext{};
-    machine::DevRoomWorldExtension m_dev_world_ext{};
+    runtime::DevRoomExtension m_dev_ext{};
+    runtime::DevRoomWorldExtension m_dev_world_ext{};
     bool m_dev_ext_registered = false;
     bool m_dev_world_ext_registered = false;
     std::vector<modding::DrawCommand> m_draw;

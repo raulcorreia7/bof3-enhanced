@@ -7,7 +7,7 @@
 #include <span>
 #include <string_view>
 
-namespace frontend
+namespace platform
 {
 
 class GamepadPool;

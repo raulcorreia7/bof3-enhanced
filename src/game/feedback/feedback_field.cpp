@@ -11,7 +11,7 @@
 namespace
 {
 
-constexpr unsigned kDesertAreaId = 189U;
+constexpr unsigned kDesertAreaID = 189U;
 constexpr unsigned kDesertWaterLowThreshold = 60U;
 constexpr float kDesertWaterLowIntensity = 0.7F;
 constexpr float kFloorDamageMinIntensity = 0.35F;
@@ -24,7 +24,7 @@ unsigned s_step_counter = 0U;
 
 uint8_t InferSurfaceType(unsigned area_id)
 {
-    if (area_id == kDesertAreaId)
+    if (area_id == kDesertAreaID)
     {
         return FB_SURFACE_SAND;
     }
@@ -53,7 +53,7 @@ void HandleFieldStep()
 
 void HandleDesertWater()
 {
-    if (g_SaveData.area_id != kDesertAreaId)
+    if (g_SaveData.area_id != kDesertAreaID)
     {
         return;
     }
@@ -166,7 +166,7 @@ void Bof3FeedbackFieldEvent(int id, va_list context)
         break;
     case HOOK_AREA_ENTER:
     case HOOK_WORLD_MAP_ENTER:
-        if (g_SaveData.area_id != kDesertAreaId)
+        if (g_SaveData.area_id != kDesertAreaID)
         {
             s_desert_water_low_sent = 0;
         }

@@ -19,12 +19,12 @@
 #include <string>
 #include <string_view>
 
-namespace classic
+namespace runtime
 {
 
-const BuildInfo& GetBuildInfo() noexcept
+const ClassicBuildInfo& GetBuildInfo() noexcept
 {
-    static constexpr BuildInfo kInfo{
+    static constexpr ClassicBuildInfo kInfo{
         .version = BOF3_CLASSIC_VERSION,
         .git_commit = ENHANCED_GIT_COMMIT,
         .git_commit_full = ENHANCED_GIT_COMMIT_FULL,
@@ -37,14 +37,14 @@ const BuildInfo& GetBuildInfo() noexcept
 
 std::string VersionText(std::string_view command)
 {
-    const BuildInfo& build = GetBuildInfo();
+    const ClassicBuildInfo& build = GetBuildInfo();
     return std::format("{} {} ({} {})\n", command, build.version, build.git_commit,
                        build.build_type);
 }
 
 std::string BuildInfoText(std::string_view command)
 {
-    const BuildInfo& build = GetBuildInfo();
+    const ClassicBuildInfo& build = GetBuildInfo();
     return std::format("{} {}\nCommit: {}\nBuild type: {}\nCompiler: {}\nTarget: {}\n", command,
                        build.version, build.git_commit_full, build.build_type, build.compiler,
                        build.target);

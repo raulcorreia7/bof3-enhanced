@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -549,7 +549,7 @@ void AppendHelpGroup(std::string& text, std::string_view group, std::string_view
 
 }
 
-std::string HelpText(bool all, const machine::Game& game, std::string_view command)
+std::string HelpText(bool all, const runtime::Game& game, std::string_view command)
 {
     if (command.empty())
     {

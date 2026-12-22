@@ -27,7 +27,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace classic
+namespace runtime
 {
 namespace
 {
@@ -50,10 +50,10 @@ std::filesystem::path ResolveClassicModulePath(const std::filesystem::path& exe_
     {
         return candidate;
     }
-    return machine::LoadedGameModule::ResolvePath(exe_dir / "bof3-classic");
+    return runtime::LoadedGameModule::ResolvePath(exe_dir / "bof3-classic");
 }
 
-void TraceVBlankAudio(const classic_host::AudioOut& audio, const machine::VBlankStep& step,
+void TraceVBlankAudio(const platform::AudioOut& audio, const runtime::VBlankStep& step,
                       unsigned speed)
 {
     if (!core::Trace::Get().Enabled())
@@ -88,19 +88,19 @@ bool IsQuickTitleEnabled()
     return retail_timing == nullptr || std::string_view(retail_timing) != "1";
 }
 
-bool IsLoadingTitle(const machine::Game& game)
+bool IsLoadingTitle(const runtime::Game& game)
 {
     return game.loading_title != nullptr && game.loading_title();
 }
 
-bool RunTickVBlanks(const machine::Game& game, machine::Machine& machine,
-                    classic_host::AudioOut& audio, const classic_host::DefaultPadHost& input,
-                    unsigned vblanks, unsigned speed, bool loading_title)
+bool RunTickVBlanks(const runtime::Game& game, runtime::Machine& machine, platform::AudioOut& audio,
+                    const platform::DefaultPadHost& input, unsigned vblanks, unsigned speed,
+                    bool loading_title)
 {
     bool running = true;
     for (unsigned i = 0U; i < vblanks && running; ++i)
     {
-        const machine::VBlankStep step = machine.RunVBlank({.port1 = input.PollPort1()});
+        const runtime::VBlankStep step = machine.RunVBlank({.port1 = input.PollPort1()});
         running = step.running;
         if (running)
         {
@@ -115,24 +115,24 @@ bool RunTickVBlanks(const machine::Game& game, machine::Machine& machine,
     return running;
 }
 
-void RunPaced(const machine::LoadedGameModule& module, machine::Machine& machine,
-              classic_host::IHostVideo& video, classic_host::AudioOut& audio,
-              const classic_host::DefaultPadHost& input)
+void RunPaced(const runtime::LoadedGameModule& module, runtime::Machine& machine,
+              platform::IHostVideo& video, platform::AudioOut& audio,
+              const platform::DefaultPadHost& input)
 {
     auto close_audio = core::MakeScopeExit([&audio] { audio.Close(); });
     (void)audio.Open();
 
-    const machine::Game& game = module.GameDescriptor();
+    const runtime::Game& game = module.GameDescriptor();
     const bool quick_title = IsQuickTitleEnabled();
 
-    classic_host::PacedLoop loop(game.is_pal);
-    while (!classic_host::QuitRequested())
+    platform::PacedLoop loop(game.is_pal);
+    while (!platform::QuitRequested())
     {
-        classic_host::PollHostEvents();
-        classic_host::ApplyPendingHostFullscreen();
+        platform::PollHostEvents();
+        platform::ApplyPendingHostFullscreen();
         const bool loading_title = quick_title && IsLoadingTitle(game);
         const unsigned speed = loading_title ? kTitleLoadSpeed : 1U;
-        const classic_host::PacedPlan plan = loop.BeginTick(speed);
+        const platform::PacedPlan plan = loop.BeginTick(speed);
         if (plan.slept || plan.vblanks == 0U)
         {
             continue;
@@ -149,9 +149,9 @@ void RunPaced(const machine::LoadedGameModule& module, machine::Machine& machine
     }
 }
 
-std::unique_ptr<psx::IDiscSource> ResolveDisc(const Options& opt, const Config& cfg,
+std::unique_ptr<psx::IDiscSource> ResolveDisc(const ClassicOptions& opt, const Config& cfg,
                                               const std::filesystem::path& exe_dir,
-                                              const machine::Game& game)
+                                              const runtime::Game& game)
 {
     std::error_code ec;
     const char* env_disc = core::GetEnv("BOF3_DISC");
@@ -169,15 +169,15 @@ std::unique_ptr<psx::IDiscSource> ResolveDisc(const Options& opt, const Config& 
 
 int ReportInitFailure(std::string_view title)
 {
-    const std::string_view err = classic_host::LastHostInitError();
-    classic_host::ShowHostErrorDialog(title, err.empty() ? "Video initialization failed." : err);
-    classic_host::ShutdownPlatform();
+    const std::string_view err = platform::LastHostInitError();
+    platform::ShowHostErrorDialog(title, err.empty() ? "Video initialization failed." : err);
+    platform::ShutdownPlatform();
     return 1;
 }
 
 int RunApp(int argc, char** argv)
 {
-    const Options opt = ParseOptions(argc, argv);
+    const ClassicOptions opt = ParseOptions(argc, argv);
     const char* exe = argc > 0 ? argv[0] : "bof3-classic";
     if (opt.help || opt.invalid)
     {
@@ -194,27 +194,27 @@ int RunApp(int argc, char** argv)
         std::fputs(BuildInfoText().c_str(), stdout);
         return 0;
     }
-    const std::filesystem::path exe_dir = classic_host::ExecutableDir();
+    const std::filesystem::path exe_dir = platform::ExecutableDir();
     const std::filesystem::path module_path = ResolveClassicModulePath(exe_dir);
-    const machine::GameModuleHost module_host{
-        .edition = machine::GameModuleEdition::kClassic,
+    const runtime::GameModuleHost module_host{
+        .edition = runtime::GameModuleEdition::kClassic,
     };
-    const machine::SharedLibraryOps library_ops{
-        .open = &classic_host::OpenSharedLibrary,
-        .find_function = &classic_host::FindSharedLibraryFunction,
-        .close = &classic_host::CloseSharedLibrary,
+    const runtime::SharedLibraryOps library_ops{
+        .open = &platform::OpenSharedLibrary,
+        .find_function = &platform::FindSharedLibraryFunction,
+        .close = &platform::CloseSharedLibrary,
     };
     std::string module_error;
     auto game_module =
-        machine::LoadedGameModule::Load(module_path, module_host, library_ops, module_error);
+        runtime::LoadedGameModule::Load(module_path, module_host, library_ops, module_error);
     if (!game_module)
     {
         std::fprintf(stderr, "bof3-classic: %s\n", module_error.c_str());
         return kUsageExitCode;
     }
-    const machine::Game& game = game_module->GameDescriptor();
+    const runtime::Game& game = game_module->GameDescriptor();
     const std::filesystem::path cfg_dir =
-        classic_host::ResolveConfigDir(game.config_name, FindConfigName(exe_dir));
+        platform::ResolveConfigDir(game.config_name, FindConfigName(exe_dir));
     const Config cfg = LoadConfig(exe_dir, cfg_dir);
     auto disc = ResolveDisc(opt, cfg, exe_dir, game);
     if (!disc)
@@ -226,26 +226,26 @@ int RunApp(int argc, char** argv)
     const char* env_renderer = core::GetEnv("BOF3_RENDERER");
     const std::string_view renderer =
         ResolveRenderer(opt.renderer, env_renderer != nullptr ? env_renderer : "", cfg.renderer);
-    classic_host::SetPreferredRenderer(renderer);
+    platform::SetPreferredRenderer(renderer);
     ApplyFaithfulDefaults(opt.fullscreen || cfg.fullscreen,
                           std::format("{} (Classic)", game.title));
-    if (!classic_host::InitHostPlatform())
+    if (!platform::InitHostPlatform())
     {
         return ReportInitFailure(game.title);
     }
-    classic_host::IHostVideo& video = classic_host::HostVideo();
-    auto machine = machine::Machine::Create(*disc, game, video);
+    platform::IHostVideo& video = platform::HostVideo();
+    auto machine = runtime::Machine::Create(*disc, game, video);
     if (!machine)
     {
         return ReportInitFailure(game.title);
     }
     ConfigureCards(cfg, cfg_dir);
-    classic_host::DefaultPadHost input;
-    classic_host::AudioOut audio;
+    platform::DefaultPadHost input;
+    platform::AudioOut audio;
     audio.SetFastForwardAudio(cfg.fast_forward_audio);
     RunPaced(*game_module, *machine, video, audio, input);
     machine.reset();
-    classic_host::ShutdownPlatform();
+    platform::ShutdownPlatform();
     core::Log::Close();
     return 0;
 }
@@ -255,5 +255,5 @@ int RunApp(int argc, char** argv)
 
 int main(int argc, char** argv)
 {
-    return classic::RunApp(argc, argv);
+    return runtime::RunApp(argc, argv);
 }

@@ -14,15 +14,15 @@
 
 namespace
 {
-game::EmiLoader* s_active_loader = nullptr;
+bof3::EmiLoader* s_active_loader = nullptr;
 
-game::EmiLoader& DefaultLoader()
+bof3::EmiLoader& DefaultLoader()
 {
-    static game::EmiLoader s_default;
+    static bof3::EmiLoader s_default;
     return s_default;
 }
 
-bool TransferCoversCode(const machine::ProgramImage& image, std::uint32_t destination,
+bool TransferCoversCode(const runtime::ProgramImage& image, std::uint32_t destination,
                         std::uint32_t size)
 {
     if (!image.HasCodeRange())
@@ -35,7 +35,7 @@ bool TransferCoversCode(const machine::ProgramImage& image, std::uint32_t destin
 
 }
 
-namespace game
+namespace bof3
 {
 
 EmiLoader* EmiLoader::Active() noexcept
@@ -106,7 +106,7 @@ int EmiLoader::OnLoadEntry(std::uint32_t load_arg, std::uint32_t first_word,
 void EmiLoader::SelectEntryCandidate(std::uint32_t load_arg, std::uint32_t first_word,
                                      std::uint32_t bytes_left)
 {
-    const machine::ProgramImage* candidate = m_registry->Find(load_arg, first_word);
+    const runtime::ProgramImage* candidate = m_registry->Find(load_arg, first_word);
     if (candidate == nullptr)
     {
         return;
@@ -124,14 +124,14 @@ void EmiLoader::SelectEntryCandidate(std::uint32_t load_arg, std::uint32_t first
                     candidate->code_end);
 }
 
-bool EmiLoader::Install(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
+bool EmiLoader::Install(runtime::OverlayRegistry& registry, psx::IDiscSource& disc,
                         const EmiLoaderBindings& bindings)
 {
     disc.BindSlotLbas({bindings.slot_lbas, bindings.slot_count});
 
     m_registry = &registry;
     m_bindings = bindings;
-    const machine::ProgramImage* exe = registry.Named(bindings.exe_image_name);
+    const runtime::ProgramImage* exe = registry.Named(bindings.exe_image_name);
     if (exe == nullptr)
     {
         core::Log::Error("game",
@@ -158,7 +158,7 @@ void EmiLoader::ResetPending()
     }
 }
 
-bool InstallEmiLoader(machine::OverlayRegistry& registry, psx::IDiscSource& disc,
+bool InstallEmiLoader(runtime::OverlayRegistry& registry, psx::IDiscSource& disc,
                       const EmiLoaderBindings& bindings)
 {
     return DefaultLoader().Install(registry, disc, bindings);

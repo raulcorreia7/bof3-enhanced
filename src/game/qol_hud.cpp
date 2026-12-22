@@ -35,7 +35,7 @@ extern "C"
 enum : std::uint16_t
 {
     kBattleUpdateStep = 2,
-    kDesertAreaId = 189,
+    kDesertAreaID = 189,
     kDesertWaterMax = 0xF0,
     kDesertDuskClock = 0x1E0,
     kDesertCompassCount = 16,
@@ -134,7 +134,7 @@ static void DecodeItemCode(uint16_t packed, char* dst, size_t dst_cap)
         dst[0] = '\0';
         return;
     }
-    game::DecodeRecordName(Item_GetRecord(cat, item_id), kItemNameBytes, dst, dst_cap);
+    bof3::DecodeRecordName(Item_GetRecord(cat, item_id), kItemNameBytes, dst, dst_cap);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -166,7 +166,7 @@ int QolReadBattleInspect(QolBattleInspect* out)
         }
         row = &out->enemies[out->enemy_count++];
         row->alive = (enemy->hp > 0 && !(enemy->status & STATUS_KO)) ? 1 : 0;
-        game::DecodeRecordName(enemy->name, sizeof(enemy->name), row->name, sizeof(row->name));
+        bof3::DecodeRecordName(enemy->name, sizeof(enemy->name), row->name, sizeof(row->name));
         row->hp = enemy->hp;
         row->max_hp = enemy->stats.max_hp;
         row->level = enemy->level;
@@ -201,7 +201,7 @@ int QolReadFieldTelemetry(QolFieldTelemetry* out)
     out->area_id = g_GameArea.area_id;
     out->encounter_steps = g_EncounterSteps > 0 ? g_EncounterSteps : 0;
     out->encounter_threshold = g_EncounterStepThreshold;
-    out->in_desert = g_GameArea.area_id == kDesertAreaId ? 1 : 0;
+    out->in_desert = g_GameArea.area_id == kDesertAreaID ? 1 : 0;
     out->desert_water = g_SaveData.desert.reserve;
     out->desert_water_max = kDesertWaterMax;
     out->desert_clock = g_SaveData.desert.clock;
@@ -314,7 +314,7 @@ int QolPollMasterAlert(QolMasterAlert* out)
             }
             BIT_ARRAY_SET(s_master_alerted[index], ability);
             out->master[0] = 0;
-            game::DecodeRecordName(chr->name, sizeof(chr->name), out->character,
+            bof3::DecodeRecordName(chr->name, sizeof(chr->name), out->character,
                                    sizeof(out->character));
             return 1;
         }

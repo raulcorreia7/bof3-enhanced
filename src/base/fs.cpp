@@ -157,7 +157,7 @@ bool WriteFileAtomicImpl(const std::filesystem::path& file_path, std::span<const
 
 }
 
-std::string PathUtf8(const std::filesystem::path& path)
+std::string PathUTF8(const std::filesystem::path& path)
 {
     const std::u8string u8 = path.u8string();
     return {reinterpret_cast<const char*>(u8.data()), u8.size()};

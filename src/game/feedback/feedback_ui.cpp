@@ -98,7 +98,7 @@ void DispatchSePlay(int se_id)
 
 } // namespace
 
-void Bof3FeedbackUiEvent(int id, va_list context)
+void Bof3FeedbackUIEvent(int id, va_list context)
 {
     switch (id)
     {

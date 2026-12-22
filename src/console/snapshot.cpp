@@ -21,26 +21,26 @@ namespace psx
 namespace
 {
 // Fixed little-endian v1 layout, including the reserved final byte.
-using Reg = GpuRegisters;
-constexpr std::array kGpuWords{&Reg::disp_x,        &Reg::disp_y,       &Reg::disp_w,
+using Reg = GPURegisters;
+constexpr std::array kGPUWords{&Reg::disp_x,        &Reg::disp_y,       &Reg::disp_w,
                                &Reg::disp_h,        &Reg::disp_horiz,   &Reg::draw_offset_x,
                                &Reg::draw_offset_y, &Reg::area_start_x, &Reg::area_start_y,
                                &Reg::area_end_x,    &Reg::area_end_y};
-constexpr std::array kGpuFlags{&Reg::disp_on,    &Reg::display_rgb24, &Reg::tex_flip_x,
+constexpr std::array kGPUFlags{&Reg::disp_on,    &Reg::display_rgb24, &Reg::tex_flip_x,
                                &Reg::tex_flip_y, &Reg::dither_flag,   &Reg::set_mask,
                                &Reg::check_mask};
-constexpr std::size_t kWindowOffset = kGpuWords.size() * sizeof(std::uint32_t);
+constexpr std::size_t kWindowOffset = kGPUWords.size() * sizeof(std::uint32_t);
 constexpr std::size_t kPageOffset = kWindowOffset + sizeof(std::uint32_t);
 constexpr std::size_t kFlagsOffset = kPageOffset + sizeof(std::uint16_t);
-constexpr std::size_t kGpuBytes = kFlagsOffset + sizeof(std::uint16_t);
+constexpr std::size_t kGPUBytes = kFlagsOffset + sizeof(std::uint16_t);
 
-bool ValidRegisters(const GpuRegisters& state) noexcept
+bool ValidRegisters(const GPURegisters& state) noexcept
 {
     // Reversed drawing corners disable drawing and are valid register values.
     const auto valid_corner = [](int x, int y)
     {
-        return static_cast<unsigned>(x) < kCanonicalVramWidth &&
-               static_cast<unsigned>(y) < kCanonicalVramHeight;
+        return static_cast<unsigned>(x) < kCanonicalVRAMWidth &&
+               static_cast<unsigned>(y) < kCanonicalVRAMHeight;
     };
     constexpr int kOffsetLimit = 1024;
     return valid_corner(state.area_start_x, state.area_start_y) &&
@@ -48,57 +48,57 @@ bool ValidRegisters(const GpuRegisters& state) noexcept
            valid_corner(state.disp_x, state.disp_y) && state.draw_offset_x >= -kOffsetLimit &&
            state.draw_offset_x < kOffsetLimit && state.draw_offset_y >= -kOffsetLimit &&
            state.draw_offset_y < kOffsetLimit && state.disp_w > 0 &&
-           std::cmp_less_equal(state.disp_w, kCanonicalVramWidth) && state.disp_h > 0 &&
-           std::cmp_less_equal(state.disp_h, kCanonicalVramHeight);
+           std::cmp_less_equal(state.disp_w, kCanonicalVRAMWidth) && state.disp_h > 0 &&
+           std::cmp_less_equal(state.disp_h, kCanonicalVRAMHeight);
 }
 }
 
-bool GpuRegisters::Encode(std::vector<std::uint8_t>& gpu) const
+bool GPURegisters::Encode(std::vector<std::uint8_t>& gpu) const
 {
     if (!ValidRegisters(*this))
     {
         return false;
     }
-    gpu.resize(kGpuBytes);
-    for (std::size_t i = 0; i < kGpuWords.size(); ++i)
+    gpu.resize(kGPUBytes);
+    for (std::size_t i = 0; i < kGPUWords.size(); ++i)
     {
         core::WriteLe32(gpu.data() + (i * sizeof(std::uint32_t)),
-                        static_cast<std::uint32_t>(this->*kGpuWords[i]));
+                        static_cast<std::uint32_t>(this->*kGPUWords[i]));
     }
     core::WriteLe32(gpu.data() + kWindowOffset, cur_twin);
     core::WriteLe16(gpu.data() + kPageOffset, cur_tpage);
     std::uint16_t flags = 0U;
-    for (std::size_t i = 0; i < kGpuFlags.size(); ++i)
+    for (std::size_t i = 0; i < kGPUFlags.size(); ++i)
     {
-        flags |= static_cast<std::uint16_t>((this->*kGpuFlags[i] ? 1U : 0U) << i);
+        flags |= static_cast<std::uint16_t>((this->*kGPUFlags[i] ? 1U : 0U) << i);
     }
     core::WriteLe16(gpu.data() + kFlagsOffset, flags);
     return true;
 }
 
-std::optional<GpuRegisters> GpuRegisters::Decode(std::span<const std::uint8_t> vram,
+std::optional<GPURegisters> GPURegisters::Decode(std::span<const std::uint8_t> vram,
                                                  std::span<const std::uint8_t> gpu) noexcept
 {
-    if (vram.size() != kCanonicalVramBytes || gpu.size() != kGpuBytes)
+    if (vram.size() != kCanonicalVRAMBytes || gpu.size() != kGPUBytes)
     {
         return std::nullopt;
     }
-    GpuRegisters state{};
-    for (std::size_t i = 0; i < kGpuWords.size(); ++i)
+    GPURegisters state{};
+    for (std::size_t i = 0; i < kGPUWords.size(); ++i)
     {
-        state.*kGpuWords[i] =
+        state.*kGPUWords[i] =
             static_cast<std::int32_t>(core::ReadLe32(gpu.data() + (i * sizeof(std::uint32_t))));
     }
     state.cur_twin = core::ReadLe32(gpu.data() + kWindowOffset);
     state.cur_tpage = core::ReadLe16(gpu.data() + kPageOffset);
     const auto flags = core::ReadLe16(gpu.data() + kFlagsOffset);
-    if ((flags >> kGpuFlags.size()) != 0U || !ValidRegisters(state))
+    if ((flags >> kGPUFlags.size()) != 0U || !ValidRegisters(state))
     {
         return std::nullopt;
     }
-    for (std::size_t i = 0; i < kGpuFlags.size(); ++i)
+    for (std::size_t i = 0; i < kGPUFlags.size(); ++i)
     {
-        state.*kGpuFlags[i] = (flags & (1U << i)) != 0U;
+        state.*kGPUFlags[i] = (flags & (1U << i)) != 0U;
     }
     return state;
 }
@@ -179,12 +179,12 @@ std::uint32_t ComputePayloadCrc32(std::span<const std::uint8_t> payload) noexcep
     return ~crc;
 }
 
-bool HasChunkId(std::span<const ChunkId> ids, const ChunkId& target)
+bool HasChunkID(std::span<const ChunkID> ids, const ChunkID& target)
 {
     return std::ranges::find(ids, target) != ids.end();
 }
 
-bool HasChunkViewId(std::span<const SnapshotChunkView> chunks, const ChunkId& target)
+bool HasChunkViewID(std::span<const SnapshotChunkView> chunks, const ChunkID& target)
 {
     return std::ranges::any_of(chunks, [&target](const SnapshotChunkView& chunk)
                                { return chunk.id == target; });
@@ -223,7 +223,7 @@ SnapshotError ParseNextChunk(std::span<const std::uint8_t> payload, std::size_t&
     {
         return SnapshotError::TruncatedChunk;
     }
-    ChunkId id{};
+    ChunkID id{};
     core::MemoryCopy(id.bytes.data(), payload.data() + offset, id.bytes.size());
     const std::uint32_t byte_size = core::ReadLe32(payload.data() + offset + kChunkSizeOffset);
     const std::uint32_t chunk_version =
@@ -238,7 +238,7 @@ SnapshotError ParseNextChunk(std::span<const std::uint8_t> payload, std::size_t&
     {
         return SnapshotError::TruncatedChunk;
     }
-    if (HasChunkViewId(chunks, id))
+    if (HasChunkViewID(chunks, id))
     {
         return SnapshotError::DuplicateChunk;
     }
@@ -330,14 +330,14 @@ void SnapshotWriter::Reset(std::uint64_t vsync_count, std::uint32_t flags)
     m_ext_used = m_ext_storage.size() >= kSnapshotHeaderSize ? kSnapshotHeaderSize : 0U;
 }
 
-SnapshotError SnapshotWriter::AddChunk(const ChunkId& id, std::span<const std::uint8_t> data,
+SnapshotError SnapshotWriter::AddChunk(const ChunkID& id, std::span<const std::uint8_t> data,
                                        std::uint32_t chunk_version)
 {
     if (m_chunk_ids.size() >= kMaxSnapshotChunkCount)
     {
         return SnapshotError::TooManyChunks;
     }
-    if (HasChunkId(m_chunk_ids, id))
+    if (HasChunkID(m_chunk_ids, id))
     {
         return SnapshotError::DuplicateChunk;
     }
@@ -482,7 +482,7 @@ SnapshotError SnapshotReader::Open(std::span<const std::uint8_t> bytes, Snapshot
     return SnapshotError::Ok;
 }
 
-std::optional<SnapshotChunkView> SnapshotReader::FindChunk(const ChunkId& id) const
+std::optional<SnapshotChunkView> SnapshotReader::FindChunk(const ChunkID& id) const
 {
     for (const SnapshotChunkView& chunk : m_chunks)
     {
@@ -500,7 +500,7 @@ SnapshotArchive::SnapshotArchive(std::uint64_t vsync_count, std::uint32_t flags)
     m_header.flags = flags;
 }
 
-SnapshotError SnapshotArchive::AddChunk(const ChunkId& id, std::span<const std::uint8_t> data,
+SnapshotError SnapshotArchive::AddChunk(const ChunkID& id, std::span<const std::uint8_t> data,
                                         std::uint32_t chunk_version)
 {
     if (m_chunks.size() >= kMaxSnapshotChunkCount)
@@ -524,7 +524,7 @@ SnapshotError SnapshotArchive::AddChunk(const ChunkId& id, std::span<const std::
     return SnapshotError::Ok;
 }
 
-const SnapshotChunk* SnapshotArchive::FindChunk(const ChunkId& id) const
+const SnapshotChunk* SnapshotArchive::FindChunk(const ChunkID& id) const
 {
     for (const SnapshotChunk& chunk : m_chunks)
     {

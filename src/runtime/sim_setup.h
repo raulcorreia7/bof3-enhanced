@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace sim
+namespace runtime
 {
 
 struct SimSetup
@@ -30,6 +30,6 @@ struct SimSetup
     [[nodiscard]] bool Active() const noexcept;
 };
 
-bool LoadSimSetupToml(const std::filesystem::path& path, SimSetup& out, std::string& error);
+bool LoadSimSetupTOML(const std::filesystem::path& path, SimSetup& out, std::string& error);
 
 }

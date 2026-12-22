@@ -36,7 +36,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -73,7 +73,7 @@ struct BootButton
 
 void DismissBoot(OverlayState& ov)
 {
-    overlay_detail::DismissBootPrompt(ov);
+    ui::detail::DismissBootPrompt(ov);
 }
 
 std::vector<BootButton> BootButtons(const OverlayState& ov)
@@ -89,7 +89,7 @@ std::vector<BootButton> BootButtons(const OverlayState& ov)
                        {
                            if (!s.boot.crash_folder.empty())
                            {
-                               (void)frontend::OpenDirectoryUrl(s.boot.crash_folder);
+                               (void)platform::OpenDirectoryURL(s.boot.crash_folder);
                            }
                        }});
         out.push_back({"Dismiss", DismissBoot});
@@ -195,18 +195,18 @@ float DrawBootCardText(const ui::Canvas& c, const ui::Rect& card, float pad, flo
                        std::span<const std::string> lines)
 {
     float y = card.y0 + pad;
-    c.Text(ui::Vec2(card.x0 + pad, y), f * kHeadingFontEm, ui::Color(theme::kTextPrimary),
+    c.Text(ui::Vec2(card.x0 + pad, y), f * kHeadingFontEm, ui::Color(ui::kTextPrimary),
            c.Fit(heading, f * kHeadingFontEm, inner, true), true);
     y += f * kHeadingStepEm;
     if (!subtitle.empty())
     {
-        c.Text(ui::Vec2(card.x0 + pad, y), f * kSubtitleFontEm, ui::Color(theme::kTextSecondary),
+        c.Text(ui::Vec2(card.x0 + pad, y), f * kSubtitleFontEm, ui::Color(ui::kTextSecondary),
                c.Fit(subtitle, f * kSubtitleFontEm, inner));
         y += f * kSubtitleStepEm;
     }
     for (const std::string& l : lines)
     {
-        c.Text(ui::Vec2(card.x0 + pad, y), f, ui::Color(theme::kTextPrimary), l);
+        c.Text(ui::Vec2(card.x0 + pad, y), f, ui::Color(ui::kTextPrimary), l);
         c.Note(ui::ProbeKind::Label, "boot-line",
                ui::Rect{card.x0 + pad, y, card.x0 + pad + c.Measure(l, f).x,
                         y + (f * kBodyLineHeightEm)});
@@ -217,7 +217,7 @@ float DrawBootCardText(const ui::Canvas& c, const ui::Rect& card, float pad, flo
 
 void DrawBootButtons(const ui::Canvas& c, OverlayState& ov, float x0, float y0, float f,
                      std::span<const BootButton> buttons, std::span<const ui::Rect> btn_rects,
-                     const theme::UITheme& ui_theme)
+                     const ui::UITheme& ui_theme)
 {
     const ui::InputState in = c.Input();
     for (std::size_t i = 0; i < buttons.size(); ++i)
@@ -302,7 +302,7 @@ void StepBootLoopNav(OverlayState& ov, const PadDeviceState& pad)
         const ui::NavMask fired = ov.nav.Update(ui::NavSample{.digital = held}, dt);
         if (fired != 0U)
         {
-            overlay_detail::HandleDiscPickerPathPad(ov, fired);
+            ui::detail::HandleDiscPickerPathPad(ov, fired);
         }
         return;
     }
@@ -342,7 +342,7 @@ void HandleBootKeyDown(OverlayState& ov, const SDL_KeyboardEvent& key)
 {
     if (ov.boot_phase == BootPhase::Picker)
     {
-        overlay_detail::HandleDiscPickerKeyDown(ov, key);
+        ui::detail::HandleDiscPickerKeyDown(ov, key);
         return;
     }
     if (key.key == SDLK_ESCAPE)
@@ -352,7 +352,7 @@ void HandleBootKeyDown(OverlayState& ov, const SDL_KeyboardEvent& key)
     else if (key.key == SDLK_F && ov.boot_phase == BootPhase::CrashRecovery &&
              !ov.boot.crash_folder.empty())
     {
-        (void)frontend::OpenDirectoryUrl(ov.boot.crash_folder);
+        (void)platform::OpenDirectoryURL(ov.boot.crash_folder);
     }
 }
 
@@ -415,7 +415,7 @@ void ResetBootPromptFields(OverlayState& ov)
     ov.boot.crash_folder.clear();
 }
 
-std::string BootPickerMessage(const machine::Game& game, std::string_view message)
+std::string BootPickerMessage(const runtime::Game& game, std::string_view message)
 {
     return message.empty()
                ? std::format("Select your {} ({}, {}) .cue, raw .bin or extracted BIN "
@@ -425,14 +425,14 @@ std::string BootPickerMessage(const machine::Game& game, std::string_view messag
                : std::string(message);
 }
 
-bool RunBootModal(const machine::Game& game, BootPhase phase, std::string title,
+bool RunBootModal(const runtime::Game& game, BootPhase phase, std::string title,
                   std::string message, std::string log_path, const DiscCheck* check,
                   const Settings* settings, Settings* editable_settings = nullptr,
                   std::filesystem::path settings_file = {})
 {
-    frontend::SetHeadlessMode(false);
+    platform::SetHeadlessMode(false);
     const std::string win_title(game.title);
-    frontend::SetWindowTitle(win_title.c_str());
+    platform::SetWindowTitle(win_title.c_str());
     CSDLInput input;
     input.Install({});
     OverlayController controller;
@@ -452,11 +452,11 @@ bool RunBootModal(const machine::Game& game, BootPhase phase, std::string title,
     ov.boot.check = check;
     if (phase == BootPhase::Picker)
     {
-        overlay_detail::PopulateDiscPicker(ov, game, settings);
+        ui::detail::PopulateDiscPicker(ov, game, settings);
     }
-    while (!ov.boot.accepted && !ov.boot.dismissed && !frontend::QuitRequested())
+    while (!ov.boot.accepted && !ov.boot.dismissed && !platform::QuitRequested())
     {
-        frontend::PollHostEvents();
+        platform::PollHostEvents();
         (void)input.PollRouter();
         StepBootLoopNav(ov, input.GamepadState());
         if (phase == BootPhase::Picker && ov.boot.validation == BootValidationKind::Success &&
@@ -468,17 +468,20 @@ bool RunBootModal(const machine::Game& game, BootPhase phase, std::string title,
         }
         if (phase == BootPhase::Picker)
         {
-            (void)overlay_detail::TryAcceptPendingBootDisc(ov);
+            (void)ui::detail::TryAcceptPendingBootDisc(ov);
         }
-        frontend::PresentPausedFrame();
+        platform::PresentPausedFrame();
     }
     return ov.boot.accepted;
 }
 
 } // namespace
 
-namespace overlay_detail
+} // namespace runtime
+
+namespace ui::detail
 {
+using namespace runtime;
 
 void HandleBootSDLEvent(OverlayState& ov, const SDL_Event& event)
 {
@@ -513,7 +516,7 @@ void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_v
     const float f = c.Px(kFontPx);
     const float pad = f * kPadEm;
     const float margin = c.Px(kMarginPx);
-    c.Fill(frame.Window(), ui::Color(theme::kBackdropOpaque));
+    c.Fill(frame.Window(), ui::Color(ui::kBackdropOpaque));
     const float hint_h = f * kHintHeightEm;
     const float card_w = std::min(frame.Safe().W() - (margin * kDouble),
                                   core::Clamp(frame.Safe().W() * kCardWidthFrac,
@@ -526,13 +529,13 @@ void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_v
     const float head_h = (f * kHeadingStepEm) + (subtitle.empty() ? 0.0F : f * kSubtitleStepEm);
     const ui::Rect card =
         LayoutBootCardRect(frame, margin, hint_h, pad, f, card_w, head_h, btn_layout.height, lines);
-    const theme::UITheme ui_theme = ActiveTheme(ov);
+    const ui::UITheme ui_theme = ActiveTheme(ov);
     ui::DrawThemedPanel(c, card, ui_theme, 1.0F, f * kCardRadiusEm);
     if (!ui_theme.HasSkin())
     {
         const bool warn_bar = is_fatal || ov.boot_phase == BootPhase::CrashRecovery;
         c.Fill(ui::Rect{card.x0, card.y0, card.x1, card.y0 + c.Px(kAccentBarPx)},
-               ui::Color(warn_bar ? theme::kDanger : ui_theme.accent));
+               ui::Color(warn_bar ? ui::kDanger : ui_theme.accent));
     }
     c.Note(ui::ProbeKind::Region, "boot", card);
     const float body_end = DrawBootCardText(c, card, pad, inner, f, heading, subtitle, lines);
@@ -547,16 +550,19 @@ void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_v
     c.Note(ui::ProbeKind::Region, "boot-footer", hints);
 }
 
-} // namespace overlay_detail
+} // namespace ui::detail
 
-bool RunBootDiscPicker(const machine::Game& game, std::string_view message, const DiscCheck& check,
+namespace runtime
+{
+
+bool RunBootDiscPicker(const runtime::Game& game, std::string_view message, const DiscCheck& check,
                        const Settings* settings)
 {
     return RunBootModal(game, BootPhase::Picker, std::string(game.title),
                         BootPickerMessage(game, message), {}, &check, settings);
 }
 
-void RunBootFatal(const machine::Game& game, std::string_view sentence,
+void RunBootFatal(const runtime::Game& game, std::string_view sentence,
                   const std::filesystem::path& log_path)
 {
     (void)RunBootModal(game, BootPhase::Fatal, std::format("{} cannot start", game.title),
@@ -585,20 +591,20 @@ CrashRecoveryChoice OverlayController::RunCrashRecovery(std::string_view summary
                           : std::string(summary);
     ov.boot.crash_can_resume = can_resume;
     ov.boot.crash_folder = crash_folder;
-    while (!ov.boot.accepted && !ov.boot.dismissed && !frontend::QuitRequested())
+    while (!ov.boot.accepted && !ov.boot.dismissed && !platform::QuitRequested())
     {
-        frontend::PollHostEvents();
+        platform::PollHostEvents();
         if (ov.cfg.input != nullptr)
         {
             (void)ov.cfg.input->PollRouter();
         }
-        StepBootLoopNav(ov, overlay_detail::ActivePadState(ov));
-        frontend::PresentPausedFrame();
+        StepBootLoopNav(ov, ui::detail::ActivePadState(ov));
+        platform::PresentPausedFrame();
     }
     return ov.boot.accepted ? CrashRecoveryChoice::Resume : CrashRecoveryChoice::Dismiss;
 }
 
-std::string WrongDiscSentence(const std::optional<std::string>& found, const machine::Game& game,
+std::string WrongDiscSentence(const std::optional<std::string>& found, const runtime::Game& game,
                               std::string_view reason)
 {
     if (!found)
@@ -620,36 +626,36 @@ std::string WrongDiscSentence(const std::optional<std::string>& found, const mac
 
 std::filesystem::path ExecutableDir()
 {
-    return frontend::ExecutableDir();
+    return platform::ExecutableDir();
 }
 
 bool IsPortableMode()
 {
     constexpr std::string_view kPortableMarker = "portable.txt";
     std::error_code ec;
-    const std::filesystem::path exe_dir = frontend::ExecutableDir();
+    const std::filesystem::path exe_dir = platform::ExecutableDir();
     return !exe_dir.empty() && std::filesystem::exists(exe_dir / kPortableMarker, ec);
 }
 
 std::filesystem::path SettingsDir(std::string_view config_name)
 {
-    return frontend::ResolveConfigDir(config_name);
+    return platform::ResolveConfigDir(config_name);
 }
 
-bool AskForDisc(const machine::Game& game, std::string_view message, const DiscCheck& check,
+bool AskForDisc(const runtime::Game& game, std::string_view message, const DiscCheck& check,
                 const std::filesystem::path& settings_file, Settings* settings)
 {
-    return !frontend::IsWindowlessVideoDriver() &&
+    return !platform::IsWindowlessVideoDriver() &&
            RunBootModal(game, BootPhase::Picker, std::string(game.title),
                         BootPickerMessage(game, message), {}, &check, settings, settings,
                         settings_file);
 }
 
-void ShowFatal(const machine::Game& game, std::string_view sentence)
+void ShowFatal(const runtime::Game& game, std::string_view sentence)
 {
     const auto log = core::Log::Path();
-    if (!frontend::IsWindowlessVideoDriver() &&
-        std::string_view(frontend::GetGpuDriverName()) != "none")
+    if (!platform::IsWindowlessVideoDriver() &&
+        std::string_view(platform::GetGPUDriverName()) != "none")
     {
         RunBootFatal(game, sentence, log);
         return;
@@ -659,7 +665,7 @@ void ShowFatal(const machine::Game& game, std::string_view sentence)
     {
         text += "\n\nDetails are in " + log.string();
     }
-    frontend::ShowHostErrorDialog(game.title, text);
+    platform::ShowHostErrorDialog(game.title, text);
 }
 
 } // namespace engine

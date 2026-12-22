@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
@@ -30,13 +30,13 @@ struct LookPresetSpec
     LookPreset preset;
     unsigned internal_res = kDefaultInternalRes;
     int aspect_mode = kDefaultAspectMode;
-    int aa_mode = static_cast<int>(frontend::AntiAliasMode::Off);
-    int texture_scale = static_cast<int>(frontend::TextureScale::Off);
-    int tex_3d_filter = static_cast<int>(frontend::TextureFilter::Nearest);
-    int present_shader = static_cast<int>(frontend::OutputFilter::Nearest);
-    int post_aa_mode = static_cast<int>(frontend::PostAaMode::None);
-    int display_effect = static_cast<int>(frontend::DisplayEffect::None);
-    int dither_mode = static_cast<int>(frontend::DitherMode::Auto);
+    int aa_mode = static_cast<int>(platform::AntiAliasMode::Off);
+    int texture_scale = static_cast<int>(platform::TextureScale::Off);
+    int tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
+    int present_shader = static_cast<int>(platform::OutputFilter::Nearest);
+    int post_aa_mode = static_cast<int>(platform::PostAaMode::None);
+    int display_effect = static_cast<int>(platform::DisplayEffect::None);
+    int dither_mode = static_cast<int>(platform::DitherMode::Auto);
     bool color_24bit = false;
     bool chroma_smooth = false;
     bool linear_filter = false;
@@ -54,65 +54,65 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .widescreen_mode = kDefaultWidescreenMode,
         .texture_policy = kDefaultTexturePolicy,
         .precise_geometry = false,
-        .motion_interpolation = static_cast<int>(frontend::MotionInterpolationMode::Off),
+        .motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off),
     },
     {
         .preset = LookPreset::Enhanced,
         .internal_res = kAutoInternalRes,
-        .aspect_mode = static_cast<int>(frontend::AspectMode::FourThree),
-        .aa_mode = static_cast<int>(frontend::AntiAliasMode::Msaa2x),
-        .texture_scale = static_cast<int>(frontend::TextureScale::Scale2x),
-        .present_shader = static_cast<int>(frontend::OutputFilter::PixelArtAA),
-        .post_aa_mode = static_cast<int>(frontend::PostAaMode::Fxaa),
+        .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
+        .aa_mode = static_cast<int>(platform::AntiAliasMode::Msaa2x),
+        .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
+        .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
+        .post_aa_mode = static_cast<int>(platform::PostAaMode::Fxaa),
         .color_24bit = true,
         .chroma_smooth = true,
         .widescreen_mode = kDefaultWidescreenMode,
-        .texture_policy = static_cast<int>(frontend::TexturePolicy::Smart),
+        .texture_policy = static_cast<int>(platform::TexturePolicy::Smart),
         .precise_geometry = true,
     },
     {
         .preset = LookPreset::Smooth,
         .internal_res = kInternalRes4x,
-        .aspect_mode = static_cast<int>(frontend::AspectMode::FourThree),
-        .texture_scale = static_cast<int>(frontend::TextureScale::Scale2x),
-        .tex_3d_filter = static_cast<int>(frontend::TextureFilter::SharpBilinear),
-        .present_shader = static_cast<int>(frontend::OutputFilter::Lanczos),
-        .post_aa_mode = static_cast<int>(frontend::PostAaMode::Smaa),
-        .dither_mode = static_cast<int>(frontend::DitherMode::Deband),
+        .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
+        .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
+        .tex_3d_filter = static_cast<int>(platform::TextureFilter::SharpBilinear),
+        .present_shader = static_cast<int>(platform::OutputFilter::Lanczos),
+        .post_aa_mode = static_cast<int>(platform::PostAaMode::Smaa),
+        .dither_mode = static_cast<int>(platform::DitherMode::Deband),
         .color_24bit = true,
         .chroma_smooth = true,
         .widescreen_mode = kDefaultWidescreenMode,
-        .texture_policy = static_cast<int>(frontend::TexturePolicy::Smart),
+        .texture_policy = static_cast<int>(platform::TexturePolicy::Smart),
         .precise_geometry = true,
     },
     {
         .preset = LookPreset::SteamDeck,
         .internal_res = kInternalRes2x,
-        .aspect_mode = static_cast<int>(frontend::AspectMode::FourThree),
-        .texture_scale = static_cast<int>(frontend::TextureScale::Scale2x),
-        .present_shader = static_cast<int>(frontend::OutputFilter::PixelArtAA),
-        .post_aa_mode = static_cast<int>(frontend::PostAaMode::Fxaa),
+        .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
+        .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
+        .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
+        .post_aa_mode = static_cast<int>(platform::PostAaMode::Fxaa),
         .color_24bit = true,
         .chroma_smooth = true,
         .widescreen_mode = kDefaultWidescreenMode,
-        .texture_policy = static_cast<int>(frontend::TexturePolicy::Smart),
+        .texture_policy = static_cast<int>(platform::TexturePolicy::Smart),
         .precise_geometry = true,
     },
     {
         .preset = LookPreset::ModernHd,
         .internal_res = kInternalRes4x,
-        .aspect_mode = static_cast<int>(frontend::AspectMode::FourThree),
-        .texture_scale = static_cast<int>(frontend::TextureScale::Scale2x),
-        .tex_3d_filter = static_cast<int>(frontend::TextureFilter::PixelArtAA),
-        .present_shader = static_cast<int>(frontend::OutputFilter::PixelArtAA),
-        .post_aa_mode = static_cast<int>(frontend::PostAaMode::Fxaa),
-        .dither_mode = static_cast<int>(frontend::DitherMode::Deband),
+        .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
+        .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
+        .tex_3d_filter = static_cast<int>(platform::TextureFilter::PixelArtAA),
+        .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
+        .post_aa_mode = static_cast<int>(platform::PostAaMode::Fxaa),
+        .dither_mode = static_cast<int>(platform::DitherMode::Deband),
         .color_24bit = true,
         .chroma_smooth = true,
         .widescreen_mode = kDefaultWidescreenMode,
-        .texture_policy = static_cast<int>(frontend::TexturePolicy::Smart),
+        .texture_policy = static_cast<int>(platform::TexturePolicy::Smart),
         .precise_geometry = true,
-        .motion_interpolation = static_cast<int>(frontend::MotionInterpolationMode::Standard),
+        .motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Standard),
     },
 }};
 
@@ -134,7 +134,7 @@ constexpr int kPresetMasterPenaltyHalf = 1;
 struct GameplayPresetSpec
 {
     GameplayPreset preset;
-    machine::RngMode rng_mode = machine::RngMode::Original;
+    runtime::RngMode rng_mode = runtime::RngMode::Original;
     int message_speed = kPresetMsgSpeedNormal;
     bool fast_cd_load = false;
     bool fast_run = false;
@@ -168,7 +168,7 @@ constexpr std::array<GameplayPresetSpec, 3> kGameplayPresets = {{
     },
     {
         .preset = GameplayPreset::Modern,
-        .rng_mode = machine::RngMode::Modern,
+        .rng_mode = runtime::RngMode::Modern,
         .message_speed = kPresetMsgSpeedFast,
         .fast_cd_load = true,
         .fast_run = true,
@@ -267,7 +267,7 @@ ConfigLocationPair VideoTextureLocation(std::string_view id, std::string_view ke
     return {};
 }
 
-ConfigLocationPair VideoColorHudLocation(std::string_view id, std::string_view key)
+ConfigLocationPair VideoColorHUDLocation(std::string_view id, std::string_view key)
 {
     if (id == "video.dither" || id == "video.color_24bit" || id == "video.chroma_smooth")
     {
@@ -294,7 +294,7 @@ ConfigLocationPair VideoRenderLocation(std::string_view id, std::string_view key
     {
         return texture;
     }
-    return VideoColorHudLocation(id, key);
+    return VideoColorHUDLocation(id, key);
 }
 
 ConfigLocationPair VideoConfigLocation(std::string_view id, std::string_view key)
@@ -523,9 +523,9 @@ constexpr auto kCanonicalConfigSections = std::to_array<std::string_view>({
 std::vector<SettingSpec> BuildCombinedSettingsTable()
 {
     const std::array<std::span<const SettingSpec>, 6> groups = {
-        settings_detail::DisplaySettings(),  settings_detail::SceneSettings(),
-        settings_detail::AudioSettings(),    settings_detail::CheatsSettings(),
-        settings_detail::GameplaySettings(), settings_detail::UpdatesSettings(),
+        runtime::detail::DisplaySettings(),  runtime::detail::SceneSettings(),
+        runtime::detail::AudioSettings(),    runtime::detail::CheatsSettings(),
+        runtime::detail::GameplaySettings(), runtime::detail::UpdatesSettings(),
     };
     std::size_t total = 0U;
     for (const auto group : groups)
@@ -873,15 +873,15 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.widescreen_mode = kDefaultWidescreenMode;
     settings.texture_policy = kDefaultTexturePolicy;
     settings.precise_geometry = false;
-    settings.motion_interpolation = static_cast<int>(frontend::MotionInterpolationMode::Off);
-    settings.texture_scale = static_cast<int>(frontend::TextureScale::Off);
-    settings.tex_3d_filter = static_cast<int>(frontend::TextureFilter::Nearest);
-    settings.battle_occlusion_reveal = static_cast<int>(frontend::BattleOcclusionMode::Off);
-    settings.present_shader = static_cast<int>(frontend::OutputFilter::Nearest);
-    settings.post_aa_mode = static_cast<int>(frontend::PostAaMode::None);
-    settings.display_effect = static_cast<int>(frontend::DisplayEffect::None);
-    settings.aa_mode = static_cast<int>(frontend::AntiAliasMode::Off);
-    settings.dither_mode = static_cast<int>(frontend::DitherMode::Auto);
+    settings.motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off);
+    settings.texture_scale = static_cast<int>(platform::TextureScale::Off);
+    settings.tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
+    settings.battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Off);
+    settings.present_shader = static_cast<int>(platform::OutputFilter::Nearest);
+    settings.post_aa_mode = static_cast<int>(platform::PostAaMode::None);
+    settings.display_effect = static_cast<int>(platform::DisplayEffect::None);
+    settings.aa_mode = static_cast<int>(platform::AntiAliasMode::Off);
+    settings.dither_mode = static_cast<int>(platform::DitherMode::Auto);
     settings.color_24bit = false;
     settings.chroma_smooth = false;
     settings.linear_filter = false;
@@ -966,7 +966,7 @@ std::vector<DynamicChoice> DynamicChoicesRegistry::Resolve(const SettingSpec& sp
     return {};
 }
 
-void AppendCanonicalSectionToml(std::string& out, std::string_view section, bool& first_section)
+void AppendCanonicalSectionTOML(std::string& out, std::string_view section, bool& first_section)
 {
     bool section_written = false;
     for (const SettingSpec& spec : SettingsTable())
@@ -990,13 +990,13 @@ void AppendCanonicalSectionToml(std::string& out, std::string_view section, bool
     }
 }
 
-std::string FormatSettingsTomlMarkdown()
+std::string FormatSettingsTOMLMarkdown()
 {
     std::string out = "```toml\n";
     bool first_section = true;
     for (const std::string_view section : kCanonicalConfigSections)
     {
-        AppendCanonicalSectionToml(out, section, first_section);
+        AppendCanonicalSectionTOML(out, section, first_section);
     }
     out += "```";
     return out;

@@ -28,15 +28,15 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
 constexpr std::size_t kMaxComponentDownloadBytes = 256UZ * 1024UZ * 1024UZ;
 constexpr std::size_t kMaxComponentStateBytes = 4UZ * 1024UZ * 1024UZ;
 constexpr std::size_t kMaxComponentPathChars = 512UZ;
-constexpr std::size_t kMaxComponentIdChars = 64UZ;
-constexpr std::size_t kSha256HexChars = 64UZ;
+constexpr std::size_t kMaxComponentIDChars = 64UZ;
+constexpr std::size_t kSHA256HexChars = 64UZ;
 constexpr unsigned char kMinPrintableAscii = 0x20U;
 constexpr std::uint64_t kMaxArchiveFileCount = 4096ULL;
 
@@ -101,9 +101,9 @@ bool IsSafeRelativePath(std::string_view raw) noexcept
     return true;
 }
 
-bool IsValidComponentId(std::string_view id) noexcept
+bool IsValidComponentID(std::string_view id) noexcept
 {
-    if (id.empty() || id.size() > kMaxComponentIdChars)
+    if (id.empty() || id.size() > kMaxComponentIDChars)
     {
         return false;
     }
@@ -116,9 +116,9 @@ bool IsValidComponentId(std::string_view id) noexcept
            id.find("..") == std::string_view::npos;
 }
 
-bool IsValidSha256Hex(std::string_view hex) noexcept
+bool IsValidSHA256Hex(std::string_view hex) noexcept
 {
-    if (hex.size() != kSha256HexChars)
+    if (hex.size() != kSHA256HexChars)
     {
         return false;
     }
@@ -173,7 +173,7 @@ std::string DefaultDestinationFor(const ComponentEntry& entry)
     case ComponentKind::Engine:
         return std::string(ReleaseExecutableName());
     case ComponentKind::GameModule:
-        return core::SharedLibraryFilename(machine::kDefaultGameModuleStem);
+        return core::SharedLibraryFilename(runtime::kDefaultGameModuleStem);
     case ComponentKind::Mod:
         return entry.id + ".pk4";
     case ComponentKind::Assets:
@@ -237,7 +237,7 @@ bool ValidateComponentDestination(const ComponentEntry& entry, std::string& erro
     return true;
 }
 
-bool ApplyOptionalAbiVersion(const toml::table& table, ComponentEntry& entry, std::string& error)
+bool ApplyOptionalABIVersion(const toml::table& table, ComponentEntry& entry, std::string& error)
 {
     if (const toml::node* abi_node = table.get("abi_version"); abi_node != nullptr)
     {
@@ -265,7 +265,7 @@ bool ApplyOptionalComponentFields(const toml::table& table, ComponentEntry& entr
     {
         entry.target = *target;
     }
-    if (!ApplyOptionalAbiVersion(table, entry, error))
+    if (!ApplyOptionalABIVersion(table, entry, error))
     {
         return false;
     }
@@ -296,7 +296,7 @@ bool ParseComponentIdentity(const toml::table& table, ComponentEntry& entry, std
     {
         return false;
     }
-    if (!IsValidComponentId(entry.id))
+    if (!IsValidComponentID(entry.id))
     {
         error = std::format("invalid component id '{}'", entry.id);
         return false;
@@ -326,7 +326,7 @@ bool ParseComponentTable(const toml::table& table, std::string_view manifest_uri
     {
         return false;
     }
-    if (!IsValidSha256Hex(entry.sha256))
+    if (!IsValidSHA256Hex(entry.sha256))
     {
         error = std::format("component '{}' has invalid sha256 digest", entry.id);
         return false;
@@ -421,27 +421,27 @@ bool CollectExtractedFiles(const ComponentEntry& entry, const std::filesystem::p
 
 bool ProbeGameModuleStaged(const ComponentEntry& entry,
                            const std::vector<ComponentStagedFile>& files,
-                           const machine::SharedLibraryOps* ops, machine::GameModuleEdition edition,
+                           const runtime::SharedLibraryOps* ops, runtime::GameModuleEdition edition,
                            std::string& error)
 {
     if (entry.kind != ComponentKind::GameModule)
     {
         return true;
     }
-    if (!entry.abi_version.has_value() || *entry.abi_version != machine::kGameModuleAbiVersion)
+    if (!entry.abi_version.has_value() || *entry.abi_version != runtime::kGameModuleABIVersion)
     {
         error = entry.abi_version.has_value()
                     ? std::format("game module '{}' ABI version {} does not match host ABI {}",
-                                  entry.id, *entry.abi_version, machine::kGameModuleAbiVersion)
+                                  entry.id, *entry.abi_version, runtime::kGameModuleABIVersion)
                     : std::format("game module '{}' is missing required ABI version (expected {})",
-                                  entry.id, machine::kGameModuleAbiVersion);
+                                  entry.id, runtime::kGameModuleABIVersion);
         return false;
     }
     if (ops == nullptr)
     {
         return true;
     }
-    const std::string expected_lib = core::SharedLibraryFilename(machine::kDefaultGameModuleStem);
+    const std::string expected_lib = core::SharedLibraryFilename(runtime::kDefaultGameModuleStem);
     const auto it = std::ranges::find_if(
         files, [&](const ComponentStagedFile& file)
         { return file.relative_dest == expected_lib || file.relative_dest == entry.destination; });
@@ -450,8 +450,8 @@ bool ProbeGameModuleStaged(const ComponentEntry& entry,
         error = std::format("game module '{}' did not stage a shared library", entry.id);
         return false;
     }
-    const machine::GameModuleHost host{.edition = edition};
-    const auto probed = machine::LoadedGameModule::Probe(it->staged_path, host, *ops);
+    const runtime::GameModuleHost host{.edition = edition};
+    const auto probed = runtime::LoadedGameModule::Probe(it->staged_path, host, *ops);
     if (!probed)
     {
         error = probed.error().message.empty()
@@ -510,7 +510,7 @@ bool DownloadAndVerifyComponent(const ComponentEntry& entry, const std::filesyst
         error = std::format("download failed for '{}': {}", entry.id, fetched.error);
         return false;
     }
-    if (!VerifySha256(fetched.body, entry.sha256))
+    if (!VerifySHA256(fetched.body, entry.sha256))
     {
         error = std::format("SHA-256 verification failed for '{}'", entry.id);
         return false;
@@ -531,8 +531,8 @@ bool DownloadAndVerifyComponent(const ComponentEntry& entry, const std::filesyst
 bool StageSingleComponent(const ComponentEntry& entry, const std::filesystem::path& comp_dir,
                           const platform::net::ITransport& transport,
                           platform::net::TransferPolicy policy,
-                          const machine::SharedLibraryOps* probe_ops,
-                          machine::GameModuleEdition edition, ComponentStagedEntry& out,
+                          const runtime::SharedLibraryOps* probe_ops,
+                          runtime::GameModuleEdition edition, ComponentStagedEntry& out,
                           std::string& error)
 {
     std::filesystem::path dl_path;
@@ -609,7 +609,7 @@ bool BackupExistingFile(const std::filesystem::path& dest, const std::filesystem
     return true;
 }
 
-std::string EscapeToml(std::string_view value)
+std::string EscapeTOML(std::string_view value)
 {
     std::string out;
     out.reserve(value.size());
@@ -940,10 +940,10 @@ bool SaveComponentState(const std::filesystem::path& state_file, const Component
     for (const auto& comp : state.components)
     {
         oss << "\n[[components]]\n"
-            << "id = \"" << EscapeToml(comp.id) << "\"\n"
+            << "id = \"" << EscapeTOML(comp.id) << "\"\n"
             << "kind = \"" << ComponentKindName(comp.kind) << "\"\n"
-            << "version = \"" << EscapeToml(comp.version) << "\"\n"
-            << "sha256 = \"" << EscapeToml(comp.sha256) << "\"\n"
+            << "version = \"" << EscapeTOML(comp.version) << "\"\n"
+            << "sha256 = \"" << EscapeTOML(comp.sha256) << "\"\n"
             << "files = [";
         for (std::size_t i = 0; i < comp.files.size(); ++i)
         {
@@ -951,7 +951,7 @@ bool SaveComponentState(const std::filesystem::path& state_file, const Component
             {
                 oss << ", ";
             }
-            oss << '"' << EscapeToml(comp.files[i]) << '"';
+            oss << '"' << EscapeTOML(comp.files[i]) << '"';
         }
         oss << "]\n";
     }
@@ -989,8 +989,8 @@ ComponentStaged StageComponentUpdates(const ComponentPlan& plan,
                                       const std::filesystem::path& work_root,
                                       const platform::net::ITransport& transport,
                                       platform::net::TransferPolicy policy,
-                                      const machine::SharedLibraryOps* module_probe_ops,
-                                      machine::GameModuleEdition module_edition,
+                                      const runtime::SharedLibraryOps* module_probe_ops,
+                                      runtime::GameModuleEdition module_edition,
                                       const UpdateProgressFn& progress)
 {
     ComponentStaged staged;

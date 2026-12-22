@@ -658,8 +658,7 @@ void CollectPieces(const MarkdownDocument& doc, std::uint32_t span_start, std::u
     }
 }
 
-float MeasurePieceWidth(const engine::ui::Canvas& canvas, const WordPiece& piece,
-                        const engine::theme::UITheme& theme)
+float MeasurePieceWidth(const ui::Canvas& canvas, const WordPiece& piece, const ui::UITheme& theme)
 {
     if (piece.text.empty())
     {
@@ -723,7 +722,7 @@ class LayoutBuilder
 {
 public:
     LayoutBuilder(MarkdownLayout& out, const MarkdownDocument& doc, float wrap_w, float base_px,
-                  const engine::ui::Canvas& canvas, const engine::theme::UITheme& theme)
+                  const ui::Canvas& canvas, const ui::UITheme& theme)
         : m_out(out), m_doc(doc), m_wrap_w(std::max(kMinWrapWidthPx, wrap_w)),
           m_base_px(std::max(kMinBaseFontPx, base_px)), m_canvas(canvas), m_theme(theme)
     {
@@ -1142,19 +1141,19 @@ private:
     const MarkdownDocument& m_doc;
     float m_wrap_w = 0.0F;
     float m_base_px = kMinBaseFontPx;
-    const engine::ui::Canvas& m_canvas;
-    const engine::theme::UITheme& m_theme;
+    const ui::Canvas& m_canvas;
+    const ui::UITheme& m_theme;
     std::vector<WordPiece> m_pieces;
     std::string m_line_plain;
     float m_y = 0.0F;
 };
 
-void DrawTaskCheckbox(const engine::ui::Canvas& canvas, const core::Rect& box, bool checked,
-                      const engine::theme::UITheme& theme)
+void DrawTaskCheckbox(const ui::Canvas& canvas, const core::Rect& box, bool checked,
+                      const ui::UITheme& theme)
 {
-    canvas.Fill(box, engine::ui::Color(checked ? theme.accent : theme.code_bg, kTaskFillAlpha),
+    canvas.Fill(box, ui::Color(checked ? theme.accent : theme.code_bg, kTaskFillAlpha),
                 kTaskBoxRadius);
-    canvas.Border(box, engine::ui::Color(checked ? theme.accent : theme.border, 1.0F), kTaskBorderW,
+    canvas.Border(box, ui::Color(checked ? theme.accent : theme.border, 1.0F), kTaskBorderW,
                   kTaskBoxRadius);
     if (!checked)
     {
@@ -1165,33 +1164,31 @@ void DrawTaskCheckbox(const engine::ui::Canvas& canvas, const core::Rect& box, b
         {box.x0 + (box.W() * kCheckX1), box.y0 + (box.H() * kCheckY1)},
         {box.x0 + (box.W() * kCheckX2), box.y0 + (box.H() * kCheckY2)},
     }};
-    canvas.Polyline(check, engine::ui::Color(theme.backdrop, 1.0F), kCheckStrokeW, false);
+    canvas.Polyline(check, ui::Color(theme.backdrop, 1.0F), kCheckStrokeW, false);
 }
 
-void DrawImageRun(const engine::ui::Canvas& canvas, const core::Rect& dst,
-                  const MarkdownLayout& lay, const MdLayoutRun& run,
-                  const engine::theme::UITheme& theme, const UITextureBank* textures)
+void DrawImageRun(const ui::Canvas& canvas, const core::Rect& dst, const MarkdownLayout& lay,
+                  const MdLayoutRun& run, const ui::UITheme& theme, const UITextureBank* textures)
 {
     const std::string_view url = lay.RunURL(run);
     if (textures != nullptr && textures->DrawSprite(canvas, url, dst, ImageFit::Contain))
     {
         return;
     }
-    canvas.Fill(dst, engine::ui::Color(theme.code_bg, kImageBgAlpha), theme.radius_sm);
-    canvas.Border(dst, engine::ui::Color(theme.border, kImageBgAlpha), 1.0F, theme.radius_sm);
+    canvas.Fill(dst, ui::Color(theme.code_bg, kImageBgAlpha), theme.radius_sm);
+    canvas.Border(dst, ui::Color(theme.border, kImageBgAlpha), 1.0F, theme.radius_sm);
     const std::string_view alt = lay.RunText(run);
     const std::string label =
         alt.empty() ? ("[image: " + std::string(url) + "]") : ("[image: " + std::string(alt) + "]");
-    const std::string fit = engine::ui::FitUIText(
+    const std::string fit = ui::FitUIText(
         canvas, label, run.font_px, std::max(kMinCellWidthPx, dst.W() - (kImageTextPadX * kDouble)),
         theme, false);
-    engine::ui::DrawUIText(canvas,
-                           {dst.x0 + kImageTextPadX, dst.y0 + ((dst.H() - run.font_px) * kHalf)},
-                           run.font_px, theme.text_muted, 1.0F, fit, theme, false);
+    ui::DrawUIText(canvas, {dst.x0 + kImageTextPadX, dst.y0 + ((dst.H() - run.font_px) * kHalf)},
+                   run.font_px, theme.text_muted, 1.0F, fit, theme, false);
 }
 
-void DrawTextRun(const engine::ui::Canvas& canvas, float rx, float ry, const MarkdownLayout& lay,
-                 const MdLayoutRun& run, const engine::theme::UITheme& theme)
+void DrawTextRun(const ui::Canvas& canvas, float rx, float ry, const MarkdownLayout& lay,
+                 const MdLayoutRun& run, const ui::UITheme& theme)
 {
     const std::string_view text = lay.RunText(run);
     if (text.empty())
@@ -1199,7 +1196,7 @@ void DrawTextRun(const engine::ui::Canvas& canvas, float rx, float ry, const Mar
         return;
     }
     const bool bold = (run.flags & kMdSpanStrong) != 0U || run.heading_level > 0U;
-    engine::ui::Color4 col = theme.text_primary;
+    ui::Color4 col = theme.text_primary;
     if (run.heading_level > 0U || (run.flags & kMdSpanLink) != 0U)
     {
         col = theme.accent;
@@ -1212,31 +1209,29 @@ void DrawTextRun(const engine::ui::Canvas& canvas, float rx, float ry, const Mar
     {
         col = theme.text_secondary;
     }
-    engine::ui::DrawUIText(canvas, {rx, ry}, run.font_px, col, 1.0F, text, theme, bold);
+    ui::DrawUIText(canvas, {rx, ry}, run.font_px, col, 1.0F, text, theme, bold);
     if ((run.flags & kMdSpanStrike) != 0U)
     {
         const float mid_y = ry + (run.font_px * kStrikeYFrac);
-        canvas.Line({rx, mid_y}, {rx + run.w, mid_y}, engine::ui::Color(col, kStrikeAlpha),
-                    kStrikeThick);
+        canvas.Line({rx, mid_y}, {rx + run.w, mid_y}, ui::Color(col, kStrikeAlpha), kStrikeThick);
     }
 }
 
-void DrawTableRowBg(const engine::ui::Canvas& canvas, const core::Rect& dst, const MdLayoutRun& run,
-                    const engine::theme::UITheme& theme)
+void DrawTableRowBg(const ui::Canvas& canvas, const core::Rect& dst, const MdLayoutRun& run,
+                    const ui::UITheme& theme)
 {
     if (run.header)
     {
-        canvas.Fill(dst, engine::ui::Color(theme.card_active, kTableHeaderAlpha), 0.0F);
+        canvas.Fill(dst, ui::Color(theme.card_active, kTableHeaderAlpha), 0.0F);
     }
     else if (run.striped)
     {
-        canvas.Fill(dst, engine::ui::Color(theme.table_stripe, kTableStripeAlpha), 0.0F);
+        canvas.Fill(dst, ui::Color(theme.table_stripe, kTableStripeAlpha), 0.0F);
     }
 }
 
-void DrawRun(const engine::ui::Canvas& canvas, float base_x, float line_y,
-             const MarkdownLayout& lay, const MdLayoutRun& run, const engine::theme::UITheme& theme,
-             const UITextureBank* textures)
+void DrawRun(const ui::Canvas& canvas, float base_x, float line_y, const MarkdownLayout& lay,
+             const MdLayoutRun& run, const ui::UITheme& theme, const UITextureBank* textures)
 {
     const float rx = base_x + run.x;
     const float ry = line_y + run.y_offset;
@@ -1244,38 +1239,38 @@ void DrawRun(const engine::ui::Canvas& canvas, float base_x, float line_y,
     switch (run.kind)
     {
     case MdRunKind::CodeBlockBg:
-        canvas.Fill(dst, engine::ui::Color(theme.code_bg, kCodeBgAlpha), kCodeBgRadius);
+        canvas.Fill(dst, ui::Color(theme.code_bg, kCodeBgAlpha), kCodeBgRadius);
         return;
     case MdRunKind::CodePill:
-        canvas.Fill(dst, engine::ui::Color(theme.code_bg, kCodeBgAlpha), theme.radius_sm);
+        canvas.Fill(dst, ui::Color(theme.code_bg, kCodeBgAlpha), theme.radius_sm);
         return;
     case MdRunKind::QuoteRail:
-        canvas.Fill(dst, engine::ui::Color(theme.quote_rail, kQuoteRailAlpha), kQuoteRailRadius);
+        canvas.Fill(dst, ui::Color(theme.quote_rail, kQuoteRailAlpha), kQuoteRailRadius);
         return;
     case MdRunKind::HeadingRule:
         canvas.Fill(dst,
-                    engine::ui::Color(run.heading_level == 1U ? theme.accent : theme.border,
-                                      run.heading_level == 1U ? kH1RuleAlpha : kH2RuleAlpha),
+                    ui::Color(run.heading_level == 1U ? theme.accent : theme.border,
+                              run.heading_level == 1U ? kH1RuleAlpha : kH2RuleAlpha),
                     1.0F);
         return;
     case MdRunKind::ThematicBreak:
-        canvas.Fill(dst, engine::ui::Color(theme.border, kHrAlpha), 1.0F);
+        canvas.Fill(dst, ui::Color(theme.border, kHrAlpha), 1.0F);
         return;
     case MdRunKind::TableRowBg:
         DrawTableRowBg(canvas, dst, run, theme);
         return;
     case MdRunKind::TableRule:
         canvas.Fill(dst,
-                    engine::ui::Color(run.header ? theme.accent : theme.border,
-                                      run.header ? kTableHeaderRuleAlpha : kTableBodyRuleAlpha),
+                    ui::Color(run.header ? theme.accent : theme.border,
+                              run.header ? kTableHeaderRuleAlpha : kTableBodyRuleAlpha),
                     0.0F);
         return;
     case MdRunKind::TaskBox:
         DrawTaskCheckbox(canvas, dst, run.checked, theme);
         return;
     case MdRunKind::ListMarker:
-        engine::ui::DrawUIText(canvas, {rx, ry}, run.font_px, theme.accent, 1.0F, lay.RunText(run),
-                               theme, true);
+        ui::DrawUIText(canvas, {rx, ry}, run.font_px, theme.accent, 1.0F, lay.RunText(run), theme,
+                       true);
         return;
     case MdRunKind::Image:
         DrawImageRun(canvas, {rx, ry, rx + run.w, ry + std::min(kImageMaxHeightPx, run.h)}, lay,
@@ -1371,7 +1366,7 @@ std::string_view MarkdownLayout::LinePlainText(const MdLayoutLine& line) const n
     return SlicePool(text_pool, line.plain_offset, line.plain_len);
 }
 
-std::uint64_t ComputeMarkdownThemeSignature(const engine::theme::UITheme& theme) noexcept
+std::uint64_t ComputeMarkdownThemeSignature(const ui::UITheme& theme) noexcept
 {
     std::uint64_t h = core::kFnv1a64OffsetBasis;
     auto mix = [&h](std::uint64_t v) noexcept
@@ -1388,8 +1383,8 @@ std::uint64_t ComputeMarkdownThemeSignature(const engine::theme::UITheme& theme)
 
 const MarkdownLayout& MarkdownLayoutCache::EnsureLayout(std::string_view markdown_utf8,
                                                         float wrap_width, float base_font_px,
-                                                        const engine::ui::Canvas& canvas,
-                                                        const engine::theme::UITheme& theme)
+                                                        const ui::Canvas& canvas,
+                                                        const ui::UITheme& theme)
 {
     const std::uint64_t hash = HashUTF8(markdown_utf8);
     const MarkdownLayoutKey want{
@@ -1412,10 +1407,11 @@ const MarkdownLayout& MarkdownLayoutCache::EnsureLayout(std::string_view markdow
     return EnsureLayoutForDocument(m_doc, wrap_width, base_font_px, canvas, theme);
 }
 
-const MarkdownLayout&
-MarkdownLayoutCache::EnsureLayoutForDocument(const MarkdownDocument& doc, float wrap_width,
-                                             float base_font_px, const engine::ui::Canvas& canvas,
-                                             const engine::theme::UITheme& theme)
+const MarkdownLayout& MarkdownLayoutCache::EnsureLayoutForDocument(const MarkdownDocument& doc,
+                                                                   float wrap_width,
+                                                                   float base_font_px,
+                                                                   const ui::Canvas& canvas,
+                                                                   const ui::UITheme& theme)
 {
     const MarkdownLayoutKey want{
         .content_hash = doc.source_hash,
@@ -1470,17 +1466,16 @@ std::vector<int> FindMarkdownMatches(const MarkdownLayout& layout, std::string_v
     return matches;
 }
 
-void DrawMarkdownLine(const engine::ui::Canvas& canvas, const core::Rect& area, float draw_y,
+void DrawMarkdownLine(const ui::Canvas& canvas, const core::Rect& area, float draw_y,
                       const MarkdownLayout& layout, const MdLayoutLine& line,
-                      const engine::theme::UITheme& theme, const UITextureBank* textures,
+                      const ui::UITheme& theme, const UITextureBank* textures,
                       std::string_view lower_q, bool is_active)
 {
     if (is_active || LineMatchesLower(layout, line, lower_q))
     {
-        canvas.Fill(
-            {area.x0 - kMatchPadX, draw_y, area.x1 + kMatchPadX, draw_y + line.height},
-            engine::ui::Color(theme.accent, is_active ? kMatchActiveAlpha : kMatchPassiveAlpha),
-            kMatchRadius);
+        canvas.Fill({area.x0 - kMatchPadX, draw_y, area.x1 + kMatchPadX, draw_y + line.height},
+                    ui::Color(theme.accent, is_active ? kMatchActiveAlpha : kMatchPassiveAlpha),
+                    kMatchRadius);
     }
     for (std::uint32_t ri = 0U; ri < line.run_count; ++ri)
     {
@@ -1492,8 +1487,8 @@ void DrawMarkdownLine(const engine::ui::Canvas& canvas, const core::Rect& area, 
     }
 }
 
-void DrawMarkdown(const engine::ui::Canvas& canvas, const core::Rect& area, float scroll_y,
-                  const MarkdownLayout& layout, const engine::theme::UITheme& theme,
+void DrawMarkdown(const ui::Canvas& canvas, const core::Rect& area, float scroll_y,
+                  const MarkdownLayout& layout, const ui::UITheme& theme,
                   const UITextureBank* textures, std::string_view search_query,
                   int active_match_line)
 {

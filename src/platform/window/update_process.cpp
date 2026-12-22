@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace frontend
+namespace platform
 {
 namespace
 {

@@ -7,13 +7,13 @@
 #include <filesystem>
 #include <string>
 
-namespace frontend
+namespace platform
 {
 
 void* OpenSharedLibrary(const std::filesystem::path& path, std::string& error_out)
 {
     error_out.clear();
-    const std::string utf8 = core::PathUtf8(path);
+    const std::string utf8 = core::PathUTF8(path);
     SDL_SharedObject* const handle = SDL_LoadObject(utf8.c_str());
     if (handle == nullptr)
     {

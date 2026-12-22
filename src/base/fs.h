@@ -48,7 +48,7 @@ private:
 
 [[nodiscard]] bool EnsureParentDir(const std::filesystem::path& file_path,
                                    std::string* error_out = nullptr);
-[[nodiscard]] std::string PathUtf8(const std::filesystem::path& path);
+[[nodiscard]] std::string PathUTF8(const std::filesystem::path& path);
 [[nodiscard]] std::optional<std::vector<std::uint8_t>>
 ReadFileBytes(const std::filesystem::path& file_path, std::string* error_out = nullptr,
               std::size_t max_bytes = 0U);

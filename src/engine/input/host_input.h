@@ -14,11 +14,11 @@
 #include <span>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 class DiskWorker;
 
-class CSDLInput final : public IInput, private frontend::IInputEventSink
+class CSDLInput final : public IInput, private platform::IInputEventSink
 {
 public:
     explicit CSDLInput(DiskWorker* worker = nullptr);
@@ -43,7 +43,7 @@ public:
     [[nodiscard]] float LastGamepadPollUs() const noexcept override { return m_last_pad_poll_us; }
 
     [[nodiscard]] PadKind ActivePadKind() const noexcept override;
-    [[nodiscard]] const frontend::TouchPadController* TouchPad() const noexcept override;
+    [[nodiscard]] const platform::TouchPadController* TouchPad() const noexcept override;
     void ApplyTouchSettings(float scale, int layout_preset, float opacity, int stick_mode,
                             bool haptics) noexcept override;
     void TickTouchFade(float dt_sec) noexcept override;
@@ -55,7 +55,7 @@ public:
                                       std::uint32_t duration_ms) noexcept;
     void StopRumble() noexcept;
 
-    [[nodiscard]] frontend::IEventListener* EventListener() noexcept
+    [[nodiscard]] platform::IEventListener* EventListener() noexcept
     {
         return m_event_listener.get();
     }
@@ -101,7 +101,7 @@ private:
     bool m_escape_unbound = false;
     int m_escape_code = 0;
     std::uint64_t m_last_pad_poll_ns = 0U;
-    frontend::GamepadPool m_pads;
+    platform::GamepadPool m_pads;
     int m_connected_pad_count = 0;
     std::vector<PendingHotplug> m_pending_hotplug;
     mutable std::vector<int> m_hidden_keys_scratch;
@@ -109,9 +109,9 @@ private:
     float m_last_pad_poll_us = 0.0F;
     InputRouter m_router;
     InputLayer m_layer = InputLayer::Game;
-    frontend::TouchInput m_touch{true};
+    platform::TouchInput m_touch{true};
     bool m_touch_haptics = true;
-    std::unique_ptr<frontend::IEventListener> m_event_listener;
+    std::unique_ptr<platform::IEventListener> m_event_listener;
 };
 
 } // namespace engine

@@ -35,25 +35,25 @@
 namespace platform::net
 {
 #ifdef BOF3_HAVE_LIBCURL
-[[nodiscard]] HttpResponse HttpPostCurl(std::string_view url, std::string_view post_data,
+[[nodiscard]] HTTPResponse HTTPPostCurl(std::string_view url, std::string_view post_data,
                                         std::string_view content_type, std::string_view user_agent,
                                         std::size_t max_bytes);
 #endif
 namespace
 {
-constexpr int kMaxHttpRedirects = 5;
-constexpr int kHttpStatusOk = 200;
-constexpr int kHttpRedirectMoved = 301;
-constexpr int kHttpRedirectFound = 302;
-constexpr int kHttpRedirectSeeOther = 303;
-constexpr int kHttpRedirectTemp = 307;
-constexpr int kHttpRedirectPerm = 308;
+constexpr int kMaxHTTPRedirects = 5;
+constexpr int kHTTPStatusOk = 200;
+constexpr int kHTTPRedirectMoved = 301;
+constexpr int kHTTPRedirectFound = 302;
+constexpr int kHTTPRedirectSeeOther = 303;
+constexpr int kHTTPRedirectTemp = 307;
+constexpr int kHTTPRedirectPerm = 308;
 
 [[nodiscard]] bool IsRedirectStatus(int status) noexcept
 {
-    return status == kHttpRedirectMoved || status == kHttpRedirectFound ||
-           status == kHttpRedirectSeeOther || status == kHttpRedirectTemp ||
-           status == kHttpRedirectPerm;
+    return status == kHTTPRedirectMoved || status == kHTTPRedirectFound ||
+           status == kHTTPRedirectSeeOther || status == kHTTPRedirectTemp ||
+           status == kHTTPRedirectPerm;
 }
 
 #ifdef _WIN32
@@ -81,9 +81,9 @@ struct WinHttpHandle
     return out;
 }
 
-[[nodiscard]] HttpResult ReadWinHttpBody(HINTERNET request, std::size_t max_bytes)
+[[nodiscard]] HTTPResult ReadWinHTTPBody(HINTERNET request, std::size_t max_bytes)
 {
-    HttpResult result{};
+    HTTPResult result{};
     for (;;)
     {
         DWORD available = 0U;
@@ -117,7 +117,7 @@ struct WinHttpHandle
     return result;
 }
 
-[[nodiscard]] std::string ReadWinHttpLocation(HINTERNET request)
+[[nodiscard]] std::string ReadWinHTTPLocation(HINTERNET request)
 {
     DWORD size_bytes = 0U;
     WinHttpQueryHeaders(request, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
@@ -150,10 +150,10 @@ struct WinHttpHandle
     return ascii;
 }
 
-[[nodiscard]] HttpResult HttpGetWindowsHop(std::string_view url, std::size_t max_bytes,
+[[nodiscard]] HTTPResult HTTPGetWindowsHop(std::string_view url, std::size_t max_bytes,
                                            std::string& redirect_out)
 {
-    HttpResult result{};
+    HTTPResult result{};
     const std::wstring wurl = ToWideAscii(url);
     URL_COMPONENTS comps{};
     comps.dwStructSize = sizeof(comps);
@@ -227,46 +227,46 @@ struct WinHttpHandle
     }
     if (IsRedirectStatus(static_cast<int>(status)))
     {
-        redirect_out = ReadWinHttpLocation(req.handle);
+        redirect_out = ReadWinHTTPLocation(req.handle);
         if (redirect_out.empty())
         {
             result.error = "GitHub redirect missing Location header";
         }
         return result;
     }
-    if (status != static_cast<DWORD>(kHttpStatusOk))
+    if (status != static_cast<DWORD>(kHTTPStatusOk))
     {
         result.error = std::format("GitHub returned HTTP {}", status);
         return result;
     }
-    return ReadWinHttpBody(req.handle, max_bytes);
+    return ReadWinHTTPBody(req.handle, max_bytes);
 }
 
-[[nodiscard]] HttpResult HttpGetWindows(std::string_view url, std::size_t max_bytes,
-                                        UrlPolicy policy)
+[[nodiscard]] HTTPResult HTTPGetWindows(std::string_view url, std::size_t max_bytes,
+                                        URLPolicy policy)
 {
     std::string current(url);
-    for (int hop = 0; hop <= kMaxHttpRedirects; ++hop)
+    for (int hop = 0; hop <= kMaxHTTPRedirects; ++hop)
     {
-        if (!IsAllowedUrl(current, policy))
+        if (!IsAllowedURL(current, policy))
         {
-            return HttpResult{.ok = false, .body = {}, .error = "Redirect URL is not allowed"};
+            return HTTPResult{.ok = false, .body = {}, .error = "Redirect URL is not allowed"};
         }
         std::string next_url;
-        HttpResult res = HttpGetWindowsHop(current, max_bytes, next_url);
+        HTTPResult res = HTTPGetWindowsHop(current, max_bytes, next_url);
         if (res.ok || next_url.empty())
         {
             return res;
         }
         current = std::move(next_url);
     }
-    return HttpResult{.ok = false, .body = {}, .error = "Too many HTTP redirects"};
+    return HTTPResult{.ok = false, .body = {}, .error = "Too many HTTP redirects"};
 }
 #else
-constexpr std::size_t kMaxHttpHeaderBytes = 64UZ * 1024UZ;
+constexpr std::size_t kMaxHTTPHeaderBytes = 64UZ * 1024UZ;
 constexpr std::size_t kCurlArgCount = 15U;
 
-[[nodiscard]] int ParseHttpStatusLine(std::string_view line) noexcept
+[[nodiscard]] int ParseHTTPStatusLine(std::string_view line) noexcept
 {
     if (!line.starts_with("HTTP/"))
     {
@@ -306,16 +306,16 @@ constexpr std::size_t kCurlArgCount = 15U;
     return {};
 }
 
-[[nodiscard]] bool IsInterimHttpHeader(int code, std::string_view first_line) noexcept
+[[nodiscard]] bool IsInterimHTTPHeader(int code, std::string_view first_line) noexcept
 {
-    constexpr int kHttpInterimMin = 100;
-    constexpr int kHttpInterimMax = 199;
+    constexpr int kHTTPInterimMin = 100;
+    constexpr int kHTTPInterimMax = 199;
     const bool proxy_connect =
-        code == kHttpStatusOk && first_line.contains("Connection established");
-    return (code >= kHttpInterimMin && code <= kHttpInterimMax) || proxy_connect;
+        code == kHTTPStatusOk && first_line.contains("Connection established");
+    return (code >= kHTTPInterimMin && code <= kHTTPInterimMax) || proxy_connect;
 }
 
-[[nodiscard]] bool ParseCurlHttpResponse(std::vector<std::byte>& raw, std::size_t max_bytes,
+[[nodiscard]] bool ParseCurlHTTPResponse(std::vector<std::byte>& raw, std::size_t max_bytes,
                                          int& status_out, std::string& location_out)
 {
     constexpr std::string_view kHeaderSep = "\r\n\r\n";
@@ -324,19 +324,19 @@ constexpr std::size_t kCurlArgCount = 15U;
     for (;;)
     {
         const std::size_t sep = view.find(kHeaderSep, offset);
-        if (sep == std::string_view::npos || sep - offset > kMaxHttpHeaderBytes)
+        if (sep == std::string_view::npos || sep - offset > kMaxHTTPHeaderBytes)
         {
             return false;
         }
         const std::string_view block = view.substr(offset, sep - offset);
         const std::string_view first_line = block.substr(0U, block.find('\n'));
-        const int code = ParseHttpStatusLine(first_line);
+        const int code = ParseHTTPStatusLine(first_line);
         if (code == 0)
         {
             return false;
         }
         offset = sep + kHeaderSep.size();
-        if (IsInterimHttpHeader(code, first_line))
+        if (IsInterimHTTPHeader(code, first_line))
         {
             continue;
         }
@@ -351,7 +351,7 @@ constexpr std::size_t kCurlArgCount = 15U;
     }
 }
 
-[[nodiscard]] HttpResult FinalizeCurlHop(HttpResult result, bool exited, int exit_code,
+[[nodiscard]] HTTPResult FinalizeCurlHop(HTTPResult result, bool exited, int exit_code,
                                          std::size_t max_bytes, std::string& redirect_out)
 {
     if (!result.ok)
@@ -366,7 +366,7 @@ constexpr std::size_t kCurlArgCount = 15U;
     }
     int http_code = 0;
     std::string location;
-    if (!ParseCurlHttpResponse(result.body, max_bytes, http_code, location))
+    if (!ParseCurlHTTPResponse(result.body, max_bytes, http_code, location))
     {
         return {.ok = false, .body = {}, .error = "Malformed or oversized HTTP response"};
     }
@@ -377,7 +377,7 @@ constexpr std::size_t kCurlArgCount = 15U;
                 .body = {},
                 .error = redirect_out.empty() ? "HTTP redirect missing Location header" : ""};
     }
-    if (http_code != kHttpStatusOk)
+    if (http_code != kHTTPStatusOk)
     {
         return {
             .ok = false, .body = {}, .error = std::format("Server returned HTTP {}", http_code)};
@@ -409,7 +409,7 @@ constexpr std::size_t kCurlArgCount = 15U;
     };
 }
 
-[[nodiscard]] HttpResult HttpGetPosixHop(std::string_view url, std::size_t max_bytes,
+[[nodiscard]] HTTPResult HTTPGetPosixHop(std::string_view url, std::size_t max_bytes,
                                          std::string& redirect_out)
 {
     constexpr std::size_t kLargeDownloadBytes = 16UZ * 1024UZ * 1024UZ;
@@ -429,10 +429,10 @@ constexpr std::size_t kCurlArgCount = 15U;
             continue;
         }
         const std::size_t pipe_cap =
-            max_bytes > std::numeric_limits<std::size_t>::max() - kMaxHttpHeaderBytes
+            max_bytes > std::numeric_limits<std::size_t>::max() - kMaxHTTPHeaderBytes
                 ? std::numeric_limits<std::size_t>::max()
-                : max_bytes + kMaxHttpHeaderBytes;
-        HttpResult result{};
+                : max_bytes + kMaxHTTPHeaderBytes;
+        HTTPResult result{};
         result.ok =
             ReadProcessPipe(SDL_GetProcessOutput(proc), pipe_cap, result.body, result.error);
         if (!result.ok)
@@ -449,53 +449,53 @@ constexpr std::size_t kCurlArgCount = 15U;
             .error = std::format("{}; install curl or download with the installer", last_error)};
 }
 
-[[nodiscard]] HttpResult HttpGetPosix(std::string_view url, std::size_t max_bytes, UrlPolicy policy)
+[[nodiscard]] HTTPResult HTTPGetPosix(std::string_view url, std::size_t max_bytes, URLPolicy policy)
 {
     std::string current(url);
-    for (int hop = 0; hop <= kMaxHttpRedirects; ++hop)
+    for (int hop = 0; hop <= kMaxHTTPRedirects; ++hop)
     {
-        if (!IsAllowedUrl(current, policy))
+        if (!IsAllowedURL(current, policy))
         {
-            return HttpResult{.ok = false, .body = {}, .error = "Redirect URL is not allowed"};
+            return HTTPResult{.ok = false, .body = {}, .error = "Redirect URL is not allowed"};
         }
         std::string next_url;
-        HttpResult res = HttpGetPosixHop(current, max_bytes, next_url);
+        HTTPResult res = HTTPGetPosixHop(current, max_bytes, next_url);
         if (res.ok || next_url.empty())
         {
             return res;
         }
         current = std::move(next_url);
     }
-    return HttpResult{.ok = false, .body = {}, .error = "Too many HTTP redirects"};
+    return HTTPResult{.ok = false, .body = {}, .error = "Too many HTTP redirects"};
 }
 #endif
 }
 
-HttpResult HttpGet(std::string_view url, std::size_t max_bytes, UrlPolicy policy)
+HTTPResult HTTPGet(std::string_view url, std::size_t max_bytes, URLPolicy policy)
 {
-    if (!IsAllowedUrl(url, policy))
+    if (!IsAllowedURL(url, policy))
     {
-        return HttpResult{.ok = false,
+        return HTTPResult{.ok = false,
                           .body = {},
-                          .error = policy == UrlPolicy::UserConfigured
+                          .error = policy == URLPolicy::UserConfigured
                                        ? "URL is not a valid HTTPS source"
                                        : "URL is not in the GitHub allowlist"};
     }
     if (max_bytes == 0U)
     {
-        return HttpResult{.ok = false, .body = {}, .error = "Invalid download size limit"};
+        return HTTPResult{.ok = false, .body = {}, .error = "Invalid download size limit"};
     }
 #ifdef _WIN32
-    return HttpGetWindows(url, max_bytes, policy);
+    return HTTPGetWindows(url, max_bytes, policy);
 #else
-    return HttpGetPosix(url, max_bytes, policy);
+    return HTTPGetPosix(url, max_bytes, policy);
 #endif
 }
 
 #if !defined(BOF3_HAVE_LIBCURL) && !defined(_WIN32)
 namespace
 {
-[[nodiscard]] HttpResponse HttpPostPosixFallback(std::string_view url, std::string_view post_data,
+[[nodiscard]] HTTPResponse HTTPPostPosixFallback(std::string_view url, std::string_view post_data,
                                                  std::string_view content_type,
                                                  std::string_view user_agent, std::size_t max_bytes)
 {
@@ -565,10 +565,10 @@ namespace
             (void)SDL_CloseIO(stdin_stream);
         }
         const std::size_t pipe_cap =
-            max_bytes > std::numeric_limits<std::size_t>::max() - kMaxHttpHeaderBytes
+            max_bytes > std::numeric_limits<std::size_t>::max() - kMaxHTTPHeaderBytes
                 ? std::numeric_limits<std::size_t>::max()
-                : max_bytes + kMaxHttpHeaderBytes;
-        HttpResult raw = ReadCurlStream(SDL_GetProcessOutput(proc), pipe_cap);
+                : max_bytes + kMaxHTTPHeaderBytes;
+        HTTPResult raw = ReadCurlStream(SDL_GetProcessOutput(proc), pipe_cap);
         if (!raw.ok)
         {
             (void)SDL_KillProcess(proc, true);
@@ -586,7 +586,7 @@ namespace
         }
         int http_code = 0;
         std::string location;
-        if (!ParseCurlHttpResponse(raw.body, max_bytes, http_code, location))
+        if (!ParseCurlHTTPResponse(raw.body, max_bytes, http_code, location))
         {
             return {.ok = false,
                     .status = 0,
@@ -609,13 +609,13 @@ namespace
 #if defined(_WIN32) && !defined(BOF3_HAVE_LIBCURL)
 namespace
 {
-[[nodiscard]] HttpResponse HttpPostWindows(std::string_view url, std::string_view post_data,
+[[nodiscard]] HTTPResponse HTTPPostWindows(std::string_view url, std::string_view post_data,
                                            std::string_view content_type,
                                            std::string_view user_agent, std::size_t max_bytes)
 {
     std::string host;
     std::string path;
-    if (!SplitHttpsUrl(url, host, path))
+    if (!SplitHttpsURL(url, host, path))
     {
         return {.ok = false, .status = 0, .body = {}, .error = "URL is not a valid HTTPS source"};
     }
@@ -678,7 +678,7 @@ namespace
     {
         return {.ok = false, .status = 0, .body = {}, .error = "Failed to read HTTP status"};
     }
-    HttpResult res = ReadWinHttpBody(req.handle, max_bytes);
+    HTTPResult res = ReadWinHTTPBody(req.handle, max_bytes);
     if (!res.ok)
     {
         return {.ok = false, .status = 0, .body = {}, .error = std::move(res.error)};
@@ -697,11 +697,11 @@ namespace
 } // namespace
 #endif
 
-HttpResponse HttpPost(std::string_view url, std::string_view post_data,
+HTTPResponse HTTPPost(std::string_view url, std::string_view post_data,
                       std::string_view content_type, std::string_view user_agent,
                       std::size_t max_bytes)
 {
-    if (!IsAllowedUserSourceUrl(url))
+    if (!IsAllowedUserSourceURL(url))
     {
         return {.ok = false, .status = 0, .body = {}, .error = "URL is not a valid HTTPS source"};
     }
@@ -710,11 +710,11 @@ HttpResponse HttpPost(std::string_view url, std::string_view post_data,
         return {.ok = false, .status = 0, .body = {}, .error = "Invalid response size limit"};
     }
 #ifdef BOF3_HAVE_LIBCURL
-    return HttpPostCurl(url, post_data, content_type, user_agent, max_bytes);
+    return HTTPPostCurl(url, post_data, content_type, user_agent, max_bytes);
 #elif defined(_WIN32)
-    return HttpPostWindows(url, post_data, content_type, user_agent, max_bytes);
+    return HTTPPostWindows(url, post_data, content_type, user_agent, max_bytes);
 #else
-    return HttpPostPosixFallback(url, post_data, content_type, user_agent, max_bytes);
+    return HTTPPostPosixFallback(url, post_data, content_type, user_agent, max_bytes);
 #endif
 }
 

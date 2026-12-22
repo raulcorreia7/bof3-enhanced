@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace frontend
+namespace platform
 {
 extern const std::uint8_t kPsxVertSpv[];
 extern const std::size_t kPsxVertSpvLen;

@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <string>
 
-namespace game
+namespace bof3
 {
 [[nodiscard]] bool ExportText(psx::IDiscSource& disc, psx::DiscCatalog catalog,
                               const std::filesystem::path& directory, std::string& report);

@@ -71,7 +71,7 @@ void TestSixteenArenas()
     for (std::size_t i = 0; i < kArenaCount; ++i)
     {
         const auto marker = static_cast<std::uint8_t>(0xA0U + i);
-        const std::span<const std::uint8_t> region = arenas.Region(static_cast<ArenaId>(i));
+        const std::span<const std::uint8_t> region = arenas.Region(static_cast<ArenaID>(i));
         CHECK(region.front() == marker && region.back() == static_cast<std::uint8_t>(~marker));
     }
 }
@@ -79,8 +79,8 @@ void TestSixteenArenas()
 void TestScratchpadAndSnapshot()
 {
     MemoryArenas arenas;
-    arenas.Region(ArenaId::Text).front() = 0xA0U;
-    arenas.Region(ArenaId::SndHeap).back() = 0x50U;
+    arenas.Region(ArenaID::Text).front() = 0xA0U;
+    arenas.Region(ArenaID::SndHeap).back() = 0x50U;
 
     const std::span<std::uint8_t> sp = arenas.Scratchpad();
     CHECK(sp.size() == kArenaScratchpadBytes);
@@ -99,13 +99,13 @@ void TestScratchpadAndSnapshot()
     CHECK(snap.size() == MemoryArenas::SnapshotSize());
 
     arenas.Reset();
-    CHECK(arenas.Region(ArenaId::Text).front() == 0U);
-    CHECK(arenas.Region(ArenaId::SndHeap).back() == 0U);
+    CHECK(arenas.Region(ArenaID::Text).front() == 0U);
+    CHECK(arenas.Region(ArenaID::SndHeap).back() == 0U);
     CHECK(arenas.Scratchpad()[0x44U] == 0U);
 
     CHECK(arenas.RestoreSnapshot(snap));
-    CHECK(arenas.Region(ArenaId::Text).front() == 0xA0U);
-    CHECK(arenas.Region(ArenaId::SndHeap).back() == 0x50U);
+    CHECK(arenas.Region(ArenaID::Text).front() == 0xA0U);
+    CHECK(arenas.Region(ArenaID::SndHeap).back() == 0x50U);
     CHECK(arenas.Scratchpad()[0x44U] == 0x5AU);
     CHECK(!arenas.RestoreSnapshot(std::span<const std::uint8_t>(snap.data(), 16U)));
 }
@@ -156,7 +156,7 @@ constexpr std::size_t kScratchpadDelta2 = 8U;
 void TestReusedScratchpad()
 {
     MemoryArenas arenas;
-    const auto full = arenas.Reference(ArenaId::Scratchpad, kArenaScratchpadBase,
+    const auto full = arenas.Reference(ArenaID::Scratchpad, kArenaScratchpadBase,
                                        kArenaScratchpadBytes, kArenaAlign);
     auto* const original = arenas.Scratchpad().data();
     std::vector<std::uint8_t> snapshot;
@@ -191,7 +191,7 @@ void TestPendingConsoleTransfer()
 {
     auto console = std::make_unique<Console>();
     console->events.ConsumeOneVBlank();
-    const auto ref = console->arenas.Reference(ArenaId::Scratchpad, kArenaScratchpadBase, 1U);
+    const auto ref = console->arenas.Reference(ArenaID::Scratchpad, kArenaScratchpadBase, 1U);
     {
         const auto transfer = console->arenas.Borrow(ref);
         CHECK(!transfer.Bytes().empty());
@@ -209,8 +209,8 @@ void TestTransferPadding()
 {
     auto console = std::make_unique<Console>();
     Console* prev = SetActiveConsole(console.get());
-    auto ring = console->arenas.Region(ArenaId::AreaWork);
-    auto next = console->arenas.Region(ArenaId::BattleScripts);
+    auto ring = console->arenas.Region(ArenaID::AreaWork);
+    auto next = console->arenas.Region(ArenaID::BattleScripts);
     const auto last = ring.last(kSectorSize);
     last[1] = 0xA5U;
     next[1] = 0x55U;
@@ -240,15 +240,15 @@ void TestCheckedReferences()
     MemoryArenas arenas;
     MemoryArenas other;
     constexpr auto kBase = kArenaScratchpadBase;
-    constexpr auto kOwner = ArenaId::Scratchpad;
+    constexpr auto kOwner = ArenaID::Scratchpad;
     CHECK(other.Borrow(arenas.Reference(kOwner, kBase, 1U)).Bytes().empty());
     const std::array invalid{
         arenas.Reference(kOwner, kBase, 0U),
         arenas.Reference(kOwner, kBase, kArenaScratchpadBytes + 1U),
         arenas.Reference(kOwner, kBase, std::numeric_limits<std::size_t>::max()),
         arenas.Reference(kOwner, kBase + kArenaScratchpadBytes, 1U),
-        arenas.Reference(ArenaId::Text, kBase, 1U),
-        arenas.Reference(static_cast<ArenaId>(0xFFU), kBase, 1U),
+        arenas.Reference(ArenaID::Text, kBase, 1U),
+        arenas.Reference(static_cast<ArenaID>(0xFFU), kBase, 1U),
         arenas.Reference(kOwner, kBase, 1U, 0U),
         arenas.Reference(kOwner, kBase, 1U, 3U),
     };
@@ -270,8 +270,8 @@ void TestCheckedReferences()
 
 void CheckAliasLifetime(MemoryArenas& source, MemoryArenas& alias)
 {
-    const auto ref = source.Reference(ArenaId::Scratchpad, kArenaScratchpadBase, 1U);
-    const auto peer = alias.Reference(ArenaId::Text, kArenaRangeBase, 1U);
+    const auto ref = source.Reference(ArenaID::Scratchpad, kArenaScratchpadBase, 1U);
+    const auto peer = alias.Reference(ArenaID::Text, kArenaRangeBase, 1U);
     std::vector<std::uint8_t> snapshot;
     CHECK(source.CaptureSnapshot(snapshot));
     {
@@ -293,7 +293,7 @@ void CheckAliasLifetime(MemoryArenas& source, MemoryArenas& alias)
     CHECK(source.Borrow(ref).Bytes().empty());
     CHECK(alias.Borrow(peer).Bytes().empty());
 
-    const auto after_reset = source.Reference(ArenaId::Text, kArenaRangeBase, 1U);
+    const auto after_reset = source.Reference(ArenaID::Text, kArenaRangeBase, 1U);
     CHECK(!source.Borrow(after_reset).Bytes().empty());
     CHECK(alias.RestoreSnapshot(snapshot));
     CHECK(source.Borrow(after_reset).Bytes().empty());
@@ -306,10 +306,10 @@ void TestDefaultAliasLifetime()
     auto* previous = SetActiveArenas(nullptr);
     auto& defaults = *ActiveArenas();
     SetActiveArenas(&console);
-    const auto owned = console.Region(ArenaId::Text);
+    const auto owned = console.Region(ArenaID::Text);
     CHECK(!defaults.TryBindExternal({}, owned));
     CHECK(!TryBindDefaultArenas({}, owned));
-    CHECK(console.Region(ArenaId::Text).data() == owned.data());
+    CHECK(console.Region(ArenaID::Text).data() == owned.data());
     BindDefaultArenas(external.slab->bytes.data(), external.scratchpad->bytes.data());
     CheckAliasLifetime(console, defaults);
     CheckAliasLifetime(defaults, console);
@@ -323,7 +323,7 @@ void TestCheckedBindings()
     MemoryArenas arenas;
     auto& slab = external.slab->bytes;
     auto& scratch = external.scratchpad->bytes;
-    const auto ref = arenas.Reference(ArenaId::Text, kArenaRangeBase, 1U);
+    const auto ref = arenas.Reference(ArenaID::Text, kArenaRangeBase, 1U);
     auto* const old = arenas.Resolve(kArenaRangeBase);
     CHECK(!arenas.TryBindExternal(std::span(slab).subspan(1), scratch));
     CHECK(!arenas.TryBindExternal(slab, std::span(scratch).first(kArenaScratchpadBytes)));
@@ -334,11 +334,11 @@ void TestCheckedBindings()
     CHECK(arenas.TryBindExternal(slab, scratch));
     CHECK(arenas.Borrow(ref).Bytes().empty());
     CHECK(arenas.Resolve(kArenaRangeBase) == slab.data());
-    const auto tail = arenas.Reference(ArenaId::Scratchpad,
+    const auto tail = arenas.Reference(ArenaID::Scratchpad,
                                        kArenaScratchpadBase + kArenaScratchpadBytes - 1U, 1U);
     CHECK(arenas.Borrow(tail).Bytes().data() ==
           scratch.data() + kArenaScratchpadBytes + kScratchpadDelta2 - 1U);
-    const auto split = arenas.Reference(ArenaId::Scratchpad, kArenaScratchpadBase + 0x13U, 2U);
+    const auto split = arenas.Reference(ArenaID::Scratchpad, kArenaScratchpadBase + 0x13U, 2U);
     CHECK(arenas.Borrow(split).Bytes().empty() == (kScratchpadDelta1 != 0U));
 }
 
@@ -414,7 +414,7 @@ void TestCAbiAndAddressSpace()
 
     for (std::uint32_t i = 0; i < kArenaCount; ++i)
     {
-        CHECK(Psx_ArenaBase(i) == console->arenas.Region(static_cast<ArenaId>(i)).data());
+        CHECK(Psx_ArenaBase(i) == console->arenas.Region(static_cast<ArenaID>(i)).data());
         CHECK(Psx_ArenaSize(i) == kArenaTable[i].size);
     }
     CHECK(Psx_ArenaBase(static_cast<std::uint32_t>(kArenaCount)) == nullptr);
@@ -446,55 +446,55 @@ void TestCAbiAndAddressSpace()
     const std::uint32_t res_guest = PackableGuestAddress(&res_region[24]);
     CHECK(res_guest == 0x40000018U);
     CHECK(HostPointer(res_guest) == &res_region[24]);
-    CHECK(EncodeGpuTagAddress(&res_region[24]) == 0x40000018ULL);
-    CHECK(DecodeGpuTagAddress(0x40000018ULL) == &res_region[24]);
-    CHECK(EncodeGpuTagAddress(HostPointer(kArenaRangeBase + 0x10020U)) == 0x80020020ULL);
-    CHECK(DecodeGpuTagAddress(0x80020020ULL) == HostPointer(kArenaRangeBase + 0x10020U));
+    CHECK(EncodeGPUTagAddress(&res_region[24]) == 0x40000018ULL);
+    CHECK(DecodeGPUTagAddress(0x40000018ULL) == &res_region[24]);
+    CHECK(EncodeGPUTagAddress(HostPointer(kArenaRangeBase + 0x10020U)) == 0x80020020ULL);
+    CHECK(DecodeGPUTagAddress(0x80020020ULL) == HostPointer(kArenaRangeBase + 0x10020U));
     ClearResidentRegions();
 #endif
 
     SetActiveConsole(prev);
 }
 
-void TestGpuTagHostFallback()
+void TestGPUTagHostFallback()
 {
 #if !CORE_PTR32
     auto console = std::make_unique<Console>();
     Console* prev = SetActiveConsole(console.get());
     static const std::uint8_t s_static_tag[8]{};
-    ClearGpuTagHostFallback();
-    CHECK(!HasGpuTagHostFallback());
-    CHECK(EncodeGpuTagAddress(HostPointer(kArenaRangeBase + 0x10020U)) == 0x80020020ULL);
-    CHECK(EncodeGpuTagAddress(&s_static_tag[0]) != 0ULL);
-    CHECK(!HasGpuTagHostFallback());
+    ClearGPUTagHostFallback();
+    CHECK(!HasGPUTagHostFallback());
+    CHECK(EncodeGPUTagAddress(HostPointer(kArenaRangeBase + 0x10020U)) == 0x80020020ULL);
+    CHECK(EncodeGPUTagAddress(&s_static_tag[0]) != 0ULL);
+    CHECK(!HasGPUTagHostFallback());
 
     std::array<std::uint8_t, 64> packets{};
     RegisterResidentRegion(packets.data(), packets.size());
-    const auto head = EncodeGpuTagAddress(&packets[24]);
+    const auto head = EncodeGPUTagAddress(&packets[24]);
     CHECK(head == 0x40000018ULL);
-    const auto link = EncodeGpuTagAddress(reinterpret_cast<const void*>(head));
+    const auto link = EncodeGPUTagAddress(reinterpret_cast<const void*>(head));
     CHECK(link == head);
-    CHECK(DecodeGpuTagAddress(link) == &packets[24]);
-    CHECK(!HasGpuTagHostFallback());
+    CHECK(DecodeGPUTagAddress(link) == &packets[24]);
+    CHECK(!HasGPUTagHostFallback());
     ClearResidentRegions();
 
-    (void)EncodeGpuTagAddress(reinterpret_cast<const void*>(head));
-    CHECK(HasGpuTagHostFallback());
-    ClearGpuTagHostFallback();
+    (void)EncodeGPUTagAddress(reinterpret_cast<const void*>(head));
+    CHECK(HasGPUTagHostFallback());
+    ClearGPUTagHostFallback();
 
     const auto heap_word = std::make_unique<std::uint64_t>(0U);
     CHECK(PackableGuestAddress(heap_word.get()) == 0U);
-    (void)EncodeGpuTagAddress(heap_word.get());
-    CHECK(HasGpuTagHostFallback());
-    ClearGpuTagHostFallback();
-    CHECK(!HasGpuTagHostFallback());
+    (void)EncodeGPUTagAddress(heap_word.get());
+    CHECK(HasGPUTagHostFallback());
+    ClearGPUTagHostFallback();
+    CHECK(!HasGPUTagHostFallback());
 
     std::uint64_t stack_word = 0U;
     CHECK(PackableGuestAddress(&stack_word) == 0U);
-    (void)EncodeGpuTagAddress(&stack_word);
-    CHECK(HasGpuTagHostFallback());
-    ClearGpuTagHostFallback();
-    CHECK(!HasGpuTagHostFallback());
+    (void)EncodeGPUTagAddress(&stack_word);
+    CHECK(HasGPUTagHostFallback());
+    ClearGPUTagHostFallback();
+    CHECK(!HasGPUTagHostFallback());
     SetActiveConsole(prev);
 #endif
 }
@@ -513,7 +513,7 @@ int RunArenaTest()
     TestDefaultAliasLifetime();
     TestExternalScratchpadBinding();
     TestCAbiAndAddressSpace();
-    TestGpuTagHostFallback();
+    TestGPUTagHostFallback();
     if (g_failures != 0)
     {
         std::fprintf(stderr, "arena_test: %d failure(s)\n", g_failures);

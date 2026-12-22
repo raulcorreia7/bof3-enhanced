@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 struct TextCell
 {
@@ -28,7 +28,7 @@ class TextReplacement
 public:
     [[nodiscard]] static std::optional<TextReplacement>
     Prepare(const DiscTextTable& table, std::size_t slot, std::span<const std::uint8_t> archive,
-            const machine::TextOutput& output);
+            const runtime::TextOutput& output);
 
     [[nodiscard]] const TextCell* At(std::size_t source_offset) const noexcept;
 

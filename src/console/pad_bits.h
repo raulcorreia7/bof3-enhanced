@@ -60,7 +60,7 @@ struct PadDeviceState
     float right_trigger = 0.0F;
 };
 
-namespace PadBit
+namespace detail
 {
 inline constexpr std::uint16_t kSelect = 1U << 0U;
 inline constexpr std::uint16_t kL3 = 1U << 1U;
@@ -101,22 +101,22 @@ struct DefaultPadBinding
 
 // Single default PlayStation pad map shared by Enhanced and Classic.
 inline constexpr std::array<DefaultPadBinding, 16> kDefaultPadBindings = {{
-    {PadBit::kUp, "Up"},
-    {PadBit::kDown, "Down"},
-    {PadBit::kLeft, "Left"},
-    {PadBit::kRight, "Right"},
-    {PadBit::kCross, "Z"},
-    {PadBit::kCircle, "X"},
-    {PadBit::kSquare, "A"},
-    {PadBit::kTriangle, "S"},
-    {PadBit::kL1, "Q"},
-    {PadBit::kR1, "W"},
-    {PadBit::kL2, "1"},
-    {PadBit::kR2, "2"},
-    {PadBit::kL3, "3"},
-    {PadBit::kR3, "4"},
-    {PadBit::kStart, "Return"},
-    {PadBit::kSelect, "Backspace"},
+    {psx::detail::kUp, "Up"},
+    {psx::detail::kDown, "Down"},
+    {psx::detail::kLeft, "Left"},
+    {psx::detail::kRight, "Right"},
+    {psx::detail::kCross, "Z"},
+    {psx::detail::kCircle, "X"},
+    {psx::detail::kSquare, "A"},
+    {psx::detail::kTriangle, "S"},
+    {psx::detail::kL1, "Q"},
+    {psx::detail::kR1, "W"},
+    {psx::detail::kL2, "1"},
+    {psx::detail::kR2, "2"},
+    {psx::detail::kL3, "3"},
+    {psx::detail::kR3, "4"},
+    {psx::detail::kStart, "Return"},
+    {psx::detail::kSelect, "Backspace"},
 }};
 
 } // namespace psx

@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace classic
+namespace runtime
 {
 
 struct Config
@@ -17,7 +17,7 @@ struct Config
     int fast_forward_audio = 0;
 };
 
-struct Options
+struct ClassicOptions
 {
     std::filesystem::path disc;
     std::string renderer; // "", "auto", "software", or "vulkan"
@@ -32,7 +32,7 @@ struct Options
 [[nodiscard]] std::string_view ResolveRenderer(std::string_view cli_renderer,
                                                std::string_view env_renderer,
                                                std::string_view cfg_renderer) noexcept;
-[[nodiscard]] Options ParseOptions(int argc, char** argv);
+[[nodiscard]] ClassicOptions ParseOptions(int argc, char** argv);
 [[nodiscard]] std::string HelpText(std::string_view exe_name);
 void ParsePlainConfig(std::string_view text, Config& out);
 [[nodiscard]] std::string_view FindConfigName(const std::filesystem::path& dir);

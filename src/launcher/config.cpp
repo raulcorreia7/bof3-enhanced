@@ -22,7 +22,7 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace launcher
+namespace runtime
 {
 namespace
 {
@@ -70,20 +70,21 @@ bool ParseIntText(std::string_view raw, int min_value, int max_value, int& out)
     return true;
 }
 
-bool ApplyBoolSettingText(Settings& settings, std::string_view key, const std::string& value)
+bool ApplyBoolSettingText(LauncherSettings& settings, std::string_view key,
+                          const std::string& value)
 {
-    const std::array<std::pair<std::string_view, bool Settings::*>, 5> fields = {{
-        {"check_automatically", &Settings::check_automatically},
-        {"allow_custom_source", &Settings::allow_custom_source},
-        {"prompt_enabled", &Settings::prompt_enabled},
-        {"auto_apply", &Settings::auto_apply},
-        {"show_changelog", &Settings::show_changelog},
+    const std::array<std::pair<std::string_view, bool LauncherSettings::*>, 5> fields = {{
+        {"check_automatically", &LauncherSettings::check_automatically},
+        {"allow_custom_source", &LauncherSettings::allow_custom_source},
+        {"prompt_enabled", &LauncherSettings::prompt_enabled},
+        {"auto_apply", &LauncherSettings::auto_apply},
+        {"show_changelog", &LauncherSettings::show_changelog},
     }};
     for (const auto& [name, field] : fields)
     {
         if (key == name)
         {
-            if (const auto parsed = engine::ParseBoolText(value); parsed)
+            if (const auto parsed = runtime::ParseBoolText(value); parsed)
             {
                 settings.*field = *parsed;
             }
@@ -93,7 +94,7 @@ bool ApplyBoolSettingText(Settings& settings, std::string_view key, const std::s
     return false;
 }
 
-bool ApplyIntSettingText(Settings& settings, std::string_view key, const std::string& value)
+bool ApplyIntSettingText(LauncherSettings& settings, std::string_view key, const std::string& value)
 {
     if (key == "prompt_timeout_seconds")
     {
@@ -116,15 +117,16 @@ bool ApplyIntSettingText(Settings& settings, std::string_view key, const std::st
     return false;
 }
 
-bool ApplyStringSettingText(Settings& settings, std::string_view key, const std::string& value)
+bool ApplyStringSettingText(LauncherSettings& settings, std::string_view key,
+                            const std::string& value)
 {
-    const std::array<std::pair<std::string_view, std::string Settings::*>, 6> fields = {{
-        {"channel", &Settings::channel},
-        {"target", &Settings::target},
-        {"repository", &Settings::repository},
-        {"feed_url", &Settings::feed_url},
-        {"download_base", &Settings::download_base},
-        {"skip_version", &Settings::skip_version},
+    const std::array<std::pair<std::string_view, std::string LauncherSettings::*>, 6> fields = {{
+        {"channel", &LauncherSettings::channel},
+        {"target", &LauncherSettings::target},
+        {"repository", &LauncherSettings::repository},
+        {"feed_url", &LauncherSettings::feed_url},
+        {"download_base", &LauncherSettings::download_base},
+        {"skip_version", &LauncherSettings::skip_version},
     }};
     for (const auto& [name, field] : fields)
     {
@@ -137,7 +139,7 @@ bool ApplyStringSettingText(Settings& settings, std::string_view key, const std:
     return false;
 }
 
-void ApplySettingText(Settings& settings, std::string_view key, std::string_view raw)
+void ApplySettingText(LauncherSettings& settings, std::string_view key, std::string_view raw)
 {
     const std::string value(core::TrimAscii(raw));
     if (ApplyBoolSettingText(settings, key, value))
@@ -151,26 +153,26 @@ void ApplySettingText(Settings& settings, std::string_view key, std::string_view
     (void)ApplyStringSettingText(settings, key, value);
 }
 
-void ApplyContentSettingText(Settings& settings, std::string_view key, std::string_view raw)
+void ApplyContentSettingText(LauncherSettings& settings, std::string_view key, std::string_view raw)
 {
     const std::string value(core::TrimAscii(raw));
     if (key == "enabled")
     {
-        if (const auto parsed = engine::ParseBoolText(value); parsed)
+        if (const auto parsed = runtime::ParseBoolText(value); parsed)
         {
             settings.content.enabled = *parsed;
         }
     }
     else if (key == "auto_update")
     {
-        if (const auto parsed = engine::ParseBoolText(value); parsed)
+        if (const auto parsed = runtime::ParseBoolText(value); parsed)
         {
             settings.content.auto_update = *parsed;
         }
     }
     else if (key == "allow_custom_source")
     {
-        if (const auto parsed = engine::ParseBoolText(value); parsed)
+        if (const auto parsed = runtime::ParseBoolText(value); parsed)
         {
             settings.content.allow_custom_source = *parsed;
         }
@@ -185,7 +187,7 @@ void ApplyContentSettingText(Settings& settings, std::string_view key, std::stri
     }
 }
 
-void ApplyArgumentOverrides(Settings& settings, const std::vector<std::string>& args)
+void ApplyArgumentOverrides(LauncherSettings& settings, const std::vector<std::string>& args)
 {
     for (std::size_t i = 0U; i < args.size(); ++i)
     {
@@ -243,9 +245,9 @@ std::optional<std::string> ConfigArg(const std::vector<std::string>& args)
 
 } // namespace
 
-engine::UpdateSourceConfig Settings::SourceConfig() const
+runtime::UpdateSourceConfig LauncherSettings::SourceConfig() const
 {
-    return engine::UpdateSourceConfig{
+    return runtime::UpdateSourceConfig{
         .repository = repository,
         .channel = channel,
         .target = target,
@@ -255,9 +257,9 @@ engine::UpdateSourceConfig Settings::SourceConfig() const
     };
 }
 
-engine::ContentSourceConfig Settings::ContentConfig() const
+runtime::ContentSourceConfig LauncherSettings::ContentConfig() const
 {
-    return engine::ContentSourceConfig{
+    return runtime::ContentSourceConfig{
         .enabled = content.enabled,
         .allow_custom = content.allow_custom_source,
         .manifest_url = content.manifest_url,
@@ -330,14 +332,14 @@ void LoadStringFields(
     }
 }
 
-void LoadUpdateSettings(const toml::table& updates, Settings& settings)
+void LoadUpdateSettings(const toml::table& updates, LauncherSettings& settings)
 {
-    const std::array<std::pair<std::string_view, bool Settings::*>, 5> bools = {{
-        {"check_automatically", &Settings::check_automatically},
-        {"allow_custom_source", &Settings::allow_custom_source},
-        {"prompt_enabled", &Settings::prompt_enabled},
-        {"auto_apply", &Settings::auto_apply},
-        {"show_changelog", &Settings::show_changelog},
+    const std::array<std::pair<std::string_view, bool LauncherSettings::*>, 5> bools = {{
+        {"check_automatically", &LauncherSettings::check_automatically},
+        {"allow_custom_source", &LauncherSettings::allow_custom_source},
+        {"prompt_enabled", &LauncherSettings::prompt_enabled},
+        {"auto_apply", &LauncherSettings::auto_apply},
+        {"show_changelog", &LauncherSettings::show_changelog},
     }};
     LoadBoolFields(updates, bools, settings);
     if (const auto* value = updates.get("prompt_timeout_seconds");
@@ -352,18 +354,18 @@ void LoadUpdateSettings(const toml::table& updates, Settings& settings)
         settings.check_frequency_hours =
             std::clamp(static_cast<int>(value->as_integer()->get()), 0, kMaxCheckFrequencyHours);
     }
-    const std::array<std::pair<std::string_view, std::string Settings::*>, 6> strings = {{
-        {"channel", &Settings::channel},
-        {"target", &Settings::target},
-        {"repository", &Settings::repository},
-        {"feed_url", &Settings::feed_url},
-        {"download_base", &Settings::download_base},
-        {"skip_version", &Settings::skip_version},
+    const std::array<std::pair<std::string_view, std::string LauncherSettings::*>, 6> strings = {{
+        {"channel", &LauncherSettings::channel},
+        {"target", &LauncherSettings::target},
+        {"repository", &LauncherSettings::repository},
+        {"feed_url", &LauncherSettings::feed_url},
+        {"download_base", &LauncherSettings::download_base},
+        {"skip_version", &LauncherSettings::skip_version},
     }};
     LoadStringFields(updates, strings, settings);
 }
 
-void LoadContentSettings(const toml::table& content, Settings& settings)
+void LoadContentSettings(const toml::table& content, LauncherSettings& settings)
 {
     const std::array<std::pair<std::string_view, bool ContentSettings::*>, 3> bools = {{
         {"enabled", &ContentSettings::enabled},
@@ -378,9 +380,10 @@ void LoadContentSettings(const toml::table& content, Settings& settings)
     LoadStringFields(content, strings, settings.content);
 }
 
-Settings LoadSettings(const std::filesystem::path& file, const std::vector<std::string>& args)
+LauncherSettings LoadSettings(const std::filesystem::path& file,
+                              const std::vector<std::string>& args)
 {
-    Settings settings;
+    LauncherSettings settings;
     settings.config_file = file;
     std::error_code ec;
     if (!file.empty() && std::filesystem::exists(file, ec))
@@ -468,7 +471,7 @@ Invocation ParseInvocation(int argc, char** argv)
     ParseGameArgs(args, out);
     const std::string_view argv0 = FirstArg(argc, argv);
     out.install_dir = LauncherInstallDir(argv0);
-    const std::string game_name(engine::ReleaseExecutableName());
+    const std::string game_name(runtime::ReleaseExecutableName());
     out.game_executable = out.install_dir / game_name;
     out.launcher_executable = core::MainExecutablePath();
     if (out.launcher_executable.empty() && !argv0.empty())

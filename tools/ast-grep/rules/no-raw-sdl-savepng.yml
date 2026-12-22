@@ -1,7 +1,7 @@
 id: no-raw-sdl-savepng
 language: cpp
 severity: error
-message: Use frontend::SaveRgb24Png / frontend::SaveRgba32Png from platform/window/host.h instead of calling SDL_SavePNG directly.
+message: Use platform::SaveRgb24PNG / platform::SaveRgba32PNG from platform/window/host.h instead of calling SDL_SavePNG directly.
 files:
   - "src/**"
   - "tests/**"

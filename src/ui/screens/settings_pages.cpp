@@ -33,8 +33,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::overlay_detail
+namespace ui::detail
 {
+using namespace runtime;
+
 namespace
 {
 
@@ -144,7 +146,7 @@ void AddLanguageRow(OverlayState& ov, ui::PageBuilder& builder)
         {
             if (!ov.cfg.select_language(index))
             {
-                PushToast(ov, "Could not change language", theme::kDanger);
+                PushToast(ov, "Could not change language", ui::kDanger);
             }
         },
         std::string(help));
@@ -253,7 +255,7 @@ std::vector<std::pair<unsigned, unsigned>> CollectWindowResolutions(const Settin
         {3840U, 2160U},
     }};
     std::vector<std::pair<unsigned, unsigned>> dims;
-    const auto [max_w, max_h] = frontend::AppendWindowModes(dims);
+    const auto [max_w, max_h] = platform::AppendWindowModes(dims);
     for (const auto& [w, h] : kStandardRes)
     {
         if (max_w == 0U || (w <= max_w && h <= max_h))
@@ -295,7 +297,7 @@ void ApplyWindowResolution(OverlayState& ov, Settings& st,
     st.window_height = h;
     if (ov.window != nullptr && !st.fullscreen && w > 0U && h > 0U)
     {
-        frontend::SetHostWindowSizeInPixels(static_cast<int>(w), static_cast<int>(h));
+        platform::SetHostWindowSizeInPixels(static_cast<int>(w), static_cast<int>(h));
     }
 }
 
@@ -396,7 +398,7 @@ void AppendDiagnosticsActions(OverlayState& ov, ui::PageBuilder& builder)
 
 void AppendPlaySaveRows(OverlayState& ov, Settings& st, ui::PageBuilder& builder)
 {
-    if constexpr (!engine::kSaveStatesEnabled)
+    if constexpr (!runtime::kSaveStatesEnabled)
     {
         if (!ov.cfg.open_card_save)
         {
@@ -630,7 +632,7 @@ void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
             LinkIfVisible(builder, context, "gameplay.party_editor");
         }
         builder.EndGroup();
-        if constexpr (engine::kSaveStatesEnabled)
+        if constexpr (runtime::kSaveStatesEnabled)
         {
             if (HasVisibleSettingsForGroup("gameplay.recovery", context))
             {
@@ -1282,8 +1284,8 @@ void AppendDevRoomActions(ui::PageBuilder& builder, OverlayState& ov)
         builder.Add(std::move(locked));
         return;
     }
-    const machine::DevRoom* svc = ov.cfg.game != nullptr ? &ov.cfg.game->dev_room : nullptr;
-    machine::DevRoomDiagnostics diag{};
+    const runtime::DevRoom* svc = ov.cfg.game != nullptr ? &ov.cfg.game->dev_room : nullptr;
+    runtime::DevRoomDiagnostics diag{};
     const bool in_world_room = svc != nullptr && svc->diagnostics != nullptr &&
                                svc->diagnostics(diag) && diag.in_world_room;
     if (in_world_room)
@@ -1445,7 +1447,7 @@ void RegisterPlayPages(ui::PageRegistry& registry)
         .layout = ui::PageLayoutKind::Grid,
         .order = kMenuOrderFirst,
         .visible = [](const ui::MenuContext& context)
-        { return engine::kSaveStatesEnabled && !context.conditions.assists_locked; },
+        { return runtime::kSaveStatesEnabled && !context.conditions.assists_locked; },
         .build = BuildSaveStatesPage,
     });
     registry.AddPage(ui::PageSpec{
@@ -1571,7 +1573,7 @@ void RegisterGameplayPages(ui::PageRegistry& registry)
                    "Automatic saves, suspend and rewind history.", kMenuOrderFifth, true,
                    [](const ui::MenuContext& context)
                    {
-                       return engine::kSaveStatesEnabled && !context.conditions.assists_locked &&
+                       return runtime::kSaveStatesEnabled && !context.conditions.assists_locked &&
                               HasVisibleSettingsForGroup("gameplay.recovery", context);
                    }));
     registry.AddPage(ui::PageSpec{
@@ -1872,7 +1874,7 @@ void RegisterSystemToolPages(ui::PageRegistry& registry)
         .build = BuildDeveloperPage,
     });
     registry.AddPage(ui::PageSpec{
-        .id = std::string(kSearchPageId),
+        .id = std::string(kSearchPageID),
         .label_key = "search.title",
         .title = "Search Settings",
         .help_key = "search.help",
@@ -1932,7 +1934,7 @@ ui::MenuContext MakeNavigationContext(OverlayState& ov, Settings& fallback)
     context.conditions.vanilla = ov.cfg.vanilla;
     context.conditions.assists_locked = AssistsLocked(ov);
     context.conditions.developer = ov.cfg.settings != nullptr && ov.cfg.settings->developer_mode;
-    context.conditions.save_states = engine::kSaveStatesEnabled;
+    context.conditions.save_states = runtime::kSaveStatesEnabled;
     context.conditions.mods_manageable = CanManageMods(ov);
     context.conditions.mod_store = (ov.cfg.mod_store_refresh || ov.cfg.mod_store_refresh_async) &&
                                    (ov.cfg.mod_store_install || ov.cfg.mod_store_install_async);
@@ -2018,7 +2020,7 @@ void NavigateMenuPage(OverlayState& ov, std::string_view page_id, std::string_vi
 
 std::string_view CurrentMenuPage(const OverlayState& ov) noexcept
 {
-    return ov.menu.CurrentPageId();
+    return ov.menu.CurrentPageID();
 }
 
 } // namespace engine::overlay_detail

@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 
 enum class ConsoleSeverity : std::uint8_t

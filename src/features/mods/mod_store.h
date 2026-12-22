@@ -21,12 +21,12 @@ namespace platform::net
 class ITransport;
 } // namespace platform::net
 
-namespace engine
+namespace runtime
 {
 
 class CatalogProvider;
 
-inline constexpr std::string_view kDefaultModCatalogUrl =
+inline constexpr std::string_view kDefaultModCatalogURL =
     "https://github.com/raulcorreia7/bof3-mods/releases/latest/download/catalog.toml";
 inline constexpr std::size_t kMaxModCatalogBytes = 256UZ * 1024UZ;
 inline constexpr std::size_t kMaxModPackBytes = 256UZ * 1024UZ * 1024UZ;
@@ -91,12 +91,12 @@ struct StoreActionResult
     std::string message;
 };
 
-[[nodiscard]] bool IsValidStorePackId(std::string_view id) noexcept;
+[[nodiscard]] bool IsValidStorePackID(std::string_view id) noexcept;
 [[nodiscard]] StoreCatalogResult ParseModCatalog(std::string_view toml_text,
                                                  bool custom_source = false,
                                                  std::string_view base_uri = {});
 [[nodiscard]] StoreCatalogResult
-FetchModCatalog(std::string_view url = kDefaultModCatalogUrl, bool custom_source = false,
+FetchModCatalog(std::string_view url = kDefaultModCatalogURL, bool custom_source = false,
                 const platform::net::ITransport* transport = nullptr);
 [[nodiscard]] StoreActionResult InstallModFromBytes(const StorePackEntry& entry,
                                                     std::span<const std::byte> data,

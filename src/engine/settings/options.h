@@ -20,7 +20,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 class PackSet;
 struct SettingSpec;
@@ -30,7 +30,7 @@ inline constexpr unsigned kAutoInternalRes = 0U;
 inline constexpr unsigned kInternalRes1x = 1U;
 inline constexpr unsigned kInternalRes2x = 2U;
 inline constexpr unsigned kInternalRes4x = 4U;
-inline constexpr int kDefaultHudOpacity = 45;
+inline constexpr int kDefaultHUDOpacity = 45;
 inline constexpr unsigned kUncappedFastForwardSpeed = 0U;
 inline constexpr unsigned kDefaultFastForwardSpeed = 4U;
 inline constexpr unsigned kMinFastForwardSpeed = 2U;
@@ -46,10 +46,10 @@ inline constexpr int kFrameLimitUnlimited = core::kFrameLimitUnlimited;
 inline constexpr int kMinExplicitFrameLimitFps = core::kMinExplicitFrameLimitFps;
 inline constexpr int kMaxExplicitFrameLimitFps = core::kMaxExplicitFrameLimitFps;
 inline constexpr int kSettingsSchemaVersion = 1;
-inline constexpr std::array<int, machine::kMaxSortLists> kDefaultSortOrders = []() constexpr
+inline constexpr std::array<int, runtime::kMaxSortLists> kDefaultSortOrders = []() constexpr
 {
-    std::array<int, machine::kMaxSortLists> values{};
-    values.fill(machine::kSortOrderNone);
+    std::array<int, runtime::kMaxSortLists> values{};
+    values.fill(runtime::kSortOrderNone);
     return values;
 }();
 
@@ -146,7 +146,7 @@ struct Options
 
 [[nodiscard]] std::optional<bool> ParseBoolText(std::string_view text);
 
-std::string HelpText(bool all, const machine::Game& game, std::string_view command = {});
+std::string HelpText(bool all, const runtime::Game& game, std::string_view command = {});
 
 Options ParseOptions(int argc, char** argv);
 
@@ -166,9 +166,9 @@ enum class WidescreenMode : int
     Aspect32x9 = 7,
 };
 
-inline constexpr int kDefaultAspectMode = static_cast<int>(frontend::AspectMode::ConsolePar);
+inline constexpr int kDefaultAspectMode = static_cast<int>(platform::AspectMode::ConsolePar);
 inline constexpr int kDefaultWidescreenMode = static_cast<int>(WidescreenMode::Auto);
-inline constexpr int kDefaultTexturePolicy = static_cast<int>(frontend::TexturePolicy::All);
+inline constexpr int kDefaultTexturePolicy = static_cast<int>(platform::TexturePolicy::All);
 inline constexpr unsigned kDefaultInternalRes = kInternalRes1x;
 inline constexpr int kFastForwardAudioTimeStretch =
     static_cast<int>(psx::FastForwardAudioMode::TimeStretch);
@@ -194,17 +194,17 @@ struct Settings
     int aspect_mode = kDefaultAspectMode;
     int widescreen_mode = kDefaultWidescreenMode;
     bool linear_filter = false;
-    int present_shader = static_cast<int>(frontend::OutputFilter::Nearest);
-    int tex_3d_filter = static_cast<int>(frontend::TextureFilter::Nearest);
-    int battle_occlusion_reveal = static_cast<int>(frontend::BattleOcclusionMode::Silhouette);
-    int texture_scale = static_cast<int>(frontend::TextureScale::Off);
+    int present_shader = static_cast<int>(platform::OutputFilter::Nearest);
+    int tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
+    int battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette);
+    int texture_scale = static_cast<int>(platform::TextureScale::Off);
     int texture_policy = kDefaultTexturePolicy;
-    int aa_mode = static_cast<int>(frontend::AntiAliasMode::Off);
-    int dither_mode = static_cast<int>(frontend::DitherMode::Auto);
+    int aa_mode = static_cast<int>(platform::AntiAliasMode::Off);
+    int dither_mode = static_cast<int>(platform::DitherMode::Auto);
     bool color_24bit = false;
     bool chroma_smooth = false;
-    int post_aa_mode = static_cast<int>(frontend::PostAaMode::None);
-    int display_effect = static_cast<int>(frontend::DisplayEffect::None);
+    int post_aa_mode = static_cast<int>(platform::PostAaMode::None);
+    int display_effect = static_cast<int>(platform::DisplayEffect::None);
     int radiance_cascades = 0;
     int soft_shadows = 0;
     int light_intensity = kDefaultLightIntensity;
@@ -224,15 +224,15 @@ struct Settings
     bool scene_detail = false;
     std::array<int, kGlowColorCount> glow_colors = {-1, -1, -1, -1};
     bool flash_reduction = false;
-    int vsync_mode = frontend::kVsyncOff;
+    int vsync_mode = platform::kVsyncOff;
     int frame_limit = kFrameLimitFollowVsync;
-    int metrics_hud_mode = kMetricsHudOff;
+    int metrics_hud_mode = kMetricsHUDOff;
     bool debug_vram = false;
-    int hud_opacity = kDefaultHudOpacity;
+    int hud_opacity = kDefaultHUDOpacity;
     int hud_corner = 0;
     int ui_font = 0; // 0 = game (disc + BOF3 pixel), 1 = pixel (BOF3), 2 = modern (Inter)
     bool precise_geometry = false;
-    int motion_interpolation = static_cast<int>(frontend::MotionInterpolationMode::Off);
+    int motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off);
 
     float volume = 1.0F;
     float music_volume = 1.0F;
@@ -284,7 +284,7 @@ struct Settings
     int message_speed = 1;
     bool quick_title = true;
     bool fix_desert_notes = false;
-    machine::RngMode rng_mode = machine::RngMode::Original;
+    runtime::RngMode rng_mode = runtime::RngMode::Original;
     bool fix_item_rollback = false;
     bool intro_fade = false;
     bool developer_mode = false;
@@ -324,7 +324,7 @@ struct Settings
     };
 #endif
     CheatSettings cheats{};
-    std::array<int, machine::kMaxSortLists> sort_orders = kDefaultSortOrders;
+    std::array<int, runtime::kMaxSortLists> sort_orders = kDefaultSortOrders;
 };
 
 Settings ReadSettings(const std::filesystem::path& file);

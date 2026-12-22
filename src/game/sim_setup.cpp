@@ -11,11 +11,11 @@
 #include <filesystem>
 #include <string>
 
-namespace game
+namespace bof3
 {
 #ifdef NDEBUG
 
-machine::ISimSetup* SimSetupAdapter()
+runtime::ISimSetup* SimSetupAdapter()
 {
     return nullptr;
 }
@@ -40,7 +40,7 @@ void ApplyInventory(const std::string& mode)
     }
 }
 
-void ApplySaveMutations(const sim::SimSetup& setup)
+void ApplySaveMutations(const runtime::SimSetup& setup)
 {
     if (setup.video_mode == "pal")
     {
@@ -82,7 +82,7 @@ void ApplySaveMutations(const sim::SimSetup& setup)
     }
 }
 
-void ApplyRequests(const sim::SimSetup& setup)
+void ApplyRequests(const runtime::SimSetup& setup)
 {
     if (setup.scenario >= 0)
     {
@@ -105,12 +105,12 @@ void ApplyRequests(const sim::SimSetup& setup)
     }
 }
 
-class CSimSetupAdapter final : public machine::ISimSetup
+class CSimSetupAdapter final : public runtime::ISimSetup
 {
 public:
     bool Load(const std::filesystem::path& path, std::string& error) override
     {
-        return sim::LoadSimSetupToml(path, m_setup, error);
+        return runtime::LoadSimSetupTOML(path, m_setup, error);
     }
 
     [[nodiscard]] bool Active() const noexcept override { return m_setup.Active(); }
@@ -123,12 +123,12 @@ public:
     }
 
 private:
-    sim::SimSetup m_setup;
+    runtime::SimSetup m_setup;
 };
 
 }
 
-machine::ISimSetup* SimSetupAdapter()
+runtime::ISimSetup* SimSetupAdapter()
 {
     static CSimSetupAdapter s_setup;
     return &s_setup;

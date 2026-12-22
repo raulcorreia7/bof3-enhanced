@@ -8,12 +8,12 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace game
+namespace bof3
 {
 class TextPresentation;
 
-[[nodiscard]] bool HasText(const machine::TextOutput& output);
-void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog, machine::TextOutput* output);
+[[nodiscard]] bool HasText(const runtime::TextOutput& output);
+void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog, runtime::TextOutput* output);
 void TextTransfer(std::uint32_t base, std::uint32_t size, std::size_t file, std::size_t entry);
 [[nodiscard]] bool TryDispatchTextValue(TextPresentation* presentation, int id,
                                         std::int64_t fallback, std::va_list args,

@@ -17,8 +17,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::ui
+namespace ui
 {
+using namespace runtime;
+
 namespace
 {
 
@@ -71,7 +73,7 @@ PageBuilder::PageBuilder(MenuContext& context, PageLayoutKind layout, bool colla
 
 std::string PageBuilder::Localize(std::string_view key, std::string_view fallback) const
 {
-    return engine::ui::Localize(m_context, key, fallback);
+    return ui::Localize(m_context, key, fallback);
 }
 
 void PageBuilder::FlushGroup()
@@ -222,8 +224,8 @@ void PageBuilder::Action(std::string label, std::function<void()> run,
                          std::function<std::string()> detail, std::string confirm, std::string help,
                          std::string badge)
 {
-    Row row = engine::ui::Action(std::move(label), std::move(run), std::move(detail),
-                                 std::move(confirm), std::move(help), std::move(badge));
+    Row row = ui::Action(std::move(label), std::move(run), std::move(detail), std::move(confirm),
+                         std::move(help), std::move(badge));
     Add(std::move(row));
 }
 
@@ -232,7 +234,7 @@ void PageBuilder::Expander(std::string label, std::string key, bool default_open
     const std::function<bool(std::string_view, bool)> open = m_context.expander_open;
     const std::function<void(std::string_view, bool)> toggle = m_context.expander_toggle;
     const bool expanded = open ? open(key, default_open) : m_context.advanced_open;
-    Row row = engine::ui::Expander(std::move(label), expanded, nullptr, std::move(help));
+    Row row = ui::Expander(std::move(label), expanded, nullptr, std::move(help));
     row.id = "expander:" + key;
     row.advanced = false;
     row.run = [toggle, key = std::move(key), default_open]()
@@ -288,8 +290,8 @@ void PageBuilder::FlushAdvanced()
     {
         return;
     }
-    Row expander = engine::ui::Expander("Advanced", m_context.advanced_open, nullptr,
-                                        "Show advanced settings.");
+    Row expander =
+        ui::Expander("Advanced", m_context.advanced_open, nullptr, "Show advanced settings.");
     expander.id = "ui.advanced";
     const auto toggle = m_context.toggle_advanced;
     expander.run = [toggle]()
@@ -620,7 +622,7 @@ constexpr int kScoreSettingBase = 10;
 constexpr int kScoreContributionBase = 15;
 constexpr int kScoreTitleToken = 120;
 constexpr int kScoreSynonymToken = 70;
-constexpr int kScoreIdToken = 50;
+constexpr int kScoreIDToken = 50;
 constexpr int kScoreHelpToken = 25;
 constexpr int kScorePathToken = 15;
 constexpr int kScoreExactTitle = 1000;
@@ -673,7 +675,7 @@ void AppendSettingSearchEntries(const PageSpec& page, const MenuContext& context
         {
             continue;
         }
-        const std::string label = Localize(context, SettingTextId(spec.id) + ".label", spec.label);
+        const std::string label = Localize(context, SettingTextID(spec.id) + ".label", spec.label);
         if (label.empty())
         {
             continue;
@@ -683,7 +685,7 @@ void AppendSettingSearchEntries(const PageSpec& page, const MenuContext& context
             .tab_id = page.tab_id,
             .row_id = std::string(spec.id),
             .title = label,
-            .help = Localize(context, SettingTextId(spec.id) + ".help",
+            .help = Localize(context, SettingTextID(spec.id) + ".help",
                              spec.menu_help.empty() ? spec.help : spec.menu_help),
             .id = std::string(spec.id),
             .path = path,
@@ -792,7 +794,7 @@ int TokenScore(const LowerSearchEntry& entry, const std::string& token)
     }
     if (ContainsToken(entry.id, token))
     {
-        return kScoreIdToken;
+        return kScoreIDToken;
     }
     if (ContainsToken(entry.help, token) || ContainsToken(entry.terms, token))
     {

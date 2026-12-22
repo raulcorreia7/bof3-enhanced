@@ -1,14 +1,14 @@
 #include "game/text/text_service.h"
 
-namespace game
+namespace bof3
 {
-bool HasText(const machine::TextOutput& /*output*/)
+bool HasText(const runtime::TextOutput& /*output*/)
 {
     return false;
 }
 
 void ConnectText(psx::IDiscSource* /*disc*/, psx::DiscCatalog /*catalog*/,
-                 machine::TextOutput* /*output*/)
+                 runtime::TextOutput* /*output*/)
 {
 }
 

@@ -2,13 +2,13 @@
 
 #include <cstdint>
 
-namespace engine
+namespace runtime
 {
 class IAssetSource;
 enum class OpeningTier : std::uint16_t;
+} // namespace runtime
 
-namespace media
+namespace platform::media
 {
-void InstallOpening(const IAssetSource& assets, OpeningTier tier, bool buffered);
-}
-}
+void InstallOpening(const runtime::IAssetSource& assets, runtime::OpeningTier tier, bool buffered);
+} // namespace platform::media

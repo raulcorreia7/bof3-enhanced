@@ -33,11 +33,13 @@
 #include <utility>
 #include <vector>
 
-namespace engine::overlay_detail
+namespace ui::detail
 {
+using namespace runtime;
+
 namespace
 {
-constexpr int kMetricsHudModeCount = 3;
+constexpr int kMetricsHUDModeCount = 3;
 constexpr int kRadialCount = 6;
 constexpr std::size_t kRadialHintCount = 5U;
 constexpr int kRadialOpenDelayVBlanks = 5;
@@ -189,16 +191,16 @@ void CycleFastForwardSpeed(OverlayState& ov)
     PushToast(ov, FormatFastForwardLabel(next_val), ActiveTheme(ov).accent);
 }
 
-void CycleMetricsHudMode(OverlayState& ov)
+void CycleMetricsHUDMode(OverlayState& ov)
 {
     if (ov.cfg.settings == nullptr)
     {
         return;
     }
     ov.cfg.settings->metrics_hud_mode =
-        (ov.cfg.settings->metrics_hud_mode + 1) % kMetricsHudModeCount;
+        (ov.cfg.settings->metrics_hud_mode + 1) % kMetricsHUDModeCount;
     SaveCurrentSettings(ov);
-    static constexpr std::array<const char*, kMetricsHudModeCount> kNames = {
+    static constexpr std::array<const char*, kMetricsHUDModeCount> kNames = {
         "Performance HUD: Off", "Performance HUD: Simple", "Performance HUD: Detailed"};
     PushToast(ov, kNames[static_cast<std::size_t>(ov.cfg.settings->metrics_hud_mode)],
               ActiveTheme(ov).accent);
@@ -333,7 +335,7 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
      {
          if (ov.cfg.settings != nullptr)
          {
-             ov.cfg.settings->fullscreen = !frontend::IsFullscreen();
+             ov.cfg.settings->fullscreen = !platform::IsFullscreen();
              SaveCurrentSettings(ov);
          }
      }},
@@ -346,7 +348,7 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
          }
          ov.pending_screenshot = true;
      }},
-    {{OverlayCommand::CycleMetricsHud, "hud_cycle", "Cycle HUD", false, true}, CycleMetricsHudMode},
+    {{OverlayCommand::CycleMetricsHUD, "hud_cycle", "Cycle HUD", false, true}, CycleMetricsHUDMode},
     {{OverlayCommand::ToggleNoEncounters, "no_encounters", "No Encounters", true, true},
      [](OverlayState& ov) { ToggleCheatBool(ov, &CheatSettings::no_random_encounters); }},
     {{OverlayCommand::ToggleFastRun, "fast_run", "Fast Run", true, true},
@@ -369,7 +371,7 @@ constexpr auto kCommandTable = std::to_array<CommandSpec>({
     {{OverlayCommand::SoftReset, "soft_reset", "Soft Reset", false, false}, ExecuteSoftReset},
     {{OverlayCommand::OpenConsole, "console", "Console", false, false}, OpenConsole},
     {{OverlayCommand::ExitGame, "quit", "Exit Game", false, false},
-     [](OverlayState&) { frontend::RequestQuit(); }},
+     [](OverlayState&) { platform::RequestQuit(); }},
     {{OverlayCommand::PromptReturnToTitle, "prompt_title", "Return to Title", false, true},
      OpenReturnToTitleDialog},
     {{OverlayCommand::ReturnToTitle, "return_to_title", "Return to Title", false, false},
@@ -397,7 +399,7 @@ constexpr bool SaveStateCommand(OverlayCommand cmd) noexcept
 
 bool CommandAvailable(OverlayCommand cmd) noexcept
 {
-    if constexpr (!engine::kSaveStatesEnabled)
+    if constexpr (!runtime::kSaveStatesEnabled)
     {
         if (SaveStateCommand(cmd))
         {
@@ -454,7 +456,7 @@ constexpr std::array<HotkeyCommand, 14> kHotkeyCommands = {{
     {InputAction::Pause, OverlayCommand::ToggleQuickPause, false},
     {InputAction::SoftReset, OverlayCommand::PromptSoftReset, false},
     {InputAction::FastForwardCycle, OverlayCommand::CycleFastForwardSpeed, false},
-    {InputAction::MetricsHud, OverlayCommand::CycleMetricsHud, false},
+    {InputAction::MetricsHUD, OverlayCommand::CycleMetricsHUD, false},
 }};
 
 struct RadialSlot
@@ -720,7 +722,7 @@ std::size_t RadialCommandIcon16(OverlayCommand cmd) noexcept
     return kDefaultIcon;
 }
 
-ui::Color4 RadialLabelColor(const theme::UITheme& ui_theme, bool disabled, bool lit) noexcept
+ui::Color4 RadialLabelColor(const ui::UITheme& ui_theme, bool disabled, bool lit) noexcept
 {
     if (disabled)
     {
@@ -745,7 +747,7 @@ ui::Rect GameRadialCard(ui::Vec2 center, float radius, float scale, int index)
 }
 
 void DrawGameRadialCard(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 center, float radius,
-                        int index, bool hot, const theme::UITheme& ui_theme)
+                        int index, bool hot, const ui::UITheme& ui_theme)
 {
     constexpr float kSpokeAlpha = 0.55F;
     constexpr float kCardAlpha = 0.96F;
@@ -826,7 +828,7 @@ std::pair<std::string, std::string> RadialHubText(const OverlayState& ov, int ho
 }
 
 void DrawGameRadialHub(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 center, float inner,
-                       int hovered, const theme::UITheme& ui_theme)
+                       int hovered, const ui::UITheme& ui_theme)
 {
     constexpr float kHubAlpha = 0.98F;
     constexpr float kHubGapPx = 2.0F;
@@ -891,7 +893,7 @@ void AdjustRadialSetting(OverlayState& ov, const SettingSpec& spec, int directio
     }
     row.set(next);
     SaveCurrentSettings(ov);
-    PlayUISfx(ov, machine::SkinSfxId::Toggle);
+    PlayUISfx(ov, runtime::SkinSfxID::Toggle);
 }
 
 void StepRadialAdjustment(OverlayState& ov, int dir)
@@ -916,7 +918,7 @@ void StepRadialAdjustment(OverlayState& ov, int dir)
     if (UsesSaveSlot(slot) && !RadialSlotDisabled(ov, slot))
     {
         ov.active_slot = core::PosMod(ov.active_slot - 1 + dir, kSaveStateSlotCount) + 1;
-        PlayUISfx(ov, machine::SkinSfxId::Toggle);
+        PlayUISfx(ov, runtime::SkinSfxID::Toggle);
     }
 }
 
@@ -925,7 +927,7 @@ void StepRadialDirection(OverlayState& ov)
     if ((ov.nav_fired & (ui::Bit(ui::NavKey::Up) | ui::Bit(ui::NavKey::Down))) != 0U)
     {
         ov.radial.hovered = (ov.nav_fired & ui::Bit(ui::NavKey::Up)) != 0U ? 0 : kRadialCount / 2;
-        PlayUISfx(ov, machine::SkinSfxId::Move);
+        PlayUISfx(ov, runtime::SkinSfxID::Move);
         return;
     }
     if ((ov.nav_fired & (ui::Bit(ui::NavKey::Left) | ui::Bit(ui::NavKey::Right))) == 0U)
@@ -936,7 +938,7 @@ void StepRadialDirection(OverlayState& ov)
     const int fallback = left ? kRadialCount : -1;
     const int base = ov.radial.hovered < 0 ? fallback : ov.radial.hovered;
     ov.radial.hovered = core::PosMod(base + (left ? kRadialCount - 1 : 1), kRadialCount);
-    PlayUISfx(ov, machine::SkinSfxId::Move);
+    PlayUISfx(ov, runtime::SkinSfxID::Move);
 }
 
 int RadialAdjustmentDirection(const OverlayState& ov, const ui::InputState& in)
@@ -1013,7 +1015,7 @@ void ActivateRadialSelection(OverlayState& ov)
 }
 
 void DrawRadialSectorBadge(const ui::Canvas& c, float cx, float y, std::string_view badge,
-                           float sub_f, const theme::UITheme& ui_theme)
+                           float sub_f, const ui::UITheme& ui_theme)
 {
     if (badge.empty())
     {
@@ -1028,8 +1030,7 @@ void DrawRadialSectorBadge(const ui::Canvas& c, float cx, float y, std::string_v
 }
 
 void DrawRadialSector(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 center, float inner,
-                      float outer, int index, bool hot, float font_px,
-                      const theme::UITheme& ui_theme)
+                      float outer, int index, bool hot, float font_px, const ui::UITheme& ui_theme)
 {
     const RadialSlot wedge = ResolveRadialSlot(ov, index);
     const bool disabled = RadialSlotDisabled(ov, wedge);
@@ -1070,7 +1071,7 @@ void DrawRadialSector(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 cent
 }
 
 void DrawRadialHub(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 center, float inner,
-                   int hovered, float font_px, const theme::UITheme& ui_theme)
+                   int hovered, float font_px, const ui::UITheme& ui_theme)
 {
     c.CircleFilled(center, inner - c.Px(kRadialHubInsetPx), ui::Color(ui_theme.rail));
     const auto [hub, sub] = RadialHubText(ov, hovered);
@@ -1124,7 +1125,7 @@ RadialHints(const OverlayState& ov, std::array<std::string, kRadialHintCount>& l
 
 ui::Rect DrawRadialHints(const ui::Canvas& c, ui::Rect area, float font,
                          std::span<const ui::HintSpec> hints, const OverlayState& ov,
-                         const theme::UITheme& ui_theme, bool draw)
+                         const ui::UITheme& ui_theme, bool draw)
 {
     const float mid = (area.y0 + area.y1) * kRadialHalf;
     const auto first = ui::DrawHints(c, {area.x0, area.y0, area.x1, mid}, font, hints.first(2),
@@ -1135,7 +1136,7 @@ ui::Rect DrawRadialHints(const ui::Canvas& c, ui::Rect area, float font,
 }
 
 void DrawRadialLegend(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 center, float outer,
-                      float hint_y, float hint_h, float font_px, const theme::UITheme& ui_theme)
+                      float hint_y, float hint_h, float font_px, const ui::UITheme& ui_theme)
 {
     const float hint_f = ui_theme.HasGameStyle() ? static_cast<float>(ui::GamePixelScale(c)) * 12.0F
                                                  : (font_px * kRadialHubFontRatio);
@@ -1174,7 +1175,7 @@ void DrawRadialLegend(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 cent
 }
 
 void DrawRadialWheel(const ui::Canvas& c, const OverlayState& ov, ui::Vec2 center, float inner,
-                     float outer, float font_px, const theme::UITheme& ui_theme)
+                     float outer, float font_px, const ui::UITheme& ui_theme)
 {
     for (int i = 0; i < kRadialCount; ++i)
     {
@@ -1207,7 +1208,7 @@ void DrawRadialMode(OverlayState& ov)
         return;
     }
     EnsureSkinAtlasLoaded(ov);
-    const theme::UITheme ui_theme = ActiveTheme(ov);
+    const ui::UITheme ui_theme = ActiveTheme(ov);
     const ui::UIFrame frame = CurrentFrame(ov);
     const ui::Canvas c(ov.active_backend, frame);
     const ui::Rect safe = frame.Safe();
@@ -1268,7 +1269,7 @@ bool IsRadialSetting(const SettingSpec& spec) noexcept
 
 std::span<const OverlayCommandInfo> OverlayCommandCatalog() noexcept
 {
-    if constexpr (engine::kSaveStatesEnabled)
+    if constexpr (runtime::kSaveStatesEnabled)
     {
         return kCommandInfos;
     }
@@ -1331,7 +1332,7 @@ void HandleHotkeys(OverlayState& ov, const RouterOutput& router)
     {
         if (in_rewind && hk.action != InputAction::Rewind && hk.action != InputAction::Menu &&
             hk.action != InputAction::Fullscreen && hk.action != InputAction::Screenshot &&
-            hk.action != InputAction::MetricsHud)
+            hk.action != InputAction::MetricsHUD)
         {
             continue;
         }

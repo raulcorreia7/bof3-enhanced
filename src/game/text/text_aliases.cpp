@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 namespace
 {
@@ -50,7 +50,7 @@ std::string LowercaseStem(std::string_view path_or_id)
     return lower;
 }
 
-std::string ArchiveStemFromTableId(std::string_view table_id)
+std::string ArchiveStemFromTableID(std::string_view table_id)
 {
     const auto emi = table_id.find(".emi.");
     if (emi == std::string_view::npos)
@@ -86,7 +86,7 @@ void AppendSharedAliases(std::string_view table_id, std::vector<std::string>& ou
     {
         return;
     }
-    const std::string stem = ArchiveStemFromTableId(table_id);
+    const std::string stem = ArchiveStemFromTableID(table_id);
     if (!stem.empty())
     {
         out.push_back(std::format("game.shared.{}.{}", stem, group));
@@ -107,7 +107,7 @@ std::vector<std::string> SemanticTableAliases(std::string_view table_id)
             return out;
         }
     }
-    const std::string stem = ArchiveStemFromTableId(table_id);
+    const std::string stem = ArchiveStemFromTableID(table_id);
     if (table_id.ends_with(".dialogue"))
     {
         if (!stem.empty())

@@ -4,7 +4,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 
 struct Settings;

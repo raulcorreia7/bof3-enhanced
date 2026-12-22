@@ -79,7 +79,7 @@ int AlwaysSortFixtureRemoveItem(int category, uint8_t item_id, int count)
     return Item_Remove(category, item_id, count, 0) != 0 ? 1 : 0;
 }
 
-uint8_t AlwaysSortFixtureItemId(int category, int slot)
+uint8_t AlwaysSortFixtureItemID(int category, int slot)
 {
     return g_ItemCategoryIds[category][slot];
 }

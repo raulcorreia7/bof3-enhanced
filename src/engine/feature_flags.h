@@ -5,7 +5,7 @@
   #define ENHANCED_SAVE_STATES 0
 #endif
 
-namespace engine
+namespace runtime
 {
 inline constexpr bool kSaveStatesEnabled = ENHANCED_SAVE_STATES != 0;
 }

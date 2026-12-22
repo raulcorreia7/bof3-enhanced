@@ -17,7 +17,7 @@
 #include <string>
 #include <string_view>
 
-namespace launcher
+namespace runtime
 {
 namespace
 {
@@ -48,7 +48,7 @@ bool OpenWindow(std::string_view title, SDL_Window*& window, std::string* error_
     return false;
 }
 
-bool OpenGpuDevice(SDL_Window* window, SDL_GPUDevice*& device, std::string* error_out)
+bool OpenGPUDevice(SDL_Window* window, SDL_GPUDevice*& device, std::string* error_out)
 {
     device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, "vulkan");
     if (device == nullptr)
@@ -71,7 +71,7 @@ bool InitRenderer(SDL_Window* window, SDL_GPUDevice* device, std::unique_ptr<ui:
                                         SDL_GPU_PRESENTMODE_VSYNC);
     const SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(device, window);
     backend = std::make_unique<ui::Backend>(nullptr);
-    if (backend->InitGpu(window, device, format))
+    if (backend->InitGPU(window, device, format))
     {
         return true;
     }
@@ -290,7 +290,7 @@ bool Window::Open(std::string_view title, std::string* error_out)
         Close();
         return false;
     }
-    if (!OpenGpuDevice(m_window, m_device, error_out))
+    if (!OpenGPUDevice(m_window, m_device, error_out))
     {
         Close();
         return false;
@@ -382,7 +382,7 @@ void Window::Draw(const std::function<void(const ui::Canvas&, const ui::UIFrame&
     Uint32 sc_h = 0U;
     const bool acquired =
         SDL_WaitAndAcquireGPUSwapchainTexture(cmd, m_window, &swapchain, &sc_w, &sc_h);
-    m_backend->PrepareGpu(cmd);
+    m_backend->PrepareGPU(cmd);
     if (acquired && swapchain != nullptr)
     {
         SDL_GPUColorTargetInfo target{};
@@ -393,7 +393,7 @@ void Window::Draw(const std::function<void(const ui::Canvas&, const ui::UIFrame&
         SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1U, nullptr);
         if (pass != nullptr)
         {
-            m_backend->RenderGpu(cmd, pass);
+            m_backend->RenderGPU(cmd, pass);
             SDL_EndGPURenderPass(pass);
         }
     }

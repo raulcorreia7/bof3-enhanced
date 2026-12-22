@@ -76,9 +76,9 @@
 // NOLINTNEXTLINE(readability-identifier-naming)
 extern "C" [[noreturn]] void machine_unbound_call(std::uint32_t address, const char* name);
 
-#define CHECK(expr) ::engine::test::Check((expr), #expr, __FILE__, __LINE__)
+#define CHECK(expr) ::runtime::test::Check((expr), #expr, __FILE__, __LINE__)
 
-namespace engine::test
+namespace runtime::test
 {
 namespace
 {
@@ -143,8 +143,8 @@ extern "C" int FirstB()
     return 3;
 }
 
-void CheckFind(const machine::OverlayRegistry& registry,
-               std::span<const machine::ProgramImage> images)
+void CheckFind(const runtime::OverlayRegistry& registry,
+               std::span<const runtime::ProgramImage> images)
 {
     CHECK(registry.Find(kWindow, kFirstWordA) == images.data());
     CHECK(registry.Find(kWindow, kFirstWordB) == &images[1]);
@@ -154,7 +154,7 @@ void CheckFind(const machine::OverlayRegistry& registry,
     CHECK(registry.Named("b") == &images[1] && registry.Named("c") == nullptr);
 }
 
-void CheckFirstImage(machine::OverlayRegistry& registry, const machine::ProgramImage& image)
+void CheckFirstImage(runtime::OverlayRegistry& registry, const runtime::ProgramImage& image)
 {
     registry.Activate(image);
     CHECK(registry.IsInstalled(image));
@@ -167,8 +167,8 @@ void CheckFirstImage(machine::OverlayRegistry& registry, const machine::ProgramI
     CHECK(pointer == second && CallSlot(s_slot_second) == 2);
 }
 
-void CheckReplacement(machine::OverlayRegistry& registry,
-                      std::span<const machine::ProgramImage> images)
+void CheckReplacement(runtime::OverlayRegistry& registry,
+                      std::span<const runtime::ProgramImage> images)
 {
     registry.ForgetOverlapping(kWindow + kCodeSize, kWindow + (2 * kCodeSize));
     CHECK(registry.IsInstalled(images[0]));
@@ -183,16 +183,16 @@ void CheckReplacement(machine::OverlayRegistry& registry,
     CHECK(registry.MissingBodies().size() == 1);
 }
 
-void CheckForgotten(machine::OverlayRegistry& registry,
-                    std::span<const machine::ProgramImage> images)
+void CheckForgotten(runtime::OverlayRegistry& registry,
+                    std::span<const runtime::ProgramImage> images)
 {
     registry.ForgetOverlapping(kWindow, kWindow + 1);
     CHECK(!registry.IsInstalled(images[0]) && !registry.IsInstalled(images[1]));
     CHECK(s_slot_first == nullptr && s_slot_second == nullptr);
 }
 
-void CheckSnapshotGuardsAndRestore(machine::OverlayRegistry& registry,
-                                   std::span<const machine::ProgramImage> images)
+void CheckSnapshotGuardsAndRestore(runtime::OverlayRegistry& registry,
+                                   std::span<const runtime::ProgramImage> images)
 {
     CHECK(registry.CanSnapshot());
     CHECK(registry.ImageIndex(images[0]) == 0U);
@@ -201,7 +201,7 @@ void CheckSnapshotGuardsAndRestore(machine::OverlayRegistry& registry,
     registry.SetActiveExecImage(0U);
     CHECK(!registry.CanSnapshot() && registry.ActiveExecImage() == 0U);
     const std::vector<std::uint8_t> exec_chunk = registry.SerializeImagesChunk();
-    std::vector<machine::OverlayRegistry::InstalledImageRecord> parsed;
+    std::vector<runtime::OverlayRegistry::InstalledImageRecord> parsed;
     CHECK(!registry.ValidateImagesChunk(exec_chunk, parsed));
     registry.SetActiveExecImage(std::nullopt);
     CHECK(registry.CanSnapshot());
@@ -256,8 +256,8 @@ void CheckUnboundAbort()
 #endif
 }
 
-void CheckBossImportSlotSwitch(machine::OverlayRegistry& registry,
-                               std::span<const machine::ProgramImage> images)
+void CheckBossImportSlotSwitch(runtime::OverlayRegistry& registry,
+                               std::span<const runtime::ProgramImage> images)
 {
     registry.Activate(images[0]);
     registry.Activate(images[1]);
@@ -265,7 +265,7 @@ void CheckBossImportSlotSwitch(machine::OverlayRegistry& registry,
     CHECK(CallSlot(s_slot_boss_hook) == 2);
 
     const std::string loaded_msg =
-        machine::FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
+        runtime::FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
     CHECK(loaded_msg.find("0x800C18FC") != std::string::npos);
     CHECK(loaded_msg.find("emi/battle/battle/03") != std::string::npos);
     CHECK(loaded_msg.find("emi/boss/boss004/13") != std::string::npos);
@@ -281,25 +281,25 @@ void CheckBossImportSlotSwitch(machine::OverlayRegistry& registry,
     CHECK(s_slot_boss_hook == nullptr);
 }
 
-machine::ProgramImage MakeBossImage(const char* name, std::span<const machine::ImageFunction> fns,
+runtime::ProgramImage MakeBossImage(const char* name, std::span<const runtime::ImageFunction> fns,
                                     std::uint32_t addr, std::uint32_t word)
 {
-    return machine::ProgramImage{name, "", fns, {}, {}, addr, word, addr, addr + kCodeSize};
+    return runtime::ProgramImage{name, "", fns, {}, {}, addr, word, addr, addr + kCodeSize};
 }
 
 void CheckBossImportSlotAndUnboundCall()
 {
     s_slot_boss_hook = nullptr;
     const std::array battle_fns = {
-        machine::ImageFunction{kTable, kFunctionSize, "BattleStep",
+        runtime::ImageFunction{kTable, kFunctionSize, "BattleStep",
                                reinterpret_cast<const void*>(&FirstA)},
     };
     const std::array boss_a_fns = {
-        machine::ImageFunction{kBossHookAddr, kFunctionSize, "BossA",
+        runtime::ImageFunction{kBossHookAddr, kFunctionSize, "BossA",
                                reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_boss_hook},
     };
     const std::array boss_b_fns = {
-        machine::ImageFunction{kBossHookAddr, kFunctionSize, "BossB",
+        runtime::ImageFunction{kBossHookAddr, kFunctionSize, "BossB",
                                reinterpret_cast<const void*>(&FirstB), nullptr, &s_slot_boss_hook},
     };
     const std::array images = {
@@ -307,12 +307,12 @@ void CheckBossImportSlotAndUnboundCall()
         MakeBossImage("emi/boss/boss004/13", boss_a_fns, kBossHookAddr, kFirstWordB),
         MakeBossImage("emi/boss/boss013/16", boss_b_fns, kBossHookAddr, kAssetWord),
     };
-    machine::OverlayRegistry registry(images);
-    CHECK(machine::OverlayRegistry::Active() == &registry);
+    runtime::OverlayRegistry registry(images);
+    CHECK(runtime::OverlayRegistry::Active() == &registry);
     CHECK(s_slot_boss_hook == nullptr);
 
     const std::string empty_msg =
-        machine::FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
+        runtime::FormatUnboundCall(&registry, kBossHookAddr, "func_800C18FC");
     CHECK(empty_msg.find("0x800C18FC") != std::string::npos);
     CHECK(empty_msg.find("func_800C18FC") != std::string::npos);
     CHECK(empty_msg.find("none") != std::string::npos);
@@ -324,21 +324,21 @@ void CheckMutableStateResetAndSnapshotPreserve()
 {
     std::array<std::uint8_t, 4> mut_state{0xAAU, 0xBBU, 0xCCU, 0xDDU};
     const std::array mut_regions = {
-        machine::StateRegion{mut_state.data(), mut_state.size()},
+        runtime::StateRegion{mut_state.data(), mut_state.size()},
     };
     const std::array fns = {
-        machine::ImageFunction{kWindow, kFunctionSize, "FirstA",
+        runtime::ImageFunction{kWindow, kFunctionSize, "FirstA",
                                reinterpret_cast<const void*>(&FirstA)},
     };
     const std::array images = {
-        machine::ProgramImage{
+        runtime::ProgramImage{
             "mut", "", fns, {}, mut_regions, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
     };
-    machine::OverlayRegistry registry(images);
+    runtime::OverlayRegistry registry(images);
     registry.Activate(registry.All()[0], true);
     mut_state = {0x11U, 0x22U, 0x33U, 0x44U};
     const std::vector<std::uint8_t> chunk = registry.SerializeImagesChunk();
-    std::vector<machine::OverlayRegistry::InstalledImageRecord> parsed;
+    std::vector<runtime::OverlayRegistry::InstalledImageRecord> parsed;
     CHECK(registry.ValidateImagesChunk(chunk, parsed));
 
     registry.RestoreInstalledImages(parsed);
@@ -355,16 +355,16 @@ void CheckDataOnlyOverlay()
     const std::array<std::uint8_t, 16> payload_a = {1, 2, 3, 4, 5, 6, 7, 8};
     const std::array<std::uint8_t, 16> payload_b = {9, 8, 7, 6, 5, 4, 3, 2};
     const std::array binds_a = {
-        machine::OverlayDataBinding{slot.data(), payload_a.data(), payload_a.size()},
+        runtime::OverlayDataBinding{slot.data(), payload_a.data(), payload_a.size()},
     };
     const std::array binds_b = {
-        machine::OverlayDataBinding{slot.data(), payload_b.data(), payload_b.size()},
+        runtime::OverlayDataBinding{slot.data(), payload_b.data(), payload_b.size()},
     };
     const std::array images = {
-        machine::ProgramImage{"data_a", "", {}, binds_a, {}, kWindow, kFirstWordA, 0, 0},
-        machine::ProgramImage{"data_b", "", {}, binds_b, {}, kWindow, kFirstWordB, 0, 0},
+        runtime::ProgramImage{"data_a", "", {}, binds_a, {}, kWindow, kFirstWordA, 0, 0},
+        runtime::ProgramImage{"data_b", "", {}, binds_b, {}, kWindow, kFirstWordB, 0, 0},
     };
-    machine::OverlayRegistry registry(images);
+    runtime::OverlayRegistry registry(images);
     CHECK(registry.Find(kWindow, kFirstWordA) == registry.All().data());
     CHECK(registry.Find(kWindow, kFirstWordB) == &registry.All()[1]);
 
@@ -390,23 +390,23 @@ void TestProgramImages()
     s_slot_first = nullptr;
     s_slot_second = nullptr;
     const std::array functions_a = {
-        machine::ImageFunction{kWindow, kFunctionSize, "FirstA",
+        runtime::ImageFunction{kWindow, kFunctionSize, "FirstA",
                                reinterpret_cast<const void*>(&FirstA), nullptr, &s_slot_first},
-        machine::ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondA",
+        runtime::ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondA",
                                reinterpret_cast<const void*>(&SecondA), nullptr, &s_slot_second},
     };
     const std::array functions_b = {
-        machine::ImageFunction{kWindow, kFunctionSize, "FirstB",
+        runtime::ImageFunction{kWindow, kFunctionSize, "FirstB",
                                reinterpret_cast<const void*>(&FirstB), nullptr, &s_slot_first},
-        machine::ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondB", nullptr, nullptr,
+        runtime::ImageFunction{kWindow + kFunctionSize, kFunctionSize, "SecondB", nullptr, nullptr,
                                &s_slot_second},
     };
     const std::array images = {
-        machine::ProgramImage{
+        runtime::ProgramImage{
             "a", "", functions_a, {}, {}, kWindow, kFirstWordA, kWindow, kWindow + kCodeSize},
-        machine::ProgramImage{"b", "", functions_b, {}, {}, 0, 0, kWindow, kWindow + kCodeSize},
+        runtime::ProgramImage{"b", "", functions_b, {}, {}, 0, 0, kWindow, kWindow + kCodeSize},
     };
-    machine::OverlayRegistry registry(images);
+    runtime::OverlayRegistry registry(images);
     CHECK(registry.Find(0, 0) == nullptr);
     registry.SetIdentity(1, kWindow, kFirstWordB);
 
@@ -437,7 +437,7 @@ Options Parse(std::vector<std::string> args)
 
 void CheckOptionHelp()
 {
-    const machine::Game test_game{
+    const runtime::Game test_game{
         .title = "Test Game",
         .short_name = "TEST",
         .serial = "SLUS-00001",
@@ -729,13 +729,13 @@ std::string ReadTestText(const fs::path& path)
 void CheckRuntimeVideoDefaults(const Settings& def)
 {
     ApplyRuntimeSettings(def);
-    const frontend::VideoConfigSnapshot v = frontend::GetVideoConfigSnapshot();
-    CHECK(v.internal_res == 1U && v.aspect_mode == frontend::AspectMode::ConsolePar &&
-          v.output_filter == frontend::OutputFilter::Nearest &&
-          v.post_filter == frontend::PostFilter::None &&
-          v.tex_3d_filter == frontend::TextureFilter::Nearest && frontend::GetTextureScale() == 0 &&
-          v.dither_mode == frontend::DitherMode::Auto && !v.color_24bit && !v.present_linear &&
-          !v.flash_reduction && v.vsync_mode == frontend::VsyncMode::Off &&
+    const platform::VideoConfigSnapshot v = platform::GetVideoConfigSnapshot();
+    CHECK(v.internal_res == 1U && v.aspect_mode == platform::AspectMode::ConsolePar &&
+          v.output_filter == platform::OutputFilter::Nearest &&
+          v.post_filter == platform::PostFilter::None &&
+          v.tex_3d_filter == platform::TextureFilter::Nearest && platform::GetTextureScale() == 0 &&
+          v.dither_mode == platform::DitherMode::Auto && !v.color_24bit && !v.present_linear &&
+          !v.flash_reduction && v.vsync_mode == platform::VsyncMode::Off &&
           !psx::IsFastCdLoadEnabled());
 }
 
@@ -752,7 +752,7 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
           !def.fast_cd_load && def.message_speed == 1 && !def.intro_fade &&
           !def.battle_fast_forward && !def.skip_logo && !def.auto_save_area && !def.turbo_confirm &&
           def.cheats == CheatSettings{} && def.cheats.leveling_speed == 150 &&
-          def.cheats.monster_level_scaling == machine::kAreaScalingDefault);
+          def.cheats.monster_level_scaling == runtime::kAreaScalingDefault);
 
     CheckRuntimeVideoDefaults(def);
 
@@ -766,13 +766,13 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
     Settings loaded = ReadSettings(compat);
     CHECK(loaded.internal_res == 4U && loaded.texture_scale == 2 &&
           loaded.cheats.leveling_speed == 200 &&
-          loaded.cheats.monster_level_scaling == machine::kAreaScalingClose &&
+          loaded.cheats.monster_level_scaling == runtime::kAreaScalingClose &&
           std::abs(loaded.volume - 0.75F) < 0.01F);
     loaded.volume = 0.5F;
     CHECK(SaveSettings(compat, loaded));
     const Settings saved = ReadSettings(compat);
     CHECK(saved.internal_res == 4U && saved.cheats.leveling_speed == 200 &&
-          saved.cheats.monster_level_scaling == machine::kAreaScalingClose &&
+          saved.cheats.monster_level_scaling == runtime::kAreaScalingClose &&
           std::abs(saved.volume - 0.5F) < 0.01F);
 
     const fs::path legacy = folder / "legacy_drop.toml";
@@ -808,15 +808,15 @@ void CheckEnhancedLookPreset(const fs::path& folder)
     const int custom = static_cast<int>(LookPreset::Custom);
     Settings settings{};
     ApplyLookPreset(settings, static_cast<int>(LookPreset::ModernHd));
-    settings.aspect_mode = static_cast<int>(frontend::AspectMode::Integer);
+    settings.aspect_mode = static_cast<int>(platform::AspectMode::Integer);
     settings.widescreen_mode = 2;
     CHECK(ApplySettingAssignment(settings, "video.look_preset=enhanced"));
     CHECK(settings.internal_res == 0U);
-    CHECK(settings.aspect_mode == static_cast<int>(frontend::AspectMode::FourThree));
+    CHECK(settings.aspect_mode == static_cast<int>(platform::AspectMode::FourThree));
     CHECK(settings.widescreen_mode == 4);
-    CHECK(settings.aa_mode == static_cast<int>(frontend::AntiAliasMode::Msaa2x));
-    CHECK(settings.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest));
-    CHECK(settings.present_shader == static_cast<int>(frontend::OutputFilter::PixelArtAA));
+    CHECK(settings.aa_mode == static_cast<int>(platform::AntiAliasMode::Msaa2x));
+    CHECK(settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::Nearest));
+    CHECK(settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA));
     CHECK(settings.texture_scale == 2 && settings.post_aa_mode == 1 &&
           settings.display_effect == 0);
     CHECK(settings.color_24bit && settings.chroma_smooth && settings.precise_geometry);
@@ -834,7 +834,7 @@ void CheckEnhancedLookPreset(const fs::path& folder)
                            "[display.resolution]\ninternal_res = 7\n";
     const Settings manual = ReadSettings(file);
     CHECK(manual.internal_res == 7U);
-    CHECK(manual.present_shader == static_cast<int>(frontend::OutputFilter::PixelArtAA));
+    CHECK(manual.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA));
     CHECK(DetectLookPreset(manual) == custom);
 }
 
@@ -854,10 +854,10 @@ void CheckSteamDeckLookPreset()
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::SteamDeck));
     CHECK(settings.internal_res == 2U && settings.aa_mode == 0 && settings.texture_scale == 2 &&
           settings.post_aa_mode == 1 && settings.display_effect == 0);
-    CHECK(settings.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest) &&
-          settings.present_shader == static_cast<int>(frontend::OutputFilter::PixelArtAA));
+    CHECK(settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::Nearest) &&
+          settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA));
     CHECK(settings.widescreen_mode == 4 &&
-          settings.aspect_mode == static_cast<int>(frontend::AspectMode::FourThree));
+          settings.aspect_mode == static_cast<int>(platform::AspectMode::FourThree));
     settings.widescreen_mode = 0;
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
     CHECK(settings.window_width == 1100U && settings.window_height == 700U &&
@@ -877,14 +877,14 @@ void CheckHdPresets(const fs::path& folder)
     settings.memcard_slot1 = "keep.mcr";
     CHECK(ApplySettingAssignment(settings, "video.look_preset=modern_hd"));
     CHECK(settings.internal_res == 4U && settings.texture_scale == 2 &&
-          settings.aa_mode == static_cast<int>(frontend::AntiAliasMode::Off));
+          settings.aa_mode == static_cast<int>(platform::AntiAliasMode::Off));
     CHECK(settings.texture_policy == 3 && settings.widescreen_mode == 4 &&
           settings.motion_interpolation == 1 && settings.precise_geometry &&
           settings.vsync_mode == 2);
-    CHECK(settings.present_shader == static_cast<int>(frontend::OutputFilter::PixelArtAA) &&
-          settings.tex_3d_filter == static_cast<int>(frontend::TextureFilter::PixelArtAA) &&
-          settings.post_aa_mode == static_cast<int>(frontend::PostAaMode::Fxaa) &&
-          settings.dither_mode == static_cast<int>(frontend::DitherMode::Deband));
+    CHECK(settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA) &&
+          settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::PixelArtAA) &&
+          settings.post_aa_mode == static_cast<int>(platform::PostAaMode::Fxaa) &&
+          settings.dither_mode == static_cast<int>(platform::DitherMode::Deband));
     const auto file = folder / "modern-hd.toml";
     CHECK(SaveSettings(file, settings));
     CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::ModernHd));
@@ -924,15 +924,15 @@ void CheckQuickLookPresets()
 
     Settings settings{};
     ApplyLookPreset(settings, static_cast<int>(LookPreset::ModernHd));
-    settings.aspect_mode = static_cast<int>(frontend::AspectMode::Integer);
+    settings.aspect_mode = static_cast<int>(platform::AspectMode::Integer);
     settings.widescreen_mode = 2;
     settings.memcard_slot1 = "keep.mcr";
     CHECK(ApplySettingAssignment(settings, "video.look_preset=enhanced"));
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Enhanced));
     CHECK(settings.internal_res == 0U && settings.texture_scale == 2 && settings.color_24bit);
-    CHECK(settings.present_shader == static_cast<int>(frontend::OutputFilter::PixelArtAA) &&
-          settings.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest));
-    CHECK(settings.aspect_mode == static_cast<int>(frontend::AspectMode::FourThree) &&
+    CHECK(settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA) &&
+          settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::Nearest));
+    CHECK(settings.aspect_mode == static_cast<int>(platform::AspectMode::FourThree) &&
           settings.widescreen_mode == 4 && settings.memcard_slot1 == "keep.mcr");
 }
 
@@ -1031,7 +1031,7 @@ void CheckSettingsTableRoundTrip(const fs::path& folder)
     CheckHardwareDefaultsNeverPickLookPreset(folder);
 }
 
-void CheckHudOptions(std::string_view help_all)
+void CheckHUDOptions(std::string_view help_all)
 {
     CHECK(help_all.find("Performance HUD layout (off, simple, or detailed)") !=
           std::string_view::npos);
@@ -1061,7 +1061,7 @@ void CheckSettingLookupInvariants(const std::string& help_all)
 
 void CheckSettingsTableDocsAndCli()
 {
-    const machine::Game test_game{
+    const runtime::Game test_game{
         .title = "Test Game",
         .short_name = "TEST",
         .serial = "SLUS-00001",
@@ -1070,7 +1070,7 @@ void CheckSettingsTableDocsAndCli()
         .config_name = "bof3",
     };
     const std::string help_all = HelpText(true, test_game);
-    CheckHudOptions(help_all);
+    CheckHUDOptions(help_all);
     CheckSettingLookupInvariants(help_all);
     if (const SettingSpec* ff = FindSetting("qol.fast_forward_speed");
         ff != nullptr && ff->normalize_int != nullptr)
@@ -1088,42 +1088,42 @@ void CheckSettingsTableDocsAndCli()
 
 void CheckSafeAreaEdgeCases()
 {
-    constexpr frontend::PresentRect kEmptyDst{0, 0, 0, 0};
-    CHECK(frontend::MapSafeAreaToDrawable({0, 0, 100, 100}, 100, 100, 0, 0) == kEmptyDst);
-    CHECK(frontend::MapSafeAreaToDrawable({0, 0, 100, 100}, 100, 100, -10, -10) == kEmptyDst);
-    const frontend::PresentRect hidpi125 =
-        frontend::MapSafeAreaToDrawable({10, 20, 780, 410}, 800, 450, 1000, 562);
+    constexpr platform::PresentRect kEmptyDst{0, 0, 0, 0};
+    CHECK(platform::MapSafeAreaToDrawable({0, 0, 100, 100}, 100, 100, 0, 0) == kEmptyDst);
+    CHECK(platform::MapSafeAreaToDrawable({0, 0, 100, 100}, 100, 100, -10, -10) == kEmptyDst);
+    const platform::PresentRect hidpi125 =
+        platform::MapSafeAreaToDrawable({10, 20, 780, 410}, 800, 450, 1000, 562);
     CHECK(hidpi125.x >= 0 && hidpi125.y >= 0 && hidpi125.w > 0 && hidpi125.h > 0 &&
           hidpi125.x + hidpi125.w <= 1000 && hidpi125.y + hidpi125.h <= 562);
-    const frontend::PresentRect hidpi150 =
-        frontend::MapSafeAreaToDrawable({10, 20, 780, 410}, 800, 450, 1200, 675);
+    const platform::PresentRect hidpi150 =
+        platform::MapSafeAreaToDrawable({10, 20, 780, 410}, 800, 450, 1200, 675);
     CHECK(hidpi150.x >= 0 && hidpi150.y >= 0 && hidpi150.w > 0 && hidpi150.h > 0 &&
           hidpi150.x + hidpi150.w <= 1200 && hidpi150.y + hidpi150.h <= 675);
-    const frontend::PresentRect hidpi250 =
-        frontend::MapSafeAreaToDrawable({10, 20, 780, 410}, 800, 450, 2000, 1125);
+    const platform::PresentRect hidpi250 =
+        platform::MapSafeAreaToDrawable({10, 20, 780, 410}, 800, 450, 2000, 1125);
     CHECK(hidpi250.x >= 0 && hidpi250.y >= 0 && hidpi250.w > 0 && hidpi250.h > 0 &&
           hidpi250.x + hidpi250.w <= 2000 && hidpi250.y + hidpi250.h <= 1125);
-    const frontend::PresentRect overflow = frontend::MapSafeAreaToDrawable(
+    const platform::PresentRect overflow = platform::MapSafeAreaToDrawable(
         {std::numeric_limits<int>::max() - 4, 0, 100, 100}, 800, 450, 1600, 900);
     CHECK(overflow.x >= 0 && overflow.y >= 0 && overflow.w > 0 && overflow.h > 0 &&
           overflow.x + overflow.w <= 1600 && overflow.y + overflow.h <= 900);
 }
 
-void CheckPresentLayoutEdgeCases(const frontend::PresentRect& full, float aspect_4x3)
+void CheckPresentLayoutEdgeCases(const platform::PresentRect& full, float aspect_4x3)
 {
-    using frontend::AspectMode;
+    using platform::AspectMode;
     constexpr std::array<AspectMode, 5> kModes = {
         AspectMode::FourThree, AspectMode::Integer,    AspectMode::Stretch,
         AspectMode::Crop16x9,  AspectMode::ConsolePar,
     };
-    constexpr frontend::PresentRect kEmptyDst{0, 0, 0, 0};
+    constexpr platform::PresentRect kEmptyDst{0, 0, 0, 0};
     for (const AspectMode mode : kModes)
     {
-        CHECK(frontend::ComputePresentLayout(mode, 0, 0, full, 320, 240, aspect_4x3).dst ==
+        CHECK(platform::ComputePresentLayout(mode, 0, 0, full, 320, 240, aspect_4x3).dst ==
               kEmptyDst);
-        CHECK(frontend::ComputePresentLayout(mode, -640, 360, full, 320, 240, aspect_4x3).dst ==
+        CHECK(platform::ComputePresentLayout(mode, -640, 360, full, 320, 240, aspect_4x3).dst ==
               kEmptyDst);
-        CHECK(frontend::ComputePresentLayout(mode, 640, 0, full, 320, 240, aspect_4x3).dst ==
+        CHECK(platform::ComputePresentLayout(mode, 640, 0, full, 320, 240, aspect_4x3).dst ==
               kEmptyDst);
     }
     constexpr std::array<float, 4> kBadAspects = {
@@ -1136,8 +1136,8 @@ void CheckPresentLayoutEdgeCases(const frontend::PresentRect& full, float aspect
     {
         for (const AspectMode mode : kModes)
         {
-            const frontend::PresentLayout got =
-                frontend::ComputePresentLayout(mode, 1280, 720, full, 320, 240, bad_aspect);
+            const platform::PresentLayout got =
+                platform::ComputePresentLayout(mode, 1280, 720, full, 320, 240, bad_aspect);
             CHECK(got.dst.x >= 0 && got.dst.y >= 0 && got.dst.w >= 1 && got.dst.h >= 1 &&
                   got.dst.x + got.dst.w <= 1280 && got.dst.y + got.dst.h <= 720);
         }
@@ -1146,16 +1146,16 @@ void CheckPresentLayoutEdgeCases(const frontend::PresentRect& full, float aspect
     constexpr float kWide32x9Aspect = 854.0F / 240.0F;
     for (const AspectMode mode : kModes)
     {
-        const frontend::PresentLayout wide =
-            frontend::ComputePresentLayout(mode, 5120, 1440, full, 854, 240, kWide32x9Aspect);
+        const platform::PresentLayout wide =
+            platform::ComputePresentLayout(mode, 5120, 1440, full, 854, 240, kWide32x9Aspect);
         CHECK(wide.dst.x >= 0 && wide.dst.y >= 0 && wide.dst.w >= 1 && wide.dst.h >= 1 &&
               wide.dst.x + wide.dst.w <= 5120 && wide.dst.y + wide.dst.h <= 1440);
-        const frontend::PresentLayout tall =
-            frontend::ComputePresentLayout(mode, 1080, 3840, full, 320, 240, aspect_4x3);
+        const platform::PresentLayout tall =
+            platform::ComputePresentLayout(mode, 1080, 3840, full, 320, 240, aspect_4x3);
         CHECK(tall.dst.x >= 0 && tall.dst.y >= 0 && tall.dst.w >= 1 && tall.dst.h >= 1 &&
               tall.dst.x + tall.dst.w <= 1080 && tall.dst.y + tall.dst.h <= 3840);
-        const frontend::PresentLayout tiny =
-            frontend::ComputePresentLayout(mode, 1, 1, full, 320, 240, kWide32x9Aspect);
+        const platform::PresentLayout tiny =
+            platform::ComputePresentLayout(mode, 1, 1, full, 320, 240, kWide32x9Aspect);
         CHECK(tiny.dst.x == 0 && tiny.dst.y == 0 && tiny.dst.w == 1 && tiny.dst.h == 1);
     }
     CheckSafeAreaEdgeCases();
@@ -1163,9 +1163,9 @@ void CheckPresentLayoutEdgeCases(const frontend::PresentRect& full, float aspect
 
 void CheckPresentLayout()
 {
-    using frontend::AspectMode;
-    using frontend::PresentLayout;
-    using frontend::PresentRect;
+    using platform::AspectMode;
+    using platform::PresentLayout;
+    using platform::PresentRect;
     constexpr PresentRect kFull{0, 0, 320, 240};
     constexpr PresentRect kCrop{0, 30, 320, 180};
     constexpr float k4x3 = 4.0F / 3.0F;
@@ -1204,7 +1204,7 @@ void CheckPresentLayout()
     for (const Case& c : kCases)
     {
         const PresentLayout got =
-            frontend::ComputePresentLayout(c.mode, c.w, c.h, kFull, 320, 240, k4x3);
+            platform::ComputePresentLayout(c.mode, c.w, c.h, kFull, 320, 240, k4x3);
         CHECK(got.src == c.src && got.dst == c.dst);
     }
     CheckPresentLayoutEdgeCases(kFull, k4x3);
@@ -1317,7 +1317,7 @@ footstep_particles = true
 void CheckSmartPolicyAndMotionModes(const fs::path& folder)
 {
     const Settings defaults{};
-    CHECK(defaults.texture_policy == static_cast<int>(frontend::TexturePolicy::All));
+    CHECK(defaults.texture_policy == static_cast<int>(platform::TexturePolicy::All));
     CHECK(defaults.motion_interpolation == 0);
     CHECK(defaults.light_intensity == 65 && defaults.light_reach == 80 &&
           defaults.shadow_strength == 80);
@@ -1327,7 +1327,7 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
                            "motion_interpolation = \"standard\"\ntexture_policy = \"smart\"\n";
     auto loaded = ReadSettings(file);
     CHECK(loaded.motion_interpolation == 1);
-    CHECK(loaded.texture_policy == static_cast<int>(frontend::TexturePolicy::Smart));
+    CHECK(loaded.texture_policy == static_cast<int>(platform::TexturePolicy::Smart));
 
     std::ofstream(file) << "schema_version = 1\n[display.rendering]\n"
                            "motion_interpolation = \"off\"\n";
@@ -1404,13 +1404,13 @@ void CheckGlowPalette(const fs::path& folder)
     std::ofstream(file) << "schema_version = 1\n[display.filters]\n"
                            "display_effect = \"cool_shadows\"\n";
     CHECK(ReadSettings(file).display_effect ==
-          static_cast<int>(frontend::DisplayEffect::CoolShadows));
+          static_cast<int>(platform::DisplayEffect::CoolShadows));
     std::ofstream(file) << "schema_version = 1\n[display.filters]\n"
                            "display_effect = \"selective_glow\"\n"
                            "[display.atmosphere]\nglow_colors = [0xC073FF, 0xFFE593]\n";
     const auto loaded = ReadSettings(file);
     const std::array<int, 4> expected{0xC073FF, 0xFFE593, -1, -1};
-    CHECK(loaded.display_effect == static_cast<int>(frontend::DisplayEffect::SelectiveGlow));
+    CHECK(loaded.display_effect == static_cast<int>(platform::DisplayEffect::SelectiveGlow));
     CHECK(loaded.glow_colors == expected);
     CHECK(SaveSettings(file, loaded));
     CHECK(ReadSettings(file).glow_colors == expected);
@@ -1451,7 +1451,7 @@ void CheckLegacySchemaRemoved(const fs::path& folder)
     CHECK(ApplySettingAssignment(settings, "cheats.rng_mode=modern"));
     CHECK(ApplySettingAssignment(settings, "video.aspect=integer"));
     CHECK(ApplySettingAssignment(settings, "fixes.fix_item_rollback=true"));
-    CHECK(settings.rng_mode == machine::RngMode::Modern && settings.fix_item_rollback);
+    CHECK(settings.rng_mode == runtime::RngMode::Modern && settings.fix_item_rollback);
 
     const fs::path legacy_file = folder / "legacy-only.toml";
     std::ofstream(legacy_file) << "[gameplay]\n"
@@ -1463,7 +1463,7 @@ void CheckLegacySchemaRemoved(const fs::path& folder)
                                << "fairy_speed = 3\n";
     const Settings legacy = ReadSettings(legacy_file);
     CHECK(!legacy.fix_desert_notes && !legacy.fast_cd_load &&
-          legacy.rng_mode == machine::RngMode::Original && legacy.cheats == defaults.cheats);
+          legacy.rng_mode == runtime::RngMode::Original && legacy.cheats == defaults.cheats);
     const std::string text = ReadTestText(legacy_file);
     CHECK(text.find("schema_version = 1") != std::string::npos);
     CHECK(text.find("[gameplay]") == std::string::npos &&
@@ -1556,38 +1556,38 @@ void CheckFastForwardAndMessageSpeed(const fs::path& folder)
 void CheckGameplayRules(const fs::path& folder)
 {
     Settings settings;
-    CHECK(settings.rng_mode == machine::RngMode::Original);
+    CHECK(settings.rng_mode == runtime::RngMode::Original);
     CHECK(!settings.fix_item_rollback);
     CHECK(ApplySettingAssignment(settings, "cheats.rng_mode=modern"));
     CHECK(ApplySettingAssignment(settings, "fixes.fix_item_rollback=true"));
     const auto file = folder / "gameplay.toml";
     CHECK(SaveSettings(file, settings));
     settings = ReadSettings(file);
-    CHECK(settings.rng_mode == machine::RngMode::Modern);
+    CHECK(settings.rng_mode == runtime::RngMode::Modern);
     CHECK(settings.fix_item_rollback);
     ApplyVanillaSettings(settings);
-    CHECK(settings.rng_mode == machine::RngMode::Original);
+    CHECK(settings.rng_mode == runtime::RngMode::Original);
     CHECK(!settings.fix_item_rollback);
     CHECK(ApplySettingAssignment(settings, "cheats.rng_mode=modern"));
-    CHECK(settings.rng_mode == machine::RngMode::Modern);
+    CHECK(settings.rng_mode == runtime::RngMode::Modern);
     CHECK(SaveSettings(file, settings));
-    CHECK(ReadSettings(file).rng_mode == machine::RngMode::Modern);
+    CHECK(ReadSettings(file).rng_mode == runtime::RngMode::Modern);
     ApplyVanillaSettings(settings);
-    CHECK(settings.rng_mode == machine::RngMode::Original);
+    CHECK(settings.rng_mode == runtime::RngMode::Original);
     CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode", "modern"}), settings));
-    CHECK(settings.rng_mode == machine::RngMode::Modern);
+    CHECK(settings.rng_mode == runtime::RngMode::Modern);
     CHECK(!ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode", "2"}), settings));
-    CHECK(settings.rng_mode == machine::RngMode::Modern);
+    CHECK(settings.rng_mode == runtime::RngMode::Modern);
     CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode=original"}), settings));
-    CHECK(settings.rng_mode == machine::RngMode::Original);
+    CHECK(settings.rng_mode == runtime::RngMode::Original);
     CHECK(!ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode", "bogus"}), settings));
-    CHECK(settings.rng_mode == machine::RngMode::Original);
+    CHECK(settings.rng_mode == runtime::RngMode::Original);
 
     for (const char* alias : {"lively", "chaotic", "pcg", "pcg_mix", "xoshiro_mix", "2"})
     {
         Settings untouched{};
         CHECK(!ApplySettingAssignment(untouched, std::format("cheats.rng_mode={}", alias)));
-        CHECK(untouched.rng_mode == machine::RngMode::Original);
+        CHECK(untouched.rng_mode == runtime::RngMode::Original);
     }
     ReplayHeader replay_scaling;
     CHECK(ParseReplayHeader("leveling=125 monster_scaling=over", replay_scaling));
@@ -1595,15 +1595,15 @@ void CheckGameplayRules(const fs::path& folder)
     Options replay_options{};
     ApplyReplayHeader(replay_scaling, replay_options, replay_settings);
     CHECK(replay_settings.cheats.leveling_speed == 125 &&
-          replay_settings.cheats.monster_level_scaling == machine::kAreaScalingOver);
+          replay_settings.cheats.monster_level_scaling == runtime::kAreaScalingOver);
 
     ReplayHeader replay;
     CHECK(ParseReplayHeader("rng=lively", replay) && !replay.rng_mode);
     CHECK(ParseReplayHeader("rng=2", replay) && !replay.rng_mode);
     CHECK(ParseReplayHeader("rng=modern", replay) && replay.rng_mode &&
-          *replay.rng_mode == static_cast<int>(machine::RngMode::Modern));
+          *replay.rng_mode == static_cast<int>(runtime::RngMode::Modern));
     CHECK(ParseReplayHeader("rng=original", replay) && replay.rng_mode &&
-          *replay.rng_mode == static_cast<int>(machine::RngMode::Original));
+          *replay.rng_mode == static_cast<int>(runtime::RngMode::Original));
 }
 
 void CheckVibrationAccessibilityPresets()
@@ -1698,9 +1698,9 @@ void CheckFrameLimitChoiceTokens(const SettingSpec& frame_limit, const SettingSp
     CHECK(MatchSettingChoiceToken(frame_limit, "45") < 0);
     CHECK(MatchSettingChoiceIntValue(frame_limit, 240) == core::kFrameLimitFps240);
     CHECK(MatchSettingChoiceIntValue(frame_limit, 45) < 0);
-    CHECK(MatchSettingChoiceToken(vsync, "auto") == frontend::kVsyncAuto);
-    CHECK(MatchSettingChoiceToken(vsync, "off") == frontend::kVsyncOff);
-    CHECK(MatchSettingChoiceToken(vsync, "on") == frontend::kVsyncOn);
+    CHECK(MatchSettingChoiceToken(vsync, "auto") == platform::kVsyncAuto);
+    CHECK(MatchSettingChoiceToken(vsync, "off") == platform::kVsyncOff);
+    CHECK(MatchSettingChoiceToken(vsync, "on") == platform::kVsyncOn);
 }
 
 void CheckFrameLimitSaveAndReset(const fs::path& file)
@@ -1709,7 +1709,7 @@ void CheckFrameLimitSaveAndReset(const fs::path& file)
     CHECK(ApplySettingAssignment(def, "video.frame_limit=144"));
     CHECK(def.frame_limit == core::kFrameLimitFps144);
     CHECK(ApplySettingAssignment(def, "video.vsync=on"));
-    CHECK(def.vsync_mode == frontend::kVsyncOn);
+    CHECK(def.vsync_mode == platform::kVsyncOn);
     CHECK(SaveSettings(file, def));
     const std::string saved = ReadTestText(file);
     CHECK(saved.find("[display]") != std::string::npos &&
@@ -1717,16 +1717,16 @@ void CheckFrameLimitSaveAndReset(const fs::path& file)
           saved.find("vsync = 'on'") != std::string::npos);
     CHECK(saved.find("[video]") == std::string::npos);
     const Settings reread = ReadSettings(file);
-    CHECK(reread.frame_limit == core::kFrameLimitFps144 && reread.vsync_mode == frontend::kVsyncOn);
+    CHECK(reread.frame_limit == core::kFrameLimitFps144 && reread.vsync_mode == platform::kVsyncOn);
 
     std::ofstream(file) << "[video]\nvsync = \"auto\"\nframe_limit = 60\n";
     const Settings legacy = ReadSettings(file);
-    CHECK(legacy.vsync_mode == frontend::kVsyncOff && legacy.frame_limit == kFrameLimitFollowVsync);
+    CHECK(legacy.vsync_mode == platform::kVsyncOff && legacy.frame_limit == kFrameLimitFollowVsync);
     CHECK(ReadTestText(file).find("[video]") == std::string::npos);
     std::ofstream(file) << "schema_version = 1\n"
                            "[display]\nvsync = \"on\"\nframe_limit = \"90\"\n";
     const Settings canonical = ReadSettings(file);
-    CHECK(canonical.vsync_mode == frontend::kVsyncOn &&
+    CHECK(canonical.vsync_mode == platform::kVsyncOn &&
           canonical.frame_limit == core::kFrameLimitFps90);
 }
 
@@ -1737,7 +1737,7 @@ void CheckFrameLimitCliAndPresets()
     CHECK(cli.frame_limit == core::kFrameLimitFps120);
     CHECK(ApplyCliSettingOverrides(
         Parse({"bof3", "--set", "video.frame_limit=unlimited", "--set", "video.vsync=auto"}), cli));
-    CHECK(cli.frame_limit == kFrameLimitUnlimited && cli.vsync_mode == frontend::kVsyncAuto);
+    CHECK(cli.frame_limit == kFrameLimitUnlimited && cli.vsync_mode == platform::kVsyncAuto);
     CHECK(!ApplyCliSettingOverrides(Parse({"bof3", "--frame-limit", "45"}), cli));
 
     for (int preset = 0; preset <= static_cast<int>(LookPreset::ModernHd); ++preset)
@@ -1755,7 +1755,7 @@ void CheckFrameLimitCliAndPresets()
 void CheckFrameLimitAndVsync(const fs::path& folder)
 {
     Settings def{};
-    CHECK(def.vsync_mode == frontend::kVsyncOff);
+    CHECK(def.vsync_mode == platform::kVsyncOff);
     CHECK(def.frame_limit == kFrameLimitFollowVsync);
     CHECK(def.widescreen_mode == static_cast<int>(WidescreenMode::Auto));
     const SettingSpec* frame_limit = FindSetting("video.frame_limit");
@@ -2076,7 +2076,7 @@ void CheckDiscSentence()
     CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SLUS_004.22;1\r\nTCB = 4\r\n") == "SLUS-00422");
     CHECK(psx::SerialInSystemCnf("BOOT = cdrom:\\SCES_012.34;1") == "SCES-01234");
     CHECK(!psx::SerialInSystemCnf("BOOT = cdrom:\\GAME.EXE;1"));
-    const machine::Game test_game{
+    const runtime::Game test_game{
         .title = "Test Game",
         .short_name = "TEST",
         .serial = "SLUS-00422",
@@ -2147,7 +2147,7 @@ void CheckKeybindings()
 std::uint16_t Ps1Bit(PadButton button)
 {
     const auto raw = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(button));
-    return psx::PadBit::FromPsyqMask(raw);
+    return psx::detail::FromPsyqMask(raw);
 }
 
 void CheckHeldFastForwardBindings()
@@ -2404,9 +2404,9 @@ void CheckWalkRouteHelper()
     std::string walk_err;
     CHECK(ParseInputScript("walk up left until image etc/title timeout 600\n", walk_script,
                            walk_err));
-    const auto up_left = static_cast<std::uint16_t>(psx::PadBit::kUp | psx::PadBit::kLeft);
+    const auto up_left = static_cast<std::uint16_t>(psx::detail::kUp | psx::detail::kLeft);
     CHECK(SampleInputScript(walk_script, 0, TitleAt500, nullptr, fake_pos) == up_left);
-    CHECK(SampleInputScript(walk_script, 24, TitleAt500, nullptr, fake_pos) == psx::PadBit::kUp);
+    CHECK(SampleInputScript(walk_script, 24, TitleAt500, nullptr, fake_pos) == psx::detail::kUp);
     s_walk_x = 0x10000;
     CHECK(SampleInputScript(walk_script, 60, TitleAt500, nullptr, fake_pos) == up_left);
     CHECK(SampleInputScript(walk_script, 500, TitleAt500, nullptr, fake_pos) == 0U);
@@ -2448,12 +2448,12 @@ void CheckControlsDocMatchesRegistry()
 }
 
 #ifdef ENHANCED_WITH_SIM
-class CFakeSimSetup final : public machine::ISimSetup
+class CFakeSimSetup final : public runtime::ISimSetup
 {
 public:
     bool Load(const fs::path& path, std::string& error) override
     {
-        return sim::LoadSimSetupToml(path, applied, error);
+        return runtime::LoadSimSetupTOML(path, applied, error);
     }
 
     [[nodiscard]] bool Active() const noexcept override { return applied.Active(); }
@@ -2464,11 +2464,11 @@ public:
         return true;
     }
 
-    sim::SimSetup applied;
+    runtime::SimSetup applied;
     int calls = 0;
 };
 
-void CheckSimSetupToml()
+void CheckSimSetupTOML()
 {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const fs::path folder = fs::temp_directory_path() / ("bof3-sim-" + std::to_string(stamp));
@@ -2487,10 +2487,10 @@ void CheckSimSetupToml()
                         << "video_mode = \"PAL\"\n"
                         << "rng_seed = 42\n";
     CFakeSimSetup fake;
-    machine::ISimSetup& iface = fake;
+    runtime::ISimSetup& iface = fake;
     std::string error;
     CHECK(iface.Load(file, error) && error.empty() && iface.Active());
-    const sim::SimSetup& parsed = fake.applied;
+    const runtime::SimSetup& parsed = fake.applied;
     CHECK(parsed.area == 24 && parsed.scenario == 0 && parsed.battle_group == 1 &&
           parsed.magic == 12 && parsed.menu == 1 && parsed.level == 99 && parsed.zenny == 9999999 &&
           parsed.inventory == "full" && parsed.counters == "max" && parsed.video_mode == "pal" &&
@@ -2903,9 +2903,9 @@ CheatHookSpy& ActiveCheatSpy()
     return s_spy;
 }
 
-constexpr machine::Gameplay kSpyGameplay{
+constexpr runtime::Gameplay kSpyGameplay{
     .apply_cheats =
-        [](const machine::CheatFrame& frame)
+        [](const runtime::CheatFrame& frame)
     {
         auto& spy = ActiveCheatSpy();
         spy.no_enc = frame.no_random_encounters;
@@ -2938,23 +2938,23 @@ void CheckGameplayReset()
     };
 
     CEmptyDisc disc;
-    machine::Game game{};
+    runtime::Game game{};
     game.main = []() {};
-    const bool headless = frontend::IsHeadlessMode();
-    frontend::SetHeadlessMode(true);
+    const bool headless = platform::IsHeadlessMode();
+    platform::SetHeadlessMode(true);
     auto app = std::make_unique<Session>();
     app->game = &game;
     game.gameplay = kSpyGameplay;
     ActiveCheatSpy().resets = 0;
-    CHECK(CreateOrResetMachine(*app, disc, frontend::DefaultVideo()));
+    CHECK(CreateOrResetMachine(*app, disc, platform::DefaultVideo()));
     CHECK(ActiveCheatSpy().resets == 1);
-    CHECK(CreateOrResetMachine(*app, disc, frontend::DefaultVideo()));
+    CHECK(CreateOrResetMachine(*app, disc, platform::DefaultVideo()));
     CHECK(ActiveCheatSpy().resets == 2);
     game.gameplay = {};
-    CHECK(CreateOrResetMachine(*app, disc, frontend::DefaultVideo()));
+    CHECK(CreateOrResetMachine(*app, disc, platform::DefaultVideo()));
     CHECK(ActiveCheatSpy().resets == 2);
     app.reset();
-    frontend::SetHeadlessMode(headless);
+    platform::SetHeadlessMode(headless);
 }
 
 void CheckFastRunSpeedSettings()
@@ -2979,7 +2979,7 @@ void CheckAreaScalingSettings()
 {
     Settings s{};
     CHECK(s.cheats.leveling_speed == 150 &&
-          s.cheats.monster_level_scaling == machine::kAreaScalingDefault);
+          s.cheats.monster_level_scaling == runtime::kAreaScalingDefault);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=300"));
     CHECK(s.cheats.leveling_speed == 300);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=99999"));
@@ -2987,26 +2987,26 @@ void CheckAreaScalingSettings()
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=1"));
     CHECK(s.cheats.leveling_speed == 10);
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_scaling=hard"));
-    CHECK(s.cheats.monster_level_scaling == machine::kAreaScalingHard &&
+    CHECK(s.cheats.monster_level_scaling == runtime::kAreaScalingHard &&
           s.cheats.monster_level_offset == 4 && s.cheats.monster_level_target == 0);
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_scaling=under"));
-    CHECK(s.cheats.monster_level_scaling == machine::kAreaScalingUnder &&
+    CHECK(s.cheats.monster_level_scaling == runtime::kAreaScalingUnder &&
           s.cheats.monster_level_offset == -2 && s.cheats.monster_level_target == 0);
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_offset=-500"));
-    CHECK(s.cheats.monster_level_scaling == machine::kAreaScalingCustom &&
+    CHECK(s.cheats.monster_level_scaling == runtime::kAreaScalingCustom &&
           s.cheats.monster_level_offset == -500);
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_target=5000"));
-    CHECK(s.cheats.monster_level_scaling == machine::kAreaScalingCustom &&
+    CHECK(s.cheats.monster_level_scaling == runtime::kAreaScalingCustom &&
           s.cheats.monster_level_target == 5000);
     CHECK(ApplySettingAssignment(s, "cheats.magic_int_scaling=-1000"));
     CHECK(s.cheats.magic_int_scaling == -1000);
     CHECK(ApplySettingAssignment(s, "cheats.battle_regen_percent=1000"));
     CHECK(s.cheats.battle_regen_percent == 1000);
     CHECK(ApplySettingAssignment(s, "cheats.field_step_regen_percent=-1000"));
-    CHECK(s.cheats.field_step_regen == machine::kFieldStepRegenCustom &&
+    CHECK(s.cheats.field_step_regen == runtime::kFieldStepRegenCustom &&
           s.cheats.field_step_regen_percent == -1000);
     CHECK(ApplySettingAssignment(s, "cheats.field_step_regen=strong"));
-    CHECK(s.cheats.field_step_regen == machine::kFieldStepRegenStrong &&
+    CHECK(s.cheats.field_step_regen == runtime::kFieldStepRegenStrong &&
           s.cheats.field_step_regen_percent == 200);
     CHECK(!ApplySettingAssignment(s, "cheats.monster_level_scaling=bogus"));
     CHECK(!ApplySettingAssignment(s, "cheats.exp_multiplier=2"));
@@ -3015,16 +3015,16 @@ void CheckAreaScalingSettings()
     Settings modern{};
     ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
     CHECK(modern.cheats.leveling_speed == 150 &&
-          modern.cheats.monster_level_scaling == machine::kAreaScalingDefault);
+          modern.cheats.monster_level_scaling == runtime::kAreaScalingDefault);
 
     Settings independent{};
     independent.cheats.leveling_speed = 200;
-    independent.cheats.monster_level_scaling = machine::kAreaScalingUnder;
+    independent.cheats.monster_level_scaling = runtime::kAreaScalingUnder;
     ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Modern));
     ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Vanilla));
     ApplyGameplayPreset(independent, static_cast<int>(GameplayPreset::Hardcore));
     CHECK(independent.cheats.leveling_speed == 200 &&
-          independent.cheats.monster_level_scaling == machine::kAreaScalingUnder);
+          independent.cheats.monster_level_scaling == runtime::kAreaScalingUnder);
 }
 
 void CheckCheatFeatureHooks()
@@ -3071,7 +3071,7 @@ void CheckCheatFeatureHooks()
 
 void CheckScalingMathPrimitives()
 {
-    namespace sc = machine::scaling;
+    namespace sc = runtime::detail;
     CHECK(sc::SoftCap(500, 200) == 350);
     CHECK(sc::SoftCap(150, 200) == 150);
     CHECK(sc::CombatScalePercent(350, 400, 100, false) == 188);
@@ -3100,7 +3100,7 @@ void CheckScalingMathPrimitives()
 
 void CheckHarmonicSpeedCadence()
 {
-    namespace sc = machine::scaling;
+    namespace sc = runtime::detail;
     constexpr std::array<int, 6> kRates = {0, 1, 2, 4, 8, 16};
     for (const int base_idx : {3, 4})
     {
@@ -3196,15 +3196,15 @@ void CheckCrashBackupRecovery(const fs::path& tmp)
 
 void CheckAreaAutoSaveAndBackup()
 {
-    if constexpr (!engine::kSaveStatesEnabled)
+    if constexpr (!runtime::kSaveStatesEnabled)
     {
         return;
     }
-    const std::array<machine::ProgramImage, 2> imgs = {{
+    const std::array<runtime::ProgramImage, 2> imgs = {{
         MakeBossImage("emi/world00/area024/14", {}, kFirstWordA, kFirstWordA),
         MakeBossImage("emi/battle/battle/03", {}, kTable, kFirstWordB),
     }};
-    machine::OverlayRegistry ov(imgs);
+    runtime::OverlayRegistry ov(imgs);
     CBattleFastForwardFeature battle_ff;
     battle_ff.ConfigurePrefixes("emi/battle/", "emi/boss/");
     Settings s{};
@@ -3425,33 +3425,33 @@ void CheckFrameClockCadenceAndPause()
 
 void CheckPacedLoopFrameLimit()
 {
-    using frontend::PacedLoop;
+    using platform::PacedLoop;
     {
         PacedLoop loop;
         loop.SetFrameLimit(core::kFrameLimitFps30);
-        const frontend::PacedPlan plan = loop.BeginTick();
+        const platform::PacedPlan plan = loop.BeginTick();
         CHECK(plan.vblanks == 1U && plan.present && plan.present_interval_ns == 33'333'333);
         loop.ResetClock();
-        const frontend::PacedPlan idle = loop.BeginTick();
+        const platform::PacedPlan idle = loop.BeginTick();
         CHECK(idle.vblanks == 0U && !idle.present && idle.present_interval_ns == 33'333'333);
     }
     {
         PacedLoop loop;
         loop.SetFrameLimit(core::kFrameLimitUnlimited);
-        const frontend::PacedPlan plan = loop.BeginTick();
+        const platform::PacedPlan plan = loop.BeginTick();
         CHECK(plan.vblanks == 1U && plan.present && plan.present_interval_ns == 0);
         loop.ResetClock();
-        const frontend::PacedPlan idle = loop.BeginTick();
+        const platform::PacedPlan idle = loop.BeginTick();
         CHECK(idle.vblanks == 0U && !idle.present && idle.present_interval_ns == 0);
     }
     {
         PacedLoop defaulted;
-        const frontend::PacedPlan expected = defaulted.BeginTick();
+        const platform::PacedPlan expected = defaulted.BeginTick();
         for (const int invalid : {10, 29, 241, -1, 1000})
         {
             PacedLoop loop;
             loop.SetFrameLimit(invalid);
-            const frontend::PacedPlan plan = loop.BeginTick();
+            const platform::PacedPlan plan = loop.BeginTick();
             CHECK(plan.vblanks == expected.vblanks && plan.present == expected.present &&
                   plan.present_interval_ns == expected.present_interval_ns);
         }
@@ -3459,7 +3459,7 @@ void CheckPacedLoopFrameLimit()
     {
         PacedLoop adaptive;
         adaptive.SetFrameLimit(core::kFrameLimitAdaptive);
-        const frontend::PacedPlan plan = adaptive.BeginTick();
+        const platform::PacedPlan plan = adaptive.BeginTick();
         CHECK(plan.vblanks == 1U && plan.present && plan.present_interval_ns > 0 &&
               plan.present_interval_ns <= 33'333'333);
     }
@@ -3469,71 +3469,71 @@ void CheckPacedLoopExplicitRateNoSpinAndPresentTiming()
 {
     // Regression: an elapsed m_next_present_tp under an explicit 60 fps cap must never zero
     // out SleepExplicitIdle and cause a 0-vblank busy-spin.
-    frontend::NullHostVideo video;
+    platform::NullHostVideo video;
     constexpr int kExplicitCapFps = 60;
-    frontend::PacedLoop loop;
+    platform::PacedLoop loop;
     loop.SetFrameLimit(kExplicitCapFps);
-    const frontend::PacedPlan first = loop.BeginTick();
+    const platform::PacedPlan first = loop.BeginTick();
     CHECK(first.vblanks == 1U && first.present);
-    const frontend::PacedTickTiming t0 = loop.EndTick(video, first, true, false);
+    const platform::PacedTickTiming t0 = loop.EndTick(video, first, true, false);
     CHECK(t0.presented && video.PresentCount() == 1U);
     // Simulate a non-present tick accumulating vblanks into the next presented frame.
-    frontend::PacedPlan skipped = first;
+    platform::PacedPlan skipped = first;
     skipped.present = false;
-    const frontend::PacedTickTiming t_skip = loop.EndTick(video, skipped, true, false);
+    const platform::PacedTickTiming t_skip = loop.EndTick(video, skipped, true, false);
     CHECK(!t_skip.presented && video.PresentCount() == 1U);
-    const frontend::PacedTickTiming t1 = loop.EndTick(video, first, true, false);
+    const platform::PacedTickTiming t1 = loop.EndTick(video, first, true, false);
     CHECK(t1.presented && t1.vblanks == 2U && video.PresentCount() == 2U);
     // Immediate idle tick after present must sleep rather than busy-spinning with slept=false.
-    const frontend::PacedPlan idle = loop.BeginTick();
+    const platform::PacedPlan idle = loop.BeginTick();
     CHECK(idle.vblanks == 0U && !idle.present && idle.slept);
 }
 
 void CheckPacedLoopClearsMotionAlphaWithoutIdlePresent()
 {
-    frontend::NullHostVideo video;
-    frontend::PacedLoop loop;
+    platform::NullHostVideo video;
+    platform::PacedLoop loop;
     loop.SetFrameLimit(120);
-    frontend::PacedPlan plan = loop.BeginTick();
+    platform::PacedPlan plan = loop.BeginTick();
     plan.idle_present = false;
     plan.clock_plan.alpha = 0.63;
-    frontend::SetMotionInterpolationAlpha(0.75F);
+    platform::SetMotionInterpolationAlpha(0.75F);
     (void)loop.EndTick(video, plan, false, false);
-    CHECK(frontend::MotionInterpolationAlphaValue() == 0.0F);
+    CHECK(platform::MotionInterpolationAlphaValue() == 0.0F);
 }
 
 void CheckPacedLoopHighHzUnlockForSmoothModes()
 {
     constexpr int kTargetHz = 120;
-    frontend::SetMotionInterpolationMode(static_cast<int>(frontend::MotionInterpolationMode::Off));
-    frontend::PacedLoop locked;
+    platform::SetMotionInterpolationMode(static_cast<int>(platform::MotionInterpolationMode::Off));
+    platform::PacedLoop locked;
     locked.SetFrameLimit(kTargetHz);
-    const frontend::PacedPlan locked_plan = locked.BeginTick();
+    const platform::PacedPlan locked_plan = locked.BeginTick();
     CHECK(!locked_plan.idle_present);
 
-    frontend::SetMotionInterpolationMode(
-        static_cast<int>(frontend::MotionInterpolationMode::Standard));
-    const frontend::PacedPlan std_plan = locked.BeginTick();
+    platform::SetMotionInterpolationMode(
+        static_cast<int>(platform::MotionInterpolationMode::Standard));
+    const platform::PacedPlan std_plan = locked.BeginTick();
     CHECK(!std_plan.idle_present);
 
-    frontend::SetMotionInterpolationMode(
-        static_cast<int>(frontend::MotionInterpolationMode::Smooth));
-    frontend::PacedLoop hfr;
+    platform::SetMotionInterpolationMode(
+        static_cast<int>(platform::MotionInterpolationMode::Smooth));
+    platform::PacedLoop hfr;
     hfr.SetFrameLimit(kTargetHz);
-    const frontend::PacedPlan hfr_plan = hfr.BeginTick(1U, false, true);
+    const platform::PacedPlan hfr_plan = hfr.BeginTick(1U, false, true);
     CHECK(hfr_plan.idle_present && hfr_plan.present_interval_ns > 0 &&
           hfr_plan.present_interval_ns <= 9'000'000);
 
-    frontend::NullHostVideo video;
-    frontend::PacedPlan vblank_plan = hfr_plan;
+    platform::NullHostVideo video;
+    platform::PacedPlan vblank_plan = hfr_plan;
     vblank_plan.vblanks = 1U;
     vblank_plan.present = true;
     vblank_plan.clock_plan.alpha = 0.37;
     (void)hfr.EndTick(video, vblank_plan, false, false);
-    CHECK(std::fabs(frontend::MotionInterpolationAlphaValue() - 0.37F) < 0.001F);
+    CHECK(std::fabs(platform::MotionInterpolationAlphaValue() - 0.37F) < 0.001F);
 
-    frontend::SetMotionInterpolationMode(static_cast<int>(frontend::MotionInterpolationMode::Off));
-    frontend::SetMotionInterpolationAlpha(0.0F, false);
+    platform::SetMotionInterpolationMode(static_cast<int>(platform::MotionInterpolationMode::Off));
+    platform::SetMotionInterpolationAlpha(0.0F, false);
 }
 
 void CheckMetricsRingAndFormatStack()
@@ -3594,20 +3594,20 @@ void CheckDigestLogAndFnv()
     std::array<std::uint8_t, 16> vram{};
     std::array<std::uint8_t, 16> spu{};
     std::array<std::int16_t, 4> pcm{100, -200, 300, -400};
-    const frontend::VBlankDigests base =
-        frontend::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
-    const frontend::VBlankDigests empty = frontend::ComputeVBlankDigests(0U, {}, {}, {}, {}, {});
+    const platform::VBlankDigests base =
+        platform::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
+    const platform::VBlankDigests empty = platform::ComputeVBlankDigests(0U, {}, {}, {}, {}, {});
     CHECK(base.ram != 0ULL && empty.ram == 0ULL && empty.audio_pcm == core::kFnv1a64OffsetBasis);
 
     ram[7] ^= 0x01U;
-    const frontend::VBlankDigests mut =
-        frontend::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
+    const platform::VBlankDigests mut =
+        platform::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm);
     CHECK(mut.ram != base.ram && mut.vram == base.vram && mut.audio_pcm == base.audio_pcm);
     pcm[2] = 301;
-    CHECK(frontend::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm).audio_pcm !=
+    CHECK(platform::ComputeVBlankDigests(42U, ram, scratch, vram, spu, pcm).audio_pcm !=
           base.audio_pcm);
 
-    const std::string line = frontend::FormatDigestLine(frontend::VBlankDigests{
+    const std::string line = platform::FormatDigestLine(platform::VBlankDigests{
         .vblank = 7U,
         .ram = 0x0123456789abcdefULL,
         .scratchpad = 0x0000000000000001ULL,
@@ -3621,7 +3621,7 @@ void CheckDigestLogAndFnv()
 
 template <typename Sample> void CheckTone(Sample peak)
 {
-    frontend::ToneFilter filter;
+    platform::ToneFilter filter;
     constexpr std::uint32_t kRate = 48000U;
     filter.Configure(kRate);
     constexpr std::size_t kSamples = 1024;
@@ -3676,7 +3676,7 @@ void CheckAudioLowPass()
             in_power += sample * sample;
         }
         std::array<float, 2> state{};
-        frontend::ApplyAudioLowPassFloat(stereo, frontend::LowPassAlphaForRate(rate), state);
+        platform::ApplyAudioLowPassFloat(stereo, platform::LowPassAlphaForRate(rate), state);
         float out_power = 0.0F;
         for (std::size_t frame = 0; frame < kFrames; ++frame)
         {
@@ -3687,7 +3687,7 @@ void CheckAudioLowPass()
         CHECK(std::abs((out_power / in_power) - 0.5F) < 0.01F);
     }
 
-    const float alpha = frontend::LowPassAlphaForRate(44100U);
+    const float alpha = platform::LowPassAlphaForRate(44100U);
     CHECK(alpha > 0.1F && alpha < 0.9F);
     std::array<float, 32> nyquist{};
     for (std::size_t i = 0; i < nyquist.size(); i += 2U)
@@ -3697,13 +3697,13 @@ void CheckAudioLowPass()
         nyquist[i + 1U] = v;
     }
     std::array<float, 2> state{0.0F, 0.0F};
-    frontend::ApplyAudioLowPassFloat(nyquist, alpha, state);
+    platform::ApplyAudioLowPassFloat(nyquist, alpha, state);
     CHECK(std::abs(nyquist[30]) < 0.7F);
 
     std::array<std::int16_t, 32> dc{};
     dc.fill(10000);
     state = {0.0F, 0.0F};
-    frontend::ApplyAudioLowPassS16(dc, alpha, state);
+    platform::ApplyAudioLowPassS16(dc, alpha, state);
     CHECK(dc[30] > 9900);
 }
 }
@@ -3792,7 +3792,7 @@ void TestOptions()
     CheckDiscSentence();
     CheckSaveStateSlotsAndRewind();
 #ifdef ENHANCED_WITH_SIM
-    CheckSimSetupToml();
+    CheckSimSetupTOML();
 #endif
     CheckDecoupledHostLoopMetrics();
     CheckFrameClockCadenceAndPause();
@@ -3819,7 +3819,7 @@ void TestOptions()
     CheckHardenedSettingsBounds();
 }
 
-void CheckUiFontSettingsRoundTrip()
+void CheckUIFontSettingsRoundTrip()
 {
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const fs::path folder = fs::temp_directory_path() / ("bof3-uifont-" + std::to_string(stamp));
@@ -3857,7 +3857,7 @@ int RunEngineTest()
 {
     TestProgramImages();
     TestOptions();
-    CheckUiFontSettingsRoundTrip();
+    CheckUIFontSettingsRoundTrip();
     if (RunInputHotplugTest() != 0)
     {
         ++g_failures;
@@ -3877,18 +3877,18 @@ int main(int argc, char** argv)
 {
     if (argc > 1 && std::string_view(argv[1]) == "--print-settings-doc")
     {
-        std::fputs(engine::FormatSettingsTomlMarkdown().c_str(), stdout);
+        std::fputs(runtime::FormatSettingsTOMLMarkdown().c_str(), stdout);
         return 0;
     }
     if (argc > 1 && std::string_view(argv[1]) == "--print-controls-doc")
     {
-        std::fputs(engine::FormatControlsMarkdown().c_str(), stdout);
+        std::fputs(runtime::FormatControlsMarkdown().c_str(), stdout);
         return 0;
     }
     if (argc > 1 && std::string_view(argv[1]) == "--print-tiers-doc")
     {
-        std::fputs(engine::FormatFeaturesMarkdown().c_str(), stdout);
+        std::fputs(runtime::FormatFeaturesMarkdown().c_str(), stdout);
         return 0;
     }
-    return engine::test::RunEngineTest();
+    return runtime::test::RunEngineTest();
 }

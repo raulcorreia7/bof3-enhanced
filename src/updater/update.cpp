@@ -23,14 +23,14 @@
 #include <utility>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
 constexpr std::size_t kMaxReleaseMetadataBytes = 256UZ * 1024UZ;
 constexpr std::size_t kMaxChecksumBytes = 64UZ * 1024UZ;
 constexpr std::size_t kMaxUpdateArchiveBytes = 128UZ * 1024UZ * 1024UZ;
-constexpr std::size_t kSha256HexLength = 64UZ;
+constexpr std::size_t kSHA256HexLength = 64UZ;
 constexpr std::size_t kVersionParts = 4UZ;
 constexpr std::size_t kMaxTagChars = 64UZ;
 constexpr std::size_t kHexEscapeDigits = 4U;
@@ -97,7 +97,7 @@ struct ParsedVersion
     return out;
 }
 
-[[nodiscard]] std::string Sha256Hex(std::span<const std::byte> data)
+[[nodiscard]] std::string SHA256Hex(std::span<const std::byte> data)
 {
     const auto* begin = reinterpret_cast<const unsigned char*>(data.data());
     return picosha2::hash256_hex_string(begin, begin + data.size());
@@ -127,13 +127,13 @@ struct ParsedVersion
                                });
 }
 
-[[nodiscard]] std::string ReleaseTagUrl(std::string_view download_base, std::string_view tag,
+[[nodiscard]] std::string ReleaseTagURL(std::string_view download_base, std::string_view tag,
                                         std::string_view file)
 {
     return std::format("{}{}/{}", download_base, tag, file);
 }
 
-void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
+void SkipJSONWhitespace(std::string_view json, std::size_t& pos) noexcept
 {
     while (pos < json.size() &&
            (json[pos] == ' ' || json[pos] == '\t' || json[pos] == '\n' || json[pos] == '\r'))
@@ -142,7 +142,7 @@ void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
     }
 }
 
-[[nodiscard]] bool AppendSimpleJsonEscape(char esc, std::string& out) noexcept
+[[nodiscard]] bool AppendSimpleJSONEscape(char esc, std::string& out) noexcept
 {
     constexpr std::array<std::pair<char, char>, 7> kEscapes = {{
         {'"', '"'},
@@ -169,7 +169,7 @@ void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
     return false;
 }
 
-[[nodiscard]] bool AppendJsonEscape(std::string_view json, std::size_t& pos, std::string& out)
+[[nodiscard]] bool AppendJSONEscape(std::string_view json, std::size_t& pos, std::string& out)
 {
     if (pos >= json.size())
     {
@@ -178,7 +178,7 @@ void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
     const char esc = json[pos++];
     if (esc != 'u')
     {
-        return AppendSimpleJsonEscape(esc, out);
+        return AppendSimpleJSONEscape(esc, out);
     }
     if (pos + kHexEscapeDigits > json.size())
     {
@@ -196,7 +196,7 @@ void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
     return true;
 }
 
-[[nodiscard]] std::optional<std::string> ParseJsonStringAt(std::string_view json, std::size_t pos)
+[[nodiscard]] std::optional<std::string> ParseJSONStringAt(std::string_view json, std::size_t pos)
 {
     if (pos >= json.size() || json[pos] != '"')
     {
@@ -213,7 +213,7 @@ void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
         }
         if (ch == '\\')
         {
-            if (!AppendJsonEscape(json, pos, out))
+            if (!AppendJSONEscape(json, pos, out))
             {
                 return std::nullopt;
             }
@@ -224,7 +224,7 @@ void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
     return std::nullopt;
 }
 
-[[nodiscard]] std::size_t FindJsonValuePos(std::string_view json, std::string_view key,
+[[nodiscard]] std::size_t FindJSONValuePos(std::string_view json, std::string_view key,
                                            std::size_t start = 0U) noexcept
 {
     const std::string needle = std::format("\"{}\"", key);
@@ -232,11 +232,11 @@ void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
     while (pos != std::string_view::npos)
     {
         std::size_t cursor = pos + needle.size();
-        SkipJsonWhitespace(json, cursor);
+        SkipJSONWhitespace(json, cursor);
         if (cursor < json.size() && json[cursor] == ':')
         {
             ++cursor;
-            SkipJsonWhitespace(json, cursor);
+            SkipJSONWhitespace(json, cursor);
             return cursor;
         }
         pos = json.find(needle, pos + needle.size());
@@ -244,18 +244,18 @@ void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
     return std::string_view::npos;
 }
 
-[[nodiscard]] std::optional<std::string> JsonStringField(std::string_view json,
+[[nodiscard]] std::optional<std::string> JSONStringField(std::string_view json,
                                                          std::string_view key)
 {
-    const std::size_t pos = FindJsonValuePos(json, key);
+    const std::size_t pos = FindJSONValuePos(json, key);
     if (pos == std::string_view::npos)
     {
         return std::nullopt;
     }
-    return ParseJsonStringAt(json, pos);
+    return ParseJSONStringAt(json, pos);
 }
 
-[[nodiscard]] bool SkipJsonString(std::string_view json, std::size_t& pos) noexcept
+[[nodiscard]] bool SkipJSONString(std::string_view json, std::size_t& pos) noexcept
 {
     if (pos >= json.size() || json[pos] != '"')
     {
@@ -279,7 +279,7 @@ void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
     return false;
 }
 
-[[nodiscard]] std::size_t FindJsonObjectEnd(std::string_view json, std::size_t open_pos) noexcept
+[[nodiscard]] std::size_t FindJSONObjectEnd(std::string_view json, std::size_t open_pos) noexcept
 {
     if (open_pos >= json.size() || json[open_pos] != '{')
     {
@@ -291,7 +291,7 @@ void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
     {
         if (json[i] == '"')
         {
-            if (!SkipJsonString(json, i))
+            if (!SkipJSONString(json, i))
             {
                 return std::string_view::npos;
             }
@@ -313,12 +313,12 @@ void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
 [[nodiscard]] std::optional<std::size_t> ParseAssetSize(std::string_view object,
                                                         std::string_view asset)
 {
-    const auto name = JsonStringField(object, "name");
+    const auto name = JSONStringField(object, "name");
     if (!name || *name != asset)
     {
         return std::nullopt;
     }
-    const std::size_t size_pos = FindJsonValuePos(object, "size");
+    const std::size_t size_pos = FindJSONValuePos(object, "size");
     if (size_pos == std::string_view::npos)
     {
         return std::nullopt;
@@ -335,7 +335,7 @@ void SkipJsonWhitespace(std::string_view json, std::size_t& pos) noexcept
 
 void ParseAssetMetadata(std::string_view json, UpdateCheck& out)
 {
-    const std::size_t assets_pos = FindJsonValuePos(json, "assets");
+    const std::size_t assets_pos = FindJSONValuePos(json, "assets");
     if (assets_pos == std::string_view::npos || assets_pos >= json.size() ||
         json[assets_pos] != '[')
     {
@@ -344,7 +344,7 @@ void ParseAssetMetadata(std::string_view json, UpdateCheck& out)
     std::size_t pos = assets_pos + 1U;
     while (pos < json.size())
     {
-        SkipJsonWhitespace(json, pos);
+        SkipJSONWhitespace(json, pos);
         if (pos >= json.size() || json[pos] == ']')
         {
             return;
@@ -354,7 +354,7 @@ void ParseAssetMetadata(std::string_view json, UpdateCheck& out)
             ++pos;
             continue;
         }
-        const std::size_t object_end = FindJsonObjectEnd(json, pos);
+        const std::size_t object_end = FindJSONObjectEnd(json, pos);
         if (object_end == std::string_view::npos)
         {
             return;
@@ -371,11 +371,11 @@ void ParseAssetMetadata(std::string_view json, UpdateCheck& out)
 
 void ParseReleaseMetadata(std::string_view json, UpdateCheck& out)
 {
-    if (const auto title = JsonStringField(json, "name"))
+    if (const auto title = JSONStringField(json, "name"))
     {
         out.release_title = *title;
     }
-    if (const auto notes = JsonStringField(json, "body"))
+    if (const auto notes = JSONStringField(json, "body"))
     {
         out.release_notes = *notes;
     }
@@ -416,7 +416,7 @@ void ParseReleaseMetadata(std::string_view json, UpdateCheck& out)
     return std::ranges::find(kTargets, target) != kTargets.end();
 }
 
-[[nodiscard]] std::string DefaultFeedUrl(std::string_view repository, std::string_view channel)
+[[nodiscard]] std::string DefaultFeedURL(std::string_view repository, std::string_view channel)
 {
     if (channel == "prerelease")
     {
@@ -432,13 +432,13 @@ void ParseReleaseMetadata(std::string_view json, UpdateCheck& out)
 
 } // namespace
 
-bool VerifySha256(std::span<const std::byte> data, std::string_view expected_hex) noexcept
+bool VerifySHA256(std::span<const std::byte> data, std::string_view expected_hex) noexcept
 {
-    if (!core::IsHexDigest(expected_hex, kSha256HexLength, true))
+    if (!core::IsHexDigest(expected_hex, kSHA256HexLength, true))
     {
         return false;
     }
-    return Sha256Hex(data) == core::LowerAscii(expected_hex);
+    return SHA256Hex(data) == core::LowerAscii(expected_hex);
 }
 
 int CompareVersions(std::string_view lhs, std::string_view rhs) noexcept
@@ -470,7 +470,7 @@ int CompareVersions(std::string_view lhs, std::string_view rhs) noexcept
 
 bool ParseLatestReleaseTag(std::string_view json, std::string& tag_out)
 {
-    const auto tag = JsonStringField(json, "tag_name");
+    const auto tag = JSONStringField(json, "tag_name");
     if (!tag || !ValidTag(*tag))
     {
         return false;
@@ -503,7 +503,7 @@ bool ParseChecksumLine(std::string_view line, std::string_view asset, std::strin
     {
         ++name_start;
     }
-    if (line.substr(name_start) != asset || !core::IsHexDigest(hash, kSha256HexLength, true))
+    if (line.substr(name_start) != asset || !core::IsHexDigest(hash, kSHA256HexLength, true))
     {
         return false;
     }
@@ -571,12 +571,12 @@ UpdateFetchFn MakeUpdateFetcher(bool custom_source)
     const char* override_curl = core::GetEnv("BOF3_CURL");
     if (override_curl != nullptr && override_curl[0] != '\0')
     {
-        const platform::net::UrlPolicy policy = custom_source
-                                                    ? platform::net::UrlPolicy::UserConfigured
-                                                    : platform::net::UrlPolicy::ReleaseOnly;
+        const platform::net::URLPolicy policy = custom_source
+                                                    ? platform::net::URLPolicy::UserConfigured
+                                                    : platform::net::URLPolicy::ReleaseOnly;
         return [policy](std::string_view url, std::size_t max_bytes)
         {
-            platform::net::HttpResult response = platform::net::HttpGet(url, max_bytes, policy);
+            platform::net::HTTPResult response = platform::net::HTTPGet(url, max_bytes, policy);
             return UpdateFetchResult{.ok = response.ok,
                                      .body = std::move(response.body),
                                      .error = std::move(response.error)};
@@ -599,7 +599,7 @@ UpdateFetchFn MakeUpdateFetcher(const platform::net::ITransport& transport, bool
     };
 }
 
-bool IsAllowedUpdateUrl(std::string_view url, bool custom_source) noexcept
+bool IsAllowedUpdateURL(std::string_view url, bool custom_source) noexcept
 {
     const platform::net::TransferPolicy policy = custom_source
                                                      ? platform::net::TransferPolicy::UserConfigured
@@ -708,13 +708,13 @@ namespace
         error = "custom update sources require updates.allow_custom_source = true";
         return false;
     }
-    if (!IsAllowedUpdateUrl(feed_url, custom))
+    if (!IsAllowedUpdateURL(feed_url, custom))
     {
         error = custom ? "update feed URL must be a valid HTTPS source"
                        : "update feed URL is outside the GitHub release allowlist";
         return false;
     }
-    if (!IsAllowedUpdateUrl(download_base, custom))
+    if (!IsAllowedUpdateURL(download_base, custom))
     {
         error = custom ? "update download base must be a valid HTTPS source"
                        : "update download base is outside the GitHub release allowlist";
@@ -738,7 +738,7 @@ bool ResolveUpdateSource(const UpdateSourceConfig& config, ResolvedUpdateSource&
     {
         return false;
     }
-    const std::string default_feed = DefaultFeedUrl(repository, channel);
+    const std::string default_feed = DefaultFeedURL(repository, channel);
     const std::string default_base = DefaultDownloadBase(repository);
     std::string feed_url;
     std::string download_base;
@@ -798,10 +798,10 @@ UpdateCheck CheckForUpdateWithSourceAndFetcher(const UpdateSourceConfig& source,
     out.latest_version = std::string(StripTagPrefix(out.tag));
     out.custom_source = resolved.custom;
     out.asset_name = ReleaseAssetName(out.latest_version, resolved.target);
-    out.asset_url = ReleaseTagUrl(resolved.download_base, out.tag, out.asset_name);
-    out.checksum_url = ReleaseTagUrl(resolved.download_base, out.tag, "SHA256SUMS.txt");
-    if (!IsAllowedUpdateUrl(out.asset_url, resolved.custom) ||
-        !IsAllowedUpdateUrl(out.checksum_url, resolved.custom))
+    out.asset_url = ReleaseTagURL(resolved.download_base, out.tag, out.asset_name);
+    out.checksum_url = ReleaseTagURL(resolved.download_base, out.tag, "SHA256SUMS.txt");
+    if (!IsAllowedUpdateURL(out.asset_url, resolved.custom) ||
+        !IsAllowedUpdateURL(out.checksum_url, resolved.custom))
     {
         out.error = resolved.custom ? "release asset URL is not a valid HTTPS source"
                                     : "release asset URL is outside the HTTPS allowlist";
@@ -839,7 +839,7 @@ UpdateDownload UpdateFailure(std::string message)
 std::optional<std::string> FetchExpectedChecksum(const UpdateCheck& check,
                                                  const UpdateFetchFn& fetch, std::string& error)
 {
-    if (!IsAllowedUpdateUrl(check.checksum_url, check.custom_source))
+    if (!IsAllowedUpdateURL(check.checksum_url, check.custom_source))
     {
         error = "checksum URL is outside the HTTPS allowlist";
         return std::nullopt;
@@ -864,7 +864,7 @@ std::optional<std::string> FetchExpectedChecksum(const UpdateCheck& check,
 std::optional<UpdateFetchResult> FetchArchive(const UpdateCheck& check, const UpdateFetchFn& fetch,
                                               std::string& error, const UpdateProgressFn& progress)
 {
-    if (!IsAllowedUpdateUrl(check.asset_url, check.custom_source))
+    if (!IsAllowedUpdateURL(check.asset_url, check.custom_source))
     {
         error = "archive URL is outside the HTTPS allowlist";
         return std::nullopt;
@@ -937,8 +937,8 @@ std::optional<std::string> DownloadRequestError(const UpdateCheck& check,
         return "no update download directory";
     }
     if (!SafeAssetFileName(check.asset_name) ||
-        !IsAllowedUpdateUrl(check.asset_url, check.custom_source) ||
-        !IsAllowedUpdateUrl(check.checksum_url, check.custom_source))
+        !IsAllowedUpdateURL(check.asset_url, check.custom_source) ||
+        !IsAllowedUpdateURL(check.checksum_url, check.custom_source))
     {
         return "update URL or asset name is outside the HTTPS allowlist";
     }
@@ -968,7 +968,7 @@ std::optional<std::vector<std::byte>> FetchVerifiedArchive(const UpdateCheck& ch
     {
         progress(UpdatePhase::Verifying);
     }
-    if (core::LowerAscii(Sha256Hex(archive->body)) != *expected_sha)
+    if (core::LowerAscii(SHA256Hex(archive->body)) != *expected_sha)
     {
         error = "downloaded archive failed SHA-256 verification";
         return std::nullopt;

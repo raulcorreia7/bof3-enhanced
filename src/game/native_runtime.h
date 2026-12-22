@@ -6,13 +6,13 @@
 #include <cstdint>
 #include <span>
 
-namespace game
+namespace bof3
 {
 
-[[nodiscard]] std::span<const machine::ProgramImage> NativeProgramImages();
-[[nodiscard]] std::span<const machine::StateRegion> NativeStateRegions();
-[[nodiscard]] std::span<const machine::StatePointerSpan> NativePointerSpans();
-[[nodiscard]] machine::OverlayRegistry::SlotHooks NativeSlotHooks();
+[[nodiscard]] std::span<const runtime::ProgramImage> NativeProgramImages();
+[[nodiscard]] std::span<const runtime::StateRegion> NativeStateRegions();
+[[nodiscard]] std::span<const runtime::StatePointerSpan> NativePointerSpans();
+[[nodiscard]] runtime::OverlayRegistry::SlotHooks NativeSlotHooks();
 [[nodiscard]] std::uint32_t* NativeEmiStepPtr();
 void NativeResetAll();
 

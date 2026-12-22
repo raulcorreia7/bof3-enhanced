@@ -16,9 +16,9 @@ constexpr const char* kLimitKeys[GAME_LIMIT_COUNT] = {
     "hp", "ap", "stat", "level", "damage", "zenny", "exp", "stack", "enemy_level",
 };
 
-const game::ModCap* FindCap(const char* key)
+const bof3::ModCap* FindCap(const char* key)
 {
-    for (const game::ModCap& cap : game::kModCaps)
+    for (const bof3::ModCap& cap : bof3::kModCaps)
     {
         if (cap.key != nullptr && std::string_view(cap.key) == key)
         {
@@ -73,7 +73,7 @@ int64_t GameLimitDefaultWide(GameLimit limit)
     {
         return 0;
     }
-    if (const game::ModCap* cap = FindCap(key))
+    if (const bof3::ModCap* cap = FindCap(key))
     {
         const int64_t value = ClampLevelRowsWide(limit, ClampCapWide(cap->default_value));
         if (value > 0)

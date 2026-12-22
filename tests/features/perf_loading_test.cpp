@@ -35,7 +35,7 @@ namespace
 {
 
 // Valid 1x1 opaque red RGBA PNG.
-constexpr auto kRedPixelPng = std::to_array<std::uint8_t>({
+constexpr auto kRedPixelPNG = std::to_array<std::uint8_t>({
     0x89U, 0x50U, 0x4EU, 0x47U, 0x0DU, 0x0AU, 0x1AU, 0x0AU, 0x00U, 0x00U, 0x00U, 0x0DU,
     0x49U, 0x48U, 0x44U, 0x52U, 0x00U, 0x00U, 0x00U, 0x01U, 0x00U, 0x00U, 0x00U, 0x01U,
     0x08U, 0x02U, 0x00U, 0x00U, 0x00U, 0x90U, 0x77U, 0x53U, 0xDEU, 0x00U, 0x00U, 0x00U,
@@ -60,23 +60,23 @@ struct TempDirGuard
     TempDirGuard& operator=(const TempDirGuard&) = delete;
 };
 
-void AssertAllPerfTogglesOff(const engine::Options& opt, const engine::Settings& settings)
+void AssertAllPerfTogglesOff(const runtime::Options& opt, const runtime::Settings& settings)
 {
-    const auto pol = engine::PerfRuntimePolicy::Resolve(opt, settings);
+    const auto pol = runtime::PerfRuntimePolicy::Resolve(opt, settings);
     CHECK(!pol.loading_turbo);
     CHECK(!pol.asset_cache);
     CHECK(!pol.async_texture_decode);
     CHECK(!pol.async_rewind);
 }
 
-void CheckRewindFeaturePolicy(engine::Settings settings)
+void CheckRewindFeaturePolicy(runtime::Settings settings)
 {
-    engine::CRewindFeature rewind_feature;
+    runtime::CRewindFeature rewind_feature;
     rewind_feature.SetAllowAsyncCompress(false);
     settings.rewind_enabled = true;
     settings.async_rewind = true;
     rewind_feature.OnSettings(settings);
-    if constexpr (engine::kSaveStatesEnabled)
+    if constexpr (runtime::kSaveStatesEnabled)
     {
         CHECK(rewind_feature.Buffer() != nullptr);
         CHECK(!rewind_feature.Buffer()->AsyncCompressEnabled());
@@ -89,30 +89,30 @@ void CheckRewindFeaturePolicy(engine::Settings settings)
 
 TEST_CASE("perf_loading: runtime policy vanilla and replay bypass")
 {
-    const engine::Options options{};
-    engine::Settings settings{};
-    const auto enhanced = engine::PerfRuntimePolicy::Resolve(options, settings);
+    const runtime::Options options{};
+    runtime::Settings settings{};
+    const auto enhanced = runtime::PerfRuntimePolicy::Resolve(options, settings);
     CHECK(!enhanced.loading_turbo);
     CHECK(enhanced.asset_cache);
     settings.loading_turbo = true;
-    CHECK(engine::PerfRuntimePolicy::Resolve(options, settings).loading_turbo);
+    CHECK(runtime::PerfRuntimePolicy::Resolve(options, settings).loading_turbo);
     CHECK(enhanced.async_texture_decode);
-    if constexpr (engine::kSaveStatesEnabled)
+    if constexpr (runtime::kSaveStatesEnabled)
     {
         CHECK(enhanced.async_rewind);
     }
 
-    engine::Settings vanilla_settings = settings;
-    engine::ApplyVanillaSettings(vanilla_settings);
+    runtime::Settings vanilla_settings = settings;
+    runtime::ApplyVanillaSettings(vanilla_settings);
     CHECK(!vanilla_settings.loading_turbo);
     CHECK(!vanilla_settings.asset_cache);
     CHECK(!vanilla_settings.async_texture_decode);
-    if constexpr (engine::kSaveStatesEnabled)
+    if constexpr (runtime::kSaveStatesEnabled)
     {
         CHECK(!vanilla_settings.async_rewind);
     }
 
-    engine::Options opt{};
+    runtime::Options opt{};
     opt.vanilla = true;
     AssertAllPerfTogglesOff(opt, settings);
     opt = {};
@@ -138,7 +138,7 @@ TEST_CASE("perf_loading: loading turbo controller")
 {
     constexpr unsigned kBatch = 16U;
     constexpr unsigned kTotalLoadVBlanks = 160U;
-    engine::LoadingTurboController ctrl(kBatch);
+    runtime::LoadingTurboController ctrl(kBatch);
     const auto t0 = std::chrono::steady_clock::now();
 
     const auto bypass = ctrl.Plan(false, true, false, t0);
@@ -164,7 +164,7 @@ TEST_CASE("perf_loading: loading turbo controller")
     CHECK(presents == 1U);
     CHECK(ctrl.Stats().skipped_presents == 9U);
 
-    now += std::chrono::milliseconds(engine::LoadingTurboController::kHeartbeatIntervalMs);
+    now += std::chrono::milliseconds(runtime::LoadingTurboController::kHeartbeatIntervalMs);
     const auto heartbeat = ctrl.Plan(true, true, false, now);
     CHECK(heartbeat.active);
     CHECK(!heartbeat.skip_present);
@@ -196,8 +196,8 @@ TEST_CASE("perf_loading: bounded byte LRU and LZ77 cache")
 {
     constexpr std::size_t kEntrySize = 1024U;
     constexpr std::size_t kBudgetBytes = 2048U;
-    auto cache = std::make_shared<engine::BoundedByteLruCache>(
-        engine::AssetCacheConfig{.max_bytes = kBudgetBytes, .max_entries = 4U});
+    auto cache = std::make_shared<runtime::BoundedByteLruCache>(
+        runtime::AssetCacheConfig{.max_bytes = kBudgetBytes, .max_entries = 4U});
 
     (void)cache->Put("a", std::vector<std::uint8_t>(kEntrySize, 1U));
     (void)cache->Put("b", std::vector<std::uint8_t>(kEntrySize, 2U));
@@ -237,12 +237,12 @@ TEST_CASE("perf_loading: asset source disk worker prefetch")
         std::ofstream out(file_path, std::ios::binary);
         out.write("HELLOWORLD", 10);
     }
-    auto vfs = std::make_shared<engine::AssetSource>();
+    auto vfs = std::make_shared<runtime::AssetSource>();
     CHECK(vfs->Mount(tmp.path));
-    auto vfs_cache = std::make_shared<engine::BoundedByteLruCache>();
+    auto vfs_cache = std::make_shared<runtime::BoundedByteLruCache>();
     vfs->SetCache(vfs_cache);
 
-    engine::DiskWorker worker;
+    runtime::DiskWorker worker;
     worker.Start();
     CHECK(vfs_cache->PrefetchAsset("emi/bin/0", vfs, worker));
     worker.Flush();
@@ -266,19 +266,19 @@ TEST_CASE("perf_loading: asset source disk worker prefetch")
 
 TEST_CASE("perf_loading: texture decode cache")
 {
-    if (engine::media::ActiveImageDecoderBackend() == engine::media::ImageDecoderBackend::None)
+    if (platform::media::ActiveImageDecoderBackend() == platform::media::ImageDecoderBackend::None)
     {
         return;
     }
     constexpr std::size_t kSmallBudget = 8U;
-    auto cache = std::make_shared<engine::media::TextureDecodeCache>(
-        engine::media::TextureDecodeCacheConfig{.max_bytes = kSmallBudget, .max_entries = 4U});
+    auto cache = std::make_shared<platform::media::TextureDecodeCache>(
+        platform::media::TextureDecodeCacheConfig{.max_bytes = kSmallBudget, .max_entries = 4U});
 
-    engine::DiskWorker worker;
+    runtime::DiskWorker worker;
     worker.Start();
     const bool queued = cache->RequestAsyncDecode(
         "tex_red", []()
-        { return std::vector<std::uint8_t>(kRedPixelPng.begin(), kRedPixelPng.end()); }, worker);
+        { return std::vector<std::uint8_t>(kRedPixelPNG.begin(), kRedPixelPNG.end()); }, worker);
     CHECK(queued);
     worker.Flush();
     worker.Shutdown();
@@ -298,8 +298,8 @@ TEST_CASE("perf_loading: texture decode cache")
     CHECK(cache->Stats().async_completed == 1U);
     CHECK(cache->Stats().hits == 1U);
 
-    (void)cache->DecodeOrGet("tex_2", kRedPixelPng);
-    (void)cache->DecodeOrGet("tex_3", kRedPixelPng);
+    (void)cache->DecodeOrGet("tex_2", kRedPixelPNG);
+    (void)cache->DecodeOrGet("tex_3", kRedPixelPNG);
     CHECK(cache->Stats().bytes_used <= kSmallBudget);
     CHECK(cache->Stats().evictions >= 1U);
     CHECK(cache->TryGet("tex_red") == nullptr);
@@ -310,20 +310,20 @@ TEST_CASE("perf_loading: texture decode cache")
 
 TEST_CASE("perf_loading: texture decode cache parallel task pool")
 {
-    if (engine::media::ActiveImageDecoderBackend() == engine::media::ImageDecoderBackend::None)
+    if (platform::media::ActiveImageDecoderBackend() == platform::media::ImageDecoderBackend::None)
     {
         return;
     }
     constexpr std::size_t kTextureCount = 16U;
-    auto cache = std::make_shared<engine::media::TextureDecodeCache>(
-        engine::media::TextureDecodeCacheConfig{.max_bytes = 64UZ * 1024UZ, .max_entries = 64U});
+    auto cache = std::make_shared<platform::media::TextureDecodeCache>(
+        platform::media::TextureDecodeCacheConfig{.max_bytes = 64UZ * 1024UZ, .max_entries = 64U});
 
     core::TaskPool pool(4U, 64U);
     for (std::size_t i = 0U; i < kTextureCount; ++i)
     {
         const bool queued = cache->RequestAsyncDecode(
             "pool_tex_" + std::to_string(i), []()
-            { return std::vector<std::uint8_t>(kRedPixelPng.begin(), kRedPixelPng.end()); }, pool);
+            { return std::vector<std::uint8_t>(kRedPixelPNG.begin(), kRedPixelPNG.end()); }, pool);
         CHECK(queued);
     }
     pool.Shutdown();
@@ -404,11 +404,11 @@ TEST_CASE("perf_loading: system RAM aware cache caps")
 {
     constexpr std::size_t kMiB = 1024UZ * 1024UZ;
 
-    const auto rpi_1g = engine::AssetCacheConfig::ForSystemRamMiB(1024);
-    const auto rpi_2g = engine::AssetCacheConfig::ForSystemRamMiB(2048);
-    const auto mid_4g = engine::AssetCacheConfig::ForSystemRamMiB(4096);
-    const auto desk_16g = engine::AssetCacheConfig::ForSystemRamMiB(16384);
-    const auto unknown_asset = engine::AssetCacheConfig::ForSystemRamMiB(0);
+    const auto rpi_1g = runtime::AssetCacheConfig::ForSystemRamMiB(1024);
+    const auto rpi_2g = runtime::AssetCacheConfig::ForSystemRamMiB(2048);
+    const auto mid_4g = runtime::AssetCacheConfig::ForSystemRamMiB(4096);
+    const auto desk_16g = runtime::AssetCacheConfig::ForSystemRamMiB(16384);
+    const auto unknown_asset = runtime::AssetCacheConfig::ForSystemRamMiB(0);
     CHECK(rpi_1g.max_bytes == 4UZ * kMiB);
     CHECK(rpi_1g.max_entries == 64UZ);
     CHECK(rpi_2g.max_bytes == 8UZ * kMiB);
@@ -417,13 +417,13 @@ TEST_CASE("perf_loading: system RAM aware cache caps")
     CHECK(mid_4g.max_entries == 256UZ);
     CHECK(desk_16g.max_bytes == 32UZ * kMiB);
     CHECK(desk_16g.max_entries == 512UZ);
-    CHECK(unknown_asset.max_bytes == engine::AssetCacheConfig::kDefaultMaxBytes);
+    CHECK(unknown_asset.max_bytes == runtime::AssetCacheConfig::kDefaultMaxBytes);
 
-    const auto tex_1g = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(1024);
-    const auto tex_2g = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(2048);
-    const auto tex_4g = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(4096);
-    const auto tex_16g = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(16384);
-    const auto unknown_tex = engine::media::TextureDecodeCacheConfig::ForSystemRamMiB(-1);
+    const auto tex_1g = platform::media::TextureDecodeCacheConfig::ForSystemRamMiB(1024);
+    const auto tex_2g = platform::media::TextureDecodeCacheConfig::ForSystemRamMiB(2048);
+    const auto tex_4g = platform::media::TextureDecodeCacheConfig::ForSystemRamMiB(4096);
+    const auto tex_16g = platform::media::TextureDecodeCacheConfig::ForSystemRamMiB(16384);
+    const auto unknown_tex = platform::media::TextureDecodeCacheConfig::ForSystemRamMiB(-1);
     CHECK(tex_1g.max_bytes == 8UZ * kMiB);
     CHECK(tex_1g.max_entries == 64UZ);
     CHECK(tex_2g.max_bytes == 16UZ * kMiB);
@@ -432,7 +432,7 @@ TEST_CASE("perf_loading: system RAM aware cache caps")
     CHECK(tex_4g.max_entries == 256UZ);
     CHECK(tex_16g.max_bytes == 64UZ * kMiB);
     CHECK(tex_16g.max_entries == 512UZ);
-    CHECK(unknown_tex.max_bytes == engine::media::TextureDecodeCacheConfig::kDefaultMaxBytes);
+    CHECK(unknown_tex.max_bytes == platform::media::TextureDecodeCacheConfig::kDefaultMaxBytes);
 }
 
 } // namespace

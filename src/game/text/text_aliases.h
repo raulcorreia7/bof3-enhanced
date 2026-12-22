@@ -4,7 +4,7 @@
 #include <string_view>
 #include <vector>
 
-namespace game
+namespace bof3
 {
 
 /// Returns semantic alias prefixes for a canonical disc text table ID.

@@ -24,7 +24,7 @@
 namespace
 {
 constexpr std::uint16_t kEmiTypeRam = 0U;
-constexpr std::uint16_t kEmiTypeVram = 3U;
+constexpr std::uint16_t kEmiTypeVRAM = 3U;
 constexpr std::uint16_t kEmiTypeVabHeader = 6U;
 constexpr std::uint16_t kEmiTypeVabBody = 7U;
 constexpr std::uint16_t kEmiTypeSeTable = 8U;
@@ -40,12 +40,12 @@ constexpr std::uint32_t kClutRow481LoadArg = 0x80033A00U;
 constexpr std::uint32_t kClutRowBytes = 512U;
 constexpr std::size_t kClutColorsPerRow = 256U;
 constexpr std::size_t kClutPaletteStride = 16U;
-constexpr std::size_t kVramTileDim = 32U;
+constexpr std::size_t kVRAMTileDim = 32U;
 constexpr std::size_t kRgbaBytes = 4U;
 constexpr int kSkinAtlasW = 512;
 constexpr int kSkinAtlasH = 256;
 
-struct VramPage4bpp
+struct VRAMPage4bpp
 {
     int width_px = 0;
     int height_px = 0;
@@ -92,8 +92,8 @@ std::uint32_t PackRgba(RgbaColor c) noexcept
            (static_cast<std::uint32_t>(c.a) << kShiftA);
 }
 
-bool UnpackVramEntry(std::span<const std::uint8_t> archive, const game::EmiTocEntry& entry,
-                     VramPage4bpp& out)
+bool UnpackVRAMEntry(std::span<const std::uint8_t> archive, const bof3::EmiTocEntry& entry,
+                     VRAMPage4bpp& out)
 {
     constexpr unsigned kColsShift = 8U;
     constexpr std::uint32_t kColsMask = 0x3FU;
@@ -104,11 +104,11 @@ bool UnpackVramEntry(std::span<const std::uint8_t> archive, const game::EmiTocEn
         return false;
     }
     const std::size_t rows = sectors / cols;
-    const std::size_t row_bytes = cols * kVramTileDim * 2U;
+    const std::size_t row_bytes = cols * kVRAMTileDim * 2U;
     out.width_px = static_cast<int>(row_bytes * 2U);
-    out.height_px = static_cast<int>(rows * kVramTileDim);
+    out.height_px = static_cast<int>(rows * kVRAMTileDim);
     out.bytes.assign(row_bytes * static_cast<std::size_t>(out.height_px), 0U);
-    constexpr std::size_t kTileRowBytes = kVramTileDim * 2U;
+    constexpr std::size_t kTileRowBytes = kVRAMTileDim * 2U;
     for (std::size_t s = 0U; s < sectors; ++s)
     {
         const std::size_t src_off =
@@ -119,10 +119,10 @@ bool UnpackVramEntry(std::span<const std::uint8_t> archive, const game::EmiTocEn
         }
         const std::size_t tile_col = s % cols;
         const std::size_t tile_row = s / cols;
-        for (std::size_t y = 0U; y < kVramTileDim; ++y)
+        for (std::size_t y = 0U; y < kVRAMTileDim; ++y)
         {
             const std::size_t dst_off =
-                (((tile_row * kVramTileDim) + y) * row_bytes) + (tile_col * kTileRowBytes);
+                (((tile_row * kVRAMTileDim) + y) * row_bytes) + (tile_col * kTileRowBytes);
             core::MemoryCopy(out.bytes.data() + dst_off,
                              archive.data() + src_off + (y * kTileRowBytes), kTileRowBytes);
         }
@@ -130,7 +130,7 @@ bool UnpackVramEntry(std::span<const std::uint8_t> archive, const game::EmiTocEn
     return true;
 }
 
-bool ReadClutRow(std::span<const std::uint8_t> archive, const game::EmiTocEntry& entry,
+bool ReadClutRow(std::span<const std::uint8_t> archive, const bof3::EmiTocEntry& entry,
                  std::array<std::uint16_t, kClutColorsPerRow>& out)
 {
     if (entry.size < kClutRowBytes ||
@@ -146,7 +146,7 @@ bool ReadClutRow(std::span<const std::uint8_t> archive, const game::EmiTocEntry&
     return true;
 }
 
-void Blit4bppRegion(const VramPage4bpp& page, int src_x, int src_y, int w, int h,
+void Blit4bppRegion(const VRAMPage4bpp& page, int src_x, int src_y, int w, int h,
                     const std::array<std::uint16_t, kClutColorsPerRow>& clut_row, int palette_idx,
                     std::vector<std::uint8_t>& atlas, int dst_x, int dst_y)
 {
@@ -213,7 +213,7 @@ void ExtrudeBorder1px(std::vector<std::uint8_t>& atlas, int x, int y, int w, int
     }
 }
 
-machine::SkinUvRect MakeUvRect(int x, int y, int w, int h) noexcept
+runtime::SkinUvRect MakeUvRect(int x, int y, int w, int h) noexcept
 {
     const float inv_w = 1.0F / static_cast<float>(kSkinAtlasW);
     const float inv_h = 1.0F / static_cast<float>(kSkinAtlasH);
@@ -227,9 +227,9 @@ machine::SkinUvRect MakeUvRect(int x, int y, int w, int h) noexcept
     };
 }
 
-void BakeOrnateNineSlice(const VramPage4bpp& frame_page,
+void BakeOrnateNineSlice(const VRAMPage4bpp& frame_page,
                          const std::array<std::uint16_t, kClutColorsPerRow>& clut481,
-                         machine::BakedUISkin& out)
+                         runtime::BakedUISkin& out)
 {
     constexpr int kFramePal = 11;
     constexpr int kSrcX = 0;
@@ -244,7 +244,7 @@ void BakeOrnateNineSlice(const VramPage4bpp& frame_page,
     ExtrudeBorder1px(out.rgba, kDstX, kDstY, kFrameW, kFrameH);
     const float inv_w = 1.0F / static_cast<float>(kSkinAtlasW);
     const float inv_h = 1.0F / static_cast<float>(kSkinAtlasH);
-    out.frame = machine::SkinNineSlice{
+    out.frame = runtime::SkinNineSlice{
         .u0 = static_cast<float>(kDstX) * inv_w,
         .v0 = static_cast<float>(kDstY) * inv_h,
         .u1 = static_cast<float>(kDstX + kFrameW) * inv_w,
@@ -260,9 +260,9 @@ void BakeOrnateNineSlice(const VramPage4bpp& frame_page,
     };
 }
 
-void BakeWindowFramePieces(const VramPage4bpp& win_page,
+void BakeWindowFramePieces(const VRAMPage4bpp& win_page,
                            const std::array<std::uint16_t, kClutColorsPerRow>& clut481,
-                           machine::BakedUISkin& out)
+                           runtime::BakedUISkin& out)
 {
     constexpr int kFramePal = 11;
     constexpr int kCornerDim = 16;
@@ -276,7 +276,7 @@ void BakeWindowFramePieces(const VramPage4bpp& win_page,
         int w;
         int h;
         int dx;
-        machine::SkinUvRect* target;
+        runtime::SkinUvRect* target;
     };
 
     const std::array<PieceSpec, 10> pieces = {{
@@ -366,7 +366,7 @@ bool FindGlyphInkBounds(const std::vector<std::uint8_t>& atlas, int dx, int dy, 
     return max_x >= min_x;
 }
 
-machine::SkinGlyph MeasureBakedGlyph(const std::vector<std::uint8_t>& atlas, int dx, int dy, int w,
+runtime::SkinGlyph MeasureBakedGlyph(const std::vector<std::uint8_t>& atlas, int dx, int dy, int w,
                                      int h, char ch) noexcept
 {
     constexpr std::uint8_t kSpaceAdv = 4U;
@@ -374,7 +374,7 @@ machine::SkinGlyph MeasureBakedGlyph(const std::vector<std::uint8_t>& atlas, int
     constexpr std::uint8_t kMinAdv = 3U;
     constexpr std::uint8_t kPunctMinAdv = 4U;
     constexpr std::uint8_t kMaxAdv = 8U;
-    machine::SkinGlyph g{};
+    runtime::SkinGlyph g{};
     int min_x = 0;
     int max_x = -1;
     if (ch == ' ' || !FindGlyphInkBounds(atlas, dx, dy, w, h, min_x, max_x))
@@ -402,9 +402,9 @@ machine::SkinGlyph MeasureBakedGlyph(const std::vector<std::uint8_t>& atlas, int
     return g;
 }
 
-void BakePsButtonsAndSymbols(const VramPage4bpp& font_page,
+void BakePsButtonsAndSymbols(const VRAMPage4bpp& font_page,
                              const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
-                             machine::BakedUISkin& out)
+                             runtime::BakedUISkin& out)
 {
     constexpr int kMsgCols = 31;
     constexpr int kGlyphW = 8;
@@ -414,8 +414,8 @@ void BakePsButtonsAndSymbols(const VramPage4bpp& font_page,
     constexpr int kPsDstX = 192;
     constexpr int kPsDstY = 4;
     constexpr int kPsStepX = 12;
-    constexpr std::array<int, machine::kSkinPsButtonCount> kPsPals = {2, 1, 6, 5};
-    for (std::size_t i = 0U; i < machine::kSkinPsButtonCount; ++i)
+    constexpr std::array<int, runtime::kSkinPsButtonCount> kPsPals = {2, 1, 6, 5};
+    for (std::size_t i = 0U; i < runtime::kSkinPsButtonCount; ++i)
     {
         const int rel = (kPsFirstCode + static_cast<int>(i)) - static_cast<int>('0');
         const int dx = kPsDstX + (static_cast<int>(i) * kPsStepX);
@@ -425,9 +425,9 @@ void BakePsButtonsAndSymbols(const VramPage4bpp& font_page,
         out.ps_buttons[i] = MakeUvRect(dx, kPsDstY, kGlyphW, kGlyphH);
     }
     constexpr int kSymDstX = 248;
-    constexpr std::array<int, machine::kSkinSymbolCount> kSymCodes = {0x7B, 0x7C, 0x7D, 0x7E,
+    constexpr std::array<int, runtime::kSkinSymbolCount> kSymCodes = {0x7B, 0x7C, 0x7D, 0x7E,
                                                                       0x84, 0x85, 0x5E, 0x5F};
-    for (std::size_t i = 0U; i < machine::kSkinSymbolCount; ++i)
+    for (std::size_t i = 0U; i < runtime::kSkinSymbolCount; ++i)
     {
         const int rel = kSymCodes[i] - static_cast<int>('0');
         const int dx = kSymDstX + (static_cast<int>(i) * kPsStepX);
@@ -487,9 +487,9 @@ void ScaleLetter(std::vector<std::uint8_t>& atlas, int dx, int dy)
     }
 }
 
-void BakeFontGlyphs(const VramPage4bpp& font_page,
+void BakeFontGlyphs(const VRAMPage4bpp& font_page,
                     const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
-                    machine::BakedUISkin& out)
+                    runtime::BakedUISkin& out)
 {
     BakePsButtonsAndSymbols(font_page, clut480, out);
     constexpr int kMsgCols = 31;
@@ -499,12 +499,12 @@ void BakeFontGlyphs(const VramPage4bpp& font_page,
     constexpr std::array kRows = {64, 90, 168, 194};
     constexpr std::size_t kColumns = 24;
     constexpr int kInset = 4;
-    static_assert(kRows.size() * kColumns >= machine::kSkinAsciiCount);
+    static_assert(kRows.size() * kColumns >= runtime::kSkinAsciiCount);
     static_assert(kInset + (kColumns * (kScaledWidth + 2)) <= kSkinAtlasW);
     static_assert(kRows.back() + kScaledHeight <= kSkinAtlasH);
-    for (std::size_t slot = 0U; slot < machine::kSkinAsciiCount; ++slot)
+    for (std::size_t slot = 0U; slot < runtime::kSkinAsciiCount; ++slot)
     {
-        const char ch = static_cast<char>(machine::kSkinAsciiStart + slot);
+        const char ch = static_cast<char>(runtime::kSkinAsciiStart + slot);
         const int dx = kInset + (static_cast<int>(slot % kColumns) * (kScaledWidth + 2));
         const int dy = kRows[slot / kColumns];
         const int code = MapAsciiToGame8x12Code(ch);
@@ -527,9 +527,9 @@ void BakeFontGlyphs(const VramPage4bpp& font_page,
     }
 }
 
-void BakeIcons8(const VramPage4bpp& font_page,
+void BakeIcons8(const VRAMPage4bpp& font_page,
                 const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
-                machine::BakedUISkin& out)
+                runtime::BakedUISkin& out)
 {
     constexpr int kIcon8Dim = 8;
     constexpr int kIcon8SrcBaseX = 56;
@@ -541,7 +541,7 @@ void BakeIcons8(const VramPage4bpp& font_page,
     constexpr int kAltIconA = 1;
     constexpr int kAltIconB = 3;
     constexpr int kAltIconC = 15;
-    for (std::size_t i = 0U; i < machine::kSkinIcon8Count; ++i)
+    for (std::size_t i = 0U; i < runtime::kSkinIcon8Count; ++i)
     {
         const auto id = static_cast<int>(i);
         const int pal = (id == kAltIconA || id == kAltIconB || id == kAltIconC) ? kIcon8PalAlt
@@ -553,9 +553,9 @@ void BakeIcons8(const VramPage4bpp& font_page,
     }
 }
 
-void BakeSingleIcon16(const VramPage4bpp& font_page, const VramPage4bpp& frame_page,
+void BakeSingleIcon16(const VRAMPage4bpp& font_page, const VRAMPage4bpp& frame_page,
                       const std::array<std::uint16_t, kClutColorsPerRow>& clut480, int slot,
-                      int pal, machine::BakedUISkin& out)
+                      int pal, runtime::BakedUISkin& out)
 {
     constexpr int kIcon16Dim = 16;
     constexpr int kIcon16DstY = 144;
@@ -593,14 +593,14 @@ void BakeSingleIcon16(const VramPage4bpp& font_page, const VramPage4bpp& frame_p
         MakeUvRect(dx, kIcon16DstY, kLastIcon16Dim, kLastIcon16Dim);
 }
 
-void BakeIcons(const VramPage4bpp& font_page, const VramPage4bpp& frame_page,
+void BakeIcons(const VRAMPage4bpp& font_page, const VRAMPage4bpp& frame_page,
                const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
-               machine::BakedUISkin& out)
+               runtime::BakedUISkin& out)
 {
     BakeIcons8(font_page, clut480, out);
-    constexpr std::array<int, machine::kSkinIcon16Count> kIcon16Pals = {
+    constexpr std::array<int, runtime::kSkinIcon16Count> kIcon16Pals = {
         8, 9, 8, 9, 8, 8, 8, 8, 8, 9, 9, 9, 8, 8, 9, 9, 8, 9, 9, 9, 9};
-    for (std::size_t i = 0U; i < machine::kSkinIcon16Count; ++i)
+    for (std::size_t i = 0U; i < runtime::kSkinIcon16Count; ++i)
     {
         BakeSingleIcon16(font_page, frame_page, clut480, static_cast<int>(i), kIcon16Pals[i], out);
     }
@@ -644,10 +644,10 @@ void BoostAtlasRegion(std::vector<std::uint8_t>& rgba, int dst_x, int dst_y, int
     }
 }
 
-void BakeFontAndSprites(const VramPage4bpp& font_page, const VramPage4bpp& frame_page,
+void BakeFontAndSprites(const VRAMPage4bpp& font_page, const VRAMPage4bpp& frame_page,
                         const std::array<std::uint16_t, kClutColorsPerRow>& clut480,
                         const std::array<std::uint16_t, kClutColorsPerRow>& clut481,
-                        machine::BakedUISkin& out)
+                        runtime::BakedUISkin& out)
 {
     constexpr int kTileSrcY = 240;
     constexpr int kTileDim = 16;
@@ -657,7 +657,7 @@ void BakeFontAndSprites(const VramPage4bpp& font_page, const VramPage4bpp& frame
     constexpr std::size_t kBorderOffsetBase = 4U;
     constexpr std::size_t kBorderStyleStride = 32U;
     constexpr std::size_t kBorderSemiOffset = 16U;
-    for (std::size_t st = 0U; st < machine::kSkinWindowStyleCount; ++st)
+    for (std::size_t st = 0U; st < runtime::kSkinWindowStyleCount; ++st)
     {
         const int dx = kTileDstX + (static_cast<int>(st) * kTileStepX);
         Blit4bppRegion(font_page, 0, kTileSrcY, kTileDim, kTileDim, clut481,
@@ -792,10 +792,10 @@ void MixVabToneLayer(const VabBankView& bank, std::size_t prog, std::size_t tone
     ResampleStereoIntoMix(mono, step, gain_l, gain_r, mix_stereo);
 }
 
-const game::EmiTocEntry* FindCommonBankEntry(std::span<const game::EmiTocEntry> entries,
+const bof3::EmiTocEntry* FindCommonBankEntry(std::span<const bof3::EmiTocEntry> entries,
                                              std::uint32_t type) noexcept
 {
-    for (const game::EmiTocEntry& e : entries)
+    for (const bof3::EmiTocEntry& e : entries)
     {
         if (e.load_arg == kSndBankCommonLoadArg && e.type == type)
         {
@@ -806,7 +806,7 @@ const game::EmiTocEntry* FindCommonBankEntry(std::span<const game::EmiTocEntry> 
 }
 
 bool LoadCommonVabBank(std::span<const std::uint8_t> first_emi,
-                       std::span<const game::EmiTocEntry> entries, VabBankView& bank)
+                       std::span<const bof3::EmiTocEntry> entries, VabBankView& bank)
 {
     constexpr std::size_t kVabHeaderMin = 0x820U;
     constexpr std::size_t kVabOffProgs = 18U;
@@ -814,9 +814,9 @@ bool LoadCommonVabBank(std::span<const std::uint8_t> first_emi,
     constexpr std::size_t kVabProgStride = 0x200U;
     constexpr std::size_t kVabVagTableEntries = 256U;
     constexpr std::size_t kVabVagSizeShift = 3U;
-    const game::EmiTocEntry* vh_e = FindCommonBankEntry(entries, kEmiTypeVabHeader);
-    const game::EmiTocEntry* se_e = FindCommonBankEntry(entries, kEmiTypeSeTable);
-    const game::EmiTocEntry* vb_e = FindCommonBankEntry(entries, kEmiTypeVabBody);
+    const bof3::EmiTocEntry* vh_e = FindCommonBankEntry(entries, kEmiTypeVabHeader);
+    const bof3::EmiTocEntry* se_e = FindCommonBankEntry(entries, kEmiTypeSeTable);
+    const bof3::EmiTocEntry* vb_e = FindCommonBankEntry(entries, kEmiTypeVabBody);
     if (vh_e == nullptr || se_e == nullptr || vb_e == nullptr || vh_e->size < kVabHeaderMin)
     {
         return false;
@@ -848,7 +848,7 @@ bool LoadCommonVabBank(std::span<const std::uint8_t> first_emi,
     return true;
 }
 
-void BakeSingleMenuSfx(const VabBankView& bank, std::size_t se_id, machine::SkinSfxClip& clip)
+void BakeSingleMenuSfx(const VabBankView& bank, std::size_t se_id, runtime::SkinSfxClip& clip)
 {
     constexpr std::size_t kVabHeaderMin = 0x820U;
     constexpr std::size_t kVabProgStride = 0x200U;
@@ -886,7 +886,7 @@ void BakeSingleMenuSfx(const VabBankView& bank, std::size_t se_id, machine::Skin
     {
         return;
     }
-    clip.sample_rate = machine::kSkinSfxSampleRate;
+    clip.sample_rate = runtime::kSkinSfxSampleRate;
     clip.pcm.resize(mix.size());
     for (std::size_t s = 0U; s < mix.size(); ++s)
     {
@@ -895,15 +895,15 @@ void BakeSingleMenuSfx(const VabBankView& bank, std::size_t se_id, machine::Skin
 }
 
 void BakeCommonMenuSfx(std::span<const std::uint8_t> first_emi,
-                       std::span<const game::EmiTocEntry> entries, machine::BakedUISkin& out)
+                       std::span<const bof3::EmiTocEntry> entries, runtime::BakedUISkin& out)
 {
     VabBankView bank;
     if (!LoadCommonVabBank(first_emi, entries, bank))
     {
         return;
     }
-    constexpr std::array<std::size_t, machine::kSkinSfxCount> kSeIds = {0U, 1U, 2U, 3U, 4U, 6U, 7U};
-    for (std::size_t idx = 0U; idx < machine::kSkinSfxCount; ++idx)
+    constexpr std::array<std::size_t, runtime::kSkinSfxCount> kSeIds = {0U, 1U, 2U, 3U, 4U, 6U, 7U};
+    for (std::size_t idx = 0U; idx < runtime::kSkinSfxCount; ++idx)
     {
         BakeSingleMenuSfx(bank, kSeIds[idx], out.sfx[idx]);
     }
@@ -924,7 +924,7 @@ std::uint64_t CombineSkinHashes(std::uint64_t first_hash,
                          (first_hash >> kMixShiftRight));
 }
 
-class CUISkinProvider final : public machine::IUISkinProvider
+class CUISkinProvider final : public runtime::IUISkinProvider
 {
 public:
     [[nodiscard]] std::optional<std::uint64_t> SourceHash(psx::IDiscSource& disc) const override
@@ -940,7 +940,7 @@ public:
         return CombineSkinHashes(core::Fnv1a64(*first), start_span);
     }
 
-    [[nodiscard]] bool Bake(psx::IDiscSource& disc, machine::BakedUISkin& out) const override
+    [[nodiscard]] bool Bake(psx::IDiscSource& disc, runtime::BakedUISkin& out) const override
     {
         const auto first = disc.ReadFile(kFirstEmiPath);
         if (!first || first->empty())
@@ -950,19 +950,19 @@ public:
         const auto start = disc.ReadFile(kStartEmiPath);
         const std::span<const std::uint8_t> start_span =
             start ? std::span<const std::uint8_t>(*start) : std::span<const std::uint8_t>{};
-        return game::BakeUISkin(*first, start_span, out);
+        return bof3::BakeUISkin(*first, start_span, out);
     }
 };
 
 }
 
-namespace game
+namespace bof3
 {
 
-const game::EmiTocEntry* FindTocEntry(std::span<const game::EmiTocEntry> entries,
+const bof3::EmiTocEntry* FindTocEntry(std::span<const bof3::EmiTocEntry> entries,
                                       std::uint16_t type, std::uint32_t load_arg)
 {
-    for (const game::EmiTocEntry& e : entries)
+    for (const bof3::EmiTocEntry& e : entries)
     {
         if (e.type == type && e.load_arg == load_arg)
         {
@@ -973,24 +973,24 @@ const game::EmiTocEntry* FindTocEntry(std::span<const game::EmiTocEntry> entries
 }
 
 bool BakeUISkin(std::span<const std::uint8_t> first_emi, std::span<const std::uint8_t> start_emi,
-                machine::BakedUISkin& out)
+                runtime::BakedUISkin& out)
 {
-    std::vector<game::EmiTocEntry> entries;
-    if (!game::ParseEmiToc(first_emi, entries))
+    std::vector<bof3::EmiTocEntry> entries;
+    if (!bof3::ParseEmiToc(first_emi, entries))
     {
         return false;
     }
-    const game::EmiTocEntry* font_e = FindTocEntry(entries, kEmiTypeVram, kFontTpageLoadArg);
-    const game::EmiTocEntry* frame_e = FindTocEntry(entries, kEmiTypeVram, kFrameTpageLoadArg);
-    const game::EmiTocEntry* clut480_e = FindTocEntry(entries, kEmiTypeRam, kClutRow480LoadArg);
-    const game::EmiTocEntry* clut481_e = FindTocEntry(entries, kEmiTypeRam, kClutRow481LoadArg);
-    VramPage4bpp font_page;
-    VramPage4bpp frame_page;
+    const bof3::EmiTocEntry* font_e = FindTocEntry(entries, kEmiTypeVRAM, kFontTpageLoadArg);
+    const bof3::EmiTocEntry* frame_e = FindTocEntry(entries, kEmiTypeVRAM, kFrameTpageLoadArg);
+    const bof3::EmiTocEntry* clut480_e = FindTocEntry(entries, kEmiTypeRam, kClutRow480LoadArg);
+    const bof3::EmiTocEntry* clut481_e = FindTocEntry(entries, kEmiTypeRam, kClutRow481LoadArg);
+    VRAMPage4bpp font_page;
+    VRAMPage4bpp frame_page;
     std::array<std::uint16_t, kClutColorsPerRow> clut480{};
     std::array<std::uint16_t, kClutColorsPerRow> clut481{};
     if (font_e == nullptr || frame_e == nullptr || clut480_e == nullptr || clut481_e == nullptr ||
-        !UnpackVramEntry(first_emi, *font_e, font_page) ||
-        !UnpackVramEntry(first_emi, *frame_e, frame_page) ||
+        !UnpackVRAMEntry(first_emi, *font_e, font_page) ||
+        !UnpackVRAMEntry(first_emi, *frame_e, frame_page) ||
         !ReadClutRow(first_emi, *clut480_e, clut480) ||
         !ReadClutRow(first_emi, *clut481_e, clut481))
     {
@@ -1007,13 +1007,13 @@ bool BakeUISkin(std::span<const std::uint8_t> first_emi, std::span<const std::ui
     BakeFontAndSprites(font_page, frame_page, clut480, clut481, out);
     if (!start_emi.empty())
     {
-        std::vector<game::EmiTocEntry> start_entries;
-        if (game::ParseEmiToc(start_emi, start_entries))
+        std::vector<bof3::EmiTocEntry> start_entries;
+        if (bof3::ParseEmiToc(start_emi, start_entries))
         {
-            const game::EmiTocEntry* win_e =
-                FindTocEntry(start_entries, kEmiTypeVram, kWindowTpageLoadArg);
-            VramPage4bpp win_page;
-            if (win_e != nullptr && UnpackVramEntry(start_emi, *win_e, win_page))
+            const bof3::EmiTocEntry* win_e =
+                FindTocEntry(start_entries, kEmiTypeVRAM, kWindowTpageLoadArg);
+            VRAMPage4bpp win_page;
+            if (win_e != nullptr && UnpackVRAMEntry(start_emi, *win_e, win_page))
             {
                 BakeWindowFramePieces(win_page, clut481, out);
             }
@@ -1023,12 +1023,12 @@ bool BakeUISkin(std::span<const std::uint8_t> first_emi, std::span<const std::ui
     return out.Valid();
 }
 
-bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi, machine::BakedUISkin& out)
+bool BakeFirstEmiSkin(std::span<const std::uint8_t> first_emi, runtime::BakedUISkin& out)
 {
     return BakeUISkin(first_emi, {}, out);
 }
 
-const machine::IUISkinProvider& UISkinProvider()
+const runtime::IUISkinProvider& UISkinProvider()
 {
     static const CUISkinProvider s_provider;
     return s_provider;

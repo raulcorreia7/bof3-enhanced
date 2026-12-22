@@ -22,7 +22,7 @@ extern "C"
 // Copy retail native records, never another hook's pointers or disc addresses.
 #undef g_AreaLoads
 
-namespace game
+namespace bof3
 {
 namespace
 {

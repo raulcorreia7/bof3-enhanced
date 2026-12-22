@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
 
 inline constexpr int kComponentSchemaVersion = 1;
@@ -162,8 +162,8 @@ PlanComponentUpdates(const ComponentManifest& manifest, const ComponentState& st
 [[nodiscard]] ComponentStaged StageComponentUpdates(
     const ComponentPlan& plan, const std::filesystem::path& work_root,
     const platform::net::ITransport& transport, platform::net::TransferPolicy policy,
-    const machine::SharedLibraryOps* module_probe_ops = nullptr,
-    machine::GameModuleEdition module_edition = machine::GameModuleEdition::kEnhanced,
+    const runtime::SharedLibraryOps* module_probe_ops = nullptr,
+    runtime::GameModuleEdition module_edition = runtime::GameModuleEdition::kEnhanced,
     const UpdateProgressFn& progress = {});
 
 /// Atomically apply staged components with backups, stale bof3-<id>.pk4 cleanup, and rollback on

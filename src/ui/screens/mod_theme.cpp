@@ -16,63 +16,63 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace engine
+namespace runtime
 {
 namespace
 {
 std::mutex s_theme_mutex;
-std::shared_ptr<const theme::UITheme> s_mod_theme;
+std::shared_ptr<const ui::UITheme> s_mod_theme;
 
 struct PaletteField
 {
     std::string_view key;
-    ui::Color4 theme::UITheme::* color;
+    ui::Color4 ui::UITheme::* color;
 };
 
 constexpr std::array kFields{
-    PaletteField{"backdrop", &theme::UITheme::backdrop},
-    PaletteField{"rail", &theme::UITheme::rail},
-    PaletteField{"card", &theme::UITheme::card},
-    PaletteField{"card_active", &theme::UITheme::card_active},
-    PaletteField{"border", &theme::UITheme::border},
-    PaletteField{"accent", &theme::UITheme::accent},
-    PaletteField{"text_primary", &theme::UITheme::text_primary},
-    PaletteField{"text_secondary", &theme::UITheme::text_secondary},
-    PaletteField{"text_muted", &theme::UITheme::text_muted},
-    PaletteField{"danger", &theme::UITheme::danger},
+    PaletteField{"backdrop", &ui::UITheme::backdrop},
+    PaletteField{"rail", &ui::UITheme::rail},
+    PaletteField{"card", &ui::UITheme::card},
+    PaletteField{"card_active", &ui::UITheme::card_active},
+    PaletteField{"border", &ui::UITheme::border},
+    PaletteField{"accent", &ui::UITheme::accent},
+    PaletteField{"text_primary", &ui::UITheme::text_primary},
+    PaletteField{"text_secondary", &ui::UITheme::text_secondary},
+    PaletteField{"text_muted", &ui::UITheme::text_muted},
+    PaletteField{"danger", &ui::UITheme::danger},
 };
 
 constexpr std::array kOptionalColorFields{
-    PaletteField{"surface_elevated", &theme::UITheme::surface_elevated},
-    PaletteField{"shadow", &theme::UITheme::shadow},
-    PaletteField{"surface_top", &theme::UITheme::surface_top},
-    PaletteField{"surface_bottom", &theme::UITheme::surface_bottom},
-    PaletteField{"info", &theme::UITheme::info},
-    PaletteField{"success", &theme::UITheme::success},
-    PaletteField{"warning", &theme::UITheme::warning},
-    PaletteField{"error", &theme::UITheme::error},
-    PaletteField{"code_bg", &theme::UITheme::code_bg},
-    PaletteField{"code_text", &theme::UITheme::code_text},
-    PaletteField{"quote_rail", &theme::UITheme::quote_rail},
-    PaletteField{"table_stripe", &theme::UITheme::table_stripe},
+    PaletteField{"surface_elevated", &ui::UITheme::surface_elevated},
+    PaletteField{"shadow", &ui::UITheme::shadow},
+    PaletteField{"surface_top", &ui::UITheme::surface_top},
+    PaletteField{"surface_bottom", &ui::UITheme::surface_bottom},
+    PaletteField{"info", &ui::UITheme::info},
+    PaletteField{"success", &ui::UITheme::success},
+    PaletteField{"warning", &ui::UITheme::warning},
+    PaletteField{"error", &ui::UITheme::error},
+    PaletteField{"code_bg", &ui::UITheme::code_bg},
+    PaletteField{"code_text", &ui::UITheme::code_text},
+    PaletteField{"quote_rail", &ui::UITheme::quote_rail},
+    PaletteField{"table_stripe", &ui::UITheme::table_stripe},
 };
 
 struct FloatField
 {
     std::string_view key;
-    float theme::UITheme::* value;
+    float ui::UITheme::* value;
     float min_val;
     float max_val;
 };
 
 constexpr std::array kFloatFields{
-    FloatField{"radius_sm", &theme::UITheme::radius_sm, 0.0F, 64.0F},
-    FloatField{"radius_md", &theme::UITheme::radius_md, 0.0F, 64.0F},
-    FloatField{"radius_lg", &theme::UITheme::radius_lg, 0.0F, 64.0F},
-    FloatField{"space_xs", &theme::UITheme::space_xs, 0.0F, 128.0F},
-    FloatField{"space_sm", &theme::UITheme::space_sm, 0.0F, 128.0F},
-    FloatField{"space_md", &theme::UITheme::space_md, 0.0F, 128.0F},
-    FloatField{"space_lg", &theme::UITheme::space_lg, 0.0F, 128.0F},
+    FloatField{"radius_sm", &ui::UITheme::radius_sm, 0.0F, 64.0F},
+    FloatField{"radius_md", &ui::UITheme::radius_md, 0.0F, 64.0F},
+    FloatField{"radius_lg", &ui::UITheme::radius_lg, 0.0F, 64.0F},
+    FloatField{"space_xs", &ui::UITheme::space_xs, 0.0F, 128.0F},
+    FloatField{"space_sm", &ui::UITheme::space_sm, 0.0F, 128.0F},
+    FloatField{"space_md", &ui::UITheme::space_md, 0.0F, 128.0F},
+    FloatField{"space_lg", &ui::UITheme::space_lg, 0.0F, 128.0F},
 };
 
 ui::Color4 FromRgb(std::uint32_t rgb, float alpha)
@@ -98,7 +98,7 @@ bool ParseRgbField(const toml::table& table, std::string_view key, ui::Color4& o
     return true;
 }
 
-bool ParseEmblem(const toml::table& palette, theme::UITheme& out)
+bool ParseEmblem(const toml::table& palette, ui::UITheme& out)
 {
     if (!palette.contains("emblem"))
     {
@@ -114,7 +114,7 @@ bool ParseEmblem(const toml::table& palette, theme::UITheme& out)
     return true;
 }
 
-bool ParseOptionalFloat(const toml::table& table, const FloatField& field, theme::UITheme& out)
+bool ParseOptionalFloat(const toml::table& table, const FloatField& field, ui::UITheme& out)
 {
     if (!table.contains(field.key))
     {
@@ -134,8 +134,7 @@ bool ParseOptionalFloat(const toml::table& table, const FloatField& field, theme
     return true;
 }
 
-bool ParseOptionalColorGroup(const toml::table& root, std::string_view table_name,
-                             theme::UITheme& out)
+bool ParseOptionalColorGroup(const toml::table& root, std::string_view table_name, ui::UITheme& out)
 {
     if (!root.contains(table_name))
     {
@@ -163,7 +162,7 @@ bool ParseOptionalColorGroup(const toml::table& root, std::string_view table_nam
     return true;
 }
 
-bool ParseOptionalTokens(const toml::table& root, theme::UITheme& out)
+bool ParseOptionalTokens(const toml::table& root, ui::UITheme& out)
 {
     if (!root.contains("tokens"))
     {
@@ -239,23 +238,23 @@ bool ParseTextureEntry(const toml::table& tbl, std::string_view key, std::string
 struct TextureFieldSpec
 {
     std::string_view key;
-    std::string theme::ThemeSpriteOverrides::* sprite;
-    float theme::ThemeSpriteOverrides::* border;
+    std::string ui::ThemeSpriteOverrides::* sprite;
+    float ui::ThemeSpriteOverrides::* border;
 };
 
 constexpr std::array kTextureFields{
-    TextureFieldSpec{"panel", &theme::ThemeSpriteOverrides::panel,
-                     &theme::ThemeSpriteOverrides::panel_border},
-    TextureFieldSpec{"card", &theme::ThemeSpriteOverrides::card,
-                     &theme::ThemeSpriteOverrides::card_border},
-    TextureFieldSpec{"button", &theme::ThemeSpriteOverrides::button,
-                     &theme::ThemeSpriteOverrides::button_border},
-    TextureFieldSpec{"badge", &theme::ThemeSpriteOverrides::badge,
-                     &theme::ThemeSpriteOverrides::badge_border},
-    TextureFieldSpec{"banner", &theme::ThemeSpriteOverrides::banner, nullptr},
+    TextureFieldSpec{"panel", &ui::ThemeSpriteOverrides::panel,
+                     &ui::ThemeSpriteOverrides::panel_border},
+    TextureFieldSpec{"card", &ui::ThemeSpriteOverrides::card,
+                     &ui::ThemeSpriteOverrides::card_border},
+    TextureFieldSpec{"button", &ui::ThemeSpriteOverrides::button,
+                     &ui::ThemeSpriteOverrides::button_border},
+    TextureFieldSpec{"badge", &ui::ThemeSpriteOverrides::badge,
+                     &ui::ThemeSpriteOverrides::badge_border},
+    TextureFieldSpec{"banner", &ui::ThemeSpriteOverrides::banner, nullptr},
 };
 
-bool ParseOptionalTextures(const toml::table& root, theme::UITheme& out)
+bool ParseOptionalTextures(const toml::table& root, ui::UITheme& out)
 {
     if (!root.contains("textures"))
     {
@@ -266,7 +265,7 @@ bool ParseOptionalTextures(const toml::table& root, theme::UITheme& out)
     {
         return false;
     }
-    auto overrides = std::make_shared<theme::ThemeSpriteOverrides>();
+    auto overrides = std::make_shared<ui::ThemeSpriteOverrides>();
     for (const auto& [k, node] : *tbl)
     {
         (void)node;
@@ -285,7 +284,7 @@ bool ParseOptionalTextures(const toml::table& root, theme::UITheme& out)
     return true;
 }
 
-bool ParseLegacyPalette(const toml::table& root, theme::UITheme& out)
+bool ParseLegacyPalette(const toml::table& root, ui::UITheme& out)
 {
     if (root.size() != 1U)
     {
@@ -324,7 +323,7 @@ bool HasAllowedSchema1Keys(const toml::table& root) noexcept
         { return std::ranges::find(kAllowed, kv.first.str()) != kAllowed.end(); });
 }
 
-bool ParseSchema1Theme(const toml::table& root, theme::UITheme& out)
+bool ParseSchema1Theme(const toml::table& root, ui::UITheme& out)
 {
     const auto schema = root["schema"].value<std::int64_t>();
     if (!schema || *schema != 1 || !HasAllowedSchema1Keys(root))
@@ -352,7 +351,7 @@ bool ParseSchema1Theme(const toml::table& root, theme::UITheme& out)
            ParseOptionalTextures(root, out);
 }
 
-bool ParsePalette(std::string_view text, theme::UITheme& out)
+bool ParsePalette(std::string_view text, ui::UITheme& out)
 {
     const auto parsed = toml::parse(text);
     if (!parsed)
@@ -370,16 +369,16 @@ bool ParsePalette(std::string_view text, theme::UITheme& out)
 
 bool ValidateModTheme(std::string_view toml)
 {
-    theme::UITheme candidate;
+    ui::UITheme candidate;
     return ParsePalette(toml, candidate);
 }
 
 bool ApplyModTheme(std::string_view toml)
 {
-    std::shared_ptr<const theme::UITheme> next;
+    std::shared_ptr<const ui::UITheme> next;
     if (!toml.empty())
     {
-        auto candidate = std::make_shared<theme::UITheme>();
+        auto candidate = std::make_shared<ui::UITheme>();
         if (!ParsePalette(toml, *candidate))
         {
             return false;
@@ -391,9 +390,17 @@ bool ApplyModTheme(std::string_view toml)
     return true;
 }
 
-std::shared_ptr<const theme::UITheme> theme::ActiveModTheme()
+std::shared_ptr<const ui::UITheme> ActiveModThemeCopy()
 {
     const std::scoped_lock lock(s_theme_mutex);
     return s_mod_theme;
 }
+} // namespace runtime
+
+namespace ui
+{
+std::shared_ptr<const UITheme> ActiveModTheme()
+{
+    return runtime::ActiveModThemeCopy();
 }
+} // namespace ui

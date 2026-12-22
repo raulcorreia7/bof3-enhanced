@@ -10,17 +10,21 @@
 #include <string>
 #include <vector>
 
-namespace engine
+namespace runtime
 {
-struct OverlayState;
 }
 
-namespace engine::ui
+namespace runtime
+{
+struct OverlayState;
+} // namespace runtime
+
+namespace ui
 {
 
 inline constexpr int kDevRoomVisibleRows = 12;
 
-using DevRoomTab = machine::DevRoomTab;
+using DevRoomTab = runtime::DevRoomTab;
 
 enum class DevRoomRoom : std::uint8_t
 {
@@ -74,16 +78,16 @@ struct DevRoomState
     int target_character = 0;
     std::string result;
 
-    std::vector<machine::DevRoomArea> areas;
-    std::vector<machine::DevRoomEncounter> encounters;
-    std::vector<machine::DevRoomItem> items;
-    std::vector<machine::DevRoomAbility> abilities;
-    std::vector<machine::DevRoomShop> shops;
-    std::vector<machine::DevRoomMaster> masters;
-    std::vector<machine::DevRoomEnemy> enemies;
-    std::vector<machine::DevRoomActor> actors;
-    std::vector<machine::DevRoomFlag> flags;
-    std::vector<machine::DevRoomAsset> assets;
+    std::vector<runtime::DevRoomArea> areas;
+    std::vector<runtime::DevRoomEncounter> encounters;
+    std::vector<runtime::DevRoomItem> items;
+    std::vector<runtime::DevRoomAbility> abilities;
+    std::vector<runtime::DevRoomShop> shops;
+    std::vector<runtime::DevRoomMaster> masters;
+    std::vector<runtime::DevRoomEnemy> enemies;
+    std::vector<runtime::DevRoomActor> actors;
+    std::vector<runtime::DevRoomFlag> flags;
+    std::vector<runtime::DevRoomAsset> assets;
 
     std::vector<DevRoomRow> rows;
     std::vector<int> visible;
@@ -91,13 +95,13 @@ struct DevRoomState
     std::vector<DevRoomActionView> actions;
 };
 
-void DevRoomInitState(DevRoomState& st, const machine::DevRoom& svc);
-void DevRoomOpenRoom(DevRoomState& st, int room, const machine::DevRoom& svc);
-void DevRoomOpenRoomAtTab(DevRoomState& st, int room, int tab, const machine::DevRoom& svc);
-void DevRoomScroll(DevRoomState& st, const machine::DevRoom& svc, int delta);
+void DevRoomInitState(DevRoomState& st, const runtime::DevRoom& svc);
+void DevRoomOpenRoom(DevRoomState& st, int room, const runtime::DevRoom& svc);
+void DevRoomOpenRoomAtTab(DevRoomState& st, int room, int tab, const runtime::DevRoom& svc);
+void DevRoomScroll(DevRoomState& st, const runtime::DevRoom& svc, int delta);
 [[nodiscard]] bool UpdateDevRoom(DevRoomState& st, const TextInputEvent& text_ev, NavMask nav_fired,
-                                 OverlayState& ov);
+                                 runtime::OverlayState& ov);
 void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
-                 const Keybindings& bindings, const theme::UITheme& ui_theme);
+                 const runtime::Keybindings& bindings, const ui::UITheme& ui_theme);
 
 } // namespace engine::ui

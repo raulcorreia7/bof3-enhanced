@@ -34,8 +34,10 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace engine::ui
+namespace ui
 {
+using namespace runtime;
+
 namespace
 {
 
@@ -498,7 +500,7 @@ constexpr std::array<HintSpec, 3> kGuideSearchHints = {{
     {"Done", {NavKey::Back, NavKey::Count}},
 }};
 
-void EmitSfx(machine::SkinSfxId* sfx_out, machine::SkinSfxId id) noexcept
+void EmitSfx(runtime::SkinSfxID* sfx_out, runtime::SkinSfxID id) noexcept
 {
     if (sfx_out != nullptr)
     {
@@ -1391,12 +1393,12 @@ bool ApplySearchEdits(PocketGuideState& st, const TextInputEvent& text_ev)
 
 bool HandlePocketGuideSearchInput(PocketGuideState& st, const PocketGuideLayout& lay,
                                   const TextInputEvent& text_ev, NavMask nav_fired,
-                                  const Mouse& mouse, int max_scroll, machine::SkinSfxId* sfx_out)
+                                  const Mouse& mouse, int max_scroll, runtime::SkinSfxID* sfx_out)
 {
     if (text_ev.escape || (!text_ev.backspace && HasNav(nav_fired, NavKey::Back)))
     {
         st.search_active = false;
-        EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Cancel);
         return false;
     }
     if (ApplySearchEdits(st, text_ev))
@@ -1409,7 +1411,7 @@ bool HandlePocketGuideSearchInput(PocketGuideState& st, const PocketGuideLayout&
     if (step_next || step_prev)
     {
         st.StepSearchMatch(step_prev ? -1 : 1);
-        EmitSfx(sfx_out, machine::SkinSfxId::Move);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Move);
     }
     if (mouse.clicked && !lay.search_bar.Contains(mouse.pos))
     {
@@ -1420,14 +1422,14 @@ bool HandlePocketGuideSearchInput(PocketGuideState& st, const PocketGuideLayout&
 }
 
 bool HandleIndexTabClicks(PocketGuideState& st, const PocketGuideLayout& lay, const Mouse& mouse,
-                          machine::SkinSfxId* sfx_out)
+                          runtime::SkinSfxID* sfx_out)
 {
     for (int i = 0; i < 2; ++i)
     {
         if (mouse.ClickedIn(lay.tabs[static_cast<std::size_t>(i)]))
         {
             st.SelectTab(i == 0 ? PocketGuideTab::Codex : PocketGuideTab::LocalGuides);
-            EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+            EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
             return true;
         }
     }
@@ -1435,7 +1437,7 @@ bool HandleIndexTabClicks(PocketGuideState& st, const PocketGuideLayout& lay, co
 }
 
 void HandleIndexMouseAndWheel(PocketGuideState& st, const PocketGuideLayout& lay,
-                              const Mouse& mouse, bool moved, machine::SkinSfxId* sfx_out)
+                              const Mouse& mouse, bool moved, runtime::SkinSfxID* sfx_out)
 {
     const int side_count = SidebarCount(st);
     const int side_vis = std::max(1, static_cast<int>(lay.sidebar_rows.size()));
@@ -1453,7 +1455,7 @@ void HandleIndexMouseAndWheel(PocketGuideState& st, const PocketGuideLayout& lay
         {
             SelectSidebarItem(st, idx, lay.wrap_cols);
             st.OpenReader();
-            EmitSfx(sfx_out, machine::SkinSfxId::Open);
+            EmitSfx(sfx_out, runtime::SkinSfxID::Open);
             return;
         }
         if (moved && lay.sidebar_rows[i].Contains(mouse.pos))
@@ -1464,13 +1466,13 @@ void HandleIndexMouseAndWheel(PocketGuideState& st, const PocketGuideLayout& lay
 }
 
 void HandleIndexNav(PocketGuideState& st, const PocketGuideLayout& lay, NavMask nav_fired,
-                    machine::SkinSfxId* sfx_out)
+                    runtime::SkinSfxID* sfx_out)
 {
     if (const int tab_dir = NavDelta(nav_fired, NavKey::TabPrev, NavKey::TabNext); tab_dir != 0)
     {
         const int next = core::PosMod(static_cast<int>(st.tab) + tab_dir, 2);
         st.SelectTab(next == 0 ? PocketGuideTab::Codex : PocketGuideTab::LocalGuides);
-        EmitSfx(sfx_out, machine::SkinSfxId::Toggle);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Toggle);
         return;
     }
     const int side_count = SidebarCount(st);
@@ -1485,41 +1487,41 @@ void HandleIndexNav(PocketGuideState& st, const PocketGuideLayout& lay, NavMask 
         SelectSidebarItem(st, cur, lay.wrap_cols);
         st.sidebar_scroll = core::Clamp(st.sidebar_scroll, std::max(0, cur - side_vis + 1),
                                         std::min(cur, std::max(0, side_count - side_vis)));
-        EmitSfx(sfx_out, machine::SkinSfxId::Move);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Move);
     }
     else if (HasNav(nav_fired, NavKey::Confirm) || HasNav(nav_fired, NavKey::Right))
     {
         st.OpenReader();
-        EmitSfx(sfx_out, machine::SkinSfxId::Open);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Open);
     }
 }
 
 bool HandleReaderHeaderMouse(PocketGuideState& st, const PocketGuideLayout& lay, const Mouse& mouse,
-                             machine::SkinSfxId* sfx_out)
+                             runtime::SkinSfxID* sfx_out)
 {
     if (mouse.ClickedIn(lay.back_btn))
     {
         st.CloseReader();
-        EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Cancel);
         return true;
     }
     if (mouse.ClickedIn(lay.search_bar))
     {
         st.search_active = true;
-        EmitSfx(sfx_out, machine::SkinSfxId::Open);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Open);
         return true;
     }
     if (mouse.ClickedIn(lay.match_prev) || mouse.ClickedIn(lay.match_next))
     {
         st.StepSearchMatch(mouse.ClickedIn(lay.match_prev) ? -1 : 1);
-        EmitSfx(sfx_out, machine::SkinSfxId::Move);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Move);
         return true;
     }
     return false;
 }
 
 void StepReaderPageOrMatch(PocketGuideState& st, const PocketGuideLayout& lay,
-                           machine::SkinSfxId* sfx_out)
+                           runtime::SkinSfxID* sfx_out)
 {
     if (!st.search_matches.empty())
     {
@@ -1529,11 +1531,11 @@ void StepReaderPageOrMatch(PocketGuideState& st, const PocketGuideLayout& lay,
     {
         st.ScrollBy(std::max(kPageStepMin, lay.visible_lines - 2));
     }
-    EmitSfx(sfx_out, machine::SkinSfxId::Move);
+    EmitSfx(sfx_out, runtime::SkinSfxID::Move);
 }
 
 void HandleReaderNav(PocketGuideState& st, const PocketGuideLayout& lay, NavMask nav_fired,
-                     const Mouse& mouse, int max_scroll, machine::SkinSfxId* sfx_out)
+                     const Mouse& mouse, int max_scroll, runtime::SkinSfxID* sfx_out)
 {
     if (mouse.wheel != 0.0F && lay.panel.Contains(mouse.pos))
     {
@@ -1543,17 +1545,17 @@ void HandleReaderNav(PocketGuideState& st, const PocketGuideLayout& lay, NavMask
         h_dir != 0 && !st.search_matches.empty())
     {
         st.StepSearchMatch(h_dir);
-        EmitSfx(sfx_out, machine::SkinSfxId::Move);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Move);
     }
     if (const int v_dir = NavDelta(nav_fired, NavKey::Up, NavKey::Down); v_dir != 0)
     {
         st.ScrollBy(v_dir);
-        EmitSfx(sfx_out, machine::SkinSfxId::Move);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Move);
     }
     else if (HasNav(nav_fired, NavKey::First) || HasNav(nav_fired, NavKey::Last))
     {
         st.SetCurrentScroll(HasNav(nav_fired, NavKey::First) ? 0 : max_scroll);
-        EmitSfx(sfx_out, machine::SkinSfxId::Move);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Move);
     }
     else if (HasNav(nav_fired, NavKey::Confirm))
     {
@@ -1601,7 +1603,7 @@ std::string ActiveReaderBreadcrumb(const PocketGuideState& st)
 }
 
 void DrawGuideIndexHeader(const Canvas& c, const PocketGuideState& st, const PocketGuideLayout& lay,
-                          float pad, float radius, const theme::UITheme& ui_theme)
+                          float pad, float radius, const ui::UITheme& ui_theme)
 {
     static constexpr std::array<std::string_view, 2> kTabLabels = {"BOF3 Codex", "Local Guides"};
     for (int i = 0; i < 2; ++i)
@@ -1627,7 +1629,7 @@ void DrawGuideIndexHeader(const Canvas& c, const PocketGuideState& st, const Poc
 
 void DrawGuideReaderHeader(const Canvas& c, const PocketGuideState& st,
                            const PocketGuideLayout& lay, float pad, float radius,
-                           const theme::UITheme& ui_theme)
+                           const ui::UITheme& ui_theme)
 {
     constexpr float kMinSearchFitPx = 20.0F;
     DrawUIBox(c, lay.back_btn, ui_theme, kPanelAlpha, radius * kHalf, false);
@@ -1666,7 +1668,7 @@ void DrawGuideReaderHeader(const Canvas& c, const PocketGuideState& st,
 
 void DrawGuideIndexRow(const Canvas& c, const PocketGuideState& st, const Rect& r, int idx,
                        bool sel, float pad, float radius, const PocketGuideLayout& lay,
-                       const theme::UITheme& ui_theme)
+                       const ui::UITheme& ui_theme)
 {
     constexpr float kMinItemFitPx = 40.0F;
     constexpr float kTitleColFrac = 0.42F;
@@ -1713,7 +1715,7 @@ void DrawGuideIndexRow(const Canvas& c, const PocketGuideState& st, const Rect& 
 }
 
 void DrawPocketGuideIndex(const Canvas& c, const PocketGuideState& st, const PocketGuideLayout& lay,
-                          float pad, float radius, const theme::UITheme& ui_theme)
+                          float pad, float radius, const ui::UITheme& ui_theme)
 {
     DrawUIBox(c, lay.sidebar, ui_theme, kPanelAlpha, radius * kHalf, true);
     const int side_count = SidebarCount(st);
@@ -1737,7 +1739,7 @@ void DrawPocketGuideIndex(const Canvas& c, const PocketGuideState& st, const Poc
 }
 
 void DrawGuideScrollbar(const Canvas& c, const PocketGuideLayout& lay, int scroll, int max_scroll,
-                        int total, const theme::UITheme& ui_theme)
+                        int total, const ui::UITheme& ui_theme)
 {
     constexpr float kMinThumbPx = 24.0F;
     if (max_scroll <= 0)
@@ -1757,7 +1759,7 @@ void DrawGuideScrollbar(const Canvas& c, const PocketGuideLayout& lay, int scrol
 
 void DrawGuideContentLine(const Canvas& c, const PocketGuideLayout& lay,
                           const WrappedGuideLine& wrapped, float y, float pad, bool is_active,
-                          const std::string& lower_q, const theme::UITheme& ui_theme)
+                          const std::string& lower_q, const ui::UITheme& ui_theme)
 {
     const std::string& line = wrapped.text;
     const float x0 = lay.content.x0 + pad;
@@ -1812,7 +1814,7 @@ void DrawGuideContentLine(const Canvas& c, const PocketGuideLayout& lay,
 
 void DrawPocketGuideMarkdown(const Canvas& c, PocketGuideState& st, const PocketGuideLayout& lay,
                              int scroll, int active_match_line, float pad,
-                             const theme::UITheme& ui_theme)
+                             const ui::UITheme& ui_theme)
 {
     constexpr float kMinWrapWidthPx = 40.0F;
     const Rect inner{lay.content.x0 + pad, lay.content.y0 + pad, lay.content.x1 - pad,
@@ -1837,7 +1839,7 @@ void DrawPocketGuideMarkdown(const Canvas& c, PocketGuideState& st, const Pocket
 
 void DrawPocketGuideContent(const Canvas& c, PocketGuideState& st, const PocketGuideLayout& lay,
                             int scroll, int max_scroll, float pad, float radius,
-                            const theme::UITheme& ui_theme)
+                            const ui::UITheme& ui_theme)
 {
     DrawUIBox(c, lay.content, ui_theme, kPanelAlpha, radius * kHalf, !st.search_active);
     const int active_match_line =
@@ -1864,12 +1866,12 @@ void DrawPocketGuideContent(const Canvas& c, PocketGuideState& st, const PocketG
 }
 
 bool UpdatePocketGuideIndex(PocketGuideState& st, const PocketGuideLayout& lay, NavMask nav_fired,
-                            const Mouse& mouse, bool moved, machine::SkinSfxId* sfx_out)
+                            const Mouse& mouse, bool moved, runtime::SkinSfxID* sfx_out)
 {
     if (mouse.right_clicked || HasNav(nav_fired, NavKey::Back))
     {
         st.FlushBookmarks();
-        EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Cancel);
         return true;
     }
     if (!HandleIndexTabClicks(st, lay, mouse, sfx_out))
@@ -1882,7 +1884,7 @@ bool UpdatePocketGuideIndex(PocketGuideState& st, const PocketGuideLayout& lay, 
 
 bool UpdatePocketGuideReader(PocketGuideState& st, const PocketGuideLayout& lay,
                              const TextInputEvent& text_ev, NavMask nav_fired, const Mouse& mouse,
-                             machine::SkinSfxId* sfx_out)
+                             runtime::SkinSfxID* sfx_out)
 {
     st.EnsureWrapped(lay.wrap_cols);
     const int max_scroll = st.MaxScroll(lay.visible_lines);
@@ -1894,13 +1896,13 @@ bool UpdatePocketGuideReader(PocketGuideState& st, const PocketGuideLayout& lay,
     if (mouse.right_clicked || HasNav(nav_fired, NavKey::Back))
     {
         st.CloseReader();
-        EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Cancel);
         return false;
     }
     if (HasNav(nav_fired, NavKey::Search))
     {
         st.search_active = true;
-        EmitSfx(sfx_out, machine::SkinSfxId::Open);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Open);
         return false;
     }
     if (!HandleReaderHeaderMouse(st, lay, mouse, sfx_out))
@@ -1919,7 +1921,7 @@ struct GuideFooterInfo
 
 GuideFooterInfo DrawPocketGuideBody(const Canvas& c, PocketGuideState& st,
                                     const PocketGuideLayout& lay, Device device, float pad,
-                                    float radius, const theme::UITheme& ui_theme)
+                                    float radius, const ui::UITheme& ui_theme)
 {
     if (!st.in_reader)
     {
@@ -1958,7 +1960,7 @@ bool ClickedOutsidePanel(const Rect& panel, const Mouse& mouse) noexcept
 } // namespace
 
 PocketGuideLayout ComputePocketGuideLayout(const Canvas& c, const PocketGuideState& st,
-                                           const theme::UITheme& ui_theme)
+                                           const ui::UITheme& ui_theme)
 {
     constexpr float kHeaderEm = 2.1F;
     constexpr float kFooterEm = 1.65F;
@@ -2006,8 +2008,8 @@ PocketGuideLayout ComputePocketGuideLayout(const Canvas& c, const PocketGuideSta
 }
 
 bool UpdatePocketGuide(const Canvas& c, PocketGuideState& st, const TextInputEvent& text_ev,
-                       NavMask nav_fired, const Mouse& mouse, const theme::UITheme& ui_theme,
-                       machine::SkinSfxId* sfx_out)
+                       NavMask nav_fired, const Mouse& mouse, const ui::UITheme& ui_theme,
+                       runtime::SkinSfxID* sfx_out)
 {
     const PocketGuideLayout lay = ComputePocketGuideLayout(c, st, ui_theme);
     const bool moved = mouse.pos.x != st.last_mouse.x || mouse.pos.y != st.last_mouse.y;
@@ -2016,7 +2018,7 @@ bool UpdatePocketGuide(const Canvas& c, PocketGuideState& st, const TextInputEve
     {
         st.search_active = false;
         st.FlushBookmarks();
-        EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
+        EmitSfx(sfx_out, runtime::SkinSfxID::Cancel);
         return true;
     }
     if (!st.in_reader)
@@ -2027,7 +2029,7 @@ bool UpdatePocketGuide(const Canvas& c, PocketGuideState& st, const TextInputEve
 }
 
 void DrawPocketGuide(const Canvas& c, PocketGuideState& st, Device device,
-                     const Keybindings& bindings, const theme::UITheme& ui_theme)
+                     const Keybindings& bindings, const ui::UITheme& ui_theme)
 {
     constexpr float kGameFramePadPx = 11.0F;
     const PocketGuideLayout lay = ComputePocketGuideLayout(c, st, ui_theme);

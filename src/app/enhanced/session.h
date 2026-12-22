@@ -36,12 +36,12 @@
 #include <utility>
 #include <vector>
 
-namespace frontend
+namespace platform
 {
 class IHostVideo;
 }
 
-namespace machine
+namespace runtime
 {
 class GameModuleSlot;
 }
@@ -51,7 +51,7 @@ namespace psx
 class IDiscSource;
 }
 
-namespace engine
+namespace runtime
 {
 
 class CAsyncCardStore final : public psx::ICardStore
@@ -116,35 +116,35 @@ public:
 
     [[nodiscard]] std::size_t HeapBytes() const noexcept override
     {
-        return m_logger ? sizeof(frontend::DigestLogger) : 0U;
+        return m_logger ? sizeof(platform::DigestLogger) : 0U;
     }
 
-    [[nodiscard]] frontend::DigestLogger* Logger() noexcept { return m_logger.get(); }
+    [[nodiscard]] platform::DigestLogger* Logger() noexcept { return m_logger.get(); }
 
 private:
     std::filesystem::path m_path;
-    std::unique_ptr<frontend::DigestLogger> m_logger;
+    std::unique_ptr<platform::DigestLogger> m_logger;
 };
 
 struct Session
 {
-    achievements::Probe achievements;
-    frontend::AudioOut live_audio;
-    const machine::Game* game = nullptr;
-    machine::GameModuleSlot* game_module_slot = nullptr;
+    runtime::Probe achievements;
+    platform::AudioOut live_audio;
+    const runtime::Game* game = nullptr;
+    runtime::GameModuleSlot* game_module_slot = nullptr;
     psx::IDiscSource* active_disc = nullptr;
-    frontend::IHostVideo* active_video = nullptr;
+    platform::IHostVideo* active_video = nullptr;
     HotReloadManager hot_reload;
-    std::unique_ptr<machine::Machine> machine;
+    std::unique_ptr<runtime::Machine> machine;
     std::int64_t frame = 0;
     std::int64_t vsyncs = 0;
     std::int64_t next_flight_snapshot_frame = 1;
-    std::optional<machine::StartSnapshot> start_snapshot;
+    std::optional<runtime::StartSnapshot> start_snapshot;
     bool suspend_restore_failed = false;
     bool crash_backup_restore = false;
     bool first_run_defaults = false;
     OverlayController overlay;
-    SpuLogger spu_log;
+    SPULogger spu_log;
     CHudFeature hud;
     CInputDisplayFeature input_display;
     CScreenshotFeature screenshot;
@@ -205,12 +205,12 @@ struct Session
 [[nodiscard]] bool LoadInputScript(Session& app);
 [[nodiscard]] std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app,
                                                          const std::filesystem::path& settings_dir);
-void MountSessionVfs(Session& app, const std::filesystem::path& exe_dir, const machine::Game& game,
+void MountSessionVFS(Session& app, const std::filesystem::path& exe_dir, const runtime::Game& game,
                      std::unique_ptr<psx::IDiscSource>& disc);
 [[nodiscard]] bool PrepareFeatures(Session& app, const psx::IDiscSource& disc);
 [[nodiscard]] bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc,
-                                        frontend::IHostVideo& video);
-void ReportMissingBodies(const machine::OverlayRegistry& overlays, bool list);
+                                        platform::IHostVideo& video);
+void ReportMissingBodies(const runtime::OverlayRegistry& overlays, bool list);
 [[nodiscard]] bool PrepareToRun(Session& app, psx::IDiscSource& disc);
 [[nodiscard]] bool PrepareInitialSimOptions(Session& app);
 [[nodiscard]] std::string SetupFailureMessage(std::string_view command);
@@ -223,10 +223,10 @@ bool OpenCardSave(Session& app);
 void UpdateFlightRuntimeSettings(Session& app) noexcept;
 void FailCrashBackupRestore(Session& app, std::string_view reason, bool restart_required);
 
-void RunGameLoop(Session& app, frontend::IHostVideo& video,
+void RunGameLoop(Session& app, platform::IHostVideo& video,
                  std::chrono::steady_clock::time_point started);
 
-void TrySaveSuspendState(const Session& app, const machine::Machine& machine);
+void TrySaveSuspendState(const Session& app, const runtime::Machine& machine);
 bool TryWriteSaveSnapshot(const Session& app, int status);
 void ShutdownSession(Session& app, int status, const char* why);
 

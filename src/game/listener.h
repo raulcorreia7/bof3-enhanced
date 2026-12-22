@@ -3,7 +3,7 @@
 #include <cstdarg>
 #include <cstdint>
 
-namespace game
+namespace bof3
 {
 
 // Reusable listener interface for game-side hook observers. Callbacks default

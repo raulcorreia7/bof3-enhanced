@@ -218,8 +218,8 @@ int32_t CapStat(const CalcLevelRules* levels, CalcValue stat, int32_t raw_value)
         hard_cap = levels->ap_cap;
     }
     const int32_t full = GameCanonicalPercentFull();
-    const int64_t value = machine::scaling::SoftCap(raw_value, levels->stat_soft_cap,
-                                                    levels->post_cap_efficiency_pct, full);
+    const int64_t value = runtime::detail::SoftCap(raw_value, levels->stat_soft_cap,
+                                                   levels->post_cap_efficiency_pct, full);
     if (value > hard_cap)
     {
         return hard_cap;

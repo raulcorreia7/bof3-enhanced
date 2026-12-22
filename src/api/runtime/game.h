@@ -20,7 +20,7 @@ namespace modding
 struct ScriptBridge;
 }
 
-namespace machine
+namespace runtime
 {
 class IUISkinProvider;
 class TextOutput;

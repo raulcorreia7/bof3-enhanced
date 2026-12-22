@@ -14,7 +14,7 @@
 #include <span>
 #include <utility>
 
-namespace engine
+namespace runtime
 {
 
 namespace
@@ -62,7 +62,7 @@ std::uint16_t TurboConfirm::Apply(std::uint16_t port1, bool enabled, std::int64_
     return port1;
 }
 
-machine::CheatFrame CCheats::Frame() const noexcept
+runtime::CheatFrame CCheats::Frame() const noexcept
 {
     return {
         .no_random_encounters = m_settings.no_random_encounters,
@@ -119,8 +119,8 @@ CheatSettings NeutralCheatSettings() noexcept
 {
     CheatSettings neutral{};
     neutral.leveling_speed = kLevelingSpeedNeutralPercent;
-    neutral.monster_level_scaling = machine::kAreaScalingOff;
-    neutral.monster_level_offset = machine::kAreaScalingOffsetDefault;
+    neutral.monster_level_scaling = runtime::kAreaScalingOff;
+    neutral.monster_level_offset = runtime::kAreaScalingOffsetDefault;
     neutral.monster_level_target = 0;
     return neutral;
 }
@@ -128,30 +128,30 @@ CheatSettings NeutralCheatSettings() noexcept
 void ClampCombatScalingSettings(CheatSettings& out, const CheatSettings& settings) noexcept
 {
     out.battle_regen_percent =
-        core::Clamp(settings.battle_regen_percent, machine::kCombatScalingMinPercent,
-                    machine::kCombatScalingMaxPercent);
+        core::Clamp(settings.battle_regen_percent, runtime::kCombatScalingMinPercent,
+                    runtime::kCombatScalingMaxPercent);
     out.magic_int_scaling =
-        core::Clamp(settings.magic_int_scaling, machine::kCombatScalingMinPercent,
-                    machine::kCombatScalingMaxPercent);
+        core::Clamp(settings.magic_int_scaling, runtime::kCombatScalingMinPercent,
+                    runtime::kCombatScalingMaxPercent);
     out.healing_int_scaling =
-        core::Clamp(settings.healing_int_scaling, machine::kCombatScalingMinPercent,
-                    machine::kCombatScalingMaxPercent);
+        core::Clamp(settings.healing_int_scaling, runtime::kCombatScalingMinPercent,
+                    runtime::kCombatScalingMaxPercent);
     out.skill_pwr_scaling =
-        core::Clamp(settings.skill_pwr_scaling, machine::kCombatScalingMinPercent,
-                    machine::kCombatScalingMaxPercent);
-    out.crit_agi_scaling = core::Clamp(settings.crit_agi_scaling, machine::kCombatScalingMinPercent,
-                                       machine::kCombatScalingMaxPercent);
+        core::Clamp(settings.skill_pwr_scaling, runtime::kCombatScalingMinPercent,
+                    runtime::kCombatScalingMaxPercent);
+    out.crit_agi_scaling = core::Clamp(settings.crit_agi_scaling, runtime::kCombatScalingMinPercent,
+                                       runtime::kCombatScalingMaxPercent);
     out.turn_speed_scaling =
-        core::Clamp(settings.turn_speed_scaling, machine::kCombatScalingMinPercent,
-                    machine::kCombatScalingMaxPercent);
+        core::Clamp(settings.turn_speed_scaling, runtime::kCombatScalingMinPercent,
+                    runtime::kCombatScalingMaxPercent);
     out.monster_level_scaling = core::Clamp(settings.monster_level_scaling,
-                                            machine::kAreaScalingOff, machine::kAreaScalingCustom);
+                                            runtime::kAreaScalingOff, runtime::kAreaScalingCustom);
     out.monster_level_offset =
-        core::Clamp(settings.monster_level_offset, machine::kAreaScalingOffsetMin,
-                    machine::kAreaScalingOffsetMax);
+        core::Clamp(settings.monster_level_offset, runtime::kAreaScalingOffsetMin,
+                    runtime::kAreaScalingOffsetMax);
     out.monster_level_target =
-        core::Clamp(settings.monster_level_target, machine::kAreaScalingTargetMin,
-                    machine::kAreaScalingTargetMax);
+        core::Clamp(settings.monster_level_target, runtime::kAreaScalingTargetMin,
+                    runtime::kAreaScalingTargetMax);
 }
 
 void ClampEconomyAndModeSettings(CheatSettings& out, const CheatSettings& settings) noexcept
@@ -163,23 +163,23 @@ void ClampEconomyAndModeSettings(CheatSettings& out, const CheatSettings& settin
     out.master_level_mode = core::Clamp(settings.master_level_mode, 0, kMaxMasterLevelMode);
     out.post_battle_recovery =
         core::Clamp(settings.post_battle_recovery, 0, kMaxPostBattleRecovery);
-    out.field_step_regen = core::Clamp(settings.field_step_regen, machine::kFieldStepRegenOff,
-                                       machine::kFieldStepRegenCustom);
+    out.field_step_regen = core::Clamp(settings.field_step_regen, runtime::kFieldStepRegenOff,
+                                       runtime::kFieldStepRegenCustom);
     out.field_step_regen_percent =
-        core::Clamp(settings.field_step_regen_percent, machine::kFieldStepRegenPercentMin,
-                    machine::kFieldStepRegenPercentMax);
+        core::Clamp(settings.field_step_regen_percent, runtime::kFieldStepRegenPercentMin,
+                    runtime::kFieldStepRegenPercentMax);
     out.ap_cost_percent =
         core::Clamp(settings.ap_cost_percent, kApCostPercentMin, kApCostPercentMax);
     out.dragon_ap_percent =
         core::Clamp(settings.dragon_ap_percent, kApCostPercentMin, kApCostPercentMax);
     out.shop_buy_percent =
-        core::Clamp(settings.shop_buy_percent, machine::scaling::kShopPricePercentMin,
-                    machine::scaling::kShopPricePercentMax);
+        core::Clamp(settings.shop_buy_percent, runtime::detail::kShopPricePercentMin,
+                    runtime::detail::kShopPricePercentMax);
     out.shop_sell_percent =
-        core::Clamp(settings.shop_sell_percent, machine::scaling::kShopPricePercentMin,
-                    machine::scaling::kShopPricePercentMax);
-    out.fairy_speed = core::Clamp(settings.fairy_speed, machine::scaling::kFairySpeedMin,
-                                  machine::scaling::kFairySpeedMax);
+        core::Clamp(settings.shop_sell_percent, runtime::detail::kShopPricePercentMin,
+                    runtime::detail::kShopPricePercentMax);
+    out.fairy_speed = core::Clamp(settings.fairy_speed, runtime::detail::kFairySpeedMin,
+                                  runtime::detail::kFairySpeedMax);
     out.fishing_tension_mode =
         core::Clamp(settings.fishing_tension_mode, 0, kMaxFishingTensionMode);
     out.desert_water_mode = core::Clamp(settings.desert_water_mode, 0, kMaxDesertWaterMode);
@@ -189,8 +189,8 @@ void ClampEconomyAndModeSettings(CheatSettings& out, const CheatSettings& settin
 CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
 {
     CheatSettings out = settings;
-    out.fast_run_speed = core::Clamp(settings.fast_run_speed, machine::kFastRunSpeedMinPercent,
-                                     machine::kFastRunSpeedMaxPercent);
+    out.fast_run_speed = core::Clamp(settings.fast_run_speed, runtime::kFastRunSpeedMinPercent,
+                                     runtime::kFastRunSpeedMaxPercent);
     out.leveling_speed =
         core::Clamp(settings.leveling_speed, kLevelingSpeedMinPercent, kLevelingSpeedMaxPercent);
     out.zenny_multiplier = ClampCheatMultiplier(settings.zenny_multiplier);
@@ -199,11 +199,11 @@ CheatSettings ClampCheatSettings(const CheatSettings& settings) noexcept
     out.fish_multiplier =
         core::Clamp(settings.fish_multiplier, kMinCheatMultiplier, kMaxFishMultiplier);
     out.encounter_rate =
-        core::Clamp(settings.encounter_rate, machine::scaling::kEncounterRateMinPercent,
-                    machine::scaling::kEncounterRateMaxPercent);
+        core::Clamp(settings.encounter_rate, runtime::detail::kEncounterRateMinPercent,
+                    runtime::detail::kEncounterRateMaxPercent);
     out.bench_exp_percent =
-        core::Clamp(settings.bench_exp_percent, machine::scaling::kBenchExpMinPercent,
-                    machine::scaling::kBenchExpMaxPercent);
+        core::Clamp(settings.bench_exp_percent, runtime::detail::kBenchExpMinPercent,
+                    runtime::detail::kBenchExpMaxPercent);
     ClampCombatScalingSettings(out, settings);
     ClampEconomyAndModeSettings(out, settings);
     return out;
@@ -228,7 +228,7 @@ void CCheats::SetSettings(const CheatSettings& settings) noexcept
 
 void CCheats::BindSortPersistence(LoadSortOrdersFn load_fn, PollSortOrdersFn poll_fn,
                                   std::filesystem::path settings_file,
-                                  engine::Settings* target_settings)
+                                  runtime::Settings* target_settings)
 {
     m_load_sort_orders = load_fn;
     m_poll_sort_orders = poll_fn;
@@ -247,7 +247,7 @@ void CCheats::BeforeFrame()
         Disable();
         return;
     }
-    machine::CheatFrame frame = Frame();
+    runtime::CheatFrame frame = Frame();
     frame.restore_party = std::exchange(m_restore_party_pending, false);
     frame.max_currency = std::exchange(m_max_zenny_pending, false);
     if (m_apply != nullptr)
@@ -256,7 +256,7 @@ void CCheats::BeforeFrame()
     }
     if (m_poll_sort_orders != nullptr)
     {
-        std::array<int, machine::kMaxSortLists> orders = kDefaultSortOrders;
+        std::array<int, runtime::kMaxSortLists> orders = kDefaultSortOrders;
         if (m_poll_sort_orders(orders))
         {
             if (m_target_settings != nullptr)
@@ -283,7 +283,7 @@ void CCheats::OnVBlank(const FeatureVBlankContext& ctx)
     }
 }
 
-void CCheats::OnSettings(const engine::Settings& settings)
+void CCheats::OnSettings(const runtime::Settings& settings)
 {
     SetSettings(settings.cheats);
 }

@@ -154,7 +154,7 @@ def render_enhanced(compiled: dict[str, bytes]) -> tuple[str, str]:
         "#include <cstddef>",
         "#include <cstdint>",
         "",
-        "namespace frontend",
+        "namespace platform",
         "{",
     ]
     source_lines = [
@@ -163,7 +163,7 @@ def render_enhanced(compiled: dict[str, bytes]) -> tuple[str, str]:
         "#include <cstddef>",
         "#include <cstdint>",
         "",
-        "namespace frontend",
+        "namespace platform",
         "{",
     ]
     for _, symbol, _ in ENHANCED_SHADERS:
@@ -189,7 +189,7 @@ def render_classic(compiled: dict[str, bytes]) -> str:
         "#pragma once",
         "#include <cstddef>",
         "#include <cstdint>",
-        "namespace classic_host {",
+        "namespace platform {",
     ]
     for _, symbol, _ in CLASSIC_SHADERS:
         data = compiled[symbol]
