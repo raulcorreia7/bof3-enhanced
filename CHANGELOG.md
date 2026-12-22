@@ -8,6 +8,14 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Audio Studio DSP quality options under `[audio.output]` (locked to hardware defaults under
+  `--vanilla`): selectable SPU voice interpolation (`voice_interpolation`: `gaussian`,
+  `cubic_hermite`, or 8-tap Kaiser windowed `sinc8` with precomputed lookup table), 32-bit float
+  internal mixing and mastering pipeline (`mix_quality`: `hardware16` or `studio_float32` with
+  12 Hz 1-pole DC blocker, -1.5 dBFS soft-knee mastering limiter, and direct float resampler ring
+  path via `AudioRingResampler::PushFloat` and `PullFloat`), Mid/Side stereo width control
+  (`stereo_width`: `0.0` to `1.5`), and runtime-dispatched SSE2/AVX2/NEON/scalar DSP kernels via
+  `core::CpuFeatures()`.
 - Developer mode tooling (`--dev-mode`): top-right Profiler HUD (`F10`) with rolling frame-time
   sparkline, GPU batch/triangle/hazard counters, subsystem percentiles (`p50`/`p95`/`p99`/`max`),
   and hot-reload badge; bottom Developer Inspector panel (`F11`) with `Frame`, `Profiler`,

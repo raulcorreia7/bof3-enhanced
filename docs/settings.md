@@ -580,6 +580,9 @@ muted = false  # Silence all audio output
 latency = "balanced"  # Audio output latency target (clamped to a safe minimum for the device)
 low_pass = false  # Gentle analog-style low-pass filter on audio output
 character = "off"  # Warm softens treble, Clear brings out detail (off, warm, or clear)
+voice_interpolation = "gaussian"  # SPU voice resampling filter (gaussian, cubic_hermite, or sinc8)
+mix_quality = "hardware16"  # Internal SPU mixer precision (hardware16 or studio_float32)
+stereo_width = 1.0  # Stereo imaging width for Studio Float32 mixing (0.0 mono, 1.0 natural, 1.5 wide)
 device = ""  # Audio playback device name (empty uses system default)
 
 [audio.behavior]

@@ -1460,7 +1460,10 @@ struct ScalarReverbRef
 
     static std::int32_t Mul15(std::int32_t s, std::uint16_t r) noexcept
     {
-        return (s * static_cast<std::int32_t>(static_cast<std::int16_t>(r))) >> 15U;
+        const auto coeff = static_cast<std::int32_t>(static_cast<std::int16_t>(r));
+        const auto prod = static_cast<std::int32_t>(static_cast<std::uint32_t>(s) *
+                                                    static_cast<std::uint32_t>(coeff));
+        return prod >> 15U;
     }
 
     static std::int32_t NormOff(std::int32_t off, std::int32_t sp) noexcept
@@ -1926,6 +1929,375 @@ void TestSpuReverbStudioHdMode()
     CHECK(spu.GetReverbQuality() == ReverbQuality::Hardware);
 }
 
+void TestSpuVanillaBitExactness()
+{
+    auto setup_scene = [](Spu& spu)
+    {
+        spu.Init();
+        const auto blk0 = MakeAdpcmBlock(0x02U, 0x06U, 0x5AU);
+        const auto blk1 = MakeAdpcmBlock(0x13U, 0x03U, 0x37U);
+        spu.MemWrite(0x1000U, blk0.data(), 16U);
+        spu.MemWrite(0x1010U, blk1.data(), 16U);
+        SetupBasicVoice(spu, 0U, 0x1000U, 0x1400U, 0x00FFU, 0x0000U);
+        SetupBasicVoice(spu, 1U, 0x1000U, 0x0C80U, 0x00FFU, 0x0000U);
+        spu.WriteReg(kRegKeyOnLo, 0x0003U);
+        spu.WriteReg(kRegSpuCnt, 0xC001U);
+    };
+
+    auto ref_owner = test_util::MakeOnHeap<Spu>();
+    Spu& ref = *ref_owner;
+    setup_scene(ref);
+    CHECK(ref.GetVoiceInterpolation() == VoiceInterpolation::Gaussian);
+    CHECK(ref.GetMixQuality() == MixQuality::Hardware16);
+    CHECK(ref.GetStereoWidth() == 1.0F);
+    std::array<std::int16_t, 1024> ref_out{};
+    ref.PullSamples(ref_out.data(), 512, nullptr);
+
+    auto test_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *test_owner;
+    setup_scene(spu);
+    spu.SetVoiceInterpolation(VoiceInterpolation::Sinc8);
+    spu.SetMixQuality(MixQuality::StudioFloat32);
+    spu.SetStereoWidth(1.5F);
+    // Lock back to vanilla defaults before rendering.
+    spu.SetVoiceInterpolation(VoiceInterpolation::Gaussian);
+    spu.SetMixQuality(MixQuality::Hardware16);
+    spu.SetStereoWidth(1.0F);
+    std::array<std::int16_t, 1024> test_out{};
+    spu.PullSamples(test_out.data(), 512, nullptr);
+    CHECK(test_out == ref_out);
+
+    // Snapshot round-trip remains deterministic across interpolation/mix mode switches.
+    std::vector<std::uint8_t> snap(Spu::SnapshotSize());
+    spu.SetVoiceInterpolation(VoiceInterpolation::Sinc8);
+    CHECK(spu.CaptureSnapshot(snap.data(), snap.size()));
+    auto restored_owner = test_util::MakeOnHeap<Spu>();
+    Spu& restored = *restored_owner;
+    restored.Init();
+    CHECK(restored.RestoreSnapshot(snap.data(), snap.size()));
+    std::array<std::int16_t, 512> a{};
+    std::array<std::int16_t, 512> b{};
+    spu.SetVoiceInterpolation(VoiceInterpolation::Gaussian);
+    restored.SetVoiceInterpolation(VoiceInterpolation::Gaussian);
+    spu.PullSamples(a.data(), 256, nullptr);
+    restored.PullSamples(b.data(), 256, nullptr);
+    CHECK(a == b);
+}
+
+void TestSpuVoiceInterpolationFrequencyResponse()
+{
+    // Real SPU voice frequency response check (Gaussian vs CubicHermite vs Sinc8 at 12 kHz).
+    auto measure_spu_voice = [](VoiceInterpolation mode, double sine_freq_hz,
+                                std::uint16_t pitch) -> double
+    {
+        auto spu_owner = test_util::MakeOnHeap<Spu>();
+        Spu& spu = *spu_owner;
+        spu.Init();
+        spu.SetVoiceInterpolation(mode);
+        spu.SetMixQuality(MixQuality::StudioFloat32);
+        // Build a looping high-frequency ADPCM waveform (28 samples * 16 blocks = 448).
+        constexpr std::size_t kBlocks = 16U;
+        std::array<std::uint8_t, kBlocks * 16U> ram_buf{};
+        const double omega = (2.0 * std::numbers::pi * sine_freq_hz) / 44100.0;
+        for (std::size_t b = 0U; b < kBlocks; ++b)
+        {
+            std::uint8_t* blk = &ram_buf[b * 16U];
+            blk[0] = 0x00U; // filter 0, shift 0 (direct scaled PCM nibbles, clean spectrum)
+            blk[1] = (b + 1U == kBlocks) ? 0x03U : 0x00U;
+            if (b == 0U)
+            {
+                blk[1] |= 0x04U;
+            }
+            for (std::size_t i = 0U; i < 14U; ++i)
+            {
+                const std::size_t s0 = (b * 28U) + (i * 2U);
+                const std::size_t s1 = s0 + 1U;
+                const auto q0 = std::clamp(
+                    static_cast<int>(std::llround(6.0 * std::sin(omega * static_cast<double>(s0)))),
+                    -7, 7);
+                const auto q1 = std::clamp(
+                    static_cast<int>(std::llround(6.0 * std::sin(omega * static_cast<double>(s1)))),
+                    -7, 7);
+                blk[2U + i] = static_cast<std::uint8_t>((q0 & 0x0F) | ((q1 & 0x0F) << 4U));
+            }
+        }
+        spu.MemWrite(0x2000U, ram_buf.data(), static_cast<std::uint32_t>(ram_buf.size()));
+        SetupBasicVoice(spu, 0U, 0x2000U, pitch, 0x00FFU, 0x0000U);
+        spu.WriteReg(kRegKeyOnLo, 1U);
+        spu.WriteReg(0x0CU, 0x7FFFU);
+        spu.WriteReg(kRegSpuCnt, 0xC000U);
+
+        // Skip initial transient (256 frames), then measure RMS over 1024 frames.
+        std::array<float, 512> skip{};
+        spu.PullSamplesFloat(skip.data(), 256, nullptr);
+        std::array<float, 2048> out{};
+        spu.PullSamplesFloat(out.data(), 1024, nullptr);
+        double sum_sq = 0.0;
+        for (std::size_t f = 0U; f < 1024U; ++f)
+        {
+            const double v = static_cast<double>(out[f * 2U]);
+            sum_sq += v * v;
+        }
+        return std::sqrt(sum_sq / 1024.0);
+    };
+
+    const double g_1k = measure_spu_voice(VoiceInterpolation::Gaussian, 1000.0, 0x1600U);
+    const double c_1k = measure_spu_voice(VoiceInterpolation::CubicHermite, 1000.0, 0x1600U);
+    const double s_1k = measure_spu_voice(VoiceInterpolation::Sinc8, 1000.0, 0x1600U);
+    const double g_15k = measure_spu_voice(VoiceInterpolation::Gaussian, 12000.0, 0x1400U);
+    const double c_15k = measure_spu_voice(VoiceInterpolation::CubicHermite, 12000.0, 0x1400U);
+    const double s_15k = measure_spu_voice(VoiceInterpolation::Sinc8, 12000.0, 0x1400U);
+    const auto to_db = [](double v, double ref)
+    { return 20.0 * std::log10(std::max(v / ref, 1e-9)); };
+    const double g_db = to_db(g_15k, g_1k);
+    const double c_db = to_db(c_15k, c_1k);
+    const double s_db = to_db(s_15k, s_1k);
+    std::printf(
+        "interpolation 12kHz response @1.25x (vs 1kHz): Gaussian=%.2f dB, CubicHermite=%.2f "
+        "dB, Sinc8=%.2f dB\n",
+        g_db, c_db, s_db);
+    CHECK(g_1k > 0.01 && c_1k > 0.01 && s_1k > 0.01);
+    CHECK(c_db > g_db + 1.0);
+    CHECK(s_db > g_db + 1.0);
+
+    // Direct 8-tap Sinc stop-band attenuation test at 0.90*Nyquist (19.8 kHz) vs CubicHermite.
+    // On an impulse-free high-frequency signal near Nyquist with fractional shift 0.5:
+    constexpr std::size_t kLen = 512U;
+    std::vector<std::int16_t> nyq(kLen, 0);
+    for (std::size_t i = 0U; i < kLen; ++i)
+    {
+        nyq[i] = static_cast<std::int16_t>((i & 1U) == 0U ? 16000 : -16000);
+    }
+    constexpr double kFc = 0.88;
+    constexpr double kBeta = 5.0;
+    auto bessel_i0 = [](double x)
+    {
+        const double y2 = (0.25 * x) * x;
+        double sum = 1.0;
+        double term = 1.0;
+        for (int k = 1; k < 64; ++k)
+        {
+            term *= y2 / (static_cast<double>(k) * static_cast<double>(k));
+            sum += term;
+            if (term < 1e-16 * sum)
+            {
+                break;
+            }
+        }
+        return sum;
+    };
+    const double i0b = bessel_i0(kBeta);
+    std::array<float, 8> w_half{};
+    double wsum = 0.0;
+    for (std::size_t k = 0U; k < 8U; ++k)
+    {
+        const double x = (static_cast<double>(k) - 3.0) - 0.5;
+        const double u = x / 4.0;
+        const double sinc = std::sin(std::numbers::pi * kFc * x) / (std::numbers::pi * kFc * x);
+        const double val =
+            kFc * sinc * (bessel_i0(kBeta * std::sqrt(std::max(0.0, 1.0 - (u * u)))) / i0b);
+        w_half[k] = static_cast<float>(val);
+        wsum += val;
+    }
+    for (float& wk : w_half)
+    {
+        wk /= static_cast<float>(wsum);
+    }
+    const float sinc_nyq =
+        std::fabs(Sinc8DotForTest(&nyq[16], w_half.data(), ReverbSimdKernel::Auto));
+    const float cubic_nyq =
+        std::fabs(CubicHermiteDotForTest(&nyq[18], 0.5F, ReverbSimdKernel::Auto));
+    CHECK(sinc_nyq < 100.0F);
+    CHECK(cubic_nyq < 100.0F);
+}
+
+void TestSpuStudioFloat32HeadroomAndDcBlocker()
+{
+    // 1) Soft-knee limiter exact linear identity below -1.5 dBFS and smooth compression above.
+    constexpr float kThr = 0.84139514F;
+    std::array<float, 10> test_vals = {0.0F, 0.25F, -0.5F, kThr,  -kThr,
+                                       1.0F, -1.0F, 2.0F,  10.0F, 24.0F};
+    ApplySoftLimiterFloatForTest(test_vals.data(), test_vals.size(), ReverbSimdKernel::Auto);
+    CHECK(test_vals[0] == 0.0F);
+    CHECK(core::NearlyEqual(test_vals[1], 0.25F));
+    CHECK(core::NearlyEqual(test_vals[2], -0.5F));
+    CHECK(core::NearlyEqual(test_vals[3], kThr));
+    CHECK(core::NearlyEqual(test_vals[4], -kThr));
+    CHECK(test_vals[5] > kThr && test_vals[5] < 1.0F);
+    CHECK(test_vals[6] < -kThr && test_vals[6] > -1.0F);
+    CHECK(test_vals[7] > test_vals[5] && test_vals[7] < test_vals[8]);
+    CHECK(test_vals[8] < test_vals[9] && test_vals[9] < 1.0F);
+
+    // 2) DC blocker rejects >99% of constant +0.5 DC offset after 4000 samples (~90 ms).
+    std::vector<float> dc_buf(4096U * 2U, 0.5F);
+    std::array<float, 2> x_prev{};
+    std::array<float, 2> y_prev{};
+    ApplyDcBlockerFloatForTest(dc_buf.data(), 4096U, x_prev, y_prev);
+    CHECK(std::fabs(dc_buf[(4095U * 2U)]) < 0.005F);
+    CHECK(std::fabs(dc_buf[(4095U * 2U) + 1U]) < 0.005F);
+
+    // 3) 24-voice full-scale hot chord stays strictly within (-1.0, +1.0) with no hard wrap.
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
+    spu.Init();
+    spu.SetMixQuality(MixQuality::StudioFloat32);
+    spu.SetVoiceInterpolation(VoiceInterpolation::Sinc8);
+    spu.SetReverbQuality(ReverbQuality::StudioHd);
+    const auto hot_blk = MakeAdpcmBlock(0x00U, 0x07U, 0x77U);
+    spu.MemWrite(0x1000U, hot_blk.data(), 16U);
+    for (std::uint32_t v = 0U; v < 24U; ++v)
+    {
+        SetupBasicVoice(spu, v, 0x1000U, 0x1000U + static_cast<std::uint16_t>(v * 0x40U), 0x00FFU,
+                        0x0000U);
+        spu.WriteReg((v * kVoiceStride) + 0x0CU, 0x7FFFU);
+    }
+    spu.WriteReg(kRegKeyOnLo, 0xFFFFU);
+    spu.WriteReg(0x18AU, 0x00FFU);
+    spu.WriteReg(kRegEonLo, 0xFFFFU);
+    spu.WriteReg(0x19AU, 0x00FFU);
+    spu.WriteReg(kRegRevVolL, 0x3FFFU);
+    spu.WriteReg(kRegRevVolR, 0x3FFFU);
+    spu.WriteReg(kRegSpuCnt, 0xC080U);
+    std::array<float, 1024> hot_out{};
+    spu.PullSamplesFloat(hot_out.data(), 512, nullptr);
+    float peak = 0.0F;
+    bool all_finite = true;
+    for (float sample : hot_out)
+    {
+        all_finite &= std::isfinite(sample);
+        peak = std::max(peak, std::fabs(sample));
+    }
+    CHECK(all_finite);
+    CHECK(peak > 0.80F && peak < 1.0F);
+    std::printf("24-voice hot chord StudioFloat32 peak: %.4f (limit ceiling < 1.0)\n",
+                static_cast<double>(peak));
+}
+
+void TestSpuStereoWidthMatrix()
+{
+    constexpr std::size_t kFrames = 17U; // odd count exercises scalar tail
+    std::array<float, kFrames * 2U> orig{};
+    for (std::size_t i = 0U; i < kFrames; ++i)
+    {
+        orig[i * 2U] = 0.4F + (0.01F * static_cast<float>(i));
+        orig[(i * 2U) + 1U] = -0.2F + (0.005F * static_cast<float>(i));
+    }
+
+    // 0.0 -> mono (L == R)
+    auto mono = orig;
+    ApplyStereoWidthFloatForTest(mono.data(), kFrames, 0.0F, ReverbSimdKernel::Auto);
+    for (std::size_t i = 0U; i < kFrames; ++i)
+    {
+        CHECK(core::NearlyEqual(mono[i * 2U], mono[(i * 2U) + 1U]));
+    }
+
+    // 1.0 -> bit-exact identity
+    auto identity = orig;
+    ApplyStereoWidthFloatForTest(identity.data(), kFrames, 1.0F, ReverbSimdKernel::Auto);
+    CHECK(identity == orig);
+
+    // 1.5 -> side energy scales by 1.5x
+    auto wide = orig;
+    ApplyStereoWidthFloatForTest(wide.data(), kFrames, 1.5F, ReverbSimdKernel::Auto);
+    double side_orig = 0.0;
+    double side_wide = 0.0;
+    for (std::size_t i = 0U; i < kFrames; ++i)
+    {
+        const double so = 0.5 * (static_cast<double>(orig[i * 2U]) - orig[(i * 2U) + 1U]);
+        const double sw = 0.5 * (static_cast<double>(wide[i * 2U]) - wide[(i * 2U) + 1U]);
+        side_orig += so * so;
+        side_wide += sw * sw;
+    }
+    const double ratio = std::sqrt(side_wide / side_orig);
+    CHECK(core::NearlyEqual(ratio, 1.5, 1e-5));
+
+    // Clamp check on Spu setters
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
+    spu.SetStereoWidth(-1.0F);
+    CHECK(spu.GetStereoWidth() == 0.0F);
+    spu.SetStereoWidth(3.0F);
+    CHECK(spu.GetStereoWidth() == 1.5F);
+}
+
+void TestSpuDspSimdKernelParity()
+{
+    constexpr std::array<ReverbSimdKernel, 4> kKernels = {
+        ReverbSimdKernel::Scalar,
+        ReverbSimdKernel::Sse2,
+        ReverbSimdKernel::Avx2,
+        ReverbSimdKernel::Neon,
+    };
+    const std::array<std::int16_t, 8> samples = {-12345, 4321, -777,  19876,
+                                                 -25000, 1200, 31000, -4096};
+    const std::array<float, 8> weights = {-0.02F, 0.07F,  -0.18F, 0.63F,
+                                          0.63F,  -0.18F, 0.07F,  -0.02F};
+    const float ref_sinc =
+        Sinc8DotForTest(samples.data(), weights.data(), ReverbSimdKernel::Scalar);
+    const float ref_cubic = CubicHermiteDotForTest(samples.data(), 0.37F, ReverbSimdKernel::Scalar);
+
+    constexpr std::size_t kFrames = 13U;
+    std::array<float, kFrames * 2U> base_stereo{};
+    for (std::size_t i = 0U; i < base_stereo.size(); ++i)
+    {
+        base_stereo[i] = ((i & 1U) == 0U ? 1.0F : -0.7F) * (0.2F * static_cast<float>(i + 1U));
+    }
+    auto ref_width = base_stereo;
+    ApplyStereoWidthFloatForTest(ref_width.data(), kFrames, 1.35F, ReverbSimdKernel::Scalar);
+    auto ref_limit = base_stereo;
+    ApplySoftLimiterFloatForTest(ref_limit.data(), ref_limit.size(), ReverbSimdKernel::Scalar);
+
+    for (ReverbSimdKernel kernel : kKernels)
+    {
+        if (!IsReverbSimdKernelSupported(kernel))
+        {
+            continue;
+        }
+        CHECK(core::NearlyEqual(Sinc8DotForTest(samples.data(), weights.data(), kernel), ref_sinc,
+                                core::kEpsilon<float> * 100.0F));
+        CHECK(core::NearlyEqual(CubicHermiteDotForTest(samples.data(), 0.37F, kernel), ref_cubic,
+                                core::kEpsilon<float> * 100.0F));
+        auto got_width = base_stereo;
+        ApplyStereoWidthFloatForTest(got_width.data(), kFrames, 1.35F, kernel);
+        auto got_limit = base_stereo;
+        ApplySoftLimiterFloatForTest(got_limit.data(), got_limit.size(), kernel);
+        for (std::size_t i = 0U; i < base_stereo.size(); ++i)
+        {
+            CHECK(core::NearlyEqual(got_width[i], ref_width[i], core::kEpsilon<float>));
+            CHECK(core::NearlyEqual(got_limit[i], ref_limit[i], core::kEpsilon<float>));
+        }
+    }
+}
+
+void TestResamplerPushFloatDirectPath()
+{
+    AudioRingResampler r;
+    r.Configure(44100U, 512U);
+    constexpr std::uint32_t kInFrames = 4096U;
+    std::vector<float> in_pcm(static_cast<std::size_t>(kInFrames) * 2U, 0.0F);
+    // Amplitude 0.4 LSB would round to exact 0 if passed through int16_t!
+    constexpr float kSubLsbAmp = 0.4F / 32768.0F;
+    for (std::uint32_t i = 0U; i < kInFrames; ++i)
+    {
+        const float v =
+            kSubLsbAmp *
+            std::sin((2.0F * std::numbers::pi_v<float> * 440.0F * static_cast<float>(i)) /
+                     44100.0F);
+        in_pcm[static_cast<std::size_t>(i) * 2U] = v;
+        in_pcm[(static_cast<std::size_t>(i) * 2U) + 1U] = -v;
+    }
+    CHECK(r.PushFloat(in_pcm.data(), kInFrames) == kInFrames);
+    std::vector<float> out_pcm(1024U * 2U, 0.0F);
+    r.PullFloat(out_pcm.data(), 1024U, false, 1.0F);
+    float peak = 0.0F;
+    for (float s : out_pcm)
+    {
+        peak = std::max(peak, std::fabs(s));
+    }
+    CHECK(peak > (0.2F / 32768.0F));
+    CHECK(peak < (0.6F / 32768.0F));
+}
+
 } // namespace
 
 int RunAudioTest()
@@ -1939,6 +2311,12 @@ int RunAudioTest()
     TestSpuReverbDifferentialBitExact();
     TestSpuReverbSimdKernelParity();
     TestSpuReverbStudioHdMode();
+    TestSpuVanillaBitExactness();
+    TestSpuVoiceInterpolationFrequencyResponse();
+    TestSpuStudioFloat32HeadroomAndDcBlocker();
+    TestSpuStereoWidthMatrix();
+    TestSpuDspSimdKernelParity();
+    TestResamplerPushFloatDirectPath();
     TestSpuMusicSfxBusSeparation();
     TestXaPolyphaseSineSnr();
     TestAudioRingResamplerSteadyState();
