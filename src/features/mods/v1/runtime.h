@@ -85,7 +85,12 @@ public:
     [[nodiscard]] std::size_t ModCount() const { return m_mods.size(); }
 
     [[nodiscard]] std::string ActiveModDigest() const;
+    [[nodiscard]] std::vector<ModInfo> LoadedMods() const;
     [[nodiscard]] Vm* FindVm(std::string_view id) const;
+    [[nodiscard]] std::expected<std::string, std::string>
+    CallModExport(std::string_view target_id, std::string_view name, std::string_view encoded_args);
+    void RebuildDispatchTable();
+    void RebuildTableCache();
 
 private:
     struct LoadedMod
@@ -113,8 +118,6 @@ private:
     static std::int32_t RunFuncPost(const HookDispatchSlot& slot, std::string_view api,
                                     std::int32_t value, std::span<const std::int64_t> args);
     void RegisterTableSpecs(std::span<const HookSpec> specs);
-    void RebuildDispatchTable();
-    void RebuildTableCache();
     void RebindCustomEmitters();
 
     std::vector<LoadedMod> m_mods;
@@ -123,6 +126,7 @@ private:
     std::map<std::string, HookDispatchSlot, std::less<>> m_dispatch;
     std::map<int, std::vector<Vm*>> m_script_opcodes;
     unsigned m_emit_depth = 0U;
+    bool m_dispatch_dirty = false;
 };
 
 }

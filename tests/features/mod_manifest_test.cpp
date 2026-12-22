@@ -257,4 +257,79 @@ TEST_CASE("mod_manifest: save envelope")
     CHECK_FALSE(check.warning.empty());
     fs::remove_all(dir);
 }
+
+#ifdef ENGINE_MOD_MANAGER
+TEST_CASE("mod_manifest: api v2 capabilities and hybrid packs")
+{
+    constexpr std::string_view kHybridManifest = R"(
+api_version = 1
+api = 2
+id = "hybrid-sdk-test"
+name = "Hybrid SDK Test"
+textures = true
+theme = "theme.toml"
+profile = "profile.toml"
+localization = "lang.toml"
+capabilities = ["field.write", "audio.write", "settings.write", "input.write", "render.write",
+                "dev.write", "asset.read", "unrestricted"]
+heap_mb = 64
+interrupts = 0
+)";
+    const auto parsed = modding::v1::ParseCatalogManifest(kHybridManifest);
+    CHECK(parsed.has_value());
+    if (!parsed)
+    {
+        return;
+    }
+    const auto* pack = std::get_if<modding::v1::PackManifest>(&*parsed);
+    CHECK(pack != nullptr);
+    if (pack == nullptr)
+    {
+        return;
+    }
+    CHECK(pack->id == "hybrid-sdk-test");
+    CHECK(pack->textures);
+    CHECK(pack->theme.value_or("") == "theme.toml");
+    CHECK(pack->profile.value_or("") == "profile.toml");
+    CHECK(pack->localization.value_or("") == "lang.toml");
+    CHECK(pack->script.has_value());
+    if (!pack->script)
+    {
+        return;
+    }
+    CHECK(pack->script->api == 2);
+    CHECK(pack->script->heap_mb == 64);
+    CHECK(pack->script->interrupts == 0);
+    const auto caps = pack->script->capabilities;
+    using Cap = modding::v1::Capability;
+    CHECK((caps & static_cast<std::uint32_t>(Cap::FieldWrite)) != 0U);
+    CHECK((caps & static_cast<std::uint32_t>(Cap::AudioWrite)) != 0U);
+    CHECK((caps & static_cast<std::uint32_t>(Cap::SettingsWrite)) != 0U);
+    CHECK((caps & static_cast<std::uint32_t>(Cap::InputWrite)) != 0U);
+    CHECK((caps & static_cast<std::uint32_t>(Cap::RenderWrite)) != 0U);
+    CHECK((caps & static_cast<std::uint32_t>(Cap::DevWrite)) != 0U);
+    CHECK((caps & static_cast<std::uint32_t>(Cap::AssetRead)) != 0U);
+    CHECK((caps & static_cast<std::uint32_t>(Cap::Unrestricted)) != 0U);
+
+    constexpr std::string_view kWildcardManifest = R"(
+api_version = 1
+api = 2
+id = "wildcard-cap"
+name = "Wildcard"
+capabilities = ["*"]
+)";
+    const auto wc = modding::v1::ParseCatalogManifest(kWildcardManifest);
+    CHECK(wc.has_value());
+    if (wc)
+    {
+        const auto* wc_pack = std::get_if<modding::v1::PackManifest>(&*wc);
+        CHECK(wc_pack != nullptr);
+        if (wc_pack != nullptr && wc_pack->script.has_value())
+        {
+            CHECK((wc_pack->script->capabilities & static_cast<std::uint32_t>(Cap::Unrestricted)) !=
+                  0U);
+        }
+    }
+}
+#endif
 } // namespace

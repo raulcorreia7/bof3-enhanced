@@ -14,6 +14,7 @@ extern "C"
     int ModView(const char* name, int index, ModRecord* out);
     int ModInventory(int category, int item, int count);
     int ModCommand(const char* action, int a, int b, int c, int d, int execute);
+    int ModNamedGlobalAt(int index, const char** out_name, void** out_ptr, size_t* out_size);
 #ifdef __cplusplus
 }
 #endif

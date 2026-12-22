@@ -102,6 +102,7 @@ struct Options
     std::filesystem::path mods_dir;
     bool watch_mods = false;
     bool allow_native_mods = false;
+    bool unrestricted_mods = false;
     std::filesystem::path game_module;
     std::vector<std::string> mod_ids;
     std::vector<std::string> mod_sources;

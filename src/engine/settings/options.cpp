@@ -141,6 +141,9 @@ constexpr OptionSpec kOptionSpecs[] = {
 #ifdef ENGINE_MOD_MANAGER
     {"--watch-mods", "", "--watch-mods", "Developer",
      "Reload script edits under --mods-dir every 60 VBlanks", 0, SetFlag<&Options::watch_mods>},
+    {"--unrestricted-mods", "", "--unrestricted-mods", "Developer",
+     "Grant script mods full unrestricted access outside --vanilla/Hardcore (UNTRUSTED CODE)", 0,
+     SetFlag<&Options::unrestricted_mods>},
     {"--mods-dir", "", "--mods-dir DIR", "Play",
      "Find selectable PK4 mods here for this run (default: mods beside the executable)", 1,
      SetPath<&Options::mods_dir>},

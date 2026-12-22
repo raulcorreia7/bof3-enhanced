@@ -1,7 +1,9 @@
 #include "features/mods/script_session.h"
 
+#include "base/fs.h"
 #include "base/hash.h"
 #include "base/log.h"
+#include "base/strings.h"
 #include "engine/localization.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/mod_manager.h"
@@ -17,6 +19,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <memory>
 #include <span>
 #include <string>
@@ -46,31 +50,81 @@ MenuBindings BindMenu(ModManager& manager, std::size_t index)
             { return AppendSetting(manager.Items()[index].pack.mod.value(), row); }};
 }
 
-void Paint(const ui::Canvas& canvas, const DrawCommand& command)
+ui::Color32 PackRgb(std::uint32_t rgb, std::uint8_t alpha) noexcept
+{
+    constexpr unsigned kRed = 16U;
+    constexpr unsigned kGreen = 8U;
+    return ui::Rgba32(static_cast<std::uint8_t>(rgb >> kRed),
+                      static_cast<std::uint8_t>(rgb >> kGreen), static_cast<std::uint8_t>(rgb),
+                      alpha);
+}
+
+void Paint(const ui::Canvas& canvas, const DrawCommand& command, int& clip_depth)
 {
     constexpr float kWidth = 1280.0F;
     constexpr float kHeight = 720.0F;
-    constexpr unsigned kRed = 16;
-    constexpr unsigned kGreen = 8;
     constexpr float kMaxFont = 96.0F;
     const auto safe = canvas.Frame().Safe();
     const float scale = std::min(safe.W() / kWidth, safe.H() / kHeight);
-    const float x =
-        safe.x0 + ((safe.W() - (kWidth * scale)) / 2.0F) + (static_cast<float>(command.x) * scale);
-    const float y =
-        safe.y0 + ((safe.H() - (kHeight * scale)) / 2.0F) + (static_cast<float>(command.y) * scale);
-    const auto color = ui::Rgba32(static_cast<std::uint8_t>(command.color >> kRed),
-                                  static_cast<std::uint8_t>(command.color >> kGreen),
-                                  static_cast<std::uint8_t>(command.color), ui::kFullByte);
-    const auto height = static_cast<float>(command.height);
-    if (command.text.empty())
+    const float ox = safe.x0 + ((safe.W() - (kWidth * scale)) / 2.0F);
+    const float oy = safe.y0 + ((safe.H() - (kHeight * scale)) / 2.0F);
+    const float x = ox + (static_cast<float>(command.x) * scale);
+    const float y = oy + (static_cast<float>(command.y) * scale);
+    const float w = static_cast<float>(command.width) * scale;
+    const float h = static_cast<float>(command.height) * scale;
+    const float x2 = ox + (static_cast<float>(command.x2) * scale);
+    const float y2 = oy + (static_cast<float>(command.y2) * scale);
+    const float x3 = ox + (static_cast<float>(command.x3) * scale);
+    const float y3 = oy + (static_cast<float>(command.y3) * scale);
+    const auto color = PackRgb(command.color, command.alpha);
+
+    switch (command.kind)
     {
-        canvas.Fill({x, y, x + (static_cast<float>(command.width) * scale), y + (height * scale)},
-                    color);
-    }
-    else
-    {
-        canvas.Text({x, y}, std::min(height, kMaxFont) * scale, color, command.text, false, true);
+    case DrawKind::Rect:
+        if (command.text.empty())
+        {
+            canvas.Fill({x, y, x + w, y + h}, color, std::max(0.0F, command.rounding * scale));
+        }
+        else
+        {
+            canvas.Text({x, y}, std::min(static_cast<float>(command.height), kMaxFont) * scale,
+                        color, command.text, command.bold, command.outline);
+        }
+        break;
+    case DrawKind::Text:
+        canvas.Text({x, y}, std::min(static_cast<float>(command.height), kMaxFont) * scale, color,
+                    command.text, command.bold, command.outline);
+        break;
+    case DrawKind::Border:
+        canvas.Border({x, y, x + w, y + h}, color, std::max(1.0F, command.thickness * scale),
+                      std::max(0.0F, command.rounding * scale));
+        break;
+    case DrawKind::Gradient:
+        canvas.FillMultiColor({x, y, x + w, y + h}, color, PackRgb(command.color2, command.alpha),
+                              PackRgb(command.color3, command.alpha),
+                              PackRgb(command.color4, command.alpha));
+        break;
+    case DrawKind::Line:
+        canvas.Line({x, y}, {x2, y2}, color, std::max(1.0F, command.thickness * scale));
+        break;
+    case DrawKind::Circle:
+        canvas.CircleFilled({x, y}, std::max(1.0F, static_cast<float>(command.width) * scale),
+                            color);
+        break;
+    case DrawKind::Triangle:
+        canvas.TriangleFilled({x, y}, {x2, y2}, {x3, y3}, color);
+        break;
+    case DrawKind::ClipPush:
+        canvas.PushClipRect({x, y, x + w, y + h}, true);
+        ++clip_depth;
+        break;
+    case DrawKind::ClipPop:
+        if (clip_depth > 0)
+        {
+            canvas.PopClipRect();
+            --clip_depth;
+        }
+        break;
     }
 }
 
@@ -93,7 +147,36 @@ std::uint32_t FallbackToastColor(std::string_view style) noexcept
     }
     return ui::kWhite;
 }
+
+void CopyResultText(std::string_view text, char* out, std::size_t cap) noexcept
+{
+    if (out == nullptr || cap == 0U)
+    {
+        return;
+    }
+    const std::size_t count = std::min(text.size(), cap - 1U);
+    if (count > 0U)
+    {
+        std::memcpy(out, text.data(), count);
+    }
+    out[count] = '\0';
 }
+
+bool HasUnrestrictedCap(const Manifest& mod) noexcept
+{
+    return (mod.capabilities & static_cast<std::uint32_t>(Capability::Unrestricted)) != 0U;
+}
+
+std::filesystem::path StorageFilePath(const std::filesystem::path& dir, std::string_view id)
+{
+    if (dir.empty() || !ValidModId(id))
+    {
+        return {};
+    }
+    return dir / (std::string(id) + ".dat");
+}
+
+} // namespace
 
 RumbleOutput ScaleRumbleIntensity(float low, float high, std::uint32_t ms, int strength_percent,
                                   bool blocked) noexcept
@@ -128,15 +211,95 @@ ScriptSession::ScriptSession(const ScriptBridge& bridge,
     {
         m_specs.push_back({.api = event, .kind = HookKind::Event});
     }
+    m_dev_ext = {
+        .name = "Script Mods",
+        .context = this,
+        .count = &ScriptSession::DevRecordCount,
+        .record = &ScriptSession::DevRecordAt,
+    };
+    m_dev_world_ext = {
+        .name = "Script Mods",
+        .context = this,
+        .count = &ScriptSession::DevStationCount,
+        .station = &ScriptSession::DevStationAt,
+    };
 }
 
 ScriptSession::~ScriptSession()
 {
+    SaveStorage();
+    ClearExtensions();
+    m_repl_vm.reset();
     if (m_localization != nullptr)
     {
         m_localization->SetScriptCatalog({});
     }
     m_bridge.bind(nullptr);
+}
+
+void ScriptSession::ClearExtensions()
+{
+    if (m_dev_ext_registered && m_callbacks.dev_room_unregister_ext)
+    {
+        m_callbacks.dev_room_unregister_ext(&m_dev_ext);
+    }
+    m_dev_ext_registered = false;
+    if (m_dev_world_ext_registered && m_callbacks.dev_room_unregister_world_ext)
+    {
+        m_callbacks.dev_room_unregister_world_ext(&m_dev_world_ext);
+    }
+    m_dev_world_ext_registered = false;
+    m_ext_records.clear();
+    m_ext_stations.clear();
+    m_console_cmds.clear();
+}
+
+std::string ScriptSession::LoadStoredData(std::string_view id) const
+{
+    const auto path = StorageFilePath(m_storage_dir, id);
+    if (path.empty())
+    {
+        return {};
+    }
+    const auto bytes = core::ReadFileBytes(path);
+    if (!bytes)
+    {
+        return {};
+    }
+    return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+}
+
+void ScriptSession::SaveStorage()
+{
+    if (m_storage_dir.empty())
+    {
+        return;
+    }
+    for (const auto& info : m_runtime.LoadedMods())
+    {
+        const auto* vm = m_runtime.FindVm(info.id);
+        if (vm == nullptr)
+        {
+            continue;
+        }
+        const std::string encoded = vm->SerializeStorage();
+        if (encoded.empty())
+        {
+            continue;
+        }
+        const auto path = StorageFilePath(m_storage_dir, info.id);
+        if (path.empty())
+        {
+            continue;
+        }
+        std::string error;
+        const std::span<const std::uint8_t> bytes(
+            reinterpret_cast<const std::uint8_t*>(encoded.data()), encoded.size());
+        if (!core::WriteFileAtomic(path, bytes, &error))
+        {
+            core::Log::Warn("mods", "pack={} failed to save storage: {}", info.id, error);
+        }
+    }
 }
 
 bool ScriptSession::Add(CModRuntime& next, ModManager& manager, std::size_t index,
@@ -150,19 +313,27 @@ bool ScriptSession::Add(CModRuntime& next, ModManager& manager, std::size_t inde
     }
     auto& mod = *item.pack.mod;
     mod.settings.resize(mod.declared);
+    m_pack_assets[pack.id] = PackAssetSource{
+        .id = pack.id,
+        .source_path = pack.source_path,
+        .from_archive = pack.from_archive,
+    };
     const std::vector<std::string_view> grants(mod.grants.begin(), mod.grants.end());
     const std::vector<std::string_view> paths(mod.internals.begin(), mod.internals.end());
     const auto* old = m_runtime.FindVm(pack.id);
-    const auto storage = old ? old->SerializeStorage() : std::string{};
+    const std::string storage = old != nullptr ? old->SerializeStorage() : LoadStoredData(pack.id);
     const auto* bytes = reinterpret_cast<const std::uint8_t*>(pack.id.data());
     constexpr std::size_t kMiB = 1024UZ * 1024;
+    const bool unrestricted = manager.UnrestrictedMods() || HasUnrestrictedCap(mod);
+    const int failure_limit = unrestricted ? 0 : Vm::kMaxFailures;
     const VmConfig config{
-        .limits = {static_cast<std::size_t>(mod.heap_mb) * kMiB,
-                   static_cast<std::uint32_t>(mod.interrupts)},
+        .limits = Limits::Unblocked(static_cast<std::size_t>(mod.heap_mb) * kMiB,
+                                    static_cast<std::uint32_t>(mod.interrupts), failure_limit),
         .grants = {grants, !paths.empty() && !manager.NeedsConsent(index), paths},
         .specs = m_specs,
         .actions = this,
-        .rng_seed = old ? old->RngState() : core::Fnv1a64({bytes, pack.id.size()}) ^ seed,
+        .rng_seed =
+            old != nullptr ? old->RngState() : core::Fnv1a64({bytes, pack.id.size()}) ^ seed,
         .records = &m_bridge.records,
         .scripts = &pack.scripts,
         .storage = storage,
@@ -182,13 +353,17 @@ bool ScriptSession::Add(CModRuntime& next, ModManager& manager, std::size_t inde
                          item.started ? "reload rejected" : "disabled on load", loaded.error());
         return false;
     }
-    core::Log::Info("mods", "pack={} api=1 scripts={} status={}", pack.id, pack.scripts.size(),
-                    old ? "reloaded" : "started");
+    core::Log::Info("mods", "pack={} api={} scripts={} status={}", pack.id, mod.api,
+                    pack.scripts.size(), old != nullptr ? "reloaded" : "started");
     return true;
 }
 
 void ScriptSession::Load(ModManager& manager, std::uint32_t seed)
 {
+    SaveStorage();
+    ClearExtensions();
+    m_pack_assets.clear();
+    m_storage_dir = manager.StorageDir();
     m_bridge.bind(nullptr);
     if (AssistsLocked())
     {
@@ -258,6 +433,8 @@ void ScriptSession::Step(ModManager& manager, std::uint16_t buttons, bool watch,
     constexpr int kCheckInterval = 60;
     constexpr int kShop = 7;
     m_draw.clear();
+    m_suppress_mask = 0U;
+    m_inject_mask = 0U;
     if (AssistsLocked())
     {
         return;
@@ -289,9 +466,18 @@ void ScriptSession::Step(ModManager& manager, std::uint16_t buttons, bool watch,
     }
 }
 
+std::uint16_t ScriptSession::ApplyInputOverrides(std::uint16_t raw_buttons) const noexcept
+{
+    if (AssistsLocked())
+    {
+        return raw_buttons;
+    }
+    return static_cast<std::uint16_t>((raw_buttons & ~m_suppress_mask) | m_inject_mask);
+}
+
 void ScriptSession::Draw(const DrawCommand& command)
 {
-    constexpr std::size_t kDrawLimit = 256;
+    constexpr std::size_t kDrawLimit = 4096U;
     if (m_draw.size() < kDrawLimit)
     {
         m_draw.push_back(command);
@@ -300,17 +486,43 @@ void ScriptSession::Draw(const DrawCommand& command)
 
 void ScriptSession::Render(const ui::Canvas& canvas) const
 {
-    canvas.PushClipRect(canvas.Frame().Safe());
+    const auto& fr = canvas.Frame();
+    const auto safe = fr.Safe();
+    m_last_viewport = {
+        .width = fr.size.x,
+        .height = fr.size.y,
+        .safe_x = safe.x0,
+        .safe_y = safe.y0,
+        .safe_w = safe.W(),
+        .safe_h = safe.H(),
+        .dpi = fr.dpi,
+    };
+    canvas.PushClipRect(safe);
+    int clip_depth = 0;
     for (const auto& command : m_draw)
     {
-        Paint(canvas, command);
+        Paint(canvas, command, clip_depth);
+    }
+    while (clip_depth > 0)
+    {
+        canvas.PopClipRect();
+        --clip_depth;
     }
     if (m_toast_until > m_tick)
     {
         constexpr int kX = 40;
         constexpr int kY = 630;
         constexpr int kSize = 22;
-        Paint(canvas, {kX, kY, 0, kSize, m_toast_color, m_toast});
+        int toast_clip = 0;
+        Paint(canvas,
+              DrawCommand{.x = kX,
+                          .y = kY,
+                          .width = 0,
+                          .height = kSize,
+                          .color = m_toast_color,
+                          .text = m_toast,
+                          .kind = DrawKind::Text},
+              toast_clip);
     }
     canvas.PopClipRect();
 }
@@ -338,7 +550,7 @@ void ScriptSession::PlaySe(int id)
     constexpr int kMaxSeId = 65535;
     if (!AssistsLocked() && id >= 0 && id <= kMaxSeId)
     {
-        m_bridge.records.command("sfx", id, 0, 0, 0, 1);
+        m_bridge.records.command("se", id, 0, 0, 0, 1);
     }
 }
 
@@ -362,6 +574,355 @@ void ScriptSession::Toast(std::string_view text, std::string_view style)
 bool ScriptSession::AssistsLocked() const
 {
     return m_callbacks.assists_locked && m_callbacks.assists_locked();
+}
+
+ViewportInfo ScriptSession::Viewport() const
+{
+    if (m_callbacks.viewport)
+    {
+        return m_callbacks.viewport();
+    }
+    return m_last_viewport;
+}
+
+std::pair<float, float> ScriptSession::MeasureText(std::string_view text, float size,
+                                                   bool bold) const
+{
+    if (m_callbacks.measure_text)
+    {
+        return m_callbacks.measure_text(text, size, bold);
+    }
+    constexpr float kApproxGlyphRatio = 0.55F;
+    return {static_cast<float>(text.size()) * size * kApproxGlyphRatio, size};
+}
+
+std::optional<std::string> ScriptSession::ReadAsset(std::string_view mod_id,
+                                                    std::string_view path) const
+{
+    const auto it = m_pack_assets.find(mod_id);
+    if (it == m_pack_assets.end())
+    {
+        return std::nullopt;
+    }
+    ModPack stub;
+    stub.id = it->second.id;
+    stub.source_path = it->second.source_path;
+    stub.from_archive = it->second.from_archive;
+    return ReadPackAsset(stub, path);
+}
+
+std::vector<std::string> ScriptSession::ListAssets(std::string_view mod_id,
+                                                   std::string_view prefix) const
+{
+    const auto it = m_pack_assets.find(mod_id);
+    if (it == m_pack_assets.end())
+    {
+        return {};
+    }
+    ModPack stub;
+    stub.id = it->second.id;
+    stub.source_path = it->second.source_path;
+    stub.from_archive = it->second.from_archive;
+    return ListPackAssets(stub, prefix);
+}
+
+std::optional<std::string> ScriptSession::HostSettingGet(std::string_view id) const
+{
+    return m_callbacks.host_setting_get ? m_callbacks.host_setting_get(id) : std::nullopt;
+}
+
+bool ScriptSession::HostSettingSet(std::string_view id, std::string_view value)
+{
+    if (AssistsLocked() || !m_callbacks.host_setting_set)
+    {
+        return false;
+    }
+    return m_callbacks.host_setting_set(id, value);
+}
+
+std::vector<std::string> ScriptSession::HostSettingList() const
+{
+    return m_callbacks.host_setting_list ? m_callbacks.host_setting_list()
+                                         : std::vector<std::string>{};
+}
+
+HostInfo ScriptSession::GetHostInfo() const
+{
+    return m_callbacks.host_info ? m_callbacks.host_info() : HostInfo{};
+}
+
+void ScriptSession::SuppressInput(std::uint16_t mask)
+{
+    if (!AssistsLocked())
+    {
+        m_suppress_mask |= mask;
+    }
+}
+
+void ScriptSession::InjectInput(std::uint16_t mask)
+{
+    if (!AssistsLocked())
+    {
+        m_inject_mask |= mask;
+    }
+}
+
+int ScriptSession::DevRecordCount(void* context)
+{
+    const auto* self = static_cast<const ScriptSession*>(context);
+    return self != nullptr ? static_cast<int>(self->m_ext_records.size()) : 0;
+}
+
+bool ScriptSession::DevRecordAt(void* context, int index, machine::DevRoomExtensionRecord& out)
+{
+    auto* self = static_cast<ScriptSession*>(context);
+    if (self == nullptr || index < 0 ||
+        static_cast<std::size_t>(index) >= self->m_ext_records.size())
+    {
+        return false;
+    }
+    const auto& rec = self->m_ext_records[static_cast<std::size_t>(index)];
+    out = {
+        .id = rec.id.c_str(),
+        .tab = rec.tab,
+        .label = rec.label.c_str(),
+        .summary = rec.summary.c_str(),
+        .detail = rec.detail.c_str(),
+        .action_label = rec.action_label.c_str(),
+        .context = self,
+        .invoke = rec.callback_id > 0 ? &ScriptSession::DevRecordInvoke : nullptr,
+    };
+    return true;
+}
+
+bool ScriptSession::DevRecordInvoke(void* context, int record_index, char* result,
+                                    std::size_t result_cap)
+{
+    auto* self = static_cast<ScriptSession*>(context);
+    if (self == nullptr || record_index < 0 ||
+        static_cast<std::size_t>(record_index) >= self->m_ext_records.size())
+    {
+        CopyResultText("invalid record", result, result_cap);
+        return false;
+    }
+    const auto& rec = self->m_ext_records[static_cast<std::size_t>(record_index)];
+    auto* vm = self->m_runtime.FindVm(rec.mod_id);
+    if (vm == nullptr)
+    {
+        CopyResultText("mod unavailable", result, result_cap);
+        return false;
+    }
+    const auto res =
+        vm->InvokeCallback(rec.callback_id, std::array{static_cast<std::int64_t>(record_index)});
+    if (!res)
+    {
+        CopyResultText(res.error(), result, result_cap);
+        return false;
+    }
+    CopyResultText("ok", result, result_cap);
+    return true;
+}
+
+int ScriptSession::DevStationCount(void* context)
+{
+    const auto* self = static_cast<const ScriptSession*>(context);
+    return self != nullptr ? static_cast<int>(self->m_ext_stations.size()) : 0;
+}
+
+bool ScriptSession::DevStationAt(void* context, int index, machine::DevRoomWorldStation& out)
+{
+    auto* self = static_cast<ScriptSession*>(context);
+    if (self == nullptr || index < 0 ||
+        static_cast<std::size_t>(index) >= self->m_ext_stations.size())
+    {
+        return false;
+    }
+    const auto& st = self->m_ext_stations[static_cast<std::size_t>(index)];
+    out = {
+        .id = st.id.c_str(),
+        .room = st.room,
+        .x = st.x,
+        .y = st.y,
+        .label = st.label.c_str(),
+        .detail = st.detail.c_str(),
+        .context = &self->m_ext_stations[static_cast<std::size_t>(index)],
+        .invoke = st.callback_id > 0 ? &ScriptSession::DevStationInvoke : nullptr,
+    };
+    return true;
+}
+
+bool ScriptSession::DevStationInvoke(void* context, char* result, std::size_t result_cap)
+{
+    const auto* st = static_cast<const RegisteredDevStation*>(context);
+    if (st == nullptr || st->owner == nullptr)
+    {
+        CopyResultText("no station", result, result_cap);
+        return false;
+    }
+    auto* vm = st->owner->m_runtime.FindVm(st->mod_id);
+    if (vm == nullptr)
+    {
+        CopyResultText("mod unavailable", result, result_cap);
+        return false;
+    }
+    const auto res = vm->InvokeCallback(st->callback_id);
+    if (!res)
+    {
+        CopyResultText(res.error(), result, result_cap);
+        return false;
+    }
+    CopyResultText("ok", result, result_cap);
+    return true;
+}
+
+bool ScriptSession::RegisterDevRoomRecord(std::string_view mod_id, const DevRoomRecordSpec& spec,
+                                          int callback_id)
+{
+    if (AssistsLocked() || spec.id.empty() || spec.label.empty())
+    {
+        return false;
+    }
+    m_ext_records.push_back(RegisteredDevRecord{
+        .mod_id = std::string(mod_id),
+        .callback_id = callback_id,
+        .tab = spec.tab,
+        .id = spec.id,
+        .label = spec.label,
+        .summary = spec.summary,
+        .detail = spec.detail,
+        .action_label = spec.action_label,
+    });
+    if (!m_dev_ext_registered && m_callbacks.dev_room_register_ext)
+    {
+        m_dev_ext_registered = m_callbacks.dev_room_register_ext(&m_dev_ext);
+    }
+    return true;
+}
+
+bool ScriptSession::RegisterDevRoomStation(std::string_view mod_id, const DevRoomStationSpec& spec,
+                                           int callback_id)
+{
+    if (AssistsLocked() || spec.id.empty() || spec.label.empty())
+    {
+        return false;
+    }
+    m_ext_stations.push_back(RegisteredDevStation{
+        .owner = this,
+        .mod_id = std::string(mod_id),
+        .callback_id = callback_id,
+        .room = spec.room,
+        .x = spec.x,
+        .y = spec.y,
+        .id = spec.id,
+        .label = spec.label,
+        .detail = spec.detail,
+    });
+    if (!m_dev_world_ext_registered && m_callbacks.dev_room_register_world_ext)
+    {
+        m_dev_world_ext_registered = m_callbacks.dev_room_register_world_ext(&m_dev_world_ext);
+    }
+    return true;
+}
+
+bool ScriptSession::RegisterConsoleCommand(std::string_view mod_id, std::string_view name,
+                                           std::string_view help, int callback_id)
+{
+    if (AssistsLocked() || name.empty() || callback_id <= 0)
+    {
+        return false;
+    }
+    const std::string lower = core::LowerAscii(name);
+    for (auto& existing : m_console_cmds)
+    {
+        if (existing.name == lower)
+        {
+            existing.help = std::string(help);
+            existing.mod_id = std::string(mod_id);
+            existing.callback_id = callback_id;
+            return true;
+        }
+    }
+    m_console_cmds.push_back(RegisteredConsoleCmd{
+        .name = lower,
+        .help = std::string(help),
+        .mod_id = std::string(mod_id),
+        .callback_id = callback_id,
+    });
+    return true;
+}
+
+std::optional<std::string> ScriptSession::ExecuteConsoleCommand(std::string_view name,
+                                                                std::string_view args)
+{
+    const std::string lower = core::LowerAscii(name);
+    for (const auto& cmd : m_console_cmds)
+    {
+        if (cmd.name != lower)
+        {
+            continue;
+        }
+        auto* vm = m_runtime.FindVm(cmd.mod_id);
+        if (vm == nullptr)
+        {
+            return std::string("mod unavailable: ") + cmd.mod_id;
+        }
+        const auto res = vm->InvokeConsoleCommand(cmd.callback_id, args);
+        return res ? *res : ("error: " + res.error());
+    }
+    return std::nullopt;
+}
+
+std::vector<std::pair<std::string, std::string>> ScriptSession::ConsoleCommands() const
+{
+    std::vector<std::pair<std::string, std::string>> out;
+    out.reserve(m_console_cmds.size());
+    for (const auto& cmd : m_console_cmds)
+    {
+        out.emplace_back(cmd.name, cmd.help);
+    }
+    return out;
+}
+
+std::expected<std::string, std::string> ScriptSession::EvalRepl(std::string_view code,
+                                                                bool developer_mode)
+{
+    if (!developer_mode)
+    {
+        return std::unexpected("Developer mode required for Luau REPL");
+    }
+    if (AssistsLocked())
+    {
+        return std::unexpected("Luau REPL disabled in vanilla/hardcore mode");
+    }
+    if (!m_repl_vm)
+    {
+        static constexpr std::array<std::string_view, 1> kUnrestricted = {"unrestricted"};
+        static const std::map<std::string, std::string> kEmptyScripts{};
+        const VmConfig config{
+            .limits = Limits::Unblocked(),
+            .grants = {kUnrestricted, true, kUnrestricted},
+            .specs = m_specs,
+            .actions = this,
+            .rng_seed = 0x5245504CULL,
+            .records = &m_bridge.records,
+            .scripts = &kEmptyScripts,
+            .id = "repl",
+            .lookup = [layers = m_localization](std::string_view key)
+            { return layers != nullptr ? layers->Text(key, "") : std::string_view{}; },
+            .valid_text = &ui::Localization::ValidEntry,
+        };
+        auto created = Vm::Create(config);
+        if (!created)
+        {
+            return std::unexpected(created.error());
+        }
+        m_repl_vm = std::move(*created);
+        m_repl_vm->SetRuntimeQueriesCallback([this]() { return m_runtime.LoadedMods(); });
+        m_repl_vm->SetExportCallCallback(
+            [this](std::string_view target, std::string_view name, std::string_view payload)
+            { return m_runtime.CallModExport(target, name, payload); });
+    }
+    return m_repl_vm->Eval(code);
 }
 
 void ScriptSession::Log(modding::v1::LogSeverity severity, std::string_view message)

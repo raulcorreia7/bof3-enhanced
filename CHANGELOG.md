@@ -6,6 +6,17 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Unblocked Enhanced Scripting SDK (`api = 2`, fully backward-compatible with `api = 1`): hybrid
+  script+asset packs with `mod.read_asset`, lifted runtime/storage/canvas ceilings,
+  `--unrestricted-mods`, dynamic hook handles and `mod.off`, chained multi-mod `func.replace`,
+  persistent nested `mod.storage`, cross-mod `mod.export`/`mod.call`, rich 2D RGBA canvas
+  primitives, full sound/BGM, party/battle/field/actor controls, input suppress/inject,
+  `host.info`/`host.settings`, Dev Room extensions, custom console commands, a persistent Developer
+  Console `lua` REPL, full PS1 RAM and named global access under `internals = ["ram"]`, and five new
+  strict-typed `bof3/*` SDK modules (`constants`, `color`, `codec`, `canvas`, `dev`).
+
 ### Changed
 
 - Scene presets now offer **2D HD** (low lighting and shadows) and **2D HD+** (high). Both keep the
@@ -32,9 +43,6 @@ All user-visible changes to the port. The format follows
   snapshots.
 - Restored retail 1x dialogue timing during scripted `--input` replays while keeping live confirm
   reveal-skip enabled.
-
-### Fixed
-
 - Motion Smoothing (**Smooth** and **Fluid**) no longer jitters from sub-VBlank phase noise above 60
   fps, removes Fluid velocity pulsing and camera nudge lurch, and preserves 2D sprite UV sampling
   above 1× scale.

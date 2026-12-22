@@ -40,6 +40,20 @@ data.has = function(name)
 end
 data.get = function(name, id) return native.read(canonical(name), id) end
 data.patch = function(name, id, fields) native.patch(canonical(name), id, fields) end
+data.count = function(name)
+    if not native.table_info then return 0 end
+    local count = native.table_info(canonical(name))
+    return count or 0
+end
+data.row_size = function(name)
+    if not native.table_info then return 0 end
+    local _, row_size = native.table_info(canonical(name))
+    return row_size or 0
+end
+data.tables = function()
+    local info = mods.hooks and mods.hooks() or nil
+    return if info and info.tables then info.tables else {}
+end
 
 local function bits(name)
     local function locate(bit)
@@ -93,6 +107,14 @@ party.recalculate = function(id) native.command("recalculate", id) end
 party.heal = function() party.restore(100,100) end
 party.zenny = function() return native.read("wallet", 0).zenny end
 party.set_zenny = function(value) native.patch("wallet", 0, {zenny=value}) end
+party.learn_ability = function(id, ability) native.command("learn_ability", id, ability) end
+party.equip_ability = function(id, ability) native.command("equip_ability", id, ability) end
+party.clear_abilities = function(id) native.command("clear_abilities", id) end
+party.set_level = function(id, level) native.command("set_level", id, level) end
+party.set_master = function(id, master) native.command("set_master", id, master) end
+party.learn_master_skills = function(id, master) native.command("learn_master_skills", id, master) end
+party.join = function(id) native.command("join_char", id) end
+party.leave = function(id) native.command("remove_char", id) end
 party.skills = domain("skills")
 game.party = party
 inventory = table.clone(inventory)
@@ -123,16 +145,29 @@ battle.status = function(slot, mask, enabled)
     battle.patch(slot,{status=if enabled then bit32.bor(old,mask) else bit32.band(old,bit32.bnot(mask))})
 end
 battle.start = function(id) native.command("encounter",id) end
+battle.start_formation = function(area,formation) native.command("encounter_formation",area,formation) end
+battle.end_battle = function(result) native.command("battle_end",result or 1) end
+battle.refill_ap = function() native.command("refill_ap") end
 battle.order = function(turn) return native.read("order", turn).slot end
 battle.swap_turns = function(a,b) native.command("swap_turns",a,b) end
 game.battle = battle
 game.field = domain("field")
 game.field.actors = domain("actors")
+game.field.spawn_actor = function(raw_id, x, y, z, vx, selection)
+    native.command("actor_spawn", raw_id, x or 0, y or 0, z or 0)
+end
+game.field.hide_actor = function(slot, hidden) native.command("actor_hide", slot, if hidden then 1 else 0) end
+game.field.interact_actor = function(slot) native.command("actor_interact", slot) end
+game.field.warp_to_actor = function(slot) native.command("actor_warp_to", slot) end
+game.field.bring_actor = function(slot) native.command("actor_bring", slot) end
 game.field.warp = function(area,x,y,facing) native.command("warp",area,x,y,facing or 0) end
+game.camera = domain("camera")
+game.scenario = domain("scenario")
 game.world = game.field
 game.flags = bits("flags")
 game.flags.story = bits("story")
 game.flags.chests = bits("chests")
+game.flags.search_spots = bits("search_spots")
 game.shops = domain("shops")
 game.fishing = domain("fishing")
 game.fairy = domain("fairy")
@@ -154,7 +189,7 @@ local tick, held, pressed, released = 0, 0, 0, 0
 local timers, nextId = {}, 0
 local function schedule(delay, callback, repeating)
     assert(delay >= 1 and delay <= 2147483647 and delay%1==0 and type(callback)=="function","invalid timer")
-    assert(#timers < 128,"timer limit reached")
+    assert(#timers < 1024,"timer limit reached")
     nextId += 1
     table.insert(timers, {id=nextId, due=tick+delay, period=if repeating then delay else 0, run=callback})
     return nextId
@@ -193,12 +228,12 @@ local filterAliases = {
     ["fairy.room_news"] = "minigame.fairy_room_news",
 }
 local function on(name, callback)
-    mods.on(eventAliases[name] or name, callback)
+    return mods.on(eventAliases[name] or name, callback)
 end
 local function filter(name, callback)
-    mods.filter(filterAliases[name] or name, callback)
+    return mods.filter(filterAliases[name] or name, callback)
 end
-game.events = {on=on, filter=filter, func=mods.func}
+game.events = {on=on, off=mods.off, filter=filter, func=mods.func}
 mod = table.clone(mods)
 mod.on = on
 mod.filter = filter
@@ -212,10 +247,16 @@ if native.text then
     }
 end
 local domains = {["text"]=native.text, ["game.party"]=native.read, ["game.battle"]=native.read, ["game.inventory"]=native.inventory,
-    ["game.field"]=native.read, ["data.patch"]=native.patch, ["ui.menu"]=native.register,
-    ["mod.settings"]=native.setting, ["mem"]=native.memory, ["ui.hud"]=native.draw,
-    ["input.rumble"]=hostInput and hostInput.rumble, ["audio.play_se"]=hostAudio and hostAudio.play_se,
-    ["ui.toast"]=hostUI and hostUI.toast, ["mod.emit"]=mods.emit, ["mod.on_custom"]=mods.on_custom}
+    ["game.field"]=native.read, ["game.camera"]=native.read, ["game.scenario"]=native.read,
+    ["data.patch"]=native.patch, ["data.count"]=native.table_info, ["ui.menu"]=native.register,
+    ["mod.settings"]=native.setting, ["mem"]=native.memory, ["mem.symbols"]=native.symbols,
+    ["ui.hud"]=native.draw, ["ui.canvas"]=native.draw_ex, ["ui.dev_room"]=native.dev_add_record,
+    ["input.rumble"]=hostInput and hostInput.rumble, ["input.suppress"]=hostInput and hostInput.suppress,
+    ["input.inject"]=hostInput and hostInput.inject, ["audio.play_se"]=hostAudio and hostAudio.play_se,
+    ["audio.play_bgm"]=native.command, ["ui.toast"]=hostUI and hostUI.toast,
+    ["mod.emit"]=mods.emit, ["mod.on_custom"]=mods.on_custom, ["mod.export"]=mods.export,
+    ["mod.call"]=mods.call, ["mod.read_asset"]=mods.read_asset, ["mod.off"]=mods.off,
+    ["host.settings"]=host and host.setting_get, ["console.register"]=console and console.register}
 mod.api = table.freeze({
     revision=mods.api.revision,
     has=function(name) return domains[name] ~= nil or mods.api.has(eventAliases[name] or filterAliases[name] or name) end,
@@ -233,8 +274,14 @@ input = {
     rumble=function(low,high,ms)
         if hostInput and hostInput.rumble then hostInput.rumble(low,high,ms) end
     end,
+    suppress=function(mask)
+        if hostInput and hostInput.suppress then hostInput.suppress(mask) end
+    end,
+    inject=function(mask)
+        if hostInput and hostInput.inject then hostInput.inject(mask) end
+    end,
     bind=function(mask,callback)
-        on("input",function(_,down) if bit32.btest(down,mask) then callback() end end)
+        return on("input",function(_,down) if bit32.btest(down,mask) then callback() end end)
     end,
 }
 if mods.api.has("frame") then
@@ -256,10 +303,65 @@ end
 ui = {
     text=function(x,y,text,color,size) native.draw(x,y,0,size or 20,color or 0xffffff,tostring(text)) end,
     rect=function(x,y,w,h,color) native.draw(x,y,w,h,color,"") end,
+    draw_ex=function(cmd)
+        if native.draw_ex then native.draw_ex(cmd) end
+    end,
+    border=function(x,y,w,h,color,thickness,rounding,alpha)
+        if native.draw_ex then
+            native.draw_ex({kind="border",x=x,y=y,w=w,h=h,color=color,thickness=thickness or 1,rounding=rounding or 0,alpha=alpha or 255})
+        end
+    end,
+    gradient=function(x,y,w,h,tl,tr,br,bl,alpha)
+        if native.draw_ex then
+            native.draw_ex({kind="gradient",x=x,y=y,w=w,h=h,color=tl,color2=tr,color3=br,color4=bl,alpha=alpha or 255})
+        end
+    end,
+    line=function(x1,y1,x2,y2,color,thickness,alpha)
+        if native.draw_ex then
+            native.draw_ex({kind="line",x=x1,y=y1,x2=x2,y2=y2,color=color,thickness=thickness or 1,alpha=alpha or 255})
+        end
+    end,
+    circle=function(x,y,radius,color,alpha)
+        if native.draw_ex then
+            native.draw_ex({kind="circle",x=x,y=y,w=radius,h=1,color=color,alpha=alpha or 255})
+        end
+    end,
+    triangle=function(x1,y1,x2,y2,x3,y3,color,alpha)
+        if native.draw_ex then
+            native.draw_ex({kind="triangle",x=x1,y=y1,x2=x2,y2=y2,x3=x3,y3=y3,color=color,alpha=alpha or 255})
+        end
+    end,
+    clip_push=function(x,y,w,h)
+        if native.draw_ex then native.draw_ex({kind="clip_push",x=x,y=y,w=w,h=h,color=0}) end
+    end,
+    clip_pop=function()
+        if native.draw_ex then native.draw_ex({kind="clip_pop",x=0,y=0,w=0,h=1,color=0}) end
+    end,
+    viewport=function()
+        return if hostUI and hostUI.viewport then hostUI.viewport() else {width=1280,height=720,safe_x=0,safe_y=0,safe_w=1280,safe_h=720,dpi=1}
+    end,
+    measure_text=function(text,size,bold)
+        if hostUI and hostUI.measure_text then return hostUI.measure_text(tostring(text),size or 20,bold or false) end
+        return #tostring(text)*(size or 20)*0.55, size or 20
+    end,
+    dev_room={
+        add_record=function(spec,cb) return native.dev_add_record ~= nil and native.dev_add_record(spec,cb) end,
+        add_station=function(spec,cb) return native.dev_add_station ~= nil and native.dev_add_station(spec,cb) end,
+    },
     toast=function(message,style)
         if hostUI and hostUI.toast then hostUI.toast(message,style) else game.message(message) end
     end,
 }
+if host then
+    host = {
+        info=host.info,
+        settings={
+            get=host.setting_get,
+            set=host.setting_set,
+            list=host.setting_list,
+        },
+    }
+end
 ui.panel=ui.rect
 ui.bar=function(x,y,w,h,fraction,color)
     ui.rect(x,y,w,h,0x202530)
@@ -269,12 +371,15 @@ audio = {
     cue=game.cue,
     sfx=function(id) native.command("sfx",id) end,
     play_se=function(id)
-        if hostAudio and hostAudio.play_se then hostAudio.play_se(id) else native.command("sfx",id) end
+        if hostAudio and hostAudio.play_se then hostAudio.play_se(id) else native.command("se",id) end
     end,
     bgm=function() return game.field.get().bgm end,
+    play_bgm=function(track,level,shape) native.command("bgm",track,level or 100,shape or 8) end,
+    stop_bgm=function() native.command("bgm_stop") end,
+    set_muted=function(muted) native.command("bgm_mute",if muted then 1 else 0) end,
 }
 if native.memory then
-    mem = {sym=native.symbol, read_bytes=native.memory, write_bytes=function(addr,bytes) native.memory(addr,#bytes,bytes) end}
+    mem = {sym=native.symbol, symbols=native.symbols, read_bytes=native.memory, write_bytes=function(addr,bytes) native.memory(addr,#bytes,bytes) end}
     for _, name in {"u8","u16","u32","i16","i32"} do
         local width = tonumber(string.sub(name,2))/8
         local read, write = buffer["read"..name], buffer["write"..name]

@@ -11,7 +11,7 @@ struct SdkModuleSource
     std::string_view source;
 };
 
-inline constexpr std::array<SdkModuleSource, 7U> kSdkModules{{
+inline constexpr std::array<SdkModuleSource, 12U> kSdkModules{{
     {"bof3/scaling", R"bof3sdk(@SDK_SCALING@)bof3sdk"},
     {"bof3/rules", R"bof3sdk(@SDK_RULES@)bof3sdk"},
     {"bof3/rng", R"bof3sdk(@SDK_RNG@)bof3sdk"},
@@ -19,5 +19,10 @@ inline constexpr std::array<SdkModuleSource, 7U> kSdkModules{{
     {"bof3/state", R"bof3sdk(@SDK_STATE@)bof3sdk"},
     {"bof3/events", R"bof3sdk(@SDK_EVENTS@)bof3sdk"},
     {"bof3/ui", R"bof3sdk(@SDK_UI@)bof3sdk"},
+    {"bof3/constants", R"bof3sdk(@SDK_CONSTANTS@)bof3sdk"},
+    {"bof3/color", R"bof3sdk(@SDK_COLOR@)bof3sdk"},
+    {"bof3/codec", R"bof3sdk(@SDK_CODEC@)bof3sdk"},
+    {"bof3/canvas", R"bof3sdk(@SDK_CANVAS@)bof3sdk"},
+    {"bof3/dev", R"bof3sdk(@SDK_DEV@)bof3sdk"},
 }};
 }

@@ -476,6 +476,8 @@ SaveStateEnvelope BuildCurrentSaveEnvelope(const Session& app)
     return env;
 }
 
+} // namespace
+
 void ApplySessionRules(const Session& app)
 {
     const bool locked = SessionAssistsLocked(app);
@@ -503,6 +505,9 @@ void ApplySessionRules(const Session& app)
     }
 }
 
+namespace
+{
+
 void OnOverlaySettingsChanged(Session& app)
 {
     const bool locked = SessionAssistsLocked(app);
@@ -516,6 +521,7 @@ void OnOverlaySettingsChanged(Session& app)
 #ifdef ENGINE_MOD_MANAGER
     app.mods.SetAllowNativeMods((app.options.allow_native_mods || app.settings.allow_native_mods) &&
                                 !locked);
+    app.mods.SetUnrestrictedMods(app.options.unrestricted_mods && !locked);
 #endif
     app.features.OnSettingsAll(app.settings, locked);
     ApplySessionRules(app);
@@ -715,6 +721,62 @@ void ConnectMods(OverlayConfig& config, Session& app)
         return true;
     };
     config.mod_manifest = [&app]() { return SaveModSelection(app); };
+    config.console_eval_lua = [&app](std::string_view code) -> std::pair<bool, std::string>
+    {
+        if (app.game == nullptr || app.game->scripts == nullptr)
+        {
+            return {false, "script bridge unavailable"};
+        }
+        if (!app.scripts)
+        {
+            app.scripts =
+                std::make_unique<ScriptSession>(*app.game->scripts, app.localization.Layers());
+            app.scripts->SetHostCallbacks(MakeScriptHostCallbacks(app));
+        }
+        const auto res = app.scripts->EvalRepl(code, app.settings.developer_mode);
+        return res ? std::pair{true, *res} : std::pair{false, res.error()};
+    };
+    config.console_script_cmd = [&app](std::string_view name,
+                                       std::string_view args) -> std::optional<std::string>
+    { return app.scripts ? app.scripts->ExecuteConsoleCommand(name, args) : std::nullopt; };
+    config.console_script_cmds = [&app]() -> std::vector<std::pair<std::string, std::string>>
+    {
+        return app.scripts ? app.scripts->ConsoleCommands()
+                           : std::vector<std::pair<std::string, std::string>>{};
+    };
+    config.console_mods_list = [&app]() -> std::string
+    {
+        if (!app.scripts)
+        {
+            return "no script mods loaded";
+        }
+        const auto loaded = app.scripts->LoadedMods();
+        if (loaded.empty())
+        {
+            return "no script mods loaded";
+        }
+        std::string out = "mods:";
+        for (const auto& info : loaded)
+        {
+            out += std::format(" {}@{}", info.id, info.version);
+        }
+        return out;
+    };
+    config.console_mods_reload = [&app]() -> std::string
+    {
+        if (app.game == nullptr || app.game->scripts == nullptr)
+        {
+            return "script bridge unavailable";
+        }
+        if (!app.scripts)
+        {
+            app.scripts =
+                std::make_unique<ScriptSession>(*app.game->scripts, app.localization.Layers());
+            app.scripts->SetHostCallbacks(MakeScriptHostCallbacks(app));
+        }
+        app.scripts->Load(app.mods, app.options.victory_seed);
+        return std::format("reloaded {} script mod(s)", app.scripts->LoadedMods().size());
+    };
     if (app.mods.CanInstall())
     {
         ConnectModStore(config, app);

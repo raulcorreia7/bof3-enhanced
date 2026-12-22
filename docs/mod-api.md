@@ -1,10 +1,11 @@
-# BOF3 mod API v1
+# BOF3 mod API v2 (backward-compatible with v1)
 
 A script pack needs a `mod.toml` at its root and at least one of `scripts/control.luau` and
 `scripts/data.luau`. Both run in one private Luau VM per pack. Build and install it like any
 [selectable pack](packs.md). The [workshop](../tests/features/mods/proofs/workshop) is runnable
 source. [Editor declarations](../sdk/luau/bof3.d.luau) cover the public tables; see
-[Hook ABI](hook-abi.md) for the native C hook seam.
+[Hook ABI](hook-abi.md) for the native C hook seam. Existing `api = 1` packs continue to work
+unchanged.
 
 ## A configurable rule
 
@@ -292,8 +293,71 @@ express the change. The player must approve the exact manifest and script payloa
 Changing a module invalidates that approval. Consent cannot be granted by a script.
 
 `mem.sym("g_Items")` resolves an allowed data table. `mem.read_bytes(address, size)` and
-`mem.write_bytes(address, bytes)` transfer 1–4096 bytes within one validated span. Integer helpers
-use `u8`, `u16`, `u32`, `i16` and `i32` suffixes in little-endian order. Only the low 64 KiB of
-guest RAM and selected pointer-free resident tables are exposed. The host rejects unmapped,
-crossing, native and shop-stock addresses. The player remains responsible for the meaning of bytes
-changed within those spans. Prefer `data.patch` for validated edits.
+`mem.write_bytes(address, bytes)` transfer 1-4096 bytes within one validated span (up to 65536 bytes
+with `api = 2` unrestricted budgets). Integer helpers use `u8`, `u16`, `u32`, `i16` and `i32`
+suffixes in little-endian order. Under `internals = ["memory"]` alone, only the low 64 KiB of guest
+RAM and selected pointer-free resident tables are exposed. Under `internals = ["ram"]` (or
+`["unrestricted"]`), the full 2 MiB PS1 RAM, 1 KiB scratchpad and 15 named resident globals are
+available via `mem.symbols()` and `mem.sym(name)`. Prefer `data.patch` for validated edits.
+
+## API v2 additions (unblocked SDK)
+
+- **Hybrid packs:** A single `mod.toml` may combine `api = 1` or `api = 2` scripts with `theme`,
+  `profile`, `localization`, `emblem`, `font`, `textures = true`, and native plugin payloads. Read
+  pack-local files safely with `mod.read_asset(path)` and `mod.list_assets(prefix?)` (rejects `..`,
+  absolute paths, NUL bytes, and symlinks).
+- **Capabilities & developer override:** Manifest capabilities now include `field.write`,
+  `audio.write`, `settings.write`, `input.write`, `render.write` (reserved for upcoming scene
+  lighting/atmosphere hooks), `dev.write`, `asset.read`, and `unrestricted` (or `"*"`). Launch with
+  `--unrestricted-mods` to bypass per-mod consent prompts outside `--vanilla` and RetroAchievements
+  Hardcore.
+- **Lifted ceilings & defaults:** Default script budgets are 32 MiB heap (configurable 1-512 MiB),
+  1,000,000 interrupts (0 disables the interrupt limit), 1024 settings/lists, 2048 settings rows,
+  4096 draw commands per frame, 1024 timers per pack, 256 hooks/API, 1024 registered functions,
+  65536 bytes per memory transfer, 16 MiB persistent `mod.storage`, and 256 KiB custom event
+  payloads. Direct `Vm::Create` callers retain strict defaults unless they opt into
+  `Limits::Unblocked(...)`.
+- **Dynamic hooks & chained replacements:** `mod.on`, `mod.filter`, `mod.func`, `mod.opcode`, and
+  `mod.on_custom` return integer handles that can be unregistered with `mod.off(handle)`. Runtime
+  hook registration and `data.override` / `text.patch` are allowed in live sessions. Multiple mods
+  defining `func.replace` chain so each wrapper's `original(...)` calls the previous mod before
+  reaching the native C original. Inspect active hooks with `mod.hooks()`, dynamic caps with
+  `mod.get_cap(name)`, and tables with `data.count(name)`, `data.row_size(name)`, and
+  `data.tables()`.
+- **Persistent nested storage & cross-mod IPC:** `mod.storage` and `mod.emit` / `mod.on_custom`
+  support nested tables (depth up to 16, cycle-checked, binary-safe strings) and persist atomically
+  to `mod-storage/<id>.dat` via `mod.save_storage()`, reload, and session exit. Share typed RPC
+  functions across mods with `mod.export(name, fn)`, `mod.call(modId, name, ...)`, and `mod.mods()`.
+- **Rich 2D canvas & viewport:** `ui.draw_ex(spec)`, `ui.border`, `ui.gradient`, `ui.line`,
+  `ui.circle`, `ui.triangle`, `ui.clip_push`, `ui.clip_pop`, `ui.viewport()`, and
+  `ui.measure_text(text, size?, bold?)` render translucent RGBA shapes, rounded panels, four-corner
+  gradients, and bold/outlined text. Unbalanced clip pushes unwind automatically each frame.
+- **Expanded game, audio, field, battle & party APIs:**
+  - `game.party`: `learn_ability`, `equip_ability`, `clear_abilities`, `set_level`, `set_master`,
+    `learn_master_skills`, `join`, `leave`.
+  - `game.battle`: writable `turn`, `boss`, `acting`, `action_type`, `action_id`, `target`,
+    `turn_cursor`; `start_formation`, `end_battle`, `refill_ap`.
+  - `game.field`: `map_width`, `map_height`, `spawn_actor`, `hide_actor`, `interact_actor`,
+    `warp_to_actor`, `bring_actor`, expanded actor fields, `game.camera`, `game.scenario`, and
+    `game.flags.search_spots`.
+  - `audio`: `play_se(id)` supports the full `0..65535` range; added `play_bgm`, `stop_bgm`, and
+    `set_muted`.
+  - `input`: `suppress(mask)` and `inject(mask)` apply per-frame pad overrides (gated off in
+    `--vanilla` and Hardcore).
+  - Data views: `dragon_forms`, `dragon_recipes`, `dragon_form_abilities`, `fishing_rods`,
+    `fishing_trades`, read-only `fairy_gifts` and `battle_learn_odds`.
+  - 26 of 28 public `HOOK_FUNC_*` originals are wired in `ModOriginal` (`Battle_RollEnemyDrops` and
+    `Battle_TryEscape` are `static` in the decomp and await upstream exposure).
+- **Host, Dev Room & console REPL:**
+  - `host.info()` and `host.settings.{get,set,list}` (write-gated in `--vanilla` and Hardcore).
+  - `ui.dev_room.add_record(spec, cb?)` and `ui.dev_room.add_station(spec, cb?)` register live Dev
+    Room rows and world-room stations with automatic reload/teardown cleanup.
+  - `console.register(name, help, cb)` adds custom commands to the Developer Console. Built-in
+    console commands `lua <code>` / `luau <code>` run a persistent unrestricted REPL (requires
+    Developer Mode and unlocked assists), and `mods` / `mods reload` inspect or hot-reload script
+    packs.
+- **Additional strict-typed SDK modules (`sdk/luau/bof3/`):** `bof3/constants`, `bof3/color`,
+  `bof3/codec`, `bof3/canvas`, and `bof3/dev` join the existing seven embedded modules.
+- **Planned render hook seam (`render.write`):** `render.lighting.set_spell_rule`,
+  `render.atmosphere`, `render.lights`, and `render.materials` are reserved follow-up hooks to wire
+  after the PGXP/lighting/shader PR lands.

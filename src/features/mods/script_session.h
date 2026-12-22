@@ -2,13 +2,20 @@
 
 #include "features/mods/v1/runtime.h"
 #include "features/mods/v1/vm.h"
+#include "runtime/dev_room.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
+#include <expected>
+#include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace engine
@@ -37,6 +44,16 @@ struct ScriptHostCallbacks
     std::function<int()> rumble_strength;
     std::function<bool()> assists_locked;
     std::function<void(std::string_view, std::string_view)> toast;
+    std::function<modding::v1::ViewportInfo()> viewport;
+    std::function<std::pair<float, float>(std::string_view, float, bool)> measure_text;
+    std::function<std::optional<std::string>(std::string_view)> host_setting_get;
+    std::function<bool(std::string_view, std::string_view)> host_setting_set;
+    std::function<std::vector<std::string>()> host_setting_list;
+    std::function<modding::v1::HostInfo()> host_info;
+    std::function<bool(const machine::DevRoomExtension*)> dev_room_register_ext;
+    std::function<void(const machine::DevRoomExtension*)> dev_room_unregister_ext;
+    std::function<bool(const machine::DevRoomWorldExtension*)> dev_room_register_world_ext;
+    std::function<void(const machine::DevRoomWorldExtension*)> dev_room_unregister_world_ext;
 };
 
 class ScriptSession final : public modding::v1::IModActions
@@ -52,10 +69,63 @@ public:
     void Step(ModManager& manager, std::uint16_t buttons, bool watch, std::uint32_t seed);
     void Action(std::string_view id, std::size_t setting);
     void Render(const ui::Canvas& canvas) const;
+    void SaveStorage() override;
 
     [[nodiscard]] bool Visible() const { return !m_draw.empty() || m_toast_until > m_tick; }
 
+    [[nodiscard]] std::uint16_t ApplyInputOverrides(std::uint16_t raw_buttons) const noexcept;
+    [[nodiscard]] std::optional<std::string> ExecuteConsoleCommand(std::string_view name,
+                                                                   std::string_view args);
+    [[nodiscard]] std::vector<std::pair<std::string, std::string>> ConsoleCommands() const;
+    [[nodiscard]] std::expected<std::string, std::string> EvalRepl(std::string_view code,
+                                                                   bool developer_mode);
+
+    [[nodiscard]] std::vector<modding::v1::ModInfo> LoadedMods() const
+    {
+        return m_runtime.LoadedMods();
+    }
+
 private:
+    struct PackAssetSource
+    {
+        std::string id;
+        std::filesystem::path source_path;
+        bool from_archive = false;
+    };
+
+    struct RegisteredDevRecord
+    {
+        std::string mod_id;
+        int callback_id = 0;
+        int tab = 0;
+        std::string id;
+        std::string label;
+        std::string summary;
+        std::string detail;
+        std::string action_label;
+    };
+
+    struct RegisteredDevStation
+    {
+        ScriptSession* owner = nullptr;
+        std::string mod_id;
+        int callback_id = 0;
+        int room = 0;
+        int x = 0;
+        int y = 0;
+        std::string id;
+        std::string label;
+        std::string detail;
+    };
+
+    struct RegisteredConsoleCmd
+    {
+        std::string name;
+        std::string help;
+        std::string mod_id;
+        int callback_id = 0;
+    };
+
     bool LevelLocked(int character) const override;
     void SetLevelLocked(int character, bool locked) override;
     void RestoreParty(int hp_percent, int ap_percent) override;
@@ -70,22 +140,67 @@ private:
     void PlaySe(int id) override;
     void Toast(std::string_view text, std::string_view style) override;
     [[nodiscard]] bool AssistsLocked() const override;
+    [[nodiscard]] modding::v1::ViewportInfo Viewport() const override;
+    [[nodiscard]] std::pair<float, float> MeasureText(std::string_view text, float size,
+                                                      bool bold) const override;
+    [[nodiscard]] std::optional<std::string> ReadAsset(std::string_view mod_id,
+                                                       std::string_view path) const override;
+    [[nodiscard]] std::vector<std::string> ListAssets(std::string_view mod_id,
+                                                      std::string_view prefix) const override;
+    [[nodiscard]] std::optional<std::string> HostSettingGet(std::string_view id) const override;
+    bool HostSettingSet(std::string_view id, std::string_view value) override;
+    [[nodiscard]] std::vector<std::string> HostSettingList() const override;
+    [[nodiscard]] modding::v1::HostInfo GetHostInfo() const override;
+    void SuppressInput(std::uint16_t mask) override;
+    void InjectInput(std::uint16_t mask) override;
+    bool RegisterDevRoomRecord(std::string_view mod_id, const modding::v1::DevRoomRecordSpec& spec,
+                               int callback_id) override;
+    bool RegisterDevRoomStation(std::string_view mod_id,
+                                const modding::v1::DevRoomStationSpec& spec,
+                                int callback_id) override;
+    bool RegisterConsoleCommand(std::string_view mod_id, std::string_view name,
+                                std::string_view help, int callback_id) override;
+
+    static int DevRecordCount(void* context);
+    static bool DevRecordAt(void* context, int index, machine::DevRoomExtensionRecord& out);
+    static bool DevRecordInvoke(void* context, int record_index, char* result,
+                                std::size_t result_cap);
+    static int DevStationCount(void* context);
+    static bool DevStationAt(void* context, int index, machine::DevRoomWorldStation& out);
+    static bool DevStationInvoke(void* context, char* result, std::size_t result_cap);
+
+    void ClearExtensions();
+    [[nodiscard]] std::string LoadStoredData(std::string_view id) const;
     void PublishText(const ModManager& manager) const;
     void Changes(ModManager& manager);
     bool Add(modding::v1::CModRuntime& next, ModManager& manager, std::size_t index,
              std::uint32_t seed);
+
     const modding::v1::ScriptBridge& m_bridge;
     std::shared_ptr<ui::LocalizationLayers> m_localization;
     ScriptHostCallbacks m_callbacks;
     std::vector<modding::v1::HookSpec> m_specs;
     modding::v1::CModRuntime m_runtime;
+    std::unique_ptr<modding::v1::Vm> m_repl_vm;
+    std::filesystem::path m_storage_dir;
+    std::map<std::string, PackAssetSource, std::less<>> m_pack_assets;
+    std::vector<RegisteredDevRecord> m_ext_records;
+    std::deque<RegisteredDevStation> m_ext_stations;
+    std::vector<RegisteredConsoleCmd> m_console_cmds;
+    machine::DevRoomExtension m_dev_ext{};
+    machine::DevRoomWorldExtension m_dev_world_ext{};
+    bool m_dev_ext_registered = false;
+    bool m_dev_world_ext_registered = false;
     std::vector<modding::v1::DrawCommand> m_draw;
+    mutable modding::v1::ViewportInfo m_last_viewport{};
     static constexpr std::uint32_t kDefaultToastRgb = 0xFFFFFFU;
     std::string m_toast;
     std::uint32_t m_toast_color = kDefaultToastRgb;
     std::int64_t m_toast_until = 0;
     std::int64_t m_tick = 0;
     std::uint16_t m_buttons = 0;
+    std::uint16_t m_suppress_mask = 0;
+    std::uint16_t m_inject_mask = 0;
     int m_mode = -1;
 };
 }
