@@ -10,7 +10,7 @@ build_image() {
     else
         args+=(--pull)
     fi
-    docker "${args[@]}" "$SCRIPT_DIR"
+    DOCKER_BUILDKIT=1 docker "${args[@]}" "$SCRIPT_DIR"
 }
 
 ensure_container() {
@@ -53,11 +53,11 @@ container_exec() {
         run --rm
         --user "$(id -u):$(id -g)"
         -e HOME=/tmp/home
-        -e CCACHE_DIR=/src/build/.ccache
+        -e CCACHE_DIR=/ccache
         -e LANG=C.UTF-8
     )
     [[ -n $epoch ]] && args+=(-e "SOURCE_DATE_EPOCH=$epoch")
-    args+=(-v "$REPO_ROOT:/src" -w /src "$CONTAINER")
+    args+=(-v bof3-ccache:/ccache -v "$REPO_ROOT:/src" -w /src "$CONTAINER")
     docker "${args[@]}" "$@"
 }
 

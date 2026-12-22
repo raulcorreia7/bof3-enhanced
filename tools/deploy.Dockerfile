@@ -3,7 +3,13 @@
 # Ubuntu 24.04 is the newest Ubuntu baseline that runs on SteamOS (glibc 2.41): 26.04 ships glibc 2.43 and 26.10 ships glibc 2.44.
 # Packages stay at the latest 24.04 updates; `tools/deploy.sh image` pulls the latest base.
 FROM ubuntu:24.04
-ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 CC=gcc-14 CXX=g++-14
+ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 CC=gcc-14 CXX=g++-14 \
+    CCACHE_DIR=/ccache \
+    CCACHE_COMPRESS=1 \
+    CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime \
+    CCACHE_MAXSIZE=10G \
+    CMAKE_C_COMPILER_LAUNCHER=ccache \
+    CMAKE_CXX_COMPILER_LAUNCHER=ccache
 RUN dpkg --add-architecture arm64 \
     && rm -f /etc/apt/sources.list.d/ubuntu.sources \
     && printf '%s\n' \
@@ -47,4 +53,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     libxrandr-dev:arm64 libxcursor-dev:arm64 libxi-dev:arm64 libxfixes-dev:arm64 \
     libxss-dev:arm64 libxtst-dev:arm64 libxrender-dev:arm64 \
     gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev \
-    wine64
+    wine64 \
+    && mkdir -p /ccache \
+    && chmod 1777 /ccache
