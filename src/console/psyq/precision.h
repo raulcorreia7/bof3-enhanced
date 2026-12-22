@@ -9,6 +9,11 @@ typedef struct
     float depth;
     uint32_t packed;
     uint64_t source;
+    float view_x;
+    float view_y;
+    float focal;
+    float cx;
+    float cy;
 } PreciseVertex;
 
 PSYQ_EXTERN_C_BEGIN

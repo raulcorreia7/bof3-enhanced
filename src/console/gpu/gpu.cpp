@@ -658,6 +658,11 @@ PrimitiveOwner FindPrimitiveOwner(const void* packet) noexcept
             {
                 s_owner_hooks.sprite_subpixel(packet, &owner.sub_x, &owner.sub_y);
             }
+            if (s_owner_hooks.sprite_world_pos != nullptr)
+            {
+                s_owner_hooks.sprite_world_pos(packet, &owner.world_x, &owner.world_y,
+                                               &owner.world_z, &owner.has_world_pos);
+            }
         }
         else if (owner.name && s_owner_hooks.raised)
         {

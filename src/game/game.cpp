@@ -55,6 +55,8 @@ extern "C"
     std::uint16_t ItemIconPacketKey(const void* packet);
     std::uint64_t FieldOwnerLookup(const void* packet, const std::int16_t** anchor);
     void SpriteSubpixelOffset(const void* packet, float* out_x, float* out_y);
+    void SpriteWorldPosition(const void* packet, float* out_x, float* out_y, float* out_z,
+                             bool* out_valid);
 #ifdef ENHANCED_RETROACHIEVEMENTS
     std::uint16_t ObservedArea(void);
 #endif
@@ -167,6 +169,7 @@ bool OnBoot(psx::IDiscSource& disc, machine::OverlayRegistry& overlays)
         .item_key = &ItemIconPacketKey,
         .sprite_key = &SpriteStepPacketKey,
         .sprite_subpixel = &SpriteSubpixelOffset,
+        .sprite_world_pos = &SpriteWorldPosition,
     };
     psx::SetPrimitiveOwner(&FieldOwnerLookup, owners);
     overlays.SetSlotHooks(NativeSlotHooks());

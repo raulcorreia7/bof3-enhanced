@@ -300,6 +300,21 @@ bool ValidTriangleSpan(const GpuVertex& a, const GpuVertex& b, const GpuVertex& 
     return dx < kVramWidth && dy < kVramHeight;
 }
 
+void StorePendingPreProj(FieldMotion& motion, std::size_t index, const PreciseVertex& point)
+{
+    motion.sources[index] = point.source;
+    const bool has_preproj = point.focal > 0.0F && point.depth > 0.0F &&
+                             std::isfinite(point.view_x) && std::isfinite(point.view_y);
+    motion.pending_preproj[index] = has_preproj ? FieldMotion::PreProjVertex{.view_x = point.view_x,
+                                                                             .view_y = point.view_y,
+                                                                             .view_z = point.depth,
+                                                                             .focal = point.focal,
+                                                                             .cx = point.cx,
+                                                                             .cy = point.cy,
+                                                                             .valid = true}
+                                                : FieldMotion::PreProjVertex{};
+}
+
 void ApplyProjection(const GpuPacketWord* packets,
                      const std::array<const void*, kQuadVertices>& xy_addrs,
                      std::span<GpuVertex> vertices)
@@ -337,13 +352,14 @@ void ApplyProjection(const GpuPacketWord* packets,
             return;
         }
     }
+    auto& motion = ActiveGpu().motion_state.motion;
     for (std::size_t i = 0; i < vertices.size(); ++i)
     {
         if (psx::PrecisionEnabled())
         {
             vertices[i].projected = {points[i].x, points[i].y, points[i].depth};
         }
-        ActiveGpu().motion_state.motion.sources[i] = points[i].source;
+        StorePendingPreProj(motion, i, points[i]);
     }
 }
 

@@ -395,7 +395,8 @@ void SetMotionInterpolationAlpha(float vblank_alpha, bool fractional_present = t
 [[nodiscard]] float MotionInterpolationAlphaValue() noexcept;
 [[nodiscard]] double DisplayRefreshHz() noexcept;
 void SetGpuRebuildCallback(void (*fn)(void*) noexcept, void* user = nullptr) noexcept;
-void QueueFieldMotion(std::uint64_t vblank, bool continuous);
+void QueueFieldMotion(std::uint64_t vblank, bool continuous,
+                      const psx::FieldCameraSnapshot* camera = nullptr);
 void ResetFieldMotion();
 [[nodiscard]] float GetFlashDampAlpha();
 [[nodiscard]] DisplayViewport GetDisplayViewport();

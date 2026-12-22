@@ -13,6 +13,7 @@
 #include "console/gpu/video.h"
 #include "console/kernel/kernel.h"
 #include "console/kernel/vsync.h"
+#include "console/psyq/libgte.h"
 
 #include "api/hooks/bof3_hook_abi.h"
 #include "base/log.h"
@@ -1267,6 +1268,31 @@ extern "C"
         s_last_field_camera_valid = false;
     }
 
+    psx::FieldCameraSnapshot BuildFieldCameraSnapshot(const Bof3FieldCamera& pose,
+                                                      std::uint64_t epoch) noexcept
+    {
+        std::int32_t cx = 0;
+        std::int32_t cy = 0;
+        ReadGeomOffset(&cx, &cy);
+        constexpr float kPixelCenter = 0.5F;
+        return psx::FieldCameraSnapshot{
+            .x = pose.x,
+            .y = pose.y,
+            .height = pose.height,
+            .pitch = pose.pitch,
+            .roll = pose.roll,
+            .yaw = pose.yaw,
+            .offset_x = pose.offset_x,
+            .offset_y = pose.offset_y,
+            .offset_z = pose.offset_z,
+            .focal = static_cast<float>(ReadGeomScreen()),
+            .cx = static_cast<float>(cx) - kPixelCenter,
+            .cy = static_cast<float>(cy) - kPixelCenter,
+            .epoch = epoch,
+            .valid = true,
+        };
+    }
+
     void Port_OnFieldCamera(Bof3FieldCamera pose)
     {
         s_last_field_camera_frame = pose.frame;
@@ -1287,7 +1313,9 @@ extern "C"
         s_camera.Record({pose, tick});
         if (s_field_camera_host.queue_field_motion != nullptr)
         {
-            s_field_camera_host.queue_field_motion(tick, s_camera.HasPair());
+            const psx::FieldCameraSnapshot snapshot =
+                BuildFieldCameraSnapshot(pose, s_camera.Epoch());
+            s_field_camera_host.queue_field_motion(tick, s_camera.HasPair(), &snapshot);
         }
         if (!log_trace)
         {
