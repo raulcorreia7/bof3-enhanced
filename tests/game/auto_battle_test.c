@@ -42,6 +42,12 @@ void* Port_HookTableBase(const char* name, const volatile void* default_base)
     return (void*)(uintptr_t)default_base;
 }
 
+uint32_t Port_HookTableCount(const char* name, uint32_t default_count)
+{
+    (void)name;
+    return default_count;
+}
+
 MenuPanelTask g_UIPanelTasks[MENU_PANEL_COUNT];
 PadState g_PadStates[2];
 

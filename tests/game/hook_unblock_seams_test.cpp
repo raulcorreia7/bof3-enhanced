@@ -19,6 +19,7 @@
 extern "C"
 {
     void* Port_HookTableBase(const char* name, const volatile void* default_base);
+    std::uint32_t Port_HookTableCount(const char* name, std::uint32_t default_count);
     std::int64_t Port_HookCap(const char* name, std::int64_t default_val);
     game::HookOverlayFn Port_HookOverlayDispatch(int overlay_id, game::HookOverlayFn fn);
     int Port_HookScriptOpcode(void* ctx, int op);
@@ -120,26 +121,36 @@ void TestTableBaseAndVanillaBypass()
     int custom_table = 4;
 
     Check(Port_HookTableBase("items", &retail_items) == &retail_items);
+    Check(Port_HookTableCount("items", 92U) == 92U);
 
     game::SetHookTableBase("items", &expanded_items);
+    game::SetHookTableCount("items", 512U);
     Check(Port_HookTableBase("items", &retail_items) == &expanded_items);
+    Check(Port_HookTableCount("items", 92U) == 512U);
 
     game::SetHookTableBase("custom_mod_table", &custom_table);
+    game::SetHookTableCount("custom_mod_table", 1024U);
     Check(Port_HookTableBase("custom_mod_table", &retail_items) == &custom_table);
+    Check(Port_HookTableCount("custom_mod_table", 16U) == 1024U);
 
     game::SetHookTableBaseHandler(&DynamicTableBase);
     Check(Port_HookTableBase("spells", &retail_spells) != &retail_spells);
 
-    // --vanilla strictly bypasses all table-base redirects
+    // --vanilla strictly bypasses all table-base and table-count redirects
     game::SetVanillaMode(true);
     Check(Port_HookTableBase("items", &retail_items) == &retail_items);
+    Check(Port_HookTableCount("items", 92U) == 92U);
     Check(Port_HookTableBase("spells", &retail_spells) == &retail_spells);
     Check(Port_HookTableBase("custom_mod_table", &retail_items) == &retail_items);
+    Check(Port_HookTableCount("custom_mod_table", 16U) == 16U);
 
     game::SetVanillaMode(false);
     game::ClearHookTableBase("items");
+    game::ClearHookTableCount("items");
     Check(Port_HookTableBase("items", &retail_items) == &retail_items);
+    Check(Port_HookTableCount("items", 92U) == 92U);
     game::ClearAllUnblockHooks();
+    Check(Port_HookTableCount("custom_mod_table", 16U) == 16U);
 }
 
 void TestGeneratedRowBindings()
