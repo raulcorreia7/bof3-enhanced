@@ -1,6 +1,7 @@
 set(_machine_sources
     game_module_loader.cpp
     overlay_registry.cpp
+    saves/save_store.cpp
 )
 
 set(_machine_headers
@@ -14,6 +15,7 @@ set(_machine_headers
     ../api/runtime/images.h
     ../api/runtime/overlay_registry.h
     ../api/runtime/save_codec.h
+    saves/save_store.h
     ../api/runtime/text_output.h
     ../api/runtime/ui_skin.h
 )
@@ -37,6 +39,7 @@ target_link_libraries(
     PRIVATE bof3_warnings
 )
 target_include_directories(bof3_machine PUBLIC "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
+target_include_directories(bof3_machine SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
 
 if(ENHANCED_HAS_SDL)
     add_library(bof3_digest_log STATIC diagnostics/digest_log.cpp)

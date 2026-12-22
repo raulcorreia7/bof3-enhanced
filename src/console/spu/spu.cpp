@@ -196,7 +196,6 @@ constexpr std::uint32_t kReverbOutMask = kReverbOutSize - 1U;
 constexpr std::uint32_t kReverbDownDelay = 19U;
 constexpr std::uint32_t kReverbUpDelay = 10U;
 constexpr int kReverbUpTaps = 20;
-constexpr int kReverbHalfTaps = kReverbUpTaps / 2;
 constexpr std::uint8_t kReverbScanDelayBlocks = 8U;
 constexpr std::uint32_t kNoiseTimerBase = 0x20000U;
 constexpr std::int32_t kMixGainUnityQ8 = 256;
@@ -315,6 +314,7 @@ inline void StoreRamLeS16Ptr(std::uint8_t* ptr, std::int32_t value) noexcept
 
 [[nodiscard]] inline std::int32_t ReverbFirDot20Scalar(const std::int16_t* samples) noexcept
 {
+    constexpr int kReverbHalfTaps = kReverbUpTaps / 2;
     std::int32_t acc = 0;
     for (int i = 0; i < kReverbHalfTaps; ++i)
     {
