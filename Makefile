@@ -28,7 +28,7 @@ KACL ?= $(if $(shell command -v kacl-cli 2>/dev/null),kacl-cli,uvx --quiet --fro
 CMAKE_VERSION = $(shell sed -n 's/^project.bof3-port VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup sync decomp-bump debug build release tests test pgo package deploy android android-test bof3-classic-psx changelog release-check release-notes release-prepare run format format-check check-luau lint check-boundaries check slice sim soak bench doctor clean distclean
+.PHONY: help presets setup sync decomp-bump debug build release dev test-dev classic test-classic tests test pgo package deploy android android-test bof3-classic-psx changelog release-check release-notes release-prepare run format format-check check-luau lint check-boundaries check slice sim soak bench doctor clean distclean
 
 ##@ Start
 help: ## Show this list.
@@ -66,6 +66,20 @@ debug: build ## Alias for build (debug preset).
 
 release: ## Build the optimized game binary for RELEASE_PRESET into build/<release preset>/bin.
 	$(MAKE) build PRESET=$(RELEASE_PRESET)
+
+dev: ## Configure and build the fast linux-dev inner-loop preset.
+	cmake --preset linux-dev -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
+	cmake --build --preset linux-dev $(if $(JOBS),-j $(JOBS))
+
+test-dev: dev ## Run unit tests for the fast linux-dev preset.
+	SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy ctest --test-dir build/linux-dev --output-on-failure $(if $(JOBS),-j $(JOBS))
+
+classic: ## Configure and build the minimal portable bof3-classic target.
+	cmake --preset linux-classic -DBOF3_DECOMP_DIR=$(BOF3_DECOMP_DIR) $(CMAKE_ARGS)
+	cmake --build --preset linux-classic $(if $(JOBS),-j $(JOBS))
+
+test-classic: classic ## Run bof3-classic tests including classic_symbol_check.
+	SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy ctest --test-dir build/linux-classic --output-on-failure $(if $(JOBS),-j $(JOBS))
 
 headers: $(BUILD_DIR)/build.ninja ## Verify interface header sets for PRESET.
 	cmake --build --preset $(PRESET) --target all_verify_interface_header_sets $(if $(JOBS),-j $(JOBS))
