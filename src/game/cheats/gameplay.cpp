@@ -77,59 +77,69 @@ std::array<ManagedHookCap, kManagedCapCount> s_managed_caps = {{
     {"ap"},
 }};
 
+void FillRewardEconomyOptions(RewardOptions& out, const runtime::CheatFrame& frame) noexcept
+{
+    out.leveling_speed = frame.leveling_speed;
+    out.zenny_multiplier = frame.currency_multiplier;
+    out.drop_rate_multiplier = frame.drop_rate_multiplier;
+    out.item_multiplier = frame.item_multiplier;
+    out.fish_multiplier = frame.fish_multiplier;
+    out.second_wind = static_cast<std::uint8_t>(frame.second_wind);
+    out.shared_training = static_cast<std::uint8_t>(frame.shared_training);
+    out.keep_fishing_lure = static_cast<std::uint8_t>(frame.keep_fishing_lure);
+    out.no_random_encounters = static_cast<std::uint8_t>(frame.no_random_encounters);
+    out.encounter_rate_percent = frame.encounter_rate_percent;
+    out.bench_exp_percent = frame.bench_exp_percent;
+    out.learn_rate_mode = frame.learn_rate_mode;
+    out.steal_rate_mode = frame.steal_rate_mode;
+    out.escape_rate_mode = frame.escape_rate_mode;
+    out.learn_rate_percent = frame.learn_rate_percent;
+    out.steal_rate_percent = frame.steal_rate_percent;
+    out.escape_rate_percent = frame.escape_rate_percent;
+    out.rng_mode = frame.rng_mode;
+}
+
+void FillRewardScalingAndFlags(RewardOptions& out, const runtime::CheatFrame& frame) noexcept
+{
+    out.scaling_curve = frame.scaling_curve;
+    out.max_level = frame.max_level;
+    out.master_penalty_mode = frame.master_penalty_mode;
+    out.master_level_mode = frame.master_level_mode;
+    out.post_battle_recovery = frame.post_battle_recovery;
+    out.battle_regen_percent = frame.battle_regen_percent;
+    out.magic_int_scaling = frame.magic_int_scaling;
+    out.healing_int_scaling = frame.healing_int_scaling;
+    out.skill_pwr_scaling = frame.skill_pwr_scaling;
+    out.crit_agi_scaling = frame.crit_agi_scaling;
+    out.turn_speed_scaling = frame.turn_speed_scaling;
+    out.monster_level_scaling = frame.monster_level_scaling;
+    out.monster_level_offset = frame.monster_level_offset;
+    out.monster_level_target = frame.monster_level_target;
+    out.field_step_regen = frame.field_step_regen;
+    out.field_step_regen_percent = frame.field_step_regen_percent;
+    out.ap_cost_percent = frame.ap_cost_percent;
+    out.dragon_ap_percent = frame.dragon_ap_percent;
+    out.shop_buy_percent = frame.shop_buy_percent;
+    out.shop_sell_percent = frame.shop_sell_percent;
+    out.fairy_speed = frame.fairy_speed;
+    out.fishing_tension_mode = frame.fishing_tension_mode;
+    out.desert_water_mode = frame.desert_water_mode;
+    out.always_run = static_cast<std::uint8_t>(frame.always_run);
+    out.master_learn_all = static_cast<std::uint8_t>(frame.master_learn_all);
+    out.free_skill_notes = static_cast<std::uint8_t>(frame.free_skill_notes);
+    out.always_sort = static_cast<std::uint8_t>(frame.always_sort);
+    out.uncapped_damage = static_cast<std::uint8_t>(frame.uncapped_damage);
+    out.desert_compass = static_cast<std::uint8_t>(frame.desert_compass);
+    out.explicit_zeros = 1U;
+    out.level_lock = frame.level_lock;
+}
+
 RewardOptions BuildRewardOptions(const runtime::CheatFrame& frame) noexcept
 {
-    return RewardOptions{
-        .leveling_speed = frame.leveling_speed,
-        .zenny_multiplier = frame.currency_multiplier,
-        .drop_rate_multiplier = frame.drop_rate_multiplier,
-        .item_multiplier = frame.item_multiplier,
-        .fish_multiplier = frame.fish_multiplier,
-        .second_wind = static_cast<std::uint8_t>(frame.second_wind),
-        .shared_training = static_cast<std::uint8_t>(frame.shared_training),
-        .keep_fishing_lure = static_cast<std::uint8_t>(frame.keep_fishing_lure),
-        .no_random_encounters = static_cast<std::uint8_t>(frame.no_random_encounters),
-        .encounter_rate_percent = frame.encounter_rate_percent,
-        .bench_exp_percent = frame.bench_exp_percent,
-        .learn_rate_mode = frame.learn_rate_mode,
-        .steal_rate_mode = frame.steal_rate_mode,
-        .escape_rate_mode = frame.escape_rate_mode,
-        .learn_rate_percent = frame.learn_rate_percent,
-        .steal_rate_percent = frame.steal_rate_percent,
-        .escape_rate_percent = frame.escape_rate_percent,
-        .rng_mode = frame.rng_mode,
-        .scaling_curve = frame.scaling_curve,
-        .max_level = frame.max_level,
-        .master_penalty_mode = frame.master_penalty_mode,
-        .master_level_mode = frame.master_level_mode,
-        .post_battle_recovery = frame.post_battle_recovery,
-        .battle_regen_percent = frame.battle_regen_percent,
-        .magic_int_scaling = frame.magic_int_scaling,
-        .healing_int_scaling = frame.healing_int_scaling,
-        .skill_pwr_scaling = frame.skill_pwr_scaling,
-        .crit_agi_scaling = frame.crit_agi_scaling,
-        .turn_speed_scaling = frame.turn_speed_scaling,
-        .monster_level_scaling = frame.monster_level_scaling,
-        .monster_level_offset = frame.monster_level_offset,
-        .monster_level_target = frame.monster_level_target,
-        .field_step_regen = frame.field_step_regen,
-        .field_step_regen_percent = frame.field_step_regen_percent,
-        .ap_cost_percent = frame.ap_cost_percent,
-        .dragon_ap_percent = frame.dragon_ap_percent,
-        .shop_buy_percent = frame.shop_buy_percent,
-        .shop_sell_percent = frame.shop_sell_percent,
-        .fairy_speed = frame.fairy_speed,
-        .fishing_tension_mode = frame.fishing_tension_mode,
-        .desert_water_mode = frame.desert_water_mode,
-        .always_run = static_cast<std::uint8_t>(frame.always_run),
-        .master_learn_all = static_cast<std::uint8_t>(frame.master_learn_all),
-        .free_skill_notes = static_cast<std::uint8_t>(frame.free_skill_notes),
-        .always_sort = static_cast<std::uint8_t>(frame.always_sort),
-        .uncapped_damage = static_cast<std::uint8_t>(frame.uncapped_damage),
-        .desert_compass = static_cast<std::uint8_t>(frame.desert_compass),
-        .explicit_zeros = 1U,
-        .level_lock = frame.level_lock,
-    };
+    RewardOptions opts{};
+    FillRewardEconomyOptions(opts, frame);
+    FillRewardScalingAndFlags(opts, frame);
+    return opts;
 }
 
 void ApplyManagedCaps(const runtime::CheatFrame& frame)

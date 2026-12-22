@@ -62,60 +62,74 @@ std::uint16_t TurboConfirm::Apply(std::uint16_t port1, bool enabled, std::int64_
     return port1;
 }
 
+namespace
+{
+void FillCheatFrameEconomy(runtime::CheatFrame& out, const CheatSettings& s, bool hardcore_locked,
+                           int rng_mode) noexcept
+{
+    out.no_random_encounters = s.no_random_encounters;
+    out.fast_run = s.fast_run;
+    out.fast_run_speed_percent = s.fast_run_speed;
+    out.leveling_speed = s.leveling_speed;
+    out.currency_multiplier = s.zenny_multiplier;
+    out.drop_rate_multiplier = s.drop_rate_multiplier;
+    out.item_multiplier = s.item_multiplier;
+    out.fish_multiplier = s.fish_multiplier;
+    out.encounter_rate_percent = s.encounter_rate;
+    out.bench_exp_percent = s.bench_exp_percent;
+    out.learn_rate_mode = s.learn_rate_mode;
+    out.steal_rate_mode = s.steal_rate_mode;
+    out.escape_rate_mode = s.escape_rate_mode;
+    out.learn_rate_percent = s.learn_rate_percent;
+    out.steal_rate_percent = s.steal_rate_percent;
+    out.escape_rate_percent = s.escape_rate_percent;
+    out.rng_mode = hardcore_locked ? 0 : rng_mode;
+}
+
+void FillCheatFrameScalingAndFlags(runtime::CheatFrame& out, const CheatSettings& s) noexcept
+{
+    out.scaling_curve = s.scaling_curve;
+    out.max_level = s.max_level;
+    out.master_penalty_mode = s.master_penalty_mode;
+    out.master_level_mode = s.master_level_mode;
+    out.post_battle_recovery = s.post_battle_recovery;
+    out.battle_regen_percent = s.battle_regen_percent;
+    out.magic_int_scaling = s.magic_int_scaling;
+    out.healing_int_scaling = s.healing_int_scaling;
+    out.skill_pwr_scaling = s.skill_pwr_scaling;
+    out.crit_agi_scaling = s.crit_agi_scaling;
+    out.turn_speed_scaling = s.turn_speed_scaling;
+    out.monster_level_scaling = s.monster_level_scaling;
+    out.monster_level_offset = s.monster_level_offset;
+    out.monster_level_target = s.monster_level_target;
+    out.field_step_regen = s.field_step_regen;
+    out.field_step_regen_percent = s.field_step_regen_percent;
+    out.ap_cost_percent = s.ap_cost_percent;
+    out.dragon_ap_percent = s.dragon_ap_percent;
+    out.shop_buy_percent = s.shop_buy_percent;
+    out.shop_sell_percent = s.shop_sell_percent;
+    out.fairy_speed = s.fairy_speed;
+    out.fishing_tension_mode = s.fishing_tension_mode;
+    out.desert_water_mode = s.desert_water_mode;
+    out.always_run = s.always_run;
+    out.always_sort = s.always_sort;
+    out.second_wind = s.second_wind;
+    out.shared_training = s.shared_training;
+    out.keep_fishing_lure = s.keep_fishing_lure;
+    out.master_learn_all = s.master_learn_all;
+    out.free_skill_notes = s.free_skill_notes;
+    out.uncapped_damage = s.uncapped_damage;
+    out.desert_compass = s.desert_compass;
+    out.level_lock = static_cast<std::uint32_t>(s.level_lock);
+}
+} // namespace
+
 runtime::CheatFrame CCheats::Frame() const noexcept
 {
-    return {
-        .no_random_encounters = m_settings.no_random_encounters,
-        .fast_run = m_settings.fast_run,
-        .fast_run_speed_percent = m_settings.fast_run_speed,
-        .leveling_speed = m_settings.leveling_speed,
-        .currency_multiplier = m_settings.zenny_multiplier,
-        .drop_rate_multiplier = m_settings.drop_rate_multiplier,
-        .item_multiplier = m_settings.item_multiplier,
-        .fish_multiplier = m_settings.fish_multiplier,
-        .encounter_rate_percent = m_settings.encounter_rate,
-        .bench_exp_percent = m_settings.bench_exp_percent,
-        .learn_rate_mode = m_settings.learn_rate_mode,
-        .steal_rate_mode = m_settings.steal_rate_mode,
-        .escape_rate_mode = m_settings.escape_rate_mode,
-        .learn_rate_percent = m_settings.learn_rate_percent,
-        .steal_rate_percent = m_settings.steal_rate_percent,
-        .escape_rate_percent = m_settings.escape_rate_percent,
-        .rng_mode = m_hardcore_locked ? 0 : m_rng_mode,
-        .scaling_curve = m_settings.scaling_curve,
-        .max_level = m_settings.max_level,
-        .master_penalty_mode = m_settings.master_penalty_mode,
-        .master_level_mode = m_settings.master_level_mode,
-        .post_battle_recovery = m_settings.post_battle_recovery,
-        .battle_regen_percent = m_settings.battle_regen_percent,
-        .magic_int_scaling = m_settings.magic_int_scaling,
-        .healing_int_scaling = m_settings.healing_int_scaling,
-        .skill_pwr_scaling = m_settings.skill_pwr_scaling,
-        .crit_agi_scaling = m_settings.crit_agi_scaling,
-        .turn_speed_scaling = m_settings.turn_speed_scaling,
-        .monster_level_scaling = m_settings.monster_level_scaling,
-        .monster_level_offset = m_settings.monster_level_offset,
-        .monster_level_target = m_settings.monster_level_target,
-        .field_step_regen = m_settings.field_step_regen,
-        .field_step_regen_percent = m_settings.field_step_regen_percent,
-        .ap_cost_percent = m_settings.ap_cost_percent,
-        .dragon_ap_percent = m_settings.dragon_ap_percent,
-        .shop_buy_percent = m_settings.shop_buy_percent,
-        .shop_sell_percent = m_settings.shop_sell_percent,
-        .fairy_speed = m_settings.fairy_speed,
-        .fishing_tension_mode = m_settings.fishing_tension_mode,
-        .desert_water_mode = m_settings.desert_water_mode,
-        .always_run = m_settings.always_run,
-        .always_sort = m_settings.always_sort,
-        .second_wind = m_settings.second_wind,
-        .shared_training = m_settings.shared_training,
-        .keep_fishing_lure = m_settings.keep_fishing_lure,
-        .master_learn_all = m_settings.master_learn_all,
-        .free_skill_notes = m_settings.free_skill_notes,
-        .uncapped_damage = m_settings.uncapped_damage,
-        .desert_compass = m_settings.desert_compass,
-        .level_lock = static_cast<std::uint32_t>(m_settings.level_lock),
-    };
+    runtime::CheatFrame frame{};
+    FillCheatFrameEconomy(frame, m_settings, m_hardcore_locked, m_rng_mode);
+    FillCheatFrameScalingAndFlags(frame, m_settings);
+    return frame;
 }
 
 namespace
@@ -257,6 +271,32 @@ void CCheats::BindSortPersistence(LoadSortOrdersFn load_fn, PollSortOrdersFn pol
     }
 }
 
+namespace
+{
+void PollAndPersistSortOrders(CCheats::PollSortOrdersFn poll_fn,
+                              const std::filesystem::path& settings_file,
+                              runtime::Settings* target_settings)
+{
+    if (poll_fn == nullptr)
+    {
+        return;
+    }
+    std::array<int, runtime::kMaxSortLists> orders = kDefaultSortOrders;
+    if (!poll_fn(orders))
+    {
+        return;
+    }
+    if (target_settings != nullptr)
+    {
+        target_settings->sort_orders = orders;
+    }
+    if (!settings_file.empty())
+    {
+        (void)SaveSortOrders(settings_file, orders);
+    }
+}
+} // namespace
+
 void CCheats::BeforeFrame()
 {
     if (m_hardcore_locked)
@@ -271,21 +311,7 @@ void CCheats::BeforeFrame()
     {
         m_apply(frame);
     }
-    if (m_poll_sort_orders != nullptr)
-    {
-        std::array<int, runtime::kMaxSortLists> orders = kDefaultSortOrders;
-        if (m_poll_sort_orders(orders))
-        {
-            if (m_target_settings != nullptr)
-            {
-                m_target_settings->sort_orders = orders;
-            }
-            if (!m_settings_file.empty())
-            {
-                (void)SaveSortOrders(m_settings_file, orders);
-            }
-        }
-    }
+    PollAndPersistSortOrders(m_poll_sort_orders, m_settings_file, m_target_settings);
     if (m_settings == NeutralCheatSettings() && m_rng_mode == 0)
     {
         m_enabled = false;

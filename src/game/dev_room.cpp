@@ -2465,10 +2465,39 @@ void RecordNearbyHUDStation(runtime::DevRoomHUDSnapshot& out, const runtime::Dev
     }
 }
 
+void AppendProviderHUDStations(const runtime::DevRoomWorldExtension& provider,
+                               runtime::DevRoomHUDSnapshot& out, int px, int py, int& best_dist_sq,
+                               int& auto_slot)
+{
+    const int count = std::max(0, provider.count(provider.context));
+    for (int index = 0; index < count && out.station_count < runtime::kDevRoomMaxHUDStations;
+         ++index)
+    {
+        runtime::DevRoomWorldStation row{};
+        if (!provider.station(provider.context, index, row))
+        {
+            continue;
+        }
+        const layout::GridPoint pt = ResolveWorldStationCoords(row, auto_slot);
+        runtime::DevRoomHUDStation& dst = out.stations[out.station_count];
+        dst.x = pt.x;
+        dst.y = pt.y;
+        dst.room = row.room;
+        dst.is_modder = true;
+        CopyText(dst.label, sizeof(dst.label), row.label != nullptr ? row.label : "Mod Station");
+        CopyText(dst.detail, sizeof(dst.detail),
+                 row.detail != nullptr ? row.detail : "Modder Wing extension");
+        RecordNearbyHUDStation(out, dst, px, py, best_dist_sq);
+        ++out.station_count;
+    }
+}
+
 void AppendExtensionHUDStations(runtime::DevRoomHUDSnapshot& out, int px, int py, int& best_dist_sq)
 {
     int auto_slot = 0;
-    for (int i = 0; i < DevRoomWorldExtensionCount(); ++i)
+    for (int i = 0;
+         i < DevRoomWorldExtensionCount() && out.station_count < runtime::kDevRoomMaxHUDStations;
+         ++i)
     {
         runtime::DevRoomWorldExtension provider{};
         if (!DevRoomWorldExtensionAt(i, provider) || provider.count == nullptr ||
@@ -2476,31 +2505,7 @@ void AppendExtensionHUDStations(runtime::DevRoomHUDSnapshot& out, int px, int py
         {
             continue;
         }
-        const int count = std::max(0, provider.count(provider.context));
-        for (int index = 0; index < count; ++index)
-        {
-            if (out.station_count >= runtime::kDevRoomMaxHUDStations)
-            {
-                return;
-            }
-            runtime::DevRoomWorldStation row{};
-            if (!provider.station(provider.context, index, row))
-            {
-                continue;
-            }
-            const layout::GridPoint pt = ResolveWorldStationCoords(row, auto_slot);
-            runtime::DevRoomHUDStation& dst = out.stations[out.station_count];
-            dst.x = pt.x;
-            dst.y = pt.y;
-            dst.room = row.room;
-            dst.is_modder = true;
-            CopyText(dst.label, sizeof(dst.label),
-                     row.label != nullptr ? row.label : "Mod Station");
-            CopyText(dst.detail, sizeof(dst.detail),
-                     row.detail != nullptr ? row.detail : "Modder Wing extension");
-            RecordNearbyHUDStation(out, dst, px, py, best_dist_sq);
-            ++out.station_count;
-        }
+        AppendProviderHUDStations(provider, out, px, py, best_dist_sq, auto_slot);
     }
 }
 

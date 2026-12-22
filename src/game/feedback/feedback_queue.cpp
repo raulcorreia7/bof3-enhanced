@@ -3,6 +3,7 @@
 #include <cstdint>
 
 constexpr uint32_t kFbQueueCap = 64U;
+constexpr uint8_t kNoActorSlot = 0xFFU;
 
 static Bof3FeedbackEvent s_queue[kFbQueueCap];
 static uint32_t s_head = 0u;
@@ -32,7 +33,7 @@ void Bof3FeedbackPushStyled(uint16_t cue, uint8_t category, float intensity, uin
     ev.style = style;
     ev.intensity = intensity;
     ev.abi_version = FB_EVENT_ABI_VERSION;
-    ev.actor_slot = 0xFFU;
+    ev.actor_slot = kNoActorSlot;
     ev.boss_flag = (style & FB_FLAG_BOSS) != 0U ? 1U : 0U;
     Bof3FeedbackPushRich(&ev);
 }

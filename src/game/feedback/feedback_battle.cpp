@@ -26,6 +26,12 @@ constexpr int kMaxBattlerSlots = 11;
 constexpr uint16_t kMaxEnemyHurtHp = 32767U;
 constexpr uint16_t kEnemyMissingHp = 0xFFFFU;
 constexpr uint32_t kBattleElementFromWeapon = 0xFFFFU;
+constexpr uint32_t kElementMask16 = 0xFFFFU;
+constexpr uint8_t kNoActorSlot = 0xFFU;
+constexpr int kMaxComboStep = 255;
+constexpr float kParryBlockIntensity = 0.55F;
+constexpr float kMissIntensity = 0.25F;
+constexpr float kDragonRevertIntensity = 0.80F;
 constexpr float kIncomingMinIntensity = 0.25F;
 constexpr float kDamageSqrtSpan = 0.75F;
 constexpr float kIncomingSevereRatio = 0.40F;
@@ -259,7 +265,7 @@ void FillAbilityMetadata(int ability_id, Bof3FeedbackEvent& ev)
     uint32_t elem_mask =
         static_cast<uint32_t>(ab.element) |
         ((ab.ability_flags & ABILITY_ELEMENT_DEATH) != 0 ? static_cast<uint32_t>(ELEM_DEATH) : 0U);
-    ev.element_mask = static_cast<uint16_t>(elem_mask & 0xFFFFU);
+    ev.element_mask = static_cast<uint16_t>(elem_mask & kElementMask16);
     ev.ability_category = ResolveAbilityCategory(ability_id, ab);
     ev.power = ab.power;
     const uint8_t type_low = ab.type & 0x03U;
@@ -267,57 +273,23 @@ void FillAbilityMetadata(int ability_id, Bof3FeedbackEvent& ev)
     ev.aoe = (((ab.targeting_flags & ABILITY_TARGET_FLAG_ALL) != 0) && !is_support) ? 1U : 0U;
 }
 
-void HandlePartyHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
+void PushPartyHealEvent(int target, int old_hp)
 {
-    const int old_hp = g_Game.members[target].chr.hp;
-    if (value <= 0)
-    {
-        Bof3FeedbackEvent ev{};
-        ev.cue = old_hp == 0 ? FB_CUE_REVIVE : FB_CUE_HEAL;
-        ev.category = FB_CAT_COMBAT;
-        ev.intensity = 1.0F;
-        ev.actor_slot = static_cast<uint8_t>(target);
-        ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
-        if (g_Battle.action_type == BATTLE_ACTION_ABILITY)
-        {
-            FillAbilityMetadata(g_Battle.action_id, ev);
-        }
-        Bof3FeedbackPushRich(&ev);
-        return;
-    }
-
-    const int max_hp = g_Game.members[target].chr.stats.max_hp;
-    const float ratio =
-        max_hp > 0 ? std::clamp(static_cast<float>(value) / static_cast<float>(max_hp), 0.0F, 1.0F)
-                   : 1.0F;
-    const float intensity = ClampIntensity(
-        kIncomingMinIntensity + (kDamageSqrtSpan * std::sqrt(ratio)), kIncomingMinIntensity);
-    uint8_t style = ResolveHitStyle(elem_mask);
-    if (ratio >= kIncomingSevereRatio || value >= old_hp || is_crit)
-    {
-        style |= FB_FLAG_SEVERE;
-    }
     Bof3FeedbackEvent ev{};
-    ev.cue = is_crit ? FB_CUE_INCOMING_CRIT : FB_CUE_INCOMING_HIT;
+    ev.cue = old_hp == 0 ? FB_CUE_REVIVE : FB_CUE_HEAL;
     ev.category = FB_CAT_COMBAT;
-    ev.style = style;
-    ev.intensity = intensity;
-    ev.element_mask = static_cast<uint16_t>(elem_mask & 0xFFFFU);
-    ev.ability_category = FB_ABILITY_CAT_PHYSICAL;
+    ev.intensity = 1.0F;
     ev.actor_slot = static_cast<uint8_t>(target);
     ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
-    ev.damage_ratio = ratio;
     if (g_Battle.action_type == BATTLE_ACTION_ABILITY)
     {
         FillAbilityMetadata(g_Battle.action_id, ev);
     }
     Bof3FeedbackPushRich(&ev);
-    if (g_Battle.action_type == BATTLE_ACTION_ABILITY)
-    {
-        Bof3FeedbackEvent impact = ev;
-        impact.cue = FB_CUE_SPELL_IMPACT;
-        Bof3FeedbackPushRich(&impact);
-    }
+}
+
+void PushPartyOutcomeAfterHit(int target, int old_hp, int max_hp, int64_t value)
+{
     if (value >= old_hp)
     {
         Bof3FeedbackEvent ko{};
@@ -335,6 +307,49 @@ void HandlePartyHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
     {
         Bof3FeedbackPush(FB_CUE_HEARTBEAT, FB_CAT_COMBAT, 1.0F);
     }
+}
+
+void HandlePartyHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
+{
+    const int old_hp = g_Game.members[target].chr.hp;
+    if (value <= 0)
+    {
+        PushPartyHealEvent(target, old_hp);
+        return;
+    }
+
+    const int max_hp = g_Game.members[target].chr.stats.max_hp;
+    const float ratio =
+        max_hp > 0 ? std::clamp(static_cast<float>(value) / static_cast<float>(max_hp), 0.0F, 1.0F)
+                   : 1.0F;
+    uint8_t style = ResolveHitStyle(elem_mask);
+    if (ratio >= kIncomingSevereRatio || value >= old_hp || is_crit)
+    {
+        style |= FB_FLAG_SEVERE;
+    }
+    Bof3FeedbackEvent ev{};
+    ev.cue = is_crit ? FB_CUE_INCOMING_CRIT : FB_CUE_INCOMING_HIT;
+    ev.category = FB_CAT_COMBAT;
+    ev.style = style;
+    ev.intensity = ClampIntensity(kIncomingMinIntensity + (kDamageSqrtSpan * std::sqrt(ratio)),
+                                  kIncomingMinIntensity);
+    ev.element_mask = static_cast<uint16_t>(elem_mask & kElementMask16);
+    ev.ability_category = FB_ABILITY_CAT_PHYSICAL;
+    ev.actor_slot = static_cast<uint8_t>(target);
+    ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
+    ev.damage_ratio = ratio;
+    if (g_Battle.action_type == BATTLE_ACTION_ABILITY)
+    {
+        FillAbilityMetadata(g_Battle.action_id, ev);
+    }
+    Bof3FeedbackPushRich(&ev);
+    if (g_Battle.action_type == BATTLE_ACTION_ABILITY)
+    {
+        Bof3FeedbackEvent impact = ev;
+        impact.cue = FB_CUE_SPELL_IMPACT;
+        Bof3FeedbackPushRich(&impact);
+    }
+    PushPartyOutcomeAfterHit(target, old_hp, max_hp, value);
 }
 
 float ComputeEnemyHitIntensity(int target, int64_t value, bool& out_lethal, float& out_ratio)
@@ -382,9 +397,9 @@ void HandleOtherHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
     ev.category = FB_CAT_COMBAT;
     ev.style = style;
     ev.intensity = ClampIntensity(intensity, kOutgoingMinIntensity);
-    ev.element_mask = static_cast<uint16_t>(elem_mask & 0xFFFFU);
+    ev.element_mask = static_cast<uint16_t>(elem_mask & kElementMask16);
     ev.ability_category = FB_ABILITY_CAT_PHYSICAL;
-    ev.actor_slot = target >= 0 ? static_cast<uint8_t>(target) : 0xFFU;
+    ev.actor_slot = target >= 0 ? static_cast<uint8_t>(target) : kNoActorSlot;
     ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
     ev.damage_ratio = ratio;
     if (g_Battle.action_type == BATTLE_ACTION_ABILITY)
@@ -421,6 +436,35 @@ int64_t ResolveHurtReactionDamage(int target, int64_t value)
     return value;
 }
 
+bool IsTargetDefending(int target)
+{
+    constexpr auto kDefendMask =
+        BATTLER_DAMAGE_DEFENDING | BATTLER_DAMAGE_IMMUNE | BATTLER_DAMAGE_REPRISAL;
+    if (target >= 0 && target < kPartyMemberCount)
+    {
+        return (g_Game.members[target].u.turn.damage_flags.value & kDefendMask) != 0;
+    }
+    if (target >= kPartyMemberCount && target < kMaxBattlerSlots)
+    {
+        return (ENEMY_COMBATANT(target).turn.damage_flags.value & kDefendMask) != 0;
+    }
+    return false;
+}
+
+void PushZeroDamageCue(int target, uint32_t elem_mask)
+{
+    const bool defending = IsTargetDefending(target);
+    Bof3FeedbackEvent ev{};
+    ev.cue = defending ? FB_CUE_PARRY_BLOCK : FB_CUE_MISS;
+    ev.category = FB_CAT_COMBAT;
+    ev.intensity = defending ? kParryBlockIntensity : kMissIntensity;
+    ev.element_mask = static_cast<uint16_t>(elem_mask & kElementMask16);
+    ev.ability_category = FB_ABILITY_CAT_PHYSICAL;
+    ev.actor_slot = target >= 0 ? static_cast<uint8_t>(target) : kNoActorSlot;
+    ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
+    Bof3FeedbackPushRich(&ev);
+}
+
 void HandleDamageHook(int64_t value, va_list context)
 {
     if (g_Battle.action_type != BATTLE_ACTION_ATTACK)
@@ -438,22 +482,7 @@ void HandleDamageHook(int64_t value, va_list context)
     value = ResolveHurtReactionDamage(target, value);
     if (value == 0)
     {
-        const bool defending =
-            (target >= 0 && target < kPartyMemberCount &&
-             (g_Game.members[target].u.turn.damage_flags.value &
-              (BATTLER_DAMAGE_DEFENDING | BATTLER_DAMAGE_IMMUNE | BATTLER_DAMAGE_REPRISAL)) != 0) ||
-            (target >= kPartyMemberCount && target < kMaxBattlerSlots &&
-             (ENEMY_COMBATANT(target).turn.damage_flags.value &
-              (BATTLER_DAMAGE_DEFENDING | BATTLER_DAMAGE_IMMUNE | BATTLER_DAMAGE_REPRISAL)) != 0);
-        Bof3FeedbackEvent ev{};
-        ev.cue = defending ? FB_CUE_PARRY_BLOCK : FB_CUE_MISS;
-        ev.category = FB_CAT_COMBAT;
-        ev.intensity = defending ? 0.55F : 0.25F;
-        ev.element_mask = static_cast<uint16_t>(elem_mask & 0xFFFFU);
-        ev.ability_category = FB_ABILITY_CAT_PHYSICAL;
-        ev.actor_slot = target >= 0 ? static_cast<uint8_t>(target) : 0xFFU;
-        ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
-        Bof3FeedbackPushRich(&ev);
+        PushZeroDamageCue(target, elem_mask);
         return;
     }
     const bool is_crit = (g_Battle.flags & BATTLE_STATE_CRITICAL) != 0;
@@ -548,7 +577,7 @@ void HandleAbilityUse(va_list context)
     ev.category = FB_CAT_COMBAT;
     ev.style = style;
     ev.intensity = cast_intensity;
-    ev.actor_slot = caster >= 0 ? static_cast<uint8_t>(caster) : 0xFFU;
+    ev.actor_slot = caster >= 0 ? static_cast<uint8_t>(caster) : kNoActorSlot;
     ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
     FillAbilityMetadata(ability_id, ev);
     Bof3FeedbackPushRich(&ev);
@@ -661,13 +690,31 @@ void HandleSuperComboSe(va_list context)
         ev.intensity = intensity;
         ev.spell_id = static_cast<uint16_t>(ABILITY_SUPER_COMBO);
         ev.ability_category = FB_ABILITY_CAT_PHYSICAL;
-        ev.combo_step = static_cast<uint8_t>(std::min(s_super_combo_hits, 255));
+        ev.combo_step = static_cast<uint8_t>(std::min(s_super_combo_hits, kMaxComboStep));
         ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
         Bof3FeedbackPushRich(&ev);
         Bof3FeedbackEvent step_ev = ev;
         step_ev.cue = FB_CUE_SUPER_COMBO_STEP;
         Bof3FeedbackPushRich(&step_ev);
     }
+}
+
+void HandleFormChange(va_list context)
+{
+    const int slot = va_arg(context, int);
+    const bool reverting =
+        slot >= 0 && slot < kPartyMemberCount &&
+        (g_Game.members[slot].u.turn.action_flags.value & BATTLER_ACTION_DRAGON_FORM) != 0;
+    Bof3FeedbackEvent ev{};
+    ev.cue = reverting ? FB_CUE_DRAGON_REVERT : FB_CUE_DRAGON_SHIFT;
+    ev.category = FB_CAT_COMBAT;
+    ev.style = static_cast<uint8_t>(static_cast<uint8_t>(FB_FLAVOR_BREATH) |
+                                    static_cast<uint8_t>(FB_FLAG_SEVERE) | BossFlag());
+    ev.intensity = reverting ? kDragonRevertIntensity : 1.0F;
+    ev.ability_category = FB_ABILITY_CAT_DRAGON;
+    ev.actor_slot = slot >= 0 ? static_cast<uint8_t>(slot) : kNoActorSlot;
+    ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
+    Bof3FeedbackPushRich(&ev);
 }
 
 void Bof3FeedbackBattleEvent(int id, va_list context)
@@ -693,23 +740,8 @@ void Bof3FeedbackBattleEvent(int id, va_list context)
         HandleAbilityUse(context);
         break;
     case HOOK_FORM_CHANGE:
-    {
-        const int slot = va_arg(context, int);
-        const bool reverting =
-            slot >= 0 && slot < kPartyMemberCount &&
-            (g_Game.members[slot].u.turn.action_flags.value & BATTLER_ACTION_DRAGON_FORM) != 0;
-        Bof3FeedbackEvent ev{};
-        ev.cue = reverting ? FB_CUE_DRAGON_REVERT : FB_CUE_DRAGON_SHIFT;
-        ev.category = FB_CAT_COMBAT;
-        ev.style = static_cast<uint8_t>(static_cast<uint8_t>(FB_FLAVOR_BREATH) |
-                                        static_cast<uint8_t>(FB_FLAG_SEVERE) | BossFlag());
-        ev.intensity = reverting ? 0.80F : 1.0F;
-        ev.ability_category = FB_ABILITY_CAT_DRAGON;
-        ev.actor_slot = slot >= 0 ? static_cast<uint8_t>(slot) : 0xFFU;
-        ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
-        Bof3FeedbackPushRich(&ev);
+        HandleFormChange(context);
         break;
-    }
     case HOOK_ENEMY_DEFEATED:
         Bof3FeedbackPushStyled(FB_CUE_ENEMY_DEFEAT, FB_CAT_COMBAT, 1.0F,
                                g_Battle.boss_flags != 0 ? (FB_FLAG_BOSS | FB_FLAG_SEVERE) : 0U);

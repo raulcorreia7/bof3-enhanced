@@ -14,6 +14,8 @@ namespace
 constexpr unsigned kDesertAreaID = 189U;
 constexpr unsigned kDesertWaterLowThreshold = 60U;
 constexpr float kDesertWaterLowIntensity = 0.7F;
+constexpr float kFootstepIntensity = 0.35F;
+constexpr float kDoorWarpIntensity = 0.85F;
 constexpr float kFloorDamageMinIntensity = 0.35F;
 constexpr float kFloorDamageSevereRatio = 0.20F;
 constexpr int64_t kFloorDamageSevereAmount = 50;
@@ -35,6 +37,17 @@ uint8_t InferSurfaceType(unsigned area_id)
     return FB_SURFACE_STONE;
 }
 
+void PushFieldSurfaceCue(uint16_t cue, float intensity)
+{
+    Bof3FeedbackEvent ev{};
+    ev.cue = cue;
+    ev.category = FB_CAT_FIELD;
+    ev.intensity = intensity;
+    ev.actor_slot = 0U;
+    ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_SaveData.area_id));
+    Bof3FeedbackPushRich(&ev);
+}
+
 void HandleFieldStep()
 {
     ++s_step_counter;
@@ -42,13 +55,7 @@ void HandleFieldStep()
     {
         return;
     }
-    Bof3FeedbackEvent ev{};
-    ev.cue = FB_CUE_FIELD_FOOTSTEP;
-    ev.category = FB_CAT_FIELD;
-    ev.intensity = 0.35F;
-    ev.actor_slot = 0U;
-    ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_SaveData.area_id));
-    Bof3FeedbackPushRich(&ev);
+    PushFieldSurfaceCue(FB_CUE_FIELD_FOOTSTEP, kFootstepIntensity);
 }
 
 void HandleDesertWater()
@@ -125,42 +132,20 @@ void Bof3FeedbackFieldEvent(int id, va_list context)
         HandleFieldStep();
         break;
     case HOOK_CHEST_OPEN:
-    {
-        Bof3FeedbackEvent ev{};
-        ev.cue = FB_CUE_CHEST_OPEN;
-        ev.category = FB_CAT_FIELD;
-        ev.intensity = 1.0F;
-        ev.actor_slot = 0U;
-        ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_SaveData.area_id));
-        Bof3FeedbackPushRich(&ev);
+        PushFieldSurfaceCue(FB_CUE_CHEST_OPEN, 1.0F);
         break;
-    }
     case HOOK_INTERACT:
         Bof3FeedbackPush(FB_CUE_INTERACT, FB_CAT_FIELD, 1.0f);
         break;
     case HOOK_PARTY_REST:
     {
         const int is_inn = va_arg(context, int);
-        Bof3FeedbackEvent ev{};
-        ev.cue = is_inn != 0 ? FB_CUE_CAMP_INN : FB_CUE_PARTY_REST;
-        ev.category = FB_CAT_FIELD;
-        ev.intensity = 1.0F;
-        ev.actor_slot = 0U;
-        ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_SaveData.area_id));
-        Bof3FeedbackPushRich(&ev);
+        PushFieldSurfaceCue(is_inn != 0 ? FB_CUE_CAMP_INN : FB_CUE_PARTY_REST, 1.0F);
         break;
     }
     case HOOK_WARP_REQUEST:
-    {
-        Bof3FeedbackEvent ev{};
-        ev.cue = FB_CUE_DOOR_WARP;
-        ev.category = FB_CAT_FIELD;
-        ev.intensity = 0.85F;
-        ev.actor_slot = 0U;
-        ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_SaveData.area_id));
-        Bof3FeedbackPushRich(&ev);
+        PushFieldSurfaceCue(FB_CUE_DOOR_WARP, kDoorWarpIntensity);
         break;
-    }
     case HOOK_KEY_ITEM_GAINED:
         Bof3FeedbackPush(FB_CUE_KEY_ITEM, FB_CAT_FIELD, 1.0f);
         break;
@@ -170,15 +155,7 @@ void Bof3FeedbackFieldEvent(int id, va_list context)
         {
             s_desert_water_low_sent = 0;
         }
-        {
-            Bof3FeedbackEvent ev{};
-            ev.cue = FB_CUE_AREA_TRANSITION;
-            ev.category = FB_CAT_FIELD;
-            ev.intensity = 1.0F;
-            ev.actor_slot = 0U;
-            ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_SaveData.area_id));
-            Bof3FeedbackPushRich(&ev);
-        }
+        PushFieldSurfaceCue(FB_CUE_AREA_TRANSITION, 1.0F);
         break;
     default:
         break;
