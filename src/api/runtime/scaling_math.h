@@ -40,11 +40,11 @@ inline constexpr int kAreaScalingOver = 4;
 inline constexpr int kAreaScalingHard = 5;
 inline constexpr int kAreaScalingCustom = 6;
 inline constexpr int kAreaScalingDefault = kAreaScalingClose;
-inline constexpr int kAreaScalingOffsetMin = -1'000'000;
-inline constexpr int kAreaScalingOffsetMax = 1'000'000;
+inline constexpr int kAreaScalingOffsetMin = -9999;
+inline constexpr int kAreaScalingOffsetMax = 9999;
 inline constexpr int kAreaScalingOffsetDefault = -1;
 inline constexpr int kAreaScalingTargetMin = 0;
-inline constexpr int kAreaScalingTargetMax = 1'000'000;
+inline constexpr int kAreaScalingTargetMax = kEnemyLevelCap;
 
 inline constexpr int kAreaScalingOffsetUiMin = -50;
 inline constexpr int kAreaScalingOffsetUiMax = 50;
@@ -71,8 +71,8 @@ inline constexpr int kFieldStepRegenLight = 1;
 inline constexpr int kFieldStepRegenMedium = 2;
 inline constexpr int kFieldStepRegenStrong = 3;
 inline constexpr int kFieldStepRegenCustom = 4;
-inline constexpr int kFieldStepRegenPercentMin = -1'000'000;
-inline constexpr int kFieldStepRegenPercentMax = 1'000'000;
+inline constexpr int kFieldStepRegenPercentMin = -5000;
+inline constexpr int kFieldStepRegenPercentMax = 5000;
 inline constexpr int kFieldStepRegenPercentUiMin = -500;
 inline constexpr int kFieldStepRegenPercentUiMax = 500;
 
@@ -84,55 +84,61 @@ inline constexpr std::array<ModeValue, 4> kFieldStepRegenPresets = {{
 }};
 
 // Lifted user-configurable setting bounds (hard bounds vs ergonomic UI slider hints).
-inline constexpr int kCombatScalingMinPercent = -1'000'000;
-inline constexpr int kCombatScalingMaxPercent = 1'000'000;
+inline constexpr int kCombatScalingMinPercent = -5000;
+inline constexpr int kCombatScalingMaxPercent = 5000;
 inline constexpr int kCombatScalingUiMinPercent = -500;
 inline constexpr int kCombatScalingUiMaxPercent = 500;
 inline constexpr int kCombatScalingStepPercent = 5;
 
-inline constexpr int kFastRunSpeedMinPercent = 1;
-inline constexpr int kFastRunSpeedMaxPercent = 10'000;
+inline constexpr int kFastRunSpeedMinPercent = 10;
+inline constexpr int kFastRunSpeedMaxPercent = 1000;
 inline constexpr int kFastRunSpeedUiMinPercent = 15;
 inline constexpr int kFastRunSpeedUiMaxPercent = 400;
 inline constexpr int kFastRunSpeedDefaultPercent = 150;
 
-inline constexpr int kLevelingSpeedMinPercent = 0;
-inline constexpr int kLevelingSpeedMaxPercent = 1'000'000;
-inline constexpr int kLevelingSpeedUiMinPercent = 10;
+inline constexpr int kLevelingSpeedMinPercent = -10'000;
+inline constexpr int kLevelingSpeedMaxPercent = 10'000;
+inline constexpr int kLevelingSpeedUiMinPercent = -500;
 inline constexpr int kLevelingSpeedUiMaxPercent = 1000;
 inline constexpr int kLevelingSpeedStepPercent = 25;
 inline constexpr int kLevelingSpeedNeutralPercent = 100;
 inline constexpr int kLevelingSpeedDefaultPercent = 150;
 
-inline constexpr int kMinCheatMultiplier = 0;
-inline constexpr int kMaxCheatMultiplier = 1'000'000;
+inline constexpr int kMinCheatMultiplier = -1000;
+inline constexpr int kMaxCheatMultiplier = 1000;
+inline constexpr int kCheatMultiplierUiMin = -100;
 inline constexpr int kCheatMultiplierUiMax = 100;
-inline constexpr int kMaxFishMultiplier = 1'000'000;
+inline constexpr int kMaxFishMultiplier = 1000;
+inline constexpr int kFishMultiplierUiMin = -100;
 inline constexpr int kFishMultiplierUiMax = 100;
 
-inline constexpr int kEncounterRateMinPercent = 0;
-inline constexpr int kEncounterRateMaxPercent = 1'000'000;
+inline constexpr int kEncounterRateMinPercent = -10'000;
+inline constexpr int kEncounterRateMaxPercent = 10'000;
+inline constexpr int kEncounterRateUiMinPercent = 0;
 inline constexpr int kEncounterRateUiMaxPercent = 500;
 inline constexpr int kEncounterRateStepPercent = 10;
 
-inline constexpr int kBenchExpMinPercent = 0;
-inline constexpr int kBenchExpMaxPercent = 1'000'000;
+inline constexpr int kBenchExpMinPercent = -10'000;
+inline constexpr int kBenchExpMaxPercent = 10'000;
+inline constexpr int kBenchExpUiMinPercent = -500;
 inline constexpr int kBenchExpUiMaxPercent = 500;
 inline constexpr int kBenchExpStepPercent = 25;
 
-inline constexpr int kApCostPercentMin = 0;
-inline constexpr int kApCostPercentMax = 1'000'000;
+inline constexpr int kApCostPercentMin = -10'000;
+inline constexpr int kApCostPercentMax = 10'000;
+inline constexpr int kApCostPercentUiMin = -500;
 inline constexpr int kApCostPercentUiMax = 500;
 inline constexpr int kApCostPercentDefault = 100;
 inline constexpr int kApCostPercentStep = 25;
 
-inline constexpr int kShopPricePercentMin = 0;
-inline constexpr int kShopPricePercentMax = 1'000'000;
+inline constexpr int kShopPricePercentMin = -10'000;
+inline constexpr int kShopPricePercentMax = 10'000;
+inline constexpr int kShopPricePercentUiMin = -500;
 inline constexpr int kShopPricePercentUiMax = 500;
 inline constexpr int kShopPricePercentStep = 5;
 
 inline constexpr int kFairySpeedMin = 0;
-inline constexpr int kFairySpeedMax = 100'000;
+inline constexpr int kFairySpeedMax = 1000;
 inline constexpr int kFairySpeedUiMax = 100;
 
 [[nodiscard]] constexpr int AreaPresetOffset(int mode, bool& matched) noexcept
