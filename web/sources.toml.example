@@ -3,13 +3,19 @@
 schema = 1
 
 [disc]
-# Optional direct URL to a legal user-hosted .iso/.cue/.bin disc image.
+# Optional direct URL to a legal user-hosted disc archive or image.
 url = ""
 # Optional JSON manifest URL listing { "files": [{ "name": "...", "url": "...", "sha256": "..." }] }.
 manifest = ""
-# Optional lowercase 64-character SHA-256 digest verified before staging into /disc.
+# Source format: "auto", "7z", "zip", "cue", "iso", "bfs", or "manifest".
+format = "auto"
+# Optional relative .cue path inside an extracted .7z/.zip archive.
+entry_cue = ""
+# Optional URL to a user-hosted Emscripten 7z-wasm loader script for .7z extraction.
+extractor_wasm_url = ""
+# Optional lowercase 64-character SHA-256 digest verified before extraction/caching.
 sha256 = ""
-# Cache strategy: "indexeddb", "cache-api", or "none".
+# Cache strategy: "indexeddb", "opfs", "cache-api", or "none".
 cache = "indexeddb"
 
 [[mods]]
