@@ -1,3 +1,4 @@
+#include "app/enhanced/session_mods.h"
 #include "console/cdrom/cd.h"
 #include "console/cdrom/disc.h"
 #include "console/gpu/precision.h"
@@ -14,33 +15,27 @@
 #include "engine/asset_cache.h"
 #include "engine/asset_mount.h"
 #include "engine/asset_source.h"
+#include "engine/dev/hot_reload.h"
 #include "engine/dev/inspector_model.h"
 #include "engine/diagnostics/crash.h"
+#include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
 #include "engine/input/keybindings.h"
 #include "engine/perf_loading.h"
-#include "features/cheats/cheats.h"
-#include "features/registry.h"
-#ifdef ENGINE_MOD_MANAGER
-  #include "engine/media/opening.h"
-  #include "features/mods/mod_manager.h"
-  #include "features/mods/mod_store.h"
-  #include "features/mods/script/manifest.h"
-#endif
-#ifdef ENGINE_TEXTURE_PACK
-  #include "engine/media/textures.h"
-#endif
-#include "engine/diagnostics/metrics.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
 #include "engine/worker.h"
+#include "features/cheats/cheats.h"
+#include "features/registry.h"
 #include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
+#include "runtime/dev_room.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/feedback.h"
 #include "runtime/game.h"
+#include "runtime/game_module.h"
 #include "runtime/game_module_loader.h"
 #include "runtime/images.h"
 #include "runtime/machine.h"
@@ -439,12 +434,7 @@ std::string SimulationRules(const Session& app)
     {
         rules += " assets=" + app.asset_fingerprint;
     }
-#ifdef ENGINE_MOD_MANAGER
-    if (const std::string mods = app.mods.ActiveModSetToken(); !mods.empty())
-    {
-        rules += " mods=" + mods;
-    }
-#endif
+    AppendModSimulationRules(app, rules);
     return rules;
 }
 
@@ -465,23 +455,7 @@ SaveStateEnvelope BuildCurrentSaveEnvelope(const Session& app)
         .disc_sha256 = app.disc_sha256,
         .toggles_digest = ComputeTogglesDigest(SimulationRules(app)),
     };
-#ifdef ENGINE_MOD_MANAGER
-    const std::string manifest = app.mods.Manifest();
-    std::size_t pos = 0U;
-    while (pos < manifest.size())
-    {
-        const std::size_t nl = manifest.find('\n', pos);
-        const std::string_view line = nl == std::string_view::npos
-                                          ? std::string_view(manifest).substr(pos)
-                                          : std::string_view(manifest).substr(pos, nl - pos);
-        if (!line.empty())
-        {
-            env.enabled_mods.emplace_back(line);
-        }
-        pos = nl == std::string_view::npos ? manifest.size() : nl + 1U;
-    }
-    std::ranges::sort(env.enabled_mods);
-#endif
+    AppendModSaveEnvelope(app, env.enabled_mods);
     return env;
 }
 
@@ -496,10 +470,7 @@ void ApplySessionRules(const Session& app)
         app.machine->SetRngMode(mode);
         const bool strict_replay =
             !app.options.input_script.empty() || !app.options.record_input.empty();
-        bool has_mods = false;
-#ifdef ENGINE_MOD_MANAGER
-        has_mods = !app.mods.ActiveModSetToken().empty();
-#endif
+        const bool has_mods = HasActiveMods(app);
         app.machine->SetSnapshotRules((strict_replay || has_mods) ? SimulationRules(app)
                                                                   : std::string{});
         LogRngModeIfChanged(app.machine.get(), mode);
@@ -527,319 +498,13 @@ void OnOverlaySettingsChanged(Session& app)
     }
     app.rewind.SetAllowAsyncCompress(!PerfRuntimePolicy::IsDeterministicMode(app.options));
     app.cheats.SetHardcoreLocked(locked);
-#ifdef ENGINE_MOD_MANAGER
-    app.mods.SetAllowNativeMods((app.options.allow_native_mods || app.settings.allow_native_mods) &&
-                                !locked);
-    app.mods.SetUnrestrictedMods(app.options.unrestricted_mods && !locked);
-#endif
+    SyncModPolicy(app, locked);
     app.features.OnSettingsAll(app.settings, locked);
     ApplySessionRules(app);
     ApplyGameFixes(app);
     SyncEffectiveMotion(app);
     SyncMemCardSelection(app);
 }
-
-#ifdef ENGINE_MOD_MANAGER
-std::string SaveModSelection(const Session& app)
-{
-    auto manifest = app.mods.Manifest();
-    if (!manifest.empty())
-    {
-        manifest += std::format("victory_seed={}\n", app.options.victory_seed);
-    }
-    return manifest;
-}
-#endif
-
-#ifdef ENGINE_MOD_MANAGER
-std::string FindInstalledModVersion(const ModManager& mods, std::string_view id)
-{
-    for (const InstalledMod& item : mods.Items())
-    {
-        if (item.pack.id != id)
-        {
-            continue;
-        }
-        if (!item.pack.version.empty())
-        {
-            return item.pack.version;
-        }
-        if (item.pack.mod && item.pack.mod->version)
-        {
-            return *item.pack.mod->version;
-        }
-    }
-    return {};
-}
-
-std::filesystem::path FindInstalledPackPath(const ModManager& mods,
-                                            const std::filesystem::path& dir, std::string_view id)
-{
-    for (const InstalledMod& item : mods.Items())
-    {
-        if (item.pack.id == id && !item.pack.source_path.empty())
-        {
-            std::error_code ec;
-            if (std::filesystem::exists(item.pack.source_path, ec) && !ec)
-            {
-                return item.pack.source_path;
-            }
-        }
-    }
-    std::error_code ec;
-    const std::filesystem::path primary = dir / std::format("{}.pk4", id);
-    if (std::filesystem::exists(primary, ec) && !ec)
-    {
-        return primary;
-    }
-    const std::filesystem::path prefixed = dir / std::format("bof3-{}.pk4", id);
-    if (std::filesystem::exists(prefixed, ec) && !ec)
-    {
-        return prefixed;
-    }
-    return {};
-}
-
-std::string ReadInstalledPackSha(const std::filesystem::path& pk4, bool exists)
-{
-    if (!exists)
-    {
-        return {};
-    }
-    const auto bytes = core::ReadFileBytes(pk4, nullptr);
-    if (!bytes)
-    {
-        return {};
-    }
-    const std::string_view view(reinterpret_cast<const char*>(bytes->data()), bytes->size());
-    return ComputeTogglesDigest(view);
-}
-
-ModStoreItem BuildModStoreItem(const Session& app, const StorePackEntry& entry,
-                               const std::filesystem::path& dir, std::string_view engine_ver)
-{
-    const std::filesystem::path pk4 = FindInstalledPackPath(app.mods, dir, entry.id);
-    const bool exists = !pk4.empty();
-    std::string installed_ver = FindInstalledModVersion(app.mods, entry.id);
-    const std::string installed_sha = ReadInstalledPackSha(pk4, exists);
-    const ModUpdateStatus status = CheckModUpdateStatus(entry, installed_ver, exists, installed_sha,
-                                                        modding::kApiRevision, engine_ver);
-    std::string badge = status.badge;
-    if (badge.empty() && !exists && entry.category == "movie")
-    {
-        badge = "Optional";
-    }
-    return ModStoreItem{
-        .id = entry.id,
-        .name = entry.name,
-        .description = entry.description,
-        .version = entry.version,
-        .installed_version = std::move(installed_ver),
-        .category = entry.category,
-        .badge = std::move(badge),
-        .incompatible_reason = status.reason,
-        .bytes = entry.bytes,
-        .restart_required = entry.restart_required,
-        .installed = exists,
-        .update_available = status.state == ModUpdateState::UpdateAvailable,
-        .incompatible = status.state == ModUpdateState::Incompatible,
-    };
-}
-
-ModStoreUpdate MakeCatalogUpdate(Session& app, const ModStoreResult& result)
-{
-    ModStoreUpdate update{
-        .kind = ModStoreUpdateKind::Catalog,
-        .ok = result.ok,
-        .id = {},
-        .message = result.message,
-        .items = {},
-    };
-    if (!result.ok)
-    {
-        return update;
-    }
-    const std::filesystem::path dir = app.mods.Directory();
-    const std::string_view engine_ver = GetBuildInfo().version;
-    for (const StorePackEntry& entry : result.catalog)
-    {
-        update.items.push_back(BuildModStoreItem(app, entry, dir, engine_ver));
-    }
-    return update;
-}
-
-ModStoreUpdate MakeInstallUpdate(Session& app, const ModStoreResult& result)
-{
-    ModStoreUpdate update{
-        .kind = ModStoreUpdateKind::Install,
-        .ok = result.ok,
-        .id = result.id,
-        .message = result.message,
-        .items = {},
-    };
-    if (!result.ok)
-    {
-        return update;
-    }
-    const std::filesystem::path pk4 = app.mods.Directory() / std::format("{}.pk4", result.id);
-    const auto bytes = core::ReadFileBytes(pk4);
-    if (!bytes || !app.mods.Install(result.id, *bytes))
-    {
-        update.ok = false;
-        update.message = "Downloaded pack could not be loaded";
-    }
-    return update;
-}
-
-std::vector<ModStoreUpdate> PollModStoreUpdates(Session& app, ModStoreWorker& worker)
-{
-    std::vector<ModStoreUpdate> updates;
-    for (const ModStoreResult& result : worker.Poll())
-    {
-        updates.push_back(result.task == ModStoreTask::RefreshCatalog
-                              ? MakeCatalogUpdate(app, result)
-                              : MakeInstallUpdate(app, result));
-    }
-    return updates;
-}
-
-void ConnectModStore(OverlayConfig& config, Session& app)
-{
-    std::vector<std::string> sources = app.options.mod_sources;
-    for (const std::string& url : app.settings.mod_catalog_urls)
-    {
-        if (std::ranges::find(sources, url) == sources.end())
-        {
-            sources.push_back(url);
-        }
-    }
-    auto worker = std::make_shared<ModStoreWorker>(app.mods.Directory(), std::move(sources));
-    config.mod_store_refresh_async = [worker] { return worker->RequestRefresh(); };
-    config.mod_store_install_async = [worker](std::string_view id)
-    { return worker->RequestInstall(id); };
-    config.mod_store_busy = [worker] { return worker->Busy(); };
-    config.mod_store_remove = [&app](std::string_view id) -> std::pair<bool, std::string>
-    {
-        const bool removed_mgr = app.mods.Remove(id, app.settings, app.launch_overrides);
-        const StoreActionResult res = RemoveInstalledMod(id, app.mods.Directory());
-        if (removed_mgr || res.ok)
-        {
-            return {true, res.ok ? res.message : std::format("Removed {}.pk4", id)};
-        }
-        return {false, res.message};
-    };
-    config.mod_store_poll = [&app, worker] { return PollModStoreUpdates(app, *worker); };
-}
-
-void ConnectMods(OverlayConfig& config, Session& app)
-{
-    config.script_hud_visible = [&app] { return app.scripts && app.scripts->Visible(); };
-    config.script_hud = [&app](const auto& canvas) { app.scripts->Render(canvas); };
-    config.languages = app.mods.Languages();
-    config.language_index = [&app]() { return app.mods.LanguageIndex(); };
-    config.select_language = [&app](int i) { return app.mods.SelectLanguage(i); };
-    config.mod_count = [&app]() { return app.mods.Items().size(); };
-    config.mod_name = [&app](std::size_t i) { return app.mods.Items()[i].pack.name; };
-    config.mod_help = [&app](std::size_t i)
-    {
-        const auto& text = app.mods.Items()[i].pack.description;
-        return text.empty() ? std::string("Changes take effect immediately.") : text;
-    };
-    config.mod_enabled = [&app](std::size_t i) { return app.mods.Items()[i].enabled; };
-    config.mod_info = [&app](std::size_t i)
-    {
-        const auto& mod = app.mods.Items()[i].pack.mod;
-        return mod ? &*mod : nullptr;
-    };
-    config.mod_needs_consent = [&app](std::size_t i) { return app.mods.NeedsConsent(i); };
-    config.consent_mod = [&app](std::size_t i) { return app.mods.Consent(i); };
-    config.mod_setting = [&app](std::size_t i, std::size_t s)
-    { return app.mods.SettingValue(i, s); };
-    config.reset_mod_settings = [&app](std::size_t i) { app.mods.ResetSettings(i); };
-    config.mod_action = [&app](std::size_t i, std::size_t s)
-    {
-        const auto& item = app.mods.Items()[i];
-        if (app.scripts && item.started && item.enabled)
-        {
-            app.scripts->Action(item.pack.id, s);
-        }
-    };
-    config.set_mod_setting = [&app](std::size_t i, std::size_t s, int value)
-    { return app.mods.SetSetting(i, s, value); };
-    config.toggle_mod = [&app](std::size_t i)
-    {
-        if (!app.mods.Toggle(i, app.settings, app.launch_overrides))
-        {
-            return false;
-        }
-  #ifdef ENGINE_TEXTURE_PACK
-        frontend::SetTextureModPacks(app.mods.TexturePackPaths());
-  #endif
-        return true;
-    };
-    config.mod_manifest = [&app]() { return SaveModSelection(app); };
-    config.console_eval_lua = [&app](std::string_view code) -> std::pair<bool, std::string>
-    {
-        if (app.game == nullptr || app.game->scripts == nullptr)
-        {
-            return {false, "script bridge unavailable"};
-        }
-        if (!app.scripts)
-        {
-            app.scripts =
-                std::make_unique<ScriptSession>(*app.game->scripts, app.localization.Layers());
-            app.scripts->SetHostCallbacks(MakeScriptHostCallbacks(app));
-        }
-        const auto res = app.scripts->EvalRepl(code, app.settings.developer_mode);
-        return res ? std::pair{true, *res} : std::pair{false, res.error()};
-    };
-    config.console_script_cmd = [&app](std::string_view name,
-                                       std::string_view args) -> std::optional<std::string>
-    { return app.scripts ? app.scripts->ExecuteConsoleCommand(name, args) : std::nullopt; };
-    config.console_script_cmds = [&app]() -> std::vector<std::pair<std::string, std::string>>
-    {
-        return app.scripts ? app.scripts->ConsoleCommands()
-                           : std::vector<std::pair<std::string, std::string>>{};
-    };
-    config.console_mods_list = [&app]() -> std::string
-    {
-        if (!app.scripts)
-        {
-            return "no script mods loaded";
-        }
-        const auto loaded = app.scripts->LoadedMods();
-        if (loaded.empty())
-        {
-            return "no script mods loaded";
-        }
-        std::string out = "mods:";
-        for (const auto& info : loaded)
-        {
-            out += std::format(" {}@{}", info.id, info.version);
-        }
-        return out;
-    };
-    config.console_mods_reload = [&app]() -> std::string
-    {
-        if (app.game == nullptr || app.game->scripts == nullptr)
-        {
-            return "script bridge unavailable";
-        }
-        if (!app.scripts)
-        {
-            app.scripts =
-                std::make_unique<ScriptSession>(*app.game->scripts, app.localization.Layers());
-            app.scripts->SetHostCallbacks(MakeScriptHostCallbacks(app));
-        }
-        app.scripts->Load(app.mods, app.options.victory_seed);
-        return std::format("reloaded {} script mod(s)", app.scripts->LoadedMods().size());
-    };
-    if (app.mods.CanInstall())
-    {
-        ConnectModStore(config, app);
-    }
-}
-#endif
 
 bool SaveSuspendNow(Session& app)
 {
@@ -898,22 +563,8 @@ ReloadOutcome ReloadModsTarget(Session& app)
     {
         return {false, "mods reload blocked in vanilla or hardcore mode"};
     }
-#ifdef ENGINE_MOD_MANAGER
-    if (app.game == nullptr || app.game->scripts == nullptr)
-    {
-        return {false, "script bridge unavailable"};
-    }
-    if (!app.scripts)
-    {
-        app.scripts =
-            std::make_unique<ScriptSession>(*app.game->scripts, app.localization.Layers());
-        app.scripts->SetHostCallbacks(MakeScriptHostCallbacks(app));
-    }
-    app.scripts->Load(app.mods, app.options.victory_seed);
-    return {true, std::format("reloaded {} script mod(s)", app.scripts->LoadedMods().size())};
-#else
-    return {false, "mod manager disabled"};
-#endif
+    const auto [ok, message] = ReloadSessionScriptMods(app);
+    return {ok, message};
 }
 
 ReloadOutcome ReloadLocalesTarget(Session& app)
@@ -931,7 +582,7 @@ ReloadOutcome ReloadTexturesTarget(Session& app)
 {
     frontend::ReloadRenderOverrides();
 #ifdef ENGINE_TEXTURE_PACK
-    frontend::SetTextureModPacks(app.mods.TexturePackPaths());
+    frontend::SetTextureModPacks(SessionTexturePackPaths(app));
 #else
     (void)app;
 #endif
@@ -1022,9 +673,7 @@ ReloadOutcome ReloadGameModuleTarget(Session& app)
     psx::DrainSpuWorker();
     app.logo_skip.BindMachine(nullptr);
     app.machine.reset();
-#ifdef ENGINE_MOD_MANAGER
-    app.scripts.reset();
-#endif
+    ResetSessionScripts(app);
     if (app.game != nullptr && app.game->dev_room.reset != nullptr)
     {
         app.game->dev_room.reset();
@@ -1092,28 +741,31 @@ void SetupHotReload(Session& app)
     app.hot_reload.SetWatchingEnabled(app.settings.developer_mode || app.options.watch_mods);
 }
 
+std::pair<bool, std::string> FormatReloadAllResult(std::span<const ReloadEvent> events)
+{
+    std::size_t ok_count = 0U;
+    std::string summary;
+    for (const auto& ev : events)
+    {
+        if (ev.ok)
+        {
+            ++ok_count;
+        }
+        if (!summary.empty())
+        {
+            summary += "; ";
+        }
+        summary += std::format("{}: {}", ReloadCategoryName(ev.category), ev.message);
+    }
+    return {ok_count == events.size(), summary.empty() ? "no reload handlers registered" : summary};
+}
+
 std::pair<bool, std::string> HandleDevReloadCommand(Session& app, std::string_view target)
 {
     const std::uint64_t now_ms = SteadyNowMs();
     if (target.empty() || target == "all")
     {
-        const auto events = app.hot_reload.ReloadAll(now_ms);
-        std::size_t ok_count = 0U;
-        std::string summary;
-        for (const auto& ev : events)
-        {
-            if (ev.ok)
-            {
-                ++ok_count;
-            }
-            if (!summary.empty())
-            {
-                summary += "; ";
-            }
-            summary += std::format("{}: {}", ReloadCategoryName(ev.category), ev.message);
-        }
-        return {ok_count == events.size(),
-                summary.empty() ? "no reload handlers registered" : summary};
+        return FormatReloadAllResult(app.hot_reload.ReloadAll(now_ms));
     }
     const auto category = ParseReloadCategory(target);
     if (!category.has_value())
@@ -1250,9 +902,7 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, frontend::
         .read_dev_inspector = [&app]() { return BuildInspectorSnapshot(app); },
         .dev_metrics_reset = []() { core::Metrics::Instance().Reset(); },
     };
-#ifdef ENGINE_MOD_MANAGER
-    ConnectMods(config, app);
-#endif
+    ConnectModOverlay(config, app);
     return config;
 }
 
@@ -1348,9 +998,7 @@ std::filesystem::path WriteCrashRecoveryZip(const Session& app,
         .log_path = core::Log::Path(),
         .backup_state_path = resume_path,
     };
-#ifdef ENGINE_MOD_MANAGER
-    inputs.mods_enabled_path = app.mods.SelectionPath();
-#endif
+    inputs.mods_enabled_path = ModSelectionPath(app);
     std::filesystem::path resume_zip;
     const std::filesystem::path bundle_dir =
         pending ? pending->bundle_dir : std::filesystem::path{};
@@ -1848,27 +1496,6 @@ static void LoadLaunchSettings(Session& app, const machine::Game& game,
                                              settings_dir.empty() ? exe_dir : settings_dir);
 }
 
-#ifdef ENHANCED_PK4
-static bool MountSessionAssets(Session& app, std::unique_ptr<psx::IDiscSource>& disc)
-{
-    if (app.options.vanilla || app.options.asset_pack.empty())
-    {
-        return true;
-    }
-    std::vector<AssetReplacement> entries;
-    std::string error = "invalid asset manifest or payload";
-    const bool loaded = ReadAssets(app.options.asset_pack, entries);
-    const auto count = entries.size();
-    if (!loaded || !MountAssets(*app.game, disc, std::move(entries), app.asset_fingerprint, error))
-    {
-        core::Log::Error("disc", "{}: {}", app.options.asset_pack.string(), error);
-        return false;
-    }
-    core::Log::Info("disc", "mounted {} assets ({})", count, app.asset_fingerprint);
-    return true;
-}
-#endif
-
 void MountSessionVfs(Session& app, const std::filesystem::path& exe_dir, const machine::Game& game,
                      std::unique_ptr<psx::IDiscSource>& disc)
 {
@@ -1881,10 +1508,7 @@ void MountSessionVfs(Session& app, const std::filesystem::path& exe_dir, const m
         {.jni_env = android_ctx.jni_env, .activity = android_ctx.activity});
 
     auto vfs = std::make_shared<AssetSource>();
-    std::vector<std::filesystem::path> packs;
-#ifdef ENGINE_MOD_MANAGER
-    packs = app.mods.SessionMediaPaths();
-#endif
+    std::vector<std::filesystem::path> packs = SessionMediaPacks(app);
     packs.insert(packs.end(), app.options.packs.begin(), app.options.packs.end());
     // Explicit overrides have first claim on the bounded search path, last pack first.
     std::ranges::reverse(packs);
@@ -1945,12 +1569,10 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
         core::Log::Info("settings", R"(remembered the disc "{}" in "{}")", picked->string(),
                         app.settings_file.string());
     }
-#ifdef ENHANCED_PK4
-    if (!MountSessionAssets(app, disc))
+    if (!MountSessionModAssets(app, disc))
     {
         return nullptr;
     }
-#endif
     app.disc_sha256 = ComputeDiscIdentitySha256(*disc, game.boot_exe);
     app.achievements.Start(*disc, game.read_area);
     core::Log::Info("disc", "{} (serial {})", disc->Describe(), game.serial);
@@ -2121,59 +1743,13 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
     return true;
 }
 
-#ifdef ENGINE_MOD_MANAGER
-static void InstallOpeningIfAvailable(const Session& app)
-{
-    if (app.options.vanilla || app.settings.skip_logo || !app.asset_vfs)
-    {
-        return;
-    }
-    const bool buffered = !app.options.unthrottled && !frontend::IsHeadlessMode() &&
-                          !frontend::IsWindowlessVideoDriver();
-    // PhysFS mounts are process-wide. A temporary second mount of the same pack
-    // would unmount the session's XA and EMI entries when the logo is selected.
-    OpeningTier tier = app.options.opening_tier;
-    if (!app.options.opening_tier_given)
-    {
-        switch (app.settings.opening_movie_tier)
-        {
-        case 1:
-            tier = OpeningTier::Native;
-            break;
-        case 2:
-            tier = OpeningTier::Small;
-            break;
-        case 3:
-            tier = OpeningTier::Hd;
-            break;
-        case 4:
-            tier = OpeningTier::Qhd;
-            break;
-        default:
-            tier = OpeningTier::Auto;
-            break;
-        }
-    }
-    media::InstallOpening(*app.asset_vfs, tier, buffered);
-}
-#endif
-
 static bool PrepareHost(Session& app, psx::IDiscSource& disc)
 {
     if (!frontend::InitHostPlatform() || !AdoptHostRenderer(app, disc))
     {
         return false;
     }
-#ifdef ENGINE_MOD_MANAGER
-  #ifdef ENGINE_TEXTURE_PACK
-    if (!InstallTextures(app.options, &app.settings, &app.disk_worker, app.mods.TexturePackPaths()))
-    {
-        return false;
-    }
-  #endif
-    InstallOpeningIfAvailable(app);
-#endif
-    return true;
+    return InstallSessionMedia(app);
 }
 
 bool PrepareToRun(Session& app, psx::IDiscSource& disc)
@@ -2345,13 +1921,7 @@ void SyncSessionAssistPolicy(Session& app)
         return;
     }
     app.ra_hardcore_enforced = hardcore;
-#ifdef ENGINE_MOD_MANAGER
-    app.mods.SetHardcore(hardcore);
-    if (hardcore)
-    {
-        app.scripts.reset();
-    }
-#endif
+    SetModsHardcore(app, hardcore);
     OnOverlaySettingsChanged(app);
     if (hardcore)
     {

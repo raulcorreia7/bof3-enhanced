@@ -1,26 +1,23 @@
 #pragma once
 
+#include "app/enhanced/session_mods.h"
 #include "console/memcard.h"
 
 #include "engine/asset_cache.h"
 #include "engine/asset_source.h"
 #include "engine/dev/hot_reload.h"
 #include "engine/diagnostics/audio_recorder.h"
+#include "engine/diagnostics/observe.h"
+#include "engine/diagnostics/spu_log.h"
 #include "engine/feedback/feedback_sinks.h"
 #include "engine/input/host_input.h"
 #include "engine/input/keybindings.h"
-#include "features/achievements/probe.h"
-#include "features/cheats/cheats.h"
-#include "features/registry.h"
-#ifdef ENGINE_MOD_MANAGER
-  #include "features/mods/mod_manager.h"
-  #include "features/mods/script_session.h"
-#endif
-#include "engine/diagnostics/observe.h"
-#include "engine/diagnostics/spu_log.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
+#include "features/achievements/probe.h"
+#include "features/cheats/cheats.h"
+#include "features/registry.h"
 #include "platform/audio/audio_out.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/game.h"
@@ -168,10 +165,7 @@ struct Session
     CCheats cheats;
     CompositeFeedbackSink feedback_sink;
     CFeedbackFeature feedback;
-#ifdef ENGINE_MOD_MANAGER
-    ModManager mods;
-    std::unique_ptr<ScriptSession> scripts;
-#endif
+    SessionModsPtr mods;
     CFastStoryFeature fast_story;
     CDigestLogFeature digest_log;
     DiskWorker disk_worker;
@@ -223,9 +217,6 @@ void ReportMissingBodies(const machine::OverlayRegistry& overlays, bool list);
 void FatalSessionError(const Session& app, std::string_view sentence);
 void ApplyGameFixes(const Session& app);
 void ApplySessionRules(const Session& app);
-#ifdef ENGINE_MOD_MANAGER
-[[nodiscard]] ScriptHostCallbacks MakeScriptHostCallbacks(Session& app);
-#endif
 [[nodiscard]] bool SessionAssistsLocked(const Session& app) noexcept;
 void SyncSessionAssistPolicy(Session& app);
 bool OpenCardSave(Session& app);

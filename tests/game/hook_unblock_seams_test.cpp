@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <format>
+#include <limits>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -420,6 +421,33 @@ void TestTableAliasesAndModOriginalProbe()
     Check(ModOriginal(999, nullptr) == 0);
 }
 
+void TestScriptSymbolAndMemoryBounds()
+{
+    const auto& records = game::ScriptServices().records;
+    Check(records.symbol(nullptr) == 0U);
+    const char* name = nullptr;
+    Check(records.symbol_at(-1, &name) == 0U);
+    Check(records.symbol_at(0, nullptr) == 0U);
+    for (int i = 0;; ++i)
+    {
+        const char* sym_name = nullptr;
+        const std::uint32_t addr = records.symbol_at(i, &sym_name);
+        if (sym_name == nullptr)
+        {
+            break;
+        }
+        Check(records.symbol(sym_name) == addr);
+    }
+    const char* first_name = nullptr;
+    const std::uint32_t first_addr = records.symbol_at(0, &first_name);
+    if (first_name != nullptr && first_addr != 0U)
+    {
+        Check(records.memory_ex(first_addr, 1U, 0) != nullptr);
+        Check(records.memory_ex(first_addr, std::numeric_limits<std::uint32_t>::max(), 0) ==
+              nullptr);
+    }
+}
+
 } // namespace
 
 int main()
@@ -433,5 +461,6 @@ int main()
     TestEmiLoadEntryAndVanillaBypass();
     TestLuauVmCapAndOpcodeSeams();
     TestTableAliasesAndModOriginalProbe();
+    TestScriptSymbolAndMemoryBounds();
     return 0;
 }

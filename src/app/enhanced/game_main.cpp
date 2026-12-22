@@ -1,6 +1,7 @@
 #include "app/enhanced/game_main.h"
 
 #include "app/enhanced/doctor.h"
+#include "app/enhanced/session_mods.h"
 #include "console/cdrom/disc.h"
 #include "console/kernel/psyq_ext.h"
 #include "console/memcard.h"
@@ -17,7 +18,6 @@
 #include "engine/settings/options.h"
 #include "engine/worker.h"
 #include "platform/video/video.h"
-#include "platform/window/bundled_packs.h"
 #include "platform/window/host.h"
 #include "runtime/game.h"
 #include "runtime/game_module_loader.h"
@@ -112,29 +112,12 @@ std::unique_ptr<psx::IDiscSource> PrepareSessionDisc(Session& app)
         ReportDiscFailure(app);
         return nullptr;
     }
-#ifdef ENGINE_MOD_MANAGER
-    if (!app.options.vanilla)
-    {
-        frontend::SyncAndroidBundledPacks(ExecutableDir());
-    }
-    app.mods.SetLocalization(app.localization.Layers());
-    app.mods.SetNativeHooks(app.game != nullptr ? app.game->native_hooks : nullptr);
-    app.mods.SetHardcore(app.achievements.Hardcore());
-    app.mods.SetUnrestrictedMods(app.options.unrestricted_mods && !app.options.vanilla &&
-                                 !app.achievements.Hardcore());
-    const auto& cache_base = app.data_dir.empty() ? settings_dir : app.data_dir;
-    if (!cache_base.empty())
-    {
-        app.mods.SetNativeCacheDir(cache_base / "cache" / "native-mods");
-    }
-    if (!app.mods.Open(app.options, ExecutableDir(), settings_dir, app.settings,
-                       app.launch_overrides))
+    if (!OpenSessionMods(app, ExecutableDir(), settings_dir))
     {
         core::Log::Close();
         app.observer.WriteReport(kUsageExitCode, "invalid mod selection");
         return nullptr;
     }
-#endif
     MountSessionVfs(app, ExecutableDir(), *app.game, disc);
     return disc;
 }

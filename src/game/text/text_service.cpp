@@ -6,11 +6,17 @@
 #include "game/hooks.h"
 #include "game/text/text_aliases.h"
 #include "game/text/text_inventory.h"
+#include "game/text/text_provider.h"
 #include "game/text/text_runtime.h"
 
 #include "runtime/game.h"
 #include "runtime/text_output.h"
 
+#include <hooks/mods.h>
+
+static_assert(game::kHookFixItemRollback == HOOK_FIX_ITEM_ROLLBACK);
+
+#include <cstdarg>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -78,6 +84,57 @@ private:
     TextRuntime m_runtime;
 };
 
+std::int64_t TextValue(TextPresentation* presentation, int id, std::int64_t fallback,
+                       std::va_list args)
+{
+    if (presentation == nullptr)
+    {
+        return fallback;
+    }
+    if (id == HOOK_TEXT_ADVANCE)
+    {
+        (void)va_arg(args, int);
+        const int style = va_arg(args, int);
+        const auto* cell = presentation->Find(va_arg(args, const std::uint8_t*), style);
+        return cell != nullptr ? cell->advance : fallback;
+    }
+    const int x = va_arg(args, int);
+    const int y = va_arg(args, int);
+    const int left = va_arg(args, int);
+    const int style = va_arg(args, int);
+    const auto* cell = presentation->Find(va_arg(args, const std::uint8_t*), style);
+    return cell != nullptr ? static_cast<int>(cell->Wrap(x, left, presentation->Right(y, style)))
+                           : fallback;
+}
+
+int TextEvent(TextPresentation* presentation, int id, std::va_list args)
+{
+    if (presentation == nullptr)
+    {
+        return 0;
+    }
+    if (id == HOOK_TEXT_GET)
+    {
+        const auto* source = va_arg(args, const std::uint8_t*);
+        const TextRequest request{va_arg(args, int), va_arg(args, int), va_arg(args, int),
+                                  va_arg(args, int)};
+        presentation->Observe(source, request);
+        return 0;
+    }
+    const int x = va_arg(args, int);
+    const int y = va_arg(args, int);
+    const int glyph = va_arg(args, int);
+    const int style = va_arg(args, int);
+    const int palette = va_arg(args, int);
+    const auto* cell = presentation->Find(va_arg(args, const std::uint8_t*), style);
+    const int layer = va_arg(args, int);
+    if (cell == nullptr)
+    {
+        return 0;
+    }
+    return cell->text.empty() || presentation->Draw(*cell, {x, y, glyph, style, palette, layer});
+}
+
 std::unique_ptr<Service> s_service;
 std::vector<Resident> s_entries;
 }
@@ -122,5 +179,26 @@ void TextTransfer(std::uint32_t base, std::uint32_t size, std::size_t file, std:
     {
         s_service->Load(item);
     }
+}
+
+bool TryDispatchTextValue(TextPresentation* presentation, int id, std::int64_t fallback,
+                          std::va_list args, std::int64_t& out)
+{
+    if (id != HOOK_TEXT_ADVANCE && id != HOOK_TEXT_WRAP)
+    {
+        return false;
+    }
+    out = TextValue(presentation, id, fallback, args);
+    return true;
+}
+
+bool TryDispatchTextEvent(TextPresentation* presentation, int id, std::va_list args, int& out)
+{
+    if (id != HOOK_TEXT_GET && id != HOOK_TEXT_DRAW)
+    {
+        return false;
+    }
+    out = TextEvent(presentation, id, args);
+    return true;
 }
 }

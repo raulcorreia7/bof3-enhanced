@@ -81,6 +81,13 @@ All user-visible changes to the port. The format follows
   `SDL_HasSSE2`/`SDL_HasSSE41`/`SDL_HasAVX2`/`SDL_HasNEON` at host init (with compiler-builtin
   fallback for standalone builds) and generation-tracked runtime SIMD dispatch for the SPU reverb
   20-tap half-band FIR and chunk loop (AVX2, SSE2, NEON, and portable scalar fallback).
+- Reduced `#ifdef` sprawl and tightened hook seams: removed redundant `ENHANCED_RETROACHIEVEMENTS`
+  and `PORT_TEXT_HOOKS` guards via `text_service_stub.cpp`, split `asset_source.cpp` into shared
+  plus PhysFS/fallback backends, extracted `session_mods.{h,cpp}` (with stub) from
+  `session_boot.cpp` and `session_loop.cpp`, split `os.cpp` into shared plus POSIX/Win32 TUs,
+  unified `ResolveModHookRange` with bounds checking, deduplicated
+  `Symbol`/`SymbolAt`/`ScriptMemoryEx` in `mod_host_adapter.cpp`, switched generic hook dispatch to
+  copy-on-write snapshots, and decomposed `NOLINT`ed helpers in `native_bindings.cpp`.
 - Accelerated the SPU reverb hot path with wrap-free block pointer chunking, strict-aliasing-safe
   little-endian 16-bit loads/stores, dormant silent-buffer skipping, and SSE2/NEON-vectorized 20-tap
   half-band FIR resampling (with a portable scalar fallback), preserving 1:1 bit-exact hardware

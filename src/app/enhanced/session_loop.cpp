@@ -1,11 +1,4 @@
-#ifdef ENGINE_MOD_MANAGER
-  #include "console/gpu/scene.h"
-
-  #include "base/build_info.h"
-  #include "engine/settings/settings_table.h"
-  #include "features/mods/script/vm.h"
-  #include "features/mods/script_session.h"
-#endif
+#include "app/enhanced/session_mods.h"
 #include "console/cdrom/cd.h"
 #include "console/gpu/precision.h"
 #include "console/pad_bits.h"
@@ -20,6 +13,7 @@
 #include "base/profile.h"
 #include "base/scratch_arena.h"
 #include "base/trace.h"
+#include "engine/dev/hot_reload.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/diagnostics/observe.h"
@@ -31,7 +25,6 @@
 #include "engine/worker.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
-#include "platform/video/render_overrides.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/diagnostics/digest_log.h"
@@ -41,13 +34,13 @@
 #include "ui/screens/overlay.h"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <optional>
 #include <ratio>
@@ -397,343 +390,7 @@ unsigned TurboSpeed(const Session& app)
     return std::min(app.options.turbo, kMaxFastForwardSpeed);
 }
 
-#ifdef ENGINE_MOD_MANAGER
-constexpr int kMaxRumbleStrength = 100;
-#endif
-
 } // namespace
-
-#ifdef ENGINE_MOD_MANAGER
-namespace
-{
-frontend::RenderAtmosphereOverride ToFrontendAtmosphere(const modding::RenderAtmosphereSpec& s)
-{
-    frontend::RenderAtmosphereOverride out;
-    if (s.region.has_value())
-    {
-        out.region = static_cast<SceneEnvironment>(*s.region);
-    }
-    out.day_phase = s.day_phase;
-    out.sun_azimuth = s.sun_azimuth;
-    out.radiance_gain = s.radiance_gain;
-    out.radiance_reach = s.radiance_reach;
-    out.shadow_strength = s.shadow_strength;
-    out.ao_strength = s.ao_strength;
-    out.rim_strength = s.rim_strength;
-    out.shaft_strength = s.shaft_strength;
-    out.fog_density = s.fog_density;
-    out.fog_color = s.fog_color;
-    out.weather = s.weather;
-    out.color_grade = s.color_grade;
-    out.ambient_particles = s.ambient_particles;
-    out.environment_light = s.environment_light;
-    out.water_effects = s.water_effects;
-    out.mist = s.mist;
-    out.scene_detail = s.scene_detail;
-    out.glow_colors = s.glow_colors;
-    return out;
-}
-
-modding::RenderAtmosphereSpec ToModAtmosphere(const frontend::RenderAtmosphereOverride& a)
-{
-    modding::RenderAtmosphereSpec out;
-    if (a.region.has_value())
-    {
-        out.region = static_cast<int>(*a.region);
-    }
-    out.day_phase = a.day_phase;
-    out.sun_azimuth = a.sun_azimuth;
-    out.radiance_gain = a.radiance_gain;
-    out.radiance_reach = a.radiance_reach;
-    out.shadow_strength = a.shadow_strength;
-    out.ao_strength = a.ao_strength;
-    out.rim_strength = a.rim_strength;
-    out.shaft_strength = a.shaft_strength;
-    out.fog_density = a.fog_density;
-    out.fog_color = a.fog_color;
-    out.weather = a.weather;
-    out.color_grade = a.color_grade;
-    out.ambient_particles = a.ambient_particles;
-    out.environment_light = a.environment_light;
-    out.water_effects = a.water_effects;
-    out.mist = a.mist;
-    out.scene_detail = a.scene_detail;
-    out.glow_colors = a.glow_colors;
-    return out;
-}
-
-constexpr std::size_t kGlowColorSlots = 4U;
-
-void WireRenderCallbacks(Session& app, ScriptHostCallbacks& cb)
-{
-    cb.render_set_spell_rule =
-        [&app](std::uint16_t module_id, const modding::RenderSpellRuleSpec& spec)
-    {
-        if (!app.options.vanilla)
-        {
-            frontend::SetRenderSpellRule(
-                module_id,
-                {.suppress = spec.suppress, .gain = spec.gain, .color_tint = spec.color_tint});
-        }
-    };
-    cb.render_clear_spell_rule = [&app](std::uint16_t module_id)
-    {
-        if (!app.options.vanilla)
-        {
-            frontend::ClearRenderSpellRule(module_id);
-        }
-    };
-    cb.render_clear_spell_rules = [&app]()
-    {
-        if (!app.options.vanilla)
-        {
-            frontend::ClearRenderSpellRules();
-        }
-    };
-    cb.render_set_glow_colors = [&app](const std::array<int, kGlowColorSlots>& colors)
-    {
-        if (!app.options.vanilla)
-        {
-            frontend::RenderAtmosphereOverride patch;
-            patch.glow_colors = colors;
-            frontend::SetRenderAtmosphereOverride(patch);
-        }
-    };
-    cb.render_get_atmosphere = []() -> modding::RenderAtmosphereSpec
-    { return ToModAtmosphere(frontend::GetEffectiveRenderAtmosphere()); };
-    cb.render_set_atmosphere = [&app](const modding::RenderAtmosphereSpec& spec)
-    {
-        if (!app.options.vanilla)
-        {
-            frontend::SetRenderAtmosphereOverride(ToFrontendAtmosphere(spec));
-        }
-    };
-    cb.render_clear_atmosphere = [&app]()
-    {
-        if (!app.options.vanilla)
-        {
-            frontend::ClearRenderAtmosphereOverride();
-        }
-    };
-    cb.render_set_area_atmosphere =
-        [&app](std::uint16_t area_id, const modding::RenderAtmosphereSpec& spec)
-    {
-        if (!app.options.vanilla)
-        {
-            frontend::SetRenderAreaAtmosphere(area_id, ToFrontendAtmosphere(spec));
-        }
-    };
-    cb.render_clear_area_atmosphere = [&app](std::uint16_t area_id)
-    {
-        if (!app.options.vanilla)
-        {
-            frontend::ClearRenderAreaAtmosphere(area_id);
-        }
-    };
-}
-
-void WireRenderSceneCallbacks(Session& app, ScriptHostCallbacks& cb)
-{
-    cb.render_upsert_light = [&app](const modding::RenderDynamicLightSpec& spec) -> std::uint32_t
-    {
-        if (app.options.vanilla)
-        {
-            return 0U;
-        }
-        return frontend::UpsertRenderDynamicLight({
-            .id = spec.id,
-            .space = static_cast<frontend::LightSpace>(std::clamp(spec.space, 0, 2)),
-            .x = spec.x,
-            .y = spec.y,
-            .radius = spec.radius,
-            .intensity = spec.intensity,
-            .color_rgb = spec.color_rgb,
-            .flicker_amp = spec.flicker_amp,
-            .flicker_hz = spec.flicker_hz,
-            .enabled = spec.enabled,
-        });
-    };
-    cb.render_remove_light = [&app](std::uint32_t id) -> bool
-    { return !app.options.vanilla && frontend::RemoveRenderDynamicLight(id); };
-    cb.render_clear_lights = [&app]()
-    {
-        if (!app.options.vanilla)
-        {
-            frontend::ClearRenderDynamicLights();
-        }
-    };
-    cb.render_add_vram_rule = [&app](const modding::RenderVramLightRuleSpec& spec) -> std::uint32_t
-    {
-        if (app.options.vanilla)
-        {
-            return 0U;
-        }
-        return frontend::AddRenderVramLightRule({
-            .id = spec.id,
-            .page = spec.page,
-            .clut = spec.clut,
-            .u0 = spec.u0,
-            .v0 = spec.v0,
-            .u1 = spec.u1,
-            .v1 = spec.v1,
-            .color_rgb = spec.color_rgb,
-            .gain = spec.gain,
-            .threshold = spec.threshold,
-            .battle_only = spec.battle_only,
-            .field_only = spec.field_only,
-        });
-    };
-    cb.render_clear_vram_rules = [&app]()
-    {
-        if (!app.options.vanilla)
-        {
-            frontend::ClearRenderVramLightRules();
-        }
-    };
-    cb.render_set_material = [&app](std::string_view key, const modding::RenderMaterialSpec& spec)
-    {
-        if (!app.options.vanilla)
-        {
-            frontend::SetRenderMaterialProfile(key, {
-                                                        .roughness = spec.roughness,
-                                                        .metallic = spec.metallic,
-                                                        .normal_strength = spec.normal_strength,
-                                                        .specular_strength = spec.specular_strength,
-                                                        .emissive_gain = spec.emissive_gain,
-                                                        .rim_gain = spec.rim_gain,
-                                                        .ao_gain = spec.ao_gain,
-                                                        .albedo_tint = spec.albedo_tint,
-                                                        .active = true,
-                                                    });
-        }
-    };
-    cb.render_clear_material = [&app](std::string_view key)
-    {
-        if (!app.options.vanilla)
-        {
-            frontend::ClearRenderMaterialProfile(key);
-        }
-    };
-    cb.render_clear_materials = [&app]()
-    {
-        if (!app.options.vanilla)
-        {
-            frontend::ClearRenderMaterialProfiles();
-        }
-    };
-    cb.render_reload = [&app]()
-    {
-        if (!app.options.vanilla)
-        {
-            frontend::ReloadRenderOverrides();
-        }
-    };
-    cb.render_clear_all = []() { frontend::ClearRenderModOverrides(); };
-}
-} // namespace
-
-ScriptHostCallbacks MakeScriptHostCallbacks(Session& app)
-{
-    ScriptHostCallbacks cb{
-        .rumble =
-            [&app](std::uint16_t low, std::uint16_t high, std::uint32_t ms)
-        {
-            if (Windowed(app.options) && app.options.input_script.empty() &&
-                app.options.soak_seed == 0 && frontend::IsWindowFocused() &&
-                !SessionAssistsLocked(app))
-            {
-                const auto now_ms = static_cast<std::uint64_t>(
-                    std::chrono::duration_cast<std::chrono::milliseconds>(
-                        std::chrono::steady_clock::now().time_since_epoch())
-                        .count());
-                (void)app.feedback.TriggerModRumble(low, high, ms, now_ms);
-            }
-        },
-        // Scale once inside CFeedbackMixer; ScriptSession only needs the on/off gate.
-        .rumble_strength = [&app]()
-        { return app.settings.vibration_strength > 0 ? kMaxRumbleStrength : 0; },
-        .assists_locked = [&app]() { return SessionAssistsLocked(app); },
-        .toast = [&app](std::string_view text, std::string_view style)
-        { app.overlay.ShowToast(text, style); },
-        .viewport = {},
-        .measure_text = {},
-        .host_setting_get = [&app](std::string_view id) -> std::optional<std::string>
-        {
-            const SettingSpec* spec = FindSetting(id);
-            return spec != nullptr
-                       ? std::optional<std::string>(FormatSettingValue(app.settings, id))
-                       : std::nullopt;
-        },
-        .host_setting_set = [&app](std::string_view id, std::string_view value) -> bool
-        {
-            const SettingSpec* spec = FindSetting(id);
-            if (spec == nullptr || (SessionAssistsLocked(app) && spec->vanilla_off))
-            {
-                return false;
-            }
-            std::string error;
-            if (!ApplySettingText(app.settings, id, value, error))
-            {
-                return false;
-            }
-            ApplySessionRules(app);
-            ApplyGameFixes(app);
-            return true;
-        },
-        .host_setting_list = []() -> std::vector<std::string>
-        {
-            std::vector<std::string> ids;
-            const auto table = SettingsTable();
-            ids.reserve(table.size());
-            for (const SettingSpec& spec : table)
-            {
-                ids.emplace_back(spec.id);
-            }
-            return ids;
-        },
-        .host_info = [&app]() -> modding::HostInfo
-        {
-            return modding::HostInfo{
-                .version = std::string(GetBuildInfo().version),
-                .region = app.game != nullptr ? std::string(app.game->region) : std::string{},
-                .serial = app.game != nullptr ? std::string(app.game->serial) : std::string{},
-                .developer_mode = app.settings.developer_mode,
-                .vanilla = app.options.vanilla,
-                .hardcore = app.achievements.Hardcore(),
-            };
-        },
-        .dev_room_register_ext = [&app](const machine::DevRoomExtension* ext) -> bool
-        {
-            return app.game != nullptr && app.game->dev_room.register_extension != nullptr &&
-                   app.game->dev_room.register_extension(ext);
-        },
-        .dev_room_unregister_ext =
-            [&app](const machine::DevRoomExtension* ext)
-        {
-            if (app.game != nullptr && app.game->dev_room.unregister_extension != nullptr)
-            {
-                app.game->dev_room.unregister_extension(ext);
-            }
-        },
-        .dev_room_register_world_ext = [&app](const machine::DevRoomWorldExtension* ext) -> bool
-        {
-            return app.game != nullptr && app.game->dev_room.register_world_extension != nullptr &&
-                   app.game->dev_room.register_world_extension(ext);
-        },
-        .dev_room_unregister_world_ext =
-            [&app](const machine::DevRoomWorldExtension* ext)
-        {
-            if (app.game != nullptr && app.game->dev_room.unregister_world_extension != nullptr)
-            {
-                app.game->dev_room.unregister_world_extension(ext);
-            }
-        },
-    };
-    WireRenderCallbacks(app, cb);
-    WireRenderSceneCallbacks(app, cb);
-    return cb;
-}
-#endif
 
 namespace
 {
@@ -741,40 +398,11 @@ namespace
 machine::VBlankStep RunGameStep(Session& app, machine::Machine& machine, const machine::Pads& pads)
 {
     CORE_ZONE_SCOPED_N("Session::RunGameStep");
-#ifdef ENGINE_MOD_MANAGER
-    if (app.mods.TakeStartPending()) [[unlikely]]
-    {
-        if (!app.mods.HasScripts())
-        {
-            app.scripts.reset();
-        }
-        else if (app.game->scripts)
-        {
-            if (!app.scripts)
-            {
-                app.scripts =
-                    std::make_unique<ScriptSession>(*app.game->scripts, app.localization.Layers());
-                app.scripts->SetHostCallbacks(MakeScriptHostCallbacks(app));
-            }
-            app.scripts->Load(app.mods, app.options.victory_seed);
-        }
-    }
-    if (app.scripts) [[unlikely]]
-    {
-        app.scripts->Step(app.mods, pads.port1,
-                          app.options.watch_mods && !app.options.mods_dir.empty(),
-                          app.options.victory_seed);
-    }
-#endif
+    StepSessionScripts(app, pads.port1);
     SyncSessionAssistPolicy(app);
     ApplyGameFixes(app);
     machine::Pads effective_pads = pads;
-#ifdef ENGINE_MOD_MANAGER
-    if (app.scripts && !SessionAssistsLocked(app)) [[unlikely]]
-    {
-        effective_pads.port1 = app.scripts->ApplyInputOverrides(pads.port1);
-    }
-#endif
+    effective_pads.port1 = ApplySessionScriptInputs(app, pads.port1);
     const auto step = machine.RunVBlank(effective_pads);
     if (step.running)
     {
