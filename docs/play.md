@@ -51,7 +51,7 @@ manifest are configurable under `[system.updates]` and `[system.content]` in `bo
 Open **System → Updates** in the game to see the installed build version and commit, and configure
 **Check for Updates Automatically**, channel and **Skip this version** (`updates.skip_version`);
 changes apply on the next launcher start. The launcher also provides `--check-update` and
-`--download-update --out DIR` for scripts. [Updates, verification and rollback](docs/updates.md)
+`--download-update --out DIR` for scripts. [Updates, verification and rollback](updates.md)
 
 ## Open settings
 
@@ -70,7 +70,7 @@ or **Modern HD**; every preset picks **Widescreen → Auto** for the best ratio 
 **Display → Window**, choose a **VSync** and **Frame Limit** mode. Under **Display → Rendering &
 Textures**, **Motion Smoothing** smooths compatible field scrolling while preserving game timing.
 Under **Gameplay**, you can change **Message Speed** or manage mods. Use **Controls** to rebind
-gameplay inputs. [Settings and controls](docs/settings.md)
+gameplay inputs. [Settings and controls](settings.md)
 
 Open **Gameplay → Language** to change the menu language. Auto follows your device. Enhanced desktop
 releases do not bundle a language pack: download the optional 13-language `languages.pk4` from the
@@ -99,7 +99,7 @@ Use **Play → Save to Card** (or assign **Save to Card** to a radial wedge) at 
 it settles movement, transitions, or open field menus and opens the game's card and slot picker.
 During battles, cutscenes, shops, or on the world map it queues the card save to open automatically
 at the next safe field frame; select **Save to Card** again to cancel. Use **Continue** to load
-memory cards across builds. [Saves and the overlay](docs/settings.md#saves-and-the-overlay)
+memory cards across builds. [Saves and the overlay](settings.md#saves-and-the-overlay)
 
 ## Troubleshooting
 
@@ -141,6 +141,6 @@ Run these examples from a shell that can find `bof3-enhanced`. Use the executabl
 | `bof3-enhanced --log-channel cd=debug,spu=off` | Filter log channels. Use `--log-level` for the overall level.                              |
 | `bof3-enhanced --vanilla`                      | Play with console-fidelity settings and without cheats, fast-forward, or optional assists. |
 
-[Memory card import and export](docs/settings.md#command-line) ·
+[Memory card import and export](settings.md#command-line) ·
 [Localization](https://github.com/raulcorreia7/bof3-enhanced/blob/main/docs/localization.md) ·
-[Third-party notices](NOTICE)
+[Third-party notices](../NOTICE)
