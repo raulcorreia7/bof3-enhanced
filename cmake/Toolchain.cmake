@@ -1,12 +1,10 @@
-# Toolchain acceleration (ccache, fast linker, split dwarf, unity build, LTO) and shared compiler warnings.
+# Toolchain acceleration (ccache/sccache, fast linker, split DWARF, unity build, PCH) and shared compiler warnings.
 
 set(CMAKE_OPTIMIZE_DEPENDENCIES ON)
 
-option(BOF3_CCACHE "Use ccache compiler launcher when available" ON)
+option(BOF3_CCACHE "Use ccache (or sccache fallback) compiler launcher when available" ON)
 option(BOF3_UNITY_BUILD "Enable CMake UNITY_BUILD for faster Release/non-tidy builds" OFF)
 option(BOF3_LTO "Enable IPO/LTO for Release builds when supported" ON)
-set(BOF3_LTO_JOBS "auto" CACHE STRING "Maximum parallel GCC LTO workers for Release links")
-set(BOF3_LINK_JOBS "2" CACHE STRING "Maximum concurrent Ninja link jobs for Release builds")
 option(BOF3_FAST_LINKER "Use mold or lld linker on Linux when available" ON)
 option(BOF3_SPLIT_DWARF "Enable -gsplit-dwarf (and zstd debug compression when supported) for faster Debug links" OFF)
 set(BOF3_PORT_ARCH "" CACHE STRING "Optional -march=<arch> applied to port targets only (e.g. x86-64-v3)")
@@ -16,9 +14,6 @@ set(BOF3_PGO_DIR "${CMAKE_BINARY_DIR}/pgo-data" CACHE PATH "Directory for PGO pr
 string(TOUPPER "${BOF3_PGO}" _bof3_pgo_mode)
 if(NOT _bof3_pgo_mode MATCHES "^(OFF|GENERATE|USE)$")
     message(FATAL_ERROR "Invalid BOF3_PGO='${BOF3_PGO}'; expected OFF, GENERATE, or USE")
-endif()
-if(NOT BOF3_LINK_JOBS STREQUAL "" AND NOT BOF3_LINK_JOBS MATCHES "^[1-9][0-9]*$")
-    message(FATAL_ERROR "Invalid BOF3_LINK_JOBS='${BOF3_LINK_JOBS}'; expected a positive integer or empty")
 endif()
 
 set(BOF3_PCH "AUTO" CACHE STRING "Precompiled headers: AUTO, ON, OFF")
@@ -34,23 +29,44 @@ if(
     AND NOT DEFINED CMAKE_CXX_COMPILER_LAUNCHER
 )
     find_program(_bof3_ccache ccache HINTS "$ENV{MSYSTEM_PREFIX}/../mingw64/bin" "C:/msys64/mingw64/bin")
+    if(NOT _bof3_ccache)
+        find_program(_bof3_ccache sccache)
+    endif()
     if(_bof3_ccache)
         set(CMAKE_C_COMPILER_LAUNCHER "${_bof3_ccache}")
         set(CMAKE_CXX_COMPILER_LAUNCHER "${_bof3_ccache}")
     endif()
 endif()
+
 # BOF3_PCH=ON works with ccache when sloppiness=pch_defines,time_macros is configured.
-if(
-    _bof3_pch_mode STREQUAL "OFF"
-    OR (
-        _bof3_pch_mode STREQUAL "AUTO"
-        AND (
-            CMAKE_C_COMPILER_LAUNCHER MATCHES "ccache"
-            OR CMAKE_CXX_COMPILER_LAUNCHER MATCHES "ccache"
-        )
-    )
-)
+# In AUTO mode, inspect ccache configuration rather than disabling PCH unconditionally.
+if(_bof3_pch_mode STREQUAL "OFF")
     set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
+elseif(_bof3_pch_mode STREQUAL "AUTO")
+    set(_launcher_exe "")
+    if(CMAKE_CXX_COMPILER_LAUNCHER)
+        list(GET CMAKE_CXX_COMPILER_LAUNCHER 0 _launcher_exe)
+    elseif(CMAKE_C_COMPILER_LAUNCHER)
+        list(GET CMAKE_C_COMPILER_LAUNCHER 0 _launcher_exe)
+    endif()
+    if(_launcher_exe MATCHES "sccache")
+        set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
+    elseif(_launcher_exe MATCHES "ccache")
+        execute_process(
+            COMMAND "${_launcher_exe}" --get-config sloppiness
+            OUTPUT_VARIABLE _ccache_sloppiness
+            ERROR_QUIET
+            RESULT_VARIABLE _ccache_sloppiness_rc
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+        )
+        if(
+            NOT _ccache_sloppiness_rc EQUAL 0
+            OR NOT _ccache_sloppiness MATCHES "pch_defines"
+            OR NOT _ccache_sloppiness MATCHES "time_macros"
+        )
+            set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
+        endif()
+    endif()
 endif()
 
 set(_bof3_fast_ld_flag "")
@@ -67,6 +83,7 @@ if(
     if(NOT (BOF3_LTO AND CMAKE_BUILD_TYPE STREQUAL "Release" AND (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")))
         list(APPEND _bof3_ld_candidates "lld:ld.lld")
     endif()
+    set(_bof3_ld_chosen "")
     foreach(_bof3_ld_candidate IN LISTS _bof3_ld_candidates)
         string(REPLACE ":" ";" _bof3_ld_pair "${_bof3_ld_candidate}")
         list(GET _bof3_ld_pair 0 _bof3_ld_name)
@@ -76,12 +93,17 @@ if(
             check_linker_flag(CXX "-fuse-ld=${_bof3_ld_name}" _bof3_ld_${_bof3_ld_name}_ok)
             if(_bof3_ld_${_bof3_ld_name}_ok)
                 set(_bof3_fast_ld_flag "-fuse-ld=${_bof3_ld_name}")
+                set(_bof3_ld_chosen "${_bof3_ld_name} (${_bof3_ld_${_bof3_ld_name}})")
                 add_link_options("${_bof3_fast_ld_flag}")
-                message(STATUS "bof3 fast linker: ${_bof3_ld_name}")
                 break()
             endif()
         endif()
     endforeach()
+    if(_bof3_ld_chosen)
+        message(STATUS "Fast linker: ${_bof3_ld_chosen}")
+    else()
+        message(STATUS "Fast linker: default (no supported mold/lld found)")
+    endif()
 endif()
 
 if(
@@ -100,9 +122,9 @@ if(
             add_compile_options($<$<CONFIG:Debug,RelWithDebInfo>:-gz=zstd>)
             set(_bof3_split_dwarf_status "-gsplit-dwarf -gz=zstd")
         endif()
-        message(STATUS "bof3 split dwarf: ${_bof3_split_dwarf_status}")
+        message(STATUS "Split DWARF: ${_bof3_split_dwarf_status}")
     else()
-        message(STATUS "bof3 split dwarf: unsupported")
+        message(STATUS "Split DWARF: unsupported")
     endif()
 endif()
 
@@ -114,98 +136,6 @@ if(
 )
     set(CMAKE_UNITY_BUILD ON)
 endif()
-
-set(BOF3_IPO_ENABLED FALSE)
-if(BOF3_LTO AND NOT MINGW AND CMAKE_BUILD_TYPE STREQUAL "Release")
-    include(CheckIPOSupported)
-    check_ipo_supported(RESULT _bof3_ipo_supported OUTPUT _bof3_ipo_error)
-    if(_bof3_ipo_supported)
-        set(BOF3_IPO_ENABLED TRUE)
-    endif()
-endif()
-
-function(bof3_enable_ipo)
-    if(NOT BOF3_IPO_ENABLED)
-        return()
-    endif()
-    foreach(_target IN LISTS ARGN)
-        if(NOT TARGET "${_target}")
-            continue()
-        endif()
-        set_target_properties(
-            "${_target}"
-            PROPERTIES
-                INTERPROCEDURAL_OPTIMIZATION OFF
-                INTERPROCEDURAL_OPTIMIZATION_RELEASE ON
-        )
-        if(
-            (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-            AND NOT BOF3_LTO_JOBS STREQUAL ""
-        )
-            target_link_options("${_target}" PRIVATE $<$<CONFIG:Release>:-flto=${BOF3_LTO_JOBS}>)
-        endif()
-    endforeach()
-endfunction()
-
-function(bof3_disable_ipo)
-    foreach(_target IN LISTS ARGN)
-        if(NOT TARGET "${_target}")
-            continue()
-        endif()
-        set_target_properties(
-            "${_target}"
-            PROPERTIES
-                INTERPROCEDURAL_OPTIMIZATION OFF
-                INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
-        )
-    endforeach()
-endfunction()
-
-function(bof3_link_ipo_consumer target)
-    if(NOT BOF3_IPO_ENABLED OR NOT TARGET "${target}")
-        return()
-    endif()
-    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
-        set(_flag "${CMAKE_CXX_COMPILE_OPTIONS_IPO}")
-        if(_flag STREQUAL "")
-            set(_flag "-flto=thin")
-        endif()
-        target_link_options("${target}" PRIVATE $<$<CONFIG:Release>:${_flag}>)
-    endif()
-endfunction()
-
-function(bof3_strip_release target)
-    if(CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT MSVC)
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MINGW)
-            # Shipped executables and modules drop their symbol table; test binaries keep symbols.
-            target_link_options(${target} PRIVATE $<$<CONFIG:Release>:-s>)
-        elseif(APPLE)
-            # macOS release binaries keep only exported symbols, no local or debug symbols.
-            target_link_options(${target} PRIVATE $<$<CONFIG:Release>:-Wl,-x>)
-        endif()
-    endif()
-endfunction()
-
-set(BOF3_LINK_POOL "")
-if(
-    CMAKE_BUILD_TYPE STREQUAL "Release"
-    AND CMAKE_GENERATOR MATCHES "Ninja"
-    AND NOT BOF3_LINK_JOBS STREQUAL ""
-)
-    set_property(GLOBAL APPEND PROPERTY JOB_POOLS "link=${BOF3_LINK_JOBS}")
-    set(BOF3_LINK_POOL link)
-endif()
-
-function(bof3_limit_link_jobs)
-    if(BOF3_LINK_POOL STREQUAL "")
-        return()
-    endif()
-    foreach(_target IN LISTS ARGN)
-        if(TARGET "${_target}")
-            set_property(TARGET "${_target}" PROPERTY JOB_POOL_LINK "${BOF3_LINK_POOL}")
-        endif()
-    endforeach()
-endfunction()
 
 add_library(bof3_warnings INTERFACE)
 target_compile_features(bof3_warnings INTERFACE cxx_std_23)
@@ -287,35 +217,3 @@ else()
         endif()
     endif()
 endif()
-
-function(bof3_enable_hot_opt target)
-    if(NOT TARGET "${target}" OR MSVC)
-        return()
-    endif()
-    set(_hot_flags -O3)
-    if(NOT BOF3_PORT_ARCH STREQUAL "")
-        list(APPEND _hot_flags "-march=${BOF3_PORT_ARCH}")
-    endif()
-    if(_bof3_pgo_compile_flags)
-        list(APPEND _hot_flags ${_bof3_pgo_compile_flags})
-    endif()
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        list(
-            APPEND
-            _hot_flags
-            -fno-omit-frame-pointer
-            -ffunction-sections
-            -fdata-sections
-            $<IF:$<BOOL:$<TARGET_PROPERTY:ENHANCED_EXPORT_SYMBOLS>>,-fvisibility=default,-fvisibility=hidden>
-            -fno-semantic-interposition
-        )
-        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
-            list(APPEND _hot_flags -fno-plt)
-        endif()
-    endif()
-    target_compile_options(
-        "${target}"
-        PRIVATE
-            $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:${_hot_flags}>
-    )
-endfunction()

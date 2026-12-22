@@ -2,14 +2,7 @@ if(NOT BOF3_CLASSIC OR NOT ENHANCED_HAS_SDL OR NOT ENHANCED_BUILD_GAME)
     return()
 endif()
 
-if(
-    CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
-    OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
-)
-    set(_classic_psx_link "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend,bof3_host_classic>")
-else()
-    set(_classic_psx_link bof3_psx bof3_psx_backend bof3_host_classic)
-endif()
+format_rescan_group(_classic_psx_link bof3_psx bof3_psx_backend bof3_host_classic)
 
 add_library(bof3_classic_config STATIC config.cpp build_info.cpp)
 set_source_files_properties(
@@ -54,16 +47,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 add_library(bof3_classic_game_module SHARED ../../game/classic_module_entry.cpp)
-set_target_properties(
-    bof3_classic_game_module
-    PROPERTIES
-        OUTPUT_NAME "game-classic"
-        PREFIX ""
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-        ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
-)
-target_compile_definitions(bof3_classic_game_module PRIVATE BOF3_CLASSIC_VERSION="${PROJECT_VERSION}")
 target_link_libraries(
     bof3_classic_game_module
     PRIVATE
@@ -74,27 +57,13 @@ target_link_libraries(
 )
 add_dependencies(bof3_classic_game_module bof3_game bof3_build_commit)
 target_include_directories(bof3_classic_game_module PRIVATE "${ENGINE_BUILD_COMMIT_INCLUDE_DIR}")
-if(APPLE)
-    target_link_options(bof3_classic_game_module PRIVATE -Wl,-undefined,dynamic_lookup)
-    add_dependencies(bof3-classic bof3_classic_game_module)
-elseif(WIN32)
-    target_link_libraries(bof3_classic_game_module PRIVATE bof3-classic)
-else()
-    add_dependencies(bof3-classic bof3_classic_game_module)
-endif()
-
-set(_classic_mod_link_args "")
-if(NOT MSVC AND NOT APPLE)
-    list(APPEND _classic_mod_link_args -static-libstdc++ -static-libgcc)
-    if(MINGW)
-        list(
-            APPEND _classic_mod_link_args
-            -Wl,--exclude-libs,libwinpthread.a:libpthread.a:libstdc++.a:libgcc.a:libgcc_eh.a
-            "SHELL:-Wl,--push-state,-Bstatic,--whole-archive -lwinpthread -Wl,--no-whole-archive,--pop-state"
-        )
-    endif()
-endif()
-target_link_options(bof3_classic_game_module PRIVATE ${_classic_mod_link_args})
+bof3_configure_shared_game_module(
+    bof3_classic_game_module
+    ENGINE bof3-classic
+    OUTPUT_NAME "game-classic"
+    VERSION_DEFINE "BOF3_CLASSIC_VERSION"
+    VERSION "${PROJECT_VERSION}"
+)
 bof3_limit_link_jobs(bof3-classic bof3_classic_game_module)
 
 if(BUILD_TESTING)
