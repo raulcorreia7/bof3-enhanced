@@ -1188,6 +1188,20 @@ void Machine::NotifyRestored(const std::optional<PluginEvents>& events)
     }
 }
 
+namespace
+{
+
+constexpr RngMode ResolveRestoredRngMode(psx::RngBackend backend, RngMode current) noexcept
+{
+    if (backend == psx::RngBackend::Original)
+    {
+        return RngMode::Original;
+    }
+    return current == RngMode::Original ? RngMode::Modern : current;
+}
+
+} // namespace
+
 psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
 {
     if (!CanSnapshot())
@@ -1226,6 +1240,7 @@ psx::SnapshotError Machine::Restore(std::span<const std::uint8_t> bytes)
     {
         return StopAfterFailedRestore();
     }
+    m_rng_mode = ResolveRestoredRngMode(m_console.events.GetRngBackend(), m_rng_mode);
     psx::ClearGPUTagHostFallback();
     if (plan.sites && !psx::RestoreWorkers(*plan.sites, m_game.resume_game_loop))
     {

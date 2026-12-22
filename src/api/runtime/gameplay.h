@@ -128,6 +128,12 @@ struct CheatFrame
     int learn_rate_mode = 0;
     int steal_rate_mode = 0;
     int escape_rate_mode = 0;
+    int learn_rate_percent = 100;
+    int steal_rate_percent = 100;
+    int escape_rate_percent = 100;
+    int rng_mode = 0;
+    int scaling_curve = 0;
+    int max_level = runtime::detail::kMaxLevelRetail;
     int master_penalty_mode = 0;
     int master_level_mode = 0;
     int post_battle_recovery = 0;
@@ -157,7 +163,6 @@ struct CheatFrame
     bool master_learn_all = false;
     bool free_skill_notes = false;
     bool uncapped_damage = false;
-    bool magic_int_boost = false;
     bool desert_compass = false;
     std::uint32_t level_lock = 0U;
 };

@@ -26,6 +26,12 @@ extern "C"
         int32_t learn_rate_mode;
         int32_t steal_rate_mode;
         int32_t escape_rate_mode;
+        int32_t learn_rate_percent;
+        int32_t steal_rate_percent;
+        int32_t escape_rate_percent;
+        int32_t rng_mode;
+        int32_t scaling_curve;
+        int32_t max_level;
         int32_t master_penalty_mode;
         int32_t master_level_mode;
         int32_t post_battle_recovery;
@@ -52,13 +58,13 @@ extern "C"
         uint8_t free_skill_notes;
         uint8_t always_sort;
         uint8_t uncapped_damage;
-        uint8_t magic_int_boost;
         uint8_t desert_compass;
         uint8_t explicit_zeros;
         uint32_t level_lock;
     } RewardOptions;
 
     typedef void (*RewardsLevelUpFn)(int char_id);
+    typedef void (*RewardsExtendedLevelUpFn)(int char_id, int max_level, int scaling_curve);
     typedef void (*RewardsAutoSortFn)(int list_id, int character_index, int ability_id,
                                       const int32_t* orders, size_t count);
     typedef uint32_t (*RewardsNextLevelExpFn)(int char_index);
@@ -69,6 +75,7 @@ extern "C"
     void Rewards_Configure(const RewardOptions* options);
     void Rewards_SetLevelUpFn(RewardsLevelUpFn fn);
     void Rewards_SetLevelUpNoteFn(RewardsLevelUpFn fn);
+    void Rewards_SetExtendedLevelUpFn(RewardsExtendedLevelUpFn fn);
     void Rewards_SetAutoSortFn(RewardsAutoSortFn fn);
     void Rewards_SetNextLevelExpFn(RewardsNextLevelExpFn fn);
     void Rewards_SetAbilityMagicFn(RewardsAbilityMagicFn fn);

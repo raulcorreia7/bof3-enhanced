@@ -41,7 +41,7 @@ struct CrashRuntimeSettings
     int cheat_zenny_mult = 1;
     int cheat_drop_mult = 1;
     int cheat_item_mult = 1;
-    int rng_mode = 0; // runtime::RngMode value: 0=original, 1=modern
+    int rng_mode = 0; // runtime::RngMode: 0=original, 1=modern, 2=lucky, 3=raw_modern
 };
 
 struct CrashReporterConfig

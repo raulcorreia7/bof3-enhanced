@@ -99,18 +99,20 @@ at 2.0 (+10% player edge), and Zenny at 1.60 (+10% player edge). Fixed/anomalous
 endgame stats (scaling both down and up from L45). Both HP and AP preserve `65535` as an infinite
 sentinel and cap scaled values at `65534`.
 
-All combat scaling options (`magic_int_scaling`/`magic_int_boost`, `battle_regen_percent`,
-`healing_int_scaling`, `skill_pwr_scaling`, `crit_agi_scaling`, and `turn_speed_scaling`) accept
-both **negative and positive** percentages (`-5000%` to `+5000%`), apply symmetrically to both the
-party (`0..2`) and enemies (`3..10`) with soft caps past high stat thresholds (no artificial bonus
-or penalty caps beyond true ABI limits), and grant the party a consistent **+10% edge** (ramping
-`0→10%` with `|percent|` across `0% to 100%`, capped at `+10%` beyond `100%`). Negative
-`battle_regen_percent` and `field_step_regen_percent` apply non-lethal attrition (HP stops at `1`,
-AP stops at `0`; party takes 10% less combat drain and Peco an extra 10% less). `HOOK_CRIT_CHANCE`
-applies the agility critical curve to both party (`0..2`) and enemy (`3..10`) slots whenever invoked
-by battle hooks, preserving the exact retail `RANDOM_MASK(1)` path when unmodified. Field movement
-speed (`qol.fast_run_speed`) spans `10% to 1000%` for **both walking and running** using an
-overflow-safe harmonic Bresenham cadence over `g_RouteSpeedScale[1..5]`.
+All combat scaling options (`magic_int_scaling`, `battle_regen_percent`, `healing_int_scaling`,
+`skill_pwr_scaling`, `crit_agi_scaling`, and `turn_speed_scaling`) accept both **negative and
+positive** percentages (`-5000%` to `+5000%`), apply symmetrically to both the party (`0..2`) and
+enemies (`3..10`) through a shared composable curve (`cheats.scaling_curve`: Classic Linear,
+Revamped 3-stage curve, or Power Surge), and grant the party a consistent **+10% edge** (ramping
+`0% to 10%` with `|percent|`, capped at `+10%` beyond `100%`, plus `+5%` under `lucky` RNG and
+low-HP comeback scaling on Revamped/Surge curves). Negative `battle_regen_percent` and
+`field_step_regen_percent` apply non-lethal attrition (HP stops at `1`, AP stops at `0`; party takes
+10% less combat drain and Peco an extra 10% less). `HOOK_CRIT_CHANCE` applies the agility critical
+curve to both party (`0..2`) and enemy (`3..10`) slots whenever invoked by battle hooks, preserving
+the exact retail `RANDOM_MASK(1)` path when unmodified. `cheats.max_level` unlocks party progression
+from `99` up to `255` with extended growth rows and lifted HP/AP/stat caps. Field movement speed
+(`qol.fast_run_speed`) spans `10% to 1000%` for **both walking and running** using an overflow-safe
+harmonic Bresenham cadence over `g_RouteSpeedScale[1..5]`.
 
 At the default **Close** mode, a native L4 enemy (HP 10, power 15, agility 5, EXP 2) facing a
 level-20 party loads as L19 with HP 48, power 71, defense 48, agility 12, intelligence 5 and EXP 50
@@ -126,13 +128,21 @@ neutral, and **Over/Hard** push the target above the party for a deliberate chal
 intro. Turn it off for the original timing. The movie itself plays at its normal speed.
 
 **Gameplay → Cheats & Assists → Combat & Survival → Random Rolls** (or `[cheats.battle] rng`)
-defaults to **Random: Original**, the retail PS1 generator. **Random: Modern** derives each roll
-from the current seed with SplitMix64 into a Xoshiro256++ state and takes its first output, giving
-fair combat rolls. It can change encounters, hits and fishing. All modes advance the same seed once
-per draw, so switching preserves the draw position. The canonical values are `original` and
-`modern`; other values invalidate the settings file. In developer builds with save states enabled,
-rewinding or loading a state restores that state's mode. A memory card uses your current selection.
-Choose Random: Original for recorded routes made with the original rolls.
+defaults to **Original (PS1)**, the retail PS1 generator with zero roll modifiers. All non-retail
+modes derive each roll from the current seed with SplitMix64 into a xoshiro256++ state while
+advancing the same seed once per draw, keeping snapshot layouts unchanged:
+
+- `original`: **Original (PS1)**, exact retail PS1 LCG (forced under `--vanilla` and Hardcore).
+- `modern`: **Modern (Fair)**, xoshiro256++ plus built-in bad-luck protection across Examine,
+  Escape, Steal, Drops, Crits, and 2RN hit rolls so switching from Original is never harder to
+  learn.
+- `lucky`: **Lucky (Generous)**, xoshiro256++ plus faster pity, boosted player-favored rolls, and an
+  extra `+5%` party edge on curved combat scaling.
+- `raw_modern`: **Modern (Unbiased)**, pure xoshiro256++ with zero pity or fairness modifiers.
+
+Other values invalidate the settings file. In developer builds with save states enabled, rewinding
+or loading a state restores that state's mode. A memory card uses your current selection. Choose
+Original (PS1) for recorded routes made with the original rolls.
 
 **Gameplay → Game Fixes** offers two independent switches. Both start off.
 
@@ -652,16 +662,18 @@ bench_exp_percent = 0  # Share of battle EXP that benched party members earn (-1
 
 [cheats.battle]
 uncapped_damage = false  # Raise damage (9999 -> 32767), battle stat (999 -> 32767), and enemy level (999 -> 9999) limits via HOOK_CAP
-magic_int_boost = false  # Scale offensive magic and dragon damage for party and enemies with soft-capped Intelligence (preset toggle; use Magic INT Scaling for -5000% to +5000%)
-escape_rate_mode = "retail"  # Escape success (retail, 2x, guaranteed outside boss battles)
+escape_rate_mode = "retail"  # Escape success (retail, 2x, guaranteed, smart pity outside boss battles)
+escape_rate_percent = 100  # Fine multiplier for flee odds (0% blocks escaping, 100% default, up to 1000%)
 post_battle_recovery = "off"  # After a win: cleanse survivors, also revive at 1 HP, or restore full HP and AP
 battle_regen_percent = 0  # End-of-round HP/AP regen or drain for party and enemies (-5000% to +5000%, 0% off; HP 2% + soft-capped DEF, AP 1.5% + soft-capped INT, non-lethal drain, party +10% edge, Peco extra +10%)
 ap_cost_percent = 100  # Ability AP cost in percent of retail (-10000% to +10000%, default 100%; <=0% free, 255 AP cap)
 dragon_ap_percent = 100  # Dragon transformation AP cost in percent of retail (-10000% to +10000%, default 100%; <=0% free, 255 AP cap)
-rng = "original"  # Random: Original uses the retail PS1 generator; Random: Modern uses xoshiro256++ with fair combat rolls (disabled in Vanilla and Hardcore)
+rng = "original"  # Original (PS1), Modern (Fair), Lucky (Generous), or Modern (Unbiased)
 
 [cheats.scaling]
-magic_int_scaling = 0  # Scale offensive magic and dragon damage for party and enemies with soft-capped Intelligence (-5000% to +5000%, 0% follows toggle; uncapped curve, party +10% edge)
+scaling_curve = "classic"  # Progression curve for combat and level scaling (classic linear, revamped 3-stage curve, or power surge)
+max_level = 99  # Maximum reachable party level (99 retail, up to 255 unlocked with extended growth and caps)
+magic_int_scaling = 0  # Scale offensive magic and dragon damage for party and enemies with Intelligence (-5000% to +5000%, 0% off; party +10% edge)
 healing_int_scaling = 0  # Scale HP healing (and Heal vs undead) for party and enemies with soft-capped Intelligence (-5000% to +5000%, 0% off; uncapped curve, party +10% edge)
 skill_pwr_scaling = 0  # Scale physical attacks, skills and breath for party and enemies with soft-capped Power+Agility/2 (-5000% to +5000%, 0% off; uncapped curve, party +10% edge)
 crit_agi_scaling = 0  # Adjust critical and reprisal chance with soft-capped Agility for party and enemies (-5000% to +5000%, 0% off; clamped 0-100%, party +10% edge)
@@ -673,8 +685,10 @@ monster_level_target = 0  # Fixed enemy target level (0 = use offset, 1-9999 = f
 [cheats.skills]
 master_learn_all = false  # A master teaches every skill a member qualifies for in one talk, one message each
 free_skill_notes = false  # Allow transferring skills in camp without spending Skill Ink
-learn_rate_mode = "retail"  # Chance to learn an enemy skill (retail, smooth pity, 2x, guaranteed)
+learn_rate_mode = "retail"  # Chance to learn an enemy skill (retail, smooth pity, 2x, guaranteed, fast pity)
+learn_rate_percent = 100  # Fine multiplier for Examine skill learn odds (0% blocks learning, 100% default, up to 10000%)
 steal_rate_mode = "retail"  # Steal success (retail, pity per miss, 2x, 3x, guaranteed)
+steal_rate_percent = 100  # Fine multiplier for Steal and Pilfer odds (0% blocks, 100% default, up to 10000%)
 master_penalty_mode = "retail"  # Negative master level-up modifiers (retail, half, none)
 master_level_mode = "retail"  # Levels needed per master lesson (retail, half, one)
 

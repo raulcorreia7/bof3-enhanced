@@ -323,7 +323,17 @@ runtime::Machine* ResetToTitleForOverlay(Session& app, psx::IDiscSource& disc,
 
 const char* RngModeLogName(runtime::RngMode mode)
 {
-    return mode == runtime::RngMode::Modern ? "modern" : "original";
+    switch (mode)
+    {
+    case runtime::RngMode::Modern:
+        return "modern";
+    case runtime::RngMode::Lucky:
+        return "lucky";
+    case runtime::RngMode::RawModern:
+        return "raw_modern";
+    default:
+        return "original";
+    }
 }
 
 void LogRngModeIfChanged(const runtime::Machine* machine, runtime::RngMode mode)
@@ -344,7 +354,6 @@ void AppendQolFlags(std::string& rules, const CheatSettings& c)
         {"always_run", &CheatSettings::always_run},
         {"always_sort", &CheatSettings::always_sort},
         {"uncapped_damage", &CheatSettings::uncapped_damage},
-        {"magic_int_boost", &CheatSettings::magic_int_boost},
         {"desert_compass", &CheatSettings::desert_compass},
     };
     for (const auto& [name, field] : flags)
@@ -367,8 +376,13 @@ void AppendQolRules(std::string& rules, const CheatSettings& c)
         {"encounter_rate", &CheatSettings::encounter_rate},
         {"bench_exp", &CheatSettings::bench_exp_percent},
         {"learn", &CheatSettings::learn_rate_mode},
+        {"learn_pct", &CheatSettings::learn_rate_percent},
         {"steal", &CheatSettings::steal_rate_mode},
+        {"steal_pct", &CheatSettings::steal_rate_percent},
         {"escape", &CheatSettings::escape_rate_mode},
+        {"escape_pct", &CheatSettings::escape_rate_percent},
+        {"scaling_curve", &CheatSettings::scaling_curve},
+        {"max_level", &CheatSettings::max_level},
         {"master_penalty", &CheatSettings::master_penalty_mode},
         {"master_level", &CheatSettings::master_level_mode},
         {"recovery", &CheatSettings::post_battle_recovery},

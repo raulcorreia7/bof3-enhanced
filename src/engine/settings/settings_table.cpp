@@ -1,5 +1,6 @@
 #include "engine/settings/settings_table.h"
 
+#include "api/runtime/scaling_math.h"
 #include "engine/feature_flags.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
@@ -163,7 +164,14 @@ struct GameplayPresetSpec
     int shop_sell_percent = kPresetPercentDefault;
     int master_penalty_mode = kPresetMasterPenaltyRetail;
     bool free_skill_notes = false;
-    bool magic_int_boost = false;
+    int learn_rate_mode = 0;
+    int steal_rate_mode = 0;
+    int escape_rate_mode = 0;
+    int learn_rate_percent = kPresetPercentDefault;
+    int steal_rate_percent = kPresetPercentDefault;
+    int escape_rate_percent = kPresetPercentDefault;
+    int scaling_curve = 0;
+    int max_level = runtime::detail::kMaxLevelRetail;
     int magic_int_scaling = kPresetPercentOff;
     int battle_regen_percent = kPresetPercentOff;
     int healing_int_scaling = kPresetPercentOff;
@@ -187,7 +195,11 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .field_step_regen = kPresetFieldRegenLight,
         .field_step_regen_percent = kPresetFieldRegenLightPercent,
         .master_penalty_mode = kPresetMasterPenaltyHalf,
-        .magic_int_boost = true,
+        .learn_rate_mode = 1,
+        .steal_rate_mode = 1,
+        .escape_rate_mode = 3,
+        .scaling_curve = 1,
+        .magic_int_scaling = kPresetPercentDefault,
         .battle_regen_percent = kPresetPercentDefault,
         .healing_int_scaling = kPresetPercentDefault,
         .skill_pwr_scaling = kPresetPercentDefault,
@@ -196,7 +208,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
     },
     {
         .preset = GameplayPreset::Story,
-        .rng_mode = runtime::RngMode::Modern,
+        .rng_mode = runtime::RngMode::Lucky,
         .message_speed = kPresetMsgSpeedInstant,
         .fast_cd_load = true,
         .fast_run = true,
@@ -213,7 +225,11 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .shop_sell_percent = kPresetPercentHalf,
         .master_penalty_mode = kPresetMasterPenaltyNone,
         .free_skill_notes = true,
-        .magic_int_boost = true,
+        .learn_rate_mode = 3,
+        .steal_rate_mode = 4,
+        .escape_rate_mode = 2,
+        .scaling_curve = 1,
+        .magic_int_scaling = kPresetPercentDefault,
         .battle_regen_percent = kPresetPercentDefault,
         .healing_int_scaling = kPresetPercentDefault,
         .skill_pwr_scaling = kPresetPercentDefault,
@@ -222,7 +238,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
     },
     {
         .preset = GameplayPreset::FastGrind,
-        .rng_mode = runtime::RngMode::Modern,
+        .rng_mode = runtime::RngMode::Lucky,
         .message_speed = kPresetMsgSpeedTurbo,
         .fast_cd_load = true,
         .fast_run = true,
@@ -238,7 +254,11 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .dragon_ap_percent = kPresetPercentOff,
         .master_penalty_mode = kPresetMasterPenaltyNone,
         .free_skill_notes = true,
-        .magic_int_boost = true,
+        .learn_rate_mode = 4,
+        .steal_rate_mode = 3,
+        .escape_rate_mode = 2,
+        .scaling_curve = 1,
+        .magic_int_scaling = kPresetPercentDefault,
         .battle_regen_percent = kPresetPercentDefault,
         .healing_int_scaling = kPresetPercentDefault,
         .skill_pwr_scaling = kPresetPercentDefault,
@@ -255,7 +275,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
     },
     {
         .preset = GameplayPreset::Sandbox,
-        .rng_mode = runtime::RngMode::Modern,
+        .rng_mode = runtime::RngMode::Lucky,
         .message_speed = kPresetMsgSpeedInstant,
         .fast_cd_load = true,
         .fast_run = true,
@@ -274,7 +294,12 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .shop_sell_percent = kPresetPercentOff,
         .master_penalty_mode = kPresetMasterPenaltyNone,
         .free_skill_notes = true,
-        .magic_int_boost = true,
+        .learn_rate_mode = 3,
+        .steal_rate_mode = 4,
+        .escape_rate_mode = 2,
+        .scaling_curve = 2,
+        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .magic_int_scaling = kPresetPercentDefault,
         .battle_regen_percent = kPresetPercentDefault,
         .healing_int_scaling = kPresetPercentDefault,
         .skill_pwr_scaling = kPresetPercentDefault,
@@ -460,7 +485,7 @@ ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view 
 
 ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view key)
 {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 28> kMap{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 32> kMap{{
         {"cheats.leveling_speed", "cheats.rewards"},
         {"cheats.zenny_multiplier", "cheats.rewards"},
         {"cheats.drop_rate_multiplier", "cheats.rewards"},
@@ -471,9 +496,11 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
         {"cheats.ap_cost_percent", "cheats.battle"},
         {"cheats.dragon_ap_percent", "cheats.battle"},
         {"cheats.uncapped_damage", "cheats.battle"},
-        {"cheats.magic_int_boost", "cheats.battle"},
         {"cheats.escape_rate_mode", "cheats.battle"},
+        {"cheats.escape_rate_percent", "cheats.battle"},
         {"cheats.rng_mode", "cheats.battle"},
+        {"cheats.scaling_curve", "cheats.scaling"},
+        {"cheats.max_level", "cheats.scaling"},
         {"cheats.magic_int_scaling", "cheats.scaling"},
         {"cheats.healing_int_scaling", "cheats.scaling"},
         {"cheats.skill_pwr_scaling", "cheats.scaling"},
@@ -483,7 +510,9 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
         {"cheats.monster_level_offset", "cheats.scaling"},
         {"cheats.monster_level_target", "cheats.scaling"},
         {"cheats.learn_rate_mode", "cheats.skills"},
+        {"cheats.learn_rate_percent", "cheats.skills"},
         {"cheats.steal_rate_mode", "cheats.skills"},
+        {"cheats.steal_rate_percent", "cheats.skills"},
         {"cheats.master_learn_all", "cheats.skills"},
         {"cheats.master_penalty_mode", "cheats.skills"},
         {"cheats.master_level_mode", "cheats.skills"},
@@ -784,8 +813,12 @@ bool MatchesGameplayEconomy(const CheatSettings& c, const GameplayPresetSpec& p)
 bool MatchesGameplayScaling(const CheatSettings& c, const GameplayPresetSpec& p) noexcept
 {
     return c.master_penalty_mode == p.master_penalty_mode &&
-           c.free_skill_notes == p.free_skill_notes && c.magic_int_boost == p.magic_int_boost &&
-           c.magic_int_scaling == p.magic_int_scaling &&
+           c.free_skill_notes == p.free_skill_notes && c.learn_rate_mode == p.learn_rate_mode &&
+           c.steal_rate_mode == p.steal_rate_mode && c.escape_rate_mode == p.escape_rate_mode &&
+           c.learn_rate_percent == p.learn_rate_percent &&
+           c.steal_rate_percent == p.steal_rate_percent &&
+           c.escape_rate_percent == p.escape_rate_percent && c.scaling_curve == p.scaling_curve &&
+           c.max_level == p.max_level && c.magic_int_scaling == p.magic_int_scaling &&
            c.battle_regen_percent == p.battle_regen_percent &&
            c.healing_int_scaling == p.healing_int_scaling &&
            c.skill_pwr_scaling == p.skill_pwr_scaling && c.crit_agi_scaling == p.crit_agi_scaling &&
@@ -863,7 +896,14 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     c.shop_sell_percent = p.shop_sell_percent;
     c.master_penalty_mode = p.master_penalty_mode;
     c.free_skill_notes = p.free_skill_notes;
-    c.magic_int_boost = p.magic_int_boost;
+    c.learn_rate_mode = p.learn_rate_mode;
+    c.steal_rate_mode = p.steal_rate_mode;
+    c.escape_rate_mode = p.escape_rate_mode;
+    c.learn_rate_percent = p.learn_rate_percent;
+    c.steal_rate_percent = p.steal_rate_percent;
+    c.escape_rate_percent = p.escape_rate_percent;
+    c.scaling_curve = p.scaling_curve;
+    c.max_level = p.max_level;
     c.magic_int_scaling = p.magic_int_scaling;
     c.battle_regen_percent = p.battle_regen_percent;
     c.healing_int_scaling = p.healing_int_scaling;

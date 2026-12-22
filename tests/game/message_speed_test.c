@@ -234,27 +234,23 @@ static int TestRewards(void)
 
     options.learn_rate_mode = 1;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 48);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 24);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 12);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 6);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 3);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 8);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 4);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 2);
     CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 1);
     CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 1);
 
-    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 36);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 18);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 9);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 8);
     CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 4);
     CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 2);
     CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 1);
 
     CHECK(Event(HOOK_SKILL_LEARNED, 0, 10) == 0);
-    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 48);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 8);
     CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 1);
 
     Rewards_ResetRuntime();
-    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 36);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 36, 7, 11) == 8);
 
     options.learn_rate_mode = 2;
     Rewards_Configure(&options);
@@ -262,6 +258,12 @@ static int TestRewards(void)
     options.learn_rate_mode = 3;
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 10) == 1);
+    options.learn_rate_mode = 4;
+    Rewards_ResetRuntime();
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 12) == 4);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 12) == 2);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 12) == 1);
     options.learn_rate_mode = 0;
     Rewards_Configure(&options);
     return 0;
@@ -560,12 +562,12 @@ static int TestPerCharLevelLockAndQolHooks(void)
     memset(g_BattleEnemyBattlers, 0, sizeof(g_BattleEnemyBattlers));
     g_Game.members[0].chr.stats.intelligence = 200;
     g_BattleEnemyBattlers[0].stats.intelligence = 200;
-    options.magic_int_boost = 0U;
+    options.magic_int_scaling = 0;
     Rewards_Configure(&options);
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
     CHECK(Filter(HOOK_HIT_HP, 1000, 3) == 1000);
 
-    options.magic_int_boost = 1U;
+    options.magic_int_scaling = 100;
     Rewards_Configure(&options);
     // Player offensive magic on enemy: eff_int=200 -> enemy bonus +50%, party edge +10% -> 165%
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
@@ -588,7 +590,7 @@ static int TestPerCharLevelLockAndQolHooks(void)
 
     // Fairy Village speed 5x -> 4 additional ticks per battle
     s_fairy_ticks = 0;
-    options.magic_int_boost = 0U;
+    options.magic_int_scaling = 0;
     options.fairy_speed = 5;
     Rewards_Configure(&options);
     CHECK(Event(HOOK_FAIRY_TICK) == 0 && s_fairy_ticks == 4);
@@ -671,11 +673,16 @@ static int TestAllRemainingHooks(void)
     Rewards_ResetRuntime();
     Rewards_Configure(&options);
 
-    // Escape chance: 2x & guaranteed
-    CHECK(Filter(HOOK_ESCAPE_CHANCE, 16) == 32);
+    // Escape chance: 2x, guaranteed, and smart pity
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 16, 1) == 32);
     options.escape_rate_mode = 2;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ESCAPE_CHANCE, 16) == 64);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 16, 1) == 64);
+    options.escape_rate_mode = 3;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 16, 1) == 42);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 16, 2) == 56);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 16, 3) == 64);
 
     // Master penalties (half / none) & master lessons (half / 1) & teach again
     g_SaveData.characters[CHAR_INDEX_RYU].level_up_modifiers[0] = -4;
@@ -871,7 +878,7 @@ static int TestCombatScaling(void)
     g_BattleEnemyBattlers[0].stats.power = 150;
     g_BattleEnemyBattlers[0].stats.agility = 60;
     options.skill_pwr_scaling = 100;
-    options.magic_int_boost = 0U;
+    options.magic_int_scaling = 0;
     Rewards_Configure(&options);
     // Physical skill via HOOK_HIT_HP (raw=180 -> +36% enemy, 150% party)
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 7) == 0);
@@ -880,7 +887,7 @@ static int TestCombatScaling(void)
     // Basic attack via HOOK_DAMAGE after ability cleared
     CHECK(Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 300);
     CHECK(Filter(HOOK_DAMAGE, 200, 3, 0, 0) == 272); // enemy symmetric 136%
-    // Breath category scales via skill_pwr_scaling; magic/status untouched when magic_int_boost=0
+    // Breath category scales via skill_pwr_scaling; magic/status untouched when magic_int_scaling=0
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 55) == 0);
     CHECK(Filter(HOOK_HIT_HP, 200, 3) == 300);
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
@@ -1274,11 +1281,161 @@ static int TestAreaScaling(void)
     return 0;
 }
 
+static int s_ext_lvl_calls = 0;
+static int s_ext_lvl_char = -1;
+static int s_ext_lvl_max = 0;
+static int s_ext_lvl_curve = -1;
+
+static void SpyExtendedLevelUp(int char_id, int max_level, int scaling_curve)
+{
+    ++s_ext_lvl_calls;
+    s_ext_lvl_char = char_id;
+    s_ext_lvl_max = max_level;
+    s_ext_lvl_curve = scaling_curve;
+}
+
+static int TestReworkedRatesRngAndCurves(void)
+{
+    RewardOptions options = {
+        .leveling_speed = 100,
+        .zenny_multiplier = 1,
+        .drop_rate_multiplier = 1,
+        .item_multiplier = 1,
+        .fish_multiplier = 1,
+        .encounter_rate_percent = 100,
+        .learn_rate_percent = 100,
+        .steal_rate_percent = 100,
+        .escape_rate_percent = 100,
+        .max_level = 99,
+        .ap_cost_percent = 100,
+        .dragon_ap_percent = 100,
+        .shop_buy_percent = 100,
+        .shop_sell_percent = 100,
+        .fairy_speed = 1,
+        .explicit_zeros = 1U,
+    };
+    memset(&g_SaveData, 0, sizeof(g_SaveData));
+    memset(&g_Game, 0, sizeof(g_Game));
+    memset(g_BattleEnemyBattlers, 0, sizeof(g_BattleEnemyBattlers));
+    Rewards_ResetRuntime();
+
+    // Modern (Fair) automatic PRD across Examine, Escape, Steal, Drops, Crit, 2RN Hit
+    options.rng_mode = 1;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 20) == 32);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 20) == 16);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 20) == 8);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 20) == 4);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 20) == 1);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 1) == 36);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 2) == 50);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 3) == 64);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 16);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 48);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 80);
+    CHECK(Filter(HOOK_DROP_CHANCE, 16, 5, 0) == 16);
+    CHECK(Filter(HOOK_DROP_CHANCE, 16, 5, 0) == 32);
+    CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_BATTLE, ITEM_CATEGORY_ITEM, 1) == 1);
+    CHECK(Filter(HOOK_DROP_CHANCE, 16, 5, 0) == 16);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 15);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 0, 0, 0) == 0);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 3, 0) == 10);
+    CHECK(Filter(HOOK_HIT_CHANCE, 90, 0, 3, 0) == 98);
+    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 14);
+
+    // Lucky (Generous) automatic fast pity & bonuses
+    Rewards_ResetRuntime();
+    options.rng_mode = 2;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 21) == 4);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 21) == 2);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 21) == 1);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 1) == 48);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 2) == 64);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 32);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 96);
+    CHECK(Filter(HOOK_DROP_CHANCE, 16, 6, 0) == 24);
+    CHECK(Filter(HOOK_DROP_CHANCE, 16, 6, 0) == 56);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 25);
+    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 20);
+
+    // RawModern applies zero automatic fairness modifiers
+    Rewards_ResetRuntime();
+    options.rng_mode = 3;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 22) == 48);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 22) == 48);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 2) == 28);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 16);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 16);
+    CHECK(Filter(HOOK_DROP_CHANCE, 16, 7, 0) == 16);
+    CHECK(Filter(HOOK_DROP_CHANCE, 16, 7, 0) == 16);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 10);
+    CHECK(Filter(HOOK_HIT_CHANCE, 90, 0, 3, 0) == 90);
+    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 10);
+
+    // Numeric rate percentages & clamping (<=255 for learn hook!)
+    options.rng_mode = 0;
+    options.learn_rate_percent = 0;
+    options.escape_rate_percent = 0;
+    options.steal_rate_percent = 0;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 23) == 0);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 1) == -1);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 0);
+    options.learn_rate_percent = 200;
+    options.escape_rate_percent = 200;
+    options.steal_rate_percent = 200;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 23) == 24);
+    CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 1) == 56);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 32);
+    options.learn_rate_percent = 1;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 23) == 255);
+
+    // Revamped & Surge curves boost mid-late INT scaling and low-HP comeback
+    g_Game.members[0].chr.stats.intelligence = 200;
+    g_Game.members[0].chr.stats.max_hp = 1000;
+    g_Game.members[0].chr.hp = 1000;
+    options.learn_rate_percent = 100;
+    options.escape_rate_percent = 100;
+    options.steal_rate_percent = 100;
+    options.magic_int_scaling = 100;
+    options.scaling_curve = 0;
+    Rewards_Configure(&options);
+    CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
+    const int64_t classic_dmg = Filter(HOOK_HIT_HP, 1000, 3);
+    options.scaling_curve = 1;
+    Rewards_Configure(&options);
+    CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
+    const int64_t revamped_dmg = Filter(HOOK_HIT_HP, 1000, 3);
+    CHECK(revamped_dmg > classic_dmg);
+    g_Game.members[0].chr.hp = 100;
+    CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
+    const int64_t comeback_dmg = Filter(HOOK_HIT_HP, 1000, 3);
+    CHECK(comeback_dmg > revamped_dmg);
+
+    // Unlocked max_level dispatches extended level-up callback via HOOK_FUNC_CHAR_APPLY_LEVEL_UPS
+    s_ext_lvl_calls = 0;
+    Rewards_SetExtendedLevelUpFn(&SpyExtendedLevelUp);
+    options.max_level = 255;
+    options.scaling_curve = 2;
+    Rewards_Configure(&options);
+    CHECK(CallLevelUpFunc(Rewards_CharApplyLevelUpsFuncId(), 0) == 1);
+    CHECK(s_ext_lvl_calls == 1 && s_ext_lvl_char == 0 && s_ext_lvl_max == 255 &&
+          s_ext_lvl_curve == 2);
+    Rewards_SetExtendedLevelUpFn(NULL);
+
+    Rewards_ResetRuntime();
+    return 0;
+}
+
 int main(void)
 {
     if (TestRewards() != 0 || TestLevelLock() != 0 || TestStealPityFishAndSkillNotes() != 0 ||
         TestPerCharLevelLockAndQolHooks() != 0 || TestAllRemainingHooks() != 0 ||
-        TestCombatScaling() != 0 || TestAreaScaling() != 0)
+        TestCombatScaling() != 0 || TestAreaScaling() != 0 || TestReworkedRatesRngAndCurves() != 0)
     {
         return 1;
     }
