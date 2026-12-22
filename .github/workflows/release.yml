@@ -222,7 +222,7 @@ jobs:
           persist-credentials: false
           submodules: false
       - name: Fetch port submodules
-        run: tools/bootstrap.sh
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: ./.github/actions/setup-linux-deps
         with:
           profile: ${{ matrix.target == 'linux-x64' && 'gcc14-release' || matrix.target }}
@@ -268,7 +268,7 @@ jobs:
           persist-credentials: false
           submodules: false
       - name: Fetch port submodules
-        run: tools/bootstrap.sh
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - name: Check macOS host
         id: macos_host
         run: |

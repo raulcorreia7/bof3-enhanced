@@ -32,6 +32,7 @@ class ChangedPathsTest(unittest.TestCase):
     def test_only_existing_prose_edits_are_docs_only(self) -> None:
         cases = [
             (b"M\0CONTRIBUTING.md\0M\0docs/porting.md\0", True),
+            (b"M\0AGENTS.md\0M\0docs/coding-style.md\0", True),
             (b"M\0docs/a\nb.png\0", False),
             (b"M\0docs/a.md\0", False),
             (b"D\0docs/porting.md\0", False),

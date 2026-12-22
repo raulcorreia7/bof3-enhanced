@@ -212,7 +212,7 @@ jobs:
           persist-credentials: false
           submodules: false
       - name: Fetch port submodules
-        run: tools/bootstrap.sh
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: ./.github/actions/setup-linux-deps
         with:
           profile: gcc15
@@ -270,7 +270,7 @@ jobs:
           submodules: false
           fetch-depth: 2
       - name: Fetch port submodules
-        run: tools/bootstrap.sh
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-lint-context
@@ -334,7 +334,7 @@ jobs:
           persist-credentials: false
           submodules: false
       - name: Fetch port submodules
-        run: tools/bootstrap.sh
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: ./.github/actions/setup-linux-deps
         with:
           profile: ${{ matrix.check == 'clang' && 'clang22' || 'gcc14-release' }}
@@ -384,7 +384,7 @@ jobs:
           persist-credentials: false
           submodules: false
       - name: Fetch port submodules
-        run: tools/bootstrap.sh
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: ./.github/actions/setup-linux-deps
         with:
           profile: gcc15
@@ -432,7 +432,7 @@ jobs:
           persist-credentials: false
           submodules: false
       - name: Fetch port submodules
-        run: tools/bootstrap.sh
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: ./.github/actions/setup-linux-deps
         with:
           profile: gcc15
@@ -495,7 +495,7 @@ jobs:
             mingw-w64-x86_64-cmake mingw-w64-x86_64-python
             mingw-w64-x86_64-ccache
       - name: Fetch port submodules
-        run: tools/bootstrap.sh
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - id: ccache
         uses: ./.github/actions/ccache-restore
         with:
@@ -546,7 +546,7 @@ jobs:
           submodules: false
       - name: Fetch port submodules
         shell: bash
-        run: tools/bootstrap.sh
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - name: Check licensed MSVC toolchain is mounted
         if: runner.os == 'Linux'
         shell: bash
@@ -624,7 +624,7 @@ jobs:
         with:
           prefix: android
       - name: Fetch port submodules
-        run: tools/bootstrap.sh
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - name: Test Android disc import
         run: make android-test
       - name: Build Enhanced Android APKs (arm64-v8a and x86_64)
@@ -658,7 +658,7 @@ jobs:
         id: pin
         run: echo "rev=$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Fetch port submodules
-        run: tools/bootstrap.sh
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - name: Check macOS host
         id: macos_host
         run: |

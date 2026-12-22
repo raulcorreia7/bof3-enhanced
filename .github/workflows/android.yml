@@ -111,7 +111,7 @@ jobs:
         with:
           prefix: android
       - name: Fetch pinned dependencies
-        run: tools/bootstrap.sh
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - name: Test disc import
         run: make android-test
       - name: Build Enhanced Android arm64-v8a and x86_64 APKs

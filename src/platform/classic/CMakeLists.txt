@@ -47,7 +47,7 @@ foreach(_name IN ITEMS Psx Clear Present)
         list(APPEND _classic_shader_sources "${CMAKE_CURRENT_SOURCE_DIR}/video/shaders/${_shader}.glsl")
     endforeach()
 endforeach()
-set(_classic_shader_script "${PROJECT_SOURCE_DIR}/tools/build_classic_shaders.py")
+set(_classic_shader_script "${PROJECT_SOURCE_DIR}/tools/build_shaders.py")
 
 if(BOF3_CLASSIC_GLSLANG_VALIDATOR)
     set(_classic_gen_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -57,6 +57,7 @@ if(BOF3_CLASSIC_GLSLANG_VALIDATOR)
         OUTPUT "${_classic_spv_header}" "${_classic_spv_stamp}"
         COMMAND
             "${Python3_EXECUTABLE}" "${_classic_shader_script}"
+            --target classic
             --glslang "${BOF3_CLASSIC_GLSLANG_VALIDATOR}"
             --output "${_classic_spv_header}"
             --stamp "${_classic_spv_stamp}"
