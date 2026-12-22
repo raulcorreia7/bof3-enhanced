@@ -6,6 +6,7 @@
 
 #include "base/bits.h"
 #include "base/clock.h"
+#include "base/cpu.h"
 #include "base/log.h"
 #include "base/math.h"
 #include "base/os.h"
@@ -17,6 +18,7 @@
   #include <SDL3/SDL_system.h>
 #endif
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_cpuinfo.h>
 
 #include <algorithm>
 #include <array>
@@ -208,6 +210,12 @@ bool InitHostVideo(bool headless)
         s_host.last_init_error = std::format("Video subsystem failed to start ({}).", err);
         return false;
     }
+    core::SetCpuFeatures({
+        .sse2 = SDL_HasSSE2(),
+        .sse4_1 = SDL_HasSSE41(),
+        .avx2 = SDL_HasAVX2(),
+        .neon = SDL_HasNEON(),
+    });
     if (headless)
     {
         s_host.window.reset();
