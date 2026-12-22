@@ -5,12 +5,27 @@ import re
 import subprocess
 
 PROSE_PATHS = {
-    "CONTRIBUTING.md",
+    "AGENTS.md",
     "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "llms.txt",
+    "docs/README.md",
     "docs/architecture.md",
+    "docs/benchmarking.md",
     "docs/building.md",
+    "docs/ci.md",
+    "docs/coding-style.md",
+    "docs/deploy.md",
+    "docs/dev-room.md",
+    "docs/hook-abi.md",
+    "docs/localization.md",
+    "docs/mod-api.md",
+    "docs/motion-smoothing-architecture.md",
     "docs/observe.md",
+    "docs/overlay-components.md",
+    "docs/packs.md",
     "docs/pgxp-spike.md",
+    "docs/play.md",
     "docs/porting.md",
     "docs/qol.md",
     "docs/releasing.md",
@@ -19,6 +34,9 @@ PROSE_PATHS = {
     "docs/settings.md",
     "docs/testing.md",
     "docs/tiers.md",
+    "docs/timing.md",
+    "docs/updates.md",
+    "docs/verifying.md",
     "docs/virtual-disc.md",
 }
 

@@ -24,8 +24,8 @@
   `src/features/mods/script/` STL-only per `arch_rules.txt` (bridge to `frontend::` in
   `src/app/enhanced/session_loop.cpp`).
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) for engineering rules and checks, and
-  [docs/coding-style.md](docs/coding-style.md) for naming, prefix, `#ifdef`, and decomposition
-  standards.
+  [docs/coding-style.md](docs/coding-style.md) for naming, prefix, `#ifdef`, decomposition, and
+  language/ABI boundary standards.
 - Start documentation lookup at [docs/README.md](docs/README.md) (index of all pages and owner
   subsystems) and [llms.txt](llms.txt) (curated discovery guide). Keep one fact in one home and link
   to the owning doc.
@@ -43,6 +43,10 @@
   `python3 tools/ast-grep/check_boundaries.py --structure` to verify `arch_rules.txt` layer coverage
   and ast-grep rule globs; full `python3 tools/ast-grep/check_boundaries.py` also checks the
   boundary baseline and mod API rule.
+- **Language and ABI boundary:** Implement all engine, runtime, renderer, audio/SPU, format, and
+  game backends in C++ under `src/` with narrow C ABI headers for external consumers. Reserve Rust
+  strictly for application-level consumers (CLIs, editors, packaging/inspection tools, and
+  `tools/reference/`). See [docs/coding-style.md](docs/coding-style.md#language-and-abi-boundary).
 - **Optional packs and validator:** `tools/mods/validate_bundle.py` validates selectable `.pk4`
   packs (including hybrid script+asset packs and standalone `movie = true` / `media = true` packs)
   up to 256 MiB and 1,024 entries. The legacy `themes.pk4` bundle is retired; custom user

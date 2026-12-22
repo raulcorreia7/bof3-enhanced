@@ -243,10 +243,10 @@ bof3_disable_ipo(psyz bof3_lz4 bof3_stb bof3_stb_image)
 set(CMAKE_VERIFY_INTERFACE_HEADER_SETS "${_bof3_saved_verify_headers}")
 
 if(ENHANCED_BUILD_GAME AND NOT TARGET bof3_psx_backend)
-    message(FATAL_ERROR "BOF3_GAME requires third_party/psyz; run tools/bootstrap.sh")
+    message(FATAL_ERROR "BOF3_GAME requires third_party/psyz; run make setup (or git submodule update --init third_party/psyz third_party/SDL third_party/bof3-decomp)")
 endif()
 if(ENHANCED_BUILD_GAME AND BOF3_SDL AND NOT ENHANCED_HAS_SDL)
-    message(FATAL_ERROR "Desktop game build requires third_party/SDL; run tools/bootstrap.sh or use BOF3_SDL=OFF")
+    message(FATAL_ERROR "Desktop game build requires third_party/SDL; run make setup or use BOF3_SDL=OFF")
 endif()
 
 # ==============================================================================

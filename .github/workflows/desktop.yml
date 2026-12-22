@@ -126,7 +126,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: tools/bootstrap.sh
+      - run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: ./.github/actions/setup-linux-deps
         with:
           profile: windows-x64
@@ -187,6 +187,6 @@ jobs:
             git mingw-w64-x86_64-gcc mingw-w64-x86_64-ninja
             mingw-w64-x86_64-cmake mingw-w64-x86_64-python
             mingw-w64-x86_64-ccache
-      - run: tools/bootstrap.sh
+      - run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - name: Build, test and verify the native Windows x64 release
         run: tools/release_build.sh windows-x64 all -DBOF3_NATIVE_EMIT_CACHE=C:/actions-runner/msys-home/emit
