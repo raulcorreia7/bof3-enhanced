@@ -323,6 +323,7 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
     bof3_add_test(perf_loading_test features/perf_loading_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 DOCTEST)
     bof3_add_test(rewind_fuzz_test features/rewind_fuzz_test.cpp LIBS bof3_engine ${_engine_psx_link} DOCTEST)
     bof3_add_test(overlay_ui_test ui/overlay_ui_test.cpp LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3)
+    bof3_add_test(hud_layout_test ui/hud_layout_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 DOCTEST)
     bof3_add_test(ui_components_markdown_test ui/ui_components_markdown_test.cpp LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3)
     bof3_add_test(ot_abi_test console/ot_abi_test.cpp LIBS ${_engine_psx_link} DOCTEST)
     bof3_add_test(

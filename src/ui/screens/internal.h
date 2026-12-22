@@ -12,6 +12,7 @@
 #include "ui/screens/console.h"
 #include "ui/screens/dev_hud.h"
 #include "ui/screens/dev_room.h"
+#include "ui/screens/hud_layout.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
 #include "ui/screens/pocket_guide.h"
@@ -158,6 +159,7 @@ struct OverlayState
     std::unique_ptr<ui::Backend> backend;
     ui::Backend* active_backend = nullptr;
     ui::SkinAtlas skin_atlas;
+    std::shared_ptr<const ui::WidescreenHUDLayout> hud_layout;
     ui::ConsoleState console;
     ui::DevHUDState dev_hud;
     ui::PocketGuideState pocket_guide;

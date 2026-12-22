@@ -160,6 +160,7 @@ private:
     std::filesystem::path m_values_file;
     std::filesystem::path m_storage_dir;
     std::set<std::string> m_consent;
+    std::set<std::string> m_opted_out;
     std::map<std::string, std::string> m_values;
     ModProfile m_profile;
     std::set<std::pair<std::size_t, std::size_t>> m_changes;
