@@ -155,6 +155,24 @@ struct SpriteOffset
     std::int8_t y = 0;
 };
 
+struct FieldCameraSnapshot
+{
+    std::int32_t x = 0;
+    std::uint32_t y = 0;
+    std::int32_t height = 0;
+    std::int16_t pitch = 0;
+    std::int16_t roll = 0;
+    std::int16_t yaw = 0;
+    std::int16_t offset_x = 0;
+    std::int16_t offset_y = 0;
+    std::int16_t offset_z = 0;
+    float focal = 0.0F;
+    float cx = 0.0F;
+    float cy = 0.0F;
+    std::uint64_t epoch = 0U;
+    bool valid = false;
+};
+
 struct PrimitiveOwner
 {
     std::uint64_t name = 0;
@@ -162,6 +180,10 @@ struct PrimitiveOwner
     std::int16_t anchor_y = 0;
     float sub_x = 0.0F;
     float sub_y = 0.0F;
+    float world_x = 0.0F;
+    float world_y = 0.0F;
+    float world_z = 0.0F;
+    bool has_world_pos = false;
     bool anchored = false;
     bool raised = false;
     SpriteOffset offset{};
@@ -178,6 +200,8 @@ struct SceneOwnerHooks
     std::uint16_t (*item_key)(const void* packet) = nullptr;
     std::uint64_t (*sprite_key)(const void* packet, bool* mirror) = nullptr;
     void (*sprite_subpixel)(const void* packet, float* out_x, float* out_y) = nullptr;
+    void (*sprite_world_pos)(const void* packet, float* out_x, float* out_y, float* out_z,
+                             bool* out_valid) = nullptr;
 };
 
 void SetPrimitiveOwner(PrimitiveOwnerFn query, SceneOwnerHooks hooks = {}) noexcept;

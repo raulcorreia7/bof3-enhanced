@@ -14,6 +14,11 @@
 // built as a matched pair by the same toolchain, C++ standard library, and CRT (dynamic CRT on
 // MSVC, shared ucrt/msvcrt heap on MinGW) so standard types in machine::Game callbacks (save codec,
 // UI skin, text exporter) share layout and heap ownership.
+namespace psx
+{
+struct FieldCameraSnapshot;
+}
+
 namespace machine
 {
 
@@ -48,7 +53,8 @@ struct FieldCameraHost
     void (*reset_field_motion)() = nullptr;
     void (*mark_widescreen_world)(std::uint64_t tick) = nullptr;
     bool (*motion_interpolation_enabled)() = nullptr;
-    void (*queue_field_motion)(std::uint64_t tick, bool has_pair) = nullptr;
+    void (*queue_field_motion)(std::uint64_t tick, bool has_pair,
+                               const psx::FieldCameraSnapshot* camera) = nullptr;
 };
 
 struct GameModuleHost

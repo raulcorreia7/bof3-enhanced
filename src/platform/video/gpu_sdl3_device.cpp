@@ -1798,7 +1798,7 @@ void SetGpuRebuildCallback(void (*fn)(void*) noexcept, void* user) noexcept
     ActiveGpu().gpu_rebuild_user = user;
 }
 
-void QueueFieldMotion(std::uint64_t vblank, bool continuous)
+void QueueFieldMotion(std::uint64_t vblank, bool continuous, const psx::FieldCameraSnapshot* camera)
 {
     if (MotionInterpolationEnabled())
     {
@@ -1817,15 +1817,17 @@ void QueueFieldMotion(std::uint64_t vblank, bool continuous)
             core::Log::Info("motion",
                             "draw={} page={} tracking={} rendering={} tracked={} matched={} "
                             "moved={} unmatched={} named={} unmatched_named={} anchors={} "
-                            "next_continuous={}",
+                            "next_continuous={} epoch={}",
                             motion.draw_tick, motion.page, motion.tracking, motion.rendering,
                             motion.tracked, motion.matched, motion.moved, motion.previous.remaining,
                             std::ranges::count_if(motion.current.surfaces, named),
                             std::ranges::count_if(motion.previous.surfaces, loose),
-                            motion.current.anchors.size(), continuous);
+                            motion.current.anchors.size(), continuous,
+                            camera != nullptr ? camera->epoch : 0U);
         }
         motion.queued_tick = vblank + 2U;
         motion.queued_continuous = continuous;
+        motion.queued_camera = camera != nullptr ? *camera : psx::FieldCameraSnapshot{};
     }
 }
 

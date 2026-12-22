@@ -168,8 +168,8 @@ private:
     void RefreshDisplayHzCache(std::chrono::steady_clock::time_point now) noexcept;
     void PlanFollowVsync(PacedPlan& out, bool allow_idle_present, bool driver_vsync,
                          std::int64_t vblank_ns);
-    static void PlanUnlimited(PacedPlan& out, bool allow_idle_present,
-                              std::int64_t vblank_ns) noexcept;
+    void PlanUnlimited(PacedPlan& out, bool allow_idle_present,
+                       std::int64_t vblank_ns) const noexcept;
     void PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool driver_vsync,
                           std::int64_t vblank_ns);
     void SleepExplicitIdle(PacedPlan& out, std::int64_t vblank_ns) noexcept;
