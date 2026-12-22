@@ -352,6 +352,12 @@ For one run, use `--set video.look_preset=modern_hd` or write `look_preset` unde
   work is due and can present interpolated frames while idle. Unlimited skips host-only frames
   unless motion interpolation is active; the game still advances at its console rate and the driver
   or display can limit output.
+- **Display → Rendering & Textures → Decoupled Render** (`decoupled_render = false | true` under
+  `[display]`, CLI `--decoupled-render`) renders and presents frames at the configured **Frame
+  Limit** or display refresh rate independently of **Motion Smoothing**. With **Motion Smoothing**
+  set to **Off** or **Standard**, fractional motion alpha stays disabled (`0.0`); with **Smooth** or
+  **Fluid**, live fractional alpha remains active. PS1 simulation speed stays at 1x console timing,
+  and `--vanilla` forces this setting off.
 - **Display → Rendering & Textures → Motion Smoothing**
   (`motion_interpolation = "off" | "standard" | "smooth" | "fluid"` under `[display.rendering]`)
   interpolates compatible 3D field geometry and camera motion before projection (using quaternion
@@ -521,6 +527,7 @@ change.
 look_preset = "vanilla"  # Curated visual preset (vanilla, enhanced, smooth, steam_deck, modern_hd, or custom)
 vsync = "off"  # Vertical sync (auto, off, or on). Auto matches the display refresh; On forces driver vsync.
 frame_limit = "vsync"  # Presentation frame cap (vsync, adaptive, 30-240, or unlimited). Does not change game speed; driver VSync or the display can still limit frames.
+decoupled_render = false  # Render and present frames at the frame limit or display refresh rate independently of Motion Smoothing (keeps PS1 simulation speed unchanged)
 battle_occlusion_reveal = "silhouette"  # Reveal battle combatants behind foreground pillars, trees, or walls (off, silhouette, or translucent).
 opening_movie = "auto"  # Choose the opening movie tier when an optional 60fps pack is installed via Browse Mods; falls back to the disc movie otherwise
 

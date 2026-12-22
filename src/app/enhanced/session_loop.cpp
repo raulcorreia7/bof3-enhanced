@@ -847,6 +847,7 @@ public:
         psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
         platform::SetMotionInterpolationMode(motion_mode);
         m_loop.SetFrameLimit(app.settings.frame_limit);
+        m_loop.SetDecoupledRender(!app.options.vanilla && app.settings.decoupled_render);
         m_plan = m_loop.BeginTick(m_pacing.speed, m_pacing.uncapped_sim, true);
         m_plan.input_done = input_done;
         m_plan.input_polled = true;
