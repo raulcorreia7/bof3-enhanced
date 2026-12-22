@@ -1,5 +1,6 @@
 #include "console/memcard.h"
 
+#include "base/math.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
@@ -8,6 +9,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
@@ -75,10 +77,13 @@ constexpr std::array<ChoiceOption, 2> kTouchStickModeChoices = {{
     {"analog", "Analog Stick", 1},
 }};
 
-constexpr std::array<ChoiceOption, 4> kGameplayPresetChoices = {{
+constexpr std::array<ChoiceOption, 7> kGameplayPresetChoices = {{
     {"vanilla", "Vanilla", static_cast<int>(GameplayPreset::Vanilla)},
     {"modern", "Modern", static_cast<int>(GameplayPreset::Modern)},
+    {"story", "Story", static_cast<int>(GameplayPreset::Story)},
+    {"fast_grind", "Fast Grind", static_cast<int>(GameplayPreset::FastGrind)},
     {"hardcore", "Hardcore", static_cast<int>(GameplayPreset::Hardcore)},
+    {"sandbox", "Sandbox", static_cast<int>(GameplayPreset::Sandbox)},
     {"custom", "Custom", static_cast<int>(GameplayPreset::Custom)},
 }};
 
@@ -104,9 +109,11 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .save_in_bulk = false,
-        .help = "Curated gameplay preset (vanilla, modern, hardcore, or custom)",
-        .menu_help = "Vanilla is retail PS1; Modern adds balanced QoL and combat scaling; "
-                     "Hardcore raises challenge.",
+        .help = "Curated gameplay preset (vanilla, modern, story, fast_grind, hardcore, sandbox, "
+                "or custom)",
+        .menu_help = "Vanilla is retail PS1; Modern adds balanced QoL and scaling; Story skips "
+                     "random battles with instant text; Fast Grind boosts rewards; Hardcore "
+                     "raises challenge; Sandbox unlocks effortless exploration.",
         .default_int = static_cast<int>(GameplayPreset::Vanilla),
         .choices = kGameplayPresetChoices,
         .get_int = &GetGameplayPresetField,
@@ -167,14 +174,23 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Crash Backup Interval",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Rolling crash-recovery backup interval in minutes (0 disables, default 0)",
+        .help = "Rolling crash-recovery backup interval in minutes (0 disables, up to 10080)",
         .default_int = 0,
-        .int_min = 0,
-        .int_max = 60,
+        .int_min = kMinCrashBackupMinutes,
+        .int_max = kMaxCrashBackupUiMinutes,
         .int_step = 1,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kMinCrashBackupMinutes,
+        .hard_int_max = kMaxCrashBackupMinutes,
         .unit = "min",
         .get_int = &GetIntField<&Settings::crash_backup_minutes>,
         .set_int = &SetIntField<&Settings::crash_backup_minutes>,
+        .normalize_int =
+            [](std::int64_t raw)
+        {
+            return static_cast<int>(
+                core::Clamp<std::int64_t>(raw, kMinCrashBackupMinutes, kMaxCrashBackupMinutes));
+        },
     },
     {
         .id = "qol.fast_cd_load",
@@ -217,11 +233,20 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .menu_tier = SettingTier::Basic,
         .label = "Message Speed",
         .vanilla_off = true,
-        .help = "Dialogue reveal speed (1x uses the in-game setting, 2x, 4x, or instant)",
+        .help = "Dialogue reveal speed (0/instant, or 1-1000x; quick presets: 1, 2, 4, instant)",
         .default_int = 1,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kInstantMessageSpeed,
+        .hard_int_max = kMaxMessageSpeed,
         .choices = kMessageSpeedChoices,
         .get_int = &GetIntField<&Settings::message_speed>,
         .set_int = &SetIntField<&Settings::message_speed>,
+        .normalize_int =
+            [](std::int64_t raw)
+        {
+            return static_cast<int>(
+                core::Clamp<std::int64_t>(raw, kInstantMessageSpeed, kMaxMessageSpeed));
+        },
     },
     {
         .id = "qol.intro_fade",

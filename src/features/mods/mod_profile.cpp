@@ -80,7 +80,8 @@ bool AssignBoolValue(const SettingSpec& spec, const toml::node& node, Settings& 
 bool AssignIntRangeValue(const SettingSpec& spec, const toml::node& node, Settings& settings)
 {
     const auto* integer = node.as_integer();
-    if (integer == nullptr || integer->get() < spec.int_min || integer->get() > spec.int_max)
+    if (integer == nullptr || integer->get() < SettingHardIntMin(spec) ||
+        integer->get() > SettingHardIntMax(spec))
     {
         return false;
     }

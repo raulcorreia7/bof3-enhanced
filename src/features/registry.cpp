@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <span>
 #include <string>
@@ -271,9 +272,11 @@ void CRewindFeature::OnSettings(const Settings& settings)
         SetEnabled(false);
         return;
     }
-    constexpr std::size_t kBytesPerMiB = 1024UZ * 1024U;
+    constexpr std::size_t kBytesPerMiB = 1024UZ * 1024UZ;
     const auto mb = std::clamp(settings.rewind_memory_mb, kMinRewindMemoryMb, kMaxRewindMemoryMb);
-    m_config.max_memory_bytes = static_cast<std::size_t>(mb) * kBytesPerMiB;
+    const std::size_t max_mb = std::numeric_limits<std::size_t>::max() / kBytesPerMiB;
+    const std::size_t clamped_mb = std::min(static_cast<std::size_t>(mb), max_mb);
+    m_config.max_memory_bytes = clamped_mb * kBytesPerMiB;
     m_config.async_compress = m_allow_async && settings.async_rewind;
     SetEnabled(settings.rewind_enabled);
     if (m_buffer)
@@ -759,7 +762,7 @@ unsigned CBattleFastForwardFeature::ActiveSteps() const noexcept
     }
     if (m_speed == kUncappedFastForwardSpeed)
     {
-        return kMaxFastForwardSpeed;
+        return kMaxFastForwardPreset;
     }
     return core::Clamp(m_speed, kMinFastForwardSpeed, kMaxFastForwardSpeed);
 }

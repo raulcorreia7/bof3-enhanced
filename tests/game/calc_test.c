@@ -229,8 +229,8 @@ static bool CheckScaling(void)
     CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_REPRISAL], &sources) == 125);
     CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_SPEED], &sources) == 135);
     CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_WALK_SPEED], &sources) == 100);
-    CHECK(balanced.scaling[CALC_VALUE_WALK_SPEED].min_percent == 15 &&
-          balanced.scaling[CALC_VALUE_WALK_SPEED].max_percent == 400);
+    CHECK(balanced.scaling[CALC_VALUE_WALK_SPEED].min_percent == 1 &&
+          balanced.scaling[CALC_VALUE_WALK_SPEED].max_percent == 10000);
     CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_CLEANSE], &sources) == 100);
     CHECK(CalcScalePercent(&balanced.scaling[CALC_VALUE_UTILITY], &sources) == 100);
 
