@@ -334,8 +334,8 @@ bool LoadSkinCache(const std::filesystem::path& path, std::uint64_t expected_has
     tmp.width = static_cast<int>(w);
     tmp.height = static_cast<int>(h);
     tmp.source_hash = hash;
-    const std::uint64_t pixel_bytes = static_cast<std::uint64_t>(w) * h * kRgbaBytes;
-    if (!ReadSkinMetadata(rd, tmp) || pixel_bytes != bytes->size() - rd.pos)
+    const auto pixel_bytes = machine::CheckedSkinRgbaBytes(tmp.width, tmp.height);
+    if (!pixel_bytes || !ReadSkinMetadata(rd, tmp) || *pixel_bytes != bytes->size() - rd.pos)
     {
         return false;
     }

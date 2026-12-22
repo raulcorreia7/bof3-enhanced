@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -1120,9 +1121,10 @@ struct Backend::Impl
                 m_display_size = {static_cast<float>(w), static_cast<float>(h)};
             }
             const float scale = SDL_GetWindowDisplayScale(m_window);
-            m_dpi = scale > 0.0F ? scale : 1.0F;
+            m_dpi = std::isfinite(scale) && scale > 0.0F ? scale : 1.0F;
         }
-        else if (display_size.x > 0.0F && display_size.y > 0.0F)
+        else if (std::isfinite(display_size.x) && std::isfinite(display_size.y) &&
+                 display_size.x > 0.0F && display_size.y > 0.0F)
         {
             m_display_size = display_size;
             m_dpi = 1.0F;
@@ -1189,11 +1191,16 @@ struct Backend::Impl
             int px_w = 0;
             int px_h = 0;
             SDL_GetWindowSizeInPixels(m_window, &px_w, &px_h);
-            if (px_w > 0 && px_h > 0)
+            if (px_w <= 0 || px_h <= 0)
             {
-                fb_w = static_cast<float>(px_w);
-                fb_h = static_cast<float>(px_h);
+                return;
             }
+            fb_w = static_cast<float>(px_w);
+            fb_h = static_cast<float>(px_h);
+        }
+        if (m_display_size.x <= 0.0F || m_display_size.y <= 0.0F || fb_w <= 0.0F || fb_h <= 0.0F)
+        {
+            return;
         }
         m_batcher.Render(cmd, pass, m_display_size.x, m_display_size.y, fb_w, fb_h, m_gpu_cmds);
     }
@@ -1341,9 +1348,23 @@ struct Backend::Impl
                                                    Backend::TexFilter filter)
     {
         constexpr std::size_t kRgbaBytes = 4U;
-        const std::size_t expected = static_cast<std::size_t>(std::max(0, width)) *
-                                     static_cast<std::size_t>(std::max(0, height)) * kRgbaBytes;
-        if (width <= 0 || height <= 0 || rgba.size() < expected)
+        if (width <= 0 || height <= 0)
+        {
+            return kInvalidTexture;
+        }
+        const auto w = static_cast<std::size_t>(width);
+        const auto h = static_cast<std::size_t>(height);
+        if (w > std::numeric_limits<std::size_t>::max() / h)
+        {
+            return kInvalidTexture;
+        }
+        const std::size_t pixels = w * h;
+        if (pixels > std::numeric_limits<std::size_t>::max() / kRgbaBytes)
+        {
+            return kInvalidTexture;
+        }
+        const std::size_t expected = pixels * kRgbaBytes;
+        if (rgba.size() < expected)
         {
             return kInvalidTexture;
         }

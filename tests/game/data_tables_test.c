@@ -47,21 +47,26 @@ static void RejectRows(void* context, uint16_t row)
 
 static int Apply(FakeHost* fake)
 {
-    const ModHost host = {MOD_HOST_VERSION,
-                          sizeof(ModHost),
-                          fake,
-                          NULL,
-                          NULL,
-                          NULL,
-                          Rows,
-                          RejectRows,
-                          NULL,
-                          NULL,
-                          NULL,
-                          NULL,
-                          NULL,
-                          NULL,
-                          NULL};
+    const ModHost host = {
+        .magic = MOD_ABI_MAGIC,
+        .version = MOD_HOST_VERSION,
+        .min_abi_version = MOD_HOST_MIN_ABI_VERSION,
+        .edition = MOD_EDITION_ENHANCED,
+        .size = sizeof(ModHost),
+        .context = fake,
+        .filter = NULL,
+        .notify = NULL,
+        .reject = NULL,
+        .rows = Rows,
+        .reject_rows = RejectRows,
+        .func_call = NULL,
+        .toggle = NULL,
+        .table_base = NULL,
+        .cap = NULL,
+        .overlay_dispatch = NULL,
+        .script_opcode = NULL,
+        .emi_load_entry = NULL,
+    };
     return DataTables_Apply(&host, DataTables_Find(fake->row));
 }
 

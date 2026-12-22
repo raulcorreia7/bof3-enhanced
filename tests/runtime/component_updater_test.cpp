@@ -1,9 +1,13 @@
+#include "console/cdrom/disc.h"
+
 #include "base/build_info.h"
 #include "base/fs.h"
 #include "platform/net/transport.h"
 #include "platform/window/shared_library.h"
+#include "runtime/game.h"
 #include "runtime/game_module.h"
 #include "runtime/game_module_loader.h"
+#include "runtime/overlay_registry.h"
 #include "updater/component_updater.h"
 #include "updater/update.h"
 #include <picosha2.h>
@@ -12,13 +16,18 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <doctest.h>
+#include <expected>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace
@@ -350,6 +359,7 @@ schema = 1
 id = "game-mod"
 kind = "game_module"
 version = "1.0.0"
+abi_version = 1
 url = "{}"
 destination = "{}"
 sha256 = "{}"
@@ -366,5 +376,192 @@ sha256 = "{}"
     CHECK_FALSE(staged.ok);
 }
 #endif
+
+struct MockGameModuleState
+{
+    bool fail_open = false;
+    bool missing_symbol = false;
+    bool fail_init = false;
+    machine::GameModuleDescriptor descriptor{};
+    int token = 0;
+};
+
+MockGameModuleState g_mock_game_module;
+
+bool MockGameBoot(psx::IDiscSource& /*disc*/, machine::OverlayRegistry& /*overlays*/)
+{
+    return true;
+}
+
+void MockGameMain() {}
+
+bool MockGameModuleInit(const machine::GameModuleHost* /*host*/, machine::GameModuleDescriptor* out)
+{
+    if (g_mock_game_module.fail_init)
+    {
+        return false;
+    }
+    *out = g_mock_game_module.descriptor;
+    return true;
+}
+
+void* MockLibOpen(const fs::path& /*path*/, std::string& error_out)
+{
+    if (g_mock_game_module.fail_open)
+    {
+        error_out = "open denied";
+        return nullptr;
+    }
+    return &g_mock_game_module.token;
+}
+
+machine::SharedLibraryOps::FunctionPtr MockLibFind(void* /*handle*/, const char* symbol_name,
+                                                   std::string& error_out)
+{
+    if (g_mock_game_module.missing_symbol ||
+        std::strcmp(symbol_name, machine::kGameModuleEntrySymbol) != 0)
+    {
+        error_out = "symbol missing";
+        return nullptr;
+    }
+    return reinterpret_cast<machine::SharedLibraryOps::FunctionPtr>(&MockGameModuleInit);
+}
+
+void MockLibClose(void* /*handle*/) noexcept {}
+
+machine::GameModuleDescriptor MakeValidMockDescriptor()
+{
+    return machine::GameModuleDescriptor{
+        .magic = machine::kGameModuleMagic,
+        .abi_version = machine::kGameModuleAbiVersion,
+        .edition = machine::GameModuleEdition::kEnhanced,
+        .struct_size = sizeof(machine::GameModuleDescriptor),
+        .game_struct_size = sizeof(machine::Game),
+        .module_id = "mock-game",
+        .module_version = "1.2.3",
+        .game = {.title = "Mock", .on_boot = &MockGameBoot, .main = &MockGameMain},
+        .module_git_commit = "abc",
+        .decomp_git_commit = "def",
+    };
+}
+
+TEST_CASE(
+    "component updater: rejects missing, zero, negative, non-int, and overflowing abi_version")
+{
+    const std::string dummy_sha = Sha256HexString("game-so");
+    auto parse_with_abi = [&](std::string_view abi_line)
+    {
+        const std::string toml = std::format(R"(
+schema = 1
+[[components]]
+id = "game-mod"
+kind = "game_module"
+version = "1.0.0"
+{}
+url = "https://example.com/game.so"
+destination = "game.so"
+sha256 = "{}"
+)",
+                                             abi_line, dummy_sha);
+        engine::ComponentManifest manifest;
+        std::string error;
+        return engine::ParseComponentManifest(toml, "", manifest, error);
+    };
+
+    CHECK_FALSE(parse_with_abi(""));
+    CHECK_FALSE(parse_with_abi("abi_version = 0"));
+    CHECK_FALSE(parse_with_abi("abi_version = -1"));
+    CHECK_FALSE(parse_with_abi("abi_version = 4294967297"));
+    CHECK_FALSE(parse_with_abi(R"(abi_version = "1")"));
+    CHECK_FALSE(parse_with_abi("abi_version = 1\nsize = -1"));
+    CHECK(parse_with_abi("abi_version = 1"));
+
+    ScopedTempDir tmp("abi_bypass");
+    MemoryTransport transport;
+    transport.files["https://example.com/game.so"] = ToBytes("game-so");
+    const auto check_prog_entry = [&](std::optional<std::uint32_t> abi)
+    {
+        engine::ComponentPlan plan;
+        plan.ok = true;
+        plan.updates.push_back(engine::ComponentEntry{
+            .id = "game-mod",
+            .kind = engine::ComponentKind::GameModule,
+            .version = "1.0.0",
+            .target = {},
+            .abi_version = abi,
+            .url = "https://example.com/game.so",
+            .sha256 = dummy_sha,
+            .size = 0U,
+            .destination = "game.so",
+            .is_archive = false,
+        });
+        return engine::StageComponentUpdates(plan, tmp.path / "work", transport,
+                                             platform::net::TransferPolicy::UserConfigured);
+    };
+    CHECK_FALSE(check_prog_entry(std::nullopt).ok);
+    CHECK_FALSE(check_prog_entry(0U).ok);
+    CHECK(check_prog_entry(machine::kGameModuleAbiVersion).ok);
+}
+
+TEST_CASE("game module loader: expected overloads return typed GameModuleError codes")
+{
+    const machine::GameModuleHost host{.edition = machine::GameModuleEdition::kEnhanced};
+    const machine::SharedLibraryOps ops{
+        .open = &MockLibOpen,
+        .find_function = &MockLibFind,
+        .close = &MockLibClose,
+    };
+
+    g_mock_game_module = {.descriptor = MakeValidMockDescriptor()};
+    CHECK(machine::LoadedGameModule::Load("", host, ops).error().code ==
+          machine::GameModuleErrorCode::InvalidArgument);
+    CHECK(machine::LoadedGameModule::Load("mock.so", host, {}).error().code ==
+          machine::GameModuleErrorCode::InvalidArgument);
+
+    g_mock_game_module = {.fail_open = true, .descriptor = MakeValidMockDescriptor()};
+    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          machine::GameModuleErrorCode::OpenFailed);
+
+    g_mock_game_module = {.missing_symbol = true, .descriptor = MakeValidMockDescriptor()};
+    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          machine::GameModuleErrorCode::MissingEntrySymbol);
+
+    g_mock_game_module = {.fail_init = true, .descriptor = MakeValidMockDescriptor()};
+    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          machine::GameModuleErrorCode::HostAbiRejected);
+
+    g_mock_game_module = {.descriptor = MakeValidMockDescriptor()};
+    g_mock_game_module.descriptor.magic = 0U;
+    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          machine::GameModuleErrorCode::MagicMismatch);
+
+    g_mock_game_module = {.descriptor = MakeValidMockDescriptor()};
+    g_mock_game_module.descriptor.abi_version = machine::kGameModuleAbiVersion + 1U;
+    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          machine::GameModuleErrorCode::AbiVersionMismatch);
+
+    g_mock_game_module = {.descriptor = MakeValidMockDescriptor()};
+    g_mock_game_module.descriptor.edition = machine::GameModuleEdition::kClassic;
+    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          machine::GameModuleErrorCode::EditionMismatch);
+
+    g_mock_game_module = {.descriptor = MakeValidMockDescriptor()};
+    g_mock_game_module.descriptor.struct_size = 0U;
+    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          machine::GameModuleErrorCode::StructSizeMismatch);
+
+    g_mock_game_module = {.descriptor = MakeValidMockDescriptor()};
+    g_mock_game_module.descriptor.module_id = "";
+    CHECK(machine::LoadedGameModule::Load("mock.so", host, ops).error().code ==
+          machine::GameModuleErrorCode::InvalidDescriptor);
+
+    g_mock_game_module = {.descriptor = MakeValidMockDescriptor()};
+    const auto probed = machine::LoadedGameModule::Probe("mock.so", host, ops);
+    CHECK(probed.has_value());
+    CHECK(probed->module_id == "mock-game");
+    CHECK(probed->abi_version == machine::kGameModuleAbiVersion);
+    CHECK(machine::GameModuleErrorCodeName(machine::GameModuleErrorCode::MagicMismatch) ==
+          "magic_mismatch");
+}
 
 } // namespace
