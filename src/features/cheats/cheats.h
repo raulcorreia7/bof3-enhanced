@@ -71,6 +71,7 @@ struct CheatSettings
     int monster_level_scaling = runtime::kAreaScalingDefault;
     int monster_level_offset = runtime::kAreaScalingOffsetDefault;
     int monster_level_target = 0;
+    int world_tier = runtime::detail::kWorldTierNeutral;
     int field_step_regen = runtime::kFieldStepRegenDefault;
     int field_step_regen_percent = runtime::kFieldStepRegenDefaultPercent;
     int ap_cost_percent = 100;

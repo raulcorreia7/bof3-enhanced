@@ -6505,16 +6505,16 @@ void CheckShopPriceSliders(const ui::Model& model, Settings& settings)
     const auto sell =
         std::ranges::find(model.sub_rows, "cheats.shop_sell_percent", &ui::Row::setting_id);
     CHECK(buy != model.sub_rows.end() && sell != model.sub_rows.end());
-    CHECK(buy->min == -500 && buy->max == 500 && buy->HardMin() == -10000 &&
-          buy->HardMax() == 10000 && buy->step == 5 && buy->get() == 100);
-    CHECK(sell->min == -500 && sell->max == 500 && sell->HardMin() == -10000 &&
-          sell->HardMax() == 10000 && sell->step == 5 && sell->get() == 100);
-    buy->set(-250);
-    sell->set(-250);
-    CHECK(settings.cheats.shop_buy_percent == -250 && settings.cheats.shop_sell_percent == -250);
-    buy->set(1000);
-    sell->set(1000);
-    CHECK(settings.cheats.shop_buy_percent == 1000 && settings.cheats.shop_sell_percent == 1000);
+    CHECK(buy->min == 25 && buy->max == 200 && buy->HardMin() == 10 && buy->HardMax() == 300 &&
+          buy->step == 5 && buy->get() == 100);
+    CHECK(sell->min == 25 && sell->max == 200 && sell->HardMin() == 10 && sell->HardMax() == 300 &&
+          sell->step == 5 && sell->get() == 100);
+    buy->set(10);
+    sell->set(10);
+    CHECK(settings.cheats.shop_buy_percent == 10 && settings.cheats.shop_sell_percent == 10);
+    buy->set(300);
+    sell->set(300);
+    CHECK(settings.cheats.shop_buy_percent == 300 && settings.cheats.shop_sell_percent == 300);
     buy->set(100);
     sell->set(100);
 }
@@ -6531,7 +6531,7 @@ void CheckQolAndSpeedRows(OverlayState& ov, ui::Model& model)
     }
     const auto speed_it =
         std::ranges::find(model.sub_rows, "qol.fast_run_speed", &ui::Row::setting_id);
-    CHECK(speed_it != model.sub_rows.end() && speed_it->min == 15 && speed_it->max == 400 &&
+    CHECK(speed_it != model.sub_rows.end() && speed_it->min == 50 && speed_it->max == 250 &&
           speed_it->step == 5 && speed_it->get() == 150);
     ui::detail::NavigateMenuPage(ov, "gameplay.speed");
     ov.menu.expanders["gameplay.speed:advanced"] = true;
@@ -6593,9 +6593,9 @@ void CheckEncounterRows(OverlayState& ov, Settings& settings, ui::Model& model)
     ui::detail::BuildMenuModel(ov, model);
     const auto enc =
         std::ranges::find(model.sub_rows, "cheats.encounter_rate", &ui::Row::setting_id);
-    CHECK(enc != model.sub_rows.end() && enc->slider && enc->min == 0 && enc->max == 500 &&
-          enc->HardMin() == -10000 && enc->HardMax() == 10000 && enc->step == 10);
-    for (const int rate : {0, 50, 100, 200, 300, 1000})
+    CHECK(enc != model.sub_rows.end() && enc->slider && enc->min == 0 && enc->max == 300 &&
+          enc->HardMin() == 0 && enc->HardMax() == 400 && enc->step == 10);
+    for (const int rate : {0, 50, 100, 200, 300, 400})
     {
         enc->set(rate);
         CHECK(settings.cheats.encounter_rate == rate);
@@ -7212,11 +7212,10 @@ void CheckUnlockedLevelingSpeedSlider(const ui::Canvas& canvas)
         return;
     }
     Settings profile;
-    profile.cheats.leveling_speed = 5000;
+    profile.cheats.leveling_speed = 250;
     const auto row = ui::MakeSettingRow(*leveling, profile);
     CHECK(row.min == leveling->int_min && row.max == leveling->int_max);
-    CHECK(row.has_hard_bounds && row.HardMin() == -10000 && row.HardMax() == 10000 &&
-          row.step == 25);
+    CHECK(row.has_hard_bounds && row.HardMin() == 0 && row.HardMax() == 500 && row.step == 25);
     ui::Model model;
     ui::Tab tab{.id = "play", .root_page = "play", .name = "Play", .help = {}, .rows = {row}};
     model.tabs.push_back(std::move(tab));
@@ -7226,14 +7225,14 @@ void CheckUnlockedLevelingSpeedSlider(const ui::Canvas& canvas)
     SetFocus(st, 0);
     st.BeginEdit(0, row.get());
     CHECK(ui::Update(canvas, model, st, kRight, {}) == ui::Result::Changed);
-    CHECK(profile.cheats.leveling_speed == 5000 + row.step);
+    CHECK(profile.cheats.leveling_speed == 250 + row.step);
     CHECK(ui::Update(canvas, model, st, ui::Bit(ui::NavKey::Left), {}) == ui::Result::Changed);
-    CHECK(profile.cheats.leveling_speed == 5000);
-    profile.cheats.leveling_speed = -5000;
+    CHECK(profile.cheats.leveling_speed == 250);
+    profile.cheats.leveling_speed = 450;
     st.BeginEdit(0, row.get());
     st.step_multiplier = 25;
     CHECK(ui::Update(canvas, model, st, ui::Bit(ui::NavKey::Left), {}) == ui::Result::Changed);
-    CHECK(profile.cheats.leveling_speed == -5000 - (25 * row.step));
+    CHECK(profile.cheats.leveling_speed == 0);
 }
 
 void CheckSliderHoldRampAndCoarseStep(const ui::Canvas& canvas)

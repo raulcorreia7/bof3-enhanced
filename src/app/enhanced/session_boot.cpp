@@ -400,6 +400,7 @@ void AppendQolRules(std::string& rules, const CheatSettings& c)
         {"magic_int_scaling", &CheatSettings::magic_int_scaling},
         {"monster_level_offset", &CheatSettings::monster_level_offset},
         {"monster_level_target", &CheatSettings::monster_level_target},
+        {"dragon_trial", &CheatSettings::world_tier},
         {"step_regen", &CheatSettings::field_step_regen},
         {"step_regen_percent", &CheatSettings::field_step_regen_percent},
         {"ap_cost", &CheatSettings::ap_cost_percent},

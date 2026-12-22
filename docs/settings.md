@@ -58,67 +58,136 @@ stepping accept signed negative and positive values on scaling, reward, economy,
 inside each setting's overflow-safe hard bounds without clamping them back down on focus or save.
 
 Area scaling and Leveling Speed are independent of the presets: switching presets leaves them as
-configured. **Leveling Speed defaults to 150%** (-10000% to +10000%; 0% or lower gives no EXP, 100%
-is retail) and **Monster Level Scaling (Area) defaults to Close** (`P - 1`, slightly favoring the
+configured. **Leveling Speed defaults to 150%** (`0%` to `500%`; `0%` gives no EXP, `100%` is
+retail) and **Monster Level Scaling (Area) defaults to Close** (`P - 1`, slightly favoring the
 party). Only `--vanilla` or Hardcore achievements force both back to neutral (Leveling 100%, Monster
 Off).
 
-| Scaling mode | Target level relative to party average `P`              |
-| ------------ | ------------------------------------------------------- |
-| Off          | Native level `L0` unchanged                             |
-| Under        | `P - 2`                                                 |
-| Close        | `P - 1` (default)                                       |
-| Equal        | `P`                                                     |
-| Over         | `P + 2`                                                 |
-| Hard         | `P + 4`                                                 |
-| Custom       | `P + offset` (`-9999..+9999`) or exact target `1..9999` |
+| Scaling mode | Target level relative to party average `P`         |
+| ------------ | -------------------------------------------------- |
+| Off          | Native level `L0` unchanged                        |
+| Under        | `P - 2`                                            |
+| Close        | `P - 1` (default)                                  |
+| Equal        | `P`                                                |
+| Over         | `P + 2`                                            |
+| Hard         | `P + 4`                                            |
+| Custom       | `P + offset` (`-50..+50`) or exact target `1..255` |
 
-Scaling is **bidirectional**: enemies scale both **up** and **down** to `L = clamp(target, 1, 9999)`
-(never forced above their native level), while positive stats and rewards clamp to at least `1`.
+Scaling is **bidirectional**: enemies scale both **up** and **down** to `L = clamp(target, 1, 255)`
+(matching `kMaxLevelUnlocked`, never forced above their native level), while positive stats and
+rewards clamp to at least `1`.
 
-| Stat / reward           | Conversion from `L0` to `L`                                | Caps                                      |
-| ----------------------- | ---------------------------------------------------------- | ----------------------------------------- |
-| HP, Power, Defense, Int | `round_half_up(v * L / L0)`                                | HP 65534 (65535 = sentinel), combat 32767 |
-| AP                      | `round_half_up(v * (L / L0)^0.85)`                         | AP 65534 (65535 = infinite-AP sentinel)   |
-| Agility                 | `round_half_up(v * (L / L0)^0.55)`                         | 32767                                     |
-| Enemy EXP               | `round_half_up(exp * (L / L0)^2 * 1.10)`                   | 65535                                     |
-| Enemy Zenny             | `round_half_up(zenny * (L / L0)^1.60 * 1.10)`              | 65535                                     |
-| Leveling Speed          | `round_half_up(exp * leveling_speed / 100)` once per share | -10000% to +10000%; 2,000,000,000 ceiling |
+| Stat / reward       | Regular Enemy                                              | Boss (`encounter != RANDOM`)              |
+| ------------------- | ---------------------------------------------------------- | ----------------------------------------- |
+| HP                  | `round_half_up(v * (L / L0)^1.30)`                         | `(L / L0)^1.45` (cap 65534, 65535 kept)   |
+| AP                  | `round_half_up(v * (L / L0)^1.05)`                         | `(L / L0)^1.15` (cap 65534, 65535 kept)   |
+| Power, Defense, Int | `round_half_up(v * (L / L0)^1.08)`                         | `(L / L0)^1.15` (cap 32767)               |
+| Agility             | `round_half_up(v * (L / L0)^0.65)`                         | `(L / L0)^0.72` (cap 32767)               |
+| Non-PWR abilities   | `round_half_up(v * (L / L0)^0.90)`                         | `(L / L0)^1.00` (no double on PWR/Breath) |
+| Enemy EXP           | `round_half_up(exp * (L / L0)^2.00 * 1.10)`                | `+25%` boss payoff when scaled/active     |
+| Enemy Zenny         | `round_half_up(zenny * (L / L0)^1.60 * 1.10)`              | `+25%` boss payoff when scaled/active     |
+| Leveling Speed      | `round_half_up(exp * leveling_speed / 100)` once per share | 0% to 500%; 2,000,000,000 ceiling         |
+
+Positive Dragon Trial tiers also apply an extra boss multiplier of `1.0 + 0.03 * tier` on boss HP,
+core stats, and non-PWR abilities (up to `+48%` at `Kaiser XVI`), while scripted bosses never spawn
+random pack reinforcements and `Standard (0)` / `--vanilla` remain bit-exact `1.0x`.
 
 **Research and formula rationale:** RPG scaling sources converge on banding enemies near the party
 rather than 1:1 rubber-banding: FFVIII uses roughly ±20% around party level, NetHack closes only a
 quarter of the gap, and Oblivion's exact 1:1 scaling is the cautionary "leveling problem". Path of
 Exile's EXP curve and BOF3's level-growth rows both grow superlinearly (BOF3 next-level EXP samples:
 `10, 20, 30, 45, 68` early, `359` at L10, `1,974` at L20, `20,819` at L40), so leveling speed stays
-configurable below and above 100% (default 150%). Log-log regression across 125 regular non-boss
-BOF3 area enemy records (`AREA*.EMI`, L2-L50, HP≤1200) shows native slopes of HP 1.002, AP 0.829,
-Power 1.108, Defense 1.253, Agility 0.544, Intelligence 1.280, EXP 2.150, and Zenny 1.631. The
-conversion therefore scales HP/Power/Defense/Intelligence linearly, AP at 0.85, Agility at 0.55, EXP
-at 2.0 (+10% player edge), and Zenny at 1.60 (+10% player edge). Fixed/anomalous ROM records (Dodai
-1/2, Beyd/Beyd Alt) are excluded from scaling, and Drak floors its baseline at L45 to match its
-endgame stats (scaling both down and up from L45). Both HP and AP preserve `65535` as an infinite
-sentinel and cap scaled values at `65534`.
+configurable from `0%` to `500%` (default `150%`). Log-log regression across 125 regular non-boss
+BOF3 area enemy records (`AREA*.EMI`, L2-L50, HP≤1200) established baseline slopes of HP 1.002, AP
+0.829, Power 1.108, Defense 1.253, Agility 0.544, Intelligence 1.280, EXP 2.150, and Zenny 1.631.
+Unified scaling raises survivability and magic pacing cleanly across all three curves (`Classic`,
+`Revamped`, and `Power Surge`) with `HP 1.30`, `AP 1.05`, `Power/Defense/Intelligence 1.08`,
+`Agility 0.65`, `Ability 0.90`, `EXP 2.00 (+10% edge)`, and `Zenny 1.60 (+10% edge)`.
+Fixed/anomalous ROM records (Dodai 1/2, Beyd/Beyd Alt) are excluded from scaling, and Drak floors
+its baseline at L45 to match its endgame stats (scaling both down and up from L45). Both HP and AP
+preserve `65535` as an infinite sentinel and cap scaled values at `65534`.
 
 All combat scaling options (`magic_int_scaling`, `battle_regen_percent`, `healing_int_scaling`,
-`skill_pwr_scaling`, `crit_agi_scaling`, and `turn_speed_scaling`) accept both **negative and
-positive** percentages (`-5000%` to `+5000%`), apply symmetrically to both the party (`0..2`) and
-enemies (`3..10`) through a shared composable curve (`cheats.scaling_curve`: Classic Linear,
-Revamped 3-stage curve, or Power Surge), and grant the party a consistent **+10% edge** (ramping
-`0% to 10%` with `|percent|`, capped at `+10%` beyond `100%`, plus `+5%` under `lucky` RNG and
-low-HP comeback scaling on Revamped/Surge curves). Negative `battle_regen_percent` and
+`skill_pwr_scaling`, `crit_agi_scaling`, and `turn_speed_scaling`) and `field_step_regen_percent`
+accept signed values from `-200%` to `+300%` (UI `-100%` to `+200%`), apply symmetrically to both
+the party (`0..2`) and enemies (`3..10`) through a shared composable curve (`cheats.scaling_curve`:
+Classic, Revamped 3-stage curve, or Power Surge), and grant the party a consistent **+10% edge**
+(ramping `0% to 10%` with `|percent|`, capped at `+10%` beyond `100%`, plus `+5%` under `lucky` RNG
+and low-HP comeback scaling on Revamped/Surge curves). Negative `battle_regen_percent` and
 `field_step_regen_percent` apply non-lethal attrition (HP stops at `1`, AP stops at `0`; party takes
-10% less combat drain and Peco an extra 10% less). `HOOK_CRIT_CHANCE` applies the agility critical
-curve to both party (`0..2`) and enemy (`3..10`) slots whenever invoked by battle hooks, preserving
-the exact retail `RANDOM_MASK(1)` path when unmodified. `cheats.max_level` unlocks party progression
-from `99` up to `255` with extended growth rows and lifted HP/AP/stat caps. Field movement speed
-(`qol.fast_run_speed`) spans `10% to 1000%` for **both walking and running** using an overflow-safe
-harmonic Bresenham cadence over `g_RouteSpeedScale[1..5]`.
+10% less combat drain and Peco an extra 10% less).
 
-At the default **Close** mode, a native L4 enemy (HP 10, power 15, agility 5, EXP 2) facing a
-level-20 party loads as L19 with HP 48, power 71, defense 48, agility 12, intelligence 5 and EXP 50
-(75 after the default 150% Leveling Speed). This keeps pressure close to a native L20 enemy while
-leaving a small +10% player edge and avoiding a 1:1 treadmill; **Under** is easier, **Equal** is
-neutral, and **Over/Hard** push the target above the party for a deliberate challenge.
+All 9 typed scaling entrypoints (`ScaleEnemyStat`, `ScaleAbilityDamage`, `ScaleHealAmount`,
+`ScaleItemEffect`, `ScaleRegenStep`, `ScaleHazardDamage`, `ScaleReward`, `ScaleEconomyPrice`,
+`ScaleAdventureRate`) cover every mechanic without double-scaling:
+
+| Mechanic / Category                                | Behavior & Closed-Loop Pairing                                                   |
+| -------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Physical Attack                                    | `PWR + AGI/2` vs `DEF + AGI/4`; no enemy level double-scale                      |
+| Hybrid Physical                                    | `primary_stat + secondary_stat/2` (`max_hp / 4` normalized) vs `DEF + AGI/4`     |
+| Magic Attack & Dragon                              | Enemy `0.90` power + `INT` vs defender `INT`                                     |
+| Breath                                             | HP-normalized (`max_hp` vs `max_hp/2 + level*4`); no enemy level double-scale    |
+| Drain HP                                           | Enemy `0.90` power + `primary_stat` (`PWR` or `INT`) vs matching defender stat   |
+| Drain AP (`HOOK_HIT_AP`)                           | Positive: enemy `0.90` + dampened `INT` (`800` divisor); negative: heal/item     |
+| Heal & Revive (`HOOK_HEAL_AMOUNT` + `HOOK_HIT_HP`) | `INT` + triage urgency on wounded targets; never double-scaled in `HOOK_HIT_HP`  |
+| `%HP` Gravity & Instant Death                      | Always passed through untouched (never multiplied by enemy level)                |
+| Status, Stat Change, Cleanse, Utility              | Passed through untouched; boss status immunities stay intact                     |
+| Combat Items (HP / AP / Attack)                    | Pools scale by `sqrt(max_pool / 999)` + `0.5x` INT + triage; attacks use INT     |
+| Equipment Regen (`HOOK_EQUIP_REGEN`)               | `sqrt(max_hp / 500)` + positive field regen boost, clamped `1..999`              |
+| Field Hazards (`HOOK_FLOOR_DAMAGE`)                | `sqrt(max_hp / 999)` when enemy scaling is active, softened for party, cap `255` |
+| Economy (`HOOK_INN_COST`, Shop, AP / Dragon AP)    | Shop `10%..300%`, AP `0%..300%`, bit-exact vanilla at `100%`                     |
+| Adventure (Casino, Fairy, Fishing Bite, Rates)     | Multipliers `0..10x` (Fairy `1..10x`), rates `0%..500%`, difficulty reward loop  |
+
+```mermaid
+flowchart LR
+    P["Party & Enemy Stats"] --> C["Shared ScaleCurve (Classic / Revamped / Surge)"]
+    C --> O["Opposed Tug-of-War [65%..150%] + Triage [100%..115%]"]
+    O --> B["Combat: Physical / Hybrid / Magic / Breath / Drains / Heals / Items"]
+    L["Scaled Enemy Level Delta + Pack Size"] --> D["Encounter Difficulty [100%..150%]"]
+    D --> R["Battle EXP / Zenny / Drop / Steal / Learn"]
+    R --> P
+```
+
+Practical RPG bounds keep tuning responsive without extreme overflow-prone settings: enemy offset
+`-50..+50` (target `0..255`), Dragon Trial `-5..+16` (Whelp V..Standard..Brood XII..Kaiser XVI),
+combat and step regen `-200%..+300%`, leveling speed `0%..500%`, bench EXP `0%..200%`, encounter
+rate `0%..400%`, AP and dragon AP cost `0%..300%`, shop buy/sell `10%..300%`, fast run speed
+`50%..300%`, multipliers `0..10x` (fairy speed `1..10x`), and learn / steal / escape rates
+`0%..500%`.
+
+| Dragon Trial (`cheats.dragon_trial`) | HP          | AP / Core / Ability        | AGI         | Pack Pressure     | Rewards (EXP / Zenny / Rates)                  |
+| ------------------------------------ | ----------- | -------------------------- | ----------- | ----------------- | ---------------------------------------------- |
+| `-5 .. -1` (Whelp V .. I)            | `0.82^(-t)` | `0.88^(-t)`                | `0.94^(-t)` | Softer packs      | `max(0.65, 0.92^(-t))`, rate bonus `+0%`       |
+| `0` (Standard / Vanilla)             | `1.00x`     | `1.00x`                    | `1.00x`     | Retail (`+0`)     | `1.00x`, rate bonus `+0%` (bit-exact identity) |
+| `+1 .. +12` (Brood I .. XII)         | `1.22^t`    | AP `1.12^t`, Core `1.10^t` | `1.04^t`    | `+(t / 4)` extras | EXP `1.18^t`, Zenny `1.15^t`, rates `+8% * t`  |
+| `+13 .. +16` (Kaiser XIII .. XVI)    | `1.22^t`    | AP `1.12^t`, Core `1.10^t` | `1.04^t`    | `+(t / 4)` extras | EXP `1.18^t`, Zenny `1.15^t`, rates `+8% * t`  |
+
+Unified JRPG scaling composes three complementary primitives aligned with BoF3's native physical
+(`PWR - DEF`), magic (`(INT + 100) * (100 - DefINT / 5)`), and HP-based breath mechanics:
+
+- **Hyperbolic diminishing returns** (`max_cap * raw / (raw + half_k)`, `half_k = 250` for magic
+  ward past retail's 250 INT cap) keeps asymptotic defenses and bonuses from breaking into 100%
+  immunity or zero-damage stalemates.
+- **Polynomial power curve** `(L / L0)^k` scales enemy HP (`1.30`), PWR/DEF/INT (`1.08`), AP
+  (`1.05`), AGI (`0.65`), non-PWR abilities (`0.90`), EXP (`2.00 +10%`), and Zenny (`1.60 +10%`).
+- **Logarithmic post-99 progression** (`EvalDragonTrialProgression`) stays `1.0` at `Standard (0)`
+  or `L <= 50`, ramps `1.0 + 0.15 * ((min(L, 99) - 50) / 49) * (t / 16)` through Lv 99, and scales
+  by `1.0 + 0.45 * ln(1 + (L - 99) / 25) * (0.5 + 0.5 * t / 16)` for unlocked Lv 100-255 parties
+  with matching reward payoff.
+
+`HOOK_CRIT_CHANCE` applies the agility critical curve opposed by defender Agility whenever invoked
+by battle hooks, preserving the exact retail `RANDOM_MASK(1)` path when unmodified.
+`cheats.max_level` unlocks party progression from `99` up to `255` with extended growth rows and
+lifted HP/AP/stat caps. Field movement speed (`qol.fast_run_speed`) spans `50% to 300%` for **both
+walking and running** using an overflow-safe harmonic Bresenham cadence over
+`g_RouteSpeedScale[1..5]`.
+
+At the default **Close** mode, a native L4 enemy (HP 10, power 15, defense 10, agility 5,
+intelligence 1, EXP 2) facing a level-20 party loads as L19 with HP 76, power 81, defense 54,
+agility 14, intelligence 5 and EXP 50 (75 after the default 150% Leveling Speed). This keeps scaled
+encounters genuinely challenging while leaving a small +10% player edge and avoiding a 1:1
+treadmill; **Under** is easier, **Equal** is neutral, and **Over/Hard** push the target above the
+party for a deliberate challenge.
 
 - Mods can observe or replace these values through the `ENEMY_LEVEL`, `ENEMY_STAT`, `ENEMY_EXP`, and
   `ENEMY_SPAWN` hooks (`battle.enemy_level`, `battle.enemy_stat`, `battle.enemy_exp` in the
