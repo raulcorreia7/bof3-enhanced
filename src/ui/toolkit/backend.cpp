@@ -791,13 +791,7 @@ struct Backend::Impl
         }
         else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST)
         {
-            m_arrow_down.fill(false);
-            m_left_pressed = false;
-            m_right_pressed = false;
-            m_pending_left_click = false;
-            m_pending_right_click = false;
-            m_pending_left_press_pos = {-1.0F, -1.0F};
-            m_pending_wheel = 0.0F;
+            ClearTransientInput();
         }
     }
 
@@ -912,6 +906,22 @@ struct Backend::Impl
             .mouse_right_clicked = m_frame_right_click,
             .arrow_down = m_arrow_down,
         };
+    }
+
+    void ClearTransientInput()
+    {
+        m_arrow_down.fill(false);
+        m_left_pressed = false;
+        m_right_pressed = false;
+        m_pending_left_click = false;
+        m_pending_right_click = false;
+        m_pending_left_press_pos = {-1.0F, -1.0F};
+        m_pending_wheel = 0.0F;
+        m_frame_left_click = false;
+        m_frame_right_click = false;
+        m_frame_left_press_pos = {-1.0F, -1.0F};
+        m_frame_wheel = 0.0F;
+        m_text_input = {};
     }
 
     void SetTextInputActive(bool active)
@@ -1391,6 +1401,11 @@ InputState Backend::Input() const
 void Backend::SetTextInputActive(bool active)
 {
     m_impl->SetTextInputActive(active);
+}
+
+void Backend::ClearTransientInput()
+{
+    m_impl->ClearTransientInput();
 }
 
 TextInputEvent Backend::ConsumeTextInput()
