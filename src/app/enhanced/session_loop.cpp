@@ -10,6 +10,7 @@
 #include "base/log.h"
 #include "base/math.h"
 #include "base/metrics.h"
+#include "base/os.h"
 #include "base/profile.h"
 #include "base/scratch_arena.h"
 #include "base/trace.h"
@@ -1089,9 +1090,8 @@ public:
 
     void Run()
     {
-        while (Tick())
-        {
-        }
+        core::RunMainLoopPlatform([](void* ctx) -> bool { return static_cast<CApp*>(ctx)->Tick(); },
+                                  this);
     }
 
     bool Tick()
