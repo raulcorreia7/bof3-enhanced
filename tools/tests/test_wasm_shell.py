@@ -1,4 +1,4 @@
-"""Tests for the WebAssembly browser shell, sources.toml loader, CMake presets, and Makefile."""
+"""Tests for the WebAssembly browser shell, sources.toml loader, archive extractor, and Makefile."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ class WASMShellAndDXTest(unittest.TestCase):
         for name in (
             "index.html",
             "sources.js",
+            "archive_extractor.js",
             "sources.toml.example",
             "shell.js",
             "styles.css",
@@ -35,9 +36,10 @@ class WASMShellAndDXTest(unittest.TestCase):
         html = (web_dir / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="canvas"', html)
         self.assertIn('id="load-progress"', html)
-        self.assertIn('accept=".cue,.bin,.iso"', html)
+        self.assertIn('accept=".7z,.zip,.cue,.bin,.iso,.bfs"', html)
         self.assertIn('accept=".mcr,.mcd,.srm,.bof3save"', html)
         self.assertIn('src="sources.js"', html)
+        self.assertIn('src="archive_extractor.js"', html)
         self.assertIn("{{{ SCRIPT }}}", html)
 
         js = (web_dir / "shell.js").read_text(encoding="utf-8")
@@ -45,6 +47,7 @@ class WASMShellAndDXTest(unittest.TestCase):
         self.assertIn("/disc", js)
         self.assertIn("/saves", js)
         self.assertIn("./sources.toml", js)
+        self.assertIn("BOF3ArchiveExtractor", js)
 
     def test_sources_toml_example_is_schema_one_with_placeholders_only(self) -> None:
         example_path = REPO_ROOT / "web" / "sources.toml.example"
@@ -52,12 +55,13 @@ class WASMShellAndDXTest(unittest.TestCase):
         self.assertEqual(parsed.get("schema"), 1)
         for key in ("disc", "mods", "catalogs", "saves", "runtime"):
             self.assertIn(key, parsed)
+        for disc_key in ("format", "entry_cue", "extractor_wasm_url", "cache"):
+            self.assertIn(disc_key, parsed["disc"])
 
         urls: list[str] = []
-        if parsed["disc"].get("url"):
-            urls.append(parsed["disc"]["url"])
-        if parsed["disc"].get("manifest"):
-            urls.append(parsed["disc"]["manifest"])
+        for field in ("url", "manifest", "extractor_wasm_url"):
+            if parsed["disc"].get(field):
+                urls.append(parsed["disc"][field])
         for entry in parsed["mods"]:
             urls.append(entry["url"])
         for entry in parsed["catalogs"]:
@@ -68,7 +72,7 @@ class WASMShellAndDXTest(unittest.TestCase):
                 f"expected placeholder URL in sources.toml.example, got: {url}",
             )
 
-    def test_sources_js_enforces_strict_schema_one_via_node(self) -> None:
+    def test_sources_and_archive_extractor_via_node(self) -> None:
         node = shutil.which("node")
         if node is None:
             self.skipTest("node is not installed")
@@ -76,7 +80,95 @@ class WASMShellAndDXTest(unittest.TestCase):
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
+const zlib = require("node:zlib");
 const sources = require("./web/sources.js");
+const extractor = require("./web/archive_extractor.js");
+
+function makeMemoryFS() {
+  const files = new Map();
+  const dirs = new Set(["/"]);
+  return {
+    files,
+    dirs,
+    analyzePath(p) {
+      return { exists: dirs.has(p) || files.has(p) };
+    },
+    mkdir(p) {
+      dirs.add(p);
+    },
+    mkdirTree(p) {
+      let cur = "";
+      for (const part of p.split("/").filter(Boolean)) {
+        cur += "/" + part;
+        dirs.add(cur);
+      }
+    },
+    writeFile(p, bytes) {
+      files.set(p, new Uint8Array(bytes));
+    },
+    readFile(p) {
+      if (!files.has(p)) throw new Error("ENOENT: " + p);
+      return files.get(p);
+    },
+    readdir(p) {
+      const prefix = p === "/" ? "/" : p + "/";
+      const names = new Set();
+      for (const k of [...dirs, ...files.keys()]) {
+        if (k === p || !k.startsWith(prefix)) continue;
+        names.add(k.slice(prefix.length).split("/")[0]);
+      }
+      return [".", "..", ...names];
+    },
+    stat(p) {
+      return { mode: dirs.has(p) ? 0o040755 : 0o100644, isDir: dirs.has(p) };
+    },
+    isDir(mode) {
+      return (mode & 0o170000) === 0o040000;
+    },
+  };
+}
+
+function buildZip(items) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  for (const item of items) {
+    const nameBuf = Buffer.from(item.name, "utf8");
+    const raw = Buffer.from(item.data);
+    const compressed = item.deflate ? zlib.deflateRawSync(raw) : raw;
+    const method = item.deflate ? 8 : 0;
+
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(0x04034b50, 0);
+    lfh.writeUInt16LE(20, 4);
+    lfh.writeUInt16LE(method, 8);
+    lfh.writeUInt32LE(compressed.length, 18);
+    lfh.writeUInt32LE(raw.length, 22);
+    lfh.writeUInt16LE(nameBuf.length, 26);
+    localParts.push(lfh, nameBuf, compressed);
+
+    const cdh = Buffer.alloc(46);
+    cdh.writeUInt32LE(0x02014b50, 0);
+    cdh.writeUInt16LE(20, 4);
+    cdh.writeUInt16LE(20, 6);
+    cdh.writeUInt16LE(method, 10);
+    cdh.writeUInt32LE(compressed.length, 20);
+    cdh.writeUInt32LE(raw.length, 24);
+    cdh.writeUInt16LE(nameBuf.length, 28);
+    cdh.writeUInt32LE(offset, 42);
+    centralParts.push(cdh, nameBuf);
+
+    offset += lfh.length + nameBuf.length + compressed.length;
+  }
+  const cdSize = centralParts.reduce((s, b) => s + b.length, 0);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(items.length, 8);
+  eocd.writeUInt16LE(items.length, 10);
+  eocd.writeUInt32LE(cdSize, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...localParts, ...centralParts, eocd]));
+}
 
 (async () => {
   const exampleText = fs.readFileSync("./web/sources.toml.example", "utf8");
@@ -84,29 +176,34 @@ const sources = require("./web/sources.js");
   const ok = sources.validateSourcesConfig(parsed);
   assert.equal(ok.ok, true, ok.errors.join("; "));
   assert.equal(ok.config.schema, 1);
+  assert.equal(ok.config.disc.format, "auto");
   assert.equal(ok.config.disc.cache, "indexeddb");
   assert.equal(ok.config.saves.backend, "idbfs");
   assert.equal(ok.config.runtime.renderer, "auto");
 
+  const opfsCfg = sources.validateSourcesConfig({
+    schema: 1,
+    disc: {
+      url: "https://example.invalid/disc.7z",
+      format: "7z",
+      entry_cue: "Sub/Game.cue",
+      extractor_wasm_url: "https://example.invalid/7zz.js",
+      cache: "opfs",
+    },
+  });
+  assert.equal(opfsCfg.ok, true, opfsCfg.errors.join("; "));
+  assert.equal(opfsCfg.config.disc.cache, "opfs");
+  assert.equal(opfsCfg.config.disc.format, "7z");
+
   for (const badSchema of [undefined, 0, 2, "1", true]) {
     const res = sources.validateSourcesConfig({ schema: badSchema });
-    assert.equal(res.ok, false, "expected schema rejection for " + String(badSchema));
+    assert.equal(res.ok, false);
   }
-
-  const badUrl = sources.validateSourcesConfig({
-    schema: 1,
-    disc: { url: "javascript:alert(1)" },
-  });
-  assert.equal(badUrl.ok, false);
-
-  const badHash = sources.validateSourcesConfig({
-    schema: 1,
-    disc: { sha256: "not-a-hash" },
-  });
-  assert.equal(badHash.ok, false);
-
-  const badKey = sources.validateSourcesConfig({ schema: 1, unexpected: true });
-  assert.equal(badKey.ok, false);
+  assert.equal(sources.validateSourcesConfig({ schema: 1, disc: { format: "rar" } }).ok, false);
+  assert.equal(sources.validateSourcesConfig({ schema: 1, disc: { entry_cue: "../bad.cue" } }).ok, false);
+  assert.equal(sources.validateSourcesConfig({ schema: 1, disc: { url: "javascript:alert(1)" } }).ok, false);
+  assert.equal(sources.validateSourcesConfig({ schema: 1, disc: { sha256: "not-a-hash" } }).ok, false);
+  assert.equal(sources.validateSourcesConfig({ schema: 1, unexpected: true }).ok, false);
 
   const payload = Buffer.from("bof3-sources-test");
   const digest = crypto.createHash("sha256").update(payload).digest("hex");
@@ -120,6 +217,140 @@ const sources = require("./web/sources.js");
     locale: "ja",
   });
   assert.deepEqual(args, ["--vanilla", "--dev-mode", "--renderer", "webgl2", "--locale", "ja"]);
+
+  // Path traversal rejection.
+  for (const badPath of ["../escape.bin", "/abs/disc.iso", "a/../../b.cue", "C:\\disc.bin"]) {
+    assert.throws(() => extractor.sanitizeArchivePath(badPath));
+  }
+
+  // Real .zip deflate extraction + case-insensitive .cue resolution.
+  const cueText = 'FILE "GAME.BIN" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n';
+  const zipBytes = buildZip([
+    { name: "Disc/game.cue", data: cueText, deflate: true },
+    { name: "Disc/game.bin", data: Buffer.alloc(64, 0x2a), deflate: true },
+  ]);
+  const zipHash = crypto.createHash("sha256").update(zipBytes).digest("hex");
+  const vfs1 = makeMemoryFS();
+  const cacheMap = new Map();
+  const cacheStore = {
+    async get(k) { return cacheMap.get(k) || null; },
+    async put(k, v) { cacheMap.set(k, v); },
+  };
+  const zipMount = await extractor.extractAndMountDisc({
+    bytes: zipBytes,
+    name: "game.zip",
+    sha256: zipHash,
+    cacheStore,
+    fs: vfs1,
+  });
+  assert.equal(zipMount.format, "zip");
+  assert.equal(zipMount.cuePath, "/disc/Disc/game.cue");
+  assert.equal(zipMount.tracks.length, 1);
+  assert.equal(zipMount.tracks[0].path, "/disc/Disc/game.bin");
+  assert.equal(zipMount.fromExtractedCache, false);
+
+  // Cache hit on same SHA-256.
+  const vfs2 = makeMemoryFS();
+  const zipMount2 = await extractor.extractAndMountDisc({
+    bytes: zipBytes,
+    name: "game.zip",
+    sha256: zipHash,
+    cacheStore,
+    fs: vfs2,
+  });
+  assert.equal(zipMount2.fromExtractedCache, true);
+
+  // SHA-256 mismatch rejection.
+  await assert.rejects(() =>
+    extractor.extractAndMountDisc({
+      bytes: zipBytes,
+      name: "game.zip",
+      sha256: "f".repeat(64),
+      cacheStore,
+      fs: makeMemoryFS(),
+    })
+  );
+
+  // Missing .cue track rejection.
+  const badCueZip = buildZip([{ name: "bad.cue", data: 'FILE "missing.bin" BINARY\n', deflate: false }]);
+  await assert.rejects(
+    () => extractor.extractAndMountDisc({ bytes: badCueZip, name: "bad.zip", cacheMode: "none", fs: makeMemoryFS() }),
+    /CUE track not found/
+  );
+
+  // ZIP traversal rejection.
+  const evilZip = buildZip([{ name: "../escape.bin", data: Buffer.from("nope"), deflate: false }]);
+  await assert.rejects(() => extractor.extractZipEntries(evilZip));
+
+  // Real .7z header + pluggable extract() adapter + cache-hit-once verification.
+  const fake7z = new Uint8Array([...extractor.SEVEN_ZIP_MAGIC, 0x00, 0x04, 0x00, 0x00]);
+  let extractCalls = 0;
+  const adapter7z = {
+    async extract() {
+      extractCalls += 1;
+      return [
+        { path: "track.bin", data: new Uint8Array(32).fill(7) },
+      ];
+    },
+  };
+  const szMount1 = await extractor.extractAndMountDisc({
+    bytes: fake7z,
+    name: "disc.7z",
+    adapter: adapter7z,
+    cacheStore,
+    fs: makeMemoryFS(),
+  });
+  assert.equal(szMount1.format, "7z");
+  assert.equal(szMount1.cuePath, "/disc/auto.cue");
+  assert.equal(extractCalls, 1);
+
+  const szMount2 = await extractor.extractAndMountDisc({
+    bytes: fake7z,
+    name: "disc.7z",
+    adapter: adapter7z,
+    cacheStore,
+    fs: makeMemoryFS(),
+  });
+  assert.equal(szMount2.fromExtractedCache, true);
+  assert.equal(extractCalls, 1);
+
+  // Emscripten 7z-wasm { FS, callMain } adapter path.
+  const emFs = makeMemoryFS();
+  const szWasmEntries = await extractor.extract7zEntries(fake7z, {
+    adapter: {
+      async createModule() {
+        return {
+          FS: emFs,
+          callMain(argv) {
+            assert.equal(argv[0], "x");
+            emFs.mkdirTree("/out/sub");
+            emFs.writeFile("/out/sub/disc.iso", new Uint8Array(16).fill(3));
+            return 0;
+          },
+        };
+      },
+    },
+  });
+  assert.equal(szWasmEntries.length, 1);
+  assert.equal(szWasmEntries[0].path, "sub/disc.iso");
+
+  // Corrupt 7z signature rejection.
+  await assert.rejects(
+    () => extractor.extract7zEntries(new Uint8Array([1, 2, 3, 4, 5, 6]), { adapter: adapter7z }),
+    /signature/
+  );
+
+  // .bfs pass-through.
+  const bfsBytes = new Uint8Array([0x42, 0x46, 0x53, 0x31]);
+  const bfsMount = await extractor.extractAndMountDisc({
+    bytes: bfsBytes,
+    name: "disc.bfs",
+    cacheMode: "none",
+    fs: makeMemoryFS(),
+  });
+  assert.equal(bfsMount.format, "bfs");
+  assert.equal(bfsMount.bfsPath, "/disc/disc.bfs");
+  assert.equal(bfsMount.cuePath, null);
 })().catch((err) => {
   console.error(err);
   process.exit(1);
