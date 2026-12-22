@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -48,7 +49,7 @@ struct ComponentEntry
     ComponentKind kind = ComponentKind::Assets;
     std::string version;
     std::string target;
-    std::uint32_t abi_version = 0U;
+    std::optional<std::uint32_t> abi_version;
     std::string url;
     std::string sha256;
     std::uint64_t size = 0U;

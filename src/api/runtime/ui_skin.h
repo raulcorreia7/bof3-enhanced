@@ -1,8 +1,10 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -23,6 +25,34 @@ inline constexpr std::size_t kSkinIcon8Count = 23U;
 inline constexpr std::size_t kSkinIcon16Count = 21U;
 inline constexpr std::size_t kSkinSfxCount = 7U;
 inline constexpr std::uint32_t kSkinSfxSampleRate = 44100U;
+inline constexpr std::size_t kSkinRgbaBytesPerPixel = 4U;
+
+[[nodiscard]] constexpr std::optional<std::size_t> CheckedSkinRgbaBytes(int width,
+                                                                        int height) noexcept
+{
+    if (width <= 0 || height <= 0)
+    {
+        return std::nullopt;
+    }
+    const auto w = static_cast<std::size_t>(width);
+    const auto h = static_cast<std::size_t>(height);
+    if (w > std::numeric_limits<std::size_t>::max() / h)
+    {
+        return std::nullopt;
+    }
+    const std::size_t pixels = w * h;
+    if (pixels > std::numeric_limits<std::size_t>::max() / kSkinRgbaBytesPerPixel)
+    {
+        return std::nullopt;
+    }
+    return pixels * kSkinRgbaBytesPerPixel;
+}
+
+[[nodiscard]] inline bool IsUnitUvRange(float start, float end) noexcept
+{
+    return std::isfinite(start) && std::isfinite(end) && start >= 0.0F && end <= 1.0F &&
+           end > start;
+}
 
 enum class SkinSfxId : std::uint8_t
 {
@@ -45,7 +75,10 @@ struct SkinUvRect
     int width = 0;
     int height = 0;
 
-    [[nodiscard]] bool Valid() const noexcept { return width > 0 && height > 0; }
+    [[nodiscard]] bool Valid() const noexcept
+    {
+        return width > 0 && height > 0 && IsUnitUvRange(u0, u1) && IsUnitUvRange(v0, v1);
+    }
 };
 
 struct SkinGlyph
@@ -73,7 +106,15 @@ struct SkinNineSlice
     float border_r = 0.0F;
     float border_b = 0.0F;
 
-    [[nodiscard]] bool Valid() const noexcept { return u1 > u0 && v1 > v0; }
+    [[nodiscard]] bool Valid() const noexcept
+    {
+        return IsUnitUvRange(u0, u1) && IsUnitUvRange(v0, v1) && std::isfinite(inner_u0) &&
+               std::isfinite(inner_v0) && std::isfinite(inner_u1) && std::isfinite(inner_v1) &&
+               inner_u0 >= u0 && inner_u0 <= inner_u1 && inner_u1 <= u1 && inner_v0 >= v0 &&
+               inner_v0 <= inner_v1 && inner_v1 <= v1 && std::isfinite(border_l) &&
+               std::isfinite(border_t) && std::isfinite(border_r) && std::isfinite(border_b) &&
+               border_l >= 0.0F && border_t >= 0.0F && border_r >= 0.0F && border_b >= 0.0F;
+    }
 };
 
 struct SkinWindowFrame
@@ -126,7 +167,8 @@ struct BakedUISkin
 
     [[nodiscard]] bool Valid() const noexcept
     {
-        return width > 0 && height > 0 && !rgba.empty() && frame.Valid();
+        const auto expected = CheckedSkinRgbaBytes(width, height);
+        return expected.has_value() && rgba.size() == *expected && frame.Valid();
     }
 
     [[nodiscard]] std::size_t SfxBytes() const noexcept

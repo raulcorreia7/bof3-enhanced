@@ -376,7 +376,10 @@ std::uint8_t* ScriptMemory(std::uint32_t address, std::uint32_t size)
 CModHostAdapter::CModHostAdapter(modding::IModRuntime& runtime) : m_runtime(runtime)
 {
     m_host = ModHost{
+        .magic = MOD_ABI_MAGIC,
         .version = MOD_HOST_VERSION,
+        .min_abi_version = MOD_HOST_MIN_ABI_VERSION,
+        .edition = MOD_EDITION_ENHANCED,
         .size = static_cast<std::uint32_t>(sizeof(ModHost)),
         .context = this,
         .filter = &OnFilter,

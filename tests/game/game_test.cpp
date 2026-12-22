@@ -377,6 +377,44 @@ void TestFontCorners()
     CHECK(alpha(3, 3) > 0U);
 }
 
+void TestSkinValidationGuards(const machine::BakedUISkin& skin)
+{
+    CHECK(!machine::CheckedSkinRgbaBytes(0, 64).has_value());
+    CHECK(!machine::CheckedSkinRgbaBytes(64, -1).has_value());
+    CHECK(machine::CheckedSkinRgbaBytes(64, 64) == 64U * 64U * 4U);
+    machine::BakedUISkin huge_dims = skin;
+    huge_dims.width = std::numeric_limits<int>::max();
+    huge_dims.height = std::numeric_limits<int>::max();
+    CHECK(!huge_dims.Valid());
+    machine::BakedUISkin bad_rgba = skin;
+    bad_rgba.rgba.pop_back();
+    CHECK(!bad_rgba.Valid());
+    bad_rgba.rgba.push_back(0U);
+    bad_rgba.rgba.push_back(0U);
+    CHECK(!bad_rgba.Valid());
+    const machine::SkinUvRect good_uv{0.0F, 0.0F, 0.5F, 0.5F, 8, 8};
+    CHECK(good_uv.Valid());
+    machine::SkinUvRect bad_uv = good_uv;
+    bad_uv.u0 = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!bad_uv.Valid());
+    bad_uv = good_uv;
+    bad_uv.u1 = std::numeric_limits<float>::infinity();
+    CHECK(!bad_uv.Valid());
+    bad_uv = good_uv;
+    bad_uv.u0 = 0.75F;
+    bad_uv.u1 = 0.25F;
+    CHECK(!bad_uv.Valid());
+    bad_uv = good_uv;
+    bad_uv.v1 = 1.25F;
+    CHECK(!bad_uv.Valid());
+    machine::SkinNineSlice bad_ns = skin.frame;
+    bad_ns.inner_u0 = bad_ns.inner_u1 + 0.01F;
+    CHECK(!bad_ns.Valid());
+    bad_ns = skin.frame;
+    bad_ns.border_l = -1.0F;
+    CHECK(!bad_ns.Valid());
+}
+
 void TestEmiSkinBaker()
 {
     TestEmiRanges();
@@ -392,6 +430,7 @@ void TestEmiSkinBaker()
     CHECK(skin.cursor.Valid());
     CHECK(skin.ps_buttons[0].Valid());
     CHECK(skin.source_hash != 0U);
+    TestSkinValidationGuards(skin);
     for (const auto& glyph : skin.font_ascii)
     {
         if (!glyph.Valid())

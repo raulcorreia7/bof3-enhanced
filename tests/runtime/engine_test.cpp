@@ -731,11 +731,11 @@ void CheckRuntimeVideoDefaults(const Settings& def)
     ApplyRuntimeSettings(def);
     const frontend::VideoConfigSnapshot v = frontend::GetVideoConfigSnapshot();
     CHECK(v.internal_res == 1U && v.aspect_mode == frontend::AspectMode::ConsolePar &&
-          v.output_filter == static_cast<int>(frontend::OutputFilter::Nearest) &&
-          v.post_filter == static_cast<int>(frontend::PostFilter::None) &&
-          v.tex_3d_filter == static_cast<int>(frontend::TextureFilter::Nearest) &&
-          frontend::GetTextureScale() == 0 && v.dither_mode == 0 && !v.color_24bit &&
-          !v.present_linear && !v.flash_reduction && v.vsync_mode == frontend::kVsyncOff &&
+          v.output_filter == frontend::OutputFilter::Nearest &&
+          v.post_filter == frontend::PostFilter::None &&
+          v.tex_3d_filter == frontend::TextureFilter::Nearest && frontend::GetTextureScale() == 0 &&
+          v.dither_mode == frontend::DitherMode::Auto && !v.color_24bit && !v.present_linear &&
+          !v.flash_reduction && v.vsync_mode == frontend::VsyncMode::Off &&
           !psx::IsFastCdLoadEnabled());
 }
 
@@ -1086,6 +1086,81 @@ void CheckSettingsTableDocsAndCli()
     }
 }
 
+void CheckSafeAreaEdgeCases()
+{
+    constexpr frontend::PresentRect kEmptyDst{0, 0, 0, 0};
+    CHECK(frontend::MapSafeAreaToDrawable({0, 0, 100, 100}, 100, 100, 0, 0) == kEmptyDst);
+    CHECK(frontend::MapSafeAreaToDrawable({0, 0, 100, 100}, 100, 100, -10, -10) == kEmptyDst);
+    const frontend::PresentRect hidpi125 =
+        frontend::MapSafeAreaToDrawable({10, 20, 780, 410}, 800, 450, 1000, 562);
+    CHECK(hidpi125.x >= 0 && hidpi125.y >= 0 && hidpi125.w > 0 && hidpi125.h > 0 &&
+          hidpi125.x + hidpi125.w <= 1000 && hidpi125.y + hidpi125.h <= 562);
+    const frontend::PresentRect hidpi150 =
+        frontend::MapSafeAreaToDrawable({10, 20, 780, 410}, 800, 450, 1200, 675);
+    CHECK(hidpi150.x >= 0 && hidpi150.y >= 0 && hidpi150.w > 0 && hidpi150.h > 0 &&
+          hidpi150.x + hidpi150.w <= 1200 && hidpi150.y + hidpi150.h <= 675);
+    const frontend::PresentRect hidpi250 =
+        frontend::MapSafeAreaToDrawable({10, 20, 780, 410}, 800, 450, 2000, 1125);
+    CHECK(hidpi250.x >= 0 && hidpi250.y >= 0 && hidpi250.w > 0 && hidpi250.h > 0 &&
+          hidpi250.x + hidpi250.w <= 2000 && hidpi250.y + hidpi250.h <= 1125);
+    const frontend::PresentRect overflow = frontend::MapSafeAreaToDrawable(
+        {std::numeric_limits<int>::max() - 4, 0, 100, 100}, 800, 450, 1600, 900);
+    CHECK(overflow.x >= 0 && overflow.y >= 0 && overflow.w > 0 && overflow.h > 0 &&
+          overflow.x + overflow.w <= 1600 && overflow.y + overflow.h <= 900);
+}
+
+void CheckPresentLayoutEdgeCases(const frontend::PresentRect& full, float aspect_4x3)
+{
+    using frontend::AspectMode;
+    constexpr std::array<AspectMode, 5> kModes = {
+        AspectMode::FourThree, AspectMode::Integer,    AspectMode::Stretch,
+        AspectMode::Crop16x9,  AspectMode::ConsolePar,
+    };
+    constexpr frontend::PresentRect kEmptyDst{0, 0, 0, 0};
+    for (const AspectMode mode : kModes)
+    {
+        CHECK(frontend::ComputePresentLayout(mode, 0, 0, full, 320, 240, aspect_4x3).dst ==
+              kEmptyDst);
+        CHECK(frontend::ComputePresentLayout(mode, -640, 360, full, 320, 240, aspect_4x3).dst ==
+              kEmptyDst);
+        CHECK(frontend::ComputePresentLayout(mode, 640, 0, full, 320, 240, aspect_4x3).dst ==
+              kEmptyDst);
+    }
+    constexpr std::array<float, 4> kBadAspects = {
+        0.0F,
+        -1.0F,
+        std::numeric_limits<float>::quiet_NaN(),
+        std::numeric_limits<float>::infinity(),
+    };
+    for (const float bad_aspect : kBadAspects)
+    {
+        for (const AspectMode mode : kModes)
+        {
+            const frontend::PresentLayout got =
+                frontend::ComputePresentLayout(mode, 1280, 720, full, 320, 240, bad_aspect);
+            CHECK(got.dst.x >= 0 && got.dst.y >= 0 && got.dst.w >= 1 && got.dst.h >= 1 &&
+                  got.dst.x + got.dst.w <= 1280 && got.dst.y + got.dst.h <= 720);
+        }
+    }
+    // 32:9 ultrawide, 9:32 portrait, and 1x1 micro-window stay strictly bounded.
+    constexpr float kWide32x9Aspect = 854.0F / 240.0F;
+    for (const AspectMode mode : kModes)
+    {
+        const frontend::PresentLayout wide =
+            frontend::ComputePresentLayout(mode, 5120, 1440, full, 854, 240, kWide32x9Aspect);
+        CHECK(wide.dst.x >= 0 && wide.dst.y >= 0 && wide.dst.w >= 1 && wide.dst.h >= 1 &&
+              wide.dst.x + wide.dst.w <= 5120 && wide.dst.y + wide.dst.h <= 1440);
+        const frontend::PresentLayout tall =
+            frontend::ComputePresentLayout(mode, 1080, 3840, full, 320, 240, aspect_4x3);
+        CHECK(tall.dst.x >= 0 && tall.dst.y >= 0 && tall.dst.w >= 1 && tall.dst.h >= 1 &&
+              tall.dst.x + tall.dst.w <= 1080 && tall.dst.y + tall.dst.h <= 3840);
+        const frontend::PresentLayout tiny =
+            frontend::ComputePresentLayout(mode, 1, 1, full, 320, 240, kWide32x9Aspect);
+        CHECK(tiny.dst.x == 0 && tiny.dst.y == 0 && tiny.dst.w == 1 && tiny.dst.h == 1);
+    }
+    CheckSafeAreaEdgeCases();
+}
+
 void CheckPresentLayout()
 {
     using frontend::AspectMode;
@@ -1132,6 +1207,7 @@ void CheckPresentLayout()
             frontend::ComputePresentLayout(c.mode, c.w, c.h, kFull, 320, 240, k4x3);
         CHECK(got.src == c.src && got.dst == c.dst);
     }
+    CheckPresentLayoutEdgeCases(kFull, k4x3);
 }
 
 void CheckCoreScenePresets(const SettingSpec* spec)

@@ -48,6 +48,51 @@ enum class GameModuleEdition : std::uint32_t
     return "unknown";
 }
 
+enum class GameModuleErrorCode : std::uint8_t
+{
+    InvalidArgument = 0U,
+    OpenFailed,
+    MissingEntrySymbol,
+    HostAbiRejected,
+    MagicMismatch,
+    AbiVersionMismatch,
+    EditionMismatch,
+    StructSizeMismatch,
+    InvalidDescriptor,
+};
+
+[[nodiscard]] constexpr std::string_view GameModuleErrorCodeName(GameModuleErrorCode code) noexcept
+{
+    switch (code)
+    {
+    case GameModuleErrorCode::InvalidArgument:
+        return "invalid_argument";
+    case GameModuleErrorCode::OpenFailed:
+        return "open_failed";
+    case GameModuleErrorCode::MissingEntrySymbol:
+        return "missing_entry_symbol";
+    case GameModuleErrorCode::HostAbiRejected:
+        return "host_abi_rejected";
+    case GameModuleErrorCode::MagicMismatch:
+        return "magic_mismatch";
+    case GameModuleErrorCode::AbiVersionMismatch:
+        return "abi_version_mismatch";
+    case GameModuleErrorCode::EditionMismatch:
+        return "edition_mismatch";
+    case GameModuleErrorCode::StructSizeMismatch:
+        return "struct_size_mismatch";
+    case GameModuleErrorCode::InvalidDescriptor:
+        return "invalid_descriptor";
+    }
+    return "unknown";
+}
+
+struct GameModuleError
+{
+    GameModuleErrorCode code = GameModuleErrorCode::InvalidArgument;
+    std::string message;
+};
+
 struct FieldCameraHost
 {
     void (*reset_field_motion)() = nullptr;

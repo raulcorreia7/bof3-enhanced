@@ -8,10 +8,30 @@ extern "C"
 {
 #endif
 
+#define MOD_ABI_MAGIC 0x4D4F4441u
 #define MOD_HOST_VERSION 1u
+#define MOD_HOST_MIN_ABI_VERSION 1u
 #define MOD_API_VERSION 1u
+#define MOD_API_MIN_ABI_VERSION 1u
 #define MOD_HOOK_MAX_ARGS 8
 #define MOD_HOOK_NO_ARG 0xFFu
+
+    enum ModEdition
+    {
+        MOD_EDITION_UNKNOWN = 0u,
+        MOD_EDITION_ENHANCED = 1u,
+        MOD_EDITION_CLASSIC = 2u
+    };
+
+    enum ModStatus
+    {
+        MOD_STATUS_OK = 0,
+        MOD_STATUS_NULL_ARGUMENT = 1,
+        MOD_STATUS_MAGIC_MISMATCH = 2,
+        MOD_STATUS_ABI_MISMATCH = 3,
+        MOD_STATUS_EDITION_MISMATCH = 4,
+        MOD_STATUS_SIZE_MISMATCH = 5
+    };
 
     enum ModArgType
     {
@@ -92,7 +112,10 @@ extern "C"
 
     typedef struct ModHost
     {
+        uint32_t magic;
         uint32_t version;
+        uint32_t min_abi_version;
+        uint32_t edition;
         uint32_t size;
         void* context;
         int64_t (*filter)(void* context, const ModHook* hook, int64_t value, const int64_t* args,
@@ -113,9 +136,66 @@ extern "C"
 
     typedef struct ModApi
     {
+        uint32_t magic;
         uint32_t version;
+        uint32_t min_abi_version;
+        uint32_t edition;
         uint32_t size;
     } ModApi;
+
+    static inline enum ModStatus ModHostValidate(const ModHost* host, uint32_t expected_edition)
+    {
+        if (!host)
+        {
+            return MOD_STATUS_NULL_ARGUMENT;
+        }
+        if (host->magic != MOD_ABI_MAGIC)
+        {
+            return MOD_STATUS_MAGIC_MISMATCH;
+        }
+        if (host->version != MOD_HOST_VERSION || host->min_abi_version < MOD_HOST_MIN_ABI_VERSION ||
+            host->min_abi_version > host->version)
+        {
+            return MOD_STATUS_ABI_MISMATCH;
+        }
+        if ((host->edition != MOD_EDITION_ENHANCED && host->edition != MOD_EDITION_CLASSIC) ||
+            (expected_edition != MOD_EDITION_UNKNOWN && host->edition != expected_edition))
+        {
+            return MOD_STATUS_EDITION_MISMATCH;
+        }
+        if (host->size < sizeof(ModHost))
+        {
+            return MOD_STATUS_SIZE_MISMATCH;
+        }
+        return MOD_STATUS_OK;
+    }
+
+    static inline enum ModStatus ModApiValidate(const ModApi* api, uint32_t expected_edition)
+    {
+        if (!api)
+        {
+            return MOD_STATUS_NULL_ARGUMENT;
+        }
+        if (api->magic != MOD_ABI_MAGIC)
+        {
+            return MOD_STATUS_MAGIC_MISMATCH;
+        }
+        if (api->version != MOD_API_VERSION || api->min_abi_version < MOD_API_MIN_ABI_VERSION ||
+            api->min_abi_version > api->version)
+        {
+            return MOD_STATUS_ABI_MISMATCH;
+        }
+        if ((api->edition != MOD_EDITION_ENHANCED && api->edition != MOD_EDITION_CLASSIC) ||
+            (expected_edition != MOD_EDITION_UNKNOWN && api->edition != expected_edition))
+        {
+            return MOD_STATUS_EDITION_MISMATCH;
+        }
+        if (api->size < sizeof(ModApi))
+        {
+            return MOD_STATUS_SIZE_MISMATCH;
+        }
+        return MOD_STATUS_OK;
+    }
 
 #ifdef __cplusplus
 }

@@ -3,6 +3,7 @@
 #include "runtime/game_module.h"
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -53,6 +54,10 @@ public:
     ResolvePath(const std::filesystem::path& executable_path,
                 const std::filesystem::path& cli_override);
 
+    [[nodiscard]] static std::expected<LoadedGameModule, GameModuleError>
+    Load(const std::filesystem::path& module_path, const GameModuleHost& host,
+         const SharedLibraryOps& ops);
+
     [[nodiscard]] static std::optional<LoadedGameModule>
     Load(const std::filesystem::path& module_path, const GameModuleHost& host,
          const SharedLibraryOps& ops, std::string& error_out);
@@ -61,6 +66,10 @@ public:
     LoadShadowCopy(const std::filesystem::path& source_path, const GameModuleHost& host,
                    const SharedLibraryOps& ops, std::string& error_out,
                    std::uint64_t generation = 0U);
+
+    [[nodiscard]] static std::expected<GameModuleProbeInfo, GameModuleError>
+    Probe(const std::filesystem::path& module_path, const GameModuleHost& host,
+          const SharedLibraryOps& ops);
 
     [[nodiscard]] static std::optional<GameModuleProbeInfo>
     Probe(const std::filesystem::path& module_path, const GameModuleHost& host,
