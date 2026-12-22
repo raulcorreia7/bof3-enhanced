@@ -83,6 +83,9 @@ inline constexpr std::array<ModeValue, 4> kFieldStepRegenPresets = {{
     {kFieldStepRegenStrong, 200},
 }};
 
+inline constexpr int kFieldStepRegenDefault = kFieldStepRegenLight;
+inline constexpr int kFieldStepRegenDefaultPercent = 50;
+
 // Lifted user-configurable setting bounds (hard bounds vs ergonomic UI slider hints).
 inline constexpr int kCombatScalingMinPercent = -5000;
 inline constexpr int kCombatScalingMaxPercent = 5000;

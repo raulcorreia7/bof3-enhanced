@@ -29,6 +29,8 @@ inline constexpr int kFieldStepRegenLight = runtime::detail::kFieldStepRegenLigh
 inline constexpr int kFieldStepRegenMedium = runtime::detail::kFieldStepRegenMedium;
 inline constexpr int kFieldStepRegenStrong = runtime::detail::kFieldStepRegenStrong;
 inline constexpr int kFieldStepRegenCustom = runtime::detail::kFieldStepRegenCustom;
+inline constexpr int kFieldStepRegenDefault = runtime::detail::kFieldStepRegenDefault;
+inline constexpr int kFieldStepRegenDefaultPercent = runtime::detail::kFieldStepRegenDefaultPercent;
 inline constexpr int kFieldStepRegenPercentMin = runtime::detail::kFieldStepRegenPercentMin;
 inline constexpr int kFieldStepRegenPercentMax = runtime::detail::kFieldStepRegenPercentMax;
 
@@ -146,8 +148,8 @@ struct CheatFrame
     int monster_level_scaling = 0;
     int monster_level_offset = kAreaScalingOffsetDefault;
     int monster_level_target = 0;
-    int field_step_regen = 0;
-    int field_step_regen_percent = 0;
+    int field_step_regen = kFieldStepRegenDefault;
+    int field_step_regen_percent = kFieldStepRegenDefaultPercent;
     int ap_cost_percent = 100;
     int dragon_ap_percent = 100;
     int shop_buy_percent = 100;

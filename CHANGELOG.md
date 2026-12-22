@@ -6,6 +6,10 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Changed the default Field Step Regen to Light (50%).
+
 ## [0.7.0-rc.3] - 2026-12-22
 
 ### Added
