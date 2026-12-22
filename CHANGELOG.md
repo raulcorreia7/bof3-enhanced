@@ -19,7 +19,11 @@ All user-visible changes to the port. The format follows
   with `1-9` wing warps and `R` return), per-wing floor palettes, auto-slotted Southwest Modder Wing
   pedestals when `dev.add_station` omits `x, y`, and Diagnostics lab workbench actions wired to all
   extended runtime testing hooks.
-- Added behind-occluder reveal in battle (`display.battle_occlusion_reveal`: `silhouette` default,
+- Added runtime-dispatched SIMD kernels backed by `core::CpuFeatures()` (AVX2, SSE4.1, SSE2, NEON,
+  and portable scalar fallback, keeping baseline `x86-64` builds portable) for VRAM
+  RGB5551/RGBA8888 conversion, MPEG-1 BT.601 YCbCr 4:2:0 to RGBA conversion, and PSX
+  4bpp/8bpp/16bpp texture decoding, with cross-ISA parity tests.
+- Added the behind-occluder reveal in battle (`display.battle_occlusion_reveal`: `silhouette` default,
   `translucent`, or `off`; disabled under `--vanilla`), drawing occluded party and enemy pixels with
   team-tinted silhouettes and subtle 1-texel rims behind foreground pillars, trees, and walls while
   keeping foreground art and battle UI untouched.
@@ -135,6 +139,10 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- Fixed `Smooth` and `Fluid` world-anchored billboard displacement quantization (`1/16 px` in
+  `EvaluateAnchorPoint`, eliminating `split_cells` at 4x) and updated `tools/check_geometry.py`
+  midpoint checks for pre-projection 3D and `SE(3)` camera SLERP curvature so all four
+  `geometry_route_test_{1x,4x}_{raw,smooth}` runs pass.
 - Fixed `WorldEnd` clearing `SceneEnvFlagNoEffectLight` when `UpdateWeatherAndClock` rewrote
   `environment->flags` in battle.
 - Eliminated widescreen camera-rotation edge artifacts with a 16-pixel overscan render guard band,

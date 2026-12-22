@@ -1,15 +1,24 @@
 #include "platform/video/tex_upscale.h"
 
+#include "base/cpu.h"
 #include "base/math.h"
 #include "platform/video/video.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <span>
 #include <vector>
+
+#if defined(__x86_64__) || defined(_M_X64) || defined(__SSE2__)
+  #include <immintrin.h>
+#elif defined(__ARM_NEON)
+  #include <arm_neon.h>
+#endif
 
 namespace frontend
 {
@@ -386,17 +395,50 @@ void UpscaleMmpx(std::span<const std::uint32_t> src, int w, int h, int scale,
     UpscaleMmpx2x(mid, w * kScale8x, h * kScale8x, no_twin, dst);
 }
 
+constexpr int kLane3 = 3;
+
+void Decode4bppRowTail(const std::uint16_t* vram_row, int page_x, int u0, int col_start, int w,
+                       const std::array<std::uint32_t, kClut8Colors>& pal,
+                       std::uint32_t* dst_row) noexcept
+{
+    for (int col = col_start; col < w; ++col)
+    {
+        const int u = u0 + col;
+        const int wx = (page_x + (u >> 2)) & kVramMaskX;
+        const unsigned idx =
+            (vram_row[wx] >> (static_cast<unsigned>(u & kLane3) * kNibbleBits)) & kMask4;
+        dst_row[col] = pal[idx];
+    }
 }
 
-void DecodePsxRegionToRgba(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
-                           int bpp, std::uint16_t clut, int u0, int v0, int w, int h,
-                           std::span<std::uint32_t> out_rgba) noexcept
+void Decode8bppRowWrap(const std::uint16_t* vram_row, int page_x, int u0, int w,
+                       const std::array<std::uint32_t, kClut8Colors>& pal,
+                       std::uint32_t* dst_row) noexcept
 {
-    if (vram_shadow.size() < static_cast<std::size_t>(kVramWidth) * kVramHeight || w <= 0 ||
-        h <= 0 || out_rgba.size() < static_cast<std::size_t>(w) * static_cast<std::size_t>(h))
+    for (int col = 0; col < w; ++col)
     {
-        return;
+        const int u = u0 + col;
+        const int wx = (page_x + (u >> 1)) & kVramMaskX;
+        const unsigned idx =
+            (vram_row[wx] >> (static_cast<unsigned>(u & 1) * kByteShiftG)) & kMask8;
+        dst_row[col] = pal[idx];
     }
+}
+
+void Decode16bppRowTail(const std::uint16_t* vram_row, int page_x, int u0, int col_start, int w,
+                        std::uint32_t* dst_row) noexcept
+{
+    for (int col = col_start; col < w; ++col)
+    {
+        const int wx = (page_x + u0 + col) & kVramMaskX;
+        dst_row[col] = Rgb5551ToRgba32(vram_row[wx]);
+    }
+}
+
+void DecodePsxRegionScalarImpl(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
+                               int bpp, std::uint16_t clut, int u0, int v0, int w, int h,
+                               std::span<std::uint32_t> out_rgba) noexcept
+{
     std::array<std::uint32_t, kClut8Colors> pal{};
     if (bpp == 0)
     {
@@ -408,32 +450,462 @@ void DecodePsxRegionToRgba(std::span<const std::uint16_t> vram_shadow, int page_
     }
     for (int row = 0; row < h; ++row)
     {
-        const int vy = page_y + v0 + row;
+        const int wy = (page_y + v0 + row) & kVramMaskY;
+        const auto* vram_row = vram_shadow.data() + (static_cast<std::size_t>(wy) * kVramWidth);
         auto* dst_row =
             out_rgba.data() + (static_cast<std::size_t>(row) * static_cast<std::size_t>(w));
-        for (int col = 0; col < w; ++col)
+        if (bpp == 0)
         {
-            const int u = u0 + col;
-            if (bpp == 0)
-            {
-                const std::uint16_t word = FetchVramWord(vram_shadow, page_x + (u >> 2), vy);
-                const unsigned idx =
-                    (word >> (static_cast<unsigned>(u & 3) * kNibbleBits)) & kMask4;
-                dst_row[col] = pal[idx];
-            }
-            else if (bpp == 1)
-            {
-                const std::uint16_t word = FetchVramWord(vram_shadow, page_x + (u >> 1), vy);
-                const unsigned idx =
-                    (word >> (static_cast<unsigned>(u & 1) * kByteShiftG)) & kMask8;
-                dst_row[col] = pal[idx];
-            }
-            else
-            {
-                dst_row[col] = Rgb5551ToRgba32(FetchVramWord(vram_shadow, page_x + u, vy));
-            }
+            Decode4bppRowTail(vram_row, page_x, u0, 0, w, pal, dst_row);
+        }
+        else if (bpp == 1)
+        {
+            Decode8bppRowWrap(vram_row, page_x, u0, w, pal, dst_row);
+        }
+        else
+        {
+            Decode16bppRowTail(vram_row, page_x, u0, 0, w, dst_row);
         }
     }
+}
+
+struct SplitClut4
+{
+    std::array<std::uint8_t, kClut4Colors> r{};
+    std::array<std::uint8_t, kClut4Colors> g{};
+    std::array<std::uint8_t, kClut4Colors> b{};
+    std::array<std::uint8_t, kClut4Colors> a{};
+};
+
+constexpr unsigned kByteShiftA = 24U;
+constexpr int kSpan4 = 4;
+constexpr int kSpan8 = 8;
+constexpr int kSpan12 = 12;
+constexpr int kSpan16 = 16;
+constexpr int kSpan24 = 24;
+constexpr int kSpan32 = 32;
+constexpr int k4bppAlignMask = 3;
+
+SplitClut4 BuildSplitClut4(const std::array<std::uint32_t, kClut8Colors>& pal) noexcept
+{
+    SplitClut4 lut{};
+    for (std::size_t i = 0; i < kClut4Colors; ++i)
+    {
+        const std::uint32_t px = pal[i];
+        lut.r[i] = static_cast<std::uint8_t>(px & kMask8);
+        lut.g[i] = static_cast<std::uint8_t>((px >> kByteShiftG) & kMask8);
+        lut.b[i] = static_cast<std::uint8_t>((px >> kByteShiftB) & kMask8);
+        lut.a[i] = static_cast<std::uint8_t>((px >> kByteShiftA) & kMask8);
+    }
+    return lut;
+}
+
+#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
+__attribute__((target("sse4.1"))) void Decode4bppSpanSse41(const std::uint8_t* src_bytes,
+                                                           const SplitClut4& lut,
+                                                           std::uint32_t* dst) noexcept
+{
+    const __m128i raw = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(src_bytes));
+    const __m128i mask_lo = _mm_set1_epi8(0x0F);
+    const __m128i lo = _mm_and_si128(raw, mask_lo);
+    const __m128i hi = _mm_and_si128(_mm_srli_epi16(raw, 4), mask_lo);
+    const __m128i idx = _mm_unpacklo_epi8(lo, hi);
+    const __m128i r =
+        _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(lut.r.data())), idx);
+    const __m128i g =
+        _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(lut.g.data())), idx);
+    const __m128i b =
+        _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(lut.b.data())), idx);
+    const __m128i a =
+        _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(lut.a.data())), idx);
+    const __m128i rg_lo = _mm_unpacklo_epi8(r, g);
+    const __m128i rg_hi = _mm_unpackhi_epi8(r, g);
+    const __m128i ba_lo = _mm_unpacklo_epi8(b, a);
+    const __m128i ba_hi = _mm_unpackhi_epi8(b, a);
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), _mm_unpacklo_epi16(rg_lo, ba_lo));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + kSpan4), _mm_unpackhi_epi16(rg_lo, ba_lo));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + kSpan8), _mm_unpacklo_epi16(rg_hi, ba_hi));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + kSpan12), _mm_unpackhi_epi16(rg_hi, ba_hi));
+}
+
+__attribute__((target("avx2"))) void Decode4bppSpanAvx2(const std::uint8_t* src_bytes,
+                                                        const SplitClut4& lut,
+                                                        std::uint32_t* dst) noexcept
+{
+    const __m128i raw16 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_bytes));
+    const __m128i mask_lo = _mm_set1_epi8(0x0F);
+    const __m128i lo = _mm_and_si128(raw16, mask_lo);
+    const __m128i hi = _mm_and_si128(_mm_srli_epi16(raw16, 4), mask_lo);
+    const __m256i idx = _mm256_set_m128i(_mm_unpackhi_epi8(lo, hi), _mm_unpacklo_epi8(lo, hi));
+    const __m256i lr = _mm256_broadcastsi128_si256(
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(lut.r.data())));
+    const __m256i lg = _mm256_broadcastsi128_si256(
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(lut.g.data())));
+    const __m256i lb = _mm256_broadcastsi128_si256(
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(lut.b.data())));
+    const __m256i la = _mm256_broadcastsi128_si256(
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(lut.a.data())));
+    const __m256i r = _mm256_shuffle_epi8(lr, idx);
+    const __m256i g = _mm256_shuffle_epi8(lg, idx);
+    const __m256i b = _mm256_shuffle_epi8(lb, idx);
+    const __m256i a = _mm256_shuffle_epi8(la, idx);
+    const __m256i rg_lo = _mm256_unpacklo_epi8(r, g);
+    const __m256i rg_hi = _mm256_unpackhi_epi8(r, g);
+    const __m256i ba_lo = _mm256_unpacklo_epi8(b, a);
+    const __m256i ba_hi = _mm256_unpackhi_epi8(b, a);
+    const __m256i p0 = _mm256_unpacklo_epi16(rg_lo, ba_lo);
+    const __m256i p1 = _mm256_unpackhi_epi16(rg_lo, ba_lo);
+    const __m256i p2 = _mm256_unpacklo_epi16(rg_hi, ba_hi);
+    const __m256i p3 = _mm256_unpackhi_epi16(rg_hi, ba_hi);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst), _mm256_permute2x128_si256(p0, p1, 0x20));
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + kSpan8),
+                        _mm256_permute2x128_si256(p2, p3, 0x20));
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + kSpan16),
+                        _mm256_permute2x128_si256(p0, p1, 0x31));
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + kSpan24),
+                        _mm256_permute2x128_si256(p2, p3, 0x31));
+}
+
+void Decode16bppSpanSse2(const std::uint16_t* src, std::uint32_t* dst) noexcept
+{
+    const __m128i mask5 = _mm_set1_epi16(0x001F);
+    const __m128i mask_ff = _mm_set1_epi16(0x00FF);
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src));
+    const __m128i r5 = _mm_and_si128(v, mask5);
+    const __m128i g5 = _mm_and_si128(_mm_srli_epi16(v, 5), mask5);
+    const __m128i b5 = _mm_and_si128(_mm_srli_epi16(v, 10), mask5);
+    const __m128i r8 = _mm_or_si128(_mm_slli_epi16(r5, 3), _mm_srli_epi16(r5, 2));
+    const __m128i g8 = _mm_or_si128(_mm_slli_epi16(g5, 3), _mm_srli_epi16(g5, 2));
+    const __m128i b8 = _mm_or_si128(_mm_slli_epi16(b5, 3), _mm_srli_epi16(b5, 2));
+    const __m128i a8 = _mm_and_si128(_mm_cmplt_epi16(v, zero), mask_ff);
+    const __m128i rg = _mm_or_si128(r8, _mm_slli_epi16(g8, 8));
+    const __m128i ba = _mm_or_si128(b8, _mm_slli_epi16(a8, 8));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), _mm_unpacklo_epi16(rg, ba));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + kSpan4), _mm_unpackhi_epi16(rg, ba));
+}
+
+__attribute__((target("avx2"))) void Decode16bppSpanAvx2(const std::uint16_t* src,
+                                                         std::uint32_t* dst) noexcept
+{
+    const __m256i mask5 = _mm256_set1_epi16(0x001F);
+    const __m256i mask_ff = _mm256_set1_epi16(0x00FF);
+    const __m256i zero = _mm256_setzero_si256();
+    const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src));
+    const __m256i r5 = _mm256_and_si256(v, mask5);
+    const __m256i g5 = _mm256_and_si256(_mm256_srli_epi16(v, 5), mask5);
+    const __m256i b5 = _mm256_and_si256(_mm256_srli_epi16(v, 10), mask5);
+    const __m256i r8 = _mm256_or_si256(_mm256_slli_epi16(r5, 3), _mm256_srli_epi16(r5, 2));
+    const __m256i g8 = _mm256_or_si256(_mm256_slli_epi16(g5, 3), _mm256_srli_epi16(g5, 2));
+    const __m256i b8 = _mm256_or_si256(_mm256_slli_epi16(b5, 3), _mm256_srli_epi16(b5, 2));
+    const __m256i a8 = _mm256_and_si256(_mm256_cmpgt_epi16(zero, v), mask_ff);
+    const __m256i rg = _mm256_or_si256(r8, _mm256_slli_epi16(g8, 8));
+    const __m256i ba = _mm256_or_si256(b8, _mm256_slli_epi16(a8, 8));
+    const __m256i u_lo = _mm256_unpacklo_epi16(rg, ba);
+    const __m256i u_hi = _mm256_unpackhi_epi16(rg, ba);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst),
+                        _mm256_permute2x128_si256(u_lo, u_hi, 0x20));
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + kSpan8),
+                        _mm256_permute2x128_si256(u_lo, u_hi, 0x31));
+}
+#elif defined(__ARM_NEON)
+void Decode4bppSpanNeon(const std::uint8_t* src_bytes, const SplitClut4& lut,
+                        std::uint32_t* dst) noexcept
+{
+    const uint8x8_t raw = vld1_u8(src_bytes);
+    const uint8x8_t lo = vand_u8(raw, vdup_n_u8(0x0FU));
+    const uint8x8_t hi = vshr_n_u8(raw, 4);
+    const uint8x8x2_t idx = vzip_u8(lo, hi);
+    const auto lookup16 = [&](const std::array<std::uint8_t, kClut4Colors>& tbl) noexcept
+    {
+        const uint8x8x2_t t = {{vld1_u8(tbl.data()), vld1_u8(tbl.data() + 8U)}};
+        return vcombine_u8(vtbl2_u8(t, idx.val[0]), vtbl2_u8(t, idx.val[1]));
+    };
+    const uint8x16_t r = lookup16(lut.r);
+    const uint8x16_t g = lookup16(lut.g);
+    const uint8x16_t b = lookup16(lut.b);
+    const uint8x16_t a = lookup16(lut.a);
+    uint8x8x4_t p0{{vget_low_u8(r), vget_low_u8(g), vget_low_u8(b), vget_low_u8(a)}};
+    uint8x8x4_t p1{{vget_high_u8(r), vget_high_u8(g), vget_high_u8(b), vget_high_u8(a)}};
+    auto* out = reinterpret_cast<std::uint8_t*>(dst);
+    vst4_u8(out, p0);
+    vst4_u8(out + 32U, p1);
+}
+
+void Decode16bppSpanNeon(const std::uint16_t* src, std::uint32_t* dst) noexcept
+{
+    const uint16x8_t v = vld1q_u16(src);
+    const uint16x8_t mask5 = vdupq_n_u16(0x001FU);
+    const uint16x8_t r5 = vandq_u16(v, mask5);
+    const uint16x8_t g5 = vandq_u16(vshrq_n_u16(v, 5), mask5);
+    const uint16x8_t b5 = vandq_u16(vshrq_n_u16(v, 10), mask5);
+    uint8x8x4_t rgba;
+    rgba.val[0] = vmovn_u16(vorrq_u16(vshlq_n_u16(r5, 3), vshrq_n_u16(r5, 2)));
+    rgba.val[1] = vmovn_u16(vorrq_u16(vshlq_n_u16(g5, 3), vshrq_n_u16(g5, 2)));
+    rgba.val[2] = vmovn_u16(vorrq_u16(vshlq_n_u16(b5, 3), vshrq_n_u16(b5, 2)));
+    rgba.val[3] = vmovn_u16(vreinterpretq_u16_s16(vshrq_n_s16(vreinterpretq_s16_u16(v), 15)));
+    vst4_u8(reinterpret_cast<std::uint8_t*>(dst), rgba);
+}
+#endif
+
+void Decode8bppRowFast(const std::uint8_t* bytes, int w,
+                       const std::array<std::uint32_t, kClut8Colors>& pal,
+                       std::uint32_t* dst_row) noexcept
+{
+    int col = 0;
+    for (; col + kSpan4 <= w; col += kSpan4)
+    {
+        dst_row[col] = pal[bytes[col]];
+        dst_row[col + 1] = pal[bytes[col + 1]];
+        dst_row[col + 2] = pal[bytes[col + 2]];
+        dst_row[col + kLane3] = pal[bytes[col + kLane3]];
+    }
+    for (; col < w; ++col)
+    {
+        dst_row[col] = pal[bytes[col]];
+    }
+}
+
+void DecodePsx8bppFast(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
+                       std::uint16_t clut, int u0, int v0, int w, int h,
+                       std::span<std::uint32_t> out_rgba) noexcept
+{
+    std::array<std::uint32_t, kClut8Colors> pal{};
+    DecodeClutTable(vram_shadow, clut, kClut8Colors, pal);
+    const bool linear = std::endian::native == std::endian::little && page_x + (u0 >> 1) >= 0 &&
+                        page_x + ((u0 + w - 1) >> 1) < kVramWidth;
+    for (int row = 0; row < h; ++row)
+    {
+        const int wy = (page_y + v0 + row) & kVramMaskY;
+        const auto* vram_row = vram_shadow.data() + (static_cast<std::size_t>(wy) * kVramWidth);
+        auto* dst_row =
+            out_rgba.data() + (static_cast<std::size_t>(row) * static_cast<std::size_t>(w));
+        if (linear)
+        {
+            const auto* bytes = reinterpret_cast<const std::uint8_t*>(vram_row + page_x) + u0;
+            Decode8bppRowFast(bytes, w, pal, dst_row);
+            continue;
+        }
+        Decode8bppRowWrap(vram_row, page_x, u0, w, pal, dst_row);
+    }
+}
+
+enum class TexDecodeIsa : std::uint8_t
+{
+    Scalar = 0U,
+    Sse2 = 1U,
+    Sse41 = 2U,
+    Avx2 = 3U,
+    Neon = 4U,
+};
+
+TexDecodeIsa SelectTexDecodeIsa() noexcept
+{
+    const core::CpuFeatureSet cpu = core::CpuFeatures();
+#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
+    if (cpu.avx2)
+    {
+        return TexDecodeIsa::Avx2;
+    }
+    if (cpu.sse4_1)
+    {
+        return TexDecodeIsa::Sse41;
+    }
+    if (cpu.sse2)
+    {
+        return TexDecodeIsa::Sse2;
+    }
+    return TexDecodeIsa::Scalar;
+#elif defined(__ARM_NEON)
+    if (cpu.neon)
+    {
+        return TexDecodeIsa::Neon;
+    }
+    return TexDecodeIsa::Scalar;
+#else
+    (void)cpu;
+    return TexDecodeIsa::Scalar;
+#endif
+}
+
+TexDecodeIsa ActiveTexDecodeIsa() noexcept
+{
+    static std::atomic<std::uint32_t> s_gen{0U};
+    static std::atomic<TexDecodeIsa> s_isa{TexDecodeIsa::Scalar};
+    const std::uint32_t gen = core::CpuFeaturesGeneration();
+    if (gen != s_gen.load(std::memory_order_acquire)) [[unlikely]]
+    {
+        s_isa.store(SelectTexDecodeIsa(), std::memory_order_release);
+        s_gen.store(gen, std::memory_order_release);
+    }
+    return s_isa.load(std::memory_order_acquire);
+}
+
+int Decode4bppRowSimd(const std::uint16_t* src_row, int w, const SplitClut4& lut,
+                      std::uint32_t* dst_row, TexDecodeIsa isa) noexcept
+{
+    int col = 0;
+#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
+    const auto* src_bytes = reinterpret_cast<const std::uint8_t*>(src_row);
+    if (isa == TexDecodeIsa::Avx2)
+    {
+        for (; col + kSpan32 <= w; col += kSpan32)
+        {
+            Decode4bppSpanAvx2(src_bytes + (col >> 1), lut, dst_row + col);
+        }
+    }
+    if (isa == TexDecodeIsa::Avx2 || isa == TexDecodeIsa::Sse41)
+    {
+        for (; col + kSpan16 <= w; col += kSpan16)
+        {
+            Decode4bppSpanSse41(src_bytes + (col >> 1), lut, dst_row + col);
+        }
+    }
+#elif defined(__ARM_NEON)
+    if (isa == TexDecodeIsa::Neon)
+    {
+        const auto* src_bytes = reinterpret_cast<const std::uint8_t*>(src_row);
+        for (; col + kSpan16 <= w; col += kSpan16)
+        {
+            Decode4bppSpanNeon(src_bytes + (col >> 1), lut, dst_row + col);
+        }
+    }
+#else
+    (void)src_row;
+    (void)w;
+    (void)lut;
+    (void)dst_row;
+    (void)isa;
+#endif
+    return col;
+}
+
+void DecodePsx4bppSimd(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
+                       std::uint16_t clut, int u0, int v0, int w, int h,
+                       std::span<std::uint32_t> out_rgba, TexDecodeIsa isa) noexcept
+{
+    std::array<std::uint32_t, kClut8Colors> pal{};
+    DecodeClutTable(vram_shadow, clut, kClut4Colors, pal);
+    const SplitClut4 lut = BuildSplitClut4(pal);
+    const bool linear = std::endian::native == std::endian::little && (u0 & k4bppAlignMask) == 0 &&
+                        page_x + (u0 >> 2) >= 0 && page_x + ((u0 + w - 1) >> 2) < kVramWidth;
+    for (int row = 0; row < h; ++row)
+    {
+        const int wy = (page_y + v0 + row) & kVramMaskY;
+        const auto* vram_row = vram_shadow.data() + (static_cast<std::size_t>(wy) * kVramWidth);
+        auto* dst_row =
+            out_rgba.data() + (static_cast<std::size_t>(row) * static_cast<std::size_t>(w));
+        const int col =
+            linear ? Decode4bppRowSimd(vram_row + page_x + (u0 >> 2), w, lut, dst_row, isa) : 0;
+        Decode4bppRowTail(vram_row, page_x, u0, col, w, pal, dst_row);
+    }
+}
+
+int Decode16bppRowSimd(const std::uint16_t* src, int w, std::uint32_t* dst_row,
+                       TexDecodeIsa isa) noexcept
+{
+    int col = 0;
+#if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
+    if (isa == TexDecodeIsa::Avx2)
+    {
+        for (; col + kSpan16 <= w; col += kSpan16)
+        {
+            Decode16bppSpanAvx2(src + col, dst_row + col);
+        }
+    }
+    if (isa >= TexDecodeIsa::Sse2)
+    {
+        for (; col + kSpan8 <= w; col += kSpan8)
+        {
+            Decode16bppSpanSse2(src + col, dst_row + col);
+        }
+    }
+#elif defined(__ARM_NEON)
+    if (isa == TexDecodeIsa::Neon)
+    {
+        for (; col + kSpan8 <= w; col += kSpan8)
+        {
+            Decode16bppSpanNeon(src + col, dst_row + col);
+        }
+    }
+#else
+    (void)src;
+    (void)w;
+    (void)dst_row;
+    (void)isa;
+#endif
+    return col;
+}
+
+void DecodePsx16bppSimd(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y, int u0,
+                        int v0, int w, int h, std::span<std::uint32_t> out_rgba,
+                        TexDecodeIsa isa) noexcept
+{
+    const bool linear = std::endian::native == std::endian::little && page_x + u0 >= 0 &&
+                        page_x + u0 + w - 1 < kVramWidth;
+    for (int row = 0; row < h; ++row)
+    {
+        const int wy = (page_y + v0 + row) & kVramMaskY;
+        const auto* vram_row = vram_shadow.data() + (static_cast<std::size_t>(wy) * kVramWidth);
+        auto* dst_row =
+            out_rgba.data() + (static_cast<std::size_t>(row) * static_cast<std::size_t>(w));
+        const int col = linear ? Decode16bppRowSimd(vram_row + page_x + u0, w, dst_row, isa) : 0;
+        Decode16bppRowTail(vram_row, page_x, u0, col, w, dst_row);
+    }
+}
+
+}
+
+const char* ActiveTexDecodeSimdName() noexcept
+{
+    switch (ActiveTexDecodeIsa())
+    {
+    case TexDecodeIsa::Avx2:
+        return "avx2";
+    case TexDecodeIsa::Sse41:
+        return "sse4.1";
+    case TexDecodeIsa::Sse2:
+        return "sse2";
+    case TexDecodeIsa::Neon:
+        return "neon";
+    default:
+        return "scalar";
+    }
+}
+
+void DecodePsxRegionToRgbaScalar(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
+                                 int bpp, std::uint16_t clut, int u0, int v0, int w, int h,
+                                 std::span<std::uint32_t> out_rgba) noexcept
+{
+    if (vram_shadow.size() < static_cast<std::size_t>(kVramWidth) * kVramHeight || w <= 0 ||
+        h <= 0 || out_rgba.size() < static_cast<std::size_t>(w) * static_cast<std::size_t>(h))
+    {
+        return;
+    }
+    DecodePsxRegionScalarImpl(vram_shadow, page_x, page_y, bpp, clut, u0, v0, w, h, out_rgba);
+}
+
+void DecodePsxRegionToRgba(std::span<const std::uint16_t> vram_shadow, int page_x, int page_y,
+                           int bpp, std::uint16_t clut, int u0, int v0, int w, int h,
+                           std::span<std::uint32_t> out_rgba) noexcept
+{
+    if (vram_shadow.size() < static_cast<std::size_t>(kVramWidth) * kVramHeight || w <= 0 ||
+        h <= 0 || out_rgba.size() < static_cast<std::size_t>(w) * static_cast<std::size_t>(h))
+    {
+        return;
+    }
+    const TexDecodeIsa isa = ActiveTexDecodeIsa();
+    if (bpp == 0)
+    {
+        DecodePsx4bppSimd(vram_shadow, page_x, page_y, clut, u0, v0, w, h, out_rgba, isa);
+        return;
+    }
+    if (bpp == 1)
+    {
+        DecodePsx8bppFast(vram_shadow, page_x, page_y, clut, u0, v0, w, h, out_rgba);
+        return;
+    }
+    DecodePsx16bppSimd(vram_shadow, page_x, page_y, u0, v0, w, h, out_rgba, isa);
 }
 
 namespace

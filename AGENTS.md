@@ -84,6 +84,11 @@
   coordinates, `SE(3)` camera SLERP (`FieldCameraSnapshot`), and 3D world-anchored billboards with
   `CameraHistory` discontinuity epochs while keeping `SceneLayer::Overlay` HUD locked to integer
   pixels. See [docs/motion-smoothing-architecture.md](docs/motion-smoothing-architecture.md).
+- **Runtime SIMD dispatch:** Use `core::CpuFeatures()` and `core::CpuFeaturesGeneration()`
+  ([src/base/cpu.h](src/base/cpu.h)), populated once from SDL3's `<SDL3/SDL_cpuinfo.h>` at host
+  init, for runtime-dispatched kernels across SPU reverb, VRAM RGB5551/RGBA8888 conversion, MPEG-1
+  YCbCr 4:2:0 conversion, and PSX texture decode. Keep release objects free of `x86 ISA needed`
+  notes above baseline `x86-64`.
 - **Key entry points:**
   - Enhanced desktop: `src/app/enhanced/main.cpp`, `src/launcher/main.cpp`
   - Classic headless runner: `src/app/headless.cpp` (desktop Classic lives in `bof3-classic`)
