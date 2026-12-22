@@ -20,12 +20,15 @@ All user-visible changes to the port. The format follows
 - Cleared `ruff` lint findings in `tools/l10n_tool.py` (`UP017`) and `tools/mods/validate_bundle.py`
   (`C901`).
 - Fixed Linux ARM64 `-Werror=null-dereference` build failure in `tests/console/memcard_test.cpp`.
-- Gated system `md4c` lookup behind `BOF3_PREFER_SYSTEM_LIBS` in `cmake/Dependencies.cmake` so
+- Gated system `md4c` lookup behind `BOF3_PREFER_SYSTEM_LIBS` and set
+  `CMAKE_POLICY_DEFAULT_CMP0077 NEW` for FetchContent `md4c` in `cmake/Dependencies.cmake` so
   release binaries link `md4c` statically instead of depending on host `libmd4c.so.0`.
 - Checked `write()` return values with a `write_all` loop in
   `tests/features/catalog_transport_test.cpp` to clear `-Werror=unused-result`.
 - Removed three unused constants (`kDouble`, `kDefaultGapPx`, `kDefaultGridGapPx`) in
   `src/ui/toolkit/ui_node.cpp` to clear Clang `-Werror,-Wunused-const-variable`.
+- Replaced undefined `SplitHttpsURL` in WinHTTP `HTTPPostWindows`
+  (`src/platform/net/http_client_os.cpp`) with `WinHttpCrackUrl` and HTTPS scheme validation.
 
 ## [0.7.0-rc.1] - 2026-12-22
 
