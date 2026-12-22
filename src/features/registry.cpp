@@ -700,9 +700,10 @@ void CFastStoryFeature::OnVBlank(const FeatureVBlankContext& ctx)
 void CFastStoryFeature::OnSettings(const Settings& settings)
 {
     m_message_speed = settings.message_speed;
-    // Keep the VBlank hook active at 1x so confirm presses still finish the
-    // current reveal page without dropping the input.
-    SetEnabled(true);
+    // Keep the VBlank hook active at 1x for live play so confirm presses still finish the
+    // current reveal page without dropping the input, while preserving retail cadence in
+    // scripted --input replays.
+    SetEnabled(m_allow_reveal_skip || m_message_speed != 1);
 }
 
 void CBattleFastForwardFeature::ConfigurePrefixes(std::string_view battle_prefix,
@@ -923,6 +924,98 @@ void CFeedbackFeature::OnSettings(const Settings& settings)
     SyncEnabledMask();
 }
 
+namespace
+{
+constexpr std::size_t kMaxFeedbackEventsPerVBlank = 64U;
+constexpr std::size_t kSevereCoalescedHits = 3U;
+constexpr float kCoalesceBoostPerHit = 0.12F;
+
+std::uint8_t MergeFeedbackStyle(std::uint8_t existing, std::uint8_t incoming) noexcept
+{
+    const auto existing_flavor =
+        static_cast<std::uint8_t>(existing & machine::kFeedbackStyleFlavorMask);
+    const auto incoming_flavor =
+        static_cast<std::uint8_t>(incoming & machine::kFeedbackStyleFlavorMask);
+    const std::uint8_t flavor = existing_flavor != 0U ? existing_flavor : incoming_flavor;
+    const auto flags = static_cast<std::uint8_t>(
+        (existing | incoming) & (machine::kFeedbackFlagBoss | machine::kFeedbackFlagSevere));
+    return static_cast<std::uint8_t>(flavor | flags);
+}
+
+struct CoalescedHit
+{
+    std::size_t slot = kMaxFeedbackEventsPerVBlank;
+    std::size_t count = 0U;
+    bool crit = false;
+    float max_intensity = 0.0F;
+    std::uint8_t style = 0U;
+
+    void Record(const machine::FeedbackEvent& event, bool is_crit,
+                std::array<machine::FeedbackEvent, kMaxFeedbackEventsPerVBlank>& events,
+                std::size_t& event_count) noexcept
+    {
+        if (slot == kMaxFeedbackEventsPerVBlank)
+        {
+            slot = event_count++;
+            events[slot] = event;
+        }
+        ++count;
+        crit = crit || is_crit;
+        max_intensity = std::max(max_intensity, std::clamp(event.intensity, 0.0F, 1.0F));
+        style = MergeFeedbackStyle(style, event.style);
+    }
+
+    void Apply(std::array<machine::FeedbackEvent, kMaxFeedbackEventsPerVBlank>& events,
+               machine::FeedbackCueId hit_cue, machine::FeedbackCueId crit_cue) const noexcept
+    {
+        if (slot == kMaxFeedbackEventsPerVBlank)
+        {
+            return;
+        }
+        events[slot].cue = crit ? crit_cue : hit_cue;
+        events[slot].intensity =
+            std::min(1.0F, max_intensity + (kCoalesceBoostPerHit * static_cast<float>(count - 1U)));
+        events[slot].style = count >= kSevereCoalescedHits
+                                 ? static_cast<std::uint8_t>(style | machine::kFeedbackFlagSevere)
+                                 : style;
+    }
+};
+
+std::size_t PollAndCoalesceFeedback(
+    CFeedbackFeature::PollFn poll,
+    std::array<machine::FeedbackEvent, kMaxFeedbackEventsPerVBlank>& events) noexcept
+{
+    std::size_t count = 0U;
+    CoalescedHit outgoing{};
+    CoalescedHit incoming{};
+    machine::FeedbackEvent event{};
+    while (count < kMaxFeedbackEventsPerVBlank && poll(event))
+    {
+        if (event.cue == machine::FeedbackCueId::OutgoingHit ||
+            event.cue == machine::FeedbackCueId::OutgoingCrit)
+        {
+            outgoing.Record(event, event.cue == machine::FeedbackCueId::OutgoingCrit, events,
+                            count);
+        }
+        else if (event.cue == machine::FeedbackCueId::IncomingHit ||
+                 event.cue == machine::FeedbackCueId::IncomingCrit)
+        {
+            incoming.Record(event, event.cue == machine::FeedbackCueId::IncomingCrit, events,
+                            count);
+        }
+        else
+        {
+            events[count++] = event;
+        }
+    }
+    outgoing.Apply(events, machine::FeedbackCueId::OutgoingHit,
+                   machine::FeedbackCueId::OutgoingCrit);
+    incoming.Apply(events, machine::FeedbackCueId::IncomingHit,
+                   machine::FeedbackCueId::IncomingCrit);
+    return count;
+}
+} // namespace
+
 void CFeedbackFeature::OnVBlank(const FeatureVBlankContext& ctx)
 {
     if (ctx.before_step)
@@ -940,10 +1033,11 @@ void CFeedbackFeature::OnVBlank(const FeatureVBlankContext& ctx)
     const std::uint64_t now_ms = FeedbackNowMs();
     if (m_poll != nullptr)
     {
-        machine::FeedbackEvent event{};
-        while (m_poll(event))
+        std::array<machine::FeedbackEvent, kMaxFeedbackEventsPerVBlank> events{};
+        const std::size_t count = PollAndCoalesceFeedback(m_poll, events);
+        for (std::size_t i = 0U; i < count; ++i)
         {
-            (void)m_mixer.Trigger(event, now_ms);
+            (void)m_mixer.Trigger(events[i], now_ms);
         }
     }
     m_mixer.Step(now_ms);

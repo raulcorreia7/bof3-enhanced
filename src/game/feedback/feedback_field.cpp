@@ -1,7 +1,10 @@
+#include "game/state.h"
+
 #include "feedback_queue.h"
 #include "hooks/mods.h"
 #include "menu/save_data.h"
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdint>
 
@@ -11,6 +14,9 @@ namespace
 constexpr unsigned kDesertAreaId = 189U;
 constexpr unsigned kDesertWaterLowThreshold = 60U;
 constexpr float kDesertWaterLowIntensity = 0.7F;
+constexpr float kFloorDamageMinIntensity = 0.35F;
+constexpr float kFloorDamageSevereRatio = 0.20F;
+constexpr int64_t kFloorDamageSevereAmount = 50;
 
 int s_desert_water_low_sent = 0;
 
@@ -50,7 +56,15 @@ void Bof3FeedbackFieldValue(int id, int64_t value, va_list context)
     case HOOK_FLOOR_DAMAGE:
         if (value > 0)
         {
-            Bof3FeedbackPush(FB_CUE_FLOOR_DAMAGE, FB_CAT_FIELD, 1.0f);
+            const int max_hp = g_Game.members[0].chr.stats.max_hp;
+            const float ratio =
+                max_hp > 0 ? static_cast<float>(value) / static_cast<float>(max_hp) : 1.0F;
+            const float intensity = std::clamp(ratio, kFloorDamageMinIntensity, 1.0F);
+            const uint8_t style =
+                (ratio >= kFloorDamageSevereRatio || value >= kFloorDamageSevereAmount)
+                    ? static_cast<uint8_t>(FB_FLAG_SEVERE)
+                    : 0U;
+            Bof3FeedbackPushStyled(FB_CUE_FLOOR_DAMAGE, FB_CAT_FIELD, intensity, style);
         }
         break;
     case HOOK_DESERT_WATER:

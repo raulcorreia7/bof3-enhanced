@@ -1,6 +1,8 @@
+#include "game/ability.h"
 #include "game/game.h"
 
 #include "audio/se.h"
+#include "battle/records.h"
 #include "feedback_queue.h"
 #include "hooks/mods.h"
 #include "match/bss_aliases.h"
@@ -75,6 +77,12 @@ void DispatchSePlay(int se_id)
     switch (EMI_SE_ID_BANK(unsigned_id))
     {
     case SND_BANK_COMMON:
+        if (idx == kSeCursorTab && g_GameMode == GAME_MODE_BATTLE &&
+            g_Battle.action_type == BATTLE_ACTION_ABILITY &&
+            g_Battle.action_id == ABILITY_SUPER_COMBO)
+        {
+            return;
+        }
         DispatchSeTable(kCommonSeCues, idx, FB_CAT_MENU_UI);
         break;
     case SND_BANK_AREA:
