@@ -1,4 +1,6 @@
-# Toolchain acceleration (ccache, fast linker, unity build, LTO) and shared compiler warnings.
+# Toolchain acceleration (ccache, fast linker, split dwarf, unity build, LTO) and shared compiler warnings.
+
+set(CMAKE_OPTIMIZE_DEPENDENCIES ON)
 
 option(BOF3_CCACHE "Use ccache compiler launcher when available" ON)
 option(BOF3_UNITY_BUILD "Enable CMake UNITY_BUILD for faster Release/non-tidy builds" OFF)
@@ -6,6 +8,7 @@ option(BOF3_LTO "Enable IPO/LTO for Release builds when supported" ON)
 set(BOF3_LTO_JOBS "auto" CACHE STRING "Maximum parallel GCC LTO workers for Release links")
 set(BOF3_LINK_JOBS "2" CACHE STRING "Maximum concurrent Ninja link jobs for Release builds")
 option(BOF3_FAST_LINKER "Use mold or lld linker on Linux when available" ON)
+option(BOF3_SPLIT_DWARF "Enable -gsplit-dwarf (and zstd debug compression when supported) for faster Debug links" OFF)
 set(BOF3_PORT_ARCH "" CACHE STRING "Optional -march=<arch> applied to port targets only (e.g. x86-64-v3)")
 set(BOF3_PGO "OFF" CACHE STRING "Profile-guided optimization mode for Release builds (OFF, GENERATE, USE)")
 set_property(CACHE BOF3_PGO PROPERTY STRINGS OFF GENERATE USE)
@@ -36,7 +39,7 @@ if(
         set(CMAKE_CXX_COMPILER_LAUNCHER "${_bof3_ccache}")
     endif()
 endif()
-# ccache cannot cache PCH compiles without relaxing #define checks; keep builds cacheable.
+# BOF3_PCH=ON works with ccache when sloppiness=pch_defines,time_macros is configured.
 if(
     _bof3_pch_mode STREQUAL "OFF"
     OR (
@@ -79,6 +82,28 @@ if(
             endif()
         endif()
     endforeach()
+endif()
+
+if(
+    BOF3_SPLIT_DWARF
+    AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+    AND NOT CMAKE_CROSSCOMPILING
+    AND (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
+)
+    include(CheckCXXCompilerFlag)
+    check_cxx_compiler_flag("-gsplit-dwarf" _bof3_has_split_dwarf)
+    if(_bof3_has_split_dwarf)
+        add_compile_options($<$<CONFIG:Debug,RelWithDebInfo>:-gsplit-dwarf>)
+        set(_bof3_split_dwarf_status "-gsplit-dwarf")
+        check_cxx_compiler_flag("-gz=zstd" _bof3_has_gz_zstd)
+        if(_bof3_has_gz_zstd)
+            add_compile_options($<$<CONFIG:Debug,RelWithDebInfo>:-gz=zstd>)
+            set(_bof3_split_dwarf_status "-gsplit-dwarf -gz=zstd")
+        endif()
+        message(STATUS "bof3 split dwarf: ${_bof3_split_dwarf_status}")
+    else()
+        message(STATUS "bof3 split dwarf: unsupported")
+    endif()
 endif()
 
 if(

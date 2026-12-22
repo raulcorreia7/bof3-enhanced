@@ -280,11 +280,23 @@ def find_forbidden_disc_entries(entries: list[str] | tuple[str, ...]) -> list[st
 
 
 DECOMP_LOCATION = "third_party/bof3-decomp"
+PSYZ_LOCATION = "third_party/psyz"
+SDL_LOCATION = "third_party/SDL"
 
 
-def source_path(repo_root: Path, filename: str, decomp: Path | None) -> Path:
+def source_path(
+    repo_root: Path,
+    filename: str,
+    decomp: Path | None,
+    psyz: Path | None = None,
+    sdl: Path | None = None,
+) -> Path:
     if decomp is not None and filename.startswith(f"{DECOMP_LOCATION}/"):
         return decomp / filename.removeprefix(f"{DECOMP_LOCATION}/")
+    if psyz is not None and filename.startswith(f"{PSYZ_LOCATION}/"):
+        return psyz / filename.removeprefix(f"{PSYZ_LOCATION}/")
+    if sdl is not None and filename.startswith(f"{SDL_LOCATION}/"):
+        return sdl / filename.removeprefix(f"{SDL_LOCATION}/")
     return repo_root / filename
 
 
@@ -294,6 +306,8 @@ def active_components(
     include_sdl: bool = True,
     scope: str = "all",
     decomp: Path | None = None,
+    psyz: Path | None = None,
+    sdl: Path | None = None,
 ) -> list[NoticeComponent]:
     if scope not in ("all", "engine", "game"):
         raise ValueError(f"Unknown notice scope: {scope}")
@@ -306,7 +320,7 @@ def active_components(
         if not include_sdl and comp.sdl_only:
             continue
         if comp.license_file is not None:
-            lic_path = source_path(repo_root, comp.license_file, decomp)
+            lic_path = source_path(repo_root, comp.license_file, decomp, psyz=psyz, sdl=sdl)
             if not lic_path.is_file():
                 raise FileNotFoundError(f"Missing required license file: {lic_path}")
         selected.append(comp)
@@ -319,6 +333,8 @@ def render_notices(
     include_sdl: bool = True,
     scope: str = "all",
     decomp: Path | None = None,
+    psyz: Path | None = None,
+    sdl: Path | None = None,
 ) -> str:
     if scope == "game":
         sections: list[str] = [
@@ -353,7 +369,9 @@ def render_notices(
             )
         )
     sources: dict[str, str] = {}
-    for comp in active_components(repo_root, include_sdl=include_sdl, scope=scope, decomp=decomp):
+    for comp in active_components(
+        repo_root, include_sdl=include_sdl, scope=scope, decomp=decomp, psyz=psyz, sdl=sdl
+    ):
         heading = f"{comp.name} ({comp.location}) [{comp.license_name}]"
         sections.append(heading)
         sections.append("-" * len(heading))
@@ -366,7 +384,9 @@ def render_notices(
         if comp.inline_notice:
             sections.extend((comp.inline_notice.strip(), ""))
         for filename in (comp.license_file, *comp.related_files):
-            text = source_path(repo_root, filename, decomp).read_text(encoding="utf-8")
+            text = source_path(repo_root, filename, decomp, psyz=psyz, sdl=sdl).read_text(
+                encoding="utf-8"
+            )
             body = "\n".join(line.rstrip() for line in text.splitlines()).strip()
             if not body:
                 raise ValueError(f"Empty required notice file: {filename}")
@@ -392,6 +412,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--decomp", type=Path, help="Decomp checkout (default: third_party/bof3-decomp)"
     )
+    parser.add_argument("--psyz", type=Path, help="PsyZ checkout (default: third_party/psyz)")
+    parser.add_argument("--sdl", type=Path, help="SDL checkout (default: third_party/SDL)")
     parser.add_argument("--output", type=Path, help="Output file path")
     parser.add_argument("--check", type=Path, help="Verify file matches generated output")
     parser.add_argument("--no-sdl", action="store_true", help="Omit SDL3 and MoltenVK notices")
@@ -408,6 +430,8 @@ def main(argv: list[str] | None = None) -> int:
         include_sdl=not args.no_sdl,
         scope=args.scope,
         decomp=args.decomp.resolve() if args.decomp is not None else None,
+        psyz=args.psyz.resolve() if args.psyz is not None else None,
+        sdl=args.sdl.resolve() if args.sdl is not None else None,
     )
     if args.check is not None:
         current = args.check.read_text(encoding="utf-8") if args.check.exists() else ""

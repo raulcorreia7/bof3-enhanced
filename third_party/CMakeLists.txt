@@ -167,7 +167,7 @@ if(EXISTS "${PSYZ_ROOT}/src/platform/psyz.c")
         psyz
         SYSTEM
         PRIVATE
-            "${CMAKE_CURRENT_SOURCE_DIR}/psyz/decomp/src/libsnd"
+            "${BOF3_PSYZ_DIR}/decomp/src/libsnd"
             "${PSYZ_ROOT}/src/psyz"
     )
 

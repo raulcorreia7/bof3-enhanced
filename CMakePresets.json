@@ -23,6 +23,19 @@
             }
         },
         {
+            "name": "linux-dev",
+            "displayName": "Linux x86_64 Fast Dev (Ninja, -Og -g1, Split DWARF, PCH)",
+            "inherits": "linux-x64",
+            "cacheVariables": {
+                "CMAKE_C_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
+                "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
+                "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "OFF",
+                "BOF3_PCH": "ON",
+                "BOF3_SPLIT_DWARF": "ON",
+                "BOF3_PREFER_SYSTEM_LIBS": "ON"
+            }
+        },
+        {
             "name": "linux-x64",
             "displayName": "Linux x86_64 (native 64-bit playable default + tests)",
             "inherits": "base",
@@ -280,6 +293,10 @@
     ],
     "buildPresets": [
         {
+            "name": "linux-dev",
+            "configurePreset": "linux-dev"
+        },
+        {
             "name": "linux-x64",
             "configurePreset": "linux-x64"
         },
@@ -358,6 +375,11 @@
             "execution": {
                 "jobs": 0
             }
+        },
+        {
+            "name": "linux-dev",
+            "inherits": "test-base",
+            "configurePreset": "linux-dev"
         },
         {
             "name": "linux-x64",
