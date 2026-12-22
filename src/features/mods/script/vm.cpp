@@ -2655,6 +2655,497 @@ struct Vm::Impl
         return 0;
     }
 
+    static std::string_view ViewText(lua_State* state, int idx)
+    {
+        std::size_t len = 0U;
+        const char* s = luaL_checklstring(state, idx, &len);
+        return {s, len};
+    }
+
+    static const ExtendedSdkOps* RequireExtended(lua_State* state, const Vm::Impl& self)
+    {
+        if (self.m_extended == nullptr)
+        {
+            luaL_error(state, "extended limits SDK unavailable");
+        }
+        return self.m_extended;
+    }
+
+    static double ReadOptNumber(lua_State* state, int table_idx, const char* key, double fallback)
+    {
+        lua_getfield(state, table_idx, key);
+        const double out = lua_isnumber(state, -1) != 0 ? lua_tonumber(state, -1) : fallback;
+        lua_pop(state, 1);
+        return out;
+    }
+
+    static std::int64_t ReadOptI64(lua_State* state, int table_idx, const char* key,
+                                   std::int64_t fallback)
+    {
+        lua_getfield(state, table_idx, key);
+        const std::int64_t out = lua_isnumber(state, -1) != 0
+                                     ? static_cast<std::int64_t>(lua_tonumber(state, -1))
+                                     : fallback;
+        lua_pop(state, 1);
+        return out;
+    }
+
+    static ExtendedStatScaleSpec ParseStatScaleField(lua_State* state, int table_idx,
+                                                     const char* key)
+    {
+        ExtendedStatScaleSpec out{};
+        lua_getfield(state, table_idx, key);
+        if (lua_isnumber(state, -1) != 0)
+        {
+            out.mult = lua_tonumber(state, -1);
+        }
+        else if (lua_istable(state, -1) != 0)
+        {
+            const int sub = lua_gettop(state);
+            out.mult = ReadOptNumber(state, sub, "mult", 1.0);
+            out.flat = ReadOptI64(state, sub, "flat", 0);
+            out.cap = ReadOptI64(state, sub, "cap", 0);
+        }
+        lua_pop(state, 1);
+        return out;
+    }
+
+    static ExtendedEnemyScaleSpec ParseEnemyScaleTable(lua_State* state, int idx)
+    {
+        luaL_checktype(state, idx, LUA_TTABLE);
+        ExtendedEnemyScaleSpec s{};
+        s.level = ParseStatScaleField(state, idx, "level");
+        s.hp = ParseStatScaleField(state, idx, "hp");
+        s.ap = ParseStatScaleField(state, idx, "ap");
+        s.power = ParseStatScaleField(state, idx, "power");
+        s.defense = ParseStatScaleField(state, idx, "defense");
+        s.agility = ParseStatScaleField(state, idx, "agility");
+        s.intelligence = ParseStatScaleField(state, idx, "intelligence");
+        s.phys_out_mult = ReadOptNumber(state, idx, "phys_out_mult", 1.0);
+        s.phys_in_mult = ReadOptNumber(state, idx, "phys_in_mult", 1.0);
+        s.mag_out_mult = ReadOptNumber(state, idx, "mag_out_mult", 1.0);
+        s.mag_in_mult = ReadOptNumber(state, idx, "mag_in_mult", 1.0);
+        s.ability_power_mult = ReadOptNumber(state, idx, "ability_power_mult", 1.0);
+        s.ap_cost_mult = ReadOptNumber(state, idx, "ap_cost_mult", 1.0);
+        lua_getfield(state, idx, "resistances");
+        if (lua_istable(state, -1) != 0)
+        {
+            for (std::size_t i = 0U; i < s.resistance_overrides.size(); ++i)
+            {
+                lua_rawgeti(state, -1, static_cast<int>(i + 1U));
+                if (lua_isnumber(state, -1) != 0)
+                {
+                    s.resistance_overrides[i] = static_cast<std::int16_t>(lua_tonumber(state, -1));
+                }
+                lua_pop(state, 1);
+            }
+        }
+        lua_pop(state, 1);
+        s.hit_rate_delta = static_cast<std::int16_t>(ReadOptI64(state, idx, "hit_rate_delta", 0));
+        s.evasion_rate_delta =
+            static_cast<std::int16_t>(ReadOptI64(state, idx, "evasion_rate_delta", 0));
+        s.crit_rate_delta = static_cast<std::int16_t>(ReadOptI64(state, idx, "crit_rate_delta", 0));
+        s.counter_rate_delta =
+            static_cast<std::int16_t>(ReadOptI64(state, idx, "counter_rate_delta", 0));
+        s.phase_override = static_cast<std::int32_t>(ReadOptI64(state, idx, "phase_override", -1));
+        s.exp_mult = ReadOptNumber(state, idx, "exp_mult", 1.0);
+        s.zenny_mult = ReadOptNumber(state, idx, "zenny_mult", 1.0);
+        s.exp_flat = ReadOptI64(state, idx, "exp_flat", 0);
+        s.zenny_flat = ReadOptI64(state, idx, "zenny_flat", 0);
+        s.drop_item_id = static_cast<std::int32_t>(ReadOptI64(state, idx, "drop_item_id", -1));
+        s.drop_rate = static_cast<std::int32_t>(ReadOptI64(state, idx, "drop_rate", -1));
+        s.steal_item_id = static_cast<std::int32_t>(ReadOptI64(state, idx, "steal_item_id", -1));
+        s.steal_rate = static_cast<std::int32_t>(ReadOptI64(state, idx, "steal_rate", -1));
+        return s;
+    }
+
+    static void PushStatScale(lua_State* state, const char* key, const ExtendedStatScaleSpec& s)
+    {
+        lua_newtable(state);
+        lua_pushnumber(state, s.mult);
+        lua_setfield(state, -2, "mult");
+        lua_pushnumber(state, static_cast<double>(s.flat));
+        lua_setfield(state, -2, "flat");
+        lua_pushnumber(state, static_cast<double>(s.cap));
+        lua_setfield(state, -2, "cap");
+        lua_setfield(state, -2, key);
+    }
+
+    static void PushEnemyScaleTable(lua_State* state, const ExtendedEnemyScaleSpec& s)
+    {
+        lua_newtable(state);
+        PushStatScale(state, "level", s.level);
+        PushStatScale(state, "hp", s.hp);
+        PushStatScale(state, "ap", s.ap);
+        PushStatScale(state, "power", s.power);
+        PushStatScale(state, "defense", s.defense);
+        PushStatScale(state, "agility", s.agility);
+        PushStatScale(state, "intelligence", s.intelligence);
+        lua_pushnumber(state, s.phys_out_mult);
+        lua_setfield(state, -2, "phys_out_mult");
+        lua_pushnumber(state, s.phys_in_mult);
+        lua_setfield(state, -2, "phys_in_mult");
+        lua_pushnumber(state, s.mag_out_mult);
+        lua_setfield(state, -2, "mag_out_mult");
+        lua_pushnumber(state, s.mag_in_mult);
+        lua_setfield(state, -2, "mag_in_mult");
+        lua_pushnumber(state, s.ability_power_mult);
+        lua_setfield(state, -2, "ability_power_mult");
+        lua_pushnumber(state, s.ap_cost_mult);
+        lua_setfield(state, -2, "ap_cost_mult");
+        lua_newtable(state);
+        for (std::size_t i = 0U; i < s.resistance_overrides.size(); ++i)
+        {
+            if (s.resistance_overrides[i] != -32768)
+            {
+                lua_pushinteger(state, s.resistance_overrides[i]);
+                lua_rawseti(state, -2, static_cast<int>(i + 1U));
+            }
+        }
+        lua_setfield(state, -2, "resistances");
+        lua_pushinteger(state, s.hit_rate_delta);
+        lua_setfield(state, -2, "hit_rate_delta");
+        lua_pushinteger(state, s.evasion_rate_delta);
+        lua_setfield(state, -2, "evasion_rate_delta");
+        lua_pushinteger(state, s.crit_rate_delta);
+        lua_setfield(state, -2, "crit_rate_delta");
+        lua_pushinteger(state, s.counter_rate_delta);
+        lua_setfield(state, -2, "counter_rate_delta");
+        lua_pushinteger(state, s.phase_override);
+        lua_setfield(state, -2, "phase_override");
+        lua_pushnumber(state, s.exp_mult);
+        lua_setfield(state, -2, "exp_mult");
+        lua_pushnumber(state, s.zenny_mult);
+        lua_setfield(state, -2, "zenny_mult");
+        lua_pushnumber(state, static_cast<double>(s.exp_flat));
+        lua_setfield(state, -2, "exp_flat");
+        lua_pushnumber(state, static_cast<double>(s.zenny_flat));
+        lua_setfield(state, -2, "zenny_flat");
+        lua_pushinteger(state, s.drop_item_id);
+        lua_setfield(state, -2, "drop_item_id");
+        lua_pushinteger(state, s.drop_rate);
+        lua_setfield(state, -2, "drop_rate");
+        lua_pushinteger(state, s.steal_item_id);
+        lua_setfield(state, -2, "steal_item_id");
+        lua_pushinteger(state, s.steal_rate);
+        lua_setfield(state, -2, "steal_rate");
+    }
+
+    static void PushEntityTable(lua_State* state, const ExtendedEntitySnapshot& e,
+                                const ExtendedSdkOps* ops)
+    {
+        lua_newtable(state);
+        lua_pushlstring(state, e.id.data(), e.id.size());
+        lua_setfield(state, -2, "id");
+        lua_pushlstring(state, e.kind.data(), e.kind.size());
+        lua_setfield(state, -2, "kind");
+        lua_pushboolean(state, e.active ? 1 : 0);
+        lua_setfield(state, -2, "active");
+        lua_pushnumber(state, static_cast<double>(e.hp));
+        lua_setfield(state, -2, "hp");
+        lua_pushnumber(state, static_cast<double>(e.max_hp));
+        lua_setfield(state, -2, "max_hp");
+        lua_pushnumber(state, static_cast<double>(e.ap));
+        lua_setfield(state, -2, "ap");
+        lua_pushnumber(state, static_cast<double>(e.max_ap));
+        lua_setfield(state, -2, "max_ap");
+        lua_pushnumber(state, static_cast<double>(e.exp));
+        lua_setfield(state, -2, "exp");
+        lua_pushnumber(state, static_cast<double>(e.zenny));
+        lua_setfield(state, -2, "zenny");
+        lua_pushnumber(state, static_cast<double>(e.level));
+        lua_setfield(state, -2, "level");
+        lua_newtable(state);
+        if (ops->visit_entity_attrs != nullptr)
+        {
+            ops->visit_entity_attrs(e.id, state,
+                                    [](void* ctx, std::string_view key, double value)
+                                    {
+                                        auto* st = static_cast<lua_State*>(ctx);
+                                        lua_pushlstring(st, key.data(), key.size());
+                                        lua_pushnumber(st, value);
+                                        lua_rawset(st, -3);
+                                    });
+        }
+        lua_setfield(state, -2, "attrs");
+    }
+
+    static int LuaGameLimitsGet(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        const std::string_view key = ViewText(state, 1);
+        const auto def = lua_gettop(state) >= 2 && lua_isnumber(state, 2) != 0
+                             ? static_cast<std::int64_t>(lua_tonumber(state, 2))
+                             : 0;
+        const std::int64_t val = ops->get_limit != nullptr ? ops->get_limit(key, def) : def;
+        lua_pushnumber(state, static_cast<double>(val));
+        return 1;
+    }
+
+    static int LuaGameLimitsSet(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        const std::string_view key = ViewText(state, 1);
+        const auto val = static_cast<std::int64_t>(luaL_checknumber(state, 2));
+        if (ops->set_limit != nullptr)
+        {
+            ops->set_limit(key, val);
+        }
+        return 0;
+    }
+
+    static int LuaGameLimitsClear(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        const std::string_view key = (lua_gettop(state) >= 1 && lua_isstring(state, 1) != 0)
+                                         ? ViewText(state, 1)
+                                         : std::string_view{};
+        if (ops->clear_limit != nullptr)
+        {
+            ops->clear_limit(key);
+        }
+        return 0;
+    }
+
+    static int LuaGameLimitsAll(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        lua_newtable(state);
+        if (ops->visit_limits != nullptr)
+        {
+            ops->visit_limits(state,
+                              [](void* ctx, std::string_view key, std::int64_t value)
+                              {
+                                  auto* st = static_cast<lua_State*>(ctx);
+                                  lua_pushlstring(st, key.data(), key.size());
+                                  lua_pushnumber(st, static_cast<double>(value));
+                                  lua_rawset(st, -3);
+                              });
+        }
+        return 1;
+    }
+
+    static int LuaGameTablesCount(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        const std::string_view key = ViewText(state, 1);
+        const auto def = lua_gettop(state) >= 2 && lua_isnumber(state, 2) != 0
+                             ? static_cast<std::uint32_t>(lua_tonumber(state, 2))
+                             : 0U;
+        const std::uint32_t val = ops->table_count != nullptr ? ops->table_count(key, def) : def;
+        lua_pushnumber(state, static_cast<double>(val));
+        return 1;
+    }
+
+    static int LuaGameTablesSetCount(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        const std::string_view key = ViewText(state, 1);
+        const auto count = static_cast<std::uint32_t>(luaL_checknumber(state, 2));
+        if (ops->set_table_count != nullptr)
+        {
+            ops->set_table_count(key, count);
+        }
+        return 0;
+    }
+
+    static int LuaGameTablesHas(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        const std::string_view key = ViewText(state, 1);
+        lua_pushboolean(state,
+                        (ops->has_table_count != nullptr && ops->has_table_count(key)) ? 1 : 0);
+        return 1;
+    }
+
+    static int LuaGameEntitiesGet(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        ExtendedEntitySnapshot snap{};
+        if (ops->get_entity == nullptr || !ops->get_entity(ViewText(state, 1), snap))
+        {
+            lua_pushnil(state);
+            return 1;
+        }
+        PushEntityTable(state, snap, ops);
+        return 1;
+    }
+
+    static int LuaGameEntitiesSet(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        const std::string_view id = ViewText(state, 1);
+        luaL_checktype(state, 2, LUA_TTABLE);
+        ExtendedEntitySnapshot snap{};
+        snap.id = id;
+        lua_getfield(state, 2, "kind");
+        if (lua_isstring(state, -1) != 0)
+        {
+            std::size_t len = 0U;
+            const char* k = lua_tolstring(state, -1, &len);
+            snap.kind = {k, len};
+        }
+        lua_getfield(state, 2, "active");
+        if (lua_isboolean(state, -1) != 0)
+        {
+            snap.active = lua_toboolean(state, -1) != 0;
+        }
+        lua_pop(state, 1);
+        snap.hp = ReadOptI64(state, 2, "hp", 0);
+        snap.max_hp = ReadOptI64(state, 2, "max_hp", snap.hp);
+        snap.ap = ReadOptI64(state, 2, "ap", 0);
+        snap.max_ap = ReadOptI64(state, 2, "max_ap", snap.ap);
+        snap.exp = ReadOptI64(state, 2, "exp", 0);
+        snap.zenny = ReadOptI64(state, 2, "zenny", 0);
+        snap.level = ReadOptI64(state, 2, "level", 0);
+        if (ops->set_entity != nullptr)
+        {
+            ops->set_entity(snap);
+        }
+        lua_pop(state, 1); // pop kind string (kept alive during set_entity!)
+        lua_getfield(state, 2, "attrs");
+        if (lua_istable(state, -1) != 0 && ops->set_entity_attr != nullptr)
+        {
+            lua_pushnil(state);
+            while (lua_next(state, -2) != 0)
+            {
+                if (lua_type(state, -2) == LUA_TSTRING && lua_isnumber(state, -1) != 0)
+                {
+                    std::size_t klen = 0U;
+                    const char* kptr = lua_tolstring(state, -2, &klen);
+                    ops->set_entity_attr(id, {kptr, klen}, lua_tonumber(state, -1));
+                }
+                lua_pop(state, 1);
+            }
+        }
+        lua_pop(state, 1);
+        return 0;
+    }
+
+    static int LuaGameEntitiesRemove(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        const bool ok = ops->remove_entity != nullptr && ops->remove_entity(ViewText(state, 1));
+        lua_pushboolean(state, ok ? 1 : 0);
+        return 1;
+    }
+
+    static int LuaGameEntitiesCount(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        const std::size_t n = ops->entity_count != nullptr ? ops->entity_count() : 0U;
+        lua_pushnumber(state, static_cast<double>(n));
+        return 1;
+    }
+
+    static int LuaGameEntitiesList(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+
+        struct ListCtx
+        {
+            lua_State* st = nullptr;
+            const ExtendedSdkOps* ops = nullptr;
+            int idx = 1;
+        } ctx{state, ops, 1};
+
+        lua_newtable(state);
+        if (ops->visit_entities != nullptr)
+        {
+            ops->visit_entities(&ctx,
+                                [](void* raw, const ExtendedEntitySnapshot& snap)
+                                {
+                                    auto& c = *static_cast<ListCtx*>(raw);
+                                    PushEntityTable(c.st, snap, c.ops);
+                                    lua_rawseti(c.st, -2, c.idx++);
+                                });
+        }
+        return 1;
+    }
+
+    static int LuaGameEntitiesClear(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        if (ops->clear_entities != nullptr)
+        {
+            ops->clear_entities();
+        }
+        return 0;
+    }
+
+    static int LuaBattleScaleEnemy(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        const std::int32_t enemy_id =
+            lua_isnumber(state, 1) != 0 ? static_cast<std::int32_t>(lua_tonumber(state, 1)) : -1;
+        const ExtendedEnemyScaleSpec spec = ParseEnemyScaleTable(state, 2);
+        if (ops->set_enemy_scale != nullptr)
+        {
+            ops->set_enemy_scale(enemy_id, spec);
+        }
+        return 0;
+    }
+
+    static int LuaBattleGetEnemyScale(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        const std::int32_t enemy_id = (lua_gettop(state) >= 1 && lua_isnumber(state, 1) != 0)
+                                          ? static_cast<std::int32_t>(lua_tonumber(state, 1))
+                                          : -1;
+        ExtendedEnemyScaleSpec spec{};
+        if (ops->get_enemy_scale == nullptr || !ops->get_enemy_scale(enemy_id, spec))
+        {
+            lua_pushnil(state);
+            return 1;
+        }
+        PushEnemyScaleTable(state, spec);
+        return 1;
+    }
+
+    static int LuaBattleClearEnemyScale(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        const std::int32_t enemy_id = (lua_gettop(state) >= 1 && lua_isnumber(state, 1) != 0)
+                                          ? static_cast<std::int32_t>(lua_tonumber(state, 1))
+                                          : -1;
+        const bool ok = ops->clear_enemy_scale != nullptr && ops->clear_enemy_scale(enemy_id);
+        lua_pushboolean(state, ok ? 1 : 0);
+        return 1;
+    }
+
+    static int LuaBattleSpawnEnemy(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        ExtendedSpawnSpec req{};
+        req.enemy_id = static_cast<std::uint32_t>(luaL_checknumber(state, 1));
+        if (lua_gettop(state) >= 2 && lua_istable(state, 2) != 0)
+        {
+            req.slot = static_cast<std::int32_t>(ReadOptI64(state, 2, "slot", -1));
+            req.x = static_cast<std::int32_t>(ReadOptI64(state, 2, "x", 0));
+            req.y = static_cast<std::int32_t>(ReadOptI64(state, 2, "y", 0));
+            lua_getfield(state, 2, "scale");
+            if (lua_istable(state, -1) != 0)
+            {
+                req.has_scale = true;
+                req.scale = ParseEnemyScaleTable(state, lua_gettop(state));
+            }
+            lua_pop(state, 1);
+        }
+        const std::size_t count =
+            ops->queue_enemy_spawn != nullptr ? ops->queue_enemy_spawn(req) : 0U;
+        lua_pushnumber(state, static_cast<double>(count));
+        return 1;
+    }
+
+    static int LuaBattlePendingSpawns(lua_State* state)
+    {
+        const auto* ops = RequireExtended(state, Self(state));
+        const std::size_t count =
+            ops->pending_spawn_count != nullptr ? ops->pending_spawn_count() : 0U;
+        lua_pushnumber(state, static_cast<double>(count));
+        return 1;
+    }
+
     void RegisterHostTables(lua_State* state) const
     {
         constexpr std::array kData{luaL_Reg{"has", LuaDataHas},
@@ -2708,6 +3199,39 @@ struct Vm::Impl
         RegisterGlobalTable(state, "party", kParty.data());
         RegisterGlobalTable(state, "inventory", kInventory.data());
         RegisterGlobalTable(state, "game", kGame.data());
+        constexpr std::array kGameLimits{
+            luaL_Reg{"get", LuaGameLimitsGet}, luaL_Reg{"set", LuaGameLimitsSet},
+            luaL_Reg{"clear", LuaGameLimitsClear}, luaL_Reg{"all", LuaGameLimitsAll},
+            luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kGameTables{
+            luaL_Reg{"count", LuaGameTablesCount}, luaL_Reg{"set_count", LuaGameTablesSetCount},
+            luaL_Reg{"has", LuaGameTablesHas}, luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kGameEntities{luaL_Reg{"get", LuaGameEntitiesGet},
+                                           luaL_Reg{"set", LuaGameEntitiesSet},
+                                           luaL_Reg{"remove", LuaGameEntitiesRemove},
+                                           luaL_Reg{"count", LuaGameEntitiesCount},
+                                           luaL_Reg{"list", LuaGameEntitiesList},
+                                           luaL_Reg{"clear", LuaGameEntitiesClear},
+                                           luaL_Reg{nullptr, nullptr}};
+        lua_getglobal(state, "game");
+        lua_newtable(state);
+        luaL_register(state, nullptr, kGameLimits.data());
+        lua_setfield(state, -2, "limits");
+        lua_newtable(state);
+        luaL_register(state, nullptr, kGameTables.data());
+        lua_setfield(state, -2, "tables");
+        lua_newtable(state);
+        luaL_register(state, nullptr, kGameEntities.data());
+        lua_setfield(state, -2, "entities");
+        lua_pop(state, 1);
+
+        constexpr std::array kBattle{luaL_Reg{"scale_enemy", LuaBattleScaleEnemy},
+                                     luaL_Reg{"get_enemy_scale", LuaBattleGetEnemyScale},
+                                     luaL_Reg{"clear_enemy_scale", LuaBattleClearEnemyScale},
+                                     luaL_Reg{"spawn_enemy", LuaBattleSpawnEnemy},
+                                     luaL_Reg{"pending_spawns", LuaBattlePendingSpawns},
+                                     luaL_Reg{nullptr, nullptr}};
+        RegisterGlobalTable(state, "battle", kBattle.data());
         RegisterGlobalTable(state, "input", kInput.data());
         RegisterGlobalTable(state, "audio", kAudio.data());
         RegisterGlobalTable(state, "ui", kUI.data());
@@ -3560,6 +4084,7 @@ struct Vm::Impl
     std::expected<void, std::string> Extensions(const VmConfig& config)
     {
         m_records = config.records;
+        m_extended = config.extended;
         if (auto setup = Protected(RegisterExtensions, nullptr); !setup)
         {
             return setup;
@@ -3582,6 +4107,7 @@ struct Vm::Impl
     }
 
     const ModRecords* m_records = nullptr;
+    const ExtendedSdkOps* m_extended = nullptr;
     ModRecord m_view{};
     Pending m_pending;
     Pending m_load_writes;
@@ -3648,6 +4174,7 @@ Vm::~Vm() = default;
 std::expected<std::unique_ptr<Vm>, std::string> Vm::Create(const VmConfig& config)
 {
     auto impl = std::make_unique<Impl>(config);
+    impl->m_extended = config.extended;
     impl->m_state = lua_newstate(Impl::Allocate, impl.get());
     if (impl->m_state == nullptr)
     {

@@ -349,6 +349,7 @@ bool ScriptSession::Add(CModRuntime& next, ModManager& manager, std::size_t inde
         .rng_seed =
             old != nullptr ? old->RngState() : core::Fnv1a64({bytes, pack.id.size()}) ^ seed,
         .records = &m_bridge.records,
+        .extended = m_bridge.extended,
         .scripts = &pack.scripts,
         .storage = storage,
         .id = pack.id,
@@ -440,6 +441,7 @@ void ScriptSession::Load(ModManager& manager, std::uint32_t seed)
             .actions = this,
             .rng_seed = core::Fnv1a64({bytes, pack.id.size()}) ^ seed,
             .records = &m_bridge.records,
+            .extended = m_bridge.extended,
             .scripts = &pack.scripts,
             .storage = stored.storage,
             .id = pack.id,
@@ -1144,6 +1146,7 @@ std::expected<std::string, std::string> ScriptSession::EvalRepl(std::string_view
             .actions = this,
             .rng_seed = 0x5245504CULL,
             .records = &m_bridge.records,
+            .extended = m_bridge.extended,
             .scripts = &kEmptyScripts,
             .id = "repl",
             .lookup = [layers = m_localization](std::string_view key)

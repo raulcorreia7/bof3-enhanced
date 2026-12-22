@@ -446,6 +446,98 @@ struct DataStageState
     bool frozen = false;
 };
 
+struct ExtendedStatScaleSpec
+{
+    double mult = 1.0;
+    std::int64_t flat = 0;
+    std::int64_t cap = 0;
+};
+
+struct ExtendedEnemyScaleSpec
+{
+    ExtendedStatScaleSpec level{};
+    ExtendedStatScaleSpec hp{};
+    ExtendedStatScaleSpec ap{};
+    ExtendedStatScaleSpec power{};
+    ExtendedStatScaleSpec defense{};
+    ExtendedStatScaleSpec agility{};
+    ExtendedStatScaleSpec intelligence{};
+    double phys_out_mult = 1.0;
+    double phys_in_mult = 1.0;
+    double mag_out_mult = 1.0;
+    double mag_in_mult = 1.0;
+    double ability_power_mult = 1.0;
+    double ap_cost_mult = 1.0;
+    std::array<std::int16_t, 9> resistance_overrides{
+        -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
+    };
+    std::int16_t hit_rate_delta = 0;
+    std::int16_t evasion_rate_delta = 0;
+    std::int16_t crit_rate_delta = 0;
+    std::int16_t counter_rate_delta = 0;
+    std::int32_t phase_override = -1;
+    double exp_mult = 1.0;
+    double zenny_mult = 1.0;
+    std::int64_t exp_flat = 0;
+    std::int64_t zenny_flat = 0;
+    std::int32_t drop_item_id = -1;
+    std::int32_t drop_rate = -1;
+    std::int32_t steal_item_id = -1;
+    std::int32_t steal_rate = -1;
+};
+
+struct ExtendedEntitySnapshot
+{
+    std::string_view id{};
+    std::string_view kind{};
+    bool active = true;
+    std::int64_t hp = 0;
+    std::int64_t max_hp = 0;
+    std::int64_t ap = 0;
+    std::int64_t max_ap = 0;
+    std::int64_t exp = 0;
+    std::int64_t zenny = 0;
+    std::int64_t level = 0;
+};
+
+struct ExtendedSpawnSpec
+{
+    std::uint32_t enemy_id = 0U;
+    std::int32_t slot = -1;
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    bool has_scale = false;
+    ExtendedEnemyScaleSpec scale{};
+};
+
+struct ExtendedSdkOps
+{
+    std::int64_t (*get_limit)(std::string_view name, std::int64_t default_val) = nullptr;
+    void (*set_limit)(std::string_view name, std::int64_t value) = nullptr;
+    void (*clear_limit)(std::string_view name) = nullptr;
+    void (*visit_limits)(void* ctx, void (*cb)(void*, std::string_view, std::int64_t)) = nullptr;
+
+    std::uint32_t (*table_count)(std::string_view name, std::uint32_t default_count) = nullptr;
+    void (*set_table_count)(std::string_view name, std::uint32_t count) = nullptr;
+    bool (*has_table_count)(std::string_view name) = nullptr;
+
+    bool (*get_entity)(std::string_view id, ExtendedEntitySnapshot& out) = nullptr;
+    void (*set_entity)(const ExtendedEntitySnapshot& spec) = nullptr;
+    void (*set_entity_attr)(std::string_view id, std::string_view key, double value) = nullptr;
+    void (*visit_entity_attrs)(std::string_view id, void* ctx,
+                               void (*cb)(void*, std::string_view, double)) = nullptr;
+    bool (*remove_entity)(std::string_view id) = nullptr;
+    std::size_t (*entity_count)() = nullptr;
+    void (*visit_entities)(void* ctx, void (*cb)(void*, const ExtendedEntitySnapshot&)) = nullptr;
+    void (*clear_entities)() = nullptr;
+
+    void (*set_enemy_scale)(std::int32_t enemy_id, const ExtendedEnemyScaleSpec& spec) = nullptr;
+    bool (*get_enemy_scale)(std::int32_t enemy_id, ExtendedEnemyScaleSpec& out) = nullptr;
+    bool (*clear_enemy_scale)(std::int32_t enemy_id) = nullptr;
+    std::size_t (*queue_enemy_spawn)(const ExtendedSpawnSpec& spec) = nullptr;
+    std::size_t (*pending_spawn_count)() = nullptr;
+};
+
 struct VmConfig
 {
     Limits limits{};
@@ -455,6 +547,7 @@ struct VmConfig
     std::uint64_t rng_seed = 1U;
     std::span<const SettingEntry> settings{};
     const ModRecords* records = nullptr;
+    const ExtendedSdkOps* extended = nullptr;
     const std::map<std::string, std::string>* scripts = nullptr;
     std::string_view storage{};
     std::string_view id{};
