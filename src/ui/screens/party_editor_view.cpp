@@ -6,9 +6,11 @@
 #include "ui/toolkit/theme.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -44,7 +46,8 @@ void ToastParty(OverlayState& ov, std::string message)
 {
     constexpr int kMinLevel = 1;
     constexpr int kMaxLevel = 99;
-    return ui::Slider(
+    constexpr int kHardMaxLevel = 255; // Character.level is u8
+    ui::Row row = ui::Slider(
         "Level (Recalc Stats & Spells)", kMinLevel, kMaxLevel, 1, "",
         [pe, char_idx]
         {
@@ -61,6 +64,10 @@ void ToastParty(OverlayState& ov, std::string message)
         },
         "Raising adds level-up growth to the current stats; lowering rebuilds them from Lv.1 "
         "and removes natural abilities above the new level while keeping master and enemy skills.");
+    row.has_hard_bounds = true;
+    row.hard_min = kMinLevel;
+    row.hard_max = kHardMaxLevel;
+    return row;
 }
 
 [[nodiscard]] ui::Row PartyResetDefaultsRow(OverlayState& ov, const runtime::PartyEditor& pe,
@@ -259,6 +266,43 @@ void AppendPartyEditorMasterRows(OverlayState& ov, const runtime::PartyEditor& p
     }
 }
 
+struct StatSliderSpec
+{
+    const char* label;
+    int min_v;
+    int hard_max_v;
+    int runtime::CharacterSnapshot::* read_field;
+    int runtime::CharacterEdit::* write_field;
+};
+
+[[nodiscard]] ui::Row MakePartyStatSlider(const runtime::PartyEditor& pe, int char_idx, int max_v,
+                                          const StatSliderSpec& spec, const std::string& live_help)
+{
+    ui::Row row = ui::Slider(
+        spec.label, spec.min_v, max_v, 1, "",
+        [pe, char_idx, r = spec.read_field, min_v = spec.min_v]
+        {
+            runtime::CharacterSnapshot s{};
+            return pe.read_character(char_idx, s) ? s.*r : min_v;
+        },
+        [pe, char_idx, w = spec.write_field](int val)
+        {
+            runtime::CharacterSnapshot s{};
+            if (!pe.read_character(char_idx, s))
+            {
+                return;
+            }
+            runtime::CharacterEdit edit = EditFromSnapshot(s);
+            edit.*w = val;
+            pe.write_character(char_idx, edit);
+        },
+        live_help);
+    row.has_hard_bounds = true;
+    row.hard_min = spec.min_v;
+    row.hard_max = spec.hard_max_v;
+    return row;
+}
+
 void AppendPartyEditorStatRows(const runtime::PartyEditor& pe, int char_idx,
                                const runtime::CharacterSnapshot& cur, std::vector<ui::Row>& rows)
 {
@@ -267,47 +311,30 @@ void AppendPartyEditorStatRows(const runtime::PartyEditor& pe, int char_idx,
         return;
     }
     constexpr int kStatMax = 999;
+    constexpr int kPoolStatHardMax = 65534; // u16, 65535 is sentinel
+    constexpr int kCombatStatHardMax = 32767; // s16 battle limit
     const std::string live_help = std::format(
         "Live with equipment: HP {} | AP {} | PWR {} | DEF {} | AGL {} | INT {}", cur.max_hp,
         cur.max_ap, cur.live_power, cur.live_defense, cur.live_agility, cur.live_intelligence);
     rows.push_back(ui::Header("Base Stats"));
-
-    auto add_stat_slider = [&](const char* label, int min_v, int runtime::CharacterSnapshot::* r,
-                               int runtime::CharacterEdit::* w)
+    constexpr std::array<StatSliderSpec, 6> kSpecs = {{
+        {"Base Max HP", 1, kPoolStatHardMax, &runtime::CharacterSnapshot::base_hp,
+         &runtime::CharacterEdit::base_hp},
+        {"Base Max AP", 0, kPoolStatHardMax, &runtime::CharacterSnapshot::base_ap,
+         &runtime::CharacterEdit::base_ap},
+        {"Base Power", 1, kCombatStatHardMax, &runtime::CharacterSnapshot::base_power,
+         &runtime::CharacterEdit::base_power},
+        {"Base Defense", 1, kCombatStatHardMax, &runtime::CharacterSnapshot::base_defense,
+         &runtime::CharacterEdit::base_defense},
+        {"Base Agility", 1, kCombatStatHardMax, &runtime::CharacterSnapshot::base_agility,
+         &runtime::CharacterEdit::base_agility},
+        {"Base Intelligence", 1, kCombatStatHardMax, &runtime::CharacterSnapshot::base_intelligence,
+         &runtime::CharacterEdit::base_intelligence},
+    }};
+    for (const StatSliderSpec& spec : kSpecs)
     {
-        rows.push_back(ui::Slider(
-            label, min_v, kStatMax, 1, "",
-            [pe, char_idx, r, min_v]
-            {
-                runtime::CharacterSnapshot s{};
-                return pe.read_character(char_idx, s) ? s.*r : min_v;
-            },
-            [pe, char_idx, w](int val)
-            {
-                runtime::CharacterSnapshot s{};
-                if (!pe.read_character(char_idx, s))
-                {
-                    return;
-                }
-                runtime::CharacterEdit edit = EditFromSnapshot(s);
-                edit.*w = val;
-                pe.write_character(char_idx, edit);
-            },
-            live_help));
-    };
-
-    add_stat_slider("Base Max HP", 1, &runtime::CharacterSnapshot::base_hp,
-                    &runtime::CharacterEdit::base_hp);
-    add_stat_slider("Base Max AP", 0, &runtime::CharacterSnapshot::base_ap,
-                    &runtime::CharacterEdit::base_ap);
-    add_stat_slider("Base Power", 1, &runtime::CharacterSnapshot::base_power,
-                    &runtime::CharacterEdit::base_power);
-    add_stat_slider("Base Defense", 1, &runtime::CharacterSnapshot::base_defense,
-                    &runtime::CharacterEdit::base_defense);
-    add_stat_slider("Base Agility", 1, &runtime::CharacterSnapshot::base_agility,
-                    &runtime::CharacterEdit::base_agility);
-    add_stat_slider("Base Intelligence", 1, &runtime::CharacterSnapshot::base_intelligence,
-                    &runtime::CharacterEdit::base_intelligence);
+        rows.push_back(MakePartyStatSlider(pe, char_idx, kStatMax, spec, live_help));
+    }
 }
 
 [[nodiscard]] ui::Row PartyResetAllDefaultsRow(OverlayState& ov, const runtime::PartyEditor& pe)
@@ -359,11 +386,20 @@ void AppendPartyEditorPartyRows(OverlayState& ov, const runtime::PartyEditor& pe
     {
         constexpr int kMaxCurrency = 9999999;
         constexpr int kCurrencyStep = 10000;
-        rows.push_back(ui::Slider(
+        ui::Row currency_row = ui::Slider(
             "Currency", 0, kMaxCurrency, kCurrencyStep, "",
-            [pe] { return static_cast<int>(pe.read_currency()); },
+            [pe]
+            {
+                const std::uint32_t raw = pe.read_currency();
+                return static_cast<int>(std::min<std::uint32_t>(
+                    raw, static_cast<std::uint32_t>(std::numeric_limits<int>::max())));
+            },
             [pe](int val) { pe.write_currency(static_cast<std::uint32_t>(std::max(0, val))); },
-            "Adjust party funds immediately."));
+            "Adjust party funds immediately.");
+        currency_row.has_hard_bounds = true;
+        currency_row.hard_min = 0;
+        currency_row.hard_max = std::numeric_limits<int>::max();
+        rows.push_back(std::move(currency_row));
     }
 }
 

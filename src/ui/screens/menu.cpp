@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <span>
 #include <sstream>
@@ -366,9 +367,12 @@ Result AdjustRow(Row& r, int dir, runtime::SkinSfxID* sfx_out, int mult = 1)
         return Result::None;
     }
     const int cur = r.get();
-    const int effective_mult = r.options.empty() ? std::max(1, mult) : 1;
-    const int delta = dir * r.step * effective_mult;
-    const int next = core::Clamp(cur + delta, r.min, r.max);
+    const std::int64_t effective_mult = r.options.empty() ? std::max(1, mult) : 1;
+    const std::int64_t step = std::max(1, r.step);
+    const std::int64_t delta = static_cast<std::int64_t>(dir) * step * effective_mult;
+    const std::int64_t next64 =
+        core::Clamp<std::int64_t>(static_cast<std::int64_t>(cur) + delta, r.HardMin(), r.HardMax());
+    const auto next = static_cast<int>(next64);
     if (next == cur)
     {
         EmitSfx(sfx_out, runtime::SkinSfxID::Error);
@@ -866,9 +870,15 @@ Result ClickEditableValueRow(Row& row, const RowBox& b, MenuState& st, Vec2 pos,
     if (row.slider && !b.track.Empty() && pos.x >= b.track.x0 && pos.x <= b.track.x1)
     {
         const float t = core::Clamp((pos.x - b.track.x0) / b.track.W(), 0.0F, 1.0F);
-        const int steps = std::max(1, (row.max - row.min) / std::max(1, row.step));
+        const std::int64_t span =
+            static_cast<std::int64_t>(row.max) - static_cast<std::int64_t>(row.min);
+        const std::int64_t step = std::max<std::int64_t>(1, row.step);
+        const std::int64_t steps = std::max<std::int64_t>(1, span / step);
+        const std::int64_t v64 =
+            static_cast<std::int64_t>(row.min) +
+            (std::llround(static_cast<double>(t) * static_cast<double>(steps)) * step);
         const int v =
-            row.min + (static_cast<int>(std::lround(t * static_cast<float>(steps))) * row.step);
+            static_cast<int>(core::Clamp<std::int64_t>(v64, row.HardMin(), row.HardMax()));
         if (v == row.get())
         {
             return Result::None;
@@ -1805,8 +1815,10 @@ void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focuse
 {
     const int v = r.get ? r.get() : r.min;
     const std::string text = r.ValueText(v);
-    const float frac =
-        static_cast<float>(v - r.min) / static_cast<float>(std::max(1, r.max - r.min));
+    const double span = std::max(1.0, static_cast<double>(r.max) - static_cast<double>(r.min));
+    const float frac = core::Clamp(
+        static_cast<float>((static_cast<double>(v) - static_cast<double>(r.min)) / span), 0.0F,
+        1.0F);
     DrawStepperValue(ctx.canvas,
                      StepperValueSpec{
                          .row = b.row,
@@ -1821,9 +1833,9 @@ void DrawValueRow(const DrawCtx& ctx, const RowBox& b, const Row& r, bool focuse
                          .alpha = ctx.alpha,
                          .slider_fraction = frac,
                          .has_slider = r.slider,
-                         .show_arrows = static_cast<bool>(r.set) && r.max > r.min,
-                         .at_min = v <= r.min,
-                         .at_max = v >= r.max,
+                         .show_arrows = static_cast<bool>(r.set) && r.HardMax() > r.HardMin(),
+                         .at_min = v <= r.HardMin(),
+                         .at_max = v >= r.HardMax(),
                          .focused = focused,
                          .hovered = hovered,
                          .editing = editing,

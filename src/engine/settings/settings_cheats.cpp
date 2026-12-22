@@ -9,7 +9,6 @@
 #include <array>
 #include <cstdint>
 #include <span>
-#include <utility>
 
 namespace runtime::detail
 {
@@ -43,39 +42,12 @@ void SetFastForwardModeInt(Settings& s, int v)
 
 int NormalizeFastForwardSpeedValue(std::int64_t value)
 {
-    constexpr unsigned kSpeed2x = 2U;
-    constexpr unsigned kSpeed3x = 3U;
-    constexpr unsigned kSpeed4x = 4U;
-    constexpr unsigned kSpeed8x = 8U;
-    constexpr unsigned kSpeed16x = 16U;
-    constexpr std::int64_t kSpeed4xMax = 6;
-    constexpr std::int64_t kSpeed8xMax = 12;
-    constexpr std::int64_t kSpeed16xMax = 24;
     if (value <= 0)
     {
         return static_cast<int>(kUncappedFastForwardSpeed);
     }
-    if (std::cmp_less_equal(value, kSpeed2x))
-    {
-        return static_cast<int>(kSpeed2x);
-    }
-    if (std::cmp_equal(value, kSpeed3x))
-    {
-        return static_cast<int>(kSpeed3x);
-    }
-    if (value <= kSpeed4xMax)
-    {
-        return static_cast<int>(kSpeed4x);
-    }
-    if (value <= kSpeed8xMax)
-    {
-        return static_cast<int>(kSpeed8x);
-    }
-    if (value <= kSpeed16xMax)
-    {
-        return static_cast<int>(kSpeed16x);
-    }
-    return static_cast<int>(kMaxFastForwardSpeed);
+    return static_cast<int>(
+        core::Clamp<std::int64_t>(value, kMinFastForwardSpeed, kMaxFastForwardSpeed));
 }
 
 template <int Min, int Max> int ClampInt64Setting(std::int64_t raw) noexcept
@@ -83,8 +55,10 @@ template <int Min, int Max> int ClampInt64Setting(std::int64_t raw) noexcept
     return static_cast<int>(core::Clamp<std::int64_t>(raw, Min, Max));
 }
 
-constexpr int kCombatScalingMin = runtime::detail::kCombatScalingMinPercent;
-constexpr int kCombatScalingMax = runtime::detail::kCombatScalingMaxPercent;
+constexpr int kCombatScalingMin = runtime::detail::kCombatScalingUiMinPercent;
+constexpr int kCombatScalingMax = runtime::detail::kCombatScalingUiMaxPercent;
+constexpr int kCombatScalingHardMin = runtime::detail::kCombatScalingMinPercent;
+constexpr int kCombatScalingHardMax = runtime::detail::kCombatScalingMaxPercent;
 constexpr int kCombatScalingStep = runtime::detail::kCombatScalingStepPercent;
 
 void SetMonsterLevelScaling(Settings& s, int v)
@@ -243,8 +217,12 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .config_as_int = true,
-        .help = "Fast-forward speed multiplier (2, 3, 4, 8, 16, 32, or 0 for uncapped)",
+        .help = "Fast-forward speed multiplier (0 for uncapped, or 1-10000 exact; quick presets: "
+                "2, 3, 4, 8, 16, 32, 0)",
         .default_int = static_cast<int>(kDefaultFastForwardSpeed),
+        .has_hard_int_bounds = true,
+        .hard_int_min = 0,
+        .hard_int_max = kMaxFastForwardSpeed,
         .choices = kFastForwardSpeedChoices,
         .get_int = &GetUIntField<&Settings::fast_forward_speed>,
         .set_int = &SetUIntField<&Settings::fast_forward_speed>,
@@ -290,11 +268,14 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Fast Run Speed",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Field walking and running speed (15%-400%, default 150%; exact harmonic cadence)",
+        .help = "Field walking and running speed (1%-10000%, default 150%; exact harmonic cadence)",
         .default_int = runtime::kFastRunSpeedDefaultPercent,
-        .int_min = runtime::kFastRunSpeedMinPercent,
-        .int_max = runtime::kFastRunSpeedMaxPercent,
+        .int_min = runtime::detail::kFastRunSpeedUiMinPercent,
+        .int_max = runtime::detail::kFastRunSpeedUiMaxPercent,
         .int_step = 5,
+        .has_hard_int_bounds = true,
+        .hard_int_min = runtime::kFastRunSpeedMinPercent,
+        .hard_int_max = runtime::kFastRunSpeedMaxPercent,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::fast_run_speed>,
         .set_int = &SetCheatValue<&CheatSettings::fast_run_speed>,
@@ -359,15 +340,19 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Rewind Memory",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help =
-            "Limit stored rewind history. Lowering the limit removes the oldest snapshots first.",
+        .help = "Limit stored rewind history (0-65536 MiB). Lowering removes oldest snapshots "
+                "first.",
         .default_int = kDefaultRewindMemoryMb,
-        .int_min = kMinRewindMemoryMb,
-        .int_max = kMaxRewindMemoryMb,
+        .int_min = kMinRewindMemoryUiMb,
+        .int_max = kMaxRewindMemoryUiMb,
         .int_step = 8,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kMinRewindMemoryMb,
+        .hard_int_max = kMaxRewindMemoryMb,
         .unit = "MiB",
         .get_int = &GetIntField<&Settings::rewind_memory_mb>,
         .set_int = &SetIntField<&Settings::rewind_memory_mb>,
+        .normalize_int = &ClampInt64Setting<kMinRewindMemoryMb, kMaxRewindMemoryMb>,
     },
     {
         .id = "cheats.leveling_speed",
@@ -379,11 +364,15 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Leveling Speed",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Global EXP multiplier for all rewards (10%-10000%, default 150%; 100% is retail)",
+        .help = "Global EXP multiplier for all rewards (0%-1000000%, default 150%; 0% = none, 100% "
+                "is retail)",
         .default_int = kLevelingSpeedDefaultPercent,
-        .int_min = kLevelingSpeedMinPercent,
-        .int_max = kLevelingSpeedMaxPercent,
+        .int_min = runtime::detail::kLevelingSpeedUiMinPercent,
+        .int_max = runtime::detail::kLevelingSpeedUiMaxPercent,
         .int_step = kLevelingSpeedStepPercent,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kLevelingSpeedMinPercent,
+        .hard_int_max = kLevelingSpeedMaxPercent,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::leveling_speed>,
         .set_int = &SetCheatValue<&CheatSettings::leveling_speed>,
@@ -399,11 +388,14 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Zenny Multiplier",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Battle zenny reward multiplier",
+        .help = "Battle zenny reward multiplier (0-1000000x; 0 = none)",
         .default_int = 1,
         .int_min = kMinCheatMultiplier,
-        .int_max = kMaxCheatMultiplier,
+        .int_max = runtime::detail::kCheatMultiplierUiMax,
         .int_step = 1,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kMinCheatMultiplier,
+        .hard_int_max = kMaxCheatMultiplier,
         .unit = "x",
         .get_int = &GetCheatInt<&CheatSettings::zenny_multiplier>,
         .set_int = &SetCheatInt<&CheatSettings::zenny_multiplier>,
@@ -419,11 +411,14 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Drop Rate Multiplier",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Battle item drop rate multiplier",
+        .help = "Battle item drop rate multiplier (0-1000000x; 0 = none)",
         .default_int = 1,
         .int_min = kMinCheatMultiplier,
-        .int_max = kMaxCheatMultiplier,
+        .int_max = runtime::detail::kCheatMultiplierUiMax,
         .int_step = 1,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kMinCheatMultiplier,
+        .hard_int_max = kMaxCheatMultiplier,
         .unit = "x",
         .get_int = &GetCheatInt<&CheatSettings::drop_rate_multiplier>,
         .set_int = &SetCheatInt<&CheatSettings::drop_rate_multiplier>,
@@ -439,11 +434,14 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Item Multiplier",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Multiplier applied to received item quantities",
+        .help = "Multiplier applied to received item quantities (0-1000000x; 0 = none)",
         .default_int = 1,
         .int_min = kMinCheatMultiplier,
-        .int_max = kMaxCheatMultiplier,
+        .int_max = runtime::detail::kCheatMultiplierUiMax,
         .int_step = 1,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kMinCheatMultiplier,
+        .hard_int_max = kMaxCheatMultiplier,
         .unit = "x",
         .get_int = &GetCheatInt<&CheatSettings::item_multiplier>,
         .set_int = &SetCheatInt<&CheatSettings::item_multiplier>,
@@ -459,14 +457,18 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Fish Multiplier",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Multiplier applied to caught fish quantities (1x-1000x, capped by 99 stack)",
+        .help = "Multiplier applied to caught fish quantities (0-1000000x; 0 = none, 99 stack)",
         .default_int = 1,
         .int_min = kMinCheatMultiplier,
-        .int_max = kMaxFishMultiplier,
+        .int_max = runtime::detail::kFishMultiplierUiMax,
         .int_step = 1,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kMinCheatMultiplier,
+        .hard_int_max = kMaxFishMultiplier,
         .unit = "x",
         .get_int = &GetCheatInt<&CheatSettings::fish_multiplier>,
         .set_int = &SetCheatInt<&CheatSettings::fish_multiplier>,
+        .normalize_int = &ClampInt64Setting<kMinCheatMultiplier, kMaxFishMultiplier>,
     },
     {
         .id = "cheats.keep_fishing_lure",
@@ -524,11 +526,14 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .config_as_int = true,
-        .help = "Random battle frequency in percent of retail (0%-1000%, default 100%; 0% off)",
+        .help = "Random battle frequency in percent of retail (0%-1000000%, default 100%; 0% off)",
         .default_int = 100,
         .int_min = runtime::detail::kEncounterRateMinPercent,
-        .int_max = runtime::detail::kEncounterRateMaxPercent,
+        .int_max = runtime::detail::kEncounterRateUiMaxPercent,
         .int_step = runtime::detail::kEncounterRateStepPercent,
+        .has_hard_int_bounds = true,
+        .hard_int_min = runtime::detail::kEncounterRateMinPercent,
+        .hard_int_max = runtime::detail::kEncounterRateMaxPercent,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::encounter_rate>,
         .set_int = &SetCheatValue<&CheatSettings::encounter_rate>,
@@ -562,7 +567,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Scale offensive magic and dragon damage for party and enemies with soft-capped "
-                "Intelligence (preset toggle; use Magic INT Scaling for -1000% to +1000%)",
+                "Intelligence (preset toggle; use Magic INT Scaling for -1000000% to +1000000%)",
         .default_bool = false,
         .get_bool = &GetCheatBool<&CheatSettings::magic_int_boost>,
         .set_bool = &SetCheatBool<&CheatSettings::magic_int_boost>,
@@ -578,15 +583,19 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Scale offensive magic and dragon damage for party and enemies with soft-capped "
-                "Intelligence (-1000% to +1000%, 0% follows toggle; uncapped curve, party +10% "
-                "edge)",
+                "Intelligence (-1000000% to +1000000%, 0% follows toggle; uncapped curve, party "
+                "+10% edge)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
         .int_step = kCombatScalingStep,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kCombatScalingHardMin,
+        .hard_int_max = kCombatScalingHardMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::magic_int_scaling>,
         .set_int = &SetCheatValue<&CheatSettings::magic_int_scaling>,
+        .normalize_int = &ClampInt64Setting<kCombatScalingHardMin, kCombatScalingHardMax>,
     },
     {
         .id = "qol.desert_compass",
@@ -613,14 +622,19 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Bench EXP",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Share of battle EXP that benched party members earn (0%-1000%)",
+        .help = "Share of battle EXP that benched party members earn (0%-1000000%)",
         .default_int = 0,
         .int_min = runtime::detail::kBenchExpMinPercent,
-        .int_max = runtime::detail::kBenchExpMaxPercent,
+        .int_max = runtime::detail::kBenchExpUiMaxPercent,
         .int_step = runtime::detail::kBenchExpStepPercent,
+        .has_hard_int_bounds = true,
+        .hard_int_min = runtime::detail::kBenchExpMinPercent,
+        .hard_int_max = runtime::detail::kBenchExpMaxPercent,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::bench_exp_percent>,
         .set_int = &SetCheatValue<&CheatSettings::bench_exp_percent>,
+        .normalize_int = &ClampInt64Setting<runtime::detail::kBenchExpMinPercent,
+                                            runtime::detail::kBenchExpMaxPercent>,
     },
     {
         .id = "cheats.level_lock",
@@ -746,17 +760,20 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Combat Regeneration",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help =
-            "End-of-round HP/AP regen or drain for party and enemies (-1000% to +1000%, 0% off; "
-            "HP 2% + soft-capped DEF, AP 1.5% + soft-capped INT, non-lethal drain, party +10% "
-            "edge, Peco extra +10%)",
+        .help = "End-of-round HP/AP regen or drain for party and enemies (-1000000% to +1000000%, "
+                "0% off; HP 2% + soft-capped DEF, AP 1.5% + soft-capped INT, non-lethal drain, "
+                "party +10% edge, Peco extra +10%)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
         .int_step = kCombatScalingStep,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kCombatScalingHardMin,
+        .hard_int_max = kCombatScalingHardMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::battle_regen_percent>,
         .set_int = &SetCheatValue<&CheatSettings::battle_regen_percent>,
+        .normalize_int = &ClampInt64Setting<kCombatScalingHardMin, kCombatScalingHardMax>,
     },
     {
         .id = "cheats.healing_int_scaling",
@@ -769,14 +786,18 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Scale HP healing (and Heal vs undead) for party and enemies with soft-capped "
-                "Intelligence (-1000% to +1000%, 0% off; uncapped curve, party +10% edge)",
+                "Intelligence (-1000000% to +1000000%, 0% off; uncapped curve, party +10% edge)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
         .int_step = kCombatScalingStep,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kCombatScalingHardMin,
+        .hard_int_max = kCombatScalingHardMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::healing_int_scaling>,
         .set_int = &SetCheatValue<&CheatSettings::healing_int_scaling>,
+        .normalize_int = &ClampInt64Setting<kCombatScalingHardMin, kCombatScalingHardMax>,
     },
     {
         .id = "cheats.skill_pwr_scaling",
@@ -789,14 +810,18 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Scale physical attacks, skills and breath for party and enemies with soft-capped "
-                "Power+Agility/2 (-1000% to +1000%, 0% off; uncapped curve, party +10% edge)",
+                "Power+Agility/2 (-1000000% to +1000000%, 0% off; uncapped curve, party +10% edge)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
         .int_step = kCombatScalingStep,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kCombatScalingHardMin,
+        .hard_int_max = kCombatScalingHardMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::skill_pwr_scaling>,
         .set_int = &SetCheatValue<&CheatSettings::skill_pwr_scaling>,
+        .normalize_int = &ClampInt64Setting<kCombatScalingHardMin, kCombatScalingHardMax>,
     },
     {
         .id = "cheats.crit_agi_scaling",
@@ -809,14 +834,18 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Adjust critical and reprisal chance with soft-capped Agility for party and "
-                "enemies (-1000% to +1000%, 0% off; clamped 0-100%, party +10% edge)",
+                "enemies (-1000000% to +1000000%, 0% off; clamped 0-100%, party +10% edge)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
         .int_step = kCombatScalingStep,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kCombatScalingHardMin,
+        .hard_int_max = kCombatScalingHardMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::crit_agi_scaling>,
         .set_int = &SetCheatValue<&CheatSettings::crit_agi_scaling>,
+        .normalize_int = &ClampInt64Setting<kCombatScalingHardMin, kCombatScalingHardMax>,
     },
     {
         .id = "cheats.turn_speed_scaling",
@@ -829,14 +858,18 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Scale turn-order priority for party and enemies with soft-capped Agility "
-                "(-1000% to +1000%, 0% off; s16 max 32767, party +10% edge)",
+                "(-1000000% to +1000000%, 0% off; s16 max 32767, party +10% edge)",
         .default_int = 0,
         .int_min = kCombatScalingMin,
         .int_max = kCombatScalingMax,
         .int_step = kCombatScalingStep,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kCombatScalingHardMin,
+        .hard_int_max = kCombatScalingHardMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::turn_speed_scaling>,
         .set_int = &SetCheatValue<&CheatSettings::turn_speed_scaling>,
+        .normalize_int = &ClampInt64Setting<kCombatScalingHardMin, kCombatScalingHardMax>,
     },
     {
         .id = "cheats.monster_level_scaling",
@@ -865,14 +898,19 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Monster Level Offset",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Relative enemy level offset from party average (-999 to +999; editing switches "
-                "preset to custom when scaling is active)",
+        .help = "Relative enemy level offset from party average (-1000000 to +1000000; editing "
+                "switches preset to custom when scaling is active)",
         .default_int = runtime::kAreaScalingOffsetDefault,
-        .int_min = runtime::kAreaScalingOffsetMin,
-        .int_max = runtime::kAreaScalingOffsetMax,
+        .int_min = runtime::detail::kAreaScalingOffsetUiMin,
+        .int_max = runtime::detail::kAreaScalingOffsetUiMax,
         .int_step = 1,
+        .has_hard_int_bounds = true,
+        .hard_int_min = runtime::kAreaScalingOffsetMin,
+        .hard_int_max = runtime::kAreaScalingOffsetMax,
         .get_int = &GetCheatInt<&CheatSettings::monster_level_offset>,
         .set_int = &SetMonsterLevelOffset,
+        .normalize_int =
+            &ClampInt64Setting<runtime::kAreaScalingOffsetMin, runtime::kAreaScalingOffsetMax>,
     },
     {
         .id = "cheats.monster_level_target",
@@ -884,14 +922,19 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Monster Target Level",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Fixed enemy target level (0 = use offset, 1-9999 = force exact level; switches "
-                "preset to custom when scaling is active)",
+        .help = "Fixed enemy target level (0 = use offset, 1-1000000 = force level capped at "
+                "runtime ceiling; switches preset to custom when scaling is active)",
         .default_int = 0,
-        .int_min = runtime::kAreaScalingTargetMin,
-        .int_max = runtime::kAreaScalingTargetMax,
+        .int_min = runtime::detail::kAreaScalingTargetUiMin,
+        .int_max = runtime::detail::kAreaScalingTargetUiMax,
         .int_step = 1,
+        .has_hard_int_bounds = true,
+        .hard_int_min = runtime::kAreaScalingTargetMin,
+        .hard_int_max = runtime::kAreaScalingTargetMax,
         .get_int = &GetCheatInt<&CheatSettings::monster_level_target>,
         .set_int = &SetMonsterLevelTarget,
+        .normalize_int =
+            &ClampInt64Setting<runtime::kAreaScalingTargetMin, runtime::kAreaScalingTargetMax>,
     },
     {
         .id = "cheats.field_step_regen",
@@ -920,15 +963,20 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Field Step Regen Rate",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Exact HP and AP regen/drain rate while walking (-1000% drain to +1000% regen; "
-                "non-lethal HP floor 1, AP floor 0)",
+        .help = "Exact HP and AP regen/drain rate while walking (-1000000% drain to +1000000% "
+                "regen; non-lethal HP floor 1, AP floor 0)",
         .default_int = 0,
-        .int_min = runtime::kFieldStepRegenPercentMin,
-        .int_max = runtime::kFieldStepRegenPercentMax,
+        .int_min = runtime::detail::kFieldStepRegenPercentUiMin,
+        .int_max = runtime::detail::kFieldStepRegenPercentUiMax,
         .int_step = 5,
+        .has_hard_int_bounds = true,
+        .hard_int_min = runtime::kFieldStepRegenPercentMin,
+        .hard_int_max = runtime::kFieldStepRegenPercentMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::field_step_regen_percent>,
         .set_int = &SetFieldStepRegenPercent,
+        .normalize_int = &ClampInt64Setting<runtime::kFieldStepRegenPercentMin,
+                                            runtime::kFieldStepRegenPercentMax>,
     },
     {
         .id = "cheats.ap_cost_percent",
@@ -941,14 +989,18 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help =
-            "Ability AP cost in percent of retail (0%-1000%, default 100%; 0% free, 255 AP cap)",
+            "Ability AP cost in percent of retail (0%-1000000%, default 100%; 0% free, 255 AP cap)",
         .default_int = kApCostPercentDefault,
         .int_min = kApCostPercentMin,
-        .int_max = kApCostPercentMax,
+        .int_max = runtime::detail::kApCostPercentUiMax,
         .int_step = kApCostPercentStep,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kApCostPercentMin,
+        .hard_int_max = kApCostPercentMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::ap_cost_percent>,
         .set_int = &SetCheatValue<&CheatSettings::ap_cost_percent>,
+        .normalize_int = &ClampInt64Setting<kApCostPercentMin, kApCostPercentMax>,
     },
     {
         .id = "cheats.dragon_ap_percent",
@@ -960,15 +1012,19 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Dragon AP Cost",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Dragon transformation AP cost in percent of retail (0%-1000%, default 100%; 0% "
-                "free, 255 AP cap)",
+        .help = "Dragon transformation AP cost in percent of retail (0%-1000000%, default 100%; "
+                "0% free, 255 AP cap)",
         .default_int = kApCostPercentDefault,
         .int_min = kApCostPercentMin,
-        .int_max = kApCostPercentMax,
+        .int_max = runtime::detail::kApCostPercentUiMax,
         .int_step = kApCostPercentStep,
+        .has_hard_int_bounds = true,
+        .hard_int_min = kApCostPercentMin,
+        .hard_int_max = kApCostPercentMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::dragon_ap_percent>,
         .set_int = &SetCheatValue<&CheatSettings::dragon_ap_percent>,
+        .normalize_int = &ClampInt64Setting<kApCostPercentMin, kApCostPercentMax>,
     },
     {
         .id = "cheats.shop_buy_percent",
@@ -980,14 +1036,19 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Shop Buy Price",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Shop buying price multiplier (1%-1000%, default 100%; cheaper or pricier)",
+        .help = "Shop buying price multiplier (0%-1000000%, default 100%; 0% = free)",
         .default_int = 100,
         .int_min = runtime::detail::kShopPricePercentMin,
-        .int_max = runtime::detail::kShopPricePercentMax,
+        .int_max = runtime::detail::kShopPricePercentUiMax,
         .int_step = runtime::detail::kShopPricePercentStep,
+        .has_hard_int_bounds = true,
+        .hard_int_min = runtime::detail::kShopPricePercentMin,
+        .hard_int_max = runtime::detail::kShopPricePercentMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::shop_buy_percent>,
         .set_int = &SetCheatValue<&CheatSettings::shop_buy_percent>,
+        .normalize_int = &ClampInt64Setting<runtime::detail::kShopPricePercentMin,
+                                            runtime::detail::kShopPricePercentMax>,
     },
     {
         .id = "cheats.shop_sell_percent",
@@ -999,14 +1060,19 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Shop Sell Price",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Shop selling price multiplier (1%-1000%, default 100%; lower or higher)",
+        .help = "Shop selling price multiplier (0%-1000000%, default 100%; 0% = 0 sell)",
         .default_int = 100,
         .int_min = runtime::detail::kShopPricePercentMin,
-        .int_max = runtime::detail::kShopPricePercentMax,
+        .int_max = runtime::detail::kShopPricePercentUiMax,
         .int_step = runtime::detail::kShopPricePercentStep,
+        .has_hard_int_bounds = true,
+        .hard_int_min = runtime::detail::kShopPricePercentMin,
+        .hard_int_max = runtime::detail::kShopPricePercentMax,
         .unit = "%",
         .get_int = &GetCheatInt<&CheatSettings::shop_sell_percent>,
         .set_int = &SetCheatValue<&CheatSettings::shop_sell_percent>,
+        .normalize_int = &ClampInt64Setting<runtime::detail::kShopPricePercentMin,
+                                            runtime::detail::kShopPricePercentMax>,
     },
     {
         .id = "qol.fairy_speed",
@@ -1018,14 +1084,19 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Fairy Village Speed",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Fairy Village progression ticks per battle (1x is retail, up to 100x)",
+        .help = "Fairy Village progression ticks per battle (0-100000x; 0 = off, 1x is retail)",
         .default_int = 1,
         .int_min = runtime::detail::kFairySpeedMin,
-        .int_max = runtime::detail::kFairySpeedMax,
+        .int_max = runtime::detail::kFairySpeedUiMax,
         .int_step = 1,
+        .has_hard_int_bounds = true,
+        .hard_int_min = runtime::detail::kFairySpeedMin,
+        .hard_int_max = runtime::detail::kFairySpeedMax,
         .unit = "x",
         .get_int = &GetCheatInt<&CheatSettings::fairy_speed>,
         .set_int = &SetCheatValue<&CheatSettings::fairy_speed>,
+        .normalize_int =
+            &ClampInt64Setting<runtime::detail::kFairySpeedMin, runtime::detail::kFairySpeedMax>,
     },
     {
         .id = "cheats.fishing_tension_mode",
