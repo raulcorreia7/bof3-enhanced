@@ -50,6 +50,7 @@ Key contracts and limits:
 ## Rendering, Android, and platforms
 
 - [PGXP spike](docs/pgxp-spike.md): subpixel geometry precision and perspective-correct texturing (`video.precise_geometry`).
+- [Motion smoothing architecture](docs/motion-smoothing-architecture.md): pre-projection 3D world-space transform and SE(3) camera interpolation, discontinuity epochs, and high-Hz VRR pacing (`display.rendering.motion_interpolation`).
 - [Android cross-build](docs/building.md#android-cross-build): NDK/SDK setup, `make android` ABIs (`arm64-v8a`, `x86_64`), signing, touch controls, and `make android-test`.
 - [Porting and parity](docs/porting.md): adding platform presets and lockstep divergence workflow.
 - [Tiers and feature modules](docs/tiers.md): Classic vs Enhanced contract and `--vanilla` faithful baseline.

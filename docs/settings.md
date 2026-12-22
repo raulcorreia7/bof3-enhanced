@@ -339,7 +339,10 @@ For one run, use `--set video.look_preset=modern_hd` or write `look_preset` unde
   or display can limit output.
 - **Display → Rendering & Textures → Motion Smoothing**
   (`motion_interpolation = "off" | "standard" | "smooth" | "fluid"` under `[display.rendering]`)
-  smooths compatible field geometry, uses original poses at cuts, and preserves game timing.
+  interpolates compatible 3D field geometry and camera motion before projection (using quaternion
+  SLERP and discontinuity epochs at cuts) for 60 Hz through 360+ Hz and VRR displays while keeping
+  2D HUD crisp and game timing unchanged. See
+  [motion-smoothing-architecture.md](motion-smoothing-architecture.md).
 
 Original and Classic builds retain retail game rendering. Console and mobile support depends on the
 available platform backend. Use `--vanilla` for the separate console-fidelity launch mode.
@@ -521,7 +524,7 @@ texture_scale = "off"  # Upscale sprites and textures with MMPX (off, 2x, 4x, 8x
 aa = "off"  # Internal render target anti-aliasing (off, msaa_2x, msaa_4x, or ssaa_2x)
 texture_policy = "all"  # Which textures filtering and scaling apply to (smart, all, polys_only, or sprites_only)
 precise_geometry = false  # Keep fractional vertex positions and perspective-correct textures above 1x.
-motion_interpolation = "off"  # Smooth compatible field geometry between 30 Hz frames (off, standard, smooth, or fluid). Uses original poses at cuts and keeps game timing.
+motion_interpolation = "off"  # Smooth compatible 3D field geometry and camera motion between 30 Hz frames (off, standard, smooth, or fluid) for 60 to 360+ Hz VRR displays. Uses hard cuts at discontinuity epochs and keeps 2D HUD crisp and game timing unchanged.
 
 [display.filters]
 output_filter = "nearest"  # Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, lanczos, cas, or fsr1)
