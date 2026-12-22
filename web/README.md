@@ -48,3 +48,53 @@ make wasm-release
 
 `tools/check_release_assets.py` checks this directory for forbidden movie packs and retail disc
 images as part of the release asset test suite.
+
+## Container image
+
+`tools/web.Dockerfile` builds a scratch-based static image on
+`ghcr.io/static-web-server/static-web-server:2` using `web/static-web-server.toml`. The builder
+stage runs `emscripten/emsdk:7.0.5` and `tools/check_release_assets.py` against `/stage/public`,
+copying only allowlisted shell files (`index.html`, `styles.css`, `shell.js`, `sources.js`,
+`archive_extractor.js`, `sources.toml.example`, plus any built `*.wasm` or `*.worker.js` files). No
+retail disc images or `sources.toml` are bundled.
+
+Server defaults in `web/static-web-server.toml`:
+
+- Port `8080`, root `/public`, directory listing disabled, hidden files ignored.
+- On-demand compression (`gzip`, `brotli`, `zstd`, `deflate`) and `application/wasm` MIME type.
+- Isolation headers for WebAssembly threads: `Cross-Origin-Opener-Policy: same-origin`,
+  `Cross-Origin-Embedder-Policy: require-corp`, `Cross-Origin-Resource-Policy: same-origin`, and
+  `X-Content-Type-Options: nosniff`.
+- Unlogged `GET /health` endpoint returning HTTP 200.
+
+Build locally:
+
+```sh
+make wasm-web-image
+# or directly:
+docker build -f tools/web.Dockerfile -t bof3-enhanced-web:local .
+```
+
+Run with hardened flags (optionally bind-mounting your own `sources.toml` read-only):
+
+```sh
+docker run --rm -d --name bof3-web \
+  --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \
+  -p 127.0.0.1:8080:8080 \
+  bof3-enhanced-web:local
+
+# Optional deployment-specific sources.toml:
+docker run --rm -d --name bof3-web \
+  --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \
+  -v "$(pwd)/sources.toml:/public/sources.toml:ro" \
+  -p 127.0.0.1:8080:8080 \
+  bof3-enhanced-web:local
+```
+
+Because the runtime image is scratch-based and ships no `curl` or `wget`, configure your reverse
+proxy or container orchestrator to probe `GET /health` externally instead of running an in-container
+shell healthcheck.
+
+Multi-arch images (`linux/amd64` and `linux/arm64`) are built by `.github/workflows/web-image.yml`
+and published to `ghcr.io/raulcorreia7/bof3-enhanced-web:latest` (and version tags) on `v*` tag
+pushes or manual dispatch.
