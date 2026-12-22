@@ -3,7 +3,7 @@
 #include <array>
 #include <string_view>
 
-namespace modding::v1
+namespace modding
 {
 struct SdkModuleSource
 {

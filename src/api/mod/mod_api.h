@@ -1,5 +1,5 @@
-#ifndef GAME_MOD_API_V1_H
-#define GAME_MOD_API_V1_H
+#ifndef GAME_MOD_API_H
+#define GAME_MOD_API_H
 
 #include <stdint.h>
 
@@ -111,11 +111,11 @@ extern "C"
                               uint32_t bytes_left);
     } ModHost;
 
-    typedef struct ModApiV1
+    typedef struct ModApi
     {
         uint32_t version;
         uint32_t size;
-    } ModApiV1;
+    } ModApi;
 
 #ifdef __cplusplus
 }

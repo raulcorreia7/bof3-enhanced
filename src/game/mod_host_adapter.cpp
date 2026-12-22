@@ -9,9 +9,9 @@
 
 #include "api/hooks/bof3_hook_abi.h"
 #include "base/log.h"
-#include "features/mods/v1/runtime.h"
-#include "features/mods/v1/vm.h"
-#include "mod/mod_api_v1.h"
+#include "features/mods/script/runtime.h"
+#include "features/mods/script/vm.h"
+#include "mod/mod_api.h"
 
 #include <algorithm>
 #include <array>
@@ -33,23 +33,23 @@ namespace game
 namespace
 {
 template <typename Range>
-void AppendHookKindSpecs(std::vector<modding::v1::HookSpec>& specs, const Range& items,
-                         modding::v1::HookKind kind)
+void AppendHookKindSpecs(std::vector<modding::HookSpec>& specs, const Range& items,
+                         modding::HookKind kind)
 {
     for (const ModHook& item : items)
     {
-        specs.push_back(modding::v1::HookSpec{.api = item.api, .kind = kind});
+        specs.push_back(modding::HookSpec{.api = item.api, .kind = kind});
     }
 }
 
-void AppendTableSpecs(std::vector<modding::v1::HookSpec>& specs)
+void AppendTableSpecs(std::vector<modding::HookSpec>& specs)
 {
     for (const ModTable& table : kModTables)
     {
         const DataTable* dt = DataTables_Find(table.row);
-        specs.push_back(modding::v1::HookSpec{
+        specs.push_back(modding::HookSpec{
             .api = table.api,
-            .kind = modding::v1::HookKind::Table,
+            .kind = modding::HookKind::Table,
             .row_size = dt != nullptr ? dt->size : 0U,
             .row_count = dt != nullptr ? dt->count : 0U,
         });
@@ -70,7 +70,7 @@ void PopulateTablesByRow(std::vector<const ModTable*>& tables_by_row)
     }
 }
 
-Bof3HookResult DispatchGenericFilter(modding::v1::IModRuntime& runtime, std::string_view api,
+Bof3HookResult DispatchGenericFilter(modding::IModRuntime& runtime, std::string_view api,
                                      std::span<const std::int64_t> args, Bof3HookPayload& payload)
 {
     const std::int64_t low =
@@ -87,7 +87,7 @@ Bof3HookResult DispatchGenericFilter(modding::v1::IModRuntime& runtime, std::str
 }
 } // namespace
 
-CModHostAdapter::CModHostAdapter(modding::v1::IModRuntime& runtime) : m_runtime(runtime)
+CModHostAdapter::CModHostAdapter(modding::IModRuntime& runtime) : m_runtime(runtime)
 {
     m_host = ModHost{
         .version = MOD_HOST_VERSION,
@@ -137,27 +137,26 @@ CModHostAdapter::~CModHostAdapter()
     Uninstall();
 }
 
-std::vector<modding::v1::HookSpec> CModHostAdapter::BuildSpecs()
+std::vector<modding::HookSpec> CModHostAdapter::BuildSpecs()
 {
-    std::vector<modding::v1::HookSpec> specs;
+    std::vector<modding::HookSpec> specs;
     specs.reserve(kModHooks.size() + kModFuncs.size() + kModFixes.size() + kModFeatures.size() +
                   kModTables.size());
     for (const ModHook& hook : kModHooks)
     {
-        specs.push_back(modding::v1::HookSpec{
+        specs.push_back(modding::HookSpec{
             .api = hook.api,
-            .kind = hook.kind == MOD_HOOK_EVENT ? modding::v1::HookKind::Event
-                                                : modding::v1::HookKind::Value,
+            .kind =
+                hook.kind == MOD_HOOK_EVENT ? modding::HookKind::Event : modding::HookKind::Value,
             .cancel = hook.cancel != 0U,
         });
     }
-    AppendHookKindSpecs(specs, kModFuncs, modding::v1::HookKind::Func);
-    AppendHookKindSpecs(specs, kModFixes, modding::v1::HookKind::Fix);
-    AppendHookKindSpecs(specs, kModFeatures, modding::v1::HookKind::Feature);
+    AppendHookKindSpecs(specs, kModFuncs, modding::HookKind::Func);
+    AppendHookKindSpecs(specs, kModFixes, modding::HookKind::Fix);
+    AppendHookKindSpecs(specs, kModFeatures, modding::HookKind::Feature);
     AppendTableSpecs(specs);
-    specs.push_back({.api = "overlay.dispatch", .kind = modding::v1::HookKind::Event});
-    specs.push_back(
-        {.api = "emi.load_entry", .kind = modding::v1::HookKind::Event, .cancel = true});
+    specs.push_back({.api = "overlay.dispatch", .kind = modding::HookKind::Event});
+    specs.push_back({.api = "emi.load_entry", .kind = modding::HookKind::Event, .cancel = true});
     return specs;
 }
 
@@ -288,7 +287,7 @@ std::uint32_t CModHostAdapter::OnRows(void* context, std::uint16_t row, const Mo
     auto& cache = self.m_row_views[row];
     cache.clear();
     cache.reserve(rows.size());
-    for (const modding::v1::RowOverride& entry : rows)
+    for (const modding::RowOverride& entry : rows)
     {
         cache.push_back(ModRowOverride{
             .bytes = entry.bytes.data(),
@@ -329,7 +328,7 @@ int CModHostAdapter::OnFuncCall(void* context, const ModHook* hook, std::int32_t
     {
         return 0;
     }
-    modding::v1::OriginalFunc original;
+    modding::OriginalFunc original;
     std::optional<std::int32_t> called;
     if (ModOriginal(hook->id, nullptr) != 0)
     {
@@ -403,10 +402,10 @@ const ModTable* TableForHookBaseName(std::string_view name) noexcept
     return nullptr;
 }
 
-std::size_t ExpandedRowCount(const DataTable& dt, std::span<const modding::v1::RowOverride> rows)
+std::size_t ExpandedRowCount(const DataTable& dt, std::span<const modding::RowOverride> rows)
 {
     std::size_t max_count = dt.count;
-    for (const modding::v1::RowOverride& entry : rows)
+    for (const modding::RowOverride& entry : rows)
     {
         if (entry.bytes.size() != dt.size)
         {
@@ -422,7 +421,7 @@ std::size_t ExpandedRowCount(const DataTable& dt, std::span<const modding::v1::R
 }
 
 std::vector<std::uint8_t> BuildExpandedTable(const DataTable& dt,
-                                             std::span<const modding::v1::RowOverride> rows)
+                                             std::span<const modding::RowOverride> rows)
 {
     const std::size_t max_count = ExpandedRowCount(dt, rows);
     if (max_count == 0U)
@@ -431,7 +430,7 @@ std::vector<std::uint8_t> BuildExpandedTable(const DataTable& dt,
     }
     std::vector<std::uint8_t> expanded(max_count * dt.size, 0U);
     std::memcpy(expanded.data(), dt.base, static_cast<std::size_t>(dt.count) * dt.size);
-    for (const modding::v1::RowOverride& entry : rows)
+    for (const modding::RowOverride& entry : rows)
     {
         if (entry.bytes.size() == dt.size && entry.index < max_count)
         {
@@ -509,7 +508,7 @@ int CModHostAdapter::OnEmiLoadEntry(void* context, std::uint32_t load_arg, std::
 
 namespace
 {
-bool BindScripts(modding::v1::IModRuntime* runtime)
+bool BindScripts(modding::IModRuntime* runtime)
 {
     static std::unique_ptr<CModHostAdapter> s_adapter;
     s_adapter.reset();
@@ -719,9 +718,9 @@ std::uint8_t* ScriptMemory(std::uint32_t address, std::uint32_t size)
 }
 }
 
-const modding::v1::ScriptBridge& ScriptServices()
+const modding::ScriptBridge& ScriptServices()
 {
-    static const modding::v1::ScriptBridge s_bridge{
+    static const modding::ScriptBridge s_bridge{
         &CModHostAdapter::BuildSpecs,
         &BindScripts,
         {&ModView, &ModInventory, &ModCommand, &Symbol, &ScriptMemory, &TableInfo, &SymbolAt,
@@ -732,7 +731,7 @@ const modding::v1::ScriptBridge& ScriptServices()
             std::array<int, kFacts> values{};
             ModVictory(values.data());
             const auto [fallen, wounded, turns, battles, enemies, party] = values;
-            return modding::v1::VictoryFacts{fallen, wounded, turns, battles, enemies, party};
+            return modding::VictoryFacts{fallen, wounded, turns, battles, enemies, party};
         }};
     return s_bridge;
 }

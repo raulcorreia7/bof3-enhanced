@@ -1,6 +1,6 @@
-#include "features/mods/v1/manifest.h"
-#include "features/mods/v1/runtime.h"
-#include "features/mods/v1/vm.h"
+#include "features/mods/script/manifest.h"
+#include "features/mods/script/runtime.h"
+#include "features/mods/script/vm.h"
 
 #include <array>
 #include <cstddef>
@@ -10,10 +10,11 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace
 {
-using namespace modding::v1;
+using namespace modding;
 
 constexpr std::string_view kCallbacks = R"(
         ui.menu.toggle({key="visible",label="Visible",default=false})
@@ -299,5 +300,44 @@ TEST_CASE("mods script: lua placement fields")
     {
         CHECK(lua_alias.visible_when->index == 0U);
     }
+}
+
+TEST_CASE("mods script: full api.luau two-stage lifecycle and data:extend")
+{
+    const std::map<std::string, std::string> scripts{
+        {"helper.luau", "return 40"},
+    };
+    const std::vector<ModLoadRequest> requests{
+        ModLoadRequest{
+            .id = "full",
+            .version = "1.0",
+            .control_source = R"(
+                assert(data.stage == "control")
+                assert(data.raw.items[10].price == 42)
+                assert(not pcall(function() data.raw.items[10] = { price = 1 } end))
+                mod.filter("scale", function() return data.raw.items[10].price end)
+            )",
+            .data_source = R"(
+                assert(data.stage == "data")
+                local base = require("helper")
+                data:extend({
+                    { type = "items", id = 10, price = base },
+                })
+            )",
+            .data_updates_source = R"(
+                assert(data.stage == "data-updates")
+                data.raw.items[10] = { price = data.raw.items[10].price + 1 }
+            )",
+            .data_final_fixes_source = R"(
+                assert(data.stage == "data-final-fixes")
+                data.raw.items[10] = { price = data.raw.items[10].price + 1 }
+            )",
+            .config = {.scripts = &scripts},
+        },
+    };
+    CModRuntime runtime;
+    const auto errors = runtime.LoadAll(requests);
+    CHECK(errors.empty());
+    CHECK(runtime.Filter("scale", 0, {}, 0, 100) == 42);
 }
 } // namespace

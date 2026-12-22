@@ -54,6 +54,62 @@ data.tables = function()
     local info = mods.hooks and mods.hooks() or nil
     return if info and info.tables then info.tables else {}
 end
+data.stage = if native.data_stage then native.data_stage() else "control"
+local rawDomains = {}
+local function readBaseRow(domainName, id)
+    if not native.read or type(id) ~= "number" or id % 1 ~= 0 then return nil end
+    local ok, row = pcall(native.read, canonical(domainName), id)
+    if not ok or type(row) ~= "table" then return nil end
+    return row
+end
+local function makeRawDomain(domainName)
+    local cached = rawDomains[domainName]
+    if cached then return cached end
+    local proxy = setmetatable({}, {
+        __index = function(_, id)
+            local base = readBaseRow(domainName, id)
+            local staged = if native.proto_get then native.proto_get(domainName, id) else nil
+            if base == nil then return staged end
+            if staged == nil then return base end
+            local merged = table.clone(base)
+            for k, v in staged do merged[k] = v end
+            return merged
+        end,
+        __newindex = function(_, id, fields)
+            assert(type(fields) == "table", "data.raw entry must be a table")
+            assert(native.proto_set, "data.raw prototype staging is unavailable")
+            native.proto_set(domainName, id, fields)
+        end,
+    })
+    rawDomains[domainName] = proxy
+    return proxy
+end
+data.raw = setmetatable({}, {
+    __index = function(_, domainName)
+        if type(domainName) ~= "string" or domainName == "" then return nil end
+        return makeRawDomain(domainName)
+    end,
+    __newindex = function()
+        error("assign fields inside data.raw.<domain>[id] rather than replacing a domain table", 2)
+    end,
+})
+data.extend = function(first, maybeList)
+    local list = if first == data and maybeList ~= nil then maybeList else first
+    assert(type(list) == "table", "data.extend expects a list of prototype tables")
+    assert(native.proto_set, "data.extend prototype staging is unavailable")
+    for _, entry in ipairs(list) do
+        assert(type(entry) == "table", "data.extend entry must be a table")
+        local domainName = entry.type
+        local id = entry.id
+        assert(type(domainName) == "string" and domainName ~= "", "prototype entry requires a string type")
+        assert(type(id) == "string" or type(id) == "number", "prototype entry requires a string or number id")
+        local fields = {}
+        for k, v in entry do
+            if k ~= "type" and k ~= "id" then fields[k] = v end
+        end
+        native.proto_set(domainName, id, fields)
+    end
+end
 
 local function bits(name)
     local function locate(bit)

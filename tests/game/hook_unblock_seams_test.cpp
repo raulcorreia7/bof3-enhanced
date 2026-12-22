@@ -1,8 +1,8 @@
 #include "game/hooks.h"
 #include "game/mod_host_adapter.h"
 
-#include "features/mods/v1/runtime.h"
-#include "features/mods/v1/vm.h"
+#include "features/mods/script/runtime.h"
+#include "features/mods/script/vm.h"
 
 #include <algorithm>
 #include <array>
@@ -144,11 +144,11 @@ void TestTableBaseAndVanillaBypass()
 void TestGeneratedRowBindings()
 {
     const auto specs = game::CModHostAdapter::BuildSpecs();
-    modding::v1::CModRuntime runtime;
+    modding::CModRuntime runtime;
     std::string script;
     for (const auto& spec : specs)
     {
-        if (spec.kind == modding::v1::HookKind::Table && spec.api.starts_with("data."))
+        if (spec.kind == modding::HookKind::Table && spec.api.starts_with("data."))
         {
             // A one-item shop is valid with the same leading marker as the other tables.
             script += std::format(
@@ -167,7 +167,7 @@ void TestGeneratedRowBindings()
     {
         const auto api =
             std::format("data.{}", std::string_view(name) == "spells" ? "abilities" : name);
-        const auto spec = std::ranges::find(specs, api, &modding::v1::HookSpec::api);
+        const auto spec = std::ranges::find(specs, api, &modding::HookSpec::api);
         Check(spec != specs.end());
         void* base = Port_HookTableBase(name, &fallback);
         Check(base != &fallback);
@@ -186,7 +186,7 @@ void TestGeneratedRowBindings()
 void TestRetailRowBindings()
 {
     const auto specs = game::CModHostAdapter::BuildSpecs();
-    modding::v1::CModRuntime runtime;
+    modding::CModRuntime runtime;
     const auto loaded = runtime.AddMod({
         .id = "retail",
         .version = "1.0",
@@ -348,11 +348,11 @@ void TestEmiLoadEntryAndVanillaBypass()
 
 void TestLuauVmCapAndOpcodeSeams()
 {
-    modding::v1::CModRuntime runtime;
-    const std::array<modding::v1::HookSpec, 1> specs{
-        modding::v1::HookSpec{
+    modding::CModRuntime runtime;
+    const std::array<modding::HookSpec, 1> specs{
+        modding::HookSpec{
             .api = "emi.load_entry",
-            .kind = modding::v1::HookKind::Event,
+            .kind = modding::HookKind::Event,
             .cancel = true,
         },
     };

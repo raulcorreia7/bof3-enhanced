@@ -1,5 +1,5 @@
-#include "features/mods/v1/runtime.h"
-#include "features/mods/v1/vm.h"
+#include "features/mods/script/runtime.h"
+#include "features/mods/script/vm.h"
 
 #include <array>
 #include <cstddef>
@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace modding::v1::test
+namespace modding::test
 {
 namespace
 {
@@ -1110,5 +1110,120 @@ TEST_CASE("modding vm v2: dynamic hooks, chained replace, ipc, repl, canvas, hos
     CHECK(r_actions.materials.contains("ground"));
     CHECK(r_actions.render_reload_count == 1);
 }
+
+TEST_CASE("modding vm: two-stage lifecycle ordering, rollback, and read-only control")
+{
+    CModRuntime runtime;
+    const std::vector<ModLoadRequest> requests{
+        ModLoadRequest{
+            .id = "base",
+            .version = "1.0",
+            .control_source = R"(
+                assert(data.stage == "control")
+                local item = data.raw.items[1]
+                assert(item ~= nil)
+                assert(item.price == 250)
+                assert(item.tier == "final")
+                assert(data.raw.weapons["iron_blade"].power == 35)
+                assert(not pcall(function() data.raw.items[1] = { price = 1 } end))
+                assert(not pcall(function() data.extend({{ type = "items", id = 9, price = 1 }}) end))
+                mods.filter("reward.exp", function() return item.price end)
+            )",
+            .data_source = R"(
+                assert(data.stage == "data")
+                data.raw.items[1] = { name = "Herb", price = 100 }
+                data.extend({
+                    { type = "weapons", id = "iron_blade", power = 20, element = "none" },
+                })
+                assert(data.raw.items[1].price == 100)
+            )",
+            .data_final_fixes_source = R"(
+                assert(data.stage == "data-final-fixes")
+                local item = data.raw.items[1]
+                assert(item.price == 200)
+                data.raw.items[1] = { price = 250, tier = "final" }
+                data.raw.weapons["iron_blade"] = { power = data.raw.weapons["iron_blade"].power + 15 }
+            )",
+            .config = VmConfig{.specs = kDefaultSpecs},
+        },
+        ModLoadRequest{
+            .id = "patcher",
+            .version = "1.0",
+            .control_source = R"(
+                assert(data.stage == "control")
+                assert(data.raw.items[1].price == 250)
+            )",
+            .data_updates_source = R"(
+                assert(data.stage == "data-updates")
+                local item = data.raw.items[1]
+                assert(item.price == 100)
+                data.raw.items[1] = { price = 200 }
+                data.raw.items[1] = { updated = true }
+            )",
+            .config = VmConfig{.specs = kDefaultSpecs},
+        },
+    };
+    const auto errors = runtime.LoadAll(requests);
+    for (const auto& err : errors)
+    {
+        MESSAGE(err.id, " [", err.stage, "]: ", err.message);
+    }
+    CHECK(errors.empty());
+    CHECK(runtime.ModCount() == 2U);
+    CHECK(runtime.DataStage().frozen);
+    CHECK(runtime.Filter("reward.exp", 0, {}, 0, 1000) == 250);
+
+    // Atomic per-mod rollback on failure in data-updates.luau.
+    CModRuntime rollback_rt;
+    const std::vector<ModLoadRequest> rb_requests{
+        ModLoadRequest{
+            .id = "healthy",
+            .version = "1.0",
+            .control_source = R"(
+                assert(data.raw.items[1].price == 50)
+                assert(data.raw.items[2] == nil)
+                mods.filter("reward.exp", function() return data.raw.items[1].price end)
+            )",
+            .data_source = R"(
+                data.raw.items[1] = { price = 50 }
+                data.override("data.items", 1, "GOOD")
+            )",
+            .config = VmConfig{.specs = kDefaultSpecs},
+        },
+        ModLoadRequest{
+            .id = "broken",
+            .version = "1.0",
+            .control_source = "mods.filter('reward.exp', function() return 999 end)",
+            .data_updates_source = R"(
+                data.raw.items[1] = { price = 999 }
+                data.raw.items[2] = { price = 777 }
+                data.override("data.items", 1, "BAD!")
+                error("boom in data-updates")
+            )",
+            .config = VmConfig{.specs = kDefaultSpecs},
+        },
+    };
+    const auto rb_errors = rollback_rt.LoadAll(rb_requests);
+    for (const auto& err : rb_errors)
+    {
+        MESSAGE(err.id, " [", err.stage, "]: ", err.message);
+    }
+    CHECK(rb_errors.size() == 1U);
+    if (rb_errors.size() == 1U)
+    {
+        CHECK(rb_errors[0].id == "broken");
+        CHECK(rb_errors[0].stage == "data-updates");
+    }
+    CHECK(rollback_rt.ModCount() == 1U);
+    CHECK(rollback_rt.FindVm("healthy") != nullptr);
+    CHECK(rollback_rt.FindVm("broken") == nullptr);
+    CHECK(rollback_rt.Filter("reward.exp", 0, {}, 0, 1000) == 50);
+    const auto rows = rollback_rt.Rows("data.items");
+    CHECK(rows.size() == 1U);
+    if (rows.size() == 1U && rows[0].bytes.size() == kRowSize)
+    {
+        CHECK(rows[0].bytes[0] == 'G');
+    }
+}
 } // namespace
-} // namespace modding::v1::test
+} // namespace modding::test

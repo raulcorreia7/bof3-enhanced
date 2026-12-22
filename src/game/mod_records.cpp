@@ -6,7 +6,7 @@
 
 #include "data_tables.h"
 #include "descriptor.h"
-#include "features/mods/v1/records.h"
+#include "features/mods/script/records.h"
 #include "inventory_edit.h"
 
 #include <algorithm>

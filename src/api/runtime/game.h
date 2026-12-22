@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-namespace modding::v1
+namespace modding
 {
 struct ScriptBridge;
 }
@@ -170,7 +170,7 @@ struct Game
     bool (*resolve_asset)(std::string_view path, std::size_t entry,
                           std::span<const std::uint8_t> archive, std::uint32_t& offset,
                           std::uint32_t& size) = nullptr;
-    const modding::v1::ScriptBridge* scripts = nullptr;
+    const modding::ScriptBridge* scripts = nullptr;
     void (*set_vanilla_mode)(bool vanilla) noexcept = nullptr;
     const NativeHookSeamOps* native_hooks = nullptr;
     // A same-size replacement may still violate a title's binary format invariants.

@@ -8,7 +8,7 @@
 #include "engine/native_mod_loader.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
-#include "features/mods/v1/manifest.h"
+#include "features/mods/script/manifest.h"
 #include "runtime/game.h"
 #include "runtime/game_module_loader.h"
 
@@ -525,7 +525,7 @@ bool MockNativeModInvalidDescriptorInit(const engine::NativeModHost* host,
 }
 
 void TestNativeModInvalidDescriptorRunsShutdown(const fs::path& mod_root,
-                                                const modding::v1::NativePluginSpec& spec)
+                                                const modding::NativePluginSpec& spec)
 {
     const machine::SharedLibraryOps mock_ops{
         .open = [](const fs::path&, std::string&) -> void*
@@ -555,8 +555,7 @@ void TestNativeModInvalidDescriptorRunsShutdown(const fs::path& mod_root,
     CHECK(error.contains("magic mismatch"));
 }
 
-void TestNativeModTrustGatePolicies(const fs::path& mod_root,
-                                    const modding::v1::NativePluginSpec& spec,
+void TestNativeModTrustGatePolicies(const fs::path& mod_root, const modding::NativePluginSpec& spec,
                                     const machine::SharedLibraryOps& mock_ops)
 {
     // 1. Default policy (no --allow-native-mods): STRICTLY REFUSED, ops.open NEVER called.
@@ -589,8 +588,7 @@ void TestNativeModTrustGatePolicies(const fs::path& mod_root,
     CHECK(!s_mock_open_called);
 }
 
-void TestNativeModLoadSuccessAndCli(const fs::path& mod_root,
-                                    const modding::v1::NativePluginSpec& spec,
+void TestNativeModLoadSuccessAndCli(const fs::path& mod_root, const modding::NativePluginSpec& spec,
                                     const machine::SharedLibraryOps& mock_ops)
 {
     s_mock_open_called = false;
@@ -622,15 +620,15 @@ void TestNativeModLoadSuccessAndCli(const fs::path& mod_root,
     CHECK(opts.allow_native_mods);
 }
 
-std::optional<modding::v1::NativePluginSpec> ParseNativeSpec(std::string_view manifest)
+std::optional<modding::NativePluginSpec> ParseNativeSpec(std::string_view manifest)
 {
-    const auto parsed = modding::v1::ParseCatalogManifest(manifest);
+    const auto parsed = modding::ParseCatalogManifest(manifest);
     CHECK(parsed.has_value());
     if (!parsed)
     {
         return std::nullopt;
     }
-    const auto* pack = std::get_if<modding::v1::PackManifest>(&*parsed);
+    const auto* pack = std::get_if<modding::PackManifest>(&*parsed);
     CHECK(pack != nullptr);
     if (pack == nullptr)
     {
@@ -666,7 +664,7 @@ void TestAllowNativeModsTrustGate()
                                           "name = \"Bad Hook\"\n"
                                           "[native]\n"
                                           "library = \"../evil.so\"\n";
-    CHECK(!modding::v1::ParseCatalogManifest(bad_manifest).has_value());
+    CHECK(!modding::ParseCatalogManifest(bad_manifest).has_value());
 
     const TempDir tmp("native-mod");
     const fs::path mod_root = tmp.path / "custom-hook";
@@ -692,7 +690,7 @@ void TestAllowNativeModsTrustGate()
 
 #ifdef ENHANCED_PK4
 void VerifyPk4NativeExtractAndLoad(const engine::NativeExtractRequest& req,
-                                   const modding::v1::NativePluginSpec& native_spec,
+                                   const modding::NativePluginSpec& native_spec,
                                    const engine::NativeModPolicy& ok_policy, std::string_view sha)
 {
     std::string error;

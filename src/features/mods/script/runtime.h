@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/mods/v1/vm.h"
+#include "features/mods/script/vm.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -12,7 +12,7 @@
 #include <string_view>
 #include <vector>
 
-namespace modding::v1
+namespace modding
 {
 
 struct ModLoadRequest
@@ -21,7 +21,16 @@ struct ModLoadRequest
     std::string version{};
     std::string control_source{};
     std::string data_source{};
+    std::string data_updates_source{};
+    std::string data_final_fixes_source{};
     VmConfig config{};
+};
+
+struct ModLoadError
+{
+    std::string id;
+    std::string stage;
+    std::string message;
 };
 
 class IModRuntime
@@ -65,6 +74,7 @@ public:
 
     std::expected<void, std::string> AddMod(ModLoadRequest request);
     std::expected<void, std::string> ReloadMod(ModLoadRequest request);
+    std::vector<ModLoadError> LoadAll(std::vector<ModLoadRequest> requests);
     bool RemoveMod(std::string_view id);
     void Clear();
 
@@ -89,6 +99,9 @@ public:
     [[nodiscard]] Vm* FindVm(std::string_view id) const;
     [[nodiscard]] std::expected<std::string, std::string>
     CallModExport(std::string_view target_id, std::string_view name, std::string_view encoded_args);
+
+    [[nodiscard]] const DataStageState& DataStage() const { return *m_data_stage; }
+
     void RebuildDispatchTable();
     void RebuildTableCache();
 
@@ -119,12 +132,15 @@ private:
                                     std::int32_t value, std::span<const std::int64_t> args);
     void RegisterTableSpecs(std::span<const HookSpec> specs);
     void RebindCustomEmitters();
+    [[nodiscard]] std::unique_ptr<Vm> CreateConfiguredVm(const ModLoadRequest& request,
+                                                         std::string& error);
 
     std::vector<LoadedMod> m_mods;
     std::vector<std::string> m_table_apis;
     std::map<std::string, std::vector<RowOverride>, std::less<>> m_merged_rows;
     std::map<std::string, HookDispatchSlot, std::less<>> m_dispatch;
     std::map<int, std::vector<Vm*>> m_script_opcodes;
+    std::unique_ptr<DataStageState> m_data_stage = std::make_unique<DataStageState>();
     unsigned m_emit_depth = 0U;
     bool m_dispatch_dirty = false;
 };

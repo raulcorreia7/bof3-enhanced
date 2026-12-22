@@ -10,7 +10,7 @@
 
 struct lua_State;
 
-namespace modding::v1
+namespace modding
 {
 
 inline constexpr std::size_t kXoshiroWords = 4U;
