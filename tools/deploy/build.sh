@@ -121,7 +121,7 @@ build_in_container() {
             ;;
     esac
     build_cmd=(cmake --build "$rel" --target bof3-enhanced bof3_game_module bof3-launcher -j "$JOBS")
-    script+="mkdir -p build/.ccache"$'\n'
+    script+='mkdir -p "${CCACHE_DIR:-/ccache}"'$'\n'
     local want_lto=ON
     [[ ${DEPLOY_NO_LTO:-0} == 1 ]] && want_lto=OFF
     local want_commit=${commit:-}

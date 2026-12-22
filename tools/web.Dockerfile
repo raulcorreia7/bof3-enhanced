@@ -4,11 +4,13 @@
 
 FROM --platform=$BUILDPLATFORM emscripten/emsdk:7.0.5 AS builder
 WORKDIR /src
+ENV EM_CACHE=/var/cache/emscripten
 
-COPY tools/check_release_assets.py /src/tools/check_release_assets.py
-COPY web/ /src/web/
+# Copy only the C/HTML inputs first so CSS/JS edits never invalidate the emcc layer.
+COPY web/shell_main.c web/index.html /src/web/
 
-RUN emcc --version \
+RUN --mount=type=cache,id=bof3-emscripten-cache,target=/var/cache/emscripten \
+    emcc --version \
     && mkdir -p /stage/public \
     && emcc -O3 /src/web/shell_main.c \
       --shell-file /src/web/index.html \
@@ -19,18 +21,22 @@ RUN emcc --version \
       -sNO_EXIT_RUNTIME=1 \
       -o /stage/public/bof3-enhanced.html \
     && mv /stage/public/bof3-enhanced.html /stage/public/index.html \
-    && cp \
+    && test -f /stage/public/index.html \
+    && test -f /stage/public/bof3-enhanced.js \
+    && test -f /stage/public/bof3-enhanced.wasm \
+    && grep -q 'bof3-enhanced.js' /stage/public/index.html \
+    && ! grep -q '{{{ SCRIPT }}}' /stage/public/index.html
+
+COPY tools/check_release_assets.py /src/tools/check_release_assets.py
+COPY web/styles.css web/shell.js web/sources.js web/archive_extractor.js web/sources.toml.example /src/web/
+
+RUN cp \
       /src/web/styles.css \
       /src/web/shell.js \
       /src/web/sources.js \
       /src/web/archive_extractor.js \
       /src/web/sources.toml.example \
       /stage/public/ \
-    && test -f /stage/public/index.html \
-    && test -f /stage/public/bof3-enhanced.js \
-    && test -f /stage/public/bof3-enhanced.wasm \
-    && grep -q 'bof3-enhanced.js' /stage/public/index.html \
-    && ! grep -q '{{{ SCRIPT }}}' /stage/public/index.html \
     && test ! -e /stage/public/sources.toml \
     && python3 /src/tools/check_release_assets.py /stage/public
 
