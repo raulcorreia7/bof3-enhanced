@@ -10,6 +10,13 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Added the `game_hq` (`Game HQ`) choice to `video.ui_font` (`[display.hud] ui_font = "game_hq"`,
+  reset to `game` under `--vanilla`), rendering 2x Scale2x/EPX edge-smoothed BOF3 pixel glyphs with
+  cached per-glyph atlas storage and original palette colors and drop-shadows.
+- Added optional drop-in custom modern TTF/OTF overrides (`localization/fonts/ui.ttf` and
+  `ui_bold.ttf`, or `fonts/ui.ttf` and `ui_bold.ttf` in mod/language packs; `.otf` also supported),
+  validated via `stbtt_InitFont` before swapping with automatic fallback to Inter and hot-reload via
+  `FontRevision()`.
 - Quarantined SDL3 GPU video backend files under `src/platform/video/sdl/` (enforced by
   `arch_rules.txt`), keeping `<SDL3/SDL_gpu.h>` out of sibling video modules.
 - Exact 8-bucket PS1 ordering-table Z-layer tracking (`Backdrop` through `TopFade`) with isolated

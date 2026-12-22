@@ -1,6 +1,7 @@
 #include "ui/toolkit/font_atlas.h"
 
 #include "base/endian.h"
+#include "base/log.h"
 #include "engine/localization.h"
 #include "engine/utf8.h"
 #include "ui/toolkit/draw_backend.h"
@@ -249,6 +250,25 @@ bool InitTtf(const char* b85, std::vector<std::uint8_t>& buf, stbtt_fontinfo& in
     return offset >= 0 && stbtt_InitFont(&info, buf.data(), offset) != 0;
 }
 
+bool TryInitOutlineFontBytes(std::span<const std::uint8_t> bytes, std::vector<std::uint8_t>& buf,
+                             stbtt_fontinfo& info)
+{
+    if (bytes.empty())
+    {
+        return false;
+    }
+    std::vector<std::uint8_t> candidate(bytes.begin(), bytes.end());
+    stbtt_fontinfo candidate_info{};
+    const int offset = stbtt_GetFontOffsetForIndex(candidate.data(), 0);
+    if (offset < 0 || stbtt_InitFont(&candidate_info, candidate.data(), offset) == 0)
+    {
+        return false;
+    }
+    buf = std::move(candidate);
+    info = candidate_info;
+    return true;
+}
+
 } // namespace
 
 struct FontAtlas::StbState
@@ -258,6 +278,63 @@ struct FontAtlas::StbState
     stbtt_fontinfo icons{};
     std::vector<stbrp_node> pack_nodes;
     stbrp_context pack_ctx{};
+
+    [[nodiscard]] bool LoadRegularFace(const Localization* localization,
+                                       std::vector<std::uint8_t>& regular_ttf, bool& custom_regular)
+    {
+        custom_regular = false;
+        const std::span<const std::uint8_t> override_regular =
+            localization != nullptr ? localization->ResolveOutlineFontRegular()
+                                    : std::span<const std::uint8_t>{};
+        if (!override_regular.empty())
+        {
+            if (TryInitOutlineFontBytes(override_regular, regular_ttf, regular))
+            {
+                custom_regular = true;
+                return true;
+            }
+            core::Log::Warn("ui", "Ignoring invalid custom UI font; falling back to Inter");
+        }
+        return InitTtf(runtime::FontInterRegularBase85(), regular_ttf, regular);
+    }
+
+    [[nodiscard]] bool LoadBoldFace(const Localization* localization,
+                                    const std::vector<std::uint8_t>& regular_ttf,
+                                    bool custom_regular, std::vector<std::uint8_t>& semibold_ttf,
+                                    bool& custom_bold)
+    {
+        custom_bold = false;
+        const std::span<const std::uint8_t> override_bold =
+            localization != nullptr ? localization->ResolveOutlineFontBold()
+                                    : std::span<const std::uint8_t>{};
+        if (!override_bold.empty())
+        {
+            if (TryInitOutlineFontBytes(override_bold, semibold_ttf, semibold))
+            {
+                custom_bold = true;
+                return true;
+            }
+            core::Log::Warn("ui", "Ignoring invalid custom bold UI font; falling back");
+        }
+        if (custom_regular)
+        {
+            semibold_ttf = regular_ttf;
+            const int offset = stbtt_GetFontOffsetForIndex(semibold_ttf.data(), 0);
+            custom_bold =
+                offset >= 0 && stbtt_InitFont(&semibold, semibold_ttf.data(), offset) != 0;
+            return custom_bold;
+        }
+        return InitTtf(runtime::FontInterSemiBoldBase85(), semibold_ttf, semibold);
+    }
+
+    void LoadRegularAndBoldFaces(const Localization* localization,
+                                 std::vector<std::uint8_t>& regular_ttf,
+                                 std::vector<std::uint8_t>& semibold_ttf, bool& custom_regular,
+                                 bool& custom_bold, bool& ok)
+    {
+        ok = LoadRegularFace(localization, regular_ttf, custom_regular) &&
+             LoadBoldFace(localization, regular_ttf, custom_regular, semibold_ttf, custom_bold);
+    }
 
     [[nodiscard]] const stbtt_fontinfo& BaseFont(bool bold) const noexcept
     {
@@ -288,15 +365,27 @@ float FontAtlas::QuantizeSize(float size) noexcept
     return std::max(1.0F, std::round(size));
 }
 
+bool FontAtlas::ValidateOutlineFont(std::span<const std::uint8_t> bytes) noexcept
+{
+    if (bytes.empty())
+    {
+        return false;
+    }
+    stbtt_fontinfo info{};
+    const int offset = stbtt_GetFontOffsetForIndex(bytes.data(), 0);
+    return offset >= 0 && stbtt_InitFont(&info, bytes.data(), offset) != 0;
+}
+
 bool FontAtlas::Init()
 {
     if (!m_stb)
     {
         m_stb = std::make_unique<StbState>();
     }
-    if (!InitTtf(runtime::FontInterRegularBase85(), m_regular_ttf, m_stb->regular) ||
-        !InitTtf(runtime::FontInterSemiBoldBase85(), m_semibold_ttf, m_stb->semibold) ||
-        !InitTtf(runtime::FontPromptIconsBase85(), m_icons_ttf, m_stb->icons))
+    bool faces_ok = false;
+    m_stb->LoadRegularAndBoldFaces(m_localization, m_regular_ttf, m_semibold_ttf, m_custom_regular,
+                                   m_custom_bold, faces_ok);
+    if (!faces_ok || !InitTtf(runtime::FontPromptIconsBase85(), m_icons_ttf, m_stb->icons))
     {
         return false;
     }
@@ -334,6 +423,8 @@ void FontAtlas::Reset() noexcept
     m_generation = 0U;
     ClearDirty();
     m_ready = false;
+    m_custom_regular = false;
+    m_custom_bold = false;
 }
 
 void FontAtlas::MarkDirtyRect(int x, int y, int w, int h) noexcept

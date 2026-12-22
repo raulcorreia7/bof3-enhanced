@@ -212,7 +212,7 @@ void PlayUISfx(OverlayState& ov, runtime::SkinSfxID id)
 ui::UITheme ActiveTheme(const OverlayState& ov)
 {
     const int mode = ov.cfg.settings != nullptr ? ov.cfg.settings->ui_font : 0;
-    const auto font_mode = (mode >= 0 && mode <= static_cast<int>(ui::UIFontMode::Modern))
+    const auto font_mode = (mode >= 0 && mode <= static_cast<int>(ui::UIFontMode::GameHQ))
                                ? static_cast<ui::UIFontMode>(mode)
                                : ui::UIFontMode::Game;
     if (const auto mod = ui::ActiveModTheme())

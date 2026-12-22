@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -68,6 +69,52 @@ std::set<std::filesystem::path> Candidates(const std::filesystem::path& director
         }
     }
     return paths;
+}
+
+std::vector<std::uint8_t> ReadBytes(const PackArchive& pack, std::string_view path,
+                                    std::size_t limit)
+{
+    const auto size = pack.FileSize(path);
+    if (!size || *size == 0 || *size > limit)
+    {
+        return {};
+    }
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(*size));
+    const auto count = pack.Read(path, 0, std::as_writable_bytes(std::span(bytes)));
+    if (!count || *count != bytes.size())
+    {
+        return {};
+    }
+    return bytes;
+}
+
+std::vector<std::uint8_t> ReadFirstArchiveFont(const PackArchive& pack,
+                                               std::initializer_list<std::string_view> paths)
+{
+    for (const std::string_view path : paths)
+    {
+        if (auto bytes = ReadBytes(pack, path, ui::Localization::kMaxOutlineFontBytes);
+            !bytes.empty())
+        {
+            return bytes;
+        }
+    }
+    return {};
+}
+
+void ReadArchiveOutlineFonts(const PackArchive& pack, ModPack& mod)
+{
+    if (mod.font_ui_ttf.empty())
+    {
+        mod.font_ui_ttf = ReadFirstArchiveFont(
+            pack, {"fonts/ui.ttf", "fonts/ui.otf", "assets/fonts/ui.ttf", "assets/fonts/ui.otf"});
+    }
+    if (mod.font_ui_bold_ttf.empty())
+    {
+        mod.font_ui_bold_ttf =
+            ReadFirstArchiveFont(pack, {"fonts/ui_bold.ttf", "fonts/ui_bold.otf",
+                                        "assets/fonts/ui_bold.ttf", "assets/fonts/ui_bold.otf"});
+    }
 }
 
 std::string ReadText(const PackArchive& pack, std::string_view path, std::size_t limit)
@@ -387,13 +434,14 @@ bool ReadAuxiliaryAssets(const PackArchive& pack, const modding::PackManifest& m
             return false;
         }
     }
+    ReadArchiveOutlineFonts(pack, mod);
     return true;
 }
 
 bool HasAuxiliaryPayload(const ModPack& mod) noexcept
 {
     return !mod.ui_layout.empty() || !mod.brightmaps.empty() || !mod.mapping.empty() ||
-           mod.session_media;
+           !mod.font_ui_ttf.empty() || !mod.font_ui_bold_ttf.empty() || mod.session_media;
 }
 
 bool ReadPayload(const PackArchive& pack, const modding::PackManifest& manifest, ModPack& mod)
@@ -520,6 +568,7 @@ bool ReadLanguageEntry(const PackArchive& pack, bool flagged, ModPack& mod)
     {
         return false;
     }
+    ReadArchiveOutlineFonts(pack, mod);
     if (!flagged)
     {
         return true;
@@ -578,6 +627,41 @@ bool ReadIdentity(const modding::PackManifest& manifest, ModPack& mod)
     mod.media = manifest.media;
     return (!manifest.description || ValidModLabel(mod.description)) && ValidModID(mod.id) &&
            ValidModLabel(mod.name);
+}
+
+std::vector<std::uint8_t> ReadLooseBytes(const std::filesystem::path& path, std::size_t limit)
+{
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(core::LinkStatus(path, ec)))
+    {
+        return {};
+    }
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec || size == 0U || size > limit)
+    {
+        return {};
+    }
+    auto input = core::OpenFile(path, "rb");
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+    if (!input || std::fread(bytes.data(), 1, bytes.size(), input.get()) != bytes.size())
+    {
+        return {};
+    }
+    return bytes;
+}
+
+std::vector<std::uint8_t> ReadFirstLooseFont(const std::filesystem::path& root,
+                                             std::initializer_list<std::string_view> paths)
+{
+    for (const std::string_view rel : paths)
+    {
+        if (auto bytes = ReadLooseBytes(root / rel, ui::Localization::kMaxOutlineFontBytes);
+            !bytes.empty())
+        {
+            return bytes;
+        }
+    }
+    return {};
 }
 
 std::string ReadLoose(const std::filesystem::path& path, std::size_t limit)
@@ -712,6 +796,11 @@ bool ReadDevelopmentHybridAssets(const std::filesystem::path& path,
             }
         }
     }
+    mod.font_ui_ttf = ReadFirstLooseFont(
+        path, {"fonts/ui.ttf", "fonts/ui.otf", "assets/fonts/ui.ttf", "assets/fonts/ui.otf"});
+    mod.font_ui_bold_ttf =
+        ReadFirstLooseFont(path, {"fonts/ui_bold.ttf", "fonts/ui_bold.otf",
+                                  "assets/fonts/ui_bold.ttf", "assets/fonts/ui_bold.otf"});
     return ReadLooseAsset(path, manifest.ui_layout, mod.ui_layout) &&
            ReadLooseAsset(path, manifest.brightmaps, mod.brightmaps) &&
            ReadLooseAsset(path, manifest.mapping, mod.mapping);

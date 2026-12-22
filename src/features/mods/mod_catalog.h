@@ -23,6 +23,8 @@ struct ModPack
     std::string localization;
     std::vector<std::string> localization_tables;
     std::string font_hex;
+    std::vector<std::uint8_t> font_ui_ttf;
+    std::vector<std::uint8_t> font_ui_bold_ttf;
     std::string ui_layout;
     std::string brightmaps;
     std::string mapping;

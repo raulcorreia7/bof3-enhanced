@@ -91,6 +91,11 @@ InputState Canvas::Input() const
     return m_backend->Input();
 }
 
+void Canvas::SetPixelFontHQ(bool enabled) const
+{
+    m_backend->SetPixelFontHQ(enabled);
+}
+
 Vec2 Canvas::Measure(std::string_view text, float size, bool bold) const
 {
     return m_backend->MeasureText(text, size, bold);
