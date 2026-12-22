@@ -283,6 +283,23 @@ endif()
 add_subdirectory(src/game)
 add_subdirectory(src/app/enhanced)
 add_subdirectory(src/app/classic)
+
+# Unified PSX runtime bridge target for downstream hosts (e.g. OpenBOF transition).
+if(TARGET bof3_machine AND TARGET bof3_psx AND TARGET bof3_core AND TARGET bof3_platform)
+    add_library(bof3_psx_runtime INTERFACE)
+    add_library(bof3::psx_runtime ALIAS bof3_psx_runtime)
+    target_link_libraries(
+        bof3_psx_runtime
+        INTERFACE
+            bof3_machine
+            bof3_psx
+            bof3_core
+            bof3_platform
+    )
+    if(TARGET bof3_psx_backend)
+        target_link_libraries(bof3_psx_runtime INTERFACE bof3_psx_backend)
+    endif()
+endif()
 if(BOF3_RETROACHIEVEMENTS)
     if(TARGET bof3_engine)
         target_link_libraries(bof3_engine PUBLIC bof3_achievements)
