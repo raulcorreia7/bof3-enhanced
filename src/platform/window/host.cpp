@@ -1437,8 +1437,7 @@ bool ShouldPresentHighRate(bool allow_idle_present, bool decoupled_render) noexc
     return allow_idle_present && (decoupled_render || IsHighHzInterpolationEnabled());
 }
 
-std::int64_t ComputeHighHzPresentIntervalNs(bool high_rate_present, bool /*driver_vsync*/,
-                                            std::int64_t vblank_duration_ns,
+std::int64_t ComputeHighHzPresentIntervalNs(bool high_rate_present, std::int64_t vblank_duration_ns,
                                             double display_hz) noexcept
 {
     if (!high_rate_present || vblank_duration_ns <= 0)
@@ -1504,12 +1503,12 @@ void SleepUntilNextWork(const PacedPlan& plan, SteadyTp present_end, SteadyTp ne
     }
 }
 
-bool SleepIfIdleBeforeTick(const PacedPlan& plan, bool allow_idle_present, bool driver_vsync,
-                           SteadyTp next_present, std::int64_t vblank_ns) noexcept
+bool SleepIfIdleBeforeTick(const PacedPlan& plan, bool driver_vsync, SteadyTp next_present,
+                           std::int64_t vblank_ns) noexcept
 {
     const bool idle_present_due = plan.idle_present && plan.present_interval_ns > 0 &&
                                   (next_present == SteadyTp{} || plan.sim_start >= next_present);
-    const bool idle_vsync = plan.idle_present && allow_idle_present && driver_vsync;
+    const bool idle_vsync = plan.idle_present && driver_vsync;
     if (plan.vblanks != 0U || idle_vsync || idle_present_due ||
         plan.clock_plan.time_to_next_tick_ns <= 0)
     {
@@ -1519,6 +1518,24 @@ bool SleepIfIdleBeforeTick(const PacedPlan& plan, bool allow_idle_present, bool 
         ClampWaitToPresentNs(plan.clock_plan.time_to_next_tick_ns, plan.idle_present,
                              plan.present_interval_ns, next_present, plan.sim_start);
     SleepPacedNs(core::Clamp<std::int64_t>(wait_ns, 0, vblank_ns));
+    return true;
+}
+
+bool TrySkipIdleForVBlank(PacedPlan& out, std::int64_t vblank_ns) noexcept
+{
+    if (out.vblanks != 0U || !out.idle_present ||
+        out.clock_plan.time_to_next_tick_ns > kFramePresentToleranceNs)
+    {
+        return false;
+    }
+    // Avoid spending a full idle present when the next simulation VBlank is imminent or overdue.
+    out.idle_present = false;
+    out.present = false;
+    if (out.clock_plan.time_to_next_tick_ns > 0)
+    {
+        SleepPacedNs(core::Clamp<std::int64_t>(out.clock_plan.time_to_next_tick_ns, 0, vblank_ns));
+        out.slept = true;
+    }
     return true;
 }
 
@@ -1641,11 +1658,14 @@ void PacedLoop::PlanFollowVsync(PacedPlan& out, bool allow_idle_present, bool dr
 {
     const bool high_rate_present = ShouldPresentHighRate(allow_idle_present, m_decoupled_render);
     out.present_interval_ns =
-        ComputeHighHzPresentIntervalNs(high_rate_present, driver_vsync, vblank_ns, m_display_hz);
+        ComputeHighHzPresentIntervalNs(high_rate_present, vblank_ns, m_display_hz);
     out.idle_present = out.present_interval_ns > 0;
+    if (TrySkipIdleForVBlank(out, vblank_ns))
+    {
+        return;
+    }
     out.present = out.idle_present || out.vblanks > 0U;
-    out.slept =
-        SleepIfIdleBeforeTick(out, high_rate_present, driver_vsync, m_next_present_tp, vblank_ns);
+    out.slept = SleepIfIdleBeforeTick(out, driver_vsync, m_next_present_tp, vblank_ns);
 }
 
 void PacedLoop::PlanUnlimited(PacedPlan& out, bool allow_idle_present,
@@ -1670,6 +1690,10 @@ void PacedLoop::PlanUnlimited(PacedPlan& out, bool allow_idle_present,
             kMinPresentIntervalNs,
             std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / target_hz));
         out.idle_present = true;
+        if (TrySkipIdleForVBlank(out, vblank_ns))
+        {
+            return;
+        }
         out.present = true;
         return;
     }
@@ -1718,6 +1742,10 @@ void PacedLoop::PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool d
     const bool idle_allowed =
         high_rate_present && target_hz > console_hz * core::kIdleInterpolationRefreshMargin;
     out.idle_present = idle_allowed;
+    if (TrySkipIdleForVBlank(out, vblank_ns))
+    {
+        return;
+    }
     // When driver VSync already caps presentation at or below target_hz, or when target_hz is at
     // or above the console VBlank rate, every simulated VBlank can present without exceeding
     // target_hz; gating on a software deadline would only phase-beat and drop frames.
@@ -1801,13 +1829,9 @@ bool PacedLoop::ShouldSleepAfterPresent(const PacedPlan& plan) const noexcept
 {
     // Software-paced presents wait right before Present() so present-to-present intervals stay
     // flat regardless of sim/GPU jitter; only skipped/idle ticks sleep after EndTick.
-    if (plan.present)
+    if (plan.present || plan.slept || plan.clock_plan.time_to_next_tick_ns <= 0)
     {
         return false;
-    }
-    if (m_frame_limit == core::kFrameLimitUnlimited)
-    {
-        return true;
     }
     if (m_frame_limit == core::kFrameLimitFollowVsync)
     {
@@ -1844,15 +1868,6 @@ void WaitBeforeSoftwarePresent(SteadyTp sim_end, SteadyTp next_present,
     }
 }
 
-void UpdateMotionAlpha(const PacedPlan& plan, bool uncapped, double alpha_override,
-                       bool has_override) noexcept
-{
-    const bool interp_fractional = !uncapped && plan.idle_present && IsHighHzInterpolationEnabled();
-    const double alpha = has_override ? alpha_override : plan.clock_plan.alpha;
-    SetMotionInterpolationAlpha(interp_fractional ? static_cast<float>(alpha) : 0.0F,
-                                interp_fractional);
-}
-
 std::int64_t ResolveSoftwarePresentIntervalNs(const PacedPlan& plan,
                                               std::int64_t vblank_ns) noexcept
 {
@@ -1871,9 +1886,10 @@ float ElapsedMs(std::chrono::steady_clock::time_point from,
 
 void RefreshLiveMotionAlpha(const PacedPlan& plan, bool uncapped, bool paused,
                             std::int64_t vblank_ns,
-                            std::chrono::steady_clock::time_point present_start)
+                            std::chrono::steady_clock::time_point present_start) noexcept
 {
-    const bool interp_fractional = !uncapped && plan.idle_present && IsHighHzInterpolationEnabled();
+    // Keep fractional interpolation active at 60 Hz too, not only when idle_present is true.
+    const bool interp_fractional = !uncapped && IsHighHzInterpolationEnabled();
     const bool refresh_alpha = interp_fractional && !paused && vblank_ns > 0;
     const double live_alpha =
         refresh_alpha
@@ -1882,7 +1898,8 @@ void RefreshLiveMotionAlpha(const PacedPlan& plan, bool uncapped, bool paused,
                                static_cast<double>(vblank_ns)),
                           0.0, 1.0)
             : plan.clock_plan.alpha;
-    UpdateMotionAlpha(plan, uncapped, live_alpha, refresh_alpha);
+    SetMotionInterpolationAlpha(interp_fractional ? static_cast<float>(live_alpha) : 0.0F,
+                                interp_fractional);
 }
 } // namespace
 

@@ -61,6 +61,30 @@ constexpr double kMinAudioFactor = 1.0;
 constexpr double kSilentAudioFactor = 0.0;
 constexpr unsigned kNoAudioSpeed = 0U;
 
+struct ScopedHostPresentSkip
+{
+    explicit ScopedHostPresentSkip(bool skip) noexcept : active(skip)
+    {
+        if (active)
+        {
+            platform::SetHostPresentSkip(true);
+        }
+    }
+
+    ScopedHostPresentSkip(const ScopedHostPresentSkip&) = delete;
+    ScopedHostPresentSkip& operator=(const ScopedHostPresentSkip&) = delete;
+
+    ~ScopedHostPresentSkip() noexcept
+    {
+        if (active)
+        {
+            platform::SetHostPresentSkip(false);
+        }
+    }
+
+    bool active = false;
+};
+
 int EffectiveMotionMode(const Session& app) noexcept
 {
     if (app.options.vanilla || app.achievements.Hardcore())
@@ -1190,6 +1214,9 @@ private:
         TraceTickBegin(vblanks, audio_factor);
         for (unsigned s = 0; s < vblanks; ++s)
         {
+            // Keep canonical PS1 VRAM/state exact on skipped VBlanks while limiting host HD
+            // rendering to the final presented VBlank of a multi-VBlank batch.
+            const ScopedHostPresentSkip skip_host(vblanks > 1U && s + 1U < vblanks);
             const auto step_pads = PollStepInput();
             m_app.features.OnVBlankAll(FeatureVBlankContext{
                 .frame = m_app.frame,
