@@ -127,6 +127,17 @@ if [ -n "$DISC_HITS" ]; then
     exit 1
 fi
 
+MOVIE_HITS="$(find "$ROOT_DIR" \( -iname 'opening-60fps*.pk4' -o -iname 'bof3-opening-60fps*.pk4' -o -iname 'opening-*.mpg' \))"
+if [ -n "$MOVIE_HITS" ]; then
+    echo "Forbidden optional opening movie asset found in package:" >&2
+    echo "$MOVIE_HITS" >&2
+    exit 1
+fi
+python3 "$(dirname "$0")/check_release_assets.py" "$PKG_PATH" >&2 || {
+    echo "Release archive failed optional opening movie guard: $PKG_PATH" >&2
+    exit 1
+}
+
 if ! grep -q "$ATTRIBUTION" "$ROOT_DIR/NOTICE"; then
     echo "NOTICE is missing third-party attributions (e.g. $ATTRIBUTION)" >&2
     exit 1

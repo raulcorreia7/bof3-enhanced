@@ -417,7 +417,7 @@ use the existing compatibility checks.
 
 `bof3.toml` lives in your user settings folder. To keep it next to `bof3-enhanced`, put
 `portable.txt` or `bof3.toml` next to the executable. Use `--config PATH` to select another file.
-`schema_version = 2` is required; each setting key is optional. An unreadable, old-version, unknown
+`schema_version = 1` (or `schema = 1`) is required; each setting key is optional. An unreadable, old-version, unknown
 or invalid file is atomically replaced with freshly generated canonical defaults. Command-line
 overrides win for the run, and the port saves changes made in the overlay, the window size, and a
 disc you pick. Run `bof3-enhanced --doctor` to see the config path and saves folder that the port
