@@ -2,7 +2,7 @@
 
 Game art, OS icons and launcher assets for **Breath of Fire III Enhanced** on desktop Linux, macOS,
 Windows and Steam Deck, and for a Steam store/library listing. Every image is derived from the
-official North-American *Breath of Fire III* title logo and the Japanese press key art; no unrelated
+official *Breath of Fire III* box and key art and the North-American title logo; no unrelated
 artwork is used. The directory is flat, filenames are stable for packaging and Steamworks uploads,
 and release archives ship it as `steam/`.
 
@@ -18,7 +18,7 @@ and release archives ship it as `steam/`.
 | `capsule-small-462x174.png`     | PNG, 462×174           | Small Capsule.                                                     |
 | `capsule-main-1232x706.png`     | PNG, 1232×706          | Main Capsule.                                                      |
 | `capsule-vertical-748x896.png`  | PNG, 748×896           | Vertical Capsule.                                                  |
-| `library-capsule-600x900.png`   | PNG, 600×900           | Library Capsule (grid/library portrait art).                       |
+| `library-capsule-600x900.png`   | PNG, 600×900           | Library Capsule (North American box art).                          |
 | `library-hero-3840x1240.png`    | PNG, 3840×1240         | Library Hero (text-free key art).                                  |
 | `library-logo-1280x720.png`     | PNG, 1280×720          | Library Logo (transparent white title logo).                       |
 | `capsule-keyart-460x215.png`    | PNG, 460×215           | Alternative key-art capsule.                                       |
@@ -27,9 +27,9 @@ and release archives ship it as `steam/`.
 Steamworks slots follow the current Store Graphical Assets, Library Assets, and Community and Client
 Icons requirements; `icon-256.png` or `bof3.ico` is the Steam Shortcut Icon. Linux icons cover
 16-1024 pixels (16, 24, 32, 48, 64, 128, 256, 512, 1024), the Windows `.ico` covers 16-256
-(including 24), and the macOS `.icns` covers 16-1024. The library capsule and vertical capsule
-combine the key art with the title logo; the library hero contains no text so Steam can overlay the
-separate transparent library logo.
+(including 24), and the macOS `.icns` covers 16-1024. The vertical capsule combines the key art with
+the title logo; the library capsule uses the North American box art, and the library hero contains
+no text so Steam can overlay the separate transparent library logo.
 
 ## One-line install and update
 
