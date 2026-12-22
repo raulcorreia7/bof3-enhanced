@@ -2,15 +2,17 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
+#include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -136,15 +138,29 @@ std::optional<float> ParseRatioString(std::string_view name) noexcept
     {
         return std::nullopt;
     }
+    const auto parse_positive_float = [](std::string_view token, float& out) noexcept
+    {
+        if (token.empty() || std::isspace(static_cast<unsigned char>(token.front())) != 0)
+        {
+            return false;
+        }
+        const std::string buf(token);
+        char* end = nullptr;
+        errno = 0;
+        const float val = std::strtof(buf.c_str(), &end);
+        if (errno == ERANGE || end != buf.c_str() + buf.size() || !std::isfinite(val) ||
+            val <= 0.0F)
+        {
+            return false;
+        }
+        out = val;
+        return true;
+    };
     float w = 0.0F;
     float h = 0.0F;
     const std::string_view ws = name.substr(0U, colon);
     const std::string_view hs = name.substr(colon + 1U);
-    const auto [we, werr] = std::from_chars(ws.data(), ws.data() + ws.size(), w);
-    const auto [he, herr] = std::from_chars(hs.data(), hs.data() + hs.size(), h);
-    const bool parsed_ok = werr == std::errc{} && herr == std::errc{} &&
-                           we == ws.data() + ws.size() && he == hs.data() + hs.size();
-    if (!parsed_ok || !std::isfinite(w) || !std::isfinite(h) || w <= 0.0F || h <= 0.0F)
+    if (!parse_positive_float(ws, w) || !parse_positive_float(hs, h))
     {
         return std::nullopt;
     }

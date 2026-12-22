@@ -84,6 +84,30 @@ def _check_base_version(manifest: dict) -> None:
         raise ValueError("expected api_version = 1")
 
 
+def _check_manifest_metadata(manifest: dict) -> None:
+    for key in BOOL_PAYLOAD_KEYS:
+        if key in manifest and manifest[key] is not True:
+            raise ValueError(f"expected {key} = true when present")
+    if "default_enabled" in manifest and manifest["default_enabled"] is not True:
+        raise ValueError("expected default_enabled = true when present")
+    for key in ("id", "name", "description", "version", "author", "category", "min_engine_version"):
+        value = manifest.get(key)
+        if value is not None and (
+            not isinstance(value, str) or not 1 <= len(value.encode()) <= 128
+        ):
+            raise ValueError(f"invalid {key} in mod.toml")
+
+
+def _check_movie_entries(archive: zipfile.ZipFile) -> None:
+    movies = [
+        entry
+        for entry in archive.infolist()
+        if entry.filename.startswith("media/movies/") and entry.filename.endswith(".mpg")
+    ]
+    if not movies:
+        raise ValueError("movie = true pack must include media/movies/*.mpg")
+
+
 def validate_payload(archive: zipfile.ZipFile, manifest: dict, path: Path) -> None:
     _check_base_version(manifest)
     pack_id = manifest.get("id")
@@ -103,13 +127,6 @@ def validate_payload(archive: zipfile.ZipFile, manifest: dict, path: Path) -> No
             "expected at least one payload (scripts, textures, movie, media, theme, or profile)"
         )
 
-    for key in BOOL_PAYLOAD_KEYS:
-        if key in manifest and manifest[key] is not True:
-            raise ValueError(f"expected {key} = true when present")
-
-    if "default_enabled" in manifest and manifest["default_enabled"] is not True:
-        raise ValueError("expected default_enabled = true when present")
-
     allowed = COMMON_KEYS | set(PAYLOAD_LIMITS) | BOOL_PAYLOAD_KEYS
     if has_scripts:
         allowed |= SCRIPT_KEYS
@@ -118,12 +135,7 @@ def validate_payload(archive: zipfile.ZipFile, manifest: dict, path: Path) -> No
     if manifest.keys() - allowed:
         raise ValueError("unsupported selectable mod manifest field")
 
-    for key in ("id", "name", "description", "version", "author", "category", "min_engine_version"):
-        value = manifest.get(key)
-        if value is not None and (
-            not isinstance(value, str) or not 1 <= len(value.encode()) <= 128
-        ):
-            raise ValueError(f"invalid {key} in mod.toml")
+    _check_manifest_metadata(manifest)
 
     if has_scripts:
         validate_scripts(archive, manifest)
@@ -132,13 +144,7 @@ def validate_payload(archive: zipfile.ZipFile, manifest: dict, path: Path) -> No
     if "emblem" in manifest:
         read_text(archive, manifest["emblem"], 256)
     if manifest.get("movie") is True:
-        movies = [
-            entry
-            for entry in archive.infolist()
-            if entry.filename.startswith("media/movies/") and entry.filename.endswith(".mpg")
-        ]
-        if not movies:
-            raise ValueError("movie = true pack must include media/movies/*.mpg")
+        _check_movie_entries(archive)
 
 
 def validate_scripts(archive: zipfile.ZipFile, manifest: dict) -> None:

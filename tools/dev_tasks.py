@@ -64,7 +64,12 @@ def _c_cpp_files() -> list[str]:
 
 
 def _run_clang_format(check: bool, jobs: int) -> None:
-    fmt = _tool_cmd("clang-format", ["uvx", "--quiet", "clang-format@23.1.8"])
+    override = os.environ.get("CLANG_FORMAT", "").strip()
+    fmt = (
+        shlex.split(override)
+        if override
+        else _tool_cmd("clang-format", ["uvx", "--quiet", "clang-format@23.1.8"])
+    )
     files = _c_cpp_files()
     if not files:
         return

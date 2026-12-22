@@ -625,12 +625,18 @@ void TestMemCardExtensionsAndValidation()
     CHECK(!ValidateMemCardImage(short_card));
 
     std::vector<std::uint8_t> bad_hdr = card;
-    bad_hdr[0] = 'X';
-    CHECK(!ValidateMemCardImage(bad_hdr));
+    if (!bad_hdr.empty())
+    {
+        bad_hdr[0] = 'X';
+        CHECK(!ValidateMemCardImage(bad_hdr));
+    }
 
     std::vector<std::uint8_t> bad_cksum = card;
-    bad_cksum[kMemCardFrameSize + 10U] ^= 0xFFU;
-    CHECK(!ValidateMemCardImage(bad_cksum));
+    if (bad_cksum.size() > kMemCardFrameSize + 10U)
+    {
+        bad_cksum[kMemCardFrameSize + 10U] ^= 0xFFU;
+        CHECK(!ValidateMemCardImage(bad_cksum));
+    }
 }
 
 void TestMemCardPayloadHelpers()

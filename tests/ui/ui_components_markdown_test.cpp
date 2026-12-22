@@ -125,14 +125,14 @@ std::vector<std::uint8_t> MakeSolidGradientRgba(const GradientSpec& s)
 std::vector<std::uint8_t> MakeTestPanelPNGBytes()
 {
     constexpr int kDim = 32;
-    const auto temp = test_util::MakeTempDir("ui-tex-bank-png");
-    const auto path = temp / "panel.png";
+    const test_util::ScopedTempDir temp("ui-tex-bank-png");
+    const auto path = temp.path() / "panel.png";
     const auto rgba = MakeSolidGradientRgba({kDim, kDim, 34U, 42U, 58U, 54U, 64U, 88U, true});
     (void)runtime::ui_test::Raster::SaveRgba(path.string(), kDim, kDim, rgba);
     std::ifstream ifs(path, std::ios::binary);
     std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(ifs)),
                                     std::istreambuf_iterator<char>());
-    std::filesystem::remove_all(temp);
+    ifs.close();
     return bytes;
 }
 

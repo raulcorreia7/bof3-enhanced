@@ -47,10 +47,6 @@ constexpr int kYuvRowPair = 2;
 constexpr int kRgbaBytes = 4;
 constexpr std::size_t kRgbaAlphaIndex = 3U;
 constexpr std::uint8_t kRgbaAlphaOpaque = 0xFFU;
-constexpr std::ptrdiff_t kRgbaStride4Px = 16;
-constexpr std::ptrdiff_t kRgbaStride8Px = 32;
-constexpr int kSse41ChromaCols = 4;
-constexpr int kAvx2ChromaCols = 8;
 
 inline std::uint8_t ClampByte(int v) noexcept
 {
@@ -111,6 +107,11 @@ void ConvertYuv420ToRgbaScalarImpl(const std::uint8_t* y_plane, int y_stride,
 }
 
 #if defined(__SSE2__) && (defined(__GNUC__) || defined(__clang__))
+constexpr std::ptrdiff_t kRgbaStride4Px = 16;
+constexpr std::ptrdiff_t kRgbaStride8Px = 32;
+constexpr int kSse41ChromaCols = 4;
+constexpr int kAvx2ChromaCols = 8;
+
 __attribute__((target("sse4.1"))) void StoreRgba4Sse41(std::uint8_t* dst, __m128i r, __m128i g,
                                                        __m128i b) noexcept
 {
