@@ -1434,6 +1434,7 @@ void ClearInactiveLightPageIfNewTick(GpuContext& gpu) noexcept
 void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment)
 {
     auto& gpu = ActiveGpu();
+    gpu.motion_state.motion.in_overlay_layer = (layer == psx::SceneLayer::Overlay);
     const bool reveal_transition =
         gpu.present.BattleRevealActiveFor(environment.region) ||
         (gpu.present.scene_layer != psx::SceneLayer::Inactive && gpu.present.BattleRevealEnabled());

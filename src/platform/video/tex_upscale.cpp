@@ -509,10 +509,10 @@ struct SplitClut4
 constexpr unsigned kByteShiftA = 24U;
 constexpr int kSpan4 = 4;
 constexpr int kSpan8 = 8;
-constexpr int kSpan12 = 12;
+[[maybe_unused]] constexpr int kSpan12 = 12;
 constexpr int kSpan16 = 16;
-constexpr int kSpan24 = 24;
-constexpr int kSpan32 = 32;
+[[maybe_unused]] constexpr int kSpan24 = 24;
+[[maybe_unused]] constexpr int kSpan32 = 32;
 constexpr int k4bppAlignMask = 3;
 
 SplitClut4 BuildSplitClut4(const std::array<std::uint32_t, kClut8Colors>& pal) noexcept
