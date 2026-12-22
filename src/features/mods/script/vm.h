@@ -39,6 +39,7 @@ struct Limits
     std::size_t max_storage_entries = 16384U;
     std::size_t max_storage_bytes = 2UZ * 1024 * 1024;
     std::size_t max_custom_payload_bytes = 4096U;
+    std::size_t max_events_per_frame = 64U;
     unsigned max_depth = 8U;
     unsigned max_custom_depth = 8U;
     bool allow_runtime_hooks = false;
@@ -185,6 +186,64 @@ struct HostInfo
     bool hardcore = false;
 };
 
+struct HapticKeyframeSpec
+{
+    float low = 0.0F;
+    float high = 0.0F;
+    float trigger_left = 0.0F;
+    float trigger_right = 0.0F;
+    float shake_amp = 0.0F;
+    std::uint32_t ms = 0U;
+};
+
+struct HapticEnvelopeSpec
+{
+    static constexpr std::size_t kMaxKeyframes = 8U;
+
+    std::array<HapticKeyframeSpec, kMaxKeyframes> keyframes{};
+    std::uint8_t keyframe_count = 0U;
+    std::uint8_t priority = 4U;
+    std::uint32_t cooldown_ms = 50U;
+    float intensity = 1.0F;
+    bool duck_background = false;
+};
+
+struct RenderLightImpulseSpec
+{
+    std::string preset;
+    int space = 0;
+    float x = 0.0F;
+    float y = 0.0F;
+    float radius = 64.0F;
+    float peak_intensity = 1.0F;
+    std::uint32_t color_rgb = 0xFFFFFFU;
+    float duration_sec = 0.35F;
+    float attack_sec = 0.03F;
+    float decay_power = 2.0F;
+    float flicker_amp = 0.0F;
+    float flicker_hz = 0.0F;
+    float scale = 1.0F;
+};
+
+struct StructuredEvent
+{
+    std::string_view kind{};
+    std::uint16_t cue = 0U;
+    std::uint8_t category = 0U;
+    std::uint8_t style = 0U;
+    float intensity = 1.0F;
+    std::uint16_t spell_id = 0U;
+    std::uint16_t element_mask = 0U;
+    std::uint8_t ability_category = 0U;
+    std::uint8_t power = 0U;
+    std::uint8_t combo_step = 0U;
+    std::uint8_t actor_slot = 0xFFU;
+    std::uint8_t surface_type = 0U;
+    bool aoe = false;
+    bool boss_flag = false;
+    float damage_ratio = 0.0F;
+};
+
 struct RenderSpellRuleSpec
 {
     std::optional<bool> suppress = std::nullopt;
@@ -298,6 +357,15 @@ public:
     virtual void Draw(const DrawCommand&) {}
 
     virtual void Rumble(float /*low*/, float /*high*/, std::uint32_t /*ms*/) {}
+
+    virtual void HapticsPlay(std::string_view /*profile*/, float /*intensity*/) {}
+
+    virtual void HapticsPlayEnvelope(const HapticEnvelopeSpec& /*spec*/) {}
+
+    virtual std::uint32_t RenderTriggerImpulse(const RenderLightImpulseSpec& /*spec*/)
+    {
+        return 0U;
+    }
 
     virtual void PlaySe(int /*id*/) {}
 
@@ -634,6 +702,10 @@ public:
     using CustomEventCallback = std::function<void(std::string_view, std::string_view)>;
     void SetCustomEventCallback(CustomEventCallback callback);
     void DeliverCustom(std::string_view event, std::string_view payload);
+
+    void BeginEventFrame() noexcept;
+    std::size_t DispatchStructuredEvent(const StructuredEvent& event);
+    [[nodiscard]] std::size_t StructuredListenerCount() const noexcept;
 
     using Catalog = std::map<std::string, std::string, std::less<>>;
     [[nodiscard]] const Catalog& Translations() const;

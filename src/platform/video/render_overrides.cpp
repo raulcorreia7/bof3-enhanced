@@ -80,11 +80,58 @@ constexpr std::array<std::pair<std::string_view, LightSpace>, 3> kLightSpaces = 
     {"actor", LightSpace::Actor},
 }};
 
+constexpr int kRenderTomlSchemaVersion = 1;
+constexpr float kMaxImpulseDurationSec = 10.0F;
+constexpr float kMaxImpulseDecayPower = 8.0F;
+constexpr float kTwoPi = 6.28318530718F;
+
+constexpr std::array<std::pair<std::string_view, LightImpulsePreset>, 8> kImpulsePresetNames = {{
+    {"fire", LightImpulsePreset::Fire},
+    {"thunder", LightImpulsePreset::Thunder},
+    {"frost", LightImpulsePreset::Frost},
+    {"holy", LightImpulsePreset::Holy},
+    {"earth", LightImpulsePreset::Earth},
+    {"dragon", LightImpulsePreset::Dragon},
+    {"wind", LightImpulsePreset::Wind},
+    {"heal", LightImpulsePreset::Heal},
+}};
+
+constexpr std::array<RenderImpulseProfile, 9> kDefaultImpulseProfiles = {{
+    {LightImpulsePreset::Custom, 0xFFFFFFU, 64.0F, 1.00F, 0.35F, 0.03F, 2.0F, 0.00F, 0.0F},
+    {LightImpulsePreset::Fire, 0xFF7A1AU, 78.0F, 1.45F, 0.55F, 0.04F, 1.8F, 0.22F, 14.0F},
+    {LightImpulsePreset::Thunder, 0x7CE8FFU, 110.0F, 2.10F, 0.22F, 0.01F, 3.0F, 0.35F, 20.0F},
+    {LightImpulsePreset::Frost, 0x9EE7FFU, 82.0F, 1.20F, 0.65F, 0.06F, 1.6F, 0.08F, 6.0F},
+    {LightImpulsePreset::Holy, 0xFFE699U, 112.0F, 1.65F, 0.75F, 0.10F, 1.5F, 0.05F, 4.0F},
+    {LightImpulsePreset::Earth, 0xD48A3BU, 96.0F, 1.35F, 0.60F, 0.05F, 2.2F, 0.12F, 8.0F},
+    {LightImpulsePreset::Dragon, 0xFF9C3AU, 132.0F, 1.95F, 0.95F, 0.12F, 1.7F, 0.18F, 10.0F},
+    {LightImpulsePreset::Wind, 0x8CFFCEU, 72.0F, 0.95F, 0.45F, 0.04F, 1.8F, 0.10F, 9.0F},
+    {LightImpulsePreset::Heal, 0xA8FFBEU, 74.0F, 1.00F, 0.60F, 0.12F, 1.5F, 0.04F, 3.0F},
+}};
+
+constexpr std::array<std::string_view, 12> kNonEmissiveSpellNames = {{
+    "influence",
+    "sleep",
+    "silence",
+    "blind",
+    "confuse",
+    "poison",
+    "paralyze",
+    "unmotivate",
+    "chlorine",
+    "mind_flay",
+    "blunt",
+    "weak",
+}};
+
 std::mutex g_overrides_mutex;
 RenderOverrides g_pack_overrides;
 RenderOverrides g_script_overrides;
+std::array<RenderLightImpulse, kMaxActiveLightImpulses> g_impulses{};
+std::size_t g_active_impulse_count = 0U;
+bool g_impulses_enabled = true;
 std::uint32_t g_next_light_id = 1U;
 std::uint32_t g_next_vram_rule_id = 1U;
+std::uint32_t g_next_impulse_id = 1U;
 
 [[nodiscard]] float ClampFinite(float v, float lo, float hi, float fallback) noexcept
 {
@@ -229,12 +276,14 @@ void MarkRenderOverridesDirty() noexcept
     bool any_active = false;
     {
         std::lock_guard lock(g_overrides_mutex);
+        const bool impulse_active = g_impulses_enabled && g_active_impulse_count > 0U;
         scene_active =
-            g_pack_overrides.HasDynamicLights() || g_script_overrides.HasDynamicLights() ||
-            !g_pack_overrides.vram_light_rules.empty() ||
+            impulse_active || g_pack_overrides.HasDynamicLights() ||
+            g_script_overrides.HasDynamicLights() || !g_pack_overrides.vram_light_rules.empty() ||
             !g_script_overrides.vram_light_rules.empty() ||
             g_pack_overrides.HasMaterialOverrides() || g_script_overrides.HasMaterialOverrides();
-        any_active = g_pack_overrides.HasAnyActive() || g_script_overrides.HasAnyActive();
+        any_active =
+            impulse_active || g_pack_overrides.HasAnyActive() || g_script_overrides.HasAnyActive();
     }
     auto& gpu = gpu_detail::ActiveGpu();
     gpu.present.render_overrides_scene = scene_active;
@@ -885,6 +934,8 @@ void RenderOverrides::Clear() noexcept
     dynamic_lights.clear();
     vram_light_rules.clear();
     surface_materials = {};
+    impulse_profiles = {};
+    has_impulse_override = {};
 }
 
 void SetRenderSpellRule(std::uint16_t module_id, const RenderSpellRule& rule)
@@ -1192,7 +1243,8 @@ bool HasAnyRenderOverrides() noexcept
 bool HasDynamicRenderLights() noexcept
 {
     std::lock_guard lock(g_overrides_mutex);
-    return g_pack_overrides.HasDynamicLights() || g_script_overrides.HasDynamicLights();
+    return (g_impulses_enabled && g_active_impulse_count > 0U) ||
+           g_pack_overrides.HasDynamicLights() || g_script_overrides.HasDynamicLights();
 }
 
 bool HasRenderVramLightRules() noexcept
@@ -1208,11 +1260,201 @@ bool HasRenderMaterialOverrides() noexcept
     return g_pack_overrides.HasMaterialOverrides() || g_script_overrides.HasMaterialOverrides();
 }
 
+namespace
+{
+
+void SanitizeImpulseProfile(RenderImpulseProfile& p) noexcept
+{
+    p.color_rgb = MaskRgb(p.color_rgb);
+    p.radius = ClampFinite(p.radius, 1.0F, kMaxLightRadius, 64.0F);
+    p.peak_intensity = ClampFinite(p.peak_intensity, 0.0F, kMaxLightIntensity, 1.0F);
+    p.duration_sec = ClampFinite(p.duration_sec, 0.02F, kMaxImpulseDurationSec, 0.35F);
+    p.attack_sec = ClampFinite(p.attack_sec, 0.0F, p.duration_sec, 0.03F);
+    p.decay_power = ClampFinite(p.decay_power, 0.5F, kMaxImpulseDecayPower, 2.0F);
+    p.flicker_amp = ClampFinite(p.flicker_amp, 0.0F, kMaxFlickerAmp, 0.0F);
+    p.flicker_hz = ClampFinite(p.flicker_hz, 0.0F, kMaxFlickerHz, 0.0F);
+}
+
+void SanitizeImpulse(RenderLightImpulse& imp) noexcept
+{
+    imp.x = std::isfinite(imp.x) ? imp.x : 0.0F;
+    imp.y = std::isfinite(imp.y) ? imp.y : 0.0F;
+    imp.color_rgb = MaskRgb(imp.color_rgb);
+    imp.radius = ClampFinite(imp.radius, 1.0F, kMaxLightRadius, 64.0F);
+    imp.peak_intensity = ClampFinite(imp.peak_intensity, 0.0F, kMaxLightIntensity, 1.0F);
+    imp.duration_sec = ClampFinite(imp.duration_sec, 0.02F, kMaxImpulseDurationSec, 0.35F);
+    imp.attack_sec = ClampFinite(imp.attack_sec, 0.0F, imp.duration_sec, 0.03F);
+    imp.decay_power = ClampFinite(imp.decay_power, 0.5F, kMaxImpulseDecayPower, 2.0F);
+    imp.flicker_amp = ClampFinite(imp.flicker_amp, 0.0F, kMaxFlickerAmp, 0.0F);
+    imp.flicker_hz = ClampFinite(imp.flicker_hz, 0.0F, kMaxFlickerHz, 0.0F);
+    imp.elapsed_sec = ClampFinite(imp.elapsed_sec, 0.0F, imp.duration_sec, 0.0F);
+}
+
+void ParseImpulseTables(const toml::table* impulses, RenderOverrides& out) noexcept
+{
+    if (impulses == nullptr)
+    {
+        return;
+    }
+    for (const auto& [k, v] : *impulses)
+    {
+        const auto preset = LookupEnum(kImpulsePresetNames, k.str());
+        const auto* tbl = v.as_table();
+        if (!preset || tbl == nullptr)
+        {
+            continue;
+        }
+        const auto idx = static_cast<std::size_t>(*preset);
+        RenderImpulseProfile p = kDefaultImpulseProfiles[idx];
+        for (const auto& [fk, fv] : *tbl)
+        {
+            const std::string_view key = fk.str();
+            if (key == "color" || key == "color_rgb")
+            {
+                if (const auto* iv = fv.as_integer())
+                {
+                    p.color_rgb = MaskRgb(static_cast<std::uint32_t>(iv->get()));
+                }
+            }
+            else if (key == "radius")
+            {
+                (void)SetFloat(p.radius, fv);
+            }
+            else if (key == "peak_intensity" || key == "intensity")
+            {
+                (void)SetFloat(p.peak_intensity, fv);
+            }
+            else if (key == "duration_sec" || key == "duration")
+            {
+                (void)SetFloat(p.duration_sec, fv);
+            }
+            else if (key == "attack_sec" || key == "attack")
+            {
+                (void)SetFloat(p.attack_sec, fv);
+            }
+            else if (key == "decay_power" || key == "decay")
+            {
+                (void)SetFloat(p.decay_power, fv);
+            }
+            else if (key == "flicker_amp")
+            {
+                (void)SetFloat(p.flicker_amp, fv);
+            }
+            else if (key == "flicker_hz")
+            {
+                (void)SetFloat(p.flicker_hz, fv);
+            }
+        }
+        SanitizeImpulseProfile(p);
+        out.impulse_profiles[idx] = p;
+        out.has_impulse_override[idx] = true;
+    }
+}
+
+bool EqualsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept
+{
+    if (a.size() != b.size())
+    {
+        return false;
+    }
+    for (std::size_t i = 0U; i < a.size(); ++i)
+    {
+        auto ca = static_cast<unsigned char>(a[i]);
+        auto cb = static_cast<unsigned char>(b[i]);
+        if (ca >= 'A' && ca <= 'Z')
+        {
+            ca = static_cast<unsigned char>(ca + ('a' - 'A'));
+        }
+        if (cb >= 'A' && cb <= 'Z')
+        {
+            cb = static_cast<unsigned char>(cb + ('a' - 'A'));
+        }
+        if (ca != cb)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::size_t FillDynamicLightsLocked(RenderDynamicLight* out, std::size_t capacity) noexcept
+{
+    if (out == nullptr || capacity == 0U)
+    {
+        return 0U;
+    }
+    std::size_t count = 0U;
+    const auto push = [&](const RenderDynamicLight& l) noexcept
+    {
+        if (!l.enabled || l.intensity <= kMinActiveIntensity)
+        {
+            return;
+        }
+        if (count < capacity)
+        {
+            out[count++] = l;
+            return;
+        }
+        // Keep the brightest lights when the GPU UBO slot cap is reached.
+        std::size_t weakest = 0U;
+        for (std::size_t i = 1U; i < count; ++i)
+        {
+            if (out[i].intensity < out[weakest].intensity)
+            {
+                weakest = i;
+            }
+        }
+        if (l.intensity > out[weakest].intensity)
+        {
+            out[weakest] = l;
+        }
+    };
+    for (const auto& l : g_pack_overrides.dynamic_lights)
+    {
+        push(l);
+    }
+    for (const auto& l : g_script_overrides.dynamic_lights)
+    {
+        push(l);
+    }
+    if (g_impulses_enabled && g_active_impulse_count > 0U)
+    {
+        for (const auto& imp : g_impulses)
+        {
+            if (!imp.active)
+            {
+                continue;
+            }
+            const float intensity = EvaluateLightImpulseIntensity(imp);
+            if (intensity <= kMinActiveIntensity)
+            {
+                continue;
+            }
+            push(RenderDynamicLight{
+                .id = imp.id,
+                .space = imp.space,
+                .x = imp.x,
+                .y = imp.y,
+                .radius = imp.radius,
+                .intensity = intensity,
+                .color_rgb = imp.color_rgb,
+                .flicker_amp = 0.0F,
+                .flicker_hz = 0.0F,
+                .enabled = true,
+            });
+        }
+    }
+    return count;
+}
+
+} // namespace
+
 std::vector<RenderDynamicLight> GetEffectiveDynamicLights()
 {
     std::lock_guard lock(g_overrides_mutex);
     std::vector<RenderDynamicLight> out;
-    out.reserve(g_pack_overrides.dynamic_lights.size() + g_script_overrides.dynamic_lights.size());
+    out.reserve(g_pack_overrides.dynamic_lights.size() + g_script_overrides.dynamic_lights.size() +
+                (g_impulses_enabled ? g_active_impulse_count : 0U));
     const auto append = [&out](const std::vector<RenderDynamicLight>& list)
     {
         for (const auto& l : list)
@@ -1225,7 +1467,382 @@ std::vector<RenderDynamicLight> GetEffectiveDynamicLights()
     };
     append(g_pack_overrides.dynamic_lights);
     append(g_script_overrides.dynamic_lights);
+    if (g_impulses_enabled && g_active_impulse_count > 0U)
+    {
+        for (const auto& imp : g_impulses)
+        {
+            if (!imp.active)
+            {
+                continue;
+            }
+            const float intensity = EvaluateLightImpulseIntensity(imp);
+            if (intensity > kMinActiveIntensity)
+            {
+                out.push_back(RenderDynamicLight{
+                    .id = imp.id,
+                    .space = imp.space,
+                    .x = imp.x,
+                    .y = imp.y,
+                    .radius = imp.radius,
+                    .intensity = intensity,
+                    .color_rgb = imp.color_rgb,
+                    .flicker_amp = 0.0F,
+                    .flicker_hz = 0.0F,
+                    .enabled = true,
+                });
+            }
+        }
+    }
     return out;
+}
+
+std::size_t FillEffectiveDynamicLights(RenderDynamicLight* out, std::size_t capacity) noexcept
+{
+    std::lock_guard lock(g_overrides_mutex);
+    return FillDynamicLightsLocked(out, capacity);
+}
+
+void SetRenderImpulsesEnabled(bool enabled) noexcept
+{
+    {
+        std::lock_guard lock(g_overrides_mutex);
+        g_impulses_enabled = enabled;
+        if (!enabled)
+        {
+            g_impulses = {};
+            g_active_impulse_count = 0U;
+        }
+    }
+    MarkRenderOverridesDirty();
+}
+
+bool AreRenderImpulsesEnabled() noexcept
+{
+    std::lock_guard lock(g_overrides_mutex);
+    return g_impulses_enabled;
+}
+
+const RenderImpulseProfile& GetDefaultLightImpulseProfile(LightImpulsePreset preset) noexcept
+{
+    const auto idx = static_cast<std::size_t>(preset);
+    return idx < kDefaultImpulseProfiles.size() ? kDefaultImpulseProfiles[idx]
+                                                : kDefaultImpulseProfiles[0];
+}
+
+std::optional<LightImpulsePreset> FindLightImpulsePreset(std::string_view name) noexcept
+{
+    for (const auto& [label, preset] : kImpulsePresetNames)
+    {
+        if (EqualsIgnoreCaseAscii(name, label))
+        {
+            return preset;
+        }
+    }
+    return std::nullopt;
+}
+
+float EvaluateLightImpulseIntensity(const RenderLightImpulse& imp) noexcept
+{
+    if (!imp.active || imp.duration_sec <= 0.0F || imp.elapsed_sec >= imp.duration_sec)
+    {
+        return 0.0F;
+    }
+    float env = 1.0F;
+    if (imp.attack_sec > 0.0001F && imp.elapsed_sec < imp.attack_sec)
+    {
+        env = std::clamp(imp.elapsed_sec / imp.attack_sec, 0.0F, 1.0F);
+    }
+    else
+    {
+        const float tail_dur = std::max(0.0001F, imp.duration_sec - imp.attack_sec);
+        const float progress =
+            std::clamp((imp.elapsed_sec - imp.attack_sec) / tail_dur, 0.0F, 1.0F);
+        env = std::pow(1.0F - progress, std::max(0.5F, imp.decay_power));
+    }
+    float flicker = 1.0F;
+    if (imp.flicker_amp > 0.001F && imp.flicker_hz > 0.001F)
+    {
+        flicker = 1.0F + imp.flicker_amp * std::sin(imp.elapsed_sec * imp.flicker_hz * kTwoPi);
+    }
+    return std::clamp(imp.peak_intensity * env * flicker, 0.0F, kMaxLightIntensity);
+}
+
+std::uint32_t TriggerRenderLightImpulse(RenderLightImpulse impulse)
+{
+    SanitizeImpulse(impulse);
+    impulse.elapsed_sec = 0.0F;
+    impulse.active = impulse.peak_intensity > kMinActiveIntensity;
+    if (!impulse.active)
+    {
+        return 0U;
+    }
+    std::uint32_t assigned = 0U;
+    {
+        std::lock_guard lock(g_overrides_mutex);
+        if (!g_impulses_enabled)
+        {
+            return 0U;
+        }
+        std::size_t target_idx = g_impulses.size();
+        float highest_progress = -1.0F;
+        std::size_t evict_idx = 0U;
+        for (std::size_t i = 0U; i < g_impulses.size(); ++i)
+        {
+            if (!g_impulses[i].active)
+            {
+                target_idx = i;
+                break;
+            }
+            const float prog =
+                g_impulses[i].elapsed_sec / std::max(0.001F, g_impulses[i].duration_sec);
+            if (prog > highest_progress)
+            {
+                highest_progress = prog;
+                evict_idx = i;
+            }
+        }
+        if (target_idx >= g_impulses.size())
+        {
+            target_idx = evict_idx;
+        }
+        else
+        {
+            ++g_active_impulse_count;
+        }
+        assigned = NextId(g_next_impulse_id);
+        impulse.id = assigned;
+        g_impulses[target_idx] = impulse;
+    }
+    MarkRenderOverridesDirty();
+    return assigned;
+}
+
+std::uint32_t TriggerRenderLightImpulsePreset(std::string_view preset_name, float x, float y,
+                                              LightSpace space, float scale)
+{
+    const auto preset = FindLightImpulsePreset(preset_name);
+    if (!preset)
+    {
+        return 0U;
+    }
+    const float clamped_scale = ClampFinite(scale, 0.0F, 4.0F, 1.0F);
+    if (clamped_scale <= kMinActiveIntensity)
+    {
+        return 0U;
+    }
+    RenderImpulseProfile profile{};
+    {
+        std::lock_guard lock(g_overrides_mutex);
+        const auto idx = static_cast<std::size_t>(*preset);
+        if (g_script_overrides.has_impulse_override[idx])
+        {
+            profile = g_script_overrides.impulse_profiles[idx];
+        }
+        else if (g_pack_overrides.has_impulse_override[idx])
+        {
+            profile = g_pack_overrides.impulse_profiles[idx];
+        }
+        else
+        {
+            profile = kDefaultImpulseProfiles[idx];
+        }
+    }
+    return TriggerRenderLightImpulse(RenderLightImpulse{
+        .space = space,
+        .x = x,
+        .y = y,
+        .radius = profile.radius,
+        .peak_intensity = profile.peak_intensity * clamped_scale,
+        .color_rgb = profile.color_rgb,
+        .duration_sec = profile.duration_sec,
+        .attack_sec = profile.attack_sec,
+        .decay_power = profile.decay_power,
+        .flicker_amp = profile.flicker_amp,
+        .flicker_hz = profile.flicker_hz,
+    });
+}
+
+void StepRenderLightImpulses(float dt_sec) noexcept
+{
+    if (!std::isfinite(dt_sec) || dt_sec <= 0.0F)
+    {
+        return;
+    }
+    bool changed = false;
+    {
+        std::lock_guard lock(g_overrides_mutex);
+        if (g_active_impulse_count == 0U)
+        {
+            return;
+        }
+        std::size_t active = 0U;
+        for (auto& imp : g_impulses)
+        {
+            if (!imp.active)
+            {
+                continue;
+            }
+            imp.elapsed_sec += dt_sec;
+            if (imp.elapsed_sec >= imp.duration_sec)
+            {
+                imp = RenderLightImpulse{};
+                changed = true;
+            }
+            else
+            {
+                ++active;
+                changed = true;
+            }
+        }
+        g_active_impulse_count = active;
+    }
+    if (changed)
+    {
+        MarkRenderOverridesDirty();
+    }
+}
+
+void ClearRenderLightImpulses() noexcept
+{
+    bool had_any = false;
+    {
+        std::lock_guard lock(g_overrides_mutex);
+        had_any = g_active_impulse_count > 0U;
+        g_impulses = {};
+        g_active_impulse_count = 0U;
+    }
+    if (had_any)
+    {
+        MarkRenderOverridesDirty();
+    }
+}
+
+std::size_t ActiveRenderLightImpulseCount() noexcept
+{
+    std::lock_guard lock(g_overrides_mutex);
+    return g_active_impulse_count;
+}
+
+bool IsNonEmissiveSpellName(std::string_view spell_name) noexcept
+{
+    for (const auto candidate : kNonEmissiveSpellNames)
+    {
+        if (EqualsIgnoreCaseAscii(spell_name, candidate))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ShouldSuppressSpellLight(std::uint16_t module_id, bool is_non_emissive_status) noexcept
+{
+    if (const auto rule = ResolveRenderSpellRule(module_id))
+    {
+        if (rule->suppress.has_value())
+        {
+            return *rule->suppress;
+        }
+    }
+    return is_non_emissive_status;
+}
+
+std::optional<RenderAtmosphereOverride>
+GetBuiltinAtmospherePreset(std::string_view preset_name) noexcept
+{
+    if (EqualsIgnoreCaseAscii(preset_name, "camp"))
+    {
+        return RenderAtmosphereOverride{
+            .region = SceneCamp,
+            .day_phase = 0.85F,
+            .radiance_gain = 1.25F,
+            .radiance_reach = 1.15F,
+            .shadow_strength = 0.85F,
+            .ao_strength = 1.05F,
+            .rim_strength = 0.90F,
+            .shaft_strength = 0.40F,
+            .fog_density = 0.12F,
+            .fog_color = 0x2A1F18U,
+            .environment_light = true,
+        };
+    }
+    if (EqualsIgnoreCaseAscii(preset_name, "torch"))
+    {
+        return RenderAtmosphereOverride{
+            .region = SceneMine,
+            .radiance_gain = 1.35F,
+            .radiance_reach = 1.20F,
+            .shadow_strength = 1.15F,
+            .ao_strength = 1.20F,
+            .rim_strength = 0.75F,
+            .fog_density = 0.18F,
+            .fog_color = 0x1D140EU,
+            .environment_light = true,
+        };
+    }
+    if (EqualsIgnoreCaseAscii(preset_name, "crystal"))
+    {
+        return RenderAtmosphereOverride{
+            .region = SceneMine,
+            .radiance_gain = 1.30F,
+            .radiance_reach = 1.25F,
+            .shadow_strength = 0.90F,
+            .ao_strength = 1.05F,
+            .rim_strength = 1.15F,
+            .shaft_strength = 0.85F,
+            .fog_density = 0.15F,
+            .fog_color = 0x1A2338U,
+            .environment_light = true,
+        };
+    }
+    if (EqualsIgnoreCaseAscii(preset_name, "sanctuary"))
+    {
+        return RenderAtmosphereOverride{
+            .region = SceneOutdoor,
+            .day_phase = 0.35F,
+            .radiance_gain = 1.20F,
+            .radiance_reach = 1.30F,
+            .shadow_strength = 0.75F,
+            .ao_strength = 0.90F,
+            .rim_strength = 1.10F,
+            .shaft_strength = 1.25F,
+            .fog_density = 0.08F,
+            .fog_color = 0xEAE0C5U,
+            .environment_light = true,
+        };
+    }
+    if (EqualsIgnoreCaseAscii(preset_name, "lava"))
+    {
+        return RenderAtmosphereOverride{
+            .region = SceneMine,
+            .radiance_gain = 1.45F,
+            .radiance_reach = 1.15F,
+            .shadow_strength = 1.10F,
+            .ao_strength = 1.15F,
+            .rim_strength = 1.05F,
+            .fog_density = 0.22F,
+            .fog_color = 0x3A1208U,
+            .environment_light = true,
+        };
+    }
+    if (EqualsIgnoreCaseAscii(preset_name, "storm"))
+    {
+        return RenderAtmosphereOverride{
+            .region = SceneOutdoor,
+            .day_phase = 0.72F,
+            .radiance_gain = 1.10F,
+            .radiance_reach = 1.10F,
+            .shadow_strength = 1.05F,
+            .ao_strength = 1.15F,
+            .rim_strength = 1.25F,
+            .shaft_strength = 0.65F,
+            .fog_density = 0.26F,
+            .fog_color = 0x1E2A3AU,
+            .weather = 2,
+            .environment_light = true,
+        };
+    }
+    return std::nullopt;
 }
 
 std::vector<RenderVramLightRule> GetEffectiveVramLightRules()
@@ -1250,6 +1867,13 @@ bool ParseRenderOverridesToml(std::string_view text, RenderOverrides& out)
         return false;
     }
     const toml::table& root = parsed.table();
+    if (const auto* schema = root.get_as<std::int64_t>("schema"))
+    {
+        if (schema->get() != kRenderTomlSchemaVersion)
+        {
+            return false;
+        }
+    }
     if (const auto* atmo = root["atmosphere"].as_table())
     {
         ApplyAtmosphereTable(*atmo, out.global_atmosphere);
@@ -1259,6 +1883,7 @@ bool ParseRenderOverridesToml(std::string_view text, RenderOverrides& out)
     ParseLightArray(root["lights"].as_array(), out);
     ParseVramRuleArray(root["vram_rules"].as_array(), out);
     ParseMaterialTables(root["materials"].as_table(), out);
+    ParseImpulseTables(root["impulses"].as_table(), out);
     SanitizeOverrides(out);
     return true;
 }
