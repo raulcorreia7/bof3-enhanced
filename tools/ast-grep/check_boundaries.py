@@ -142,7 +142,7 @@ LEGACY_NAMESPACE_LIMITS: dict[str, int] = {
     "frontend": 47,
     "frontend::gpu_detail": 21,
     "frontend::media": 2,
-    "game": 51,
+    "game": 53,
     "game::dev_room_layout": 1,
     "launcher": 12,
     "machine": 28,

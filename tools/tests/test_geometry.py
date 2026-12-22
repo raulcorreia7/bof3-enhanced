@@ -98,12 +98,12 @@ class GeometryChecks(unittest.TestCase):
             captured.append(cmd)
             (Path(env["GPU_GEOMETRY_TRACE"])).write_text("", encoding="utf-8")
 
-        with tempfile.TemporaryDirectory() as tmp:
-            with (
-                mock.patch.dict(os.environ, {"BOF3_DISC": "/fake/disc.cue"}),
-                mock.patch.object(check_geometry.subprocess, "run", side_effect=fake_subprocess_run),
-            ):
-                check_geometry.run("./bof3-enhanced", Path(tmp), 1, False)
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.dict(os.environ, {"BOF3_DISC": "/fake/disc.cue"}),
+            mock.patch.object(check_geometry.subprocess, "run", side_effect=fake_subprocess_run),
+        ):
+            check_geometry.run("./bof3-enhanced", Path(tmp), 1, False)
         self.assertEqual(len(captured), 1)
         cmd = captured[0]
         self.assertIn("cheats.monster_level_scaling=off", cmd)

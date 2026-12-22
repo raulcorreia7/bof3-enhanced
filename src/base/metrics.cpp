@@ -893,6 +893,10 @@ FrameSummary Metrics::ComputeSummary(std::size_t max_frames) const noexcept
 void Metrics::FillFrameDistributions(const PlainRecord* records, std::size_t count,
                                      FrameSummary& summary) noexcept
 {
+    if (count == 0U)
+    {
+        return;
+    }
     std::vector<std::uint32_t> active(count);
     std::vector<std::uint32_t> blocking(count);
     std::uint64_t active_sum = 0ULL;
@@ -917,6 +921,10 @@ void Metrics::FillFrameDistributions(const PlainRecord* records, std::size_t cou
 void Metrics::FillSubsystemDistributions(const PlainRecord* records, std::size_t count,
                                          std::size_t subsystem, SubsystemSummary& out) noexcept
 {
+    if (count == 0U)
+    {
+        return;
+    }
     std::vector<std::uint32_t> active;
     std::vector<std::uint32_t> blocking;
     active.reserve(count);
