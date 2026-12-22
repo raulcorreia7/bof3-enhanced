@@ -8,6 +8,11 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- In-world Dev Room HUD (top-center wing nameplate and nearby station prompt, top-right live 3x3
+  Grand Hall minimap with built-in and modder pedestals plus return beacon, bottom quick-jump strip
+  with `1-9` wing warps and `R` return), per-wing floor palettes, auto-slotted Southwest Modder Wing
+  pedestals when `dev.add_station` omits `x, y`, and Diagnostics lab workbench actions wired to all
+  extended runtime testing hooks.
 - Added the `render.*` modding API (`render.lighting`, `render.atmosphere`, `render.lights`, and
   `render.materials`, gated by `render.write` and dormant under `--vanilla`) covering per-spell
   lighting overrides, global and per-area atmosphere profiles (including fog density/color, solar

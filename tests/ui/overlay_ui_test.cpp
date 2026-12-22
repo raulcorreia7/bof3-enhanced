@@ -7631,10 +7631,86 @@ void TestTouchGamepadFeaturesAndScroll()
     TestTouchBackendTapDragAndCancel();
 }
 
+machine::DevRoomHudSnapshot MakeSampleDevRoomHud()
+{
+    machine::DevRoomHudSnapshot snap{};
+    snap.in_dev_room = true;
+    snap.player_x = 24;
+    snap.player_y = 60;
+    snap.active_wing = 8;
+    std::snprintf(snap.wing_name, sizeof(snap.wing_name), "Modder Wing");
+    snap.wing_color = 0x52B5D9FFU;
+    snap.nearby_station_index = 8;
+    std::snprintf(snap.nearby_label, sizeof(snap.nearby_label), "Modder Wing");
+    std::snprintf(snap.nearby_detail, sizeof(snap.nearby_detail),
+                  "Luau and native extension rows and stations.");
+    snap.return_pad_x = 50;
+    snap.return_pad_y = 40;
+    constexpr std::array<std::pair<int, int>, 9> kCoords = {
+        {{50, 36}, {50, 20}, {75, 40}, {25, 40}, {50, 61}, {25, 20}, {75, 20}, {75, 61}, {25, 61}}};
+    for (int i = 0; i < 9; ++i)
+    {
+        auto& st = snap.stations[i];
+        st.x = kCoords[static_cast<std::size_t>(i)].first;
+        st.y = kCoords[static_cast<std::size_t>(i)].second;
+        st.is_modder = false;
+    }
+    snap.stations[9].x = 19;
+    snap.stations[9].y = 57;
+    snap.stations[9].is_modder = true;
+    snap.station_count = 10;
+    return snap;
+}
+
+void TestDevRoomHudRendersProbes()
+{
+    Gui gui;
+    const ui::Vec2 size{1280.0F, 720.0F};
+    gui.Begin(size);
+    const machine::DevRoomHudSnapshot snap = MakeSampleDevRoomHud();
+    ui::Probe probe;
+    const ui::UIFrame frame = ui::MakeFrame(size, 1.0F, {});
+    const ui::Canvas canvas(gui.backend.get(), frame, &probe);
+    HudScene scene{};
+    scene.dev_room_hud = &snap;
+    DrawHudScene(canvas, scene);
+    gui.End();
+
+    auto find_probe = [&](std::string_view name) -> const ui::ProbeItem*
+    {
+        for (const ui::ProbeItem& item : probe.items)
+        {
+            if (item.name == name)
+            {
+                return &item;
+            }
+        }
+        return nullptr;
+    };
+    const ui::ProbeItem* minimap = find_probe("dev-room-minimap");
+    const ui::ProbeItem* nameplate = find_probe("dev-room-nameplate");
+    const ui::ProbeItem* quickbar = find_probe("dev-room-quickbar");
+    CHECK(minimap != nullptr);
+    CHECK(nameplate != nullptr);
+    CHECK(quickbar != nullptr);
+    if (minimap != nullptr && nameplate != nullptr)
+    {
+        CHECK(nameplate->rect.x1 <= minimap->rect.x0);
+    }
+    if (const char* dir = std::getenv("TEST_UI_SHOTS"))
+    {
+        gui.Begin(size);
+        DrawHudScene(ui::Canvas(gui.backend.get(), frame), scene);
+        Shot(dir, "dev_room_hud", gui.backend.get(), size);
+        gui.End();
+    }
+}
+
 void RunInputAndTouchTests()
 {
     TestTouchControlsDrawMatchesHitTest();
     TestTouchGamepadFeaturesAndScroll();
+    TestDevRoomHudRendersProbes();
     TestFontAtlasCacheFitAndDirtyRect();
     TestPerCharLevelLockAndQolToggles();
     TestHardcoreAndVanillaLockout();

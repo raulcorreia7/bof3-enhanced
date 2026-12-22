@@ -40,9 +40,19 @@ The canonical layout geometry lives in `src/game/dev_room_layout.h` and is verif
 no overlap with the return pad). Mod and native extensions can register additional physical stations
 through `machine::DevRoomRegisterWorldExtension` or `dev.add_station` in Luau.
 
+### In-world HUD and quick jumps
+
+While walking inside area 190 with the workbench closed, Enhanced renders a live Dev Room HUD:
+
+- **Top-center wing nameplate**: current wing name, color accent bar, player grid coordinates `(x, y)`, and contextual nearby station prompt.
+- **Top-right Grand Hall minimap**: live 100x80 footprint with all nine color-coded wings, connecting corridors, amber built-in station pads, cyan modder pedestals, silver return-pad beacon, and live player dot.
+- **Bottom-center quick-jump bar**: `1-9` jumps directly to any built-in hall pad, `R` returns to the saved field position, and `F9` opens the workbench overlay.
+
+Mod stations registered through `dev.add_station` without explicit `x, y` coordinates automatically slot onto open pedestal positions inside the Southwest **Modder Wing** (`kModderPedestalSlots` in `src/game/dev_room_layout.h`).
+
 ### Extended testing hooks
 
-`machine::DevRoom` in `src/api/runtime/dev_room.h` exposes trailing defaulted testing hooks:
+`machine::DevRoom` in `src/api/runtime/dev_room.h` exposes trailing defaulted testing hooks, all wired into the Diagnostics lab actions and quick-jump controls:
 
 - `warp_area_at(area, x, y)`: exact cell warp in the field
 - `set_bgm(bgm_id)`: audition any BGM track (`0` stops BGM)
@@ -50,6 +60,7 @@ through `machine::DevRoomRegisterWorldExtension` or `dev.add_station` in Luau.
 - `set_party_stats(character_index, hp, ap)` and `set_zenny(amount)`: exact stat/currency stress tests
 - `set_battle_all_enemies_hp(hp)` and `set_battle_party_full()`: fast battle verification
 - `hall_station_count()` / `hall_station(index, out)`: enumerate every built-in physical station
+- `hud_snapshot(out)`: read-only snapshot powering the live wing nameplate, minimap, and station prompt
 
 ## Map and halls
 
@@ -136,7 +147,7 @@ open. Add new tabs by extending `machine::DevRoom`, `DevRoomTab`, and the
 ## Extending the Dev Room
 
 The overlay is catalog-driven through `machine::DevRoom` in `src/api/runtime/dev_room.h`. Mods that
-are compiled into the game module—or native code linked against the runtime API—can register
+are compiled into the game module (or native code linked against the runtime API) can register
 additional searchable rows and optional actions:
 
 ```cpp

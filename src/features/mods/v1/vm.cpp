@@ -1736,8 +1736,8 @@ struct Vm::Impl
         luaL_checktype(state, kMinArgIdx, LUA_TTABLE);
         DevRoomStationSpec spec{
             .room = TableOptInt(state, kMinArgIdx, "room", 0),
-            .x = TableOptInt(state, kMinArgIdx, "x", 40),
-            .y = TableOptInt(state, kMinArgIdx, "y", 40),
+            .x = TableOptInt(state, kMinArgIdx, "x", -1),
+            .y = TableOptInt(state, kMinArgIdx, "y", -1),
             .id = TableOptStr(state, kMinArgIdx, "id"),
             .label = TableOptStr(state, kMinArgIdx, "label"),
             .detail = TableOptStr(state, kMinArgIdx, "detail"),

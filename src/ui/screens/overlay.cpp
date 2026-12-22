@@ -213,9 +213,24 @@ const frontend::TouchPadController* ActiveTouchPad(const OverlayState& ov) noexc
     return ov.cfg.input != nullptr ? ov.cfg.input->TouchPad() : nullptr;
 }
 
+bool ReadDevRoomHud(const OverlayState& ov, machine::DevRoomHudSnapshot& out) noexcept
+{
+    out = {};
+    if (ov.mode != OverlayMode::Hidden || ov.cfg.game == nullptr ||
+        ov.cfg.game->dev_room.hud_snapshot == nullptr)
+    {
+        return false;
+    }
+    return ov.cfg.game->dev_room.hud_snapshot(out) && out.in_dev_room;
+}
+
 bool NeedsOverlayUI(const OverlayState& ov) noexcept
 {
     if (ov.cfg.script_hud_visible && ov.cfg.script_hud_visible())
+    {
+        return true;
+    }
+    if (machine::DevRoomHudSnapshot snap{}; ReadDevRoomHud(ov, snap))
     {
         return true;
     }
@@ -350,6 +365,43 @@ bool HandleConsoleToggleKey(OverlayState& ov, const SDL_Event& event)
     return true;
 }
 
+bool HandleDevRoomQuickJumpKey(OverlayState& ov, const SDL_Event& event)
+{
+    if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat || ov.mode != OverlayMode::Hidden ||
+        ov.cfg.game == nullptr || ov.cfg.settings == nullptr || !ov.cfg.settings->developer_mode)
+    {
+        return false;
+    }
+    if ((event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0U)
+    {
+        return false;
+    }
+    machine::DevRoomHudSnapshot snap{};
+    if (!ReadDevRoomHud(ov, snap))
+    {
+        return false;
+    }
+    const machine::DevRoom& svc = ov.cfg.game->dev_room;
+    if (event.key.key == SDLK_R && svc.exit_world_room != nullptr)
+    {
+        (void)svc.exit_world_room();
+        return true;
+    }
+    if (event.key.key >= SDLK_1 && event.key.key <= SDLK_9 && svc.hall_station != nullptr &&
+        svc.warp_area_at != nullptr && svc.diagnostics != nullptr)
+    {
+        const int idx = static_cast<int>(event.key.key - SDLK_1);
+        machine::DevRoomWorldStation st{};
+        machine::DevRoomDiagnostics diag{};
+        if (svc.hall_station(idx, st) && svc.diagnostics(diag))
+        {
+            (void)svc.warp_area_at(diag.area, st.x, st.y + 1);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool HandleDevRoomToggleKey(OverlayState& ov, const SDL_Event& event)
 {
     if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat || event.key.key != SDLK_F9 ||
@@ -434,7 +486,8 @@ void OnSDLEvent(OverlayState& ov, const SDL_Event& event)
         return;
     }
     if (HandleConsoleToggleKey(ov, event) || HandleDevRoomToggleKey(ov, event) ||
-        event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED)
+        HandleDevRoomQuickJumpKey(ov, event) || event.type == SDL_EVENT_GAMEPAD_ADDED ||
+        event.type == SDL_EVENT_GAMEPAD_REMOVED)
     {
         return;
     }
@@ -507,7 +560,10 @@ bool HasActiveHud(const OverlayState& ov, const Settings* st) noexcept
     const bool covered = ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::Radial ||
                          ov.mode == OverlayMode::Console || ov.mode == OverlayMode::PocketGuide ||
                          ov.mode == OverlayMode::DevRoom;
+    machine::DevRoomHudSnapshot dev_hud{};
+    const bool has_dev_hud = ReadDevRoomHud(ov, dev_hud);
     const bool has_hud =
+        has_dev_hud ||
         (st != nullptr && (st->metrics_hud_mode > 0 || st->input_display || st->info_panel ||
                            (!overlay_detail::AssistsLocked(ov) && st->cheats.desert_compass))) ||
         ov.mode == OverlayMode::QuickPause || ov.mode == OverlayMode::RewindBar ||
@@ -602,6 +658,8 @@ void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false,
     const bool in_rewind = ov.mode == OverlayMode::RewindBar;
     machine::InfoPanel panel;
     const bool has_panel = ReadInfoPanel(ov, st, panel);
+    machine::DevRoomHudSnapshot dev_hud{};
+    const bool has_dev_hud = ReadDevRoomHud(ov, dev_hud);
     const HudScene scene{
         .metrics = &ov.metrics,
         .level = st != nullptr ? st->metrics_hud_mode : 0,
@@ -620,6 +678,7 @@ void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false,
         .info_panel = has_panel ? &panel : nullptr,
         .card_save_status = ov.card_save.status_label,
         .touch_pad = ActiveTouchPad(ov),
+        .dev_room_hud = has_dev_hud ? &dev_hud : nullptr,
     };
     DrawHudScene(ui::Canvas(ov.active_backend, frame), scene);
     if (in_rewind && !suppress_rewind_input)
