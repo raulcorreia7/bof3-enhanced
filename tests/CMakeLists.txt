@@ -618,6 +618,29 @@ if(TARGET bof3-enhanced)
     )
 endif()
 
+if(TARGET bof3_classic_config AND TARGET bof3_host_classic)
+    if(
+        CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
+        OR (NOT DEFINED CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED
+            AND CMAKE_LINK_GROUP_USING_RESCAN_SUPPORTED)
+    )
+        set(_classic_parity_psx_link "$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend,bof3_host_classic>")
+    else()
+        set(_classic_parity_psx_link bof3_psx bof3_psx_backend bof3_host_classic)
+    endif()
+    bof3_add_test(
+        classic_vanilla_parity_test
+        app/classic_vanilla_parity_test.cpp
+        LIBS bof3_classic_config ${_classic_parity_psx_link} SDL3::SDL3
+    )
+    set_tests_properties(
+        classic_vanilla_parity_test
+        PROPERTIES
+            LABELS small
+            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+    )
+endif()
+
 if(TARGET bof3-classic-headless)
     add_test(
         NAME classic_headless_boot
