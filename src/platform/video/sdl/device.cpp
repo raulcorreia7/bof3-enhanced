@@ -640,18 +640,20 @@ std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
     want[static_cast<std::size_t>(PostSlot::FsrRcas)] = want_fsr;
     want[static_cast<std::size_t>(PostSlot::DisplayPre)] = want_disp_post;
     want[static_cast<std::size_t>(PostSlot::DisplayMid)] = want_disp_mid;
+    const bool battle_reveal_active =
+        g.present.BattleRevealActiveFor(g.present.environment[0].region) ||
+        g.present.BattleRevealActiveFor(g.present.environment[1].region);
     want[static_cast<std::size_t>(PostSlot::LightMidpoint)] =
-        g.LightingEnabled() && g.motion_state.motion_interpolation_mode > 0;
-    want[static_cast<std::size_t>(PostSlot::LightMask)] = g.LightingEnabled();
+        (g.LightingEnabled() || battle_reveal_active) &&
+        g.motion_state.motion_interpolation_mode > 0;
+    want[static_cast<std::size_t>(PostSlot::LightMask)] =
+        g.LightingEnabled() || battle_reveal_active;
     want[static_cast<std::size_t>(PostSlot::MaterialNormal)] =
         g.LightingEnabled() &&
         (g.present.material_normal_pages[0] || g.present.material_normal_pages[1]);
     want[static_cast<std::size_t>(PostSlot::MaterialNormalMidpoint)] =
         want[static_cast<std::size_t>(PostSlot::MaterialNormal)] &&
         g.motion_state.motion_interpolation_mode > 0;
-    const bool battle_reveal_active =
-        g.present.BattleRevealActiveFor(g.present.environment[0].region) ||
-        g.present.BattleRevealActiveFor(g.present.environment[1].region);
     want[static_cast<std::size_t>(PostSlot::BattleActor)] = battle_reveal_active;
     want[static_cast<std::size_t>(PostSlot::BattleActorMidpoint)] =
         battle_reveal_active && g.motion_state.motion_interpolation_mode > 0;
@@ -726,8 +728,9 @@ void WarmDeferredPipelines()
                              kLightCompositeSpvLen, kPostFmt, kLightCompositeSamplers, kModUbos);
     (void)EnsurePostPipeline(PostPass(PostSlot::FieldEffects), kFieldEffectsSpv,
                              kFieldEffectsSpvLen, kPostFmt, kFieldEffectsSamplers, kModUbos);
+    constexpr std::uint32_t kBattleRevealSamplers = 3U;
     (void)EnsurePostPipeline(PostPass(PostSlot::BattleReveal), kBattleRevealSpv,
-                             kBattleRevealSpvLen, kPostFmt, kLightAoSamplers, 1U);
+                             kBattleRevealSpvLen, kPostFmt, kBattleRevealSamplers, 1U);
     (void)EnsurePostPipeline(PostPass(PostSlot::LightEven), kLightCascadeSpv, kLightCascadeSpvLen,
                              light_fmt, kLightCascadeSamplers, 1U);
     (void)EnsurePostPipeline(PostPass(PostSlot::LightOdd), kLightCascadeSpv, kLightCascadeSpvLen,
@@ -1352,6 +1355,7 @@ void ClearLightPages() noexcept
     gpu.present.light_sources = {};
     gpu.present.material_normal_pages = {};
     gpu.present.battle_reveal_pages = {};
+    gpu.present.battle_reveal_midpoint_pages = {};
     gpu.present.game_ui_pages = {};
     gpu.present.top_fade_pages = {};
     gpu.present.game_ui_cleared = {};
@@ -1596,6 +1600,7 @@ void BeginLightPage(FieldEnvironment environment)
     gpu.present.light_sources[index] = environment.region == SceneCamp;
     gpu.present.material_normal_pages[index] = false;
     gpu.present.battle_reveal_pages[index] = false;
+    gpu.present.battle_reveal_midpoint_pages[index] = false;
     gpu.present.game_ui_pages[index] = false;
     gpu.present.top_fade_pages[index] = false;
     gpu.present.game_ui_cleared[index] = false;
@@ -1630,6 +1635,8 @@ void ActivateWorldLightPage(FieldEnvironment environment)
     {
         gpu.present.scene_layer = psx::SceneLayer::Inactive;
         gpu.present.light_pages[index] = false;
+        gpu.present.battle_reveal_pages[index] = false;
+        gpu.present.battle_reveal_midpoint_pages[index] = false;
         gpu.present.light_page_tick[index].reset();
         return;
     }
@@ -1651,6 +1658,8 @@ void ClearInactiveLightPageIfNewTick(GPUContext& gpu) noexcept
     if (gpu.present.light_page_tick[index] != tick)
     {
         gpu.present.light_pages[index] = false;
+        gpu.present.battle_reveal_pages[index] = false;
+        gpu.present.battle_reveal_midpoint_pages[index] = false;
         gpu.present.light_page_tick[index].reset();
     }
 }

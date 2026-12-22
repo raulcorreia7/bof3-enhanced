@@ -1247,8 +1247,10 @@ void InterpolateFractionalVertices(FieldMotion::FractionalFrame& frac, float alp
 
 void ClearFractionalTargets(FieldMotion& motion)
 {
+    auto& gpu = ActiveGPU();
     const auto& frac = motion.fractional;
     constexpr int kPageHeight = kWideBaseHeight / 2;
+    const auto page_idx = DisplayPageIndex(motion.page);
     const SDL_Rect clear_1x{0, motion.page, kWideBaseWidth, kPageHeight};
     const SDL_Rect clear_rect = ScaleRect(WideScissorRect(clear_1x, frac.extra_cols), motion.scale);
     FillTargetRect(motion.target.Get(), motion.width * motion.scale,
@@ -1256,27 +1258,24 @@ void ClearFractionalTargets(FieldMotion& motion)
                    frac.clear_g, frac.clear_b);
     motion.msaa_dirty_rect = motion.msaa_target ? clear_rect : SDL_Rect{0, 0, 0, 0};
     motion.msaa_needs_resolve = false;
+    gpu.present.battle_reveal_midpoint_pages[page_idx] = false;
     if (!frac.has_light_mask)
     {
         return;
     }
-    if (auto* midpoint_mask = PostPass(PostSlot::LightMidpoint).target.Get())
-    {
-        FillTargetRect(midpoint_mask, motion.width, kWideBaseHeight,
-                       {0, motion.page, static_cast<int>(motion.width), kPageHeight}, 0, 0, 0);
-    }
+    const SDL_Rect page_clear{0, motion.page, static_cast<int>(motion.width), kPageHeight};
+    ClearPostPage(PostSlot::LightMidpoint, motion.width, page_clear);
     if (auto* midpoint_mat = PostPass(PostSlot::MaterialNormalMidpoint).target.Get())
     {
         constexpr std::uint8_t kFlatNormalByte = 128U;
         constexpr std::uint8_t kDefaultRoughnessByte = 217U;
-        FillTargetRect(midpoint_mat, motion.width, kWideBaseHeight,
-                       {0, motion.page, static_cast<int>(motion.width), kPageHeight},
-                       kFlatNormalByte, kFlatNormalByte, kDefaultRoughnessByte);
+        FillTargetRect(midpoint_mat, motion.width, kWideBaseHeight, page_clear, kFlatNormalByte,
+                       kFlatNormalByte, kDefaultRoughnessByte);
     }
-    if (auto* midpoint_actor = PostPass(PostSlot::BattleActorMidpoint).target.Get())
+    if (gpu.present.BattleRevealEnabled() &&
+        IsBattleRegion(gpu.present.environment[page_idx].region))
     {
-        FillTargetRect(midpoint_actor, motion.width, kWideBaseHeight,
-                       {0, motion.page, static_cast<int>(motion.width), kPageHeight}, 0, 0, 0);
+        ClearPostPage(PostSlot::BattleActorMidpoint, motion.width, page_clear);
     }
 }
 
@@ -1531,6 +1530,10 @@ void PrepareFractionalMotionForPresent(SDL_GPUCommandBuffer* cmd)
     {
         frac.valid = false;
         return;
+    }
+    if (frac.has_light_mask)
+    {
+        PrepareLightPipeline(PostPass(PostSlot::LightMask));
     }
     const bool reproject_unmatched = FractionalModeActive();
     InterpolateFractionalVertices(frac, alpha, motion.scale == 1U, reproject_unmatched);

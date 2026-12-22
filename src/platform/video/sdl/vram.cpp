@@ -1933,6 +1933,7 @@ void RestorePage(const std::uint8_t* info, std::size_t page)
     gpu.present.light_sources[page] = info[1] != 0;
     gpu.present.material_normal_pages[page] = false;
     gpu.present.battle_reveal_pages[page] = false;
+    gpu.present.battle_reveal_midpoint_pages[page] = false;
     gpu.present.game_ui_pages[page] = false;
     gpu.present.top_fade_pages[page] = false;
     gpu.present.game_ui_cleared[page] = false;
@@ -2526,12 +2527,12 @@ extern "C"
         return static_cast<bool>(gpu.targets.light_mask_dst);
     }
 
-    bool EnsureMaterialNormalDst(unsigned width)
+    SDL_GPUTexture* EnsureMaterialNormalDst(unsigned width)
     {
         auto& gpu = ActiveGPU();
         if (width == 0U || !gpu.res.device)
         {
-            return false;
+            return nullptr;
         }
         if (!gpu.targets.material_normal_dst || gpu.targets.material_normal_dst_w != width)
         {
@@ -2539,15 +2540,15 @@ extern "C"
                 CreateVRAMTexture(width, kWideBaseHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
             gpu.targets.material_normal_dst_w = gpu.targets.material_normal_dst ? width : 0U;
         }
-        return static_cast<bool>(gpu.targets.material_normal_dst);
+        return gpu.targets.material_normal_dst.Get();
     }
 
-    bool EnsureBattleActorDst(unsigned width)
+    SDL_GPUTexture* EnsureBattleActorDst(unsigned width)
     {
         auto& gpu = ActiveGPU();
         if (width == 0U || !gpu.res.device)
         {
-            return false;
+            return nullptr;
         }
         if (!gpu.targets.battle_actor_dst || gpu.targets.battle_actor_dst_w != width)
         {
@@ -2555,7 +2556,7 @@ extern "C"
                 CreateVRAMTexture(width, kWideBaseHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
             gpu.targets.battle_actor_dst_w = gpu.targets.battle_actor_dst ? width : 0U;
         }
-        return static_cast<bool>(gpu.targets.battle_actor_dst);
+        return gpu.targets.battle_actor_dst.Get();
     }
 
     bool CanMirrorMoveImageLightMask(const platform::GPUContext& gpu, const SDL_Rect& src_r,
@@ -2582,12 +2583,15 @@ extern "C"
     }
 
     void MirrorOptionalMask(SDL_GPUCopyPass* copy, bool enabled, PostSlot slot,
-                            SDL_GPUTexture* dst_tex, bool (*ensure_dst)(unsigned),
-                            const SDL_Rect& mask_src_r, int mask_dx, int dy, bool overlaps)
+                            SDL_GPUTexture* (*ensure_dst)(unsigned), const SDL_Rect& mask_src_r,
+                            int mask_dx, int dy, bool overlaps)
     {
         const auto& pass = PostPass(slot);
-        if (enabled && pass.target && std::cmp_equal(pass.target_w, WideLogicalWidth()) &&
-            ensure_dst(pass.target_w))
+        if (!enabled || !pass.target || !std::cmp_equal(pass.target_w, WideLogicalWidth()))
+        {
+            return;
+        }
+        if (SDL_GPUTexture* dst_tex = ensure_dst(pass.target_w))
         {
             CopyMoveImageTarget(copy, pass.target.Get(), dst_tex, mask_src_r, mask_dx, dy, overlaps,
                                 1);
@@ -2629,11 +2633,9 @@ extern "C"
                             gpu.targets.light_mask_dst.Get(), mask_src_r, mask_dx, dy, overlaps, 1);
         const auto sp = static_cast<std::size_t>(src_page);
         MirrorOptionalMask(copy, gpu.present.material_normal_pages[sp], PostSlot::MaterialNormal,
-                           gpu.targets.material_normal_dst.Get(), EnsureMaterialNormalDst,
-                           mask_src_r, mask_dx, dy, overlaps);
+                           EnsureMaterialNormalDst, mask_src_r, mask_dx, dy, overlaps);
         MirrorOptionalMask(copy, gpu.present.battle_reveal_pages[sp], PostSlot::BattleActor,
-                           gpu.targets.battle_actor_dst.Get(), EnsureBattleActorDst, mask_src_r,
-                           mask_dx, dy, overlaps);
+                           EnsureBattleActorDst, mask_src_r, mask_dx, dy, overlaps);
         if (full_w && src_r.h == kPageHeight && src_r.y == src_page * kPageHeight &&
             dy == dst_page * kPageHeight)
         {

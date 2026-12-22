@@ -84,5 +84,5 @@ void main()
         vec3 tinted = mix(actor.rgb, actor.rgb * tint * 1.15, 0.22);
         outRgb = mix(base.rgb, tinted, 0.54) + tint * (rim * 0.28);
     }
-    result.rgb = clamp(outRgb, vec3(0.0), vec3(1.0));
+    result.rgb = params.w > 0.5 ? max(outRgb, vec3(0.0)) : clamp(outRgb, vec3(0.0), vec3(1.0));
 }

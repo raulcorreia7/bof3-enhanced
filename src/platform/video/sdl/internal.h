@@ -905,6 +905,7 @@ struct GPUPresentConfig
     std::array<bool, 2> light_sources{};
     std::array<bool, 2> material_normal_pages{};
     std::array<bool, 2> battle_reveal_pages{};
+    std::array<bool, 2> battle_reveal_midpoint_pages{};
     std::array<std::optional<std::uint64_t>, 2> light_page_tick{};
     bool pending_world_layer = false;
     FieldEnvironment pending_world_env{};
@@ -1345,6 +1346,8 @@ inline int ComputeRenderExtraCols(int present_extra, bool keep_overscan, bool so
 }
 
 void ClearLightPages() noexcept;
+void PrepareLightPipeline(PostPassResource& slot);
+void ClearPostPage(PostSlot slot, unsigned width, const SDL_Rect& clear);
 void ActivateWorldLightPage(FieldEnvironment environment);
 void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment);
 void SetDrawBucketNow(psx::DrawBucket bucket);
