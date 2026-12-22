@@ -1,5 +1,6 @@
 #include "base/fs.h"
 #include "base/os.h"
+#include "updater/component_updater.h"
 #include "updater/update.h"
 
 #include <algorithm>
@@ -798,6 +799,25 @@ void RemoveExtractionDirectory(const std::filesystem::path& dest_dir)
     std::filesystem::remove_all(dest_dir, ec);
 }
 
+[[nodiscard]] std::optional<std::string> FindForbiddenMovieInTree(const std::filesystem::path& root)
+{
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root, ec))
+    {
+        if (ec || !entry.is_regular_file(ec))
+        {
+            continue;
+        }
+        const auto rel = std::filesystem::relative(entry.path(), root, ec);
+        if (!ec && IsForbiddenBundledMoviePath(rel.generic_string()))
+        {
+            return std::format("update archive bundles forbidden opening movie '{}'",
+                               rel.generic_string());
+        }
+    }
+    return std::nullopt;
+}
+
 UpdateExtractResult FinalizeExtractedArchive(const std::filesystem::path& dest_dir,
                                              bool for_game_install)
 {
@@ -808,6 +828,11 @@ UpdateExtractResult FinalizeExtractedArchive(const std::filesystem::path& dest_d
         {
             RemoveExtractionDirectory(dest_dir);
             return ExtractFailure("update archive does not contain a valid bof3-enhanced install");
+        }
+        if (auto err = FindForbiddenMovieInTree(*root))
+        {
+            RemoveExtractionDirectory(dest_dir);
+            return ExtractFailure(std::move(*err));
         }
         return UpdateExtractResult{.ok = true, .payload_dir = *root, .message = {}};
     }

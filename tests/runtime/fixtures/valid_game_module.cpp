@@ -54,6 +54,10 @@ extern "C" CORE_EXPORT bool EngineGameModuleInit(const machine::GameModuleHost* 
                 .main = &StubMain,
             },
         .export_text = nullptr,
+        .module_git_commit = "testmod",
+        .module_git_commit_full = "testmodfull",
+        .decomp_git_commit = "testdec",
+        .decomp_git_commit_full = "testdecfull",
     };
     return true;
 }

@@ -138,7 +138,8 @@ if(ENHANCED_SHARED_GAME_MODULE)
             bof3_code_enhanced
             bof3_warnings
     )
-    add_dependencies(bof3_game_module bof3_game bof3_game_save bof3_game_ui_skin)
+    add_dependencies(bof3_game_module bof3_game bof3_game_save bof3_game_ui_skin bof3_build_commit)
+    target_include_directories(bof3_game_module PRIVATE "${ENGINE_BUILD_COMMIT_INCLUDE_DIR}")
     if(BOF3_SIM)
         target_compile_definitions(bof3_game_module PRIVATE ENHANCED_WITH_SIM=1)
         target_link_libraries(
@@ -161,7 +162,7 @@ if(ENHANCED_SHARED_GAME_MODULE)
         target_link_libraries(bof3_game_module PRIVATE content::retail)
     endif()
     bof3_configure_shared_game_module(bof3_game_module ENGINE bof3-enhanced)
-elseif(BOF3_ANDROID_APP OR IOS)
+elseif(IOS)
     target_sources(bof3-enhanced PRIVATE ../../game/qol/desert_directions.cpp ../../game/title/enhanced.cpp)
     if(BOF3_SIM)
         target_compile_definitions(bof3-enhanced PRIVATE ENHANCED_WITH_SIM=1)
