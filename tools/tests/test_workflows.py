@@ -1,15 +1,10 @@
-"""Validate GitHub Actions workflows, composite actions, runner fallbacks, and Android presets."""
+"""Validate GitHub Actions workflows, composite actions, GARM runner expressions, and Android presets."""
 
 from __future__ import annotations
 
 import json
-import os
 import re
-import subprocess
-import tempfile
-import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 try:
@@ -23,36 +18,9 @@ ANDROID_EXPECTED_ABIS = {
     "android-arm64": "arm64-v8a",
     "android-x86_64": "x86_64",
 }
-RESOLVER_JOBS = {
-    "check.yml": "changes",
-    "release.yml": "prepare",
-    "android.yml": "resolve-runners",
-    "desktop.yml": "resolve-runners",
-}
-
-
-class _MockRunnersHandler(BaseHTTPRequestHandler):
-    runners_payload: list[dict[str, object]] = []
-    status_code: int = 200
-
-    def do_GET(self) -> None:  # noqa: N802
-        self.send_response(self.status_code)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        body = json.dumps({"runners": self.runners_payload}).encode("utf-8")
-        self.wfile.write(body)
-
-    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
-        return
-
-
-def _parse_github_output(path: Path) -> dict[str, str]:
-    result: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if "=" in line:
-            key, value = line.split("=", 1)
-            result[key] = value
-    return result
+HOSTED_FALLBACK_RE = re.compile(
+    r"\|\|\s*(?:'(?:ubuntu-26\.04|ubuntu-24\.04|ubuntu-26\.04-arm|windows-2025|macos-latest)'|matrix\.os)"
+)
 
 
 @unittest.skipIf(yaml is None, "PyYAML is required to validate workflow YAML files")
@@ -122,26 +90,33 @@ class WorkflowValidationTest(unittest.TestCase):
             self.assertEqual(cache.get("ANDROID_ABI"), abi)
             self.assertEqual(cache.get("ANDROID_STL"), "c++_shared")
 
-    def test_every_workflow_job_falls_back_to_github_hosted_runners(self) -> None:
+    def test_every_workflow_job_uses_garm_native_runs_on_expression(self) -> None:
         wf_dir = REPO_ROOT / ".github/workflows"
-        for wf_name, resolver_name in RESOLVER_JOBS.items():
-            doc = yaml.safe_load((wf_dir / wf_name).read_text(encoding="utf-8"))
-            jobs = doc["jobs"]
-            self.assertEqual(jobs[resolver_name]["runs-on"], "ubuntu-24.04", wf_name)
-            for job_name, job in jobs.items():
+        for wf_name in ("check.yml", "release.yml", "android.yml", "desktop.yml"):
+            text = (wf_dir / wf_name).read_text(encoding="utf-8")
+            self.assertNotIn("resolve-runners", text, wf_name)
+            self.assertNotIn("RUNNER_PROBE_TOKEN", text, wf_name)
+            doc = yaml.safe_load(text)
+            for job_name, job in doc["jobs"].items():
                 if "uses" in job:
                     continue
                 runs_on = str(job.get("runs-on", ""))
                 condition = str(job.get("if", ""))
-                self.assertNotIn("vars.SELF_HOSTED_", runs_on, f"{wf_name}:{job_name}")
-                self.assertNotIn("vars.DESKTOP_", runs_on, f"{wf_name}:{job_name}")
+                ctx = f"{wf_name}:{job_name}"
+                self.assertIn("github.event_name != 'pull_request_target'", runs_on, ctx)
+                self.assertIn("github.actor == github.repository_owner", runs_on, ctx)
+                self.assertIn(
+                    "github.event.pull_request.head.repo.full_name == github.repository",
+                    runs_on,
+                    ctx,
+                )
+                self.assertIn("vars.USE_GITHUB_HOSTED_RUNNERS != 'true'", runs_on, ctx)
+                self.assertRegex(runs_on, HOSTED_FALLBACK_RE, ctx)
                 self.assertNotRegex(
                     condition,
                     r"vars\.(?:SELF_HOSTED|DESKTOP)_[A-Z0-9_]*\s*!=\s*''",
-                    f"{wf_name}:{job_name}",
+                    ctx,
                 )
-                if job_name != resolver_name:
-                    self.assertIn(" || '", runs_on, f"{wf_name}:{job_name} missing fallback")
 
     def test_no_private_runner_names_or_private_repos_in_github_dir(self) -> None:
         for path in sorted((REPO_ROOT / ".github").rglob("*")):
@@ -151,128 +126,6 @@ class WorkflowValidationTest(unittest.TestCase):
             self.assertNotIn("athena", text, str(path))
             self.assertNotIn("openbof3", text, str(path))
             self.assertNotIn("bof3-studio", text, str(path))
-
-    def test_check_runner_resolver_online_probe_and_fallbacks(self) -> None:
-        doc = yaml.safe_load((REPO_ROOT / ".github/workflows/check.yml").read_text("utf-8"))
-        step = next(s for s in doc["jobs"]["changes"]["steps"] if s.get("id") == "runners")
-        script = step["run"]
-
-        server = HTTPServer(("127.0.0.1", 0), _MockRunnersHandler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        api_url = f"http://127.0.0.1:{server.server_port}"
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-
-                def run_case(
-                    name: str,
-                    *,
-                    env_overrides: dict[str, str],
-                    runners: list[dict[str, object]],
-                    status_code: int = 200,
-                ) -> dict[str, str]:
-                    _MockRunnersHandler.runners_payload = runners
-                    _MockRunnersHandler.status_code = status_code
-                    out_file = Path(tmp) / f"{name}.out"
-                    env = {
-                        "PATH": os.environ.get("PATH", ""),
-                        "GITHUB_OUTPUT": str(out_file),
-                        "GITHUB_REPOSITORY": "raulcorreia7/bof3-enhanced",
-                        "RUNNER_API_URL": api_url,
-                        "EVENT_NAME": "pull_request",
-                        "IS_OWNER": "true",
-                        "IS_FORK": "false",
-                        "RUNNER_PROBE_TOKEN": "test-token",
-                        "SELF_HOSTED_LINUX_RUNNER": "",
-                        "SELF_HOSTED_LINUX_ARM64_RUNNER": "",
-                        "SELF_HOSTED_WINDOWS_RUNNER": "",
-                        "SELF_HOSTED_MSVC_RUNNER": "",
-                        "SELF_HOSTED_ANDROID_RUNNER": "",
-                        "SELF_HOSTED_MACOS_RUNNER": "",
-                    }
-                    env.update(env_overrides)
-                    subprocess.run(["bash", "-ec", script], env=env, check=True)
-                    return _parse_github_output(out_file)
-
-                # 1. Owner + online self-hosted runners.
-                out = run_case(
-                    "online",
-                    env_overrides={
-                        "SELF_HOSTED_LINUX_RUNNER": "sh-linux",
-                        "SELF_HOSTED_ANDROID_RUNNER": "sh-android",
-                        "SELF_HOSTED_MSVC_RUNNER": "sh-msvc",
-                    },
-                    runners=[
-                        {"status": "online", "labels": [{"name": "sh-linux"}]},
-                        {"status": "online", "labels": [{"name": "sh-android"}]},
-                        {"status": "online", "labels": [{"name": "sh-msvc"}]},
-                    ],
-                )
-                self.assertEqual(out["linux"], "sh-linux")
-                self.assertEqual(out["linux_release"], "sh-linux")
-                self.assertEqual(out["android"], "sh-android")
-                self.assertEqual(out["msvc"], "sh-msvc")
-                self.assertEqual(out["linux_arm64"], "ubuntu-26.04-arm")
-
-                # 2. Owner + offline self-hosted runners -> fall back to GitHub-hosted.
-                out = run_case(
-                    "offline",
-                    env_overrides={
-                        "SELF_HOSTED_LINUX_RUNNER": "sh-linux",
-                        "SELF_HOSTED_ANDROID_RUNNER": "sh-android",
-                        "SELF_HOSTED_WINDOWS_RUNNER": "sh-win",
-                    },
-                    runners=[
-                        {"status": "offline", "labels": [{"name": "sh-linux"}]},
-                        {"status": "offline", "labels": [{"name": "sh-android"}]},
-                    ],
-                )
-                self.assertEqual(out["linux"], "ubuntu-26.04")
-                self.assertEqual(out["linux_release"], "ubuntu-24.04")
-                self.assertEqual(out["android"], "ubuntu-24.04")
-                self.assertEqual(out["windows"], "windows-2025")
-
-                # 3. Owner + no probe token -> trusts configured vars; Android falls back to linux var.
-                out = run_case(
-                    "no_token",
-                    env_overrides={
-                        "RUNNER_PROBE_TOKEN": "",
-                        "SELF_HOSTED_LINUX_RUNNER": "sh-linux",
-                    },
-                    runners=[],
-                )
-                self.assertEqual(out["linux"], "sh-linux")
-                self.assertEqual(out["android"], "sh-linux")
-                self.assertEqual(out["macos"], "macos-latest")
-
-                # 4. Owner + vars unset -> GitHub-hosted fallbacks.
-                out = run_case("unset", env_overrides={}, runners=[])
-                self.assertEqual(out["linux"], "ubuntu-26.04")
-                self.assertEqual(out["linux_release"], "ubuntu-24.04")
-                self.assertEqual(out["linux_arm64"], "ubuntu-26.04-arm")
-                self.assertEqual(out["windows"], "windows-2025")
-                self.assertEqual(out["msvc"], "windows-2025")
-                self.assertEqual(out["android"], "ubuntu-24.04")
-                self.assertEqual(out["macos"], "macos-latest")
-
-                # 5. Fork PR -> always GitHub-hosted even when vars are set and runners are online.
-                out = run_case(
-                    "fork",
-                    env_overrides={
-                        "IS_FORK": "true",
-                        "SELF_HOSTED_LINUX_RUNNER": "sh-linux",
-                        "SELF_HOSTED_ANDROID_RUNNER": "sh-android",
-                    },
-                    runners=[
-                        {"status": "online", "labels": [{"name": "sh-linux"}]},
-                        {"status": "online", "labels": [{"name": "sh-android"}]},
-                    ],
-                )
-                self.assertEqual(out["linux"], "ubuntu-26.04")
-                self.assertEqual(out["android"], "ubuntu-24.04")
-        finally:
-            server.shutdown()
-            server.server_close()
 
 
 if __name__ == "__main__":

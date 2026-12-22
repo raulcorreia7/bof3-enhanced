@@ -1,19 +1,16 @@
 # CI runners
 
-Enhanced workflows prefer self-hosted runners selected through repository variables and fall back to
-GitHub-hosted runners when a variable is empty, the run is from a non-owner or fork, or the runner
-is offline. Lightweight GitHub-hosted resolver jobs (`changes` in `check.yml`, `prepare` in
-`release.yml`, and `resolve-runners` in `android.yml` and `desktop.yml`) run on `ubuntu-24.04` so
-workflows never stall when self-hosted runners are unavailable. When `secrets.RUNNER_PROBE_TOKEN` is
-configured, resolver jobs query the repository Actions runners API to skip offline runners before
-falling back; if the token is unset or the probe fails, configured variables are used directly.
+Enhanced workflows prefer self-hosted runners selected through repository variables and fall back
+inline to GitHub-hosted runners when a variable is unset, the run is from a non-owner or fork, or
+`vars.USE_GITHUB_HOSTED_RUNNERS` is `'true'`. Inline `runs-on` expressions work directly with
+ephemeral scale-to-0 runners without extra resolver jobs or API probe tokens.
 
 ## Runner policy
 
 - Repository-owner runs use the matching `SELF_HOSTED_*_RUNNER` (or `DESKTOP_*_RUNNER`) variable
-  when configured and online, and otherwise fall back to the GitHub-hosted runner listed below. Pull
-  requests from forks and `pull_request_target` runs always use hosted runners and never reach a
-  self-hosted runner.
+  when set and `vars.USE_GITHUB_HOSTED_RUNNERS != 'true'`, and otherwise fall back to the
+  GitHub-hosted runner listed below. Pull requests from forks and `pull_request_target` runs always
+  use hosted runners and never reach a self-hosted runner.
 - Linux ARM64 checks prefer `SELF_HOSTED_LINUX_ARM64_RUNNER` and fall back to `ubuntu-26.04-arm`.
 - `windows-msvc-wine` prefers `SELF_HOSTED_MSVC_RUNNER` (running `windows-x64-msvc-wine` on Linux
   when `/opt/msvc` is mounted) and falls back to GitHub-hosted `windows-2025` running native MSVC
@@ -37,7 +34,7 @@ falling back; if the token is unset or the probe fails, configured variables are
 | `SELF_HOSTED_MACOS_RUNNER`       | macOS check and release builds                                                       | `macos-latest`                                    |
 | `DESKTOP_LINUX_RUNNER`           | Manual `desktop.yml` Linux run                                                       | `SELF_HOSTED_LINUX_RUNNER`, then `ubuntu-24.04`   |
 | `DESKTOP_WINDOWS_RUNNER`         | Manual `desktop.yml` Windows run                                                     | `SELF_HOSTED_WINDOWS_RUNNER`, then `windows-2025` |
-| `secrets.RUNNER_PROBE_TOKEN`     | Optional token for online runner status checks in resolver jobs                      | Trusts non-empty vars when unset or unreachable   |
+| `vars.USE_GITHUB_HOSTED_RUNNERS` | Set to `'true'` to force GitHub-hosted runners across all workflows                  | Routes all jobs directly to hosted fallbacks      |
 
 ## Jobs
 
