@@ -428,6 +428,10 @@ void PopulateRootTabs(OverlayState& ov, ui::Model& model, const ui::PageRegistry
         out.name = ui::PageRegistry::LocalizedTabTitle(*tab, ctx);
         out.help = ui::PageRegistry::LocalizedTabHelp(*tab, ctx);
         ctx.page_id = tab->root_page;
+        const std::string advanced_key = tab->root_page + ":advanced";
+        ctx.advanced_open = ov.menu.IsExpanderOpen(advanced_key, false);
+        ctx.toggle_advanced = [&ov, advanced_key]()
+        { ov.menu.ToggleExpander(advanced_key, false); };
         ui::BuiltPage root_page = registry.BuildPage(tab->root_page, ctx);
         LocalizeBuiltRows(ov, root_page.rows);
         out.rows = std::move(root_page.rows);

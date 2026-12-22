@@ -228,14 +228,11 @@ float ActiveMenuScroll(const Model& model, const MenuState& st) noexcept
 
 float ValueTextWidth(const Canvas& c, const Row& r, float f, const ui::UITheme& ui_theme)
 {
-    if (r.kind == Row::Kind::Action || r.kind == Row::Kind::Link)
+    if (r.kind != Row::Kind::Value)
     {
         const float dw = r.detail ? MeasureUIText(c, r.detail(), f, ui_theme).x : 0.0F;
-        return r.kind == Row::Kind::Link ? dw + (f * kArrowW) : dw;
-    }
-    if (r.kind == Row::Kind::Expander)
-    {
-        return f * kArrowW;
+        const bool has_arrow = r.kind == Row::Kind::Link || r.kind == Row::Kind::Expander;
+        return has_arrow ? dw + (f * kArrowW) : dw;
     }
     float w = 0.0F;
     if (r.options.empty())
@@ -330,8 +327,16 @@ Result RunRowAction(Row& r, MenuState& st, runtime::SkinSfxID* sfx_out)
     }
     // Acknowledge the press before running actions that may rebuild the page,
     // close the menu, or wait on a backend operation.
-    EmitSfx(sfx_out,
-            r.kind == Row::Kind::Link ? runtime::SkinSfxID::Open : runtime::SkinSfxID::Confirm);
+    runtime::SkinSfxID sfx = runtime::SkinSfxID::Confirm;
+    if (r.kind == Row::Kind::Link)
+    {
+        sfx = runtime::SkinSfxID::Open;
+    }
+    else if (r.kind == Row::Kind::Expander)
+    {
+        sfx = runtime::SkinSfxID::Toggle;
+    }
+    EmitSfx(sfx_out, sfx);
     r.run();
     return Result::Changed;
 }
@@ -374,7 +379,7 @@ Result AdjustRow(Row& r, int dir, runtime::SkinSfxID* sfx_out, int mult = 1)
     const std::int64_t effective_mult = r.options.empty() ? std::max(1, mult) : 1;
     const std::int64_t step = std::max(1, r.step);
     const std::int64_t delta = static_cast<std::int64_t>(dir) * step * effective_mult;
-    const std::int64_t next64 =
+    const auto next64 =
         core::Clamp<std::int64_t>(static_cast<std::int64_t>(cur) + delta, r.HardMin(), r.HardMax());
     const auto next = static_cast<int>(next64);
     if (next == cur)
@@ -709,10 +714,22 @@ void MoveRowFocus(std::span<const Row> rows, MenuState& st, NavMask fired,
     }
 }
 
-Result NavigateRowHorizontally(Model& model, MenuState& st, NavMask fired,
+Result NavigateRowHorizontally(Model& model, MenuState& st, Row* focused_row, NavMask fired,
                                runtime::SkinSfxID* sfx_out)
 {
     const int h_dir = NavDelta(fired, NavKey::Left, NavKey::Right);
+    if (h_dir != 0 && focused_row != nullptr && focused_row->kind == Row::Kind::Expander &&
+        focused_row->enabled)
+    {
+        if (h_dir > 0 && !focused_row->expanded)
+        {
+            return RunRowAction(*focused_row, st, sfx_out);
+        }
+        if (h_dir < 0 && focused_row->expanded)
+        {
+            return RunRowAction(*focused_row, st, sfx_out);
+        }
+    }
     if (h_dir < 0)
     {
         if (model.in_subpage)
@@ -780,7 +797,7 @@ Result NavigateRowList(Model& model, MenuState& st, NavMask fired, runtime::Skin
     {
         return Result::None;
     }
-    return NavigateRowHorizontally(model, st, fired, sfx_out);
+    return NavigateRowHorizontally(model, st, row, fired, sfx_out);
 }
 
 Result NavigateTabs(Model& model, MenuState& st, NavMask fired, runtime::SkinSfxID* sfx_out)
@@ -1907,16 +1924,12 @@ void DrawExpanderIndicator(const DrawCtx& ctx, const RowBox& b, const Row& r, fl
 
 void DrawNonValueDetail(const DrawCtx& ctx, const RowBox& b, const Row& r, float cy, bool focused)
 {
-    if (r.kind == Row::Kind::Expander)
-    {
-        DrawExpanderIndicator(ctx, b, r, cy, focused);
-        return;
-    }
     const bool lift = ctx.theme.HasGameStyle() && focused;
+    const bool has_right_glyph = r.kind == Row::Kind::Link || r.kind == Row::Kind::Expander;
     if (r.detail)
     {
         const Color4 col = lift ? ctx.theme.accent : ctx.theme.text_secondary;
-        const float arrow_w = r.kind == Row::Kind::Link ? ctx.font * kArrowW : 0.0F;
+        const float arrow_w = has_right_glyph ? ctx.font * kArrowW : 0.0F;
         const std::string d =
             FitUIText(ctx.canvas, r.detail(), ctx.font, b.value.W() - arrow_w, ctx.theme);
         const float dw = MeasureUIText(ctx.canvas, d, ctx.font, ctx.theme).x;
@@ -1924,6 +1937,11 @@ void DrawNonValueDetail(const DrawCtx& ctx, const RowBox& b, const Row& r, float
         DrawUIText(ctx.canvas, {dx, ctx.CenterTextY(cy, d)}, ctx.font, col, ctx.alpha, d, ctx.theme,
                    false, lift);
         ctx.canvas.Note(ProbeKind::Value, r.label, b.value);
+    }
+    if (r.kind == Row::Kind::Expander)
+    {
+        DrawExpanderIndicator(ctx, b, r, cy, focused);
+        return;
     }
     if (r.kind == Row::Kind::Link)
     {
