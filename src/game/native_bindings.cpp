@@ -17,6 +17,7 @@
 extern "C"
 {
 #include "console/gpu/scene.h"
+#include "game/field_camera.h"
 #include "game/game.h"
 #include "game/port.h"
 #include "game/state.h"
@@ -421,11 +422,6 @@ extern "C"
         env->flags = (uint8_t)(SceneEnvFlagHasClock | (paused ? SceneEnvFlagPaused : 0U) |
                                (chrysm ? SceneEnvFlagChrysm : 0U));
     }
-
-    // NOLINTNEXTLINE(readability-identifier-naming)
-    int Port_HasRecentFieldCameraFrame(uint32_t frame);
-    // NOLINTNEXTLINE(readability-identifier-naming)
-    void Port_ClearFieldCameraFrame(void);
 
     static unsigned s_field_owner_count;
     static u32 s_field_owners_frame;
@@ -930,11 +926,24 @@ extern "C"
         out_vz = static_cast<double>(sprite->pos.z.fixed) * kZScale;
     }
 
+    static MATRIX CopyVolatileMatrix(const volatile MATRIX& src) noexcept
+    {
+        constexpr int kAxisCount = 3;
+        MATRIX dst{};
+        for (int r = 0; r < kAxisCount; ++r)
+        {
+            for (int c = 0; c < kAxisCount; ++c)
+            {
+                dst.m[r][c] = src.m[r][c];
+            }
+            dst.t[r] = src.t[r];
+        }
+        return dst;
+    }
+
     static bool ProjectActorToScreen(const Actor* sprite, double& out_fx, double& out_fy)
     {
-        MATRIX m{};
-        std::memcpy(&m, const_cast<const void*>(static_cast<const volatile void*>(&g_CameraMatrix)),
-                    sizeof(m));
+        const MATRIX m = CopyVolatileMatrix(g_CameraMatrix);
         int32_t cx = 0;
         int32_t cy = 0;
         ReadGeomOffset(&cx, &cy);
@@ -1501,13 +1510,8 @@ extern "C"
 
     int IsTitleLoad(u8 site)
     {
-#ifdef HOOK_RESUME_FIRST_LOAD
         return site == HOOK_RESUME_FIRST_LOAD || site == HOOK_RESUME_GAME_LOAD ||
                site == HOOK_RESUME_TITLE_LOAD;
-#else
-        (void)site;
-        return 0;
-#endif
     }
 
     // Resume immediately after the outer SYS_ThreadWait in Game_UpdateMain.
@@ -1625,11 +1629,7 @@ extern "C"
 
     int NativeHasResumeSites(void)
     {
-#ifdef HOOK_RESUME_MAIN_LOOP
         return 1;
-#else
-        return 0;
-#endif
     }
 
     void NativeTextSource(uint32_t* file, uint32_t* entry)

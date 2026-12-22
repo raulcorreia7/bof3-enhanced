@@ -113,14 +113,30 @@ public:
 
 void TestHookToggleIsolation()
 {
-    game::SetHookFix(0, true);
-    Check(Port_HookFix(0) == 1);
+    // Verify fix IDs 0..7 remain isolated under user toggles, mod overrides, and clears.
+    for (int id = 0; id < 8; ++id)
+    {
+        game::SetHookFix(id, (id % 2) == 0);
+    }
+    for (int id = 0; id < 8; ++id)
+    {
+        Check(Port_HookFix(id) == ((id % 2) == 0 ? 1 : 0));
+    }
     game::SetModHookFix(0, false);
-    Check(Port_HookFix(0) == 0);
+    game::SetModHookFix(3, true);
+    game::SetModHookFix(7, true);
+    Check(Port_HookFix(0) == 0 && Port_HookFix(1) == 0 && Port_HookFix(2) == 1 &&
+          Port_HookFix(3) == 1 && Port_HookFix(7) == 1);
     game::ClearModHookOverrides();
-    Check(Port_HookFix(0) == 1);
-    game::SetHookFix(0, false);
-    Check(Port_HookFix(0) == 0);
+    for (int id = 0; id < 8; ++id)
+    {
+        Check(Port_HookFix(id) == ((id % 2) == 0 ? 1 : 0));
+    }
+    for (int id = 0; id < 8; ++id)
+    {
+        game::SetHookFix(id, false);
+        Check(Port_HookFix(id) == 0);
+    }
 
     game::SetHookFeature(0, false);
     Check(Port_HookFeature(0) == 0);
