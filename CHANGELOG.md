@@ -11,6 +11,27 @@ All user-visible changes to the port. The format follows
 - Scene presets now offer **2D HD** (low lighting and shadows) and **2D HD+** (high). Both keep the
   original palette, enable ambient occlusion and environmental light, and leave water effects off.
   **HD-2D Warm** is replaced by **2D HD**; its old config key remains an accepted alias.
+- Improved **Motion Smoothing** responsiveness on direction changes and camera rotation with locked
+  60 Hz pacing, removal of backward-lurch fluid easing, a 2-pass camera velocity fit for outer-edge
+  backfill, and safer surface matching.
+- Upgraded **Precise Geometry (PGXP)** with a 32,768-slot two-generation vertex cache, broader
+  projection capture, clamped-coordinate validation, and rigid `1/16`-pixel subpixel sprite
+  placement.
+- Expanded combat haptics and impact feedback with multi-hit combo escalation (including Super
+  Combo, AoE, and multi-strike), elemental and heavy-visual spell flavors, severity scaling, and
+  boss presence accents.
+- Refactored and optimized the Vulkan rendering, radiance/shadow lighting, upscaling, and
+  post-processing shaders into shared GLSL helpers without changing canonical output.
+
+### Fixed
+
+- Eliminated widescreen camera-rotation edge artifacts with a 16-pixel overscan render guard band,
+  overscan-panning screen shake, proper `bypass_clip` fade wings, and stale margin clears.
+- Fixed scene lighting and atmosphere shaders dropping out during screen fades, menus, area loads,
+  battle transitions, and `MoveImage` page copies, and cleared stale inactive light-page metadata in
+  snapshots.
+- Restored retail 1x dialogue timing during scripted `--input` replays while keeping live confirm
+  reveal-skip enabled.
 
 ## [0.6.4] - 2026-12-21
 

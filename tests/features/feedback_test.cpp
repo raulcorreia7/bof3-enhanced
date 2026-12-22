@@ -70,12 +70,13 @@ public:
     int stops = 0;
 };
 
-machine::FeedbackEvent MakeEvent(machine::FeedbackCueId cue, float intensity = 1.0F)
+machine::FeedbackEvent MakeEvent(machine::FeedbackCueId cue, float intensity = 1.0F,
+                                 std::uint8_t style = 0U)
 {
     return machine::FeedbackEvent{
         .cue = cue,
         .category = engine::GetFeedbackPattern(cue).category,
-        .reserved = 0U,
+        .style = style,
         .intensity = intensity,
     };
 }
@@ -451,4 +452,218 @@ TEST_CASE("feedback custom rumble is rate limited and capped")
     CHECK(!mixer.TriggerCustom(0.40F, 0.40F, 10U, 6U, 2110U));
     CHECK(mixer.TriggerCustom(0.40F, 0.40F, 10U, 6U, 2122U));
     CHECK(sink.motors.size() == 3U);
+}
+
+TEST_CASE("feedback spell cast does not swallow same-tick outgoing hit")
+{
+    SpyFeedbackSink sink;
+    engine::CFeedbackMixer mixer;
+    mixer.SetSink(&sink);
+    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+
+    CHECK(engine::GetFeedbackPattern(machine::FeedbackCueId::SpellCast).priority == 3U);
+    CHECK(engine::GetFeedbackPattern(machine::FeedbackCueId::OutgoingHit).priority == 4U);
+
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::SpellCast), 100U));
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 100U));
+    CHECK(mixer.ActivePriority() == 4U);
+    CHECK(sink.motors.size() == 2U);
+    CHECK(sink.motors[1].low == static_cast<std::uint16_t>(std::lround(0.42F * 65535.0F)));
+}
+
+TEST_CASE("feedback rapid multi-hit combo escalates intensity")
+{
+    SpyFeedbackSink sink;
+    engine::CFeedbackMixer mixer;
+    mixer.SetSink(&sink);
+    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit, 0.50F), 100U));
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit, 0.50F), 150U));
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit, 0.50F), 200U));
+
+    CHECK(sink.motors.size() == 3U);
+    if (sink.motors.size() < 3U)
+    {
+        return;
+    }
+    CHECK(sink.motors[0].low == static_cast<std::uint16_t>(std::lround(0.42F * 0.50F * 65535.0F)));
+    CHECK(sink.motors[1].low == static_cast<std::uint16_t>(std::lround(0.42F * 0.58F * 65535.0F)));
+    CHECK(sink.motors[2].low == static_cast<std::uint16_t>(std::lround(0.42F * 0.66F * 65535.0F)));
+    CHECK(sink.motors[1].low > sink.motors[0].low);
+    CHECK(sink.motors[2].low > sink.motors[1].low);
+}
+
+TEST_CASE("feedback two-channel bed resumes after foreground impact")
+{
+    SpyFeedbackSink sink;
+    engine::CFeedbackMixer mixer;
+    mixer.SetSink(&sink);
+    mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 0});
+
+    // SpellCast runs on bed (130ms: low=0.26, high=0.48).
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::SpellCast), 100U));
+    CHECK(sink.motors.size() == 1U);
+    if (sink.motors.empty())
+    {
+        return;
+    }
+    const auto bed_low = static_cast<std::uint16_t>(std::lround(0.26F * 65535.0F));
+    const auto bed_high = static_cast<std::uint16_t>(std::lround(0.48F * 65535.0F));
+    CHECK(sink.motors[0].low == bed_low);
+    CHECK(sink.motors[0].high == bed_high);
+
+    // OutgoingHit runs on impact (35ms + 20ms = 55ms, ending at 155ms) without blocking or
+    // killing SpellCast (ending at 230ms).
+    CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit), 100U));
+    CHECK(sink.motors.size() == 2U);
+    if (sink.motors.size() < 2U)
+    {
+        return;
+    }
+    CHECK(sink.motors[1].low == static_cast<std::uint16_t>(std::lround(0.42F * 65535.0F)));
+    CHECK(sink.motors[1].high == bed_high);
+    CHECK(sink.stops == 0);
+
+    // Impact advances to release step at 135ms; composite drops back to bed levels.
+    mixer.Step(135U);
+    CHECK(mixer.IsActive());
+    CHECK(sink.stops == 0);
+    CHECK(sink.motors.back().low == bed_low);
+    CHECK(sink.motors.back().high == bed_high);
+
+    // Impact expires at 155ms; SpellCast bed remains active with no StopAll().
+    mixer.Step(155U);
+    CHECK(mixer.IsActive());
+    CHECK(mixer.ActivePriority() == 3U);
+    CHECK(sink.stops == 0);
+
+    // SpellCast bed finishes at 230ms.
+    mixer.Step(230U);
+    CHECK(!mixer.IsActive());
+    CHECK(sink.stops == 1);
+}
+
+TEST_CASE("feedback elemental and spell-type flavor profiles differentiate feel")
+{
+    auto run_cast = [](std::uint8_t style)
+    {
+        SpyFeedbackSink sink;
+        engine::CFeedbackMixer mixer;
+        mixer.SetSink(&sink);
+        mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
+        CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::SpellCast, 0.70F, style), 100U));
+        CHECK(sink.motors.size() == 1U);
+        if (sink.motors.empty())
+        {
+            return std::pair{decltype(sink.motors)::value_type{}, 0.0F};
+        }
+        const float mag =
+            std::max(std::fabs(sink.last_shake.first), std::fabs(sink.last_shake.second));
+        return std::pair{sink.motors[0], mag};
+    };
+
+    const auto [default_motor, default_shake] = run_cast(0U);
+    const auto [earth_motor, earth_shake] =
+        run_cast(machine::MakeFeedbackStyle(machine::FeedbackFlavor::Earth));
+    const auto [frost_motor, frost_shake] =
+        run_cast(machine::MakeFeedbackStyle(machine::FeedbackFlavor::Frost));
+    const auto [elec_motor, elec_shake] =
+        run_cast(machine::MakeFeedbackStyle(machine::FeedbackFlavor::Electric));
+    const auto [breath_motor, breath_shake] =
+        run_cast(machine::MakeFeedbackStyle(machine::FeedbackFlavor::Breath));
+    const auto [heavy_motor, heavy_shake] =
+        run_cast(machine::MakeFeedbackStyle(machine::FeedbackFlavor::HeavyVisual));
+    (void)default_shake;
+    (void)elec_shake;
+
+    // Neutral style == 0 matches exact unmodulated SpellCast output.
+    const float base_scale = 0.70F;
+    CHECK(default_motor.low ==
+          static_cast<std::uint16_t>(std::lround(0.26F * base_scale * 65535.0F)));
+    CHECK(default_motor.high ==
+          static_cast<std::uint16_t>(std::lround(0.48F * base_scale * 65535.0F)));
+
+    // Earth emphasizes bass and shake; Frost/Electric emphasize high motor.
+    const float earth_ratio =
+        static_cast<float>(earth_motor.low) / std::max<float>(1.0F, earth_motor.high);
+    const float frost_ratio =
+        static_cast<float>(frost_motor.low) / std::max<float>(1.0F, frost_motor.high);
+    const float elec_ratio =
+        static_cast<float>(elec_motor.low) / std::max<float>(1.0F, elec_motor.high);
+    CHECK(earth_ratio > frost_ratio);
+    CHECK(earth_ratio > elec_ratio);
+    CHECK(earth_shake > frost_shake);
+    CHECK(frost_motor.high > default_motor.high);
+    CHECK(elec_motor.high > frost_motor.high);
+
+    // Breath and HeavyVisual add bass weight and camera shake.
+    CHECK(breath_motor.low > default_motor.low);
+    CHECK(heavy_motor.low > default_motor.low);
+    CHECK(breath_shake > frost_shake);
+    CHECK(heavy_shake > frost_shake);
+}
+
+TEST_CASE("feedback boss and severe flags boost weight within shake ceiling")
+{
+    auto run_hit =
+        [](machine::FeedbackCueId cue, float intensity, std::uint8_t style, std::uint64_t t_ms)
+    {
+        SpyFeedbackSink sink;
+        engine::CFeedbackMixer mixer;
+        mixer.SetSink(&sink);
+        mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
+        CHECK(mixer.Trigger(MakeEvent(cue, intensity, style), t_ms));
+        if (sink.motors.empty())
+        {
+            return std::pair{std::uint16_t{0U}, 0.0F};
+        }
+        const float mag =
+            std::max(std::fabs(sink.last_shake.first), std::fabs(sink.last_shake.second));
+        return std::pair{sink.motors.back().low, mag};
+    };
+
+    const auto [base_low, base_shake] =
+        run_hit(machine::FeedbackCueId::OutgoingHit, 0.50F, 0U, 100U);
+
+    const std::uint8_t boss_severe = machine::MakeFeedbackStyle(
+        machine::FeedbackFlavor::Earth, machine::kFeedbackFlagBoss | machine::kFeedbackFlagSevere);
+    const auto [boosted_low, boosted_shake] =
+        run_hit(machine::FeedbackCueId::OutgoingHit, 0.50F, boss_severe, 100U);
+    CHECK(boosted_low > base_low);
+    CHECK(boosted_shake > base_shake);
+    CHECK(boosted_shake <= 2.4F + 0.0001F);
+
+    // Even Defeat (2.20F peak shake) combined with Breath + Boss + Severe stays <= 2.4F.
+    const std::uint8_t max_style = machine::MakeFeedbackStyle(
+        machine::FeedbackFlavor::Breath, machine::kFeedbackFlagBoss | machine::kFeedbackFlagSevere);
+    const auto [defeat_low, defeat_shake] =
+        run_hit(machine::FeedbackCueId::Defeat, 1.0F, max_style, 1000U);
+    (void)defeat_low;
+    CHECK(defeat_shake > 0.0F);
+    CHECK(defeat_shake <= 2.4F + 0.0001F);
+}
+
+TEST_CASE("feedback unknown flavor nibble falls back to default")
+{
+    auto run_hit = [](std::uint8_t style)
+    {
+        SpyFeedbackSink sink;
+        engine::CFeedbackMixer mixer;
+        mixer.SetSink(&sink);
+        mixer.Configure(engine::FeedbackSettings{.master_strength = 100, .screen_shake = 100});
+        CHECK(mixer.Trigger(MakeEvent(machine::FeedbackCueId::OutgoingHit, 0.60F, style), 100U));
+        if (sink.motors.empty())
+        {
+            return std::pair{decltype(sink.motors)::value_type{}, std::pair{0.0F, 0.0F}};
+        }
+        return std::pair{sink.motors.back(), sink.last_shake};
+    };
+
+    const auto [base_motor, base_shake] = run_hit(0U);
+    const auto [fallback_motor, fallback_shake] = run_hit(0x0FU);
+    CHECK(fallback_motor.low == base_motor.low);
+    CHECK(fallback_motor.high == base_motor.high);
+    CHECK(fallback_shake.first == base_shake.first);
+    CHECK(fallback_shake.second == base_shake.second);
 }

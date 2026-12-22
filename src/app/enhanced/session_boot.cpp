@@ -1077,6 +1077,7 @@ void BindFeatureCallbacks(Session& app)
     app.cheats.BindSortPersistence(enabled ? app.game->gameplay.load_sort_orders : nullptr,
                                    enabled ? app.game->gameplay.poll_sort_orders : nullptr,
                                    app.settings_file, &app.settings);
+    app.fast_story.SetAllowRevealSkip(app.options.input_script.empty());
     app.fast_story.BindApply(enabled ? app.game->gameplay.apply_message_speed : nullptr);
     app.feedback_sink.BindInput(&app.input);
     const bool feedback_allowed = enabled && Windowed(app.options) &&
