@@ -42,6 +42,13 @@ MAX_RSS_WARN_BYTES_LINUX = 1024.0
 MAX_RSS_BYTES_DARWIN = 1024.0 * 1024.0
 RSS_SAMPLE_INTERVAL_S = 0.05
 VERIFY_RELEASE_SCRIPT = TOOLS_DIR / "verify_release.sh"
+DEFAULT_VULKAN_ICD_DIRS = (
+    Path("/etc/vulkan/icd.d"),
+    Path("/usr/share/vulkan/icd.d"),
+    Path("/usr/local/share/vulkan/icd.d"),
+)
+_SOFTWARE_ICD_TOKENS = ("lvp", "llvmpipe", "swiftshader")
+_ARCH32_ICD_TOKENS = ("i686", "i386")
 
 
 @dataclass(frozen=True)
@@ -94,6 +101,35 @@ PROFILES: dict[str, Profile] = {
             ("video.frame_limit", "60"),
         ),
         check_cross_arm64=True,
+    ),
+    "low-end": Profile(
+        name="low-end",
+        description="Low-end baseline (2-core affinity, 150% CPU quota, 384M MemoryMax, RSS <= 192 MiB)",
+        cores=2,
+        cpu_quota="150%",
+        memory_max="384M",
+        rss_budget_mib=192.0,
+        steady_rss_growth_mib=16.0,
+        width=1280,
+        height=720,
+        renderer="software",
+        frames=3600,
+        warmup_vblanks=240,
+        settings=(
+            ("window.width", "1280"),
+            ("window.height", "720"),
+            ("video.internal_res", "1"),
+            ("video.widescreen", "16_9"),
+            ("video.texture_scale", "off"),
+            ("video.aa", "off"),
+            ("video.post_aa", "off"),
+            ("video.display_effect", "off"),
+            ("video.scene_preset", "vanilla"),
+            ("video.radiance_cascades", "off"),
+            ("video.soft_shadows", "off"),
+            ("video.motion_interpolation", "off"),
+            ("video.frame_limit", "60"),
+        ),
     ),
     "steamdeck": Profile(
         name="steamdeck",
@@ -222,13 +258,155 @@ def _systemd_scope_usable() -> bool:
     return proc.returncode == 0
 
 
+def _icd_sort_key(path: Path) -> tuple[int, int, str]:
+    name = path.name.lower()
+    is_sw = int(any(tok in name for tok in _SOFTWARE_ICD_TOKENS))
+    is_32 = int(any(tok in name for tok in _ARCH32_ICD_TOKENS))
+    return (is_sw, is_32, name)
+
+
+def _list_icd_files(search_dirs: tuple[Path, ...]) -> list[Path]:
+    seen: set[Path] = set()
+    files: list[Path] = []
+    for icd_dir in search_dirs:
+        if not icd_dir.is_dir():
+            continue
+        for entry in sorted(icd_dir.glob("*.json")):
+            resolved = entry.resolve()
+            if resolved not in seen and resolved.is_file():
+                seen.add(resolved)
+                files.append(resolved)
+    return sorted(files, key=_icd_sort_key)
+
+
+def _icd_from_env(env: dict[str, str]) -> Path | None:
+    for var in ("VK_DRIVER_FILES", "VK_ICD_FILENAMES"):
+        for part in env.get(var, "").split(os.pathsep):
+            if part and Path(part).is_file():
+                return Path(part).resolve()
+    return None
+
+
+def resolve_single_icd(
+    spec: str,
+    search_dirs: tuple[Path, ...] = DEFAULT_VULKAN_ICD_DIRS,
+    env: dict[str, str] | None = None,
+) -> Path | None:
+    """Resolve a single Vulkan ICD JSON file path to avoid multi-GPU RSS inflation."""
+    active_env = os.environ if env is None else env
+    if spec == "auto":
+        env_icd = _icd_from_env(active_env)
+        if env_icd is not None:
+            return env_icd
+        candidates = _list_icd_files(search_dirs)
+        return candidates[0] if candidates else None
+
+    candidate = Path(spec)
+    if candidate.is_file():
+        return candidate.resolve()
+    needle = spec.lower()
+    candidates = _list_icd_files(search_dirs)
+    for entry in candidates:
+        if entry.name.lower() == needle:
+            return entry
+    matches = [entry for entry in candidates if needle in entry.name.lower()]
+    if matches:
+        return matches[0]
+    raise ValueError(f"Vulkan ICD not found: {spec}")
+
+
+def _quota_to_cpus(cpu_quota: str | None, cores: int) -> str | None:
+    if cpu_quota and cpu_quota.endswith("%"):
+        try:
+            pct = float(cpu_quota[:-1])
+        except ValueError:
+            pct = 0.0
+        if pct > 0.0:
+            cpus = pct / 100.0
+            return str(int(cpus)) if cpus.is_integer() else f"{cpus:.2f}".rstrip("0").rstrip(".")
+    if cores > 0:
+        return str(cores)
+    return None
+
+
+def detect_container_runtime() -> str | None:
+    for candidate in ("podman", "docker"):
+        if shutil.which(candidate):
+            return candidate
+    return None
+
+
+def _dedupe_mounts(mounts: list[tuple[Path, str]] | None) -> list[tuple[Path, str]]:
+    if not mounts:
+        return []
+    result: list[tuple[Path, str]] = []
+    by_path: dict[Path, int] = {}
+    for src, mode in mounts:
+        resolved = src.resolve()
+        if resolved in by_path:
+            idx = by_path[resolved]
+            if mode == "rw" and result[idx][1] != "rw":
+                result[idx] = (resolved, "rw")
+            continue
+        by_path[resolved] = len(result)
+        result.append((resolved, mode))
+    return result
+
+
+def wrap_container_command(
+    cmd: list[str],
+    profile: Profile,
+    image: str,
+    *,
+    env_overrides: dict[str, str] | None = None,
+    mounts: list[tuple[Path, str]] | None = None,
+    workdir: Path | None = None,
+    runtime: str | None = None,
+) -> tuple[list[str], str]:
+    chosen = runtime or detect_container_runtime()
+    if not chosen:
+        raise RuntimeError("Container runtime not found (need podman or docker for --container)")
+    wrapped = [chosen, "run", "--rm", "--network=none"]
+    notes: list[str] = [f"image={image}"]
+    cpus = _quota_to_cpus(profile.cpu_quota, profile.cores)
+    if cpus:
+        wrapped.extend(["--cpus", cpus])
+        notes.append(f"cpus={cpus}")
+    if profile.memory_max:
+        wrapped.extend(["--memory", profile.memory_max, "--memory-swap", profile.memory_max])
+        notes.append(f"memory={profile.memory_max}")
+    for mount_path, mode in _dedupe_mounts(mounts):
+        wrapped.extend(["-v", f"{mount_path}:{mount_path}:{mode}"])
+    if workdir is not None:
+        wrapped.extend(["-w", str(workdir.resolve())])
+    for key, value in (env_overrides or {}).items():
+        wrapped.extend(["-e", f"{key}={value}"])
+    wrapped.append(image)
+    wrapped.extend(cmd)
+    return wrapped, f"{Path(chosen).name}(" + ",".join(notes) + ")"
+
+
 def wrap_command(
     cmd: list[str],
     profile: Profile,
     *,
     use_affinity: bool = True,
     use_systemd: bool = True,
+    container_image: str | None = None,
+    env_overrides: dict[str, str] | None = None,
+    mounts: list[tuple[Path, str]] | None = None,
+    workdir: Path | None = None,
 ) -> tuple[list[str], list[str]]:
+    if container_image:
+        wrapped_ctr, label = wrap_container_command(
+            cmd,
+            profile,
+            container_image,
+            env_overrides=env_overrides,
+            mounts=mounts,
+            workdir=workdir,
+        )
+        return wrapped_ctr, [label]
     wrapped = list(cmd)
     wrappers: list[str] = []
     if use_affinity and sys.platform.startswith("linux") and shutil.which("taskset"):
@@ -487,9 +665,17 @@ def format_summary(result: dict[str, Any]) -> str:
         f"- Mode: `{result['mode']}` (renderer `{result['renderer']}`, {result['resolution']})",
         f"- Build type: `{result.get('build_type') or 'unknown'}`",
         f"- Wrappers: `{', '.join(result['wrappers']) if result['wrappers'] else 'none (host default)'}`",
-        f"- Wall / CPU: `{run['wall_s']:.3f}s` / `{run['cpu_s']:.3f}s`",
-        f"- Peak RSS: `{run['max_rss_mib']:.2f} MiB` (budget `{result['rss_budget_mib']:.0f} MiB`)",
     ]
+    if result.get("single_icd"):
+        lines.append(f"- Vulkan single ICD: `{result['single_icd']}`")
+    if result.get("container"):
+        lines.append(f"- Container image: `{result['container']}`")
+    lines.extend(
+        [
+            f"- Wall / CPU: `{run['wall_s']:.3f}s` / `{run['cpu_s']:.3f}s`",
+            f"- Peak RSS: `{run['max_rss_mib']:.2f} MiB` (budget `{result['rss_budget_mib']:.0f} MiB`)",
+        ]
+    )
     if run.get("rss_growth_mib") is not None:
         lines.append(
             f"- Steady-state RSS: warmup `{run['rss_warmup_mib']:.2f} MiB`, "
@@ -549,19 +735,45 @@ def run_profile(
     strict_abi: bool = False,
     no_affinity: bool = False,
     no_systemd: bool = False,
+    single_icd: str | None = None,
+    container: str | None = None,
     extra_args: list[str] | None = None,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     chosen_renderer = renderer or profile.renderer
     run_frames = frames if frames is not None else profile.frames
-    report_path = (out_dir / "report.json").resolve() if disc is not None else None
-    trace_path = (out_dir / "trace.csv").resolve() if disc is not None else None
+    resolved_bin = binary.resolve()
+    resolved_disc = disc.resolve() if disc is not None else None
+    report_path = (out_dir / "report.json").resolve() if resolved_disc is not None else None
+    trace_path = (out_dir / "trace.csv").resolve() if resolved_disc is not None else None
     log_path = out_dir / "run.log"
 
+    icd_path = resolve_single_icd(single_icd) if single_icd else None
+    env_overrides: dict[str, str] = {
+        "SDL_VIDEO_DRIVER": "offscreen",
+        "SDL_AUDIO_DRIVER": "dummy",
+        "BOF3_RENDERER": chosen_renderer,
+    }
+    if trace_path is not None:
+        env_overrides["CORE_FRAMETIME_LOG"] = str(trace_path)
+    if icd_path is not None:
+        env_overrides["VK_DRIVER_FILES"] = str(icd_path)
+        env_overrides["VK_ICD_FILENAMES"] = str(icd_path)
+
+    container_mounts: list[tuple[Path, str]] = []
+    if container:
+        container_mounts.append((resolved_bin.parent, "ro"))
+        container_mounts.append((out_dir.resolve(), "rw"))
+        if resolved_disc is not None:
+            disc_mount = resolved_disc if resolved_disc.is_dir() else resolved_disc.parent
+            container_mounts.append((disc_mount, "ro"))
+        if icd_path is not None:
+            container_mounts.append((icd_path.parent, "ro"))
+
     raw_cmd = build_game_command(
-        binary.resolve(),
+        resolved_bin,
         profile,
-        disc,
+        resolved_disc,
         run_frames,
         report_path,
         extra_args,
@@ -571,25 +783,25 @@ def run_profile(
         profile,
         use_affinity=not no_affinity,
         use_systemd=not no_systemd,
+        container_image=container,
+        env_overrides=env_overrides if container else None,
+        mounts=container_mounts if container else None,
+        workdir=out_dir.resolve() if container else None,
     )
     env = os.environ.copy()
-    env["SDL_VIDEO_DRIVER"] = "offscreen"
-    env["SDL_AUDIO_DRIVER"] = "dummy"
-    env["BOF3_RENDERER"] = chosen_renderer
-    if trace_path is not None:
-        env["CORE_FRAMETIME_LOG"] = str(trace_path)
+    env.update(env_overrides)
 
-    run_result = run_measured(wrapped_cmd, env, log_path, sample_rss=disc is not None)
+    run_result = run_measured(wrapped_cmd, env, log_path, sample_rss=resolved_disc is not None)
     report = bench._read_report(report_path) if report_path is not None else {}
     frame_metrics = extract_frame_metrics(trace_path, report, profile.warmup_vblanks)
-    abi = check_binary_abi(binary.resolve(), profile.glibc_max) if profile.check_abi else None
+    abi = check_binary_abi(resolved_bin, profile.glibc_max) if profile.check_abi else None
     arm64_tc = check_arm64_toolchain() if profile.check_cross_arm64 else None
     checks = evaluate_checks(
         profile,
         run_result,
         abi,
         strict_abi=strict_abi,
-        has_disc=disc is not None,
+        has_disc=resolved_disc is not None,
     )
     verify_release = _run_verify_release(package) if package is not None else None
     if verify_release is not None:
@@ -605,12 +817,14 @@ def run_profile(
         "schema": SCHEMA,
         "profile": profile.name,
         "description": profile.description,
-        "mode": "disc-benchmark" if disc is not None else "smoke-no-disc",
+        "mode": "disc-benchmark" if resolved_disc is not None else "smoke-no-disc",
         "renderer": chosen_renderer,
         "resolution": f"{profile.width}x{profile.height}",
-        "build_type": bench.detect_build_type(binary.resolve()),
+        "build_type": bench.detect_build_type(resolved_bin),
         "rss_budget_mib": profile.rss_budget_mib,
         "wrappers": wrappers,
+        "single_icd": str(icd_path) if icd_path is not None else None,
+        "container": container,
         "command": wrapped_cmd,
         "run": run_result,
         "frame_metrics": frame_metrics,
@@ -637,6 +851,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--strict-abi", action="store_true")
     parser.add_argument("--no-affinity", action="store_true")
     parser.add_argument("--no-systemd", action="store_true")
+    parser.add_argument(
+        "--single-icd",
+        nargs="?",
+        const="auto",
+        default=None,
+        metavar="PATH_OR_NAME",
+        help="Pin a single Vulkan ICD JSON (auto or file/name) to avoid multi-GPU RSS inflation.",
+    )
+    parser.add_argument(
+        "--container",
+        default=None,
+        metavar="IMAGE",
+        help="Run inside podman/docker with profile --cpus, --memory, and --memory-swap limits.",
+    )
     parser.add_argument("extra", nargs="*")
     return parser.parse_args(argv)
 
@@ -651,19 +879,25 @@ def main(argv: list[str] | None = None) -> int:
     if disc is None and os.environ.get("BOF3_DISC"):
         disc = Path(os.environ["BOF3_DISC"])
     out_dir = args.out or (bench.DEFAULT_OUT.parent / "hw-profile" / profile.name)
-    result = run_profile(
-        profile,
-        args.binary,
-        out_dir,
-        disc=disc,
-        frames=args.frames,
-        renderer=args.renderer,
-        package=args.package,
-        strict_abi=args.strict_abi,
-        no_affinity=args.no_affinity,
-        no_systemd=args.no_systemd,
-        extra_args=args.extra,
-    )
+    try:
+        result = run_profile(
+            profile,
+            args.binary,
+            out_dir,
+            disc=disc,
+            frames=args.frames,
+            renderer=args.renderer,
+            package=args.package,
+            strict_abi=args.strict_abi,
+            no_affinity=args.no_affinity,
+            no_systemd=args.no_systemd,
+            single_icd=args.single_icd,
+            container=args.container,
+            extra_args=args.extra,
+        )
+    except (ValueError, RuntimeError) as exc:
+        print(f"hw_profile: {exc}", file=sys.stderr)
+        return 2
     print(format_summary(result))
     print(f"\nWrote {out_dir / 'summary.json'}")
     return 0 if result["passed"] else 1
