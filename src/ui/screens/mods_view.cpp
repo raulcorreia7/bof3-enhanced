@@ -173,6 +173,25 @@ void UpdateAllStoreItems(OverlayState& ov)
     InstallStoreUpdatesSync(ov, ids);
 }
 
+std::string FormatStoreBytes(std::uint64_t bytes)
+{
+    if (bytes == 0U)
+    {
+        return {};
+    }
+    constexpr double kKiB = 1024.0;
+    constexpr double kMiB = 1024.0 * 1024.0;
+    if (static_cast<double>(bytes) >= kMiB)
+    {
+        return std::format("{:.1f} MB", static_cast<double>(bytes) / kMiB);
+    }
+    if (static_cast<double>(bytes) >= kKiB)
+    {
+        return std::format("{:.1f} KB", static_cast<double>(bytes) / kKiB);
+    }
+    return std::format("{} B", bytes);
+}
+
 std::string FormatStoreHelp(const ModStoreItem& item)
 {
     std::string help =
@@ -183,6 +202,18 @@ std::string FormatStoreHelp(const ModStoreItem& item)
                         item.installed_version != item.version
                     ? std::format(" (v{} -> v{})", item.installed_version, item.version)
                     : std::format(" (v{})", item.version);
+    }
+    if (const std::string size = FormatStoreBytes(item.bytes); !size.empty())
+    {
+        help += " — " + size;
+    }
+    if (item.category == "movie")
+    {
+        help += " — optional download, not bundled; restart to play";
+    }
+    else if (item.restart_required)
+    {
+        help += " — restart required";
     }
     if (item.incompatible && !item.incompatible_reason.empty())
     {
@@ -422,9 +453,26 @@ void BuildModStorePage(ui::PageBuilder& builder, ui::MenuContext& context)
         builder.Add(std::move(row));
     }
     builder.Header("Available Packs", "group:available_packs");
+    bool has_optional_media = false;
     for (const ModStoreItem& item : ov.mod_store_items)
     {
+        if (item.category == "movie")
+        {
+            has_optional_media = true;
+            continue;
+        }
         AppendStoreItem(ov, builder, item);
+    }
+    if (has_optional_media)
+    {
+        builder.Header("Optional Media & 60fps Opening", "group:optional_media");
+        for (const ModStoreItem& item : ov.mod_store_items)
+        {
+            if (item.category == "movie")
+            {
+                AppendStoreItem(ov, builder, item);
+            }
+        }
     }
 }
 

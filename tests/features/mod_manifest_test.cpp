@@ -262,10 +262,13 @@ TEST_CASE("mod_manifest: save envelope")
 TEST_CASE("mod_manifest: api v2 capabilities and hybrid packs")
 {
     constexpr std::string_view kHybridManifest = R"(
-api_version = 1
-api = 2
+schema = 1
+api = 1
 id = "hybrid-sdk-test"
 name = "Hybrid SDK Test"
+version = "1.2.3"
+category = "hybrid"
+min_engine_version = "0.6.0"
 textures = true
 theme = "theme.toml"
 profile = "profile.toml"
@@ -297,7 +300,10 @@ interrupts = 0
     {
         return;
     }
-    CHECK(pack->script->api == 2);
+    CHECK(pack->script->api == 1);
+    CHECK(pack->version.value_or("") == "1.2.3");
+    CHECK(pack->category.value_or("") == "hybrid");
+    CHECK(pack->min_engine_version.value_or("") == "0.6.0");
     CHECK(pack->script->heap_mb == 64);
     CHECK(pack->script->interrupts == 0);
     const auto caps = pack->script->capabilities;
@@ -313,7 +319,7 @@ interrupts = 0
 
     constexpr std::string_view kWildcardManifest = R"(
 api_version = 1
-api = 2
+scripts = true
 id = "wildcard-cap"
 name = "Wildcard"
 capabilities = ["*"]
@@ -330,6 +336,30 @@ capabilities = ["*"]
                   0U);
         }
     }
+
+    constexpr std::string_view kMovieManifest = R"(
+schema = 1
+id = "opening-60fps"
+name = "Opening Movie 60fps"
+version = "1.0.0"
+category = "movie"
+movie = true
+)";
+    const auto movie = modding::v1::ParseCatalogManifest(kMovieManifest);
+    CHECK(movie.has_value());
+    if (movie)
+    {
+        const auto* movie_pack = std::get_if<modding::v1::PackManifest>(&*movie);
+        CHECK(movie_pack != nullptr);
+        if (movie_pack != nullptr)
+        {
+            CHECK(movie_pack->movie);
+            CHECK(movie_pack->category.value_or("") == "movie");
+            CHECK_FALSE(movie_pack->script.has_value());
+        }
+    }
+    CHECK_FALSE(modding::v1::ParseCatalogManifest("schema = 2\nid = \"bad\"\nname = \"Bad\"\n")
+                    .has_value());
 }
 #endif
 } // namespace

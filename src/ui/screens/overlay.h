@@ -76,8 +76,11 @@ struct ModStoreItem
     std::string description;
     std::string version;
     std::string installed_version;
+    std::string category;
     std::string badge;
     std::string incompatible_reason;
+    std::uint64_t bytes = 0U;
+    bool restart_required = false;
     bool installed = false;
     bool update_available = false;
     bool incompatible = false;

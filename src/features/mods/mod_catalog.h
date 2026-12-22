@@ -22,7 +22,12 @@ struct ModPack
     std::filesystem::path filename;
     std::string localization;
     std::string font_hex;
+    std::string version;
+    std::string category;
+    std::string min_engine_version;
     bool textures = false;
+    bool movie = false;
+    bool media = false;
     std::string texture_digest;
     std::optional<modding::v1::Manifest> mod;
     std::optional<modding::v1::NativePluginSpec> native;
@@ -41,7 +46,7 @@ struct ModPack
                                                       std::string_view prefix = {});
 
 inline constexpr std::size_t kMaxCatalogPacks = 256;
-inline constexpr std::size_t kArchiveLimit = 64UZ * 1024 * 1024;
+inline constexpr std::size_t kArchiveLimit = 256UZ * 1024 * 1024;
 [[nodiscard]] bool ValidModId(std::string_view id) noexcept;
 [[nodiscard]] bool ValidModLabel(std::string_view name) noexcept;
 [[nodiscard]] std::optional<ModPack> ReadModFile(const std::filesystem::path& path);

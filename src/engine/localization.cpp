@@ -192,7 +192,14 @@ bool Localization::LoadCatalog(std::string_view data)
         return false;
     }
     const auto parsed = toml::parse(data);
-    if (!parsed || parsed["version"].value_exact<std::int64_t>() != kVersion)
+    if (!parsed)
+    {
+        return false;
+    }
+    const bool ok_version = parsed["version"].value_exact<std::int64_t>() == kVersion ||
+                            parsed["schema"].value_exact<std::int64_t>() == kVersion ||
+                            parsed["schema_version"].value_exact<std::int64_t>() == kVersion;
+    if (!ok_version)
     {
         return false;
     }

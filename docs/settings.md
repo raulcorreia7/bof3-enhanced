@@ -485,6 +485,7 @@ change.
 look_preset = "vanilla"  # Curated visual preset (vanilla, enhanced, smooth, steam_deck, modern_hd, or custom)
 vsync = "off"  # Vertical sync (auto, off, or on). Auto matches the display refresh; On forces driver vsync.
 frame_limit = "vsync"  # Presentation frame cap (vsync, adaptive, 30-240, or unlimited). Does not change game speed; driver VSync or the display can still limit frames.
+opening_movie = "auto"  # Choose the opening movie tier when an optional 60fps pack is installed via Browse Mods; falls back to the disc movie otherwise
 
 [display.window]
 width = 0  # Saved window width in pixels

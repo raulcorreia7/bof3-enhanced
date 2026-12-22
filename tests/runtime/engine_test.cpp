@@ -752,7 +752,7 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
     CheckRuntimeVideoDefaults(def);
 
     const fs::path compat = folder / "compat_preserve.toml";
-    std::ofstream(compat) << "schema_version = 2\n"
+    std::ofstream(compat) << "schema_version = 1\n"
                           << "[display.resolution]\ninternal_res = 4\n"
                           << "[display.rendering]\ntexture_scale = \"2x\"\n"
                           << "[cheats.rewards]\nleveling_speed = 200\n"
@@ -771,7 +771,7 @@ void CheckFaithfulDefaultsAndPreservation(const fs::path& folder)
           std::abs(saved.volume - 0.5F) < 0.01F);
 
     const fs::path legacy = folder / "legacy_drop.toml";
-    std::ofstream(legacy) << "schema_version = 2\n"
+    std::ofstream(legacy) << "schema_version = 1\n"
                           << "[cheats.rewards]\nexp_multiplier = 4\n"
                           << "[cheats.scaling]\narea_exp_scaling = 75\n";
     CHECK(ReadSettings(legacy).cheats == Settings{}.cheats);
@@ -824,7 +824,7 @@ void CheckEnhancedLookPreset(const fs::path& folder)
     CHECK(SaveSettings(file, settings));
     CHECK(DetectLookPreset(ReadSettings(file)) == enhanced);
 
-    std::ofstream(file) << "schema_version = 2\n"
+    std::ofstream(file) << "schema_version = 1\n"
                            "[display]\nlook_preset = \"enhanced\"\n"
                            "[display.resolution]\ninternal_res = 7\n";
     const Settings manual = ReadSettings(file);
@@ -885,7 +885,7 @@ void CheckHdPresets(const fs::path& folder)
     CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::ModernHd));
     settings.texture_policy = 1;
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
-    std::ofstream(file) << "schema_version = 2\n"
+    std::ofstream(file) << "schema_version = 1\n"
                            "[display]\nlook_preset = \"modern_hd\"\n"
                            "[display.resolution]\ninternal_res = 4\n";
     CHECK(ReadSettings(file).internal_res == 4U);
@@ -1195,7 +1195,7 @@ void CheckCuratedScenePresets()
 
 void CheckSceneLightingRoundTrip(const fs::path& file)
 {
-    std::ofstream(file) << R"(schema_version = 2
+    std::ofstream(file) << R"(schema_version = 1
 [display.atmosphere]
 radiance_cascades = "high"
 soft_shadows = "low"
@@ -1237,13 +1237,13 @@ void CheckSmartPolicyAndMotionModes(const fs::path& folder)
           defaults.shadow_strength == 80);
 
     const auto file = folder / "motion-compat.toml";
-    std::ofstream(file) << "schema_version = 2\n[display.rendering]\n"
+    std::ofstream(file) << "schema_version = 1\n[display.rendering]\n"
                            "motion_interpolation = \"standard\"\ntexture_policy = \"smart\"\n";
     auto loaded = ReadSettings(file);
     CHECK(loaded.motion_interpolation == 1);
     CHECK(loaded.texture_policy == static_cast<int>(frontend::TexturePolicy::Smart));
 
-    std::ofstream(file) << "schema_version = 2\n[display.rendering]\n"
+    std::ofstream(file) << "schema_version = 1\n[display.rendering]\n"
                            "motion_interpolation = \"off\"\n";
     CHECK(ReadSettings(file).motion_interpolation == 0);
 
@@ -1294,18 +1294,18 @@ void CheckSceneLighting(const fs::path& folder)
     CheckScenePresetAtmosphereDefaults();
     const auto file = folder / "lighting.toml";
     CheckSceneLightingRoundTrip(file);
-    std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\n"
+    std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\n"
                            "radiance_cascades = \"bright\"\nsoft_shadows = \"none\"\n";
     CHECK(ReadSettings(file).radiance_cascades == 0 && ReadSettings(file).soft_shadows == 0);
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-    std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\nscene_preset = \"night\"\n";
+    std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\nscene_preset = \"night\"\n";
     const auto moonlit = ReadSettings(file);
     CHECK(moonlit.day_night_cycle == 4 && moonlit.weather == 1 && moonlit.mist);
     CHECK(SaveSettings(file, moonlit));
     const auto restored = ReadSettings(file);
     CHECK(restored.day_night_cycle == 4 && restored.weather == 1 && restored.mist);
 #else
-    std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\nscene_preset = \"night\"\n";
+    std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\nscene_preset = \"night\"\n";
     const auto defaults = ReadSettings(file);
     CHECK(defaults.day_night_cycle == 0 && defaults.weather == 0 && !defaults.mist);
 #endif
@@ -1315,11 +1315,11 @@ void CheckSceneLighting(const fs::path& folder)
 void CheckGlowPalette(const fs::path& folder)
 {
     const auto file = folder / "glow.toml";
-    std::ofstream(file) << "schema_version = 2\n[display.filters]\n"
+    std::ofstream(file) << "schema_version = 1\n[display.filters]\n"
                            "display_effect = \"cool_shadows\"\n";
     CHECK(ReadSettings(file).display_effect ==
           static_cast<int>(frontend::DisplayEffect::CoolShadows));
-    std::ofstream(file) << "schema_version = 2\n[display.filters]\n"
+    std::ofstream(file) << "schema_version = 1\n[display.filters]\n"
                            "display_effect = \"selective_glow\"\n"
                            "[display.atmosphere]\nglow_colors = [0xC073FF, 0xFFE593]\n";
     const auto loaded = ReadSettings(file);
@@ -1330,12 +1330,12 @@ void CheckGlowPalette(const fs::path& folder)
     CHECK(ReadSettings(file).glow_colors == expected);
     for (const auto* invalid : {"[1, -1]", "[false]", "[1.0]", "[0x1000000]", "[1,2,3,4,5]"})
     {
-        std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\n"
+        std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\n"
                                "glow_colors = "
                             << invalid << "\n";
         CHECK(ReadSettings(file).glow_colors == Settings{}.glow_colors);
     }
-    std::ofstream(file) << "schema_version = 2\n[display.atmosphere]\nglow_colors = []\n";
+    std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\nglow_colors = []\n";
     CHECK(ReadSettings(file).glow_colors == Settings{}.glow_colors);
 }
 
@@ -1379,7 +1379,7 @@ void CheckLegacySchemaRemoved(const fs::path& folder)
     CHECK(!legacy.fix_desert_notes && !legacy.fast_cd_load &&
           legacy.rng_mode == machine::RngMode::Original && legacy.cheats == defaults.cheats);
     const std::string text = ReadTestText(legacy_file);
-    CHECK(text.find("schema_version = 2") != std::string::npos);
+    CHECK(text.find("schema_version = 1") != std::string::npos);
     CHECK(text.find("[gameplay]") == std::string::npos &&
           text.find("[cheats]") == std::string::npos);
 }
@@ -1389,12 +1389,12 @@ void CheckInvalidSettingsOverwrite(const fs::path& folder)
     const Settings defaults{};
     constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kInvalid = {{
         {"not = [valid", "not = [valid"},
-        {"schema_version = 1\n[display.resolution]\ninternal_res = 2\n", "schema_version = 1"},
-        {"schema_version = 2\n[display.resolution]\ninternal_res = 9\n", "internal_res = 9"},
-        {"schema_version = 2\n[display]\nunknown_key = true\n", "unknown_key"},
-        {"schema_version = 2\n[video]\ninternal_res = 2\n", "[video]"},
-        {"schema_version = 2\n[glow]\ncolors = [0x123456]\n", "[glow]"},
-        {"schema_version = 2\n[cheats]\nsecond_wind = true\n", "second_wind"},
+        {"schema_version = 2\n[display.resolution]\ninternal_res = 2\n", "schema_version = 2"},
+        {"schema_version = 1\n[display.resolution]\ninternal_res = 9\n", "internal_res = 9"},
+        {"schema_version = 1\n[display]\nunknown_key = true\n", "unknown_key"},
+        {"schema_version = 1\n[video]\ninternal_res = 2\n", "[video]"},
+        {"schema_version = 1\n[glow]\ncolors = [0x123456]\n", "[glow]"},
+        {"schema_version = 1\n[cheats]\nsecond_wind = true\n", "second_wind"},
     }};
     const fs::path file = folder / "invalid-reset.toml";
     for (const auto& [text, stale_token] : kInvalid)
@@ -1406,7 +1406,7 @@ void CheckInvalidSettingsOverwrite(const fs::path& folder)
               loaded.rng_mode == defaults.rng_mode && loaded.cheats == defaults.cheats &&
               loaded.glow_colors == defaults.glow_colors);
         const std::string rewritten = ReadTestText(file);
-        CHECK(rewritten.find("schema_version = 2") != std::string::npos);
+        CHECK(rewritten.find("schema_version = 1") != std::string::npos);
         CHECK(rewritten.find(stale_token) == std::string::npos);
     }
 
@@ -1421,11 +1421,11 @@ void CheckInvalidSettingsOverwrite(const fs::path& folder)
     CHECK(saved.internal_res == 4U && saved.metrics_hud_mode == 1 && saved.fast_cd_load);
 
     const fs::path section_bad = folder / "section-invalid.toml";
-    std::ofstream(section_bad) << "schema_version = 1\n";
+    std::ofstream(section_bad) << "schema_version = 2\n";
     CHECK(UpdateConfigSection(section_bad, "display.resolution", "internal_res = 2\n"));
     const Settings section_saved = ReadSettings(section_bad);
     CHECK(section_saved.internal_res == 2U && section_saved.metrics_hud_mode == 0);
-    CHECK(ReadTestText(section_bad).find("schema_version = 2") != std::string::npos);
+    CHECK(ReadTestText(section_bad).find("schema_version = 1") != std::string::npos);
     CHECK(!UpdateConfigSection(section_bad, "display.resolution", "internal_res = 99\n"));
     CHECK(ReadSettings(section_bad).internal_res == 2U);
 }
@@ -1637,7 +1637,7 @@ void CheckFrameLimitSaveAndReset(const fs::path& file)
     const Settings legacy = ReadSettings(file);
     CHECK(legacy.vsync_mode == frontend::kVsyncOff && legacy.frame_limit == kFrameLimitFollowVsync);
     CHECK(ReadTestText(file).find("[video]") == std::string::npos);
-    std::ofstream(file) << "schema_version = 2\n"
+    std::ofstream(file) << "schema_version = 1\n"
                            "[display]\nvsync = \"on\"\nframe_limit = \"90\"\n";
     const Settings canonical = ReadSettings(file);
     CHECK(canonical.vsync_mode == frontend::kVsyncOn &&
@@ -1694,12 +1694,12 @@ void CheckVideoSettings(const fs::path& folder)
 void CheckPackedConfigRejectsInvalidWithoutWriting(const fs::path& folder)
 {
     const fs::path user = folder / "packed-user.toml";
-    std::ofstream(user) << "schema_version = 2\n[display.resolution]\ninternal_res = 4\n";
+    std::ofstream(user) << "schema_version = 1\n[display.resolution]\ninternal_res = 4\n";
     const std::string before = ReadTestText(user);
     Options options;
     options.config = user;
 
-    options.packed_config = "schema_version = 1\n[display.resolution]\ninternal_res = 2\n";
+    options.packed_config = "schema_version = 2\n[display.resolution]\ninternal_res = 2\n";
     CHECK(ReadLaunchSettings(options, user).internal_res == Settings{}.internal_res);
     CHECK(ReadTestText(user) == before);
 
@@ -1707,11 +1707,11 @@ void CheckPackedConfigRejectsInvalidWithoutWriting(const fs::path& folder)
     CHECK(ReadLaunchSettings(options, user).internal_res == Settings{}.internal_res);
     CHECK(ReadTestText(user) == before);
 
-    options.packed_config = "schema_version = 2\n[video]\ninternal_res = 2\n";
+    options.packed_config = "schema_version = 1\n[video]\ninternal_res = 2\n";
     CHECK(ReadLaunchSettings(options, user).internal_res == Settings{}.internal_res);
     CHECK(ReadTestText(user) == before);
 
-    options.packed_config = "schema_version = 2\n[display.resolution]\ninternal_res = 2\n";
+    options.packed_config = "schema_version = 1\n[display.resolution]\ninternal_res = 2\n";
     CHECK(ReadLaunchSettings(options, user).internal_res == 2U);
     CHECK(ReadTestText(user) == before);
 }
@@ -1722,7 +1722,7 @@ void CheckSettingsFile()
     const fs::path folder = fs::temp_directory_path() / ("bof3-options-" + std::to_string(stamp));
     fs::create_directories(folder);
 
-    std::ofstream(folder / "good.toml") << "schema_version = 2\n"
+    std::ofstream(folder / "good.toml") << "schema_version = 1\n"
                                         << "[disc]\npath = \"/games/bof3\"\n"
                                         << "[display.resolution]\ninternal_res = 2\n"
                                         << "[display.window]\nwidth = 960\nheight = 720\n"
@@ -1737,7 +1737,7 @@ void CheckSettingsFile()
 
     std::ofstream(folder / "bad.toml") << "[disc]\npath = \n";
     CHECK(ReadSettings(folder / "bad.toml").disc.empty());
-    CHECK(ReadTestText(folder / "bad.toml").find("schema_version = 2") != std::string::npos);
+    CHECK(ReadTestText(folder / "bad.toml").find("schema_version = 1") != std::string::npos);
 
     const fs::path cached = folder / "cached.toml";
     CHECK(SaveDiscSetting(cached, "/discs/bof3"));
@@ -3554,7 +3554,7 @@ void CheckHardenedSettingsBounds()
           loaded.window_height == defaults.window_height && loaded.cheats == defaults.cheats &&
           loaded.volume == defaults.volume && loaded.memcard_slot1 == defaults.memcard_slot1);
     const std::string text = ReadTestText(path);
-    CHECK(text.find("schema_version = 2") != std::string::npos);
+    CHECK(text.find("schema_version = 1") != std::string::npos);
     CHECK(text.find("[window]") == std::string::npos &&
           text.find("[cheats]") == std::string::npos && text.find("[audio]") == std::string::npos &&
           text.find("../escape") == std::string::npos);

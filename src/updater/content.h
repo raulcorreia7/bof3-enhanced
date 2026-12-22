@@ -16,7 +16,7 @@ namespace engine
 inline constexpr std::string_view kContentRegistryFileName = "content-registry.toml";
 inline constexpr std::string_view kContentStateFileName = "content-state.toml";
 inline constexpr std::size_t kMaxContentManifestBytes = 512UZ * 1024UZ;
-inline constexpr std::size_t kMaxContentDownloadBytes = 128UZ * 1024UZ * 1024UZ;
+inline constexpr std::size_t kMaxContentDownloadBytes = 256UZ * 1024UZ * 1024UZ;
 inline constexpr std::size_t kMaxContentFiles = 4096UZ;
 inline constexpr std::uint64_t kMaxContentExtractedBytes = 1024ULL * 1024ULL * 1024ULL;
 

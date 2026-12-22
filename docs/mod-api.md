@@ -1,21 +1,24 @@
-# BOF3 mod API v2 (backward-compatible with v1)
+# BOF3 mod API (unified base version 1)
 
-A script pack needs a `mod.toml` at its root and at least one of `scripts/control.luau` and
-`scripts/data.luau`. Both run in one private Luau VM per pack. Build and install it like any
-[selectable pack](packs.md). The [workshop](../tests/features/mods/proofs/workshop) is runnable
-source. [Editor declarations](../sdk/luau/bof3.d.luau) cover the public tables; see
-[Hook ABI](hook-abi.md) for the native C hook seam. Existing `api = 1` packs continue to work
-unchanged.
+All Enhanced modding, manifest, profile, settings, localization, and catalog schemas share a single
+base version: `1`. A script pack needs a `mod.toml` at its root (`schema = 1`, or `api_version = 1`
+for existing packs) and at least one of `scripts/control.luau` and `scripts/data.luau`. Both run in
+one private Luau VM per pack. Build and install it like any [selectable pack](packs.md). The
+[workshop](../tests/features/mods/proofs/workshop) is runnable source.
+[Editor declarations](../sdk/luau/bof3.d.luau) cover the public tables; see [Hook ABI](hook-abi.md)
+for the native C hook seam.
 
 ## A configurable rule
 
 Save this as `mod.toml`.
 
 ```toml
-api_version = 1
-api = 1
+schema = 1
+scripts = true
 id = "training"
 name = "Training"
+version = "1.0.0"
+category = "gameplay"
 capabilities = ["party.write"]
 
 [[settings]]

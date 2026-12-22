@@ -70,6 +70,14 @@ constexpr std::array<ChoiceOption, 5> kGradeChoices = {{
     {"pastel", "Pastel", 4},
 }};
 
+constexpr std::array<ChoiceOption, 5> kOpeningMovieChoices = {{
+    {"auto", "Auto", 0},
+    {"native", "Original Disc", 1},
+    {"720", "720p (60fps)", 2},
+    {"1080", "1080p (60fps)", 3},
+    {"1440", "1440p (60fps)", 4},
+}};
+
 struct ScenePreset
 {
     int quality;
@@ -747,6 +755,24 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::debug_vram>,
         .set_bool = &SetBoolField<&Settings::debug_vram>,
+    },
+    {
+        .id = "display.opening_movie",
+        .type = SettingType::Choice,
+        .section = "display",
+        .key = "opening_movie",
+        .config_section = "display.resolution",
+        .config_key = "opening_movie",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Opening Movie (60fps Pack)",
+        .apply_mode = ApplyMode::Restart,
+        .help = "Choose the opening movie tier when an optional 60fps pack is installed via "
+                "Browse Mods; falls back to the disc movie otherwise",
+        .default_int = 0,
+        .choices = kOpeningMovieChoices,
+        .get_int = &GetIntField<&Settings::opening_movie_tier>,
+        .set_int = &SetIntField<&Settings::opening_movie_tier>,
     },
 });
 
