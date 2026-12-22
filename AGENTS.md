@@ -56,9 +56,15 @@
   `modern`). Validate and package catalogs with `tools/l10n_tool.py`. See
   [docs/localization.md](docs/localization.md).
 - **Updater and 60fps opening movie:** Self-updates and content updates preserve `mod-storage/`
-  (`src/updater/update_apply.cpp`, `src/updater/content.cpp`). `ModManager::Install` and `ModStore`
-  handle in-place pack replacement and stale `bof3-<id>.pk4` cleanup. `display.opening_movie`
-  selects `auto`, `native`, `720`, `1080`, or `1440` when an optional 60fps movie pack is installed.
+  (`src/updater/update_apply.cpp`, `src/updater/content.cpp`). `src/updater/component_updater.h`
+  adds a transport-agnostic `schema = 1` component updater (`engine`, `game_module` with
+  `LoadedGameModule::Probe` ABI check, `assets`, and `mod`) with SHA-256 verification, atomic
+  backups/rollback, and forbidden bundled opening movie rejection matching
+  `tools/check_release_assets.py`. `src/base/build_info.h` embeds Engine, Game module (version,
+  commit, ABI), and Decomp commits surfaced in `--version`, `--build-info`, `--doctor`, Settings,
+  and Dev Room Diagnostics. `ModManager::Install` and `ModStore` handle in-place pack replacement
+  and stale `bof3-<id>.pk4` cleanup. `display.opening_movie` selects `auto`, `native`, `720`,
+  `1080`, or `1440` when an optional 60fps movie pack is installed.
 - **Android client and touch controls:** Packaging and launcher sources live under `android/` (see
   [Android cross-build](docs/building.md#android-cross-build)). Run `make android-test` after
   changing importer, manifest, resource, or packaging code, and `make android` to build and verify

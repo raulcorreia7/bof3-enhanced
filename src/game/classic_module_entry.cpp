@@ -1,6 +1,7 @@
 #include "game/descriptor.h"
 
 #include "base/os.h"
+#include "build_commit.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
 
@@ -32,6 +33,10 @@ extern "C" CORE_EXPORT bool EngineGameModuleInit(const machine::GameModuleHost* 
         .module_id = "bof3-classic-game",
         .module_version = BOF3_CLASSIC_VERSION,
         .game = game::GameDescriptor(),
+        .module_git_commit = ENHANCED_GIT_COMMIT,
+        .module_git_commit_full = ENHANCED_GIT_COMMIT_FULL,
+        .decomp_git_commit = DECOMP_GIT_COMMIT,
+        .decomp_git_commit_full = DECOMP_GIT_COMMIT_FULL,
     };
     return true;
 }

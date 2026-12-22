@@ -117,6 +117,10 @@ std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path&
     }
 
     const std::string filename = core::SharedLibraryFilename(kDefaultGameModuleStem);
+#if defined(__ANDROID__)
+    // Android packages libgame.so in the APK nativeLibraryDir and resolves bare sonames via bionic.
+    return {filename};
+#else
     if (!executable_path.empty())
     {
         std::error_code ec;
@@ -129,6 +133,7 @@ std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path&
         }
     }
     return {filename};
+#endif
 }
 
 namespace
@@ -196,6 +201,31 @@ std::optional<LoadedGameModule> LoadedGameModule::Load(const std::filesystem::pa
     loaded.m_descriptor = descriptor;
     loaded.m_path = module_path;
     return loaded;
+}
+
+std::optional<GameModuleProbeInfo> LoadedGameModule::Probe(const std::filesystem::path& module_path,
+                                                           const GameModuleHost& host,
+                                                           const SharedLibraryOps& ops,
+                                                           std::string& error_out)
+{
+    auto loaded = Load(module_path, host, ops, error_out);
+    if (!loaded)
+    {
+        return std::nullopt;
+    }
+    auto copy_or_empty = [](const char* text) -> std::string
+    { return text != nullptr ? std::string(text) : std::string{}; };
+    return GameModuleProbeInfo{
+        .module_id = copy_or_empty(loaded->ModuleId()),
+        .module_version = copy_or_empty(loaded->ModuleVersion()),
+        .module_git_commit = copy_or_empty(loaded->ModuleGitCommit()),
+        .module_git_commit_full = copy_or_empty(loaded->ModuleGitCommitFull()),
+        .decomp_git_commit = copy_or_empty(loaded->DecompGitCommit()),
+        .decomp_git_commit_full = copy_or_empty(loaded->DecompGitCommitFull()),
+        .abi_version = loaded->AbiVersion(),
+        .edition = loaded->Edition(),
+        .path = loaded->Path(),
+    };
 }
 
 }

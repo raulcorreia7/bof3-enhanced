@@ -18,7 +18,7 @@ function(bof3_configure_shared_engine target)
         set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${ARG_OUTPUT_DIR}")
     endif()
     set(_link_args "")
-    if(NOT MSVC AND NOT APPLE)
+    if(NOT MSVC AND NOT APPLE AND NOT ANDROID)
         list(APPEND _link_args -static-libstdc++ -static-libgcc)
         if(MINGW)
             # Keep winpthread static regardless of link order and omit GCC runtime archives from the import lib.
@@ -66,12 +66,18 @@ function(bof3_configure_shared_game_module target)
     set(_out_dir "${CMAKE_BINARY_DIR}/bin")
     if(ARG_OUTPUT_DIR)
         set(_out_dir "${ARG_OUTPUT_DIR}")
+    elseif(ANDROID)
+        set(_out_dir "${CMAKE_BINARY_DIR}/lib")
+    endif()
+    set(_mod_prefix "")
+    if(ANDROID)
+        set(_mod_prefix "lib")
     endif()
     set_target_properties(
         ${target}
         PROPERTIES
             OUTPUT_NAME "game"
-            PREFIX ""
+            PREFIX "${_mod_prefix}"
             RUNTIME_OUTPUT_DIRECTORY "${_out_dir}"
             LIBRARY_OUTPUT_DIRECTORY "${_out_dir}"
             ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
@@ -79,13 +85,13 @@ function(bof3_configure_shared_game_module target)
     if(APPLE)
         target_link_options(${target} PRIVATE -Wl,-undefined,dynamic_lookup)
         add_dependencies(${ARG_ENGINE} ${target})
-    elseif(WIN32)
+    elseif(WIN32 OR ANDROID)
         target_link_libraries(${target} PRIVATE ${ARG_ENGINE})
     else()
         add_dependencies(${ARG_ENGINE} ${target})
     endif()
     set(_link_args "")
-    if(NOT MSVC AND NOT APPLE)
+    if(NOT MSVC AND NOT APPLE AND NOT ANDROID)
         list(APPEND _link_args -static-libstdc++ -static-libgcc)
         if(MINGW)
             list(

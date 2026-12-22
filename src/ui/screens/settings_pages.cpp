@@ -1099,12 +1099,28 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     (void)builder.Setting("content.auto_update");
     builder.EndGroup();
     const BuildInfo& build = GetBuildInfo();
+    const RuntimeModuleInfo mod = GetActiveGameModuleInfo();
+    const std::string_view mod_commit = mod.git_commit.empty() ? std::string_view(build.git_commit)
+                                                               : std::string_view(mod.git_commit);
+    const std::string_view decomp_commit = mod.decomp_git_commit.empty()
+                                               ? std::string_view(build.decomp_git_commit)
+                                               : std::string_view(mod.decomp_git_commit);
     builder.Group("Installed Build", "group:installed_build");
-    ui::Row version = ui::Header(std::format("v{} ({})", build.version, build.git_commit));
+    ui::Row version = ui::Header(std::format("Engine v{} ({})", build.version, build.git_commit));
     version.id = "updates.version";
-    version.help = "Current build version and commit. Start bof3-launcher to check for and install "
-                   "updates.";
+    version.help =
+        "Current engine version and commit. Start bof3-launcher to check for and install "
+        "updates.";
     builder.Add(std::move(version));
+    ui::Row mod_row = ui::Header(
+        std::format("Game module {} ({}, ABI {})", mod.version, mod_commit, mod.abi_version));
+    mod_row.id = "updates.game_module";
+    mod_row.help = "Loaded game module version, commit, and ABI version.";
+    builder.Add(std::move(mod_row));
+    ui::Row decomp_row = ui::Header(std::format("Decomp {}", decomp_commit));
+    decomp_row.id = "updates.decomp";
+    decomp_row.help = "Pinned PlayStation decompilation commit.";
+    builder.Add(std::move(decomp_row));
     builder.EndGroup();
 }
 
@@ -1183,6 +1199,25 @@ void BuildDiagnosticsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     OverlayState& ov = *context.overlay;
     builder.Group("Developer", "group:developer");
     (void)builder.Setting("gameplay.developer_mode");
+    builder.EndGroup();
+    const BuildInfo& build = GetBuildInfo();
+    const RuntimeModuleInfo mod = GetActiveGameModuleInfo();
+    const std::string_view mod_commit = mod.git_commit.empty() ? std::string_view(build.git_commit)
+                                                               : std::string_view(mod.git_commit);
+    const std::string_view decomp_commit = mod.decomp_git_commit.empty()
+                                               ? std::string_view(build.decomp_git_commit)
+                                               : std::string_view(mod.decomp_git_commit);
+    builder.Group("Build & Modules", "group:build_modules");
+    ui::Row eng_row = ui::Header(std::format("Engine v{} ({})", build.version, build.git_commit));
+    eng_row.id = "diag.engine";
+    builder.Add(std::move(eng_row));
+    ui::Row gm_row =
+        ui::Header(std::format("Module {} ({}, ABI {})", mod.version, mod_commit, mod.abi_version));
+    gm_row.id = "diag.game_module";
+    builder.Add(std::move(gm_row));
+    ui::Row dec_row = ui::Header(std::format("Decomp {}", decomp_commit));
+    dec_row.id = "diag.decomp";
+    builder.Add(std::move(dec_row));
     builder.EndGroup();
     builder.Group("Diagnostics", "group:diagnostics");
     AppendDiagnosticsActions(ov, builder);

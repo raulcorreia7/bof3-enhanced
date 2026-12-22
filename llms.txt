@@ -45,7 +45,7 @@ Key contracts and limits:
 - [Settings and controls](docs/settings.md): TOML configuration schema, `display.opening_movie`, CLI flags, and log paths.
 - [Overlay boundaries](docs/overlay-components.md): where settings menu rows and overlay widgets live.
 - [Virtual disc](docs/virtual-disc.md): `IDiscFileSystem` and `OpenFileDisc` path-addressed disc interface.
-- [Updates and mods](docs/updates.md): launcher updates, `mod-storage/` preservation, rollback, and catalog downloads.
+- [Updates and mods](docs/updates.md): launcher updates, universal `schema = 1` component updater (`engine`, `game_module`, `assets`, `mod`), `mod-storage/` preservation, rollback, and catalog downloads.
 
 ## Rendering, Android, and platforms
 

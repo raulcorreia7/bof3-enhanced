@@ -53,11 +53,11 @@ if(ENHANCED_BUILD_GAME AND BOF3_ENHANCED AND BOF3_SDL
 endif()
 option(BOF3_PK4 "Enable read-only PK4 mounts in Enhanced" ${_desktop_mods})
 
-# Desktop engines always load the game layer as a separate shared library (no static fallback).
-# Android/iOS keep static linking because their app bundles package a single native library.
+# Desktop and Android engines always load the game layer as a separate shared library (no static
+# fallback). iOS keeps static linking because its app bundle packages a single native binary.
 set(ENHANCED_SHARED_GAME_MODULE OFF)
-if(ENHANCED_BUILD_GAME AND BOF3_SDL AND NOT BOF3_ANDROID_APP AND NOT IOS
-   AND CMAKE_SYSTEM_NAME MATCHES "^(Windows|Darwin|Linux)$")
+if(ENHANCED_BUILD_GAME AND BOF3_SDL AND NOT IOS
+   AND (BOF3_ANDROID_APP OR CMAKE_SYSTEM_NAME MATCHES "^(Windows|Darwin|Linux)$"))
     set(ENHANCED_SHARED_GAME_MODULE ON)
 endif()
 include(cmake/GameModule.cmake)

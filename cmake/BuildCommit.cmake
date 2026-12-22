@@ -33,7 +33,48 @@ string(REPLACE "\\" "\\\\" _commit_c "${_commit}")
 string(REPLACE "\"" "\\\"" _commit_c "${_commit_c}")
 string(REPLACE "\\" "\\\\" _short_c "${_short}")
 string(REPLACE "\"" "\\\"" _short_c "${_short_c}")
-set(_content "#pragma once\n#define ENHANCED_GIT_COMMIT \"${_short_c}\"\n#define ENHANCED_GIT_COMMIT_FULL \"${_commit_c}\"\n")
+
+set(_decomp_commit "${DECOMP_COMMIT}")
+if(_decomp_commit STREQUAL "" AND NOT DECOMP_DIR STREQUAL "" AND EXISTS "${DECOMP_DIR}")
+    set(_git "${GIT_EXECUTABLE}")
+    if(_git STREQUAL "")
+        find_program(_git git)
+    endif()
+    if(_git)
+        execute_process(
+            COMMAND "${_git}" -C "${DECOMP_DIR}" rev-parse --verify HEAD
+            OUTPUT_VARIABLE _decomp_commit
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+            RESULT_VARIABLE _decomp_rc
+        )
+        if(NOT _decomp_rc EQUAL 0)
+            set(_decomp_commit "")
+        endif()
+    endif()
+endif()
+if(_decomp_commit STREQUAL "")
+    set(_decomp_commit "unknown")
+endif()
+string(LENGTH "${_decomp_commit}" _decomp_len)
+if(_decomp_len GREATER 7)
+    string(SUBSTRING "${_decomp_commit}" 0 7 _decomp_short)
+else()
+    set(_decomp_short "${_decomp_commit}")
+endif()
+string(REPLACE "\\" "\\\\" _decomp_commit_c "${_decomp_commit}")
+string(REPLACE "\"" "\\\"" _decomp_commit_c "${_decomp_commit_c}")
+string(REPLACE "\\" "\\\\" _decomp_short_c "${_decomp_short}")
+string(REPLACE "\"" "\\\"" _decomp_short_c "${_decomp_short_c}")
+
+set(_content
+    "#pragma once\n"
+    "#define ENHANCED_GIT_COMMIT \"${_short_c}\"\n"
+    "#define ENHANCED_GIT_COMMIT_FULL \"${_commit_c}\"\n"
+    "#define DECOMP_GIT_COMMIT \"${_decomp_short_c}\"\n"
+    "#define DECOMP_GIT_COMMIT_FULL \"${_decomp_commit_c}\"\n"
+)
+string(CONCAT _content ${_content})
 set(_previous "")
 if(EXISTS "${HEADER}")
     file(READ "${HEADER}" _previous)

@@ -9,6 +9,11 @@
 #include <string_view>
 #include <vector>
 
+namespace platform::net
+{
+class ITransport;
+}
+
 namespace engine
 {
 
@@ -148,8 +153,11 @@ struct UpdateApplyResult
 /// The executable name shipped at the root of a release archive for this platform.
 [[nodiscard]] std::string_view ReleaseExecutableName() noexcept;
 
-/// Build a fetcher bound to the official GitHub allowlist or the explicit custom HTTPS policy.
+/// Build a fetcher bound to the official GitHub allowlist or the explicit custom source policy.
 [[nodiscard]] UpdateFetchFn MakeUpdateFetcher(bool custom_source);
+/// Build a fetcher backed by an explicit transport instance.
+[[nodiscard]] UpdateFetchFn MakeUpdateFetcher(const platform::net::ITransport& transport,
+                                              bool custom_source);
 
 /// Fetch the latest release tag and compare it with the running build version.
 [[nodiscard]] UpdateCheck CheckForUpdate(std::string_view current_version = {});
