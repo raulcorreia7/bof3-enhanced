@@ -167,6 +167,7 @@ struct OverlayConfig
     std::filesystem::path guides_dir = {};
     std::filesystem::path guide_bookmarks_file = {};
     std::string initial_surface;
+    std::string open_menu;
     std::vector<std::string> languages = {};
     std::function<int()> language_index = {};
     std::function<bool(int)> select_language = {};

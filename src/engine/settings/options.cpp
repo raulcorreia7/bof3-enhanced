@@ -235,6 +235,20 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--ui-open", "", "--ui-open NAME", "Developer",
      "Draw an overlay surface over gameplay (menu, mods, saves, radial, console, toast)", 1,
      [](Options& o, std::span<const char* const> a) { o.ui_open = a[0]; }},
+    {"--open-menu", "", "--open-menu TAB", "Settings",
+     "Open the overlay menu directly on launch (settings, mods, or saves)", 1,
+     [](Options& o, std::span<const char* const> a)
+     {
+         const std::string_view tab = a[0];
+         if (tab == "settings" || tab == "mods" || tab == "saves")
+         {
+             o.open_menu = std::string(tab);
+         }
+         else
+         {
+             o.parse_error = "--open-menu expects settings, mods, or saves";
+         }
+     }},
     {"--turbo", "", "--turbo N", "Developer",
      "Step N VBlanks per tick (2..8) with the sound sped up to match; ignored with --vanilla", 1,
      [](Options& o, std::span<const char* const> a)

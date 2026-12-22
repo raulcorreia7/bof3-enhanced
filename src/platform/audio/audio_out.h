@@ -94,6 +94,8 @@ private:
                              PullFn pull, MixFn mix_sfx_fn, bool low_pass);
     void MixUISfxFloat(std::span<float> stereo, bool muted) noexcept;
     void MixUISfxS16(std::span<std::int16_t> stereo, bool muted) noexcept;
+    void RecoverForegroundStream();
+    void RecoverDefaultDeviceIfLost();
     bool HandleAppEvent(std::uint32_t event_type);
     static void OnPullCallback(void* userdata, SDL_AudioStream* stream, int additional_amount,
                                int total_amount);

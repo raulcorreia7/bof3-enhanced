@@ -1200,6 +1200,7 @@ void ShutdownGpuDevice();
 void ResetGpuState();
 void GpuNotifyWindowResized(int width, int height);
 void GpuNotifyDisplayChanged();
+void GpuNotifyLifecycleEvent(bool entering_background);
 void GpuPrepareForSurfaceChange();
 void SetHostInitError(std::string_view message);
 

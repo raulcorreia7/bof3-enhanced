@@ -5,6 +5,7 @@
 
 #include "../test_util.h"
 #include "base/build_info.h"
+#include "base/geometry.h"
 #include "base/raii.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
@@ -1354,6 +1355,45 @@ void TestTitleSettingsNativeSpriteAndWrap()
     controller.Close();
 }
 
+void TakeTouchHudScreenshots(const std::string& dir, const OverlayState& ov, ui::Backend* backend)
+{
+    const ui::Vec2 phone{1280.0F, 720.0F};
+    const ui::UIFrame phone_frame = ui::MakeFrame(phone, 1.0F, {});
+    const theme::UITheme ui_theme = overlay_detail::ActiveTheme(ov);
+    for (const bool analog : {false, true})
+    {
+        frontend::TouchPadController pad;
+        pad.Configure(frontend::TouchLayoutInput{
+            .size = phone,
+            .safe = {.left = 36.0F, .top = 0.0F, .right = 36.0F, .bottom = 16.0F},
+            .units_per_point = 1.0F,
+            .shortcuts = true,
+            .scale = 1.0F,
+            .layout_preset = 1,
+        });
+        pad.SetOpacity(0.72F);
+        pad.SetStickMode(analog ? frontend::TouchStickMode::Analog
+                                : frontend::TouchStickMode::DPad);
+        const core::Rect dpad = pad.Layout().Rect(frontend::TouchControl::DPad);
+        const core::Rect cross = pad.Layout().Rect(frontend::TouchControl::Cross);
+        const core::Vec2 dpad_pt =
+            analog ? core::Vec2{dpad.x1 - (dpad.W() * 0.16F), dpad.y0 + (dpad.H() * 0.24F)}
+                   : core::Vec2{dpad.Centre().x, dpad.y0 + (dpad.H() * 0.16F)};
+        (void)pad.FingerDown(1U, dpad_pt);
+        (void)pad.FingerDown(2U, cross.Centre());
+        pad.Latch();
+        backend->BeginFrame(phone);
+        const ui::Canvas canvas(backend, phone_frame);
+        canvas.Fill(phone_frame.Window(), ui::Color(ui::Color4(0.11F, 0.15F, 0.21F, 1.0F)));
+        HudScene scene{};
+        scene.fast_forward = analog;
+        scene.ui_theme = &ui_theme;
+        scene.touch_pad = &pad;
+        DrawHudScene(canvas, scene);
+        Shot(dir, analog ? "touch_hud_analog" : "touch_hud", backend, phone);
+    }
+}
+
 void TakeScreenshots(const std::string& dir)
 {
     constexpr std::array<Size, 3> kSizes = {
@@ -1380,6 +1420,7 @@ void TakeScreenshots(const std::string& dir)
     {
         TakeSizeScreenshots(dir, sz, ov, gui.backend.get(), metrics, bindings);
     }
+    TakeTouchHudScreenshots(dir, ov, gui.backend.get());
     ov.active_backend = nullptr;
     controller.Close();
 }
@@ -7492,9 +7533,108 @@ void TestConsoleReplAndScriptCommands()
     controller.Close();
 }
 
+SDL_Event MakeFingerEvent(Uint32 type, SDL_FingerID id, float x, float y) noexcept
+{
+    SDL_Event ev{};
+    ev.type = type;
+    ev.tfinger.fingerID = id;
+    ev.tfinger.x = x;
+    ev.tfinger.y = y;
+    return ev;
+}
+
+void TestTouchBackendTapDragAndCancel()
+{
+    const ui::Vec2 screen{1280.0F, 720.0F};
+    Gui gui;
+    gui.Begin(screen);
+    const SDL_Event fdown = MakeFingerEvent(SDL_EVENT_FINGER_DOWN, 42U, 0.5F, 0.5F);
+    const SDL_Event fup = MakeFingerEvent(SDL_EVENT_FINGER_UP, 42U, 0.5F, 0.5F);
+    SDL_Event synth_down{};
+    synth_down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    synth_down.button.which = SDL_TOUCH_MOUSEID;
+    synth_down.button.button = SDL_BUTTON_LEFT;
+    synth_down.button.x = 640.0F;
+    synth_down.button.y = 360.0F;
+    SDL_Event synth_up = synth_down;
+    synth_up.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    gui.backend->ProcessEvent(fdown);
+    gui.backend->ProcessEvent(synth_down);
+    gui.backend->ProcessEvent(synth_up);
+    gui.backend->ProcessEvent(fup);
+    gui.backend->BeginFrame(screen);
+    CHECK(gui.backend->Input().mouse_left_clicked);
+    gui.backend->EndFrame();
+
+    gui.backend->ProcessEvent(MakeFingerEvent(SDL_EVENT_FINGER_DOWN, 99U, 0.5F, 0.6F));
+    gui.backend->ProcessEvent(MakeFingerEvent(SDL_EVENT_FINGER_MOTION, 99U, 0.5F, 0.45F));
+    gui.backend->ProcessEvent(MakeFingerEvent(SDL_EVENT_FINGER_UP, 99U, 0.5F, 0.45F));
+    gui.backend->BeginFrame(screen);
+    CHECK(!gui.backend->Input().mouse_left_clicked);
+    CHECK(gui.backend->Input().mouse_wheel < -1.0F);
+    gui.backend->EndFrame();
+
+    gui.backend->ProcessEvent(fdown);
+    gui.backend->ProcessEvent(MakeFingerEvent(SDL_EVENT_FINGER_CANCELED, 42U, 0.5F, 0.5F));
+    gui.backend->ProcessEvent(fup);
+    gui.backend->BeginFrame(screen);
+    CHECK(!gui.backend->Input().mouse_left_clicked);
+    gui.backend->EndFrame();
+    gui.End();
+}
+
+void TestTouchGamepadFeaturesAndScroll()
+{
+    using frontend::TouchControl;
+    using frontend::TouchLayout;
+    using frontend::TouchLayoutInput;
+    using frontend::TouchPadController;
+    using frontend::TouchStickMode;
+
+    const ui::Vec2 screen{1280.0F, 720.0F};
+    const TouchLayout compact =
+        TouchLayout::Place(TouchLayoutInput{.size = screen, .shortcuts = true, .layout_preset = 0});
+    const TouchLayout standard =
+        TouchLayout::Place(TouchLayoutInput{.size = screen, .shortcuts = true, .layout_preset = 1});
+    const TouchLayout big = TouchLayout::Place(
+        TouchLayoutInput{.size = screen, .shortcuts = true, .scale = 1.25F, .layout_preset = 1});
+    CHECK(compact.Rect(TouchControl::DPad).y1 < standard.Rect(TouchControl::DPad).y1);
+    CHECK(big.size >= standard.size);
+
+    TouchPadController pad;
+    pad.Configure(TouchLayoutInput{.size = screen, .shortcuts = true});
+    pad.SetStickMode(TouchStickMode::Analog);
+    pad.SetOpacity(0.75F);
+    CHECK(std::fabs(pad.BaseOpacity() - 0.75F) < 0.001F);
+    const ui::Rect dpad = pad.Layout().Rect(TouchControl::DPad);
+    CHECK(pad.FingerDown(1U, {dpad.x1 - 6.0F, dpad.Centre().y}));
+    pad.Latch();
+    CHECK(pad.State().left_x > 0.5F && pad.StickOffset().x > 0.5F);
+    CHECK(pad.TakeTactilePulse() && !pad.TakeTactilePulse());
+    pad.FingerUp(1U);
+
+    CHECK(pad.FingerDown(2U, pad.Layout().Rect(TouchControl::Cross).Centre()));
+    CHECK(pad.TakeTactilePulse() && pad.Pressed(TouchControl::Cross));
+    pad.FingerMove(2U, pad.Layout().Rect(TouchControl::Circle).Centre());
+    CHECK(!pad.Pressed(TouchControl::Cross) && pad.Pressed(TouchControl::Circle));
+    CHECK(pad.TakeTactilePulse());
+    pad.FingerUp(2U);
+
+    pad.SetGamepadConnected(true);
+    pad.TickFade(0.125F);
+    CHECK(pad.EffectiveOpacity() > 0.0F && pad.EffectiveOpacity() < pad.BaseOpacity());
+    pad.TickFade(0.25F);
+    CHECK(pad.EffectiveOpacity() == 0.0F);
+    pad.SetGamepadConnected(false);
+    CHECK(std::fabs(pad.EffectiveOpacity() - pad.BaseOpacity()) < 0.001F);
+
+    TestTouchBackendTapDragAndCancel();
+}
+
 void RunInputAndTouchTests()
 {
     TestTouchControlsDrawMatchesHitTest();
+    TestTouchGamepadFeaturesAndScroll();
     TestFontAtlasCacheFitAndDirtyRect();
     TestPerCharLevelLockAndQolToggles();
     TestHardcoreAndVanillaLockout();

@@ -68,6 +68,16 @@ All user-visible changes to the port. The format follows
   boss presence accents.
 - Refactored and optimized the Vulkan rendering, radiance/shadow lighting, upscaling, and
   post-processing shaders into shared GLSL helpers without changing canonical output.
+- Overhauled the Android launcher with a dark-fantasy responsive portrait/landscape/handheld UI,
+  adaptive icon, launch splash theme, SAF folder and multi-file CUE+BIN import with real-time SHA-1
+  verification progress, cancel/re-verify/replace flows, disc/save/mod status cards, and direct
+  Settings/Mods/Saves shortcuts via `--open-menu`.
+- Polished the virtual touch gamepad with customizable opacity, scale, layout presets (`Compact`,
+  `Standard`, `Spread`), optional Analog Stick mode, face-button thumb rolling, smooth auto fade-out
+  on physical controller connect (instant restore on disconnect), Android vibrator tactile haptics,
+  and predictive Back gesture handling on Android 13+.
+- Added direct touch tap and vertical drag-to-scroll support across Settings, Mods, and the Pocket
+  Guide, ignoring synthesized `SDL_TOUCH_MOUSEID` duplicates.
 
 ### Fixed
 
@@ -89,6 +99,9 @@ All user-visible changes to the port. The format follows
 - Exiting the Pocket Guide back to the title menu no longer bleeds input across overlay modes,
   leaves stale menu ghosts or stuck key releases, or keeps the title confirm timer running behind
   the guide; Backspace in Pocket Guide search now deletes characters instead of closing search.
+- Fixed the virtual touch gamepad failing to initialize the overlay backend when other HUD elements
+  were disabled, and hardened Android pause/resume/rotation lifecycle handling for display cutouts,
+  safe areas, Vulkan swapchain refresh, and audio stream recovery.
 
 ## [0.6.4] - 2026-12-21
 

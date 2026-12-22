@@ -120,6 +120,7 @@ struct Options
     bool dev_mode = false;
     unsigned turbo = 0;
     std::string ui_open;
+    std::string open_menu;
     std::int64_t frames = 0;
     std::string until_image;
     std::vector<VBlankAnchor> shots;
@@ -254,6 +255,11 @@ struct Settings
     bool vibration_ui = true;
     int screen_shake = 0;
     bool turbo_confirm = false;
+    int touch_opacity = 65;
+    int touch_scale = 100;
+    int touch_layout = 1;
+    int touch_stick_mode = 0;
+    bool touch_haptics = true;
     bool input_display = false;
     bool info_panel = false;
     bool master_alert = false;

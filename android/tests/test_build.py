@@ -68,7 +68,38 @@ class AndroidBuildTest(unittest.TestCase):
         manifest = (ANDROID_DIR / "AndroidManifest.xml").read_text(encoding="utf-8")
         self.assertIn('package="org.bof3.port.enhanced"', manifest)
         self.assertIn('android:enableOnBackInvokedCallback="true"', manifest)
+        self.assertIn('android.permission.VIBRATE', manifest)
+        self.assertIn('android:icon="@mipmap/ic_launcher"', manifest)
+        self.assertIn('android:theme="@style/Theme.Bof3Enhanced"', manifest)
         self.assertNotIn("EDITION", manifest)
+
+    def test_movie_assets_are_excluded_from_apk_packs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in (
+                "balance.pk4",
+                "opening_60fps.pk4",
+                "bof3-movie-hd.pk4",
+                "intro.mp4",
+                "cutscene.mkv",
+            ):
+                (root / name).write_bytes(b"data")
+            self.assertEqual(
+                [p.name for p in android_build.collect_mod_packs(root)], ["balance.pk4"]
+            )
+            self.assertTrue(android_build.is_forbidden_movie_asset("opening_60fps.pk4"))
+            self.assertTrue(android_build.is_forbidden_movie_asset("intro.mp4"))
+            self.assertFalse(android_build.is_forbidden_movie_asset("balance.pk4"))
+
+    def test_android_resources_exist(self) -> None:
+        for rel in (
+            "res/drawable/ic_launcher_bg.xml",
+            "res/drawable/ic_launcher_fg.xml",
+            "res/mipmap-anydpi-v26/ic_launcher.xml",
+            "res/values/styles.xml",
+            "res/values-v28/styles.xml",
+        ):
+            self.assertTrue((ANDROID_DIR / rel).is_file(), rel)
 
     def test_game_activity_is_minimal_sdl_bridge(self) -> None:
         game_java = (ANDROID_DIR / "Game.java").read_text(encoding="utf-8")

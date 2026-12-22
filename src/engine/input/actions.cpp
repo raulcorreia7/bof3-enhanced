@@ -6,6 +6,7 @@
 #include "engine/worker.h"
 #include "platform/input/input_sdl.h"
 #include "platform/input/pad_input.h"
+#include "platform/input/touch_pad.h"
 #include "platform/window/host.h"
 #include "platform/window/host_events.h"
 
@@ -459,11 +460,35 @@ const frontend::TouchPadController* CSDLInput::TouchPad() const noexcept
     return m_active && m_touch.Active() ? &m_touch.Pad() : nullptr;
 }
 
+void CSDLInput::ApplyTouchSettings(float scale, int layout_preset, float opacity, int stick_mode,
+                                   bool haptics) noexcept
+{
+    m_touch_haptics = haptics;
+    const auto mode =
+        stick_mode == 1 ? frontend::TouchStickMode::Analog : frontend::TouchStickMode::DPad;
+    m_touch.ApplyPreferences(scale, layout_preset, opacity, mode);
+}
+
+void CSDLInput::TickTouchFade(float dt_sec) noexcept
+{
+    if (m_active && m_touch.Active())
+    {
+        m_touch.Pad().TickFade(dt_sec);
+    }
+}
+
 bool CSDLInput::Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency,
                        std::uint32_t duration_ms) noexcept
 {
-    return m_active && frontend::IsWindowFocused() && !frontend::IsHostInBackground() &&
-           m_pads.Rumble(low_frequency, high_frequency, duration_ms);
+    if (!m_active || !frontend::IsWindowFocused() || frontend::IsHostInBackground())
+    {
+        return false;
+    }
+    if (m_pads.Rumble(low_frequency, high_frequency, duration_ms))
+    {
+        return true;
+    }
+    return frontend::VibrateHostDevice(low_frequency, high_frequency, duration_ms);
 }
 
 bool CSDLInput::RumbleTriggers(std::uint16_t left, std::uint16_t right,
@@ -476,6 +501,7 @@ bool CSDLInput::RumbleTriggers(std::uint16_t left, std::uint16_t right,
 void CSDLInput::StopRumble() noexcept
 {
     m_pads.StopRumble();
+    frontend::StopHostVibration();
 }
 
 RouterOutput CSDLInput::PollRouter()
@@ -499,6 +525,12 @@ RouterOutput CSDLInput::PollRouter()
     {
         m_touch.ConfigureFromHostWindow();
         MergeTouch(keys, m_last_pad_state);
+        if (m_touch.Pad().TakeTactilePulse() && m_touch_haptics && m_connected_pad_count == 0)
+        {
+            constexpr std::uint16_t kTapHighFreq = 14000U;
+            constexpr std::uint32_t kTapMs = 14U;
+            (void)frontend::VibrateHostDevice(0U, kTapHighFreq, kTapMs);
+        }
     }
     if (m_touch.TakeBack())
     {
