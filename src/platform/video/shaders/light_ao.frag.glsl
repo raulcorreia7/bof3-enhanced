@@ -18,22 +18,11 @@ layout(location = 0) out vec4 result;
 #include "color_space.glsl"
 #include "light_surface.glsl"
 
-const float kTwoPi = 6.28318530718;
 const float kDefaultSunAzimuth = 0.95;
 
 float interleavedGradientNoise(vec2 p)
 {
     return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715))));
-}
-
-float actorHeight(float tag)
-{
-    int code = int(tag * 255.0 + 0.5);
-    if (code < 64)
-        return float(code - 26);
-    if (code >= 184 && code <= 206)
-        return float(code - 184 + 38);
-    return tag * 128.0 - 32.0;
 }
 
 vec3 lightAt(vec2 p, vec2 radMax, vec2 invRadSize)
@@ -44,8 +33,7 @@ vec3 lightAt(vec2 p, vec2 radMax, vec2 invRadSize)
 
 float energy(vec2 p, vec2 radMax, vec2 invRadSize)
 {
-    vec3 incoming = lightAt(p, radMax, invRadSize);
-    return max(incoming.r, max(incoming.g, incoming.b));
+    return max3(lightAt(p, radMax, invRadSize));
 }
 
 vec2 shadowDirection(vec2 p, int flags, vec2 radMax, vec2 invRadSize, out float strength,
@@ -119,15 +107,20 @@ float contact(vec2 p, int flags, vec2 radMax, vec2 invRadSize)
         float rayCov = 0.0;
         float rayRel = 0.0;
 
+        float spread0 = rayAngle * 0.14;
+        float dSpread = rayAngle * 0.36 * invTaps;
+        float c0 = cos(spread0);
+        float s0 = sin(spread0);
+        float cStep = cos(dSpread);
+        float sStep = sin(dSpread);
+        vec2 rdir = vec2(baseDir.x * c0 - baseDir.y * s0, baseDir.x * s0 + baseDir.y * c0);
+
         for (int i = 1; i <= taps; ++i)
         {
             float fracH = float(i) * invTaps;
             float h = max(0.35, (float(i) - 0.75 + 0.5 * ign) * stepStride);
             // PCSS-style penumbra: tight at the feet, spreading smoothly with caster height.
-            float spread = rayAngle * (0.14 + 0.36 * fracH);
-            float cs = cos(spread);
-            float sn = sin(spread);
-            vec2 rdir = vec2(baseDir.x * cs - baseDir.y * sn, baseDir.x * sn + baseDir.y * cs);
+            rdir = vec2(rdir.x * cStep - rdir.y * sStep, rdir.x * sStep + rdir.y * cStep);
             vec2 slope = vec2(rdir.x * shadowLen, max(0.32, 1.0 + rdir.y * shadowLen));
             float tag = surface(p - slope * h).a;
             if (tag < 0.1)
@@ -167,7 +160,7 @@ float occlusion(vec2 p, vec3 base, vec2 maskToSrc)
         vec2( 1.0,  0.0), vec2(-1.0,  0.0), vec2( 0.0, -1.0), vec2( 0.0,  1.0),
         vec2( 0.7071, -0.7071), vec2(-0.7071, -0.7071),
         vec2( 0.7071,  0.7071), vec2(-0.7071,  0.7071));
-    float baseLuma = dot(base, vec3(0.2126, 0.7152, 0.0722));
+    float baseLuma = luma709(base);
     float darkGate = smoothstep(0.05, 0.22, baseLuma);
     if (darkGate <= 0.001)
         return 0.0;
@@ -189,7 +182,7 @@ float occlusion(vec2 p, vec3 base, vec2 maskToSrc)
             if (tag > 0.9)
             {
                 // Raised wall/model crease occlusion, attenuated across dark cutout/outline edges.
-                float qLuma = dot(colorAt(q, maskToSrc), vec3(0.2126, 0.7152, 0.0722));
+                float qLuma = luma709(colorAt(q, maskToSrc));
                 float edgeAtten = smoothstep(0.08, 0.30, qLuma);
                 shade += 0.026 * w * edgeAtten;
             }
@@ -219,12 +212,12 @@ vec3 shafts(vec2 p, int flags, vec2 maskToSrc)
         vec4 tap = surface(q);
         if (tap.a < 0.1)
             break;
-        float peak = max(tap.r, max(tap.g, tap.b));
+        float peak = max3(tap.rgb);
         float emitGate = battle ? smoothstep(0.72, 0.96, peak) : smoothstep(0.62, 0.92, peak);
         if (weightedEmission(tap.a))
             emitGate = 1.0;
         scatter += visibility * srgbToLinear(tap.rgb) * emitGate * battleAtten;
-        float luma = dot(colorAt(q, maskToSrc), vec3(0.2126, 0.7152, 0.0722));
+        float luma = luma709(colorAt(q, maskToSrc));
         visibility *= smoothstep(0.02, 0.14, luma) * (tap.a < 0.9 ? 0.52 : 0.90);
         if (visibility < 0.04)
             break;
@@ -268,7 +261,7 @@ void main()
         {
             vec2 radMax = params.x > 0.0 ? (ceil(maskRect.zw / params.x) - 0.5) : vec2(0.5);
             vec2 invRadSize = params.x > 0.0 ? (1.0 / vec2(textureSize(radiance, 0))) : vec2(0.0);
-            float baseLuma = dot(base, vec3(0.2126, 0.7152, 0.0722));
+            float baseLuma = luma709(base);
             float darkGate = smoothstep(0.04, 0.20, baseLuma);
             shadow = min(contact(p, flags, radMax, invRadSize) * params.y * darkGate, 0.50);
         }

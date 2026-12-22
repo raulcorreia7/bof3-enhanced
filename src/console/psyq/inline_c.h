@@ -41,10 +41,18 @@ PSYQ_EXTERN_C_END
 #define gte_avsz3() PsxBackend_GteCommand(0x158002du)
 #define gte_avsz4() PsxBackend_GteCommand(0x168002eu)
 
-#define gte_stsxy0(r0) (*(uint32_t*)(r0) = PsxBackend_GteDataRead(12))
-#define gte_stsxy1(r0) (*(uint32_t*)(r0) = PsxBackend_GteDataRead(13))
-#define gte_stsxy2(r0) (*(uint32_t*)(r0) = PsxBackend_GteDataRead(14))
-#define gte_stsxy(r0) (*(uint32_t*)(r0) = PsxBackend_GteDataRead(14))
+static inline uint32_t StoreScreenSingle(void* dst, unsigned fifo_index)
+{
+    const uint32_t value = PsxBackend_GteDataRead(12U + fifo_index);
+    *(uint32_t*)dst = value;
+    StoreProjectionSingle(dst, fifo_index);
+    return value;
+}
+
+#define gte_stsxy0(r0) StoreScreenSingle((r0), 0U)
+#define gte_stsxy1(r0) StoreScreenSingle((r0), 1U)
+#define gte_stsxy2(r0) StoreScreenSingle((r0), 2U)
+#define gte_stsxy(r0) StoreScreenSingle((r0), 2U)
 
 static inline uint32_t StoreScreenTriple(void* first, void* second, void* third)
 {

@@ -25,8 +25,8 @@ void main()
         return;
     }
     vec3 base = texelFetch(scene, ivec2(srcRect.xy + vUv * srcRect.zw), 0).rgb;
-    float luma = dot(base, vec3(0.2126, 0.7152, 0.0722));
-    float peak = max(material.r, max(material.g, material.b));
+    float luma = luma709(base);
+    float peak = max3(material.rgb);
     bool battle = (int(params.w) & 16) != 0;
     // Only automatic light sources use the luminance threshold.
     float emission = battle ? smoothstep(0.72, 0.96, peak) : smoothstep(0.62, 0.92, peak);

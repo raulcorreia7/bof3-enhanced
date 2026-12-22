@@ -21,6 +21,19 @@ static_assert(static_cast<int>(machine::FeedbackCategory::MenuUI) == FB_CAT_MENU
 static_assert(static_cast<int>(machine::FeedbackCategory::Mod) == FB_CAT_MOD);
 static_assert(static_cast<int>(machine::FeedbackCueId::Count) == FB_CUE_COUNT);
 static_assert(static_cast<int>(machine::FeedbackCueId::UiMasterEnroll) == FB_CUE_UI_MASTER_ENROLL);
+static_assert(static_cast<int>(machine::FeedbackFlavor::Default) == FB_FLAVOR_DEFAULT);
+static_assert(static_cast<int>(machine::FeedbackFlavor::Fire) == FB_FLAVOR_FIRE);
+static_assert(static_cast<int>(machine::FeedbackFlavor::Frost) == FB_FLAVOR_FROST);
+static_assert(static_cast<int>(machine::FeedbackFlavor::Electric) == FB_FLAVOR_ELECTRIC);
+static_assert(static_cast<int>(machine::FeedbackFlavor::Earth) == FB_FLAVOR_EARTH);
+static_assert(static_cast<int>(machine::FeedbackFlavor::Wind) == FB_FLAVOR_WIND);
+static_assert(static_cast<int>(machine::FeedbackFlavor::Holy) == FB_FLAVOR_HOLY);
+static_assert(static_cast<int>(machine::FeedbackFlavor::Psionic) == FB_FLAVOR_PSIONIC);
+static_assert(static_cast<int>(machine::FeedbackFlavor::Breath) == FB_FLAVOR_BREATH);
+static_assert(static_cast<int>(machine::FeedbackFlavor::HeavyVisual) == FB_FLAVOR_HEAVY_VISUAL);
+static_assert(machine::kFeedbackStyleFlavorMask == FB_STYLE_FLAVOR_MASK);
+static_assert(machine::kFeedbackFlagBoss == FB_FLAG_BOSS);
+static_assert(machine::kFeedbackFlagSevere == FB_FLAG_SEVERE);
 
 class FeedbackListener final : public IListener
 {
@@ -88,7 +101,7 @@ bool PollFeedback(machine::FeedbackEvent& out) noexcept
     out = machine::FeedbackEvent{
         .cue = static_cast<machine::FeedbackCueId>(raw.cue),
         .category = static_cast<machine::FeedbackCategory>(raw.category),
-        .reserved = raw.reserved,
+        .style = raw.style,
         .intensity = raw.intensity,
     };
     return true;

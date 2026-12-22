@@ -81,8 +81,7 @@ vec3 rim(vec2 p, ivec2 fragPx, ivec2 srcMin, ivec2 srcMax, vec3 baseSrgb, vec2 r
             continue;
         ivec2 nPx = clamp(fragPx + itaps[i], srcMin, srcMax);
         vec3 nCol = texelFetch(scene, nPx, 0).rgb;
-        float contrast = max(abs(baseSrgb.r - nCol.r),
-                             max(abs(baseSrgb.g - nCol.g), abs(baseSrgb.b - nCol.b)));
+        float contrast = max3(abs(baseSrgb - nCol));
         float sil = smoothstep(0.10, 0.28, contrast);
         if (sil <= 0.0)
             continue;
@@ -105,14 +104,12 @@ float fetchShadowSample(ivec2 coord, ivec2 gatherMax)
 // zero-shadow early-out across the 1x gather buffer to avoid strided high-res scene fetches.
 float filteredShadow(vec2 p, vec3 baseSrgb, vec2 maskToSrc, ivec2 gatherMax, float centerShadow)
 {
-    float baseLuma = dot(baseSrgb, vec3(0.2126, 0.7152, 0.0722));
+    float baseLuma = luma709(baseSrgb);
     // Protect pure-black retail oval shadows without double-gating light_ao's luma roll-off.
     float darkGate = smoothstep(0.02, 0.08, baseLuma);
     if (darkGate <= 0.001)
         return 0.0;
 
-    // log2(e) for hardware-native exp2 bilateral weights.
-    const float kLog2E = 1.44269504;
     bool upsample = srcRect.z > maskRect.z * 1.25;
     if (upsample)
     {
@@ -138,7 +135,7 @@ float filteredShadow(vec2 p, vec3 baseSrgb, vec2 maskToSrc, ivec2 gatherMax, flo
             if (surface(q).a <= 0.98)
                 continue;
             vec2 spDelta = q - p;
-            float qLuma = dot(colorAt(q, maskToSrc), vec3(0.2126, 0.7152, 0.0722));
+            float qLuma = luma709(colorAt(q, maskToSrc));
             float dl = qLuma - baseLuma;
             float w = exp2(dot(spDelta, spDelta) * kSpatialLog2 + (dl * dl) * kLumaLog2);
             sum += samples[i] * w;
@@ -165,7 +162,7 @@ float filteredShadow(vec2 p, vec3 baseSrgb, vec2 maskToSrc, ivec2 gatherMax, flo
             float exponent = dot(off, off) * kSpatialLog2;
             if (dx != 0 || dy != 0)
             {
-                float qLuma = dot(colorAt(q, maskToSrc), vec3(0.2126, 0.7152, 0.0722));
+                float qLuma = luma709(colorAt(q, maskToSrc));
                 float dl = qLuma - baseLuma;
                 exponent += (dl * dl) * kLumaLog2;
             }
@@ -203,25 +200,32 @@ void main()
         return;
 
     vec3 baseSrgb = result.rgb;
-    vec3 baseLin = srgbToLinear(baseSrgb);
     int flags = int(params.w);
     bool actor = material.a < 0.9;
     bool ground = material.a > 0.98;
     vec2 maskToSrc = srcRect.zw / max(maskRect.zw, vec2(1.0));
-    vec2 radMax = params.x > 0.0 ? (ceil(maskRect.zw / params.x) - 0.5) : vec2(0.5);
-    vec2 invRadSize = params.x > 0.0 ? (1.0 / vec2(textureSize(radiance, 0))) : vec2(0.0);
-
-    float maxBase = max(baseSrgb.r, max(baseSrgb.g, baseSrgb.b));
-    // Keep dark sprite outlines and masonry seams readable under coloured light.
-    float luma = dot(baseSrgb, vec3(0.2126, 0.7152, 0.0722));
-    float lumaGate = smoothstep(0.025, actor ? 0.21 : 0.15, luma);
 
     float shadow = 0.0;
     if (ground && (params.y > 0.0 || (flags & 2) != 0))
         shadow = filteredShadow(p, baseSrgb, maskToSrc, gatherMax, centerGatherA);
 
+    bool doGi = params.x > 0.0;
+    bool doRim = (flags & 4) != 0 && actor;
+    bool doShafts = (flags & 8) != 0;
+    if (shadow <= 0.0 && !doGi && !doRim && !doShafts)
+        return;
+
+    vec3 baseLin = srgbToLinear(baseSrgb);
+    vec2 radMax = doGi ? (ceil(maskRect.zw / params.x) - 0.5) : vec2(0.5);
+    vec2 invRadSize = doGi ? (1.0 / vec2(textureSize(radiance, 0))) : vec2(0.0);
+
+    float maxBase = max3(baseSrgb);
+    // Keep dark sprite outlines and masonry seams readable under coloured light.
+    float luma = luma709(baseSrgb);
+    float lumaGate = smoothstep(0.025, actor ? 0.21 : 0.15, luma);
+
     vec3 litLin = baseLin;
-    if (params.x > 0.0)
+    if (doGi)
     {
         // Linear-space Radiance Cascades GI + gentle bounce + hue-preserving soft-knee ceiling.
         // Restrained gain so 100% intensity never floods the screen in field or battle.
@@ -231,20 +235,20 @@ void main()
         // Sprites and raised models retain more of their painted surface colour.
         vec3 reflectance = ground ? 0.34 + 0.52 * baseLin : 0.22 + 0.64 * baseLin;
         vec3 rawLight = incomingLin * reflectance * max(params.z, 0.0) * qualityGain;
-        float peak = max(rawLight.r, max(rawLight.g, rawLight.b));
+        float peak = max3(rawLight);
         float ceiling = (flags & 16) != 0 ? 0.10 : 0.18;
         float softPeak = (peak * ceiling) / (peak + ceiling);
         vec3 exposure = rawLight * (softPeak / max(peak, 1e-5));
         litLin += (1.0 - litLin) * exposure * lumaGate;
     }
 
-    if ((flags & 4) != 0 && actor)
+    if (doRim)
     {
         litLin += (1.0 - litLin) * rim(p, fragPx, srcMin, srcMax, baseSrgb, radMax, invRadSize) *
                   smoothstep(0.04, 0.22, maxBase);
     }
 
-    if ((flags & 8) != 0)
+    if (doShafts)
     {
         vec2 gatherUv = clamp(p, vec2(0.5), vec2(gatherSize) - 0.5) / vec2(gatherSize);
         vec3 shaftLin = textureLod(gather, gatherUv, 0.0).rgb;
@@ -256,8 +260,8 @@ void main()
         // Hue-preserving linear battle limiter (<= 0.10 linear) for overlapping spells, rims and
         // shafts.
         vec3 added = max(litLin - baseLin, vec3(0.0));
-        float peak = max(added.r, max(added.g, added.b));
-        float highlight = max(baseLin.r, max(baseLin.g, baseLin.b));
+        float peak = max3(added);
+        float highlight = max3(baseLin);
         float gain = 1.0 - smoothstep(0.45, 0.95, highlight);
         float battleCap = 0.10 * gain;
         float limited = (peak * battleCap) / max(peak + battleCap, 1e-5);

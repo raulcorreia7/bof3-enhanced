@@ -174,6 +174,24 @@ psx_long_t RotAverage3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, int32_t* sxy0, int
                        int32_t* sxy2, int32_t* p, int32_t* flag);
 psx_long_t RotAverage4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, int32_t* sxy0,
                        int32_t* sxy1, int32_t* sxy2, int32_t* sxy3, int32_t* p, int32_t* flag);
+psx_long_t PsxPrecision_RotTransPers(SVECTOR* v0, int32_t* sxy, int32_t* p, int32_t* flag);
+psx_long_t PsxPrecision_RotTransPers3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, int32_t* sxy0,
+                                      int32_t* sxy1, int32_t* sxy2, int32_t* p, int32_t* flag);
+psx_long_t PsxPrecision_RotTransPers4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3,
+                                      int32_t* sxy0, int32_t* sxy1, int32_t* sxy2, int32_t* sxy3,
+                                      int32_t* p, int32_t* flag);
+psx_long_t PsxPrecision_RotAverage3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, int32_t* sxy0,
+                                    int32_t* sxy1, int32_t* sxy2, int32_t* p, int32_t* flag);
+psx_long_t PsxPrecision_RotAverage4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3,
+                                    int32_t* sxy0, int32_t* sxy1, int32_t* sxy2, int32_t* sxy3,
+                                    int32_t* p, int32_t* flag);
+#if !defined(__cplusplus)
+  #define RotTransPers PsxPrecision_RotTransPers
+  #define RotTransPers3 PsxPrecision_RotTransPers3
+  #define RotTransPers4 PsxPrecision_RotTransPers4
+  #define RotAverage3 PsxPrecision_RotAverage3
+  #define RotAverage4 PsxPrecision_RotAverage4
+#endif
 int32_t RotNclip3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, int32_t* sxy0, int32_t* sxy1,
                   int32_t* sxy2, int32_t* p, int32_t* otz, int32_t* flag);
 int32_t RotNclip4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, int32_t* sxy0, int32_t* sxy1,

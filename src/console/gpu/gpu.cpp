@@ -654,6 +654,10 @@ PrimitiveOwner FindPrimitiveOwner(const void* packet) noexcept
             owner.anchor_x = anchor[0];
             owner.anchor_y = anchor[1];
             owner.anchored = true;
+            if (s_owner_hooks.sprite_subpixel != nullptr)
+            {
+                s_owner_hooks.sprite_subpixel(packet, &owner.sub_x, &owner.sub_y);
+            }
         }
         else if (owner.name && s_owner_hooks.raised)
         {

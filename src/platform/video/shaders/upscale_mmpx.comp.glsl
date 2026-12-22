@@ -75,8 +75,21 @@ uint evalCorner(uint e, uint s1, uint s2, uint o1, uint o2, uint d0, uint d1, ui
     return (lumaOk && diagOk && sharpOk) ? s1 : e;
 }
 
+shared uint sTile[12][12];
+
 void main()
 {
+    int tileX = int(gl_WorkGroupID.x) * 8;
+    int tileY = int(gl_WorkGroupID.y) * 8;
+    uint tid = gl_LocalInvocationIndex;
+    for (uint idx = tid; idx < 144u; idx += 64u)
+    {
+        int ly = int(idx / 12u);
+        int lx = int(idx - uint(ly) * 12u);
+        sTile[ly][lx] = sampleSrc(tileX + lx - 2, tileY + ly - 2);
+    }
+    barrier();
+
     int x = int(gl_GlobalInvocationID.x);
     int y = int(gl_GlobalInvocationID.y);
     if (x >= srcW || y >= srcH)
@@ -84,15 +97,17 @@ void main()
         return;
     }
 
-    uint e = sampleSrc(x, y);
-    uint a = sampleSrc(x - 1, y - 1);
-    uint b = sampleSrc(x, y - 1);
-    uint c = sampleSrc(x + 1, y - 1);
-    uint d = sampleSrc(x - 1, y);
-    uint f = sampleSrc(x + 1, y);
-    uint g = sampleSrc(x - 1, y + 1);
-    uint h = sampleSrc(x, y + 1);
-    uint i = sampleSrc(x + 1, y + 1);
+    int tx = int(gl_LocalInvocationID.x) + 2;
+    int ty = int(gl_LocalInvocationID.y) + 2;
+    uint e = sTile[ty][tx];
+    uint a = sTile[ty - 1][tx - 1];
+    uint b = sTile[ty - 1][tx];
+    uint c = sTile[ty - 1][tx + 1];
+    uint d = sTile[ty][tx - 1];
+    uint f = sTile[ty][tx + 1];
+    uint g = sTile[ty + 1][tx - 1];
+    uint h = sTile[ty + 1][tx];
+    uint i = sTile[ty + 1][tx + 1];
 
     uint o0 = e;
     uint o1 = e;
@@ -101,10 +116,10 @@ void main()
 
     if (!(e == b && e == d && e == f && e == h && e == a && e == c && e == g && e == i))
     {
-        uint b1 = sampleSrc(x, y - 2);
-        uint d0 = sampleSrc(x - 2, y);
-        uint f4 = sampleSrc(x + 2, y);
-        uint h5 = sampleSrc(x, y + 2);
+        uint b1 = sTile[ty - 2][tx];
+        uint d0 = sTile[ty][tx - 2];
+        uint f4 = sTile[ty][tx + 2];
+        uint h5 = sTile[ty + 2][tx];
 
         o0 = evalCorner(e, d, b, h, f, a, c, g, b1, d0);
         o1 = evalCorner(e, b, f, d, h, c, a, i, b1, f4);

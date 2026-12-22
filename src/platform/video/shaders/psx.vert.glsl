@@ -31,45 +31,58 @@ layout(location = 10) flat out ivec2 pageBase;
 layout(location = 11) flat out uvec4 texWindow;
 layout(location = 12) flat out ivec4 uvBounds;
 
+const uint kFlagPoly = 0x2000u;
+const uint kFlagWallSeam = 0x0200u;
+const uint kFlagSpriteQuad = 0x0400u;
+const uint kFlagFlipU = 0x0800u;
+const uint kFlagDither1 = 0x4000u;
+const uint kFlagDither2 = 0x1000u;
+const uint kFlagUntextured = 0x8000u;
+const uint kTpageMask = 0x25FFu;
+const uint kTpagePerspective = 0x10000u;
+const uint kTexDepthMask = 0x180u;
+const uint kTexDepth15 = 0x100u;
+const uint kTexDepth8 = 0x80u;
+
 void main()
 {
     uint texWord = tc.y;
-    bool isPoly = (texWord & 0x2000u) != 0u;
+    bool isPoly = (texWord & kFlagPoly) != 0u;
     vec2 shift = isPoly ? polyShift : vec2(0.0);
-    bool useProjection = halfPixel.y < 0.5 && projected.z > 0.0;
-    vec2 p = useProjection ? projected.xy : vec2(pos);
-    float x = ((p.x + drawOffset.x + shift.x) / (targetSize.x * 0.5)) - 1.0;
-    float y = ((p.y + drawOffset.y + shift.y) / (targetSize.y * 0.5)) - 1.0;
-    gl_Position = vec4(x, -y, 0.0, 1.0) * (useProjection ? projected.z : 1.0);
+    bool hasSubpixel = halfPixel.y < 0.5 && projected.z != 0.0;
+    bool usePerspective = halfPixel.y < 0.5 && projected.z > 0.0;
+    vec2 p = hasSubpixel ? projected.xy : vec2(pos);
+    vec2 ndc = ((p + drawOffset + shift) / targetSize) * 2.0 - 1.0;
+    gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0) * (usePerspective ? projected.z : 1.0);
 
     vertexColor = color;
     ivec2 sampledUV = uv;
-    if ((texWord & 0x0200u) != 0u)
+    if ((texWord & kFlagWallSeam) != 0u)
     {
         // The high byte holds the wall seam UV for scaled targets.
         sampledUV = ((halfPixel.y < 0.5) ? (uv >> 8) : uv) & 255;
     }
     rawUV = isPoly ? vec2(sampledUV) : (vec2(sampledUV) - halfPixel);
     clut = tc.x;
-    tpage = (texWord & 0x25FFu) | (useProjection ? 0x10000u : 0u);
-    dither = ((texWord & 0x4000u) != 0u ? 1u : 0u) | ((texWord & 0x1000u) != 0u ? 2u : 0u);
+    tpage = (texWord & kTpageMask) | (usePerspective ? kTpagePerspective : 0u);
+    dither = ((texWord & kFlagDither1) != 0u ? 1u : 0u) | ((texWord & kFlagDither2) != 0u ? 2u : 0u);
     subPixelMask = 0u;
     texelShift = 0u;
     indexShift = 0u;
     indexMask = 0u;
 
-    if ((texWord & 0x8000u) != 0u)
+    if ((texWord & kFlagUntextured) != 0u)
     {
         textureMode = 0u;
     }
-    else if ((tpage & 0x180u) >= 0x100u)
+    else if ((tpage & kTexDepthMask) >= kTexDepth15)
     {
         textureMode = 1u;
     }
     else
     {
         textureMode = 2u;
-        if ((tpage & 0x80u) != 0u)
+        if ((tpage & kTexDepth8) != 0u)
         {
             subPixelMask = 1u;
             texelShift = 1u;
@@ -88,9 +101,9 @@ void main()
     pageBase = ivec2(int(tpage & 0xFu) * 64, int((tpage >> 4u) & 1u) * 256);
     texWindow = twin;
     uvBounds = bounds;
-    if (halfPixel.y < 0.5 && (texWord & 0x0400u) != 0u)
+    if (halfPixel.y < 0.5 && (texWord & kFlagSpriteQuad) != 0u)
     {
-        bool flippedU = (texWord & 0x0800u) != 0u;
+        bool flippedU = (texWord & kFlagFlipU) != 0u;
         uvBounds.x += flippedU ? 1 : 0;
         uvBounds.z -= flippedU ? 0 : 1;
         uvBounds.w -= 1;

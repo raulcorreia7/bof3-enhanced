@@ -21,6 +21,11 @@ void Bof3FeedbackSetEnabled(uint32_t mask)
 
 void Bof3FeedbackPush(uint16_t cue, uint8_t category, float intensity)
 {
+    Bof3FeedbackPushStyled(cue, category, intensity, 0U);
+}
+
+void Bof3FeedbackPushStyled(uint16_t cue, uint8_t category, float intensity, uint8_t style)
+{
     if (category > static_cast<uint8_t>(FB_CAT_MOD))
     {
         return;
@@ -51,7 +56,7 @@ void Bof3FeedbackPush(uint16_t cue, uint8_t category, float intensity)
 
     s_queue[s_tail].cue = cue;
     s_queue[s_tail].category = category;
-    s_queue[s_tail].reserved = 0U;
+    s_queue[s_tail].style = style;
     s_queue[s_tail].intensity = intensity;
     s_tail = (s_tail + 1U) % kFbQueueCap;
     s_count++;

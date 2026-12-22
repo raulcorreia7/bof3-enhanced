@@ -106,11 +106,36 @@ enum class FeedbackCueId : std::uint16_t // NOLINT(performance-enum-size)
     Count,
 };
 
+enum class FeedbackFlavor : std::uint8_t
+{
+    Default = 0,
+    Fire = 1,
+    Frost = 2,
+    Electric = 3,
+    Earth = 4,
+    Wind = 5,
+    Holy = 6,
+    Psionic = 7,
+    Breath = 8,
+    HeavyVisual = 9,
+};
+
+inline constexpr std::uint8_t kFeedbackStyleFlavorMask = 0x0FU;
+inline constexpr std::uint8_t kFeedbackFlagBoss = 0x10U;
+inline constexpr std::uint8_t kFeedbackFlagSevere = 0x20U;
+
+constexpr std::uint8_t MakeFeedbackStyle(FeedbackFlavor flavor, std::uint8_t flags = 0U) noexcept
+{
+    return static_cast<std::uint8_t>(
+        (static_cast<std::uint8_t>(flavor) & kFeedbackStyleFlavorMask) |
+        (flags & ~kFeedbackStyleFlavorMask));
+}
+
 struct FeedbackEvent
 {
     FeedbackCueId cue = FeedbackCueId::SpellCast;
     FeedbackCategory category = FeedbackCategory::Combat;
-    std::uint8_t reserved = 0U;
+    std::uint8_t style = 0U;
     float intensity = 1.0F;
 };
 

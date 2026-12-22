@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace frontend
@@ -364,15 +365,28 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     const auto mode = auto_fill ? AspectMode::Stretch : src.mode;
     const PresentLayout layout = ComputePresentLayout(mode, safe.w, safe.h, src.full_src,
                                                       src.disp_w, src.disp_h, src.aspect);
-    const SDL_Rect src_rect{layout.src.x, layout.src.y, layout.src.w, layout.src.h};
+    SDL_Rect src_rect{layout.src.x, layout.src.y, layout.src.w, layout.src.h};
     const int base_x = layout.dst.x + safe.x;
     const int base_y = layout.dst.y + safe.y;
     const SDL_Rect base_rect{base_x, base_y, layout.dst.w, layout.dst.h};
     ActiveGpu().present.last_dst_rect = base_rect;
-    const float shake_dx = ActiveGpu().present.shake_dx;
+    float shake_dx = ActiveGpu().present.shake_dx;
     const float shake_dy = ActiveGpu().present.shake_dy;
+    const float disp_w_f = static_cast<float>(std::max(1, src.disp_w));
+    if (rgb24 == nullptr && !ActiveGpu().present.debug_show_vram && src.tex_w > 0U &&
+        std::cmp_less(src_rect.w, src.tex_w) && shake_dx != 0.0F)
+    {
+        const float src_w_f = static_cast<float>(std::max(1, src_rect.w));
+        const int src_shift_x = static_cast<int>(std::lround(-shake_dx * (src_w_f / disp_w_f)));
+        const int max_src_x = static_cast<int>(src.tex_w) - src_rect.w;
+        const int shifted_src_x = core::Clamp(src_rect.x + src_shift_x, 0, max_src_x);
+        const float consumed_dx =
+            static_cast<float>(shifted_src_x - src_rect.x) * (disp_w_f / src_w_f);
+        src_rect.x = shifted_src_x;
+        shake_dx += consumed_dx;
+    }
     const int shake_px_x =
-        static_cast<int>(std::lround(shake_dx * (static_cast<float>(layout.dst.w) / 320.0F)));
+        static_cast<int>(std::lround(shake_dx * (static_cast<float>(layout.dst.w) / disp_w_f)));
     const int shake_px_y =
         static_cast<int>(std::lround(shake_dy * (static_cast<float>(layout.dst.h) / 240.0F)));
     const SDL_Rect dst_rect{base_x + shake_px_x, base_y + shake_px_y, layout.dst.w, layout.dst.h};
