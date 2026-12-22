@@ -10,6 +10,8 @@
 #include "game/party_editor.h"
 #include "game/qol_hud.h"
 
+#include "runtime/scaling_math.h"
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -40,8 +42,33 @@ namespace game
 {
 namespace
 {
-constexpr std::int64_t kUncappedDamageLimit = 32767;
-bool s_damage_cap_managed = false;
+struct ManagedHookCap
+{
+    const char* name;
+    bool active = false;
+
+    void Apply(bool enable, std::int64_t limit)
+    {
+        if (enable)
+        {
+            SetHookCap(name, limit);
+            active = true;
+        }
+        else if (active)
+        {
+            ClearHookCap(name);
+            active = false;
+        }
+    }
+};
+
+constexpr std::size_t kManagedCapCount = 3;
+
+std::array<ManagedHookCap, kManagedCapCount> s_managed_caps = {{
+    {"damage"},
+    {"stat"},
+    {"enemy_level"},
+}};
 
 RewardOptions BuildRewardOptions(const machine::CheatFrame& frame) noexcept
 {
@@ -64,12 +91,16 @@ RewardOptions BuildRewardOptions(const machine::CheatFrame& frame) noexcept
         .master_level_mode = frame.master_level_mode,
         .post_battle_recovery = frame.post_battle_recovery,
         .battle_regen_percent = frame.battle_regen_percent,
+        .magic_int_scaling = frame.magic_int_scaling,
         .healing_int_scaling = frame.healing_int_scaling,
         .skill_pwr_scaling = frame.skill_pwr_scaling,
         .crit_agi_scaling = frame.crit_agi_scaling,
         .turn_speed_scaling = frame.turn_speed_scaling,
         .monster_level_scaling = frame.monster_level_scaling,
+        .monster_level_offset = frame.monster_level_offset,
+        .monster_level_target = frame.monster_level_target,
         .field_step_regen = frame.field_step_regen,
+        .field_step_regen_percent = frame.field_step_regen_percent,
         .ap_cost_percent = frame.ap_cost_percent,
         .dragon_ap_percent = frame.dragon_ap_percent,
         .shop_buy_percent = frame.shop_buy_percent,
@@ -88,18 +119,13 @@ RewardOptions BuildRewardOptions(const machine::CheatFrame& frame) noexcept
     };
 }
 
-void ApplyDamageCap(bool uncapped)
+void ApplyManagedCaps(const machine::CheatFrame& frame)
 {
-    if (uncapped)
-    {
-        SetHookCap("damage", kUncappedDamageLimit);
-        s_damage_cap_managed = true;
-    }
-    else if (s_damage_cap_managed)
-    {
-        ClearHookCap("damage");
-        s_damage_cap_managed = false;
-    }
+    const bool lift_battle_caps =
+        frame.uncapped_damage || frame.monster_level_scaling > machine::kAreaScalingOff;
+    s_managed_caps[0].Apply(frame.uncapped_damage, machine::scaling::kDamageCapUncapped);
+    s_managed_caps[1].Apply(lift_battle_caps, machine::scaling::kBattleStatCap);
+    s_managed_caps[2].Apply(lift_battle_caps, machine::scaling::kEnemyLevelCap);
 }
 
 void ApplyCheats(const machine::CheatFrame& raw_frame)
@@ -116,7 +142,7 @@ void ApplyCheats(const machine::CheatFrame& raw_frame)
     {
         CheatGrantMaxZenny();
     }
-    ApplyDamageCap(frame.uncapped_damage);
+    ApplyManagedCaps(frame);
     QolSetDesertCompass(frame.desert_compass ? 1 : 0);
     const RewardOptions options = BuildRewardOptions(frame);
     Rewards_SetLevelUpFn(&Char_ApplyLevelUps);
@@ -124,6 +150,7 @@ void ApplyCheats(const machine::CheatFrame& raw_frame)
     Rewards_SetAutoSortFn(&AutoSortApply);
     Rewards_SetNextLevelExpFn(&PartyEditorNextLevelExp);
     Rewards_SetAbilityMagicFn(&AbilityIsOffensiveMagic);
+    Rewards_SetAbilityCategoryFn(&AbilityScalingCategory);
     Rewards_Configure(&options);
     SetHookHandlers(&Rewards_FilterValue, &Rewards_OnEvent);
     SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(),
@@ -263,10 +290,9 @@ bool ReadPartyPos(std::int32_t& x, std::int32_t& y)
 
 void ResetGameplay()
 {
-    if (s_damage_cap_managed)
+    for (auto& cap : s_managed_caps)
     {
-        ClearHookCap("damage");
-        s_damage_cap_managed = false;
+        cap.Apply(false, 0);
     }
     SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(), nullptr);
     SetFastRun(0);

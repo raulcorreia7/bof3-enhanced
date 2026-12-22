@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/feedback.h"
+#include "runtime/scaling_math.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -9,13 +10,30 @@
 
 namespace machine
 {
-inline constexpr int kAreaScalingOff = 0;
-inline constexpr int kAreaScalingUnder = 1;
-inline constexpr int kAreaScalingClose = 2;
-inline constexpr int kAreaScalingEqual = 3;
-inline constexpr int kAreaScalingOver = 4;
-inline constexpr int kAreaScalingHard = 5;
-inline constexpr int kAreaScalingDefault = kAreaScalingClose;
+inline constexpr int kAreaScalingOff = scaling::kAreaScalingOff;
+inline constexpr int kAreaScalingUnder = scaling::kAreaScalingUnder;
+inline constexpr int kAreaScalingClose = scaling::kAreaScalingClose;
+inline constexpr int kAreaScalingEqual = scaling::kAreaScalingEqual;
+inline constexpr int kAreaScalingOver = scaling::kAreaScalingOver;
+inline constexpr int kAreaScalingHard = scaling::kAreaScalingHard;
+inline constexpr int kAreaScalingCustom = scaling::kAreaScalingCustom;
+inline constexpr int kAreaScalingDefault = scaling::kAreaScalingDefault;
+inline constexpr int kAreaScalingOffsetMin = scaling::kAreaScalingOffsetMin;
+inline constexpr int kAreaScalingOffsetMax = scaling::kAreaScalingOffsetMax;
+inline constexpr int kAreaScalingOffsetDefault = scaling::kAreaScalingOffsetDefault;
+inline constexpr int kAreaScalingTargetMin = scaling::kAreaScalingTargetMin;
+inline constexpr int kAreaScalingTargetMax = scaling::kAreaScalingTargetMax;
+
+inline constexpr int kFieldStepRegenOff = scaling::kFieldStepRegenOff;
+inline constexpr int kFieldStepRegenLight = scaling::kFieldStepRegenLight;
+inline constexpr int kFieldStepRegenMedium = scaling::kFieldStepRegenMedium;
+inline constexpr int kFieldStepRegenStrong = scaling::kFieldStepRegenStrong;
+inline constexpr int kFieldStepRegenCustom = scaling::kFieldStepRegenCustom;
+inline constexpr int kFieldStepRegenPercentMin = scaling::kFieldStepRegenPercentMin;
+inline constexpr int kFieldStepRegenPercentMax = scaling::kFieldStepRegenPercentMax;
+
+inline constexpr int kCombatScalingMinPercent = scaling::kCombatScalingMinPercent;
+inline constexpr int kCombatScalingMaxPercent = scaling::kCombatScalingMaxPercent;
 
 inline constexpr std::size_t kPartyEditorNameMax = 16U;
 
@@ -78,9 +96,9 @@ inline constexpr std::size_t kInfoPanelLineBytes = 64U;
 inline constexpr std::size_t kMaxSortLists = 16U;
 inline constexpr int kSortOrderNone = -1;
 inline constexpr int kMaxSortOrder = 6;
-inline constexpr int kFastRunSpeedMinPercent = 100;
-inline constexpr int kFastRunSpeedMaxPercent = 200;
-inline constexpr int kFastRunSpeedDefaultPercent = 150;
+inline constexpr int kFastRunSpeedMinPercent = scaling::kFastRunSpeedMinPercent;
+inline constexpr int kFastRunSpeedMaxPercent = scaling::kFastRunSpeedMaxPercent;
+inline constexpr int kFastRunSpeedDefaultPercent = scaling::kFastRunSpeedDefaultPercent;
 
 struct InfoPanel
 {
@@ -114,12 +132,16 @@ struct CheatFrame
     int master_level_mode = 0;
     int post_battle_recovery = 0;
     int battle_regen_percent = 0;
+    int magic_int_scaling = 0;
     int healing_int_scaling = 0;
     int skill_pwr_scaling = 0;
     int crit_agi_scaling = 0;
     int turn_speed_scaling = 0;
     int monster_level_scaling = 0;
+    int monster_level_offset = kAreaScalingOffsetDefault;
+    int monster_level_target = 0;
     int field_step_regen = 0;
+    int field_step_regen_percent = 0;
     int ap_cost_percent = 100;
     int dragon_ap_percent = 100;
     int shop_buy_percent = 100;

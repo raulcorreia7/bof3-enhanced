@@ -30,12 +30,16 @@ extern "C"
         int32_t master_level_mode;
         int32_t post_battle_recovery;
         int32_t battle_regen_percent;
+        int32_t magic_int_scaling;
         int32_t healing_int_scaling;
         int32_t skill_pwr_scaling;
         int32_t crit_agi_scaling;
         int32_t turn_speed_scaling;
         int32_t monster_level_scaling;
+        int32_t monster_level_offset;
+        int32_t monster_level_target;
         int32_t field_step_regen;
+        int32_t field_step_regen_percent;
         int32_t ap_cost_percent;
         int32_t dragon_ap_percent;
         int32_t shop_buy_percent;
@@ -58,6 +62,7 @@ extern "C"
                                       const int32_t* orders, size_t count);
     typedef uint32_t (*RewardsNextLevelExpFn)(int char_index);
     typedef int (*RewardsAbilityMagicFn)(int ability_id);
+    typedef int (*RewardsAbilityCategoryFn)(int ability_id);
 
     // NOLINTBEGIN(readability-identifier-naming)
     void Rewards_Configure(const RewardOptions* options);
@@ -66,6 +71,7 @@ extern "C"
     void Rewards_SetAutoSortFn(RewardsAutoSortFn fn);
     void Rewards_SetNextLevelExpFn(RewardsNextLevelExpFn fn);
     void Rewards_SetAbilityMagicFn(RewardsAbilityMagicFn fn);
+    void Rewards_SetAbilityCategoryFn(RewardsAbilityCategoryFn fn);
     void Rewards_ResetRuntime(void);
     int64_t Rewards_MasterLevels(int64_t required);
     void Rewards_SetSortOrders(const int32_t* orders, size_t count);

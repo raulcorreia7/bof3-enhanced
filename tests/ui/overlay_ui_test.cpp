@@ -6458,14 +6458,14 @@ void CheckShopPriceSliders(const ui::Model& model, Settings& settings)
     const auto sell =
         std::ranges::find(model.sub_rows, "cheats.shop_sell_percent", &ui::Row::setting_id);
     CHECK(buy != model.sub_rows.end() && sell != model.sub_rows.end());
-    CHECK(buy->min == 25 && buy->max == 300 && buy->get() == 100);
-    CHECK(sell->min == 25 && sell->max == 300 && sell->get() == 100);
-    buy->set(25);
-    sell->set(25);
-    CHECK(settings.cheats.shop_buy_percent == 25 && settings.cheats.shop_sell_percent == 25);
-    buy->set(300);
-    sell->set(300);
-    CHECK(settings.cheats.shop_buy_percent == 300 && settings.cheats.shop_sell_percent == 300);
+    CHECK(buy->min == 1 && buy->max == 1000 && buy->get() == 100);
+    CHECK(sell->min == 1 && sell->max == 1000 && sell->get() == 100);
+    buy->set(1);
+    sell->set(1);
+    CHECK(settings.cheats.shop_buy_percent == 1 && settings.cheats.shop_sell_percent == 1);
+    buy->set(1000);
+    sell->set(1000);
+    CHECK(settings.cheats.shop_buy_percent == 1000 && settings.cheats.shop_sell_percent == 1000);
     buy->set(100);
     sell->set(100);
 }
@@ -6482,7 +6482,7 @@ void CheckQolAndSpeedRows(OverlayState& ov, ui::Model& model)
     }
     const auto speed_it =
         std::ranges::find(model.sub_rows, "qol.fast_run_speed", &ui::Row::setting_id);
-    CHECK(speed_it != model.sub_rows.end() && speed_it->min == 100 && speed_it->max == 200 &&
+    CHECK(speed_it != model.sub_rows.end() && speed_it->min == 15 && speed_it->max == 400 &&
           speed_it->step == 5 && speed_it->get() == 150);
     overlay_detail::NavigateMenuPage(ov, "gameplay.speed");
     ov.menu.expanders["gameplay.speed:advanced"] = true;
@@ -6532,8 +6532,8 @@ void CheckEncounterRows(OverlayState& ov, Settings& settings, ui::Model& model)
     overlay_detail::BuildMenuModel(ov, model);
     const auto enc =
         std::ranges::find(model.sub_rows, "cheats.encounter_rate", &ui::Row::setting_id);
-    CHECK(enc != model.sub_rows.end() && enc->slider && enc->min == 0 && enc->max == 300);
-    for (const int rate : {0, 50, 100, 200, 300})
+    CHECK(enc != model.sub_rows.end() && enc->slider && enc->min == 0 && enc->max == 1000);
+    for (const int rate : {0, 50, 100, 200, 300, 1000})
     {
         enc->set(rate);
         CHECK(settings.cheats.encounter_rate == rate);

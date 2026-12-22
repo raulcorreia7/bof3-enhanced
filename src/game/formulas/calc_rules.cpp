@@ -2,11 +2,14 @@
 
 #include "game_canonical.h"
 #include "game_limits.h"
+#include "runtime/scaling_math.h"
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cstdint>
 #include <limits>
+#include <span>
 
 namespace
 {
@@ -17,7 +20,8 @@ constexpr int32_t kZero = 0;
 constexpr int32_t kLevelSchemaMin = 1;
 constexpr int32_t kLevelSchemaMax = std::numeric_limits<uint8_t>::max(); // Character.level is u8
 constexpr uint32_t kExpCeilingSchemaMin = 1U;
-constexpr uint32_t kExpCeilingSchemaMax = 2'000'000'000U; // stay within hook's signed 32-bit API
+constexpr uint32_t kExpCeilingSchemaMax =
+    static_cast<uint32_t>(machine::scaling::kSafeRewardCeiling); // stay within hook's s32 API
 constexpr uint32_t kPastTableExpComponentSchemaMax = 1'000'000'000U; // avoids u32 row-cost wrap
 constexpr int32_t kStatCapSchemaMin = 1;
 constexpr int32_t kStatCapSchemaMax = std::numeric_limits<uint16_t>::max(); // stat fields are u16
@@ -25,24 +29,24 @@ constexpr int32_t kApCapSchemaMin = 0;
 constexpr int32_t kHpCapSchemaMin = 1;
 constexpr int32_t kEfficiencySchemaMin = 0;
 constexpr int32_t kEfficiencySchemaMax = 100;
-constexpr int32_t kRulePercentSchemaMax = 100000; // 1000x ceiling
+constexpr int32_t kRulePercentSchemaMax = 1'000'000; // 10,000x ceiling
 constexpr int32_t kRuleMinPercentSchemaMin = 1;
-constexpr int32_t kTermPer100SchemaLimit = 1000; // +-1000 percentage points per 100 stat
+constexpr int32_t kTermPer100SchemaLimit = 100'000; // +-100,000 percentage points per 100 stat
 constexpr int32_t kRuleSoftCapSchemaMin = 0;
 constexpr int32_t kRegenIntervalSchemaMax = 100000;
-constexpr int32_t kRegenRateBpSchemaMax = 100000; // up to 1000% of max per tick
+constexpr int32_t kRegenRateBpSchemaMax = 1'000'000; // up to 10,000% of max per tick
 constexpr int32_t kMinFlatSchemaMax = std::numeric_limits<uint16_t>::max();
 constexpr int32_t kPityMaxMissesSchemaMax = 1000;
 constexpr int32_t kDropPityStepSchemaMax = std::numeric_limits<uint8_t>::max(); // roll is 0..255
 constexpr int32_t kLearnShiftStepSchemaMax = 8;
 constexpr int32_t kBitShiftSchemaMax = std::numeric_limits<int32_t>::digits - 1;
 constexpr int32_t kEscapeDoubleSchemaMax = 1;
-constexpr int32_t kApCostPercentSchemaMax = 1000; // up to 1000%
+constexpr int32_t kApCostPercentSchemaMax = 10'000; // up to 10,000%
 constexpr int32_t kApCostCapSchemaMax = std::numeric_limits<uint8_t>::max(); // cost field is u8
 constexpr int32_t kShopPercentSchemaMin = 1;
-constexpr int32_t kShopPercentSchemaMax = 10000; // 1..10000%
+constexpr int32_t kShopPercentSchemaMax = 100'000; // 1..100,000%
 constexpr int32_t kShopMinPriceSchemaMin = 1;
-constexpr int32_t kEncounterRateSchemaMax = 1000; // 0..1000%
+constexpr int32_t kEncounterRateSchemaMax = 100'000; // 0..100,000%
 
 /* Named tuning policy for the non-retail presets. These are deliberate rule choices, not
  * canonical game defaults; retail defaults come from game_canonical and game_limits. */
@@ -52,56 +56,54 @@ constexpr uint32_t kPastTableExpStepTuning = 4096U;
 
 constexpr int32_t kNeutralRuleMinPercent = 25;
 constexpr int32_t kNeutralRuleMaxPercent = 40000;
+constexpr int32_t kControlNeutralMinPercent = 100;
+constexpr int32_t kControlNeutralMaxPercent = 100;
+constexpr int32_t kPlayerEdgeBasePercent = 110;
 constexpr int32_t kBalancedIntSoftCap = 250;
 constexpr int32_t kBalancedPostCapEfficiencyPct = 50;
-constexpr int32_t kBalancedMinMagicPercent = 50;
-constexpr int32_t kBalancedMaxMagicPercent = 1000;
-constexpr int32_t kBalancedMaxControlPercent = 500;
+constexpr int32_t kBalancedPhysicalPwrPer100 = 22;
+constexpr int32_t kBalancedPhysicalAgiPer100 = 11;
+constexpr int32_t kBalancedControlIntPer100 = 15;
+constexpr int32_t kBalancedDrainHpIntPer100 = 25;
+constexpr int32_t kBalancedDrainApIntPer100 = 15;
+constexpr int32_t kBalancedInstantDeathIntPer100 = 15;
+constexpr int32_t kBalancedBreathMaxHpPer100 = 5;
+constexpr int32_t kBalancedReviveIntPer100 = 20;
+constexpr int32_t kCritAgiSoftCap = 120;
+constexpr int32_t kCritAgiPer100 = 15;
+constexpr int32_t kSpeedAgiPer100 = 25;
+constexpr int32_t kWalkSpeedMinPercent = machine::scaling::kFastRunSpeedMinPercent;
+constexpr int32_t kWalkSpeedMaxPercent = machine::scaling::kFastRunSpeedMaxPercent;
 
 constexpr int32_t kExtendedMaxLevel = 150;
 constexpr uint32_t kExtendedExpCeiling = 25'000'000U;
 constexpr int32_t kExtendedPostCapEfficiencyPct = 75;
 constexpr int32_t kExtendedStatHardCap = 2999;
-constexpr int32_t kExtendedRuleMinPercent = 50;
 constexpr int32_t kExtendedPostCapIntEfficiencyPct = 60;
+constexpr int32_t kExtendedPhysicalPwrPer100 = 25;
+constexpr int32_t kExtendedPhysicalAgiPer100 = 12;
 constexpr int32_t kExtendedControlIntPer100 = 25;
-constexpr int32_t kExtendedControlMaxPercent = 300;
 constexpr int32_t kExtendedDrainHpIntPer100 = 50;
-constexpr int32_t kExtendedDrainHpMaxPercent = 400;
 constexpr int32_t kDrainApIntPer100 = 25;
-constexpr int32_t kDrainApMaxPercent = 300;
 constexpr int32_t kLevelPer100Five = 5;
 constexpr int32_t kLevelPer100Ten = 10;
-constexpr int32_t kExtendedPercentHpMaxPercent = 150;
 constexpr int32_t kExtendedInstantDeathIntPer100 = 25;
-constexpr int32_t kExtendedInstantDeathMaxPercent = 200;
-constexpr int32_t kExtendedBreathMaxPercent = 200;
 constexpr int32_t kHybridLevelPer100 = 5;
-constexpr int32_t kHybridMaxPercent = 150;
 constexpr int32_t kReviveIntPer100 = 25;
-constexpr int32_t kReviveMaxPercent = 200;
 
 constexpr int32_t kUnboundedMaxLevel = kLevelSchemaMax;
-constexpr uint32_t kUnboundedExpCeiling = 99'999'999U;
+constexpr uint32_t kUnboundedExpCeiling = kExpCeilingSchemaMax;
 constexpr int32_t kUnboundedPostCapEfficiencyPct = 50;
-constexpr int32_t kUnboundedStatHardCap = 4999;
-constexpr int32_t kUnboundedHpCap = 9999;
-constexpr int32_t kUnboundedApCap = 9999;
-constexpr int32_t kUnboundedAttackMaxPercent = 2000;
+constexpr int32_t kUnboundedStatHardCap = machine::scaling::kBattleStatCap;
+constexpr int32_t kUnboundedHpCap = machine::scaling::kEnemyHpCap;
+constexpr int32_t kUnboundedApCap = machine::scaling::kEnemyApCap;
+constexpr int32_t kUnboundedPhysicalPwrPer100 = 30;
+constexpr int32_t kUnboundedPhysicalAgiPer100 = 15;
 constexpr int32_t kUnboundedControlIntPer100 = 50;
-constexpr int32_t kUnboundedControlMaxPercent = 400;
 constexpr int32_t kUnboundedDrainHpIntPer100 = 75;
-constexpr int32_t kUnboundedDrainHpMaxPercent = 500;
-constexpr int32_t kUnboundedDrainApMaxPercent = 300;
-constexpr int32_t kUnboundedPercentHpMaxPercent = 250;
 constexpr int32_t kUnboundedInstantDeathIntPer100 = 30;
-constexpr int32_t kUnboundedInstantDeathMaxPercent = 250;
-constexpr int32_t kUnboundedBreathMaxPercent = 250;
 constexpr int32_t kUnboundedMaxHpPer100 = 10;
 constexpr int32_t kUnboundedAgilityPer100 = 10;
-constexpr int32_t kUnboundedMinPercent = 50;
-constexpr int32_t kControlNeutralMinPercent = 100;
-constexpr int32_t kControlNeutralMaxPercent = 100;
 
 constexpr int32_t kRegenMinFlat = 1;
 constexpr int32_t kBalancedHpRegenIntervalSteps = 10;
@@ -130,8 +132,7 @@ int32_t ClampI32(int32_t value, int32_t low, int32_t high)
 
 int32_t ZennySchemaMax()
 {
-    const int32_t limit = GameLimitDefault(GAME_LIMIT_ZENNY);
-    return limit >= kShopMinPriceSchemaMin ? limit : std::numeric_limits<int32_t>::max();
+    return static_cast<int32_t>(kExpCeilingSchemaMax);
 }
 
 int32_t ClampI64ToI32(int64_t value, int32_t low, int32_t high)
@@ -241,6 +242,186 @@ void LoadRetail(CalcRules* rules)
     LoadRetailRules(rules, full, hp_cap, ap_cap, stat_cap);
 }
 
+struct RuleDescriptor
+{
+    CalcValue target;
+    int32_t base_percent;
+    CalcSource source1;
+    int32_t per1;
+    CalcSource source2;
+    int32_t per2;
+    int32_t min_percent;
+    int32_t max_percent;
+    int32_t soft_cap; // 0 = use default_soft_cap
+    int32_t post_cap_efficiency;
+};
+
+void ApplyRuleTable(CalcRules* rules, std::span<const RuleDescriptor> table,
+                    int32_t default_soft_cap)
+{
+    for (const RuleDescriptor& desc : table)
+    {
+        SetRule(&rules->scaling[desc.target], 1, desc.base_percent, desc.source1, desc.per1,
+                desc.source2, desc.per2, desc.min_percent, desc.max_percent,
+                desc.soft_cap > 0 ? desc.soft_cap : default_soft_cap, desc.post_cap_efficiency);
+    }
+}
+
+constexpr int32_t kUnboundedHpRegenPercent = 5;
+constexpr int32_t kUnboundedApRegenPercent = 2;
+
+constexpr auto kBalancedRules = std::to_array<RuleDescriptor>({
+    {CALC_VALUE_MAGIC_ATTACK, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE,
+     kPlayerEdgeBasePercent, CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, kBalancedIntSoftCap, kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_HEAL, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE, kPlayerEdgeBasePercent,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, kBalancedIntSoftCap,
+     kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_DRAGON, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE, kPlayerEdgeBasePercent,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, kBalancedIntSoftCap,
+     kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_PHYSICAL_ATTACK, kPlayerEdgeBasePercent, CALC_SOURCE_POWER,
+     kBalancedPhysicalPwrPer100, CALC_SOURCE_AGILITY, kBalancedPhysicalAgiPer100,
+     kRuleMinPercentSchemaMin, kRulePercentSchemaMax, kBalancedIntSoftCap,
+     kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_HYBRID_PHYSICAL, kPlayerEdgeBasePercent, CALC_SOURCE_POWER,
+     kBalancedPhysicalPwrPer100, CALC_SOURCE_AGILITY, kBalancedPhysicalAgiPer100,
+     kRuleMinPercentSchemaMin, kRulePercentSchemaMax, kBalancedIntSoftCap,
+     kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_STATUS, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE, kBalancedControlIntPer100,
+     CALC_SOURCE_LEVEL, kLevelPer100Five, kRuleMinPercentSchemaMin, kRulePercentSchemaMax,
+     kBalancedIntSoftCap, kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_STAT_CHANGE, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE,
+     kBalancedControlIntPer100, CALC_SOURCE_LEVEL, kLevelPer100Five, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, kBalancedIntSoftCap, kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_DRAIN_HP, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE,
+     kBalancedDrainHpIntPer100, CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, kBalancedIntSoftCap, kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_DRAIN_AP, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE,
+     kBalancedDrainApIntPer100, CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, kBalancedIntSoftCap, kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_PERCENT_HP, kPlayerEdgeBasePercent, CALC_SOURCE_LEVEL, kLevelPer100Five,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, 0,
+     kFullEfficiencyPct},
+    {CALC_VALUE_INSTANT_DEATH, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE,
+     kBalancedInstantDeathIntPer100, CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, kBalancedIntSoftCap, kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_BREATH, kPlayerEdgeBasePercent, CALC_SOURCE_MAX_HP, kBalancedBreathMaxHpPer100,
+     CALC_SOURCE_LEVEL, kLevelPer100Five, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, 0,
+     kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_REVIVE, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE, kBalancedReviveIntPer100,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, kBalancedIntSoftCap,
+     kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_CLEANSE, kFullEfficiencyPct, CALC_SOURCE_NONE, kZero, CALC_SOURCE_NONE, kZero,
+     kControlNeutralMinPercent, kControlNeutralMaxPercent, 0, kFullEfficiencyPct},
+    {CALC_VALUE_UTILITY, kFullEfficiencyPct, CALC_SOURCE_NONE, kZero, CALC_SOURCE_NONE, kZero,
+     kControlNeutralMinPercent, kControlNeutralMaxPercent, 0, kFullEfficiencyPct},
+    {CALC_VALUE_CRIT_CHANCE, kPlayerEdgeBasePercent, CALC_SOURCE_AGILITY, kCritAgiPer100,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, kCritAgiSoftCap,
+     kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_REPRISAL, kPlayerEdgeBasePercent, CALC_SOURCE_AGILITY, kCritAgiPer100,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, kCritAgiSoftCap,
+     kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_SPEED, kPlayerEdgeBasePercent, CALC_SOURCE_AGILITY, kSpeedAgiPer100,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, kCritAgiSoftCap,
+     kBalancedPostCapEfficiencyPct},
+    {CALC_VALUE_WALK_SPEED, kFullEfficiencyPct, CALC_SOURCE_NONE, kZero, CALC_SOURCE_NONE, kZero,
+     kWalkSpeedMinPercent, kWalkSpeedMaxPercent, 0, kFullEfficiencyPct},
+});
+
+constexpr auto kExtendedRules = std::to_array<RuleDescriptor>({
+    {CALC_VALUE_MAGIC_ATTACK, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE,
+     kPlayerEdgeBasePercent, CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct},
+    {CALC_VALUE_HEAL, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE, kPlayerEdgeBasePercent,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, kBalancedIntSoftCap,
+     kExtendedPostCapIntEfficiencyPct},
+    {CALC_VALUE_DRAGON, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE, kPlayerEdgeBasePercent,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, kBalancedIntSoftCap,
+     kExtendedPostCapIntEfficiencyPct},
+    {CALC_VALUE_STATUS, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE, kExtendedControlIntPer100,
+     CALC_SOURCE_LEVEL, kLevelPer100Five, kRuleMinPercentSchemaMin, kRulePercentSchemaMax,
+     kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct},
+    {CALC_VALUE_STAT_CHANGE, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE,
+     kExtendedControlIntPer100, CALC_SOURCE_LEVEL, kLevelPer100Five, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct},
+    {CALC_VALUE_PHYSICAL_ATTACK, kPlayerEdgeBasePercent, CALC_SOURCE_POWER,
+     kExtendedPhysicalPwrPer100, CALC_SOURCE_AGILITY, kExtendedPhysicalAgiPer100,
+     kRuleMinPercentSchemaMin, kRulePercentSchemaMax, kBalancedIntSoftCap,
+     kExtendedPostCapIntEfficiencyPct},
+    {CALC_VALUE_DRAIN_HP, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE,
+     kExtendedDrainHpIntPer100, CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct},
+    {CALC_VALUE_DRAIN_AP, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE, kDrainApIntPer100,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, kBalancedIntSoftCap,
+     kExtendedPostCapIntEfficiencyPct},
+    {CALC_VALUE_PERCENT_HP, kPlayerEdgeBasePercent, CALC_SOURCE_LEVEL, kLevelPer100Five,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, 0,
+     kFullEfficiencyPct},
+    {CALC_VALUE_INSTANT_DEATH, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE,
+     kExtendedInstantDeathIntPer100, CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct},
+    {CALC_VALUE_BREATH, kPlayerEdgeBasePercent, CALC_SOURCE_LEVEL, kLevelPer100Five,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, 0,
+     kFullEfficiencyPct},
+    {CALC_VALUE_HYBRID_PHYSICAL, kPlayerEdgeBasePercent, CALC_SOURCE_LEVEL, kHybridLevelPer100,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, 0,
+     kFullEfficiencyPct},
+    {CALC_VALUE_REVIVE, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE, kReviveIntPer100,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, kBalancedIntSoftCap,
+     kExtendedPostCapIntEfficiencyPct},
+    {CALC_VALUE_CLEANSE, kFullEfficiencyPct, CALC_SOURCE_NONE, kZero, CALC_SOURCE_NONE, kZero,
+     kControlNeutralMinPercent, kControlNeutralMaxPercent, 0, kFullEfficiencyPct},
+    {CALC_VALUE_UTILITY, kFullEfficiencyPct, CALC_SOURCE_NONE, kZero, CALC_SOURCE_NONE, kZero,
+     kControlNeutralMinPercent, kControlNeutralMaxPercent, 0, kFullEfficiencyPct},
+});
+
+constexpr auto kUnboundedRules = std::to_array<RuleDescriptor>({
+    {CALC_VALUE_MAGIC_ATTACK, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE,
+     kPlayerEdgeBasePercent, CALC_SOURCE_LEVEL, kLevelPer100Ten, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, 0, kUnboundedPostCapEfficiencyPct},
+    {CALC_VALUE_HEAL, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE, kPlayerEdgeBasePercent,
+     CALC_SOURCE_LEVEL, kLevelPer100Ten, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, 0,
+     kUnboundedPostCapEfficiencyPct},
+    {CALC_VALUE_DRAGON, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE, kPlayerEdgeBasePercent,
+     CALC_SOURCE_LEVEL, kLevelPer100Ten, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, 0,
+     kUnboundedPostCapEfficiencyPct},
+    {CALC_VALUE_STATUS, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE,
+     kUnboundedControlIntPer100, CALC_SOURCE_LEVEL, kLevelPer100Five, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, 0, kUnboundedPostCapEfficiencyPct},
+    {CALC_VALUE_STAT_CHANGE, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE,
+     kUnboundedControlIntPer100, CALC_SOURCE_LEVEL, kLevelPer100Five, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, 0, kUnboundedPostCapEfficiencyPct},
+    {CALC_VALUE_DRAIN_HP, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE,
+     kUnboundedDrainHpIntPer100, CALC_SOURCE_LEVEL, kLevelPer100Five, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, 0, kUnboundedPostCapEfficiencyPct},
+    {CALC_VALUE_DRAIN_AP, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE, kDrainApIntPer100,
+     CALC_SOURCE_LEVEL, kLevelPer100Five, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, 0,
+     kUnboundedPostCapEfficiencyPct},
+    {CALC_VALUE_PHYSICAL_ATTACK, kPlayerEdgeBasePercent, CALC_SOURCE_POWER,
+     kUnboundedPhysicalPwrPer100, CALC_SOURCE_AGILITY, kUnboundedPhysicalAgiPer100,
+     kRuleMinPercentSchemaMin, kRulePercentSchemaMax, 0, kUnboundedPostCapEfficiencyPct},
+    {CALC_VALUE_PERCENT_HP, kPlayerEdgeBasePercent, CALC_SOURCE_LEVEL, kLevelPer100Ten,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, 0,
+     kUnboundedPostCapEfficiencyPct},
+    {CALC_VALUE_INSTANT_DEATH, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE,
+     kUnboundedInstantDeathIntPer100, CALC_SOURCE_LEVEL, kLevelPer100Five, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, 0, kUnboundedPostCapEfficiencyPct},
+    {CALC_VALUE_BREATH, kPlayerEdgeBasePercent, CALC_SOURCE_LEVEL, kLevelPer100Ten,
+     CALC_SOURCE_MAX_HP, kUnboundedMaxHpPer100, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, 0,
+     kUnboundedPostCapEfficiencyPct},
+    {CALC_VALUE_HYBRID_PHYSICAL, kPlayerEdgeBasePercent, CALC_SOURCE_AGILITY,
+     kUnboundedAgilityPer100, CALC_SOURCE_LEVEL, kHybridLevelPer100, kRuleMinPercentSchemaMin,
+     kRulePercentSchemaMax, 0, kUnboundedPostCapEfficiencyPct},
+    {CALC_VALUE_REVIVE, kPlayerEdgeBasePercent, CALC_SOURCE_INTELLIGENCE, kReviveIntPer100,
+     CALC_SOURCE_NONE, kZero, kRuleMinPercentSchemaMin, kRulePercentSchemaMax, 0,
+     kUnboundedPostCapEfficiencyPct},
+    {CALC_VALUE_CLEANSE, kFullEfficiencyPct, CALC_SOURCE_NONE, kZero, CALC_SOURCE_NONE, kZero,
+     kControlNeutralMinPercent, kControlNeutralMaxPercent, 0, kFullEfficiencyPct},
+    {CALC_VALUE_UTILITY, kFullEfficiencyPct, CALC_SOURCE_NONE, kZero, CALC_SOURCE_NONE, kZero,
+     kControlNeutralMinPercent, kControlNeutralMaxPercent, 0, kFullEfficiencyPct},
+});
+
 void LoadBalanced(CalcRules* rules)
 {
     LoadRetail(rules);
@@ -249,17 +430,7 @@ void LoadBalanced(CalcRules* rules)
     const int32_t bp_one_percent = CALC_BASIS_POINTS / full;
     const int32_t bp_half_percent = bp_one_percent / 2;
 
-    for (const CalcValue value : {CALC_VALUE_MAGIC_ATTACK, CALC_VALUE_HEAL, CALC_VALUE_DRAGON})
-    {
-        SetRule(&rules->scaling[value], 1, full, CALC_SOURCE_INTELLIGENCE, full, CALC_SOURCE_NONE,
-                kZero, kBalancedMinMagicPercent, kBalancedMaxMagicPercent, kBalancedIntSoftCap,
-                kBalancedPostCapEfficiencyPct);
-    }
-    for (const CalcValue value : {CALC_VALUE_STATUS, CALC_VALUE_STAT_CHANGE})
-    {
-        SetRule(&rules->scaling[value], 1, full, CALC_SOURCE_NONE, kZero, CALC_SOURCE_NONE, kZero,
-                kBalancedMinMagicPercent, kBalancedMaxControlPercent, stat_cap, kFullEfficiencyPct);
-    }
+    ApplyRuleTable(rules, kBalancedRules, stat_cap);
 
     SetRegenRule(&rules->regen.hp, 1, kBalancedHpRegenIntervalSteps, bp_one_percent, kRegenMinFlat);
     SetRegenRule(&rules->regen.ap, 1, kBalancedApRegenIntervalSteps, bp_half_percent,
@@ -270,60 +441,20 @@ void LoadBalanced(CalcRules* rules)
     rules->economy.enforce_no_arbitrage = 1;
 }
 
-void LoadExtendedLevels(CalcRules* rules)
+void LoadExtended(CalcRules* rules)
 {
+    LoadBalanced(rules);
+    const int32_t full = GameCanonicalPercentFull();
+    const int32_t neutral_cap = GameLimitDefault(GAME_LIMIT_STAT);
     rules->levels.max_level = kExtendedMaxLevel;
     rules->levels.exp_ceiling = kExtendedExpCeiling;
     rules->levels.post_cap_efficiency_pct = kExtendedPostCapEfficiencyPct;
     rules->levels.stat_hard_cap = kExtendedStatHardCap;
     rules->levels.hp_cap = kExtendedStatHardCap;
     rules->levels.ap_cap = kExtendedStatHardCap;
-}
 
-void LoadExtendedAffinityScaling(CalcRules* rules, int32_t full)
-{
-    for (const CalcValue value : {CALC_VALUE_MAGIC_ATTACK, CALC_VALUE_HEAL, CALC_VALUE_DRAGON})
-    {
-        SetRule(&rules->scaling[value], 1, full, CALC_SOURCE_INTELLIGENCE, full, CALC_SOURCE_NONE,
-                kZero, kExtendedRuleMinPercent, kBalancedMaxMagicPercent, kBalancedIntSoftCap,
-                kExtendedPostCapIntEfficiencyPct);
-    }
-    for (const CalcValue value : {CALC_VALUE_STATUS, CALC_VALUE_STAT_CHANGE})
-    {
-        SetRule(&rules->scaling[value], 1, full, CALC_SOURCE_INTELLIGENCE,
-                kExtendedControlIntPer100, CALC_SOURCE_LEVEL, kLevelPer100Five,
-                kExtendedRuleMinPercent, kExtendedControlMaxPercent, kBalancedIntSoftCap,
-                kExtendedPostCapIntEfficiencyPct);
-    }
-}
+    ApplyRuleTable(rules, kExtendedRules, neutral_cap);
 
-void LoadExtendedSupportScaling(CalcRules* rules, int32_t full, int32_t neutral_cap)
-{
-    SetRule(&rules->scaling[CALC_VALUE_DRAIN_HP], 1, full, CALC_SOURCE_INTELLIGENCE,
-            kExtendedDrainHpIntPer100, CALC_SOURCE_NONE, kZero, kExtendedRuleMinPercent,
-            kExtendedDrainHpMaxPercent, kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct);
-    SetRule(&rules->scaling[CALC_VALUE_DRAIN_AP], 1, full, CALC_SOURCE_INTELLIGENCE,
-            kDrainApIntPer100, CALC_SOURCE_NONE, kZero, kExtendedRuleMinPercent, kDrainApMaxPercent,
-            kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct);
-    SetRule(&rules->scaling[CALC_VALUE_PERCENT_HP], 1, full, CALC_SOURCE_LEVEL, kLevelPer100Five,
-            CALC_SOURCE_NONE, kZero, kExtendedRuleMinPercent, kExtendedPercentHpMaxPercent,
-            neutral_cap, kFullEfficiencyPct);
-    SetRule(&rules->scaling[CALC_VALUE_INSTANT_DEATH], 1, full, CALC_SOURCE_INTELLIGENCE,
-            kExtendedInstantDeathIntPer100, CALC_SOURCE_NONE, kZero, kExtendedRuleMinPercent,
-            kExtendedInstantDeathMaxPercent, kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct);
-    SetRule(&rules->scaling[CALC_VALUE_BREATH], 1, full, CALC_SOURCE_LEVEL, kLevelPer100Five,
-            CALC_SOURCE_NONE, kZero, kExtendedRuleMinPercent, kExtendedBreathMaxPercent,
-            neutral_cap, kFullEfficiencyPct);
-    SetRule(&rules->scaling[CALC_VALUE_HYBRID_PHYSICAL], 1, full, CALC_SOURCE_LEVEL,
-            kHybridLevelPer100, CALC_SOURCE_NONE, kZero, kExtendedRuleMinPercent, kHybridMaxPercent,
-            neutral_cap, kFullEfficiencyPct);
-    SetRule(&rules->scaling[CALC_VALUE_REVIVE], 1, full, CALC_SOURCE_INTELLIGENCE, kReviveIntPer100,
-            CALC_SOURCE_NONE, kZero, kExtendedRuleMinPercent, kReviveMaxPercent,
-            kBalancedIntSoftCap, kExtendedPostCapIntEfficiencyPct);
-}
-
-void LoadExtendedRecovery(CalcRules* rules, int32_t full)
-{
     const int32_t bp_one_percent = CALC_BASIS_POINTS / full;
     SetRegenRule(&rules->regen.hp, 1, kExtendedHpRegenIntervalSteps, 2 * bp_one_percent,
                  kRegenMinFlat);
@@ -333,100 +464,28 @@ void LoadExtendedRecovery(CalcRules* rules, int32_t full)
                         kExtendedLearnPityMaxShift, kEscapeDoubleChanceEnabled};
 }
 
-void LoadExtended(CalcRules* rules)
+void LoadUnbounded(CalcRules* rules)
 {
-    LoadBalanced(rules);
+    LoadExtended(rules);
     const int32_t full = GameCanonicalPercentFull();
     const int32_t neutral_cap = GameLimitDefault(GAME_LIMIT_STAT);
-    LoadExtendedLevels(rules);
-    LoadExtendedAffinityScaling(rules, full);
-    LoadExtendedSupportScaling(rules, full, neutral_cap);
-    LoadExtendedRecovery(rules, full);
-}
-
-void LoadUnboundedLevels(CalcRules* rules)
-{
     rules->levels.max_level = kUnboundedMaxLevel;
     rules->levels.exp_ceiling = kUnboundedExpCeiling;
     rules->levels.post_cap_efficiency_pct = kUnboundedPostCapEfficiencyPct;
     rules->levels.stat_hard_cap = kUnboundedStatHardCap;
     rules->levels.hp_cap = kUnboundedHpCap;
     rules->levels.ap_cap = kUnboundedApCap;
-}
 
-void LoadUnboundedAffinityScaling(CalcRules* rules, int32_t full)
-{
-    for (const CalcValue value : {CALC_VALUE_MAGIC_ATTACK, CALC_VALUE_HEAL, CALC_VALUE_DRAGON})
-    {
-        SetRule(&rules->scaling[value], 1, full, CALC_SOURCE_INTELLIGENCE, full, CALC_SOURCE_LEVEL,
-                kLevelPer100Ten, kUnboundedMinPercent, kUnboundedAttackMaxPercent,
-                GameLimitDefault(GAME_LIMIT_STAT), kUnboundedPostCapEfficiencyPct);
-    }
-    for (const CalcValue value : {CALC_VALUE_STATUS, CALC_VALUE_STAT_CHANGE})
-    {
-        SetRule(&rules->scaling[value], 1, full, CALC_SOURCE_INTELLIGENCE,
-                kUnboundedControlIntPer100, CALC_SOURCE_LEVEL, kLevelPer100Five,
-                kUnboundedMinPercent, kUnboundedControlMaxPercent,
-                GameLimitDefault(GAME_LIMIT_STAT), kUnboundedPostCapEfficiencyPct);
-    }
-    const int32_t neutral_cap = GameLimitDefault(GAME_LIMIT_STAT);
-    SetRule(&rules->scaling[CALC_VALUE_DRAIN_HP], 1, full, CALC_SOURCE_INTELLIGENCE,
-            kUnboundedDrainHpIntPer100, CALC_SOURCE_LEVEL, kLevelPer100Five, kUnboundedMinPercent,
-            kUnboundedDrainHpMaxPercent, neutral_cap, kUnboundedPostCapEfficiencyPct);
-    SetRule(&rules->scaling[CALC_VALUE_DRAIN_AP], 1, full, CALC_SOURCE_INTELLIGENCE,
-            kDrainApIntPer100, CALC_SOURCE_LEVEL, kLevelPer100Five, kUnboundedMinPercent,
-            kUnboundedDrainApMaxPercent, neutral_cap, kUnboundedPostCapEfficiencyPct);
-}
+    ApplyRuleTable(rules, kUnboundedRules, neutral_cap);
 
-void LoadUnboundedSupportScaling(CalcRules* rules, int32_t full, int32_t neutral_cap)
-{
-    SetRule(&rules->scaling[CALC_VALUE_PERCENT_HP], 1, full, CALC_SOURCE_LEVEL, kLevelPer100Ten,
-            CALC_SOURCE_NONE, kZero, kUnboundedMinPercent, kUnboundedPercentHpMaxPercent,
-            neutral_cap, kUnboundedPostCapEfficiencyPct);
-    SetRule(&rules->scaling[CALC_VALUE_INSTANT_DEATH], 1, full, CALC_SOURCE_INTELLIGENCE,
-            kUnboundedInstantDeathIntPer100, CALC_SOURCE_LEVEL, kLevelPer100Five,
-            kUnboundedMinPercent, kUnboundedInstantDeathMaxPercent, neutral_cap,
-            kUnboundedPostCapEfficiencyPct);
-    SetRule(&rules->scaling[CALC_VALUE_BREATH], 1, full, CALC_SOURCE_LEVEL, kLevelPer100Ten,
-            CALC_SOURCE_MAX_HP, kUnboundedMaxHpPer100, kUnboundedMinPercent,
-            kUnboundedBreathMaxPercent, neutral_cap, kUnboundedPostCapEfficiencyPct);
-    SetRule(&rules->scaling[CALC_VALUE_HYBRID_PHYSICAL], 1, full, CALC_SOURCE_AGILITY,
-            kUnboundedAgilityPer100, CALC_SOURCE_LEVEL, kHybridLevelPer100, kUnboundedMinPercent,
-            kHybridMaxPercent, neutral_cap, kUnboundedPostCapEfficiencyPct);
-    SetRule(&rules->scaling[CALC_VALUE_REVIVE], 1, full, CALC_SOURCE_INTELLIGENCE, kReviveIntPer100,
-            CALC_SOURCE_NONE, kZero, kUnboundedMinPercent, kReviveMaxPercent, neutral_cap,
-            kUnboundedPostCapEfficiencyPct);
-    for (const CalcValue value : {CALC_VALUE_CLEANSE, CALC_VALUE_UTILITY})
-    {
-        SetRule(&rules->scaling[value], 1, full, CALC_SOURCE_NONE, kZero, CALC_SOURCE_NONE, kZero,
-                kControlNeutralMinPercent, kControlNeutralMaxPercent, neutral_cap,
-                kFullEfficiencyPct);
-    }
-}
-
-void LoadUnboundedRecovery(CalcRules* rules, int32_t full)
-{
     const int32_t bp_one_percent = CALC_BASIS_POINTS / full;
-    const int32_t bp_two_percent = 2 * bp_one_percent;
-    const int32_t bp_five_percent = 5 * bp_one_percent;
-    SetRegenRule(&rules->regen.hp, 1, kUnboundedHpRegenIntervalSteps, bp_five_percent,
-                 kRegenMinFlat);
-    SetRegenRule(&rules->regen.ap, 1, kUnboundedApRegenIntervalSteps, bp_two_percent,
-                 kRegenMinFlat);
+    SetRegenRule(&rules->regen.hp, 1, kUnboundedHpRegenIntervalSteps,
+                 kUnboundedHpRegenPercent * bp_one_percent, kRegenMinFlat);
+    SetRegenRule(&rules->regen.ap, 1, kUnboundedApRegenIntervalSteps,
+                 kUnboundedApRegenPercent * bp_one_percent, kRegenMinFlat);
     rules->chance =
         CalcChanceRules{kUnboundedDropPityStep, kUnboundedDropPityMaxMisses, kLearnPityShiftStep,
                         kUnboundedLearnPityMaxShift, kEscapeDoubleChanceEnabled};
-}
-
-void LoadUnbounded(CalcRules* rules)
-{
-    LoadExtended(rules);
-    const int32_t full = GameCanonicalPercentFull();
-    const int32_t neutral_cap = GameLimitDefault(GAME_LIMIT_STAT);
-    LoadUnboundedLevels(rules);
-    LoadUnboundedAffinityScaling(rules, full);
-    LoadUnboundedSupportScaling(rules, full, neutral_cap);
-    LoadUnboundedRecovery(rules, full);
 }
 
 } // namespace
@@ -480,8 +539,8 @@ const char* CalcPresetDescription(CalcPreset preset)
     case CALC_PRESET_RETAIL:
         return "Exact vanilla formulas, caps and progression.";
     case CALC_PRESET_BALANCED:
-        return "Vanilla level cap with tapered late INT, smooth RNG pity, split HP/AP field regen "
-               "and no shop arbitrage.";
+        return "Vanilla level cap with soft-capped scaling across all combat categories (+10% "
+               "player edge), smooth RNG pity, split HP/AP field regen and no shop arbitrage.";
     case CALC_PRESET_EXTENDED:
         return "Extended level cap, soft-capped post-vanilla growth, mild scaling for every magic "
                "family and stronger field recovery.";
@@ -553,7 +612,8 @@ void NormalizeRegen(CalcRegenRules* regen)
     {
         rule->enabled = rule->enabled != 0 ? 1 : 0;
         rule->interval_steps = ClampI32(rule->interval_steps, 1, kRegenIntervalSchemaMax);
-        rule->rate_basis_points = ClampI32(rule->rate_basis_points, 0, kRegenRateBpSchemaMax);
+        rule->rate_basis_points =
+            ClampI32(rule->rate_basis_points, -kRegenRateBpSchemaMax, kRegenRateBpSchemaMax);
         rule->min_flat = ClampI32(rule->min_flat, 0, kMinFlatSchemaMax);
     }
 }
@@ -645,7 +705,7 @@ bool ValidRegenRule(const CalcRegenRule& rule)
 {
     return ValidEnumFlag(rule.enabled) &&
            InRange(rule.interval_steps, 1, kRegenIntervalSchemaMax) &&
-           InRange(rule.rate_basis_points, 0, kRegenRateBpSchemaMax) &&
+           InRange(rule.rate_basis_points, -kRegenRateBpSchemaMax, kRegenRateBpSchemaMax) &&
            InRange(rule.min_flat, 0, kMinFlatSchemaMax);
 }
 
@@ -697,19 +757,11 @@ int CalcRulesValidate(const CalcRules* rules)
 
 int32_t CalcScaleEffectiveSource(int32_t raw, const CalcScaleRule* rule)
 {
-    if (raw <= 0)
-    {
-        return 0;
-    }
     const int32_t full = GameCanonicalPercentFull();
-    if (rule == nullptr || rule->source_soft_cap <= 0 || raw <= rule->source_soft_cap ||
-        rule->post_cap_efficiency_pct >= full)
-    {
-        return raw;
-    }
-    const auto excess = static_cast<int64_t>(raw) - rule->source_soft_cap;
-    const int64_t scaled = static_cast<int64_t>(rule->source_soft_cap) +
-                           ((excess * static_cast<int64_t>(rule->post_cap_efficiency_pct)) / full);
+    const int64_t scaled = rule == nullptr
+                               ? std::max<int64_t>(raw, 0)
+                               : machine::scaling::SoftCap(raw, rule->source_soft_cap,
+                                                           rule->post_cap_efficiency_pct, full);
     return ClampI64ToI32(scaled, 0, INT_MAX);
 }
 
@@ -721,12 +773,25 @@ int64_t RuleTermPercent(const CalcScaleTerm& term, const CalcSources* sources,
 {
     const uint8_t source = term.source;
     if (source == static_cast<uint8_t>(CALC_SOURCE_NONE) ||
-        source >= static_cast<uint8_t>(CALC_SOURCE_COUNT))
+        source >= static_cast<uint8_t>(CALC_SOURCE_COUNT) || full <= 0)
     {
         return 0;
     }
     const int32_t effective = CalcScaleEffectiveSource(sources->value[source], &rule);
     return (static_cast<int64_t>(effective) * static_cast<int64_t>(term.per_100_source)) / full;
+}
+
+int64_t AddSaturatingI64(int64_t value, int64_t delta)
+{
+    if (delta > 0 && value > std::numeric_limits<int64_t>::max() - delta)
+    {
+        return std::numeric_limits<int64_t>::max();
+    }
+    if (delta < 0 && value < std::numeric_limits<int64_t>::min() - delta)
+    {
+        return std::numeric_limits<int64_t>::min();
+    }
+    return value + delta;
 }
 
 } // namespace
@@ -743,13 +808,12 @@ int32_t CalcScalePercent(const CalcScaleRule* rule, const CalcSources* sources)
     {
         for (const CalcScaleTerm& term : rule->terms)
         {
-            percent += RuleTermPercent(term, sources, *rule, full);
+            percent = AddSaturatingI64(percent, RuleTermPercent(term, sources, *rule, full));
         }
     }
     const int64_t low = rule->min_percent > 0 ? rule->min_percent : kRuleMinPercentSchemaMin;
     const int64_t high = rule->max_percent >= low ? rule->max_percent : low;
-    percent = std::max(percent, low);
-    percent = std::min(percent, high);
+    percent = std::clamp(percent, low, high);
     return ClampI64ToI32(percent, 1, kRulePercentSchemaMax);
 }
 
