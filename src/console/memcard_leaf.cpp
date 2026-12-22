@@ -67,6 +67,10 @@ std::uint8_t* SlotFrame(std::span<std::uint8_t> card, int slot) noexcept
 void WriteDirFrame(std::uint8_t* frame, std::uint32_t state, std::uint32_t size, std::uint16_t next,
                    std::string_view name) noexcept
 {
+    if (frame == nullptr)
+    {
+        return;
+    }
     std::memset(frame, 0, kMemCardFrameSize);
     core::WriteLe32(frame, state);
     core::WriteLe32(frame + kDirSizeOffset, size);

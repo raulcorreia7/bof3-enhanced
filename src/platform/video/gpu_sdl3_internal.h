@@ -545,6 +545,7 @@ struct FieldMotion
     bool queued_continuous = false;
     bool tracking = false;
     bool rendering = false;
+    bool in_overlay_layer = false;
     int page = -1;
     unsigned width = 0;
     unsigned scale = 0;

@@ -1619,10 +1619,12 @@ void WaitBeforeSoftwarePresent(SteadyTp sim_end, SteadyTp next_present,
     }
 }
 
-void UpdateMotionAlpha(const PacedPlan& plan, bool uncapped) noexcept
+void UpdateMotionAlpha(const PacedPlan& plan, bool uncapped, double alpha_override,
+                       bool has_override) noexcept
 {
     const bool high_hz_present = !uncapped && plan.idle_present;
-    SetMotionInterpolationAlpha(high_hz_present ? static_cast<float>(plan.clock_plan.alpha) : 0.0F,
+    const double alpha = has_override ? alpha_override : plan.clock_plan.alpha;
+    SetMotionInterpolationAlpha(high_hz_present ? static_cast<float>(alpha) : 0.0F,
                                 high_hz_present);
 }
 
@@ -1635,13 +1637,33 @@ std::int64_t ResolveSoftwarePresentIntervalNs(const PacedPlan& plan,
     }
     return std::max(plan.present_interval_ns, vblank_ns);
 }
+
+float ElapsedMs(std::chrono::steady_clock::time_point from,
+                std::chrono::steady_clock::time_point to)
+{
+    return static_cast<float>(std::chrono::duration<double, std::milli>(to - from).count());
+}
+
+void RefreshLiveMotionAlpha(const PacedPlan& plan, bool uncapped, bool paused,
+                            std::int64_t vblank_ns,
+                            std::chrono::steady_clock::time_point present_start)
+{
+    const bool refresh_alpha = !uncapped && plan.idle_present && !paused && vblank_ns > 0;
+    const double live_alpha =
+        refresh_alpha
+            ? core::Clamp(plan.clock_plan.alpha +
+                              (static_cast<double>(NsBetween(plan.sim_start, present_start)) /
+                               static_cast<double>(vblank_ns)),
+                          0.0, 1.0)
+            : plan.clock_plan.alpha;
+    UpdateMotionAlpha(plan, uncapped, live_alpha, refresh_alpha);
+}
 } // namespace
 
 PacedTickTiming PacedLoop::EndTick(IHostVideo& video, const PacedPlan& plan, bool uncapped,
                                    bool flush)
 {
     CORE_ZONE_SCOPED_N("PacedLoop::EndTick");
-    UpdateMotionAlpha(plan, uncapped);
     const auto sim_end = std::chrono::steady_clock::now();
     if (!uncapped && !plan.driver_vsync && plan.present)
     {
@@ -1650,18 +1672,19 @@ PacedTickTiming PacedLoop::EndTick(IHostVideo& video, const PacedPlan& plan, boo
             ResolveSoftwarePresentIntervalNs(plan, m_clock.VBlankDurationNs()));
     }
     const auto present_start = std::chrono::steady_clock::now();
+    RefreshLiveMotionAlpha(plan, uncapped, m_clock.IsPaused(), m_clock.VBlankDurationNs(),
+                           present_start);
     const auto present_end = PresentFrame(video, plan, flush, present_start);
     if (!uncapped)
     {
         SleepAfterPresent(plan, present_end);
     }
     const auto after_tp = std::chrono::steady_clock::now();
-    const auto ms = [](auto a, auto b)
-    { return static_cast<float>(std::chrono::duration<double, std::milli>(b - a).count()); };
-    const float tick_sim_ms = ms(plan.sim_start, sim_end);
-    const float tick_input_step_ms = plan.input_polled && plan.vblanks > 0U
-                                         ? std::max(0.0F, ms(plan.input_done, plan.sim_start))
-                                         : 0.0F;
+    const float tick_sim_ms = ElapsedMs(plan.sim_start, sim_end);
+    const float tick_input_step_ms =
+        plan.input_polled && plan.vblanks > 0U
+            ? std::max(0.0F, ElapsedMs(plan.input_done, plan.sim_start))
+            : 0.0F;
     if (!plan.present)
     {
         m_pending_vblanks += plan.vblanks;
@@ -1669,20 +1692,20 @@ PacedTickTiming PacedLoop::EndTick(IHostVideo& video, const PacedPlan& plan, boo
         m_pending_input_step_ms = std::max(m_pending_input_step_ms, tick_input_step_ms);
         const PacedTickTiming timing{.sim_ms = tick_sim_ms,
                                      .input_step_ms = tick_input_step_ms,
-                                     .pace_ms = ms(present_end, after_tp),
+                                     .pace_ms = ElapsedMs(present_end, after_tp),
                                      .vblanks = plan.vblanks,
                                      .presented = false};
         TraceTickEnd(timing);
         return timing;
     }
-    const PacedTickTiming timing{.total_ms = ms(m_prev_frame_tp, after_tp),
-                                 .sim_ms = m_pending_sim_ms + tick_sim_ms,
-                                 .input_step_ms =
-                                     std::max(m_pending_input_step_ms, tick_input_step_ms),
-                                 .present_wall_ms = ms(present_start, present_end),
-                                 .pace_ms = ms(sim_end, present_start) + ms(present_end, after_tp),
-                                 .vblanks = m_pending_vblanks + plan.vblanks,
-                                 .presented = true};
+    const PacedTickTiming timing{
+        .total_ms = ElapsedMs(m_prev_frame_tp, after_tp),
+        .sim_ms = m_pending_sim_ms + tick_sim_ms,
+        .input_step_ms = std::max(m_pending_input_step_ms, tick_input_step_ms),
+        .present_wall_ms = ElapsedMs(present_start, present_end),
+        .pace_ms = ElapsedMs(sim_end, present_start) + ElapsedMs(present_end, after_tp),
+        .vblanks = m_pending_vblanks + plan.vblanks,
+        .presented = true};
     m_pending_vblanks = 0U;
     m_pending_sim_ms = 0.0F;
     m_pending_input_step_ms = 0.0F;

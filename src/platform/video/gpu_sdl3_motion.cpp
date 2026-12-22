@@ -47,6 +47,13 @@ bool AxisAligned(std::span<const GpuVertex> q)
            q[1].x == q.back().x && q[2].y == q.back().y;
 }
 
+int UltrawideMotionTravelLimit(int base_travel) noexcept
+{
+    constexpr int kBaseWidth = kWideBaseWidth;
+    const int wide_w = std::clamp(WideLogicalWidth(), kBaseWidth, kBaseWidth * 2);
+    return ((base_travel * wide_w) + (kBaseWidth - 1)) / kBaseWidth;
+}
+
 bool SameSurface(std::span<const GpuVertex> a, std::span<const GpuVertex> b)
 {
     if (a.size() != b.size() || a.front().a != b.front().a)
@@ -55,8 +62,10 @@ bool SameSurface(std::span<const GpuVertex> a, std::span<const GpuVertex> b)
     }
     const bool flat_2d = AxisAligned(a) || AxisAligned(b);
     // Flat 2D tiles keep tight thresholds for 16 px disambiguation; non-axis-aligned 3D
-    // perspective polygons allow AREA_CAMERA_STEP (22 px) at outer widescreen orbit radius.
-    const int max_travel = flat_2d ? 15 : 22;
+    // perspective polygons scale allowed travel with widescreen orbit width (clamped to 2x).
+    constexpr int kFlatMaxTravel = 15;
+    constexpr int kPerspBaseTravel = 22;
+    const int max_travel = flat_2d ? kFlatMaxTravel : UltrawideMotionTravelLimit(kPerspBaseTravel);
     const int max_warp = flat_2d ? 3 : 6;
     const int dx = a.front().x - b.front().x;
     const int dy = a.front().y - b.front().y;
@@ -126,14 +135,14 @@ constexpr double kTwo = 2.0;
 constexpr double kQuatScale = 4.0;
 constexpr float kHalfPixelScale = 2.0F;
 
-Mat3d BuildPsxRotMatrix(std::int16_t pitch, std::int16_t yaw, std::int16_t roll) noexcept
+Mat3d BuildPsxRotMatrix(std::int16_t vx, std::int16_t vy, std::int16_t vz) noexcept
 {
-    const double sx = std::sin(static_cast<double>(pitch) * kPsxAngleToRad);
-    const double cx = std::cos(static_cast<double>(pitch) * kPsxAngleToRad);
-    const double sy = std::sin(static_cast<double>(yaw) * kPsxAngleToRad);
-    const double cy = std::cos(static_cast<double>(yaw) * kPsxAngleToRad);
-    const double sz = std::sin(static_cast<double>(roll) * kPsxAngleToRad);
-    const double cz = std::cos(static_cast<double>(roll) * kPsxAngleToRad);
+    const double sx = std::sin(static_cast<double>(vx) * kPsxAngleToRad);
+    const double cx = std::cos(static_cast<double>(vx) * kPsxAngleToRad);
+    const double sy = std::sin(static_cast<double>(vy) * kPsxAngleToRad);
+    const double cy = std::cos(static_cast<double>(vy) * kPsxAngleToRad);
+    const double sz = std::sin(static_cast<double>(vz) * kPsxAngleToRad);
+    const double cz = std::cos(static_cast<double>(vz) * kPsxAngleToRad);
     return Mat3d{{{{cy * cz, -cy * sz, sy},
                    {(cx * sz) + (sx * sy * cz), (cx * cz) - (sx * sy * sz), -sx * cy},
                    {(sx * sz) - (cx * sy * cz), (sx * cz) + (cx * sy * sz), cx * cy}}}};
@@ -163,7 +172,8 @@ CameraTransform BuildCameraTransform(const psx::FieldCameraSnapshot& cam) noexce
     {
         return {};
     }
-    const Mat3d r = BuildPsxRotMatrix(cam.pitch, cam.yaw, cam.roll);
+    // PsyQ RotMatrix maps vx=pitch, vy=roll, vz=yaw.
+    const Mat3d r = BuildPsxRotMatrix(cam.pitch, cam.roll, cam.yaw);
     const Vec3d view{
         static_cast<double>(static_cast<std::int16_t>(static_cast<std::uint32_t>(cam.x) >> 1U)),
         static_cast<double>(static_cast<std::int16_t>(cam.y >> 1U)),
@@ -626,7 +636,8 @@ bool IsNamedSurfaceCandidate(const FieldMotion::Surface& surface,
                              const FieldMotion::Surface& current,
                              std::span<const GpuVertex> cur_pts, int& out_distance)
 {
-    constexpr int kMaxNamedTravel = 28;
+    constexpr int kBaseNamedTravel = 28;
+    const int max_named_travel = UltrawideMotionTravelLimit(kBaseNamedTravel);
     if (surface.matched || surface.name != current.name || surface.count != current.count ||
         surface.key != current.key)
     {
@@ -638,7 +649,7 @@ bool IsNamedSurfaceCandidate(const FieldMotion::Surface& surface,
         return false;
     }
     out_distance = SurfaceTravel(prev_pts, cur_pts);
-    return out_distance <= kMaxNamedTravel;
+    return out_distance <= max_named_travel;
 }
 
 FieldMotion::Surface* FindNamedSurface(FieldMotion::Page& previous, std::size_t bucket,
@@ -1178,19 +1189,24 @@ bool ResolveFractionalAlpha(const GpuContext& gpu, int mode, std::uint64_t dt,
     const float raw = dt == 1U ? (kMidpointAlpha * va) : (kMidpointAlpha + (kMidpointAlpha * va));
     constexpr float kSkipMinAlpha = 0.005F;
     constexpr float kMaxAlpha = 0.99F;
-    if (raw < kSkipMinAlpha)
-    {
-        return false;
-    }
-    const float clamped = std::min(raw, kMaxAlpha);
     const bool has_frac = motion.fractional.valid &&
                           motion.fractional.tex_cache_gen == gpu.tex_cache.tex_scale_generation;
-    constexpr float kMidEps = 0.05F;
-    if (!has_frac && std::fabs(clamped - kMidpointAlpha) > kMidEps)
+    if (!has_frac)
     {
-        return false;
+        if (raw < kSkipMinAlpha)
+        {
+            return false;
+        }
+        const float clamped = std::min(raw, kMaxAlpha);
+        constexpr float kMidEps = 0.05F;
+        if (std::fabs(clamped - kMidpointAlpha) > kMidEps)
+        {
+            return false;
+        }
+        out_alpha = kMidpointAlpha;
+        return true;
     }
-    out_alpha = has_frac ? clamped : kMidpointAlpha;
+    out_alpha = core::Clamp(raw, 0.0F, kMaxAlpha);
     return true;
 }
 
@@ -1295,6 +1311,24 @@ void UploadFractionalBatch(SDL_GPUCommandBuffer* cmd, GpuContext& gpu, FieldMoti
     SDL_EndGPUCopyPass(copy);
 }
 
+void RestoreMotionBatchState(GpuContext& gpu, const FieldMotion::MotionBatch& batch,
+                             Uint32 ibuf_off)
+{
+    gpu.batch.scissor = batch.scissor;
+    gpu.batch.batch_runs = batch.runs;
+    gpu.batch.batch_tex_runs = batch.tex_runs;
+    gpu.batch.battle_actor_runs = batch.battle_actor_runs;
+    gpu.batch.index_count = batch.index_count;
+    gpu.batch.vertex_count = batch.vertex_count;
+    gpu.batch.clip_to_viewport = batch.clip_to_viewport;
+    gpu.draw_offset_x = batch.draw_offset_x;
+    gpu.draw_offset_y = batch.draw_offset_y;
+    gpu.set_mask = batch.set_mask;
+    gpu.check_mask = batch.check_mask;
+    gpu.present.scene_layer = batch.scene_layer;
+    gpu.res.batch_ibuf_offset = ibuf_off;
+}
+
 bool ReplayFractionalBatch(SDL_GPUCommandBuffer* cmd, GpuContext& gpu, FieldMotion& motion,
                            const FieldMotion::MotionBatch& batch)
 {
@@ -1308,19 +1342,7 @@ bool ReplayFractionalBatch(SDL_GPUCommandBuffer* cmd, GpuContext& gpu, FieldMoti
     {
         return false;
     }
-    gpu.batch.scissor = batch.scissor;
-    gpu.batch.batch_runs = batch.runs;
-    gpu.batch.batch_tex_runs = batch.tex_runs;
-    gpu.batch.battle_actor_runs = batch.battle_actor_runs;
-    gpu.batch.index_count = batch.index_count;
-    gpu.batch.vertex_count = batch.vertex_count;
-    gpu.batch.clip_to_viewport = batch.clip_to_viewport;
-    gpu.draw_offset_x = batch.draw_offset_x;
-    gpu.draw_offset_y = batch.draw_offset_y;
-    gpu.set_mask = batch.set_mask;
-    gpu.check_mask = batch.check_mask;
-    gpu.present.scene_layer = batch.scene_layer;
-    gpu.res.batch_ibuf_offset = slice.ibuf_off;
+    RestoreMotionBatchState(gpu, batch, slice.ibuf_off);
 
     const auto clip = BatchWideClip(frac.extra_cols);
     UploadFractionalBatch(cmd, gpu, motion, batch, vptr, clip, slice);
@@ -1358,6 +1380,19 @@ bool ReplayFractionalBatch(SDL_GPUCommandBuffer* cmd, GpuContext& gpu, FieldMoti
     return true;
 }
 
+bool IsOverlayLayer(const GpuContext& gpu, const FieldMotion& motion)
+{
+    return gpu.present.scene_layer == psx::SceneLayer::Overlay || motion.in_overlay_layer;
+}
+
+// Opaque flat polygons can back a textured wall tile. They need the same camera motion
+// so the backing stays covered at the midpoint.
+bool IsOpaqueFlatPolygon(const GpuVertex* verts)
+{
+    constexpr auto kFlatPolygonMask = kTpagePolygonBit | kTpageCanDitherBit;
+    return (verts->tpage & kFlatPolygonMask) == kTpagePolygonBit && verts->a == kOpaqueAlpha;
+}
+
 }
 
 void TrackFieldVertices(const GpuVertex* verts, std::size_t count, bool textured)
@@ -1370,7 +1405,7 @@ void TrackFieldVertices(const GpuVertex* verts, std::size_t count, bool textured
         motion.rendering = false;
         return;
     }
-    const bool is_overlay = gpu.present.scene_layer == psx::SceneLayer::Overlay;
+    const bool is_overlay = IsOverlayLayer(gpu, motion);
     if (motion.rendering)
     {
         AppendHalfPixelVertices(motion, {verts, count}, is_overlay);
@@ -1388,12 +1423,7 @@ void TrackFieldVertices(const GpuVertex* verts, std::size_t count, bool textured
     {
         return;
     }
-    // Opaque flat polygons can back a textured wall tile. They need the same camera motion
-    // so the backing stays covered at the midpoint.
-    constexpr auto kFlatPolygonMask = kTpagePolygonBit | kTpageCanDitherBit;
-    const bool flat_opaque =
-        (verts->tpage & kFlatPolygonMask) == kTpagePolygonBit && verts->a == kOpaqueAlpha;
-    if (textured || flat_opaque || motion.sources.front() != 0)
+    if (textured || IsOpaqueFlatPolygon(verts) || motion.sources.front() != 0)
     {
         TrackFieldSurface(motion, {verts, count});
     }

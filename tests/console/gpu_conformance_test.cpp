@@ -6163,9 +6163,10 @@ void EmitCameraWorldQuad(std::uint64_t owner, float wx, float wy, float wz, floa
                          const psx::FieldCameraSnapshot& cam, std::uint8_t r, std::uint8_t g,
                          std::uint8_t b)
 {
+    // Matches PsyQ RotMatrix where angle.vz is yaw (Z-axis rotation).
     constexpr double kAngleToRad = (2.0 * std::numbers::pi) / 4096.0;
-    const double sy = std::sin(static_cast<double>(cam.yaw) * kAngleToRad);
-    const double cy = std::cos(static_cast<double>(cam.yaw) * kAngleToRad);
+    const double sz = std::sin(static_cast<double>(cam.yaw) * kAngleToRad);
+    const double cz = std::cos(static_cast<double>(cam.yaw) * kAngleToRad);
     const std::array<std::pair<float, float>, 4> corners{{
         {wx - half, wy - half},
         {wx + half, wy - half},
@@ -6181,9 +6182,9 @@ void EmitCameraWorldQuad(std::uint64_t owner, float wx, float wy, float wz, floa
     std::array<std::int16_t, 4> ys{};
     for (std::size_t i = 0; i < 4U; ++i)
     {
-        const double vx = (cy * corners[i].first) + (sy * wz);
-        const double vy = corners[i].second;
-        const double vz = (-sy * corners[i].first) + (cy * wz) + 4500.0;
+        const double vx = (cz * corners[i].first) - (sz * corners[i].second);
+        const double vy = (sz * corners[i].first) + (cz * corners[i].second);
+        const double vz = wz + 4500.0;
         const auto px = static_cast<float>(cam.cx + (vx * cam.focal / vz));
         const auto py = static_cast<float>(cam.cy + (vy * cam.focal / vz));
         xs[i] = static_cast<std::int16_t>(std::lround(px));
@@ -6245,7 +6246,7 @@ void TestFluidCameraRotationBackfill()
 {
     constexpr int kPageHeight = 240;
     constexpr int kScale = 4;
-    constexpr std::int16_t kYaw = 16;
+    constexpr std::int16_t kYaw = 128;
     const auto cam0 = MakeTestFieldCamera(0, 1U);
     const auto cam1 = MakeTestFieldCamera(kYaw, 1U);
     BeginCanvas(static_cast<unsigned>(kScale));
@@ -6263,20 +6264,29 @@ void TestFluidCameraRotationBackfill()
     EmitCameraWorldQuad(1U, -160.0F, -120.0F, -2000.0F, 30.0F, cam1, 200U, 0U, 0U);
     EmitCameraWorldQuad(2U, -160.0F, 120.0F, -2000.0F, 30.0F, cam1, 200U, 0U, 0U);
     EmitCameraWorldQuad(3U, 0.0F, 0.0F, -2000.0F, 30.0F, cam1, 200U, 0U, 0U);
-    // Newly entering outer-edge quad present only on cam1: must reproject via SE(3) cam(0.25).
-    EmitCameraWorldQuad(4U, 350.0F, 0.0F, -2000.0F, 25.0F, cam1, 0U, 255U, 0U);
+    // Newly entering outer-edge quad present only on cam1: must reproject via SE(3) cam(alpha).
+    EmitCameraWorldQuad(4U, 250.0F, 0.0F, -2000.0F, 12.0F, cam1, 0U, 255U, 0U);
     int w = 0;
     int h = 0;
     ConsumeOneVBlank();
+    // At dt=1, pending_alpha=0.0 must hold alpha=0.0 (not flash cam1 at alpha=1.0).
+    frontend::SetMotionInterpolationAlpha(0.0F, true);
+    const auto q0 = CaptureFrameVec(w, h);
+    CHECK(w == 320 * kScale && h == kPageHeight * kScale && !q0.empty());
+    if (w == 320 * kScale && h == kPageHeight * kScale && !q0.empty())
+    {
+        CHECK(q0[(GridIdx((259 * kScale) + 2, (115 * kScale) + 2, w) * 3U) + 1U] == 255U);
+        CHECK(q0[(GridIdx((259 * kScale) + 2, (145 * kScale) + 2, w) * 3U) + 1U] == 0U);
+    }
     frontend::SetMotionInterpolationAlpha(0.5F, true);
     const auto q25 = CaptureFrameVec(w, h);
     SaveMotionPpmIfRequested("motion_se3_rotation_q25", w, h, q25);
     CHECK(w == 320 * kScale && h == kPageHeight * kScale && !q25.empty());
     if (w == 320 * kScale && h == kPageHeight * kScale && !q25.empty())
     {
-        // At yaw=16->4 (alpha=0.25), world x=350,z=-2000 projects near x=295 (vs x=280 at cam1).
-        CHECK(q25[(GridIdx((276 * kScale) + 2, (120 * kScale) + 2, w) * 3U) + 1U] == 0U);
-        CHECK(q25[(GridIdx((298 * kScale) + 2, (120 * kScale) + 2, w) * 3U) + 1U] == 255U);
+        // Under PsyQ Z-axis yaw=0->128 (alpha=0.25), quad spans y~[112,136] vs cam1 y~[127,151].
+        CHECK(q25[(GridIdx((259 * kScale) + 2, (120 * kScale) + 2, w) * 3U) + 1U] == 255U);
+        CHECK(q25[(GridIdx((259 * kScale) + 2, (145 * kScale) + 2, w) * 3U) + 1U] == 0U);
     }
     s_rot_entries.clear();
     psx::SetPrimitiveOwner(nullptr);
