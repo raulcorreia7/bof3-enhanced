@@ -240,6 +240,8 @@ public:
     static constexpr int kExtraCols16x10 = 32;
     static constexpr int kExtraCols16x9 = 54;
     static constexpr int kExtraCols21x9 = 120;
+    static constexpr int kExtraCols32x10 = 224;
+    static constexpr int kExtraCols32x9 = 267;
     static constexpr int kExtraColsAuto = -1;
     static constexpr int kExtraCols18x9 = 80;
 

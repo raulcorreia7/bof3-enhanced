@@ -875,6 +875,7 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.motion_interpolation = static_cast<int>(frontend::MotionInterpolationMode::Off);
     settings.texture_scale = static_cast<int>(frontend::TextureScale::Off);
     settings.tex_3d_filter = static_cast<int>(frontend::TextureFilter::Nearest);
+    settings.battle_occlusion_reveal = static_cast<int>(frontend::BattleOcclusionMode::Off);
     settings.present_shader = static_cast<int>(frontend::OutputFilter::Nearest);
     settings.post_aa_mode = static_cast<int>(frontend::PostAaMode::None);
     settings.display_effect = static_cast<int>(frontend::DisplayEffect::None);

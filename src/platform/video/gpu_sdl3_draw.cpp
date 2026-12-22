@@ -481,6 +481,26 @@ void EmitMaterialNormal(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
                     nullptr);
 }
 
+void EmitBattleActor(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
+                     SDL_GPUGraphicsPipeline* pipe)
+{
+    const auto& gpu = ActiveGpu();
+    SDL_BindGPUGraphicsPipeline(pass, pipe);
+    const std::array<SDL_GPUTextureSamplerBinding, 1> bindings = {
+        SDL_GPUTextureSamplerBinding{gpu.targets.vram_sample.Get(), gpu.res.sampler.Get()},
+    };
+    SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), 1U);
+    const FragUbo base{.flags = 1U};
+    SDL_PushGPUFragmentUniformData(cmd, 0, &base, sizeof(base));
+    for (const auto& run : gpu.batch.battle_actor_runs)
+    {
+        const float role_alpha = run.role == 1U ? 0.6F : 1.0F;
+        const std::array<float, 4> role_ubo{role_alpha, 0.0F, 0.0F, 0.0F};
+        SDL_PushGPUFragmentUniformData(cmd, 1, role_ubo.data(), sizeof(role_ubo));
+        SDL_DrawGPUIndexedPrimitives(pass, run.index_count, 1, run.first_index, 0, 0);
+    }
+}
+
 void ComputeSampleRects(std::uint16_t tpage, std::uint16_t clut, SDL_Rect& page_out,
                         SDL_Rect& pal_out, bool& has_pal_out) noexcept
 {
@@ -992,9 +1012,9 @@ bool IsUILightSprite(const GpuVertex& v) noexcept
     {
         return false;
     }
-    const auto page = static_cast<std::size_t>(gpu.batch.scissor.y / (kWideBaseHeight / 2));
+    const auto page = DisplayPageIndex(gpu.batch.scissor.y);
     const auto region = gpu.present.environment[page].region;
-    const bool battle = region == SceneBattle || region == SceneOutdoorBattle;
+    const bool battle = IsBattleRegion(region);
     return battle && page_idx == kBattlePanelPageIdx && v.clut == kBattlePanelClut;
 }
 
@@ -1291,7 +1311,9 @@ bool BypassesViewportClip(const GpuVertex* verts, std::size_t n_verts, bool text
     int min_y = 0;
     int max_y = 0;
     ComputeQuadExtents(verts, min_x, max_x, min_y, max_y);
-    if (min_x <= -extra && max_x >= kWideBaseWidth + extra - 1)
+    const int vis_extra = GetWidescreenExtraCols();
+    const int bypass_extra = vis_extra > 0 ? vis_extra : extra;
+    if (min_x <= -bypass_extra && max_x >= kWideBaseWidth + bypass_extra - 1)
     {
         return true;
     }
@@ -1518,6 +1540,10 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
     {
         EmitMaterialNormal(pass, cmd, spec.material_normal);
     }
+    else if (spec.battle_actor)
+    {
+        EmitBattleActor(pass, cmd, spec.battle_actor);
+    }
     else if (spec.use_upscaled && !ActiveGpu().batch.batch_tex_runs.empty())
     {
         EmitUpscaledBatchRuns(pass, cmd, spec, use_msaa, use_msaa_blend);
@@ -1737,6 +1763,25 @@ void AppendVertices(const GpuVertex* verts, std::size_t n_verts, const std::uint
     gpu.batch.vertex_count += n_verts;
     gpu.batch.index_count += n_idx;
     AppendBatchRun(first_index, static_cast<std::uint32_t>(n_idx), blend, item_key);
+    if (is_textured && !is_semi && gpu.present.scene_layer == psx::SceneLayer::World &&
+        gpu.present.BattleRevealEnabled() && gpu.motion_state.motion.owner.battle_role != 0U)
+    {
+        const auto page = DisplayPageIndex(gpu.batch.scissor.y);
+        if (IsBattleRegion(gpu.present.environment[page].region))
+        {
+            const std::uint8_t role = gpu.motion_state.motion.owner.battle_role;
+            auto& aruns = gpu.batch.battle_actor_runs;
+            if (!aruns.empty() && aruns.back().role == role &&
+                aruns.back().first_index + aruns.back().index_count == first_index)
+            {
+                aruns.back().index_count += static_cast<std::uint32_t>(n_idx);
+            }
+            else
+            {
+                aruns.push_back({first_index, static_cast<std::uint32_t>(n_idx), role});
+            }
+        }
+    }
     gpu.batch.batch_has_texture = gpu.batch.batch_has_texture || is_textured;
     gpu.batch.batch_has_semitrans = gpu.batch.batch_has_semitrans || is_semi;
     gpu.batch.batch_needs_dst = gpu.batch.batch_needs_dst || (blend == PsxBlendMode::Software);
@@ -1871,6 +1916,42 @@ void DispatchMaterialNormal(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 off
                             .scissor_1x = BatchWideClip(extra),
                             .material_normal = pipe,
                             .units_per_pixel = units});
+}
+
+void DispatchBattleActor(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, float units)
+{
+    auto& gpu = ActiveGpu();
+    auto* pipe = PostPass(PostSlot::BattleActor).pipe.Get();
+    if (!pipe || !gpu.present.BattleRevealEnabled() || gpu.batch.battle_actor_runs.empty() ||
+        !IsMainDisplayScissor(gpu.batch.scissor))
+    {
+        return;
+    }
+    const auto page = DisplayPageIndex(gpu.batch.scissor.y);
+    if (!IsBattleRegion(gpu.present.environment[page].region))
+    {
+        return;
+    }
+    const auto width = static_cast<unsigned>(WideLogicalWidth());
+    auto& target_slot = PostPass(slot);
+    if (!target_slot.target || target_slot.target_w != width)
+    {
+        return;
+    }
+    const int extra = psx::WidescreenHostExtraCols();
+    DrawBatchToTarget(cmd, {.target = target_slot.target.Get(),
+                            .vbuf_offset = offset,
+                            .ibuf_offset = gpu.res.batch_ibuf_offset,
+                            .offset_x_extra = extra,
+                            .target_w = WideLogicalWidth(),
+                            .target_h = kWideBaseHeight,
+                            .scissor_1x = BatchWideClip(extra),
+                            .battle_actor = pipe,
+                            .units_per_pixel = units});
+    if (slot == PostSlot::BattleActor)
+    {
+        gpu.present.battle_reveal_pages[page] = true;
+    }
 }
 
 psx::PrimitiveOwner ResolvePrimitiveOwner(const GpuPacketWord* packets)
@@ -2045,6 +2126,7 @@ extern "C"
         gpu.motion_state.motion.batch_deltas.clear();
         gpu.batch.batch_runs.clear();
         gpu.batch.batch_tex_runs.clear();
+        gpu.batch.battle_actor_runs.clear();
         gpu.batch.vertex_count = 0;
         gpu.batch.index_count = 0;
         gpu.batch.batch_has_texture = false;
@@ -2159,6 +2241,7 @@ extern "C"
         {
             DispatchLightMask(cmd, PostSlot::LightMask, gpu.res.batch_vbuf_offset, 1.0F);
             DispatchMaterialNormal(cmd, PostSlot::MaterialNormal, gpu.res.batch_vbuf_offset, 1.0F);
+            DispatchBattleActor(cmd, PostSlot::BattleActor, gpu.res.batch_vbuf_offset, 1.0F);
         }
     }
 

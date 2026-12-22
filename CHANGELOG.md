@@ -13,6 +13,16 @@ All user-visible changes to the port. The format follows
   with `1-9` wing warps and `R` return), per-wing floor palettes, auto-slotted Southwest Modder Wing
   pedestals when `dev.add_station` omits `x, y`, and Diagnostics lab workbench actions wired to all
   extended runtime testing hooks.
+- Added behind-occluder reveal in battle (`display.battle_occlusion_reveal`: `silhouette` default,
+  `translucent`, or `off`; disabled under `--vanilla`), drawing occluded party and enemy pixels
+  with team-tinted silhouettes and subtle 1-texel rims behind foreground pillars, trees, and walls
+  while keeping foreground art and battle UI untouched.
+- Added `Port_RingInset` (`DECOMP_WS_RING_INSET`) to expand terrain ring overdraw margins alongside
+  widescreen rendering.
+- Added super-ultrawide widescreen presets (`32_10`, `32_9`) and raised the horizontal extension cap
+  from 120 to 368 columns per side (plus a 48-column render guardband for diagonal and vertical
+  camera rotation, supporting 21:9 `3440x1440`, 32:10, 32:9 `5120x1440`/`3840x1080`, and up to 4:1
+  including Console PAR without clamping, width-mask wrap, or menu wallpaper gaps).
 - Added the `render.*` modding API (`render.lighting`, `render.atmosphere`, `render.lights`, and
   `render.materials`, gated by `render.write` and dormant under `--vanilla`) covering per-spell
   lighting overrides, global and per-area atmosphere profiles (including fog density/color, solar

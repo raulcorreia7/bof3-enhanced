@@ -489,11 +489,15 @@ bool CanLightScene(const PostPassResource& mask, int page_y)
 {
     constexpr int kPageHeight = kWideBaseHeight / 2;
     const auto& gpu = ActiveGpu();
-
-    return gpu.LightingEnabled() && !gpu.display_rgb24 && gpu.disp_x == 0 &&
-           gpu.disp_w == kWideBaseWidth && gpu.disp_h == kPageHeight &&
-           (page_y == 0 || page_y == kPageHeight) &&
-           gpu.present.light_pages[static_cast<std::size_t>(page_y / kPageHeight)] && mask.target &&
+    if (gpu.display_rgb24 || gpu.disp_x != 0 || gpu.disp_w != kWideBaseWidth ||
+        gpu.disp_h != kPageHeight || (page_y != 0 && page_y != kPageHeight))
+    {
+        return false;
+    }
+    const auto page = static_cast<std::size_t>(page_y / kPageHeight);
+    const bool active = gpu.LightingEnabled() ||
+                        gpu.present.BattleRevealActiveFor(gpu.present.environment[page].region);
+    return active && gpu.present.light_pages[page] && mask.target &&
            static_cast<int>(mask.target_w) == WideLogicalWidth();
 }
 
@@ -746,6 +750,44 @@ float UpdateSceneFade(GpuContext& gpu, SceneEnvironment region) noexcept
     return gpu.present.scene_fade;
 }
 
+void RunBattleOcclusionReveal(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightView& view,
+                              SDL_GPUTexture* mask, bool midpoint, std::size_t page,
+                              BattleOcclusionMode mode)
+{
+    auto& gpu = ActiveGpu();
+    if (mode == BattleOcclusionMode::Off || !gpu.present.battle_reveal_pages[page])
+    {
+        return;
+    }
+    const auto& actor_slot =
+        PostPass(midpoint ? PostSlot::BattleActorMidpoint : PostSlot::BattleActor);
+    if (!actor_slot.target)
+    {
+        return;
+    }
+    auto& slot = PostPass(PostSlot::BattleReveal);
+    const SDL_Rect capped = LiveCappedPostRect(gpu, src.rect);
+    auto* dst =
+        EnsurePostTarget(slot, static_cast<unsigned>(capped.w), static_cast<unsigned>(capped.h));
+    constexpr Uint32 kBattleRevealSamplers = 3U;
+    auto* pipe = EnsurePostPipeline(slot, kBattleRevealSpv, kBattleRevealSpvLen, kPostFmt,
+                                    kBattleRevealSamplers);
+    if (dst == nullptr || pipe == nullptr)
+    {
+        return;
+    }
+    auto* sampler = gpu.res.sampler.Get();
+    const std::array<SDL_GPUTextureSamplerBinding, 3> inputs = {
+        {{src.tex, sampler}, {mask, sampler}, {actor_slot.target.Get(), sampler}}};
+    PresentUbo ubo = view.ubo;
+    ubo.preset = static_cast<float>(mode);
+    DrawFullscreenPassBindings(cmd, pipe, dst, false, capped, inputs, ubo);
+    src.tex = dst;
+    src.tex_w = static_cast<unsigned>(capped.w);
+    src.tex_h = static_cast<unsigned>(capped.h);
+    src.rect = capped;
+}
+
 void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
 {
     auto& gpu = ActiveGpu();
@@ -758,7 +800,7 @@ void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
         gpu.present.scene_fade = 1.0F;
         return;
     }
-    const auto page = static_cast<std::size_t>(page_y / (kWideBaseHeight / 2));
+    const auto page = DisplayPageIndex(page_y);
     FieldEnvironment field = gpu.present.environment[page];
     const RenderAtmosphereOverride atmo = ResolveAtmosphereForArea(field.area_id);
     if (atmo.region.has_value())
@@ -778,6 +820,11 @@ void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
         CompositeLighting(cmd, src, view, mask, field, midpoint, page, sun_phase, fade, atmo);
     }
     RunFieldEffects(cmd, src, view.ubo, mask, field, sun_phase, atmo);
+    if (IsBattleRegion(field.region))
+    {
+        RunBattleOcclusionReveal(cmd, src, view, mask, midpoint, page,
+                                 gpu.present.battle_occlusion_mode);
+    }
 }
 
 int CappedPostDim(int src_dim, int dst_dim) noexcept
@@ -964,6 +1011,22 @@ void WarmPostFilterPipelines()
 void SetGlowColors(const GlowColors& colors) noexcept
 {
     gpu_detail::ActiveGpu().present.glow_colors = colors;
+}
+
+void SetBattleOcclusionReveal(BattleOcclusionMode mode) noexcept
+{
+    auto& gpu = gpu_detail::ActiveGpu();
+    if (gpu.present.battle_occlusion_mode == mode)
+    {
+        return;
+    }
+    gpu.present.battle_occlusion_mode = mode;
+    gpu.motion_state.replay_dirty = true;
+}
+
+BattleOcclusionMode GetBattleOcclusionReveal() noexcept
+{
+    return gpu_detail::ActiveGpu().present.battle_occlusion_mode;
 }
 
 void RegisterPostFilters() noexcept

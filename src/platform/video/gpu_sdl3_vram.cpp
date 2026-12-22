@@ -269,7 +269,8 @@ bool CreateVramAndSampler()
 unsigned ClampInternalRes(unsigned requested)
 {
     unsigned scale = core::Clamp(requested, 1U, kMaxInternalRes);
-    while (scale > 1U && static_cast<unsigned>(kVramWidth) * scale > kMaxTextureDim)
+    const unsigned max_dim = static_cast<unsigned>(std::max(kVramWidth, WideLogicalWidth()));
+    while (scale > 1U && max_dim * scale > kMaxTextureDim)
     {
         --scale;
     }
@@ -1558,6 +1559,7 @@ void RestorePage(const std::uint8_t* info, std::size_t page)
     gpu.present.light_pages[page] = info[0] != 0 && info[2] <= SceneOutdoorBattle;
     gpu.present.light_sources[page] = info[1] != 0;
     gpu.present.material_normal_pages[page] = false;
+    gpu.present.battle_reveal_pages[page] = false;
     gpu.present.light_page_tick[page].reset();
     gpu.present.pending_world_layer = false;
     if (gpu.present.light_pages[page])
@@ -2147,26 +2149,77 @@ extern "C"
         return static_cast<bool>(gpu.targets.material_normal_dst);
     }
 
+    bool EnsureBattleActorDst(unsigned width)
+    {
+        auto& gpu = ActiveGpu();
+        if (width == 0U || !gpu.res.device)
+        {
+            return false;
+        }
+        if (!gpu.targets.battle_actor_dst || gpu.targets.battle_actor_dst_w != width)
+        {
+            gpu.targets.battle_actor_dst =
+                CreateVramTexture(width, kWideBaseHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+            gpu.targets.battle_actor_dst_w = gpu.targets.battle_actor_dst ? width : 0U;
+        }
+        return static_cast<bool>(gpu.targets.battle_actor_dst);
+    }
+
+    bool CanMirrorMoveImageLightMask(const frontend::GpuContext& gpu, const SDL_Rect& src_r,
+                                     const SDL_Rect& dst_r, int src_page, int dst_page,
+                                     int page_height)
+    {
+        if (src_page < 0 || src_page > 1 || dst_page < 0 || dst_page > 1)
+        {
+            return false;
+        }
+        const auto sp = static_cast<std::size_t>(src_page);
+        const bool active = gpu.LightingEnabled() ||
+                            gpu.present.BattleRevealActiveFor(gpu.present.environment[sp].region);
+        const auto& mask = PostPass(PostSlot::LightMask);
+        if (!active || gpu.display_rgb24 || !mask.target ||
+            !std::cmp_equal(mask.target_w, WideLogicalWidth()) || !IsMainDisplayScissor(src_r) ||
+            !IsMainDisplayScissor(dst_r))
+        {
+            return false;
+        }
+        return (src_r.y + src_r.h) <= ((src_page + 1) * page_height) &&
+               (dst_r.y + src_r.h) <= ((dst_page + 1) * page_height) &&
+               gpu.present.light_pages[sp] && EnsureLightMaskDst(mask.target_w);
+    }
+
+    void MirrorOptionalMask(SDL_GPUCopyPass* copy, bool enabled, PostSlot slot,
+                            SDL_GPUTexture* dst_tex, bool (*ensure_dst)(unsigned),
+                            const SDL_Rect& mask_src_r, int mask_dx, int dy, bool overlaps)
+    {
+        const auto& pass = PostPass(slot);
+        if (enabled && pass.target && std::cmp_equal(pass.target_w, WideLogicalWidth()) &&
+            ensure_dst(pass.target_w))
+        {
+            CopyMoveImageTarget(copy, pass.target.Get(), dst_tex, mask_src_r, mask_dx, dy, overlaps,
+                                1);
+        }
+    }
+
+    void CopyLightPageMetadata(frontend::GpuContext& gpu, std::size_t sp, std::size_t dp)
+    {
+        gpu.present.light_pages[dp] = true;
+        gpu.present.light_sources[dp] = gpu.present.light_sources[sp];
+        gpu.present.material_normal_pages[dp] = gpu.present.material_normal_pages[sp];
+        gpu.present.battle_reveal_pages[dp] = gpu.present.battle_reveal_pages[sp];
+        gpu.present.environment[dp] = gpu.present.environment[sp];
+        gpu.present.light_page_tick[dp] = frontend::CurrentVideoTick();
+    }
+
     void MirrorMoveImageLightMaskCopy(SDL_GPUCopyPass* copy, const SDL_Rect& src_r, int dx, int dy,
                                       bool overlaps)
     {
         constexpr int kPageHeight = kWideBaseHeight / 2;
         auto& gpu = ActiveGpu();
-        const auto& mask = PostPass(PostSlot::LightMask);
         const SDL_Rect dst_r{dx, dy, src_r.w, src_r.h};
-        if (!gpu.LightingEnabled() || gpu.display_rgb24 || !mask.target ||
-            !std::cmp_equal(mask.target_w, WideLogicalWidth()) || !IsMainDisplayScissor(src_r) ||
-            !IsMainDisplayScissor(dst_r))
-        {
-            return;
-        }
         const int src_page = src_r.y / kPageHeight;
         const int dst_page = dy / kPageHeight;
-        if (src_page < 0 || src_page > 1 || dst_page < 0 || dst_page > 1 ||
-            (src_r.y + src_r.h) > ((src_page + 1) * kPageHeight) ||
-            (dy + src_r.h) > ((dst_page + 1) * kPageHeight) ||
-            !gpu.present.light_pages[static_cast<std::size_t>(src_page)] ||
-            !EnsureLightMaskDst(mask.target_w))
+        if (!CanMirrorMoveImageLightMask(gpu, src_r, dst_r, src_page, dst_page, kPageHeight))
         {
             return;
         }
@@ -2175,26 +2228,19 @@ extern "C"
         const SDL_Rect mask_src_r = full_w ? SDL_Rect{0, src_r.y, WideLogicalWidth(), src_r.h}
                                            : SDL_Rect{src_r.x + extra, src_r.y, src_r.w, src_r.h};
         const int mask_dx = full_w ? 0 : (dx + extra);
-        CopyMoveImageTarget(copy, mask.target.Get(), gpu.targets.light_mask_dst.Get(), mask_src_r,
-                            mask_dx, dy, overlaps, 1);
+        CopyMoveImageTarget(copy, PostPass(PostSlot::LightMask).target.Get(),
+                            gpu.targets.light_mask_dst.Get(), mask_src_r, mask_dx, dy, overlaps, 1);
         const auto sp = static_cast<std::size_t>(src_page);
-        const auto dp = static_cast<std::size_t>(dst_page);
-        const auto& mat_mask = PostPass(PostSlot::MaterialNormal);
-        if (gpu.present.material_normal_pages[sp] && mat_mask.target &&
-            std::cmp_equal(mat_mask.target_w, WideLogicalWidth()) &&
-            EnsureMaterialNormalDst(mat_mask.target_w))
-        {
-            CopyMoveImageTarget(copy, mat_mask.target.Get(), gpu.targets.material_normal_dst.Get(),
-                                mask_src_r, mask_dx, dy, overlaps, 1);
-        }
+        MirrorOptionalMask(copy, gpu.present.material_normal_pages[sp], PostSlot::MaterialNormal,
+                           gpu.targets.material_normal_dst.Get(), EnsureMaterialNormalDst,
+                           mask_src_r, mask_dx, dy, overlaps);
+        MirrorOptionalMask(copy, gpu.present.battle_reveal_pages[sp], PostSlot::BattleActor,
+                           gpu.targets.battle_actor_dst.Get(), EnsureBattleActorDst, mask_src_r,
+                           mask_dx, dy, overlaps);
         if (full_w && src_r.h == kPageHeight && src_r.y == src_page * kPageHeight &&
             dy == dst_page * kPageHeight)
         {
-            gpu.present.light_pages[dp] = true;
-            gpu.present.light_sources[dp] = gpu.present.light_sources[sp];
-            gpu.present.material_normal_pages[dp] = gpu.present.material_normal_pages[sp];
-            gpu.present.environment[dp] = gpu.present.environment[sp];
-            gpu.present.light_page_tick[dp] = frontend::CurrentVideoTick();
+            CopyLightPageMetadata(gpu, sp, static_cast<std::size_t>(dst_page));
         }
     }
 
