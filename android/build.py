@@ -41,6 +41,12 @@ def _version_key(name: str) -> tuple[int, ...]:
     return tuple(parts) if parts else (0,)
 
 
+ANDROID_ABI_TRIPLES = {
+    "arm64-v8a": "aarch64-linux-android",
+    "x86_64": "x86_64-linux-android",
+}
+
+
 def find_ndk_strip(ndk: Path) -> Path:
     prebuilt_root = ndk / "toolchains/llvm/prebuilt"
     if not prebuilt_root.is_dir():
@@ -53,6 +59,22 @@ def find_ndk_strip(ndk: Path) -> Path:
             if candidate.is_file():
                 return candidate
     raise FileNotFoundError(f"No llvm-strip found under {prebuilt_root}")
+
+
+def find_ndk_cpp_shared(ndk: Path, abi: str) -> Path:
+    triple = ANDROID_ABI_TRIPLES.get(abi)
+    if triple is None:
+        raise ValueError(f"Unsupported Android ABI for libc++_shared.so: {abi}")
+    prebuilt_root = ndk / "toolchains/llvm/prebuilt"
+    if not prebuilt_root.is_dir():
+        raise FileNotFoundError(f"NDK prebuilt directory not found: {prebuilt_root}")
+    for host_dir in sorted(prebuilt_root.iterdir()):
+        if not host_dir.is_dir():
+            continue
+        candidate = host_dir / "sysroot/usr/lib" / triple / "libc++_shared.so"
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(f"No libc++_shared.so found for {abi} ({triple}) under {prebuilt_root}")
 
 
 def find_build_tools(sdk: Path) -> Path:
@@ -213,7 +235,9 @@ def package(
         run(tools / "aapt2", "compile", "--dir", res_dir, "-o", res_zip)
         link_args.append(res_zip)
     run(*link_args)
-    strip = find_ndk_strip(Path(os.environ["ANDROID_NDK_HOME"]))
+    ndk = Path(os.environ["ANDROID_NDK_HOME"])
+    strip = find_ndk_strip(ndk)
+    cpp_shared = find_ndk_cpp_shared(ndk, abi)
     with zipfile.ZipFile(apk, "a", compression=zipfile.ZIP_DEFLATED) as out:
         out.write(work / "classes.dex", "classes.dex")
         # Both engine and game module ship as separate shared libraries, so both notices apply.
@@ -239,6 +263,8 @@ def package(
             pack_entries.append(asset)
         if pack_entries:
             out.writestr("assets/PACKS", "\n".join(pack_entries) + "\n")
+        run(strip, "--strip-unneeded", "-o", work / "libc++_shared.so", cpp_shared)
+        out.write(work / "libc++_shared.so", f"lib/{abi}/libc++_shared.so")
         for lib in ("libSDL3.so", f"lib{stem}.so", "libgame.so"):
             run(strip, "--strip-unneeded", "-o", work / lib, build / "lib" / lib)
             out.write(work / lib, f"lib/{abi}/{lib}")
@@ -247,9 +273,7 @@ def package(
     run(tools / "zipalign", "-c", "-P", "16", "4", aligned)
     violations = verify_archive(aligned)
     if violations:
-        raise ValueError(
-            "Forbidden optional opening movie assets in APK: " + ", ".join(violations)
-        )
+        raise ValueError("Forbidden optional opening movie assets in APK: " + ", ".join(violations))
     print(aligned)
     if signing:
         signed = build / f"{stem}-{abi}-{signing.suffix}.apk"
@@ -301,6 +325,10 @@ def main():
     )
     if cache.get("BOF3_ANDROID_APP") != "ON":
         parser.error("Configure -DBOF3_ANDROID_APP=ON and build Enhanced first.")
+    if cache.get("ANDROID_STL") != "c++_shared":
+        parser.error(
+            "Configure -DANDROID_STL=c++_shared so libbof3-enhanced.so and libgame.so share one C++ runtime."
+        )
     locales: list[Path] = []
     if args.locales_dir is not None:
         if cache.get("BOF3_PK4") != "ON":

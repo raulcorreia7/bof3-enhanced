@@ -32,6 +32,31 @@ class AndroidBuildTest(unittest.TestCase):
                 expected.write_bytes(b"")
                 self.assertEqual(android_build.find_ndk_strip(ndk), expected)
 
+    def test_find_ndk_cpp_shared(self) -> None:
+        cases = (
+            ("arm64-v8a", "aarch64-linux-android"),
+            ("x86_64", "x86_64-linux-android"),
+        )
+        for abi, triple in cases:
+            with self.subTest(abi=abi), tempfile.TemporaryDirectory() as tmp:
+                ndk = Path(tmp) / "ndk"
+                expected = (
+                    ndk
+                    / "toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
+                    / triple
+                    / "libc++_shared.so"
+                )
+                expected.parent.mkdir(parents=True)
+                expected.write_bytes(b"")
+                self.assertEqual(android_build.find_ndk_cpp_shared(ndk, abi), expected)
+        with tempfile.TemporaryDirectory() as tmp:
+            ndk = Path(tmp) / "ndk"
+            (ndk / "toolchains/llvm/prebuilt/linux-x86_64").mkdir(parents=True)
+            with self.assertRaises(FileNotFoundError):
+                android_build.find_ndk_cpp_shared(ndk, "arm64-v8a")
+            with self.assertRaises(ValueError):
+                android_build.find_ndk_cpp_shared(ndk, "armeabi-v7a")
+
     def test_find_latest_build_tools_and_platform(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             sdk = Path(tmp) / "sdk"
@@ -68,7 +93,7 @@ class AndroidBuildTest(unittest.TestCase):
         manifest = (ANDROID_DIR / "AndroidManifest.xml").read_text(encoding="utf-8")
         self.assertIn('package="org.bof3.port.enhanced"', manifest)
         self.assertIn('android:enableOnBackInvokedCallback="true"', manifest)
-        self.assertIn('android.permission.VIBRATE', manifest)
+        self.assertIn("android.permission.VIBRATE", manifest)
         self.assertIn('android:icon="@mipmap/ic_launcher"', manifest)
         self.assertIn('android:theme="@style/Theme.Bof3Enhanced"', manifest)
         self.assertNotIn("EDITION", manifest)
@@ -104,6 +129,7 @@ class AndroidBuildTest(unittest.TestCase):
     def test_game_activity_is_minimal_sdl_bridge(self) -> None:
         game_java = (ANDROID_DIR / "Game.java").read_text(encoding="utf-8")
         self.assertIn("extends SDLActivity", game_java)
+        self.assertIn('"c++_shared", "SDL3", "bof3-enhanced"', game_java)
         self.assertNotIn("PackInstaller", game_java)
         self.assertNotIn("AssetManager", game_java)
         self.assertFalse((ANDROID_DIR / "PackInstaller.java").exists())

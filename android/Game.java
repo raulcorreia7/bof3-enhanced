@@ -20,7 +20,7 @@ public final class Game extends SDLActivity {
     private Object backCallback;
 
     @Override protected String[] getLibraries() {
-        return new String[] {"SDL3", "bof3-enhanced"};
+        return new String[] {"c++_shared", "SDL3", "bof3-enhanced"};
     }
 
     @Override protected String[] getArguments() {
