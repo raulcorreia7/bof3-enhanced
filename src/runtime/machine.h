@@ -66,6 +66,8 @@ enum class RngMode : std::uint8_t
 {
     Original = 0,
     Modern = 1,
+    Lucky = 2,
+    RawModern = 3,
 };
 
 struct StartSnapshot
@@ -124,14 +126,18 @@ public:
 
     void SetRngMode(RngMode mode) noexcept
     {
-        m_console.events.SetRngBackend(mode == RngMode::Modern ? psx::RngBackend::Modern
-                                                               : psx::RngBackend::Original);
+        m_rng_mode = mode;
+        m_console.events.SetRngBackend(mode == RngMode::Original ? psx::RngBackend::Original
+                                                                 : psx::RngBackend::Modern);
     }
 
     [[nodiscard]] RngMode GetRngMode() const noexcept
     {
-        return m_console.events.GetRngBackend() == psx::RngBackend::Modern ? RngMode::Modern
-                                                                           : RngMode::Original;
+        if (m_console.events.GetRngBackend() == psx::RngBackend::Original)
+        {
+            return RngMode::Original;
+        }
+        return m_rng_mode == RngMode::Original ? RngMode::Modern : m_rng_mode;
     }
 
     [[nodiscard]] psx::SnapshotError Restore(std::span<const std::uint8_t> bytes);
@@ -184,6 +190,7 @@ private:
     std::int64_t m_frame = 0;
     bool m_running = true;
     bool m_skip_logo = false;
+    RngMode m_rng_mode = RngMode::Original;
 };
 
 }

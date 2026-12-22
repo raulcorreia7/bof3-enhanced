@@ -638,6 +638,14 @@ std::optional<int> ParseReplayRngMode(std::string_view value) noexcept
     {
         return static_cast<int>(runtime::RngMode::Modern);
     }
+    if (lower == "lucky")
+    {
+        return static_cast<int>(runtime::RngMode::Lucky);
+    }
+    if (lower == "raw_modern")
+    {
+        return static_cast<int>(runtime::RngMode::RawModern);
+    }
     return std::nullopt;
 }
 
@@ -669,7 +677,7 @@ constexpr std::array<std::pair<std::string_view, bool Settings::*>, kSettingBool
         {"desert", &Settings::fix_desert_notes},
     }};
 
-constexpr std::size_t kCheatBoolCount = 11U;
+constexpr std::size_t kCheatBoolCount = 10U;
 constexpr std::array<std::pair<std::string_view, bool CheatSettings::*>, kCheatBoolCount>
     kReplayCheatBools{{
         {"no_encounters", &CheatSettings::no_random_encounters},
@@ -681,7 +689,6 @@ constexpr std::array<std::pair<std::string_view, bool CheatSettings::*>, kCheatB
         {"always_run", &CheatSettings::always_run},
         {"always_sort", &CheatSettings::always_sort},
         {"uncapped_damage", &CheatSettings::uncapped_damage},
-        {"magic_int_boost", &CheatSettings::magic_int_boost},
         {"desert_compass", &CheatSettings::desert_compass},
     }};
 
@@ -723,7 +730,7 @@ void ApplyReplayBoolField(std::string_view key, bool val, Options& options, Sett
 void ApplyReplayIntField(std::string_view key, int val, Settings& settings)
 {
     CheatSettings& c = settings.cheats;
-    constexpr std::array<std::pair<std::string_view, int CheatSettings::*>, 26> kCheatInts{{
+    constexpr std::array<std::pair<std::string_view, int CheatSettings::*>, 31> kCheatInts{{
         {"fast_run_speed", &CheatSettings::fast_run_speed},
         {"leveling", &CheatSettings::leveling_speed},
         {"zenny", &CheatSettings::zenny_multiplier},
@@ -732,8 +739,13 @@ void ApplyReplayIntField(std::string_view key, int val, Settings& settings)
         {"encounter_rate", &CheatSettings::encounter_rate},
         {"bench_exp", &CheatSettings::bench_exp_percent},
         {"learn", &CheatSettings::learn_rate_mode},
+        {"learn_pct", &CheatSettings::learn_rate_percent},
         {"steal", &CheatSettings::steal_rate_mode},
+        {"steal_pct", &CheatSettings::steal_rate_percent},
         {"escape", &CheatSettings::escape_rate_mode},
+        {"escape_pct", &CheatSettings::escape_rate_percent},
+        {"scaling_curve", &CheatSettings::scaling_curve},
+        {"max_level", &CheatSettings::max_level},
         {"master_penalty", &CheatSettings::master_penalty_mode},
         {"master_level", &CheatSettings::master_level_mode},
         {"recovery", &CheatSettings::post_battle_recovery},
@@ -894,7 +906,7 @@ void ApplyReplayHeader(const ReplayHeader& header, Options& options, Settings& s
         options.victory_seed = *header.seed;
     }
     const int min_rng = static_cast<int>(runtime::RngMode::Original);
-    const int max_rng = static_cast<int>(runtime::RngMode::Modern);
+    const int max_rng = static_cast<int>(runtime::RngMode::RawModern);
     if (header.rng_mode && *header.rng_mode >= min_rng && *header.rng_mode <= max_rng)
     {
         settings.rng_mode = static_cast<runtime::RngMode>(*header.rng_mode);

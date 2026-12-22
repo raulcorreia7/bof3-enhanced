@@ -1444,7 +1444,7 @@ void CheckLegacySchemaRemoved(const fs::path& folder)
     {
         CHECK(!ApplySettingAssignment(settings, std::format("video.look_preset={}", legacy)));
     }
-    for (const char* legacy : {"lively", "chaotic", "pcg", "pcg_mix", "xoshiro_mix", "2"})
+    for (const char* legacy : {"lively", "chaotic", "pcg", "pcg_mix", "xoshiro_mix", "4"})
     {
         CHECK(!ApplySettingAssignment(settings, std::format("cheats.rng_mode={}", legacy)));
     }
@@ -1595,14 +1595,18 @@ void CheckGameplayRules(const fs::path& folder)
     CHECK(settings.rng_mode == runtime::RngMode::Original);
     CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode", "modern"}), settings));
     CHECK(settings.rng_mode == runtime::RngMode::Modern);
-    CHECK(!ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode", "2"}), settings));
-    CHECK(settings.rng_mode == runtime::RngMode::Modern);
+    CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode", "lucky"}), settings));
+    CHECK(settings.rng_mode == runtime::RngMode::Lucky);
+    CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode=raw_modern"}), settings));
+    CHECK(settings.rng_mode == runtime::RngMode::RawModern);
+    CHECK(!ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode", "4"}), settings));
+    CHECK(settings.rng_mode == runtime::RngMode::RawModern);
     CHECK(ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode=original"}), settings));
     CHECK(settings.rng_mode == runtime::RngMode::Original);
     CHECK(!ApplyCliSettingOverrides(Parse({"bof3", "--rng-mode", "bogus"}), settings));
     CHECK(settings.rng_mode == runtime::RngMode::Original);
 
-    for (const char* alias : {"lively", "chaotic", "pcg", "pcg_mix", "xoshiro_mix", "2"})
+    for (const char* alias : {"lively", "chaotic", "pcg", "pcg_mix", "xoshiro_mix", "4"})
     {
         Settings untouched{};
         CHECK(!ApplySettingAssignment(untouched, std::format("cheats.rng_mode={}", alias)));
@@ -1621,6 +1625,10 @@ void CheckGameplayRules(const fs::path& folder)
     CHECK(ParseReplayHeader("rng=2", replay) && !replay.rng_mode);
     CHECK(ParseReplayHeader("rng=modern", replay) && replay.rng_mode &&
           *replay.rng_mode == static_cast<int>(runtime::RngMode::Modern));
+    CHECK(ParseReplayHeader("rng=lucky", replay) && replay.rng_mode &&
+          *replay.rng_mode == static_cast<int>(runtime::RngMode::Lucky));
+    CHECK(ParseReplayHeader("rng=raw_modern", replay) && replay.rng_mode &&
+          *replay.rng_mode == static_cast<int>(runtime::RngMode::RawModern));
     CHECK(ParseReplayHeader("rng=original", replay) && replay.rng_mode &&
           *replay.rng_mode == static_cast<int>(runtime::RngMode::Original));
 }
@@ -3119,6 +3127,53 @@ void CheckScalingMathPrimitives()
     CHECK(sc::MultiplyCapped(INT64_MAX / 2, 10, sc::kSafeRewardCeiling) == sc::kSafeRewardCeiling);
     CHECK(sc::ScalePowerLaw(100, 9999, 1, 5.0, 1, sc::kEnemyExpCap) == sc::kEnemyExpCap);
     CHECK(sc::ScalePowerLaw(100, 1, 9999, 5.0, 1, sc::kEnemyExpCap) == 1);
+
+    // 3-stage non-linear curve monotonicity, continuity, and sub-quadratic endgame landing.
+    const sc::StageCurveSpec lvl_rev = sc::LevelCurveSpec(sc::ScaleCurve::Revamped);
+    CHECK(sc::EvalStageCurve(1.0, lvl_rev) == 1.0);
+    CHECK(sc::EvalStageCurve(20.0, lvl_rev) == 20.0);
+    CHECK(sc::EvalStageCurve(50.0, lvl_rev) > 50.0);
+    CHECK(sc::EvalStageCurve(150.0, lvl_rev) > sc::EvalStageCurve(99.0, lvl_rev));
+    CHECK(sc::EvalStageCurve(255.0, lvl_rev) > sc::EvalStageCurve(150.0, lvl_rev));
+    CHECK(sc::EvalEffectiveStat(250, 200, sc::ScaleCurve::Surge) >
+          sc::EvalEffectiveStat(250, 200, sc::ScaleCurve::Revamped));
+    CHECK(sc::EvalEffectiveStat(250, 200, sc::ScaleCurve::Revamped) >
+          sc::EvalEffectiveStat(250, 200, sc::ScaleCurve::Classic));
+    CHECK(sc::EvalTrueHit2RN(90) == 98);
+    CHECK(sc::EvalTrueHit2RN(50) == 50);
+    CHECK(sc::EvalTrueHit2RN(10) == 2);
+    CHECK(sc::EvalRationalMitigation(100.0, 100.0) == 0.5);
+    CHECK(sc::EvalComebackBonusPct(100, 1000, true, sc::ScaleCurve::Revamped) > 0);
+    CHECK(sc::EvalComebackBonusPct(500, 1000, true, sc::ScaleCurve::Revamped) == 0);
+    CHECK(sc::EvalLearnDenomFair(48, 0) == 32 && sc::EvalLearnDenomFair(48, 4) == 1);
+    CHECK(sc::EvalLearnDenomSmooth(48, 0) == 8 && sc::EvalLearnDenomSmooth(48, 3) == 1);
+    CHECK(sc::EvalLearnDenomFast(48, 0) == 4 && sc::EvalLearnDenomFast(48, 2) == 1);
+    CHECK(sc::ApplyLearnRatePercent(48, 0) == 0 && sc::ApplyLearnRatePercent(48, 1) == 255);
+    CHECK(sc::ApplyEscapeRatePercent(32, 0) == -1 && sc::ApplyEscapeRatePercent(40, 200) == 64);
+    CHECK(sc::ApplyStealRatePercent(16, 0) == 0 && sc::ApplyStealRatePercent(200, 200) == 256);
+
+    // Rate settings & CCheats rng_mode forwarding + hardcore lockout.
+    Settings rate_settings{};
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.rng_mode=lucky"));
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.learn_rate_mode=fast"));
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.escape_rate_mode=pity"));
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.learn_rate_percent=250"));
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.steal_rate_percent=300"));
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.escape_rate_percent=175"));
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.scaling_curve=revamped"));
+    CHECK(ApplySettingAssignment(rate_settings, "cheats.max_level=200"));
+    CHECK(rate_settings.rng_mode == runtime::RngMode::Lucky &&
+          rate_settings.cheats.learn_rate_mode == 4 && rate_settings.cheats.escape_rate_mode == 3 &&
+          rate_settings.cheats.learn_rate_percent == 250 &&
+          rate_settings.cheats.steal_rate_percent == 300 &&
+          rate_settings.cheats.escape_rate_percent == 175 &&
+          rate_settings.cheats.scaling_curve == 1 && rate_settings.cheats.max_level == 200);
+    CCheats rng_cheats;
+    rng_cheats.OnSettings(rate_settings);
+    CHECK(rng_cheats.RngMode() == static_cast<int>(runtime::RngMode::Lucky));
+    rng_cheats.SetHardcoreLocked(true);
+    rng_cheats.OnSettings(rate_settings);
+    CHECK(rng_cheats.RngMode() == 0);
 
     std::uint64_t acc = 0U;
     CHECK(sc::StepFixedPointPool(acc, 55000U, sc::kFixedPointScale, 10U, 100U, true, 1U) == 5U);

@@ -6555,6 +6555,10 @@ void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model
     CHECK(rng_it != model.sub_rows.end() && rng_it->label == "Random Rolls");
     rng_it->set(1);
     CHECK(settings.rng_mode == runtime::RngMode::Modern);
+    rng_it->set(2);
+    CHECK(settings.rng_mode == runtime::RngMode::Lucky);
+    rng_it->set(3);
+    CHECK(settings.rng_mode == runtime::RngMode::RawModern);
     rng_it->set(0);
     CHECK(settings.rng_mode == runtime::RngMode::Original);
     const auto dmg =
@@ -6564,14 +6568,22 @@ void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model
     ui::detail::NavigateMenuPage(ov, "cheats.scaling");
     ui::detail::BuildMenuModel(ov, model);
     const auto magic =
-        std::ranges::find(model.sub_rows, "cheats.magic_int_boost", &ui::Row::setting_id);
+        std::ranges::find(model.sub_rows, "cheats.magic_int_scaling", &ui::Row::setting_id);
     const auto heal =
         std::ranges::find(model.sub_rows, "cheats.healing_int_scaling", &ui::Row::setting_id);
-    CHECK(magic != model.sub_rows.end() && heal != model.sub_rows.end());
-    magic->set(1);
+    const auto curve =
+        std::ranges::find(model.sub_rows, "cheats.scaling_curve", &ui::Row::setting_id);
+    const auto max_lvl =
+        std::ranges::find(model.sub_rows, "cheats.max_level", &ui::Row::setting_id);
+    CHECK(magic != model.sub_rows.end() && heal != model.sub_rows.end() &&
+          curve != model.sub_rows.end() && max_lvl != model.sub_rows.end());
+    magic->set(100);
     heal->set(100);
-    CHECK(settings.cheats.uncapped_damage && settings.cheats.magic_int_boost &&
-          settings.cheats.healing_int_scaling == 100);
+    curve->set(1);
+    max_lvl->set(200);
+    CHECK(settings.cheats.uncapped_damage && settings.cheats.magic_int_scaling == 100 &&
+          settings.cheats.healing_int_scaling == 100 && settings.cheats.scaling_curve == 1 &&
+          settings.cheats.max_level == 200);
 }
 
 void CheckEncounterRows(OverlayState& ov, Settings& settings, ui::Model& model)
@@ -6713,7 +6725,7 @@ void CheckHardcoreCheatsFeature(const Settings& settings, CCheats& cheats)
     cheats.Enable();
     CHECK(cheats.IsEnabled());
     cheats.BeforeFrame();
-    CHECK(s_last_cheat_frame.uncapped_damage && s_last_cheat_frame.magic_int_boost &&
+    CHECK(s_last_cheat_frame.uncapped_damage && s_last_cheat_frame.magic_int_scaling == 100 &&
           s_last_cheat_frame.desert_compass && s_last_cheat_frame.level_lock == 0x7FU);
 
     cheats.SetHardcoreLocked(true);
@@ -6723,8 +6735,11 @@ void CheckHardcoreCheatsFeature(const Settings& settings, CCheats& cheats)
     cheats.RequestRestoreParty();
     cheats.RequestMaxZenny();
     cheats.BeforeFrame();
-    CHECK(!s_last_cheat_frame.uncapped_damage && !s_last_cheat_frame.magic_int_boost &&
+    CHECK(!s_last_cheat_frame.uncapped_damage && s_last_cheat_frame.magic_int_scaling == 0 &&
           !s_last_cheat_frame.desert_compass && s_last_cheat_frame.level_lock == 0U &&
+          s_last_cheat_frame.rng_mode == 0 && s_last_cheat_frame.learn_rate_percent == 100 &&
+          s_last_cheat_frame.steal_rate_percent == 100 &&
+          s_last_cheat_frame.escape_rate_percent == 100 &&
           s_last_cheat_frame.encounter_rate_percent == 100 &&
           s_last_cheat_frame.shop_buy_percent == 100 &&
           s_last_cheat_frame.shop_sell_percent == 100 && !s_last_cheat_frame.restore_party &&
@@ -6781,7 +6796,7 @@ void TestHardcoreAndVanillaLockout()
 {
     Settings settings{};
     settings.cheats.uncapped_damage = true;
-    settings.cheats.magic_int_boost = true;
+    settings.cheats.magic_int_scaling = 100;
     settings.cheats.desert_compass = true;
     settings.cheats.level_lock = 0x7F;
     settings.cheats.encounter_rate = 0;

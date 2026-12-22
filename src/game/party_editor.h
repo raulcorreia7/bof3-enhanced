@@ -55,6 +55,7 @@ extern "C"
     int PartyEditorResetToDefaults(int index);
     int PartyEditorResetAllToDefaults(void);
     void PartyEditorNoteLevelUp(int index);
+    void PartyEditorApplyExtendedLevelUps(int char_id, int max_level, int scaling_curve);
     void PartyEditorReset(void);
     void PartyEditorDropRegrantedAbilities(void);
     int PartyEditorStashSkills(int index);

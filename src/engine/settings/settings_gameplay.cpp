@@ -27,8 +27,21 @@ int GetRngModeField(const Settings& s)
 
 void SetRngModeField(Settings& s, int v)
 {
-    s.rng_mode = v == static_cast<int>(runtime::RngMode::Modern) ? runtime::RngMode::Modern
-                                                                 : runtime::RngMode::Original;
+    switch (v)
+    {
+    case static_cast<int>(runtime::RngMode::Modern):
+        s.rng_mode = runtime::RngMode::Modern;
+        break;
+    case static_cast<int>(runtime::RngMode::Lucky):
+        s.rng_mode = runtime::RngMode::Lucky;
+        break;
+    case static_cast<int>(runtime::RngMode::RawModern):
+        s.rng_mode = runtime::RngMode::RawModern;
+        break;
+    default:
+        s.rng_mode = runtime::RngMode::Original;
+        break;
+    }
 }
 
 template <int Port, std::string Settings::* Field>
@@ -54,9 +67,11 @@ constexpr std::array<ChoiceOption, 4> kMessageSpeedChoices = {{
     {"instant", "Instant", kInstantMessageSpeed},
 }};
 
-constexpr std::array<ChoiceOption, 2> kRngChoices = {{
-    {"original", "Random: Original", static_cast<int>(runtime::RngMode::Original)},
-    {"modern", "Random: Modern", static_cast<int>(runtime::RngMode::Modern)},
+constexpr std::array<ChoiceOption, 4> kRngChoices = {{
+    {"original", "Original (PS1)", static_cast<int>(runtime::RngMode::Original)},
+    {"modern", "Modern (Fair)", static_cast<int>(runtime::RngMode::Modern)},
+    {"lucky", "Lucky (Generous)", static_cast<int>(runtime::RngMode::Lucky)},
+    {"raw_modern", "Modern (Unbiased)", static_cast<int>(runtime::RngMode::RawModern)},
 }};
 
 constexpr std::array<ChoiceOption, 4> kGlyphStyleChoices = {{
@@ -381,8 +396,9 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Random Rolls",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Random: Original uses the retail PS1 generator; Random: Modern uses "
-                "xoshiro256++ with fair combat rolls (disabled in Vanilla and Hardcore)",
+        .help = "Original (PS1) uses the retail generator; Modern (Fair) adds xoshiro256++ and "
+                "built-in bad-luck protection; Lucky (Generous) boosts player-favored rolls and "
+                "fast pity; Modern (Unbiased) uses pure xoshiro256++ with no pity modifiers",
         .default_int = static_cast<int>(runtime::RngMode::Original),
         .choices = kRngChoices,
         .get_int = &GetRngModeField,
