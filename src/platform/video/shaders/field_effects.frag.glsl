@@ -291,7 +291,7 @@ vec3 grade(vec3 base, int mode)
     float lWeight = smoothstep(0.03, 0.35, lab.x);
     if (mode == 1)
     {
-        // Warm / Amber (HD-2D Warm, Golden Hour): gentle golden warmth without clipping.
+        // Warm / Amber (Warm Amber, Golden Hour): gentle golden warmth without clipping.
         lab.yz += vec2(0.009, 0.022) * lWeight;
         lab.x = clamp(lab.x * 1.01, 0.0, 1.0);
     }

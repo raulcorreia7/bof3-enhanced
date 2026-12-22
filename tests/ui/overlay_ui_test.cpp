@@ -4,6 +4,7 @@
 #include "console/psyq/libetc.h"
 
 #include "../test_util.h"
+#include "base/build_info.h"
 #include "base/raii.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
@@ -2085,6 +2086,12 @@ void CheckPlacedAudioAndCollision(const ui::PageRegistry& registry, ui::MenuCont
     CHECK(FindRow(tools.rows, "link:mod.0.page.subpage") != nullptr);
     const ui::BuiltPage updates = registry.BuildPage("system.updates", ctx);
     CHECK(FindRow(updates.rows, "mod.setting.0.6") == nullptr);
+    const ui::Row* version_row = FindRow(updates.rows, "updates.version");
+    CHECK(version_row != nullptr);
+    if (version_row != nullptr)
+    {
+        CHECK(version_row->label.find(engine::GetBuildInfo().version) != std::string::npos);
+    }
     const ui::BuiltPage root = registry.BuildPage("mod.0", ctx);
     CHECK(FindRow(root.rows, "mod.toggle.0") != nullptr);
     CHECK(FindRow(root.rows, "mod.setting.0.0") != nullptr);
@@ -2362,10 +2369,15 @@ void TestAtmosphereDisplay()
     const auto& preset = model.sub_rows.front();
     CheckPresets(preset);
     preset.set(2);
+    CHECK(settings.radiance_cascades == 1 && settings.soft_shadows == 1);
+    CHECK(!settings.light_shafts && !settings.rim_lighting && settings.ambient_occlusion);
+    CHECK(!settings.ambient_particles && settings.environment_light && !settings.water_effects &&
+          !settings.footstep_particles && settings.color_grade == 0);
+    preset.set(3);
     CHECK(settings.radiance_cascades == 2 && settings.soft_shadows == 2);
     CHECK(!settings.light_shafts && !settings.rim_lighting && settings.ambient_occlusion);
-    CHECK(!settings.ambient_particles && settings.environment_light && settings.water_effects &&
-          !settings.footstep_particles);
+    CHECK(!settings.ambient_particles && settings.environment_light && !settings.water_effects &&
+          !settings.footstep_particles && settings.color_grade == 0);
     slider->set(145);
     CHECK(preset.get() > preset.max);
     preset.set(0);

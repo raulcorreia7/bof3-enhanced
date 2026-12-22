@@ -310,14 +310,16 @@ available platform backend. Use `--vanilla` for the separate console-fidelity la
 
 ## Atmosphere and lighting
 
-Open **Display → Atmosphere → Scene Preset** on Vulkan. Try **HD-2D Warm** at a campfire or in
-battle, then switch to **Vanilla** on the same scene. Vanilla disables every scene effect and keeps
-the three slider positions. All effects start off. Software rendering and `--vanilla` skip them.
+Open **Display → Atmosphere → Scene Preset** on Vulkan. Try **2D HD** or **2D HD+** at a campfire or
+in battle, then switch to **Vanilla** on the same scene. Vanilla disables every scene effect and
+keeps the three slider positions. All effects start off. Software rendering and `--vanilla` skip
+them.
 
-Default builds expose **Vanilla**, **Crisp HD** and **HD-2D Warm**. **Crisp HD** adds low-overhead
-local lighting, contact shadows and surface detail. **HD-2D Warm** adds stronger warm local light,
-shadows, surface detail and environmental effects while keeping the original palette and time of
-day. Only the exposed scene names are valid; other values are rejected. Changing a control shows
+Default builds expose **Vanilla**, **Crisp HD**, **2D HD** and **2D HD+**. **Crisp HD** adds
+low-overhead local lighting, contact shadows and surface detail. **2D HD** adds low lighting, soft
+shadows, ambient occlusion, environmental light and surface detail with the original palette and no
+water effects. **2D HD+** uses high lighting and soft shadows with the same ambience and original
+palette. Only the exposed scene names are valid; other values are rejected. Changing a control shows
 **Custom** when the result differs from the presets. Your profile saves the individual controls
 independently of the existing display look preset.
 
@@ -346,7 +348,7 @@ Expand a group to fine-tune the scene.
 For a moving sky with the Remastered settings, apply the preset first and then the clock override.
 
 ```sh
-bof3-enhanced --set video.scene_preset=hd2d_warm --set video.day_night_cycle=slow
+bof3-enhanced --set video.scene_preset=hd2d_plus --set video.day_night_cycle=slow
 ```
 
 Lighting uses visible pixels, draw order and the game's actor and surface tags. A painted light
@@ -505,7 +507,7 @@ info_panel = false  # Enemy HP, steal and drop in battle; encounter steps and de
 flash_reduction = false  # Soften full-screen white flashes
 
 [display.atmosphere]
-scene_preset = "vanilla"  # Curated lighting and atmosphere preset (Vanilla, Crisp HD, HD-2D Warm, or Custom). Vanilla switches every effect off.
+scene_preset = "vanilla"  # Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, or Custom). Vanilla switches every effect off.
 day_night_cycle = "off"  # Outdoor lighting follows game time or stays at your chosen hour.
 weather = "off"  # Choose an outdoor effect for woods, roads and fishing areas.
 color_grade = "off"  # Change the world palette while preserving the original interface.
