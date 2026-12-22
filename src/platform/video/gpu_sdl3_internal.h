@@ -283,6 +283,13 @@ struct BatchTexRun
     bool authored_brightmap = false;
 };
 
+struct BattleActorRun
+{
+    std::uint32_t first_index = 0U;
+    std::uint32_t index_count = 0U;
+    std::uint8_t role = 0U;
+};
+
 enum class PostSlot : std::size_t
 {
     Downsample = 0U,
@@ -307,6 +314,9 @@ enum class PostSlot : std::size_t
     LightMidpoint,
     MaterialNormal,
     MaterialNormalMidpoint,
+    BattleActor,
+    BattleActorMidpoint,
+    BattleReveal,
     LightScene,
     LightEven,
     LightOdd,
@@ -493,6 +503,7 @@ struct FieldMotion
         std::size_t index_count = 0;
         std::vector<BatchDrawRun> runs;
         std::vector<BatchTexRun> tex_runs;
+        std::vector<BattleActorRun> battle_actor_runs;
         SDL_Rect scissor{0, 0, kVramWidth, kVramHeight};
         int draw_offset_x = 0;
         int draw_offset_y = 0;
@@ -734,6 +745,8 @@ struct GpuVramTargets
     unsigned light_mask_dst_w = 0;
     gpu_detail::GpuTextureHandle material_normal_dst;
     unsigned material_normal_dst_w = 0;
+    gpu_detail::GpuTextureHandle battle_actor_dst;
+    unsigned battle_actor_dst_w = 0;
     gpu_detail::GpuTextureHandle normal_fallback_tex;
     gpu_detail::GpuTextureHandle wide_msaa_target;
     gpu_detail::GpuTextureHandle wide_msaa_dst;
@@ -795,6 +808,7 @@ struct GpuBatchState
     SDL_Rect wide_hw_blend_dirty_box{0, 0, 0, 0};
     std::vector<gpu_detail::BatchDrawRun> batch_runs;
     std::vector<gpu_detail::BatchTexRun> batch_tex_runs;
+    std::vector<gpu_detail::BattleActorRun> battle_actor_runs;
     bool clip_to_viewport = false;
     SDL_Rect scissor{0, 0, gpu_detail::kVramWidth, gpu_detail::kVramHeight};
 };
@@ -850,6 +864,7 @@ struct GpuPresentConfig
     std::array<bool, 2> light_pages{};
     std::array<bool, 2> light_sources{};
     std::array<bool, 2> material_normal_pages{};
+    std::array<bool, 2> battle_reveal_pages{};
     std::array<std::optional<std::uint64_t>, 2> light_page_tick{};
     bool pending_world_layer = false;
     FieldEnvironment pending_world_env{};
@@ -860,6 +875,17 @@ struct GpuPresentConfig
 
     bool render_overrides_scene = false;
     bool render_overrides_any = false;
+    BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Silhouette;
+
+    [[nodiscard]] bool BattleRevealEnabled() const noexcept
+    {
+        return battle_occlusion_mode != BattleOcclusionMode::Off;
+    }
+
+    [[nodiscard]] bool BattleRevealActiveFor(SceneEnvironment region) const noexcept
+    {
+        return BattleRevealEnabled() && (region == SceneBattle || region == SceneOutdoorBattle);
+    }
 
     [[nodiscard]] bool SceneEffectsEnabled() const noexcept
     {
@@ -1224,6 +1250,35 @@ void ApplyPendingWidescreen();
 [[nodiscard]] unsigned DayPhase(const FieldEnvironment& field, const FieldEffects& effects);
 [[nodiscard]] unsigned EnvironmentFlags(const FieldEnvironment& field, const FieldEffects& effects);
 [[nodiscard]] psx::PrimitiveOwner ResolvePrimitiveOwner(const GpuPacketWord* packets);
+
+inline bool IsBattleRegion(SceneEnvironment region) noexcept
+{
+    return region == SceneBattle || region == SceneOutdoorBattle;
+}
+
+inline std::size_t DisplayPageIndex(int y) noexcept
+{
+    return static_cast<std::size_t>(std::clamp(y / (kWideBaseHeight / 2), 0, 1));
+}
+
+inline int ComputeRenderExtraCols(int present_extra, bool keep_overscan, bool software) noexcept
+{
+    if (software)
+    {
+        return 0;
+    }
+    if (keep_overscan)
+    {
+        return psx::kMaxWidescreenRenderExtraCols;
+    }
+    if (present_extra > 0)
+    {
+        return std::min(present_extra + psx::kWidescreenRenderGuardCols,
+                        psx::kMaxWidescreenRenderExtraCols);
+    }
+    return 0;
+}
+
 void ClearLightPages() noexcept;
 void ActivateWorldLightPage(FieldEnvironment environment);
 void SetSceneLayerNow(psx::SceneLayer layer, FieldEnvironment environment);
@@ -1363,8 +1418,11 @@ struct BatchTargetSpec
     bool needs_dst = false;
     SDL_GPUGraphicsPipeline* light_mask = nullptr;
     SDL_GPUGraphicsPipeline* material_normal = nullptr;
+    SDL_GPUGraphicsPipeline* battle_actor = nullptr;
     float units_per_pixel = 1.0F;
 };
+
+void DispatchBattleActor(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset, float units);
 
 [[nodiscard]] bool IsHwBlendMode(PsxBlendMode mode) noexcept;
 void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec);

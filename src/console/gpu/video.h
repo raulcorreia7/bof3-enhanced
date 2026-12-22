@@ -20,8 +20,8 @@ inline constexpr std::size_t kCanonicalVramHeight = 512U;
 inline constexpr std::size_t kCanonicalVramBytes =
     kCanonicalVramWidth * kCanonicalVramHeight * sizeof(std::uint16_t);
 inline constexpr int kRetailViewportWidth = 320;
-inline constexpr int kMaxWidescreenExtraCols = 120;
-inline constexpr int kWidescreenRenderGuardCols = 16;
+inline constexpr int kMaxWidescreenExtraCols = 368;
+inline constexpr int kWidescreenRenderGuardCols = 48;
 inline constexpr int kMaxWidescreenRenderExtraCols =
     kMaxWidescreenExtraCols + kWidescreenRenderGuardCols;
 
@@ -186,15 +186,18 @@ struct PrimitiveOwner
     bool has_world_pos = false;
     bool anchored = false;
     bool raised = false;
+    std::uint8_t battle_role = 0U;
     SpriteOffset offset{};
 };
 
 using PrimitiveOwnerFn = std::uint64_t (*)(const void* packet, const std::int16_t** anchor);
 using RaisedSurfaceFn = bool (*)(std::uint64_t name);
+using BattleRoleFn = std::uint8_t (*)(std::uint64_t name);
 
 struct SceneOwnerHooks
 {
     RaisedSurfaceFn raised = nullptr;
+    BattleRoleFn battle_role = nullptr;
     std::size_t (*capture)(std::uint8_t*) = nullptr;
     void (*restore)(const std::uint8_t*, std::size_t) = nullptr;
     std::uint16_t (*item_key)(const void* packet) = nullptr;
