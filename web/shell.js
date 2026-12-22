@@ -4,9 +4,10 @@
   const DISC_DIR = "/disc";
   const MODS_DIR = "/mods";
   const CATALOGS_DIR = "/catalogs";
-  const ACCEPTED_DISC_EXT = [".cue", ".bin", ".iso"];
+  const ACCEPTED_DISC_EXT = [".7z", ".zip", ".cue", ".bin", ".iso", ".bfs"];
   const ACCEPTED_SAVE_EXT = [".mcr", ".mcd", ".srm", ".bof3save"];
   const SOURCES = window.BOF3Sources;
+  const EXTRACTOR = window.BOF3ArchiveExtractor;
 
   let saveDir = "/saves";
   let defaultCard = "card1.mcr";
@@ -157,6 +158,30 @@
     });
   }
 
+  function reportMountedDisc(mount) {
+    if (!mount) {
+      return;
+    }
+    const targetLabel = mount.cuePath || mount.bfsPath || DISC_DIR;
+    const cacheNote = mount.fromExtractedCache ? " (extracted cache hit)" : "";
+    appendLog(
+      "Mounted " +
+        targetLabel +
+        " [" +
+        mount.format +
+        ", " +
+        mount.tracks.length +
+        " track(s), " +
+        mount.totalBytes.toLocaleString() +
+        " bytes]" +
+        cacheNote
+    );
+    setPill(discStatusEl, mount.tracks.length + " track(s) mounted", true);
+    if (dropOverlayEl) {
+      dropOverlayEl.classList.add("hidden");
+    }
+  }
+
   async function stageRemoteDisc(disc) {
     if (!SOURCES || (!disc.url && !disc.manifest)) {
       return;
@@ -165,7 +190,6 @@
       return;
     }
     discListEl.innerHTML = "";
-    const entries = [];
     if (disc.manifest) {
       const manifestBytes = await SOURCES.fetchWithProgress(disc.manifest, {
         cacheMode: disc.cache,
@@ -177,36 +201,74 @@
       if (!parsed || !Array.isArray(parsed.files)) {
         throw new Error("Disc manifest must contain a files array");
       }
+      const stagedFiles = [];
       for (const item of parsed.files) {
-        entries.push({
-          name: item.name || fileNameFromURL(item.url, "disc.bin"),
-          url: item.url,
+        const name = item.name || fileNameFromURL(item.url, "disc.bin");
+        const bytes = await SOURCES.fetchWithProgress(item.url, {
+          cacheMode: disc.cache,
           sha256: item.sha256 || "",
+          onProgress: function (recv, total, cached) {
+            setProgress(name, recv, total, cached);
+          },
         });
+        const safeRel = EXTRACTOR ? EXTRACTOR.sanitizeArchivePath(name) : name;
+        const target = DISC_DIR + "/" + safeRel;
+        window.Module.FS.writeFile(target, bytes);
+        stagedFiles.push({ rel: safeRel, path: target, bytes: bytes.byteLength });
+        addListItem(discListEl, target + " (" + bytes.byteLength.toLocaleString() + " bytes)");
       }
-    } else {
-      entries.push({
-        name: fileNameFromURL(disc.url, "disc.iso"),
-        url: disc.url,
-        sha256: disc.sha256 || "",
-      });
+      hideProgress();
+      if (EXTRACTOR) {
+        const mount = EXTRACTOR.resolveDiscMount(window.Module.FS, stagedFiles, {
+          mountRoot: DISC_DIR,
+          entryCue: disc.entry_cue || "",
+        });
+        reportMountedDisc({ ...mount, format: "manifest", fromExtractedCache: false });
+      } else {
+        setPill(discStatusEl, stagedFiles.length + " remote disc file(s) staged", true);
+        if (dropOverlayEl) {
+          dropOverlayEl.classList.add("hidden");
+        }
+      }
+      return;
     }
 
-    for (const entry of entries) {
-      const bytes = await SOURCES.fetchWithProgress(entry.url, {
+    const name = fileNameFromURL(disc.url, "disc.iso");
+    const bytes = await SOURCES.fetchWithProgress(disc.url, {
+      cacheMode: disc.cache,
+      sha256: disc.sha256 || "",
+      onProgress: function (recv, total, cached) {
+        setProgress(name, recv, total, cached);
+      },
+    });
+    if (EXTRACTOR) {
+      const mount = await EXTRACTOR.extractAndMountDisc({
+        bytes,
+        name,
+        format: disc.format || "auto",
+        sha256: disc.sha256 || "",
+        entryCue: disc.entry_cue || "",
+        extractorWasmUrl: disc.extractor_wasm_url || "",
         cacheMode: disc.cache,
-        sha256: entry.sha256,
+        fs: window.Module.FS,
+        mountRoot: DISC_DIR,
         onProgress: function (recv, total, cached) {
-          setProgress(entry.name, recv, total, cached);
+          setProgress("extract: " + name, recv, total, cached);
         },
       });
-      const target = DISC_DIR + "/" + entry.name;
-      window.Module.FS.writeFile(target, bytes);
-      addListItem(discListEl, target + " (" + bytes.byteLength.toLocaleString() + " bytes)");
-      appendLog("Staged remote disc file: " + target);
+      for (const staged of mount.stagedFiles) {
+        addListItem(discListEl, staged.path + " (" + staged.bytes.toLocaleString() + " bytes)");
+      }
+      hideProgress();
+      reportMountedDisc(mount);
+      return;
     }
+
+    const target = DISC_DIR + "/" + name;
+    window.Module.FS.writeFile(target, bytes);
+    addListItem(discListEl, target + " (" + bytes.byteLength.toLocaleString() + " bytes)");
     hideProgress();
-    setPill(discStatusEl, entries.length + " remote disc file(s) staged", true);
+    setPill(discStatusEl, "1 remote disc file staged", true);
     if (dropOverlayEl) {
       dropOverlayEl.classList.add("hidden");
     }
@@ -306,7 +368,7 @@
       hasExtension(f.name, ACCEPTED_DISC_EXT)
     );
     if (files.length === 0) {
-      appendLog("No supported disc files (.cue, .bin, .iso) selected.");
+      appendLog("No supported disc files (.7z, .zip, .cue, .bin, .iso, .bfs) selected.");
       return;
     }
     if (!ensureDir(DISC_DIR)) {
@@ -314,16 +376,55 @@
       return;
     }
     discListEl.innerHTML = "";
-    for (const file of files) {
-      const data = new Uint8Array(await file.arrayBuffer());
-      const target = DISC_DIR + "/" + file.name;
-      window.Module.FS.writeFile(target, data);
-      addListItem(discListEl, target + " (" + file.size.toLocaleString() + " bytes)");
-      appendLog("Loaded local disc file: " + target);
-    }
-    setPill(discStatusEl, files.length + " disc file(s) staged", true);
-    if (dropOverlayEl) {
-      dropOverlayEl.classList.add("hidden");
+    try {
+      const stagedFiles = [];
+      for (const file of files) {
+        const data = new Uint8Array(await file.arrayBuffer());
+        const fmt = EXTRACTOR ? EXTRACTOR.detectArchiveFormat(file.name, data, "auto") : "iso";
+        if (EXTRACTOR && (fmt === "7z" || fmt === "zip")) {
+          const mount = await EXTRACTOR.extractAndMountDisc({
+            bytes: data,
+            name: file.name,
+            format: fmt,
+            entryCue: activeConfig ? activeConfig.disc.entry_cue : "",
+            extractorWasmUrl: activeConfig ? activeConfig.disc.extractor_wasm_url : "",
+            cacheMode: activeConfig ? activeConfig.disc.cache : "indexeddb",
+            fs: window.Module.FS,
+            mountRoot: DISC_DIR,
+            onProgress: function (recv, total, cached) {
+              setProgress("extract: " + file.name, recv, total, cached);
+            },
+          });
+          for (const staged of mount.stagedFiles) {
+            addListItem(discListEl, staged.path + " (" + staged.bytes.toLocaleString() + " bytes)");
+          }
+          hideProgress();
+          reportMountedDisc(mount);
+          return;
+        }
+        const safeRel = EXTRACTOR ? EXTRACTOR.sanitizeArchivePath(file.name) : file.name;
+        const target = DISC_DIR + "/" + safeRel;
+        window.Module.FS.writeFile(target, data);
+        stagedFiles.push({ rel: safeRel, path: target, bytes: data.byteLength });
+        addListItem(discListEl, target + " (" + file.size.toLocaleString() + " bytes)");
+        appendLog("Loaded local disc file: " + target);
+      }
+      if (EXTRACTOR) {
+        const mount = EXTRACTOR.resolveDiscMount(window.Module.FS, stagedFiles, {
+          mountRoot: DISC_DIR,
+          entryCue: activeConfig ? activeConfig.disc.entry_cue : "",
+        });
+        reportMountedDisc({ ...mount, format: "local", fromExtractedCache: false });
+      } else {
+        setPill(discStatusEl, files.length + " disc file(s) staged", true);
+        if (dropOverlayEl) {
+          dropOverlayEl.classList.add("hidden");
+        }
+      }
+    } catch (err) {
+      hideProgress();
+      setPill(discStatusEl, "Disc load error", false);
+      appendLog("Disc load failed: " + err);
     }
   }
 

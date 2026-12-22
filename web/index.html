@@ -40,15 +40,15 @@
         <section class="card">
           <h2>Disc image</h2>
           <p class="hint">
-            Loaded from optional <code>./sources.toml</code> or your local disc dump (.cue + .bin
-            or .iso).
+            Loaded from optional <code>./sources.toml</code> or your local disc archive/image
+            (.7z, .zip, .cue + .bin, .iso, or .bfs).
           </p>
           <label class="button primary" for="disc-input">Select disc files</label>
           <input
             id="disc-input"
             type="file"
             multiple
-            accept=".cue,.bin,.iso"
+            accept=".7z,.zip,.cue,.bin,.iso,.bfs"
             hidden
           />
           <div id="progress-wrap" class="progress-wrap hidden">
@@ -97,6 +97,7 @@
     </main>
 
     <script src="sources.js"></script>
+    <script src="archive_extractor.js"></script>
     <script src="shell.js"></script>
     {{{ SCRIPT }}}
   </body>
