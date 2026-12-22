@@ -412,15 +412,15 @@ static int EncounterView(ModRecord* out, const char* name, int index)
     return out->count != 0;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-static int SaveView(ModRecord* out, const char* name, int index)
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static bool SavePartyView(ModRecord* out, const char* name, int index)
 {
-    out->capability = "party.write";
     if (strcmp(name, "party") == 0 && index < CHAR_INDEX_COUNT)
     {
         CharacterView(out, &g_SaveData.characters[index]);
+        return true;
     }
-    else if (strcmp(name, "skills") == 0 && index < CHAR_INDEX_COUNT * CHARACTER_ABILITY_COUNT)
+    if (strcmp(name, "skills") == 0 && index < CHAR_INDEX_COUNT * CHARACTER_ABILITY_COUNT)
     {
         AbilitySet* row = &g_SaveData.characters[index / CHARACTER_ABILITY_COUNT].abilities;
         int i = index % CHARACTER_ABILITY_COUNT;
@@ -428,71 +428,105 @@ static int SaveView(ModRecord* out, const char* name, int index)
         FIELD("attack", row->attack[i], 0, ABILITY_COUNT - 1);
         FIELD("assist", row->assist[i], 0, ABILITY_COUNT - 1);
         FIELD("healing", row->healing[i], 0, ABILITY_COUNT - 1);
+        return true;
     }
-    else if (strcmp(name, "wallet") == 0 && index == 0)
+    if (strcmp(name, "lineup") == 0 && index < PARTY_ORDER_COUNT)
+    {
+        READ("first", g_SaveData.party.order[index][0]);
+        READ("second", g_SaveData.party.order[index][1]);
+        READ("third", g_SaveData.party.order[index][2]);
+        return true;
+    }
+    if (strcmp(name, "notes") == 0 && index < ABILITY_STOCK_SLOT_COUNT)
+    {
+        out->capability = "inventory.write";
+        FIELD("ability", g_SaveData.ability_stock[index], 0, ABILITY_COUNT - 1);
+        return true;
+    }
+    return false;
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static bool SaveFlagsView(ModRecord* out, const char* name, int index)
+{
+    if (strcmp(name, "flags") == 0 && std::cmp_less(index, sizeof(g_SaveData.scene_event_flags)))
+    {
+        BYTE("bits", g_SaveData.scene_event_flags[index]);
+        return true;
+    }
+    if (strcmp(name, "chests") == 0 && std::cmp_less(index, sizeof(g_SaveData.chest_flags)))
+    {
+        BYTE("bits", g_SaveData.chest_flags[index]);
+        return true;
+    }
+    if (strcmp(name, "story") == 0 && std::cmp_less(index, sizeof(g_SaveData.scene_flag_rows)))
+    {
+        BYTE(
+            "bits",
+            g_SaveData.scene_flag_rows[index / SCENE_FLAG_ROW_BYTES][index % SCENE_FLAG_ROW_BYTES]);
+        return true;
+    }
+    if (strcmp(name, "dragon") == 0 && index == 0)
+    {
+        FIELD("bits", g_SaveData.found_genes, 0, (1 << GENE_ID_COUNT) - 1);
+        return true;
+    }
+    if (strcmp(name, "master_flags") == 0 && index < MASTER_FLAG_BYTES)
+    {
+        BYTE("met", g_SaveData.masters_met[index]);
+        BYTE("apprenticed", g_SaveData.masters_apprenticed[index]);
+        return true;
+    }
+    return false;
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static bool SaveMiscView(ModRecord* out, const char* name, int index)
+{
+    if (strcmp(name, "wallet") == 0 && index == 0)
     {
         out->capability = "wallet.write";
         FIELD("zenny", g_SaveData.zenny, 0, 9999999);
+        return true;
     }
-    else if (strcmp(name, "time") == 0 && index == 0)
+    if (strcmp(name, "time") == 0 && index == 0)
     {
         FIELD("hours", g_SaveData.play_clock.hours, 0, 99);
         FIELD("minutes", g_SaveData.play_clock.minutes, 0, 59);
         FIELD("seconds", g_SaveData.play_clock.seconds, 0, 59);
         FIELD("ticks", g_SaveData.play_clock.thirtieths, 0, 29);
+        return true;
     }
-    else if (strcmp(name, "lineup") == 0 && index < PARTY_ORDER_COUNT)
-    {
-        READ("first", g_SaveData.party.order[index][0]);
-        READ("second", g_SaveData.party.order[index][1]);
-        READ("third", g_SaveData.party.order[index][2]);
-    }
-    else if (strcmp(name, "flags") == 0 &&
-             std::cmp_less(index, sizeof(g_SaveData.scene_event_flags)))
-    {
-        BYTE("bits", g_SaveData.scene_event_flags[index]);
-    }
-    else if (strcmp(name, "chests") == 0 && std::cmp_less(index, sizeof(g_SaveData.chest_flags)))
-    {
-        BYTE("bits", g_SaveData.chest_flags[index]);
-    }
-    else if (strcmp(name, "story") == 0 && std::cmp_less(index, sizeof(g_SaveData.scene_flag_rows)))
-    {
-        BYTE(
-            "bits",
-            g_SaveData.scene_flag_rows[index / SCENE_FLAG_ROW_BYTES][index % SCENE_FLAG_ROW_BYTES]);
-    }
-    else if (strcmp(name, "dragon") == 0 && index == 0)
-    {
-        FIELD("bits", g_SaveData.found_genes, 0, (1 << GENE_ID_COUNT) - 1);
-    }
-    else if (strcmp(name, "master_flags") == 0 && index < MASTER_FLAG_BYTES)
-    {
-        BYTE("met", g_SaveData.masters_met[index]);
-        BYTE("apprenticed", g_SaveData.masters_apprenticed[index]);
-    }
-    else if (strcmp(name, "fishing") == 0 && index < FISHING_RECORD_COUNT)
+    if (strcmp(name, "fishing") == 0 && index < FISHING_RECORD_COUNT)
     {
         BYTE("record", g_SaveData.fish_best_catch[index]);
+        return true;
     }
-    else if (strcmp(name, "notes") == 0 && index < ABILITY_STOCK_SLOT_COUNT)
-    {
-        out->capability = "inventory.write";
-        FIELD("ability", g_SaveData.ability_stock[index], 0, ABILITY_COUNT - 1);
-    }
-    else if (strcmp(name, "fairy") == 0 && index == 0)
+    if (strcmp(name, "fairy") == 0 && index == 0)
     {
         READ("count", g_SaveData.fairy_count);
         FIELD("culture", g_SaveData.fairy_culture, 0, 7);
         BYTE("progress", g_SaveData.fairy_job_progress);
+        return true;
     }
-    else if (strcmp(name, "field") == 0 && index == 0)
+    return false;
+}
+
+static int SaveView(ModRecord* out, const char* name, int index)
+{
+    out->capability = "party.write";
+    if (!SavePartyView(out, name, index) && !SaveFlagsView(out, name, index) &&
+        !SaveMiscView(out, name, index))
     {
-        AreaView(out);
-    }
-    else if (strcmp(name, "actors") == 0 && index < ACTOR_COUNT && g_GameMode == GAME_MODE_FIELD)
-    {
-        ActorView(out, &g_Actors[index]);
+        if (strcmp(name, "field") == 0 && index == 0)
+        {
+            AreaView(out);
+        }
+        else if (strcmp(name, "actors") == 0 && index < ACTOR_COUNT &&
+                 g_GameMode == GAME_MODE_FIELD)
+        {
+            ActorView(out, &g_Actors[index]);
+        }
     }
     if (out->count == 0)
     {
@@ -502,46 +536,49 @@ static int SaveView(ModRecord* out, const char* name, int index)
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-int ModView(const char* name, int index, ModRecord* out)
+static void BattleRecordView(ModRecord* out, const char* name, int index)
 {
-    if (name == nullptr || out == nullptr || index < 0)
-    {
-        return 0;
-    }
-    if (TableView(out, name, index) || EncounterView(out, name, index))
-    {
-        return 1;
-    }
-    if (SaveView(out, name, index))
-    {
-        return 1;
-    }
-    out->capability = "battle.write";
     if (strcmp(name, "battle") == 0 && index == 0)
     {
         BattleView(out);
+        return;
     }
-    else if (g_GameMode != GAME_MODE_BATTLE)
+    if (g_GameMode != GAME_MODE_BATTLE)
     {
-        out->capability = nullptr;
-        return 0;
+        return;
     }
-    else if (strcmp(name, "slots") == 0 && index < BATTLE_PARTY_CHARACTERS_COUNT &&
-             std::cmp_less(index, g_Battle.party_count))
+    if (strcmp(name, "slots") == 0 && index < BATTLE_TURN_SLOT_COUNT)
     {
-        CharacterView(out, &g_Game.members[index].chr);
-    }
-    else if (strcmp(name, "slots") == 0 && index >= BATTLE_PARTY_CHARACTERS_COUNT &&
-             index < BATTLE_TURN_SLOT_COUNT &&
-             index - BATTLE_PARTY_CHARACTERS_COUNT < g_Battle.enemy_count)
-    {
-        EnemyView(out, &g_BattleEnemyBattlers[index - BATTLE_PARTY_CHARACTERS_COUNT]);
+        if (index < BATTLE_PARTY_CHARACTERS_COUNT && std::cmp_less(index, g_Battle.party_count))
+        {
+            CharacterView(out, &g_Game.members[index].chr);
+        }
+        else if (index >= BATTLE_PARTY_CHARACTERS_COUNT &&
+                 index - BATTLE_PARTY_CHARACTERS_COUNT < g_Battle.enemy_count)
+        {
+            EnemyView(out, &g_BattleEnemyBattlers[index - BATTLE_PARTY_CHARACTERS_COUNT]);
+        }
     }
     else if (strcmp(name, "order") == 0 && index < BATTLE_TURN_SLOT_COUNT &&
              std::cmp_less(index, g_Battle.turn_count))
     {
         READ("slot", g_Battle.turn_order[index]);
     }
+}
+
+int ModView(const char* name, int index, ModRecord* out)
+{
+    if (name == nullptr || out == nullptr || index < 0)
+    {
+        return 0;
+    }
+    if (TableView(out, name, index) || EncounterView(out, name, index) ||
+        SaveView(out, name, index))
+    {
+        return 1;
+    }
+    out->capability = "battle.write";
+    BattleRecordView(out, name, index);
     if (out->count == 0)
     {
         out->capability = nullptr;

@@ -581,8 +581,38 @@ void PaintWorldRoomTiles(u32* tiles)
     tiles[kDevWorldTileStation] = kDevWorldTileStationColor; // amber station pads
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-void FillWorldRoomCells(u8* codes, u16* grid)
+void MarkStationCell(const u8* codes, u16* grid, int x, int y)
+{
+    if (!InWorldRoomRect(x, y, 0, 0, kDevWorldMapWidth, kDevWorldMapHeight))
+    {
+        return;
+    }
+    const int index = (y * kDevWorldMapWidth) + x;
+    if (codes[index] == (u8)AREA_CELL_OPEN)
+    {
+        grid[index] = kDevWorldTileStation;
+    }
+}
+
+void MarkExtensionStationCells(const u8* codes, u16* grid,
+                               const machine::DevRoomWorldExtension& provider)
+{
+    if (provider.count == nullptr || provider.station == nullptr)
+    {
+        return;
+    }
+    const int count = std::max(0, provider.count(provider.context));
+    for (int index = 0; index < count; ++index)
+    {
+        machine::DevRoomWorldStation row{};
+        if (provider.station(provider.context, index, row))
+        {
+            MarkStationCell(codes, grid, row.x, row.y);
+        }
+    }
+}
+
+void FillWorldRoomLayout(u8* codes, u16* grid)
 {
     for (int y = 0; y < kDevWorldMapHeight; ++y)
     {
@@ -598,6 +628,11 @@ void FillWorldRoomCells(u8* codes, u16* grid)
             grid[index] = room->tile;
         }
     }
+}
+
+void FillWorldRoomCells(u8* codes, u16* grid)
+{
+    FillWorldRoomLayout(codes, grid);
     for (int y = kDevWorldPadY0; y < kDevWorldPadY1; ++y)
     {
         for (int x = kDevWorldPadX0; x < kDevWorldPadX1; ++x)
@@ -607,37 +642,14 @@ void FillWorldRoomCells(u8* codes, u16* grid)
     }
     for (const WorldRoomStation& station : kDevBuiltInStations)
     {
-        if (InWorldRoomRect(station.x, station.y, 0, 0, kDevWorldMapWidth, kDevWorldMapHeight))
-        {
-            const int index = (station.y * kDevWorldMapWidth) + station.x;
-            if (codes[index] == (u8)AREA_CELL_OPEN)
-            {
-                grid[index] = kDevWorldTileStation;
-            }
-        }
+        MarkStationCell(codes, grid, station.x, station.y);
     }
     for (int i = 0; i < DevRoomWorldExtensionCount(); ++i)
     {
         machine::DevRoomWorldExtension provider{};
-        if (!DevRoomWorldExtensionAt(i, provider) || provider.count == nullptr ||
-            provider.station == nullptr)
+        if (DevRoomWorldExtensionAt(i, provider))
         {
-            continue;
-        }
-        const int count = std::max(0, provider.count(provider.context));
-        for (int index = 0; index < count; ++index)
-        {
-            machine::DevRoomWorldStation row{};
-            if (!provider.station(provider.context, index, row) ||
-                !InWorldRoomRect(row.x, row.y, 0, 0, kDevWorldMapWidth, kDevWorldMapHeight))
-            {
-                continue;
-            }
-            const int cell = (row.y * kDevWorldMapWidth) + row.x;
-            if (codes[cell] == (u8)AREA_CELL_OPEN)
-            {
-                grid[cell] = kDevWorldTileStation;
-            }
+            MarkExtensionStationCells(codes, grid, provider);
         }
     }
 }
@@ -701,200 +713,291 @@ bool InExitRecordCell(const AreaLoad* load, int x, int y)
     return false;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-void EnsureWorldMapEntrance()
+struct MapCellView
 {
-    if (!g_dev_room_enabled || g_GameMode != GAME_MODE_FIELD)
+    int width;
+    int height;
+    u8* codes;
+    u16* grid;
+
+    [[nodiscard]] bool InMap(int x, int y) const
     {
-        return;
+        return x >= 0 && y >= 0 && x < width && y < height;
     }
-    const int area = static_cast<int>(g_GameAreaId);
-    if (area < 0 || area >= AREA_COUNT || area == kDevRoomAreaId)
+
+    [[nodiscard]] unsigned TypeAt(int x, int y) const
     {
-        return;
+        return static_cast<unsigned>(codes[(y * width) + x] & AREA_CELL_TYPE_MASK);
     }
-    WorldRoomEntrance& entrance = g_world_entrances[static_cast<std::size_t>(area)];
-    AreaLoad* const load = g_AreaLoads[area];
-    if (load == nullptr || (load->flags & AREA_LOAD_FLAG_WORLD_MAP) == 0U ||
-        g_AreaMapBundle.width <= 2 || g_AreaMapBundle.height <= 2 ||
-        g_AreaMap.cell_codes == nullptr)
+
+    [[nodiscard]] bool OpenAt(int x, int y) const
     {
-        return;
-    }
-    const int width = g_AreaMapBundle.width;
-    const int height = g_AreaMapBundle.height;
-    u8* const codes = g_AreaMap.cell_codes;
-    auto* const grid = reinterpret_cast<u16*>(
-        reinterpret_cast<u8*>(&g_AreaMapBundle) +
-        (static_cast<std::size_t>(g_AreaMapBundle.grid_offset) * kDevAreaMapOffsetUnitBytes));
-    const auto type_at = [&](int x, int y)
-    { return static_cast<unsigned>(codes[(y * width) + x] & AREA_CELL_TYPE_MASK); };
-    const auto in_map = [&](int x, int y) { return x >= 0 && y >= 0 && x < width && y < height; };
-    const auto open_at = [&](int x, int y)
-    {
-        if (!in_map(x, y))
+        if (!InMap(x, y))
         {
             return false;
         }
-        const unsigned type = type_at(x, y);
+        const unsigned type = TypeAt(x, y);
         return type == AREA_CELL_OPEN || type == AREA_CELL_WALKABLE_60;
-    };
-    if (entrance.installed)
-    {
-        if (in_map(entrance.cx, entrance.cy) &&
-            type_at(entrance.cx, entrance.cy) != AREA_CELL_THRESHOLD)
-        {
-            const int index = (entrance.cy * width) + entrance.cx;
-            codes[index] = static_cast<u8>(AREA_CELL_THRESHOLD);
-            grid[index] = entrance.tile;
-        }
-        return;
     }
-    const int exit_count = load->exits != nullptr ? static_cast<int>(load->last_exit) + 1 : 0;
-    const auto* links = reinterpret_cast<const GameLocale*>(load->exits);
+};
+
+struct PortalPair
+{
+    int portal_x = 0;
+    int portal_y = 0;
+    int landing_x = 0;
+    int landing_y = 0;
+};
+
+u16 FindPortalGridTile(const MapCellView& map, int party_x, int party_y)
+{
+    for (int y = 0; y < map.height; ++y)
+    {
+        for (int x = 0; x < map.width; ++x)
+        {
+            if (map.TypeAt(x, y) == AREA_CELL_EXIT)
+            {
+                return map.grid[(y * map.width) + x];
+            }
+        }
+    }
+    return map.InMap(party_x, party_y) ? map.grid[(party_y * map.width) + party_x] : 0;
+}
+
+bool FindLandingAdjacentTo(const MapCellView& map, const AreaLoad* load, int px, int py,
+                           int avoid_x, int avoid_y, int& landing_x, int& landing_y)
+{
     static constexpr std::array<std::array<int, 2>, 4> kDirs = {{
         {1, 0},
         {-1, 0},
         {0, 1},
         {0, -1},
     }};
-    int portal_x = 0;
-    int portal_y = 0;
-    int landing_x = 0;
-    int landing_y = 0;
-    u16 portal_grid = 0;
-    for (int y = 0; y < height && portal_grid == 0; ++y)
-    {
-        for (int x = 0; x < width; ++x)
-        {
-            if (type_at(x, y) == AREA_CELL_EXIT)
-            {
-                portal_grid = grid[(y * width) + x];
-                break;
-            }
-        }
-    }
-    const int party_x = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
-    const int party_y = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
-    if (portal_grid == 0 && in_map(party_x, party_y))
-    {
-        portal_grid = grid[(party_y * width) + party_x];
-    }
-    bool found = false;
     for (const auto& dir : kDirs)
     {
-        const int px = party_x + dir[0];
-        const int py = party_y + dir[1];
-        if (!open_at(px, py) || InExitRecordCell(load, px, py))
+        const int lx = px + dir[0];
+        const int ly = py + dir[1];
+        if (!map.OpenAt(lx, ly) || InExitRecordCell(load, lx, ly) || (lx == avoid_x && ly == avoid_y))
         {
             continue;
         }
-        for (const auto& landing_dir : kDirs)
-        {
-            const int lx = px + landing_dir[0];
-            const int ly = py + landing_dir[1];
-            if (!open_at(lx, ly) || InExitRecordCell(load, lx, ly) ||
-                (lx == party_x && ly == party_y))
-            {
-                continue;
-            }
-            portal_x = px;
-            portal_y = py;
-            landing_x = lx;
-            landing_y = ly;
-            found = true;
-            break;
-        }
-        if (found)
-        {
-            break;
-        }
+        landing_x = lx;
+        landing_y = ly;
+        return true;
     }
-    if (!found)
+    return false;
+}
+
+bool FindPortalPairAround(const MapCellView& map, const AreaLoad* load, int anchor_x, int anchor_y,
+                          int avoid_portal_x, int avoid_portal_y, PortalPair& out)
+{
+    static constexpr std::array<std::array<int, 2>, 4> kDirs = {{
+        {1, 0},
+        {-1, 0},
+        {0, 1},
+        {0, -1},
+    }};
+    for (const auto& dir : kDirs)
     {
-        int best_dist = std::numeric_limits<int>::max();
-        for (int i = 0; i < exit_count; ++i)
+        const int px = anchor_x + dir[0];
+        const int py = anchor_y + dir[1];
+        if (!map.OpenAt(px, py) || InExitRecordCell(load, px, py) ||
+            (px == avoid_portal_x && py == avoid_portal_y))
         {
-            const GameLocale& link = links[i];
-            const int span = std::max(1, static_cast<int>(link.span));
-            for (int j = 0; j < span; ++j)
-            {
-                const int exit_x = static_cast<int>(link.cx) + (link.mode == 0 ? j : 0);
-                const int exit_y = static_cast<int>(link.cy) + (link.mode == 0 ? 0 : j);
-                if (!in_map(exit_x, exit_y) || type_at(exit_x, exit_y) != AREA_CELL_THRESHOLD)
-                {
-                    continue;
-                }
-                bool candidate = false;
-                int candidate_x = 0;
-                int candidate_y = 0;
-                int candidate_landing_x = 0;
-                int candidate_landing_y = 0;
-                for (const auto& dir : kDirs)
-                {
-                    const int px = exit_x + dir[0];
-                    const int py = exit_y + dir[1];
-                    if (!open_at(px, py) || InExitRecordCell(load, px, py) ||
-                        (px == party_x && py == party_y))
-                    {
-                        continue;
-                    }
-                    for (const auto& landing_dir : kDirs)
-                    {
-                        const int lx = px + landing_dir[0];
-                        const int ly = py + landing_dir[1];
-                        if (!open_at(lx, ly) || InExitRecordCell(load, lx, ly) ||
-                            (lx == exit_x && ly == exit_y))
-                        {
-                            continue;
-                        }
-                        candidate = true;
-                        candidate_x = px;
-                        candidate_y = py;
-                        candidate_landing_x = lx;
-                        candidate_landing_y = ly;
-                        break;
-                    }
-                    if (candidate)
-                    {
-                        break;
-                    }
-                }
-                if (!candidate)
-                {
-                    continue;
-                }
-                const int dist = std::abs(candidate_x - party_x) + std::abs(candidate_y - party_y);
-                if (dist < best_dist)
-                {
-                    best_dist = dist;
-                    found = true;
-                    portal_x = candidate_x;
-                    portal_y = candidate_y;
-                    landing_x = candidate_landing_x;
-                    landing_y = candidate_landing_y;
-                }
-            }
+            continue;
+        }
+        if (FindLandingAdjacentTo(map, load, px, py, anchor_x, anchor_y, out.landing_x,
+                                  out.landing_y))
+        {
+            out.portal_x = px;
+            out.portal_y = py;
+            return true;
         }
     }
-    if (!found)
+    return false;
+}
+
+bool UpdateBestExitLinkPortal(const MapCellView& map, const AreaLoad* load,
+                              const GameLocale& link, int party_x, int party_y, int& best_dist,
+                              PortalPair& best)
+{
+    bool found = false;
+    const int span = std::max(1, static_cast<int>(link.span));
+    for (int j = 0; j < span; ++j)
+    {
+        const int exit_x = static_cast<int>(link.cx) + (link.mode == 0 ? j : 0);
+        const int exit_y = static_cast<int>(link.cy) + (link.mode == 0 ? 0 : j);
+        if (!map.InMap(exit_x, exit_y) || map.TypeAt(exit_x, exit_y) != AREA_CELL_THRESHOLD)
+        {
+            continue;
+        }
+        PortalPair candidate{};
+        if (!FindPortalPairAround(map, load, exit_x, exit_y, party_x, party_y, candidate))
+        {
+            continue;
+        }
+        const int dist =
+            std::abs(candidate.portal_x - party_x) + std::abs(candidate.portal_y - party_y);
+        if (dist < best_dist)
+        {
+            best_dist = dist;
+            best = candidate;
+            found = true;
+        }
+    }
+    return found;
+}
+
+bool FindNearestExitPortalPair(const MapCellView& map, const AreaLoad* load, int party_x,
+                               int party_y, PortalPair& best)
+{
+    const int exit_count = load->exits != nullptr ? static_cast<int>(load->last_exit) + 1 : 0;
+    const auto* links = reinterpret_cast<const GameLocale*>(load->exits);
+    bool found = false;
+    int best_dist = std::numeric_limits<int>::max();
+    for (int i = 0; i < exit_count; ++i)
+    {
+        if (UpdateBestExitLinkPortal(map, load, links[i], party_x, party_y, best_dist, best))
+        {
+            found = true;
+        }
+    }
+    return found;
+}
+
+bool IsWorldMapEntranceArea(int area, AreaLoad*& load_out)
+{
+    if (!g_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || area < 0 || area >= AREA_COUNT ||
+        area == kDevRoomAreaId)
+    {
+        return false;
+    }
+    AreaLoad* const load = g_AreaLoads[area];
+    if (load == nullptr || (load->flags & AREA_LOAD_FLAG_WORLD_MAP) == 0U ||
+        g_AreaMapBundle.width <= 2 || g_AreaMapBundle.height <= 2 ||
+        g_AreaMap.cell_codes == nullptr)
+    {
+        return false;
+    }
+    load_out = load;
+    return true;
+}
+
+void EnsureWorldMapEntrance()
+{
+    const int area = static_cast<int>(g_GameAreaId);
+    AreaLoad* load = nullptr;
+    if (!IsWorldMapEntranceArea(area, load))
     {
         return;
     }
-    codes[(portal_y * width) + portal_x] = static_cast<u8>(AREA_CELL_THRESHOLD);
-    grid[(portal_y * width) + portal_x] = portal_grid;
+    const MapCellView map{
+        .width = g_AreaMapBundle.width,
+        .height = g_AreaMapBundle.height,
+        .codes = g_AreaMap.cell_codes,
+        .grid = reinterpret_cast<u16*>(
+            reinterpret_cast<u8*>(&g_AreaMapBundle) +
+            (static_cast<std::size_t>(g_AreaMapBundle.grid_offset) * kDevAreaMapOffsetUnitBytes)),
+    };
+    WorldRoomEntrance& entrance = g_world_entrances[static_cast<std::size_t>(area)];
+    if (entrance.installed)
+    {
+        if (map.InMap(entrance.cx, entrance.cy) &&
+            map.TypeAt(entrance.cx, entrance.cy) != AREA_CELL_THRESHOLD)
+        {
+            const int index = (entrance.cy * map.width) + entrance.cx;
+            map.codes[index] = static_cast<u8>(AREA_CELL_THRESHOLD);
+            map.grid[index] = entrance.tile;
+        }
+        return;
+    }
+    const int party_x = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
+    const int party_y = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
+    const u16 portal_grid = FindPortalGridTile(map, party_x, party_y);
+    PortalPair pair{};
+    if (!FindPortalPairAround(map, load, party_x, party_y, party_x, party_y, pair) &&
+        !FindNearestExitPortalPair(map, load, party_x, party_y, pair))
+    {
+        return;
+    }
+    const int portal_index = (pair.portal_y * map.width) + pair.portal_x;
+    map.codes[portal_index] = static_cast<u8>(AREA_CELL_THRESHOLD);
+    map.grid[portal_index] = portal_grid;
     entrance = {.installed = true,
-                .cx = portal_x,
-                .cy = portal_y,
-                .landing_x = landing_x,
-                .landing_y = landing_y,
+                .cx = pair.portal_x,
+                .cy = pair.portal_y,
+                .landing_x = pair.landing_x,
+                .landing_y = pair.landing_y,
                 .tile = portal_grid};
     core::Log::Info("dev",
                     "Dev Room entrance on area {} at cell ({},{}) landing ({},{}); party ({},{})",
-                    area, portal_x, portal_y, landing_x, landing_y, party_x, party_y);
+                    area, pair.portal_x, pair.portal_y, pair.landing_x, pair.landing_y, party_x,
+                    party_y);
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
+void TriggerWorldExtensionStation(const machine::DevRoomWorldStation& row)
+{
+    if (row.invoke == nullptr)
+    {
+        g_open_request = row.room;
+        return;
+    }
+    char result[kDevStationResultCap] = {};
+    const bool ok = row.invoke(row.context, result, sizeof(result));
+    const char* detail = ok ? "ok" : "failed";
+    if (ok && result[0] != '\0')
+    {
+        detail = result;
+    }
+    core::Log::Info("dev", "Dev Room station {} {}", row.id != nullptr ? row.id : "?", detail);
+}
+
+int FindProviderWorldStation(const machine::DevRoomWorldExtension& provider, int px, int py,
+                             machine::DevRoomWorldStation& out)
+{
+    if (provider.count == nullptr || provider.station == nullptr)
+    {
+        return -1;
+    }
+    const int count = std::max(0, provider.count(provider.context));
+    for (int index = 0; index < count; ++index)
+    {
+        machine::DevRoomWorldStation row{};
+        if (provider.station(provider.context, index, row) && row.x == px && row.y == py)
+        {
+            out = row;
+            return index;
+        }
+    }
+    return -1;
+}
+
+bool TryEnterWorldExtensionStation(int px, int py)
+{
+    for (int i = 0; i < DevRoomWorldExtensionCount(); ++i)
+    {
+        machine::DevRoomWorldExtension provider{};
+        if (!DevRoomWorldExtensionAt(i, provider))
+        {
+            continue;
+        }
+        machine::DevRoomWorldStation row{};
+        const int index = FindProviderWorldStation(provider, px, py, row);
+        if (index < 0)
+        {
+            continue;
+        }
+        const int key = 1000 + ((i * 256) + index);
+        if (g_station_latched != key)
+        {
+            g_station_latched = key;
+            TriggerWorldExtensionStation(row);
+        }
+        return true;
+    }
+    return false;
+}
+
 void UpdateWorldRoomStations()
 {
     if (!g_dev_room_enabled || g_GameMode != GAME_MODE_FIELD || g_GameAreaId != kDevRoomAreaId ||
@@ -910,58 +1013,18 @@ void UpdateWorldRoomStations()
         {
             continue;
         }
-        const int key = station.room;
-        if (g_station_latched == key)
+        if (g_station_latched != station.room)
         {
-            return;
+            g_station_latched = station.room;
+            g_open_request = station.room;
+            core::Log::Info("dev", "Dev Room station entered: room {}", station.room);
         }
-        g_station_latched = key;
-        g_open_request = station.room;
-        core::Log::Info("dev", "Dev Room station entered: room {}", station.room);
         return;
     }
-    for (int i = 0; i < DevRoomWorldExtensionCount(); ++i)
+    if (!TryEnterWorldExtensionStation(px, py))
     {
-        machine::DevRoomWorldExtension provider{};
-        if (!DevRoomWorldExtensionAt(i, provider) || provider.count == nullptr ||
-            provider.station == nullptr)
-        {
-            continue;
-        }
-        const int count = std::max(0, provider.count(provider.context));
-        for (int index = 0; index < count; ++index)
-        {
-            machine::DevRoomWorldStation row{};
-            if (!provider.station(provider.context, index, row) || row.x != px || row.y != py)
-            {
-                continue;
-            }
-            const int key = 1000 + ((i * 256) + index);
-            if (g_station_latched == key)
-            {
-                return;
-            }
-            g_station_latched = key;
-            if (row.invoke != nullptr)
-            {
-                char result[kDevStationResultCap] = {};
-                const bool ok = row.invoke(row.context, result, sizeof(result));
-                const char* detail = ok ? "ok" : "failed";
-                if (ok && result[0] != '\0')
-                {
-                    detail = result;
-                }
-                core::Log::Info("dev", "Dev Room station {} {}", row.id != nullptr ? row.id : "?",
-                                detail);
-            }
-            else
-            {
-                g_open_request = row.room;
-            }
-            return;
-        }
+        g_station_latched = -1;
     }
-    g_station_latched = -1;
 }
 
 bool ClearWorldRoomHeights(u8* base, int cells)
@@ -1319,7 +1382,91 @@ const CatalogEnemy* CurrentCatalogEnemy(int index)
     return &list[(std::size_t)index];
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
+const game::EmiTocEntry* FindEncounterBlockEntry(const std::vector<game::EmiTocEntry>& toc,
+                                                 std::size_t archive_size)
+{
+    constexpr std::uint32_t kEncounterAddress = 0x800E4000U;
+    for (const game::EmiTocEntry& entry : toc)
+    {
+        if (entry.type == 0 && entry.load_arg == kEncounterAddress &&
+            entry.size >= (std::uint32_t)kDevEncounterBlockBytes &&
+            std::cmp_less_equal(entry.data_offset + entry.size, archive_size))
+        {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
+
+int FindEnemyFormation(const EncounterFormation* formations, int slot)
+{
+    for (int f = 0; f < kDevFormationSlots; ++f)
+    {
+        for (const u8 enemy_index : formations[f].enemies)
+        {
+            if (enemy_index == (u8)slot)
+            {
+                return f;
+            }
+        }
+    }
+    return -1;
+}
+
+bool IsDuplicateCatalogEnemy(const CatalogEnemy& row)
+{
+    return std::ranges::any_of(
+        g_disc_enemies,
+        [&row](const CatalogEnemy& existing)
+        {
+            return existing.id == row.id && std::strcmp(existing.name, row.name) == 0 &&
+                   existing.level == row.level && existing.hp == row.hp &&
+                   existing.power == row.power && existing.defense == row.defense;
+        });
+}
+
+void CollectAreaEnemies(int area, const u8* block, CatalogAsset& asset)
+{
+    const auto* formations = reinterpret_cast<const EncounterFormation*>(block);
+    const auto* enemies = reinterpret_cast<const Enemy*>(block + kDevEncounterEnemiesOffset);
+    for (int slot = 0; slot < kDevEnemyRecordSlots; ++slot)
+    {
+        const Enemy& enemy = enemies[slot];
+        CatalogEnemy row{};
+        DecodeEnemyName(enemy, row.name, sizeof(row.name));
+        if (row.name[0] == '\0')
+        {
+            continue;
+        }
+        ++asset.enemies;
+        row.id = (int)enemy.enemy_id.value;
+        row.area = area;
+        row.slot = slot;
+        row.formation = FindEnemyFormation(formations, slot);
+        row.level = (int)enemy.level;
+        row.hp = (int)enemy.hp;
+        row.ap = (int)enemy.ap;
+        row.exp = (int)enemy.exp;
+        row.zenny = (int)enemy.zenny;
+        row.power = (int)enemy.power;
+        row.defense = (int)enemy.defense;
+        row.agility = (int)enemy.agility;
+        row.intelligence = (int)enemy.intelligence;
+        const s32 drop = (s32)enemy.drops[0].item;
+        if (drop != 0)
+        {
+            constexpr int kDropCategoryShift = 8;
+            constexpr int kDropIdMask = 0xFF;
+            DecodeItemName(drop >> kDropCategoryShift, drop & kDropIdMask, row.drop_name,
+                           sizeof(row.drop_name));
+        }
+        if (!IsDuplicateCatalogEnemy(row))
+        {
+            g_disc_enemies.push_back(row);
+        }
+    }
+}
+
 void LoadDiscCatalog(psx::IDiscSource* disc)
 {
     if (disc == nullptr || g_disc_catalog_loaded)
@@ -1353,83 +1500,10 @@ void LoadDiscCatalog(psx::IDiscSource* disc)
         asset.size = (int)archive->size();
         asset.entries = (int)toc.size();
         CopyText(asset.path, sizeof(asset.path), path);
-        constexpr std::uint32_t kEncounterAddress = 0x800E4000U;
-        const game::EmiTocEntry* block_entry = nullptr;
-        for (const game::EmiTocEntry& entry : toc)
+        if (const game::EmiTocEntry* block_entry = FindEncounterBlockEntry(toc, archive->size());
+            block_entry != nullptr)
         {
-            if (entry.type == 0 && entry.load_arg == kEncounterAddress &&
-                entry.size >= (std::uint32_t)kDevEncounterBlockBytes &&
-                std::cmp_less_equal(entry.data_offset + entry.size, archive->size()))
-            {
-                block_entry = &entry;
-                break;
-            }
-        }
-        if (block_entry == nullptr)
-        {
-            g_disc_assets.push_back(asset);
-            continue;
-        }
-        const u8* block = archive->data() + block_entry->data_offset;
-        const auto* formations = reinterpret_cast<const EncounterFormation*>(block);
-        const auto* enemies = reinterpret_cast<const Enemy*>(block + kDevEncounterEnemiesOffset);
-        for (int slot = 0; slot < kDevEnemyRecordSlots; ++slot)
-        {
-            const Enemy& enemy = enemies[slot];
-            CatalogEnemy row{};
-            DecodeEnemyName(enemy, row.name, sizeof(row.name));
-            if (row.name[0] == '\0')
-            {
-                continue;
-            }
-            ++asset.enemies;
-            row.id = (int)enemy.enemy_id.value;
-            row.area = area;
-            row.slot = slot;
-            row.formation = -1;
-            for (int f = 0; f < kDevFormationSlots; ++f)
-            {
-                for (const u8 enemy_index : formations[f].enemies)
-                {
-                    if (enemy_index == (u8)slot)
-                    {
-                        row.formation = f;
-                        break;
-                    }
-                }
-                if (row.formation >= 0)
-                {
-                    break;
-                }
-            }
-            row.level = (int)enemy.level;
-            row.hp = (int)enemy.hp;
-            row.ap = (int)enemy.ap;
-            row.exp = (int)enemy.exp;
-            row.zenny = (int)enemy.zenny;
-            row.power = (int)enemy.power;
-            row.defense = (int)enemy.defense;
-            row.agility = (int)enemy.agility;
-            row.intelligence = (int)enemy.intelligence;
-            const s32 drop = (s32)enemy.drops[0].item;
-            if (drop != 0)
-            {
-                const int category = drop >> 8;
-                const int id = drop & 0xFF;
-                DecodeItemName(category, id, row.drop_name, sizeof(row.drop_name));
-            }
-            const bool duplicate = std::ranges::any_of(
-                g_disc_enemies,
-                [&row](const CatalogEnemy& existing)
-                {
-                    return existing.id == row.id && std::strcmp(existing.name, row.name) == 0 &&
-                           existing.level == row.level && existing.hp == row.hp &&
-                           existing.power == row.power && existing.defense == row.defense;
-                });
-            if (!duplicate)
-            {
-                g_disc_enemies.push_back(row);
-            }
+            CollectAreaEnemies(area, archive->data() + block_entry->data_offset, asset);
         }
         g_disc_assets.push_back(asset);
     }
@@ -2639,168 +2713,203 @@ machine::DevRoom DevRoomServices()
     return services;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-void DevRoomTick()
+void TickWorldRoomInit()
 {
-    if (g_GameMode == GAME_MODE_FIELD && std::cmp_equal(g_GameAreaId, kDevRoomAreaId) &&
-        FieldIdle() && g_AreaMapBundle.width == kDevWorldMapWidth &&
-        g_AreaMapBundle.height == kDevWorldMapHeight && g_AreaMap.cell_codes != nullptr &&
-        g_AreaMap.cell_codes[(kDevWorldHubY * kDevWorldMapWidth) + kDevWorldHubX] !=
+    if (g_GameMode != GAME_MODE_FIELD || !std::cmp_equal(g_GameAreaId, kDevRoomAreaId) ||
+        !FieldIdle() || g_AreaMapBundle.width != kDevWorldMapWidth ||
+        g_AreaMapBundle.height != kDevWorldMapHeight || g_AreaMap.cell_codes == nullptr ||
+        g_AreaMap.cell_codes[(kDevWorldHubY * kDevWorldMapWidth) + kDevWorldHubX] ==
             (u8)AREA_CELL_OPEN)
     {
-        if (PrepareWorldRoomMap())
-        {
-            ForceFieldPartyState();
-            PlacePartyAtFixedCell(kDevWorldHubX, kDevWorldHubY);
-            Area_InitMapRenderer();
-        }
+        return;
     }
-    if (g_GameMode == GAME_MODE_FIELD && g_GameAreaId != kDevRoomAreaId && FieldIdle())
+    if (PrepareWorldRoomMap())
     {
-        EnsureWorldMapEntrance();
-        const int area = static_cast<int>(g_GameAreaId);
-        if (area >= 0 && area < AREA_COUNT)
-        {
-            const WorldRoomEntrance& entrance = g_world_entrances[static_cast<std::size_t>(area)];
-            const int px = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
-            const int py = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
-            if (g_dev_room_enabled && entrance.installed &&
-                g_runtime.pending.kind == PendingKind::None && px == entrance.cx &&
-                py == entrance.cy)
-            {
-                g_runtime.world.return_area = area;
-                g_runtime.world.return_x =
-                    (entrance.landing_x << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
-                g_runtime.world.return_y =
-                    (entrance.landing_y << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
-                g_runtime.world.return_z = g_Game.members[0].pos.z.fixed;
-                g_runtime.world.phase = WorldRoomPhase::Entering;
-                QueuePending(PendingKind::Warp, kDevRoomAreaId, 0, 0, 0);
-                core::Log::Info("dev", "Entering Dev Room from area {} portal ({},{})", area,
-                                entrance.cx, entrance.cy);
-            }
-        }
+        ForceFieldPartyState();
+        PlacePartyAtFixedCell(kDevWorldHubX, kDevWorldHubY);
+        Area_InitMapRenderer();
     }
-    if (g_GameMode == GAME_MODE_FIELD && std::cmp_equal(g_GameAreaId, kDevRoomAreaId))
-    {
-        UpdateWorldRoomStations();
-    }
-    if (g_runtime.pending.kind == PendingKind::None && g_GameMode == GAME_MODE_FIELD &&
-        std::cmp_equal(g_GameAreaId, kDevRoomAreaId) && FieldIdle())
-    {
-        const int cell_x = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
-        const int cell_y = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
-        const bool on_pad = WorldPadContains(cell_x, cell_y);
-        if (g_runtime.world.phase == WorldRoomPhase::OnPad && !on_pad)
-        {
-            g_runtime.world.phase = WorldRoomPhase::Armed;
-        }
-        else if (g_runtime.world.phase == WorldRoomPhase::Armed && on_pad && !ExitWorldRoom())
-        {
-            core::Log::Warn("dev", "world room return pad has no stored field position");
-        }
-    }
-    if (g_runtime.pending.kind == PendingKind::None)
+}
+
+void TickWorldRoomEntrance()
+{
+    if (g_GameMode != GAME_MODE_FIELD || g_GameAreaId == kDevRoomAreaId || !FieldIdle())
     {
         return;
     }
-    bool done = false;
+    EnsureWorldMapEntrance();
+    const int area = static_cast<int>(g_GameAreaId);
+    if (!g_dev_room_enabled || g_runtime.pending.kind != PendingKind::None || area < 0 ||
+        area >= AREA_COUNT)
+    {
+        return;
+    }
+    const WorldRoomEntrance& entrance = g_world_entrances[static_cast<std::size_t>(area)];
+    const int px = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
+    const int py = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
+    if (entrance.installed && px == entrance.cx && py == entrance.cy)
+    {
+        g_runtime.world.return_area = area;
+        g_runtime.world.return_x =
+            (entrance.landing_x << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
+        g_runtime.world.return_y =
+            (entrance.landing_y << kDevPositionFixedShift) | kDevAreaSafeCellFraction;
+        g_runtime.world.return_z = g_Game.members[0].pos.z.fixed;
+        g_runtime.world.phase = WorldRoomPhase::Entering;
+        QueuePending(PendingKind::Warp, kDevRoomAreaId, 0, 0, 0);
+        core::Log::Info("dev", "Entering Dev Room from area {} portal ({},{})", area, entrance.cx,
+                        entrance.cy);
+    }
+}
+
+void TickWorldRoomReturnPad()
+{
+    if (g_runtime.pending.kind != PendingKind::None || g_GameMode != GAME_MODE_FIELD ||
+        !std::cmp_equal(g_GameAreaId, kDevRoomAreaId) || !FieldIdle())
+    {
+        return;
+    }
+    const int cell_x = g_Game.members[0].pos.x.fixed >> kDevPositionFixedShift;
+    const int cell_y = g_Game.members[0].pos.y.fixed >> kDevPositionFixedShift;
+    const bool on_pad = WorldPadContains(cell_x, cell_y);
+    if (g_runtime.world.phase == WorldRoomPhase::OnPad && !on_pad)
+    {
+        g_runtime.world.phase = WorldRoomPhase::Armed;
+    }
+    else if (g_runtime.world.phase == WorldRoomPhase::Armed && on_pad && !ExitWorldRoom())
+    {
+        core::Log::Warn("dev", "world room return pad has no stored field position");
+    }
+}
+
+bool StepPendingFormation()
+{
+    if (!StepAreaWarp(g_runtime.pending.area))
+    {
+        return false;
+    }
+    u8 saved_weights[kDevFormationSlots] = {};
+    for (int i = 0; i < kDevFormationSlots; ++i)
+    {
+        saved_weights[i] = ENCOUNTER_FORMATIONS[i].weight;
+        ENCOUNTER_FORMATIONS[i].weight =
+            (u8)(i == g_runtime.pending.formation ? kDevForcedFormationWeight : 0);
+    }
+    const s32 built = Area_EncounterBuild(4, 0);
+    for (int i = 0; i < kDevFormationSlots; ++i)
+    {
+        ENCOUNTER_FORMATIONS[i].weight = saved_weights[i];
+    }
+    if (built == 0)
+    {
+        core::Log::Warn("dev", "formation {} in area {} could not be built",
+                        g_runtime.pending.formation, g_runtime.pending.area);
+        return true;
+    }
+    const auto& leader = g_Game.members[0].pos;
+    Game_BattleStartEncounter(leader.x.fixed, leader.y.fixed, 0);
+    Game_BattleStartScripted(0);
+    return true;
+}
+
+bool StepPendingReturn()
+{
+    if (!StepAreaWarp(g_runtime.pending.area))
+    {
+        return false;
+    }
+    if (g_runtime.pending.return_x != 0 || g_runtime.pending.return_y != 0)
+    {
+        const int count = std::clamp((int)g_Game.party_size, 1, (int)PARTY_SLOT_COUNT);
+        for (int slot = 0; slot < count; ++slot)
+        {
+            auto& pos = g_Game.members[slot].pos;
+            pos.x.fixed = g_runtime.pending.return_x;
+            pos.y.fixed = g_runtime.pending.return_y;
+            pos.z.fixed = g_runtime.pending.return_z;
+        }
+        g_AreaScrollTargetX = g_runtime.pending.return_x;
+        g_AreaScrollTargetY = g_runtime.pending.return_y;
+    }
+    ForceFieldPartyState();
+    Area_InitMapRenderer();
+    ResetWorldRoomState();
+    return true;
+}
+
+bool StepPendingPartyAction(bool join)
+{
+    if (!FieldIdle())
+    {
+        return false;
+    }
+    if (!join)
+    {
+        Party_MemberRemove(g_runtime.pending.character_id);
+        return true;
+    }
+    if (g_Game.party_size < PARTY_SLOT_COUNT)
+    {
+        (void)Party_MemberJoin(g_runtime.pending.character_id);
+    }
+    else
+    {
+        core::Log::Warn("dev", "party full; cannot join character id {}",
+                        g_runtime.pending.character_id);
+    }
+    return true;
+}
+
+bool StepPendingAction()
+{
     switch (g_runtime.pending.kind)
     {
-    case PendingKind::None:
-        return;
     case PendingKind::Warp:
-        done = StepAreaWarp(g_runtime.pending.area);
+    {
+        const bool done = StepAreaWarp(g_runtime.pending.area);
         if (done && g_runtime.pending.area != kDevRoomAreaId)
         {
             ResetWorldRoomState();
         }
-        break;
-    case PendingKind::Encounter:
-        if (StepAreaWarp(g_runtime.pending.area))
-        {
-            const auto& leader = g_Game.members[0].pos;
-            Game_BattleStartEncounter(leader.x.fixed, leader.y.fixed, g_runtime.pending.encounter);
-            Game_BattleStartScripted((u8)g_runtime.pending.encounter);
-            done = true;
-        }
-        break;
-    case PendingKind::Formation:
-        if (StepAreaWarp(g_runtime.pending.area))
-        {
-            u8 saved_weights[kDevFormationSlots] = {};
-            for (int i = 0; i < kDevFormationSlots; ++i)
-            {
-                saved_weights[i] = ENCOUNTER_FORMATIONS[i].weight;
-                ENCOUNTER_FORMATIONS[i].weight =
-                    (u8)(i == g_runtime.pending.formation ? kDevForcedFormationWeight : 0);
-            }
-            const s32 built = Area_EncounterBuild(4, 0);
-            for (int i = 0; i < kDevFormationSlots; ++i)
-            {
-                ENCOUNTER_FORMATIONS[i].weight = saved_weights[i];
-            }
-            if (built == 0)
-            {
-                core::Log::Warn("dev", "formation {} in area {} could not be built",
-                                g_runtime.pending.formation, g_runtime.pending.area);
-                done = true;
-            }
-            else
-            {
-                const auto& leader = g_Game.members[0].pos;
-                Game_BattleStartEncounter(leader.x.fixed, leader.y.fixed, 0);
-                Game_BattleStartScripted(0);
-                done = true;
-            }
-        }
-        break;
-    case PendingKind::Join:
-        if (FieldIdle())
-        {
-            if (g_Game.party_size < PARTY_SLOT_COUNT)
-            {
-                (void)Party_MemberJoin(g_runtime.pending.character_id);
-            }
-            else
-            {
-                core::Log::Warn("dev", "party full; cannot join character id {}",
-                                g_runtime.pending.character_id);
-            }
-            done = true;
-        }
-        break;
-    case PendingKind::Remove:
-        if (FieldIdle())
-        {
-            Party_MemberRemove(g_runtime.pending.character_id);
-            done = true;
-        }
-        break;
-    case PendingKind::Return:
-        if (StepAreaWarp(g_runtime.pending.area))
-        {
-            if (g_runtime.pending.return_x != 0 || g_runtime.pending.return_y != 0)
-            {
-                const int count = std::clamp((int)g_Game.party_size, 1, (int)PARTY_SLOT_COUNT);
-                for (int slot = 0; slot < count; ++slot)
-                {
-                    auto& pos = g_Game.members[slot].pos;
-                    pos.x.fixed = g_runtime.pending.return_x;
-                    pos.y.fixed = g_runtime.pending.return_y;
-                    pos.z.fixed = g_runtime.pending.return_z;
-                }
-                g_AreaScrollTargetX = g_runtime.pending.return_x;
-                g_AreaScrollTargetY = g_runtime.pending.return_y;
-            }
-            ForceFieldPartyState();
-            Area_InitMapRenderer();
-            ResetWorldRoomState();
-            done = true;
-        }
-        break;
+        return done;
     }
-    if (done)
+    case PendingKind::Encounter:
+        if (!StepAreaWarp(g_runtime.pending.area))
+        {
+            return false;
+        }
+        Game_BattleStartEncounter(g_Game.members[0].pos.x.fixed, g_Game.members[0].pos.y.fixed,
+                                  g_runtime.pending.encounter);
+        Game_BattleStartScripted((u8)g_runtime.pending.encounter);
+        return true;
+    case PendingKind::Formation:
+        return StepPendingFormation();
+    case PendingKind::Join:
+        return StepPendingPartyAction(true);
+    case PendingKind::Remove:
+        return StepPendingPartyAction(false);
+    case PendingKind::Return:
+        return StepPendingReturn();
+    case PendingKind::None:
+        return false;
+    }
+    return false;
+}
+
+void DevRoomTick()
+{
+    TickWorldRoomInit();
+    TickWorldRoomEntrance();
+    if (g_GameMode == GAME_MODE_FIELD && std::cmp_equal(g_GameAreaId, kDevRoomAreaId))
+    {
+        UpdateWorldRoomStations();
+    }
+    TickWorldRoomReturnPad();
+    if (g_runtime.pending.kind == PendingKind::None)
+    {
+        return;
+    }
+    if (StepPendingAction())
     {
         ClearPending();
         return;

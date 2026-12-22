@@ -221,33 +221,33 @@ int BytesToKiB(int bytes)
 
 int RoomForTab(int tab)
 {
-    switch (static_cast<DevRoomTab>(tab))
+    static constexpr std::array<std::pair<DevRoomTab, DevRoomRoom>, 16> kTabRooms{{
+        {DevRoomTab::Battle, DevRoomRoom::Arena},
+        {DevRoomTab::Actors, DevRoomRoom::Arena},
+        {DevRoomTab::Sprites, DevRoomRoom::Arena},
+        {DevRoomTab::Flags, DevRoomRoom::Arena},
+        {DevRoomTab::Areas, DevRoomRoom::World},
+        {DevRoomTab::Battles, DevRoomRoom::World},
+        {DevRoomTab::Assets, DevRoomRoom::World},
+        {DevRoomTab::Diagnostics, DevRoomRoom::World},
+        {DevRoomTab::Extensions, DevRoomRoom::World},
+        {DevRoomTab::Bosses, DevRoomRoom::Bestiary},
+        {DevRoomTab::Enemies, DevRoomRoom::Bestiary},
+        {DevRoomTab::Items, DevRoomRoom::Inventory},
+        {DevRoomTab::Shops, DevRoomRoom::Inventory},
+        {DevRoomTab::Abilities, DevRoomRoom::Training},
+        {DevRoomTab::Masters, DevRoomRoom::Training},
+        {DevRoomTab::Party, DevRoomRoom::Training},
+    }};
+    const auto target = static_cast<DevRoomTab>(tab);
+    for (const auto& [entry_tab, room] : kTabRooms)
     {
-    case DevRoomTab::Battle:
-    case DevRoomTab::Actors:
-    case DevRoomTab::Sprites:
-    case DevRoomTab::Flags:
-        return static_cast<int>(DevRoomRoom::Arena);
-    case DevRoomTab::Areas:
-    case DevRoomTab::Battles:
-    case DevRoomTab::Assets:
-    case DevRoomTab::Diagnostics:
-        return static_cast<int>(DevRoomRoom::World);
-    case DevRoomTab::Bosses:
-    case DevRoomTab::Enemies:
-        return static_cast<int>(DevRoomRoom::Bestiary);
-    case DevRoomTab::Extensions:
-        return static_cast<int>(DevRoomRoom::World);
-    case DevRoomTab::Items:
-    case DevRoomTab::Shops:
-        return static_cast<int>(DevRoomRoom::Inventory);
-    case DevRoomTab::Abilities:
-    case DevRoomTab::Masters:
-    case DevRoomTab::Party:
-        return static_cast<int>(DevRoomRoom::Training);
-    default:
-        return static_cast<int>(DevRoomRoom::Arena);
+        if (entry_tab == target)
+        {
+            return static_cast<int>(room);
+        }
     }
+    return static_cast<int>(DevRoomRoom::Arena);
 }
 
 std::array<int, static_cast<std::size_t>(kRoomSubCapacity)> TabsForRoom(int room)
@@ -432,7 +432,43 @@ bool ResolveExtension(const machine::DevRoom& svc, int provider_index, int recor
 
 // ---- Row catalogs, search and filtering --------------------------------------
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+DevRoomRow BuildExtensionRow(int provider, int index, const machine::DevRoomExtension& extension,
+                            const machine::DevRoomExtensionRecord& record, bool show_all)
+{
+    DevRoomRow row{};
+    row.id = index;
+    row.extension = provider;
+    row.extension_record = index;
+    const bool has_name = extension.name != nullptr && extension.name[0] != '\0';
+    row.label = (show_all && has_name) ? std::format("[{}] {}", extension.name, record.label)
+                                       : std::string(record.label);
+    row.search = Lower(std::format("{} {} {} {}", row.label,
+                                   record.summary != nullptr ? record.summary : "",
+                                   record.detail != nullptr ? record.detail : "",
+                                   extension.name != nullptr ? extension.name : ""));
+    return row;
+}
+
+void AppendProviderExtensionRows(DevRoomState& st, int provider,
+                                 const machine::DevRoomExtension& extension, bool show_all)
+{
+    if (extension.count == nullptr || extension.record == nullptr)
+    {
+        return;
+    }
+    const int records = std::max(0, extension.count(extension.context));
+    for (int index = 0; index < records; ++index)
+    {
+        machine::DevRoomExtensionRecord record{};
+        if (!extension.record(extension.context, index, record) || record.label == nullptr ||
+            record.label[0] == '\0' || (!show_all && record.tab != st.tab))
+        {
+            continue;
+        }
+        st.rows.push_back(BuildExtensionRow(provider, index, extension, record, show_all));
+    }
+}
+
 void AppendExtensionRows(DevRoomState& st, const machine::DevRoom& svc)
 {
     if (svc.extension_count == nullptr || svc.extension == nullptr)
@@ -444,385 +480,381 @@ void AppendExtensionRows(DevRoomState& st, const machine::DevRoom& svc)
     for (int provider = 0; provider < providers; ++provider)
     {
         machine::DevRoomExtension extension{};
-        if (!svc.extension(provider, extension) || extension.count == nullptr ||
-            extension.record == nullptr)
+        if (svc.extension(provider, extension))
         {
-            continue;
-        }
-        const int records = std::max(0, extension.count(extension.context));
-        for (int index = 0; index < records; ++index)
-        {
-            machine::DevRoomExtensionRecord record{};
-            if (!extension.record(extension.context, index, record) || record.label == nullptr ||
-                record.label[0] == '\0' || (!show_all && record.tab != st.tab))
-            {
-                continue;
-            }
-            DevRoomRow row{};
-            row.id = index;
-            row.extension = provider;
-            row.extension_record = index;
-            if (show_all && extension.name != nullptr && extension.name[0] != '\0')
-            {
-                row.label = std::format("[{}] {}", extension.name, record.label);
-            }
-            else
-            {
-                row.label = record.label;
-            }
-            row.search = Lower(std::format("{} {} {} {}", row.label,
-                                           record.summary != nullptr ? record.summary : "",
-                                           record.detail != nullptr ? record.detail : "",
-                                           extension.name != nullptr ? extension.name : ""));
-            st.rows.push_back(std::move(row));
+            AppendProviderExtensionRows(st, provider, extension, show_all);
         }
     }
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-void RefreshRows(DevRoomState& st, const machine::DevRoom& svc)
+void AppendDisabledRow(DevRoomState& st, std::string label)
 {
-    st.rows.clear();
-    switch (static_cast<DevRoomTab>(st.tab))
-    {
-    case DevRoomTab::Areas:
-        for (const machine::DevRoomArea& area : st.areas)
-        {
-            DevRoomRow row{};
-            row.id = area.id;
-            row.label = std::format("{:03d}  {}", area.id, area.name);
-            AppendRow(st, std::move(row));
-        }
-        break;
-    case DevRoomTab::Battles:
-    {
-        const int count = svc.formation_count != nullptr ? svc.formation_count() : 0;
-        if (count <= 0)
-        {
-            DevRoomRow row{};
-            row.disabled = true;
-            row.label = "Enter a field area first";
-            AppendRow(st, std::move(row));
-            break;
-        }
-        for (int i = 0; i < count; ++i)
-        {
-            machine::DevRoomFormation formation{};
-            if (svc.formation == nullptr || !svc.formation(i, formation))
-            {
-                continue;
-            }
-            DevRoomRow row{};
-            row.id = i;
-            row.label = std::format("Formation {}  weight {}", i, formation.weight);
-            AppendRow(st, std::move(row));
-        }
-        break;
-    }
-    case DevRoomTab::Bosses:
-        for (const machine::DevRoomEncounter& enc : st.encounters)
-        {
-            DevRoomRow row{};
-            row.id = enc.id;
-            row.area = enc.area;
-            row.label = std::format("{:03d}  {}", enc.id, enc.name);
-            AppendRow(st, std::move(row));
-        }
-        break;
-    case DevRoomTab::Enemies:
-    {
-        st.enemies.clear();
-        const int count = svc.enemy_count != nullptr ? svc.enemy_count() : 0;
-        for (int i = 0; i < count; ++i)
-        {
-            machine::DevRoomEnemy enemy{};
-            if (svc.enemy == nullptr || !svc.enemy(i, enemy))
-            {
-                continue;
-            }
-            st.enemies.push_back(enemy);
-            DevRoomRow row{};
-            row.id = i;
-            row.area = enemy.area;
-            row.slot = enemy.slot;
-            row.formation = enemy.formation;
-            row.label = std::format("{:03d}  {}  Lv.{}  HP {}", enemy.area, enemy.name, enemy.level,
-                                    enemy.hp);
-            row.search = Lower(row.label) + " " + Lower(AreaNameFor(st, enemy.area));
-            st.rows.push_back(std::move(row));
-        }
-        break;
-    }
-    case DevRoomTab::Items:
-    {
-        DevRoomRow all{};
-        all.synthetic = true;
-        all.label = "Give all items & equipment";
-        AppendRow(st, std::move(all));
-        for (machine::DevRoomItem& item : st.items)
-        {
-            machine::DevRoomItem fresh{};
-            if (svc.item != nullptr && svc.item(item.category, item.id, fresh))
-            {
-                item = fresh;
-            }
-            DevRoomRow row{};
-            row.id = item.id;
-            row.category = item.category;
-            row.label = std::format("[{}] {}", CategoryLabel(item.category), item.name);
-            AppendRow(st, std::move(row));
-        }
-        break;
-    }
-    case DevRoomTab::Shops:
-        for (const machine::DevRoomShop& shop : st.shops)
-        {
-            DevRoomRow row{};
-            row.id = shop.id;
-            row.label = std::format("{:03d}  {}", shop.id, shop.name);
-            AppendRow(st, std::move(row));
-        }
-        break;
-    case DevRoomTab::Abilities:
-        for (const machine::DevRoomAbility& ability : st.abilities)
-        {
-            if (ability.name[0] == '\0')
-            {
-                continue;
-            }
-            DevRoomRow row{};
-            row.id = ability.id;
-            row.label = std::format("{:03d}  {}", ability.id, ability.name);
-            AppendRow(st, std::move(row));
-        }
-        break;
-    case DevRoomTab::Masters:
-        for (const machine::DevRoomMaster& master : st.masters)
-        {
-            DevRoomRow row{};
-            row.id = master.id;
-            row.label = std::format("{:03d}  {}", master.id, master.name);
-            AppendRow(st, std::move(row));
-        }
-        break;
-    case DevRoomTab::Party:
-    {
-        DevRoomRow synthetic{};
-        synthetic.synthetic = true;
-        synthetic.label = "Party & wallet";
-        AppendRow(st, std::move(synthetic));
-        int count = svc.character_count != nullptr ? svc.character_count() : kDefaultCharacterSlots;
-        if (count <= 0)
-        {
-            count = kDefaultCharacterSlots;
-        }
-        for (int i = 0; i < count; ++i)
-        {
-            machine::DevRoomCharacter chr{};
-            std::string name = std::format("Slot {}", i + 1);
-            int level = 0;
-            if (svc.character != nullptr && svc.character(i, chr))
-            {
-                if (chr.name[0] != '\0')
-                {
-                    name = chr.name;
-                }
-                level = chr.level;
-            }
-            DevRoomRow row{};
-            row.id = i;
-            row.label = std::format("{}  Lv.{}", name, level);
-            AppendRow(st, std::move(row));
-        }
-        break;
-    }
-    case DevRoomTab::Battle:
-    {
-        DevRoomRow synthetic{};
-        synthetic.synthetic = true;
-        synthetic.label = "Battle controls";
-        AppendRow(st, std::move(synthetic));
-        machine::DevRoomBattleState state{};
-        if (svc.battle_state != nullptr && svc.battle_state(state) && state.active &&
-            svc.battle_slots != nullptr)
-        {
-            std::array<machine::DevRoomBattleSlot, kBattleSlotCapacity> slots{};
-            const int count = svc.battle_slots(slots.data(), static_cast<int>(slots.size()));
-            for (int pass = 0; pass < 2; ++pass)
-            {
-                for (int i = 0; i < count; ++i)
-                {
-                    const machine::DevRoomBattleSlot& slot = slots[static_cast<std::size_t>(i)];
-                    if ((pass == 0) == slot.party)
-                    {
-                        continue;
-                    }
-                    DevRoomRow row{};
-                    row.id = slot.slot;
-                    row.slot = slot.slot;
-                    row.enemy = !slot.party;
-                    row.party = slot.party;
-                    row.max_hp = slot.max_hp;
-                    row.max_ap = slot.max_ap;
-                    const char* prefix = slot.party ? "Party" : "Enemy";
-                    row.label = std::format("{} {}  {}  HP {}/{}", prefix, slot.slot, slot.name,
-                                            slot.hp, slot.max_hp);
-                    AppendRow(st, std::move(row));
-                }
-            }
-        }
-        break;
-    }
-    case DevRoomTab::Actors:
-    {
-        st.actors.clear();
-        const int count = svc.actor_count != nullptr ? svc.actor_count() : 0;
-        for (int i = 0; i < count; ++i)
-        {
-            machine::DevRoomActor actor{};
-            if (svc.actor == nullptr || !svc.actor(i, actor) || actor.party || !actor.in_use)
-            {
-                continue;
-            }
-            st.actors.push_back(actor);
-            DevRoomRow row{};
-            row.id = actor.index;
-            row.slot = actor.index;
-            row.label =
-                std::format("NPC {:02}  sheet {}:{}  dir {}  {}", actor.index, actor.sheet_page,
-                            actor.sheet_row, actor.direction, actor.hidden ? "hidden" : "visible");
-            row.search =
-                Lower(std::format("actor npc {} flags {} script {} sheet {} {}", i, actor.flags,
-                                  actor.script_index, actor.sheet_page, actor.sheet_row));
-            st.rows.push_back(std::move(row));
-        }
-        if (st.rows.empty())
-        {
-            DevRoomRow row{};
-            row.disabled = true;
-            row.label = "No active field actors in this area";
-            AppendRow(st, std::move(row));
-        }
-        break;
-    }
-    case DevRoomTab::Sprites:
-    {
-        st.actors.clear();
-        const int count = svc.actor_count != nullptr ? svc.actor_count() : 0;
-        for (int i = 0; i < count; ++i)
-        {
-            machine::DevRoomActor actor{};
-            if (svc.actor == nullptr || !svc.actor(i, actor) || (!actor.party && !actor.in_use))
-            {
-                continue;
-            }
-            st.actors.push_back(actor);
-            DevRoomRow row{};
-            row.id = actor.index;
-            row.slot = actor.index;
-            row.party = actor.party;
-            row.label =
-                std::format("[{}] {}  sheet {}:{}  clut {}  {}-bit",
-                            actor.party ? "Party" : "Field", actor.name, actor.sheet_page,
-                            actor.sheet_row, actor.clut, PaletteBitDepth(actor.palette_mode));
-            row.search = Lower(std::format("sprite actor party field {} sheet {} {} clut {}", i,
-                                           actor.sheet_page, actor.sheet_row, actor.clut));
-            st.rows.push_back(std::move(row));
-        }
-        if (st.rows.empty())
-        {
-            DevRoomRow row{};
-            row.disabled = true;
-            row.label = "No sprites available in this area";
-            AppendRow(st, std::move(row));
-        }
-        break;
-    }
-    case DevRoomTab::Flags:
-    {
-        DevRoomRow synthetic{};
-        synthetic.synthetic = true;
-        synthetic.id = -1;
-        synthetic.label = "Puzzle & scenario flags";
-        AppendRow(st, std::move(synthetic));
-        st.flags.clear();
-        const int count = svc.flag_count != nullptr ? svc.flag_count() : 0;
-        for (int i = 0; i < count; ++i)
-        {
-            machine::DevRoomFlag flag{};
-            if (svc.flag == nullptr || !svc.flag(i, flag))
-            {
-                continue;
-            }
-            st.flags.push_back(flag);
-            DevRoomRow row{};
-            row.id = i;
-            row.slot = flag.group;
-            row.category = flag.kind;
-            row.label = std::format("{}  {}", flag.value ? "[x]" : "[ ]", flag.label);
-            row.search = Lower(std::format("{} {} {} flag scenario puzzle chest search event game",
-                                           flag.label, flag.group_name, flag.value ? "on" : "off"));
-            st.rows.push_back(std::move(row));
-        }
-        break;
-    }
-    case DevRoomTab::Assets:
-    {
-        st.assets.clear();
-        const int count = svc.asset_count != nullptr ? svc.asset_count() : 0;
-        for (int i = 0; i < count; ++i)
-        {
-            machine::DevRoomAsset asset{};
-            if (svc.asset == nullptr || !svc.asset(i, asset))
-            {
-                continue;
-            }
-            st.assets.push_back(asset);
-            DevRoomRow row{};
-            row.id = i;
-            row.area = asset.area;
-            row.label =
-                std::format("{:03d}  {}  ·  {} entries  {} KiB", asset.area,
-                            AreaNameFor(st, asset.area), asset.entries, BytesToKiB(asset.size));
-            row.search = Lower(std::format("{} {} {} asset emi disc", asset.path,
-                                           AreaNameFor(st, asset.area), asset.area));
-            st.rows.push_back(std::move(row));
-        }
-        if (st.rows.empty())
-        {
-            DevRoomRow row{};
-            row.disabled = true;
-            row.label = "No disc assets scanned yet";
-            AppendRow(st, std::move(row));
-        }
-        break;
-    }
-    case DevRoomTab::Diagnostics:
-    {
-        static constexpr std::array<const char*, 5> kDiagNames = {
-            "Runtime state", "Scenario & camera",   "Current area & actors",
-            "Disc & assets", "Dev Room world room",
-        };
-        for (std::size_t i = 0; i < kDiagNames.size(); ++i)
-        {
-            DevRoomRow row{};
-            row.id = static_cast<int>(i);
-            row.synthetic = true;
-            row.label = kDiagNames[i];
-            AppendRow(st, std::move(row));
-        }
-        break;
-    }
-    default:
-        break;
-    }
-    AppendExtensionRows(st, svc);
-    if (st.rows.empty() && static_cast<DevRoomTab>(st.tab) == DevRoomTab::Extensions)
+    DevRoomRow row{};
+    row.disabled = true;
+    row.label = std::move(label);
+    AppendRow(st, std::move(row));
+}
+
+void RefreshAreaRows(DevRoomState& st, [[maybe_unused]] const machine::DevRoom& svc)
+{
+    for (const machine::DevRoomArea& area : st.areas)
     {
         DevRoomRow row{};
-        row.disabled = true;
-        row.label = "No mod extensions registered";
+        row.id = area.id;
+        row.label = std::format("{:03d}  {}", area.id, area.name);
         AppendRow(st, std::move(row));
+    }
+}
+
+void RefreshBattleFormationRows(DevRoomState& st, const machine::DevRoom& svc)
+{
+    const int count = svc.formation_count != nullptr ? svc.formation_count() : 0;
+    if (count <= 0)
+    {
+        AppendDisabledRow(st, "Enter a field area first");
+        return;
+    }
+    for (int i = 0; i < count; ++i)
+    {
+        machine::DevRoomFormation formation{};
+        if (svc.formation == nullptr || !svc.formation(i, formation))
+        {
+            continue;
+        }
+        DevRoomRow row{};
+        row.id = i;
+        row.label = std::format("Formation {}  weight {}", i, formation.weight);
+        AppendRow(st, std::move(row));
+    }
+}
+
+void RefreshBossRows(DevRoomState& st, [[maybe_unused]] const machine::DevRoom& svc)
+{
+    for (const machine::DevRoomEncounter& enc : st.encounters)
+    {
+        DevRoomRow row{};
+        row.id = enc.id;
+        row.area = enc.area;
+        row.label = std::format("{:03d}  {}", enc.id, enc.name);
+        AppendRow(st, std::move(row));
+    }
+}
+
+void RefreshEnemyRows(DevRoomState& st, const machine::DevRoom& svc)
+{
+    st.enemies.clear();
+    const int count = svc.enemy_count != nullptr ? svc.enemy_count() : 0;
+    for (int i = 0; i < count; ++i)
+    {
+        machine::DevRoomEnemy enemy{};
+        if (svc.enemy == nullptr || !svc.enemy(i, enemy))
+        {
+            continue;
+        }
+        st.enemies.push_back(enemy);
+        DevRoomRow row{};
+        row.id = i;
+        row.area = enemy.area;
+        row.slot = enemy.slot;
+        row.formation = enemy.formation;
+        row.label = std::format("{:03d}  {}  Lv.{}  HP {}", enemy.area, enemy.name, enemy.level,
+                                enemy.hp);
+        row.search = Lower(row.label) + " " + Lower(AreaNameFor(st, enemy.area));
+        st.rows.push_back(std::move(row));
+    }
+}
+
+void RefreshItemRows(DevRoomState& st, const machine::DevRoom& svc)
+{
+    DevRoomRow all{};
+    all.synthetic = true;
+    all.label = "Give all items & equipment";
+    AppendRow(st, std::move(all));
+    for (machine::DevRoomItem& item : st.items)
+    {
+        machine::DevRoomItem fresh{};
+        if (svc.item != nullptr && svc.item(item.category, item.id, fresh))
+        {
+            item = fresh;
+        }
+        DevRoomRow row{};
+        row.id = item.id;
+        row.category = item.category;
+        row.label = std::format("[{}] {}", CategoryLabel(item.category), item.name);
+        AppendRow(st, std::move(row));
+    }
+}
+
+void RefreshShopRows(DevRoomState& st, [[maybe_unused]] const machine::DevRoom& svc)
+{
+    for (const machine::DevRoomShop& shop : st.shops)
+    {
+        DevRoomRow row{};
+        row.id = shop.id;
+        row.label = std::format("{:03d}  {}", shop.id, shop.name);
+        AppendRow(st, std::move(row));
+    }
+}
+
+void RefreshAbilityRows(DevRoomState& st, [[maybe_unused]] const machine::DevRoom& svc)
+{
+    for (const machine::DevRoomAbility& ability : st.abilities)
+    {
+        if (ability.name[0] == '\0')
+        {
+            continue;
+        }
+        DevRoomRow row{};
+        row.id = ability.id;
+        row.label = std::format("{:03d}  {}", ability.id, ability.name);
+        AppendRow(st, std::move(row));
+    }
+}
+
+void RefreshMasterRows(DevRoomState& st, [[maybe_unused]] const machine::DevRoom& svc)
+{
+    for (const machine::DevRoomMaster& master : st.masters)
+    {
+        DevRoomRow row{};
+        row.id = master.id;
+        row.label = std::format("{:03d}  {}", master.id, master.name);
+        AppendRow(st, std::move(row));
+    }
+}
+
+void RefreshPartyRows(DevRoomState& st, const machine::DevRoom& svc)
+{
+    DevRoomRow synthetic{};
+    synthetic.synthetic = true;
+    synthetic.label = "Party & wallet";
+    AppendRow(st, std::move(synthetic));
+    int count = svc.character_count != nullptr ? svc.character_count() : kDefaultCharacterSlots;
+    if (count <= 0)
+    {
+        count = kDefaultCharacterSlots;
+    }
+    for (int i = 0; i < count; ++i)
+    {
+        machine::DevRoomCharacter chr{};
+        std::string name = std::format("Slot {}", i + 1);
+        int level = 0;
+        if (svc.character != nullptr && svc.character(i, chr))
+        {
+            if (chr.name[0] != '\0')
+            {
+                name = chr.name;
+            }
+            level = chr.level;
+        }
+        DevRoomRow row{};
+        row.id = i;
+        row.label = std::format("{}  Lv.{}", name, level);
+        AppendRow(st, std::move(row));
+    }
+}
+
+void RefreshLiveBattleRows(DevRoomState& st, const machine::DevRoom& svc)
+{
+    DevRoomRow synthetic{};
+    synthetic.synthetic = true;
+    synthetic.label = "Battle controls";
+    AppendRow(st, std::move(synthetic));
+    machine::DevRoomBattleState state{};
+    if (svc.battle_state == nullptr || !svc.battle_state(state) || !state.active ||
+        svc.battle_slots == nullptr)
+    {
+        return;
+    }
+    std::array<machine::DevRoomBattleSlot, kBattleSlotCapacity> slots{};
+    const int count = svc.battle_slots(slots.data(), static_cast<int>(slots.size()));
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            const machine::DevRoomBattleSlot& slot = slots[static_cast<std::size_t>(i)];
+            if ((pass == 0) == slot.party)
+            {
+                continue;
+            }
+            DevRoomRow row{};
+            row.id = slot.slot;
+            row.slot = slot.slot;
+            row.enemy = !slot.party;
+            row.party = slot.party;
+            row.max_hp = slot.max_hp;
+            row.max_ap = slot.max_ap;
+            row.label = std::format("{} {}  {}  HP {}/{}", slot.party ? "Party" : "Enemy",
+                                    slot.slot, slot.name, slot.hp, slot.max_hp);
+            AppendRow(st, std::move(row));
+        }
+    }
+}
+
+void RefreshActorRows(DevRoomState& st, const machine::DevRoom& svc)
+{
+    st.actors.clear();
+    const int count = svc.actor_count != nullptr ? svc.actor_count() : 0;
+    for (int i = 0; i < count; ++i)
+    {
+        machine::DevRoomActor actor{};
+        if (svc.actor == nullptr || !svc.actor(i, actor) || actor.party || !actor.in_use)
+        {
+            continue;
+        }
+        st.actors.push_back(actor);
+        DevRoomRow row{};
+        row.id = actor.index;
+        row.slot = actor.index;
+        row.label =
+            std::format("NPC {:02}  sheet {}:{}  dir {}  {}", actor.index, actor.sheet_page,
+                        actor.sheet_row, actor.direction, actor.hidden ? "hidden" : "visible");
+        row.search = Lower(std::format("actor npc {} flags {} script {} sheet {} {}", i,
+                                       actor.flags, actor.script_index, actor.sheet_page,
+                                       actor.sheet_row));
+        st.rows.push_back(std::move(row));
+    }
+    if (st.rows.empty())
+    {
+        AppendDisabledRow(st, "No active field actors in this area");
+    }
+}
+
+void RefreshSpriteRows(DevRoomState& st, const machine::DevRoom& svc)
+{
+    st.actors.clear();
+    const int count = svc.actor_count != nullptr ? svc.actor_count() : 0;
+    for (int i = 0; i < count; ++i)
+    {
+        machine::DevRoomActor actor{};
+        if (svc.actor == nullptr || !svc.actor(i, actor) || (!actor.party && !actor.in_use))
+        {
+            continue;
+        }
+        st.actors.push_back(actor);
+        DevRoomRow row{};
+        row.id = actor.index;
+        row.slot = actor.index;
+        row.party = actor.party;
+        row.label = std::format("[{}] {}  sheet {}:{}  clut {}  {}-bit",
+                                actor.party ? "Party" : "Field", actor.name, actor.sheet_page,
+                                actor.sheet_row, actor.clut, PaletteBitDepth(actor.palette_mode));
+        row.search = Lower(std::format("sprite actor party field {} sheet {} {} clut {}", i,
+                                       actor.sheet_page, actor.sheet_row, actor.clut));
+        st.rows.push_back(std::move(row));
+    }
+    if (st.rows.empty())
+    {
+        AppendDisabledRow(st, "No sprites available in this area");
+    }
+}
+
+void RefreshFlagRows(DevRoomState& st, const machine::DevRoom& svc)
+{
+    DevRoomRow synthetic{};
+    synthetic.synthetic = true;
+    synthetic.id = -1;
+    synthetic.label = "Puzzle & scenario flags";
+    AppendRow(st, std::move(synthetic));
+    st.flags.clear();
+    const int count = svc.flag_count != nullptr ? svc.flag_count() : 0;
+    for (int i = 0; i < count; ++i)
+    {
+        machine::DevRoomFlag flag{};
+        if (svc.flag == nullptr || !svc.flag(i, flag))
+        {
+            continue;
+        }
+        st.flags.push_back(flag);
+        DevRoomRow row{};
+        row.id = i;
+        row.slot = flag.group;
+        row.category = flag.kind;
+        row.label = std::format("{}  {}", flag.value ? "[x]" : "[ ]", flag.label);
+        row.search = Lower(std::format("{} {} {} flag scenario puzzle chest search event game",
+                                       flag.label, flag.group_name, flag.value ? "on" : "off"));
+        st.rows.push_back(std::move(row));
+    }
+}
+
+void RefreshAssetRows(DevRoomState& st, const machine::DevRoom& svc)
+{
+    st.assets.clear();
+    const int count = svc.asset_count != nullptr ? svc.asset_count() : 0;
+    for (int i = 0; i < count; ++i)
+    {
+        machine::DevRoomAsset asset{};
+        if (svc.asset == nullptr || !svc.asset(i, asset))
+        {
+            continue;
+        }
+        st.assets.push_back(asset);
+        DevRoomRow row{};
+        row.id = i;
+        row.area = asset.area;
+        row.label =
+            std::format("{:03d}  {}  ·  {} entries  {} KiB", asset.area,
+                        AreaNameFor(st, asset.area), asset.entries, BytesToKiB(asset.size));
+        row.search = Lower(std::format("{} {} {} asset emi disc", asset.path,
+                                       AreaNameFor(st, asset.area), asset.area));
+        st.rows.push_back(std::move(row));
+    }
+    if (st.rows.empty())
+    {
+        AppendDisabledRow(st, "No disc assets scanned yet");
+    }
+}
+
+void RefreshDiagnosticRows(DevRoomState& st, [[maybe_unused]] const machine::DevRoom& svc)
+{
+    static constexpr std::array<const char*, 5> kDiagNames = {
+        "Runtime state", "Scenario & camera",   "Current area & actors",
+        "Disc & assets", "Dev Room world room",
+    };
+    for (std::size_t i = 0; i < kDiagNames.size(); ++i)
+    {
+        DevRoomRow row{};
+        row.id = static_cast<int>(i);
+        row.synthetic = true;
+        row.label = kDiagNames[i];
+        AppendRow(st, std::move(row));
+    }
+}
+
+using RefreshTabRowsFn = void (*)(DevRoomState&, const machine::DevRoom&);
+
+void RefreshRows(DevRoomState& st, const machine::DevRoom& svc)
+{
+    static constexpr std::array<std::pair<DevRoomTab, RefreshTabRowsFn>, 15> kBuilders{{
+        {DevRoomTab::Areas, RefreshAreaRows},
+        {DevRoomTab::Battles, RefreshBattleFormationRows},
+        {DevRoomTab::Bosses, RefreshBossRows},
+        {DevRoomTab::Enemies, RefreshEnemyRows},
+        {DevRoomTab::Items, RefreshItemRows},
+        {DevRoomTab::Shops, RefreshShopRows},
+        {DevRoomTab::Abilities, RefreshAbilityRows},
+        {DevRoomTab::Masters, RefreshMasterRows},
+        {DevRoomTab::Party, RefreshPartyRows},
+        {DevRoomTab::Battle, RefreshLiveBattleRows},
+        {DevRoomTab::Actors, RefreshActorRows},
+        {DevRoomTab::Sprites, RefreshSpriteRows},
+        {DevRoomTab::Flags, RefreshFlagRows},
+        {DevRoomTab::Assets, RefreshAssetRows},
+        {DevRoomTab::Diagnostics, RefreshDiagnosticRows},
+    }};
+    st.rows.clear();
+    const auto tab = static_cast<DevRoomTab>(st.tab);
+    for (const auto& [entry_tab, builder] : kBuilders)
+    {
+        if (entry_tab == tab)
+        {
+            builder(st, svc);
+            break;
+        }
+    }
+    AppendExtensionRows(st, svc);
+    if (st.rows.empty() && tab == DevRoomTab::Extensions)
+    {
+        AppendDisabledRow(st, "No mod extensions registered");
     }
     RebuildVisible(st);
 }
@@ -840,9 +872,528 @@ void AddAction(DevRoomState& st, int id, std::string label, bool choice = false,
 
 // ---- Selection details and action rows ---------------------------------------
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
+void AppendDetailLines(std::vector<std::string>& details, std::string_view text)
+{
+    while (!text.empty())
+    {
+        const std::size_t split = text.find('\n');
+        const std::string_view line = split == std::string_view::npos ? text : text.substr(0, split);
+        if (!line.empty())
+        {
+            details.emplace_back(line);
+        }
+        if (split == std::string_view::npos)
+        {
+            break;
+        }
+        text.remove_prefix(split + 1);
+    }
+}
+
+void SelectExtensionRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    machine::DevRoomExtension extension{};
+    machine::DevRoomExtensionRecord record{};
+    if (!ResolveExtension(svc, row.extension, row.extension_record, extension, record))
+    {
+        st.details.emplace_back("Extension entry unavailable.");
+        return;
+    }
+    if (extension.name != nullptr && extension.name[0] != '\0')
+    {
+        st.details.push_back(std::format("Extension: {}", extension.name));
+    }
+    if (record.summary != nullptr && record.summary[0] != '\0')
+    {
+        st.details.emplace_back(record.summary);
+    }
+    if (record.detail != nullptr)
+    {
+        AppendDetailLines(st.details, record.detail);
+    }
+    if (record.action_label != nullptr && record.action_label[0] != '\0' &&
+        record.invoke != nullptr)
+    {
+        AddAction(st, kActExtension, record.action_label);
+    }
+}
+
+void SelectAreaRow(DevRoomState& st, [[maybe_unused]] const machine::DevRoom& svc,
+                   const DevRoomRow& row)
+{
+    st.details.push_back(std::format("Area {:03d}", row.id));
+    st.details.push_back(AreaNameFor(st, row.id));
+    st.details.emplace_back("Warp places the party on a safe walkable cell.");
+    AddAction(st, kActWarpArea, "Warp here");
+    AddAction(st, kActChoiceFormation, std::format("Formation: {}", st.formation_choice), true);
+    AddAction(st, kActFightAreaFormation, "Load area & fight formation");
+}
+
+void SelectBattleFormationRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    if (row.disabled)
+    {
+        st.details.emplace_back("Enter a field area first.");
+        return;
+    }
+    machine::DevRoomFormation formation{};
+    if (svc.formation != nullptr && svc.formation(row.id, formation))
+    {
+        st.details.push_back(std::format("Formation {}", formation.index));
+        st.details.push_back(std::format("Weight {}", formation.weight));
+        for (int i = 0; i < kFormationSlotCount; ++i)
+        {
+            st.details.push_back(std::format("Slot {}: {}", i + 1, formation.enemies[i]));
+        }
+    }
+    AddAction(st, kActFightBattleFormation, "Fight formation");
+}
+
+void SelectBossRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    machine::DevRoomEncounter enc{};
+    if (svc.scripted != nullptr && svc.scripted(row.id, enc))
+    {
+        st.details.push_back(std::format("Scripted battle {:03d}", enc.id));
+        st.details.emplace_back(enc.name);
+        st.details.push_back(std::format("Area: {:03d} {}", enc.area, AreaNameFor(st, enc.area)));
+        st.details.push_back(std::format("Boss slot: {}", enc.boss_slot));
+    }
+    AddAction(st, kActFightEncounter, "Load area & fight");
+    AddAction(st, kActWarpEncounterArea, "Warp to area");
+}
+
+void SelectEnemyRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    machine::DevRoomEnemy enemy{};
+    if (svc.enemy == nullptr || !svc.enemy(row.id, enemy))
+    {
+        return;
+    }
+    st.details.emplace_back(enemy.name);
+    st.details.push_back(std::format("Area: {:03d} {}", enemy.area, AreaNameFor(st, enemy.area)));
+    st.details.push_back(std::format("Enemy id {}  Record slot {}", enemy.id, enemy.slot));
+    st.details.push_back(std::format("Lv.{}  HP {}  AP {}", enemy.level, enemy.hp, enemy.ap));
+    st.details.push_back(std::format("PWR {}  DEF {}  AGI {}  INT {}", enemy.power, enemy.defense,
+                                     enemy.agility, enemy.intelligence));
+    st.details.push_back(std::format("EXP {}  Zenny {}", enemy.exp, enemy.zenny));
+    if (enemy.drop_name[0] != '\0')
+    {
+        st.details.push_back(std::format("Steal/drop: {}", enemy.drop_name));
+    }
+    if (enemy.formation >= 0)
+    {
+        st.details.push_back(std::format("First formation: {}", enemy.formation));
+        AddAction(st, kActFightEnemyFormation, "Load area & fight formation");
+    }
+    else
+    {
+        st.details.emplace_back("No local formation references this record.");
+    }
+    AddAction(st, kActWarpEnemyArea, "Warp to area");
+}
+
+void SelectItemRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    if (row.synthetic)
+    {
+        st.details.emplace_back("Give all items & equipment");
+        st.details.emplace_back("Fills every valid item, weapon, armor, accessory and vital record.");
+        st.details.emplace_back("Standard stacks are set to 255; vital items are set to 1.");
+        AddAction(st, kActGiveAll, "Fill inventory");
+        return;
+    }
+    machine::DevRoomItem item{};
+    if (svc.item != nullptr && svc.item(row.category, row.id, item))
+    {
+        st.details.emplace_back(item.name);
+        st.details.push_back(
+            std::format("[{}] category {}  id {}", CategoryLabel(item.category), item.category,
+                        item.id));
+        st.details.push_back(std::format("Current count: {}", item.count));
+    }
+    AddAction(st, kActGive1, "Give 1");
+    if (row.category != kItemCategoryVital)
+    {
+        AddAction(st, kActGive10, "Give 10");
+        AddAction(st, kActGive99, "Give 255");
+    }
+    AddAction(st, kActClearItem, "Clear");
+}
+
+void SelectShopRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    machine::DevRoomShop shop{};
+    if (svc.shop != nullptr && svc.shop(row.id, shop))
+    {
+        st.details.emplace_back(shop.name);
+        st.details.push_back(std::format("Shop id {}  Stock items {}", shop.id, shop.item_count));
+        if (svc.shop_stock != nullptr)
+        {
+            std::array<machine::DevRoomShopItem, kShopStockLimit> stock{};
+            const int count = svc.shop_stock(row.id, stock.data(), static_cast<int>(stock.size()));
+            for (int i = 0; i < count; ++i)
+            {
+                const machine::DevRoomShopItem& item = stock[static_cast<std::size_t>(i)];
+                st.details.push_back(
+                    std::format("[{}] {}", CategoryLabel(item.category), item.name));
+            }
+            if (count <= 0)
+            {
+                st.details.emplace_back("No stock.");
+            }
+        }
+    }
+    AddAction(st, kActGiveShopStock, "Give stock to bag");
+}
+
+void AppendMasterSkillDetail(DevRoomState& st, const machine::DevRoom& svc, int ability_id,
+                             int level)
+{
+    if (ability_id <= 0)
+    {
+        return;
+    }
+    std::string name = std::format("Ability {}", ability_id);
+    machine::DevRoomAbility ability{};
+    if (svc.ability != nullptr && svc.ability(ability_id, ability) && ability.name[0] != '\0')
+    {
+        name = ability.name;
+    }
+    st.details.push_back(std::format("Lv.{:>2}  {}", level, name));
+}
+
+void SelectMasterRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    machine::DevRoomMaster master{};
+    if (svc.master != nullptr && svc.master(row.id, master))
+    {
+        st.details.emplace_back(master.name);
+        st.details.push_back(
+            std::format("HP {:+d}  AP {:+d}  PWR {:+d}  DEF {:+d}  AGI {:+d}  INT {:+d}",
+                        master.hp_bonus, master.ap_bonus, master.power_bonus, master.defense_bonus,
+                        master.agility_bonus, master.intelligence_bonus));
+        if (master.skill_count == 0)
+        {
+            st.details.emplace_back("No lessons.");
+        }
+        for (int i = 0; i < machine::kDevRoomMasterSkillCount; ++i)
+        {
+            AppendMasterSkillDetail(st, svc, master.skill_ability[i], master.skill_level[i]);
+        }
+    }
+    AddAction(st, kActChoiceTarget,
+              std::format("Target: {}", CharacterNameFor(svc, st.target_character)), true);
+    AddAction(st, kActSetMaster, "Set as target's master");
+    AddAction(st, kActLearnMasterSkills, "Learn master skills");
+}
+
+void SelectAbilityRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    machine::DevRoomAbility ability{};
+    if (svc.ability != nullptr && svc.ability(row.id, ability))
+    {
+        st.details.emplace_back(ability.name);
+        st.details.push_back(std::format("ID {}  Type: {}", ability.id, TypeLabel(ability.type)));
+        st.details.push_back(std::format("Element {}  Cost {} AP  Power {}", ability.element,
+                                         ability.cost, ability.power));
+    }
+    AddAction(st, kActChoiceTarget,
+              std::format("Target: {}", CharacterNameFor(svc, st.target_character)), true);
+    AddAction(st, kActLearnAbility, "Learn");
+    AddAction(st, kActEquipAbility, "Replace first slot");
+    AddAction(st, kActClearAbilities, "Clear target's abilities");
+    AddAction(st, kActClearSkillNote, "Clear Skill Note");
+}
+
+void SelectPartyRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    if (row.synthetic)
+    {
+        st.details.emplace_back("Party & wallet");
+        if (svc.zenny != nullptr)
+        {
+            st.details.push_back(std::format("Current zenny: {}", svc.zenny()));
+        }
+        st.details.emplace_back("Heal restores every saved and active member's HP/AP.");
+        AddAction(st, kActHealParty, "Heal party");
+        AddAction(st, kActRefillPartyAp, "Refill party AP");
+        AddAction(st, kActMaxZenny, "Max zenny");
+        AddAction(st, kActUnlockGenes, "Unlock all genes");
+        return;
+    }
+    machine::DevRoomCharacter chr{};
+    if (svc.character != nullptr && svc.character(row.id, chr))
+    {
+        st.details.push_back(chr.name[0] != '\0' ? std::string(chr.name)
+                                                 : std::format("Character {}", row.id + 1));
+        st.details.push_back(std::format("ID {}  Level {}", chr.id, chr.level));
+        st.details.push_back(
+            std::format("HP {}/{}  AP {}/{}", chr.hp, chr.max_hp, chr.ap, chr.max_ap));
+        st.details.emplace_back(chr.active ? "Active party member: yes" : "Active party member: no");
+    }
+    AddAction(st, kActSetLevel50, "Set Lv 50");
+    AddAction(st, kActSetLevel99, "Set Lv 99");
+    AddAction(st, kActSetLevel1, "Set Lv 1");
+    AddAction(st, kActJoinCharacter, "Join active party");
+    AddAction(st, kActRemoveCharacter, "Remove from party");
+}
+
+void SelectLiveBattleRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    if (row.synthetic)
+    {
+        st.details.emplace_back("Battle controls");
+        machine::DevRoomBattleState state{};
+        if (svc.battle_state != nullptr && svc.battle_state(state))
+        {
+            if (state.active)
+            {
+                st.details.push_back(std::format("Live battle: area {:03d}, encounter {}, round {}",
+                                                 state.area, state.encounter, state.round));
+                st.details.push_back(
+                    std::format("Party {}  Enemies {}", state.party_count, state.enemy_count));
+            }
+            else
+            {
+                st.details.emplace_back("No live battle. Start a fight from a battle hall.");
+            }
+        }
+        AddAction(st, kActRestorePartyHpAp, "Restore party HP/AP");
+        AddAction(st, kActRefillPartyAp, "Refill party AP");
+        AddAction(st, kActAllEnemies1Hp, "All enemies to 1 HP");
+        AddAction(st, kActRestoreAllEnemies, "Restore all enemies");
+        return;
+    }
+    st.details.push_back(row.label);
+    st.details.push_back(
+        std::format("Slot {}  Max HP {}  Max AP {}", row.slot, row.max_hp, row.max_ap));
+    if (row.enemy)
+    {
+        AddAction(st, kActEnemyHp1, "Set HP 1");
+        AddAction(st, kActEnemyHpMax, "Restore HP");
+    }
+    else
+    {
+        AddAction(st, kActRestorePartyHpAp, "Restore party HP/AP");
+    }
+}
+
+void SelectActorRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    machine::DevRoomActor actor{};
+    if (svc.actor == nullptr || !svc.actor(row.id, actor))
+    {
+        return;
+    }
+    st.details.emplace_back(actor.party ? "Party actor" : "Field actor");
+    st.details.push_back(std::format("{}  slot {:02}", actor.name, actor.index));
+    st.details.push_back(std::format("In use: {}  Hidden: {}", actor.in_use ? "yes" : "no",
+                                     actor.hidden ? "yes" : "no"));
+    st.details.push_back(std::format("Mode {}  Dir {}", actor.mode, actor.direction));
+    st.details.push_back(std::format("Sprite {}:{}  Clut {}  {}-bit  Mirror {}", actor.sheet_page,
+                                     actor.sheet_row, actor.clut,
+                                     PaletteBitDepth(actor.palette_mode), actor.mirror));
+    st.details.push_back(std::format("Pos ({}, {})  Z {}  Option {:02X}", actor.x, actor.y, actor.z,
+                                     actor.option_flags));
+    st.details.push_back(std::format("Script {}:{}  Rec {}  Callback {:02X}  Msg {:04X}",
+                                     actor.script_section, actor.script_index, actor.script_record,
+                                     actor.callback_index, actor.message_id));
+    st.details.push_back(std::format("Flags {:02X}  Active {:02X}  Interact {:02X}  Action {:02X}",
+                                     actor.flags, actor.active_flags, actor.interaction_flags,
+                                     actor.action_index));
+    AddAction(st, kActActorWarpParty, "Warp party here");
+    if (!actor.party)
+    {
+        AddAction(st, kActActorBring, "Bring actor to party");
+        AddAction(st, kActActorInteract, "Trigger interaction");
+    }
+    AddAction(st, kActActorToggleHidden, actor.hidden ? "Show actor" : "Hide actor");
+}
+
+void SelectSpriteRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    machine::DevRoomActor actor{};
+    if (svc.actor == nullptr || !svc.actor(row.id, actor))
+    {
+        return;
+    }
+    st.details.emplace_back(actor.party ? "Party sprite" : "Field sprite");
+    st.details.push_back(std::format("{}  slot {:02}", actor.name, actor.index));
+    st.details.push_back(std::format("Sheet page {}  row {}  Frame {:04X}", actor.sheet_page,
+                                     actor.sheet_row, actor.script_record));
+    st.details.push_back(std::format("CLUT {}  Palette {}-bit  Mirror {}  Direction {}", actor.clut,
+                                     PaletteBitDepth(actor.palette_mode), actor.mirror,
+                                     actor.direction));
+    st.details.push_back(std::format("Pos ({}, {})  Z {}  Script {:02X}/{:02X}", actor.x, actor.y,
+                                     actor.z, actor.script_index, actor.script_section));
+    AddAction(st, kActSpritePagePrev, "Page -");
+    AddAction(st, kActSpritePageNext, "Page +");
+    AddAction(st, kActSpriteRowPrev, "Row -");
+    AddAction(st, kActSpriteRowNext, "Row +");
+    AddAction(st, kActSpriteClutPrev, "Palette -");
+    AddAction(st, kActSpriteClutNext, "Palette +");
+    AddAction(st, kActSpritePalette,
+              actor.palette_mode ? "Use 4-bit palette" : "Use 8-bit palette");
+    AddAction(st, kActSpriteMirror, "Toggle mirror");
+    AddAction(st, kActSpriteDirection, "Flip facing");
+}
+
+void SelectFlagRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    if (row.synthetic)
+    {
+        machine::DevRoomScenarioState scenario{};
+        if (svc.scenario_state != nullptr && svc.scenario_state(scenario))
+        {
+            st.details.emplace_back("Scenario & puzzle flags");
+            st.details.push_back(
+                std::format("Scenario S{:02}  id {}", scenario.scenario_id, scenario.scenario_id));
+            st.details.push_back(std::format("Step {}  Substep {}  Mode {}", scenario.step,
+                                             scenario.sub_step, scenario.mode));
+            st.details.push_back(std::format("Flags {:02X}  Timer {}  Encounter steps {}",
+                                             scenario.flags, scenario.timer,
+                                             scenario.last_encounter_steps));
+            st.details.emplace_back(
+                "Toggle individual scenario, event, search or chest bits below.");
+        }
+        AddAction(st, kActScenarioReset, "Reset scenario step");
+        AddAction(st, kActAllChestsOpen, "Open all chests");
+        AddAction(st, kActAllChestsClear, "Clear all chests");
+        AddAction(st, kActAllSpotsFound, "Find all search spots");
+        AddAction(st, kActAllSpotsClear, "Clear search spots");
+        return;
+    }
+    machine::DevRoomFlag flag{};
+    if (svc.flag != nullptr && svc.flag(row.id, flag))
+    {
+        static constexpr std::array<const char*, 5> kFlagKinds = {
+            "Scenario flag", "Scene event flag", "Search spot", "Chest flag", "Game flag"};
+        st.details.emplace_back(flag.group_name);
+        st.details.emplace_back(flag.label);
+        const int max_kind = static_cast<int>(kFlagKinds.size()) - 1;
+        st.details.emplace_back(
+            kFlagKinds[static_cast<std::size_t>(std::clamp(flag.kind, 0, max_kind))]);
+        st.details.push_back(std::format("Bit {}  State: {}  (flag {})", flag.bit,
+                                         flag.value ? "set" : "clear", row.id));
+    }
+    AddAction(st, kActFlagSet, "Set flag");
+    AddAction(st, kActFlagClear, "Clear flag");
+    AddAction(st, kActFlagToggle, "Toggle flag");
+}
+
+void SelectAssetRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    machine::DevRoomAsset asset{};
+    if (svc.asset == nullptr || !svc.asset(row.id, asset))
+    {
+        return;
+    }
+    st.details.push_back(std::format("Area {:03d}", asset.area));
+    st.details.push_back(AreaNameFor(st, asset.area));
+    st.details.push_back(std::format("Archive: {}", asset.path));
+    st.details.push_back(
+        std::format("Size {} bytes  ({} KiB)", asset.size, BytesToKiB(asset.size)));
+    st.details.push_back(
+        std::format("TOC entries {}  Enemy records {}", asset.entries, asset.enemies));
+    AddAction(st, kActAssetWarp, "Warp to area");
+}
+
+void SelectDiagnosticWorldRoom(DevRoomState& st, const machine::DevRoomDiagnostics& diag)
+{
+    st.details.emplace_back("Dev Room world room");
+    st.details.emplace_back("A real field map in the unused retail area slot 190.");
+    st.details.push_back(
+        std::format("Party is {} the world room.", diag.in_world_room ? "inside" : "outside"));
+    st.details.emplace_back("Teleport into the plus-shaped den and walk its five halls.");
+    st.details.emplace_back("Step off the pale cream hub pad and back on to return.");
+    if (diag.in_world_room)
+    {
+        AddAction(st, kActExitWorldRoom, "Return to previous area");
+    }
+    AddAction(st, kActEnterWorldRoom, "Teleport into world room");
+}
+
+void SelectDiagnosticDiscAssets(DevRoomState& st, const machine::DevRoom& svc,
+                                const machine::DevRoomDiagnostics& diag)
+{
+    st.details.emplace_back("Disc & assets");
+    st.details.push_back(
+        std::format("Serial: {}", diag.disc_serial[0] != '\0' ? diag.disc_serial : "unknown"));
+    st.details.push_back(
+        std::format("Disc: {}", diag.disc_text[0] != '\0' ? diag.disc_text : "not loaded"));
+    const int assets = svc.asset_count != nullptr ? svc.asset_count() : 0;
+    st.details.push_back(std::format("Scanned area assets: {}", assets));
+    AddAction(st, kActGoAssets, "Open asset browser");
+}
+
+void SelectDiagnosticRow(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row)
+{
+    machine::DevRoomDiagnostics diag{};
+    if (svc.diagnostics == nullptr || !svc.diagnostics(diag))
+    {
+        return;
+    }
+    if (row.id == kDiagRowRuntime)
+    {
+        st.details.emplace_back("Runtime state");
+        st.details.push_back(std::format("Mode {}  Request {}  Field {}", diag.mode, diag.request,
+                                         diag.field ? "yes" : "no"));
+        st.details.push_back(std::format("Area {:03d}  Party {}  Encounters {}", diag.area,
+                                         diag.party_size, diag.encounter_steps));
+        st.details.push_back(
+            std::format("BGM {}  Map {}x{}", diag.bgm, diag.map_width, diag.map_height));
+    }
+    else if (row.id == kDiagRowScenarioCamera)
+    {
+        st.details.emplace_back("Scenario & camera");
+        st.details.push_back(std::format("Scenario S{:02}  Step {}  Substep {}", diag.scenario,
+                                         diag.step, diag.sub_step));
+        st.details.push_back(std::format("Camera ({}, {})  Angle Y {}", diag.camera_x,
+                                         diag.camera_y, diag.camera_angle_y));
+        st.details.push_back(std::format("Scroll target ({}, {})", diag.scroll_x, diag.scroll_y));
+    }
+    else if (row.id == kDiagRowAreaActors)
+    {
+        st.details.emplace_back("Current area & actors");
+        st.details.push_back(std::format("Area {:03d}  {}", diag.area, AreaNameFor(st, diag.area)));
+        st.details.push_back(
+            std::format("Active actors {}  Party {}", diag.actors_active, diag.party_size));
+        st.details.push_back(std::format("Map {}x{}  Encounters {}", diag.map_width,
+                                         diag.map_height, diag.encounter_steps));
+        AddAction(st, kActDiagRelocate, "Relocate party to safe cell");
+    }
+    else if (row.id == kDiagRowDiscAssets)
+    {
+        SelectDiagnosticDiscAssets(st, svc, diag);
+    }
+    else
+    {
+        SelectDiagnosticWorldRoom(st, diag);
+    }
+}
+
+using SelectTabRowFn = void (*)(DevRoomState&, const machine::DevRoom&, const DevRoomRow&);
+
 void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
 {
+    static constexpr std::array<std::pair<DevRoomTab, SelectTabRowFn>, 15> kSelectors{{
+        {DevRoomTab::Areas, SelectAreaRow},
+        {DevRoomTab::Battles, SelectBattleFormationRow},
+        {DevRoomTab::Bosses, SelectBossRow},
+        {DevRoomTab::Enemies, SelectEnemyRow},
+        {DevRoomTab::Items, SelectItemRow},
+        {DevRoomTab::Shops, SelectShopRow},
+        {DevRoomTab::Masters, SelectMasterRow},
+        {DevRoomTab::Abilities, SelectAbilityRow},
+        {DevRoomTab::Party, SelectPartyRow},
+        {DevRoomTab::Battle, SelectLiveBattleRow},
+        {DevRoomTab::Actors, SelectActorRow},
+        {DevRoomTab::Sprites, SelectSpriteRow},
+        {DevRoomTab::Flags, SelectFlagRow},
+        {DevRoomTab::Assets, SelectAssetRow},
+        {DevRoomTab::Diagnostics, SelectDiagnosticRow},
+    }};
     st.details.clear();
     st.actions.clear();
     st.action_cursor = 0;
@@ -854,498 +1405,19 @@ void RefreshSelection(DevRoomState& st, const machine::DevRoom& svc)
     st.list_cursor = std::clamp(st.list_cursor, 0, static_cast<int>(st.visible.size()) - 1);
     const DevRoomRow& row =
         st.rows[static_cast<std::size_t>(st.visible[static_cast<std::size_t>(st.list_cursor)])];
-
     if (row.extension >= 0)
     {
-        machine::DevRoomExtension extension{};
-        machine::DevRoomExtensionRecord record{};
-        if (!ResolveExtension(svc, row.extension, row.extension_record, extension, record))
-        {
-            st.details.emplace_back("Extension entry unavailable.");
-            return;
-        }
-        if (extension.name != nullptr && extension.name[0] != '\0')
-        {
-            st.details.push_back(std::format("Extension: {}", extension.name));
-        }
-        if (record.summary != nullptr && record.summary[0] != '\0')
-        {
-            st.details.emplace_back(record.summary);
-        }
-        if (record.detail != nullptr)
-        {
-            std::string_view text(record.detail);
-            while (!text.empty())
-            {
-                const std::size_t split = text.find('\n');
-                const std::string_view line =
-                    split == std::string_view::npos ? text : text.substr(0, split);
-                if (!line.empty())
-                {
-                    st.details.emplace_back(line);
-                }
-                if (split == std::string_view::npos)
-                {
-                    break;
-                }
-                text.remove_prefix(split + 1);
-            }
-        }
-        if (record.action_label != nullptr && record.action_label[0] != '\0' &&
-            record.invoke != nullptr)
-        {
-            AddAction(st, kActExtension, record.action_label);
-        }
+        SelectExtensionRow(st, svc, row);
         return;
     }
-
-    switch (static_cast<DevRoomTab>(st.tab))
+    const auto tab = static_cast<DevRoomTab>(st.tab);
+    for (const auto& [entry_tab, selector] : kSelectors)
     {
-    case DevRoomTab::Areas:
-        st.details.push_back(std::format("Area {:03d}", row.id));
-        st.details.push_back(AreaNameFor(st, row.id));
-        st.details.emplace_back("Warp places the party on a safe walkable cell.");
-        AddAction(st, kActWarpArea, "Warp here");
-        AddAction(st, kActChoiceFormation, std::format("Formation: {}", st.formation_choice), true);
-        AddAction(st, kActFightAreaFormation, "Load area & fight formation");
-        break;
-    case DevRoomTab::Battles:
-        if (row.disabled)
+        if (entry_tab == tab)
         {
-            st.details.emplace_back("Enter a field area first.");
+            selector(st, svc, row);
             break;
         }
-        {
-            machine::DevRoomFormation formation{};
-            if (svc.formation != nullptr && svc.formation(row.id, formation))
-            {
-                st.details.push_back(std::format("Formation {}", formation.index));
-                st.details.push_back(std::format("Weight {}", formation.weight));
-                for (int i = 0; i < kFormationSlotCount; ++i)
-                {
-                    st.details.push_back(std::format("Slot {}: {}", i + 1, formation.enemies[i]));
-                }
-            }
-        }
-        AddAction(st, kActFightBattleFormation, "Fight formation");
-        break;
-    case DevRoomTab::Bosses:
-    {
-        machine::DevRoomEncounter enc{};
-        if (svc.scripted != nullptr && svc.scripted(row.id, enc))
-        {
-            st.details.push_back(std::format("Scripted battle {:03d}", enc.id));
-            st.details.emplace_back(enc.name);
-            st.details.push_back(
-                std::format("Area: {:03d} {}", enc.area, AreaNameFor(st, enc.area)));
-            st.details.push_back(std::format("Boss slot: {}", enc.boss_slot));
-        }
-        AddAction(st, kActFightEncounter, "Load area & fight");
-        AddAction(st, kActWarpEncounterArea, "Warp to area");
-        break;
-    }
-    case DevRoomTab::Enemies:
-    {
-        machine::DevRoomEnemy enemy{};
-        if (svc.enemy != nullptr && svc.enemy(row.id, enemy))
-        {
-            st.details.emplace_back(enemy.name);
-            st.details.push_back(
-                std::format("Area: {:03d} {}", enemy.area, AreaNameFor(st, enemy.area)));
-            st.details.push_back(std::format("Enemy id {}  Record slot {}", enemy.id, enemy.slot));
-            st.details.push_back(
-                std::format("Lv.{}  HP {}  AP {}", enemy.level, enemy.hp, enemy.ap));
-            st.details.push_back(std::format("PWR {}  DEF {}  AGI {}  INT {}", enemy.power,
-                                             enemy.defense, enemy.agility, enemy.intelligence));
-            st.details.push_back(std::format("EXP {}  Zenny {}", enemy.exp, enemy.zenny));
-            if (enemy.drop_name[0] != '\0')
-            {
-                st.details.push_back(std::format("Steal/drop: {}", enemy.drop_name));
-            }
-            if (enemy.formation >= 0)
-            {
-                st.details.push_back(std::format("First formation: {}", enemy.formation));
-                AddAction(st, kActFightEnemyFormation, "Load area & fight formation");
-            }
-            else
-            {
-                st.details.emplace_back("No local formation references this record.");
-            }
-            AddAction(st, kActWarpEnemyArea, "Warp to area");
-        }
-        break;
-    }
-    case DevRoomTab::Items:
-        if (row.synthetic)
-        {
-            st.details.emplace_back("Give all items & equipment");
-            st.details.emplace_back(
-                "Fills every valid item, weapon, armor, accessory and vital record.");
-            st.details.emplace_back("Standard stacks are set to 255; vital items are set to 1.");
-            AddAction(st, kActGiveAll, "Fill inventory");
-            break;
-        }
-        {
-            machine::DevRoomItem item{};
-            if (svc.item != nullptr && svc.item(row.category, row.id, item))
-            {
-                st.details.emplace_back(item.name);
-                st.details.push_back(std::format("[{}] category {}  id {}",
-                                                 CategoryLabel(item.category), item.category,
-                                                 item.id));
-                st.details.push_back(std::format("Current count: {}", item.count));
-            }
-        }
-        AddAction(st, kActGive1, "Give 1");
-        if (row.category != kItemCategoryVital)
-        {
-            AddAction(st, kActGive10, "Give 10");
-            AddAction(st, kActGive99, "Give 255");
-        }
-        AddAction(st, kActClearItem, "Clear");
-        break;
-    case DevRoomTab::Shops:
-    {
-        machine::DevRoomShop shop{};
-        if (svc.shop != nullptr && svc.shop(row.id, shop))
-        {
-            st.details.emplace_back(shop.name);
-            st.details.push_back(
-                std::format("Shop id {}  Stock items {}", shop.id, shop.item_count));
-            if (svc.shop_stock != nullptr)
-            {
-                std::array<machine::DevRoomShopItem, kShopStockLimit> stock{};
-                const int count =
-                    svc.shop_stock(row.id, stock.data(), static_cast<int>(stock.size()));
-                for (int i = 0; i < count; ++i)
-                {
-                    const machine::DevRoomShopItem& item = stock[static_cast<std::size_t>(i)];
-                    st.details.push_back(
-                        std::format("[{}] {}", CategoryLabel(item.category), item.name));
-                }
-                if (count <= 0)
-                {
-                    st.details.emplace_back("No stock.");
-                }
-            }
-        }
-        AddAction(st, kActGiveShopStock, "Give stock to bag");
-        break;
-    }
-    case DevRoomTab::Masters:
-    {
-        machine::DevRoomMaster master{};
-        if (svc.master != nullptr && svc.master(row.id, master))
-        {
-            st.details.emplace_back(master.name);
-            st.details.push_back(
-                std::format("HP {:+d}  AP {:+d}  PWR {:+d}  DEF {:+d}  AGI {:+d}  INT {:+d}",
-                            master.hp_bonus, master.ap_bonus, master.power_bonus,
-                            master.defense_bonus, master.agility_bonus, master.intelligence_bonus));
-            if (master.skill_count == 0)
-            {
-                st.details.emplace_back("No lessons.");
-            }
-            for (int i = 0; i < machine::kDevRoomMasterSkillCount; ++i)
-            {
-                const int ability_id = master.skill_ability[i];
-                if (ability_id <= 0)
-                {
-                    continue;
-                }
-                std::string name = std::format("Ability {}", ability_id);
-                machine::DevRoomAbility ability{};
-                if (svc.ability != nullptr && svc.ability(ability_id, ability) &&
-                    ability.name[0] != '\0')
-                {
-                    name = ability.name;
-                }
-                st.details.push_back(std::format("Lv.{:>2}  {}", master.skill_level[i], name));
-            }
-        }
-        AddAction(st, kActChoiceTarget,
-                  std::format("Target: {}", CharacterNameFor(svc, st.target_character)), true);
-        AddAction(st, kActSetMaster, "Set as target's master");
-        AddAction(st, kActLearnMasterSkills, "Learn master skills");
-        break;
-    }
-    case DevRoomTab::Abilities:
-    {
-        machine::DevRoomAbility ability{};
-        if (svc.ability != nullptr && svc.ability(row.id, ability))
-        {
-            st.details.emplace_back(ability.name);
-            st.details.push_back(
-                std::format("ID {}  Type: {}", ability.id, TypeLabel(ability.type)));
-            st.details.push_back(std::format("Element {}  Cost {} AP  Power {}", ability.element,
-                                             ability.cost, ability.power));
-        }
-        AddAction(st, kActChoiceTarget,
-                  std::format("Target: {}", CharacterNameFor(svc, st.target_character)), true);
-        AddAction(st, kActLearnAbility, "Learn");
-        AddAction(st, kActEquipAbility, "Replace first slot");
-        AddAction(st, kActClearAbilities, "Clear target's abilities");
-        AddAction(st, kActClearSkillNote, "Clear Skill Note");
-        break;
-    }
-    case DevRoomTab::Party:
-        if (row.synthetic)
-        {
-            st.details.emplace_back("Party & wallet");
-            if (svc.zenny != nullptr)
-            {
-                st.details.push_back(std::format("Current zenny: {}", svc.zenny()));
-            }
-            st.details.emplace_back("Heal restores every saved and active member's HP/AP.");
-            AddAction(st, kActHealParty, "Heal party");
-            AddAction(st, kActRefillPartyAp, "Refill party AP");
-            AddAction(st, kActMaxZenny, "Max zenny");
-            AddAction(st, kActUnlockGenes, "Unlock all genes");
-            break;
-        }
-        {
-            machine::DevRoomCharacter chr{};
-            if (svc.character != nullptr && svc.character(row.id, chr))
-            {
-                st.details.push_back(chr.name[0] != '\0' ? std::string(chr.name)
-                                                         : std::format("Character {}", row.id + 1));
-                st.details.push_back(std::format("ID {}  Level {}", chr.id, chr.level));
-                st.details.push_back(
-                    std::format("HP {}/{}  AP {}/{}", chr.hp, chr.max_hp, chr.ap, chr.max_ap));
-                st.details.emplace_back(chr.active ? "Active party member: yes"
-                                                   : "Active party member: no");
-            }
-        }
-        AddAction(st, kActSetLevel50, "Set Lv 50");
-        AddAction(st, kActSetLevel99, "Set Lv 99");
-        AddAction(st, kActSetLevel1, "Set Lv 1");
-        AddAction(st, kActJoinCharacter, "Join active party");
-        AddAction(st, kActRemoveCharacter, "Remove from party");
-        break;
-    case DevRoomTab::Battle:
-        if (row.synthetic)
-        {
-            st.details.emplace_back("Battle controls");
-            machine::DevRoomBattleState state{};
-            if (svc.battle_state != nullptr && svc.battle_state(state))
-            {
-                if (state.active)
-                {
-                    st.details.push_back(
-                        std::format("Live battle: area {:03d}, encounter {}, round {}", state.area,
-                                    state.encounter, state.round));
-                    st.details.push_back(
-                        std::format("Party {}  Enemies {}", state.party_count, state.enemy_count));
-                }
-                else
-                {
-                    st.details.emplace_back("No live battle. Start a fight from a battle hall.");
-                }
-            }
-            AddAction(st, kActRestorePartyHpAp, "Restore party HP/AP");
-            AddAction(st, kActRefillPartyAp, "Refill party AP");
-            AddAction(st, kActAllEnemies1Hp, "All enemies to 1 HP");
-            AddAction(st, kActRestoreAllEnemies, "Restore all enemies");
-            break;
-        }
-        st.details.push_back(row.label);
-        st.details.push_back(
-            std::format("Slot {}  Max HP {}  Max AP {}", row.slot, row.max_hp, row.max_ap));
-        if (row.enemy)
-        {
-            AddAction(st, kActEnemyHp1, "Set HP 1");
-            AddAction(st, kActEnemyHpMax, "Restore HP");
-        }
-        else
-        {
-            AddAction(st, kActRestorePartyHpAp, "Restore party HP/AP");
-        }
-        break;
-    case DevRoomTab::Actors:
-    {
-        machine::DevRoomActor actor{};
-        if (svc.actor != nullptr && svc.actor(row.id, actor))
-        {
-            st.details.emplace_back(actor.party ? "Party actor" : "Field actor");
-            st.details.push_back(std::format("{}  slot {:02}", actor.name, actor.index));
-            st.details.push_back(std::format("In use: {}  Hidden: {}", actor.in_use ? "yes" : "no",
-                                             actor.hidden ? "yes" : "no"));
-            st.details.push_back(std::format("Mode {}  Dir {}", actor.mode, actor.direction));
-            st.details.push_back(std::format("Sprite {}:{}  Clut {}  {}-bit  Mirror {}",
-                                             actor.sheet_page, actor.sheet_row, actor.clut,
-                                             PaletteBitDepth(actor.palette_mode), actor.mirror));
-            st.details.push_back(std::format("Pos ({}, {})  Z {}  Option {:02X}", actor.x, actor.y,
-                                             actor.z, actor.option_flags));
-            st.details.push_back(std::format(
-                "Script {}:{}  Rec {}  Callback {:02X}  Msg {:04X}", actor.script_section,
-                actor.script_index, actor.script_record, actor.callback_index, actor.message_id));
-            st.details.push_back(std::format(
-                "Flags {:02X}  Active {:02X}  Interact {:02X}  Action {:02X}", actor.flags,
-                actor.active_flags, actor.interaction_flags, actor.action_index));
-            AddAction(st, kActActorWarpParty, "Warp party here");
-            if (!actor.party)
-            {
-                AddAction(st, kActActorBring, "Bring actor to party");
-                AddAction(st, kActActorInteract, "Trigger interaction");
-            }
-            AddAction(st, kActActorToggleHidden, actor.hidden ? "Show actor" : "Hide actor");
-        }
-        break;
-    }
-    case DevRoomTab::Sprites:
-    {
-        machine::DevRoomActor actor{};
-        if (svc.actor != nullptr && svc.actor(row.id, actor))
-        {
-            st.details.emplace_back(actor.party ? "Party sprite" : "Field sprite");
-            st.details.push_back(std::format("{}  slot {:02}", actor.name, actor.index));
-            st.details.push_back(std::format("Sheet page {}  row {}  Frame {:04X}",
-                                             actor.sheet_page, actor.sheet_row,
-                                             actor.script_record));
-            st.details.push_back(std::format("CLUT {}  Palette {}-bit  Mirror {}  Direction {}",
-                                             actor.clut, PaletteBitDepth(actor.palette_mode),
-                                             actor.mirror, actor.direction));
-            st.details.push_back(std::format("Pos ({}, {})  Z {}  Script {:02X}/{:02X}", actor.x,
-                                             actor.y, actor.z, actor.script_index,
-                                             actor.script_section));
-            AddAction(st, kActSpritePagePrev, "Page -");
-            AddAction(st, kActSpritePageNext, "Page +");
-            AddAction(st, kActSpriteRowPrev, "Row -");
-            AddAction(st, kActSpriteRowNext, "Row +");
-            AddAction(st, kActSpriteClutPrev, "Palette -");
-            AddAction(st, kActSpriteClutNext, "Palette +");
-            AddAction(st, kActSpritePalette,
-                      actor.palette_mode ? "Use 4-bit palette" : "Use 8-bit palette");
-            AddAction(st, kActSpriteMirror, "Toggle mirror");
-            AddAction(st, kActSpriteDirection, "Flip facing");
-        }
-        break;
-    }
-    case DevRoomTab::Flags:
-        if (row.synthetic)
-        {
-            machine::DevRoomScenarioState scenario{};
-            if (svc.scenario_state != nullptr && svc.scenario_state(scenario))
-            {
-                st.details.emplace_back("Scenario & puzzle flags");
-                st.details.push_back(std::format("Scenario S{:02}  id {}", scenario.scenario_id,
-                                                 scenario.scenario_id));
-                st.details.push_back(std::format("Step {}  Substep {}  Mode {}", scenario.step,
-                                                 scenario.sub_step, scenario.mode));
-                st.details.push_back(std::format("Flags {:02X}  Timer {}  Encounter steps {}",
-                                                 scenario.flags, scenario.timer,
-                                                 scenario.last_encounter_steps));
-                st.details.emplace_back(
-                    "Toggle individual scenario, event, search or chest bits below.");
-            }
-            AddAction(st, kActScenarioReset, "Reset scenario step");
-            AddAction(st, kActAllChestsOpen, "Open all chests");
-            AddAction(st, kActAllChestsClear, "Clear all chests");
-            AddAction(st, kActAllSpotsFound, "Find all search spots");
-            AddAction(st, kActAllSpotsClear, "Clear search spots");
-            break;
-        }
-        {
-            machine::DevRoomFlag flag{};
-            if (svc.flag != nullptr && svc.flag(row.id, flag))
-            {
-                st.details.emplace_back(flag.group_name);
-                st.details.emplace_back(flag.label);
-                static constexpr std::array<const char*, 5> kFlagKinds = {
-                    "Scenario flag", "Scene event flag", "Search spot", "Chest flag", "Game flag"};
-                const int kind = std::clamp(flag.kind, 0, 4);
-                st.details.emplace_back(kFlagKinds[static_cast<std::size_t>(kind)]);
-                st.details.push_back(std::format("Bit {}  State: {}  (flag {})", flag.bit,
-                                                 flag.value ? "set" : "clear", row.id));
-            }
-        }
-        AddAction(st, kActFlagSet, "Set flag");
-        AddAction(st, kActFlagClear, "Clear flag");
-        AddAction(st, kActFlagToggle, "Toggle flag");
-        break;
-    case DevRoomTab::Assets:
-    {
-        machine::DevRoomAsset asset{};
-        if (svc.asset != nullptr && svc.asset(row.id, asset))
-        {
-            st.details.push_back(std::format("Area {:03d}", asset.area));
-            st.details.push_back(AreaNameFor(st, asset.area));
-            st.details.push_back(std::format("Archive: {}", asset.path));
-            st.details.push_back(
-                std::format("Size {} bytes  ({} KiB)", asset.size, BytesToKiB(asset.size)));
-            st.details.push_back(
-                std::format("TOC entries {}  Enemy records {}", asset.entries, asset.enemies));
-            AddAction(st, kActAssetWarp, "Warp to area");
-        }
-        break;
-    }
-    case DevRoomTab::Diagnostics:
-    {
-        machine::DevRoomDiagnostics diag{};
-        if (svc.diagnostics != nullptr && svc.diagnostics(diag))
-        {
-            if (row.id == kDiagRowRuntime)
-            {
-                st.details.emplace_back("Runtime state");
-                st.details.push_back(std::format("Mode {}  Request {}  Field {}", diag.mode,
-                                                 diag.request, diag.field ? "yes" : "no"));
-                st.details.push_back(std::format("Area {:03d}  Party {}  Encounters {}", diag.area,
-                                                 diag.party_size, diag.encounter_steps));
-                st.details.push_back(
-                    std::format("BGM {}  Map {}x{}", diag.bgm, diag.map_width, diag.map_height));
-            }
-            else if (row.id == kDiagRowScenarioCamera)
-            {
-                st.details.emplace_back("Scenario & camera");
-                st.details.push_back(std::format("Scenario S{:02}  Step {}  Substep {}",
-                                                 diag.scenario, diag.step, diag.sub_step));
-                st.details.push_back(std::format("Camera ({}, {})  Angle Y {}", diag.camera_x,
-                                                 diag.camera_y, diag.camera_angle_y));
-                st.details.push_back(
-                    std::format("Scroll target ({}, {})", diag.scroll_x, diag.scroll_y));
-            }
-            else if (row.id == kDiagRowAreaActors)
-            {
-                st.details.emplace_back("Current area & actors");
-                st.details.push_back(
-                    std::format("Area {:03d}  {}", diag.area, AreaNameFor(st, diag.area)));
-                st.details.push_back(
-                    std::format("Active actors {}  Party {}", diag.actors_active, diag.party_size));
-                st.details.push_back(std::format("Map {}x{}  Encounters {}", diag.map_width,
-                                                 diag.map_height, diag.encounter_steps));
-                AddAction(st, kActDiagRelocate, "Relocate party to safe cell");
-            }
-            else if (row.id == kDiagRowDiscAssets)
-            {
-                st.details.emplace_back("Disc & assets");
-                st.details.push_back(std::format(
-                    "Serial: {}", diag.disc_serial[0] != '\0' ? diag.disc_serial : "unknown"));
-                st.details.push_back(std::format(
-                    "Disc: {}", diag.disc_text[0] != '\0' ? diag.disc_text : "not loaded"));
-                const int assets = svc.asset_count != nullptr ? svc.asset_count() : 0;
-                st.details.push_back(std::format("Scanned area assets: {}", assets));
-                AddAction(st, kActGoAssets, "Open asset browser");
-            }
-            else
-            {
-                st.details.emplace_back("Dev Room world room");
-                st.details.emplace_back("A real field map in the unused retail area slot 190.");
-                st.details.push_back(std::format("Party is {} the world room.",
-                                                 diag.in_world_room ? "inside" : "outside"));
-                st.details.emplace_back(
-                    "Teleport into the plus-shaped den and walk its five halls.");
-                st.details.emplace_back("Step off the pale cream hub pad and back on to return.");
-                if (diag.in_world_room)
-                {
-                    AddAction(st, kActExitWorldRoom, "Return to previous area");
-                }
-                AddAction(st, kActEnterWorldRoom, "Teleport into world room");
-            }
-        }
-        break;
-    }
-    default:
-        break;
     }
     if (st.actions.empty())
     {
@@ -1438,414 +1510,484 @@ void CycleChoice(DevRoomState& st, const DevRoomActionView& action, int delta,
 
 // ---- Action execution and result messages ------------------------------------
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-std::string ActionSuccessMessage(int action_id, const DevRoomRow& row, const machine::DevRoom& svc)
+std::string ItemActionSuccessMessage(int action_id, const DevRoomRow& row,
+                                     const machine::DevRoom& svc)
 {
-    switch (action_id)
+    machine::DevRoomItem item{};
+    int count = 0;
+    if (action_id == kActGive1)
     {
-    case kActGiveAll:
-        return "Filled all item/equipment records.";
-    case kActGive1:
-    case kActGive10:
-    case kActGive99:
-    case kActClearItem:
+        count = 1;
+    }
+    else if (action_id == kActGive10)
     {
-        machine::DevRoomItem item{};
-        int count = 0;
-        if (action_id == kActGive1)
-        {
-            count = 1;
-        }
-        else if (action_id == kActGive10)
-        {
-            count = kDevRoomGiveTen;
-        }
-        else if (action_id == kActGive99)
-        {
-            count = kDevRoomGiveMax;
-        }
-        const std::string name =
-            svc.item != nullptr && svc.item(row.category, row.id, item) ? item.name : "item";
-        if (count == 0)
-        {
-            return std::format("Cleared {}.", name);
-        }
-        return std::format("Set {} to {}.", name, count);
+        count = kDevRoomGiveTen;
     }
-    case kActGiveShopStock:
-        return "Added shop stock to the bag.";
-    case kActSetMaster:
-        return "Assigned master to target.";
-    case kActLearnMasterSkills:
-        return "Taught master skills to target.";
-    case kActLearnAbility:
-        return "Learned ability on target.";
-    case kActEquipAbility:
-        return "Replaced the first ability slot.";
-    case kActClearAbilities:
-        return "Cleared target's abilities.";
-    case kActClearSkillNote:
-        return "Cleared the Skill Note.";
-    case kActHealParty:
-    case kActRestorePartyHpAp:
-        return "Restored party HP/AP.";
-    case kActMaxZenny:
-        return "Set zenny to 9999999.";
-    case kActUnlockGenes:
-        return "Unlocked all 18 dragon genes.";
-    case kActSetLevel50:
-        return std::format("Set target level to {}.", kDevRoomLevelFifty);
-    case kActSetLevel99:
-        return std::format("Set target level to {}.", kDevRoomLevelNinetyNine);
-    case kActSetLevel1:
-        return "Set target level to 1.";
-    case kActRefillPartyAp:
-        return "Refilled party AP.";
-    case kActAllEnemies1Hp:
-        return "Set all live enemies to 1 HP.";
-    case kActRestoreAllEnemies:
-        return "Restored all live enemies to full HP.";
-    case kActEnemyHp1:
-        return "Set enemy HP to 1.";
-    case kActEnemyHpMax:
-        return "Restored enemy HP.";
-    case kActActorWarpParty:
-        return "Moved party to actor.";
-    case kActActorBring:
-        return "Moved actor to party.";
-    case kActActorInteract:
-        return "Queued actor interaction.";
-    case kActActorToggleHidden:
-        return "Toggled actor visibility.";
-    case kActSpritePagePrev:
-    case kActSpritePageNext:
-    case kActSpriteRowPrev:
-    case kActSpriteRowNext:
-    case kActSpriteClutPrev:
-    case kActSpriteClutNext:
-    case kActSpritePalette:
-    case kActSpriteMirror:
-    case kActSpriteDirection:
-        return "Updated sprite.";
-    case kActFlagSet:
-    case kActFlagClear:
-    case kActFlagToggle:
-        return "Updated flag.";
-    case kActScenarioReset:
-        return "Reset scenario step.";
-    case kActAllChestsOpen:
-        return "Opened all chest flags.";
-    case kActAllChestsClear:
-        return "Cleared all chest flags.";
-    case kActAllSpotsFound:
-        return "Marked all search spots found.";
-    case kActAllSpotsClear:
-        return "Cleared all search spot flags.";
-    case kActGoAssets:
-        return "Opened asset browser.";
-    default:
-        return "Done.";
+    else if (action_id == kActGive99)
+    {
+        count = kDevRoomGiveMax;
     }
+    const std::string name =
+        svc.item != nullptr && svc.item(row.category, row.id, item) ? item.name : "item";
+    return count == 0 ? std::format("Cleared {}.", name) : std::format("Set {} to {}.", name, count);
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-ActionResult ExecuteAction(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row,
-                           const DevRoomActionView& action, OverlayState& ov)
+constexpr std::array<std::pair<int, const char*>, 39> kActionSuccessMessages{{
+    {kActGiveAll, "Filled all item/equipment records."},
+    {kActGiveShopStock, "Added shop stock to the bag."},
+    {kActSetMaster, "Assigned master to target."},
+    {kActLearnMasterSkills, "Taught master skills to target."},
+    {kActLearnAbility, "Learned ability on target."},
+    {kActEquipAbility, "Replaced the first ability slot."},
+    {kActClearAbilities, "Cleared target's abilities."},
+    {kActClearSkillNote, "Cleared the Skill Note."},
+    {kActHealParty, "Restored party HP/AP."},
+    {kActRestorePartyHpAp, "Restored party HP/AP."},
+    {kActMaxZenny, "Set zenny to 9999999."},
+    {kActUnlockGenes, "Unlocked all 18 dragon genes."},
+    {kActSetLevel1, "Set target level to 1."},
+    {kActRefillPartyAp, "Refilled party AP."},
+    {kActAllEnemies1Hp, "Set all live enemies to 1 HP."},
+    {kActRestoreAllEnemies, "Restored all live enemies to full HP."},
+    {kActEnemyHp1, "Set enemy HP to 1."},
+    {kActEnemyHpMax, "Restored enemy HP."},
+    {kActActorWarpParty, "Moved party to actor."},
+    {kActActorBring, "Moved actor to party."},
+    {kActActorInteract, "Queued actor interaction."},
+    {kActActorToggleHidden, "Toggled actor visibility."},
+    {kActSpritePagePrev, "Updated sprite."},
+    {kActSpritePageNext, "Updated sprite."},
+    {kActSpriteRowPrev, "Updated sprite."},
+    {kActSpriteRowNext, "Updated sprite."},
+    {kActSpriteClutPrev, "Updated sprite."},
+    {kActSpriteClutNext, "Updated sprite."},
+    {kActSpritePalette, "Updated sprite."},
+    {kActSpriteMirror, "Updated sprite."},
+    {kActSpriteDirection, "Updated sprite."},
+    {kActFlagSet, "Updated flag."},
+    {kActFlagClear, "Updated flag."},
+    {kActFlagToggle, "Updated flag."},
+    {kActScenarioReset, "Reset scenario step."},
+    {kActAllChestsOpen, "Opened all chest flags."},
+    {kActAllChestsClear, "Cleared all chest flags."},
+    {kActAllSpotsFound, "Marked all search spots found."},
+    {kActAllSpotsClear, "Cleared all search spot flags."},
+}};
+
+std::string ActionSuccessMessage(int action_id, const DevRoomRow& row, const machine::DevRoom& svc)
 {
-    const int id = action.id;
-    bool ok = false;
-    bool queued = false;
-    const int row_id = row.id;
-    const int row_category = row.category;
-    const int row_area = row.area;
-    const int row_formation = row.formation;
-    const int row_max_hp = row.max_hp;
-    const int row_extension = row.extension;
-    const int row_extension_record = row.extension_record;
-
-    if (id == kActExtension)
+    if (action_id == kActGive1 || action_id == kActGive10 || action_id == kActGive99 ||
+        action_id == kActClearItem)
     {
-        machine::DevRoomExtension extension{};
-        machine::DevRoomExtensionRecord record{};
-        if (!ResolveExtension(svc, row_extension, row_extension_record, extension, record) ||
-            record.invoke == nullptr)
-        {
-            st.result = "Extension entry unavailable.";
-            overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Error);
-            return ActionResult::Failed;
-        }
-        std::array<char, kDevRoomResultCap> message{};
-        const bool ran =
-            record.invoke(record.context, row_extension_record, message.data(), message.size());
-        if (message[0] != '\0')
-        {
-            st.result = message.data();
-        }
-        else
-        {
-            st.result = ran ? "Extension action complete." : "Extension action failed.";
-        }
-        RefreshAll(st, svc);
-        overlay_detail::PlayUISfx(ov,
-                                  ran ? machine::SkinSfxId::Confirm : machine::SkinSfxId::Error);
-        return ran ? ActionResult::Done : ActionResult::Failed;
+        return ItemActionSuccessMessage(action_id, row, svc);
     }
+    if (action_id == kActSetLevel50)
+    {
+        return std::format("Set target level to {}.", kDevRoomLevelFifty);
+    }
+    if (action_id == kActSetLevel99)
+    {
+        return std::format("Set target level to {}.", kDevRoomLevelNinetyNine);
+    }
+    if (action_id == kActGoAssets)
+    {
+        return "Opened asset browser.";
+    }
+    for (const auto& [entry_id, message] : kActionSuccessMessages)
+    {
+        if (entry_id == action_id)
+        {
+            return message;
+        }
+    }
+    return "Done.";
+}
 
+ActionResult ExecuteExtensionAction(DevRoomState& st, const machine::DevRoom& svc,
+                                    const DevRoomRow& row, OverlayState& ov)
+{
+    machine::DevRoomExtension extension{};
+    machine::DevRoomExtensionRecord record{};
+    if (!ResolveExtension(svc, row.extension, row.extension_record, extension, record) ||
+        record.invoke == nullptr)
+    {
+        st.result = "Extension entry unavailable.";
+        overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Error);
+        return ActionResult::Failed;
+    }
+    std::array<char, kDevRoomResultCap> message{};
+    const bool ran =
+        record.invoke(record.context, row.extension_record, message.data(), message.size());
+    if (message[0] != '\0')
+    {
+        st.result = message.data();
+    }
+    else
+    {
+        st.result = ran ? "Extension action complete." : "Extension action failed.";
+    }
+    RefreshAll(st, svc);
+    overlay_detail::PlayUISfx(ov, ran ? machine::SkinSfxId::Confirm : machine::SkinSfxId::Error);
+    return ran ? ActionResult::Done : ActionResult::Failed;
+}
+
+bool WarpToEncounterArea(const machine::DevRoom& svc, int encounter_id)
+{
+    machine::DevRoomEncounter enc{};
+    return svc.scripted != nullptr && svc.scripted(encounter_id, enc) && svc.warp_area != nullptr &&
+           svc.warp_area(enc.area);
+}
+
+bool FightCurrentBattleFormation(const machine::DevRoom& svc, int formation_id)
+{
+    machine::DevRoomBattleState state{};
+    const int area = svc.battle_state != nullptr && svc.battle_state(state) ? state.area : -1;
+    return area >= 0 && svc.fight_formation != nullptr && svc.fight_formation(area, formation_id);
+}
+
+bool RelocateViaDiagnostics(const machine::DevRoom& svc)
+{
+    machine::DevRoomDiagnostics diag{};
+    return svc.diagnostics != nullptr && svc.diagnostics(diag) && svc.warp_area != nullptr &&
+           svc.warp_area(diag.area);
+}
+
+bool TryExecuteFightAction(const DevRoomState& st, const machine::DevRoom& svc,
+                           const DevRoomRow& row, int id, bool& ok)
+{
+    if (id == kActFightAreaFormation)
+    {
+        ok = svc.fight_formation != nullptr && svc.fight_formation(row.id, st.formation_choice);
+        return true;
+    }
+    if (id == kActFightBattleFormation)
+    {
+        ok = FightCurrentBattleFormation(svc, row.id);
+        return true;
+    }
+    if (id == kActFightEncounter)
+    {
+        ok = svc.fight_encounter != nullptr && svc.fight_encounter(row.id);
+        return true;
+    }
+    if (id == kActFightEnemyFormation)
+    {
+        ok = row.formation >= 0 && svc.fight_formation != nullptr &&
+             svc.fight_formation(row.area, row.formation);
+        return true;
+    }
+    return false;
+}
+
+bool TryExecuteWarpAction(const DevRoomState& st, const machine::DevRoom& svc,
+                          const DevRoomRow& row, int id, bool& ok)
+{
+    if (TryExecuteFightAction(st, svc, row, id, ok))
+    {
+        return true;
+    }
     switch (id)
     {
     case kActWarpArea:
-        queued = true;
-        ok = svc.warp_area != nullptr && svc.warp_area(row_id);
-        break;
-    case kActFightAreaFormation:
-        queued = true;
-        ok = svc.fight_formation != nullptr && svc.fight_formation(row_id, st.formation_choice);
-        break;
-    case kActFightBattleFormation:
-    {
-        queued = true;
-        machine::DevRoomBattleState state{};
-        const int area = svc.battle_state != nullptr && svc.battle_state(state) ? state.area : -1;
-        ok = area >= 0 && svc.fight_formation != nullptr && svc.fight_formation(area, row_id);
-        break;
-    }
-    case kActFightEncounter:
-        queued = true;
-        ok = svc.fight_encounter != nullptr && svc.fight_encounter(row_id);
-        break;
+        ok = svc.warp_area != nullptr && svc.warp_area(row.id);
+        return true;
     case kActWarpEncounterArea:
-    {
-        queued = true;
-        machine::DevRoomEncounter enc{};
-        ok = svc.scripted != nullptr && svc.scripted(row_id, enc) && svc.warp_area != nullptr &&
-             svc.warp_area(enc.area);
-        break;
-    }
-    case kActFightEnemyFormation:
-        queued = true;
-        ok = row_formation >= 0 && svc.fight_formation != nullptr &&
-             svc.fight_formation(row_area, row_formation);
-        break;
+        ok = WarpToEncounterArea(svc, row.id);
+        return true;
     case kActWarpEnemyArea:
-        queued = true;
-        ok = svc.warp_area != nullptr && svc.warp_area(row_area);
-        break;
-    case kActJoinCharacter:
-        queued = true;
-        ok = svc.join_character != nullptr && svc.join_character(row_id);
-        break;
-    case kActRemoveCharacter:
-        queued = true;
-        ok = svc.remove_character != nullptr && svc.remove_character(row_id);
-        break;
-    case kActGiveAll:
+    case kActAssetWarp:
+        ok = svc.warp_area != nullptr && svc.warp_area(row.area);
+        return true;
+    case kActDiagRelocate:
+        ok = RelocateViaDiagnostics(svc);
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool TryExecuteQueuedAction(const DevRoomState& st, const machine::DevRoom& svc,
+                            const DevRoomRow& row, int id, bool& ok)
+{
+    if (TryExecuteWarpAction(st, svc, row, id, ok))
+    {
+        return true;
+    }
+    if (id == kActJoinCharacter)
+    {
+        ok = svc.join_character != nullptr && svc.join_character(row.id);
+        return true;
+    }
+    if (id == kActRemoveCharacter)
+    {
+        ok = svc.remove_character != nullptr && svc.remove_character(row.id);
+        return true;
+    }
+    if (id == kActEnterWorldRoom)
+    {
+        ok = svc.enter_world_room != nullptr && svc.enter_world_room();
+        return true;
+    }
+    if (id == kActExitWorldRoom)
+    {
+        ok = svc.exit_world_room != nullptr && svc.exit_world_room();
+        return true;
+    }
+    return false;
+}
+
+bool TryExecuteItemAction(const machine::DevRoom& svc, const DevRoomRow& row, int id, bool& ok)
+{
+    if (id == kActGiveAll)
+    {
         ok = svc.give_all_items != nullptr && svc.give_all_items();
-        break;
-    case kActGive1:
-        ok = svc.give_item != nullptr && svc.give_item(row_category, row_id, 1);
-        break;
-    case kActGive10:
-        ok = svc.give_item != nullptr && svc.give_item(row_category, row_id, kDevRoomGiveTen);
-        break;
-    case kActGive99:
-        ok = svc.give_item != nullptr && svc.give_item(row_category, row_id, kDevRoomGiveMax);
-        break;
-    case kActClearItem:
-        ok = svc.give_item != nullptr && svc.give_item(row_category, row_id, 0);
-        break;
-    case kActGiveShopStock:
-        ok = svc.give_shop_stock != nullptr && svc.give_shop_stock(row_id);
-        break;
+        return true;
+    }
+    if (id == kActGiveShopStock)
+    {
+        ok = svc.give_shop_stock != nullptr && svc.give_shop_stock(row.id);
+        return true;
+    }
+    static constexpr std::array<std::pair<int, int>, 4> kGiveCounts{{
+        {kActGive1, 1},
+        {kActGive10, kDevRoomGiveTen},
+        {kActGive99, kDevRoomGiveMax},
+        {kActClearItem, 0},
+    }};
+    for (const auto& [entry_id, count] : kGiveCounts)
+    {
+        if (entry_id == id)
+        {
+            ok = svc.give_item != nullptr && svc.give_item(row.category, row.id, count);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TryExecutePartyAndAbilityAction(const DevRoomState& st, const machine::DevRoom& svc,
+                                     const DevRoomRow& row, int id, bool& ok)
+{
+    switch (id)
+    {
     case kActSetMaster:
-        ok = svc.set_master != nullptr && svc.set_master(st.target_character, row_id);
-        break;
+        ok = svc.set_master != nullptr && svc.set_master(st.target_character, row.id);
+        return true;
     case kActLearnMasterSkills:
         ok = svc.learn_master_skills != nullptr &&
-             svc.learn_master_skills(st.target_character, row_id);
-        break;
+             svc.learn_master_skills(st.target_character, row.id);
+        return true;
     case kActLearnAbility:
-        ok = svc.learn_ability != nullptr && svc.learn_ability(st.target_character, row_id);
-        break;
+        ok = svc.learn_ability != nullptr && svc.learn_ability(st.target_character, row.id);
+        return true;
     case kActEquipAbility:
-        ok = svc.equip_ability != nullptr && svc.equip_ability(st.target_character, row_id);
-        break;
+        ok = svc.equip_ability != nullptr && svc.equip_ability(st.target_character, row.id);
+        return true;
     case kActClearAbilities:
         ok = svc.clear_abilities != nullptr && svc.clear_abilities(st.target_character);
-        break;
+        return true;
     case kActClearSkillNote:
         ok = svc.clear_skill_note != nullptr && svc.clear_skill_note();
-        break;
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool TryExecutePartyStatAction(const machine::DevRoom& svc, const DevRoomRow& row, int id, bool& ok)
+{
+    static constexpr std::array<std::pair<int, int>, 3> kLevelTargets{{
+        {kActSetLevel50, kDevRoomLevelFifty},
+        {kActSetLevel99, kDevRoomLevelNinetyNine},
+        {kActSetLevel1, 1},
+    }};
+    for (const auto& [entry_id, level] : kLevelTargets)
+    {
+        if (entry_id == id)
+        {
+            ok = svc.set_level != nullptr && svc.set_level(row.id, level);
+            return true;
+        }
+    }
+    switch (id)
+    {
     case kActHealParty:
     case kActRestorePartyHpAp:
         ok = svc.heal_party != nullptr && svc.heal_party();
-        break;
+        return true;
     case kActMaxZenny:
         ok = svc.max_zenny != nullptr && svc.max_zenny();
-        break;
+        return true;
     case kActUnlockGenes:
         ok = svc.unlock_genes != nullptr && svc.unlock_genes();
-        break;
-    case kActSetLevel50:
-        ok = svc.set_level != nullptr && svc.set_level(row_id, kDevRoomLevelFifty);
-        break;
-    case kActSetLevel99:
-        ok = svc.set_level != nullptr && svc.set_level(row_id, kDevRoomLevelNinetyNine);
-        break;
-    case kActSetLevel1:
-        ok = svc.set_level != nullptr && svc.set_level(row_id, 1);
-        break;
+        return true;
     case kActRefillPartyAp:
         ok = svc.refill_party_ap != nullptr && svc.refill_party_ap();
-        break;
-    case kActAllEnemies1Hp:
-    case kActRestoreAllEnemies:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool SetAllEnemiesHp(const machine::DevRoom& svc, bool one_hp)
+{
+    machine::DevRoomBattleState state{};
+    if (svc.battle_state == nullptr || !svc.battle_state(state) || !state.active ||
+        svc.battle_slots == nullptr || svc.set_enemy_hp == nullptr)
     {
-        machine::DevRoomBattleState state{};
-        if (svc.battle_state == nullptr || !svc.battle_state(state) || !state.active ||
-            svc.battle_slots == nullptr || svc.set_enemy_hp == nullptr)
+        return false;
+    }
+    std::array<machine::DevRoomBattleSlot, kBattleSlotCapacity> slots{};
+    const int count = svc.battle_slots(slots.data(), static_cast<int>(slots.size()));
+    bool found = false;
+    bool ok = true;
+    for (int i = 0; i < count; ++i)
+    {
+        const machine::DevRoomBattleSlot& slot = slots[static_cast<std::size_t>(i)];
+        if (slot.party)
+        {
+            continue;
+        }
+        found = true;
+        if (!svc.set_enemy_hp(slot.slot, one_hp ? 1 : slot.max_hp))
         {
             ok = false;
-            break;
         }
-        std::array<machine::DevRoomBattleSlot, kBattleSlotCapacity> slots{};
-        const int count = svc.battle_slots(slots.data(), static_cast<int>(slots.size()));
-        bool found = false;
-        ok = true;
-        for (int i = 0; i < count; ++i)
-        {
-            const machine::DevRoomBattleSlot& slot = slots[static_cast<std::size_t>(i)];
-            if (slot.party)
-            {
-                continue;
-            }
-            found = true;
-            const int hp = id == kActAllEnemies1Hp ? 1 : slot.max_hp;
-            if (!svc.set_enemy_hp(slot.slot, hp))
-            {
-                ok = false;
-            }
-        }
-        ok = ok && found;
-        break;
     }
-    case kActEnemyHp1:
-        ok = svc.set_enemy_hp != nullptr && svc.set_enemy_hp(row_id, 1);
-        break;
-    case kActEnemyHpMax:
-        ok = svc.set_enemy_hp != nullptr && svc.set_enemy_hp(row_id, row_max_hp);
-        break;
-    case kActActorWarpParty:
-        ok = svc.warp_party_to_actor != nullptr && svc.warp_party_to_actor(row_id);
-        break;
-    case kActActorBring:
-        ok = svc.bring_actor_to_party != nullptr && svc.bring_actor_to_party(row_id);
-        break;
-    case kActActorInteract:
-        ok = svc.trigger_actor_interaction != nullptr && svc.trigger_actor_interaction(row_id);
-        break;
-    case kActActorToggleHidden:
+    return ok && found;
+}
+
+bool TryExecuteActorSpriteAction(const machine::DevRoom& svc, const DevRoomRow& row, int id,
+                                 bool& ok)
+{
+    if (id == kActActorWarpParty)
+    {
+        ok = svc.warp_party_to_actor != nullptr && svc.warp_party_to_actor(row.id);
+        return true;
+    }
+    if (id == kActActorBring)
+    {
+        ok = svc.bring_actor_to_party != nullptr && svc.bring_actor_to_party(row.id);
+        return true;
+    }
+    if (id == kActActorInteract)
+    {
+        ok = svc.trigger_actor_interaction != nullptr && svc.trigger_actor_interaction(row.id);
+        return true;
+    }
+    if (id == kActActorToggleHidden)
     {
         machine::DevRoomActor actor{};
-        ok = svc.actor != nullptr && svc.actor(row_id, actor) && svc.set_actor_hidden != nullptr &&
-             svc.set_actor_hidden(row_id, !actor.hidden);
-        break;
+        ok = svc.actor != nullptr && svc.actor(row.id, actor) && svc.set_actor_hidden != nullptr &&
+             svc.set_actor_hidden(row.id, !actor.hidden);
+        return true;
     }
-    case kActSpritePagePrev:
-        ok = svc.cycle_actor_sprite != nullptr &&
-             svc.cycle_actor_sprite(row_id, kSpritePartPage, -1);
-        break;
-    case kActSpritePageNext:
-        ok =
-            svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, kSpritePartPage, 1);
-        break;
-    case kActSpriteRowPrev:
-        ok =
-            svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, kSpritePartRow, -1);
-        break;
-    case kActSpriteRowNext:
-        ok = svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, kSpritePartRow, 1);
-        break;
-    case kActSpriteClutPrev:
-        ok = svc.cycle_actor_sprite != nullptr &&
-             svc.cycle_actor_sprite(row_id, kSpritePartClut, -1);
-        break;
-    case kActSpriteClutNext:
-        ok =
-            svc.cycle_actor_sprite != nullptr && svc.cycle_actor_sprite(row_id, kSpritePartClut, 1);
-        break;
-    case kActSpritePalette:
-        ok = svc.cycle_actor_sprite != nullptr &&
-             svc.cycle_actor_sprite(row_id, kSpritePartPalette, 1);
-        break;
-    case kActSpriteMirror:
-        ok = svc.cycle_actor_sprite != nullptr &&
-             svc.cycle_actor_sprite(row_id, kSpritePartMirror, 1);
-        break;
-    case kActSpriteDirection:
-        ok = svc.cycle_actor_sprite != nullptr &&
-             svc.cycle_actor_sprite(row_id, kSpritePartDirection, 1);
-        break;
-    case kActFlagSet:
-        ok = svc.set_flag != nullptr && svc.set_flag(row_id, true);
-        break;
-    case kActFlagClear:
-        ok = svc.set_flag != nullptr && svc.set_flag(row_id, false);
-        break;
-    case kActFlagToggle:
+    struct SpriteCmd
     {
-        machine::DevRoomFlag flag{};
-        ok = svc.flag != nullptr && svc.flag(row_id, flag) && svc.set_flag != nullptr &&
-             svc.set_flag(row_id, !flag.value);
-        break;
+        int id;
+        int part;
+        int delta;
+    };
+    static constexpr std::array<SpriteCmd, 9> kSpriteCmds{{
+        {kActSpritePagePrev, kSpritePartPage, -1},
+        {kActSpritePageNext, kSpritePartPage, 1},
+        {kActSpriteRowPrev, kSpritePartRow, -1},
+        {kActSpriteRowNext, kSpritePartRow, 1},
+        {kActSpriteClutPrev, kSpritePartClut, -1},
+        {kActSpriteClutNext, kSpritePartClut, 1},
+        {kActSpritePalette, kSpritePartPalette, 1},
+        {kActSpriteMirror, kSpritePartMirror, 1},
+        {kActSpriteDirection, kSpritePartDirection, 1},
+    }};
+    for (const SpriteCmd& cmd : kSpriteCmds)
+    {
+        if (cmd.id == id)
+        {
+            ok = svc.cycle_actor_sprite != nullptr &&
+                 svc.cycle_actor_sprite(row.id, cmd.part, cmd.delta);
+            return true;
+        }
     }
+    return false;
+}
+
+bool ToggleSingleFlag(const machine::DevRoom& svc, int flag_id)
+{
+    machine::DevRoomFlag flag{};
+    return svc.flag != nullptr && svc.flag(flag_id, flag) && svc.set_flag != nullptr &&
+           svc.set_flag(flag_id, !flag.value);
+}
+
+bool TryExecuteFlagAction(const machine::DevRoom& svc, const DevRoomRow& row, int id, bool& ok)
+{
+    switch (id)
+    {
+    case kActFlagSet:
+    case kActFlagClear:
+        ok = svc.set_flag != nullptr && svc.set_flag(row.id, id == kActFlagSet);
+        return true;
+    case kActFlagToggle:
+        ok = ToggleSingleFlag(svc, row.id);
+        return true;
     case kActScenarioReset:
         ok = svc.reset_scenario_step != nullptr && svc.reset_scenario_step();
-        break;
+        return true;
     case kActAllChestsOpen:
-        ok = svc.set_all_chests != nullptr && svc.set_all_chests(true);
-        break;
     case kActAllChestsClear:
-        ok = svc.set_all_chests != nullptr && svc.set_all_chests(false);
-        break;
+        ok = svc.set_all_chests != nullptr && svc.set_all_chests(id == kActAllChestsOpen);
+        return true;
     case kActAllSpotsFound:
-        ok = svc.set_all_search_spots != nullptr && svc.set_all_search_spots(true);
-        break;
     case kActAllSpotsClear:
-        ok = svc.set_all_search_spots != nullptr && svc.set_all_search_spots(false);
-        break;
-    case kActAssetWarp:
-        queued = true;
-        ok = svc.warp_area != nullptr && svc.warp_area(row_area);
-        break;
-    case kActDiagRelocate:
-    {
-        queued = true;
-        machine::DevRoomDiagnostics diag{};
-        ok = svc.diagnostics != nullptr && svc.diagnostics(diag) && svc.warp_area != nullptr &&
-             svc.warp_area(diag.area);
-        break;
+        ok = svc.set_all_search_spots != nullptr &&
+             svc.set_all_search_spots(id == kActAllSpotsFound);
+        return true;
+    default:
+        return false;
     }
-    case kActEnterWorldRoom:
-        queued = true;
-        ok = svc.enter_world_room != nullptr && svc.enter_world_room();
-        break;
-    case kActExitWorldRoom:
-        queued = true;
-        ok = svc.exit_world_room != nullptr && svc.exit_world_room();
-        break;
-    case kActGoAssets:
+}
+
+bool ExecuteImmediateAction(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row,
+                            int id)
+{
+    bool ok = false;
+    if (TryExecuteItemAction(svc, row, id, ok) ||
+        TryExecutePartyAndAbilityAction(st, svc, row, id, ok) ||
+        TryExecutePartyStatAction(svc, row, id, ok) ||
+        TryExecuteActorSpriteAction(svc, row, id, ok) || TryExecuteFlagAction(svc, row, id, ok))
+    {
+        return ok;
+    }
+    if (id == kActAllEnemies1Hp || id == kActRestoreAllEnemies)
+    {
+        return SetAllEnemiesHp(svc, id == kActAllEnemies1Hp);
+    }
+    if (id == kActEnemyHp1 || id == kActEnemyHpMax)
+    {
+        return svc.set_enemy_hp != nullptr &&
+               svc.set_enemy_hp(row.id, id == kActEnemyHp1 ? 1 : row.max_hp);
+    }
+    if (id == kActGoAssets)
+    {
         st.tab = static_cast<int>(DevRoomTab::Assets);
         st.map_room = RoomForTab(st.tab);
         st.search.clear();
         st.list_cursor = 0;
         st.list_scroll = 0;
-        ok = true;
-        break;
-    default:
-        break;
+        return true;
     }
+    return false;
+}
 
-    if (queued)
+ActionResult ExecuteAction(DevRoomState& st, const machine::DevRoom& svc, const DevRoomRow& row,
+                           const DevRoomActionView& action, OverlayState& ov)
+{
+    const int id = action.id;
+    if (id == kActExtension)
+    {
+        return ExecuteExtensionAction(st, svc, row, ov);
+    }
+    bool ok = false;
+    if (TryExecuteQueuedAction(st, svc, row, id, ok))
     {
         if (ok)
         {
@@ -1857,6 +1999,7 @@ ActionResult ExecuteAction(DevRoomState& st, const machine::DevRoom& svc, const 
         overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Error);
         return ActionResult::Failed;
     }
+    ok = ExecuteImmediateAction(st, svc, row, id);
     if (ok)
     {
         st.result = ActionSuccessMessage(id, row, svc);
@@ -1872,7 +2015,24 @@ ActionResult ExecuteAction(DevRoomState& st, const machine::DevRoom& svc, const 
 // ---- Overlay drawing ----------------------------------------------------------
 
 // NOLINTBEGIN(readability-magic-numbers, readability-math-missing-parentheses)
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
+std::string_view NextWrappedWord(std::string_view text, std::size_t& pos)
+{
+    while (pos < text.size() && text[pos] == ' ')
+    {
+        ++pos;
+    }
+    if (pos >= text.size())
+    {
+        return {};
+    }
+    const std::size_t end = text.find(' ', pos);
+    const std::size_t next = end == std::string_view::npos ? text.size() : end;
+    const std::string_view word = text.substr(pos, next - pos);
+    pos = next;
+    return word;
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 float DrawWrappedText(const Canvas& c, std::string_view text, float x, float y, float max_w,
                       float font, float line_h, Color4 col, float alpha,
                       const theme::UITheme& ui_theme, int max_lines = kDrawAllLines)
@@ -1881,32 +2041,27 @@ float DrawWrappedText(const Canvas& c, std::string_view text, float x, float y, 
     {
         return y;
     }
+    const auto emit_line = [&](std::string_view value, int& lines)
+    {
+        DrawUIText(c, {x, y}, font, col, alpha, FitUIText(c, value, font, max_w, ui_theme),
+                   ui_theme);
+        y += line_h;
+        ++lines;
+    };
     std::string line;
     int lines = 0;
     std::size_t pos = 0;
-    while (pos < text.size() && lines < max_lines)
+    while (lines < max_lines)
     {
-        while (pos < text.size() && text[pos] == ' ')
-        {
-            ++pos;
-        }
-        if (pos >= text.size())
+        const std::string_view word = NextWrappedWord(text, pos);
+        if (word.empty())
         {
             break;
         }
-        std::size_t end = text.find(' ', pos);
-        if (end == std::string_view::npos)
-        {
-            end = text.size();
-        }
-        const std::string_view word = text.substr(pos, end - pos);
         std::string candidate = line.empty() ? std::string(word) : line + " " + std::string(word);
         if (!line.empty() && MeasureUIText(c, candidate, font, ui_theme).x > max_w)
         {
-            DrawUIText(c, {x, y}, font, col, alpha, FitUIText(c, line, font, max_w, ui_theme),
-                       ui_theme);
-            y += line_h;
-            ++lines;
+            emit_line(line, lines);
             if (lines >= max_lines)
             {
                 return y;
@@ -1916,22 +2071,16 @@ float DrawWrappedText(const Canvas& c, std::string_view text, float x, float y, 
         }
         if (line.empty() && MeasureUIText(c, candidate, font, ui_theme).x > max_w)
         {
-            DrawUIText(c, {x, y}, font, col, alpha, FitUIText(c, candidate, font, max_w, ui_theme),
-                       ui_theme);
-            y += line_h;
-            ++lines;
+            emit_line(candidate, lines);
         }
         else
         {
             line = std::move(candidate);
         }
-        pos = end;
     }
     if (!line.empty() && lines < max_lines)
     {
-        DrawUIText(c, {x, y}, font, col, alpha, FitUIText(c, line, font, max_w, ui_theme),
-                   ui_theme);
-        y += line_h;
+        emit_line(line, lines);
     }
     return y;
 }
@@ -2358,19 +2507,9 @@ void DrawMapView(const Canvas& c, const DevRoomState& st, const Rect& body,
                ui_theme);
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-void DrawHallView(const Canvas& c, const DevRoomState& st, const Rect& body,
-                  const theme::UITheme& ui_theme, float font)
+Rect DrawHallSearchBox(const Canvas& c, const DevRoomState& st, const Rect& left,
+                        const theme::UITheme& ui_theme, float font, float pad)
 {
-    const float pad = font * 0.8F;
-    const float gap = font * 0.9F;
-    const Rect left{body.x0, body.y0, body.x0 + body.W() * 0.42F, body.y1};
-    const Rect right{left.x1 + gap, body.y0, body.x1, body.y1};
-    DrawGameSubBox(c, left, ui_theme, 0.94F);
-    DrawGameSubBox(c, right, ui_theme, 0.95F);
-    c.Note(ProbeKind::Region, "dev_room_list", left);
-    c.Note(ProbeKind::Region, "dev_room_detail", right);
-
     const float search_h = font * 1.9F;
     const Rect search_rect{left.x0 + pad * 0.6F, left.y0 + pad * 0.6F, left.x1 - pad * 0.6F,
                            left.y0 + pad * 0.6F + search_h};
@@ -2394,7 +2533,53 @@ void DrawHallView(const Canvas& c, const DevRoomState& st, const Rect& body,
                font * 0.92F, st.search.empty() ? ui_theme.text_muted : ui_theme.text_primary, 1.0F,
                FitUIText(c, search_text, font * 0.92F, search_rect.W() - font * 2.0F, ui_theme),
                ui_theme);
+    return search_rect;
+}
 
+void DrawHallListRow(const Canvas& c, const DevRoomRow& row, const Rect& row_rect,
+                     const theme::UITheme& ui_theme, float font, bool odd, bool selected,
+                     bool action_focus)
+{
+    const float row_h = row_rect.H();
+    if (odd)
+    {
+        c.Fill(row_rect, Color(ui_theme.card_active, 0.22F), font * 0.25F);
+    }
+    if (selected)
+    {
+        c.Fill(row_rect, Color(ui_theme.accent_tint, action_focus ? 0.45F : 0.95F), font * 0.25F);
+        if (!action_focus)
+        {
+            const float bar_w = std::max(c.Px(2.0F), font * 0.14F);
+            c.Fill({row_rect.x0, row_rect.y0 + font * 0.2F, row_rect.x0 + bar_w,
+                    row_rect.y1 - font * 0.2F},
+                   Color(ui_theme.accent, 0.95F), bar_w * 0.5F);
+            c.Border(row_rect, Color(ui_theme.accent, 0.75F), c.Px(1.2F), font * 0.25F);
+            DrawUIText(c, {row_rect.x0 + font * 0.3F, row_rect.y0 + (row_h - font) * 0.5F}, font,
+                       ui_theme.accent, 1.0F, ">", ui_theme);
+        }
+    }
+    Color4 text_color = ui_theme.text_secondary;
+    if (row.disabled)
+    {
+        text_color = ui_theme.text_muted;
+    }
+    else if (selected)
+    {
+        text_color = ui_theme.text_primary;
+    }
+    const float list_font = font * 0.85F;
+    const std::string label =
+        FitUIText(c, row.label, list_font, row_rect.W() - font * 1.6F, ui_theme);
+    DrawUIText(c,
+               {row_rect.x0 + font * 1.1F,
+                row_rect.y0 + (row_h - MeasureUIText(c, label, list_font, ui_theme).y) * 0.5F},
+               list_font, text_color, 1.0F, label, ui_theme, selected && !action_focus);
+}
+
+void DrawHallList(const Canvas& c, const DevRoomState& st, const Rect& left, const Rect& search_rect,
+                  const theme::UITheme& ui_theme, float font, float pad)
+{
     const float list_top = search_rect.y1 + pad * 0.6F;
     const float list_bottom = left.y1 - pad * 0.6F;
     const float row_h = std::max(font * 1.42F, (list_bottom - list_top) / kDevRoomVisibleRows);
@@ -2407,80 +2592,23 @@ void DrawHallView(const Canvas& c, const DevRoomState& st, const Rect& body,
         {
             break;
         }
-        const int row_index = st.visible[static_cast<std::size_t>(index)];
-        const DevRoomRow& row = st.rows[static_cast<std::size_t>(row_index)];
+        const DevRoomRow& row =
+            st.rows[static_cast<std::size_t>(st.visible[static_cast<std::size_t>(index)])];
         const float y0 = list_top + row_h * static_cast<float>(i);
         const Rect row_rect{left.x0 + pad * 0.4F, y0, left.x1 - pad * 0.4F, y0 + row_h};
-        const bool selected = index == st.list_cursor;
-        if (i % 2 != 0)
-        {
-            c.Fill(row_rect, Color(ui_theme.card_active, 0.22F), font * 0.25F);
-        }
-        if (selected)
-        {
-            c.Fill(row_rect, Color(ui_theme.accent_tint, st.action_focus ? 0.45F : 0.95F),
-                   font * 0.25F);
-            if (!st.action_focus)
-            {
-                const float bar_w = std::max(c.Px(2.0F), font * 0.14F);
-                c.Fill({row_rect.x0, row_rect.y0 + font * 0.2F, row_rect.x0 + bar_w,
-                        row_rect.y1 - font * 0.2F},
-                       Color(ui_theme.accent, 0.95F), bar_w * 0.5F);
-                c.Border(row_rect, Color(ui_theme.accent, 0.75F), c.Px(1.2F), font * 0.25F);
-            }
-        }
-        if (selected && !st.action_focus)
-        {
-            DrawUIText(c, {row_rect.x0 + font * 0.3F, row_rect.y0 + (row_h - font) * 0.5F}, font,
-                       ui_theme.accent, 1.0F, ">", ui_theme);
-        }
-        Color4 text_color = ui_theme.text_secondary;
-        if (row.disabled)
-        {
-            text_color = ui_theme.text_muted;
-        }
-        else if (selected)
-        {
-            text_color = ui_theme.text_primary;
-        }
-        const float list_font = font * 0.85F;
-        const std::string label =
-            FitUIText(c, row.label, list_font, row_rect.W() - font * 1.6F, ui_theme);
-        DrawUIText(c,
-                   {row_rect.x0 + font * 1.1F,
-                    row_rect.y0 + (row_h - MeasureUIText(c, label, list_font, ui_theme).y) * 0.5F},
-                   list_font, text_color, 1.0F, label, ui_theme, selected && !st.action_focus);
+        DrawHallListRow(c, row, row_rect, ui_theme, font, (i % 2) != 0, index == st.list_cursor,
+                        st.action_focus);
     }
     const Rect track{left.x1 - pad * 0.7F, list_top, left.x1 - pad * 0.45F, list_bottom};
     DrawGameScrollbar(c, track, static_cast<float>(start), static_cast<float>(kDevRoomVisibleRows),
                       static_cast<float>(std::max<int>(1, static_cast<int>(st.visible.size()))),
                       ui_theme, 1.0F);
+}
 
-    const int action_count = std::max<int>(1, static_cast<int>(st.actions.size()));
-    const float max_actions_h = right.H() * 0.58F;
-    float action_row_h = font * 1.5F;
-    if (font * 1.7F + action_row_h * static_cast<float>(action_count) > max_actions_h)
-    {
-        action_row_h = std::max(font * 1.05F,
-                                (max_actions_h - font * 1.7F) / static_cast<float>(action_count));
-    }
-    const float actions_h = font * 1.7F + action_row_h * static_cast<float>(action_count);
-    const float actions_top = std::max(right.y0 + pad, right.y1 - pad - actions_h);
+void DrawHallActions(const Canvas& c, const DevRoomState& st, const Rect& right, float actions_top,
+                     float action_row_h, const theme::UITheme& ui_theme, float font, float pad)
+{
     const float details_left = right.x0 + pad;
-    const float details_w = right.W() - pad * 2.0F;
-    float ty = right.y0 + pad;
-    const float details_bottom = actions_top - font * 0.6F;
-    const float detail_font = font * 0.8F;
-    const float line_h = font * 1.12F;
-    for (const std::string& line : st.details)
-    {
-        if (ty + line_h > details_bottom)
-        {
-            break;
-        }
-        ty = DrawWrappedText(c, line, details_left, ty, details_w, detail_font, line_h,
-                             ui_theme.text_primary, 1.0F, ui_theme, 1);
-    }
     c.Fill(Rect{details_left, actions_top - font * 0.35F, right.x1 - pad,
                 actions_top - font * 0.35F + c.Px(1.0F)},
            Color(ui_theme.border, 0.8F));
@@ -2517,38 +2645,78 @@ void DrawHallView(const Canvas& c, const DevRoomState& st, const Rect& body,
     }
 }
 
+void DrawHallView(const Canvas& c, const DevRoomState& st, const Rect& body,
+                  const theme::UITheme& ui_theme, float font)
+{
+    const float pad = font * 0.8F;
+    const float gap = font * 0.9F;
+    const Rect left{body.x0, body.y0, body.x0 + body.W() * 0.42F, body.y1};
+    const Rect right{left.x1 + gap, body.y0, body.x1, body.y1};
+    DrawGameSubBox(c, left, ui_theme, 0.94F);
+    DrawGameSubBox(c, right, ui_theme, 0.95F);
+    c.Note(ProbeKind::Region, "dev_room_list", left);
+    c.Note(ProbeKind::Region, "dev_room_detail", right);
+
+    const Rect search_rect = DrawHallSearchBox(c, st, left, ui_theme, font, pad);
+    DrawHallList(c, st, left, search_rect, ui_theme, font, pad);
+
+    const int action_count = std::max<int>(1, static_cast<int>(st.actions.size()));
+    const float max_actions_h = right.H() * 0.58F;
+    float action_row_h = font * 1.5F;
+    if (font * 1.7F + action_row_h * static_cast<float>(action_count) > max_actions_h)
+    {
+        action_row_h = std::max(font * 1.05F,
+                                (max_actions_h - font * 1.7F) / static_cast<float>(action_count));
+    }
+    const float actions_h = font * 1.7F + action_row_h * static_cast<float>(action_count);
+    const float actions_top = std::max(right.y0 + pad, right.y1 - pad - actions_h);
+    const float details_bottom = actions_top - font * 0.6F;
+    const float detail_font = font * 0.8F;
+    const float line_h = font * 1.12F;
+    float ty = right.y0 + pad;
+    for (const std::string& line : st.details)
+    {
+        if (ty + line_h > details_bottom)
+        {
+            break;
+        }
+        ty = DrawWrappedText(c, line, right.x0 + pad, ty, right.W() - pad * 2.0F, detail_font,
+                             line_h, ui_theme.text_primary, 1.0F, ui_theme, 1);
+    }
+    DrawHallActions(c, st, right, actions_top, action_row_h, ui_theme, font, pad);
+}
+
 } // namespace
 
 // ---- State bootstrap and scrolling -------------------------------------------
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
+namespace
+{
+template <typename T>
+void LoadIndexedCatalog(int (*count_fn)(), bool (*get_fn)(int, T&), std::vector<T>& out,
+                        int start_index = 0)
+{
+    if (count_fn == nullptr || get_fn == nullptr)
+    {
+        return;
+    }
+    const int count = count_fn();
+    for (int i = start_index; i < count; ++i)
+    {
+        T entry{};
+        if (get_fn(i, entry))
+        {
+            out.push_back(entry);
+        }
+    }
+}
+} // namespace
+
 void DevRoomInitState(DevRoomState& st, const machine::DevRoom& svc)
 {
     st = DevRoomState{};
-    if (svc.area_count != nullptr && svc.area != nullptr)
-    {
-        const int count = svc.area_count();
-        for (int i = 0; i < count; ++i)
-        {
-            machine::DevRoomArea area{};
-            if (svc.area(i, area))
-            {
-                st.areas.push_back(area);
-            }
-        }
-    }
-    if (svc.scripted_count != nullptr && svc.scripted != nullptr)
-    {
-        const int count = svc.scripted_count();
-        for (int i = 1; i < count; ++i)
-        {
-            machine::DevRoomEncounter enc{};
-            if (svc.scripted(i, enc))
-            {
-                st.encounters.push_back(enc);
-            }
-        }
-    }
+    LoadIndexedCatalog(svc.area_count, svc.area, st.areas);
+    LoadIndexedCatalog(svc.scripted_count, svc.scripted, st.encounters, 1);
     if (svc.item_count != nullptr && svc.item != nullptr)
     {
         for (int category = 0; category < 5; ++category)
@@ -2564,42 +2732,9 @@ void DevRoomInitState(DevRoomState& st, const machine::DevRoom& svc)
             }
         }
     }
-    if (svc.ability_count != nullptr && svc.ability != nullptr)
-    {
-        const int count = svc.ability_count();
-        for (int id = 1; id < count; ++id)
-        {
-            machine::DevRoomAbility ability{};
-            if (svc.ability(id, ability))
-            {
-                st.abilities.push_back(ability);
-            }
-        }
-    }
-    if (svc.shop_count != nullptr && svc.shop != nullptr)
-    {
-        const int count = svc.shop_count();
-        for (int i = 0; i < count; ++i)
-        {
-            machine::DevRoomShop shop{};
-            if (svc.shop(i, shop))
-            {
-                st.shops.push_back(shop);
-            }
-        }
-    }
-    if (svc.master_count != nullptr && svc.master != nullptr)
-    {
-        const int count = svc.master_count();
-        for (int i = 0; i < count; ++i)
-        {
-            machine::DevRoomMaster master{};
-            if (svc.master(i, master))
-            {
-                st.masters.push_back(master);
-            }
-        }
-    }
+    LoadIndexedCatalog(svc.ability_count, svc.ability, st.abilities, 1);
+    LoadIndexedCatalog(svc.shop_count, svc.shop, st.shops);
+    LoadIndexedCatalog(svc.master_count, svc.master, st.masters);
     st.initialized = true;
     st.map_view = true;
     st.map_room = static_cast<int>(DevRoomRoom::Arena);
@@ -2629,19 +2764,10 @@ void DevRoomScroll(DevRoomState& st, const machine::DevRoom& svc, int delta)
 
 // ---- Input handling -----------------------------------------------------------
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-bool UpdateDevRoom(DevRoomState& st, const TextInputEvent& text_ev, NavMask nav_fired,
-                   OverlayState& ov)
+namespace
 {
-    if (ov.cfg.game == nullptr || ov.cfg.game->dev_room.area_count == nullptr)
-    {
-        return true;
-    }
-    const machine::DevRoom& svc = ov.cfg.game->dev_room;
-    if (!st.initialized)
-    {
-        DevRoomInitState(st, svc);
-    }
+NavMask NormalizeDevRoomNav(const TextInputEvent& text_ev, NavMask nav_fired)
+{
     NavMask nav = nav_fired;
     if (text_ev.up)
     {
@@ -2659,159 +2785,267 @@ bool UpdateDevRoom(DevRoomState& st, const TextInputEvent& text_ev, NavMask nav_
     {
         nav |= Bit(NavKey::CoarseNext);
     }
-    const bool back = text_ev.escape || (nav & Bit(NavKey::Back)) != 0U;
-    const bool confirm = text_ev.enter || (nav & Bit(NavKey::Confirm)) != 0U;
+    return nav;
+}
 
-    if (st.map_view)
+int VerticalNavDelta(NavMask nav, int page_step)
+{
+    if ((nav & Bit(NavKey::Up)) != 0U)
     {
-        if (back)
-        {
-            return true;
-        }
-        if ((nav & Bit(NavKey::TabNext)) != 0U || (nav & Bit(NavKey::TabPrev)) != 0U)
-        {
-            const int delta = (nav & Bit(NavKey::TabNext)) != 0U ? 1 : -1;
-            const int count = static_cast<int>(DevRoomRoom::Count);
-            st.map_room = (st.map_room + delta + count) % count;
-            overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
-            return false;
-        }
-        int dx = 0;
-        int dy = 0;
-        if ((nav & Bit(NavKey::Left)) != 0U)
-        {
-            dx = -1;
-        }
-        else if ((nav & Bit(NavKey::Right)) != 0U)
-        {
-            dx = 1;
-        }
-        else if ((nav & Bit(NavKey::Up)) != 0U)
-        {
-            dy = -1;
-        }
-        else if ((nav & Bit(NavKey::Down)) != 0U)
-        {
-            dy = 1;
-        }
-        if (dx != 0 || dy != 0)
-        {
-            const int next = MoveMapRoom(st.map_room, dx, dy);
-            if (next != st.map_room)
-            {
-                st.map_room = next;
-                overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
-            }
-            return false;
-        }
-        if (confirm)
-        {
-            const int room = st.map_room;
-            EnterRoom(st, room, svc);
-            overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Confirm);
-        }
+        return -1;
+    }
+    if ((nav & Bit(NavKey::Down)) != 0U)
+    {
+        return 1;
+    }
+    if ((nav & Bit(NavKey::CoarsePrev)) != 0U)
+    {
+        return -page_step;
+    }
+    if ((nav & Bit(NavKey::CoarseNext)) != 0U)
+    {
+        return page_step;
+    }
+    return 0;
+}
+
+bool MoveMapViewCursor(DevRoomState& st, NavMask nav, OverlayState& ov)
+{
+    int dx = 0;
+    int dy = 0;
+    if ((nav & Bit(NavKey::Left)) != 0U)
+    {
+        dx = -1;
+    }
+    else if ((nav & Bit(NavKey::Right)) != 0U)
+    {
+        dx = 1;
+    }
+    else if ((nav & Bit(NavKey::Up)) != 0U)
+    {
+        dy = -1;
+    }
+    else if ((nav & Bit(NavKey::Down)) != 0U)
+    {
+        dy = 1;
+    }
+    if (dx == 0 && dy == 0)
+    {
         return false;
     }
-
-    if (st.action_focus)
+    const int next = MoveMapRoom(st.map_room, dx, dy);
+    if (next != st.map_room)
     {
-        if (back)
+        st.map_room = next;
+        overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
+    }
+    return true;
+}
+
+bool UpdateDevRoomMapView(DevRoomState& st, NavMask nav, bool back, bool confirm,
+                          const machine::DevRoom& svc, OverlayState& ov)
+{
+    if (back)
+    {
+        return true;
+    }
+    if ((nav & (Bit(NavKey::TabNext) | Bit(NavKey::TabPrev))) != 0U)
+    {
+        const int delta = (nav & Bit(NavKey::TabNext)) != 0U ? 1 : -1;
+        const int count = static_cast<int>(DevRoomRoom::Count);
+        st.map_room = (st.map_room + delta + count) % count;
+        overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
+        return false;
+    }
+    if (MoveMapViewCursor(st, nav, ov))
+    {
+        return false;
+    }
+    if (confirm)
+    {
+        EnterRoom(st, st.map_room, svc);
+        overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Confirm);
+    }
+    return false;
+}
+
+void HandleActionCursorMove(DevRoomState& st, NavMask nav, OverlayState& ov)
+{
+    const int last = static_cast<int>(st.actions.size()) - 1;
+    int next = 0;
+    if ((nav & Bit(NavKey::First)) != 0U)
+    {
+        next = 0;
+    }
+    else if ((nav & Bit(NavKey::Last)) != 0U)
+    {
+        next = last;
+    }
+    else
+    {
+        next = std::clamp(st.action_cursor + VerticalNavDelta(nav, kDevRoomPageStep), 0, last);
+    }
+    if (next != st.action_cursor)
+    {
+        st.action_cursor = next;
+        overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
+    }
+}
+
+bool HandleActionHorizontalOrConfirm(DevRoomState& st, NavMask nav, bool confirm,
+                                     const machine::DevRoom& svc, OverlayState& ov)
+{
+    const DevRoomActionView action = st.actions[static_cast<std::size_t>(st.action_cursor)];
+    if ((nav & Bit(NavKey::Left)) != 0U)
+    {
+        if (action.choice)
+        {
+            CycleChoice(st, action, -1, svc);
+            overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
+        }
+        else
         {
             st.action_focus = false;
             overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Cancel);
-            return false;
-        }
-        if ((nav & Bit(NavKey::TabNext)) != 0U || (nav & Bit(NavKey::TabPrev)) != 0U)
-        {
-            ChangeTab(st, (nav & Bit(NavKey::TabNext)) != 0U ? 1 : -1, svc);
-            overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
-            return false;
-        }
-        if (!st.actions.empty())
-        {
-            st.action_cursor =
-                std::clamp(st.action_cursor, 0, static_cast<int>(st.actions.size()) - 1);
-            int move = 0;
-            if ((nav & Bit(NavKey::Up)) != 0U)
-            {
-                move = -1;
-            }
-            else if ((nav & Bit(NavKey::Down)) != 0U)
-            {
-                move = 1;
-            }
-            else if ((nav & Bit(NavKey::CoarsePrev)) != 0U)
-            {
-                move = -kDevRoomPageStep;
-            }
-            else if ((nav & Bit(NavKey::CoarseNext)) != 0U)
-            {
-                move = kDevRoomPageStep;
-            }
-            else if ((nav & Bit(NavKey::First)) != 0U)
-            {
-                st.action_cursor = 0;
-                overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
-                return false;
-            }
-            else if ((nav & Bit(NavKey::Last)) != 0U)
-            {
-                st.action_cursor = static_cast<int>(st.actions.size()) - 1;
-                overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
-                return false;
-            }
-            if (move != 0)
-            {
-                const int next =
-                    std::clamp(st.action_cursor + move, 0, static_cast<int>(st.actions.size()) - 1);
-                if (next != st.action_cursor)
-                {
-                    st.action_cursor = next;
-                    overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
-                }
-                return false;
-            }
-            const DevRoomActionView action = st.actions[static_cast<std::size_t>(st.action_cursor)];
-            if ((nav & Bit(NavKey::Left)) != 0U)
-            {
-                if (action.choice)
-                {
-                    CycleChoice(st, action, -1, svc);
-                    overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
-                }
-                else
-                {
-                    st.action_focus = false;
-                    overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Cancel);
-                }
-                return false;
-            }
-            if ((nav & Bit(NavKey::Right)) != 0U)
-            {
-                if (action.choice)
-                {
-                    CycleChoice(st, action, 1, svc);
-                    overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
-                }
-                return false;
-            }
-            if (confirm)
-            {
-                if (action.choice)
-                {
-                    CycleChoice(st, action, 1, svc);
-                    overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
-                    return false;
-                }
-                const DevRoomRow row = st.rows[static_cast<std::size_t>(
-                    st.visible[static_cast<std::size_t>(st.list_cursor)])];
-                const ActionResult result = ExecuteAction(st, svc, row, action, ov);
-                return result == ActionResult::Close;
-            }
         }
         return false;
     }
+    if (action.choice && ((nav & Bit(NavKey::Right)) != 0U || confirm))
+    {
+        CycleChoice(st, action, 1, svc);
+        overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
+        return false;
+    }
+    if (confirm)
+    {
+        const DevRoomRow row =
+            st.rows[static_cast<std::size_t>(st.visible[static_cast<std::size_t>(st.list_cursor)])];
+        return ExecuteAction(st, svc, row, action, ov) == ActionResult::Close;
+    }
+    return false;
+}
 
+bool UpdateDevRoomActionFocus(DevRoomState& st, NavMask nav, bool back, bool confirm,
+                              const machine::DevRoom& svc, OverlayState& ov)
+{
+    if (back)
+    {
+        st.action_focus = false;
+        overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Cancel);
+        return false;
+    }
+    if ((nav & (Bit(NavKey::TabNext) | Bit(NavKey::TabPrev))) != 0U)
+    {
+        ChangeTab(st, (nav & Bit(NavKey::TabNext)) != 0U ? 1 : -1, svc);
+        overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
+        return false;
+    }
+    if (st.actions.empty())
+    {
+        return false;
+    }
+    st.action_cursor = std::clamp(st.action_cursor, 0, static_cast<int>(st.actions.size()) - 1);
+    const int prev_cursor = st.action_cursor;
+    HandleActionCursorMove(st, nav, ov);
+    constexpr NavMask kVerticalMask = Bit(NavKey::Up) | Bit(NavKey::Down) |
+                                      Bit(NavKey::CoarsePrev) | Bit(NavKey::CoarseNext) |
+                                      Bit(NavKey::First) | Bit(NavKey::Last);
+    if (st.action_cursor != prev_cursor || (nav & kVerticalMask) != 0U)
+    {
+        return false;
+    }
+    return HandleActionHorizontalOrConfirm(st, nav, confirm, svc, ov);
+}
+
+bool ApplyDevRoomSearchInput(DevRoomState& st, const TextInputEvent& text_ev,
+                             const machine::DevRoom& svc)
+{
+    bool changed = false;
+    if (text_ev.backspace && !st.search.empty())
+    {
+        st.search.pop_back();
+        changed = true;
+    }
+    for (const char ch : text_ev.text)
+    {
+        const auto u = static_cast<unsigned char>(ch);
+        if (u >= kSearchPrintableMin && u <= kSearchPrintableMax)
+        {
+            st.search.push_back(ch);
+            changed = true;
+        }
+    }
+    if (changed)
+    {
+        st.list_cursor = 0;
+        st.list_scroll = 0;
+        RebuildVisible(st);
+        RefreshSelection(st, svc);
+    }
+    return changed;
+}
+
+void UpdateDevRoomListNav(DevRoomState& st, NavMask nav, bool confirm, const machine::DevRoom& svc,
+                          OverlayState& ov)
+{
+    if (st.visible.empty())
+    {
+        return;
+    }
+    const int last = static_cast<int>(st.visible.size()) - 1;
+    int target = 0;
+    if ((nav & Bit(NavKey::First)) != 0U)
+    {
+        target = 0;
+    }
+    else if ((nav & Bit(NavKey::Last)) != 0U)
+    {
+        target = last;
+    }
+    else
+    {
+        target = std::clamp(st.list_cursor + VerticalNavDelta(nav, kDevRoomVisibleRows), 0, last);
+    }
+    if (target != st.list_cursor)
+    {
+        st.list_cursor = target;
+        KeepCursorVisible(st);
+        RefreshSelection(st, svc);
+        overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
+        return;
+    }
+    if (!st.actions.empty() && ((nav & Bit(NavKey::Right)) != 0U || confirm))
+    {
+        st.action_focus = true;
+        st.action_cursor = 0;
+        overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Confirm);
+    }
+}
+} // namespace
+
+bool UpdateDevRoom(DevRoomState& st, const TextInputEvent& text_ev, NavMask nav_fired,
+                   OverlayState& ov)
+{
+    if (ov.cfg.game == nullptr || ov.cfg.game->dev_room.area_count == nullptr)
+    {
+        return true;
+    }
+    const machine::DevRoom& svc = ov.cfg.game->dev_room;
+    if (!st.initialized)
+    {
+        DevRoomInitState(st, svc);
+    }
+    const NavMask nav = NormalizeDevRoomNav(text_ev, nav_fired);
+    const bool back = text_ev.escape || (nav & Bit(NavKey::Back)) != 0U;
+    const bool confirm = text_ev.enter || (nav & Bit(NavKey::Confirm)) != 0U;
+    if (st.map_view)
+    {
+        return UpdateDevRoomMapView(st, nav, back, confirm, svc, ov);
+    }
+    if (st.action_focus)
+    {
+        return UpdateDevRoomActionFocus(st, nav, back, confirm, svc, ov);
+    }
     if (back)
     {
         st.map_view = true;
@@ -2821,99 +3055,15 @@ bool UpdateDevRoom(DevRoomState& st, const TextInputEvent& text_ev, NavMask nav_
         overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Cancel);
         return false;
     }
-    if ((nav & Bit(NavKey::TabNext)) != 0U || (nav & Bit(NavKey::TabPrev)) != 0U)
+    if ((nav & (Bit(NavKey::TabNext) | Bit(NavKey::TabPrev))) != 0U)
     {
         ChangeTab(st, (nav & Bit(NavKey::TabNext)) != 0U ? 1 : -1, svc);
         overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
         return false;
     }
-
-    bool search_changed = false;
-    if (text_ev.backspace && !st.search.empty())
+    if (!ApplyDevRoomSearchInput(st, text_ev, svc))
     {
-        st.search.pop_back();
-        search_changed = true;
-    }
-    for (const char ch : text_ev.text)
-    {
-        const auto u = static_cast<unsigned char>(ch);
-        if (u >= kSearchPrintableMin && u <= kSearchPrintableMax)
-        {
-            st.search.push_back(ch);
-            search_changed = true;
-        }
-    }
-    if (search_changed)
-    {
-        st.list_cursor = 0;
-        st.list_scroll = 0;
-        RebuildVisible(st);
-        RefreshSelection(st, svc);
-        return false;
-    }
-
-    if (!st.visible.empty())
-    {
-        int move = 0;
-        if ((nav & Bit(NavKey::Up)) != 0U)
-        {
-            move = -1;
-        }
-        else if ((nav & Bit(NavKey::Down)) != 0U)
-        {
-            move = 1;
-        }
-        else if ((nav & Bit(NavKey::CoarsePrev)) != 0U)
-        {
-            move = -kDevRoomVisibleRows;
-        }
-        else if ((nav & Bit(NavKey::CoarseNext)) != 0U)
-        {
-            move = kDevRoomVisibleRows;
-        }
-        if ((nav & Bit(NavKey::First)) != 0U)
-        {
-            if (st.list_cursor != 0)
-            {
-                st.list_cursor = 0;
-                KeepCursorVisible(st);
-                RefreshSelection(st, svc);
-                overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
-            }
-            return false;
-        }
-        if ((nav & Bit(NavKey::Last)) != 0U)
-        {
-            const int last = static_cast<int>(st.visible.size()) - 1;
-            if (st.list_cursor != last)
-            {
-                st.list_cursor = last;
-                KeepCursorVisible(st);
-                RefreshSelection(st, svc);
-                overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
-            }
-            return false;
-        }
-        if (move != 0)
-        {
-            const int next =
-                std::clamp(st.list_cursor + move, 0, static_cast<int>(st.visible.size()) - 1);
-            if (next != st.list_cursor)
-            {
-                st.list_cursor = next;
-                KeepCursorVisible(st);
-                RefreshSelection(st, svc);
-                overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Move);
-            }
-            return false;
-        }
-        if (!st.actions.empty() && ((nav & Bit(NavKey::Right)) != 0U || confirm))
-        {
-            st.action_focus = true;
-            st.action_cursor = 0;
-            overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Confirm);
-            return false;
-        }
+        UpdateDevRoomListNav(st, nav, confirm, svc, ov);
     }
     return false;
 }
