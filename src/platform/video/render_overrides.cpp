@@ -41,6 +41,11 @@ constexpr float kMinRadianceReach = 0.25F;
 constexpr float kMaxRadianceReach = 2.5F;
 constexpr float kMaxShadowOrAo = 2.0F;
 constexpr float kMaxRimOrShaft = 3.0F;
+constexpr float kMinShadowSoftness = 0.25F;
+constexpr float kMaxShadowSoftness = 3.0F;
+constexpr float kMaxReflectionStrength = 1.5F;
+constexpr float kMaxReflectionRipple = 3.0F;
+constexpr int kMaxReflectionZoneMask = 7;
 constexpr float kMaxLightRadius = 240.0F;
 constexpr float kDefaultLightRadius = 32.0F;
 constexpr float kMaxLightIntensity = 4.0F;
@@ -84,6 +89,14 @@ constexpr std::array<std::pair<std::string_view, LightSpace>, 3> kLightSpaces = 
 constexpr int kRenderTOMLSchemaVersion = 1;
 constexpr float kMaxImpulseDurationSec = 10.0F;
 constexpr float kMaxImpulseDecayPower = 8.0F;
+constexpr float kDefaultImpulseRadius = 64.0F;
+constexpr float kMinImpulseDurationSec = 0.02F;
+constexpr float kDefaultImpulseDurationSec = 0.35F;
+constexpr float kDefaultImpulseAttackSec = 0.03F;
+constexpr float kMinImpulseDecayPower = 0.5F;
+constexpr float kDefaultImpulseDecayPower = 2.0F;
+constexpr float kMinImpulsePhaseSec = 0.0001F;
+constexpr float kMinImpulseFlicker = 0.001F;
 constexpr float kTwoPi = 6.28318530718F;
 
 constexpr std::array<std::pair<std::string_view, LightImpulsePreset>, 8> kImpulsePresetNames = {{
@@ -195,15 +208,15 @@ void SanitizeAtmosphere(RenderAtmosphereOverride& a) noexcept
     ClampOptional(a.radiance_gain, 0.0F, kMaxRadianceGain, 1.0F);
     ClampOptional(a.radiance_reach, kMinRadianceReach, kMaxRadianceReach, 1.0F);
     ClampOptional(a.shadow_strength, 0.0F, kMaxShadowOrAo, 1.0F);
-    ClampOptional(a.shadow_softness, 0.25F, 3.0F, 1.0F);
+    ClampOptional(a.shadow_softness, kMinShadowSoftness, kMaxShadowSoftness, 1.0F);
     ClampOptional(a.ao_strength, 0.0F, kMaxShadowOrAo, 1.0F);
     ClampOptional(a.rim_strength, 0.0F, kMaxRimOrShaft, 1.0F);
     ClampOptional(a.shaft_strength, 0.0F, kMaxRimOrShaft, 1.0F);
-    ClampOptional(a.reflection_strength, 0.0F, 1.5F, 0.0F);
-    ClampOptional(a.reflection_ripple, 0.0F, 3.0F, 1.0F);
+    ClampOptional(a.reflection_strength, 0.0F, kMaxReflectionStrength, 0.0F);
+    ClampOptional(a.reflection_ripple, 0.0F, kMaxReflectionRipple, 1.0F);
     if (a.reflection_zone_mask.has_value())
     {
-        *a.reflection_zone_mask = std::clamp(*a.reflection_zone_mask, 0, 7);
+        *a.reflection_zone_mask = std::clamp(*a.reflection_zone_mask, 0, kMaxReflectionZoneMask);
     }
     ClampOptional(a.fog_density, 0.0F, 1.0F, 0.0F);
     if (a.fog_color.has_value())
@@ -1291,11 +1304,13 @@ namespace
 void SanitizeImpulseProfile(RenderImpulseProfile& p) noexcept
 {
     p.color_rgb = MaskRgb(p.color_rgb);
-    p.radius = ClampFinite(p.radius, 1.0F, kMaxLightRadius, 64.0F);
+    p.radius = ClampFinite(p.radius, 1.0F, kMaxLightRadius, kDefaultImpulseRadius);
     p.peak_intensity = ClampFinite(p.peak_intensity, 0.0F, kMaxLightIntensity, 1.0F);
-    p.duration_sec = ClampFinite(p.duration_sec, 0.02F, kMaxImpulseDurationSec, 0.35F);
-    p.attack_sec = ClampFinite(p.attack_sec, 0.0F, p.duration_sec, 0.03F);
-    p.decay_power = ClampFinite(p.decay_power, 0.5F, kMaxImpulseDecayPower, 2.0F);
+    p.duration_sec = ClampFinite(p.duration_sec, kMinImpulseDurationSec, kMaxImpulseDurationSec,
+                                 kDefaultImpulseDurationSec);
+    p.attack_sec = ClampFinite(p.attack_sec, 0.0F, p.duration_sec, kDefaultImpulseAttackSec);
+    p.decay_power = ClampFinite(p.decay_power, kMinImpulseDecayPower, kMaxImpulseDecayPower,
+                                kDefaultImpulseDecayPower);
     p.flicker_amp = ClampFinite(p.flicker_amp, 0.0F, kMaxFlickerAmp, 0.0F);
     p.flicker_hz = ClampFinite(p.flicker_hz, 0.0F, kMaxFlickerHz, 0.0F);
 }
@@ -1305,14 +1320,50 @@ void SanitizeImpulse(RenderLightImpulse& imp) noexcept
     imp.x = std::isfinite(imp.x) ? imp.x : 0.0F;
     imp.y = std::isfinite(imp.y) ? imp.y : 0.0F;
     imp.color_rgb = MaskRgb(imp.color_rgb);
-    imp.radius = ClampFinite(imp.radius, 1.0F, kMaxLightRadius, 64.0F);
+    imp.radius = ClampFinite(imp.radius, 1.0F, kMaxLightRadius, kDefaultImpulseRadius);
     imp.peak_intensity = ClampFinite(imp.peak_intensity, 0.0F, kMaxLightIntensity, 1.0F);
-    imp.duration_sec = ClampFinite(imp.duration_sec, 0.02F, kMaxImpulseDurationSec, 0.35F);
-    imp.attack_sec = ClampFinite(imp.attack_sec, 0.0F, imp.duration_sec, 0.03F);
-    imp.decay_power = ClampFinite(imp.decay_power, 0.5F, kMaxImpulseDecayPower, 2.0F);
+    imp.duration_sec = ClampFinite(imp.duration_sec, kMinImpulseDurationSec, kMaxImpulseDurationSec,
+                                   kDefaultImpulseDurationSec);
+    imp.attack_sec = ClampFinite(imp.attack_sec, 0.0F, imp.duration_sec, kDefaultImpulseAttackSec);
+    imp.decay_power = ClampFinite(imp.decay_power, kMinImpulseDecayPower, kMaxImpulseDecayPower,
+                                  kDefaultImpulseDecayPower);
     imp.flicker_amp = ClampFinite(imp.flicker_amp, 0.0F, kMaxFlickerAmp, 0.0F);
     imp.flicker_hz = ClampFinite(imp.flicker_hz, 0.0F, kMaxFlickerHz, 0.0F);
     imp.elapsed_sec = ClampFinite(imp.elapsed_sec, 0.0F, imp.duration_sec, 0.0F);
+}
+
+void ApplyImpulseProfileField(RenderImpulseProfile& p, std::string_view key,
+                              const toml::node& fv) noexcept
+{
+    if (key == "color" || key == "color_rgb")
+    {
+        if (const auto* iv = fv.as_integer())
+        {
+            p.color_rgb = MaskRgb(static_cast<std::uint32_t>(iv->get()));
+        }
+        return;
+    }
+    const std::array<std::pair<std::string_view, float*>, 11> fields = {{
+        {"radius", &p.radius},
+        {"peak_intensity", &p.peak_intensity},
+        {"intensity", &p.peak_intensity},
+        {"duration_sec", &p.duration_sec},
+        {"duration", &p.duration_sec},
+        {"attack_sec", &p.attack_sec},
+        {"attack", &p.attack_sec},
+        {"decay_power", &p.decay_power},
+        {"decay", &p.decay_power},
+        {"flicker_amp", &p.flicker_amp},
+        {"flicker_hz", &p.flicker_hz},
+    }};
+    for (const auto& [name, ptr] : fields)
+    {
+        if (key == name)
+        {
+            (void)SetFloat(*ptr, fv);
+            return;
+        }
+    }
 }
 
 void ParseImpulseTables(const toml::table* impulses, RenderOverrides& out) noexcept
@@ -1333,42 +1384,7 @@ void ParseImpulseTables(const toml::table* impulses, RenderOverrides& out) noexc
         RenderImpulseProfile p = kDefaultImpulseProfiles[idx];
         for (const auto& [fk, fv] : *tbl)
         {
-            const std::string_view key = fk.str();
-            if (key == "color" || key == "color_rgb")
-            {
-                if (const auto* iv = fv.as_integer())
-                {
-                    p.color_rgb = MaskRgb(static_cast<std::uint32_t>(iv->get()));
-                }
-            }
-            else if (key == "radius")
-            {
-                (void)SetFloat(p.radius, fv);
-            }
-            else if (key == "peak_intensity" || key == "intensity")
-            {
-                (void)SetFloat(p.peak_intensity, fv);
-            }
-            else if (key == "duration_sec" || key == "duration")
-            {
-                (void)SetFloat(p.duration_sec, fv);
-            }
-            else if (key == "attack_sec" || key == "attack")
-            {
-                (void)SetFloat(p.attack_sec, fv);
-            }
-            else if (key == "decay_power" || key == "decay")
-            {
-                (void)SetFloat(p.decay_power, fv);
-            }
-            else if (key == "flicker_amp")
-            {
-                (void)SetFloat(p.flicker_amp, fv);
-            }
-            else if (key == "flicker_hz")
-            {
-                (void)SetFloat(p.flicker_hz, fv);
-            }
+            ApplyImpulseProfileField(p, fk.str(), fv);
         }
         SanitizeImpulseProfile(p);
         out.impulse_profiles[idx] = p;
@@ -1402,6 +1418,104 @@ bool EqualsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept
     return true;
 }
 
+[[nodiscard]] RenderDynamicLight MakeImpulseDynamicLight(const RenderLightImpulse& imp,
+                                                         float intensity) noexcept
+{
+    return RenderDynamicLight{
+        .id = imp.id,
+        .space = imp.space,
+        .x = imp.x,
+        .y = imp.y,
+        .radius = imp.radius,
+        .intensity = intensity,
+        .color_rgb = imp.color_rgb,
+        .flicker_amp = 0.0F,
+        .flicker_hz = 0.0F,
+        .enabled = true,
+    };
+}
+
+void PushBrightestDynamicLight(RenderDynamicLight* out, std::size_t capacity, std::size_t& count,
+                               const RenderDynamicLight& light) noexcept
+{
+    if (!light.enabled || light.intensity <= kMinActiveIntensity)
+    {
+        return;
+    }
+    if (count < capacity)
+    {
+        out[count++] = light;
+        return;
+    }
+    // Keep the brightest lights when the GPU UBO slot cap is reached.
+    std::size_t weakest = 0U;
+    for (std::size_t i = 1U; i < count; ++i)
+    {
+        if (out[i].intensity < out[weakest].intensity)
+        {
+            weakest = i;
+        }
+    }
+    if (light.intensity > out[weakest].intensity)
+    {
+        out[weakest] = light;
+    }
+}
+
+void PushActiveImpulseLights(RenderDynamicLight* out, std::size_t capacity,
+                             std::size_t& count) noexcept
+{
+    if (!s_impulses_enabled || s_active_impulse_count == 0U)
+    {
+        return;
+    }
+    for (const auto& imp : s_impulses)
+    {
+        if (!imp.active)
+        {
+            continue;
+        }
+        const float intensity = EvaluateLightImpulseIntensity(imp);
+        if (intensity > kMinActiveIntensity)
+        {
+            PushBrightestDynamicLight(out, capacity, count,
+                                      MakeImpulseDynamicLight(imp, intensity));
+        }
+    }
+}
+
+void AppendActiveDynamicLights(std::vector<RenderDynamicLight>& out,
+                               const std::vector<RenderDynamicLight>& list)
+{
+    for (const auto& light : list)
+    {
+        if (light.enabled && light.intensity > kMinActiveIntensity)
+        {
+            out.push_back(light);
+        }
+    }
+}
+
+void AppendActiveImpulseLights(std::vector<RenderDynamicLight>& out)
+{
+    if (!s_impulses_enabled || s_active_impulse_count == 0U)
+    {
+        return;
+    }
+    for (const auto& imp : s_impulses)
+    {
+        if (!imp.active)
+        {
+            continue;
+        }
+        const float intensity = EvaluateLightImpulseIntensity(imp);
+        if (intensity > kMinActiveIntensity)
+        {
+            out.push_back(MakeImpulseDynamicLight(imp, intensity));
+        }
+    }
+}
+
 std::size_t FillDynamicLightsLocked(RenderDynamicLight* out, std::size_t capacity) noexcept
 {
     if (out == nullptr || capacity == 0U)
@@ -1409,68 +1523,101 @@ std::size_t FillDynamicLightsLocked(RenderDynamicLight* out, std::size_t capacit
         return 0U;
     }
     std::size_t count = 0U;
-    const auto push = [&](const RenderDynamicLight& l) noexcept
+    for (const auto& light : s_pack_overrides.dynamic_lights)
     {
-        if (!l.enabled || l.intensity <= kMinActiveIntensity)
-        {
-            return;
-        }
-        if (count < capacity)
-        {
-            out[count++] = l;
-            return;
-        }
-        // Keep the brightest lights when the GPU UBO slot cap is reached.
-        std::size_t weakest = 0U;
-        for (std::size_t i = 1U; i < count; ++i)
-        {
-            if (out[i].intensity < out[weakest].intensity)
-            {
-                weakest = i;
-            }
-        }
-        if (l.intensity > out[weakest].intensity)
-        {
-            out[weakest] = l;
-        }
-    };
-    for (const auto& l : s_pack_overrides.dynamic_lights)
-    {
-        push(l);
+        PushBrightestDynamicLight(out, capacity, count, light);
     }
-    for (const auto& l : s_script_overrides.dynamic_lights)
+    for (const auto& light : s_script_overrides.dynamic_lights)
     {
-        push(l);
+        PushBrightestDynamicLight(out, capacity, count, light);
     }
-    if (s_impulses_enabled && s_active_impulse_count > 0U)
-    {
-        for (const auto& imp : s_impulses)
-        {
-            if (!imp.active)
-            {
-                continue;
-            }
-            const float intensity = EvaluateLightImpulseIntensity(imp);
-            if (intensity <= kMinActiveIntensity)
-            {
-                continue;
-            }
-            push(RenderDynamicLight{
-                .id = imp.id,
-                .space = imp.space,
-                .x = imp.x,
-                .y = imp.y,
-                .radius = imp.radius,
-                .intensity = intensity,
-                .color_rgb = imp.color_rgb,
-                .flicker_amp = 0.0F,
-                .flicker_hz = 0.0F,
-                .enabled = true,
-            });
-        }
-    }
+    PushActiveImpulseLights(out, capacity, count);
     return count;
 }
+
+constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 6>
+    kBuiltinAtmospherePresets = {{
+        {"camp",
+         RenderAtmosphereOverride{
+             .region = SceneCamp,
+             .day_phase = 0.85F,
+             .radiance_gain = 1.25F,
+             .radiance_reach = 1.15F,
+             .shadow_strength = 0.85F,
+             .ao_strength = 1.05F,
+             .rim_strength = 0.90F,
+             .shaft_strength = 0.40F,
+             .fog_density = 0.12F,
+             .fog_color = 0x2A1F18U,
+             .environment_light = true,
+         }},
+        {"torch",
+         RenderAtmosphereOverride{
+             .region = SceneMine,
+             .radiance_gain = 1.35F,
+             .radiance_reach = 1.20F,
+             .shadow_strength = 1.15F,
+             .ao_strength = 1.20F,
+             .rim_strength = 0.75F,
+             .fog_density = 0.18F,
+             .fog_color = 0x1D140EU,
+             .environment_light = true,
+         }},
+        {"crystal",
+         RenderAtmosphereOverride{
+             .region = SceneMine,
+             .radiance_gain = 1.30F,
+             .radiance_reach = 1.25F,
+             .shadow_strength = 0.90F,
+             .ao_strength = 1.05F,
+             .rim_strength = 1.15F,
+             .shaft_strength = 0.85F,
+             .fog_density = 0.15F,
+             .fog_color = 0x1A2338U,
+             .environment_light = true,
+         }},
+        {"sanctuary",
+         RenderAtmosphereOverride{
+             .region = SceneOutdoor,
+             .day_phase = 0.35F,
+             .radiance_gain = 1.20F,
+             .radiance_reach = 1.30F,
+             .shadow_strength = 0.75F,
+             .ao_strength = 0.90F,
+             .rim_strength = 1.10F,
+             .shaft_strength = 1.25F,
+             .fog_density = 0.08F,
+             .fog_color = 0xEAE0C5U,
+             .environment_light = true,
+         }},
+        {"lava",
+         RenderAtmosphereOverride{
+             .region = SceneMine,
+             .radiance_gain = 1.45F,
+             .radiance_reach = 1.15F,
+             .shadow_strength = 1.10F,
+             .ao_strength = 1.15F,
+             .rim_strength = 1.05F,
+             .fog_density = 0.22F,
+             .fog_color = 0x3A1208U,
+             .environment_light = true,
+         }},
+        {"storm",
+         RenderAtmosphereOverride{
+             .region = SceneOutdoor,
+             .day_phase = 0.72F,
+             .radiance_gain = 1.10F,
+             .radiance_reach = 1.10F,
+             .shadow_strength = 1.05F,
+             .ao_strength = 1.15F,
+             .rim_strength = 1.25F,
+             .shaft_strength = 0.65F,
+             .fog_density = 0.26F,
+             .fog_color = 0x1E2A3AU,
+             .weather = 2,
+             .environment_light = true,
+         }},
+    }};
 
 } // namespace
 
@@ -1480,44 +1627,9 @@ std::vector<RenderDynamicLight> GetEffectiveDynamicLights()
     std::vector<RenderDynamicLight> out;
     out.reserve(s_pack_overrides.dynamic_lights.size() + s_script_overrides.dynamic_lights.size() +
                 (s_impulses_enabled ? s_active_impulse_count : 0U));
-    const auto append = [&out](const std::vector<RenderDynamicLight>& list)
-    {
-        for (const auto& l : list)
-        {
-            if (l.enabled && l.intensity > kMinActiveIntensity)
-            {
-                out.push_back(l);
-            }
-        }
-    };
-    append(s_pack_overrides.dynamic_lights);
-    append(s_script_overrides.dynamic_lights);
-    if (s_impulses_enabled && s_active_impulse_count > 0U)
-    {
-        for (const auto& imp : s_impulses)
-        {
-            if (!imp.active)
-            {
-                continue;
-            }
-            const float intensity = EvaluateLightImpulseIntensity(imp);
-            if (intensity > kMinActiveIntensity)
-            {
-                out.push_back(RenderDynamicLight{
-                    .id = imp.id,
-                    .space = imp.space,
-                    .x = imp.x,
-                    .y = imp.y,
-                    .radius = imp.radius,
-                    .intensity = intensity,
-                    .color_rgb = imp.color_rgb,
-                    .flicker_amp = 0.0F,
-                    .flicker_hz = 0.0F,
-                    .enabled = true,
-                });
-            }
-        }
-    }
+    AppendActiveDynamicLights(out, s_pack_overrides.dynamic_lights);
+    AppendActiveDynamicLights(out, s_script_overrides.dynamic_lights);
+    AppendActiveImpulseLights(out);
     return out;
 }
 
@@ -1581,19 +1693,19 @@ float EvaluateLightImpulseIntensity(const RenderLightImpulse& imp) noexcept
         return 0.0F;
     }
     float env = 1.0F;
-    if (imp.attack_sec > 0.0001F && imp.elapsed_sec < imp.attack_sec)
+    if (imp.attack_sec > kMinImpulsePhaseSec && imp.elapsed_sec < imp.attack_sec)
     {
         env = std::clamp(imp.elapsed_sec / imp.attack_sec, 0.0F, 1.0F);
     }
     else
     {
-        const float tail_dur = std::max(0.0001F, imp.duration_sec - imp.attack_sec);
+        const float tail_dur = std::max(kMinImpulsePhaseSec, imp.duration_sec - imp.attack_sec);
         const float progress =
             std::clamp((imp.elapsed_sec - imp.attack_sec) / tail_dur, 0.0F, 1.0F);
-        env = std::pow(1.0F - progress, std::max(0.5F, imp.decay_power));
+        env = std::pow(1.0F - progress, std::max(kMinImpulseDecayPower, imp.decay_power));
     }
     float flicker = 1.0F;
-    if (imp.flicker_amp > 0.001F && imp.flicker_hz > 0.001F)
+    if (imp.flicker_amp > kMinImpulseFlicker && imp.flicker_hz > kMinImpulseFlicker)
     {
         flicker = 1.0F + imp.flicker_amp * std::sin(imp.elapsed_sec * imp.flicker_hz * kTwoPi);
     }
@@ -1758,14 +1870,8 @@ std::size_t ActiveRenderLightImpulseCount() noexcept
 
 bool IsNonEmissiveSpellName(std::string_view spell_name) noexcept
 {
-    for (const auto candidate : kNonEmissiveSpellNames)
-    {
-        if (EqualsIgnoreCaseAscii(spell_name, candidate))
-        {
-            return true;
-        }
-    }
-    return false;
+    return std::ranges::any_of(kNonEmissiveSpellNames, [spell_name](std::string_view candidate)
+                               { return EqualsIgnoreCaseAscii(spell_name, candidate); });
 }
 
 bool ShouldSuppressSpellLight(std::uint16_t module_id, bool is_non_emissive_status) noexcept
@@ -1783,97 +1889,12 @@ bool ShouldSuppressSpellLight(std::uint16_t module_id, bool is_non_emissive_stat
 std::optional<RenderAtmosphereOverride>
 GetBuiltinAtmospherePreset(std::string_view preset_name) noexcept
 {
-    if (EqualsIgnoreCaseAscii(preset_name, "camp"))
+    for (const auto& [name, preset] : kBuiltinAtmospherePresets)
     {
-        return RenderAtmosphereOverride{
-            .region = SceneCamp,
-            .day_phase = 0.85F,
-            .radiance_gain = 1.25F,
-            .radiance_reach = 1.15F,
-            .shadow_strength = 0.85F,
-            .ao_strength = 1.05F,
-            .rim_strength = 0.90F,
-            .shaft_strength = 0.40F,
-            .fog_density = 0.12F,
-            .fog_color = 0x2A1F18U,
-            .environment_light = true,
-        };
-    }
-    if (EqualsIgnoreCaseAscii(preset_name, "torch"))
-    {
-        return RenderAtmosphereOverride{
-            .region = SceneMine,
-            .radiance_gain = 1.35F,
-            .radiance_reach = 1.20F,
-            .shadow_strength = 1.15F,
-            .ao_strength = 1.20F,
-            .rim_strength = 0.75F,
-            .fog_density = 0.18F,
-            .fog_color = 0x1D140EU,
-            .environment_light = true,
-        };
-    }
-    if (EqualsIgnoreCaseAscii(preset_name, "crystal"))
-    {
-        return RenderAtmosphereOverride{
-            .region = SceneMine,
-            .radiance_gain = 1.30F,
-            .radiance_reach = 1.25F,
-            .shadow_strength = 0.90F,
-            .ao_strength = 1.05F,
-            .rim_strength = 1.15F,
-            .shaft_strength = 0.85F,
-            .fog_density = 0.15F,
-            .fog_color = 0x1A2338U,
-            .environment_light = true,
-        };
-    }
-    if (EqualsIgnoreCaseAscii(preset_name, "sanctuary"))
-    {
-        return RenderAtmosphereOverride{
-            .region = SceneOutdoor,
-            .day_phase = 0.35F,
-            .radiance_gain = 1.20F,
-            .radiance_reach = 1.30F,
-            .shadow_strength = 0.75F,
-            .ao_strength = 0.90F,
-            .rim_strength = 1.10F,
-            .shaft_strength = 1.25F,
-            .fog_density = 0.08F,
-            .fog_color = 0xEAE0C5U,
-            .environment_light = true,
-        };
-    }
-    if (EqualsIgnoreCaseAscii(preset_name, "lava"))
-    {
-        return RenderAtmosphereOverride{
-            .region = SceneMine,
-            .radiance_gain = 1.45F,
-            .radiance_reach = 1.15F,
-            .shadow_strength = 1.10F,
-            .ao_strength = 1.15F,
-            .rim_strength = 1.05F,
-            .fog_density = 0.22F,
-            .fog_color = 0x3A1208U,
-            .environment_light = true,
-        };
-    }
-    if (EqualsIgnoreCaseAscii(preset_name, "storm"))
-    {
-        return RenderAtmosphereOverride{
-            .region = SceneOutdoor,
-            .day_phase = 0.72F,
-            .radiance_gain = 1.10F,
-            .radiance_reach = 1.10F,
-            .shadow_strength = 1.05F,
-            .ao_strength = 1.15F,
-            .rim_strength = 1.25F,
-            .shaft_strength = 0.65F,
-            .fog_density = 0.26F,
-            .fog_color = 0x1E2A3AU,
-            .weather = 2,
-            .environment_light = true,
-        };
+        if (EqualsIgnoreCaseAscii(preset_name, name))
+        {
+            return preset;
+        }
     }
     return std::nullopt;
 }
