@@ -20,6 +20,8 @@
 #include <cstring>
 #include <memory>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -1292,7 +1294,7 @@ class SoftwareVideo final : public IHostVideo
 public:
     SoftwareVideo() { HardReset(); }
 
-    bool Open(SDL_Window* window);
+    bool Open(SDL_Window* window, const char* renderer_driver, std::string* active_driver_out);
     void Present(bool /*flush_pending*/) override;
     void Reset() override;
     void HardReset() override;
@@ -1915,16 +1917,33 @@ void SoftwareVideo::DrawPolygon(std::span<const Vertex> corners, const Paint& pa
     }
 }
 
-bool SoftwareVideo::Open(SDL_Window* window)
+bool SoftwareVideo::Open(SDL_Window* window, const char* renderer_driver,
+                         std::string* active_driver_out)
 {
+    const std::string_view driver =
+        (renderer_driver != nullptr && renderer_driver[0] != '\0') ? renderer_driver : "software";
     if (window == nullptr)
     {
+        if (driver != "software")
+        {
+            return false;
+        }
+        if (active_driver_out != nullptr)
+        {
+            *active_driver_out = "software";
+        }
         return true;
     }
-    m_renderer.reset(SDL_CreateRenderer(window, "software"));
+    const std::string driver_name(driver);
+    m_renderer.reset(SDL_CreateRenderer(window, driver_name.c_str()));
     if (!m_renderer)
     {
         return false;
+    }
+    if (active_driver_out != nullptr)
+    {
+        const char* active = SDL_GetRendererName(m_renderer.get());
+        *active_driver_out = active != nullptr ? active : driver_name;
     }
     m_texture.reset(SDL_CreateTexture(m_renderer.get(), SDL_PIXELFORMAT_XRGB8888,
                                       SDL_TEXTUREACCESS_STREAMING, kMaxDisplayWidth,
@@ -2034,13 +2053,19 @@ void SoftwareVideo::Present(bool /*flush_pending*/)
 
 }
 
-std::unique_ptr<IHostVideo> CreateSoftwareVideo(SDL_Window* window)
+std::unique_ptr<IHostVideo> CreateSoftwareVideo(SDL_Window* window, const char* renderer_driver,
+                                                std::string* active_driver_out)
 {
     auto video = std::make_unique<SoftwareVideo>();
-    if (!video->Open(window))
+    if (!video->Open(window, renderer_driver, active_driver_out))
     {
         return nullptr;
     }
     return video;
+}
+
+std::unique_ptr<IHostVideo> CreateSoftwareVideo(SDL_Window* window)
+{
+    return CreateSoftwareVideo(window, "software", nullptr);
 }
 }

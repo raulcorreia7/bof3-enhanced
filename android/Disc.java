@@ -8,6 +8,10 @@ import java.io.InputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 final class Disc {
     static final class Track {
@@ -55,6 +59,22 @@ final class Disc {
             this.expectedBytes = expectedBytes;
             this.summary = summary;
         }
+    }
+
+    static final class TreeEntry {
+        final String name;
+        final String documentId;
+        final boolean isDirectory;
+
+        TreeEntry(String name, String documentId, boolean isDirectory) {
+            this.name = name;
+            this.documentId = documentId;
+            this.isDirectory = isDirectory;
+        }
+    }
+
+    interface SubdirLister {
+        List<TreeEntry> list(String directoryId) throws IOException;
     }
 
     private static final String DISC_DIR = "disc";
@@ -187,6 +207,101 @@ final class Disc {
             }
             completedBeforeTrack += Integer.toUnsignedLong(track.size);
         }
+    }
+
+    static Map<String, String> resolveTreeDirectory(List<TreeEntry> rootEntries,
+                                                    SubdirLister subdirLister) throws IOException {
+        Map<String, String> rootMap = matchTrackEntries(rootEntries);
+        int expected = DiscIndex.TRACKS.length;
+        if (rootMap.size() == expected) {
+            return rootMap;
+        }
+        Map<String, String> best = rootMap;
+        if (subdirLister != null) {
+            for (TreeEntry entry : rootEntries) {
+                if (!entry.isDirectory || entry.documentId == null) {
+                    continue;
+                }
+                List<TreeEntry> children = subdirLister.list(entry.documentId);
+                Map<String, String> subMap = matchTrackEntries(children);
+                if (subMap.size() == expected) {
+                    return subMap;
+                }
+                if (subMap.size() > best.size()) {
+                    best = subMap;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static Map<String, String> matchTrackEntries(List<TreeEntry> entries)
+            throws IOException {
+        Map<String, String> exact = new HashMap<>();
+        Map<String, String> lower = new HashMap<>();
+        if (entries != null) {
+            for (TreeEntry entry : entries) {
+                if (entry == null || entry.isDirectory || entry.name == null
+                    || entry.documentId == null) {
+                    continue;
+                }
+                for (Track track : DiscIndex.TRACKS) {
+                    if (track.name.equals(entry.name)) {
+                        if (exact.put(track.name, entry.documentId) != null) {
+                            throw new IOException("Duplicate file " + track.name);
+                        }
+                    } else if (track.name.equalsIgnoreCase(entry.name)) {
+                        lower.putIfAbsent(track.name, entry.documentId);
+                    }
+                }
+            }
+        }
+        Map<String, String> resolved = new HashMap<>(lower);
+        resolved.putAll(exact);
+        return resolved;
+    }
+
+    static String sanitizeRendererMode(String raw) {
+        if (raw == null) {
+            return "auto";
+        }
+        String norm = raw.trim().toLowerCase(Locale.ROOT);
+        if ("vulkan".equals(norm)) {
+            return "vulkan";
+        }
+        if ("opengles".equals(norm) || "gles".equals(norm) || "opengl".equals(norm)) {
+            return "opengles";
+        }
+        if ("software".equals(norm)) {
+            return "software";
+        }
+        return "auto";
+    }
+
+    static String formatGlEsVersion(int reqGlEsVersion) {
+        if (reqGlEsVersion <= 0) {
+            return "Unavailable";
+        }
+        int major = (reqGlEsVersion >>> 16) & 0xFFFF;
+        int minor = reqGlEsVersion & 0xFFFF;
+        return "OpenGL ES " + major + "." + minor;
+    }
+
+    static String formatVulkanVersion(boolean has13, boolean has12, boolean has11,
+                                      boolean has10, boolean hasLevel) {
+        if (has13) {
+            return "Vulkan 1.3";
+        }
+        if (has12) {
+            return "Vulkan 1.2";
+        }
+        if (has11) {
+            return "Vulkan 1.1";
+        }
+        if (has10) {
+            return "Vulkan 1.0";
+        }
+        return hasLevel ? "Vulkan" : null;
     }
 
     static String formatMb(long bytes) {

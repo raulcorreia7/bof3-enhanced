@@ -499,9 +499,17 @@ void CheckBasicOptions()
     CHECK(Parse({"bof3", "--set", "disc.path=missing/BIN"}).disc == "missing/BIN");
     CHECK(!Parse({"bof3", ""}).parse_error.empty());
     CHECK(!Parse({"bof3", "--disc="}).parse_error.empty());
+    CHECK(Parse({"bof3", "--renderer=auto"}).renderer == "auto");
+    CHECK(Parse({"bof3", "--renderer=vulkan"}).renderer == "vulkan");
+    CHECK(Parse({"bof3", "--renderer=opengles"}).renderer == "opengles");
+    CHECK(Parse({"bof3", "--renderer=gles"}).renderer == "opengles");
+    CHECK(Parse({"bof3", "--renderer=opengl"}).renderer == "opengles");
+    CHECK(Parse({"bof3", "--renderer=software"}).renderer == "software");
+    CHECK(Parse({"bof3", "--renderer", "vulkan"}).renderer == "vulkan");
+    CHECK(!Parse({"bof3", "--renderer=bogus"}).parse_error.empty());
     const Options none = Parse({"bof3"});
     CHECK(none.disc.empty() && none.config.empty() && !none.load_only && none.dump_at.empty() &&
-          none.internal_res == 0 && none.soak_seed == 0);
+          none.internal_res == 0 && none.soak_seed == 0 && none.renderer.empty());
 }
 
 void CheckObserveOptions()

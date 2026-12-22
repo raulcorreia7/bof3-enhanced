@@ -249,6 +249,34 @@ constexpr OptionSpec kOptionSpecs[] = {
              o.parse_error = "--open-menu expects settings, mods, or saves";
          }
      }},
+    {"--renderer", "", "--renderer MODE", "Settings",
+     "Select renderer backend (auto, vulkan, opengles, or software)", 1,
+     [](Options& o, std::span<const char* const> a)
+     {
+         const std::string_view mode = core::TrimAscii(a[0]);
+         if (core::EqualsIgnoreCaseAscii(mode, "auto"))
+         {
+             o.renderer = "auto";
+         }
+         else if (core::EqualsIgnoreCaseAscii(mode, "vulkan"))
+         {
+             o.renderer = "vulkan";
+         }
+         else if (core::EqualsIgnoreCaseAscii(mode, "opengles") ||
+                  core::EqualsIgnoreCaseAscii(mode, "gles") ||
+                  core::EqualsIgnoreCaseAscii(mode, "opengl"))
+         {
+             o.renderer = "opengles";
+         }
+         else if (core::EqualsIgnoreCaseAscii(mode, "software"))
+         {
+             o.renderer = "software";
+         }
+         else
+         {
+             o.parse_error = "--renderer expects auto, vulkan, opengles, or software";
+         }
+     }},
     {"--turbo", "", "--turbo N", "Developer",
      "Step N VBlanks per tick (1..100) with the sound sped up to match; ignored with --vanilla", 1,
      [](Options& o, std::span<const char* const> a)

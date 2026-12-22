@@ -269,6 +269,14 @@ void ApplyRuntimeCliHints(Session& app)
     {
         platform::PreferOffscreenVideo();
     }
+    if (app.options.renderer.empty())
+    {
+        platform::SetPreferredRenderer(std::nullopt);
+    }
+    else
+    {
+        platform::SetPreferredRenderer(platform::ParseRendererMode(app.options.renderer));
+    }
     if (app.options.dev_mode)
     {
         app.settings.developer_mode = true;
@@ -1799,13 +1807,25 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
     {
         return false;
     }
+    if (platform::ActiveRenderer() == platform::ActiveRendererBackend::HardwareGLES)
+    {
+        const std::string_view backend = platform::ActiveRendererName();
+        platform::ShowHostInfoDialog(
+            "OpenGL ES compatibility mode",
+            std::format("Running with hardware {} presentation because Vulkan is unavailable or "
+                        "OpenGL ES was selected. Gameplay runs on the GPU, while Vulkan-only "
+                        "features (overlay menu, widescreen, upscaling, shaders, and motion "
+                        "smoothing) are disabled.",
+                        backend.empty() ? "OpenGL ES" : backend));
+        return true;
+    }
     platform::ShowHostWarningDialog(
         "Software rendering",
-        "Vulkan is unavailable or BOF3_RENDERER=software is set, so this session uses software "
-        "rendering. The settings menu and overlay, widescreen, upscaling, video filters and frame "
-        "interpolation are unavailable. Saved gameplay settings and cheats stay active but cannot "
-        "be changed. For the original rules, start with --vanilla; it uses no save folder unless "
-        "BOF3_SAVE_DIR is set.");
+        "Vulkan and hardware OpenGL ES are unavailable, or software rendering was selected "
+        "(--renderer=software / BOF3_RENDERER=software). The settings menu and overlay, "
+        "widescreen, upscaling, video filters and frame interpolation are unavailable. Saved "
+        "gameplay settings and cheats stay active but cannot be changed. For the original rules, "
+        "start with --vanilla; it uses no save folder unless BOF3_SAVE_DIR is set.");
     return true;
 }
 
