@@ -1086,8 +1086,8 @@ void CheckSettingsTableDocsAndCli()
         CHECK(ff->normalize_int(16) == 16);
         CHECK(ff->normalize_int(32) == 32);
         CHECK(ff->normalize_int(64) == 64);
-        CHECK(ff->normalize_int(10000) == 10000);
-        CHECK(ff->normalize_int(99999) == 10000);
+        CHECK(ff->normalize_int(100) == 100);
+        CHECK(ff->normalize_int(999) == 100);
     }
 }
 
@@ -1525,7 +1525,7 @@ void CheckFastForwardAndMessageSpeed(const fs::path& folder)
 {
     (void)folder;
     const fs::path speed_file = folder / "speed.toml";
-    for (const int speed : {0, 1, 2, 3, 4, 5, 7, 8, 16, 32, 100, 10000})
+    for (const int speed : {0, 1, 2, 3, 4, 5, 7, 8, 16, 32, 64, 100})
     {
         CHECK(UpdateConfigSection(speed_file, "gameplay.speed",
                                   std::format("fast_forward_speed = {}\n", speed)));
@@ -1534,9 +1534,9 @@ void CheckFastForwardAndMessageSpeed(const fs::path& folder)
         CHECK(std::cmp_equal(ReadSettings(speed_file).fast_forward_speed, speed));
     }
     CHECK(!UpdateConfigSection(speed_file, "gameplay.speed", "fast_forward_speed = -1\n"));
-    CHECK(!UpdateConfigSection(speed_file, "gameplay.speed", "fast_forward_speed = 10001\n"));
-    CHECK(ReadSettings(speed_file).fast_forward_speed == 10000U);
-    for (const int msg_speed : {0, 1, 2, 4, 10, 100, 1000})
+    CHECK(!UpdateConfigSection(speed_file, "gameplay.speed", "fast_forward_speed = 101\n"));
+    CHECK(ReadSettings(speed_file).fast_forward_speed == 100U);
+    for (const int msg_speed : {0, 1, 2, 4, 10, 32, 64})
     {
         CHECK(UpdateConfigSection(speed_file, "gameplay.qol",
                                   std::format("message_speed = {}\n", msg_speed)));
@@ -1544,8 +1544,9 @@ void CheckFastForwardAndMessageSpeed(const fs::path& folder)
         CHECK(SaveSettings(speed_file, ReadSettings(speed_file)));
         CHECK(ReadSettings(speed_file).message_speed == msg_speed);
     }
-    CHECK(FormatSettingValue(ReadSettings(speed_file), "qol.message_speed") == "1000");
-    CHECK(FormatSettingValue(ReadSettings(speed_file), "qol.fast_forward_speed") == "10000");
+    CHECK(!UpdateConfigSection(speed_file, "gameplay.qol", "message_speed = 65\n"));
+    CHECK(FormatSettingValue(ReadSettings(speed_file), "qol.message_speed") == "64");
+    CHECK(FormatSettingValue(ReadSettings(speed_file), "qol.fast_forward_speed") == "100");
     CHECK(UpdateConfigSection(speed_file, "gameplay.qol", "fast_story = true\n"));
     CHECK(ReadSettings(speed_file).message_speed == kInstantMessageSpeed);
     CHECK(UpdateConfigSection(speed_file, "gameplay.qol",
@@ -2560,10 +2561,11 @@ void CheckDecoupledHostLoopMetrics()
 
 void CheckTurboConfirmAndClamp()
 {
-    CHECK(ClampCheatMultiplier(-5) == kMinCheatMultiplier);
+    CHECK(ClampCheatMultiplier(kMinCheatMultiplier - 5) == kMinCheatMultiplier);
+    CHECK(ClampCheatMultiplier(-100) == -100);
     CHECK(ClampCheatMultiplier(0) == 0);
     CHECK(ClampCheatMultiplier(101) == 101);
-    CHECK(ClampCheatMultiplier(1001) == 1001);
+    CHECK(ClampCheatMultiplier(1000) == 1000);
     CHECK(ClampCheatMultiplier(kMaxCheatMultiplier + 1) == kMaxCheatMultiplier);
     CHECK(ClampCheatMultiplier(99) == 99);
     CHECK(NextCheatMultiplier(1) == 2 && NextCheatMultiplier(2) == 5 &&
@@ -2985,14 +2987,14 @@ void CheckFastRunSpeedSettings()
     CHECK(speed_settings.cheats.fast_run_speed == 175);
     CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=999"));
     CHECK(speed_settings.cheats.fast_run_speed == 999);
-    CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=10000"));
-    CHECK(speed_settings.cheats.fast_run_speed == 10000);
-    CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=99999"));
-    CHECK(speed_settings.cheats.fast_run_speed == 10000);
+    CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=1000"));
+    CHECK(speed_settings.cheats.fast_run_speed == 1000);
+    CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=9999"));
+    CHECK(speed_settings.cheats.fast_run_speed == 1000);
     CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=0"));
-    CHECK(speed_settings.cheats.fast_run_speed == 1);
-    CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=1"));
-    CHECK(speed_settings.cheats.fast_run_speed == 1);
+    CHECK(speed_settings.cheats.fast_run_speed == 10);
+    CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=10"));
+    CHECK(speed_settings.cheats.fast_run_speed == 10);
     CHECK(ApplySettingAssignment(speed_settings, "qol.fast_run_speed=50"));
     CHECK(speed_settings.cheats.fast_run_speed == 50);
     Settings modern{};
@@ -3008,12 +3010,14 @@ void CheckAreaScalingSettings()
           s.cheats.monster_level_scaling == runtime::kAreaScalingDefault);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=300"));
     CHECK(s.cheats.leveling_speed == 300);
+    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=9999"));
+    CHECK(s.cheats.leveling_speed == 9999);
+    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=10000"));
+    CHECK(s.cheats.leveling_speed == 10000);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=99999"));
-    CHECK(s.cheats.leveling_speed == 99999);
-    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=1000000"));
-    CHECK(s.cheats.leveling_speed == 1000000);
-    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=5000000"));
-    CHECK(s.cheats.leveling_speed == 1000000);
+    CHECK(s.cheats.leveling_speed == 10000);
+    CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=-10000"));
+    CHECK(s.cheats.leveling_speed == -10000);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=0"));
     CHECK(s.cheats.leveling_speed == 0);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=1"));
@@ -3091,7 +3095,7 @@ void CheckCheatFeatureHooks()
         FeatureVBlankContext{.frame = 2, .vsync = 2U, .presented = true, .before_step = true});
     CHECK(spy.no_enc && spy.fast_run && spy.restore == 1 && spy.zenny_req == 1 &&
           spy.story_on == 1);
-    CHECK(spy.leveling == 99999 && spy.zenny == 3 && spy.drop == 0 && spy.item == 4);
+    CHECK(spy.leveling == 10000 && spy.zenny == 3 && spy.drop == 0 && spy.item == 4);
     reg.OnVBlankAll(
         FeatureVBlankContext{.frame = 3, .vsync = 3U, .presented = true, .before_step = true});
     CHECK(spy.restore == 1 && spy.zenny_req == 1);
@@ -3366,48 +3370,64 @@ void CheckFeatureBehaviors()
 void CheckUnboundCheatsAndCustomPresets()
 {
     Settings s{};
-    CHECK(ApplySettingAssignment(s, "qol.fast_forward_speed=777"));
-    CHECK(s.fast_forward_speed == 777U);
-    CHECK(ApplySettingAssignment(s, "qol.message_speed=250"));
-    CHECK(s.message_speed == 250);
+    CHECK(ApplySettingAssignment(s, "qol.fast_forward_speed=77"));
+    CHECK(s.fast_forward_speed == 77U);
+    CHECK(ApplySettingAssignment(s, "qol.message_speed=32"));
+    CHECK(s.message_speed == 32);
+    CHECK(ApplySettingAssignment(s, "cheats.zenny_multiplier=-1000"));
+    CHECK(s.cheats.zenny_multiplier == -1000);
     CHECK(ApplySettingAssignment(s, "cheats.zenny_multiplier=0"));
     CHECK(s.cheats.zenny_multiplier == 0);
-    CHECK(ApplySettingAssignment(s, "cheats.zenny_multiplier=1000000"));
-    CHECK(s.cheats.zenny_multiplier == 1000000);
-    CHECK(ApplySettingAssignment(s, "cheats.drop_rate_multiplier=1000000"));
-    CHECK(s.cheats.drop_rate_multiplier == 1000000);
+    CHECK(ApplySettingAssignment(s, "cheats.zenny_multiplier=1000"));
+    CHECK(s.cheats.zenny_multiplier == 1000);
+    CHECK(ApplySettingAssignment(s, "cheats.drop_rate_multiplier=-500"));
+    CHECK(s.cheats.drop_rate_multiplier == -500);
+    CHECK(ApplySettingAssignment(s, "cheats.drop_rate_multiplier=1000"));
+    CHECK(s.cheats.drop_rate_multiplier == 1000);
     CHECK(ApplySettingAssignment(s, "cheats.item_multiplier=0"));
     CHECK(s.cheats.item_multiplier == 0);
-    CHECK(ApplySettingAssignment(s, "cheats.fish_multiplier=1000000"));
-    CHECK(s.cheats.fish_multiplier == 1000000);
+    CHECK(ApplySettingAssignment(s, "cheats.fish_multiplier=-1000"));
+    CHECK(s.cheats.fish_multiplier == -1000);
+    CHECK(ApplySettingAssignment(s, "cheats.fish_multiplier=1000"));
+    CHECK(s.cheats.fish_multiplier == 1000);
+    CHECK(ApplySettingAssignment(s, "cheats.shop_buy_percent=-500"));
+    CHECK(s.cheats.shop_buy_percent == -500);
     CHECK(ApplySettingAssignment(s, "cheats.shop_buy_percent=0"));
-    CHECK(ApplySettingAssignment(s, "cheats.shop_sell_percent=1000000"));
-    CHECK(s.cheats.shop_buy_percent == 0 && s.cheats.shop_sell_percent == 1000000);
-    CHECK(ApplySettingAssignment(s, "cheats.magic_int_scaling=-1000000"));
-    CHECK(ApplySettingAssignment(s, "cheats.battle_regen_percent=1000000"));
-    CHECK(ApplySettingAssignment(s, "cheats.healing_int_scaling=-1000000"));
-    CHECK(ApplySettingAssignment(s, "cheats.skill_pwr_scaling=1000000"));
-    CHECK(ApplySettingAssignment(s, "cheats.crit_agi_scaling=-1000000"));
-    CHECK(ApplySettingAssignment(s, "cheats.turn_speed_scaling=1000000"));
-    CHECK(ApplySettingAssignment(s, "cheats.field_step_regen_percent=-1000000"));
-    CHECK(ApplySettingAssignment(s, "cheats.monster_level_offset=-1000000"));
-    CHECK(ApplySettingAssignment(s, "cheats.monster_level_target=1000000"));
+    CHECK(ApplySettingAssignment(s, "cheats.shop_sell_percent=10000"));
+    CHECK(s.cheats.shop_buy_percent == 0 && s.cheats.shop_sell_percent == 10000);
+    CHECK(ApplySettingAssignment(s, "cheats.magic_int_scaling=-5000"));
+    CHECK(ApplySettingAssignment(s, "cheats.battle_regen_percent=5000"));
+    CHECK(ApplySettingAssignment(s, "cheats.healing_int_scaling=-5000"));
+    CHECK(ApplySettingAssignment(s, "cheats.skill_pwr_scaling=5000"));
+    CHECK(ApplySettingAssignment(s, "cheats.crit_agi_scaling=-5000"));
+    CHECK(ApplySettingAssignment(s, "cheats.turn_speed_scaling=5000"));
+    CHECK(ApplySettingAssignment(s, "cheats.field_step_regen_percent=-5000"));
+    CHECK(ApplySettingAssignment(s, "cheats.monster_level_offset=-9999"));
+    CHECK(ApplySettingAssignment(s, "cheats.monster_level_target=9999"));
     CHECK(ApplySettingAssignment(s, "qol.fairy_speed=0"));
     CHECK(s.cheats.fairy_speed == 0);
-    CHECK(ApplySettingAssignment(s, "qol.fairy_speed=100000"));
-    CHECK(s.cheats.fairy_speed == 100000);
-    CHECK(ApplySettingAssignment(s, "cheats.encounter_rate=1000000"));
-    CHECK(ApplySettingAssignment(s, "cheats.bench_exp_percent=1000000"));
-    CHECK(ApplySettingAssignment(s, "cheats.ap_cost_percent=1000000"));
-    CHECK(ApplySettingAssignment(s, "cheats.dragon_ap_percent=1000000"));
+    CHECK(ApplySettingAssignment(s, "qol.fairy_speed=1000"));
+    CHECK(s.cheats.fairy_speed == 1000);
+    CHECK(ApplySettingAssignment(s, "cheats.encounter_rate=-10000"));
+    CHECK(s.cheats.encounter_rate == -10000);
+    CHECK(ApplySettingAssignment(s, "cheats.encounter_rate=10000"));
+    CHECK(ApplySettingAssignment(s, "cheats.bench_exp_percent=-10000"));
+    CHECK(s.cheats.bench_exp_percent == -10000);
+    CHECK(ApplySettingAssignment(s, "cheats.bench_exp_percent=10000"));
+    CHECK(ApplySettingAssignment(s, "cheats.ap_cost_percent=-10000"));
+    CHECK(s.cheats.ap_cost_percent == -10000);
+    CHECK(ApplySettingAssignment(s, "cheats.ap_cost_percent=10000"));
+    CHECK(ApplySettingAssignment(s, "cheats.dragon_ap_percent=-10000"));
+    CHECK(s.cheats.dragon_ap_percent == -10000);
+    CHECK(ApplySettingAssignment(s, "cheats.dragon_ap_percent=10000"));
     if constexpr (runtime::kSaveStatesEnabled)
     {
         CHECK(ApplySettingAssignment(s, "gameplay.rewind_memory_mb=0"));
         CHECK(s.rewind_memory_mb == 0);
-        CHECK(ApplySettingAssignment(s, "gameplay.rewind_memory_mb=65536"));
-        CHECK(s.rewind_memory_mb == 65536);
-        CHECK(ApplySettingAssignment(s, "gameplay.crash_backup_minutes=10080"));
-        CHECK(s.crash_backup_minutes == 10080);
+        CHECK(ApplySettingAssignment(s, "gameplay.rewind_memory_mb=4096"));
+        CHECK(s.rewind_memory_mb == 4096);
+        CHECK(ApplySettingAssignment(s, "gameplay.crash_backup_minutes=1440"));
+        CHECK(s.crash_backup_minutes == 1440);
     }
 
     // TOML round-trip preserves values outside UI slider hints.
@@ -3417,23 +3437,23 @@ void CheckUnboundCheatsAndCustomPresets()
     const fs::path cfg = tmp / "bof3.toml";
     CHECK(SaveSettings(cfg, s));
     const Settings loaded = ReadSettings(cfg);
-    CHECK(loaded.fast_forward_speed == 777U);
-    CHECK(loaded.message_speed == 250);
-    CHECK(loaded.cheats.zenny_multiplier == 1000000);
-    CHECK(loaded.cheats.drop_rate_multiplier == 1000000);
+    CHECK(loaded.fast_forward_speed == 77U);
+    CHECK(loaded.message_speed == 32);
+    CHECK(loaded.cheats.zenny_multiplier == 1000);
+    CHECK(loaded.cheats.drop_rate_multiplier == 1000);
     CHECK(loaded.cheats.item_multiplier == 0);
-    CHECK(loaded.cheats.fish_multiplier == 1000000);
+    CHECK(loaded.cheats.fish_multiplier == 1000);
     CHECK(loaded.cheats.shop_buy_percent == 0);
-    CHECK(loaded.cheats.shop_sell_percent == 1000000);
-    CHECK(loaded.cheats.magic_int_scaling == -1000000);
-    CHECK(loaded.cheats.battle_regen_percent == 1000000);
-    CHECK(loaded.cheats.monster_level_offset == -1000000);
-    CHECK(loaded.cheats.monster_level_target == 1000000);
-    CHECK(loaded.cheats.fairy_speed == 100000);
+    CHECK(loaded.cheats.shop_sell_percent == 10000);
+    CHECK(loaded.cheats.magic_int_scaling == -5000);
+    CHECK(loaded.cheats.battle_regen_percent == 5000);
+    CHECK(loaded.cheats.monster_level_offset == -9999);
+    CHECK(loaded.cheats.monster_level_target == 9999);
+    CHECK(loaded.cheats.fairy_speed == 1000);
     if constexpr (runtime::kSaveStatesEnabled)
     {
-        CHECK(loaded.rewind_memory_mb == 65536);
-        CHECK(loaded.crash_backup_minutes == 10080);
+        CHECK(loaded.rewind_memory_mb == 4096);
+        CHECK(loaded.crash_backup_minutes == 1440);
     }
 
     // --vanilla resets every vanilla_off setting and cheat back to retail.
@@ -3461,59 +3481,59 @@ name = "Extreme"
 description = "Test unlocked values"
 
 [cheats.rewards]
-leveling_speed = 500000
+leveling_speed = -5000
 zenny_multiplier = 0
 
 [gameplay.speed]
-fast_forward_speed = 123
+fast_forward_speed = 50
 )";
     Settings preset_out{};
     std::string err;
     CHECK(LoadPresetToml(preset_toml, {}, preset_out, &err));
-    CHECK(preset_out.cheats.leveling_speed == 500000);
+    CHECK(preset_out.cheats.leveling_speed == -5000);
     CHECK(preset_out.cheats.zenny_multiplier == 0);
-    CHECK(preset_out.fast_forward_speed == 123U);
+    CHECK(preset_out.fast_forward_speed == 50U);
 
     const std::string_view inline_presets = R"(
 schema = 1
 
 [presets.mega]
-"cheats.zenny_multiplier" = 250000
-"qol.message_speed" = 42
+"cheats.zenny_multiplier" = 250
+"qol.message_speed" = 16
 )";
     CHECK(LoadPresetToml(inline_presets, "mega", preset_out, &err));
-    CHECK(preset_out.cheats.zenny_multiplier == 250000);
-    CHECK(preset_out.message_speed == 42);
+    CHECK(preset_out.cheats.zenny_multiplier == 250);
+    CHECK(preset_out.message_speed == 16);
 
     // Reject schema mismatch and preserve target settings atomically on error.
     Settings unchanged = preset_out;
     CHECK(!LoadPresetToml("schema = 2\n[cheats.rewards]\nzenny_multiplier = 9\n", {}, unchanged,
                           &err));
-    CHECK(unchanged.cheats.zenny_multiplier == 250000);
+    CHECK(unchanged.cheats.zenny_multiplier == 250);
     CHECK(!LoadPresetToml("schema = 1\n[cheats.rewards]\nbogus_key = 1\n", {}, unchanged, &err));
-    CHECK(unchanged.cheats.zenny_multiplier == 250000);
+    CHECK(unchanged.cheats.zenny_multiplier == 250);
 
     // Directory listing and safe path loading.
     const fs::path pfile = tmp / "presets" / "turbo.toml";
-    const std::string pbody = "schema = 1\n[cheats.rewards]\nitem_multiplier = 77777\n";
+    const std::string pbody = "schema = 1\n[cheats.rewards]\nitem_multiplier = 777\n";
     CHECK(core::WriteFileAtomic(
         pfile, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(pbody.data()),
                                              pbody.size())));
     const auto names = ListCustomPresets(tmp / "presets");
     CHECK(names.size() == 1U && names[0] == "turbo");
     CHECK(LoadPresetFromDirectory(tmp / "presets", "turbo", preset_out, &err));
-    CHECK(preset_out.cheats.item_multiplier == 77777);
+    CHECK(preset_out.cheats.item_multiplier == 777);
     CHECK(!LoadPresetFromDirectory(tmp / "presets", "../escape", preset_out, &err));
 
     // Inline [presets.<name>] inside bof3.toml passes canonical schema validation.
     const std::string cfg_with_preset =
-        "schema_version = 1\n\n[presets.custom_run]\n\"cheats.leveling_speed\" = 42000\n";
+        "schema_version = 1\n\n[presets.custom_run]\n\"cheats.leveling_speed\" = 4200\n";
     CHECK(core::WriteFileAtomic(
         cfg,
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(cfg_with_preset.data()),
                                       cfg_with_preset.size())));
     CHECK(LoadPresetToml(cfg_with_preset, "custom_run", preset_out, &err));
-    CHECK(preset_out.cheats.leveling_speed == 42000);
+    CHECK(preset_out.cheats.leveling_speed == 4200);
 
     fs::remove_all(tmp);
 }
