@@ -159,16 +159,38 @@ disposable key per invocation. To sign a release, call
 uninstalling to switch keys deletes private saves and imported data. Verify launch, touch controls,
 Vulkan, sound and memory card saves on a device before distributing an Android build.
 
-Select a local folder containing the exact US Redump CUE and two BIN tracks listed in
-`third_party/bof3-decomp/config/disc.toml`. Each edition verifies and copies about 480 MB once, then
-uses its own private storage. The package contains no disc data.
+The launcher (`android/Launcher.java`) adapts to portrait, landscape, and handheld displays with
+edge-to-edge display cutout insets and D-pad focus rings. It uses the dark window theme and adaptive
+icon in `android/res/` and reads only the pinned US Redump CUE and two BIN tracks listed in
+`third_party/bof3-decomp/config/disc.toml`. Players can import a local folder or select the CUE and
+BIN files directly via Android's Storage Access Framework, monitor real-time SHA-1 verification
+progress with cancel support, re-verify or atomically replace an installed disc (about 480 MB in
+private app storage), view local save and mod counts, and jump directly into Settings, Mods, or
+Saves through `--open-menu settings|mods|saves`. The package contains no disc data, and
+`android/build.py` excludes any 60fps, movie, or opening video assets from APKs (`make android-test`
+verifies this rule).
 
-Touch controls appear on touch-first devices and hide while a gamepad is connected. Slide across the
-d-pad for diagonals; several buttons can be held at once. PAD shows or hides the buttons. Enhanced
-adds MENU, which always opens the menu whatever the bindings, a holdable WHEEL, and a fast-forward
-hold. In Enhanced, Back opens the menu and steps back inside it. In Classic, Back leaves the game.
+Touch controls appear on touch-first devices, fade out smoothly when a physical USB or Bluetooth
+controller connects (with active touch inputs released immediately), and restore immediately on
+disconnect. Configure opacity, scale, layout preset (`compact`, `standard`, or `spread`), movement
+style (`dpad` or `analog`), and touch button haptics under `[controls.touch]` in
+[settings.md](settings.md). Slide across the D-pad or analog stick for diagonals and roll between
+adjacent face buttons; several controls can be held at once. `Hide`/`Pad` toggles visibility, `Menu`
+always opens the overlay menu regardless of bindings, `Wheel` opens the radial menu, and `FF` holds
+fast-forward. Direct finger tap and vertical drag-to-scroll work in Settings, Mods, and the Pocket
+Guide while suppressing duplicate `SDL_TOUCH_MOUSEID` mouse events. On Android 13+, the predictive
+Back gesture opens the menu and steps back inside it (Classic leaves the game on Back).
 
-Test the importer without game data with `make android-test`.
+Limitations:
+
+- The Android `Vibrator` fallback provides single-channel haptics; dual-motor and trigger rumble
+  require a connected physical controller.
+- Pause/resume, orientation changes, and audio stream recovery are verified by desktop tests and
+  ARM64 NDK builds; validate gameplay, Vulkan presentation, audio, and saves on a real Android
+  device before publishing a release.
+
+Test disc verification, atomic replacement rollback, SDK/NDK discovery, resource checks, and movie
+asset exclusion without game data using `make android-test`.
 
 ## Checks and tests
 
