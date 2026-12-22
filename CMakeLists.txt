@@ -44,8 +44,6 @@ bof3_resolve_build_info()
 include(Toolchain)
 include(Decomp)
 include(CTest)
-include(SharedFormats)
-bof3_use_shared_formats()
 
 set(_desktop_mods OFF)
 if(ENHANCED_BUILD_GAME AND BOF3_ENHANCED AND BOF3_SDL

@@ -33,9 +33,14 @@ add_test(
 )
 set_tests_properties(tools_test PROPERTIES LABELS small)
 set_tests_properties(
-    tools_test PROPERTIES ENVIRONMENT_MODIFICATION "BOF3_DECOMP_DIR=set:${_bof3_decomp_resolved}"
+    tools_test PROPERTIES ENVIRONMENT_MODIFICATION
+    "BOF3_DECOMP_DIR=set:${_bof3_decomp_resolved};BOF3_PSYZ_DIR=set:${BOF3_PSYZ_DIR}"
 )
-if(NOT ENHANCED_HAS_SDL AND NOT EXISTS "${BOF3_SDL_DIR}/LICENSE.txt")
+if(ENHANCED_HAS_SDL AND EXISTS "${_bof3_sdl_dir}/LICENSE.txt")
+    set_property(
+        TEST tools_test APPEND PROPERTY ENVIRONMENT_MODIFICATION "BOF3_SDL_DIR=set:${_bof3_sdl_dir}"
+    )
+elseif(NOT ENHANCED_HAS_SDL AND NOT EXISTS "${BOF3_SDL_DIR}/LICENSE.txt")
     set_tests_properties(tools_test PROPERTIES ENVIRONMENT "TEST_WITHOUT_SDL_SDK=1")
 endif()
 

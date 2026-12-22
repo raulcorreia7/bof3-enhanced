@@ -27,6 +27,8 @@ except ImportError:
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DECOMP = Path(os.environ["BOF3_DECOMP_DIR"]) if os.environ.get("BOF3_DECOMP_DIR") else None
+PSYZ = Path(os.environ["BOF3_PSYZ_DIR"]) if os.environ.get("BOF3_PSYZ_DIR") else None
+SDL = Path(os.environ["BOF3_SDL_DIR"]) if os.environ.get("BOF3_SDL_DIR") else None
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 NOTICES_PATH = REPO_ROOT / "tools/notices.py"
 SPEC = importlib.util.spec_from_file_location("notices", NOTICES_PATH)
@@ -110,7 +112,7 @@ class ReleasePackagingTest(unittest.TestCase):
             self.assertEqual(tree.hexdigest(), row["tree_sha256"], name)
 
     def test_notice_for_build_without_sdl(self) -> None:
-        text = notices.render_notices(REPO_ROOT, decomp=DECOMP, include_sdl=False)
+        text = notices.render_notices(REPO_ROOT, decomp=DECOMP, psyz=PSYZ, include_sdl=False)
         self.assertIn("PsyZ (third_party/psyz) [Upstream directory map]", text)
         self.assertIn("Unlicensed\n    psyz/include", text)
         self.assertIn("github.com/psyqz members", text)
@@ -121,7 +123,9 @@ class ReleasePackagingTest(unittest.TestCase):
     def test_missing_or_empty_psyz_license_fails_generation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for comp in notices.active_components(REPO_ROOT, decomp=DECOMP, include_sdl=False):
+            for comp in notices.active_components(
+                REPO_ROOT, decomp=DECOMP, psyz=PSYZ, include_sdl=False
+            ):
                 if comp.license_file is None:
                     continue
                 for filename in (comp.license_file, *comp.related_files):
@@ -142,7 +146,7 @@ class ReleasePackagingTest(unittest.TestCase):
 
     @unittest.skipIf(SDK_ABSENT, "SDL SDK is absent")
     def test_notices_cover_bundled_deps(self) -> None:
-        with_default = notices.render_notices(REPO_ROOT, decomp=DECOMP)
+        with_default = notices.render_notices(REPO_ROOT, decomp=DECOMP, psyz=PSYZ, sdl=SDL)
         for dep in (
             "Breath of Fire III Decompilation",
             "PsyZ",
@@ -168,15 +172,15 @@ class ReleasePackagingTest(unittest.TestCase):
     def test_repo_notice_matches_generator(self) -> None:
         self.assertEqual(
             (REPO_ROOT / "NOTICE").read_text(encoding="utf-8"),
-            notices.render_notices(REPO_ROOT, decomp=DECOMP),
+            notices.render_notices(REPO_ROOT, decomp=DECOMP, psyz=PSYZ, sdl=SDL),
         )
 
     def test_separate_engine_and_game_notices(self) -> None:
         engine_text = notices.render_notices(
-            REPO_ROOT, decomp=DECOMP, include_sdl=False, scope="engine"
+            REPO_ROOT, decomp=DECOMP, psyz=PSYZ, include_sdl=False, scope="engine"
         )
         game_text = notices.render_notices(
-            REPO_ROOT, decomp=DECOMP, include_sdl=False, scope="game"
+            REPO_ROOT, decomp=DECOMP, psyz=PSYZ, include_sdl=False, scope="game"
         )
         self.assertIn("Thanks to Kerok.", engine_text)
         self.assertNotIn("Thanks to Kerok.", game_text)
@@ -194,6 +198,10 @@ class ReleasePackagingTest(unittest.TestCase):
             cache_lines = ["BOF3_SDL:BOOL=OFF"]
             if DECOMP is not None:
                 cache_lines.append(f"BOF3_DECOMP_DIR:PATH={DECOMP}")
+            if PSYZ is not None:
+                cache_lines.append(f"BOF3_PSYZ_DIR:PATH={PSYZ}")
+            if SDL is not None:
+                cache_lines.append(f"BOF3_SDL_DIR:PATH={SDL}")
             (build_dir / "CMakeCache.txt").write_text(
                 "\n".join(cache_lines) + "\n", encoding="utf-8", newline="\n"
             )
@@ -227,10 +235,10 @@ class ReleasePackagingTest(unittest.TestCase):
             command = [bash, package_sh.as_posix(), build_dir.as_posix(), "enhanced"]
 
             engine_notice = notices.render_notices(
-                REPO_ROOT, decomp=DECOMP, include_sdl=False, scope="engine"
+                REPO_ROOT, decomp=DECOMP, psyz=PSYZ, include_sdl=False, scope="engine"
             )
             game_notice = notices.render_notices(
-                REPO_ROOT, decomp=DECOMP, include_sdl=False, scope="game"
+                REPO_ROOT, decomp=DECOMP, psyz=PSYZ, include_sdl=False, scope="game"
             )
             (build_dir / "NOTICE").write_text(engine_notice, encoding="utf-8")
             (build_dir / "NOTICE-game").write_text(game_notice, encoding="utf-8")
@@ -249,7 +257,7 @@ class ReleasePackagingTest(unittest.TestCase):
             self.assertEqual(Path(archive), build_dir / "dist/bof3-enhanced-0.0.0-test.tar.gz")
 
             combined_notice = notices.render_notices(
-                REPO_ROOT, decomp=DECOMP, include_sdl=False, scope="all"
+                REPO_ROOT, decomp=DECOMP, psyz=PSYZ, include_sdl=False, scope="all"
             )
             (build_dir / "NOTICE").write_text(combined_notice, encoding="utf-8")
             bad_engine = subprocess.run(

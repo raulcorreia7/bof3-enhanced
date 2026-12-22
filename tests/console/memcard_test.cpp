@@ -5,6 +5,8 @@
 #include "console/psyq/_abi.h"
 
 #include "base/endian.h"
+#include "base/fs.h"
+#include "base/os.h"
 
 #include <algorithm>
 #include <array>
@@ -572,6 +574,36 @@ void TestCardNameNormalization()
     CHECK(CDiskCardStore::NormalizeCardName(0, "bad\x01name") == "card1.mcr");
 }
 
+void TestGoldenMemCardVectors()
+{
+    const char* golden_env = core::GetEnv("BOF3_GOLDEN_DIR");
+    if (golden_env == nullptr || golden_env[0] == '\0')
+    {
+        return;
+    }
+    const std::filesystem::path dir(golden_env);
+    const auto blank_expected = core::ReadFileBytes(dir / "memcard_blank.mcr");
+    const auto one_slot_expected = core::ReadFileBytes(dir / "memcard_one_slot.mcr");
+    CHECK(blank_expected.has_value());
+    CHECK(one_slot_expected.has_value());
+    if (!blank_expected || !one_slot_expected)
+    {
+        return;
+    }
+    std::vector<std::uint8_t> card;
+    FormatBlankMemCard(card);
+    CHECK(IsMemCardImage(card));
+    CHECK(card == *blank_expected);
+    CHECK(!IsMemCardSlotOccupied(card, 1));
+    CHECK(CanWriteSingleBlockSlot(card, 1));
+
+    WriteMemCardSlotEntry(card, 1, "BASLUS-00422TEST");
+    CHECK(card == *one_slot_expected);
+    CHECK(IsMemCardSlotOccupied(card, 1));
+    CHECK(CanWriteSingleBlockSlot(card, 1));
+    CHECK(ReadMemCardSlotFilename(card, 1) == "BASLUS-00422TEST");
+}
+
 } // namespace
 } // namespace psx::test
 
@@ -594,6 +626,7 @@ int RunMemcardTest()
     TestFailedPersistRollsBackWrite();
     TestTruncatedWriteFailsAndShortReadSucceeds();
     TestCardNameNormalization();
+    TestGoldenMemCardVectors();
     ConfigureMemCards({});
     return g_failures == 0 ? 0 : 1;
 }
