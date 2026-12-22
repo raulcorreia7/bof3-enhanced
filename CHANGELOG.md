@@ -6,6 +6,27 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.7.0-rc.3] - 2026-12-22
+
+### Added
+
+- Added Android branded cold-launch splash screens (Android 12+ SplashScreen API and pre-31
+  layer-list), 1-level SAF subdirectory disc scanning, a Launcher GPU capability badge with a
+  persistent renderer picker, optional Vulkan and OpenGL ES 3.0 manifest declarations, and a native
+  Vulkan, hardware OpenGL ES/OpenGL, and software fallback chain selectable via `--renderer` and
+  `BOF3_RENDERER` (`#164`).
+
+### Changed
+
+- Regenerated Steam icons, Windows `.ico`, macOS `.icns`, Steam capsules, and the text-free library
+  hero from remastered HD masters, and added Android raster mipmaps, round icons, safe-zone-padded
+  adaptive foreground artwork, a monochrome icon layer, TV banner, and splash emblem.
+
+### Fixed
+
+- Deduplicated release CI workflows and cleared remaining `clang-tidy` and `mdformat` lint checks
+  (`#163`).
+
 ## [0.7.0-rc.2] - 2026-12-22
 
 ### Changed
@@ -974,4 +995,5 @@ All user-visible changes to the port. The format follows
 [0.6.4]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.1...v0.6.4
 [0.7.0-rc.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.4...v0.7.0-rc.1
 [0.7.0-rc.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0-rc.1...v0.7.0-rc.2
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0-rc.2...HEAD
+[0.7.0-rc.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0-rc.2...v0.7.0-rc.3
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0-rc.3...HEAD
