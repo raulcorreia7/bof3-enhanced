@@ -165,7 +165,7 @@ constexpr std::array kUIMasterQuit{
 };
 constexpr std::array kUISort{FeedbackStep{0.05F, 0.20F, 0.0F, 0.0F, 0.0F, 28U}};
 
-// Rich ABI v2 cues: concise, distinct tactile signatures bounded within design limits.
+// Rich feedback cues: concise, distinct tactile signatures bounded within design limits.
 constexpr std::array kParryBlock{
     FeedbackStep{0.24F, 0.72F, 0.20F, 0.40F, 0.45F, 24U},
     FeedbackStep{0.00F, 0.00F, 0.00F, 0.00F, 0.00F, 18U},

@@ -180,7 +180,7 @@ lint: $(BUILD_DIR)/build.ninja check-boundaries check-luau ## Run shader check, 
 	$(DEV_TASKS) lint --build $(BUILD_DIR) --jobs $(JOBS)
 
 check-fast: format-check check-boundaries check-luau ## Fast local gate: format, boundaries, Luau SDK, and release asset guard.
-	$(PYTHON) -m unittest tools/tests/test_check_boundaries.py tools/tests/test_release_assets.py tools/tests/test_wasm_shell.py
+	$(PYTHON) -m unittest tools/tests/test_check_boundaries.py tools/tests/test_release_assets.py tools/tests/test_wasm_shell.py tools/tests/test_single_schema.py
 
 check: format-check build headers lint test ## Full gate: format, build, headers, lint, tests, and optional slice.
 	$(if $(DISC),$(MAKE) slice DISC="$(DISC)")
