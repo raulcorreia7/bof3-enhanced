@@ -126,6 +126,10 @@ CORE_NOINLINE void TestStringsAndFs()
           u::SplitTrimmed("A ++ B", '+', false).size() == 3);
     const std::array<std::uint8_t, 4> hex = {0x00, 0x0A, 0xDE, 0xAF};
     CHECK(u::HexEncode(hex) == "000adeaf" && u::HexEncode(hex, true) == "000ADEAF");
+    CHECK(u::PathUtf8(fs::path{}).empty());
+    CHECK(u::PathUtf8(fs::path("dir/file name.bin")) == "dir/file name.bin");
+    CHECK(u::PathUtf8(fs::path(u8"caf\u00E9/\u65E5\u672C\u8A9E.bin")) ==
+          "caf\xC3\xA9/\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.bin");
 
     std::error_code ec;
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -1225,12 +1229,90 @@ void TestFileWatcher()
     fs::remove_all(dir, ec);
 }
 
+CORE_NOINLINE void TestMathEpsilon()
+{
+    static_assert(u::kEpsilon<float> == 1e-5F);
+    static_assert(u::kEpsilon<double> == 1e-9);
+    static_assert(u::kEpsilon<long double> == 1e-12L);
+    static_assert(u::NearZero(0.0F) && u::NearZero(-0.0F));
+    static_assert(u::NearZero(u::kEpsilon<float>) && u::NearZero(-u::kEpsilon<float>));
+    static_assert(!u::NearZero(1e-4F) && !u::NearZero(-1e-4F));
+    static_assert(u::NearZero(0.05F, 0.1F) && !u::NearZero(-0.2F, 0.1F));
+    static_assert(u::NearlyEqual(1.0, 1.0 + 5e-10) && u::NearlyEqual(-1.0, -1.0 - 5e-10));
+    static_assert(!u::NearlyEqual(1.0, 1.0 + 1e-8) && !u::NearlyEqual(-1.0, -1.0 - 1e-8));
+    static_assert(u::NearlyEqual(1.0L, 1.0L + 5e-13L) && !u::NearlyEqual(1.0L, 1.0L + 1e-11L));
+
+    const double qnan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    CHECK(!u::NearZero(qnan) && !u::NearZero(inf) && !u::NearZero(-inf));
+    CHECK(!u::NearlyEqual(qnan, 0.0) && !u::NearlyEqual(0.0, qnan) && !u::NearlyEqual(qnan, qnan));
+    CHECK(!u::NearlyEqual(inf, inf));
+}
+
+CORE_NOINLINE void TestHex()
+{
+    CHECK(u::IsHexDigest("", 0U) && !u::IsHexDigest("", 1U));
+    CHECK(u::IsHexDigest("0123456789abcdef", 16U));
+    CHECK(u::IsHexDigest("0123456789ABCDEF", 16U));
+    CHECK(u::IsHexDigest("0123456789ABCDEF", 16U, true));
+    CHECK(!u::IsHexDigest("0123456789ABCDEF", 16U, false));
+    CHECK(u::IsHexDigest("0123456789abcdef", 16U, false));
+    CHECK(!u::IsHexDigest("abcd", 6U) && !u::IsHexDigest("abcdef", 4U));
+    CHECK(!u::IsHexDigest("abg0", 4U) && !u::IsHexDigest("ab 0", 4U));
+
+    const auto empty_hex = u::HexDecode("");
+    CHECK(empty_hex.has_value() && empty_hex->empty());
+    const auto decoded = u::HexDecode("000aDeAF");
+    CHECK(decoded.has_value() && *decoded == (std::vector<std::uint8_t>{0x00, 0x0A, 0xDE, 0xAF}));
+    CHECK(!u::HexDecode("a").has_value() && !u::HexDecode("abc").has_value());
+    CHECK(!u::HexDecode("zz").has_value() && !u::HexDecode("0g").has_value());
+}
+
+CORE_NOINLINE void TestUtf8()
+{
+    std::string utf8;
+    u::AppendUtf8(utf8, U'A');
+    u::AppendUtf8(utf8, 0x00U);
+    u::AppendUtf8(utf8, 0x7FU);
+    CHECK(utf8 == std::string("A\0\x7F", 3U));
+
+    utf8.clear();
+    u::AppendUtf8(utf8, 0x80U);
+    u::AppendUtf8(utf8, 0xE9U);
+    u::AppendUtf8(utf8, 0x7FFU);
+    CHECK(utf8 == "\xC2\x80\xC3\xA9\xDF\xBF");
+
+    utf8.clear();
+    u::AppendUtf8(utf8, 0x800U);
+    u::AppendUtf8(utf8, 0x3042U);
+    u::AppendUtf8(utf8, 0xFFFFU);
+    CHECK(utf8 == "\xE0\xA0\x80\xE3\x81\x82\xEF\xBF\xBF");
+
+    utf8.clear();
+    u::AppendUtf8(utf8, 0x10000U);
+    u::AppendUtf8(utf8, 0x1F600U);
+    u::AppendUtf8(utf8, 0x10FFFFU);
+    CHECK(utf8 == "\xF0\x90\x80\x80\xF0\x9F\x98\x80\xF4\x8F\xBF\xBF");
+
+    const std::string replacement = "\xEF\xBF\xBD";
+    for (const char32_t bad :
+         {char32_t{0xD800U}, char32_t{0xDFFFU}, char32_t{0x110000U}, char32_t{0xFFFFFFFFU}})
+    {
+        utf8.clear();
+        u::AppendUtf8(utf8, bad);
+        CHECK(utf8 == replacement);
+    }
+}
+
 }
 }
 
 int main()
 {
     core::test::TestStringsAndFs();
+    core::test::TestMathEpsilon();
+    core::test::TestHex();
+    core::test::TestUtf8();
     core::test::TestRaii();
     core::test::TestAsyncLog();
     core::test::TestLogChannelsAndDirectCalls();

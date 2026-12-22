@@ -2,6 +2,7 @@
 
 #include "base/arena.h"
 #include "base/endian.h"
+#include "base/math.h"
 #include "base/scratch_arena.h"
 #include <lz4.h>
 
@@ -150,7 +151,7 @@ std::span<std::uint8_t> AllocCodecScratch(Arena& arena, std::size_t bytes,
 }
 
 void XorBuffers(std::span<const std::uint8_t> base, std::span<const std::uint8_t> target,
-                std::span<std::uint8_t> out)
+                std::span<std::uint8_t> out) noexcept
 {
     std::size_t i = 0;
     for (; i + sizeof(std::uint64_t) <= out.size(); i += sizeof(std::uint64_t))
@@ -251,7 +252,7 @@ void CLZ4DeltaCodec::EnsureState()
     if (m_lz4_state.empty())
     {
         const auto state_bytes = static_cast<std::size_t>(LZ4_sizeofState());
-        m_lz4_state.resize((state_bytes + sizeof(std::uint64_t) - 1U) / sizeof(std::uint64_t), 0U);
+        m_lz4_state.resize(core::CeilDiv(state_bytes, sizeof(std::uint64_t)), 0U);
     }
 }
 
@@ -264,30 +265,12 @@ namespace
 {
 std::size_t DeltaPageCount(std::size_t raw_bytes) noexcept
 {
-    return (raw_bytes + kDeltaPageBytes - 1U) / kDeltaPageBytes;
+    return core::CeilDiv(raw_bytes, kDeltaPageBytes);
 }
 
 std::size_t DeltaBitmapBytes(std::size_t page_count) noexcept
 {
-    return (page_count + kBitsPerByte - 1U) / kBitsPerByte;
-}
-
-void XorInPlace(std::uint8_t* dst, const std::uint8_t* src, std::size_t count) noexcept
-{
-    std::size_t i = 0U;
-    for (; i + sizeof(std::uint64_t) <= count; i += sizeof(std::uint64_t))
-    {
-        std::uint64_t a = 0U;
-        std::uint64_t b = 0U;
-        std::memcpy(&a, dst + i, sizeof(a));
-        std::memcpy(&b, src + i, sizeof(b));
-        const std::uint64_t out = a ^ b;
-        std::memcpy(dst + i, &out, sizeof(out));
-    }
-    for (; i < count; ++i)
-    {
-        dst[i] = static_cast<std::uint8_t>(dst[i] ^ src[i]);
-    }
+    return core::CeilDiv(page_count, kBitsPerByte);
 }
 
 bool CompressWithLz4(std::vector<std::uint64_t>& lz4_state, std::span<const std::uint8_t> raw,
@@ -382,7 +365,9 @@ void ApplyDirtyXorPages(std::span<std::uint8_t> state, const std::uint8_t* bitma
             const std::size_t page = (b * kBitsPerByte) + bit;
             const std::size_t dst_off = page * kDeltaPageBytes;
             const std::size_t len = (page == last_page) ? last_page_len : kDeltaPageBytes;
-            XorInPlace(state.data() + dst_off, dirty_xor + src_off, len);
+            const std::span<std::uint8_t> dst_slice = state.subspan(dst_off, len);
+            XorBuffers(dst_slice, std::span<const std::uint8_t>(dirty_xor + src_off, len),
+                       dst_slice);
             src_off += len;
         }
     }
