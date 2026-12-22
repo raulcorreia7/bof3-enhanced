@@ -18,6 +18,7 @@
 
 #include "../../src/game/cheats/rewards.h"
 #include "../../src/game/cheats/victory.h"
+#include "../../src/game/formulas/calc_rules.h"
 #include "hooks/mods.h"
 
 #include <stdarg.h>
@@ -1527,12 +1528,89 @@ static int TestEncounterPackScaling(void)
     return 0;
 }
 
+static int TestAbilityCategoryMap(int ability_id)
+{
+    switch (ability_id)
+    {
+    case 1:
+        return CALC_VALUE_MAGIC_ATTACK;
+    case 2:
+        return CALC_VALUE_BREATH;
+    case 3:
+        return CALC_VALUE_PHYSICAL_ATTACK;
+    case 4:
+        return CALC_VALUE_UTILITY;
+    case 5:
+        return CALC_VALUE_HYBRID_PHYSICAL;
+    default:
+        return CALC_VALUE_MAGIC_ATTACK;
+    }
+}
+
+static int TestEnemyAbilityAndHealScaling(void)
+{
+    RewardOptions options = {
+        .leveling_speed = 100,
+        .zenny_multiplier = 1,
+        .drop_rate_multiplier = 1,
+        .item_multiplier = 1,
+        .monster_level_scaling = 6,
+        .monster_level_offset = 0,
+        .monster_level_target = 40,
+    };
+    memset(&g_Battle, 0, sizeof(g_Battle));
+    memset(&g_Game, 0, sizeof(g_Game));
+    memset(g_BattleEnemyBattlers, 0, sizeof(g_BattleEnemyBattlers));
+    Rewards_ResetRuntime();
+    Rewards_SetAbilityCategoryFn(TestAbilityCategoryMap);
+    Rewards_SetAbilityMagicFn(NULL);
+    Rewards_Configure(&options);
+
+    g_Battle.party_count = 1;
+    g_Game.party_size = 1;
+    g_Game.members[0].chr.level = 10;
+
+    // Enemy slot 0 (combatant index 3) scaled from L10 -> L40.
+    CHECK(Filter(HOOK_ENEMY_LEVEL, 10, 0, 0, 42) == 40);
+
+    // Magic, breath, and fixed/non-physical skills scale up with enemy level.
+    CHECK(Event(HOOK_ABILITY_USE, 3, 0, 1) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 100, 0) > 300);
+    CHECK(Event(HOOK_ABILITY_USE, 3, 0, 2) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 100, 0) > 300);
+    CHECK(Event(HOOK_ABILITY_USE, 3, 0, 4) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 100, 0) > 300);
+
+    // PWR-derived physical and hybrid-physical attacks are NOT double-scaled.
+    CHECK(Event(HOOK_ABILITY_USE, 3, 0, 3) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 100, 0) == 100);
+    CHECK(Event(HOOK_ABILITY_USE, 3, 0, 5) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 100, 0) == 100);
+
+    // Enemy heal scales magnitude and preserves sign (even with healing_int_scaling == 0).
+    CHECK(Event(HOOK_ABILITY_USE, 3, 0, 1) == 0);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 100, 3, 0) > 300);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, -100, 3, 0) < -300);
+
+    // Off leaves enemy abilities and heals untouched.
+    options.monster_level_scaling = 0;
+    Rewards_Configure(&options);
+    CHECK(Event(HOOK_ABILITY_USE, 3, 0, 1) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 100, 0) == 100);
+    CHECK(Event(HOOK_ABILITY_USE, 3, 0, 1) == 0);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 100, 3, 0) == 100);
+
+    Rewards_SetAbilityCategoryFn(NULL);
+    Rewards_ResetRuntime();
+    return 0;
+}
+
 int main(void)
 {
     if (TestRewards() != 0 || TestLevelLock() != 0 || TestStealPityFishAndSkillNotes() != 0 ||
         TestPerCharLevelLockAndQolHooks() != 0 || TestAllRemainingHooks() != 0 ||
         TestCombatScaling() != 0 || TestAreaScaling() != 0 || TestEncounterPackScaling() != 0 ||
-        TestReworkedRatesRngAndCurves() != 0)
+        TestEnemyAbilityAndHealScaling() != 0 || TestReworkedRatesRngAndCurves() != 0)
     {
         return 1;
     }
