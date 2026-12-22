@@ -88,6 +88,7 @@ void ClearAllScriptOpcodeHooks() noexcept;
 
 void SetHookEmiLoadEntryHandler(HookEmiLoadEntryFn fn) noexcept;
 void ClearHookEmiLoadEntryHandler() noexcept;
+void ClearBattleSpawnBinding() noexcept;
 
 void ClearAllUnblockHooks() noexcept;
 [[nodiscard]] const machine::NativeHookSeamOps& NativeHookBindings() noexcept;
