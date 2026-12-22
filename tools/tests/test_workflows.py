@@ -118,6 +118,42 @@ class WorkflowValidationTest(unittest.TestCase):
                     ctx,
                 )
 
+    def test_release_deduplicates_ci_and_caches_uv_and_macos_ccache(self) -> None:
+        wf_dir = REPO_ROOT / ".github/workflows"
+        check_doc = yaml.safe_load((wf_dir / "check.yml").read_text(encoding="utf-8"))
+        release_doc = yaml.safe_load((wf_dir / "release.yml").read_text(encoding="utf-8"))
+
+        # PyYAML parses top-level YAML key "on" as boolean True.
+        on_section = check_doc.get(True) or check_doc.get("on")
+        inputs = on_section["workflow_call"]["inputs"]
+        self.assertEqual(inputs["skip_release_duplicates"]["type"], "boolean")
+        self.assertIs(inputs["skip_release_duplicates"]["default"], False)
+        for job_name in ("windows-build", "android", "macos"):
+            self.assertIn(
+                "inputs.skip_release_duplicates != true",
+                str(check_doc["jobs"][job_name]["if"]),
+                job_name,
+            )
+        self.assertIs(release_doc["jobs"]["ci"]["with"]["skip_release_duplicates"], True)
+        self.assertEqual(check_doc["jobs"]["linux-lint"]["strategy"]["max-parallel"], 2)
+
+        for wf_name, doc in (("check.yml", check_doc), ("release.yml", release_doc)):
+            for job_name, job in doc["jobs"].items():
+                for step in job.get("steps", []):
+                    uses = str(step.get("uses", ""))
+                    if uses.startswith("astral-sh/setup-uv@"):
+                        self.assertEqual(
+                            step["with"].get("cache-dependency-glob"),
+                            ".github/workflows/check.yml",
+                            f"{wf_name}:{job_name}",
+                        )
+
+        macos_uses = [
+            str(step.get("uses", "")) for step in release_doc["jobs"]["build-macos"]["steps"]
+        ]
+        self.assertIn("./.github/actions/ccache-restore", macos_uses)
+        self.assertIn("./.github/actions/ccache-save", macos_uses)
+
     def test_no_private_runner_names_or_private_repos_in_github_dir(self) -> None:
         for path in sorted((REPO_ROOT / ".github").rglob("*")):
             if not path.is_file():

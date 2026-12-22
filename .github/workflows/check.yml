@@ -6,6 +6,11 @@ on:
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      skip_release_duplicates:
+        description: Skip jobs already covered by the caller release workflow (macos, android, windows-build)
+        type: boolean
+        default: false
 
 concurrency:
   group: checks-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -93,6 +98,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+          cache-dependency-glob: ".github/workflows/check.yml"
       - name: Format, changelog, Python, and architecture checks
         run: |
           if clang-format --version 2>/dev/null | grep -q 'version 23\.1\.8'; then
@@ -203,6 +209,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         shard: [1, 2, 3, 4]
     steps:
@@ -225,6 +232,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+          cache-dependency-glob: ".github/workflows/check.yml"
       - name: Run clang-tidy (changed files on PR, full tree on dispatch, release, or full-ci)
         run: |
           export CLANG_TIDY="$(uvx --quiet --from clang-tidy==20.1.0 python -c 'import shutil; print(shutil.which("clang-tidy"))')"
@@ -439,6 +447,7 @@ jobs:
       ${{
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
+        && inputs.skip_release_duplicates != true
       }}
     runs-on: >-
       ${{
@@ -622,6 +631,7 @@ jobs:
       ${{
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
+        && inputs.skip_release_duplicates != true
       }}
     runs-on: >-
       ${{
@@ -667,6 +677,7 @@ jobs:
       ${{
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
+        && inputs.skip_release_duplicates != true
       }}
     runs-on: >-
       ${{
