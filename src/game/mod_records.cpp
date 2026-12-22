@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 extern "C"
 {
@@ -318,6 +319,35 @@ static void StockView(ModRecord* out, ShopStock* stock)
     }
 }
 
+const char* ModCanonicalTableName(const char* name)
+{
+    if (name == nullptr)
+    {
+        return nullptr;
+    }
+
+    static constexpr struct
+    {
+        const char* alias;
+        const char* canonical;
+    } kAliases[] = {
+        {"abilities", "spells"},
+        {"armors", "armor"},
+        {"level_growth", "growth"},
+    };
+
+    const std::string_view raw(name);
+    const std::string_view bare = raw.starts_with("data.") ? raw.substr(5U) : raw;
+    for (const auto& entry : kAliases)
+    {
+        if (bare == entry.alias)
+        {
+            return entry.canonical;
+        }
+    }
+    return bare.data();
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
 static int TableView(ModRecord* out, const char* name, int index)
 {
@@ -330,13 +360,17 @@ static int TableView(ModRecord* out, const char* name, int index)
                     {"spells", HOOK_ROW_ABILITIES},     {"shops", HOOK_ROW_SHOP_STOCKS},
                     {"growth", HOOK_ROW_LEVEL_GROWTHS}, {"vital_items", HOOK_ROW_VITAL_ITEMS}};
 
+    const char* canonical = ModCanonicalTableName(name);
     const DataTable* table = nullptr;
-    for (auto i : s_tables)
+    if (canonical != nullptr)
     {
-        if (strcmp(name, i.name) == 0)
+        for (auto i : s_tables)
         {
-            table = DataTables_Find(i.id);
-            break;
+            if (strcmp(canonical, i.name) == 0)
+            {
+                table = DataTables_Find(i.id);
+                break;
+            }
         }
     }
     if (!table || !table->base || std::cmp_greater_equal(index, table->count))
@@ -1298,116 +1332,116 @@ int ModCommand(const char* action, int a, int b, int c, int d, int execute)
     return 0;
 }
 
-int ModOriginal(int id, const int64_t* args)
+static bool IsModOriginalSupported(int id) noexcept
 {
     switch (id)
     {
     case HOOK_FUNC_BATTLE_CALC_DAMAGE:
-        return args ? Battle_CalcDamage((u8)args[0], (u8)args[1], (u16)args[2]) : 1;
     case HOOK_FUNC_BATTLE_LEARN_SKILL:
-        return args ? Battle_LearnSkill__emi_battle_battle_15() : 1;
     case HOOK_FUNC_ITEM_ADD:
-        return args ? Item_Add((s32)args[0], (u8)args[1], (s32)args[2], 0) : 1;
     case HOOK_FUNC_CHAR_APPLY_LEVEL_UPS:
-        if (!args)
-        {
-            return 1;
-        }
+    case HOOK_FUNC_AREA_ENCOUNTER_CAN_RUN:
+    case HOOK_FUNC_CHAR_ABILITY_GET_COST:
+    case HOOK_FUNC_CHAR_CAN_USE_ABILITY:
+    case HOOK_FUNC_ITEM_REMOVE:
+    case HOOK_FUNC_PARTY_ADD_ZENNY:
+    case HOOK_FUNC_PARTY_SPEND_ZENNY:
+    case HOOK_FUNC_BATTLE_BUILD_TURN_ORDER:
+    case HOOK_FUNC_BATTLE_CHOOSE_ENEMY_ACTION:
+    case HOOK_FUNC_BATTLE_GIVE_PARTY_EXP:
+    case HOOK_FUNC_BATTLE_REBUILD_FORM_BATTLER:
+    case HOOK_FUNC_AREA_ENCOUNTER_BUILD:
+    case HOOK_FUNC_GAME_AREA_LOAD:
+    case HOOK_FUNC_ACTOR_SPAWN_AT:
+    case HOOK_FUNC_GAME_REQUEST_AREA_CHANGE:
+    case HOOK_FUNC_CAMERA_UPDATE:
+    case HOOK_FUNC_SCRIPT_READ_VALUE:
+    case HOOK_FUNC_BATTLE_RESCALE_STATS:
+    case HOOK_FUNC_BATTLE_FLAG_PREEMPTIVE_TURNS:
+    case HOOK_FUNC_BATTLE_CALC_HEAL:
+    case HOOK_FUNC_BATTLE_CAN_PARTY_REPRISAL:
+    case HOOK_FUNC_FAIRY_SUM_BUILD_POWER:
+    case HOOK_FUNC_SHOP_OPEN_BUY:
+        return true;
+    default:
+        // HOOK_FUNC_BATTLE_ROLL_DROPS and HOOK_FUNC_BATTLE_TRY_ESCAPE are static in decomp;
+        // HOOK_FUNC_CHAR_REBUILD_STATS is host-only/internal.
+        return false;
+    }
+}
+
+int ModOriginal(int id, const int64_t* args)
+{
+    if (args == nullptr)
+    {
+        return IsModOriginalSupported(id) ? 1 : 0;
+    }
+    switch (id)
+    {
+    case HOOK_FUNC_BATTLE_CALC_DAMAGE:
+        return Battle_CalcDamage((u8)args[0], (u8)args[1], (u16)args[2]);
+    case HOOK_FUNC_BATTLE_LEARN_SKILL:
+        return Battle_LearnSkill__emi_battle_battle_15();
+    case HOOK_FUNC_ITEM_ADD:
+        return Item_Add((s32)args[0], (u8)args[1], (s32)args[2], 0);
+    case HOOK_FUNC_CHAR_APPLY_LEVEL_UPS:
         Char_ApplyLevelUps((s32)args[0]);
         return 0;
     case HOOK_FUNC_AREA_ENCOUNTER_CAN_RUN:
-        return args ? Area_EncounterCanStart() : 1;
+        return Area_EncounterCanStart();
     case HOOK_FUNC_CHAR_ABILITY_GET_COST:
-        return args ? Char_AbilityGetCost((u8)args[0], (u8)args[1], (u8)args[2]) : 1;
+        return Char_AbilityGetCost((u8)args[0], (u8)args[1], (u8)args[2]);
     case HOOK_FUNC_CHAR_CAN_USE_ABILITY:
-        return args ? Char_CanUseAbility((s32)args[0], (s32)args[1], (s32)args[2]) : 1;
+        return Char_CanUseAbility((s32)args[0], (s32)args[1], (s32)args[2]);
     case HOOK_FUNC_ITEM_REMOVE:
-        return args ? Item_Remove((s32)args[0], (u8)args[1], (s32)args[2], 0) : 1;
+        return Item_Remove((s32)args[0], (u8)args[1], (s32)args[2], 0);
     case HOOK_FUNC_PARTY_ADD_ZENNY:
-        return args ? Party_AddZenny((s32)args[0], (s32)args[1]) : 1;
+        return Party_AddZenny((s32)args[0], (s32)args[1]);
     case HOOK_FUNC_PARTY_SPEND_ZENNY:
-        return args ? (Party_SpendZenny((u32)args[0], 0) ? 1 : 0) : 1;
+        return Party_SpendZenny((u32)args[0], 0) ? 1 : 0;
     case HOOK_FUNC_BATTLE_BUILD_TURN_ORDER:
-        if (!args)
-        {
-            return 1;
-        }
         Battle_BuildTurnOrder__emi_battle_battle_03();
         return 0;
     case HOOK_FUNC_BATTLE_CHOOSE_ENEMY_ACTION:
-        if (!args)
-        {
-            return 1;
-        }
         Battle_ChooseEnemyAction((u8)args[0]);
         return 0;
     case HOOK_FUNC_BATTLE_GIVE_PARTY_EXP:
-        return args ? Battle_GivePartyExp__emi_battle_battle_03((s32)args[0]) : 1;
+        return Battle_GivePartyExp__emi_battle_battle_03((s32)args[0]);
     case HOOK_FUNC_BATTLE_REBUILD_FORM_BATTLER:
-        if (!args)
-        {
-            return 1;
-        }
         Battle_RebuildFormBattler();
         return 0;
     case HOOK_FUNC_AREA_ENCOUNTER_BUILD:
-        return args ? Area_EncounterBuild((u8)args[0], (s32)args[1]) : 1;
+        return Area_EncounterBuild((u8)args[0], (s32)args[1]);
     case HOOK_FUNC_GAME_AREA_LOAD:
-        if (!args)
-        {
-            return 1;
-        }
         Game_EnterArea((u16)args[0], (u32)args[1], (u32)args[2], (u8)args[3]);
         return 0;
     case HOOK_FUNC_ACTOR_SPAWN_AT:
-        return args ? Actor_SpawnAt((s32)args[0], (s32)args[1], (s32)args[2], (s32)args[3],
-                                    (s32)args[4], (s32)args[5])
-                    : 1;
+        return Actor_SpawnAt((s32)args[0], (s32)args[1], (s32)args[2], (s32)args[3], (s32)args[4],
+                             (s32)args[5]);
     case HOOK_FUNC_GAME_REQUEST_AREA_CHANGE:
-        if (!args)
-        {
-            return 1;
-        }
         Game_RequestAreaChange((u16)args[0], (u32)args[1], (u32)args[2], (u8)args[3]);
         return 0;
     case HOOK_FUNC_CAMERA_UPDATE:
-        if (!args)
-        {
-            return 1;
-        }
         Camera_Update();
         return 0;
     case HOOK_FUNC_SCRIPT_READ_VALUE:
-        return args ? Script_ReadValue((u32)args[0]) : 1;
+        return Script_ReadValue((u32)args[0]);
     case HOOK_FUNC_BATTLE_RESCALE_STATS:
-        if (!args)
-        {
-            return 1;
-        }
         Battle_RescaleStats__emi_battle_battle_15((u8)args[0]);
         return 0;
     case HOOK_FUNC_BATTLE_FLAG_PREEMPTIVE_TURNS:
-        return args ? Battle_FlagPreemptiveTurns() : 1;
+        return Battle_FlagPreemptiveTurns();
     case HOOK_FUNC_BATTLE_CALC_HEAL:
-        return args ? Battle_CalcHeal(0, (u8)args[0]) : 1;
+        return Battle_CalcHeal(0, (u8)args[0]);
     case HOOK_FUNC_BATTLE_CAN_PARTY_REPRISAL:
-        return args ? Battle_CanPartyReprisal() : 1;
+        return Battle_CanPartyReprisal();
     case HOOK_FUNC_FAIRY_SUM_BUILD_POWER:
-        if (!args)
-        {
-            return 1;
-        }
         Fairy_SumClearBuildPower();
         return 0;
     case HOOK_FUNC_SHOP_OPEN_BUY:
-        if (!args)
-        {
-            return 1;
-        }
         Shop_BuyOpen();
         return 0;
     default:
-        // HOOK_FUNC_BATTLE_ROLL_DROPS and HOOK_FUNC_BATTLE_TRY_ESCAPE are static in decomp.
         return 0;
     }
 }

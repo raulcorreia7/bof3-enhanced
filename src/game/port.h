@@ -17,6 +17,7 @@ extern "C"
 {
 #endif
 
+    /* Address translation between PS1 guest addresses and host pointers. */
     void* psx_host_ptr(uint32_t address);
     uint32_t psx_guest_addr(const void* host);
     uint64_t psx_ot_encode_addr(uintptr_t addr);
@@ -26,6 +27,7 @@ extern "C"
 #define PSYQ_OT_ENCODE_ADDR(addr) psx_ot_encode_addr((uintptr_t)(addr))
 #define PSYQ_OT_DECODE_ADDR(addr) psx_ot_decode_addr((uint64_t)(addr))
 
+    /* Frame, movie, resume, and viewport lifecycle seams. */
     int Port_PlayLogoMovie(void);
     void Port_OnFrameBoundary(void);
     void Port_SetResumeSite(uint8_t site);
@@ -35,6 +37,8 @@ extern "C"
 #define HOOK_LOGO_MOVIE() Port_PlayLogoMovie()
 #define HOOK_FRAME_BOUNDARY() Port_OnFrameBoundary()
 #define HOOK_RESUME_SITE(site) Port_SetResumeSite((uint8_t)(site))
+
+    /* Mod value, event, toggle, function, table-base, cap, overlay, and opcode seams. */
     int64_t Port_HookValue(int id, int64_t value, ...);
     int Port_HookEvent(int id, ...);
     int Port_HookFix(int id);

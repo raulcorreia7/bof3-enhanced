@@ -61,6 +61,12 @@ All user-visible changes to the port. The format follows
 
 ### Changed
 
+- Unified mod hook argument unpacking (`UnpackModHookArgs`), hook lookup and named table/cap
+  override storage (`NamedOverrideStore`), canonical table-name alias resolution
+  (`ModCanonicalTableName`), `ModOriginal` support probing, and field-camera seam declarations in
+  `src/game/field_camera.h`; collapsed scattered `PORT_TEXT_HOOKS` and redundant resume-site
+  `#ifdef` guards; added compile-time hook ID bounds checks; and removed a volatile `const_cast`
+  matrix copy.
 - Removed artificial caps across combat scaling, combat/field regeneration, area enemy scaling,
   economy/reward/QoL sliders, and non-retail `CalcRules` presets while preserving true ABI and
   sentinel limits (`65534` finite HP/AP, `32767` battle stats/damage, `9999` enemy level,

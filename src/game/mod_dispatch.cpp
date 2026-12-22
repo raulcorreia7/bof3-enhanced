@@ -21,21 +21,35 @@ namespace
 {
 const ModHost* s_host = nullptr;
 
-using ArgBuffer = std::array<std::int64_t, MOD_HOOK_MAX_ARGS>;
-
-bool Unpack(const ModHook& hook, std::va_list context, ArgBuffer& args)
+constexpr bool AllIdsBelow(std::span<const ModHook> entries, int limit) noexcept
 {
-    for (std::size_t i = 0; i < hook.argc; ++i)
+    return std::ranges::all_of(entries, [limit](const ModHook& entry)
+                               { return entry.id < static_cast<std::uint16_t>(limit); });
+}
+
+constexpr int kToggleBitMaskBits = 64;
+static_assert(game::kMaxHookFixId <= kToggleBitMaskBits &&
+                  game::kMaxHookFeatureId <= kToggleBitMaskBits,
+              "ToggleMaskState stores fix and feature flags in uint64_t bitmasks");
+static_assert(AllIdsBelow(game::kModFixes, game::kMaxHookFixId),
+              "generated fix id exceeds game::kMaxHookFixId");
+static_assert(AllIdsBelow(game::kModFeatures, game::kMaxHookFeatureId),
+              "generated feature id exceeds game::kMaxHookFeatureId");
+static_assert(AllIdsBelow(game::kModFuncs, game::kMaxHookFuncId),
+              "generated func id exceeds game::kMaxHookFuncId");
+
+const ModHook* FindModEntryById(std::span<const ModHook> entries, int id) noexcept
+{
+    for (const ModHook& entry : entries)
     {
-        if (hook.arg_types[i] == MOD_ARG_FLAGS)
+        if (std::cmp_equal(entry.id, id))
         {
-            return false;
+            return &entry;
         }
-        args[i] = va_arg(context, int);
     }
-    return true;
+    return nullptr;
 }
-}
+} // namespace
 
 namespace
 {
@@ -143,26 +157,35 @@ const ModHook* FindModFunc(int id) noexcept
 
 const ModHook* FindModFix(int id) noexcept
 {
-    for (const ModHook& fix : kModFixes)
-    {
-        if (std::cmp_equal(fix.id, id))
-        {
-            return &fix;
-        }
-    }
-    return nullptr;
+    return FindModEntryById(kModFixes, id);
 }
 
 const ModHook* FindModFeature(int id) noexcept
 {
-    for (const ModHook& feature : kModFeatures)
+    return FindModEntryById(kModFeatures, id);
+}
+
+bool UnpackModHookArgs(const ModHook& hook, std::va_list args, std::span<std::int64_t> out,
+                       std::uint8_t* out_count) noexcept
+{
+    const std::size_t count = hook.argc;
+    if (count > out.size())
     {
-        if (std::cmp_equal(feature.id, id))
-        {
-            return &feature;
-        }
+        return false;
     }
-    return nullptr;
+    for (std::size_t i = 0U; i < count; ++i)
+    {
+        if (hook.arg_types[i] == MOD_ARG_FLAGS)
+        {
+            return false;
+        }
+        out[i] = va_arg(args, int);
+    }
+    if (out_count != nullptr)
+    {
+        *out_count = static_cast<std::uint8_t>(count);
+    }
+    return true;
 }
 
 class ModListener final : public IListener
@@ -171,9 +194,9 @@ public:
     std::int64_t OnHookValue(int id, std::int64_t value, std::va_list context) noexcept override
     {
         const ModHook* hook = FindModHook(id);
-        ArgBuffer args{};
+        std::array<std::int64_t, MOD_HOOK_MAX_ARGS> args{};
         if (s_host == nullptr || s_host->filter == nullptr || hook == nullptr ||
-            hook->kind != MOD_HOOK_VALUE || !Unpack(*hook, context, args))
+            hook->kind != MOD_HOOK_VALUE || !UnpackModHookArgs(*hook, context, args))
         {
             return value;
         }
@@ -203,9 +226,9 @@ public:
     int OnHookEvent(int id, std::va_list context) noexcept override
     {
         const ModHook* hook = FindModHook(id);
-        ArgBuffer args{};
+        std::array<std::int64_t, MOD_HOOK_MAX_ARGS> args{};
         if (s_host == nullptr || s_host->notify == nullptr || hook == nullptr ||
-            hook->kind != MOD_HOOK_EVENT || !Unpack(*hook, context, args))
+            hook->kind != MOD_HOOK_EVENT || !UnpackModHookArgs(*hook, context, args))
         {
             return 0;
         }
@@ -241,9 +264,9 @@ int ModHookEvent(int id, std::va_list context)
 int ModHookFuncCall(int id, std::int32_t* out_ret, std::va_list args)
 {
     const ModHook* hook = FindModFunc(id);
-    ArgBuffer unpacked{};
+    std::array<std::int64_t, MOD_HOOK_MAX_ARGS> unpacked{};
     if (s_host == nullptr || s_host->func_call == nullptr || hook == nullptr ||
-        hook->kind != MOD_HOOK_FUNC || !Unpack(*hook, args, unpacked))
+        hook->kind != MOD_HOOK_FUNC || !UnpackModHookArgs(*hook, args, unpacked))
     {
         return 0;
     }

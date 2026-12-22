@@ -1,5 +1,6 @@
 #include "game/hooks.h"
 #include "game/mod_host_adapter.h"
+#include "game/mod_records.h"
 
 #include "features/mods/script/runtime.h"
 #include "features/mods/script/vm.h"
@@ -248,6 +249,18 @@ void TestCapAndVanillaBypass()
     game::SetVanillaMode(false);
     game::ClearHookCap("damage");
     Check(Port_HookCap("damage", kRetailDamage) == kRetailDamage);
+
+    // Item stack cap seam (shop/item_add HOOK_CAP(stack, ITEM_STACK_MAX)) + --vanilla bypass
+    constexpr std::int64_t kRetailStack = 99;
+    constexpr std::int64_t kExpandedStack = 255;
+    Check(Port_HookCap("stack", kRetailStack) == kRetailStack);
+    game::SetHookCap("stack", kExpandedStack);
+    Check(Port_HookCap("stack", kRetailStack) == kExpandedStack);
+    game::SetVanillaMode(true);
+    Check(Port_HookCap("stack", kRetailStack) == kRetailStack);
+    game::SetVanillaMode(false);
+    game::ClearHookCap("stack");
+    Check(Port_HookCap("stack", kRetailStack) == kRetailStack);
     game::ClearAllUnblockHooks();
 }
 
@@ -378,6 +391,24 @@ void TestLuauVmCapAndOpcodeSeams()
     Check(!runtime.ScriptOpcode(10, 4096U));
 }
 
+void TestTableAliasesAndModOriginalProbe()
+{
+    Check(std::string_view(ModCanonicalTableName("abilities")) == "spells");
+    Check(std::string_view(ModCanonicalTableName("data.abilities")) == "spells");
+    Check(std::string_view(ModCanonicalTableName("armors")) == "armor");
+    Check(std::string_view(ModCanonicalTableName("data.armors")) == "armor");
+    Check(std::string_view(ModCanonicalTableName("level_growth")) == "growth");
+    Check(std::string_view(ModCanonicalTableName("data.level_growth")) == "growth");
+    Check(std::string_view(ModCanonicalTableName("items")) == "items");
+    Check(ModCanonicalTableName(nullptr) == nullptr);
+
+    Check(ModOriginal(0, nullptr) == 1);
+    Check(ModOriginal(1, nullptr) == 0);
+    Check(ModOriginal(5, nullptr) == 0);
+    Check(ModOriginal(7, nullptr) == 0);
+    Check(ModOriginal(999, nullptr) == 0);
+}
+
 } // namespace
 
 int main()
@@ -390,5 +421,6 @@ int main()
     TestScriptOpcodeAndVanillaBypass();
     TestEmiLoadEntryAndVanillaBypass();
     TestLuauVmCapAndOpcodeSeams();
+    TestTableAliasesAndModOriginalProbe();
     return 0;
 }
