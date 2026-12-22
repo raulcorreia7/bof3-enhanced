@@ -21,6 +21,7 @@
 #include "base/log.h"
 #include "base/memory.h"
 #include "base/os.h"
+#include "base/scratch_arena.h"
 #include "runtime/game.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
@@ -993,7 +994,7 @@ bool Machine::CanSnapshot() const
            psx::LastYieldMode() == kMainLoopYieldMode;
 }
 
-psx::SnapshotError FinishArenaSnapshot(core::Arena& arena, std::size_t mark,
+psx::SnapshotError FinishArenaSnapshot(core::Arena& arena, core::ArenaMark mark,
                                        std::span<std::uint8_t> storage, psx::SnapshotWriter& sink,
                                        std::vector<std::uint8_t>& scratch,
                                        std::span<const std::uint8_t>& out_view)
@@ -1003,11 +1004,11 @@ psx::SnapshotError FinishArenaSnapshot(core::Arena& arena, std::size_t mark,
         out_view = sink.FinishInPlace();
         const auto* const end_ptr = out_view.data() + out_view.size();
         const auto used = static_cast<std::size_t>(end_ptr - storage.data());
-        arena.Rewind(mark + used);
+        (void)arena.Rewind(mark, used);
         return psx::SnapshotError::Ok;
     }
     sink.FinishInto(scratch);
-    const std::span<std::uint8_t> copied = arena.AllocSpan<std::uint8_t>(scratch.size());
+    const std::span<std::uint8_t> copied = arena.AllocSpanNoZero<std::uint8_t>(scratch.size());
     if (copied.empty())
     {
         return psx::SnapshotError::OversizedChunk;
@@ -1107,9 +1108,9 @@ psx::SnapshotError Machine::SnapshotToArena(core::Arena& arena,
                         "rejecting snapshot: ordering-table tag fell back to a raw host pointer");
         return psx::SnapshotError::InvalidPayload;
     }
-    const std::size_t mark = arena.Mark();
+    const core::ArenaMark mark = arena.Mark();
     const std::span<std::uint8_t> storage =
-        arena.AllocSpan<std::uint8_t>(std::min(kMaxSnapshotWriteBytes, arena.Remaining()));
+        arena.AllocSpanNoZero<std::uint8_t>(std::min(kMaxSnapshotWriteBytes, arena.Remaining()));
     auto& sink = m_snapshot_writer;
     sink.AttachBuffer(storage);
     sink.Reset(m_vsync);
@@ -1121,7 +1122,7 @@ psx::SnapshotError Machine::SnapshotToArena(core::Arena& arena,
     sink.AttachBuffer({});
     if (err != psx::SnapshotError::Ok)
     {
-        arena.Rewind(mark);
+        (void)arena.Rewind(mark);
     }
     return err;
 }
