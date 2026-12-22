@@ -27,6 +27,7 @@ its owning code, the source wins and this index should be updated.
 | Document                                       | Purpose                                                                                   | Owner subsystem                                  |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | [architecture.md](architecture.md)             | Layer graph, public surface, directory layout, caching, and five runtime journeys.        | `src/`, `arch_rules.txt`                         |
+| [coding-style.md](coding-style.md)             | Coding standards: layer boundaries, naming, prefixes, minimal `#ifdef`, and file layout.  | `src/`, `.clang-format`, `.clang-tidy`           |
 | [hook-abi.md](hook-abi.md)                     | Zero-dependency C11 Inversion-of-Control hook ABI and priority bands.                     | `src/api/hooks/bof3_hook_abi.h`                  |
 | [tiers.md](tiers.md)                           | Edition contract between Classic and Enhanced, feature modules, and `--vanilla` parity.   | `CMakeLists.txt`, `src/features/`                |
 | [classic.md](classic.md)                       | Classic contract, host policies, link graph, and `bof3-classic-headless` runner.          | `src/app/classic/`, `src/platform/classic/`      |

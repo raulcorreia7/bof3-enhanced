@@ -76,8 +76,8 @@ host-specific.
 
 ## Settings and buttons
 
-Use up to 128 rows per pack, counting rows added in Luau. Each needs a unique `key` of 1–32
-lowercase letters, digits or underscores and a `label` of 1–64 bytes. Optional `help` takes up to
+Use up to 128 rows per pack, counting rows added in Luau. Each needs a unique `key` of 1-32
+lowercase letters, digits or underscores and a `label` of 1-64 bytes. Optional `help` takes up to
 256 bytes. Declare parents and condition inputs before their children. `parent` names a page.
 `visible_when` and `enabled_when` each compare one earlier setting with a typed literal, for example
 `enabled_when = { mode = "custom" }`. Hidden rows disappear. Disabled rows stay visible.
@@ -183,7 +183,7 @@ applied gameplay changes survive. Use absolute patches on reload. Restart to ret
 
 Use `mod.log`, `mod.warn` and `mod.error` with `--log-level info --log-file mod.log`. Errors include
 pack and failure count. Three failed calls disable that VM. Exhausting its heap disables it
-immediately. `heap_mb` defaults to 16 (1–64), `interrupts` to 100000 (1–1000000) per call.
+immediately. `heap_mb` defaults to 16 (1-64), `interrupts` to 100000 (1-1000000) per call.
 Interrupts are Luau safepoints. Per invocation the host allows 1024 staged actions and 1024 writes.
 A hook accepts 64 handlers. Text arguments are limited to 512 bytes without NUL.
 
@@ -281,7 +281,7 @@ to the built-in Dev Room through `machine::DevRoomRegisterExtension` and
   centered 1280 × 720 safe frame using RGB integers. The queue holds 256 draws per frame across
   packs. Use `ui.toast` for a short message. Use `--offscreen --shot 120 --out build/hud` to capture
   the overlay. Headless screenshots show the game layer.
-- `audio.sfx(id)` plays section sounds 0–23. `audio.cue("cancel")` and `audio.cue("confirm")` play
+- `audio.sfx(id)` plays section sounds 0-23. `audio.cue("cancel")` and `audio.cue("confirm")` play
   menu cues. `audio.bgm()` reads the saved track ID.
 
 The original `mods` table, `game.victory()`, `game.message`, `game.cue`, `game.set_flag`,
@@ -297,18 +297,18 @@ Changing a module invalidates that approval. Consent cannot be granted by a scri
 
 `mem.sym("g_Items")` resolves an allowed data table. `mem.read_bytes(address, size)` and
 `mem.write_bytes(address, bytes)` transfer 1-4096 bytes within one validated span (up to 65536 bytes
-with `api = 2` unrestricted budgets). Integer helpers use `u8`, `u16`, `u32`, `i16` and `i32`
+with `api = 1` unrestricted budgets). Integer helpers use `u8`, `u16`, `u32`, `i16` and `i32`
 suffixes in little-endian order. Under `internals = ["memory"]` alone, only the low 64 KiB of guest
 RAM and selected pointer-free resident tables are exposed. Under `internals = ["ram"]` (or
 `["unrestricted"]`), the full 2 MiB PS1 RAM, 1 KiB scratchpad and 15 named resident globals are
 available via `mem.symbols()` and `mem.sym(name)`. Prefer `data.patch` for validated edits.
 
-## API v2 additions (unblocked SDK)
+## Unblocked SDK additions (`api = 1`)
 
-- **Hybrid packs:** A single `mod.toml` may combine `api = 1` or `api = 2` scripts with `theme`,
-  `profile`, `localization`, `emblem`, `font`, `textures = true`, and native plugin payloads. Read
-  pack-local files safely with `mod.read_asset(path)` and `mod.list_assets(prefix?)` (rejects `..`,
-  absolute paths, NUL bytes, and symlinks).
+- **Hybrid packs:** A single `mod.toml` may combine `api = 1` scripts with `theme`, `profile`,
+  `localization`, `emblem`, `font`, `textures = true`, and native plugin payloads. Read pack-local
+  files safely with `mod.read_asset(path)` and `mod.list_assets(prefix?)` (rejects `..`, absolute
+  paths, NUL bytes, and symlinks).
 - **Capabilities & developer override:** Manifest capabilities now include `field.write`,
   `audio.write`, `settings.write`, `input.write`, `render.write`, `dev.write`, `asset.read`, and
   `unrestricted` (or `"*"`). Launch with `--unrestricted-mods` to bypass per-mod consent prompts
@@ -368,19 +368,19 @@ dormant under `--vanilla`. `render.atmosphere.get()` is read-only. Active script
 automatically when a script session reloads or exits so stale lighting state never persists.
 
 - `render.lighting`: `set_spell_rule(module_id, rule)`, `clear_spell_rule(module_id)`,
-  `clear_spell_rules()`, and `set_glow_colors(colors)`. Spell rules accept `suppress` (overrides
-  the default battle spell exclusion for `module_id`), `gain` (`0.0..4.0`), and `color_tint` /
-  `tint` (`0xRRGGBB`). Module ID `0` acts as a wildcard fallback.
+  `clear_spell_rules()`, and `set_glow_colors(colors)`. Spell rules accept `suppress` (overrides the
+  default battle spell exclusion for `module_id`), `gain` (`0.0..4.0`), and `color_tint` / `tint`
+  (`0xRRGGBB`). Module ID `0` acts as a wildcard fallback.
 - `render.atmosphere`: `get()`, `override(patch)`, `clear()`, `set_area_profile(area_id, patch)`,
   and `clear_area_profile(area_id)`. Supported patch fields: `region`, `day_phase`, `sun_azimuth`,
   `radiance_gain`, `radiance_reach`, `shadow_strength`, `ao_strength`, `rim_strength`,
   `shaft_strength`, `fog_density`, `fog_color`, `weather`, `color_grade`, `ambient_particles`,
   `environment_light`, `water_effects`, `mist`, `scene_detail`, and `glow_colors`.
-- `render.lights`: `add_emitter(spec)`, `update_emitter(id, spec)`, `remove_emitter(id)`,
-  `clear()`, `add_vram_rule(spec)`, and `clear_vram_rules()`. Emitters support `space` (`"screen"`,
-  `"world"`, or `"actor"`), `x`, `y`, `radius` (`1..240`), `intensity` (`0..4`), `color_rgb` /
-  `color`, `flicker_amp`, `flicker_hz`, and `enabled`. VRAM rules match `page`, `clut` (`-1` for
-  wildcard), `u0`/`v0`/`u1`/`v1`, `threshold`, `battle_only`, and `field_only`.
+- `render.lights`: `add_emitter(spec)`, `update_emitter(id, spec)`, `remove_emitter(id)`, `clear()`,
+  `add_vram_rule(spec)`, and `clear_vram_rules()`. Emitters support `space` (`"screen"`, `"world"`,
+  or `"actor"`), `x`, `y`, `radius` (`1..240`), `intensity` (`0..4`), `color_rgb` / `color`,
+  `flicker_amp`, `flicker_hz`, and `enabled`. VRAM rules match `page`, `clut` (`-1` for wildcard),
+  `u0`/`v0`/`u1`/`v1`, `threshold`, `battle_only`, and `field_only`.
 - `render.materials`: `set_profile(key, mat)`, `clear_profile(key)`, `clear_profiles()`, and
   `reload()`. Class keys `"global"`, `"ground"`, `"actor"`, and `"raised"` tune `roughness`,
   `metallic`, `normal_strength`, `specular_strength`, `emissive_gain`, `rim_gain`, `ao_gain`, and

@@ -1,0 +1,130 @@
+# Coding style
+
+This document defines the coding standards for C++, C glue, headers, and supporting scripts in
+`bof3-enhanced`. It does not govern byte-matching retail C inside the read-only
+`third_party/bof3-decomp` submodule; those conventions live in `bof3-decomp`.
+
+Automated formatting and linting rules live in `.clang-format`, `.clang-tidy`, `arch_rules.txt`, and
+`tools/ast-grep/check_boundaries.py`. When this document and a tool config disagree, update the
+stale reference rather than weakening a check.
+
+## Interfaces and layer boundaries
+
+Keep dependencies strictly downward along the layer DAG defined in `arch_rules.txt` and mapped in
+[architecture.md](architecture.md).
+
+- Keep interfaces shallow, explicit, and testable without host globals or hidden singletons.
+- Keep pure contracts free of upper-layer dependencies: `hooks_abi` (`src/api/hooks/`) and `modding`
+  (`src/features/mods/v1/`) build without `platform`, `core`, `psx`, `game`, `frontend`, `engine`,
+  `app`, or `third_party` headers.
+- Keep all mod API surfaces inside `src/features/mods/v1/` and `src/api/mod/mod_api_v1.h`. Do not
+  add a second versioned mod API directory or `modding::v2` namespace.
+- Put OS, SDL3, and rendering-backend details behind adapters in `src/platform/` and `src/base/`; do
+  not leak `SDL3/`, shader headers, or `third_party/psyz/` into `core`, `machine`, `game`, or pure
+  drawing UI modules.
+- Pass narrow interfaces, value types, or `std::span` / `std::string_view` across boundaries instead
+  of exposing internal container layouts or concrete host classes.
+- Never silently alter a layer rule or expand `tools/ast-grep/boundaries/baseline.txt` to hide a new
+  upward include. Remove resolved entries from the baseline in the same change.
+
+## Naming and prefix policy
+
+Drop unnecessary prefixes (`Bof3`, `Enhanced`, `C`, and similar hungarian or project tags) on
+generic engine, platform, UI, rendering, scripting, and tooling code. Those layers must stay clean,
+generic, and reusable in any engine or game.
+
+- Reserve game-specific prefixes (`Bof3`, `bof3_`) strictly for game-specific layers and data
+  structures (for example `src/game/`, game-specific public ABI files under `src/api/`, and retail
+  format bindings).
+- Do not add `C` class prefixes (such as `CApp` or `CSDL3Video`) or `Enhanced` prefixes to new types
+  or files. Existing legacy names remain untouched outside scoped cleanups; do not copy them into
+  new code.
+- Use simple, concrete domain names that read cleanly in their owning namespace (`core::`, `psx::`,
+  `frontend::`, `machine::`, `game::`, `sim::`, `engine::`, `classic::`).
+- Spell out `I` prefixes only where an established pure-interface pattern already requires it (such
+  as `IDiscSource`, `IVideo`, `IFeature`).
+
+## Functions, types, files, and arguments
+
+Follow `.clang-tidy` identifier rules (enforced with `WarningsAsErrors: "*"`) and `.clang-format`
+layout rules (`LLVM` base, Allman braces, 4-space indent, 100-column limit, left pointer alignment).
+
+| Construct                | Convention                           | Example                               |
+| ------------------------ | ------------------------------------ | ------------------------------------- |
+| Namespaces               | `lower_case`                         | `engine`, `frontend`, `machine`       |
+| Classes and structs      | `CamelCase`, noun phrase             | `TextureDecodeCache`, `DiscHeader`    |
+| Enums and enum constants | `CamelCase` (prefer `enum class`)    | `Capability::RenderWrite`             |
+| Functions and methods    | `CamelCase`, leading action verb     | `LoadCatalog`, `ValidateManifest`     |
+| Public struct members    | `lower_case` (snake_case)            | `max_entries`, `entry_count`          |
+| Private/protected fields | `m_` + `lower_case`                  | `m_entries`, `m_worker`               |
+| Locals and parameters    | `lower_case` (snake_case)            | `pack_path`, `frame_index`            |
+| `constexpr` / constants  | `k` + `CamelCase`                    | `kBaseSchemaVersion`, `kMaxKeyBytes`  |
+| Static / global storage  | `s_` / `g_` + `lower_case` (avoid)   | `s_initialized`, `g_active_console`   |
+| Macros                   | `UPPER_CASE` (minimize usage)        | `BOF3_GAME`, `BOF3_PK4`               |
+| Files                    | `lower_snake_case.{h,cpp,c,py,luau}` | `catalog_provider.cpp`, `mod_store.h` |
+
+Additional rules for functions and arguments:
+
+- Start function and method names with an action verb (`Open`, `Load`, `Parse`, `Validate`, `Build`,
+  `Apply`, `Clear`, `Write`, `Render`) so call sites read as clear operations. Use `Is`/`Has`/`Can`
+  for pure Boolean queries.
+- Avoid vague names such as `Handle`, `Process`, `DoWork`, `Manager`, `Helper`, or `Util` when a
+  concrete domain verb or noun applies.
+- Keep parameter lists short and ordered consistently: target/state first, required inputs next,
+  optional outputs or sinks last. Group 4 or more tightly related parameters into a named options
+  struct.
+- Prefer non-owning `std::string_view` and `std::span<const T>` for read-only inputs,
+  `std::optional` for fallible lookups without error payloads, and explicit result structs when
+  callers need diagnostics.
+- Use `struct` for plain passive data and aggregates with public `lower_case` fields; use `class`
+  when enforcing invariants across `m_` private state.
+- Match `.clang-format` include order: own header first, then repository layer headers, third-party
+  headers, and standard library headers.
+
+## Minimal `#ifdef` policy
+
+Keep control flow close to the original, unbranched code path. Do not scatter `#ifdef` or `#if`
+blocks through core logic or hot loops.
+
+- Isolate platform, compiler, edition, and optional-feature differences behind small `static inline`
+  functions, `constexpr` flags, or narrow wrapper headers and defines.
+- Express feature gates in one seam (for example an adapter header or registration table) so callers
+  invoke one unconditionally typed function.
+- Keep optional features compiling cleanly in both enabled and disabled configurations; avoid
+  asymmetrical guards that leave symbols undefined or change behavior silently.
+- Prefer runtime feature flags and `--vanilla` gating over compile-time forks whenever both editions
+  share the same binary contract.
+
+## File decomposition and size limits
+
+Keep files and functions small, cohesive, and single-purpose.
+
+- Honor `.clang-tidy` limits in C++ code: keep functions at or below 50 lines
+  (`readability-function-size.LineThreshold`) and cognitive complexity at or below 12
+  (`readability-function-cognitive-complexity.Threshold`).
+- Give each header and source file one cohesive responsibility. Split a file when it mixes parsing,
+  policy, I/O, and rendering, or when unrelated subsystems begin editing the same translation unit.
+- Keep headers self-contained and minimal so `all_verify_interface_header_sets` passes cleanly.
+  Forward-declare types in headers when a definition is only needed in the `.cpp` file.
+- Place tests under `tests/<layer>/` mirroring `src/`; keep `src/` strictly production code.
+
+## Comments and documentation
+
+- Explain **what** a symbol or invariant guarantees and **why** a non-obvious constraint exists;
+  never narrate line-by-line control flow.
+- Keep comments free of delivery history, task IDs, ticket numbers, or plan phases.
+- Write prose docs with sentence-case headings, one canonical home per fact, and no em dashes, en
+  dashes, or double-hyphen dashes.
+
+## Verification
+
+Run the checks matching your change before opening or updating a pull request:
+
+```sh
+make format CHECK=1
+python3 tools/ast-grep/check_boundaries.py --structure
+python3 tools/ast-grep/check_boundaries.py
+mdformat --check --wrap 100 README.md AGENTS.md docs/*.md
+cmake --build --preset linux-x64 --target all_verify_interface_header_sets -j
+make lint
+```
