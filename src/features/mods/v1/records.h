@@ -38,6 +38,9 @@ extern "C"
         int (*command)(const char* action, int a, int b, int c, int d, int execute);
         uint32_t (*symbol)(const char* name);
         uint8_t* (*memory)(uint32_t address, uint32_t size);
+        int (*table_info)(const char* name, int* out_count, int* out_row_size);
+        uint32_t (*symbol_at)(int index, const char** out_name);
+        uint8_t* (*memory_ex)(uint32_t address, uint32_t size, int full_ram);
     } ModRecords;
 
 #ifdef __cplusplus

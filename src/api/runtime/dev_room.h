@@ -379,6 +379,11 @@ struct DevRoom
     bool (*world_extension)(int index, DevRoomWorldExtension& out);
     int (*take_open_request)();
     void (*set_enabled)(bool enabled);
+
+    bool (*register_extension)(const DevRoomExtension* extension) = nullptr;
+    void (*unregister_extension)(const DevRoomExtension* extension) = nullptr;
+    bool (*register_world_extension)(const DevRoomWorldExtension* extension) = nullptr;
+    void (*unregister_world_extension)(const DevRoomWorldExtension* extension) = nullptr;
 };
 
 } // namespace machine

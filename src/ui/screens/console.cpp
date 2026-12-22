@@ -258,11 +258,33 @@ void HandleLogCmd(ConsoleState& st, const Args& args, OverlayState& ov)
     PushOutput(st, "log.level = " + lower);
 }
 
-void HandleHelpCmd(ConsoleState& st, [[maybe_unused]] const Args& args,
-                   [[maybe_unused]] OverlayState& ov)
+void HandleHelpCmd(ConsoleState& st, [[maybe_unused]] const Args& args, OverlayState& ov)
 {
     PushOutput(st, "commands: help, status, get <id>, set <id> <val>, log <lvl>, hud, vram, "
-                   "devroom, clear, close");
+                   "devroom, lua <code>, mods [reload], clear, close");
+    if (ov.cfg.console_script_cmds)
+    {
+        const auto script_cmds = ov.cfg.console_script_cmds();
+        if (!script_cmds.empty())
+        {
+            std::string line = "mod cmds:";
+            for (const auto& [name, help] : script_cmds)
+            {
+                line += ' ';
+                line += name;
+                if (!help.empty())
+                {
+                    line += " (" + help + ")";
+                }
+                line += ',';
+            }
+            if (line.ends_with(','))
+            {
+                line.pop_back();
+            }
+            PushOutput(st, std::move(line));
+        }
+    }
     std::string actions = "actions:";
     for (const overlay_detail::OverlayCommandInfo& info : overlay_detail::OverlayCommandCatalog())
     {
@@ -298,7 +320,42 @@ void HandleDevRoomCmd(ConsoleState& st, [[maybe_unused]] const Args& args, Overl
     overlay_detail::OpenDevRoom(ov);
 }
 
-constexpr std::array<BuiltinCmd, 10> kBuiltinCmds = {{
+void HandleModsCmd(ConsoleState& st, const Args& args, OverlayState& ov)
+{
+    if (args.size() >= 2U && core::LowerAscii(args[1]) == "reload")
+    {
+        if (overlay_detail::AssistsLocked(ov))
+        {
+            PushOutput(st, "disabled in vanilla/hardcore mode");
+            return;
+        }
+        PushOutput(st, ov.cfg.console_mods_reload ? ov.cfg.console_mods_reload()
+                                                  : std::string("mods reload unavailable"));
+        return;
+    }
+    PushOutput(st, ov.cfg.console_mods_list ? ov.cfg.console_mods_list()
+                                            : std::string("no script mods loaded"));
+}
+
+std::string_view CommandRemainder(std::string_view raw_line) noexcept
+{
+    std::size_t i = 0U;
+    while (i < raw_line.size() && (raw_line[i] == ' ' || raw_line[i] == '\t'))
+    {
+        ++i;
+    }
+    while (i < raw_line.size() && raw_line[i] != ' ' && raw_line[i] != '\t')
+    {
+        ++i;
+    }
+    while (i < raw_line.size() && (raw_line[i] == ' ' || raw_line[i] == '\t'))
+    {
+        ++i;
+    }
+    return raw_line.substr(i);
+}
+
+constexpr std::array<BuiltinCmd, 11> kBuiltinCmds = {{
     {"help", HandleHelpCmd},
     {"clear", [](ConsoleState& st, const Args&, OverlayState&) { st.output.clear(); }},
     {"close", [](ConsoleState&, const Args&, OverlayState& ov)
@@ -310,6 +367,7 @@ constexpr std::array<BuiltinCmd, 10> kBuiltinCmds = {{
     {"get", HandleGetSet},
     {"set", HandleGetSet},
     {"devroom", HandleDevRoomCmd},
+    {"mods", HandleModsCmd},
 }};
 
 std::vector<std::string> CollectLines(const ConsoleState& st)
@@ -481,11 +539,52 @@ void ExecuteConsoleCommand(ConsoleState& st, std::string_view raw_line, OverlayS
     }
     PushOutput(st, "> " + std::string(raw_line));
     const std::string cmd = core::LowerAscii(args[0]);
+    if (cmd == "lua" || cmd == "luau")
+    {
+        const Settings* settings = ov.cfg.settings;
+        if (settings == nullptr || !settings->developer_mode)
+        {
+            PushOutput(st, "Developer mode required");
+            return;
+        }
+        if (overlay_detail::AssistsLocked(ov))
+        {
+            PushOutput(st, "disabled in vanilla/hardcore mode");
+            return;
+        }
+        const std::string_view code = CommandRemainder(raw_line);
+        if (code.empty())
+        {
+            PushOutput(st, "usage: lua <code>");
+            return;
+        }
+        if (!ov.cfg.console_eval_lua)
+        {
+            PushOutput(st, "Luau REPL unavailable");
+            return;
+        }
+        const auto [ok, text] = ov.cfg.console_eval_lua(code);
+        PushOutput(st, ok ? text : ("error: " + text));
+        overlay_detail::PlayUISfx(ov, ok ? machine::SkinSfxId::Decide : machine::SkinSfxId::Error);
+        return;
+    }
     for (const BuiltinCmd& b : kBuiltinCmds)
     {
         if (b.name == cmd)
         {
             b.run(st, args, ov);
+            return;
+        }
+    }
+    if (ov.cfg.console_script_cmd)
+    {
+        if (const auto output = ov.cfg.console_script_cmd(cmd, CommandRemainder(raw_line)))
+        {
+            if (!output->empty())
+            {
+                PushOutput(st, *output);
+            }
+            overlay_detail::PlayUISfx(ov, machine::SkinSfxId::Decide);
             return;
         }
     }

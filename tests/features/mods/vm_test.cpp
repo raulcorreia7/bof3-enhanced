@@ -96,7 +96,86 @@ public:
         toasts.emplace_back(std::string(text), std::string(style));
     }
 
+    void Draw(const DrawCommand& command) override { draws.push_back(command); }
+
     [[nodiscard]] bool AssistsLocked() const override { return assists_locked; }
+
+    [[nodiscard]] std::optional<std::string> ReadAsset(std::string_view /*mod_id*/,
+                                                       std::string_view path) const override
+    {
+        if (path == "media/hello.txt")
+        {
+            return std::string("hello-asset");
+        }
+        return std::nullopt;
+    }
+
+    [[nodiscard]] std::vector<std::string> ListAssets(std::string_view /*mod_id*/,
+                                                      std::string_view /*prefix*/) const override
+    {
+        return {"media/hello.txt"};
+    }
+
+    [[nodiscard]] std::optional<std::string> HostSettingGet(std::string_view id) const override
+    {
+        const auto it = host_settings.find(std::string(id));
+        return it != host_settings.end() ? std::optional<std::string>(it->second) : std::nullopt;
+    }
+
+    bool HostSettingSet(std::string_view id, std::string_view value) override
+    {
+        if (assists_locked)
+        {
+            return false;
+        }
+        host_settings[std::string(id)] = std::string(value);
+        return true;
+    }
+
+    [[nodiscard]] std::vector<std::string> HostSettingList() const override
+    {
+        std::vector<std::string> out;
+        for (const auto& [k, _] : host_settings)
+        {
+            out.push_back(k);
+        }
+        return out;
+    }
+
+    [[nodiscard]] HostInfo GetHostInfo() const override
+    {
+        return HostInfo{.version = "0.6.4",
+                        .region = "US",
+                        .serial = "SLUS-00422",
+                        .developer_mode = true,
+                        .vanilla = false,
+                        .hardcore = assists_locked};
+    }
+
+    void SuppressInput(std::uint16_t mask) override { suppressed_mask |= mask; }
+
+    void InjectInput(std::uint16_t mask) override { injected_mask |= mask; }
+
+    bool RegisterDevRoomRecord(std::string_view /*mod_id*/, const DevRoomRecordSpec& spec,
+                               int /*callback_id*/) override
+    {
+        dev_records.push_back(spec.id);
+        return true;
+    }
+
+    bool RegisterDevRoomStation(std::string_view /*mod_id*/, const DevRoomStationSpec& spec,
+                                int /*callback_id*/) override
+    {
+        dev_stations.push_back(spec.id);
+        return true;
+    }
+
+    bool RegisterConsoleCommand(std::string_view /*mod_id*/, std::string_view name,
+                                std::string_view /*help*/, int callback_id) override
+    {
+        console_cmds[std::string(name)] = callback_id;
+        return true;
+    }
 
     struct RumbleCall
     {
@@ -108,6 +187,13 @@ public:
     std::vector<RumbleCall> rumbles;
     std::vector<int> played_se;
     std::vector<std::pair<std::string, std::string>> toasts;
+    std::vector<DrawCommand> draws;
+    std::map<std::string, std::string> host_settings{{"video.scale", "2"}};
+    std::vector<std::string> dev_records;
+    std::vector<std::string> dev_stations;
+    std::map<std::string, int> console_cmds;
+    std::uint16_t suppressed_mask = 0U;
+    std::uint16_t injected_mask = 0U;
     bool assists_locked = false;
 
     std::array<bool, kPartySlots> m_locked{};
@@ -722,6 +808,160 @@ TEST_CASE("modding vm: host apis rng custom and sdk")
     CHECK(storage.find("r_loot=") != std::string::npos);
     CHECK(storage.find("r_crit=") != std::string::npos);
     TestCustomEventsAcrossMovedRuntime(actions);
+}
+
+TEST_CASE("modding vm v2: dynamic hooks, chained replace, ipc, repl, canvas, host")
+{
+    CFakeActions actions;
+    CModRuntime runtime;
+    const std::map<std::string, std::string> empty_scripts;
+    static constexpr std::array<std::string_view, 1> kUnrestricted{"unrestricted"};
+    const VmConfig cfg{
+        .limits = Limits::Unblocked(),
+        .grants = {kUnrestricted, true, kUnrestricted},
+        .specs = kDefaultSpecs,
+        .actions = &actions,
+        .rng_seed = kSeed,
+        .scripts = &empty_scripts,
+    };
+
+    // Mod A exports a function and registers a chained func.replace wrapper.
+    const auto added_a = runtime.AddMod(ModLoadRequest{
+        .id = "mod_a",
+        .version = "1.0",
+        .control_source = R"(
+                      mod.export("add_mul", function(a, b) return (a + b) * 3 end)
+                      mod.func("battle.calc_damage", {
+                          replace = function(orig, a, t, e)
+                              return orig(a, t, e) + 10
+                          end
+                      })
+                      local h = mod.filter("reward.exp", function(v) return v + 50 end)
+                      assert(type(h) == "number" and h > 0)
+                      assert(mod.off(h))
+                      assert(not mod.off(h))
+                      assert(mod.read_asset("media/hello.txt") == "hello-asset")
+                      assert(#mod.list_assets("") == 1)
+                      assert(host.info().serial == "SLUS-00422")
+                      assert(host.settings.get("video.scale") == "2")
+                      assert(host.settings.set("video.scale", "4"))
+                      assert(host.settings.get("video.scale") == "4")
+                      input.suppress(0x0040)
+                      input.inject(0x0800)
+                      ui.border(10, 20, 100, 40, 0xE5C07B, 2, 6, 200)
+                      ui.gradient(10, 20, 100, 40, 0x111111, 0x222222, 0x333333, 0x444444, 180)
+                      ui.line(0, 0, 100, 100, 0xFFFFFF, 1.5, 255)
+                      ui.circle(50, 50, 12, 0x98C379, 220)
+                      ui.triangle(1, 2, 3, 4, 5, 6, 0xE06C75, 220)
+                      ui.clip_push(0, 0, 200, 200)
+                      ui.clip_pop()
+                      assert(ui.dev_room.add_record({id="rec1", label="Custom"}, function() end))
+                      assert(ui.dev_room.add_station({id="st1", x=10, y=10, label="Pad"}, function() end))
+                      assert(console.register("ping", "Ping test", function(args) return "pong:" .. args end))
+                  )",
+        .config = cfg,
+    });
+    CHECK_MESSAGE(added_a.has_value(), added_a.error_or(""));
+    if (!added_a)
+    {
+        return;
+    }
+
+    // Mod B calls Mod A's export and wraps battle.calc_damage on top of Mod A.
+    const auto added_b = runtime.AddMod(ModLoadRequest{
+        .id = "mod_b",
+        .version = "2.0",
+        .control_source = R"(
+                      assert(mod.call("mod_a", "add_mul", 4, 6) == 30)
+                      mod.func("battle.calc_damage", {
+                          replace = function(orig, a, t, e)
+                              return orig(a, t, e) * 2
+                          end
+                      })
+                      mod.storage.nested = {hp = 123, tags = {"dragon", "ryu"}}
+                  )",
+        .config = cfg,
+    });
+    CHECK_MESSAGE(added_b.has_value(), added_b.error_or(""));
+    if (!added_b)
+    {
+        return;
+    }
+
+    // reward.exp hook was unregistered via mod.off(h).
+    CHECK(runtime.Filter("reward.exp", 100, {}, 0, 1000) == 100);
+
+    // Chained func.replace: base (1+2+3=6) -> mod_a (+10=16) -> mod_b (*2=32).
+    const std::array<std::int64_t, 3> dmg_args{1, 2, 3};
+    const auto chained =
+        runtime.FuncCall("battle.calc_damage", dmg_args, [](std::span<const std::int64_t> a)
+                         { return static_cast<std::int32_t>(a[0] + a[1] + a[2]); });
+    CHECK(chained.handled);
+    CHECK(chained.value == 32);
+
+    // Canvas, host, input, dev_room, console checks.
+    CHECK(actions.draws.size() == 7U);
+    if (actions.draws.size() != 7U)
+    {
+        return;
+    }
+    CHECK(actions.draws[0].kind == DrawKind::Border);
+    CHECK(actions.draws[1].kind == DrawKind::Gradient);
+    CHECK(actions.draws[2].kind == DrawKind::Line);
+    CHECK(actions.draws[3].kind == DrawKind::Circle);
+    CHECK(actions.draws[4].kind == DrawKind::Triangle);
+    CHECK(actions.draws[5].kind == DrawKind::ClipPush);
+    CHECK(actions.draws[6].kind == DrawKind::ClipPop);
+    CHECK(actions.suppressed_mask == 0x0040U);
+    CHECK(actions.injected_mask == 0x0800U);
+    CHECK(actions.dev_records.size() == 1U);
+    CHECK(actions.dev_stations.size() == 1U);
+    CHECK(actions.console_cmds.contains("ping"));
+
+    // Console command invocation.
+    auto* vm_a = runtime.FindVm("mod_a");
+    CHECK(vm_a != nullptr);
+    if (vm_a != nullptr)
+    {
+        const auto cmd_res = vm_a->InvokeConsoleCommand(actions.console_cmds.at("ping"), "hi");
+        CHECK(cmd_res.has_value());
+        CHECK(cmd_res.value_or("") == "pong:hi");
+    }
+
+    // Nested table storage round-trip.
+    auto* vm_b = runtime.FindVm("mod_b");
+    CHECK(vm_b != nullptr);
+    if (vm_b != nullptr)
+    {
+        const std::string saved = vm_b->SerializeStorage();
+        auto restored_vm = Vm::Create(cfg);
+        CHECK(restored_vm.has_value());
+        if (restored_vm)
+        {
+            CHECK((*restored_vm)->RestoreStorage(saved));
+            const auto check_nested =
+                (*restored_vm)
+                    ->Eval("return mod.storage.nested.hp .. ':' .. mod.storage.nested.tags[2]");
+            CHECK(check_nested.has_value());
+            CHECK(check_nested.value_or("") == "123:ryu");
+        }
+    }
+
+    // AssistsLocked blocks host.settings writes.
+    actions.assists_locked = true;
+    CHECK(!actions.HostSettingSet("video.scale", "1"));
+    CHECK(actions.host_settings.at("video.scale") == "4");
+
+    // Vm::Eval persistent state.
+    auto repl = Vm::Create(cfg);
+    CHECK(repl.has_value());
+    if (repl)
+    {
+        CHECK((*repl)->Eval("x = 40").has_value());
+        const auto out = (*repl)->Eval("return x + 2");
+        CHECK(out.has_value());
+        CHECK(out.value_or("") == "42");
+    }
 }
 } // namespace
 } // namespace modding::v1::test

@@ -33,6 +33,13 @@ struct ModPack
     std::string manifest_text;
 };
 
+[[nodiscard]] bool IsSafeAssetPath(std::string_view rel_path) noexcept;
+[[nodiscard]] std::optional<std::string> ReadPackAsset(const ModPack& pack,
+                                                       std::string_view rel_path,
+                                                       std::size_t max_bytes = 1024UZ * 1024UZ);
+[[nodiscard]] std::vector<std::string> ListPackAssets(const ModPack& pack,
+                                                      std::string_view prefix = {});
+
 inline constexpr std::size_t kMaxCatalogPacks = 256;
 inline constexpr std::size_t kArchiveLimit = 64UZ * 1024 * 1024;
 [[nodiscard]] bool ValidModId(std::string_view id) noexcept;

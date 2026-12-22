@@ -167,11 +167,32 @@ struct Vm::Impl
         {
             return true;
         }
-        if (capability == kInternalsCapability && !m_internals_consent)
+        if (capability == kInternalsCapability)
         {
-            return false;
+            return m_internals_consent && std::ranges::contains(m_capabilities, capability);
         }
-        return std::ranges::contains(m_capabilities, capability);
+        return std::ranges::contains(m_capabilities, capability) ||
+               std::ranges::contains(m_capabilities, kUnrestrictedCapability);
+    }
+
+    [[nodiscard]] bool HasInternal(std::string_view path) const
+    {
+        return HasCapability(kInternalsCapability) &&
+               (std::ranges::contains(m_internals, path) ||
+                std::ranges::contains(m_internals, kUnrestrictedCapability));
+    }
+
+    [[nodiscard]] bool IsDisabled() const noexcept
+    {
+        return m_mem_failed || (m_limits.max_failures > 0 && m_failures >= m_limits.max_failures);
+    }
+
+    void NotifyHooksChanged() const
+    {
+        if (!m_in_load && m_hooks_changed)
+        {
+            m_hooks_changed();
+        }
     }
 
     [[nodiscard]] const SpecCopy* FindSpec(std::string_view api) const
@@ -220,7 +241,7 @@ struct Vm::Impl
     static void Interrupt(lua_State* state, int gc)
     {
         auto& self = Self(state);
-        if (gc >= 0 || self.m_interrupts_left-- > 0)
+        if (gc >= 0 || self.m_limits.interrupts == 0U || self.m_interrupts_left-- > 0)
         {
             return;
         }
@@ -230,8 +251,7 @@ struct Vm::Impl
 
     void Stage(std::function<void()> commit)
     {
-        constexpr std::size_t kMaxActions = 1024;
-        if (m_staged.size() >= kMaxActions)
+        if (m_staged.size() >= m_limits.max_actions)
         {
             m_overflow = true;
             return;
@@ -292,7 +312,9 @@ struct Vm::Impl
         std::string message = "error object is not a string";
         if (status == LUA_ERRMEM)
         {
-            m_failures = kMaxFailures;
+            m_mem_failed = true;
+            m_failures = std::max(m_failures,
+                                  m_limits.max_failures > 0 ? m_limits.max_failures : kMaxFailures);
             message = std::format("memory limit of {} bytes exceeded", m_limits.heap_bytes);
         }
         else if (lua_type(m_thread, -1) == LUA_TSTRING)
@@ -305,15 +327,21 @@ struct Vm::Impl
 
     void ReportError(std::string_view message)
     {
-        m_failures = std::min(kMaxFailures, m_failures + 1);
+        if (m_limits.max_failures > 0)
+        {
+            m_failures = std::min(m_limits.max_failures, m_failures + 1);
+        }
+        else
+        {
+            ++m_failures;
+        }
         if (m_actions && !m_id.empty())
         {
-            const LogSeverity severity =
-                m_failures >= kMaxFailures ? LogSeverity::Error : LogSeverity::Warn;
+            const bool disabled = IsDisabled();
+            const LogSeverity severity = disabled ? LogSeverity::Error : LogSeverity::Warn;
             m_actions->Log(severity,
                            std::format("pack={} failures={} status={} error={}", m_id, m_failures,
-                                       m_failures >= kMaxFailures ? "disabled" : "rejected",
-                                       message));
+                                       disabled ? "disabled" : "rejected", message));
         }
     }
 
@@ -321,11 +349,12 @@ struct Vm::Impl
     std::expected<void, std::string> Transaction(lua_CFunction function, void* context,
                                                  const OriginalFunc* original, F validate)
     {
-        constexpr unsigned kDepthLimit = 8;
-        if (m_depth >= kDepthLimit || m_failures >= kMaxFailures)
+        if (m_depth >= m_limits.max_depth || IsDisabled())
         {
-            return std::unexpected(m_depth >= kDepthLimit ? "nested callback limit exceeded"
-                                                          : "disabled after 3 failures");
+            return std::unexpected(
+                m_depth >= m_limits.max_depth
+                    ? "nested callback limit exceeded"
+                    : std::format("disabled after {} failures", m_limits.max_failures));
         }
         ++m_depth;
         auto outer = std::exchange(m_staged, std::exchange(m_load_actions, {}));
@@ -376,8 +405,29 @@ struct Vm::Impl
         return 1;
     }
 
-    static constexpr std::size_t kMaxHooksPerApi = 64U;
-    static constexpr std::size_t kMaxRegisteredFuncs = 256U;
+    enum class HookHandleKind : std::uint8_t
+    {
+        Event,
+        Filter,
+        Func,
+        Opcode,
+        Custom,
+    };
+
+    struct HookHandle
+    {
+        HookHandleKind kind = HookHandleKind::Event;
+        std::string key;
+        int opcode = -1;
+        int ref = LUA_NOREF;
+    };
+
+    int RecordHandle(HookHandleKind kind, std::string key, int opcode, int ref)
+    {
+        const int id = m_next_handle++;
+        m_handles.emplace(id, HookHandle{kind, std::move(key), opcode, ref});
+        return id;
+    }
 
     static void UnrefFuncRefs(lua_State* state, const FuncRefs& refs) noexcept
     {
@@ -398,11 +448,11 @@ struct Vm::Impl
     static int LuaModsOn(lua_State* state)
     {
         auto& self = Self(state);
-        if (!self.m_in_load)
+        if (!self.m_in_load && !self.m_limits.allow_runtime_hooks)
         {
             luaL_error(state, "mods.on can only be called during script load");
         }
-        if (self.m_events.size() + self.m_filters.size() >= kMaxRegisteredFuncs)
+        if (self.m_events.size() + self.m_filters.size() >= self.m_limits.max_registered_funcs)
         {
             luaL_error(state, "hook name limit reached");
         }
@@ -413,7 +463,7 @@ struct Vm::Impl
             luaL_error(state, "unknown event hook: %s", api);
         }
         auto& hooks = self.m_events[std::string(api)];
-        if (hooks.size() >= kMaxHooksPerApi)
+        if (hooks.size() >= self.m_limits.max_hooks_per_api)
         {
             luaL_error(state, "too many event hooks for %s", api);
         }
@@ -421,17 +471,20 @@ struct Vm::Impl
         const int ref = lua_ref(state, -1);
         lua_pop(state, 1);
         hooks.push_back(ref);
-        return 0;
+        const int handle = self.RecordHandle(HookHandleKind::Event, api, -1, ref);
+        self.NotifyHooksChanged();
+        lua_pushinteger(state, handle);
+        return 1;
     }
 
     static int LuaModsFilter(lua_State* state)
     {
         auto& self = Self(state);
-        if (!self.m_in_load)
+        if (!self.m_in_load && !self.m_limits.allow_runtime_hooks)
         {
             luaL_error(state, "mods.filter can only be called during script load");
         }
-        if (self.m_events.size() + self.m_filters.size() >= kMaxRegisteredFuncs)
+        if (self.m_events.size() + self.m_filters.size() >= self.m_limits.max_registered_funcs)
         {
             luaL_error(state, "hook name limit reached");
         }
@@ -442,7 +495,7 @@ struct Vm::Impl
             luaL_error(state, "unknown filter hook: %s", api);
         }
         auto& hooks = self.m_filters[std::string(api)];
-        if (hooks.size() >= kMaxHooksPerApi)
+        if (hooks.size() >= self.m_limits.max_hooks_per_api)
         {
             luaL_error(state, "too many filter hooks for %s", api);
         }
@@ -450,7 +503,10 @@ struct Vm::Impl
         const int ref = lua_ref(state, -1);
         lua_pop(state, 1);
         hooks.push_back(ref);
-        return 0;
+        const int handle = self.RecordHandle(HookHandleKind::Filter, api, -1, ref);
+        self.NotifyHooksChanged();
+        lua_pushinteger(state, handle);
+        return 1;
     }
 
     static void PushOptionalFunc(lua_State* state, const char* field)
@@ -470,7 +526,7 @@ struct Vm::Impl
     static int LuaModsFunc(lua_State* state)
     {
         auto& self = Self(state);
-        if (!self.m_in_load)
+        if (!self.m_in_load && !self.m_limits.allow_runtime_hooks)
         {
             luaL_error(state, "mods.func can only be called during script load");
         }
@@ -481,7 +537,8 @@ struct Vm::Impl
             luaL_error(state, "unknown func hook: %s", api);
         }
         const auto existing = self.m_funcs.find(api);
-        if (existing == self.m_funcs.end() && self.m_funcs.size() >= kMaxRegisteredFuncs)
+        if (existing == self.m_funcs.end() &&
+            self.m_funcs.size() >= self.m_limits.max_registered_funcs)
         {
             luaL_error(state, "too many func hooks registered");
         }
@@ -498,10 +555,70 @@ struct Vm::Impl
         {
             UnrefFuncRefs(state, existing->second);
             existing->second = refs;
-            return 0;
         }
-        self.m_funcs.emplace(api, refs);
-        return 0;
+        else
+        {
+            self.m_funcs.emplace(api, refs);
+        }
+        const int handle = self.RecordHandle(HookHandleKind::Func, api, -1, refs.replace);
+        self.NotifyHooksChanged();
+        lua_pushinteger(state, handle);
+        return 1;
+    }
+
+    static int LuaModsOff(lua_State* state)
+    {
+        auto& self = Self(state);
+        const int handle = Integer(state, kMinArgIdx, 1);
+        const auto it = self.m_handles.find(handle);
+        if (it == self.m_handles.end())
+        {
+            lua_pushboolean(state, 0);
+            return 1;
+        }
+        const HookHandle entry = std::move(it->second);
+        self.m_handles.erase(it);
+        const auto erase_ref = [&](auto& map, const auto& key, int ref)
+        {
+            const auto found = map.find(key);
+            if (found != map.end())
+            {
+                std::erase(found->second, ref);
+                if (found->second.empty())
+                {
+                    map.erase(found);
+                }
+            }
+            if (ref != LUA_NOREF)
+            {
+                lua_unref(state, ref);
+            }
+        };
+        switch (entry.kind)
+        {
+        case HookHandleKind::Event:
+            erase_ref(self.m_events, entry.key, entry.ref);
+            break;
+        case HookHandleKind::Filter:
+            erase_ref(self.m_filters, entry.key, entry.ref);
+            break;
+        case HookHandleKind::Custom:
+            erase_ref(self.m_custom_events, entry.key, entry.ref);
+            break;
+        case HookHandleKind::Opcode:
+            erase_ref(self.m_script_opcodes, entry.opcode, entry.ref);
+            break;
+        case HookHandleKind::Func:
+            if (const auto found = self.m_funcs.find(entry.key); found != self.m_funcs.end())
+            {
+                UnrefFuncRefs(state, found->second);
+                self.m_funcs.erase(found);
+            }
+            break;
+        }
+        self.NotifyHooksChanged();
+        lua_pushboolean(state, 1);
+        return 1;
     }
 
     static int LuaModsToggle(lua_State* state)
@@ -509,7 +626,8 @@ struct Vm::Impl
         auto& self = Self(state);
         const char* api = Text(state, kMinArgIdx);
         luaL_checktype(state, kSecondArgIdx, LUA_TBOOLEAN);
-        if (!self.m_in_load || self.m_toggles.size() >= kMaxRegisteredFuncs)
+        if ((!self.m_in_load && !self.m_limits.allow_runtime_hooks) ||
+            self.m_toggles.size() >= self.m_limits.max_registered_funcs)
         {
             luaL_error(state, "toggle must be declared at load within budget");
         }
@@ -521,6 +639,7 @@ struct Vm::Impl
         }
         const bool enabled = lua_toboolean(state, kSecondArgIdx) != 0;
         self.m_toggles[std::string(api)] = enabled;
+        self.NotifyHooksChanged();
         return 0;
     }
 
@@ -529,7 +648,8 @@ struct Vm::Impl
         auto& self = Self(state);
         const char* name = Text(state, kMinArgIdx);
         const double raw = luaL_checknumber(state, kSecondArgIdx);
-        if (!self.m_in_load || self.m_caps.size() >= kMaxRegisteredFuncs)
+        if ((!self.m_in_load && !self.m_limits.allow_runtime_hooks) ||
+            self.m_caps.size() >= self.m_limits.max_registered_funcs)
         {
             luaL_error(state, "cap must be declared at load within budget");
         }
@@ -541,13 +661,70 @@ struct Vm::Impl
         return 0;
     }
 
+    static int LuaModsGetCap(lua_State* state)
+    {
+        const auto& self = Self(state);
+        const char* name = Text(state, kMinArgIdx);
+        const auto it = self.m_caps.find(name);
+        if (it == self.m_caps.end())
+        {
+            lua_pushnil(state);
+            return 1;
+        }
+        lua_pushnumber(state, static_cast<double>(it->second));
+        return 1;
+    }
+
+    static int LuaModsHooks(lua_State* state)
+    {
+        const auto& self = Self(state);
+        lua_newtable(state);
+        for (const char* field : {"events", "filters", "funcs", "toggles", "tables"})
+        {
+            lua_newtable(state);
+            lua_setfield(state, -2, field);
+        }
+        const auto push_to = [&](const char* field, const std::string& name)
+        {
+            lua_getfield(state, -1, field);
+            const int len = lua_objlen(state, -1);
+            lua_pushlstring(state, name.data(), name.size());
+            lua_rawseti(state, -2, len + 1);
+            lua_pop(state, 1);
+        };
+        for (const auto& [name, spec] : self.m_specs)
+        {
+            switch (spec.kind)
+            {
+            case HookKind::Event:
+                push_to("events", name);
+                break;
+            case HookKind::Value:
+                push_to("filters", name);
+                break;
+            case HookKind::Func:
+                push_to("funcs", name);
+                break;
+            case HookKind::Fix:
+            case HookKind::Feature:
+                push_to("toggles", name);
+                break;
+            case HookKind::Table:
+                push_to("tables", name);
+                break;
+            }
+        }
+        return 1;
+    }
+
     static int LuaModsOpcode(lua_State* state)
     {
         auto& self = Self(state);
         const int op = Integer(state, kMinArgIdx);
         luaL_checktype(state, kSecondArgIdx, LUA_TFUNCTION);
         constexpr int kMaxOpcode = 256;
-        if (!self.m_in_load || self.m_script_opcodes.size() >= kMaxRegisteredFuncs)
+        if ((!self.m_in_load && !self.m_limits.allow_runtime_hooks) ||
+            self.m_script_opcodes.size() >= self.m_limits.max_registered_funcs)
         {
             luaL_error(state, "opcode must be declared at load within budget");
         }
@@ -559,7 +736,146 @@ struct Vm::Impl
         const int ref = lua_ref(state, -1);
         lua_pop(state, 1);
         self.m_script_opcodes[op].push_back(ref);
+        const int handle = self.RecordHandle(HookHandleKind::Opcode, {}, op, ref);
+        self.NotifyHooksChanged();
+        lua_pushinteger(state, handle);
+        return 1;
+    }
+
+    static int LuaModsSaveStorage(lua_State* state)
+    {
+        auto& self = Self(state);
+        self.Stage(
+            [&self]
+            {
+                if (self.m_actions != nullptr)
+                {
+                    self.m_actions->SaveStorage();
+                }
+            });
         return 0;
+    }
+
+    static int LuaModsList(lua_State* state)
+    {
+        const auto& self = Self(state);
+        lua_newtable(state);
+        if (!self.m_runtime_queries)
+        {
+            return 1;
+        }
+        int idx = 1;
+        for (const ModInfo& info : self.m_runtime_queries())
+        {
+            lua_newtable(state);
+            lua_pushlstring(state, info.id.data(), info.id.size());
+            lua_setfield(state, -2, "id");
+            lua_pushlstring(state, info.version.data(), info.version.size());
+            lua_setfield(state, -2, "version");
+            lua_rawseti(state, -2, idx++);
+        }
+        return 1;
+    }
+
+    static int LuaModsExport(lua_State* state)
+    {
+        auto& self = Self(state);
+        const std::string_view name = Text(state, kMinArgIdx);
+        luaL_checktype(state, kSecondArgIdx, LUA_TFUNCTION);
+        if (name.empty() || self.m_exports.size() >= self.m_limits.max_registered_funcs)
+        {
+            luaL_error(state, "invalid or excessive export name");
+        }
+        lua_pushvalue(state, kSecondArgIdx);
+        const int ref = lua_ref(state, -1);
+        lua_pop(state, 1);
+        if (const auto it = self.m_exports.find(name); it != self.m_exports.end())
+        {
+            lua_unref(state, it->second);
+            it->second = ref;
+        }
+        else
+        {
+            self.m_exports.emplace(std::string(name), ref);
+        }
+        return 0;
+    }
+
+    static int LuaModsCall(lua_State* state)
+    {
+        auto& self = Self(state);
+        if (!self.m_export_call)
+        {
+            luaL_error(state, "cross-mod RPC unavailable");
+        }
+        const std::string_view target = Text(state, kMinArgIdx);
+        const std::string_view name = Text(state, kSecondArgIdx);
+        const int top = lua_gettop(state);
+        lua_newtable(state);
+        for (int i = kThirdArgIdx; i <= top; ++i)
+        {
+            lua_pushvalue(state, i);
+            lua_rawseti(state, -2, i - kThirdArgIdx + 1);
+        }
+        std::string encoded;
+        if (!EncodeValue(state, lua_gettop(state), encoded, self.m_limits.max_custom_payload_bytes))
+        {
+            lua_pop(state, 1);
+            luaL_error(state, "cross-mod RPC arguments could not be serialized");
+        }
+        lua_pop(state, 1);
+        const auto result = self.m_export_call(target, name, encoded);
+        if (!result)
+        {
+            luaL_error(state, "%s", result.error().c_str());
+        }
+        if (result->empty() || !DecodeValue(state, *result))
+        {
+            lua_pushnil(state);
+        }
+        return 1;
+    }
+
+    static int LuaModsReadAsset(lua_State* state)
+    {
+        const auto& self = Self(state);
+        if (!self.HasCapability("asset.read"))
+        {
+            luaL_error(state, "mod.read_asset requires asset.read capability");
+        }
+        const std::string_view path = Text(state, kMinArgIdx);
+        if (self.m_actions == nullptr)
+        {
+            lua_pushnil(state);
+            return 1;
+        }
+        const auto data = self.m_actions->ReadAsset(self.m_id, path);
+        if (!data)
+        {
+            lua_pushnil(state);
+            return 1;
+        }
+        lua_pushlstring(state, data->data(), data->size());
+        return 1;
+    }
+
+    static int LuaModsListAssets(lua_State* state)
+    {
+        const auto& self = Self(state);
+        const std::string_view prefix =
+            lua_isnoneornil(state, kMinArgIdx) ? std::string_view{} : Text(state, kMinArgIdx);
+        lua_newtable(state);
+        if (self.m_actions == nullptr)
+        {
+            return 1;
+        }
+        int idx = 1;
+        for (const auto& file : self.m_actions->ListAssets(self.m_id, prefix))
+        {
+            lua_pushlstring(state, file.data(), file.size());
+            lua_rawseti(state, -2, idx++);
+        }
+        return 1;
     }
 
     static Xoshiro256PlusPlus& DomainRng(lua_State* state)
@@ -572,7 +888,7 @@ struct Vm::Impl
         {
             return it->second;
         }
-        if (self.m_domain_rngs.size() >= kMaxRegisteredFuncs)
+        if (self.m_domain_rngs.size() >= self.m_limits.max_registered_funcs)
         {
             luaL_error(state, "too many rng domains");
         }
@@ -647,7 +963,7 @@ struct Vm::Impl
             luaL_error(state, "rng domain must not be empty");
         }
         if (!self.m_domain_rngs.contains(domain) &&
-            self.m_domain_rngs.size() >= kMaxRegisteredFuncs)
+            self.m_domain_rngs.size() >= self.m_limits.max_registered_funcs)
         {
             luaL_error(state, "too many rng domains");
         }
@@ -746,7 +1062,7 @@ struct Vm::Impl
     static int LuaModsOnCustom(lua_State* state)
     {
         auto& self = Self(state);
-        if (!self.m_in_load)
+        if (!self.m_in_load && !self.m_limits.allow_runtime_hooks)
         {
             luaL_error(state, "mods.on_custom can only be called during script load");
         }
@@ -757,12 +1073,12 @@ struct Vm::Impl
             luaL_error(state, "invalid custom event name");
         }
         if (!self.m_custom_events.contains(event) &&
-            self.m_custom_events.size() >= kMaxRegisteredFuncs)
+            self.m_custom_events.size() >= self.m_limits.max_registered_funcs)
         {
             luaL_error(state, "custom event name limit reached");
         }
         auto& hooks = self.m_custom_events[std::string(event)];
-        if (hooks.size() >= kMaxHooksPerApi)
+        if (hooks.size() >= self.m_limits.max_hooks_per_api)
         {
             luaL_error(state, "too many custom event listeners");
         }
@@ -770,7 +1086,9 @@ struct Vm::Impl
         const int ref = lua_ref(state, -1);
         lua_pop(state, 1);
         hooks.push_back(ref);
-        return 0;
+        lua_pushinteger(state,
+                        self.RecordHandle(HookHandleKind::Custom, std::string(event), -1, ref));
+        return 1;
     }
 
     static int LuaModsEmit(lua_State* state)
@@ -781,7 +1099,8 @@ struct Vm::Impl
         {
             luaL_error(state, "invalid custom event name");
         }
-        std::string payload = EncodeCustomPayload(state, kSecondArgIdx);
+        std::string payload =
+            EncodeCustomPayload(state, kSecondArgIdx, self.m_limits.max_custom_payload_bytes);
         self.Stage(
             [&self, name = std::string(event), body = std::move(payload)]
             {
@@ -874,7 +1193,7 @@ struct Vm::Impl
 
     void DeliverCustomImpl(std::string_view event, std::string_view payload)
     {
-        if (m_failures >= kMaxFailures || m_custom_depth >= kMaxCustomDepth)
+        if (IsDisabled() || m_custom_depth >= m_limits.max_custom_depth)
         {
             return;
         }
@@ -883,10 +1202,11 @@ struct Vm::Impl
         {
             return;
         }
+        const std::vector<int> refs = it->second;
         ++m_custom_depth;
-        for (const int ref : it->second)
+        for (const int ref : refs)
         {
-            if (m_failures >= kMaxFailures)
+            if (IsDisabled())
             {
                 break;
             }
@@ -934,7 +1254,7 @@ struct Vm::Impl
     static int LuaDataOverride(lua_State* state)
     {
         auto& self = Self(state);
-        if (!self.m_in_data_stage)
+        if (!self.m_in_data_stage && !self.m_limits.allow_runtime_data_override)
         {
             luaL_error(state, "data.override is only allowed during scripts/data.luau");
         }
@@ -948,7 +1268,7 @@ struct Vm::Impl
             luaL_error(state, "unknown data table: %s", table);
         }
         constexpr int kMaxExpandedRows = 4096;
-        if (len > kMaxTransfer || idx < 0 || idx >= kMaxExpandedRows)
+        if (len > self.m_limits.max_transfer || idx < 0 || idx >= kMaxExpandedRows)
         {
             luaL_error(state, "row index out of range");
         }
@@ -958,7 +1278,25 @@ struct Vm::Impl
                        static_cast<unsigned>(len), static_cast<unsigned>(spec->row_size));
         }
         self.StageRowOverride(std::string(table), static_cast<std::uint16_t>(idx), ptr, len);
+        self.NotifyHooksChanged();
         return 0;
+    }
+
+    static int LuaDataTableInfo(lua_State* state)
+    {
+        const auto& self = Self(state);
+        const char* name = Text(state, kMinArgIdx);
+        int count = 0;
+        int row_size = 0;
+        if (!self.m_records || !self.m_records->table_info ||
+            !self.m_records->table_info(name, &count, &row_size))
+        {
+            lua_pushnil(state);
+            return 1;
+        }
+        lua_pushinteger(state, count);
+        lua_pushinteger(state, row_size);
+        return 2;
     }
 
     static int LuaPartyLevelLocked(lua_State* state)
@@ -1108,7 +1446,7 @@ struct Vm::Impl
     {
         const auto& self = Self(state);
         const char* path = Text(state, kMinArgIdx);
-        lua_pushboolean(state, std::ranges::contains(self.m_internals, path) ? 1 : 0);
+        lua_pushboolean(state, self.HasInternal(path) ? 1 : 0);
         return 1;
     }
 
@@ -1182,6 +1520,260 @@ struct Vm::Impl
         lua_pop(state, 1);
     }
 
+    static int LuaInputSuppress(lua_State* state)
+    {
+        auto& self = Self(state);
+        if (!self.HasCapability("input.write"))
+        {
+            luaL_error(state, "input.suppress requires input.write capability");
+        }
+        const auto mask = static_cast<std::uint16_t>(Integer(state, kMinArgIdx, 0, UINT16_MAX));
+        self.Stage(
+            [&self, mask]
+            {
+                if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+                {
+                    self.m_actions->SuppressInput(mask);
+                }
+            });
+        return 0;
+    }
+
+    static int LuaInputInject(lua_State* state)
+    {
+        auto& self = Self(state);
+        if (!self.HasCapability("input.write"))
+        {
+            luaL_error(state, "input.inject requires input.write capability");
+        }
+        const auto mask = static_cast<std::uint16_t>(Integer(state, kMinArgIdx, 0, UINT16_MAX));
+        self.Stage(
+            [&self, mask]
+            {
+                if (self.m_actions != nullptr && !self.m_actions->AssistsLocked())
+                {
+                    self.m_actions->InjectInput(mask);
+                }
+            });
+        return 0;
+    }
+
+    static int LuaUIViewport(lua_State* state)
+    {
+        const auto& self = Self(state);
+        const ViewportInfo vp =
+            self.m_actions != nullptr ? self.m_actions->Viewport() : ViewportInfo{};
+        lua_newtable(state);
+        lua_pushnumber(state, vp.width);
+        lua_setfield(state, -2, "width");
+        lua_pushnumber(state, vp.height);
+        lua_setfield(state, -2, "height");
+        lua_pushnumber(state, vp.safe_x);
+        lua_setfield(state, -2, "safe_x");
+        lua_pushnumber(state, vp.safe_y);
+        lua_setfield(state, -2, "safe_y");
+        lua_pushnumber(state, vp.safe_w);
+        lua_setfield(state, -2, "safe_w");
+        lua_pushnumber(state, vp.safe_h);
+        lua_setfield(state, -2, "safe_h");
+        lua_pushnumber(state, vp.dpi);
+        lua_setfield(state, -2, "dpi");
+        return 1;
+    }
+
+    static int LuaUIMeasureText(lua_State* state)
+    {
+        const auto& self = Self(state);
+        const std::string_view text = Text(state, kMinArgIdx);
+        const float size = static_cast<float>(luaL_optnumber(state, kSecondArgIdx, 20.0));
+        const bool bold =
+            !lua_isnoneornil(state, kThirdArgIdx) && lua_toboolean(state, kThirdArgIdx) != 0;
+        const auto [w, h] =
+            self.m_actions != nullptr
+                ? self.m_actions->MeasureText(text, size, bold)
+                : std::pair<float, float>{static_cast<float>(text.size()) * size * 0.55F, size};
+        lua_pushnumber(state, w);
+        lua_pushnumber(state, h);
+        return 2;
+    }
+
+    static int LuaHostSettingGet(lua_State* state)
+    {
+        const auto& self = Self(state);
+        const std::string_view id = Text(state, kMinArgIdx);
+        if (self.m_actions == nullptr)
+        {
+            lua_pushnil(state);
+            return 1;
+        }
+        const auto val = self.m_actions->HostSettingGet(id);
+        if (!val)
+        {
+            lua_pushnil(state);
+            return 1;
+        }
+        lua_pushlstring(state, val->data(), val->size());
+        return 1;
+    }
+
+    static int LuaHostSettingSet(lua_State* state)
+    {
+        const auto& self = Self(state);
+        if (!self.HasCapability("settings.write"))
+        {
+            luaL_error(state, "host.settings.set requires settings.write capability");
+        }
+        const std::string_view id = Text(state, kMinArgIdx);
+        const std::string val = lua_isboolean(state, kSecondArgIdx)
+                                    ? (lua_toboolean(state, kSecondArgIdx) != 0 ? "true" : "false")
+                                    : std::string(luaL_checkstring(state, kSecondArgIdx));
+        const bool ok = self.m_actions != nullptr && !self.m_actions->AssistsLocked() &&
+                        self.m_actions->HostSettingSet(id, val);
+        lua_pushboolean(state, ok ? 1 : 0);
+        return 1;
+    }
+
+    static int LuaHostSettingList(lua_State* state)
+    {
+        const auto& self = Self(state);
+        lua_newtable(state);
+        if (self.m_actions == nullptr)
+        {
+            return 1;
+        }
+        int idx = 1;
+        for (const auto& id : self.m_actions->HostSettingList())
+        {
+            lua_pushlstring(state, id.data(), id.size());
+            lua_rawseti(state, -2, idx++);
+        }
+        return 1;
+    }
+
+    static int LuaHostInfo(lua_State* state)
+    {
+        const auto& self = Self(state);
+        const HostInfo info =
+            self.m_actions != nullptr ? self.m_actions->GetHostInfo() : HostInfo{};
+        lua_newtable(state);
+        lua_pushlstring(state, info.version.data(), info.version.size());
+        lua_setfield(state, -2, "version");
+        lua_pushlstring(state, info.region.data(), info.region.size());
+        lua_setfield(state, -2, "region");
+        lua_pushlstring(state, info.serial.data(), info.serial.size());
+        lua_setfield(state, -2, "serial");
+        lua_pushboolean(state, info.developer_mode ? 1 : 0);
+        lua_setfield(state, -2, "developer_mode");
+        lua_pushboolean(state, info.vanilla ? 1 : 0);
+        lua_setfield(state, -2, "vanilla");
+        lua_pushboolean(state, info.hardcore ? 1 : 0);
+        lua_setfield(state, -2, "hardcore");
+        return 1;
+    }
+
+    static std::string TableOptStr(lua_State* state, int table_idx, const char* key)
+    {
+        lua_rawgetfield(state, table_idx, key);
+        std::string out;
+        if (lua_type(state, -1) == LUA_TSTRING)
+        {
+            std::size_t len = 0;
+            const char* data = lua_tolstring(state, -1, &len);
+            out.assign(data, len);
+        }
+        lua_pop(state, 1);
+        return out;
+    }
+
+    static int TableOptInt(lua_State* state, int table_idx, const char* key, int fallback = 0)
+    {
+        lua_rawgetfield(state, table_idx, key);
+        const int out = lua_type(state, -1) == LUA_TNUMBER
+                            ? static_cast<int>(lua_tonumber(state, -1))
+                            : fallback;
+        lua_pop(state, 1);
+        return out;
+    }
+
+    static int LuaDevRoomAddRecord(lua_State* state)
+    {
+        auto& self = Self(state);
+        if (!self.HasCapability("dev.write"))
+        {
+            luaL_error(state, "ui.dev_room.add_record requires dev.write capability");
+        }
+        luaL_checktype(state, kMinArgIdx, LUA_TTABLE);
+        DevRoomRecordSpec spec{
+            .tab = TableOptInt(state, kMinArgIdx, "tab", 15),
+            .id = TableOptStr(state, kMinArgIdx, "id"),
+            .label = TableOptStr(state, kMinArgIdx, "label"),
+            .summary = TableOptStr(state, kMinArgIdx, "summary"),
+            .detail = TableOptStr(state, kMinArgIdx, "detail"),
+            .action_label = TableOptStr(state, kMinArgIdx, "action_label"),
+        };
+        int cb_id = -1;
+        if (lua_isfunction(state, kSecondArgIdx))
+        {
+            lua_pushvalue(state, kSecondArgIdx);
+            const int ref = lua_ref(state, -1);
+            lua_pop(state, 1);
+            cb_id = self.m_next_callback_id++;
+            self.m_callbacks.emplace(cb_id, ref);
+        }
+        const bool ok = self.m_actions != nullptr &&
+                        self.m_actions->RegisterDevRoomRecord(self.m_id, spec, cb_id);
+        lua_pushboolean(state, ok ? 1 : 0);
+        return 1;
+    }
+
+    static int LuaDevRoomAddStation(lua_State* state)
+    {
+        auto& self = Self(state);
+        if (!self.HasCapability("dev.write"))
+        {
+            luaL_error(state, "ui.dev_room.add_station requires dev.write capability");
+        }
+        luaL_checktype(state, kMinArgIdx, LUA_TTABLE);
+        DevRoomStationSpec spec{
+            .room = TableOptInt(state, kMinArgIdx, "room", 0),
+            .x = TableOptInt(state, kMinArgIdx, "x", 40),
+            .y = TableOptInt(state, kMinArgIdx, "y", 40),
+            .id = TableOptStr(state, kMinArgIdx, "id"),
+            .label = TableOptStr(state, kMinArgIdx, "label"),
+            .detail = TableOptStr(state, kMinArgIdx, "detail"),
+        };
+        int cb_id = -1;
+        if (lua_isfunction(state, kSecondArgIdx))
+        {
+            lua_pushvalue(state, kSecondArgIdx);
+            const int ref = lua_ref(state, -1);
+            lua_pop(state, 1);
+            cb_id = self.m_next_callback_id++;
+            self.m_callbacks.emplace(cb_id, ref);
+        }
+        const bool ok = self.m_actions != nullptr &&
+                        self.m_actions->RegisterDevRoomStation(self.m_id, spec, cb_id);
+        lua_pushboolean(state, ok ? 1 : 0);
+        return 1;
+    }
+
+    static int LuaConsoleRegister(lua_State* state)
+    {
+        auto& self = Self(state);
+        const std::string_view name = Text(state, kMinArgIdx);
+        const std::string_view help = Text(state, kSecondArgIdx);
+        luaL_checktype(state, kThirdArgIdx, LUA_TFUNCTION);
+        lua_pushvalue(state, kThirdArgIdx);
+        const int ref = lua_ref(state, -1);
+        lua_pop(state, 1);
+        const int cb_id = self.m_next_callback_id++;
+        self.m_callbacks.emplace(cb_id, ref);
+        const bool ok = self.m_actions != nullptr &&
+                        self.m_actions->RegisterConsoleCommand(self.m_id, name, help, cb_id);
+        lua_pushboolean(state, ok ? 1 : 0);
+        return 1;
+    }
+
     void RegisterHostTables(lua_State* state) const
     {
         constexpr std::array kData{luaL_Reg{"has", LuaDataHas},
@@ -1196,10 +1788,20 @@ struct Vm::Impl
         constexpr std::array kGame{luaL_Reg{"message", LuaGameMessage}, luaL_Reg{"cue", LuaGameCue},
                                    luaL_Reg{"set_flag", LuaGameSetFlag},
                                    luaL_Reg{"victory", LuaGameVictory}, luaL_Reg{nullptr, nullptr}};
-        constexpr std::array kInput{luaL_Reg{"rumble", LuaInputRumble}, luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kInput{luaL_Reg{"rumble", LuaInputRumble},
+                                    luaL_Reg{"suppress", LuaInputSuppress},
+                                    luaL_Reg{"inject", LuaInputInject}, luaL_Reg{nullptr, nullptr}};
         constexpr std::array kAudio{luaL_Reg{"play_se", LuaAudioPlaySe},
                                     luaL_Reg{nullptr, nullptr}};
-        constexpr std::array kUI{luaL_Reg{"toast", LuaUIToast}, luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kUI{luaL_Reg{"toast", LuaUIToast}, luaL_Reg{"viewport", LuaUIViewport},
+                                 luaL_Reg{"measure_text", LuaUIMeasureText},
+                                 luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kHost{
+            luaL_Reg{"info", LuaHostInfo}, luaL_Reg{"setting_get", LuaHostSettingGet},
+            luaL_Reg{"setting_set", LuaHostSettingSet},
+            luaL_Reg{"setting_list", LuaHostSettingList}, luaL_Reg{nullptr, nullptr}};
+        constexpr std::array kConsole{luaL_Reg{"register", LuaConsoleRegister},
+                                      luaL_Reg{nullptr, nullptr}};
         RegisterGlobalTable(state, "data", kData.data());
         RegisterGlobalTable(state, "party", kParty.data());
         RegisterGlobalTable(state, "inventory", kInventory.data());
@@ -1207,6 +1809,8 @@ struct Vm::Impl
         RegisterGlobalTable(state, "input", kInput.data());
         RegisterGlobalTable(state, "audio", kAudio.data());
         RegisterGlobalTable(state, "ui", kUI.data());
+        RegisterGlobalTable(state, "host", kHost.data());
+        RegisterGlobalTable(state, "console", kConsole.data());
         if (HasCapability(kInternalsCapability))
         {
             constexpr std::array kInternals{luaL_Reg{"has", LuaInternalsHas},
@@ -1238,11 +1842,25 @@ struct Vm::Impl
         lua_setfield(thread, -2, "storage");
 
         constexpr std::array kModFuncs{
-            luaL_Reg{"on", LuaModsOn},     luaL_Reg{"filter", LuaModsFilter},
-            luaL_Reg{"func", LuaModsFunc}, luaL_Reg{"toggle", LuaModsToggle},
-            luaL_Reg{"cap", LuaModsCap},   luaL_Reg{"opcode", LuaModsOpcode},
-            luaL_Reg{"rng", LuaModsRng},   luaL_Reg{"log", LuaModsLog},
-            luaL_Reg{"emit", LuaModsEmit}, luaL_Reg{"on_custom", LuaModsOnCustom},
+            luaL_Reg{"on", LuaModsOn},
+            luaL_Reg{"off", LuaModsOff},
+            luaL_Reg{"filter", LuaModsFilter},
+            luaL_Reg{"func", LuaModsFunc},
+            luaL_Reg{"toggle", LuaModsToggle},
+            luaL_Reg{"cap", LuaModsCap},
+            luaL_Reg{"get_cap", LuaModsGetCap},
+            luaL_Reg{"hooks", LuaModsHooks},
+            luaL_Reg{"opcode", LuaModsOpcode},
+            luaL_Reg{"rng", LuaModsRng},
+            luaL_Reg{"log", LuaModsLog},
+            luaL_Reg{"emit", LuaModsEmit},
+            luaL_Reg{"on_custom", LuaModsOnCustom},
+            luaL_Reg{"save_storage", LuaModsSaveStorage},
+            luaL_Reg{"mods", LuaModsList},
+            luaL_Reg{"export", LuaModsExport},
+            luaL_Reg{"call", LuaModsCall},
+            luaL_Reg{"read_asset", LuaModsReadAsset},
+            luaL_Reg{"list_assets", LuaModsListAssets},
             luaL_Reg{nullptr, nullptr},
         };
         luaL_register(thread, nullptr, kModFuncs.data());
@@ -1376,12 +1994,13 @@ struct Vm::Impl
 
     static const char* Text(lua_State* state, int index)
     {
-        constexpr std::size_t kTextLimit = 1024;
         std::size_t size = 0;
         const char* text = luaL_checklstring(state, index, &size);
-        if (size > kTextLimit || std::string_view(text, size).contains('\0'))
+        const std::size_t limit = Self(state).m_limits.max_text_bytes;
+        if (size > limit || std::string_view(text, size).contains('\0'))
         {
-            luaL_error(state, "expected at most 1024 bytes without NUL");
+            luaL_error(state, "expected at most %u bytes without NUL",
+                       static_cast<unsigned>(limit));
         }
         return text;
     }
@@ -1405,7 +2024,7 @@ struct Vm::Impl
 
     void Queue(lua_State* state, void* address, const void* bytes, std::size_t size)
     {
-        if (m_pending.writes.size() >= kMaxWrites)
+        if (m_pending.writes.size() >= m_limits.max_writes)
         {
             luaL_error(state, "write budget exceeded");
         }
@@ -1435,7 +2054,7 @@ struct Vm::Impl
         const int id = Integer(state, 2, 0);
         self.m_view = {};
         if (!self.m_records || !self.m_records->view(name, id, &self.m_view) ||
-            self.m_view.count > MOD_MAX_FIELDS || self.m_view.size > kMaxTransfer)
+            self.m_view.count > MOD_MAX_FIELDS || self.m_view.size > self.m_limits.max_transfer)
         {
             luaL_error(state, "unknown or unavailable record %s[%d]", name, id);
         }
@@ -1517,7 +2136,7 @@ struct Vm::Impl
         lua_pushnil(state);
         while (lua_next(state, kThirdArgIdx) != 0)
         {
-            if (count >= changes.size() || start + count >= kMaxWrites)
+            if (count >= changes.size() || start + count >= self.m_limits.max_writes)
             {
                 luaL_error(state, "write budget exceeded");
             }
@@ -1530,7 +2149,7 @@ struct Vm::Impl
         }
         if (view.valid != nullptr)
         {
-            std::array<std::uint8_t, kMaxTransfer> bytes{};
+            std::vector<std::uint8_t> bytes(view.size);
             self.Read(bytes.data(), view.row, view.size);
             if (!view.valid(bytes.data()))
             {
@@ -1569,16 +2188,35 @@ struct Vm::Impl
         return 0;
     }
 
+    static const char* CommandCapability(std::string_view name) noexcept
+    {
+        if (name == "sfx" || name == "se" || name == "bgm" || name == "bgm_stop" ||
+            name == "bgm_mute")
+        {
+            return name == "sfx" ? "" : "audio.write";
+        }
+        if (name == "encounter" || name == "encounter_formation" || name == "battle_end" ||
+            name == "swap_turns" || name == "refill_ap")
+        {
+            return "battle.write";
+        }
+        if (name.starts_with("actor_"))
+        {
+            return "field.write";
+        }
+        return "party.write";
+    }
+
     static int LuaCommand(lua_State* state)
     {
         auto& self = Self(state);
         const char* action = Text(state, 1);
         const std::string_view name = action;
-        const auto* cap =
-            name == "encounter" || name == "swap_turns" ? "battle.write" : "party.write";
-        if (name != "sfx" && !self.HasCapability(cap))
+        const std::string_view cap = CommandCapability(name);
+        const bool warp_ok = name == "warp" && self.HasCapability("field.write");
+        if (!cap.empty() && !warp_ok && !self.HasCapability(cap))
         {
-            luaL_error(state, "%s requires %s", action, cap);
+            luaL_error(state, "%s requires %.*s", action, static_cast<int>(cap.size()), cap.data());
         }
         const auto arg = [&](int i) { return lua_isnoneornil(state, i) ? 0 : Integer(state, i); };
         const int a = arg(2);
@@ -1596,21 +2234,121 @@ struct Vm::Impl
 
     static int LuaDraw(lua_State* state)
     {
-        constexpr int kMaxCoordinate = 1920;
+        constexpr int kMinCoordinate = -4096;
+        constexpr int kMaxCoordinate = 8192;
         constexpr int kRgb = 0xffffff;
         auto& self = Self(state);
-        const int x = Integer(state, 1, 0, kMaxCoordinate);
-        const int y = Integer(state, 2, 0, kMaxCoordinate);
+        const int x = Integer(state, 1, kMinCoordinate, kMaxCoordinate);
+        const int y = Integer(state, 2, kMinCoordinate, kMaxCoordinate);
         const int w = Integer(state, kThirdArgIdx, 0, kMaxCoordinate);
         const int h = Integer(state, kFourth, 1, kMaxCoordinate);
         const auto color = static_cast<std::uint32_t>(Integer(state, kFifth, 0, kRgb));
         const auto* label = Text(state, kSixth);
+        DrawCommand command{};
+        command.x = x;
+        command.y = y;
+        command.width = w;
+        command.height = h;
+        command.color = color;
+        command.text = label;
+        command.kind = command.text.empty() ? DrawKind::Rect : DrawKind::Text;
         self.Stage(
-            [&self, command = DrawCommand{x, y, w, h, color, label}]
+            [&self, command = std::move(command)]
             {
                 if (self.m_actions)
                 {
                     self.m_actions->Draw(command);
+                }
+            });
+        return 0;
+    }
+
+    static int LuaDrawEx(lua_State* state)
+    {
+        constexpr int kMinCoord = -4096;
+        constexpr int kMaxCoord = 8192;
+        auto& self = Self(state);
+        luaL_checktype(state, kMinArgIdx, LUA_TTABLE);
+        const std::string kind_str = TableOptStr(state, kMinArgIdx, "kind");
+        DrawCommand cmd{};
+        if (kind_str == "text")
+        {
+            cmd.kind = DrawKind::Text;
+        }
+        else if (kind_str == "border")
+        {
+            cmd.kind = DrawKind::Border;
+        }
+        else if (kind_str == "gradient")
+        {
+            cmd.kind = DrawKind::Gradient;
+        }
+        else if (kind_str == "line")
+        {
+            cmd.kind = DrawKind::Line;
+        }
+        else if (kind_str == "circle")
+        {
+            cmd.kind = DrawKind::Circle;
+        }
+        else if (kind_str == "triangle")
+        {
+            cmd.kind = DrawKind::Triangle;
+        }
+        else if (kind_str == "clip_push")
+        {
+            cmd.kind = DrawKind::ClipPush;
+        }
+        else if (kind_str == "clip_pop")
+        {
+            cmd.kind = DrawKind::ClipPop;
+        }
+        else
+        {
+            cmd.kind = DrawKind::Rect;
+        }
+        cmd.x = std::clamp(TableOptInt(state, kMinArgIdx, "x", 0), kMinCoord, kMaxCoord);
+        cmd.y = std::clamp(TableOptInt(state, kMinArgIdx, "y", 0), kMinCoord, kMaxCoord);
+        cmd.width = std::clamp(TableOptInt(state, kMinArgIdx, "w", 0), 0, kMaxCoord);
+        cmd.height = std::clamp(TableOptInt(state, kMinArgIdx, "h", 0), 0, kMaxCoord);
+        cmd.x2 = std::clamp(TableOptInt(state, kMinArgIdx, "x2", 0), kMinCoord, kMaxCoord);
+        cmd.y2 = std::clamp(TableOptInt(state, kMinArgIdx, "y2", 0), kMinCoord, kMaxCoord);
+        cmd.x3 = std::clamp(TableOptInt(state, kMinArgIdx, "x3", 0), kMinCoord, kMaxCoord);
+        cmd.y3 = std::clamp(TableOptInt(state, kMinArgIdx, "y3", 0), kMinCoord, kMaxCoord);
+        cmd.color = static_cast<std::uint32_t>(TableOptInt(state, kMinArgIdx, "color", 0xFFFFFF)) &
+                    0xFFFFFFU;
+        cmd.color2 = static_cast<std::uint32_t>(
+                         TableOptInt(state, kMinArgIdx, "color2", static_cast<int>(cmd.color))) &
+                     0xFFFFFFU;
+        cmd.color3 = static_cast<std::uint32_t>(
+                         TableOptInt(state, kMinArgIdx, "color3", static_cast<int>(cmd.color))) &
+                     0xFFFFFFU;
+        cmd.color4 = static_cast<std::uint32_t>(
+                         TableOptInt(state, kMinArgIdx, "color4", static_cast<int>(cmd.color))) &
+                     0xFFFFFFU;
+        cmd.alpha = static_cast<std::uint8_t>(
+            std::clamp(TableOptInt(state, kMinArgIdx, "alpha", 255), 0, 255));
+        lua_rawgetfield(state, kMinArgIdx, "thickness");
+        cmd.thickness =
+            lua_type(state, -1) == LUA_TNUMBER ? static_cast<float>(lua_tonumber(state, -1)) : 1.0F;
+        lua_pop(state, 1);
+        lua_rawgetfield(state, kMinArgIdx, "rounding");
+        cmd.rounding =
+            lua_type(state, -1) == LUA_TNUMBER ? static_cast<float>(lua_tonumber(state, -1)) : 0.0F;
+        lua_pop(state, 1);
+        lua_rawgetfield(state, kMinArgIdx, "bold");
+        cmd.bold = lua_toboolean(state, -1) != 0;
+        lua_pop(state, 1);
+        lua_rawgetfield(state, kMinArgIdx, "outline");
+        cmd.outline = lua_isnil(state, -1) ? true : (lua_toboolean(state, -1) != 0);
+        lua_pop(state, 1);
+        cmd.text = TableOptStr(state, kMinArgIdx, "text");
+        self.Stage(
+            [&self, cmd = std::move(cmd)]
+            {
+                if (self.m_actions)
+                {
+                    self.m_actions->Draw(cmd);
                 }
             });
         return 0;
@@ -1627,20 +2365,48 @@ struct Vm::Impl
         return 1;
     }
 
+    static int LuaSymbols(lua_State* state)
+    {
+        const auto& self = Self(state);
+        lua_newtable(state);
+        if (!self.m_records || !self.m_records->symbol_at)
+        {
+            return 1;
+        }
+        for (int i = 0;; ++i)
+        {
+            const char* name = nullptr;
+            const std::uint32_t addr = self.m_records->symbol_at(i, &name);
+            if (name == nullptr)
+            {
+                break;
+            }
+            lua_pushnumber(state, addr);
+            lua_setfield(state, -2, name);
+        }
+        return 1;
+    }
+
     static int LuaMemory(lua_State* state)
     {
         auto& self = Self(state);
         const auto address = CheckExactInt(state, 1, 0, UINT32_MAX);
-        const auto size = static_cast<std::uint32_t>(Integer(state, 2, 1, kMaxTransfer));
+        const auto size = static_cast<std::uint32_t>(
+            Integer(state, 2, 1, static_cast<int>(self.m_limits.max_transfer)));
+        const int full_ram = (self.HasInternal("ram") || self.HasInternal("unrestricted")) ? 1 : 0;
         auto* ptr =
-            address ? self.m_records->memory(static_cast<std::uint32_t>(*address), size) : nullptr;
+            !address ? nullptr
+                     : (self.m_records->memory_ex != nullptr
+                            ? self.m_records->memory_ex(static_cast<std::uint32_t>(*address), size,
+                                                        full_ram)
+                            : self.m_records->memory(static_cast<std::uint32_t>(*address), size));
         if (!ptr)
         {
             luaL_error(state, "outside permitted guest data");
         }
         if (lua_gettop(state) == 2)
         {
-            std::array<char, kMaxTransfer> bytes{};
+            std::vector<char> bytes(size);
             self.Read(bytes.data(), ptr, size);
             lua_pushlstring(state, bytes.data(), size);
             return 1;
@@ -1777,11 +2543,12 @@ struct Vm::Impl
             return 1;
         }
         const char* value = Text(state, 2);
-        if (!self.HasCapability("text.write") || (!self.m_in_load && !self.m_in_data_stage))
+        if (!self.HasCapability("text.write") ||
+            (!self.m_in_load && !self.m_in_data_stage && !self.m_limits.allow_runtime_hooks))
         {
             luaL_error(state, "text.patch requires text.write during load");
         }
-        constexpr std::size_t kMaxScriptTextEntries = 8192U;
+        constexpr std::size_t kMaxScriptTextEntries = 65536U;
         if (!self.m_valid_text(key, value) || self.m_text.size() >= kMaxScriptTextEntries)
         {
             luaL_error(state, "invalid translation or catalog limit reached");
@@ -1806,20 +2573,34 @@ struct Vm::Impl
             lua_pushcfunction(state, LuaMenuRegister, "register");
             lua_setfield(state, -2, "register");
         }
+        if (self.m_actions)
+        {
+            lua_pushcfunction(state, LuaDrawEx, "draw_ex");
+            lua_setfield(state, -2, "draw_ex");
+            lua_pushcfunction(state, LuaDevRoomAddRecord, "dev_add_record");
+            lua_setfield(state, -2, "dev_add_record");
+            lua_pushcfunction(state, LuaDevRoomAddStation, "dev_add_station");
+            lua_setfield(state, -2, "dev_add_station");
+        }
         if (self.m_records)
         {
-            constexpr std::array kFunctions{
-                luaL_Reg{"read", LuaRead},           luaL_Reg{"patch", LuaPatch},
-                luaL_Reg{"inventory", LuaInventory}, luaL_Reg{"command", LuaCommand},
-                luaL_Reg{"draw", LuaDraw},           luaL_Reg{nullptr, nullptr}};
+            constexpr std::array kFunctions{luaL_Reg{"read", LuaRead},
+                                            luaL_Reg{"patch", LuaPatch},
+                                            luaL_Reg{"table_info", LuaDataTableInfo},
+                                            luaL_Reg{"inventory", LuaInventory},
+                                            luaL_Reg{"command", LuaCommand},
+                                            luaL_Reg{"draw", LuaDraw},
+                                            luaL_Reg{nullptr, nullptr}};
             luaL_register(state, nullptr, kFunctions.data());
-            if (self.HasCapability(kInternalsCapability) &&
-                std::ranges::contains(self.m_internals, "memory"))
+            if (self.HasInternal("memory") || self.HasInternal("ram") ||
+                self.HasInternal("symbols") || self.HasInternal("unrestricted"))
             {
                 lua_pushcfunction(state, LuaMemory, "memory");
                 lua_setfield(state, -2, "memory");
                 lua_pushcfunction(state, LuaSymbol, "symbol");
                 lua_setfield(state, -2, "symbol");
+                lua_pushcfunction(state, LuaSymbols, "symbols");
+                lua_setfield(state, -2, "symbols");
             }
         }
         lua_setreadonly(state, -1, 1);
@@ -1910,12 +2691,21 @@ struct Vm::Impl
     std::map<std::string, Xoshiro256PlusPlus, std::less<>> m_domain_rngs;
     std::map<std::string, std::vector<int>, std::less<>> m_custom_events;
     CustomEventCallback m_custom_callback;
+    HooksChangedCallback m_hooks_changed;
+    RuntimeQueriesCallback m_runtime_queries;
+    ExportCallCallback m_export_call;
     unsigned m_custom_depth = 0U;
     bool m_internals_consent = false;
     bool m_in_data_stage = false;
+    bool m_mem_failed = false;
     std::size_t m_heap_used = 0;
     std::uint32_t m_interrupts_left = 0;
     int m_failures = 0;
+    int m_next_handle = 1;
+    int m_next_callback_id = 1;
+    std::map<int, HookHandle> m_handles;
+    std::map<int, int> m_callbacks;
+    std::map<std::string, int, std::less<>> m_exports;
     int m_storage_ref = LUA_NOREF;
     int m_settings_ref = LUA_NOREF;
     int m_original_ref = LUA_NOREF;
@@ -2014,16 +2804,17 @@ std::expected<std::int64_t, std::string> Vm::Filter(std::string_view api, std::i
                                                     std::span<const std::int64_t> args,
                                                     std::int64_t min, std::int64_t max)
 {
-    if (m_impl->m_failures >= kMaxFailures)
+    if (m_impl->IsDisabled())
     {
-        return std::unexpected(std::format("disabled after {} failures", kMaxFailures));
+        return std::unexpected(
+            std::format("disabled after {} failures", m_impl->m_limits.max_failures));
     }
     const auto it = m_impl->m_filters.find(api);
     if (it == m_impl->m_filters.end())
     {
         return value;
     }
-    const std::span<const int> refs(it->second);
+    const std::vector<int> refs = it->second;
     std::int64_t current = value;
     for (const int ref : refs)
     {
@@ -2040,9 +2831,10 @@ std::expected<std::int64_t, std::string> Vm::Filter(std::string_view api, std::i
 std::expected<std::int64_t, std::string> Vm::Filter(std::string_view function, std::int64_t value,
                                                     std::int64_t min, std::int64_t max)
 {
-    if (m_impl->m_failures >= kMaxFailures)
+    if (m_impl->IsDisabled())
     {
-        return std::unexpected(std::format("disabled after {} failures", kMaxFailures));
+        return std::unexpected(
+            std::format("disabled after {} failures", m_impl->m_limits.max_failures));
     }
     if (m_impl->m_filters.contains(function))
     {
@@ -2060,9 +2852,10 @@ std::expected<std::int64_t, std::string> Vm::Filter(std::string_view function, s
 std::expected<bool, std::string> Vm::Notify(std::string_view api,
                                             std::span<const std::int64_t> args, bool allow_cancel)
 {
-    if (m_impl->m_failures >= kMaxFailures)
+    if (m_impl->IsDisabled())
     {
-        return std::unexpected(std::format("disabled after {} failures", kMaxFailures));
+        return std::unexpected(
+            std::format("disabled after {} failures", m_impl->m_limits.max_failures));
     }
     if (api == "settings.change" && m_impl->m_menu.rows && args.size() == 1)
     {
@@ -2081,7 +2874,7 @@ std::expected<bool, std::string> Vm::Notify(std::string_view api,
     {
         return false;
     }
-    const std::span<const int> refs(it->second);
+    const std::vector<int> refs = it->second;
     bool cancelled = false;
     for (const int ref : refs)
     {
@@ -2101,9 +2894,10 @@ std::expected<bool, std::string> Vm::Notify(std::string_view api,
 std::expected<FuncCallResult, std::string> Vm::CallFuncPre(std::string_view api,
                                                            std::span<const std::int64_t> args)
 {
-    if (m_impl->m_failures >= kMaxFailures)
+    if (m_impl->IsDisabled())
     {
-        return std::unexpected(std::format("disabled after {} failures", kMaxFailures));
+        return std::unexpected(
+            std::format("disabled after {} failures", m_impl->m_limits.max_failures));
     }
     const auto it = m_impl->m_funcs.find(api);
     if (it == m_impl->m_funcs.end() || it->second.pre == LUA_NOREF)
@@ -2124,9 +2918,10 @@ std::expected<FuncCallResult, std::string> Vm::CallFuncReplace(std::string_view 
                                                                std::span<const std::int64_t> args,
                                                                const OriginalFunc& original)
 {
-    if (m_impl->m_failures >= kMaxFailures)
+    if (m_impl->IsDisabled())
     {
-        return std::unexpected(std::format("disabled after {} failures", kMaxFailures));
+        return std::unexpected(
+            std::format("disabled after {} failures", m_impl->m_limits.max_failures));
     }
     const auto it = m_impl->m_funcs.find(api);
     if (it == m_impl->m_funcs.end() || it->second.replace == LUA_NOREF)
@@ -2145,9 +2940,10 @@ std::expected<FuncCallResult, std::string> Vm::CallFuncReplace(std::string_view 
 std::expected<std::int32_t, std::string> Vm::CallFuncPost(std::string_view api, std::int32_t result,
                                                           std::span<const std::int64_t> args)
 {
-    if (m_impl->m_failures >= kMaxFailures)
+    if (m_impl->IsDisabled())
     {
-        return std::unexpected(std::format("disabled after {} failures", kMaxFailures));
+        return std::unexpected(
+            std::format("disabled after {} failures", m_impl->m_limits.max_failures));
     }
     const auto it = m_impl->m_funcs.find(api);
     if (it == m_impl->m_funcs.end() || it->second.post == LUA_NOREF)
@@ -2249,9 +3045,10 @@ std::optional<std::int64_t> Vm::Cap(std::string_view name) const
 
 std::expected<bool, std::string> Vm::CallScriptOpcode(int op, std::uint32_t ctx_addr)
 {
-    if (m_impl->m_failures >= kMaxFailures)
+    if (m_impl->IsDisabled())
     {
-        return std::unexpected(std::format("disabled after {} failures", kMaxFailures));
+        return std::unexpected(
+            std::format("disabled after {} failures", m_impl->m_limits.max_failures));
     }
     const auto it = m_impl->m_script_opcodes.find(op);
     if (it == m_impl->m_script_opcodes.end() || it->second.empty())
@@ -2259,7 +3056,8 @@ std::expected<bool, std::string> Vm::CallScriptOpcode(int op, std::uint32_t ctx_
         return false;
     }
     const std::array<std::int64_t, 2> args{op, static_cast<std::int64_t>(ctx_addr)};
-    for (const int ref : it->second)
+    const std::vector<int> refs = it->second;
+    for (const int ref : refs)
     {
         Impl::Call call{.ref = ref, .args = args};
         if (auto run = m_impl->Transaction(Impl::Invoke, &call, nullptr,
@@ -2300,13 +3098,16 @@ void Vm::SetRngState(std::uint64_t state)
 
 std::string Vm::SerializeStorage() const
 {
-    return SerializeStorageTable(m_impl->m_thread, m_impl->m_storage_ref);
+    return SerializeStorageTable(m_impl->m_thread, m_impl->m_storage_ref,
+                                 m_impl->m_limits.max_storage_entries,
+                                 m_impl->m_limits.max_storage_bytes);
 }
 
 bool Vm::RestoreStorage(std::string_view encoded)
 {
     std::vector<StorageLine> entries;
-    if (!ParseStorageBlob(encoded, entries))
+    if (!ParseStorageBlob(encoded, entries, m_impl->m_limits.max_storage_entries,
+                          m_impl->m_limits.max_storage_bytes))
     {
         return false;
     }
@@ -2326,6 +3127,224 @@ bool Vm::RestoreStorage(std::string_view encoded)
     return m_impl->Protected(restore, &entries).has_value();
 }
 
+std::expected<std::string, std::string> Vm::Eval(std::string_view code)
+{
+    if (m_impl->IsDisabled())
+    {
+        return std::unexpected("vm disabled");
+    }
+    constexpr std::array<const char*, kThirdArgIdx> kMutable{"mod", "mods", nullptr};
+    lua_CompileOptions options{};
+    options.optimizationLevel = 1;
+    options.debugLevel = 1;
+    options.mutableGlobals = kMutable.data();
+    const std::string expr_src = "return " + std::string(code);
+    std::size_t length = 0;
+    std::unique_ptr<char, decltype(&std::free)> bytecode(
+        luau_compile(expr_src.data(), expr_src.size(), &options, &length), &std::free);
+
+    struct EvalCtx
+    {
+        const char* code = nullptr;
+        std::size_t len = 0;
+        std::string output;
+    };
+
+    const auto run_eval = [](lua_State* state) -> int
+    {
+        auto& ctx = *static_cast<EvalCtx*>(lua_touserdata(state, 1));
+        const int base = lua_gettop(state);
+        if (luau_load(state, "=repl", ctx.code, ctx.len, 0) != LUA_OK)
+        {
+            lua_error(state);
+        }
+        lua_call(state, 0, LUA_MULTRET);
+        const int nret = lua_gettop(state) - base;
+        for (int i = 1; i <= nret; ++i)
+        {
+            if (i > 1)
+            {
+                ctx.output += "\t";
+            }
+            ctx.output += FormatLuaValue(state, base + i);
+        }
+        lua_settop(state, base);
+        return 0;
+    };
+    auto try_compile = [&](std::string_view src) -> std::expected<std::string, std::string>
+    {
+        std::size_t len = 0;
+        const std::unique_ptr<char, decltype(&std::free)> bc(
+            luau_compile(src.data(), src.size(), &options, &len), &std::free);
+        if (bc == nullptr)
+        {
+            return std::unexpected("compile OOM");
+        }
+        EvalCtx ctx{bc.get(), len, {}};
+        const auto res = m_impl->Transaction(run_eval, &ctx, nullptr,
+                                             [] { return std::expected<void, std::string>{}; });
+        if (!res)
+        {
+            return std::unexpected(res.error());
+        }
+        return ctx.output;
+    };
+    // Probe whether `return <code>` compiles cleanly as an expression before falling back to
+    // executing statements.
+    bool is_expr = false;
+    if (bytecode != nullptr)
+    {
+        struct LoadProbe
+        {
+            const char* code;
+            std::size_t len;
+        } probe{bytecode.get(), length};
+
+        is_expr = m_impl
+                      ->Protected(
+                          [](lua_State* s)
+                          {
+                              const auto& p = *static_cast<const LoadProbe*>(lua_touserdata(s, 1));
+                              const int rc = luau_load(s, "=repl", p.code, p.len, 0);
+                              if (rc == LUA_OK)
+                              {
+                                  lua_pop(s, 1);
+                              }
+                              return rc == LUA_OK ? 0 : (lua_error(s), 0);
+                          },
+                          &probe)
+                      .has_value();
+    }
+    if (is_expr)
+    {
+        return try_compile(expr_src);
+    }
+    return try_compile(code);
+}
+
+std::expected<bool, std::string> Vm::InvokeCallback(int callback_id,
+                                                    std::span<const std::int64_t> args)
+{
+    const auto it = m_impl->m_callbacks.find(callback_id);
+    if (it == m_impl->m_callbacks.end())
+    {
+        return std::unexpected("unknown callback");
+    }
+    Impl::Call call{.ref = it->second, .args = args};
+    auto run = m_impl->Transaction(Impl::Invoke, &call, nullptr,
+                                   [] { return std::expected<void, std::string>{}; });
+    if (!run)
+    {
+        return std::unexpected(std::move(run.error()));
+    }
+    return call.type == LUA_TNIL ? true : call.flag;
+}
+
+std::expected<std::string, std::string> Vm::InvokeConsoleCommand(int callback_id,
+                                                                 std::string_view arg_line)
+{
+    const auto it = m_impl->m_callbacks.find(callback_id);
+    if (it == m_impl->m_callbacks.end())
+    {
+        return std::unexpected("unknown console command callback");
+    }
+
+    struct CmdCtx
+    {
+        int ref;
+        std::string_view arg;
+        std::string result;
+    } ctx{it->second, arg_line, {}};
+
+    const auto run = m_impl->Transaction(
+        [](lua_State* state)
+        {
+            auto& c = *static_cast<CmdCtx*>(lua_touserdata(state, 1));
+            lua_getref(state, c.ref);
+            lua_pushlstring(state, c.arg.data(), c.arg.size());
+            lua_call(state, 1, 1);
+            if (!lua_isnil(state, -1))
+            {
+                c.result = FormatLuaValue(state, -1);
+            }
+            return 0;
+        },
+        &ctx, nullptr, [] { return std::expected<void, std::string>{}; });
+    if (!run)
+    {
+        return std::unexpected(run.error());
+    }
+    return ctx.result;
+}
+
+std::expected<std::string, std::string> Vm::CallExport(std::string_view name,
+                                                       std::string_view encoded_args)
+{
+    const auto it = m_impl->m_exports.find(name);
+    if (it == m_impl->m_exports.end())
+    {
+        return std::unexpected(std::format("mod export '{}' not found", name));
+    }
+
+    struct RpcCtx
+    {
+        int ref;
+        std::string_view args;
+        std::size_t max_bytes;
+        std::string result;
+    } ctx{it->second, encoded_args, m_impl->m_limits.max_custom_payload_bytes, {}};
+
+    const auto run = m_impl->Transaction(
+        [](lua_State* state)
+        {
+            auto& c = *static_cast<RpcCtx*>(lua_touserdata(state, 1));
+            lua_getref(state, c.ref);
+            int argc = 0;
+            if (!c.args.empty() && DecodeValue(state, c.args) && lua_type(state, -1) == LUA_TTABLE)
+            {
+                const int tbl = lua_gettop(state);
+                const int n = lua_objlen(state, tbl);
+                for (int i = 1; i <= n; ++i)
+                {
+                    lua_rawgeti(state, tbl, i);
+                }
+                lua_remove(state, tbl);
+                argc = n;
+            }
+            else if (!c.args.empty())
+            {
+                lua_pop(state, 1);
+            }
+            lua_call(state, argc, 1);
+            if (!EncodeValue(state, -1, c.result, c.max_bytes))
+            {
+                luaL_error(state, "export return value could not be serialized");
+            }
+            return 0;
+        },
+        &ctx, nullptr, [] { return std::expected<void, std::string>{}; });
+    if (!run)
+    {
+        return std::unexpected(run.error());
+    }
+    return ctx.result;
+}
+
+void Vm::SetHooksChangedCallback(HooksChangedCallback callback)
+{
+    m_impl->m_hooks_changed = std::move(callback);
+}
+
+void Vm::SetRuntimeQueriesCallback(RuntimeQueriesCallback callback)
+{
+    m_impl->m_runtime_queries = std::move(callback);
+}
+
+void Vm::SetExportCallCallback(ExportCallCallback callback)
+{
+    m_impl->m_export_call = std::move(callback);
+}
+
 const Vm::Catalog& Vm::Translations() const
 {
     return m_impl->m_text;
@@ -2343,12 +3362,18 @@ void Vm::DeliverCustom(std::string_view event, std::string_view payload)
 
 bool Vm::Disabled() const
 {
-    return m_impl->m_failures >= kMaxFailures;
+    return m_impl->IsDisabled();
 }
 
 int Vm::Failures() const
 {
     return m_impl->m_failures;
+}
+
+void Vm::ResetFailures() noexcept
+{
+    m_impl->m_failures = 0;
+    m_impl->m_mem_failed = false;
 }
 
 }

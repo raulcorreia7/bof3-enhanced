@@ -111,7 +111,8 @@ def check_type_aliases(code: str, path: Path, errors: list[str]) -> None:
             elif ch == ")":
                 paren -= 1
             elif ch == ">":
-                angle -= 1
+                if idx == 0 or code[idx - 1] != "-":
+                    angle = max(0, angle - 1)
             elif ch == "\n" and brace == 0 and paren == 0 and angle == 0:
                 nxt = code[idx + 1 :].lstrip()
                 if not nxt.startswith(("|", "&", "->")):

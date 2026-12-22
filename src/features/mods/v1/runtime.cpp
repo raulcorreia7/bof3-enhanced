@@ -52,7 +52,8 @@ void HashText(std::uint64_t& hash, std::string_view text)
 CModRuntime::CModRuntime(CModRuntime&& other) noexcept
     : m_mods(std::move(other.m_mods)), m_table_apis(std::move(other.m_table_apis)),
       m_merged_rows(std::move(other.m_merged_rows)), m_dispatch(std::move(other.m_dispatch)),
-      m_script_opcodes(std::move(other.m_script_opcodes)), m_emit_depth(other.m_emit_depth)
+      m_script_opcodes(std::move(other.m_script_opcodes)), m_emit_depth(other.m_emit_depth),
+      m_dispatch_dirty(other.m_dispatch_dirty)
 {
     RebindCustomEmitters();
 }
@@ -67,6 +68,7 @@ CModRuntime& CModRuntime::operator=(CModRuntime&& other) noexcept
         m_dispatch = std::move(other.m_dispatch);
         m_script_opcodes = std::move(other.m_script_opcodes);
         m_emit_depth = other.m_emit_depth;
+        m_dispatch_dirty = other.m_dispatch_dirty;
         RebindCustomEmitters();
     }
     return *this;
@@ -80,8 +82,36 @@ void CModRuntime::RebindCustomEmitters()
         {
             mod.vm->SetCustomEventCallback([this](std::string_view event, std::string_view payload)
                                            { EmitCustom(event, payload); });
+            mod.vm->SetHooksChangedCallback([this] { m_dispatch_dirty = true; });
+            mod.vm->SetRuntimeQueriesCallback([this] { return LoadedMods(); });
+            mod.vm->SetExportCallCallback(
+                [this](std::string_view target, std::string_view name, std::string_view args)
+                { return CallModExport(target, name, args); });
         }
     }
+}
+
+std::vector<ModInfo> CModRuntime::LoadedMods() const
+{
+    std::vector<ModInfo> out;
+    out.reserve(m_mods.size());
+    for (const LoadedMod& mod : m_mods)
+    {
+        out.push_back(ModInfo{.id = mod.id, .version = mod.version});
+    }
+    return out;
+}
+
+std::expected<std::string, std::string> CModRuntime::CallModExport(std::string_view target_id,
+                                                                   std::string_view name,
+                                                                   std::string_view encoded_args)
+{
+    Vm* target = FindVm(target_id);
+    if (target == nullptr || target->Disabled())
+    {
+        return std::unexpected(std::format("mod '{}' is not loaded or disabled", target_id));
+    }
+    return target->CallExport(name, encoded_args);
 }
 
 void CModRuntime::EmitCustom(std::string_view event, std::string_view payload)
@@ -129,6 +159,13 @@ std::expected<void, std::string> CModRuntime::AddMod(ModLoadRequest request)
         return std::unexpected(std::move(vm.error()));
     }
     RegisterTableSpecs(request.config.specs);
+    (*vm)->SetCustomEventCallback([this](std::string_view event, std::string_view payload)
+                                  { EmitCustom(event, payload); });
+    (*vm)->SetHooksChangedCallback([this] { m_dispatch_dirty = true; });
+    (*vm)->SetRuntimeQueriesCallback([this] { return LoadedMods(); });
+    (*vm)->SetExportCallCallback(
+        [this](std::string_view target, std::string_view name, std::string_view args)
+        { return CallModExport(target, name, args); });
     if (auto loaded = (*vm)->LoadPack(request.id, request.data_source, request.control_source);
         !loaded)
     {
@@ -186,13 +223,18 @@ std::int64_t CModRuntime::Filter(std::string_view api, std::int64_t value,
                                  std::span<const std::int64_t> args, std::int64_t min,
                                  std::int64_t max)
 {
+    if (m_dispatch_dirty && m_emit_depth == 0U)
+    {
+        RebuildDispatchTable();
+    }
     const auto it = m_dispatch.find(api);
     if (it == m_dispatch.end() || it->second.filters.empty())
     {
         return value;
     }
+    const std::vector<Vm*> filters = it->second.filters;
     std::int64_t current = value;
-    for (Vm* vm : it->second.filters)
+    for (Vm* vm : filters)
     {
         if (vm->Disabled())
         {
@@ -209,13 +251,18 @@ std::int64_t CModRuntime::Filter(std::string_view api, std::int64_t value,
 bool CModRuntime::Notify(std::string_view api, std::span<const std::int64_t> args,
                          bool allow_cancel)
 {
+    if (m_dispatch_dirty && m_emit_depth == 0U)
+    {
+        RebuildDispatchTable();
+    }
     const auto it = m_dispatch.find(api);
     if (it == m_dispatch.end() || it->second.events.empty())
     {
         return false;
     }
+    const std::vector<Vm*> events = it->second.events;
     bool cancelled = false;
-    for (Vm* vm : it->second.events)
+    for (Vm* vm : events)
     {
         if (vm->Disabled())
         {
@@ -250,17 +297,30 @@ FuncCallResult CModRuntime::RunFuncReplace(const HookDispatchSlot& slot, std::st
                                            std::span<const std::int64_t> args,
                                            const OriginalFunc& original)
 {
-    Vm* replacer = nullptr;
+    std::vector<Vm*> replacers;
     for (Vm* vm : slot.func_replace)
     {
         if (!vm->Disabled())
         {
-            replacer = vm;
+            replacers.push_back(vm);
         }
     }
-    if (replacer != nullptr)
+    if (!replacers.empty())
     {
-        if (auto rep = replacer->CallFuncReplace(api, args, original); rep && rep->handled)
+        OriginalFunc chain = original;
+        for (std::size_t i = 0; i + 1U < replacers.size(); ++i)
+        {
+            Vm* prev_vm = replacers[i];
+            OriginalFunc next_orig = std::move(chain);
+            chain = [prev_vm, api_copy = std::string(api),
+                     next = std::move(next_orig)](std::span<const std::int64_t> call_args)
+            {
+                const auto res = prev_vm->CallFuncReplace(api_copy, call_args, next);
+                return (res && res->handled) ? res->value : (next ? next(call_args) : 0);
+            };
+        }
+        Vm* outer = replacers.back();
+        if (auto rep = outer->CallFuncReplace(api, args, chain); rep && rep->handled)
         {
             return *rep;
         }
@@ -368,12 +428,17 @@ std::int64_t CModRuntime::Cap(std::string_view name, std::int64_t default_val) c
 
 bool CModRuntime::ScriptOpcode(int op, std::uint32_t ctx_addr)
 {
+    if (m_dispatch_dirty && m_emit_depth == 0U)
+    {
+        RebuildDispatchTable();
+    }
     const auto it = m_script_opcodes.find(op);
     if (it == m_script_opcodes.end() || it->second.empty())
     {
         return false;
     }
-    for (Vm* vm : it->second)
+    const std::vector<Vm*> handlers = it->second;
+    for (Vm* vm : handlers)
     {
         if (vm->Disabled())
         {
@@ -432,6 +497,7 @@ Vm* CModRuntime::FindVm(std::string_view id) const
 
 void CModRuntime::RebuildDispatchTable()
 {
+    m_dispatch_dirty = false;
     m_dispatch.clear();
     m_script_opcodes.clear();
     const auto add = [this](const std::vector<std::string_view>& apis,
