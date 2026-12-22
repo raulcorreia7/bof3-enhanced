@@ -165,7 +165,7 @@ void PlayUISfx(OverlayState& ov, machine::SkinSfxId id)
             ov.cfg.push_feedback(machine::FeedbackEvent{
                 .cue = cue,
                 .category = machine::FeedbackCategory::MenuUI,
-                .reserved = 0U,
+                .style = 0U,
                 .intensity = 1.0F,
             });
         };

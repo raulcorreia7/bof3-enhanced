@@ -101,16 +101,38 @@ extern "C"
         FB_CUE_COUNT
     };
 
+    enum Bof3FeedbackFlavor
+    {
+        FB_FLAVOR_DEFAULT = 0,
+        FB_FLAVOR_FIRE = 1,
+        FB_FLAVOR_FROST = 2,
+        FB_FLAVOR_ELECTRIC = 3,
+        FB_FLAVOR_EARTH = 4,
+        FB_FLAVOR_WIND = 5,
+        FB_FLAVOR_HOLY = 6,
+        FB_FLAVOR_PSIONIC = 7,
+        FB_FLAVOR_BREATH = 8,
+        FB_FLAVOR_HEAVY_VISUAL = 9
+    };
+
+    enum Bof3FeedbackStyleFlags
+    {
+        FB_STYLE_FLAVOR_MASK = 0x0F,
+        FB_FLAG_BOSS = 0x10,
+        FB_FLAG_SEVERE = 0x20
+    };
+
     typedef struct Bof3FeedbackEvent
     {
         uint16_t cue;
         uint8_t category;
-        uint8_t reserved;
+        uint8_t style;
         float intensity;
     } Bof3FeedbackEvent;
 
     void Bof3FeedbackSetEnabled(uint32_t mask);
     void Bof3FeedbackPush(uint16_t cue, uint8_t category, float intensity);
+    void Bof3FeedbackPushStyled(uint16_t cue, uint8_t category, float intensity, uint8_t style);
     int Bof3FeedbackPoll(Bof3FeedbackEvent* out);
     void Bof3FeedbackReset(void);
 

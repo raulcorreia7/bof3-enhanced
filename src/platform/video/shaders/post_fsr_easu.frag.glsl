@@ -23,9 +23,9 @@ void AccumDir(inout vec2 dir, inout float len, float w, float lA, float lB, floa
     len += lenY * lenY * w;
 }
 
-void FsrTap(inout vec3 aC, inout float aW, vec2 off, vec2 dir, vec2 len, float lob, float clp, vec3 c)
+void FsrTap(inout vec3 aC, inout float aW, vec2 off, vec2 dir, vec2 dirOrtho, vec2 len, float lob, float clp, vec3 c)
 {
-    vec2 v = vec2(dot(off, dir), dot(off, vec2(-dir.y, dir.x))) * len;
+    vec2 v = vec2(dot(off, dir), dot(off, dirOrtho)) * len;
     float d2 = min(dot(v, v), clp);
     float wB = 0.4 * d2 - 1.0;
     float wA = lob * d2 - 1.0;
@@ -37,28 +37,26 @@ void FsrTap(inout vec3 aC, inout float aW, vec2 off, vec2 dir, vec2 len, float l
 
 void main()
 {
-    vec2 invTexSize = 1.0 / texSize.xy;
-    vec2 minTexel = srcRect.xy + 0.5;
-    vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
-    vec2 pp = srcRect.xy + vUv * srcRect.zw - 0.5;
+    PostBounds b = ComputePostBounds();
+    vec2 pp = b.pos - 0.5;
     vec2 fp = floor(pp);
     vec2 f = pp - fp;
     vec2 base = fp + 0.5;
 
-    vec3 b  = SampleClamped(base + vec2( 0.0, -1.0), minTexel, maxTexel, invTexSize);
-    vec3 c  = SampleClamped(base + vec2( 1.0, -1.0), minTexel, maxTexel, invTexSize);
-    vec3 e  = SampleClamped(base + vec2(-1.0,  0.0), minTexel, maxTexel, invTexSize);
-    vec3 f0 = SampleClamped(base,                    minTexel, maxTexel, invTexSize);
-    vec3 g  = SampleClamped(base + vec2( 1.0,  0.0), minTexel, maxTexel, invTexSize);
-    vec3 h  = SampleClamped(base + vec2( 2.0,  0.0), minTexel, maxTexel, invTexSize);
-    vec3 i  = SampleClamped(base + vec2(-1.0,  1.0), minTexel, maxTexel, invTexSize);
-    vec3 j  = SampleClamped(base + vec2( 0.0,  1.0), minTexel, maxTexel, invTexSize);
-    vec3 k  = SampleClamped(base + vec2( 1.0,  1.0), minTexel, maxTexel, invTexSize);
-    vec3 l  = SampleClamped(base + vec2( 2.0,  1.0), minTexel, maxTexel, invTexSize);
-    vec3 n  = SampleClamped(base + vec2( 0.0,  2.0), minTexel, maxTexel, invTexSize);
-    vec3 o  = SampleClamped(base + vec2( 1.0,  2.0), minTexel, maxTexel, invTexSize);
+    vec3 b0 = SampleClampedPos(b, base + vec2( 0.0, -1.0));
+    vec3 c  = SampleClampedPos(b, base + vec2( 1.0, -1.0));
+    vec3 e  = SampleClampedPos(b, base + vec2(-1.0,  0.0));
+    vec3 f0 = SampleClampedPos(b, base);
+    vec3 g  = SampleClampedPos(b, base + vec2( 1.0,  0.0));
+    vec3 h  = SampleClampedPos(b, base + vec2( 2.0,  0.0));
+    vec3 i  = SampleClampedPos(b, base + vec2(-1.0,  1.0));
+    vec3 j  = SampleClampedPos(b, base + vec2( 0.0,  1.0));
+    vec3 k  = SampleClampedPos(b, base + vec2( 1.0,  1.0));
+    vec3 l  = SampleClampedPos(b, base + vec2( 2.0,  1.0));
+    vec3 n  = SampleClampedPos(b, base + vec2( 0.0,  2.0));
+    vec3 o  = SampleClampedPos(b, base + vec2( 1.0,  2.0));
 
-    float lb = FsrLuma(b); float lc = FsrLuma(c);
+    float lb = FsrLuma(b0); float lc = FsrLuma(c);
     float le = FsrLuma(e); float lf = FsrLuma(f0); float lg = FsrLuma(g); float lh = FsrLuma(h);
     float li = FsrLuma(i); float lj = FsrLuma(j);  float lk = FsrLuma(k); float ll = FsrLuma(l);
     float ln = FsrLuma(n); float lo = FsrLuma(o);
@@ -72,6 +70,7 @@ void main()
 
     float dirLen2 = dot(dir, dir);
     dir = dirLen2 < 1e-6 ? vec2(1.0, 0.0) : (dir * inversesqrt(dirLen2));
+    vec2 dirOrtho = vec2(-dir.y, dir.x);
 
     len *= 0.5;
     len *= len;
@@ -85,18 +84,18 @@ void main()
 
     vec3 aC = vec3(0.0);
     float aW = 0.0;
-    FsrTap(aC, aW, vec2( 0.0, -1.0) - f, dir, len2, lob, clp, b);
-    FsrTap(aC, aW, vec2( 1.0, -1.0) - f, dir, len2, lob, clp, c);
-    FsrTap(aC, aW, vec2(-1.0,  0.0) - f, dir, len2, lob, clp, e);
-    FsrTap(aC, aW, -f,                   dir, len2, lob, clp, f0);
-    FsrTap(aC, aW, vec2( 1.0,  0.0) - f, dir, len2, lob, clp, g);
-    FsrTap(aC, aW, vec2( 2.0,  0.0) - f, dir, len2, lob, clp, h);
-    FsrTap(aC, aW, vec2(-1.0,  1.0) - f, dir, len2, lob, clp, i);
-    FsrTap(aC, aW, vec2( 0.0,  1.0) - f, dir, len2, lob, clp, j);
-    FsrTap(aC, aW, vec2( 1.0,  1.0) - f, dir, len2, lob, clp, k);
-    FsrTap(aC, aW, vec2( 2.0,  1.0) - f, dir, len2, lob, clp, l);
-    FsrTap(aC, aW, vec2( 0.0,  2.0) - f, dir, len2, lob, clp, n);
-    FsrTap(aC, aW, vec2( 1.0,  2.0) - f, dir, len2, lob, clp, o);
+    FsrTap(aC, aW, vec2( 0.0, -1.0) - f, dir, dirOrtho, len2, lob, clp, b0);
+    FsrTap(aC, aW, vec2( 1.0, -1.0) - f, dir, dirOrtho, len2, lob, clp, c);
+    FsrTap(aC, aW, vec2(-1.0,  0.0) - f, dir, dirOrtho, len2, lob, clp, e);
+    FsrTap(aC, aW, -f,                   dir, dirOrtho, len2, lob, clp, f0);
+    FsrTap(aC, aW, vec2( 1.0,  0.0) - f, dir, dirOrtho, len2, lob, clp, g);
+    FsrTap(aC, aW, vec2( 2.0,  0.0) - f, dir, dirOrtho, len2, lob, clp, h);
+    FsrTap(aC, aW, vec2(-1.0,  1.0) - f, dir, dirOrtho, len2, lob, clp, i);
+    FsrTap(aC, aW, vec2( 0.0,  1.0) - f, dir, dirOrtho, len2, lob, clp, j);
+    FsrTap(aC, aW, vec2( 1.0,  1.0) - f, dir, dirOrtho, len2, lob, clp, k);
+    FsrTap(aC, aW, vec2( 2.0,  1.0) - f, dir, dirOrtho, len2, lob, clp, l);
+    FsrTap(aC, aW, vec2( 0.0,  2.0) - f, dir, dirOrtho, len2, lob, clp, n);
+    FsrTap(aC, aW, vec2( 1.0,  2.0) - f, dir, dirOrtho, len2, lob, clp, o);
 
     FragColor = vec4(clamp(aC / max(aW, 1e-5), min4, max4), 1.0);
 }

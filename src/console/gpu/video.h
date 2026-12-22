@@ -21,6 +21,9 @@ inline constexpr std::size_t kCanonicalVramBytes =
     kCanonicalVramWidth * kCanonicalVramHeight * sizeof(std::uint16_t);
 inline constexpr int kRetailViewportWidth = 320;
 inline constexpr int kMaxWidescreenExtraCols = 120;
+inline constexpr int kWidescreenRenderGuardCols = 16;
+inline constexpr int kMaxWidescreenRenderExtraCols =
+    kMaxWidescreenExtraCols + kWidescreenRenderGuardCols;
 
 namespace detail
 {
@@ -33,7 +36,8 @@ inline int& WidescreenHostExtraColsSlot() noexcept
 
 inline void SetWidescreenHostExtraCols(int extra_cols) noexcept
 {
-    detail::WidescreenHostExtraColsSlot() = core::Clamp(extra_cols, 0, kMaxWidescreenExtraCols);
+    detail::WidescreenHostExtraColsSlot() =
+        core::Clamp(extra_cols, 0, kMaxWidescreenRenderExtraCols);
 }
 
 [[nodiscard]] inline int WidescreenHostExtraCols() noexcept
@@ -156,6 +160,8 @@ struct PrimitiveOwner
     std::uint64_t name = 0;
     std::int16_t anchor_x = 0;
     std::int16_t anchor_y = 0;
+    float sub_x = 0.0F;
+    float sub_y = 0.0F;
     bool anchored = false;
     bool raised = false;
     SpriteOffset offset{};
@@ -171,6 +177,7 @@ struct SceneOwnerHooks
     void (*restore)(const std::uint8_t*, std::size_t) = nullptr;
     std::uint16_t (*item_key)(const void* packet) = nullptr;
     std::uint64_t (*sprite_key)(const void* packet, bool* mirror) = nullptr;
+    void (*sprite_subpixel)(const void* packet, float* out_x, float* out_y) = nullptr;
 };
 
 void SetPrimitiveOwner(PrimitiveOwnerFn query, SceneOwnerHooks hooks = {}) noexcept;

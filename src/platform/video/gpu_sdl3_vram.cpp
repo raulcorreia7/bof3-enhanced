@@ -100,6 +100,7 @@ void ResetMotionFrameState(FieldMotion& motion)
     motion.fractional.indices.clear();
     motion.fractional.batches.clear();
     motion.rendered_alpha = -1.0F;
+    motion.target_is_midpoint = false;
 }
 
 void ResetMotionTargets(FieldMotion& motion, unsigned width, unsigned scale,
@@ -186,6 +187,7 @@ void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::u
     }
     constexpr float kMidpointAlpha = 0.5F;
     motion.rendered_alpha = kMidpointAlpha;
+    motion.target_is_midpoint = true;
     if (gpu.motion_state.motion_interpolation_mode >=
         static_cast<int>(MotionInterpolationMode::Smooth))
     {
@@ -1508,6 +1510,10 @@ void SavePage(std::uint8_t* info, std::size_t page)
     const auto& gpu = ActiveGpu();
     const auto& field = gpu.present.environment[page];
     std::memset(info, 0, kPageInfoBytes);
+    if (!gpu.present.light_pages[page])
+    {
+        return;
+    }
     info[0] = gpu.present.light_pages[page];
     info[1] = gpu.present.light_sources[page];
     info[2] = static_cast<std::uint8_t>(field.region);
@@ -1768,7 +1774,8 @@ extern "C"
                            scaled, r5, g5, b5);
             QueueDisplaySeed(scaled);
         }
-        if (psx::WidescreenHostExtraCols() > 0 && IsMainDisplayScissor(area) && EnsureWideTarget())
+        if (psx::WidescreenHostExtraCols() > 0 && IsMainDisplayScissor(area) &&
+            (EnsureWideTarget() || static_cast<bool>(ActiveGpu().targets.wide_target)))
         {
             const SDL_Rect wide_area = WideScissorRect(area, psx::WidescreenHostExtraCols());
             const SDL_Rect scaled_wide =
@@ -1844,12 +1851,25 @@ extern "C"
         }
         if (psx::WidescreenHostExtraCols() > 0 && IsMainDisplayScissor(area) && EnsureWideTarget())
         {
-            const SDL_Rect wide_dst{area.x + psx::WidescreenHostExtraCols(), area.y, area.w,
-                                    area.h};
-            const SDL_Rect scaled_wide = ScaleRect(wide_dst, gpu.targets.wide_target_scale);
+            const int extra = psx::WidescreenHostExtraCols();
+            const unsigned scale = gpu.targets.wide_target_scale;
+            const SDL_Rect wide_dst{area.x + extra, area.y, area.w, area.h};
+            const SDL_Rect scaled_wide = ScaleRect(wide_dst, scale);
+            const bool full_width = area.x == 0 && area.w == kWideBaseWidth;
+            if (full_width)
+            {
+                const SDL_Rect left_margin = ScaleRect({0, area.y, extra, area.h}, scale);
+                const SDL_Rect right_margin =
+                    ScaleRect({extra + kWideBaseWidth, area.y, extra, area.h}, scale);
+                FillTargetRect(gpu.targets.wide_target.Get(), gpu.targets.wide_target_w,
+                               gpu.targets.wide_target_h, left_margin, 0, 0, 0);
+                FillTargetRect(gpu.targets.wide_target.Get(), gpu.targets.wide_target_w,
+                               gpu.targets.wide_target_h, right_margin, 0, 0, 0);
+            }
             BlitTexture(gpu.targets.vram_1x.Get(), area, gpu.targets.wide_target.Get(), scaled_wide,
                         false);
-            QueueWideSeed(scaled_wide);
+            QueueWideSeed(full_width ? ScaleRect(WideScissorRect(area, extra), scale)
+                                     : scaled_wide);
         }
     }
 
@@ -2068,6 +2088,64 @@ extern "C"
         }
     }
 
+    bool EnsureLightMaskDst(unsigned width)
+    {
+        auto& gpu = ActiveGpu();
+        if (width == 0U || !gpu.res.device)
+        {
+            return false;
+        }
+        if (!gpu.targets.light_mask_dst || gpu.targets.light_mask_dst_w != width)
+        {
+            gpu.targets.light_mask_dst =
+                CreateVramTexture(width, kWideBaseHeight, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+            gpu.targets.light_mask_dst_w = gpu.targets.light_mask_dst ? width : 0U;
+        }
+        return static_cast<bool>(gpu.targets.light_mask_dst);
+    }
+
+    void MirrorMoveImageLightMaskCopy(SDL_GPUCopyPass* copy, const SDL_Rect& src_r, int dx, int dy,
+                                      bool overlaps)
+    {
+        constexpr int kPageHeight = kWideBaseHeight / 2;
+        auto& gpu = ActiveGpu();
+        const auto& mask = PostPass(PostSlot::LightMask);
+        const SDL_Rect dst_r{dx, dy, src_r.w, src_r.h};
+        if (!gpu.LightingEnabled() || gpu.display_rgb24 || !mask.target ||
+            !std::cmp_equal(mask.target_w, WideLogicalWidth()) || !IsMainDisplayScissor(src_r) ||
+            !IsMainDisplayScissor(dst_r))
+        {
+            return;
+        }
+        const int src_page = src_r.y / kPageHeight;
+        const int dst_page = dy / kPageHeight;
+        if (src_page < 0 || src_page > 1 || dst_page < 0 || dst_page > 1 ||
+            (src_r.y + src_r.h) > ((src_page + 1) * kPageHeight) ||
+            (dy + src_r.h) > ((dst_page + 1) * kPageHeight) ||
+            !gpu.present.light_pages[static_cast<std::size_t>(src_page)] ||
+            !EnsureLightMaskDst(mask.target_w))
+        {
+            return;
+        }
+        const int extra = psx::WidescreenHostExtraCols();
+        const bool full_w = src_r.x == 0 && dx == 0 && src_r.w == kWideBaseWidth;
+        const SDL_Rect mask_src_r = full_w ? SDL_Rect{0, src_r.y, WideLogicalWidth(), src_r.h}
+                                           : SDL_Rect{src_r.x + extra, src_r.y, src_r.w, src_r.h};
+        const int mask_dx = full_w ? 0 : (dx + extra);
+        CopyMoveImageTarget(copy, mask.target.Get(), gpu.targets.light_mask_dst.Get(), mask_src_r,
+                            mask_dx, dy, overlaps, 1);
+        if (full_w && src_r.h == kPageHeight && src_r.y == src_page * kPageHeight &&
+            dy == dst_page * kPageHeight)
+        {
+            const auto sp = static_cast<std::size_t>(src_page);
+            const auto dp = static_cast<std::size_t>(dst_page);
+            gpu.present.light_pages[dp] = true;
+            gpu.present.light_sources[dp] = gpu.present.light_sources[sp];
+            gpu.present.environment[dp] = gpu.present.environment[sp];
+            gpu.present.light_page_tick[dp] = frontend::CurrentVideoTick();
+        }
+    }
+
     void MirrorMoveImageWideFromOffscreen(const SDL_Rect& src_r, const SDL_Rect& dst_r)
     {
         if (psx::WidescreenHostExtraCols() <= 0 || ActiveGpu().display_rgb24 ||
@@ -2175,6 +2253,7 @@ extern "C"
                               ActiveGpu().targets.msaa_target ? ScaleRect(dst_r, rs) : SDL_Rect{});
         }
         MirrorMoveImageWideCopy(copy, src_r, dx, dy, overlaps);
+        MirrorMoveImageLightMaskCopy(copy, src_r, dx, dy, overlaps);
         SDL_EndGPUCopyPass(copy);
         FinishMoveImageMetadata(src_r, dst_r);
     }

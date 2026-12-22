@@ -478,6 +478,8 @@ public:
 
     void BindApply(ApplyFn fn) noexcept { m_apply = fn; }
 
+    void SetAllowRevealSkip(bool allow) noexcept { m_allow_reveal_skip = allow; }
+
     void Disable() override;
 
     void OnVBlank(const FeatureVBlankContext& ctx) override;
@@ -487,6 +489,7 @@ public:
 private:
     ApplyFn m_apply = nullptr;
     int m_message_speed = 1;
+    bool m_allow_reveal_skip = true;
 };
 
 class CBattleFastForwardFeature final : public CFlagFeature

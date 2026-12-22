@@ -14,9 +14,11 @@ layout(set = 3, binding = 0) uniform FieldUbo
 layout(location = 0) out vec4 result;
 
 #include "light_surface.glsl"
+#include "light_coverage.glsl"
 #include "color_space.glsl"
 
-const float kTwoPi = 6.28318530718;
+// Precomputed normalize(vec2(-28.0, 138.0)).
+const vec2 kRainDir = vec2(-0.1988467943, 0.9800305882);
 
 vec2 hash22(vec2 cell)
 {
@@ -34,30 +36,30 @@ float hash12(vec2 cell)
 
 vec3 linearToOklab(vec3 c)
 {
-    float l = 0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b;
-    float m = 0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b;
-    float s = 0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b;
-    float l_ = pow(max(l, 0.0), 1.0 / 3.0);
-    float m_ = pow(max(m, 0.0), 1.0 / 3.0);
-    float s_ = pow(max(s, 0.0), 1.0 / 3.0);
-    return vec3(
-        0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
-        1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
-        0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_);
+    const mat3 toLms = mat3(
+        0.4122214708, 0.2119034982, 0.0883024619,
+        0.5363325363, 0.6806995451, 0.2817188376,
+        0.0514459929, 0.1073969566, 0.6299787005);
+    const mat3 toLab = mat3(
+        0.2104542553,  1.9779984951,  0.0259040371,
+        0.7936177850, -2.4285922050,  0.7827717662,
+       -0.0040720468,  0.4505937099, -0.8086757660);
+    vec3 lms_ = pow(max(toLms * c, vec3(0.0)), vec3(1.0 / 3.0));
+    return toLab * lms_;
 }
 
 vec3 oklabToLinear(vec3 lab)
 {
-    float l_ = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z;
-    float m_ = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z;
-    float s_ = lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z;
-    float l = l_ * l_ * l_;
-    float m = m_ * m_ * m_;
-    float s = s_ * s_ * s_;
-    return vec3(
-        +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
+    const mat3 toLms = mat3(
+        1.0,           1.0,           1.0,
+        0.3963377774, -0.1055613458, -0.0894841775,
+        0.2158037573, -0.0638541728, -1.2914855480);
+    const mat3 toRgb = mat3(
+        +4.0767416621, -1.2684380046, -0.0041960863,
+        -3.3077115913,  2.6097574011, -0.7034186147,
+         0.2309699292, -0.3413193965,  1.7076147010);
+    vec3 lms_ = toLms * lab;
+    return toRgb * (lms_ * lms_ * lms_);
 }
 
 // Smooth Kelvin blackbody approximation (Tanner Helland curve normalized at 6500K).
@@ -79,7 +81,7 @@ vec3 kelvinBalance(float kelvin)
         rgb.b = 1.0;
     }
     vec3 lin = srgbToLinear(rgb);
-    float norm = max(dot(lin, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+    float norm = max(luma709(lin), 1e-4);
     return lin / norm;
 }
 
@@ -92,13 +94,10 @@ float sdSegment(vec2 p, vec2 a, vec2 b)
 }
 
 // World-space anchored regional ambient particles (dust, leaves, desert sand, camp embers).
-vec3 particles(vec2 p, float t, int region, vec2 cam, float yaw, vec2 maskToSrc)
+vec3 particles(vec2 p, float t, int region, vec2 cam, float yaw, float aa, float sizeScale)
 {
     bool leaf = region == 2;
     bool camp = region == 4;
-    float outScale = max(maskToSrc.y, 1.0);
-    float aa = 1.0 / outScale;
-    float sizeScale = clamp(pow(outScale, -0.55), 0.22, 1.0);
     if (camp)
     {
         // Camp embers rise from world campfire pixels on screen.
@@ -163,21 +162,22 @@ vec3 water(vec2 p, float t, vec3 base, vec2 maskToSrc)
     {
         float h = float(i);
         vec2 samplePoint = vec2(q.x, p.y - h * 2.0);
-        float height = surface(samplePoint).a * 128.0 - 32.0;
-        if (abs(height - h) < 0.65)
-            return mix(color, colorAt(samplePoint, maskToSrc), 0.18 * (1.0 - h / 13.0));
+        float sampleTag = surface(samplePoint).a;
+        if (sampleTag >= 0.1 && sampleTag <= 0.9)
+        {
+            float height = actorHeight(sampleTag);
+            if (abs(height - h) < 0.65)
+                return mix(color, colorAt(samplePoint, maskToSrc), 0.18 * (1.0 - h / 13.0));
+        }
     }
     return color;
 }
 
 // World-space anchored 3-layer parallax weather with independent wind/gravity velocity,
 // output-resolution-scaled crisp particles, and seamless modular frustum wraparound.
-vec3 weather(vec2 p, float t, int mode, vec2 cam, float yaw, vec2 maskToSrc)
+vec3 weather(vec2 p, float t, int mode, vec2 cam, float yaw, float aa, float sizeScale)
 {
     const float depths[3] = float[3](0.70, 1.00, 1.30);
-    float outScale = max(maskToSrc.y, 1.0);
-    float aa = 1.0 / outScale;
-    float sizeScale = clamp(pow(outScale, -0.55), 0.22, 1.0);
     vec3 total = vec3(0.0);
 
     for (int layer = 0; layer < 3; ++layer)
@@ -219,9 +219,8 @@ vec3 weather(vec2 p, float t, int mode, vec2 cam, float yaw, vec2 maskToSrc)
             if (rnd.x > 0.72)
                 continue;
             vec2 center = (vec2(0.28, 0.28) + 0.44 * rnd) * cellSize;
-            vec2 dir = normalize(vel);
             float halfLen = mix(2.0, 3.8, float(layer) * 0.5) * mix(1.0, sizeScale, 0.35);
-            float d = sdSegment(local, center - dir * halfLen, center + dir * halfLen);
+            float d = sdSegment(local, center - kRainDir * halfLen, center + kRainDir * halfLen);
             float halfW = max(0.35 * sizeScale, aa * 0.45);
             float streak = smoothstep(halfW + aa, max(0.0, halfW - aa * 0.5), d);
             float alpha = mix(0.14, 0.26, float(layer) * 0.5);
@@ -265,7 +264,7 @@ vec3 weather(vec2 p, float t, int mode, vec2 cam, float yaw, vec2 maskToSrc)
             float pulse = smoothstep(0.05, 0.90, 0.5 + 0.5 * sin(t * (2.0 + rnd.x) + rnd.y * 62.83));
             float coreRad = 0.85 * sizeScale;
             float core = smoothstep(coreRad + aa, max(coreRad * 0.1, coreRad - aa), dist);
-            float halo = 0.22 * exp(-dist / max(1.1 * sizeScale, 0.25));
+            float halo = 0.22 * exp2(-dist * (kLog2E / max(1.1 * sizeScale, 0.25)));
             float alpha = mix(0.32, 0.68, float(layer) * 0.5) * pulse;
             total += vec3(0.66, 0.78, 0.24) * (core + halo) * alpha;
         }
@@ -285,9 +284,8 @@ vec3 detail(ivec2 fragPx, ivec2 srcMin, ivec2 srcMax, vec3 base)
 }
 
 // Perceptually uniform Oklab color grading (preserves blacks & skin tones cleanly).
-vec3 grade(vec3 base, int mode)
+vec3 applyGradeOklab(vec3 lab, int mode)
 {
-    vec3 lab = linearToOklab(srgbToLinear(base));
     float lWeight = smoothstep(0.03, 0.35, lab.x);
     if (mode == 1)
     {
@@ -312,55 +310,86 @@ vec3 grade(vec3 base, int mode)
         lab.yz *= 0.82;
         lab.x = mix(lab.x, 0.06 + lab.x * 0.90, lWeight);
     }
-    return linearToSrgb(oklabToLinear(lab));
+    return lab;
 }
 
 // Smooth Oklab + Kelvin solar-elevation cycle: Dawn (0.0) -> Noon (0.25) -> Golden (0.41) ->
 // Dusk (0.50) -> Night (0.75).
-vec3 daylight(vec3 base, float phaseNorm)
+void computeDaylightParams(float phaseNorm, float alt, out vec3 kelvinTint,
+                           out float lScale, out float chromaScale,
+                           out vec2 nightDawnGoldenTint, out float duskW)
 {
-    float angle = phaseNorm * kTwoPi;
-    float alt = sin(angle);
-    float cosA = cos(angle);
+    float cosA = cos(phaseNorm * kTwoPi);
 
     float dayW = smoothstep(-0.22, 0.58, alt);
     float nightW = smoothstep(0.14, -0.62, alt);
-    float horizonW = exp(-(alt * alt) / 0.13);
+    float horizonW = exp2(-(alt * alt) * (kLog2E / 0.13));
     float dawnW = horizonW * smoothstep(-0.25, 0.65, cosA);
-    float duskW = horizonW * smoothstep(-0.25, 0.65, -cosA);
+    duskW = horizonW * smoothstep(-0.25, 0.65, -cosA);
     float goldenDelta = phaseNorm - 0.41;
     goldenDelta -= round(goldenDelta);
-    float goldenW = exp(-(goldenDelta * goldenDelta) / 0.0085);
+    float goldenW = exp2(-(goldenDelta * goldenDelta) * (kLog2E / 0.0085));
 
     // Compute smooth Kelvin color temperature across the solar arc.
     float kelvin = mix(9400.0, 6350.0, dayW);
     kelvin = mix(kelvin, 3850.0, goldenW * 0.78);
     kelvin = mix(kelvin, 4200.0, dawnW * 0.72);
     kelvin = mix(kelvin, 3150.0, duskW * 0.80);
-
-    vec3 lin = srgbToLinear(base);
-    vec3 balanced = lin * mix(vec3(1.0), kelvinBalance(kelvin), 0.48);
-    vec3 lab = linearToOklab(balanced);
+    kelvinTint = mix(vec3(1.0), kelvinBalance(kelvin), 0.48);
 
     // Smooth perceptual lightness & chroma adaptation (Purkinje shift at night, deep blacks).
-    float lScale = mix(0.58, 1.01, dayW);
+    lScale = mix(0.58, 1.01, dayW);
     lScale = mix(lScale, 0.94, dawnW * 0.55);
     lScale = mix(lScale, 0.99, goldenW * 0.45);
     lScale = mix(lScale, 0.85, duskW * 0.65);
 
-    float chromaScale = mix(0.74, 1.02, dayW);
+    chromaScale = mix(0.74, 1.02, dayW);
     chromaScale = mix(chromaScale, 1.08, goldenW * 0.5);
 
-    float midGate = smoothstep(0.035, 0.42, lab.x);
-    vec2 tint = vec2(0.0);
-    tint += vec2(-0.011, -0.042) * nightW;
-    tint += vec2(0.018, 0.010) * dawnW;
-    tint += vec2(0.014, 0.032) * goldenW;
-    tint += mix(vec2(0.006, -0.022), vec2(0.030, 0.024), lab.x) * duskW;
+    nightDawnGoldenTint = vec2(-0.011, -0.042) * nightW
+                        + vec2( 0.018,  0.010) * dawnW
+                        + vec2( 0.014,  0.032) * goldenW;
+}
 
+vec3 applyDaylightOklab(vec3 lab, float lScale, float chromaScale,
+                        vec2 nightDawnGoldenTint, float duskW)
+{
+    float midGate = smoothstep(0.035, 0.42, lab.x);
+    vec2 tint = nightDawnGoldenTint
+              + mix(vec2(0.006, -0.022), vec2(0.030, 0.024), lab.x) * duskW;
     lab.x = clamp(lab.x * lScale, 0.0, 1.0);
     lab.yz = lab.yz * chromaScale + tint * midGate;
-    return linearToSrgb(oklabToLinear(lab));
+    return lab;
+}
+
+// Single Oklab round-trip covering color grading, daylight cycle, or both combined.
+vec3 gradeAndDaylight(vec3 base, int palette, float sunPhase, float sunSin, float dayMix)
+{
+    vec3 lin = srgbToLinear(base);
+    if (palette != 0 && dayMix <= 0.0)
+    {
+        vec3 lab = applyGradeOklab(linearToOklab(lin), palette);
+        return linearToSrgb(oklabToLinear(lab));
+    }
+
+    vec3 kelvinTint;
+    float lScale;
+    float chromaScale;
+    vec2 baseTint;
+    float duskW;
+    computeDaylightParams(sunPhase, sunSin, kelvinTint, lScale, chromaScale, baseTint, duskW);
+
+    if (palette == 0)
+    {
+        vec3 lab = linearToOklab(lin * kelvinTint);
+        lab = applyDaylightOklab(lab, lScale, chromaScale, baseTint, duskW);
+        return mix(base, linearToSrgb(oklabToLinear(lab)), dayMix);
+    }
+
+    vec3 lab = applyGradeOklab(linearToOklab(lin), palette);
+    vec3 dayLab = applyDaylightOklab(lab, lScale, chromaScale, baseTint, duskW);
+    vec3 outLin = oklabToLinear(mix(lab, dayLab, dayMix)) * mix(vec3(1.0), kelvinTint, dayMix);
+    return linearToSrgb(outLin);
 }
 
 void main()
@@ -390,28 +419,34 @@ void main()
         return;
 
     vec3 base = result.rgb;
-    float visibility = smoothstep(0.04, 0.20, max(base.r, max(base.g, base.b)));
+    float visibility = smoothstep(0.04, 0.20, max3(base));
     int flags = int(params.x);
     int region = flags & 15;
     float t = params.y / 30.0;
     int palette = (flags >> 11) & 7;
     float sunPhase = camera.w;
+    float sunSin = sunPhase >= 0.0 ? sin(sunPhase * kTwoPi) : 1.0;
     bool actor = tag.a < 0.9;
     bool ground = tag.a > 0.98;
     vec2 maskToSrc = srcRect.zw / max(maskRect.zw, vec2(1.0));
+    float outScale = max(maskToSrc.y, 1.0);
+    float aa = 1.0 / outScale;
+    float sizeScale = clamp(pow(outScale, -0.55), 0.22, 1.0);
 
     bool interiorGround = ground && minNeighborA > 0.98 &&
                           pCell.x >= 1.0 && pCell.y >= 1.0 &&
                           pCell.x < maskRect.z - 1.0 && pCell.y < maskRect.w - 1.0;
     if ((flags & 32768) != 0 && interiorGround)
         base = detail(fragPx, srcMin, srcMax, base);
-    if (palette != 0)
-        base = grade(base, palette);
-    if (sunPhase >= 0.0)
+    if (palette != 0 || sunPhase >= 0.0)
     {
-        float emitPeak = max(tag.r, max(tag.g, tag.b));
-        float emitProtect = 1.0 - smoothstep(0.04, 0.25, emitPeak);
-        base = mix(base, daylight(base, sunPhase), (actor ? 0.62 : 1.0) * emitProtect);
+        float dayMix = 0.0;
+        if (sunPhase >= 0.0)
+        {
+            float emitProtect = 1.0 - smoothstep(0.04, 0.25, max3(tag.rgb));
+            dayMix = (actor ? 0.62 : 1.0) * emitProtect;
+        }
+        base = gradeAndDaylight(base, palette, sunPhase, sunSin, dayMix);
     }
     if (actor)
     {
@@ -430,14 +465,13 @@ void main()
         float mist = smoothstep(-0.55, 1.0, bank) * (0.11 - vUv.y * 0.07);
         vec3 mistColor = sunPhase >= 0.0
             ? mix(vec3(0.28, 0.36, 0.52), vec3(0.72, 0.78, 0.85),
-                  smoothstep(-0.35, 0.45, sin(sunPhase * kTwoPi)))
+                  smoothstep(-0.35, 0.45, sunSin))
             : vec3(0.68, 0.75, 0.83);
         base = mix(base, mistColor, mist);
     }
     if ((flags & 32) != 0)
     {
-        float altitude = sunPhase < 0.0 ? 1.0 : sin(sunPhase * kTwoPi);
-        float daylightWeight = smoothstep(-0.45, 0.65, altitude);
+        float daylightWeight = smoothstep(-0.45, 0.65, sunSin);
         vec2 cp = p - cam * 0.40;
         float cloud = sin(cp.x * 0.022 + t * 0.17) + cos(cp.y * 0.036 + t * 0.11);
         base *= 1.0 - vec3(0.16, 0.125, 0.068) * mix(0.32, 1.0, daylightWeight) *
@@ -454,9 +488,9 @@ void main()
     if ((flags & 64) != 0)
         base = water(pCell, t, base, maskToSrc);
     if ((flags & 16) != 0 && !(mode == 4 && region == 2))
-        base += particles(p, t, region, cam, yaw, maskToSrc);
+        base += particles(p, t, region, cam, yaw, aa, sizeScale);
     if (mode != 0)
-        base += weather(p, t, mode, cam, yaw, maskToSrc);
+        base += weather(p, t, mode, cam, yaw, aa, sizeScale);
     if ((flags & 128) != 0)
     {
         float stepPhase = params.y / 10.0;

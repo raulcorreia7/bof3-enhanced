@@ -1376,13 +1376,28 @@ void WaitBeforeSoftwarePresent(SteadyTp sim_end, SteadyTp next_present,
         SleepPacedNs(wait_ns);
     }
 }
+
+void UpdateMotionAlpha(const core::FrameClock& clock, int frame_limit, double display_hz,
+                       const PacedPlan& plan, bool uncapped) noexcept
+{
+    const double console_hz = clock.VBlankDurationNs() > 0
+                                  ? (static_cast<double>(core::FrameClock::kNsPerSecond) /
+                                     static_cast<double>(clock.VBlankDurationNs()))
+                                  : 60.0;
+    const bool high_hz_present =
+        !uncapped &&
+        (plan.vblanks == 0U || (plan.driver_vsync && frame_limit == core::kFrameLimitFollowVsync &&
+                                display_hz > console_hz * 1.05));
+    SetMotionInterpolationAlpha(high_hz_present ? static_cast<float>(plan.clock_plan.alpha) : 0.0F,
+                                high_hz_present);
+}
 } // namespace
 
 PacedTickTiming PacedLoop::EndTick(IHostVideo& video, const PacedPlan& plan, bool uncapped,
                                    bool flush)
 {
     CORE_ZONE_SCOPED_N("PacedLoop::EndTick");
-    SetMotionInterpolationAlpha(uncapped ? 0.0F : static_cast<float>(plan.clock_plan.alpha));
+    UpdateMotionAlpha(m_clock, m_frame_limit, m_display_hz, plan, uncapped);
     const auto sim_end = std::chrono::steady_clock::now();
     if (!uncapped && !plan.driver_vsync && plan.present)
     {

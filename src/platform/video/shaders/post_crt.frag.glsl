@@ -2,19 +2,18 @@
 #extension GL_GOOGLE_include_directive : require
 
 #include "post_common.glsl"
+#include "color_space.glsl"
 
 void main()
 {
-    vec2 minTexel = srcRect.xy + 0.5;
-    vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
-    vec2 pos = clamp(srcRect.xy + vUv * srcRect.zw, minTexel, maxTexel);
-    vec3 color = texture(texSrc, pos / texSize.xy).rgb;
+    PostBounds b = ComputePostBounds();
+    vec3 color = SampleClamped(b, vec2(0.0));
 
     float dispH = max(params.y, 1.0);
     float scanPhase = fract(vUv.y * dispH) - 0.5;
-    float luma = dot(color, vec3(0.299, 0.587, 0.114));
+    float luma = luma601(color);
     float beamWidth = mix(0.24, 0.42, luma);
-    float scanWeight = exp(-(scanPhase * scanPhase) / (beamWidth * beamWidth));
+    float scanWeight = exp2(-(scanPhase * scanPhase) * (kLog2E / (beamWidth * beamWidth)));
     float scanFactor = mix(0.66, 1.08, scanWeight);
 
     int triad = int(gl_FragCoord.x) % 3;

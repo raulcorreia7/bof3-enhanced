@@ -139,9 +139,12 @@ and defaults stay gentle (`0%` vibration/shake) so players opt in.
 Patterns use short taps for UI and fishing ticks, and attack/sustain/release envelopes for heavy
 impacts, crits, transformations and outcomes, with distinct motor/trigger signatures for incoming
 versus outgoing attacks and the qualitative principles from
-[Juicy Haptic Design (CHI 2021)](https://dl.acm.org/doi/10.1145/3411764.3445463). Priority and
-per-cue cooldowns protect important punctuation (battle start, KO, victory/defeat) and prevent
-sustained rumble fatigue; mod-supplied rumble is capped at 2 seconds with a 16 ms anti-spam
+[Juicy Haptic Design (CHI 2021)](https://dl.acm.org/doi/10.1145/3411764.3445463). The mixer runs two
+channels (**Bed** for casts, healing, tension ticks, and UI; **Impact** for hits, crits, KOs, roars,
+and hazards) so a spell cast never swallows a simultaneous hit and resumes cleanly afterward.
+Priority and per-cue cooldowns protect important punctuation (battle start, KO, victory/defeat) and
+prevent sustained rumble fatigue; same-tick combat hits coalesce with crit promotion and bounded
+intensity escalation, and mod-supplied rumble is capped at 2 seconds with a 16 ms anti-spam
 interval. Screen shake is capped at 2.4 logical pixels at 100% and decays quadratically, reflecting
 the [CHI 2026 hit-feedback adjustment study](https://dl.acm.org/doi/10.1145/3772363.3798911)
 preference for conservative, customizable feedback and the
@@ -149,6 +152,21 @@ preference for conservative, customizable feedback and the
 coherent cues (see also
 [Vlambeer's Art of Screenshake](https://www.youtube.com/watch?v=AJdEqssNZ-U)) outperform raw
 amplitude.
+
+Combat and field events carry a compact 1-byte `style` tag (low nibble flavor + high-nibble flags)
+that modulates motor balance and shake within the same safety caps without changing the event size:
+
+- **Severity scaling:** incoming damage scales with a square-root share of target max HP, outgoing
+  damage combines a flat floor with target max-HP share (marking crits, kills, and heavy hits as
+  `Severe`), and field floor hazards scale with leader max HP (`Severe` at ≥20% HP or ≥50 damage).
+- **Spell, element, and visual alignment:** `Fire`, `Frost`, `Electric`, `Earth`, `Wind`, `Holy`,
+  `Psionic`, dragon `Breath`, and non-elemental `HeavyVisual` ultimates shift low/high motor
+  balance, trigger accents, and shake (e.g., `Earth` favors bass and rumble; `Frost` and `Electric`
+  favor sharp high-frequency texture). AoE nukes and high-power spells add `Severe`, while heals and
+  buffs stay lighter.
+- **Boss emphasis:** battles with `boss_flags` set add the `Boss` flag to starts, hits, KOs,
+  defeats, Super Combo punches, and victories, giving extra bass, trigger punch, and shake while
+  staying under the 2.4-pixel shake ceiling.
 
 Overlay UI sounds now map to the same `Menu & UI` haptic category (`Move`, `Toggle`, `Open`,
 `Confirm`, `Decide`, `Cancel`, `Error`), so settings, store, dialog, and Dev Room interactions get

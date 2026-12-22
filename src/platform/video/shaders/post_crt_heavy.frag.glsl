@@ -12,20 +12,19 @@ vec2 WarpUv(vec2 uv)
     return centered * 0.5 + 0.5;
 }
 
-vec3 SampleLinear(vec2 uv, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
+vec3 SampleLinear(PostBounds b, vec2 uv)
 {
-    vec2 pos = clamp(srcRect.xy + uv * srcRect.zw, minTexel, maxTexel);
-    return srgbToLinear(texture(texSrc, pos * invTexSize).rgb);
+    return srgbToLinear(SampleClampedUv(b, uv));
 }
 
-vec3 SampleHorizRow(vec2 base, float du, float wM2, float wM1, float w0, float wP1, float wP2,
-                    float invWSum, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
+vec3 SampleHorizRow(PostBounds b, vec2 base, float du, float wM2, float wM1, float w0, float wP1, float wP2,
+                    float invWSum)
 {
-    vec3 cM2 = SampleLinear(base + vec2(-2.0 * du, 0.0), minTexel, maxTexel, invTexSize);
-    vec3 cM1 = SampleLinear(base + vec2(-1.0 * du, 0.0), minTexel, maxTexel, invTexSize);
-    vec3 c0  = SampleLinear(base, minTexel, maxTexel, invTexSize);
-    vec3 cP1 = SampleLinear(base + vec2( 1.0 * du, 0.0), minTexel, maxTexel, invTexSize);
-    vec3 cP2 = SampleLinear(base + vec2( 2.0 * du, 0.0), minTexel, maxTexel, invTexSize);
+    vec3 cM2 = SampleLinear(b, base + vec2(-2.0 * du, 0.0));
+    vec3 cM1 = SampleLinear(b, base + vec2(-1.0 * du, 0.0));
+    vec3 c0  = SampleLinear(b, base);
+    vec3 cP1 = SampleLinear(b, base + vec2( 1.0 * du, 0.0));
+    vec3 cP2 = SampleLinear(b, base + vec2( 2.0 * du, 0.0));
     return (cM2 * wM2 + cM1 * wM1 + c0 * w0 + cP1 * wP1 + cP2 * wP2) * invWSum;
 }
 
@@ -49,9 +48,7 @@ void main()
         return;
     }
 
-    vec2 invTexSize = 1.0 / texSize.xy;
-    vec2 minTexel = srcRect.xy + 0.5;
-    vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
+    PostBounds b = ComputePostBounds();
     float dispW = max(params.z, 1.0);
     float dispH = max(params.y, 1.0);
     float du = 1.0 / dispW;
@@ -68,15 +65,12 @@ void main()
     float invWSum = 1.0 / max(wM2 + wM1 + w0 + wP1 + wP2, 1e-4);
 
     vec2 rowBase = vec2(uv.x, (floor(uv.y * dispH) + 0.5) * dv);
-    vec3 rowPrev = SampleHorizRow(rowBase - vec2(0.0, dv), du, wM2, wM1, w0, wP1, wP2, invWSum,
-                                  minTexel, maxTexel, invTexSize);
-    vec3 rowCurr = SampleHorizRow(rowBase, du, wM2, wM1, w0, wP1, wP2, invWSum,
-                                  minTexel, maxTexel, invTexSize);
-    vec3 rowNext = SampleHorizRow(rowBase + vec2(0.0, dv), du, wM2, wM1, w0, wP1, wP2, invWSum,
-                                  minTexel, maxTexel, invTexSize);
+    vec3 rowPrev = SampleHorizRow(b, rowBase - vec2(0.0, dv), du, wM2, wM1, w0, wP1, wP2, invWSum);
+    vec3 rowCurr = SampleHorizRow(b, rowBase, du, wM2, wM1, w0, wP1, wP2, invWSum);
+    vec3 rowNext = SampleHorizRow(b, rowBase + vec2(0.0, dv), du, wM2, wM1, w0, wP1, wP2, invWSum);
 
     float fy = fract(uv.y * dispH) - 0.5;
-    float luma = dot(rowCurr, vec3(0.299, 0.587, 0.114));
+    float luma = luma601(rowCurr);
     float hardScan = mix(-9.5, -5.5, luma);
     float wPrev = exp2(hardScan * (fy + 1.0) * (fy + 1.0));
     float wCurr = exp2(hardScan * fy * fy);
@@ -84,8 +78,8 @@ void main()
     vec3 beam = rowPrev * wPrev + rowCurr * wCurr + rowNext * wNext;
 
     float convShift = 0.25 * du;
-    vec3 convR = SampleLinear(uv + vec2( convShift, 0.0), minTexel, maxTexel, invTexSize);
-    vec3 convB = SampleLinear(uv + vec2(-convShift, 0.0), minTexel, maxTexel, invTexSize);
+    vec3 convR = SampleLinear(b, uv + vec2( convShift, 0.0));
+    vec3 convB = SampleLinear(b, uv + vec2(-convShift, 0.0));
     beam.r = mix(beam.r, convR.r * wCurr, 0.12);
     beam.b = mix(beam.b, convB.b * wCurr, 0.12);
 

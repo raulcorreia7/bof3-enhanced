@@ -1,3 +1,4 @@
+#include "console/gpu/precision.h"
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
@@ -756,7 +757,7 @@ bool TraceGeometry()
 
 ProjectedPoint TracePosition(const GpuVertex& vertex, bool scaled)
 {
-    if (scaled && vertex.projected.depth > 0)
+    if (scaled && vertex.projected.depth != 0.0F)
     {
         return vertex.projected;
     }
@@ -929,10 +930,11 @@ void TagLightVertices(std::span<GpuVertex> vertices, bool semi, const SDL_Rect& 
     constexpr auto kRaisedAlpha = kOpaqueAlpha - 1;
     constexpr auto kLampAlpha = kRaisedAlpha - 1;
     constexpr int kMaxHeight = kLampAlpha - kActorAlpha - 1;
+    constexpr std::uint8_t kLightMaskPassThroughAlpha = 0U;
     const auto& owner = ActiveGpu().motion_state.motion.owner;
     if (semi && (box.w > kMaxSourceSize || box.h > kMaxSourceSize))
     {
-        SetLightTag(vertices, 0);
+        SetLightTag(vertices, kLightMaskPassThroughAlpha);
         return;
     }
     if (semi)
@@ -958,19 +960,57 @@ void TagLightVertices(std::span<GpuVertex> vertices, bool semi, const SDL_Rect& 
     }
 }
 
-void PrepareLightVertices(std::size_t n_verts, bool is_semi, const SDL_Rect& box)
+bool IsScreenFadeOverlay(bool is_textured, bool is_semi, const SDL_Rect& box) noexcept
 {
-    if (ActiveGpu().present.scene_layer == psx::SceneLayer::World)
+    // All BOF3 UI windows/panels are <= 284 px wide (<= 256 in field/menu, <= 284 in battle).
+    // Fullscreen fades (320x240) and split-screen magic fades (320x120) span >= 319 x 119.
+    constexpr int kMinFadeW = kWideBaseWidth - 1;
+    constexpr int kMinFadeH = (kWideBaseHeight / 4) - 1;
+    return !is_textured && is_semi && box.w >= kMinFadeW && box.h >= kMinFadeH;
+}
+
+bool ApplyLightLayerTag(psx::SceneLayer layer, std::span<GpuVertex> verts, bool is_textured,
+                        bool is_semi, const SDL_Rect& box, bool force_passthrough)
+{
+    constexpr std::uint8_t kLightMaskPassThroughAlpha = 0U;
+    if (layer == psx::SceneLayer::World)
     {
-        auto& gpu = ActiveGpu();
-        TagLightVertices({&gpu.batch.vertices[gpu.batch.vertex_count], n_verts}, is_semi, box);
-        if (gpu.motion_state.motion.rendering)
+        if (force_passthrough)
         {
-            for (std::size_t i = 0; i < n_verts; ++i)
-            {
-                const auto index = gpu.batch.vertex_count + i;
-                gpu.motion_state.motion.vertices[index].a = gpu.batch.vertices[index].a;
-            }
+            SetLightTag(verts, kLightMaskPassThroughAlpha);
+        }
+        else
+        {
+            TagLightVertices(verts, is_semi, box);
+        }
+        return true;
+    }
+    if (layer == psx::SceneLayer::Overlay &&
+        (force_passthrough || IsScreenFadeOverlay(is_textured, is_semi, box)))
+    {
+        SetLightTag(verts, kLightMaskPassThroughAlpha);
+        return true;
+    }
+    return false;
+}
+
+void PrepareLightVertices(std::size_t n_verts, bool is_textured, bool is_semi, const SDL_Rect& box,
+                          bool force_passthrough = false)
+{
+    auto& gpu = ActiveGpu();
+    const std::span<GpuVertex> verts{&gpu.batch.vertices[gpu.batch.vertex_count], n_verts};
+    if (!ApplyLightLayerTag(gpu.present.scene_layer, verts, is_textured, is_semi, box,
+                            force_passthrough))
+    {
+        return;
+    }
+    if (gpu.motion_state.motion.rendering &&
+        gpu.motion_state.motion.vertices.size() >= gpu.batch.vertex_count + n_verts)
+    {
+        for (std::size_t i = 0; i < n_verts; ++i)
+        {
+            const auto index = gpu.batch.vertex_count + i;
+            gpu.motion_state.motion.vertices[index].a = gpu.batch.vertices[index].a;
         }
     }
 }
@@ -992,6 +1032,10 @@ void EmitWideWingQuad(int x0, int x1, int y0, int y1, const GpuVertex& top_ref,
     wing[2].y = static_cast<std::int16_t>(y1);
     wing[kV3].x = static_cast<std::int16_t>(x1);
     wing[kV3].y = static_cast<std::int16_t>(y1);
+    for (auto& v : wing)
+    {
+        v.projected = {};
+    }
     const SDL_Rect wide_box = WideVerticesBounds(wing.data(), wing.size());
     if (wide_box.w <= 0 || wide_box.h <= 0)
     {
@@ -1003,7 +1047,7 @@ void EmitWideWingQuad(int x0, int x1, int y0, int y1, const GpuVertex& top_ref,
                    kQuadIndices);
     constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 2, 1, 3};
     AppendVertices(wing.data(), wing.size(), kIdx.data(), kIdx.size(), false, is_semi, blend,
-                   {0, 0, 0, 0}, wide_box);
+                   {0, 0, 0, 0}, wide_box, 0U, is_semi);
 }
 
 void ComputeQuadExtents(const GpuVertex* verts, int& min_x, int& max_x, int& min_y, int& max_y)
@@ -1065,7 +1109,7 @@ void MaybeAppendWideFadeWings(const GpuVertex* verts, std::size_t n_verts, bool 
     }
     constexpr std::size_t kCornerBR = 3U;
     EmitWideWingQuad(-extra, min_x, min_y, max_y, *corners[0], *corners[2], is_semi);
-    const int right_x0 = std::max(max_x, kWideBaseWidth);
+    const int right_x0 = max_x;
     EmitWideWingQuad(right_x0, kWideBaseWidth + extra, min_y, max_y, *corners[1],
                      *corners[kCornerBR], is_semi);
 }
@@ -1084,7 +1128,7 @@ bool QuadTrianglesOverlap(const std::array<GpuVertex, kQuadVertices>& vertices)
 {
     const auto& [a, b, c, d] = vertices;
     return SameSideOfQuadDiagonal(a, b, c, d) ||
-           (a.projected.depth > 0 &&
+           (a.projected.depth != 0.0F &&
             SameSideOfQuadDiagonal(a.projected, b.projected, c.projected, d.projected));
 }
 
@@ -1360,7 +1404,7 @@ void AccumulateVertexBounds(std::span<const GpuVertex> verts, int units, int& mi
         if constexpr (UnitScale)
         {
             IncludeBoundPoint(vertex.x, vertex.y, min_x, max_x, min_y, max_y);
-            if (vertex.projected.depth > 0)
+            if (vertex.projected.depth != 0.0F)
             {
                 IncludeBoundPoint(static_cast<int>(std::floor(vertex.projected.x)),
                                   static_cast<int>(std::floor(vertex.projected.y)), min_x, max_x,
@@ -1370,7 +1414,7 @@ void AccumulateVertexBounds(std::span<const GpuVertex> verts, int units, int& mi
         else
         {
             IncludeBoundPoint(vertex.x / units, vertex.y / units, min_x, max_x, min_y, max_y);
-            if (vertex.projected.depth > 0)
+            if (vertex.projected.depth != 0.0F)
             {
                 IncludeBoundPoint(static_cast<int>(std::floor(vertex.projected.x * scale)),
                                   static_cast<int>(std::floor(vertex.projected.y * scale)), min_x,
@@ -1519,7 +1563,8 @@ void FlushForHazard(bool is_textured, PsxBlendMode blend, std::uint16_t tpage, s
 
 void AppendVertices(const GpuVertex* verts, std::size_t n_verts, const std::uint16_t* idx,
                     std::size_t n_idx, bool is_textured, bool is_semi, PsxBlendMode blend,
-                    const SDL_Rect& box, const SDL_Rect& wide_box, std::uint16_t item_key)
+                    const SDL_Rect& box, const SDL_Rect& wide_box, std::uint16_t item_key,
+                    bool force_passthrough)
 {
     TrackFlashPrimitive(verts, n_verts, is_textured, box);
     if (ActiveGpu().motion_state.motion.tracking)
@@ -1534,7 +1579,7 @@ void AppendVertices(const GpuVertex* verts, std::size_t n_verts, const std::uint
     const auto base = static_cast<std::uint16_t>(gpu.batch.vertex_count);
     const auto first_index = static_cast<std::uint32_t>(gpu.batch.index_count);
     std::memcpy(&gpu.batch.vertices[gpu.batch.vertex_count], verts, n_verts * sizeof(GpuVertex));
-    PrepareLightVertices(n_verts, is_semi, box);
+    PrepareLightVertices(n_verts, is_textured, is_semi, box, force_passthrough);
     std::uint16_t* dst_idx = &gpu.batch.indices[gpu.batch.index_count];
     for (std::size_t i = 0; i < n_idx; ++i)
     {
@@ -1562,8 +1607,9 @@ void CommitPrimitive(const std::array<GpuVertex, kQuadVertices>& vertices, std::
     const auto* verts = vertices.data();
     const bool bypass_clip = BypassesViewportClip(verts, n_verts, textured);
     const SDL_Rect box = VerticesBounds(verts, n_verts);
-    const SDL_Rect wide_box = WideVerticesBounds(verts, n_verts);
-    if (!bypass_clip && (box.w <= 0 || box.h <= 0) && (wide_box.w <= 0 || wide_box.h <= 0))
+    const SDL_Rect pre_wide_box =
+        bypass_clip ? SDL_Rect{0, 0, 0, 0} : WideVerticesBounds(verts, n_verts);
+    if (!bypass_clip && (box.w <= 0 || box.h <= 0) && (pre_wide_box.w <= 0 || pre_wide_box.h <= 0))
     {
         return;
     }
@@ -1572,6 +1618,7 @@ void CommitPrimitive(const std::array<GpuVertex, kQuadVertices>& vertices, std::
         Draw_FlushBuffer();
         ActiveGpu().batch.clip_to_viewport = false;
     }
+    const SDL_Rect wide_box = bypass_clip ? WideVerticesBounds(verts, n_verts) : pre_wide_box;
     const bool overlap =
         textured && semi && n_idx == kQuadIndices && QuadTrianglesOverlap(vertices);
     const auto blend =
@@ -1689,6 +1736,7 @@ extern "C"
             ActiveGpu().disp_x = static_cast<int>(x);
             ActiveGpu().disp_y = static_cast<int>(y);
             ActiveGpu().targets.rgb24_dirty = true;
+            psx::InvalidateTransientProjections();
             ApplyDisplayPendingChanges();
         }
     }
