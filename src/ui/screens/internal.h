@@ -243,7 +243,7 @@ void OpenMenuOnTab(OverlayState& ov, std::string_view tab_id);
 void EnsureMenuHost(OverlayState& ov);
 void CloseAllMenus(OverlayState& ov);
 [[nodiscard]] machine::TitleMenu ReadTitleMenu(const OverlayState& ov);
-void DrawTitleSettings(OverlayState& ov, const ui::UIFrame& frame);
+void DrawTitleSettings(OverlayState& ov, const ui::UIFrame& frame, bool accept_input = true);
 void ReleaseTitleSettingsTexture(OverlayState& ov);
 [[nodiscard]] bool HandleTitleSettingsModeChange(OverlayState& ov, OverlayMode previous);
 
