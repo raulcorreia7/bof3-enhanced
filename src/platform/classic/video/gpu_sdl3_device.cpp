@@ -1,9 +1,9 @@
-#include "base/log.h"
-#include "base/os.h"
 #include "console/backend.h"
 #include "console/gpu/video.h"
 #include "console/psyq/libgpu.h"
 
+#include "base/log.h"
+#include "base/os.h"
 #include "gpu_sdl3_internal.h"
 #include "platform/classic/video/psx_spv.h"
 #include "platform/classic/video/video.h"
@@ -122,14 +122,18 @@ GpuPipelineHandle CreateClearPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs)
 
 bool CreatePipelines()
 {
-    const GpuShaderHandle psx_vs = CreateSpvShader(
-        {classic_host::kPsxVertSpv, classic_host::kPsxVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-    const GpuShaderHandle psx_fs = CreateSpvShader(
-        {classic_host::kPsxFragSpv, classic_host::kPsxFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1});
-    const GpuShaderHandle clr_vs = CreateSpvShader(
-        {classic_host::kClearVertSpv, classic_host::kClearVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
-    const GpuShaderHandle clr_fs = CreateSpvShader(
-        {classic_host::kClearFragSpv, classic_host::kClearFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
+    const GpuShaderHandle psx_vs =
+        CreateSpvShader({classic_host::kPsxVertSpv, classic_host::kPsxVertSpvLen,
+                         SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+    const GpuShaderHandle psx_fs =
+        CreateSpvShader({classic_host::kPsxFragSpv, classic_host::kPsxFragSpvLen,
+                         SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1});
+    const GpuShaderHandle clr_vs =
+        CreateSpvShader({classic_host::kClearVertSpv, classic_host::kClearVertSpvLen,
+                         SDL_GPU_SHADERSTAGE_VERTEX, 0, 1});
+    const GpuShaderHandle clr_fs =
+        CreateSpvShader({classic_host::kClearFragSpv, classic_host::kClearFragSpvLen,
+                         SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0});
     if (psx_vs && psx_fs && clr_vs && clr_fs)
     {
         ActiveGpu().psx_pipe = CreatePsxPipeline(psx_vs.Get(), psx_fs.Get());
@@ -299,10 +303,12 @@ SDL_GPUGraphicsPipeline* EnsurePresentPipeline(SDL_GPUTextureFormat format)
     {
         return ActiveGpu().present_pipe.Get();
     }
-    const GpuShaderHandle vs = CreateSpvShader(
-        {classic_host::kPresentVertSpv, classic_host::kPresentVertSpvLen, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
-    const GpuShaderHandle fs = CreateSpvShader(
-        {classic_host::kPresentFragSpv, classic_host::kPresentFragSpvLen, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1});
+    const GpuShaderHandle vs =
+        CreateSpvShader({classic_host::kPresentVertSpv, classic_host::kPresentVertSpvLen,
+                         SDL_GPU_SHADERSTAGE_VERTEX, 0, 0});
+    const GpuShaderHandle fs =
+        CreateSpvShader({classic_host::kPresentFragSpv, classic_host::kPresentFragSpvLen,
+                         SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1});
     ActiveGpu().present_pipe =
         (vs && fs) ? CreateGraphicsPipeline(vs.Get(), fs.Get(), format,
                                             SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, 0U, {})
@@ -594,4 +600,5 @@ CSDL3Video& DefaultVideo() noexcept
 }
 
 }
+
 // NOLINTEND(readability-identifier-naming)

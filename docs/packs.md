@@ -116,7 +116,7 @@ bytes.
 | Language bundle | `[[languages]]` entries in `languages.pk4`                 | Not a selectable mod. Optional pack in `languages/` beside the executable carries the menu catalogs (and, as they land, full-game text families); official desktop archives do not bundle it. See [Localization](localization.md). |
 | Script mod      | `scripts = true` (or `api = 1`) and `scripts/control.luau` | Listen to events, filter values and override data rows through the [mod API](mod-api.md).                                                                                                                                          |
 | Texture pack    | `textures = true` with optional `profile = "profile.toml"` | Replace 4x textures from `media/render/` while the pack is enabled.                                                                                                                                                                |
-| Opening movie   | `movie = true` (optional `media = true`)                   | Optional downloadable 60fps MPEG-1 opening video pack (`media/movies/opening-{720,1080,1440}.mpg`, up to 256 MiB). Never bundled in release binaries or APKs.                                                                        |
+| Opening movie   | `movie = true` (optional `media = true`)                   | Optional downloadable 60fps MPEG-1 opening video pack (`media/movies/opening-{720,1080,1440}.mpg`, up to 256 MiB). Never bundled in release binaries or APKs.                                                                      |
 
 A texture pack stores 4x RGB or RGBA PNGs (or raw `.rgba`) under
 `media/render/<width>x<height>-<fnv64>.png`, where the width and height are the original draw
@@ -173,14 +173,15 @@ top of vanilla VRAM without duplicating albedo PNGs:
 
 - `media/normals/<id>.png`: tangent-space normal map at native (`1x`) or `4x` resolution.
 - `media/orm/<id>.png`: packed material map (R: AO, G: roughness, B: metallic) at `1x` or `4x`.
-- `media/emissive/<id>.png`: native-size grayscale emission mask (alias alongside `media/brightmaps/`).
+- `media/emissive/<id>.png`: native-size grayscale emission mask (alias alongside
+  `media/brightmaps/`).
 
 For palette-animated textures whose RGBA hash changes per frame, name any albedo or companion file
 with the CLUT-independent raw VRAM hash key `tex-<width>x<height>-<raw_hash>`. Packs may also ship
 `media/materials/render.toml` to supply declarative defaults under `[atmosphere]`, `[area.<id>]`,
-`[[spell_rules]]`, `[[lights]]`, `[[vram_rules]]`, and `[materials.<class>]`. Script calls from
-the [`render.*` API](mod-api.md#render-lighting-and-material-hooks) layer above pack defaults and
-clear independently.
+`[[spell_rules]]`, `[[lights]]`, `[[vram_rules]]`, and `[materials.<class>]`. Script calls from the
+[`render.*` API](mod-api.md#render-lighting-and-material-hooks) layer above pack defaults and clear
+independently.
 
 Limitations: canonical 1x VRAM stays unmodified, `--vanilla` disables all texture and render
 overrides, and normal/ORM G-buffer passes allocate only when at least one draw binds authored
@@ -196,9 +197,9 @@ resolves inside its own pack.
 Selectable packs allow up to 1,024 entries, a 256 MiB archive and 256 MiB total uncompressed (raised
 to accommodate optional 60fps opening movie packs). The manifest allows 4 KiB for assets and 64 KiB
 for scripts. Profiles and themes allow 64 KiB. A script pack allows 128 files under `scripts/`, 256
-KiB per source and 2 MiB combined. Payload text must be nonempty and contain no NUL bytes. A language
-bundle allows up to 32 catalogs, each at most 256 KiB, with at most 256 KiB of bitmap glyphs per
-catalog.
+KiB per source and 2 MiB combined. Payload text must be nonempty and contain no NUL bytes. A
+language bundle allows up to 32 catalogs, each at most 256 KiB, with at most 256 KiB of bitmap
+glyphs per catalog.
 
 Optional self-describing pack metadata fields are accepted on all packs: `version`, `author`,
 `category`, and `min_engine_version`.
@@ -211,10 +212,10 @@ disable the pack, and check its behavior alongside compatible packs. For scripts
 rewards, use a copy of your saves.
 
 For a store listing, host the final archive at an HTTPS release URL, an SFTP path (no embedded
-password), a loopback HTTP server (for local testing), or a local folder/`file://` URI, and add it to
-a unified base version `1` catalog (`schema = 1` or `version = 1`). Pack `url` entries may be full
-URIs or paths relative to the catalog URI (for example `packs/battle-chain.pk4`). Enhanced checks
-every downloaded archive's exact byte size and SHA-256 before staging.
+password), a loopback HTTP server (for local testing), or a local folder/`file://` URI, and add it
+to a unified base version `1` catalog (`schema = 1` or `version = 1`). Pack `url` entries may be
+full URIs or paths relative to the catalog URI (for example `packs/battle-chain.pk4`). Enhanced
+checks every downloaded archive's exact byte size and SHA-256 before staging.
 
 ```toml
 schema = 1

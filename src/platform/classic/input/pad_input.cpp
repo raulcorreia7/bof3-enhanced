@@ -1,10 +1,10 @@
 #include "platform/classic/input/pad_input.h"
 
+#include "console/pad_bits.h"
+
 #include "base/log.h"
 #include "base/math.h"
 #include "base/raii.h"
-#include "console/pad_bits.h"
-
 #include "platform/classic/window/host.h"
 #include "platform/classic/window/host_events.h"
 #include <SDL3/SDL_events.h>

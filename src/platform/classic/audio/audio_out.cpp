@@ -1,11 +1,11 @@
 #include "platform/classic/audio/audio_out.h"
 
-#include "base/log.h"
-#include "base/math.h"
-#include "base/trace.h"
 #include "console/spu/audio.h"
 #include "console/spu/resampler.h"
 
+#include "base/log.h"
+#include "base/math.h"
+#include "base/trace.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>

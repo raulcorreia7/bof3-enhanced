@@ -71,9 +71,7 @@ def compile_shaders(glslang: str) -> str:
             data = outputs[symbol].read_bytes()
             encoded = ",".join(f"0x{byte:02x}" for byte in data) + ","
             lines.append(f"inline constexpr std::uint8_t {symbol}[] = {{{encoded}}};")
-            lines.append(
-                f"inline constexpr std::size_t {symbol}Len = sizeof({symbol});"
-            )
+            lines.append(f"inline constexpr std::size_t {symbol}Len = sizeof({symbol});")
         lines.append("}")
         return "\n".join(lines) + "\n"
 

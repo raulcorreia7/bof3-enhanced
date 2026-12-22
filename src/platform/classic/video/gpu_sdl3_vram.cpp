@@ -1,8 +1,8 @@
+#include "console/psyq/libgpu.h"
+
 #include "base/endian.h"
 #include "base/hash.h"
 #include "base/math.h"
-#include "console/psyq/libgpu.h"
-
 #include "gpu_sdl3_internal.h"
 #include "platform/classic/video/video.h"
 
@@ -765,8 +765,8 @@ std::uint64_t HashLoadImageWords(const std::uint16_t* src_words, std::size_t pix
 {
     if constexpr (std::endian::native == std::endian::little)
     {
-        return core::FastHash64({reinterpret_cast<const std::uint8_t*>(src_words),
-                                 pixels * sizeof(std::uint16_t)});
+        return core::FastHash64(
+            {reinterpret_cast<const std::uint8_t*>(src_words), pixels * sizeof(std::uint16_t)});
     }
     return core::Fnv1a64Le16(std::span<const std::uint16_t>(src_words, pixels));
 }

@@ -15,7 +15,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 import check_release_assets  # noqa: E402
 
-ANDROID_SPEC = importlib.util.spec_from_file_location("android_build", REPO_ROOT / "android/build.py")
+ANDROID_SPEC = importlib.util.spec_from_file_location(
+    "android_build", REPO_ROOT / "android/build.py"
+)
 assert ANDROID_SPEC is not None and ANDROID_SPEC.loader is not None
 android_build = importlib.util.module_from_spec(ANDROID_SPEC)
 ANDROID_SPEC.loader.exec_module(android_build)

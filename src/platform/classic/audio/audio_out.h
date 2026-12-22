@@ -1,8 +1,9 @@
 #pragma once
 
-#include "base/raii.h"
 #include "console/spu/audio.h"
 #include "console/spu/resampler.h"
+
+#include "base/raii.h"
 
 #include <atomic>
 #include <cstdint>

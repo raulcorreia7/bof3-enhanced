@@ -7,10 +7,12 @@ current save immediately. Use a disposable save; the screen never writes a save 
 It is available when `gameplay.developer_mode` is enabled; assist locks no longer hide the overlay.
 Enter it with:
 
-- Developer settings -> **Enter Dev Room** (warps directly into the physical hall; opens the workbench if outside the field, and shows **Leave Dev Room** while inside)
+- Developer settings -> **Enter Dev Room** (warps directly into the physical hall; opens the
+  workbench if outside the field, and shows **Leave Dev Room** while inside)
 - Developer settings -> **Open Dev Room Workbench** (opens the overlay without warping)
 - `F9` from the field or main menu (opens the workbench overlay)
-- Console command `devroom` (warps into the hall; `devroom menu` opens the workbench, `devroom exit` returns, `devroom hall <0..4>` jumps straight to a hall)
+- Console command `devroom` (warps into the hall; `devroom menu` opens the workbench, `devroom exit`
+  returns, `devroom hall <0..4>` jumps straight to a hall)
 - Walking onto the physical Dev Room entrance on a world map
 
 The header always shows `DEV ROOM - live save edits. Use a disposable save.`
@@ -44,23 +46,32 @@ through `machine::DevRoomRegisterWorldExtension` or `dev.add_station` in Luau.
 
 While walking inside area 190 with the workbench closed, Enhanced renders a live Dev Room HUD:
 
-- **Top-center wing nameplate**: current wing name, color accent bar, player grid coordinates `(x, y)`, and contextual nearby station prompt.
-- **Top-right Grand Hall minimap**: live 100x80 footprint with all nine color-coded wings, connecting corridors, amber built-in station pads, cyan modder pedestals, silver return-pad beacon, and live player dot.
-- **Bottom-center quick-jump bar**: `1-9` jumps directly to any built-in hall pad, `R` returns to the saved field position, and `F9` opens the workbench overlay.
+- **Top-center wing nameplate**: current wing name, color accent bar, player grid coordinates
+  `(x, y)`, and contextual nearby station prompt.
+- **Top-right Grand Hall minimap**: live 100x80 footprint with all nine color-coded wings,
+  connecting corridors, amber built-in station pads, cyan modder pedestals, silver return-pad
+  beacon, and live player dot.
+- **Bottom-center quick-jump bar**: `1-9` jumps directly to any built-in hall pad, `R` returns to
+  the saved field position, and `F9` opens the workbench overlay.
 
-Mod stations registered through `dev.add_station` without explicit `x, y` coordinates automatically slot onto open pedestal positions inside the Southwest **Modder Wing** (`kModderPedestalSlots` in `src/game/dev_room_layout.h`).
+Mod stations registered through `dev.add_station` without explicit `x, y` coordinates automatically
+slot onto open pedestal positions inside the Southwest **Modder Wing** (`kModderPedestalSlots` in
+`src/game/dev_room_layout.h`).
 
 ### Extended testing hooks
 
-`machine::DevRoom` in `src/api/runtime/dev_room.h` exposes trailing defaulted testing hooks, all wired into the Diagnostics lab actions and quick-jump controls:
+`machine::DevRoom` in `src/api/runtime/dev_room.h` exposes trailing defaulted testing hooks, all
+wired into the Diagnostics lab actions and quick-jump controls:
 
 - `warp_area_at(area, x, y)`: exact cell warp in the field
 - `set_bgm(bgm_id)`: audition any BGM track (`0` stops BGM)
 - `set_encounter_steps(steps)`: inspect or reset encounter pacing
-- `set_party_stats(character_index, hp, ap)` and `set_zenny(amount)`: exact stat/currency stress tests
+- `set_party_stats(character_index, hp, ap)` and `set_zenny(amount)`: exact stat/currency stress
+  tests
 - `set_battle_all_enemies_hp(hp)` and `set_battle_party_full()`: fast battle verification
 - `hall_station_count()` / `hall_station(index, out)`: enumerate every built-in physical station
-- `hud_snapshot(out)`: read-only snapshot powering the live wing nameplate, minimap, and station prompt
+- `hud_snapshot(out)`: read-only snapshot powering the live wing nameplate, minimap, and station
+  prompt
 
 ## Map and halls
 

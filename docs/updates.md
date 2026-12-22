@@ -283,9 +283,9 @@ swaps the installed game files.
 ## Universal component updater
 
 The component updater (`src/updater/component_updater.h`) uses the shared
-`platform::net::ITransport` interface to update engine binaries, game modules
-(`game.so` / `game.dylib` / `game.dll`), engine assets (fonts, shaders, locales), and `.pk4` mod
-packs either independently or in one atomic transaction.
+`platform::net::ITransport` interface to update engine binaries, game modules (`game.so` /
+`game.dylib` / `game.dll`), engine assets (fonts, shaders, locales), and `.pk4` mod packs either
+independently or in one atomic transaction.
 
 ### Component manifest format
 
@@ -341,8 +341,8 @@ Custom sources support `https://`, loopback `http://`, `sftp://` (without embedd
 - Engine and asset updates reject protected user paths (`saves/`, `mods/`, `mod-storage/`,
   `guides/`, `states/`, `crashes/`, `cache/`, `bof3.toml`, `portable.txt`, logs, and state files).
 - Engine and asset updates and `ExtractUpdateArchive` reject bundled 60fps opening movie assets
-  (`opening-60fps*.pk4`, `bof3-opening-60fps*.pk4`, `opening-*.mpg`, `media/movies/*.mpg`),
-  matching `tools/check_release_assets.py`.
+  (`opening-60fps*.pk4`, `bof3-opening-60fps*.pk4`, `opening-*.mpg`, `media/movies/*.mpg`), matching
+  `tools/check_release_assets.py`.
 - Overwritten files and stale `bof3-<id>.pk4` packs are backed up before replacement. Any failure
   during apply rolls back every file and restores `components-state.toml`.
 
