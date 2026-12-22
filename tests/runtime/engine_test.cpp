@@ -681,6 +681,10 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
     {
         return 0;
     }
+    if (spec.id == "cheats.field_step_regen" || spec.id == "cheats.field_step_regen_percent")
+    {
+        return 0;
+    }
     return spec.default_int;
 }
 
@@ -3070,6 +3074,8 @@ void CheckAreaScalingSettings()
     Settings s{};
     CHECK(s.cheats.leveling_speed == 150 &&
           s.cheats.monster_level_scaling == runtime::kAreaScalingDefault);
+    CHECK(s.cheats.field_step_regen == runtime::kFieldStepRegenLight &&
+          s.cheats.field_step_regen_percent == 50);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=300"));
     CHECK(s.cheats.leveling_speed == 300);
     CHECK(ApplySettingAssignment(s, "cheats.leveling_speed=9999"));
@@ -3633,7 +3639,13 @@ void CheckGameplayPresets()
 {
     const SettingSpec* spec = FindSetting("gameplay.mode_preset");
     CHECK(spec != nullptr);
-    CHECK(DetectGameplayPreset(Settings{}) == static_cast<int>(GameplayPreset::Vanilla));
+    CHECK(DetectGameplayPreset(Settings{}) == static_cast<int>(GameplayPreset::Custom));
+
+    Settings vanilla{};
+    ApplyVanillaSettings(vanilla);
+    CHECK(vanilla.cheats.field_step_regen == runtime::kFieldStepRegenOff &&
+          vanilla.cheats.field_step_regen_percent == 0);
+    CHECK(DetectGameplayPreset(vanilla) == static_cast<int>(GameplayPreset::Vanilla));
 
     for (int preset = static_cast<int>(GameplayPreset::Vanilla);
          preset <= static_cast<int>(GameplayPreset::Sandbox); ++preset)

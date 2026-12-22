@@ -1020,6 +1020,8 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.hdr_mode = static_cast<int>(platform::HdrMode::Off);
     settings.tonemap_mode = static_cast<int>(platform::TonemapMode::None);
     settings.linear_filter = false;
+    settings.cheats.field_step_regen = runtime::kFieldStepRegenOff;
+    settings.cheats.field_step_regen_percent = 0;
 }
 
 int ChoiceIndexForValue(const SettingSpec& spec, int value) noexcept

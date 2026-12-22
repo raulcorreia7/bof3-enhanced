@@ -71,8 +71,8 @@ struct CheatSettings
     int monster_level_scaling = runtime::kAreaScalingDefault;
     int monster_level_offset = runtime::kAreaScalingOffsetDefault;
     int monster_level_target = 0;
-    int field_step_regen = 0;
-    int field_step_regen_percent = 0;
+    int field_step_regen = runtime::kFieldStepRegenDefault;
+    int field_step_regen_percent = runtime::kFieldStepRegenDefaultPercent;
     int ap_cost_percent = 100;
     int dragon_ap_percent = 100;
     int shop_buy_percent = 100;

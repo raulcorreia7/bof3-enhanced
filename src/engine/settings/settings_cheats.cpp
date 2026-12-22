@@ -1059,7 +1059,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "HP and AP regen/drain preset while walking (off, light 50%, medium 100%, strong "
                 "200%, custom)",
-        .default_int = 0,
+        .default_int = runtime::kFieldStepRegenDefault,
         .choices = kStepRegenChoices,
         .get_int = &GetCheatInt<&CheatSettings::field_step_regen>,
         .set_int = &SetFieldStepRegen,
@@ -1076,7 +1076,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Exact HP and AP regen/drain rate while walking (-5000% drain to +5000% "
                 "regen; non-lethal HP floor 1, AP floor 0)",
-        .default_int = 0,
+        .default_int = runtime::kFieldStepRegenDefaultPercent,
         .int_min = runtime::detail::kFieldStepRegenPercentUiMin,
         .int_max = runtime::detail::kFieldStepRegenPercentUiMax,
         .int_step = 5,

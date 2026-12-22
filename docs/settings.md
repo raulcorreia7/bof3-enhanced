@@ -695,8 +695,8 @@ master_level_mode = "retail"  # Levels needed per master lesson (retail, half, o
 [cheats.exploration]
 no_random_encounters = false  # Disable random battles on the field and world map
 encounter_rate = 100  # Random battle frequency in percent of retail (-10000% to +10000%, default 100%; <=0% off)
-field_step_regen = "off"  # HP and AP regen/drain preset while walking (off, light 50%, medium 100%, strong 200%, custom)
-field_step_regen_percent = 0  # Exact HP and AP regen/drain rate while walking (-5000% drain to +5000% regen; non-lethal HP floor 1, AP floor 0)
+field_step_regen = "light"  # HP and AP regen/drain preset while walking (off, light 50%, medium 100%, strong 200%, custom)
+field_step_regen_percent = 50  # Exact HP and AP regen/drain rate while walking (-5000% drain to +5000% regen; non-lethal HP floor 1, AP floor 0)
 shop_buy_percent = 100  # Shop buying price multiplier (-10000% to +10000%, default 100%; <=0% = free)
 shop_sell_percent = 100  # Shop selling price multiplier (-10000% to +10000%, default 100%; <=0% = 0 sell)
 desert_water_mode = "retail"  # Water drain in the desert (retail, half, none)
