@@ -173,5 +173,14 @@ void main()
     float emitThreshold = texScaleRect.y != 0 ? 0.72 : 0.62;
     if (semi && (!additive || (!ruleMatched && max3(color) < emitThreshold)))
         discard;
+    if (semi && additive && !ruleMatched)
+    {
+        float peak = max3(color);
+        float softGain = smoothstep(emitThreshold, 0.96, peak);
+        if (softGain * peak < 0.015)
+            discard;
+        FragColor = vec4(color * pow(softGain, 1.0 / 2.2), 253.0 / 255.0);
+        return;
+    }
     FragColor = vec4(additive ? color : vec3(0.0), coverage);
 }
