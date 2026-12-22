@@ -47,6 +47,7 @@ extern "C"
     int Port_HookFuncCall(int id, int32_t* out_ret, ...);
     typedef void (*PortOverlayFn)(void);
     void* Port_HookTableBase(const char* name, const volatile void* default_base);
+    uint32_t Port_HookTableCount(const char* name, uint32_t default_count);
     int64_t Port_HookCap(const char* name, int64_t default_val);
     PortOverlayFn Port_HookOverlayDispatch(int overlay_id, PortOverlayFn fn);
     int Port_HookScriptOpcode(void* ctx, int op);
@@ -56,6 +57,7 @@ extern "C"
 #define HOOK_FEATURE(id) Port_HookFeature((int)(id))
 #define HOOK_FUNC_CALL(id, result, ...) Port_HookFuncCall((int)(id), (result), ##__VA_ARGS__)
 #define HOOK_TABLE_BASE(name, default_base) Port_HookTableBase(#name, (default_base))
+#define HOOK_TABLE_COUNT(name, default_count) Port_HookTableCount(#name, (uint32_t)(default_count))
 #define HOOK_CAP(name, default_val) Port_HookCap(#name, (int64_t)(default_val))
 #define HOOK_OVERLAY_DISPATCH(overlay_id, fn)                                                      \
     Port_HookOverlayDispatch((int)(overlay_id), (PortOverlayFn)(fn))
