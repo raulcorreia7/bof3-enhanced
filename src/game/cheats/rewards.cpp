@@ -208,13 +208,20 @@ static void NormalizeRewardMultipliers(RewardOptions& out)
 {
     if (out.explicit_zeros != 0U)
     {
-        out.zenny_multiplier = std::max(out.zenny_multiplier, 0);
-        out.drop_rate_multiplier = std::max(out.drop_rate_multiplier, 0);
-        out.item_multiplier = std::max(out.item_multiplier, 0);
-        out.fish_multiplier = std::max(out.fish_multiplier, 0);
-        out.shop_buy_percent = std::max(out.shop_buy_percent, 0);
-        out.shop_sell_percent = std::max(out.shop_sell_percent, 0);
-        out.encounter_rate_percent = std::max(out.encounter_rate_percent, 0);
+        out.zenny_multiplier = std::clamp<int32_t>(out.zenny_multiplier, sc::kMinCheatMultiplier,
+                                                   sc::kMaxCheatMultiplier);
+        out.drop_rate_multiplier = std::clamp<int32_t>(
+            out.drop_rate_multiplier, sc::kMinCheatMultiplier, sc::kMaxCheatMultiplier);
+        out.item_multiplier = std::clamp<int32_t>(out.item_multiplier, sc::kMinCheatMultiplier,
+                                                  sc::kMaxCheatMultiplier);
+        out.fish_multiplier = std::clamp<int32_t>(out.fish_multiplier, sc::kMinCheatMultiplier,
+                                                  sc::kMaxFishMultiplier);
+        out.shop_buy_percent = std::clamp<int32_t>(out.shop_buy_percent, sc::kShopPricePercentMin,
+                                                   sc::kShopPricePercentMax);
+        out.shop_sell_percent = std::clamp<int32_t>(out.shop_sell_percent, sc::kShopPricePercentMin,
+                                                    sc::kShopPricePercentMax);
+        out.encounter_rate_percent = std::clamp<int32_t>(
+            out.encounter_rate_percent, sc::kEncounterRateMinPercent, sc::kEncounterRateMaxPercent);
         return;
     }
     if (out.zenny_multiplier <= 0)
