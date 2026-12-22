@@ -29,6 +29,7 @@ target_sources(
         screens/dev_room.cpp
         screens/disc_picker.cpp
         screens/hud.cpp
+        screens/hud_layout.cpp
         screens/memcard_view.cpp
         screens/menu.cpp
         screens/mod_theme.cpp
