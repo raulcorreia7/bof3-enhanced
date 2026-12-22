@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <bit>
-#include <charconv>
+#include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <format>
 #include <lua.h>
 #include <lualib.h>
@@ -13,7 +15,6 @@
 #include <set>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -147,13 +148,15 @@ bool EncodeValueInner(lua_State* state, int index, std::string& out, std::size_t
 
 bool ParseFiniteDouble(std::string_view text, double& out) noexcept
 {
-    if (text.empty())
+    if (text.empty() || std::isspace(static_cast<unsigned char>(text.front())) != 0)
     {
         return false;
     }
-    double val = 0.0;
-    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), val);
-    if (ec != std::errc{} || ptr != text.data() + text.size() || !std::isfinite(val))
+    const std::string buf(text);
+    char* end = nullptr;
+    errno = 0;
+    const double val = std::strtod(buf.c_str(), &end);
+    if (errno == ERANGE || end != buf.c_str() + buf.size() || !std::isfinite(val))
     {
         return false;
     }

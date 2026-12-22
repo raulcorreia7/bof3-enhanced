@@ -13,7 +13,8 @@ All user-visible changes to the port. The format follows
 - Fixed Windows builds by calling `GetCurrentProcessId` instead of `GetCurrentProcessID` in
   `src/base/os_win32.cpp`.
 - Fixed Android NDK builds by replacing floating-point `std::from_chars` with portable `std::strtof`
-  in `src/engine/settings/settings_io.cpp`.
+  and `std::strtod` in `src/engine/settings/settings_io.cpp`, `src/ui/screens/hud_layout.cpp`, and
+  `src/features/mods/script/vm_codec.cpp`.
 - Honored `CLANG_FORMAT` in `Makefile` and `tools/dev_tasks.py` and required `clang-format@23.1.8`
   in CI so self-hosted runners with older system `clang-format` do not fail format checks.
 - Cleared `ruff` lint findings in `tools/l10n_tool.py` (`UP017`) and `tools/mods/validate_bundle.py`
