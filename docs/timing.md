@@ -74,6 +74,10 @@ character, a palette change or an effect.
   order nor pause and clock-reset boundaries. Measuring these intervals requires timestamps and
   explicit boundaries. Digest capture itself flushes and waits for readback in
   `src/platform/video/sdl/vram.cpp`, which can affect host timing.
+- **Decoupled render rate.** Enabling `[display] decoupled_render` (CLI `--decoupled-render`) lets
+  `PacedLoop` present at Follow VSync refresh, an explicit frame limit, or uncapped rate even when
+  Motion Smoothing is `off` or `standard`. The PS1 `FrameClock` continues advancing at 1x console
+  VBlank cadence, and fractional motion alpha stays enabled only for `smooth` and `fluid` modes.
 
 ## Trace field camera samples
 

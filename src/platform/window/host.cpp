@@ -1228,12 +1228,21 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     }
 }
 
-std::int64_t ComputeHighHzPresentIntervalNs(bool allow_idle_present, bool /*driver_vsync*/,
+bool IsHighHzInterpolationEnabled() noexcept
+{
+    return MotionInterpolationModeValue() >= static_cast<int>(MotionInterpolationMode::Smooth);
+}
+
+bool ShouldPresentHighRate(bool allow_idle_present, bool decoupled_render) noexcept
+{
+    return allow_idle_present && (decoupled_render || IsHighHzInterpolationEnabled());
+}
+
+std::int64_t ComputeHighHzPresentIntervalNs(bool high_rate_present, bool /*driver_vsync*/,
                                             std::int64_t vblank_duration_ns,
                                             double display_hz) noexcept
 {
-    if (!allow_idle_present || vblank_duration_ns <= 0 ||
-        MotionInterpolationModeValue() < static_cast<int>(MotionInterpolationMode::Smooth))
+    if (!high_rate_present || vblank_duration_ns <= 0)
     {
         return 0;
     }
@@ -1359,6 +1368,15 @@ void PacedLoop::SetFrameLimit(int mode) noexcept
     }
 }
 
+void PacedLoop::SetDecoupledRender(bool enabled) noexcept
+{
+    if (enabled != m_decoupled_render)
+    {
+        m_decoupled_render = enabled;
+        m_next_present_tp = {};
+    }
+}
+
 void PacedLoop::ResetClock() noexcept
 {
     m_clock.Reset();
@@ -1422,12 +1440,13 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_pr
 void PacedLoop::PlanFollowVsync(PacedPlan& out, bool allow_idle_present, bool driver_vsync,
                                 std::int64_t vblank_ns)
 {
+    const bool high_rate_present = ShouldPresentHighRate(allow_idle_present, m_decoupled_render);
     out.present_interval_ns =
-        ComputeHighHzPresentIntervalNs(allow_idle_present, driver_vsync, vblank_ns, m_display_hz);
+        ComputeHighHzPresentIntervalNs(high_rate_present, driver_vsync, vblank_ns, m_display_hz);
     out.idle_present = out.present_interval_ns > 0;
     out.present = out.idle_present || out.vblanks > 0U;
     out.slept =
-        SleepIfIdleBeforeTick(out, allow_idle_present, driver_vsync, m_next_present_tp, vblank_ns);
+        SleepIfIdleBeforeTick(out, high_rate_present, driver_vsync, m_next_present_tp, vblank_ns);
 }
 
 void PacedLoop::PlanUnlimited(PacedPlan& out, bool allow_idle_present,
@@ -1436,9 +1455,15 @@ void PacedLoop::PlanUnlimited(PacedPlan& out, bool allow_idle_present,
     const double console_hz =
         static_cast<double>(core::FrameClock::kNsPerSecond) / static_cast<double>(vblank_ns);
     constexpr double kMaxHighHzPresentHz = 360.0;
-    const bool smooth_mode =
-        MotionInterpolationModeValue() >= static_cast<int>(MotionInterpolationMode::Smooth);
-    if (allow_idle_present && smooth_mode &&
+    if (allow_idle_present && m_decoupled_render)
+    {
+        out.idle_present = true;
+        out.present = true;
+        out.present_interval_ns = 0;
+        out.slept = false;
+        return;
+    }
+    if (allow_idle_present && IsHighHzInterpolationEnabled() &&
         m_display_hz > console_hz * core::kIdleInterpolationRefreshMargin)
     {
         const double target_hz = std::min(m_display_hz, kMaxHighHzPresentHz);
@@ -1490,10 +1515,9 @@ void PacedLoop::PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool d
         std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / target_hz));
     const double console_hz =
         static_cast<double>(core::FrameClock::kNsPerSecond) / static_cast<double>(vblank_ns);
+    const bool high_rate_present = ShouldPresentHighRate(allow_idle_present, m_decoupled_render);
     const bool idle_allowed =
-        allow_idle_present &&
-        MotionInterpolationModeValue() >= static_cast<int>(MotionInterpolationMode::Smooth) &&
-        target_hz > console_hz * core::kIdleInterpolationRefreshMargin;
+        high_rate_present && target_hz > console_hz * core::kIdleInterpolationRefreshMargin;
     out.idle_present = idle_allowed;
     // When driver VSync already caps presentation at or below target_hz, or when target_hz is at
     // or above the console VBlank rate, every simulated VBlank can present without exceeding
@@ -1566,7 +1590,7 @@ std::chrono::steady_clock::time_point PacedLoop::PresentFrame(IHostVideo& video,
     // Under driver VSync, completion aligns to hardware VBlank; under software pacing, anchor
     // to present_start on the effective console/limit cadence so Present() lands on a flat grid.
     const std::int64_t pace_interval_ns =
-        plan.driver_vsync || (plan.idle_present && plan.present_interval_ns > 0)
+        plan.driver_vsync || plan.idle_present
             ? plan.present_interval_ns
             : std::max(plan.present_interval_ns, m_clock.VBlankDurationNs());
     const SteadyTp anchor = plan.driver_vsync ? present_end : present_start;
@@ -1624,16 +1648,16 @@ void WaitBeforeSoftwarePresent(SteadyTp sim_end, SteadyTp next_present,
 void UpdateMotionAlpha(const PacedPlan& plan, bool uncapped, double alpha_override,
                        bool has_override) noexcept
 {
-    const bool high_hz_present = !uncapped && plan.idle_present;
+    const bool interp_fractional = !uncapped && plan.idle_present && IsHighHzInterpolationEnabled();
     const double alpha = has_override ? alpha_override : plan.clock_plan.alpha;
-    SetMotionInterpolationAlpha(high_hz_present ? static_cast<float>(alpha) : 0.0F,
-                                high_hz_present);
+    SetMotionInterpolationAlpha(interp_fractional ? static_cast<float>(alpha) : 0.0F,
+                                interp_fractional);
 }
 
 std::int64_t ResolveSoftwarePresentIntervalNs(const PacedPlan& plan,
                                               std::int64_t vblank_ns) noexcept
 {
-    if (plan.idle_present && plan.present_interval_ns > 0)
+    if (plan.idle_present)
     {
         return plan.present_interval_ns;
     }
@@ -1650,7 +1674,8 @@ void RefreshLiveMotionAlpha(const PacedPlan& plan, bool uncapped, bool paused,
                             std::int64_t vblank_ns,
                             std::chrono::steady_clock::time_point present_start)
 {
-    const bool refresh_alpha = !uncapped && plan.idle_present && !paused && vblank_ns > 0;
+    const bool interp_fractional = !uncapped && plan.idle_present && IsHighHzInterpolationEnabled();
+    const bool refresh_alpha = interp_fractional && !paused && vblank_ns > 0;
     const double live_alpha =
         refresh_alpha
             ? core::Clamp(plan.clock_plan.alpha +
