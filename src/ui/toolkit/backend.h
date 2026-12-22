@@ -76,6 +76,7 @@ public:
     void SetLayer(Layer layer);
     [[nodiscard]] InputState Input() const;
     void SetTextInputActive(bool active);
+    void ClearTransientInput();
     [[nodiscard]] TextInputEvent ConsumeTextInput();
     [[nodiscard]] Vec2 MeasureText(std::string_view text, float size, bool bold) const;
     [[nodiscard]] Vec2 MeasureGameTextFallback(std::string_view text, float size, bool bold) const;

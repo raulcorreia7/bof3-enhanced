@@ -2666,6 +2666,56 @@ void CheckSoundTabPad(const ui::Canvas& canvas, OverlayState& ov, Settings& sett
     CHECK(settings.audio_device == "Speakers");
 }
 
+void CheckChoiceRowFullScroll(const ui::Canvas& canvas, OverlayState& ov, std::string_view label,
+                              std::size_t expected_count)
+{
+    ui::Model model;
+    InitManualTabs(model);
+    overlay_detail::BuildMenuModel(ov, model);
+    FocusSubRowByPad(canvas, ov, label);
+    overlay_detail::BuildMenuModel(ov, model);
+    const auto it = std::ranges::find_if(model.sub_rows,
+                                         [label](const ui::Row& r) { return r.label == label; });
+    CHECK(it != model.sub_rows.end());
+    if (it == model.sub_rows.end())
+    {
+        return;
+    }
+    const auto count = it->options.size();
+    CHECK(count == expected_count && count >= 3U);
+    CHECK(it->min == 0 && it->max == static_cast<int>(count) - 1);
+    const int initial = it->get();
+    StepMenuPad(canvas, ov, kOk);
+    for (std::size_t i = 0U; i < count; ++i)
+    {
+        StepMenuPad(canvas, ov, kL);
+    }
+    CHECK(it->get() == it->min);
+    for (int expected = it->min + 1; expected <= it->max; ++expected)
+    {
+        StepMenuPad(canvas, ov, kR);
+        CHECK(it->get() == expected);
+    }
+    StepMenuPad(canvas, ov, kR);
+    CHECK(it->get() == it->max);
+    for (int expected = it->max - 1; expected >= it->min; --expected)
+    {
+        StepMenuPad(canvas, ov, kL);
+        CHECK(it->get() == expected);
+    }
+    StepMenuPad(canvas, ov, kOk);
+    it->set(initial);
+}
+
+void CheckRenderingChoicesScroll(const ui::Canvas& canvas, OverlayState& ov)
+{
+    CheckChoiceRowFullScroll(canvas, ov, "Texture Filter", 4U);
+    CheckChoiceRowFullScroll(canvas, ov, "Texture Scaling", 5U);
+    CheckChoiceRowFullScroll(canvas, ov, "Texture Policy", 4U);
+    CheckChoiceRowFullScroll(canvas, ov, "Anti-Aliasing", 4U);
+    CheckChoiceRowFullScroll(canvas, ov, "Motion Smoothing", 4U);
+}
+
 void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, Settings& settings)
 {
     ui::Model model;
@@ -2692,24 +2742,23 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(has_sub("Output Filter"));
     CHECK(has_sub("Post AA"));
     CHECK(has_sub("Display Effect"));
+    CheckChoiceRowFullScroll(canvas, ov, "Output Filter", 8U);
     StepMenuPad(canvas, ov, kBack);
     settings.texture_scale = 2;
     FocusRowByPad(canvas, ov, kTabDisplay, "Rendering & Textures");
     StepMenuPad(canvas, ov, kOk);
     overlay_detail::BuildMenuModel(ov, model);
-    CHECK(has_sub("Texture Filter"));
-    CHECK(has_sub("Texture Policy"));
-    CHECK(has_sub("Precise Geometry"));
+    CHECK(has_sub("Texture Filter") && has_sub("Texture Policy") && has_sub("Precise Geometry"));
     ov.menu.expanders["display.rendering:advanced"] = true;
     overlay_detail::BuildMenuModel(ov, model);
     CHECK(has_sub("Motion Smoothing"));
+    CheckRenderingChoicesScroll(canvas, ov);
     settings.texture_scale = 0;
     StepMenuPad(canvas, ov, kBack);
     FocusRowByPad(canvas, ov, kTabDisplay, "Atmosphere");
     StepMenuPad(canvas, ov, kOk);
     overlay_detail::BuildMenuModel(ov, model);
-    CHECK(has_sub("Scene Preset"));
-    CHECK(has_sub("Light Intensity"));
+    CHECK(has_sub("Scene Preset") && has_sub("Light Intensity"));
     StepMenuPad(canvas, ov, kBack);
     CheckSoundTabPad(canvas, ov, settings);
 }
@@ -6819,6 +6868,11 @@ int CheckPocketGuideSession(const ui::Canvas& canvas, const Keybindings& binding
     ui::DrawPocketGuide(canvas, *guide, ui::Device::Keyboard, bindings, ui_theme);
 
     guide->search_active = true;
+    guide->SetSearchQuery("Kai", true);
+    ui::TextInputEvent bs_ev{};
+    bs_ev.backspace = true;
+    CHECK(!ui::UpdatePocketGuide(canvas, *guide, bs_ev, ui::Bit(ui::NavKey::Back), {}, ui_theme) &&
+          guide->search_active && guide->search_query == "Ka");
     ui::TextInputEvent esc_ev{};
     esc_ev.escape = true;
     CHECK(!ui::UpdatePocketGuide(canvas, *guide, esc_ev, 0U, {}, ui_theme) &&
@@ -7286,6 +7340,98 @@ void TestZeroDuplicateOverlayEntries()
     controller.Close();
 }
 
+void QueueLeftClick(ui::Backend& backend, ui::Vec2 size, ui::Vec2 pos)
+{
+    SDL_Event down{};
+    down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    down.button.button = SDL_BUTTON_LEFT;
+    down.button.x = pos.x;
+    down.button.y = pos.y;
+    SDL_Event up = down;
+    up.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    backend.ProcessEvent(down);
+    backend.ProcessEvent(up);
+    backend.BeginFrame(size);
+}
+
+void CheckPocketGuideTitleClickGate(OverlayController& controller, OverlayState& ov,
+                                    ui::Backend& backend, const ui::Vec2& size,
+                                    const ui::UIFrame& frame, machine::TitleSettingsRow& last_row)
+{
+    const ui::Vec2 row_pos{320.0F, 304.0F};
+    QueueLeftClick(backend, size, row_pos);
+    CHECK(backend.Input().mouse_left_clicked);
+
+    overlay_detail::OpenPocketGuide(ov);
+    CHECK(ov.mode == OverlayMode::PocketGuide && ov.menu_alpha == 0.0F);
+    CHECK(ov.title_settings.confirm_sound_vblanks == 0U);
+    CHECK(!backend.Input().mouse_left_clicked);
+
+    overlay_detail::CloseAllMenus(ov);
+    CHECK(ov.mode == OverlayMode::Hidden && !ov.title_settings.opened &&
+          ov.title_settings.selected);
+    CHECK(last_row == machine::TitleSettingsRow::Lit);
+    CHECK(ov.title_settings.last_pad == 0U && ov.title_settings.consumed_pad == 0U);
+    CHECK(!backend.Input().mouse_left_clicked);
+
+    // Drawing title settings while suppressed must not latch a click even when Hidden and ready.
+    QueueLeftClick(backend, size, row_pos);
+    overlay_detail::DrawTitleSettings(ov, frame, false);
+    CHECK(!ov.title_settings.clicked && !ov.title_settings.hovered);
+
+    // Re-enabling input lets a click on the title row latch normally.
+    QueueLeftClick(backend, size, row_pos);
+    overlay_detail::DrawTitleSettings(ov, frame, true);
+    CHECK(ov.title_settings.hovered && ov.title_settings.clicked);
+    ov.title_settings.clicked = false;
+    CHECK(controller.FilterTitleSettingsPad(psx::PadBit::kUp) == 0U && !ov.title_settings.selected);
+}
+
+void TestPocketGuideOverlayTransitionAndTitleMenu()
+{
+    Gui gui;
+    Settings settings;
+    machine::Game game;
+    static machine::TitleMenu s_menu;
+    static machine::TitleSettingsRow s_last_row;
+    s_menu = machine::TitleMenu{
+        .ready = true,
+        .first_choice_selected = true,
+        .last_choice_selected = false,
+        .native_sprite_active = true,
+        .confirm_buttons = psx::PadBit::kCross,
+        .cancel_buttons = psx::PadBit::kCircle,
+        .next_choice_y = 0.633F,
+        .opacity = 1.0F,
+        .brightness = 0.5F,
+    };
+    s_last_row = machine::TitleSettingsRow::Hidden;
+    game.read_title_menu = [] { return s_menu; };
+    game.title_menu_action = [](machine::TitleMenuAction) {};
+    game.show_title_settings = [](machine::TitleSettingsRow row) { s_last_row = row; };
+
+    OverlayController controller;
+    OverlayConfig config;
+    config.settings = &settings;
+    config.game = &game;
+    controller.Install(config);
+    OverlayState& ov = controller.State();
+    ov.active_backend = gui.backend.get();
+    ov.boot_phase = BootPhase::Running;
+
+    const ui::Vec2 size{640.0F, 480.0F};
+    const auto frame = ui::MakeFrame(size, 1.0F, {0.0F, 0.0F, size.x, size.y});
+    gui.backend->BeginFrame(size);
+    ov.mode = OverlayMode::MainMenu;
+    ov.menu_alpha = 1.0F;
+    ov.title_settings.opened = true;
+    ov.title_settings.confirm_sound_vblanks = 96U;
+    ov.title_settings.last_pad = psx::PadBit::kUp;
+    ov.title_settings.consumed_pad = psx::PadBit::kCross;
+    CheckPocketGuideTitleClickGate(controller, ov, *gui.backend, size, frame, s_last_row);
+    controller.Close();
+}
+
 void RunInputAndTouchTests()
 {
     TestTouchControlsDrawMatchesHitTest();
@@ -7293,6 +7439,7 @@ void RunInputAndTouchTests()
     TestPerCharLevelLockAndQolToggles();
     TestHardcoreAndVanillaLockout();
     TestPocketGuideCodexAndLocalReader();
+    TestPocketGuideOverlayTransitionAndTitleMenu();
     TestNavigationRepeatAndCyclicTabs();
     TestNavigationStateMachines();
     TestZeroDuplicateOverlayEntries();

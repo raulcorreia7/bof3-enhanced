@@ -431,7 +431,8 @@ void OnSDLEvent(OverlayState& ov, const SDL_Event& event)
         return;
     }
     if (ov.gpu_ready && ov.active_backend != nullptr &&
-        (!IsInteractiveInputEvent(event.type) || overlay_detail::IsInteractiveMode(ov.mode)))
+        (!IsInteractiveInputEvent(event.type) || event.type == SDL_EVENT_KEY_UP ||
+         event.type == SDL_EVENT_MOUSE_BUTTON_UP || overlay_detail::IsInteractiveMode(ov.mode)))
     {
         ov.active_backend->ProcessEvent(event);
     }
@@ -570,7 +571,8 @@ void DrawScriptHud(OverlayState& ov, const ui::UIFrame& frame)
     }
 }
 
-void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false)
+void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false,
+                      bool suppress_title_input = false)
 {
     if (ov.active_backend == nullptr)
     {
@@ -580,7 +582,7 @@ void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false)
     const Settings* st = ov.cfg.settings;
     DrawFlashDamp(ov, frame, st);
     DrawIntroFade(ov);
-    overlay_detail::DrawTitleSettings(ov, frame);
+    overlay_detail::DrawTitleSettings(ov, frame, !suppress_title_input);
     DrawScriptHud(ov, frame);
     if (!HasActiveHud(ov, st))
     {
@@ -1020,24 +1022,30 @@ void DrawActiveOverlayLayers(OverlayState& ov)
         ov.text_layer->Render();
     }
     const OverlayMode mode_before_menus = ov.mode;
-    overlay_detail::DrawMainMenuShell(ov);
-    if (ov.mode == OverlayMode::Radial)
+    if (mode_before_menus == OverlayMode::MainMenu ||
+        (mode_before_menus == OverlayMode::Hidden &&
+         ov.menu_alpha > overlay_detail::kMinVisibleAlpha))
+    {
+        overlay_detail::DrawMainMenuShell(ov);
+    }
+    else if (mode_before_menus == OverlayMode::Radial)
     {
         overlay_detail::DrawRadialMode(ov);
     }
-    if (ov.mode == OverlayMode::Console)
+    else if (mode_before_menus == OverlayMode::Console)
     {
         overlay_detail::DrawConsoleMode(ov);
     }
-    if (ov.mode == OverlayMode::PocketGuide)
+    else if (mode_before_menus == OverlayMode::PocketGuide)
     {
         overlay_detail::DrawPocketGuideMode(ov);
     }
-    if (ov.mode == OverlayMode::DevRoom)
+    else if (mode_before_menus == OverlayMode::DevRoom)
     {
         overlay_detail::DrawDevRoomMode(ov);
     }
-    DrawGameOverlays(ov, mode_before_menus != OverlayMode::RewindBar);
+    DrawGameOverlays(ov, mode_before_menus != OverlayMode::RewindBar,
+                     mode_before_menus != OverlayMode::Hidden);
 }
 
 void OnOverlayFrame(OverlayState& ov)
@@ -1273,6 +1281,24 @@ void SaveCurrentKeybindings(OverlayState& ov)
     (void)SaveKeybindingsFile(ov.cfg.settings_file, ov.bindings);
 }
 
+void ClearModeTransitionState(OverlayState& ov, OverlayMode next)
+{
+    if (next != OverlayMode::MainMenu && next != OverlayMode::Hidden)
+    {
+        ov.menu_alpha = 0.0F;
+        ov.title_settings.confirm_sound_vblanks = 0U;
+    }
+    if (next == OverlayMode::Hidden)
+    {
+        ov.title_settings.last_pad = 0U;
+        ov.title_settings.consumed_pad = 0U;
+    }
+    if (ov.active_backend != nullptr)
+    {
+        ov.active_backend->ClearTransientInput();
+    }
+}
+
 void ResetModeTransientState(OverlayState& ov, OverlayMode prev, OverlayMode next)
 {
     if (prev == OverlayMode::RewindBar && next != OverlayMode::RewindBar && ov.rewind_has_cancel)
@@ -1284,6 +1310,10 @@ void ResetModeTransientState(OverlayState& ov, OverlayMode prev, OverlayMode nex
     ov.title_settings.selected = false;
     ov.title_settings.hovered = false;
     ov.title_settings.clicked = false;
+    if (prev != next)
+    {
+        ClearModeTransitionState(ov, next);
+    }
     ov.radial.open = next == OverlayMode::Radial;
     if (next == OverlayMode::Radial)
     {

@@ -1365,7 +1365,7 @@ bool HandlePocketGuideSearchInput(PocketGuideState& st, const PocketGuideLayout&
                                   const TextInputEvent& text_ev, NavMask nav_fired,
                                   const Mouse& mouse, int max_scroll, machine::SkinSfxId* sfx_out)
 {
-    if (text_ev.escape || HasNav(nav_fired, NavKey::Back))
+    if (text_ev.escape || (!text_ev.backspace && HasNav(nav_fired, NavKey::Back)))
     {
         st.search_active = false;
         EmitSfx(sfx_out, machine::SkinSfxId::Cancel);
