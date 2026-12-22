@@ -1,4 +1,8 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+
+#include "color_space.glsl"
+
 layout(location = 0) in vec2 vUv;
 layout(set = 2, binding = 0) uniform sampler2D field;
 layout(set = 2, binding = 1) uniform sampler2D farther;
@@ -11,7 +15,6 @@ layout(set = 3, binding = 0) uniform CascadeUbo
 layout(location = 0) out vec4 result;
 
 const int kBaseRays = 8;
-const float kTwoPi = 6.28318530718;
 
 // Step-length-invariant Beer-Lambert raymarch so cascade transitions never ring or double-count.
 vec3 march(vec2 start, vec2 end, vec3 incident, vec2 invFieldSize, float decayRate)
@@ -26,7 +29,7 @@ vec3 march(vec2 start, vec2 end, vec3 incident, vec2 invFieldSize, float decayRa
     float dt = dist * invSteps;
     vec2 stepUV = (delta * invSteps) * invFieldSize;
     vec2 uv = start * invFieldSize + stepUV * 0.5;
-    float attenStep = exp(-decayRate * dt);
+    float attenStep = exp2(-decayRate * kLog2E * dt);
     float transmission = 1.0;
     vec3 sum = vec3(0.0);
 
@@ -39,7 +42,7 @@ vec3 march(vec2 start, vec2 end, vec3 incident, vec2 invFieldSize, float decayRa
             return sum + transmission * s.rgb;
         if (s.a > 1e-4)
         {
-            float transSample = pow(1.0 - s.a, dt);
+            float transSample = dt >= 0.999 ? (1.0 - s.a) : pow(1.0 - s.a, dt);
             float alpha = 1.0 - transSample;
             sum += transmission * s.rgb * (alpha / s.a);
             transmission *= transSample * attenStep;
@@ -76,7 +79,8 @@ vec3 sampleFarCorner(vec2 size, vec2 q, int dir, bool smoothC0)
 }
 
 vec3 mergeRay(vec2 probe, int direction, float angleJitter, float invCount,
-              vec2 invFieldSize, vec2 invFarSize, float decayRate, bool isC0)
+              vec2 invFieldSize, vec2 invFarSize, float decayRate, bool isC0,
+              vec2 farSize, float farStride)
 {
     float angle = (float(direction) + 0.5 + angleJitter) * invCount;
     vec2 axis = vec2(cos(angle), sin(angle));
@@ -85,16 +89,14 @@ vec3 mergeRay(vec2 probe, int direction, float angleJitter, float invCount,
     if (params.z == 0.0)
         return march(start, probe + offset, vec3(0.0), invFieldSize, decayRate);
 
-    vec2 size = ceil(grid.xy * 0.5);
-    float farStride = grid.z * 2.0;
-    vec2 next = clamp(probe / farStride - 0.5, vec2(0.0), size - 1.0);
+    vec2 next = clamp(probe / farStride - 0.5, vec2(0.0), farSize - 1.0);
 
     if (params.w == 0.0 && !isC0)
     {
         // Align march endpoint with the bilinearly interpolated far probe and clamp inside tile.
         vec2 farPos = (next + 0.5) * farStride;
         vec2 endPos = farPos + offset;
-        vec3 farLight = sampleFarBilinear(size, next, direction, invFarSize);
+        vec3 farLight = sampleFarBilinear(farSize, next, direction, invFarSize);
         if (dot(endPos - start, axis) <= 0.0)
             return farLight;
         return march(start, endPos, farLight, invFieldSize, decayRate);
@@ -112,8 +114,8 @@ vec3 mergeRay(vec2 probe, int direction, float angleJitter, float invCount,
         float w = weight.x * weight.y;
         if (w <= 0.0)
             continue;
-        vec2 q = min(baseQ + corner, size - 1.0);
-        vec3 farLight = sampleFarCorner(size, q, direction, isC0);
+        vec2 q = min(baseQ + corner, farSize - 1.0);
+        vec3 farLight = sampleFarCorner(farSize, q, direction, isC0);
         vec2 endPos = (q + 0.5) * farStride + offset;
         if (dot(endPos - start, axis) <= 0.0)
             sum += w * farLight;
@@ -133,6 +135,8 @@ void main()
     float invCount = kTwoPi / float(totalDirs);
     vec2 invFieldSize = 1.0 / vec2(textureSize(field, 0));
     vec2 invFarSize = 1.0 / vec2(textureSize(farther, 0));
+    vec2 farSize = ceil(grid.xy * 0.5);
+    float farStride = grid.z * 2.0;
     float decayRate = params.w > 0.0 ? 0.011 : 0.020;
 
     vec3 sum = vec3(0.0);
@@ -142,9 +146,9 @@ void main()
         for (int i = 0; i < rays; ++i)
         {
             sum += mergeRay(probe, i, -0.25, invCount, invFieldSize, invFarSize,
-                            decayRate, true);
+                            decayRate, true, farSize, farStride);
             sum += mergeRay(probe, i, 0.25, invCount, invFieldSize, invFarSize,
-                            decayRate, true);
+                            decayRate, true, farSize, farStride);
         }
         result = vec4(sum / float(rays * 2), 1.0);
         return;
@@ -152,7 +156,7 @@ void main()
     for (int i = 0; i < rays; ++i)
     {
         sum += mergeRay(probe, tile * rays + i, 0.0, invCount, invFieldSize, invFarSize,
-                        decayRate, false);
+                        decayRate, false, farSize, farStride);
     }
     result = vec4(sum / float(rays), 1.0);
 }

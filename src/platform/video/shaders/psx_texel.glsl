@@ -31,6 +31,12 @@ uint rgb5551ToU16(vec4 c)
     return r | (g << 5u) | (b << 10u) | (a << 15u);
 }
 
+// Bit-exact equivalent of rgb5551ToU16(c) != 0u for all RGB5551 texels.
+bool isTexelOpaque(vec4 c)
+{
+    return c.a >= 0.5 || max(c.r, max(c.g, c.b)) >= (0.5 / 31.0);
+}
+
 ivec2 wrapVram(ivec2 pos)
 {
     return pos & ivec2(1023, 511);

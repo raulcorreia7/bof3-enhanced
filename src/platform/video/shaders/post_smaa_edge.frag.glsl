@@ -2,25 +2,18 @@
 #extension GL_GOOGLE_include_directive : require
 
 #include "post_common.glsl"
-
-float Luma(vec3 c)
-{
-    return dot(c, vec3(0.2126, 0.7152, 0.0722));
-}
+#include "color_space.glsl"
 
 void main()
 {
-    vec2 invTexSize = 1.0 / texSize.xy;
-    vec2 minTexel = srcRect.xy + 0.5;
-    vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
-    vec2 pos = srcRect.xy + vUv * srcRect.zw;
+    PostBounds b = ComputePostBounds();
 
     const float threshold = 0.08;
     const float localContrastFactor = 2.0;
 
-    float lC = Luma(SampleClamped(pos, minTexel, maxTexel, invTexSize));
-    float lL = Luma(SampleClamped(pos + vec2(-1.0,  0.0), minTexel, maxTexel, invTexSize));
-    float lT = Luma(SampleClamped(pos + vec2( 0.0, -1.0), minTexel, maxTexel, invTexSize));
+    float lC = luma709(SampleClamped(b, vec2(0.0)));
+    float lL = luma709(SampleClamped(b, vec2(-1.0,  0.0)));
+    float lT = luma709(SampleClamped(b, vec2( 0.0, -1.0)));
 
     float dL = abs(lC - lL);
     float dT = abs(lC - lT);
@@ -31,10 +24,10 @@ void main()
         return;
     }
 
-    float lR  = Luma(SampleClamped(pos + vec2( 1.0,  0.0), minTexel, maxTexel, invTexSize));
-    float lB  = Luma(SampleClamped(pos + vec2( 0.0,  1.0), minTexel, maxTexel, invTexSize));
-    float lLL = Luma(SampleClamped(pos + vec2(-2.0,  0.0), minTexel, maxTexel, invTexSize));
-    float lTT = Luma(SampleClamped(pos + vec2( 0.0, -2.0), minTexel, maxTexel, invTexSize));
+    float lR  = luma709(SampleClamped(b, vec2( 1.0,  0.0)));
+    float lB  = luma709(SampleClamped(b, vec2( 0.0,  1.0)));
+    float lLL = luma709(SampleClamped(b, vec2(-2.0,  0.0)));
+    float lTT = luma709(SampleClamped(b, vec2( 0.0, -2.0)));
 
     float maxDelta = max(max(dL, dT), max(abs(lC - lR), abs(lC - lB)));
     maxDelta = max(maxDelta, max(abs(lL - lLL), abs(lT - lTT)));

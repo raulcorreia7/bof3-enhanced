@@ -2,35 +2,34 @@
 #extension GL_GOOGLE_include_directive : require
 
 #include "post_common.glsl"
+#include "color_space.glsl"
 
-const float kPi = 3.14159265358979323846;
-
-vec3 SampleSharpBilinear(vec2 texelPos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
+vec3 SampleSharpBilinear(PostBounds b)
 {
     vec2 scale = max(texSize.zw / max(srcRect.zw, vec2(1.0)), vec2(1.0));
-    vec2 p = texelPos - 0.5;
+    vec2 p = b.pos - 0.5;
     vec2 fl = floor(p);
     vec2 fr = p - fl;
     vec2 aa = clamp((fr - 0.5) * scale + 0.5, 0.0, 1.0);
-    return SampleClamped(fl + 0.5 + aa, minTexel, maxTexel, invTexSize);
+    return SampleClampedPos(b, fl + 0.5 + aa);
 }
 
-vec3 SampleNearest(vec2 texelPos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
+vec3 SampleNearest(PostBounds b)
 {
-    return SampleClamped(floor(texelPos) + 0.5, minTexel, maxTexel, invTexSize);
+    return SampleClampedPos(b, floor(b.pos) + 0.5);
 }
 
-vec3 SampleBilinear(vec2 texelPos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
+vec3 SampleBilinear(PostBounds b)
 {
-    return SampleClamped(texelPos, minTexel, maxTexel, invTexSize);
+    return SampleClamped(b, vec2(0.0));
 }
 
-vec3 SamplePixelArtAA(vec2 texelPos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
+vec3 SamplePixelArtAA(PostBounds b)
 {
-    vec2 dudv = max(fwidth(texelPos), vec2(1.0 / 64.0));
-    vec2 seam = floor(texelPos + 0.5);
-    vec2 adj = seam + clamp((texelPos - seam) / dudv, vec2(-0.5), vec2(0.5));
-    return SampleClamped(adj, minTexel, maxTexel, invTexSize);
+    vec2 dudv = max(fwidth(b.pos), vec2(1.0 / 64.0));
+    vec2 seam = floor(b.pos + 0.5);
+    vec2 adj = seam + clamp((b.pos - seam) / dudv, vec2(-0.5), vec2(0.5));
+    return SampleClampedPos(b, adj);
 }
 
 vec4 CatmullRomWeights(float t)
@@ -44,60 +43,56 @@ vec4 CatmullRomWeights(float t)
         0.5 * t3 - 0.5 * t2);
 }
 
-vec3 SampleBicubic(vec2 texelPos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
+// 9-tap bilinear Catmull-Rom: merges the two positive central weights along X and Y.
+vec3 SampleBicubic(PostBounds b)
 {
-    vec2 p = texelPos - 0.5;
+    vec2 p = b.pos - 0.5;
     vec2 base = floor(p);
     vec2 frac = p - base;
     vec4 wx = CatmullRomWeights(frac.x);
     vec4 wy = CatmullRomWeights(frac.y);
-    vec4 sx = clamp(base.x + vec4(-0.5, 0.5, 1.5, 2.5), minTexel.x, maxTexel.x) * invTexSize.x;
-    vec4 sy = clamp(base.y + vec4(-0.5, 0.5, 1.5, 2.5), minTexel.y, maxTexel.y) * invTexSize.y;
+    float wx12 = wx.y + wx.z;
+    float wy12 = wy.y + wy.z;
+    vec3 wx3 = vec3(wx.x, wx12, wx.w);
+    vec3 wy3 = vec3(wy.x, wy12, wy.w);
+    vec3 sx = clamp(vec3(base.x - 0.5, base.x + 0.5 + wx.z / wx12, base.x + 2.5),
+                    b.minTexel.x, b.maxTexel.x) * b.invTexSize.x;
+    vec3 sy = clamp(vec3(base.y - 0.5, base.y + 0.5 + wy.z / wy12, base.y + 2.5),
+                    b.minTexel.y, b.maxTexel.y) * b.invTexSize.y;
 
     vec3 sum = vec3(0.0);
-    for (int j = 0; j < 4; ++j)
+    for (int j = 0; j < 3; ++j)
     {
         float y = sy[j];
-        vec3 row = texture(texSrc, vec2(sx.x, y)).rgb * wx.x
-                 + texture(texSrc, vec2(sx.y, y)).rgb * wx.y
-                 + texture(texSrc, vec2(sx.z, y)).rgb * wx.z
-                 + texture(texSrc, vec2(sx.w, y)).rgb * wx.w;
-        sum += row * wy[j];
+        vec3 row = textureLod(texSrc, vec2(sx.x, y), 0.0).rgb * wx3.x
+                 + textureLod(texSrc, vec2(sx.y, y), 0.0).rgb * wx3.y
+                 + textureLod(texSrc, vec2(sx.z, y), 0.0).rgb * wx3.z;
+        sum += row * wy3[j];
     }
     return clamp(sum, 0.0, 1.0);
 }
 
-float Lanczos2Weight(float x)
+vec4 Lanczos2Weight(vec4 x)
 {
-    float ax = abs(x);
-    if (ax < 1e-4)
-        return 1.0;
-    if (ax >= 2.0)
-        return 0.0;
-    float px = kPi * ax;
-    return (sin(px) / px) * (sin(px * 0.5) / (px * 0.5));
+    vec4 ax = abs(x);
+    vec4 px = kPi * max(ax, vec4(1e-4));
+    vec4 w = (sin(px) / px) * (sin(px * 0.5) / (px * 0.5));
+    w = mix(w, vec4(1.0), lessThan(ax, vec4(1e-4)));
+    return mix(w, vec4(0.0), greaterThanEqual(ax, vec4(2.0)));
 }
 
-vec3 SampleLanczos2(vec2 texelPos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
+vec3 SampleLanczos2(PostBounds b)
 {
-    vec2 p = texelPos - 0.5;
+    vec2 p = b.pos - 0.5;
     vec2 base = floor(p);
     vec2 frac = p - base;
-    vec4 wx = vec4(
-        Lanczos2Weight(frac.x + 1.0),
-        Lanczos2Weight(frac.x),
-        Lanczos2Weight(1.0 - frac.x),
-        Lanczos2Weight(2.0 - frac.x));
-    vec4 wy = vec4(
-        Lanczos2Weight(frac.y + 1.0),
-        Lanczos2Weight(frac.y),
-        Lanczos2Weight(1.0 - frac.y),
-        Lanczos2Weight(2.0 - frac.y));
+    vec4 wx = Lanczos2Weight(vec4(frac.x + 1.0, frac.x, 1.0 - frac.x, 2.0 - frac.x));
+    vec4 wy = Lanczos2Weight(vec4(frac.y + 1.0, frac.y, 1.0 - frac.y, 2.0 - frac.y));
     wx /= max(dot(wx, vec4(1.0)), 1e-5);
     wy /= max(dot(wy, vec4(1.0)), 1e-5);
 
-    vec4 sx = clamp(base.x + vec4(-0.5, 0.5, 1.5, 2.5), minTexel.x, maxTexel.x) * invTexSize.x;
-    vec4 sy = clamp(base.y + vec4(-0.5, 0.5, 1.5, 2.5), minTexel.y, maxTexel.y) * invTexSize.y;
+    vec4 sx = clamp(base.x + vec4(-0.5, 0.5, 1.5, 2.5), b.minTexel.x, b.maxTexel.x) * b.invTexSize.x;
+    vec4 sy = clamp(base.y + vec4(-0.5, 0.5, 1.5, 2.5), b.minTexel.y, b.maxTexel.y) * b.invTexSize.y;
 
     vec3 sum = vec3(0.0);
     vec3 lo = vec3(1.0);
@@ -105,10 +100,10 @@ vec3 SampleLanczos2(vec2 texelPos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize
     for (int j = 0; j < 4; ++j)
     {
         float y = sy[j];
-        vec3 c0 = texture(texSrc, vec2(sx.x, y)).rgb;
-        vec3 c1 = texture(texSrc, vec2(sx.y, y)).rgb;
-        vec3 c2 = texture(texSrc, vec2(sx.z, y)).rgb;
-        vec3 c3 = texture(texSrc, vec2(sx.w, y)).rgb;
+        vec3 c0 = textureLod(texSrc, vec2(sx.x, y), 0.0).rgb;
+        vec3 c1 = textureLod(texSrc, vec2(sx.y, y), 0.0).rgb;
+        vec3 c2 = textureLod(texSrc, vec2(sx.z, y), 0.0).rgb;
+        vec3 c3 = textureLod(texSrc, vec2(sx.w, y), 0.0).rgb;
         if (j == 1 || j == 2)
         {
             lo = min(lo, min(c1, c2));
@@ -119,48 +114,45 @@ vec3 SampleLanczos2(vec2 texelPos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize
     return clamp(sum, lo, hi);
 }
 
-vec3 SampleCas(vec2 texelPos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
+vec3 SampleCas(PostBounds b)
 {
     vec2 stepPx = max(srcRect.zw / max(texSize.zw, vec2(1.0)), vec2(0.5));
-    vec3 e = SampleBilinear(texelPos, minTexel, maxTexel, invTexSize);
-    vec3 b = SampleBilinear(texelPos + vec2(0.0, -stepPx.y), minTexel, maxTexel, invTexSize);
-    vec3 d = SampleBilinear(texelPos + vec2(-stepPx.x, 0.0), minTexel, maxTexel, invTexSize);
-    vec3 f = SampleBilinear(texelPos + vec2(stepPx.x, 0.0), minTexel, maxTexel, invTexSize);
-    vec3 h = SampleBilinear(texelPos + vec2(0.0, stepPx.y), minTexel, maxTexel, invTexSize);
+    vec3 e = SampleClamped(b, vec2(0.0));
+    vec3 top = SampleClamped(b, vec2(0.0, -stepPx.y));
+    vec3 left = SampleClamped(b, vec2(-stepPx.x, 0.0));
+    vec3 right = SampleClamped(b, vec2(stepPx.x, 0.0));
+    vec3 bottom = SampleClamped(b, vec2(0.0, stepPx.y));
 
-    vec3 mn = min(min(min(d, e), min(f, b)), h);
-    vec3 mx = max(max(max(d, e), max(f, b)), h);
+    vec3 mn = min(min(min(left, e), min(right, top)), bottom);
+    vec3 mx = max(max(max(left, e), max(right, top)), bottom);
     vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
     const float peak = -1.0 / 5.5;
     vec3 w = amp * peak;
-    vec3 num = (b + d + f + h) * w + e;
+    vec3 num = (top + left + right + bottom) * w + e;
     vec3 den = 1.0 + 4.0 * w;
     return clamp(num / max(den, vec3(1e-4)), 0.0, 1.0);
 }
 
 void main()
 {
-    vec2 invTexSize = 1.0 / texSize.xy;
-    vec2 minTexel = srcRect.xy + 0.5;
-    vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
-    vec2 texelPos = srcRect.xy + vUv * srcRect.zw;
+    PostBounds b = ComputePostBounds();
     int filterMode = int(params.x + 0.5);
 
     vec3 color;
     if (filterMode == 1)
-        color = SampleNearest(texelPos, minTexel, maxTexel, invTexSize);
+        color = SampleNearest(b);
     else if (filterMode == 2)
-        color = SampleBilinear(texelPos, minTexel, maxTexel, invTexSize);
+        color = SampleBilinear(b);
     else if (filterMode == 3)
-        color = SampleBicubic(texelPos, minTexel, maxTexel, invTexSize);
+        color = SampleBicubic(b);
     else if (filterMode == 4)
-        color = SamplePixelArtAA(texelPos, minTexel, maxTexel, invTexSize);
+        color = SamplePixelArtAA(b);
     else if (filterMode == 5)
-        color = SampleLanczos2(texelPos, minTexel, maxTexel, invTexSize);
+        color = SampleLanczos2(b);
     else if (filterMode == 6)
-        color = SampleCas(texelPos, minTexel, maxTexel, invTexSize);
+        color = SampleCas(b);
     else
-        color = SampleSharpBilinear(texelPos, minTexel, maxTexel, invTexSize);
+        color = SampleSharpBilinear(b);
 
     FragColor = vec4(color, 1.0);
 }

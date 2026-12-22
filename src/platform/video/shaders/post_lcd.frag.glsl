@@ -5,10 +5,8 @@
 
 void main()
 {
-    vec2 minTexel = srcRect.xy + 0.5;
-    vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
-    vec2 pos = clamp(srcRect.xy + vUv * srcRect.zw, minTexel, maxTexel);
-    vec3 color = texture(texSrc, pos / texSize.xy).rgb;
+    PostBounds b = ComputePostBounds();
+    vec3 color = SampleClamped(b, vec2(0.0));
 
     float dispW = max(params.z, 1.0);
     float dispH = max(params.y, 1.0);
