@@ -232,6 +232,11 @@ std::FILE* OpenFilePlatform(const std::filesystem::path& file_path, const char* 
     return _wfopen(file_path.c_str(), wmode.c_str());
 }
 
+std::FILE* OpenPrivateWriteFilePlatform(const std::filesystem::path& file_path)
+{
+    return OpenFilePlatform(file_path, "wb");
+}
+
 bool SeekFilePlatform(std::FILE* file, std::int64_t offset) noexcept
 {
     if (file == nullptr || offset < 0)

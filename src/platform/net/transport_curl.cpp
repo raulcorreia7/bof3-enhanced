@@ -1,3 +1,4 @@
+#include "platform/net/http_client.h"
 #include "platform/net/transport.h"
 
 #include <cstddef>
@@ -222,6 +223,95 @@ public:
 std::shared_ptr<const ITransport> MakeCurlLibraryTransport()
 {
     return std::make_shared<CurlLibraryTransport>();
+}
+
+namespace
+{
+struct CurlSlist
+{
+    curl_slist* head = nullptr;
+
+    ~CurlSlist()
+    {
+        if (head != nullptr)
+        {
+            curl_slist_free_all(head);
+        }
+    }
+};
+
+void ConfigureCurlPost(CURL* handle, const std::string& url, const std::string& post_body,
+                       std::string_view content_type, const std::string& agent,
+                       std::size_t max_bytes, WriteContext& ctx, CurlSlist& headers)
+{
+    ConfigureCurlHandle(handle, url, "https", TransportScheme::Https, max_bytes, ctx);
+    curl_easy_setopt(handle, CURLOPT_POST, 1L);
+    curl_easy_setopt(handle, CURLOPT_POSTFIELDS, post_body.c_str());
+    curl_easy_setopt(handle, CURLOPT_POSTFIELDSIZE_LARGE,
+                     static_cast<curl_off_t>(post_body.size()));
+    if (!agent.empty())
+    {
+        curl_easy_setopt(handle, CURLOPT_USERAGENT, agent.c_str());
+    }
+    if (!content_type.empty())
+    {
+        const std::string header = std::format("Content-Type: {}", content_type);
+        headers.head = curl_slist_append(headers.head, header.c_str());
+        curl_easy_setopt(handle, CURLOPT_HTTPHEADER, headers.head);
+    }
+}
+
+[[nodiscard]] std::string BytesToString(const std::vector<std::byte>& bytes)
+{
+    std::string text;
+    text.resize(bytes.size());
+    for (std::size_t i = 0U; i < bytes.size(); ++i)
+    {
+        text[i] = static_cast<char>(bytes[i]);
+    }
+    return text;
+}
+} // namespace
+
+HttpResponse HttpPostCurl(std::string_view url, std::string_view post_data,
+                          std::string_view content_type, std::string_view user_agent,
+                          std::size_t max_bytes)
+{
+    static const CurlGlobalInit s_init{};
+    CurlHandle curl{curl_easy_init()};
+    if (curl.ptr == nullptr)
+    {
+        return {.ok = false, .status = 0, .body = {}, .error = "Failed to initialize libcurl"};
+    }
+    const std::string url_str(url);
+    const std::string post_body(post_data);
+    const std::string agent_str(user_agent);
+    std::vector<std::byte> body;
+    WriteContext ctx{.body = &body, .max_bytes = max_bytes, .overflow = false};
+    CurlSlist headers{};
+    ConfigureCurlPost(curl.ptr, url_str, post_body, content_type, agent_str, max_bytes, ctx,
+                      headers);
+    const CURLcode rc = curl_easy_perform(curl.ptr);
+    if (ctx.overflow)
+    {
+        return {.ok = false,
+                .status = 0,
+                .body = {},
+                .error = "Response exceeded maximum allowed size"};
+    }
+    if (rc != CURLE_OK)
+    {
+        return {.ok = false,
+                .status = 0,
+                .body = {},
+                .error = std::format("libcurl POST failed: {}", curl_easy_strerror(rc))};
+    }
+    long status = 0L;
+    curl_easy_getinfo(curl.ptr, CURLINFO_RESPONSE_CODE, &status);
+    return {.ok = status > 0L,
+            .status = static_cast<int>(status),
+            .body = BytesToString(body),
+            .error = {}};
 }
 
 } // namespace platform::net

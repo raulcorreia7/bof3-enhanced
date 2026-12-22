@@ -28,7 +28,7 @@ add_library(
     input/touch_pad.cpp
     video/ui2d_sdl3.cpp
 )
-if(BOF3_PK4 AND BOF3_ENHANCED)
+if((BOF3_PK4 OR BOF3_RETROACHIEVEMENTS) AND BOF3_ENHANCED)
     option(BOF3_USE_LIBCURL "Use libcurl for network transports when available" ON)
     add_library(bof3_http STATIC net/http_client.cpp net/http_client_os.cpp net/transport.cpp)
     target_link_libraries(
@@ -83,9 +83,12 @@ target_link_libraries(
         bof3_warnings
 )
 target_include_directories(bof3_frontend PUBLIC "${PROJECT_SOURCE_DIR}/src")
+if(TARGET bof3_http)
+    target_link_libraries(bof3_frontend PUBLIC bof3_http)
+    target_compile_definitions(bof3_frontend PUBLIC BOF3_HAS_HTTP=1)
+endif()
 if(BOF3_PK4 AND BOF3_ENHANCED)
     target_sources(bof3_frontend PRIVATE video/mpeg1.cpp)
-    target_link_libraries(bof3_frontend PUBLIC bof3_http)
     target_compile_definitions(bof3_frontend PUBLIC ENGINE_MOD_STORE_HTTP=1)
     target_include_directories(bof3_frontend SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/pl_mpeg")
     install(

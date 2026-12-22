@@ -166,6 +166,8 @@ struct OverlayConfig
     bool vanilla = false;
     bool ra_hardcore = false;
     std::function<bool()> is_hardcore = {};
+    std::function<std::string()> achievements_status = {};
+    std::function<void()> achievements_logout = {};
     std::filesystem::path guides_dir = {};
     std::filesystem::path guide_bookmarks_file = {};
     std::string initial_surface;

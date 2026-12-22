@@ -1841,7 +1841,8 @@ void SyncDevRoomRequests(OverlayState& ov)
     if (ov.cfg.game != nullptr && ov.cfg.game->dev_room.set_enabled != nullptr &&
         ov.cfg.settings != nullptr)
     {
-        ov.cfg.game->dev_room.set_enabled(ov.cfg.settings->developer_mode);
+        ov.cfg.game->dev_room.set_enabled(ov.cfg.settings->developer_mode &&
+                                          !overlay_detail::AssistsLocked(ov));
     }
     if ((ov.mode != OverlayMode::Hidden && ov.mode != OverlayMode::MainMenu) ||
         ov.cfg.game == nullptr || ov.cfg.game->dev_room.take_open_request == nullptr)

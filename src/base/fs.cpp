@@ -104,9 +104,10 @@ bool ReplaceFileAtomic(const std::filesystem::path& from, const std::filesystem:
 }
 
 bool WriteAllToPath(const std::filesystem::path& path, std::span<const std::uint8_t> data,
-                    std::string* error_out)
+                    bool private_perms, std::string* error_out)
 {
-    UniqueFile file = OpenFile(path, "wb");
+    UniqueFile file =
+        private_perms ? UniqueFile(OpenPrivateWriteFilePlatform(path)) : OpenFile(path, "wb");
     if (!file)
     {
         SetError(error_out, "cannot open \"" + path.string() + "\" for writing");
@@ -124,6 +125,31 @@ bool WriteAllToPath(const std::filesystem::path& path, std::span<const std::uint
     if (!close_ok)
     {
         SetError(error_out, "close failed for \"" + path.string() + "\"");
+        return false;
+    }
+    return true;
+}
+
+bool WriteFileAtomicImpl(const std::filesystem::path& file_path, std::span<const std::uint8_t> data,
+                         bool private_perms, std::string* error_out)
+{
+    if (!EnsureParentDir(file_path, error_out))
+    {
+        return false;
+    }
+    std::filesystem::path tmp_path = file_path;
+    const std::uint64_t seq = s_atomic_tmp_seq.fetch_add(1U, std::memory_order_relaxed);
+    tmp_path += std::format(".tmp.{}", seq);
+    if (!WriteAllToPath(tmp_path, data, private_perms, error_out))
+    {
+        std::error_code remove_ec;
+        std::filesystem::remove(tmp_path, remove_ec);
+        return false;
+    }
+    if (!ReplaceFileAtomic(tmp_path, file_path, error_out))
+    {
+        std::error_code remove_ec;
+        std::filesystem::remove(tmp_path, remove_ec);
         return false;
     }
     return true;
@@ -195,26 +221,13 @@ ReadFileBytes(const std::filesystem::path& file_path, std::string* error_out, st
 bool WriteFileAtomic(const std::filesystem::path& file_path, std::span<const std::uint8_t> data,
                      std::string* error_out)
 {
-    if (!EnsureParentDir(file_path, error_out))
-    {
-        return false;
-    }
-    std::filesystem::path tmp_path = file_path;
-    const std::uint64_t seq = s_atomic_tmp_seq.fetch_add(1U, std::memory_order_relaxed);
-    tmp_path += std::format(".tmp.{}", seq);
-    if (!WriteAllToPath(tmp_path, data, error_out))
-    {
-        std::error_code remove_ec;
-        std::filesystem::remove(tmp_path, remove_ec);
-        return false;
-    }
-    if (!ReplaceFileAtomic(tmp_path, file_path, error_out))
-    {
-        std::error_code remove_ec;
-        std::filesystem::remove(tmp_path, remove_ec);
-        return false;
-    }
-    return true;
+    return WriteFileAtomicImpl(file_path, data, false, error_out);
+}
+
+bool WriteFilePrivateAtomic(const std::filesystem::path& file_path,
+                            std::span<const std::uint8_t> data, std::string* error_out)
+{
+    return WriteFileAtomicImpl(file_path, data, true, error_out);
 }
 
 }
