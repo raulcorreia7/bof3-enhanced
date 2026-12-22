@@ -5,6 +5,7 @@
 #include <limits>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 static_assert(std::is_trivially_copyable_v<ui::ResolvedHUDLayout>);
 static_assert(noexcept(std::declval<const ui::WidescreenHUDLayout&>().ResolveForAspect(1.0F)));

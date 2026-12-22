@@ -286,6 +286,27 @@ NavMask NavInput::Update(const NavSample& sample, float dt)
     return fired;
 }
 
+namespace
+{
+
+int RampMultiplier(int repeats, int mid, int fast, int ultra) noexcept
+{
+    constexpr int kMidStepMult = 5;
+    constexpr int kFastStepMult = 10;
+    constexpr int kUltraStepMult = 25;
+    if (repeats >= ultra)
+    {
+        return kUltraStepMult;
+    }
+    if (repeats >= fast)
+    {
+        return kFastStepMult;
+    }
+    return repeats >= mid ? kMidStepMult : 1;
+}
+
+} // namespace
+
 int NavInput::StepMultiplier(NavMask fired) const noexcept
 {
     constexpr int kMidRampRepeats = 6;
@@ -293,9 +314,6 @@ int NavInput::StepMultiplier(NavMask fired) const noexcept
     constexpr int kUltraRampRepeats = 24;
     constexpr int kCoarseFastRepeats = 8;
     constexpr int kCoarseUltraRepeats = 16;
-    constexpr int kMidStepMult = 5;
-    constexpr int kFastStepMult = 10;
-    constexpr int kUltraStepMult = 25;
     constexpr std::size_t kLeftIdx = 2U;
     constexpr std::size_t kRightIdx = 3U;
     constexpr std::size_t kCoarsePrevIdx = 4U;
@@ -308,12 +326,8 @@ int NavInput::StepMultiplier(NavMask fired) const noexcept
         const auto idx = (mask & static_cast<unsigned>(Bit(NavKey::CoarseNext))) != 0U
                              ? kCoarseNextIdx
                              : kCoarsePrevIdx;
-        const int repeats = m_repeat[idx].repeat_count;
-        if (repeats >= kCoarseUltraRepeats)
-        {
-            return kUltraStepMult;
-        }
-        return repeats >= kCoarseFastRepeats ? kFastStepMult : kMidStepMult;
+        return RampMultiplier(m_repeat[idx].repeat_count, 0, kCoarseFastRepeats,
+                              kCoarseUltraRepeats);
     }
     const auto horiz_mask =
         static_cast<unsigned>(Bit(NavKey::Left)) | static_cast<unsigned>(Bit(NavKey::Right));
@@ -321,19 +335,8 @@ int NavInput::StepMultiplier(NavMask fired) const noexcept
     {
         const auto idx =
             (mask & static_cast<unsigned>(Bit(NavKey::Right))) != 0U ? kRightIdx : kLeftIdx;
-        const int repeats = m_repeat[idx].repeat_count;
-        if (repeats >= kUltraRampRepeats)
-        {
-            return kUltraStepMult;
-        }
-        if (repeats >= kFastRampRepeats)
-        {
-            return kFastStepMult;
-        }
-        if (repeats >= kMidRampRepeats)
-        {
-            return kMidStepMult;
-        }
+        return RampMultiplier(m_repeat[idx].repeat_count, kMidRampRepeats, kFastRampRepeats,
+                              kUltraRampRepeats);
     }
     return 1;
 }

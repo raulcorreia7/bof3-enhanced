@@ -126,6 +126,24 @@ ResolvedHUDLayout InterpolateProfiles(const HUDLayoutProfile& a, const HUDLayout
     return FromProfile(blended, aspect);
 }
 
+bool ParsePositiveFloatToken(std::string_view token, float& out) noexcept
+{
+    if (token.empty() || std::isspace(static_cast<unsigned char>(token.front())) != 0)
+    {
+        return false;
+    }
+    const std::string buf(token);
+    char* end = nullptr;
+    errno = 0;
+    const float val = std::strtof(buf.c_str(), &end);
+    if (errno == ERANGE || end != buf.c_str() + buf.size() || !std::isfinite(val) || val <= 0.0F)
+    {
+        return false;
+    }
+    out = val;
+    return true;
+}
+
 std::optional<float> ParseRatioString(std::string_view name) noexcept
 {
     const auto* const found = std::ranges::find(kNamedAspects, name, &NamedAspect::name);
@@ -138,29 +156,10 @@ std::optional<float> ParseRatioString(std::string_view name) noexcept
     {
         return std::nullopt;
     }
-    const auto parse_positive_float = [](std::string_view token, float& out) noexcept
-    {
-        if (token.empty() || std::isspace(static_cast<unsigned char>(token.front())) != 0)
-        {
-            return false;
-        }
-        const std::string buf(token);
-        char* end = nullptr;
-        errno = 0;
-        const float val = std::strtof(buf.c_str(), &end);
-        if (errno == ERANGE || end != buf.c_str() + buf.size() || !std::isfinite(val) ||
-            val <= 0.0F)
-        {
-            return false;
-        }
-        out = val;
-        return true;
-    };
     float w = 0.0F;
     float h = 0.0F;
-    const std::string_view ws = name.substr(0U, colon);
-    const std::string_view hs = name.substr(colon + 1U);
-    if (!parse_positive_float(ws, w) || !parse_positive_float(hs, h))
+    if (!ParsePositiveFloatToken(name.substr(0U, colon), w) ||
+        !ParsePositiveFloatToken(name.substr(colon + 1U), h))
     {
         return std::nullopt;
     }
