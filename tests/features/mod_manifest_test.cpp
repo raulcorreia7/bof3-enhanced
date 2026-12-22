@@ -6,7 +6,9 @@
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #ifdef ENGINE_MOD_MANAGER
+  #include "features/mods/mod_manager.h"
   #include "features/mods/script_session.h"
+  #include "ui/screens/hud_layout.h"
 #endif
 
 #include <array>
@@ -360,6 +362,141 @@ movie = true
     }
     CHECK_FALSE(
         modding::ParseCatalogManifest("schema = 2\nid = \"bad\"\nname = \"Bad\"\n").has_value());
+}
+
+TEST_CASE("mod_manifest: default_enabled, ui_layout, brightmaps, mapping and path validation")
+{
+    constexpr std::string_view kAssetManifest = R"(
+schema = 1
+id = "widescreen-hud"
+name = "Widescreen HUD"
+default_enabled = true
+ui_layout = "hud_layout.toml"
+brightmaps = "brightmaps.toml"
+mapping = "mapping.toml"
+)";
+    const auto parsed = modding::ParseCatalogManifest(kAssetManifest);
+    CHECK(parsed.has_value());
+    if (!parsed)
+    {
+        return;
+    }
+    const auto* pack = std::get_if<modding::PackManifest>(&*parsed);
+    CHECK(pack != nullptr);
+    if (pack == nullptr)
+    {
+        return;
+    }
+    CHECK(pack->default_enabled);
+    CHECK(pack->ui_layout.value_or("") == "hud_layout.toml");
+    CHECK(pack->brightmaps.value_or("") == "brightmaps.toml");
+    CHECK(pack->mapping.value_or("") == "mapping.toml");
+
+    // Non-bool default_enabled and unsafe relative paths must be rejected.
+    CHECK_FALSE(modding::ParseCatalogManifest(
+                    "schema = 1\nid = \"bad\"\nname = \"Bad\"\ndefault_enabled = \"yes\"\n"
+                    "ui_layout = \"hud_layout.toml\"\n")
+                    .has_value());
+    for (const std::string_view bad_path : {
+             "../hud_layout.toml",
+             "/etc/passwd",
+             "sub\\hud_layout.toml",
+             "C:hud_layout.toml",
+             "",
+         })
+    {
+        const std::string manifest =
+            std::string("schema = 1\nid = \"bad\"\nname = \"Bad\"\nui_layout = \"") +
+            std::string(bad_path) + "\"\n";
+        CHECK_FALSE(modding::ParseCatalogManifest(manifest).has_value());
+    }
+}
+
+TEST_CASE("mod_manifest: default_enabled asset pack auto-activates, persists !id opt-out, and "
+          "respects --vanilla")
+{
+    const auto dir = test_util::MakeTempDir("bof3-default-hud-packs");
+    const auto mods_dir = dir / "mods";
+    const auto settings_dir = dir / "settings";
+    const auto pack_dir = mods_dir / "widescreen-hud";
+    const auto script_dir = mods_dir / "script-default";
+    fs::create_directories(pack_dir);
+    fs::create_directories(script_dir / "scripts");
+
+    constexpr std::string_view kPackManifest = R"(
+schema = 1
+id = "widescreen-hud"
+name = "Widescreen HUD"
+default_enabled = true
+ui_layout = "hud_layout.toml"
+)";
+    constexpr std::string_view kLayout = R"(
+schema = 1
+[profiles."16:9"]
+dialog_max_width = 0.66
+)";
+    constexpr std::string_view kScriptManifest = R"(
+schema = 1
+api = 1
+id = "script-default"
+name = "Script Default"
+default_enabled = true
+)";
+    const auto write_str = [](const fs::path& p, std::string_view s)
+    {
+        const auto* bytes = reinterpret_cast<const std::uint8_t*>(s.data());
+        CHECK(core::WriteFileAtomic(p, {bytes, s.size()}));
+    };
+    write_str(pack_dir / "mod.toml", kPackManifest);
+    write_str(pack_dir / "hud_layout.toml", kLayout);
+    write_str(script_dir / "mod.toml", kScriptManifest);
+    write_str(script_dir / "scripts" / "control.luau", "return\n");
+
+    // First launch: asset pack auto-enables; script pack does NOT auto-enable.
+    {
+        Options opts;
+        opts.mods_dir = mods_dir;
+        Settings st;
+        LaunchOverrides ov{st, st};
+        ModManager mgr;
+        CHECK(mgr.Open(opts, dir, settings_dir, st, ov));
+        CHECK(mgr.Items().size() == 2U);
+        if (mgr.Items().size() != 2U)
+        {
+            fs::remove_all(dir);
+            return;
+        }
+        const bool hud_enabled = mgr.Items()[0].pack.id == "widescreen-hud"
+                                     ? mgr.Items()[0].enabled
+                                     : mgr.Items()[1].enabled;
+        const bool script_enabled = mgr.Items()[0].pack.id == "script-default"
+                                        ? mgr.Items()[0].enabled
+                                        : mgr.Items()[1].enabled;
+        CHECK(hud_enabled);
+        CHECK_FALSE(script_enabled);
+        const auto active = ui::ActiveWidescreenHUDLayout();
+        CHECK(active != nullptr);
+        if (active != nullptr)
+        {
+            CHECK(active->ResolveForAspect(16.0F / 9.0F).dialog_max_width ==
+                  doctest::Approx(0.66F));
+        }
+    }
+    CHECK(ui::ActiveWidescreenHUDLayout() == nullptr);
+
+    // --vanilla always disables everything including default_enabled = true asset packs.
+    {
+        Options opts;
+        opts.vanilla = true;
+        opts.mods_dir = mods_dir;
+        Settings st;
+        LaunchOverrides ov{st, st};
+        ModManager mgr;
+        CHECK(mgr.Open(opts, dir, settings_dir, st, ov));
+        CHECK(mgr.Items().empty());
+        CHECK(ui::ActiveWidescreenHUDLayout() == nullptr);
+    }
+    fs::remove_all(dir);
 }
 #endif
 } // namespace
