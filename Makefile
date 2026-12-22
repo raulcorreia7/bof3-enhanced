@@ -2,6 +2,8 @@
 PRESET ?= linux-x64
 RELEASE_PRESET ?= linux-x64-release
 BENCH_PRESET ?= $(RELEASE_PRESET)
+HW_PROFILE_PRESET ?= $(BENCH_PRESET)
+HW_PROFILE_BIN := build/$(HW_PROFILE_PRESET)/bin/bof3-enhanced
 PACKAGE_PRESET := $(if $(findstring command line,$(origin PRESET)),$(PRESET),$(RELEASE_PRESET))
 PACKAGE_DIR := build/$(PACKAGE_PRESET)
 PACKAGE_DIST_DIR := $(PACKAGE_DIR)/dist
@@ -28,7 +30,7 @@ KACL ?= $(if $(shell command -v kacl-cli 2>/dev/null),kacl-cli,uvx --quiet --fro
 CMAKE_VERSION = $(shell sed -n 's/^project.bof3-port VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 
 .DEFAULT_GOAL := help
-.PHONY: help presets setup sync decomp-bump debug build release dev test-dev classic test-classic tests test pgo package deploy android android-test bof3-classic-psx changelog release-check release-notes release-prepare run format format-check check-luau lint check-boundaries check slice sim soak bench doctor clean distclean
+.PHONY: help presets setup sync decomp-bump debug build release dev test-dev classic test-classic tests test pgo package deploy android android-test bof3-classic-psx changelog release-check release-notes release-prepare run format format-check check-luau lint check-boundaries check slice sim soak bench test-rpi3 test-steamdeck doctor clean distclean
 
 ##@ Start
 help: ## Show this list.
@@ -163,6 +165,14 @@ soak: build ## Run random input headless (DISC, SEED=1, FRAMES=6000).
 bench: ## Run local gameplay benchmarks on BENCH_PRESET (DISC=..., BENCH_ARGS=...).
 	$(MAKE) build PRESET=$(BENCH_PRESET)
 	python3 tools/bench.py --binary build/$(BENCH_PRESET)/bin/bof3-enhanced --out build/$(BENCH_PRESET)/bench $(if $(DISC),--disc "$(DISC)") $(BENCH_ARGS)
+
+test-rpi3: ## Run Raspberry Pi 3B+ hardware profile check (DISC=..., HW_PROFILE_ARGS=...).
+	$(MAKE) build PRESET=$(HW_PROFILE_PRESET)
+	python3 tools/hw_profile.py --profile rpi3 --binary $(HW_PROFILE_BIN) --out build/$(HW_PROFILE_PRESET)/hw-profile/rpi3 $(if $(DISC),--disc "$(DISC)") $(HW_PROFILE_ARGS)
+
+test-steamdeck: ## Run Steam Deck 1280x800 hardware profile check (DISC=..., HW_PROFILE_ARGS=...).
+	$(MAKE) build PRESET=$(HW_PROFILE_PRESET)
+	python3 tools/hw_profile.py --profile steamdeck --binary $(HW_PROFILE_BIN) --out build/$(HW_PROFILE_PRESET)/hw-profile/steamdeck $(if $(DISC),--disc "$(DISC)") $(HW_PROFILE_ARGS)
 
 ##@ Check
 format-check:
