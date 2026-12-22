@@ -192,6 +192,136 @@ class HwProfileTests(unittest.TestCase):
             self.assertEqual(written["profile"], "rpi3")
             self.assertTrue((root / "out" / "summary.md").is_file())
 
+    def test_low_end_profile_definition(self) -> None:
+        low_end = hw_profile.PROFILES["low-end"]
+        self.assertEqual(low_end.cores, 2)
+        self.assertEqual(low_end.cpu_quota, "150%")
+        self.assertEqual(low_end.memory_max, "384M")
+        self.assertEqual(low_end.rss_budget_mib, 192.0)
+        cmd = hw_profile.build_game_command(
+            Path("bin/bof3"), low_end, Path("game.cue"), 600, Path("report.json")
+        )
+        self.assertIn("video.scene_preset=vanilla", cmd)
+        self.assertIn("video.radiance_cascades=off", cmd)
+
+    def test_resolve_single_icd(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            icd_dir = Path(tmp)
+            lvp = icd_dir / "lvp_icd.x86_64.json"
+            hw = icd_dir / "radeon_icd.json"
+            hw32 = icd_dir / "intel_icd.i686.json"
+            for path in (lvp, hw, hw32):
+                path.write_text("{}", encoding="utf-8")
+
+            # Auto prefers 64-bit hardware ICD over software and 32-bit ICDs.
+            self.assertEqual(
+                hw_profile.resolve_single_icd("auto", (icd_dir,), env={}),
+                hw.resolve(),
+            )
+            # Respects existing VK_DRIVER_FILES when present.
+            self.assertEqual(
+                hw_profile.resolve_single_icd(
+                    "auto", (icd_dir,), env={"VK_DRIVER_FILES": str(lvp)}
+                ),
+                lvp.resolve(),
+            )
+            # Explicit path and substring match.
+            self.assertEqual(
+                hw_profile.resolve_single_icd(str(lvp), (icd_dir,), env={}),
+                lvp.resolve(),
+            )
+            self.assertEqual(
+                hw_profile.resolve_single_icd("radeon", (icd_dir,), env={}),
+                hw.resolve(),
+            )
+            with self.assertRaisesRegex(ValueError, "Vulkan ICD not found"):
+                hw_profile.resolve_single_icd("missing_gpu", (icd_dir,), env={})
+
+    def test_wrap_command_container_mode(self) -> None:
+        low_end = hw_profile.PROFILES["low-end"]
+        with mock.patch.object(
+            hw_profile, "detect_container_runtime", return_value="/usr/bin/podman"
+        ):
+            wrapped, used = hw_profile.wrap_command(
+                ["/app/bof3", "--version"],
+                low_end,
+                container_image="ubuntu:24.04",
+                env_overrides={"VK_DRIVER_FILES": "/etc/vulkan/icd.d/radeon_icd.json"},
+                mounts=[(Path("/app"), "ro"), (Path("/app"), "rw")],
+                workdir=Path("/app"),
+            )
+        self.assertEqual(wrapped[:4], ["/usr/bin/podman", "run", "--rm", "--network=none"])
+        self.assertIn("--cpus", wrapped)
+        self.assertEqual(wrapped[wrapped.index("--cpus") + 1], "1.5")
+        self.assertEqual(wrapped[wrapped.index("--memory") + 1], "384M")
+        self.assertEqual(wrapped[wrapped.index("--memory-swap") + 1], "384M")
+        self.assertIn("-v", wrapped)
+        self.assertEqual(wrapped.count("-v"), 1)
+        self.assertIn("VK_DRIVER_FILES=/etc/vulkan/icd.d/radeon_icd.json", wrapped)
+        self.assertEqual(wrapped[-3:], ["ubuntu:24.04", "/app/bof3", "--version"])
+        self.assertEqual(used, ["podman(image=ubuntu:24.04,cpus=1.5,memory=384M)"])
+
+        with (
+            mock.patch.object(hw_profile, "detect_container_runtime", return_value=None),
+            self.assertRaisesRegex(RuntimeError, "Container runtime not found"),
+        ):
+            hw_profile.wrap_command(["bof3"], low_end, container_image="ubuntu:24.04")
+
+    def test_run_profile_sets_single_icd_env_and_parse_args(self) -> None:
+        args = hw_profile.parse_args(
+            ["--profile", "low-end", "--single-icd", "--container", "ubuntu:24.04"]
+        )
+        self.assertEqual(args.profile, "low-end")
+        self.assertEqual(args.single_icd, "auto")
+        self.assertEqual(args.container, "ubuntu:24.04")
+
+        args_explicit = hw_profile.parse_args(
+            ["--profile", "steamdeck", "--single-icd", "/tmp/radeon_icd.json"]
+        )
+        self.assertEqual(args_explicit.single_icd, "/tmp/radeon_icd.json")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_bin = root / "bof3-enhanced"
+            fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+            icd = root / "radeon_icd.json"
+            icd.write_text("{}", encoding="utf-8")
+            captured_env: dict[str, str] = {}
+
+            def fake_run(_cmd, env, _log_path, *, sample_rss=False):
+                captured_env.update(env)
+                return {
+                    "exit_code": 0,
+                    "wall_s": 0.1,
+                    "user_s": 0.05,
+                    "sys_s": 0.02,
+                    "cpu_s": 0.07,
+                    "max_rss_mib": 90.0,
+                    "rss_samples": 0,
+                    "rss_warmup_mib": None,
+                    "rss_end_mib": None,
+                    "rss_growth_mib": None,
+                }
+
+            with (
+                mock.patch.object(hw_profile, "run_measured", side_effect=fake_run),
+                mock.patch.object(hw_profile.bench, "detect_build_type", return_value="Release"),
+            ):
+                result = hw_profile.run_profile(
+                    hw_profile.PROFILES["low-end"],
+                    fake_bin,
+                    root / "out",
+                    no_affinity=True,
+                    no_systemd=True,
+                    single_icd=str(icd),
+                )
+            self.assertTrue(result["passed"])
+            self.assertEqual(captured_env["VK_DRIVER_FILES"], str(icd.resolve()))
+            self.assertEqual(captured_env["VK_ICD_FILENAMES"], str(icd.resolve()))
+            self.assertEqual(result["single_icd"], str(icd.resolve()))
+            summary_md = (root / "out" / "summary.md").read_text(encoding="utf-8")
+            self.assertIn("Vulkan single ICD:", summary_md)
+
 
 if __name__ == "__main__":
     unittest.main()
