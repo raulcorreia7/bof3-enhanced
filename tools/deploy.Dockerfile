@@ -31,8 +31,12 @@ RUN dpkg --add-architecture arm64 \
       'Components: main restricted universe multiverse' \
       'Architectures: arm64' \
       > /etc/apt/sources.list.d/ubuntu.sources
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential gcc-14 g++-14 ca-certificates ccache cmake diffutils git ninja-build pkg-config \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+    && printf 'Binary::apt::APT::Keep-Downloaded-Packages "true";\n' > /etc/apt/apt.conf.d/keep-cache \
+    && apt-get update && apt-get install -y --no-install-recommends \
+    build-essential gcc-14 g++-14 ca-certificates ccache cmake diffutils git lld mold ninja-build pkg-config \
     python3 python3-yaml unzip zlib1g-dev \
     libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev \
     libxss-dev libxtst-dev libasound2-dev libpipewire-0.3-dev libpulse-dev \
@@ -43,5 +47,4 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxrandr-dev:arm64 libxcursor-dev:arm64 libxi-dev:arm64 libxfixes-dev:arm64 \
     libxss-dev:arm64 libxtst-dev:arm64 libxrender-dev:arm64 \
     gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev \
-    wine64 \
-    && rm -rf /var/lib/apt/lists/*
+    wine64
