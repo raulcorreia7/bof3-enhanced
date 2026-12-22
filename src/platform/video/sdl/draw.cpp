@@ -1179,6 +1179,15 @@ void TagLightVertices(std::span<GPUVertex> vertices, bool semi, const SDL_Rect& 
     {
         TagLightEffect(vertices, owner.raised);
     }
+    else if (owner.battle_role != 0U)
+    {
+        const int anchor_y = owner.anchored ? owner.anchor_y : (box.y + box.h);
+        for (auto& vertex : vertices)
+        {
+            const int height = std::clamp(anchor_y - vertex.y, 0, kMaxHeight);
+            vertex.a = static_cast<std::uint8_t>(kActorAlpha + height);
+        }
+    }
     else if (owner.raised && IsLantern(vertices.front()))
     {
         RecordLightSource();
@@ -1841,7 +1850,8 @@ void AppendVertices(const GPUVertex* verts, std::size_t n_verts, const std::uint
     gpu.batch.index_count += n_idx;
     AppendBatchRun(first_index, static_cast<std::uint32_t>(n_idx), blend, item_key);
     if (is_textured && !is_semi && gpu.present.scene_layer == psx::SceneLayer::World &&
-        gpu.present.BattleRevealEnabled() && gpu.motion_state.motion.owner.battle_role != 0U)
+        !IsIsolatedOverlayBucket(gpu.present.draw_bucket) && gpu.present.BattleRevealEnabled() &&
+        gpu.motion_state.motion.owner.battle_role != 0U)
     {
         const auto page = DisplayPageIndex(gpu.batch.scissor.y);
         if (IsBattleRegion(gpu.present.environment[page].region))
@@ -2028,6 +2038,10 @@ void DispatchBattleActor(SDL_GPUCommandBuffer* cmd, PostSlot slot, Uint32 offset
     if (slot == PostSlot::BattleActor)
     {
         gpu.present.battle_reveal_pages[page] = true;
+    }
+    else if (slot == PostSlot::BattleActorMidpoint)
+    {
+        gpu.present.battle_reveal_midpoint_pages[page] = true;
     }
 }
 

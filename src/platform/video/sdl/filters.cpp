@@ -783,7 +783,9 @@ void RunBattleOcclusionReveal(SDL_GPUCommandBuffer* cmd, PassSource& src, const 
                               BattleOcclusionMode mode)
 {
     auto& gpu = ActiveGPU();
-    if (mode == BattleOcclusionMode::Off || !gpu.present.battle_reveal_pages[page])
+    const bool has_actor_page = midpoint ? gpu.present.battle_reveal_midpoint_pages[page]
+                                         : gpu.present.battle_reveal_pages[page];
+    if (mode == BattleOcclusionMode::Off || !has_actor_page)
     {
         return;
     }
@@ -806,10 +808,17 @@ void RunBattleOcclusionReveal(SDL_GPUCommandBuffer* cmd, PassSource& src, const 
         return;
     }
     auto* sampler = gpu.res.sampler.Get();
+    auto* scene_sampler =
+        (capped.w < src.rect.w || capped.h < src.rect.h) ? gpu.res.linear_sampler.Get() : sampler;
     const std::array<SDL_GPUTextureSamplerBinding, 3> inputs = {
-        {{src.tex, sampler}, {mask, sampler}, {actor_slot.target.Get(), sampler}}};
+        {{src.tex, scene_sampler}, {mask, sampler}, {actor_slot.target.Get(), sampler}}};
     PresentUbo ubo = view.ubo;
+    ubo.src_x = static_cast<float>(src.rect.x);
+    ubo.src_y = static_cast<float>(src.rect.y);
+    ubo.src_w = static_cast<float>(src.rect.w);
+    ubo.src_h = static_cast<float>(src.rect.h);
     ubo.preset = static_cast<float>(mode);
+    ubo.pad = gpu.present.HdrActive() ? 1.0F : 0.0F;
     DrawFullscreenPassBindings(cmd, pipe, dst, false, capped, inputs, ubo);
     src.tex = dst;
     src.tex_w = static_cast<unsigned>(capped.w);
@@ -1284,7 +1293,13 @@ void SetBattleOcclusionReveal(BattleOcclusionMode mode) noexcept
     {
         return;
     }
+    ::Draw_FlushBuffer();
     gpu.present.battle_occlusion_mode = mode;
+    if (mode == BattleOcclusionMode::Off)
+    {
+        gpu.present.battle_reveal_pages = {};
+        gpu.present.battle_reveal_midpoint_pages = {};
+    }
     gpu.motion_state.replay_dirty = true;
 }
 

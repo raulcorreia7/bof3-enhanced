@@ -7006,6 +7006,10 @@ std::uint64_t TestBattleOwnerLookup(const void* packet, const std::int16_t** anc
             *anchor = kPartyAnchor;
             return 1ULL << 32U;
         }
+        if (x0 >= 230)
+        {
+            return 4ULL << 32U; // Unanchored/raised battle combatant model.
+        }
         *anchor = kEnemyAnchor;
         return 2ULL << 32U;
     }
@@ -7018,7 +7022,8 @@ std::uint64_t TestBattleOwnerLookup(const void* packet, const std::int16_t** anc
 
 bool TestBattleRaisedSurface(std::uint64_t name)
 {
-    return (name >> 32U) == 3ULL;
+    const auto key = name >> 32U;
+    return key == 3ULL || key == 4ULL;
 }
 
 std::uint8_t TestBattleRole(std::uint64_t name)
@@ -7028,7 +7033,7 @@ std::uint8_t TestBattleRole(std::uint64_t name)
     {
         return 1U;
     }
-    if (key == 2ULL)
+    if (key == 2ULL || key == 4ULL)
     {
         return 2U;
     }
@@ -7077,50 +7082,155 @@ void EmitBattleFlatQuadToOt(OT_TYPE* ot, int x0, int x1, int y0, int y1, std::ui
     AddPrim(ot, q);
 }
 
-void TestBattleOcclusionRevealAndOverdraw()
+void WriteBattleOcclusionShotIfRequested(const char* name, const std::vector<std::uint8_t>& rgb,
+                                         int w, int h)
 {
-    BeginCanvas(1U);
-    platform::SetSceneLighting(0, 0);
+    const char* dir = std::getenv("TEST_BATTLE_OCCLUSION_SHOTS");
+    if (dir == nullptr || dir[0] == '\0' || w <= 0 || h <= 0 || rgb.empty())
+    {
+        return;
+    }
+    const std::string path = std::string(dir) + "/" + name + ".ppm";
+    if (std::FILE* fp = std::fopen(path.c_str(), "wb"))
+    {
+        std::fprintf(fp, "P6\n%d %d\n255\n", w, h);
+        (void)std::fwrite(rgb.data(), 1U, rgb.size(), fp);
+        std::fclose(fp);
+    }
+}
+
+void EmitBattleTestScene(int page_y, std::uint16_t clut, std::uint16_t tpage, int actor_dx = 0)
+{
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, page_y, 320, 240);
+    PutDispEnv(&disp);
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, page_y, 320, 240);
+    draw.isbg = 1;
+    PutDrawEnv(&draw);
+    SetDispMask(1);
+
+    std::array<std::uint64_t, 2> layers{};
+    ClearOTagR(layers.data(), static_cast<int>(layers.size()));
+    // ClearOTagR / AddPrim is LIFO per slot; overlay goes in layers[0] (drawn last).
+    EmitBattleFlatQuadToOt(&layers[0], 96, 220, 130, 146, 20, 40, 120);
+    // Foreground pillars covering party right side, enemy left side, and raised model right side.
+    EmitBattleFlatQuadToOt(&layers[1], 118, 200, 90, 150, 80, 80, 80);
+    EmitBattleFlatQuadToOt(&layers[1], 264, 284, 90, 150, 80, 80, 80);
+    // Unanchored/raised combatant (x>=230 -> key=4, raised=true, battle_role=2).
+    EmitBattleTexturedQuadToOt(&layers[1], static_cast<std::int16_t>(240 + actor_dx), 100, 36, 40,
+                               clut, tpage);
+    // Anchored enemy (key=2, battle_role=2) and party (key=1, battle_role=1).
+    EmitBattleTexturedQuadToOt(&layers[1], static_cast<std::int16_t>(180 + actor_dx), 100, 36, 40,
+                               clut, tpage);
+    EmitBattleTexturedQuadToOt(&layers[1], static_cast<std::int16_t>(100 + actor_dx), 100, 36, 40,
+                               clut, tpage);
+    EmitBattleFlatQuadToOt(&layers[1], 0, 320, 0, 240, 0, 0, 0);
+    psx::SetOrderingTableWorldEnd(
+        [](const void* root, FieldEnvironment* field) -> const void*
+        {
+            *field = s_field_environment;
+            return static_cast<const OT_TYPE*>(root) - 1;
+        });
+    DrawOTag(&layers[1]);
+    psx::SetOrderingTableWorldEnd(nullptr);
+    DrawSync(0);
+}
+
+bool BattlePixelDiff(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b,
+                     int out_w, int x, int y)
+{
+    const auto off = GridIdx(x, y, out_w) * 3U;
+    return a[off] != b[off] || a[off + 1] != b[off + 1] || a[off + 2] != b[off + 2];
+}
+
+void VerifyBattleRevealFrame(const std::vector<std::uint8_t>& off_frame,
+                             const std::vector<std::uint8_t>& sil_frame,
+                             const std::vector<std::uint8_t>& trn_frame, int out_w, int extra_cols)
+{
+    const int sx = extra_cols;
+    // Occluded party (126, 112), enemy (190, 112), and unanchored/raised combatant (270, 112)
+    // must all reveal in both Silhouette and Translucent.
+    CHECK(BattlePixelDiff(off_frame, sil_frame, out_w, 126 + sx, 112));
+    CHECK(BattlePixelDiff(off_frame, sil_frame, out_w, 190 + sx, 112));
+    CHECK(BattlePixelDiff(off_frame, sil_frame, out_w, 270 + sx, 112));
+    CHECK(BattlePixelDiff(off_frame, trn_frame, out_w, 126 + sx, 112));
+    CHECK(BattlePixelDiff(off_frame, trn_frame, out_w, 190 + sx, 112));
+    CHECK(BattlePixelDiff(off_frame, trn_frame, out_w, 270 + sx, 112));
+    CHECK(sil_frame != trn_frame);
+    // Visible anchored party (106, 112), anchored enemy (206, 112), unanchored/raised visible
+    // combatant (250, 112), background (20, 20 / 300, 200), and UI overlay (126, 138) must match
+    // Off identically.
+    constexpr std::array<std::pair<int, int>, 6> kUnchangedPoints = {{
+        {106, 112},
+        {206, 112},
+        {250, 112},
+        {20, 20},
+        {300, 200},
+        {126, 138},
+    }};
+    for (const auto& [vx, vy] : kUnchangedPoints)
+    {
+        CHECK(!BattlePixelDiff(off_frame, sil_frame, out_w, vx + sx, vy));
+        CHECK(!BattlePixelDiff(off_frame, trn_frame, out_w, vx + sx, vy));
+    }
+    // Party tint is cooler (higher B-R delta) than enemy tint.
+    auto b_minus_r = [out_w](const std::vector<std::uint8_t>& f, int x, int y)
+    {
+        const auto off = GridIdx(x, y, out_w) * 3U;
+        return static_cast<int>(f[off + 2]) - static_cast<int>(f[off]);
+    };
+    CHECK(b_minus_r(sil_frame, 126 + sx, 112) > b_minus_r(sil_frame, 190 + sx, 112));
+    CHECK(b_minus_r(sil_frame, 126 + sx, 112) > b_minus_r(sil_frame, 270 + sx, 112));
+}
+
+struct BattleRevealCase
+{
+    unsigned scale = 1U;
+    int extra_cols = 0;
+    int page_y = 0;
+    bool lighting = false;
+    bool field_fx = false;
+    bool hdr_linear = false;
+    bool dump_shots = false;
+    const char* tag = "";
+};
+
+void RunBattleRevealCase(const BattleRevealCase& cfg)
+{
+    BeginCanvas(cfg.scale);
+    platform::SetWidescreenExtraCols(cfg.extra_cols);
+    platform::SetSceneLighting(cfg.lighting ? 1 : 0, cfg.lighting ? 2 : 0);
+    platform::FieldEffects fx{};
+    if (cfg.field_fx)
+    {
+        fx.color_grade = 1;
+        fx.scene_detail = true;
+        fx.ambient_particles = true;
+    }
+    platform::SetFieldEffects(fx);
+    auto& gpu = platform::gfx::detail::ActiveGPU();
+    const auto prev_hdr_mode = gpu.present.active_hdr_mode;
+    const auto prev_hdr_cfg = platform::GetHdrConfig();
+    if (cfg.hdr_linear)
+    {
+        platform::SetHdrConfig({.mode = platform::HdrMode::On,
+                                .tonemap = platform::TonemapMode::Agx,
+                                .peak_nits = 1000.0F,
+                                .paper_white_nits = 200.0F});
+        gpu.present.active_hdr_mode = platform::HdrSwapchainMode::ScRgbLinear;
+    }
     std::uint16_t clut = 0;
     std::uint16_t unused = 0;
     UploadDiag4bppPageAndCluts(clut, unused);
     const std::uint16_t tpage = getTPage(0, 0, 320, 0);
-
-    const FieldEnvironment prev_env = s_field_environment;
-    psx::SetPrimitiveOwner(&TestBattleOwnerLookup,
-                           {.raised = &TestBattleRaisedSurface, .battle_role = &TestBattleRole});
-    s_field_environment = MakeFieldEnv(SceneBattle, 1U);
+    const int out_w = 320 + (2 * cfg.extra_cols);
 
     auto render_mode = [&](platform::BattleOcclusionMode mode)
     {
         platform::SetBattleOcclusionReveal(mode);
-        DISPENV disp{};
-        SetDefDispEnv(&disp, 0, 0, 320, 240);
-        PutDispEnv(&disp);
-        DRAWENV draw{};
-        SetDefDrawEnv(&draw, 0, 0, 320, 240);
-        draw.isbg = 1;
-        PutDrawEnv(&draw);
-        SetDispMask(1);
-
-        std::array<std::uint64_t, 2> layers{};
-        ClearOTagR(layers.data(), static_cast<int>(layers.size()));
-        // ClearOTagR / AddPrim is LIFO per slot; overlay goes in layers[0] (drawn last).
-        EmitBattleFlatQuadToOt(&layers[0], 96, 220, 130, 146, 20, 40, 120);
-        EmitBattleFlatQuadToOt(&layers[1], 118, 200, 90, 150, 80, 80, 80);
-        EmitBattleTexturedQuadToOt(&layers[1], 180, 100, 36, 40, clut, tpage);
-        EmitBattleTexturedQuadToOt(&layers[1], 100, 100, 36, 40, clut, tpage);
-        EmitBattleFlatQuadToOt(&layers[1], 0, 320, 0, 240, 0, 0, 0);
-        psx::SetOrderingTableWorldEnd(
-            [](const void* root, FieldEnvironment* field) -> const void*
-            {
-                *field = s_field_environment;
-                return static_cast<const OT_TYPE*>(root) - 1;
-            });
-        DrawOTag(&layers[1]);
-        psx::SetOrderingTableWorldEnd(nullptr);
-        DrawSync(0);
-        return CapturePresentVec(320, 240);
+        EmitBattleTestScene(cfg.page_y, clut, tpage);
+        return CapturePresentVec(out_w, 240);
     };
 
     const auto off_frame = render_mode(platform::BattleOcclusionMode::Off);
@@ -7129,36 +7239,144 @@ void TestBattleOcclusionRevealAndOverdraw()
     CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_off, gpu_off));
     const auto sil_frame = render_mode(platform::BattleOcclusionMode::Silhouette);
     const auto trn_frame = render_mode(platform::BattleOcclusionMode::Translucent);
+    const auto off_again = render_mode(platform::BattleOcclusionMode::Off);
     std::vector<std::uint8_t> vram_sil;
     std::vector<std::uint8_t> gpu_sil;
     CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_sil, gpu_sil));
     CHECK(vram_sil == vram_off);
     CHECK(gpu_sil == gpu_off);
+    CHECK(off_again == off_frame);
 
-    auto px_diff =
-        [](const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b, int x, int y)
+    if (cfg.hdr_linear)
     {
-        const auto off = GridIdx(x, y, 320) * 3U;
-        return a[off] != b[off] || a[off + 1] != b[off + 1] || a[off + 2] != b[off + 2];
-    };
-    // Occluded party (126, 112) and occluded enemy (190, 112) both reveal in Silhouette &
-    // Translucent.
-    CHECK(px_diff(off_frame, sil_frame, 126, 112));
-    CHECK(px_diff(off_frame, sil_frame, 190, 112));
-    CHECK(px_diff(off_frame, trn_frame, 126, 112));
-    CHECK(px_diff(off_frame, trn_frame, 190, 112));
-    CHECK(sil_frame != trn_frame);
-    // Visible party (106, 112) and UI overlay (126, 138) remain identical.
-    CHECK(!px_diff(off_frame, sil_frame, 106, 112));
-    CHECK(!px_diff(off_frame, sil_frame, 126, 138));
-    CHECK(!px_diff(off_frame, trn_frame, 126, 138));
-    // Party tint is cooler (higher B-R delta) than enemy tint.
-    auto b_minus_r = [](const std::vector<std::uint8_t>& f, int x, int y)
+        const auto& reveal_slot =
+            platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::BattleReveal);
+        CHECK(reveal_slot.target_format == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
+        gpu.present.active_hdr_mode = prev_hdr_mode;
+        platform::SetHdrConfig(prev_hdr_cfg);
+    }
+
+    if (cfg.dump_shots)
     {
-        const auto off = GridIdx(x, y, 320) * 3U;
-        return static_cast<int>(f[off + 2]) - static_cast<int>(f[off]);
+        WriteBattleOcclusionShotIfRequested((std::string(cfg.tag) + "_off").c_str(), off_frame,
+                                            out_w, 240);
+        WriteBattleOcclusionShotIfRequested((std::string(cfg.tag) + "_sil").c_str(), sil_frame,
+                                            out_w, 240);
+        WriteBattleOcclusionShotIfRequested((std::string(cfg.tag) + "_trn").c_str(), trn_frame,
+                                            out_w, 240);
+    }
+    VerifyBattleRevealFrame(off_frame, sil_frame, trn_frame, out_w, cfg.extra_cols);
+}
+
+void TestBattleOcclusionMoveImageAndMotion()
+{
+    // MoveImage mirroring of BattleActor from page 0 to page 1 (before battle_actor_dst exists).
+    BeginCanvas(1U);
+    platform::SetWidescreenExtraCols(0);
+    platform::SetSceneLighting(1, 2);
+    platform::SetFieldEffects({});
+    platform::gfx::detail::ActiveGPU().targets.battle_actor_dst.Reset();
+    platform::gfx::detail::ActiveGPU().targets.battle_actor_dst_w = 0U;
+    std::uint16_t clut = 0;
+    std::uint16_t unused = 0;
+    UploadDiag4bppPageAndCluts(clut, unused);
+    const std::uint16_t tpage = getTPage(0, 0, 320, 0);
+    platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Off);
+    EmitBattleTestScene(0, clut, tpage);
+    const auto off_p0 = CapturePresentVec(320, 240);
+    platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Silhouette);
+    EmitBattleTestScene(0, clut, tpage);
+    const auto sil_p0 = CapturePresentVec(320, 240);
+    RECT src{0, 0, 320, 240};
+    MoveImage(&src, 0, 240);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 240, 320, 240);
+    PutDispEnv(&disp);
+    DrawSync(0);
+    const auto sil_p1_moved = CapturePresentVec(320, 240);
+    CHECK(sil_p1_moved == sil_p0);
+    CHECK(sil_p1_moved != off_p0);
+
+    // Fractional / midpoint motion replay with BattleActorMidpoint allocation & clearing.
+    BeginCanvas(2U);
+    platform::SetWidescreenExtraCols(0);
+    platform::SetSceneLighting(1, 2);
+    platform::FieldEffects fx{};
+    fx.color_grade = 1;
+    fx.scene_detail = true;
+    platform::SetFieldEffects(fx);
+    platform::SetMotionInterpolationMode(
+        static_cast<int>(platform::MotionInterpolationMode::Smooth));
+    UploadDiag4bppPageAndCluts(clut, unused);
+
+    auto run_motion_mode = [&](platform::BattleOcclusionMode mode)
+    {
+        platform::SetBattleOcclusionReveal(mode);
+        platform::SetMotionInterpolationAlpha(0.0F);
+        EmitBattleTestScene(0, clut, tpage, 0);
+        ConsumeOneVBlank();
+        EmitBattleTestScene(240, clut, tpage, 4);
+        ConsumeOneVBlank();
+        platform::SetMotionInterpolationAlpha(0.5F);
+        return CapturePresentVec(320, 240);
     };
-    CHECK(b_minus_r(sil_frame, 126, 112) > b_minus_r(sil_frame, 190, 112));
+    const auto m_off = run_motion_mode(platform::BattleOcclusionMode::Off);
+    const auto m_sil = run_motion_mode(platform::BattleOcclusionMode::Silhouette);
+    const auto m_trn = run_motion_mode(platform::BattleOcclusionMode::Translucent);
+    CHECK(!m_off.empty() && !m_sil.empty() && !m_trn.empty());
+    CHECK(m_sil != m_off && m_trn != m_off && m_sil != m_trn);
+    CHECK(BattlePixelDiff(m_off, m_sil, 320, 126, 112));
+    CHECK(BattlePixelDiff(m_off, m_sil, 320, 190, 112));
+    CHECK(BattlePixelDiff(m_off, m_trn, 320, 126, 112));
+    CHECK(BattlePixelDiff(m_off, m_trn, 320, 190, 112));
+    CHECK(!BattlePixelDiff(m_off, m_sil, 320, 126, 138));
+    CHECK(!BattlePixelDiff(m_off, m_trn, 320, 126, 138));
+    CHECK(!BattlePixelDiff(m_off, m_sil, 320, 20, 20));
+    CHECK(!BattlePixelDiff(m_off, m_trn, 320, 20, 20));
+    platform::SetMotionInterpolationMode(0);
+    platform::SetMotionInterpolationAlpha(0.0F);
+}
+
+void TestBattleOcclusionRevealAndOverdraw()
+{
+    const FieldEnvironment prev_env = s_field_environment;
+    const platform::HdrConfig prev_hdr = platform::GetHdrConfig();
+    psx::SetPrimitiveOwner(&TestBattleOwnerLookup,
+                           {.raised = &TestBattleRaisedSurface, .battle_role = &TestBattleRole});
+    s_field_environment = MakeFieldEnv(SceneBattle, 1U);
+
+    RunBattleRevealCase({.scale = 1U, .page_y = 0, .tag = "1x_p0_nolight"});
+    RunBattleRevealCase({.scale = 1U, .page_y = 240, .tag = "1x_p1_nolight"});
+    RunBattleRevealCase(
+        {.scale = 1U, .page_y = 0, .lighting = true, .field_fx = true, .tag = "1x_p0_lit"});
+    RunBattleRevealCase(
+        {.scale = 1U, .page_y = 240, .lighting = true, .field_fx = true, .tag = "1x_p1_lit"});
+    RunBattleRevealCase(
+        {.scale = 2U, .page_y = 240, .lighting = true, .field_fx = true, .tag = "2x_p1_lit"});
+    RunBattleRevealCase(
+        {.scale = 4U, .page_y = 240, .lighting = true, .field_fx = true, .tag = "4x_p1_lit"});
+    RunBattleRevealCase({.scale = 2U,
+                         .extra_cols = 53,
+                         .page_y = 0,
+                         .lighting = true,
+                         .field_fx = true,
+                         .dump_shots = true,
+                         .tag = "2x_16x9_p0_lit"});
+    RunBattleRevealCase({.scale = 2U,
+                         .extra_cols = 53,
+                         .page_y = 240,
+                         .lighting = true,
+                         .field_fx = true,
+                         .dump_shots = true,
+                         .tag = "2x_16x9_p1_lit"});
+    RunBattleRevealCase({.scale = 2U,
+                         .extra_cols = 53,
+                         .page_y = 240,
+                         .lighting = true,
+                         .field_fx = true,
+                         .hdr_linear = true,
+                         .tag = "2x_16x9_p1_hdr"});
+    TestBattleOcclusionMoveImageAndMotion();
 
     // Verify expanded 48-px guardband calculation without breaking 4:3/software.
     CHECK(platform::gfx::detail::ComputeRenderExtraCols(0, false, false) == 0);
@@ -7172,6 +7390,10 @@ void TestBattleOcclusionRevealAndOverdraw()
               psx::kMaxWidescreenExtraCols, false, false) == psx::kMaxWidescreenRenderExtraCols);
     CHECK(platform::gfx::detail::ComputeRenderExtraCols(120, true, true) == 0);
 
+    platform::SetWidescreenExtraCols(0);
+    platform::SetSceneLighting(0, 0);
+    platform::SetFieldEffects({});
+    platform::SetHdrConfig(prev_hdr);
     psx::SetPrimitiveOwner(nullptr, {});
     s_field_environment = prev_env;
     platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Silhouette);
