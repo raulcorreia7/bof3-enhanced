@@ -5,6 +5,7 @@
 #include "engine/settings/options.h"
 #include "engine/settings/video_settings.h"
 #include "platform/input/touch_pad.h"
+#include "runtime/dev_room.h"
 #include "runtime/gameplay.h"
 #include "ui/screens/views.h"
 #include "ui/toolkit/canvas.h"
@@ -17,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <ranges>
 #include <span>
@@ -1066,6 +1068,227 @@ void DrawCardSaveBanner(const ui::Canvas& c, const HudScene& s, ui::Placer& plac
            {r.x0 + pad, r.y0 + pad, r.x0 + pad + sz.x, r.y0 + pad + sz.y});
 }
 
+constexpr unsigned kByteMask = 0xFFU;
+constexpr unsigned kRedShift = 24U;
+constexpr unsigned kGreenShift = 16U;
+constexpr unsigned kBlueShift = 8U;
+constexpr float kDevMapWidthPx = 168.0F;
+constexpr float kDevMapHeightPx = 134.0F;
+constexpr float kDevMapGridW = 100.0F;
+constexpr float kDevMapGridH = 80.0F;
+constexpr float kDevMapTitleEm = 1.15F;
+constexpr float kDevMapPadBottomMul = 2.4F;
+constexpr float kDevHudBgAlpha = 0.88F;
+constexpr float kDevHudQuickAlpha = 0.84F;
+constexpr float kDevHudTitleScale = 0.85F;
+constexpr float kDevHudSubPadMul = 0.75F;
+constexpr float kDevMapWellAlpha = 0.85F;
+constexpr float kDevMapWellRadiusEm = 0.25F;
+constexpr float kDevMapWingAlpha = 0.55F;
+constexpr float kDevMapCorridorAlpha = 0.45F;
+constexpr float kDevMapReturnRadius = 3.5F;
+constexpr float kDevMapReturnRound = 1.5F;
+constexpr float kDevMapModDotRadius = 2.6F;
+constexpr float kDevMapStationDotRadius = 3.2F;
+constexpr float kDevMapPlayerHalo = 5.0F;
+constexpr float kDevMapPlayerDot = 3.0F;
+constexpr float kDevMapPlayerHaloAlpha = 0.35F;
+constexpr float kDevNameplatePadWMul = 2.5F;
+constexpr float kDevNameplatePadHMul = 1.4F;
+constexpr float kDevNameplateTwoLineEm = 2.25F;
+constexpr float kDevNameplateOneLineEm = 1.15F;
+constexpr float kDevNameplateBarInset = 3.0F;
+constexpr float kDevNameplateBarRound = 1.5F;
+constexpr float kDevNameplateTextPadMul = 0.7F;
+constexpr float kDevQuickBarPadWMul = 2.4F;
+constexpr float kDevQuickBarPadHMul = 1.2F;
+constexpr float kDevQuickBarTextXMul = 1.2F;
+constexpr float kDevQuickBarTextYMul = 0.6F;
+constexpr std::uint32_t kDevDefaultWingRgba = 0x5FA8E0FFU;
+constexpr ui::Color4 kDevMapWellColor{0.05F, 0.06F, 0.09F, kDevMapWellAlpha};
+constexpr ui::Color4 kDevReturnBeaconColor{0.88F, 0.92F, 0.98F, 0.95F};
+constexpr ui::Color4 kDevModStationColor{0.32F, 0.82F, 0.96F, 1.0F};
+constexpr ui::Color4 kDevBuiltinStationColor{0.96F, 0.72F, 0.24F, 1.0F};
+constexpr ui::Color4 kDevPlayerColor{1.0F, 1.0F, 1.0F, 1.0F};
+constexpr ui::Color4 kDevPlayerHaloColor{1.0F, 1.0F, 1.0F, kDevMapPlayerHaloAlpha};
+
+ui::Color4 ColorFromRgba(std::uint32_t rgba, float alpha = 1.0F) noexcept
+{
+    constexpr float kInv255 = 1.0F / 255.0F;
+    return {static_cast<float>((rgba >> kRedShift) & kByteMask) * kInv255,
+            static_cast<float>((rgba >> kGreenShift) & kByteMask) * kInv255,
+            static_cast<float>((rgba >> kBlueShift) & kByteMask) * kInv255,
+            static_cast<float>(rgba & kByteMask) * kInv255 * alpha};
+}
+
+struct MinimapRect
+{
+    int x0;
+    int y0;
+    int x1;
+    int y1;
+    std::uint32_t rgba;
+    bool is_wing;
+};
+
+// Mirrors the 3x3 grand hall footprint (100x80 cells) for live minimap drawing.
+inline constexpr std::array<MinimapRect, 21> kDevRoomMinimapRects = {{
+    {42, 34, 58, 46, 0x4E89B8FFU, true},  {42, 14, 58, 26, 0x47A37DFFU, true},
+    {66, 32, 84, 48, 0xC45B4BFFU, true},  {16, 32, 34, 48, 0xC99A3EFFU, true},
+    {42, 54, 58, 68, 0x67A857FFU, true},  {16, 14, 34, 26, 0x8C6CC4FFU, true},
+    {66, 14, 84, 26, 0x3FA5A5FFU, true},  {66, 54, 84, 68, 0xC77C43FFU, true},
+    {16, 54, 34, 68, 0x52B5D9FFU, true},  {47, 26, 53, 34, 0x535D6BFFU, false},
+    {58, 37, 66, 43, 0x535D6BFFU, false}, {34, 37, 42, 43, 0x535D6BFFU, false},
+    {47, 46, 53, 54, 0x535D6BFFU, false}, {34, 18, 42, 22, 0x535D6BFFU, false},
+    {58, 18, 66, 22, 0x535D6BFFU, false}, {22, 26, 28, 32, 0x535D6BFFU, false},
+    {72, 26, 78, 32, 0x535D6BFFU, false}, {22, 48, 28, 54, 0x535D6BFFU, false},
+    {72, 48, 78, 54, 0x535D6BFFU, false}, {34, 59, 42, 63, 0x535D6BFFU, false},
+    {58, 59, 66, 63, 0x535D6BFFU, false},
+}};
+
+void DrawDevRoomMinimapMarkers(const ui::Canvas& c, const machine::DevRoomHudSnapshot& snap,
+                               float ox, float oy, float sx, float sy)
+{
+    const float rpx = ox + (static_cast<float>(snap.return_pad_x) * sx);
+    const float rpy = oy + (static_cast<float>(snap.return_pad_y) * sy);
+    c.Fill({rpx - kDevMapReturnRadius, rpy - kDevMapReturnRadius, rpx + kDevMapReturnRadius,
+            rpy + kDevMapReturnRadius},
+           ui::Color(kDevReturnBeaconColor), kDevMapReturnRound);
+    for (int i = 0; i < snap.station_count && i < machine::kDevRoomMaxHudStations; ++i)
+    {
+        const machine::DevRoomHudStation& st = snap.stations[i];
+        const float px = ox + (static_cast<float>(st.x) * sx);
+        const float py = oy + (static_cast<float>(st.y) * sy);
+        const float r = st.is_modder ? kDevMapModDotRadius : kDevMapStationDotRadius;
+        const ui::Color4 col = st.is_modder ? kDevModStationColor : kDevBuiltinStationColor;
+        c.Fill({px - r, py - r, px + r, py + r}, ui::Color(col), r * kHalf);
+    }
+    const float plx = ox + (static_cast<float>(snap.player_x) * sx);
+    const float ply = oy + (static_cast<float>(snap.player_y) * sy);
+    c.Fill({plx - kDevMapPlayerHalo, ply - kDevMapPlayerHalo, plx + kDevMapPlayerHalo,
+            ply + kDevMapPlayerHalo},
+           ui::Color(kDevPlayerHaloColor), kDevMapPlayerHalo);
+    c.Fill({plx - kDevMapPlayerDot, ply - kDevMapPlayerDot, plx + kDevMapPlayerDot,
+            ply + kDevMapPlayerDot},
+           ui::Color(kDevPlayerColor), kDevMapPlayerDot);
+}
+
+void DrawDevRoomMinimap(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float f,
+                        float pad, float margin)
+{
+    const machine::DevRoomHudSnapshot& snap = *s.dev_room_hud;
+    const theme::UITheme& ui_theme = ResolveTheme(s);
+    const float map_w = c.Px(kDevMapWidthPx);
+    const float map_h = c.Px(kDevMapHeightPx);
+    const float title_h = f * kDevMapTitleEm;
+    const float total_w = map_w + (pad * kDouble);
+    const float total_h = map_h + title_h + (pad * kDevMapPadBottomMul);
+    const Rect box = placer.Place(ui::Anchor::TopRight, {total_w, total_h}, margin);
+    if (box.Empty())
+    {
+        return;
+    }
+    DrawHudBox(c, box, ui_theme, kDevHudBgAlpha, f * kCardRadiusEm);
+    DrawHudText(c, {box.x0 + pad, box.y0 + (pad * kDevHudSubPadMul)}, f * kDevHudTitleScale,
+                theme::kTextPrimary, "Grand Hall Map", true);
+    const float ox = box.x0 + pad;
+    const float oy = box.y0 + pad + title_h;
+    const float sx = map_w / kDevMapGridW;
+    const float sy = map_h / kDevMapGridH;
+    c.Fill({ox, oy, ox + map_w, oy + map_h}, ui::Color(kDevMapWellColor), f * kDevMapWellRadiusEm);
+    for (const MinimapRect& mr : kDevRoomMinimapRects)
+    {
+        const Rect cell{
+            ox + (static_cast<float>(mr.x0) * sx), oy + (static_cast<float>(mr.y0) * sy),
+            ox + (static_cast<float>(mr.x1) * sx), oy + (static_cast<float>(mr.y1) * sy)};
+        const float alpha = mr.is_wing ? kDevMapWingAlpha : kDevMapCorridorAlpha;
+        c.Fill(cell, ui::Color(ColorFromRgba(mr.rgba, alpha)), 0.0F);
+    }
+    DrawDevRoomMinimapMarkers(c, snap, ox, oy, sx, sy);
+    c.Note(ui::ProbeKind::Region, "dev-room-minimap", box);
+}
+
+std::string FormatNearbyPrompt(const machine::DevRoomHudSnapshot& snap)
+{
+    if (snap.nearby_label[0] == '\0')
+    {
+        return {};
+    }
+    if (snap.nearby_detail[0] != '\0')
+    {
+        return std::format("{}  -  {}", snap.nearby_label, snap.nearby_detail);
+    }
+    return {snap.nearby_label};
+}
+
+void DrawDevRoomNameplate(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float f,
+                          float pad, float margin)
+{
+    const machine::DevRoomHudSnapshot& snap = *s.dev_room_hud;
+    const theme::UITheme& ui_theme = ResolveTheme(s);
+    const std::string title =
+        std::format("{}   ({}, {})", snap.wing_name, snap.player_x, snap.player_y);
+    const std::string prompt = FormatNearbyPrompt(snap);
+    const bool has_prompt = !prompt.empty();
+    const float title_w = c.Measure(title, f).x;
+    const float prompt_w = has_prompt ? c.Measure(prompt, f * kDevHudTitleScale).x : 0.0F;
+    const float box_w =
+        std::max(title_w, prompt_w) + (pad * kDevNameplatePadWMul) + kToastAccentBarPx;
+    const float box_h = (pad * kDevNameplatePadHMul) +
+                        (f * (has_prompt ? kDevNameplateTwoLineEm : kDevNameplateOneLineEm));
+    const Rect box = placer.Place(ui::Anchor::TopCenter, {box_w, box_h}, margin);
+    if (box.Empty())
+    {
+        return;
+    }
+    DrawHudBox(c, box, ui_theme, kDevHudBgAlpha, f * kCardRadiusEm);
+    const std::uint32_t wing_col = snap.wing_color != 0U ? snap.wing_color : kDevDefaultWingRgba;
+    c.Fill({box.x0, box.y0 + kDevNameplateBarInset, box.x0 + kToastAccentBarPx,
+            box.y1 - kDevNameplateBarInset},
+           ui::Color(ColorFromRgba(wing_col, 1.0F)), kDevNameplateBarRound);
+    const float tx = box.x0 + pad + kToastAccentBarPx;
+    const float ty = box.y0 + (pad * kDevNameplateTextPadMul);
+    DrawHudText(c, {tx, ty}, f, theme::kTextPrimary, title, true);
+    if (has_prompt)
+    {
+        DrawHudText(c, {tx, ty + (f * kDevNameplateOneLineEm)}, f * kDevHudTitleScale,
+                    ui_theme.accent, prompt, false);
+    }
+    c.Note(ui::ProbeKind::Region, "dev-room-nameplate", box);
+}
+
+void DrawDevRoomQuickBar(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float f,
+                         float pad, float margin)
+{
+    const theme::UITheme& ui_theme = ResolveTheme(s);
+    const std::string_view hint = "1-9 Wings    R Return    F9 Workbench";
+    const float qf = f * kDevHudTitleScale;
+    const ui::Vec2 sz = c.Measure(hint, qf);
+    const Rect box = placer.Place(
+        ui::Anchor::BottomCenter,
+        {sz.x + (pad * kDevQuickBarPadWMul), sz.y + (pad * kDevQuickBarPadHMul)}, margin);
+    if (box.Empty())
+    {
+        return;
+    }
+    DrawHudBox(c, box, ui_theme, kDevHudQuickAlpha, f * kSmallRadiusEm);
+    DrawHudText(c, {box.x0 + (pad * kDevQuickBarTextXMul), box.y0 + (pad * kDevQuickBarTextYMul)},
+                qf, kHudLabel, hint, false);
+    c.Note(ui::ProbeKind::Region, "dev-room-quickbar", box);
+}
+
+void DrawDevRoomHud(const ui::Canvas& c, const HudScene& s, ui::Placer& placer, float f, float pad,
+                    float margin)
+{
+    if (s.dev_room_hud == nullptr || !s.dev_room_hud->in_dev_room)
+    {
+        return;
+    }
+    DrawDevRoomMinimap(c, s, placer, f, pad, margin);
+    DrawDevRoomNameplate(c, s, placer, f, pad, margin);
+    DrawDevRoomQuickBar(c, s, placer, f, pad, margin);
+}
+
 void DrawHudScene(const ui::Canvas& c, const HudScene& s)
 {
     const ui::UIFrame& fr = c.Frame();
@@ -1109,6 +1332,7 @@ void DrawHudScene(const ui::Canvas& c, const HudScene& s)
     {
         DrawTouchControls(c, *s.touch_pad, s.fast_forward);
     }
+    DrawDevRoomHud(c, s, placer, f, pad, margin);
     if (!s.toasts.empty())
     {
         DrawToastSection(c, s, placer, f, pad, margin);

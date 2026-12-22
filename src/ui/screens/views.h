@@ -159,6 +159,7 @@ struct HudScene
     const machine::InfoPanel* info_panel = nullptr;
     std::string_view card_save_status;
     const frontend::TouchPadController* touch_pad = nullptr;
+    const machine::DevRoomHudSnapshot* dev_room_hud = nullptr;
 };
 
 void DrawHudScene(const ui::Canvas& c, const HudScene& scene);
