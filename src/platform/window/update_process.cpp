@@ -64,7 +64,7 @@ void AddCandidate(std::vector<std::filesystem::path>& roots, std::filesystem::pa
 
 bool IsUpdateTempEntry(std::string_view name) noexcept
 {
-    return name.starts_with("bof3-update-") || name.starts_with("bof3-update-helper-");
+    return name.starts_with("bof3-update-");
 }
 
 } // namespace
