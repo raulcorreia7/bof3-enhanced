@@ -292,7 +292,7 @@ bool TryDrawTitleSettingsArt(OverlayState& ov, const ui::Canvas& canvas,
     return true;
 }
 
-void DrawTitleSettings(OverlayState& ov, const ui::UIFrame& frame)
+void DrawTitleSettings(OverlayState& ov, const ui::UIFrame& frame, bool accept_input)
 {
     const machine::TitleMenu menu = ReadTitleMenu(ov);
     if (menu.opacity <= 0.0F || frame.game.Empty())
@@ -316,9 +316,16 @@ void DrawTitleSettings(OverlayState& ov, const ui::UIFrame& frame)
     const float half_height = kRowHalfHeight * scale_y;
     const ui::Rect row{center.x - half_width, center.y - half_height, center.x + half_width,
                        center.y + half_height};
-    const auto input = canvas.Input();
-    ov.title_settings.hovered = menu.ready && row.Contains(input.mouse_pos);
-    ov.title_settings.clicked |= ov.title_settings.hovered && input.mouse_left_clicked;
+    if (accept_input)
+    {
+        const auto input = canvas.Input();
+        ov.title_settings.hovered = menu.ready && row.Contains(input.mouse_pos);
+        ov.title_settings.clicked |= ov.title_settings.hovered && input.mouse_left_clicked;
+    }
+    else
+    {
+        ov.title_settings.hovered = false;
+    }
 
     if (menu.native_sprite_active)
     {

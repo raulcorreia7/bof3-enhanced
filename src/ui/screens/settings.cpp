@@ -799,6 +799,10 @@ static void UpdateMenuFromInput(OverlayState& ov, const ui::Canvas& canvas, ui::
     {
         CloseAllMenus(ov);
     }
+    else if (ov.mode != OverlayMode::MainMenu)
+    {
+        return;
+    }
     else if (changed_view || res == ui::Result::Changed)
     {
         const bool changed_language =
@@ -842,17 +846,22 @@ void DrawMainMenuShell(OverlayState& ov)
     }
     const bool submitted = typing && UpdateSearchText(ov, clicked_cancel);
     BuildMenuModel(ov, model);
+    const OverlayMode mode_before = ov.mode;
     if (submitted)
     {
         FocusFirstSearchResult(ov.menu, model);
     }
-    else if (ov.mode == OverlayMode::MainMenu && !typing)
+    else if (mode_before == OverlayMode::MainMenu && !typing)
     {
         UpdateMenuFromInput(ov, canvas, model, ActiveTheme(ov));
     }
     if (ov.mode == OverlayMode::MainMenu)
     {
         ov.active_backend->SetTextInputActive(EditingSearch(ov));
+    }
+    else if (mode_before == OverlayMode::MainMenu || ov.mode != OverlayMode::Hidden)
+    {
+        return;
     }
     ui::Draw(canvas, model, ov.menu, ActiveDevice(ov), ov.bindings, ov.menu_alpha,
              ov.localization.Text("title.settings", "Settings"), ActiveTheme(ov));
