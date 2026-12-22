@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <source_location>
+#include <span>
 
 namespace
 {
@@ -284,6 +285,40 @@ void TestUnboundHooksAreIdentity(Recorder& r)
     Check(r.calls == 0);
 }
 
+// NOLINTNEXTLINE(cert-dcl50-cpp)
+bool UnpackProbe(const ModHook& hook, std::span<std::int64_t> out, std::uint8_t* out_count, ...)
+{
+    std::va_list context;
+    va_start(context, out_count);
+    const bool ok = game::UnpackModHookArgs(hook, context, out, out_count);
+    va_end(context);
+    return ok;
+}
+
+void TestUnpackHelperAndFinders()
+{
+    const ModHook* damage = game::FindModHook(10);
+    Check(damage != nullptr);
+    if (damage != nullptr)
+    {
+        std::array<std::int64_t, 2> too_small{};
+        Check(!UnpackProbe(*damage, too_small, nullptr, 1, 2, 3));
+        std::array<std::int64_t, MOD_HOOK_MAX_ARGS> buf{};
+        std::uint8_t count = 0U;
+        Check(UnpackProbe(*damage, buf, &count, -42, 22, -1));
+        Check(count == 3U && buf[0] == -42 && buf[1] == 22 && buf[2] == -1);
+    }
+    const ModHook* flags = game::FindModHook(224);
+    Check(flags != nullptr);
+    if (flags != nullptr)
+    {
+        std::array<std::int64_t, MOD_HOOK_MAX_ARGS> buf{};
+        Check(!UnpackProbe(*flags, buf, nullptr, 0, 4));
+    }
+    Check(game::FindModFix(0) != nullptr && game::FindModFix(99) == nullptr);
+    Check(game::FindModFeature(99) == nullptr);
+}
+
 void TestHostVersionAndAbsence(Recorder& r, const ModHost& host)
 {
     ModHost wrong = host;
@@ -318,6 +353,7 @@ int main()
     TestCancelOnlyWhereAllowed(recorder);
     TestFuncAndToggleDispatch(recorder);
     TestUnboundHooksAreIdentity(recorder);
+    TestUnpackHelperAndFinders();
     TestHostVersionAndAbsence(recorder, host);
     return 0;
 }

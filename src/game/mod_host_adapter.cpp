@@ -235,13 +235,14 @@ std::int64_t CModHostAdapter::OnFilter(void* context, const ModHook* hook, std::
     auto& self = *static_cast<CModHostAdapter*>(context);
     const std::span<const std::int64_t> arg_span(args, hook->argc);
     const FilterRole role = self.RoleForHook(hook->id);
-    if (role == FilterRole::ExpRecipient && ModLocked(static_cast<int>(args[0])) != 0)
+    if (role == FilterRole::ExpRecipient && !arg_span.empty() &&
+        ModLocked(static_cast<int>(arg_span[0])) != 0)
     {
         return 0;
     }
-    if (role == FilterRole::MasterLevels)
+    if (role == FilterRole::MasterLevels && arg_span.size() >= 2U)
     {
-        const int levels = ModLesson(static_cast<int>(args[0]), static_cast<int>(args[1]));
+        const int levels = ModLesson(static_cast<int>(arg_span[0]), static_cast<int>(arg_span[1]));
         if (levels != 0)
         {
             value = levels;
@@ -364,39 +365,30 @@ int CModHostAdapter::OnToggle(void* context, const ModHook* hook)
 
 namespace
 {
-struct TableBase
-{
-    std::string_view name;
-    const ModTable* table;
-};
-
 constexpr std::string_view kDataPrefix = "data.";
-constexpr auto kTableBases = []
+
+std::string_view StripDataPrefix(std::string_view name) noexcept
 {
-    constexpr auto kIsData = [](const ModTable& table)
-    { return std::string_view(table.api).starts_with(kDataPrefix); };
-    std::array<TableBase, std::ranges::count_if(kModTables, kIsData)> bindings{};
-    std::size_t index = 0;
-    for (const ModTable& table : kModTables)
+    if (name.starts_with(kDataPrefix))
     {
-        if (kIsData(table))
-        {
-            // Only the native spells hook differs from its generated data API suffix.
-            const std::string_view api(table.api);
-            const auto name = api.substr(kDataPrefix.size());
-            bindings[index++] = {name == "abilities" ? "spells" : name, &table};
-        }
+        name.remove_prefix(kDataPrefix.size());
     }
-    return bindings;
-}();
+    return name;
+}
 
 const ModTable* TableForHookBaseName(std::string_view name) noexcept
 {
-    for (const auto& binding : kTableBases)
+    if (name == "abilities")
     {
-        if (binding.name == name)
+        return nullptr;
+    }
+    const std::string_view expected_suffix = name == "spells" ? "abilities" : name;
+    for (const ModTable& table : kModTables)
+    {
+        const std::string_view api(table.api);
+        if (api.starts_with(kDataPrefix) && StripDataPrefix(api) == expected_suffix)
         {
-            return binding.table;
+            return &table;
         }
     }
     return nullptr;
@@ -618,45 +610,31 @@ int TableInfo(const char* name, int* out_count, int* out_row_size)
     {
         return 0;
     }
-    const std::string_view target(name);
-    for (const auto& table : kModTables)
+    const std::string_view target(ModCanonicalTableName(name));
+    const ModTable* found = nullptr;
+    for (const ModTable& table : kModTables)
     {
-        const auto* data = DataTables_Find(table.row);
-        if (data == nullptr)
+        if (std::string_view(table.api) == name ||
+            std::string_view(ModCanonicalTableName(table.api)) == target)
         {
-            continue;
-        }
-        std::string_view suffix(table.api);
-        if (const auto dot = suffix.find('.'); dot != std::string_view::npos)
-        {
-            suffix.remove_prefix(dot + 1U);
-        }
-        if (suffix == "abilities")
-        {
-            suffix = "spells";
-        }
-        else if (suffix == "armors")
-        {
-            suffix = "armor";
-        }
-        else if (suffix == "level_growth")
-        {
-            suffix = "growth";
-        }
-        if (suffix == target || table.api == target)
-        {
-            if (out_count != nullptr)
-            {
-                *out_count = static_cast<int>(data->count);
-            }
-            if (out_row_size != nullptr)
-            {
-                *out_row_size = static_cast<int>(data->size);
-            }
-            return 1;
+            found = &table;
+            break;
         }
     }
-    return 0;
+    const auto* data = found != nullptr ? DataTables_Find(found->row) : nullptr;
+    if (data == nullptr)
+    {
+        return 0;
+    }
+    if (out_count != nullptr)
+    {
+        *out_count = static_cast<int>(data->count);
+    }
+    if (out_row_size != nullptr)
+    {
+        *out_row_size = static_cast<int>(data->size);
+    }
+    return 1;
 }
 
 std::uint8_t* ScriptMemoryEx(std::uint32_t address, std::uint32_t size, int full_ram)
