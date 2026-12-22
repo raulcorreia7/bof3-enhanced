@@ -6,21 +6,22 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
-### Fixed
-
-- Fixed battle behind-occluder reveal (`display.battle_occlusion_reveal`) producing corrupted output
-  or false positives in `silhouette` and `translucent` modes: refreshed `srcRect` from the active
-  post-pass source before sampling on odd display pages and scaled renders, tagged opaque battle
-  combatant primitives (including unanchored/raised models) before raised-surface checks so visible
-  combatants never trigger reveal, tracked and ensured `BattleActorMidpoint` allocation and clearing
-  for fractional/HFR motion replay, kept `LightMask`/`LightMidpoint` alive when lighting is off and
-  battle reveal is active, resolved `MoveImage` optional mask destinations after allocation, and
-  preserved HDR headroom when HDR output is active.
-
 ## [0.7.0-rc.1] - 2026-12-22
 
 ### Added
 
+- Added `video.decoupled_render` (`[display] decoupled_render`, `--decoupled-render`, locked off
+  under `--vanilla`) to render and present frames at the frame limit or display refresh rate
+  independently of Motion Smoothing while keeping PS1 simulation speed unchanged (`#151`).
+- Reworked gameplay RNG (`[cheats.battle] rng`: `original`, `modern`, `lucky`, `raw_modern`), rate
+  scaling (`escape_rate_mode` with smart pity and `escape_rate_percent`; `learn_rate_mode` with fast
+  pity and `learn_rate_percent`; `steal_rate_percent`), and non-linear progression
+  (`[cheats.scaling] scaling_curve` and `max_level` up to `255`) (`#153`).
+- Added boot-time mod catalog refresh with explicit `core::StateMachine` catalog and pack state
+  machines plus a unified Browse/Installed Mods UI built on reusable filter and detail-card
+  components (`#146`, `#148`).
+- Added a thin `static-web-server` WebAssembly container image (`tools/web.Dockerfile`, compiled
+  Emscripten shell runtime, `make wasm-web-image`, and GHCR publishing workflow) (`#150`, `#152`).
 - Added the `game_hq` (`Game HQ`) choice to `video.ui_font` (`[display.hud] ui_font = "game_hq"`,
   reset to `game` under `--vanilla`), rendering 2x Scale2x/EPX edge-smoothed BOF3 pixel glyphs with
   cached per-glyph atlas storage and original palette colors and drop-shadows.
@@ -148,6 +149,8 @@ All user-visible changes to the port. The format follows
 
 ### Changed
 
+- Polished overlay menu navigation with breadcrumbs, per-page cursor memory, context footer prompts,
+  and streamlined reset UX (`#145`).
 - Upgraded `core::TaskPool` into a work-stealing job system with per-worker Chase-Lev deques,
   cache-line padded atomics, `PoolState` shutdown serialization, `TaskCounter` and `JobHandle`
   completion waits with caller participation, and `ParallelFor` range dispatch; added the
@@ -221,6 +224,15 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- Fixed battle behind-occluder reveal (`display.battle_occlusion_reveal`) producing corrupted output
+  or false positives in `silhouette` and `translucent` modes: refreshed `srcRect` from the active
+  post-pass source before sampling on odd display pages and scaled renders, tagged opaque battle
+  combatant primitives (including unanchored/raised models) before raised-surface checks so visible
+  combatants never trigger reveal, tracked and ensured `BattleActorMidpoint` allocation and clearing
+  for fractional/HFR motion replay, kept `LightMask`/`LightMidpoint` alive when lighting is off and
+  battle reveal is active, resolved `MoveImage` optional mask destinations after allocation, and
+  preserved HDR headroom when HDR output is active (`#149`).
+- Reset collapsible menu sections when navigating between pages and improved expander UX (`#147`).
 - Fixed swapped `yaw`/`roll` arguments in `BuildCameraTransform` (matching PsyQ `RotMatrix`
   `vx=pitch`, `vy=roll`, `vz=yaw`), eliminated backwards `alpha = 1.0` flashes at the start of odd
   VBlanks in `ResolveFractionalAlpha`, refreshed `pending_alpha` after software-present sleeps in
