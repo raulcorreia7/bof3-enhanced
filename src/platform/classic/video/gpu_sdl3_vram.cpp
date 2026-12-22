@@ -749,6 +749,28 @@ void CopyTextureRegion(SDL_GPUCopyPass* copy, SDL_GPUTexture* src_tex, SDL_GPUTe
                                 static_cast<Uint32>(area.h), 1, false);
 }
 
+bool IsValidLoadImageRect(const RECT* rect) noexcept
+{
+    return rect != nullptr && rect->w > 0 && rect->h > 0 &&
+           rect->w * rect->h <= kVramWidth * kVramHeight;
+}
+
+bool CanCacheLoadImage(const RECT& rect, const SDL_Rect& area) noexcept
+{
+    return !ActiveGpu().display_rgb24 && area.x == rect.x && area.y == rect.y && area.w == rect.w &&
+           area.h == rect.h;
+}
+
+std::uint64_t HashLoadImageWords(const std::uint16_t* src_words, std::size_t pixels) noexcept
+{
+    if constexpr (std::endian::native == std::endian::little)
+    {
+        return core::FastHash64({reinterpret_cast<const std::uint8_t*>(src_words),
+                                 pixels * sizeof(std::uint16_t)});
+    }
+    return core::Fnv1a64Le16(std::span<const std::uint16_t>(src_words, pixels));
+}
+
 }
 
 using namespace gpu_detail;
@@ -848,8 +870,7 @@ extern "C"
 
     void Classic_Draw_LoadImage(RECT* rect, const GpuPacketWord* p)
     {
-        if (rect == nullptr || p == nullptr || rect->w <= 0 || rect->h <= 0 ||
-            rect->w * rect->h > kVramWidth * kVramHeight)
+        if (!IsValidLoadImageRect(rect) || p == nullptr)
         {
             return;
         }
@@ -866,24 +887,11 @@ extern "C"
         const std::uint16_t* src_words = ResolveLoadImageSource(p);
         const std::size_t pixels =
             static_cast<std::size_t>(rect->w) * static_cast<std::size_t>(rect->h);
-        const bool can_cache = !ActiveGpu().display_rgb24 && area.x == rect->x &&
-                               area.y == rect->y && area.w == rect->w && area.h == rect->h;
-        std::uint64_t content_hash = 0U;
-        if (can_cache)
+        const bool can_cache = CanCacheLoadImage(*rect, area);
+        const std::uint64_t content_hash = can_cache ? HashLoadImageWords(src_words, pixels) : 0U;
+        if (can_cache && LookupUploadCache(area, content_hash))
         {
-            if constexpr (std::endian::native == std::endian::little)
-            {
-                content_hash = core::FastHash64({reinterpret_cast<const std::uint8_t*>(src_words),
-                                                 pixels * sizeof(std::uint16_t)});
-            }
-            else
-            {
-                content_hash = core::Fnv1a64Le16(std::span<const std::uint16_t>(src_words, pixels));
-            }
-            if (LookupUploadCache(area, content_hash))
-            {
-                return;
-            }
+            return;
         }
         if (UploadLoadImageRegion(*rect, area, src_words, pixels) && can_cache)
         {
