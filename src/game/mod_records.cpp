@@ -1,7 +1,6 @@
 #include "mod_records.h"
 
 #include "game/cheats/rewards.h"
-#include "game/hooks.h"
 #include "game/mod_dispatch.h"
 
 #include "data_tables.h"
@@ -53,18 +52,12 @@ extern "C"
 // NOLINTNEXTLINE(misc-include-cleaner)
 #include "sys/sched.h"
 
-    void SND_SEPlay(u16 se_id);
-    void SND_BGMPlay(s32 selection_id, s32 cue_level, s32 cue_shape);
-    void SND_BGMFadeOut(u8 selection_id, s32 cue_level, s32 cue_shape);
-    s32 Char_AbilityGetCost(u8 character_index, u8 ability_type, u8 mode);
+    // NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier)
     u8 Char_CanUseAbility(s32 item_category, s32 character_index, s32 ability_type);
-    u8 Item_Remove(s32 category, u8 item_id, s32 count, s32 unused);
     s32 Party_AddZenny(s32 amount, s32 skip_earned);
     bool Party_SpendZenny(u32 amount, s32 unused);
     void Battle_ChooseEnemyAction(u8 battler);
     void Battle_RebuildFormBattler(void);
-    s32 Area_EncounterBuild(u8 work_mode, s32 work_index);
-    void Game_EnterArea(u16 area_id, u32 entry_x, u32 entry_y, u8 entry_facing);
     s32 Actor_SpawnAt(s32 raw_id, s32 vx, s32 selection, s32 x, s32 y, s32 z);
     void Camera_Update(void);
     s32 Script_ReadValue(u32 type);
@@ -78,34 +71,50 @@ extern "C"
     void Battle_RescaleStats__emi_battle_battle_15(u8 slot);
     s32 Battle_LearnSkill__emi_battle_battle_15(void);
 
+    constexpr int kFishingRodCount = 10;
+    constexpr int kBattleLearnOddsCount = 4;
+    constexpr int kFairyGiftCount = 20;
+
     extern DragonFormStats g_DragonFormStats[DRAGON_FORM_STATS_COUNT];
     extern u8 g_BattleFormAbilityIds[DRAGON_FORM_STATS_COUNT][DRAGON_FORM_ABILITY_SLOTS];
-    extern FishingRod g_FishingRods[10];
-    extern u8 g_BattleLearnOdds[4];
-    extern const FairyGift g_FairyGifts[20];
+    extern FishingRod g_FishingRods[kFishingRodCount];
+    extern u8 g_BattleLearnOdds[kBattleLearnOddsCount];
+    extern const FairyGift g_FairyGifts[kFairyGiftCount];
     extern ManilloTrade g_FishingTrades__emi_world00_area030_04[MANILLO_TRADE_ROW_COUNT];
+    // NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)
 }
 
 #include <cstring>
 #include <utility>
 
-#define FIELD(key, member, low, high)                                                              \
-    do                                                                                             \
-    {                                                                                              \
-        static_assert(sizeof(member) <= sizeof(uint32_t), "record fields must be scalar");         \
-        if (out->count < MOD_MAX_FIELDS)                                                           \
-            out->fields[out->count++] = (ModField){key, &(member), low, high, sizeof(member)};     \
-    } while (0)
+static void AddField(ModRecord* out, const char* key, void* address, int64_t low, int64_t high,
+                     uint8_t width) noexcept
+{
+    if (out->count < MOD_MAX_FIELDS)
+    {
+        out->fields[out->count++] = ModField{key, address, low, high, width};
+    }
+}
+
+template <typename T>
+static void RecordField(ModRecord* out, const char* key, T& member, int64_t low,
+                        int64_t high) noexcept
+{
+    static_assert(sizeof(T) <= sizeof(uint32_t), "record fields must be scalar");
+    AddField(out, key, &member, low, high, static_cast<uint8_t>(sizeof(T)));
+}
+
+template <typename T>
+static void RecordReadConst(ModRecord* out, const char* key, const T& member) noexcept
+{
+    static_assert(sizeof(T) <= sizeof(uint32_t), "record fields must be scalar");
+    AddField(out, key, const_cast<void*>(static_cast<const void*>(&member)), 1, 0,
+             static_cast<uint8_t>(sizeof(T)));
+}
+
+#define FIELD(key, member, low, high) RecordField(out, key, member, low, high)
 #define READ(key, member) FIELD(key, member, 1, 0)
-#define READ_CONST(key, member)                                                                    \
-    do                                                                                             \
-    {                                                                                              \
-        static_assert(sizeof(member) <= sizeof(uint32_t), "record fields must be scalar");         \
-        if (out->count < MOD_MAX_FIELDS)                                                           \
-            out->fields[out->count++] =                                                            \
-                (ModField){key, const_cast<void*>(static_cast<const void*>(&(member))), 1, 0,      \
-                           sizeof(member)};                                                        \
-    } while (0)
+#define READ_CONST(key, member) RecordReadConst(out, key, member)
 #define BYTE(key, member) FIELD(key, member, 0, UINT8_MAX)
 #define WORD(key, member) FIELD(key, member, 0, UINT16_MAX)
 
@@ -470,44 +479,92 @@ int ModLesson(int master, int skill)
 constexpr int kEncounterBlockBytes = 0x800;
 constexpr int kEncounterEnemiesOffset = 0x48;
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static int EncounterView(ModRecord* out, const char* name, int index)
+static void EncounterEnemyView(ModRecord* out, Enemy* row)
+{
+    WORD("hp", row->hp);
+    WORD("ap", row->ap);
+    WORD("power", row->power);
+    WORD("defense", row->defense);
+    WORD("agility", row->agility);
+    WORD("intelligence", row->intelligence);
+    WORD("exp", row->exp);
+    WORD("zenny", row->zenny);
+    WORD("level", row->level);
+    BYTE("status", row->status);
+    BYTE("ai", row->choice_ai);
+    WORD("event_flags", row->event_flags);
+    WORD("scene_id", row->scene_id);
+    BYTE("reach", row->reach);
+    BYTE("height", row->height);
+    BYTE("steal", row->drops[0].item);
+    BYTE("drop", row->drops[1].item);
+    FIELD("steal_rate", row->drops[0].rate, 0, 7);
+    FIELD("drop_rate", row->drops[1].rate, 0, 7);
+    BYTE("fire", row->resistances[RES_INDEX_FIRE]);
+    BYTE("frost", row->resistances[RES_INDEX_FROST]);
+    BYTE("electric", row->resistances[RES_INDEX_ELECTRIC]);
+    BYTE("earth", row->resistances[RES_INDEX_EARTH]);
+    BYTE("wind", row->resistances[RES_INDEX_WIND]);
+    BYTE("holy", row->resistances[RES_INDEX_HOLY]);
+    BYTE("psionic", row->resistances[RES_INDEX_PSIONIC]);
+    BYTE("ailment", row->resistances[RES_INDEX_STATUS]);
+    BYTE("death", row->resistances[RES_INDEX_DEATH]);
+    READ("id", row->enemy_id.value);
+}
+
+static void EncounterDragonFormView(ModRecord* out, DragonFormStats* row)
+{
+    BYTE("hp_mul", row->multipliers[0]);
+    BYTE("ap_mul", row->multipliers[1]);
+    BYTE("power_mul", row->multipliers[2]);
+    BYTE("defense_mul", row->multipliers[3]);
+    BYTE("agility_mul", row->multipliers[4]);
+    BYTE("fire", row->resistances[RES_INDEX_FIRE]);
+    BYTE("frost", row->resistances[RES_INDEX_FROST]);
+    BYTE("electric", row->resistances[RES_INDEX_ELECTRIC]);
+    BYTE("earth", row->resistances[RES_INDEX_EARTH]);
+    BYTE("wind", row->resistances[RES_INDEX_WIND]);
+    BYTE("holy", row->resistances[RES_INDEX_HOLY]);
+    BYTE("psionic", row->resistances[RES_INDEX_PSIONIC]);
+    BYTE("ailment", row->resistances[RES_INDEX_STATUS]);
+    BYTE("death", row->resistances[RES_INDEX_DEATH]);
+}
+
+static void EncounterFishingRodView(ModRecord* out, FishingRod* row)
+{
+    BYTE("cast_power_speed", row->cast_power_speed);
+    BYTE("cast_sweep_direction", row->cast_sweep_direction);
+    BYTE("max_distance", row->max_distance);
+    BYTE("reel_cursor_size", row->reel_cursor_size);
+    FIELD("cursor_return_speed", row->cursor_return_speed, INT8_MIN, INT8_MAX);
+    FIELD("cursor_left_speed", row->cursor_left_speed, INT8_MIN, INT8_MAX);
+    FIELD("cursor_right_speed", row->cursor_right_speed, INT8_MIN, INT8_MAX);
+    FIELD("cursor_fast_return_speed", row->cursor_fast_return_speed, INT8_MIN, INT8_MAX);
+    BYTE("snap_left_tension", row->snap_left_tension);
+    BYTE("snap_right_tension", row->snap_right_tension);
+}
+
+static void EncounterFishingTradeView(ModRecord* out, ManilloTrade* row)
+{
+    BYTE("item", row->item_index);
+    BYTE("category", row->item_type);
+    BYTE("fish1", row->fish_indexes[0]);
+    BYTE("fish2", row->fish_indexes[1]);
+    BYTE("fish3", row->fish_indexes[2]);
+    BYTE("qty1", row->fish_quantities[0]);
+    BYTE("qty2", row->fish_quantities[1]);
+    BYTE("qty3", row->fish_quantities[2]);
+}
+
+static bool EncounterCoreView(ModRecord* out, const char* name, int index)
 {
     if (strcmp(name, "enemies") == 0 &&
         index < (kEncounterBlockBytes - kEncounterEnemiesOffset) / ENEMY_STRIDE)
     {
-        Enemy* row = &ENCOUNTER_ENEMIES[index];
-        WORD("hp", row->hp);
-        WORD("ap", row->ap);
-        WORD("power", row->power);
-        WORD("defense", row->defense);
-        WORD("agility", row->agility);
-        WORD("intelligence", row->intelligence);
-        WORD("exp", row->exp);
-        WORD("zenny", row->zenny);
-        WORD("level", row->level);
-        BYTE("status", row->status);
-        BYTE("ai", row->choice_ai);
-        WORD("event_flags", row->event_flags);
-        WORD("scene_id", row->scene_id);
-        BYTE("reach", row->reach);
-        BYTE("height", row->height);
-        BYTE("steal", row->drops[0].item);
-        BYTE("drop", row->drops[1].item);
-        FIELD("steal_rate", row->drops[0].rate, 0, 7);
-        FIELD("drop_rate", row->drops[1].rate, 0, 7);
-        BYTE("fire", row->resistances[RES_INDEX_FIRE]);
-        BYTE("frost", row->resistances[RES_INDEX_FROST]);
-        BYTE("electric", row->resistances[RES_INDEX_ELECTRIC]);
-        BYTE("earth", row->resistances[RES_INDEX_EARTH]);
-        BYTE("wind", row->resistances[RES_INDEX_WIND]);
-        BYTE("holy", row->resistances[RES_INDEX_HOLY]);
-        BYTE("psionic", row->resistances[RES_INDEX_PSIONIC]);
-        BYTE("ailment", row->resistances[RES_INDEX_STATUS]);
-        BYTE("death", row->resistances[RES_INDEX_DEATH]);
-        READ("id", row->enemy_id.value);
+        EncounterEnemyView(out, &ENCOUNTER_ENEMIES[index]);
+        return true;
     }
-    else if (strcmp(name, "formations") == 0 && index < kEncounterFormationCount)
+    if (strcmp(name, "formations") == 0 && index < kEncounterFormationCount)
     {
         EncounterFormation* row = &ENCOUNTER_FORMATIONS[index];
         static const char* const s_slots[] = {"enemy1", "enemy2", "enemy3", "enemy4",
@@ -517,8 +574,9 @@ static int EncounterView(ModRecord* out, const char* name, int index)
             BYTE(s_slots[i], row->enemies[i]);
         }
         BYTE("weight", row->weight);
+        return true;
     }
-    else if (strcmp(name, "masters") == 0 && index < MASTER_COUNT)
+    if (strcmp(name, "masters") == 0 && index < MASTER_COUNT)
     {
         static const char* const s_lessons[] = {"lesson1", "lesson2", "lesson3",
                                                 "lesson4", "lesson5", "lesson6"};
@@ -526,86 +584,89 @@ static int EncounterView(ModRecord* out, const char* name, int index)
         {
             FIELD(s_lessons[i], s_lesson_levels[index][i], 0, 99);
         }
+        return true;
     }
-    else if (strcmp(name, "genes") == 0 && index < GENE_ID_COUNT)
+    return false;
+}
+
+static bool EncounterDragonView(ModRecord* out, const char* name, int index)
+{
+    if (strcmp(name, "genes") == 0 && index < GENE_ID_COUNT)
     {
         BYTE("cost", g_GeneAPCosts[index]);
+        return true;
     }
-    else if (strcmp(name, "dragon_forms") == 0 && index < DRAGON_FORM_STATS_COUNT)
+    if (strcmp(name, "dragon_forms") == 0 && index < DRAGON_FORM_STATS_COUNT)
     {
-        auto* row = &g_DragonFormStats[index];
-        BYTE("hp_mul", row->multipliers[0]);
-        BYTE("ap_mul", row->multipliers[1]);
-        BYTE("power_mul", row->multipliers[2]);
-        BYTE("defense_mul", row->multipliers[3]);
-        BYTE("agility_mul", row->multipliers[4]);
-        BYTE("fire", row->resistances[RES_INDEX_FIRE]);
-        BYTE("frost", row->resistances[RES_INDEX_FROST]);
-        BYTE("electric", row->resistances[RES_INDEX_ELECTRIC]);
-        BYTE("earth", row->resistances[RES_INDEX_EARTH]);
-        BYTE("wind", row->resistances[RES_INDEX_WIND]);
-        BYTE("holy", row->resistances[RES_INDEX_HOLY]);
-        BYTE("psionic", row->resistances[RES_INDEX_PSIONIC]);
-        BYTE("ailment", row->resistances[RES_INDEX_STATUS]);
-        BYTE("death", row->resistances[RES_INDEX_DEATH]);
+        EncounterDragonFormView(out, &g_DragonFormStats[index]);
+        return true;
     }
-    else if (strcmp(name, "dragon_recipes") == 0 && index < DRAGON_FORM_RECIPE_COUNT)
+    if (strcmp(name, "dragon_recipes") == 0 && index < DRAGON_FORM_RECIPE_COUNT)
     {
         BYTE("gene1", g_DragonFormRecipes[index][0]);
         BYTE("gene2", g_DragonFormRecipes[index][1]);
         BYTE("gene3", g_DragonFormRecipes[index][2]);
+        return true;
     }
-    else if (strcmp(name, "dragon_form_abilities") == 0 && index < DRAGON_FORM_STATS_COUNT)
+    if (strcmp(name, "dragon_form_abilities") == 0 && index < DRAGON_FORM_STATS_COUNT)
     {
         static const char* const s_ab[] = {"ab1", "ab2", "ab3", "ab4", "ab5", "ab6", "ab7", "ab8"};
         for (int i = 0; i < DRAGON_FORM_ABILITY_SLOTS; ++i)
         {
             BYTE(s_ab[i], g_BattleFormAbilityIds[index][i]);
         }
+        return true;
     }
-    else if (strcmp(name, "fishing_rods") == 0 && index < 10)
+    return false;
+}
+
+static bool EncounterFishingView(ModRecord* out, const char* name, int index)
+{
+    if (strcmp(name, "fishing_rods") == 0 && index < kFishingRodCount)
     {
-        auto* row = &g_FishingRods[index];
-        BYTE("cast_power_speed", row->cast_power_speed);
-        BYTE("cast_sweep_direction", row->cast_sweep_direction);
-        BYTE("max_distance", row->max_distance);
-        BYTE("reel_cursor_size", row->reel_cursor_size);
-        FIELD("cursor_return_speed", row->cursor_return_speed, INT8_MIN, INT8_MAX);
-        FIELD("cursor_left_speed", row->cursor_left_speed, INT8_MIN, INT8_MAX);
-        FIELD("cursor_right_speed", row->cursor_right_speed, INT8_MIN, INT8_MAX);
-        FIELD("cursor_fast_return_speed", row->cursor_fast_return_speed, INT8_MIN, INT8_MAX);
-        BYTE("snap_left_tension", row->snap_left_tension);
-        BYTE("snap_right_tension", row->snap_right_tension);
+        EncounterFishingRodView(out, &g_FishingRods[index]);
+        return true;
     }
-    else if (strcmp(name, "fishing_trades") == 0 && index < MANILLO_TRADE_ROW_COUNT)
+    if (strcmp(name, "fishing_trades") == 0 && index < MANILLO_TRADE_ROW_COUNT)
     {
-        auto* row = &g_FishingTrades__emi_world00_area030_04[index];
-        BYTE("item", row->item_index);
-        BYTE("category", row->item_type);
-        BYTE("fish1", row->fish_indexes[0]);
-        BYTE("fish2", row->fish_indexes[1]);
-        BYTE("fish3", row->fish_indexes[2]);
-        BYTE("qty1", row->fish_quantities[0]);
-        BYTE("qty2", row->fish_quantities[1]);
-        BYTE("qty3", row->fish_quantities[2]);
+        EncounterFishingTradeView(out, &g_FishingTrades__emi_world00_area030_04[index]);
+        return true;
     }
-    else if (strcmp(name, "fairy_gifts") == 0 && index < 20)
+    return false;
+}
+
+static bool EncounterExtraDataView(ModRecord* out, const char* name, int index)
+{
+    if (strcmp(name, "fairy_gifts") == 0 && index < kFairyGiftCount)
     {
         const auto* row = &g_FairyGifts[index];
         READ_CONST("battles", row->num_battles);
         READ_CONST("item", row->item_index);
         READ_CONST("category", row->item_type);
+        return true;
     }
-    else if (strcmp(name, "battle_learn_odds") == 0 && index < 4)
+    if (strcmp(name, "battle_learn_odds") == 0 && index < kBattleLearnOddsCount)
     {
         BYTE("odds", g_BattleLearnOdds[index]);
+        return true;
     }
-    else if (strcmp(name, "encounters") == 0 && index < BATTLE_ENC_COUNT)
+    if (strcmp(name, "encounters") == 0 && index < BATTLE_ENC_COUNT)
     {
         BattleEncounter* row = &s_BattleEncounters[index];
         BYTE("options", row->options);
         WORD("group", row->enemy_group);
         BYTE("boss", row->boss_slot);
+        return true;
+    }
+    return false;
+}
+
+static int EncounterView(ModRecord* out, const char* name, int index)
+{
+    if (!EncounterCoreView(out, name, index) && !EncounterDragonView(out, name, index) &&
+        !EncounterFishingView(out, name, index))
+    {
+        EncounterExtraDataView(out, name, index);
     }
     return out->count != 0;
 }
@@ -1075,7 +1136,7 @@ static int CmdSe(int a, int b, int c, int d, int execute)
     }
     if (execute)
     {
-        SND_SEPlay((u16)a);
+        SND_SEPlay((u16)a); // NOLINT(misc-include-cleaner)
     }
     return 1;
 }
@@ -1091,7 +1152,7 @@ static int CmdBgm(int a, int b, int c, int d, int execute)
     {
         const int level = (b > 0 && b <= 255) ? b : BGM_CUE_LEVEL_DEFAULT;
         const int shape = (c > 0 && c <= 255) ? c : BGM_CUE_SHAPE_DEFAULT;
-        SND_BGMPlay(a, level, shape);
+        SND_BGMPlay(a, level, shape); // NOLINT(misc-include-cleaner)
     }
     return 1;
 }
@@ -1104,6 +1165,7 @@ static int CmdBgmStop(int a, int b, int c, int d, int execute)
     (void)d;
     if (execute && g_SaveData.snd_bgm_id != BGM_NONE)
     {
+        // NOLINTNEXTLINE(misc-include-cleaner)
         SND_BGMFadeOut(g_SaveData.snd_bgm_id, 0, BGM_CUE_SHAPE_DEFAULT);
         g_SaveData.snd_bgm_id = BGM_NONE;
     }
@@ -1370,71 +1432,94 @@ static bool IsModOriginalSupported(int id) noexcept
     }
 }
 
-int ModOriginal(int id, const int64_t* args)
+enum : std::uint8_t
 {
-    if (args == nullptr)
-    {
-        return IsModOriginalSupported(id) ? 1 : 0;
-    }
+    kHookArg0 = 0,
+    kHookArg1 = 1,
+    kHookArg2 = 2,
+    kHookArg3 = 3,
+    kHookArg4 = 4,
+    kHookArg5 = 5,
+};
+
+static bool CallModOriginalBattle(int id, const int64_t* args, int& result)
+{
     switch (id)
     {
     case HOOK_FUNC_BATTLE_CALC_DAMAGE:
-        return Battle_CalcDamage((u8)args[0], (u8)args[1], (u16)args[2]);
+        result = Battle_CalcDamage((u8)args[kHookArg0], (u8)args[kHookArg1], (u16)args[kHookArg2]);
+        return true;
     case HOOK_FUNC_BATTLE_LEARN_SKILL:
-        return Battle_LearnSkill__emi_battle_battle_15();
+        result = Battle_LearnSkill__emi_battle_battle_15();
+        return true;
+    case HOOK_FUNC_BATTLE_BUILD_TURN_ORDER:
+        Battle_BuildTurnOrder__emi_battle_battle_03();
+        return true;
+    case HOOK_FUNC_BATTLE_CHOOSE_ENEMY_ACTION:
+        Battle_ChooseEnemyAction((u8)args[kHookArg0]);
+        return true;
+    case HOOK_FUNC_BATTLE_GIVE_PARTY_EXP:
+        result = Battle_GivePartyExp__emi_battle_battle_03((s32)args[kHookArg0]);
+        return true;
+    case HOOK_FUNC_BATTLE_REBUILD_FORM_BATTLER:
+        Battle_RebuildFormBattler();
+        return true;
+    case HOOK_FUNC_BATTLE_RESCALE_STATS:
+        Battle_RescaleStats__emi_battle_battle_15((u8)args[kHookArg0]);
+        return true;
+    case HOOK_FUNC_BATTLE_FLAG_PREEMPTIVE_TURNS:
+        result = Battle_FlagPreemptiveTurns();
+        return true;
+    case HOOK_FUNC_BATTLE_CALC_HEAL:
+        result = Battle_CalcHeal(0, (u8)args[kHookArg0]);
+        return true;
+    case HOOK_FUNC_BATTLE_CAN_PARTY_REPRISAL:
+        result = Battle_CanPartyReprisal();
+        return true;
+    default:
+        return false;
+    }
+}
+
+static int CallModOriginalWorld(int id, const int64_t* args)
+{
+    switch (id)
+    {
     case HOOK_FUNC_ITEM_ADD:
-        return Item_Add((s32)args[0], (u8)args[1], (s32)args[2], 0);
+        return Item_Add((s32)args[kHookArg0], (u8)args[kHookArg1], (s32)args[kHookArg2], 0);
     case HOOK_FUNC_CHAR_APPLY_LEVEL_UPS:
-        Char_ApplyLevelUps((s32)args[0]);
+        Char_ApplyLevelUps((s32)args[kHookArg0]);
         return 0;
     case HOOK_FUNC_AREA_ENCOUNTER_CAN_RUN:
         return Area_EncounterCanStart();
     case HOOK_FUNC_CHAR_ABILITY_GET_COST:
-        return Char_AbilityGetCost((u8)args[0], (u8)args[1], (u8)args[2]);
+        return Char_AbilityGetCost((u8)args[kHookArg0], (u8)args[kHookArg1], (u8)args[kHookArg2]);
     case HOOK_FUNC_CHAR_CAN_USE_ABILITY:
-        return Char_CanUseAbility((s32)args[0], (s32)args[1], (s32)args[2]);
+        return Char_CanUseAbility((s32)args[kHookArg0], (s32)args[kHookArg1], (s32)args[kHookArg2]);
     case HOOK_FUNC_ITEM_REMOVE:
-        return Item_Remove((s32)args[0], (u8)args[1], (s32)args[2], 0);
+        return Item_Remove((s32)args[kHookArg0], (u8)args[kHookArg1], (s32)args[kHookArg2], 0);
     case HOOK_FUNC_PARTY_ADD_ZENNY:
-        return Party_AddZenny((s32)args[0], (s32)args[1]);
+        return Party_AddZenny((s32)args[kHookArg0], (s32)args[kHookArg1]);
     case HOOK_FUNC_PARTY_SPEND_ZENNY:
-        return Party_SpendZenny((u32)args[0], 0) ? 1 : 0;
-    case HOOK_FUNC_BATTLE_BUILD_TURN_ORDER:
-        Battle_BuildTurnOrder__emi_battle_battle_03();
-        return 0;
-    case HOOK_FUNC_BATTLE_CHOOSE_ENEMY_ACTION:
-        Battle_ChooseEnemyAction((u8)args[0]);
-        return 0;
-    case HOOK_FUNC_BATTLE_GIVE_PARTY_EXP:
-        return Battle_GivePartyExp__emi_battle_battle_03((s32)args[0]);
-    case HOOK_FUNC_BATTLE_REBUILD_FORM_BATTLER:
-        Battle_RebuildFormBattler();
-        return 0;
+        return Party_SpendZenny((u32)args[kHookArg0], 0) ? 1 : 0;
     case HOOK_FUNC_AREA_ENCOUNTER_BUILD:
-        return Area_EncounterBuild((u8)args[0], (s32)args[1]);
+        return Area_EncounterBuild((u8)args[kHookArg0], (s32)args[kHookArg1]);
     case HOOK_FUNC_GAME_AREA_LOAD:
-        Game_EnterArea((u16)args[0], (u32)args[1], (u32)args[2], (u8)args[3]);
+        Game_EnterArea((u16)args[kHookArg0], (u32)args[kHookArg1], (u32)args[kHookArg2],
+                       (u8)args[kHookArg3]);
         return 0;
     case HOOK_FUNC_ACTOR_SPAWN_AT:
-        return Actor_SpawnAt((s32)args[0], (s32)args[1], (s32)args[2], (s32)args[3], (s32)args[4],
-                             (s32)args[5]);
+        return Actor_SpawnAt((s32)args[kHookArg0], (s32)args[kHookArg1], (s32)args[kHookArg2],
+                             (s32)args[kHookArg3], (s32)args[kHookArg4], (s32)args[kHookArg5]);
     case HOOK_FUNC_GAME_REQUEST_AREA_CHANGE:
-        Game_RequestAreaChange((u16)args[0], (u32)args[1], (u32)args[2], (u8)args[3]);
+        Game_RequestAreaChange((u16)args[kHookArg0], (u32)args[kHookArg1], (u32)args[kHookArg2],
+                               (u8)args[kHookArg3]);
         return 0;
     case HOOK_FUNC_CAMERA_UPDATE:
         Camera_Update();
         return 0;
     case HOOK_FUNC_SCRIPT_READ_VALUE:
-        return Script_ReadValue((u32)args[0]);
-    case HOOK_FUNC_BATTLE_RESCALE_STATS:
-        Battle_RescaleStats__emi_battle_battle_15((u8)args[0]);
-        return 0;
-    case HOOK_FUNC_BATTLE_FLAG_PREEMPTIVE_TURNS:
-        return Battle_FlagPreemptiveTurns();
-    case HOOK_FUNC_BATTLE_CALC_HEAL:
-        return Battle_CalcHeal(0, (u8)args[0]);
-    case HOOK_FUNC_BATTLE_CAN_PARTY_REPRISAL:
-        return Battle_CanPartyReprisal();
+        return Script_ReadValue((u32)args[kHookArg0]);
     case HOOK_FUNC_FAIRY_SUM_BUILD_POWER:
         Fairy_SumClearBuildPower();
         return 0;
@@ -1446,6 +1531,20 @@ int ModOriginal(int id, const int64_t* args)
     }
 }
 
+int ModOriginal(int id, const int64_t* args)
+{
+    if (args == nullptr)
+    {
+        return IsModOriginalSupported(id) ? 1 : 0;
+    }
+    int result = 0;
+    if (CallModOriginalBattle(id, args, result))
+    {
+        return result;
+    }
+    return CallModOriginalWorld(id, args);
+}
+
 int ModNamedGlobalAt(int index, const char** out_name, void** out_ptr, size_t* out_size)
 {
     struct GlobalEntry
@@ -1455,7 +1554,7 @@ int ModNamedGlobalAt(int index, const char** out_name, void** out_ptr, size_t* o
         size_t size;
     };
 
-    static const GlobalEntry kGlobals[] = {
+    static const GlobalEntry s_globals[] = {
         {"g_SaveData", &g_SaveData, sizeof(g_SaveData)},
         {"g_Game", &g_Game, sizeof(g_Game)},
         {"g_Battle", &g_Battle, sizeof(g_Battle)},
@@ -1474,7 +1573,7 @@ int ModNamedGlobalAt(int index, const char** out_name, void** out_ptr, size_t* o
         {"g_FishingTrades", g_FishingTrades__emi_world00_area030_04,
          sizeof(g_FishingTrades__emi_world00_area030_04)},
     };
-    if (index < 0 || std::cmp_greater_equal(index, std::size(kGlobals)))
+    if (index < 0 || std::cmp_greater_equal(index, std::size(s_globals)))
     {
         if (out_name != nullptr)
         {
@@ -1484,15 +1583,15 @@ int ModNamedGlobalAt(int index, const char** out_name, void** out_ptr, size_t* o
     }
     if (out_name != nullptr)
     {
-        *out_name = kGlobals[index].name;
+        *out_name = s_globals[index].name;
     }
     if (out_ptr != nullptr)
     {
-        *out_ptr = kGlobals[index].ptr;
+        *out_ptr = s_globals[index].ptr;
     }
     if (out_size != nullptr)
     {
-        *out_size = kGlobals[index].size;
+        *out_size = s_globals[index].size;
     }
     return 1;
 }
