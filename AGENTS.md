@@ -21,7 +21,7 @@
 - For render, lighting, atmosphere, material, and companion PBR pack hooks, start at
   [src/platform/video/render_overrides.h](src/platform/video/render_overrides.h),
   [docs/mod-api.md](docs/mod-api.md), and [docs/packs.md](docs/packs.md). Keep
-  `src/features/mods/v1/` STL-only per `arch_rules.txt` (bridge to `frontend::` in
+  `src/features/mods/script/` STL-only per `arch_rules.txt` (bridge to `frontend::` in
   `src/app/enhanced/session_loop.cpp`).
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) for engineering rules and checks, and
   [docs/coding-style.md](docs/coding-style.md) for naming, prefix, `#ifdef`, and decomposition
@@ -38,8 +38,8 @@
   Pack metadata (`version`, `author`, `category`, `min_engine_version`) is supported on all packs.
   See [docs/mod-api.md](docs/mod-api.md) and [docs/packs.md](docs/packs.md).
 - **Single mod API boundary:** `tools/ast-grep/check_boundaries.py` enforces that all mod API
-  surfaces live under `src/features/mods/v1/` and `src/api/mod/mod_api_v1.h`. Do not introduce a
-  second versioned mod API directory or `modding::v2` namespace. Run
+  surfaces live under `src/features/mods/script/` and `src/api/mod/mod_api.h` (namespace `modding`).
+  Do not introduce a versioned mod API directory or `modding::v1`/`modding::v2` namespace. Run
   `python3 tools/ast-grep/check_boundaries.py --structure` to verify `arch_rules.txt` layer coverage
   and ast-grep rule globs; full `python3 tools/ast-grep/check_boundaries.py` also checks the
   boundary baseline and mod API rule.

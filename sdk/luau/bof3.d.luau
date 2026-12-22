@@ -1,4 +1,4 @@
--- BOF3 Enhanced Luau v2 SDK type definitions.
+-- BOF3 Enhanced Luau SDK type definitions.
 -- Every API surface uses explicit named types (zero `any`, zero anonymous table types).
 
 export type SettingValue = boolean | number | string
@@ -511,6 +511,15 @@ export type DevRoomApi = {
     add_station: (spec: DevRoomStationSpec, callback: EventCallback?) -> boolean,
 }
 
+export type DataStage = "data" | "data-updates" | "data-final-fixes" | "control"
+export type PrototypeScalar = boolean | number | string
+export type PrototypeFields = { [string]: PrototypeScalar }
+export type PrototypeId = number | string
+export type PrototypeDomain = { [PrototypeId]: PrototypeFields }
+export type PrototypeRaw = { [string]: PrototypeDomain }
+export type PrototypeEntry = { [string]: PrototypeScalar }
+export type PrototypeEntryList = { PrototypeEntry }
+
 export type DataRowPatch = {
     table: TableName,
     id: number,
@@ -520,6 +529,9 @@ export type DataRowPatch = {
 export type DataRowPatchList = { DataRowPatch }
 
 export type DataApi = {
+    stage: DataStage,
+    raw: PrototypeRaw,
+    extend: (entries: PrototypeEntryList) -> (),
     get: (name: TableName, id: number) -> Fields,
     patch: (name: TableName, id: number, fields: Fields) -> (),
     apply: (rows: DataRowPatchList) -> (),

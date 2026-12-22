@@ -1,7 +1,7 @@
 #pragma once
 #include <string_view>
 
-namespace modding::v1
+namespace modding
 {
 inline constexpr std::string_view kApiLibrary = R"luau(@MOD_LIBRARY@)luau";
 }

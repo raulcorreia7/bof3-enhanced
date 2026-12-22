@@ -22,23 +22,26 @@ DECOMP = re.compile(
 
 
 MOD_API_OLD = re.compile(
-    r"\bmod_host\.h\b|\bmodding::(?!v1\b)|\b(?:ModApiV|MOD_API_V|mod_api_v)[02-9]\b"
-    r"|\bmodding::v[02-9]\b|plugin[.-]luau|victory-luau|--victory-script|\"--plugin\""
+    r"\bmod_host\.h\b|\bmodding::v[0-9]+\b|\b(?:ModApiV|MOD_API_V|mod_api_v)[0-9]+\b"
+    r"|plugin[.-]luau|victory-luau|--victory-script|\"--plugin\""
     r"|\bkRawCapability\b|\braw_consent\b"
 )
 
 
 def second_mod_api() -> list[str]:
-    """Every mod API surface lives in src/features/mods/v1 and src/api/mod/mod_api_v1.h."""
+    """Every mod API surface lives in src/features/mods/script and src/api/mod/mod_api.h."""
     paths = subprocess.check_output(["git", "ls-files", "src", "docs", "tools"], text=True).split()
     found = [
-        f"{path}: outside src/features/mods/v1"
+        f"{path}: outside src/features/mods/script"
         for path in paths
         if path.startswith("src/modding/")
-        or re.match(r"^src/features/mods/(?:v[02-9]/|(?:manifest|runtime|vm)\.)", path)
+        or re.match(r"^src/features/mods/(?:v[0-9]+/|(?:manifest|runtime|vm)\.)", path)
     ]
     for path in paths:
-        if path == "tools/ast-grep/check_boundaries.py" or not Path(path).is_file():
+        if (
+            path in {"tools/ast-grep/check_boundaries.py", "tools/tests/test_check_boundaries.py"}
+            or not Path(path).is_file()
+        ):
             continue
         text = Path(path).read_text(errors="ignore")
         found += [

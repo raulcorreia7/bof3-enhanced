@@ -1,4 +1,4 @@
-#include "features/mods/v1/manifest.h"
+#include "features/mods/script/manifest.h"
 
 #include <algorithm>
 #include <array>
@@ -18,7 +18,7 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
-namespace modding::v1
+namespace modding
 {
 namespace
 {
@@ -1015,4 +1015,4 @@ std::expected<std::vector<std::size_t>, std::string> LoadOrder(std::span<const N
     }
     return order;
 }
-} // namespace modding::v1
+} // namespace modding

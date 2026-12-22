@@ -23,7 +23,7 @@ ignores:
   - "src/features/achievements/client.h"
   - "src/features/achievements/probe.cpp"
   - "src/features/achievements/probe.h"
-  - "src/features/mods/v1/**"
+  - "src/features/mods/script/**"
 rule:
   kind: call_expression
   has:

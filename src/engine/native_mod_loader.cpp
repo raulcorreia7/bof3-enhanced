@@ -4,7 +4,7 @@
 #include "base/os.h"
 #include "engine/asset_source.h"
 #include "engine/pack_archive.h"
-#include "features/mods/v1/manifest.h"
+#include "features/mods/script/manifest.h"
 #include "runtime/game.h"
 #include "runtime/game_module_loader.h"
 #include <picosha2.h>
@@ -243,7 +243,7 @@ bool LoadedNativeMod::IsAllowed(const NativeModPolicy& policy, std::string& reas
 
 std::optional<LoadedNativeMod>
 LoadedNativeMod::Load(const std::filesystem::path& mod_root, std::string_view mod_id,
-                      const modding::v1::NativePluginSpec& spec, const NativeModPolicy& policy,
+                      const modding::NativePluginSpec& spec, const NativeModPolicy& policy,
                       const machine::SharedLibraryOps& ops, std::string& error_out,
                       const machine::NativeHookSeamOps* hooks)
 {
@@ -362,7 +362,7 @@ bool ApplyOwnerOnlyPerms(const std::filesystem::path& path, std::string& error_o
 }
 #endif
 
-std::optional<std::string> ResolvePlatformSha(const modding::v1::NativePluginSpec& spec)
+std::optional<std::string> ResolvePlatformSha(const modding::NativePluginSpec& spec)
 {
     const auto it = spec.platforms.find(CurrentNativePlatform());
     if (it != spec.platforms.end())
@@ -510,9 +510,9 @@ std::optional<std::filesystem::path> ExtractNativeModFromPk4(const NativeExtract
 std::optional<LoadedNativeMod>
 LoadedNativeMod::LoadFromPk4(const std::filesystem::path& archive_path,
                              const std::filesystem::path& cache_root, std::string_view mod_id,
-                             const modding::v1::NativePluginSpec& spec,
-                             const NativeModPolicy& policy, const machine::SharedLibraryOps& ops,
-                             std::string& error_out, const machine::NativeHookSeamOps* hooks)
+                             const modding::NativePluginSpec& spec, const NativeModPolicy& policy,
+                             const machine::SharedLibraryOps& ops, std::string& error_out,
+                             const machine::NativeHookSeamOps* hooks)
 {
     const auto sha = ResolvePlatformSha(spec);
     if (!sha)
@@ -531,7 +531,7 @@ LoadedNativeMod::LoadFromPk4(const std::filesystem::path& archive_path,
     {
         return std::nullopt;
     }
-    modding::v1::NativePluginSpec extracted_spec{
+    modding::NativePluginSpec extracted_spec{
         .library = extracted->filename().string(),
         .entry = spec.entry,
         .sha256 = sha,

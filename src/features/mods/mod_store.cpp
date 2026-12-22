@@ -5,7 +5,7 @@
 #include "engine/pack_archive.h"
 #include "features/mods/catalog_provider.h"
 #include "features/mods/mod_catalog.h"
-#include "features/mods/v1/manifest.h"
+#include "features/mods/script/manifest.h"
 #include "platform/net/transport.h"
 #include <picosha2.h>
 #include <toml++/toml.hpp>
@@ -99,12 +99,12 @@ constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
     {
         return false;
     }
-    const auto parsed = modding::v1::ParseCatalogManifest(text);
+    const auto parsed = modding::ParseCatalogManifest(text);
     if (!parsed)
     {
         return false;
     }
-    if (const auto* pack = std::get_if<modding::v1::PackManifest>(&*parsed))
+    if (const auto* pack = std::get_if<modding::PackManifest>(&*parsed))
     {
         if (pack->id != expected_id)
         {
@@ -113,7 +113,7 @@ constexpr std::size_t kMaxStoreDescriptionBytes = 512UZ;
         const auto loaded = ReadModFile(path);
         return loaded && loaded->id == expected_id;
     }
-    const auto* bundle = std::get_if<modding::v1::BundleManifest>(&*parsed);
+    const auto* bundle = std::get_if<modding::BundleManifest>(&*parsed);
     return bundle != nullptr && bundle->id == expected_id && !ReadBundleFile(path).empty();
 }
 

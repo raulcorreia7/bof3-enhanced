@@ -8,7 +8,7 @@
 #include "engine/native_mod_loader.h"
 #include "engine/settings/options.h"
 #include "features/mods/mod_catalog.h"
-#include "features/mods/v1/manifest.h"
+#include "features/mods/script/manifest.h"
 #include "platform/window/host.h"
 #include "platform/window/shared_library.h"
 #include "runtime/game_module_loader.h"
@@ -146,7 +146,7 @@ bool WriteLines(const std::filesystem::path& file, std::string_view contents)
     return core::EnsureParentDir(file) && core::WriteFileAtomic(file, {data, contents.size()});
 }
 
-std::string ValueKey(const ModPack& pack, const modding::v1::Setting& setting)
+std::string ValueKey(const ModPack& pack, const modding::Setting& setting)
 {
     return std::format("{} {}", pack.id, setting.key);
 }
@@ -469,7 +469,7 @@ bool ModManager::ConflictsWithActive(const ModPack& pack) const
 
 bool ModManager::DependenciesAllow(std::size_t index) const
 {
-    std::vector<modding::v1::Node> nodes;
+    std::vector<modding::Node> nodes;
     for (std::size_t i = 0; i < m_items.size(); ++i)
     {
         const auto& item = m_items[i];
@@ -478,7 +478,7 @@ bool ModManager::DependenciesAllow(std::size_t index) const
             nodes.push_back({item.pack.id, &*item.pack.mod});
         }
     }
-    const auto order = modding::v1::LoadOrder(nodes);
+    const auto order = modding::LoadOrder(nodes);
     if (!order)
     {
         core::Log::Warn("mods", "{}", order.error());
@@ -488,7 +488,7 @@ bool ModManager::DependenciesAllow(std::size_t index) const
 
 std::vector<std::size_t> ModManager::LoadOrder() const
 {
-    std::vector<modding::v1::Node> nodes;
+    std::vector<modding::Node> nodes;
     std::vector<std::size_t> indices;
     for (std::size_t i = 0; i < m_items.size(); ++i)
     {
@@ -499,7 +499,7 @@ std::vector<std::size_t> ModManager::LoadOrder() const
             indices.push_back(i);
         }
     }
-    auto order = modding::v1::LoadOrder(nodes).value_or(std::vector<std::size_t>{});
+    auto order = modding::LoadOrder(nodes).value_or(std::vector<std::size_t>{});
     for (auto& i : order)
     {
         i = indices[i];
@@ -550,7 +550,7 @@ int ModManager::SettingValue(std::size_t index, std::size_t setting) const
         return spec.initial;
     }
     const std::string_view text = found->second;
-    if (spec.type == modding::v1::SettingType::Choice)
+    if (spec.type == modding::SettingType::Choice)
     {
         const auto choice = std::ranges::find(spec.choices, text);
         return choice == spec.choices.end() ? spec.initial
@@ -587,7 +587,7 @@ bool ModManager::SetSetting(std::size_t index, std::size_t setting, int value)
     {
         m_changes.emplace(index, setting);
     }
-    m_values[ValueKey(pack, spec)] = spec.type == modding::v1::SettingType::Choice
+    m_values[ValueKey(pack, spec)] = spec.type == modding::SettingType::Choice
                                          ? spec.choices[static_cast<std::size_t>(value)]
                                          : std::to_string(value);
     std::string contents;

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "features/mods/v1/manifest.h"
-#include "features/mods/v1/records.h"
+#include "features/mods/script/manifest.h"
+#include "features/mods/script/records.h"
 
 #include <array>
 #include <cstddef>
@@ -18,7 +18,7 @@
 #include <variant>
 #include <vector>
 
-namespace modding::v1
+namespace modding
 {
 
 inline constexpr std::string_view kInternalsCapability = "internals";
@@ -436,6 +436,16 @@ struct MenuBindings
     std::function<bool(std::string_view)> append;
 };
 
+using PrototypeFieldValue = std::variant<std::int64_t, double, bool, std::string>;
+using PrototypeFields = std::map<std::string, PrototypeFieldValue, std::less<>>;
+using PrototypeDomain = std::map<std::string, PrototypeFields, std::less<>>;
+
+struct DataStageState
+{
+    std::map<std::string, PrototypeDomain, std::less<>> prototypes;
+    bool frozen = false;
+};
+
 struct VmConfig
 {
     Limits limits{};
@@ -467,8 +477,15 @@ public:
 
     std::expected<void, std::string> Load(std::string_view chunk, std::string_view source);
     std::expected<void, std::string> LoadPack(const std::string& id, std::string_view data,
-                                              std::string_view control);
+                                              std::string_view control,
+                                              std::string_view data_updates = {},
+                                              std::string_view data_final_fixes = {});
     std::expected<void, std::string> LoadData(std::string_view chunk, std::string_view source);
+    void SetDataStage(DataStageState* state, std::string_view stage);
+    std::expected<void, std::string> RunStageChunk(std::string_view chunk, std::string_view source,
+                                                   std::string_view stage);
+    void ClearDataOverrides();
+    [[nodiscard]] const DataStageState& DataStage() const;
 
     std::expected<std::int64_t, std::string> Filter(std::string_view api, std::int64_t value,
                                                     std::span<const std::int64_t> args,
