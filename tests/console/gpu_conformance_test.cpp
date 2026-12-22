@@ -4725,6 +4725,17 @@ void TestMmpxScratchMatchesOwned()
     frontend::UpscaleTextureRgba(src, kW, kH, kScale4, no_win, mmpx_scratch_out,
                                  frontend::TextureScaleAlgo::Mmpx, mmpx_scratch);
     CHECK(mmpx_owned == mmpx_scratch_out);
+
+    // Exercise the parallel row-band path (>= 128x128 input).
+    constexpr int kLargeDim = 128;
+    constexpr std::size_t kLargeW = static_cast<std::size_t>(kLargeDim);
+    std::vector<std::uint32_t> large_src(kLargeW * kLargeW, kRedStp);
+    std::vector<std::uint32_t> large_dst(kLargeW * kScale2U * kLargeW * kScale2U, 0U);
+    frontend::UpscaleTextureRgba(large_src, kLargeDim, kLargeDim, 2, no_win, large_dst,
+                                 frontend::TextureScaleAlgo::Mmpx);
+    CHECK(large_dst.front() == kRedStp);
+    CHECK(large_dst[large_dst.size() / 2U] == kRedStp);
+    CHECK(large_dst.back() == kRedStp);
 }
 
 void TestFaithfulMatchesOff()

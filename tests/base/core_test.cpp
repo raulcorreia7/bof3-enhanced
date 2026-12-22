@@ -1114,11 +1114,154 @@ void CheckTaskPoolPriority()
     CHECK(normal_rank.load() == 2);
 }
 
+void CheckTaskPoolCounterAndHandle()
+{
+    u::TaskPool pool(2, 64);
+    std::array<std::size_t, 32> values{};
+    u::TaskCounter counter;
+    for (std::size_t i = 0; i < values.size(); ++i)
+    {
+        CHECK(pool.Submit([&values, i] { values[i] = (i * 3U) + 1U; }, counter));
+    }
+    pool.Wait(counter);
+    CHECK(counter.IsComplete());
+    for (std::size_t i = 0; i < values.size(); ++i)
+    {
+        CHECK(values[i] == (i * 3U) + 1U);
+    }
+    int detached = 0;
+    const u::JobHandle handle = pool.SubmitWithHandle([&detached] { detached = 42; });
+    CHECK(handle.Valid());
+    pool.Wait(handle);
+    CHECK(handle.IsComplete());
+    CHECK(detached == 42);
+    pool.Shutdown();
+    CHECK(!pool.SubmitWithHandle([] {}).Valid());
+    CHECK(!pool.Submit([] {}, counter));
+    CHECK(counter.IsComplete());
+}
+
+void CheckTaskPoolNestedWait()
+{
+    u::TaskPool pool(1, 16);
+    int total = 0;
+    const u::JobHandle outer = pool.SubmitWithHandle(
+        [&pool, &total]
+        {
+            std::array<int, 12> parts{};
+            u::TaskCounter inner;
+            for (std::size_t i = 0; i < parts.size(); ++i)
+            {
+                CHECK(pool.Submit([&parts, i] { parts[i] = static_cast<int>(i + 1U); }, inner));
+            }
+            pool.Wait(inner);
+            for (const int part : parts)
+            {
+                total += part;
+            }
+        });
+    CHECK(outer.Valid());
+    pool.Wait(outer);
+    CHECK(total == 78);
+}
+
+void CheckTaskPoolParallelForEdges()
+{
+    u::TaskPool pool(3, 64);
+    int empty_calls = 0;
+    pool.ParallelFor(0U, 4U, [&empty_calls](std::size_t) { ++empty_calls; });
+    CHECK(empty_calls == 0);
+    std::vector<int> one(1U, 0);
+    pool.ParallelFor(1U, 0U, [&one](std::size_t i) { one[i] = 7; });
+    CHECK(one[0] == 7);
+    constexpr std::size_t kCount = 137U;
+    std::vector<int> hits(kCount, 0);
+    pool.ParallelFor(kCount, 11U,
+                     [&hits](std::size_t begin, std::size_t end)
+                     {
+                         for (std::size_t i = begin; i < end; ++i)
+                         {
+                             hits[i] += 1;
+                         }
+                     });
+    for (const int hit : hits)
+    {
+        CHECK(hit == 1);
+    }
+}
+
+void CheckTaskPoolParallelForNested()
+{
+    u::TaskPool pool(4, 64);
+    constexpr std::size_t kRows = 24U;
+    constexpr std::size_t kCols = 17U;
+    std::vector<int> grid(kRows * kCols, 0);
+    pool.ParallelFor(kRows, 3U,
+                     [&pool, &grid](std::size_t r)
+                     {
+                         pool.ParallelFor(kCols, 4U, [&grid, r](std::size_t c)
+                                          { grid[(r * kCols) + c] += 1; });
+                     });
+    for (const int cell : grid)
+    {
+        CHECK(cell == 1);
+    }
+}
+
+void RunNestedStealBurst(u::TaskPool& pool, std::atomic<int>& done, int fanout)
+{
+    u::TaskCounter inner;
+    for (int j = 0; j < fanout; ++j)
+    {
+        if (!pool.Submit([&done] { done.fetch_add(1, std::memory_order_relaxed); }, inner))
+        {
+            done.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    pool.Wait(inner);
+}
+
+void CheckTaskPoolWorkStealingStress()
+{
+    constexpr int kParents = 32;
+    constexpr int kFanout = 96;
+    u::TaskPool pool(4, 256);
+    std::atomic<int> done{0};
+    u::TaskCounter outer;
+    for (int i = 0; i < kParents; ++i)
+    {
+        CHECK(pool.Submit([&pool, &done] { RunNestedStealBurst(pool, done, kFanout); }, outer));
+    }
+    pool.Wait(outer);
+    const auto stats = pool.Stats();
+    CHECK(done.load() == kParents * kFanout);
+    CHECK(stats.completed == stats.submitted);
+    CHECK(stats.queued == 0U);
+    CHECK(stats.completed + stats.dropped == static_cast<std::uint64_t>(kParents * (kFanout + 1)));
+
+    std::vector<std::thread> closers;
+    closers.reserve(4U);
+    for (int i = 0; i < 4; ++i)
+    {
+        closers.emplace_back([&pool] { pool.Shutdown(); });
+    }
+    for (auto& t : closers)
+    {
+        t.join();
+    }
+    CHECK(pool.IsShutdown());
+}
+
 void TestTaskPool()
 {
     CheckTaskPoolCompletion();
     CheckTaskPoolCapacity();
     CheckTaskPoolPriority();
+    CheckTaskPoolCounterAndHandle();
+    CheckTaskPoolNestedWait();
+    CheckTaskPoolParallelForEdges();
+    CheckTaskPoolParallelForNested();
+    CheckTaskPoolWorkStealingStress();
 }
 
 void TestMemory()
