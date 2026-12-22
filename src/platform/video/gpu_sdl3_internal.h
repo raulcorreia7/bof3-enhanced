@@ -394,11 +394,23 @@ static_assert(std::is_trivially_copyable_v<GpuVertex>);
 
 struct FieldMotion
 {
+    struct PreProjVertex
+    {
+        float view_x = 0.0F;
+        float view_y = 0.0F;
+        float view_z = 0.0F;
+        float focal = 0.0F;
+        float cx = 0.0F;
+        float cy = 0.0F;
+        bool valid = false;
+    };
+
     // Indices survive vector growth. Zero ends a bucket chain. A page is
     // written once, then consumed by the following page's motion search.
     struct Surface
     {
         std::array<GpuVertex, kQuadVertices> vertices;
+        std::array<PreProjVertex, kQuadVertices> preproj{};
         std::uint32_t key;
         std::size_t next;
         std::size_t count;
@@ -414,6 +426,10 @@ struct FieldMotion
         std::uint64_t name = 0;
         float x = 0.0F;
         float y = 0.0F;
+        float world_x = 0.0F;
+        float world_y = 0.0F;
+        float world_z = 0.0F;
+        bool has_world_pos = false;
     };
 
     struct Page
@@ -456,6 +472,16 @@ struct FieldMotion
         float to_x = 0.0F;
         float to_y = 0.0F;
         float to_depth = 0.0F;
+        PreProjVertex from_preproj{};
+        PreProjVertex to_preproj{};
+        float anchor_from_wx = 0.0F;
+        float anchor_from_wy = 0.0F;
+        float anchor_from_wz = 0.0F;
+        float anchor_to_wx = 0.0F;
+        float anchor_to_wy = 0.0F;
+        float anchor_to_wz = 0.0F;
+        bool has_world_anchor = false;
+        bool is_overlay = false;
         bool matched = false;
     };
 
@@ -482,11 +508,14 @@ struct FieldMotion
     {
         bool valid = false;
         bool has_light_mask = false;
+        bool has_camera_pair = false;
         std::uint8_t clear_r = 0;
         std::uint8_t clear_g = 0;
         std::uint8_t clear_b = 0;
         int extra_cols = 0;
         std::uint64_t tex_cache_gen = 0;
+        psx::FieldCameraSnapshot prev_camera{};
+        psx::FieldCameraSnapshot cur_camera{};
         std::vector<GpuVertex> vertices;
         std::vector<MotionDelta> deltas;
         std::vector<std::uint16_t> indices;
@@ -497,6 +526,11 @@ struct FieldMotion
     // Each camera update prepares packets for the next page flip.
     std::uint64_t draw_tick = 0;
     std::uint64_t queued_tick = 0;
+    psx::FieldCameraSnapshot queued_camera{};
+    psx::FieldCameraSnapshot prev_camera{};
+    psx::FieldCameraSnapshot cur_camera{};
+    std::uint64_t prev_epoch = 0U;
+    std::uint64_t cur_epoch = 0U;
     bool queued_continuous = false;
     bool tracking = false;
     bool rendering = false;
@@ -504,6 +538,7 @@ struct FieldMotion
     unsigned width = 0;
     unsigned scale = 0;
     std::array<std::uint64_t, kQuadVertices> sources{};
+    std::array<PreProjVertex, kQuadVertices> pending_preproj{};
     psx::PrimitiveOwner owner;
     std::uint32_t owner_part = 0;
     Page previous;

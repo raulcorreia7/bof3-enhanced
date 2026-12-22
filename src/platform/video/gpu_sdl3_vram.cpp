@@ -85,6 +85,14 @@ void ResetMotionFrameState(FieldMotion& motion)
 {
     motion.draw_tick = motion.queued_tick;
     motion.queued_tick = 0;
+    motion.prev_camera = motion.cur_camera;
+    motion.cur_camera = motion.queued_camera;
+    motion.prev_epoch = motion.cur_epoch;
+    if (motion.queued_camera.valid)
+    {
+        motion.cur_epoch = motion.queued_camera.epoch;
+    }
+    motion.queued_camera = {};
     motion.tracking = true;
     motion.tracked = 0;
     motion.matched = 0;
@@ -95,6 +103,9 @@ void ResetMotionFrameState(FieldMotion& motion)
     motion.batch_deltas.clear();
     motion.fractional.valid = false;
     motion.fractional.has_light_mask = false;
+    motion.fractional.has_camera_pair = false;
+    motion.fractional.prev_camera = {};
+    motion.fractional.cur_camera = {};
     motion.fractional.vertices.clear();
     motion.fractional.deltas.clear();
     motion.fractional.indices.clear();
@@ -156,6 +167,26 @@ void QueueWideSeed(const SDL_Rect& area)
                   targets.wide_msaa_needs_resolve, area);
 }
 
+void InitFractionalFrame(FieldMotion& motion, const GpuContext& gpu, std::uint8_t r, std::uint8_t g,
+                         std::uint8_t b) noexcept
+{
+    if (gpu.motion_state.motion_interpolation_mode <
+        static_cast<int>(MotionInterpolationMode::Smooth))
+    {
+        return;
+    }
+    motion.fractional.valid = true;
+    motion.fractional.clear_r = r;
+    motion.fractional.clear_g = g;
+    motion.fractional.clear_b = b;
+    motion.fractional.extra_cols = psx::WidescreenHostExtraCols();
+    motion.fractional.tex_cache_gen = gpu.tex_cache.tex_scale_generation;
+    motion.fractional.prev_camera = motion.prev_camera;
+    motion.fractional.cur_camera = motion.cur_camera;
+    motion.fractional.has_camera_pair = motion.prev_camera.valid && motion.cur_camera.valid &&
+                                        motion.prev_camera.epoch == motion.cur_camera.epoch;
+}
+
 void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b)
 {
     auto& gpu = ActiveGpu();
@@ -172,8 +203,10 @@ void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::u
                              : SDL_GPU_SAMPLECOUNT_1;
     const bool same_size =
         motion.width == width && motion.scale == scale && motion.samples == samples;
-    motion.rendering = same_size && motion.queued_continuous && motion.page == gpu.disp_y &&
-                       motion.draw_tick + 2U == motion.queued_tick;
+    const bool epoch_cut = motion.queued_camera.valid && motion.cur_camera.valid &&
+                           motion.queued_camera.epoch != motion.cur_epoch;
+    motion.rendering = same_size && !epoch_cut && motion.queued_continuous &&
+                       motion.page == gpu.disp_y && motion.draw_tick + 2U == motion.queued_tick;
     ResetMotionFrameState(motion);
     motion.page = area.y;
     if (!same_size)
@@ -188,16 +221,7 @@ void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::u
     constexpr float kMidpointAlpha = 0.5F;
     motion.rendered_alpha = kMidpointAlpha;
     motion.target_is_midpoint = true;
-    if (gpu.motion_state.motion_interpolation_mode >=
-        static_cast<int>(MotionInterpolationMode::Smooth))
-    {
-        motion.fractional.valid = true;
-        motion.fractional.clear_r = r;
-        motion.fractional.clear_g = g;
-        motion.fractional.clear_b = b;
-        motion.fractional.extra_cols = psx::WidescreenHostExtraCols();
-        motion.fractional.tex_cache_gen = gpu.tex_cache.tex_scale_generation;
-    }
+    InitFractionalFrame(motion, gpu, r, g, b);
     const SDL_Rect clear_rect =
         ScaleRect(WideScissorRect(area, psx::WidescreenHostExtraCols()), scale);
     FillTargetRect(motion.target.Get(), width * scale, kWideBaseHeight * scale, clear_rect, r, g,

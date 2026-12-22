@@ -1220,13 +1220,24 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     }
 }
 
-std::int64_t ComputeHighHzPresentIntervalNs(bool /*allow_idle_present*/, bool /*driver_vsync*/,
-                                            std::int64_t /*vblank_duration_ns*/,
-                                            double /*display_hz*/) noexcept
+std::int64_t ComputeHighHzPresentIntervalNs(bool allow_idle_present, bool /*driver_vsync*/,
+                                            std::int64_t vblank_duration_ns,
+                                            double display_hz) noexcept
 {
-    // Interpolation is hard-capped at the console's 60 Hz VBlank cadence; never schedule >60 Hz
-    // idle interpolated presents.
-    return 0;
+    if (!allow_idle_present || vblank_duration_ns <= 0 ||
+        MotionInterpolationModeValue() < static_cast<int>(MotionInterpolationMode::Smooth))
+    {
+        return 0;
+    }
+    const double console_hz = static_cast<double>(core::FrameClock::kNsPerSecond) /
+                              static_cast<double>(vblank_duration_ns);
+    if (display_hz <= console_hz * core::kIdleInterpolationRefreshMargin)
+    {
+        return 0;
+    }
+    return std::max<std::int64_t>(
+        kMinPresentIntervalNs,
+        std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / display_hz));
 }
 
 using SteadyTp = std::chrono::steady_clock::time_point;
@@ -1411,11 +1422,25 @@ void PacedLoop::PlanFollowVsync(PacedPlan& out, bool allow_idle_present, bool dr
         SleepIfIdleBeforeTick(out, allow_idle_present, driver_vsync, m_next_present_tp, vblank_ns);
 }
 
-void PacedLoop::PlanUnlimited(PacedPlan& out, bool /*allow_idle_present*/,
-                              std::int64_t vblank_ns) noexcept
+void PacedLoop::PlanUnlimited(PacedPlan& out, bool allow_idle_present,
+                              std::int64_t vblank_ns) const noexcept
 {
-    // Hard 60 Hz cap on presentation/interpolation: present only on simulated console VBlanks
-    // and sleep cleanly between VBlanks instead of re-presenting above 60 fps.
+    const double console_hz =
+        static_cast<double>(core::FrameClock::kNsPerSecond) / static_cast<double>(vblank_ns);
+    constexpr double kMaxHighHzPresentHz = 360.0;
+    const bool smooth_mode =
+        MotionInterpolationModeValue() >= static_cast<int>(MotionInterpolationMode::Smooth);
+    if (allow_idle_present && smooth_mode &&
+        m_display_hz > console_hz * core::kIdleInterpolationRefreshMargin)
+    {
+        const double target_hz = std::min(m_display_hz, kMaxHighHzPresentHz);
+        out.present_interval_ns = std::max<std::int64_t>(
+            kMinPresentIntervalNs,
+            std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / target_hz));
+        out.idle_present = true;
+        out.present = true;
+        return;
+    }
     out.present = out.vblanks > 0U;
     out.present_interval_ns = 0;
     if (out.vblanks == 0U && out.clock_plan.time_to_next_tick_ns > 0)
@@ -1455,11 +1480,12 @@ void PacedLoop::PlanExplicitRate(PacedPlan& out, bool allow_idle_present, bool d
     out.present_interval_ns = std::max<std::int64_t>(
         kMinPresentIntervalNs,
         std::llround(static_cast<double>(core::FrameClock::kNsPerSecond) / target_hz));
-    (void)allow_idle_present;
     const double console_hz =
         static_cast<double>(core::FrameClock::kNsPerSecond) / static_cast<double>(vblank_ns);
-    // Hard 60 Hz cap on interpolation: never synthesize >60 Hz idle presents.
-    const bool idle_allowed = false;
+    const bool idle_allowed =
+        allow_idle_present &&
+        MotionInterpolationModeValue() >= static_cast<int>(MotionInterpolationMode::Smooth) &&
+        target_hz > console_hz * core::kIdleInterpolationRefreshMargin;
     out.idle_present = idle_allowed;
     // When driver VSync already caps presentation at or below target_hz, or when target_hz is at
     // or above the console VBlank rate, every simulated VBlank can present without exceeding
@@ -1530,8 +1556,9 @@ std::chrono::steady_clock::time_point PacedLoop::PresentFrame(IHostVideo& video,
     // Under driver VSync, completion aligns to hardware VBlank; under software pacing, anchor
     // to present_start on the effective console/limit cadence so Present() lands on a flat grid.
     const std::int64_t pace_interval_ns =
-        plan.driver_vsync ? plan.present_interval_ns
-                          : std::max(plan.present_interval_ns, m_clock.VBlankDurationNs());
+        plan.driver_vsync || (plan.idle_present && plan.present_interval_ns > 0)
+            ? plan.present_interval_ns
+            : std::max(plan.present_interval_ns, m_clock.VBlankDurationNs());
     const SteadyTp anchor = plan.driver_vsync ? present_end : present_start;
     m_next_present_tp = AdvanceNextPresentTime(m_next_present_tp, anchor, pace_interval_ns);
     return present_end;
@@ -1584,19 +1611,21 @@ void WaitBeforeSoftwarePresent(SteadyTp sim_end, SteadyTp next_present,
     }
 }
 
-void UpdateMotionAlpha(const core::FrameClock& clock, int frame_limit, double display_hz,
-                       const PacedPlan& plan, bool uncapped) noexcept
+void UpdateMotionAlpha(const PacedPlan& plan, bool uncapped) noexcept
 {
-    const double console_hz = clock.VBlankDurationNs() > 0
-                                  ? (static_cast<double>(core::FrameClock::kNsPerSecond) /
-                                     static_cast<double>(clock.VBlankDurationNs()))
-                                  : 60.0;
-    const bool high_hz_present =
-        !uncapped && plan.idle_present &&
-        (plan.vblanks == 0U || (plan.driver_vsync && frame_limit == core::kFrameLimitFollowVsync &&
-                                display_hz > console_hz * 1.05));
+    const bool high_hz_present = !uncapped && plan.idle_present;
     SetMotionInterpolationAlpha(high_hz_present ? static_cast<float>(plan.clock_plan.alpha) : 0.0F,
                                 high_hz_present);
+}
+
+std::int64_t ResolveSoftwarePresentIntervalNs(const PacedPlan& plan,
+                                              std::int64_t vblank_ns) noexcept
+{
+    if (plan.idle_present && plan.present_interval_ns > 0)
+    {
+        return plan.present_interval_ns;
+    }
+    return std::max(plan.present_interval_ns, vblank_ns);
 }
 } // namespace
 
@@ -1604,12 +1633,13 @@ PacedTickTiming PacedLoop::EndTick(IHostVideo& video, const PacedPlan& plan, boo
                                    bool flush)
 {
     CORE_ZONE_SCOPED_N("PacedLoop::EndTick");
-    UpdateMotionAlpha(m_clock, m_frame_limit, m_display_hz, plan, uncapped);
+    UpdateMotionAlpha(plan, uncapped);
     const auto sim_end = std::chrono::steady_clock::now();
     if (!uncapped && !plan.driver_vsync && plan.present)
     {
-        WaitBeforeSoftwarePresent(sim_end, m_next_present_tp,
-                                  std::max(plan.present_interval_ns, m_clock.VBlankDurationNs()));
+        WaitBeforeSoftwarePresent(
+            sim_end, m_next_present_tp,
+            ResolveSoftwarePresentIntervalNs(plan, m_clock.VBlankDurationNs()));
     }
     const auto present_start = std::chrono::steady_clock::now();
     const auto present_end = PresentFrame(video, plan, flush, present_start);
