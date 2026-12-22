@@ -18,13 +18,14 @@ ANDROID_HOME ?= $(HOME)/Android/sdk
 ANDROID_NDK_VERSION := 30.0.16248370
 ANDROID_NDK_HOME ?= $(if $(wildcard $(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)/build/cmake/android.toolchain.cmake),$(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION),$(if $(wildcard /opt/android-ndk/build/cmake/android.toolchain.cmake),/opt/android-ndk,$(ANDROID_HOME)/ndk/$(ANDROID_NDK_VERSION)))
 ANDROID_ABI ?= arm64-v8a
-ANDROID_BUILD_DIR ?= build/android-$(ANDROID_ABI)
+ANDROID_PRESET := $(if $(filter x86_64,$(ANDROID_ABI)),android-x86_64,android-arm64)
+ANDROID_BUILD_DIR ?= build/$(ANDROID_PRESET)
 ANDROID_TEST_DIR := build/android-tests
 GIT_CLIFF ?= $(if $(shell command -v git-cliff 2>/dev/null),git-cliff,uvx --quiet git-cliff@2.10.1)
 KACL ?= $(if $(shell command -v kacl-cli 2>/dev/null),kacl-cli,uvx --quiet --from python-kacl==0.6.7 kacl-cli)
 
 .DEFAULT_GOAL := help
-.PHONY: help doctor setup sync presets decomp-bump dev build release debug test-dev classic test-classic headers tests pgo package deploy android android-test bof3-classic-psx wasm-dev wasm-release test-wasm changelog release-check release-notes release-prepare run run-dev test test-asan test-rpi3 test-steamdeck slice sim soak bench format format-check check-luau check-boundaries lint check-fast check clean distclean
+.PHONY: help doctor setup sync presets decomp-bump dev build release debug test-dev classic test-classic headers tests pgo package deploy android android-test bof3-classic-psx wasm-dev wasm-release test-wasm changelog release-check release-notes release-prepare run run-dev test test-asan test-rpi3 test-steamdeck slice sim soak bench format format-check check-luau check-boundaries lint check-fast check clean distclean distclean-all
 
 ##@ Start
 help: ## Show available targets.
@@ -88,7 +89,7 @@ deploy: ## Build, package, verify, and sync to remote target.
 	tools/deploy.sh update $(DEPLOY_ARGS)
 
 android: ## Build test-signed Enhanced APK (ANDROID_ABI=arm64-v8a|x86_64).
-	ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" cmake --preset android-arm64 -B "$(ANDROID_BUILD_DIR)" -DANDROID_ABI=$(ANDROID_ABI) -DBOF3_DECOMP_DIR="$(BOF3_DECOMP_DIR)" -DBOF3_GAME=ON -DBOF3_ANDROID_APP=ON -DBOF3_SIM=OFF -DPython3_EXECUTABLE="$(shell command -v $(PYTHON))" $(CMAKE_ARGS)
+	ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" cmake --preset $(ANDROID_PRESET) -B "$(ANDROID_BUILD_DIR)" -DANDROID_ABI=$(ANDROID_ABI) -DBOF3_DECOMP_DIR="$(BOF3_DECOMP_DIR)" -DBOF3_GAME=ON -DBOF3_ANDROID_APP=ON -DBOF3_SIM=OFF -DPython3_EXECUTABLE="$(shell command -v $(PYTHON))" $(CMAKE_ARGS)
 	cmake --build "$(ANDROID_BUILD_DIR)" --target bof3-enhanced bof3_game_module -j $(JOBS)
 	ANDROID_HOME="$(ANDROID_HOME)" ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" $(PYTHON) android/build.py "$(ANDROID_BUILD_DIR)" --test-sign
 
@@ -186,7 +187,11 @@ check: format-check build headers lint test ## Full gate: format, build, headers
 	$(if $(DISC),$(MAKE) slice DISC="$(DISC)")
 
 ##@ Housekeeping
-clean: ## Remove build/.
-	rm -rf build
+clean: ## Remove the active PRESET build directory (build/<PRESET>).
+	rm -rf "$(BUILD_DIR)"
 
-distclean: clean ## Remove all generated build output.
+distclean: ## Remove build/ contents while preserving build/.ccache.
+	@if [ -d build ]; then find build -mindepth 1 -maxdepth 1 ! -name '.ccache' -exec rm -rf -- {} +; fi
+
+distclean-all: ## Remove all of build/ including build/.ccache.
+	rm -rf build
