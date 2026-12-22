@@ -3693,10 +3693,45 @@ void TestOptions()
     CheckHardenedSettingsBounds();
 }
 
+void CheckUiFontSettingsRoundTrip()
+{
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path folder = fs::temp_directory_path() / ("bof3-uifont-" + std::to_string(stamp));
+    fs::create_directories(folder);
+    const fs::path file = folder / "ui-font.toml";
+
+    Settings defaults{};
+    CHECK(defaults.ui_font == 0);
+
+    constexpr std::array<std::pair<std::string_view, int>, 3> kModes = {
+        {{"game", 0}, {"pixel", 1}, {"modern", 2}}};
+    for (const auto& [name, value] : kModes)
+    {
+        std::ofstream(file) << "schema_version = 1\n[display.hud]\n"
+                            << "ui_font = \"" << name << "\"\n";
+        CHECK(ReadSettings(file).ui_font == value);
+
+        Settings s{};
+        CHECK(ApplySettingAssignment(s, std::format("video.ui_font={}", name)));
+        CHECK(s.ui_font == value);
+        CHECK(SaveSettings(file, s));
+        CHECK(ReadSettings(file).ui_font == value);
+    }
+
+    std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_font = \"bogus\"\n";
+    CHECK(ReadSettings(file).ui_font == 0);
+
+    Settings invalid{};
+    CHECK(!ApplySettingAssignment(invalid, "video.ui_font=bogus"));
+    CHECK(invalid.ui_font == 0);
+    fs::remove_all(folder);
+}
+
 int RunEngineTest()
 {
     TestProgramImages();
     TestOptions();
+    CheckUiFontSettingsRoundTrip();
     if (RunInputHotplugTest() != 0)
     {
         ++g_failures;

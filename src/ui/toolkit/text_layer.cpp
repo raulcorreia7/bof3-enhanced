@@ -8,7 +8,7 @@
 #include "ui/screens/internal.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
-#include "ui/toolkit/theme.h"
+#include "ui/toolkit/game_font.h"
 
 #include <cmath>
 #include <cstddef>
@@ -54,7 +54,7 @@ machine::TextCluster TextLayer::MeasureNext(std::string_view text) const
     return {end, static_cast<int>(std::ceil(size.x)), cp == U' ' || cp >= U'\u2e80'};
 }
 
-bool TextLayer::Draw(std::string_view text, int x, int y, int width, int height)
+bool TextLayer::Draw(std::string_view text, int x, int y, int width, int height, int palette)
 {
     if (m_owner.cfg.machine == nullptr || m_owner.active_backend == nullptr)
     {
@@ -66,7 +66,7 @@ bool TextLayer::Draw(std::string_view text, int x, int y, int width, int height)
         m_runs.clear();
         m_frame = frame;
     }
-    m_runs.push_back({std::string(text), x, y, width, height});
+    m_runs.push_back({std::string(text), x, y, width, height, palette});
     return true;
 }
 
@@ -102,9 +102,11 @@ void TextLayer::Render()
         {
             font *= width / measured.x;
         }
-        canvas.GameTextFallback({x + sx, y + sy}, font, ui::Color({0.0F, 0.0F, 0.0F, 1.0F}),
-                                run.text, false);
-        canvas.GameTextFallback({x, y}, font, ui::Color(theme::kGameTextPrimary), run.text, false);
+        const ui::Color32 shadow = ui::Color(ui::GameTextShadowColor());
+        const ui::Color32 fg = ui::Color(ui::GameTextPaletteColor(run.palette));
+        canvas.GameTextFallback({std::floor(x + sx), std::floor(y + sy)}, font, shadow, run.text,
+                                false);
+        canvas.GameTextFallback({std::floor(x), std::floor(y)}, font, fg, run.text, false);
     }
 }
 }

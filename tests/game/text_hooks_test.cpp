@@ -59,9 +59,10 @@ public:
         return {1, 6, false};
     }
 
-    bool Draw(std::string_view text, int /*x*/, int /*y*/, int /*width*/, int /*height*/) override
+    bool Draw(std::string_view text, int /*x*/, int /*y*/, int /*width*/, int /*height*/,
+              int palette = 0) override
     {
-        Check(text == "Z");
+        Check(text == "Z" && palette == 3);
         return true;
     }
 };
@@ -111,9 +112,9 @@ public:
         return {1, 6, false};
     }
 
-    bool Draw(std::string_view text, int x, int y, int width, int height) override
+    bool Draw(std::string_view text, int x, int y, int width, int height, int palette = 0) override
     {
-        Check(x == 8 && y == 16 && width == 6 && height == 12);
+        Check(x == 8 && y == 16 && width == 6 && height == 12 && palette == 3);
         rendered += text;
         return true;
     }

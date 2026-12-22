@@ -8,6 +8,7 @@
 #include "platform/window/host_events.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/font_atlas.h"
+#include "ui/toolkit/game_font.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_keyboard.h>
@@ -544,6 +545,12 @@ struct NativeDrawList
         }
     }
 
+    void RescaleManagedTexV(TextureHandle target, float factor)
+    {
+        ForEachCmdVertex([target](const NativeCmd& c) { return c.managed_tex != target; },
+                         [factor](DrawVertex& v) { v.v *= factor; });
+    }
+
     void RescaleAtlasV(float factor)
     {
         ForEachCmdVertex([](const NativeCmd& c)
@@ -561,6 +568,215 @@ struct NativeDrawList
                              v.v = uv.y;
                          });
         white_uv = uv;
+    }
+};
+
+struct PackedPixelGlyph
+{
+    float u0 = 0.0F;
+    float v0 = 0.0F;
+    float u1 = 0.0F;
+    float v1 = 0.0F;
+    int width = 0;
+    int height = 0;
+    int bearing_x = 0;
+    int advance = 0;
+    bool visible = false;
+};
+
+struct PixelFontAtlas
+{
+    static constexpr int kWidth = 512;
+    static constexpr int kInitialHeight = 256;
+    static constexpr int kMaxHeight = 2048;
+    static constexpr int kPad = 1;
+    static constexpr std::size_t kRgbaBytes = 4U;
+
+    int height = kInitialHeight;
+    int cursor_x = kPad;
+    int cursor_y = kPad;
+    int row_h = 0;
+    bool dirty = true;
+    std::uint32_t generation = 0U;
+    std::vector<std::uint8_t> rgba;
+    std::unordered_map<char32_t, PackedPixelGlyph> cache;
+    TextureHandle tex_handle = kInvalidTexture;
+
+    void Reset()
+    {
+        height = kInitialHeight;
+        cursor_x = kPad;
+        cursor_y = kPad;
+        row_h = 0;
+        rgba.assign(
+            static_cast<std::size_t>(kWidth) * static_cast<std::size_t>(height) * kRgbaBytes, 0U);
+        cache.clear();
+        dirty = true;
+        ++generation;
+    }
+
+    bool EnsureSpace(int w, int h, int& out_x, int& out_y)
+    {
+        if (rgba.empty())
+        {
+            Reset();
+        }
+        if (cursor_x + w + kPad > kWidth)
+        {
+            cursor_x = kPad;
+            cursor_y += row_h + kPad;
+            row_h = 0;
+        }
+        while (cursor_y + h + kPad > height)
+        {
+            if (height >= kMaxHeight)
+            {
+                return false;
+            }
+            const int old_h = height;
+            height = std::min(height * 2, kMaxHeight);
+            rgba.resize(static_cast<std::size_t>(kWidth) * static_cast<std::size_t>(height) *
+                            kRgbaBytes,
+                        0U);
+            const float scale_v = static_cast<float>(old_h) / static_cast<float>(height);
+            for (auto& [cp, entry] : cache)
+            {
+                (void)cp;
+                entry.v0 *= scale_v;
+                entry.v1 *= scale_v;
+            }
+            ++generation;
+        }
+        out_x = cursor_x;
+        out_y = cursor_y;
+        cursor_x += w + kPad;
+        row_h = std::max(row_h, h);
+        return true;
+    }
+
+    void PutPixel(int x, int y) noexcept
+    {
+        const std::size_t off = ((static_cast<std::size_t>(y) * static_cast<std::size_t>(kWidth)) +
+                                 static_cast<std::size_t>(x)) *
+                                kRgbaBytes;
+        constexpr std::uint8_t kOpaque = 255U;
+        constexpr std::size_t kAlphaChannelOffset = 3U;
+        rgba[off + 0U] = kOpaque;
+        rgba[off + 1U] = kOpaque;
+        rgba[off + 2U] = kOpaque;
+        rgba[off + kAlphaChannelOffset] = kOpaque;
+    }
+
+    PackedPixelGlyph PackBitmap(const BitmapGlyph& bitmap)
+    {
+        constexpr int kH = static_cast<int>(BitmapGlyph::kHeight);
+        PackedPixelGlyph out{.width = bitmap.width, .height = kH, .advance = bitmap.width};
+        if (std::ranges::all_of(bitmap.rows, [](std::uint16_t r) { return r == 0U; }))
+        {
+            return out;
+        }
+        int px = 0;
+        int py = 0;
+        if (!EnsureSpace(bitmap.width, kH, px, py))
+        {
+            return out;
+        }
+        const auto w = static_cast<std::size_t>(bitmap.width);
+        for (std::size_t y = 0U; y < bitmap.rows.size(); ++y)
+        {
+            for (std::size_t x = 0U; x < w; ++x)
+            {
+                if ((bitmap.rows[y] & (1U << (w - 1U - x))) != 0U)
+                {
+                    PutPixel(px + static_cast<int>(x), py + static_cast<int>(y));
+                }
+            }
+        }
+        const float inv_w = 1.0F / static_cast<float>(kWidth);
+        const float inv_h = 1.0F / static_cast<float>(height);
+        out.u0 = static_cast<float>(px) * inv_w;
+        out.v0 = static_cast<float>(py) * inv_h;
+        out.u1 = static_cast<float>(px + bitmap.width) * inv_w;
+        out.v1 = static_cast<float>(py + kH) * inv_h;
+        out.visible = true;
+        dirty = true;
+        return out;
+    }
+
+    PackedPixelGlyph PackGameGlyph(const GamePixelGlyph& glyph)
+    {
+        PackedPixelGlyph out{
+            .width = glyph.width,
+            .height = kGamePixelGlyphHeight,
+            .bearing_x = glyph.bearing_x,
+            .advance = glyph.advance,
+        };
+        if (std::ranges::all_of(glyph.rows, [](std::uint8_t r) { return r == 0U; }))
+        {
+            return out;
+        }
+        int px = 0;
+        int py = 0;
+        if (!EnsureSpace(glyph.width, kGamePixelGlyphHeight, px, py))
+        {
+            return out;
+        }
+        constexpr std::uint8_t kHighBitMask = 0x80U;
+        for (int y = 0; y < kGamePixelGlyphHeight; ++y)
+        {
+            const std::uint8_t row = glyph.rows[static_cast<std::size_t>(y)];
+            for (int x = 0; x < glyph.width; ++x)
+            {
+                if ((row & (kHighBitMask >> static_cast<unsigned>(x))) != 0U)
+                {
+                    PutPixel(px + x, py + y);
+                }
+            }
+        }
+        const float inv_w = 1.0F / static_cast<float>(kWidth);
+        const float inv_h = 1.0F / static_cast<float>(height);
+        out.u0 = static_cast<float>(px) * inv_w;
+        out.v0 = static_cast<float>(py) * inv_h;
+        out.u1 = static_cast<float>(px + glyph.width) * inv_w;
+        out.v1 = static_cast<float>(py + kGamePixelGlyphHeight) * inv_h;
+        out.visible = true;
+        dirty = true;
+        return out;
+    }
+
+    static const BitmapGlyph* FindHexGlyph(const Localization* localization, char32_t cp) noexcept
+    {
+        constexpr auto kFirstNonAscii = 0x80U;
+        if (cp < kFirstNonAscii || localization == nullptr)
+        {
+            return nullptr;
+        }
+        for (const auto* font :
+             {&localization->ModFont(), &localization->Font(), &localization->LanguageFont()})
+        {
+            if (const auto* glyph = font->Find(cp))
+            {
+                return glyph;
+            }
+        }
+        return nullptr;
+    }
+
+    const PackedPixelGlyph* LookupOrPack(char32_t cp, const Localization* localization)
+    {
+        if (const auto it = cache.find(cp); it != cache.end())
+        {
+            return &it->second;
+        }
+        if (const auto* hex = FindHexGlyph(localization, cp))
+        {
+            return &cache.emplace(cp, PackBitmap(*hex)).first->second;
+        }
+        if (const auto* game = LookupGamePixelGlyph(cp))
+        {
+            return &cache.emplace(cp, PackGameGlyph(*game)).first->second;
+        }
+        return nullptr;
     }
 };
 
@@ -890,6 +1106,7 @@ struct Backend::Impl
         if (m_font_revision != current_rev)
         {
             m_atlas.Reset();
+            m_pixel_atlas.Reset();
             m_font_revision = current_rev;
         }
         if (m_gpu_mode && m_window != nullptr)
@@ -1047,7 +1264,48 @@ struct Backend::Impl
         {
             return {};
         }
+        if (layout == FontLayout::Game)
+        {
+            return MeasureGameText(text, size, bold);
+        }
         return m_atlas.MeasureText(text, size, bold, layout);
+    }
+
+    [[nodiscard]] Vec2 MeasureGameText(std::string_view text, float size, bool bold) const
+    {
+        float line_w = 0.0F;
+        float max_w = 0.0F;
+        float total_h = size;
+        std::size_t idx = 0U;
+        while (idx < text.size())
+        {
+            const std::size_t start = idx;
+            const char32_t cp = NextUtf8Codepoint(text, idx);
+            if (cp == U'\r')
+            {
+                continue;
+            }
+            if (cp == U'\n')
+            {
+                max_w = std::max(max_w, line_w);
+                line_w = 0.0F;
+                total_h += size;
+                continue;
+            }
+            if (const auto* pg = m_pixel_atlas.LookupOrPack(cp, m_localization))
+            {
+                const float scale = size / static_cast<float>(pg->height);
+                line_w += static_cast<float>(pg->advance) * scale;
+            }
+            else
+            {
+                line_w +=
+                    m_atlas
+                        .MeasureText(text.substr(start, idx - start), size, bold, FontLayout::Game)
+                        .x;
+            }
+        }
+        return {std::max(max_w, line_w), total_h};
     }
 
     [[nodiscard]] std::string FitText(std::string_view text, float size, float max_w, bool bold,
@@ -1224,7 +1482,14 @@ struct Backend::Impl
                 y += size;
                 continue;
             }
-            EmitGlyph(dl, cp, baked_size, bold, layout, scale, col, x, y);
+            if (layout == FontLayout::Game)
+            {
+                EmitGameGlyph(dl, cp, size, baked_size, bold, scale, col, x, y);
+            }
+            else
+            {
+                EmitGlyph(dl, cp, baked_size, bold, layout, scale, col, x, y);
+            }
         }
     }
 
@@ -1272,6 +1537,73 @@ struct Backend::Impl
     }
 
 private:
+    void EnsurePixelTexture()
+    {
+        if (m_pixel_atlas.tex_handle == kInvalidTexture)
+        {
+            if (m_pixel_atlas.rgba.empty())
+            {
+                m_pixel_atlas.Reset();
+            }
+            m_pixel_atlas.tex_handle = m_next_tex_handle++;
+            ManagedNativeTexture tex;
+            tex.width = PixelFontAtlas::kWidth;
+            tex.height = m_pixel_atlas.height;
+            tex.filter = Backend::TexFilter::Nearest;
+            tex.rgba = m_pixel_atlas.rgba;
+            tex.uploaded = false;
+            m_textures.emplace(m_pixel_atlas.tex_handle, std::move(tex));
+            m_pixel_atlas.dirty = false;
+            return;
+        }
+        if (!m_pixel_atlas.dirty)
+        {
+            return;
+        }
+        if (const auto it = m_textures.find(m_pixel_atlas.tex_handle); it != m_textures.end())
+        {
+            if (it->second.height != m_pixel_atlas.height)
+            {
+                m_batcher.ReleaseTexture(it->second.gpu_tex);
+                it->second.height = m_pixel_atlas.height;
+            }
+            it->second.rgba = m_pixel_atlas.rgba;
+            it->second.uploaded = false;
+        }
+        m_pixel_atlas.dirty = false;
+    }
+
+    void EmitGameGlyph(NativeDrawList& dl, char32_t cp, float size, float baked_size, bool bold,
+                       float scale, Color32 col, float& x, float y)
+    {
+        const std::uint32_t prev_gen = m_pixel_atlas.generation;
+        const int prev_h = m_pixel_atlas.height;
+        const auto* pg = m_pixel_atlas.LookupOrPack(cp, m_localization);
+        if (pg == nullptr)
+        {
+            EmitGlyph(dl, cp, baked_size, bold, FontLayout::Game, scale, col, x, y);
+            return;
+        }
+        EnsurePixelTexture();
+        if (m_pixel_atlas.generation != prev_gen && m_pixel_atlas.height > prev_h)
+        {
+            const float factor =
+                static_cast<float>(prev_h) / static_cast<float>(m_pixel_atlas.height);
+            m_bg.RescaleManagedTexV(m_pixel_atlas.tex_handle, factor);
+            m_fg.RescaleManagedTexV(m_pixel_atlas.tex_handle, factor);
+        }
+        const float cell_scale = size / static_cast<float>(pg->height);
+        if (pg->visible)
+        {
+            const float gx = x - (static_cast<float>(pg->bearing_x) * cell_scale);
+            const float gw = static_cast<float>(pg->width) * cell_scale;
+            const float gh = static_cast<float>(pg->height) * cell_scale;
+            dl.PushQuad({gx, y}, {gx + gw, y + gh}, {pg->u0, pg->v0}, {pg->u1, pg->v1}, col, col,
+                        col, col, nullptr, m_pixel_atlas.tex_handle, false);
+        }
+        x += static_cast<float>(pg->advance) * cell_scale;
+    }
+
     void EmitGlyph(NativeDrawList& dl, char32_t cp, float baked_size, bool bold, FontLayout layout,
                    float scale, Color32 col, float& x, float y)
     {
@@ -1367,6 +1699,10 @@ private:
 
     void SyncManagedTextures(SDL_GPUCommandBuffer* cmd)
     {
+        if (m_pixel_atlas.dirty && m_pixel_atlas.tex_handle != kInvalidTexture)
+        {
+            EnsurePixelTexture();
+        }
         for (auto& [handle, tex] : m_textures)
         {
             (void)handle;
@@ -1388,6 +1724,7 @@ private:
 
     const Localization* m_localization = nullptr;
     mutable FontAtlas m_atlas;
+    mutable PixelFontAtlas m_pixel_atlas;
     std::uint64_t m_font_revision = 0U;
     frontend::UI2dBatcher m_batcher;
     SDL_Window* m_window = nullptr;

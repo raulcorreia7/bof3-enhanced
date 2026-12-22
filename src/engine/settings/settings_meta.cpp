@@ -211,6 +211,8 @@ constexpr SettingMetadata kMeta[] = {
      "vision", false, true, false, false},
     {"video.hud_corner", "display.hud", "Performance HUD", 30, "", "", "hud position corner", "",
      false, false, false, false},
+    {"video.ui_font", "display.hud", "Overlays", 35, "", "", "ui font pixel bof3 typeface modern",
+     "", false, false, false, false},
     {"gameplay.input_display", "display.hud", "Overlays", 40, "", "", "controller input overlay",
      "", false, false, false, false},
     {"gameplay.info_panel", "display.hud", "Overlays", 50, "", "", "enemy hp info panel", "", false,

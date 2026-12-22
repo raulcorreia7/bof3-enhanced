@@ -183,6 +183,6 @@ bool TextRuntime::Draw(const TextCell& cell, TextPosition position)
     const bool small = position.style == HOOK_TEXT_SMALL || position.style == HOOK_TEXT_SMALL_ALT ||
                        position.style == HOOK_TEXT_GLYPH;
     return m_output.Draw(cell.text, position.x, position.y, cell.advance,
-                         small ? kSmallGlyphHeight : kNormalGlyphHeight);
+                         small ? kSmallGlyphHeight : kNormalGlyphHeight, position.palette);
 }
 }
