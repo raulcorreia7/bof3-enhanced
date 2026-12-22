@@ -22,7 +22,7 @@ namespace modding::v1
 
 inline constexpr std::string_view kInternalsCapability = "internals";
 inline constexpr std::string_view kUnrestrictedCapability = "unrestricted";
-inline constexpr int kApiVersion = 2;
+inline constexpr int kApiVersion = 1;
 
 struct Limits
 {

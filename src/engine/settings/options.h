@@ -45,7 +45,7 @@ inline constexpr int kFrameLimitAdaptive = core::kFrameLimitAdaptive;
 inline constexpr int kFrameLimitUnlimited = core::kFrameLimitUnlimited;
 inline constexpr int kMinExplicitFrameLimitFps = core::kMinExplicitFrameLimitFps;
 inline constexpr int kMaxExplicitFrameLimitFps = core::kMaxExplicitFrameLimitFps;
-inline constexpr int kSettingsSchemaVersion = 2;
+inline constexpr int kSettingsSchemaVersion = 1;
 inline constexpr std::array<int, machine::kMaxSortLists> kDefaultSortOrders = []() constexpr
 {
     std::array<int, machine::kMaxSortLists> values{};
@@ -71,6 +71,7 @@ struct ShotPresentSize
 struct Options
 {
     OpeningTier opening_tier = OpeningTier::Auto;
+    bool opening_tier_given = false;
     std::filesystem::path disc;
     std::filesystem::path config;
     std::vector<std::filesystem::path> packs;
@@ -259,6 +260,7 @@ struct Settings
     bool suspend_on_quit = false;
     bool auto_save_area = false;
     bool skip_logo = false;
+    int opening_movie_tier = 0;
     bool title_settings_shortcut = true;
     int crash_backup_minutes = 0;
     bool fast_cd_load = false;

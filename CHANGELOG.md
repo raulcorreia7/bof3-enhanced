@@ -8,14 +8,22 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
-- Unblocked Enhanced Scripting SDK (`api = 2`, fully backward-compatible with `api = 1`): hybrid
-  script+asset packs with `mod.read_asset`, lifted runtime/storage/canvas ceilings,
+- Unblocked Enhanced Scripting SDK (`schema = 1`, `api = 1`, unified across all modding schemas):
+  hybrid script+asset packs with `mod.read_asset`, lifted runtime/storage/canvas ceilings,
   `--unrestricted-mods`, dynamic hook handles and `mod.off`, chained multi-mod `func.replace`,
   persistent nested `mod.storage`, cross-mod `mod.export`/`mod.call`, rich 2D RGBA canvas
   primitives, full sound/BGM, party/battle/field/actor controls, input suppress/inject,
   `host.info`/`host.settings`, Dev Room extensions, custom console commands, a persistent Developer
   Console `lua` REPL, full PS1 RAM and named global access under `internals = ["ram"]`, and five new
   strict-typed `bof3/*` SDK modules (`constants`, `color`, `codec`, `canvas`, `dev`).
+- Unified modding, manifest, profile, settings, localization, and catalog schemas onto a single base
+  version (`1`), with `version`/`author`/`category`/`min_engine_version` metadata on all packs,
+  `movie = true` / `media = true` standalone media packs, atomic in-place mod updates in
+  `ModManager::Install` and `ModStore`, `mod-storage` preservation during self-updates and content
+  updates, a 256 MiB ceiling for downloadable packs and optional 60fps opening movie packs,
+  `display.opening_movie` resolution tier selection (`opening-1080.mpg` included), and a dedicated
+  **Optional Media & 60fps Opening** section in Browse Mods. No opening movie video is bundled in
+  release binaries or APKs.
 
 ### Changed
 

@@ -395,8 +395,22 @@ bool ValidateCanonicalSubtable(const toml::table& table, std::string_view prefix
 bool HasCanonicalSchemaVersion(const toml::table& root)
 {
     const toml::node* version = root.get("schema_version");
-    return version != nullptr && version->is_integer() &&
-           version->value<std::int64_t>() == kSettingsSchemaVersion;
+    const toml::node* schema = root.get("schema");
+    if (version == nullptr && schema == nullptr)
+    {
+        return false;
+    }
+    if (version != nullptr &&
+        (!version->is_integer() || version->value<std::int64_t>() != kSettingsSchemaVersion))
+    {
+        return false;
+    }
+    if (schema != nullptr &&
+        (!schema->is_integer() || schema->value<std::int64_t>() != kSettingsSchemaVersion))
+    {
+        return false;
+    }
+    return true;
 }
 
 bool ValidateRootEntry(std::string_view key, const toml::node& node, Settings& scratch)
@@ -423,9 +437,9 @@ bool ValidateCanonicalTable(const toml::table& root)
     return std::ranges::all_of(root,
                                [&scratch](const auto& entry)
                                {
-                                   return entry.first.str() == "schema_version" ||
-                                          ValidateRootEntry(entry.first.str(), entry.second,
-                                                            scratch);
+                                   const auto key = entry.first.str();
+                                   return key == "schema_version" || key == "schema" ||
+                                          ValidateRootEntry(key, entry.second, scratch);
                                });
 }
 

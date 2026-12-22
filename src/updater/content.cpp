@@ -142,7 +142,8 @@ bool IsProtectedContentPath(std::string_view path) noexcept
     const std::string lower = core::LowerAscii(path);
     const std::size_t slash = lower.find('/');
     const std::string_view first = std::string_view(lower).substr(0U, slash);
-    constexpr std::array<std::string_view, 3> kProtectedDirs = {"saves", "states", "crashes"};
+    constexpr std::array<std::string_view, 4> kProtectedDirs = {"saves", "states", "crashes",
+                                                                "mod-storage"};
     if (std::ranges::find(kProtectedDirs, first) != kProtectedDirs.end())
     {
         return true;
@@ -927,6 +928,11 @@ bool ParseContentRegistry(std::string_view toml, ContentRegistry& out, std::stri
         return false;
     }
     const toml::table& root = parsed.table();
+    if (const auto* schema = root["schema"].as_integer(); schema != nullptr && schema->get() != 1)
+    {
+        error = "unsupported content manifest version";
+        return false;
+    }
     if (const auto* version = root["version"].as_integer();
         version != nullptr && version->get() != 1)
     {
@@ -1030,8 +1036,12 @@ bool ParseStateDocument(std::string_view text, ContentState& out, std::string& e
         return false;
     }
     const toml::table& root = parsed.table();
-    if (const auto* version = root["version"].as_integer();
-        version == nullptr || version->get() != 1)
+    const auto* schema = root["schema"].as_integer();
+    const auto* version = root["version"].as_integer();
+    const bool has_valid_schema = schema != nullptr && schema->get() == 1;
+    const bool has_valid_version = version != nullptr && version->get() == 1;
+    if ((!has_valid_schema && !has_valid_version) || (schema != nullptr && !has_valid_schema) ||
+        (version != nullptr && !has_valid_version))
     {
         error = "unsupported content state version";
         return false;

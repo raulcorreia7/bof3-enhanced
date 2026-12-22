@@ -179,6 +179,8 @@ constexpr OptionSpec kOptionSpecs[] = {
              o.opening_tier = OpeningTier::Qhd;
          else
              o.parse_error = "--opening-tier expects auto, native, 720, 1080 or 1440";
+         if (o.parse_error.empty())
+             o.opening_tier_given = true;
      }},
     {"--pack", "", "--pack FILE", "Settings",
      "Mount a read-only PK4 for pack:NAME paths (repeatable, later packs win)", 1,
