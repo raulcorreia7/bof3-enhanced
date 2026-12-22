@@ -177,7 +177,7 @@ endif()
 if(EXISTS "${_bof3_decomp_resolved}/include/hooks/text.h")
     target_sources(bof3_game PRIVATE text/text_runtime.cpp text/text_service.cpp)
     set_source_files_properties(
-        text/text_runtime.cpp text/text_service.cpp
+        hooks.cpp text/text_runtime.cpp text/text_service.cpp
         PROPERTIES
             INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/src;${_bof3_decomp_resolved}/include"
     )

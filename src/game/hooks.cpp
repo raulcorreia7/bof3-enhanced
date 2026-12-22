@@ -6,6 +6,7 @@
 #include "console/psyq/libgte.h"
 #include "game/camera_history.h"
 #include "game/emi.h"
+#include "game/extended_state.h"
 #include "game/field_camera.h"
 #include "game/listener.h"
 #include "game/mod_dispatch.h"
@@ -15,6 +16,7 @@
 #include "api/hooks/bof3_hook_abi.h"
 #include "base/log.h"
 #include "base/os.h"
+#include "hooks/mods.h"
 #include "mod/mod_api.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
@@ -244,6 +246,17 @@ template <typename Value, std::size_t N> struct NamedOverrideStore
     return const_cast<void*>(ptr);
 }
 
+using BattleInitEnemyFn = void (*)(std::uint8_t enemy_slot, std::uint16_t enemy_index,
+                                   std::int32_t x, std::int32_t y);
+
+struct BattleSpawnBinding
+{
+    BattleInitEnemyFn spawn_enemy = nullptr;
+    std::uint8_t* enemy_count = nullptr;
+    std::uint8_t* living_count = nullptr;
+    std::uint32_t max_slots = 0U;
+};
+
 struct HookRegistry
 {
     game::HookTableBaseFn table_base_fn = nullptr;
@@ -251,6 +264,7 @@ struct HookRegistry
     game::HookOverlayDispatchFn overlay_dispatch_fn = nullptr;
     game::HookScriptOpcodeFn script_opcode_fn = nullptr;
     game::HookEmiLoadEntryFn emi_load_entry_fn = nullptr;
+    BattleSpawnBinding battle_spawn{};
     ToggleMaskState fixes{};
     ToggleMaskState features{};
     std::array<ValueSlot, kHookSlotCount> values{};
@@ -790,6 +804,11 @@ void ClearHookEmiLoadEntryHandler() noexcept
     s_hooks.emi_load_entry_fn = nullptr;
 }
 
+void ClearBattleSpawnBinding() noexcept
+{
+    s_hooks.battle_spawn = {};
+}
+
 void ClearAllUnblockHooks() noexcept
 {
     ClearAllHookTableBases();
@@ -798,6 +817,7 @@ void ClearAllUnblockHooks() noexcept
     ClearAllOverlayHooks();
     ClearAllScriptOpcodeHooks();
     ClearHookEmiLoadEntryHandler();
+    ClearBattleSpawnBinding();
     ClearAllGenericHooks();
 }
 
@@ -986,6 +1006,113 @@ extern "C"
         return s_hooks.features.Test(id, game::kMaxHookFeatureId) ? 1 : 0;
     }
 
+    static void PollPendingBattleSpawns() noexcept
+    {
+        if (s_hooks.vanilla || s_hooks.battle_spawn.spawn_enemy == nullptr ||
+            s_hooks.battle_spawn.enemy_count == nullptr ||
+            s_hooks.battle_spawn.living_count == nullptr)
+        {
+            return;
+        }
+        auto& ext = game::ActiveExtendedState();
+        game::EnemySpawnRequest req{};
+        while (!ext.PendingSpawns().empty())
+        {
+            const std::uint32_t current = *s_hooks.battle_spawn.enemy_count;
+            if (current >= s_hooks.battle_spawn.max_slots)
+            {
+                break;
+            }
+            if (!ext.PopEnemySpawn(req))
+            {
+                break;
+            }
+            std::uint32_t slot = current;
+            if (req.slot >= 0 &&
+                static_cast<std::uint32_t>(req.slot) < s_hooks.battle_spawn.max_slots)
+            {
+                slot = static_cast<std::uint32_t>(req.slot);
+            }
+            if (req.has_scale)
+            {
+                ext.SetEnemyScale(req.enemy_id, req.scale);
+            }
+            const std::uint8_t prev_count = *s_hooks.battle_spawn.enemy_count;
+            s_hooks.battle_spawn.spawn_enemy(static_cast<std::uint8_t>(slot),
+                                             static_cast<std::uint16_t>(req.enemy_id), req.x,
+                                             req.y);
+            if (*s_hooks.battle_spawn.enemy_count > prev_count)
+            {
+                *s_hooks.battle_spawn.living_count =
+                    static_cast<std::uint8_t>(*s_hooks.battle_spawn.living_count +
+                                              (*s_hooks.battle_spawn.enemy_count - prev_count));
+            }
+        }
+    }
+
+    static std::int64_t ApplyExtendedEnemyValueScale(int id, std::int64_t value,
+                                                     std::va_list context) noexcept
+    {
+        if (s_hooks.vanilla)
+        {
+            return value;
+        }
+        const auto& ext = game::ActiveExtendedState();
+        if (ext.EnemyScales().empty() && ext.GlobalEnemyScale() == nullptr)
+        {
+            return value;
+        }
+        if (id != HOOK_ENEMY_LEVEL && id != HOOK_ENEMY_STAT && id != HOOK_ENEMY_EXP)
+        {
+            return value;
+        }
+        (void)va_arg(context, int); // slot
+        const int enemy_index = va_arg(context, int);
+        if (enemy_index < 0)
+        {
+            return value;
+        }
+        const auto enemy_id = static_cast<std::uint32_t>(enemy_index);
+        const game::EnemyScaleSpec* spec = ext.FindEnemyScale(enemy_id);
+        if (spec == nullptr)
+        {
+            return value;
+        }
+        if (id == HOOK_ENEMY_LEVEL)
+        {
+            return game::ApplyStatScale(value, spec->level);
+        }
+        if (id == HOOK_ENEMY_EXP)
+        {
+            return ext.ScaleEnemyExp(enemy_id, value);
+        }
+        const int stat_kind = va_arg(context, int);
+        switch (stat_kind)
+        {
+        case STAT_HP:
+            return game::ApplyStatScale(value, spec->hp);
+        case STAT_AP:
+            return game::ApplyStatScale(value, spec->ap);
+        case STAT_POWER:
+            return game::ApplyStatScale(value, spec->power);
+        case STAT_DEFENSE:
+            return game::ApplyStatScale(value, spec->defense);
+        case STAT_AGILITY:
+            return game::ApplyStatScale(value, spec->agility);
+        case STAT_INTELLIGENCE:
+            return game::ApplyStatScale(value, spec->intelligence);
+        default:
+            return value;
+        }
+    }
+
+    void Port_BattlePollSpawn(BattleInitEnemyFn spawn_enemy, std::uint8_t* enemy_count,
+                              std::uint8_t* living_count, std::uint32_t max_slots)
+    {
+        s_hooks.battle_spawn = {spawn_enemy, enemy_count, living_count, max_slots};
+        PollPendingBattleSpawns();
+    }
+
     std::int64_t Port_HookValue(int id, std::int64_t value, ...)
     {
         std::va_list context;
@@ -996,13 +1123,19 @@ extern "C"
             va_end(context);
             return text_result;
         }
+        std::int64_t current = value;
+        {
+            std::va_list copy;
+            va_copy(copy, context);
+            current = ApplyExtendedEnemyValueScale(id, current, copy);
+            va_end(copy);
+        }
         const bool run_generic = !s_hooks.vanilla && s_hooks.has_generic_hooks;
         if (s_hooks.active_value_mask == 0U && !run_generic)
         {
             va_end(context);
-            return value;
+            return current;
         }
-        std::int64_t current = value;
         for (const std::size_t slot : kDispatchOrder)
         {
             const game::HookValueFn handler = s_hooks.values[slot].fn;
@@ -1029,6 +1162,14 @@ extern "C"
 
     int Port_HookEvent(int id, ...)
     {
+        if (id == HOOK_ROUND_START)
+        {
+            PollPendingBattleSpawns();
+        }
+        else if (id == HOOK_BATTLE_END)
+        {
+            game::ClearBattleSpawnBinding();
+        }
         std::va_list context;
         va_start(context, id);
         int text_result = 0;

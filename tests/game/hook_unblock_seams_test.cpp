@@ -5,6 +5,7 @@
 
 #include "features/mods/script/runtime.h"
 #include "features/mods/script/vm.h"
+#include "hooks/mods.h"
 
 #include <algorithm>
 #include <array>
@@ -24,6 +25,12 @@ extern "C"
     void* Port_HookTableBase(const char* name, const volatile void* default_base);
     std::uint32_t Port_HookTableCount(const char* name, std::uint32_t default_count);
     std::int64_t Port_HookCap(const char* name, std::int64_t default_val);
+    std::int64_t Port_HookValue(int id, std::int64_t value, ...);
+    int Port_HookEvent(int id, ...);
+    void Port_BattlePollSpawn(void (*spawn_enemy)(std::uint8_t, std::uint16_t, std::int32_t,
+                                                  std::int32_t),
+                              std::uint8_t* enemy_count, std::uint8_t* living_count,
+                              std::uint32_t max_slots);
     game::HookOverlayFn Port_HookOverlayDispatch(int overlay_id, game::HookOverlayFn fn);
     int Port_HookScriptOpcode(void* ctx, int op);
     int Port_ActivateOverlay(std::uint32_t load_arg, std::uint32_t first_word,
@@ -600,6 +607,50 @@ void TestExtendedStateAndEnemyScaling()
     Check(bridge.extended->entity_count() == 0U);
     Check(bridge.extended->pending_spawn_count() == 0U);
     game::SetVanillaMode(false);
+
+    // Live HOOK_BATTLE_POLL_SPAWN + HOOK_ROUND_START dequeue + HOOK_ENEMY_* scaling + cleanup.
+    static int s_spawn_calls = 0;
+    static std::uint8_t s_last_slot = 0U;
+    static std::uint16_t s_last_enemy_id = 0U;
+    static std::uint8_t s_enemy_count = 1U;
+    static std::uint8_t s_living_count = 1U;
+    s_spawn_calls = 0;
+    s_enemy_count = 1U;
+    s_living_count = 1U;
+    auto fake_init = [](std::uint8_t slot, std::uint16_t enemy_id, std::int32_t, std::int32_t)
+    {
+        s_spawn_calls++;
+        s_last_slot = slot;
+        s_last_enemy_id = enemy_id;
+        s_enemy_count++;
+    };
+    Port_BattlePollSpawn(fake_init, &s_enemy_count, &s_living_count, 8U);
+    Check(s_spawn_calls == 1 && s_last_slot == 2U && s_last_enemy_id == 999U);
+    Check(s_enemy_count == 2U && s_living_count == 2U);
+
+    // Mid-fight round start drains newly queued reinforcement spawns.
+    state.QueueEnemySpawn({.enemy_id = 777U, .slot = -1, .x = 5, .y = 6});
+    Port_HookEvent(HOOK_ROUND_START);
+    Check(s_spawn_calls == 2 && s_last_slot == 2U && s_last_enemy_id == 777U);
+    Check(s_enemy_count == 3U && s_living_count == 3U);
+
+    // Live HOOK_ENEMY_LEVEL / STAT / EXP apply EnemyScaleSpec directly without extra callbacks.
+    Check(Port_HookValue(HOOK_ENEMY_LEVEL, 40, 0, 717, 1) == 70);
+    Check(Port_HookValue(HOOK_ENEMY_STAT, 1000, 0, 717, STAT_HP, 70, 40, 1) == 15000);
+    Check(Port_HookValue(HOOK_ENEMY_EXP, 500, 0, 717, 70, 1) == 2500);
+
+    // --vanilla strictly bypasses both live scaling and live spawn dequeue.
+    game::SetVanillaMode(true);
+    Check(Port_HookValue(HOOK_ENEMY_STAT, 1000, 0, 717, STAT_HP, 70, 40, 1) == 1000);
+    state.QueueEnemySpawn({.enemy_id = 555U});
+    Port_HookEvent(HOOK_ROUND_START);
+    Check(s_spawn_calls == 2);
+    game::SetVanillaMode(false);
+
+    // HOOK_BATTLE_END clears the bound overlay callback cleanly (no dangling pointers).
+    Port_HookEvent(HOOK_BATTLE_END);
+    Port_HookEvent(HOOK_ROUND_START);
+    Check(s_spawn_calls == 2);
 
     // Clear() retains capacity (zero unnecessary re-allocation on reset).
     const std::size_t cap_before = state.Entities().size();
