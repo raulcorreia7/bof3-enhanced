@@ -9,6 +9,7 @@
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/components.h"
 #include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/markdown.h"
 #include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
@@ -146,16 +147,16 @@ constexpr auto kCodexGenes = std::to_array<std::string_view>({
 constexpr auto kCodexForms = std::to_array<std::string_view>({
     "# Dragon Forms & Roles",
     "",
-    "Form       Core genes              Best use",
-    "---------  ----------------------  -------------------------------",
-    "Kaiser     Infinity+Trance+Radiance Endgame burst; top stats",
-    "Myrmidon   Force+Trance             Physical boss finisher",
-    "Warrior    Force (+ element)        Balanced physical attacker",
-    "Behemoth   Force+Gross+Miracle      Huge HP tank and heavy hits",
-    "Trygon     Flame+Frost+Thunder      Tri-element breath damage",
-    "Tiamat     Shadow+Unknown           Dark damage and resistances",
-    "Pygmy      Failure+any              Evasion and low AP upkeep",
-    "Hybrid     Fusion+partner gene     Rei speed; Nina magic",
+    "| Form | Core genes | Best use |",
+    "| :--- | :--- | :--- |",
+    "| Kaiser | Infinity + Trance + Radiance | Endgame burst; top stats |",
+    "| Myrmidon | Force + Trance | Physical boss finisher |",
+    "| Warrior | Force (+ element) | Balanced physical attacker |",
+    "| Behemoth | Force + Gross + Miracle | Huge HP tank and heavy hits |",
+    "| Trygon | Flame + Frost + Thunder | Tri-element breath damage |",
+    "| Tiamat | Shadow + Unknown | Dark damage and resists |",
+    "| Pygmy | Failure + any | Evasion and low AP upkeep |",
+    "| Hybrid | Fusion + partner gene | Rei speed; Nina magic |",
     "",
     "## Form Tips",
     "- Dragon form changes your stats and skills; check the active gene",
@@ -515,6 +516,11 @@ int NavDelta(NavMask fired, NavKey neg, NavKey pos) noexcept
     return (HasNav(fired, pos) ? 1 : 0) - (HasNav(fired, neg) ? 1 : 0);
 }
 
+bool IsMarkdownExtension(const std::filesystem::path& p)
+{
+    return core::LowerAscii(p.extension().string()) == ".md";
+}
+
 bool IsGuideExtension(const std::filesystem::path& p)
 {
     const std::string ext = core::LowerAscii(p.extension().string());
@@ -613,18 +619,25 @@ void LoadEmptyLocalGuideHelp(PocketGuideState& st)
     }
 }
 
+void ResetGuideBuffers(PocketGuideState& st, std::string key)
+{
+    st.loaded_key = std::move(key);
+    st.raw_lines.clear();
+    st.wrapped_lines.clear();
+    st.wrapped_cols = 0U;
+    st.raw_markdown.clear();
+    st.use_markdown = false;
+    st.md_cache.Clear();
+}
+
 void LoadActiveRawLines(PocketGuideState& st)
 {
-    const std::string key = ActiveDocKey(st);
+    std::string key = ActiveDocKey(st);
     if (st.loaded_key == key && !st.raw_lines.empty())
     {
         return;
     }
-    st.loaded_key = key;
-    st.raw_lines.clear();
-    st.wrapped_lines.clear();
-    st.wrapped_cols = 0U;
-
+    ResetGuideBuffers(st, std::move(key));
     if (st.tab == PocketGuideTab::Codex)
     {
         const int idx =
@@ -634,7 +647,10 @@ void LoadActiveRawLines(PocketGuideState& st)
         for (const std::string_view line : sec.lines)
         {
             st.raw_lines.emplace_back(line);
+            st.raw_markdown.append(line);
+            st.raw_markdown.push_back('\n');
         }
+        st.use_markdown = true;
         return;
     }
     if (st.files.empty())
@@ -657,6 +673,11 @@ void LoadActiveRawLines(PocketGuideState& st)
     }
     const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
     st.raw_lines = SplitTextToLines(text);
+    if (IsMarkdownExtension(entry.path))
+    {
+        st.raw_markdown.assign(text);
+        st.use_markdown = true;
+    }
 }
 
 void RebuildMatchesInternal(PocketGuideState& st, bool jump_to_first)
@@ -667,12 +688,19 @@ void RebuildMatchesInternal(PocketGuideState& st, bool jump_to_first)
     {
         return;
     }
-    const std::string lower = LowerCaseCopy(st.search_query);
-    for (std::size_t i = 0U; i < st.wrapped_lines.size(); ++i)
+    if (st.use_markdown && !st.md_cache.Layout().lines.empty())
     {
-        if (LineMatchesQuery(st.wrapped_lines[i].text, lower))
+        st.search_matches = ::ui::FindMarkdownMatches(st.md_cache.Layout(), st.search_query);
+    }
+    else
+    {
+        const std::string lower = LowerCaseCopy(st.search_query);
+        for (std::size_t i = 0U; i < st.wrapped_lines.size(); ++i)
         {
-            st.search_matches.push_back(static_cast<int>(i));
+            if (LineMatchesQuery(st.wrapped_lines[i].text, lower))
+            {
+                st.search_matches.push_back(static_cast<int>(i));
+            }
         }
     }
     if (!st.search_matches.empty())
@@ -1262,7 +1290,9 @@ void PocketGuideState::SetCurrentScroll(int line)
 
 int PocketGuideState::MaxScroll(int visible_lines) const noexcept
 {
-    const int total = static_cast<int>(wrapped_lines.size());
+    const int total = (use_markdown && !md_cache.Layout().lines.empty())
+                          ? static_cast<int>(md_cache.Layout().lines.size())
+                          : static_cast<int>(wrapped_lines.size());
     return std::max(0, total - std::max(1, visible_lines));
 }
 
@@ -1780,17 +1810,47 @@ void DrawGuideContentLine(const Canvas& c, const PocketGuideLayout& lay,
     c.Text({x0, y}, lay.mono_font, Color(ui_theme.text_primary), line, false);
 }
 
-void DrawPocketGuideContent(const Canvas& c, const PocketGuideState& st,
-                            const PocketGuideLayout& lay, int scroll, int max_scroll, float pad,
-                            float radius, const theme::UITheme& ui_theme)
+void DrawPocketGuideMarkdown(const Canvas& c, PocketGuideState& st, const PocketGuideLayout& lay,
+                             int scroll, int active_match_line, float pad,
+                             const theme::UITheme& ui_theme)
+{
+    constexpr float kMinWrapWidthPx = 40.0F;
+    const Rect inner{lay.content.x0 + pad, lay.content.y0 + pad, lay.content.x1 - pad,
+                     lay.content.y1 - (pad * kHalf)};
+    const ::ui::MarkdownLayout& md_lay = st.md_cache.EnsureLayout(
+        st.raw_markdown, std::max(kMinWrapWidthPx, inner.W()), lay.mono_font, c, ui_theme);
+    if (!st.search_query.empty() && st.search_matches.empty())
+    {
+        st.search_matches = ::ui::FindMarkdownMatches(md_lay, st.search_query);
+        st.search_cursor = st.search_matches.empty() ? -1 : std::max(0, st.search_cursor);
+    }
+    const int md_total = static_cast<int>(md_lay.lines.size());
+    const int md_max = st.MaxScroll(lay.visible_lines);
+    const int md_scroll = core::Clamp(scroll, 0, md_max);
+    const float scroll_y = std::cmp_less(md_scroll, md_lay.lines.size())
+                               ? md_lay.lines[static_cast<std::size_t>(md_scroll)].y
+                               : 0.0F;
+    ::ui::DrawMarkdown(c, inner, scroll_y, md_lay, ui_theme, st.textures, st.search_query,
+                       active_match_line);
+    DrawGuideScrollbar(c, lay, md_scroll, md_max, md_total, ui_theme);
+}
+
+void DrawPocketGuideContent(const Canvas& c, PocketGuideState& st, const PocketGuideLayout& lay,
+                            int scroll, int max_scroll, float pad, float radius,
+                            const theme::UITheme& ui_theme)
 {
     DrawUIBox(c, lay.content, ui_theme, kPanelAlpha, radius * kHalf, !st.search_active);
-    c.PushClipRect(lay.content, true);
-    const std::string lower_q = LowerCaseCopy(st.search_query);
     const int active_match_line =
         (st.search_cursor >= 0 && std::cmp_less(st.search_cursor, st.search_matches.size()))
             ? st.search_matches[static_cast<std::size_t>(st.search_cursor)]
             : -1;
+    if (st.use_markdown)
+    {
+        DrawPocketGuideMarkdown(c, st, lay, scroll, active_match_line, pad, ui_theme);
+        return;
+    }
+    c.PushClipRect(lay.content, true);
+    const std::string lower_q = LowerCaseCopy(st.search_query);
     const int total = static_cast<int>(st.wrapped_lines.size());
     float y = lay.content.y0 + pad;
     for (int i = scroll; i < total && y + lay.line_h <= lay.content.y1 - (pad * kHalf); ++i)
@@ -1877,9 +1937,11 @@ GuideFooterInfo DrawPocketGuideBody(const Canvas& c, PocketGuideState& st,
     DrawPocketGuideContent(c, st, lay, scroll, max_scroll, pad, radius, ui_theme);
     const std::size_t normal_count =
         device == Device::Keyboard ? kGuideHints.size() : (kGuideHints.size() - 1U);
+    const int line_count = (st.use_markdown && !st.md_cache.Layout().lines.empty())
+                               ? static_cast<int>(st.md_cache.Layout().lines.size())
+                               : static_cast<int>(st.wrapped_lines.size());
     return {
-        std::format("Line {}/{}", scroll + 1,
-                    std::max(1, static_cast<int>(st.wrapped_lines.size()))),
+        std::format("Line {}/{}", scroll + 1, std::max(1, line_count)),
         st.search_active ? std::span<const HintSpec>(kGuideSearchHints)
                          : std::span<const HintSpec>(kGuideHints).first(normal_count),
     };

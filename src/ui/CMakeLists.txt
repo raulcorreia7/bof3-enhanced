@@ -12,10 +12,15 @@ target_sources(
         toolkit/fonts.cpp
         toolkit/fonts_data.cpp
         toolkit/game_font.cpp
+        toolkit/markdown.cpp
         toolkit/nav_input.cpp
         toolkit/prompts.cpp
         toolkit/skin_atlas.cpp
         toolkit/text_layer.cpp
+        toolkit/texture_bank.cpp
+        toolkit/ui_document.cpp
+        toolkit/ui_node.cpp
+        toolkit/ui_state.cpp
         toolkit/widgets.cpp
         screens/bindings_view.cpp
         screens/boot.cpp
@@ -43,3 +48,7 @@ target_sources(
         screens/title_menu.cpp
         screens/views.cpp
 )
+
+if(BOF3_MD4C_TARGET)
+    target_link_libraries(bof3_engine PRIVATE "${BOF3_MD4C_TARGET}")
+endif()

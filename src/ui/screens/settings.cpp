@@ -454,6 +454,7 @@ void PopulateSubpageContent(OverlayState& ov, ui::Model& model, const ui::PageRe
     model.grid = std::move(built.grid);
     model.page_layout = built.layout;
     model.apply_changes_on_action = built.apply_changes_on_action;
+    model.custom_draw = std::move(built.custom_draw);
     model.sub_title = ui::PageRegistry::LocalizedTitle(page, ctx);
     if (page.id == kSearchPageId && ov.menu.search_typing)
     {
@@ -468,6 +469,7 @@ void PopulateSubpage(OverlayState& ov, ui::Model& model, const ui::PageRegistry&
 {
     model.page_layout = ui::PageLayoutKind::List;
     model.apply_changes_on_action = true;
+    model.custom_draw = {};
     if (in_subpage)
     {
         if (const ui::PageSpec* page = registry.FindPage(model.page_id); page != nullptr)

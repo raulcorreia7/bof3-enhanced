@@ -3,9 +3,15 @@
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
 #include "ui/screens/settings_internal.h"
+#include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/markdown.h"
+#include "ui/toolkit/texture_bank.h"
 #include "ui/toolkit/theme.h"
+#include "ui/toolkit/ui_node.h"
+#include "ui/toolkit/ui_state.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <functional>
 #include <string>
@@ -361,33 +367,40 @@ bool AppendModStoreStatus(OverlayState& ov, ui::PageBuilder& builder)
         "Fetch the official bof3-mods catalog and any configured custom HTTPS catalogs.");
     refresh.id = "store.refresh";
     builder.Add(std::move(refresh));
-    const bool busy = ov.cfg.mod_store_busy && ov.cfg.mod_store_busy();
-    if (busy)
+    const ::ui::ViewState state = ResolveModStoreState(ov);
+    const std::string state_badge(::ui::ViewStateName(state));
+    if (state == ::ui::ViewState::Loading)
     {
         ui::Row working = ui::Header("Working in background...");
         working.help = "Downloads continue while you use the game; results appear when ready.";
+        working.badges.push_back(state_badge);
         working.id = "store.working";
         builder.Add(std::move(working));
     }
-    if (!ov.mod_store_loaded)
+    if (state == ::ui::ViewState::Idle ||
+        (!ov.mod_store_loaded && state == ::ui::ViewState::Loading))
     {
-        ui::Row hint = ui::Header(busy ? "Fetching catalog..." : "Offline until requested");
+        ui::Row hint = ui::Header(state == ::ui::ViewState::Loading ? "Fetching catalog..."
+                                                                    : "Offline until requested");
         hint.help = "Select Refresh Catalog to fetch official and custom packs.";
+        hint.badges.push_back(state_badge);
         hint.id = "store.hint";
         builder.Add(std::move(hint));
         return true;
     }
-    if (!ov.mod_store_status.empty())
+    if (state == ::ui::ViewState::Error)
     {
         ui::Row err = ui::Header(ov.mod_store_status);
         err.help = "Check your connection and try Refresh Catalog again.";
+        err.badges.push_back(state_badge);
         err.id = "store.error";
         builder.Add(std::move(err));
         return true;
     }
-    if (ov.mod_store_items.empty())
+    if (state == ::ui::ViewState::Empty)
     {
         ui::Row empty = ui::Header("No packs available");
+        empty.badges.push_back(state_badge);
         empty.id = "store.empty";
         builder.Add(std::move(empty));
         return true;
@@ -396,6 +409,119 @@ bool AppendModStoreStatus(OverlayState& ov, ui::PageBuilder& builder)
 }
 
 } // namespace
+
+::ui::ViewState ResolveModStoreState(const OverlayState& ov) noexcept
+{
+    const bool busy = ov.cfg.mod_store_busy && ov.cfg.mod_store_busy();
+    if (busy)
+    {
+        return ::ui::ViewState::Loading;
+    }
+    if (!ov.mod_store_loaded)
+    {
+        return ::ui::ViewState::Idle;
+    }
+    if (!ov.mod_store_status.empty())
+    {
+        return ::ui::ViewState::Error;
+    }
+    if (ov.mod_store_items.empty())
+    {
+        return ::ui::ViewState::Empty;
+    }
+    return ::ui::ViewState::Ready;
+}
+
+namespace
+{
+constexpr float kModHeaderGapPx = 6.0F;
+constexpr float kModBannerAspect = 3.0F;
+constexpr float kModThumbAspect = 1.5F;
+constexpr float kModThumbMaxW = 180.0F;
+constexpr float kModThumbMaxH = 120.0F;
+
+std::pair<::ui::Tone, std::string> ResolveModItemBadge(const ModStoreItem& item,
+                                                       ::ui::ViewState state)
+{
+    if (item.incompatible)
+    {
+        return {::ui::Tone::Error, "Incompatible"};
+    }
+    if (item.install_pending)
+    {
+        return {::ui::Tone::Info, "Installing"};
+    }
+    if (item.update_available)
+    {
+        return {::ui::Tone::Warning, "Update"};
+    }
+    if (item.installed)
+    {
+        return {::ui::Tone::Success, "Installed"};
+    }
+    return {::ui::Tone::Accent, std::string(::ui::ViewStateName(state))};
+}
+
+std::string FormatModCardSubtitle(const ModStoreItem& item)
+{
+    std::string subtitle = item.version.empty() ? std::string{} : ("v" + item.version);
+    if (const std::string size = FormatStoreBytes(item.bytes); !size.empty())
+    {
+        subtitle += subtitle.empty() ? size : (" / " + size);
+    }
+    return subtitle;
+}
+} // namespace
+
+::ui::UINode BuildModDetailCardNode(const ModStoreItem& item, ::ui::ViewState state)
+{
+    auto [tone, status_label] = ResolveModItemBadge(item, state);
+    ::ui::UINode header = ::ui::HStack(
+        {::ui::Badge(std::move(status_label), tone).Id("mod.status_badge")}, kModHeaderGapPx);
+    if (!item.badge.empty())
+    {
+        header.Add(::ui::Badge(item.badge, ::ui::Tone::Accent).Id("mod.tag_badge"));
+    }
+    std::vector<::ui::UINode> body;
+    if (!item.banner_sprite.empty())
+    {
+        body.push_back(::ui::Image(item.banner_sprite, ::ui::ImageFit::Cover, kModBannerAspect)
+                           .Id("mod.banner"));
+    }
+    else if (!item.thumbnail_sprite.empty())
+    {
+        body.push_back(::ui::Image(item.thumbnail_sprite, ::ui::ImageFit::Contain, kModThumbAspect)
+                           .MaxSize(kModThumbMaxW, kModThumbMaxH)
+                           .Id("mod.thumbnail"));
+    }
+    body.push_back(std::move(header));
+    const std::string md = item.description.empty()
+                               ? std::string("Verified **PK4** pack ready for installation.")
+                               : item.description;
+    body.push_back(::ui::Markdown(md).Id("mod.description"));
+    return ::ui::Card(item.name, FormatModCardSubtitle(item), std::move(body), tone)
+        .Elevated(true)
+        .Id("mod.detail_card");
+}
+
+void DrawModDetailCard(const ui::Canvas& c, const ui::Rect& bounds, const ModStoreItem& item,
+                       ::ui::ViewState state, const theme::UITheme& ui_theme,
+                       const ::ui::UITextureBank* textures, ::ui::MarkdownLayoutCache* md_cache)
+{
+    const ::ui::UINode card = BuildModDetailCardNode(item, state);
+    ::ui::MarkdownLayoutCache local_cache;
+    ::ui::MarkdownLayoutCache* cache = md_cache != nullptr ? md_cache : &local_cache;
+    const ::ui::LayoutContext ctx{
+        .canvas = &c,
+        .theme = &ui_theme,
+        .store = nullptr,
+        .md_cache = cache,
+        .base_font_px = 14.0F * c.Frame().scale,
+        .scale = c.Frame().scale,
+    };
+    const ::ui::LayoutResult layout = ::ui::ComputeLayout(card, bounds, ctx);
+    ::ui::RenderUITree(c, card, layout, ui_theme, textures, nullptr, cache);
+}
 
 void AppendModStoreBrowseRow(ui::PageBuilder& builder, const OverlayState& ov)
 {
@@ -423,6 +549,36 @@ void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context)
                       "Place .pk4 files in the mods folder next to the executable, then restart.");
     }
 }
+
+namespace
+{
+void AppendStorePackGroups(OverlayState& ov, ui::PageBuilder& builder)
+{
+    builder.Header("Available Packs", "group:available_packs");
+    bool has_optional_media = false;
+    for (const ModStoreItem& item : ov.mod_store_items)
+    {
+        if (item.category == "movie")
+        {
+            has_optional_media = true;
+            continue;
+        }
+        AppendStoreItem(ov, builder, item);
+    }
+    if (!has_optional_media)
+    {
+        return;
+    }
+    builder.Header("Optional Media & 60fps Opening", "group:optional_media");
+    for (const ModStoreItem& item : ov.mod_store_items)
+    {
+        if (item.category == "movie")
+        {
+            AppendStoreItem(ov, builder, item);
+        }
+    }
+}
+} // namespace
 
 void BuildModStorePage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
@@ -452,28 +608,7 @@ void BuildModStorePage(ui::PageBuilder& builder, ui::MenuContext& context)
         row.id = "store.update_all";
         builder.Add(std::move(row));
     }
-    builder.Header("Available Packs", "group:available_packs");
-    bool has_optional_media = false;
-    for (const ModStoreItem& item : ov.mod_store_items)
-    {
-        if (item.category == "movie")
-        {
-            has_optional_media = true;
-            continue;
-        }
-        AppendStoreItem(ov, builder, item);
-    }
-    if (has_optional_media)
-    {
-        builder.Header("Optional Media & 60fps Opening", "group:optional_media");
-        for (const ModStoreItem& item : ov.mod_store_items)
-        {
-            if (item.category == "movie")
-            {
-                AppendStoreItem(ov, builder, item);
-            }
-        }
-    }
+    AppendStorePackGroups(ov, builder);
 }
 
 } // namespace engine::overlay_detail
