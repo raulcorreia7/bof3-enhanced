@@ -21,6 +21,8 @@ All user-visible changes to the port. The format follows
 - Fixed Linux ARM64 `-Werror=null-dereference` build failure in `tests/console/memcard_test.cpp`.
 - Gated system `md4c` lookup behind `BOF3_PREFER_SYSTEM_LIBS` in `cmake/Dependencies.cmake` so
   release binaries link `md4c` statically instead of depending on host `libmd4c.so.0`.
+- Checked `write()` return values with a `write_all` loop in
+  `tests/features/catalog_transport_test.cpp` to clear `-Werror=unused-result`.
 
 ## [0.7.0-rc.1] - 2026-12-22
 
