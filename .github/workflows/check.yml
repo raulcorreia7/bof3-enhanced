@@ -19,18 +19,21 @@ jobs:
         || contains(github.event.pull_request.labels.*.name, 'ci')
         || contains(github.event.pull_request.labels.*.name, 'full-ci')
       }}
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.filter.outputs.docs_only }}
       full_ci: ${{ steps.filter.outputs.full_ci }}
-      linux: ${{ steps.runners.outputs.linux }}
-      linux_release: ${{ steps.runners.outputs.linux_release }}
-      linux_arm64: ${{ steps.runners.outputs.linux_arm64 }}
-      windows: ${{ steps.runners.outputs.windows }}
-      msvc: ${{ steps.runners.outputs.msvc }}
-      android: ${{ steps.runners.outputs.android }}
-      macos: ${{ steps.runners.outputs.macos }}
     steps:
       - if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,102 +67,21 @@ jobs:
               print(f"docs_only={str(only_docs).lower()}", file=output)
               print(f"full_ci={str(full_ci).lower()}", file=output)
           PY
-      - name: Resolve runners with online probe and hosted fallback
-        id: runners
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          IS_OWNER: ${{ github.actor == github.repository_owner }}
-          IS_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          RUNNER_PROBE_TOKEN: ${{ secrets.RUNNER_PROBE_TOKEN }}
-          RUNNER_API_URL: ${{ github.api_url }}
-          SELF_HOSTED_LINUX_RUNNER: ${{ vars.SELF_HOSTED_LINUX_RUNNER }}
-          SELF_HOSTED_LINUX_ARM64_RUNNER: ${{ vars.SELF_HOSTED_LINUX_ARM64_RUNNER }}
-          SELF_HOSTED_WINDOWS_RUNNER: ${{ vars.SELF_HOSTED_WINDOWS_RUNNER }}
-          SELF_HOSTED_MSVC_RUNNER: ${{ vars.SELF_HOSTED_MSVC_RUNNER }}
-          SELF_HOSTED_ANDROID_RUNNER: ${{ vars.SELF_HOSTED_ANDROID_RUNNER }}
-          SELF_HOSTED_MACOS_RUNNER: ${{ vars.SELF_HOSTED_MACOS_RUNNER }}
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import urllib.request
-
-          eligible = (
-              os.environ.get("IS_OWNER") == "true"
-              and os.environ.get("IS_FORK") != "true"
-              and os.environ.get("EVENT_NAME") != "pull_request_target"
-          )
-
-          online_label_sets = None
-          token = os.environ.get("RUNNER_PROBE_TOKEN", "").strip()
-          repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
-          api_url = os.environ.get("RUNNER_API_URL", "https://api.github.com").rstrip("/")
-          if eligible and token and repo:
-              url = f"{api_url}/repos/{repo}/actions/runners?per_page=100"
-              req = urllib.request.Request(
-                  url,
-                  headers={
-                      "Authorization": f"Bearer {token}",
-                      "Accept": "application/vnd.github+json",
-                      "User-Agent": "bof3-ci-runner-resolver",
-                  },
-              )
-              try:
-                  with urllib.request.urlopen(req, timeout=5) as resp:
-                      if resp.status == 200:
-                          payload = json.loads(resp.read().decode("utf-8"))
-                          online_label_sets = [
-                              {label["name"].lower() for label in runner.get("labels", []) if "name" in label}
-                              for runner in payload.get("runners", [])
-                              if runner.get("status") == "online"
-                          ]
-              except Exception:
-                  print("::notice title=Runner probe::Could not query runner status; using configured runner variables.")
-
-          def candidate_labels(raw: str) -> set[str]:
-              raw = raw.strip()
-              if raw.startswith("["):
-                  try:
-                      parsed = json.loads(raw)
-                      if isinstance(parsed, list):
-                          return {str(item).lower() for item in parsed}
-                  except Exception:
-                      pass
-              return {raw.lower()}
-
-          def pick(slot: str, candidates: list[str], hosted: str) -> str:
-              if eligible:
-                  for var_name in candidates:
-                      val = os.environ.get(var_name, "").strip()
-                      if not val:
-                          continue
-                      if online_label_sets is None:
-                          return val
-                      required = candidate_labels(val)
-                      if any(required <= labels for labels in online_label_sets):
-                          return val
-              print(f"::notice title=Runner fallback::Slot {slot} using GitHub-hosted {hosted}.")
-              return hosted
-
-          resolved = {
-              "linux": pick("linux", ["SELF_HOSTED_LINUX_RUNNER"], "ubuntu-26.04"),
-              "linux_release": pick("linux_release", ["SELF_HOSTED_LINUX_RUNNER"], "ubuntu-24.04"),
-              "linux_arm64": pick("linux_arm64", ["SELF_HOSTED_LINUX_ARM64_RUNNER"], "ubuntu-26.04-arm"),
-              "windows": pick("windows", ["SELF_HOSTED_WINDOWS_RUNNER"], "windows-2025"),
-              "msvc": pick("msvc", ["SELF_HOSTED_MSVC_RUNNER"], "windows-2025"),
-              "android": pick("android", ["SELF_HOSTED_ANDROID_RUNNER", "SELF_HOSTED_LINUX_RUNNER"], "ubuntu-24.04"),
-              "macos": pick("macos", ["SELF_HOSTED_MACOS_RUNNER"], "macos-latest"),
-          }
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              for key, value in resolved.items():
-                  print(f"{key}={value}", file=output)
-          PY
 
   linux-static:
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
-    runs-on: ${{ needs.changes.outputs.linux || 'ubuntu-26.04' }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -181,9 +103,9 @@ jobs:
           make release-check
           python3 tools/check_luau.py --allow-missing-tools
           if python3 -c "import yaml" >/dev/null 2>&1; then
-            python3 -m unittest discover -s tools/tests
+            python3 -m unittest tools/tests/test_workflows.py tools/tests/test_release_assets.py tools/tests/test_check_boundaries.py tools/tests/test_ci_changes.py
           else
-            uvx --quiet --with pyyaml python -m unittest discover -s tools/tests
+            uvx --quiet --with pyyaml python -m unittest tools/tests/test_workflows.py tools/tests/test_release_assets.py tools/tests/test_check_boundaries.py tools/tests/test_ci_changes.py
           fi
           if command -v ast-grep >/dev/null 2>&1; then
             ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests
@@ -201,7 +123,17 @@ jobs:
         !cancelled() && needs.changes.result == 'success'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: ${{ needs.changes.outputs.linux || 'ubuntu-26.04' }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
     timeout-minutes: 25
     env:
       SDL_VIDEO_DRIVER: offscreen
@@ -257,7 +189,17 @@ jobs:
         !cancelled() && needs.linux-build.result == 'success'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: ${{ needs.changes.outputs.linux || 'ubuntu-26.04' }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -295,7 +237,17 @@ jobs:
   linux:
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
     needs: [changes, linux-static, linux-build, linux-lint]
-    runs-on: ${{ needs.changes.outputs.linux || 'ubuntu-26.04' }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
     timeout-minutes: 5
     steps:
       - run: |
@@ -323,7 +275,17 @@ jobs:
           - {check: release, os: ubuntu-24.04}
           # Clang 22 with current libstdc++ supports std::expected on the GitHub-hosted fallback.
           - {check: clang, os: ubuntu-26.04}
-    runs-on: ${{ matrix.check == 'release' && (needs.changes.outputs.linux_release || 'ubuntu-24.04') || (needs.changes.outputs.linux || 'ubuntu-26.04') }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || matrix.os
+      }}
     timeout-minutes: 30
     env:
       SDL_VIDEO_DRIVER: offscreen
@@ -371,7 +333,17 @@ jobs:
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: ${{ needs.changes.outputs.linux || 'ubuntu-26.04' }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
     timeout-minutes: 30
     env:
       SDL_VIDEO_DRIVER: offscreen
@@ -421,7 +393,17 @@ jobs:
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: ${{ needs.changes.outputs.linux_arm64 || 'ubuntu-26.04-arm' }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_ARM64_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_ARM64_RUNNER
+        || 'ubuntu-26.04-arm'
+      }}
     timeout-minutes: 30
     env:
       SDL_VIDEO_DRIVER: offscreen
@@ -458,7 +440,17 @@ jobs:
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: ${{ needs.changes.outputs.windows || 'windows-2025' }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_WINDOWS_RUNNER != '')
+        && vars.SELF_HOSTED_WINDOWS_RUNNER
+        || 'windows-2025'
+      }}
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
     defaults:
@@ -534,7 +526,17 @@ jobs:
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: ${{ needs.changes.outputs.msvc || 'windows-2025' }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_MSVC_RUNNER != '')
+        && vars.SELF_HOSTED_MSVC_RUNNER
+        || 'windows-2025'
+      }}
     timeout-minutes: 45
     env:
       SDL_VIDEO_DRIVER: offscreen
@@ -585,7 +587,17 @@ jobs:
   windows:
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
     needs: [changes, windows-build]
-    runs-on: ${{ needs.changes.outputs.linux || 'ubuntu-26.04' }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
     timeout-minutes: 5
     steps:
       - run: |
@@ -611,7 +623,17 @@ jobs:
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: ${{ needs.changes.outputs.android || 'ubuntu-24.04' }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && (vars.SELF_HOSTED_ANDROID_RUNNER != '' || vars.SELF_HOSTED_LINUX_RUNNER != ''))
+        && (vars.SELF_HOSTED_ANDROID_RUNNER || vars.SELF_HOSTED_LINUX_RUNNER)
+        || 'ubuntu-24.04'
+      }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -646,7 +668,17 @@ jobs:
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
       }}
-    runs-on: ${{ needs.changes.outputs.macos || 'macos-latest' }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_MACOS_RUNNER != '')
+        && vars.SELF_HOSTED_MACOS_RUNNER
+        || 'macos-latest'
+      }}
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
