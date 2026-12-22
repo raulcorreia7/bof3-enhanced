@@ -50,6 +50,12 @@
   (`src/updater/update_apply.cpp`, `src/updater/content.cpp`). `ModManager::Install` and `ModStore`
   handle in-place pack replacement and stale `bof3-<id>.pk4` cleanup. `display.opening_movie`
   selects `auto`, `native`, `720`, `1080`, or `1440` when an optional 60fps movie pack is installed.
+- **Android client and touch controls:** Packaging and launcher sources live under `android/` (see
+  [Android cross-build](docs/building.md#android-cross-build)). Run `make android-test` after
+  changing importer, manifest, resource, or packaging code, and `make android` to build and verify
+  an APK. Never bundle 60fps, movie, or opening video assets into Android APKs (`android/build.py`
+  and `tools/check_release_assets.py` enforce this). Touch overlay settings live under
+  `[controls.touch]` in [docs/settings.md](docs/settings.md).
 - **Key entry points:**
   - Enhanced desktop: `src/app/enhanced/main.cpp`, `src/launcher/main.cpp`
   - Classic headless runner: `src/app/headless.cpp` (desktop Classic lives in `bof3-classic`)

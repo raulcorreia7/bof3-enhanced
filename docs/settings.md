@@ -435,11 +435,11 @@ use the existing compatibility checks.
 
 `bof3.toml` lives in your user settings folder. To keep it next to `bof3-enhanced`, put
 `portable.txt` or `bof3.toml` next to the executable. Use `--config PATH` to select another file.
-`schema_version = 1` (or `schema = 1`) is required; each setting key is optional. An unreadable, old-version, unknown
-or invalid file is atomically replaced with freshly generated canonical defaults. Command-line
-overrides win for the run, and the port saves changes made in the overlay, the window size, and a
-disc you pick. Run `bof3-enhanced --doctor` to see the config path and saves folder that the port
-chose.
+`schema_version = 1` (or `schema = 1`) is required; each setting key is optional. An unreadable,
+old-version, unknown or invalid file is atomically replaced with freshly generated canonical
+defaults. Command-line overrides win for the run, and the port saves changes made in the overlay,
+the window size, and a disc you pick. Run `bof3-enhanced --doctor` to see the config path and saves
+folder that the port chose.
 
 `--vanilla` starts with console-fidelity settings and disables config-file loading. It disables
 cheats, fast-forward, intro fade, and save-state features. Memory cards stay in memory unless
@@ -668,6 +668,13 @@ vibration_field = true  # Vibrate on chests, encounters, floor hazards, fishing,
 vibration_ui = true  # Subtle controller ticks for menu cursors, confirms, errors, and saves
 screen_shake = 0  # Subtle visual micro-shake on heavy impacts (0 disables)
 turbo_confirm = false  # Rapid-fire confirm button while held
+
+[controls.touch]
+touch_opacity = 65  # Opacity of on-screen virtual touch controls (15%-100%)
+touch_scale = 100  # Size multiplier for on-screen virtual touch controls (75%-135%)
+touch_layout = "standard"  # Spacing preset for on-screen touch controls (compact, standard, spread)
+touch_stick_mode = "dpad"  # Switch between 8-way virtual D-Pad and Analog Stick (dpad, analog)
+touch_haptics = true  # Short tactile pulse when pressing on-screen virtual controls
 
 [controls.prompts]
 glyph_style = "auto"  # Button icons in prompts. Auto matches the connected controller.
