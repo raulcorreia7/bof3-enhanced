@@ -45,7 +45,7 @@ OVER_2X_SCALE = 2.0
 FIELD_ROUTE = "dauna-start-menu"
 FIELD_FRAMES = 6200
 FIELD_WARMUP = 2400
-SCHEMA = 2
+SCHEMA = 1
 
 
 @dataclass(frozen=True)
