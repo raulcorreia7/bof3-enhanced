@@ -5,6 +5,7 @@ layout(location = 0) in vec2 vUv;
 layout(set = 2, binding = 0) uniform sampler2D scene;
 layout(set = 2, binding = 1) uniform sampler2D mask;
 layout(set = 2, binding = 2) uniform sampler2D radiance;
+layout(set = 2, binding = 3) uniform sampler2D texDepth;
 layout(set = 3, binding = 0) uniform LightAoUbo
 {
     vec4 srcRect;
@@ -24,6 +25,43 @@ layout(location = 0) out vec4 result;
 #include "light_surface.glsl"
 
 const float kDefaultSunAzimuth = 0.95;
+
+float sampleViewDepth(vec2 p)
+{
+    ivec2 sz = textureSize(texDepth, 0);
+    ivec2 c = clamp(ivec2(maskRect.xy + p), ivec2(0), max(sz - ivec2(1), ivec2(0)));
+    return texelFetch(texDepth, c, 0).r;
+}
+
+// XeGTAO-inspired horizon sweep in linear view-space depth (guarded strictly for depth > 0.0).
+float horizonGtao(vec2 p, float centerDepth)
+{
+    const vec2 dirs[8] = vec2[8](
+        vec2( 1.0,  0.0), vec2(-1.0,  0.0), vec2( 0.0, -1.0), vec2( 0.0,  1.0),
+        vec2( 0.7071, -0.7071), vec2(-0.7071, -0.7071),
+        vec2( 0.7071,  0.7071), vec2(-0.7071,  0.7071));
+    float occ = 0.0;
+    float radiusScale = max(centerDepth * 0.08, 1e-3);
+    for (int i = 0; i < 8; ++i)
+    {
+        float maxSin = 0.0;
+        for (int s = 1; s <= 2; ++s)
+        {
+            float dist = float(s) * 2.0;
+            float d = sampleViewDepth(p + dirs[i] * dist);
+            if (d <= 0.0)
+                continue;
+            float dz = centerDepth - d;
+            if (dz <= 0.0)
+                continue;
+            float atten = 1.0 - smoothstep(radiusScale, radiusScale * 4.0, dz);
+            float sinH = (dz / sqrt(dz * dz + dist * dist * 1e-4)) * atten;
+            maxSin = max(maxSin, sinH);
+        }
+        occ += maxSin;
+    }
+    return clamp(occ * (0.28 / 8.0), 0.0, 0.28);
+}
 
 float interleavedGradientNoise(vec2 p)
 {
@@ -270,9 +308,10 @@ void main()
     float shadow = 0.0;
     bool ground = material.a > 0.98;
 
+    vec3 base = colorAt(p, maskToSrc);
+    float centerDepth = sampleViewDepth(p);
     if (ground && fade > 0.0)
     {
-        vec3 base = colorAt(p, maskToSrc);
         if (params.y > 0.0)
         {
             vec2 radMax = params.x > 0.0 ? (ceil(maskRect.zw / params.x) - 0.5) : vec2(0.5);
@@ -280,12 +319,23 @@ void main()
             float baseLuma = luma709(base);
             float darkGate = smoothstep(0.04, 0.20, baseLuma);
             float shadowMul = max(shadowParams.x, 0.0);
-            shadow = min(contact(p, flags, radMax, invRadSize) * params.y * shadowMul * darkGate,
-                         0.65);
+            float contactVal = contact(p, flags, radMax, invRadSize);
+            if (centerDepth > 0.0)
+            {
+                float gtao = horizonGtao(p, centerDepth);
+                contactVal = max(contactVal, gtao * 1.15);
+            }
+            shadow = min(contactVal * params.y * shadowMul * darkGate, 0.65);
         }
         if ((flags & 2) != 0)
         {
             shadow = max(shadow, occlusion(p, base, maskToSrc));
+            if (centerDepth > 0.0)
+            {
+                float gtao = horizonGtao(p, centerDepth) * smoothstep(0.05, 0.22, luma709(base)) *
+                             max(modParams.x, 0.0);
+                shadow = max(shadow, gtao);
+            }
         }
         shadow *= fade;
     }

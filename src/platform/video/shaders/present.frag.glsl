@@ -131,7 +131,8 @@ vec3 SampleCas(PostBounds b)
     vec3 mn = min(min(min(left, e), min(right, top)), bottom);
     vec3 mx = max(max(max(left, e), max(right, top)), bottom);
     vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
-    const float peak = -1.0 / 5.5;
+    const float peak = params.y > 0.0 ? mix(-1.0 / 8.0, -1.0 / 5.0, clamp(params.y, 0.0, 1.0))
+                                      : (-1.0 / 5.5);
     vec3 w = amp * peak;
     vec3 num = (top + left + right + bottom) * w + e;
     vec3 den = 1.0 + 4.0 * w;
@@ -199,6 +200,26 @@ vec3 TonemapAgx(vec3 rgb, float headroom)
     return clamp(pow(max(outset, vec3(0.0)), vec3(2.2)), 0.0, 1.0) * h;
 }
 
+// Khronos PBR Neutral tonemapper (preserves base albedo hues and rolls highlights cleanly).
+vec3 TonemapKhronosPbrNeutral(vec3 rgb, float headroom)
+{
+    float h = max(headroom, 1.0);
+    vec3 color = max(rgb, vec3(0.0)) / h;
+    const float startCompression = 0.8 - 0.04;
+    const float desaturation = 0.15;
+    float x = min(color.r, min(color.g, color.b));
+    float offset = x < 0.08 ? (x - 6.25 * x * x) : 0.04;
+    color -= offset;
+    float peak = max3(color);
+    if (peak < startCompression)
+        return clamp(color, 0.0, 1.0) * h;
+    const float d = 1.0 - startCompression;
+    float newPeak = 1.0 - d * d / (peak + d - startCompression);
+    color *= newPeak / max(peak, 1e-6);
+    float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+    return clamp(mix(color, vec3(newPeak), g), 0.0, 1.0) * h;
+}
+
 vec3 ApplyTonemapAndEncode(vec3 color)
 {
     int swapMode = int(hdrParams.x + 0.5);
@@ -215,6 +236,8 @@ vec3 ApplyTonemapAndEncode(vec3 color)
         lin = TonemapAces(lin, headroom);
     else if (toneMode == 3)
         lin = TonemapAgx(lin, headroom);
+    else if (toneMode == 4)
+        lin = TonemapKhronosPbrNeutral(lin, headroom);
     else
         lin = clamp(lin, 0.0, headroom);
     if (swapMode == 1)

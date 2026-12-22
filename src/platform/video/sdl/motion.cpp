@@ -1277,6 +1277,11 @@ void ClearFractionalTargets(FieldMotion& motion)
     }
     const SDL_Rect page_clear{0, motion.page, static_cast<int>(motion.width), kPageHeight};
     ClearPostPage(PostSlot::LightMidpoint, motion.width, page_clear);
+    if (gpu.targets.scene_depth_mrt_supported)
+    {
+        ClearSceneDepthPage(PostSlot::SceneDepthMidpoint, motion.width, page_clear);
+        gpu.present.scene_depth_midpoint_pages[page_idx] = true;
+    }
     if (auto* midpoint_mat = PostPass(PostSlot::MaterialNormalMidpoint).target.Get())
     {
         constexpr std::uint8_t kFlatNormalByte = 128U;

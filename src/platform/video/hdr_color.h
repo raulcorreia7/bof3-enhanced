@@ -21,6 +21,7 @@ enum class TonemapMode : std::uint8_t
     Reinhard = 1,
     Aces = 2,
     Agx = 3,
+    KhronosPbrNeutral = 4,
 };
 
 enum class HdrSwapchainMode : std::uint8_t
@@ -186,6 +187,41 @@ inline constexpr float kScRgbRefNits = 80.0F;
     };
 }
 
+[[nodiscard]] inline std::array<float, 3> TonemapKhronosPbrNeutral(const std::array<float, 3>& rgb,
+                                                                   float headroom) noexcept
+{
+    const float h = std::max(headroom, 1.0F);
+    std::array<float, 3> color{std::max(rgb[0], 0.0F) / h, std::max(rgb[1], 0.0F) / h,
+                               std::max(rgb[2], 0.0F) / h};
+    constexpr float kStartCompression = 0.8F - 0.04F;
+    constexpr float kDesaturation = 0.15F;
+    const float x = std::min({color[0], color[1], color[2]});
+    const float offset = x < 0.08F ? (x - (6.25F * x * x)) : 0.04F;
+    for (float& c : color)
+    {
+        c -= offset;
+    }
+    const float peak = std::max({color[0], color[1], color[2]});
+    if (peak < kStartCompression)
+    {
+        return {std::clamp(color[0], 0.0F, 1.0F) * h, std::clamp(color[1], 0.0F, 1.0F) * h,
+                std::clamp(color[2], 0.0F, 1.0F) * h};
+    }
+    constexpr float kD = 1.0F - kStartCompression;
+    const float new_peak = 1.0F - ((kD * kD) / (peak + kD - kStartCompression));
+    const float scale = new_peak / std::max(peak, 1e-6F);
+    for (float& c : color)
+    {
+        c *= scale;
+    }
+    const float g = 1.0F - (1.0F / ((kDesaturation * (peak - new_peak)) + 1.0F));
+    for (float& c : color)
+    {
+        c = std::clamp(c + ((new_peak - c) * g), 0.0F, 1.0F) * h;
+    }
+    return color;
+}
+
 [[nodiscard]] inline std::array<float, 3> ApplyTonemap(const std::array<float, 3>& rgb,
                                                        TonemapMode mode, float headroom) noexcept
 {
@@ -201,6 +237,8 @@ inline constexpr float kScRgbRefNits = 80.0F;
         return TonemapAces(rgb, h);
     case TonemapMode::Agx:
         return TonemapAgx(rgb, h);
+    case TonemapMode::KhronosPbrNeutral:
+        return TonemapKhronosPbrNeutral(rgb, h);
     }
     return {std::clamp(rgb[0], 0.0F, h), std::clamp(rgb[1], 0.0F, h), std::clamp(rgb[2], 0.0F, h)};
 }

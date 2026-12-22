@@ -11,6 +11,7 @@ layout(location = 9) flat in uint dither;
 layout(location = 10) flat in ivec2 pageBase;
 layout(location = 11) flat in uvec4 texWindow;
 layout(location = 12) flat in ivec4 uvBounds;
+layout(location = 13) in float vViewDepth;
 
 layout(set = 2, binding = 0) uniform sampler2D texVram;
 layout(set = 3, binding = 0) uniform FragUbo

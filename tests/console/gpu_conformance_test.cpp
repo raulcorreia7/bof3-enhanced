@@ -7701,6 +7701,135 @@ void TestZLayerIsolationAndWeather()
     platform::KeepWidescreenOverscan(false);
 }
 
+void CheckSceneDepthMrtReuse()
+{
+    BeginCanvas(2U);
+    platform::SetWidescreenExtraCols(0);
+    s_field_environment = MakeFieldEnv(SceneOutdoor, 1U);
+    platform::SetSceneLighting(2, 1);
+    platform::SetFieldEffects({.day_night_cycle = 8, .weather = 2});
+    DrawLightScene(true, 100, 0);
+    const auto& gpu = platform::gfx::detail::ActiveGPU();
+    CHECK(gpu.targets.scene_depth_mrt_supported);
+    const auto fmt = gpu.targets.scene_depth_format;
+    CHECK(fmt == SDL_GPU_TEXTUREFORMAT_R32_FLOAT || fmt == SDL_GPU_TEXTUREFORMAT_R16_FLOAT ||
+          fmt == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
+    const auto& depth_slot =
+        platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::SceneDepth);
+    SDL_GPUTexture* first_tex = depth_slot.target.Get();
+    CHECK(first_tex != nullptr);
+    DrawLightScene(true, 110, 0);
+    CHECK(depth_slot.target.Get() == first_tex);
+    platform::SetRenderAtmosphereOverride({.fog_density = 0.08F});
+    DrawLightScene(true, 110, 0);
+    CHECK(depth_slot.target.Get() == first_tex);
+    platform::ClearRenderAtmosphereOverride();
+    platform::SetFieldEffects({});
+    platform::SetSceneLighting(0, 0);
+}
+
+void CheckModernAtmosphereModes()
+{
+    BeginCanvas(1U);
+    platform::SetWidescreenExtraCols(0);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
+    s_field_environment = MakeFieldEnv(SceneOutdoor, 1U);
+    platform::SetSceneLighting(1, 0);
+    platform::SetFieldEffects({});
+    DrawLightScene(false, 100, 0);
+    const auto baseline = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    for (int time_mode : {8, 9, 10})
+    {
+        platform::SetFieldEffects({.day_night_cycle = time_mode});
+        DrawLightScene(false, 100, 0);
+        CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) != baseline);
+    }
+    for (int weather_mode : {5, 6, 7, 8})
+    {
+        platform::SetFieldEffects({.weather = weather_mode});
+        DrawLightScene(false, 100, 0);
+        CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) != baseline);
+    }
+    for (int grade_mode : {5, 6, 7, 8})
+    {
+        platform::SetFieldEffects({.color_grade = grade_mode});
+        DrawLightScene(false, 100, 0);
+        CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) != baseline);
+    }
+    platform::SetFieldEffects({});
+    platform::SetSceneLighting(0, 0);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
+}
+
+void CheckKhronosTonemapCmaa2AndCas()
+{
+    const auto black = platform::TonemapKhronosPbrNeutral({0.0F, 0.0F, 0.0F}, 1.0F);
+    CHECK(black[0] == 0.0F && black[1] == 0.0F && black[2] == 0.0F);
+    const auto bright = platform::TonemapKhronosPbrNeutral({4.0F, 2.0F, 1.0F}, 1.0F);
+    CHECK(bright[0] <= 1.0F && bright[0] > bright[1] && bright[1] > bright[2]);
+    const auto hdr = platform::TonemapKhronosPbrNeutral({4.0F, 2.0F, 1.0F}, 5.0F);
+    CHECK(hdr[0] > 1.0F && hdr[0] <= 5.0F);
+
+    BeginCanvas(2U);
+    platform::SetWidescreenExtraCols(0);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
+    platform::SetSceneLighting(1, 0);
+    platform::SetPostAaMode(static_cast<int>(platform::PostAaMode::None));
+    DrawLightScene(true, 100, 0);
+    const auto aa_off = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    platform::SetPostAaMode(static_cast<int>(platform::PostAaMode::Cmaa2));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Cas));
+    DrawLightScene(true, 100, 0);
+    const auto aa_cmaa2 = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(!aa_cmaa2.empty() && aa_cmaa2 != aa_off);
+    CHECK(platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::Cmaa2Edge).pipe.Get() !=
+          nullptr);
+    CHECK(platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::Cmaa2Blend).pipe.Get() !=
+          nullptr);
+    platform::SetPostAaMode(static_cast<int>(platform::PostAaMode::None));
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::SharpBilinear));
+    platform::SetSceneLighting(0, 0);
+    platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
+}
+
+void CheckUltrawideBackdropWings()
+{
+    BeginCanvas(1U);
+    constexpr int kExtraCols = 53;
+    constexpr int kOutW = 320 + (2 * kExtraCols);
+    platform::SetWidescreenExtraCols(kExtraCols);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, 320, 240);
+    PutDispEnv(&disp);
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, 320, 240);
+    draw.isbg = 1;
+    PutDrawEnv(&draw);
+    SetDispMask(1);
+    std::array<std::uint64_t, 2> layers{};
+    ClearOTagR(layers.data(), static_cast<int>(layers.size()));
+    EmitBattleFlatQuadToOt(&layers[1], 0, 320, 40, 120, 60, 100, 180);
+    EmitBattleFlatQuadToOt(&layers[1], 0, 320, 0, 240, 0, 0, 0);
+    DrawOTag(&layers[1]);
+    DrawSync(0);
+    const auto frame = CapturePresentVec(kOutW, 240);
+    const auto left_off = GridIdx(10, 80, kOutW) * 3U;
+    const auto right_off = GridIdx(kOutW - 10, 80, kOutW) * 3U;
+    CHECK(frame[left_off + 2U] > 120U && frame[left_off] > 30U);
+    CHECK(frame[right_off + 2U] > 120U && frame[right_off] > 30U);
+    platform::SetWidescreenExtraCols(0);
+}
+
+void TestModernShadersAndSceneDepth()
+{
+    const FieldEnvironment prev_env = s_field_environment;
+    CheckSceneDepthMrtReuse();
+    CheckModernAtmosphereModes();
+    CheckKhronosTonemapCmaa2AndCas();
+    CheckUltrawideBackdropWings();
+    s_field_environment = prev_env;
+}
+
 void TestShaderHotReloadAtomicSwap()
 {
     const std::filesystem::path dir =
@@ -7929,6 +8058,17 @@ void TestRuntimeSimdParity()
     core::SetCPUFeatures(saved);
 }
 
+void RunModernRenderConformanceTests()
+{
+    TestRenderOverridesAndCompanionPbr();
+    TestBattleOcclusionRevealAndOverdraw();
+    TestZLayerIsolationAndWeather();
+    TestModernShadersAndSceneDepth();
+    TestRuntimeSimdParity();
+    TestShaderHotReloadAtomicSwap();
+    TestPresentationPipeline();
+}
+
 int RunGPUConformanceTest()
 {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
@@ -7966,12 +8106,7 @@ int RunGPUConformanceTest()
     TestGouraudLineAndDeferredMsaa();
     TestGPUComputeUpscalersMatchCPU();
     TestGPUBusyCounters();
-    TestRenderOverridesAndCompanionPbr();
-    TestBattleOcclusionRevealAndOverdraw();
-    TestZLayerIsolationAndWeather();
-    TestRuntimeSimdParity();
-    TestShaderHotReloadAtomicSwap();
-    TestPresentationPipeline();
+    RunModernRenderConformanceTests();
     platform::ShutdownPlatform();
 
     if (s_failures != 0)
