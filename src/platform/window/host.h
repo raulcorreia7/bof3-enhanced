@@ -94,6 +94,9 @@ void ToggleFullscreen();
 [[nodiscard]] bool QuitRequested();
 void RequestQuit();
 void ShutdownPlatform();
+[[nodiscard]] bool VibrateHostDevice(std::uint16_t low_frequency, std::uint16_t high_frequency,
+                                     std::uint32_t duration_ms) noexcept;
+void StopHostVibration() noexcept;
 
 [[nodiscard]] std::filesystem::path ExecutableDir();
 [[nodiscard]] std::filesystem::path BundledModsDir(const std::filesystem::path& exe_dir);

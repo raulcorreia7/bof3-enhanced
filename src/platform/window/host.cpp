@@ -3,6 +3,8 @@
 #include "platform/window/host_events.h"
 #ifdef __ANDROID__
   #include <SDL3/SDL_system.h>
+
+  #include <jni.h>
 #endif
 
 #include "console/backend.h"
@@ -50,6 +52,7 @@ void ShutdownGpuDevice();
 void ResetGpuState();
 void GpuNotifyWindowResized(int width, int height);
 void GpuNotifyDisplayChanged();
+void GpuNotifyLifecycleEvent(bool entering_background);
 void GpuPrepareForSurfaceChange();
 }
 
@@ -276,14 +279,30 @@ bool SDLCALL OnAppEvent([[maybe_unused]] void* userdata, SDL_Event* event)
              event->type == SDL_EVENT_DID_ENTER_BACKGROUND)
     {
         SDL_SetAtomicInt(&s_host.in_background, 1);
+        gpu_detail::GpuNotifyLifecycleEvent(true);
     }
     else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND)
     {
         SDL_SetAtomicInt(&s_host.in_background, 0);
         SDL_SetAtomicInt(&s_host.timing_reset, static_cast<int>(TimingResetConsumer::Pacer) |
                                                    static_cast<int>(TimingResetConsumer::Gpu));
+        gpu_detail::GpuNotifyLifecycleEvent(false);
     }
     return true;
+}
+
+void RefreshHostWindowPixels(bool notify_display)
+{
+    if (!s_host.window)
+    {
+        return;
+    }
+    SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
+    gpu_detail::GpuNotifyWindowResized(s_host.win_w, s_host.win_h);
+    if (notify_display)
+    {
+        gpu_detail::GpuNotifyDisplayChanged();
+    }
 }
 
 void HandleSystemEvent(const SDL_Event& event)
@@ -295,11 +314,9 @@ void HandleSystemEvent(const SDL_Event& event)
         break;
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-        if (s_host.window)
-        {
-            SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
-            gpu_detail::GpuNotifyWindowResized(s_host.win_w, s_host.win_h);
-        }
+    case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
+    case SDL_EVENT_DISPLAY_ORIENTATION:
+        RefreshHostWindowPixels(event.type == SDL_EVENT_DISPLAY_ORIENTATION);
         break;
     case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
     case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
@@ -448,6 +465,196 @@ AndroidPlatformContext GetAndroidPlatformContext() noexcept
     };
 #else
     return {};
+#endif
+}
+
+#ifdef __ANDROID__
+namespace
+{
+jobject AcquireAndroidVibrator(JNIEnv* env, jobject activity) noexcept
+{
+    jclass activity_cls = env->GetObjectClass(activity);
+    if (activity_cls == nullptr)
+    {
+        env->ExceptionClear();
+        return nullptr;
+    }
+    jmethodID get_service = env->GetMethodID(activity_cls, "getSystemService",
+                                             "(Ljava/lang/String;)Ljava/lang/Object;");
+    env->DeleteLocalRef(activity_cls);
+    if (get_service == nullptr)
+    {
+        env->ExceptionClear();
+        return nullptr;
+    }
+    jobject vibrator = nullptr;
+    if (SDL_GetAndroidSDKVersion() >= 31)
+    {
+        jstring mgr_name = env->NewStringUTF("vibrator_manager");
+        jobject manager = env->CallObjectMethod(activity, get_service, mgr_name);
+        env->DeleteLocalRef(mgr_name);
+        if (env->ExceptionCheck())
+        {
+            env->ExceptionClear();
+            manager = nullptr;
+        }
+        if (manager != nullptr)
+        {
+            jclass mgr_cls = env->GetObjectClass(manager);
+            jmethodID get_default =
+                mgr_cls != nullptr
+                    ? env->GetMethodID(mgr_cls, "getDefaultVibrator", "()Landroid/os/Vibrator;")
+                    : nullptr;
+            if (get_default != nullptr)
+            {
+                vibrator = env->CallObjectMethod(manager, get_default);
+                if (env->ExceptionCheck())
+                {
+                    env->ExceptionClear();
+                    vibrator = nullptr;
+                }
+            }
+            if (mgr_cls != nullptr)
+            {
+                env->DeleteLocalRef(mgr_cls);
+            }
+            env->DeleteLocalRef(manager);
+        }
+    }
+    if (vibrator == nullptr)
+    {
+        jstring vib_name = env->NewStringUTF("vibrator");
+        vibrator = env->CallObjectMethod(activity, get_service, vib_name);
+        env->DeleteLocalRef(vib_name);
+        if (env->ExceptionCheck())
+        {
+            env->ExceptionClear();
+            vibrator = nullptr;
+        }
+    }
+    return vibrator;
+}
+} // namespace
+#endif
+
+#ifdef __ANDROID__
+bool VibrateWithEffectOrLegacy(JNIEnv* env, jobject vibrator, jclass vib_cls, jlong ms,
+                               int amplitude) noexcept
+{
+    if (SDL_GetAndroidSDKVersion() >= 26)
+    {
+        jclass eff_cls = env->FindClass("android/os/VibrationEffect");
+        jmethodID create_one_shot = eff_cls != nullptr
+                                        ? env->GetStaticMethodID(eff_cls, "createOneShot",
+                                                                 "(JI)Landroid/os/VibrationEffect;")
+                                        : nullptr;
+        jmethodID vibrate_eff =
+            env->GetMethodID(vib_cls, "vibrate", "(Landroid/os/VibrationEffect;)V");
+        bool ok = false;
+        if (create_one_shot != nullptr && vibrate_eff != nullptr)
+        {
+            jobject effect = env->CallStaticObjectMethod(eff_cls, create_one_shot, ms, amplitude);
+            if (!env->ExceptionCheck() && effect != nullptr)
+            {
+                env->CallVoidMethod(vibrator, vibrate_eff, effect);
+                ok = !env->ExceptionCheck();
+                env->DeleteLocalRef(effect);
+            }
+            env->ExceptionClear();
+        }
+        if (eff_cls != nullptr)
+        {
+            env->DeleteLocalRef(eff_cls);
+        }
+        return ok;
+    }
+    jmethodID vibrate_ms = env->GetMethodID(vib_cls, "vibrate", "(J)V");
+    if (vibrate_ms == nullptr)
+    {
+        env->ExceptionClear();
+        return false;
+    }
+    env->CallVoidMethod(vibrator, vibrate_ms, ms);
+    const bool ok = !env->ExceptionCheck();
+    env->ExceptionClear();
+    return ok;
+}
+#endif
+
+bool VibrateHostDevice(std::uint16_t low_frequency, std::uint16_t high_frequency,
+                       std::uint32_t duration_ms) noexcept
+{
+#ifdef __ANDROID__
+    if (duration_ms == 0U || (low_frequency == 0U && high_frequency == 0U))
+    {
+        StopHostVibration();
+        return true;
+    }
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (env == nullptr || activity == nullptr)
+    {
+        return false;
+    }
+    jobject vibrator = AcquireAndroidVibrator(env, activity);
+    if (vibrator == nullptr)
+    {
+        return false;
+    }
+    bool ok = false;
+    jclass vib_cls = env->GetObjectClass(vibrator);
+    if (vib_cls != nullptr)
+    {
+        jmethodID has_vib = env->GetMethodID(vib_cls, "hasVibrator", "()Z");
+        const bool supported =
+            has_vib != nullptr && env->CallBooleanMethod(vibrator, has_vib) == JNI_TRUE;
+        env->ExceptionClear();
+        if (supported)
+        {
+            const std::uint32_t peak = std::max(static_cast<std::uint32_t>(low_frequency),
+                                                static_cast<std::uint32_t>(high_frequency));
+            const int amplitude = static_cast<int>(std::clamp((peak * 255U) / 65535U, 1U, 255U));
+            const auto ms = static_cast<jlong>(std::min<std::uint32_t>(duration_ms, 2000U));
+            ok = VibrateWithEffectOrLegacy(env, vibrator, vib_cls, ms, amplitude);
+        }
+        env->DeleteLocalRef(vib_cls);
+    }
+    env->DeleteLocalRef(vibrator);
+    return ok;
+#else
+    (void)low_frequency;
+    (void)high_frequency;
+    (void)duration_ms;
+    return false;
+#endif
+}
+
+void StopHostVibration() noexcept
+{
+#ifdef __ANDROID__
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (env == nullptr || activity == nullptr)
+    {
+        return;
+    }
+    jobject vibrator = AcquireAndroidVibrator(env, activity);
+    if (vibrator == nullptr)
+    {
+        return;
+    }
+    jclass vib_cls = env->GetObjectClass(vibrator);
+    if (vib_cls != nullptr)
+    {
+        jmethodID cancel = env->GetMethodID(vib_cls, "cancel", "()V");
+        if (cancel != nullptr)
+        {
+            env->CallVoidMethod(vibrator, cancel);
+            env->ExceptionClear();
+        }
+        env->DeleteLocalRef(vib_cls);
+    }
+    env->DeleteLocalRef(vibrator);
 #endif
 }
 

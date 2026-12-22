@@ -211,6 +211,7 @@ struct OverlayState
     std::uint64_t last_tick_ns = 0;
     bool last_input_gamepad = false;
     bool pending_screenshot = false;
+    std::string pending_open_menu;
     std::uint32_t last_xruns = 0U;
     std::uint64_t xrun_until_ns = 0U;
     std::uint16_t last_game_pad = 0;

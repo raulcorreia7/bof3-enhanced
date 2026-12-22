@@ -44,6 +44,9 @@ public:
 
     [[nodiscard]] PadKind ActivePadKind() const noexcept override;
     [[nodiscard]] const frontend::TouchPadController* TouchPad() const noexcept override;
+    void ApplyTouchSettings(float scale, int layout_preset, float opacity, int stick_mode,
+                            bool haptics) noexcept override;
+    void TickTouchFade(float dt_sec) noexcept override;
     RouterOutput PollRouter() override;
 
     [[nodiscard]] bool Rumble(std::uint16_t low_frequency, std::uint16_t high_frequency,
@@ -107,6 +110,7 @@ private:
     InputRouter m_router;
     InputLayer m_layer = InputLayer::Game;
     frontend::TouchInput m_touch{true};
+    bool m_touch_haptics = true;
     std::unique_ptr<frontend::IEventListener> m_event_listener;
 };
 

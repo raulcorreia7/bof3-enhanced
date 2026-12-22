@@ -736,6 +736,7 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     (void)builder.Setting("gameplay.turbo_confirm");
     LinkIfVisible(builder, context, "controls.sticks");
+    LinkIfVisible(builder, context, "controls.touch");
     builder.EndGroup();
     ui::Row reset = LocalizeAction(ov.localization, "action.reset_controls",
                                    ui::Action(
@@ -1636,6 +1637,9 @@ void RegisterControlsPages(ui::PageRegistry& registry)
     registry.AddPage(SchemaPage("controls.prompts", "controls", "controls", "", "Button Prompts",
                                 "", "Choose controller button icons shown in prompts.",
                                 kMenuOrderFirst, false));
+    registry.AddPage(SchemaPage("controls.touch", "controls", "controls", "", "Touch Controls", "",
+                                "Customize virtual touch gamepad layout, stick, and haptics.",
+                                kMenuOrderSixth, false));
     RegisterBindingPage(registry, "controls.gamepad", "submenu.gamepad_bindings.label",
                         "Controller", "submenu.gamepad_bindings.help",
                         "Remap controller buttons and chords.", kMenuOrderSecond, true);

@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -652,7 +653,24 @@ void TouchInput::Configure(std::uint32_t window_id)
                  .bottom = static_cast<float>(height - safe.y - safe.h)},
         .units_per_point = density > 0.0F && scale > 0.0F ? scale / density : 1.0F,
         .shortcuts = m_shortcuts,
+        .scale = m_scale,
+        .layout_preset = m_layout_preset,
     });
+}
+
+void TouchInput::ApplyPreferences(float scale, int layout_preset, float opacity,
+                                  TouchStickMode stick_mode) noexcept
+{
+    m_pad.SetOpacity(opacity);
+    m_pad.SetStickMode(stick_mode);
+    const bool layout_changed =
+        std::fabs(m_scale - scale) > 0.001F || m_layout_preset != layout_preset;
+    m_scale = scale;
+    m_layout_preset = layout_preset;
+    if (layout_changed && m_window != 0U)
+    {
+        Configure(m_window);
+    }
 }
 
 void TouchInput::ConfigureFromHostWindow()

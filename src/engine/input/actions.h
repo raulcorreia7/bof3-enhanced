@@ -46,6 +46,13 @@ public:
         return nullptr;
     }
 
+    virtual void ApplyTouchSettings(float /*scale*/, int /*layout_preset*/, float /*opacity*/,
+                                    int /*stick_mode*/, bool /*haptics*/) noexcept
+    {
+    }
+
+    virtual void TickTouchFade(float /*dt_sec*/) noexcept {}
+
     virtual RouterOutput PollRouter() = 0;
 };
 
