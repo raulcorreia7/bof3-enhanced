@@ -380,10 +380,12 @@ static int TestFastRun(void)
     SetFastRun(1);
     int fast_steps = 0;
     int slow_steps = 0;
-    for (int step = 0; step < 4; ++step)
+    int total_frames = 0;
+    for (int step = 0; step < 3; ++step)
     {
         ResetRunner(FACING_RIGHT);
         Area_RunWalk();
+        total_frames += SELF(Actor)->timer;
         const int vel = SELF(Actor)->vel.x;
         if (SELF(Actor)->timer == 1 && vel == g_FacingOffsets[FACING_RIGHT].x * FAST_RUN_RATE)
         {
@@ -397,7 +399,16 @@ static int TestFastRun(void)
             ++slow_steps;
         }
     }
-    CHECK(fast_steps == 2 && slow_steps == 2);
+    /* Harmonic 150%: 2 fast (1f) + 1 normal (2f) = 4 frames vs retail 6 frames -> exact 1.50x */
+    CHECK(fast_steps == 2 && slow_steps == 1 && total_frames == 4);
+
+    /* Slower run speeds: 50% (rate 4, timer 4), 25% (rate 2, timer 8) */
+    SetFastRunSpeed(50);
+    ResetRunner(FACING_RIGHT);
+    CHECK(RunsAt(4, 4));
+    SetFastRunSpeed(25);
+    ResetRunner(FACING_RIGHT);
+    CHECK(RunsAt(2, 8));
 
     SetFastRunSpeed(200);
     ResetRunner(FACING_RIGHT);
@@ -421,10 +432,32 @@ static int TestFastRun(void)
     ResetRunner(FACING_RIGHT);
     g_Game.members[0].header.mode = FIELD_SCRIPTED_MODE;
     CHECK(RunsAt(RETAIL_RUN_RATE, 2));
+
+    /* Walking speed (index 3, rate 4, timer 4) now scales too and restores speed index. */
+    SetFastRunSpeed(200);
     ResetRunner(FACING_RIGHT);
     g_Game.members[0].u.field.counter.unsigned_value = FIELD_WALK_SPEED;
     Area_RunWalk();
-    CHECK(SELF(Actor)->timer == 4);
+    CHECK(SELF(Actor)->timer == 2 &&
+          g_Game.members[0].u.field.counter.unsigned_value == FIELD_WALK_SPEED);
+    SetFastRunSpeed(50);
+    ResetRunner(FACING_RIGHT);
+    g_Game.members[0].u.field.counter.unsigned_value = FIELD_WALK_SPEED;
+    Area_RunWalk();
+    CHECK(SELF(Actor)->timer == 8 &&
+          g_Game.members[0].u.field.counter.unsigned_value == FIELD_WALK_SPEED);
+    SetFastRunSpeed(25);
+    ResetRunner(FACING_RIGHT);
+    g_Game.members[0].u.field.counter.unsigned_value = FIELD_WALK_SPEED;
+    Area_RunWalk();
+    CHECK(SELF(Actor)->timer == 16 &&
+          g_Game.members[0].u.field.counter.unsigned_value == FIELD_WALK_SPEED);
+    SetFastRunSpeed(100);
+    ResetRunner(FACING_RIGHT);
+    g_Game.members[0].u.field.counter.unsigned_value = FIELD_WALK_SPEED;
+    Area_RunWalk();
+    CHECK(SELF(Actor)->timer == 4 &&
+          g_Game.members[0].u.field.counter.unsigned_value == FIELD_WALK_SPEED);
 
     SetFastRunSpeed(200);
     ResetRunner(FACING_RIGHT);

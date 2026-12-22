@@ -10,18 +10,18 @@
 namespace engine
 {
 
-inline constexpr int kMinCheatMultiplier = 1;
-inline constexpr int kMaxCheatMultiplier = 100;
-inline constexpr int kMaxFishMultiplier = 10;
-inline constexpr int kApCostPercentMin = 0;
-inline constexpr int kApCostPercentMax = 200;
-inline constexpr int kApCostPercentDefault = 100;
-inline constexpr int kApCostPercentStep = 25;
-inline constexpr int kLevelingSpeedMinPercent = 50;
-inline constexpr int kLevelingSpeedMaxPercent = 300;
-inline constexpr int kLevelingSpeedStepPercent = 25;
-inline constexpr int kLevelingSpeedNeutralPercent = 100;
-inline constexpr int kLevelingSpeedDefaultPercent = 150;
+inline constexpr int kMinCheatMultiplier = machine::scaling::kMinCheatMultiplier;
+inline constexpr int kMaxCheatMultiplier = machine::scaling::kMaxCheatMultiplier;
+inline constexpr int kMaxFishMultiplier = machine::scaling::kMaxFishMultiplier;
+inline constexpr int kApCostPercentMin = machine::scaling::kApCostPercentMin;
+inline constexpr int kApCostPercentMax = machine::scaling::kApCostPercentMax;
+inline constexpr int kApCostPercentDefault = machine::scaling::kApCostPercentDefault;
+inline constexpr int kApCostPercentStep = machine::scaling::kApCostPercentStep;
+inline constexpr int kLevelingSpeedMinPercent = machine::scaling::kLevelingSpeedMinPercent;
+inline constexpr int kLevelingSpeedMaxPercent = machine::scaling::kLevelingSpeedMaxPercent;
+inline constexpr int kLevelingSpeedStepPercent = machine::scaling::kLevelingSpeedStepPercent;
+inline constexpr int kLevelingSpeedNeutralPercent = machine::scaling::kLevelingSpeedNeutralPercent;
+inline constexpr int kLevelingSpeedDefaultPercent = machine::scaling::kLevelingSpeedDefaultPercent;
 inline constexpr std::uint32_t kTurboConfirmDelayFrames = 12U;
 
 struct TurboConfirm
@@ -58,12 +58,16 @@ struct CheatSettings
     int master_level_mode = 0;
     int post_battle_recovery = 0;
     int battle_regen_percent = 0;
+    int magic_int_scaling = 0;
     int healing_int_scaling = 0;
     int skill_pwr_scaling = 0;
     int crit_agi_scaling = 0;
     int turn_speed_scaling = 0;
     int monster_level_scaling = machine::kAreaScalingDefault;
+    int monster_level_offset = machine::kAreaScalingOffsetDefault;
+    int monster_level_target = 0;
     int field_step_regen = 0;
+    int field_step_regen_percent = 0;
     int ap_cost_percent = 100;
     int dragon_ap_percent = 100;
     int shop_buy_percent = 100;
@@ -183,5 +187,6 @@ private:
 };
 
 [[nodiscard]] int NextCheatMultiplier(int current) noexcept;
+[[nodiscard]] int NextLevelingSpeed(int current) noexcept;
 
 } // namespace engine

@@ -743,17 +743,15 @@ uint32_t PartyEditorNextLevelExp(int index)
     return CalcNextLevelExp(CalcDefaultOps(), ActiveRules(), index, (int)level);
 }
 
+#include "formulas/calc_abilities.h"
+
+int AbilityScalingCategory(int ability_id)
+{
+    return AbilityScalingCategoryFor(ability_id);
+}
+
 int AbilityIsOffensiveMagic(int ability_id)
 {
-    if (ability_id <= 0 || ability_id >= ABILITY_COUNT)
-    {
-        return 0;
-    }
-    const volatile Ability* ab = &g_Abilities[ability_id];
-    const u8 kind = ab->type & 0x3U;
-    if ((ab->ability_flags & ABILITY_PHYSICAL) != 0U)
-    {
-        return 0;
-    }
-    return (kind == ABILITY_TYPE_ATTACK || kind == ABILITY_TYPE_SKILL) ? 1 : 0;
+    const int category = AbilityScalingCategoryFor(ability_id);
+    return (category == CALC_VALUE_MAGIC_ATTACK || category == CALC_VALUE_DRAGON) ? 1 : 0;
 }
