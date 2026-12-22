@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/task_pool.h"
 #include "engine/lru_cache.h"
 #include "engine/media/image_decode.h"
 
@@ -102,6 +103,10 @@ public:
     bool RequestAsyncDecode(std::string key, EncodedLoaderFn loader, DiskWorker& worker,
                             ImageDecodeLimits limits = {});
 
+    bool RequestAsyncDecode(std::string key, EncodedLoaderFn loader, core::TaskPool& pool,
+                            ImageDecodeLimits limits = {},
+                            core::TaskPriority priority = core::TaskPriority::Normal);
+
     void Clear();
 
     [[nodiscard]] TextureDecodeCacheStats Stats() const;
@@ -115,6 +120,8 @@ private:
         }
     };
 
+    [[nodiscard]] std::function<void()> PrepareAsyncDecode(std::string key, EncodedLoaderFn loader,
+                                                           ImageDecodeLimits limits);
     void CompleteAsyncDecode(const std::string& key, std::optional<DecodedImage> decoded);
 
     BoundedLruCache<DecodedImage, ImageSize> m_cache;
