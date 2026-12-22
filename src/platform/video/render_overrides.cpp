@@ -625,7 +625,7 @@ void ParseLightArray(const toml::array* lights, RenderOverrides& out)
     for (const toml::node& entry : *lights)
     {
         const auto* tbl = entry.as_table();
-        if (tbl == nullptr || out.dynamic_lights.size() >= kMaxDynamicLights)
+        if (tbl == nullptr)
         {
             continue;
         }
@@ -707,7 +707,7 @@ void ParseVramRuleArray(const toml::array* rules, RenderOverrides& out)
     for (const toml::node& entry : *rules)
     {
         const auto* tbl = entry.as_table();
-        if (tbl == nullptr || out.vram_light_rules.size() >= kMaxVramLightRules)
+        if (tbl == nullptr)
         {
             continue;
         }
@@ -799,17 +799,9 @@ void SanitizeOverrides(RenderOverrides& o) noexcept
         (void)id;
         SanitizeAtmosphere(atmo);
     }
-    if (o.dynamic_lights.size() > kMaxDynamicLights)
-    {
-        o.dynamic_lights.resize(kMaxDynamicLights);
-    }
     for (auto& light : o.dynamic_lights)
     {
         SanitizeDynamicLight(light);
-    }
-    if (o.vram_light_rules.size() > kMaxVramLightRules)
-    {
-        o.vram_light_rules.resize(kMaxVramLightRules);
     }
     for (auto& rule : o.vram_light_rules)
     {
@@ -1008,13 +1000,9 @@ std::uint32_t UpsertRenderDynamicLight(RenderDynamicLight light)
         {
             *it = light;
         }
-        else if (list.size() < kMaxDynamicLights)
-        {
-            list.push_back(light);
-        }
         else
         {
-            return 0U;
+            list.push_back(light);
         }
     }
     MarkRenderOverridesDirty();
@@ -1052,10 +1040,6 @@ std::uint32_t AddRenderVramLightRule(RenderVramLightRule rule)
     {
         std::lock_guard lock(g_overrides_mutex);
         auto& list = g_script_overrides.vram_light_rules;
-        if (list.size() >= kMaxVramLightRules)
-        {
-            return 0U;
-        }
         if (rule.id == 0U)
         {
             rule.id = NextId(g_next_vram_rule_id);
@@ -1228,12 +1212,12 @@ std::vector<RenderDynamicLight> GetEffectiveDynamicLights()
 {
     std::lock_guard lock(g_overrides_mutex);
     std::vector<RenderDynamicLight> out;
-    out.reserve(kMaxDynamicLights);
+    out.reserve(g_pack_overrides.dynamic_lights.size() + g_script_overrides.dynamic_lights.size());
     const auto append = [&out](const std::vector<RenderDynamicLight>& list)
     {
         for (const auto& l : list)
         {
-            if (l.enabled && l.intensity > kMinActiveIntensity && out.size() < kMaxDynamicLights)
+            if (l.enabled && l.intensity > kMinActiveIntensity)
             {
                 out.push_back(l);
             }
@@ -1248,17 +1232,10 @@ std::vector<RenderVramLightRule> GetEffectiveVramLightRules()
 {
     std::lock_guard lock(g_overrides_mutex);
     std::vector<RenderVramLightRule> out;
-    out.reserve(kMaxVramLightRules);
+    out.reserve(g_pack_overrides.vram_light_rules.size() +
+                g_script_overrides.vram_light_rules.size());
     const auto append = [&out](const std::vector<RenderVramLightRule>& list)
-    {
-        for (const auto& r : list)
-        {
-            if (out.size() < kMaxVramLightRules)
-            {
-                out.push_back(r);
-            }
-        }
-    };
+    { out.insert(out.end(), list.begin(), list.end()); };
     append(g_pack_overrides.vram_light_rules);
     append(g_script_overrides.vram_light_rules);
     return out;
