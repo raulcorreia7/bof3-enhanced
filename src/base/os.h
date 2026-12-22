@@ -29,6 +29,12 @@
   #define CORE_PLATFORM_MACOS 0
 #endif
 
+#if defined(__EMSCRIPTEN__)
+  #define CORE_PLATFORM_WASM 1
+#else
+  #define CORE_PLATFORM_WASM 0
+#endif
+
 #if defined(__x86_64__) || defined(_M_X64)
   #define CORE_ARCH_X64 1
 #else
@@ -45,6 +51,12 @@
   #define CORE_ARCH_ARM64 1
 #else
   #define CORE_ARCH_ARM64 0
+#endif
+
+#if defined(__wasm__)
+  #define CORE_ARCH_WASM 1
+#else
+  #define CORE_ARCH_WASM 0
 #endif
 
 #if UINTPTR_MAX == 0xFFFFFFFFu
@@ -271,5 +283,16 @@ struct SelfUpdateRequest
 
 /// Run the self-invoked update helper; call before loading game modules or initializing SDL.
 [[nodiscard]] int RunUpdateHelper(int argc, char** argv) noexcept;
+
+using MainLoopStepFn = bool (*)(void* user_data);
+
+/// Drive a frame callback until it returns false (yields to requestAnimationFrame on WebAssembly).
+void RunMainLoopPlatform(MainLoopStepFn step, void* user_data);
+
+/// Mount persistent save storage (IDBFS on WebAssembly; no-op on native platforms).
+void MountPersistentSavesPlatform(std::string_view mount_path);
+
+/// Flush buffered persistent saves (IDBFS syncfs on WebAssembly; no-op on native platforms).
+void FlushPersistentSavesPlatform();
 
 }

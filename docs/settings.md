@@ -314,9 +314,9 @@ Select **Display → Look Preset** or set `look_preset` under `[display]`.
 
 Every look preset selects **Widescreen → Auto**; Auto measures the drawable safe area and picks the
 best horizontal extension (up to 368 columns per side, covering 21:9, 32:10, 32:9 super-ultrawide,
-and up to 4:1 including Console PAR) for the current display and aspect. Presets
-only change video settings. Manage optional packs separately in **Gameplay → Mods**. Only the preset
-names above are valid; other values are rejected.
+and up to 4:1 including Console PAR) for the current display and aspect. Presets only change video
+settings. Manage optional packs separately in **Gameplay → Mods**. Only the preset names above are
+valid; other values are rejected.
 
 For one run, use `--set video.look_preset=modern_hd` or write `look_preset` under `[display]`.
 **Custom** indicates manual settings.
@@ -324,11 +324,11 @@ For one run, use `--set video.look_preset=modern_hd` or write `look_preset` unde
 - **Rendering Resolution** selects a fixed scale from 1x through 8x. Set `internal_res = 0` (Auto)
   under `[display.resolution]` to follow the drawable width and height.
 - **Widescreen → Auto** (`widescreen = "auto"` under `[display.resolution]`) picks the best ratio
-  for the drawable aspect. Fixed ratios (`16_10`, `16_9`, `18_9`, `21_9`, `32_10`, `32_9`) keep their
-  extent across displays and **Off** uses the original bounds. The horizontal extension is capped at
-  368 columns per side (plus a 48-column render overdraw guardband per side for diagonal and
-  vertical camera rotation). Resizing, switching
-  monitors, or toggling fullscreen takes effect after the current frame.
+  for the drawable aspect. Fixed ratios (`16_10`, `16_9`, `18_9`, `21_9`, `32_10`, `32_9`) keep
+  their extent across displays and **Off** uses the original bounds. The horizontal extension is
+  capped at 368 columns per side (plus a 48-column render overdraw guardband per side for diagonal
+  and vertical camera rotation). Resizing, switching monitors, or toggling fullscreen takes effect
+  after the current frame.
 - **VSync** (`vsync = "auto" | "off" | "on"` under `[display]`) uses the display refresh when it
   matches the console rate, forces driver VSync off, or forces driver VSync on.
 - **Frame Limit**

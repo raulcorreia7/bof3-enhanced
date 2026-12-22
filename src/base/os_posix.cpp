@@ -704,6 +704,21 @@ std::string_view SharedLibraryExtension() noexcept
 #endif
 }
 
+void RunMainLoopPlatform(MainLoopStepFn step, void* user_data)
+{
+    if (step == nullptr)
+    {
+        return;
+    }
+    while (step(user_data))
+    {
+    }
+}
+
+void MountPersistentSavesPlatform(std::string_view /*mount_path*/) {}
+
+void FlushPersistentSavesPlatform() {}
+
 namespace detail
 {
 unsigned long ProcessIDForNames() noexcept
