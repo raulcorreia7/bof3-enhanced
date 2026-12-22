@@ -310,77 +310,83 @@ ConfigLocationPair VideoConfigLocation(std::string_view id, std::string_view key
     return {"display.atmosphere", key};
 }
 
+ConfigLocationPair LookupConfigLocation(
+    std::string_view id, std::string_view key,
+    std::span<const std::pair<std::string_view, std::string_view>> table)
+{
+    for (const auto& [entry_id, mapped_section] : table)
+    {
+        if (id == entry_id)
+        {
+            return {mapped_section, key};
+        }
+    }
+    return {};
+}
+
 ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view section,
                                           std::string_view key)
 {
-    if (id == "gameplay.input_display" || id == "gameplay.info_panel")
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 21> kMap{{
+        {"gameplay.input_display", "display.hud"},
+        {"gameplay.info_panel", "display.hud"},
+        {"gameplay.glyph_style", "controls.prompts"},
+        {"gameplay.vibration_strength", "controls.options"},
+        {"gameplay.vibration_combat", "controls.options"},
+        {"gameplay.vibration_field", "controls.options"},
+        {"gameplay.vibration_ui", "controls.options"},
+        {"gameplay.screen_shake", "controls.options"},
+        {"gameplay.turbo_confirm", "controls.options"},
+        {"gameplay.developer_mode", "system.developer"},
+        {"gameplay.loading_turbo", "gameplay.speed"},
+        {"gameplay.asset_cache", "gameplay.speed"},
+        {"gameplay.async_texture_decode", "gameplay.speed"},
+        {"gameplay.rewind_enabled", "gameplay.recovery"},
+        {"gameplay.rewind_memory_mb", "gameplay.recovery"},
+        {"gameplay.async_rewind", "gameplay.recovery"},
+        {"gameplay.suspend_on_quit", "gameplay.recovery"},
+        {"gameplay.crash_backup_minutes", "gameplay.recovery"},
+        {"gameplay.auto_save_area", "gameplay.recovery"},
+        {"gameplay.master_alert", "gameplay.qol"},
+        {"gameplay.mode_preset", "gameplay.qol"},
+    }};
+    if (const auto mapped = LookupConfigLocation(id, key, kMap); !mapped.first.empty())
     {
-        return {"display.hud", key};
-    }
-    if (id == "gameplay.glyph_style")
-    {
-        return {"controls.prompts", key};
-    }
-    if (id == "gameplay.vibration_strength" || id == "gameplay.vibration_combat" ||
-        id == "gameplay.vibration_field" || id == "gameplay.vibration_ui" ||
-        id == "gameplay.screen_shake" || id == "gameplay.turbo_confirm")
-    {
-        return {"controls.options", key};
-    }
-    if (id == "gameplay.developer_mode")
-    {
-        return {"system.developer", key};
-    }
-    if (id == "gameplay.loading_turbo" || id == "gameplay.asset_cache" ||
-        id == "gameplay.async_texture_decode")
-    {
-        return {"gameplay.speed", key};
-    }
-    if (id == "gameplay.rewind_enabled" || id == "gameplay.rewind_memory_mb" ||
-        id == "gameplay.async_rewind" || id == "gameplay.suspend_on_quit" ||
-        id == "gameplay.crash_backup_minutes" || id == "gameplay.auto_save_area")
-    {
-        return {"gameplay.recovery", key};
-    }
-    if (id == "gameplay.master_alert" || id == "gameplay.mode_preset")
-    {
-        return {"gameplay.qol", key};
+        return mapped;
     }
     return {section, key};
 }
 
 ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view key)
 {
-    if (id == "cheats.leveling_speed" || id == "cheats.zenny_multiplier" ||
-        id == "cheats.drop_rate_multiplier" || id == "cheats.item_multiplier" ||
-        id == "cheats.bench_exp_percent")
-    {
-        return {"cheats.rewards", key};
-    }
-    if (id == "cheats.post_battle_recovery" || id == "cheats.battle_regen_percent" ||
-        id == "cheats.ap_cost_percent" || id == "cheats.dragon_ap_percent" ||
-        id == "cheats.uncapped_damage" || id == "cheats.magic_int_boost" ||
-        id == "cheats.escape_rate_mode" || id == "cheats.rng_mode")
-    {
-        return {"cheats.battle", id == "cheats.rng_mode" ? "rng" : key};
-    }
-    if (id == "cheats.healing_int_scaling" || id == "cheats.skill_pwr_scaling" ||
-        id == "cheats.crit_agi_scaling" || id == "cheats.turn_speed_scaling" ||
-        id == "cheats.monster_level_scaling")
-    {
-        return {"cheats.scaling", key};
-    }
-    if (id == "cheats.learn_rate_mode" || id == "cheats.steal_rate_mode" ||
-        id == "cheats.master_learn_all" || id == "cheats.master_penalty_mode" ||
-        id == "cheats.master_level_mode" || id == "cheats.free_skill_notes")
-    {
-        return {"cheats.skills", key};
-    }
-    if (id == "cheats.level_lock")
-    {
-        return {"cheats.level_lock", key};
-    }
-    return {};
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 25> kMap{{
+        {"cheats.leveling_speed", "cheats.rewards"},
+        {"cheats.zenny_multiplier", "cheats.rewards"},
+        {"cheats.drop_rate_multiplier", "cheats.rewards"},
+        {"cheats.item_multiplier", "cheats.rewards"},
+        {"cheats.bench_exp_percent", "cheats.rewards"},
+        {"cheats.post_battle_recovery", "cheats.battle"},
+        {"cheats.battle_regen_percent", "cheats.battle"},
+        {"cheats.ap_cost_percent", "cheats.battle"},
+        {"cheats.dragon_ap_percent", "cheats.battle"},
+        {"cheats.uncapped_damage", "cheats.battle"},
+        {"cheats.magic_int_boost", "cheats.battle"},
+        {"cheats.escape_rate_mode", "cheats.battle"},
+        {"cheats.rng_mode", "cheats.battle"},
+        {"cheats.healing_int_scaling", "cheats.scaling"},
+        {"cheats.skill_pwr_scaling", "cheats.scaling"},
+        {"cheats.crit_agi_scaling", "cheats.scaling"},
+        {"cheats.turn_speed_scaling", "cheats.scaling"},
+        {"cheats.monster_level_scaling", "cheats.scaling"},
+        {"cheats.learn_rate_mode", "cheats.skills"},
+        {"cheats.steal_rate_mode", "cheats.skills"},
+        {"cheats.master_learn_all", "cheats.skills"},
+        {"cheats.master_penalty_mode", "cheats.skills"},
+        {"cheats.master_level_mode", "cheats.skills"},
+        {"cheats.free_skill_notes", "cheats.skills"},
+        {"cheats.level_lock", "cheats.level_lock"},
+    }};
+    return LookupConfigLocation(id, id == "cheats.rng_mode" ? "rng" : key, kMap);
 }
 
 ConfigLocationPair CheatsProgressLocation(std::string_view id, std::string_view key)
@@ -624,38 +630,62 @@ void ResetVanillaSetting(const SettingSpec& spec, Settings& settings) noexcept
 
 namespace
 {
-bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
+bool MatchesLookDisplay(const Settings& s, const LookPresetSpec& p) noexcept
 {
     return s.internal_res == p.internal_res && s.aspect_mode == p.aspect_mode &&
            (!p.widescreen_mode || s.widescreen_mode == *p.widescreen_mode) &&
            s.aa_mode == p.aa_mode && s.texture_policy == p.texture_policy &&
-           s.texture_scale == p.texture_scale && s.tex_3d_filter == p.tex_3d_filter &&
-           s.present_shader == p.present_shader && s.post_aa_mode == p.post_aa_mode &&
-           s.display_effect == p.display_effect && s.dither_mode == p.dither_mode &&
-           s.color_24bit == p.color_24bit && s.chroma_smooth == p.chroma_smooth &&
-           s.linear_filter == p.linear_filter && s.precise_geometry == p.precise_geometry &&
+           s.precise_geometry == p.precise_geometry &&
            (!p.motion_interpolation || s.motion_interpolation == *p.motion_interpolation);
 }
 
-bool MatchesGameplayPreset(const Settings& s, const GameplayPresetSpec& p) noexcept
+bool MatchesLookFilters(const Settings& s, const LookPresetSpec& p) noexcept
+{
+    return s.texture_scale == p.texture_scale && s.tex_3d_filter == p.tex_3d_filter &&
+           s.present_shader == p.present_shader && s.post_aa_mode == p.post_aa_mode &&
+           s.display_effect == p.display_effect && s.dither_mode == p.dither_mode &&
+           s.color_24bit == p.color_24bit && s.chroma_smooth == p.chroma_smooth &&
+           s.linear_filter == p.linear_filter;
+}
+
+bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
+{
+    return MatchesLookDisplay(s, p) && MatchesLookFilters(s, p);
+}
+
+bool MatchesGameplayCore(const Settings& s, const GameplayPresetSpec& p) noexcept
 {
     const CheatSettings& c = s.cheats;
     return s.rng_mode == p.rng_mode && s.message_speed == p.message_speed &&
            s.fast_cd_load == p.fast_cd_load && c.fast_run == p.fast_run &&
            c.always_run == p.always_run && c.zenny_multiplier == p.zenny_multiplier &&
            c.drop_rate_multiplier == p.drop_rate_multiplier &&
-           c.bench_exp_percent == p.bench_exp_percent && c.encounter_rate == p.encounter_rate &&
-           c.no_random_encounters == p.no_random_encounters &&
+           c.bench_exp_percent == p.bench_exp_percent;
+}
+
+bool MatchesGameplayEconomy(const CheatSettings& c, const GameplayPresetSpec& p) noexcept
+{
+    return c.encounter_rate == p.encounter_rate && c.no_random_encounters == p.no_random_encounters &&
            c.post_battle_recovery == p.post_battle_recovery &&
            c.field_step_regen == p.field_step_regen && c.ap_cost_percent == p.ap_cost_percent &&
            c.dragon_ap_percent == p.dragon_ap_percent && c.shop_buy_percent == p.shop_buy_percent &&
-           c.shop_sell_percent == p.shop_sell_percent &&
-           c.master_penalty_mode == p.master_penalty_mode &&
+           c.shop_sell_percent == p.shop_sell_percent;
+}
+
+bool MatchesGameplayScaling(const CheatSettings& c, const GameplayPresetSpec& p) noexcept
+{
+    return c.master_penalty_mode == p.master_penalty_mode &&
            c.free_skill_notes == p.free_skill_notes && c.magic_int_boost == p.magic_int_boost &&
            c.battle_regen_percent == p.battle_regen_percent &&
            c.healing_int_scaling == p.healing_int_scaling &&
            c.skill_pwr_scaling == p.skill_pwr_scaling && c.crit_agi_scaling == p.crit_agi_scaling &&
            c.turn_speed_scaling == p.turn_speed_scaling;
+}
+
+bool MatchesGameplayPreset(const Settings& s, const GameplayPresetSpec& p) noexcept
+{
+    return MatchesGameplayCore(s, p) && MatchesGameplayEconomy(s.cheats, p) &&
+           MatchesGameplayScaling(s.cheats, p);
 }
 }
 

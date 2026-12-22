@@ -412,7 +412,96 @@ int PartyEditorWrite(int index, const PartyEditorEdit* edit)
     return 1;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
+struct BaseStats
+{
+    int hp;
+    int ap;
+    int power;
+    int defense;
+    int agility;
+    int intel;
+};
+
+static BaseStats RewindBaseStatsToLevel1(const CalcOps* ops, const CalcRules* rules, int index,
+                                         const CalcLevelRules* levels)
+{
+    const Character* initial = &g_NewGameCharacters[index];
+    BaseStats stats{
+        .hp = (int)initial->base.max_hp,
+        .ap = (int)initial->base.max_ap,
+        .power = (int)initial->base.power,
+        .defense = (int)initial->base.defense,
+        .agility = (int)initial->base.agility,
+        .intel = (int)initial->base.intelligence,
+    };
+    for (int lvl = 1; std::cmp_less(lvl, initial->level) && lvl < levels->max_level; ++lvl)
+    {
+        CalcLevelGains row;
+        CalcLevelUpGains(ops, rules, index, lvl, &row);
+        stats.hp -= row.hp;
+        stats.ap -= row.ap;
+        stats.power -= row.power;
+        stats.defense -= row.defense;
+        stats.agility -= row.agility;
+        stats.intel -= row.intelligence;
+    }
+    return stats;
+}
+
+static int PositiveStatGain(int base_gain, int master_mod, bool with_master)
+{
+    const int gain = base_gain + (with_master ? master_mod : 0);
+    return gain > 0 ? gain : 0;
+}
+
+static void AccumulateLevelUpGains(BaseStats& stats, const CalcLevelGains& row, const Character* c,
+                                   bool with_master)
+{
+    stats.hp += PositiveStatGain(row.hp, (int)c->level_up_modifiers[kStatIndexHp], with_master);
+    stats.ap += PositiveStatGain(row.ap, (int)c->level_up_modifiers[kStatIndexAp], with_master);
+    stats.power +=
+        PositiveStatGain(row.power, (int)c->level_up_modifiers[kStatIndexPower], with_master);
+    stats.defense +=
+        PositiveStatGain(row.defense, (int)c->level_up_modifiers[kStatIndexDefense], with_master);
+    stats.agility +=
+        PositiveStatGain(row.agility, (int)c->level_up_modifiers[kStatIndexAgility], with_master);
+    stats.intel += PositiveStatGain(
+        row.intelligence, (int)c->level_up_modifiers[kStatIndexIntelligence], with_master);
+}
+
+static void StoreCappedBaseStats(Character* c, const CalcOps* ops, const CalcRules* rules,
+                                 const BaseStats& stats)
+{
+    const CalcLevelRules* levels = &rules->levels;
+    const int hp = CalcCapStat(ops, rules, CALC_VALUE_MAX_HP, stats.hp);
+    const int ap = CalcCapStat(ops, rules, CALC_VALUE_MAX_AP, stats.ap);
+    const int power = CalcCapStat(ops, rules, CALC_VALUE_POWER, stats.power);
+    const int defense = CalcCapStat(ops, rules, CALC_VALUE_DEFENSE, stats.defense);
+    const int agility = CalcCapStat(ops, rules, CALC_VALUE_AGILITY, stats.agility);
+    const int intel = CalcCapStat(ops, rules, CALC_VALUE_INTELLIGENCE, stats.intel);
+    c->base.max_hp = (u16)ClampInt(hp, kStatMinHp, levels->hp_cap);
+    c->base.max_ap = (u16)ClampInt(ap, kStatMinAp, levels->ap_cap);
+    c->base.power = (u16)ClampInt(power, kStatMinBase, levels->stat_hard_cap);
+    c->base.defense = (u16)ClampInt(defense, kStatMinBase, levels->stat_hard_cap);
+    c->base.agility = (u16)ClampInt(agility, kStatMinBase, levels->stat_hard_cap);
+    c->base.intelligence = (u16)ClampInt(intel, kStatMinBase, levels->stat_hard_cap);
+}
+
+static BaseStats InitialBaseStats(const CalcOps* ops, const CalcRules* rules, int index,
+                                  const Character* c, bool raising)
+{
+    if (!raising)
+    {
+        return RewindBaseStatsToLevel1(ops, rules, index, &rules->levels);
+    }
+    return BaseStats{.hp = (int)c->base.max_hp,
+                     .ap = (int)c->base.max_ap,
+                     .power = (int)c->base.power,
+                     .defense = (int)c->base.defense,
+                     .agility = (int)c->base.agility,
+                     .intel = (int)c->base.intelligence};
+}
+
 int PartyEditorSetLevel(int index, int target_level)
 {
     if (!IsEditableCharacter(index))
@@ -420,78 +509,28 @@ int PartyEditorSetLevel(int index, int target_level)
         return 0;
     }
     const CalcRules* rules = ActiveRules();
-    const CalcLevelRules* levels = &rules->levels;
     const CalcOps* ops = CalcDefaultOps();
-    target_level = ClampInt(target_level, 1, levels->max_level);
+    target_level = ClampInt(target_level, 1, rules->levels.max_level);
 
     Character* c = &g_SaveData.characters[index];
     const int prev_level = c->level;
-    const int raising = target_level > prev_level;
-    const int first_row = raising ? prev_level : 1;
-
-    int hp = (int)c->base.max_hp;
-    int ap = (int)c->base.max_ap;
-    int power = (int)c->base.power;
-    int defense = (int)c->base.defense;
-    int agility = (int)c->base.agility;
-    int intel = (int)c->base.intelligence;
-    if (!raising)
-    {
-        const Character* initial = &g_NewGameCharacters[index];
-        hp = (int)initial->base.max_hp;
-        ap = (int)initial->base.max_ap;
-        power = (int)initial->base.power;
-        defense = (int)initial->base.defense;
-        agility = (int)initial->base.agility;
-        intel = (int)initial->base.intelligence;
-        for (int lvl = 1; std::cmp_less(lvl, initial->level) && lvl < levels->max_level; ++lvl)
-        {
-            CalcLevelGains row;
-            CalcLevelUpGains(ops, rules, index, lvl, &row);
-            hp -= row.hp;
-            ap -= row.ap;
-            power -= row.power;
-            defense -= row.defense;
-            agility -= row.agility;
-            intel -= row.intelligence;
-        }
-    }
+    const bool raising = target_level > prev_level;
+    BaseStats stats = InitialBaseStats(ops, rules, index, c, raising);
 
     if (c->master_id < MASTER_COUNT)
     {
         c->master_level = (u8)ClampInt((int)c->master_level, 1, target_level);
     }
-
-    for (int lvl = 1; lvl < target_level; ++lvl)
+    for (int lvl = raising ? prev_level : 1; lvl < target_level; ++lvl)
     {
-        if (lvl < first_row)
-        {
-            continue;
-        }
         CalcLevelGains row;
         CalcLevelUpGains(ops, rules, index, lvl, &row);
-        const int with_master =
+        const bool with_master =
             c->master_id < MASTER_COUNT && std::cmp_greater_equal(lvl, c->master_level);
-        const int g_hp = row.hp + (with_master ? (int)c->level_up_modifiers[kStatIndexHp] : 0);
-        const int g_ap = row.ap + (with_master ? (int)c->level_up_modifiers[kStatIndexAp] : 0);
-        const int g_pwr =
-            row.power + (with_master ? (int)c->level_up_modifiers[kStatIndexPower] : 0);
-        const int g_def =
-            row.defense + (with_master ? (int)c->level_up_modifiers[kStatIndexDefense] : 0);
-        const int g_agl =
-            row.agility + (with_master ? (int)c->level_up_modifiers[kStatIndexAgility] : 0);
-        const int g_int = row.intelligence +
-                          (with_master ? (int)c->level_up_modifiers[kStatIndexIntelligence] : 0);
-        hp += g_hp > 0 ? g_hp : 0;
-        ap += g_ap > 0 ? g_ap : 0;
-        power += g_pwr > 0 ? g_pwr : 0;
-        defense += g_def > 0 ? g_def : 0;
-        agility += g_agl > 0 ? g_agl : 0;
-        intel += g_int > 0 ? g_int : 0;
+        AccumulateLevelUpGains(stats, row, c, with_master);
         EnsureNaturalAbility(index, row.ability);
         EnsureNaturalAbility(index, row.extra_ability);
     }
-
     c->level = (u8)target_level;
     if (target_level < prev_level)
     {
@@ -500,24 +539,11 @@ int PartyEditorSetLevel(int index, int target_level)
     c->exp = CalcTotalExpForLevel(ops, rules, index, target_level);
     c->status = 0;
     c->fatigue = 0;
-    hp = CalcCapStat(ops, rules, CALC_VALUE_MAX_HP, hp);
-    ap = CalcCapStat(ops, rules, CALC_VALUE_MAX_AP, ap);
-    power = CalcCapStat(ops, rules, CALC_VALUE_POWER, power);
-    defense = CalcCapStat(ops, rules, CALC_VALUE_DEFENSE, defense);
-    agility = CalcCapStat(ops, rules, CALC_VALUE_AGILITY, agility);
-    intel = CalcCapStat(ops, rules, CALC_VALUE_INTELLIGENCE, intel);
-    c->base.max_hp = (u16)ClampInt(hp, kStatMinHp, levels->hp_cap);
-    c->base.max_ap = (u16)ClampInt(ap, kStatMinAp, levels->ap_cap);
-    c->base.power = (u16)ClampInt(power, kStatMinBase, levels->stat_hard_cap);
-    c->base.defense = (u16)ClampInt(defense, kStatMinBase, levels->stat_hard_cap);
-    c->base.agility = (u16)ClampInt(agility, kStatMinBase, levels->stat_hard_cap);
-    c->base.intelligence = (u16)ClampInt(intel, kStatMinBase, levels->stat_hard_cap);
-
+    StoreCappedBaseStats(c, ops, rules, stats);
     Char_RebuildStats(c);
     c->hp = c->stats.max_hp;
     c->ap = c->stats.max_ap;
     c->willpower = c->stats.willpower;
-
     SyncActivePartyMirror(index);
     return 1;
 }
