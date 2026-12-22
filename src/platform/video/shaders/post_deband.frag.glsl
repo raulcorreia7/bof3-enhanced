@@ -2,16 +2,14 @@
 #extension GL_GOOGLE_include_directive : require
 
 #include "post_common.glsl"
+#include "color_space.glsl"
 
 void main()
 {
-    vec2 invTexSize = 1.0 / texSize.xy;
-    vec2 minTexel = srcRect.xy + 0.5;
-    vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
-    vec2 pos = srcRect.xy + vUv * srcRect.zw;
+    PostBounds b = ComputePostBounds();
 
     vec2 stepPx = vec2(max(params.x, 1.0));
-    vec3 center = SampleClamped(pos, minTexel, maxTexel, invTexSize);
+    vec3 center = SampleClamped(b, vec2(0.0));
 
     const float threshold = 11.0 / 255.0;
     // 4-tap cardinal cross smooths 5-bit banding with nearly half the texture bandwidth of 3x3.
@@ -23,9 +21,8 @@ void main()
 
     for (int i = 0; i < 4; ++i)
     {
-        vec3 s = SampleClamped(pos + offsets[i] * stepPx, minTexel, maxTexel, invTexSize);
-        vec3 diff = abs(s - center);
-        if (max(diff.r, max(diff.g, diff.b)) <= threshold)
+        vec3 s = SampleClamped(b, offsets[i] * stepPx);
+        if (max3(abs(s - center)) <= threshold)
         {
             acc += s;
             wSum += 1.0;

@@ -6,16 +6,13 @@ layout(set = 2, binding = 1) uniform sampler2D texWeights;
 
 vec4 SampleWeight(vec2 pos, vec2 minW, vec2 maxW, vec2 invSrcSize)
 {
-    return texture(texWeights, clamp(pos, minW, maxW) * invSrcSize);
+    return textureLod(texWeights, clamp(pos, minW, maxW) * invSrcSize, 0.0);
 }
 
 void main()
 {
-    vec2 invTexSize = 1.0 / texSize.xy;
+    PostBounds b = ComputePostBounds();
     vec2 invSrcSize = 1.0 / max(srcRect.zw, vec2(1.0));
-    vec2 minTexel = srcRect.xy + 0.5;
-    vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
-    vec2 pos = srcRect.xy + vUv * srcRect.zw;
 
     vec2 wPos = vUv * srcRect.zw;
     vec2 minW = vec2(0.5);
@@ -28,7 +25,7 @@ void main()
     vec4 a = vec4(wRight, wBottom, wCenter.g, wCenter.a);
     if (dot(a, vec4(1.0)) < 1e-4)
     {
-        FragColor = vec4(SampleClamped(pos, minTexel, maxTexel, invTexSize), 1.0);
+        FragColor = vec4(SampleClamped(b, vec2(0.0)), 1.0);
         return;
     }
 
@@ -39,7 +36,7 @@ void main()
     vec2 offset1 = horiz ? vec2( a.x, 0.0) : vec2(0.0,  a.y);
     vec2 offset2 = horiz ? vec2(-a.z, 0.0) : vec2(0.0, -a.w);
 
-    vec3 c1 = SampleClamped(pos + offset1, minTexel, maxTexel, invTexSize);
-    vec3 c2 = SampleClamped(pos + offset2, minTexel, maxTexel, invTexSize);
+    vec3 c1 = SampleClamped(b, offset1);
+    vec3 c2 = SampleClamped(b, offset2);
     FragColor = vec4(clamp(blendingWeight.x * c1 + blendingWeight.y * c2, 0.0, 1.0), 1.0);
 }

@@ -2,10 +2,11 @@
 #extension GL_GOOGLE_include_directive : require
 
 #include "post_common.glsl"
+#include "color_space.glsl"
 
 vec3 RgbToYCbCr(vec3 c)
 {
-    float y = dot(c, vec3(0.299, 0.587, 0.114));
+    float y = luma601(c);
     return vec3(y, (c.b - y) * 0.564334, (c.r - y) * 0.713267);
 }
 
@@ -17,19 +18,16 @@ vec3 YCbCrToRgb(vec3 ycc)
         ycc.x + 1.772 * ycc.y), 0.0, 1.0);
 }
 
-vec3 SampleYcc(vec2 pos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize)
+vec3 SampleYcc(PostBounds b, vec2 offset)
 {
-    return RgbToYCbCr(SampleClamped(pos, minTexel, maxTexel, invTexSize));
+    return RgbToYCbCr(SampleClamped(b, offset));
 }
 
 void main()
 {
-    vec2 invTexSize = 1.0 / texSize.xy;
-    vec2 minTexel = srcRect.xy + 0.5;
-    vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
-    vec2 pos = srcRect.xy + vUv * srcRect.zw;
+    PostBounds b = ComputePostBounds();
 
-    vec3 cM = SampleYcc(pos, minTexel, maxTexel, invTexSize);
+    vec3 cM = SampleYcc(b, vec2(0.0));
     vec2 chromaSum = cM.yz * 4.0;
     float weightSum = 4.0;
 
@@ -42,10 +40,10 @@ void main()
 
     for (int i = 0; i < 8; ++i)
     {
-        vec3 s = SampleYcc(pos + offsets[i], minTexel, maxTexel, invTexSize);
+        vec3 s = SampleYcc(b, offsets[i]);
         float dl = abs(s.x - cM.x);
         float dc = length(s.yz - cM.yz);
-        float w = baseWeights[i] * exp(-(dl * 10.0 + dc * 6.0));
+        float w = baseWeights[i] * exp2(-(dl * 10.0 + dc * 6.0) * kLog2E);
         chromaSum += s.yz * w;
         weightSum += w;
     }

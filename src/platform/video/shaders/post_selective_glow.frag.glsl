@@ -21,7 +21,7 @@ float colorMask(vec3 c)
 // High-threshold (>= 0.80) energy-conserving quadratic soft-knee highlight extraction in linear space.
 vec3 softKneeExtract(vec3 cSrgb)
 {
-    float luma = dot(cSrgb, vec3(0.2126, 0.7152, 0.0722));
+    float luma = luma709(cSrgb);
     const float threshold = 0.80;
     const float knee = 0.16;
     float soft = clamp(luma - threshold + knee, 0.0, 2.0 * knee);
@@ -30,20 +30,16 @@ vec3 softKneeExtract(vec3 cSrgb)
     return srgbToLinear(cSrgb) * clamp(contrib, 0.0, 1.0);
 }
 
-vec3 highlight(vec2 pos, vec2 minTexel, vec2 maxTexel, vec2 invTexSize, bool keyed)
+vec3 highlight(PostBounds b, vec2 offset, bool keyed)
 {
-    vec2 p = clamp(pos, minTexel, maxTexel);
-    vec3 c = texture(texSrc, p * invTexSize).rgb;
+    vec3 c = SampleClamped(b, offset);
     return keyed ? (srgbToLinear(c) * colorMask(c)) : softKneeExtract(c);
 }
 
 void main()
 {
-    vec2 invTexSize = 1.0 / texSize.xy;
-    vec2 minTexel = srcRect.xy + 0.5;
-    vec2 maxTexel = srcRect.xy + srcRect.zw - 0.5;
-    vec2 p = clamp(srcRect.xy + vUv * srcRect.zw, minTexel, maxTexel);
-    vec3 baseSrgb = texture(texSrc, p * invTexSize).rgb;
+    PostBounds b = ComputePostBounds();
+    vec3 baseSrgb = SampleClamped(b, vec2(0.0));
 
     float radius = max(1.0, srcRect.w / 240.0);
     bool keyed = params.x >= 0.0;
@@ -56,20 +52,20 @@ void main()
     vec3 haloLin = vec3(0.0);
     for (int i = 0; i < 4; ++i)
     {
-        haloLin += 0.16 * highlight(p + cardinal[i] * radius, minTexel, maxTexel, invTexSize, keyed);
-        haloLin += 0.09 * highlight(p + diagonal[i] * (radius * 2.1), minTexel, maxTexel, invTexSize, keyed);
+        haloLin += 0.16 * highlight(b, cardinal[i] * radius, keyed);
+        haloLin += 0.09 * highlight(b, diagonal[i] * (radius * 2.1), keyed);
     }
 
     // Gentle, hue-preserving linear soft-knee bloom (tighter on pure black to prevent hazy halos).
     vec3 rawGlow = haloLin * vec3(0.055, 0.052, 0.048);
-    float peak = max(rawGlow.r, max(rawGlow.g, rawGlow.b));
+    float peak = max3(rawGlow);
     if (peak <= 1e-5)
     {
         FragColor = vec4(baseSrgb, 1.0);
         return;
     }
     vec3 baseLin = srgbToLinear(baseSrgb);
-    float baseLuma = dot(baseSrgb, vec3(0.2126, 0.7152, 0.0722));
+    float baseLuma = luma709(baseSrgb);
     float ceiling = mix(0.0105, 0.055, baseLuma);
     float softPeak = (peak * ceiling) / (peak + ceiling);
     vec3 glowLin = rawGlow * (softPeak / peak);

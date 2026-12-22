@@ -1,8 +1,9 @@
 vec4 surface(vec2 p)
 {
-    if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, maskRect.zw)))
+    float mx = maskRect.x + p.x;
+    if (p.y < 0.0 || p.y >= maskRect.w || mx < 0.0 || mx >= float(textureSize(mask, 0).x))
         return vec4(0.0);
-    return texelFetch(mask, ivec2(maskRect.xy + p), 0);
+    return texelFetch(mask, ivec2(mx, maskRect.y + p.y), 0);
 }
 
 vec4 surfaceClamped(vec2 p)
