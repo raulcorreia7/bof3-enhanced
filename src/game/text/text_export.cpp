@@ -1,6 +1,7 @@
 #include "game/text/text_export.h"
 
 #include "console/cdrom/disc.h"
+#include "game/text/text_aliases.h"
 #include "game/text/text_codec.h"
 #include "game/text/text_inventory.h"
 
@@ -81,6 +82,11 @@ struct Exporter
     bool Table(const DiscTextTable& table, std::span<const std::uint8_t> bytes)
     {
         std::string text = "version = 1\n\n[strings]\n";
+        const auto aliases_for_table = SemanticTableAliases(table.id);
+        for (const auto& alias : aliases_for_table)
+        {
+            text += std::format("# semantic alias prefix: {}.<slot>\n", alias);
+        }
         std::size_t aliases = 0;
         std::size_t empty = 0;
         std::size_t raw = 0;

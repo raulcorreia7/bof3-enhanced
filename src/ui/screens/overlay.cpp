@@ -455,6 +455,21 @@ void TickTimersAndToasts(OverlayState& ov, float dt_sec)
     }
     std::erase_if(ov.toasts, [](const OsdToast& t) { return t.remaining_sec <= 0.0F; });
     overlay_detail::TickSkinIdleEviction(ov, dt_sec);
+    if (!ov.cfg.vanilla)
+    {
+        constexpr float kLocalizationPollIntervalSec = 0.5F;
+        ov.localization_poll_sec += dt_sec;
+        if (ov.localization_poll_sec >= kLocalizationPollIntervalSec)
+        {
+            ov.localization_poll_sec = 0.0F;
+            const bool local_changed = ov.localization.PollDirectoryReload();
+            const bool lang_changed = ov.localization.PollLanguageTablesReload();
+            if (local_changed || lang_changed)
+            {
+                RefreshText(ov);
+            }
+        }
+    }
 }
 
 void DrawIntroFade(const OverlayState& ov)
@@ -1424,6 +1439,7 @@ void OverlayController::Install(const OverlayConfig& config)
     ov.menu_alpha = 0.0F;
     ov.ui_anim_sec = 0.0F;
     ov.skin_idle_sec = 0.0F;
+    ov.localization_poll_sec = 0.0F;
     ov.intro_fade_elapsed_sec = 0.0F;
     ov.intro_fade_active =
         !config.offscreen && config.settings != nullptr && config.settings->intro_fade;

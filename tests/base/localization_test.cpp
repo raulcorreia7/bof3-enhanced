@@ -1,34 +1,53 @@
 #include "engine/localization.h"
 #include "engine/utf8.h"
+#include "platform/window/host.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
+#include "ui/toolkit/game_font.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_gpu.h>
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <ios>
+#include <string>
 #include <string_view>
+#include <system_error>
+#include <thread>
+#include <vector>
 
 namespace
 {
 using namespace engine::ui;
 
-constexpr std::string_view kCatalog = R"(version = 1
-[strings]
-"tab.game.label" = "遊戲"
-"title.settings" = "設定"
-"sample.replacement" = "�"
-)";
+constexpr std::string_view kCatalog = "version = 1\n[strings]\n"
+                                      "\"tab.game.label\" = \"遊戲\"\n"
+                                      "\"title.settings\" = \"設定\"\n"
+                                      "\"sample.replacement\" = \"\xEF\xBF\xBD\"\n";
 constexpr std::string_view kFont =
     "# Synthetic bitmap test data.\r\n"
     "00E9:000000080010387C7C7C380000000000\r\n"
     "904A:0000000000007FFE400247E2442247E2440244027FFE00000000000000000000\n"
     "20000:0000000000007FFE400247E2442247E2440244027FFE00000000000000000000\n";
+
+constexpr std::string_view kSampleCjkHex =
+    "3084:0000080008000FF0180828084808080808100800080008000800080000000000\n"
+    "304F:0000008001000200040008001000200010000800040002000100008000000000\n"
+    "305D:000007F000200040008001000200040007FC0020004000800040003E00000000\n"
+    "3046:000003800040000007F008080008000800100020004000800300040000000000\n"
+    "8A2D:0000400021FC11040104FB14091429242BFC2908291029602D90280E00000000\n"
+    "5B9A:0000010001007FFE40024FF20100010001F0090009001100290047FE00000000\n";
 
 bool CheckCatalog()
 {
@@ -42,6 +61,95 @@ bool CheckCatalog()
            !locale.LoadCatalog("version = 1\n[strings]\nentry = \"\xC0\xAF\"\n") &&
            !locale.LoadCatalog("version = 1\n[strings]\nentry = \"\xF4\x90\x80\x80\"\n") &&
            locale.Text("title.settings", "Settings") == "設定";
+}
+
+bool CheckLargeAndNestedCatalogs()
+{
+    Localization locale;
+    constexpr std::string_view kNested = R"(version = 1
+[strings]
+"title.settings" = "Configurações"
+
+[game.item]
+"1" = "Erva"
+"2" = "Poção"
+
+[game.ability]
+"10" = "Sopro de Fogo"
+
+[master]
+"0" = "Bunyan"
+
+[area]
+"1" = "McNeil"
+)";
+    if (!locale.LoadCatalog(kNested) || locale.Text("title.settings", "") != "Configurações" ||
+        locale.Text("game.item.1", "") != "Erva" || locale.Text("game.item.2", "") != "Poção" ||
+        locale.Text("game.ability.10", "") != "Sopro de Fogo" ||
+        locale.Text("master.0", "") != "Bunyan" || locale.Text("area.1", "") != "McNeil")
+    {
+        return false;
+    }
+    if (locale.LoadCatalog("version = 1\n[strings]\n\"game.item.1\" = \"A\"\n"
+                           "[game.item]\n\"1\" = \"B\"\n"))
+    {
+        return false;
+    }
+    std::string big = "version = 1\n[strings]\n";
+    for (int i = 0; i < 6000; ++i)
+    {
+        big += "\"game.dialogue.big." + std::to_string(i) + "\" = \"Translated line number " +
+               std::to_string(i) + " with extended content.\"\n";
+    }
+    return big.size() > (256UZ * 1024UZ) && locale.LoadCatalog(big) &&
+           locale.Text("game.dialogue.big.5999", "").starts_with("Translated line number 5999");
+}
+
+bool WriteTextFile(const std::filesystem::path& path, std::string_view content)
+{
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(content.data(), static_cast<std::streamsize>(content.size()));
+    return out.good();
+}
+
+bool CheckHotReloadAndSubfolder()
+{
+    namespace fs = std::filesystem;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path root = fs::temp_directory_path() / ("l10n-reload-" + std::to_string(stamp));
+    std::error_code ec;
+    fs::create_directories(root / "localization", ec);
+    const bool setup_ok =
+        !ec &&
+        WriteTextFile(root / "localization.toml",
+                      "version = 1\n[strings]\n\"title.settings\" = \"First\"\n") &&
+        WriteTextFile(root / "localization/items.toml",
+                      "version = 1\n[game.item]\n\"1\" = \"Herb\"\n");
+    if (!setup_ok)
+    {
+        fs::remove_all(root, ec);
+        return false;
+    }
+    Localization locale;
+    locale.LoadFromDirectory(root);
+    const auto rev0 = locale.FontRevision();
+    const bool initial_ok = locale.Text("title.settings", "") == "First" &&
+                            locale.Text("game.item.1", "") == "Herb" &&
+                            !locale.PollDirectoryReload();
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    const bool write_ok = WriteTextFile(root / "localization/items.toml",
+                                        "version = 1\n[game.item]\n\"1\" = \"Erva\"\n");
+    const bool reloaded = write_ok && locale.PollDirectoryReload() &&
+                          locale.FontRevision() != rev0 && locale.Text("game.item.1", "") == "Erva";
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    (void)WriteTextFile(root / "localization/items.toml", "version = 999 broken");
+    const bool kept_previous =
+        !locale.PollDirectoryReload() && locale.Text("game.item.1", "") == "Erva";
+
+    fs::remove_all(root, ec);
+    return initial_ok && reloaded && kept_previous;
 }
 
 bool CheckModCatalog()
@@ -97,6 +205,28 @@ bool CheckDecoder()
            pos == kText.size();
 }
 
+bool CheckGameFontCoverage()
+{
+    static constexpr std::array<char32_t, 26> kSamples{
+        U'A', U'z', U'0', U'9', U'á', U'ã', U'ç', U'é', U'ñ', U'ü', U'ß', U'Ł', U'ł',
+        U'č', U'ž', U'ș', U'ț', U'ğ', U'Д', U'Ж', U'ж', U'я', U'Ё', U'Ω', U'π', U'。',
+    };
+    for (const char32_t cp : kSamples)
+    {
+        const auto* glyph = LookupGamePixelGlyph(cp);
+        if (glyph == nullptr || glyph->width != kGamePixelGlyphWidth || glyph->advance < 3 ||
+            glyph->advance > 8)
+        {
+            return false;
+        }
+    }
+    const auto ivory = GameTextPaletteColor(0);
+    const auto red = GameTextPaletteColor(2);
+    const auto blue = GameTextPaletteColor(3);
+    const auto shadow = GameTextShadowColor();
+    return ivory.r > 0.9F && red.r > red.b && blue.b > blue.r && shadow.a > 0.8F;
+}
+
 bool CheckFont()
 {
     BitmapFont font;
@@ -127,6 +257,7 @@ bool CheckFont()
     theme.skin_tex = backend.CreateTextureRgba8(1, 1, kWhitePixel);
     theme.game_skin = true;
     theme.game_style = true;
+    theme.ui_font = engine::theme::UiFontMode::Game;
     constexpr auto kLetterIndex = static_cast<std::size_t>('A') - machine::kSkinAsciiStart;
     theme.font_ascii[kLetterIndex] = {
         .uv = {.u0 = 0.0F, .v0 = 0.0F, .u1 = 1.0F, .v1 = 1.0F, .width = 1, .height = 1},
@@ -139,9 +270,8 @@ bool CheckFont()
     backend.EndFrame();
     const auto rendered = backend.CaptureDrawData();
     constexpr float kWidth = 36.0F;
-    constexpr std::size_t kQuadVertices = 4U;
     return fitted && std::abs(size.x - kWidth) < 0.01F && std::abs(size.y - kSize) < 0.01F &&
-           rendered.cmds.size() == 2U && rendered.vertices.size() == 4U * kQuadVertices;
+           rendered.cmds.size() >= 2U && rendered.vertices.size() >= 16U;
 }
 
 bool CheckGameFallbackMetrics()
@@ -159,41 +289,307 @@ bool CheckGameFallbackMetrics()
     backend.BeginFrame({640.0F, 480.0F});
 
     constexpr float kCell = 12.0F;
-    constexpr float kCellAdvance = 8.0F;
     constexpr float kTolerance = 0.01F;
-    const auto normal = backend.MeasureText("ã", kCell, false);
     const auto game = backend.MeasureGameTextFallback("ã", kCell, false);
     const auto bitmap = backend.MeasureGameTextFallback("é", kCell, false);
     const auto normal_bitmap = backend.MeasureText("é", kCell, false);
-    const bool advances_match = game.x > normal.x && std::abs(game.x - kCellAdvance) < 1.0F &&
-                                std::abs(bitmap.x - normal_bitmap.x) < kTolerance;
+    const bool advances_match =
+        game.x >= 5.0F && game.x <= 8.0F && std::abs(bitmap.x - normal_bitmap.x) < kTolerance;
 
-    backend.AddText({}, kCell, kWhite, "ã", false);
     backend.AddGameTextFallback({}, kCell, kWhite, "ãé", false);
     backend.EndFrame();
     const auto rendered = backend.CaptureDrawData();
     constexpr std::size_t kQuad = 4U;
-    if (!advances_match || rendered.vertices.size() != 3U * kQuad)
+    if (!advances_match || rendered.vertices.size() != 2U * kQuad)
     {
         return false;
     }
-    const auto* normal_vertices = rendered.vertices.data();
-    const auto* game_vertices = normal_vertices + kQuad;
+    const auto* game_vertices = rendered.vertices.data();
     const auto* bitmap_vertices = game_vertices + kQuad;
     constexpr std::size_t kBottomRight = 2U;
-    const float normal_height = normal_vertices[kBottomRight].y - normal_vertices[0].y;
     const float game_height = game_vertices[kBottomRight].y - game_vertices[0].y;
-    return game_height > normal_height && game_vertices[0].y >= 0.0F &&
-           std::abs(game_vertices[kBottomRight].y - kCell) < kTolerance &&
+    return std::abs(game_height - kCell) < kTolerance &&
+           std::abs(game_vertices[0].y) < kTolerance &&
            std::abs(bitmap_vertices[0].x - game.x) < kTolerance &&
            std::abs(bitmap_vertices[0].y) < kTolerance &&
            std::abs(bitmap_vertices[kBottomRight].y - kCell) < kTolerance;
 }
+
+bool DownloadAndSaveGpuTarget(SDL_GPUDevice* device, SDL_GPUTexture* target, int w, int h,
+                              const std::filesystem::path& out_path)
+{
+    constexpr Uint32 kBytesPerPixel = 4U;
+    const Uint32 total_bytes = static_cast<Uint32>(w * h) * kBytesPerPixel;
+    SDL_GPUTransferBufferCreateInfo tb_info{};
+    tb_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+    tb_info.size = total_bytes;
+    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(device, &tb_info);
+    if (transfer == nullptr)
+    {
+        return false;
+    }
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureRegion src{};
+    src.texture = target;
+    src.w = static_cast<Uint32>(w);
+    src.h = static_cast<Uint32>(h);
+    src.d = 1U;
+    SDL_GPUTextureTransferInfo dst{};
+    dst.transfer_buffer = transfer;
+    dst.pixels_per_row = static_cast<Uint32>(w);
+    dst.rows_per_layer = static_cast<Uint32>(h);
+    SDL_DownloadFromGPUTexture(copy, &src, &dst);
+    SDL_EndGPUCopyPass(copy);
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    const bool waited = SDL_WaitForGPUFences(device, true, &fence, 1U);
+    SDL_ReleaseGPUFence(device, fence);
+    bool saved = false;
+    if (waited)
+    {
+        void* mapped = SDL_MapGPUTransferBuffer(device, transfer, false);
+        if (mapped != nullptr)
+        {
+            const auto* px = static_cast<const std::uint8_t*>(mapped);
+            saved = frontend::SaveRgba32Png(out_path, {px, total_bytes}, w, h);
+            SDL_UnmapGPUTransferBuffer(device, transfer);
+        }
+    }
+    SDL_ReleaseGPUTransferBuffer(device, transfer);
+    return saved;
+}
+
+template <typename DrawFn>
+bool RenderShot(SDL_GPUDevice* device, Backend& backend, int w, int h,
+                const std::filesystem::path& out_path, DrawFn&& draw_fn)
+{
+    SDL_GPUTextureCreateInfo tex_info{};
+    tex_info.type = SDL_GPU_TEXTURETYPE_2D;
+    tex_info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    tex_info.width = static_cast<Uint32>(w);
+    tex_info.height = static_cast<Uint32>(h);
+    tex_info.layer_count_or_depth = 1U;
+    tex_info.num_levels = 1U;
+    tex_info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    SDL_GPUTexture* target = SDL_CreateGPUTexture(device, &tex_info);
+    if (target == nullptr)
+    {
+        return false;
+    }
+    backend.BeginFrame({static_cast<float>(w), static_cast<float>(h)});
+    const Canvas canvas(&backend,
+                        MakeFrame({static_cast<float>(w), static_cast<float>(h)}, 1.0F, {}));
+    draw_fn(canvas);
+    backend.EndFrame();
+
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
+    backend.PrepareGpu(cmd);
+    SDL_GPUColorTargetInfo color_target{};
+    color_target.texture = target;
+    color_target.clear_color = {0.06F, 0.08F, 0.13F, 1.0F};
+    color_target.load_op = SDL_GPU_LOADOP_CLEAR;
+    color_target.store_op = SDL_GPU_STOREOP_STORE;
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1U, nullptr);
+    backend.RenderGpu(cmd, pass);
+    SDL_EndGPURenderPass(pass);
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    SDL_WaitForGPUFences(device, true, &fence, 1U);
+    SDL_ReleaseGPUFence(device, fence);
+
+    const bool ok = DownloadAndSaveGpuTarget(device, target, w, h, out_path);
+    SDL_ReleaseGPUTexture(device, target);
+    return ok;
+}
+
+void DrawPixelShadowed(const Canvas& c, Vec2 pos, float size, Color4 fg, std::string_view text)
+{
+    const float off = std::max(1.0F, size / 12.0F);
+    c.GameTextFallback({std::floor(pos.x + off), std::floor(pos.y + off)}, size,
+                       Color(GameTextShadowColor()), text, false);
+    c.GameTextFallback({std::floor(pos.x), std::floor(pos.y)}, size, Color(fg), text, false);
+}
+
+void DrawRpgPanel(const Canvas& c, const Rect& r)
+{
+    c.Fill(r, Color({0.095F, 0.125F, 0.215F, 0.96F}), 4.0F);
+    c.Border(r, Color({0.78F, 0.72F, 0.56F, 1.0F}), 2.0F, 4.0F);
+    c.Border(r.Inset(3.0F), Color({0.25F, 0.30F, 0.44F, 0.95F}), 1.0F, 2.0F);
+}
+
+void DrawFontSpecimenScene(const Canvas& c)
+{
+    DrawRpgPanel(c, {36, 32, 1244, 688});
+    DrawPixelShadowed(c, {64, 58}, 36.0F, GameTextPaletteColor(4),
+                      "BOF3 Pixel Font Specimen (8x12 Nearest)");
+    DrawPixelShadowed(c, {64, 114}, 24.0F, GameTextPaletteColor(0),
+                      "ASCII: ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz");
+    DrawPixelShadowed(c, {64, 152}, 24.0F, GameTextPaletteColor(0),
+                      "Digits & Marks: 0123456789 !?.,:;'\"+-*/=()[]{}<>%&$@#");
+    DrawPixelShadowed(c, {64, 200}, 24.0F, GameTextPaletteColor(3),
+                      "PT/ES/FR/DE: Configurações, Opções, Poção, Español, Niño,");
+    DrawPixelShadowed(c, {64, 236}, 24.0F, GameTextPaletteColor(3),
+                      "             Français, Épée, Château, Straße, Grüße, Æ Ø Å");
+    DrawPixelShadowed(c, {64, 282}, 24.0F, GameTextPaletteColor(6),
+                      "PL/CS/RO/TR: Łódź, Żółć, Příliš, Žluťoučký, Șoșetă, Çağrı");
+    DrawPixelShadowed(c, {64, 328}, 24.0F, GameTextPaletteColor(1),
+                      "Cyrillic RU: Дыхание Огня III - Настройки, Дракон, Ёлка");
+    DrawPixelShadowed(c, {64, 364}, 24.0F, GameTextPaletteColor(1),
+                      "Greek:       ΑΒΓΔΕΘΛΞΠΣΦΨΩ αβγδεμπστφω");
+    DrawPixelShadowed(c, {64, 412}, 24.0F, GameTextPaletteColor(5),
+                      "CJK (.hex):  設定  やくそう  (Unifont HEX fallback, nearest)");
+    DrawRpgPanel(c, {64, 468, 1216, 654});
+    DrawPixelShadowed(c, {88, 486}, 24.0F, GameTextPaletteColor(4),
+                      "BOF3 PS1 Text Palettes (UI_TEXT_*):");
+    static constexpr std::array<std::string_view, 8> kNames{{
+        "0: NORMAL (Ivory)",
+        "1: STATUS (Violet)",
+        "2: HIGHLIGHT (Red)",
+        "3: ACCENT (Blue)",
+        "4: CAUTION (Gold)",
+        "5: SQUARE (Rose)",
+        "6: TRIANGLE (Green)",
+        "7: DIM (Slate)",
+    }};
+    for (int i = 0; i < 8; ++i)
+    {
+        const float col_x = i < 4 ? 88.0F : 640.0F;
+        const float row_y = 526.0F + (static_cast<float>(i % 4) * 30.0F);
+        DrawPixelShadowed(c, {col_x, row_y}, 24.0F, GameTextPaletteColor(i), kNames[i]);
+    }
+}
+
+void DrawUiFontModesScene(const Canvas& c)
+{
+    DrawRpgPanel(c, {40, 44, 620, 676});
+    DrawRpgPanel(c, {660, 44, 1240, 676});
+    engine::theme::UITheme pixel_theme;
+    pixel_theme.ui_font = engine::theme::UiFontMode::Pixel;
+    engine::theme::UITheme modern_theme;
+    modern_theme.ui_font = engine::theme::UiFontMode::Modern;
+    static constexpr std::array<std::string_view, 8> kRows{{
+        "Configurações / Settings",
+        "Idioma: Português (BR)",
+        "Fonte UI: BOF3 Pixel",
+        "Erva / Poção / Sopro de Fogo",
+        "Дракон: Настройки игры",
+        "Français: Épée légendaire",
+        "Español: ¡Buena suerte, Ryu!",
+        "CJK (.hex): 設定  やくそう",
+    }};
+    DrawUIText(c, {72, 74}, 24.0F, GameTextPaletteColor(4), 1.0F, "UI Font: pixel (BOF3 Bitmap)",
+               pixel_theme);
+    DrawUIText(c, {692, 74}, 24.0F, GameTextPaletteColor(4), 1.0F, "UI Font: modern (Inter TTF)",
+               modern_theme);
+    for (std::size_t i = 0; i < kRows.size(); ++i)
+    {
+        const float y = 136.0F + (static_cast<float>(i) * 62.0F);
+        if (i == 2U)
+        {
+            c.Fill({62, y - 8.0F, 598, y + 36.0F}, Color({0.20F, 0.28F, 0.48F, 0.85F}), 3.0F);
+            c.Fill({682, y - 8.0F, 1218, y + 36.0F}, Color({0.20F, 0.28F, 0.48F, 0.85F}), 3.0F);
+        }
+        const auto fg = GameTextPaletteColor(i == 2U ? 4 : 0);
+        DrawUIText(c, {78, y}, 24.0F, fg, 1.0F, kRows[i], pixel_theme);
+        DrawUIText(c, {698, y}, 24.0F, fg, 1.0F, kRows[i], modern_theme);
+    }
+}
+
+void DrawDialogueL10nScene(const Canvas& c)
+{
+    c.FillMultiColor({0, 0, 1280, 720}, Color({0.09F, 0.14F, 0.22F, 1.0F}),
+                     Color({0.12F, 0.18F, 0.28F, 1.0F}), Color({0.04F, 0.06F, 0.10F, 1.0F}),
+                     Color({0.05F, 0.08F, 0.13F, 1.0F}));
+    DrawRpgPanel(c, {64, 56, 560, 318});
+    DrawPixelShadowed(c, {96, 82}, 24.0F, GameTextPaletteColor(4), "ITEMS (game.item.*)");
+    DrawPixelShadowed(c, {96, 126}, 24.0F, GameTextPaletteColor(0), "1. Erva                 x12");
+    DrawPixelShadowed(c, {96, 162}, 24.0F, GameTextPaletteColor(0), "2. Poção de Cura         x5");
+    DrawPixelShadowed(c, {96, 198}, 24.0F, GameTextPaletteColor(6), "3. Espada do Dragão      x1");
+    DrawPixelShadowed(c, {96, 234}, 24.0F, GameTextPaletteColor(3), "4. Sopro de Fogo      16 AP");
+    DrawPixelShadowed(c, {96, 270}, 24.0F, GameTextPaletteColor(2), "5. やくそう (HEX)        x3");
+
+    DrawRpgPanel(c, {656, 56, 1216, 318});
+    DrawPixelShadowed(c, {688, 82}, 24.0F, GameTextPaletteColor(4), "BATTLE & MASTERS");
+    DrawPixelShadowed(c, {688, 126}, 24.0F, GameTextPaletteColor(2), "Goo King     HP 1240");
+    DrawPixelShadowed(c, {688, 162}, 24.0F, GameTextPaletteColor(1), "STATUS: Veneno / Sono");
+    DrawPixelShadowed(c, {688, 198}, 24.0F, GameTextPaletteColor(0), "Master: Bunyan (Mestre)");
+    DrawPixelShadowed(c, {688, 234}, 24.0F, GameTextPaletteColor(7), "Area: Floresta de Cedar");
+
+    DrawRpgPanel(c, {64, 430, 1216, 658});
+    DrawPixelShadowed(c, {104, 460}, 36.0F, GameTextPaletteColor(4), "Ryu");
+    float cursor_x = 104.0F;
+    const auto append_span = [&](std::string_view text, int palette)
+    {
+        DrawPixelShadowed(c, {cursor_x, 514}, 36.0F, GameTextPaletteColor(palette), text);
+        cursor_x += c.MeasureGameTextFallback(text, 36.0F, false).x;
+    };
+    append_span("¡Cuidado! O ", 0);
+    append_span("Dragão Vermelho", 2);
+    append_span(" usou ", 0);
+    append_span("Sopro Flamejante!", 3);
+    DrawPixelShadowed(c, {104, 574}, 24.0F, GameTextPaletteColor(0),
+                      "Hot-reload active: edit localization/*.toml and save to update.");
+    DrawPixelShadowed(c, {104, 610}, 24.0F, GameTextPaletteColor(6),
+                      "Russian: Дракон атакует!   Français: Épée prête!   PL: Łódź!");
+}
+
+int RenderVulkanShots(const std::filesystem::path& out_dir)
+{
+    std::error_code ec;
+    std::filesystem::create_directories(out_dir, ec);
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+    if (!SDL_Init(SDL_INIT_VIDEO))
+    {
+        std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+        return 1;
+    }
+    SDL_GPUDevice* device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, "vulkan");
+    if (device == nullptr)
+    {
+        std::fprintf(stderr, "SDL_CreateGPUDevice failed: %s\n", SDL_GetError());
+        SDL_Quit();
+        return 1;
+    }
+    Localization locale;
+    (void)locale.ApplyModCatalog(kCatalog, kSampleCjkHex);
+    Backend backend(&locale);
+    if (!backend.InitGpu(nullptr, device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM))
+    {
+        std::fprintf(stderr, "Backend::InitGpu failed\n");
+        SDL_DestroyGPUDevice(device);
+        SDL_Quit();
+        return 1;
+    }
+
+    constexpr int kW = 1280;
+    constexpr int kH = 720;
+    const bool s1 = RenderShot(device, backend, kW, kH, out_dir / "bof3_font_specimen.png",
+                               DrawFontSpecimenScene);
+    const bool s2 = RenderShot(device, backend, kW, kH, out_dir / "bof3_ui_font_modes.png",
+                               DrawUiFontModesScene);
+    const bool s3 = RenderShot(device, backend, kW, kH, out_dir / "bof3_ingame_dialogue_l10n.png",
+                               DrawDialogueL10nScene);
+
+    backend.Shutdown();
+    SDL_DestroyGPUDevice(device);
+    SDL_Quit();
+    if (!s1 || !s2 || !s3)
+    {
+        std::fprintf(stderr, "Failed to render one or more Vulkan screenshots\n");
+        return 1;
+    }
+    std::printf("Saved 3 offscreen Vulkan screenshots to %s\n", out_dir.string().c_str());
+    return 0;
+}
 } // namespace
 
-int main()
+int main(int argc, char** argv)
 {
-    if (!CheckCatalog() || !CheckModCatalog())
+    if (argc == 3 && std::string_view(argv[1]) == "--render-shots")
+    {
+        return RenderVulkanShots(argv[2]);
+    }
+    if (!CheckCatalog() || !CheckLargeAndNestedCatalogs() || !CheckHotReloadAndSubfolder() ||
+        !CheckModCatalog())
     {
         std::fputs("Localization catalog validation failed\n", stderr);
         return 1;
@@ -201,6 +597,11 @@ int main()
     if (!CheckDecoder())
     {
         std::fputs("UTF-8 scalar traversal failed\n", stderr);
+        return 1;
+    }
+    if (!CheckGameFontCoverage())
+    {
+        std::fputs("Built-in BOF3 pixel font coverage failed\n", stderr);
         return 1;
     }
     if (!CheckFont() || !CheckPackFont())

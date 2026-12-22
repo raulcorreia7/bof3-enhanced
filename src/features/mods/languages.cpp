@@ -84,7 +84,8 @@ void ModManager::OpenLanguages(const std::filesystem::path& directory,
     for (auto& pack : DiscoverMods(directory))
     {
         if (pack.id.starts_with("locale-") && pack.id != "locale-en" &&
-            ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex))
+            ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex,
+                                                 pack.localization_tables))
         {
             m_languages.push_back(std::move(pack));
         }
@@ -136,7 +137,8 @@ bool ModManager::ApplyLanguage(int index)
                             : m_language_file.parent_path() / "locales" /
                                   (selected == kEnglish ? "locale-en" : pack.id);
     if (m_localization != nullptr &&
-        !m_localization->ApplyLanguage(pack.localization, pack.font_hex, tables))
+        !m_localization->ApplyLanguage(pack.localization, pack.font_hex, tables,
+                                       pack.localization_tables))
     {
         return false;
     }

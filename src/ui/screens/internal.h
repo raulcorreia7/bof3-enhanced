@@ -172,6 +172,7 @@ struct OverlayState
     float menu_alpha = 0.0F;
     float ui_anim_sec = 0.0F;
     float skin_idle_sec = 0.0F;
+    float localization_poll_sec = 0.0F;
     float intro_fade_elapsed_sec = 0.0F;
     bool intro_fade_active = false;
     bool window_focused = true;

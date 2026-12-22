@@ -209,11 +209,19 @@ void PlayUISfx(OverlayState& ov, machine::SkinSfxId id)
 
 theme::UITheme ActiveTheme(const OverlayState& ov)
 {
+    const int mode = ov.cfg.settings != nullptr ? ov.cfg.settings->ui_font : 0;
+    const auto font_mode = (mode >= 0 && mode <= static_cast<int>(theme::UiFontMode::Modern))
+                               ? static_cast<theme::UiFontMode>(mode)
+                               : theme::UiFontMode::Game;
     if (const auto mod = theme::ActiveModTheme())
     {
-        return *mod;
+        theme::UITheme out = *mod;
+        out.ui_font = font_mode;
+        return out;
     }
-    return theme::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
+    theme::UITheme out = theme::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
+    out.ui_font = font_mode;
+    return out;
 }
 
 void ResolveRowFocus(ui::PageFrame& frame, std::span<const ui::Row> rows)

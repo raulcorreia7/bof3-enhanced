@@ -46,6 +46,13 @@
   up to 256 MiB and 1,024 entries. The legacy `themes.pk4` bundle is retired; custom user
   `theme = "theme.toml"` packs remain supported. Check Luau SDK changes with
   `python3 tools/check_luau.py` against `sdk/luau/bof3.d.luau`.
+- **Localization and pixel font:** `src/engine/localization.{h,cpp}` supports flat and nested TOML
+  catalogs (`[strings]`, `[game]`, `[master]`, `[area]`), `localization/` subfolders, and live
+  hot-reload. `src/game/text/text_aliases.{h,cpp}` maps semantic game keys (`game.item.*`,
+  `game.ability.*`, `game.dialogue.*`, etc.). `src/ui/toolkit/game_font.{h,cpp}` provides the
+  built-in 8x12 BOF3 pixel font and `UI_TEXT_*` palettes (`[display.hud] ui_font`: `game`, `pixel`,
+  `modern`). Validate and package catalogs with `tools/l10n_tool.py`. See
+  [docs/localization.md](docs/localization.md).
 - **Updater and 60fps opening movie:** Self-updates and content updates preserve `mod-storage/`
   (`src/updater/update_apply.cpp`, `src/updater/content.cpp`). `ModManager::Install` and `ModStore`
   handle in-place pack replacement and stale `bof3-<id>.pk4` cleanup. `display.opening_movie`
