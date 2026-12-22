@@ -1,5 +1,6 @@
 #include "features/achievements/client.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -108,6 +109,9 @@ struct Fixture
         {
         case Event::LoggedIn:
             logged_in = true;
+            break;
+        case Event::LoggedOut:
+            logged_in = false;
             break;
         case Event::GameLoaded:
             CHECK(text == "Memory probe");
@@ -230,11 +234,55 @@ void CheckAsync()
     pending({});
     CHECK(errors == 2);
 }
+
+void CheckHardcoreSession()
+{
+    Fixture fixture;
+    Client client([&](std::uint32_t address, std::span<std::uint8_t> bytes)
+                  { return fixture.Read(address, bytes); },
+                  [&](const Request& request, const Complete& done)
+                  {
+                      if (request.post_data.starts_with("r=startsession&"))
+                      {
+                          CHECK(request.post_data.contains("&h=1&"));
+                          done({kHttpOk, kSession});
+                          return;
+                      }
+                      if (request.post_data.starts_with("r=awardachievement&"))
+                      {
+                          CHECK(request.post_data.contains("&h=1&"));
+                          ++fixture.awards;
+                          done({kHttpOk, kAward});
+                          return;
+                      }
+                      done(fixture.Respond(request));
+                  },
+                  [&](Event event, std::string_view text) { fixture.Notify(event, text); });
+    client.SetHardcore(true);
+    CHECK(client.CurrentState() == achievements::State::Offline && client.Hardcore());
+    client.Login("Fixture", std::string(1, 'x'));
+    CHECK(client.CurrentState() == achievements::State::Ready);
+    client.LoadGame(kHash);
+    client.Idle();
+    CHECK(client.CurrentState() == achievements::State::Active && client.Ready());
+    client.Frame();
+    // Save-state progress serialization is blocked in hardcore mode.
+    CHECK(client.SaveProgress().empty());
+    constexpr std::array<std::uint8_t, 4> kDummy{1, 2, 3, 4};
+    CHECK(!client.RestoreProgress(kDummy));
+    fixture.value = 1;
+    client.Frame();
+    client.Frame();
+    CHECK(fixture.awards == 1 && fixture.notifications == 1);
+    client.SetEnabled(false);
+    CHECK(client.CurrentState() == achievements::State::Disabled && !client.Ready());
+}
 } // namespace
 
 int main()
 {
     CheckSession();
+    CheckHardcoreSession();
     CheckUnmappedMemory();
     CheckDeferredLogin();
     CheckAsync();

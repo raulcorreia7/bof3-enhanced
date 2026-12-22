@@ -25,13 +25,27 @@ struct Response
     std::string body;
 };
 
+enum class State : std::uint8_t
+{
+    Disabled,
+    Offline,
+    LoggingIn,
+    Ready,
+    Active,
+    Error,
+};
+
 enum class Event : std::uint8_t
 {
     LoggedIn,
+    LoggedOut,
     GameLoaded,
     AchievementUnlocked,
     Error,
 };
+
+[[nodiscard]] bool CanTransition(State from, State to) noexcept;
+[[nodiscard]] std::string_view StateName(State state) noexcept;
 
 // Requests contain private account data. Never log or persist them. Dispatch each
 // completion on the simulation thread, including failures (an empty response).
@@ -52,10 +66,15 @@ public:
     Client(Client&&) = delete;
     Client& operator=(Client&&) = delete;
 
+    void SetEnabled(bool enabled);
+    void SetHardcore(bool hardcore);
     void Login(const std::string& username, const std::string& token);
     void LoadGame(const std::string& hash);
+    [[nodiscard]] State CurrentState() const noexcept;
     [[nodiscard]] bool Ready() const;
     [[nodiscard]] bool Hardcore() const;
+    [[nodiscard]] std::string_view GameTitle() const noexcept;
+    [[nodiscard]] std::string_view Username() const noexcept;
     void Frame();
     void Idle();
     void Reset();
@@ -65,7 +84,7 @@ public:
     [[nodiscard]] bool RestoreProgress(std::span<const std::uint8_t> progress);
 
 private:
-    struct State;
-    std::unique_ptr<State> m_state;
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
 };
 } // namespace achievements
