@@ -405,7 +405,7 @@ void AppendModStoreBrowseRow(ui::PageBuilder& builder, const OverlayState& ov)
     {
         return;
     }
-    builder.Link("Browse Mods (GitHub and custom sources)", "system.mod_store", {},
+    builder.Link("Browse Mods (catalogs and custom sources)", "system.mod_store", {},
                  "Download and verify official packs from GitHub (connects only when opened).");
 }
 
