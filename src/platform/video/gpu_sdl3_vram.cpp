@@ -101,6 +101,7 @@ void ResetMotionFrameState(FieldMotion& motion)
     }
     motion.queued_camera = {};
     motion.tracking = true;
+    motion.in_overlay_layer = false;
     motion.tracked = 0;
     motion.matched = 0;
     motion.moved = 0;

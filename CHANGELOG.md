@@ -181,6 +181,14 @@ All user-visible changes to the port. The format follows
 
 ### Fixed
 
+- Fixed swapped `yaw`/`roll` arguments in `BuildCameraTransform` (matching PsyQ `RotMatrix`
+  `vx=pitch`, `vy=roll`, `vz=yaw`), eliminated backwards `alpha = 1.0` flashes at the start of odd
+  VBlanks in `ResolveFractionalAlpha`, refreshed `pending_alpha` after software-present sleeps in
+  `PacedLoop::EndTick`, kept `SceneLayer::Overlay` HUD isolation active when lighting and battle
+  reveal are disabled, scaled 3D perspective motion-matching travel limits with ultrawide width
+  (clamped to `2x`), fixed Android ARM64 `-Werror` unused-const warnings in
+  `shader_hot_reload.cpp`, `spu.cpp`, `tex_upscale.cpp`, and `skin_atlas.cpp`, and guarded null
+  frames in `WriteDirFrame`.
 - Fixed `Smooth` and `Fluid` world-anchored billboard displacement quantization (`1/16 px` in
   `EvaluateAnchorPoint`, eliminating `split_cells` at 4x) and updated `tools/check_geometry.py`
   midpoint checks for pre-projection 3D and `SE(3)` camera SLERP curvature so all four

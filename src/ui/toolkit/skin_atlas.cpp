@@ -27,7 +27,6 @@ namespace
 {
 constexpr std::uint32_t kCacheMagic = 0x4B533342U;
 constexpr std::uint32_t kCacheVersion = 6U;
-constexpr std::size_t kRgbaBytes = 4U;
 constexpr std::uint32_t kMaxSfxSamplesPerClip = 262144U;
 
 template <typename T> void AppendLe(std::vector<std::uint8_t>& buf, T v)

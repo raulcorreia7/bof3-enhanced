@@ -36,7 +36,6 @@ namespace frontend
 namespace
 {
 constexpr std::string_view kSpvSuffix = ".spv";
-constexpr std::string_view kGlslSuffix = ".glsl";
 
 std::mutex s_override_mutex;
 std::filesystem::path s_override_dir;
@@ -69,6 +68,7 @@ bool LoadAndValidateSpvFile(const std::filesystem::path& path, std::vector<std::
 }
 
 #ifndef __ANDROID__
+constexpr std::string_view kGlslSuffix = ".glsl";
   #ifdef _WIN32
 constexpr char kPathListSep = ';';
 constexpr std::string_view kExeSuffix = ".exe";
