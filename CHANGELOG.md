@@ -8,6 +8,14 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
+- Overhauled the in-game Dev Room into a connected 3x3 grand VR hall loop (Control Room hub, four
+  cardinal halls, and four corner labs linked by perimeter corridors with generous 3x3 amber station
+  pads), made Developer settings **Enter Dev Room** and console `devroom` warp straight into the
+  physical hall (with **Leave Dev Room** and workbench fallbacks), fixed world-room entry/exit phase
+  resets, added nine extended `machine::DevRoom` testing hooks (`warp_area_at`, `set_bgm`,
+  `set_encounter_steps`, `set_party_stats`, `set_zenny`, `set_battle_all_enemies_hp`,
+  `set_battle_party_full`, `hall_station_count`, `hall_station`), and added BFS reachability and
+  pad-disjointness tests in `dev_room_layout_test`.
 - Unblocked Enhanced Scripting SDK (`schema = 1`, `api = 1`, unified across all modding schemas):
   hybrid script+asset packs with `mod.read_asset`, lifted runtime/storage/canvas ceilings,
   `--unrestricted-mods`, dynamic hook handles and `mod.off`, chained multi-mod `func.replace`,

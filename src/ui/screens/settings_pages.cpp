@@ -9,6 +9,7 @@
 #include "engine/settings/settings_table.h"
 #include "features/cheats/cheats.h"
 #include "platform/window/host.h"
+#include "runtime/dev_room.h"
 #include "ui/menu/mod_menu_contributor.h"
 #include "ui/menu/setting_row.h"
 #include "ui/menu/ui_registry.h"
@@ -1188,6 +1189,53 @@ void BuildDiagnosticsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.ModifiedFilter();
 }
 
+void AppendDevRoomActions(ui::PageBuilder& builder, OverlayState& ov)
+{
+    const machine::DevRoom* svc = ov.cfg.game != nullptr ? &ov.cfg.game->dev_room : nullptr;
+    machine::DevRoomDiagnostics diag{};
+    const bool in_world_room = svc != nullptr && svc->diagnostics != nullptr &&
+                               svc->diagnostics(diag) && diag.in_world_room;
+    if (in_world_room)
+    {
+        ui::Row leave_room = ui::Action(
+            "Leave Dev Room",
+            [&ov, svc]
+            {
+                if (svc->exit_world_room != nullptr && svc->exit_world_room())
+                {
+                    CloseAllMenus(ov);
+                }
+            },
+            {}, {}, "Return to the saved area and position outside the Dev Room hall.");
+        leave_room.id = "action:dev_room_exit";
+        builder.Add(std::move(leave_room));
+    }
+    else
+    {
+        ui::Row enter_room = ui::Action(
+            "Enter Dev Room",
+            [&ov, svc]
+            {
+                if (svc != nullptr && svc->enter_world_room != nullptr && svc->enter_world_room())
+                {
+                    CloseAllMenus(ov);
+                    return;
+                }
+                OpenDevRoom(ov);
+            },
+            {}, {},
+            "Warp directly into the physical Dev Room hall (opens the workbench if outside the "
+            "field).");
+        enter_room.id = "action:dev_room";
+        builder.Add(std::move(enter_room));
+    }
+    ui::Row workbench = ui::Action(
+        "Open Dev Room Workbench", [&ov] { OpenDevRoom(ov); }, {}, {},
+        "Inspect areas, battles, bosses, items, abilities, party, flags, and live state.");
+    workbench.id = "action:dev_room_overlay";
+    builder.Add(std::move(workbench));
+}
+
 void BuildDeveloperPage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
     if (context.overlay == nullptr)
@@ -1196,11 +1244,7 @@ void BuildDeveloperPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     OverlayState& ov = *context.overlay;
     builder.Group("Dev Room", "group:dev_room");
-    ui::Row dev_room = ui::Action(
-        "Open Dev Room", [&ov] { OpenDevRoom(ov); }, {}, {},
-        "Test areas, battles, bosses, items, abilities, party and live battle state.");
-    dev_room.id = "action:dev_room";
-    builder.Add(std::move(dev_room));
+    AppendDevRoomActions(builder, ov);
     builder.EndGroup();
     builder.Group("Debug", "group:debug");
     (void)builder.Setting("video.debug_vram");
