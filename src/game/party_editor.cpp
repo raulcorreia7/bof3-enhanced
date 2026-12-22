@@ -20,6 +20,7 @@ extern "C"
 #include "formulas/game_limits.h"
 #include "menu/save_data.h"
 
+#include <algorithm>
 #include <cstring>
 #include <utility>
 
@@ -113,19 +114,6 @@ int PartyEditorGetCalcRules(CalcRules* out)
 int PartyEditorLevelCap(void)
 {
     return ActiveRules()->levels.max_level;
-}
-
-static int ClampInt(int value, int low, int high)
-{
-    if (value < low)
-    {
-        return low;
-    }
-    if (value > high)
-    {
-        return high;
-    }
-    return value;
 }
 
 static int IsEditableCharacter(int index)
@@ -379,12 +367,12 @@ int PartyEditorWrite(int index, const PartyEditorEdit* edit)
     const int was_full_ap = c->ap >= c->stats.max_ap;
     const int prev_master = c->master_id < MASTER_COUNT ? (int)c->master_id : -1;
 
-    c->base.max_hp = (u16)ClampInt(edit->base_hp, kStatMinHp, hp_cap);
-    c->base.max_ap = (u16)ClampInt(edit->base_ap, kStatMinAp, ap_cap);
-    c->base.power = (u16)ClampInt(edit->base_power, kStatMinBase, stat_cap);
-    c->base.defense = (u16)ClampInt(edit->base_defense, kStatMinBase, stat_cap);
-    c->base.agility = (u16)ClampInt(edit->base_agility, kStatMinBase, stat_cap);
-    c->base.intelligence = (u16)ClampInt(edit->base_intelligence, kStatMinBase, stat_cap);
+    c->base.max_hp = (u16)std::clamp<int>(edit->base_hp, kStatMinHp, hp_cap);
+    c->base.max_ap = (u16)std::clamp<int>(edit->base_ap, kStatMinAp, ap_cap);
+    c->base.power = (u16)std::clamp<int>(edit->base_power, kStatMinBase, stat_cap);
+    c->base.defense = (u16)std::clamp<int>(edit->base_defense, kStatMinBase, stat_cap);
+    c->base.agility = (u16)std::clamp<int>(edit->base_agility, kStatMinBase, stat_cap);
+    c->base.intelligence = (u16)std::clamp<int>(edit->base_intelligence, kStatMinBase, stat_cap);
 
     const int next_master =
         (edit->master_id >= 0 && edit->master_id < MASTER_COUNT) ? edit->master_id : -1;
@@ -394,7 +382,7 @@ int PartyEditorWrite(int index, const PartyEditorEdit* edit)
     }
     else if (next_master >= 0 && edit->master_level > 0)
     {
-        c->master_level = (u8)ClampInt(edit->master_level, 1, (int)c->level);
+        c->master_level = (u8)std::clamp<int>(edit->master_level, 1, (int)c->level);
     }
 
     Char_RebuildStats(c);
@@ -479,12 +467,12 @@ static void StoreCappedBaseStats(Character* c, const CalcOps* ops, const CalcRul
     const int defense = CalcCapStat(ops, rules, CALC_VALUE_DEFENSE, stats.defense);
     const int agility = CalcCapStat(ops, rules, CALC_VALUE_AGILITY, stats.agility);
     const int intel = CalcCapStat(ops, rules, CALC_VALUE_INTELLIGENCE, stats.intel);
-    c->base.max_hp = (u16)ClampInt(hp, kStatMinHp, levels->hp_cap);
-    c->base.max_ap = (u16)ClampInt(ap, kStatMinAp, levels->ap_cap);
-    c->base.power = (u16)ClampInt(power, kStatMinBase, levels->stat_hard_cap);
-    c->base.defense = (u16)ClampInt(defense, kStatMinBase, levels->stat_hard_cap);
-    c->base.agility = (u16)ClampInt(agility, kStatMinBase, levels->stat_hard_cap);
-    c->base.intelligence = (u16)ClampInt(intel, kStatMinBase, levels->stat_hard_cap);
+    c->base.max_hp = (u16)std::clamp<int>(hp, kStatMinHp, levels->hp_cap);
+    c->base.max_ap = (u16)std::clamp<int>(ap, kStatMinAp, levels->ap_cap);
+    c->base.power = (u16)std::clamp<int>(power, kStatMinBase, levels->stat_hard_cap);
+    c->base.defense = (u16)std::clamp<int>(defense, kStatMinBase, levels->stat_hard_cap);
+    c->base.agility = (u16)std::clamp<int>(agility, kStatMinBase, levels->stat_hard_cap);
+    c->base.intelligence = (u16)std::clamp<int>(intel, kStatMinBase, levels->stat_hard_cap);
 }
 
 static BaseStats InitialBaseStats(const CalcOps* ops, const CalcRules* rules, int index,
@@ -510,7 +498,7 @@ int PartyEditorSetLevel(int index, int target_level)
     }
     const CalcRules* rules = ActiveRules();
     const CalcOps* ops = CalcDefaultOps();
-    target_level = ClampInt(target_level, 1, rules->levels.max_level);
+    target_level = std::clamp<int>(target_level, 1, rules->levels.max_level);
 
     Character* c = &g_SaveData.characters[index];
     const int prev_level = c->level;
@@ -519,7 +507,7 @@ int PartyEditorSetLevel(int index, int target_level)
 
     if (c->master_id < MASTER_COUNT)
     {
-        c->master_level = (u8)ClampInt((int)c->master_level, 1, target_level);
+        c->master_level = (u8)std::clamp<int>((int)c->master_level, 1, target_level);
     }
     for (int lvl = raising ? prev_level : 1; lvl < target_level; ++lvl)
     {

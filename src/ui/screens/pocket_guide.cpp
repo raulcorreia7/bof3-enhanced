@@ -56,7 +56,6 @@ constexpr float kLineStepFrac = 1.32F;
 constexpr float kScrollbarWidthPx = 8.0F;
 constexpr float kMonoAdvanceRatio = 0.58F;
 constexpr unsigned char kAsciiPrintableMin = 0x20U;
-constexpr unsigned char kUtf8LeadMin = 0x80U;
 constexpr std::size_t kWrapThirdDivisor = 3U;
 constexpr float kSidebarInsetPx = 4.0F;
 constexpr float kSidebarActiveAlpha = 0.9F;
@@ -537,8 +536,7 @@ std::string NormalizeRawLine(std::string_view line)
             const std::size_t pad = kTabSpaces - (out.size() % kTabSpaces);
             out.append(pad, ' ');
         }
-        else if (static_cast<unsigned char>(ch) >= kAsciiPrintableMin ||
-                 static_cast<unsigned char>(ch) >= kUtf8LeadMin)
+        else if (static_cast<unsigned char>(ch) >= kAsciiPrintableMin)
         {
             out.push_back(ch);
         }

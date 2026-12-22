@@ -23,13 +23,14 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstddef>
-#include <cstdlib>
 #include <format>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -224,6 +225,18 @@ void CmdFind(ConsoleCommandContext& ctx, OverlayState& ov)
     }
 }
 
+std::optional<int> ParseDecimalInt(std::string_view text) noexcept
+{
+    int value = 0;
+    const auto [ptr, ec] =
+        std::from_chars(text.data(), text.data() + text.size(), value, kDecimalBase);
+    if (ec != std::errc{} || ptr != text.data() + text.size())
+    {
+        return std::nullopt;
+    }
+    return value;
+}
+
 void CmdHud(ConsoleCommandContext& ctx, OverlayState& ov)
 {
     if (ov.cfg.settings == nullptr)
@@ -238,9 +251,13 @@ void CmdHud(ConsoleCommandContext& ctx, OverlayState& ov)
     else
     {
         constexpr int kHudModes = 3;
-        s.metrics_hud_mode =
-            core::Clamp(static_cast<int>(std::strtol(ctx.args[1].c_str(), nullptr, kDecimalBase)),
-                        0, kHudModes - 1);
+        const std::optional<int> mode = ParseDecimalInt(ctx.args[1]);
+        if (!mode)
+        {
+            AddLine(ctx, ConsoleSeverity::Error, std::format("invalid hud mode: {}", ctx.args[1]));
+            return;
+        }
+        s.metrics_hud_mode = core::Clamp(*mode, 0, kHudModes - 1);
         overlay_detail::SaveCurrentSettings(ov);
     }
     AddLine(ctx, ConsoleSeverity::Success,
@@ -307,11 +324,9 @@ bool TryHandleDevRoomHall(ConsoleCommandContext& ctx, OverlayState& ov)
     {
         return false;
     }
-    char* end = nullptr;
-    const long room = std::strtol(ctx.args[kHallArgIndex].c_str(), &end, kDecimalBase);
-    if (end != ctx.args[kHallArgIndex].c_str() && *end == '\0')
+    if (const std::optional<int> room = ParseDecimalInt(ctx.args[kHallArgIndex]))
     {
-        overlay_detail::OpenDevRoom(ov, static_cast<int>(room));
+        overlay_detail::OpenDevRoom(ov, *room);
         return true;
     }
     AddLine(ctx, ConsoleSeverity::Error, "Invalid hall index");

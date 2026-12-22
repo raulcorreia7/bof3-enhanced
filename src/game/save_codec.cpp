@@ -4,6 +4,7 @@
 #include "base/strings.h"
 #include "runtime/save_codec.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -16,6 +17,7 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
@@ -34,8 +36,6 @@ constexpr std::size_t kTimeSecOffset = 0xEAEU;
 constexpr std::size_t kExpOffset = 0xEB0U;
 constexpr std::uint32_t kU16Mask = 0xFFFFU;
 constexpr std::uint32_t kByteMask = 0xFFU;
-constexpr unsigned kNibbleShift = 4U;
-constexpr int kHexAlphaBase = 10;
 constexpr std::string_view kDefaultSlotFilename = "BASLUS-00422BOF300";
 
 struct SaveSlotFields
@@ -53,42 +53,6 @@ struct SaveSlotFields
     std::optional<std::uint32_t> play_time_seconds;
     std::string raw_hex;
 };
-
-int HexNibble(char c)
-{
-    if (c >= '0' && c <= '9')
-    {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f')
-    {
-        return kHexAlphaBase + (c - 'a');
-    }
-    if (c >= 'A' && c <= 'F')
-    {
-        return kHexAlphaBase + (c - 'A');
-    }
-    return -1;
-}
-
-bool HexDecode(std::string_view hex, std::span<std::uint8_t> out)
-{
-    if (hex.size() != out.size() * 2U)
-    {
-        return false;
-    }
-    for (std::size_t i = 0; i < out.size(); ++i)
-    {
-        const int hi = HexNibble(hex[i * 2U]);
-        const int lo = HexNibble(hex[(i * 2U) + 1U]);
-        if (hi < 0 || lo < 0)
-        {
-            return false;
-        }
-        out[i] = static_cast<std::uint8_t>((hi << kNibbleShift) | lo);
-    }
-    return true;
-}
 
 constexpr std::size_t kMinSaveBlockSize = kPayloadOffset + kPayloadLength;
 
@@ -264,57 +228,27 @@ bool ParseTomlFields(std::string_view text, SaveSlotFields& out, std::string& er
     return true;
 }
 
-void AppendUtf8Codepoint(std::uint32_t cp, std::string& out)
-{
-    constexpr std::uint32_t kAsciiMax = 0x7FU;
-    constexpr std::uint32_t kTwoByteMax = 0x7FFU;
-    constexpr std::uint32_t kMask6 = 0x3FU;
-    constexpr std::uint32_t kUtf8ContPrefix = 0x80U;
-    constexpr std::uint32_t kUtf8TwoBytePrefix = 0xC0U;
-    constexpr std::uint32_t kUtf8ThreeBytePrefix = 0xE0U;
-    constexpr unsigned kShift6 = 6U;
-    constexpr unsigned kShift12 = 12U;
-    if (cp <= kAsciiMax)
-    {
-        out.push_back(static_cast<char>(cp));
-    }
-    else if (cp <= kTwoByteMax)
-    {
-        out.push_back(static_cast<char>(kUtf8TwoBytePrefix | (cp >> kShift6)));
-        out.push_back(static_cast<char>(kUtf8ContPrefix | (cp & kMask6)));
-    }
-    else
-    {
-        out.push_back(static_cast<char>(kUtf8ThreeBytePrefix | (cp >> kShift12)));
-        out.push_back(static_cast<char>(kUtf8ContPrefix | ((cp >> kShift6) & kMask6)));
-        out.push_back(static_cast<char>(kUtf8ContPrefix | (cp & kMask6)));
-    }
-}
-
 bool DecodeJsonUnicodeEscape(std::string_view text, std::size_t& pos, std::string& out)
 {
     constexpr std::size_t kUnicodeDigits = 4U;
-    constexpr std::uint32_t kSurrogateMin = 0xD800U;
-    constexpr std::uint32_t kSurrogateMax = 0xDFFFU;
+    constexpr char32_t kSurrogateMin = 0xD800U;
+    constexpr char32_t kSurrogateMax = 0xDFFFU;
     if (pos + kUnicodeDigits > text.size())
     {
         return false;
     }
-    std::uint32_t cp = 0U;
-    for (std::size_t i = 0; i < kUnicodeDigits; ++i)
+    const auto bytes = core::HexDecode(text.substr(pos, kUnicodeDigits));
+    if (!bytes || bytes->size() != 2U)
     {
-        const int nib = HexNibble(text[pos++]);
-        if (nib < 0)
-        {
-            return false;
-        }
-        cp = (cp << kNibbleShift) | static_cast<std::uint32_t>(nib);
+        return false;
     }
+    pos += kUnicodeDigits;
+    const char32_t cp = core::ReadBe16(bytes->data());
     if (cp >= kSurrogateMin && cp <= kSurrogateMax)
     {
         return false;
     }
-    AppendUtf8Codepoint(cp, out);
+    core::AppendUtf8(out, cp);
     return true;
 }
 
@@ -635,10 +569,15 @@ public:
             io_slot = fields.slot > 0 ? fields.slot : 1;
         }
         io_filename = fields.filename;
-        if (!fields.raw_hex.empty() && !HexDecode(fields.raw_hex, block))
+        if (!fields.raw_hex.empty())
         {
-            error_out = "raw_hex must be exactly 16384 hex characters (8192 bytes)";
-            return false;
+            const auto decoded = core::HexDecode(fields.raw_hex);
+            if (!decoded || decoded->size() != block.size())
+            {
+                error_out = "raw_hex must be exactly 16384 hex characters (8192 bytes)";
+                return false;
+            }
+            std::ranges::copy(*decoded, block.begin());
         }
         if (!ApplyFieldOverrides(fields, block, error_out))
         {
