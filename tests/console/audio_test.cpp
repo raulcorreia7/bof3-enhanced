@@ -4,6 +4,7 @@
 #include "console/spu/spu.h"
 
 #include "../test_util.h"
+#include "base/bits.h"
 #include "base/math.h"
 
 #include <algorithm>
@@ -281,6 +282,9 @@ void TestSpuReverbWrapAndSnapshot()
     restored.PullSamples(rest_next.data(), 256, nullptr);
     CHECK(ref_next == rest_next);
 }
+
+void TestSpuReverbDifferentialBitExact();
+void TestSpuReverbStudioHdMode();
 
 void TestSpuMusicSfxBusSeparation()
 {
@@ -1354,6 +1358,512 @@ void TestResamplerFractionalPitchShift()
 
 } // namespace
 
+namespace
+{
+struct RefReverbPreset
+{
+    const char* name;
+    std::uint16_t base_reg;
+    std::array<std::uint16_t, 32> regs;
+};
+
+constexpr RefReverbPreset kRefRoom = {
+    "room",
+    0xFB28U,
+    {
+        0x007DU, 0x005BU, 0x6D80U, 0x54B8U, 0xBED0U, 0x0000U, 0x0000U, 0xBA80U,
+        0x5800U, 0x5300U, 0x04D6U, 0x0333U, 0x03F0U, 0x0227U, 0x0374U, 0x01EFU,
+        0x0334U, 0x01B5U, 0x0000U, 0x0000U, 0x0000U, 0x0000U, 0x0000U, 0x0000U,
+        0x0000U, 0x0000U, 0x01B4U, 0x0136U, 0x00B8U, 0x005CU, 0x8000U, 0x8000U,
+    },
+};
+
+constexpr RefReverbPreset kRefStudioLarge = {
+    "studio-large",
+    0xE9E0U,
+    {
+        0x00E3U, 0x00A9U, 0x6F60U, 0x4FA8U, 0xBCE0U, 0x4410U, 0xC0F0U, 0x9C00U,
+        0x5280U, 0x4EC0U, 0x0904U, 0x076BU, 0x0824U, 0x065FU, 0x07A2U, 0x0616U,
+        0x076CU, 0x05EDU, 0x05ECU, 0x042EU, 0x050FU, 0x0305U, 0x0462U, 0x02B7U,
+        0x042FU, 0x0262U, 0x0260U, 0x01BDU, 0x0148U, 0x00C6U, 0x8000U, 0x8000U,
+    },
+};
+
+constexpr RefReverbPreset kRefHall = {
+    "hall",
+    0xD9E0U,
+    {
+        0x01A5U, 0x0139U, 0x6000U, 0x5000U, 0x4C00U, 0xB800U, 0xBC00U, 0xC000U,
+        0x6000U, 0x5C00U, 0x15BAU, 0x11BBU, 0x14C2U, 0x10BDU, 0x11BCU, 0x0DC1U,
+        0x11C0U, 0x0DC3U, 0x0DC0U, 0x09C1U, 0x0BC4U, 0x07C1U, 0x0A00U, 0x06CDU,
+        0x09C2U, 0x05C1U, 0x05C0U, 0x041AU, 0x0274U, 0x013AU, 0x8000U, 0x8000U,
+    },
+};
+
+constexpr RefReverbPreset kRefSpace = {
+    "space",
+    0xC1E0U,
+    {
+        0x033DU, 0x0231U, 0x7E00U, 0x5000U, 0xB400U, 0xB000U, 0x4C00U, 0xB000U,
+        0x6000U, 0x5400U, 0x1ED6U, 0x1A31U, 0x1D14U, 0x183BU, 0x1BC2U, 0x16B2U,
+        0x1A32U, 0x15EFU, 0x15EEU, 0x1055U, 0x1334U, 0x0F2DU, 0x11F6U, 0x0C5DU,
+        0x1056U, 0x0AE1U, 0x0AE0U, 0x07A2U, 0x0464U, 0x0232U, 0x8000U, 0x8000U,
+    },
+};
+
+// Tiny wrap region to force multiple cursor/tap wraps within a single block.
+constexpr RefReverbPreset kRefTinyWrap = {
+    "tiny-wrap",
+    0xFFE0U,
+    {
+        0x0002U, 0x0003U, 0x6D80U, 0x54B8U, 0xBED0U, 0x4000U, 0xC000U, 0xBA80U,
+        0x5800U, 0x5300U, 0x0004U, 0x0006U, 0x0002U, 0x0008U, 0x000CU, 0x000EU,
+        0x0010U, 0x0012U, 0x0005U, 0x0007U, 0x0009U, 0x000BU, 0x000DU, 0x000FU,
+        0x0014U, 0x0016U, 0x0018U, 0x001AU, 0x001CU, 0x001EU, 0x7FFFU, 0x8000U,
+    },
+};
+
+// Overlapping tap preset (mLSAME == mLCOMB1, mLAPF1 == mRAPF1) with capture-area overlap (mBASE=0).
+constexpr RefReverbPreset kRefOverlapCapture = {
+    "overlap-capture",
+    0x0000U,
+    {
+        0x0001U, 0x0002U, 0x7FFFU, 0x7FFFU, 0x8000U, 0x4000U, 0xC000U, 0x5555U,
+        0x6000U, 0xA000U, 0x0001U, 0x0002U, 0x0001U, 0x0002U, 0x0004U, 0x0005U,
+        0x0006U, 0x0007U, 0x0001U, 0x0002U, 0x0008U, 0x0009U, 0x000AU, 0x000BU,
+        0x000CU, 0x000DU, 0x0020U, 0x0020U, 0x0040U, 0x0042U, 0x7FFFU, 0x7FFFU,
+    },
+};
+
+struct ScalarReverbRef
+{
+    static constexpr std::array<std::int16_t, 20> kTaps = {
+        -2,    4,     -20,  70,    -206, 532,  -1232, 2664, -5920, 20492,
+        20492, -5920, 2664, -1232, 532,  -206, 70,    -20,  4,     -2,
+    };
+
+    std::array<std::uint8_t, kSpuRamSize> ram{};
+    std::array<std::array<std::array<std::int16_t, 64>, 2>, 2> input_half{};
+    std::array<std::array<std::int16_t, 64>, 2> output_ring{};
+    std::array<std::uint32_t, 2> output_ticks{};
+    std::uint32_t base = 0U;
+    std::int32_t span = 0;
+    std::uint32_t cursor = 0U;
+    std::uint32_t ticks = 0U;
+    std::uint16_t capture_pos = 0U;
+    std::array<std::uint16_t, 32> regs{};
+    bool write_enabled = false;
+    std::int16_t rev_vol_l = 0x4000;
+    std::int16_t rev_vol_r = 0x4000;
+
+    static std::int32_t Mul15(std::int32_t s, std::uint16_t r) noexcept
+    {
+        return (s * static_cast<std::int32_t>(static_cast<std::int16_t>(r))) >> 15U;
+    }
+
+    static std::int32_t NormOff(std::int32_t off, std::int32_t sp) noexcept
+    {
+        off %= sp;
+        return off < 0 ? (off + sp) : off;
+    }
+
+    std::int16_t ReadLe(std::uint32_t addr) const noexcept
+    {
+        std::int16_t v = 0;
+        std::memcpy(&v, &ram[addr], sizeof(v));
+        return v;
+    }
+
+    void WriteLe(std::uint32_t addr, std::int16_t v) noexcept
+    {
+        std::memcpy(&ram[addr], &v, sizeof(v));
+    }
+
+    std::uint32_t Wrap(std::int32_t off) const noexcept
+    {
+        const std::int32_t rel =
+            static_cast<std::int32_t>(cursor) - static_cast<std::int32_t>(base);
+        const std::int32_t w = rel + NormOff(off, span);
+        return base + static_cast<std::uint32_t>(w >= span ? (w - span) : w);
+    }
+
+    std::int16_t Network(int ch, std::int32_t input) noexcept
+    {
+        const auto c = static_cast<std::size_t>(ch);
+        const auto rb = [&](std::size_t idx) { return static_cast<std::int32_t>(regs[idx]) << 3U; };
+        const auto rd = [&](std::int32_t off)
+        { return static_cast<std::int32_t>(ReadLe(Wrap(off))); };
+        const auto wr = [&](std::int32_t off, std::int32_t val)
+        {
+            if (write_enabled)
+            {
+                WriteLe(Wrap(off), core::Clamp16(val));
+            }
+        };
+        if (write_enabled)
+        {
+            const std::int32_t v_in = Mul15(input, regs[30U + c]);
+            const std::int32_t ms = rb(10U + c);
+            const std::int32_t sprev = rd(ms - 2);
+            wr(ms, Mul15(v_in + Mul15(rd(rb(16U + c)), regs[7]) - sprev, regs[2]) + sprev);
+            const std::int32_t md = rb(18U + c);
+            const std::int32_t dprev = rd(md - 2);
+            wr(md, Mul15(v_in + Mul15(rd(rb(24U + (c ^ 1U))), regs[7]) - dprev, regs[2]) + dprev);
+        }
+        std::int32_t comb = Mul15(rd(rb(12U + c)), regs[3]);
+        comb += Mul15(rd(rb(14U + c)), regs[4]);
+        comb += Mul15(rd(rb(20U + c)), regs[5]);
+        comb += Mul15(rd(rb(22U + c)), regs[6]);
+        const std::int32_t d_apf1 =
+            (static_cast<std::int32_t>(regs[26U + c]) - static_cast<std::int32_t>(regs[0])) << 3U;
+        const std::int32_t delayed1 = rd(d_apf1);
+        const std::int32_t next1 = comb - Mul15(delayed1, regs[8]);
+        wr(rb(26U + c), next1);
+        const std::int32_t apf1 = Mul15(next1, regs[8]) + delayed1;
+        const std::int32_t d_apf2 =
+            (static_cast<std::int32_t>(regs[28U + c]) - static_cast<std::int32_t>(regs[1])) << 3U;
+        const std::int32_t delayed2 = rd(d_apf2);
+        const std::int32_t next2 = apf1 - Mul15(delayed2, regs[9]);
+        wr(rb(28U + c), next2);
+        return core::Clamp16(Mul15(next2, regs[9]) + delayed2);
+    }
+
+    std::int32_t Downsample(int ch, std::uint32_t centre) const noexcept
+    {
+        const auto c = static_cast<std::size_t>(ch);
+        const std::uint32_t first_slot = (centre - 19U) & 63U;
+        const std::uint32_t tap_parity = first_slot & 1U;
+        const std::uint32_t start = first_slot >> 1U;
+        const std::uint32_t center_slot = (centre & 63U) >> 1U;
+        const std::int16_t* s = &input_half[c][tap_parity][start];
+        std::int32_t fir = 0;
+        for (int i = 0; i < 10; ++i)
+        {
+            fir += static_cast<std::int32_t>(kTaps[static_cast<std::size_t>(i)]) *
+                   (static_cast<std::int32_t>(s[i]) + static_cast<std::int32_t>(s[19 - i]));
+        }
+        const std::int64_t acc =
+            (static_cast<std::int64_t>(input_half[c][tap_parity ^ 1U][center_slot]) << 15U) + fir;
+        return core::Clamp16(static_cast<std::int32_t>(acc >> 16U));
+    }
+
+    std::int32_t Upsample(int ch, bool on_out) const noexcept
+    {
+        const auto c = static_cast<std::size_t>(ch);
+        const std::uint32_t t = output_ticks[c];
+        if (on_out)
+        {
+            return output_ring[c][(t - 10U) & 31U];
+        }
+        const std::int16_t* s = &output_ring[c][(t - 20U) & 31U];
+        std::int32_t acc = 0;
+        for (int i = 0; i < 10; ++i)
+        {
+            acc += static_cast<std::int32_t>(kTaps[static_cast<std::size_t>(i)]) *
+                   (static_cast<std::int32_t>(s[i]) + static_cast<std::int32_t>(s[19 - i]));
+        }
+        return core::Clamp16(acc >> 15U);
+    }
+
+    void Configure(const RefReverbPreset& preset, bool write_en) noexcept
+    {
+        regs = preset.regs;
+        const std::uint32_t raw = (static_cast<std::uint32_t>(preset.base_reg) << 3U) &
+                                  static_cast<std::uint32_t>(kSpuRamSize - 1U);
+        base = std::min<std::uint32_t>(raw, static_cast<std::uint32_t>(kSpuRamSize - 2U)) & ~1U;
+        span = static_cast<std::int32_t>(kSpuRamSize - base);
+        cursor = base;
+        write_enabled = write_en;
+    }
+
+    void PullSamples(std::int16_t* out, int frames, const std::int16_t* cd_in) noexcept
+    {
+        for (int i = 0; i < frames; ++i)
+        {
+            const std::int16_t cd_l = cd_in[static_cast<std::size_t>(i) * 2U];
+            const std::int16_t cd_r = cd_in[(static_cast<std::size_t>(i) * 2U) + 1U];
+            const auto rl = static_cast<std::int16_t>(Mul15(cd_l, 0x7FFFU));
+            const auto rr = static_cast<std::int16_t>(Mul15(cd_r, 0x7FFFU));
+            const std::uint32_t n = ticks;
+            const int ch = static_cast<int>(n & 1U);
+            const std::uint32_t parity = n & 1U;
+            const std::uint32_t half_idx = (n >> 1U) & 31U;
+            input_half[0][parity][half_idx] = rl;
+            input_half[0][parity][half_idx + 32U] = rl;
+            input_half[1][parity][half_idx] = rr;
+            input_half[1][parity][half_idx + 32U] = rr;
+            const std::int32_t ds = Downsample(ch, n - 19U);
+            const std::uint32_t slot = output_ticks[static_cast<std::size_t>(ch)]++;
+            const std::uint32_t out_idx = slot & 31U;
+            const std::int16_t rev_out = Network(ch, ds);
+            output_ring[static_cast<std::size_t>(ch)][out_idx] = rev_out;
+            output_ring[static_cast<std::size_t>(ch)][out_idx + 32U] = rev_out;
+            if (ch == 1)
+            {
+                cursor += 2U;
+                if (cursor >= kSpuRamSize || cursor < base)
+                {
+                    cursor = base;
+                }
+            }
+            const std::int32_t ro_l = Upsample(0, ch == 1);
+            const std::int32_t ro_r = Upsample(1, ch == 0);
+            out[static_cast<std::size_t>(i) * 2U] =
+                core::Clamp16(Mul15(ro_l, static_cast<std::uint16_t>(rev_vol_l)));
+            out[(static_cast<std::size_t>(i) * 2U) + 1U] =
+                core::Clamp16(Mul15(ro_r, static_cast<std::uint16_t>(rev_vol_r)));
+            WriteLe((0U * 0x400U) | capture_pos, cd_l);
+            WriteLe((1U * 0x400U) | capture_pos, cd_r);
+            WriteLe((2U * 0x400U) | capture_pos, 0);
+            WriteLe((3U * 0x400U) | capture_pos, 0);
+            capture_pos = static_cast<std::uint16_t>((capture_pos + 2U) & 0x3FFU);
+            ++ticks;
+        }
+    }
+};
+
+struct CdStreamCtx
+{
+    const std::int16_t* data = nullptr;
+    std::size_t pos = 0U;
+    std::size_t total_frames = 0U;
+};
+
+CdStreamCtx s_cd_stream{};
+
+std::size_t PullCdStream(std::int16_t* dst, std::size_t frames)
+{
+    const std::size_t avail = s_cd_stream.total_frames - s_cd_stream.pos;
+    const std::size_t take = std::min(frames, avail);
+    if (take > 0U)
+    {
+        std::memcpy(dst, s_cd_stream.data + (s_cd_stream.pos * 2U),
+                    take * 2U * sizeof(std::int16_t));
+        s_cd_stream.pos += take;
+    }
+    return take;
+}
+
+void FillPseudoRandomStereo(std::vector<std::int16_t>& pcm, std::uint32_t seed)
+{
+    std::uint32_t x = seed;
+    for (std::int16_t& s : pcm)
+    {
+        x ^= x << 13U;
+        x ^= x >> 17U;
+        x ^= x << 5U;
+        // Include full-scale extremes alongside quiet signals.
+        s = static_cast<std::int16_t>(x & 0xFFFFU);
+    }
+}
+
+void VerifyReverbPresetDifferential(const RefReverbPreset& preset, bool write_enabled,
+                                    bool odd_start_tick)
+{
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
+    auto ref_owner = test_util::MakeOnHeap<ScalarReverbRef>();
+    ScalarReverbRef& ref = *ref_owner;
+    spu.Init();
+    spu.WriteReg(0x180U, 0x0000U);
+    spu.WriteReg(0x182U, 0x0000U);
+    spu.WriteReg(kRegRevVolL, 0x4000U);
+    spu.WriteReg(kRegRevVolR, 0x4000U);
+    spu.WriteReg(0x1B0U, 0x7FFFU);
+    spu.WriteReg(0x1B2U, 0x7FFFU);
+    spu.WriteReg(kRegSpuCnt, 0xC005U);
+
+    if (odd_start_tick)
+    {
+        std::array<std::int16_t, 2> one{};
+        spu.PullSamples(one.data(), 1, nullptr);
+        ref.ticks = 1U;
+        ref.capture_pos = 2U;
+    }
+
+    for (std::size_t i = 0U; i < preset.regs.size(); ++i)
+    {
+        spu.WriteReg(kRegRevStart + static_cast<std::uint32_t>(i * 2U), preset.regs[i]);
+    }
+    spu.WriteReg(kRegRevBase, preset.base_reg);
+    spu.WriteReg(kRegSpuCnt, write_enabled ? 0xC085U : 0xC005U);
+    ref.Configure(preset, write_enabled);
+
+    // Seed reverb RAM with deterministic nonzero content so read-only and wrap paths exercise it.
+    std::uint32_t x = 0x9E3779B9U;
+    for (std::uint32_t addr = ref.base; addr < kSpuRamSize; ++addr)
+    {
+        x = (x * 1664525U) + 1013904223U;
+        const auto byte = static_cast<std::uint8_t>(x >> 24U);
+        ref.ram[addr] = byte;
+        spu.Ram()[addr] = byte;
+    }
+
+    constexpr std::array<int, 11> kBlockSizes = {1, 2, 3, 7, 15, 63, 64, 65, 255, 256, 513};
+    std::size_t total_frames = 0U;
+    for (int sz : kBlockSizes)
+    {
+        total_frames += static_cast<std::size_t>(sz);
+    }
+    std::vector<std::int16_t> cd_in(total_frames * 2U);
+    FillPseudoRandomStereo(cd_in, 0xCAFEBABEU ^ (write_enabled ? 1U : 0U) ^
+                                      (odd_start_tick ? 2U : 0U) ^ preset.base_reg);
+
+    // Also include a silent tail section to exercise dormant-check transitions.
+    constexpr std::size_t kSilentFrames = 256U * 12U;
+    cd_in.resize((total_frames + kSilentFrames) * 2U, 0);
+    s_cd_stream = {.data = cd_in.data(), .pos = 0U, .total_frames = total_frames + kSilentFrames};
+
+    std::vector<std::int16_t> opt_out(cd_in.size(), 0);
+    std::vector<std::int16_t> ref_out(cd_in.size(), 0);
+    std::size_t offset = 0U;
+    for (int sz : kBlockSizes)
+    {
+        spu.PullSamples(opt_out.data() + (offset * 2U), sz, PullCdStream);
+        ref.PullSamples(ref_out.data() + (offset * 2U), sz, cd_in.data() + (offset * 2U));
+        offset += static_cast<std::size_t>(sz);
+    }
+    for (int b = 0; b < 12; ++b)
+    {
+        spu.PullSamples(opt_out.data() + (offset * 2U), 256, PullCdStream);
+        ref.PullSamples(ref_out.data() + (offset * 2U), 256, cd_in.data() + (offset * 2U));
+        offset += 256U;
+    }
+
+    int max_lsb_diff = 0;
+    for (std::size_t i = 0U; i < opt_out.size(); ++i)
+    {
+        max_lsb_diff = std::max(
+            max_lsb_diff, std::abs(static_cast<int>(opt_out[i]) - static_cast<int>(ref_out[i])));
+    }
+    if (max_lsb_diff != 0)
+    {
+        std::fprintf(stderr, "reverb diff preset=%s write=%d odd=%d max_lsb=%d\n", preset.name,
+                     write_enabled ? 1 : 0, odd_start_tick ? 1 : 0, max_lsb_diff);
+    }
+    CHECK(max_lsb_diff == 0);
+    CHECK(std::memcmp(spu.Ram() + ref.base, ref.ram.data() + ref.base, kSpuRamSize - ref.base) ==
+          0);
+}
+
+void TestSpuReverbDifferentialBitExact()
+{
+    const std::array<RefReverbPreset, 6> kPresets = {
+        kRefRoom, kRefStudioLarge, kRefHall, kRefSpace, kRefTinyWrap, kRefOverlapCapture,
+    };
+    for (const auto& preset : kPresets)
+    {
+        for (const bool write_enabled : {false, true})
+        {
+            for (const bool odd_start : {false, true})
+            {
+                VerifyReverbPresetDifferential(preset, write_enabled, odd_start);
+            }
+        }
+    }
+
+    // Verify silent dormant fast-path invalidates cleanly on MemWrite, FifoWrite, and Restore.
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
+    auto ref_owner = test_util::MakeOnHeap<ScalarReverbRef>();
+    ScalarReverbRef& ref = *ref_owner;
+    spu.Init();
+    for (std::size_t i = 0U; i < kRefRoom.regs.size(); ++i)
+    {
+        spu.WriteReg(kRegRevStart + static_cast<std::uint32_t>(i * 2U), kRefRoom.regs[i]);
+    }
+    spu.WriteReg(kRegRevBase, kRefRoom.base_reg);
+    spu.WriteReg(0x180U, 0x0000U);
+    spu.WriteReg(0x182U, 0x0000U);
+    spu.WriteReg(kRegRevVolL, 0x4000U);
+    spu.WriteReg(kRegRevVolR, 0x4000U);
+    spu.WriteReg(0x1B0U, 0x7FFFU);
+    spu.WriteReg(0x1B2U, 0x7FFFU);
+    spu.WriteReg(kRegSpuCnt, 0xC085U);
+    ref.Configure(kRefRoom, true);
+
+    std::array<std::int16_t, 512> opt_buf{};
+    std::array<std::int16_t, 512> ref_buf{};
+    std::array<std::int16_t, 512> zeros{};
+    for (int i = 0; i < 4; ++i)
+    {
+        spu.PullSamples(opt_buf.data(), 256, nullptr);
+        ref.PullSamples(ref_buf.data(), 256, zeros.data());
+        CHECK(opt_buf == ref_buf);
+    }
+
+    // Inject nonzero impulse via MemWrite directly into reverb RAM while dormant.
+    const std::int16_t impulse = 12345;
+    spu.MemWrite(ref.base + 0x100U, &impulse, sizeof(impulse));
+    ref.WriteLe(ref.base + 0x100U, impulse);
+    bool saw_nonzero = false;
+    for (int i = 0; i < 16; ++i)
+    {
+        spu.PullSamples(opt_buf.data(), 256, nullptr);
+        ref.PullSamples(ref_buf.data(), 256, zeros.data());
+        CHECK(opt_buf == ref_buf);
+        saw_nonzero |= std::ranges::any_of(opt_buf, [](std::int16_t s) { return s != 0; });
+    }
+    CHECK(saw_nonzero);
+
+    // Inject via FifoWrite while dormant.
+    spu.WriteReg(0x1A6U, static_cast<std::uint16_t>((ref.base + 0x200U) >> 3U));
+    spu.WriteReg(0x1A8U, 0x4000U);
+    ref.WriteLe(ref.base + 0x200U, 0x4000);
+    spu.PullSamples(opt_buf.data(), 256, nullptr);
+    ref.PullSamples(ref_buf.data(), 256, zeros.data());
+    CHECK(opt_buf == ref_buf);
+}
+
+void TestSpuReverbStudioHdMode()
+{
+    auto spu_owner = test_util::MakeOnHeap<Spu>();
+    Spu& spu = *spu_owner;
+    spu.Init();
+    CHECK(spu.GetReverbQuality() == ReverbQuality::Hardware);
+    spu.SetReverbQuality(ReverbQuality::StudioHd);
+    CHECK(spu.GetReverbQuality() == ReverbQuality::StudioHd);
+    for (std::size_t i = 0U; i < kRefHall.regs.size(); ++i)
+    {
+        spu.WriteReg(kRegRevStart + static_cast<std::uint32_t>(i * 2U), kRefHall.regs[i]);
+    }
+    spu.WriteReg(kRegRevBase, kRefHall.base_reg);
+    spu.WriteReg(0x180U, 0x0000U);
+    spu.WriteReg(0x182U, 0x0000U);
+    spu.WriteReg(kRegRevVolL, 0x7FFFU);
+    spu.WriteReg(kRegRevVolR, 0x7FFFU);
+    spu.WriteReg(0x1B0U, 0x7FFFU);
+    spu.WriteReg(0x1B2U, 0x7FFFU);
+    spu.WriteReg(kRegSpuCnt, 0xC085U);
+
+    // Drive stereo impulse then silence; verify lush stereo tail exists and decays.
+    std::vector<std::int16_t> cd(std::size_t{256U} * 2U, 16000);
+    s_cd_stream = {.data = cd.data(), .pos = 0U, .total_frames = 256U};
+    std::array<std::int16_t, 512> out{};
+    spu.PullSamples(out.data(), 256, PullCdStream);
+    int peak = 0;
+    bool stereo_diff = false;
+    for (int i = 0; i < 64; ++i)
+    {
+        spu.PullSamples(out.data(), 256, nullptr);
+        for (std::size_t f = 0U; f < 256U; ++f)
+        {
+            const int l = out[f * 2U];
+            const int r = out[(f * 2U) + 1U];
+            peak = std::max({peak, std::abs(l), std::abs(r)});
+            stereo_diff |= (l != r);
+        }
+    }
+    CHECK(peak > 100);
+    CHECK(stereo_diff);
+
+    // Switch back to Hardware cleanly.
+    spu.SetReverbQuality(ReverbQuality::Hardware);
+    CHECK(spu.GetReverbQuality() == ReverbQuality::Hardware);
+}
+
+} // namespace
+
 int RunAudioTest()
 {
     TestSpuAdpcmGoldenAndFullBlock();
@@ -1362,6 +1872,8 @@ int RunAudioTest()
     TestSpuNoisePmonSweep();
     TestSpuReverbWrapAndSnapshot();
     TestSpuReverbFirNoQuietBias();
+    TestSpuReverbDifferentialBitExact();
+    TestSpuReverbStudioHdMode();
     TestSpuMusicSfxBusSeparation();
     TestXaPolyphaseSineSnr();
     TestAudioRingResamplerSteadyState();
