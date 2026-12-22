@@ -115,8 +115,55 @@ std::uint64_t ComputeLocalDirFingerprint(const std::filesystem::path& directory)
     std::uint64_t hash = core::kFnv1a64OffsetBasis;
     HashFileStat(hash, directory / "localization.toml");
     HashFileStat(hash, directory / "localization.hex");
+    HashFileStat(hash, directory / "localization/fonts/ui.ttf");
+    HashFileStat(hash, directory / "localization/fonts/ui.otf");
+    HashFileStat(hash, directory / "localization/fonts/ui_bold.ttf");
+    HashFileStat(hash, directory / "localization/fonts/ui_bold.otf");
     HashU64(hash, ComputeTableDirFingerprint(directory / "localization"));
     return hash;
+}
+
+std::vector<std::uint8_t> ReadBoundedBinaryFile(const std::filesystem::path& path,
+                                                std::size_t limit)
+{
+    std::error_code ec;
+    const auto status = std::filesystem::status(path, ec);
+    if (ec || !std::filesystem::is_regular_file(status))
+    {
+        return {};
+    }
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec || size == 0U || size > limit)
+    {
+        return {};
+    }
+    auto bytes = core::ReadFileBytes(path);
+    if (!bytes || bytes->empty() || bytes->size() > limit)
+    {
+        return {};
+    }
+    return std::move(*bytes);
+}
+
+std::vector<std::uint8_t> LoadFirstOutlineFont(const std::filesystem::path& fonts_dir,
+                                               std::string_view ttf_name, std::string_view otf_name)
+{
+    if (auto bytes =
+            ReadBoundedBinaryFile(fonts_dir / ttf_name, Localization::kMaxOutlineFontBytes);
+        !bytes.empty())
+    {
+        return bytes;
+    }
+    return ReadBoundedBinaryFile(fonts_dir / otf_name, Localization::kMaxOutlineFontBytes);
+}
+
+OutlineFontSet LoadLocalOutlineFonts(const std::filesystem::path& directory)
+{
+    const auto fonts_dir = directory / "localization/fonts";
+    return OutlineFontSet{
+        .regular = LoadFirstOutlineFont(fonts_dir, "ui.ttf", "ui.otf"),
+        .bold = LoadFirstOutlineFont(fonts_dir, "ui_bold.ttf", "ui_bold.otf"),
+    };
 }
 
 bool IsScalar(std::uint32_t cp) noexcept
@@ -480,8 +527,10 @@ void Localization::LoadFromDirectory(const std::filesystem::path& directory)
     {
         core::Log::Warn("localization", "Invalid bitmap font {}", font_path.string());
     }
+    candidate.m_outline_fonts = LoadLocalOutlineFonts(directory);
     m_strings = std::move(candidate.m_strings);
     m_font = std::move(candidate.m_font);
+    m_outline_fonts = std::move(candidate.m_outline_fonts);
     m_layers->BumpRevision();
 }
 
@@ -530,8 +579,10 @@ bool Localization::PollDirectoryReload()
                         font_path.string());
         return false;
     }
+    candidate.m_outline_fonts = LoadLocalOutlineFonts(m_watch_directory);
     m_strings = std::move(candidate.m_strings);
     m_font = std::move(candidate.m_font);
+    m_outline_fonts = std::move(candidate.m_outline_fonts);
     m_layers->BumpRevision();
     core::Log::Info("localization", "Reloaded local translations from {}",
                     m_watch_directory.string());
@@ -549,7 +600,8 @@ bool Localization::ValidateModCatalog(std::string_view data, std::string_view fo
 }
 
 bool LocalizationLayers::ApplyModCatalog(std::string_view data, std::string_view font,
-                                         std::span<const std::string> extra_tables)
+                                         std::span<const std::string> extra_tables,
+                                         OutlineFontSet outline_fonts)
 {
     Localization candidate;
     std::size_t remaining = Localization::kMaxTotalTableBytes;
@@ -566,13 +618,21 @@ bool LocalizationLayers::ApplyModCatalog(std::string_view data, std::string_view
     }
     m_mod_strings = std::move(candidate.m_strings);
     m_mod_font = std::move(candidate.m_font);
+    m_mod_outline_fonts = std::move(outline_fonts);
     ++m_revision;
     return true;
 }
 
+void LocalizationLayers::SetModOutlineFonts(OutlineFontSet outline_fonts)
+{
+    m_mod_outline_fonts = std::move(outline_fonts);
+    ++m_revision;
+}
+
 bool LocalizationLayers::ApplyLanguage(std::string_view data, std::string_view font,
                                        const std::filesystem::path& directory,
-                                       std::span<const std::string> extra_tables)
+                                       std::span<const std::string> extra_tables,
+                                       OutlineFontSet outline_fonts)
 {
     Localization candidate;
     std::size_t remaining = Localization::kMaxTotalTableBytes;
@@ -589,6 +649,7 @@ bool LocalizationLayers::ApplyLanguage(std::string_view data, std::string_view f
     }
     m_language_strings = std::move(candidate.m_strings);
     m_language_font = std::move(candidate.m_font);
+    m_language_outline_fonts = std::move(outline_fonts);
     m_language_base_data.assign(data);
     m_language_base_tables.assign(extra_tables.begin(), extra_tables.end());
     m_language_tables_dir = directory;
@@ -700,6 +761,32 @@ bool Localization::ContainsPrefix(std::string_view prefix) const
 bool Localization::HasTranslations() const noexcept
 {
     return !m_strings.empty() || m_layers->HasTranslations();
+}
+
+std::span<const std::uint8_t> Localization::ResolveOutlineFontRegular() const noexcept
+{
+    if (!m_layers->ModOutlineFonts().regular.empty())
+    {
+        return m_layers->ModOutlineFonts().regular;
+    }
+    if (!m_outline_fonts.regular.empty())
+    {
+        return m_outline_fonts.regular;
+    }
+    return m_layers->LanguageOutlineFonts().regular;
+}
+
+std::span<const std::uint8_t> Localization::ResolveOutlineFontBold() const noexcept
+{
+    if (!m_layers->ModOutlineFonts().bold.empty())
+    {
+        return m_layers->ModOutlineFonts().bold;
+    }
+    if (!m_outline_fonts.bold.empty())
+    {
+        return m_outline_fonts.bold;
+    }
+    return m_layers->LanguageOutlineFonts().bold;
 }
 
 } // namespace ui

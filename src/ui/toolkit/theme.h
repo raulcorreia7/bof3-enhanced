@@ -85,6 +85,7 @@ enum class UIFontMode : std::uint8_t
     Game = 0,
     Pixel = 1,
     Modern = 2,
+    GameHQ = 3,
 };
 
 struct UITheme
@@ -153,7 +154,7 @@ struct UITheme
 
     [[nodiscard]] bool HasGameFont() const noexcept
     {
-        if (ui_font == UIFontMode::Pixel)
+        if (ui_font == UIFontMode::Pixel || ui_font == UIFontMode::GameHQ)
         {
             return true;
         }
@@ -163,6 +164,8 @@ struct UITheme
         }
         return HasGameStyle();
     }
+
+    [[nodiscard]] bool UsesGameHQFont() const noexcept { return ui_font == UIFontMode::GameHQ; }
 
     [[nodiscard]] bool UsesSkinFont() const noexcept
     {

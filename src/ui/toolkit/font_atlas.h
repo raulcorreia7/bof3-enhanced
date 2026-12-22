@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -108,6 +109,17 @@ public:
 
     [[nodiscard]] const std::vector<std::uint8_t>& Pixels() const noexcept { return m_pixels; }
 
+    [[nodiscard]] std::span<const std::uint8_t> RegularTtfBytes() const noexcept
+    {
+        return m_regular_ttf;
+    }
+
+    [[nodiscard]] bool UsingCustomRegularFont() const noexcept { return m_custom_regular; }
+
+    [[nodiscard]] bool UsingCustomBoldFont() const noexcept { return m_custom_bold; }
+
+    [[nodiscard]] static bool ValidateOutlineFont(std::span<const std::uint8_t> bytes) noexcept;
+
     [[nodiscard]] static float QuantizeSize(float size) noexcept;
 
 private:
@@ -197,6 +209,8 @@ private:
     int m_dirty_y1 = 0;
     bool m_dirty = false;
     bool m_ready = false;
+    bool m_custom_regular = false;
+    bool m_custom_bold = false;
 };
 
 } // namespace ui

@@ -61,6 +61,7 @@ public:
 
     [[nodiscard]] InputState Input() const;
 
+    void SetPixelFontHQ(bool enabled) const;
     [[nodiscard]] Vec2 Measure(std::string_view text, float size, bool bold = false) const;
     [[nodiscard]] Vec2 MeasureGameTextFallback(std::string_view text, float size, bool bold) const;
     [[nodiscard]] std::string Fit(std::string_view text, float size, float max_w,
