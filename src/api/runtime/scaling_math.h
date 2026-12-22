@@ -65,6 +65,11 @@ inline constexpr std::array<ModeValue, 5> kAreaScalingPresets = {{
     {kAreaScalingHard, 4},
 }};
 
+// Retail encounter pack spawn chances out of 16 (Area_EncounterRollEnemies).
+inline constexpr std::array<std::uint8_t, 8> kRetailEncounterSpawnChances = {
+    0x10U, 0x10U, 0x10U, 0x0AU, 0x08U, 0x06U, 0x04U, 0x02U,
+};
+
 // Field step regen/drain modes and presets.
 inline constexpr int kFieldStepRegenOff = 0;
 inline constexpr int kFieldStepRegenLight = 1;
@@ -190,6 +195,88 @@ struct StageCurveSpec
 {
     bool matched = false;
     return AreaPresetOffset(mode, matched);
+}
+
+[[nodiscard]] constexpr int AreaScalingDelta(int scaling_mode, int level_offset, int level_target,
+                                             int party_avg_level) noexcept
+{
+    if (scaling_mode <= kAreaScalingOff)
+    {
+        return 0;
+    }
+    if (scaling_mode == kAreaScalingCustom)
+    {
+        if (level_target > 0)
+        {
+            const std::int64_t diff = static_cast<std::int64_t>(level_target) -
+                                      static_cast<std::int64_t>(party_avg_level);
+            return static_cast<int>(
+                std::clamp<std::int64_t>(diff, kAreaScalingOffsetMin, kAreaScalingOffsetMax));
+        }
+        return level_offset;
+    }
+    return AreaPresetOffset(scaling_mode);
+}
+
+[[nodiscard]] constexpr std::array<std::uint8_t, 8>
+ComputeEncounterSpawnChances(int scaling_mode, int level_offset, int level_target,
+                             int party_avg_level) noexcept
+{
+    if (scaling_mode <= kAreaScalingOff)
+    {
+        return kRetailEncounterSpawnChances;
+    }
+    const int delta = AreaScalingDelta(scaling_mode, level_offset, level_target, party_avg_level);
+    if (delta == 0)
+    {
+        return kRetailEncounterSpawnChances;
+    }
+    std::array<std::uint8_t, 8> chances = kRetailEncounterSpawnChances;
+    chances[0] = 0x10U;
+    if (delta < 0)
+    {
+        // Shrink slots 1..7 smoothly while keeping slot 0 guaranteed (>= 1 enemy).
+        const int mag = delta <= -16 ? 16 : -delta;
+        for (std::size_t i = 1U; i < chances.size(); ++i)
+        {
+            const int base = static_cast<int>(kRetailEncounterSpawnChances[i]);
+            const int step = i == 1U ? 3 : (i == 2U ? 5 : 4);
+            chances[i] = static_cast<std::uint8_t>(std::clamp(base - (mag * step), 0, 0x10));
+        }
+        return chances;
+    }
+    // Positive delta: smoothly boost slots 3..7 up to 0x10 (100% spawn rate).
+    const int boost = std::min<int>(delta, 16);
+    for (std::size_t i = 3U; i < chances.size(); ++i)
+    {
+        const int base = static_cast<int>(kRetailEncounterSpawnChances[i]);
+        chances[i] = static_cast<std::uint8_t>(std::clamp(base + (boost * 2), 0, 0x10));
+    }
+    return chances;
+}
+
+[[nodiscard]] constexpr int ComputeScalingReinforcementCount(int scaling_mode, int level_offset,
+                                                             int level_target,
+                                                             int party_avg_level) noexcept
+{
+    if (scaling_mode <= kAreaScalingOff)
+    {
+        return 0;
+    }
+    const int delta = AreaScalingDelta(scaling_mode, level_offset, level_target, party_avg_level);
+    if (delta < 4)
+    {
+        return 0;
+    }
+    if (delta >= 12)
+    {
+        return 3;
+    }
+    if (delta >= 8)
+    {
+        return 2;
+    }
+    return 1;
 }
 
 [[nodiscard]] constexpr int FieldRegenPresetPercent(int mode, bool& matched) noexcept

@@ -70,6 +70,7 @@ extern "C"
     typedef uint32_t (*RewardsNextLevelExpFn)(int char_index);
     typedef int (*RewardsAbilityMagicFn)(int ability_id);
     typedef int (*RewardsAbilityCategoryFn)(int ability_id);
+    typedef void (*RewardsQueueEnemySpawnFn)(uint16_t enemy_index, int32_t x, int32_t y);
 
     // NOLINTBEGIN(readability-identifier-naming)
     void Rewards_Configure(const RewardOptions* options);
@@ -80,6 +81,7 @@ extern "C"
     void Rewards_SetNextLevelExpFn(RewardsNextLevelExpFn fn);
     void Rewards_SetAbilityMagicFn(RewardsAbilityMagicFn fn);
     void Rewards_SetAbilityCategoryFn(RewardsAbilityCategoryFn fn);
+    void Rewards_SetQueueEnemySpawnFn(RewardsQueueEnemySpawnFn fn);
     void Rewards_ResetRuntime(void);
     int64_t Rewards_MasterLevels(int64_t required);
     void Rewards_SetSortOrders(const int32_t* orders, size_t count);

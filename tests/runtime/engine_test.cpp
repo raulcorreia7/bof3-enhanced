@@ -3269,9 +3269,45 @@ void CheckHarmonicSpeedCadence()
     }
 }
 
+void CheckEncounterPackScalingMath()
+{
+    namespace sc = runtime::detail;
+    CHECK(sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 10, 0, 20) ==
+          sc::kRetailEncounterSpawnChances);
+    CHECK(sc::ComputeEncounterSpawnChances(sc::kAreaScalingEqual, 0, 0, 20) ==
+          sc::kRetailEncounterSpawnChances);
+    const auto close_chances = sc::ComputeEncounterSpawnChances(sc::kAreaScalingClose, 0, 0, 20);
+    const auto under_chances = sc::ComputeEncounterSpawnChances(sc::kAreaScalingUnder, 0, 0, 20);
+    const auto tiny_chances = sc::ComputeEncounterSpawnChances(sc::kAreaScalingCustom, -5, 0, 20);
+    const auto over_chances = sc::ComputeEncounterSpawnChances(sc::kAreaScalingOver, 0, 0, 20);
+    const auto hard_chances = sc::ComputeEncounterSpawnChances(sc::kAreaScalingHard, 0, 0, 20);
+    const auto max_chances = sc::ComputeEncounterSpawnChances(sc::kAreaScalingCustom, 0, 35, 20);
+    CHECK(close_chances[0] == 0x10U && under_chances[0] == 0x10U && tiny_chances[0] == 0x10U);
+    CHECK(close_chances[1] < sc::kRetailEncounterSpawnChances[1]);
+    CHECK(under_chances[1] < close_chances[1] && under_chances[3] < close_chances[3]);
+    CHECK(tiny_chances[1] <= 0x02U && tiny_chances[2] == 0U && tiny_chances[7] == 0U);
+    CHECK(over_chances[0] == 0x10U && over_chances[3] > sc::kRetailEncounterSpawnChances[3]);
+    CHECK(hard_chances[3] == 0x10U && hard_chances[7] > over_chances[7]);
+    for (const std::uint8_t chance : max_chances)
+    {
+        CHECK(chance == 0x10U);
+    }
+    CHECK(sc::ComputeEncounterSpawnChances(sc::kAreaScalingCustom, std::numeric_limits<int>::min(),
+                                           0, 20)[0] == 0x10U);
+    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingOff, 20, 0, 20) == 0);
+    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 3, 0, 20) == 0);
+    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingHard, 0, 0, 20) == 1);
+    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 7, 0, 20) == 1);
+    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 8, 0, 20) == 2);
+    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 11, 0, 20) == 2);
+    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 12, 0, 20) == 3);
+    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 0, 50, 20) == 3);
+}
+
 void CheckCheatsAndFastStory()
 {
     CheckScalingMathPrimitives();
+    CheckEncounterPackScalingMath();
     CheckHarmonicSpeedCadence();
     CheckFastRunSpeedSettings();
     CheckAreaScalingSettings();
