@@ -4,6 +4,7 @@
 #include "ui/toolkit/draw_backend.h"
 
 #include <array>
+#include <cstdint>
 #include <memory>
 
 namespace engine::ui
@@ -47,12 +48,20 @@ inline constexpr ui::Color4 kGameNativeCardActive{0.286F, 0.278F, 0.212F, 1.0F};
 inline constexpr ui::Color4 kGameNativeBorder{0.620F, 0.592F, 0.467F, 1.0F};
 inline constexpr ui::Color4 kGameNativeGold{0.953F, 0.867F, 0.369F, 1.0F};
 
+enum class UiFontMode : std::uint8_t
+{
+    Game = 0,
+    Pixel = 1,
+    Modern = 2,
+};
+
 struct UITheme
 {
     static constexpr unsigned kEmblemSize = 16U;
     std::array<char, kEmblemSize * kEmblemSize> emblem{};
     bool game_skin = false;
     bool game_style = false;
+    UiFontMode ui_font = UiFontMode::Game;
     float anim_time_sec = 0.0F;
     ui::Color4 backdrop = kBackdrop;
     ui::Color4 rail = kRail;
@@ -89,7 +98,20 @@ struct UITheme
 
     [[nodiscard]] bool HasGameFont() const noexcept
     {
-        return HasGameStyle() &&
+        if (ui_font == UiFontMode::Pixel)
+        {
+            return true;
+        }
+        if (ui_font == UiFontMode::Modern)
+        {
+            return false;
+        }
+        return HasGameStyle();
+    }
+
+    [[nodiscard]] bool UsesSkinFont() const noexcept
+    {
+        return ui_font == UiFontMode::Game && HasGameStyle() &&
                font_ascii[static_cast<std::size_t>('A') - machine::kSkinAsciiStart].Valid();
     }
 };

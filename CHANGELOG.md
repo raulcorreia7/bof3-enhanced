@@ -32,6 +32,16 @@ All user-visible changes to the port. The format follows
   `set_encounter_steps`, `set_party_stats`, `set_zenny`, `set_battle_all_enemies_hp`,
   `set_battle_party_full`, `hall_station_count`, `hall_station`), and added BFS reachability and
   pad-disjointness tests in `dev_room_layout_test`.
+- Full-game localization improvements: lifted catalog limits (16 MiB per file, 64 MiB total, 8,192
+  tables, 8,192-byte values, 256-byte keys), nested `[strings]` / `[game]` / `[master]` / `[area]`
+  TOML tables, semantic game keys (`game.item.*`, `game.ability.*`, `game.dialogue.*`, etc.), plain
+  fixed-name overrides without manual `{END}` padding, `localization/` subfolder merging, 0.5-second
+  live hot-reload, master name localization in Party Editor, and the stdlib `tools/l10n_tool.py` CLI
+  (`validate`, `extract-overlay`, `coverage`, `pack`).
+- Built-in Breath of Fire III 8x12 pixel font (`src/ui/toolkit/game_font.h`) with Latin-1/Extended-A
+  European diacritics, Cyrillic, Greek, punctuation, nearest-filtered RGBA atlas rendering, crisp
+  drop-shadows, BOF3's eight PS1 `UI_TEXT_*` palette colors, and a selectable **UI Font** setting
+  (`[display.hud] ui_font`: `game`, `pixel`, `modern`).
 - Unblocked Enhanced Scripting SDK (`schema = 1`, `api = 1`, unified across all modding schemas):
   hybrid script+asset packs with `mod.read_asset`, lifted runtime/storage/canvas ceilings,
   `--unrestricted-mods`, dynamic hook handles and `mod.off`, chained multi-mod `func.replace`,

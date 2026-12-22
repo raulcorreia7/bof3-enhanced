@@ -31,6 +31,7 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
         field_animation.cpp
         field_assets.cpp
         field_setup.cpp
+        text/text_aliases.cpp
         text/text_codec.cpp
         text/text_export.cpp
         text/text_inventory.cpp
@@ -46,6 +47,7 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
                 descriptor.h
                 emi.h
                 field_assets.h
+                text/text_aliases.h
                 text/text_codec.h
                 text/text_export.h
                 text/text_inventory.h

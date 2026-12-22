@@ -162,10 +162,11 @@ void AppendPartyEditorLevelRows(OverlayState& ov, const machine::PartyEditor& pe
 
 [[nodiscard]] ui::Row PartyMasterRow(OverlayState& ov, const machine::PartyEditor& pe, int char_idx)
 {
-    std::vector<std::string> labels{"None"};
+    std::vector<std::string> labels{std::string(ov.localization.Text("value.none", "None"))};
     for (int i = 0; i < pe.mentor_count(); ++i)
     {
-        labels.emplace_back(pe.mentor_name(i));
+        const std::string key = std::format("master.{}", i);
+        labels.emplace_back(ov.localization.Text(key, pe.mentor_name(i)));
     }
     return ui::Choice(
         "Current Master", std::move(labels),
@@ -186,7 +187,9 @@ void AppendPartyEditorLevelRows(OverlayState& ov, const machine::PartyEditor& pe
             if (pe.write_character(char_idx, edit))
             {
                 const std::string_view label =
-                    choice > 0 ? pe.mentor_name(choice - 1) : std::string_view("None");
+                    choice > 0 ? ov.localization.Text(std::format("master.{}", choice - 1),
+                                                      pe.mentor_name(choice - 1))
+                               : ov.localization.Text("value.none", "None");
                 ToastParty(ov, std::format("{} master: {}", s.name, label));
             }
         },

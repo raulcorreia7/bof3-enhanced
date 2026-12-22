@@ -1,144 +1,188 @@
-# Enhanced overlay localization
+# Localization and game fonts
+
+Enhanced supports translating overlay menus, master and area labels, dialogue, shared messages,
+items, equipment, abilities, characters, enemies, and credits using TOML catalogs with live
+hot-reload and a built-in Breath of Fire III pixel font.
 
 ## Choose a menu language
 
-Open **Gameplay → Language**. **Auto** follows your system language and region and falls back to
-English. Choose a language to switch immediately. Enhanced remembers the choice in `language.txt`
-beside your settings. You can return to Auto at any time.
+Open **Gameplay > Language**. **Auto** follows the system language and region and falls back to
+English. Selecting a language switches the overlay and resident game text immediately. Enhanced
+remembers the choice in `language.txt` beside your settings file.
 
-Enhanced desktop releases do not bundle a language pack. Download `languages.pk4` from the
-[Mod Packs release](https://github.com/raulcorreia7/bof3-mods/releases), put it in a `languages/`
-folder beside the executable, and restart. The pack includes English, Brazilian and European
-Portuguese, French, German, Italian, Spanish, Japanese, Korean, Polish, Russian, and Simplified and
-Traditional Chinese. Its catalogs cover the older 397-string menu catalog, so new 0.6 settings may
-fall back to English. The catalogs translate the title shortcut, settings, search and navigation;
-some actions, diagnostic messages and mod descriptions remain in English. Dialogue, names and story
-text still come from your disc.
+Language packs ship in `languages.pk4` from the
+[Mod Packs release](https://github.com/raulcorreia7/bof3-mods/releases). Place the archive in a
+`languages/` folder beside the executable and restart. Pack sources live in
+[bof3-modpacks](https://github.com/raulcorreia7/bof3-modpacks).
 
-The language bundle works offline; as full-game text families land (dialogue, shop, battle), they
-join the same bundle per language instead of becoming separate files. Your own `localization.toml`
-beside your settings still overrides the selected language entry by entry.
+## Quick local override and hot-reload
 
-## Export disc text for translation
+To translate any overlay or in-game text locally, create either:
 
-Use a US disc and a new directory outside any repository or mod pack. Its parent must exist.
+- `localization.toml` beside your Enhanced settings TOML, or
+- a `localization/` subfolder beside your settings TOML containing any number of `*.toml` files
+  (merged in sorted filename order).
 
-```sh
-bof3-enhanced --disc "$disc" --export-text "$HOME/bof3-translations"
-```
+Enhanced polls `localization.toml`, `localization.hex`, `localization/*.toml`, and active
+`locales/<language-id>/*.toml` every 0.5 seconds (outside `--vanilla` mode). Saving a valid edit
+reloads translations and glyphs immediately without restarting. If a saved file has a syntax or
+validation error, Enhanced logs a warning and keeps the previous valid catalog active.
 
-The command reads the disc without starting the game. Keep the output private. It contains original
-text from your disc. Never commit the export or distribute it with a language pack.
+## Catalog format
 
-Each TOML file covers one table. Its keys identify the disc, archive, entry, table and original
-slot. An alias comment identifies another slot that uses the same bytes. Preserve the order and
-contents of markers in braces, including zero operands and unknown bytes marked `RAW`. The
-`coverage.tsv` report lists record counts, aliases, empty slots and records with unknown bytes.
-
-The exporter covers dialogue, shared messages and descriptions, fixed names, credits and the memory
-card title. It does not scan arbitrary code for inline strings or extract labels from artwork.
-Editing the exported files does not change the running game.
-
-## Write a catalog
-
-To preview a translation locally, place `localization.toml` beside your Enhanced settings TOML and
-restart the game. Use quoted flat keys and single-line, nonempty UTF-8 strings. The same catalog
-format works for language packs.
+Catalogs require `version = 1` (or `schema = 1` / `schema_version = 1`). Both flat `[strings]`
+tables and nested `[strings]`, `[game]`, `[master]`, and `[area]` tables are accepted. Nested tables
+flatten with `.` separators.
 
 ```toml
 version = 1
 
 [strings]
-"title.settings" = "設定"
-"tab.game.label" = "ゲーム"
-"tab.display.label" = "画面"
-"submenu.display_filters.label" = "画面フィルター"
-"search.title" = "設定を検索"
-"setting.qol.intro_fade.label" = "イントロのフェード"
-"value.off" = "オフ"
-"value.on" = "オン"
-"menu.hint.back" = "戻る"
+"title.settings" = "Configurações"
+"setting.video.ui_font.label" = "Fonte da UI"
+
+[game.item]
+"1" = "Erva"
+"2" = "Poção"
+
+[game.ability]
+"10" = "Sopro de Fogo"
+
+[master]
+"0" = "Bunyan"
+
+[area]
+"1" = "McNeil"
 ```
 
-Enhanced checks your local catalog first, then the selected language in the bundle, then the shipped
-English text. It skips invalid bundle entries and logs a warning for an invalid local catalog. Each
-catalog supports up to 256 KiB, 128 bytes per key and 1,024 bytes per translation.
+Catalog limits protect parser memory while leaving room for full-game scripts:
 
-### Catalog keys
+- 16 MiB per TOML file (`Localization::kMaxCatalogBytes`)
+- 64 MiB total across merged table files (`Localization::kMaxTotalTableBytes`)
+- 8,192 table files per directory or `.pk4` archive
+- 256 bytes per flattened lowercase key (`a-z`, `0-9`, `.`, `_`, `-`)
+- 8,192 bytes per UTF-8 translation value
 
-| Key                                                                              | Where it appears                                                                                                           |
-| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `title.settings`                                                                 | Enhanced settings shortcut on the title screen.                                                                            |
-| `tab.<tab>.label`, `tab.<tab>.help`                                              | Tab label and help. Use `play`, `game`, `display`, `audio`, `controls` or `system`; `sound` remains an Audio fallback.     |
-| `setting.<id>.label`, `setting.<id>.help`                                        | Setting label and help. The ID is the setting ID from the [settings reference](settings.md), such as `video.internal_res`. |
-| `setting.<id>.choice.<value>`                                                    | Static setting choice. Use the config value, such as `setting.video.present_shader.choice.sharp_bilinear`.                 |
-| `value.off`, `value.on`                                                          | Boolean values.                                                                                                            |
-| `search.title`, `search.help`, `search.browse_gamepad`, `search.browse_keyboard` | Search screen title, help and browse prompts.                                                                              |
-| `search.edit`, `search.edit_help`, `search.clear`, `search.all`, `search.empty`  | Search actions, scope and empty state.                                                                                     |
+Fixed `Name` tables (items, vital items, weapons, armor, accessories, abilities, characters, and
+enemies) accept plain strings without trailing `{END}` padding when the original record contains
+only trailing `{END}` markers. Dialogue, shared messages, credits, and records with inline control
+codes must preserve the exact order and operands of `{...}` markers.
 
-Submenu titles and navigation rows use `submenu.<id>.label` and `submenu.<id>.help`. The IDs are
-`save_states`, `boosters`, `gamepad_bindings`, `keyboard_bindings`, `memory_cards`, `radial_slots`,
-`recovery`, `game_fixes`, `qol`, `party_editor`, `cheats_rewards`, `cheats_battle`, `cheats_skills`,
-`cheats_exploration`, `cheats_minigames`, `cheats_level_lock`, `cheats_party_actions`,
-`display_filters`, `textures`, `display_color`, `display_hud`, `display_atmosphere`, `stick_tuning`,
-`mods`, and `mod_store`. The Search page uses the `search.*` keys above.
+### Precedence order
 
-Reset actions use `action.<id>.label` and `action.<id>.confirm`, with IDs `reset_all`,
-`reset_display`, `reset_sound` and `reset_controls`. The `reset_all` and `reset_controls` actions
-also have `.help` text.
+For each key, Enhanced checks layers in this order:
 
-Footer and button hints use `menu.hint.<id>`. The IDs are `select`, `back`, `move`, `tabs`,
-`change`, `open`, `done`, `adjust`, `browse`, `cancel`, `confirm`, `load`, `save`, `delete`,
-`action` and `load_save`.
+1. Active mod script catalog (`text.patch`)
+1. Active mod pack catalog
+1. Local `localization.toml` and `localization/*.toml`
+1. Selected language pack (`languages.pk4` and `locales/<language-id>/*.toml`)
+1. Shipped English fallback
 
-These catalog keys translate Enhanced overlay text. The game loads its original text from the disc.
+### Semantic game keys
 
-## Package and verify a translation
+In addition to canonical `slus-00422.<archive>.<entry>.<table>.<slot>` keys, game text tables
+resolve short semantic aliases when no canonical override matches:
 
-Translations ship inside the one `languages.pk4` bundle. Its `mod.toml` lists each language as a
-`[[languages]]` entry; catalogs live at `assets/localizations/<code>.toml`, where `<code>` is the
-entry ID without its `locale-` prefix. Add `font = true` when the language also ships
-`assets/localizations/<code>.hex`.
+| Family      | Semantic prefix                                                        |
+| ----------- | ---------------------------------------------------------------------- |
+| Items       | `game.item.<slot>`                                                     |
+| Vital items | `game.vital_item.<slot>`                                               |
+| Weapons     | `game.weapon.<slot>`                                                   |
+| Armor       | `game.armor.<slot>`                                                    |
+| Accessories | `game.accessory.<slot>`                                                |
+| Abilities   | `game.ability.<slot>`                                                  |
+| Characters  | `game.character.<slot>`                                                |
+| Enemies     | `game.enemy.<archive>.<slot>` or `game.enemy.<slot>`                   |
+| Dialogue    | `game.dialogue.<archive>.<slot>`                                       |
+| Shared      | `game.shared.<archive>.<group>.<slot>` or `game.shared.<group>.<slot>` |
+| Credits     | `game.credits.<slot>`                                                  |
+| Masters     | `master.<id>`                                                          |
+| Areas       | `area.<id>`                                                            |
 
-```toml
-api_version = 1
-id = "languages"
-name = "Languages"
+### Overlay catalog keys
 
-[[languages]]
-id = "locale-pt-pt"
-name = "PT Portugal"
+Overlay strings use flat keys under `[strings]`:
+
+| Key                                                                              | Where it appears                                                                                                      |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `title.settings`                                                                 | Settings shortcut on the title screen.                                                                                |
+| `tab.<tab>.label`, `tab.<tab>.help`                                              | Tab label and help (`play`, `game`, `display`, `audio`, `controls`, `system`).                                        |
+| `setting.<id>.label`, `setting.<id>.help`                                        | Setting label and help matching IDs in [settings.md](settings.md).                                                    |
+| `setting.<id>.choice.<value>`                                                    | Static setting choice label.                                                                                          |
+| `submenu.<id>.label`, `submenu.<id>.help`                                        | Submenu titles and navigation rows.                                                                                   |
+| `action.<id>.label`, `action.<id>.confirm`, `action.<id>.help`                   | Reset actions (`reset_all`, `reset_display`, `reset_sound`, `reset_controls`).                                        |
+| `value.off`, `value.on`, `value.none`                                            | Common boolean and empty labels.                                                                                      |
+| `search.title`, `search.help`, `search.browse_gamepad`, `search.browse_keyboard` | Search header and browse prompts.                                                                                     |
+| `search.edit`, `search.edit_help`, `search.clear`, `search.all`, `search.empty`  | Search actions and empty state.                                                                                       |
+| `menu.hint.<id>`                                                                 | Footer prompts (`select`, `back`, `move`, `tabs`, `change`, `open`, `done`, `adjust`, `browse`, `cancel`, `confirm`). |
+
+## Built-in BOF3 pixel font and UI font mode
+
+Enhanced includes an 8x12 RPG pixel font styled after Breath of Fire III
+(`src/ui/toolkit/game_font.h`), rendered through a nearest-filtered RGBA atlas with a crisp
+drop-shadow and BOF3's eight PS1 `UI_TEXT_*` palette colors (`0` normal ivory through `7` dim
+slate).
+
+Built-in coverage includes:
+
+- Printable ASCII (`U+0020` to `U+007E`)
+- Latin-1 Supplement and Latin Extended-A diacritics (Portuguese, Spanish, French, German, Italian,
+  Polish, Czech, Slovak, Hungarian, Romanian, Turkish, Nordic, and Baltic)
+- Cyrillic (`U+0401` to `U+045F`, Russian, Ukrainian, Belarusian, Bulgarian, and Serbian)
+- Greek (`U+0391` to `U+03C9`)
+- Common typographic and CJK punctuation
+
+Choose the overlay font under **Display > Overlays > UI Font** (or `[display.hud] ui_font` in TOML):
+
+| Value    | Behavior                                                                    |
+| -------- | --------------------------------------------------------------------------- |
+| `game`   | Uses disc `SkinAtlas` ASCII when loaded, plus built-in BOF3 pixel fallback. |
+| `pixel`  | Uses the built-in BOF3 8x12 pixel font everywhere with drop-shadows.        |
+| `modern` | Uses the embedded Inter TrueType typeface.                                  |
+
+For CJK, Hangul, or scripts outside the built-in 8x12 set, supply an optional Unifont `.hex` bitmap
+file (`localization.hex` locally, or `assets/localization.hex` / `assets/localizations/<code>.hex`
+in packs). Glyphs render at nearest-neighbor sharpness alongside the built-in font. The `.hex`
+loader accepts up to 8 MiB and 120,000 glyphs (4 to 6 hex scalar digits, followed by `:` and 16 rows
+of 2 or 4 hex digits).
+
+## Export disc text privately
+
+To inspect and translate original US disc text, run:
+
+```sh
+bof3-enhanced --disc "$disc" --export-text "$HOME/bof3-translations"
 ```
 
-```text
-languages.pk4
-├── mod.toml
-└── assets/
-    └── localizations/
-        └── pt-pt.toml
+Choose a new directory outside any git repository or mod pack with an existing parent directory. The
+exporter writes one TOML per table with `# semantic alias prefix:` hints, alias comments for shared
+byte slots, and a `coverage.tsv` report. Keep exported disc text private; never commit or distribute
+original game text in a repository or language pack.
+
+## Extract, validate, and pack with `tools/l10n_tool.py`
+
+`tools/l10n_tool.py` uses only the Python standard library and mirrors Enhanced's validation rules:
+
+```sh
+python3 tools/l10n_tool.py extract-overlay --repo . --out /tmp/overlay-en.toml
+python3 tools/l10n_tool.py validate /tmp/my-locale
+python3 tools/l10n_tool.py validate /tmp/my-locale --source "$HOME/bof3-translations" --font /tmp/ja.hex
+python3 tools/l10n_tool.py coverage --source "$HOME/bof3-translations" --translation /tmp/my-locale
+python3 tools/l10n_tool.py pack --id locale-pt-br --name "Português (BR)" --input /tmp/my-locale --out /tmp/locale-pt-br.pk4
 ```
 
-Check the title shortcut, the settings tabs, translated choices and search after selecting the
-language under **Gameplay → Language**. Test with keyboard and gamepad at your smallest supported
-window size. Confirm that missing entries fall back to your local catalog or English. Ship original
-translations and list the language, coverage and tested Enhanced version in your release notes.
+`pack` validates all catalogs (and optional `--source` marker parity and `--font` coverage) before
+writing a deterministic `api_version = 1` `.pk4` archive containing `mod.toml`,
+`assets/localization.toml`, any additional `assets/localizations/*.toml` tables, and optional
+`assets/localization.hex`.
 
-## Bitmap glyphs
+## Limitations
 
-For a bundle entry, add `font = true` and include only the glyphs its catalog needs, up to 256 KiB,
-at `assets/localizations/<code>.hex`, with the font attribution beside it. Enhanced changes the font
-with the language. An entry whose bitmap data is invalid is skipped.
-
-For a local override, place an optional `localization.hex` beside the settings file to supply
-additional glyphs. It uses the Unifont HEX format, with one Unicode scalar per line followed by a
-colon and 16 bitmap rows in hexadecimal. Use two hex digits per row for an 8-pixel-wide glyph or
-four for a 16-pixel-wide glyph. Rows run from top to bottom and bits run from left to right, most
-significant bit first. Blank lines and lines beginning with `#` are accepted. Duplicate scalars and
-invalid rows invalidate the file. The loader accepts up to 8 MiB and 120,000 glyphs.
-
-The renderer uses disc glyphs where available and preserves controller prompt icons. For additional
-characters it looks in the local bitmap font, then the built-in typeface, then uses a replacement
-character. Bundle entries can provide their own glyphs. A bitmap file can cover characters from any
-Unicode plane. The renderer draws strings in code-point order. Scripts that depend on contextual
-shaping, combining-mark placement or right-to-left layout require text prepared in visual order with
-the matching glyphs.
+- Scripts requiring contextual shaping, combining-mark reordering, or right-to-left layout (such as
+  Arabic or Devanagari) must supply text in visual order with matching `.hex` glyphs.
+- Inline strings embedded directly inside executable code and text baked into artwork textures are
+  not exported by `--export-text`.
+- Ability and enemy fixed-name hooks use pre-selected load-time bindings because retail
+  `UI_ListDrawAbilityRow` does not invoke `HOOK_TEXT_GET`.
+- The built-in 8x12 font covers Latin, European diacritics, Cyrillic, Greek, and punctuation; full
+  CJK and Hangul glyph sets require a `.hex` bitmap font file.

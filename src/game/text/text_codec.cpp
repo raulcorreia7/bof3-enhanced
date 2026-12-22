@@ -272,6 +272,25 @@ std::optional<std::string> DecodeText(TextForm form, std::span<const std::uint8_
     return Decode(form, bytes, nullptr);
 }
 
+bool IsTrailingEndOnlyName(std::string_view original)
+{
+    const auto first_brace = original.find('{');
+    if (first_brace == std::string_view::npos)
+    {
+        return false;
+    }
+    std::string_view tail = original.substr(first_brace);
+    while (!tail.empty())
+    {
+        if (!tail.starts_with("{END}"))
+        {
+            return false;
+        }
+        tail.remove_prefix(std::string_view{"{END}"}.size());
+    }
+    return true;
+}
+
 std::optional<std::vector<TextRun>>
 TranslateRuns(TextForm form, std::span<const std::uint8_t> bytes, std::string_view translation)
 {
@@ -281,7 +300,17 @@ TranslateRuns(TextForm form, std::span<const std::uint8_t> bytes, std::string_vi
     }
     std::vector<TextRun> runs;
     const auto original = Decode(form, bytes, &runs);
-    if (!original || !SameTextControls(*original, translation))
+    if (!original)
+    {
+        return std::nullopt;
+    }
+    if (form == TextForm::Name && translation.find_first_of("{}") == std::string_view::npos &&
+        IsTrailingEndOnlyName(*original))
+    {
+        runs[0].text = translation;
+        return runs;
+    }
+    if (!SameTextControls(*original, translation))
     {
         return std::nullopt;
     }

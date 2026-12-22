@@ -21,6 +21,7 @@ struct ModPack
     std::string profile;
     std::filesystem::path filename;
     std::string localization;
+    std::vector<std::string> localization_tables;
     std::string font_hex;
     std::string version;
     std::string category;

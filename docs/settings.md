@@ -539,6 +539,7 @@ hud_opacity = 45  # HUD background opacity percent
 hud_corner = "top_left"  # Corner for the performance HUD
 input_display = false  # On-screen controller input overlay
 info_panel = false  # Enemy HP, steal and drop in battle; encounter steps and desert water on the field
+ui_font = "game"  # Font used for Enhanced menus and localized text (game matches the disc skin with BOF3 pixel fallback, pixel uses the built-in BOF3 bitmap font everywhere, modern uses Inter)
 
 [display.accessibility]
 flash_reduction = false  # Soften full-screen white flashes

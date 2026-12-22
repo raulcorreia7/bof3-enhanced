@@ -1,5 +1,6 @@
 #include "game/text/text_provider.h"
 
+#include "game/text/text_aliases.h"
 #include "game/text/text_codec.h"
 #include "game/text/text_inventory.h"
 #include "game/text/text_table.h"
@@ -75,14 +76,36 @@ bool TextCell::Wrap(int x, int left, int right) const noexcept
     return static_cast<std::int64_t>(x) + required > right;
 }
 
+namespace
+{
+std::string_view LookupWithAliases(const DiscTextTable& table, std::size_t slot,
+                                   const machine::TextOutput& output)
+{
+    auto lookup = [&output](TextKey key)
+    { return output.Lookup(std::format("{}.{}", key.table, key.slot)); };
+    if (const std::string_view direct = ResolveText(table.slots, {table.id, slot}, lookup);
+        !direct.empty())
+    {
+        return direct;
+    }
+    for (const auto& alias : SemanticTableAliases(table.id))
+    {
+        if (const std::string_view aliased = ResolveText(table.slots, {alias, slot}, lookup);
+            !aliased.empty())
+        {
+            return aliased;
+        }
+    }
+    return {};
+}
+} // namespace
+
 std::optional<TextReplacement> TextReplacement::Prepare(const DiscTextTable& table,
                                                         std::size_t slot,
                                                         std::span<const std::uint8_t> archive,
                                                         const machine::TextOutput& output)
 {
-    const auto translation =
-        ResolveText(table.slots, {table.id, slot}, [&output](TextKey key)
-                    { return output.Lookup(std::format("{}.{}", key.table, key.slot)); });
+    const std::string_view translation = LookupWithAliases(table, slot, output);
     if (translation.empty())
     {
         return std::nullopt;
