@@ -84,3 +84,21 @@ class GeometryChecks(unittest.TestCase):
                 self.assertEqual(calls, [("./bof3-enhanced", 4, True, None)])
                 _, _, _, parsed_ref = check_mock.call_args.args
                 self.assertIn(7251, parsed_ref)
+
+    def test_run_disables_default_combat_scaling(self):
+        captured = []
+
+        def fake_subprocess_run(cmd, env=None, check=False):
+            captured.append(cmd)
+            (Path(env["GPU_GEOMETRY_TRACE"])).write_text("", encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.dict(os.environ, {"BOF3_DISC": "/fake/disc.cue"}),
+                mock.patch.object(check_geometry.subprocess, "run", side_effect=fake_subprocess_run),
+            ):
+                check_geometry.run("./bof3-enhanced", Path(tmp), 1, False)
+        self.assertEqual(len(captured), 1)
+        cmd = captured[0]
+        self.assertIn("cheats.monster_level_scaling=off", cmd)
+        self.assertIn("cheats.leveling_speed=100", cmd)

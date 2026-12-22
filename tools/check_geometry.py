@@ -228,6 +228,11 @@ def run(binary: str, root: Path, scale: int, smooth: bool, copy_log: Path | None
             "video.precise_geometry=true",
             "--set",
             f"video.motion_interpolation={'standard' if smooth else 'off'}",
+            # Keep recorded combat and route timing aligned with retail under non-vanilla video overrides.
+            "--set",
+            "cheats.monster_level_scaling=off",
+            "--set",
+            "cheats.leveling_speed=100",
         ],
         env=env,
         check=True,
