@@ -9,7 +9,9 @@
         android:extractNativeLibs="true" android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.Bof3Enhanced">
         <meta-data android:name="SDL_ENV.SDL_ORIENTATIONS" android:value="LandscapeLeft LandscapeRight"/>
+        <meta-data android:name="android.max_aspect" android:value="4.0" />
         <activity android:name="org.bof3.port.Launcher" android:exported="true"
+            android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -17,6 +19,7 @@
             </intent-filter>
         </activity>
         <activity android:name="org.bof3.port.Game" android:exported="false"
+            android:resizeableActivity="true"
             android:screenOrientation="sensorLandscape"
             android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density" />
     </application>
