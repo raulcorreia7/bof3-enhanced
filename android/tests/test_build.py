@@ -97,6 +97,12 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn('android:icon="@mipmap/ic_launcher"', manifest)
         self.assertIn('android:theme="@style/Theme.Bof3Enhanced"', manifest)
         self.assertIn('android:name="android.max_aspect" android:value="4.0"', manifest)
+        self.assertIn(
+            'android:name="android.hardware.vulkan.version" android:version="0x00400000" '
+            'android:required="false"',
+            manifest,
+        )
+        self.assertIn('android:glEsVersion="0x00030000" android:required="false"', manifest)
         self.assertEqual(manifest.count('android:resizeableActivity="true"'), 2)
         self.assertNotIn("EDITION", manifest)
 
@@ -122,19 +128,48 @@ class AndroidBuildTest(unittest.TestCase):
         for rel in (
             "res/drawable/ic_launcher_bg.xml",
             "res/drawable/ic_launcher_fg.xml",
+            "res/drawable/splash_screen.xml",
             "res/mipmap-anydpi-v26/ic_launcher.xml",
             "res/values/styles.xml",
             "res/values-v28/styles.xml",
+            "res/values-v31/styles.xml",
         ):
             self.assertTrue((ANDROID_DIR / rel).is_file(), rel)
+
+        styles_v31 = (ANDROID_DIR / "res/values-v31/styles.xml").read_text(encoding="utf-8")
+        self.assertIn("windowSplashScreenBackground", styles_v31)
+        self.assertIn("windowSplashScreenAnimatedIcon", styles_v31)
+        self.assertIn("windowSplashScreenIconBackgroundColor", styles_v31)
+        self.assertIn("#FF0D1118", styles_v31)
+        self.assertIn("@drawable/ic_launcher_fg", styles_v31)
+
+        for rel in ("res/values/styles.xml", "res/values-v28/styles.xml"):
+            xml = (ANDROID_DIR / rel).read_text(encoding="utf-8")
+            self.assertIn("@drawable/splash_screen", xml, rel)
 
     def test_game_activity_is_minimal_sdl_bridge(self) -> None:
         game_java = (ANDROID_DIR / "Game.java").read_text(encoding="utf-8")
         self.assertIn("extends SDLActivity", game_java)
         self.assertIn('"c++_shared", "SDL3", "bof3-enhanced"', game_java)
+        self.assertIn("--renderer=", game_java)
+        self.assertIn("PREF_RENDERER", game_java)
         self.assertNotIn("PackInstaller", game_java)
         self.assertNotIn("AssetManager", game_java)
         self.assertFalse((ANDROID_DIR / "PackInstaller.java").exists())
+
+    def test_launcher_and_saf_features(self) -> None:
+        launcher_java = (ANDROID_DIR / "Launcher.java").read_text(encoding="utf-8")
+        self.assertIn("FEATURE_VULKAN_HARDWARE_VERSION", launcher_java)
+        self.assertIn("reqGlEsVersion", launcher_java)
+        self.assertIn("SharedPreferences", launcher_java)
+        self.assertIn("EXTRA_RENDERER", launcher_java)
+        self.assertIn("Select Folder", launcher_java)
+        self.assertIn("Select Files (.cue/.bin)", launcher_java)
+        self.assertIn("Play Breath of Fire III", launcher_java)
+
+        saf_java = (ANDROID_DIR / "SafDiscSource.java").read_text(encoding="utf-8")
+        self.assertIn("MIME_TYPE_DIR", saf_java)
+        self.assertIn("resolveTreeDirectory", saf_java)
 
     def test_cli_help_succeeds(self) -> None:
         proc = subprocess.run(

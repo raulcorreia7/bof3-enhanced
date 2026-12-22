@@ -6,6 +6,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -167,6 +170,69 @@ public final class DiscTest {
             }
         } finally {
             deleteAll(root);
+        }
+
+        // SAF tree resolution: root match, 1-level subdir scan, and partial fallback.
+        List<Disc.TreeEntry> rootDirect = Arrays.asList(
+            new Disc.TreeEntry("sample.cue", "id-cue", false),
+            new Disc.TreeEntry("first.bin", "id-1", false),
+            new Disc.TreeEntry("SECOND.BIN", "id-2", false));
+        Map<String, String> directMap = Disc.resolveTreeDirectory(rootDirect, dirId -> {
+            throw new AssertionError("Should not list subdirs when root has all tracks.");
+        });
+        if (!"id-cue".equals(directMap.get("sample.cue"))
+            || !"id-1".equals(directMap.get("first.bin"))
+            || !"id-2".equals(directMap.get("second.bin"))) {
+            throw new AssertionError("Root match failed: " + directMap);
+        }
+
+        List<Disc.TreeEntry> parentEntries = Arrays.asList(
+            new Disc.TreeEntry("unrelated", "dir-empty", true),
+            new Disc.TreeEntry("bof3-us", "dir-game", true));
+        Map<String, String> subMap = Disc.resolveTreeDirectory(parentEntries, dirId -> {
+            if ("dir-empty".equals(dirId)) {
+                return Collections.singletonList(
+                    new Disc.TreeEntry("readme.txt", "id-readme", false));
+            }
+            if ("dir-game".equals(dirId)) {
+                return Arrays.asList(
+                    new Disc.TreeEntry("sample.cue", "sub-cue", false),
+                    new Disc.TreeEntry("first.bin", "sub-1", false),
+                    new Disc.TreeEntry("second.bin", "sub-2", false));
+            }
+            return Collections.emptyList();
+        });
+        if (subMap.size() != 3 || !"sub-cue".equals(subMap.get("sample.cue"))) {
+            throw new AssertionError("1-level subdir scan failed: " + subMap);
+        }
+
+        Map<String, String> partialMap = Disc.resolveTreeDirectory(
+            Collections.singletonList(new Disc.TreeEntry("sample.cue", "only-cue", false)),
+            dirId -> Collections.emptyList());
+        if (partialMap.size() != 1 || !"only-cue".equals(partialMap.get("sample.cue"))) {
+            throw new AssertionError("Partial fallback failed: " + partialMap);
+        }
+
+        // Renderer sanitization and GPU version formatting helpers.
+        if (!"auto".equals(Disc.sanitizeRendererMode(null))
+            || !"auto".equals(Disc.sanitizeRendererMode("bogus"))
+            || !"vulkan".equals(Disc.sanitizeRendererMode(" Vulkan "))
+            || !"opengles".equals(Disc.sanitizeRendererMode("gles"))
+            || !"opengles".equals(Disc.sanitizeRendererMode("OpenGL"))
+            || !"opengles".equals(Disc.sanitizeRendererMode("opengles"))
+            || !"software".equals(Disc.sanitizeRendererMode("SOFTWARE"))) {
+            throw new AssertionError("sanitizeRendererMode returned unexpected value.");
+        }
+        if (!"OpenGL ES 3.2".equals(Disc.formatGlEsVersion(0x00030002))
+            || !"OpenGL ES 3.0".equals(Disc.formatGlEsVersion(0x00030000))
+            || !"Unavailable".equals(Disc.formatGlEsVersion(0))) {
+            throw new AssertionError("formatGlEsVersion returned unexpected value.");
+        }
+        if (!"Vulkan 1.3".equals(Disc.formatVulkanVersion(true, true, true, true, true))
+            || !"Vulkan 1.1".equals(Disc.formatVulkanVersion(false, false, true, true, true))
+            || !"Vulkan".equals(Disc.formatVulkanVersion(false, false, false, false, true))
+            || Disc.formatVulkanVersion(false, false, false, false, false) != null) {
+            throw new AssertionError("formatVulkanVersion returned unexpected value.");
         }
     }
 }

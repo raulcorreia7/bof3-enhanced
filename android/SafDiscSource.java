@@ -20,30 +20,27 @@ import java.util.Map;
  * Resolves pinned Redump US disc tracks from Android Storage Access Framework selections.
  */
 final class SafDiscSource {
+    private static final String[] TREE_COLUMNS = {
+        Document.COLUMN_DISPLAY_NAME,
+        Document.COLUMN_DOCUMENT_ID,
+        Document.COLUMN_MIME_TYPE,
+    };
+
     private SafDiscSource() {
     }
 
     static void installFromTree(File filesDir, ContentResolver resolver, Uri tree,
                                 Disc.Progress progress) throws IOException {
-        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
-            tree, DocumentsContract.getTreeDocumentId(tree));
-        String[] columns = {Document.COLUMN_DISPLAY_NAME, Document.COLUMN_DOCUMENT_ID};
-        Map<String, Uri> exact = new HashMap<>();
-        Map<String, Uri> lower = new HashMap<>();
-        try (Cursor cursor = resolver.query(children, columns, null, null, null)) {
-            if (cursor == null) {
-                throw new IOException("Cannot read the selected folder.");
-            }
-            while (cursor.moveToNext()) {
-                String name = cursor.getString(0);
-                if (name == null) {
-                    continue;
-                }
-                Uri uri = DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(1));
-                recordTrackMatch(name, uri, exact, lower);
-            }
+        String rootDocId = DocumentsContract.getTreeDocumentId(tree);
+        List<Disc.TreeEntry> rootEntries = listChildren(resolver, tree, rootDocId, true);
+        Map<String, String> resolvedIds = Disc.resolveTreeDirectory(
+            rootEntries, dirId -> listChildren(resolver, tree, dirId, false));
+        Map<String, Uri> resolvedUris = new HashMap<>();
+        for (Map.Entry<String, String> entry : resolvedIds.entrySet()) {
+            resolvedUris.put(
+                entry.getKey(), DocumentsContract.buildDocumentUriUsingTree(tree, entry.getValue()));
         }
-        installMapped(filesDir, resolver, exact, lower, progress);
+        installResolved(filesDir, resolver, resolvedUris, progress);
     }
 
     static void installFromFiles(File filesDir, ContentResolver resolver, List<Uri> uris,
@@ -56,7 +53,9 @@ final class SafDiscSource {
                 recordTrackMatch(name, uri, exact, lower);
             }
         }
-        installMapped(filesDir, resolver, exact, lower, progress);
+        Map<String, Uri> resolved = new HashMap<>(lower);
+        resolved.putAll(exact);
+        installResolved(filesDir, resolver, resolved, progress);
     }
 
     static List<Uri> extractSelectedUris(Intent data) {
@@ -75,6 +74,36 @@ final class SafDiscSource {
         return out;
     }
 
+    private static List<Disc.TreeEntry> listChildren(ContentResolver resolver, Uri tree,
+                                                     String docId, boolean required)
+            throws IOException {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId);
+        List<Disc.TreeEntry> out = new ArrayList<>();
+        try (Cursor cursor = resolver.query(children, TREE_COLUMNS, null, null, null)) {
+            if (cursor == null) {
+                if (required) {
+                    throw new IOException("Cannot read the selected folder.");
+                }
+                return out;
+            }
+            while (cursor.moveToNext()) {
+                String name = cursor.getString(0);
+                String id = cursor.getString(1);
+                String mime = cursor.getString(2);
+                if (name == null || id == null) {
+                    continue;
+                }
+                boolean isDir = Document.MIME_TYPE_DIR.equals(mime);
+                out.add(new Disc.TreeEntry(name, id, isDir));
+            }
+        } catch (RuntimeException e) {
+            if (required) {
+                throw new IOException("Cannot read the selected folder.", e);
+            }
+        }
+        return out;
+    }
+
     private static void recordTrackMatch(String name, Uri uri, Map<String, Uri> exact,
                                          Map<String, Uri> lower) throws IOException {
         for (Disc.Track track : DiscIndex.TRACKS) {
@@ -88,11 +117,11 @@ final class SafDiscSource {
         }
     }
 
-    private static void installMapped(File filesDir, ContentResolver resolver,
-                                      Map<String, Uri> exact, Map<String, Uri> lower,
-                                      Disc.Progress progress) throws IOException {
+    private static void installResolved(File filesDir, ContentResolver resolver,
+                                        Map<String, Uri> resolved, Disc.Progress progress)
+            throws IOException {
         Disc.install(filesDir, name -> {
-            Uri uri = exact.containsKey(name) ? exact.get(name) : lower.get(name);
+            Uri uri = resolved.get(name);
             if (uri == null) {
                 throw new IOException("Missing " + name
                     + ". Make sure the CUE and both BIN tracks are selected.");
