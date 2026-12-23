@@ -627,6 +627,39 @@ void TestEventDrivenGamepadCacheTracksButtonsAxesAndFocusLoss()
     input.Close();
 }
 
+void TestTouchInputStaysDisabledOffMobile()
+{
+    if (platform::IsTouchFirstPlatform())
+    {
+        return;
+    }
+    platform::TouchInput touch{true};
+    CHECK(!touch.Active());
+    touch.Finger(platform::FingerPhase::Down, 1U, 1U, {0.5F, 0.5F});
+    CHECK(!touch.Active());
+    SDL_Event fdown{};
+    fdown.type = SDL_EVENT_FINGER_DOWN;
+    fdown.tfinger.fingerID = 1U;
+    fdown.tfinger.windowID = 1U;
+    fdown.tfinger.x = 0.5F;
+    fdown.tfinger.y = 0.5F;
+    touch.Events().OnEvent(fdown);
+    CHECK(!touch.Active());
+    SDL_Event fmove = fdown;
+    fmove.type = SDL_EVENT_FINGER_MOTION;
+    touch.Events().OnEvent(fmove);
+    SDL_Event fup = fdown;
+    fup.type = SDL_EVENT_FINGER_UP;
+    touch.Events().OnEvent(fup);
+    CHECK(!touch.Active());
+
+    CSDLInput input;
+    input.Install({});
+    input.EventListener()->OnEvent(fdown);
+    CHECK(input.TouchPad() == nullptr);
+    input.Close();
+}
+
 } // namespace
 
 int RunInputHotplugTest()
@@ -639,6 +672,7 @@ int RunInputHotplugTest()
     TestToggleKeepsMenuAndToggle();
     TestMissedFingerIsOneUITap();
     TestBackOpensMenuThenStepsBack();
+    TestTouchInputStaysDisabledOffMobile();
     TestIdleCursorHides();
     TestHotplugKeepsFramesWithinBudget();
     TestCoalescedAndPacedHotplug();
