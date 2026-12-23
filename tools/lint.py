@@ -21,8 +21,39 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 MAX_JOBS = min(os.cpu_count() or 2, 8)
 CACHE_FILENAME = ".lint-cache.json"
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.MULTILINE)
+CPP_SUFFIXES = (".cpp", ".cc", ".cxx")
+HEADER_SUFFIXES = (".h", ".hh", ".hpp", ".hxx", ".inl")
+INCLUDED_SOURCE_SUFFIXES = (".inc", ".def", ".in")
+GLOBAL_TRIGGER_FILES = frozenset({".clang-tidy", "CMakePresets.json", "tools/lint.py"})
+GLOBAL_TRIGGER_DIRS = frozenset({"cmake", "third_party"})
+
+
+def _norm_path(path: Path, root: Path) -> str:
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def _is_global_lint_trigger(candidate: Path) -> bool:
+    posix = candidate.as_posix()
+    if not candidate.parts or candidate.is_absolute():
+        return True
+    if posix in GLOBAL_TRIGGER_FILES:
+        return True
+    if candidate.name == "CMakeLists.txt" or candidate.suffix == ".cmake":
+        return True
+    if candidate.parts[0] in GLOBAL_TRIGGER_DIRS:
+        return True
+    if (
+        candidate.parts[0] == "tools"
+        and candidate.name.startswith("gen_")
+        and candidate.suffix == ".py"
+    ):
+        return True
+    return candidate.parts[0] in ("src", "tests") and candidate.suffix in INCLUDED_SOURCE_SUFFIXES
 
 
 def worker_count(jobs: int | None) -> int:
@@ -84,30 +115,56 @@ def source_files(build: Path) -> list[str]:
     )
 
 
+def _classify_changed_path(
+    path: str, available: set[str], selected: set[str], changed_headers: set[Path]
+) -> bool:
+    """Classify one changed repo-relative path; return False to fail closed to the full tree."""
+    if not path:
+        return False
+    candidate = Path(path)
+    if _is_global_lint_trigger(candidate):
+        return False
+    if candidate.parts[0] not in ("src", "tests"):
+        return True
+    full_path = ROOT / candidate
+    resolved = full_path.resolve()
+    if candidate.suffix in CPP_SUFFIXES:
+        if full_path.is_symlink():
+            return False
+        if full_path.is_file():
+            if str(resolved) not in available:
+                return False
+            selected.add(str(resolved))
+            return True
+        return str(resolved) not in available
+    if candidate.suffix in HEADER_SUFFIXES:
+        if full_path.is_symlink() or not full_path.is_file():
+            return False
+        changed_headers.add(resolved)
+    return True
+
+
 def select_sources(build: Path, changed: list[str] | None = None) -> tuple[list[str], bool]:
     sources = source_files(build)
-    if not changed:
+    if not sources or not changed:
         return sources, False
 
     available = set(sources)
-    selected = set()
+    selected: set[str] = set()
+    changed_headers: set[Path] = set()
     for path in changed:
-        candidate = Path(path)
-        if (
-            not candidate.parts
-            or candidate.is_absolute()
-            or candidate.parts[0] not in ("src", "tests")
-            or candidate.suffix not in (".cpp", ".cc", ".cxx")
-        ):
+        if not _classify_changed_path(path, available, selected, changed_headers):
             return sources, False
-        source = (ROOT / candidate).resolve()
-        if (
-            (ROOT / candidate).is_symlink()
-            or not (ROOT / candidate).is_file()
-            or str(source) not in available
-        ):
-            return sources, False
-        selected.add(str(source))
+
+    if changed_headers:
+        roots = tuple((ROOT / folder).resolve() for folder in ("src", "tests"))
+        file_cache: dict[Path, tuple[str, list[Path]]] = {}
+        for source_str in sources:
+            if source_str in selected:
+                continue
+            included = _collect_local_includes(Path(source_str), roots, file_cache)
+            if any(inc_path in changed_headers for inc_path, _ in included):
+                selected.add(source_str)
     return sorted(selected), True
 
 
@@ -153,13 +210,11 @@ def _resolve_local_include(inc: str, current_dir: Path, roots: tuple[Path, ...])
     return None
 
 
-def _tu_fingerprint(
+def _collect_local_includes(
     source: Path,
-    command: str,
-    base_digest: str,
     roots: tuple[Path, ...],
     file_cache: dict[Path, tuple[str, list[Path]]],
-) -> str:
+) -> list[tuple[Path, str]]:
     def inspect(path: Path) -> tuple[str, list[Path]]:
         cached = file_cache.get(path)
         if cached is not None:
@@ -175,21 +230,37 @@ def _tu_fingerprint(
         file_cache[path] = entry
         return entry
 
-    hasher = hashlib.sha256()
-    hasher.update(base_digest.encode("utf-8"))
-    hasher.update(b"\0")
-    hasher.update(command.encode("utf-8"))
     visited: set[Path] = set()
     stack = [source]
-    ordered: list[tuple[str, str]] = []
+    ordered: list[tuple[Path, str]] = []
     while stack:
         cur = stack.pop()
         if cur in visited:
             continue
         visited.add(cur)
         digest, includes = inspect(cur)
-        ordered.append((str(cur), digest))
+        ordered.append((cur, digest))
         stack.extend(includes)
+    return ordered
+
+
+def _tu_fingerprint(
+    source: Path,
+    command: str,
+    base_digest: str,
+    roots: tuple[Path, ...],
+    file_cache: dict[Path, tuple[str, list[Path]]],
+) -> str:
+    root_str = str(ROOT.resolve())
+    norm_command = command.replace(root_str, "<ROOT>") if root_str else command
+    hasher = hashlib.sha256()
+    hasher.update(base_digest.encode("utf-8"))
+    hasher.update(b"\0")
+    hasher.update(norm_command.encode("utf-8"))
+    ordered = [
+        (_norm_path(cur, ROOT.resolve()), digest)
+        for cur, digest in _collect_local_includes(source, roots, file_cache)
+    ]
     for path_str, digest in sorted(ordered):
         hasher.update(b"\0")
         hasher.update(path_str.encode("utf-8"))
@@ -323,7 +394,7 @@ def run_lint(
     use_cache: bool = False,
 ) -> int:
     all_sources, filtered = select_sources(build, changed)
-    if not all_sources:
+    if not all_sources and not filtered:
         print(f"lint: no C++ sources in {build}/compile_commands.json", file=sys.stderr)
         return 1
     sources = all_sources[shard[0] - 1 :: shard[1]] if shard else all_sources
@@ -356,10 +427,12 @@ def run_lint(
     to_run = sources
     cached_hits = 0
     if use_cache:
-        roots = tuple((ROOT / folder).resolve() for folder in ("src", "tests"))
-        cfg_file = ROOT / ".clang-tidy"
+        root_resolved = ROOT.resolve()
+        roots = tuple((root_resolved / folder).resolve() for folder in ("src", "tests"))
+        cfg_file = root_resolved / ".clang-tidy"
         cfg_bytes = cfg_file.read_bytes() if cfg_file.is_file() else b""
-        base_digest = _sha256_bytes(executable.encode("utf-8") + b"\0" + cfg_bytes)
+        tool_id = os.getenv("CLANG_TIDY_VERSION") or Path(executable).name
+        base_digest = _sha256_bytes(tool_id.encode("utf-8") + b"\0" + cfg_bytes)
         cmd_by_src = _command_map(resolved)
         file_cache: dict[Path, tuple[str, list[Path]]] = {}
         to_run = []
@@ -368,7 +441,8 @@ def run_lint(
                 Path(source), cmd_by_src.get(source, ""), base_digest, roots, file_cache
             )
             fingerprints[source] = fp
-            if cache_entries.get(source) == fp:
+            cache_key = _norm_path(Path(source), root_resolved)
+            if cache_entries.get(cache_key) == fp:
                 cached_hits += 1
             else:
                 to_run.append(source)
@@ -397,11 +471,13 @@ def run_lint(
 
     failed = [out for _, rc, out in results if rc != 0]
     if use_cache:
+        root_resolved = ROOT.resolve()
         for source, rc, _ in results:
+            cache_key = _norm_path(Path(source), root_resolved)
             if rc == 0:
-                cache_entries[source] = fingerprints[source]
+                cache_entries[cache_key] = fingerprints[source]
             else:
-                cache_entries.pop(source, None)
+                cache_entries.pop(cache_key, None)
         _save_lint_cache(cache_path, cache_entries)
 
     for out in failed:

@@ -76,8 +76,10 @@ Local composite actions under `.github/actions/` deduplicate setup and caching a
   `ANDROID_SDK_ROOT`, and `ANDROID_NDK_HOME`.
 
 Build steps combine `all` and `all_verify_interface_header_sets` into one Ninja invocation, and
-`linux-build` packs `linux-lint-context` with `GZIP=-1`. `linux-static` runs the Python unit test
-suite under `tools/tests`, including `test_workflows.py` and `test_release_assets.py`.
+`linux-build` packs `linux-lint-context` with `GZIP=-1`. `linux-checks` runs the Python unit test
+suite under `tools/tests`, including `test_workflows.py`, `test_release_assets.py`, and
+`test_lint.py`. `linux-lint` runs clang-tidy across 2 cached shards with header-aware change
+selection.
 
 ## Profile images and mounted data
 
