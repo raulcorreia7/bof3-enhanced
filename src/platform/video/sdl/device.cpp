@@ -2554,11 +2554,10 @@ HdrSwapchainMode GetActiveHdrSwapchainMode() noexcept
     return ActiveGPU().present.active_hdr_mode;
 }
 
-void SetSceneLighting(int radiance, int shadows, LightControls controls)
+namespace
 {
-    auto& gpu = ActiveGPU();
-    radiance = core::Clamp(radiance, 0, kMaxLightingQuality);
-    shadows = core::Clamp(shadows, 0, kMaxLightingQuality);
+LightControls ClampLightControls(LightControls controls)
+{
     controls.ambient_occlusion = ClampFxLevel(controls.ambient_occlusion, kMaxLightingQuality);
     controls.rim_lighting = ClampFxLevel(controls.rim_lighting, kMaxEffectIntensity);
     controls.light_shafts = ClampFxLevel(controls.light_shafts, kMaxEffectIntensity);
@@ -2582,6 +2581,16 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
         ClampFxLevel(controls.experimental_shadow_mode, kMaxEffectIntensity);
     controls.experimental_spell_aura_mode =
         ClampFxLevel(controls.experimental_spell_aura_mode, kMaxEffectIntensity);
+    return controls;
+}
+} // namespace
+
+void SetSceneLighting(int radiance, int shadows, LightControls controls)
+{
+    auto& gpu = ActiveGPU();
+    radiance = core::Clamp(radiance, 0, kMaxLightingQuality);
+    shadows = core::Clamp(shadows, 0, kMaxLightingQuality);
+    controls = ClampLightControls(controls);
     if (gpu.present.radiance_cascades == radiance && gpu.present.soft_shadows == shadows &&
         gpu.present.light_controls == controls)
     {

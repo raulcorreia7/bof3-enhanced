@@ -1,5 +1,8 @@
+#include "console/gpu/scene.h"
+
 #include "platform/video/quad_geometry.h"
 #include "platform/video/render_overrides.h"
+#include "platform/video/video.h"
 #include "platform/video/visual_fx_system.h"
 #include "platform/video/weather_particles.h"
 

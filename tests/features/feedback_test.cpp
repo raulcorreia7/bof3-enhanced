@@ -1,11 +1,14 @@
 #include "api/runtime/feedback.h"
 #include "engine/feedback/feedback.h"
 #if defined(ENGINE_HAS_SDL)
+  #include "console/gpu/scene.h"
+
   #include "engine/feedback/visual_feedback.h"
   #include "engine/settings/options.h"
   #include "engine/visuals/mechanic_catalog.h"
   #include "features/registry.h"
   #include "platform/video/render_overrides.h"
+  #include "platform/video/video.h"
   #include "platform/video/visual_fx_system.h"
   #include "platform/video/weather_particles.h"
 #endif
@@ -954,7 +957,7 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     low_spell.cue = runtime::FeedbackCueID::SpellCast;
     low_spell.spell_id = 91U; // Flare
     low_spell.power = 15U;
-    low_spell.aoe = 0U;
+    low_spell.aoe = false;
     low_spell.screen_x = 180;
     low_spell.screen_y = 120;
     runtime::DispatchVisualFeedbackEvent(low_spell, 2, 0, 0);
@@ -963,7 +966,7 @@ TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 gene
     platform::ClearParticles();
     runtime::FeedbackEvent high_spell = low_spell;
     high_spell.power = 120U;
-    high_spell.aoe = 1U;
+    high_spell.aoe = true;
     runtime::DispatchVisualFeedbackEvent(high_spell, 2, 0, 0);
     const std::size_t high_count = platform::ActiveParticleCount();
     CHECK(high_count > low_count);

@@ -39,10 +39,11 @@ uint8_t InferSurfaceType(unsigned area_id)
 
 void FillLeaderCoords(Bof3FeedbackEvent& ev) noexcept
 {
+    constexpr int16_t kLeaderAnchorOffsetY = 10;
     const int16_t lx = g_Game.members[0].screen_x.signed_value;
     const int16_t ly = g_Game.members[0].screen_y.signed_value;
     ev.screen_x = lx;
-    ev.screen_y = static_cast<int16_t>(ly - 10);
+    ev.screen_y = static_cast<int16_t>(ly - kLeaderAnchorOffsetY);
     ev.origin_x = lx;
     ev.origin_y = ev.screen_y;
 }

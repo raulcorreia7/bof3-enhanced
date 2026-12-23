@@ -1988,6 +1988,8 @@ constexpr std::size_t kCamYOffset = 16;
 constexpr std::size_t kCamYawOffset = 20;
 constexpr std::size_t kClockTickOffset = 24;
 constexpr std::size_t kEnvFlagsOffset = 28;
+// Off-screen sentinel for actor positions that the scene header does not carry.
+constexpr std::int16_t kNoActorPosition = -1000;
 
 std::size_t MaskBytes()
 {
@@ -2044,10 +2046,10 @@ void RestorePage(const std::uint8_t* info, std::size_t page)
         env.cam_yaw = std::bit_cast<float>(core::ReadLe32(info + kCamYawOffset));
         env.clock_tick = core::ReadLe32(info + kClockTickOffset);
         env.flags = info[kEnvFlagsOffset];
-        env.active_actor_x = -1000;
-        env.active_actor_y = -1000;
-        env.target_actor_x = -1000;
-        env.target_actor_y = -1000;
+        env.active_actor_x = kNoActorPosition;
+        env.active_actor_y = kNoActorPosition;
+        env.target_actor_x = kNoActorPosition;
+        env.target_actor_y = kNoActorPosition;
         gpu.present.environment[page] = env;
     }
 }

@@ -1252,6 +1252,39 @@ void CheckCuratedScenePresets()
     CHECK(golden_clock.day_night_cycle == 7);
 }
 
+void VerifySceneLightingSavedValues(const Settings& saved)
+{
+    CHECK(saved.radiance_cascades == 3 && saved.soft_shadows == 1);
+    CHECK(saved.light_intensity == 140 && saved.light_reach == 115);
+    CHECK(saved.shadow_strength == 80 && saved.rim_lighting == 1);
+    CHECK(saved.light_shafts == 3 && saved.ambient_occlusion == 3);
+    CHECK(saved.pbr_shading == 2 && saved.shadow_maps == 3);
+    CHECK(saved.combat_particles == 3 && saved.status_aura_fx == 1 && saved.battle_modern_fx == 2);
+    CHECK(saved.experimental_pbr_mode == 2 && saved.experimental_shadow_mode == 2 &&
+          saved.experimental_spell_aura_mode == 3 && saved.yoshikawa_style == 2);
+    for (const std::string_view exp_id :
+         {"video.experimental_pbr_mode", "video.experimental_shadow_mode",
+          "video.experimental_spell_aura_mode"})
+    {
+        const auto* es = FindSetting(exp_id);
+        CHECK(es != nullptr);
+        CHECK(es != nullptr && es->experimental);
+    }
+}
+
+void VerifySceneLightingVanillaReset(Settings& saved)
+{
+    ApplyVanillaSettings(saved);
+    CHECK(saved.rim_lighting == 0 && saved.light_shafts == 0 && saved.ambient_occlusion == 0);
+    CHECK(saved.radiance_cascades == 0 && saved.soft_shadows == 0);
+    CHECK(saved.ambient_particles == 0 && !saved.environment_light);
+    CHECK(saved.water_effects == 0 && saved.footstep_particles == 0);
+    CHECK(saved.pbr_shading == 0 && saved.shadow_maps == 0 && saved.combat_particles == 0 &&
+          saved.status_aura_fx == 0 && saved.battle_modern_fx == 0);
+    CHECK(saved.experimental_pbr_mode == 0 && saved.experimental_shadow_mode == 0 &&
+          saved.experimental_spell_aura_mode == 0 && saved.yoshikawa_style == 0);
+}
+
 void CheckSceneLightingRoundTrip(const fs::path& file)
 {
     std::ofstream(file) << R"(schema_version = 1
@@ -1290,31 +1323,8 @@ yoshikawa_style = "balanced"
           loaded.experimental_spell_aura_mode == 3 && loaded.yoshikawa_style == 2);
     CHECK(SaveSettings(file, loaded));
     auto saved = ReadSettings(file);
-    CHECK(saved.radiance_cascades == 3 && saved.soft_shadows == 1);
-    CHECK(saved.light_intensity == 140 && saved.light_reach == 115);
-    CHECK(saved.shadow_strength == 80 && saved.rim_lighting == 1);
-    CHECK(saved.light_shafts == 3 && saved.ambient_occlusion == 3);
-    CHECK(saved.pbr_shading == 2 && saved.shadow_maps == 3);
-    CHECK(saved.combat_particles == 3 && saved.status_aura_fx == 1 && saved.battle_modern_fx == 2);
-    CHECK(saved.experimental_pbr_mode == 2 && saved.experimental_shadow_mode == 2 &&
-          saved.experimental_spell_aura_mode == 3 && saved.yoshikawa_style == 2);
-    for (const std::string_view exp_id :
-         {"video.experimental_pbr_mode", "video.experimental_shadow_mode",
-          "video.experimental_spell_aura_mode"})
-    {
-        const auto* es = FindSetting(exp_id);
-        CHECK(es != nullptr);
-        CHECK(es != nullptr && es->experimental);
-    }
-    ApplyVanillaSettings(saved);
-    CHECK(saved.rim_lighting == 0 && saved.light_shafts == 0 && saved.ambient_occlusion == 0);
-    CHECK(saved.radiance_cascades == 0 && saved.soft_shadows == 0);
-    CHECK(saved.ambient_particles == 0 && !saved.environment_light);
-    CHECK(saved.water_effects == 0 && saved.footstep_particles == 0);
-    CHECK(saved.pbr_shading == 0 && saved.shadow_maps == 0 && saved.combat_particles == 0 &&
-          saved.status_aura_fx == 0 && saved.battle_modern_fx == 0);
-    CHECK(saved.experimental_pbr_mode == 0 && saved.experimental_shadow_mode == 0 &&
-          saved.experimental_spell_aura_mode == 0 && saved.yoshikawa_style == 0);
+    VerifySceneLightingSavedValues(saved);
+    VerifySceneLightingVanillaReset(saved);
 }
 
 void CheckSmartPolicyAndMotionModes(const fs::path& folder)

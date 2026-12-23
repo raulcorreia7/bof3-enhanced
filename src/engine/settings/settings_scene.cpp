@@ -262,6 +262,32 @@ constexpr std::array<ScenePreset, 11> kScenePresets = {{
 }};
 #endif
 
+void ApplyScenePresetExtendedFlags(Settings& s, const ScenePreset& p) noexcept
+{
+    s.radiance_all_lighting = p.radiance_all_lighting;
+    s.contact_shadows = p.contact_shadows;
+    s.pbr_micro_relief = p.pbr_micro_relief;
+    s.dynamic_caustics = p.dynamic_caustics;
+    s.spell_impact_fx = p.spell_impact_fx;
+    s.cinematic_vignette = p.cinematic_vignette;
+    s.sprite_lighting = p.sprite_lighting;
+    s.spell_particles = p.spell_particles;
+    s.spell_geometry_polish = p.spell_geometry_polish;
+    s.gi_bounce = p.gi_bounce;
+    s.character_micro_fx = p.character_micro_fx;
+    s.transition_polish = p.transition_polish;
+    s.reactive_world_light = p.reactive_world_light;
+    s.pbr_shading = p.pbr_shading;
+    s.shadow_maps = p.shadow_maps;
+    s.combat_particles = p.combat_particles;
+    s.status_aura_fx = p.status_aura_fx;
+    s.battle_modern_fx = p.battle_modern_fx;
+    s.experimental_pbr_mode = p.experimental_pbr_mode;
+    s.experimental_shadow_mode = p.experimental_shadow_mode;
+    s.experimental_spell_aura_mode = p.experimental_spell_aura_mode;
+    s.yoshikawa_style = p.yoshikawa_style;
+}
+
 void SetScenePreset(Settings& s, int value)
 {
     if (value < 0 || !std::cmp_less(value, kScenePresets.size()))
@@ -297,28 +323,7 @@ void SetScenePreset(Settings& s, int value)
     s.surface_sheen = p.surface_sheen;
     s.depth_of_field = p.depth_of_field;
     s.bloom = p.bloom;
-    s.radiance_all_lighting = p.radiance_all_lighting;
-    s.contact_shadows = p.contact_shadows;
-    s.pbr_micro_relief = p.pbr_micro_relief;
-    s.dynamic_caustics = p.dynamic_caustics;
-    s.spell_impact_fx = p.spell_impact_fx;
-    s.cinematic_vignette = p.cinematic_vignette;
-    s.sprite_lighting = p.sprite_lighting;
-    s.spell_particles = p.spell_particles;
-    s.spell_geometry_polish = p.spell_geometry_polish;
-    s.gi_bounce = p.gi_bounce;
-    s.character_micro_fx = p.character_micro_fx;
-    s.transition_polish = p.transition_polish;
-    s.reactive_world_light = p.reactive_world_light;
-    s.pbr_shading = p.pbr_shading;
-    s.shadow_maps = p.shadow_maps;
-    s.combat_particles = p.combat_particles;
-    s.status_aura_fx = p.status_aura_fx;
-    s.battle_modern_fx = p.battle_modern_fx;
-    s.experimental_pbr_mode = p.experimental_pbr_mode;
-    s.experimental_shadow_mode = p.experimental_shadow_mode;
-    s.experimental_spell_aura_mode = p.experimental_spell_aura_mode;
-    s.yoshikawa_style = p.yoshikawa_style;
+    ApplyScenePresetExtendedFlags(s, p);
 }
 
 bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_levels) noexcept

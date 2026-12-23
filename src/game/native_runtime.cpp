@@ -217,7 +217,8 @@ std::uint16_t ParseBattleMagicAbilityID(const char* id) noexcept
         {
             break;
         }
-        val = (val * 10U) + static_cast<std::uint32_t>(ch - '0');
+        constexpr std::uint32_t kDecimalBase = 10U;
+        val = (val * kDecimalBase) + static_cast<std::uint32_t>(ch - '0');
         ++digits;
     }
     if (digits == 0U || val >= kMaxAbilityCount)

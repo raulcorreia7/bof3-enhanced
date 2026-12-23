@@ -372,6 +372,13 @@ float CompositeFlags(const GPUContext& gpu, bool sources, SceneEnvironment regio
 }
 
 constexpr std::size_t kVec4Count = 4U;
+// Sentinel for screen positions that must lie outside every visible light and impact radius.
+constexpr float kOffscreenCoord = -1000.0F;
+constexpr float kNoSplitProjection = -10000.0F;
+constexpr unsigned kRgbRedShift = 16U;
+constexpr unsigned kRgbGreenShift = 8U;
+constexpr std::uint32_t kRgbChannelMask = 0xFFU;
+constexpr float kRgbChannelMax = 255.0F;
 constexpr float kDefaultRoughness = 0.82F;
 constexpr float kDefaultSunDiag = 0.7071F;
 constexpr std::size_t kLightSceneModUboBytes = 528U;
@@ -400,7 +407,7 @@ struct LightAoModUbo
 {
     std::array<float, kVec4Count> mod_params{1.0F, 1.0F, 0.0F, 0.0F};
     std::array<float, kVec4Count> shadow_params{1.0F, 1.0F, 0.0F, 0.0F};
-    std::array<float, kVec4Count> shadow_map_params{0.0F, 0.0F, -1000.0F, -1000.0F};
+    std::array<float, kVec4Count> shadow_map_params{0.0F, 0.0F, kOffscreenCoord, kOffscreenCoord};
     std::array<float, kVec4Count> dom_light_params{0.0F, 0.0F, 0.0F, 0.0F};
 };
 
@@ -417,14 +424,15 @@ struct LightCompositeModUbo
     std::array<float, kVec4Count> eye_candy_time{0.0F, 0.0F, 0.0F, 0.0F};
     std::array<float, kVec4Count> yoshikawa_params{0.0F, 0.0F, 0.0F, 0.0F};
     std::array<float, kVec4Count> modern_params{0.0F, 0.0F, 0.0F, 0.0F};
-    std::array<float, kVec4Count> battle_focus_pos{-1000.0F, -1000.0F, -1000.0F, -1000.0F};
-    std::array<float, kVec4Count> battle_impact_pos{-1000.0F, -1000.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> battle_focus_pos{kOffscreenCoord, kOffscreenCoord,
+                                                   kOffscreenCoord, kOffscreenCoord};
+    std::array<float, kVec4Count> battle_impact_pos{kOffscreenCoord, kOffscreenCoord, 0.0F, 0.0F};
     std::array<float, kVec4Count> battle_impact_color{1.0F, 1.0F, 1.0F, 0.0F};
-    std::array<float, kVec4Count> direct_light_pos{-1000.0F, -1000.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> direct_light_pos{kOffscreenCoord, kOffscreenCoord, 0.0F, 0.0F};
     std::array<float, kVec4Count> direct_light_color{1.0F, 1.0F, 1.0F, 0.0F};
-    std::array<float, kVec4Count> aura_anchor0_pos{-1000.0F, -1000.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> aura_anchor0_pos{kOffscreenCoord, kOffscreenCoord, 0.0F, 0.0F};
     std::array<float, kVec4Count> aura_anchor0_col{1.0F, 1.0F, 1.0F, 0.0F};
-    std::array<float, kVec4Count> aura_anchor1_pos{-1000.0F, -1000.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> aura_anchor1_pos{kOffscreenCoord, kOffscreenCoord, 0.0F, 0.0F};
     std::array<float, kVec4Count> aura_anchor1_col{1.0F, 1.0F, 1.0F, 0.0F};
     std::array<float, kVec4Count> exp_mode_params{0.0F, 0.0F, 0.0F, 0.0F};
     std::array<float, kVec4Count> style_control_params{0.0F, 0.0F, 0.0F, 0.0F};
@@ -456,6 +464,25 @@ constexpr float SrgbChannelToLinear(float c) noexcept
 {
     return c <= kSrgbLinearCutoff ? (c / kSrgbLinearScale)
                                   : std::pow((c + kSrgbCurveOffset) / kSrgbCurveScale, kSrgbGamma);
+}
+
+struct LinearRgb
+{
+    float r;
+    float g;
+    float b;
+};
+
+float Rgb24ChannelToLinear(std::uint32_t rgb, unsigned shift) noexcept
+{
+    return SrgbChannelToLinear(static_cast<float>((rgb >> shift) & kRgbChannelMask) /
+                               kRgbChannelMax);
+}
+
+LinearRgb Rgb24ToLinear(std::uint32_t rgb) noexcept
+{
+    return {Rgb24ChannelToLinear(rgb, kRgbRedShift), Rgb24ChannelToLinear(rgb, kRgbGreenShift),
+            Rgb24ChannelToLinear(rgb, 0U)};
 }
 
 SDL_GPUTexture* EnsureNormalFallbackTex(SDL_GPUCommandBuffer* cmd)
@@ -542,12 +569,8 @@ LightSceneModUbo BuildLightSceneModUbo(const FieldEnvironment& field, int margin
             flicker = 1.0F + l.flicker_amp * std::sin(time_sec * l.flicker_hz * kTwoPi);
         }
         mod.pos_radius[out_idx] = {mx, my, l.radius, std::max(0.0F, l.intensity * flicker)};
-        const float r =
-            SrgbChannelToLinear(static_cast<float>((l.color_rgb >> 16U) & 0xFFU) / 255.0F);
-        const float g =
-            SrgbChannelToLinear(static_cast<float>((l.color_rgb >> 8U) & 0xFFU) / 255.0F);
-        const float b = SrgbChannelToLinear(static_cast<float>(l.color_rgb & 0xFFU) / 255.0F);
-        mod.color_pad[out_idx] = {r, g, b, 0.0F};
+        const LinearRgb lin = Rgb24ToLinear(l.color_rgb);
+        mod.color_pad[out_idx] = {lin.r, lin.g, lin.b, 0.0F};
         ++out_idx;
     }
     mod.header[0] = static_cast<float>(out_idx);
@@ -802,8 +825,8 @@ float ReactiveWorldLightScalar(const GPUContext& gpu) noexcept
 
 struct DominantLightInfo
 {
-    float mx = -1000.0F;
-    float my = -1000.0F;
+    float mx = kOffscreenCoord;
+    float my = kOffscreenCoord;
     float radius = 0.0F;
     float strength = 0.0F;
     float r_lin = 1.0F;
@@ -837,11 +860,45 @@ DominantLightInfo ResolveDominantDynamicLight(const FieldEnvironment& field, int
         best.my = my;
         best.radius = l.radius;
         best.strength = l.intensity;
-        best.r_lin = SrgbChannelToLinear(static_cast<float>((l.color_rgb >> 16U) & 0xFFU) / 255.0F);
-        best.g_lin = SrgbChannelToLinear(static_cast<float>((l.color_rgb >> 8U) & 0xFFU) / 255.0F);
-        best.b_lin = SrgbChannelToLinear(static_cast<float>(l.color_rgb & 0xFFU) / 255.0F);
+        const LinearRgb lin = Rgb24ToLinear(l.color_rgb);
+        best.r_lin = lin.r;
+        best.g_lin = lin.g;
+        best.b_lin = lin.b;
     }
     return best;
+}
+
+LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& field, float fade,
+                                 bool has_depth, const RenderAtmosphereOverride& atmo)
+{
+    const auto eff = ResolveEffectiveRenderFeatures(
+        {
+            .radiance_cascades = gpu.present.radiance_cascades,
+            .soft_shadows = gpu.present.soft_shadows,
+            .ambient_occlusion = gpu.present.light_controls.ambient_occlusion,
+            .rim_lighting = gpu.present.light_controls.rim_lighting,
+            .light_shafts = gpu.present.light_controls.light_shafts,
+        },
+        gpu.present.feature_caps);
+    const float ao_mul = AmbientOcclusionStrengthScalar(eff.ambient_occlusion);
+    const float ao_rad = AmbientOcclusionRadiusScalar(eff.ambient_occlusion);
+    const float shaft_mul = EffectIntensityScalar(eff.light_shafts);
+    const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
+    const DominantLightInfo dom = ResolveDominantDynamicLight(field, margin);
+    const float shadow_map_str =
+        EffectIntensityScalar(gpu.present.light_controls.shadow_maps) * fade;
+    const LightAoModUbo mod_ubo{
+        .mod_params = {atmo.ao_strength.value_or(1.0F) * ao_mul,
+                       atmo.shaft_strength.value_or(1.0F) * shaft_mul,
+                       atmo.sun_azimuth.value_or(0.0F), atmo.sun_azimuth.has_value() ? 1.0F : 0.0F},
+        .shadow_params = {atmo.shadow_strength.value_or(1.0F), atmo.shadow_softness.value_or(1.0F),
+                          ao_rad, ReactiveWorldLightScalar(gpu)},
+        .shadow_map_params = {shadow_map_str, has_depth ? 1.0F : 0.0F, dom.mx, dom.my},
+        .dom_light_params = {dom.radius, dom.strength, IsBattle(field.region) ? 1.0F : 0.0F,
+                             static_cast<float>(
+                                 gpu.present.light_controls.experimental_shadow_mode)},
+    };
+    return mod_ubo;
 }
 
 SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
@@ -872,34 +929,7 @@ SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
         .extra_z = static_cast<float>(field.frame),
         .extra_w = fade,
     };
-    const auto& gpu = ActiveGPU();
-    const auto eff = ResolveEffectiveRenderFeatures(
-        {
-            .radiance_cascades = gpu.present.radiance_cascades,
-            .soft_shadows = gpu.present.soft_shadows,
-            .ambient_occlusion = gpu.present.light_controls.ambient_occlusion,
-            .rim_lighting = gpu.present.light_controls.rim_lighting,
-            .light_shafts = gpu.present.light_controls.light_shafts,
-        },
-        gpu.present.feature_caps);
-    const float ao_mul = AmbientOcclusionStrengthScalar(eff.ambient_occlusion);
-    const float ao_rad = AmbientOcclusionRadiusScalar(eff.ambient_occlusion);
-    const float shaft_mul = EffectIntensityScalar(eff.light_shafts);
-    const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
-    const DominantLightInfo dom = ResolveDominantDynamicLight(field, margin);
-    const float shadow_map_str =
-        EffectIntensityScalar(gpu.present.light_controls.shadow_maps) * fade;
-    const LightAoModUbo mod_ubo{
-        .mod_params = {atmo.ao_strength.value_or(1.0F) * ao_mul,
-                       atmo.shaft_strength.value_or(1.0F) * shaft_mul,
-                       atmo.sun_azimuth.value_or(0.0F), atmo.sun_azimuth.has_value() ? 1.0F : 0.0F},
-        .shadow_params = {atmo.shadow_strength.value_or(1.0F), atmo.shadow_softness.value_or(1.0F),
-                          ao_rad, ReactiveWorldLightScalar(gpu)},
-        .shadow_map_params = {shadow_map_str, has_depth ? 1.0F : 0.0F, dom.mx, dom.my},
-        .dom_light_params = {dom.radius, dom.strength, IsBattle(field.region) ? 1.0F : 0.0F,
-                             static_cast<float>(
-                                 gpu.present.light_controls.experimental_shadow_mode)},
-    };
+    const LightAoModUbo mod_ubo = BuildLightAoModUbo(ActiveGPU(), field, fade, has_depth, atmo);
     DrawFullscreenPassUbos(cmd, pipe, target, false, view.rect, inputs, &ubo,
                            static_cast<Uint32>(sizeof(ubo)), &mod_ubo,
                            static_cast<Uint32>(sizeof(mod_ubo)));
@@ -962,9 +992,8 @@ void FillAuraSlot(const BattleCombatantVisual& c, int margin, float aura_scalar,
     const std::uint32_t rgb = sig.pigment.start_rgb;
     out_pos = {static_cast<float>(c.screen_x + margin), static_cast<float>(c.screen_y),
                sig.shader_kind, aura_scalar};
-    out_col = {SrgbChannelToLinear(static_cast<float>((rgb >> 16U) & 0xFFU) / 255.0F),
-               SrgbChannelToLinear(static_cast<float>((rgb >> 8U) & 0xFFU) / 255.0F),
-               SrgbChannelToLinear(static_cast<float>(rgb & 0xFFU) / 255.0F), sig.beam_strength};
+    const LinearRgb lin = Rgb24ToLinear(rgb);
+    out_col = {lin.r, lin.g, lin.b, sig.beam_strength};
 }
 
 int AuraPriority(const BattleCombatantVisual& c) noexcept
@@ -975,6 +1004,154 @@ int AuraPriority(const BattleCombatantVisual& c) noexcept
 float ResolveRetailElementHint(std::uint16_t em) noexcept
 {
     return ResolveElementalSignature(em).shader_element_hint;
+}
+
+constexpr int kCombatantFootRaise = 16;
+constexpr float kBattleSplitMinDistSq = 16.0F;
+constexpr float kMidpointScale = 0.5F;
+constexpr float kRegularRoleMode = 1.0F;
+constexpr float kBossRoleMode = 2.0F;
+constexpr float kMinImpactProgress = 0.001F;
+constexpr float kMinImpactDuration = 0.001F;
+constexpr float kAuraVisibleMin = 0.001F;
+constexpr float kExperimentalAuraStrength = 0.72F;
+constexpr int kExperimentalAuraMinMode = 2;
+
+struct BattleSplit
+{
+    float role_mode = 0.0F;
+    float theta = 0.0F;
+    float proj = kNoSplitProjection;
+};
+
+struct CentroidAccum
+{
+    float sum_x = 0.0F;
+    float sum_y = 0.0F;
+    int count = 0;
+
+    void Add(float x, float y) noexcept
+    {
+        sum_x += x;
+        sum_y += y;
+        ++count;
+    }
+
+    [[nodiscard]] float MeanX() const noexcept { return sum_x / static_cast<float>(count); }
+
+    [[nodiscard]] float MeanY() const noexcept { return sum_y / static_cast<float>(count); }
+};
+
+// Axis between the party and enemy centroids, used by the battle style split shading.
+BattleSplit ComputeBattleSplit(const FieldEnvironment& field, int margin) noexcept
+{
+    BattleSplit split{};
+    split.role_mode =
+        (field.battle_visual_flags & SceneBattleVisBoss) != 0U ? kBossRoleMode : kRegularRoleMode;
+    CentroidAccum party;
+    CentroidAccum enemy;
+    const auto count = std::min<std::size_t>(field.combatant_count, SCENE_MAX_BATTLE_COMBATANTS);
+    for (std::size_t i = 0U; i < count; ++i)
+    {
+        const BattleCombatantVisual& c = field.combatants[i];
+        const auto cx = static_cast<float>(c.screen_x + margin);
+        const auto cy = static_cast<float>(c.screen_y - kCombatantFootRaise);
+        if ((c.form_or_stat_hint & SceneCombatantEnemyFlag) != 0U)
+        {
+            enemy.Add(cx, cy);
+        }
+        else
+        {
+            party.Add(cx, cy);
+        }
+    }
+    if (party.count > 0 && enemy.count > 0)
+    {
+        const float party_cx = party.MeanX();
+        const float party_cy = party.MeanY();
+        const float enemy_cx = enemy.MeanX();
+        const float enemy_cy = enemy.MeanY();
+        const float dx = enemy_cx - party_cx;
+        const float dy = enemy_cy - party_cy;
+        if ((dx * dx) + (dy * dy) > kBattleSplitMinDistSq)
+        {
+            split.theta = std::atan2(dy, dx);
+            split.proj = kMidpointScale * ((party_cx + enemy_cx) * std::cos(split.theta) +
+                                           (party_cy + enemy_cy) * std::sin(split.theta));
+        }
+    }
+    return split;
+}
+
+std::array<float, kVec4Count> BattleFocusPositions(const FieldEnvironment& field,
+                                                   int margin) noexcept
+{
+    const bool has_active = (field.battle_visual_flags & SceneBattleVisActiveActor) != 0U;
+    const bool has_target = (field.battle_visual_flags & SceneBattleVisTargetActor) != 0U;
+    return {
+        has_active ? static_cast<float>(field.active_actor_x + margin) : kOffscreenCoord,
+        has_active ? static_cast<float>(field.active_actor_y) : kOffscreenCoord,
+        has_target ? static_cast<float>(field.target_actor_x + margin) : kOffscreenCoord,
+        has_target ? static_cast<float>(field.target_actor_y) : kOffscreenCoord,
+    };
+}
+
+void FillBattleImpactFields(LightCompositeModUbo& ubo, int margin) noexcept
+{
+    ActiveBattleImpactPulse best{};
+    if (QueryPeakBattleImpactPulse(best) && best.duration_sec > kMinImpactDuration)
+    {
+        const float prog =
+            std::clamp(best.elapsed_sec / best.duration_sec, kMinImpactProgress, 1.0F);
+        const LinearRgb lin = Rgb24ToLinear(best.color_rgb);
+        ubo.battle_impact_pos = {best.screen_x + static_cast<float>(margin), best.screen_y,
+                                 best.radius, best.shockwave ? -prog : prog};
+        ubo.battle_impact_color = {lin.r, lin.g, lin.b, best.intensity};
+    }
+}
+
+bool WantsAuraAnchors(const FieldEnvironment& field, float aura_scalar, int aura_mode) noexcept
+{
+    return field.region != SceneMap && field.combatant_count > 0U &&
+           (aura_scalar > kAuraVisibleMin || aura_mode >= kExperimentalAuraMinMode);
+}
+
+// Picks the two highest priority combatants and writes their aura anchors.
+void FillAuraAnchors(LightCompositeModUbo& ubo, const FieldEnvironment& field, int margin,
+                     float aura_scalar) noexcept
+{
+    const float eff_aura = aura_scalar > kAuraVisibleMin ? aura_scalar : kExperimentalAuraStrength;
+    int best_idx0 = -1;
+    int best_pri0 = 0;
+    int best_idx1 = -1;
+    int best_pri1 = 0;
+    const auto count = std::min<std::size_t>(field.combatant_count, SCENE_MAX_BATTLE_COMBATANTS);
+    for (std::size_t i = 0U; i < count; ++i)
+    {
+        const int pri = AuraPriority(field.combatants[i]);
+        if (pri > best_pri0)
+        {
+            best_pri1 = best_pri0;
+            best_idx1 = best_idx0;
+            best_pri0 = pri;
+            best_idx0 = static_cast<int>(i);
+        }
+        else if (pri > best_pri1)
+        {
+            best_pri1 = pri;
+            best_idx1 = static_cast<int>(i);
+        }
+    }
+    if (best_idx0 >= 0)
+    {
+        FillAuraSlot(field.combatants[static_cast<std::size_t>(best_idx0)], margin, eff_aura,
+                     ubo.aura_anchor0_pos, ubo.aura_anchor0_col);
+    }
+    if (best_idx1 >= 0)
+    {
+        FillAuraSlot(field.combatants[static_cast<std::size_t>(best_idx1)], margin, eff_aura,
+                     ubo.aura_anchor1_pos, ubo.aura_anchor1_col);
+    }
 }
 
 void FillBattleModernUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
@@ -991,129 +1168,26 @@ void FillBattleModernUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
                            static_cast<float>(lc.experimental_spell_aura_mode),
                            ResolveRetailElementHint(field.active_element_mask)};
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
-    float battle_role_mode = 0.0F;
-    float split_theta = 0.0F;
-    float split_proj = -10000.0F;
-    if (IsBattle(field.region))
+    const bool battle = IsBattle(field.region);
+    const BattleSplit split = battle ? ComputeBattleSplit(field, margin) : BattleSplit{};
+    ubo.style_control_params = {EffectIntensityScalar(lc.yoshikawa_style), split.role_mode,
+                                split.theta, split.proj};
+    if (battle)
     {
-        battle_role_mode = (field.battle_visual_flags & SceneBattleVisBoss) != 0U ? 2.0F : 1.0F;
-        float party_sum_x = 0.0F;
-        float party_sum_y = 0.0F;
-        int party_count = 0;
-        float enemy_sum_x = 0.0F;
-        float enemy_sum_y = 0.0F;
-        int enemy_count = 0;
-        const auto count =
-            std::min<std::size_t>(field.combatant_count, SCENE_MAX_BATTLE_COMBATANTS);
-        for (std::size_t i = 0U; i < count; ++i)
-        {
-            const BattleCombatantVisual& c = field.combatants[i];
-            const float cx = static_cast<float>(c.screen_x + margin);
-            const float cy = static_cast<float>(c.screen_y - 16);
-            if ((c.form_or_stat_hint & SceneCombatantEnemyFlag) != 0U)
-            {
-                enemy_sum_x += cx;
-                enemy_sum_y += cy;
-                ++enemy_count;
-            }
-            else
-            {
-                party_sum_x += cx;
-                party_sum_y += cy;
-                ++party_count;
-            }
-        }
-        if (party_count > 0 && enemy_count > 0)
-        {
-            const float party_cx = party_sum_x / static_cast<float>(party_count);
-            const float party_cy = party_sum_y / static_cast<float>(party_count);
-            const float enemy_cx = enemy_sum_x / static_cast<float>(enemy_count);
-            const float enemy_cy = enemy_sum_y / static_cast<float>(enemy_count);
-            const float dx = enemy_cx - party_cx;
-            const float dy = enemy_cy - party_cy;
-            if ((dx * dx) + (dy * dy) > 16.0F)
-            {
-                split_theta = std::atan2(dy, dx);
-                split_proj = 0.5F * ((party_cx + enemy_cx) * std::cos(split_theta) +
-                                     (party_cy + enemy_cy) * std::sin(split_theta));
-            }
-        }
-    }
-    ubo.style_control_params = {EffectIntensityScalar(lc.yoshikawa_style), battle_role_mode,
-                                split_theta, split_proj};
-    if (IsBattle(field.region))
-    {
-        const float ax = (field.battle_visual_flags & SceneBattleVisActiveActor) != 0U
-                             ? static_cast<float>(field.active_actor_x + margin)
-                             : -1000.0F;
-        const float ay = (field.battle_visual_flags & SceneBattleVisActiveActor) != 0U
-                             ? static_cast<float>(field.active_actor_y)
-                             : -1000.0F;
-        const float tx = (field.battle_visual_flags & SceneBattleVisTargetActor) != 0U
-                             ? static_cast<float>(field.target_actor_x + margin)
-                             : -1000.0F;
-        const float ty = (field.battle_visual_flags & SceneBattleVisTargetActor) != 0U
-                             ? static_cast<float>(field.target_actor_y)
-                             : -1000.0F;
-        ubo.battle_focus_pos = {ax, ay, tx, ty};
+        ubo.battle_focus_pos = BattleFocusPositions(field, margin);
     }
     if (!muted)
     {
-        ActiveBattleImpactPulse best{};
-        if (QueryPeakBattleImpactPulse(best) && best.duration_sec > 0.001F)
-        {
-            const float prog = std::clamp(best.elapsed_sec / best.duration_sec, 0.001F, 1.0F);
-            ubo.battle_impact_pos = {best.screen_x + static_cast<float>(margin), best.screen_y,
-                                     best.radius, best.shockwave ? -prog : prog};
-            ubo.battle_impact_color = {
-                SrgbChannelToLinear(static_cast<float>((best.color_rgb >> 16U) & 0xFFU) / 255.0F),
-                SrgbChannelToLinear(static_cast<float>((best.color_rgb >> 8U) & 0xFFU) / 255.0F),
-                SrgbChannelToLinear(static_cast<float>(best.color_rgb & 0xFFU) / 255.0F),
-                best.intensity};
-        }
+        FillBattleImpactFields(ubo, margin);
     }
     const DominantLightInfo dom = ResolveDominantDynamicLight(field, margin);
-    const bool spell_dim = !muted && IsBattle(field.region) &&
-                           (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
+    const bool spell_dim =
+        !muted && battle && (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
     ubo.direct_light_pos = {dom.mx, dom.my, dom.radius, spell_dim ? 1.0F : 0.0F};
     ubo.direct_light_color = {dom.r_lin, dom.g_lin, dom.b_lin, dom.strength};
-
-    if (field.region != SceneMap && field.combatant_count > 0U &&
-        (aura_scalar > 0.001F || lc.experimental_spell_aura_mode >= 2))
+    if (WantsAuraAnchors(field, aura_scalar, lc.experimental_spell_aura_mode))
     {
-        const float eff_aura = aura_scalar > 0.001F ? aura_scalar : 0.72F;
-        int best_idx0 = -1;
-        int best_pri0 = 0;
-        int best_idx1 = -1;
-        int best_pri1 = 0;
-        const auto count =
-            std::min<std::size_t>(field.combatant_count, SCENE_MAX_BATTLE_COMBATANTS);
-        for (std::size_t i = 0U; i < count; ++i)
-        {
-            const int pri = AuraPriority(field.combatants[i]);
-            if (pri > best_pri0)
-            {
-                best_pri1 = best_pri0;
-                best_idx1 = best_idx0;
-                best_pri0 = pri;
-                best_idx0 = static_cast<int>(i);
-            }
-            else if (pri > best_pri1)
-            {
-                best_pri1 = pri;
-                best_idx1 = static_cast<int>(i);
-            }
-        }
-        if (best_idx0 >= 0)
-        {
-            FillAuraSlot(field.combatants[static_cast<std::size_t>(best_idx0)], margin, eff_aura,
-                         ubo.aura_anchor0_pos, ubo.aura_anchor0_col);
-        }
-        if (best_idx1 >= 0)
-        {
-            FillAuraSlot(field.combatants[static_cast<std::size_t>(best_idx1)], margin, eff_aura,
-                         ubo.aura_anchor1_pos, ubo.aura_anchor1_col);
-        }
+        FillAuraAnchors(ubo, field, margin, aura_scalar);
     }
 }
 
@@ -1568,6 +1642,7 @@ void StepWeatherForCurrentTick(GPUContext& gpu, const FieldEnvironment& field) n
     float cam_dx_norm = 0.0F;
     float cam_dy_norm = 0.0F;
     constexpr float kMaxCamDelta = 48.0F;
+    constexpr float kLogicalViewHeight = 240.0F;
     if (!IsBattle(field.region) && gpu.present.cam_delta_valid &&
         gpu.present.last_weather_area_id == field.area_id)
     {
@@ -1576,7 +1651,7 @@ void StepWeatherForCurrentTick(GPUContext& gpu, const FieldEnvironment& field) n
         if (std::abs(raw_dx) < kMaxCamDelta && std::abs(raw_dy) < kMaxCamDelta)
         {
             cam_dx_norm = raw_dx / static_cast<float>(std::max(1, logical_w));
-            cam_dy_norm = raw_dy / 240.0F;
+            cam_dy_norm = raw_dy / kLogicalViewHeight;
         }
     }
     gpu.present.last_weather_cam_x = field.cam_x;
@@ -1955,6 +2030,9 @@ void QueuePendingBattleReveal(GPUContext& gpu, const RenderPassPlan& plan, const
                                          .mask = mask};
 }
 
+constexpr float kBattleSpellDefaultX = 160.0F;
+constexpr float kBattleSpellDefaultY = 124.0F;
+
 void MaybeEmitBattleSpellParticles(const GPUContext& gpu, const FieldEnvironment& field) noexcept
 {
     const int level = gpu.present.field_effects.spell_particles;
@@ -1964,8 +2042,8 @@ void MaybeEmitBattleSpellParticles(const GPUContext& gpu, const FieldEnvironment
     {
         return;
     }
-    float sx = 160.0F;
-    float sy = 124.0F;
+    float sx = kBattleSpellDefaultX;
+    float sy = kBattleSpellDefaultY;
     if ((field.battle_visual_flags & SceneBattleVisTargetActor) != 0U)
     {
         sx = static_cast<float>(field.target_actor_x);
@@ -1983,35 +2061,65 @@ void MaybeEmitBattleSpellParticles(const GPUContext& gpu, const FieldEnvironment
         gpu.present.flash_reduction);
 }
 
-void MaybeEmitCharacterMicroParticles(GPUContext& gpu, const FieldEnvironment& field) noexcept
+struct MicroPresenceStyle
 {
-    const int level = gpu.present.light_controls.character_micro_fx;
-    if (level == 0 || gpu.present.flash_reduction || IsWeatherVanillaDisabled())
+    float spread_x;
+    float spread_y;
+    float speed;
+    float size;
+    float life_sec;
+};
+
+constexpr MicroPresenceStyle kBattleMicroStyle{0.06F, 0.05F, 0.06F, 0.64F, 0.78F};
+constexpr MicroPresenceStyle kFieldMicroStyle{0.05F, 0.04F, 0.04F, 0.56F, 0.92F};
+constexpr std::uint64_t kBattleCadenceTicks = 28U;
+constexpr std::uint64_t kFieldCadenceTicks = 42U;
+constexpr std::size_t kMaxBattleMicroCount = 2U;
+constexpr float kBattleMicroDefaultY = 130.0F;
+constexpr int kBattleMicroActorRaise = 14;
+constexpr int kFieldMicroFootRaise = 12;
+constexpr float kBattleGlintEmissive = 0.35F;
+constexpr float kBattleMoteEmissive = 0.25F;
+constexpr float kFieldMicroEmissive = 0.22F;
+constexpr std::uint32_t kBattleGlintRgb = 0xFFF2C8U;
+constexpr std::uint32_t kBattleMoteRgb = 0xAEE8FFU;
+constexpr std::uint32_t kCampMoteRgb = 0xFFD996U;
+constexpr std::uint32_t kFieldGlintRgb = 0xC8F4FFU;
+
+VisualMotifDesc MakeMicroMotif(const VisualViewportCoord& coord, ParticleKind kind,
+                               std::size_t count, const MicroPresenceStyle& style, float emissive,
+                               std::uint32_t rgb) noexcept
+{
+    return MakeMicroPresenceMotif(coord, kind, count, style.spread_x, style.spread_y, style.speed,
+                                  style.size, style.life_sec, emissive, rgb);
+}
+
+void EmitBattleMicroPresence(GPUContext& gpu, const FieldEnvironment& field, int level,
+                             std::uint64_t tick) noexcept
+{
+    if (tick < gpu.present.last_micro_tick + kBattleCadenceTicks)
     {
         return;
     }
-    const std::uint64_t tick = CurrentVideoTick();
-    constexpr std::uint64_t kBattleCadenceTicks = 28U;
-    constexpr std::uint64_t kFieldCadenceTicks = 42U;
-    if (IsBattleRegion(field.region))
-    {
-        if (tick >= gpu.present.last_micro_tick + kBattleCadenceTicks)
-        {
-            gpu.present.last_micro_tick = tick;
-            const bool has_actor = (field.battle_visual_flags & SceneBattleVisActiveActor) != 0U;
-            const float ax = has_actor ? static_cast<float>(field.active_actor_x) : 160.0F;
-            const float ay = has_actor ? static_cast<float>(field.active_actor_y - 14) : 130.0F;
-            const VisualViewportCoord coord = MapScreenToVisualCoord(ax, ay);
-            const bool glint = (field.active_bmagic_id != 0U) || ((tick & 1U) != 0U);
-            (void)DispatchVisualMotif(
-                MakeMicroPresenceMotif(
-                    coord, glint ? ParticleKind::StarGlimmer : ParticleKind::AuraMote,
-                    static_cast<std::size_t>(std::min(level, 2)), 0.06F, 0.05F, 0.06F, 0.64F, 0.78F,
-                    glint ? 0.35F : 0.25F, glint ? 0xFFF2C8U : 0xAEE8FFU),
-                gpu.present.flash_reduction);
-        }
-        return;
-    }
+    gpu.present.last_micro_tick = tick;
+    const bool has_actor = (field.battle_visual_flags & SceneBattleVisActiveActor) != 0U;
+    const float ax = has_actor ? static_cast<float>(field.active_actor_x) : kBattleSpellDefaultX;
+    const float ay = has_actor ? static_cast<float>(field.active_actor_y - kBattleMicroActorRaise)
+                               : kBattleMicroDefaultY;
+    const VisualViewportCoord coord = MapScreenToVisualCoord(ax, ay);
+    const bool glint = (field.active_bmagic_id != 0U) || ((tick & 1U) != 0U);
+    const auto count =
+        static_cast<std::size_t>(std::min(level, static_cast<int>(kMaxBattleMicroCount)));
+    (void)DispatchVisualMotif(
+        MakeMicroMotif(coord, glint ? ParticleKind::StarGlimmer : ParticleKind::AuraMote, count,
+                       kBattleMicroStyle, glint ? kBattleGlintEmissive : kBattleMoteEmissive,
+                       glint ? kBattleGlintRgb : kBattleMoteRgb),
+        gpu.present.flash_reduction);
+}
+
+void EmitFieldMicroPresence(GPUContext& gpu, const FieldEnvironment& field,
+                            std::uint64_t tick) noexcept
+{
     const bool moved =
         gpu.present.micro_foot_valid && (field.foot_x != gpu.present.last_micro_foot_x ||
                                          field.foot_y != gpu.present.last_micro_foot_y);
@@ -2022,14 +2130,31 @@ void MaybeEmitCharacterMicroParticles(GPUContext& gpu, const FieldEnvironment& f
     if ((moved || ambient_camp) && tick >= gpu.present.last_micro_tick + kFieldCadenceTicks)
     {
         gpu.present.last_micro_tick = tick;
-        const VisualViewportCoord coord = MapScreenToVisualCoord(
-            static_cast<float>(field.foot_x), static_cast<float>(field.foot_y - 12));
+        const VisualViewportCoord coord =
+            MapScreenToVisualCoord(static_cast<float>(field.foot_x),
+                                   static_cast<float>(field.foot_y - kFieldMicroFootRaise));
         (void)DispatchVisualMotif(
-            MakeMicroPresenceMotif(
-                coord, ambient_camp ? ParticleKind::AuraMote : ParticleKind::StarGlimmer, 1U, 0.05F,
-                0.04F, 0.04F, 0.56F, 0.92F, 0.22F, ambient_camp ? 0xFFD996U : 0xC8F4FFU),
+            MakeMicroMotif(coord, ambient_camp ? ParticleKind::AuraMote : ParticleKind::StarGlimmer,
+                           1U, kFieldMicroStyle, kFieldMicroEmissive,
+                           ambient_camp ? kCampMoteRgb : kFieldGlintRgb),
             gpu.present.flash_reduction);
     }
+}
+
+void MaybeEmitCharacterMicroParticles(GPUContext& gpu, const FieldEnvironment& field) noexcept
+{
+    const int level = gpu.present.light_controls.character_micro_fx;
+    if (level == 0 || gpu.present.flash_reduction || IsWeatherVanillaDisabled())
+    {
+        return;
+    }
+    const std::uint64_t tick = CurrentVideoTick();
+    if (IsBattleRegion(field.region))
+    {
+        EmitBattleMicroPresence(gpu, field, level, tick);
+        return;
+    }
+    EmitFieldMicroPresence(gpu, field, tick);
 }
 
 void ExecuteSceneLightingPasses(SDL_GPUCommandBuffer* cmd, PassSource& src,
@@ -2053,6 +2178,29 @@ void ExecuteSceneLightingPasses(SDL_GPUCommandBuffer* cmd, PassSource& src,
     }
 }
 
+void RunWeatherOnlyFallback(SDL_GPUCommandBuffer* cmd, PassSource& src, GPUContext& gpu,
+                            std::size_t page)
+{
+    gpu.present.scene_fade_valid = false;
+    gpu.present.scene_fade = 1.0F;
+    if (!gpu.display_rgb24 && !gpu.present.debug_show_vram)
+    {
+        const FieldEnvironment& env = gpu.present.environment[page];
+        StepWeatherForCurrentTick(gpu, env);
+        RunWeatherParticlesPass(cmd, src, env.area_id);
+    }
+}
+
+void NotifySustainedAura(GPUContext& gpu, const FieldEnvironment& field)
+{
+    if (gpu.present.sustained_aura_cb != nullptr && gpu.present.field_effects.status_aura_fx > 0)
+    {
+        gpu.present.sustained_aura_cb(field, gpu.present.field_effects.status_aura_fx,
+                                      CurrentVideoTick(),
+                                      gpu.present.light_controls.experimental_spell_aura_mode);
+    }
+}
+
 void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
 {
     auto& gpu = ActiveGPU();
@@ -2063,14 +2211,7 @@ void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
     const auto& slot = PostPass(midpoint ? PostSlot::LightMidpoint : PostSlot::LightMask);
     if (!CanLightScene(slot, page_y))
     {
-        gpu.present.scene_fade_valid = false;
-        gpu.present.scene_fade = 1.0F;
-        if (!gpu.display_rgb24 && !gpu.present.debug_show_vram)
-        {
-            const FieldEnvironment& env = gpu.present.environment[page];
-            StepWeatherForCurrentTick(gpu, env);
-            RunWeatherParticlesPass(cmd, src, env.area_id);
-        }
+        RunWeatherOnlyFallback(cmd, src, gpu, page);
         return;
     }
     FieldEnvironment field = gpu.present.environment[page];
@@ -2079,12 +2220,7 @@ void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
     StepWeatherForCurrentTick(gpu, field);
     MaybeEmitBattleSpellParticles(gpu, field);
     MaybeEmitCharacterMicroParticles(gpu, field);
-    if (gpu.present.sustained_aura_cb != nullptr && gpu.present.field_effects.status_aura_fx > 0)
-    {
-        gpu.present.sustained_aura_cb(field, gpu.present.field_effects.status_aura_fx,
-                                      CurrentVideoTick(),
-                                      gpu.present.light_controls.experimental_spell_aura_mode);
-    }
+    NotifySustainedAura(gpu, field);
     const float fade = UpdateSceneFade(gpu, field.region);
     const bool has_dyn_lights = HasDynamicRenderLights();
     const RadianceLightMode rad_mode = gpu.present.LightMode();

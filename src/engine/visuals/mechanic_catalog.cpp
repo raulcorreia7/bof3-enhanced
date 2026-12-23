@@ -1,6 +1,8 @@
 #include "engine/visuals/mechanic_catalog.h"
 
+#include "platform/video/render_overrides.h"
 #include "platform/video/visual_fx_system.h"
+#include "platform/video/weather_particles.h"
 
 #include <array>
 #include <cstddef>
@@ -16,6 +18,7 @@ using LP = platform::LightImpulsePreset;
 using MF = MechanicFamily;
 using LC = LuminanceClass;
 
+// NOLINTBEGIN(readability-magic-numbers)
 constexpr AbilityVisualProfile MakePlaceholder(std::uint16_t id) noexcept
 {
     return {id,
@@ -213,14 +216,10 @@ constexpr AbilityVisualProfile Trick(std::uint16_t id) noexcept
                     0.66F);
 }
 
-constexpr std::array<AbilityVisualProfile, kMechanicAbilityCount> BuildAbilityTable() noexcept
-{
-    std::array<AbilityVisualProfile, kMechanicAbilityCount> t{};
-    for (std::size_t i = 0; i < t.size(); ++i)
-    {
-        t[i] = MakePlaceholder(static_cast<std::uint16_t>(i));
-    }
+using AbilityTable = std::array<AbilityVisualProfile, kMechanicAbilityCount>;
 
+constexpr void FillPhysicalAndSkills(AbilityTable& t) noexcept
+{
     // Physical techniques and weapon skills.
     t[1] = MakePhys(1, MF::HeavySlam, 2U, 0xE8C894U, 0x987444U, 0.36F, 0.75F, PK::DesertSand,
                     PK::ShimmerGlint);
@@ -270,6 +269,10 @@ constexpr std::array<AbilityVisualProfile, kMechanicAbilityCount> BuildAbilityTa
     t[43] = Buff(43, MF::WardBarrier, 2U, 0xFFF2C8U, 0xA8E0FFU, LC::ElementalGlow);
     t[44] = Ailment(44, PK::AuraMote, 0x9060A8U, 0x402050U);
     t[45] = MakePhys(45, MF::PhysicalStrike, 1U, 0xE8E2D0U, 0xA49880U, 0.46F, 0.65F);
+}
+
+constexpr void FillMiscFieldSkills(AbilityTable& t) noexcept
+{
     t[46] = DragonBreath(46, LC::ElementalGlow, 1U, PK::FlameCinder, PK::Ember, 0xFFD474U,
                          0xE44218U, -0.26F, LP::Fire);
     t[47] = DragonBreath(47, LC::ElementalGlow, 1U, PK::FrostShard, PK::ShimmerGlint, 0xD8F4FFU,
@@ -306,7 +309,10 @@ constexpr std::array<AbilityVisualProfile, kMechanicAbilityCount> BuildAbilityTa
     t[67] = Frost(67, 1U, false);
     t[68] = Trick(68);
     t[69] = Trick(69);
+}
 
+constexpr void FillCoreSpells(AbilityTable& t) noexcept
+{
     // Core spells 70..119 (and mirrored SKILL entries 174..215 below).
     t[70] = Heal(70, 1U);
     t[71] = Heal(71, 2U);
@@ -354,7 +360,10 @@ constexpr std::array<AbilityVisualProfile, kMechanicAbilityCount> BuildAbilityTa
     t[117] = Heal(117, 1U);
     t[118] = Fire(118, 1U);
     t[119] = MakePhys(119, MF::PhysicalStrike, 1U, 0xFFE8B4U, 0xD08238U);
+}
 
+constexpr void FillDragonAndBossSkills(AbilityTable& t) noexcept
+{
     // Dragon breaths, claws, special boss attacks, and ultimates 120..173.
     t[120] = DragonBreath(120, LC::ElementalGlow, 1U, PK::FlameCinder, PK::Ember, 0xFFD87CU,
                           0xE85020U, -0.24F, LP::Fire);
@@ -390,6 +399,10 @@ constexpr std::array<AbilityVisualProfile, kMechanicAbilityCount> BuildAbilityTa
     t[142] = Drain(142, true);
     t[143] = Thunder(143, 2U);
     t[144] = Fire(144, 2U);
+}
+
+constexpr void FillSpecialAndLateSkills(AbilityTable& t) noexcept
+{
     t[149] =
         MakeElem(149, MF::VulnCurse, LC::NonLuminous, 1U, PK::RainSplash, PK::FrostShard, 0x8EC8F0U,
                  0x3E6898U, 0.62F, 2.2F, 0.24F, 0.46F, LP::Custom, false, false, 0.68F);
@@ -425,17 +438,20 @@ constexpr std::array<AbilityVisualProfile, kMechanicAbilityCount> BuildAbilityTa
     t[171] = MakePhys(171, MF::PrecisionBlade, 2U, 0xD8ECFFU, 0x6C98E8U, 0.50F, 0.72F);
     t[172] = Psionic(172, 1U, false);
     t[173] = Debuff(173, 0xB0886CU, 0x5C4234U);
+}
 
+constexpr void FillMirroredAndUltimateSkills(AbilityTable& t) noexcept
+{
     // SKILL duplicates 174..215 mirror base spells 70..115 (skipping removed slots 80, 111..113).
     for (std::uint16_t skill = 174U; skill <= 183U; ++skill)
     {
-        const std::uint16_t base = static_cast<std::uint16_t>(skill - 104U);
+        const auto base = static_cast<std::uint16_t>(skill - 104U);
         t[skill] = t[base];
         t[skill].ability_id = skill;
     }
     for (std::uint16_t skill = 184U; skill <= 212U; ++skill)
     {
-        const std::uint16_t base = static_cast<std::uint16_t>(skill - 102U);
+        const auto base = static_cast<std::uint16_t>(skill - 102U);
         t[skill] = t[base];
         t[skill].ability_id = skill;
     }
@@ -462,7 +478,21 @@ constexpr std::array<AbilityVisualProfile, kMechanicAbilityCount> BuildAbilityTa
     t[226] = Summon(226, 0xFFF098U, 0xDC3818U, PK::FlameCinder, PK::LightBeam, LP::Fire, 0.42F);
     t[227] = t[226];
     t[227].ability_id = 227U;
+}
 
+constexpr AbilityTable BuildAbilityTable() noexcept
+{
+    AbilityTable t{};
+    for (std::size_t i = 0; i < t.size(); ++i)
+    {
+        t[i] = MakePlaceholder(static_cast<std::uint16_t>(i));
+    }
+    FillPhysicalAndSkills(t);
+    FillMiscFieldSkills(t);
+    FillCoreSpells(t);
+    FillDragonAndBossSkills(t);
+    FillSpecialAndLateSkills(t);
+    FillMirroredAndUltimateSkills(t);
     return t;
 }
 
@@ -578,6 +608,7 @@ constexpr std::array<SustainedStatusVisualProfile,
         {SustainedStatusKind::Petrified, LC::NonLuminous, PK::DesertSand, 0xB8B4ACU, 0x5E5A54U,
          0.18F, 0.03F, 0.78F, 0.42F, 0.0F, 106U},
     }};
+// NOLINTEND(readability-magic-numbers)
 
 } // namespace
 
