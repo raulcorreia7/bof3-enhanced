@@ -8,7 +8,7 @@ on:
   workflow_call:
     inputs:
       skip_release_duplicates:
-        description: Skip jobs already covered or unnecessary during release runs (macos, android, windows-build, linux-clang, linux-asan)
+        description: Skip jobs already covered or unnecessary during release runs (linux-build, linux-lint, windows-build, android, macos, linux-clang, linux-asan)
         type: boolean
         default: false
 
@@ -128,6 +128,7 @@ jobs:
       ${{
         !cancelled() && needs.changes.result == 'success'
         && needs.changes.outputs.docs_only != 'true'
+        && inputs.skip_release_duplicates != true
       }}
     runs-on: >-
       ${{
@@ -180,7 +181,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           key: ${{ steps.ccache.outputs.primary-key }}
-          save: ${{ github.ref == 'refs/heads/main' }}
+          save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
   linux-lint:
     needs: [changes, linux-build]
@@ -188,6 +189,7 @@ jobs:
       ${{
         !cancelled() && needs.linux-build.result == 'success'
         && needs.changes.outputs.docs_only != 'true'
+        && inputs.skip_release_duplicates != true
       }}
     runs-on: >-
       ${{
@@ -203,9 +205,9 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 8
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -227,13 +229,20 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: ".github/workflows/check.yml"
+      - name: Cache clang-tidy results
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/linux-x64/.lint-cache.json
+          key: lint-v3-s${{ matrix.shard }}-${{ hashFiles('.clang-tidy') }}-${{ github.run_id }}
+          restore-keys: |
+            lint-v3-s${{ matrix.shard }}-${{ hashFiles('.clang-tidy') }}-
       - name: Run clang-tidy (changed files on PR, full tree on dispatch, release, or full-ci)
         run: |
           export CLANG_TIDY="$(uvx --quiet --from clang-tidy==20.1.0 python -c 'import shutil; print(shutil.which("clang-tidy"))')"
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
-            python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/4"
+            python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/8"
           else
-            python3 tools/lint.py --build build/linux-x64 --changed --shard "${{ matrix.shard }}/4"
+            python3 tools/lint.py --build build/linux-x64 --changed --shard "${{ matrix.shard }}/8"
           fi
 
   linux:
@@ -257,6 +266,10 @@ jobs:
           test "${{ needs.linux-static.result }}" = success
           if [ "${{ needs.changes.outputs.docs_only }}" = "true" ]; then
             echo "Docs-only PR: skipping C/C++ build and lint."
+            exit 0
+          fi
+          if [ "${{ inputs.skip_release_duplicates }}" = "true" ]; then
+            echo "Release run: linux-x64-release build and test run in release.yml."
             exit 0
           fi
           test "${{ needs.linux-build.result }}" = success
@@ -310,7 +323,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           key: ${{ steps.ccache.outputs.primary-key }}
-          save: ${{ github.ref == 'refs/heads/main' }}
+          save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
   linux-asan:
     needs: [changes]
@@ -363,7 +376,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           key: ${{ steps.ccache.outputs.primary-key }}
-          save: ${{ github.ref == 'refs/heads/main' }}
+          save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
   windows-build:
     needs: [changes]
@@ -450,7 +463,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           key: ${{ steps.ccache.outputs.primary-key }}
-          save: ${{ github.ref == 'refs/heads/main' }}
+          save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
   windows:
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
@@ -526,7 +539,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           key: ${{ steps.ccache.outputs.primary-key }}
-          save: ${{ github.ref == 'refs/heads/main' }}
+          save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
   macos:
     needs: [changes]
@@ -600,4 +613,4 @@ jobs:
         if: ${{ !cancelled() && steps.macos_host.outputs.native == 'true' }}
         with:
           key: ${{ steps.ccache.outputs.primary-key }}
-          save: ${{ github.ref == 'refs/heads/main' }}
+          save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
