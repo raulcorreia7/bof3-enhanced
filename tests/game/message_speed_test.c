@@ -2110,7 +2110,7 @@ static int s_rebuild_stats_calls = 0;
 static void TestRebuildStatsSpy(Character* target)
 {
     ++s_rebuild_stats_calls;
-    if (target != nullptr && target->fatigue == 0U && target->stats.max_hp < 400)
+    if (target != NULL && target->fatigue == 0U && target->stats.max_hp < 400)
     {
         target->stats.max_hp = 400;
         target->stats.willpower = 20;
