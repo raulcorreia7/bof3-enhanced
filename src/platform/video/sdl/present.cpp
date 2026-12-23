@@ -423,7 +423,7 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     const WidescreenLayout wide_layout =
         DetectWidescreenLayout(static_cast<int>(sc_w), static_cast<int>(sc_h), safe, base_aspect);
     const bool auto_fill = gpu.present.widescreen_auto && WidePresentActive() &&
-                           GetWidescreenExtraCols() > 0 && wide_layout.can_auto_fill;
+                           GetWidescreenExtraCols() > 0 && wide_layout.CanAutoFill();
     // Keep every source pixel when the drawable is wider than the native geometry limit.
     const auto mode = auto_fill ? AspectMode::Stretch : src.mode;
     const PresentLayout layout = ComputePresentLayout(mode, safe.w, safe.h, src.full_src,
@@ -505,16 +505,39 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
 void ReplaySkippedHostFrame()
 {
     auto& gpu = ActiveGPU();
-    if (!gpu.motion_state.host_skip_dirty)
+    auto& skip = gpu.motion_state.host_skip;
+    const std::size_t disp_page = DisplayPageIndex(gpu.disp_y);
+    if (!skip.IsPageDirty(disp_page))
     {
         return;
     }
+    const HostSkipMode saved_mode = skip.mode;
     const bool saved_tracking = gpu.motion_state.motion.tracking;
     const bool saved_rendering = gpu.motion_state.motion.rendering;
-    gpu.motion_state.host_skip_dirty = false;
+    skip.mode = HostSkipMode::RenderLive;
+    skip.ClearDirty();
     ReplayRecordedFrames();
+    skip.mode = saved_mode;
     gpu.motion_state.motion.tracking = saved_tracking;
     gpu.motion_state.motion.rendering = saved_rendering;
+}
+
+void PreparePausedTargets(const RasterSettings& applied)
+{
+    ApplyPendingWidescreen();
+    const GPUContext& gpu = ActiveGPU();
+    if (gpu.disp_on && !gpu.targets.wide_target && DisplaySupportsWidescreen(gpu))
+    {
+        (void)EnsureWideTarget();
+    }
+    if (CurrentRasterSettings() != applied || gpu.motion_state.replay_dirty)
+    {
+        ReplayRecordedFrames();
+    }
+    else if (gpu.motion_state.host_skip.HasAnyDirtyPage())
+    {
+        ReplaySkippedHostFrame();
+    }
 }
 
 SDL_GPUTexture* PrepareFrameTargets(bool flush_pending, bool need_rgb24 = true,
@@ -535,16 +558,7 @@ SDL_GPUTexture* PrepareFrameTargets(bool flush_pending, bool need_rgb24 = true,
     }
     if (mode == PresentMode::Paused)
     {
-        ApplyPendingWidescreen();
-        const GPUContext& gpu = ActiveGPU();
-        if (gpu.disp_on && !gpu.targets.wide_target && DisplaySupportsWidescreen(gpu))
-        {
-            (void)EnsureWideTarget();
-        }
-        if (CurrentRasterSettings() != applied || gpu.motion_state.replay_dirty)
-        {
-            ReplayRecordedFrames();
-        }
+        PreparePausedTargets(applied);
     }
     else if (mode == PresentMode::Running)
     {

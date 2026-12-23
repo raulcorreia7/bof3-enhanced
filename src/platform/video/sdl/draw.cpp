@@ -2492,7 +2492,7 @@ extern "C"
         {
             if (IsMainDisplayScissor(gpu.batch.scissor))
             {
-                gpu.motion_state.host_skip_dirty = true;
+                gpu.motion_state.host_skip.MarkRectDirty(gpu.batch.scissor);
             }
             return true;
         }
@@ -2549,17 +2549,23 @@ extern "C"
 
     bool TrySkipVisibleHostFlush() noexcept
     {
-        if (!platform::HostPresentSkipEnabled() ||
-            ActiveGPU().motion_state.host_skip_readback_guard != 0U ||
-            !IsMainDisplayScissor(ActiveGPU().batch.scissor))
+        auto& gpu = ActiveGPU();
+        if (!CanSkipVisibleHostDraw(gpu, gpu.batch.scissor))
         {
             return false;
         }
         // Zero-GPU fast-forward skip: defer visible framebuffer draws until the presented
-        // VBlank while keeping off-screen VRAM/CLUT uploads and readback-guarded frames live.
-        ActiveGPU().motion_state.host_skip_dirty = true;
+        // VBlank while keeping off-screen VRAM/CLUT uploads, readback-guarded frames, and
+        // non-replayable frames live.
+        gpu.motion_state.host_skip.MarkRectDirty(gpu.batch.scissor);
         Draw_ResetBuffer();
         return true;
+    }
+
+    bool ShouldSkipHostTargets() noexcept
+    {
+        return platform::HostPresentSkipEnabled() &&
+               ActiveGPU().motion_state.frame_replay.CanReplay();
     }
 
     void Draw_FlushBuffer(void)
@@ -2583,7 +2589,7 @@ extern "C"
         {
             return;
         }
-        const bool skip_host = platform::HostPresentSkipEnabled();
+        const bool skip_host = ShouldSkipHostTargets();
         const bool draw_wide =
             !skip_host && psx::WidescreenHostExtraCols() > 0 && !ActiveGPU().display_rgb24 &&
             IsMainDisplayScissor(ActiveGPU().batch.scissor) && EnsureWideTarget();

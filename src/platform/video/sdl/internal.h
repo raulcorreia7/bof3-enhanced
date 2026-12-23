@@ -1042,14 +1042,87 @@ struct GPUPresentConfig
     std::uint32_t last_hazard_flushes = 0;
 };
 
+enum class HostSkipMode : std::uint8_t
+{
+    RenderLive,
+    SkipVisibleDraws,
+};
+
+enum class SkippedPageState : std::uint8_t
+{
+    Clean,
+    Page0Dirty,
+    Page1Dirty,
+    BothPagesDirty,
+};
+
+struct HostSkipState
+{
+    HostSkipMode mode = HostSkipMode::RenderLive;
+    SkippedPageState dirty_pages = SkippedPageState::Clean;
+    unsigned readback_guard_frames = 0U;
+
+    [[nodiscard]] constexpr bool IsSkipping() const noexcept
+    {
+        return mode == HostSkipMode::SkipVisibleDraws;
+    }
+
+    [[nodiscard]] constexpr bool HasAnyDirtyPage() const noexcept
+    {
+        return dirty_pages != SkippedPageState::Clean;
+    }
+
+    [[nodiscard]] constexpr bool IsPageDirty(std::size_t page) const noexcept
+    {
+        if (page == 0U)
+        {
+            return dirty_pages == SkippedPageState::Page0Dirty ||
+                   dirty_pages == SkippedPageState::BothPagesDirty;
+        }
+        return dirty_pages == SkippedPageState::Page1Dirty ||
+               dirty_pages == SkippedPageState::BothPagesDirty;
+    }
+
+    constexpr void MarkPageDirty(std::size_t page) noexcept
+    {
+        if (page == 0U)
+        {
+            dirty_pages = (dirty_pages == SkippedPageState::Page1Dirty ||
+                           dirty_pages == SkippedPageState::BothPagesDirty)
+                              ? SkippedPageState::BothPagesDirty
+                              : SkippedPageState::Page0Dirty;
+        }
+        else
+        {
+            dirty_pages = (dirty_pages == SkippedPageState::Page0Dirty ||
+                           dirty_pages == SkippedPageState::BothPagesDirty)
+                              ? SkippedPageState::BothPagesDirty
+                              : SkippedPageState::Page1Dirty;
+        }
+    }
+
+    constexpr void MarkRectDirty(const SDL_Rect& area) noexcept
+    {
+        constexpr int kPageHeight = platform::gfx::detail::kWideBaseHeight / 2;
+        if (area.y < kPageHeight)
+        {
+            MarkPageDirty(0U);
+        }
+        if (area.y + area.h > kPageHeight)
+        {
+            MarkPageDirty(1U);
+        }
+    }
+
+    constexpr void ClearDirty() noexcept { dirty_pages = SkippedPageState::Clean; }
+};
+
 struct GPUMotionState
 {
     int motion_interpolation_mode = 0;
     bool replay_world_layer = false;
     bool replay_dirty = false;
-    bool host_skip_render = false;
-    bool host_skip_dirty = false;
-    unsigned host_skip_readback_guard = 0U;
+    HostSkipState host_skip{};
     platform::gfx::detail::FieldMotion motion;
     platform::gfx::detail::CFrameReplayLog frame_replay;
 };
@@ -1423,6 +1496,15 @@ void ReleaseScaledTargets();
 [[nodiscard]] int WideLogicalWidth() noexcept;
 [[nodiscard]] bool IsMainDisplayScissor(const SDL_Rect& sc) noexcept;
 [[nodiscard]] bool IsFullWidthMainDisplayScissor(const SDL_Rect& sc) noexcept;
+
+[[nodiscard]] inline bool CanSkipVisibleHostDraw(const GPUContext& gpu,
+                                                 const SDL_Rect& area) noexcept
+{
+    return gpu.motion_state.host_skip.IsSkipping() &&
+           gpu.motion_state.host_skip.readback_guard_frames == 0U &&
+           gpu.motion_state.frame_replay.CanReplay() && IsMainDisplayScissor(area);
+}
+
 [[nodiscard]] SDL_Rect WideScissorRect(const SDL_Rect& sc, int extra_cols) noexcept;
 [[nodiscard]] SDL_Rect ClampToWide(const SDL_Rect& r) noexcept;
 bool EnsureWideTarget(bool seed_from_vram = true);
