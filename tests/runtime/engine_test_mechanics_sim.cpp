@@ -156,7 +156,7 @@ TEST_CASE("mechanics_sim: harmonic speed cadence matches target velocity within 
 
 TEST_CASE("mechanics_sim: learn byte clamp, steal pity, drop rate, escape, economy, and exp")
 {
-    for (int denom = 1; denom <= 255; ++denom)
+    for (int denom = 1; denom <= 256; ++denom)
     {
         for (int pct = 25; pct <= 500; pct += 25)
         {
@@ -165,6 +165,8 @@ TEST_CASE("mechanics_sim: learn byte clamp, steal pity, drop rate, escape, econo
             CHECK(out <= 255);
         }
     }
+    CHECK(sc::ApplyLearnRatePercent(256, 100) == 255);
+    CHECK(sc::ApplyLearnRatePercent(0, 100) == 0);
     CHECK(sc::EvalLearnDenomFast(64, 2) == 1);
     CHECK(sc::EvalLearnDenomSmooth(64, 3) == 1);
     CHECK(sc::EvalLearnDenomFair(64, 4) == 1);

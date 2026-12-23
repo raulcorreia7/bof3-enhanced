@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import csv
 import itertools
+import sys
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -3071,7 +3072,7 @@ def apply_learn_rate_percent(denom: int, pct: int) -> int:
     if pct <= 0 or denom <= 0:
         return 0
     if pct == PERCENT:
-        return denom
+        return max(1, min(255, denom))
     half = pct // 2
     return max(1, min(255, (denom * PERCENT + half) // pct))
 
@@ -3271,7 +3272,7 @@ def _sim_field_and_cadence(rows: list[dict[str, object]]) -> float:
 def _sim_rates_and_pity(rows: list[dict[str, object]]) -> int:
     violations = sum(
         1
-        for denom in range(1, 256)
+        for denom in range(1, 257)
         for pct in range(25, 525, 25)
         if not (1 <= apply_learn_rate_percent(denom, pct) <= 255)
     )
@@ -3665,6 +3666,10 @@ def main() -> int:
         metrics,
     )
     write_mechanics_report(sim_dir / "py_mechanics_report.md", mech_df, mech_stats)
+    from sim_full_catalog_py import run_full_catalog_simulation
+
+    cat_stats = run_full_catalog_simulation(root, sys.modules[__name__])
+    elapsed_s = time.perf_counter() - t0
 
     print(
         f"OK elapsed={elapsed_s:.2f}s parity_rows={parity_rows} int_drift={int_drift} float_drift_2dp={float_drift:.6f}"
@@ -3673,7 +3678,10 @@ def main() -> int:
         f"eval_rows={int(metrics['total_eval_rows'])} summary_rows={len(summary_df)} traj_rows={len(traj_df)} mech_rows={int(mech_stats['mech_rows'])}"
     )
     print(
-        f"dragon_underflows={int(mech_stats['dragon_underflows'])} learn_clamp_bad={int(mech_stats['learn_clamp_violations'])} max_cadence_err={mech_stats['max_cadence_err']:.4f}"
+        f"full_enemies={cat_stats['full_enemies']} spells={cat_stats['total_spells']} pve_rows={cat_stats['pve_rows']} spell_rows={cat_stats['spell_rows']} all_en_rows={cat_stats['all_en_rows']}"
+    )
+    print(
+        f"dragon_underflows={int(mech_stats['dragon_underflows'])} learn_clamp_bad={int(mech_stats['learn_clamp_violations'])} max_cadence_err={mech_stats['max_cadence_err']:.4f} scripted_mut={cat_stats['scripted_mutations']} boss_death_leaks={cat_stats['boss_death_leaks']}"
     )
     return 0
 

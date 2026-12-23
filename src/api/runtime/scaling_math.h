@@ -3415,7 +3415,7 @@ struct AdventureScaleRequest
     }
     if (pct == kPercent)
     {
-        return denom;
+        return denom <= 0 ? 0 : std::clamp<std::int64_t>(denom, 1, 255);
     }
     const std::int64_t wide = static_cast<std::int64_t>(pct);
     if (denom <= 0)
