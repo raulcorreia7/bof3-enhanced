@@ -1673,20 +1673,29 @@ static int TestEncounterPackScaling(void)
     // Off restores exact retail chances.
     CHECK(memcmp(s_EncounterSpawnChances, kRetail, sizeof(kRetail)) == 0);
 
-    // Negative delta shrinks slots 1..7 while keeping slot 0 guaranteed.
+    // Axis 5: monster_level_scaling alone never mutates pack size when enemy_pack_scaling is Off.
     options.monster_level_scaling = 1; // under (-2)
+    options.enemy_pack_scaling = 0;
+    Rewards_Configure(&options);
+    CHECK(memcmp(s_EncounterSpawnChances, kRetail, sizeof(kRetail)) == 0);
+
+    // Adaptive (4) with negative Dragon Trial shrinks slots 1..7 while keeping slot 0 guaranteed.
+    options.enemy_pack_scaling = 4;
+    options.world_tier = -2;
     Rewards_Configure(&options);
     CHECK(s_EncounterSpawnChances[0] == 0x10);
     CHECK(s_EncounterSpawnChances[1] < kRetail[1]);
     CHECK(s_EncounterSpawnChances[3] < kRetail[3]);
 
-    // High scaling boosts slots 3..7 and queues reinforcements once per random battle.
+    // Balanced (2) pack scaling boosts slots 3..7 and queues 2 reinforcements once per battle.
     options.monster_level_scaling = 6;
     options.monster_level_offset = 10;
     options.monster_level_target = 0;
+    options.world_tier = 0;
+    options.enemy_pack_scaling = 2;
     Rewards_Configure(&options);
     CHECK(s_EncounterSpawnChances[0] == 0x10);
-    CHECK(s_EncounterSpawnChances[7] == 0x10);
+    CHECK(s_EncounterSpawnChances[3] > kRetail[3]);
 
     g_EncounterEnemies[0].active = 1;
     g_EncounterEnemies[1].active = 1;

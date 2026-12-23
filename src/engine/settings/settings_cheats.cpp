@@ -149,11 +149,12 @@ constexpr std::array<ChoiceOption, 5> kScalingCurveChoices = {{
     {"tactical", "Tactical", 3},
     {"overdrive", "Overdrive", 4},
 }};
-constexpr std::array<ChoiceOption, 4> kEnemyPackScalingChoices = {{
+constexpr std::array<ChoiceOption, 5> kEnemyPackScalingChoices = {{
     {"off", "Off", 0},
     {"subtle", "Subtle (+1 max)", 1},
     {"balanced", "Balanced (+2 max)", 2},
     {"swarm", "Swarm (+3 max)", 3},
+    {"adaptive", "Adaptive (Dragon Trial)", 4},
 }};
 constexpr std::array<ChoiceOption, 3> kBossScalingModeChoices = {{
     {"native", "Native / Off", 0},
@@ -604,11 +605,11 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .key = "overdrive_scaling",
         .menu_page = SettingPage::Game,
         .menu_tier = SettingTier::Advanced,
-        .label = "Overdrive Scaling Boost",
+        .label = "Heroic Power Boost",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Layer a heroic high-power boost onto any scaling curve with elevated stat caps "
-                "and modest boss counter-pressure",
+        .help = "Layer a heroic high-power boost onto non-Overdrive scaling curves with elevated "
+                "stat caps and modest boss counter-pressure (non-stacking with Overdrive curve)",
         .default_bool = false,
         .get_bool = &GetCheatBool<&CheatSettings::overdrive_scaling>,
         .set_bool = &SetCheatBool<&CheatSettings::overdrive_scaling>,
@@ -624,7 +625,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Add extra enemy reinforcements in normal random encounters only (never affects "
-                "bosses or scripted fights)",
+                "bosses or scripted fights; Adaptive follows Dragon Trial tier)",
         .default_int = runtime::detail::kEnemyPackDefault,
         .choices = kEnemyPackScalingChoices,
         .get_int = &GetCheatInt<&CheatSettings::enemy_pack_scaling>,
@@ -1083,8 +1084,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Scale area enemies up or down to a party-level band or custom offset/target "
-                "(off, under -2, close -1, equal, over +2, hard +4, custom); also scales enemy "
-                "count; +10% EXP/Zenny",
+                "(off, under -2, close -1, equal, over +2, hard +4, custom); +10% EXP/Zenny",
         .default_int = runtime::kAreaScalingDefault,
         .choices = kAreaScalingChoices,
         .get_int = &GetCheatInt<&CheatSettings::monster_level_scaling>,
@@ -1100,8 +1100,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Monster Level Offset",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Relative enemy level offset from party average (-50 to +50; also scales "
-                "enemy count; editing switches preset to custom when scaling is active)",
+        .help = "Relative enemy level offset from party average (-50 to +50; editing switches "
+                "preset to custom when scaling is active)",
         .default_int = runtime::kAreaScalingOffsetDefault,
         .int_min = runtime::detail::kAreaScalingOffsetUiMin,
         .int_max = runtime::detail::kAreaScalingOffsetUiMax,
@@ -1124,8 +1124,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Monster Target Level",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Fixed enemy target level (0 = use offset, 1-255 = force exact level; also "
-                "scales enemy count; switches preset to custom when scaling is active)",
+        .help = "Fixed enemy target level (0 = use offset, 1-255 = force exact level; switches "
+                "preset to custom when scaling is active)",
         .default_int = 0,
         .int_min = runtime::detail::kAreaScalingTargetUiMin,
         .int_max = runtime::detail::kAreaScalingTargetUiMax,
