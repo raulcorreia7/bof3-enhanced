@@ -28,6 +28,14 @@ struct RewindConfig
     bool async_compress = false;
 };
 
+struct RewindStats
+{
+    std::size_t frame_count = 0U;
+    std::size_t memory_bytes = 0U;
+    std::uint64_t oldest_vsync = 0U;
+    std::uint64_t newest_vsync = 0U;
+};
+
 class RewindBuffer
 {
 public:
@@ -46,6 +54,8 @@ public:
     void FlushAsync() const;
 
     bool Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes);
+    bool TryPush(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes);
+    [[nodiscard]] RewindStats SnapshotStatsNonBlocking() const noexcept;
 
     [[nodiscard]] bool CanRewind() const;
 
@@ -93,10 +103,13 @@ private:
         std::vector<std::uint8_t> raw;
     };
 
+    bool PushImpl(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes,
+                  bool wait_for_space);
     bool PushSync(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes, Arena* arena);
     void PushKeyframe(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes, Arena* arena);
     void EvictToBudget(std::uint64_t latest_vsync, std::span<const std::uint8_t> latest_bytes,
                        Arena* arena);
+    void RefreshStatsCache() noexcept;
     [[nodiscard]] static bool DecodeKeyframe(const Gop& gop, std::vector<std::uint8_t>& out_bytes);
 
     void StartWorker();
@@ -111,6 +124,9 @@ private:
     ScratchLease m_scratch_lease;
     std::size_t m_frame_count = 0;
     std::size_t m_stored_bytes = 0;
+
+    mutable std::mutex m_stats_mutex;
+    RewindStats m_stats_cache{};
 
     mutable std::mutex m_async_mutex;
     mutable std::condition_variable m_async_cv;

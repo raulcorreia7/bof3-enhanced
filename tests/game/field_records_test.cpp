@@ -172,9 +172,12 @@ TEST_CASE("Lineup synchronizes field order and live members for Fairy Pond and p
         CHECK_FALSE(SimulateArea091ShrineCheck(false));
     }
 
-    // Reorder to Garr lead: area091 rejects, Garr push matches members[0], and live HP persists.
-    g_Game.members[0].chr.hp = 77;
-    g_Game.members[0].chr.ap = 12;
+    // Reorder to Garr lead: area091 rejects, Garr push matches members[0], and canonical save HP
+    // persists without being overwritten by stale g_Game.members data.
+    g_SaveData.characters[CHAR_INDEX_PECO].hp = 77;
+    g_SaveData.characters[CHAR_INDEX_PECO].ap = 12;
+    g_Game.members[0].chr.hp = 30;
+    g_Game.members[0].chr.ap = 5;
     CHECK(ModCommand("lineup", CHAR_ID_GARR, CHAR_ID_PECO, CHAR_ID_RYU_YOUNG, 0, 1));
     CHECK(g_SaveData.party.order[PARTY_ORDER_FIELD][0] == CHAR_ID_GARR);
     CHECK(g_Game.members[0].chr.character_id == CHAR_ID_GARR);
@@ -182,6 +185,7 @@ TEST_CASE("Lineup synchronizes field order and live members for Fairy Pond and p
     CHECK(g_Game.members[1].chr.hp == 77);
     CHECK(g_Game.members[1].chr.ap == 12);
     CHECK(g_SaveData.characters[CHAR_INDEX_PECO].hp == 77);
+    CHECK(g_SaveData.characters[CHAR_INDEX_PECO].ap == 12);
     CHECK_FALSE(SimulateArea091ShrineCheck(true));
 
     // Reorder to Teepo lead: area091 accepts Teepo with Faerie Tiara.

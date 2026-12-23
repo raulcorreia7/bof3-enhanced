@@ -995,26 +995,39 @@ public:
         {
             app.observer.OnTick(sample, step.presented);
         }
-        if (app.hot_reload.IsWatchingEnabled() &&
-            (app.settings.developer_mode || app.options.watch_mods))
-        {
-            const auto now_ms =
-                static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                               std::chrono::steady_clock::now().time_since_epoch())
-                                               .count());
-            for (const auto& ev : app.hot_reload.Poll(now_ms))
-            {
-                const std::string text =
-                    std::format("[reload:{}] {}", ReloadCategoryName(ev.category), ev.message);
-                app.overlay.ShowToast(text, ev.ok ? "info" : "error");
-            }
-        }
+        PollHotReload(app);
         app.overlay.AfterVBlank(m_router, true, sample, !app.start_snapshot.has_value());
     }
 
     [[nodiscard]] double AudioDecimation() const override { return m_audio_factor; }
 
 private:
+    void PollHotReload(Session& app)
+    {
+        if (!app.hot_reload.IsWatchingEnabled() ||
+            (!app.settings.developer_mode && !app.options.watch_mods))
+        {
+            return;
+        }
+        constexpr std::uint64_t kHotReloadPollIntervalMs = 500U;
+        const auto now_ms =
+            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           std::chrono::steady_clock::now().time_since_epoch())
+                                           .count());
+        if (m_last_hot_reload_poll_ms != 0U && now_ms >= m_last_hot_reload_poll_ms &&
+            (now_ms - m_last_hot_reload_poll_ms) < kHotReloadPollIntervalMs)
+        {
+            return;
+        }
+        m_last_hot_reload_poll_ms = now_ms;
+        for (const auto& ev : app.hot_reload.Poll(now_ms))
+        {
+            const std::string text =
+                std::format("[reload:{}] {}", ReloadCategoryName(ev.category), ev.message);
+            app.overlay.ShowToast(text, ev.ok ? "info" : "error");
+        }
+    }
+
     [[nodiscard]] bool IsGameplayTurboActive(const Session& app) const noexcept
     {
         return !m_loading_turbo.active && !PerfRuntimePolicy::IsDeterministicMode(app.options) &&
@@ -1118,6 +1131,7 @@ private:
     std::chrono::steady_clock::time_point m_last_plan_tp{};
     bool m_has_plan_time = false;
     int m_saved_vsync_mode = platform::kVsyncOff;
+    std::uint64_t m_last_hot_reload_poll_ms = 0U;
     core::InteractionToken m_pending_interaction = 0U;
 };
 

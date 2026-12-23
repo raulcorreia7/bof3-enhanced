@@ -162,6 +162,28 @@ void RewindBuffer::Clear()
     m_worker_scratch.reset();
     m_frame_count = 0;
     m_stored_bytes = 0;
+    RefreshStatsCache();
+}
+
+void RewindBuffer::RefreshStatsCache() noexcept
+{
+    RewindStats next{};
+    next.frame_count = m_frame_count;
+    next.memory_bytes = m_stored_bytes;
+    if (!m_gops.empty())
+    {
+        next.oldest_vsync = m_gops.front().keyframe_vsync;
+        const Gop& back = m_gops.back();
+        next.newest_vsync = back.deltas.empty() ? back.keyframe_vsync : back.deltas.back().vsync;
+    }
+    const std::scoped_lock lock(m_stats_mutex);
+    m_stats_cache = next;
+}
+
+RewindStats RewindBuffer::SnapshotStatsNonBlocking() const noexcept
+{
+    const std::scoped_lock lock(m_stats_mutex);
+    return m_stats_cache;
 }
 
 void RewindBuffer::SetMemoryBudget(std::size_t bytes)
@@ -188,6 +210,10 @@ void RewindBuffer::SetMemoryBudget(std::size_t bytes)
     if (m_stored_bytes > bytes)
     {
         Clear();
+    }
+    else
+    {
+        RefreshStatsCache();
     }
 }
 
@@ -276,15 +302,18 @@ bool RewindBuffer::PushSync(std::uint64_t vsync, std::span<const std::uint8_t> r
             m_stored_bytes += delta_bytes;
             ++m_frame_count;
             EvictToBudget(vsync, raw_bytes, arena);
+            RefreshStatsCache();
             return true;
         }
     }
     PushKeyframe(vsync, raw_bytes, arena);
     EvictToBudget(vsync, raw_bytes, arena);
+    RefreshStatsCache();
     return true;
 }
 
-bool RewindBuffer::Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes)
+bool RewindBuffer::PushImpl(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes,
+                            bool wait_for_space)
 {
     if (m_config.max_memory_bytes == 0U || raw_bytes.size() > m_config.max_memory_bytes)
     {
@@ -296,12 +325,20 @@ bool RewindBuffer::Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_b
     }
     {
         std::unique_lock lock(m_async_mutex);
-        m_space_cv.wait(lock,
-                        [this]
-                        {
-                            return m_pending.size() < kMaxPendingAsyncSnapshots ||
-                                   !m_worker_running || m_stop_requested;
-                        });
+        if (wait_for_space)
+        {
+            m_space_cv.wait(lock,
+                            [this]
+                            {
+                                return m_pending.size() < kMaxPendingAsyncSnapshots ||
+                                       !m_worker_running || m_stop_requested;
+                            });
+        }
+        else if (m_pending.size() >= kMaxPendingAsyncSnapshots && m_worker_running &&
+                 !m_stop_requested)
+        {
+            return false;
+        }
         if (!m_worker_running || m_stop_requested)
         {
             lock.unlock();
@@ -318,6 +355,16 @@ bool RewindBuffer::Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_b
     }
     m_async_cv.notify_one();
     return true;
+}
+
+bool RewindBuffer::Push(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes)
+{
+    return PushImpl(vsync, raw_bytes, true);
+}
+
+bool RewindBuffer::TryPush(std::uint64_t vsync, std::span<const std::uint8_t> raw_bytes)
+{
+    return PushImpl(vsync, raw_bytes, false);
 }
 
 bool RewindBuffer::CanRewind() const
@@ -367,6 +414,7 @@ bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_
         {
             (void)DecodeKeyframe(m_gops.back(), m_active_keyframe);
         }
+        RefreshStatsCache();
         return ok;
     }
 
@@ -376,6 +424,7 @@ bool RewindBuffer::Pop(std::uint64_t& out_vsync, std::vector<std::uint8_t>& out_
     top.total_bytes -= popped.delta.size();
     m_stored_bytes -= popped.delta.size();
     --m_frame_count;
+    RefreshStatsCache();
     return CLZ4DeltaCodec::Decode(m_active_keyframe, popped.delta, out_bytes);
 }
 
@@ -485,9 +534,13 @@ void RewindBuffer::TruncateTo(std::size_t keep_count)
     {
         Clear();
     }
-    else if (back_gop_dropped)
+    else
     {
-        (void)DecodeKeyframe(m_gops.back(), m_active_keyframe);
+        if (back_gop_dropped)
+        {
+            (void)DecodeKeyframe(m_gops.back(), m_active_keyframe);
+        }
+        RefreshStatsCache();
     }
 }
 

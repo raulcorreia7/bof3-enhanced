@@ -399,7 +399,7 @@ bool SetDriverVsync(bool enable, bool allow_immediate)
     if (static_cast<int>(mode) == gpu.present.applied_present_mode &&
         static_cast<int>(composition) == gpu.present.applied_swapchain_composition)
     {
-        return enable;
+        return mode == SDL_GPU_PRESENTMODE_VSYNC;
     }
     if (!SDL_SetGPUSwapchainParameters(dev, gpu.res.window, composition, mode))
     {
@@ -418,7 +418,7 @@ bool SetDriverVsync(bool enable, bool allow_immediate)
     gpu.present.applied_present_mode = static_cast<int>(mode);
     gpu.present.applied_swapchain_composition = static_cast<int>(composition);
     gpu.present.active_hdr_mode = hdr_mode;
-    return enable;
+    return mode == SDL_GPU_PRESENTMODE_VSYNC;
 }
 
 void ReleasePostAndPresentTargets()
@@ -1180,8 +1180,7 @@ void ConfigureVSync(double target_fps)
     if (ActiveGPU().present.vsync_mode == PSYZ_VSYNC_OFF ||
         ActiveGPU().present.vsync_mode == PSYZ_VSYNC_LIMITLESS)
     {
-        SetDriverVsync(false, true);
-        ActiveGPU().present.use_driver_vsync = false;
+        ActiveGPU().present.use_driver_vsync = SetDriverVsync(false, true);
         return;
     }
     ActiveGPU().present.use_driver_vsync = SetDriverVsync(true, false);
@@ -1193,8 +1192,7 @@ void ConfigureVSync(double target_fps)
     if (ActiveGPU().present.vsync_mode != PSYZ_VSYNC_ON && target_fps > 0.0 &&
         std::abs(detected - target_fps) / target_fps > kRefreshTolerance)
     {
-        SetDriverVsync(false, true);
-        ActiveGPU().present.use_driver_vsync = false;
+        ActiveGPU().present.use_driver_vsync = SetDriverVsync(false, true);
         core::Log::Info(
             "psyz", "display {:.2f} Hz differs from sim target {:.2f} Hz; using software pacing",
             detected, target_fps);
@@ -1370,8 +1368,14 @@ void GPUNotifyWindowResized(int width, int height)
     ActiveGPU().present.win_h = height;
 }
 
+namespace
+{
+std::atomic<std::uint64_t> s_display_config_gen{0U};
+} // namespace
+
 void GPUNotifyDisplayChanged()
 {
+    s_display_config_gen.fetch_add(1U, std::memory_order_release);
     if (ActiveGPU().res.init_ok)
     {
         ActiveGPU().present.vsync_dirty = true;
@@ -2889,6 +2893,11 @@ bool HostPresentSkipEnabled() noexcept
 double DisplayRefreshHz() noexcept
 {
     return DetectDisplayRefreshHz();
+}
+
+std::uint64_t DisplayConfigGeneration() noexcept
+{
+    return platform::gfx::detail::s_display_config_gen.load(std::memory_order_acquire);
 }
 
 void SetGPURebuildCallback(void (*fn)(void*) noexcept, void* user) noexcept

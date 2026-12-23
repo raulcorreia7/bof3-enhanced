@@ -160,12 +160,35 @@ void UpdateWarnings(OverlayState& ov, std::uint64_t now_ns)
 void RefreshRewindMetrics(OverlayState& ov) noexcept
 {
     const core::RewindBuffer* rewind = ui::detail::ActiveRewind(ov);
-    ov.metrics.rewind_budget_mb =
-        rewind != nullptr ? static_cast<float>(rewind->MemoryBudgetBytes()) / kBytesPerMb : 0.0F;
-    ov.metrics.rewind_used_mb =
-        rewind != nullptr ? static_cast<float>(rewind->MemoryBytes()) / kBytesPerMb : 0.0F;
-    ov.metrics.rewind_frames = ui::detail::RewindFrameCount(ov);
-    ov.metrics.rewind_seconds = ui::detail::RewindBufferedSeconds(ov);
+    if (rewind == nullptr)
+    {
+        ov.metrics.rewind_budget_mb = 0.0F;
+        ov.metrics.rewind_used_mb = 0.0F;
+        ov.metrics.rewind_frames = 0U;
+        ov.metrics.rewind_seconds = 0.0F;
+        return;
+    }
+    const core::RewindStats stats = rewind->SnapshotStatsNonBlocking();
+    ov.metrics.rewind_budget_mb = static_cast<float>(rewind->MemoryBudgetBytes()) / kBytesPerMb;
+    ov.metrics.rewind_used_mb = static_cast<float>(stats.memory_bytes) / kBytesPerMb;
+    ov.metrics.rewind_frames = stats.frame_count;
+    if (stats.frame_count == 0U)
+    {
+        ov.metrics.rewind_seconds = 0.0F;
+    }
+    else if (stats.frame_count == 1U)
+    {
+        ov.metrics.rewind_seconds =
+            ov.cfg.machine != nullptr
+                ? ui::detail::VBlankSpanSeconds(
+                      stats.oldest_vsync, std::max(stats.oldest_vsync, ov.cfg.machine->VSync()))
+                : 0.0F;
+    }
+    else
+    {
+        ov.metrics.rewind_seconds =
+            ui::detail::VBlankSpanSeconds(stats.oldest_vsync, stats.newest_vsync);
+    }
 }
 
 void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
@@ -563,7 +586,7 @@ void TickTimersAndToasts(OverlayState& ov, float dt_sec)
     }
     std::erase_if(ov.toasts, [](const OsdToast& t) { return t.remaining_sec <= 0.0F; });
     ui::detail::TickSkinIdleEviction(ov, dt_sec);
-    if (!ov.cfg.vanilla)
+    if (!ov.cfg.vanilla && ov.cfg.settings != nullptr && ov.cfg.settings->developer_mode)
     {
         constexpr float kLocalizationPollIntervalSec = 0.5F;
         ov.localization_poll_sec += dt_sec;

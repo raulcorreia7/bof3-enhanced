@@ -1804,13 +1804,35 @@ void PacedLoop::ResetClock() noexcept
     m_pending_input_step_ms = 0.0F;
 }
 
-void PacedLoop::RefreshDisplayHzCache(SteadyTp now) noexcept
+bool ShouldLockVsyncTick(bool driver_vsync, bool idle_present, unsigned speed, int frame_limit,
+                         double display_hz, double console_hz, std::int64_t dt_ns,
+                         std::int64_t vblank_ns) noexcept
 {
-    if (m_display_hz_tp == SteadyTp{} ||
-        NsBetween(m_display_hz_tp, now) >= core::FrameClock::kNsPerSecond)
+    constexpr double kVsyncLockSkewLimit = 0.0045;
+    const bool vsync_mode =
+        frame_limit == core::kFrameLimitFollowVsync || frame_limit == core::kFrameLimitAdaptive;
+    if (!driver_vsync || idle_present || speed != 1U || !vsync_mode || display_hz <= 0.0 ||
+        console_hz <= 0.0 || vblank_ns <= 0)
+    {
+        return false;
+    }
+    if (std::abs(display_hz - console_hz) / console_hz > kVsyncLockSkewLimit)
+    {
+        return false;
+    }
+    constexpr std::int64_t kVsyncLockMaxNum = 3;
+    constexpr std::int64_t kVsyncLockDen = 2;
+    return dt_ns >= (vblank_ns / kVsyncLockDen) &&
+           dt_ns <= ((vblank_ns * kVsyncLockMaxNum) / kVsyncLockDen);
+}
+
+void PacedLoop::RefreshDisplayHzCache() noexcept
+{
+    const std::uint64_t gen = DisplayConfigGeneration();
+    if (m_display_hz <= 0.0 || gen != m_display_hz_gen)
     {
         m_display_hz = DisplayRefreshHz();
-        m_display_hz_tp = now;
+        m_display_hz_gen = gen;
     }
 }
 
@@ -1831,7 +1853,7 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_pr
     m_clock.SetVideoStandard(psx::IsPalVideoMode() ? core::VideoStandard::Pal
                                                    : core::VideoStandard::Ntsc);
     const auto now = std::chrono::steady_clock::now();
-    RefreshDisplayHzCache(now);
+    RefreshDisplayHzCache();
     out.sim_start = now;
     const std::int64_t dt_ns =
         m_first_frame
@@ -1976,14 +1998,30 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
     // Allow a second catch-up tick so 20-30ms host frames preserve the console
     // rate, while the batch cap bounds the burst delivered to the audio ring.
     m_clock.SetMaxCatchupTicks(kPlanCatchupTicks);
-    out.clock_plan = m_clock.Advance(dt_ns);
+    const std::int64_t vblank_ns = m_clock.VBlankDurationNs();
+    const double console_hz = vblank_ns > 0 ? static_cast<double>(core::FrameClock::kNsPerSecond) /
+                                                  static_cast<double>(vblank_ns)
+                                            : core::kDefaultDisplayRefreshHz;
+    const bool driver_vsync = IsDriverVsyncActive();
+    const bool high_rate_present = ShouldPresentHighRate(allow_idle_present, m_decoupled_render);
+    const bool will_idle_present =
+        high_rate_present && m_display_hz > console_hz * core::kIdleInterpolationRefreshMargin;
+    if (!m_clock.IsPaused() && mult == 1U &&
+        ShouldLockVsyncTick(driver_vsync, will_idle_present, speed, m_frame_limit, m_display_hz,
+                            console_hz, dt_ns, vblank_ns))
+    {
+        m_clock.Reset();
+        out.clock_plan = m_clock.Advance(vblank_ns);
+    }
+    else
+    {
+        out.clock_plan = m_clock.Advance(dt_ns);
+    }
     const std::uint64_t scaled =
         static_cast<std::uint64_t>(out.clock_plan.vblanks) * static_cast<std::uint64_t>(mult);
     out.vblanks = out.clock_plan.vblanks > 0U
                       ? static_cast<unsigned>(std::min<std::uint64_t>(scaled, kMaxBatchVBlanks))
                       : 0U;
-    const std::int64_t vblank_ns = m_clock.VBlankDurationNs();
-    const bool driver_vsync = IsDriverVsyncActive();
     out.driver_vsync = driver_vsync;
     if (m_frame_limit == core::kFrameLimitFollowVsync)
     {
