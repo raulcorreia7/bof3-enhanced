@@ -1840,6 +1840,7 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
     {
         return false;
     }
+#if defined(__EMSCRIPTEN__)
     if (platform::ActiveRenderer() == platform::ActiveRendererBackend::HardwareGLES)
     {
         const std::string_view backend = platform::ActiveRendererName();
@@ -1852,9 +1853,10 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
                         backend.empty() ? "OpenGL ES" : backend));
         return true;
     }
+#endif
     platform::ShowHostWarningDialog(
         "Software rendering",
-        "Vulkan and hardware OpenGL ES are unavailable, or software rendering was selected "
+        "Vulkan is unavailable, or software rendering was selected "
         "(--renderer=software / BOF3_RENDERER=software). The settings menu and overlay, "
         "widescreen, upscaling, video filters and frame interpolation are unavailable. Saved "
         "gameplay settings and cheats stay active but cannot be changed. For the original rules, "

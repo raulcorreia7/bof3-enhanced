@@ -69,6 +69,7 @@ GPUPipelineHandle CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs,
     SDL_GPUColorTargetDescription target{};
     target.format = format;
     SDL_GPUGraphicsPipelineCreateInfo info{};
+    info.rasterizer_state.enable_depth_clip = true;
     info.vertex_shader = vs;
     info.fragment_shader = fs;
     if (!attribs.empty())
@@ -175,11 +176,80 @@ void ReleaseGPUResources()
     ReleaseRgb24Shadow();
 }
 
+struct VulkanProfile
+{
+    std::uint32_t api_major = 1U;
+    std::uint32_t api_minor = 0U;
+    bool anisotropy = false;
+};
+
+constexpr std::uint32_t MakeVulkanApiVersion(std::uint32_t major, std::uint32_t minor,
+                                             std::uint32_t patch = 0U) noexcept
+{
+    constexpr std::uint32_t kMajorShift = 22U;
+    constexpr std::uint32_t kMinorShift = 12U;
+    return (major << kMajorShift) | (minor << kMinorShift) | patch;
+}
+
+// Upgrade rule: bump profile/options (including SDL_GPUVulkanOptions::feature_list for Vulkan
+// 1.1/1.2/1.3 features) only when adding rendering passes that consume them.
+constexpr std::array<VulkanProfile, 4> kVulkanProfiles{{
+    {.api_major = 1U, .api_minor = 3U, .anisotropy = true},
+    {.api_major = 1U, .api_minor = 1U, .anisotropy = true},
+    {.api_major = 1U, .api_minor = 0U, .anisotropy = true},
+    {.api_major = 1U, .api_minor = 0U, .anisotropy = false},
+}};
+
+SDL_GPUDevice* TryCreateVulkanDeviceWithProfile(bool debug_mode, const VulkanProfile& profile)
+{
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    if (props == 0)
+    {
+        return nullptr;
+    }
+    SDL_GPUVulkanOptions vk_opts{};
+    vk_opts.vulkan_api_version = MakeVulkanApiVersion(profile.api_major, profile.api_minor);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug_mode);
+    SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
+    SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vk_opts);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false);
+    SDL_SetBooleanProperty(
+        props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN,
+                           profile.anisotropy);
+    SDL_GPUDevice* dev = SDL_CreateGPUDeviceWithProperties(props);
+    SDL_DestroyProperties(props);
+    return dev;
+}
+
+SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanProfile* negotiated_out)
+{
+    for (const VulkanProfile& profile : kVulkanProfiles)
+    {
+        if (SDL_GPUDevice* dev = TryCreateVulkanDeviceWithProfile(debug_mode, profile))
+        {
+            if (negotiated_out != nullptr)
+            {
+                *negotiated_out = profile;
+            }
+            return dev;
+        }
+    }
+    if (negotiated_out != nullptr)
+    {
+        *negotiated_out = {};
+    }
+    return nullptr;
+}
+
 bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
 {
     const char* debug_env = core::GetEnv("BOF3_GPU_DEBUG");
     const bool debug_mode = debug_env != nullptr && debug_env[0] == '1';
-    ActiveGPU().device.reset(SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, debug_mode, "vulkan"));
+    VulkanProfile negotiated{};
+    ActiveGPU().device.reset(CreateVulkanGpuDevice(debug_mode, &negotiated));
     if (!ActiveGPU().device)
     {
         SetHostInitError(std::format(
@@ -187,8 +257,9 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
             SDL_GetError()));
         return false;
     }
-    core::Log::Info("psyz", "SDL_GPU with driver {}",
-                    SDL_GetGPUDeviceDriver(ActiveGPU().device.get()));
+    core::Log::Info("psyz", "SDL_GPU with driver {} api={}.{} aniso={}",
+                    SDL_GetGPUDeviceDriver(ActiveGPU().device.get()), negotiated.api_major,
+                    negotiated.api_minor, negotiated.anisotropy);
 
     ActiveGPU().headless_mode = headless;
     ActiveGPU().window = headless ? nullptr : window;

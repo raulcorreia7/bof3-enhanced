@@ -178,13 +178,12 @@ from `third_party/bof3-decomp` (the `Makefile` passes `BOF3_DECOMP_DIR` automati
 
 ## Android cross-build
 
-The APKs run on Android 7 (API 24) and later on 64-bit devices. Both Vulkan and OpenGL ES 3.0 are
-marked optional in `android/AndroidManifest.xml`. In `auto` mode, the renderer tries Vulkan
-(`SDL_GPU` SPIR-V) first, falls back to hardware OpenGL ES (`opengles2`), and then to the software
-rasterizer. The package targets API 35. The default preset builds command-line executables;
-`make android` builds the shared libraries for the SDL activities. Bionic provides `backtrace`
-starting at API 33, so builds targeting older APIs omit current-thread backtraces. SDL uses OpenSL
-ES when AAudio is unavailable.
+The APKs run on Android 7 (API 24) and later on 64-bit devices. Vulkan is marked optional in
+`android/AndroidManifest.xml`. In `auto` mode, the renderer tries Vulkan (`SDL_GPU` SPIR-V) first
+and falls back to the software rasterizer. The package targets API 35. The default preset builds
+command-line executables; `make android` builds the shared libraries for the SDL activities. Bionic
+provides `backtrace` starting at API 33, so builds targeting older APIs omit current-thread
+backtraces. SDL uses OpenSL ES when AAudio is unavailable.
 
 On Linux x64, install the Android NDK (tested with r30), Android SDK Platform 35, SDK Build Tools
 35.0.0 and a JDK with Java 11 support. Run `make setup` first. `make android` configures, builds and
@@ -215,12 +214,11 @@ and two BIN tracks listed in `third_party/bof3-decomp/config/disc.toml`. Players
 folder (scanned 1 level deep if a parent folder is chosen) or select the CUE and BIN files directly
 via Android's Storage Access Framework, monitor real-time SHA-1 verification progress with cancel
 support, re-verify or atomically replace an installed disc (about 480 MB in private app storage),
-view local save and mod counts, inspect detected Vulkan and OpenGL ES capabilities, choose a
-persistent renderer backend (`Auto`, `Vulkan`, `OpenGL ES`, or `Software` passed via
-`--renderer=<mode>`), and jump directly into Settings, Mods, or Saves through
-`--open-menu settings|mods|saves`. The package contains no disc data, and `android/build.py`
-excludes any 60fps, movie, or opening video assets from APKs (`make android-test` verifies this
-rule).
+view local save and mod counts, inspect detected Vulkan capabilities, choose a persistent renderer
+backend (`Vulkan`, `Auto`, or `Software` passed via `--renderer=<mode>`), and jump directly into
+Settings, Mods, or Saves through `--open-menu settings|mods|saves`. The package contains no disc
+data, and `android/build.py` excludes any 60fps, movie, or opening video assets from APKs
+(`make android-test` verifies this rule).
 
 Touch controls appear on touch-first devices, fade out smoothly when a physical USB or Bluetooth
 controller connects (with active touch inputs released immediately), and restore immediately on

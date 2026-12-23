@@ -9,6 +9,7 @@
 #include "platform/video/gpu_frame_replay.h"
 #include "platform/video/hdr_color.h"
 #include "platform/video/quad_geometry.h"
+#include "platform/video/sdl/vulkan_device.h"
 #include "platform/video/shader_hot_reload.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
@@ -124,6 +125,7 @@ CreateGraphicsPipeline(SDL_GPUShader* vs, SDL_GPUShader* fs, SDL_GPUTextureForma
         num_targets = 2U;
     }
     SDL_GPUGraphicsPipelineCreateInfo info{};
+    info.rasterizer_state.enable_depth_clip = true;
     info.vertex_shader = vs;
     info.fragment_shader = fs;
     if (!attribs.empty())
@@ -558,8 +560,8 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
 {
     const char* debug_env = core::GetEnv("PLATFORM_GPU_DEBUG");
     const bool debug_mode = debug_env != nullptr && debug_env[0] == '1';
-    ActiveGPU().res.device.reset(
-        SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, debug_mode, "vulkan"));
+    VulkanDeviceProfile negotiated{};
+    ActiveGPU().res.device.reset(platform::CreateVulkanGpuDevice(debug_mode, &negotiated));
     if (!ActiveGPU().res.device)
     {
         const char* sdl_err = SDL_GetError();
@@ -568,12 +570,20 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
             sdl_err));
         return false;
     }
-    const auto caps = ProbeGpuFeatureCapabilities(ActiveGPU().res.device.get(), headless);
+    auto caps = ProbeGpuFeatureCapabilities(ActiveGPU().res.device.get(), headless);
+    caps.vulkan_api_major = negotiated.api_major;
+    caps.vulkan_api_minor = negotiated.api_minor;
+    caps.device_features = negotiated.features;
     ActiveGPU().present.feature_caps = caps;
     core::Log::Info(
-        "psyz", "GPU driver={} tier={} depth_mrt={} hdr_float={} compute={} msaa4x={} sw={}",
-        caps.driver, GpuFeatureTierName(caps.tier), caps.supports_scene_depth_mrt,
-        caps.supports_hdr_float, caps.supports_compute, caps.supports_msaa_4x, caps.is_software);
+        "psyz",
+        "GPU driver={} api={}.{} tier={} depth_mrt={} hdr_float={} compute={} msaa4x={} "
+        "sw={} aniso={} depth_clamp={} clip_dist={} indirect_fi={}",
+        caps.driver, caps.vulkan_api_major, caps.vulkan_api_minor, GpuFeatureTierName(caps.tier),
+        caps.supports_scene_depth_mrt, caps.supports_hdr_float, caps.supports_compute,
+        caps.supports_msaa_4x, caps.is_software, caps.device_features.anisotropy,
+        caps.device_features.depth_clamping, caps.device_features.clip_distance,
+        caps.device_features.indirect_draw_first_instance);
 
     ActiveGPU().res.headless_mode = headless;
     ActiveGPU().res.window = headless ? nullptr : window;
@@ -586,11 +596,14 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
     if (SDL_ClaimWindowForGPUDevice(ActiveGPU().res.device.get(), ActiveGPU().res.window))
     {
         ActiveGPU().res.window_claim.Reset(ActiveGPU().res.device.get(), ActiveGPU().res.window);
+        return true;
     }
-    else
+    if (!IsWindowlessVideoDriver())
     {
-        core::Log::Warn("psyz", "no swapchain, presentation disabled: {}", SDL_GetError());
+        SetHostInitError(std::format("Vulkan presentation failed ({}).", SDL_GetError()));
+        return false;
     }
+    core::Log::Warn("psyz", "no swapchain, presentation disabled: {}", SDL_GetError());
     return true;
 }
 
@@ -3255,6 +3268,66 @@ bool CSDL3Video::RestoreSnapshot(std::span<const std::uint8_t> vram_in,
                                  std::span<const std::uint8_t> gpu_in)
 {
     return RestoreVRAMAndGPUSnapshot(vram_in, gpu_in);
+}
+
+namespace
+{
+// Upgrade rule: bump profile/options (including SDL_GPUVulkanOptions::feature_list for Vulkan
+// 1.1/1.2/1.3 features) only when adding rendering passes that consume them, and gate samplers
+// and passes on GpuFeatureCapabilities.
+constexpr std::array<VulkanDeviceProfile, 4> kVulkanProfiles{{
+    {.api_major = 1U, .api_minor = 3U, .features = {.anisotropy = true}},
+    {.api_major = 1U, .api_minor = 1U, .features = {.anisotropy = true}},
+    {.api_major = 1U, .api_minor = 0U, .features = {.anisotropy = true}},
+    {.api_major = 1U, .api_minor = 0U, .features = {}},
+}};
+
+SDL_GPUDevice* TryCreateVulkanDeviceWithProfile(bool debug_mode, const VulkanDeviceProfile& profile)
+{
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    if (props == 0)
+    {
+        return nullptr;
+    }
+    SDL_GPUVulkanOptions vk_opts{};
+    vk_opts.vulkan_api_version = MakeVulkanApiVersion(profile.api_major, profile.api_minor);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug_mode);
+    SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
+    SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vk_opts);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN,
+                           profile.features.anisotropy);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN,
+                           profile.features.depth_clamping);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN,
+                           profile.features.clip_distance);
+    SDL_SetBooleanProperty(props,
+                           SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN,
+                           profile.features.indirect_draw_first_instance);
+    SDL_GPUDevice* dev = SDL_CreateGPUDeviceWithProperties(props);
+    SDL_DestroyProperties(props);
+    return dev;
+}
+} // namespace
+
+SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanDeviceProfile* negotiated_out)
+{
+    for (const VulkanDeviceProfile& profile : kVulkanProfiles)
+    {
+        if (SDL_GPUDevice* dev = TryCreateVulkanDeviceWithProfile(debug_mode, profile))
+        {
+            if (negotiated_out != nullptr)
+            {
+                *negotiated_out = profile;
+            }
+            return dev;
+        }
+    }
+    if (negotiated_out != nullptr)
+    {
+        *negotiated_out = {};
+    }
+    return nullptr;
 }
 
 CSDL3Video& DefaultVideo() noexcept
