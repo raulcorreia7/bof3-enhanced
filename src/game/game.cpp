@@ -58,6 +58,7 @@ extern "C"
     void SpriteWorldPosition(const void* packet, float* out_x, float* out_y, float* out_z,
                              bool* out_valid);
     std::uint16_t ObservedArea(void);
+    int NativeIsLoadingTransition(void);
     int NativeHasResumeSites(void);
     std::int32_t ResumeGameLoop(void);
     int OpenCardSaveNative(void);
@@ -242,6 +243,7 @@ const runtime::Game& GameDescriptor()
         },
         .set_vanilla_mode = &SetVanillaMode,
         .native_hooks = &NativeHookBindings(),
+        .is_loading_transition = []() { return NativeIsLoadingTransition() != 0; },
     };
     return kGame;
 }
