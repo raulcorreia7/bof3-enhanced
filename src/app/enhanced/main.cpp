@@ -345,7 +345,7 @@ int main(int argc, char** argv)
         .edition = "enhanced",
         .path = "static",
     });
-    bof3::SetFieldCameraHost(MakeFieldCameraHost());
+    bof3::HookSystem::SetFieldCameraHost(MakeFieldCameraHost());
     const runtime::Game game = bof3::EnhancedGame();
     return runtime::GameMain(argc, argv, game, &bof3::ExportText);
 #endif

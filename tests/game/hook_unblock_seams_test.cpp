@@ -135,12 +135,12 @@ void TestTableBaseAndVanillaBypass()
     Check(Port_HookTableCount("items", 92U) == 92U);
 
     bof3::HookSystem::TableBases::Set("items", &expanded_items);
-    bof3::SetHookTableCount("items", 512U);
+    bof3::HookSystem::TableCounts::Set("items", 512U);
     Check(Port_HookTableBase("items", &retail_items) == &expanded_items);
     Check(Port_HookTableCount("items", 92U) == 512U);
 
     bof3::HookSystem::TableBases::Set("custom_mod_table", &custom_table);
-    bof3::SetHookTableCount("custom_mod_table", 1024U);
+    bof3::HookSystem::TableCounts::Set("custom_mod_table", 1024U);
     Check(Port_HookTableBase("custom_mod_table", &retail_items) == &custom_table);
     Check(Port_HookTableCount("custom_mod_table", 16U) == 1024U);
 
@@ -157,7 +157,7 @@ void TestTableBaseAndVanillaBypass()
 
     bof3::HookSystem::SetVanillaMode(false);
     bof3::HookSystem::TableBases::Clear("items");
-    bof3::ClearHookTableCount("items");
+    bof3::HookSystem::TableCounts::Clear("items");
     Check(Port_HookTableBase("items", &retail_items) == &retail_items);
     Check(Port_HookTableCount("items", 92U) == 92U);
     bof3::HookSystem::ResetAll();

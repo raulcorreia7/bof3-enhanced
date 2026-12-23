@@ -62,14 +62,14 @@ const ModHook* FindIndexedModEntry(std::span<const std::int16_t> index,
 }
 
 void ApplyToggleList(const ModHost& host, std::span<const ModHook> hooks,
-                     void (*setter)(int, bool) noexcept, std::string_view kind) noexcept
+                     bof3::HookToggleDomain domain, std::string_view kind) noexcept
 {
     for (const ModHook& hook : hooks)
     {
         const int state = host.toggle(host.context, &hook);
         if (state >= 0)
         {
-            setter(hook.id, state != 0);
+            bof3::HookSystem::SetToggle(domain, bof3::HookToggleLayer::Mod, hook.id, state != 0);
             core::Log::Debug("hooks", "mod toggle {}={} enabled={}", kind, hook.api, state != 0);
         }
     }
@@ -141,7 +141,7 @@ void SetAllFuncHandlers(HookFuncFn fn) noexcept
 {
     for (const ModHook& func : kModFuncs)
     {
-        SetHookFuncHandler(func.id, fn);
+        HookSystem::BindFunc(func.id, fn);
     }
 }
 
@@ -149,23 +149,24 @@ void BindModHandlers(const ModHost* host) noexcept
 {
     if (host == nullptr)
     {
-        SetHookListener(HookSlot::Mod, nullptr);
+        HookSystem::BindListener(HookSlot::Mod, nullptr);
         SetAllFuncHandlers(nullptr);
-        SetHookTableBaseHandler(nullptr);
-        SetHookCapHandler(nullptr);
-        SetHookOverlayDispatchHandler(nullptr);
-        SetHookScriptOpcodeHandler(nullptr);
-        SetHookEmiLoadEntryHandler(nullptr);
+        HookSystem::TableBases::BindResolver(nullptr);
+        HookSystem::Caps::BindResolver(nullptr);
+        HookSystem::BindOverlayDispatch(nullptr);
+        HookSystem::BindScriptOpcodeFallback(nullptr);
+        HookSystem::BindEmiLoadEntry(nullptr);
         return;
     }
-    SetHookListener(HookSlot::Mod, &ModListenerInstance());
+    HookSystem::BindListener(HookSlot::Mod, &ModListenerInstance());
     SetAllFuncHandlers(host->func_call != nullptr ? &ModHookFuncCall : nullptr);
-    SetHookTableBaseHandler(host->table_base != nullptr ? &ModHookTableBase : nullptr);
-    SetHookCapHandler(host->cap != nullptr ? &ModHookCap : nullptr);
-    SetHookOverlayDispatchHandler(host->overlay_dispatch != nullptr ? &ModHookOverlayDispatch
-                                                                    : nullptr);
-    SetHookScriptOpcodeHandler(host->script_opcode != nullptr ? &ModHookScriptOpcode : nullptr);
-    SetHookEmiLoadEntryHandler(host->emi_load_entry != nullptr ? &ModHookEmiLoadEntry : nullptr);
+    HookSystem::TableBases::BindResolver(host->table_base != nullptr ? &ModHookTableBase : nullptr);
+    HookSystem::Caps::BindResolver(host->cap != nullptr ? &ModHookCap : nullptr);
+    HookSystem::BindOverlayDispatch(host->overlay_dispatch != nullptr ? &ModHookOverlayDispatch
+                                                                      : nullptr);
+    HookSystem::BindScriptOpcodeFallback(host->script_opcode != nullptr ? &ModHookScriptOpcode
+                                                                        : nullptr);
+    HookSystem::BindEmiLoadEntry(host->emi_load_entry != nullptr ? &ModHookEmiLoadEntry : nullptr);
 }
 } // namespace
 
@@ -191,7 +192,7 @@ bool SetModHost(const ModHost* host) noexcept
     if (host == nullptr)
     {
         BindModHandlers(nullptr);
-        ClearModHookOverrides();
+        HookSystem::ClearModToggles();
         core::Log::Debug("hooks", "uninstalled ModHost");
         return true;
     }
@@ -351,13 +352,13 @@ int ModHookEmiLoadEntry(std::uint32_t load_arg, std::uint32_t first_word, std::u
 
 void ApplyModToggles() noexcept
 {
-    ClearModHookOverrides();
+    HookSystem::ClearModToggles();
     if (s_host == nullptr || s_host->toggle == nullptr)
     {
         return;
     }
-    ApplyToggleList(*s_host, kModFixes, &SetModHookFix, "fix");
-    ApplyToggleList(*s_host, kModFeatures, &SetModHookFeature, "feature");
+    ApplyToggleList(*s_host, kModFixes, HookToggleDomain::Fix, "fix");
+    ApplyToggleList(*s_host, kModFeatures, HookToggleDomain::Feature, "feature");
 }
 
 }

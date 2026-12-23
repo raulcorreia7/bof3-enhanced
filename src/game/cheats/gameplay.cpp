@@ -60,12 +60,12 @@ struct ManagedHookCap
     {
         if (enable)
         {
-            SetHookCap(name, limit);
+            HookSystem::Caps::Set(name, limit);
             active = true;
         }
         else if (active)
         {
-            ClearHookCap(name);
+            HookSystem::Caps::Clear(name);
             active = false;
         }
     }
@@ -210,7 +210,8 @@ void OnGameplayGameLoaded()
 
 void ApplyCheats(const runtime::CheatFrame& raw_frame)
 {
-    const runtime::CheatFrame frame = IsVanillaMode() ? runtime::CheatFrame{} : raw_frame;
+    const runtime::CheatFrame frame =
+        HookSystem::IsVanillaMode() ? runtime::CheatFrame{} : raw_frame;
     CheatSetNoEncounters((frame.no_random_encounters || frame.encounter_rate_percent <= 0) ? 1 : 0);
     SetFastRunSpeed(frame.fast_run_speed_percent);
     SetFastRun(frame.fast_run ? 1 : 0);
@@ -248,11 +249,11 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
     EnsureLifecycleRegistered();
     Rewards_SetGameLoadedFn(&OnGameplayGameLoaded);
     Rewards_Configure(&options);
-    SetHookHandlers(&Rewards_FilterValue, &Rewards_OnEvent);
+    HookSystem::BindSlot(HookSlot::Gameplay, &Rewards_FilterValue, &Rewards_OnEvent);
     const bool hook_level_up =
         frame.level_lock != 0U || frame.max_level > runtime::detail::kMaxLevelRetail;
-    SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(),
-                       hook_level_up ? &Rewards_HandleLevelUpFunc : nullptr);
+    HookSystem::BindFunc(Rewards_CharApplyLevelUpsFuncId(),
+                         hook_level_up ? &Rewards_HandleLevelUpFunc : nullptr);
     PartyEditorDropRegrantedAbilities();
 }
 
@@ -392,7 +393,7 @@ void ResetGameplay()
     {
         cap.Apply(false, 0);
     }
-    SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(), nullptr);
+    HookSystem::BindFunc(Rewards_CharApplyLevelUpsFuncId(), nullptr);
     SetFastRun(0);
     SetFastRunSpeed(runtime::kFastRunSpeedDefaultPercent);
     EnsureLifecycleRegistered();
