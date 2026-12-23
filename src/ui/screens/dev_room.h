@@ -21,6 +21,7 @@ struct OverlayState;
 
 namespace ui
 {
+class Localization;
 
 inline constexpr int kDevRoomVisibleRows = 12;
 
@@ -93,6 +94,7 @@ struct DevRoomState
     std::vector<int> visible;
     std::vector<std::string> details;
     std::vector<DevRoomActionView> actions;
+    const Localization* localization = nullptr;
 };
 
 void DevRoomInitState(DevRoomState& st, const runtime::DevRoom& svc);

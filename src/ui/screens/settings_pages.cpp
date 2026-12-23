@@ -139,7 +139,8 @@ void AddLanguageRow(OverlayState& ov, ui::PageBuilder& builder)
         translated == kLabel ? std::string(kLabel) : std::format("{} / {}", kLabel, translated);
     const auto help = ov.localization.Text(
         "action.language.help",
-        "Change the menu language. Game dialogue stays in its original language.");
+        "Change the menu and in-game text language (items, equipment, abilities, characters, "
+        "masters, areas). Story dialogue uses localization/ tables or imported regional discs.");
     ui::Row row = ui::Choice(
         std::move(label), ov.cfg.languages, ov.cfg.language_index,
         [&ov](int index)
@@ -1342,9 +1343,22 @@ void BuildLanguagesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     OverlayState& ov = *context.overlay;
     builder.Group("Language", "group:language");
     AddLanguageRow(ov, builder);
+    const bool game_text_active = ov.localization.ContainsPrefix("game.") ||
+                                  ov.localization.ContainsPrefix("master.") ||
+                                  ov.localization.ContainsPrefix("area.");
+    ui::Row game_status =
+        ui::Header(std::format("Game Text: {}", game_text_active ? "Active" : "Menu only"));
+    game_status.id = "languages.game_text_status";
+    game_status.help =
+        "Shows whether translated in-game tables ([game.*], [master], [area]) are active. "
+        "Place override tables under localization/ or import regional story dialogue with "
+        "tools/import_localization.py.";
+    builder.Add(std::move(game_status));
     ui::Row packs = ui::Header("Language Packs");
     packs.id = "languages.packs";
-    packs.help = "Language pack catalogs load from languages/languages.pk4 next to the executable.";
+    packs.help = "Language pack catalogs load from languages/languages.pk4 next to the executable. "
+                 "Modular override tables load from localization/ and story dialogue can be "
+                 "imported from regional discs via tools/import_localization.py.";
     builder.Add(std::move(packs));
     builder.EndGroup();
 }

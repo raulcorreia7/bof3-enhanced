@@ -3,6 +3,7 @@
 #include "base/build_info.h"
 #include "base/strings.h"
 #include "engine/input/keybindings.h"
+#include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "runtime/dev_room.h"
 #include "runtime/ui_skin.h"
@@ -510,13 +511,24 @@ void AppendDisabledRow(DevRoomState& st, std::string label)
     AppendRow(st, std::move(row));
 }
 
+std::string_view LocalizeDevRoomEntry(const DevRoomState& st, std::string_view prefix, int id,
+                                      std::string_view fallback)
+{
+    if (st.localization == nullptr)
+    {
+        return fallback;
+    }
+    return st.localization->Text(std::format("{}.{}", prefix, id), fallback);
+}
+
 void RefreshAreaRows(DevRoomState& st, [[maybe_unused]] const runtime::DevRoom& svc)
 {
     for (const runtime::DevRoomArea& area : st.areas)
     {
         DevRoomRow row{};
         row.id = area.id;
-        row.label = std::format("{:03d}  {}", area.id, area.name);
+        row.label = std::format("{:03d}  {}", area.id,
+                                LocalizeDevRoomEntry(st, "area", area.id, area.name));
         AppendRow(st, std::move(row));
     }
 }
@@ -632,7 +644,8 @@ void RefreshMasterRows(DevRoomState& st, [[maybe_unused]] const runtime::DevRoom
     {
         DevRoomRow row{};
         row.id = master.id;
-        row.label = std::format("{:03d}  {}", master.id, master.name);
+        row.label = std::format("{:03d}  {}", master.id,
+                                LocalizeDevRoomEntry(st, "master", master.id, master.name));
         AppendRow(st, std::move(row));
     }
 }
@@ -1083,7 +1096,7 @@ void SelectMasterRow(DevRoomState& st, const runtime::DevRoom& svc, const DevRoo
     runtime::DevRoomMaster master{};
     if (svc.master != nullptr && svc.master(row.id, master))
     {
-        st.details.emplace_back(master.name);
+        st.details.emplace_back(LocalizeDevRoomEntry(st, "master", master.id, master.name));
         st.details.push_back(
             std::format("HP {:+d}  AP {:+d}  PWR {:+d}  DEF {:+d}  AGI {:+d}  INT {:+d}",
                         master.hp_bonus, master.ap_bonus, master.power_bonus, master.defense_bonus,
@@ -3353,6 +3366,7 @@ void OpenDevRoom(OverlayState& ov, int room, int tab)
     {
         svc->load_catalog(ov.cfg.disc);
     }
+    ov.dev_room.localization = &ov.localization;
     ui::DevRoomInitState(ov.dev_room, *svc);
     if (tab >= 0)
     {
@@ -3376,6 +3390,7 @@ void DrawDevRoomMode(OverlayState& ov)
     {
         return;
     }
+    ov.dev_room.localization = &ov.localization;
     EnsureSkinAtlasLoaded(ov);
     const float wheel = ov.active_backend->Input().mouse_wheel;
     if (wheel != 0.0F && ov.cfg.game != nullptr)
