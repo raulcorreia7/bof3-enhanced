@@ -318,6 +318,10 @@ int main(int argc, char** argv)
 #endif
 {
 #ifdef BOF3_HAS_UPDATER
+    if (core::IsUpdateHelperInvocation(argc, argv))
+    {
+        return core::RunUpdateHelper(argc, argv);
+    }
     if (const auto cli_exit = MaybeRunUpdateCli(argc, argv))
     {
         return *cli_exit;

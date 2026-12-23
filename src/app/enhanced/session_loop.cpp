@@ -1122,7 +1122,7 @@ public:
 
     bool Tick()
     {
-        if (m_host.ShouldQuit())
+        if (m_host.ShouldQuit() || m_app.updater.QuitRequested())
         {
             return false;
         }

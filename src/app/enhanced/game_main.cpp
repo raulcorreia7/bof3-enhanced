@@ -164,6 +164,11 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
         ShutdownSession(app, 1, "runtime setup failed");
         return 1;
     }
+    if (app.update_relaunch_pending)
+    {
+        ShutdownSession(app, 0, "relaunching after pending update");
+        return 0;
+    }
     if (!PrepareInitialSimOptions(app))
     {
         ShutdownSession(app, kUsageExitCode, "invalid initial snapshot or simulation setup");
