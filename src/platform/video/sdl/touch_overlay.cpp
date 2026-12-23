@@ -352,7 +352,6 @@ void TouchOverlay::OnPrepare(SDL_GPUCommandBuffer* cmd)
 
 void TouchOverlay::OnRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
 {
-    EnsureSwapchainPipeline();
     int width = 0;
     int height = 0;
     int pixel_width = 0;

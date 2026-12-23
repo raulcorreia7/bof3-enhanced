@@ -165,13 +165,19 @@ enum class OverlayFocusOwner : std::uint8_t
     UpdateBanner,
 };
 
+enum class OverlayBackendPhase : std::uint8_t
+{
+    Uninstalled = 0,
+    InstalledPendingGpu,
+    Ready,
+};
+
 struct OverlayState
 {
     OverlayConfig cfg;
     BootPhase boot_phase = BootPhase::Running;
     BootPromptState boot;
-    bool installed = false;
-    bool gpu_ready = false;
+    OverlayBackendPhase backend_phase = OverlayBackendPhase::Uninstalled;
     SDL_Window* window = nullptr;
     SDL_GPUDevice* device = nullptr;
     SDL_GPUTextureFormat target_format = SDL_GPU_TEXTUREFORMAT_INVALID;
@@ -245,6 +251,16 @@ struct OverlayState
     std::uint16_t last_game_pad = 0;
     ui::detail::UpdatePromptState update_prompt;
     OverlayFocusOwner focus_owner = OverlayFocusOwner::Game;
+
+    [[nodiscard]] bool IsInstalled() const noexcept
+    {
+        return backend_phase != OverlayBackendPhase::Uninstalled;
+    }
+
+    [[nodiscard]] bool IsGpuReady() const noexcept
+    {
+        return backend_phase == OverlayBackendPhase::Ready;
+    }
 };
 
 } // namespace runtime
@@ -275,6 +291,7 @@ void SyncEffectiveVsync(const runtime::OverlayState& ov);
 void ApplyOverlayRuntimeSettings(const runtime::OverlayState& ov);
 void SaveCurrentSettings(runtime::OverlayState& ov);
 void SaveCurrentKeybindings(runtime::OverlayState& ov);
+void SyncOverlayInputLayer(const runtime::OverlayState& ov);
 void SetMode(runtime::OverlayState& ov, runtime::OverlayMode next);
 void OpenMenuOnTab(runtime::OverlayState& ov, std::string_view tab_id);
 void EnsureMenuHost(runtime::OverlayState& ov);

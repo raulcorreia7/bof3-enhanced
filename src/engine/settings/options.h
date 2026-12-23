@@ -5,6 +5,7 @@
 #include "api/runtime/gameplay.h"
 #include "base/clock.h"
 #include "engine/input/keybindings.h"
+#include "engine/settings/paths.h"
 #include "engine/settings/video_settings.h"
 #include "features/cheats/cheats.h"
 #include "runtime/game.h"
