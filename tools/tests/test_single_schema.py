@@ -78,7 +78,7 @@ def _is_allowed_negative_fixture(rel_path: str, line: str, prev_line: str) -> bo
         return True
     if rel_path == "tests/features/mod_profile_test.cpp" and '"schema_version = 2' in line:
         return True
-    if rel_path == "tests/runtime/engine_test.cpp" and '"schema_version = 2' in line:
+    if rel_path == "tests/runtime/engine_test_settings.cpp" and '"schema_version = 2' in line:
         return True
     return rel_path == "tests/runtime/save_cli_test.cpp" and ".schema_version =" in line
 
