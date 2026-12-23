@@ -36,21 +36,6 @@ constexpr std::string_view kLauncherExeName = "bof3-launcher.exe";
 #else
 constexpr std::string_view kLauncherExeName = "bof3-launcher";
 #endif
-
-constexpr std::size_t kMaxPromptSummaryChars = 160U;
-
-[[nodiscard]] std::string MakePromptSummary(std::string_view notes, std::string_view fallback)
-{
-    const std::string_view src = notes.empty() ? fallback : notes;
-    if (src.size() <= kMaxPromptSummaryChars)
-    {
-        return std::string(src);
-    }
-    constexpr std::size_t kEllipsisLen = 3U;
-    std::string out(src.substr(0U, kMaxPromptSummaryChars - kEllipsisLen));
-    out.append("...");
-    return out;
-}
 } // namespace
 
 std::filesystem::path SelectUpdateHelperExecutable(const std::filesystem::path& install_dir,
@@ -69,6 +54,24 @@ std::filesystem::path SelectUpdateHelperExecutable(const std::filesystem::path& 
 }
 
 #ifdef BOF3_HAS_UPDATER
+
+namespace
+{
+constexpr std::size_t kMaxPromptSummaryChars = 160U;
+
+[[nodiscard]] std::string MakePromptSummary(std::string_view notes, std::string_view fallback)
+{
+    const std::string_view src = notes.empty() ? fallback : notes;
+    if (src.size() <= kMaxPromptSummaryChars)
+    {
+        return std::string(src);
+    }
+    constexpr std::size_t kEllipsisLen = 3U;
+    std::string out(src.substr(0U, kMaxPromptSummaryChars - kEllipsisLen));
+    out.append("...");
+    return out;
+}
+} // namespace
 
 struct SessionUpdater::Impl
 {

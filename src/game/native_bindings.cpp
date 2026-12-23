@@ -1777,10 +1777,12 @@ extern "C"
 
     static int s_fast_run = 0;
     static int s_fast_run_speed = runtime::kFastRunSpeedDefaultPercent;
+    static int s_scaled_walk_depth = 0;
     static std::array<int, kFastRunMemberSlots> s_fast_run_accum{};
 
     void ResetFastRunCadence()
     {
+        s_scaled_walk_depth = 0;
         s_fast_run_accum.fill(0);
     }
 
@@ -1862,13 +1864,15 @@ extern "C"
 
     static void RunWithScaledWalkSpeed(int include_followers, void (*retail_fn)())
     {
-        if (CanBoostRunSpeed(include_followers))
+        if (s_scaled_walk_depth == 0 && CanBoostRunSpeed(include_followers))
         {
             const int slot = FastRunMemberSlot((const Actor*)g_Self);
             const u8 saved_speed = g_Game.current->u.field.counter.unsigned_value;
             g_Game.current->u.field.counter.unsigned_value =
                 static_cast<u8>(SelectWalkSpeedIndex(slot, static_cast<int>(saved_speed)));
+            ++s_scaled_walk_depth;
             retail_fn();
+            --s_scaled_walk_depth;
             g_Game.current->u.field.counter.unsigned_value = saved_speed;
             return;
         }

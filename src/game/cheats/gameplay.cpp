@@ -172,7 +172,7 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
     const runtime::CheatFrame frame = IsVanillaMode() ? runtime::CheatFrame{} : raw_frame;
     CheatSetNoEncounters((frame.no_random_encounters || frame.encounter_rate_percent <= 0) ? 1 : 0);
     SetFastRunSpeed(frame.fast_run_speed_percent);
-    SetFastRun((frame.fast_run || frame.always_run) ? 1 : 0);
+    SetFastRun(frame.fast_run ? 1 : 0);
     if (frame.restore_party)
     {
         CheatRestorePartyHpAp();

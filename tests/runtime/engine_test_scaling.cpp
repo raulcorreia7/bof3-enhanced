@@ -1677,6 +1677,8 @@ void CheckGameplayPresets()
             Settings s{};
             ApplyScalingPreset(s, p);
             CHECK(DetectScalingPreset(s) == p);
+            CHECK(s.cheats.monster_level_scaling == runtime::kAreaScalingOff);
+            CHECK(s.cheats.difficulty_scaling_mode != runtime::kDifficultyModeEnemyLevel);
         }
         Settings ch{};
         ApplyScalingPreset(ch, static_cast<int>(ScalingPreset::ChallengePlus));
