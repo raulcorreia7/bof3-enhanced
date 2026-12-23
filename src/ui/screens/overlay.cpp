@@ -840,7 +840,7 @@ constexpr std::array<CaptureRoute, 17> kCaptureRoutes = {{
 
 const CaptureRoute* FindCaptureRoute(std::string_view name)
 {
-    const auto* const it = std::ranges::find(kCaptureRoutes, name, &CaptureRoute::name);
+    const auto it = std::ranges::find(kCaptureRoutes, name, &CaptureRoute::name);
     return it == kCaptureRoutes.end() ? nullptr : &*it;
 }
 

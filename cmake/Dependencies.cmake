@@ -227,6 +227,9 @@ elseif(BOF3_SDL AND _bof3_sdl_dir)
         set(SDL_SHARED ON CACHE BOOL "" FORCE)
         set(SDL_STATIC OFF CACHE BOOL "" FORCE)
     endif()
+    if(EMSCRIPTEN)
+        set(SDL_OPENGLES ON CACHE BOOL "" FORCE)
+    endif()
     add_subdirectory("${_bof3_sdl_dir}" "${CMAKE_CURRENT_BINARY_DIR}/third_party/SDL" SYSTEM EXCLUDE_FROM_ALL)
     get_property(
         _bof3_sdl_targets

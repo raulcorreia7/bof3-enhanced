@@ -4,7 +4,7 @@
   const DISC_DIR = "/disc";
   const MODS_DIR = "/mods";
   const CATALOGS_DIR = "/catalogs";
-  const ACCEPTED_DISC_EXT = [".7z", ".zip", ".cue", ".bin", ".iso", ".bfs"];
+  const ACCEPTED_DISC_EXT = [".7z", ".zip", ".cue", ".bin", ".img", ".raw", ".iso", ".bfs"];
   const ACCEPTED_SAVE_EXT = [".mcr", ".mcd", ".srm", ".bof3save"];
   const SOURCES = window.BOF3Sources;
   const EXTRACTOR = window.BOF3ArchiveExtractor;
@@ -14,7 +14,12 @@
   let saveBackend = "idbfs";
   let activeConfig = null;
   let sourcesReady = false;
+  let runtimeReady = false;
+  let engineStarted = false;
+  let configuredRuntimeArgs = [];
+  let pendingLaunchMount = null;
 
+  const canvasEl = document.getElementById("canvas");
   const logEl = document.getElementById("console-log");
   const sourcesStatusEl = document.getElementById("sources-status");
   const discStatusEl = document.getElementById("disc-status");
@@ -27,7 +32,11 @@
   const progressEl = document.getElementById("load-progress");
   const dropZoneEl = document.getElementById("drop-zone");
   const dropOverlayEl = document.getElementById("drop-overlay");
+  const overlayTitleEl = document.getElementById("overlay-title");
+  const overlayHintEl = document.getElementById("overlay-hint");
   const discInputEl = document.getElementById("disc-input");
+  const discFolderBtnEl = document.getElementById("disc-folder-btn");
+  const discFolderInputEl = document.getElementById("disc-folder-input");
   const importSaveEl = document.getElementById("import-save");
   const exportSaveEl = document.getElementById("export-save");
   const syncSavesEl = document.getElementById("sync-saves");
@@ -40,12 +49,60 @@
     logEl.scrollTop = logEl.scrollHeight;
   }
 
-  function setPill(el, text, ok) {
+  function setPill(el, text, ok, isError) {
     if (!el) {
       return;
     }
     el.textContent = text;
-    el.className = ok ? "pill pill-ok" : "pill pill-muted";
+    if (isError) {
+      el.className = "pill pill-error";
+    } else {
+      el.className = ok ? "pill pill-ok" : "pill pill-muted";
+    }
+  }
+
+  function setOverlayStatus(title, hint, isError) {
+    if (dropOverlayEl) {
+      dropOverlayEl.classList.remove("hidden");
+      dropOverlayEl.classList.toggle("error", Boolean(isError));
+    }
+    if (overlayTitleEl && title !== undefined) {
+      overlayTitleEl.textContent = title;
+    }
+    if (overlayHintEl && hint !== undefined) {
+      overlayHintEl.textContent = hint;
+    }
+  }
+
+  function hideOverlay() {
+    if (dropOverlayEl) {
+      dropOverlayEl.classList.remove("error");
+      dropOverlayEl.classList.add("hidden");
+    }
+  }
+
+  function resumeWebAudio() {
+    try {
+      const ctx = window.Module && window.Module.SDL3 && window.Module.SDL3.audioContext;
+      if (ctx && ctx.state === "suspended" && typeof ctx.resume === "function") {
+        ctx.resume().catch(function () {});
+      }
+    } catch (err) {
+      // Ignore autoplay resume errors until the next user gesture.
+    }
+  }
+
+  function parentDirOf(path) {
+    const idx = path.lastIndexOf("/");
+    return idx > 0 ? path.slice(0, idx) : "";
+  }
+
+  function sanitizeRelativePath(rawPath) {
+    const clean = String(rawPath || "")
+      .replace(/\\/g, "/")
+      .replace(/^(\.\/)+/, "")
+      .replace(/^\/+/, "");
+    return EXTRACTOR ? EXTRACTOR.sanitizeArchivePath(clean) : clean;
   }
 
   function setProgress(label, received, total, fromCache) {
@@ -158,6 +215,46 @@
     });
   }
 
+  function launchEngine(mount) {
+    if (!mount) {
+      return;
+    }
+    if (engineStarted) {
+      appendLog("Engine is already running; reload the page to boot a different disc.");
+      return;
+    }
+    if (!runtimeReady || !window.Module || typeof window.Module.callMain !== "function") {
+      pendingLaunchMount = mount;
+      setOverlayStatus("Waiting for WebAssembly runtime...", "Your disc is queued to boot automatically.");
+      appendLog("Disc mounted; waiting for WebAssembly runtime before launching.");
+      return;
+    }
+    pendingLaunchMount = null;
+    const discPath = mount.cuePath || mount.bfsPath || DISC_DIR;
+    const args = ["--disc", discPath].concat(configuredRuntimeArgs);
+    setOverlayStatus("Starting engine...", "Booting " + discPath);
+    appendLog("Launching engine: bof3-enhanced " + args.join(" "));
+    try {
+      window.Module.callMain(args);
+    } catch (err) {
+      if (err === "unwind" || (err && err.name === "ExitStatus" && err.status === 0)) {
+        // Normal Emscripten main-loop unwind.
+      } else {
+        const msg = String(err && err.message ? err.message : err);
+        setPill(discStatusEl, "Boot failed", false, true);
+        setOverlayStatus("Engine failed to start", msg, true);
+        appendLog("Engine boot failed: " + msg);
+        return;
+      }
+    }
+    engineStarted = true;
+    hideOverlay();
+    if (canvasEl && typeof canvasEl.focus === "function") {
+      canvasEl.focus();
+    }
+    resumeWebAudio();
+  }
+
   function reportMountedDisc(mount) {
     if (!mount) {
       return;
@@ -177,9 +274,7 @@
         cacheNote
     );
     setPill(discStatusEl, mount.tracks.length + " track(s) mounted", true);
-    if (dropOverlayEl) {
-      dropOverlayEl.classList.add("hidden");
-    }
+    launchEngine(mount);
   }
 
   async function stageRemoteDisc(disc) {
@@ -211,8 +306,12 @@
             setProgress(name, recv, total, cached);
           },
         });
-        const safeRel = EXTRACTOR ? EXTRACTOR.sanitizeArchivePath(name) : name;
+        const safeRel = sanitizeRelativePath(name);
         const target = DISC_DIR + "/" + safeRel;
+        const parent = parentDirOf(target);
+        if (parent) {
+          ensureDir(parent);
+        }
         window.Module.FS.writeFile(target, bytes);
         stagedFiles.push({ rel: safeRel, path: target, bytes: bytes.byteLength });
         addListItem(discListEl, target + " (" + bytes.byteLength.toLocaleString() + " bytes)");
@@ -226,9 +325,6 @@
         reportMountedDisc({ ...mount, format: "manifest", fromExtractedCache: false });
       } else {
         setPill(discStatusEl, stagedFiles.length + " remote disc file(s) staged", true);
-        if (dropOverlayEl) {
-          dropOverlayEl.classList.add("hidden");
-        }
       }
       return;
     }
@@ -269,9 +365,6 @@
     addListItem(discListEl, target + " (" + bytes.byteLength.toLocaleString() + " bytes)");
     hideProgress();
     setPill(discStatusEl, "1 remote disc file staged", true);
-    if (dropOverlayEl) {
-      dropOverlayEl.classList.add("hidden");
-    }
   }
 
   async function stageRemoteModsAndCatalogs(config) {
@@ -340,10 +433,7 @@
       saveDir = activeConfig.saves.mount;
       defaultCard = activeConfig.saves.default_card;
       saveBackend = activeConfig.saves.backend;
-      const runtimeArgs = SOURCES.buildRuntimeArgs(activeConfig.runtime);
-      if (runtimeArgs.length > 0 && Array.isArray(window.Module.arguments)) {
-        window.Module.arguments.push(...runtimeArgs);
-      }
+      configuredRuntimeArgs = SOURCES.buildRuntimeArgs(activeConfig.runtime);
       appendLog(
         "Loaded sources.toml (schema=" +
           activeConfig.schema +
@@ -363,22 +453,28 @@
     }
   }
 
-  async function writeDiscFiles(fileList) {
-    const files = Array.from(fileList || []).filter((f) =>
-      hasExtension(f.name, ACCEPTED_DISC_EXT)
+  async function writeDiscEntries(entryList) {
+    const entries = (entryList || []).filter((entry) =>
+      entry && entry.file && hasExtension(entry.relPath || entry.file.name, ACCEPTED_DISC_EXT)
     );
-    if (files.length === 0) {
-      appendLog("No supported disc files (.7z, .zip, .cue, .bin, .iso, .bfs) selected.");
+    if (entries.length === 0) {
+      const msg = "No supported disc files (.7z, .zip, .cue, .bin, .img, .raw, .iso, .bfs) found.";
+      appendLog(msg);
+      setOverlayStatus("No supported disc files found", msg, true);
       return;
     }
     if (!ensureDir(DISC_DIR)) {
-      appendLog("Runtime filesystem is not ready yet.");
+      const msg = "Runtime filesystem is not ready yet.";
+      appendLog(msg);
+      setOverlayStatus("Runtime not ready", msg, true);
       return;
     }
     discListEl.innerHTML = "";
     try {
       const stagedFiles = [];
-      for (const file of files) {
+      for (const entry of entries) {
+        const file = entry.file;
+        const relPath = entry.relPath || file.webkitRelativePath || file.name;
         const data = new Uint8Array(await file.arrayBuffer());
         const fmt = EXTRACTOR ? EXTRACTOR.detectArchiveFormat(file.name, data, "auto") : "iso";
         if (EXTRACTOR && (fmt === "7z" || fmt === "zip")) {
@@ -402,8 +498,12 @@
           reportMountedDisc(mount);
           return;
         }
-        const safeRel = EXTRACTOR ? EXTRACTOR.sanitizeArchivePath(file.name) : file.name;
+        const safeRel = sanitizeRelativePath(relPath);
         const target = DISC_DIR + "/" + safeRel;
+        const parent = parentDirOf(target);
+        if (parent) {
+          ensureDir(parent);
+        }
         window.Module.FS.writeFile(target, data);
         stagedFiles.push({ rel: safeRel, path: target, bytes: data.byteLength });
         addListItem(discListEl, target + " (" + file.size.toLocaleString() + " bytes)");
@@ -416,15 +516,124 @@
         });
         reportMountedDisc({ ...mount, format: "local", fromExtractedCache: false });
       } else {
-        setPill(discStatusEl, files.length + " disc file(s) staged", true);
-        if (dropOverlayEl) {
-          dropOverlayEl.classList.add("hidden");
-        }
+        setPill(discStatusEl, entries.length + " disc file(s) staged", true);
       }
     } catch (err) {
       hideProgress();
-      setPill(discStatusEl, "Disc load error", false);
-      appendLog("Disc load failed: " + err);
+      const msg = String(err && err.message ? err.message : err);
+      setPill(discStatusEl, "Disc load error", false, true);
+      setOverlayStatus("Disc load failed", msg, true);
+      appendLog("Disc load failed: " + msg);
+    }
+  }
+
+  async function writeDiscFiles(fileList) {
+    const entries = Array.from(fileList || []).map((file) => ({
+      relPath: file.webkitRelativePath || file.name,
+      file,
+    }));
+    await writeDiscEntries(entries);
+  }
+
+  async function collectDirectoryHandle(dirHandle, prefix, out) {
+    for await (const entry of dirHandle.values()) {
+      const relPath = prefix ? prefix + "/" + entry.name : entry.name;
+      if (entry.kind === "file") {
+        const file = await entry.getFile();
+        out.push({ relPath, file });
+      } else if (entry.kind === "directory") {
+        await collectDirectoryHandle(entry, relPath, out);
+      }
+    }
+  }
+
+  async function pickDiscFolder() {
+    resumeWebAudio();
+    if (typeof window.showDirectoryPicker === "function") {
+      try {
+        const rootHandle = await window.showDirectoryPicker({ mode: "read" });
+        const entries = [];
+        await collectDirectoryHandle(rootHandle, rootHandle.name || "", entries);
+        await writeDiscEntries(entries);
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          return;
+        }
+        appendLog("Directory picker unavailable (" + err + "); falling back to folder input.");
+      }
+    }
+    if (discFolderInputEl) {
+      discFolderInputEl.value = "";
+      discFolderInputEl.click();
+    }
+  }
+
+  function readAllDirectoryEntries(dirReader) {
+    return new Promise((resolve, reject) => {
+      const all = [];
+      function readBatch() {
+        dirReader.readEntries(function (batch) {
+          if (!batch || batch.length === 0) {
+            resolve(all);
+            return;
+          }
+          for (const item of batch) {
+            all.push(item);
+          }
+          readBatch();
+        }, reject);
+      }
+      readBatch();
+    });
+  }
+
+  function readFileFromEntry(fileEntry) {
+    return new Promise((resolve, reject) => {
+      fileEntry.file(resolve, reject);
+    });
+  }
+
+  async function collectFileSystemEntry(entry, prefix, out) {
+    if (!entry) {
+      return;
+    }
+    const relPath = prefix ? prefix + "/" + entry.name : entry.name;
+    if (entry.isFile) {
+      const file = await readFileFromEntry(entry);
+      out.push({ relPath, file });
+    } else if (entry.isDirectory) {
+      const children = await readAllDirectoryEntries(entry.createReader());
+      for (const child of children) {
+        await collectFileSystemEntry(child, relPath, out);
+      }
+    }
+  }
+
+  async function handleDropDataTransfer(dataTransfer) {
+    if (!dataTransfer) {
+      return;
+    }
+    const items = dataTransfer.items;
+    if (items && items.length > 0 && typeof items[0].webkitGetAsEntry === "function") {
+      const roots = [];
+      for (const item of items) {
+        const entry = item.webkitGetAsEntry();
+        if (entry) {
+          roots.push(entry);
+        }
+      }
+      if (roots.length > 0) {
+        const entries = [];
+        for (const root of roots) {
+          await collectFileSystemEntry(root, "", entries);
+        }
+        await writeDiscEntries(entries);
+        return;
+      }
+    }
+    if (dataTransfer.files) {
+      await writeDiscFiles(dataTransfer.files);
     }
   }
 
@@ -474,21 +683,40 @@
   }
 
   window.Module = {
-    canvas: document.getElementById("canvas"),
+    canvas: canvasEl,
     arguments: [],
+    noInitialRun: true,
     print: appendLog,
     printErr: function (text) {
       appendLog("[stderr] " + text);
     },
     preRun: [mountIDBFS],
     onRuntimeInitialized: function () {
+      runtimeReady = true;
       applySourcesConfig();
+      if (pendingLaunchMount) {
+        launchEngine(pendingLaunchMount);
+      }
     },
   };
 
+  if (canvasEl) {
+    canvasEl.addEventListener("pointerdown", resumeWebAudio);
+    canvasEl.addEventListener("keydown", resumeWebAudio);
+  }
   if (discInputEl) {
     discInputEl.addEventListener("change", function () {
+      resumeWebAudio();
       writeDiscFiles(discInputEl.files);
+    });
+  }
+  if (discFolderBtnEl) {
+    discFolderBtnEl.addEventListener("click", pickDiscFolder);
+  }
+  if (discFolderInputEl) {
+    discFolderInputEl.addEventListener("change", function () {
+      resumeWebAudio();
+      writeDiscFiles(discFolderInputEl.files);
     });
   }
   if (importSaveEl) {
@@ -515,9 +743,8 @@
     dropZoneEl.addEventListener("drop", function (event) {
       event.preventDefault();
       dropZoneEl.classList.remove("drag-over");
-      if (event.dataTransfer && event.dataTransfer.files) {
-        writeDiscFiles(event.dataTransfer.files);
-      }
+      resumeWebAudio();
+      handleDropDataTransfer(event.dataTransfer);
     });
   }
 })();

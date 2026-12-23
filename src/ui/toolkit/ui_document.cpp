@@ -41,7 +41,7 @@ std::optional<EnumT> LookupEnum(const std::array<EnumEntry<EnumT, N>, N>& table,
                                 std::string_view name)
 {
     const std::string lower = core::LowerAscii(name);
-    const auto* const it = std::ranges::find(table, lower, &EnumEntry<EnumT, N>::key);
+    const auto it = std::ranges::find(table, lower, &EnumEntry<EnumT, N>::key);
     return it == table.end() ? std::nullopt : std::optional<EnumT>(it->value);
 }
 
