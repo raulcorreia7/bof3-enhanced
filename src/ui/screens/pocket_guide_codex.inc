@@ -1,4 +1,4 @@
-// Built-in Pocket Guide Codex (18 structured Markdown reference sections).
+// Built-in Pocket Guide Codex (19 structured Markdown reference sections).
 // Included only by ui/screens/pocket_guide.cpp.
 
 constexpr auto kCodexStart = std::to_array<std::string_view>({
@@ -510,6 +510,60 @@ constexpr auto kCodexSecrets = std::to_array<std::string_view>({
     "> **Missable:** True Kaiser requires **Infinity + Trance + Radiance**. Do not skip **Radiance** in the Container Yard or **Trance** in Caer Xhan!",
 });
 
+constexpr auto kCodexBuildAdvisor = std::to_array<std::string_view>({
+    "# Master Progression & Build Advisor",
+    "",
+    "> **Summary:** Practical stage-by-stage Master recommendations, the Three Golden Rules, cheat sheet table, essential Skill Ink grabs, and Enhanced QoL tips.",
+    "",
+    "## Three Golden Rules",
+    "",
+    "- **Stat Gains Floor at 0:** A negative Master modifier on a dump stat or capped stat never reduces your stats on level up, making penalties effectively free when planned well.",
+    "- **Chain Formation (Bais) & EX Turns:** A single fast lead (usually Rei) carries party turn order; hitting 2x enemy AGL unlocks EX Turns for massive burst and healing economy.",
+    "- **Skill Mules Protect Growth:** Park low-level Peco or bench units on utility Masters and transfer learned skills via Skill Ink so main attackers stay on optimal stat Masters.",
+    "",
+    "## Stage-by-Stage Optimal Masters",
+    "",
+    "- **Ryu:** Childhood: brief Mygas (1 to 4 levels) then Bunyan for strong early melee growth. Early/Mid Adult: Bunyan or Fahl, shifting to Deis once unlocked. Late/Endgame: Deis for dragon/hybrid power, Bunyan or Hachio for pure physical, or Ladon at Lv 40 to 50+ for stat maxing.",
+    "- **Nina:** Childhood: Mygas into Yggdrasil (note -1 Fire Res from Yggdrasil). Mid: Emitai for huge INT and AP. Late: Emitai nuke, Deis for speed/INT, or brief Meryleep for AGL tuning.",
+    "- **Peco:** Joins Lv 1 with innate 50% Reprisal and top HP growth. Childhood/Mid: Fahl for monster bulk or Skill Mule duties. Late: Fahl, Ladon, or Deis.",
+    "- **Rei:** Childhood: none. Mid rejoin (around Lv 20 to 30): Meryleep until roughly 75 to 85 AGL (or 100+ endgame), or D'lonzo as a short bridge. Late: immediately leave Meryleep for Bunyan or Fahl.",
+    "- **Momo:** 70% innate Accuracy. Childhood: D'lonzo (+5% ACC Will bonus) or Yggdrasil. Mid: Deis hybrid/cannon or Emitai support/mage. Late: Deis, Emitai, or brief Fahl.",
+    "- **Garr:** Childhood/Mid: Fahl or Bunyan to compound raw HP/PWR/DEF. Late: Fahl, Hachio (+3% Crit bonus), or Ladon at Lv 40+ to patch AGL/INT.",
+    "- **Teepo:** Strong early childhood striker with Bunyan or Mygas; with Enhanced Party Swap Anywhere he can also slot cleanly into custom reserve builds.",
+    "",
+    "## Quick Summary Cheat Sheet",
+    "",
+    "| Character | Childhood (Lv 1 to 20) | Mid Adult (Lv 20 to 35) | Endgame (Lv 35+) |",
+    "| :--- | :--- | :--- | :--- |",
+    "| Ryu | Mygas (1 to 4), Bunyan | Bunyan / Fahl / Deis | Deis / Bunyan / Hachio / Ladon |",
+    "| Nina | Mygas, Yggdrasil | Emitai | Emitai / Deis / Meryleep |",
+    "| Peco | Fahl or Skill Mule | Fahl or Skill Mule | Fahl / Ladon / Deis |",
+    "| Rei | None | Meryleep (or D'lonzo) | Bunyan / Fahl |",
+    "| Momo | D'lonzo (+5% ACC) / Yggdrasil | Deis / Emitai | Deis / Emitai / Fahl |",
+    "| Garr | Fahl / Bunyan | Fahl / Bunyan | Fahl / Hachio / Ladon |",
+    "| Teepo | Bunyan / Mygas | Optional reserve build | Optional reserve build |",
+    "",
+    "## Essential Skills to Grab (Main or Skill Mule)",
+    "",
+    "| Master | Levels | Priority Skills |",
+    "| :--- | :--- | :--- |",
+    "| Bais | 3 lv | Chain Formation unlock |",
+    "| Meryleep | 5 to 8 lv | Shadowwalk, Charm |",
+    "| Bunyan | 5 to 8 lv | Focus, Super Combo |",
+    "| Fahl | 4 to 6 lv | Counter, Resist |",
+    "| Emitai | 4 to 6 lv | Mind Sword, Enlighten |",
+    "| Deis | 8 to 15 lv | Myollnir, Sirocco, Celerity |",
+    "| Ladon | 9 lv | Aura |",
+    "",
+    "## Enhanced Scaling & QoL Synergy",
+    "",
+    "- **Master Learn All at Once:** Lets you grab every lesson from a utility Master without spending extra suboptimal level ups on your core fighters.",
+    "- **Modern Preset Scaling:** INT-based magic/healing and AGL-based crits/turn speed make Emitai, Deis, and Meryleep builds feel even more rewarding late game.",
+    "- **Party Swap Anywhere:** Rotate bench Skill Mules cleanly outside combat to harvest lessons and funnel Skill Ink to your endgame trio.",
+    "",
+    "> **Tip:** Keep Rei on **Meryleep** only until hitting your target EX-turn AGL threshold, then pivot straight to **Bunyan** or **Fahl** for durable boss damage.",
+});
+
 constexpr auto kCodexEnhanced = std::to_array<std::string_view>({
     "# Enhanced Edition Guide",
     "",
@@ -521,7 +575,7 @@ constexpr auto kCodexEnhanced = std::to_array<std::string_view>({
     "| :--- | :--- | :--- |",
     "| Presets | Modern vs Vanilla | Modern enables QoL; Vanilla stays faithful |",
     "| Clean Modern HD | Crisp 4x HD | Zero cooked ambience, AA + CMAA2 + Deband |",
-    "| Loading Turbo | On (non-deterministic) | 64-VBlank turbo with exact-VBlank exit |",
+    "| Loading Turbo | On (non-deterministic) | 128-VBlank turbo on pure blocking loads |",
     "| Widescreen | Unified Auto / 16:9 | Cleanly extends scene framing |",
     "| Dragon Trial | 0 (primary dial) | Single knob for difficulty (`-5` to `+16`) |",
     "| Experimental Scaling | Off by default | Mob leveling, boss modes, pack scaling |",
@@ -533,7 +587,7 @@ constexpr auto kCodexEnhanced = std::to_array<std::string_view>({
     "> **Tip:** Switch between **Modern** and **Vanilla** presets anytime in Settings. Deterministic replay and RA Hardcore modes automatically lock down optional assists.",
 });
 
-constexpr std::array<CodexSection, 18> kCodexSections = {{
+constexpr std::array<CodexSection, 19> kCodexSections = {{
     {"start", "Start Here & Controls", "Quick start, hotkeys, search, bookmarks & local guides",
      CodexCategory::Start, kCodexStart},
     {"walkthrough", "Story Walkthrough", "Spoiler-light Act-by-Act progression and checkpoints",
@@ -546,6 +600,8 @@ constexpr std::array<CodexSection, 18> kCodexSections = {{
      CodexCategory::Dragons, kCodexForms},
     {"masters", "Masters & Apprentices", "All 17 masters: exact growths, unlocks & lessons",
      CodexCategory::Masters, kCodexMasters},
+    {"build_advisor", "Master Build Advisor", "Optimal stage-by-stage masters, mules & skills",
+     CodexCategory::Masters, kCodexBuildAdvisor},
     {"skills", "Skills, Magic & Buffs", "Healing, buffs, debuffs, burst & AP economy",
      CodexCategory::Masters, kCodexSkills},
     {"examine", "Examine Skill Table", "Learnable enemy skills, sources & Peco bonus",

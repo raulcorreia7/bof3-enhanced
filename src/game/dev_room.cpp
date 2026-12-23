@@ -1471,10 +1471,90 @@ void ResolveAreaChangeEntry(int area, u32& target_x, u32& target_y, u8& target_f
     }
 }
 
+constexpr u32 kDevEntryGameFlagMask =
+    GAME_FLAG_SCRIPT_ACTIVE | GAME_FLAG_MENU_LOCK | GAME_FLAG_SCROLL_LOCK;
+constexpr u32 kDevEntryWalkFlagMask = AREA_WALK_TRANSITION | AREA_WALK_ACCEPT_LOCK;
+
+void CaptureAndNeutralizeEntryBlockers()
+{
+    if (!s_runtime.state.entry_blockers.captured)
+    {
+        s_runtime.state.entry_blockers.Capture(
+            static_cast<u32>(g_Game.flags) & kDevEntryGameFlagMask,
+            static_cast<u32>(g_AreaWalkFlags) & kDevEntryWalkFlagMask, g_AreaScrollMode,
+            g_AreaScrollStep, static_cast<std::uint8_t>(g_SaveData.scene_event.mode),
+            static_cast<std::uint16_t>(g_EncounterSteps), g_ScenarioState.last_encounter_steps);
+    }
+    g_Game.flags &= ~kDevEntryGameFlagMask;
+    g_AreaWalkFlags &= ~kDevEntryWalkFlagMask;
+    g_AreaScrollMode = 0U;
+    g_AreaScrollStep = 0U;
+    g_SaveData.scene_event.mode = SCENE_EVENT_NONE;
+    g_EncounterSteps = 0U;
+}
+
+void RestoreEntryBlockers()
+{
+    const layout::EntryBlockerSnapshot& snap = s_runtime.state.entry_blockers;
+    if (snap.captured)
+    {
+        g_Game.flags = (g_Game.flags & ~kDevEntryGameFlagMask) | snap.game_flags_masked;
+        g_AreaWalkFlags = (g_AreaWalkFlags & ~kDevEntryWalkFlagMask) | snap.walk_flags_masked;
+        g_AreaScrollMode = snap.scroll_mode;
+        g_AreaScrollStep = snap.scroll_step;
+        g_SaveData.scene_event.mode = static_cast<s8>(snap.scene_event_mode);
+        g_EncounterSteps = static_cast<s16>(snap.encounter_steps);
+        g_ScenarioState.last_encounter_steps = snap.last_encounter_steps;
+        s_runtime.state.entry_blockers.Clear();
+        return;
+    }
+    g_Game.flags &= ~kDevEntryGameFlagMask;
+    g_AreaWalkFlags &= ~kDevEntryWalkFlagMask;
+}
+
+int PickSafeRedirectArea() noexcept
+{
+    const int last = static_cast<int>(g_GameLastAreaId);
+    if (last >= 0 && last < AREA_COUNT && last != kDevRoomAreaID)
+    {
+        return last;
+    }
+    return 0;
+}
+
+void QueuePending(PendingKind kind, int area, int formation, int encounter, int character_id);
+
+void GuardUnauthorizedDevRoomEntry()
+{
+    if (g_GameMode != GAME_MODE_FIELD || std::cmp_not_equal(g_GameAreaId, kDevRoomAreaID))
+    {
+        return;
+    }
+    const bool authorized = s_runtime.state.IsMenuTransitionArmed() ||
+                            s_runtime.fsm.IsInDevRoom() ||
+                            s_runtime.fsm.phase == layout::Phase::Transitioning ||
+                            s_runtime.pending.kind == PendingKind::Return;
+    if (authorized)
+    {
+        return;
+    }
+    const int safe_area = PickSafeRedirectArea();
+    core::Log::Warn("dev", "Blocked non-menu entry into Dev Room area {}; redirecting to area {}",
+                    kDevRoomAreaID, safe_area);
+    s_runtime.state.DisarmMenuTransition();
+    QueuePending(PendingKind::Return, safe_area, 0, 0, 0);
+}
+
 void PrepareAreaChange(int area)
 {
     if (area == kDevRoomAreaID && std::cmp_not_equal(g_GameAreaId, kDevRoomAreaID))
     {
+        if (!s_runtime.state.CanEnterAreaFromWorld(area) &&
+            s_runtime.fsm.phase != layout::Phase::Transitioning)
+        {
+            core::Log::Warn("dev", "Blocked non-menu area change into Dev Room area {}", area);
+            return;
+        }
         if (s_runtime.fsm.phase == layout::Phase::Inactive)
         {
             (void)s_runtime.fsm.BeginEnterGrandHall(
@@ -1482,15 +1562,19 @@ void PrepareAreaChange(int area)
                 g_Game.members[0].pos.z.fixed, static_cast<std::uint8_t>(g_Game.members[0].facing));
             SaveLastFieldContextIfRetail();
         }
-        // Area 190 ships no camera scripts; never carry a scroll script in.
-        g_AreaScrollMode = 0U;
-        g_AreaScrollStep = 0U;
+        CaptureAndNeutralizeEntryBlockers();
     }
     u32 target_x = 0U;
     u32 target_y = 0U;
     u8 target_facing = 0U;
     ResolveAreaChangeEntry(area, target_x, target_y, target_facing);
     Game_RequestAreaChange((u16)area, target_x, target_y, target_facing);
+}
+
+bool IsDevRoomEntryAuthorized() noexcept
+{
+    return s_runtime.state.IsMenuTransitionArmed() || s_runtime.fsm.IsInDevRoom() ||
+           s_runtime.fsm.phase == layout::Phase::Transitioning;
 }
 
 void EnterPreparedArea(int area, bool apply_safe_cell)
@@ -1502,6 +1586,11 @@ void EnterPreparedArea(int area, bool apply_safe_cell)
             PlacePartyOnSafeCell();
             Area_InitMapRenderer();
         }
+        return;
+    }
+    if (!IsDevRoomEntryAuthorized())
+    {
+        core::Log::Warn("dev", "Refused unarmed Dev Room initialization in area {}", area);
         return;
     }
     const bool returning_from_battle = s_runtime.fsm.phase == layout::Phase::Transitioning &&
@@ -1521,6 +1610,7 @@ void EnterPreparedArea(int area, bool apply_safe_cell)
         {
             (void)s_runtime.fsm.CompleteTransition();
         }
+        s_runtime.state.DisarmMenuTransition();
         s_runtime.state.battle_preview_state = layout::BattlePreviewState::Inactive;
         s_runtime.state.battle_preview_ticks = 0;
         return;
@@ -1569,6 +1659,11 @@ bool QueueWarp(int area)
     {
         return false;
     }
+    if (!s_runtime.state.CanEnterAreaFromWorld(area))
+    {
+        core::Log::Warn("dev", "Blocked non-menu warp request into Dev Room area {}", area);
+        return false;
+    }
     QueuePending(PendingKind::Warp, area, 0, 0, 0);
     return true;
 }
@@ -1586,7 +1681,13 @@ bool EnterWorldRoom()
     {
         ResetWorldRoomState();
     }
-    return QueueWarp(kDevRoomAreaID);
+    s_runtime.state.ArmMenuTransition();
+    if (!QueueWarp(kDevRoomAreaID))
+    {
+        s_runtime.state.DisarmMenuTransition();
+        return false;
+    }
+    return true;
 }
 
 bool ExitWorldRoom()
@@ -2411,6 +2512,11 @@ bool DevRoomWarpAreaAt(int area, int x, int y)
 {
     if (g_GameMode != GAME_MODE_FIELD || area < 0 || area >= AREA_COUNT || x < 0 || y < 0)
     {
+        return false;
+    }
+    if (!s_runtime.state.CanEnterAreaFromWorld(area))
+    {
+        core::Log::Warn("dev", "Blocked non-menu coordinate warp into Dev Room area {}", area);
         return false;
     }
     QueuePending(PendingKind::Return, area, 0, 0, 0);
@@ -4298,8 +4404,7 @@ bool StepPendingReturn()
         AlignReturnedPartyIfNeeded(g_AreaMapBundle.width, g_AreaMapBundle.height);
     }
     // Never call ForceFieldPartyState on retail areas (clobbers world-map followers/backdrop).
-    g_Game.flags &= ~(GAME_FLAG_SCRIPT_ACTIVE | GAME_FLAG_MENU_LOCK | GAME_FLAG_SCROLL_LOCK);
-    g_AreaWalkFlags &= ~(AREA_WALK_TRANSITION | AREA_WALK_ACCEPT_LOCK);
+    RestoreEntryBlockers();
     ResetWorldRoomState();
     return true;
 }
@@ -4365,6 +4470,7 @@ bool StepPendingAction()
 
 void DevRoomTick()
 {
+    GuardUnauthorizedDevRoomEntry();
     TickBattlePreviewReturn();
     TickWorldRoomInit();
     if (g_GameMode == GAME_MODE_FIELD && std::cmp_equal(g_GameAreaId, kDevRoomAreaID))

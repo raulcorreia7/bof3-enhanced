@@ -706,3 +706,32 @@ TEST_CASE("dev room state machine enforces typed transitions and request latchin
     CHECK(sm.TransitionTo(layout::DevRoomLifecyclePhase::Disabled));
     CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Disabled);
 }
+
+TEST_CASE("dev room strictly enforces menu-only gate and blocker snapshot isolation")
+{
+    layout::DevRoomStateMachine sm{};
+    sm.SetEnabled(true); // Even with developer_mode on, world entry stays blocked.
+    CHECK_FALSE(sm.IsMenuTransitionArmed());
+    CHECK_FALSE(sm.CanEnterAreaFromWorld(layout::kAreaID));
+    CHECK(sm.CanEnterAreaFromWorld(12));
+
+    sm.ArmMenuTransition();
+    CHECK(sm.IsMenuTransitionArmed());
+    CHECK(sm.CanEnterAreaFromWorld(layout::kAreaID));
+
+    sm.entry_blockers.Capture(0x12U, 0x05U, 3U, 7U, 2U, 41U, 19U);
+    CHECK(sm.entry_blockers.captured);
+    CHECK(sm.entry_blockers.game_flags_masked == 0x12U);
+    CHECK(sm.entry_blockers.walk_flags_masked == 0x05U);
+    CHECK(sm.entry_blockers.scroll_mode == 3U);
+    CHECK(sm.entry_blockers.scroll_step == 7U);
+    CHECK(sm.entry_blockers.scene_event_mode == 2U);
+    CHECK(sm.entry_blockers.encounter_steps == 41U);
+    CHECK(sm.entry_blockers.last_encounter_steps == 19U);
+
+    sm.ResetWorldRoom();
+    CHECK_FALSE(sm.IsMenuTransitionArmed());
+    CHECK_FALSE(sm.CanEnterAreaFromWorld(layout::kAreaID));
+    CHECK_FALSE(sm.entry_blockers.captured);
+    CHECK(sm.entry_blockers.encounter_steps == 0U);
+}
