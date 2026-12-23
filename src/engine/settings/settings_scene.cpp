@@ -146,10 +146,10 @@ constexpr std::array<ScenePreset, 12> kScenePresets = {{
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 1: Crisp HD, clean low-overhead half-res GI + bilateral AO + surface detail.
     {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, false, 2, 0, 2, 0, 0, 0, 0},
-    // 2: 2D HD, low lighting/shadows, ambient occlusion + environmental light.
-    {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
-    // 3: 2D HD+, high lighting/shadows, ambient occlusion + environmental light.
-    {3, 65, 80, 80, 0, 0, 0, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
+    // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, water and surface detail.
+    {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 2, 0, 2, 0, 0, 0, 0},
+    // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, water, detail and sheen.
+    {3, 65, 80, 80, 0, 0, 0, 0, 0, 2, 1, 1, false, 2, 0, 2, 0, 1, 0, 0},
     // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
     {4, 75, 90, 85, 7, 0, 5, 2, 0, 4, 2, 2, true, 2, 0, 2, 2, 0, 2, 2},
     // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
@@ -173,10 +173,10 @@ constexpr std::array<ScenePreset, 7> kScenePresets = {{
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 1: Crisp HD, clean low-overhead half-res GI + bilateral AO + surface detail.
     {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, false, 2, 0, 2, 0, 0, 0, 0},
-    // 2: 2D HD, low lighting/shadows, ambient occlusion + environmental light.
-    {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
-    // 3: 2D HD+, high lighting/shadows, ambient occlusion + environmental light.
-    {3, 65, 80, 80, 0, 0, 0, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
+    // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, water and surface detail.
+    {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 2, 0, 2, 0, 0, 0, 0},
+    // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, water, detail and sheen.
+    {3, 65, 80, 80, 0, 0, 0, 0, 0, 2, 1, 1, false, 2, 0, 2, 0, 1, 0, 0},
     // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
     {4, 75, 90, 85, 7, 0, 5, 2, 0, 4, 2, 2, true, 2, 0, 2, 2, 0, 2, 2},
     // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.

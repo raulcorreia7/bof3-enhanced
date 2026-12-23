@@ -16,6 +16,7 @@
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
 #include "runtime/machine.h"
+#include "runtime/scaling_math.h"
 #include "ui/screens/overlay.h"
 
 #include <array>
@@ -289,9 +290,14 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
     {
         return 0;
     }
-    if (spec.id == "cheats.field_step_regen" || spec.id == "cheats.field_step_regen_percent")
+    if (spec.id == "cheats.field_step_regen" || spec.id == "cheats.field_step_regen_percent" ||
+        spec.id == "cheats.monster_level_scaling" || spec.id == "cheats.monster_level_offset")
     {
         return 0;
+    }
+    if (spec.id == "cheats.leveling_speed")
+    {
+        return runtime::detail::kLevelingSpeedNeutralPercent;
     }
     return spec.default_int;
 }
@@ -480,6 +486,19 @@ void CheckSteamDeckLookPreset()
           settings.texture_policy == 0);
 }
 
+void CheckModernHdCleanScene(const Settings& settings)
+{
+    CHECK(!settings.environment_light && settings.ambient_particles == 0 &&
+          settings.day_night_cycle == 0 && settings.weather == 0 && settings.bloom == 0 &&
+          settings.depth_of_field == 0 && settings.color_grade == 0 && settings.mist == 0 &&
+          settings.depth_fog == 0 && settings.rim_lighting == 0 && settings.light_shafts == 0 &&
+          settings.surface_sheen == 0 && settings.footstep_particles == 0);
+    CHECK(settings.radiance_cascades == 1 && settings.soft_shadows == 1 &&
+          settings.light_intensity == 55 && settings.light_reach == 75 &&
+          settings.shadow_strength == 70 && settings.ambient_occlusion == 1 &&
+          settings.water_effects == 2 && settings.scene_detail == 2);
+}
+
 void CheckHdPresets(const fs::path& folder)
 {
     Settings settings{};
@@ -487,6 +506,12 @@ void CheckHdPresets(const fs::path& folder)
     settings.widescreen_mode = 1;
     settings.vsync_mode = 2;
     settings.memcard_slot1 = "keep.mcr";
+    settings.environment_light = true;
+    settings.ambient_particles = 2;
+    settings.day_night_cycle = 4;
+    settings.weather = 2;
+    settings.bloom = 2;
+    settings.depth_of_field = 2;
     CHECK(ApplySettingAssignment(settings, "video.look_preset=modern_hd"));
     CHECK(settings.internal_res == 4U && settings.texture_scale == 2 &&
           settings.aa_mode == static_cast<int>(platform::AntiAliasMode::Off));
@@ -497,6 +522,7 @@ void CheckHdPresets(const fs::path& folder)
           settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::PixelArtAA) &&
           settings.post_aa_mode == static_cast<int>(platform::PostAaMode::Cmaa2) &&
           settings.dither_mode == static_cast<int>(platform::DitherMode::Deband));
+    CheckModernHdCleanScene(settings);
     const auto file = folder / "modern-hd.toml";
     CHECK(SaveSettings(file, settings));
     CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::ModernHd));
@@ -914,6 +940,28 @@ void CheckNewAtmosphereModesAndVanillaReset()
     CHECK(s.day_night_cycle == 0 && s.weather == 0 && s.color_grade == 0);
 }
 
+void CheckHd2dScenePresets()
+{
+    Settings hd{};
+    CHECK(ApplySettingAssignment(hd, "video.scene_preset=hd2d"));
+    CHECK(hd.radiance_cascades == 2 && hd.soft_shadows == 2 && hd.light_intensity == 60 &&
+          hd.light_reach == 80 && hd.shadow_strength == 75);
+    CHECK(hd.color_grade == 0 && hd.ambient_occlusion == 2 && !hd.environment_light &&
+          hd.rim_lighting == 1 && hd.light_shafts == 0 && hd.surface_sheen == 0 &&
+          hd.scene_detail == 2);
+    CHECK(hd.water_effects == 2 && hd.ambient_particles == 0 && hd.footstep_particles == 0);
+    Settings hd_plus{};
+    CHECK(ApplySettingAssignment(hd_plus, "video.scene_preset=hd2d_plus"));
+    CHECK(hd_plus.radiance_cascades == 3 && hd_plus.soft_shadows == 3 &&
+          hd_plus.light_intensity == 65 && hd_plus.light_reach == 80 &&
+          hd_plus.shadow_strength == 80);
+    CHECK(hd_plus.color_grade == 0 && hd_plus.ambient_occlusion == 2 &&
+          !hd_plus.environment_light && hd_plus.rim_lighting == 1 && hd_plus.light_shafts == 1 &&
+          hd_plus.surface_sheen == 1 && hd_plus.scene_detail == 2);
+    CHECK(hd_plus.water_effects == 2 && hd_plus.ambient_particles == 0 &&
+          hd_plus.footstep_particles == 0);
+}
+
 void CheckCoreScenePresets(const SettingSpec* spec)
 {
     constexpr std::array<std::string_view, 7> kCore = {
@@ -928,19 +976,7 @@ void CheckCoreScenePresets(const SettingSpec* spec)
         CHECK(preset_s.light_intensity <= 115);
         CHECK(preset_s.shadow_strength <= 100);
     }
-    Settings hd{};
-    CHECK(ApplySettingAssignment(hd, "video.scene_preset=hd2d"));
-    CHECK(hd.radiance_cascades == 1 && hd.soft_shadows == 1);
-    CHECK(hd.color_grade == 0 && hd.ambient_occlusion == 1 && hd.environment_light &&
-          hd.scene_detail == 2);
-    CHECK(hd.water_effects == 0 && hd.ambient_particles == 0 && hd.footstep_particles == 0);
-    Settings hd_plus{};
-    CHECK(ApplySettingAssignment(hd_plus, "video.scene_preset=hd2d_plus"));
-    CHECK(hd_plus.radiance_cascades == 3 && hd_plus.soft_shadows == 3);
-    CHECK(hd_plus.color_grade == 0 && hd_plus.ambient_occlusion == 3 && hd_plus.environment_light &&
-          hd_plus.scene_detail == 2);
-    CHECK(hd_plus.water_effects == 0 && hd_plus.ambient_particles == 0 &&
-          hd_plus.footstep_particles == 0);
+    CheckHd2dScenePresets();
     Settings diorama{};
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=hd2d_diorama"));
     CHECK(diorama.depth_fog == 2 && diorama.depth_of_field == 2 && diorama.bloom == 2 &&
@@ -1085,8 +1121,13 @@ void CheckScenePresetAtmosphereDefaults()
     {
         Settings s{};
         CHECK(ApplySettingAssignment(s, std::format("video.scene_preset={}", preset)));
-        CHECK(s.ambient_particles == 0 && s.footstep_particles == 0 && s.rim_lighting == 0 &&
-              s.light_shafts == 0 && s.weather == 0);
+        CHECK(!s.environment_light && s.ambient_particles == 0 && s.footstep_particles == 0 &&
+              s.weather == 0 && s.day_night_cycle == 0 && s.color_grade == 0 && s.mist == 0 &&
+              s.depth_fog == 0 && s.depth_of_field == 0 && s.bloom == 0);
+        if (preset == "crisp_hd")
+        {
+            CHECK(s.rim_lighting == 0 && s.light_shafts == 0 && s.surface_sheen == 0);
+        }
     }
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
     {
