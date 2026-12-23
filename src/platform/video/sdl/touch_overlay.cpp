@@ -291,6 +291,11 @@ void TouchOverlay::OnPrepare(SDL_GPUCommandBuffer* cmd)
     std::memcpy(mapped + index_offset, m_indices.data(), index_bytes);
     SDL_UnmapGPUTransferBuffer(m_device, m_transfer.Get());
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    if (copy == nullptr)
+    {
+        m_indices.clear();
+        return;
+    }
     if (!m_white_uploaded)
     {
         const SDL_GPUTextureTransferInfo source{m_transfer.Get(), 0U, 1U, 1U};
@@ -313,7 +318,8 @@ void TouchOverlay::OnRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
     int height = 0;
     int pixel_width = 0;
     int pixel_height = 0;
-    if (m_indices.empty() || !SDL_GetWindowSize(m_window, &width, &height) ||
+    if (m_indices.empty() || m_window == nullptr || !m_pipeline ||
+        !SDL_GetWindowSize(m_window, &width, &height) ||
         !SDL_GetWindowSizeInPixels(m_window, &pixel_width, &pixel_height) || width <= 0 ||
         height <= 0)
     {
