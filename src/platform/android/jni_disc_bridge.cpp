@@ -1,10 +1,9 @@
 #include "platform/android/disc_import_abi.h"
 
-#include <jni.h>
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <jni.h>
 #include <string>
 #include <vector>
 
@@ -100,7 +99,8 @@ jobject BuildJavaStatus(JNIEnv* env, const AndroidDiscStatus& s)
     {
         return nullptr;
     }
-    jmethodID ctor = env->GetMethodID(cls, "<init>", "(ZZIIIJJILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+    jmethodID ctor = env->GetMethodID(
+        cls, "<init>", "(ZZIIIJJILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
     if (ctor == nullptr)
     {
         env->DeleteLocalRef(cls);
@@ -109,14 +109,12 @@ jobject BuildJavaStatus(JNIEnv* env, const AndroidDiscStatus& s)
     jstring jfmt = env->NewStringUTF(s.format_label);
     jstring jprimary = env->NewStringUTF(s.primary_name);
     jstring jsummary = env->NewStringUTF(s.summary);
-    jobject obj = env->NewObject(cls, ctor, s.installed != 0 ? JNI_TRUE : JNI_FALSE,
-                                 s.redump_exact != 0 ? JNI_TRUE : JNI_FALSE,
-                                 static_cast<jint>(s.present_tracks),
-                                 static_cast<jint>(s.total_tracks),
-                                 static_cast<jint>(s.save_count),
-                                 static_cast<jlong>(s.installed_bytes),
-                                 static_cast<jlong>(s.expected_bytes),
-                                 static_cast<jint>(s.mod_count), jfmt, jprimary, jsummary);
+    jobject obj = env->NewObject(
+        cls, ctor, s.installed != 0 ? JNI_TRUE : JNI_FALSE,
+        s.redump_exact != 0 ? JNI_TRUE : JNI_FALSE, static_cast<jint>(s.present_tracks),
+        static_cast<jint>(s.total_tracks), static_cast<jint>(s.save_count),
+        static_cast<jlong>(s.installed_bytes), static_cast<jlong>(s.expected_bytes),
+        static_cast<jint>(s.mod_count), jfmt, jprimary, jsummary);
     env->DeleteLocalRef(jfmt);
     env->DeleteLocalRef(jprimary);
     env->DeleteLocalRef(jsummary);
@@ -138,7 +136,6 @@ void ThrowIoError(JNIEnv* env, const char* msg)
 
 extern "C"
 {
-
     JNIEXPORT jobject JNICALL Java_org_bof3_port_NativeDisc_nativeInspect(JNIEnv* env, jclass,
                                                                           jstring files_dir)
     {
@@ -169,9 +166,8 @@ extern "C"
         JniCallbackState cb = BindCallback(env, callback);
         AndroidDiscStatus status{};
         std::array<char, ANDROID_DISC_MSG_MAX> err{};
-        const int32_t rc =
-            bof3_android_disc_verify(dir.c_str(), &OnProgressThunk, &IsCancelledThunk, &cb, &status,
-                                     err.data(), err.size());
+        const int32_t rc = bof3_android_disc_verify(
+            dir.c_str(), &OnProgressThunk, &IsCancelledThunk, &cb, &status, err.data(), err.size());
         if (rc != ANDROID_DISC_OK)
         {
             ThrowIoError(env, err.data());
@@ -230,9 +226,9 @@ extern "C"
         JniCallbackState cb = BindCallback(env, callback);
         AndroidDiscStatus status{};
         std::array<char, ANDROID_DISC_MSG_MAX> err{};
-        const int32_t rc = bof3_android_disc_import_fds(
-            dir.c_str(), entries.data(), entries.size(), &OnProgressThunk, &IsCancelledThunk, &cb,
-            &status, err.data(), err.size());
+        const int32_t rc = bof3_android_disc_import_fds(dir.c_str(), entries.data(), entries.size(),
+                                                        &OnProgressThunk, &IsCancelledThunk, &cb,
+                                                        &status, err.data(), err.size());
         if (rc != ANDROID_DISC_OK)
         {
             ThrowIoError(env, err.data());
@@ -261,8 +257,8 @@ extern "C"
             bof3_android_disc_sanitize_renderer(mode != nullptr ? raw.c_str() : nullptr));
     }
 
-    JNIEXPORT jstring JNICALL Java_org_bof3_port_NativeDisc_nativeDefaultRenderer(
-        JNIEnv* env, jclass, jboolean has_vulkan)
+    JNIEXPORT jstring JNICALL
+    Java_org_bof3_port_NativeDisc_nativeDefaultRenderer(JNIEnv* env, jclass, jboolean has_vulkan)
     {
         return env->NewStringUTF(
             bof3_android_disc_default_renderer(has_vulkan == JNI_TRUE ? 1 : 0));
