@@ -1116,6 +1116,125 @@ int DetectGameplayPreset(const Settings& settings) noexcept
     return static_cast<int>(GameplayPreset::Custom);
 }
 
+namespace
+{
+
+struct AudioPresetSpec
+{
+    AudioPreset preset;
+    int mix_quality = 0;
+    int voice_interpolation = 0;
+    int character = 0;
+    float stereo_width = 1.0F;
+    bool low_pass = false;
+    int latency_mode = 1;
+};
+
+constexpr std::array<AudioPresetSpec, 5> kAudioPresets = {{
+    {AudioPreset::Vanilla, 0, 0, 0, 1.00F, false, 1},
+    {AudioPreset::ModernStudio, 1, 2, 2, 1.10F, false, 0},
+    {AudioPreset::WarmAnalog, 1, 1, 1, 1.00F, true, 1},
+    {AudioPreset::WideCinema, 1, 2, 2, 1.35F, false, 1},
+    {AudioPreset::HeadphonesNight, 1, 1, 1, 0.85F, true, 2},
+}};
+
+[[nodiscard]] bool MatchesAudioPreset(const Settings& s, const AudioPresetSpec& p) noexcept
+{
+    constexpr float kWidthEps = 0.005F;
+    const float dw = s.audio_stereo_width - p.stereo_width;
+    const float abs_dw = dw < 0.0F ? -dw : dw;
+    return s.audio_mix_quality == p.mix_quality &&
+           s.audio_voice_interpolation == p.voice_interpolation &&
+           s.audio_character == p.character && abs_dw <= kWidthEps &&
+           s.audio_low_pass == p.low_pass && s.audio_latency_mode == p.latency_mode;
+}
+
+struct FeedbackPresetSpec
+{
+    FeedbackPreset preset;
+    int vibration_strength = 0;
+    int screen_shake = 0;
+    bool vibration_combat = false;
+    bool vibration_field = false;
+    bool vibration_ui = false;
+    bool audio_ducking = false;
+};
+
+constexpr std::array<FeedbackPresetSpec, 5> kFeedbackPresets = {{
+    {FeedbackPreset::VanillaOff, 0, 0, false, false, false, false},
+    {FeedbackPreset::SubtleTactile, 40, 20, true, true, true, false},
+    {FeedbackPreset::ModernImpact, 75, 50, true, true, true, true},
+    {FeedbackPreset::ArcadeHeavy, 100, 90, true, true, true, true},
+    {FeedbackPreset::HapticsOnly, 80, 0, true, true, true, false},
+}};
+
+[[nodiscard]] bool MatchesFeedbackPreset(const Settings& s, const FeedbackPresetSpec& p) noexcept
+{
+    return s.vibration_strength == p.vibration_strength && s.screen_shake == p.screen_shake &&
+           s.vibration_combat == p.vibration_combat && s.vibration_field == p.vibration_field &&
+           s.vibration_ui == p.vibration_ui && s.feedback_audio_ducking == p.audio_ducking;
+}
+
+} // namespace
+
+void ApplyAudioPreset(Settings& settings, int preset) noexcept
+{
+    for (const AudioPresetSpec& spec : kAudioPresets)
+    {
+        if (static_cast<int>(spec.preset) == preset)
+        {
+            settings.audio_mix_quality = spec.mix_quality;
+            settings.audio_voice_interpolation = spec.voice_interpolation;
+            settings.audio_character = spec.character;
+            settings.audio_stereo_width = spec.stereo_width;
+            settings.audio_low_pass = spec.low_pass;
+            settings.audio_latency_mode = spec.latency_mode;
+            return;
+        }
+    }
+}
+
+int DetectAudioPreset(const Settings& settings) noexcept
+{
+    for (const AudioPresetSpec& spec : kAudioPresets)
+    {
+        if (MatchesAudioPreset(settings, spec))
+        {
+            return static_cast<int>(spec.preset);
+        }
+    }
+    return static_cast<int>(AudioPreset::Custom);
+}
+
+void ApplyFeedbackPreset(Settings& settings, int preset) noexcept
+{
+    for (const FeedbackPresetSpec& spec : kFeedbackPresets)
+    {
+        if (static_cast<int>(spec.preset) == preset)
+        {
+            settings.vibration_strength = spec.vibration_strength;
+            settings.screen_shake = spec.screen_shake;
+            settings.vibration_combat = spec.vibration_combat;
+            settings.vibration_field = spec.vibration_field;
+            settings.vibration_ui = spec.vibration_ui;
+            settings.feedback_audio_ducking = spec.audio_ducking;
+            return;
+        }
+    }
+}
+
+int DetectFeedbackPreset(const Settings& settings) noexcept
+{
+    for (const FeedbackPresetSpec& spec : kFeedbackPresets)
+    {
+        if (MatchesFeedbackPreset(settings, spec))
+        {
+            return static_cast<int>(spec.preset);
+        }
+    }
+    return static_cast<int>(FeedbackPreset::Custom);
+}
+
 void ApplyVanillaSettings(Settings& settings) noexcept
 {
     for (const SettingSpec& spec : SettingsTable())
@@ -1151,6 +1270,7 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.cheats.field_step_regen = runtime::kFieldStepRegenOff;
     settings.cheats.field_step_regen_percent = 0;
     settings.cheats.world_tier = runtime::detail::kWorldTierNeutral;
+    settings.feedback_audio_ducking = false;
 }
 
 int ChoiceIndexForValue(const SettingSpec& spec, int value) noexcept
