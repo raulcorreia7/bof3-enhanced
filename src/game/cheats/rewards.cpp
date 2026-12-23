@@ -309,23 +309,18 @@ void Rewards_ResetRuntime(void)
     ClearActiveCombatAction();
 }
 
-#ifdef HOOK_NO_CLIP
 static int64_t HandleNoClipHook(int64_t value, va_list context)
 {
     (void)context;
     return s_options.debug_noclip != 0U ? 1 : value;
 }
-#endif
 
-#ifdef HOOK_CAN_CHANGE_PARTY
 static int64_t HandleCanChangePartyHook(int64_t value, va_list context)
 {
     const int area_id = va_arg(context, int);
     return bof3::EvaluateCanChangePartyHook(s_options.party_change_anywhere, value, area_id);
 }
-#endif
 
-#ifdef HOOK_PARTY_COMPOSE_ARCHIVE
 static int64_t HandlePartyComposeArchiveHook(int64_t value, va_list context)
 {
     const auto a = static_cast<std::uint8_t>(va_arg(context, int));
@@ -335,7 +330,6 @@ static int64_t HandlePartyComposeArchiveHook(int64_t value, va_list context)
         bof3::EvaluatePartyComposeHook(s_options.party_change_anywhere, a, b, c);
     return slot >= 0 ? slot : value;
 }
-#endif
 
 using HookValueHandler = int64_t (*)(int64_t value, va_list context);
 
@@ -345,17 +339,7 @@ struct HookValueDispatch
     HookValueHandler handler;
 };
 
-static constexpr std::size_t kValueHandlerCount = 41U
-#ifdef HOOK_NO_CLIP
-                                                  + 1U
-#endif
-#ifdef HOOK_CAN_CHANGE_PARTY
-                                                  + 1U
-#endif
-#ifdef HOOK_PARTY_COMPOSE_ARCHIVE
-                                                  + 1U
-#endif
-    ;
+static constexpr std::size_t kValueHandlerCount = 44U;
 
 static constexpr std::array<HookValueDispatch, kValueHandlerCount> kValueHandlers = {{
     {HOOK_ENEMY_LEVEL, HandleEnemyLevelHook},
@@ -399,15 +383,9 @@ static constexpr std::array<HookValueDispatch, kValueHandlerCount> kValueHandler
     {HOOK_HEAL_AMOUNT, HandleHealAmountHook},
     {HOOK_CRIT_CHANCE, HandleCritChanceHook},
     {HOOK_TURN_SPEED, HandleTurnSpeedHook},
-#ifdef HOOK_NO_CLIP
     {HOOK_NO_CLIP, HandleNoClipHook},
-#endif
-#ifdef HOOK_CAN_CHANGE_PARTY
     {HOOK_CAN_CHANGE_PARTY, HandleCanChangePartyHook},
-#endif
-#ifdef HOOK_PARTY_COMPOSE_ARCHIVE
     {HOOK_PARTY_COMPOSE_ARCHIVE, HandlePartyComposeArchiveHook},
-#endif
 }};
 
 int64_t Rewards_FilterValue(int id, int64_t value, va_list context)

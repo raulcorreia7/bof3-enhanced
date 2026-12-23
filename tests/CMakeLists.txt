@@ -247,7 +247,7 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
             bof3_add_test(auto_battle_test game/auto_battle_test.c LIBS bof3_auto_battle bof3_psyq_compat)
             target_compile_options(auto_battle_test PRIVATE "$<TARGET_PROPERTY:bof3_auto_battle,COMPILE_OPTIONS>")
         endif()
-        bof3_add_test(message_speed_test game/message_speed_test.c LIBS bof3_game_cheats bof3_game bof3_psyq_compat)
+        bof3_add_test(message_speed_test game/message_speed_test.c LIBS bof3_game_cheats bof3_party_swap bof3_game bof3_psyq_compat)
         target_compile_options(
             message_speed_test PRIVATE "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>" "$<$<NOT:$<C_COMPILER_ID:MSVC>>:-Wno-conversion>"
         )
