@@ -1929,6 +1929,11 @@ void ApplyRuntimeVideoSettings(const Settings& settings)
     platform::SetOutputFilter(settings.present_shader);
     platform::SetPostAaMode(settings.post_aa_mode);
     platform::SetDisplayEffect(settings.display_effect);
+    platform::SetPostEffects({
+        .bloom = settings.bloom,
+        .depth_of_field = settings.depth_of_field,
+        .cas_sharpness = settings.cas_sharpness,
+    });
     psx::SetPrecision(settings.precise_geometry, settings.motion_interpolation > 0);
     platform::SetMotionInterpolationMode(settings.motion_interpolation);
     platform::SetGlowColors(settings.glow_colors);

@@ -57,6 +57,7 @@ bool RunSinglePostPass(SDL_GPUCommandBuffer* cmd, PostSlot slot_id, ShaderBlob b
 
 SDL_GPUTexture* ResolveSceneDepthTex(SDL_GPUCommandBuffer* cmd, bool midpoint, std::size_t page,
                                      bool& has_depth);
+SDL_GPUTextureFormat ScenePostFmt() noexcept;
 
 void RunSmaaPass(SDL_GPUCommandBuffer* cmd, PassSource& src, bool midpoint, std::size_t page)
 {
@@ -124,6 +125,85 @@ void RunCmaa2Pass(SDL_GPUCommandBuffer* cmd, PassSource& src)
     DrawFullscreenPassBindings(cmd, blend_pipe, blend_tex, false, dst, bindings,
                                MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, 0.0F));
     src = {blend_tex, dst, w, h};
+}
+
+void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src)
+{
+    constexpr float kBloomThreshold = 0.80F;
+    constexpr float kBloomStrength = 0.14F;
+    constexpr float kBloomRadius = 1.25F;
+    constexpr Uint32 kTwoSamplers = 2U;
+    const auto full_w = static_cast<unsigned>(src.rect.w);
+    const auto full_h = static_cast<unsigned>(src.rect.h);
+    const unsigned w0 = std::max(1U, full_w / 2U);
+    const unsigned h0 = std::max(1U, full_h / 2U);
+    const unsigned w1 = std::max(1U, w0 / 2U);
+    const unsigned h1 = std::max(1U, h0 / 2U);
+    const SDL_Rect r0{0, 0, static_cast<int>(w0), static_cast<int>(h0)};
+    const SDL_Rect r1{0, 0, static_cast<int>(w1), static_cast<int>(h1)};
+    const SDL_Rect dst{0, 0, src.rect.w, src.rect.h};
+    const SDL_GPUTextureFormat fmt = ScenePostFmt();
+    SDL_GPUTexture* t0 = EnsurePostTarget(PostPass(PostSlot::BloomDown0), w0, h0, fmt);
+    SDL_GPUTexture* t1 = EnsurePostTarget(PostPass(PostSlot::BloomDown1), w1, h1, fmt);
+    SDL_GPUTexture* up = EnsurePostTarget(PostPass(PostSlot::BloomUp), full_w, full_h, fmt);
+    SDL_GPUGraphicsPipeline* p0 = EnsurePostPipeline(
+        PostPass(PostSlot::BloomDown0), kPostBloomDownFragSpv, kPostBloomDownFragSpvLen, fmt);
+    SDL_GPUGraphicsPipeline* p1 = EnsurePostPipeline(
+        PostPass(PostSlot::BloomDown1), kPostBloomDownFragSpv, kPostBloomDownFragSpvLen, fmt);
+    SDL_GPUGraphicsPipeline* pup =
+        EnsurePostPipeline(PostPass(PostSlot::BloomUp), kPostBloomUpFragSpv, kPostBloomUpFragSpvLen,
+                           fmt, kTwoSamplers);
+    if (!t0 || !t1 || !up || !p0 || !p1 || !pup)
+    {
+        return;
+    }
+    PresentUbo u0 = MakePresentUbo(src.rect, src.tex_w, src.tex_h, r0, 1.0F);
+    u0.disp_h = kBloomThreshold;
+    DrawFullscreenPass(cmd, p0, t0, false, r0, src.tex, u0);
+    const PresentUbo u1 = MakePresentUbo(r0, w0, h0, r1, 0.0F);
+    DrawFullscreenPass(cmd, p1, t1, false, r1, t0, u1);
+    PresentUbo uup = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, kBloomStrength);
+    uup.disp_h = kBloomRadius;
+    auto* linear = ActiveGPU().res.linear_sampler.Get();
+    const std::array<SDL_GPUTextureSamplerBinding, 2> bindings = {
+        {{src.tex, linear}, {t1, linear}}};
+    DrawFullscreenPassBindings(cmd, pup, up, false, dst, bindings, uup);
+    src = {up, dst, full_w, full_h};
+}
+
+void RunDofPass(SDL_GPUCommandBuffer* cmd, PassSource& src, bool midpoint, std::size_t page)
+{
+    constexpr float kDofStrength = 0.42F;
+    constexpr float kDofFocusBand = 0.18F;
+    constexpr float kDofMaxRadius = 3.0F;
+    constexpr Uint32 kTwoSamplers = 2U;
+    bool has_depth = false;
+    SDL_GPUTexture* depth_tex = ResolveSceneDepthTex(cmd, midpoint, page, has_depth);
+    if (!has_depth || depth_tex == nullptr)
+    {
+        return;
+    }
+    const auto w = static_cast<unsigned>(src.rect.w);
+    const auto h = static_cast<unsigned>(src.rect.h);
+    const SDL_Rect dst{0, 0, src.rect.w, src.rect.h};
+    const SDL_GPUTextureFormat fmt = ScenePostFmt();
+    SDL_GPUTexture* dof_tex = EnsurePostTarget(PostPass(PostSlot::Dof), w, h, fmt);
+    SDL_GPUGraphicsPipeline* dof_pipe = EnsurePostPipeline(PostPass(PostSlot::Dof), kPostDofFragSpv,
+                                                           kPostDofFragSpvLen, fmt, kTwoSamplers);
+    if (dof_tex == nullptr || dof_pipe == nullptr)
+    {
+        return;
+    }
+    PresentUbo ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, kDofStrength);
+    ubo.disp_h = 0.0F;
+    ubo.disp_w = kDofFocusBand;
+    ubo.pad = kDofMaxRadius;
+    const std::array<SDL_GPUTextureSamplerBinding, 2> bindings = {{
+        {src.tex, ActiveGPU().res.linear_sampler.Get()},
+        {depth_tex, ActiveGPU().res.sampler.Get()},
+    }};
+    DrawFullscreenPassBindings(cmd, dof_pipe, dof_tex, false, dst, bindings, ubo);
+    src = {dof_tex, dst, w, h};
 }
 
 ShaderBlob DisplayPostShader(DisplayEffect effect) noexcept
@@ -714,7 +794,12 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     const auto m_raised = ResolveRenderMaterialForClass(MaterialSurfaceClass::Raised);
     const float hdr_headroom = HdrHeadroom(gpu.present.hdr, gpu.present.active_hdr_mode);
     const float emissive_gain = m_ground.active ? m_ground.emissive_gain : 1.0F;
-    const float wetness = WeatherWetness(atmo.weather.value_or(gpu.present.field_effects.weather));
+    constexpr float kSurfaceSheenDefault = 0.55F;
+    const float weather_wet =
+        WeatherWetness(atmo.weather.value_or(gpu.present.field_effects.weather));
+    const float wetness = gpu.present.field_effects.surface_sheen
+                              ? std::max(weather_wet, kSurfaceSheenDefault)
+                              : weather_wet;
     return {
         .mat_ground = PackMatProfile(m_ground),
         .mat_actor = PackMatProfile(m_actor),
@@ -829,15 +914,17 @@ FieldModUbo BuildFieldModUbo(const GPUContext& gpu, const FieldEffects& eff,
     constexpr std::uint32_t kByteMask = 0xFFU;
     constexpr float kByteMaxF = 255.0F;
     constexpr float kDefaultDepthFogScale = 0.45F;
+    constexpr float kBuiltinDepthFogDensity = 0.22F;
     constexpr int kDefaultReflectionZoneMask = 3;
     const int time_variant = ResolveTimeVariant(eff.day_night_cycle);
     const std::uint32_t fog_rgb = atmo.fog_color.value_or(0xA8B8CCU);
+    const float fog_density =
+        atmo.fog_density.value_or(eff.depth_fog ? kBuiltinDepthFogDensity : 0.0F);
     const std::uint32_t tint_rgb = has_tint ? mat_g.albedo_tint : 0xFFFFFFU;
     return {
         .fog_params = {static_cast<float>((fog_rgb >> kRedShift) & kByteMask) / kByteMaxF,
                        static_cast<float>((fog_rgb >> kGreenShift) & kByteMask) / kByteMaxF,
-                       static_cast<float>(fog_rgb & kByteMask) / kByteMaxF,
-                       atmo.fog_density.value_or(0.0F)},
+                       static_cast<float>(fog_rgb & kByteMask) / kByteMaxF, fog_density},
         .tint_params = {static_cast<float>((tint_rgb >> kRedShift) & kByteMask) / kByteMaxF,
                         static_cast<float>((tint_rgb >> kGreenShift) & kByteMask) / kByteMaxF,
                         static_cast<float>(tint_rgb & kByteMask) / kByteMaxF, 1.0F},
@@ -851,15 +938,27 @@ FieldModUbo BuildFieldModUbo(const GPUContext& gpu, const FieldEffects& eff,
     };
 }
 
+FieldEffects ResolveGatedFieldEffects(const GPUContext& gpu,
+                                      const RenderAtmosphereOverride& atmo) noexcept
+{
+    FieldEffects eff = ResolveFieldEffects(gpu.present.field_effects, atmo);
+    const auto gated = ResolveEffectiveRenderFeatures(
+        {.depth_fog = eff.depth_fog, .surface_sheen = eff.surface_sheen}, gpu.present.feature_caps);
+    eff.depth_fog = gated.depth_fog;
+    eff.surface_sheen = gated.surface_sheen;
+    return eff;
+}
+
 void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
                      SDL_GPUTexture* mask, bool midpoint, std::size_t page,
                      const FieldEnvironment& field, float sun_phase,
                      const RenderAtmosphereOverride& atmo)
 {
     const auto& gpu = ActiveGPU();
-    const FieldEffects eff = ResolveFieldEffects(gpu.present.field_effects, atmo);
+    const FieldEffects eff = ResolveGatedFieldEffects(gpu, atmo);
     const unsigned flags = EnvironmentFlags(field, eff);
-    const bool has_fog = atmo.fog_density.has_value() && *atmo.fog_density > 0.001F;
+    const bool has_fog =
+        (atmo.fog_density.has_value() && *atmo.fog_density > 0.001F) || eff.depth_fog;
     const float refl_strength = atmo.reflection_strength.value_or(0.0F);
     const bool has_reflection = refl_strength > 0.001F && atmo.reflection_zone_mask.value_or(3) > 0;
     const auto mat_g = ResolveRenderMaterialForClass(MaterialSurfaceClass::Ground);
@@ -1254,8 +1353,21 @@ void RunLayerCompositePass(SDL_GPUCommandBuffer* cmd, PassSource& cur,
 
 bool ShouldCompositeLighting(const GPUContext& gpu, bool radiance, bool has_dyn_lights) noexcept
 {
-    return radiance || gpu.present.soft_shadows || gpu.present.light_controls.Enabled() ||
-           has_dyn_lights || HasRenderMaterialOverrides();
+    const auto eff = ResolveEffectiveRenderFeatures(
+        {
+            .radiance_cascades = gpu.present.radiance_cascades,
+            .soft_shadows = gpu.present.soft_shadows,
+            .ambient_occlusion = gpu.present.light_controls.ambient_occlusion,
+            .rim_lighting = gpu.present.light_controls.rim_lighting,
+            .light_shafts = gpu.present.light_controls.light_shafts,
+            .depth_fog = gpu.present.field_effects.depth_fog,
+            .surface_sheen = gpu.present.field_effects.surface_sheen,
+            .depth_of_field = gpu.present.post_effects.depth_of_field,
+            .bloom = gpu.present.post_effects.bloom,
+        },
+        gpu.present.feature_caps);
+    return radiance || eff.soft_shadows != 0 || eff.ambient_occlusion || eff.rim_lighting ||
+           eff.light_shafts || eff.surface_sheen || has_dyn_lights || HasRenderMaterialOverrides();
 }
 
 void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
@@ -1303,6 +1415,44 @@ int CappedPostDim(int src_dim, int dst_dim) noexcept
     return dst_dim > 0 ? std::min(src_dim, dst_dim) : src_dim;
 }
 
+void RunModernFxAndPostAa(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w, int post_h,
+                          PostAaMode post_aa, bool midpoint, std::size_t page)
+{
+    const GPUContext& g = ActiveGPU();
+    const auto eff_fx = ResolveEffectiveRenderFeatures(
+        {
+            .radiance_cascades = g.present.radiance_cascades,
+            .soft_shadows = g.present.soft_shadows,
+            .depth_fog = g.present.field_effects.depth_fog,
+            .surface_sheen = g.present.field_effects.surface_sheen,
+            .depth_of_field = g.present.post_effects.depth_of_field,
+            .bloom = g.present.post_effects.bloom,
+            .post_aa_mode = post_aa,
+        },
+        g.present.feature_caps);
+    if (eff_fx.bloom)
+    {
+        RunBloomPass(cmd, cur);
+    }
+    if (eff_fx.depth_of_field)
+    {
+        RunDofPass(cmd, cur, midpoint, page);
+    }
+    if (eff_fx.post_aa_mode == PostAaMode::Fxaa)
+    {
+        RunSinglePostPass(cmd, PostSlot::Fxaa, {kPostFxaaFragSpv, kPostFxaaFragSpvLen}, cur, post_w,
+                          post_h);
+    }
+    else if (eff_fx.post_aa_mode == PostAaMode::Smaa)
+    {
+        RunSmaaPass(cmd, cur, midpoint, page);
+    }
+    else if (eff_fx.post_aa_mode == PostAaMode::Cmaa2)
+    {
+        RunCmaa2Pass(cmd, cur);
+    }
+}
+
 void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL_Rect& dst_rect,
                            PostAaMode post_aa, bool midpoint, std::size_t page)
 {
@@ -1335,19 +1485,7 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL
         RunSinglePostPass(cmd, PostSlot::Deband, {kPostDebandFragSpv, kPostDebandFragSpvLen}, cur,
                           post_w, post_h, static_cast<float>(pres_scale));
     }
-    if (post_aa == PostAaMode::Fxaa)
-    {
-        RunSinglePostPass(cmd, PostSlot::Fxaa, {kPostFxaaFragSpv, kPostFxaaFragSpvLen}, cur, post_w,
-                          post_h);
-    }
-    else if (post_aa == PostAaMode::Smaa)
-    {
-        RunSmaaPass(cmd, cur, midpoint, page);
-    }
-    else if (post_aa == PostAaMode::Cmaa2)
-    {
-        RunCmaa2Pass(cmd, cur);
-    }
+    RunModernFxAndPostAa(cmd, cur, post_w, post_h, post_aa, midpoint, page);
 }
 
 bool RunDisplayEffectPass(SDL_GPUCommandBuffer* cmd, const PassSource& cur,

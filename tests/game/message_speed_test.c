@@ -694,16 +694,26 @@ static int TestAllRemainingHooks(void)
     CHECK(Filter(HOOK_ESCAPE_CHANCE, 16, 2) == 56);
     CHECK(Filter(HOOK_ESCAPE_CHANCE, 16, 3) == 64);
 
-    // Master penalties (half / none) & master lessons (half / 1) & teach again
+    // Master penalties (half / none / floor >= 1) & master lessons (half / 1 / faster -1) &
+    // teach again
     g_SaveData.characters[CHAR_INDEX_RYU].level_up_modifiers[0] = -4;
     CHECK(Filter(HOOK_LEVEL_UP, 10, CHAR_INDEX_RYU, 5, 0) == 12);
     options.master_penalty_mode = 2;
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_LEVEL_UP, 10, CHAR_INDEX_RYU, 5, 0) == 14);
+    options.master_penalty_mode = 3;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_LEVEL_UP, 0, CHAR_INDEX_RYU, 5, 0) == 1);
+    CHECK(Filter(HOOK_LEVEL_UP, -2, CHAR_INDEX_RYU, 5, 0) == 1);
+    CHECK(Filter(HOOK_LEVEL_UP, 3, CHAR_INDEX_RYU, 5, 0) == 3);
     CHECK(Filter(HOOK_MASTER_LEVELS, 5) == 3);
     options.master_level_mode = 2;
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_MASTER_LEVELS, 5) == 1);
+    options.master_level_mode = 3;
+    Rewards_Configure(&options);
+    CHECK(Filter(HOOK_MASTER_LEVELS, 5) == 4);
+    CHECK(Filter(HOOK_MASTER_LEVELS, 1) == 1);
     CHECK(Filter(HOOK_MASTER_TEACH_AGAIN, 0) == 1);
 
     // AP & Dragon AP cost scaling, including positive-cost floor

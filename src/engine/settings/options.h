@@ -214,9 +214,10 @@ struct Settings
     int hdr_mode = 0; // 0=off, 1=auto, 2=on
     int hdr_peak_nits = 1000;
     int hdr_paper_white_nits = 200;
-    int tonemap_mode = 0; // 0=none, 1=reinhard, 2=aces, 3=agx
+    int tonemap_mode = 0; // 0=none, 1=reinhard, 2=aces, 3=agx, 4=khronos_pbr_neutral
     int post_aa_mode = static_cast<int>(platform::PostAaMode::None);
     int display_effect = static_cast<int>(platform::DisplayEffect::None);
+    int cas_sharpness = 0;
     int radiance_cascades = 0;
     int soft_shadows = 0;
     int light_intensity = kDefaultLightIntensity;
@@ -225,6 +226,7 @@ struct Settings
     bool ambient_occlusion = false;
     bool rim_lighting = false;
     bool light_shafts = false;
+    bool bloom = false;
     bool ambient_particles = false;
     bool environment_light = false;
     bool water_effects = false;
@@ -233,7 +235,10 @@ struct Settings
     int weather = 0;
     int color_grade = 0;
     bool mist = false;
+    bool depth_fog = false;
     bool scene_detail = false;
+    bool surface_sheen = false;
+    bool depth_of_field = false;
     std::array<int, kGlowColorCount> glow_colors = {-1, -1, -1, -1};
     bool flash_reduction = false;
     int vsync_mode = platform::kVsyncOff;
