@@ -216,3 +216,54 @@ TEST_CASE("render lighting built-in area atmosphere presets and mod precedence")
     platform::ClearRenderModOverrides();
     platform::ClearBuiltinAreaAtmosphere();
 }
+
+TEST_CASE("render lighting camp atmospheres clear and re-apply cleanly on toggle")
+{
+    constexpr std::array<std::uint16_t, 9> kCampAreas = {
+        {53U, 90U, 153U, 154U, 187U, 191U, 192U, 193U, 194U}};
+    platform::ClearRenderModOverrides();
+    platform::ClearBuiltinAreaAtmosphere();
+
+    auto check_all_cleared = [&]()
+    {
+        for (const std::uint16_t area_id : kCampAreas)
+        {
+            const auto resolved = platform::ResolveAtmosphereForArea(area_id);
+            CHECK(!resolved.day_phase.has_value());
+            CHECK(!resolved.fog_color.has_value());
+            CHECK(!resolved.ambient_color.has_value());
+            CHECK(!resolved.weather.has_value());
+            CHECK(!resolved.ambient_particles.has_value());
+            CHECK(!resolved.environment_light.has_value());
+        }
+    };
+    auto apply_camp = [&]()
+    {
+        for (const std::uint16_t area_id : kCampAreas)
+        {
+            platform::SetBuiltinAreaAtmosphere(area_id, "camp-night");
+        }
+    };
+    auto check_all_applied = [&]()
+    {
+        for (const std::uint16_t area_id : kCampAreas)
+        {
+            const auto resolved = platform::ResolveAtmosphereForArea(area_id);
+            CHECK(resolved.day_phase == doctest::Approx(0.75F));
+            CHECK(resolved.fog_color == 0x1D2640U);
+            CHECK(resolved.ambient_color == 0x1D2640U);
+            CHECK(resolved.weather == 1);
+            CHECK(resolved.ambient_particles.value_or(false));
+            CHECK(resolved.environment_light.value_or(false));
+        }
+    };
+
+    check_all_cleared();
+    apply_camp();
+    check_all_applied();
+    platform::ClearBuiltinAreaAtmosphere();
+    check_all_cleared();
+    apply_camp();
+    check_all_applied();
+    platform::ClearBuiltinAreaAtmosphere();
+}

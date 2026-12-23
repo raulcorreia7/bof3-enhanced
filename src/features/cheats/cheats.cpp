@@ -99,6 +99,7 @@ void FillCheatFrameScalingAndFlags(runtime::CheatFrame& out, const CheatSettings
     out.skill_pwr_scaling = s.skill_pwr_scaling;
     out.crit_agi_scaling = s.crit_agi_scaling;
     out.turn_speed_scaling = s.turn_speed_scaling;
+    out.spell_crit_percent = s.spell_crit_percent;
     out.monster_level_scaling = s.monster_level_scaling;
     out.monster_level_offset = s.monster_level_offset;
     out.monster_level_target = s.monster_level_target;
@@ -165,6 +166,9 @@ void ClampCombatScalingSettings(CheatSettings& out, const CheatSettings& setting
     out.turn_speed_scaling =
         core::Clamp(settings.turn_speed_scaling, runtime::kCombatScalingMinPercent,
                     runtime::kCombatScalingMaxPercent);
+    out.spell_crit_percent =
+        core::Clamp(settings.spell_crit_percent, runtime::detail::kSpellCritPercentMin,
+                    runtime::detail::kSpellCritPercentMax);
     out.monster_level_scaling = core::Clamp(settings.monster_level_scaling,
                                             runtime::kAreaScalingOff, runtime::kAreaScalingCustom);
     out.monster_level_offset =

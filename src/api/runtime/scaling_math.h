@@ -280,20 +280,33 @@ inline constexpr int kMaxRngMode = 3;
 inline constexpr int kMaxScaleCurve = 2;
 
 // Unified enemy scaling exponents (regular and boss) shared across stats, abilities, and rewards.
-inline constexpr double kEnemyHpExponent = 1.30;
-inline constexpr double kEnemyApExponent = 1.05;
-inline constexpr double kEnemyCoreStatExponent = 1.08; // Power, Defense, Intelligence
-inline constexpr double kEnemyAgiExponent = 0.65;
-inline constexpr double kEnemyAbilityExponent = 0.90;
-inline constexpr double kBossHpExponent = 1.45;
-inline constexpr double kBossApExponent = 1.15;
-inline constexpr double kBossCoreStatExponent = 1.15;
-inline constexpr double kBossAgiExponent = 0.72;
-inline constexpr double kBossAbilityExponent = 1.00;
+inline constexpr double kEnemyHpExponent = 1.17;
+inline constexpr double kEnemyApExponent = 0.95;
+inline constexpr double kEnemyCoreStatExponent = 0.97; // Power, Defense, Intelligence
+inline constexpr double kEnemyAgiExponent = 0.58;
+inline constexpr double kEnemyAbilityExponent = 0.81;
+inline constexpr double kBossHpExponent = 1.30;
+inline constexpr double kBossApExponent = 1.04;
+inline constexpr double kBossCoreStatExponent = 1.04;
+inline constexpr double kBossAgiExponent = 0.65;
+inline constexpr double kBossAbilityExponent = 0.90;
 inline constexpr double kBossDragonTrialBonusPerTier = 0.03;
 inline constexpr std::int64_t kBossRewardBonusPct = 25;
 inline constexpr double kEnemyExpExponent = 2.00;
 inline constexpr double kEnemyZennyExponent = 1.60;
+
+// Spell critting constants shared between settings, combat hooks, and tests.
+inline constexpr int kSpellCritPercentMin = 0;
+inline constexpr int kSpellCritPercentMax = 100;
+inline constexpr int kSpellCritUiMax = 50;
+inline constexpr int kSpellCritStep = 5;
+inline constexpr int kSpellCritDefaultModern = 10;
+inline constexpr std::int64_t kSpellCritIntDivisor = 20;
+inline constexpr std::int32_t kSpellCritPhysicalShareDivisor = 4;
+inline constexpr std::int32_t kSpellCritMaxNonGuaranteedPct = 75;
+inline constexpr std::int32_t kSpellCritModernBonus = 3;
+inline constexpr std::int32_t kSpellCritLuckyBonus = 8;
+inline constexpr std::int64_t kSpellCritDamagePercent = 150;
 
 // Shared combat, consumable, breath, equipment regen, and field hazard reference constants.
 inline constexpr std::int64_t kMagicIntSoftCap = 200;
@@ -1592,6 +1605,55 @@ struct ItemScaleRequest
         }
     }
     return negative ? -amount : amount;
+}
+
+struct SpellCritRequest
+{
+    std::int32_t base_pct = 0;
+    std::int64_t caster_int = 0;
+    std::int64_t target_int = 0;
+    std::int32_t caster_phys_crit = 0;
+    bool is_party = false;
+    ScaleCurve curve = ScaleCurve::Classic;
+    std::int32_t rng_bonus_pct = 0;
+};
+
+[[nodiscard]] inline std::int32_t EvalSpellCritChancePct(const SpellCritRequest& req) noexcept
+{
+    if (req.base_pct <= 0)
+    {
+        return 0;
+    }
+    if (req.base_pct >= kPercent)
+    {
+        return kPercent;
+    }
+    const std::int64_t eff_int = EvalEffectiveStat(req.caster_int, kMagicIntSoftCap, req.curve);
+    const std::int64_t phys_share =
+        std::max<std::int32_t>(0, req.caster_phys_crit) / kSpellCritPhysicalShareDivisor;
+    const std::int64_t raw =
+        static_cast<std::int64_t>(req.base_pct) + (eff_int / kSpellCritIntDivisor) + phys_share;
+    const std::int64_t opposed_pct =
+        EvalOpposedFactorPct(req.caster_int, req.target_int, kPercent, req.curve);
+    const std::int64_t opposed = ScalePercentRoundPositive(raw, opposed_pct, kPercent);
+    std::int64_t chance = ApplyPlayerEdge(opposed, req.is_party, kPercent);
+    if (req.is_party)
+    {
+        chance += req.rng_bonus_pct;
+    }
+    return static_cast<std::int32_t>(
+        std::clamp<std::int64_t>(chance, 1, kSpellCritMaxNonGuaranteedPct));
+}
+
+[[nodiscard]] constexpr std::int64_t
+ApplySpellCritDamage(std::int64_t damage, std::int64_t cap = kDamageCapUncapped) noexcept
+{
+    if (damage <= 0)
+    {
+        return damage;
+    }
+    const std::int64_t ceiling = cap > 0 ? cap : kDamageCapUncapped;
+    return ScalePercentRoundPositive(damage, kSpellCritDamagePercent, ceiling);
 }
 
 // 5. Regeneration & attrition (turn regen, field step regen, equipment regen).

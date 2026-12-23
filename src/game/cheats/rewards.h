@@ -41,6 +41,7 @@ extern "C"
         int32_t skill_pwr_scaling;
         int32_t crit_agi_scaling;
         int32_t turn_speed_scaling;
+        int32_t spell_crit_percent;
         int32_t monster_level_scaling;
         int32_t monster_level_offset;
         int32_t monster_level_target;
@@ -77,7 +78,64 @@ extern "C"
     typedef void (*RewardsQueueEnemySpawnFn)(uint16_t enemy_index, int32_t x, int32_t y);
     typedef void (*RewardsRebuildStatsFn)(Character* target);
 
+    typedef struct ReinforcementFootprint
+    {
+        int32_t x;
+        int32_t y;
+        uint8_t reach;
+    } ReinforcementFootprint;
+
+    typedef struct ReinforcementOffset
+    {
+        int32_t x;
+        int32_t y;
+    } ReinforcementOffset;
+
+    typedef struct ReinforcementStep
+    {
+        int8_t x;
+        int8_t y;
+    } ReinforcementStep;
+
+    typedef struct ReinforcementPlacementCallbacks
+    {
+        void* user;
+        bool (*check_reach)(void* user, int32_t x, int32_t y, uint8_t reach);
+        bool (*can_walk_between)(void* user, int16_t from_x, int16_t from_y, int16_t to_x,
+                                 int16_t to_y);
+        bool (*is_footprint_on_screen)(void* user, int32_t x, int32_t y, uint8_t reach,
+                                       uint8_t height);
+    } ReinforcementPlacementCallbacks;
+
+    typedef struct ReinforcementPlacementInput
+    {
+        int32_t origin_x;
+        int32_t origin_y;
+        uint8_t scroll_dir;
+        int32_t existing_enemy_count;
+        int32_t requested_count;
+        uint8_t spawn_reach;
+        uint8_t spawn_height;
+        const ReinforcementFootprint* obstacles;
+        size_t obstacle_count;
+        const ReinforcementFootprint* party;
+        size_t party_count;
+        const ReinforcementOffset* enemy_offsets;
+        size_t enemy_offset_count;
+        const ReinforcementStep* spawn_offsets;
+        size_t spawn_offset_count;
+        ReinforcementPlacementCallbacks callbacks;
+    } ReinforcementPlacementInput;
+
+    typedef struct ReinforcementPlacementResult
+    {
+        ReinforcementOffset positions[8];
+        int32_t placed_count;
+    } ReinforcementPlacementResult;
+
     // NOLINTBEGIN(readability-identifier-naming)
+    ReinforcementPlacementResult
+    Rewards_PlanReinforcementSpawns(const ReinforcementPlacementInput* input);
     void Rewards_Configure(const RewardOptions* options);
     void Rewards_SetLevelUpFn(RewardsLevelUpFn fn);
     void Rewards_SetLevelUpNoteFn(RewardsLevelUpFn fn);
@@ -90,6 +148,7 @@ extern "C"
     void Rewards_SetQueueEnemySpawnFn(RewardsQueueEnemySpawnFn fn);
     void Rewards_SetRebuildStatsFn(RewardsRebuildStatsFn fn);
     void Rewards_ResetRuntime(void);
+    bool Rewards_ConsumeLastSpellCrit(void);
     int64_t Rewards_MasterLevels(int64_t required);
     void Rewards_SetSortOrders(const int32_t* orders, size_t count);
     int Rewards_PollSortOrders(int32_t* out, size_t capacity, size_t* count_out);
