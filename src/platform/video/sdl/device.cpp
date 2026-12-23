@@ -2058,8 +2058,10 @@ void BeginLightPage(FieldEnvironment environment)
     FillTargetRect(slot.target.Get(), width, kWideBaseHeight, clear, 0, 0, 0);
     gpu.present.light_pages[index] = true;
     gpu.present.light_page_tick[index] = CurrentVideoTick();
+    const RadianceLightMode rad_mode = gpu.present.LightMode();
     gpu.present.light_sources[index] =
-        (gpu.present.radiance_cascades != 0) && HasApplicableSceneLightSources(environment);
+        rad_mode == RadianceLightMode::AllLighting ||
+        (rad_mode == RadianceLightMode::Curated && HasApplicableSceneLightSources(environment));
     gpu.present.material_normal_pages[index] = false;
     gpu.present.battle_reveal_pages[index] = false;
     gpu.present.battle_reveal_midpoint_pages[index] = false;
@@ -2420,6 +2422,7 @@ void SetFieldEffects(FieldEffects effects)
     effects.scene_detail = ClampFxLevel(effects.scene_detail, kMaxEffectIntensity);
     effects.depth_fog = ClampFxLevel(effects.depth_fog, kMaxEffectIntensity);
     effects.surface_sheen = ClampFxLevel(effects.surface_sheen, kMaxEffectIntensity);
+    effects.spell_particles = ClampFxLevel(effects.spell_particles, kMaxEffectIntensity);
     auto& gpu = ActiveGPU();
     if (gpu.present.field_effects == effects)
     {
@@ -2444,6 +2447,7 @@ void SetPostEffects(PostEffects effects)
     auto& gpu = ActiveGPU();
     effects.bloom = ClampFxLevel(effects.bloom, kMaxEffectIntensity);
     effects.depth_of_field = ClampFxLevel(effects.depth_of_field, kMaxEffectIntensity);
+    effects.cinematic_vignette = ClampFxLevel(effects.cinematic_vignette, kMaxEffectIntensity);
     effects.cas_sharpness = core::Clamp(effects.cas_sharpness, 0, kMaxCasPercent);
     if (gpu.present.post_effects == effects)
     {
@@ -2504,6 +2508,14 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     controls.ambient_occlusion = ClampFxLevel(controls.ambient_occlusion, kMaxLightingQuality);
     controls.rim_lighting = ClampFxLevel(controls.rim_lighting, kMaxEffectIntensity);
     controls.light_shafts = ClampFxLevel(controls.light_shafts, kMaxEffectIntensity);
+    controls.contact_shadows = ClampFxLevel(controls.contact_shadows, kMaxEffectIntensity);
+    controls.pbr_micro_relief = ClampFxLevel(controls.pbr_micro_relief, kMaxEffectIntensity);
+    controls.dynamic_caustics = ClampFxLevel(controls.dynamic_caustics, kMaxEffectIntensity);
+    controls.spell_impact_fx = ClampFxLevel(controls.spell_impact_fx, kMaxEffectIntensity);
+    controls.sprite_lighting = ClampFxLevel(controls.sprite_lighting, kMaxEffectIntensity);
+    controls.spell_geometry_polish =
+        ClampFxLevel(controls.spell_geometry_polish, kMaxEffectIntensity);
+    controls.gi_bounce = ClampFxLevel(controls.gi_bounce, kMaxEffectIntensity);
     if (gpu.present.radiance_cascades == radiance && gpu.present.soft_shadows == shadows &&
         gpu.present.light_controls == controls)
     {

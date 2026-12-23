@@ -87,6 +87,8 @@ extern const std::uint8_t kPostBloomUpFragSpv[];
 extern const std::size_t kPostBloomUpFragSpvLen;
 extern const std::uint8_t kPostDofFragSpv[];
 extern const std::size_t kPostDofFragSpvLen;
+extern const std::uint8_t kPostVignetteFragSpv[];
+extern const std::size_t kPostVignetteFragSpvLen;
 extern const std::uint8_t kUI2dVertSpv[];
 extern const std::size_t kUI2dVertSpvLen;
 extern const std::uint8_t kUI2dFragSpv[];

@@ -1202,6 +1202,14 @@ void ApplyVideoFilters(const VideoFilterState& state)
                                    .ambient_occlusion = state.ambient_occlusion,
                                    .rim_lighting = state.rim_lighting,
                                    .light_shafts = state.light_shafts,
+                                   .radiance_all_lighting = state.radiance_all_lighting,
+                                   .contact_shadows = state.contact_shadows,
+                                   .pbr_micro_relief = state.pbr_micro_relief,
+                                   .dynamic_caustics = state.dynamic_caustics,
+                                   .spell_impact_fx = state.spell_impact_fx,
+                                   .sprite_lighting = state.sprite_lighting,
+                                   .spell_geometry_polish = state.spell_geometry_polish,
+                                   .gi_bounce = state.gi_bounce,
                                });
     platform::SetFieldEffects({
         .ambient_particles = state.ambient_particles,
@@ -1215,11 +1223,13 @@ void ApplyVideoFilters(const VideoFilterState& state)
         .scene_detail = state.scene_detail,
         .depth_fog = state.depth_fog,
         .surface_sheen = state.surface_sheen,
+        .spell_particles = state.spell_particles,
     });
     platform::SetPostEffects({
         .bloom = state.bloom,
         .depth_of_field = state.depth_of_field,
         .cas_sharpness = state.cas_sharpness,
+        .cinematic_vignette = state.cinematic_vignette,
     });
     platform::SetPresentLinearFilter(state.linear_filter);
     platform::SetAntiAliasMode(state.aa_mode);
