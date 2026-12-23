@@ -1200,6 +1200,7 @@ void ApplyVideoFilters(const VideoFilterState& state)
                                    .ambient_occlusion = state.ambient_occlusion,
                                    .rim_lighting = state.rim_lighting,
                                    .light_shafts = state.light_shafts,
+                                   .radiance_all_lighting = state.radiance_all_lighting,
                                });
     platform::SetFieldEffects({
         .ambient_particles = state.ambient_particles,

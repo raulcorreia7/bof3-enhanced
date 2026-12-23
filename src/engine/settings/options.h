@@ -223,6 +223,7 @@ struct Settings
     int display_effect = static_cast<int>(platform::DisplayEffect::None);
     int cas_sharpness = 0;
     int radiance_cascades = 0;
+    bool radiance_all_lighting = false;
     int soft_shadows = 0;
     int light_intensity = kDefaultLightIntensity;
     int light_reach = kDefaultLightReach;

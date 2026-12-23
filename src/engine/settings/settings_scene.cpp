@@ -499,6 +499,22 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::radiance_cascades>,
     },
     {
+        .id = "video.radiance_all_lighting",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "radiance_all_lighting",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Radiance All Lighting (Spells & FX)",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Feed all luminous battle and field spells, sparks, beams, and FX into "
+                "Radiance Cascades across every scene.",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::radiance_all_lighting>,
+        .set_bool = &SetBoolField<&Settings::radiance_all_lighting>,
+    },
+    {
         .id = "video.soft_shadows",
         .type = SettingType::Choice,
         .section = "video",

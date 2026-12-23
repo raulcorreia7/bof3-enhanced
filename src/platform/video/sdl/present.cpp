@@ -966,17 +966,22 @@ unsigned char* CaptureHeadlessComposite(const GPUContext& gpu, int& width, int& 
     const bool midpoint = view.tex == gpu.motion_state.motion.target.Get();
     const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
     gpu.scene_filter_fn(cmd, src);
-    if (gpu.post_filter_fn != nullptr && gpu.present.post_aa_mode != PostAaMode::None)
+    if (gpu.post_filter_fn != nullptr)
     {
-        // Apply pre-scale AA + layer composite through an intermediate RGBA8 texture.
+        // Always route headless composite capture through the exact same pre-scale, silhouette,
+        // world-stylistic, Post-AA, and layer-composite order as live presentation.
         if (SDL_GPUTexture* comp_tex = EnsureCompositeTexture(static_cast<unsigned>(orig_src.w),
                                                               static_cast<unsigned>(orig_src.h),
                                                               SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM))
         {
             const SDL_Rect dst{0, 0, orig_src.w, orig_src.h};
             int nearest_filter = static_cast<int>(OutputFilter::Nearest);
+            const DisplayEffect headless_effect =
+                IsWorldStylisticDisplayEffect(gpu.present.display_effect)
+                    ? gpu.present.display_effect
+                    : DisplayEffect::None;
             (void)gpu.post_filter_fn(cmd, src, comp_tex, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, dst,
-                                     gpu.present.post_aa_mode, DisplayEffect::None, nearest_filter,
+                                     gpu.present.post_aa_mode, headless_effect, nearest_filter,
                                      orig_src, page_y);
         }
     }

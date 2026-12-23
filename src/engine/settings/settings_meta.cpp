@@ -260,6 +260,8 @@ constexpr SettingMetadata kMeta[] = {
      "", false, false, true, false},
     {"video.radiance_cascades", "display.atmosphere", "Lighting & Shadows", 10, "!vanilla", "",
      "global illumination light", "", false, false, true, false},
+    {"video.radiance_all_lighting", "display.atmosphere", "Lighting & Shadows", 15, "!vanilla", "",
+     "radiance all spells fx lighting", "", false, false, true, false},
     {"video.light_intensity", "display.atmosphere", "Lighting & Shadows", 20, "!vanilla", "",
      "light bright", "", false, false, true, false},
     {"video.light_reach", "display.atmosphere", "Lighting & Shadows", 30, "!vanilla", "",
