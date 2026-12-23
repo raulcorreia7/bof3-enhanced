@@ -760,7 +760,7 @@ healing_int_scaling = 0  # Scale HP healing (and Heal vs undead) for party and e
 skill_pwr_scaling = 0  # Scale physical attacks, skills and breath for party and enemies with soft-capped Power+Agility/2 (-5000% to +5000%, 0% off; uncapped curve, party +10% edge)
 crit_agi_scaling = 0  # Adjust critical and reprisal chance with soft-capped Agility for party and enemies (-5000% to +5000%, 0% off; clamped 0-100%, party +10% edge)
 turn_speed_scaling = 0  # Scale turn-order priority for party and enemies with soft-capped Agility (-5000% to +5000%, 0% off; s16 max 32767, party +10% edge)
-monster_level_scaling = "close"  # Scale area enemies up or down to a party-level band or custom offset/target (off, under -2, close -1, equal, over +2, hard +4, custom); +10% EXP/Zenny
+monster_level_scaling = "off"  # Scale area enemies up or down to a party-level band or custom offset/target (off, under -2, close -1, equal, over +2, hard +4, custom); off by default in all presets so Dragon Trial is the primary difficulty knob
 monster_level_offset = -1  # Relative enemy level offset from party average (-9999 to +9999; editing switches preset to custom when scaling is active)
 monster_level_target = 0  # Fixed enemy target level (0 = use offset, 1-9999 = force exact level; switches preset to custom when scaling is active)
 

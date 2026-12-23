@@ -2396,7 +2396,9 @@ void DrawMenuFooter(const DrawCtx& ctx, const Layout& lay, const Model& model, c
     const std::size_t count = SetMenuFooterHints(hints, model, ctx.focus, st, device);
     LocalizeFooterHints(ctx, std::span(hints).first(count));
     const bool gs = ctx.theme.HasGameStyle();
-    const std::string version_status = std::string("v") + runtime::GetBuildInfo().version;
+    const runtime::BuildInfo& build = runtime::GetBuildInfo();
+    const std::string version_status =
+        runtime::FormatDisplayVersion(build.version, build.git_commit);
     DrawFooterHintBar(ctx.canvas,
                       FooterHintBarSpec{
                           .area = lay.footer,

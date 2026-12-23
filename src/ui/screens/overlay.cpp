@@ -38,6 +38,7 @@
 #include "ui/screens/settings_internal.h"
 #include "ui/screens/update_prompt.h"
 #include "ui/screens/views.h"
+#include "ui/screens/widescreen_gap.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
@@ -1211,6 +1212,14 @@ void DrawActiveOverlayLayers(OverlayState& ov)
     {
         DrawForcedCaptureSurface(ov);
         return;
+    }
+    if (ov.active_backend != nullptr && !ov.cfg.vanilla)
+    {
+        ui::detail::EnsureSkinAtlasLoaded(ov);
+        const ui::UIFrame gap_frame = ui::detail::CurrentFrame(ov);
+        const ui::UITheme gap_theme = ui::detail::ActiveTheme(ov);
+        ui::DrawWidescreenGapFrame(ui::Canvas(ov.active_backend, gap_frame), gap_frame, gap_theme,
+                                   nullptr);
     }
     if (ov.text_layer)
     {

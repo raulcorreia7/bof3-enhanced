@@ -160,7 +160,7 @@ void TestArchive()
     Output output;
     bof3::TextRuntime runtime(output, 64);
     runtime.Load("BIN/TEMP.EMI", bytes, 0);
-    bof3::SetTextPresentation(&runtime);
+    bof3::HookSystem::SetTextPresentation(&runtime);
     Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 6);
     Check(Port_HookEvent(HOOK_TEXT_GET, source, HOOK_TEXT_DIALOGUE, 0, 1, 41) == 0);
     Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, source + 1) == 0);
@@ -171,7 +171,7 @@ void TestArchive()
     ram[4] = 'X';
     runtime.Forget(kBase, kPayload.size());
     Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, source) == 8);
-    bof3::SetTextPresentation(nullptr);
+    bof3::HookSystem::SetTextPresentation(nullptr);
 }
 
 class Presentation final : public bof3::TextPresentation
@@ -217,7 +217,8 @@ int main()
     const auto* start = kMessage.data();
     const auto* space = start + 1;
     Presentation presentation;
-    bof3::SetHookHandlers(
+    bof3::HookSystem::BindSlot(
+        bof3::HookSlot::Gameplay,
         [](int id, std::int64_t value, std::va_list args)
         {
             Check(id == HOOK_REWARD_EXP);
@@ -228,7 +229,7 @@ int main()
             Check(id == HOOK_FIELD_STEP);
             return va_arg(args, int);
         });
-    bof3::SetTextPresentation(&presentation);
+    bof3::HookSystem::SetTextPresentation(&presentation);
     Check(Port_HookEvent(HOOK_TEXT_GET, start, HOOK_TEXT_SHARED, 2, 19, 41) == 0);
     Check(presentation.observations == 1);
     Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 'X', HOOK_TEXT_NORMAL, start) == 8);
@@ -241,8 +242,8 @@ int main()
     Check(presentation.draws == 1);
     Check(Port_HookValue(HOOK_REWARD_EXP, 4, 5) == 9);
     Check(Port_HookEvent(HOOK_FIELD_STEP, 6) == 6);
-    bof3::SetTextPresentation(nullptr);
+    bof3::HookSystem::SetTextPresentation(nullptr);
     Check(Port_HookValue(HOOK_TEXT_ADVANCE, 8, 255, HOOK_TEXT_NORMAL, space) == 8);
     Check(Port_HookEvent(HOOK_TEXT_DRAW, 8, 16, 255, HOOK_TEXT_NORMAL, 3, space, 7) == 0);
-    bof3::SetHookHandlers(nullptr, nullptr);
+    bof3::HookSystem::UnbindSlot(bof3::HookSlot::Gameplay);
 }
