@@ -328,16 +328,54 @@ void SetWidescreenMode(int extra_cols, bool automatic);
 void KeepWidescreenOverscan(bool enabled);
 void MarkWidescreenWorld(std::uint64_t vblank);
 
+enum class WidescreenCategory : std::uint8_t
+{
+    Portrait,
+    Standard,
+    Widescreen,
+    Ultrawide,
+};
+
+enum class WidescreenFitMode : std::uint8_t
+{
+    NativeAspect,
+    AutoFillWide,
+    ClampedPillarbox,
+};
+
 struct WidescreenLayout
 {
     int extra_cols = 0;
     float effective_aspect = 0.0F;
     float rendered_aspect = 0.0F;
-    bool can_auto_fill = false;
-    bool is_widescreen = false;
-    bool is_ultrawide = false;
-    bool is_portrait = false;
-    bool aspect_clamped = false;
+    WidescreenCategory category = WidescreenCategory::Standard;
+    WidescreenFitMode fit_mode = WidescreenFitMode::NativeAspect;
+
+    [[nodiscard]] constexpr bool IsPortrait() const noexcept
+    {
+        return category == WidescreenCategory::Portrait;
+    }
+
+    [[nodiscard]] constexpr bool IsWidescreen() const noexcept
+    {
+        return category == WidescreenCategory::Widescreen ||
+               category == WidescreenCategory::Ultrawide;
+    }
+
+    [[nodiscard]] constexpr bool IsUltrawide() const noexcept
+    {
+        return category == WidescreenCategory::Ultrawide;
+    }
+
+    [[nodiscard]] constexpr bool CanAutoFill() const noexcept
+    {
+        return fit_mode == WidescreenFitMode::AutoFillWide;
+    }
+
+    [[nodiscard]] constexpr bool IsClamped() const noexcept
+    {
+        return fit_mode == WidescreenFitMode::ClampedPillarbox;
+    }
 
     [[nodiscard]] constexpr bool operator==(const WidescreenLayout&) const noexcept = default;
 };

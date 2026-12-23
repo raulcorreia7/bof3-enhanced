@@ -2152,6 +2152,7 @@ bool RestoreVRAMAndGPUSnapshot(std::span<const std::uint8_t> vram_in,
     Draw_FlushBuffer();
     ResetFieldMotion();
     ActiveGPU().motion_state.frame_replay.Clear();
+    ActiveGPU().motion_state.host_skip.ClearDirty();
     Uint32 offset = 0;
     auto* mapped = MapUploadTransfer(kVRAMBytes, offset);
     if (mapped == nullptr)
@@ -2252,7 +2253,7 @@ extern "C"
         if (disp.w > 0 && disp.h > 0 && RectsIntersect(src_rect, disp))
         {
             constexpr unsigned kReadbackGuardFrames = 3U;
-            gpu.motion_state.host_skip_readback_guard = kReadbackGuardFrames;
+            gpu.motion_state.host_skip.readback_guard_frames = kReadbackGuardFrames;
         }
     }
 
@@ -2270,10 +2271,9 @@ extern "C"
             return;
         }
         auto& gpu = ActiveGPU();
-        if (platform::HostPresentSkipEnabled() && gpu.motion_state.host_skip_readback_guard == 0U &&
-            IsMainDisplayScissor(area))
+        if (CanSkipVisibleHostDraw(gpu, area))
         {
-            gpu.motion_state.host_skip_dirty = true;
+            gpu.motion_state.host_skip.MarkRectDirty(area);
             return;
         }
         const std::uint8_t r5 = To15BitChannel(r);
