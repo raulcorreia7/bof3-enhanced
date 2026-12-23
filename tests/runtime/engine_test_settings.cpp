@@ -500,7 +500,9 @@ void CheckModernHdCleanScene(const Settings& settings)
           settings.ambient_occlusion == 0 && settings.water_effects == 0 &&
           settings.scene_detail == 0 && settings.contact_shadows == 0 &&
           settings.pbr_micro_relief == 0 && settings.dynamic_caustics == 0 &&
-          settings.spell_impact_fx == 0 && settings.cinematic_vignette == 0);
+          settings.spell_impact_fx == 0 && settings.cinematic_vignette == 0 &&
+          settings.sprite_lighting == 0 && settings.spell_particles == 0 &&
+          settings.spell_geometry_polish == 0 && settings.gi_bounce == 0);
 }
 
 void CheckAllSceneEffectsOff(const Settings& settings)
@@ -515,7 +517,9 @@ void CheckAllSceneEffectsOff(const Settings& settings)
           settings.surface_sheen == 0 && settings.depth_of_field == 0 && settings.bloom == 0 &&
           settings.contact_shadows == 0 && settings.pbr_micro_relief == 0 &&
           settings.dynamic_caustics == 0 && settings.spell_impact_fx == 0 &&
-          settings.cinematic_vignette == 0 && settings.footstep_particles == 0);
+          settings.cinematic_vignette == 0 && settings.sprite_lighting == 0 &&
+          settings.spell_particles == 0 && settings.spell_geometry_polish == 0 &&
+          settings.gi_bounce == 0 && settings.footstep_particles == 0);
 }
 
 void CheckHdPresets(const fs::path& folder)
@@ -1098,14 +1102,30 @@ void CheckExtraScenePresets(const SettingSpec* spec)
     CHECK(eye_candy.radiance_all_lighting && eye_candy.contact_shadows == 2 &&
           eye_candy.pbr_micro_relief == 2 && eye_candy.dynamic_caustics == 2 &&
           eye_candy.spell_impact_fx == 2 && eye_candy.cinematic_vignette == 1);
+    Settings yoshikawa{};
+    CHECK(ApplySettingAssignment(yoshikawa, "video.scene_preset=yoshikawa_hd2d"));
+    CHECK(spec->get_int(yoshikawa) == 12);
+    CHECK(yoshikawa.radiance_cascades == 3 && yoshikawa.soft_shadows == 3 &&
+          yoshikawa.radiance_all_lighting && yoshikawa.sprite_lighting == 2 &&
+          yoshikawa.gi_bounce == 2 && yoshikawa.contact_shadows == 2 &&
+          yoshikawa.spell_particles == 2 && yoshikawa.spell_geometry_polish == 2 &&
+          yoshikawa.spell_impact_fx == 1 && yoshikawa.pbr_micro_relief == 1);
 #else
-    CHECK(spec->choices.size() == 9);
+    CHECK(spec->choices.size() == 10);
     Settings eye_candy{};
     CHECK(ApplySettingAssignment(eye_candy, "video.scene_preset=eye_candy"));
     CHECK(spec->get_int(eye_candy) == 7);
     CHECK(eye_candy.radiance_all_lighting && eye_candy.contact_shadows == 2 &&
           eye_candy.pbr_micro_relief == 2 && eye_candy.dynamic_caustics == 2 &&
           eye_candy.spell_impact_fx == 2 && eye_candy.cinematic_vignette == 1);
+    Settings yoshikawa{};
+    CHECK(ApplySettingAssignment(yoshikawa, "video.scene_preset=yoshikawa_hd2d"));
+    CHECK(spec->get_int(yoshikawa) == 8);
+    CHECK(yoshikawa.radiance_cascades == 3 && yoshikawa.soft_shadows == 3 &&
+          yoshikawa.radiance_all_lighting && yoshikawa.sprite_lighting == 2 &&
+          yoshikawa.gi_bounce == 2 && yoshikawa.contact_shadows == 2 &&
+          yoshikawa.spell_particles == 2 && yoshikawa.spell_geometry_polish == 2 &&
+          yoshikawa.spell_impact_fx == 1 && yoshikawa.pbr_micro_relief == 1);
     for (const std::string_view disabled : {"cinematic_gi", "christmas", "night", "dusk", "rainy"})
     {
         Settings preset_s{};

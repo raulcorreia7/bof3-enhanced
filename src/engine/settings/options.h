@@ -237,6 +237,10 @@ struct Settings
     int dynamic_caustics = 0;
     int spell_impact_fx = 0;
     int cinematic_vignette = 0;
+    int sprite_lighting = 0;
+    int spell_particles = 0;
+    int spell_geometry_polish = 0;
+    int gi_bounce = 0;
     int ambient_particles = 0;
     bool environment_light = false;
     bool area_atmospheres = false;

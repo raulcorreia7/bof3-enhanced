@@ -932,6 +932,10 @@ void ClearSceneVisualEffects(Settings& settings) noexcept
     settings.dynamic_caustics = 0;
     settings.spell_impact_fx = 0;
     settings.cinematic_vignette = 0;
+    settings.sprite_lighting = 0;
+    settings.spell_particles = 0;
+    settings.spell_geometry_polish = 0;
+    settings.gi_bounce = 0;
     settings.footstep_particles = 0;
 }
 
