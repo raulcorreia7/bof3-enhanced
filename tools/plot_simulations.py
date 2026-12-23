@@ -251,7 +251,7 @@ def _write_dragon_trials(rows: list[dict[str, str]]) -> None:
 
 
 def _write_hit_evade_matrix(rows: list[dict[str, str]]) -> None:
-    chars = ["Ryu", "Nina", "Garr", "Teepo", "Rei", "Momo", "Peco", "Kaiser"]
+    chars = ["Ryu", "Nina", "Garr", "Teepo", "Rei", "Momo", "Peco"]
     rng_modes = ["Original", "Modern", "Lucky"]
     lookup = {(r["character"], r["rng_mode"]): r for r in rows}
 
@@ -259,7 +259,7 @@ def _write_hit_evade_matrix(rows: list[dict[str, str]]) -> None:
     out = _svg_open(
         width,
         height,
-        "Hit% and Evade% Matrix Across All 8 Characters",
+        "Hit% and Evade% Matrix Across All 7 Characters",
         "vs Myria Lv 50 (Balanced, DT=0) comparing Original, Modern, and Lucky RNG modes.",
     )
 
@@ -317,13 +317,111 @@ def _write_hit_evade_matrix(rows: list[dict[str, str]]) -> None:
     (ASSETS_DIR / "sim_hit_evade_matrix.svg").write_text("\n".join(out), encoding="utf-8")
 
 
+def _write_recovery_dragons(
+    dragon_rows: list[dict[str, str]], recovery_rows: list[dict[str, str]]
+) -> None:
+    dragons = [r for r in dragon_rows if r["form"] != "Human"]
+    rec50 = [r for r in recovery_rows if int(r["level"]) == 50]
+    width, height = 960, 460
+    out = _svg_open(
+        width,
+        height,
+        "Dragon Form Uptime & Party Recovery (Lv 50, Balanced, DT=0)",
+        "Left: 8 Dragon forms AP uptime turns (0 underflows). "
+        "Right: Late-game Heal % of Max HP (min 41.8%, target >= 30%) & TTD.",
+    )
+
+    # Left panel: Dragon uptime turns
+    lx, ly, lw, lh = 68, 98, 390, 286
+    out.append(f'<rect x="{lx}" y="{ly}" width="{lw}" height="{lh}" rx="6" fill="{PANEL}"/>')
+    out.append(
+        f'<text x="{lx + lw / 2:.1f}" y="{ly - 10}" fill="{TEXT}" font-size="13" '
+        f'font-weight="600" text-anchor="middle">Dragon Form Uptime Turns (Ryu Lv 50)</text>'
+    )
+    max_turns = max(10.0, float(max(int(r["dragon_turns"]) for r in dragons)))
+    t_max = ((int(max_turns) // 20) + 1) * 20.0
+    for i in range(5):
+        frac = i / 4.0
+        yy = ly + lh - frac * lh
+        out.append(f'<line x1="{lx}" y1="{yy:.1f}" x2="{lx + lw}" y2="{yy:.1f}" stroke="{GRID}"/>')
+        out.append(
+            f'<text x="{lx - 8}" y="{yy + 4:.1f}" fill="{MUTED}" font-size="10.5" '
+            f'text-anchor="end">{int(round(frac * t_max))}</text>'
+        )
+    step = lw / len(dragons)
+    bw = step * 0.58
+    for i, r in enumerate(dragons):
+        turns = int(r["dragon_turns"])
+        cx = lx + (i + 0.5) * step
+        bh = (turns / t_max) * (lh - 16)
+        out.append(
+            f'<rect x="{cx - bw / 2:.1f}" y="{ly + lh - bh:.1f}" width="{bw:.1f}" '
+            f'height="{bh:.1f}" rx="3" fill="#38bdf8" fill-opacity="0.82"/>'
+        )
+        out.append(
+            f'<text x="{cx:.1f}" y="{ly + lh - bh - 5:.1f}" fill="{TEXT}" font-size="10" '
+            f'text-anchor="middle">{turns}</text>'
+        )
+        out.append(
+            f'<text x="{cx:.1f}" y="{ly + lh + 18}" fill="{MUTED}" font-size="9.5" '
+            f'text-anchor="middle">{html.escape(r["form"][:6])}</text>'
+        )
+
+    # Right panel: Heal % of Max HP (bars) and 30% floor line
+    rx, ry, rw, rh = 524, 98, 396, 286
+    out.append(f'<rect x="{rx}" y="{ry}" width="{rw}" height="{rh}" rx="6" fill="{PANEL}"/>')
+    out.append(
+        f'<text x="{rx + rw / 2:.1f}" y="{ry - 10}" fill="{TEXT}" font-size="13" '
+        f'font-weight="600" text-anchor="middle">Restore Heal % of Max HP (vs 30% Floor)</text>'
+    )
+    h_max = max(100.0, ((int(max(float(r["heal_pct"]) for r in rec50)) // 20) + 1) * 20.0)
+    for i in range(5):
+        frac = i / 4.0
+        yy = ry + rh - frac * rh
+        out.append(f'<line x1="{rx}" y1="{yy:.1f}" x2="{rx + rw}" y2="{yy:.1f}" stroke="{GRID}"/>')
+        out.append(
+            f'<text x="{rx - 8}" y="{yy + 4:.1f}" fill="{MUTED}" font-size="10.5" '
+            f'text-anchor="end">{int(round(frac * h_max))}%</text>'
+        )
+    rstep = rw / len(rec50)
+    rbw = rstep * 0.56
+    for i, r in enumerate(rec50):
+        pct = float(r["heal_pct"])
+        cx = rx + (i + 0.5) * rstep
+        bh = (pct / h_max) * (rh - 16)
+        out.append(
+            f'<rect x="{cx - rbw / 2:.1f}" y="{ry + rh - bh:.1f}" width="{rbw:.1f}" '
+            f'height="{bh:.1f}" rx="3" fill="#34d399" fill-opacity="0.82"/>'
+        )
+        out.append(
+            f'<text x="{cx:.1f}" y="{ry + rh - bh - 5:.1f}" fill="{TEXT}" font-size="10" '
+            f'text-anchor="middle">{pct:.0f}%</text>'
+        )
+        out.append(
+            f'<text x="{cx:.1f}" y="{ry + rh + 18}" fill="{MUTED}" font-size="10.5" '
+            f'text-anchor="middle">{html.escape(r["character"])}</text>'
+        )
+    floor_y = ry + rh - (30.0 / h_max) * (rh - 16)
+    out.append(
+        f'<line x1="{rx}" y1="{floor_y:.1f}" x2="{rx + rw}" y2="{floor_y:.1f}" '
+        f'stroke="#f59e0b" stroke-width="2" stroke-dasharray="6,4"/>'
+    )
+    out.append(
+        f'<text x="{rx + rw - 6}" y="{floor_y - 6:.1f}" fill="#fbbf24" font-size="10" '
+        f'text-anchor="end">30% floor</text>'
+    )
+    out.append("</svg>\n")
+    (ASSETS_DIR / "sim_recovery_dragons.svg").write_text("\n".join(out), encoding="utf-8")
+
+
 def main() -> None:
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     sections = _load_sections()
     _write_scaling_curves(sections["curves"])
     _write_dragon_trials(sections["dragon_trials"])
     _write_hit_evade_matrix(sections["hit_evade"])
-    print("Generated 3 SVG charts in docs/assets/")
+    _write_recovery_dragons(sections["dragons"], sections["recovery"])
+    print("Generated 4 SVG charts in docs/assets/")
 
 
 if __name__ == "__main__":

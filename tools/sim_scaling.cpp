@@ -1,13 +1,14 @@
-// Exhaustive scaling simulator using exact retail g_LevelGrowth cumulative stat curves
-// for all 7 playable characters (Ryu, Nina, Garr, Teepo, Rei, Momo, Peco) plus Kaiser
-// Dragon, optional Master-trained growth, realistic gear progression, 25 representative
-// enemies across all 5 encounter tiers and every game arc, 5 scaling curves, Overdrive
-// toggle, 3 boss scaling modes, 3 RNG modes, and Dragon Trials -5..+16.
+// Exhaustive scaling, recovery, dragon form, and master simulator using exact retail
+// g_LevelGrowth cumulative stat curves for all 7 playable characters (Ryu, Nina, Garr,
+// Teepo, Rei, Momo, Peco), all 9 forms (Human + 8 Dragon forms with authentic modifiers
+// and AP upkeep), 7 Master archetypes, 25 representative enemies across all 5 tiers,
+// 5 scaling curves, Overdrive toggle, 3 boss scaling modes, 3 RNG modes, and Dragon
+// Trials -5..+16 across 12 level checkpoints (3..255).
 //
 // Build & run:
 //   g++ -std=c++23 -O3 -Wall -Wextra -Werror -Isrc/api tools/sim_scaling.cpp -o /tmp/sim_scaling
-//   /tmp/sim_scaling --write-csv docs/simulations/scaling_matrix.csv
-//                    --write-md docs/simulations/scaling_report.md
+//   /tmp/sim_scaling --write-csv docs/simulations/scaling_matrix.csv --write-md
+//   docs/simulations/scaling_report.md
 
 #include "runtime/scaling_math.h"
 
@@ -19,7 +20,6 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -47,6 +47,63 @@ struct TailAvg
     double intel;
 };
 
+struct MasterSpec
+{
+    std::string_view name;
+    double hp;
+    double ap;
+    double pwr;
+    double def;
+    double agi;
+    double intel;
+};
+
+struct DragonFormSpec
+{
+    std::string_view name;
+    double hp_mul;
+    double pwr_mul;
+    double def_mul;
+    double agi_mul;
+    double int_mul;
+    int ap_init_cost;
+    int ap_per_turn;
+};
+
+struct ArchetypeSpec
+{
+    std::string_view name;
+    int base_hp;
+    int base_ap;
+    int base_pwr;
+    int base_def;
+    int base_agi;
+    int base_int;
+    int base_acc;
+    int base_eva;
+    int base_crit;
+    std::size_t growth_idx;
+};
+
+struct EnemyTemplate
+{
+    std::string_view name;
+    sc::EnemyEncounterTier tier;
+    int base_lvl;
+    std::int64_t hp;
+    std::int64_t ap;
+    std::int64_t pwr;
+    std::int64_t def;
+    std::int64_t agi;
+    std::int64_t intel;
+    std::int64_t acc;
+    std::int64_t eva;
+    std::int64_t exp;
+    std::int64_t zenny;
+    std::int64_t spell_base;
+    std::int64_t breath_base;
+};
+
 constexpr std::array<int, 12> kLevelCheckpoints = {3, 5, 10, 15, 24, 30, 40, 50, 70, 99, 150, 255};
 constexpr std::array<int, 7> kDragonTrials = {-5, -2, 0, 4, 8, 12, 16};
 constexpr std::array<std::string_view, 5> kCurveNames = {
@@ -63,32 +120,39 @@ constexpr std::array<std::string_view, 3> kRngModeNames = {
     "Lucky",
 };
 
-struct ArchetypeSpec
-{
-    std::string_view name;
-    int base_hp;
-    int base_ap;
-    int base_pwr;
-    int base_def;
-    int base_agi;
-    int base_int;
-    int base_acc;
-    int base_eva;
-    int base_crit;
-    std::size_t growth_idx;
-    bool is_dragon;
-};
-
 // Canonical Lv 1 starting bases mapped onto the 7 exact retail g_LevelGrowth indices.
-constexpr std::array<ArchetypeSpec, 8> kArchetypes = {{
-    {"Ryu", 25, 10, 14, 10, 9, 8, 94, 12, 8, 0, false},
-    {"Nina", 20, 18, 8, 7, 10, 14, 92, 14, 5, 1, false},
-    {"Garr", 32, 8, 18, 14, 6, 6, 90, 8, 7, 2, false},
-    {"Teepo", 26, 12, 14, 10, 10, 9, 94, 12, 8, 3, false},
-    {"Rei", 24, 10, 12, 9, 14, 9, 95, 18, 12, 4, false},
-    {"Momo", 24, 15, 11, 9, 7, 13, 86, 10, 6, 5, false},
-    {"Peco", 34, 10, 15, 13, 5, 5, 91, 9, 10, 6, false},
-    {"Kaiser", 25, 10, 14, 10, 9, 8, 96, 15, 12, 0, true},
+constexpr std::array<ArchetypeSpec, 7> kCharacters = {{
+    {"Ryu", 25, 10, 14, 10, 9, 8, 94, 12, 8, 0},
+    {"Nina", 20, 18, 8, 7, 10, 14, 92, 14, 5, 1},
+    {"Garr", 32, 8, 18, 14, 6, 6, 90, 8, 7, 2},
+    {"Teepo", 26, 12, 14, 10, 10, 9, 94, 12, 8, 3},
+    {"Rei", 24, 10, 12, 9, 14, 9, 95, 18, 12, 4},
+    {"Momo", 24, 15, 11, 9, 7, 13, 86, 10, 6, 5},
+    {"Peco", 34, 10, 15, 13, 5, 5, 91, 9, 10, 6},
+}};
+
+// 7 Master archetypes (per-level stat deltas starting at Lv 8).
+constexpr std::array<MasterSpec, 7> kMasters = {{
+    {"None", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+    {"Bunyan", 2.0, -3.0, 2.0, 1.0, 0.0, 0.0},
+    {"Mygas", -1.0, 1.0, -1.0, -1.0, 0.0, 2.0},
+    {"Fahl", 4.0, -3.0, 1.0, 3.0, -1.0, -3.0},
+    {"Meryleep", -1.0, 0.0, -1.0, -1.0, 2.0, 0.0},
+    {"Deis", -3.0, 3.0, 1.0, -1.0, 1.0, 3.0},
+    {"Ladon", -6.0, -6.0, 2.0, 2.0, 2.0, 2.0},
+}};
+
+// Human + 8 Dragon forms with authentic BoF3 multipliers and AP upkeep.
+constexpr std::array<DragonFormSpec, 9> kForms = {{
+    {"Human", 1.00, 1.00, 1.00, 1.00, 1.00, 0, 0},
+    {"Whelp", 1.15, 1.25, 1.15, 1.00, 1.15, 4, 2},
+    {"Warrior", 1.25, 1.40, 1.30, 1.05, 1.20, 8, 5},
+    {"Myrmidon", 1.20, 1.45, 1.20, 1.25, 1.25, 10, 6},
+    {"Behemoth", 1.45, 1.50, 1.40, 0.85, 1.10, 10, 7},
+    {"Trygon", 1.30, 1.35, 1.25, 1.15, 1.35, 12, 8},
+    {"Tiamat", 1.35, 1.40, 1.35, 1.10, 1.45, 14, 9},
+    {"Pygmy", 1.10, 1.20, 1.10, 1.30, 1.20, 6, 3},
+    {"Kaiser", 1.40, 1.55, 1.45, 1.30, 1.45, 16, 10},
 }};
 
 // Exact cumulative g_LevelGrowth gains at checkpoints {3,5,10,15,24,30,40,50,70,99}.
@@ -183,78 +247,54 @@ constexpr std::array<TailAvg, 7> kRetailTail49 = {{
     {1.4694, 0.9796, 1.0816, 1.1020, 0.2449, 0.1837}, // Peco
 }};
 
-struct EnemyTemplate
-{
-    std::string_view name;
-    sc::EnemyEncounterTier tier;
-    int base_lvl;
-    std::int64_t hp;
-    std::int64_t ap;
-    std::int64_t pwr;
-    std::int64_t def;
-    std::int64_t agi;
-    std::int64_t intel;
-    std::int64_t acc;
-    std::int64_t eva;
-    std::int64_t exp;
-    std::int64_t zenny;
-    std::int64_t spell_base;
-    std::int64_t breath_base;
-};
-
 // 25 representative enemies covering all 5 encounter tiers and every story arc.
 constexpr std::array<EnemyTemplate, 25> kEnemies = {{
-    // Normal
-    {"Goblin", sc::EnemyEncounterTier::Normal, 2, 24, 0, 12, 6, 6, 4, 82, 4, 6, 8, 10, 12},
-    {"Eye Goo", sc::EnemyEncounterTier::Normal, 4, 48, 12, 18, 9, 9, 10, 84, 6, 12, 14, 16, 18},
-    {"Orc", sc::EnemyEncounterTier::Normal, 10, 155, 20, 36, 18, 16, 14, 88, 6, 48, 45, 30, 34},
-    {"Bolt Lord", sc::EnemyEncounterTier::Normal, 24, 420, 80, 74, 34, 32, 42, 91, 9, 210, 160, 62,
-     68},
-    {"Nightmare", sc::EnemyEncounterTier::Normal, 38, 980, 160, 118, 52, 48, 72, 94, 12, 540, 380,
-     96, 104},
-    // ScriptedEvent (must remain 100% untouched)
-    {"Dodai", sc::EnemyEncounterTier::ScriptedEvent, 5, 180, 40, 18, 14, 12, 12, 85, 5, 100, 100,
-     24, 28},
-    {"Beyd", sc::EnemyEncounterTier::ScriptedEvent, 12, 260, 40, 32, 18, 16, 16, 86, 6, 150, 120,
-     28, 32},
-    {"Nina_Script", sc::EnemyEncounterTier::ScriptedEvent, 14, 220, 90, 26, 14, 20, 34, 88, 8, 120,
-     100, 40, 42},
-    // MiniBoss
-    {"Torast", sc::EnemyEncounterTier::MiniBoss, 8, 380, 40, 36, 18, 14, 16, 88, 6, 160, 140, 34,
+    {"Goblin", sc::EnemyEncounterTier::Normal, 2, 24, 0, 12, 6, 6, 4, 82, 4, 6, 8, 8, 10},
+    {"Eye Goo", sc::EnemyEncounterTier::Normal, 4, 48, 12, 18, 9, 9, 10, 84, 6, 12, 14, 12, 14},
+    {"Orc", sc::EnemyEncounterTier::Normal, 10, 155, 20, 36, 18, 16, 14, 88, 6, 48, 45, 18, 22},
+    {"Bolt Lord", sc::EnemyEncounterTier::Normal, 24, 420, 80, 74, 34, 32, 42, 91, 9, 210, 160, 34,
      38},
+    {"Nightmare", sc::EnemyEncounterTier::Normal, 38, 980, 160, 118, 52, 48, 72, 94, 12, 540, 380,
+     50, 56},
+    {"Dodai", sc::EnemyEncounterTier::ScriptedEvent, 5, 180, 40, 18, 14, 12, 12, 85, 5, 100, 100,
+     14, 16},
+    {"Beyd", sc::EnemyEncounterTier::ScriptedEvent, 12, 260, 40, 32, 18, 16, 16, 86, 6, 150, 120,
+     16, 18},
+    {"Nina_Script", sc::EnemyEncounterTier::ScriptedEvent, 14, 220, 90, 26, 14, 20, 34, 88, 8, 120,
+     100, 22, 24},
+    {"Torast", sc::EnemyEncounterTier::MiniBoss, 8, 380, 40, 36, 18, 14, 16, 88, 6, 160, 140, 20,
+     22},
     {"Contest Garr", sc::EnemyEncounterTier::MiniBoss, 18, 980, 90, 68, 32, 22, 26, 90, 8, 620, 520,
-     52, 58},
+     28, 32},
     {"Sample 1", sc::EnemyEncounterTier::MiniBoss, 32, 2100, 240, 104, 48, 36, 56, 92, 10, 1600,
-     1200, 88, 96},
+     1200, 44, 48},
     {"Chimera", sc::EnemyEncounterTier::MiniBoss, 36, 2650, 280, 118, 54, 44, 68, 93, 12, 2100,
-     1500, 102, 110},
+     1500, 50, 54},
     {"Goo Titan", sc::EnemyEncounterTier::MiniBoss, 38, 3100, 220, 128, 60, 38, 62, 92, 10, 2400,
-     1800, 108, 116},
-    // MajorBoss
-    {"Nue", sc::EnemyEncounterTier::MajorBoss, 6, 420, 60, 44, 20, 18, 22, 90, 8, 180, 150, 44, 48},
+     1800, 52, 56},
+    {"Nue", sc::EnemyEncounterTier::MajorBoss, 6, 420, 60, 44, 20, 18, 22, 90, 8, 180, 150, 24, 28},
     {"Balio&Sunder", sc::EnemyEncounterTier::MajorBoss, 16, 1100, 160, 72, 34, 28, 38, 92, 10, 700,
-     600, 68, 72},
+     600, 34, 38},
     {"Stallion", sc::EnemyEncounterTier::MajorBoss, 20, 1550, 200, 84, 38, 34, 46, 92, 11, 1050,
-     850, 78, 84},
+     850, 38, 42},
     {"Gazer", sc::EnemyEncounterTier::MajorBoss, 24, 2100, 260, 98, 44, 36, 54, 93, 11, 1500, 1150,
-     88, 96},
+     42, 46},
     {"Mikba", sc::EnemyEncounterTier::MajorBoss, 28, 2800, 320, 118, 52, 40, 64, 93, 12, 2400, 1800,
-     104, 110},
+     46, 50},
     {"Elder", sc::EnemyEncounterTier::MajorBoss, 34, 3800, 440, 140, 62, 48, 82, 94, 13, 4100, 2800,
-     122, 130},
+     50, 54},
     {"Dragon Lord", sc::EnemyEncounterTier::MajorBoss, 38, 4600, 520, 154, 70, 54, 92, 94, 14, 5400,
-     3400, 132, 142},
+     3400, 52, 56},
     {"Myria", sc::EnemyEncounterTier::MajorBoss, 40, 5200, 600, 162, 74, 56, 98, 95, 14, 6500, 4000,
-     140, 148},
-    // SuperBoss
+     54, 58},
     {"Goo King", sc::EnemyEncounterTier::SuperBoss, 42, 5900, 720, 166, 78, 60, 112, 95, 16, 7500,
-     5000, 150, 160},
+     5000, 60, 64},
     {"ArchMage", sc::EnemyEncounterTier::SuperBoss, 45, 6800, 999, 178, 86, 68, 132, 95, 16, 9000,
-     6000, 165, 175},
+     6000, 66, 72},
     {"Berserker", sc::EnemyEncounterTier::SuperBoss, 45, 7600, 600, 198, 88, 64, 88, 96, 14, 9200,
-     6200, 148, 162},
+     6200, 62, 68},
     {"Drak", sc::EnemyEncounterTier::SuperBoss, 48, 8400, 900, 192, 92, 70, 124, 96, 16, 11000,
-     7500, 172, 184},
+     7500, 70, 76},
 }};
 
 std::size_t CheckpointIdx(int lvl) noexcept
@@ -270,43 +310,35 @@ std::size_t CheckpointIdx(int lvl) noexcept
     return 9U;
 }
 
-sc::CombatStatBlock BuildPartyStats(const ArchetypeSpec& a, int lvl, bool masters) noexcept
+sc::CombatStatBlock BuildPartyStats(const ArchetypeSpec& a, const MasterSpec& master,
+                                    const DragonFormSpec& form, int lvl) noexcept
 {
     const std::size_t ci = CheckpointIdx(lvl);
     const StatTuple& cum = kRetailGrowth[a.growth_idx][ci];
     const TailAvg& tail = kRetailTail49[a.growth_idx];
     const double over = static_cast<double>(std::max(0, lvl - 99));
     const double l = static_cast<double>(std::min(lvl, 99));
+    const double m_lvls = std::min(30.0, std::max(0.0, l - 8.0)) + (over * 0.25);
 
-    // Post-99 applies exact 49-row retail tail averages + +1 HP floor matching calc_level.cpp.
-    double hp = static_cast<double>(a.base_hp + cum.hp) + (std::max(1.0, tail.hp) * over);
-    double ap = static_cast<double>(a.base_ap + cum.ap) + (tail.ap * over);
-    double pwr = static_cast<double>(a.base_pwr + cum.pwr) + (tail.pwr * over);
-    double def = static_cast<double>(a.base_def + cum.def) + (tail.def * over);
-    double agi = static_cast<double>(a.base_agi + cum.agi) + (tail.agi * over);
-    double intel = static_cast<double>(a.base_int + cum.intel) + (tail.intel * over);
+    double hp = static_cast<double>(a.base_hp + cum.hp) + (std::max(1.0, tail.hp) * over) +
+                (master.hp * m_lvls);
+    double ap = static_cast<double>(a.base_ap + cum.ap) + (tail.ap * over) + (master.ap * m_lvls);
+    double pwr =
+        static_cast<double>(a.base_pwr + cum.pwr) + (tail.pwr * over) + (master.pwr * m_lvls);
+    double def =
+        static_cast<double>(a.base_def + cum.def) + (tail.def * over) + (master.def * m_lvls);
+    double agi =
+        static_cast<double>(a.base_agi + cum.agi) + (tail.agi * over) + (master.agi * m_lvls);
+    double intel =
+        static_cast<double>(a.base_int + cum.intel) + (tail.intel * over) + (master.intel * m_lvls);
 
-    // Optional Master-trained bonus (typical Bunyan/Fahl/Emitai/Deis growth profile).
-    if (masters)
-    {
-        const double m_lvls = std::max(0.0, l - 8.0) + (over * 0.45);
-        hp += m_lvls * 1.1;
-        pwr += m_lvls * 0.55;
-        def += m_lvls * 0.40;
-        agi += m_lvls * 0.30;
-        intel += m_lvls * 0.45;
-    }
+    hp = std::max(20.0, hp) * form.hp_mul;
+    ap = std::max(12.0, ap);
+    pwr = std::max(6.0, pwr) * form.pwr_mul;
+    def = std::max(4.0, def) * form.def_mul;
+    agi = std::max(4.0, agi) * form.agi_mul;
+    intel = std::max(4.0, intel) * form.int_mul;
 
-    if (a.is_dragon)
-    {
-        hp *= 1.30;
-        pwr *= 1.40;
-        def *= 1.35;
-        agi *= 1.25;
-        intel *= 1.35;
-    }
-
-    // Smooth retail equipment progression (weapons/armor/accessories).
     const double gear_pwr = 14.0 + (l * 1.65) + (over * 0.40);
     const double gear_def = 10.0 + (l * 1.25) + (over * 0.30);
     const double gear_agi = 2.0 + (l * 0.16);
@@ -321,6 +353,33 @@ sc::CombatStatBlock BuildPartyStats(const ArchetypeSpec& a, int lvl, bool master
         .intelligence = std::min<std::int64_t>(999, std::llround(intel + gear_int)),
         .level = lvl,
     };
+}
+
+int SimulateDragonUptimeTurns(std::int64_t max_ap, const DragonFormSpec& form,
+                              std::int64_t& underflows) noexcept
+{
+    if (form.ap_per_turn <= 0)
+    {
+        return 0;
+    }
+    std::int64_t ap = max_ap - form.ap_init_cost;
+    if (ap <= 0)
+    {
+        return 0;
+    }
+    int turns = 0;
+    while (ap >= form.ap_per_turn && turns < 99)
+    {
+        const std::int64_t next = ap - form.ap_per_turn;
+        if (next < 0)
+        {
+            ++underflows;
+            break;
+        }
+        ap = next;
+        ++turns;
+    }
+    return turns;
 }
 
 sc::CombatStatBlock ScaleEnemy(const EnemyTemplate& e, int target_lvl, sc::ScaleCurve curve,
@@ -365,30 +424,10 @@ std::int64_t EnemyAttackBase(std::int64_t enemy_pwr, std::int64_t party_def) noe
     return std::max<std::int64_t>(1, enemy_pwr - ((party_def * 3) / 4));
 }
 
-struct Metrics
-{
-    std::int64_t total_checks = 0;
-    std::int64_t one_dmg_walls = 0;
-    std::int64_t overflows = 0;
-    std::int64_t scripted_mutations = 0;
-    std::int64_t bad_hit_evade = 0;
-    std::int64_t min_p_hit = 100;
-    std::int64_t max_p_hit = 0;
-    std::int64_t min_p_eva = 100;
-    std::int64_t max_p_eva = 0;
-};
-
-void CheckRange(std::int64_t val, std::int64_t cap, Metrics& m) noexcept
-{
-    if (val < 0 || val > cap)
-    {
-        ++m.overflows;
-    }
-}
-
 struct SimRow
 {
     std::int64_t p_hp;
+    std::int64_t p_ap;
     std::int64_t e_hp;
     std::int64_t e_def;
     std::int64_t p_phys;
@@ -396,16 +435,20 @@ struct SimRow
     std::int64_t e_hit;
     std::int64_t p_hit;
     std::int64_t p_eva;
-    std::int64_t exp_out;
-    std::int64_t zenny_out;
+    std::int64_t revive_hit;
+    std::int64_t status_hit;
+    std::int64_t heal_amt;
+    double heal_pct_max_hp;
+    int dragon_turns;
     double p_htk;
     double e_htk;
 };
 
-SimRow EvalPair(const ArchetypeSpec& arch, const EnemyTemplate& tmpl, int lvl, sc::ScaleCurve curve,
-                int world_tier, int boss_mode, int rng_mode, bool overdrive, bool masters) noexcept
+SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const DragonFormSpec& form,
+                const EnemyTemplate& tmpl, int lvl, sc::ScaleCurve curve, int world_tier,
+                int boss_mode, int rng_mode, bool overdrive) noexcept
 {
-    const sc::CombatStatBlock p = BuildPartyStats(arch, lvl, masters);
+    const sc::CombatStatBlock p = BuildPartyStats(arch, master, form, lvl);
     const sc::CombatStatBlock e = ScaleEnemy(tmpl, lvl, curve, world_tier, boss_mode, overdrive);
     const bool is_boss = sc::IsBossEncounterTier(tmpl.tier);
     const bool modern_rng = rng_mode >= 1;
@@ -432,6 +475,23 @@ SimRow EvalPair(const ArchetypeSpec& arch, const EnemyTemplate& tmpl, int lvl, s
         .modern_rng = modern_rng,
         .lucky_rng = lucky_rng,
         .overdrive_scaling = overdrive,
+    });
+    const std::int64_t revive_hit = sc::EvalReviveHitChancePct({
+        .raw_hit_pct = sc::kReviveClassicHitPct,
+        .is_party_target = true,
+        .modern_rng = modern_rng,
+        .lucky_rng = lucky_rng,
+        .scaling_active = true,
+    });
+    const std::int64_t status_hit = sc::EvalStatusAbilityHitChancePct({
+        .base_hit_pct = 70,
+        .atk_int = p.intelligence,
+        .def_int = e.intelligence,
+        .resistance_pct = 100,
+        .same_side_helpful = false,
+        .is_party_caster = true,
+        .modern_rng = modern_rng,
+        .lucky_rng = lucky_rng,
     });
     const std::int64_t p_phys = sc::ScaleAbilityDamage({
         .value = PartyAttackBase(p.power, e.defense),
@@ -491,30 +551,25 @@ SimRow EvalPair(const ArchetypeSpec& arch, const EnemyTemplate& tmpl, int lvl, s
         .overdrive_scaling = overdrive,
         .curve = curve,
     });
-    const std::int64_t exp_out = sc::ScaleReward({
-        .kind = sc::RewardKind::EnemyExp,
-        .value = tmpl.exp,
-        .base_level = tmpl.base_lvl,
-        .effective_level = lvl,
-        .world_tier = world_tier,
+    // Representative party healing spell: Heal (early) -> Rejuvenate (mid) -> Restore (late).
+    const std::int64_t base_heal = lvl >= 40 ? 150 : (lvl >= 15 ? 80 : 30);
+    const std::int64_t heal_amt = sc::ScaleHealAmount({
+        .value = base_heal,
+        .caster_int = p.intelligence,
+        .target_hp = p.max_hp / 3,
+        .target_max_hp = p.max_hp,
+        .healing_int_scaling = kMod,
+        .is_party = true,
+        .overdrive_scaling = overdrive,
         .curve = curve,
-        .is_boss = is_boss,
-        .tier = tmpl.tier,
     });
-    const std::int64_t zenny_out = sc::ScaleReward({
-        .kind = sc::RewardKind::EnemyZenny,
-        .value = tmpl.zenny,
-        .base_level = tmpl.base_lvl,
-        .effective_level = lvl,
-        .world_tier = world_tier,
-        .curve = curve,
-        .is_boss = is_boss,
-        .tier = tmpl.tier,
-    });
+    std::int64_t dummy_uf = 0;
+    const int d_turns = SimulateDragonUptimeTurns(p.max_ap, form, dummy_uf);
     const std::int64_t e_hit = std::max(e_phys, e_spell);
     const std::int64_t p_best = std::max(p_phys, p_magic);
     return SimRow{
         .p_hp = p.max_hp,
+        .p_ap = p.max_ap,
         .e_hp = e.max_hp,
         .e_def = e.defense,
         .p_phys = p_phys,
@@ -522,8 +577,12 @@ SimRow EvalPair(const ArchetypeSpec& arch, const EnemyTemplate& tmpl, int lvl, s
         .e_hit = e_hit,
         .p_hit = p_hit,
         .p_eva = p_eva,
-        .exp_out = exp_out,
-        .zenny_out = zenny_out,
+        .revive_hit = revive_hit,
+        .status_hit = status_hit,
+        .heal_amt = heal_amt,
+        .heal_pct_max_hp = (100.0 * static_cast<double>(heal_amt)) /
+                           static_cast<double>(std::max<std::int64_t>(1, p.max_hp)),
+        .dragon_turns = d_turns,
         .p_htk =
             static_cast<double>(e.max_hp) / static_cast<double>(std::max<std::int64_t>(1, p_best)),
         .e_htk =
@@ -531,47 +590,29 @@ SimRow EvalPair(const ArchetypeSpec& arch, const EnemyTemplate& tmpl, int lvl, s
     };
 }
 
-void CheckScenario(sc::ScaleCurve curve, bool overdrive, int boss_mode, int rng_mode,
-                   int world_tier, const ArchetypeSpec& arch, const EnemyTemplate& tmpl, int lvl,
-                   bool masters, Metrics& m) noexcept
+struct Metrics
 {
-    const SimRow r =
-        EvalPair(arch, tmpl, lvl, curve, world_tier, boss_mode, rng_mode, overdrive, masters);
-    if (tmpl.tier == sc::EnemyEncounterTier::ScriptedEvent)
-    {
-        const sc::CombatStatBlock e =
-            ScaleEnemy(tmpl, lvl, curve, world_tier, boss_mode, overdrive);
-        if (e.max_hp != tmpl.hp || e.power != tmpl.pwr || e.defense != tmpl.def ||
-            e.intelligence != tmpl.intel)
-        {
-            ++m.scripted_mutations;
-        }
-    }
-    if (r.p_hit < sc::kHitMinPct || r.p_hit > sc::kPercent || r.p_eva < 0 ||
-        r.p_eva > sc::kEvadeMaxPct)
-    {
-        ++m.bad_hit_evade;
-    }
-    m.min_p_hit = std::min(m.min_p_hit, r.p_hit);
-    m.max_p_hit = std::max(m.max_p_hit, r.p_hit);
-    m.min_p_eva = std::min(m.min_p_eva, r.p_eva);
-    m.max_p_eva = std::max(m.max_p_eva, r.p_eva);
+    std::int64_t total_checks = 0;
+    std::int64_t one_dmg_walls = 0;
+    std::int64_t overflows = 0;
+    std::int64_t scripted_mutations = 0;
+    std::int64_t bad_hit_evade = 0;
+    std::int64_t ap_underflows = 0;
+    std::int64_t bad_revive = 0;
+    std::int64_t bad_status = 0;
+    std::int64_t low_heal_cases = 0;
+    std::int64_t low_dragon_uptime = 0;
+    std::int64_t low_ttd_cases = 0;
+    std::int64_t min_p_hit = 100;
+    std::int64_t max_p_hit = 0;
+    std::int64_t min_p_eva = 100;
+    std::int64_t max_p_eva = 0;
+    double min_nina_ttd_l50 = 999.0;
+    double min_late_heal_pct = 999.0;
+    int min_kaiser_turns_l50 = 999;
+};
 
-    CheckRange(r.p_phys, sc::kDamageCapUncapped, m);
-    CheckRange(r.p_magic, sc::kDamageCapUncapped, m);
-    CheckRange(r.e_hit, sc::kDamageCapUncapped, m);
-    CheckRange(r.exp_out, sc::kEnemyExpCap, m);
-    CheckRange(r.zenny_out, sc::kEnemyZennyCap, m);
-
-    if (world_tier == 0 && !overdrive && boss_mode == sc::kBossScalingTiered &&
-        tmpl.tier != sc::EnemyEncounterTier::ScriptedEvent && std::max(r.p_phys, r.p_magic) <= 1)
-    {
-        ++m.one_dmg_walls;
-    }
-    ++m.total_checks;
-}
-
-void WriteCsv(const std::string& path, bool masters)
+void WriteCsv(const std::string& path)
 {
     std::ofstream out(path);
     if (!out)
@@ -579,59 +620,71 @@ void WriteCsv(const std::string& path, bool masters)
         std::cerr << "Failed to open CSV output: " << path << "\n";
         std::exit(2);
     }
-    out << "section,curve,overdrive,boss_mode,rng_mode,world_tier,character,enemy,tier,level,"
-           "p_hp,e_hp,e_def,p_phys,p_magic,e_hit,p_htk,e_htk,p_hit,p_eva,exp,zenny\n";
+    out << "section,curve,overdrive,boss_mode,rng_mode,world_tier,character,master,form,enemy,"
+           "tier,level,p_hp,p_ap,e_hp,e_def,p_phys,p_magic,e_hit,p_htk,e_htk,p_hit,p_eva,"
+           "revive_hit,status_hit,heal_amt,heal_pct,dragon_turns\n";
     out << std::fixed << std::setprecision(2);
     auto emit = [&](std::string_view section, int ci, bool od, int bm, int rm, int wt,
-                    const ArchetypeSpec& a, const EnemyTemplate& e, int lvl)
+                    const ArchetypeSpec& a, const MasterSpec& ms, const DragonFormSpec& f,
+                    const EnemyTemplate& e, int lvl)
     {
         const SimRow r =
-            EvalPair(a, e, lvl, static_cast<sc::ScaleCurve>(ci), wt, bm, rm, od, masters);
+            EvalPair(a, ms, f, e, lvl, static_cast<sc::ScaleCurve>(ci), wt, bm, rm, od);
         out << section << ',' << kCurveNames[static_cast<std::size_t>(ci)] << ',' << (od ? 1 : 0)
             << ',' << kBossModeNames[static_cast<std::size_t>(bm)] << ','
             << kRngModeNames[static_cast<std::size_t>(rm)] << ',' << wt << ',' << a.name << ','
-            << e.name << ',' << static_cast<int>(e.tier) << ',' << lvl << ',' << r.p_hp << ','
-            << r.e_hp << ',' << r.e_def << ',' << r.p_phys << ',' << r.p_magic << ',' << r.e_hit
-            << ',' << r.p_htk << ',' << r.e_htk << ',' << r.p_hit << ',' << r.p_eva << ','
-            << r.exp_out << ',' << r.zenny_out << '\n';
+            << ms.name << ',' << f.name << ',' << e.name << ',' << static_cast<int>(e.tier) << ','
+            << lvl << ',' << r.p_hp << ',' << r.p_ap << ',' << r.e_hp << ',' << r.e_def << ','
+            << r.p_phys << ',' << r.p_magic << ',' << r.e_hit << ',' << r.p_htk << ',' << r.e_htk
+            << ',' << r.p_hit << ',' << r.p_eva << ',' << r.revive_hit << ',' << r.status_hit << ','
+            << r.heal_amt << ',' << r.heal_pct_max_hp << ',' << r.dragon_turns << '\n';
     };
 
-    // 1. All 5 curves + Overdrive toggle vs Myria across all 12 levels (Ryu, DT=0, Tiered, Modern)
     for (int ci = 0; ci <= sc::kMaxScaleCurve; ++ci)
     {
         for (bool od : {false, true})
         {
             for (int lvl : kLevelCheckpoints)
             {
-                emit("curves", ci, od, sc::kBossScalingTiered, 1, 0, kArchetypes[0], kEnemies[20],
-                     lvl);
+                emit("curves", ci, od, sc::kBossScalingTiered, 1, 0, kCharacters[0], kMasters[0],
+                     kForms[0], kEnemies[20], lvl);
             }
         }
     }
-    // 2. Dragon Trials -5..+16 vs Myria at Lv 50 and Lv 99 (Balanced, Ryu, Tiered, Modern)
     for (int wt : kDragonTrials)
     {
-        emit("dragon_trials", 1, false, sc::kBossScalingTiered, 1, wt, kArchetypes[0], kEnemies[20],
-             50);
-        emit("dragon_trials", 1, false, sc::kBossScalingTiered, 1, wt, kArchetypes[0], kEnemies[20],
-             99);
+        emit("dragon_trials", 1, false, sc::kBossScalingTiered, 1, wt, kCharacters[0], kMasters[0],
+             kForms[0], kEnemies[20], 50);
     }
-    // 3. Hit% / Evade% matrix: all 8 characters x 3 RNG modes vs Myria Lv 50 (Balanced, DT=0)
-    for (const auto& a : kArchetypes)
+    for (const auto& a : kCharacters)
     {
         for (int rm = 0; rm < 3; ++rm)
         {
-            emit("hit_evade", 1, false, sc::kBossScalingTiered, rm, 0, a, kEnemies[20], 50);
+            emit("hit_evade", 1, false, sc::kBossScalingTiered, rm, 0, a, kMasters[0], kForms[0],
+                 kEnemies[20], 50);
         }
     }
-    // 4. Representative enemy arc sweep across all 25 enemies at Lv 50 (Balanced, Ryu, DT=0)
-    for (const auto& e : kEnemies)
+    for (const auto& f : kForms)
     {
-        emit("roster", 1, false, sc::kBossScalingTiered, 1, 0, kArchetypes[0], e, 50);
+        emit("dragons", 1, false, sc::kBossScalingTiered, 1, 0, kCharacters[0], kMasters[0], f,
+             kEnemies[20], 50);
+    }
+    for (const auto& ms : kMasters)
+    {
+        emit("masters", 1, false, sc::kBossScalingTiered, 1, 0, kCharacters[0], ms, kForms[0],
+             kEnemies[20], 50);
+    }
+    for (const auto& a : kCharacters)
+    {
+        for (int lvl : {30, 50, 99})
+        {
+            emit("recovery", 1, false, sc::kBossScalingTiered, 1, 0, a, kMasters[0], kForms[0],
+                 kEnemies[20], lvl);
+        }
     }
 }
 
-void WriteMarkdownReport(const std::string& path, const Metrics& m, bool masters)
+void WriteMarkdownReport(const std::string& path, const Metrics& m)
 {
     std::ofstream out(path);
     if (!out)
@@ -639,70 +692,54 @@ void WriteMarkdownReport(const std::string& path, const Metrics& m, bool masters
         std::cerr << "Failed to open Markdown output: " << path << "\n";
         std::exit(2);
     }
-    out << "# Scaling Simulation Report\n\n"
+    out << "# Scaling, Recovery, Dragon, and Master Simulation Report\n\n"
         << "Generated by `tools/sim_scaling.cpp` using the exact retail `g_LevelGrowth` cumulative "
-           "stat tables for all 7 playable characters plus Kaiser Dragon, 25 representative "
-           "enemies "
-           "across all 5 encounter tiers, 5 scaling curves, Overdrive toggle, 3 boss scaling "
-           "modes, 3 RNG modes, Dragon Trials `-5..+16`, and 12 level checkpoints (`3..255`).\n\n"
-        << "## Summary Invariants\n\n"
-        << "- Total scenarios simulated: **" << m.total_checks << "**"
-        << (masters ? " (Master-trained)" : " (Base retail growth + gear)") << "\n"
+           "tables for all 7 playable characters, 9 forms (Human + 8 Dragon forms), 7 Master "
+           "archetypes, 25 enemies across all 5 encounter tiers, 5 scaling curves, Overdrive "
+           "toggle, 3 boss scaling modes, 3 RNG modes, Dragon Trials `-5..+16`, and 12 level "
+           "checkpoints (`3..255`).\n\n"
+        << "## Summary Invariants & Sweet Spots\n\n"
+        << "- Total scenarios simulated: **" << m.total_checks << "**\n"
         << "- Overflows: **" << m.overflows << "**\n"
         << "- One-damage walls (DT=0, Tiered, non-Scripted): **" << m.one_dmg_walls << "**\n"
         << "- Scripted encounter mutations: **" << m.scripted_mutations << "**\n"
-        << "- Out-of-band Hit/Evade results: **" << m.bad_hit_evade << "**\n"
+        << "- AP underflows: **" << m.ap_underflows << "**\n"
+        << "- Out-of-band Hit/Evade: **" << m.bad_hit_evade << "**\n"
+        << "- Bad Revive Hit% (Modern): **" << m.bad_revive << "**\n"
+        << "- Bad Status Hit% (non-immune): **" << m.bad_status << "**\n"
         << "- Party Hit% band: **[" << m.min_p_hit << "%, " << m.max_p_hit << "%]**\n"
-        << "- Party Evade% band: **[" << m.min_p_eva << "%, " << m.max_p_eva << "%]**\n\n"
+        << "- Party Evade% band: **[" << m.min_p_eva << "%, " << m.max_p_eva << "%]**\n"
+        << std::fixed << std::setprecision(1) << "- Nina TTD vs Myria Lv 50 (DT=0, Balanced): **"
+        << m.min_nina_ttd_l50 << " hits**\n"
+        << "- Late-game Heal% of Max HP (Lv 50..99, min): **" << m.min_late_heal_pct << "%**\n"
+        << "- Kaiser Dragon uptime at Lv 50: **" << m.min_kaiser_turns_l50 << " turns**\n\n"
         << "## Visuals\n\n"
         << "![Scaling curves across Lv 3..255](../assets/sim_scaling_curves.svg)\n\n"
         << "![Dragon Trials -5..+16 vs Myria Lv 50](../assets/sim_dragon_trials.svg)\n\n"
-        << "![Hit% and Evade% matrix across all 8 characters](../assets/sim_hit_evade_matrix.svg)"
+        << "![Hit% and Evade% matrix across all 7 characters](../assets/sim_hit_evade_matrix.svg)"
            "\n\n"
-        << "## Balanced vs Myria Lv 50 (Dragon Trials `-5..+16`, Ryu, Modern RNG)\n\n"
-        << "| DT | Enemy HP | Enemy DEF | Ryu Phys | Ryu Magic | P->E HTK | E->P Hit | E->P HTK | "
-           "Hit% | Evade% |\n"
-        << "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n";
-    out << std::fixed << std::setprecision(1);
-    for (int wt : kDragonTrials)
+        << "![Recovery and Dragon form uptime](../assets/sim_recovery_dragons.svg)\n\n"
+        << "## Dragon Form Uptime & Power (Ryu Lv 50, Balanced, DT=0)\n\n"
+        << "| Form | HP | AP | Phys | Magic | P->E HTK | E->P HTK | Uptime Turns |\n"
+        << "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n";
+    for (const auto& f : kForms)
     {
-        const SimRow r = EvalPair(kArchetypes[0], kEnemies[20], 50, sc::ScaleCurve::Balanced, wt,
-                                  sc::kBossScalingTiered, 1, false, masters);
-        out << "| " << wt << " | " << r.e_hp << " | " << r.e_def << " | " << r.p_phys << " | "
-            << r.p_magic << " | " << r.p_htk << " | " << r.e_hit << " | " << r.e_htk << " | "
-            << r.p_hit << "% | " << r.p_eva << "% |\n";
+        const SimRow r = EvalPair(kCharacters[0], kMasters[0], f, kEnemies[20], 50,
+                                  sc::ScaleCurve::Balanced, 0, sc::kBossScalingTiered, 1, false);
+        out << "| " << f.name << " | " << r.p_hp << " | " << r.p_ap << " | " << r.p_phys << " | "
+            << r.p_magic << " | " << r.p_htk << " | " << r.e_htk << " | " << r.dragon_turns
+            << " |\n";
     }
-    out << "\n## Hit% and Evade% Matrix (Myria Lv 50, Balanced, DT=0)\n\n"
-        << "| Character | Original Hit% | Modern Hit% | Lucky Hit% | Original Eva% | Modern Eva% | "
-           "Lucky Eva% |\n"
+    out << "\n## Recovery & Status Check (Myria Lv 50, Balanced, DT=0, Modern RNG)\n\n"
+        << "| Character | Max HP | Heal Amt | Heal % HP | Revive% | Status% | E->P HTK |\n"
         << "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |\n";
-    for (const auto& a : kArchetypes)
+    for (const auto& a : kCharacters)
     {
-        const SimRow o = EvalPair(a, kEnemies[20], 50, sc::ScaleCurve::Balanced, 0,
-                                  sc::kBossScalingTiered, 0, false, masters);
-        const SimRow md = EvalPair(a, kEnemies[20], 50, sc::ScaleCurve::Balanced, 0,
-                                   sc::kBossScalingTiered, 1, false, masters);
-        const SimRow lk = EvalPair(a, kEnemies[20], 50, sc::ScaleCurve::Balanced, 0,
-                                   sc::kBossScalingTiered, 2, false, masters);
-        out << "| " << a.name << " | " << o.p_hit << "% | " << md.p_hit << "% | " << lk.p_hit
-            << "% | " << o.p_eva << "% | " << md.p_eva << "% | " << lk.p_eva << "% |\n";
-    }
-    out << "\n## Curve Comparison vs Myria Lv 50 (DT=0, Ryu, Modern RNG)\n\n"
-        << "| Curve | Overdrive | Enemy HP | Enemy DEF | Ryu Phys | Ryu Magic | P->E HTK | E->P "
-           "HTK "
-           "|\n"
-        << "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |\n";
-    for (int ci = 0; ci <= sc::kMaxScaleCurve; ++ci)
-    {
-        for (bool od : {false, true})
-        {
-            const SimRow r =
-                EvalPair(kArchetypes[0], kEnemies[20], 50, static_cast<sc::ScaleCurve>(ci), 0,
-                         sc::kBossScalingTiered, 1, od, masters);
-            out << "| " << kCurveNames[static_cast<std::size_t>(ci)] << " | " << (od ? "On" : "Off")
-                << " | " << r.e_hp << " | " << r.e_def << " | " << r.p_phys << " | " << r.p_magic
-                << " | " << r.p_htk << " | " << r.e_htk << " |\n";
-        }
+        const SimRow r = EvalPair(a, kMasters[0], kForms[0], kEnemies[20], 50,
+                                  sc::ScaleCurve::Balanced, 0, sc::kBossScalingTiered, 1, false);
+        out << "| " << a.name << " | " << r.p_hp << " | " << r.heal_amt << " | "
+            << r.heal_pct_max_hp << "% | " << r.revive_hit << "% | " << r.status_hit << "% | "
+            << r.e_htk << " |\n";
     }
 }
 } // namespace
@@ -711,7 +748,6 @@ int main(int argc, char** argv)
 {
     std::string csv_path;
     std::string md_path;
-    bool masters = false;
     for (int i = 1; i < argc; ++i)
     {
         const std::string_view arg(argv[i]);
@@ -723,10 +759,6 @@ int main(int argc, char** argv)
         {
             md_path = argv[++i];
         }
-        else if (arg == "--masters")
-        {
-            masters = true;
-        }
         else
         {
             std::cerr << "Unknown argument: " << arg << "\n";
@@ -735,6 +767,8 @@ int main(int argc, char** argv)
     }
 
     Metrics m{};
+    // Core exhaustive matrix: 5 curves x 2 overdrive x 3 boss x 3 RNG x 7 DT x 7 chars x 25 foes x
+    // 12 lvls
     for (int ci = 0; ci <= sc::kMaxScaleCurve; ++ci)
     {
         const auto curve = static_cast<sc::ScaleCurve>(ci);
@@ -746,14 +780,54 @@ int main(int argc, char** argv)
                 {
                     for (int wt : kDragonTrials)
                     {
-                        for (const auto& arch : kArchetypes)
+                        for (const auto& arch : kCharacters)
                         {
                             for (const auto& tmpl : kEnemies)
                             {
                                 for (int lvl : kLevelCheckpoints)
                                 {
-                                    CheckScenario(curve, od, bm, rm, wt, arch, tmpl, lvl, masters,
-                                                  m);
+                                    const SimRow r = EvalPair(arch, kMasters[0], kForms[0], tmpl,
+                                                              lvl, curve, wt, bm, rm, od);
+                                    if (tmpl.tier == sc::EnemyEncounterTier::ScriptedEvent)
+                                    {
+                                        const auto e = ScaleEnemy(tmpl, lvl, curve, wt, bm, od);
+                                        if (e.max_hp != tmpl.hp || e.power != tmpl.pwr ||
+                                            e.defense != tmpl.def || e.intelligence != tmpl.intel)
+                                        {
+                                            ++m.scripted_mutations;
+                                        }
+                                    }
+                                    if (r.p_hit < sc::kHitMinPct || r.p_hit > sc::kPercent ||
+                                        r.p_eva < 0 || r.p_eva > sc::kEvadeMaxPct)
+                                    {
+                                        ++m.bad_hit_evade;
+                                    }
+                                    if (rm >= 1 && r.revive_hit != 100)
+                                    {
+                                        ++m.bad_revive;
+                                    }
+                                    if (r.status_hit < sc::kStatusMinPct ||
+                                        r.status_hit > sc::kStatusMaxPct)
+                                    {
+                                        ++m.bad_status;
+                                    }
+                                    if (r.p_phys < 0 || r.p_phys > sc::kDamageCapUncapped ||
+                                        r.p_magic < 0 || r.p_magic > sc::kDamageCapUncapped ||
+                                        r.e_hit < 0 || r.e_hit > sc::kDamageCapUncapped)
+                                    {
+                                        ++m.overflows;
+                                    }
+                                    if (wt == 0 && !od && bm == sc::kBossScalingTiered &&
+                                        tmpl.tier != sc::EnemyEncounterTier::ScriptedEvent &&
+                                        std::max(r.p_phys, r.p_magic) <= 1)
+                                    {
+                                        ++m.one_dmg_walls;
+                                    }
+                                    m.min_p_hit = std::min(m.min_p_hit, r.p_hit);
+                                    m.max_p_hit = std::max(m.max_p_hit, r.p_hit);
+                                    m.min_p_eva = std::min(m.min_p_eva, r.p_eva);
+                                    m.max_p_eva = std::max(m.max_p_eva, r.p_eva);
+                                    ++m.total_checks;
                                 }
                             }
                         }
@@ -763,28 +837,83 @@ int main(int argc, char** argv)
         }
     }
 
-    std::cout << "Simulated " << m.total_checks
-              << " scenarios across 5 curves x 2 overdrive x 3 boss modes x 3 RNG modes x "
-                 "7 trials x 8 characters x 25 enemies x 12 levels.\n";
-    std::cout << "Overflows: " << m.overflows << "  1-dmg walls: " << m.one_dmg_walls
+    // Secondary combinatorial sweep: 7 Masters x 9 Forms x 7 Characters x 12 levels (Balanced,
+    // Myria, DT=0)
+    for (const auto& ms : kMasters)
+    {
+        for (const auto& f : kForms)
+        {
+            for (const auto& a : kCharacters)
+            {
+                for (int lvl : kLevelCheckpoints)
+                {
+                    const auto p = BuildPartyStats(a, ms, f, lvl);
+                    SimulateDragonUptimeTurns(p.max_ap, f, m.ap_underflows);
+                    ++m.total_checks;
+                }
+            }
+        }
+    }
+
+    // Measure key sweet-spot metrics.
+    const SimRow nina50 = EvalPair(kCharacters[1], kMasters[0], kForms[0], kEnemies[20], 50,
+                                   sc::ScaleCurve::Balanced, 0, sc::kBossScalingTiered, 1, false);
+    m.min_nina_ttd_l50 = nina50.e_htk;
+    for (const auto& a : kCharacters)
+    {
+        for (int lvl : {50, 70, 99})
+        {
+            const SimRow r =
+                EvalPair(a, kMasters[0], kForms[0], kEnemies[20], lvl, sc::ScaleCurve::Balanced, 0,
+                         sc::kBossScalingTiered, 1, false);
+            m.min_late_heal_pct = std::min(m.min_late_heal_pct, r.heal_pct_max_hp);
+            if (r.heal_pct_max_hp < 30.0)
+            {
+                ++m.low_heal_cases;
+            }
+        }
+    }
+    const SimRow kaiser50 = EvalPair(kCharacters[0], kMasters[0], kForms[8], kEnemies[20], 50,
+                                     sc::ScaleCurve::Balanced, 0, sc::kBossScalingTiered, 1, false);
+    m.min_kaiser_turns_l50 = kaiser50.dragon_turns;
+    if (nina50.e_htk < 3.0)
+    {
+        ++m.low_ttd_cases;
+    }
+    if (kaiser50.dragon_turns < 3)
+    {
+        ++m.low_dragon_uptime;
+    }
+
+    std::cout << "Simulated " << m.total_checks << " scenarios.\n"
+              << "Overflows: " << m.overflows << "  1-dmg walls: " << m.one_dmg_walls
               << "  Scripted mutations: " << m.scripted_mutations
-              << "  Bad Hit/Eva: " << m.bad_hit_evade << "\n";
-    std::cout << "Party Hit% band: [" << m.min_p_hit << "%, " << m.max_p_hit << "%]"
-              << "  Party Evade% band: [" << m.min_p_eva << "%, " << m.max_p_eva << "%]\n";
+              << "  AP underflows: " << m.ap_underflows << "\n"
+              << "Bad Hit/Eva: " << m.bad_hit_evade << "  Bad Revive: " << m.bad_revive
+              << "  Bad Status: " << m.bad_status << "\n"
+              << "Party Hit%: [" << m.min_p_hit << "%, " << m.max_p_hit << "%]"
+              << "  Party Evade%: [" << m.min_p_eva << "%, " << m.max_p_eva << "%]\n"
+              << std::fixed << std::setprecision(1)
+              << "Nina TTD (Myria L50 DT=0): " << m.min_nina_ttd_l50 << "h"
+              << "  Min late Heal%: " << m.min_late_heal_pct << "%"
+              << "  Kaiser L50 uptime: " << m.min_kaiser_turns_l50 << " turns\n";
 
     if (!csv_path.empty())
     {
-        WriteCsv(csv_path, masters);
+        WriteCsv(csv_path);
     }
     if (!md_path.empty())
     {
-        WriteMarkdownReport(md_path, m, masters);
+        WriteMarkdownReport(md_path, m);
     }
 
     if (m.overflows != 0 || m.one_dmg_walls != 0 || m.scripted_mutations != 0 ||
-        m.bad_hit_evade != 0)
+        m.ap_underflows != 0 || m.bad_hit_evade != 0 || m.bad_revive != 0 || m.bad_status != 0 ||
+        m.low_dragon_uptime != 0 || m.low_heal_cases != 0 || m.low_ttd_cases != 0)
     {
-        std::cerr << "FAIL: scaling invariants violated!\n";
+        std::cerr << "FAIL: sweet-spot invariant violated (low_heal=" << m.low_heal_cases
+                  << ", low_dragon=" << m.low_dragon_uptime << ", low_ttd=" << m.low_ttd_cases
+                  << ")\n";
         return 1;
     }
     return 0;

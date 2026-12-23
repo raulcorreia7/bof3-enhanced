@@ -1363,6 +1363,21 @@ inline constexpr std::int64_t kEvadeLuckyBonusPct = 8;
 inline constexpr std::int64_t kEvadeOverdriveBonusPct = 3;
 inline constexpr std::int64_t kEnemyPhysicalOpposedMaxPct = 100;
 inline constexpr std::int64_t kEnemyMagicOpposedMaxPct = 112;
+inline constexpr std::int64_t kReviveClassicHitPct = 75;
+inline constexpr std::int64_t kStatusIntAnchor = 60;
+inline constexpr std::int64_t kStatusIntDeltaScale = 28;
+inline constexpr std::int64_t kStatusMinPct = 35;
+inline constexpr std::int64_t kStatusMaxPct = 95;
+inline constexpr std::int64_t kStatusModernBonusPct = 8;
+inline constexpr std::int64_t kStatusLuckyBonusPct = 14;
+
+enum class HitChanceMode : std::uint8_t
+{
+    PhysicalOnEnemy = 0,
+    EvadeOnParty = 1,
+    Revive = 2,
+    StatusOrAbility = 3,
+};
 
 struct HitChanceRequest
 {
@@ -1450,6 +1465,78 @@ struct EvadeChanceRequest
     const std::int64_t floor_eva = base > 0 ? std::max<std::int64_t>(1, base / 2) : 0;
     return std::clamp<std::int64_t>(base + agi_delta + acc_gap + rng_bonus + od_bonus, floor_eva,
                                     kEvadeMaxPct);
+}
+
+struct ReviveHitRequest
+{
+    std::int64_t raw_hit_pct = kReviveClassicHitPct;
+    bool is_party_target = true;
+    bool modern_rng = false;
+    bool lucky_rng = false;
+    bool scaling_active = false;
+};
+
+[[nodiscard]] constexpr std::int64_t EvalReviveHitChancePct(const ReviveHitRequest& req) noexcept
+{
+    if (req.is_party_target && (req.modern_rng || req.lucky_rng || req.scaling_active))
+    {
+        return kPercent;
+    }
+    return std::clamp<std::int64_t>(req.raw_hit_pct, 0, kPercent);
+}
+
+struct StatusHitRequest
+{
+    std::int64_t base_hit_pct = kPercent;
+    std::int64_t atk_int = 0;
+    std::int64_t def_int = 0;
+    std::int64_t resistance_pct = kPercent;
+    bool same_side_helpful = false;
+    bool is_party_caster = false;
+    bool modern_rng = false;
+    bool lucky_rng = false;
+};
+
+[[nodiscard]] inline std::int64_t
+EvalStatusAbilityHitChancePct(const StatusHitRequest& req) noexcept
+{
+    if (req.same_side_helpful)
+    {
+        return kPercent;
+    }
+    if (req.resistance_pct <= 0)
+    {
+        return 0;
+    }
+    const double res_factor =
+        static_cast<double>(std::clamp<std::int64_t>(req.resistance_pct, 0, kPercent)) /
+        static_cast<double>(kPercent);
+    const double base =
+        static_cast<double>(std::clamp<std::int64_t>(req.base_hit_pct, 0, kPercent)) * res_factor;
+    const double int_sum = static_cast<double>(std::max<std::int64_t>(0, req.atk_int)) +
+                           static_cast<double>(std::max<std::int64_t>(0, req.def_int)) +
+                           static_cast<double>(kStatusIntAnchor);
+    const double int_delta = static_cast<double>(kStatusIntDeltaScale) *
+                             static_cast<double>(req.atk_int - req.def_int) / int_sum;
+    double rng_bonus = 0.0;
+    if (req.is_party_caster)
+    {
+        if (req.lucky_rng)
+        {
+            rng_bonus = static_cast<double>(kStatusLuckyBonusPct);
+        }
+        else if (req.modern_rng)
+        {
+            rng_bonus = static_cast<double>(kStatusModernBonusPct);
+        }
+    }
+    std::int64_t pct = std::llround(base + int_delta + rng_bonus);
+    pct = std::clamp<std::int64_t>(pct, kStatusMinPct, kStatusMaxPct);
+    if (req.is_party_caster && (req.modern_rng || req.lucky_rng))
+    {
+        pct = std::clamp<std::int64_t>(EvalTrueHitAboveHalf(pct), kStatusMinPct, kStatusMaxPct);
+    }
+    return pct;
 }
 
 [[nodiscard]] constexpr double EvalRationalMitigation(double stat, double k_scale) noexcept

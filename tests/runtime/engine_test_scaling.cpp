@@ -748,6 +748,44 @@ void CheckWorldTierAndHyperbolicCap()
                                   .defender = weak_party,
                                   .magic_int_scaling = 125,
                                   .is_party = false}) <= 112);
+
+    // Revive and status/ability hit-chance contracts.
+    CHECK(static_cast<int>(sc::HitChanceMode::Revive) == 2);
+    CHECK(static_cast<int>(sc::HitChanceMode::StatusOrAbility) == 3);
+    CHECK(sc::EvalReviveHitChancePct({.raw_hit_pct = 75, .is_party_target = true}) == 75);
+    CHECK(sc::EvalReviveHitChancePct(
+              {.raw_hit_pct = 75, .is_party_target = true, .modern_rng = true}) == 100);
+    CHECK(sc::EvalReviveHitChancePct(
+              {.raw_hit_pct = 75, .is_party_target = true, .lucky_rng = true}) == 100);
+    CHECK(sc::EvalReviveHitChancePct(
+              {.raw_hit_pct = 75, .is_party_target = true, .scaling_active = true}) == 100);
+    CHECK(sc::EvalReviveHitChancePct(
+              {.raw_hit_pct = 75, .is_party_target = false, .modern_rng = true}) == 75);
+    CHECK(sc::EvalStatusAbilityHitChancePct({.base_hit_pct = 50,
+                                             .atk_int = 20,
+                                             .def_int = 400,
+                                             .resistance_pct = 50,
+                                             .same_side_helpful = true}) == 100);
+    CHECK(sc::EvalStatusAbilityHitChancePct({.base_hit_pct = 90,
+                                             .atk_int = 200,
+                                             .def_int = 10,
+                                             .resistance_pct = 0,
+                                             .is_party_caster = true,
+                                             .modern_rng = true}) == 0);
+    const std::int64_t high_int_status = sc::EvalStatusAbilityHitChancePct({.base_hit_pct = 70,
+                                                                            .atk_int = 40,
+                                                                            .def_int = 400,
+                                                                            .resistance_pct = 100,
+                                                                            .is_party_caster = true,
+                                                                            .modern_rng = true});
+    CHECK(high_int_status >= sc::kStatusMinPct && high_int_status <= sc::kStatusMaxPct);
+    const std::int64_t maxed_status = sc::EvalStatusAbilityHitChancePct({.base_hit_pct = 100,
+                                                                         .atk_int = 400,
+                                                                         .def_int = 10,
+                                                                         .resistance_pct = 100,
+                                                                         .is_party_caster = true,
+                                                                         .lucky_rng = true});
+    CHECK(maxed_status == sc::kStatusMaxPct);
 }
 
 void CheckBossStatScaling()
