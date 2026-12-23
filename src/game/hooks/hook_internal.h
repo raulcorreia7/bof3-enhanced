@@ -61,23 +61,17 @@ struct ToggleMaskState
         return (id >= 0 && id < max_id) ? (std::uint64_t{1U} << static_cast<unsigned>(id)) : 0U;
     }
 
-    void SetUser(int id, int max_id, bool enabled) noexcept
+    void Set(bof3::HookToggleLayer layer, int id, int max_id, bool enabled) noexcept
     {
         const std::uint64_t bit = TryBit(id, max_id);
         if (bit == 0U)
         {
-            core::Log::Warn("hooks", "ignoring out-of-range user toggle id={}", id);
+            core::Log::Warn("hooks", "ignoring out-of-range toggle id={}", id);
             return;
         }
-        user_mask = enabled ? (user_mask | bit) : (user_mask & ~bit);
-    }
-
-    void SetMod(int id, int max_id, bool enabled) noexcept
-    {
-        const std::uint64_t bit = TryBit(id, max_id);
-        if (bit == 0U)
+        if (layer == bof3::HookToggleLayer::User)
         {
-            core::Log::Warn("hooks", "ignoring out-of-range mod toggle id={}", id);
+            user_mask = enabled ? (user_mask | bit) : (user_mask & ~bit);
             return;
         }
         mod_set_mask |= bit;
@@ -145,7 +139,10 @@ template <std::size_t N>
     return -1;
 }
 
-template <typename Value, std::size_t N> struct NamedOverrideStore
+// Self-maintaining named override channel: owns its resolver and active flag so callers can never
+// desync shadow booleans.
+template <typename Value, std::size_t N, typename ResolverFn = std::nullptr_t>
+struct NamedOverrideChannel
 {
     struct CustomEntry
     {
@@ -156,10 +153,23 @@ template <typename Value, std::size_t N> struct NamedOverrideStore
     const std::array<std::string_view, N>* known_names = nullptr;
     std::array<std::optional<Value>, N> known{};
     std::vector<CustomEntry> custom;
+    ResolverFn resolver{};
+    bool active = false;
 
-    explicit NamedOverrideStore(const std::array<std::string_view, N>& names) noexcept
+    explicit NamedOverrideChannel(const std::array<std::string_view, N>& names) noexcept
         : known_names(&names)
     {
+    }
+
+    void RefreshActive() noexcept
+    {
+        bool has_resolver = false;
+        if constexpr (!std::is_same_v<ResolverFn, std::nullptr_t>)
+        {
+            has_resolver = resolver != nullptr;
+        }
+        active = has_resolver || !custom.empty() ||
+                 std::ranges::any_of(known, [](const auto& v) { return v.has_value(); });
     }
 
     void Set(std::string_view name, Value value) noexcept
@@ -171,6 +181,7 @@ template <typename Value, std::size_t N> struct NamedOverrideStore
         if (const int idx = FindKnownNameIndex(*known_names, name); idx >= 0)
         {
             known[static_cast<std::size_t>(idx)] = value;
+            active = true;
             return;
         }
         const auto it = std::ranges::find(custom, name, &CustomEntry::name);
@@ -182,6 +193,7 @@ template <typename Value, std::size_t N> struct NamedOverrideStore
         {
             custom.push_back({std::string(name), value});
         }
+        active = true;
     }
 
     void Clear(std::string_view name) noexcept
@@ -193,15 +205,30 @@ template <typename Value, std::size_t N> struct NamedOverrideStore
         if (const int idx = FindKnownNameIndex(*known_names, name); idx >= 0)
         {
             known[static_cast<std::size_t>(idx)].reset();
-            return;
         }
-        std::erase_if(custom, [name](const CustomEntry& entry) { return entry.name == name; });
+        else
+        {
+            std::erase_if(custom, [name](const CustomEntry& entry) { return entry.name == name; });
+        }
+        RefreshActive();
     }
 
     void ClearAll() noexcept
     {
         known.fill(std::nullopt);
         custom.clear();
+        if constexpr (!std::is_same_v<ResolverFn, std::nullptr_t>)
+        {
+            resolver = nullptr;
+        }
+        active = false;
+    }
+
+    void BindResolver(ResolverFn fn) noexcept
+        requires(!std::is_same_v<ResolverFn, std::nullptr_t>)
+    {
+        resolver = fn;
+        RefreshActive();
     }
 
     [[nodiscard]] std::optional<Value> Find(std::string_view name) const noexcept
@@ -218,11 +245,7 @@ template <typename Value, std::size_t N> struct NamedOverrideStore
         return it != custom.end() ? std::optional<Value>(it->value) : std::nullopt;
     }
 
-    [[nodiscard]] bool AnyActive() const noexcept
-    {
-        return !custom.empty() ||
-               std::ranges::any_of(known, [](const auto& v) { return v.has_value(); });
-    }
+    [[nodiscard]] bool HasAny() const noexcept { return active; }
 };
 
 using BattleInitEnemyFn = void (*)(std::uint8_t enemy_slot, std::uint16_t enemy_index,
@@ -236,12 +259,45 @@ struct BattleSpawnBinding
     std::uint32_t max_slots = 0U;
 };
 
+struct OverlayChannel
+{
+    bof3::HookOverlayDispatchFn dispatch_fn = nullptr;
+    std::vector<OverlayReplacement> replacements;
+    bool active = false;
+
+    void Refresh() noexcept { active = dispatch_fn != nullptr || !replacements.empty(); }
+
+    void Clear() noexcept
+    {
+        replacements.clear();
+        dispatch_fn = nullptr;
+        active = false;
+    }
+};
+
+struct ScriptOpcodeChannel
+{
+    bof3::HookScriptOpcodeFn fallback_fn = nullptr;
+    std::array<bof3::HookScriptOpcodeFn, static_cast<std::size_t>(bof3::kMaxScriptOpcode)>
+        opcodes{};
+    bool active = false;
+
+    void Refresh() noexcept
+    {
+        active = fallback_fn != nullptr ||
+                 std::ranges::any_of(opcodes, [](auto fn) { return fn != nullptr; });
+    }
+
+    void Clear() noexcept
+    {
+        opcodes.fill(nullptr);
+        fallback_fn = nullptr;
+        active = false;
+    }
+};
+
 struct HookRegistry
 {
-    bof3::HookTableBaseFn table_base_fn = nullptr;
-    bof3::HookCapFn cap_fn = nullptr;
-    bof3::HookOverlayDispatchFn overlay_dispatch_fn = nullptr;
-    bof3::HookScriptOpcodeFn script_opcode_fn = nullptr;
     bof3::HookEmiLoadEntryFn emi_load_entry_fn = nullptr;
     BattleSpawnBinding battle_spawn{};
     ToggleMaskState fixes{};
@@ -249,45 +305,33 @@ struct HookRegistry
     std::array<ValueSlot, kHookSlotCount> values{};
     std::array<EventSlot, kHookSlotCount> events{};
     std::array<bof3::IListener*, kHookSlotCount> listeners{};
-    NamedOverrideStore<void*, bof3::kModBaseKeys.size()> table_bases{bof3::kModBaseKeys};
-    NamedOverrideStore<std::uint32_t, bof3::kModBaseKeys.size()> table_counts{bof3::kModBaseKeys};
-    NamedOverrideStore<std::int64_t, kKnownCapNames.size()> caps{kKnownCapNames};
-    std::vector<OverlayReplacement> overlay_replacements;
+    NamedOverrideChannel<void*, bof3::kModBaseKeys.size(), bof3::HookTableBaseFn> table_bases{
+        bof3::kModBaseKeys};
+    NamedOverrideChannel<std::uint32_t, bof3::kModBaseKeys.size()> table_counts{bof3::kModBaseKeys};
+    NamedOverrideChannel<std::int64_t, kKnownCapNames.size(), bof3::HookCapFn> caps{kKnownCapNames};
+    OverlayChannel overlays{};
+    ScriptOpcodeChannel script_opcodes{};
     std::shared_ptr<const std::vector<GenericHookEntry>> generic_hooks;
     std::uint64_t next_generic_handle = 1U;
     std::array<FuncSlot, static_cast<std::size_t>(bof3::kMaxHookFuncID)> funcs{};
-    std::array<bof3::HookScriptOpcodeFn, static_cast<std::size_t>(bof3::kMaxScriptOpcode)>
-        script_opcodes{};
     std::array<bool, static_cast<std::size_t>(bof3::kMaxHookFuncID)> in_func{};
     bool vanilla = false;
     std::uint8_t active_value_mask = 0U;
     std::uint8_t active_event_mask = 0U;
-    bool has_table_base_hooks = false;
-    bool has_table_count_hooks = false;
-    bool has_cap_hooks = false;
-    bool has_overlay_hooks = false;
-    bool has_script_opcode_hooks = false;
-    bool has_generic_hooks = false;
 
-    void RefreshTableBaseFlag() noexcept
+    [[nodiscard]] ToggleMaskState& ToggleState(bof3::HookToggleDomain domain) noexcept
     {
-        has_table_base_hooks = table_base_fn != nullptr || table_bases.AnyActive();
+        return domain == bof3::HookToggleDomain::Fix ? fixes : features;
     }
 
-    void RefreshTableCountFlag() noexcept { has_table_count_hooks = table_counts.AnyActive(); }
-
-    void RefreshCapFlag() noexcept { has_cap_hooks = cap_fn != nullptr || caps.AnyActive(); }
-
-    void RefreshOverlayFlag() noexcept
+    [[nodiscard]] const ToggleMaskState& ToggleState(bof3::HookToggleDomain domain) const noexcept
     {
-        has_overlay_hooks = overlay_dispatch_fn != nullptr || !overlay_replacements.empty();
+        return domain == bof3::HookToggleDomain::Fix ? fixes : features;
     }
 
-    void RefreshScriptOpcodeFlag() noexcept
+    [[nodiscard]] bool HasGeneric() const noexcept
     {
-        has_script_opcode_hooks =
-            script_opcode_fn != nullptr ||
-            std::ranges::any_of(script_opcodes, [](auto fn) { return fn != nullptr; });
+        return generic_hooks != nullptr && !generic_hooks->empty();
     }
 
     void SetSlot(bof3::HookSlot slot, bof3::HookValueFn value, bof3::HookEventFn event) noexcept

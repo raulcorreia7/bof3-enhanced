@@ -194,7 +194,7 @@ ApplyScaledEnemyStat(std::int64_t value, const bof3::EnemyScaleSpec& spec, int s
                                                            int overlay_id,
                                                            bof3::HookOverlayFn current) noexcept
 {
-    for (const OverlayReplacement& entry : hooks.overlay_replacements)
+    for (const OverlayReplacement& entry : hooks.overlays.replacements)
     {
         if ((entry.overlay_id < 0 || entry.overlay_id == overlay_id) &&
             (entry.target == nullptr || entry.target == current) && entry.replacement != nullptr)
@@ -244,7 +244,7 @@ extern "C"
             va_end(copy);
         }
         const HookRegistry& hooks = ActiveHookRegistry();
-        const bool run_generic = !hooks.vanilla && hooks.has_generic_hooks;
+        const bool run_generic = !hooks.vanilla && hooks.HasGeneric();
         if (hooks.active_value_mask != 0U || run_generic)
         {
             current = DispatchValueSlots(hooks, id, current, context, run_generic);
@@ -262,7 +262,7 @@ extern "C"
         }
         else if (id == HOOK_BATTLE_END)
         {
-            bof3::ClearBattleSpawnBinding();
+            bof3::HookSystem::ClearBattleSpawn();
         }
         std::va_list context;
         va_start(context, id);
@@ -273,7 +273,7 @@ extern "C"
             return text_result;
         }
         const HookRegistry& hooks = ActiveHookRegistry();
-        const bool run_generic = !hooks.vanilla && hooks.has_generic_hooks;
+        const bool run_generic = !hooks.vanilla && hooks.HasGeneric();
         if (hooks.active_event_mask == 0U && !run_generic)
         {
             va_end(context);
@@ -313,7 +313,7 @@ extern "C"
     {
         void* fallback = ToMutableTableBase(default_base);
         const HookRegistry& hooks = ActiveHookRegistry();
-        if (hooks.vanilla || !hooks.has_table_base_hooks || name == nullptr)
+        if (hooks.vanilla || !hooks.table_bases.HasAny() || name == nullptr)
         {
             return fallback;
         }
@@ -322,9 +322,10 @@ extern "C"
         {
             return *override_ptr;
         }
-        if (hooks.table_base_fn != nullptr)
+        if (hooks.table_bases.resolver != nullptr)
         {
-            if (void* redirected = hooks.table_base_fn(name, default_base); redirected != nullptr)
+            if (void* redirected = hooks.table_bases.resolver(name, default_base);
+                redirected != nullptr)
             {
                 return redirected;
             }
@@ -334,20 +335,21 @@ extern "C"
 
     std::uint32_t Port_HookTableCount(const char* name, std::uint32_t default_count)
     {
-        return name != nullptr ? bof3::GetHookTableCount(name, default_count) : default_count;
+        return name != nullptr ? bof3::HookSystem::TableCounts::Get(name, default_count)
+                               : default_count;
     }
 
     std::int64_t Port_HookCap(const char* name, std::int64_t default_val)
     {
         const HookRegistry& hooks = ActiveHookRegistry();
-        if (hooks.vanilla || !hooks.has_cap_hooks || name == nullptr)
+        if (hooks.vanilla || !hooks.caps.HasAny() || name == nullptr)
         {
             return default_val;
         }
         std::int64_t current = hooks.caps.Find(name).value_or(default_val);
-        if (hooks.cap_fn != nullptr)
+        if (hooks.caps.resolver != nullptr)
         {
-            current = hooks.cap_fn(name, current);
+            current = hooks.caps.resolver(name, current);
         }
         return current;
     }
@@ -355,14 +357,14 @@ extern "C"
     bof3::HookOverlayFn Port_HookOverlayDispatch(int overlay_id, bof3::HookOverlayFn fn)
     {
         const HookRegistry& hooks = ActiveHookRegistry();
-        if (hooks.vanilla || !hooks.has_overlay_hooks)
+        if (hooks.vanilla || !hooks.overlays.active)
         {
             return fn;
         }
         bof3::HookOverlayFn current = ApplyOverlayReplacements(hooks, overlay_id, fn);
-        if (hooks.overlay_dispatch_fn != nullptr)
+        if (hooks.overlays.dispatch_fn != nullptr)
         {
-            if (bof3::HookOverlayFn next = hooks.overlay_dispatch_fn(overlay_id, current);
+            if (bof3::HookOverlayFn next = hooks.overlays.dispatch_fn(overlay_id, current);
                 next != nullptr)
             {
                 current = next;
@@ -374,14 +376,14 @@ extern "C"
     int Port_HookScriptOpcode(void* ctx, int op)
     {
         const HookRegistry& hooks = ActiveHookRegistry();
-        if (hooks.vanilla || !hooks.has_script_opcode_hooks)
+        if (hooks.vanilla || !hooks.script_opcodes.active)
         {
             return 0;
         }
         if (op >= 0 && op < bof3::kMaxScriptOpcode)
         {
             if (const bof3::HookScriptOpcodeFn fn =
-                    hooks.script_opcodes[static_cast<std::size_t>(op)];
+                    hooks.script_opcodes.opcodes[static_cast<std::size_t>(op)];
                 fn != nullptr)
             {
                 if (const int handled = fn(ctx, op); handled != 0)
@@ -390,9 +392,9 @@ extern "C"
                 }
             }
         }
-        if (hooks.script_opcode_fn != nullptr)
+        if (hooks.script_opcodes.fallback_fn != nullptr)
         {
-            return hooks.script_opcode_fn(ctx, op);
+            return hooks.script_opcodes.fallback_fn(ctx, op);
         }
         return 0;
     }

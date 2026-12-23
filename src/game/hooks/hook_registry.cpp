@@ -2,6 +2,7 @@
 #include "game/hooks/hook_internal.h"
 #include "game/listener.h"
 #include "game/mod_dispatch.h"
+#include "game/text_presentation.h"
 
 #include "api/hooks/bof3_hook_abi.h"
 #include "base/log.h"
@@ -121,13 +122,13 @@ constexpr std::array<ListenerThunkPair, kHookSlotCount> kListenerThunks{{
 std::uint64_t GenericRegisterThunk(void* /*registry*/,
                                    const Bof3HookRegistration* registration) noexcept
 {
-    return registration != nullptr ? bof3::RegisterGenericHook(*registration)
+    return registration != nullptr ? bof3::HookSystem::RegisterRaw(*registration)
                                    : BOF3_HOOK_INVALID_HANDLE;
 }
 
 int GenericUnregisterThunk(void* /*registry*/, std::uint64_t handle) noexcept
 {
-    return bof3::UnregisterGenericHook(handle) ? 1 : 0;
+    return bof3::HookSystem::Unregister(handle) ? 1 : 0;
 }
 
 Bof3HookResult GenericDispatchThunk(void* /*registry*/, const Bof3HookEvent* event,
@@ -137,7 +138,12 @@ Bof3HookResult GenericDispatchThunk(void* /*registry*/, const Bof3HookEvent* eve
     {
         return BOF3_HOOK_ERROR;
     }
-    return bof3::DispatchGenericHook(*event, *payload);
+    return bof3::HookSystem::DispatchGeneric(*event, *payload);
+}
+
+[[nodiscard]] int MaxToggleID(bof3::HookToggleDomain domain) noexcept
+{
+    return domain == bof3::HookToggleDomain::Fix ? bof3::kMaxHookFixID : bof3::kMaxHookFeatureID;
 }
 } // namespace
 
@@ -181,7 +187,7 @@ std::int64_t DispatchGenericValue(int id, std::int64_t value, std::va_list args)
     }
     const Bof3HookEvent event =
         Bof3HookMakeEvent(hook->api, static_cast<std::uint32_t>(id), BOF3_HOOK_FLAG_INTERCEPTOR);
-    const Bof3HookResult res = bof3::DispatchGenericHook(event, payload);
+    const Bof3HookResult res = bof3::HookSystem::DispatchGeneric(event, payload);
     if (res != BOF3_HOOK_MODIFY)
     {
         return value;
@@ -210,7 +216,7 @@ int DispatchGenericEvent(int id, std::va_list args) noexcept
                                     ? (BOF3_HOOK_FLAG_INTERCEPTOR | BOF3_HOOK_FLAG_CANCELABLE)
                                     : BOF3_HOOK_FLAG_EVENT;
     const Bof3HookEvent event = Bof3HookMakeEvent(hook->api, static_cast<std::uint32_t>(id), flags);
-    const Bof3HookResult res = bof3::DispatchGenericHook(event, payload);
+    const Bof3HookResult res = bof3::HookSystem::DispatchGeneric(event, payload);
     return (hook->cancel != 0U && res == BOF3_HOOK_CANCEL) ? 1 : 0;
 }
 
@@ -219,69 +225,53 @@ int DispatchGenericEvent(int id, std::va_list args) noexcept
 namespace bof3
 {
 
-void SetVanillaMode(bool vanilla) noexcept
+void HookSystem::SetVanillaMode(bool vanilla) noexcept
 {
     s_hooks.vanilla = vanilla;
     core::Log::Debug("hooks", "vanilla_mode={}", vanilla);
 }
 
-bool IsVanillaMode() noexcept
+bool HookSystem::IsVanillaMode() noexcept
 {
     return s_hooks.vanilla;
 }
 
-void SetTextPresentation(TextPresentation* presentation) noexcept
+void HookSystem::ResetAll() noexcept
 {
-    s_text = presentation;
+    TableBases::ClearAll();
+    TableCounts::ClearAll();
+    Caps::ClearAll();
+    ClearOverlays();
+    ClearScriptOpcodes();
+    ClearEmiLoadEntry();
+    ClearBattleSpawn();
+    ClearAllGeneric();
 }
 
-void SetHookFix(int fix_id, bool enabled) noexcept
+void HookSystem::SetToggle(HookToggleDomain domain, HookToggleLayer layer, int id,
+                           bool enabled) noexcept
 {
-    s_hooks.fixes.SetUser(fix_id, kMaxHookFixID, enabled);
-    core::Log::Debug("hooks", "fix id={} user_enabled={}", fix_id, enabled);
+    s_hooks.ToggleState(domain).Set(layer, id, MaxToggleID(domain), enabled);
 }
 
-void SetModHookFix(int fix_id, bool enabled) noexcept
+bool HookSystem::IsToggleEnabled(HookToggleDomain domain, int id) noexcept
 {
-    s_hooks.fixes.SetMod(fix_id, kMaxHookFixID, enabled);
-    core::Log::Debug("hooks", "fix id={} mod_enabled={}", fix_id, enabled);
+    return s_hooks.ToggleState(domain).Test(id, MaxToggleID(domain));
 }
 
-void ClearAllHookFixes() noexcept
+void HookSystem::ClearToggles(HookToggleDomain domain) noexcept
 {
-    s_hooks.fixes.ClearAll();
+    s_hooks.ToggleState(domain).ClearAll();
 }
 
-void SetHookFeature(int feature_id, bool enabled) noexcept
-{
-    s_hooks.features.SetUser(feature_id, kMaxHookFeatureID, enabled);
-    core::Log::Debug("hooks", "feature id={} user_enabled={}", feature_id, enabled);
-}
-
-void SetModHookFeature(int feature_id, bool enabled) noexcept
-{
-    s_hooks.features.SetMod(feature_id, kMaxHookFeatureID, enabled);
-    core::Log::Debug("hooks", "feature id={} mod_enabled={}", feature_id, enabled);
-}
-
-void ClearAllHookFeatures() noexcept
-{
-    s_hooks.features.ClearAll();
-}
-
-void ClearModHookOverrides() noexcept
+void HookSystem::ClearModToggles() noexcept
 {
     s_hooks.fixes.ClearMod();
     s_hooks.features.ClearMod();
     core::Log::Debug("hooks", "cleared mod fix/feature overrides");
 }
 
-void SetItemRollbackFix(bool enabled) noexcept
-{
-    SetHookFix(kHookFixItemRollback, enabled);
-}
-
-void SetHookSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept
+void HookSystem::BindSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept
 {
     const auto index = static_cast<std::size_t>(slot);
     if (index < kHookSlotCount)
@@ -291,7 +281,7 @@ void SetHookSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept
     s_hooks.SetSlot(slot, value, event);
 }
 
-void SetHookListener(HookSlot slot, IListener* listener) noexcept
+void HookSystem::BindListener(HookSlot slot, IListener* listener) noexcept
 {
     const auto index = static_cast<std::size_t>(slot);
     if (index >= kHookSlotCount)
@@ -306,22 +296,12 @@ void SetHookListener(HookSlot slot, IListener* listener) noexcept
     s_hooks.listeners[index] = listener;
 }
 
-void SetHookHandlers(HookValueFn value, HookEventFn event) noexcept
+void HookSystem::UnbindSlot(HookSlot slot) noexcept
 {
-    SetHookSlot(HookSlot::Gameplay, value, event);
+    BindSlot(slot, nullptr, nullptr);
 }
 
-void SetHookFuncHandler(int func_id, HookFuncFn fn) noexcept
-{
-    s_hooks.SetFunc(func_id, fn);
-}
-
-void ClearAllHookFuncs() noexcept
-{
-    s_hooks.ClearFuncs();
-}
-
-void SetHookTableBase(std::string_view name, void* base) noexcept
+void HookSystem::TableBases::Set(std::string_view name, void* base) noexcept
 {
     if (base == nullptr)
     {
@@ -331,85 +311,85 @@ void SetHookTableBase(std::string_view name, void* base) noexcept
     {
         s_hooks.table_bases.Set(name, base);
     }
-    s_hooks.RefreshTableBaseFlag();
 }
 
-void ClearHookTableBase(std::string_view name) noexcept
+void HookSystem::TableBases::Clear(std::string_view name) noexcept
 {
-    SetHookTableBase(name, nullptr);
+    s_hooks.table_bases.Clear(name);
 }
 
-void ClearAllHookTableBases() noexcept
+void HookSystem::TableBases::ClearAll() noexcept
 {
     s_hooks.table_bases.ClearAll();
-    s_hooks.table_base_fn = nullptr;
-    s_hooks.has_table_base_hooks = false;
 }
 
-void SetHookTableBaseHandler(HookTableBaseFn fn) noexcept
+void HookSystem::TableBases::BindResolver(HookTableBaseFn fn) noexcept
 {
-    s_hooks.table_base_fn = fn;
-    s_hooks.RefreshTableBaseFlag();
+    s_hooks.table_bases.BindResolver(fn);
 }
 
-void SetHookTableCount(std::string_view name, std::uint32_t count) noexcept
+bool HookSystem::TableBases::HasAny() noexcept
+{
+    return s_hooks.table_bases.HasAny();
+}
+
+void HookSystem::TableCounts::Set(std::string_view name, std::uint32_t count) noexcept
 {
     s_hooks.table_counts.Set(name, count);
-    s_hooks.RefreshTableCountFlag();
 }
 
-void ClearHookTableCount(std::string_view name) noexcept
+void HookSystem::TableCounts::Clear(std::string_view name) noexcept
 {
     s_hooks.table_counts.Clear(name);
-    s_hooks.RefreshTableCountFlag();
 }
 
-void ClearAllHookTableCounts() noexcept
+void HookSystem::TableCounts::ClearAll() noexcept
 {
     s_hooks.table_counts.ClearAll();
-    s_hooks.has_table_count_hooks = false;
 }
 
-std::uint32_t GetHookTableCount(std::string_view name, std::uint32_t default_count) noexcept
+std::uint32_t HookSystem::TableCounts::Get(std::string_view name,
+                                           std::uint32_t default_count) noexcept
 {
-    if (s_hooks.vanilla || !s_hooks.has_table_count_hooks || name.empty())
+    if (s_hooks.vanilla || !s_hooks.table_counts.HasAny() || name.empty())
     {
         return default_count;
     }
     return s_hooks.table_counts.Find(name).value_or(default_count);
 }
 
-bool HasHookTableCount(std::string_view name) noexcept
+bool HookSystem::TableCounts::Has(std::string_view name) noexcept
 {
-    if (s_hooks.vanilla || !s_hooks.has_table_count_hooks || name.empty())
+    if (s_hooks.vanilla || !s_hooks.table_counts.HasAny() || name.empty())
     {
         return false;
     }
     return s_hooks.table_counts.Find(name).has_value();
 }
 
-void SetHookCap(std::string_view name, std::int64_t value) noexcept
+bool HookSystem::TableCounts::HasAny() noexcept
+{
+    return s_hooks.table_counts.HasAny();
+}
+
+void HookSystem::Caps::Set(std::string_view name, std::int64_t value) noexcept
 {
     s_hooks.caps.Set(name, value);
-    s_hooks.RefreshCapFlag();
 }
 
-void ClearHookCap(std::string_view name) noexcept
+void HookSystem::Caps::Clear(std::string_view name) noexcept
 {
     s_hooks.caps.Clear(name);
-    s_hooks.RefreshCapFlag();
 }
 
-void ClearAllHookCaps() noexcept
+void HookSystem::Caps::ClearAll() noexcept
 {
     s_hooks.caps.ClearAll();
-    s_hooks.cap_fn = nullptr;
-    s_hooks.has_cap_hooks = false;
 }
 
-std::int64_t GetHookCap(std::string_view name, std::int64_t default_val) noexcept
+std::int64_t HookSystem::Caps::Get(std::string_view name, std::int64_t default_val) noexcept
 {
-    if (s_hooks.vanilla || !s_hooks.has_cap_hooks || name.empty())
+    if (s_hooks.vanilla || !s_hooks.caps.HasAny() || name.empty())
     {
         return default_val;
     }
@@ -417,24 +397,24 @@ std::int64_t GetHookCap(std::string_view name, std::int64_t default_val) noexcep
     {
         return *val;
     }
-    if (s_hooks.cap_fn != nullptr)
+    if (s_hooks.caps.resolver != nullptr)
     {
         constexpr std::size_t kCapStackNameLimit = 128U;
         if (name.size() < kCapStackNameLimit)
         {
             std::array<char, kCapStackNameLimit> buf{};
             std::copy_n(name.data(), name.size(), buf.data());
-            return s_hooks.cap_fn(buf.data(), default_val);
+            return s_hooks.caps.resolver(buf.data(), default_val);
         }
-        return s_hooks.cap_fn(std::string(name).c_str(), default_val);
+        return s_hooks.caps.resolver(std::string(name).c_str(), default_val);
     }
     return default_val;
 }
 
-void VisitHookCaps(void* ctx,
-                   void (*cb)(void* ctx, std::string_view name, std::int64_t value)) noexcept
+void HookSystem::Caps::Visit(void* ctx, void (*cb)(void* ctx, std::string_view name,
+                                                   std::int64_t value)) noexcept
 {
-    if (s_hooks.vanilla || !s_hooks.has_cap_hooks || cb == nullptr)
+    if (s_hooks.vanilla || !s_hooks.caps.HasAny() || cb == nullptr)
     {
         return;
     }
@@ -451,101 +431,105 @@ void VisitHookCaps(void* ctx,
     }
 }
 
-void SetHookCapHandler(HookCapFn fn) noexcept
+void HookSystem::Caps::BindResolver(HookCapFn fn) noexcept
 {
-    s_hooks.cap_fn = fn;
-    s_hooks.RefreshCapFlag();
+    s_hooks.caps.BindResolver(fn);
 }
 
-void SetHookOverlayDispatchHandler(HookOverlayDispatchFn fn) noexcept
+bool HookSystem::Caps::HasAny() noexcept
 {
-    s_hooks.overlay_dispatch_fn = fn;
-    s_hooks.RefreshOverlayFlag();
+    return s_hooks.caps.HasAny();
 }
 
-void RegisterOverlayReplacement(int overlay_id, HookOverlayFn target,
-                                HookOverlayFn replacement) noexcept
+void HookSystem::BindFunc(int func_id, HookFuncFn fn) noexcept
 {
-    const auto it = std::ranges::find_if(
-        s_hooks.overlay_replacements, [overlay_id, target](const OverlayReplacement& entry)
-        { return entry.overlay_id == overlay_id && entry.target == target; });
+    s_hooks.SetFunc(func_id, fn);
+}
+
+void HookSystem::ClearFuncs() noexcept
+{
+    s_hooks.ClearFuncs();
+}
+
+void HookSystem::BindOverlayDispatch(HookOverlayDispatchFn fn) noexcept
+{
+    s_hooks.overlays.dispatch_fn = fn;
+    s_hooks.overlays.Refresh();
+}
+
+void HookSystem::RegisterOverlayReplacement(int overlay_id, HookOverlayFn target,
+                                            HookOverlayFn replacement) noexcept
+{
+    auto& list = s_hooks.overlays.replacements;
+    const auto it =
+        std::ranges::find_if(list, [overlay_id, target](const OverlayReplacement& entry)
+                             { return entry.overlay_id == overlay_id && entry.target == target; });
     if (replacement == nullptr)
     {
-        if (it != s_hooks.overlay_replacements.end())
+        if (it != list.end())
         {
-            s_hooks.overlay_replacements.erase(it);
+            list.erase(it);
         }
     }
-    else if (it != s_hooks.overlay_replacements.end())
+    else if (it != list.end())
     {
         it->replacement = replacement;
     }
     else
     {
-        s_hooks.overlay_replacements.push_back({overlay_id, target, replacement});
+        list.push_back({overlay_id, target, replacement});
     }
-    s_hooks.RefreshOverlayFlag();
+    s_hooks.overlays.Refresh();
 }
 
-void ClearAllOverlayHooks() noexcept
+void HookSystem::ClearOverlays() noexcept
 {
-    s_hooks.overlay_replacements.clear();
-    s_hooks.overlay_dispatch_fn = nullptr;
-    s_hooks.has_overlay_hooks = false;
+    s_hooks.overlays.Clear();
 }
 
-void RegisterScriptOpcode(int op, HookScriptOpcodeFn fn) noexcept
+void HookSystem::BindScriptOpcode(int op, HookScriptOpcodeFn fn) noexcept
 {
     if (op < 0 || op >= kMaxScriptOpcode)
     {
         core::Log::Warn("hooks", "ignoring out-of-range script opcode={}", op);
         return;
     }
-    s_hooks.script_opcodes[static_cast<std::size_t>(op)] = fn;
-    s_hooks.RefreshScriptOpcodeFlag();
+    s_hooks.script_opcodes.opcodes[static_cast<std::size_t>(op)] = fn;
+    s_hooks.script_opcodes.Refresh();
 }
 
-void SetHookScriptOpcodeHandler(HookScriptOpcodeFn fn) noexcept
+void HookSystem::BindScriptOpcodeFallback(HookScriptOpcodeFn fn) noexcept
 {
-    s_hooks.script_opcode_fn = fn;
-    s_hooks.RefreshScriptOpcodeFlag();
+    s_hooks.script_opcodes.fallback_fn = fn;
+    s_hooks.script_opcodes.Refresh();
 }
 
-void ClearAllScriptOpcodeHooks() noexcept
+void HookSystem::ClearScriptOpcodes() noexcept
 {
-    s_hooks.script_opcodes.fill(nullptr);
-    s_hooks.script_opcode_fn = nullptr;
-    s_hooks.has_script_opcode_hooks = false;
+    s_hooks.script_opcodes.Clear();
 }
 
-void SetHookEmiLoadEntryHandler(HookEmiLoadEntryFn fn) noexcept
+void HookSystem::BindEmiLoadEntry(HookEmiLoadEntryFn fn) noexcept
 {
     s_hooks.emi_load_entry_fn = fn;
 }
 
-void ClearHookEmiLoadEntryHandler() noexcept
+void HookSystem::ClearEmiLoadEntry() noexcept
 {
     s_hooks.emi_load_entry_fn = nullptr;
 }
 
-void ClearBattleSpawnBinding() noexcept
+void HookSystem::ClearBattleSpawn() noexcept
 {
     s_hooks.battle_spawn = {};
 }
 
-void ClearAllUnblockHooks() noexcept
+ScopedHook HookSystem::Register(const Bof3HookRegistration& registration) noexcept
 {
-    ClearAllHookTableBases();
-    ClearAllHookTableCounts();
-    ClearAllHookCaps();
-    ClearAllOverlayHooks();
-    ClearAllScriptOpcodeHooks();
-    ClearHookEmiLoadEntryHandler();
-    ClearBattleSpawnBinding();
-    ClearAllGenericHooks();
+    return ScopedHook(RegisterRaw(registration));
 }
 
-std::uint64_t RegisterGenericHook(const Bof3HookRegistration& registration) noexcept
+std::uint64_t HookSystem::RegisterRaw(const Bof3HookRegistration& registration) noexcept
 {
     if (registration.abi_version != BOF3_HOOK_ABI_VERSION ||
         registration.struct_size < sizeof(Bof3HookRegistration) || registration.callback == nullptr)
@@ -577,11 +561,10 @@ std::uint64_t RegisterGenericHook(const Bof3HookRegistration& registration) noex
                                                                      : lhs.handle < rhs.handle;
                              });
     s_hooks.generic_hooks = std::move(next);
-    s_hooks.has_generic_hooks = true;
     return handle;
 }
 
-bool UnregisterGenericHook(std::uint64_t handle) noexcept
+bool HookSystem::Unregister(std::uint64_t handle) noexcept
 {
     if (handle == BOF3_HOOK_INVALID_HANDLE || !s_hooks.generic_hooks)
     {
@@ -594,26 +577,25 @@ bool UnregisterGenericHook(std::uint64_t handle) noexcept
     {
         return false;
     }
-    s_hooks.has_generic_hooks = !next->empty();
     s_hooks.generic_hooks = next->empty() ? nullptr : std::move(next);
     return true;
 }
 
-void ClearAllGenericHooks() noexcept
+void HookSystem::ClearAllGeneric() noexcept
 {
     s_hooks.generic_hooks.reset();
-    s_hooks.has_generic_hooks = false;
 }
 
-bool HasGenericHooks() noexcept
+bool HookSystem::HasGeneric() noexcept
 {
-    return s_hooks.has_generic_hooks;
+    return s_hooks.HasGeneric();
 }
 
-Bof3HookResult DispatchGenericHook(const Bof3HookEvent& event, Bof3HookPayload& payload) noexcept
+Bof3HookResult HookSystem::DispatchGeneric(const Bof3HookEvent& event,
+                                           Bof3HookPayload& payload) noexcept
 {
-    if (s_hooks.vanilla || !s_hooks.has_generic_hooks ||
-        event.abi_version != BOF3_HOOK_ABI_VERSION || event.name == nullptr)
+    if (s_hooks.vanilla || !s_hooks.HasGeneric() || event.abi_version != BOF3_HOOK_ABI_VERSION ||
+        event.name == nullptr)
     {
         return BOF3_HOOK_CONTINUE;
     }
@@ -627,7 +609,7 @@ Bof3HookResult DispatchGenericHook(const Bof3HookEvent& event, Bof3HookPayload& 
     return DispatchGenericSnapshot(*snapshot, event, canonical, payload);
 }
 
-Bof3HookRegistryApi GenericHookRegistryAPI() noexcept
+Bof3HookRegistryApi HookSystem::RegistryApi() noexcept
 {
     return Bof3HookRegistryApi{
         .abi_version = BOF3_HOOK_ABI_VERSION,
@@ -639,7 +621,7 @@ Bof3HookRegistryApi GenericHookRegistryAPI() noexcept
     };
 }
 
-const runtime::NativeHookSeamOps& NativeHookBindings() noexcept
+const runtime::NativeHookSeamOps& HookSystem::NativeBindings() noexcept
 {
     static const runtime::NativeHookSeamOps s_ops{
         .set_table_base =
@@ -647,7 +629,7 @@ const runtime::NativeHookSeamOps& NativeHookBindings() noexcept
         {
             if (name != nullptr)
             {
-                SetHookTableBase(name, base);
+                TableBases::Set(name, base);
             }
         },
         .clear_table_base =
@@ -655,7 +637,7 @@ const runtime::NativeHookSeamOps& NativeHookBindings() noexcept
         {
             if (name != nullptr)
             {
-                ClearHookTableBase(name);
+                TableBases::Clear(name);
             }
         },
         .set_cap =
@@ -663,7 +645,7 @@ const runtime::NativeHookSeamOps& NativeHookBindings() noexcept
         {
             if (name != nullptr)
             {
-                SetHookCap(name, value);
+                Caps::Set(name, value);
             }
         },
         .clear_cap =
@@ -671,21 +653,26 @@ const runtime::NativeHookSeamOps& NativeHookBindings() noexcept
         {
             if (name != nullptr)
             {
-                ClearHookCap(name);
+                Caps::Clear(name);
             }
         },
-        .set_overlay_dispatch = &SetHookOverlayDispatchHandler,
+        .set_overlay_dispatch = &BindOverlayDispatch,
         .register_overlay_replacement = &RegisterOverlayReplacement,
-        .register_script_opcode = &RegisterScriptOpcode,
-        .set_script_opcode_handler = &SetHookScriptOpcodeHandler,
-        .set_emi_load_entry = &SetHookEmiLoadEntryHandler,
+        .register_script_opcode = &BindScriptOpcode,
+        .set_script_opcode_handler = &BindScriptOpcodeFallback,
+        .set_emi_load_entry = &BindEmiLoadEntry,
     };
     return s_ops;
 }
 
-void SetFieldCameraHost(runtime::FieldCameraHost host) noexcept
+void HookSystem::SetFieldCameraHost(runtime::FieldCameraHost host) noexcept
 {
     s_field_camera_host = host;
+}
+
+void HookSystem::SetTextPresentation(TextPresentation* presentation) noexcept
+{
+    s_text = presentation;
 }
 
 } // namespace bof3
