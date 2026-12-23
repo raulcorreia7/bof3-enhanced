@@ -109,6 +109,7 @@ extern "C"
     void Port_ResetFieldCamera(void)
     {
         s_camera.Reset();
+        Port_ClearFieldCameraFrame();
         const auto& host = ActiveFieldCameraHost();
         if (host.mark_widescreen_world != nullptr)
         {
