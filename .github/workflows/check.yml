@@ -73,7 +73,7 @@ jobs:
               print(f"full_ci={str(full_ci).lower()}", file=output)
           PY
 
-  linux-static:
+  linux-checks:
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
     runs-on: >-
@@ -109,9 +109,9 @@ jobs:
           make release-check
           python3 tools/check_luau.py --allow-missing-tools
           if python3 -c "import yaml" >/dev/null 2>&1; then
-            python3 -m unittest tools/tests/test_workflows.py tools/tests/test_release_assets.py tools/tests/test_check_boundaries.py tools/tests/test_ci_changes.py
+            python3 -m unittest tools/tests/test_workflows.py tools/tests/test_release_assets.py tools/tests/test_check_boundaries.py tools/tests/test_ci_changes.py tools/tests/test_lint.py
           else
-            uvx --quiet --with pyyaml python -m unittest tools/tests/test_workflows.py tools/tests/test_release_assets.py tools/tests/test_check_boundaries.py tools/tests/test_ci_changes.py
+            uvx --quiet --with pyyaml python -m unittest tools/tests/test_workflows.py tools/tests/test_release_assets.py tools/tests/test_check_boundaries.py tools/tests/test_ci_changes.py tools/tests/test_lint.py
           fi
           if command -v ast-grep >/dev/null 2>&1; then
             ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests
@@ -202,12 +202,12 @@ jobs:
         && vars.SELF_HOSTED_LINUX_RUNNER
         || 'ubuntu-26.04'
       }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 2
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -233,21 +233,23 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/linux-x64/.lint-cache.json
-          key: lint-v3-s${{ matrix.shard }}-${{ hashFiles('.clang-tidy') }}-${{ github.run_id }}
+          key: lint-v4-s${{ matrix.shard }}-ct20.1.0-${{ hashFiles('.clang-tidy') }}-${{ github.run_id }}
           restore-keys: |
-            lint-v3-s${{ matrix.shard }}-${{ hashFiles('.clang-tidy') }}-
+            lint-v4-s${{ matrix.shard }}-ct20.1.0-${{ hashFiles('.clang-tidy') }}-
       - name: Run clang-tidy (changed files on PR, full tree on dispatch, release, or full-ci)
+        env:
+          CLANG_TIDY_VERSION: "20.1.0"
         run: |
-          export CLANG_TIDY="$(uvx --quiet --from clang-tidy==20.1.0 python -c 'import shutil; print(shutil.which("clang-tidy"))')"
+          export CLANG_TIDY="$(uvx --quiet --from "clang-tidy==${CLANG_TIDY_VERSION}" python -c 'import shutil; print(shutil.which("clang-tidy"))')"
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
-            python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/8"
+            python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/2"
           else
-            python3 tools/lint.py --build build/linux-x64 --changed --shard "${{ matrix.shard }}/8"
+            python3 tools/lint.py --build build/linux-x64 --changed --shard "${{ matrix.shard }}/2"
           fi
 
   linux:
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
-    needs: [changes, linux-static, linux-build, linux-lint]
+    needs: [changes, linux-checks, linux-build, linux-lint]
     runs-on: >-
       ${{
         (github.event_name != 'pull_request_target'
@@ -263,7 +265,7 @@ jobs:
     steps:
       - run: |
           test "${{ needs.changes.result }}" = success
-          test "${{ needs.linux-static.result }}" = success
+          test "${{ needs.linux-checks.result }}" = success
           if [ "${{ needs.changes.outputs.docs_only }}" = "true" ]; then
             echo "Docs-only PR: skipping C/C++ build and lint."
             exit 0
