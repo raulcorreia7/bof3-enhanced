@@ -20,12 +20,12 @@ from __future__ import annotations
 
 import argparse
 import csv
-from dataclasses import dataclass
-from enum import IntEnum
 import itertools
-from pathlib import Path
 import time
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from enum import IntEnum
+from pathlib import Path
 
 import numpy as np
 import polars as pl
@@ -288,41 +288,356 @@ class CurveProfile:
 
 CURVE_PROFILES: tuple[CurveProfile, ...] = (
     # 0: Classic
-    CurveProfile(28.0, 32.0, 30.0, 28.0, 12.0, 0, 0, 4, 85, 118, 1.00, 1.00, 100, 1.00, 1.00,
-                 1.00, 1.00, 20.0, 0.20, 0, 0, 0.90, 1.00, 0, 1.00, 1.00, 20.0, 0, 150, 1.00,
-                 1.00, 1.00, 0, 1.00, 0, 0),
+    CurveProfile(
+        28.0,
+        32.0,
+        30.0,
+        28.0,
+        12.0,
+        0,
+        0,
+        4,
+        85,
+        118,
+        1.00,
+        1.00,
+        100,
+        1.00,
+        1.00,
+        1.00,
+        1.00,
+        20.0,
+        0.20,
+        0,
+        0,
+        0.90,
+        1.00,
+        0,
+        1.00,
+        1.00,
+        20.0,
+        0,
+        150,
+        1.00,
+        1.00,
+        1.00,
+        0,
+        1.00,
+        0,
+        0,
+    ),
     # 1: Balanced
-    CurveProfile(38.0, 44.0, 42.0, 36.0, 15.0, 3, 10, 6, 82, 122, 1.00, 1.12, 100, 1.00, 1.00,
-                 1.05, 1.10, 40.0, 0.35, 0, 0, 1.00, 1.05, 5, 1.00, 1.00, 20.0, 2, 150, 1.02,
-                 1.00, 1.00, 4, 1.05, 5, 0),
+    CurveProfile(
+        38.0,
+        44.0,
+        42.0,
+        36.0,
+        15.0,
+        3,
+        10,
+        6,
+        82,
+        122,
+        1.00,
+        1.12,
+        100,
+        1.00,
+        1.00,
+        1.05,
+        1.10,
+        40.0,
+        0.35,
+        0,
+        0,
+        1.00,
+        1.05,
+        5,
+        1.00,
+        1.00,
+        20.0,
+        2,
+        150,
+        1.02,
+        1.00,
+        1.00,
+        4,
+        1.05,
+        5,
+        0,
+    ),
     # 2: Dynamic
-    CurveProfile(44.0, 52.0, 48.0, 42.0, 16.0, 4, 12, 6, 80, 125, 1.00, 1.10, 105, 1.00, 1.04,
-                 1.10, 1.15, 45.0, 0.40, 2, 3, 1.08, 1.08, 8, 1.00, 1.00, 24.0, 4, 155, 1.05,
-                 0.96, 0.96, 6, 1.08, 8, 2),
+    CurveProfile(
+        44.0,
+        52.0,
+        48.0,
+        42.0,
+        16.0,
+        4,
+        12,
+        6,
+        80,
+        125,
+        1.00,
+        1.10,
+        105,
+        1.00,
+        1.04,
+        1.10,
+        1.15,
+        45.0,
+        0.40,
+        2,
+        3,
+        1.08,
+        1.08,
+        8,
+        1.00,
+        1.00,
+        24.0,
+        4,
+        155,
+        1.05,
+        0.96,
+        0.96,
+        6,
+        1.08,
+        8,
+        2,
+    ),
     # 3: Tactical
-    CurveProfile(34.0, 40.0, 38.0, 32.0, 12.0, 2, 8, 2, 78, 128, 1.04, 1.14, 100, 1.03, 1.08,
-                 1.08, 1.12, 50.0, 0.48, -2, 4, 1.25, 1.00, 6, 1.04, 1.04, 22.0, 6, 160, 1.00,
-                 1.05, 1.05, 10, 1.15, 6, -4),
+    CurveProfile(
+        34.0,
+        40.0,
+        38.0,
+        32.0,
+        12.0,
+        2,
+        8,
+        2,
+        78,
+        128,
+        1.04,
+        1.14,
+        100,
+        1.03,
+        1.08,
+        1.08,
+        1.12,
+        50.0,
+        0.48,
+        -2,
+        4,
+        1.25,
+        1.00,
+        6,
+        1.04,
+        1.04,
+        22.0,
+        6,
+        160,
+        1.00,
+        1.05,
+        1.05,
+        10,
+        1.15,
+        6,
+        -4,
+    ),
     # 4: Overdrive
-    CurveProfile(65.0, 75.0, 70.0, 58.0, 22.0, 8, 18, 10, 84, 126, 1.06, 1.06, 112, 1.05, 1.12,
-                 1.20, 1.25, 55.0, 0.45, 4, 6, 1.12, 1.18, 12, 1.05, 1.00, 30.0, 10, 165, 1.10,
-                 0.88, 0.88, 8, 1.12, 12, 4),
+    CurveProfile(
+        65.0,
+        75.0,
+        70.0,
+        58.0,
+        22.0,
+        8,
+        18,
+        10,
+        84,
+        126,
+        1.06,
+        1.06,
+        112,
+        1.05,
+        1.12,
+        1.20,
+        1.25,
+        55.0,
+        0.45,
+        4,
+        6,
+        1.12,
+        1.18,
+        12,
+        1.05,
+        1.00,
+        30.0,
+        10,
+        165,
+        1.10,
+        0.88,
+        0.88,
+        8,
+        1.12,
+        12,
+        4,
+    ),
     # 5: GlassCannon
-    CurveProfile(68.0, 72.0, 32.0, 55.0, 24.0, 10, 20, 10, 76, 132, 1.08, 1.08, 104, 1.06, 1.15,
-                 1.12, 1.22, 48.0, 0.48, 2, 4, 1.20, 0.90, 10, 0.90, 0.92, 28.0, 14, 170, 1.06,
-                 0.95, 0.95, 12, 1.22, 10, -2),
+    CurveProfile(
+        68.0,
+        72.0,
+        32.0,
+        55.0,
+        24.0,
+        10,
+        20,
+        10,
+        76,
+        132,
+        1.08,
+        1.08,
+        104,
+        1.06,
+        1.15,
+        1.12,
+        1.22,
+        48.0,
+        0.48,
+        2,
+        4,
+        1.20,
+        0.90,
+        10,
+        0.90,
+        0.92,
+        28.0,
+        14,
+        170,
+        1.06,
+        0.95,
+        0.95,
+        12,
+        1.22,
+        10,
+        -2,
+    ),
     # 6: ArcaneSurge
-    CurveProfile(36.0, 76.0, 64.0, 50.0, 14.0, 12, 10, 6, 82, 128, 1.02, 1.10, 104, 1.00, 1.06,
-                 1.15, 1.08, 52.0, 0.46, 0, 8, 1.15, 1.12, 8, 1.02, 1.02, 24.0, 0, 175, 1.04,
-                 0.85, 0.90, 8, 1.20, 15, 2),
+    CurveProfile(
+        36.0,
+        76.0,
+        64.0,
+        50.0,
+        14.0,
+        12,
+        10,
+        6,
+        82,
+        128,
+        1.02,
+        1.10,
+        104,
+        1.00,
+        1.06,
+        1.15,
+        1.08,
+        52.0,
+        0.46,
+        0,
+        8,
+        1.15,
+        1.12,
+        8,
+        1.02,
+        1.02,
+        24.0,
+        0,
+        175,
+        1.04,
+        0.85,
+        0.90,
+        8,
+        1.20,
+        15,
+        2,
+    ),
     # 7: IronVanguard
-    CurveProfile(40.0, 42.0, 58.0, 44.0, 14.0, 2, 14, 4, 86, 118, 1.03, 1.12, 102, 1.02, 1.10,
-                 1.18, 1.10, 48.0, 0.42, 2, 2, 1.05, 1.20, 6, 1.12, 1.08, 18.0, 8, 145, 1.05,
-                 0.94, 0.92, 12, 1.08, 4, 6),
+    CurveProfile(
+        40.0,
+        42.0,
+        58.0,
+        44.0,
+        14.0,
+        2,
+        14,
+        4,
+        86,
+        118,
+        1.03,
+        1.12,
+        102,
+        1.02,
+        1.10,
+        1.18,
+        1.10,
+        48.0,
+        0.42,
+        2,
+        2,
+        1.05,
+        1.20,
+        6,
+        1.12,
+        1.08,
+        18.0,
+        8,
+        145,
+        1.05,
+        0.94,
+        0.92,
+        12,
+        1.08,
+        4,
+        6,
+    ),
     # 8: ChaosTrial
-    CurveProfile(58.0, 64.0, 52.0, 52.0, 26.0, 11, 22, 5, 74, 136, 1.06, 1.10, 106, 1.05, 1.18,
-                 1.16, 1.20, 55.0, 0.50, -3, 6, 1.28, 1.10, 12, 1.08, 1.04, 32.0, 20, 180, 1.15,
-                 0.92, 0.90, 14, 1.25, 14, -5),
+    CurveProfile(
+        58.0,
+        64.0,
+        52.0,
+        52.0,
+        26.0,
+        11,
+        22,
+        5,
+        74,
+        136,
+        1.06,
+        1.10,
+        106,
+        1.05,
+        1.18,
+        1.16,
+        1.20,
+        55.0,
+        0.50,
+        -3,
+        6,
+        1.28,
+        1.10,
+        12,
+        1.08,
+        1.04,
+        32.0,
+        20,
+        180,
+        1.15,
+        0.92,
+        0.90,
+        14,
+        1.25,
+        14,
+        -5,
+    ),
 )
 
 
@@ -345,18 +660,102 @@ class ScalingPresetSpec:
 
 
 SCALING_PRESETS: tuple[ScalingPresetSpec, ...] = (
-    ScalingPresetSpec("Classic", CurveId.CLASSIC, "Off", 0, DIRECTOR_OFF, 0, 0, 0, 99,
-                      BOSS_SCALING_NATIVE, ENEMY_PACK_OFF, 100, 100, 0),
-    ScalingPresetSpec("Modern", CurveId.BALANCED, "Off", 0, DIRECTOR_OFF, 125, 125, 10, 255,
-                      BOSS_SCALING_NATIVE, ENEMY_PACK_OFF, 100, 100, 1),
-    ScalingPresetSpec("Challenge++", CurveId.DYNAMIC, "DragonTrial", 4, DIRECTOR_STANDARD, 125, 100, 10, 255,
-                      BOSS_SCALING_TIERED, ENEMY_PACK_SUBTLE, 100, 100, 1),
-    ScalingPresetSpec("Tactical", CurveId.TACTICAL, "DragonTrial", 3, DIRECTOR_GENTLE, 150, 75, 10, 255,
-                      BOSS_SCALING_TIERED, ENEMY_PACK_BALANCED, 100, 100, 3),
-    ScalingPresetSpec("Hardcore", CurveId.TACTICAL, "DragonTrial", 6, DIRECTOR_AGGRESSIVE, 100, 50, 5, 255,
-                      BOSS_SCALING_TIERED, ENEMY_PACK_ADAPTIVE, 125, 125, 3),
-    ScalingPresetSpec("Overdrive", CurveId.OVERDRIVE, "DragonTrial", 5, DIRECTOR_STANDARD, 175, 150, 15, 255,
-                      BOSS_SCALING_TIERED, ENEMY_PACK_SWARM, 100, 100, 2),
+    ScalingPresetSpec(
+        "Classic",
+        CurveId.CLASSIC,
+        "Off",
+        0,
+        DIRECTOR_OFF,
+        0,
+        0,
+        0,
+        99,
+        BOSS_SCALING_NATIVE,
+        ENEMY_PACK_OFF,
+        100,
+        100,
+        0,
+    ),
+    ScalingPresetSpec(
+        "Modern",
+        CurveId.BALANCED,
+        "Off",
+        0,
+        DIRECTOR_OFF,
+        125,
+        125,
+        10,
+        255,
+        BOSS_SCALING_NATIVE,
+        ENEMY_PACK_OFF,
+        100,
+        100,
+        1,
+    ),
+    ScalingPresetSpec(
+        "Challenge++",
+        CurveId.DYNAMIC,
+        "DragonTrial",
+        4,
+        DIRECTOR_STANDARD,
+        125,
+        100,
+        10,
+        255,
+        BOSS_SCALING_TIERED,
+        ENEMY_PACK_SUBTLE,
+        100,
+        100,
+        1,
+    ),
+    ScalingPresetSpec(
+        "Tactical",
+        CurveId.TACTICAL,
+        "DragonTrial",
+        3,
+        DIRECTOR_GENTLE,
+        150,
+        75,
+        10,
+        255,
+        BOSS_SCALING_TIERED,
+        ENEMY_PACK_BALANCED,
+        100,
+        100,
+        3,
+    ),
+    ScalingPresetSpec(
+        "Hardcore",
+        CurveId.TACTICAL,
+        "DragonTrial",
+        6,
+        DIRECTOR_AGGRESSIVE,
+        100,
+        50,
+        5,
+        255,
+        BOSS_SCALING_TIERED,
+        ENEMY_PACK_ADAPTIVE,
+        125,
+        125,
+        3,
+    ),
+    ScalingPresetSpec(
+        "Overdrive",
+        CurveId.OVERDRIVE,
+        "DragonTrial",
+        5,
+        DIRECTOR_STANDARD,
+        175,
+        150,
+        15,
+        255,
+        BOSS_SCALING_TIERED,
+        ENEMY_PACK_SWARM,
+        100,
+        100,
+        2,
+    ),
 )
 
 
@@ -422,33 +821,96 @@ FORMS = {
 
 RETAIL_GROWTH = (
     # Ryu
-    ((5, 1, 2, 1, 2, 3), (12, 7, 5, 4, 3, 9), (36, 25, 17, 15, 7, 23), (55, 45, 30, 25, 13, 39),
-     (109, 78, 64, 48, 24, 68), (148, 105, 89, 65, 29, 85), (207, 143, 132, 90, 41, 117),
-     (248, 173, 157, 108, 49, 141), (282, 195, 176, 121, 65, 157), (308, 217, 195, 136, 83, 177)),
+    (
+        (5, 1, 2, 1, 2, 3),
+        (12, 7, 5, 4, 3, 9),
+        (36, 25, 17, 15, 7, 23),
+        (55, 45, 30, 25, 13, 39),
+        (109, 78, 64, 48, 24, 68),
+        (148, 105, 89, 65, 29, 85),
+        (207, 143, 132, 90, 41, 117),
+        (248, 173, 157, 108, 49, 141),
+        (282, 195, 176, 121, 65, 157),
+        (308, 217, 195, 136, 83, 177),
+    ),
     # Nina
-    ((3, 7, 1, 3, 0, 4), (10, 15, 4, 5, 3, 8), (28, 38, 14, 12, 9, 25), (46, 64, 24, 19, 15, 38),
-     (75, 114, 40, 34, 25, 71), (101, 148, 51, 47, 32, 98), (135, 206, 63, 62, 44, 137),
-     (158, 251, 71, 73, 54, 165), (184, 279, 82, 88, 71, 191), (203, 303, 93, 104, 89, 213)),
+    (
+        (3, 7, 1, 3, 0, 4),
+        (10, 15, 4, 5, 3, 8),
+        (28, 38, 14, 12, 9, 25),
+        (46, 64, 24, 19, 15, 38),
+        (75, 114, 40, 34, 25, 71),
+        (101, 148, 51, 47, 32, 98),
+        (135, 206, 63, 62, 44, 137),
+        (158, 251, 71, 73, 54, 165),
+        (184, 279, 82, 88, 71, 191),
+        (203, 303, 93, 104, 89, 213),
+    ),
     # Garr
-    ((9, 0, 5, 5, 0, 1), (18, 0, 9, 9, 0, 6), (50, 6, 30, 21, 5, 12), (81, 9, 46, 32, 7, 20),
-     (138, 17, 84, 62, 14, 33), (178, 21, 112, 84, 18, 43), (240, 29, 154, 112, 25, 58),
-     (282, 31, 186, 137, 33, 69), (318, 37, 210, 155, 43, 79), (354, 47, 232, 173, 52, 93)),
+    (
+        (9, 0, 5, 5, 0, 1),
+        (18, 0, 9, 9, 0, 6),
+        (50, 6, 30, 21, 5, 12),
+        (81, 9, 46, 32, 7, 20),
+        (138, 17, 84, 62, 14, 33),
+        (178, 21, 112, 84, 18, 43),
+        (240, 29, 154, 112, 25, 58),
+        (282, 31, 186, 137, 33, 69),
+        (318, 37, 210, 155, 43, 79),
+        (354, 47, 232, 173, 52, 93),
+    ),
     # Teepo
-    ((5, 2, 3, 1, 1, 3), (14, 9, 7, 4, 2, 9), (38, 28, 19, 16, 7, 25), (62, 49, 34, 27, 11, 42),
-     (115, 86, 67, 52, 25, 74), (153, 118, 93, 72, 32, 92), (212, 156, 135, 97, 45, 122),
-     (253, 186, 160, 115, 57, 146), (287, 208, 179, 128, 73, 162), (313, 230, 198, 143, 91, 182)),
+    (
+        (5, 2, 3, 1, 1, 3),
+        (14, 9, 7, 4, 2, 9),
+        (38, 28, 19, 16, 7, 25),
+        (62, 49, 34, 27, 11, 42),
+        (115, 86, 67, 52, 25, 74),
+        (153, 118, 93, 72, 32, 92),
+        (212, 156, 135, 97, 45, 122),
+        (253, 186, 160, 115, 57, 146),
+        (287, 208, 179, 128, 73, 162),
+        (313, 230, 198, 143, 91, 182),
+    ),
     # Rei
-    ((7, 2, 3, 2, 1, 3), (16, 6, 8, 4, 3, 8), (41, 12, 24, 17, 10, 20), (65, 18, 36, 28, 18, 29),
-     (107, 39, 61, 47, 28, 45), (135, 47, 80, 59, 37, 60), (177, 62, 105, 81, 52, 81),
-     (209, 72, 125, 99, 64, 97), (236, 85, 144, 117, 83, 112), (259, 102, 163, 133, 107, 125)),
+    (
+        (7, 2, 3, 2, 1, 3),
+        (16, 6, 8, 4, 3, 8),
+        (41, 12, 24, 17, 10, 20),
+        (65, 18, 36, 28, 18, 29),
+        (107, 39, 61, 47, 28, 45),
+        (135, 47, 80, 59, 37, 60),
+        (177, 62, 105, 81, 52, 81),
+        (209, 72, 125, 99, 64, 97),
+        (236, 85, 144, 117, 83, 112),
+        (259, 102, 163, 133, 107, 125),
+    ),
     # Momo
-    ((5, 4, 3, 0, 1, 6), (11, 7, 6, 4, 3, 10), (30, 25, 18, 15, 6, 30), (51, 41, 31, 23, 11, 43),
-     (92, 79, 59, 41, 18, 86), (121, 98, 74, 53, 23, 116), (172, 128, 104, 73, 33, 165),
-     (204, 155, 126, 86, 41, 195), (230, 176, 145, 98, 52, 220), (250, 197, 166, 114, 65, 247)),
+    (
+        (5, 4, 3, 0, 1, 6),
+        (11, 7, 6, 4, 3, 10),
+        (30, 25, 18, 15, 6, 30),
+        (51, 41, 31, 23, 11, 43),
+        (92, 79, 59, 41, 18, 86),
+        (121, 98, 74, 53, 23, 116),
+        (172, 128, 104, 73, 33, 165),
+        (204, 155, 126, 86, 41, 195),
+        (230, 176, 145, 98, 52, 220),
+        (250, 197, 166, 114, 65, 247),
+    ),
     # Peco
-    ((7, 2, 3, 1, 1, 0), (25, 11, 12, 8, 2, 3), (58, 24, 28, 20, 5, 8), (89, 35, 45, 31, 9, 14),
-     (164, 67, 79, 61, 14, 22), (218, 89, 102, 85, 17, 30), (293, 114, 137, 108, 22, 37),
-     (346, 137, 165, 128, 26, 44), (389, 164, 197, 158, 30, 52), (418, 185, 218, 182, 38, 53)),
+    (
+        (7, 2, 3, 1, 1, 0),
+        (25, 11, 12, 8, 2, 3),
+        (58, 24, 28, 20, 5, 8),
+        (89, 35, 45, 31, 9, 14),
+        (164, 67, 79, 61, 14, 22),
+        (218, 89, 102, 85, 17, 30),
+        (293, 114, 137, 108, 22, 37),
+        (346, 137, 165, 128, 26, 44),
+        (389, 164, 197, 158, 30, 52),
+        (418, 185, 218, 182, 38, 53),
+    ),
 )
 
 RETAIL_TAIL49 = (
@@ -475,18 +937,120 @@ ENEMIES = (
     ("Contest Garr", Tier.MINI_BOSS, 18, 980, 90, 68, 32, 22, 26, 90, 8, 620, 520, 28, 32, False),
     ("Sample 1", Tier.MINI_BOSS, 32, 2100, 240, 104, 48, 36, 56, 92, 10, 1600, 1200, 44, 48, True),
     ("Chimera", Tier.MINI_BOSS, 36, 2650, 280, 118, 54, 44, 68, 93, 12, 2100, 1500, 50, 54, False),
-    ("Goo Titan", Tier.MINI_BOSS, 38, 3100, 220, 128, 60, 38, 62, 92, 10, 2400, 1800, 52, 56, False),
+    (
+        "Goo Titan",
+        Tier.MINI_BOSS,
+        38,
+        3100,
+        220,
+        128,
+        60,
+        38,
+        62,
+        92,
+        10,
+        2400,
+        1800,
+        52,
+        56,
+        False,
+    ),
     ("Nue", Tier.MAJOR_BOSS, 6, 420, 60, 44, 20, 18, 22, 90, 8, 180, 150, 24, 28, False),
-    ("Balio&Sunder", Tier.MAJOR_BOSS, 16, 1100, 160, 72, 34, 28, 38, 92, 10, 700, 600, 34, 38, False),
+    (
+        "Balio&Sunder",
+        Tier.MAJOR_BOSS,
+        16,
+        1100,
+        160,
+        72,
+        34,
+        28,
+        38,
+        92,
+        10,
+        700,
+        600,
+        34,
+        38,
+        False,
+    ),
     ("Stallion", Tier.MAJOR_BOSS, 20, 1550, 200, 84, 38, 34, 46, 92, 11, 1050, 850, 38, 42, False),
     ("Gazer", Tier.MAJOR_BOSS, 24, 2100, 260, 98, 44, 36, 54, 93, 11, 1500, 1150, 42, 46, False),
     ("Mikba", Tier.MAJOR_BOSS, 28, 2800, 320, 118, 52, 40, 64, 93, 12, 2400, 1800, 46, 50, False),
     ("Elder", Tier.MAJOR_BOSS, 34, 3800, 440, 140, 62, 48, 82, 94, 13, 4100, 2800, 50, 54, False),
-    ("Dragon Lord", Tier.MAJOR_BOSS, 38, 4600, 520, 154, 70, 54, 92, 94, 14, 5400, 3400, 52, 56, False),
+    (
+        "Dragon Lord",
+        Tier.MAJOR_BOSS,
+        38,
+        4600,
+        520,
+        154,
+        70,
+        54,
+        92,
+        94,
+        14,
+        5400,
+        3400,
+        52,
+        56,
+        False,
+    ),
     ("Myria", Tier.MAJOR_BOSS, 40, 5200, 600, 162, 74, 56, 98, 95, 14, 6500, 4000, 54, 58, False),
-    ("Goo King", Tier.SUPER_BOSS, 42, 5900, 720, 166, 78, 60, 112, 95, 16, 7500, 5000, 60, 64, False),
-    ("ArchMage", Tier.SUPER_BOSS, 45, 6800, 999, 178, 86, 68, 132, 95, 16, 9000, 6000, 66, 72, False),
-    ("Berserker", Tier.SUPER_BOSS, 45, 7600, 600, 198, 88, 64, 88, 96, 14, 9200, 6200, 62, 68, False),
+    (
+        "Goo King",
+        Tier.SUPER_BOSS,
+        42,
+        5900,
+        720,
+        166,
+        78,
+        60,
+        112,
+        95,
+        16,
+        7500,
+        5000,
+        60,
+        64,
+        False,
+    ),
+    (
+        "ArchMage",
+        Tier.SUPER_BOSS,
+        45,
+        6800,
+        999,
+        178,
+        86,
+        68,
+        132,
+        95,
+        16,
+        9000,
+        6000,
+        66,
+        72,
+        False,
+    ),
+    (
+        "Berserker",
+        Tier.SUPER_BOSS,
+        45,
+        7600,
+        600,
+        198,
+        88,
+        64,
+        88,
+        96,
+        14,
+        9200,
+        6200,
+        62,
+        68,
+        False,
+    ),
     ("Drak", Tier.SUPER_BOSS, 48, 8400, 900, 192, 92, 70, 124, 96, 16, 11000, 7500, 70, 76, False),
 )
 
@@ -528,7 +1092,9 @@ def llround_vec(x: np.ndarray) -> np.ndarray:
     return (np.sign(x) * np.floor(np.abs(x) + 0.5)).astype(np.int64)
 
 
-def scale_pct_round_pos(value: int | np.ndarray, pct: int | np.ndarray, cap: int) -> int | np.ndarray:
+def scale_pct_round_pos(
+    value: int | np.ndarray, pct: int | np.ndarray, cap: int
+) -> int | np.ndarray:
     if isinstance(value, np.ndarray) or isinstance(pct, np.ndarray):
         v = np.asarray(value, dtype=np.int64)
         p = np.asarray(pct, dtype=np.int64)
@@ -565,16 +1131,21 @@ def eval_effective_growth_level(lvl: float) -> float:
     return GROWTH_POST_BASE + GROWTH_POST_SLOPE * (lvl - GROWTH_RETAIL_MAX)
 
 
-def eval_hyperbolic_cap(raw: float | np.ndarray, max_cap: float, half_k: float) -> float | np.ndarray:
+def eval_hyperbolic_cap(
+    raw: float | np.ndarray, max_cap: float, half_k: float
+) -> float | np.ndarray:
     if isinstance(raw, np.ndarray):
-        return np.where((raw > 0.0) & (max_cap > 0.0) & (half_k > 0.0), max_cap * (raw / (raw + half_k)), 0.0)
+        return np.where(
+            (raw > 0.0) & (max_cap > 0.0) & (half_k > 0.0), max_cap * (raw / (raw + half_k)), 0.0
+        )
     if raw <= 0.0 or max_cap <= 0.0 or half_k <= 0.0:
         return 0.0
     return max_cap * (raw / (raw + half_k))
 
 
-def eval_stage_curve_vec(x: np.ndarray, k1: float, k2: float, mid_boost: float,
-                         mid_exp: float, late_exp: float) -> np.ndarray:
+def eval_stage_curve_vec(
+    x: np.ndarray, k1: float, k2: float, mid_boost: float, mid_exp: float, late_exp: float
+) -> np.ndarray:
     span = k2 - k1
     u = np.clip((x - k1) / span, 0.0, 1.0)
     mid_val = k1 + span * (u + mid_boost * np.power(u, mid_exp))
@@ -612,45 +1183,62 @@ def heroic_boost_active(curve_id: int, overdrive: bool) -> bool:
 
 
 def eval_dt_progression(tier: int, party_avg_level: int, max_level: int) -> float:
-    if tier <= WORLD_TIER_NEUTRAL or party_avg_level <= MAX_LEVEL_RETAIL or max_level <= MAX_LEVEL_RETAIL:
+    if (
+        tier <= WORLD_TIER_NEUTRAL
+        or party_avg_level <= MAX_LEVEL_RETAIL
+        or max_level <= MAX_LEVEL_RETAIL
+    ):
         return 1.0
     t_frac = min(tier, WORLD_TIER_MAX) / float(WORLD_TIER_MAX)
     over = float(party_avg_level - MAX_LEVEL_RETAIL)
     return 1.0 + POST_GAME_LOG_COEFF * np.log(1.0 + over / POST_GAME_LOG_KNEE) * t_frac
 
 
-def eval_world_tier_profile(raw_tier: int, party_avg_level: int = 1, max_level: int = MAX_LEVEL_RETAIL) -> dict[str, float | int]:
+def eval_world_tier_profile(
+    raw_tier: int, party_avg_level: int = 1, max_level: int = MAX_LEVEL_RETAIL
+) -> dict[str, float | int]:
     t = max(WORLD_TIER_MIN, min(WORLD_TIER_MAX, raw_tier))
     if t == 0:
-        return {"tier": 0, "hp": 1.0, "ap": 1.0, "core": 1.0, "def": 1.0, "agi": 1.0,
-                "ability": 1.0, "exp": 1.0, "zenny": 1.0, "pack_delta": 0, "rate_bonus": 0}
+        return {
+            "tier": 0,
+            "hp": 1.0,
+            "ap": 1.0,
+            "core": 1.0,
+            "def": 1.0,
+            "agi": 1.0,
+            "ability": 1.0,
+            "exp": 1.0,
+            "zenny": 1.0,
+            "pack_delta": 0,
+            "rate_bonus": 0,
+        }
     if t > 0:
         e = float(t)
         p = eval_dt_progression(t, party_avg_level, max_level)
         sp = float(np.sqrt(p))
         return {
             "tier": t,
-            "hp": float(WT_POS_HP_BASE ** e) * p,
-            "ap": float(WT_POS_AP_BASE ** e) * sp,
-            "core": float(WT_POS_CORE_BASE ** e) * sp,
-            "def": float(WT_POS_DEF_BASE ** e),
-            "agi": float(WT_POS_AGI_BASE ** e),
-            "ability": float(WT_POS_ABILITY_BASE ** e) * sp,
-            "exp": float(WT_POS_EXP_BASE ** e),
-            "zenny": float(WT_POS_ZENNY_BASE ** e),
+            "hp": float(WT_POS_HP_BASE**e) * p,
+            "ap": float(WT_POS_AP_BASE**e) * sp,
+            "core": float(WT_POS_CORE_BASE**e) * sp,
+            "def": float(WT_POS_DEF_BASE**e),
+            "agi": float(WT_POS_AGI_BASE**e),
+            "ability": float(WT_POS_ABILITY_BASE**e) * sp,
+            "exp": float(WT_POS_EXP_BASE**e),
+            "zenny": float(WT_POS_ZENNY_BASE**e),
             "pack_delta": t // WT_POS_PACK_DIV,
             "rate_bonus": t * WT_POS_RATE_PER_TIER,
         }
     u = float(-t)
-    core = float(WT_NEG_CORE_BASE ** u)
-    rew = max(WT_NEG_REWARD_FLOOR, float(WT_NEG_REWARD_BASE ** u))
+    core = float(WT_NEG_CORE_BASE**u)
+    rew = max(WT_NEG_REWARD_FLOOR, float(WT_NEG_REWARD_BASE**u))
     return {
         "tier": t,
-        "hp": float(WT_NEG_HP_BASE ** u),
+        "hp": float(WT_NEG_HP_BASE**u),
         "ap": core,
         "core": core,
         "def": core,
-        "agi": float(WT_NEG_AGI_BASE ** u),
+        "agi": float(WT_NEG_AGI_BASE**u),
         "ability": core,
         "exp": rew,
         "zenny": rew,
@@ -683,10 +1271,14 @@ def party_edge_pct(setting_pct: int) -> int:
 def effective_party_edge(curve_id: int, setting_pct: int, overdrive: bool) -> int:
     if setting_pct == 0:
         return 0
-    return CURVE_PROFILES[curve_id].party_edge + (OVERDRIVE_PARTY_EDGE_BONUS_PCT if heroic_boost_active(curve_id, overdrive) else 0)
+    return CURVE_PROFILES[curve_id].party_edge + (
+        OVERDRIVE_PARTY_EDGE_BONUS_PCT if heroic_boost_active(curve_id, overdrive) else 0
+    )
 
 
-def eval_curve_factor(amount: int | np.ndarray, factor: float | np.ndarray, ceiling: int) -> int | np.ndarray:
+def eval_curve_factor(
+    amount: int | np.ndarray, factor: float | np.ndarray, ceiling: int
+) -> int | np.ndarray:
     if isinstance(amount, np.ndarray) or isinstance(factor, np.ndarray):
         a = np.asarray(amount, dtype=np.int64)
         scaled = a.astype(np.float64) * np.asarray(factor, dtype=np.float64)
@@ -700,14 +1292,23 @@ def eval_curve_factor(amount: int | np.ndarray, factor: float | np.ndarray, ceil
     return max(1, min(ceiling, llround_scalar(scaled)))
 
 
-def eval_bounded_stat_bonus_vec(raw_stat: np.ndarray, soft_cap: int, max_bonus_pct: float,
-                                half_k: float, setting_pct: int, is_party: bool,
-                                curve_id: int, overdrive: bool = False) -> np.ndarray:
+def eval_bounded_stat_bonus_vec(
+    raw_stat: np.ndarray,
+    soft_cap: int,
+    max_bonus_pct: float,
+    half_k: float,
+    setting_pct: int,
+    is_party: bool,
+    curve_id: int,
+    overdrive: bool = False,
+) -> np.ndarray:
     r = np.asarray(raw_stat, dtype=np.int64)
     if setting_pct == 0 or max_bonus_pct <= 0.0 or half_k <= 0.0:
         return np.full_like(r, PERCENT)
     eff = eval_effective_stat_vec(r, soft_cap, curve_id).astype(np.float64)
-    cap_pct = max_bonus_pct + (OVERDRIVE_CAP_BONUS_PCT if heroic_boost_active(curve_id, overdrive) else 0.0)
+    cap_pct = max_bonus_pct + (
+        OVERDRIVE_CAP_BONUS_PCT if heroic_boost_active(curve_id, overdrive) else 0.0
+    )
     mag_factor = min(abs(float(setting_pct)) / float(PERCENT), MAX_SETTING_FACTOR_HYP)
     delta = llround_vec(eval_hyperbolic_cap(eff, cap_pct, half_k) * mag_factor)
     sym_pct = PERCENT + delta if setting_pct > 0 else np.maximum(10, PERCENT - delta)
@@ -717,8 +1318,9 @@ def eval_bounded_stat_bonus_vec(raw_stat: np.ndarray, soft_cap: int, max_bonus_p
     return apply_party_factor(sym_pct, PERCENT + edge) if edge > 0 else sym_pct
 
 
-def eval_opposed_factor_vec(atk_stat: np.ndarray, def_stat: np.ndarray, scaling_pct: int,
-                            curve_id: int) -> np.ndarray:
+def eval_opposed_factor_vec(
+    atk_stat: np.ndarray, def_stat: np.ndarray, scaling_pct: int, curve_id: int
+) -> np.ndarray:
     a = np.asarray(atk_stat, dtype=np.int64)
     d = np.asarray(def_stat, dtype=np.int64)
     if scaling_pct == 0:
@@ -739,7 +1341,9 @@ def eval_triage_urgency_vec(hp: np.ndarray, max_hp: np.ndarray) -> np.ndarray:
     m = np.asarray(max_hp, dtype=np.int64)
     safe_m = np.maximum(m, 1).astype(np.float64)
     deficit = 1.0 - (2.0 * h.astype(np.float64)) / safe_m
-    bonus = np.clip(llround_vec(float(TRIAGE_MAX_BONUS_PCT) * deficit * deficit), 0, TRIAGE_MAX_BONUS_PCT)
+    bonus = np.clip(
+        llround_vec(float(TRIAGE_MAX_BONUS_PCT) * deficit * deficit), 0, TRIAGE_MAX_BONUS_PCT
+    )
     return np.where((m <= 0) | (h <= 0) | (h * 2 >= m), PERCENT, PERCENT + bonus)
 
 
@@ -750,16 +1354,30 @@ def eval_true_hit_above_half_vec(pct: np.ndarray) -> np.ndarray:
     return np.where(p > 50, hi, p)
 
 
-def eval_phys_hit_vec(raw_acc: np.ndarray, atk_agi: np.ndarray, def_agi: np.ndarray,
-                      def_eva: np.ndarray, atk_lvl: np.ndarray, def_lvl: np.ndarray,
-                      is_party: bool, rng_mode: int, curve_id: int) -> np.ndarray:
+def eval_phys_hit_vec(
+    raw_acc: np.ndarray,
+    atk_agi: np.ndarray,
+    def_agi: np.ndarray,
+    def_eva: np.ndarray,
+    atk_lvl: np.ndarray,
+    def_lvl: np.ndarray,
+    is_party: bool,
+    rng_mode: int,
+    curve_id: int,
+) -> np.ndarray:
     prof = CURVE_PROFILES[curve_id]
     base = np.clip(raw_acc, 1, PERCENT)
     agi_sum = np.maximum(0, atk_agi) + np.maximum(0, def_agi) + HIT_EVADE_AGI_ANCHOR
     agi_delta = llround_vec(HIT_AGI_SCALE * prof.stat_leverage_mult * (atk_agi - def_agi) / agi_sum)
-    lvl_delta = np.where((atk_lvl > 0) & (def_lvl > 0),
-                         np.clip(np.trunc((atk_lvl - def_lvl) / HIT_LEVEL_STEP_DIV).astype(np.int64),
-                                 -HIT_LEVEL_DELTA_LIMIT, HIT_LEVEL_DELTA_LIMIT), 0)
+    lvl_delta = np.where(
+        (atk_lvl > 0) & (def_lvl > 0),
+        np.clip(
+            np.trunc((atk_lvl - def_lvl) / HIT_LEVEL_STEP_DIV).astype(np.int64),
+            -HIT_LEVEL_DELTA_LIMIT,
+            HIT_LEVEL_DELTA_LIMIT,
+        ),
+        0,
+    )
     def_pen = np.minimum(HIT_EVA_PENALTY_CAP, np.maximum(0, def_eva) // 2)
     modern = rng_mode == 1
     lucky = rng_mode == 2
@@ -769,49 +1387,87 @@ def eval_phys_hit_vec(raw_acc: np.ndarray, atk_agi: np.ndarray, def_agi: np.ndar
     return eval_true_hit_above_half_vec(raw) if (is_party and (modern or lucky)) else raw
 
 
-def eval_phys_evade_vec(raw_eva: np.ndarray, atk_agi: np.ndarray, def_agi: np.ndarray,
-                        atk_acc: np.ndarray, is_party: bool, rng_mode: int,
-                        curve_id: int, overdrive: bool) -> np.ndarray:
+def eval_phys_evade_vec(
+    raw_eva: np.ndarray,
+    atk_agi: np.ndarray,
+    def_agi: np.ndarray,
+    atk_acc: np.ndarray,
+    is_party: bool,
+    rng_mode: int,
+    curve_id: int,
+    overdrive: bool,
+) -> np.ndarray:
     prof = CURVE_PROFILES[curve_id]
     base = np.clip(raw_eva, 0, PERCENT)
     agi_sum = np.maximum(0, def_agi) + np.maximum(0, atk_agi) + HIT_EVADE_AGI_ANCHOR
-    agi_delta = llround_vec(EVADE_AGI_SCALE * prof.stat_leverage_mult * (def_agi - atk_agi) / agi_sum)
+    agi_delta = llround_vec(
+        EVADE_AGI_SCALE * prof.stat_leverage_mult * (def_agi - atk_agi) / agi_sum
+    )
     acc_gap = np.where((atk_acc > 0) & (atk_acc < PERCENT), (PERCENT - atk_acc) // 2, 0)
     modern = rng_mode == 1
     lucky = rng_mode == 2
     bias = prof.hit_evade_bias if is_party else 0
-    rbonus = (EVADE_LUCKY_BONUS if lucky else (EVADE_MODERN_BONUS if modern else 0)) if is_party else 0
-    od_bonus = EVADE_OVERDRIVE_BONUS if (is_party and heroic_boost_active(curve_id, overdrive)) else 0
+    rbonus = (
+        (EVADE_LUCKY_BONUS if lucky else (EVADE_MODERN_BONUS if modern else 0)) if is_party else 0
+    )
+    od_bonus = (
+        EVADE_OVERDRIVE_BONUS if (is_party and heroic_boost_active(curve_id, overdrive)) else 0
+    )
     floor_eva = np.where(base > 0, np.maximum(1, base // 2), 0)
     return np.clip(base + agi_delta + acc_gap + rbonus + od_bonus + bias, floor_eva, EVADE_MAX_PCT)
 
 
-def eval_status_hit_vec(base_hit: int, atk_int: np.ndarray, def_int: np.ndarray,
-                        resistance_pct: int, is_party: bool, rng_mode: int, curve_id: int) -> np.ndarray:
+def eval_status_hit_vec(
+    base_hit: int,
+    atk_int: np.ndarray,
+    def_int: np.ndarray,
+    resistance_pct: int,
+    is_party: bool,
+    rng_mode: int,
+    curve_id: int,
+) -> np.ndarray:
     if resistance_pct <= 0:
         return np.zeros_like(atk_int, dtype=np.int64)
     prof = CURVE_PROFILES[curve_id]
-    base = float(max(0, min(PERCENT, base_hit))) * (float(max(0, min(PERCENT, resistance_pct))) / 100.0)
+    base = float(max(0, min(PERCENT, base_hit))) * (
+        float(max(0, min(PERCENT, resistance_pct))) / 100.0
+    )
     int_sum = np.maximum(0, atk_int) + np.maximum(0, def_int) + STATUS_INT_ANCHOR
     int_delta = STATUS_INT_DELTA_SCALE * prof.stat_leverage_mult * (atk_int - def_int) / int_sum
     modern = rng_mode == 1
     lucky = rng_mode == 2
     bias = float(prof.status_hit_bias) if is_party else 0.0
-    rbonus = float(STATUS_LUCKY_BONUS if lucky else (STATUS_MODERN_BONUS if modern else 0)) if is_party else 0.0
+    rbonus = (
+        float(STATUS_LUCKY_BONUS if lucky else (STATUS_MODERN_BONUS if modern else 0))
+        if is_party
+        else 0.0
+    )
     pct = np.clip(llround_vec(base + int_delta + rbonus + bias), STATUS_MIN_PCT, STATUS_MAX_PCT)
     if is_party and (modern or lucky):
         pct = np.clip(eval_true_hit_above_half_vec(pct), STATUS_MIN_PCT, STATUS_MAX_PCT)
     return pct
 
 
-def eval_stat_change_vec(delta: int, atk_int: np.ndarray, def_int: np.ndarray,
-                         is_boss_target: bool, curve_id: int, overdrive: bool,
-                         world_tier: int) -> np.ndarray:
+def eval_stat_change_vec(
+    delta: int,
+    atk_int: np.ndarray,
+    def_int: np.ndarray,
+    is_boss_target: bool,
+    curve_id: int,
+    overdrive: bool,
+    world_tier: int,
+) -> np.ndarray:
     prof = CURVE_PROFILES[curve_id]
     _, _, dt_buff_bonus, _ = eval_dt_coupling(world_tier, curve_id)
     if delta > 0:
-        max_b = prof.buff_max_bonus + dt_buff_bonus + (BUFF_OVERDRIVE_BONUS_PCT if heroic_boost_active(curve_id, overdrive) else 0.0)
-        b_pct = eval_hyperbolic_cap(np.maximum(0, atk_int).astype(np.float64), max_b, BUFF_INT_HALF_K)
+        max_b = (
+            prof.buff_max_bonus
+            + dt_buff_bonus
+            + (BUFF_OVERDRIVE_BONUS_PCT if heroic_boost_active(curve_id, overdrive) else 0.0)
+        )
+        b_pct = eval_hyperbolic_cap(
+            np.maximum(0, atk_int).astype(np.float64), max_b, BUFF_INT_HALF_K
+        )
         max_step = max(delta, min(BUFF_STEP_CAP_PCT, (delta * 3) // 2))
         scaled = llround_vec(float(delta) * (1.0 + b_pct / 100.0))
         return np.clip(scaled, delta, max_step)
@@ -824,24 +1480,38 @@ def eval_stat_change_vec(delta: int, atk_int: np.ndarray, def_int: np.ndarray,
     return np.clip(-mag, cap_neg, -1)
 
 
-def eval_spell_crit_vec(base_pct: int, caster_int: np.ndarray, target_int: np.ndarray,
-                        phys_crit: np.ndarray, curve_id: int, rng_bonus: int,
-                        overdrive: bool) -> np.ndarray:
+def eval_spell_crit_vec(
+    base_pct: int,
+    caster_int: np.ndarray,
+    target_int: np.ndarray,
+    phys_crit: np.ndarray,
+    curve_id: int,
+    rng_bonus: int,
+    overdrive: bool,
+) -> np.ndarray:
     prof = CURVE_PROFILES[curve_id]
     eff_int = eval_effective_stat_vec(caster_int, MAGIC_INT_SOFT_CAP, curve_id)
-    raw = base_pct + eff_int // SPELL_CRIT_INT_DIV + np.maximum(0, phys_crit) // SPELL_CRIT_PHYS_SHARE_DIV
+    raw = (
+        base_pct
+        + eff_int // SPELL_CRIT_INT_DIV
+        + np.maximum(0, phys_crit) // SPELL_CRIT_PHYS_SHARE_DIV
+    )
     opposed_pct = eval_opposed_factor_vec(caster_int, target_int, PERCENT, curve_id)
     opposed = scale_pct_round_pos(raw, opposed_pct, PERCENT)
     edge = effective_party_edge(curve_id, PERCENT, overdrive)
     chance = apply_party_factor(opposed, PERCENT + edge)
-    chance = chance + rng_bonus + prof.spell_crit_bonus + (
-        OVERDRIVE_SPELL_CRIT_BONUS_PCT if heroic_boost_active(curve_id, overdrive) else 0
+    chance = (
+        chance
+        + rng_bonus
+        + prof.spell_crit_bonus
+        + (OVERDRIVE_SPELL_CRIT_BONUS_PCT if heroic_boost_active(curve_id, overdrive) else 0)
     )
     return np.clip(chance, 1, SPELL_CRIT_MAX_NON_GUARANTEED)
 
 
-def eval_formation_bonus_pct(formation_id: int, slot: int, is_party: bool,
-                             kind: BonusKind, curve_id: int) -> int:
+def eval_formation_bonus_pct(
+    formation_id: int, slot: int, is_party: bool, kind: BonusKind, curve_id: int
+) -> int:
     if not is_party or curve_id == CurveId.CLASSIC or formation_id <= 0:
         return PERCENT
     syn = CURVE_PROFILES[curve_id].formation_synergy_pct
@@ -855,21 +1525,28 @@ def eval_formation_bonus_pct(formation_id: int, slot: int, is_party: bool,
         delta = -min(half, 50)
     elif formation_id == 3 and kind == BonusKind.OFFENSE:
         delta = half
-    elif formation_id == 4 and kind == BonusKind.MAGIC:
-        delta = syn
-    elif formation_id == 5 and slot == 2 and kind in (BonusKind.HEAL, BonusKind.REGEN):
+    elif (
+        formation_id == 4
+        and kind == BonusKind.MAGIC
+        or formation_id == 5
+        and slot == 2
+        and kind in (BonusKind.HEAL, BonusKind.REGEN)
+    ):
         delta = syn
     return PERCENT + delta
 
 
-def eval_elemental_property_scale_pct(elem_mod_pct: int, is_party: bool, is_undead: bool,
-                                      is_dragon: bool, curve_id: int) -> int:
+def eval_elemental_property_scale_pct(
+    elem_mod_pct: int, is_party: bool, is_undead: bool, is_dragon: bool, curve_id: int
+) -> int:
     if not is_party or curve_id == CurveId.CLASSIC or elem_mod_pct <= 0:
         return PERCENT
     prof = CURVE_PROFILES[curve_id]
     mult = PERCENT
     if elem_mod_pct > PERCENT and prof.weakness_mult > 1.0:
-        mult = max(PERCENT, min(WEAK_BONUS_CAP_PCT, llround_scalar(float(PERCENT) * prof.weakness_mult)))
+        mult = max(
+            PERCENT, min(WEAK_BONUS_CAP_PCT, llround_scalar(float(PERCENT) * prof.weakness_mult))
+        )
     elif elem_mod_pct < PERCENT and prof.resistance_pen_pct > 0:
         mult += prof.resistance_pen_pct
     if is_undead and prof.weakness_mult > 1.0:
@@ -879,8 +1556,9 @@ def eval_elemental_property_scale_pct(elem_mod_pct: int, is_party: bool, is_unde
     return mult
 
 
-def scale_element_resistance_rate(rate: int, elem_mask: int, is_party_target: bool,
-                                  is_boss_target: bool, curve_id: int) -> int:
+def scale_element_resistance_rate(
+    rate: int, elem_mask: int, is_party_target: bool, is_boss_target: bool, curve_id: int
+) -> int:
     if curve_id == CurveId.CLASSIC or rate <= 0 or rate >= PERCENT:
         return rate
     if is_boss_target and (elem_mask & ELEM_DEATH_BIT) != 0:
@@ -892,11 +1570,15 @@ def scale_element_resistance_rate(rate: int, elem_mask: int, is_party_target: bo
     return max(1, min(PERCENT, rate + delta))
 
 
-def scale_power_law(value: int, target_level: int, base_level: int, exp: float, ceiling: int) -> int:
+def scale_power_law(
+    value: int, target_level: int, base_level: int, exp: float, ceiling: int
+) -> int:
     if value <= 0 or target_level <= 0 or base_level <= 0:
         return value
-    ratio = eval_effective_growth_level(float(target_level)) / eval_effective_growth_level(float(base_level))
-    raw = float(value) * (ratio ** exp)
+    ratio = eval_effective_growth_level(float(target_level)) / eval_effective_growth_level(
+        float(base_level)
+    )
+    raw = float(value) * (ratio**exp)
     if raw >= float(ceiling):
         return ceiling
     if raw <= 1.0:
@@ -916,9 +1598,27 @@ def effective_tier(tier: int, boss_mode: int) -> tuple[int, bool]:
     return tier, False
 
 
-def scale_enemy(enemy: tuple, target_lvl: int, curve_id: int, world_tier: int,
-                boss_mode: int, overdrive: bool) -> dict[str, int]:
-    _, tier, base_lvl, hp, ap, pwr, df, agi, intel, acc, eva, exp_v, zen_v, spell, breath, is_undead = enemy
+def scale_enemy(
+    enemy: tuple, target_lvl: int, curve_id: int, world_tier: int, boss_mode: int, overdrive: bool
+) -> dict[str, int]:
+    (
+        _,
+        tier,
+        base_lvl,
+        hp,
+        ap,
+        pwr,
+        df,
+        agi,
+        intel,
+        acc,
+        eva,
+        exp_v,
+        zen_v,
+        spell,
+        breath,
+        is_undead,
+    ) = enemy
     eff_t, skip_lvl = effective_tier(tier, boss_mode)
     boss = is_boss_tier(eff_t) or (is_boss_tier(tier) and tier != Tier.SCRIPTED)
     prof = CURVE_PROFILES[curve_id]
@@ -937,7 +1637,14 @@ def scale_enemy(enemy: tuple, target_lvl: int, curve_id: int, world_tier: int,
                     boss_dt = 1.0 + BOSS_DT_HP_BONUS * min(world_tier, WORLD_TIER_MAX)
                 elif kind in ("pwr", "int"):
                     boss_dt = 1.0 + BOSS_DT_OFF_BONUS * min(world_tier, WORLD_TIER_MAX)
-            wt_k = {"hp": "hp", "ap": "ap", "pwr": "core", "def": "def", "agi": "agi", "int": "core"}[kind]
+            wt_k = {
+                "hp": "hp",
+                "ap": "ap",
+                "pwr": "core",
+                "def": "def",
+                "agi": "agi",
+                "int": "core",
+            }[kind]
             out = eval_curve_factor(out, float(wt[wt_k]) * boss_dt, cap)
         if lvl_chg or world_tier != 0:
             sm = prof.enemy_stat_mult
@@ -948,7 +1655,9 @@ def scale_enemy(enemy: tuple, target_lvl: int, curve_id: int, world_tier: int,
             if sm != 1.0:
                 out = eval_curve_factor(out, sm, cap)
         if boss and (lvl_chg or world_tier > 0) and kind in ("hp", "pwr", "int"):
-            press = prof.boss_pressure * (OVERDRIVE_BOSS_PRESSURE_MULT if heroic_boost_active(curve_id, overdrive) else 1.0)
+            press = prof.boss_pressure * (
+                OVERDRIVE_BOSS_PRESSURE_MULT if heroic_boost_active(curve_id, overdrive) else 1.0
+            )
             if press > 1.0:
                 out = eval_curve_factor(out, press, cap)
         return int(out)
@@ -974,22 +1683,38 @@ def scale_enemy(enemy: tuple, target_lvl: int, curve_id: int, world_tier: int,
     }
 
 
-def scale_enemy_ability(val: int, enemy: dict[str, int], target_lvl: int, curve_id: int,
-                        world_tier: int, boss_mode: int, overdrive: bool) -> int:
+def scale_enemy_ability(
+    val: int,
+    enemy: dict[str, int],
+    target_lvl: int,
+    curve_id: int,
+    world_tier: int,
+    boss_mode: int,
+    overdrive: bool,
+) -> int:
     tier = enemy["tier"]
     if val <= 0 or tier == Tier.SCRIPTED:
         return val
     eff_t, skip_lvl = effective_tier(tier, boss_mode)
     boss = is_boss_tier(tier)
     out = val
-    scaled = (not skip_lvl) and enemy["base_lvl"] > 0 and target_lvl > 0 and target_lvl != enemy["base_lvl"]
+    scaled = (
+        (not skip_lvl)
+        and enemy["base_lvl"] > 0
+        and target_lvl > 0
+        and target_lvl != enemy["base_lvl"]
+    )
     if scaled:
-        out = scale_power_law(out, target_lvl, enemy["base_lvl"], TIER_EXPONENTS[eff_t][6], DAMAGE_CAP_UNCAPPED)
+        out = scale_power_law(
+            out, target_lvl, enemy["base_lvl"], TIER_EXPONENTS[eff_t][6], DAMAGE_CAP_UNCAPPED
+        )
     if world_tier != 0:
         wt = eval_world_tier_profile(world_tier, target_lvl, MAX_LEVEL_UNLOCKED)
-        boss_dt = (1.0 + BOSS_DT_OFF_BONUS * min(world_tier, WORLD_TIER_MAX)) if (
-            boss and boss_mode == BOSS_SCALING_TIERED and world_tier > 0
-        ) else 1.0
+        boss_dt = (
+            (1.0 + BOSS_DT_OFF_BONUS * min(world_tier, WORLD_TIER_MAX))
+            if (boss and boss_mode == BOSS_SCALING_TIERED and world_tier > 0)
+            else 1.0
+        )
         out = int(eval_curve_factor(out, float(wt["ability"]) * boss_dt, DAMAGE_CAP_UNCAPPED))
     if boss and (scaled or world_tier > 0):
         press = CURVE_PROFILES[curve_id].boss_pressure * (
@@ -1000,7 +1725,9 @@ def scale_enemy_ability(val: int, enemy: dict[str, int], target_lvl: int, curve_
     return out
 
 
-def build_party_stats(char_spec: tuple, master_name: str, form_name: str, lvl: int) -> dict[str, int]:
+def build_party_stats(
+    char_spec: tuple, master_name: str, form_name: str, lvl: int
+) -> dict[str, int]:
     _, b_hp, b_ap, b_pwr, b_def, b_agi, b_int, acc, eva, crit, gi = char_spec
     ci = CHECKPOINT_IDX[min(lvl, 99)]
     cum = RETAIL_GROWTH[gi][ci]
@@ -1047,6 +1774,67 @@ def compute_reinforcements(pack_mode: int, world_tier: int) -> int:
 # ---------------------------------------------------------------------------
 
 
+def _arr(val: int) -> np.ndarray:
+    return np.array([val], dtype=np.int64)
+
+
+def _eval_item_dmg(
+    src_mult: float, atk_stat: int, def_int: int, prof: CurveProfile, k_mod: int, cid: int, od: bool
+) -> int:
+    b_pct = int(
+        eval_bounded_stat_bonus_vec(
+            _arr(atk_stat),
+            MAGIC_INT_SOFT_CAP,
+            prof.magic_cap,
+            MAGIC_INT_HALF_K,
+            k_mod,
+            True,
+            cid,
+            False,
+        )[0]
+    )
+    sc_v = int(scale_pct_round_pos(120, b_pct, DAMAGE_CAP_UNCAPPED))
+    od_m = OVERDRIVE_BOSS_PRESSURE_MULT if heroic_boost_active(cid, od) else 1.0
+    sc_v = int(eval_curve_factor(sc_v, src_mult * od_m, DAMAGE_CAP_UNCAPPED))
+    opp = int(eval_opposed_factor_vec(_arr(atk_stat), _arr(def_int), k_mod, cid)[0])
+    return int(scale_pct_round_pos(sc_v, opp, DAMAGE_CAP_UNCAPPED))
+
+
+def _eval_item_heal(
+    src_mult: float,
+    max_hp: int,
+    user_int: int,
+    prof: CurveProfile,
+    k_mod: int,
+    cid: int,
+    dt_heal: float,
+    triage: int,
+) -> int:
+    amt = 150
+    if max_hp > RETAIL_POOL_REF_HP:
+        amt = int(
+            eval_curve_factor(
+                amt, float(np.sqrt(max_hp / float(RETAIL_POOL_REF_HP))), DAMAGE_CAP_UNCAPPED
+            )
+        )
+    ib = int(
+        eval_bounded_stat_bonus_vec(
+            _arr(user_int),
+            HEAL_INT_SOFT_CAP,
+            prof.heal_cap,
+            HEAL_INT_HALF_K * CONSUMABLE_INT_SCALE_FACTOR,
+            k_mod,
+            False,
+            cid,
+            False,
+        )[0]
+    )
+    amt = int(scale_pct_round_pos(amt, ib, DAMAGE_CAP_UNCAPPED))
+    amt = int(apply_party_factor(amt, PERCENT + party_edge_pct(k_mod)))
+    amt = int(eval_curve_factor(amt, src_mult * dt_heal, DAMAGE_CAP_UNCAPPED))
+    return int(scale_pct_round_pos(amt, triage, DAMAGE_CAP_UNCAPPED))
+
+
 def verify_csv_parity(csv_path: Path) -> tuple[int, int, float]:
     char_map = {c[0]: c for c in CHARACTERS}
     enemy_map = {e[0]: e for e in ENEMIES}
@@ -1077,81 +1865,177 @@ def verify_csv_parity(csv_path: Path) -> tuple[int, int, float]:
             e = scale_enemy(en_t, lvl, cid, wt, bm, od)
 
             # Vectorized size-1 calls matching scaling_math.h exactly
-            arr = lambda v: np.array([v], dtype=np.int64)
-            p_hit = int(eval_phys_hit_vec(arr(p["acc"]), arr(p["agility"]), arr(e["agi"]), arr(e["eva"]),
-                                          arr(lvl), arr(e["level"]), True, rm, cid)[0])
-            p_eva = int(eval_phys_evade_vec(arr(p["eva"]), arr(e["agi"]), arr(p["agility"]), arr(e["acc"]),
-                                            True, rm, cid, od)[0])
+            p_hit = int(
+                eval_phys_hit_vec(
+                    _arr(p["acc"]),
+                    _arr(p["agility"]),
+                    _arr(e["agi"]),
+                    _arr(e["eva"]),
+                    _arr(lvl),
+                    _arr(e["level"]),
+                    True,
+                    rm,
+                    cid,
+                )[0]
+            )
+            p_eva = int(
+                eval_phys_evade_vec(
+                    _arr(p["eva"]),
+                    _arr(e["agi"]),
+                    _arr(p["agility"]),
+                    _arr(e["acc"]),
+                    True,
+                    rm,
+                    cid,
+                    od,
+                )[0]
+            )
             revive_hit = 100
-            status_hit = int(eval_status_hit_vec(70, arr(p["intelligence"]), arr(e["int"]), 100, True, rm, cid)[0])
+            status_hit = int(
+                eval_status_hit_vec(
+                    70, _arr(p["intelligence"]), _arr(e["int"]), 100, True, rm, cid
+                )[0]
+            )
 
             atk_p = p["power"] + p["agility"] // SKILL_AGI_HALF_DIV
             def_e = e["def"] + e["agi"] // BREATH_DEF_WEIGHT
-            phys_b = eval_bounded_stat_bonus_vec(arr(atk_p), SKILL_STAT_SOFT_CAP, prof.skill_cap, SKILL_PWR_HALF_K,
-                                                 k_mod, True, cid, od)
-            p_phys = int(eval_opposed_factor_vec(arr(atk_p), arr(def_e), k_mod, cid)[0])
-            p_phys = int(scale_pct_round_pos(scale_pct_round_pos(max(1, p["power"] - e["def"]), int(phys_b[0]), DAMAGE_CAP_UNCAPPED), p_phys, DAMAGE_CAP_UNCAPPED))
+            phys_b = eval_bounded_stat_bonus_vec(
+                _arr(atk_p),
+                SKILL_STAT_SOFT_CAP,
+                prof.skill_cap,
+                SKILL_PWR_HALF_K,
+                k_mod,
+                True,
+                cid,
+                od,
+            )
+            p_phys = int(eval_opposed_factor_vec(_arr(atk_p), _arr(def_e), k_mod, cid)[0])
+            p_phys = int(
+                scale_pct_round_pos(
+                    scale_pct_round_pos(
+                        max(1, p["power"] - e["def"]), int(phys_b[0]), DAMAGE_CAP_UNCAPPED
+                    ),
+                    p_phys,
+                    DAMAGE_CAP_UNCAPPED,
+                )
+            )
 
-            mag_b = eval_bounded_stat_bonus_vec(arr(p["intelligence"]), MAGIC_INT_SOFT_CAP, prof.magic_cap, MAGIC_INT_HALF_K,
-                                                k_mod, True, cid, od)
+            mag_b = eval_bounded_stat_bonus_vec(
+                _arr(p["intelligence"]),
+                MAGIC_INT_SOFT_CAP,
+                prof.magic_cap,
+                MAGIC_INT_HALF_K,
+                k_mod,
+                True,
+                cid,
+                od,
+            )
             p_mag_base = 26 + lvl * 2 + p["intelligence"] // 2
-            p_mag_opp = int(eval_opposed_factor_vec(arr(p["intelligence"]), arr(e["int"]), k_mod, cid)[0])
-            p_magic = int(scale_pct_round_pos(scale_pct_round_pos(p_mag_base, int(mag_b[0]), DAMAGE_CAP_UNCAPPED), p_mag_opp, DAMAGE_CAP_UNCAPPED))
+            p_mag_opp = int(
+                eval_opposed_factor_vec(_arr(p["intelligence"]), _arr(e["int"]), k_mod, cid)[0]
+            )
+            p_magic = int(
+                scale_pct_round_pos(
+                    scale_pct_round_pos(p_mag_base, int(mag_b[0]), DAMAGE_CAP_UNCAPPED),
+                    p_mag_opp,
+                    DAMAGE_CAP_UNCAPPED,
+                )
+            )
 
             e_atk_p = e["pwr"] + e["agi"] // SKILL_AGI_HALF_DIV
             p_def_p = p["defense"] + p["agility"] // BREATH_DEF_WEIGHT
             e_phys_base = max(1, e["pwr"] - (p["defense"] * 3) // 4)
-            e_phys_opp = min(ENEMY_PHYS_OPPOSED_MAX, int(eval_opposed_factor_vec(arr(e_atk_p), arr(p_def_p), k_mod, cid)[0]))
+            e_phys_opp = min(
+                ENEMY_PHYS_OPPOSED_MAX,
+                int(eval_opposed_factor_vec(_arr(e_atk_p), _arr(p_def_p), k_mod, cid)[0]),
+            )
             e_phys = int(scale_pct_round_pos(e_phys_base, e_phys_opp, DAMAGE_CAP_UNCAPPED))
 
             e_sp_base = scale_enemy_ability(e["spell"], e, lvl, cid, wt, bm, od)
-            e_sp_opp = min(ENEMY_MAGIC_OPPOSED_MAX, int(eval_opposed_factor_vec(arr(e["int"]), arr(p["intelligence"]), k_mod, cid)[0]))
+            e_sp_opp = min(
+                ENEMY_MAGIC_OPPOSED_MAX,
+                int(
+                    eval_opposed_factor_vec(_arr(e["int"]), _arr(p["intelligence"]), k_mod, cid)[0]
+                ),
+            )
             e_spell = int(scale_pct_round_pos(e_sp_base, e_sp_opp, DAMAGE_CAP_UNCAPPED))
             e_hit = max(e_phys, e_spell)
 
             base_heal = 150 if lvl >= 40 else (80 if lvl >= 15 else 30)
             _, dt_heal, _, dt_regen = eval_dt_coupling(wt, cid)
-            h_b = int(eval_bounded_stat_bonus_vec(arr(p["intelligence"]), HEAL_INT_SOFT_CAP, prof.heal_cap, HEAL_INT_HALF_K,
-                                                  k_mod, True, cid, od)[0])
+            h_b = int(
+                eval_bounded_stat_bonus_vec(
+                    _arr(p["intelligence"]),
+                    HEAL_INT_SOFT_CAP,
+                    prof.heal_cap,
+                    HEAL_INT_HALF_K,
+                    k_mod,
+                    True,
+                    cid,
+                    od,
+                )[0]
+            )
             heal_amt = int(scale_pct_round_pos(base_heal, h_b, DAMAGE_CAP_UNCAPPED))
             if dt_heal != 1.0:
                 heal_amt = int(eval_curve_factor(heal_amt, dt_heal, DAMAGE_CAP_UNCAPPED))
-            triage = int(eval_triage_urgency_vec(arr(p["max_hp"] // 3), arr(p["max_hp"]))[0])
+            triage = int(eval_triage_urgency_vec(_arr(p["max_hp"] // 3), _arr(p["max_hp"]))[0])
             heal_amt = int(scale_pct_round_pos(heal_amt, triage, DAMAGE_CAP_UNCAPPED))
 
-            def item_dmg(src_mult: float, atk_stat: int) -> int:
-                eff_s = eval_effective_stat(atk_stat, MAGIC_INT_SOFT_CAP, cid)
-                b_pct = int(eval_bounded_stat_bonus_vec(arr(atk_stat), MAGIC_INT_SOFT_CAP, prof.magic_cap, MAGIC_INT_HALF_K,
-                                                        k_mod, True, cid, False)[0])
-                _ = eff_s
-                sc_v = int(scale_pct_round_pos(120, b_pct, DAMAGE_CAP_UNCAPPED))
-                od_m = OVERDRIVE_BOSS_PRESSURE_MULT if heroic_boost_active(cid, od) else 1.0
-                sc_v = int(eval_curve_factor(sc_v, src_mult * od_m, DAMAGE_CAP_UNCAPPED))
-                opp = int(eval_opposed_factor_vec(arr(atk_stat), arr(e["int"]), k_mod, cid)[0])
-                return int(scale_pct_round_pos(sc_v, opp, DAMAGE_CAP_UNCAPPED))
+            it_d = _eval_item_dmg(
+                prof.item_effect_mult, p["intelligence"], e["int"], prof, k_mod, cid, od
+            )
+            wp_d = _eval_item_dmg(
+                prof.weapon_effect_mult,
+                max(p["intelligence"], p["power"] // 2),
+                e["int"],
+                prof,
+                k_mod,
+                cid,
+                od,
+            )
+            it_h = _eval_item_heal(
+                prof.item_effect_mult,
+                p["max_hp"],
+                p["intelligence"],
+                prof,
+                k_mod,
+                cid,
+                dt_heal,
+                triage,
+            )
+            ar_h = _eval_item_heal(
+                prof.item_effect_mult,
+                p["max_hp"],
+                p["intelligence"],
+                prof,
+                k_mod,
+                cid,
+                dt_heal,
+                triage,
+            )
 
-            def item_heal(src_mult: float) -> int:
-                amt = 150
-                if p["max_hp"] > RETAIL_POOL_REF_HP:
-                    amt = int(eval_curve_factor(amt, float(np.sqrt(p["max_hp"] / float(RETAIL_POOL_REF_HP))), DAMAGE_CAP_UNCAPPED))
-                ib = int(eval_bounded_stat_bonus_vec(arr(p["intelligence"]), HEAL_INT_SOFT_CAP, prof.heal_cap,
-                                                     HEAL_INT_HALF_K * CONSUMABLE_INT_SCALE_FACTOR, k_mod, False, cid, False)[0])
-                amt = int(scale_pct_round_pos(amt, ib, DAMAGE_CAP_UNCAPPED))
-                amt = int(apply_party_factor(amt, PERCENT + party_edge_pct(k_mod)))
-                amt = int(eval_curve_factor(amt, src_mult * dt_heal, DAMAGE_CAP_UNCAPPED))
-                return int(scale_pct_round_pos(amt, triage, DAMAGE_CAP_UNCAPPED))
+            buff_d = int(
+                eval_stat_change_vec(10, _arr(p["intelligence"]), _arr(0), False, cid, od, wt)[0]
+            )
+            debuff_d = int(
+                eval_stat_change_vec(
+                    -20, _arr(p["intelligence"]), _arr(e["int"]), is_boss, cid, od, wt
+                )[0]
+            )
+            sc_rng = (
+                SPELL_CRIT_LUCKY_BONUS if rm == 2 else (SPELL_CRIT_MODERN_BONUS if rm == 1 else 0)
+            )
+            sp_crit = int(
+                eval_spell_crit_vec(
+                    8, _arr(p["intelligence"]), _arr(e["int"]), _arr(p["crit"]), cid, sc_rng, od
+                )[0]
+            )
 
-            it_d = item_dmg(prof.item_effect_mult, p["intelligence"])
-            wp_d = item_dmg(prof.weapon_effect_mult, max(p["intelligence"], p["power"] // 2))
-            it_h = item_heal(prof.item_effect_mult)
-            ar_h = item_heal(prof.item_effect_mult)
-
-            buff_d = int(eval_stat_change_vec(10, arr(p["intelligence"]), arr(0), False, cid, od, wt)[0])
-            debuff_d = int(eval_stat_change_vec(-20, arr(p["intelligence"]), arr(e["int"]), is_boss, cid, od, wt)[0])
-            sc_rng = SPELL_CRIT_LUCKY_BONUS if rm == 2 else (SPELL_CRIT_MODERN_BONUS if rm == 1 else 0)
-            sp_crit = int(eval_spell_crit_vec(8, arr(p["intelligence"]), arr(e["int"]), arr(p["crit"]), cid, sc_rng, od)[0])
-
-            if p["max_hp"] <= RETAIL_POOL_REF_HP and cid == CurveId.CLASSIC and wt <= WORLD_TIER_NEUTRAL:
+            if (
+                p["max_hp"] <= RETAIL_POOL_REF_HP
+                and cid == CurveId.CLASSIC
+                and wt <= WORLD_TIER_NEUTRAL
+            ):
                 regen_amt = 100
             else:
                 r_fac = prof.regen_mult * dt_regen
@@ -1160,25 +2044,58 @@ def verify_csv_parity(csv_path: Path) -> tuple[int, int, float]:
                 regen_amt = int(eval_curve_factor(100, r_fac, EQUIP_REGEN_MAX))
 
             heroic = heroic_boost_active(cid, od)
-            pct_hp = 100 if cid == CurveId.CLASSIC else int(
-                scale_pct_round_pos(100, PERCENT + prof.percent_hp_bonus + (OVERDRIVE_COMEBACK_BONUS_PCT if heroic else 0), DAMAGE_CAP_UNCAPPED)
+            pct_hp = (
+                100
+                if cid == CurveId.CLASSIC
+                else int(
+                    scale_pct_round_pos(
+                        100,
+                        PERCENT
+                        + prof.percent_hp_bonus
+                        + (OVERDRIVE_COMEBACK_BONUS_PCT if heroic else 0),
+                        DAMAGE_CAP_UNCAPPED,
+                    )
+                )
             )
-            growth_pct = prof.player_growth_pct + (OVERDRIVE_GROWTH_BONUS_PCT if heroic else 0) + eval_dt_coupling(wt, cid)[0]
+            growth_pct = (
+                prof.player_growth_pct
+                + (OVERDRIVE_GROWTH_BONUS_PCT if heroic else 0)
+                + eval_dt_coupling(wt, cid)[0]
+            )
 
             expected_ints = {
-                "p_hp": p["max_hp"], "p_ap": p["max_ap"], "e_hp": e["hp"], "e_pwr": e["pwr"], "e_def": e["def"],
-                "p_phys": p_phys, "p_magic": p_magic, "e_hit": e_hit, "p_hit": p_hit, "p_eva": p_eva,
-                "revive_hit": revive_hit, "status_hit": status_hit, "heal_amt": heal_amt,
-                "item_dmg": it_d, "item_heal": it_h, "weapon_eff_dmg": wp_d, "armor_eff_heal": ar_h,
-                "buff_delta": buff_d, "debuff_delta": debuff_d, "spell_crit_pct": sp_crit,
-                "regen_amt": regen_amt, "pct_hp_dmg": pct_hp, "player_growth_pct": growth_pct,
+                "p_hp": p["max_hp"],
+                "p_ap": p["max_ap"],
+                "e_hp": e["hp"],
+                "e_pwr": e["pwr"],
+                "e_def": e["def"],
+                "p_phys": p_phys,
+                "p_magic": p_magic,
+                "e_hit": e_hit,
+                "p_hit": p_hit,
+                "p_eva": p_eva,
+                "revive_hit": revive_hit,
+                "status_hit": status_hit,
+                "heal_amt": heal_amt,
+                "item_dmg": it_d,
+                "item_heal": it_h,
+                "weapon_eff_dmg": wp_d,
+                "armor_eff_heal": ar_h,
+                "buff_delta": buff_d,
+                "debuff_delta": debuff_d,
+                "spell_crit_pct": sp_crit,
+                "regen_amt": regen_amt,
+                "pct_hp_dmg": pct_hp,
+                "player_growth_pct": growth_pct,
             }
             for col, py_val in expected_ints.items():
                 drift = abs(py_val - int(row[col]))
                 if drift > max_int_drift:
                     max_int_drift = drift
                     if drift > 0:
-                        raise AssertionError(f"Parity mismatch row {rows_checked} ({row['section']}/{row['curve']}/{row['enemy']}/L{lvl}) col={col}: py={py_val} csv={row[col]}")
+                        raise AssertionError(
+                            f"Parity mismatch row {rows_checked} ({row['section']}/{row['curve']}/{row['enemy']}/L{lvl}) col={col}: py={py_val} csv={row[col]}"
+                        )
 
             p_htk = float(e["hp"]) / float(max(1, max(p_phys, p_magic)))
             e_htk = float(p["max_hp"]) / float(max(1, e_hit))
@@ -1247,16 +2164,40 @@ def simulate_all_permutations() -> tuple[pl.DataFrame, pl.DataFrame, dict[str, f
 
             # Slot-dependent formation synergy curves [6, 3]
             off_syn = np.array(
-                [[eval_formation_bonus_pct(f.id, s, True, BonusKind.OFFENSE, cid) / 100.0 for s in range(3)] for f in FORMATIONS]
+                [
+                    [
+                        eval_formation_bonus_pct(f.id, s, True, BonusKind.OFFENSE, cid) / 100.0
+                        for s in range(3)
+                    ]
+                    for f in FORMATIONS
+                ]
             )
             def_syn = np.array(
-                [[eval_formation_bonus_pct(f.id, s, True, BonusKind.DEFENSE, cid) / 100.0 for s in range(3)] for f in FORMATIONS]
+                [
+                    [
+                        eval_formation_bonus_pct(f.id, s, True, BonusKind.DEFENSE, cid) / 100.0
+                        for s in range(3)
+                    ]
+                    for f in FORMATIONS
+                ]
             )
             mag_syn = np.array(
-                [[eval_formation_bonus_pct(f.id, s, True, BonusKind.MAGIC, cid) / 100.0 for s in range(3)] for f in FORMATIONS]
+                [
+                    [
+                        eval_formation_bonus_pct(f.id, s, True, BonusKind.MAGIC, cid) / 100.0
+                        for s in range(3)
+                    ]
+                    for f in FORMATIONS
+                ]
             )
             heal_syn = np.array(
-                [[eval_formation_bonus_pct(f.id, s, True, BonusKind.HEAL, cid) / 100.0 for s in range(3)] for f in FORMATIONS]
+                [
+                    [
+                        eval_formation_bonus_pct(f.id, s, True, BonusKind.HEAL, cid) / 100.0
+                        for s in range(3)
+                    ]
+                    for f in FORMATIONS
+                ]
             )
 
             pwr_i = llround_vec(pwr)
@@ -1268,23 +2209,43 @@ def simulate_all_permutations() -> tuple[pl.DataFrame, pl.DataFrame, dict[str, f
             atk_p = pwr_i + agi_i // SKILL_AGI_HALF_DIV
             def_e = np.full_like(atk_p, en["def"] + en["agi"] // BREATH_DEF_WEIGHT)
             phys_raw = np.maximum(1, pwr_i - en["def"])
-            phys_b = eval_bounded_stat_bonus_vec(atk_p, SKILL_STAT_SOFT_CAP, prof.skill_cap, SKILL_PWR_HALF_K, mod_pct, True, cid)
+            phys_b = eval_bounded_stat_bonus_vec(
+                atk_p, SKILL_STAT_SOFT_CAP, prof.skill_cap, SKILL_PWR_HALF_K, mod_pct, True, cid
+            )
             phys_opp = eval_opposed_factor_vec(atk_p, def_e, mod_pct, cid)
-            p_phys = scale_pct_round_pos(scale_pct_round_pos(phys_raw, phys_b, DAMAGE_CAP_UNCAPPED), phys_opp, DAMAGE_CAP_UNCAPPED)
+            p_phys = scale_pct_round_pos(
+                scale_pct_round_pos(phys_raw, phys_b, DAMAGE_CAP_UNCAPPED),
+                phys_opp,
+                DAMAGE_CAP_UNCAPPED,
+            )
             p_phys = np.maximum(1.0, p_phys.astype(np.float64) * off_syn[None, :, :])
 
             # Magic T4 single-target damage [210, 6, 3]
-            mag_b = eval_bounded_stat_bonus_vec(int_i, MAGIC_INT_SOFT_CAP, prof.magic_cap, MAGIC_INT_HALF_K, mod_pct, True, cid)
+            mag_b = eval_bounded_stat_bonus_vec(
+                int_i, MAGIC_INT_SOFT_CAP, prof.magic_cap, MAGIC_INT_HALF_K, mod_pct, True, cid
+            )
             mag_opp = eval_opposed_factor_vec(int_i, np.full_like(int_i, en["int"]), mod_pct, cid)
-            p_mag = scale_pct_round_pos(scale_pct_round_pos(np.full_like(int_i, 210), mag_b, DAMAGE_CAP_UNCAPPED), mag_opp, DAMAGE_CAP_UNCAPPED)
+            p_mag = scale_pct_round_pos(
+                scale_pct_round_pos(np.full_like(int_i, 210), mag_b, DAMAGE_CAP_UNCAPPED),
+                mag_opp,
+                DAMAGE_CAP_UNCAPPED,
+            )
             p_mag = np.maximum(1.0, p_mag.astype(np.float64) * mag_syn[None, :, :])
 
             # Elemental weakness payoff vs resist penalty (mean across archetypes)
             weak_pct = eval_elemental_property_scale_pct(150, True, False, False, cid) / 100.0
             res_pct = eval_elemental_property_scale_pct(50, True, False, False, cid) / 100.0
-            spell_crit_pct = eval_spell_crit_vec(preset.spell_crit_pct, int_i, np.full_like(int_i, en["int"]), crit, cid,
-                                                 SPELL_CRIT_LUCKY_BONUS if preset.rng_mode == 2 else (SPELL_CRIT_MODERN_BONUS if preset.rng_mode == 1 else 0),
-                                                 False)
+            spell_crit_pct = eval_spell_crit_vec(
+                preset.spell_crit_pct,
+                int_i,
+                np.full_like(int_i, en["int"]),
+                crit,
+                cid,
+                SPELL_CRIT_LUCKY_BONUS
+                if preset.rng_mode == 2
+                else (SPELL_CRIT_MODERN_BONUS if preset.rng_mode == 1 else 0),
+                False,
+            )
             crit_mult = 1.0 + (spell_crit_pct / 100.0) * ((prof.spell_crit_dmg_pct - 100) / 100.0)
             p_mag_eff = p_mag * crit_mult
 
@@ -1297,13 +2258,24 @@ def simulate_all_permutations() -> tuple[pl.DataFrame, pl.DataFrame, dict[str, f
             e_phys_base = np.maximum(1, en["pwr"] - (df_i * 3) // 4)
             e_atk = np.full_like(df_i, en["pwr"] + en["agi"] // SKILL_AGI_HALF_DIV)
             p_def_eff = df_i + agi_i // BREATH_DEF_WEIGHT
-            e_phys_opp = np.minimum(ENEMY_PHYS_OPPOSED_MAX, eval_opposed_factor_vec(e_atk, p_def_eff, mod_pct, cid))
-            e_phys = scale_pct_round_pos(e_phys_base, e_phys_opp, DAMAGE_CAP_UNCAPPED).astype(np.float64)
+            e_phys_opp = np.minimum(
+                ENEMY_PHYS_OPPOSED_MAX, eval_opposed_factor_vec(e_atk, p_def_eff, mod_pct, cid)
+            )
+            e_phys = scale_pct_round_pos(e_phys_base, e_phys_opp, DAMAGE_CAP_UNCAPPED).astype(
+                np.float64
+            )
             e_phys = np.maximum(1.0, e_phys * fm_dtk[None, :, None] * def_syn[None, :, :])
 
-            e_sp_base = scale_enemy_ability(en["spell"], en, base_lvl, cid, preset.world_tier, preset.boss_mode, False)
-            e_sp_opp = np.minimum(ENEMY_MAGIC_OPPOSED_MAX, eval_opposed_factor_vec(np.full_like(int_i, en["int"]), int_i, mod_pct, cid))
-            e_spell = scale_pct_round_pos(np.full_like(int_i, e_sp_base), e_sp_opp, DAMAGE_CAP_UNCAPPED).astype(np.float64)
+            e_sp_base = scale_enemy_ability(
+                en["spell"], en, base_lvl, cid, preset.world_tier, preset.boss_mode, False
+            )
+            e_sp_opp = np.minimum(
+                ENEMY_MAGIC_OPPOSED_MAX,
+                eval_opposed_factor_vec(np.full_like(int_i, en["int"]), int_i, mod_pct, cid),
+            )
+            e_spell = scale_pct_round_pos(
+                np.full_like(int_i, e_sp_base), e_sp_opp, DAMAGE_CAP_UNCAPPED
+            ).astype(np.float64)
             e_inc = np.maximum(e_phys, e_spell)
             # Target-weighted TTD [210, 6, 3]
             member_ttd = hp / np.maximum(1.0, e_inc * fm_weights[None, :, :])
@@ -1312,19 +2284,50 @@ def simulate_all_permutations() -> tuple[pl.DataFrame, pl.DataFrame, dict[str, f
 
             # Healing% [210, 6, 3]
             _, dt_heal, _, _ = eval_dt_coupling(preset.world_tier, cid)
-            h_b = eval_bounded_stat_bonus_vec(int_i, HEAL_INT_SOFT_CAP, prof.heal_cap, HEAL_INT_HALF_K, mod_pct, True, cid)
-            heal_amt = scale_pct_round_pos(np.full_like(int_i, 150), h_b, DAMAGE_CAP_UNCAPPED).astype(np.float64)
+            h_b = eval_bounded_stat_bonus_vec(
+                int_i, HEAL_INT_SOFT_CAP, prof.heal_cap, HEAL_INT_HALF_K, mod_pct, True, cid
+            )
+            heal_amt = scale_pct_round_pos(
+                np.full_like(int_i, 150), h_b, DAMAGE_CAP_UNCAPPED
+            ).astype(np.float64)
             heal_amt = heal_amt * dt_heal * heal_syn[None, :, :]
             heal_pct = 100.0 * heal_amt / np.maximum(1.0, hp)
             mean_heal_pct = np.mean(heal_pct, axis=2)
 
             # Hit / Evade / Status bands [210, 6]
-            p_hit = np.mean(eval_phys_hit_vec(acc, agi_i, np.full_like(agi_i, en["agi"]),
-                                              np.full_like(agi_i, en["eva"]), np.full_like(agi_i, base_lvl),
-                                              np.full_like(agi_i, en["level"]), True, preset.rng_mode, cid), axis=2)
-            p_eva = np.mean(eval_phys_evade_vec(eva, np.full_like(agi_i, en["agi"]), agi_i,
-                                                np.full_like(agi_i, en["acc"]), True, preset.rng_mode, cid, False), axis=2)
-            status_hit = np.mean(eval_status_hit_vec(70, int_i, np.full_like(int_i, en["int"]), 100, True, preset.rng_mode, cid), axis=2)
+            p_hit = np.mean(
+                eval_phys_hit_vec(
+                    acc,
+                    agi_i,
+                    np.full_like(agi_i, en["agi"]),
+                    np.full_like(agi_i, en["eva"]),
+                    np.full_like(agi_i, base_lvl),
+                    np.full_like(agi_i, en["level"]),
+                    True,
+                    preset.rng_mode,
+                    cid,
+                ),
+                axis=2,
+            )
+            p_eva = np.mean(
+                eval_phys_evade_vec(
+                    eva,
+                    np.full_like(agi_i, en["agi"]),
+                    agi_i,
+                    np.full_like(agi_i, en["acc"]),
+                    True,
+                    preset.rng_mode,
+                    cid,
+                    False,
+                ),
+                axis=2,
+            )
+            status_hit = np.mean(
+                eval_status_hit_vec(
+                    70, int_i, np.full_like(int_i, en["int"]), 100, True, preset.rng_mode, cid
+                ),
+                axis=2,
+            )
 
             # Spell/Phys ratio [210, 6]
             sp_ratio = np.mean(p_mag_eff, axis=2) / np.maximum(1.0, np.mean(p_phys, axis=2))
@@ -1337,65 +2340,94 @@ def simulate_all_permutations() -> tuple[pl.DataFrame, pl.DataFrame, dict[str, f
             htk_score = np.clip(100.0 - 5.2 * np.abs(p_htk - 10.5), 0.0, 100.0)
             ttd_score = np.clip(100.0 - 20.0 * np.abs(squishy_ttd - 3.0), 0.0, 100.0)
             parity_score = np.clip(100.0 - 80.0 * np.abs(sp_ratio - 1.05), 0.0, 100.0)
-            heal_score = np.clip(100.0 - 1.2 * np.maximum(0.0, 50.0 - mean_heal_pct) - 0.5 * np.maximum(0.0, mean_heal_pct - 95.0), 0.0, 100.0)
+            heal_score = np.clip(
+                100.0
+                - 1.2 * np.maximum(0.0, 50.0 - mean_heal_pct)
+                - 0.5 * np.maximum(0.0, mean_heal_pct - 95.0),
+                0.0,
+                100.0,
+            )
             hit_score = np.where((p_hit >= 65.0) & (p_hit <= 100.0), 100.0, 65.0)
             ap_score = np.clip(100.0 * np.minimum(1.0, ap_turns / 8.0), 0.0, 100.0)
-            sweet_score = (0.28 * htk_score + 0.24 * ttd_score + 0.20 * parity_score
-                           + 0.14 * heal_score + 0.08 * hit_score + 0.06 * ap_score)
+            sweet_score = (
+                0.28 * htk_score
+                + 0.24 * ttd_score
+                + 0.20 * parity_score
+                + 0.14 * heal_score
+                + 0.08 * hit_score
+                + 0.06 * ap_score
+            )
 
-            svd_rows.append([
-                float(np.mean(p_htk)), float(np.mean(squishy_ttd)), float(np.mean(aggro_ttd)),
-                float(np.mean(sp_ratio)), float(np.mean(mean_heal_pct)), float(np.mean(p_hit)),
-                float(np.mean(p_eva)), float(np.mean(status_hit)), float(np.mean(ap_turns)),
-                float(weak_pct), float(res_pct), float(pack_diff_pct), float(gk["hp"]),
-            ])
+            svd_rows.append(
+                [
+                    float(np.mean(p_htk)),
+                    float(np.mean(squishy_ttd)),
+                    float(np.mean(aggro_ttd)),
+                    float(np.mean(sp_ratio)),
+                    float(np.mean(mean_heal_pct)),
+                    float(np.mean(p_hit)),
+                    float(np.mean(p_eva)),
+                    float(np.mean(status_hit)),
+                    float(np.mean(ap_turns)),
+                    float(weak_pct),
+                    float(res_pct),
+                    float(pack_diff_pct),
+                    float(gk["hp"]),
+                ]
+            )
 
             for fi, fm in enumerate(FORMATIONS):
                 for pi in range(len(perms)):
-                    records.append({
-                        "preset": preset.name,
-                        "curve": CURVE_NAMES[cid],
-                        "formation": fm.name,
-                        "slot_perm": perm_names[pi],
-                        "trio": combo_names[pi],
-                        "world_tier": preset.world_tier,
-                        "pack_count": pack_count,
-                        "pack_diff_pct": pack_diff_pct,
-                        "p_htk": float(p_htk[pi, fi]),
-                        "squishy_ttd": float(squishy_ttd[pi, fi]),
-                        "aggro_ttd": float(aggro_ttd[pi, fi]),
-                        "spell_phys_ratio": float(sp_ratio[pi, fi]),
-                        "heal_pct": float(mean_heal_pct[pi, fi]),
-                        "p_hit": float(p_hit[pi, fi]),
-                        "p_eva": float(p_eva[pi, fi]),
-                        "status_hit": float(status_hit[pi, fi]),
-                        "ap_turns": float(ap_turns[pi, 0]),
-                        "weak_mult": weak_pct,
-                        "resist_pen": res_pct,
-                        "sweet_spot": float(sweet_score[pi, fi]),
-                    })
+                    records.append(
+                        {
+                            "preset": preset.name,
+                            "curve": CURVE_NAMES[cid],
+                            "formation": fm.name,
+                            "slot_perm": perm_names[pi],
+                            "trio": combo_names[pi],
+                            "world_tier": preset.world_tier,
+                            "pack_count": pack_count,
+                            "pack_diff_pct": pack_diff_pct,
+                            "p_htk": float(p_htk[pi, fi]),
+                            "squishy_ttd": float(squishy_ttd[pi, fi]),
+                            "aggro_ttd": float(aggro_ttd[pi, fi]),
+                            "spell_phys_ratio": float(sp_ratio[pi, fi]),
+                            "heal_pct": float(mean_heal_pct[pi, fi]),
+                            "p_hit": float(p_hit[pi, fi]),
+                            "p_eva": float(p_eva[pi, fi]),
+                            "status_hit": float(status_hit[pi, fi]),
+                            "ap_turns": float(ap_turns[pi, 0]),
+                            "weak_mult": weak_pct,
+                            "resist_pen": res_pct,
+                            "sweet_spot": float(sweet_score[pi, fi]),
+                        }
+                    )
 
     full_df = pl.DataFrame(records)
 
     # Compact Polars summary: aggregate by (preset, curve, formation) and keep top/bottom slot insights separately.
     summary_df = (
-        full_df.group_by(["preset", "curve", "formation", "world_tier", "pack_count", "pack_diff_pct"])
-        .agg([
-            pl.col("sweet_spot").mean().round(2).alias("mean_sweet_spot"),
-            pl.col("sweet_spot").max().round(2).alias("max_sweet_spot"),
-            pl.col("sweet_spot").min().round(2).alias("min_sweet_spot"),
-            pl.col("p_htk").mean().round(2).alias("mean_htk"),
-            pl.col("squishy_ttd").min().round(2).alias("min_squishy_ttd"),
-            pl.col("aggro_ttd").mean().round(2).alias("mean_aggro_ttd"),
-            pl.col("spell_phys_ratio").mean().round(3).alias("spell_phys_ratio"),
-            pl.col("heal_pct").mean().round(2).alias("mean_heal_pct"),
-            pl.col("p_hit").mean().round(2).alias("mean_hit_pct"),
-            pl.col("p_eva").mean().round(2).alias("mean_eva_pct"),
-            pl.col("status_hit").mean().round(2).alias("mean_status_pct"),
-            pl.col("ap_turns").mean().round(2).alias("mean_ap_turns"),
-            pl.col("weak_mult").first().round(3).alias("weak_mult"),
-            pl.col("resist_pen").first().round(3).alias("resist_pen"),
-        ])
+        full_df.group_by(
+            ["preset", "curve", "formation", "world_tier", "pack_count", "pack_diff_pct"]
+        )
+        .agg(
+            [
+                pl.col("sweet_spot").mean().round(2).alias("mean_sweet_spot"),
+                pl.col("sweet_spot").max().round(2).alias("max_sweet_spot"),
+                pl.col("sweet_spot").min().round(2).alias("min_sweet_spot"),
+                pl.col("p_htk").mean().round(2).alias("mean_htk"),
+                pl.col("squishy_ttd").min().round(2).alias("min_squishy_ttd"),
+                pl.col("aggro_ttd").mean().round(2).alias("mean_aggro_ttd"),
+                pl.col("spell_phys_ratio").mean().round(3).alias("spell_phys_ratio"),
+                pl.col("heal_pct").mean().round(2).alias("mean_heal_pct"),
+                pl.col("p_hit").mean().round(2).alias("mean_hit_pct"),
+                pl.col("p_eva").mean().round(2).alias("mean_eva_pct"),
+                pl.col("status_hit").mean().round(2).alias("mean_status_pct"),
+                pl.col("ap_turns").mean().round(2).alias("mean_ap_turns"),
+                pl.col("weak_mult").first().round(3).alias("weak_mult"),
+                pl.col("resist_pen").first().round(3).alias("resist_pen"),
+            ]
+        )
         .sort(["preset", "mean_sweet_spot"], descending=[False, True])
     )
 
@@ -1405,7 +2437,7 @@ def simulate_all_permutations() -> tuple[pl.DataFrame, pl.DataFrame, dict[str, f
     keep = std > 1e-9
     xz = (x[:, keep] - np.mean(x[:, keep], axis=0)) / std[keep]
     s_vals = np.linalg.svd(xz, compute_uv=False)
-    pc1_var = float((s_vals[0] ** 2) / np.sum(s_vals ** 2)) * 100.0
+    pc1_var = float((s_vals[0] ** 2) / np.sum(s_vals**2)) * 100.0
     cond_num = float(s_vals[0] / s_vals[-1])
     rho, _ = stats.spearmanr(full_df["p_htk"].to_numpy(), full_df["sweet_spot"].to_numpy())
 
@@ -1433,9 +2465,17 @@ class DirectorState:
     cooldown_battles: int = 0
 
 
-def step_dragon_trial_director(state: DirectorState, mode: int, *, turns: int, avg_hp_pct: int,
-                               ko_count: int, party_wiped: bool, escaped_struggle: bool,
-                               is_scripted: bool) -> None:
+def step_dragon_trial_director(
+    state: DirectorState,
+    mode: int,
+    *,
+    turns: int,
+    avg_hp_pct: int,
+    ko_count: int,
+    party_wiped: bool,
+    escaped_struggle: bool,
+    is_scripted: bool,
+) -> None:
     if mode == DIRECTOR_OFF or is_scripted:
         state.phase = DirectorPhase.DISABLED if mode == DIRECTOR_OFF else state.phase
         if mode == DIRECTOR_OFF:
@@ -1505,7 +2545,7 @@ def simulate_director_trajectories(battles: int = 40) -> pl.DataFrame:
                 for b in range(1, battles + 1):
                     # Synthetic battle outcome reacts to delta = squad_power_offset - active_tier.
                     # Scripted event at battle 15 must be ignored by director.
-                    is_scripted = (b == 15)
+                    is_scripted = b == 15
                     gap = sq_power_offset - (st.active_tier - baseline)
                     if is_scripted:
                         turns, avg_hp, kos, wiped, esc = 2, 95, 0, False, False
@@ -1519,21 +2559,29 @@ def simulate_director_trajectories(battles: int = 40) -> pl.DataFrame:
                         turns, avg_hp, kos, wiped, esc = 5, 62, 0, False, False
 
                     step_dragon_trial_director(
-                        st, mode, turns=turns, avg_hp_pct=avg_hp, ko_count=kos,
-                        party_wiped=wiped, escaped_struggle=esc, is_scripted=is_scripted,
+                        st,
+                        mode,
+                        turns=turns,
+                        avg_hp_pct=avg_hp,
+                        ko_count=kos,
+                        party_wiped=wiped,
+                        escaped_struggle=esc,
+                        is_scripted=is_scripted,
                     )
-                    rows.append({
-                        "director_mode": DIRECTOR_MODE_NAMES[mode],
-                        "squad": sq_name,
-                        "baseline_tier": baseline,
-                        "battle": b,
-                        "active_tier": st.active_tier,
-                        "phase": PHASE_NAMES[int(st.phase)],
-                        "is_scripted": int(is_scripted),
-                        "turns": turns,
-                        "avg_hp_pct": avg_hp,
-                        "ko_count": kos,
-                    })
+                    rows.append(
+                        {
+                            "director_mode": DIRECTOR_MODE_NAMES[mode],
+                            "squad": sq_name,
+                            "baseline_tier": baseline,
+                            "battle": b,
+                            "active_tier": st.active_tier,
+                            "phase": PHASE_NAMES[int(st.phase)],
+                            "is_scripted": int(is_scripted),
+                            "turns": turns,
+                            "avg_hp_pct": avg_hp,
+                            "ko_count": kos,
+                        }
+                    )
     return pl.DataFrame(rows)
 
 
@@ -1545,15 +2593,20 @@ def simulate_director_trajectories(battles: int = 40) -> pl.DataFrame:
 def write_svg_dashboard(out_path: Path, full_df: pl.DataFrame, traj_df: pl.DataFrame) -> None:
     width, height = 1120, 620
     preset_stats = (
-        full_df.filter(pl.col("curve") == pl.col("preset").replace_strict(
-            {p.name: CURVE_NAMES[p.curve] for p in SCALING_PRESETS}
-        ))
+        full_df.filter(
+            pl.col("curve")
+            == pl.col("preset").replace_strict(
+                {p.name: CURVE_NAMES[p.curve] for p in SCALING_PRESETS}
+            )
+        )
         .group_by("preset")
-        .agg([
-            pl.col("sweet_spot").mean().alias("sweet"),
-            pl.col("p_htk").mean().alias("htk"),
-            pl.col("squishy_ttd").mean().alias("ttd"),
-        ])
+        .agg(
+            [
+                pl.col("sweet_spot").mean().alias("sweet"),
+                pl.col("p_htk").mean().alias("htk"),
+                pl.col("squishy_ttd").mean().alias("ttd"),
+            ]
+        )
     )
     pmap = {r["preset"]: r for r in preset_stats.iter_rows(named=True)}
     preset_order = [p.name for p in SCALING_PRESETS]
@@ -1568,8 +2621,12 @@ def write_svg_dashboard(out_path: Path, full_df: pl.DataFrame, traj_df: pl.DataF
 
     # Panel 1: 6 Preset Sweet-Spot bar chart (left)
     p1x, p1y, p1w, p1h = 40, 92, 480, 250
-    parts.append(f'<rect x="{p1x}" y="{p1y}" width="{p1w}" height="{p1h}" rx="8" fill="#1e293b" stroke="#334155"/>')
-    parts.append(f'<text x="{p1x + 16}" y="{p1y + 26}" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="600">Preset Sweet-Spot Score (0 to 100)</text>')
+    parts.append(
+        f'<rect x="{p1x}" y="{p1y}" width="{p1w}" height="{p1h}" rx="8" fill="#1e293b" stroke="#334155"/>'
+    )
+    parts.append(
+        f'<text x="{p1x + 16}" y="{p1y + 26}" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="600">Preset Sweet-Spot Score (0 to 100)</text>'
+    )
     bar_w = 56
     gap = 18
     base_y = p1y + p1h - 46
@@ -1579,22 +2636,38 @@ def write_svg_dashboard(out_path: Path, full_df: pl.DataFrame, traj_df: pl.DataF
         bh = (val / 100.0) * chart_h
         bx = p1x + 28 + idx * (bar_w + gap)
         by = base_y - bh
-        parts.append(f'<rect x="{bx}" y="{by:.1f}" width="{bar_w}" height="{bh:.1f}" rx="4" fill="{colors[idx]}"/>')
-        parts.append(f'<text x="{bx + bar_w / 2:.1f}" y="{by - 6:.1f}" text-anchor="middle" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="11">{val:.1f}</text>')
-        parts.append(f'<text x="{bx + bar_w / 2:.1f}" y="{base_y + 16}" text-anchor="middle" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="10">{name}</text>')
+        parts.append(
+            f'<rect x="{bx}" y="{by:.1f}" width="{bar_w}" height="{bh:.1f}" rx="4" fill="{colors[idx]}"/>'
+        )
+        parts.append(
+            f'<text x="{bx + bar_w / 2:.1f}" y="{by - 6:.1f}" text-anchor="middle" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="11">{val:.1f}</text>'
+        )
+        parts.append(
+            f'<text x="{bx + bar_w / 2:.1f}" y="{base_y + 16}" text-anchor="middle" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="10">{name}</text>'
+        )
         htk_v = float(pmap[name]["htk"])
-        parts.append(f'<text x="{bx + bar_w / 2:.1f}" y="{base_y + 30}" text-anchor="middle" fill="#64748b" font-family="ui-monospace,monospace" font-size="9">{htk_v:.1f} HTK</text>')
+        parts.append(
+            f'<text x="{bx + bar_w / 2:.1f}" y="{base_y + 30}" text-anchor="middle" fill="#64748b" font-family="ui-monospace,monospace" font-size="9">{htk_v:.1f} HTK</text>'
+        )
 
     # Panel 2: Director Convergence Trajectories (right, baseline=0)
     p2x, p2y, p2w, p2h = 548, 92, 532, 250
-    parts.append(f'<rect x="{p2x}" y="{p2y}" width="{p2w}" height="{p2h}" rx="8" fill="#1e293b" stroke="#334155"/>')
-    parts.append(f'<text x="{p2x + 16}" y="{p2y + 26}" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="600">DragonTrialDirector Convergence (Baseline DT=0, 40 Battles)</text>')
+    parts.append(
+        f'<rect x="{p2x}" y="{p2y}" width="{p2w}" height="{p2h}" rx="8" fill="#1e293b" stroke="#334155"/>'
+    )
+    parts.append(
+        f'<text x="{p2x + 16}" y="{p2y + 26}" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="600">DragonTrialDirector Convergence (Baseline DT=0, 40 Battles)</text>'
+    )
     gx, gy, gw, gh = p2x + 48, p2y + 46, p2w - 72, p2h - 86
     min_t, max_t = -5.0, 8.0
     for tick in (-4, -2, 0, 2, 4, 6, 8):
         ty = gy + gh - ((tick - min_t) / (max_t - min_t)) * gh
-        parts.append(f'<line x1="{gx}" y1="{ty:.1f}" x2="{gx + gw}" y2="{ty:.1f}" stroke="#334155" stroke-dasharray="3,3"/>')
-        parts.append(f'<text x="{gx - 8}" y="{ty + 4:.1f}" text-anchor="end" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="10">{tick:+d}</text>')
+        parts.append(
+            f'<line x1="{gx}" y1="{ty:.1f}" x2="{gx + gw}" y2="{ty:.1f}" stroke="#334155" stroke-dasharray="3,3"/>'
+        )
+        parts.append(
+            f'<text x="{gx - 8}" y="{ty + 4:.1f}" text-anchor="end" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="10">{tick:+d}</text>'
+        )
 
     line_specs = (
         ("Gentle", "Overleveled", "#38bdf8", ""),
@@ -1605,27 +2678,41 @@ def write_svg_dashboard(out_path: Path, full_df: pl.DataFrame, traj_df: pl.DataF
         ("Standard", "Balanced", "#94a3b8", "2,2"),
     )
     for dmode, sq, col, dash in line_specs:
-        sub = traj_df.filter((pl.col("director_mode") == dmode) & (pl.col("squad") == sq) & (pl.col("baseline_tier") == 0)).sort("battle")
+        sub = traj_df.filter(
+            (pl.col("director_mode") == dmode)
+            & (pl.col("squad") == sq)
+            & (pl.col("baseline_tier") == 0)
+        ).sort("battle")
         pts = []
         for r in sub.iter_rows(named=True):
             px = gx + ((r["battle"] - 1) / 39.0) * gw
             py = gy + gh - ((float(r["active_tier"]) - min_t) / (max_t - min_t)) * gh
             pts.append(f"{px:.1f},{py:.1f}")
         d_attr = f' stroke-dasharray="{dash}"' if dash else ""
-        parts.append(f'<polyline fill="none" stroke="{col}" stroke-width="2.2"{d_attr} points="{" ".join(pts)}"/>')
+        parts.append(
+            f'<polyline fill="none" stroke="{col}" stroke-width="2.2"{d_attr} points="{" ".join(pts)}"/>'
+        )
 
     # Legend inside Panel 2
     lx, ly = gx + 6, gy + gh + 22
     for i, (dmode, sq, col, _) in enumerate(line_specs):
         ox = lx + (i % 3) * 160
         oy = ly + (i // 3) * 14
-        parts.append(f'<line x1="{ox}" y1="{oy - 4}" x2="{ox + 14}" y2="{oy - 4}" stroke="{col}" stroke-width="2.5"/>')
-        parts.append(f'<text x="{ox + 18}" y="{oy}" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="9.5">{dmode}/{sq}</text>')
+        parts.append(
+            f'<line x1="{ox}" y1="{oy - 4}" x2="{ox + 14}" y2="{oy - 4}" stroke="{col}" stroke-width="2.5"/>'
+        )
+        parts.append(
+            f'<text x="{ox + 18}" y="{oy}" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="9.5">{dmode}/{sq}</text>'
+        )
 
     # Panel 3: 9 Curves x 6 Formations heatmap (bottom full width)
     p3x, p3y, p3w, p3h = 40, 366, 1040, 224
-    parts.append(f'<rect x="{p3x}" y="{p3y}" width="{p3w}" height="{p3h}" rx="8" fill="#1e293b" stroke="#334155"/>')
-    parts.append(f'<text x="{p3x + 16}" y="{p3y + 26}" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="600">9 Scaling Curves x 6 Formations Mean Sweet-Spot (Modern Preset Stats)</text>')
+    parts.append(
+        f'<rect x="{p3x}" y="{p3y}" width="{p3w}" height="{p3h}" rx="8" fill="#1e293b" stroke="#334155"/>'
+    )
+    parts.append(
+        f'<text x="{p3x + 16}" y="{p3y + 26}" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="600">9 Scaling Curves x 6 Formations Mean Sweet-Spot (Modern Preset Stats)</text>'
+    )
     heat = (
         full_df.filter(pl.col("preset") == "Modern")
         .group_by(["curve", "formation"])
@@ -1635,10 +2722,14 @@ def write_svg_dashboard(out_path: Path, full_df: pl.DataFrame, traj_df: pl.DataF
     cw, ch = 100, 23
     ox0, oy0 = p3x + 108, p3y + 52
     for ci, cname in enumerate(CURVE_NAMES):
-        parts.append(f'<text x="{ox0 + ci * cw + cw / 2:.1f}" y="{oy0 - 8}" text-anchor="middle" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="10">{cname}</text>')
+        parts.append(
+            f'<text x="{ox0 + ci * cw + cw / 2:.1f}" y="{oy0 - 8}" text-anchor="middle" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="10">{cname}</text>'
+        )
     for fi, fm in enumerate(FORMATIONS):
         ry = oy0 + fi * (ch + 3)
-        parts.append(f'<text x="{ox0 - 10}" y="{ry + 16}" text-anchor="end" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11">{fm.name}</text>')
+        parts.append(
+            f'<text x="{ox0 - 10}" y="{ry + 16}" text-anchor="end" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11">{fm.name}</text>'
+        )
         for ci, cname in enumerate(CURVE_NAMES):
             val = hmap[(cname, fm.name)]
             t = max(0.0, min(1.0, (val - 55.0) / 35.0))
@@ -1646,10 +2737,14 @@ def write_svg_dashboard(out_path: Path, full_df: pl.DataFrame, traj_df: pl.DataF
             g_c = int(80 * (1.0 - t) + 197 * t)
             b_c = int(95 * (1.0 - t) + 160 * t)
             rx = ox0 + ci * cw + 2
-            parts.append(f'<rect x="{rx}" y="{ry}" width="{cw - 4}" height="{ch}" rx="3" fill="rgb({r_c},{g_c},{b_c})"/>')
-            parts.append(f'<text x="{rx + (cw - 4) / 2:.1f}" y="{ry + 16}" text-anchor="middle" fill="#0f172a" font-family="ui-monospace,monospace" font-size="10" font-weight="700">{val:.1f}</text>')
+            parts.append(
+                f'<rect x="{rx}" y="{ry}" width="{cw - 4}" height="{ch}" rx="3" fill="rgb({r_c},{g_c},{b_c})"/>'
+            )
+            parts.append(
+                f'<text x="{rx + (cw - 4) / 2:.1f}" y="{ry + 16}" text-anchor="middle" fill="#0f172a" font-family="ui-monospace,monospace" font-size="10" font-weight="700">{val:.1f}</text>'
+            )
 
-    parts.append('</svg>')
+    parts.append("</svg>")
     svg_text = "\n".join(parts) + "\n"
     ET.fromstring(svg_text)  # Guarantee strict XML validity.
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1661,69 +2756,83 @@ def write_svg_dashboard(out_path: Path, full_df: pl.DataFrame, traj_df: pl.DataF
 # ---------------------------------------------------------------------------
 
 
-def write_markdown_report(out_path: Path, full_df: pl.DataFrame, traj_df: pl.DataFrame,
-                          parity_rows: int, int_drift: int, float_drift: float,
-                          elapsed_s: float, metrics: dict[str, float]) -> None:
+def write_markdown_report(
+    out_path: Path,
+    full_df: pl.DataFrame,
+    traj_df: pl.DataFrame,
+    parity_rows: int,
+    int_drift: int,
+    float_drift: float,
+    elapsed_s: float,
+    metrics: dict[str, float],
+) -> None:
     preset_curve_map = {p.name: CURVE_NAMES[p.curve] for p in SCALING_PRESETS}
     preset_tbl = (
         full_df.filter(pl.col("curve") == pl.col("preset").replace_strict(preset_curve_map))
         .group_by(["preset", "curve", "world_tier", "pack_count"])
-        .agg([
-            pl.col("sweet_spot").mean().alias("sweet"),
-            pl.col("p_htk").mean().alias("htk"),
-            pl.col("squishy_ttd").mean().alias("sq_ttd"),
-            pl.col("aggro_ttd").mean().alias("ag_ttd"),
-            pl.col("spell_phys_ratio").mean().alias("sp_ratio"),
-            pl.col("heal_pct").mean().alias("heal_pct"),
-            pl.col("p_hit").mean().alias("hit"),
-            pl.col("p_eva").mean().alias("eva"),
-        ])
+        .agg(
+            [
+                pl.col("sweet_spot").mean().alias("sweet"),
+                pl.col("p_htk").mean().alias("htk"),
+                pl.col("squishy_ttd").mean().alias("sq_ttd"),
+                pl.col("aggro_ttd").mean().alias("ag_ttd"),
+                pl.col("spell_phys_ratio").mean().alias("sp_ratio"),
+                pl.col("heal_pct").mean().alias("heal_pct"),
+                pl.col("p_hit").mean().alias("hit"),
+                pl.col("p_eva").mean().alias("eva"),
+            ]
+        )
     )
     pmap = {r["preset"]: r for r in preset_tbl.iter_rows(named=True)}
 
     curve_tbl = (
         full_df.filter(pl.col("preset") == "Modern")
         .group_by("curve")
-        .agg([
-            pl.col("sweet_spot").mean().alias("sweet"),
-            pl.col("p_htk").mean().alias("htk"),
-            pl.col("squishy_ttd").mean().alias("sq_ttd"),
-            pl.col("spell_phys_ratio").mean().alias("sp_ratio"),
-            pl.col("heal_pct").mean().alias("heal_pct"),
-            pl.col("ap_turns").mean().alias("ap_turns"),
-            pl.col("weak_mult").first().alias("weak_mult"),
-            pl.col("resist_pen").first().alias("res_pen"),
-        ])
+        .agg(
+            [
+                pl.col("sweet_spot").mean().alias("sweet"),
+                pl.col("p_htk").mean().alias("htk"),
+                pl.col("squishy_ttd").mean().alias("sq_ttd"),
+                pl.col("spell_phys_ratio").mean().alias("sp_ratio"),
+                pl.col("heal_pct").mean().alias("heal_pct"),
+                pl.col("ap_turns").mean().alias("ap_turns"),
+                pl.col("weak_mult").first().alias("weak_mult"),
+                pl.col("resist_pen").first().alias("res_pen"),
+            ]
+        )
         .sort("sweet", descending=True)
     )
 
     fm_tbl = (
         full_df.filter((pl.col("preset") == "Modern") & (pl.col("curve") == "Balanced"))
         .group_by("formation")
-        .agg([
-            pl.col("sweet_spot").mean().alias("sweet"),
-            pl.col("p_htk").mean().alias("htk"),
-            pl.col("aggro_ttd").mean().alias("ag_ttd"),
-            pl.col("heal_pct").mean().alias("heal_pct"),
-        ])
+        .agg(
+            [
+                pl.col("sweet_spot").mean().alias("sweet"),
+                pl.col("p_htk").mean().alias("htk"),
+                pl.col("aggro_ttd").mean().alias("ag_ttd"),
+                pl.col("heal_pct").mean().alias("heal_pct"),
+            ]
+        )
         .sort("sweet", descending=True)
     )
 
     perm_tbl = (
         full_df.filter((pl.col("preset") == "Modern") & (pl.col("curve") == "Balanced"))
         .group_by("slot_perm")
-        .agg([
-            pl.col("sweet_spot").mean().alias("sweet"),
-            pl.col("p_htk").mean().alias("htk"),
-            pl.col("squishy_ttd").mean().alias("sq_ttd"),
-            pl.col("spell_phys_ratio").mean().alias("sp_ratio"),
-        ])
+        .agg(
+            [
+                pl.col("sweet_spot").mean().alias("sweet"),
+                pl.col("p_htk").mean().alias("htk"),
+                pl.col("squishy_ttd").mean().alias("sq_ttd"),
+                pl.col("spell_phys_ratio").mean().alias("sp_ratio"),
+            ]
+        )
         .sort("sweet", descending=True)
     )
 
-    dir_end = (
-        traj_df.filter((pl.col("battle") == 40) & (pl.col("baseline_tier") == 0))
-        .sort(["director_mode", "squad"])
+    dir_end = traj_df.filter((pl.col("battle") == 40) & (pl.col("baseline_tier") == 0)).sort(
+        ["director_mode", "squad"]
     )
 
     lines = [
@@ -1779,7 +2888,9 @@ def write_markdown_report(out_path: Path, full_df: pl.DataFrame, traj_df: pl.Dat
         "| :--- | ---: | ---: | ---: | ---: |",
     ]
     for r in fm_tbl.iter_rows(named=True):
-        lines.append(f"| {r['formation']} | {r['sweet']:.2f} | {r['htk']:.2f} | {r['ag_ttd']:.2f} | {r['heal_pct']:.1f}% |")
+        lines.append(
+            f"| {r['formation']} | {r['sweet']:.2f} | {r['htk']:.2f} | {r['ag_ttd']:.2f} | {r['heal_pct']:.1f}% |"
+        )
 
     lines += [
         "",
@@ -1804,7 +2915,9 @@ def write_markdown_report(out_path: Path, full_df: pl.DataFrame, traj_df: pl.Dat
         "| :--- | :--- | ---: | :--- |",
     ]
     for r in dir_end.iter_rows(named=True):
-        lines.append(f"| {r['director_mode']} | {r['squad']} | {r['active_tier']:+d} | {r['phase']} |")
+        lines.append(
+            f"| {r['director_mode']} | {r['squad']} | {r['active_tier']:+d} | {r['phase']} |"
+        )
 
     lines += [
         "",
@@ -1822,7 +2935,9 @@ def main() -> int:
     root: Path = args.root
 
     t0 = time.perf_counter()
-    parity_rows, int_drift, float_drift = verify_csv_parity(root / "docs" / "simulations" / "scaling_matrix.csv")
+    parity_rows, int_drift, float_drift = verify_csv_parity(
+        root / "docs" / "simulations" / "scaling_matrix.csv"
+    )
     full_df, summary_df, metrics = simulate_all_permutations()
     traj_df = simulate_director_trajectories(40)
     elapsed_s = time.perf_counter() - t0
@@ -1832,13 +2947,25 @@ def main() -> int:
     traj_df.write_csv(sim_dir / "py_director_trajectories.csv")
     write_svg_dashboard(root / "docs" / "assets" / "sim_presets_and_director.svg", full_df, traj_df)
     write_markdown_report(
-        sim_dir / "py_preset_sweet_spots.md", full_df, traj_df,
-        parity_rows, int_drift, float_drift, elapsed_s, metrics,
+        sim_dir / "py_preset_sweet_spots.md",
+        full_df,
+        traj_df,
+        parity_rows,
+        int_drift,
+        float_drift,
+        elapsed_s,
+        metrics,
     )
 
-    print(f"OK elapsed={elapsed_s:.2f}s parity_rows={parity_rows} int_drift={int_drift} float_drift_2dp={float_drift:.6f}")
-    print(f"eval_rows={int(metrics['total_eval_rows'])} summary_rows={len(summary_df)} traj_rows={len(traj_df)}")
-    print(f"svd_cond={metrics['svd_cond']:.2f} pc1_var={metrics['pc1_var_pct']:.1f}% spearman={metrics['htk_score_spearman']:.3f}")
+    print(
+        f"OK elapsed={elapsed_s:.2f}s parity_rows={parity_rows} int_drift={int_drift} float_drift_2dp={float_drift:.6f}"
+    )
+    print(
+        f"eval_rows={int(metrics['total_eval_rows'])} summary_rows={len(summary_df)} traj_rows={len(traj_df)}"
+    )
+    print(
+        f"svd_cond={metrics['svd_cond']:.2f} pc1_var={metrics['pc1_var_pct']:.1f}% spearman={metrics['htk_score_spearman']:.3f}"
+    )
     return 0
 
 
