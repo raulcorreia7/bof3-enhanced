@@ -41,7 +41,7 @@ struct LoadingTurboStats
 class LoadingTurboController final
 {
 public:
-    static constexpr unsigned kDefaultBatchVBlanks = 64U;
+    static constexpr unsigned kDefaultBatchVBlanks = 128U;
     static constexpr std::int64_t kHeartbeatIntervalMs = 32;
 
     explicit LoadingTurboController(unsigned batch_vblanks = kDefaultBatchVBlanks) noexcept;

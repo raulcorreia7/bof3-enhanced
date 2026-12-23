@@ -265,6 +265,7 @@ struct Settings
     bool decoupled_render = false;
     int metrics_hud_mode = kMetricsHUDOff;
     bool debug_vram = false;
+    bool debug_noclip = false;
     int hud_opacity = kDefaultHUDOpacity;
     int hud_corner = 0;
     int ui_font =

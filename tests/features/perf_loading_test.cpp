@@ -180,7 +180,7 @@ TEST_CASE("perf_loading: loading turbo controller")
 TEST_CASE("perf_loading: turbo defaults and immediate exit")
 {
     CHECK(platform::PacedLoop::kMaxBatchVBlanks == 64U);
-    CHECK(runtime::LoadingTurboController::kDefaultBatchVBlanks == 64U);
+    CHECK(runtime::LoadingTurboController::kDefaultBatchVBlanks == 128U);
     CHECK(runtime::LoadingTurboController::kHeartbeatIntervalMs == 32);
 
     runtime::LoadingTurboController ctrl;
@@ -188,12 +188,12 @@ TEST_CASE("perf_loading: turbo defaults and immediate exit")
     const auto enter = ctrl.Plan(true, true, false, t0);
     CHECK(enter.active);
     CHECK(!enter.skip_present);
-    CHECK(enter.batch_vblanks == 64U);
+    CHECK(enter.batch_vblanks == 128U);
 
     const auto mid = ctrl.Plan(true, true, false, t0 + std::chrono::milliseconds(16));
     CHECK(mid.active);
     CHECK(mid.skip_present);
-    CHECK(mid.batch_vblanks == 64U);
+    CHECK(mid.batch_vblanks == 128U);
 
     const auto hb = ctrl.Plan(true, true, false, t0 + std::chrono::milliseconds(32));
     CHECK(hb.active);
@@ -224,6 +224,27 @@ TEST_CASE("perf_loading: turbo defaults and immediate exit")
         runtime::ApplyGameplayPreset(preset, static_cast<int>(p));
         CHECK(preset.loading_turbo);
     }
+}
+
+TEST_CASE("perf_loading: default 128-vblank batch strictly requires pure blocking load")
+{
+    CHECK(runtime::LoadingTurboController::kDefaultBatchVBlanks == 128U);
+    runtime::LoadingTurboController ctrl;
+    const auto t0 = std::chrono::steady_clock::now();
+
+    const auto idle = ctrl.Plan(true, false, false, t0);
+    CHECK(!idle.active);
+    CHECK(idle.batch_vblanks == 1U);
+
+    const auto active = ctrl.Plan(true, true, false, t0 + std::chrono::milliseconds(1));
+    CHECK(active.active);
+    CHECK(active.batch_vblanks == 128U);
+    CHECK(!active.skip_present);
+
+    const auto exited = ctrl.Plan(true, false, false, t0 + std::chrono::milliseconds(2));
+    CHECK(!exited.active);
+    CHECK(exited.batch_vblanks == 1U);
+    CHECK(!exited.skip_present);
 }
 
 TEST_CASE("perf_loading: CD drive data loading")

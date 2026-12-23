@@ -804,7 +804,7 @@ unsigned EffectiveInternalRes(const Options& options, const Settings& settings)
 
 bool EffectiveFastCdLoad(const Options& options, const Settings& settings) noexcept
 {
-    return options.fast_cd_load || settings.fast_cd_load;
+    return options.fast_cd_load || settings.fast_cd_load || settings.loading_turbo;
 }
 
 std::vector<std::filesystem::path> DiscCandidates(const Settings& settings,

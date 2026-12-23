@@ -1495,6 +1495,7 @@ void BuildDeveloperPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.EndGroup();
     builder.Group("Debug", "group:debug");
     (void)builder.Setting("video.debug_vram");
+    (void)builder.Setting("debug.noclip");
     (void)builder.Setting("audio.mute_output");
     builder.EndGroup();
     builder.Group("Diagnostics", "group:diagnostics");

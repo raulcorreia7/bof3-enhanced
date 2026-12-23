@@ -14,17 +14,21 @@ Enter it with:
 - Console command `devroom` (warps into the hall; `devroom menu` opens the workbench, `devroom exit`
   returns, `devroom hall` returns to the Grand Hall from a content room, `devroom hall <0..4>` jumps
   straight to a workbench hall, `devroom room <1..9|custom>` enters a specialized content room)
-- Walking onto the physical Dev Room entrance on a world map
+- Pressing Confirm (`X`) on the physical Dev Room entrance on a world map
 
 The header always shows `DEV ROOM - live save edits. Use a disposable save.`
 
 ## Physical world room
 
-On any world map, the first visit installs a visible entrance on a walkable cell beside the party's
-arrival point. Stepping onto it warps into the Dev Room's physical 100x80 area (unused retail area
-slot 190): a connected 3x3 grand VR hall loop with dark steel halls, medium steel corridors, light
-panel walls, a pale return pad, and generous 3x3 amber station pads. The party spawns on the pale
-return pad; stepping off it and back on returns to the saved area and position.
+On any world map, the first visit installs a visible entrance marker on an off-path walkable cell
+near the party's arrival point without altering the cell's collision class (camping and encounters
+continue to work normally). Stand on the marker and press **Confirm** to warp into the Dev Room's
+physical 100x80 area (unused retail area slot 190): a connected 3x3 grand VR hall loop with dark
+steel halls, medium steel corridors, light panel walls, a pale return pad, and generous 3x3 amber
+station pads. The party spawns on the pale return pad; stepping off it and back on (or pressing `R`
+from any room) safely returns to the exact saved retail area, position, facing, and prior
+`last_area_id` context (including world-map battlefield exits). Toggling Developer Mode off restores
+the original world-map tile cleanly.
 
 All nine halls connect around both an inner cross and an outer perimeter ring with zero dead ends:
 
