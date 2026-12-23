@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BoF3 Enhanced</string>
+    <string name="edition_badge">ENHANCED</string>
+    <string name="emblem_desc">Breath of Fire III emblem</string>
+    <string name="badge_setup_needed">SETUP NEEDED</string>
+    <string name="badge_redump_verified">REDUMP VERIFIED</string>
+    <string name="badge_disc_ready">DISC READY</string>
+    <string name="badge_check_needed">CHECK NEEDED</string>
+    <string name="badge_no_vulkan">NO VULKAN · SOFTWARE FALLBACK</string>
+    <string name="badge_vulkan_ready">%1$s READY</string>
+
+    <string name="stat_tracks">TRACKS</string>
+    <string name="stat_storage">STORAGE</string>
+    <string name="stat_saves">SAVES</string>
+    <string name="stat_mods">MODS</string>
+
+    <string name="btn_play">Play Breath of Fire III</string>
+    <string name="btn_select_disc_to_play">Select a Disc to Play</string>
+    <string name="launch_hint">Swipe Back or tap Menu in-game for Settings, Mods, Saves, and Pocket Guide. Connected controllers hide touch controls automatically.</string>
+
+    <string name="section_quick_launch">QUICK LAUNCH</string>
+    <string name="btn_settings">Settings</string>
+    <string name="btn_mods">Mods</string>
+    <string name="btn_saves">Saves</string>
+
+    <string name="section_disc">DISC IMAGE</string>
+    <string name="disc_desc_empty">Choose the folder containing your Breath of Fire III disc, or select individual files. Exact Redump US dumps are SHA-1 verified automatically.</string>
+    <string name="disc_desc_installed">Installed (%1$s): %2$s. Redump US discs receive exact SHA-1 verification.</string>
+    <string name="disc_formats_hint">.cue+.bin · .iso · .bfs · .zip (also .img; scans folders 3 levels deep)</string>
+    <string name="btn_select_folder">Select Folder</string>
+    <string name="btn_select_files">Select Files</string>
+    <string name="btn_verify">Verify</string>
+    <string name="btn_replace_disc">Replace Disc</string>
+
+    <string name="section_renderer">GRAPHICS &amp; RENDERER</string>
+    <string name="renderer_vulkan">Vulkan</string>
+    <string name="renderer_auto">Auto</string>
+    <string name="renderer_software">Software</string>
+    <string name="renderer_note_vulkan">Vulkan hardware renderer: enables overlay, widescreen, upscaling, shaders, and motion smoothing.</string>
+    <string name="renderer_note_auto">Auto: prefers Vulkan hardware rendering and falls back to software when unavailable.</string>
+    <string name="renderer_note_software">Software rasterizer: maximum compatibility for troubleshooting or devices without Vulkan.</string>
+
+    <string name="btn_cancel">Cancel</string>
+    <string name="banner_error_title">Action needed</string>
+    <string name="banner_ok_title">Complete</string>
+    <string name="msg_cancelling">Cancelling and cleaning up staging files...</string>
+    <string name="msg_preparing">Preparing files...</string>
+    <string name="msg_cancelled">Operation cancelled. Any previously installed disc remains intact.</string>
+    <string name="msg_no_folder_picker">Folder picker is unavailable on this device. Please select your disc files directly.</string>
+    <string name="msg_no_file_picker">No file picker app is available on this device.</string>
+    <string name="msg_task_verify">Verifying installed disc...</string>
+    <string name="msg_task_import_folder">Importing disc folder...</string>
+    <string name="msg_task_import_files">Importing selected disc files...</string>
+    <string name="msg_verify_redump_ok">All %1$d Redump US tracks passed exact size and SHA-1 checks.</string>
+    <string name="msg_verify_custom_ok">Disc integrity check passed for %1$s (%2$s).</string>
+    <string name="msg_import_redump_ok">Redump US disc imported and SHA-1 verified (%1$s). Ready to play.</string>
+    <string name="msg_import_custom_ok">%1$s disc imported (%2$s, %3$s). Ready to play.</string>
+</resources>

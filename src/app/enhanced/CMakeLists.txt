@@ -44,6 +44,13 @@ endif()
 if(BOF3_ANDROID_APP)
     add_library(bof3-enhanced SHARED main.cpp)
     target_compile_definitions(bof3-enhanced PRIVATE ENHANCED_ANDROID_APP=1)
+    if(TARGET bof3_android_disc)
+        target_sources(
+            bof3-enhanced
+            PRIVATE "${PROJECT_SOURCE_DIR}/src/platform/android/jni_disc_bridge.cpp"
+        )
+        target_link_libraries(bof3-enhanced PRIVATE bof3_android_disc)
+    endif()
 else()
     add_executable(bof3-enhanced main.cpp)
     if(WIN32)
