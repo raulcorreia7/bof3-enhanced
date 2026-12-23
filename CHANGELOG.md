@@ -21,6 +21,11 @@ All user-visible changes to the port. The format follows
     `cheats.enemy_pack_scaling` (`Off`, `Subtle +1`, `Balanced +2`, `Swarm +3`; default `Off`, random
     normal encounters only), and `cheats.boss_scaling_mode` (`Native/Off`, `Level Matched`,
     `Tiered Bosses`; default `Tiered Bosses` on `Modern`, `Hardcore`, and `Sandbox`).
+  - Recalibrated enemy tier exponents, Dragon Trial scaling (including separate slower DEF scaling and
+    post-99 progression), post-99 character HP growth floor, defensive opposed-modifier caps, and
+    unified agility/evasion-aware Hit/Miss/Evasion formulas (fixing the +1% retail evade off-by-one).
+  - Upgraded extra-spawn placement to enforce visual sprite and isometric depth-axis clearance,
+    tighter formation-first search, and smaller or different Normal area-companion fallback.
   - Added next-launch update staging (`Apply on next launch`), `Force Reinstall / Repair`,
     `Verify Files`, release channels (`stable`, `beta`, `dev`), and a non-blocking four-choice
     update prompt (`Update now`, `Apply on next launch`, `Skip this version`, `Later`) in both the

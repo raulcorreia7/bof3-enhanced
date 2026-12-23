@@ -229,25 +229,45 @@ inline constexpr int kMaxLevelUnlocked = 255;
 inline constexpr int kWorldTierMin = -5;
 inline constexpr int kWorldTierNeutral = 0;
 inline constexpr int kWorldTierMax = 16;
-inline constexpr double kWorldTierPosHpBase = 1.22;
-inline constexpr double kWorldTierPosApBase = 1.12;
-inline constexpr double kWorldTierPosCoreBase = 1.10;
-inline constexpr double kWorldTierPosAgiBase = 1.04;
-inline constexpr double kWorldTierPosExpBase = 1.18;
-inline constexpr double kWorldTierPosZennyBase = 1.15;
+inline constexpr double kWorldTierPosHpBase = 1.10;
+inline constexpr double kWorldTierPosApBase = 1.06;
+inline constexpr double kWorldTierPosCoreBase = 1.032;
+inline constexpr double kWorldTierPosDefBase = 1.016;
+inline constexpr double kWorldTierPosAgiBase = 1.015;
+inline constexpr double kWorldTierPosAbilityBase = 1.035;
+inline constexpr double kWorldTierPosExpBase = 1.14;
+inline constexpr double kWorldTierPosZennyBase = 1.12;
 inline constexpr int kWorldTierPosRateBonusPerTier = 8;
 inline constexpr int kWorldTierPosPackDivisor = 4;
-inline constexpr double kWorldTierNegHpBase = 0.82;
-inline constexpr double kWorldTierNegCoreBase = 0.88;
-inline constexpr double kWorldTierNegAgiBase = 0.94;
-inline constexpr double kWorldTierNegRewardBase = 0.92;
-inline constexpr double kWorldTierNegRewardFloor = 0.65;
-inline constexpr int kProgressionRampStartLevel = 50;
-inline constexpr double kProgressionRampSpan = 49.0;
-inline constexpr double kProgressionRampMaxBonus = 0.15;
-inline constexpr double kPostGameLogCoeff = 0.45;
-inline constexpr double kPostGameLogKnee = 25.0;
+inline constexpr double kWorldTierNegHpBase = 0.86;
+inline constexpr double kWorldTierNegCoreBase = 0.92;
+inline constexpr double kWorldTierNegAgiBase = 0.95;
+inline constexpr double kWorldTierNegRewardBase = 0.94;
+inline constexpr double kWorldTierNegRewardFloor = 0.70;
+inline constexpr double kPostGameLogCoeff = 0.08;
+inline constexpr double kPostGameLogKnee = 50.0;
 inline constexpr double kMagicWardHalfK = 250.0;
+
+// Effective growth level curve compressing enemy scaling past Lv 40 and Lv 99.
+inline constexpr double kGrowthLinearMaxLevel = 40.0;
+inline constexpr double kGrowthMidBase = 42.0;
+inline constexpr double kGrowthMidSlope = 0.28;
+inline constexpr double kGrowthRetailMaxLevel = 99.0;
+inline constexpr double kGrowthPostBase = 58.52;
+inline constexpr double kGrowthPostSlope = 0.14;
+
+[[nodiscard]] constexpr double EvalEffectiveGrowthLevel(double lvl) noexcept
+{
+    if (lvl <= kGrowthLinearMaxLevel)
+    {
+        return lvl + kEnemyLevelAnchor;
+    }
+    if (lvl <= kGrowthRetailMaxLevel)
+    {
+        return kGrowthMidBase + (kGrowthMidSlope * (lvl - kGrowthLinearMaxLevel));
+    }
+    return kGrowthPostBase + (kGrowthPostSlope * (lvl - kGrowthRetailMaxLevel));
+}
 
 [[nodiscard]] constexpr double EvalHyperbolicCap(double raw, double max_cap, double half_k) noexcept
 {
@@ -264,6 +284,7 @@ struct WorldTierProfile
     double hp_mult = 1.0;
     double ap_mult = 1.0;
     double core_mult = 1.0;
+    double def_mult = 1.0;
     double agi_mult = 1.0;
     double ability_mult = 1.0;
     double exp_mult = 1.0;
@@ -275,25 +296,15 @@ struct WorldTierProfile
 [[nodiscard]] inline double EvalDragonTrialProgression(int tier, int party_avg_level,
                                                        int max_level) noexcept
 {
-    if (tier <= kWorldTierNeutral || party_avg_level <= kProgressionRampStartLevel)
+    if (tier <= kWorldTierNeutral || party_avg_level <= kMaxLevelRetail ||
+        max_level <= kMaxLevelRetail)
     {
         return 1.0;
     }
-    const int capped_lvl = std::min(party_avg_level, kMaxLevelRetail);
     const double t_frac =
         static_cast<double>(std::min(tier, kWorldTierMax)) / static_cast<double>(kWorldTierMax);
-    double pressure =
-        1.0 +
-        (kProgressionRampMaxBonus *
-         (static_cast<double>(capped_lvl - kProgressionRampStartLevel) / kProgressionRampSpan) *
-         t_frac);
-    if (max_level > kMaxLevelRetail && party_avg_level > kMaxLevelRetail)
-    {
-        const double over = static_cast<double>(party_avg_level - kMaxLevelRetail);
-        pressure *= 1.0 + (kPostGameLogCoeff * std::log(1.0 + (over / kPostGameLogKnee)) *
-                           (0.5 + (0.5 * t_frac)));
-    }
-    return pressure;
+    const auto over = static_cast<double>(party_avg_level - kMaxLevelRetail);
+    return 1.0 + (kPostGameLogCoeff * std::log(1.0 + (over / kPostGameLogKnee)) * t_frac);
 }
 
 [[nodiscard]] inline WorldTierProfile EvalWorldTierProfile(int raw_tier, int party_avg_level = 1,
@@ -308,16 +319,17 @@ struct WorldTierProfile
     {
         const auto e = static_cast<double>(t);
         const double pressure = EvalDragonTrialProgression(t, party_avg_level, max_level);
-        const double core = std::pow(kWorldTierPosCoreBase, e) * pressure;
+        const double sqrt_pressure = std::sqrt(pressure);
         return WorldTierProfile{
             .tier = t,
             .hp_mult = std::pow(kWorldTierPosHpBase, e) * pressure,
-            .ap_mult = std::pow(kWorldTierPosApBase, e) * pressure,
-            .core_mult = core,
-            .agi_mult = std::pow(kWorldTierPosAgiBase, e) * std::sqrt(pressure),
-            .ability_mult = core,
-            .exp_mult = std::pow(kWorldTierPosExpBase, e) * pressure,
-            .zenny_mult = std::pow(kWorldTierPosZennyBase, e) * pressure,
+            .ap_mult = std::pow(kWorldTierPosApBase, e) * sqrt_pressure,
+            .core_mult = std::pow(kWorldTierPosCoreBase, e) * sqrt_pressure,
+            .def_mult = std::pow(kWorldTierPosDefBase, e),
+            .agi_mult = std::pow(kWorldTierPosAgiBase, e),
+            .ability_mult = std::pow(kWorldTierPosAbilityBase, e) * sqrt_pressure,
+            .exp_mult = std::pow(kWorldTierPosExpBase, e),
+            .zenny_mult = std::pow(kWorldTierPosZennyBase, e),
             .pack_delta = t / kWorldTierPosPackDivisor,
             .rate_bonus_pct = t * kWorldTierPosRateBonusPerTier,
         };
@@ -330,6 +342,7 @@ struct WorldTierProfile
         .hp_mult = std::pow(kWorldTierNegHpBase, u),
         .ap_mult = core,
         .core_mult = core,
+        .def_mult = core,
         .agi_mult = std::pow(kWorldTierNegAgiBase, u),
         .ability_mult = core,
         .exp_mult = rew,
@@ -463,40 +476,40 @@ struct EnemyTierExponents
 };
 
 inline constexpr EnemyTierExponents kNormalTierExponents{
-    .hp = 1.18,
-    .ap = 0.88,
-    .power = 0.90,
-    .defense = 0.83,
-    .agility = 0.58,
-    .intelligence = 0.88,
+    .hp = 1.08,
+    .ap = 0.80,
+    .power = 0.86,
+    .defense = 0.74,
+    .agility = 0.50,
+    .intelligence = 0.80,
     .ability = 0.40,
 };
 inline constexpr EnemyTierExponents kMiniBossTierExponents{
-    .hp = 1.24,
-    .ap = 0.92,
-    .power = 0.94,
-    .defense = 0.86,
-    .agility = 0.60,
-    .intelligence = 0.92,
-    .ability = 0.45,
+    .hp = 1.12,
+    .ap = 0.84,
+    .power = 0.88,
+    .defense = 0.76,
+    .agility = 0.52,
+    .intelligence = 0.83,
+    .ability = 0.44,
 };
 inline constexpr EnemyTierExponents kMajorBossTierExponents{
-    .hp = 1.30,
-    .ap = 0.96,
-    .power = 0.97,
-    .defense = 0.88,
-    .agility = 0.62,
-    .intelligence = 0.95,
-    .ability = 0.50,
+    .hp = 1.16,
+    .ap = 0.86,
+    .power = 0.90,
+    .defense = 0.78,
+    .agility = 0.54,
+    .intelligence = 0.85,
+    .ability = 0.47,
 };
 inline constexpr EnemyTierExponents kSuperBossTierExponents{
-    .hp = 1.36,
-    .ap = 1.00,
-    .power = 1.00,
-    .defense = 0.90,
-    .agility = 0.65,
-    .intelligence = 0.98,
-    .ability = 0.55,
+    .hp = 1.20,
+    .ap = 0.88,
+    .power = 0.92,
+    .defense = 0.80,
+    .agility = 0.56,
+    .intelligence = 0.87,
+    .ability = 0.50,
 };
 
 [[nodiscard]] constexpr EnemyTierExponents GetEnemyTierExponents(EnemyEncounterTier tier) noexcept
@@ -558,7 +571,9 @@ inline constexpr double kBossApExponent = kMajorBossTierExponents.ap;
 inline constexpr double kBossCoreStatExponent = kMajorBossTierExponents.power;
 inline constexpr double kBossAgiExponent = kMajorBossTierExponents.agility;
 inline constexpr double kBossAbilityExponent = kMajorBossTierExponents.ability;
-inline constexpr double kBossDragonTrialBonusPerTier = 0.03;
+inline constexpr double kBossDragonTrialHpBonusPerTier = 0.015;
+inline constexpr double kBossDragonTrialOffBonusPerTier = 0.008;
+inline constexpr double kBossDragonTrialBonusPerTier = kBossDragonTrialHpBonusPerTier;
 inline constexpr std::int64_t kBossRewardBonusPct = 25;
 inline constexpr double kEnemyExpExponent = 2.00;
 inline constexpr double kEnemyZennyExponent = 1.60;
@@ -581,7 +596,7 @@ inline constexpr double kOverdriveCritBonusPct = 6.0;
 inline constexpr std::int32_t kOverdriveSpellCritBonusPct = 4;
 inline constexpr std::int32_t kOverdriveComebackBonusPct = 6;
 inline constexpr std::int32_t kOverdrivePartyEdgeBonusPct = 4;
-inline constexpr double kOverdriveBossPressureMult = 1.06;
+inline constexpr double kOverdriveBossPressureMult = 1.04;
 
 // Spell critting constants shared between settings, combat hooks, and tests.
 inline constexpr int kSpellCritPercentMin = 0;
@@ -776,7 +791,7 @@ inline constexpr std::array<ScaleCurveProfile, 5> kScaleCurveProfiles = {{
         .party_edge_pct = 2,
         .opposed_min_pct = 78,
         .opposed_max_pct = 128,
-        .boss_pressure_mult = 1.08,
+        .boss_pressure_mult = 1.05,
         .post_table_exp = 1.14,
     },
     // 4: Overdrive - heroic high-power curve with escalated boss counter-pressure
@@ -791,7 +806,7 @@ inline constexpr std::array<ScaleCurveProfile, 5> kScaleCurveProfiles = {{
         .party_edge_pct = 10,
         .opposed_min_pct = 84,
         .opposed_max_pct = 126,
-        .boss_pressure_mult = 1.12,
+        .boss_pressure_mult = 1.08,
         .post_table_exp = 1.06,
     },
 }};
@@ -1236,8 +1251,8 @@ ScalePercentRoundPositive(std::int64_t value, std::int64_t percent, std::int64_t
     constexpr double kDynLvlKneeLate = 70.0;
     constexpr double kBalLvlKneeEarly = 25.0;
     constexpr double kBalLvlKneeLate = 75.0;
-    constexpr double kOverdriveLvlMidBoost = 0.18;
-    constexpr double kDynLvlMidBoost = 0.12;
+    constexpr double kOverdriveLvlMidBoost = 0.09;
+    constexpr double kDynLvlMidBoost = 0.06;
     constexpr double kDynLvlMidExp = 1.35;
     constexpr double kDynLvlLateExp = 0.68;
     if (curve == ScaleCurve::Dynamic || curve == ScaleCurve::Overdrive)
@@ -1331,6 +1346,117 @@ ScalePercentRoundPositive(std::int64_t value, std::int64_t percent, std::int64_t
     return kPercent - (((inv * inv) + 25) / 50);
 }
 
+[[nodiscard]] constexpr std::int64_t EvalTrueHitAboveHalf(std::int64_t pct) noexcept
+{
+    constexpr std::int64_t kHalfPercent = kPercent / 2;
+    const std::int64_t p = std::clamp<std::int64_t>(pct, 0, kPercent);
+    return p > kHalfPercent ? EvalTrueHit2RN(p) : p;
+}
+
+inline constexpr double kHitAgiScale = 16.0;
+inline constexpr double kEvadeAgiScale = 22.0;
+inline constexpr double kHitEvadeAgiAnchor = 30.0;
+inline constexpr std::int64_t kHitLevelStepDivisor = 4;
+inline constexpr std::int64_t kHitLevelDeltaLimit = 5;
+inline constexpr std::int64_t kHitEvasionPenaltyCap = 18;
+inline constexpr std::int64_t kHitMinPct = 25;
+inline constexpr std::int64_t kEvadeMaxPct = 65;
+inline constexpr std::int64_t kHitModernBonusPct = 3;
+inline constexpr std::int64_t kHitLuckyBonusPct = 7;
+inline constexpr std::int64_t kEvadeModernBonusPct = 4;
+inline constexpr std::int64_t kEvadeLuckyBonusPct = 8;
+inline constexpr std::int64_t kEvadeOverdriveBonusPct = 3;
+inline constexpr std::int64_t kEnemyPhysicalOpposedMaxPct = 100;
+inline constexpr std::int64_t kEnemyMagicOpposedMaxPct = 112;
+
+struct HitChanceRequest
+{
+    std::int64_t raw_accuracy = kPercent;
+    std::int64_t atk_agi = 0;
+    std::int64_t def_agi = 0;
+    std::int64_t def_evasion = 0;
+    std::int32_t atk_level = 0;
+    std::int32_t def_level = 0;
+    bool is_party_attacker = false;
+    bool modern_rng = false;
+    bool lucky_rng = false;
+};
+
+[[nodiscard]] inline std::int64_t EvalPhysicalHitChancePct(const HitChanceRequest& req) noexcept
+{
+    const std::int64_t base = std::clamp<std::int64_t>(req.raw_accuracy, 1, kPercent);
+    const double agi_sum = static_cast<double>(std::max<std::int64_t>(0, req.atk_agi)) +
+                           static_cast<double>(std::max<std::int64_t>(0, req.def_agi)) +
+                           kHitEvadeAgiAnchor;
+    const std::int64_t agi_delta =
+        std::llround(kHitAgiScale * static_cast<double>(req.atk_agi - req.def_agi) / agi_sum);
+    const std::int64_t lvl_delta =
+        (req.atk_level > 0 && req.def_level > 0)
+            ? std::clamp<std::int64_t>((req.atk_level - req.def_level) / kHitLevelStepDivisor,
+                                       -kHitLevelDeltaLimit, kHitLevelDeltaLimit)
+            : 0;
+    const std::int64_t def_eva_pen = std::min<std::int64_t>(
+        kHitEvasionPenaltyCap, std::max<std::int64_t>(0, req.def_evasion) / 2);
+    std::int64_t rng_bonus = 0;
+    if (req.is_party_attacker)
+    {
+        if (req.lucky_rng)
+        {
+            rng_bonus = kHitLuckyBonusPct;
+        }
+        else if (req.modern_rng)
+        {
+            rng_bonus = kHitModernBonusPct;
+        }
+    }
+    const std::int64_t raw = std::clamp<std::int64_t>(
+        base + agi_delta + lvl_delta - def_eva_pen + rng_bonus, kHitMinPct, kPercent);
+    return (req.is_party_attacker && (req.modern_rng || req.lucky_rng)) ? EvalTrueHitAboveHalf(raw)
+                                                                        : raw;
+}
+
+struct EvadeChanceRequest
+{
+    std::int64_t raw_evasion = 0;
+    std::int64_t atk_agi = 0;
+    std::int64_t def_agi = 0;
+    std::int64_t atk_accuracy = kPercent;
+    bool is_party_defender = false;
+    bool modern_rng = false;
+    bool lucky_rng = false;
+    bool overdrive_scaling = false;
+};
+
+[[nodiscard]] inline std::int64_t EvalPhysicalEvadeChancePct(const EvadeChanceRequest& req) noexcept
+{
+    const std::int64_t base = std::clamp<std::int64_t>(req.raw_evasion, 0, kPercent);
+    const double agi_sum = static_cast<double>(std::max<std::int64_t>(0, req.def_agi)) +
+                           static_cast<double>(std::max<std::int64_t>(0, req.atk_agi)) +
+                           kHitEvadeAgiAnchor;
+    const std::int64_t agi_delta =
+        std::llround(kEvadeAgiScale * static_cast<double>(req.def_agi - req.atk_agi) / agi_sum);
+    const std::int64_t acc_gap = (req.atk_accuracy > 0 && req.atk_accuracy < kPercent)
+                                     ? ((kPercent - req.atk_accuracy) / 2)
+                                     : 0;
+    std::int64_t rng_bonus = 0;
+    if (req.is_party_defender)
+    {
+        if (req.lucky_rng)
+        {
+            rng_bonus = kEvadeLuckyBonusPct;
+        }
+        else if (req.modern_rng)
+        {
+            rng_bonus = kEvadeModernBonusPct;
+        }
+    }
+    const std::int64_t od_bonus =
+        (req.is_party_defender && req.overdrive_scaling) ? kEvadeOverdriveBonusPct : 0;
+    const std::int64_t floor_eva = base > 0 ? std::max<std::int64_t>(1, base / 2) : 0;
+    return std::clamp<std::int64_t>(base + agi_delta + acc_gap + rng_bonus + od_bonus, floor_eva,
+                                    kEvadeMaxPct);
+}
+
 [[nodiscard]] constexpr double EvalRationalMitigation(double stat, double k_scale) noexcept
 {
     if (stat <= 0.0 || k_scale <= 0.0)
@@ -1397,8 +1523,8 @@ ScaleCombatPercentWithCurve(std::int64_t raw_stat, std::int64_t soft_cap, std::i
     {
         return value;
     }
-    const double ratio = (static_cast<double>(target_level) + kEnemyLevelAnchor) /
-                         (static_cast<double>(base_level) + kEnemyLevelAnchor);
+    const double ratio = EvalEffectiveGrowthLevel(static_cast<double>(target_level)) /
+                         EvalEffectiveGrowthLevel(static_cast<double>(base_level));
     const double raw = static_cast<double>(value) * std::pow(ratio, exponent);
     if (!std::isfinite(raw))
     {
@@ -1437,7 +1563,7 @@ ScaleCombatPercentWithCurve(std::int64_t raw_stat, std::int64_t soft_cap, std::i
     {
         return value;
     }
-    const double ratio = (eff_target + kEnemyLevelAnchor) / (eff_base + kEnemyLevelAnchor);
+    const double ratio = EvalEffectiveGrowthLevel(eff_target) / EvalEffectiveGrowthLevel(eff_base);
     const double raw = static_cast<double>(value) * std::pow(ratio, exponent);
     if (!std::isfinite(raw))
     {
@@ -1516,7 +1642,34 @@ ScaleCombatPercentWithCurve(std::int64_t raw_stat, std::int64_t soft_cap, std::i
 [[nodiscard]] constexpr double BossDragonTrialMult(int tier, bool is_boss) noexcept
 {
     return (is_boss && tier > kWorldTierNeutral)
-               ? (1.0 + (kBossDragonTrialBonusPerTier *
+               ? (1.0 + (kBossDragonTrialHpBonusPerTier *
+                         static_cast<double>(std::min(tier, kWorldTierMax))))
+               : 1.0;
+}
+
+[[nodiscard]] constexpr double BossDragonTrialStatMult(int tier, bool is_boss,
+                                                       EnemyStatKind kind) noexcept
+{
+    if (!is_boss || tier <= kWorldTierNeutral)
+    {
+        return 1.0;
+    }
+    const auto t = static_cast<double>(std::min(tier, kWorldTierMax));
+    if (kind == EnemyStatKind::Hp)
+    {
+        return 1.0 + (kBossDragonTrialHpBonusPerTier * t);
+    }
+    if (kind == EnemyStatKind::Power || kind == EnemyStatKind::Intelligence)
+    {
+        return 1.0 + (kBossDragonTrialOffBonusPerTier * t);
+    }
+    return 1.0;
+}
+
+[[nodiscard]] constexpr double BossDragonTrialAbilityMult(int tier, bool is_boss) noexcept
+{
+    return (is_boss && tier > kWorldTierNeutral)
+               ? (1.0 + (kBossDragonTrialOffBonusPerTier *
                          static_cast<double>(std::min(tier, kWorldTierMax))))
                : 1.0;
 }
@@ -1800,10 +1953,11 @@ struct EnemyStatScaleRequest
         return p.hp_mult;
     case EnemyStatKind::Ap:
         return p.ap_mult;
+    case EnemyStatKind::Defense:
+        return p.def_mult;
     case EnemyStatKind::Agility:
         return p.agi_mult;
     case EnemyStatKind::Power:
-    case EnemyStatKind::Defense:
     case EnemyStatKind::Intelligence:
     default:
         return p.core_mult;
@@ -1832,12 +1986,11 @@ struct EnemyStatScaleRequest
     }
     if (req.world_tier != kWorldTierNeutral)
     {
-        double mult = WorldTierStatMult(
-            EvalWorldTierProfile(req.world_tier, req.effective_level, kMaxLevelUnlocked), req.kind);
-        if (req.kind != EnemyStatKind::Ap && req.kind != EnemyStatKind::Agility)
-        {
-            mult *= BossDragonTrialMult(req.world_tier, is_boss);
-        }
+        const double mult =
+            WorldTierStatMult(
+                EvalWorldTierProfile(req.world_tier, req.effective_level, kMaxLevelUnlocked),
+                req.kind) *
+            BossDragonTrialStatMult(req.world_tier, is_boss, req.kind);
         out = EvalCurveFactor(out, mult, EnemyStatCap(req.kind));
     }
     if (is_boss && (level_changed || req.world_tier > kWorldTierNeutral) &&
@@ -1924,7 +2077,7 @@ struct AbilityScaleRequest
     if (req.world_tier != kWorldTierNeutral)
     {
         const double mult = EvalWorldTierProfile(req.world_tier).ability_mult *
-                            BossDragonTrialMult(req.world_tier, is_boss);
+                            BossDragonTrialAbilityMult(req.world_tier, is_boss);
         out = EvalCurveFactor(out, mult, req.cap);
     }
     const bool scaled = req.enemy_base_level > 0 && req.enemy_effective_level > 0 &&
@@ -1953,6 +2106,20 @@ struct AbilityScaleRequest
     return ApplyOpposedModifier(base, atk_stat, def_stat, pct, req.curve, req.cap);
 }
 
+[[nodiscard]] inline std::int64_t
+ApplyEnemyOpposedModifier(std::int64_t value, std::int64_t atk_stat, std::int64_t def_stat,
+                          std::int32_t scaling_pct, ScaleCurve curve, std::int64_t cap,
+                          std::int64_t max_upward_pct) noexcept
+{
+    const std::int64_t raw_pct = EvalOpposedFactorPct(atk_stat, def_stat, scaling_pct, curve);
+    const std::int64_t clamped_pct = std::min(raw_pct, max_upward_pct);
+    if (clamped_pct == kPercent)
+    {
+        return value;
+    }
+    return ScalePercentRoundPositive(value, clamped_pct, cap);
+}
+
 [[nodiscard]] inline std::int64_t ScaleAbilityDamage(const AbilityScaleRequest& req) noexcept
 {
     if (req.value <= 0 || (!req.is_party && req.tier == EnemyEncounterTier::ScriptedEvent))
@@ -1966,10 +2133,9 @@ struct AbilityScaleRequest
     case AbilityScaleCategory::Dragon:
         if (!req.is_party)
         {
-            // Zero enemy spell triple-dipping: base power + bounded opposed only.
-            return ApplyOpposedModifier(ScaleEnemyBaseAbility(req), req.attacker.intelligence,
-                                        req.defender.intelligence, req.magic_int_scaling, req.curve,
-                                        req.cap);
+            return ApplyEnemyOpposedModifier(ScaleEnemyBaseAbility(req), req.attacker.intelligence,
+                                             req.defender.intelligence, req.magic_int_scaling,
+                                             req.curve, req.cap, kEnemyMagicOpposedMaxPct);
         }
         return ScalePartyAbilityByStat(req, req.attacker.intelligence, req.defender.intelligence,
                                        kMagicIntSoftCap, profile.magic_cap_pct, kMagicIntHalfK,
@@ -1984,9 +2150,8 @@ struct AbilityScaleRequest
         const std::int64_t def = EvalPhysicalDefenderStat(req.defender);
         if (!req.is_party)
         {
-            // Zero enemy physical double-dipping: enemy PWR is already scaled via ScaleEnemyStat.
-            return ApplyOpposedModifier(req.value, atk, def, req.skill_pwr_scaling, req.curve,
-                                        req.cap);
+            return ApplyEnemyOpposedModifier(req.value, atk, def, req.skill_pwr_scaling, req.curve,
+                                             req.cap, kEnemyPhysicalOpposedMaxPct);
         }
         return ScalePartyAbilityByStat(req, atk, def, kSkillStatSoftCap, profile.skill_cap_pct,
                                        kSkillPwrHalfK, req.skill_pwr_scaling);
@@ -2001,8 +2166,13 @@ struct AbilityScaleRequest
                                    req.magic_int_scaling, true, req.curve, req.extra_edge_pct,
                                    req.comeback_pct, req.cap, req.overdrive_scaling)
                 : req.value;
-        return ApplyOpposedModifier(base, req.attacker.max_hp, EvalBreathDefenderStat(req.defender),
-                                    setting, req.curve, req.cap);
+        return req.is_party
+                   ? ApplyOpposedModifier(base, req.attacker.max_hp,
+                                          EvalBreathDefenderStat(req.defender), setting, req.curve,
+                                          req.cap)
+                   : ApplyEnemyOpposedModifier(base, req.attacker.max_hp,
+                                               EvalBreathDefenderStat(req.defender), setting,
+                                               req.curve, req.cap, kEnemyMagicOpposedMaxPct);
     }
     case AbilityScaleCategory::DrainHp:
     {
@@ -2013,8 +2183,9 @@ struct AbilityScaleRequest
         const std::int32_t pct = phys ? req.skill_pwr_scaling : req.magic_int_scaling;
         if (!req.is_party)
         {
-            return ApplyOpposedModifier(ScaleEnemyBaseAbility(req), atk, def, pct, req.curve,
-                                        req.cap);
+            return ApplyEnemyOpposedModifier(
+                ScaleEnemyBaseAbility(req), atk, def, pct, req.curve, req.cap,
+                phys ? kEnemyPhysicalOpposedMaxPct : kEnemyMagicOpposedMaxPct);
         }
         return ScalePartyAbilityByStat(req, atk, def, phys ? kSkillStatSoftCap : kMagicIntSoftCap,
                                        phys ? profile.skill_cap_pct : profile.magic_cap_pct,
@@ -2023,9 +2194,9 @@ struct AbilityScaleRequest
     case AbilityScaleCategory::DrainAp:
         if (!req.is_party)
         {
-            return ApplyOpposedModifier(ScaleEnemyBaseAbility(req), req.attacker.intelligence,
-                                        req.defender.intelligence, req.magic_int_scaling, req.curve,
-                                        req.cap);
+            return ApplyEnemyOpposedModifier(ScaleEnemyBaseAbility(req), req.attacker.intelligence,
+                                             req.defender.intelligence, req.magic_int_scaling,
+                                             req.curve, req.cap, kEnemyMagicOpposedMaxPct);
         }
         return ScalePartyAbilityByStat(req, req.attacker.intelligence, req.defender.intelligence,
                                        kMagicIntSoftCap, profile.magic_cap_pct * kDrainApCapScale,

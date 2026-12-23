@@ -504,19 +504,19 @@ void CheckUnifiedEnemyStatExponents()
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Hp,
                               .base_level = 10,
-                              .effective_level = 20}) == 204);
+                              .effective_level = 20}) == 192);
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Hp,
                               .base_level = 10,
-                              .effective_level = 60}) == 694);
+                              .effective_level = 60}) == 443);
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Ap,
                               .base_level = 10,
-                              .effective_level = 20}) == 170);
+                              .effective_level = 20}) == 162);
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Power,
                               .base_level = 10,
-                              .effective_level = 20}) == 173);
+                              .effective_level = 20}) == 168);
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Defense,
                               .base_level = 10,
@@ -528,7 +528,7 @@ void CheckUnifiedEnemyStatExponents()
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Agility,
                               .base_level = 10,
-                              .effective_level = 20}) == 142);
+                              .effective_level = 20}) == 135);
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Hp,
                               .base_level = 10,
@@ -707,13 +707,47 @@ void CheckWorldTierAndHyperbolicCap()
     CHECK(std99.hp_mult == 1.0 && std99.exp_mult == 1.0 && std99.pack_delta == 0);
     CHECK(std200.hp_mult == 1.0 && std200.core_mult == 1.0 && std200.rate_bonus_pct == 0);
     const sc::WorldTierProfile whelp5 = sc::EvalWorldTierProfile(-5, 30, 99);
-    CHECK(whelp5.hp_mult < 0.40 && whelp5.core_mult < 0.60 && whelp5.exp_mult >= 0.65);
+    CHECK(whelp5.hp_mult < 0.55 && whelp5.core_mult < 0.70 && whelp5.exp_mult >= 0.70);
     const sc::WorldTierProfile brood8_30 = sc::EvalWorldTierProfile(8, 30, 99);
     const sc::WorldTierProfile brood8_99 = sc::EvalWorldTierProfile(8, 99, 99);
     const sc::WorldTierProfile kaiser16_180 = sc::EvalWorldTierProfile(16, 180, 255);
-    CHECK(brood8_30.hp_mult > 4.5 && brood8_30.pack_delta == 2 && brood8_30.rate_bonus_pct == 64);
-    CHECK(brood8_99.hp_mult > brood8_30.hp_mult && brood8_99.exp_mult > brood8_30.exp_mult);
+    CHECK(brood8_30.hp_mult > 2.0 && brood8_30.def_mult < brood8_30.hp_mult &&
+          brood8_30.pack_delta == 2 && brood8_30.rate_bonus_pct == 64);
+    CHECK(brood8_99.hp_mult == brood8_30.hp_mult && brood8_99.exp_mult == brood8_30.exp_mult);
     CHECK(kaiser16_180.hp_mult > brood8_99.hp_mult && kaiser16_180.exp_mult > brood8_99.exp_mult);
+    CHECK(sc::EvalEffectiveGrowthLevel(40.0) == 42.0);
+    CHECK(std::abs(sc::EvalEffectiveGrowthLevel(99.0) - 58.52) < 1e-6);
+    CHECK(std::abs(sc::EvalEffectiveGrowthLevel(255.0) - 80.36) < 1e-6);
+    CHECK(sc::EvalTrueHitAboveHalf(40) == 40);
+    CHECK(sc::EvalTrueHitAboveHalf(90) == 98);
+    CHECK(sc::EvalPhysicalHitChancePct({.raw_accuracy = 90,
+                                        .atk_agi = 40,
+                                        .def_agi = 20,
+                                        .def_evasion = 10,
+                                        .atk_level = 20,
+                                        .def_level = 20,
+                                        .is_party_attacker = true,
+                                        .modern_rng = true}) >= 90);
+    CHECK(sc::EvalPhysicalEvadeChancePct({.raw_evasion = 12,
+                                          .atk_agi = 20,
+                                          .def_agi = 60,
+                                          .atk_accuracy = 90,
+                                          .is_party_defender = true,
+                                          .modern_rng = true}) <= sc::kEvadeMaxPct);
+    const sc::CombatStatBlock strong_enemy{.power = 400, .intelligence = 400};
+    const sc::CombatStatBlock weak_party{.defense = 50, .intelligence = 50};
+    CHECK(sc::ScaleAbilityDamage({.value = 100,
+                                  .category = sc::AbilityScaleCategory::PhysicalAttack,
+                                  .attacker = strong_enemy,
+                                  .defender = weak_party,
+                                  .skill_pwr_scaling = 125,
+                                  .is_party = false}) <= 100);
+    CHECK(sc::ScaleAbilityDamage({.value = 100,
+                                  .category = sc::AbilityScaleCategory::MagicAttack,
+                                  .attacker = strong_enemy,
+                                  .defender = weak_party,
+                                  .magic_int_scaling = 125,
+                                  .is_party = false}) <= 112);
 }
 
 void CheckBossStatScaling()
