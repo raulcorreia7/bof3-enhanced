@@ -319,6 +319,36 @@ void TestAndroidRenderCompat()
     CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::High);
     caps.supports_msaa_4x = true;
     CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::Ultra);
+
+    // Applicable in-world light sources: on for camps, mines, battles, interiors, chrysm flag,
+    // and landmark luminous exteriors; off for World Map, road, water, desert, generic fields.
+    for (const SceneEnvironment region :
+         {SceneCamp, SceneMine, SceneBattle, SceneOutdoorBattle, SceneDefault})
+    {
+        FieldEnvironment env{};
+        env.region = region;
+        CHECK(detail::HasApplicableSceneLightSources(env));
+    }
+    for (const SceneEnvironment region : {SceneMap, SceneRoad, SceneWater, SceneDesert})
+    {
+        FieldEnvironment env{};
+        env.region = region;
+        CHECK(!detail::HasApplicableSceneLightSources(env));
+        env.flags = SceneEnvFlagChrysm;
+        CHECK(detail::HasApplicableSceneLightSources(env));
+    }
+    {
+        FieldEnvironment plain_field{};
+        plain_field.region = SceneOutdoor;
+        plain_field.area_id = 1U;
+        CHECK(!detail::HasApplicableSceneLightSources(plain_field));
+        for (const std::uint16_t landmark :
+             std::to_array<std::uint16_t>({42U, 48U, 76U, 82U, 138U, 139U, 143U, 145U, 188U, 190U}))
+        {
+            plain_field.area_id = landmark;
+            CHECK(detail::HasApplicableSceneLightSources(plain_field));
+        }
+    }
 }
 
 void CheckWidescreenLayerClip(int extra)

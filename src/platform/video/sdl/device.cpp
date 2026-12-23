@@ -1980,6 +1980,60 @@ void ClearAuxLightPages(GPUContext& gpu, std::size_t index, unsigned width, cons
     }
 }
 
+bool IsLuminousExteriorArea(std::uint16_t area_id) noexcept
+{
+    constexpr std::uint16_t kMomoTowerOutside = 42U;
+    constexpr std::uint16_t kMomoTowerTop = 48U;
+    constexpr std::uint16_t kLighthouseOutside = 76U;
+    constexpr std::uint16_t kAngelTowerOutside = 82U;
+    constexpr std::uint16_t kFactoryOutside = 138U;
+    constexpr std::uint16_t kFactoryOutsideSecond = 139U;
+    constexpr std::uint16_t kDragnierSurface = 143U;
+    constexpr std::uint16_t kColonyOutside = 145U;
+    constexpr std::uint16_t kBlackShip = 188U;
+    constexpr std::uint16_t kDevSanctuary = 190U;
+    switch (area_id)
+    {
+    case kMomoTowerOutside:
+    case kMomoTowerTop:
+    case kLighthouseOutside:
+    case kAngelTowerOutside:
+    case kFactoryOutside:
+    case kFactoryOutsideSecond:
+    case kDragnierSurface:
+    case kColonyOutside:
+    case kBlackShip:
+    case kDevSanctuary:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool HasApplicableSceneLightSources(const FieldEnvironment& env) noexcept
+{
+    if ((env.flags & SceneEnvFlagChrysm) != 0U)
+    {
+        return true;
+    }
+    switch (env.region)
+    {
+    case SceneCamp:
+    case SceneMine:
+    case SceneBattle:
+    case SceneOutdoorBattle:
+    case SceneDefault:
+        return true;
+    case SceneMap:
+    case SceneRoad:
+    case SceneWater:
+    case SceneDesert:
+        return false;
+    default:
+        return IsLuminousExteriorArea(env.area_id);
+    }
+}
+
 void BeginLightPage(FieldEnvironment environment)
 {
     auto& gpu = ActiveGPU();
@@ -2005,7 +2059,7 @@ void BeginLightPage(FieldEnvironment environment)
     gpu.present.light_pages[index] = true;
     gpu.present.light_page_tick[index] = CurrentVideoTick();
     gpu.present.light_sources[index] =
-        (gpu.present.radiance_cascades != 0) && (environment.region == SceneCamp);
+        (gpu.present.radiance_cascades != 0) && HasApplicableSceneLightSources(environment);
     gpu.present.material_normal_pages[index] = false;
     gpu.present.battle_reveal_pages[index] = false;
     gpu.present.battle_reveal_midpoint_pages[index] = false;
