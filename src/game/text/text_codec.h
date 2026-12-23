@@ -32,4 +32,6 @@ TranslateRuns(TextForm form, std::span<const std::uint8_t> bytes, std::string_vi
 [[nodiscard]] std::optional<std::string> DecodeText(TextForm form,
                                                     std::span<const std::uint8_t> bytes);
 [[nodiscard]] bool SameTextControls(std::string_view original, std::string_view translated);
+[[nodiscard]] bool HasBalancedControls(std::string_view text);
+[[nodiscard]] std::string FormatControlMarkers(std::string_view text);
 }
