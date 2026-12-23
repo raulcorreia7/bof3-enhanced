@@ -45,7 +45,7 @@ class WorkflowValidationTest(unittest.TestCase):
 
     def test_workflows_and_actions_parse_and_pin_third_party_actions(self) -> None:
         files = self._iter_yaml_files()
-        self.assertGreaterEqual(len(files), 8)
+        self.assertGreaterEqual(len(files), 7)
         for path in files:
             doc = yaml.safe_load(path.read_text(encoding="utf-8"))
             self.assertIsInstance(doc, dict, str(path))
@@ -92,7 +92,7 @@ class WorkflowValidationTest(unittest.TestCase):
 
     def test_every_workflow_job_uses_garm_native_runs_on_expression(self) -> None:
         wf_dir = REPO_ROOT / ".github/workflows"
-        for wf_name in ("check.yml", "release.yml", "android.yml", "desktop.yml"):
+        for wf_name in ("check.yml", "release.yml", "android.yml"):
             text = (wf_dir / wf_name).read_text(encoding="utf-8")
             self.assertNotIn("resolve-runners", text, wf_name)
             self.assertNotIn("RUNNER_PROBE_TOKEN", text, wf_name)
@@ -128,7 +128,7 @@ class WorkflowValidationTest(unittest.TestCase):
         inputs = on_section["workflow_call"]["inputs"]
         self.assertEqual(inputs["skip_release_duplicates"]["type"], "boolean")
         self.assertIs(inputs["skip_release_duplicates"]["default"], False)
-        for job_name in ("windows-build", "android", "macos"):
+        for job_name in ("windows-build", "android", "macos", "linux-asan", "linux-clang"):
             self.assertIn(
                 "inputs.skip_release_duplicates != true",
                 str(check_doc["jobs"][job_name]["if"]),

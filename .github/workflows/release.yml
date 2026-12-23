@@ -1,5 +1,5 @@
 name: release
-# Builds bof3-enhanced on Linux x64, Windows x86/x64, macOS arm64, and Android.
+# Builds bof3-enhanced on Linux x64, Windows x64, macOS arm64, and Android arm64-v8a.
 # Linux ARM64 and macOS x64 are not released. Triggers on manual
 # workflow_dispatch or an explicit v* tag push, and always creates a DRAFT GitHub
 # Release for maintainer sign-off (never auto-publishes).
@@ -148,8 +148,6 @@ jobs:
             preset: linux-x64-release
           - target: windows-x64
             preset: windows-x64-mingw
-          - target: windows-x86
-            preset: windows-x86-mingw
     env:
       SDL_VIDEO_DRIVER: offscreen
       SDL_AUDIO_DRIVER: dummy
@@ -361,9 +359,9 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          for target in linux-x64 windows-x86 windows-x64 macos-arm64; do
+          for target in linux-x64 windows-x64 macos-arm64; do
             case "$target" in
-              windows-x86|windows-x64) ext=zip ;;
+              windows-x64) ext=zip ;;
               *) ext=tar.gz ;;
             esac
             archive="dist/bof3-enhanced-${VERSION}-${target}.${ext}"
@@ -374,9 +372,6 @@ jobs:
           done
           compgen -G "dist/bof3-enhanced-arm64-v8a-*.apk" >/dev/null || {
             echo "Missing Android arm64 APK" >&2; exit 1
-          }
-          compgen -G "dist/bof3-enhanced-x86_64-*.apk" >/dev/null || {
-            echo "Missing Android x86_64 APK" >&2; exit 1
           }
           if compgen -G "dist/*opening-60fps*.pk4" >/dev/null || compgen -G "dist/*opening-*.mpg" >/dev/null; then
             echo "Forbidden optional opening movie asset found in release dist/" >&2
