@@ -54,32 +54,57 @@ int UltrawideMotionTravelLimit(int base_travel) noexcept
     return ((base_travel * wide_w) + (kBaseWidth - 1)) / kBaseWidth;
 }
 
-bool SameSurface(std::span<const GPUVertex> a, std::span<const GPUVertex> b)
+bool IsCameraRotating(const psx::FieldCameraSnapshot& prev_cam,
+                      const psx::FieldCameraSnapshot& cur_cam) noexcept
+{
+    return prev_cam.valid && cur_cam.valid &&
+           (prev_cam.yaw != cur_cam.yaw || prev_cam.pitch != cur_cam.pitch ||
+            prev_cam.roll != cur_cam.roll);
+}
+
+struct SurfaceLimits
+{
+    int max_travel = 0;
+    int max_warp = 0;
+};
+
+SurfaceLimits ComputeSurfaceLimits(bool flat_2d, bool camera_rotating) noexcept
+{
+    // Flat 2D tiles keep tight thresholds for 16 px disambiguation; non-axis-aligned 3D
+    // perspective polygons scale allowed travel and warp with widescreen orbit width (clamped 2x).
+    constexpr int kFlatMaxTravel = 15;
+    constexpr int kFlatMaxWarp = 3;
+    constexpr int kPerspBaseTravel = 22;
+    constexpr int kPerspRotTravel = 34;
+    constexpr int kPerspBaseWarp = 6;
+    constexpr int kPerspRotWarp = 10;
+    if (flat_2d)
+    {
+        return {kFlatMaxTravel, kFlatMaxWarp};
+    }
+    return {UltrawideMotionTravelLimit(camera_rotating ? kPerspRotTravel : kPerspBaseTravel),
+            UltrawideMotionTravelLimit(camera_rotating ? kPerspRotWarp : kPerspBaseWarp)};
+}
+
+bool SameSurface(std::span<const GPUVertex> a, std::span<const GPUVertex> b, bool camera_rotating)
 {
     if (a.size() != b.size() || a.front().a != b.front().a)
     {
         return false;
     }
-    const bool flat_2d = AxisAligned(a) || AxisAligned(b);
-    // Flat 2D tiles keep tight thresholds for 16 px disambiguation; non-axis-aligned 3D
-    // perspective polygons scale allowed travel with widescreen orbit width (clamped to 2x).
-    constexpr int kFlatMaxTravel = 15;
-    constexpr int kPerspBaseTravel = 22;
-    const int max_travel = flat_2d ? kFlatMaxTravel : UltrawideMotionTravelLimit(kPerspBaseTravel);
-    const int max_warp = flat_2d ? 3 : 6;
+    const SurfaceLimits limits =
+        ComputeSurfaceLimits(AxisAligned(a) || AxisAligned(b), camera_rotating);
     const int dx = a.front().x - b.front().x;
     const int dy = a.front().y - b.front().y;
-    if (std::abs(dx) > max_travel || std::abs(dy) > max_travel)
-    {
-        return false;
-    }
-    if (!SameSurfaceUvAndTwin(a, b))
+    if (std::abs(dx) > limits.max_travel || std::abs(dy) > limits.max_travel ||
+        !SameSurfaceUvAndTwin(a, b))
     {
         return false;
     }
     for (std::size_t i = 0; i < a.size(); ++i)
     {
-        if (std::abs(a[i].x - b[i].x - dx) > max_warp || std::abs(a[i].y - b[i].y - dy) > max_warp)
+        if (std::abs(a[i].x - b[i].x - dx) > limits.max_warp ||
+            std::abs(a[i].y - b[i].y - dy) > limits.max_warp)
         {
             return false;
         }
@@ -531,23 +556,26 @@ bool DidMidpointMove(const GPUVertex& vertex, const GPUVertex& origin, const GPU
 
 bool WriteMidpointVertex(FieldMotion& motion, std::size_t index, const GPUVertex& origin,
                          const FieldMotion::PreProjVertex& origin_pre, const GPUVertex& current,
-                         const FieldMotion::PreProjVertex& current_pre, bool snap, bool record_frac,
-                         const CameraPairContext& cam) noexcept
+                         const FieldMotion::PreProjVertex& current_pre, bool corner_matched,
+                         bool snap, bool record_frac, const CameraPairContext& cam) noexcept
 {
     auto& vertex = motion.vertices[index];
     const bool has_persp = origin.projected.depth > 0.0F && current.projected.depth > 0.0F;
     const bool has_sub = origin.projected.depth != 0.0F && current.projected.depth != 0.0F;
     const FieldMotion::MotionDelta delta =
-        MakeMatchedDelta(origin, origin_pre, current, current_pre, has_sub, has_persp);
+        corner_matched
+            ? MakeMatchedDelta(origin, origin_pre, current, current_pre, has_sub, has_persp)
+            : MakeStaticDelta(current, current_pre, false);
     const bool use_preproj = cam.valid || (delta.from_preproj.valid && delta.to_preproj.valid);
     float mx = 0.0F;
     float my = 0.0F;
     float mz = -1.0F;
-    if (use_preproj && EvaluatePreProjPoint(delta, kMidpointAlpha, cam, false, mx, my, mz))
+    if (use_preproj &&
+        EvaluatePreProjPoint(delta, kMidpointAlpha, cam, !corner_matched, mx, my, mz))
     {
         ApplyPreProjMidpoint(vertex, origin, current, mx, my, mz, snap);
     }
-    else
+    else if (corner_matched)
     {
         ApplyFallbackMidpoint(vertex, origin, current, snap, has_sub, has_persp);
     }
@@ -555,13 +583,14 @@ bool WriteMidpointVertex(FieldMotion& motion, std::size_t index, const GPUVertex
     {
         motion.batch_deltas[index] = delta;
     }
-    return DidMidpointMove(vertex, origin, current, has_sub);
+    return corner_matched && DidMidpointMove(vertex, origin, current, has_sub);
 }
 
 void SetFieldMidpoint(FieldMotion& motion, std::span<const GPUVertex> origin,
                       std::span<const FieldMotion::PreProjVertex> origin_pre,
                       std::span<const GPUVertex> current,
-                      std::span<const FieldMotion::PreProjVertex> current_pre)
+                      std::span<const FieldMotion::PreProjVertex> current_pre,
+                      std::span<const bool> corner_matched = {})
 {
     // Use one rounding rule for every shared edge. At 1x stay on the pixel grid
     // to avoid filtering sprites. Scaled targets can represent half pixels.
@@ -573,8 +602,9 @@ void SetFieldMidpoint(FieldMotion& motion, std::span<const GPUVertex> origin,
     bool moved = false;
     for (std::size_t i = 0; i < origin.size(); ++i)
     {
+        const bool is_matched = i < corner_matched.size() ? corner_matched[i] : true;
         moved |= WriteMidpointVertex(motion, base + i, origin[i], origin_pre[i], current[i],
-                                     current_pre[i], snap, record_frac, cam);
+                                     current_pre[i], is_matched, snap, record_frac, cam);
     }
     if (moved)
     {
@@ -593,7 +623,8 @@ int SurfaceTravel(std::span<const GPUVertex> a, std::span<const GPUVertex> b)
 }
 
 FieldMotion::Surface* FindPreviousSurface(FieldMotion::Page& previous, std::size_t bucket,
-                                          std::uint32_t key, std::span<const GPUVertex> points)
+                                          std::uint32_t key, std::span<const GPUVertex> points,
+                                          bool camera_rotating)
 {
     FieldMotion::Surface* match = nullptr;
     constexpr int kNoMatch = std::numeric_limits<int>::max();
@@ -605,7 +636,7 @@ FieldMotion::Surface* FindPreviousSurface(FieldMotion::Page& previous, std::size
         auto& surface = previous.surfaces[index - 1U];
         index = surface.next;
         if (surface.matched || surface.name != 0U || surface.key != key ||
-            !SameSurface(surface.Points(), points))
+            !SameSurface(surface.Points(), points, camera_rotating))
         {
             continue;
         }
@@ -852,6 +883,7 @@ bool TrackCorners(FieldMotion& motion, std::span<const GPUVertex> points,
 {
     std::array<GPUVertex, kQuadVertices> origin{};
     std::array<FieldMotion::PreProjVertex, kQuadVertices> origin_pre{};
+    std::array<bool, kQuadVertices> corner_matched{};
     auto& page = motion.current;
     bool all_matched = true;
     for (std::size_t i = 0; i < points.size(); ++i)
@@ -865,18 +897,21 @@ bool TrackCorners(FieldMotion& motion, std::span<const GPUVertex> points,
         {
             origin[i] = *previous.vertex;
             origin_pre[i] = *previous.preproj;
+            corner_matched[i] = true;
         }
         else
         {
             origin[i] = points[i];
             origin_pre[i] = preproj[i];
+            corner_matched[i] = false;
             all_matched = false;
         }
     }
     if (motion.rendering)
     {
         SetFieldMidpoint(motion, std::span{origin}.first(points.size()),
-                         std::span{origin_pre}.first(points.size()), points, preproj);
+                         std::span{origin_pre}.first(points.size()), points, preproj,
+                         std::span{corner_matched}.first(points.size()));
     }
     return all_matched;
 }
@@ -920,8 +955,10 @@ void TrackFieldSurface(FieldMotion& motion, std::span<const GPUVertex> points)
     {
         return;
     }
-    auto* match = name != 0U ? FindNamedSurface(motion.previous, bucket, surface)
-                             : FindPreviousSurface(motion.previous, bucket, key, points);
+    const bool camera_rotating = IsCameraRotating(motion.prev_camera, motion.cur_camera);
+    auto* match = name != 0U
+                      ? FindNamedSurface(motion.previous, bucket, surface)
+                      : FindPreviousSurface(motion.previous, bucket, key, points, camera_rotating);
     if (match == nullptr)
     {
         if (shared && all_matched)
@@ -940,24 +977,41 @@ void TrackFieldSurface(FieldMotion& motion, std::span<const GPUVertex> points)
     --motion.previous.remaining;
 }
 
-void AppendHalfPixelVertices(FieldMotion& motion, std::span<const GPUVertex> verts, bool is_overlay)
+void AppendHalfPixelVertices(FieldMotion& motion, std::span<const GPUVertex> verts, bool is_overlay,
+                             bool allow_reproj)
 {
     const bool record_frac = motion.fractional.valid && FractionalModeActive();
-    // Signed 11-bit positions fit in half-pixel units. Unmatched geometry stays at
-    // its endpoint. For matched quads the sum gives the exact midpoint in these units.
+    const bool snap = motion.scale == 1U;
+    const CameraPairContext cam =
+        allow_reproj ? BuildCameraPair(motion.prev_camera, motion.cur_camera, kMidpointAlpha)
+                     : CameraPairContext{};
+    // Signed 11-bit positions fit in half-pixel units. Matched vertices overwrite their
+    // slot later; unmatched 3D world vertices with pre-projection data reproject to cam.interp.
     for (std::size_t i = 0; i < verts.size(); ++i)
     {
         const auto& source = verts[i];
         auto& vertex = motion.vertices.emplace_back(source);
-        vertex.projected.x *= 2;
-        vertex.projected.y *= 2;
-        vertex.x = static_cast<std::int16_t>(vertex.x * 2);
-        vertex.y = static_cast<std::int16_t>(vertex.y * 2);
+        const auto pre = i < motion.pending_preproj.size() ? motion.pending_preproj[i]
+                                                           : FieldMotion::PreProjVertex{};
+        const FieldMotion::MotionDelta static_delta = MakeStaticDelta(source, pre, is_overlay);
+        float mx = 0.0F;
+        float my = 0.0F;
+        float mz = -1.0F;
+        if (allow_reproj && cam.valid && pre.valid &&
+            EvaluatePreProjPoint(static_delta, kMidpointAlpha, cam, true, mx, my, mz))
+        {
+            ApplyPreProjMidpoint(vertex, source, source, mx, my, mz, snap);
+        }
+        else
+        {
+            vertex.projected.x *= 2;
+            vertex.projected.y *= 2;
+            vertex.x = static_cast<std::int16_t>(vertex.x * 2);
+            vertex.y = static_cast<std::int16_t>(vertex.y * 2);
+        }
         if (record_frac)
         {
-            const auto pre = i < motion.pending_preproj.size() ? motion.pending_preproj[i]
-                                                               : FieldMotion::PreProjVertex{};
-            motion.batch_deltas.push_back(MakeStaticDelta(source, pre, is_overlay));
+            motion.batch_deltas.push_back(static_delta);
         }
     }
 }
@@ -1422,11 +1476,13 @@ void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured
         return;
     }
     const bool is_overlay = IsOverlayLayer(gpu, motion);
+    const bool main_world_offset =
+        !is_overlay && gpu.draw_offset_x == 0 && gpu.draw_offset_y == motion.page;
     if (motion.rendering)
     {
-        AppendHalfPixelVertices(motion, {verts, count}, is_overlay);
+        AppendHalfPixelVertices(motion, {verts, count}, is_overlay, main_world_offset);
     }
-    if (is_overlay || gpu.draw_offset_x != 0 || gpu.draw_offset_y != motion.page)
+    if (!main_world_offset)
     {
         return;
     }
@@ -1439,7 +1495,9 @@ void TrackFieldVertices(const GPUVertex* verts, std::size_t count, bool textured
     {
         return;
     }
-    if (textured || IsOpaqueFlatPolygon(verts) || motion.sources.front() != 0)
+    const bool world_poly_3d =
+        (verts->tpage & kTpagePolygonBit) != 0U && motion.pending_preproj[0].valid;
+    if (textured || IsOpaqueFlatPolygon(verts) || world_poly_3d || motion.sources.front() != 0)
     {
         TrackFieldSurface(motion, {verts, count});
     }

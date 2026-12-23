@@ -2094,7 +2094,10 @@ int RunGPUConformanceTest()
     TestHwBlendChainedExactnessForMode(4U, platform::AntiAliasMode::Msaa4x);
     TestFoldedTexturedQuad();
     TestHwBlendTexturedMixedStp();
+    TestSemiTransStpParityFiltering();
+    TestIsolatedOverlayTexturedSubtractive();
     TestGouraudLineAndDeferredMsaa();
+    TestRotatingCameraFieldMotion();
     TestGPUComputeUpscalersMatchCPU();
     TestGPUBusyCounters();
     RunModernRenderConformanceTests();
