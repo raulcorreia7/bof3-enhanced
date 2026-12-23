@@ -394,19 +394,19 @@ public final class DiscTest {
     }
 
     private static void testRendererAndVersionHelpers() {
-        if (!"auto".equals(Disc.sanitizeRendererMode(null))
-            || !"auto".equals(Disc.sanitizeRendererMode("bogus"))
+        if (!"vulkan".equals(Disc.defaultRendererMode(true))
+            || !"auto".equals(Disc.defaultRendererMode(false))) {
+            throw new AssertionError("defaultRendererMode returned unexpected value.");
+        }
+        if (!"vulkan".equals(Disc.sanitizeRendererMode(null))
+            || !"vulkan".equals(Disc.sanitizeRendererMode("bogus"))
             || !"vulkan".equals(Disc.sanitizeRendererMode(" Vulkan "))
-            || !"opengles".equals(Disc.sanitizeRendererMode("gles"))
-            || !"opengles".equals(Disc.sanitizeRendererMode("OpenGL"))
-            || !"opengles".equals(Disc.sanitizeRendererMode("opengles"))
+            || !"vulkan".equals(Disc.sanitizeRendererMode("opengles"))
+            || !"vulkan".equals(Disc.sanitizeRendererMode("gles"))
+            || !"vulkan".equals(Disc.sanitizeRendererMode("OpenGL"))
+            || !"auto".equals(Disc.sanitizeRendererMode(" AUTO "))
             || !"software".equals(Disc.sanitizeRendererMode("SOFTWARE"))) {
             throw new AssertionError("sanitizeRendererMode returned unexpected value.");
-        }
-        if (!"OpenGL ES 3.2".equals(Disc.formatGlEsVersion(0x00030002))
-            || !"OpenGL ES 3.0".equals(Disc.formatGlEsVersion(0x00030000))
-            || !"Unavailable".equals(Disc.formatGlEsVersion(0))) {
-            throw new AssertionError("formatGlEsVersion returned unexpected value.");
         }
         if (!"Vulkan 1.3".equals(Disc.formatVulkanVersion(true, true, true, true, true))
             || !"Vulkan 1.1".equals(Disc.formatVulkanVersion(false, false, true, true, true))

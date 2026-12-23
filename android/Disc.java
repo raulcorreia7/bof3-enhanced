@@ -694,30 +694,22 @@ final class Disc {
         return false;
     }
 
+    static String defaultRendererMode(boolean hasVulkan) {
+        return hasVulkan ? "vulkan" : "auto";
+    }
+
     static String sanitizeRendererMode(String raw) {
         if (raw == null) {
-            return "auto";
-        }
-        String norm = raw.trim().toLowerCase(Locale.ROOT);
-        if ("vulkan".equals(norm)) {
             return "vulkan";
         }
-        if ("opengles".equals(norm) || "gles".equals(norm) || "opengl".equals(norm)) {
-            return "opengles";
+        String norm = raw.trim().toLowerCase(Locale.ROOT);
+        if ("auto".equals(norm)) {
+            return "auto";
         }
         if ("software".equals(norm)) {
             return "software";
         }
-        return "auto";
-    }
-
-    static String formatGlEsVersion(int reqGlEsVersion) {
-        if (reqGlEsVersion <= 0) {
-            return "Unavailable";
-        }
-        int major = (reqGlEsVersion >>> 16) & 0xFFFF;
-        int minor = reqGlEsVersion & 0xFFFF;
-        return "OpenGL ES " + major + "." + minor;
+        return "vulkan";
     }
 
     static String formatVulkanVersion(boolean has13, boolean has12, boolean has11,
