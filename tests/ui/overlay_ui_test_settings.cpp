@@ -2158,13 +2158,13 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
     const ui::UITheme theme = ui::MakeNeutralTheme();
     gui.Begin(size);
     ov.active_backend = gui.backend.get();
-    ov.update_prompt.visible = true;
-    ov.update_prompt.info = {
+    ov.update_prompt.Show({
         .current_version = "1.0.0",
         .latest_version = "1.1.0",
         .title = "Release 1.1.0",
         .summary = "Improved menu UX, sharper badges, and safer update staging for players.",
-    };
+    });
+    CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Visible);
     ui::detail::DrawUpdatePromptBanner(ov, frame, theme);
     CHECK(ov.update_prompt.button_rects.size() == 4U);
     SDL_Event key_ev{};
@@ -2174,7 +2174,8 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
     CHECK(ov.update_prompt.focused == 1);
     key_ev.key.key = SDLK_ESCAPE;
     CHECK(ui::detail::HandleUpdatePromptEvent(ov, key_ev));
-    CHECK(!ov.update_prompt.visible);
+    CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Dismissed);
+    CHECK(!ov.update_prompt.IsVisible());
     ov.active_backend = nullptr;
 
     // Dev HUD FPS budget pills across OK/WARN/DROP.
@@ -2204,7 +2205,7 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
     ov.cfg.game = &game;
     ui::DevRoomState dr{};
     dr.initialized = true;
-    dr.map_view = true;
+    dr.EnterMapView();
     runtime::DevRoomArea cedar{};
     cedar.id = 0;
     std::ranges::copy(std::string_view("Cedar"), cedar.name);
@@ -2215,7 +2216,11 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
     ui::TextInputEvent jump_ev{};
     jump_ev.text = "2";
     CHECK(!ui::UpdateDevRoom(dr, jump_ev, 0U, ov));
-    CHECK(!dr.map_view && dr.map_room == 1);
+    CHECK(dr.focus_state == ui::DevRoomUiFocusState::ListPane && dr.map_room == 1);
+    CHECK(ui::detail::ResolveOverlayScreenState(ov) == OverlayScreenState::Playing);
+    ov.fast_forward_active = true;
+    CHECK(ui::detail::ResolveOverlayScreenState(ov) == OverlayScreenState::PlayingFastForward);
+    ov.fast_forward_active = false;
     dr.result = "Warped to area";
     ui::Probe dr_probe;
     ui::DrawDevRoom(ui::Canvas(gui.backend.get(), frame, &dr_probe), dr, ui::Device::Keyboard,

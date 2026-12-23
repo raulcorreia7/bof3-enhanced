@@ -361,9 +361,7 @@ UpdatePromptChoice ApplyUpdatePromptChoice(runtime::OverlayState& ov, UpdateProm
         return UpdatePromptChoice::None;
     }
     DispatchChoiceCallback(ov, choice);
-    ov.update_prompt.visible = false;
-    ov.update_prompt.dismissed = true;
-    ov.update_prompt.hovered = -1;
+    ov.update_prompt.Dismiss();
     return choice;
 }
 
@@ -375,14 +373,10 @@ void PollUpdatePrompt(runtime::OverlayState& ov)
     }
     if (auto polled = ov.cfg.update_poll())
     {
-        if (!ov.update_prompt.dismissed ||
+        if (!ov.update_prompt.IsDismissed() ||
             polled->latest_version != ov.update_prompt.info.latest_version)
         {
-            ov.update_prompt.info = std::move(*polled);
-            ov.update_prompt.dismissed = false;
-            ov.update_prompt.visible = true;
-            ov.update_prompt.focused = 0;
-            ov.update_prompt.hovered = -1;
+            ov.update_prompt.Show(std::move(*polled));
         }
     }
 }
@@ -391,7 +385,7 @@ void DrawUpdatePromptBanner(runtime::OverlayState& ov, const ui::UIFrame& frame,
                             const ui::UITheme& theme)
 {
     UpdatePromptState& state = ov.update_prompt;
-    if (!state.visible || ov.active_backend == nullptr)
+    if (!state.IsVisible() || ov.active_backend == nullptr)
     {
         return;
     }
@@ -470,7 +464,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
 
 bool HandleUpdatePromptEvent(runtime::OverlayState& ov, const SDL_Event& event)
 {
-    if (!ov.update_prompt.visible)
+    if (!ov.update_prompt.IsVisible())
     {
         return false;
     }
