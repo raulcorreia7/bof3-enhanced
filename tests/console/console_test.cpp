@@ -213,6 +213,8 @@ void TestRandSnapshots()
     {
         return;
     }
+    std::array<std::uint8_t, kV2SnapshotBytes> snapshot{};
+    std::memcpy(snapshot.data(), captured.data(), kV2SnapshotBytes);
     const int expected_next = kernel.NextRand();
     kernel.SetRngBackend(RngBackend::Original);
     kernel.SetRandSeed(0U);
@@ -223,12 +225,12 @@ void TestRandSnapshots()
     constexpr std::size_t kFlagsOffset = 48U;
     constexpr std::uint32_t kReservedBit = 1U << 6U;
     constexpr std::uint32_t kModernBit = 1U << 7U;
-    auto reserved_flag = captured;
+    auto reserved_flag = snapshot;
     std::memcpy(reserved_flag.data() + kFlagsOffset, &kReservedBit, sizeof(std::uint32_t));
     kernel.SetRngBackend(RngBackend::Original);
     CHECK(!kernel.RestoreVSyncSnapshot(reserved_flag));
     CHECK(kernel.GetRngBackend() == RngBackend::Original);
-    auto canonical_modern = captured;
+    auto canonical_modern = snapshot;
     canonical_modern[kFlagsOffset] = static_cast<std::uint8_t>(kModernBit);
     canonical_modern[kFlagsOffset + 1U] = 0U;
     canonical_modern[kFlagsOffset + 2U] = 0U;

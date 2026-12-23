@@ -399,7 +399,14 @@ function(bof3_enable_stl_pch target)
 endfunction()
 
 function(bof3_reuse_pch anchor)
-    if(NOT TARGET "${anchor}" OR CMAKE_DISABLE_PRECOMPILE_HEADERS OR CMAKE_CXX_CLANG_TIDY)
+    # Clang (including AppleClang and Android NDK) rejects REUSE_FROM when consumer targets differ
+    # in -pthread, -fPIC, -flto, -fvisibility, or preprocessor macros.
+    if(
+        NOT TARGET "${anchor}"
+        OR CMAKE_DISABLE_PRECOMPILE_HEADERS
+        OR CMAKE_CXX_CLANG_TIDY
+        OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"
+    )
         return()
     endif()
     foreach(_t IN LISTS ARGN)
@@ -410,7 +417,11 @@ function(bof3_reuse_pch anchor)
 endfunction()
 
 function(bof3_add_pch_anchor anchor)
-    if(CMAKE_DISABLE_PRECOMPILE_HEADERS OR CMAKE_CXX_CLANG_TIDY)
+    if(
+        CMAKE_DISABLE_PRECOMPILE_HEADERS
+        OR CMAKE_CXX_CLANG_TIDY
+        OR CMAKE_CXX_COMPILER_ID MATCHES "Clang"
+    )
         return()
     endif()
     cmake_parse_arguments(
