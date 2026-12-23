@@ -910,6 +910,204 @@ struct Fsm
     }
 };
 
+// Menu-only Dev Room lifecycle state machine replacing scattered boolean/int flags.
+enum class DevRoomLifecyclePhase : std::uint8_t
+{
+    Disabled = 0,
+    Idle,
+    Entering,
+    GrandHall,
+    SubRoom,
+    BattlePreview,
+    Returning,
+};
+
+enum class MapBuildState : std::uint8_t
+{
+    Unbuilt = 0,
+    Ready,
+};
+
+enum class BattlePreviewState : std::uint8_t
+{
+    Inactive = 0,
+    WaitingForBattle,
+    Active,
+};
+
+struct WorkbenchRequestState
+{
+    enum class Kind : std::uint8_t
+    {
+        None = 0,
+        Open,
+    };
+
+    Kind kind = Kind::None;
+    int room = -1;
+    int tab = -1;
+
+    constexpr void Request(int target_room, int target_tab = -1) noexcept
+    {
+        kind = Kind::Open;
+        room = target_room;
+        tab = target_tab;
+    }
+
+    constexpr int TakeRoom() noexcept
+    {
+        if (kind == Kind::None)
+        {
+            return -1;
+        }
+        const int out = room;
+        room = -1;
+        kind = Kind::None;
+        return out;
+    }
+
+    constexpr int TakeTab() noexcept
+    {
+        const int out = tab;
+        tab = -1;
+        return out;
+    }
+
+    constexpr void Reset() noexcept
+    {
+        kind = Kind::None;
+        room = -1;
+        tab = -1;
+    }
+};
+
+struct StationLatchState
+{
+    int active_key = -1;
+
+    [[nodiscard]] constexpr bool Latch(int key) noexcept
+    {
+        if (active_key == key)
+        {
+            return false;
+        }
+        active_key = key;
+        return true;
+    }
+
+    constexpr void Clear() noexcept { active_key = -1; }
+};
+
+struct DevRoomStateMachine
+{
+    bool enabled = false;
+    Fsm fsm{};
+    MapBuildState map_state = MapBuildState::Unbuilt;
+    BattlePreviewState battle_preview_state = BattlePreviewState::Inactive;
+    int battle_preview_ticks = 0;
+    WorkbenchRequestState workbench_request{};
+    StationLatchState station_latch{};
+
+    [[nodiscard]] constexpr DevRoomLifecyclePhase LifecyclePhase() const noexcept
+    {
+        switch (fsm.phase)
+        {
+        case Phase::Inactive:
+            return enabled ? DevRoomLifecyclePhase::Idle : DevRoomLifecyclePhase::Disabled;
+        case Phase::Transitioning:
+            return fsm.next_phase == Phase::Inactive ? DevRoomLifecyclePhase::Returning
+                                                     : DevRoomLifecyclePhase::Entering;
+        case Phase::GrandHall:
+            return DevRoomLifecyclePhase::GrandHall;
+        case Phase::SubRoom:
+            return DevRoomLifecyclePhase::SubRoom;
+        case Phase::BattlePreview:
+            return DevRoomLifecyclePhase::BattlePreview;
+        }
+        return DevRoomLifecyclePhase::Disabled;
+    }
+
+    constexpr void SetEnabled(bool value) noexcept { enabled = value; }
+
+    [[nodiscard]] constexpr bool CanTransitionTo(DevRoomLifecyclePhase target) const noexcept
+    {
+        const DevRoomLifecyclePhase current = LifecyclePhase();
+        if (current == target)
+        {
+            return false;
+        }
+        switch (current)
+        {
+        case DevRoomLifecyclePhase::Disabled:
+            return target == DevRoomLifecyclePhase::Idle;
+        case DevRoomLifecyclePhase::Idle:
+            return target == DevRoomLifecyclePhase::Disabled ||
+                   target == DevRoomLifecyclePhase::Entering;
+        case DevRoomLifecyclePhase::Entering:
+            return target == DevRoomLifecyclePhase::GrandHall ||
+                   target == DevRoomLifecyclePhase::SubRoom ||
+                   target == DevRoomLifecyclePhase::BattlePreview ||
+                   target == DevRoomLifecyclePhase::Idle;
+        case DevRoomLifecyclePhase::GrandHall:
+        case DevRoomLifecyclePhase::SubRoom:
+        case DevRoomLifecyclePhase::BattlePreview:
+            return target == DevRoomLifecyclePhase::Entering ||
+                   target == DevRoomLifecyclePhase::Returning;
+        case DevRoomLifecyclePhase::Returning:
+            return target == DevRoomLifecyclePhase::Idle ||
+                   target == DevRoomLifecyclePhase::Disabled;
+        }
+        return false;
+    }
+
+    constexpr bool TransitionTo(DevRoomLifecyclePhase target) noexcept
+    {
+        if (!CanTransitionTo(target))
+        {
+            return false;
+        }
+        if (target == DevRoomLifecyclePhase::Disabled)
+        {
+            enabled = false;
+            ResetWorldRoom();
+            return true;
+        }
+        if (target == DevRoomLifecyclePhase::Idle)
+        {
+            enabled = true;
+            ResetWorldRoom();
+            return true;
+        }
+        return true;
+    }
+
+    constexpr void BeginBattlePreviewWait() noexcept
+    {
+        battle_preview_state = BattlePreviewState::WaitingForBattle;
+        battle_preview_ticks = 0;
+    }
+
+    constexpr void MarkBattlePreviewActive() noexcept
+    {
+        battle_preview_state = BattlePreviewState::Active;
+    }
+
+    constexpr void ResetWorldRoom() noexcept
+    {
+        fsm.Reset();
+        map_state = MapBuildState::Unbuilt;
+        battle_preview_state = BattlePreviewState::Inactive;
+        battle_preview_ticks = 0;
+        station_latch.Clear();
+    }
+
+    constexpr void ResetAll() noexcept
+    {
+        ResetWorldRoom();
+        workbench_request.Reset();
+    }
+};
+
 // ---- Safe field cell resolver and Dev Room bounds guard ----------------------
 
 [[nodiscard]] constexpr int ClampInt(int value, int lo, int hi) noexcept

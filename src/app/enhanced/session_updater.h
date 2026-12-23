@@ -3,6 +3,7 @@
 #include "ui/screens/overlay.h"
 
 #include <atomic>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -17,6 +18,18 @@
 
 namespace runtime
 {
+
+enum class UpdateLifecyclePhase : std::uint8_t
+{
+    Idle = 0,
+    Checking,
+    Staging,
+    Verifying,
+    Applying,
+    ReadyToRestart,
+    Failed,
+    Stopping,
+};
 
 struct SessionUpdaterConfig
 {
@@ -61,6 +74,7 @@ public:
 
     [[nodiscard]] std::string StatusSummary() const;
     [[nodiscard]] std::optional<UpdatePromptInfo> PollPrompt();
+    [[nodiscard]] UpdateLifecyclePhase LifecyclePhase() const noexcept;
     [[nodiscard]] bool QuitRequested() const noexcept;
 
 private:

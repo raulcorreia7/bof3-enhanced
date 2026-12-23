@@ -61,6 +61,17 @@ constexpr int kCombatScalingHardMin = runtime::detail::kCombatScalingMinPercent;
 constexpr int kCombatScalingHardMax = runtime::detail::kCombatScalingMaxPercent;
 constexpr int kCombatScalingStep = runtime::detail::kCombatScalingStepPercent;
 
+bool GetDebugNoClip(const Settings& s)
+{
+    return s.debug_noclip || s.cheats.debug_noclip;
+}
+
+void SetDebugNoClip(Settings& s, bool v)
+{
+    s.debug_noclip = v;
+    s.cheats.debug_noclip = v;
+}
+
 void SetMonsterLevelScaling(Settings& s, int v)
 {
     s.cheats.monster_level_scaling =
@@ -710,6 +721,24 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetCheatBool<&CheatSettings::desert_compass>,
         .set_bool = &SetCheatBool<&CheatSettings::desert_compass>,
+    },
+    {
+        .id = "debug.noclip",
+        .type = SettingType::Bool,
+        .section = "debug",
+        .key = "noclip",
+        .config_section = "system.developer",
+        .config_key = "noclip",
+        .menu_page = SettingPage::Developer,
+        .menu_tier = SettingTier::Basic,
+        .label = "No-Clip (Walk Through Walls)",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Bypass field and world-map wall, cliff, water, and NPC collisions while staying "
+                "safely inside map bounds",
+        .default_bool = false,
+        .get_bool = &GetDebugNoClip,
+        .set_bool = &SetDebugNoClip,
     },
     {
         .id = "cheats.bench_exp_percent",

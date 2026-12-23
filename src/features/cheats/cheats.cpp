@@ -125,6 +125,7 @@ void FillCheatFrameScalingAndFlags(runtime::CheatFrame& out, const CheatSettings
     out.free_skill_notes = s.free_skill_notes;
     out.uncapped_damage = s.uncapped_damage;
     out.desert_compass = s.desert_compass;
+    out.debug_noclip = s.debug_noclip;
     out.level_lock = static_cast<std::uint32_t>(s.level_lock);
 }
 } // namespace
@@ -349,7 +350,9 @@ void CCheats::OnSettings(const runtime::Settings& settings)
     m_rng_mode = m_hardcore_locked ? 0
                                    : core::Clamp(static_cast<int>(settings.rng_mode), 0,
                                                  runtime::detail::kMaxRngMode);
-    SetSettings(settings.cheats);
+    CheatSettings next = settings.cheats;
+    next.debug_noclip = settings.debug_noclip || settings.cheats.debug_noclip;
+    SetSettings(next);
 }
 
 int NextCheatMultiplier(int current) noexcept

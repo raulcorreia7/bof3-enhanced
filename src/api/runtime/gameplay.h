@@ -171,6 +171,7 @@ struct CheatFrame
     bool free_skill_notes = false;
     bool uncapped_damage = false;
     bool desert_compass = false;
+    bool debug_noclip = false;
     std::uint32_t level_lock = 0U;
 };
 
