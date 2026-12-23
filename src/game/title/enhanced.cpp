@@ -130,7 +130,7 @@ runtime::Game EnhancedGame()
     game.dev_room = DevRoomServices();
     game.on_frame_boundary = []
     {
-        if (!IsVanillaMode())
+        if (!HookSystem::IsVanillaMode())
         {
             PrepareWhelpBattle();
         }
