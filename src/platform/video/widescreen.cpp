@@ -1,0 +1,212 @@
+#include "platform/video/widescreen.h"
+
+#include "console/gpu/video.h"
+
+#include "base/math.h"
+#include "platform/video/video.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <utility>
+
+namespace platform
+{
+namespace
+{
+
+// Minimum gain above base aspect before expanding columns, preventing near-4:3 jitter.
+constexpr double kWidescreenMinAspectGain = 0.025;
+// Maximum relative mismatch allowed for auto-fill to absorb sub-column rounding only.
+constexpr double kWidescreenAutoFillTolerance = 0.02;
+constexpr double kUltrawideAspectThreshold = 2.3;
+constexpr double kHalf = 0.5;
+constexpr int kMaxMotionTravelFactor = 2;
+// Preserve historical explicit 16:9 preset width (54 vs rounded 53 in Auto) for existing callers.
+constexpr int kPreset16x9ExtraCols = 54;
+constexpr float kAspectMatchEpsilon = 1e-4F;
+
+struct PresetRatio
+{
+    int width = 0;
+    int height = 0;
+};
+
+[[nodiscard]] PresentRect ClampSafeAreaToDrawable(PresentRect safe, int drawable_w,
+                                                  int drawable_h) noexcept
+{
+    if (safe.w <= 0 || safe.h <= 0)
+    {
+        return {0, 0, drawable_w, drawable_h};
+    }
+    const std::int64_t left = std::clamp<std::int64_t>(safe.x, 0, drawable_w);
+    const std::int64_t top = std::clamp<std::int64_t>(safe.y, 0, drawable_h);
+    const std::int64_t right =
+        std::clamp<std::int64_t>(static_cast<std::int64_t>(safe.x) + safe.w, 0, drawable_w);
+    const std::int64_t bottom =
+        std::clamp<std::int64_t>(static_cast<std::int64_t>(safe.y) + safe.h, 0, drawable_h);
+    if (right <= left || bottom <= top)
+    {
+        return {0, 0, drawable_w, drawable_h};
+    }
+    return {static_cast<int>(left), static_cast<int>(top), static_cast<int>(right - left),
+            static_cast<int>(bottom - top)};
+}
+
+[[nodiscard]] PresetRatio RatioForExplicitMode(int mode) noexcept
+{
+    constexpr std::array<std::pair<int, PresetRatio>, 6> kPresets = {{
+        {kWidescreenMode16x10, {1600, 1000}},
+        {kWidescreenMode16x9, {1600, 900}},
+        {kWidescreenMode21x9, {2100, 900}},
+        {kWidescreenMode18x9, {1800, 900}},
+        {kWidescreenMode32x10, {3200, 1000}},
+        {kWidescreenMode32x9, {3200, 900}},
+    }};
+    for (const auto& [preset_mode, ratio] : kPresets)
+    {
+        if (preset_mode == mode)
+        {
+            return ratio;
+        }
+    }
+    return {};
+}
+
+[[nodiscard]] bool ValidRequestDimensions(const WidescreenRequest& req) noexcept
+{
+    return req.drawable_w > 0 && req.drawable_h > 0 && std::isfinite(req.base_aspect) &&
+           req.base_aspect > 0.0F && std::isfinite(req.pixel_aspect_ratio) &&
+           req.pixel_aspect_ratio > 0.0F;
+}
+
+[[nodiscard]] WidescreenLayout ComputeAutoLayout(const WidescreenRequest& req) noexcept
+{
+    if (!ValidRequestDimensions(req))
+    {
+        return {};
+    }
+    const PresentRect eff = ClampSafeAreaToDrawable(req.safe_area, req.drawable_w, req.drawable_h);
+    const double effective_aspect = (static_cast<double>(eff.w) / static_cast<double>(eff.h)) *
+                                    static_cast<double>(req.pixel_aspect_ratio);
+    const auto base = static_cast<double>(req.base_aspect);
+    WidescreenLayout out{};
+    out.logical_width = kWidescreenBaseWidth;
+    out.effective_aspect = static_cast<float>(effective_aspect);
+    out.rendered_aspect = static_cast<float>(base);
+    if (effective_aspect < 1.0)
+    {
+        out.category = WidescreenCategory::Portrait;
+    }
+
+    const double ratio = effective_aspect / base;
+    if (ratio < (1.0 + kWidescreenMinAspectGain))
+    {
+        return out;
+    }
+
+    const double raw_extra = (ratio - 1.0) * (static_cast<double>(kWidescreenBaseWidth) * kHalf);
+    const auto limit = static_cast<double>(psx::kMaxWidescreenExtraCols);
+    const bool aspect_clamped = raw_extra > limit;
+    out.extra_cols = static_cast<int>(std::lround(core::Clamp(raw_extra, 0.0, limit)));
+    out.logical_width = kWidescreenBaseWidth + (2 * out.extra_cols);
+    out.motion_travel_scale = WidescreenMotionTravelScale(out.logical_width);
+    const double rendered_aspect =
+        base * (static_cast<double>(out.logical_width) / static_cast<double>(kWidescreenBaseWidth));
+    out.rendered_aspect = static_cast<float>(rendered_aspect);
+    if (out.extra_cols > 0)
+    {
+        out.category = effective_aspect >= kUltrawideAspectThreshold
+                           ? WidescreenCategory::Ultrawide
+                           : WidescreenCategory::Widescreen;
+    }
+    const double rel_mismatch = std::abs(effective_aspect - rendered_aspect) / effective_aspect;
+    if (aspect_clamped)
+    {
+        out.fit_mode = WidescreenFitMode::ClampedPillarbox;
+    }
+    else if (out.extra_cols > 0 && rel_mismatch <= kWidescreenAutoFillTolerance)
+    {
+        out.fit_mode = WidescreenFitMode::AutoFillWide;
+    }
+    return out;
+}
+
+} // namespace
+
+float ResolveBaseDisplayAspect(AspectMode mode, int disp_horiz, int disp_v_lines,
+                               bool is_pal) noexcept
+{
+    if (mode == AspectMode::ConsolePar)
+    {
+        return ConsoleDisplayAspect(disp_horiz, disp_v_lines, is_pal);
+    }
+    const float horiz = static_cast<float>(disp_horiz) / kWidescreenBaseHorizRange;
+    return kWidescreenAspectFourThirds * horiz;
+}
+
+int ResolveWidescreenPresetExtraCols(int mode, float base_aspect) noexcept
+{
+    if (mode == kWidescreenModeAuto)
+    {
+        return kWidescreenAutoSentinel;
+    }
+    if (mode == kWidescreenMode16x9 &&
+        std::abs(base_aspect - kWidescreenAspectFourThirds) < kAspectMatchEpsilon)
+    {
+        return kPreset16x9ExtraCols;
+    }
+    const PresetRatio ratio = RatioForExplicitMode(mode);
+    if (ratio.width <= 0 || ratio.height <= 0)
+    {
+        return 0;
+    }
+    const WidescreenRequest req{
+        .mode = kWidescreenModeAuto,
+        .drawable_w = ratio.width,
+        .drawable_h = ratio.height,
+        .safe_area = {0, 0, ratio.width, ratio.height},
+        .base_aspect = base_aspect,
+        .pixel_aspect_ratio = 1.0F,
+    };
+    return ComputeAutoLayout(req).extra_cols;
+}
+
+WidescreenLayout ResolveWidescreenLayout(const WidescreenRequest& req) noexcept
+{
+    if (req.mode == kWidescreenModeOff)
+    {
+        WidescreenLayout out{};
+        out.logical_width = kWidescreenBaseWidth;
+        out.rendered_aspect = req.base_aspect;
+        return out;
+    }
+    if (req.mode == kWidescreenModeAuto)
+    {
+        return ComputeAutoLayout(req);
+    }
+    const PresetRatio preset = RatioForExplicitMode(req.mode);
+    if (preset.width <= 0 || preset.height <= 0)
+    {
+        return {};
+    }
+    const WidescreenRequest preset_req{
+        .mode = kWidescreenModeAuto,
+        .drawable_w = preset.width,
+        .drawable_h = preset.height,
+        .safe_area = {0, 0, preset.width, preset.height},
+        .base_aspect = req.base_aspect,
+        .pixel_aspect_ratio = 1.0F,
+    };
+    return ComputeAutoLayout(preset_req);
+}
+
+float WidescreenMotionTravelScale(int logical_width) noexcept
+{
+    const int clamped = std::clamp(logical_width, kWidescreenBaseWidth,
+                                   kWidescreenBaseWidth * kMaxMotionTravelFactor);
+    return static_cast<float>(clamped) / static_cast<float>(kWidescreenBaseWidth);
+}
+
+} // namespace platform

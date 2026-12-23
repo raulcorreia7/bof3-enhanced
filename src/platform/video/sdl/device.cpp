@@ -14,6 +14,7 @@
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
+#include "platform/video/widescreen.h"
 #include "platform/window/host.h"
 
 #include <algorithm>
@@ -2102,16 +2103,18 @@ void ApplyPendingWidescreen()
         SetWidescreenExtraCols(0);
         return;
     }
-    const float horiz = static_cast<float>(gpu.disp_horiz) / kBaseHorizRange;
-    float base_aspect = kAspectFourThirds * horiz;
-    if (gpu.present.present_aspect_mode == AspectMode::ConsolePar)
-    {
-        base_aspect =
-            ConsoleDisplayAspect(gpu.disp_horiz, gpu.present.disp_v_lines, gpu.present.display_pal);
-    }
+    const float base_aspect =
+        ResolveBaseDisplayAspect(gpu.present.present_aspect_mode, gpu.disp_horiz,
+                                 gpu.present.disp_v_lines, gpu.present.display_pal);
     const PresentRect full{0, 0, gpu.present.win_w, gpu.present.win_h};
-    const WidescreenLayout layout =
-        DetectWidescreenLayout(gpu.present.win_w, gpu.present.win_h, full, base_aspect);
+    const WidescreenLayout layout = ResolveWidescreenLayout({
+        .mode = kWidescreenModeAuto,
+        .drawable_w = gpu.present.win_w,
+        .drawable_h = gpu.present.win_h,
+        .safe_area = full,
+        .base_aspect = base_aspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
     SetWidescreenExtraCols(layout.extra_cols);
 }
 
@@ -2138,31 +2141,6 @@ constexpr int kDitherOnMode = 2;
 constexpr int kVsyncOffMode = 1;
 constexpr int kVsyncOnMode = 2;
 constexpr int kVsyncLimitlessMode = 3;
-// Minimum gain above base aspect before expanding columns, preventing near-4:3 jitter.
-constexpr double kWidescreenMinAspectGain = 0.025;
-// Maximum relative mismatch allowed for auto-fill to absorb sub-column rounding only.
-constexpr double kWidescreenAutoFillTolerance = 0.02;
-constexpr double kUltrawideAspectThreshold = 2.3;
-
-PresentRect ClampSafeAreaToDrawable(PresentRect safe, int drawable_w, int drawable_h) noexcept
-{
-    if (safe.w <= 0 || safe.h <= 0)
-    {
-        return {0, 0, drawable_w, drawable_h};
-    }
-    const std::int64_t left = std::clamp<std::int64_t>(safe.x, 0, drawable_w);
-    const std::int64_t top = std::clamp<std::int64_t>(safe.y, 0, drawable_h);
-    const std::int64_t right =
-        std::clamp<std::int64_t>(static_cast<std::int64_t>(safe.x) + safe.w, 0, drawable_w);
-    const std::int64_t bottom =
-        std::clamp<std::int64_t>(static_cast<std::int64_t>(safe.y) + safe.h, 0, drawable_h);
-    if (right <= left || bottom <= top)
-    {
-        return {0, 0, drawable_w, drawable_h};
-    }
-    return {static_cast<int>(left), static_cast<int>(top), static_cast<int>(right - left),
-            static_cast<int>(bottom - top)};
-}
 }
 
 using namespace platform::gfx::detail;
@@ -2196,58 +2174,27 @@ void SetAspectMode(int mode)
 WidescreenLayout DetectWidescreenLayout(int drawable_w, int drawable_h, PresentRect safe_area,
                                         float base_aspect, float pixel_aspect_ratio) noexcept
 {
-    if (drawable_w <= 0 || drawable_h <= 0 || !std::isfinite(base_aspect) || base_aspect <= 0.0F ||
-        !std::isfinite(pixel_aspect_ratio) || pixel_aspect_ratio <= 0.0F)
-    {
-        return {};
-    }
-    const PresentRect eff = ClampSafeAreaToDrawable(safe_area, drawable_w, drawable_h);
-    const double effective_aspect = (static_cast<double>(eff.w) / static_cast<double>(eff.h)) *
-                                    static_cast<double>(pixel_aspect_ratio);
-    const auto base = static_cast<double>(base_aspect);
-    WidescreenLayout out{};
-    out.effective_aspect = static_cast<float>(effective_aspect);
-    out.rendered_aspect = static_cast<float>(base);
-    if (effective_aspect < 1.0)
-    {
-        out.category = WidescreenCategory::Portrait;
-    }
-
-    const double ratio = effective_aspect / base;
-    if (ratio < (1.0 + kWidescreenMinAspectGain))
-    {
-        return out;
-    }
-
-    const double raw_extra = (ratio - 1.0) * (static_cast<double>(kWideBaseWidth) / 2.0);
-    const auto limit = static_cast<double>(psx::kMaxWidescreenExtraCols);
-    const bool aspect_clamped = raw_extra > limit;
-    out.extra_cols = static_cast<int>(std::lround(core::Clamp(raw_extra, 0.0, limit)));
-    const double rendered_aspect =
-        base * (static_cast<double>(kWideBaseWidth + (2 * out.extra_cols)) /
-                static_cast<double>(kWideBaseWidth));
-    out.rendered_aspect = static_cast<float>(rendered_aspect);
-    if (out.extra_cols > 0)
-    {
-        out.category = effective_aspect >= kUltrawideAspectThreshold
-                           ? WidescreenCategory::Ultrawide
-                           : WidescreenCategory::Widescreen;
-    }
-    const double rel_mismatch = std::abs(effective_aspect - rendered_aspect) / effective_aspect;
-    if (aspect_clamped)
-    {
-        out.fit_mode = WidescreenFitMode::ClampedPillarbox;
-    }
-    else if (out.extra_cols > 0 && rel_mismatch <= kWidescreenAutoFillTolerance)
-    {
-        out.fit_mode = WidescreenFitMode::AutoFillWide;
-    }
-    return out;
+    return ResolveWidescreenLayout({
+        .mode = kWidescreenModeAuto,
+        .drawable_w = drawable_w,
+        .drawable_h = drawable_h,
+        .safe_area = safe_area,
+        .base_aspect = base_aspect,
+        .pixel_aspect_ratio = pixel_aspect_ratio,
+    });
 }
 
 int ResolveWidescreenExtraCols(int width, int height, float base_aspect) noexcept
 {
-    return DetectWidescreenLayout(width, height, {0, 0, width, height}, base_aspect).extra_cols;
+    return ResolveWidescreenLayout({
+                                       .mode = kWidescreenModeAuto,
+                                       .drawable_w = width,
+                                       .drawable_h = height,
+                                       .safe_area = {0, 0, width, height},
+                                       .base_aspect = base_aspect,
+                                       .pixel_aspect_ratio = 1.0F,
+                                   })
+        .extra_cols;
 }
 
 void SetWidescreenMode(int extra_cols, bool automatic)
