@@ -540,7 +540,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .help = "Reveal battle combatants behind foreground pillars, trees, or walls "
                 "(off, silhouette, or translucent).",
         .menu_help = "Silhouette draws a tinted rimmed outline. Translucent blends the sprite.",
-        .default_int = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
+        .default_int = static_cast<int>(platform::BattleOcclusionMode::Off),
         .choices = kBattleOcclusionChoices,
         .get_int = &GetIntField<&Settings::battle_occlusion_reveal>,
         .set_int = &SetIntField<&Settings::battle_occlusion_reveal>,

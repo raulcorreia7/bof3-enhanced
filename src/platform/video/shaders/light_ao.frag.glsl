@@ -289,7 +289,7 @@ vec3 shafts(vec2 p, int flags, vec2 maskToSrc)
         if (visibility < 0.04)
             break;
     }
-    return min(scatter * 0.022 * params.z * max(modParams.y, 0.0) * reactiveGain, vec3(0.08));
+    return min(scatter * 0.018 * params.z * max(modParams.y, 0.0) * reactiveGain, vec3(0.05));
 }
 
 void main()

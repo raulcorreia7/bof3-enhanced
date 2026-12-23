@@ -131,9 +131,9 @@ void RunCmaa2Pass(SDL_GPUCommandBuffer* cmd, PassSource& src)
 void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int intensity,
                   float bloom_damp = 1.0F)
 {
-    constexpr float kBloomThreshold = 0.80F;
-    constexpr float kBloomStrength = 0.14F;
-    constexpr float kBloomRadius = 1.25F;
+    constexpr float kBloomThreshold = 0.85F;
+    constexpr float kBloomStrength = 0.09F;
+    constexpr float kBloomRadius = 1.15F;
     constexpr Uint32 kTwoSamplers = 2U;
     const float scale = EffectIntensityScalar(intensity);
     const auto full_w = static_cast<unsigned>(src.rect.w);
@@ -180,9 +180,9 @@ void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int intensity,
 void RunDofPass(SDL_GPUCommandBuffer* cmd, PassSource& src, bool midpoint, std::size_t page,
                 int intensity)
 {
-    constexpr float kDofStrength = 0.42F;
+    constexpr float kDofStrength = 0.28F;
     constexpr float kDofFocusBand = 0.18F;
-    constexpr float kDofMaxRadius = 3.0F;
+    constexpr float kDofMaxRadius = 2.0F;
     constexpr Uint32 kTwoSamplers = 2U;
     const float scale = EffectIntensityScalar(intensity);
     bool has_depth = false;
@@ -480,12 +480,13 @@ SDL_GPUTexture* EnsureNormalFallbackTex(SDL_GPUCommandBuffer* cmd)
     {
         std::memcpy(mapped, neutral.data(), neutral.size());
         SDL_UnmapGPUTransferBuffer(dev, xfer.Get());
-        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        const SDL_GPUTextureTransferInfo src{xfer.Get(), 0U, 1U, 1U};
-        const SDL_GPUTextureRegion dst{
-            gpu.targets.normal_fallback_tex.Get(), 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U};
-        SDL_UploadToGPUTexture(copy, &src, &dst, false);
-        SDL_EndGPUCopyPass(copy);
+        if (const ScopedCopyPass copy{cmd}; copy)
+        {
+            const SDL_GPUTextureTransferInfo src{xfer.Get(), 0U, 1U, 1U};
+            const SDL_GPUTextureRegion dst{
+                gpu.targets.normal_fallback_tex.Get(), 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U};
+            SDL_UploadToGPUTexture(copy.Get(), &src, &dst, false);
+        }
     }
     return gpu.targets.normal_fallback_tex.Get();
 }
@@ -749,12 +750,13 @@ SDL_GPUTexture* EnsureDepthFallbackTex(SDL_GPUCommandBuffer* cmd)
     {
         std::memcpy(mapped, zero.data(), zero.size());
         SDL_UnmapGPUTransferBuffer(dev, xfer.Get());
-        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        const SDL_GPUTextureTransferInfo src{xfer.Get(), 0U, 1U, 1U};
-        const SDL_GPUTextureRegion dst{
-            gpu.targets.depth_fallback_tex.Get(), 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U};
-        SDL_UploadToGPUTexture(copy, &src, &dst, false);
-        SDL_EndGPUCopyPass(copy);
+        if (const ScopedCopyPass copy{cmd}; copy)
+        {
+            const SDL_GPUTextureTransferInfo src{xfer.Get(), 0U, 1U, 1U};
+            const SDL_GPUTextureRegion dst{
+                gpu.targets.depth_fallback_tex.Get(), 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U};
+            SDL_UploadToGPUTexture(copy.Get(), &src, &dst, false);
+        }
     }
     return gpu.targets.depth_fallback_tex.Get();
 }
@@ -893,7 +895,7 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     const auto m_raised = ResolveRenderMaterialForClass(MaterialSurfaceClass::Raised);
     const float hdr_headroom = HdrHeadroom(gpu.present.hdr, gpu.present.active_hdr_mode);
     const float emissive_gain = m_ground.active ? m_ground.emissive_gain : 1.0F;
-    constexpr float kSurfaceSheenDefault = 0.55F;
+    constexpr float kSurfaceSheenDefault = 0.36F;
     const auto eff = ResolveEffectiveRenderFeatures(
         {
             .radiance_cascades = gpu.present.radiance_cascades,
@@ -1054,7 +1056,7 @@ FieldModUbo BuildFieldModUbo(const GPUContext& gpu, const FieldEffects& eff,
     constexpr std::uint32_t kByteMask = 0xFFU;
     constexpr float kByteMaxF = 255.0F;
     constexpr float kDefaultDepthFogScale = 0.45F;
-    constexpr float kBuiltinDepthFogDensity = 0.22F;
+    constexpr float kBuiltinDepthFogDensity = 0.14F;
     constexpr int kDefaultReflectionZoneMask = 3;
     const int time_variant = ResolveTimeVariant(eff.day_night_cycle);
     const std::uint32_t fog_rgb = atmo.fog_color.value_or(0xA8B8CCU);
@@ -1526,9 +1528,15 @@ void EmitWideLayerFlattenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline
                               gpu.targets.wide_target.Get(), gpu.targets.wide_target_w,
                               gpu.targets.wide_target_h, gpu.targets.wide_msaa_dirty_rect,
                               gpu.targets.wide_msaa_needs_resolve);
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    CopyTextureRegion(copy, gpu.targets.wide_target.Get(), gpu.targets.wide_dst.Get(), page_rect);
-    SDL_EndGPUCopyPass(copy);
+    {
+        const ScopedCopyPass copy(cmd);
+        if (!copy)
+        {
+            return;
+        }
+        CopyTextureRegion(copy.Get(), gpu.targets.wide_target.Get(), gpu.targets.wide_dst.Get(),
+                          page_rect);
+    }
     const LayerCompositeUbo ubo{
         .src_rect = {static_cast<float>(page_rect.x), static_cast<float>(page_rect.y),
                      static_cast<float>(page_rect.w), static_cast<float>(page_rect.h)},
@@ -1732,13 +1740,13 @@ void EmitCharacterMicroMote(ParticleKind kind, std::size_t count,
 
 void EmitBattleMicroMote(std::uint64_t tick, std::uint16_t bmagic_id, int level) noexcept
 {
-    constexpr int kMaxBattleMotes = 3;
+    constexpr int kMaxBattleMotes = 2;
     constexpr std::uint32_t kGlintBattleColor = 0xFFF2C8U;
     constexpr std::uint32_t kAuraBattleColor = 0xAEE8FFU;
-    constexpr MicroMoteSpec kBattleGlint{0.54F, 0.24F, 0.14F, 0.08F,
-                                         0.85F, 0.90F, 0.55F, kGlintBattleColor};
-    constexpr MicroMoteSpec kBattleAura{0.54F, 0.24F, 0.14F, 0.08F,
-                                        0.85F, 0.90F, 0.40F, kAuraBattleColor};
+    constexpr MicroMoteSpec kBattleGlint{0.54F, 0.24F, 0.14F, 0.06F,
+                                         0.65F, 0.80F, 0.35F, kGlintBattleColor};
+    constexpr MicroMoteSpec kBattleAura{0.54F, 0.24F, 0.14F, 0.06F,
+                                        0.65F, 0.80F, 0.25F, kAuraBattleColor};
     const bool glint = (bmagic_id != 0U) || ((tick & 1U) != 0U);
     EmitCharacterMicroMote(glint ? ParticleKind::ShimmerGlint : ParticleKind::AuraMote,
                            static_cast<std::size_t>(std::min(level, kMaxBattleMotes)),
@@ -1747,13 +1755,13 @@ void EmitBattleMicroMote(std::uint64_t tick, std::uint16_t bmagic_id, int level)
 
 void EmitFieldMicroMote(bool ambient_camp, int level) noexcept
 {
-    constexpr int kMaxFieldMotes = 2;
+    constexpr int kMaxFieldMotes = 1;
     constexpr std::uint32_t kAuraCampColor = 0xFFD996U;
     constexpr std::uint32_t kGlintFieldColor = 0xC8F4FFU;
-    constexpr MicroMoteSpec kCampSpec{0.62F, 0.18F, 0.10F, 0.05F,
-                                      0.72F, 1.15F, 0.35F, kAuraCampColor};
-    constexpr MicroMoteSpec kFieldSpec{0.62F, 0.18F, 0.10F, 0.05F,
-                                       0.72F, 1.15F, 0.35F, kGlintFieldColor};
+    constexpr MicroMoteSpec kCampSpec{0.62F, 0.18F, 0.10F, 0.04F,
+                                      0.56F, 0.95F, 0.22F, kAuraCampColor};
+    constexpr MicroMoteSpec kFieldSpec{0.62F, 0.18F, 0.10F, 0.04F,
+                                       0.56F, 0.95F, 0.22F, kGlintFieldColor};
     EmitCharacterMicroMote(ambient_camp ? ParticleKind::AuraMote : ParticleKind::ShimmerGlint,
                            static_cast<std::size_t>(std::min(level, kMaxFieldMotes)),
                            ambient_camp ? kCampSpec : kFieldSpec);
@@ -1771,8 +1779,8 @@ void MaybeEmitCharacterMicroParticles(const GPUContext& gpu, const FieldEnvironm
     static std::int16_t s_last_foot_x = 0;
     static std::int16_t s_last_foot_y = 0;
     static bool s_foot_valid = false;
-    constexpr std::uint64_t kBattleCadenceTicks = 18U;
-    constexpr std::uint64_t kFieldCadenceTicks = 28U;
+    constexpr std::uint64_t kBattleCadenceTicks = 28U;
+    constexpr std::uint64_t kFieldCadenceTicks = 42U;
     if (IsBattleRegion(field.region))
     {
         if (tick >= s_last_micro_tick + kBattleCadenceTicks)

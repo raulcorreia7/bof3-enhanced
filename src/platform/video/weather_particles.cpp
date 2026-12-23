@@ -61,7 +61,7 @@ constexpr float kEmitSandWidth = 18.0F;
 constexpr float kEmitSandHeight = 2.5F;
 constexpr float kEmitSplashWidth = 12.0F;
 constexpr float kEmitSplashHeight = 6.0F;
-constexpr float kEmitDefaultAlpha = 0.88F;
+constexpr float kEmitDefaultAlpha = 0.64F;
 constexpr float kEmitSpeedMinMul = 0.45F;
 constexpr float kEmitSpeedMaxMul = 1.15F;
 
@@ -91,8 +91,8 @@ constexpr float kTwinkleAmp = 0.45F;
 constexpr float kTwinkleFreq = 7.5F;
 constexpr float kFadeInRate = 5.0F;
 constexpr float kFadeOutRate = 3.5F;
-constexpr float kLightIntensityScale = 0.28F;
-constexpr float kLightIntensityMax = 0.65F;
+constexpr float kLightIntensityScale = 0.20F;
+constexpr float kLightIntensityMax = 0.42F;
 constexpr float kLightIntensityMin = 0.02F;
 constexpr float kBaseViewWidth = 320.0F;
 constexpr float kBaseViewHeight = 240.0F;
@@ -120,8 +120,8 @@ constexpr float kRainStartY = -0.06F;
 constexpr Range kRainLifeRange{0.65F, 0.95F};
 constexpr float kRainBaseR = 0.72F;
 constexpr float kRainBaseG = 0.84F;
-constexpr RainSpec kRainNormal{-0.10F, {1.05F, 1.40F}, 2.0F, 18.0F, 0.44F};
-constexpr RainSpec kRainStorm{-0.32F, {1.45F, 1.85F}, 2.6F, 24.0F, 0.56F};
+constexpr RainSpec kRainNormal{-0.10F, {1.05F, 1.40F}, 2.0F, 18.0F, 0.34F};
+constexpr RainSpec kRainStorm{-0.32F, {1.45F, 1.85F}, 2.6F, 24.0F, 0.44F};
 
 struct SnowSpec
 {
@@ -136,8 +136,8 @@ constexpr float kSnowStartY = -0.04F;
 constexpr Range kSnowLifeRange{3.2F, 5.8F};
 constexpr float kSnowBaseR = 0.96F;
 constexpr float kSnowBaseG = 0.98F;
-constexpr SnowSpec kSnowNormal{{2.4F, 5.2F}, -0.04F, {0.11F, 0.22F}, 0.62F};
-constexpr SnowSpec kSnowBlizzard{{3.0F, 6.2F}, -0.45F, {0.32F, 0.52F}, 0.72F};
+constexpr SnowSpec kSnowNormal{{2.4F, 5.2F}, -0.04F, {0.11F, 0.22F}, 0.46F};
+constexpr SnowSpec kSnowBlizzard{{3.0F, 6.2F}, -0.45F, {0.32F, 0.52F}, 0.54F};
 
 constexpr Range kFireflySize{6.0F, 10.5F};
 constexpr Range kFireflyX{0.05F, 0.95F};
@@ -147,8 +147,8 @@ constexpr Range kFireflyVy{-0.03F, 0.02F};
 constexpr Range kFireflyLife{3.5F, 6.5F};
 constexpr float kFireflyG = 0.92F;
 constexpr float kFireflyB = 0.42F;
-constexpr float kFireflyAlpha = 0.85F;
-constexpr float kFireflyEmissive = 0.95F;
+constexpr float kFireflyAlpha = 0.64F;
+constexpr float kFireflyEmissive = 0.68F;
 
 constexpr Range kEmberSize{3.5F, 7.2F};
 constexpr Range kEmberX{0.02F, 0.98F};
@@ -158,7 +158,7 @@ constexpr Range kEmberVy{-0.34F, -0.14F};
 constexpr Range kEmberLife{1.8F, 3.6F};
 constexpr float kEmberG = 0.48F;
 constexpr float kEmberB = 0.16F;
-constexpr float kEmberAlpha = 0.90F;
+constexpr float kEmberAlpha = 0.68F;
 
 struct SandSpec
 {
@@ -191,8 +191,8 @@ constexpr float kChrysmCyanR = 0.45F;
 constexpr float kChrysmCyanG = 0.95F;
 constexpr float kChrysmGoldG = 0.86F;
 constexpr float kChrysmGoldB = 0.48F;
-constexpr float kChrysmAlpha = 0.92F;
-constexpr float kChrysmEmissive = 0.90F;
+constexpr float kChrysmAlpha = 0.68F;
+constexpr float kChrysmEmissive = 0.65F;
 
 constexpr Range kLeafSize{5.5F, 9.0F};
 constexpr float kLeafPetalChance = 0.45F;
@@ -208,7 +208,7 @@ constexpr float kPetalB = 0.74F;
 constexpr float kLeafR = 0.62F;
 constexpr float kLeafG = 0.80F;
 constexpr float kLeafB = 0.36F;
-constexpr float kLeafAlpha = 0.78F;
+constexpr float kLeafAlpha = 0.58F;
 
 // Base ambient spawn rates (particles/sec at intensity = 1.0).
 constexpr float kRateRain = 140.0F;
