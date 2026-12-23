@@ -271,7 +271,11 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
 
     bof3_add_test(
         engine_test
-        SOURCES runtime/engine_test.cpp runtime/input_hotplug_test.cpp
+        SOURCES
+            runtime/engine_test.cpp
+            runtime/engine_test_scaling.cpp
+            runtime/engine_test_settings.cpp
+            runtime/input_hotplug_test.cpp
         LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3
     )
     # The hotplug test measures an 8 ms wall-clock budget per frame.
@@ -332,13 +336,24 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
     bof3_add_test(vfs_native_mods_test features/vfs_native_mods_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 DOCTEST)
     bof3_add_test(perf_loading_test features/perf_loading_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 DOCTEST)
     bof3_add_test(rewind_fuzz_test features/rewind_fuzz_test.cpp LIBS bof3_engine ${_engine_psx_link} DOCTEST)
-    bof3_add_test(overlay_ui_test ui/overlay_ui_test.cpp LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3)
+    bof3_add_test(
+        overlay_ui_test
+        SOURCES
+            ui/overlay_ui_test.cpp
+            ui/overlay_ui_test_menus.cpp
+            ui/overlay_ui_test_presets.cpp
+            ui/overlay_ui_test_settings.cpp
+        LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3
+    )
     bof3_add_test(hud_layout_test ui/hud_layout_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 DOCTEST)
     bof3_add_test(ui_components_markdown_test ui/ui_components_markdown_test.cpp LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3)
     bof3_add_test(ot_abi_test console/ot_abi_test.cpp LIBS ${_engine_psx_link} DOCTEST)
     bof3_add_test(
         gpu_conformance_test
-        console/gpu_conformance_test.cpp
+        SOURCES
+            console/gpu_conformance_test.cpp
+            console/gpu_conformance_test_lighting.cpp
+            console/gpu_conformance_test_post.cpp
         LIBS bof3_post_filters bof3_tex_upscale ${_engine_psx_link} SDL3::SDL3
         LABEL medium
     )
