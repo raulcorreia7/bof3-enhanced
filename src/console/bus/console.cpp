@@ -919,6 +919,31 @@ bool EventKernel::CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const
     return true;
 }
 
+namespace
+{
+void RestoreKernelTables(const EventKernelSnapshotPod& pod, auto& events, auto& counters,
+                         auto& pending)
+{
+    for (std::size_t i = 0; i < EventKernel::kEventCount; ++i)
+    {
+        const auto& e = pod.events[i];
+        EventKernel::EventHandlerFn handler = nullptr;
+        (void)EventHandlers().Resolve(e.handler_guest, handler);
+        events[i] = {e.status, e.desc, e.spec, e.mode, handler};
+    }
+    for (std::size_t i = 0; i < EventKernel::kCounterCount; ++i)
+    {
+        const RootCounterSnapshotPod& s = pod.counters[i];
+        counters[i] = {s.last_us,  s.next_us,          s.period_us, s.period_frac, s.frac_acc,
+                       s.clock_hz, s.ticks_per_us_q15, s.target,    s.irq != 0U};
+    }
+    for (std::size_t i = 0; i < EventKernel::kPendingCap; ++i)
+    {
+        pending[i] = {pod.pending[i].desc, pod.pending[i].spec};
+    }
+}
+} // namespace
+
 bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
 {
     if (!ValidateVSyncSnapshot(data))
@@ -955,23 +980,7 @@ bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
     }
     SetRngBackend(RngBackendFromFlags(pod.flags));
     (void)EventCallbacks().Resolve(pod.vsync_callback, m_vsync_callback);
-    for (std::size_t i = 0; i < kEventCount; ++i)
-    {
-        const auto& e = pod.events[i];
-        EventHandlerFn handler = nullptr;
-        (void)EventHandlers().Resolve(e.handler_guest, handler);
-        m_events[i] = {e.status, e.desc, e.spec, e.mode, handler};
-    }
-    for (std::size_t i = 0; i < kCounterCount; ++i)
-    {
-        const RootCounterSnapshotPod& s = pod.counters[i];
-        m_counters[i] = {s.last_us,  s.next_us,          s.period_us, s.period_frac, s.frac_acc,
-                         s.clock_hz, s.ticks_per_us_q15, s.target,    s.irq != 0U};
-    }
-    for (std::size_t i = 0; i < kPendingCap; ++i)
-    {
-        m_pending[i] = {pod.pending[i].desc, pod.pending[i].spec};
-    }
+    RestoreKernelTables(pod, m_events, m_counters, m_pending);
     ResolveCallbackArray(pod.irq_callbacks, m_irq_callbacks);
     ResolveCallbackArray(pod.dma_callbacks, m_dma_callbacks);
     return true;

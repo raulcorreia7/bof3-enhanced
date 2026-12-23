@@ -768,7 +768,7 @@ bench_exp_percent = 0  # Share of battle EXP that benched party members earn (-1
 uncapped_damage = false  # Raise damage (9999 -> 32767), battle stat (999 -> 32767), and enemy level (999 -> 9999) limits via HOOK_CAP
 escape_rate_mode = "retail"  # Escape success (retail, 2x, guaranteed, smart pity outside boss battles)
 escape_rate_percent = 100  # Fine multiplier for flee odds (0% blocks escaping, 100% default, up to 1000%)
-post_battle_recovery = "off"  # After a win: cleanse survivors, also revive at 1 HP, or restore full HP and AP
+post_battle_recovery = "off"  # After a fight (all party members): cleanse, revive, revive + cleanse, or full restore
 battle_regen_percent = 0  # End-of-round HP/AP regen or drain for party and enemies (-5000% to +5000%, 0% off; HP 2% + soft-capped DEF, AP 1.5% + soft-capped INT, non-lethal drain, party +10% edge, Peco extra +10%)
 ap_cost_percent = 100  # Ability AP cost in percent of retail (-10000% to +10000%, default 100%; <=0% free, 255 AP cap)
 dragon_ap_percent = 100  # Dragon transformation AP cost in percent of retail (-10000% to +10000%, default 100%; <=0% free, 255 AP cap)

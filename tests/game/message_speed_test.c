@@ -887,8 +887,8 @@ static int TestAllRemainingHooks(void)
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_FISHING_TENSION, 100) == 0x7FFFFFFF);
 
-    // Post-battle recovery mode 2 (Cleanse + Revive at 1 HP) & mode 3 (Full Heal + Cleanse +
-    // Revive)
+    // Post-battle recovery mode 2 (Revive only, preserves poison), mode 3 (Revive + Cleanse), and
+    // mode 4 (Full Restore + Cleanse + Revive)
     g_Battle.party_count = 1;
     g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
     g_Game.members[0].chr.stats.max_hp = 100;
@@ -900,8 +900,19 @@ static int TestAllRemainingHooks(void)
     CHECK(Event(HOOK_BATTLE_END, 1) == 0);
     CHECK(g_Game.members[0].chr.hp == 0 && (g_Game.members[0].chr.status & STATUS_KO) != 0);
     CHECK(Event(HOOK_BATTLE_END, 4) == 0);
-    CHECK(g_Game.members[0].chr.hp == 1 && g_Game.members[0].chr.status == 0);
+    CHECK(g_Game.members[0].chr.hp == 1 && (g_Game.members[0].chr.status & STATUS_KO) == 0 &&
+          (g_Game.members[0].chr.status & STATUS_POISONED) != 0);
     options.post_battle_recovery = 3;
+    Rewards_Configure(&options);
+    g_Game.members[0].chr.hp = 0;
+    g_Game.members[0].chr.ap = 0;
+    g_Game.members[0].chr.status = STATUS_KO | STATUS_POISONED;
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK(g_Game.members[0].chr.hp == 0 && (g_Game.members[0].chr.status & STATUS_KO) != 0);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
+    CHECK(g_Game.members[0].chr.hp == 1 && g_Game.members[0].chr.status == 0);
+    options.post_battle_recovery = 4;
     Rewards_Configure(&options);
     g_Game.members[0].chr.hp = 0;
     g_Game.members[0].chr.ap = 0;
@@ -2374,15 +2385,18 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     CHECK((g_SaveData.characters[1].party_flags & 0x04U) == 0);
     CHECK(s_rebuild_stats_calls == 2); // once per unique character!
 
-    // Revive keeps STATUS_KO at result == 1, then restores to 1 HP + clears KO/0x04 at result == 4
+    // Revive (mode 2) keeps STATUS_KO at result == 1, then restores to 1 HP + clears KO/0x04 at
+    // result == 4 while preserving unrelated ailments like STATUS_POISONED.
     opts.post_battle_recovery = 2;
     Rewards_Configure(&opts);
+    g_Game.members[0].chr.status |= STATUS_POISONED;
     g_Game.members[0].chr.willpower = 0;
     CHECK(Event(HOOK_BATTLE_START) == 0);
     CHECK(Event(HOOK_BATTLE_END, 1) == 0);
     CHECK((g_Game.members[0].chr.status & STATUS_KO) != 0 && g_Game.members[0].chr.hp == 0);
     CHECK(Event(HOOK_BATTLE_END, 4) == 0);
     CHECK(g_Game.members[0].chr.hp == 1 && (g_Game.members[0].chr.status & STATUS_KO) == 0);
+    CHECK((g_Game.members[0].chr.status & STATUS_POISONED) != 0);
     CHECK((g_Game.members[0].chr.party_flags & 0x04U) == 0);
     CHECK(g_Game.members[0].chr.willpower == 20);
 
@@ -2598,7 +2612,7 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     // HOOK_GAME_LOADED resets stale runtime state (pity, director, latches, phases) while keeping
     // configured options and re-latching always_run against the newly loaded save's auto_run.
     opts.always_run = 1;
-    opts.post_battle_recovery = 3;
+    opts.post_battle_recovery = 4;
     Rewards_Configure(&opts);
     g_SaveData.auto_run = 0;
     CHECK(Event(HOOK_BATTLE_START) == 0);
@@ -2611,7 +2625,7 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     g_SaveData.characters[0].stats.max_hp = 100;
     CHECK(Event(HOOK_BATTLE_END, 4) == 0); // defeat flag MUST be cleared by HOOK_GAME_LOADED
     CHECK(g_Game.members[0].chr.hp == g_Game.members[0].chr.stats.max_hp &&
-          g_Game.members[0].chr.hp == 400);
+          g_Game.members[0].chr.hp == 400 && g_SaveData.characters[0].hp == 400);
     opts.always_run = 0;
     Rewards_Configure(&opts);
     CHECK(g_SaveData.auto_run == 0);
@@ -2825,6 +2839,179 @@ static int TestVisualClearanceAndCompanionFallback(void)
     return 0;
 }
 
+static void SeedKoPartyMember(unsigned slot, u8 char_id, u8 fatigue)
+{
+    g_Game.members[slot].character_index = (u8)slot;
+    g_Game.members[slot].chr.character_id = char_id;
+    g_Game.members[slot].chr.hp = 0;
+    g_Game.members[slot].chr.ap = 5;
+    g_Game.members[slot].chr.willpower = 0;
+    g_Game.members[slot].chr.fatigue = fatigue;
+    g_Game.members[slot].chr.party_flags = PARTY_FLAG_JOINED | 0x04U;
+    g_Game.members[slot].chr.stats.max_hp = 200;
+    g_Game.members[slot].chr.stats.max_ap = 60;
+    g_Game.members[slot].chr.stats.willpower = 20;
+    g_Game.members[slot].chr.status = (u16)(STATUS_KO | STATUS_POISONED);
+    g_SaveData.characters[slot] = g_Game.members[slot].chr;
+}
+
+static int TestReviveOnlyAllParty(void)
+{
+    RewardOptions opts = {.zenny_multiplier = 1,
+                          .drop_rate_multiplier = 1,
+                          .item_multiplier = 1,
+                          .encounter_rate_percent = 100,
+                          .ap_cost_percent = 100,
+                          .dragon_ap_percent = 100,
+                          .post_battle_recovery = 2};
+    memset(&g_SaveData, 0, sizeof(g_SaveData));
+    memset(&g_Game, 0, sizeof(g_Game));
+    memset(&g_Battle, 0, sizeof(g_Battle));
+    Rewards_ResetRuntime();
+    Rewards_SetRebuildStatsFn(&TestRebuildStatsSpy);
+    Rewards_Configure(&opts);
+    g_GameMode = GAME_MODE_BATTLE;
+    g_Battle.party_count = 1;
+    g_Game.party_size = 1;
+    SeedKoPartyMember(0, CHAR_ID_RYU_ADULT, 2U);
+    SeedKoPartyMember(2, CHAR_ID_GARR, 3U);
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    // Simulate retail Battle_WriteBackParty converting KO'd active member to 1 HP, 1 WP, fatigue+1
+    g_Game.members[0].chr.hp = 1;
+    g_Game.members[0].chr.willpower = 1;
+    g_Game.members[0].chr.fatigue = 3U;
+    g_Game.members[0].chr.status = STATUS_POISONED;
+    g_Game.members[0].chr.party_flags = PARTY_FLAG_JOINED;
+    g_SaveData.characters[0] = g_Game.members[0].chr;
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
+    CHECK(g_Game.members[0].chr.hp == 1 && g_Game.members[0].chr.willpower == 20);
+    CHECK(g_Game.members[0].chr.fatigue == 2U && (g_Game.members[0].chr.status & STATUS_POISONED));
+    CHECK(g_SaveData.characters[0].willpower == 20 && g_SaveData.characters[0].fatigue == 2U);
+    CHECK(g_SaveData.characters[2].hp == 1 && g_SaveData.characters[2].willpower == 20);
+    CHECK((g_SaveData.characters[2].status & STATUS_KO) == 0 &&
+          (g_SaveData.characters[2].status & STATUS_POISONED) != 0);
+    Rewards_SetRebuildStatsFn(NULL);
+    return 0;
+}
+
+static int TestReviveCleanseAndFullAllParty(void)
+{
+    RewardOptions opts = {.zenny_multiplier = 1,
+                          .drop_rate_multiplier = 1,
+                          .item_multiplier = 1,
+                          .encounter_rate_percent = 100,
+                          .ap_cost_percent = 100,
+                          .dragon_ap_percent = 100,
+                          .post_battle_recovery = 3};
+    memset(&g_SaveData, 0, sizeof(g_SaveData));
+    memset(&g_Game, 0, sizeof(g_Game));
+    memset(&g_Battle, 0, sizeof(g_Battle));
+    Rewards_ResetRuntime();
+    Rewards_SetRebuildStatsFn(&TestRebuildStatsSpy);
+    Rewards_Configure(&opts);
+    g_GameMode = GAME_MODE_BATTLE;
+    g_Battle.party_count = 1;
+    g_Game.party_size = 3;
+    SeedKoPartyMember(0, CHAR_ID_RYU_ADULT, 3U);
+    SeedKoPartyMember(1, CHAR_ID_NINA_ADULT, 2U);
+    SeedKoPartyMember(2, CHAR_ID_GARR, 4U);
+    SeedKoPartyMember(3, CHAR_ID_REI, 5U);
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
+    for (unsigned idx = 0; idx < 4U; ++idx)
+    {
+        CHECK(g_SaveData.characters[idx].hp == 1 && g_SaveData.characters[idx].status == 0);
+        CHECK(g_SaveData.characters[idx].fatigue == 0 &&
+              g_SaveData.characters[idx].willpower == 20);
+        CHECK((g_SaveData.characters[idx].party_flags & 0x04U) == 0);
+    }
+    opts.post_battle_recovery = 4;
+    Rewards_Configure(&opts);
+    g_Game.members[0].chr.fatigue = 3U;
+    g_Game.members[0].chr.stats.max_hp = 200;
+    g_SaveData.characters[0].stats.max_hp = 200;
+    g_SaveData.characters[1].stats.max_hp = 200;
+    g_SaveData.characters[2].stats.max_hp = 200;
+    g_SaveData.characters[3].stats.max_hp = 200;
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
+    for (unsigned idx = 0; idx < 4U; ++idx)
+    {
+        CHECK(g_SaveData.characters[idx].hp == 400 && g_SaveData.characters[idx].ap == 60);
+        CHECK(g_SaveData.characters[idx].willpower == 20 &&
+              g_SaveData.characters[idx].status == 0);
+    }
+    Rewards_SetRebuildStatsFn(NULL);
+    return 0;
+}
+
+static int RunDragonApStep(u16 start_ap, int32_t raw_cost, int* out_pending, int* out_count)
+{
+    PartyMember* m = &g_Game.members[0];
+    memset(m, 0, sizeof(*m));
+    m->chr.ap = start_ap;
+    m->chr.hp = 100;
+    m->chr.stats.max_hp = 200;
+    m->chr.stats.max_ap = 100;
+    *out_pending = 0;
+    *out_count = 0;
+    HOOK_STEP_DRAGON_AP(m->chr.ap, Filter(HOOK_DRAGON_AP_COST, raw_cost, 0, 1), *m,
+                        (*out_pending = 1), *out_count, (void)0);
+    return (int)m->chr.ap;
+}
+
+static int TestDragonApUpkeepNoUnderflowAndRevert(void)
+{
+    RewardOptions opts = {.zenny_multiplier = 1,
+                          .drop_rate_multiplier = 1,
+                          .item_multiplier = 1,
+                          .encounter_rate_percent = 100,
+                          .ap_cost_percent = 100,
+                          .dragon_ap_percent = 100,
+                          .battle_regen_percent = 125,
+                          .explicit_zeros = 1U};
+    memset(&g_SaveData, 0, sizeof(g_SaveData));
+    memset(&g_Game, 0, sizeof(g_Game));
+    memset(&g_Battle, 0, sizeof(g_Battle));
+    Rewards_ResetRuntime();
+    Rewards_Configure(&opts);
+    g_Battle.party_count = 1;
+    int pending = 0;
+    int count = 0;
+    CHECK(RunDragonApStep(10U, 8, &pending, &count) == 2 && pending == 1 && count == 1);
+    CHECK(g_Game.members[0].u.turn.ap_change == 8 &&
+          g_Game.members[0].u.turn.target_flags == BATTLE_HIT_AP);
+    CHECK((g_Game.members[0].u.turn.target_flags & BATTLE_HIT_AP_LANDED) == 0);
+    CHECK(RunDragonApStep(8U, 8, &pending, &count) == 0 && pending == 1 && count == 1);
+    // Insufficient AP (7 < 8 and 0 < 8) triggers revert without u16 underflow, and skips AP regen.
+    CHECK(RunDragonApStep(7U, 8, &pending, &count) == 7 && pending == 1 && count == 1);
+    CHECK(g_Game.members[0].header.mode == 6 && g_Game.members[0].header.step == 4 &&
+          g_Game.members[0].sub.sub_step == 4);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    CHECK(RunDragonApStep(0U, 8, &pending, &count) == 0 && pending == 1 && count == 1);
+    CHECK(g_Game.members[0].header.mode == 6 && g_Game.members[0].header.step == 4);
+    // Zero / negative dragon_ap_percent yields 0 upkeep: no subtraction, no revert.
+    opts.dragon_ap_percent = 0;
+    Rewards_Configure(&opts);
+    CHECK(RunDragonApStep(5U, 8, &pending, &count) == 5 && pending == 0 && count == 0);
+    opts.dragon_ap_percent = -10000;
+    Rewards_Configure(&opts);
+    CHECK(RunDragonApStep(5U, 8, &pending, &count) == 5 && pending == 0 && count == 0);
+    // Negative combat regen drain never underflows below 1 HP / 0 AP.
+    opts.battle_regen_percent = -200;
+    Rewards_Configure(&opts);
+    g_Game.members[0].header.mode = 0;
+    g_Game.members[0].header.step = 0;
+    g_Game.members[0].chr.hp = 1U;
+    g_Game.members[0].chr.ap = 0U;
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 0 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    Rewards_ResetRuntime();
+    return 0;
+}
+
 int main(void)
 {
     if (TestRewards() != 0 || TestLevelLock() != 0 || TestStealPityFishAndSkillNotes() != 0 ||
@@ -2832,7 +3019,8 @@ int main(void)
         TestCombatScaling() != 0 || TestAreaScaling() != 0 || TestEncounterPackScaling() != 0 ||
         TestReinforcementPlacementLogic() != 0 || TestVisualClearanceAndCompanionFallback() != 0 ||
         TestEnemyAbilityAndHealScaling() != 0 || TestReworkedRatesRngAndCurves() != 0 ||
-        TestAllMechanicsScalingAndLifecycle() != 0)
+        TestAllMechanicsScalingAndLifecycle() != 0 || TestReviveOnlyAllParty() != 0 ||
+        TestReviveCleanseAndFullAllParty() != 0 || TestDragonApUpkeepNoUnderflowAndRevert() != 0)
     {
         return 1;
     }

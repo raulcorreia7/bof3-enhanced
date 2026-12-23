@@ -6,6 +6,7 @@
 #include "game/state.h"
 
 #include "../cheats/rewards.h"
+#include "../formulas/encounter_tiers.h"
 #include "audio/se.h"
 #include "battle/records.h"
 #include "common/util.h"
@@ -95,8 +96,8 @@ uint8_t BossFlag()
         {
             continue;
         }
-        const auto tier = runtime::detail::ClassifyEnemyEncounterTier(
-            encounter, enemy.enemy_id.byte.type, has_boss_hook);
+        const auto tier =
+            bof3::ClassifyEnemyEncounterTier(encounter, enemy.enemy_id.byte.type, has_boss_hook);
         if (runtime::detail::IsBossEncounterTier(tier))
         {
             return static_cast<uint8_t>(FB_FLAG_BOSS);

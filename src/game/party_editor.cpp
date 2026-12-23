@@ -4,7 +4,6 @@
 #include "game/character.h"
 #include "game/item.h"
 #include "game/records.h"
-#include "game/state.h"
 
 #include "formulas/calc_rules.h"
 
@@ -15,16 +14,19 @@ extern "C"
 {
 #include "engine/party/character/character.h"
 #include "engine/party/item/item.h"
-#include "sys/sched.h"
+#include "sys/sched.h" // NOLINT(misc-include-cleaner)
+
+#include <game/game.h>
 }
 #include "formulas/calc.h"
 #include "formulas/game_canonical.h"
 #include "formulas/game_limits.h"
+#include "match/bss_aliases.h"
 #include "menu/save_data.h"
 #include "party_lineup_sync.h"
 #include "qol/party_swap.h"
 #include "runtime/scaling_math.h"
-#include "slus/data.h"
+#include "runtime/scaling_system.h"
 
 #include <algorithm>
 #include <cstring>

@@ -1,5 +1,6 @@
 #include "api/runtime/gameplay.h"
 #include "api/runtime/scaling_math.h"
+#include "api/runtime/scaling_system.h"
 #include "base/math.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
@@ -275,11 +276,12 @@ constexpr std::array<ChoiceOption, 4> kMasterLevelChoices = {{
     {"one", "1 Level", 2},
     {"faster", "Faster (-1)", 3},
 }};
-constexpr std::array<ChoiceOption, 4> kRecoveryChoices = {{
-    {"off", "Off", 0},
-    {"cleanse", "Cleanse", 1},
-    {"revive", "Revive 1 HP", 2},
-    {"full", "Full Heal", 3},
+constexpr std::array<ChoiceOption, 5> kRecoveryChoices = {{
+    {"off", "Off", runtime::kPostBattleRecoveryOff},
+    {"cleanse", "Cleanse", runtime::kPostBattleRecoveryCleanse},
+    {"revive", "Revive", runtime::kPostBattleRecoveryRevive},
+    {"revive_cleanse", "Revive + Cleanse", runtime::kPostBattleRecoveryReviveCleanse},
+    {"full", "Full Restore", runtime::kPostBattleRecoveryFull},
 }};
 constexpr std::array<ChoiceOption, 7> kAreaScalingChoices = {{
     {"off", "Off", runtime::kAreaScalingOff},
@@ -1076,8 +1078,9 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Post-Battle Recovery",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "After a win: cleanse survivors, also revive at 1 HP, or restore full HP and AP",
-        .default_int = 0,
+        .help =
+            "After a fight (all party members): cleanse, revive, revive + cleanse, or full restore",
+        .default_int = runtime::kPostBattleRecoveryOff,
         .choices = kRecoveryChoices,
         .get_int = &GetCheatInt<&CheatSettings::post_battle_recovery>,
         .set_int = &SetCheatValue<&CheatSettings::post_battle_recovery>,

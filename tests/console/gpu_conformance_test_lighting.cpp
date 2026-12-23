@@ -4,9 +4,11 @@
 #include "console/psyq/libgpu.h"
 
 #include "gpu_conformance_test_common.h"
+#include "platform/video/hdr_color.h"
 #include "platform/video/sdl/internal.h"
 #include "platform/video/tex_upscale.h"
 #include "platform/video/video.h"
+#include "platform/video/weather_particles.h"
 #include "platform/video/widescreen.h"
 
 #include <algorithm>
@@ -162,25 +164,8 @@ void CheckWidescreenClampAndEdgeCases()
     CHECK(bad_safe.extra_cols == 53 && bad_safe.CanAutoFill());
 }
 
-void CheckUnifiedWidescreenModule()
+void CheckUnifiedWidescreenLayouts()
 {
-    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenModeOff) == 0);
-    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode16x10) == 32);
-    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode16x9) == 54);
-    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode21x9) == 120);
-    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenModeAuto) ==
-          platform::kWidescreenAutoSentinel);
-    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode18x9) == 80);
-    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode32x10) == 224);
-    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode32x9) == 267);
-
-    const float par_base =
-        platform::ResolveBaseDisplayAspect(platform::AspectMode::ConsolePar, 256, 240, false);
-    CHECK(std::abs(par_base - platform::ConsoleDisplayAspect(256, 240, false)) < 1e-5F);
-    const float std_base =
-        platform::ResolveBaseDisplayAspect(platform::AspectMode::FourThree, 256, 240, false);
-    CHECK(std::abs(std_base - platform::kWidescreenAspectFourThirds) < 1e-5F);
-
     const auto off_layout = platform::ResolveWidescreenLayout({
         .mode = platform::kWidescreenModeOff,
         .drawable_w = 1920,
@@ -191,7 +176,6 @@ void CheckUnifiedWidescreenModule()
     });
     CHECK(off_layout.extra_cols == 0 && off_layout.logical_width == 320 &&
           off_layout.motion_travel_scale == 1.0F);
-
     const auto deck = platform::ResolveWidescreenLayout({
         .mode = platform::kWidescreenModeAuto,
         .drawable_w = 1280,
@@ -203,7 +187,6 @@ void CheckUnifiedWidescreenModule()
     CHECK(deck.extra_cols == 32 && deck.logical_width == 384 && deck.IsWidescreen() &&
           deck.CanAutoFill());
     CHECK(std::abs(deck.motion_travel_scale - (384.0F / 320.0F)) < 1e-5F);
-
     const auto android_cutout = platform::ResolveWidescreenLayout({
         .mode = platform::kWidescreenModeAuto,
         .drawable_w = 2400,
@@ -214,7 +197,10 @@ void CheckUnifiedWidescreenModule()
     });
     CHECK(android_cutout.extra_cols == 87 && android_cutout.logical_width == 494 &&
           android_cutout.CanAutoFill());
+}
 
+void CheckUnifiedWidescreenUltrawideAndPortrait()
+{
     const auto uw_21_9 = platform::ResolveWidescreenLayout({
         .mode = platform::kWidescreenMode21x9,
         .drawable_w = 1280,
@@ -224,7 +210,6 @@ void CheckUnifiedWidescreenModule()
         .pixel_aspect_ratio = 1.0F,
     });
     CHECK(uw_21_9.extra_cols == 120 && uw_21_9.logical_width == 560 && uw_21_9.IsUltrawide());
-
     const auto suw_32_9 = platform::ResolveWidescreenLayout({
         .mode = platform::kWidescreenMode32x9,
         .drawable_w = 1280,
@@ -234,7 +219,6 @@ void CheckUnifiedWidescreenModule()
         .pixel_aspect_ratio = 1.0F,
     });
     CHECK(suw_32_9.extra_cols == 267 && suw_32_9.logical_width == 854 && suw_32_9.IsUltrawide());
-
     const auto portrait = platform::ResolveWidescreenLayout({
         .mode = platform::kWidescreenModeAuto,
         .drawable_w = 1080,
@@ -244,9 +228,29 @@ void CheckUnifiedWidescreenModule()
         .pixel_aspect_ratio = 1.0F,
     });
     CHECK(portrait.extra_cols == 0 && portrait.logical_width == 320 && portrait.IsPortrait());
-
     CHECK(platform::WidescreenMotionTravelScale(320) == 1.0F);
     CHECK(platform::WidescreenMotionTravelScale(1280) == 2.0F);
+}
+
+void CheckUnifiedWidescreenModule()
+{
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenModeOff) == 0);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode16x10) == 32);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode16x9) == 54);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode21x9) == 120);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenModeAuto) ==
+          platform::kWidescreenAutoSentinel);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode18x9) == 80);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode32x10) == 224);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode32x9) == 267);
+    const float par_base =
+        platform::ResolveBaseDisplayAspect(platform::AspectMode::ConsolePar, 256, 240, false);
+    CHECK(std::abs(par_base - platform::ConsoleDisplayAspect(256, 240, false)) < 1e-5F);
+    const float std_base =
+        platform::ResolveBaseDisplayAspect(platform::AspectMode::FourThree, 256, 240, false);
+    CHECK(std::abs(std_base - platform::kWidescreenAspectFourThirds) < 1e-5F);
+    CheckUnifiedWidescreenLayouts();
+    CheckUnifiedWidescreenUltrawideAndPortrait();
 }
 } // namespace
 
@@ -267,25 +271,20 @@ void TestWidescreenViewportGeometry()
     CHECK(platform::MapSafeAreaToDrawable(kSafe, 800, 450, 1600, 900) == kScaledSafe);
 }
 
-void TestAndroidRenderCompat()
+namespace
+{
+void CheckAndroidFormatsAndVulkanProfiles()
 {
     namespace detail = platform::gfx::detail;
-    // Linear light format cleanly falls back to RGBA8_UNORM when RGBA16F is unavailable.
     CHECK(detail::SelectLinearLightFormat(true) == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
     CHECK(detail::SelectLinearLightFormat(false) == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
-
-    // Texture dimension clamp keeps Android targets <= 4096.
     CHECK(detail::MaxRenderTargetDim(true) == 4096U);
     CHECK(detail::MaxRenderTargetDim(false) == 16384U);
-
-    // Deferred heavy shader warming is skipped on Android and Basic tier GPUs.
     CHECK(!detail::ShouldWarmDeferredPipelines(true, platform::GpuFeatureTier::Ultra));
     CHECK(!detail::ShouldWarmDeferredPipelines(true, platform::GpuFeatureTier::Standard));
     CHECK(!detail::ShouldWarmDeferredPipelines(false, platform::GpuFeatureTier::Basic));
     CHECK(detail::ShouldWarmDeferredPipelines(false, platform::GpuFeatureTier::Standard));
     CHECK(detail::ShouldWarmDeferredPipelines(false, platform::GpuFeatureTier::Ultra));
-
-    // Vulkan fallback ladder: desktop starts at 1.3; Android skips 1.3 and ends with bare/no-opts.
     const auto desktop = detail::VulkanFallbackProfiles(false);
     const auto android = detail::VulkanFallbackProfiles(true);
     CHECK(desktop.size() == 5U && desktop.front().api_major == 1U &&
@@ -302,8 +301,11 @@ void TestAndroidRenderCompat()
           !android[3].features.anisotropy && android[3].use_vulkan_options);
     CHECK(android.back().api_major == 1U && android.back().api_minor == 0U &&
           !android.back().features.anisotropy && !android.back().use_vulkan_options);
+}
 
-    // GPU tier classification for constrained, software, and full-featured devices.
+void CheckAndroidTierAndLightSources()
+{
+    namespace detail = platform::gfx::detail;
     platform::GpuFeatureCapabilities caps{};
     caps.is_constrained_driver = true;
     CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::Basic);
@@ -321,9 +323,6 @@ void TestAndroidRenderCompat()
     CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::High);
     caps.supports_msaa_4x = true;
     CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::Ultra);
-
-    // Applicable in-world light sources: on for camps, mines, battles, interiors, chrysm flag,
-    // and landmark luminous exteriors; off for World Map, road, water, desert, generic fields.
     for (const SceneEnvironment region :
          {SceneCamp, SceneMine, SceneBattle, SceneOutdoorBattle, SceneDefault})
     {
@@ -339,75 +338,71 @@ void TestAndroidRenderCompat()
         env.flags = SceneEnvFlagChrysm;
         CHECK(detail::HasApplicableSceneLightSources(env));
     }
+    FieldEnvironment plain_field{};
+    plain_field.region = SceneOutdoor;
+    plain_field.area_id = 1U;
+    CHECK(!detail::HasApplicableSceneLightSources(plain_field));
+    for (const std::uint16_t landmark :
+         std::to_array<std::uint16_t>({42U, 48U, 76U, 82U, 138U, 139U, 143U, 145U, 188U, 190U}))
     {
-        FieldEnvironment plain_field{};
-        plain_field.region = SceneOutdoor;
-        plain_field.area_id = 1U;
-        CHECK(!detail::HasApplicableSceneLightSources(plain_field));
-        for (const std::uint16_t landmark :
-             std::to_array<std::uint16_t>({42U, 48U, 76U, 82U, 138U, 139U, 143U, 145U, 188U, 190U}))
-        {
-            plain_field.area_id = landmark;
-            CHECK(detail::HasApplicableSceneLightSources(plain_field));
-        }
+        plain_field.area_id = landmark;
+        CHECK(detail::HasApplicableSceneLightSources(plain_field));
     }
+}
 
-    // RadianceLightMode state resolution and RenderPassPlan explicit ordering contract.
+void CheckRadianceAndRenderPassPlan()
+{
     CHECK(platform::ResolveRadianceLightMode(0, false) == platform::RadianceLightMode::Off);
     CHECK(platform::ResolveRadianceLightMode(0, true) == platform::RadianceLightMode::Off);
     CHECK(platform::ResolveRadianceLightMode(1, false) == platform::RadianceLightMode::Curated);
     CHECK(platform::ResolveRadianceLightMode(1, true) == platform::RadianceLightMode::AllLighting);
+    platform::RenderPassPlanInputs in{};
+    in.can_light_scene = true;
+    in.has_light_sources = false;
+    in.is_battle_region = true;
+    in.has_battle_actor_page = true;
+    in.has_weather_particles = true;
+    in.radiance_mode = platform::RadianceLightMode::AllLighting;
+    in.battle_occlusion_mode = platform::BattleOcclusionMode::Silhouette;
+    in.display_effect = platform::DisplayEffect::SelectiveGlow;
+    in.features.bloom = 2;
+    in.features.post_aa_mode = platform::PostAaMode::Cmaa2;
+    in.has_layer_overlays = true;
+    const auto plan = platform::ResolveRenderPassPlan(in);
+    CHECK(plan.run_composite_lighting && plan.run_field_effects && plan.run_weather_particles);
+    CHECK(plan.bloom_level == 2 &&
+          plan.world_stylistic_effect == platform::DisplayEffect::SelectiveGlow);
+    CHECK(plan.screen_display_effect == platform::DisplayEffect::None &&
+          plan.battle_occlusion_mode == platform::BattleOcclusionMode::Silhouette);
+    CHECK(plan.post_aa_mode == platform::PostAaMode::Cmaa2 && plan.run_layer_composite &&
+          !plan.run_fsr1);
+    in.display_effect = platform::DisplayEffect::Crt;
+    in.output_filter = platform::OutputFilter::Fsr1;
+    const auto crt_plan = platform::ResolveRenderPassPlan(in);
+    CHECK(crt_plan.world_stylistic_effect == platform::DisplayEffect::None &&
+          crt_plan.screen_display_effect == platform::DisplayEffect::Crt && !crt_plan.run_fsr1);
+    in.rgb24_video = true;
+    in.chroma_smooth = true;
+    const auto rgb_plan = platform::ResolveRenderPassPlan(in);
+    CHECK(!rgb_plan.run_composite_lighting && !rgb_plan.run_field_effects &&
+          !rgb_plan.run_weather_particles);
+    CHECK(rgb_plan.battle_occlusion_mode == platform::BattleOcclusionMode::Off &&
+          rgb_plan.run_chroma_smooth &&
+          rgb_plan.screen_display_effect == platform::DisplayEffect::Crt);
+    platform::RenderPassPlanInputs candy{};
+    candy.can_light_scene = true;
+    candy.has_eye_candy = true;
+    candy.cinematic_vignette = 2;
+    const auto candy_plan = platform::ResolveRenderPassPlan(candy);
+    CHECK(candy_plan.run_composite_lighting && candy_plan.vignette_level == 2);
+}
+} // namespace
 
-    {
-        platform::RenderPassPlanInputs in{};
-        in.can_light_scene = true;
-        in.has_light_sources = false;
-        in.is_battle_region = true;
-        in.has_battle_actor_page = true;
-        in.has_weather_particles = true;
-        in.radiance_mode = platform::RadianceLightMode::AllLighting;
-        in.battle_occlusion_mode = platform::BattleOcclusionMode::Silhouette;
-        in.display_effect = platform::DisplayEffect::SelectiveGlow;
-        in.features.bloom = 2;
-        in.features.post_aa_mode = platform::PostAaMode::Cmaa2;
-        in.has_layer_overlays = true;
-        const auto plan = platform::ResolveRenderPassPlan(in);
-        CHECK(plan.run_composite_lighting);
-        CHECK(plan.run_field_effects);
-        CHECK(plan.run_weather_particles);
-        CHECK(plan.bloom_level == 2);
-        CHECK(plan.world_stylistic_effect == platform::DisplayEffect::SelectiveGlow);
-        CHECK(plan.screen_display_effect == platform::DisplayEffect::None);
-        CHECK(plan.battle_occlusion_mode == platform::BattleOcclusionMode::Silhouette);
-        CHECK(plan.post_aa_mode == platform::PostAaMode::Cmaa2);
-        CHECK(plan.run_layer_composite);
-        CHECK(!plan.run_fsr1);
-
-        in.display_effect = platform::DisplayEffect::Crt;
-        in.output_filter = platform::OutputFilter::Fsr1;
-        const auto crt_plan = platform::ResolveRenderPassPlan(in);
-        CHECK(crt_plan.world_stylistic_effect == platform::DisplayEffect::None);
-        CHECK(crt_plan.screen_display_effect == platform::DisplayEffect::Crt);
-        CHECK(!crt_plan.run_fsr1);
-
-        in.rgb24_video = true;
-        in.chroma_smooth = true;
-        const auto rgb_plan = platform::ResolveRenderPassPlan(in);
-        CHECK(!rgb_plan.run_composite_lighting);
-        CHECK(!rgb_plan.run_field_effects);
-        CHECK(!rgb_plan.run_weather_particles);
-        CHECK(rgb_plan.battle_occlusion_mode == platform::BattleOcclusionMode::Off);
-        CHECK(rgb_plan.run_chroma_smooth);
-        CHECK(rgb_plan.screen_display_effect == platform::DisplayEffect::Crt);
-
-        platform::RenderPassPlanInputs candy{};
-        candy.can_light_scene = true;
-        candy.has_eye_candy = true;
-        candy.cinematic_vignette = 2;
-        const auto candy_plan = platform::ResolveRenderPassPlan(candy);
-        CHECK(candy_plan.run_composite_lighting);
-        CHECK(candy_plan.vignette_level == 2);
-    }
+void TestAndroidRenderCompat()
+{
+    CheckAndroidFormatsAndVulkanProfiles();
+    CheckAndroidTierAndLightSources();
+    CheckRadianceAndRenderPassPlan();
 }
 
 void CheckWidescreenLayerClip(int extra)

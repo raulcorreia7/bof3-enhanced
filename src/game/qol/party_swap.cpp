@@ -1,5 +1,7 @@
 #include "party_swap.h"
 
+#include "game/character.h"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -14,10 +16,25 @@ namespace
 // Exact copy of retail g_PartyArchiveMembers[0..18] (PL000..PL018 / PLP / BPLD / BPLU).
 // Used for donor retail archive selection; runtime section splicing is deferred.
 constexpr std::array<PartyTriple, kRetailPartyArchiveCount> kRetailPartyArchives = {{
-    {0U, 1U, 2U}, {0U, 1U, 5U},  {0U, 1U, 6U}, {0U, 2U, 5U}, {0U, 2U, 6U},
-    {0U, 3U, 4U}, {0U, 5U, 6U},  {2U, 4U, 7U}, {2U, 5U, 7U}, {2U, 6U, 7U},
-    {2U, 7U, 8U}, {2U, 7U, 10U}, {3U, 4U, 9U}, {4U, 5U, 7U}, {4U, 6U, 7U},
-    {4U, 7U, 8U}, {5U, 6U, 7U},  {5U, 7U, 8U}, {6U, 7U, 8U},
+    {CHAR_ID_RYU_YOUNG, CHAR_ID_NINA_YOUNG, CHAR_ID_GARR},
+    {CHAR_ID_RYU_YOUNG, CHAR_ID_NINA_YOUNG, CHAR_ID_MOMO},
+    {CHAR_ID_RYU_YOUNG, CHAR_ID_NINA_YOUNG, CHAR_ID_PECO},
+    {CHAR_ID_RYU_YOUNG, CHAR_ID_GARR, CHAR_ID_MOMO},
+    {CHAR_ID_RYU_YOUNG, CHAR_ID_GARR, CHAR_ID_PECO},
+    {CHAR_ID_RYU_YOUNG, CHAR_ID_TEEPO, CHAR_ID_REI},
+    {CHAR_ID_RYU_YOUNG, CHAR_ID_MOMO, CHAR_ID_PECO},
+    {CHAR_ID_GARR, CHAR_ID_REI, CHAR_ID_RYU_ADULT},
+    {CHAR_ID_GARR, CHAR_ID_MOMO, CHAR_ID_RYU_ADULT},
+    {CHAR_ID_GARR, CHAR_ID_PECO, CHAR_ID_RYU_ADULT},
+    {CHAR_ID_GARR, CHAR_ID_RYU_ADULT, CHAR_ID_NINA_ADULT},
+    {CHAR_ID_GARR, CHAR_ID_RYU_ADULT, CHAR_ID_WHELP},
+    {CHAR_ID_TEEPO, CHAR_ID_REI, CHAR_ID_RYU_PAJAMAS},
+    {CHAR_ID_REI, CHAR_ID_MOMO, CHAR_ID_RYU_ADULT},
+    {CHAR_ID_REI, CHAR_ID_PECO, CHAR_ID_RYU_ADULT},
+    {CHAR_ID_REI, CHAR_ID_RYU_ADULT, CHAR_ID_NINA_ADULT},
+    {CHAR_ID_MOMO, CHAR_ID_PECO, CHAR_ID_RYU_ADULT},
+    {CHAR_ID_MOMO, CHAR_ID_RYU_ADULT, CHAR_ID_NINA_ADULT},
+    {CHAR_ID_PECO, CHAR_ID_RYU_ADULT, CHAR_ID_NINA_ADULT},
 }};
 
 ComposedPartyArchive s_active_composed{};

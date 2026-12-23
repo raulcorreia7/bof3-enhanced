@@ -5,6 +5,7 @@
 
 #include "base/bits.h"
 #include "base/endian.h"
+#include "base/geometry.h"
 #include "base/log.h"
 #include "platform/input/pad_input.h"
 #include "platform/input/touch_pad.h"
@@ -2080,20 +2081,56 @@ bool SoftwareVideo::Scanout()
     return SDL_RenderTexture(m_renderer.get(), m_texture.get(), &src, &dst);
 }
 
+namespace
+{
+void DrawTouchFallbackControl(SDL_Renderer* renderer, const TouchPadController& pad,
+                              TouchControl control, float sx, float sy, float opacity) noexcept
+{
+    constexpr float kMaxByteF = 255.0F;
+    constexpr float kPressedFillScale = 0.55F;
+    constexpr float kIdleFillScale = 0.24F;
+    constexpr float kPressedRimScale = 0.90F;
+    constexpr float kIdleRimScale = 0.55F;
+    constexpr Uint8 kPressedR = 180U;
+    constexpr Uint8 kPressedG = 210U;
+    constexpr Uint8 kPressedB = 255U;
+    constexpr Uint8 kIdleR = 28U;
+    constexpr Uint8 kIdleG = 34U;
+    constexpr Uint8 kIdleB = 48U;
+    constexpr Uint8 kRimR = 220U;
+    constexpr Uint8 kRimG = 232U;
+    constexpr Uint8 kRimB = 248U;
+    if (!pad.Visible(control))
+    {
+        return;
+    }
+    const core::Rect& r = pad.Layout().Rect(control);
+    const SDL_FRect dst{r.x0 * sx, r.y0 * sy, r.W() * sx, r.H() * sy};
+    const bool pressed = pad.Pressed(control);
+    const float fill_scale = pressed ? kPressedFillScale : kIdleFillScale;
+    const float rim_scale = pressed ? kPressedRimScale : kIdleRimScale;
+    const auto fill_a =
+        static_cast<std::uint8_t>(std::clamp(fill_scale * opacity * kMaxByteF, 0.0F, kMaxByteF));
+    const auto rim_a =
+        static_cast<std::uint8_t>(std::clamp(rim_scale * opacity * kMaxByteF, 0.0F, kMaxByteF));
+    const Uint8 fr = pressed ? kPressedR : kIdleR;
+    const Uint8 fg = pressed ? kPressedG : kIdleG;
+    const Uint8 fb = pressed ? kPressedB : kIdleB;
+    (void)SDL_SetRenderDrawColor(renderer, fr, fg, fb, fill_a);
+    (void)SDL_RenderFillRect(renderer, &dst);
+    (void)SDL_SetRenderDrawColor(renderer, kRimR, kRimG, kRimB, rim_a);
+    (void)SDL_RenderRect(renderer, &dst);
+}
+} // namespace
+
 void SoftwareVideo::DrawTouchFallbackOverlay() const noexcept
 {
-    if (!IsTouchFirstPlatform() || !m_renderer)
-    {
-        return;
-    }
-    const TouchPadController* pad = ActiveTouchPadForFallback();
-    if (pad == nullptr)
-    {
-        return;
-    }
     constexpr float kMinAlpha = 0.01F;
-    const float opacity = pad->EffectiveOpacity();
-    if (opacity <= kMinAlpha)
+    constexpr Uint8 kOpaqueAlpha = 255U;
+    const TouchPadController* pad =
+        (IsTouchFirstPlatform() && m_renderer) ? ActiveTouchPadForFallback() : nullptr;
+    const float opacity = pad != nullptr ? pad->EffectiveOpacity() : 0.0F;
+    if (pad == nullptr || opacity <= kMinAlpha)
     {
         return;
     }
@@ -2115,25 +2152,10 @@ void SoftwareVideo::DrawTouchFallbackOverlay() const noexcept
     (void)SDL_SetRenderDrawBlendMode(m_renderer.get(), SDL_BLENDMODE_BLEND);
     for (std::size_t i = 0U; i < kTouchControlCount; ++i)
     {
-        const auto control = static_cast<TouchControl>(i);
-        if (!pad->Visible(control))
-        {
-            continue;
-        }
-        const core::Rect& r = pad->Layout().Rect(control);
-        const SDL_FRect dst{r.x0 * sx, r.y0 * sy, r.W() * sx, r.H() * sy};
-        const bool pressed = pad->Pressed(control);
-        const auto fill_a = static_cast<std::uint8_t>(
-            std::clamp((pressed ? 0.55F : 0.24F) * opacity * 255.0F, 0.0F, 255.0F));
-        const auto rim_a = static_cast<std::uint8_t>(
-            std::clamp((pressed ? 0.90F : 0.55F) * opacity * 255.0F, 0.0F, 255.0F));
-        (void)SDL_SetRenderDrawColor(m_renderer.get(), pressed ? 180U : 28U, pressed ? 210U : 34U,
-                                     pressed ? 255U : 48U, fill_a);
-        (void)SDL_RenderFillRect(m_renderer.get(), &dst);
-        (void)SDL_SetRenderDrawColor(m_renderer.get(), 220U, 232U, 248U, rim_a);
-        (void)SDL_RenderRect(m_renderer.get(), &dst);
+        DrawTouchFallbackControl(m_renderer.get(), *pad, static_cast<TouchControl>(i), sx, sy,
+                                 opacity);
     }
-    (void)SDL_SetRenderDrawColor(m_renderer.get(), 0U, 0U, 0U, 255U);
+    (void)SDL_SetRenderDrawColor(m_renderer.get(), 0U, 0U, 0U, kOpaqueAlpha);
 }
 
 void SoftwareVideo::Present(bool /*flush_pending*/)

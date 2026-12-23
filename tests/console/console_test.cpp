@@ -7,7 +7,6 @@
 
 #include "../test_util.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -292,6 +291,84 @@ void TestIndependentEventKernelsAndConsole()
     SetActiveConsole(prev);
 }
 
+void CheckBackendEncounterVariety(RngBackend backend)
+{
+    constexpr int kFormationBuckets = 16;
+    constexpr int kWeightedBuckets = 8;
+    constexpr int kDraws = 512;
+    constexpr int kLow4Mask = 0xF;
+    constexpr int kLow6Mask = 0x3F;
+    constexpr std::array<int, kWeightedBuckets> kWeights = {16, 12, 12, 8, 8, 4, 2, 2};
+    EventKernel kernel;
+    kernel.SetRngBackend(backend);
+    kernel.SetRandSeed(0x13579BDFU);
+    std::array<bool, kFormationBuckets> seen_formations{};
+    std::array<bool, kWeightedBuckets> seen_weighted{};
+    for (int i = 0; i < kDraws; ++i)
+    {
+        seen_formations[static_cast<std::size_t>(kernel.NextRand() & kLow4Mask)] = true;
+        int roll = kernel.NextRand() & kLow6Mask;
+        for (std::size_t idx = 0U; idx < kWeights.size(); ++idx)
+        {
+            if (roll < kWeights[idx])
+            {
+                seen_weighted[idx] = true;
+                break;
+            }
+            roll -= kWeights[idx];
+        }
+    }
+    for (const bool hit : seen_formations)
+    {
+        CHECK(hit);
+    }
+    for (const bool hit : seen_weighted)
+    {
+        CHECK(hit);
+    }
+}
+
+void CheckLaunchSeedsVaryEncounterRolls(RngBackend backend)
+{
+    constexpr int kSeedCount = 16;
+    constexpr int kLow4Mask = 0xF;
+    constexpr int kLow6Mask = 0x3F;
+    constexpr std::uint32_t kSeedBase = 0x10203040U;
+    constexpr std::uint32_t kSeedStep = 0x9E3779B9U;
+    std::array<bool, kLow4Mask + 1> seen_first_formation{};
+    std::array<bool, kLow6Mask + 1> seen_first_weighted{};
+    int distinct_formations = 0;
+    int distinct_weighted = 0;
+    for (int i = 0; i < kSeedCount; ++i)
+    {
+        EventKernel kernel;
+        kernel.SetRngBackend(backend);
+        kernel.SetRandSeed(kSeedBase + (static_cast<std::uint32_t>(i) * kSeedStep));
+        const auto f_idx = static_cast<std::size_t>(kernel.NextRand() & kLow4Mask);
+        const auto w_idx = static_cast<std::size_t>(kernel.NextRand() & kLow6Mask);
+        if (!seen_first_formation[f_idx])
+        {
+            seen_first_formation[f_idx] = true;
+            ++distinct_formations;
+        }
+        if (!seen_first_weighted[w_idx])
+        {
+            seen_first_weighted[w_idx] = true;
+            ++distinct_weighted;
+        }
+    }
+    CHECK(distinct_formations >= 4);
+    CHECK(distinct_weighted >= 6);
+}
+
+void TestEncounterRollVarietyAndSeeding()
+{
+    CheckBackendEncounterVariety(RngBackend::Original);
+    CheckBackendEncounterVariety(RngBackend::Modern);
+    CheckLaunchSeedsVaryEncounterRolls(RngBackend::Original);
+    CheckLaunchSeedsVaryEncounterRolls(RngBackend::Modern);
+}
+
 } // namespace
 
 int RunConsoleTest()
@@ -300,6 +377,7 @@ int RunConsoleTest()
     TestIndependentMemoryCards();
     TestRandBackends();
     TestRandSnapshots();
+    TestEncounterRollVarietyAndSeeding();
     TestIndependentEventKernelsAndConsole();
     if (g_failures != 0)
     {

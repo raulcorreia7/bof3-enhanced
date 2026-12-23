@@ -2,6 +2,7 @@
 
 #include "api/runtime/gameplay.h"
 #include "api/runtime/scaling_math.h"
+#include "api/runtime/scaling_system.h"
 #include "engine/feature_flags.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
@@ -145,9 +146,9 @@ constexpr int kPresetFastRunSpeedModern = 125;
 constexpr int kPresetVibrationModern = 75;
 constexpr int kPresetPercentHigh = 150;
 constexpr int kPresetPercentDouble = 200;
-constexpr int kPresetRecoveryOff = 0;
-constexpr int kPresetRecoveryCleanse = 1;
-constexpr int kPresetRecoveryFull = 3;
+constexpr int kPresetRecoveryOff = runtime::kPostBattleRecoveryOff;
+constexpr int kPresetRecoveryCleanse = runtime::kPostBattleRecoveryCleanse;
+constexpr int kPresetRecoveryFull = runtime::kPostBattleRecoveryFull;
 constexpr int kPresetFieldRegenOff = 0;
 constexpr int kPresetFieldRegenLight = 1;
 constexpr int kPresetFieldRegenStrong = 3;

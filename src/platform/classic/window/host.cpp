@@ -253,18 +253,31 @@ std::string_view PreferredRenderer() noexcept
     return s_host.preferred_renderer;
 }
 
-static bool InitRenderer()
+static std::string_view ResolveRequestedRenderer() noexcept
 {
-    const char* env_setting = core::GetEnv("BOF3_RENDERER");
-    std::string_view renderer = "auto";
     if (!s_host.preferred_renderer.empty())
     {
-        renderer = s_host.preferred_renderer;
+        return s_host.preferred_renderer;
     }
-    else if (env_setting != nullptr && env_setting[0] != '\0')
+    const char* env_setting = core::GetEnv("BOF3_RENDERER");
+    return (env_setting != nullptr && env_setting[0] != '\0') ? std::string_view{env_setting}
+                                                              : std::string_view{"auto"};
+}
+
+static void SetSoftwareInitError(std::string_view prior_vulkan_error)
+{
+    if (!prior_vulkan_error.empty())
     {
-        renderer = env_setting;
+        s_host.last_init_error = std::format("Software renderer failed ({}) (Vulkan error: {})",
+                                             SDL_GetError(), prior_vulkan_error);
+        return;
     }
+    s_host.last_init_error = std::format("Software renderer failed ({}).", SDL_GetError());
+}
+
+static bool InitRenderer()
+{
+    const std::string_view renderer = ResolveRequestedRenderer();
     if (renderer != "auto" && renderer != "vulkan" && renderer != "software")
     {
         s_host.last_init_error = "Renderer must be auto, vulkan or software.";
@@ -289,15 +302,7 @@ static bool InitRenderer()
     s_host.software = CreateSoftwareVideo(s_host.window.get());
     if (!s_host.software)
     {
-        if (!prior_vulkan_error.empty())
-        {
-            s_host.last_init_error = std::format("Software renderer failed ({}) (Vulkan error: {})",
-                                                 SDL_GetError(), prior_vulkan_error);
-        }
-        else
-        {
-            s_host.last_init_error = std::format("Software renderer failed ({}).", SDL_GetError());
-        }
+        SetSoftwareInitError(prior_vulkan_error);
         return false;
     }
     s_host.last_init_error.clear();

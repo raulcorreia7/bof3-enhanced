@@ -520,27 +520,8 @@ std::span<const std::uint8_t> SelectUpscaleComputeSpv(UpscalerComputeKind /*kind
     return {platform::kUpscaleMmpxCompSpv, platform::kUpscaleMmpxCompSpvLen};
 }
 
-SDL_GPUComputePipeline* EnsureUpscaleComputePipe(UpscalerComputeKind kind)
+SDL_GPUComputePipeline* CreateUpscaleComputePipe(SDL_GPUDevice* dev, UpscalerComputeKind kind)
 {
-    if (kind == UpscalerComputeKind::None)
-    {
-        return nullptr;
-    }
-    const auto slot = static_cast<std::size_t>(kind) - 1U;
-    if (slot >= kUpscaleComputePipeCount)
-    {
-        return nullptr;
-    }
-    auto& gpu = ActiveGPU();
-    if (gpu.tex_cache.upscale_compute_pipes[slot])
-    {
-        return gpu.tex_cache.upscale_compute_pipes[slot].Get();
-    }
-    if (gpu.tex_cache.upscale_compute_pipe_failed[slot])
-    {
-        return nullptr;
-    }
-    SDL_GPUDevice* dev = gpu.res.device.get();
     constexpr SDL_GPUTextureUsageFlags kStorageSamplerUsage =
         SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
     if (dev == nullptr ||
@@ -566,7 +547,32 @@ SDL_GPUComputePipeline* EnsureUpscaleComputePipe(UpscalerComputeKind kind)
         .threadcount_z = 1U,
         .props = 0,
     };
-    gpu.tex_cache.upscale_compute_pipes[slot].Reset(dev, SDL_CreateGPUComputePipeline(dev, &info));
+    return SDL_CreateGPUComputePipeline(dev, &info);
+}
+
+SDL_GPUComputePipeline* EnsureUpscaleComputePipe(UpscalerComputeKind kind)
+{
+    if (kind == UpscalerComputeKind::None)
+    {
+        return nullptr;
+    }
+    const auto slot = static_cast<std::size_t>(kind) - 1U;
+    if (slot >= kUpscaleComputePipeCount)
+    {
+        return nullptr;
+    }
+    auto& gpu = ActiveGPU();
+    if (gpu.tex_cache.upscale_compute_pipes[slot])
+    {
+        return gpu.tex_cache.upscale_compute_pipes[slot].Get();
+    }
+    if (gpu.tex_cache.upscale_compute_pipe_failed[slot])
+    {
+        return nullptr;
+    }
+    SDL_GPUDevice* dev = gpu.res.device.get();
+    SDL_GPUComputePipeline* pipe = CreateUpscaleComputePipe(dev, kind);
+    gpu.tex_cache.upscale_compute_pipes[slot].Reset(dev, pipe);
     if (!gpu.tex_cache.upscale_compute_pipes[slot])
     {
         gpu.tex_cache.upscale_compute_pipe_failed[slot] = true;

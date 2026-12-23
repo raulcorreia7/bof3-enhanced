@@ -25,6 +25,7 @@
 #include "engine/perf_loading.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
+#include "engine/settings/paths.h"
 #include "engine/settings/settings_table.h"
 #include "engine/worker.h"
 #include "features/achievements/client.h"
@@ -1249,14 +1250,8 @@ void BeginCrashBackupSession(Session& app)
     MaybePromptAndRestoreCrashBackup(app);
 }
 
-void ApplyVideoFilters(const VideoFilterState& state)
+void ApplySceneLightingFilters(const VideoFilterState& state)
 {
-    platform::SetTextureFilter(state.texture_filter);
-    platform::SetPixelArtSmoothing(state.pixel_art_smoothing);
-    platform::SetTexturePolicy(state.texture_policy);
-    platform::SetOutputFilter(state.output_filter);
-    platform::SetPostAaMode(state.post_aa_mode);
-    platform::SetDisplayEffect(state.display_effect);
     platform::SetSceneLighting(state.radiance_cascades, state.soft_shadows,
                                {
                                    .light_intensity = state.light_intensity,
@@ -1276,6 +1271,17 @@ void ApplyVideoFilters(const VideoFilterState& state)
                                    .character_micro_fx = state.character_micro_fx,
                                    .reactive_world_light = state.reactive_world_light,
                                });
+}
+
+void ApplyVideoFilters(const VideoFilterState& state)
+{
+    platform::SetTextureFilter(state.texture_filter);
+    platform::SetPixelArtSmoothing(state.pixel_art_smoothing);
+    platform::SetTexturePolicy(state.texture_policy);
+    platform::SetOutputFilter(state.output_filter);
+    platform::SetPostAaMode(state.post_aa_mode);
+    platform::SetDisplayEffect(state.display_effect);
+    ApplySceneLightingFilters(state);
     platform::SetFieldEffects({
         .ambient_particles = state.ambient_particles,
         .environment_light = state.environment_light,
@@ -1841,6 +1847,39 @@ bool PrepareFeatures(Session& app, const psx::IDiscSource& disc)
     return app.features.Start(app.flight);
 }
 
+std::uint32_t InteractiveLaunchRngSeed() noexcept
+{
+    static std::uint64_t s_launch_counter = 0U;
+    constexpr std::uint64_t kSplitMixGamma = 0x9E3779B97F4A7C15ULL;
+    constexpr std::uint64_t kMulA = 0xBF58476D1CE4E5B9ULL;
+    constexpr std::uint64_t kMulB = 0x94D049BB133111EBULL;
+    constexpr unsigned kShiftA = 30U;
+    constexpr unsigned kShiftB = 27U;
+    constexpr unsigned kShiftC = 31U;
+    constexpr unsigned kHighShift = 32U;
+    const auto wall =
+        static_cast<std::uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());
+    const auto mono =
+        static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    std::uint64_t z = wall ^ (mono * kSplitMixGamma) ^ (++s_launch_counter);
+    z = (z ^ (z >> kShiftA)) * kMulA;
+    z = (z ^ (z >> kShiftB)) * kMulB;
+    z ^= z >> kShiftC;
+    const auto seed = static_cast<std::uint32_t>(z ^ (z >> kHighShift));
+    return seed != 0U ? seed : 1U;
+}
+
+void SeedInteractiveSessionRng(const Session& app) noexcept
+{
+    if (!app.machine || PerfRuntimePolicy::IsDeterministicMode(app.options) ||
+        !app.options.sim_setup.empty() || app.options.victory_seed != 0U ||
+        SessionAssistsLocked(app))
+    {
+        return;
+    }
+    app.machine->SeedRng(InteractiveLaunchRngSeed());
+}
+
 bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, platform::IHostVideo& video)
 {
     app.logo_skip.BindMachine(nullptr);
@@ -1864,6 +1903,7 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, platform::IHostV
         return false;
     }
     ApplySessionRules(app);
+    SeedInteractiveSessionRng(app);
     app.machine->SetOnImagesChanged(&OnSessionImagesChanged, &app);
     OnSessionImagesChanged(app.machine->Images(), &app);
     app.logo_skip.BindMachine(app.machine.get());

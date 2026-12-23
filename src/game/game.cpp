@@ -64,7 +64,6 @@ extern "C"
     int OpenCardSaveNative(void);
     int NativeCardSaveReadiness(void);
     int IsTitleLoad(std::uint8_t site);
-    int NativeIsLoadingTransition(void);
     void BattleHealthRead(std::uint32_t* current, std::uint32_t* maximum);
 }
 
@@ -199,6 +198,30 @@ bool OpenCardSave()
     return sites && psx::IsGameLoopSites(*sites) && OpenCardSaveNative() != 0;
 }
 
+void SetItemRollbackFix(bool enabled) noexcept
+{
+    HookSystem::SetToggle(HookToggleDomain::Fix, HookToggleLayer::User, kHookFixItemRollback,
+                          enabled);
+}
+
+bool IsLoadingTitle()
+{
+    const auto sites = psx::CurrentResumeSites();
+    return sites && std::ranges::any_of(*sites, IsTitleLoad);
+}
+
+bool IsLoadingTransition()
+{
+    return NativeIsLoadingTransition() != 0;
+}
+
+runtime::BattleHealth ReadBattleHealth()
+{
+    runtime::BattleHealth health;
+    BattleHealthRead(&health.current, &health.maximum);
+    return health;
+}
+
 const runtime::Game& GameDescriptor()
 {
     // NOLINTNEXTLINE(readability-identifier-naming)
@@ -226,28 +249,11 @@ const runtime::Game& GameDescriptor()
         .resume_game_loop = &ResumeGameLoop,
         .open_card_save = &OpenCardSave,
         .card_save_readiness = &ReadCardSaveReadiness,
-
         .read_area = &ObservedArea,
-        .set_item_rollback_fix =
-            [](bool enabled) noexcept
-        {
-            HookSystem::SetToggle(HookToggleDomain::Fix, HookToggleLayer::User,
-                                  kHookFixItemRollback, enabled);
-        },
-        .loading_title =
-            []()
-        {
-            const auto sites = psx::CurrentResumeSites();
-            return sites && std::ranges::any_of(*sites, IsTitleLoad);
-        },
-        .is_loading_transition = []() { return NativeIsLoadingTransition() != 0; },
-        .read_battle_health =
-            []()
-        {
-            runtime::BattleHealth health;
-            BattleHealthRead(&health.current, &health.maximum);
-            return health;
-        },
+        .set_item_rollback_fix = &SetItemRollbackFix,
+        .loading_title = &IsLoadingTitle,
+        .is_loading_transition = &IsLoadingTransition,
+        .read_battle_health = &ReadBattleHealth,
         .set_vanilla_mode = &HookSystem::SetVanillaMode,
         .native_hooks = &HookSystem::NativeBindings(),
     };

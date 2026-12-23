@@ -728,59 +728,59 @@ void ApplyReplayBoolField(std::string_view key, bool val, Options& options, Sett
     }
 }
 
+constexpr std::array<std::pair<std::string_view, int CheatSettings::*>, 38> kReplayCheatInts{{
+    {"fast_run_speed", &CheatSettings::fast_run_speed},
+    {"leveling", &CheatSettings::leveling_speed},
+    {"zenny", &CheatSettings::zenny_multiplier},
+    {"drops", &CheatSettings::drop_rate_multiplier},
+    {"items", &CheatSettings::item_multiplier},
+    {"encounter_rate", &CheatSettings::encounter_rate},
+    {"bench_exp", &CheatSettings::bench_exp_percent},
+    {"learn", &CheatSettings::learn_rate_mode},
+    {"learn_pct", &CheatSettings::learn_rate_percent},
+    {"steal", &CheatSettings::steal_rate_mode},
+    {"steal_pct", &CheatSettings::steal_rate_percent},
+    {"escape", &CheatSettings::escape_rate_mode},
+    {"escape_pct", &CheatSettings::escape_rate_percent},
+    {"scaling_curve", &CheatSettings::scaling_curve},
+    {"enemy_pack_scaling", &CheatSettings::enemy_pack_scaling},
+    {"boss_scaling_mode", &CheatSettings::boss_scaling_mode},
+    {"max_level", &CheatSettings::max_level},
+    {"master_penalty", &CheatSettings::master_penalty_mode},
+    {"master_level", &CheatSettings::master_level_mode},
+    {"recovery", &CheatSettings::post_battle_recovery},
+    {"magic_int_scaling", &CheatSettings::magic_int_scaling},
+    {"spell_crit_percent", &CheatSettings::spell_crit_percent},
+    {"difficulty_scaling_mode", &CheatSettings::difficulty_scaling_mode},
+    {"monster_level_offset", &CheatSettings::monster_level_offset},
+    {"monster_level_target", &CheatSettings::monster_level_target},
+    {"dragon_trial", &CheatSettings::world_tier},
+    {"dragon_trial_director", &CheatSettings::dragon_trial_director},
+    {"step_regen", &CheatSettings::field_step_regen},
+    {"step_regen_percent", &CheatSettings::field_step_regen_percent},
+    {"ap_cost", &CheatSettings::ap_cost_percent},
+    {"dragon_ap", &CheatSettings::dragon_ap_percent},
+    {"shop_buy", &CheatSettings::shop_buy_percent},
+    {"shop_sell", &CheatSettings::shop_sell_percent},
+    {"fairy", &CheatSettings::fairy_speed},
+    {"fishing", &CheatSettings::fishing_tension_mode},
+    {"desert_water", &CheatSettings::desert_water_mode},
+    {"party_change_anywhere", &CheatSettings::party_change_anywhere},
+    {"level_lock", &CheatSettings::level_lock},
+}};
+
 void ApplyReplayIntField(std::string_view key, int val, Settings& settings)
 {
-    CheatSettings& c = settings.cheats;
-    constexpr std::array<std::pair<std::string_view, int CheatSettings::*>, 38> kCheatInts{{
-        {"fast_run_speed", &CheatSettings::fast_run_speed},
-        {"leveling", &CheatSettings::leveling_speed},
-        {"zenny", &CheatSettings::zenny_multiplier},
-        {"drops", &CheatSettings::drop_rate_multiplier},
-        {"items", &CheatSettings::item_multiplier},
-        {"encounter_rate", &CheatSettings::encounter_rate},
-        {"bench_exp", &CheatSettings::bench_exp_percent},
-        {"learn", &CheatSettings::learn_rate_mode},
-        {"learn_pct", &CheatSettings::learn_rate_percent},
-        {"steal", &CheatSettings::steal_rate_mode},
-        {"steal_pct", &CheatSettings::steal_rate_percent},
-        {"escape", &CheatSettings::escape_rate_mode},
-        {"escape_pct", &CheatSettings::escape_rate_percent},
-        {"scaling_curve", &CheatSettings::scaling_curve},
-        {"enemy_pack_scaling", &CheatSettings::enemy_pack_scaling},
-        {"boss_scaling_mode", &CheatSettings::boss_scaling_mode},
-        {"max_level", &CheatSettings::max_level},
-        {"master_penalty", &CheatSettings::master_penalty_mode},
-        {"master_level", &CheatSettings::master_level_mode},
-        {"recovery", &CheatSettings::post_battle_recovery},
-        {"magic_int_scaling", &CheatSettings::magic_int_scaling},
-        {"spell_crit_percent", &CheatSettings::spell_crit_percent},
-        {"difficulty_scaling_mode", &CheatSettings::difficulty_scaling_mode},
-        {"monster_level_offset", &CheatSettings::monster_level_offset},
-        {"monster_level_target", &CheatSettings::monster_level_target},
-        {"dragon_trial", &CheatSettings::world_tier},
-        {"dragon_trial_director", &CheatSettings::dragon_trial_director},
-        {"step_regen", &CheatSettings::field_step_regen},
-        {"step_regen_percent", &CheatSettings::field_step_regen_percent},
-        {"ap_cost", &CheatSettings::ap_cost_percent},
-        {"dragon_ap", &CheatSettings::dragon_ap_percent},
-        {"shop_buy", &CheatSettings::shop_buy_percent},
-        {"shop_sell", &CheatSettings::shop_sell_percent},
-        {"fairy", &CheatSettings::fairy_speed},
-        {"fishing", &CheatSettings::fishing_tension_mode},
-        {"desert_water", &CheatSettings::desert_water_mode},
-        {"party_change_anywhere", &CheatSettings::party_change_anywhere},
-        {"level_lock", &CheatSettings::level_lock},
-    }};
     if (key == "text")
     {
         settings.message_speed = val;
         return;
     }
-    for (const auto& [name, field] : kCheatInts)
+    for (const auto& [name, field] : kReplayCheatInts)
     {
         if (key == name)
         {
-            c.*field = val;
+            settings.cheats.*field = val;
             return;
         }
     }

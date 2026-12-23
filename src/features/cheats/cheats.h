@@ -64,7 +64,7 @@ struct CheatSettings
     int max_level = runtime::detail::kMaxLevelRetail;
     int master_penalty_mode = 0;
     int master_level_mode = 0;
-    int post_battle_recovery = 0;
+    int post_battle_recovery = runtime::kPostBattleRecoveryOff;
     int battle_regen_percent = 0;
     int magic_int_scaling = 0;
     int healing_int_scaling = 0;

@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <source_location>
+#include <utility>
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
@@ -279,7 +280,7 @@ void TestGenericHookABIAndDomains()
 }
 }
 
-int main()
+void TestHookBindingAndFieldCamera()
 {
     bof3::HookSystem::BindSlot(bof3::HookSlot::Observer, &Observe, &OnObserverEvent);
     bof3::HookSystem::BindSlot(bof3::HookSlot::Gameplay, &Triple, &OnGameplayEvent);
@@ -304,9 +305,10 @@ int main()
     Check(Port_HookValue(0, kStartValue) == kExpectedWithoutMod &&
           s_observed == kExpectedWithoutMod);
     Check(Port_HookEvent(kHookIDBattleStart) == 0 && s_observer_event_seq == 2);
-    TestHookToggleIsolation();
-    TestGenericHookABIAndDomains();
+}
 
+void TestListenerAndScopedGuards()
+{
     bof3::HookSystem::BindSlot(bof3::HookSlot::Gameplay, &Triple, &OnGameplayEvent);
     ListenerProbe listener;
     bof3::HookSystem::BindListener(bof3::HookSlot::Observer, &listener);
@@ -347,10 +349,19 @@ int main()
         auto generic_guard = bof3::HookSystem::Register(reg);
         Check(static_cast<bool>(generic_guard) && bof3::HookSystem::HasGeneric());
         auto moved_generic = std::move(generic_guard);
+        // NOLINTNEXTLINE(bugprone-use-after-move)
         Check(!static_cast<bool>(generic_guard) && static_cast<bool>(moved_generic));
     }
     Check(!bof3::HookSystem::HasGeneric());
     Check(Port_HookValue(0, kStartValue) == kExpectedWithoutMod);
     bof3::HookSystem::UnbindSlot(bof3::HookSlot::Gameplay);
+}
+
+int main()
+{
+    TestHookBindingAndFieldCamera();
+    TestListenerAndScopedGuards();
+    TestHookToggleIsolation();
+    TestGenericHookABIAndDomains();
     return 0;
 }

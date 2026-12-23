@@ -58,162 +58,6 @@ enum class EnemyFamily : std::uint8_t
     Demon = 4,
 };
 
-inline constexpr std::array<EnemyEncounterTier, 56> kEncounterTierTable = {{
-    EnemyEncounterTier::Normal, // 0: RANDOM
-    EnemyEncounterTier::ScriptedEvent, // 1: GARY_MOGU
-    EnemyEncounterTier::ScriptedEvent, // 2: NUE_MOUNT_GLAUS
-    EnemyEncounterTier::MajorBoss, // 3: NUE_CAVE
-    EnemyEncounterTier::Normal, // 4: MINER_ENGINEER
-    EnemyEncounterTier::Normal, // 5: ENGINEER_FOREMAN
-    EnemyEncounterTier::Normal, // 6: MINER_FOREMAN
-    EnemyEncounterTier::MiniBoss, // 7: WORKER_OPERATOR
-    EnemyEncounterTier::MiniBoss, // 8: TORAST
-    EnemyEncounterTier::MiniBoss, // 9: KASSEN
-    EnemyEncounterTier::MiniBoss, // 10: GALTEL
-    EnemyEncounterTier::MiniBoss, // 11: DOKSEN
-    EnemyEncounterTier::MajorBoss, // 12: AMALGAM
-    EnemyEncounterTier::ScriptedEvent, // 13: BALIO_SUNDER_CAPTURE
-    EnemyEncounterTier::MiniBoss, // 14: ROCKY
-    EnemyEncounterTier::MiniBoss, // 15: POOCH
-    EnemyEncounterTier::MajorBoss, // 16: BALIO_SUNDER_RESCUE
-    EnemyEncounterTier::MajorBoss, // 17: MUTANT
-    EnemyEncounterTier::MiniBoss, // 18: CONTEST_CLAW
-    EnemyEncounterTier::MiniBoss, // 19: CONTEST_CAWER
-    EnemyEncounterTier::MiniBoss, // 20: CONTEST_PATRIO
-    EnemyEncounterTier::MajorBoss, // 21: CONTEST_EMITAI
-    EnemyEncounterTier::MajorBoss, // 22: CONTEST_GARR
-    EnemyEncounterTier::MiniBoss, // 23: BULLY
-    EnemyEncounterTier::MajorBoss, // 24: STALLION
-    EnemyEncounterTier::ScriptedEvent, // 25: BEYD_TRAINING_1
-    EnemyEncounterTier::ScriptedEvent, // 26: BEYD_TRAINING_2
-    EnemyEncounterTier::MiniBoss, // 27: BEYD_ZIG_DUEL
-    EnemyEncounterTier::MajorBoss, // 28: GAZER
-    EnemyEncounterTier::MajorBoss, // 29: DOLPHIN
-    EnemyEncounterTier::MajorBoss, // 30: GISSHAN
-    EnemyEncounterTier::MajorBoss, // 31: GARR_ANGEL_TOWER
-    EnemyEncounterTier::MajorBoss, // 32: DRAGON_ZOMBIE
-    EnemyEncounterTier::MajorBoss, // 33: WERETIGER
-    EnemyEncounterTier::MajorBoss, // 34: MIKBA
-    EnemyEncounterTier::MajorBoss, // 35: GAIST
-    EnemyEncounterTier::MajorBoss, // 36: ANGLER
-    EnemyEncounterTier::MajorBoss, // 37: ELDER
-    EnemyEncounterTier::MajorBoss, // 38: AMMONITE
-    EnemyEncounterTier::MiniBoss, // 39: SAMPLE_1
-    EnemyEncounterTier::MiniBoss, // 40: SAMPLE_2
-    EnemyEncounterTier::MiniBoss, // 41: SAMPLE_3
-    EnemyEncounterTier::MiniBoss, // 42: SAMPLE_4
-    EnemyEncounterTier::MiniBoss, // 43: SAMPLE_5
-    EnemyEncounterTier::MiniBoss, // 44: SAMPLE_6
-    EnemyEncounterTier::MiniBoss, // 45: SAMPLE_7
-    EnemyEncounterTier::MiniBoss, // 46: SAMPLE_8
-    EnemyEncounterTier::MiniBoss, // 47: SAMPLE_9
-    EnemyEncounterTier::MiniBoss, // 48: SAMPLE_10
-    EnemyEncounterTier::MajorBoss, // 49: MANMO
-    EnemyEncounterTier::MajorBoss, // 50: CHIMERA
-    EnemyEncounterTier::MajorBoss, // 51: ARWAN
-    EnemyEncounterTier::SuperBoss, // 52: DRAGON_LORD
-    EnemyEncounterTier::MiniBoss, // 53: HUGE_SLUG
-    EnemyEncounterTier::MiniBoss, // 54: SHROOM
-    EnemyEncounterTier::SuperBoss, // 55: MYRIA
-}};
-
-inline constexpr std::uint8_t kEnemyTypeMageGoo = 0x18U;
-inline constexpr std::uint8_t kEnemyTypeSampleFirst = 0x97U;
-inline constexpr std::uint8_t kEnemyTypeSampleLast = 0xA2U;
-inline constexpr std::array<std::uint8_t, 8> kScriptedEnemyTypes = {
-    0x0DU, 0x1DU, 0x1EU, 0x40U, 0x4EU, 0x4FU, 0x58U, 0x59U,
-};
-inline constexpr std::array<std::uint8_t, 6> kSuperBossEnemyTypes = {
-    0x2EU, 0x7CU, 0xA9U, 0xB3U, 0xB4U, 0xB5U,
-};
-inline constexpr std::array<std::uint8_t, 24> kMajorBossEnemyTypes = {
-    0x0EU, 0x29U, 0x2AU, 0x2BU, 0x41U, 0x47U, 0x4BU, 0x54U, 0x5BU, 0x61U, 0x64U, 0x65U,
-    0x66U, 0x69U, 0x6AU, 0x6EU, 0x75U, 0x77U, 0x94U, 0x95U, 0x96U, 0xA6U, 0xA7U, 0xA8U,
-};
-inline constexpr std::array<std::uint8_t, 33> kMiniBossEnemyTypes = {
-    0x1CU, 0x25U, 0x26U, 0x27U, 0x28U, 0x31U, 0x32U, 0x3DU, 0x3EU, 0x48U, 0x49U,
-    0x4AU, 0x4CU, 0x4DU, 0x55U, 0x56U, 0x57U, 0x5AU, 0x62U, 0x63U, 0x67U, 0x7BU,
-    0x7DU, 0x7EU, 0x83U, 0x85U, 0x88U, 0x89U, 0x8BU, 0x91U, 0x92U, 0x93U, 0xB0U,
-};
-inline constexpr std::uint8_t kEnemyTypeMiniBossExtra = 0xB1U;
-
-template <std::size_t N>
-[[nodiscard]] constexpr bool ContainsEnemyType(const std::array<std::uint8_t, N>& table,
-                                               std::uint8_t enemy_type) noexcept
-{
-    return std::ranges::any_of(table, [enemy_type](std::uint8_t id) { return id == enemy_type; });
-}
-
-[[nodiscard]] constexpr EnemyEncounterTier ResolveEnemyEncounterTier(int encounter_id) noexcept
-{
-    if (encounter_id <= 0)
-    {
-        return EnemyEncounterTier::Normal;
-    }
-    const auto idx = static_cast<std::size_t>(encounter_id);
-    if (idx < kEncounterTierTable.size())
-    {
-        return kEncounterTierTable[idx];
-    }
-    return EnemyEncounterTier::MajorBoss;
-}
-
-[[nodiscard]] constexpr EnemyEncounterTier ClassifyEnemyTypeOverride(std::uint8_t enemy_type,
-                                                                     bool& matched) noexcept
-{
-    matched = true;
-    if (ContainsEnemyType(kScriptedEnemyTypes, enemy_type))
-    {
-        return EnemyEncounterTier::ScriptedEvent;
-    }
-    if (ContainsEnemyType(kSuperBossEnemyTypes, enemy_type))
-    {
-        return EnemyEncounterTier::SuperBoss;
-    }
-    if (ContainsEnemyType(kMajorBossEnemyTypes, enemy_type))
-    {
-        return EnemyEncounterTier::MajorBoss;
-    }
-    if (enemy_type == kEnemyTypeMageGoo)
-    {
-        return EnemyEncounterTier::Normal;
-    }
-    if (enemy_type == kEnemyTypeMiniBossExtra ||
-        ContainsEnemyType(kMiniBossEnemyTypes, enemy_type) ||
-        (enemy_type >= kEnemyTypeSampleFirst && enemy_type <= kEnemyTypeSampleLast))
-    {
-        return EnemyEncounterTier::MiniBoss;
-    }
-    matched = false;
-    return EnemyEncounterTier::Normal;
-}
-
-[[nodiscard]] constexpr EnemyEncounterTier
-ClassifyEnemyEncounterTier(int encounter_id, std::uint8_t enemy_type, bool has_boss_hook) noexcept
-{
-    // Explicit ScriptedEvent encounters take precedence over enemy_type overrides.
-    if (encounter_id != 0 &&
-        ResolveEnemyEncounterTier(encounter_id) == EnemyEncounterTier::ScriptedEvent)
-    {
-        return EnemyEncounterTier::ScriptedEvent;
-    }
-    bool type_matched = false;
-    const EnemyEncounterTier type_tier = ClassifyEnemyTypeOverride(enemy_type, type_matched);
-    if (type_matched && type_tier != EnemyEncounterTier::Normal)
-    {
-        return type_tier;
-    }
-    if (encounter_id != 0)
-    {
-        return ResolveEnemyEncounterTier(encounter_id);
-    }
-    if (type_matched)
-    {
-        return type_tier;
-    }
-    return has_boss_hook ? EnemyEncounterTier::MajorBoss : EnemyEncounterTier::Normal;
-}
-
 // True ABI, integer-width, and engine-safety ceilings.
 inline constexpr int64_t kSafeRewardCeiling = 2'000'000'000; // s32 compare in Char_ApplyLevelUps
 inline constexpr int kEnemyHpCap = 32767; // s16 cap (65535 is infinite HP sentinel)
@@ -775,359 +619,386 @@ struct ScaleCurveProfile
     std::int32_t status_resist_shift_pct = 0;
 };
 
-inline constexpr std::array<ScaleCurveProfile, 9> kScaleCurveProfiles = {{
-    // 0: Classic - gentle retail-faithful anchored power-law (all extended levers neutral)
-    {
-        .skill_cap_pct = 28.0,
-        .magic_cap_pct = 32.0,
-        .heal_cap_pct = 30.0,
-        .breath_cap_pct = 28.0,
-        .crit_cap_pct = 12.0,
-        .spell_crit_bonus_pct = 0,
-        .comeback_peak_pct = 0,
-        .party_edge_pct = 4,
-        .opposed_min_pct = 85,
-        .opposed_max_pct = 118,
-        .boss_pressure_mult = 1.00,
-        .post_table_exp = 1.00,
-        .player_growth_pct = 100,
-        .enemy_stat_mult = 1.00,
-        .enemy_reward_mult = 1.00,
-        .item_effect_mult = 1.00,
-        .weapon_effect_mult = 1.00,
-        .buff_max_bonus_pct = 20.0,
-        .debuff_ratio_scale = 0.20,
-        .hit_evade_bias_pct = 0,
-        .status_hit_bias_pct = 0,
-        .stat_leverage_mult = 0.90,
-        .regen_mult = 1.00,
-        .percent_hp_bonus_pct = 0,
-        .enemy_hp_mult = 1.00,
-        .enemy_def_mult = 1.00,
-        .turn_speed_cap_pct = kTurnSpeedMaxBonusPct,
-        .reprisal_bias_pct = 0,
-        .spell_crit_dmg_pct = 150,
-        .mechanics_rate_mult = 1.00,
-        .ap_cost_mult = 1.00,
-        .dragon_ap_mult = 1.00,
-        .formation_synergy_pct = 0,
-        .weakness_mult = 1.00,
-        .resistance_pen_pct = 0,
-        .status_resist_shift_pct = 0,
-    },
-    // 1: Balanced (default Modern) - ~10% slight player/build-expression edge, flat HTK Lv 5..255
-    {
-        .skill_cap_pct = 32.0,
-        .magic_cap_pct = 36.0,
-        .heal_cap_pct = 38.0,
-        .breath_cap_pct = 32.0,
-        .crit_cap_pct = 16.0,
-        .spell_crit_bonus_pct = 3,
-        .comeback_peak_pct = 10,
-        .party_edge_pct = 10,
-        .opposed_min_pct = 82,
-        .opposed_max_pct = 122,
-        .boss_pressure_mult = 1.00,
-        .post_table_exp = 1.12,
-        .player_growth_pct = 104,
-        .enemy_stat_mult = 1.00,
-        .enemy_reward_mult = 1.00,
-        .item_effect_mult = 1.04,
-        .weapon_effect_mult = 1.06,
-        .buff_max_bonus_pct = 40.0,
-        .debuff_ratio_scale = 0.35,
-        .hit_evade_bias_pct = 0,
-        .status_hit_bias_pct = 0,
-        .stat_leverage_mult = 1.00,
-        .regen_mult = 1.06,
-        .percent_hp_bonus_pct = 6,
-        .enemy_hp_mult = 1.00,
-        .enemy_def_mult = 1.00,
-        .turn_speed_cap_pct = 20.0,
-        .reprisal_bias_pct = 2,
-        .spell_crit_dmg_pct = 150,
-        .mechanics_rate_mult = 1.04,
-        .ap_cost_mult = 1.00,
-        .dragon_ap_mult = 1.00,
-        .formation_synergy_pct = 6,
-        .weakness_mult = 1.10,
-        .resistance_pen_pct = 8,
-        .status_resist_shift_pct = 0,
-    },
-    // 2: Dynamic - mild mid-game progression curve + crisp ~10% opposed payoff
-    {
-        .skill_cap_pct = 38.0,
-        .magic_cap_pct = 44.0,
-        .heal_cap_pct = 44.0,
-        .breath_cap_pct = 38.0,
-        .crit_cap_pct = 18.0,
-        .spell_crit_bonus_pct = 4,
-        .comeback_peak_pct = 12,
-        .party_edge_pct = 7,
-        .opposed_min_pct = 80,
-        .opposed_max_pct = 125,
-        .boss_pressure_mult = 1.00,
-        .post_table_exp = 1.10,
-        .player_growth_pct = 106,
-        .enemy_stat_mult = 1.00,
-        .enemy_reward_mult = 1.04,
-        .item_effect_mult = 1.08,
-        .weapon_effect_mult = 1.10,
-        .buff_max_bonus_pct = 45.0,
-        .debuff_ratio_scale = 0.40,
-        .hit_evade_bias_pct = 2,
-        .status_hit_bias_pct = 3,
-        .stat_leverage_mult = 1.08,
-        .regen_mult = 1.08,
-        .percent_hp_bonus_pct = 8,
-        .enemy_hp_mult = 1.00,
-        .enemy_def_mult = 1.00,
-        .turn_speed_cap_pct = 24.0,
-        .reprisal_bias_pct = 4,
-        .spell_crit_dmg_pct = 155,
-        .mechanics_rate_mult = 1.06,
-        .ap_cost_mult = 0.96,
-        .dragon_ap_mult = 0.96,
-        .formation_synergy_pct = 8,
-        .weakness_mult = 1.10,
-        .resistance_pen_pct = 8,
-        .status_resist_shift_pct = 2,
-    },
-    // 3: Tactical - tighter base edge, ~10% payoff on weakness/formation/debuff mastery
-    {
-        .skill_cap_pct = 36.0,
-        .magic_cap_pct = 42.0,
-        .heal_cap_pct = 42.0,
-        .breath_cap_pct = 36.0,
-        .crit_cap_pct = 14.0,
-        .spell_crit_bonus_pct = 2,
-        .comeback_peak_pct = 8,
-        .party_edge_pct = 6,
-        .opposed_min_pct = 78,
-        .opposed_max_pct = 128,
-        .boss_pressure_mult = 1.04,
-        .post_table_exp = 1.14,
-        .player_growth_pct = 102,
-        .enemy_stat_mult = 1.03,
-        .enemy_reward_mult = 1.08,
-        .item_effect_mult = 1.10,
-        .weapon_effect_mult = 1.14,
-        .buff_max_bonus_pct = 50.0,
-        .debuff_ratio_scale = 0.48,
-        .hit_evade_bias_pct = -2,
-        .status_hit_bias_pct = 4,
-        .stat_leverage_mult = 1.25,
-        .regen_mult = 1.02,
-        .percent_hp_bonus_pct = 7,
-        .enemy_hp_mult = 1.02,
-        .enemy_def_mult = 1.02,
-        .turn_speed_cap_pct = 22.0,
-        .reprisal_bias_pct = 6,
-        .spell_crit_dmg_pct = 160,
-        .mechanics_rate_mult = 1.02,
-        .ap_cost_mult = 1.05,
-        .dragon_ap_mult = 1.05,
-        .formation_synergy_pct = 12,
-        .weakness_mult = 1.18,
-        .resistance_pen_pct = 8,
-        .status_resist_shift_pct = -4,
-    },
-    // 4: Overdrive - heroic high-power curve with escalated boss counter-pressure
-    {
-        .skill_cap_pct = 65.0,
-        .magic_cap_pct = 75.0,
-        .heal_cap_pct = 70.0,
-        .breath_cap_pct = 58.0,
-        .crit_cap_pct = 22.0,
-        .spell_crit_bonus_pct = 8,
-        .comeback_peak_pct = 18,
-        .party_edge_pct = 10,
-        .opposed_min_pct = 84,
-        .opposed_max_pct = 126,
-        .boss_pressure_mult = 1.06,
-        .post_table_exp = 1.06,
-        .player_growth_pct = 112,
-        .enemy_stat_mult = 1.05,
-        .enemy_reward_mult = 1.12,
-        .item_effect_mult = 1.20,
-        .weapon_effect_mult = 1.25,
-        .buff_max_bonus_pct = 55.0,
-        .debuff_ratio_scale = 0.45,
-        .hit_evade_bias_pct = 4,
-        .status_hit_bias_pct = 6,
-        .stat_leverage_mult = 1.12,
-        .regen_mult = 1.18,
-        .percent_hp_bonus_pct = 12,
-        .enemy_hp_mult = 1.05,
-        .enemy_def_mult = 1.00,
-        .turn_speed_cap_pct = 30.0,
-        .reprisal_bias_pct = 10,
-        .spell_crit_dmg_pct = 165,
-        .mechanics_rate_mult = 1.10,
-        .ap_cost_mult = 0.88,
-        .dragon_ap_mult = 0.88,
-        .formation_synergy_pct = 10,
-        .weakness_mult = 1.14,
-        .resistance_pen_pct = 14,
-        .status_resist_shift_pct = 4,
-    },
-    // 5: GlassCannon - fast lethal offense, brittle defense, crisp high-stakes pacing
-    {
-        .skill_cap_pct = 56.0,
-        .magic_cap_pct = 60.0,
-        .heal_cap_pct = 32.0,
-        .breath_cap_pct = 55.0,
-        .crit_cap_pct = 24.0,
-        .spell_crit_bonus_pct = 10,
-        .comeback_peak_pct = 20,
-        .party_edge_pct = 10,
-        .opposed_min_pct = 76,
-        .opposed_max_pct = 132,
-        .boss_pressure_mult = 1.08,
-        .post_table_exp = 1.08,
-        .player_growth_pct = 106,
-        .enemy_stat_mult = 1.06,
-        .enemy_reward_mult = 1.15,
-        .item_effect_mult = 1.12,
-        .weapon_effect_mult = 1.22,
-        .buff_max_bonus_pct = 48.0,
-        .debuff_ratio_scale = 0.48,
-        .hit_evade_bias_pct = 2,
-        .status_hit_bias_pct = 4,
-        .stat_leverage_mult = 1.20,
-        .regen_mult = 0.92,
-        .percent_hp_bonus_pct = 10,
-        .enemy_hp_mult = 0.95,
-        .enemy_def_mult = 0.95,
-        .turn_speed_cap_pct = 28.0,
-        .reprisal_bias_pct = 14,
-        .spell_crit_dmg_pct = 170,
-        .mechanics_rate_mult = 1.06,
-        .ap_cost_mult = 0.95,
-        .dragon_ap_mult = 0.95,
-        .formation_synergy_pct = 12,
-        .weakness_mult = 1.24,
-        .resistance_pen_pct = 12,
-        .status_resist_shift_pct = -2,
-    },
-    // 6: ArcaneSurge - spellcaster fantasy with elemental mastery and AP efficiency
-    {
-        .skill_cap_pct = 32.0,
-        .magic_cap_pct = 60.0,
-        .heal_cap_pct = 54.0,
-        .breath_cap_pct = 50.0,
-        .crit_cap_pct = 14.0,
-        .spell_crit_bonus_pct = 12,
-        .comeback_peak_pct = 10,
-        .party_edge_pct = 6,
-        .opposed_min_pct = 82,
-        .opposed_max_pct = 128,
-        .boss_pressure_mult = 1.02,
-        .post_table_exp = 1.10,
-        .player_growth_pct = 105,
-        .enemy_stat_mult = 1.00,
-        .enemy_reward_mult = 1.06,
-        .item_effect_mult = 1.15,
-        .weapon_effect_mult = 1.05,
-        .buff_max_bonus_pct = 52.0,
-        .debuff_ratio_scale = 0.46,
-        .hit_evade_bias_pct = 0,
-        .status_hit_bias_pct = 8,
-        .stat_leverage_mult = 1.15,
-        .regen_mult = 1.12,
-        .percent_hp_bonus_pct = 8,
-        .enemy_hp_mult = 1.02,
-        .enemy_def_mult = 1.02,
-        .turn_speed_cap_pct = 24.0,
-        .reprisal_bias_pct = 0,
-        .spell_crit_dmg_pct = 175,
-        .mechanics_rate_mult = 1.05,
-        .ap_cost_mult = 0.85,
-        .dragon_ap_mult = 0.90,
-        .formation_synergy_pct = 10,
-        .weakness_mult = 1.18,
-        .resistance_pen_pct = 12,
-        .status_resist_shift_pct = 2,
-    },
-    // 7: IronVanguard - durable tactical endurance with strong formations and regen
-    {
-        .skill_cap_pct = 40.0,
-        .magic_cap_pct = 42.0,
-        .heal_cap_pct = 58.0,
-        .breath_cap_pct = 44.0,
-        .crit_cap_pct = 14.0,
-        .spell_crit_bonus_pct = 2,
-        .comeback_peak_pct = 14,
-        .party_edge_pct = 7,
-        .opposed_min_pct = 86,
-        .opposed_max_pct = 118,
-        .boss_pressure_mult = 1.01,
-        .post_table_exp = 1.12,
-        .player_growth_pct = 104,
-        .enemy_stat_mult = 1.00,
-        .enemy_reward_mult = 1.10,
-        .item_effect_mult = 1.20,
-        .weapon_effect_mult = 1.12,
-        .buff_max_bonus_pct = 48.0,
-        .debuff_ratio_scale = 0.42,
-        .hit_evade_bias_pct = 2,
-        .status_hit_bias_pct = 2,
-        .stat_leverage_mult = 1.05,
-        .regen_mult = 1.22,
-        .percent_hp_bonus_pct = 8,
-        .enemy_hp_mult = 1.05,
-        .enemy_def_mult = 1.04,
-        .turn_speed_cap_pct = 18.0,
-        .reprisal_bias_pct = 8,
-        .spell_crit_dmg_pct = 145,
-        .mechanics_rate_mult = 1.06,
-        .ap_cost_mult = 0.94,
-        .dragon_ap_mult = 0.92,
-        .formation_synergy_pct = 14,
-        .weakness_mult = 1.10,
-        .resistance_pen_pct = 6,
-        .status_resist_shift_pct = 6,
-    },
-    // 8: ChaosTrial - swingy high-variance mastery curve with huge weakness & crit payoff
-    {
-        .skill_cap_pct = 58.0,
-        .magic_cap_pct = 64.0,
-        .heal_cap_pct = 52.0,
-        .breath_cap_pct = 52.0,
-        .crit_cap_pct = 26.0,
-        .spell_crit_bonus_pct = 11,
-        .comeback_peak_pct = 22,
-        .party_edge_pct = 8,
-        .opposed_min_pct = 74,
-        .opposed_max_pct = 136,
-        .boss_pressure_mult = 1.06,
-        .post_table_exp = 1.10,
-        .player_growth_pct = 108,
-        .enemy_stat_mult = 1.05,
-        .enemy_reward_mult = 1.18,
-        .item_effect_mult = 1.18,
-        .weapon_effect_mult = 1.22,
-        .buff_max_bonus_pct = 55.0,
-        .debuff_ratio_scale = 0.50,
-        .hit_evade_bias_pct = -3,
-        .status_hit_bias_pct = 6,
-        .stat_leverage_mult = 1.28,
-        .regen_mult = 1.10,
-        .percent_hp_bonus_pct = 12,
-        .enemy_hp_mult = 1.08,
-        .enemy_def_mult = 1.04,
-        .turn_speed_cap_pct = 32.0,
-        .reprisal_bias_pct = 20,
-        .spell_crit_dmg_pct = 180,
-        .mechanics_rate_mult = 1.15,
-        .ap_cost_mult = 0.92,
-        .dragon_ap_mult = 0.90,
-        .formation_synergy_pct = 16,
-        .weakness_mult = 1.26,
-        .resistance_pen_pct = 16,
-        .status_resist_shift_pct = -5,
-    },
+struct ScaleCurveProfileEntry
+{
+    ScaleCurve curve;
+    ScaleCurveProfile profile;
+};
+
+inline constexpr std::array<ScaleCurveProfileEntry, 9> kScaleCurveProfileEntries = {{
+    {ScaleCurve::Classic,
+     // Classic: gentle retail-faithful anchored power-law (all extended levers neutral)
+     {
+         .skill_cap_pct = 28.0,
+         .magic_cap_pct = 32.0,
+         .heal_cap_pct = 30.0,
+         .breath_cap_pct = 28.0,
+         .crit_cap_pct = 12.0,
+         .spell_crit_bonus_pct = 0,
+         .comeback_peak_pct = 0,
+         .party_edge_pct = 4,
+         .opposed_min_pct = 85,
+         .opposed_max_pct = 118,
+         .boss_pressure_mult = 1.00,
+         .post_table_exp = 1.00,
+         .player_growth_pct = 100,
+         .enemy_stat_mult = 1.00,
+         .enemy_reward_mult = 1.00,
+         .item_effect_mult = 1.00,
+         .weapon_effect_mult = 1.00,
+         .buff_max_bonus_pct = 20.0,
+         .debuff_ratio_scale = 0.20,
+         .hit_evade_bias_pct = 0,
+         .status_hit_bias_pct = 0,
+         .stat_leverage_mult = 0.90,
+         .regen_mult = 1.00,
+         .percent_hp_bonus_pct = 0,
+         .enemy_hp_mult = 1.00,
+         .enemy_def_mult = 1.00,
+         .turn_speed_cap_pct = kTurnSpeedMaxBonusPct,
+         .reprisal_bias_pct = 0,
+         .spell_crit_dmg_pct = 150,
+         .mechanics_rate_mult = 1.00,
+         .ap_cost_mult = 1.00,
+         .dragon_ap_mult = 1.00,
+         .formation_synergy_pct = 0,
+         .weakness_mult = 1.00,
+         .resistance_pen_pct = 0,
+         .status_resist_shift_pct = 0,
+     }},
+    {ScaleCurve::Balanced,
+     // Balanced (default Modern): ~10% slight player/build-expression edge, flat HTK Lv 5..255
+     {
+         .skill_cap_pct = 32.0,
+         .magic_cap_pct = 36.0,
+         .heal_cap_pct = 38.0,
+         .breath_cap_pct = 32.0,
+         .crit_cap_pct = 16.0,
+         .spell_crit_bonus_pct = 3,
+         .comeback_peak_pct = 10,
+         .party_edge_pct = 10,
+         .opposed_min_pct = 82,
+         .opposed_max_pct = 122,
+         .boss_pressure_mult = 1.00,
+         .post_table_exp = 1.12,
+         .player_growth_pct = 104,
+         .enemy_stat_mult = 1.00,
+         .enemy_reward_mult = 1.00,
+         .item_effect_mult = 1.04,
+         .weapon_effect_mult = 1.06,
+         .buff_max_bonus_pct = 40.0,
+         .debuff_ratio_scale = 0.35,
+         .hit_evade_bias_pct = 0,
+         .status_hit_bias_pct = 0,
+         .stat_leverage_mult = 1.00,
+         .regen_mult = 1.06,
+         .percent_hp_bonus_pct = 6,
+         .enemy_hp_mult = 1.00,
+         .enemy_def_mult = 1.00,
+         .turn_speed_cap_pct = 20.0,
+         .reprisal_bias_pct = 2,
+         .spell_crit_dmg_pct = 150,
+         .mechanics_rate_mult = 1.04,
+         .ap_cost_mult = 1.00,
+         .dragon_ap_mult = 1.00,
+         .formation_synergy_pct = 6,
+         .weakness_mult = 1.10,
+         .resistance_pen_pct = 8,
+         .status_resist_shift_pct = 0,
+     }},
+    {ScaleCurve::Dynamic,
+     // Dynamic: mild mid-game progression curve + crisp ~10% opposed payoff
+     {
+         .skill_cap_pct = 38.0,
+         .magic_cap_pct = 44.0,
+         .heal_cap_pct = 44.0,
+         .breath_cap_pct = 38.0,
+         .crit_cap_pct = 18.0,
+         .spell_crit_bonus_pct = 4,
+         .comeback_peak_pct = 12,
+         .party_edge_pct = 7,
+         .opposed_min_pct = 80,
+         .opposed_max_pct = 125,
+         .boss_pressure_mult = 1.00,
+         .post_table_exp = 1.10,
+         .player_growth_pct = 106,
+         .enemy_stat_mult = 1.00,
+         .enemy_reward_mult = 1.04,
+         .item_effect_mult = 1.08,
+         .weapon_effect_mult = 1.10,
+         .buff_max_bonus_pct = 45.0,
+         .debuff_ratio_scale = 0.40,
+         .hit_evade_bias_pct = 2,
+         .status_hit_bias_pct = 3,
+         .stat_leverage_mult = 1.08,
+         .regen_mult = 1.08,
+         .percent_hp_bonus_pct = 8,
+         .enemy_hp_mult = 1.00,
+         .enemy_def_mult = 1.00,
+         .turn_speed_cap_pct = 24.0,
+         .reprisal_bias_pct = 4,
+         .spell_crit_dmg_pct = 155,
+         .mechanics_rate_mult = 1.06,
+         .ap_cost_mult = 0.96,
+         .dragon_ap_mult = 0.96,
+         .formation_synergy_pct = 8,
+         .weakness_mult = 1.10,
+         .resistance_pen_pct = 8,
+         .status_resist_shift_pct = 2,
+     }},
+    {ScaleCurve::Tactical,
+     // Tactical: tighter base edge, ~10% payoff on weakness/formation/debuff mastery
+     {
+         .skill_cap_pct = 36.0,
+         .magic_cap_pct = 42.0,
+         .heal_cap_pct = 42.0,
+         .breath_cap_pct = 36.0,
+         .crit_cap_pct = 14.0,
+         .spell_crit_bonus_pct = 2,
+         .comeback_peak_pct = 8,
+         .party_edge_pct = 6,
+         .opposed_min_pct = 78,
+         .opposed_max_pct = 128,
+         .boss_pressure_mult = 1.04,
+         .post_table_exp = 1.14,
+         .player_growth_pct = 102,
+         .enemy_stat_mult = 1.03,
+         .enemy_reward_mult = 1.08,
+         .item_effect_mult = 1.10,
+         .weapon_effect_mult = 1.14,
+         .buff_max_bonus_pct = 50.0,
+         .debuff_ratio_scale = 0.48,
+         .hit_evade_bias_pct = -2,
+         .status_hit_bias_pct = 4,
+         .stat_leverage_mult = 1.25,
+         .regen_mult = 1.02,
+         .percent_hp_bonus_pct = 7,
+         .enemy_hp_mult = 1.02,
+         .enemy_def_mult = 1.02,
+         .turn_speed_cap_pct = 22.0,
+         .reprisal_bias_pct = 6,
+         .spell_crit_dmg_pct = 160,
+         .mechanics_rate_mult = 1.02,
+         .ap_cost_mult = 1.05,
+         .dragon_ap_mult = 1.05,
+         .formation_synergy_pct = 12,
+         .weakness_mult = 1.18,
+         .resistance_pen_pct = 8,
+         .status_resist_shift_pct = -4,
+     }},
+    {ScaleCurve::Overdrive,
+     // Overdrive: heroic high-power curve with escalated boss counter-pressure
+     {
+         .skill_cap_pct = 65.0,
+         .magic_cap_pct = 75.0,
+         .heal_cap_pct = 70.0,
+         .breath_cap_pct = 58.0,
+         .crit_cap_pct = 22.0,
+         .spell_crit_bonus_pct = 8,
+         .comeback_peak_pct = 18,
+         .party_edge_pct = 10,
+         .opposed_min_pct = 84,
+         .opposed_max_pct = 126,
+         .boss_pressure_mult = 1.06,
+         .post_table_exp = 1.06,
+         .player_growth_pct = 112,
+         .enemy_stat_mult = 1.05,
+         .enemy_reward_mult = 1.12,
+         .item_effect_mult = 1.20,
+         .weapon_effect_mult = 1.25,
+         .buff_max_bonus_pct = 55.0,
+         .debuff_ratio_scale = 0.45,
+         .hit_evade_bias_pct = 4,
+         .status_hit_bias_pct = 6,
+         .stat_leverage_mult = 1.12,
+         .regen_mult = 1.18,
+         .percent_hp_bonus_pct = 12,
+         .enemy_hp_mult = 1.05,
+         .enemy_def_mult = 1.00,
+         .turn_speed_cap_pct = 30.0,
+         .reprisal_bias_pct = 10,
+         .spell_crit_dmg_pct = 165,
+         .mechanics_rate_mult = 1.10,
+         .ap_cost_mult = 0.88,
+         .dragon_ap_mult = 0.88,
+         .formation_synergy_pct = 10,
+         .weakness_mult = 1.14,
+         .resistance_pen_pct = 14,
+         .status_resist_shift_pct = 4,
+     }},
+    {ScaleCurve::GlassCannon,
+     // GlassCannon: fast lethal offense, brittle defense, crisp high-stakes pacing
+     {
+         .skill_cap_pct = 56.0,
+         .magic_cap_pct = 60.0,
+         .heal_cap_pct = 32.0,
+         .breath_cap_pct = 55.0,
+         .crit_cap_pct = 24.0,
+         .spell_crit_bonus_pct = 10,
+         .comeback_peak_pct = 20,
+         .party_edge_pct = 10,
+         .opposed_min_pct = 76,
+         .opposed_max_pct = 132,
+         .boss_pressure_mult = 1.08,
+         .post_table_exp = 1.08,
+         .player_growth_pct = 106,
+         .enemy_stat_mult = 1.06,
+         .enemy_reward_mult = 1.15,
+         .item_effect_mult = 1.12,
+         .weapon_effect_mult = 1.22,
+         .buff_max_bonus_pct = 48.0,
+         .debuff_ratio_scale = 0.48,
+         .hit_evade_bias_pct = 2,
+         .status_hit_bias_pct = 4,
+         .stat_leverage_mult = 1.20,
+         .regen_mult = 0.92,
+         .percent_hp_bonus_pct = 10,
+         .enemy_hp_mult = 0.95,
+         .enemy_def_mult = 0.95,
+         .turn_speed_cap_pct = 28.0,
+         .reprisal_bias_pct = 14,
+         .spell_crit_dmg_pct = 170,
+         .mechanics_rate_mult = 1.06,
+         .ap_cost_mult = 0.95,
+         .dragon_ap_mult = 0.95,
+         .formation_synergy_pct = 12,
+         .weakness_mult = 1.24,
+         .resistance_pen_pct = 12,
+         .status_resist_shift_pct = -2,
+     }},
+    {ScaleCurve::ArcaneSurge,
+     // ArcaneSurge: spellcaster fantasy with elemental mastery and AP efficiency
+     {
+         .skill_cap_pct = 32.0,
+         .magic_cap_pct = 60.0,
+         .heal_cap_pct = 54.0,
+         .breath_cap_pct = 50.0,
+         .crit_cap_pct = 14.0,
+         .spell_crit_bonus_pct = 12,
+         .comeback_peak_pct = 10,
+         .party_edge_pct = 6,
+         .opposed_min_pct = 82,
+         .opposed_max_pct = 128,
+         .boss_pressure_mult = 1.02,
+         .post_table_exp = 1.10,
+         .player_growth_pct = 105,
+         .enemy_stat_mult = 1.00,
+         .enemy_reward_mult = 1.06,
+         .item_effect_mult = 1.15,
+         .weapon_effect_mult = 1.05,
+         .buff_max_bonus_pct = 52.0,
+         .debuff_ratio_scale = 0.46,
+         .hit_evade_bias_pct = 0,
+         .status_hit_bias_pct = 8,
+         .stat_leverage_mult = 1.15,
+         .regen_mult = 1.12,
+         .percent_hp_bonus_pct = 8,
+         .enemy_hp_mult = 1.02,
+         .enemy_def_mult = 1.02,
+         .turn_speed_cap_pct = 24.0,
+         .reprisal_bias_pct = 0,
+         .spell_crit_dmg_pct = 175,
+         .mechanics_rate_mult = 1.05,
+         .ap_cost_mult = 0.85,
+         .dragon_ap_mult = 0.90,
+         .formation_synergy_pct = 10,
+         .weakness_mult = 1.18,
+         .resistance_pen_pct = 12,
+         .status_resist_shift_pct = 2,
+     }},
+    {ScaleCurve::IronVanguard,
+     // IronVanguard: durable tactical endurance with strong formations and regen
+     {
+         .skill_cap_pct = 40.0,
+         .magic_cap_pct = 42.0,
+         .heal_cap_pct = 58.0,
+         .breath_cap_pct = 44.0,
+         .crit_cap_pct = 14.0,
+         .spell_crit_bonus_pct = 2,
+         .comeback_peak_pct = 14,
+         .party_edge_pct = 7,
+         .opposed_min_pct = 86,
+         .opposed_max_pct = 118,
+         .boss_pressure_mult = 1.01,
+         .post_table_exp = 1.12,
+         .player_growth_pct = 104,
+         .enemy_stat_mult = 1.00,
+         .enemy_reward_mult = 1.10,
+         .item_effect_mult = 1.20,
+         .weapon_effect_mult = 1.12,
+         .buff_max_bonus_pct = 48.0,
+         .debuff_ratio_scale = 0.42,
+         .hit_evade_bias_pct = 2,
+         .status_hit_bias_pct = 2,
+         .stat_leverage_mult = 1.05,
+         .regen_mult = 1.22,
+         .percent_hp_bonus_pct = 8,
+         .enemy_hp_mult = 1.05,
+         .enemy_def_mult = 1.04,
+         .turn_speed_cap_pct = 18.0,
+         .reprisal_bias_pct = 8,
+         .spell_crit_dmg_pct = 145,
+         .mechanics_rate_mult = 1.06,
+         .ap_cost_mult = 0.94,
+         .dragon_ap_mult = 0.92,
+         .formation_synergy_pct = 14,
+         .weakness_mult = 1.10,
+         .resistance_pen_pct = 6,
+         .status_resist_shift_pct = 6,
+     }},
+    {ScaleCurve::ChaosTrial,
+     // ChaosTrial: swingy high-variance mastery curve with huge weakness & crit payoff
+     {
+         .skill_cap_pct = 58.0,
+         .magic_cap_pct = 64.0,
+         .heal_cap_pct = 52.0,
+         .breath_cap_pct = 52.0,
+         .crit_cap_pct = 26.0,
+         .spell_crit_bonus_pct = 11,
+         .comeback_peak_pct = 22,
+         .party_edge_pct = 8,
+         .opposed_min_pct = 74,
+         .opposed_max_pct = 136,
+         .boss_pressure_mult = 1.06,
+         .post_table_exp = 1.10,
+         .player_growth_pct = 108,
+         .enemy_stat_mult = 1.05,
+         .enemy_reward_mult = 1.18,
+         .item_effect_mult = 1.18,
+         .weapon_effect_mult = 1.22,
+         .buff_max_bonus_pct = 55.0,
+         .debuff_ratio_scale = 0.50,
+         .hit_evade_bias_pct = -3,
+         .status_hit_bias_pct = 6,
+         .stat_leverage_mult = 1.28,
+         .regen_mult = 1.10,
+         .percent_hp_bonus_pct = 12,
+         .enemy_hp_mult = 1.08,
+         .enemy_def_mult = 1.04,
+         .turn_speed_cap_pct = 32.0,
+         .reprisal_bias_pct = 20,
+         .spell_crit_dmg_pct = 180,
+         .mechanics_rate_mult = 1.15,
+         .ap_cost_mult = 0.92,
+         .dragon_ap_mult = 0.90,
+         .formation_synergy_pct = 16,
+         .weakness_mult = 1.26,
+         .resistance_pen_pct = 16,
+         .status_resist_shift_pct = -5,
+     }},
 }};
+
+[[nodiscard]] consteval auto BuildScaleCurveProfiles() noexcept
+{
+    std::array<ScaleCurveProfile, 9> table{};
+    for (const auto& entry : kScaleCurveProfileEntries)
+    {
+        table[static_cast<std::size_t>(entry.curve)] = entry.profile;
+    }
+    return table;
+}
+
+inline constexpr auto kScaleCurveProfiles = BuildScaleCurveProfiles();
 
 [[nodiscard]] constexpr ScaleCurveProfile GetScaleCurveProfile(ScaleCurve curve) noexcept
 {
@@ -4264,12 +4135,22 @@ enum class FormationBonusKind : std::uint8_t
     Regen = 4,
 };
 
+enum class BattleFormationId : std::uint8_t
+{
+    Normal = 0,
+    Attack = 1,
+    Defense = 2,
+    Chain = 3,
+    Magic = 4,
+    Refuge = 5,
+};
+
 [[nodiscard]] constexpr std::int32_t
 EvalFormationBonusDelta(int formation, int slot, FormationBonusKind kind, std::int32_t syn) noexcept
 {
     struct FormationBonusRule
     {
-        int formation;
+        BattleFormationId formation;
         int required_slot;
         FormationBonusKind kind;
         bool use_half;
@@ -4277,25 +4158,20 @@ EvalFormationBonusDelta(int formation, int slot, FormationBonusKind kind, std::i
     };
 
     constexpr int kAnySlot = -1;
-    constexpr int kFormationAttack = 1;
-    constexpr int kFormationDefense = 2;
-    constexpr int kFormationChain = 3;
-    constexpr int kFormationMagic = 4;
-    constexpr int kFormationRefuge = 5;
     constexpr int kRefugeRegenSlot = 2;
     constexpr int kPercentHalf = 50;
     constexpr std::array<FormationBonusRule, 6> kRules = {{
-        {kFormationAttack, 0, FormationBonusKind::Offense, false, false},
-        {kFormationDefense, kAnySlot, FormationBonusKind::Defense, true, true},
-        {kFormationChain, kAnySlot, FormationBonusKind::Offense, true, false},
-        {kFormationMagic, kAnySlot, FormationBonusKind::Magic, false, false},
-        {kFormationRefuge, kRefugeRegenSlot, FormationBonusKind::Heal, false, false},
-        {kFormationRefuge, kRefugeRegenSlot, FormationBonusKind::Regen, false, false},
+        {BattleFormationId::Attack, 0, FormationBonusKind::Offense, false, false},
+        {BattleFormationId::Defense, kAnySlot, FormationBonusKind::Defense, true, true},
+        {BattleFormationId::Chain, kAnySlot, FormationBonusKind::Offense, true, false},
+        {BattleFormationId::Magic, kAnySlot, FormationBonusKind::Magic, false, false},
+        {BattleFormationId::Refuge, kRefugeRegenSlot, FormationBonusKind::Heal, false, false},
+        {BattleFormationId::Refuge, kRefugeRegenSlot, FormationBonusKind::Regen, false, false},
     }};
     const std::int32_t half = std::max<std::int32_t>(1, syn / 2);
     for (const FormationBonusRule& rule : kRules)
     {
-        if (rule.formation != formation || rule.kind != kind)
+        if (static_cast<int>(rule.formation) != formation || rule.kind != kind)
         {
             continue;
         }

@@ -5,6 +5,7 @@
 #include "features/registry.h"
 #include "runtime/gameplay.h"
 #include "runtime/scaling_math.h"
+#include "runtime/scaling_system.h"
 
 #include <array>
 #include <cstddef>
@@ -24,7 +25,7 @@ constexpr int kMaxStealRateMode = 4;
 constexpr int kMaxEscapeRateMode = 3;
 constexpr int kMaxMasterPenaltyMode = 3;
 constexpr int kMaxMasterLevelMode = 3;
-constexpr int kMaxPostBattleRecovery = 3;
+constexpr int kMaxPostBattleRecovery = runtime::kPostBattleRecoveryFull;
 constexpr int kMaxFishingTensionMode = 3;
 constexpr int kMaxDesertWaterMode = 2;
 constexpr int kMaxLevelLockMask = 0xFF;
@@ -156,6 +157,38 @@ CheatSettings NeutralCheatSettings() noexcept
     return neutral;
 }
 
+void ReconcileDifficultyMode(CheatSettings& out) noexcept
+{
+    // Strict mutual exclusion between Dragon Trial and Enemy Level Scaling.
+    if (out.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial)
+    {
+        out.monster_level_scaling = runtime::kAreaScalingOff;
+    }
+    else if (out.difficulty_scaling_mode == runtime::kDifficultyModeEnemyLevel)
+    {
+        out.world_tier = runtime::detail::kWorldTierNeutral;
+    }
+    else if (out.world_tier != runtime::detail::kWorldTierNeutral)
+    {
+        out.difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial;
+        out.monster_level_scaling = runtime::kAreaScalingOff;
+    }
+    else if (out.monster_level_scaling > runtime::kAreaScalingOff)
+    {
+        out.difficulty_scaling_mode = runtime::kDifficultyModeEnemyLevel;
+        out.world_tier = runtime::detail::kWorldTierNeutral;
+    }
+    else
+    {
+        out.world_tier = runtime::detail::kWorldTierNeutral;
+        out.monster_level_scaling = runtime::kAreaScalingOff;
+    }
+    if (out.difficulty_scaling_mode != runtime::kDifficultyModeDragonTrial)
+    {
+        out.dragon_trial_director = runtime::kDirectorOff;
+    }
+}
+
 void ClampCombatScalingSettings(CheatSettings& out, const CheatSettings& settings) noexcept
 {
     out.battle_regen_percent =
@@ -193,34 +226,7 @@ void ClampCombatScalingSettings(CheatSettings& out, const CheatSettings& setting
                                  runtime::detail::kWorldTierMax);
     out.dragon_trial_director = core::Clamp(settings.dragon_trial_director, runtime::kDirectorOff,
                                             runtime::detail::kMaxDirectorMode);
-    // Strict mutual exclusion between Dragon Trial and Enemy Level Scaling.
-    if (out.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial)
-    {
-        out.monster_level_scaling = runtime::kAreaScalingOff;
-    }
-    else if (out.difficulty_scaling_mode == runtime::kDifficultyModeEnemyLevel)
-    {
-        out.world_tier = runtime::detail::kWorldTierNeutral;
-    }
-    else if (out.world_tier != runtime::detail::kWorldTierNeutral)
-    {
-        out.difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial;
-        out.monster_level_scaling = runtime::kAreaScalingOff;
-    }
-    else if (out.monster_level_scaling > runtime::kAreaScalingOff)
-    {
-        out.difficulty_scaling_mode = runtime::kDifficultyModeEnemyLevel;
-        out.world_tier = runtime::detail::kWorldTierNeutral;
-    }
-    else
-    {
-        out.world_tier = runtime::detail::kWorldTierNeutral;
-        out.monster_level_scaling = runtime::kAreaScalingOff;
-    }
-    if (out.difficulty_scaling_mode != runtime::kDifficultyModeDragonTrial)
-    {
-        out.dragon_trial_director = runtime::kDirectorOff;
-    }
+    ReconcileDifficultyMode(out);
 }
 
 void ClampEconomyAndModeSettings(CheatSettings& out, const CheatSettings& settings) noexcept

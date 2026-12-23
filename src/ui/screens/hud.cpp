@@ -7,6 +7,8 @@
 #include "platform/input/touch_pad.h"
 #include "runtime/dev_room.h"
 #include "runtime/gameplay.h"
+#include "runtime/ui_skin.h"
+#include "ui/screens/hud_layout.h"
 #include "ui/screens/views.h"
 #include "ui/screens/widescreen_gap.h"
 #include "ui/toolkit/canvas.h"
@@ -1072,8 +1074,28 @@ void DrawPlayStationSymbol(const ui::Canvas& c, ui::Vec2 center, float sym_r, fl
     c.Line({center.x + h, center.y - h}, {center.x - h, center.y + h}, col, stroke);
 }
 
+[[nodiscard]] std::size_t TouchFaceSkinIndex(platform::TouchControl control) noexcept
+{
+    // Matches BakePsButtonsAndSymbols kPsPals = {UI_TEXT_HIGHLIGHT(Circle),
+    // UI_TEXT_STATUS(Cross), UI_TEXT_TRIANGLE, UI_TEXT_SQUARE}.
+    constexpr std::size_t kSkinSquareIdx = 3U;
+    switch (control)
+    {
+    case platform::TouchControl::Circle:
+        return 0U;
+    case platform::TouchControl::Cross:
+        return 1U;
+    case platform::TouchControl::Triangle:
+        return 2U;
+    case platform::TouchControl::Square:
+        return kSkinSquareIdx;
+    default:
+        return runtime::kSkinPsButtonCount;
+    }
+}
+
 void DrawTouchFaceButton(const ui::Canvas& c, const Rect& r, platform::TouchControl control,
-                         bool pressed, float opacity)
+                         bool pressed, float opacity, const ui::UITheme& ui_theme)
 {
     const ui::Color4 accent = FaceButtonColor(control);
     const ui::Vec2 center = r.Centre();
@@ -1094,6 +1116,23 @@ void DrawTouchFaceButton(const ui::Canvas& c, const Rect& r, platform::TouchCont
     const ui::Color32 rim =
         ui::Color(accent, (pressed ? kTouchLitBorderAlpha : kTouchFaceRimAlpha) * opacity);
     c.Border(r, rim, kTouchFaceRimPx, radius);
+    const std::size_t skin_idx = TouchFaceSkinIndex(control);
+    if (ui_theme.HasSkin() && skin_idx < ui_theme.ps_buttons.size() &&
+        ui_theme.ps_buttons[skin_idx].Valid())
+    {
+        const runtime::SkinUvRect& uv = ui_theme.ps_buttons[skin_idx];
+        const float aspect =
+            uv.height > 0 ? (static_cast<float>(uv.width) / static_cast<float>(uv.height)) : 1.0F;
+        const float gh = diameter * kTouchFaceSymbolFrac * 1.15F;
+        const float gw = gh * aspect;
+        const ui::Color32 tint =
+            ui::Color(ui::Color4{1.0F, 1.0F, 1.0F, 1.0F}, std::min(1.0F, opacity * kTouchInkBoost));
+        c.Image(ui_theme.skin_tex,
+                {center.x - (gw * kHalf), center.y - (gh * kHalf), center.x + (gw * kHalf),
+                 center.y + (gh * kHalf)},
+                {uv.u0, uv.v0}, {uv.u1, uv.v1}, tint);
+        return;
+    }
     const float sym_r = diameter * kTouchFaceSymbolFrac * kHalf;
     const float stroke = std::max(kTouchFaceStrokeMinPx, diameter * kTouchFaceStrokeFrac);
     const ui::Color32 ink =
@@ -1279,7 +1318,7 @@ void DrawUtilityDockPlate(const ui::Canvas& c, const platform::TouchPadControlle
 
 void DrawSingleTouchControl(const ui::Canvas& c, const platform::TouchPadController& pad,
                             platform::TouchControl control, bool fast_forward_active,
-                            float main_opacity, float utility_opacity)
+                            float main_opacity, float utility_opacity, const ui::UITheme& ui_theme)
 {
     using platform::TouchControl;
     const Rect r = pad.Layout().Rect(control);
@@ -1297,7 +1336,7 @@ void DrawSingleTouchControl(const ui::Canvas& c, const platform::TouchPadControl
     }
     else if (IsTouchFaceControl(control))
     {
-        DrawTouchFaceButton(c, r, control, pressed, opacity);
+        DrawTouchFaceButton(c, r, control, pressed, opacity, ui_theme);
     }
     else if (IsTouchDockControl(control))
     {
@@ -1311,7 +1350,7 @@ void DrawSingleTouchControl(const ui::Canvas& c, const platform::TouchPadControl
 }
 
 void DrawTouchControls(const ui::Canvas& c, const platform::TouchPadController& pad,
-                       bool fast_forward_active)
+                       bool fast_forward_active, const ui::UITheme& ui_theme)
 {
     const float main_opacity = pad.EffectiveOpacity();
     const float idle_base = pad.BaseOpacity() * pad.IdleDimFactor();
@@ -1324,7 +1363,7 @@ void DrawTouchControls(const ui::Canvas& c, const platform::TouchPadController& 
         if (pad.Visible(control))
         {
             DrawSingleTouchControl(c, pad, control, fast_forward_active, main_opacity,
-                                   utility_opacity);
+                                   utility_opacity, ui_theme);
         }
     }
 }
@@ -1594,8 +1633,9 @@ void DrawDevRoomNameplate(const ui::Canvas& c, const HUDScene& s, ui::Placer& pl
                                           label, snap.player_x, snap.player_y);
     const std::string prompt = FormatNearbyPrompt(snap);
     const bool has_prompt = !prompt.empty();
-    const float title_w = c.Measure(title, f).x;
-    const float prompt_w = has_prompt ? c.Measure(prompt, f * kDevHUDTitleScale).x : 0.0F;
+    const float title_w = ui::MeasureUIText(c, title, f, ui_theme, true).x;
+    const float prompt_w =
+        has_prompt ? ui::MeasureUIText(c, prompt, f * kDevHUDTitleScale, ui_theme, false).x : 0.0F;
     const float box_w =
         std::max(title_w, prompt_w) + (pad * kDevNameplatePadWMul) + kToastAccentBarPx;
     const float box_h = (pad * kDevNameplatePadHMul) +
@@ -1612,11 +1652,11 @@ void DrawDevRoomNameplate(const ui::Canvas& c, const HUDScene& s, ui::Placer& pl
            ui::Color(ColorFromRgba(wing_col, 1.0F)), kDevNameplateBarRound);
     const float tx = box.x0 + pad + kToastAccentBarPx;
     const float ty = box.y0 + (pad * kDevNameplateTextPadMul);
-    DrawHUDText(c, {tx, ty}, f, ui::kTextPrimary, title, true);
+    ui::DrawUIText(c, {tx, ty}, f, ui_theme.text_primary, 1.0F, title, ui_theme, true);
     if (has_prompt)
     {
-        DrawHUDText(c, {tx, ty + (f * kDevNameplateOneLineEm)}, f * kDevHUDTitleScale,
-                    ui_theme.accent, prompt, false);
+        ui::DrawUIText(c, {tx, ty + (f * kDevNameplateOneLineEm)}, f * kDevHUDTitleScale,
+                       ui_theme.accent, 1.0F, prompt, ui_theme, false);
     }
     c.Note(ui::ProbeKind::Region, "dev-room-nameplate", box);
 }
@@ -1627,7 +1667,7 @@ void DrawDevRoomQuickBar(const ui::Canvas& c, const HUDScene& s, ui::Placer& pla
     const ui::UITheme& ui_theme = ResolveTheme(s);
     const std::string_view hint = "1-9 Rooms    H Hall    R Return    F9 Workbench";
     const float qf = f * kDevHUDTitleScale;
-    const ui::Vec2 sz = c.Measure(hint, qf);
+    const ui::Vec2 sz = ui::MeasureUIText(c, hint, qf, ui_theme, false);
     const Rect box = placer.Place(
         ui::Anchor::BottomCenter,
         {sz.x + (pad * kDevQuickBarPadWMul), sz.y + (pad * kDevQuickBarPadHMul)}, margin);
@@ -1636,8 +1676,9 @@ void DrawDevRoomQuickBar(const ui::Canvas& c, const HUDScene& s, ui::Placer& pla
         return;
     }
     DrawHUDBox(c, box, ui_theme, kDevHUDQuickAlpha, f * kSmallRadiusEm);
-    DrawHUDText(c, {box.x0 + (pad * kDevQuickBarTextXMul), box.y0 + (pad * kDevQuickBarTextYMul)},
-                qf, kHUDLabel, hint, false);
+    ui::DrawUIText(
+        c, {box.x0 + (pad * kDevQuickBarTextXMul), box.y0 + (pad * kDevQuickBarTextYMul)}, qf,
+        ui_theme.HasGameStyle() ? ui_theme.text_secondary : kHUDLabel, 1.0F, hint, ui_theme, false);
     c.Note(ui::ProbeKind::Region, "dev-room-quickbar", box);
 }
 
@@ -1653,13 +1694,11 @@ void DrawDevRoomHUD(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, 
     DrawDevRoomQuickBar(c, s, placer, f, pad, margin);
 }
 
-ui::Rect ComputeTouchSafePlayRect(const ui::Rect& safe,
-                                  const platform::TouchPadController& pad) noexcept
+namespace
 {
-    if (safe.Empty() || pad.EffectiveOpacity() <= kTouchMinVisibleAlpha)
-    {
-        return safe;
-    }
+void ExpandTouchTopBottomBounds(const platform::TouchPadController& pad, const ui::Rect& safe,
+                                float& top_y, float& bottom_y) noexcept
+{
     constexpr std::array<platform::TouchControl, 7> kTopControls = {
         platform::TouchControl::L2,     platform::TouchControl::L1,    platform::TouchControl::Menu,
         platform::TouchControl::Toggle, platform::TouchControl::Wheel, platform::TouchControl::R1,
@@ -1670,16 +1709,6 @@ ui::Rect ComputeTouchSafePlayRect(const ui::Rect& safe,
         platform::TouchControl::Select,
         platform::TouchControl::Start,
     };
-    constexpr std::array<platform::TouchControl, 4> kRightCluster = {
-        platform::TouchControl::Triangle,
-        platform::TouchControl::Square,
-        platform::TouchControl::Circle,
-        platform::TouchControl::Cross,
-    };
-    float top_y = safe.y0;
-    float bottom_y = safe.y1;
-    float left_x = safe.x0;
-    float right_x = safe.x1;
     for (const auto ctrl : kTopControls)
     {
         const Rect& r = pad.Layout().Rect(ctrl);
@@ -1696,6 +1725,17 @@ ui::Rect ComputeTouchSafePlayRect(const ui::Rect& safe,
             bottom_y = std::min(bottom_y, r.y0);
         }
     }
+}
+
+void ExpandTouchSideBounds(const platform::TouchPadController& pad, const ui::Rect& safe,
+                           float& left_x, float& right_x) noexcept
+{
+    constexpr std::array<platform::TouchControl, 4> kRightCluster = {
+        platform::TouchControl::Triangle,
+        platform::TouchControl::Square,
+        platform::TouchControl::Circle,
+        platform::TouchControl::Cross,
+    };
     const Rect& dpad = pad.Layout().Rect(platform::TouchControl::DPad);
     if (pad.Visible(platform::TouchControl::DPad) && dpad.Overlaps(safe))
     {
@@ -1709,6 +1749,22 @@ ui::Rect ComputeTouchSafePlayRect(const ui::Rect& safe,
             right_x = std::min(right_x, r.x0);
         }
     }
+}
+} // namespace
+
+ui::Rect ComputeTouchSafePlayRect(const ui::Rect& safe,
+                                  const platform::TouchPadController& pad) noexcept
+{
+    if (safe.Empty() || pad.EffectiveOpacity() <= kTouchMinVisibleAlpha)
+    {
+        return safe;
+    }
+    float top_y = safe.y0;
+    float bottom_y = safe.y1;
+    float left_x = safe.x0;
+    float right_x = safe.x1;
+    ExpandTouchTopBottomBounds(pad, safe, top_y, bottom_y);
+    ExpandTouchSideBounds(pad, safe, left_x, right_x);
     if (left_x >= right_x)
     {
         left_x = safe.x0;
@@ -1721,6 +1777,22 @@ ui::Rect ComputeTouchSafePlayRect(const ui::Rect& safe,
     return {left_x, top_y, right_x, bottom_y};
 }
 
+namespace
+{
+void DrawHUDStatusBanners(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, float f,
+                          float pad, float margin)
+{
+    if (s.banner)
+    {
+        DrawPauseBanner(c, s, placer, f, pad, margin);
+    }
+    if (!s.card_save_status.empty())
+    {
+        DrawCardSaveBanner(c, s, placer, f, pad, margin);
+    }
+}
+} // namespace
+
 void DrawHUDScene(const ui::Canvas& c, const HUDScene& s)
 {
     const ui::UIFrame& fr = c.Frame();
@@ -1730,14 +1802,7 @@ void DrawHUDScene(const ui::Canvas& c, const HUDScene& s)
     ui::Placer placer(play_safe, c.Px(kPlacerGapPx));
     const float f = c.Px(kBaseFontPx);
     const float pad = f * kBasePadEm;
-    if (s.banner)
-    {
-        DrawPauseBanner(c, s, placer, f, pad, margin);
-    }
-    if (!s.card_save_status.empty())
-    {
-        DrawCardSaveBanner(c, s, placer, f, pad, margin);
-    }
+    DrawHUDStatusBanners(c, s, placer, f, pad, margin);
     if (s.rewind != nullptr)
     {
         const float w = std::min(fr.Safe().W() - (margin * kDouble),
@@ -1764,7 +1829,7 @@ void DrawHUDScene(const ui::Canvas& c, const HUDScene& s)
     }
     if (s.touch_pad != nullptr)
     {
-        DrawTouchControls(c, *s.touch_pad, s.fast_forward);
+        DrawTouchControls(c, *s.touch_pad, s.fast_forward, ResolveTheme(s));
     }
     DrawDevRoomHUD(c, s, placer, f, pad, margin);
     if (!s.toasts.empty())

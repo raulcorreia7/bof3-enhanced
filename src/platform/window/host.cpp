@@ -1014,6 +1014,132 @@ bool TryInitVulkanBackend(RendererMode mode)
 #endif
 } // namespace
 
+namespace
+{
+bool TryVulkanCandidate(RendererMode mode, bool has_fallback, ActiveRendererBackend next,
+                        std::string& prior_vulkan_error)
+{
+#if !defined(__EMSCRIPTEN__)
+    if (TryInitVulkanBackend(mode))
+    {
+        return true;
+    }
+    if (has_fallback)
+    {
+        prior_vulkan_error = s_host.last_init_error;
+        const std::string_view next_name = next == ActiveRendererBackend::HardwareGLES
+                                               ? std::string_view("hardware OpenGL ES")
+                                               : std::string_view("software rendering");
+        core::Log::Warn("video", "Vulkan unavailable ({}), trying {}", s_host.last_init_error,
+                        next_name);
+    }
+#else
+    (void)mode;
+    (void)has_fallback;
+    (void)next;
+    (void)prior_vulkan_error;
+#endif
+    return false;
+}
+
+bool TryGlesCandidateBackend(RendererMode mode, bool has_fallback, bool& tried_gles)
+{
+#if defined(__ANDROID__)
+    tried_gles = true;
+#else
+    (void)tried_gles;
+#endif
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+    if (InitHardwareGlesFallback(mode))
+    {
+        return true;
+    }
+    if (has_fallback)
+    {
+        core::Log::Warn("video", "Hardware OpenGL ES unavailable ({}), trying software rendering",
+                        s_host.last_init_error);
+    }
+#else
+    (void)mode;
+    (void)has_fallback;
+#endif
+    return false;
+}
+
+bool TrySoftwareCandidate(RendererMode mode, bool tried_gles)
+{
+    if (InitSoftwareFallback(mode))
+    {
+        return true;
+    }
+#if defined(__ANDROID__)
+    if (!tried_gles)
+    {
+        const std::string software_error = s_host.last_init_error;
+        core::Log::Warn("video", "Software renderer unavailable ({}), trying hardware OpenGL ES",
+                        software_error);
+        if (InitHardwareGlesFallback(mode))
+        {
+            return true;
+        }
+        s_host.last_init_error = std::format("{} {}", software_error, s_host.last_init_error);
+    }
+#else
+    (void)tried_gles;
+#endif
+    return false;
+}
+
+bool TryRendererCandidate(ActiveRendererBackend candidate, RendererMode mode, bool has_fallback,
+                          const RendererFallbackPlan& plan, std::size_t index,
+                          std::string& prior_vulkan_error, bool& tried_gles)
+{
+    if (candidate == ActiveRendererBackend::Vulkan)
+    {
+        const ActiveRendererBackend next =
+            has_fallback ? plan.order[index + 1U] : ActiveRendererBackend::None;
+        return TryVulkanCandidate(mode, has_fallback, next, prior_vulkan_error);
+    }
+    if (candidate == ActiveRendererBackend::HardwareGLES)
+    {
+        return TryGlesCandidateBackend(mode, has_fallback, tried_gles);
+    }
+    return TrySoftwareCandidate(mode, tried_gles);
+}
+
+void AppendPriorVulkanError(std::string&& prior_vulkan_error)
+{
+    if (prior_vulkan_error.empty())
+    {
+        return;
+    }
+    if (s_host.last_init_error.empty())
+    {
+        s_host.last_init_error = std::move(prior_vulkan_error);
+    }
+    else
+    {
+        s_host.last_init_error =
+            std::format("{} (Vulkan error: {})", s_host.last_init_error, prior_vulkan_error);
+    }
+}
+
+RendererFallbackPlan ResolvePlatformFallbackPlan(RendererMode mode) noexcept
+{
+#if defined(__EMSCRIPTEN__)
+    constexpr bool kSupportsVulkan = false;
+#else
+    constexpr bool kSupportsVulkan = true;
+#endif
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+    constexpr bool kSupportsGles = true;
+#else
+    constexpr bool kSupportsGles = false;
+#endif
+    return ResolveRendererFallbackPlan(mode, kSupportsVulkan, kSupportsGles);
+}
+} // namespace
+
 static bool InitRenderer()
 {
     s_host.active_renderer = ActiveRendererBackend::None;
@@ -1031,18 +1157,7 @@ static bool InitRenderer()
         return false;
     }
     const RendererMode mode = *resolved;
-#if defined(__EMSCRIPTEN__)
-    constexpr bool kSupportsVulkan = false;
-#else
-    constexpr bool kSupportsVulkan = true;
-#endif
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
-    constexpr bool kSupportsGles = true;
-#else
-    constexpr bool kSupportsGles = false;
-#endif
-    const RendererFallbackPlan plan =
-        ResolveRendererFallbackPlan(mode, kSupportsVulkan, kSupportsGles);
+    const RendererFallbackPlan plan = ResolvePlatformFallbackPlan(mode);
     if (plan.count == 0U)
     {
 #if defined(__EMSCRIPTEN__)
@@ -1057,85 +1172,16 @@ static bool InitRenderer()
         return false;
     }
     std::string prior_vulkan_error;
-#if defined(__ANDROID__)
     bool tried_gles = false;
-#endif
     for (std::size_t i = 0U; i < plan.count; ++i)
     {
-        const ActiveRendererBackend candidate = plan.order[i];
-        const bool has_fallback = (i + 1U) < plan.count;
-        if (candidate == ActiveRendererBackend::Vulkan)
+        if (TryRendererCandidate(plan.order[i], mode, (i + 1U) < plan.count, plan, i,
+                                 prior_vulkan_error, tried_gles))
         {
-#if !defined(__EMSCRIPTEN__)
-            if (TryInitVulkanBackend(mode))
-            {
-                return true;
-            }
-            if (has_fallback)
-            {
-                prior_vulkan_error = s_host.last_init_error;
-                const std::string_view next_name =
-                    plan.order[i + 1U] == ActiveRendererBackend::HardwareGLES
-                        ? std::string_view("hardware OpenGL ES")
-                        : std::string_view("software rendering");
-                core::Log::Warn("video", "Vulkan unavailable ({}), trying {}",
-                                s_host.last_init_error, next_name);
-            }
-#endif
-        }
-        else if (candidate == ActiveRendererBackend::HardwareGLES)
-        {
-#if defined(__ANDROID__)
-            tried_gles = true;
-#endif
-#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
-            if (InitHardwareGlesFallback(mode))
-            {
-                return true;
-            }
-            if (has_fallback)
-            {
-                core::Log::Warn("video",
-                                "Hardware OpenGL ES unavailable ({}), trying software rendering",
-                                s_host.last_init_error);
-            }
-#endif
-        }
-        else if (candidate == ActiveRendererBackend::Software)
-        {
-            if (InitSoftwareFallback(mode))
-            {
-                return true;
-            }
-#if defined(__ANDROID__)
-            if (!tried_gles)
-            {
-                const std::string software_error = s_host.last_init_error;
-                core::Log::Warn("video",
-                                "Software renderer unavailable ({}), trying hardware OpenGL ES",
-                                software_error);
-                if (InitHardwareGlesFallback(mode))
-                {
-                    return true;
-                }
-                s_host.last_init_error =
-                    std::format("{} {}", software_error, s_host.last_init_error);
-            }
-#endif
+            return true;
         }
     }
-    if (!prior_vulkan_error.empty())
-    {
-        if (s_host.last_init_error.empty())
-        {
-            s_host.last_init_error = std::move(prior_vulkan_error);
-        }
-        else
-        {
-            s_host.last_init_error =
-                std::format("{} (Vulkan error: {})", s_host.last_init_error, prior_vulkan_error);
-        }
-    }
+    AppendPriorVulkanError(std::move(prior_vulkan_error));
     return false;
 }
 

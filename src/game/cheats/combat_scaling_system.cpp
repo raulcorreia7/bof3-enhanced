@@ -1,4 +1,30 @@
+#include "../formulas/calc_abilities.h"
+#include "../formulas/calc_rules.h"
+#include "rewards.h"
 #include "rewards_internal.h"
+#include "runtime/scaling_math.h"
+#include "runtime/scaling_system.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdarg>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <optional>
+extern "C"
+{
+#include "game/character.h"
+#include "game/item.h"
+#include "game/records.h"
+#include "game/state.h"
+
+#include "battle/records.h"
+#include "slus/exports.h"
+
+#include <platform/native/types.h>
+}
+#include "menu/save_data.h"
 
 void NoteEncounterTurnEnd() noexcept;
 
@@ -215,6 +241,43 @@ std::int64_t EvalStatusHookValue(std::int64_t value, const HitHookContext& ctx,
     });
 }
 
+static std::int64_t EvalPhysicalHitHookValue(std::int64_t value, const HitHookContext& ctx,
+                                             const Stats* atk_stats, const Stats* def_stats)
+{
+    return sc::EvalPhysicalHitChancePct({
+        .raw_accuracy = value,
+        .atk_agi = atk_stats != nullptr ? static_cast<std::int64_t>(atk_stats->agility) : 0,
+        .def_agi = def_stats != nullptr ? static_cast<std::int64_t>(def_stats->agility) : 0,
+        .def_evasion = def_stats != nullptr ? static_cast<std::int64_t>(def_stats->evasion) : 0,
+        .atk_level = CombatantLevelFor(ctx.attacker),
+        .def_level = CombatantLevelFor(ctx.defender),
+        .is_party_attacker = IsPartySlot(ctx.attacker),
+        .modern_rng = ctx.modern_rng,
+        .lucky_rng = ctx.lucky_rng,
+        .curve = ActiveScaleCurve(),
+    });
+}
+
+static std::int64_t EvalStatChangeDeltaHookValue(std::int64_t value, const HitHookContext& ctx,
+                                                 const Stats* atk_stats, const Stats* def_stats)
+{
+    const sc::EnemyEncounterTier target_tier = IsPartySlot(ctx.defender)
+                                                   ? sc::EnemyEncounterTier::Normal
+                                                   : ClassifyEnemyTierForSlot(ctx.defender);
+    return sc::EvalStatChangeDelta({
+        .delta = value,
+        .atk_int = atk_stats != nullptr ? static_cast<std::int64_t>(atk_stats->intelligence) : 0,
+        .def_int = def_stats != nullptr ? static_cast<std::int64_t>(def_stats->intelligence) : 0,
+        .is_party_caster = IsPartySlot(ctx.attacker),
+        .is_boss_target = sc::IsBossEncounterTier(target_tier),
+        .overdrive_scaling = OverdriveScalingActive(),
+        .scaling_active = ctx.scaling_active,
+        .tier = target_tier,
+        .curve = ActiveScaleCurve(),
+        .world_tier = EffectiveWorldTier(),
+    });
+}
+
 std::int64_t HandleHitChanceHook(std::int64_t value, va_list context)
 {
     const int attacker = va_arg(context, int);
@@ -239,18 +302,7 @@ std::int64_t HandleHitChanceHook(std::int64_t value, va_list context)
     switch (mode)
     {
     case sc::HitChanceMode::PhysicalOnEnemy:
-        return sc::EvalPhysicalHitChancePct({
-            .raw_accuracy = value,
-            .atk_agi = atk_stats != nullptr ? static_cast<std::int64_t>(atk_stats->agility) : 0,
-            .def_agi = def_stats != nullptr ? static_cast<std::int64_t>(def_stats->agility) : 0,
-            .def_evasion = def_stats != nullptr ? static_cast<std::int64_t>(def_stats->evasion) : 0,
-            .atk_level = CombatantLevelFor(attacker),
-            .def_level = CombatantLevelFor(defender),
-            .is_party_attacker = IsPartySlot(attacker),
-            .modern_rng = ctx.modern_rng,
-            .lucky_rng = ctx.lucky_rng,
-            .curve = ActiveScaleCurve(),
-        });
+        return EvalPhysicalHitHookValue(value, ctx, atk_stats, def_stats);
     case sc::HitChanceMode::EvadeOnParty:
         return EvalEvadeHookValue(value, ctx, atk_stats, def_stats);
     case sc::HitChanceMode::Revive:
@@ -265,25 +317,7 @@ std::int64_t HandleHitChanceHook(std::int64_t value, va_list context)
     case sc::HitChanceMode::StatusOrAbility:
         return EvalStatusHookValue(value, ctx, atk_stats, def_stats);
     case sc::HitChanceMode::StatChangeDelta:
-    {
-        const sc::EnemyEncounterTier target_tier = IsPartySlot(defender)
-                                                       ? sc::EnemyEncounterTier::Normal
-                                                       : ClassifyEnemyTierForSlot(defender);
-        return sc::EvalStatChangeDelta({
-            .delta = value,
-            .atk_int =
-                atk_stats != nullptr ? static_cast<std::int64_t>(atk_stats->intelligence) : 0,
-            .def_int =
-                def_stats != nullptr ? static_cast<std::int64_t>(def_stats->intelligence) : 0,
-            .is_party_caster = IsPartySlot(attacker),
-            .is_boss_target = sc::IsBossEncounterTier(target_tier),
-            .overdrive_scaling = OverdriveScalingActive(),
-            .scaling_active = ctx.scaling_active,
-            .tier = target_tier,
-            .curve = ActiveScaleCurve(),
-            .world_tier = EffectiveWorldTier(),
-        });
-    }
+        return EvalStatChangeDeltaHookValue(value, ctx, atk_stats, def_stats);
     default:
         return value;
     }
@@ -351,55 +385,54 @@ static EnemyScalingMeta PopulateEnemyScalingMeta(int actor) noexcept
     };
 }
 
+static sc::ScalingPlan BuildDamageHookPlan(int64_t value, int attacker, int defender)
+{
+    const sc::CombatantSnapshot atk = SnapshotCombatant(attacker);
+    const sc::CombatantSnapshot def = (defender != attacker && IsValidCombatant(defender))
+                                          ? SnapshotCombatant(defender)
+                                          : sc::CombatantSnapshot{};
+    const EnemyScalingMeta meta = PopulateEnemyScalingMeta(attacker);
+    return sc::ScalingSystem::BuildAbilityPlan({
+        .value = value,
+        .category = sc::AbilityScaleCategory::PhysicalAttack,
+        .attacker = atk.ToStatBlock(),
+        .defender = def.ToStatBlock(),
+        .skill_pwr_scaling = s_options.skill_pwr_scaling,
+        .enemy_base_level = meta.enemy_base_level,
+        .enemy_effective_level = meta.enemy_effective_level,
+        .world_tier = meta.world_tier,
+        .is_party = atk.is_party,
+        .is_boss = meta.is_boss,
+        .tier = meta.tier,
+        .boss_scaling_mode = meta.boss_scaling_mode,
+        .overdrive_scaling = OverdriveScalingActive(),
+        .curve = ActiveScaleCurve(),
+        .extra_edge_pct = ExtraPlayerEdgePct(),
+        .comeback_pct = ComebackBonusForSlot(attacker),
+        .party_avg_level = meta.party_avg_level,
+        .max_level = meta.max_level,
+    });
+}
+
 int64_t HandleDamageHook(int64_t value, va_list context)
 {
     const int attacker = va_arg(context, int);
     const int defender = va_arg(context, int);
     (void)va_arg(context, int);
-    if (s_active_action.kind != CombatActionKind::None)
+    if (s_active_action.kind != CombatActionKind::None || value <= 0 || !IsValidCombatant(attacker))
     {
         return value;
     }
-    if (value <= 0 || !IsValidCombatant(attacker))
-    {
-        return value;
-    }
-    sc::ScalingPlan plan{
-        .base_value = value,
-        .outcome = sc::OutcomeKind::Damage,
-        .is_party = IsPartySlot(attacker),
-        .enemy_stats_scaled = !IsPartySlot(attacker),
-        .min_floor = 1,
-        .max_ceiling = sc::kDamageCapUncapped,
-    };
-    if (s_options.skill_pwr_scaling != 0)
-    {
-        const sc::CombatantSnapshot atk = SnapshotCombatant(attacker);
-        const sc::CombatantSnapshot def = (defender != attacker && IsValidCombatant(defender))
-                                              ? SnapshotCombatant(defender)
-                                              : sc::CombatantSnapshot{};
-        const EnemyScalingMeta meta = PopulateEnemyScalingMeta(attacker);
-        plan = sc::ScalingSystem::BuildAbilityPlan({
-            .value = value,
-            .category = sc::AbilityScaleCategory::PhysicalAttack,
-            .attacker = atk.ToStatBlock(),
-            .defender = def.ToStatBlock(),
-            .skill_pwr_scaling = s_options.skill_pwr_scaling,
-            .enemy_base_level = meta.enemy_base_level,
-            .enemy_effective_level = meta.enemy_effective_level,
-            .world_tier = meta.world_tier,
-            .is_party = atk.is_party,
-            .is_boss = meta.is_boss,
-            .tier = meta.tier,
-            .boss_scaling_mode = meta.boss_scaling_mode,
-            .overdrive_scaling = OverdriveScalingActive(),
-            .curve = ActiveScaleCurve(),
-            .extra_edge_pct = ExtraPlayerEdgePct(),
-            .comeback_pct = ComebackBonusForSlot(attacker),
-            .party_avg_level = meta.party_avg_level,
-            .max_level = meta.max_level,
-        });
-    }
+    sc::ScalingPlan plan = s_options.skill_pwr_scaling != 0
+                               ? BuildDamageHookPlan(value, attacker, defender)
+                               : sc::ScalingPlan{
+                                     .base_value = value,
+                                     .outcome = sc::OutcomeKind::Damage,
+                                     .is_party = IsPartySlot(attacker),
+                                     .enemy_stats_scaled = !IsPartySlot(attacker),
+                                     .min_floor = 1,
+                                     .max_ceiling = sc::kDamageCapUncapped,
+                                 };
     const double off_mult =
         FormationSynergyMult(attacker, defender, sc::FormationBonusKind::Offense);
     const double def_mult =
@@ -905,6 +938,75 @@ int64_t HandleHealAmountHook(int64_t value, va_list context)
     return sc::ScalingSystem::ResolveOnce(plan);
 }
 
+static double EvalCritOpposedMult(int slot)
+{
+    const int defender = (s_active_action.actor == slot && IsValidCombatant(s_active_action.target))
+                             ? s_active_action.target
+                             : static_cast<int>(g_Battle.target);
+    const Stats* atk_stats = BattlerStatsFor(slot);
+    const Stats* def_stats =
+        (defender != slot && IsValidCombatant(defender)) ? BattlerStatsFor(defender) : nullptr;
+    if (atk_stats == nullptr || def_stats == nullptr)
+    {
+        return 1.0;
+    }
+    return static_cast<double>(sc::EvalOpposedFactorPct(atk_stats->agility, def_stats->agility,
+                                                        s_options.crit_agi_scaling,
+                                                        ActiveScaleCurve())) /
+           static_cast<double>(sc::kPercent);
+}
+
+static int64_t EvalCritFlatBonus(int slot, int is_reprisal)
+{
+    if (!IsPartySlot(slot))
+    {
+        return 0;
+    }
+    int64_t bonus = 0;
+    if (is_reprisal != 0)
+    {
+        bonus += sc::GetScaleCurveProfile(ActiveScaleCurve()).reprisal_bias_pct;
+    }
+    if (s_options.rng_mode == kRngModeLucky)
+    {
+        bonus += kCritLuckyBonus;
+    }
+    else if (s_options.rng_mode == kRngModeModern)
+    {
+        bonus += kCritModernBonus;
+    }
+    return bonus;
+}
+
+static bool ApplyCritAgiScaling(int slot, int is_reprisal, int64_t value, int64_t& base,
+                                double& edge_mult, double& opposed_mult)
+{
+    if (const Stats* stats = BattlerStatsFor(slot); stats != nullptr)
+    {
+        const double max_bonus_pct = sc::GetScaleCurveProfile(ActiveScaleCurve()).crit_cap_pct;
+        const int64_t delta = sc::EvalBoundedStatBonusDelta(
+            stats->agility, sc::kCritAgiSoftCap, max_bonus_pct, sc::kCritAgiHalfK,
+            s_options.crit_agi_scaling, ActiveScaleCurve(), OverdriveScalingActive());
+        base = s_options.crit_agi_scaling > 0 ? (value + delta) : (value - delta);
+        if (base <= 0)
+        {
+            return false;
+        }
+        if (IsPartySlot(slot))
+        {
+            const int32_t edge =
+                sc::PartyEdgePercent(s_options.crit_agi_scaling) + ExtraPlayerEdgePct();
+            edge_mult =
+                static_cast<double>(sc::kPercent + edge) / static_cast<double>(sc::kPercent);
+        }
+    }
+    if (is_reprisal == 0)
+    {
+        opposed_mult = EvalCritOpposedMult(slot);
+    }
+    return true;
+}
+
 int64_t HandleCritChanceHook(int64_t value, va_list context)
 {
     const int slot = va_arg(context, int);
@@ -913,65 +1015,13 @@ int64_t HandleCritChanceHook(int64_t value, va_list context)
     {
         return value <= 0 ? 0 : value;
     }
-    const bool scale = s_options.crit_agi_scaling != 0;
     int64_t base = value;
     double edge_mult = 1.0;
     double opposed_mult = 1.0;
-    if (scale)
+    if (s_options.crit_agi_scaling != 0 &&
+        !ApplyCritAgiScaling(slot, is_reprisal, value, base, edge_mult, opposed_mult))
     {
-        if (const Stats* stats = BattlerStatsFor(slot); stats != nullptr)
-        {
-            const double max_bonus_pct = sc::GetScaleCurveProfile(ActiveScaleCurve()).crit_cap_pct;
-            const int64_t delta = sc::EvalBoundedStatBonusDelta(
-                stats->agility, sc::kCritAgiSoftCap, max_bonus_pct, sc::kCritAgiHalfK,
-                s_options.crit_agi_scaling, ActiveScaleCurve(), OverdriveScalingActive());
-            base = s_options.crit_agi_scaling > 0 ? (value + delta) : (value - delta);
-            if (base <= 0)
-            {
-                return 0;
-            }
-            if (IsPartySlot(slot))
-            {
-                const int32_t edge =
-                    sc::PartyEdgePercent(s_options.crit_agi_scaling) + ExtraPlayerEdgePct();
-                edge_mult =
-                    static_cast<double>(sc::kPercent + edge) / static_cast<double>(sc::kPercent);
-            }
-        }
-        if (is_reprisal == 0)
-        {
-            const int defender =
-                (s_active_action.actor == slot && IsValidCombatant(s_active_action.target))
-                    ? s_active_action.target
-                    : static_cast<int>(g_Battle.target);
-            const Stats* atk_stats = BattlerStatsFor(slot);
-            const Stats* def_stats = (defender != slot && IsValidCombatant(defender))
-                                         ? BattlerStatsFor(defender)
-                                         : nullptr;
-            if (atk_stats != nullptr && def_stats != nullptr)
-            {
-                opposed_mult = static_cast<double>(sc::EvalOpposedFactorPct(
-                                   atk_stats->agility, def_stats->agility,
-                                   s_options.crit_agi_scaling, ActiveScaleCurve())) /
-                               static_cast<double>(sc::kPercent);
-            }
-        }
-    }
-    int64_t flat_bonus = 0;
-    if (is_reprisal != 0 && IsPartySlot(slot))
-    {
-        flat_bonus += sc::GetScaleCurveProfile(ActiveScaleCurve()).reprisal_bias_pct;
-    }
-    if (IsPartySlot(slot))
-    {
-        if (s_options.rng_mode == kRngModeLucky)
-        {
-            flat_bonus += kCritLuckyBonus;
-        }
-        else if (s_options.rng_mode == kRngModeModern)
-        {
-            flat_bonus += kCritModernBonus;
-        }
+        return 0;
     }
     const sc::ScalingPlan plan =
         sc::ScalingPlan{
@@ -983,7 +1033,7 @@ int64_t HandleCritChanceHook(int64_t value, va_list context)
         }
             .WithStatAxis(edge_mult)
             .WithCurveEdge(opposed_mult)
-            .WithFlatBonus(flat_bonus);
+            .WithFlatBonus(EvalCritFlatBonus(slot, is_reprisal));
     return sc::ScalingSystem::ResolveOnce(plan);
 }
 
@@ -1124,7 +1174,8 @@ static int64_t ApplyCombatRegenDelta(const CombatPoolState& pool, uint64_t amoun
         /* Negative turn hp_change/ap_change represents healing in Battle_ApplyTurnDamage. */
         return value - clamped;
     }
-    const uint64_t max_drain_u = pool.current - pool.drain_floor;
+    const uint64_t max_drain_u =
+        pool.current > pool.drain_floor ? (pool.current - pool.drain_floor) : 0U;
     const auto clamped = static_cast<int64_t>(std::min(amount, max_drain_u));
     const auto max_drain = static_cast<int64_t>(max_drain_u);
     return std::min(value + clamped, max_drain);

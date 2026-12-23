@@ -3,6 +3,7 @@
 #include "game_canonical.h"
 #include "game_limits.h"
 #include "runtime/scaling_math.h"
+#include "runtime/scaling_system.h"
 
 #include <algorithm>
 #include <array>

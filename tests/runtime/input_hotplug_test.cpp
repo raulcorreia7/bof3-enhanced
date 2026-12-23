@@ -2,6 +2,7 @@
 #include "engine/input/actions.h"
 #include "engine/input/host_input.h"
 #include "engine/input/keybindings.h"
+#include "platform/input/pad_input.h"
 #include "platform/input/touch_pad.h"
 #include "platform/window/host.h"
 #include <SDL3/SDL_events.h>

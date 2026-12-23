@@ -131,6 +131,8 @@ public:
                                                                  : psx::RngBackend::Modern);
     }
 
+    void SeedRng(std::uint32_t seed) noexcept { m_console.events.SetRandSeed(seed); }
+
     [[nodiscard]] RngMode GetRngMode() const noexcept
     {
         if (m_console.events.GetRngBackend() == psx::RngBackend::Original)

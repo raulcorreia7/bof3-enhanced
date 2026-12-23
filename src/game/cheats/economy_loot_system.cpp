@@ -1,4 +1,30 @@
+#include "game/item.h"
+#include "game/state.h"
+
+#include "rewards.h"
 #include "rewards_internal.h"
+#include "runtime/scaling_math.h"
+#include "runtime/scaling_system.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <utility>
+extern "C"
+{
+#include "game/character.h"
+
+#include "battle/records.h"
+#include "engine/game/00/game_00.h"
+#include "menu/inventory.h"
+
+#include <platform/native/types.h>
+}
+#include "hooks/mods.h"
+#include "menu/save_data.h"
 
 static uint8_t s_steal_misses[kStealEnemySlots] = {0};
 static int s_last_steal_slot = -1;
@@ -94,9 +120,9 @@ void ResetEconomyLootRuntime()
     ResetStealState();
     memset(s_drop_misses, 0, sizeof(s_drop_misses));
     s_last_drop_enemy_type = -1;
-    for (unsigned i = 0; i < kLearnAbilitySlots; ++i)
+    for (unsigned char& attempt : s_learn_attempts)
     {
-        s_learn_attempts[i] = 0;
+        attempt = 0;
     }
     s_runtime_level_lock_override = 0U;
     s_runtime_level_lock_value = 0U;
@@ -573,33 +599,36 @@ static int64_t FilterDropChance(int64_t value, int enemy_type)
     return sc::ScalingSystem::ResolveOnce(plan);
 }
 
+static int64_t ApplyMasterPenaltyMode(int64_t gain, int char_id, int stat)
+{
+    if (s_options.master_penalty_mode <= 0 || char_id < 0 || char_id >= CHAR_INDEX_COUNT ||
+        stat < 0 || stat >= kCharacterStatCount)
+    {
+        return gain;
+    }
+    const s8 mod = g_SaveData.characters[char_id].level_up_modifiers[stat];
+    if (mod >= 0)
+    {
+        return gain;
+    }
+    constexpr int32_t kMasterPenaltyFloorMode = 3;
+    if (s_options.master_penalty_mode == 1)
+    {
+        /* Half negative master penalties. */
+        return gain + (((-mod) + 1) / 2);
+    }
+    if (s_options.master_penalty_mode == kMasterPenaltyFloorMode)
+    {
+        /* Keep negative master modifiers, guaranteeing at least 1 growth. */
+        return gain < 1 ? 1 : gain;
+    }
+    /* Remove negative master penalties while keeping positive bonuses. */
+    return gain - mod;
+}
+
 static int64_t FilterLevelUp(int64_t gain, int char_id, int stat)
 {
-    int64_t adjusted = gain;
-    if (s_options.master_penalty_mode > 0 && char_id >= 0 && char_id < CHAR_INDEX_COUNT &&
-        stat >= 0 && stat < kCharacterStatCount)
-    {
-        const s8 mod = g_SaveData.characters[char_id].level_up_modifiers[stat];
-        if (mod < 0)
-        {
-            constexpr int32_t kMasterPenaltyFloorMode = 3;
-            if (s_options.master_penalty_mode == 1)
-            {
-                /* Half negative master penalties. */
-                adjusted = gain + (((-mod) + 1) / 2);
-            }
-            else if (s_options.master_penalty_mode == kMasterPenaltyFloorMode)
-            {
-                /* Keep negative master modifiers, guaranteeing at least 1 growth. */
-                adjusted = gain < 1 ? 1 : gain;
-            }
-            else
-            {
-                /* Remove negative master penalties while keeping positive bonuses. */
-                adjusted = gain - mod;
-            }
-        }
-    }
+    int64_t adjusted = ApplyMasterPenaltyMode(gain, char_id, stat);
     const sc::ScaleCurve curve = ActiveScaleCurve();
     const bool overdrive = OverdriveScalingActive();
     if (curve != sc::ScaleCurve::Classic || overdrive ||
