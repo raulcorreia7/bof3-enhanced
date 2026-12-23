@@ -1377,22 +1377,31 @@ static int64_t FilterLevelUp(int64_t gain, int char_id, int stat)
         /* Half negative master penalties. */
         return gain + (((-mod) + 1) / 2);
     }
+    constexpr int32_t kMasterPenaltyFloorMode = 3;
+    if (s_options.master_penalty_mode == kMasterPenaltyFloorMode)
+    {
+        /* Keep negative master modifiers, but guarantee at least 1 growth when apprenticed. */
+        return gain < 1 ? 1 : gain;
+    }
     /* Remove negative master penalties while keeping positive bonuses. */
     return gain - mod;
 }
 
 int64_t Rewards_MasterLevels(int64_t required)
 {
+    constexpr int32_t kMasterLevelFasterMode = 3;
     if (required <= 1)
     {
         return required;
     }
     switch (s_options.master_level_mode)
     {
-    case 1: /* half */
+    case 1: /* half (ceil/2) */
         return (required + 1) / 2;
     case 2: /* 1 level */
         return 1;
+    case kMasterLevelFasterMode: /* faster (-1) */
+        return required - 1;
     default:
         return required;
     }

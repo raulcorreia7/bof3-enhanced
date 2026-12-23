@@ -1,6 +1,7 @@
 #include "engine/media/textures.h"
 #include "platform/video/hdr_color.h"
 #include "platform/video/render_overrides.h"
+#include "platform/video/video.h"
 
 #include <array>
 #include <doctest.h>
@@ -110,6 +111,96 @@ reflection_zone_mask = 3
     CHECK(overrides.global_atmosphere.reflection_strength.value_or(0.0F) == doctest::Approx(0.75F));
     CHECK(overrides.global_atmosphere.reflection_ripple.value_or(0.0F) == doctest::Approx(1.5F));
     CHECK(overrides.global_atmosphere.reflection_zone_mask.value_or(0) == 3);
+}
+
+TEST_CASE("gpu feature capability gating across Basic, Standard, High, and Ultra tiers")
+{
+    const platform::RequestedRenderFeatures req{
+        .radiance_cascades = 2,
+        .soft_shadows = 2,
+        .ambient_occlusion = true,
+        .rim_lighting = true,
+        .light_shafts = true,
+        .depth_fog = true,
+        .surface_sheen = true,
+        .depth_of_field = true,
+        .bloom = true,
+        .hdr_output = true,
+        .compute_upscale = true,
+        .aa_mode = platform::AntiAliasMode::Msaa4x,
+        .post_aa_mode = platform::PostAaMode::Smaa,
+    };
+
+    const platform::GpuFeatureCapabilities basic{
+        .tier = platform::GpuFeatureTier::Basic,
+        .driver = "gles",
+        .supports_scene_depth_mrt = false,
+        .supports_hdr_float = false,
+        .supports_compute = false,
+        .supports_msaa_4x = false,
+        .is_constrained_driver = true,
+    };
+    const auto eff_basic = platform::ResolveEffectiveRenderFeatures(req, basic);
+    CHECK(eff_basic.radiance_cascades == 0);
+    CHECK(eff_basic.soft_shadows == 0);
+    CHECK(!eff_basic.ambient_occlusion);
+    CHECK(!eff_basic.depth_fog);
+    CHECK(!eff_basic.surface_sheen);
+    CHECK(!eff_basic.depth_of_field);
+    CHECK(!eff_basic.depth_aware_effects);
+    CHECK(!eff_basic.bloom);
+    CHECK(!eff_basic.hdr_output);
+    CHECK(!eff_basic.compute_upscale);
+    CHECK(eff_basic.aa_mode == platform::AntiAliasMode::Off);
+    CHECK(eff_basic.post_aa_mode == platform::PostAaMode::Cmaa2);
+
+    const platform::GpuFeatureCapabilities standard{
+        .tier = platform::GpuFeatureTier::Standard,
+        .driver = "llvmpipe",
+        .supports_scene_depth_mrt = true,
+        .supports_hdr_float = true,
+        .supports_compute = true,
+        .supports_msaa_4x = false,
+        .is_software = true,
+    };
+    const auto eff_std = platform::ResolveEffectiveRenderFeatures(req, standard);
+    CHECK(eff_std.radiance_cascades == 2);
+    CHECK(eff_std.depth_fog);
+    CHECK(eff_std.depth_of_field);
+    CHECK(eff_std.bloom);
+    CHECK(eff_std.depth_aware_effects);
+    CHECK(eff_std.aa_mode == platform::AntiAliasMode::Msaa2x);
+    CHECK(eff_std.post_aa_mode == platform::PostAaMode::Smaa);
+
+    const platform::GpuFeatureCapabilities high{
+        .tier = platform::GpuFeatureTier::High,
+        .driver = "vulkan",
+        .supports_scene_depth_mrt = true,
+        .supports_hdr_float = true,
+        .supports_compute = true,
+        .supports_msaa_4x = false,
+    };
+    const auto eff_high = platform::ResolveEffectiveRenderFeatures(req, high);
+    CHECK(eff_high.depth_aware_effects);
+    CHECK(eff_high.hdr_output);
+    CHECK(eff_high.compute_upscale);
+    CHECK(eff_high.aa_mode == platform::AntiAliasMode::Msaa2x);
+
+    const platform::GpuFeatureCapabilities ultra{
+        .tier = platform::GpuFeatureTier::Ultra,
+        .driver = "vulkan",
+        .supports_scene_depth_mrt = true,
+        .supports_hdr_float = true,
+        .supports_compute = true,
+        .supports_msaa_4x = true,
+    };
+    const auto eff_ultra = platform::ResolveEffectiveRenderFeatures(req, ultra);
+    CHECK(eff_ultra.radiance_cascades == 2);
+    CHECK(eff_ultra.aa_mode == platform::AntiAliasMode::Msaa4x);
+    CHECK(eff_ultra.bloom);
+    CHECK(eff_ultra.depth_of_field);
+    CHECK(eff_ultra.hdr_output);
+    CHECK(eff_ultra.compute_upscale);
 }
 
 } // namespace

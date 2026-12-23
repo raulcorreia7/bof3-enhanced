@@ -485,6 +485,75 @@ void ReleaseGPUResources()
     ReleaseRgb24Shadow();
 }
 
+bool DriverContainsInsensitive(std::string_view driver, std::string_view needle) noexcept
+{
+    auto to_lower = [](char c) noexcept -> unsigned char
+    {
+        const auto uc = static_cast<unsigned char>(c);
+        return (uc >= 'A' && uc <= 'Z') ? static_cast<unsigned char>(uc + ('a' - 'A')) : uc;
+    };
+    const auto found = std::ranges::search(driver, needle, [to_lower](char a, char b) noexcept
+                                           { return to_lower(a) == to_lower(b); });
+    return !found.empty();
+}
+
+GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps) noexcept
+{
+    if (caps.is_constrained_driver)
+    {
+        return GpuFeatureTier::Basic;
+    }
+    if (caps.is_software)
+    {
+        // Keep software/headless Vulkan at Standard so conformance tests cover all shaders.
+        return GpuFeatureTier::Standard;
+    }
+    if (caps.supports_scene_depth_mrt && caps.supports_hdr_float && caps.supports_compute)
+    {
+        return caps.supports_msaa_4x ? GpuFeatureTier::Ultra : GpuFeatureTier::High;
+    }
+    return GpuFeatureTier::Standard;
+}
+
+GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool headless) noexcept
+{
+    GpuFeatureCapabilities caps{};
+    if (dev == nullptr)
+    {
+        caps.tier = GpuFeatureTier::Basic;
+        caps.is_constrained_driver = true;
+        return caps;
+    }
+    const char* raw_driver = SDL_GetGPUDeviceDriver(dev);
+    caps.driver = (raw_driver != nullptr && raw_driver[0] != '\0') ? raw_driver : "unknown";
+    caps.is_constrained_driver = DriverContainsInsensitive(caps.driver, "gles") ||
+                                 DriverContainsInsensitive(caps.driver, "opengl") ||
+                                 DriverContainsInsensitive(caps.driver, "webgl") ||
+                                 DriverContainsInsensitive(caps.driver, "emscripten");
+    caps.is_software = headless || DriverContainsInsensitive(caps.driver, "llvmpipe") ||
+                       DriverContainsInsensitive(caps.driver, "lavapipe") ||
+                       DriverContainsInsensitive(caps.driver, "swiftshader");
+    constexpr SDL_GPUTextureUsageFlags kColorSampler =
+        SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    constexpr SDL_GPUTextureUsageFlags kComputeSampler =
+        SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    caps.supports_hdr_float = SDL_GPUTextureSupportsFormat(
+        dev, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, SDL_GPU_TEXTURETYPE_2D, kColorSampler);
+    caps.supports_scene_depth_mrt =
+        SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_R16_FLOAT, SDL_GPU_TEXTURETYPE_2D,
+                                     kColorSampler) ||
+        SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
+                                     SDL_GPU_TEXTURETYPE_2D, kColorSampler) ||
+        SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
+                                     kColorSampler);
+    caps.supports_compute = SDL_GPUTextureSupportsFormat(dev, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                                         SDL_GPU_TEXTURETYPE_2D, kComputeSampler);
+    caps.supports_msaa_4x = SDL_GPUTextureSupportsSampleCount(
+        dev, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_SAMPLECOUNT_4);
+    caps.tier = ClassifyGpuTier(caps);
+    return caps;
+}
+
 bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
 {
     const char* debug_env = core::GetEnv("PLATFORM_GPU_DEBUG");
@@ -499,8 +568,12 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
             sdl_err));
         return false;
     }
-    core::Log::Info("psyz", "SDL_GPU with driver {}",
-                    SDL_GetGPUDeviceDriver(ActiveGPU().res.device.get()));
+    const auto caps = ProbeGpuFeatureCapabilities(ActiveGPU().res.device.get(), headless);
+    ActiveGPU().present.feature_caps = caps;
+    core::Log::Info(
+        "psyz", "GPU driver={} tier={} depth_mrt={} hdr_float={} compute={} msaa4x={} sw={}",
+        caps.driver, GpuFeatureTierName(caps.tier), caps.supports_scene_depth_mrt,
+        caps.supports_hdr_float, caps.supports_compute, caps.supports_msaa_4x, caps.is_software);
 
     ActiveGPU().res.headless_mode = headless;
     ActiveGPU().res.window = headless ? nullptr : window;
@@ -656,7 +729,8 @@ void FillWantedLightSlots(std::array<bool, kPostSlotCount>& want, const GPUConte
     const bool battle_reveal_active =
         g.present.BattleRevealActiveFor(g.present.environment[0].region) ||
         g.present.BattleRevealActiveFor(g.present.environment[1].region);
-    const bool want_light = g.LightingEnabled() || battle_reveal_active;
+    const bool want_light =
+        g.LightingEnabled() || battle_reveal_active || g.present.post_effects.depth_of_field;
     const bool interp = g.motion_state.motion_interpolation_mode > 0;
     const bool want_depth = want_light && g.targets.scene_depth_mrt_supported;
     const bool want_mat = g.LightingEnabled() && (g.present.material_normal_pages[0] ||
@@ -696,8 +770,13 @@ std::array<bool, kPostSlotCount> ComputeWantedPostSlots() noexcept
     want[static_cast<std::size_t>(PostSlot::SmaaEdge)] = want_smaa;
     want[static_cast<std::size_t>(PostSlot::SmaaWeight)] = want_smaa;
     want[static_cast<std::size_t>(PostSlot::SmaaBlend)] = want_smaa;
+    const bool want_bloom = g.present.post_effects.bloom;
     want[static_cast<std::size_t>(PostSlot::Cmaa2Edge)] = want_cmaa2;
     want[static_cast<std::size_t>(PostSlot::Cmaa2Blend)] = want_cmaa2;
+    want[static_cast<std::size_t>(PostSlot::BloomDown0)] = want_bloom;
+    want[static_cast<std::size_t>(PostSlot::BloomDown1)] = want_bloom;
+    want[static_cast<std::size_t>(PostSlot::BloomUp)] = want_bloom;
+    want[static_cast<std::size_t>(PostSlot::Dof)] = g.present.post_effects.depth_of_field;
     want[static_cast<std::size_t>(PostSlot::FsrEasu)] = want_fsr;
     want[static_cast<std::size_t>(PostSlot::FsrRcas)] = want_fsr;
     want[static_cast<std::size_t>(PostSlot::DisplayPre)] =
@@ -2190,6 +2269,29 @@ void SetFieldEffects(FieldEffects effects)
         ClearLightPages();
     }
     ReleaseUnusedPostPasses();
+}
+
+void SetPostEffects(PostEffects effects)
+{
+    constexpr int kMaxCasPercent = 100;
+    auto& gpu = ActiveGPU();
+    effects.cas_sharpness = core::Clamp(effects.cas_sharpness, 0, kMaxCasPercent);
+    if (gpu.present.post_effects == effects)
+    {
+        return;
+    }
+    const bool depth_changed = gpu.present.post_effects.depth_of_field != effects.depth_of_field;
+    gpu.present.post_effects = effects;
+    if (depth_changed)
+    {
+        gpu.motion_state.replay_dirty = true;
+    }
+    ReleaseUnusedPostPasses();
+}
+
+GpuFeatureCapabilities QueryGpuFeatureCapabilities() noexcept
+{
+    return ActiveGPU().present.feature_caps;
 }
 
 void SetHdrConfig(const HdrConfig& config) noexcept

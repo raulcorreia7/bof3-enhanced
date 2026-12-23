@@ -127,10 +127,11 @@ constexpr std::array<ChoiceOption, 9> kFrameLimitChoices = {{
     {"unlimited", "Unlimited", kFrameLimitUnlimited},
 }};
 
-constexpr std::array<ChoiceOption, 3> kPostAaChoices = {{
+constexpr std::array<ChoiceOption, 4> kPostAaChoices = {{
     {"off", "Off", static_cast<int>(platform::PostAaMode::None)},
     {"fxaa", "FXAA", static_cast<int>(platform::PostAaMode::Fxaa)},
     {"smaa", "SMAA", static_cast<int>(platform::PostAaMode::Smaa)},
+    {"cmaa2", "CMAA2", static_cast<int>(platform::PostAaMode::Cmaa2)},
 }};
 
 constexpr std::array<ChoiceOption, 3> kMetricsHUDChoices = {{
@@ -235,8 +236,8 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .save_in_bulk = false,
         .help =
             "Curated visual preset (vanilla, enhanced, smooth, steam_deck, modern_hd, or custom)",
-        .menu_help = "Vanilla is faithful; Enhanced adds pixel-art upscaling and FXAA; Modern HD "
-                     "adds widescreen and debanding.",
+        .menu_help = "Vanilla is faithful; Enhanced adds pixel-art upscaling and CMAA2; Modern HD "
+                     "adds widescreen, CMAA2, and debanding.",
         .default_int = 0,
         .choices = kLookPresetChoices,
         .get_int = &GetLookPresetField,
@@ -470,13 +471,32 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .label = "Post AA",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Anti-aliasing pass before scaling (off, fxaa, or smaa); combines freely with the "
-                "display effect",
+        .help = "Anti-aliasing pass before scaling (off, fxaa, smaa, or cmaa2); combines freely "
+                "with the display effect",
         .menu_help = "Smooth edges in the finished image. Text may look softer.",
         .default_int = static_cast<int>(platform::PostAaMode::None),
         .choices = kPostAaChoices,
         .get_int = &GetIntField<&Settings::post_aa_mode>,
         .set_int = &SetIntField<&Settings::post_aa_mode>,
+    },
+    {
+        .id = "video.cas_sharpness",
+        .type = SettingType::IntRange,
+        .section = "video",
+        .key = "cas_sharpness",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "CAS Sharpness",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Sharpening strength when Output Filter is set to CAS (0 uses shader default).",
+        .default_int = 0,
+        .int_min = 0,
+        .int_max = 100,
+        .int_step = 5,
+        .unit = "%",
+        .get_int = &GetIntField<&Settings::cas_sharpness>,
+        .set_int = &SetIntField<&Settings::cas_sharpness>,
     },
     {
         .id = "display.battle_occlusion_reveal",

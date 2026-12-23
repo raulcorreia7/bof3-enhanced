@@ -830,7 +830,8 @@ void CheckEnhancedLookPreset(const fs::path& folder)
     CHECK(settings.aa_mode == static_cast<int>(platform::AntiAliasMode::Msaa2x));
     CHECK(settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::Nearest));
     CHECK(settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA));
-    CHECK(settings.texture_scale == 2 && settings.post_aa_mode == 1 &&
+    CHECK(settings.texture_scale == 2 &&
+          settings.post_aa_mode == static_cast<int>(platform::PostAaMode::Cmaa2) &&
           settings.display_effect == 0);
     CHECK(settings.color_24bit && settings.chroma_smooth && settings.precise_geometry);
     CHECK(DetectLookPreset(settings) == enhanced);
@@ -896,7 +897,7 @@ void CheckHdPresets(const fs::path& folder)
           settings.vsync_mode == 2);
     CHECK(settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA) &&
           settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::PixelArtAA) &&
-          settings.post_aa_mode == static_cast<int>(platform::PostAaMode::Fxaa) &&
+          settings.post_aa_mode == static_cast<int>(platform::PostAaMode::Cmaa2) &&
           settings.dither_mode == static_cast<int>(platform::DitherMode::Deband));
     const auto file = folder / "modern-hd.toml";
     CHECK(SaveSettings(file, settings));
@@ -1227,9 +1228,55 @@ void CheckPresentLayout()
     CheckPresentLayoutEdgeCases(kFull, k4x3);
 }
 
+void CheckNewAtmosphereModesAndVanillaReset()
+{
+    Settings s{};
+    CHECK(ApplySettingAssignment(s, "video.post_aa=cmaa2"));
+    CHECK(s.post_aa_mode == static_cast<int>(platform::PostAaMode::Cmaa2));
+    CHECK(ApplySettingAssignment(s, "video.tonemap=khronos_pbr_neutral"));
+    CHECK(s.tonemap_mode == 4);
+    CHECK(ApplySettingAssignment(s, "video.cas_sharpness=65"));
+    CHECK(s.cas_sharpness == 65);
+    CHECK(ApplySettingAssignment(s, "video.day_night_cycle=blue_hour"));
+    CHECK(s.day_night_cycle == 8);
+    CHECK(ApplySettingAssignment(s, "video.day_night_cycle=overcast"));
+    CHECK(s.day_night_cycle == 9);
+    CHECK(ApplySettingAssignment(s, "video.day_night_cycle=blood_moon"));
+    CHECK(s.day_night_cycle == 10);
+    CHECK(ApplySettingAssignment(s, "video.weather=storm"));
+    CHECK(s.weather == 5);
+    CHECK(ApplySettingAssignment(s, "video.weather=embers"));
+    CHECK(s.weather == 6);
+    CHECK(ApplySettingAssignment(s, "video.weather=sandstorm"));
+    CHECK(s.weather == 7);
+    CHECK(ApplySettingAssignment(s, "video.weather=chrysm_motes"));
+    CHECK(s.weather == 8);
+    CHECK(ApplySettingAssignment(s, "video.color_grade=filmic_neutral"));
+    CHECK(s.color_grade == 5);
+    CHECK(ApplySettingAssignment(s, "video.color_grade=vibrant_jrpg"));
+    CHECK(s.color_grade == 6);
+    CHECK(ApplySettingAssignment(s, "video.color_grade=twilight_noir"));
+    CHECK(s.color_grade == 7);
+    CHECK(ApplySettingAssignment(s, "video.color_grade=sepia_memory"));
+    CHECK(s.color_grade == 8);
+    CHECK(ApplySettingAssignment(s, "video.depth_fog=true"));
+    CHECK(ApplySettingAssignment(s, "video.surface_sheen=true"));
+    CHECK(ApplySettingAssignment(s, "video.depth_of_field=true"));
+    CHECK(ApplySettingAssignment(s, "video.bloom=true"));
+    CHECK(s.depth_fog && s.surface_sheen && s.depth_of_field && s.bloom);
+
+    ApplyVanillaSettings(s);
+    CHECK(!s.depth_fog && !s.surface_sheen && !s.depth_of_field && !s.bloom);
+    CHECK(s.cas_sharpness == 0 && s.tonemap_mode == 0 && s.post_aa_mode == 0);
+    CHECK(s.day_night_cycle == 0 && s.weather == 0 && s.color_grade == 0);
+}
+
 void CheckCoreScenePresets(const SettingSpec* spec)
 {
-    constexpr std::array<std::string_view, 4> kCore = {"vanilla", "crisp_hd", "hd2d", "hd2d_plus"};
+    constexpr std::array<std::string_view, 7> kCore = {
+        "vanilla",      "crisp_hd",     "hd2d",           "hd2d_plus",
+        "hd2d_diorama", "thunderstorm", "chrysm_sanctum",
+    };
     for (std::size_t i = 0; i < kCore.size(); ++i)
     {
         Settings preset_s{};
@@ -1249,9 +1296,25 @@ void CheckCoreScenePresets(const SettingSpec* spec)
     CHECK(hd_plus.color_grade == 0 && hd_plus.ambient_occlusion && hd_plus.environment_light &&
           hd_plus.scene_detail);
     CHECK(!hd_plus.water_effects && !hd_plus.ambient_particles && !hd_plus.footstep_particles);
+    Settings diorama{};
+    CHECK(ApplySettingAssignment(diorama, "video.scene_preset=hd2d_diorama"));
+    CHECK(diorama.depth_fog && diorama.depth_of_field && diorama.bloom && diorama.color_grade == 5);
+    Settings storm{};
+    CHECK(ApplySettingAssignment(storm, "video.scene_preset=thunderstorm"));
+    CHECK(storm.weather == 5 && storm.surface_sheen && storm.depth_fog && storm.bloom);
+    Settings sanctum{};
+    CHECK(ApplySettingAssignment(sanctum, "video.scene_preset=chrysm_sanctum"));
+    CHECK(sanctum.weather == 8 && sanctum.day_night_cycle == 8 && sanctum.depth_of_field &&
+          sanctum.surface_sheen && sanctum.bloom);
+    Settings vanilla{};
+    CHECK(ApplySettingAssignment(vanilla, "video.scene_preset=chrysm_sanctum"));
+    CHECK(ApplySettingAssignment(vanilla, "video.scene_preset=vanilla"));
+    CHECK(!vanilla.depth_fog && !vanilla.surface_sheen && !vanilla.depth_of_field &&
+          !vanilla.bloom && vanilla.weather == 0 && vanilla.color_grade == 0);
     Settings legacy{};
     CHECK(ApplySettingAssignment(legacy, "video.scene_preset=hd2d_warm"));
     CHECK(spec->get_int(legacy) == 2);
+    CheckNewAtmosphereModesAndVanillaReset();
 }
 
 void CheckExtraScenePresets(const SettingSpec* spec)
@@ -1264,7 +1327,7 @@ void CheckExtraScenePresets(const SettingSpec* spec)
     {
         Settings preset_s{};
         CHECK(ApplySettingAssignment(preset_s, std::format("video.scene_preset={}", kExtra[i])));
-        CHECK(spec->get_int(preset_s) == static_cast<int>(4U + i));
+        CHECK(spec->get_int(preset_s) == static_cast<int>(7U + i));
         CHECK(preset_s.light_intensity <= 115);
         CHECK(preset_s.shadow_strength <= 100);
     }
@@ -1272,7 +1335,7 @@ void CheckExtraScenePresets(const SettingSpec* spec)
     CHECK(ApplySettingAssignment(xmas, "video.scene_preset=christmas"));
     CHECK(xmas.weather == 3 && xmas.mist && xmas.radiance_cascades == 2);
 #else
-    CHECK(spec->choices.size() == 5);
+    CHECK(spec->choices.size() == 8);
     for (const std::string_view disabled : {"cinematic_gi", "christmas", "night", "dusk", "rainy"})
     {
         Settings preset_s{};

@@ -910,6 +910,8 @@ struct GPUPresentConfig
     int soft_shadows = 0;
     LightControls light_controls;
     FieldEffects field_effects;
+    PostEffects post_effects;
+    GpuFeatureCapabilities feature_caps{};
     std::array<FieldEnvironment, 2> environment{};
     psx::SceneLayer scene_layer = psx::SceneLayer::Inactive;
     psx::DrawBucket draw_bucket = psx::DrawBucket::Unknown;
@@ -950,7 +952,7 @@ struct GPUPresentConfig
     [[nodiscard]] bool SceneEffectsEnabled() const noexcept
     {
         return radiance_cascades != 0 || soft_shadows != 0 || light_controls.Enabled() ||
-               render_overrides_scene;
+               field_effects.surface_sheen || render_overrides_scene;
     }
 
     [[nodiscard]] bool LightingEnabled() const noexcept
@@ -966,7 +968,7 @@ struct GPUPresentConfig
         {
             return false;
         }
-        return LightingEnabled() || post_aa_mode != PostAaMode::None ||
+        return LightingEnabled() || post_aa_mode != PostAaMode::None || post_effects.Enabled() ||
                dither_setting == static_cast<int>(DitherMode::Deband) ||
                layer_isolation_debug != LayerIsolationDebugMode::Composite ||
                HasActiveWeatherParticles();

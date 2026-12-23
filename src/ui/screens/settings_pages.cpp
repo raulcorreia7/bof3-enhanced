@@ -8,6 +8,7 @@
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
 #include "features/cheats/cheats.h"
+#include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/dev_room.h"
 #include "ui/menu/mod_menu_contributor.h"
@@ -889,6 +890,60 @@ bool IsCollapsibleExperimentalSection(std::string_view name)
     return std::ranges::contains(kCollapsibleSections, name);
 }
 
+void AppendAtmosphereResetRow(ui::PageBuilder& builder, ui::MenuContext& context,
+                              std::string_view section_name)
+{
+    if (context.overlay == nullptr || context.settings == nullptr ||
+        (section_name != "Time & Weather" && section_name != "Color & Surfaces"))
+    {
+        return;
+    }
+    OverlayState& ov = *context.overlay;
+    const std::string name_str(section_name);
+    const std::string slug = section_name == "Time & Weather" ? "time_weather" : "color_surfaces";
+    ui::Row reset = ui::Action(
+        "Reset " + name_str,
+        [&ov, name_str]
+        {
+            ResetSettingsSection(ov, "display.atmosphere", name_str,
+                                 name_str + " settings reset to defaults");
+        },
+        {}, "Reset all " + name_str + " settings to their defaults?",
+        "Restore settings in this group to defaults.");
+    reset.id = "action:reset_display.atmosphere." + slug;
+    builder.Add(std::move(reset));
+}
+
+void AppendGpuCapabilityRow(ui::PageBuilder& builder)
+{
+    const platform::GpuFeatureCapabilities caps = platform::QueryGpuFeatureCapabilities();
+    std::string detail =
+        std::format("Tier: {} ({})", platform::GpuFeatureTierName(caps.tier), caps.driver);
+    ui::Row row = ui::Action(
+        "GPU Feature Tier", [] {}, [detail] { return detail; }, {},
+        "Detected runtime GPU capability tier. Unsupported depth, HDR, or compute effects "
+        "disable automatically.");
+    row.id = "info:gpu_feature_tier";
+    row.enabled = false;
+    if (!caps.supports_scene_depth_mrt)
+    {
+        row.badges.emplace_back("No Depth MRT");
+    }
+    if (!caps.supports_hdr_float)
+    {
+        row.badges.emplace_back("No HDR Float");
+    }
+    if (!caps.supports_compute)
+    {
+        row.badges.emplace_back("No Compute");
+    }
+    if (caps.tier == platform::GpuFeatureTier::Basic)
+    {
+        row.badges.emplace_back("Basic Fallback");
+    }
+    builder.Add(std::move(row));
+}
+
 void AppendExperimentalGroup(ui::PageBuilder& builder, ui::MenuContext& context,
                              const ExperimentalSection& group)
 {
@@ -917,6 +972,7 @@ void AppendExperimentalGroup(ui::PageBuilder& builder, ui::MenuContext& context,
     {
         (void)builder.Setting(spec->id);
     }
+    AppendAtmosphereResetRow(builder, context, group.name);
 }
 
 void BuildExperimentalPage(ui::PageBuilder& builder, ui::MenuContext& context)
@@ -927,6 +983,7 @@ void BuildExperimentalPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     builder.FlushAdvanced();
     AddResetSectionRow(builder, context, "display.atmosphere", "Atmosphere");
+    AppendGpuCapabilityRow(builder);
     builder.ModifiedFilter();
 }
 
