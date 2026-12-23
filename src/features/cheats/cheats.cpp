@@ -108,6 +108,7 @@ void FillCheatFrameScalingAndFlags(runtime::CheatFrame& out, const CheatSettings
     out.monster_level_offset = s.monster_level_offset;
     out.monster_level_target = s.monster_level_target;
     out.world_tier = s.world_tier;
+    out.dragon_trial_director = s.dragon_trial_director;
     out.field_step_regen = s.field_step_regen;
     out.field_step_regen_percent = s.field_step_regen_percent;
     out.ap_cost_percent = s.ap_cost_percent;
@@ -149,6 +150,7 @@ CheatSettings NeutralCheatSettings() noexcept
     neutral.monster_level_offset = runtime::kAreaScalingOffsetDefault;
     neutral.monster_level_target = 0;
     neutral.world_tier = runtime::detail::kWorldTierNeutral;
+    neutral.dragon_trial_director = runtime::kDirectorOff;
     return neutral;
 }
 
@@ -187,6 +189,8 @@ void ClampCombatScalingSettings(CheatSettings& out, const CheatSettings& setting
                     runtime::kAreaScalingTargetMax);
     out.world_tier = core::Clamp(settings.world_tier, runtime::detail::kWorldTierMin,
                                  runtime::detail::kWorldTierMax);
+    out.dragon_trial_director = core::Clamp(settings.dragon_trial_director, runtime::kDirectorOff,
+                                            runtime::detail::kMaxDirectorMode);
     // Strict mutual exclusion between Dragon Trial and Enemy Level Scaling.
     if (out.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial)
     {
@@ -210,6 +214,10 @@ void ClampCombatScalingSettings(CheatSettings& out, const CheatSettings& setting
     {
         out.world_tier = runtime::detail::kWorldTierNeutral;
         out.monster_level_scaling = runtime::kAreaScalingOff;
+    }
+    if (out.difficulty_scaling_mode != runtime::kDifficultyModeDragonTrial)
+    {
+        out.dragon_trial_director = runtime::kDirectorOff;
     }
 }
 

@@ -50,6 +50,7 @@ extern "C"
         int32_t monster_level_offset;
         int32_t monster_level_target;
         int32_t world_tier;
+        int32_t dragon_trial_director;
         int32_t field_step_regen;
         int32_t field_step_regen_percent;
         int32_t ap_cost_percent;
@@ -170,6 +171,12 @@ extern "C"
     void Rewards_SetSpellCritVisualFn(RewardsSpellCritVisualFn fn);
     void Rewards_ResetRuntime(void);
     bool Rewards_ConsumeLastSpellCrit(void);
+    int Rewards_GetEffectiveWorldTier(void);
+    int Rewards_GetBaselineWorldTier(void);
+    int Rewards_GetDirectorPhase(void);
+    int Rewards_GetDirectorStompStreak(void);
+    int Rewards_GetDirectorStruggleStreak(void);
+    int Rewards_GetDirectorCooldown(void);
     int64_t Rewards_MasterLevels(int64_t required);
     void Rewards_SetSortOrders(const int32_t* orders, size_t count);
     int Rewards_PollSortOrders(int32_t* out, size_t capacity, size_t* count_out);

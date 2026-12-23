@@ -77,6 +77,7 @@ struct CheatSettings
     int monster_level_offset = runtime::kAreaScalingOffsetDefault;
     int monster_level_target = 0;
     int world_tier = runtime::detail::kWorldTierNeutral;
+    int dragon_trial_director = runtime::kDirectorOff;
     int field_step_regen = runtime::kFieldStepRegenDefault;
     int field_step_regen_percent = runtime::kFieldStepRegenDefaultPercent;
     int ap_cost_percent = 100;

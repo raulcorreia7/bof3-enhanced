@@ -188,6 +188,10 @@ enum class PostBattleRecoveryPhase : uint8_t
     Completed = 2,
 };
 static PostBattleRecoveryPhase s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
+static sc::DragonTrialDirectorState s_director_state{};
+static int s_battle_turns = 0;
+static bool s_battle_is_boss = false;
+static bool s_battle_is_scripted = false;
 static int s_current_exp_slot = -1;
 static ActiveCombatAction s_active_action{};
 static int s_enemy_native_level[BATTLE_ENEMY_SLOT_COUNT] = {0};
@@ -368,6 +372,9 @@ static void NormalizeScalingOptions(RewardOptions& out)
                    static_cast<int32_t>(sc::kAreaScalingTargetMax));
     out.world_tier = std::clamp(out.world_tier, static_cast<int32_t>(sc::kWorldTierMin),
                                 static_cast<int32_t>(sc::kWorldTierMax));
+    out.dragon_trial_director =
+        std::clamp(out.dragon_trial_director, static_cast<int32_t>(sc::kDirectorOff),
+                   static_cast<int32_t>(sc::kMaxDirectorMode));
     if (out.difficulty_scaling_mode == sc::kDifficultyModeDragonTrial)
     {
         out.monster_level_scaling = sc::kAreaScalingOff;
@@ -385,6 +392,10 @@ static void NormalizeScalingOptions(RewardOptions& out)
     {
         out.difficulty_scaling_mode = sc::kDifficultyModeEnemyLevel;
         out.world_tier = sc::kWorldTierNeutral;
+    }
+    if (out.difficulty_scaling_mode != sc::kDifficultyModeDragonTrial)
+    {
+        out.dragon_trial_director = sc::kDirectorOff;
     }
     out.field_step_regen =
         std::clamp(out.field_step_regen, static_cast<int32_t>(sc::kFieldStepRegenOff),
@@ -458,6 +469,40 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
 static void ApplyEncounterSpawnScaling();
 static void RestoreRetailEncounterSpawnChances();
 
+static int EffectiveWorldTier() noexcept
+{
+    if (s_options.difficulty_scaling_mode != sc::kDifficultyModeDragonTrial ||
+        s_options.dragon_trial_director <= sc::kDirectorOff)
+    {
+        return s_options.world_tier;
+    }
+    return std::clamp(s_director_state.active_tier, static_cast<int>(sc::kWorldTierMin),
+                      static_cast<int>(sc::kWorldTierMax));
+}
+
+static void SyncDirectorOptions() noexcept
+{
+    const int prev_baseline = s_director_state.baseline_tier;
+    s_director_state.baseline_tier = s_options.world_tier;
+    if (s_options.difficulty_scaling_mode != sc::kDifficultyModeDragonTrial ||
+        s_options.dragon_trial_director <= sc::kDirectorOff)
+    {
+        sc::ResetDirectorDisabled(s_director_state);
+        return;
+    }
+    if (s_director_state.phase == sc::DirectorPhase::Disabled ||
+        prev_baseline != s_director_state.baseline_tier)
+    {
+        s_director_state.active_tier =
+            std::clamp(s_director_state.baseline_tier, static_cast<int>(sc::kWorldTierMin),
+                       static_cast<int>(sc::kWorldTierMax));
+        s_director_state.phase = sc::DirectorPhase::Calibrating;
+        s_director_state.stomp_streak = 0;
+        s_director_state.struggle_streak = 0;
+        s_director_state.cooldown_battles = 0;
+    }
+}
+
 void Rewards_Configure(const RewardOptions* options)
 {
     if (options == nullptr)
@@ -465,8 +510,9 @@ void Rewards_Configure(const RewardOptions* options)
         return;
     }
     s_options = NormalizeOptions(options);
+    SyncDirectorOptions();
     if (s_options.monster_level_scaling <= sc::kAreaScalingOff &&
-        s_options.world_tier == sc::kWorldTierNeutral)
+        EffectiveWorldTier() == sc::kWorldTierNeutral)
     {
         s_battle_difficulty_pct = sc::kPercent;
     }
@@ -577,6 +623,12 @@ void Rewards_ResetRuntime(void)
     s_runtime_level_lock_override = 0U;
     s_runtime_level_lock_value = 0U;
     s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
+    s_director_state = {};
+    s_director_state.baseline_tier = s_options.world_tier;
+    s_director_state.active_tier = s_options.world_tier;
+    s_battle_turns = 0;
+    s_battle_is_boss = false;
+    s_battle_is_scripted = false;
     s_current_exp_slot = -1;
     ClearActiveCombatAction();
 }
@@ -879,7 +931,7 @@ static void ApplyEncounterSpawnScaling()
 {
     WriteEncounterSpawnChances(sc::ComputeEncounterSpawnChances(
         s_options.monster_level_scaling, s_options.monster_level_offset,
-        s_options.monster_level_target, PartyAverageLevel(), s_options.world_tier,
+        s_options.monster_level_target, PartyAverageLevel(), EffectiveWorldTier(),
         s_options.enemy_pack_scaling));
 }
 
@@ -1620,7 +1672,7 @@ static void MaybeQueueScalingReinforcements(int slot)
     s_reinforcements_queued_for_battle = true;
     const int extra = sc::ComputeScalingReinforcementCount(
         s_options.monster_level_scaling, s_options.monster_level_offset,
-        s_options.monster_level_target, PartyAverageLevel(), s_options.world_tier,
+        s_options.monster_level_target, PartyAverageLevel(), EffectiveWorldTier(),
         s_options.enemy_pack_scaling);
     if (extra <= 0)
     {
@@ -1768,7 +1820,7 @@ static int64_t HandleEnemyStatHook(int64_t value, va_list context)
         .kind = *kind,
         .base_level = base_level,
         .effective_level = level,
-        .world_tier = s_options.world_tier,
+        .world_tier = EffectiveWorldTier(),
         .curve = ActiveScaleCurve(),
         .at_sentinel = IsEnemyStatAtSentinel(stat, value),
         .is_boss = sc::IsBossEncounterTier(tier),
@@ -1788,7 +1840,7 @@ static int64_t HandleEnemyExpHook(int64_t value, va_list context)
     (void)va_arg(context, int);
     if (value <= 0 || native_level <= 0 ||
         (s_options.monster_level_scaling <= sc::kAreaScalingOff &&
-         s_options.world_tier == sc::kWorldTierNeutral))
+         EffectiveWorldTier() == sc::kWorldTierNeutral))
     {
         return value;
     }
@@ -1815,7 +1867,7 @@ static int64_t HandleEnemyExpHook(int64_t value, va_list context)
         .factor = sc::kPercent,
         .base_level = base_level,
         .effective_level = effective,
-        .world_tier = s_options.world_tier,
+        .world_tier = EffectiveWorldTier(),
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
         .is_boss = sc::IsBossEncounterTier(tier),
@@ -1995,7 +2047,7 @@ static int64_t FilterLearnChance(int64_t denom, int ability)
         .value = result,
         .factor = s_options.learn_rate_percent,
     });
-    const int wt_rate_bonus = sc::EvalWorldTierProfile(s_options.world_tier).rate_bonus_pct;
+    const int wt_rate_bonus = sc::EvalWorldTierProfile(EffectiveWorldTier()).rate_bonus_pct;
     const int64_t diff_bonus =
         s_battle_difficulty_pct > sc::kPercent ? ((s_battle_difficulty_pct - sc::kPercent) / 2) : 0;
     const int64_t total_bonus = std::max<int64_t>(diff_bonus, wt_rate_bonus);
@@ -2088,7 +2140,7 @@ static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
         .value = result,
         .factor = s_options.steal_rate_percent,
     });
-    const int wt_rate_bonus = sc::EvalWorldTierProfile(s_options.world_tier).rate_bonus_pct;
+    const int wt_rate_bonus = sc::EvalWorldTierProfile(EffectiveWorldTier()).rate_bonus_pct;
     const int64_t diff_bonus =
         s_battle_difficulty_pct > sc::kPercent ? ((s_battle_difficulty_pct - sc::kPercent) / 2) : 0;
     const int64_t total_bonus = std::max<int64_t>(diff_bonus, wt_rate_bonus);
@@ -2184,7 +2236,7 @@ static int64_t FilterDropChance(int64_t value, int enemy_type)
     {
         scaled = ApplyDropFairPity(scaled, enemy_type);
     }
-    const int wt_rate_bonus = sc::EvalWorldTierProfile(s_options.world_tier).rate_bonus_pct;
+    const int wt_rate_bonus = sc::EvalWorldTierProfile(EffectiveWorldTier()).rate_bonus_pct;
     const int64_t diff_bonus =
         s_battle_difficulty_pct > sc::kPercent ? ((s_battle_difficulty_pct - sc::kPercent) / 2) : 0;
     const int64_t total_bonus = std::max<int64_t>(diff_bonus, wt_rate_bonus);
@@ -2225,9 +2277,9 @@ static int64_t FilterLevelUp(int64_t gain, int char_id, int stat)
     const sc::ScaleCurve curve = ActiveScaleCurve();
     const bool overdrive = OverdriveScalingActive();
     if (curve != sc::ScaleCurve::Classic || overdrive ||
-        s_options.world_tier > sc::kWorldTierNeutral)
+        EffectiveWorldTier() > sc::kWorldTierNeutral)
     {
-        adjusted = sc::ScalePlayerLevelUpGain(adjusted, curve, overdrive, s_options.world_tier);
+        adjusted = sc::ScalePlayerLevelUpGain(adjusted, curve, overdrive, EffectiveWorldTier());
     }
     return adjusted;
 }
@@ -2481,7 +2533,7 @@ std::int64_t HandleHitChanceHook(std::int64_t value, va_list context)
         .modern_rng = s_options.rng_mode == kRngModeModern,
         .lucky_rng = s_options.rng_mode == kRngModeLucky,
         .scaling_active = s_options.monster_level_scaling > sc::kAreaScalingOff ||
-                          s_options.world_tier != sc::kWorldTierNeutral ||
+                          EffectiveWorldTier() != sc::kWorldTierNeutral ||
                           s_options.skill_pwr_scaling != 0,
     };
     if (!ctx.modern_rng && !ctx.lucky_rng && !ctx.scaling_active)
@@ -2535,7 +2587,7 @@ std::int64_t HandleHitChanceHook(std::int64_t value, va_list context)
             .scaling_active = ctx.scaling_active,
             .tier = target_tier,
             .curve = ActiveScaleCurve(),
-            .world_tier = s_options.world_tier,
+            .world_tier = EffectiveWorldTier(),
         });
     }
     default:
@@ -2622,7 +2674,7 @@ static int64_t HandleEquipRegenHook(int64_t value, va_list context)
         .max_pool = max_hp,
         .percent = field_regen_pct,
         .curve = ActiveScaleCurve(),
-        .world_tier = s_options.world_tier,
+        .world_tier = EffectiveWorldTier(),
     });
 }
 
@@ -2951,7 +3003,7 @@ static sc::HealScaleRequest MakeHealRequest(int64_t value, int caster, int targe
         .healing_int_scaling = s_options.healing_int_scaling,
         .enemy_base_level = enemy.has_value() ? enemy->base_level : 0,
         .enemy_effective_level = enemy.has_value() ? enemy->effective_level : 0,
-        .world_tier = s_options.world_tier,
+        .world_tier = EffectiveWorldTier(),
         .is_party = atk.is_party,
         .is_boss = sc::IsBossEncounterTier(tier),
         .tier = tier,
@@ -3000,7 +3052,7 @@ static sc::ItemScaleRequest MakeItemRequest(int64_t value, sc::ItemEffectKind ki
         .healing_int_scaling = s_options.healing_int_scaling,
         .enemy_base_level = enemy.has_value() ? enemy->base_level : 0,
         .enemy_effective_level = enemy.has_value() ? enemy->effective_level : 0,
-        .world_tier = s_options.world_tier,
+        .world_tier = EffectiveWorldTier(),
         .is_party = atk.is_party,
         .overdrive_scaling = OverdriveScalingActive(),
         .curve = ActiveScaleCurve(),
@@ -3019,6 +3071,36 @@ static int64_t ApplyItemHitHpScaling(int64_t value, int actor, int target) noexc
                          MakeItemRequest(value, sc::ItemEffectKind::HealHp, actor, target));
     }
     return sc::ScaleItemEffect(MakeItemRequest(value, sc::ItemEffectKind::Damage, actor, target));
+}
+
+int Rewards_GetEffectiveWorldTier(void)
+{
+    return EffectiveWorldTier();
+}
+
+int Rewards_GetBaselineWorldTier(void)
+{
+    return s_director_state.baseline_tier;
+}
+
+int Rewards_GetDirectorPhase(void)
+{
+    return static_cast<int>(s_director_state.phase);
+}
+
+int Rewards_GetDirectorStompStreak(void)
+{
+    return s_director_state.stomp_streak;
+}
+
+int Rewards_GetDirectorStruggleStreak(void)
+{
+    return s_director_state.struggle_streak;
+}
+
+int Rewards_GetDirectorCooldown(void)
+{
+    return s_director_state.cooldown_battles;
 }
 
 bool Rewards_ConsumeLastSpellCrit(void)
@@ -3137,7 +3219,7 @@ static int64_t ApplyAbilityHitHpScaling(int64_t value, int actor, int target) no
         .skill_pwr_scaling = s_options.skill_pwr_scaling,
         .enemy_base_level = enemy.has_value() ? enemy->base_level : 0,
         .enemy_effective_level = enemy.has_value() ? enemy->effective_level : 0,
-        .world_tier = s_options.world_tier,
+        .world_tier = EffectiveWorldTier(),
         .is_party = atk.is_party,
         .is_boss = sc::IsBossEncounterTier(tier),
         .tier = tier,
@@ -3220,7 +3302,7 @@ static int64_t HandleHitApHook(int64_t value, va_list context)
         .magic_int_scaling = EffectiveMagicScaling(),
         .enemy_base_level = enemy.has_value() ? enemy->base_level : 0,
         .enemy_effective_level = enemy.has_value() ? enemy->effective_level : 0,
-        .world_tier = s_options.world_tier,
+        .world_tier = EffectiveWorldTier(),
         .is_party = atk.is_party,
         .is_boss = sc::IsBossEncounterTier(tier),
         .tier = tier,
@@ -3419,7 +3501,7 @@ static uint64_t ComputeCombatRegenRateBp(int slot, bool is_party, bool is_hp, bo
     {
         const double rmult =
             sc::GetScaleCurveProfile(ActiveScaleCurve()).regen_mult *
-            sc::EvalDynamicDifficultyCoupling(s_options.world_tier, 1, ActiveScaleCurve())
+            sc::EvalDynamicDifficultyCoupling(EffectiveWorldTier(), 1, ActiveScaleCurve())
                 .regen_dt_mult;
         if (rmult != 1.0)
         {
@@ -3861,6 +3943,68 @@ static void ApplyFieldStepRegen()
     }
 }
 
+static void CaptureBattleDirectorMeta() noexcept
+{
+    s_battle_turns = 0;
+    s_battle_is_boss = false;
+    s_battle_is_scripted = false;
+    const bool has_boss_hook = g_Battle.boss_event_hook != nullptr;
+    const int encounter = static_cast<int>(g_Battle.encounter);
+    for (const auto& enemy : g_BattleEnemyBattlers)
+    {
+        if (enemy.type == GAME_NONE)
+        {
+            continue;
+        }
+        const auto tier =
+            sc::ClassifyEnemyEncounterTier(encounter, enemy.enemy_id.byte.type, has_boss_hook);
+        if (tier == sc::EnemyEncounterTier::ScriptedEvent)
+        {
+            s_battle_is_scripted = true;
+        }
+        else if (sc::IsBossEncounterTier(tier))
+        {
+            s_battle_is_boss = true;
+        }
+    }
+}
+
+static sc::DirectorBattleSample BuildDirectorSample(int result) noexcept
+{
+    constexpr int kBattleDefeat = 2;
+    int alive_or_total = 0;
+    int ko_count = 0;
+    int hp_pct_sum = 0;
+    for (unsigned i = 0; i < g_Battle.party_count && i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
+    {
+        const auto& chr = g_Game.members[i].chr;
+        if (chr.stats.max_hp <= 0)
+        {
+            continue;
+        }
+        ++alive_or_total;
+        if (chr.hp <= 0 || (chr.status & STATUS_KO) != 0)
+        {
+            ++ko_count;
+            continue;
+        }
+        hp_pct_sum += std::clamp(
+            static_cast<int>((static_cast<int64_t>(chr.hp) * sc::kPercent) / chr.stats.max_hp), 0,
+            sc::kPercent);
+    }
+    const int avg_hp_pct = alive_or_total > 0 ? (hp_pct_sum / alive_or_total) : sc::kPercent;
+    return sc::DirectorBattleSample{
+        .turns = std::max(s_battle_turns, 1),
+        .avg_party_hp_pct = avg_hp_pct,
+        .ko_count = ko_count,
+        .party_wiped =
+            result == kBattleDefeat || (alive_or_total > 0 && ko_count >= alive_or_total),
+        .escaped_struggle = result == kBattleEndToArea,
+        .is_boss = s_battle_is_boss,
+        .is_scripted = s_battle_is_scripted,
+    };
+}
+
 static void HandleBattleStartEvent(va_list context)
 {
     (void)context;
@@ -3875,12 +4019,17 @@ static void HandleBattleStartEvent(va_list context)
     s_battle_difficulty_pct = sc::kPercent;
     s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
     s_current_exp_slot = -1;
+    CaptureBattleDirectorMeta();
     ClearActiveCombatAction();
 }
 
-static void HandleTurnBoundaryEvent(va_list context)
+static void HandleTurnBoundaryEvent(va_list context, bool is_turn_end)
 {
     (void)context;
+    if (is_turn_end)
+    {
+        ++s_battle_turns;
+    }
     ClearActiveCombatAction();
 }
 
@@ -3947,7 +4096,7 @@ static void HandleEnemySpawnEvent(va_list context)
 {
     const int slot = va_arg(context, int);
     if ((s_options.monster_level_scaling <= sc::kAreaScalingOff &&
-         s_options.world_tier == sc::kWorldTierNeutral &&
+         EffectiveWorldTier() == sc::kWorldTierNeutral &&
          s_options.enemy_pack_scaling <= sc::kEnemyPackOff) ||
         slot < 0 || slot >= BATTLE_ENEMY_SLOT_COUNT)
     {
@@ -3959,7 +4108,7 @@ static void HandleEnemySpawnEvent(va_list context)
     RefreshBattleDifficultyPct(effective - base_level);
     const uint16_t zenny = g_BattleEnemyBattlers[slot].zenny;
     if (zenny == 0U || ((base_level <= 0 || effective == base_level) &&
-                        s_options.world_tier == sc::kWorldTierNeutral))
+                        EffectiveWorldTier() == sc::kWorldTierNeutral))
     {
         return;
     }
@@ -3969,7 +4118,7 @@ static void HandleEnemySpawnEvent(va_list context)
         .value = zenny,
         .base_level = base_level,
         .effective_level = effective,
-        .world_tier = s_options.world_tier,
+        .world_tier = EffectiveWorldTier(),
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
         .is_boss = sc::IsBossEncounterTier(tier),
@@ -3982,7 +4131,15 @@ static void HandleEnemySpawnEvent(va_list context)
 
 static void HandleBattleEndEvent(va_list context)
 {
+    constexpr int kBattleDefeat = 2;
     const int result = va_arg(context, int);
+    if (s_options.difficulty_scaling_mode == sc::kDifficultyModeDragonTrial &&
+        s_options.dragon_trial_director > sc::kDirectorOff &&
+        (result == kBattleVictory || result == kBattleDefeat || result == kBattleEndToArea))
+    {
+        sc::StepDragonTrialDirector(s_director_state, s_options.dragon_trial_director,
+                                    BuildDirectorSample(result));
+    }
     if (result == kBattleVictory)
     {
         ApplyBenchExpShare();
@@ -4074,8 +4231,10 @@ int Rewards_OnEvent(int id, va_list context)
         HandleBattleStartEvent(context);
         break;
     case HOOK_TURN_START:
+        HandleTurnBoundaryEvent(context, false);
+        break;
     case HOOK_TURN_END:
-        HandleTurnBoundaryEvent(context);
+        HandleTurnBoundaryEvent(context, true);
         break;
     case HOOK_FAIRY_TICK:
         HandleFairyTickEvent(context);

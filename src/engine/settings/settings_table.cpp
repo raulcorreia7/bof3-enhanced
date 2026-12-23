@@ -182,6 +182,7 @@ struct GameplayPresetSpec
     int monster_level_offset = 0;
     int monster_level_target = 0;
     int world_tier = runtime::detail::kWorldTierNeutral;
+    int dragon_trial_director = runtime::kDirectorOff;
     int learn_rate_mode = 0;
     int steal_rate_mode = 0;
     int escape_rate_mode = 0;
@@ -540,7 +541,7 @@ ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view 
 
 ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view key)
 {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 38> kMap{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 39> kMap{{
         {"cheats.leveling_speed", "cheats.rewards"},
         {"cheats.zenny_multiplier", "cheats.rewards"},
         {"cheats.drop_rate_multiplier", "cheats.rewards"},
@@ -570,6 +571,7 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
         {"cheats.monster_level_offset", "cheats.scaling"},
         {"cheats.monster_level_target", "cheats.scaling"},
         {"cheats.dragon_trial", "cheats.scaling"},
+        {"cheats.dragon_trial_director", "cheats.scaling"},
         {"cheats.learn_rate_mode", "cheats.skills"},
         {"cheats.learn_rate_percent", "cheats.skills"},
         {"cheats.steal_rate_mode", "cheats.skills"},
@@ -881,6 +883,7 @@ bool MatchesGameplayScaling(const CheatSettings& c, const GameplayPresetSpec& p)
            c.monster_level_scaling == p.monster_level_scaling &&
            c.monster_level_offset == p.monster_level_offset &&
            c.monster_level_target == p.monster_level_target && c.world_tier == p.world_tier &&
+           c.dragon_trial_director == p.dragon_trial_director &&
            c.master_learn_all == p.master_learn_all &&
            c.master_penalty_mode == p.master_penalty_mode &&
            c.free_skill_notes == p.free_skill_notes && c.learn_rate_mode == p.learn_rate_mode &&
@@ -995,6 +998,7 @@ void ApplyGameplayPresetScaling(CheatSettings& c, const GameplayPresetSpec& p) n
     c.monster_level_offset = p.monster_level_offset;
     c.monster_level_target = p.monster_level_target;
     c.world_tier = p.world_tier;
+    c.dragon_trial_director = p.dragon_trial_director;
     c.learn_rate_mode = p.learn_rate_mode;
     c.steal_rate_mode = p.steal_rate_mode;
     c.escape_rate_mode = p.escape_rate_mode;
@@ -1174,6 +1178,7 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.cheats.field_step_regen = runtime::kFieldStepRegenOff;
     settings.cheats.field_step_regen_percent = 0;
     settings.cheats.world_tier = runtime::detail::kWorldTierNeutral;
+    settings.cheats.dragon_trial_director = runtime::kDirectorOff;
 }
 
 int ChoiceIndexForValue(const SettingSpec& spec, int value) noexcept
@@ -1289,6 +1294,232 @@ std::string FormatSettingsTOMLMarkdown()
     }
     out += "```";
     return out;
+}
+
+namespace
+{
+struct ScalingPresetSpec
+{
+    ScalingPreset preset = ScalingPreset::Classic;
+    int scaling_curve = 0;
+    bool overdrive_scaling = false;
+    int difficulty_scaling_mode = runtime::kDifficultyModeOff;
+    int world_tier = runtime::detail::kWorldTierNeutral;
+    int dragon_trial_director = runtime::kDirectorOff;
+    int magic_int_scaling = 0;
+    int healing_int_scaling = 0;
+    int skill_pwr_scaling = 0;
+    int crit_agi_scaling = 0;
+    int turn_speed_scaling = 0;
+    int battle_regen_percent = 0;
+    int spell_crit_percent = 0;
+    int max_level = runtime::detail::kMaxLevelRetail;
+    int boss_scaling_mode = runtime::detail::kBossScalingNative;
+    int enemy_pack_scaling = runtime::detail::kEnemyPackOff;
+    int ap_cost_percent = kPresetPercentDefault;
+    int dragon_ap_percent = kPresetPercentDefault;
+    runtime::RngMode rng_mode = runtime::RngMode::Original;
+};
+
+constexpr int kScalingPresetPct50 = 50;
+constexpr int kScalingPresetPct75 = 75;
+constexpr int kScalingPresetPct100 = 100;
+constexpr int kScalingPresetPct125 = 125;
+constexpr int kScalingPresetPct150 = 150;
+constexpr int kScalingPresetPct175 = 175;
+constexpr int kScalingPresetSpellCrit5 = 5;
+constexpr int kScalingPresetSpellCrit10 = 10;
+constexpr int kScalingPresetSpellCrit15 = 15;
+constexpr int kScalingPresetTierChallenge = 4;
+constexpr int kScalingPresetTierTactical = 3;
+constexpr int kScalingPresetTierHardcore = 6;
+constexpr int kScalingPresetTierOverdrive = 5;
+
+constexpr std::array<ScalingPresetSpec, 6> kScalingPresets = {{
+    {
+        .preset = ScalingPreset::Classic,
+        .scaling_curve = static_cast<int>(runtime::detail::ScaleCurve::Classic),
+        .difficulty_scaling_mode = runtime::kDifficultyModeOff,
+        .world_tier = runtime::detail::kWorldTierNeutral,
+        .dragon_trial_director = runtime::kDirectorOff,
+        .max_level = runtime::detail::kMaxLevelRetail,
+        .boss_scaling_mode = runtime::detail::kBossScalingNative,
+        .enemy_pack_scaling = runtime::detail::kEnemyPackOff,
+        .ap_cost_percent = kScalingPresetPct100,
+        .dragon_ap_percent = kScalingPresetPct100,
+        .rng_mode = runtime::RngMode::Original,
+    },
+    {
+        .preset = ScalingPreset::Modern,
+        .scaling_curve = static_cast<int>(runtime::detail::ScaleCurve::Balanced),
+        .difficulty_scaling_mode = runtime::kDifficultyModeOff,
+        .world_tier = runtime::detail::kWorldTierNeutral,
+        .dragon_trial_director = runtime::kDirectorOff,
+        .magic_int_scaling = kScalingPresetPct125,
+        .healing_int_scaling = kScalingPresetPct125,
+        .skill_pwr_scaling = kScalingPresetPct125,
+        .crit_agi_scaling = kScalingPresetPct125,
+        .turn_speed_scaling = kScalingPresetPct125,
+        .battle_regen_percent = kScalingPresetPct125,
+        .spell_crit_percent = kScalingPresetSpellCrit10,
+        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .boss_scaling_mode = runtime::detail::kBossScalingNative,
+        .enemy_pack_scaling = runtime::detail::kEnemyPackOff,
+        .ap_cost_percent = kScalingPresetPct100,
+        .dragon_ap_percent = kScalingPresetPct100,
+        .rng_mode = runtime::RngMode::Modern,
+    },
+    {
+        .preset = ScalingPreset::ChallengePlus,
+        .scaling_curve = static_cast<int>(runtime::detail::ScaleCurve::Dynamic),
+        .difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial,
+        .world_tier = kScalingPresetTierChallenge,
+        .dragon_trial_director = runtime::kDirectorStandard,
+        .magic_int_scaling = kScalingPresetPct125,
+        .healing_int_scaling = kScalingPresetPct125,
+        .skill_pwr_scaling = kScalingPresetPct125,
+        .crit_agi_scaling = kScalingPresetPct125,
+        .turn_speed_scaling = kScalingPresetPct125,
+        .battle_regen_percent = kScalingPresetPct100,
+        .spell_crit_percent = kScalingPresetSpellCrit10,
+        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
+        .enemy_pack_scaling = runtime::detail::kEnemyPackSubtle,
+        .ap_cost_percent = kScalingPresetPct100,
+        .dragon_ap_percent = kScalingPresetPct100,
+        .rng_mode = runtime::RngMode::Modern,
+    },
+    {
+        .preset = ScalingPreset::Tactical,
+        .scaling_curve = static_cast<int>(runtime::detail::ScaleCurve::Tactical),
+        .difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial,
+        .world_tier = kScalingPresetTierTactical,
+        .dragon_trial_director = runtime::kDirectorGentle,
+        .magic_int_scaling = kScalingPresetPct150,
+        .healing_int_scaling = kScalingPresetPct150,
+        .skill_pwr_scaling = kScalingPresetPct150,
+        .crit_agi_scaling = kScalingPresetPct150,
+        .turn_speed_scaling = kScalingPresetPct150,
+        .battle_regen_percent = kScalingPresetPct75,
+        .spell_crit_percent = kScalingPresetSpellCrit10,
+        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
+        .enemy_pack_scaling = runtime::detail::kEnemyPackBalanced,
+        .ap_cost_percent = kScalingPresetPct100,
+        .dragon_ap_percent = kScalingPresetPct100,
+        .rng_mode = runtime::RngMode::RawModern,
+    },
+    {
+        .preset = ScalingPreset::Hardcore,
+        .scaling_curve = static_cast<int>(runtime::detail::ScaleCurve::Tactical),
+        .difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial,
+        .world_tier = kScalingPresetTierHardcore,
+        .dragon_trial_director = runtime::kDirectorAggressive,
+        .magic_int_scaling = kScalingPresetPct100,
+        .healing_int_scaling = kScalingPresetPct100,
+        .skill_pwr_scaling = kScalingPresetPct100,
+        .crit_agi_scaling = kScalingPresetPct100,
+        .turn_speed_scaling = kScalingPresetPct100,
+        .battle_regen_percent = kScalingPresetPct50,
+        .spell_crit_percent = kScalingPresetSpellCrit5,
+        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
+        .enemy_pack_scaling = runtime::detail::kEnemyPackAdaptive,
+        .ap_cost_percent = kScalingPresetPct125,
+        .dragon_ap_percent = kScalingPresetPct125,
+        .rng_mode = runtime::RngMode::RawModern,
+    },
+    {
+        .preset = ScalingPreset::Overdrive,
+        .scaling_curve = static_cast<int>(runtime::detail::ScaleCurve::Overdrive),
+        .overdrive_scaling = false,
+        .difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial,
+        .world_tier = kScalingPresetTierOverdrive,
+        .dragon_trial_director = runtime::kDirectorStandard,
+        .magic_int_scaling = kScalingPresetPct175,
+        .healing_int_scaling = kScalingPresetPct175,
+        .skill_pwr_scaling = kScalingPresetPct175,
+        .crit_agi_scaling = kScalingPresetPct175,
+        .turn_speed_scaling = kScalingPresetPct175,
+        .battle_regen_percent = kScalingPresetPct150,
+        .spell_crit_percent = kScalingPresetSpellCrit15,
+        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
+        .enemy_pack_scaling = runtime::detail::kEnemyPackSwarm,
+        .ap_cost_percent = kScalingPresetPct100,
+        .dragon_ap_percent = kScalingPresetPct100,
+        .rng_mode = runtime::RngMode::Lucky,
+    },
+}};
+
+bool MatchesScalingCore(const Settings& s, const ScalingPresetSpec& p) noexcept
+{
+    const CheatSettings& c = s.cheats;
+    return c.scaling_curve == p.scaling_curve && c.overdrive_scaling == p.overdrive_scaling &&
+           c.difficulty_scaling_mode == p.difficulty_scaling_mode &&
+           c.monster_level_scaling == runtime::kAreaScalingOff && c.world_tier == p.world_tier &&
+           c.dragon_trial_director == p.dragon_trial_director && c.max_level == p.max_level &&
+           c.boss_scaling_mode == p.boss_scaling_mode &&
+           c.enemy_pack_scaling == p.enemy_pack_scaling;
+}
+
+bool MatchesScalingStats(const Settings& s, const ScalingPresetSpec& p) noexcept
+{
+    const CheatSettings& c = s.cheats;
+    return c.magic_int_scaling == p.magic_int_scaling &&
+           c.healing_int_scaling == p.healing_int_scaling &&
+           c.skill_pwr_scaling == p.skill_pwr_scaling && c.crit_agi_scaling == p.crit_agi_scaling &&
+           c.turn_speed_scaling == p.turn_speed_scaling &&
+           c.battle_regen_percent == p.battle_regen_percent &&
+           c.spell_crit_percent == p.spell_crit_percent && c.ap_cost_percent == p.ap_cost_percent &&
+           c.dragon_ap_percent == p.dragon_ap_percent && s.rng_mode == p.rng_mode;
+}
+} // namespace
+
+void ApplyScalingPreset(Settings& settings, int preset) noexcept
+{
+    const std::span presets(kScalingPresets);
+    const auto it =
+        std::ranges::find(presets, static_cast<ScalingPreset>(preset), &ScalingPresetSpec::preset);
+    if (it == presets.end())
+    {
+        return;
+    }
+    const ScalingPresetSpec& p = *it;
+    CheatSettings& c = settings.cheats;
+    c.scaling_curve = p.scaling_curve;
+    c.overdrive_scaling = p.overdrive_scaling;
+    c.difficulty_scaling_mode = p.difficulty_scaling_mode;
+    c.monster_level_scaling = runtime::kAreaScalingOff;
+    c.monster_level_offset = 0;
+    c.monster_level_target = 0;
+    c.world_tier = p.world_tier;
+    c.dragon_trial_director = p.dragon_trial_director;
+    c.magic_int_scaling = p.magic_int_scaling;
+    c.healing_int_scaling = p.healing_int_scaling;
+    c.skill_pwr_scaling = p.skill_pwr_scaling;
+    c.crit_agi_scaling = p.crit_agi_scaling;
+    c.turn_speed_scaling = p.turn_speed_scaling;
+    c.battle_regen_percent = p.battle_regen_percent;
+    c.spell_crit_percent = p.spell_crit_percent;
+    c.max_level = p.max_level;
+    c.boss_scaling_mode = p.boss_scaling_mode;
+    c.enemy_pack_scaling = p.enemy_pack_scaling;
+    c.ap_cost_percent = p.ap_cost_percent;
+    c.dragon_ap_percent = p.dragon_ap_percent;
+    settings.rng_mode = p.rng_mode;
+}
+
+int DetectScalingPreset(const Settings& settings) noexcept
+{
+    for (const ScalingPresetSpec& preset : kScalingPresets)
+    {
+        if (MatchesScalingCore(settings, preset) && MatchesScalingStats(settings, preset))
+        {
+            return static_cast<int>(preset.preset);
+        }
+    }
+    return static_cast<int>(ScalingPreset::Custom);
 }
 
 }

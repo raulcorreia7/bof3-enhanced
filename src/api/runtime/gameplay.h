@@ -117,6 +117,11 @@ inline constexpr int kDifficultyModeOff = runtime::detail::kDifficultyModeOff;
 inline constexpr int kDifficultyModeDragonTrial = runtime::detail::kDifficultyModeDragonTrial;
 inline constexpr int kDifficultyModeEnemyLevel = runtime::detail::kDifficultyModeEnemyLevel;
 
+inline constexpr int kDirectorOff = runtime::detail::kDirectorOff;
+inline constexpr int kDirectorGentle = runtime::detail::kDirectorGentle;
+inline constexpr int kDirectorStandard = runtime::detail::kDirectorStandard;
+inline constexpr int kDirectorAggressive = runtime::detail::kDirectorAggressive;
+
 struct CheatFrame
 {
     bool no_random_encounters = false;
@@ -158,6 +163,7 @@ struct CheatFrame
     int monster_level_offset = kAreaScalingOffsetDefault;
     int monster_level_target = 0;
     int world_tier = runtime::detail::kWorldTierNeutral;
+    int dragon_trial_director = runtime::detail::kDirectorOff;
     int field_step_regen = kFieldStepRegenDefault;
     int field_step_regen_percent = kFieldStepRegenDefaultPercent;
     int ap_cost_percent = 100;

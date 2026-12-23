@@ -69,6 +69,7 @@ void SetDifficultyScalingMode(Settings& s, int v)
     if (mode == runtime::kDifficultyModeOff)
     {
         s.cheats.world_tier = runtime::detail::kWorldTierNeutral;
+        s.cheats.dragon_trial_director = runtime::kDirectorOff;
         s.cheats.monster_level_scaling = runtime::kAreaScalingOff;
     }
     else if (mode == runtime::kDifficultyModeDragonTrial)
@@ -82,6 +83,7 @@ void SetDifficultyScalingMode(Settings& s, int v)
     else
     {
         s.cheats.world_tier = runtime::detail::kWorldTierNeutral;
+        s.cheats.dragon_trial_director = runtime::kDirectorOff;
         if (s.cheats.monster_level_scaling <= runtime::kAreaScalingOff)
         {
             s.cheats.monster_level_scaling = runtime::kAreaScalingClose;
@@ -206,6 +208,32 @@ constexpr std::array<ChoiceOption, 3> kDifficultyScalingModeChoices = {{
     {"dragon_trial", "Dragon Trial", 1},
     {"enemy_level", "Enemy Level Scaling", 2},
 }};
+constexpr std::array<ChoiceOption, 4> kDragonTrialDirectorChoices = {{
+    {"off", "Off", 0},
+    {"gentle", "Gentle", 1},
+    {"standard", "Standard", 2},
+    {"aggressive", "Aggressive", 3},
+}};
+constexpr std::array<ChoiceOption, 7> kScalingPresetChoices = {{
+    {"classic", "Classic", 0},
+    {"modern", "Modern", 1},
+    {"challenge_plus", "Challenge++", 2},
+    {"tactical", "Tactical", 3},
+    {"hardcore", "Hardcore", 4},
+    {"overdrive", "Overdrive", 5},
+    {"custom", "Custom", 6},
+}};
+
+int GetScalingPreset(const Settings& s)
+{
+    return DetectScalingPreset(s);
+}
+
+void SetScalingPreset(Settings& s, int v)
+{
+    ApplyScalingPreset(s, v);
+}
+
 constexpr std::array<ChoiceOption, 5> kEnemyPackScalingChoices = {{
     {"off", "Off", 0},
     {"subtle", "Subtle (+1 max)", 1},
@@ -637,6 +665,24 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetCheatBool<&CheatSettings::uncapped_damage>,
         .set_bool = &SetCheatBool<&CheatSettings::uncapped_damage>,
+    },
+    {
+        .id = "cheats.scaling_preset",
+        .type = SettingType::Choice,
+        .section = "cheats",
+        .key = "scaling_preset",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Basic,
+        .label = "Scaling Preset",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .save_in_bulk = false,
+        .help = "One-click Dragon Trial scaling profile (Classic, Modern, Challenge++, Tactical, "
+                "Hardcore, or Overdrive); displays Custom after individual tweaks",
+        .default_int = static_cast<int>(ScalingPreset::Custom),
+        .choices = kScalingPresetChoices,
+        .get_int = &GetScalingPreset,
+        .set_int = &SetScalingPreset,
     },
     {
         .id = "cheats.scaling_curve",
@@ -1235,6 +1281,23 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .set_int = &SetWorldTier,
         .normalize_int =
             &ClampInt64Setting<runtime::detail::kWorldTierMin, runtime::detail::kWorldTierMax>,
+    },
+    {
+        .id = "cheats.dragon_trial_director",
+        .type = SettingType::Choice,
+        .section = "cheats",
+        .key = "dragon_trial_director",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Dragon Trial Director",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Optional adaptive Dragon Trial state machine that shifts active tier +1 on clean "
+                "stomp streaks and -1 on wipes or grueling wins with a 2-battle cooldown",
+        .default_int = runtime::kDirectorOff,
+        .choices = kDragonTrialDirectorChoices,
+        .get_int = &GetCheatInt<&CheatSettings::dragon_trial_director>,
+        .set_int = &SetCheatValue<&CheatSettings::dragon_trial_director>,
     },
     {
         .id = "cheats.field_step_regen",

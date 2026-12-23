@@ -174,6 +174,17 @@ enum class GameplayPreset : std::uint8_t
     Custom = 6,
 };
 
+enum class ScalingPreset : std::uint8_t
+{
+    Classic = 0,
+    Modern = 1,
+    ChallengePlus = 2,
+    Tactical = 3,
+    Hardcore = 4,
+    Overdrive = 5,
+    Custom = 6,
+};
+
 struct HardwareProfile
 {
     int logical_cpus = 0;
@@ -195,6 +206,10 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept;
 void ApplyGameplayPreset(Settings& settings, int preset) noexcept;
 
 [[nodiscard]] int DetectGameplayPreset(const Settings& settings) noexcept;
+
+void ApplyScalingPreset(Settings& settings, int preset) noexcept;
+
+[[nodiscard]] int DetectScalingPreset(const Settings& settings) noexcept;
 
 bool LoadPresetToml(std::string_view toml_text, std::string_view preset_name, Settings& settings,
                     std::string* error_out = nullptr);

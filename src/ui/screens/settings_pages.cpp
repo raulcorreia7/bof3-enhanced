@@ -610,9 +610,6 @@ void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     {
         builder.Group("General", "group:general");
         (void)builder.Setting("gameplay.mode_preset");
-        (void)builder.Setting("cheats.difficulty_scaling_mode");
-        (void)builder.Setting("cheats.dragon_trial");
-        (void)builder.Setting("cheats.monster_level_scaling");
         (void)builder.Setting("qol.message_speed");
         (void)builder.Setting("qol.fast_forward_speed");
         (void)builder.Setting("qol.battle_fast_forward");
@@ -1640,9 +1637,40 @@ void RegisterGameplayPages(ui::PageRegistry& registry)
                        return runtime::kSaveStatesEnabled && !context.conditions.assists_locked &&
                               HasVisibleSettingsForGroup("gameplay.recovery", context);
                    }));
-    registry.AddPage(SchemaPage("gameplay.balance", "gameplay", "gameplay", "", "Balance & Scaling",
-                                "", "Scaling curve, combat scaling, recovery, AP costs and RNG.",
-                                kMenuOrderThird, false, GroupVisible("gameplay.balance", true)));
+    registry.AddPage(ui::PageSpec{
+        .id = "gameplay.balance",
+        .tab_id = "gameplay",
+        .parent_id = "gameplay",
+        .title = "Balance & Scaling",
+        .help = "Scaling preset, curve, Dragon Trial difficulty, and focused tuning submenus.",
+        .layout = ui::PageLayoutKind::List,
+        .order = kMenuOrderThird,
+        .visible = GroupVisible("gameplay.balance", true),
+        .build =
+            [](ui::PageBuilder& builder, ui::MenuContext& context)
+        {
+            AppendSchemaSettings(builder, context, "gameplay.balance");
+            builder.Group("Focused Tuning", "group:balance_tuning");
+            LinkWithModifiedSummary(builder, context, "gameplay.balance.stats");
+            LinkWithModifiedSummary(builder, context, "gameplay.balance.enemies");
+            LinkWithModifiedSummary(builder, context, "gameplay.balance.survival");
+            builder.EndGroup();
+            AddResetSectionRow(builder, context, "gameplay.balance", "Balance & Scaling");
+            builder.ModifiedFilter();
+        },
+    });
+    registry.AddPage(
+        SchemaPage("gameplay.balance.stats", "gameplay", "gameplay", "", "Stat & Combat Formulas",
+                   "", "Magic, healing, skill, crit, turn speed and battle regen scaling.",
+                   kMenuOrderFirst, true, GroupVisible("gameplay.balance.stats", true)));
+    registry.AddPage(
+        SchemaPage("gameplay.balance.enemies", "gameplay", "gameplay", "", "Encounters & Bosses",
+                   "", "Experimental area level bands, boss scaling modes and enemy packs.",
+                   kMenuOrderSecond, true, GroupVisible("gameplay.balance.enemies", true)));
+    registry.AddPage(
+        SchemaPage("gameplay.balance.survival", "gameplay", "gameplay", "", "Survival, AP & RNG",
+                   "", "Post-battle recovery, AP costs, damage caps, escape and RNG.",
+                   kMenuOrderThird, true, GroupVisible("gameplay.balance.survival", true)));
     registry.AddPage(SchemaPage("gameplay.rewards", "gameplay", "gameplay", "",
                                 "Rewards, Skills & World", "",
                                 "EXP, Zenny, drops, skills, Masters, encounters, shops and "

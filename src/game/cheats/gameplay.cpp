@@ -126,6 +126,7 @@ void FillRewardScalingAndFlags(RewardOptions& out, const runtime::CheatFrame& fr
     out.monster_level_offset = frame.monster_level_offset;
     out.monster_level_target = frame.monster_level_target;
     out.world_tier = frame.world_tier;
+    out.dragon_trial_director = frame.dragon_trial_director;
     out.field_step_regen = frame.field_step_regen;
     out.field_step_regen_percent = frame.field_step_regen_percent;
     out.ap_cost_percent = frame.ap_cost_percent;

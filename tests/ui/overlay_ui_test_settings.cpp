@@ -257,6 +257,16 @@ void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model
     CHECK(FindSubRowByLabel(model, "Per-Character Level Lock") == nullptr);
     CHECK(std::ranges::find(model.sub_rows, "cheats.second_wind", &ui::Row::setting_id) ==
           model.sub_rows.end());
+    const auto curve =
+        std::ranges::find(model.sub_rows, "cheats.scaling_curve", &ui::Row::setting_id);
+    const auto max_lvl =
+        std::ranges::find(model.sub_rows, "cheats.max_level", &ui::Row::setting_id);
+    CHECK(curve != model.sub_rows.end() && max_lvl != model.sub_rows.end());
+    curve->set(1);
+    max_lvl->set(200);
+
+    ui::detail::NavigateMenuPage(ov, "gameplay.balance.survival");
+    ui::detail::BuildMenuModel(ov, model);
     const auto rng_it = std::ranges::find(model.sub_rows, "cheats.rng_mode", &ui::Row::setting_id);
     CHECK(rng_it != model.sub_rows.end() && rng_it->label == "Random Rolls");
     rng_it->set(1);
@@ -271,20 +281,16 @@ void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model
         std::ranges::find(model.sub_rows, "cheats.uncapped_damage", &ui::Row::setting_id);
     CHECK(dmg != model.sub_rows.end());
     dmg->set(1);
+
+    ui::detail::NavigateMenuPage(ov, "gameplay.balance.stats");
+    ui::detail::BuildMenuModel(ov, model);
     const auto magic =
         std::ranges::find(model.sub_rows, "cheats.magic_int_scaling", &ui::Row::setting_id);
     const auto heal =
         std::ranges::find(model.sub_rows, "cheats.healing_int_scaling", &ui::Row::setting_id);
-    const auto curve =
-        std::ranges::find(model.sub_rows, "cheats.scaling_curve", &ui::Row::setting_id);
-    const auto max_lvl =
-        std::ranges::find(model.sub_rows, "cheats.max_level", &ui::Row::setting_id);
-    CHECK(magic != model.sub_rows.end() && heal != model.sub_rows.end() &&
-          curve != model.sub_rows.end() && max_lvl != model.sub_rows.end());
+    CHECK(magic != model.sub_rows.end() && heal != model.sub_rows.end());
     magic->set(100);
     heal->set(100);
-    curve->set(1);
-    max_lvl->set(200);
     CHECK(settings.cheats.uncapped_damage && settings.cheats.magic_int_scaling == 100 &&
           settings.cheats.healing_int_scaling == 100 && settings.cheats.scaling_curve == 1 &&
           settings.cheats.max_level == 200);

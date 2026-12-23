@@ -3737,4 +3737,163 @@ ScaleElementResistanceRate(std::int64_t rate, std::uint16_t element_mask, bool i
     return mult_pct;
 }
 
+inline constexpr int kDirectorOff = 0;
+inline constexpr int kDirectorGentle = 1;
+inline constexpr int kDirectorStandard = 2;
+inline constexpr int kDirectorAggressive = 3;
+inline constexpr int kMaxDirectorMode = 3;
+inline constexpr int kDirectorCooldownBattles = 2;
+inline constexpr int kDirectorStompTurnsMax = 3;
+inline constexpr int kDirectorStompHpMinPct = 75;
+inline constexpr int kDirectorGruelingTurnsMin = 10;
+inline constexpr int kDirectorGruelingHpMaxPct = 25;
+inline constexpr int kDirectorGruelingKoMin = 2;
+inline constexpr int kDirectorGruelingStreakThreshold = 2;
+inline constexpr int kDirectorStompStreakGentle = 4;
+inline constexpr int kDirectorStompStreakStandard = 3;
+inline constexpr int kDirectorStompStreakAggressive = 2;
+
+enum class DirectorPhase : std::uint8_t
+{
+    Disabled = 0,
+    Calibrating = 1,
+    Steady = 2,
+    Escalating = 3,
+    Relief = 4,
+    Cooldown = 5,
+};
+
+struct DirectorBattleSample
+{
+    int turns = 0;
+    int avg_party_hp_pct = kPercent;
+    int ko_count = 0;
+    bool party_wiped = false;
+    bool escaped_struggle = false;
+    bool is_boss = false;
+    bool is_scripted = false;
+};
+
+struct DragonTrialDirectorState
+{
+    DirectorPhase phase = DirectorPhase::Disabled;
+    int baseline_tier = kWorldTierNeutral;
+    int active_tier = kWorldTierNeutral;
+    int stomp_streak = 0;
+    int struggle_streak = 0;
+    int cooldown_battles = 0;
+};
+
+[[nodiscard]] constexpr int DirectorStompThreshold(int mode) noexcept
+{
+    switch (mode)
+    {
+    case kDirectorGentle:
+        return kDirectorStompStreakGentle;
+    case kDirectorStandard:
+        return kDirectorStompStreakStandard;
+    case kDirectorAggressive:
+        return kDirectorStompStreakAggressive;
+    default:
+        return kDirectorStompStreakGentle;
+    }
+}
+
+constexpr void ResetDirectorDisabled(DragonTrialDirectorState& state) noexcept
+{
+    state.active_tier = std::clamp(state.baseline_tier, kWorldTierMin, kWorldTierMax);
+    state.phase = DirectorPhase::Disabled;
+    state.stomp_streak = 0;
+    state.struggle_streak = 0;
+    state.cooldown_battles = 0;
+}
+
+constexpr void EnterDirectorShift(DragonTrialDirectorState& state, int delta,
+                                  DirectorPhase shift_phase) noexcept
+{
+    state.active_tier = std::clamp(state.active_tier + delta, kWorldTierMin, kWorldTierMax);
+    state.phase = shift_phase;
+    state.stomp_streak = 0;
+    state.struggle_streak = 0;
+    state.cooldown_battles = kDirectorCooldownBattles;
+}
+
+[[nodiscard]] constexpr bool IsCleanStompSample(const DirectorBattleSample& sample) noexcept
+{
+    return sample.turns <= kDirectorStompTurnsMax &&
+           sample.avg_party_hp_pct >= kDirectorStompHpMinPct && sample.ko_count == 0 &&
+           !sample.party_wiped;
+}
+
+[[nodiscard]] constexpr bool IsGruelingWinSample(const DirectorBattleSample& sample) noexcept
+{
+    return sample.ko_count >= kDirectorGruelingKoMin ||
+           sample.avg_party_hp_pct < kDirectorGruelingHpMaxPct ||
+           sample.turns >= kDirectorGruelingTurnsMin;
+}
+
+constexpr void ApplyDirectorBattleOutcome(DragonTrialDirectorState& state, int mode,
+                                          const DirectorBattleSample& sample) noexcept
+{
+    if (sample.party_wiped || sample.escaped_struggle)
+    {
+        EnterDirectorShift(state, -1, DirectorPhase::Relief);
+        return;
+    }
+    if (IsCleanStompSample(sample))
+    {
+        state.struggle_streak = 0;
+        ++state.stomp_streak;
+        if (state.stomp_streak >= DirectorStompThreshold(mode))
+        {
+            EnterDirectorShift(state, 1, DirectorPhase::Escalating);
+            return;
+        }
+        state.phase = DirectorPhase::Steady;
+        return;
+    }
+    if (IsGruelingWinSample(sample))
+    {
+        state.stomp_streak = 0;
+        ++state.struggle_streak;
+        if (state.struggle_streak >= kDirectorGruelingStreakThreshold)
+        {
+            EnterDirectorShift(state, -1, DirectorPhase::Relief);
+            return;
+        }
+        state.phase = DirectorPhase::Steady;
+        return;
+    }
+    state.stomp_streak = 0;
+    state.struggle_streak = 0;
+    state.phase = DirectorPhase::Steady;
+}
+
+constexpr void StepDragonTrialDirector(DragonTrialDirectorState& state, int mode,
+                                       const DirectorBattleSample& sample) noexcept
+{
+    if (mode <= kDirectorOff || mode > kMaxDirectorMode)
+    {
+        ResetDirectorDisabled(state);
+        return;
+    }
+    if (sample.is_scripted)
+    {
+        return;
+    }
+    if (state.phase == DirectorPhase::Disabled)
+    {
+        state.active_tier = std::clamp(state.baseline_tier, kWorldTierMin, kWorldTierMax);
+        state.phase = DirectorPhase::Calibrating;
+    }
+    if (state.cooldown_battles > 0)
+    {
+        --state.cooldown_battles;
+        state.phase =
+            (state.cooldown_battles == 0) ? DirectorPhase::Steady : DirectorPhase::Cooldown;
+        return;
+    }
+    ApplyDirectorBattleOutcome(state, mode, sample);
+}
+
 } // namespace runtime::detail
