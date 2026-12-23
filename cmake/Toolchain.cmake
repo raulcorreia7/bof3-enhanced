@@ -313,6 +313,14 @@ else()
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         target_compile_options(bof3_warnings INTERFACE $<$<COMPILE_LANGUAGE:C,CXX>:-Wsign-conversion -Wno-nullability-extension>)
     endif()
+    if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
+        # MinGW GCC 13 -O3 emits false-positive -Warray-bounds and -Wstringop-overflow on
+        # libstdc++ std::vector<std::string> growth paths.
+        target_compile_options(
+            bof3_warnings
+            INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-Wno-array-bounds -Wno-stringop-overflow>
+        )
+    endif()
     set(_bof3_port_rel_flags
         -fno-omit-frame-pointer
         -ffunction-sections
