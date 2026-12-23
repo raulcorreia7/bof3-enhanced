@@ -128,14 +128,22 @@ class WorkflowValidationTest(unittest.TestCase):
         inputs = on_section["workflow_call"]["inputs"]
         self.assertEqual(inputs["skip_release_duplicates"]["type"], "boolean")
         self.assertIs(inputs["skip_release_duplicates"]["default"], False)
-        for job_name in ("windows-build", "android", "macos", "linux-asan", "linux-clang"):
+        for job_name in (
+            "linux-build",
+            "linux-lint",
+            "windows-build",
+            "android",
+            "macos",
+            "linux-asan",
+            "linux-clang",
+        ):
             self.assertIn(
                 "inputs.skip_release_duplicates != true",
                 str(check_doc["jobs"][job_name]["if"]),
                 job_name,
             )
         self.assertIs(release_doc["jobs"]["ci"]["with"]["skip_release_duplicates"], True)
-        self.assertEqual(check_doc["jobs"]["linux-lint"]["strategy"]["max-parallel"], 4)
+        self.assertEqual(check_doc["jobs"]["linux-lint"]["strategy"]["max-parallel"], 8)
 
         for wf_name, doc in (("check.yml", check_doc), ("release.yml", release_doc)):
             for job_name, job in doc["jobs"].items():
