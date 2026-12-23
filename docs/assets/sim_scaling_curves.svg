@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="480" viewBox="0 0 960 480" role="img" aria-label="Scaling Curves vs Myria (Lv 3 to 255)">
+<style>text{font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;}</style>
+<rect width="960" height="480" rx="12" fill="#0f172a"/>
+<text x="32" y="38" fill="#e2e8f0" font-size="20" font-weight="700">Scaling Curves vs Myria (Lv 3 to 255)</text>
+<text x="32" y="60" fill="#94a3b8" font-size="12.5">Ryu with exact retail g_LevelGrowth + gear, Tiered Bosses, Modern RNG, DT=0. Solid: Overdrive Off, Dashed: Overdrive On.</text>
+<rect x="72" y="92" width="720" height="324" rx="6" fill="#1e293b"/>
+<line x1="72" y1="416.0" x2="792" y2="416.0" stroke="#334155"/>
+<text x="62" y="420.0" fill="#94a3b8" font-size="11" text-anchor="end">0h</text>
+<line x1="72" y1="351.2" x2="792" y2="351.2" stroke="#334155"/>
+<text x="62" y="355.2" fill="#94a3b8" font-size="11" text-anchor="end">5h</text>
+<line x1="72" y1="286.4" x2="792" y2="286.4" stroke="#334155"/>
+<text x="62" y="290.4" fill="#94a3b8" font-size="11" text-anchor="end">10h</text>
+<line x1="72" y1="221.6" x2="792" y2="221.6" stroke="#334155"/>
+<text x="62" y="225.6" fill="#94a3b8" font-size="11" text-anchor="end">15h</text>
+<line x1="72" y1="156.8" x2="792" y2="156.8" stroke="#334155"/>
+<text x="62" y="160.8" fill="#94a3b8" font-size="11" text-anchor="end">20h</text>
+<line x1="72" y1="92.0" x2="792" y2="92.0" stroke="#334155"/>
+<text x="62" y="96.0" fill="#94a3b8" font-size="11" text-anchor="end">25h</text>
+<line x1="72.0" y1="92" x2="72.0" y2="416" stroke="#334155" stroke-opacity="0.45"/>
+<text x="72.0" y="436" fill="#94a3b8" font-size="11" text-anchor="middle">3</text>
+<line x1="137.5" y1="92" x2="137.5" y2="416" stroke="#334155" stroke-opacity="0.45"/>
+<text x="137.5" y="436" fill="#94a3b8" font-size="11" text-anchor="middle">5</text>
+<line x1="202.9" y1="92" x2="202.9" y2="416" stroke="#334155" stroke-opacity="0.45"/>
+<text x="202.9" y="436" fill="#94a3b8" font-size="11" text-anchor="middle">10</text>
+<line x1="268.4" y1="92" x2="268.4" y2="416" stroke="#334155" stroke-opacity="0.45"/>
+<text x="268.4" y="436" fill="#94a3b8" font-size="11" text-anchor="middle">15</text>
+<line x1="333.8" y1="92" x2="333.8" y2="416" stroke="#334155" stroke-opacity="0.45"/>
+<text x="333.8" y="436" fill="#94a3b8" font-size="11" text-anchor="middle">24</text>
+<line x1="399.3" y1="92" x2="399.3" y2="416" stroke="#334155" stroke-opacity="0.45"/>
+<text x="399.3" y="436" fill="#94a3b8" font-size="11" text-anchor="middle">30</text>
+<line x1="464.7" y1="92" x2="464.7" y2="416" stroke="#334155" stroke-opacity="0.45"/>
+<text x="464.7" y="436" fill="#94a3b8" font-size="11" text-anchor="middle">40</text>
+<line x1="530.2" y1="92" x2="530.2" y2="416" stroke="#334155" stroke-opacity="0.45"/>
+<text x="530.2" y="436" fill="#94a3b8" font-size="11" text-anchor="middle">50</text>
+<line x1="595.6" y1="92" x2="595.6" y2="416" stroke="#334155" stroke-opacity="0.45"/>
+<text x="595.6" y="436" fill="#94a3b8" font-size="11" text-anchor="middle">70</text>
+<line x1="661.1" y1="92" x2="661.1" y2="416" stroke="#334155" stroke-opacity="0.45"/>
+<text x="661.1" y="436" fill="#94a3b8" font-size="11" text-anchor="middle">99</text>
+<line x1="726.5" y1="92" x2="726.5" y2="416" stroke="#334155" stroke-opacity="0.45"/>
+<text x="726.5" y="436" fill="#94a3b8" font-size="11" text-anchor="middle">150</text>
+<line x1="792.0" y1="92" x2="792.0" y2="416" stroke="#334155" stroke-opacity="0.45"/>
+<text x="792.0" y="436" fill="#94a3b8" font-size="11" text-anchor="middle">255</text>
+<text x="432.0" y="460" fill="#94a3b8" font-size="12" text-anchor="middle">Party / Enemy Level Checkpoint</text>
+<text x="20" y="254.0" fill="#94a3b8" font-size="12" text-anchor="middle" transform="rotate(-90 20 254.0)">Hits to Kill (P -&gt; Myria)</text>
+<path d="M72.0,283.4 L137.5,250.6 L202.9,200.1 L268.4,172.7 L333.8,147.7 L399.3,138.3 L464.7,126.7 L530.2,170.7 L595.6,194.5 L661.1,209.7 L726.5,245.8 L792.0,279.5" fill="none" stroke="#94a3b8" stroke-width="2.2" stroke-opacity="1.0"/>
+<path d="M72.0,284.1 L137.5,253.5 L202.9,205.8 L268.4,182.2 L333.8,164.8 L399.3,153.8 L464.7,160.7 L530.2,188.6 L595.6,209.8 L661.1,228.5 L726.5,259.4 L792.0,292.2" fill="none" stroke="#94a3b8" stroke-width="2.2" stroke-opacity="0.78" stroke-dasharray="6,4"/>
+<line x1="814" y1="110" x2="840" y2="110" stroke="#94a3b8" stroke-width="2.5"/>
+<text x="848" y="114" fill="#e2e8f0" font-size="12">Classic</text>
+<path d="M72.0,286.4 L137.5,253.7 L202.9,208.6 L268.4,184.7 L333.8,165.1 L399.3,154.5 L464.7,149.7 L530.2,190.5 L595.6,214.3 L661.1,232.4 L726.5,268.1 L792.0,298.8" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-opacity="1.0"/>
+<path d="M72.0,289.8 L137.5,259.3 L202.9,216.0 L268.4,192.8 L333.8,175.5 L399.3,171.3 L464.7,179.5 L530.2,208.5 L595.6,228.2 L661.1,246.9 L726.5,283.2 L792.0,311.0" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-opacity="0.78" stroke-dasharray="6,4"/>
+<line x1="814" y1="134" x2="840" y2="134" stroke="#38bdf8" stroke-width="2.5"/>
+<text x="848" y="138" fill="#e2e8f0" font-size="12">Balanced</text>
+<path d="M72.0,284.3 L137.5,254.6 L202.9,208.5 L268.4,183.8 L333.8,167.7 L399.3,155.4 L464.7,160.7 L530.2,195.9 L595.6,216.4 L661.1,237.5 L726.5,275.9 L792.0,311.8" fill="none" stroke="#34d399" stroke-width="2.2" stroke-opacity="1.0"/>
+<path d="M72.0,287.8 L137.5,257.2 L202.9,213.2 L268.4,191.8 L333.8,178.7 L399.3,171.6 L464.7,194.3 L530.2,216.7 L595.6,233.1 L661.1,251.5 L726.5,287.4 L792.0,322.0" fill="none" stroke="#34d399" stroke-width="2.2" stroke-opacity="0.78" stroke-dasharray="6,4"/>
+<line x1="814" y1="158" x2="840" y2="158" stroke="#34d399" stroke-width="2.5"/>
+<text x="848" y="162" fill="#e2e8f0" font-size="12">Dynamic</text>
+<path d="M72.0,273.4 L137.5,238.7 L202.9,189.3 L268.4,160.6 L333.8,134.2 L399.3,121.0 L464.7,138.7 L530.2,170.8 L595.6,193.0 L661.1,208.1 L726.5,249.9 L792.0,290.8" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-opacity="1.0"/>
+<path d="M72.0,277.7 L137.5,242.1 L202.9,192.4 L268.4,168.2 L333.8,149.0 L399.3,142.2 L464.7,177.0 L530.2,195.7 L595.6,217.1 L661.1,228.3 L726.5,265.8 L792.0,301.6" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-opacity="0.78" stroke-dasharray="6,4"/>
+<line x1="814" y1="182" x2="840" y2="182" stroke="#f59e0b" stroke-width="2.5"/>
+<text x="848" y="186" fill="#e2e8f0" font-size="12">Tactical</text>
+<path d="M72.0,285.9 L137.5,254.6 L202.9,212.9 L268.4,190.5 L333.8,177.7 L399.3,167.8 L464.7,198.7 L530.2,216.7 L595.6,232.0 L661.1,252.2 L726.5,289.3 L792.0,322.6" fill="none" stroke="#f43f5e" stroke-width="2.2" stroke-opacity="1.0"/>
+<path d="M72.0,288.7 L137.5,257.0 L202.9,216.7 L268.4,198.9 L333.8,186.6 L399.3,179.9 L464.7,225.1 L530.2,234.4 L595.6,250.2 L661.1,263.5 L726.5,296.8 L792.0,330.7" fill="none" stroke="#f43f5e" stroke-width="2.2" stroke-opacity="0.78" stroke-dasharray="6,4"/>
+<line x1="814" y1="206" x2="840" y2="206" stroke="#f43f5e" stroke-width="2.5"/>
+<text x="848" y="210" fill="#e2e8f0" font-size="12">Overdrive</text>
+<line x1="814" y1="242" x2="840" y2="242" stroke="#e2e8f0" stroke-width="2"/>
+<text x="848" y="246" fill="#94a3b8" font-size="11.5">Overdrive Off</text>
+<line x1="814" y1="262" x2="840" y2="262" stroke="#e2e8f0" stroke-width="2" stroke-dasharray="6,4"/>
+<text x="848" y="266" fill="#94a3b8" font-size="11.5">Overdrive On</text>
+</svg>

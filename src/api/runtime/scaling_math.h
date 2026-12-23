@@ -29,7 +29,6 @@ enum class EnemyEncounterTier : std::uint8_t
 inline constexpr int kBossScalingNative = 0;
 inline constexpr int kBossScalingMatched = 1;
 inline constexpr int kBossScalingTiered = 2;
-inline constexpr int kBossScalingDefault = kBossScalingTiered;
 inline constexpr int kMaxBossScalingMode = 2;
 
 inline constexpr int kEnemyPackOff = 0;
@@ -573,7 +572,6 @@ inline constexpr double kBossAgiExponent = kMajorBossTierExponents.agility;
 inline constexpr double kBossAbilityExponent = kMajorBossTierExponents.ability;
 inline constexpr double kBossDragonTrialHpBonusPerTier = 0.015;
 inline constexpr double kBossDragonTrialOffBonusPerTier = 0.008;
-inline constexpr double kBossDragonTrialBonusPerTier = kBossDragonTrialHpBonusPerTier;
 inline constexpr std::int64_t kBossRewardBonusPct = 25;
 inline constexpr double kEnemyExpExponent = 2.00;
 inline constexpr double kEnemyZennyExponent = 1.60;
@@ -592,7 +590,6 @@ inline constexpr double kCritAgiHalfK = 220.0;
 inline constexpr double kTurnSpeedMaxBonusPct = 20.0;
 inline constexpr double kTurnSpeedHalfK = 240.0;
 inline constexpr double kOverdriveCapBonusPct = 20.0;
-inline constexpr double kOverdriveCritBonusPct = 6.0;
 inline constexpr std::int32_t kOverdriveSpellCritBonusPct = 4;
 inline constexpr std::int32_t kOverdriveComebackBonusPct = 6;
 inline constexpr std::int32_t kOverdrivePartyEdgeBonusPct = 4;
@@ -616,12 +613,10 @@ inline constexpr std::int64_t kMagicIntSoftCap = 200;
 inline constexpr std::int64_t kMagicIntDivisor = 400;
 inline constexpr std::int64_t kHealIntSoftCap = 200;
 inline constexpr std::int64_t kHealIntDivisor = 400;
-inline constexpr std::int64_t kApDrainIntDivisor = 800; // 0.5x dampened vs magic damage
 inline constexpr std::int64_t kSkillStatSoftCap = 250;
 inline constexpr std::int64_t kSkillPwrDivisor = 500;
 inline constexpr std::int64_t kSkillAgiHalfDivisor = 2;
 inline constexpr std::int64_t kBreathHpSoftCap = 1200;
-inline constexpr std::int64_t kBreathHpDivisor = 2400;
 inline constexpr std::int64_t kConsumableIntScaleFactor = 2; // 0.5x dampened INT bonus vs spells
 inline constexpr std::int64_t kRetailPoolRefHp = 999;
 inline constexpr std::int64_t kRetailPoolRefAp = 999;
@@ -1631,12 +1626,6 @@ ScaleCombatPercentWithCurve(std::int64_t raw_stat, std::int64_t soft_cap, std::i
     default:
         return e.intelligence;
     }
-}
-
-[[nodiscard]] constexpr double EnemyStatExponent(EnemyStatKind kind, bool is_boss = false) noexcept
-{
-    return EnemyStatExponentForTier(kind, is_boss ? EnemyEncounterTier::MajorBoss
-                                                  : EnemyEncounterTier::Normal);
 }
 
 [[nodiscard]] constexpr double BossDragonTrialMult(int tier, bool is_boss) noexcept
