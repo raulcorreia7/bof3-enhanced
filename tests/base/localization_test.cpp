@@ -203,9 +203,14 @@ bool CheckDecoder()
 
 bool CheckGameFontCoverage()
 {
-    static constexpr std::array<char32_t, 26> kSamples{
-        U'A', U'z', U'0', U'9', U'á', U'ã', U'ç', U'é', U'ñ', U'ü', U'ß', U'Ł', U'ł',
-        U'č', U'ž', U'ș', U'ț', U'ğ', U'Д', U'Ж', U'ж', U'я', U'Ё', U'Ω', U'π', U'。',
+    static constexpr std::array<char32_t, 52> kSamples{
+        U'A', U'z', U'0', U'9', U'á', U'ã', U'ç', U'é', U'ñ', U'ü', U'ß', U'ª', U'º',
+        U'¿', U'¡', U'Ł', U'ł', U'č', U'ž', U'ș', U'ț', U'ğ', U'Ľ', U'ľ', U'Ơ', U'ơ',
+        U'Ư', U'ư', U'Ạ', U'ả', U'Д', U'Ж', U'ж', U'я', U'Ё', U'Є', U'І', U'Ї', U'Ґ',
+        U'ґ', U'Ђ', U'ђ', U'Љ', U'Њ', U'Ω', U'π', U'θ', U'ψ', U'«', U'»', U'€', U'♥',
+    };
+    static constexpr std::array<char32_t, 12> kSymbols{
+        U'“', U'”', U'‘', U'’', U'…', U'£', U'¥', U'×', U'÷', U'°', U'★', U'♪',
     };
     for (const char32_t cp : kSamples)
     {
@@ -213,6 +218,15 @@ bool CheckGameFontCoverage()
         if (glyph == nullptr || glyph->width != kGamePixelGlyphWidth || glyph->advance < 3 ||
             glyph->advance > 8)
         {
+            std::fprintf(stderr, "Missing/invalid glyph U+%04X\n", static_cast<unsigned>(cp));
+            return false;
+        }
+    }
+    for (const char32_t cp : kSymbols)
+    {
+        if (LookupGamePixelGlyph(cp) == nullptr)
+        {
+            std::fprintf(stderr, "Missing symbol glyph U+%04X\n", static_cast<unsigned>(cp));
             return false;
         }
     }
@@ -221,6 +235,46 @@ bool CheckGameFontCoverage()
     const auto blue = GameTextPaletteColor(3);
     const auto shadow = GameTextShadowColor();
     return ivory.r > 0.9F && red.r > red.b && blue.b > blue.r && shadow.a > 0.8F;
+}
+
+bool CheckThirteenLocaleCorpusCoverage()
+{
+    static constexpr std::array<std::string_view, 13> kLocaleSamples{{
+        "Settings: Save & Load «OK» … 100% ♥ ★ ♪",
+        "Definições: Poção, Coração, Ação, 1ª/2ª opção «sim»",
+        "Configurações: Atenção, Vídeo, Função, 1º lugar",
+        "Ajustes: ¡Cuidado! ¿Seguro? Niño, Español, acción",
+        "Paramètres : Épée, Château, Français, « oui », €",
+        "Einstellungen: Größe, Straße,Grüße, Öffnen, Zurück",
+        "Impostazioni: Più, Già, Così, Perché, È pronto",
+        "Ustawienia: Łódź, Żółć, Źdźbło, Gęś, Ćwiczenie",
+        "Настройки: Дыхание Огня III, Дракон, Ёлка, «да»",
+        "設定：やくそう、セーブ、ロード。",
+        "설정: 아이템, 저장, 불러오기",
+        "设置：药草，存档，读档。",
+        "設定：藥草，存檔，讀檔。",
+    }};
+    for (std::size_t idx = 0U; idx < kLocaleSamples.size(); ++idx)
+    {
+        const std::string_view sample = kLocaleSamples[idx];
+        const bool expect_pixel = idx < 9U;
+        std::size_t pos = 0U;
+        while (pos < sample.size())
+        {
+            const char32_t cp = NextUTF8Codepoint(sample, pos);
+            if (cp == kReplacementCodepoint)
+            {
+                return false;
+            }
+            if (expect_pixel && !HasGamePixelGlyph(cp))
+            {
+                std::fprintf(stderr, "Locale sample %zu missing pixel glyph U+%04X\n", idx,
+                             static_cast<unsigned>(cp));
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 bool CheckFont()
@@ -789,7 +843,7 @@ int main(int argc, char** argv)
         std::fputs("UTF-8 scalar traversal failed\n", stderr);
         return 1;
     }
-    if (!CheckGameFontCoverage())
+    if (!CheckGameFontCoverage() || !CheckThirteenLocaleCorpusCoverage())
     {
         std::fputs("Built-in BOF3 pixel font coverage failed\n", stderr);
         return 1;

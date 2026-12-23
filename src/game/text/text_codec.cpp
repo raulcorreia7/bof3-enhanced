@@ -345,4 +345,39 @@ bool SameTextControls(std::string_view original, std::string_view translated)
         }
     }
 }
+
+bool HasBalancedControls(std::string_view text)
+{
+    while (true)
+    {
+        const auto marker = NextMarker(text);
+        if (!marker)
+        {
+            return false;
+        }
+        if (marker->empty())
+        {
+            return true;
+        }
+    }
+}
+
+std::string FormatControlMarkers(std::string_view text)
+{
+    std::string out;
+    while (true)
+    {
+        const auto marker = NextMarker(text);
+        if (!marker || marker->empty())
+        {
+            break;
+        }
+        if (!out.empty())
+        {
+            out += ' ';
+        }
+        out += *marker;
+    }
+    return out;
+}
 }

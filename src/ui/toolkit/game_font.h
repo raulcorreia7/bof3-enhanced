@@ -47,7 +47,8 @@ struct UpscaledGlyphMask
 };
 
 /// Returns the built-in BOF3-style 8x12 pixel glyph for ASCII, Latin-1 Supplement,
-/// Latin Extended-A, Greek, Cyrillic, and common CJK/typographic punctuation,
+/// Latin Extended-A/B (including Vietnamese), Greek, Cyrillic (including Ukrainian and Serbian),
+/// smart quotes, currency, RPG symbols, and common CJK punctuation,
 /// or nullptr when the caller should fall back to a .hex bitmap font or TTF.
 [[nodiscard]] const GamePixelGlyph* LookupGamePixelGlyph(char32_t cp) noexcept;
 
