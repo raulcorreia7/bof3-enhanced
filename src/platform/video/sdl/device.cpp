@@ -13,11 +13,14 @@
 #include "platform/video/shader_hot_reload.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
+#include "platform/video/visual_fx_system.h"
 #include "platform/video/weather_particles.h"
+#include "platform/video/widescreen.h"
 #include "platform/window/host.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -308,6 +311,7 @@ void ResetLazyPipelinesAfterReload()
     {
         pipe.Reset();
     }
+    ActiveGPU().tex_cache.upscale_compute_pipe_failed.fill(false);
 }
 
 bool CreatePipelines()
@@ -327,6 +331,13 @@ bool CreatePipelines()
 SDL_GPUPresentMode SelectPresentMode(SDL_GPUDevice* dev, SDL_Window* window, bool enable,
                                      bool allow_immediate)
 {
+#ifdef __ANDROID__
+    (void)dev;
+    (void)window;
+    (void)enable;
+    (void)allow_immediate;
+    return SDL_GPU_PRESENTMODE_VSYNC;
+#else
     if (enable)
     {
         return SDL_GPU_PRESENTMODE_VSYNC;
@@ -341,6 +352,7 @@ SDL_GPUPresentMode SelectPresentMode(SDL_GPUDevice* dev, SDL_Window* window, boo
         return SDL_GPU_PRESENTMODE_IMMEDIATE;
     }
     return SDL_GPU_PRESENTMODE_VSYNC;
+#endif
 }
 
 SDL_GPUSwapchainComposition SelectSwapchainComposition(SDL_GPUDevice* dev, SDL_Window* window,
@@ -348,7 +360,12 @@ SDL_GPUSwapchainComposition SelectSwapchainComposition(SDL_GPUDevice* dev, SDL_W
                                                        HdrSwapchainMode& hdr_mode)
 {
     hdr_mode = HdrSwapchainMode::Sdr;
-    if (hdr_cfg.mode == HdrMode::Off)
+#ifdef __ANDROID__
+    const bool allow_hdr = hdr_cfg.mode == HdrMode::On;
+#else
+    const bool allow_hdr = hdr_cfg.mode != HdrMode::Off;
+#endif
+    if (!allow_hdr)
     {
         return SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
     }
@@ -382,7 +399,7 @@ bool SetDriverVsync(bool enable, bool allow_immediate)
     if (static_cast<int>(mode) == gpu.present.applied_present_mode &&
         static_cast<int>(composition) == gpu.present.applied_swapchain_composition)
     {
-        return enable;
+        return mode == SDL_GPU_PRESENTMODE_VSYNC;
     }
     if (!SDL_SetGPUSwapchainParameters(dev, gpu.res.window, composition, mode))
     {
@@ -401,7 +418,7 @@ bool SetDriverVsync(bool enable, bool allow_immediate)
     gpu.present.applied_present_mode = static_cast<int>(mode);
     gpu.present.applied_swapchain_composition = static_cast<int>(composition);
     gpu.present.active_hdr_mode = hdr_mode;
-    return enable;
+    return mode == SDL_GPU_PRESENTMODE_VSYNC;
 }
 
 void ReleasePostAndPresentTargets()
@@ -425,6 +442,7 @@ void ReleasePostAndPresentTargets()
     {
         pipe.Reset();
     }
+    ActiveGPU().tex_cache.upscale_compute_pipe_failed.fill(false);
     ActiveGPU().targets.present_tex.Reset();
     ActiveGPU().targets.present_tex_w = 0;
     ActiveGPU().targets.present_tex_h = 0;
@@ -498,6 +516,7 @@ bool DriverContainsInsensitive(std::string_view driver, std::string_view needle)
                                            { return to_lower(a) == to_lower(b); });
     return !found.empty();
 }
+} // namespace
 
 GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps) noexcept
 {
@@ -517,6 +536,8 @@ GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps) noexcept
     return GpuFeatureTier::Standard;
 }
 
+namespace
+{
 GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool headless) noexcept
 {
     GpuFeatureCapabilities caps{};
@@ -844,6 +865,15 @@ SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::u
 
 void WarmDeferredPipelines()
 {
+#ifdef __ANDROID__
+    constexpr bool kIsAndroid = true;
+#else
+    constexpr bool kIsAndroid = false;
+#endif
+    if (!ShouldWarmDeferredPipelines(kIsAndroid, ActiveGPU().present.feature_caps.tier))
+    {
+        return;
+    }
     // Scene lighting and field effects are optional, so these pipelines would otherwise compile
     // during the first gameplay frame that enables them.
     constexpr SDL_GPUTextureFormat kPostFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -958,8 +988,8 @@ bool NeedsDisplayTarget(unsigned logical_res) noexcept
 {
     const GPUContext& g = ActiveGPU();
     return logical_res > 1U || g.present.aa_mode != AntiAliasMode::Off || g.present.color_24bit ||
-           g.present.tex_3d_filter != 0 || g.present.dither_setting != 0 ||
-           g.present.texture_scale > 1;
+           g.present.tex_3d_filter != 0 || g.present.pixel_art_smoothing != 0 ||
+           g.present.dither_setting != 0 || g.present.texture_scale > 1;
 }
 
 unsigned TargetRenderScaleFor(unsigned logical_res) noexcept
@@ -970,7 +1000,8 @@ unsigned TargetRenderScaleFor(unsigned logical_res) noexcept
         scale = std::min(logical_res * 2U, kMaxInternalRes);
     }
     const unsigned max_dim = static_cast<unsigned>(std::max(kVRAMWidth, WideLogicalWidth()));
-    while (scale > 1U && max_dim * scale > kMaxTextureDim)
+    const unsigned tex_limit = EffectiveMaxTextureDim();
+    while (scale > 1U && max_dim * scale > tex_limit)
     {
         --scale;
     }
@@ -1061,17 +1092,21 @@ void ReleaseMsaaPipelines()
     ActiveGPU().res.msaa_pipe_samples = SDL_GPU_SAMPLECOUNT_1;
 }
 
+SDL_GPUTextureFormat SelectLinearLightFormat(bool supports_hdr_float) noexcept
+{
+    return supports_hdr_float ? SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
+                              : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+}
+
 SDL_GPUTextureFormat LinearLightFormat() noexcept
 {
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
     constexpr SDL_GPUTextureFormat kHdrFmt = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
-    if (dev != nullptr && SDL_GPUTextureSupportsFormat(dev, kHdrFmt, SDL_GPU_TEXTURETYPE_2D,
+    const bool supports_hdr =
+        dev != nullptr && SDL_GPUTextureSupportsFormat(dev, kHdrFmt, SDL_GPU_TEXTURETYPE_2D,
                                                        SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
-                                                           SDL_GPU_TEXTUREUSAGE_SAMPLER))
-    {
-        return kHdrFmt;
-    }
-    return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+                                                           SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    return SelectLinearLightFormat(supports_hdr);
 }
 
 SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
@@ -1145,8 +1180,7 @@ void ConfigureVSync(double target_fps)
     if (ActiveGPU().present.vsync_mode == PSYZ_VSYNC_OFF ||
         ActiveGPU().present.vsync_mode == PSYZ_VSYNC_LIMITLESS)
     {
-        SetDriverVsync(false, true);
-        ActiveGPU().present.use_driver_vsync = false;
+        ActiveGPU().present.use_driver_vsync = SetDriverVsync(false, true);
         return;
     }
     ActiveGPU().present.use_driver_vsync = SetDriverVsync(true, false);
@@ -1158,8 +1192,7 @@ void ConfigureVSync(double target_fps)
     if (ActiveGPU().present.vsync_mode != PSYZ_VSYNC_ON && target_fps > 0.0 &&
         std::abs(detected - target_fps) / target_fps > kRefreshTolerance)
     {
-        SetDriverVsync(false, true);
-        ActiveGPU().present.use_driver_vsync = false;
+        ActiveGPU().present.use_driver_vsync = SetDriverVsync(false, true);
         core::Log::Info(
             "psyz", "display {:.2f} Hz differs from sim target {:.2f} Hz; using software pacing",
             detected, target_fps);
@@ -1226,6 +1259,39 @@ bool CreateWeatherIndexBuffer()
     return true;
 }
 
+const char* SdlErrorOrUnknown() noexcept
+{
+    const char* err = SDL_GetError();
+    return (err != nullptr && err[0] != '\0') ? err : "unknown error";
+}
+
+bool InitGPUResources(SDL_Window* window, bool headless)
+{
+    if (!CreateDeviceAndSwapchain(window, headless))
+    {
+        return false;
+    }
+    if (!CreateBuffersAndTextures())
+    {
+        SetHostInitError(
+            std::format("Failed to create GPU buffers and textures ({}).", SdlErrorOrUnknown()));
+        return false;
+    }
+    if (!CreateWeatherIndexBuffer())
+    {
+        SetHostInitError(
+            std::format("Failed to create weather index buffer ({}).", SdlErrorOrUnknown()));
+        return false;
+    }
+    if (!CreatePipelines())
+    {
+        SetHostInitError(
+            std::format("Failed to create GPU graphics pipelines ({}).", SdlErrorOrUnknown()));
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 bool InitGPUDevice(SDL_Window* window, bool headless)
@@ -1235,8 +1301,7 @@ bool InitGPUDevice(SDL_Window* window, bool headless)
         return ActiveGPU().res.init_ok;
     }
     ActiveGPU().res.initialized = true;
-    if (!CreateDeviceAndSwapchain(window, headless) || !CreateBuffersAndTextures() ||
-        !CreateWeatherIndexBuffer() || !CreatePipelines())
+    if (!InitGPUResources(window, headless))
     {
         return false;
     }
@@ -1303,13 +1368,51 @@ void GPUNotifyWindowResized(int width, int height)
     ActiveGPU().present.win_h = height;
 }
 
+namespace
+{
+std::atomic<std::uint64_t> s_display_config_gen{0U};
+} // namespace
+
 void GPUNotifyDisplayChanged()
 {
+    s_display_config_gen.fetch_add(1U, std::memory_order_release);
     if (ActiveGPU().res.init_ok)
     {
         ActiveGPU().present.vsync_dirty = true;
     }
 }
+
+namespace
+{
+void InvalidateStaleSwapchainPipelines(GPUContext& gpu) noexcept
+{
+    if (!gpu.res.window_claim || gpu.res.window == nullptr)
+    {
+        return;
+    }
+    const SDL_GPUTextureFormat sc_fmt =
+        SDL_GetGPUSwapchainTextureFormat(gpu.res.device.get(), gpu.res.window);
+    if (sc_fmt == SDL_GPU_TEXTUREFORMAT_INVALID)
+    {
+        return;
+    }
+    for (std::size_t i = 0U; i < kPresentPipelineCacheCount; ++i)
+    {
+        if (gpu.res.present_pipe_formats[i] != SDL_GPU_TEXTUREFORMAT_INVALID &&
+            gpu.res.present_pipe_formats[i] != sc_fmt)
+        {
+            gpu.res.present_pipes[i].Reset();
+            gpu.res.present_pipe_formats[i] = SDL_GPU_TEXTUREFORMAT_INVALID;
+        }
+    }
+    if (gpu.res.weather_pipe_format != SDL_GPU_TEXTUREFORMAT_INVALID &&
+        gpu.res.weather_pipe_format != sc_fmt)
+    {
+        gpu.res.weather_pipe.Reset();
+        gpu.res.weather_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    }
+}
+} // namespace
 
 void GPUNotifyLifecycleEvent(bool entering_background)
 {
@@ -1318,16 +1421,28 @@ void GPUNotifyLifecycleEvent(bool entering_background)
     {
         return;
     }
-    if (entering_background)
+    // OnAppEvent may fire from the Android UI thread; record lifecycle state atomically and defer
+    // pipeline invalidation, idle waits, and window queries to the render thread.
+    gpu.res.surface_lifecycle.store(entering_background ? SurfaceLifecycleState::Backgrounded
+                                                        : SurfaceLifecycleState::ResumePending,
+                                    std::memory_order_release);
+}
+
+void ConsumePendingSurfaceResume()
+{
+    auto& gpu = ActiveGPU();
+    if (!gpu.res.device || !gpu.res.init_ok)
     {
-        // Note: OnAppEvent may fire from the Android UI thread; defer heavy flush/wait to the
-        // render thread while clearing stale acquire warnings and flagging swapchain refresh.
-        gpu.res.swapchain_acquire_warned = false;
-        gpu.present.vsync_dirty = true;
         return;
     }
-    gpu.res.swapchain_acquire_warned = false;
-    gpu.present.vsync_dirty = true;
+    SurfaceLifecycleState expected = SurfaceLifecycleState::ResumePending;
+    if (!gpu.res.surface_lifecycle.compare_exchange_strong(expected, SurfaceLifecycleState::Active,
+                                                           std::memory_order_acq_rel,
+                                                           std::memory_order_acquire))
+    {
+        return;
+    }
+    GPUPrepareForSurfaceChange();
     if (gpu.res.window != nullptr)
     {
         int w = 0;
@@ -1339,6 +1454,9 @@ void GPUNotifyLifecycleEvent(bool entering_background)
             gpu.present.win_h = h;
         }
     }
+    gpu.res.swapchain_acquire_warned = false;
+    gpu.present.vsync_dirty = true;
+    InvalidateStaleSwapchainPipelines(gpu);
 }
 
 void GPUPrepareForSurfaceChange()
@@ -1636,6 +1754,10 @@ void ClearLightPages() noexcept
     gpu.present.environment = {};
     gpu.present.light_page_tick = {};
     gpu.present.pending_world_layer = false;
+    ClearBattleImpactPulses();
+    gpu.present.cam_delta_valid = false;
+    gpu.present.micro_foot_valid = false;
+    gpu.present.last_micro_tick = 0U;
 }
 
 SDL_GPUColorTargetBlendState PsxLayerBlendState(std::size_t mode) noexcept
@@ -1701,12 +1823,12 @@ bool EnsureLayerPipelines()
         {6, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
          static_cast<Uint32>(offsetof(GPUVertex, projected))},
     }};
+    const SDL_GPUTextureFormat layer_fmt = LinearLightFormat();
     for (std::size_t i = 0; i < res.psx_layer_pipes.size(); ++i)
     {
-        res.psx_layer_pipes[i] =
-            CreateGraphicsPipeline(vs.Get(), fs.Get(), SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
-                                   SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, sizeof(GPUVertex), kAttribs,
-                                   SDL_GPU_SAMPLECOUNT_1, PsxLayerBlendState(i));
+        res.psx_layer_pipes[i] = CreateGraphicsPipeline(
+            vs.Get(), fs.Get(), layer_fmt, SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, sizeof(GPUVertex),
+            kAttribs, SDL_GPU_SAMPLECOUNT_1, PsxLayerBlendState(i));
         if (!res.psx_layer_pipes[i])
         {
             for (auto& pipe : res.psx_layer_pipes)
@@ -1790,12 +1912,13 @@ bool EnsureWeatherPipeline(SDL_GPUTextureFormat target_fmt)
 bool ClearLayerTargetPage(PostSlot slot, unsigned width, unsigned height, SDL_GPUCommandBuffer* cmd)
 {
     auto& pass_slot = PostPass(slot);
+    const SDL_GPUTextureFormat layer_fmt = LinearLightFormat();
     if (!pass_slot.target || pass_slot.target_w != width || pass_slot.target_h != height ||
-        pass_slot.target_format != SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT)
+        pass_slot.target_format != layer_fmt)
     {
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
-        info.format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+        info.format = layer_fmt;
         info.width = width;
         info.height = height;
         info.layer_count_or_depth = 1U;
@@ -1816,11 +1939,7 @@ bool ClearLayerTargetPage(PostSlot slot, unsigned width, unsigned height, SDL_GP
     color.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
     color.load_op = SDL_GPU_LOADOP_CLEAR;
     color.store_op = SDL_GPU_STOREOP_STORE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr);
-    if (pass != nullptr)
-    {
-        SDL_EndGPURenderPass(pass);
-    }
+    const ScopedRenderPass pass(cmd, &color, 1, nullptr);
     return true;
 }
 
@@ -1875,10 +1994,7 @@ void ClearSceneDepthPage(PostSlot slot, unsigned width, const SDL_Rect& clear)
         color.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
         color.load_op = SDL_GPU_LOADOP_CLEAR;
         color.store_op = SDL_GPU_STOREOP_STORE;
-        if (SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr))
-        {
-            SDL_EndGPURenderPass(pass);
-        }
+        const ScopedRenderPass pass(cmd, &color, 1, nullptr);
     }
 }
 
@@ -1917,6 +2033,60 @@ void ClearAuxLightPages(GPUContext& gpu, std::size_t index, unsigned width, cons
     }
 }
 
+bool IsLuminousExteriorArea(std::uint16_t area_id) noexcept
+{
+    constexpr std::uint16_t kMomoTowerOutside = 42U;
+    constexpr std::uint16_t kMomoTowerTop = 48U;
+    constexpr std::uint16_t kLighthouseOutside = 76U;
+    constexpr std::uint16_t kAngelTowerOutside = 82U;
+    constexpr std::uint16_t kFactoryOutside = 138U;
+    constexpr std::uint16_t kFactoryOutsideSecond = 139U;
+    constexpr std::uint16_t kDragnierSurface = 143U;
+    constexpr std::uint16_t kColonyOutside = 145U;
+    constexpr std::uint16_t kBlackShip = 188U;
+    constexpr std::uint16_t kDevSanctuary = 190U;
+    switch (area_id)
+    {
+    case kMomoTowerOutside:
+    case kMomoTowerTop:
+    case kLighthouseOutside:
+    case kAngelTowerOutside:
+    case kFactoryOutside:
+    case kFactoryOutsideSecond:
+    case kDragnierSurface:
+    case kColonyOutside:
+    case kBlackShip:
+    case kDevSanctuary:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool HasApplicableSceneLightSources(const FieldEnvironment& env) noexcept
+{
+    if ((env.flags & SceneEnvFlagChrysm) != 0U)
+    {
+        return true;
+    }
+    switch (env.region)
+    {
+    case SceneCamp:
+    case SceneMine:
+    case SceneBattle:
+    case SceneOutdoorBattle:
+    case SceneDefault:
+        return true;
+    case SceneMap:
+    case SceneRoad:
+    case SceneWater:
+    case SceneDesert:
+        return false;
+    default:
+        return IsLuminousExteriorArea(env.area_id);
+    }
+}
+
 void BeginLightPage(FieldEnvironment environment)
 {
     auto& gpu = ActiveGPU();
@@ -1941,7 +2111,10 @@ void BeginLightPage(FieldEnvironment environment)
     FillTargetRect(slot.target.Get(), width, kWideBaseHeight, clear, 0, 0, 0);
     gpu.present.light_pages[index] = true;
     gpu.present.light_page_tick[index] = CurrentVideoTick();
-    gpu.present.light_sources[index] = environment.region == SceneCamp;
+    const RadianceLightMode rad_mode = gpu.present.LightMode();
+    gpu.present.light_sources[index] =
+        rad_mode == RadianceLightMode::AllLighting ||
+        (rad_mode == RadianceLightMode::Curated && HasApplicableSceneLightSources(environment));
     gpu.present.material_normal_pages[index] = false;
     gpu.present.battle_reveal_pages[index] = false;
     gpu.present.battle_reveal_midpoint_pages[index] = false;
@@ -2102,16 +2275,18 @@ void ApplyPendingWidescreen()
         SetWidescreenExtraCols(0);
         return;
     }
-    const float horiz = static_cast<float>(gpu.disp_horiz) / kBaseHorizRange;
-    float base_aspect = kAspectFourThirds * horiz;
-    if (gpu.present.present_aspect_mode == AspectMode::ConsolePar)
-    {
-        base_aspect =
-            ConsoleDisplayAspect(gpu.disp_horiz, gpu.present.disp_v_lines, gpu.present.display_pal);
-    }
-    const PresentRect safe = DrawableSafeArea(gpu.present.win_w, gpu.present.win_h);
-    const WidescreenLayout layout =
-        DetectWidescreenLayout(gpu.present.win_w, gpu.present.win_h, safe, base_aspect);
+    const float base_aspect =
+        ResolveBaseDisplayAspect(gpu.present.present_aspect_mode, gpu.disp_horiz,
+                                 gpu.present.disp_v_lines, gpu.present.display_pal);
+    const PresentRect full{0, 0, gpu.present.win_w, gpu.present.win_h};
+    const WidescreenLayout layout = ResolveWidescreenLayout({
+        .mode = kWidescreenModeAuto,
+        .drawable_w = gpu.present.win_w,
+        .drawable_h = gpu.present.win_h,
+        .safe_area = full,
+        .base_aspect = base_aspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
     SetWidescreenExtraCols(layout.extra_cols);
 }
 
@@ -2138,31 +2313,6 @@ constexpr int kDitherOnMode = 2;
 constexpr int kVsyncOffMode = 1;
 constexpr int kVsyncOnMode = 2;
 constexpr int kVsyncLimitlessMode = 3;
-// Minimum gain above base aspect before expanding columns, preventing near-4:3 jitter.
-constexpr double kWidescreenMinAspectGain = 0.025;
-// Maximum relative mismatch allowed for auto-fill to absorb sub-column rounding only.
-constexpr double kWidescreenAutoFillTolerance = 0.02;
-constexpr double kUltrawideAspectThreshold = 2.3;
-
-PresentRect ClampSafeAreaToDrawable(PresentRect safe, int drawable_w, int drawable_h) noexcept
-{
-    if (safe.w <= 0 || safe.h <= 0)
-    {
-        return {0, 0, drawable_w, drawable_h};
-    }
-    const std::int64_t left = std::clamp<std::int64_t>(safe.x, 0, drawable_w);
-    const std::int64_t top = std::clamp<std::int64_t>(safe.y, 0, drawable_h);
-    const std::int64_t right =
-        std::clamp<std::int64_t>(static_cast<std::int64_t>(safe.x) + safe.w, 0, drawable_w);
-    const std::int64_t bottom =
-        std::clamp<std::int64_t>(static_cast<std::int64_t>(safe.y) + safe.h, 0, drawable_h);
-    if (right <= left || bottom <= top)
-    {
-        return {0, 0, drawable_w, drawable_h};
-    }
-    return {static_cast<int>(left), static_cast<int>(top), static_cast<int>(right - left),
-            static_cast<int>(bottom - top)};
-}
 }
 
 using namespace platform::gfx::detail;
@@ -2196,58 +2346,27 @@ void SetAspectMode(int mode)
 WidescreenLayout DetectWidescreenLayout(int drawable_w, int drawable_h, PresentRect safe_area,
                                         float base_aspect, float pixel_aspect_ratio) noexcept
 {
-    if (drawable_w <= 0 || drawable_h <= 0 || !std::isfinite(base_aspect) || base_aspect <= 0.0F ||
-        !std::isfinite(pixel_aspect_ratio) || pixel_aspect_ratio <= 0.0F)
-    {
-        return {};
-    }
-    const PresentRect eff = ClampSafeAreaToDrawable(safe_area, drawable_w, drawable_h);
-    const double effective_aspect = (static_cast<double>(eff.w) / static_cast<double>(eff.h)) *
-                                    static_cast<double>(pixel_aspect_ratio);
-    const auto base = static_cast<double>(base_aspect);
-    WidescreenLayout out{};
-    out.effective_aspect = static_cast<float>(effective_aspect);
-    out.rendered_aspect = static_cast<float>(base);
-    if (effective_aspect < 1.0)
-    {
-        out.category = WidescreenCategory::Portrait;
-    }
-
-    const double ratio = effective_aspect / base;
-    if (ratio < (1.0 + kWidescreenMinAspectGain))
-    {
-        return out;
-    }
-
-    const double raw_extra = (ratio - 1.0) * (static_cast<double>(kWideBaseWidth) / 2.0);
-    const auto limit = static_cast<double>(psx::kMaxWidescreenExtraCols);
-    const bool aspect_clamped = raw_extra > limit;
-    out.extra_cols = static_cast<int>(std::lround(core::Clamp(raw_extra, 0.0, limit)));
-    const double rendered_aspect =
-        base * (static_cast<double>(kWideBaseWidth + (2 * out.extra_cols)) /
-                static_cast<double>(kWideBaseWidth));
-    out.rendered_aspect = static_cast<float>(rendered_aspect);
-    if (out.extra_cols > 0)
-    {
-        out.category = effective_aspect >= kUltrawideAspectThreshold
-                           ? WidescreenCategory::Ultrawide
-                           : WidescreenCategory::Widescreen;
-    }
-    const double rel_mismatch = std::abs(effective_aspect - rendered_aspect) / effective_aspect;
-    if (aspect_clamped)
-    {
-        out.fit_mode = WidescreenFitMode::ClampedPillarbox;
-    }
-    else if (out.extra_cols > 0 && rel_mismatch <= kWidescreenAutoFillTolerance)
-    {
-        out.fit_mode = WidescreenFitMode::AutoFillWide;
-    }
-    return out;
+    return ResolveWidescreenLayout({
+        .mode = kWidescreenModeAuto,
+        .drawable_w = drawable_w,
+        .drawable_h = drawable_h,
+        .safe_area = safe_area,
+        .base_aspect = base_aspect,
+        .pixel_aspect_ratio = pixel_aspect_ratio,
+    });
 }
 
 int ResolveWidescreenExtraCols(int width, int height, float base_aspect) noexcept
 {
-    return DetectWidescreenLayout(width, height, {0, 0, width, height}, base_aspect).extra_cols;
+    return ResolveWidescreenLayout({
+                                       .mode = kWidescreenModeAuto,
+                                       .drawable_w = width,
+                                       .drawable_h = height,
+                                       .safe_area = {0, 0, width, height},
+                                       .base_aspect = base_aspect,
+                                       .pixel_aspect_ratio = 1.0F,
+                                   })
+        .extra_cols;
 }
 
 void SetWidescreenMode(int extra_cols, bool automatic)
@@ -2277,6 +2396,7 @@ void SetWidescreenExtraCols(int extra_cols)
         ReleaseWideTargets();
     }
     psx::SetWidescreenHostExtraCols(render_extra);
+    SetActiveVisualViewportWidth(WidePresentActive() ? WideLogicalWidth() : kWideBaseWidth);
     if (render_extra == 0)
     {
         ActiveGPU().present.display_target_dirty = true;
@@ -2356,6 +2476,9 @@ void SetFieldEffects(FieldEffects effects)
     effects.scene_detail = ClampFxLevel(effects.scene_detail, kMaxEffectIntensity);
     effects.depth_fog = ClampFxLevel(effects.depth_fog, kMaxEffectIntensity);
     effects.surface_sheen = ClampFxLevel(effects.surface_sheen, kMaxEffectIntensity);
+    effects.spell_particles = ClampFxLevel(effects.spell_particles, kMaxEffectIntensity);
+    effects.combat_particles = ClampFxLevel(effects.combat_particles, kMaxEffectIntensity);
+    effects.status_aura_fx = ClampFxLevel(effects.status_aura_fx, kMaxEffectIntensity);
     auto& gpu = ActiveGPU();
     if (gpu.present.field_effects == effects)
     {
@@ -2363,6 +2486,7 @@ void SetFieldEffects(FieldEffects effects)
     }
     Draw_FlushBuffer();
     gpu.present.field_effects = effects;
+    SyncVisualFxFieldControls(effects);
     gpu.present.scene_fade = 1.0F;
     gpu.present.scene_fade_valid = false;
     gpu.motion_state.replay_dirty = true;
@@ -2380,6 +2504,8 @@ void SetPostEffects(PostEffects effects)
     auto& gpu = ActiveGPU();
     effects.bloom = ClampFxLevel(effects.bloom, kMaxEffectIntensity);
     effects.depth_of_field = ClampFxLevel(effects.depth_of_field, kMaxEffectIntensity);
+    effects.cinematic_vignette = ClampFxLevel(effects.cinematic_vignette, kMaxEffectIntensity);
+    effects.transition_polish = ClampFxLevel(effects.transition_polish, kMaxEffectIntensity);
     effects.cas_sharpness = core::Clamp(effects.cas_sharpness, 0, kMaxCasPercent);
     if (gpu.present.post_effects == effects)
     {
@@ -2432,14 +2558,43 @@ HdrSwapchainMode GetActiveHdrSwapchainMode() noexcept
     return ActiveGPU().present.active_hdr_mode;
 }
 
+namespace
+{
+LightControls ClampLightControls(LightControls controls)
+{
+    controls.ambient_occlusion = ClampFxLevel(controls.ambient_occlusion, kMaxLightingQuality);
+    controls.rim_lighting = ClampFxLevel(controls.rim_lighting, kMaxEffectIntensity);
+    controls.light_shafts = ClampFxLevel(controls.light_shafts, kMaxEffectIntensity);
+    controls.contact_shadows = ClampFxLevel(controls.contact_shadows, kMaxEffectIntensity);
+    controls.pbr_micro_relief = ClampFxLevel(controls.pbr_micro_relief, kMaxEffectIntensity);
+    controls.dynamic_caustics = ClampFxLevel(controls.dynamic_caustics, kMaxEffectIntensity);
+    controls.spell_impact_fx = ClampFxLevel(controls.spell_impact_fx, kMaxEffectIntensity);
+    controls.sprite_lighting = ClampFxLevel(controls.sprite_lighting, kMaxEffectIntensity);
+    controls.spell_geometry_polish =
+        ClampFxLevel(controls.spell_geometry_polish, kMaxEffectIntensity);
+    controls.gi_bounce = ClampFxLevel(controls.gi_bounce, kMaxEffectIntensity);
+    controls.character_micro_fx = ClampFxLevel(controls.character_micro_fx, kMaxEffectIntensity);
+    controls.reactive_world_light =
+        ClampFxLevel(controls.reactive_world_light, kMaxEffectIntensity);
+    controls.pbr_shading = ClampFxLevel(controls.pbr_shading, kMaxEffectIntensity);
+    controls.shadow_maps = ClampFxLevel(controls.shadow_maps, kMaxEffectIntensity);
+    controls.battle_modern_fx = ClampFxLevel(controls.battle_modern_fx, kMaxEffectIntensity);
+    controls.experimental_pbr_mode =
+        ClampFxLevel(controls.experimental_pbr_mode, kMaxEffectIntensity);
+    controls.experimental_shadow_mode =
+        ClampFxLevel(controls.experimental_shadow_mode, kMaxEffectIntensity);
+    controls.experimental_spell_aura_mode =
+        ClampFxLevel(controls.experimental_spell_aura_mode, kMaxEffectIntensity);
+    return controls;
+}
+} // namespace
+
 void SetSceneLighting(int radiance, int shadows, LightControls controls)
 {
     auto& gpu = ActiveGPU();
     radiance = core::Clamp(radiance, 0, kMaxLightingQuality);
     shadows = core::Clamp(shadows, 0, kMaxLightingQuality);
-    controls.ambient_occlusion = ClampFxLevel(controls.ambient_occlusion, kMaxLightingQuality);
-    controls.rim_lighting = ClampFxLevel(controls.rim_lighting, kMaxEffectIntensity);
-    controls.light_shafts = ClampFxLevel(controls.light_shafts, kMaxEffectIntensity);
+    controls = ClampLightControls(controls);
     if (gpu.present.radiance_cascades == radiance && gpu.present.soft_shadows == shadows &&
         gpu.present.light_controls == controls)
     {
@@ -2451,6 +2606,7 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     gpu.present.radiance_cascades = radiance;
     gpu.present.soft_shadows = shadows;
     gpu.present.light_controls = controls;
+    SyncVisualFxLightControls(controls);
     gpu.present.scene_fade = 1.0F;
     gpu.present.scene_fade_valid = false;
     if (was_lighting != gpu.LightingEnabled() || was_scene_fx != gpu.SceneEffectsEnabled())
@@ -2579,6 +2735,19 @@ void SetTextureFilter(int mode)
 void SetTexture3DFilter(int mode)
 {
     SetTextureFilter(mode);
+}
+
+void SetPixelArtSmoothing(int level)
+{
+    const int clamped = ClampFxLevel(level, kMaxEffectIntensity);
+    if (ActiveGPU().present.pixel_art_smoothing == clamped)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    ActiveGPU().present.pixel_art_smoothing = clamped;
+    ActiveGPU().motion_state.replay_dirty = true;
+    ApplyPendingInternalRes();
 }
 
 void SetTextureSource(std::unique_ptr<ITextureSource> source)
@@ -2726,6 +2895,11 @@ double DisplayRefreshHz() noexcept
     return DetectDisplayRefreshHz();
 }
 
+std::uint64_t DisplayConfigGeneration() noexcept
+{
+    return platform::gfx::detail::s_display_config_gen.load(std::memory_order_acquire);
+}
+
 void SetGPURebuildCallback(void (*fn)(void*) noexcept, void* user) noexcept
 {
     ActiveGPU().gpu_rebuild_fn = fn;
@@ -2777,6 +2951,7 @@ void ResetFieldMotion()
 void SetFlashReduction(bool enabled)
 {
     ActiveGPU().present.flash_reduction = enabled;
+    SetVisualFxFlashReduction(enabled);
     if (!enabled)
     {
         ActiveGPU().present.frame_flash_peak = 0.0F;
@@ -2900,7 +3075,7 @@ namespace
 OutputFilter SafeOutputFilter(int raw) noexcept
 {
     return raw >= static_cast<int>(OutputFilter::SharpBilinear) &&
-                   raw <= static_cast<int>(OutputFilter::Fsr1)
+                   raw <= static_cast<int>(OutputFilter::PixelArtSmooth)
                ? static_cast<OutputFilter>(raw)
                : OutputFilter::Nearest;
 }
@@ -2908,7 +3083,7 @@ OutputFilter SafeOutputFilter(int raw) noexcept
 TextureFilter SafeTextureFilter(int raw) noexcept
 {
     return raw >= static_cast<int>(TextureFilter::Nearest) &&
-                   raw <= static_cast<int>(TextureFilter::PixelArtAA)
+                   raw <= static_cast<int>(TextureFilter::PixelArtSmooth)
                ? static_cast<TextureFilter>(raw)
                : TextureFilter::Nearest;
 }
@@ -2924,24 +3099,28 @@ TextureScaleAlgo SafeTextureScaleAlgo([[maybe_unused]] int raw) noexcept
 {
     return TextureScaleAlgo::Mmpx;
 }
+
+VsyncMode ResolveSnapshotVsyncMode(int pending) noexcept
+{
+    if (pending == PSYZ_VSYNC_OFF)
+    {
+        return VsyncMode::Off;
+    }
+    if (pending == PSYZ_VSYNC_ON)
+    {
+        return VsyncMode::On;
+    }
+    if (pending == PSYZ_VSYNC_LIMITLESS)
+    {
+        return VsyncMode::Limitless;
+    }
+    return VsyncMode::Auto;
+}
 } // namespace
 
 VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
 {
     const GPUContext& g = ActiveGPU();
-    VsyncMode vsync = VsyncMode::Auto;
-    if (g.present.pending_vsync_mode == PSYZ_VSYNC_OFF)
-    {
-        vsync = VsyncMode::Off;
-    }
-    else if (g.present.pending_vsync_mode == PSYZ_VSYNC_ON)
-    {
-        vsync = VsyncMode::On;
-    }
-    else if (g.present.pending_vsync_mode == PSYZ_VSYNC_LIMITLESS)
-    {
-        vsync = VsyncMode::Limitless;
-    }
     return VideoConfigSnapshot{
         .internal_res = g.present.pending_internal_res,
         .aspect_mode = g.present.present_aspect_mode,
@@ -2975,7 +3154,20 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
         .tex_scale_algo = SafeTextureScaleAlgo(g.present.texture_scale_algo),
         .present_linear = g.present.present_linear,
         .flash_reduction = g.present.flash_reduction,
-        .vsync_mode = vsync,
+        .character_micro_fx = g.present.light_controls.character_micro_fx,
+        .transition_polish = g.present.post_effects.transition_polish,
+        .reactive_world_light = g.present.light_controls.reactive_world_light,
+        .pbr_shading = g.present.light_controls.pbr_shading,
+        .shadow_maps = g.present.light_controls.shadow_maps,
+        .combat_particles = g.present.field_effects.combat_particles,
+        .status_aura_fx = g.present.field_effects.status_aura_fx,
+        .battle_modern_fx = g.present.light_controls.battle_modern_fx,
+        .experimental_pbr_mode = g.present.light_controls.experimental_pbr_mode,
+        .experimental_shadow_mode = g.present.light_controls.experimental_shadow_mode,
+        .experimental_spell_aura_mode = g.present.light_controls.experimental_spell_aura_mode,
+        .yoshikawa_style = g.present.light_controls.yoshikawa_style,
+        .pixel_art_smoothing = g.present.pixel_art_smoothing,
+        .vsync_mode = ResolveSnapshotVsyncMode(g.present.pending_vsync_mode),
     };
 }
 
@@ -3358,11 +3550,20 @@ namespace
 // Upgrade rule: bump profile/options (including SDL_GPUVulkanOptions::feature_list for Vulkan
 // 1.1/1.2/1.3 features) only when adding rendering passes that consume them, and gate samplers
 // and passes on GpuFeatureCapabilities.
-constexpr std::array<VulkanDeviceProfile, 4> kVulkanProfiles{{
+constexpr std::array<VulkanDeviceProfile, 5> kDesktopVulkanProfiles{{
     {.api_major = 1U, .api_minor = 3U, .features = {.anisotropy = true}},
     {.api_major = 1U, .api_minor = 1U, .features = {.anisotropy = true}},
     {.api_major = 1U, .api_minor = 0U, .features = {.anisotropy = true}},
     {.api_major = 1U, .api_minor = 0U, .features = {}},
+    {.api_major = 1U, .api_minor = 0U, .features = {}, .use_vulkan_options = false},
+}};
+
+constexpr std::array<VulkanDeviceProfile, 5> kAndroidVulkanProfiles{{
+    {.api_major = 1U, .api_minor = 1U, .features = {.anisotropy = true}},
+    {.api_major = 1U, .api_minor = 1U, .features = {}},
+    {.api_major = 1U, .api_minor = 0U, .features = {.anisotropy = true}},
+    {.api_major = 1U, .api_minor = 0U, .features = {}},
+    {.api_major = 1U, .api_minor = 0U, .features = {}, .use_vulkan_options = false},
 }};
 
 SDL_GPUDevice* TryCreateVulkanDeviceWithProfile(bool debug_mode, const VulkanDeviceProfile& profile)
@@ -3373,11 +3574,14 @@ SDL_GPUDevice* TryCreateVulkanDeviceWithProfile(bool debug_mode, const VulkanDev
         return nullptr;
     }
     SDL_GPUVulkanOptions vk_opts{};
-    vk_opts.vulkan_api_version = MakeVulkanApiVersion(profile.api_major, profile.api_minor);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug_mode);
     SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
-    SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vk_opts);
+    if (profile.use_vulkan_options)
+    {
+        vk_opts.vulkan_api_version = MakeVulkanApiVersion(profile.api_major, profile.api_minor);
+        SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vk_opts);
+    }
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN,
                            profile.features.anisotropy);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN,
@@ -3391,11 +3595,44 @@ SDL_GPUDevice* TryCreateVulkanDeviceWithProfile(bool debug_mode, const VulkanDev
     SDL_DestroyProperties(props);
     return dev;
 }
+
+SDL_GPUDevice* TryCreateGenericSpirvDevice(bool debug_mode)
+{
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    if (props == 0)
+    {
+        return nullptr;
+    }
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug_mode);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
+    SDL_SetBooleanProperty(
+        props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, false);
+    SDL_GPUDevice* dev = SDL_CreateGPUDeviceWithProperties(props);
+    SDL_DestroyProperties(props);
+    return dev;
+}
 } // namespace
+
+namespace gfx::detail
+{
+std::span<const VulkanDeviceProfile> VulkanFallbackProfiles(bool is_android) noexcept
+{
+    return is_android ? std::span<const VulkanDeviceProfile>(kAndroidVulkanProfiles)
+                      : std::span<const VulkanDeviceProfile>(kDesktopVulkanProfiles);
+}
+} // namespace gfx::detail
 
 SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanDeviceProfile* negotiated_out)
 {
-    for (const VulkanDeviceProfile& profile : kVulkanProfiles)
+#ifdef __ANDROID__
+    constexpr bool kIsAndroid = true;
+#else
+    constexpr bool kIsAndroid = false;
+#endif
+    for (const VulkanDeviceProfile& profile : gfx::detail::VulkanFallbackProfiles(kIsAndroid))
     {
         if (SDL_GPUDevice* dev = TryCreateVulkanDeviceWithProfile(debug_mode, profile))
         {
@@ -3405,6 +3642,15 @@ SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanDeviceProfile* negot
             }
             return dev;
         }
+    }
+    if (SDL_GPUDevice* dev = TryCreateGenericSpirvDevice(debug_mode))
+    {
+        if (negotiated_out != nullptr)
+        {
+            *negotiated_out = {
+                .api_major = 1U, .api_minor = 0U, .features = {}, .use_vulkan_options = false};
+        }
+        return dev;
     }
     if (negotiated_out != nullptr)
     {
@@ -3417,6 +3663,11 @@ CSDL3Video& DefaultVideo() noexcept
 {
     static CSDL3Video s_video;
     return s_video;
+}
+
+void SetSustainedAuraCallback(SustainedAuraCallback fn) noexcept
+{
+    platform::gfx::detail::ActiveGPU().present.sustained_aura_cb = fn;
 }
 
 } // namespace platform

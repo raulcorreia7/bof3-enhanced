@@ -37,6 +37,28 @@ vec3 SamplePixelArtAA(PostBounds b)
     return SampleClampedPos(b, adj);
 }
 
+vec3 SamplePixelArtSmooth(PostBounds b)
+{
+    vec2 stepPx = max(srcRect.zw / max(texSize.zw, vec2(1.0)), vec2(0.5));
+    vec3 c = SamplePixelArtAA(b);
+    vec3 n = SampleClamped(b, vec2(0.0, -stepPx.y));
+    vec3 s = SampleClamped(b, vec2(0.0, stepPx.y));
+    vec3 w = SampleClamped(b, vec2(-stepPx.x, 0.0));
+    vec3 e = SampleClamped(b, vec2(stepPx.x, 0.0));
+    float wn = dot(abs(w - n), vec3(0.3333));
+    float en = dot(abs(e - n), vec3(0.3333));
+    float ws = dot(abs(w - s), vec3(0.3333));
+    float es = dot(abs(e - s), vec3(0.3333));
+    float minD = min(min(wn, en), min(ws, es));
+    if (minD >= 0.14)
+        return c;
+    vec3 pair = wn == minD ? (w + n) : (en == minD ? (e + n) : (ws == minD ? (w + s) : (e + s)));
+    pair *= 0.5;
+    float edgeC = dot(abs(c - pair), vec3(0.3333));
+    float blend = smoothstep(0.06, 0.22, edgeC) * (1.0 - smoothstep(0.05, 0.14, minD)) * 0.42;
+    return mix(c, pair, blend);
+}
+
 vec4 CatmullRomWeights(float t)
 {
     float t2 = t * t;
@@ -231,15 +253,33 @@ vec3 ApplyTonemapAndEncode(vec3 color)
     float headroom = swapMode == 0 ? 1.0 : max(1.0, peakNits / paperNits);
     vec3 lin = pow(max(color, vec3(0.0)), vec3(2.2));
     if (toneMode == 1)
+    {
         lin = TonemapReinhard(lin, headroom);
+        if (swapMode == 0)
+            lin /= max(TonemapReinhard(vec3(1.0), 1.0), vec3(1e-4));
+    }
     else if (toneMode == 2)
+    {
         lin = TonemapAces(lin, headroom);
+        if (swapMode == 0)
+            lin /= max(TonemapAces(vec3(1.0), 1.0), vec3(1e-4));
+    }
     else if (toneMode == 3)
+    {
         lin = TonemapAgx(lin, headroom);
+        if (swapMode == 0)
+            lin /= max(TonemapAgx(vec3(1.0), 1.0), vec3(1e-4));
+    }
     else if (toneMode == 4)
+    {
         lin = TonemapKhronosPbrNeutral(lin, headroom);
+        if (swapMode == 0)
+            lin /= max(TonemapKhronosPbrNeutral(vec3(1.0), 1.0), vec3(1e-4));
+    }
     else
+    {
         lin = clamp(lin, 0.0, headroom);
+    }
     if (swapMode == 1)
         return lin * (paperNits / 80.0);
     if (swapMode == 2)
@@ -265,6 +305,8 @@ void main()
         color = SampleLanczos2(b);
     else if (filterMode == 6)
         color = SampleCas(b);
+    else if (filterMode == 8)
+        color = SamplePixelArtSmooth(b);
     else
         color = SampleSharpBilinear(b);
 

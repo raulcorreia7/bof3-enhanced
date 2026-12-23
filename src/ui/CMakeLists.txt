@@ -47,7 +47,9 @@ target_sources(
         screens/settings.cpp
         screens/settings_pages.cpp
         screens/title_menu.cpp
+        screens/update_prompt.cpp
         screens/views.cpp
+        screens/widescreen_gap.cpp
 )
 
 if(BOF3_MD4C_TARGET)

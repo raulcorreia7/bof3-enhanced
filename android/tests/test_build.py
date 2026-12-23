@@ -104,7 +104,8 @@ class AndroidBuildTest(unittest.TestCase):
             'android:required="false"',
             manifest,
         )
-        self.assertNotIn("glEsVersion", manifest)
+        self.assertIn('android:hardwareAccelerated="true"', manifest)
+        self.assertIn('android:glEsVersion="0x00030000" android:required="false"', manifest)
         self.assertEqual(manifest.count('android:resizeableActivity="true"'), 2)
         self.assertNotIn("EDITION", manifest)
 
@@ -214,6 +215,7 @@ class AndroidBuildTest(unittest.TestCase):
                 "@+id/pick_files_button",
                 "@+id/gpu_badge",
                 "@+id/renderer_vulkan_button",
+                "@+id/renderer_opengles_button",
                 "@+id/renderer_auto_button",
                 "@+id/renderer_software_button",
                 "@drawable/splash_emblem",
@@ -273,12 +275,22 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn("setContentView(R.layout.activity_launcher)", launcher_java)
         self.assertIn("FEATURE_VULKAN_HARDWARE_VERSION", launcher_java)
         self.assertIn("NativeDisc.defaultRenderer", launcher_java)
-        self.assertIn('{"vulkan", "auto", "software"}', launcher_java)
+        self.assertIn('{"vulkan", "opengles", "auto", "software"}', launcher_java)
         self.assertNotIn("GradientDrawable", launcher_java)
         self.assertNotIn("RippleDrawable", launcher_java)
         self.assertNotIn("reqGlEsVersion", launcher_java)
-        self.assertNotIn("opengles", launcher_java.lower())
-        self.assertNotIn("OpenGL ES", launcher_java)
+        self.assertIn("renderer_opengles_button", launcher_java)
+        self.assertIn("renderer_note_opengles", launcher_java)
+        strings_xml = (ANDROID_DIR / "res/values/strings.xml").read_text(encoding="utf-8")
+        self.assertIn('name="renderer_opengles"', strings_xml)
+        self.assertIn('name="renderer_note_opengles"', strings_xml)
+        self.assertIn('name="hint_opengles"', strings_xml)
+        disc_cpp = (ANDROID_DIR.parent / "src/platform/android/disc_import.cpp").read_text(
+            encoding="utf-8"
+        )
+        for mode in ('"vulkan"', '"opengles"', '"auto"', '"software"'):
+            self.assertIn(mode, disc_cpp)
+            self.assertIn(mode, launcher_java)
         self.assertIn("FLAG_GRANT_READ_URI_PERMISSION", launcher_java)
         self.assertIn("ActivityNotFoundException", launcher_java)
 
@@ -293,6 +305,26 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn("detachFd()", saf_java)
         self.assertIn("NativeDisc.isCandidate", saf_java)
         self.assertIn("NativeDisc.importFds", saf_java)
+
+    def test_android_enables_sdl_opengles_and_diagnostics(self) -> None:
+        repo_root = ANDROID_DIR.parent
+        deps_cmake = (repo_root / "cmake/Dependencies.cmake").read_text(encoding="utf-8")
+        marker = "if(BOF3_ANDROID_APP)"
+        self.assertIn(marker, deps_cmake)
+        block_start = deps_cmake.index(marker)
+        block_end = deps_cmake.index("endif()", block_start)
+        android_block = deps_cmake[block_start:block_end]
+        self.assertIn('set(SDL_OPENGLES ON CACHE BOOL "" FORCE)', android_block)
+
+        device_cpp = (repo_root / "src/platform/video/sdl/device.cpp").read_text(encoding="utf-8")
+        self.assertIn("Failed to create GPU buffers and textures", device_cpp)
+        self.assertIn("Failed to create weather index buffer", device_cpp)
+        self.assertIn("Failed to create GPU graphics pipelines", device_cpp)
+
+        host_cpp = (repo_root / "src/platform/window/host.cpp").read_text(encoding="utf-8")
+        self.assertIn("prior_vulkan_error", host_cpp)
+        self.assertIn("InitHardwareGlesFallback(mode)", host_cpp)
+        self.assertIn("Software renderer unavailable", host_cpp)
 
     def test_cli_help_succeeds(self) -> None:
         proc = subprocess.run(

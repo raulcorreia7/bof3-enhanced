@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -213,7 +214,7 @@ void ConfigureGamepadHints()
 {
     // SDL can start device discovery with video, before the first gamepad opens.
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
     for (const char* hint : {SDL_HINT_HIDAPI_LIBUSB, SDL_HINT_HIDAPI_UDEV,
                              SDL_HINT_JOYSTICK_HIDAPI_8BITDO, SDL_HINT_JOYSTICK_HIDAPI})
     {
@@ -570,12 +571,32 @@ namespace
 {
 constexpr std::array<std::string_view, 2> kTouchFirstPlatforms = {"Android", "iOS"};
 
-bool TouchFirstPlatform()
+bool TouchFirstPlatform() noexcept
 {
     const std::string_view platform = SDL_GetPlatform();
     return std::ranges::find(kTouchFirstPlatforms, platform) != kTouchFirstPlatforms.end();
 }
 } // namespace
+
+bool IsTouchFirstPlatform() noexcept
+{
+    return TouchFirstPlatform();
+}
+
+namespace
+{
+std::atomic<const TouchPadController*> s_fallback_touch_pad{nullptr};
+} // namespace
+
+void SetActiveTouchPadForFallback(const TouchPadController* pad) noexcept
+{
+    s_fallback_touch_pad.store(pad, std::memory_order_release);
+}
+
+const TouchPadController* ActiveTouchPadForFallback() noexcept
+{
+    return s_fallback_touch_pad.load(std::memory_order_acquire);
+}
 
 class TouchEvents final : public IEventListener
 {
@@ -584,7 +605,6 @@ public:
 
     void OnEvent(const SDL_Event& event) override
     {
-        const SDL_TouchFingerEvent& f = event.tfinger;
         switch (event.type)
         {
         case SDL_EVENT_WINDOW_RESIZED:
@@ -599,19 +619,14 @@ public:
             m_touch.Release();
             break;
         case SDL_EVENT_KEY_DOWN:
-            if (event.key.key == SDLK_AC_BACK && !event.key.repeat)
-            {
-                m_touch.Back();
-            }
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_MOTION:
+            HandleKeyOrMouse(event);
             break;
         case SDL_EVENT_FINGER_DOWN:
-            m_touch.Finger(FingerPhase::Down, f.fingerID, f.windowID, {f.x, f.y});
-            break;
         case SDL_EVENT_FINGER_MOTION:
-            m_touch.Finger(FingerPhase::Move, f.fingerID, f.windowID, {f.x, f.y});
-            break;
         case SDL_EVENT_FINGER_UP:
-            m_touch.Finger(FingerPhase::Up, f.fingerID, f.windowID, {f.x, f.y});
+            HandleFinger(event);
             break;
         default:
             break;
@@ -619,6 +634,56 @@ public:
     }
 
 private:
+    void HandleKeyOrMouse(const SDL_Event& event)
+    {
+        if (event.type == SDL_EVENT_KEY_DOWN)
+        {
+            if (event.key.key == SDLK_AC_BACK && !event.key.repeat)
+            {
+                if (UsesSdlRendererFallback())
+                {
+                    RequestQuit();
+                    return;
+                }
+                m_touch.Back();
+            }
+            else if (m_touch.Active() && event.key.key != SDLK_AC_BACK)
+            {
+                m_touch.SetExternalKeyboardMouseActive(true);
+            }
+            return;
+        }
+        if (!m_touch.Active())
+        {
+            return;
+        }
+        const SDL_MouseID which =
+            event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? event.button.which : event.motion.which;
+        if (which != SDL_TOUCH_MOUSEID)
+        {
+            m_touch.SetExternalKeyboardMouseActive(true);
+        }
+    }
+
+    void HandleFinger(const SDL_Event& event)
+    {
+        if (!m_touch.Active() || m_touch.Suppressed())
+        {
+            return;
+        }
+        const SDL_TouchFingerEvent& f = event.tfinger;
+        FingerPhase phase = FingerPhase::Up;
+        if (event.type == SDL_EVENT_FINGER_DOWN)
+        {
+            phase = FingerPhase::Down;
+        }
+        else if (event.type == SDL_EVENT_FINGER_MOTION)
+        {
+            phase = FingerPhase::Move;
+        }
+        m_touch.Finger(phase, f.fingerID, f.windowID, {f.x, f.y});
+    }
+
     TouchInput& m_touch;
 };
 
@@ -626,9 +691,19 @@ TouchInput::TouchInput(bool shortcuts)
     : m_events(std::make_unique<TouchEvents>(*this)), m_shortcuts(shortcuts),
       m_active(TouchFirstPlatform())
 {
+    if (m_active)
+    {
+        SetActiveTouchPadForFallback(&m_pad);
+    }
 }
 
-TouchInput::~TouchInput() = default;
+TouchInput::~TouchInput()
+{
+    if (ActiveTouchPadForFallback() == &m_pad)
+    {
+        SetActiveTouchPadForFallback(nullptr);
+    }
+}
 
 void TouchInput::Configure(std::uint32_t window_id)
 {
@@ -659,10 +734,11 @@ void TouchInput::Configure(std::uint32_t window_id)
 }
 
 void TouchInput::ApplyPreferences(float scale, int layout_preset, float opacity,
-                                  TouchStickMode stick_mode) noexcept
+                                  TouchStickMode stick_mode, bool auto_dim) noexcept
 {
     m_pad.SetOpacity(opacity);
     m_pad.SetStickMode(stick_mode);
+    m_pad.SetAutoDim(auto_dim);
     const bool layout_changed =
         std::fabs(m_scale - scale) > 0.001F || m_layout_preset != layout_preset;
     m_scale = scale;
@@ -698,9 +774,12 @@ void TouchInput::WindowChanged(std::uint32_t window_id)
 void TouchInput::Finger(FingerPhase phase, std::uint64_t id, std::uint32_t window_id,
                         core::Vec2 normalized)
 {
-    if (phase == FingerPhase::Down && (!m_active || window_id != m_window))
+    if (!m_active)
     {
-        m_active = true;
+        return;
+    }
+    if (phase == FingerPhase::Down && window_id != m_window)
+    {
         Configure(window_id);
     }
     const core::Vec2 position{normalized.x * m_size.x, normalized.y * m_size.y};

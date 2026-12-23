@@ -7,7 +7,6 @@
 
 #include "../test_util.h"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -156,60 +155,80 @@ void TestRandBackends()
         CHECK(original.NextRand() == expected);
     }
 
-    // Modern mixes the retail seed stream with SplitMix64-seeded xoshiro256++.
+    // Modern uses true stateful xoshiro256++ seeded via SplitMix64 (advances all 4 state words).
     constexpr std::uint32_t kSeed = 0xFFFFFFFFU;
-    constexpr std::array<int, 4> kModern = {11449, 10231, 28029, 273};
-    EventKernel modern;
-    modern.SetRngBackend(RngBackend::Modern);
-    modern.SetRandSeed(kSeed);
-    for (const int expected : kModern)
+    EventKernel modern_a;
+    EventKernel modern_b;
+    modern_a.SetRngBackend(RngBackend::Modern);
+    modern_b.SetRngBackend(RngBackend::Modern);
+    modern_a.SetRandSeed(kSeed);
+    modern_b.SetRandSeed(kSeed);
+    const auto state_before = modern_a.XoshiroState();
+    std::int64_t sum = 0;
+    constexpr int kDraws = 4096;
+    bool all_four_words_changed = true;
+    for (int i = 0; i < kDraws; ++i)
     {
-        CHECK(modern.NextRand() == expected);
+        const int a = modern_a.NextRand();
+        const int b = modern_b.NextRand();
+        CHECK(a == b);
+        CHECK(a >= 0 && a <= 0x7FFF);
+        sum += a;
     }
-    constexpr int kOriginalFifth = 8713;
-    modern.SetRngBackend(RngBackend::Original);
-    CHECK(modern.NextRand() == kOriginalFifth);
+    const auto state_after = modern_a.XoshiroState();
+    for (std::size_t i = 0; i < 4U; ++i)
+    {
+        all_four_words_changed = all_four_words_changed && (state_after[i] != state_before[i]);
+    }
+    CHECK(all_four_words_changed);
+    const double mean = static_cast<double>(sum) / static_cast<double>(kDraws);
+    CHECK(mean > 14000.0 && mean < 18500.0);
 
-    modern.SetRngBackend(RngBackend::Modern);
-    modern.Reset();
-    CHECK(modern.GetRngBackend() == RngBackend::Modern && modern.RandSeed() == 0U);
-    constexpr int kModernFirstFromZero = 18122;
-    CHECK(modern.NextRand() == kModernFirstFromZero);
+    // Switching back to Original leaves Original's LCG stream untouched.
+    modern_a.SetRngBackend(RngBackend::Original);
+    CHECK(modern_a.RandSeed() == kSeed);
+    constexpr int kOriginalFirstFromMax = 15929;
+    CHECK(modern_a.NextRand() == kOriginalFirstFromMax);
+
+    modern_a.SetRngBackend(RngBackend::Modern);
+    modern_a.Reset();
+    CHECK(modern_a.GetRngBackend() == RngBackend::Modern && modern_a.RandSeed() == 0U);
+    EventKernel zero_fresh;
+    zero_fresh.SetRngBackend(RngBackend::Modern);
+    CHECK(modern_a.NextRand() == zero_fresh.NextRand());
 }
 
 void TestRandSnapshots()
 {
-    constexpr std::size_t kSnapshotBytes = 816U;
+    constexpr std::size_t kLegacySnapshotBytes = 816U;
+    constexpr std::size_t kV2SnapshotBytes = kLegacySnapshotBytes + (4U * sizeof(std::uint64_t));
     constexpr std::uint32_t kSeed = 0x12345678U;
     EventKernel kernel;
     kernel.SetRngBackend(RngBackend::Modern);
     kernel.SetRandSeed(kSeed);
-    constexpr int kModernFirst = 817;
-    constexpr int kModernSecond = 14859;
-    CHECK(kernel.NextRand() == kModernFirst);
+    (void)kernel.NextRand();
     std::vector<std::uint8_t> captured;
-    CHECK(kernel.CaptureVSyncSnapshot(captured) && captured.size() == kSnapshotBytes);
-    if (captured.size() != kSnapshotBytes)
+    CHECK(kernel.CaptureVSyncSnapshot(captured) && captured.size() == kV2SnapshotBytes);
+    if (captured.size() != kV2SnapshotBytes)
     {
         return;
     }
-    std::array<std::uint8_t, kSnapshotBytes> snapshot{};
-    std::copy_n(captured.begin(), kSnapshotBytes, snapshot.begin());
+    const int expected_next = kernel.NextRand();
     kernel.SetRngBackend(RngBackend::Original);
     kernel.SetRandSeed(0U);
-    CHECK(kernel.RestoreVSyncSnapshot(snapshot));
+    CHECK(kernel.RestoreVSyncSnapshot(captured));
     CHECK(kernel.GetRngBackend() == RngBackend::Modern);
-    CHECK(kernel.NextRand() == kModernSecond);
+    CHECK(kernel.NextRand() == expected_next);
 
     constexpr std::size_t kFlagsOffset = 48U;
     constexpr std::uint32_t kReservedBit = 1U << 6U;
     constexpr std::uint32_t kModernBit = 1U << 7U;
-    auto reserved_flag = snapshot;
+    auto reserved_flag = captured;
     std::memcpy(reserved_flag.data() + kFlagsOffset, &kReservedBit, sizeof(std::uint32_t));
     kernel.SetRngBackend(RngBackend::Original);
     CHECK(!kernel.RestoreVSyncSnapshot(reserved_flag));
     CHECK(kernel.GetRngBackend() == RngBackend::Original);
-    auto canonical_modern = snapshot;
+    auto canonical_modern = captured;
     canonical_modern[kFlagsOffset] = static_cast<std::uint8_t>(kModernBit);
     canonical_modern[kFlagsOffset + 1U] = 0U;
     canonical_modern[kFlagsOffset + 2U] = 0U;
@@ -217,9 +236,9 @@ void TestRandSnapshots()
     CHECK(kernel.RestoreVSyncSnapshot(canonical_modern));
     CHECK(kernel.GetRngBackend() == RngBackend::Modern);
 
-    // A clear RNG flag selects the original generator.
+    // Legacy 816-byte snapshot with clear RNG flag restores cleanly into Original.
     constexpr std::size_t kSeedOffset = 56U;
-    std::array<std::uint8_t, kSnapshotBytes> clear_flags{};
+    std::array<std::uint8_t, kLegacySnapshotBytes> clear_flags{};
     std::memcpy(clear_flags.data() + kSeedOffset, &kSeed, sizeof(kSeed));
     CHECK(kernel.RestoreVSyncSnapshot(clear_flags));
     CHECK(kernel.GetRngBackend() == RngBackend::Original);
@@ -272,6 +291,84 @@ void TestIndependentEventKernelsAndConsole()
     SetActiveConsole(prev);
 }
 
+void CheckBackendEncounterVariety(RngBackend backend)
+{
+    constexpr int kFormationBuckets = 16;
+    constexpr int kWeightedBuckets = 8;
+    constexpr int kDraws = 512;
+    constexpr int kLow4Mask = 0xF;
+    constexpr int kLow6Mask = 0x3F;
+    constexpr std::array<int, kWeightedBuckets> kWeights = {16, 12, 12, 8, 8, 4, 2, 2};
+    EventKernel kernel;
+    kernel.SetRngBackend(backend);
+    kernel.SetRandSeed(0x13579BDFU);
+    std::array<bool, kFormationBuckets> seen_formations{};
+    std::array<bool, kWeightedBuckets> seen_weighted{};
+    for (int i = 0; i < kDraws; ++i)
+    {
+        seen_formations[static_cast<std::size_t>(kernel.NextRand() & kLow4Mask)] = true;
+        int roll = kernel.NextRand() & kLow6Mask;
+        for (std::size_t idx = 0U; idx < kWeights.size(); ++idx)
+        {
+            if (roll < kWeights[idx])
+            {
+                seen_weighted[idx] = true;
+                break;
+            }
+            roll -= kWeights[idx];
+        }
+    }
+    for (const bool hit : seen_formations)
+    {
+        CHECK(hit);
+    }
+    for (const bool hit : seen_weighted)
+    {
+        CHECK(hit);
+    }
+}
+
+void CheckLaunchSeedsVaryEncounterRolls(RngBackend backend)
+{
+    constexpr int kSeedCount = 16;
+    constexpr int kLow4Mask = 0xF;
+    constexpr int kLow6Mask = 0x3F;
+    constexpr std::uint32_t kSeedBase = 0x10203040U;
+    constexpr std::uint32_t kSeedStep = 0x9E3779B9U;
+    std::array<bool, kLow4Mask + 1> seen_first_formation{};
+    std::array<bool, kLow6Mask + 1> seen_first_weighted{};
+    int distinct_formations = 0;
+    int distinct_weighted = 0;
+    for (int i = 0; i < kSeedCount; ++i)
+    {
+        EventKernel kernel;
+        kernel.SetRngBackend(backend);
+        kernel.SetRandSeed(kSeedBase + (static_cast<std::uint32_t>(i) * kSeedStep));
+        const auto f_idx = static_cast<std::size_t>(kernel.NextRand() & kLow4Mask);
+        const auto w_idx = static_cast<std::size_t>(kernel.NextRand() & kLow6Mask);
+        if (!seen_first_formation[f_idx])
+        {
+            seen_first_formation[f_idx] = true;
+            ++distinct_formations;
+        }
+        if (!seen_first_weighted[w_idx])
+        {
+            seen_first_weighted[w_idx] = true;
+            ++distinct_weighted;
+        }
+    }
+    CHECK(distinct_formations >= 4);
+    CHECK(distinct_weighted >= 6);
+}
+
+void TestEncounterRollVarietyAndSeeding()
+{
+    CheckBackendEncounterVariety(RngBackend::Original);
+    CheckBackendEncounterVariety(RngBackend::Modern);
+    CheckLaunchSeedsVaryEncounterRolls(RngBackend::Original);
+    CheckLaunchSeedsVaryEncounterRolls(RngBackend::Modern);
+}
+
 } // namespace
 
 int RunConsoleTest()
@@ -280,6 +377,7 @@ int RunConsoleTest()
     TestIndependentMemoryCards();
     TestRandBackends();
     TestRandSnapshots();
+    TestEncounterRollVarietyAndSeeding();
     TestIndependentEventKernelsAndConsole();
     if (g_failures != 0)
     {

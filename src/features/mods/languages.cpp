@@ -78,16 +78,55 @@ int SystemLanguage(const std::vector<ModPack>& packs)
 }
 }
 
+namespace
+{
+void MergeLanguageDir(const std::filesystem::path& dir, std::vector<ModPack>& languages)
+{
+    for (auto& pack : DiscoverMods(dir))
+    {
+        if (!pack.id.starts_with("locale-") || pack.id == "locale-en" ||
+            !ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex,
+                                                  pack.localization_tables))
+        {
+            continue;
+        }
+        const int existing = FindPack(languages, pack.id);
+        if (existing >= 0)
+        {
+            languages[static_cast<std::size_t>(existing)] = std::move(pack);
+        }
+        else
+        {
+            languages.push_back(std::move(pack));
+        }
+    }
+}
+
+int LoadSavedLanguageIndex(const std::filesystem::path& file, const std::vector<ModPack>& languages)
+{
+    const auto stream = core::OpenFile(file, "rb");
+    if (!stream)
+    {
+        return kAutomatic;
+    }
+    constexpr std::size_t kMaxIDBytes = 128;
+    std::array<char, kMaxIDBytes> buffer{};
+    const auto length = std::fread(buffer.data(), 1U, buffer.size(), stream.get());
+    const std::string_view id(buffer.data(), length);
+    return id == "locale-en" ? kEnglish : FindPack(languages, id);
+}
+} // namespace
+
 void ModManager::OpenLanguages(const std::filesystem::path& directory,
                                const std::filesystem::path& config)
 {
-    for (auto& pack : DiscoverMods(directory))
+    MergeLanguageDir(directory, m_languages);
+    if (!config.empty())
     {
-        if (pack.id.starts_with("locale-") && pack.id != "locale-en" &&
-            ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex,
-                                                 pack.localization_tables))
+        const std::filesystem::path user_dir = config / "languages";
+        if (user_dir != directory)
         {
-            m_languages.push_back(std::move(pack));
+            MergeLanguageDir(user_dir, m_languages);
         }
     }
     if (m_languages.empty())
@@ -99,14 +138,7 @@ void ModManager::OpenLanguages(const std::filesystem::path& directory,
     if (!config.empty())
     {
         m_language_file = config / "language.txt";
-        if (const auto file = core::OpenFile(m_language_file, "rb"))
-        {
-            constexpr std::size_t kMaxIDBytes = 128;
-            std::array<char, kMaxIDBytes> buffer{};
-            const auto length = std::fread(buffer.data(), 1U, buffer.size(), file.get());
-            const std::string_view id(buffer.data(), length);
-            index = id == "locale-en" ? kEnglish : FindPack(m_languages, id);
-        }
+        index = LoadSavedLanguageIndex(m_language_file, m_languages);
     }
     ApplyLanguage(index);
 }

@@ -1,4 +1,5 @@
 #include "console/cdrom/disc.h"
+#include "console/cdrom/disc_catalog.h"
 
 #include "../test_util.h"
 #include "base/endian.h"

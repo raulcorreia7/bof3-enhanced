@@ -10,4 +10,14 @@
 #include <psyz/spu.h>
 #include <psyz/system.h>
 #include <psyz/video.h>
+// psyz/system.h defines lowercase POSIX file I/O macros that collide with C++ standard library
+// member names (such as std::basic_ostream::write in libstdc++). Port code uses PsxBackend_*.
+#undef open
+#undef close
+#undef lseek
+#undef read
+#undef write
+#undef ioctl
+#undef undelete
+#undef _get_errno
 // IWYU pragma: end_exports

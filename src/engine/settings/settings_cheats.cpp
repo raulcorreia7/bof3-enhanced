@@ -1,9 +1,11 @@
 #include "api/runtime/gameplay.h"
 #include "api/runtime/scaling_math.h"
+#include "api/runtime/scaling_system.h"
 #include "base/math.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
+#include "features/cheats/cheat_settings.h"
 #include "features/cheats/cheats.h"
 
 #include <array>
@@ -61,10 +63,77 @@ constexpr int kCombatScalingHardMin = runtime::detail::kCombatScalingMinPercent;
 constexpr int kCombatScalingHardMax = runtime::detail::kCombatScalingMaxPercent;
 constexpr int kCombatScalingStep = runtime::detail::kCombatScalingStepPercent;
 
+void SetDifficultyScalingMode(Settings& s, int v)
+{
+    const int mode =
+        core::Clamp(v, runtime::kDifficultyModeOff, runtime::detail::kMaxDifficultyMode);
+    s.cheats.difficulty_scaling_mode = mode;
+    if (mode == runtime::kDifficultyModeOff)
+    {
+        s.cheats.world_tier = runtime::detail::kWorldTierNeutral;
+        s.cheats.dragon_trial_director = runtime::kDirectorOff;
+        s.cheats.monster_level_scaling = runtime::kAreaScalingOff;
+    }
+    else if (mode == runtime::kDifficultyModeDragonTrial)
+    {
+        s.cheats.monster_level_scaling = runtime::kAreaScalingOff;
+        if (s.cheats.world_tier == runtime::detail::kWorldTierNeutral)
+        {
+            s.cheats.world_tier = 1;
+        }
+    }
+    else
+    {
+        s.cheats.world_tier = runtime::detail::kWorldTierNeutral;
+        s.cheats.dragon_trial_director = runtime::kDirectorOff;
+        if (s.cheats.monster_level_scaling <= runtime::kAreaScalingOff)
+        {
+            s.cheats.monster_level_scaling = runtime::kAreaScalingClose;
+            s.cheats.monster_level_offset =
+                runtime::detail::AreaPresetOffset(runtime::kAreaScalingClose);
+            s.cheats.monster_level_target = 0;
+        }
+    }
+}
+
+void SetWorldTier(Settings& s, int v)
+{
+    const int clamped =
+        core::Clamp(v, runtime::detail::kWorldTierMin, runtime::detail::kWorldTierMax);
+    s.cheats.world_tier = clamped;
+    if (clamped != runtime::detail::kWorldTierNeutral)
+    {
+        s.cheats.difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial;
+        s.cheats.monster_level_scaling = runtime::kAreaScalingOff;
+    }
+}
+
+constexpr std::array<ChoiceOption, 3> kPartyChangeChoices = {{
+    {"off", "Off", runtime::kPartyChangeOff},
+    {"joined", "Anywhere (Joined)", runtime::kPartyChangeJoined},
+    {"all", "Anywhere (All)", runtime::kPartyChangeAll},
+}};
+
+bool GetDebugNoClip(const Settings& s)
+{
+    return s.debug_noclip || s.cheats.debug_noclip;
+}
+
+void SetDebugNoClip(Settings& s, bool v)
+{
+    s.debug_noclip = v;
+    s.cheats.debug_noclip = v;
+}
+
 void SetMonsterLevelScaling(Settings& s, int v)
 {
     s.cheats.monster_level_scaling =
         core::Clamp(v, runtime::kAreaScalingOff, runtime::kAreaScalingCustom);
+    if (s.cheats.monster_level_scaling > runtime::kAreaScalingOff)
+    {
+        s.cheats.difficulty_scaling_mode = runtime::kDifficultyModeEnemyLevel;
+        s.cheats.world_tier = runtime::detail::kWorldTierNeutral;
+    }
     bool is_preset = false;
     const int offset = runtime::detail::AreaPresetOffset(s.cheats.monster_level_scaling, is_preset);
     if (is_preset)
@@ -142,10 +211,59 @@ constexpr std::array<ChoiceOption, 4> kEscapeRateChoices = {{
     {"guaranteed", "Guaranteed", 2},
     {"pity", "Smart Pity", 3},
 }};
-constexpr std::array<ChoiceOption, 3> kScalingCurveChoices = {{
-    {"classic", "Classic Linear", 0},
-    {"revamped", "Revamped Curve", 1},
-    {"surge", "Power Surge", 2},
+constexpr std::array<ChoiceOption, 9> kScalingCurveChoices = {{
+    {"classic", "Classic", 0},
+    {"balanced", "Balanced", 1},
+    {"dynamic", "Dynamic", 2},
+    {"tactical", "Tactical", 3},
+    {"overdrive", "Overdrive", 4},
+    {"glass_cannon", "Glass Cannon", 5},
+    {"arcane_surge", "Arcane Surge", 6},
+    {"iron_vanguard", "Iron Vanguard", 7},
+    {"chaos_trial", "Chaos Trial", 8},
+}};
+constexpr std::array<ChoiceOption, 3> kDifficultyScalingModeChoices = {{
+    {"off", "Off", 0},
+    {"dragon_trial", "Dragon Trial", 1},
+    {"enemy_level", "Enemy Level Scaling", 2},
+}};
+constexpr std::array<ChoiceOption, 4> kDragonTrialDirectorChoices = {{
+    {"off", "Off", 0},
+    {"gentle", "Gentle", 1},
+    {"standard", "Standard", 2},
+    {"aggressive", "Aggressive", 3},
+}};
+constexpr std::array<ChoiceOption, 7> kScalingPresetChoices = {{
+    {"classic", "Classic", 0},
+    {"modern", "Modern", 1},
+    {"challenge_plus", "Challenge++", 2},
+    {"tactical", "Tactical", 3},
+    {"hardcore", "Hardcore", 4},
+    {"overdrive", "Overdrive", 5},
+    {"custom", "Custom", 6},
+}};
+
+int GetScalingPreset(const Settings& s)
+{
+    return DetectScalingPreset(s);
+}
+
+void SetScalingPreset(Settings& s, int v)
+{
+    ApplyScalingPreset(s, v);
+}
+
+constexpr std::array<ChoiceOption, 5> kEnemyPackScalingChoices = {{
+    {"off", "Off", 0},
+    {"subtle", "Subtle (+1 max)", 1},
+    {"balanced", "Balanced (+2 max)", 2},
+    {"swarm", "Swarm (+3 max)", 3},
+    {"adaptive", "Adaptive (Dragon Trial)", 4},
+}};
+constexpr std::array<ChoiceOption, 3> kBossScalingModeChoices = {{
+    {"native", "Native / Off", 0},
+    {"matched", "Level Matched", 1},
+    {"tiered", "Tiered Bosses", 2},
 }};
 constexpr std::array<ChoiceOption, 4> kMasterPenaltyChoices = {{
     {"retail", "Retail", 0},
@@ -159,11 +277,12 @@ constexpr std::array<ChoiceOption, 4> kMasterLevelChoices = {{
     {"one", "1 Level", 2},
     {"faster", "Faster (-1)", 3},
 }};
-constexpr std::array<ChoiceOption, 4> kRecoveryChoices = {{
-    {"off", "Off", 0},
-    {"cleanse", "Cleanse", 1},
-    {"revive", "Revive 1 HP", 2},
-    {"full", "Full Heal", 3},
+constexpr std::array<ChoiceOption, 5> kRecoveryChoices = {{
+    {"off", "Off", runtime::kPostBattleRecoveryOff},
+    {"cleanse", "Cleanse", runtime::kPostBattleRecoveryCleanse},
+    {"revive", "Revive", runtime::kPostBattleRecoveryRevive},
+    {"revive_cleanse", "Revive + Cleanse", runtime::kPostBattleRecoveryReviveCleanse},
+    {"full", "Full Restore", runtime::kPostBattleRecoveryFull},
 }};
 constexpr std::array<ChoiceOption, 7> kAreaScalingChoices = {{
     {"off", "Off", runtime::kAreaScalingOff},
@@ -568,6 +687,24 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .set_bool = &SetCheatBool<&CheatSettings::uncapped_damage>,
     },
     {
+        .id = "cheats.scaling_preset",
+        .type = SettingType::Choice,
+        .section = "cheats",
+        .key = "scaling_preset",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Basic,
+        .label = "Scaling Preset",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .save_in_bulk = false,
+        .help = "One-click Dragon Trial scaling profile (Classic, Modern, Challenge++, Tactical, "
+                "Hardcore, or Overdrive); displays Custom after individual tweaks",
+        .default_int = static_cast<int>(ScalingPreset::Custom),
+        .choices = kScalingPresetChoices,
+        .get_int = &GetScalingPreset,
+        .set_int = &SetScalingPreset,
+    },
+    {
         .id = "cheats.scaling_curve",
         .type = SettingType::Choice,
         .section = "cheats",
@@ -577,12 +714,62 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Scaling Curve",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Progression curve for combat and level scaling (classic linear, revamped "
-                "3-stage curve, or power surge)",
+        .help = "Progression formula for combat and level scaling (Classic, Balanced, Dynamic, "
+                "Tactical, Overdrive, Glass Cannon, Arcane Surge, Iron Vanguard, or Chaos Trial)",
         .default_int = 0,
         .choices = kScalingCurveChoices,
         .get_int = &GetCheatInt<&CheatSettings::scaling_curve>,
         .set_int = &SetCheatValue<&CheatSettings::scaling_curve>,
+    },
+    {
+        .id = "cheats.overdrive_scaling",
+        .type = SettingType::Bool,
+        .section = "cheats",
+        .key = "overdrive_scaling",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Heroic Power Boost",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Layer a heroic high-power boost onto non-Overdrive scaling curves with elevated "
+                "stat caps and modest boss counter-pressure (non-stacking with Overdrive curve)",
+        .default_bool = false,
+        .get_bool = &GetCheatBool<&CheatSettings::overdrive_scaling>,
+        .set_bool = &SetCheatBool<&CheatSettings::overdrive_scaling>,
+    },
+    {
+        .id = "cheats.enemy_pack_scaling",
+        .type = SettingType::Choice,
+        .section = "cheats",
+        .key = "enemy_pack_scaling",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Enemy Pack Scaling",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Add extra enemy reinforcements in normal random encounters only (never affects "
+                "bosses or scripted fights; Adaptive follows Dragon Trial tier)",
+        .default_int = runtime::detail::kEnemyPackDefault,
+        .choices = kEnemyPackScalingChoices,
+        .get_int = &GetCheatInt<&CheatSettings::enemy_pack_scaling>,
+        .set_int = &SetCheatValue<&CheatSettings::enemy_pack_scaling>,
+    },
+    {
+        .id = "cheats.boss_scaling_mode",
+        .type = SettingType::Choice,
+        .section = "cheats",
+        .key = "boss_scaling_mode",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Boss Scaling Mode",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Control boss level scaling independently (Native/Off, Level Matched to regular "
+                "curve, or Tiered Bosses)",
+        .default_int = runtime::detail::kBossScalingNative,
+        .choices = kBossScalingModeChoices,
+        .get_int = &GetCheatInt<&CheatSettings::boss_scaling_mode>,
+        .set_int = &SetCheatValue<&CheatSettings::boss_scaling_mode>,
     },
     {
         .id = "cheats.max_level",
@@ -647,6 +834,41 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetCheatBool<&CheatSettings::desert_compass>,
         .set_bool = &SetCheatBool<&CheatSettings::desert_compass>,
+    },
+    {
+        .id = "debug.noclip",
+        .type = SettingType::Bool,
+        .section = "debug",
+        .key = "noclip",
+        .config_section = "system.developer",
+        .config_key = "noclip",
+        .menu_page = SettingPage::Developer,
+        .menu_tier = SettingTier::Basic,
+        .label = "No-Clip (Walk Through Walls)",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Bypass field and world-map wall, cliff, water, and NPC collisions while staying "
+                "safely inside map bounds",
+        .default_bool = false,
+        .get_bool = &GetDebugNoClip,
+        .set_bool = &SetDebugNoClip,
+    },
+    {
+        .id = "cheats.party_change_anywhere",
+        .type = SettingType::Choice,
+        .section = "cheats",
+        .key = "party_change_anywhere",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Basic,
+        .label = "Party Change Anywhere",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Allow swapping active party members outside the world map (joined roster or all "
+                "characters)",
+        .default_int = runtime::kPartyChangeOff,
+        .choices = kPartyChangeChoices,
+        .get_int = &GetCheatInt<&CheatSettings::party_change_anywhere>,
+        .set_int = &SetCheatValue<&CheatSettings::party_change_anywhere>,
     },
     {
         .id = "cheats.bench_exp_percent",
@@ -857,8 +1079,9 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Post-Battle Recovery",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "After a win: cleanse survivors, also revive at 1 HP, or restore full HP and AP",
-        .default_int = 0,
+        .help =
+            "After a fight (all party members): cleanse, revive, revive + cleanse, or full restore",
+        .default_int = runtime::kPostBattleRecoveryOff,
         .choices = kRecoveryChoices,
         .get_int = &GetCheatInt<&CheatSettings::post_battle_recovery>,
         .set_int = &SetCheatValue<&CheatSettings::post_battle_recovery>,
@@ -1010,6 +1233,23 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
                                             runtime::detail::kSpellCritPercentMax>,
     },
     {
+        .id = "cheats.difficulty_scaling_mode",
+        .type = SettingType::Choice,
+        .section = "cheats",
+        .key = "difficulty_scaling_mode",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Basic,
+        .label = "Difficulty Scaling Mode",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Choose Off, Dragon Trial (recommended signed tier -5..+16), or Enemy Level "
+                "Scaling (experimental area level bands); modes are mutually exclusive",
+        .default_int = runtime::kDifficultyModeOff,
+        .choices = kDifficultyScalingModeChoices,
+        .get_int = &GetCheatInt<&CheatSettings::difficulty_scaling_mode>,
+        .set_int = &SetDifficultyScalingMode,
+    },
+    {
         .id = "cheats.monster_level_scaling",
         .type = SettingType::Choice,
         .section = "cheats",
@@ -1020,8 +1260,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Scale area enemies up or down to a party-level band or custom offset/target "
-                "(off, under -2, close -1, equal, over +2, hard +4, custom); also scales enemy "
-                "count; +10% EXP/Zenny",
+                "(off, under -2, close -1, equal, over +2, hard +4, custom); +10% EXP/Zenny",
         .default_int = runtime::kAreaScalingDefault,
         .choices = kAreaScalingChoices,
         .get_int = &GetCheatInt<&CheatSettings::monster_level_scaling>,
@@ -1037,8 +1276,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Monster Level Offset",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Relative enemy level offset from party average (-50 to +50; also scales "
-                "enemy count; editing switches preset to custom when scaling is active)",
+        .help = "Relative enemy level offset from party average (-50 to +50; editing switches "
+                "preset to custom when scaling is active)",
         .default_int = runtime::kAreaScalingOffsetDefault,
         .int_min = runtime::detail::kAreaScalingOffsetUiMin,
         .int_max = runtime::detail::kAreaScalingOffsetUiMax,
@@ -1061,8 +1300,8 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Monster Target Level",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Fixed enemy target level (0 = use offset, 1-255 = force exact level; also "
-                "scales enemy count; switches preset to custom when scaling is active)",
+        .help = "Fixed enemy target level (0 = use offset, 1-255 = force exact level; switches "
+                "preset to custom when scaling is active)",
         .default_int = 0,
         .int_min = runtime::detail::kAreaScalingTargetUiMin,
         .int_max = runtime::detail::kAreaScalingTargetUiMax,
@@ -1095,9 +1334,26 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .hard_int_min = runtime::detail::kWorldTierMin,
         .hard_int_max = runtime::detail::kWorldTierMax,
         .get_int = &GetCheatInt<&CheatSettings::world_tier>,
-        .set_int = &SetCheatValue<&CheatSettings::world_tier>,
+        .set_int = &SetWorldTier,
         .normalize_int =
             &ClampInt64Setting<runtime::detail::kWorldTierMin, runtime::detail::kWorldTierMax>,
+    },
+    {
+        .id = "cheats.dragon_trial_director",
+        .type = SettingType::Choice,
+        .section = "cheats",
+        .key = "dragon_trial_director",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Dragon Trial Director",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Optional adaptive Dragon Trial state machine that shifts active tier +1 on clean "
+                "stomp streaks and -1 on wipes or grueling wins with a 2-battle cooldown",
+        .default_int = runtime::kDirectorOff,
+        .choices = kDragonTrialDirectorChoices,
+        .get_int = &GetCheatInt<&CheatSettings::dragon_trial_director>,
+        .set_int = &SetCheatValue<&CheatSettings::dragon_trial_director>,
     },
     {
         .id = "cheats.field_step_regen",

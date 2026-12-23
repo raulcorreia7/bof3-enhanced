@@ -33,7 +33,7 @@ constexpr std::size_t kMaxArchiveFileBytes = 160UZ * 1024UZ * 1024UZ;
 constexpr std::size_t kMaxExtractedBytes = 1024UZ * 1024UZ * 1024UZ;
 constexpr std::size_t kMaxExtractedFileBytes = 512UZ * 1024UZ * 1024UZ;
 constexpr std::size_t kMaxArchiveEntries = 4096UZ;
-constexpr std::size_t kMaxPathChars = 512UZ;
+constexpr std::size_t kArchiveMaxPathChars = 512UZ;
 constexpr std::size_t kMaxCompressionRatio = 1000UZ;
 constexpr std::size_t kTarBlockBytes = 512UZ;
 constexpr int kBaseEight = 8;
@@ -43,7 +43,7 @@ constexpr std::size_t kMaxPaxLengthDigits = 8U;
 constexpr std::size_t kTarPrefixOffset = 345U;
 constexpr std::size_t kTarPrefixLength = 155U;
 constexpr std::size_t kTarMagicOffset = 257U;
-constexpr unsigned char kMinPrintableAscii = 0x20U;
+constexpr unsigned char kArchiveMinPrintableAscii = 0x20U;
 constexpr std::size_t kReservedDeviceStemLength = 4U;
 constexpr std::size_t kReservedDevicePrefixLength = 3U;
 constexpr std::size_t kTarMagicLength = 5U;
@@ -73,15 +73,15 @@ struct ArchiveEntry
 
 bool HasUnsafePathChars(std::string_view raw) noexcept
 {
-    if (raw.empty() || raw.size() > kMaxPathChars || raw.front() == '/' ||
+    if (raw.empty() || raw.size() > kArchiveMaxPathChars || raw.front() == '/' ||
         raw.find('\\') != std::string_view::npos || raw.find('\0') != std::string_view::npos ||
         raw.find(':') != std::string_view::npos ||
         raw.find_first_of("<>\"|?*") != std::string_view::npos)
     {
         return true;
     }
-    return std::ranges::any_of(raw, [](char c)
-                               { return static_cast<unsigned char>(c) < kMinPrintableAscii; });
+    return std::ranges::any_of(
+        raw, [](char c) { return static_cast<unsigned char>(c) < kArchiveMinPrintableAscii; });
 }
 
 bool IsWindowsReservedName(std::string_view part) noexcept
@@ -181,7 +181,7 @@ std::optional<std::size_t> ParseOctal(std::string_view field, int base = kBaseEi
     return static_cast<std::size_t>(value);
 }
 
-void MarkExecutable(const std::filesystem::path& path)
+void MarkArchiveExecutable(const std::filesystem::path& path)
 {
 #if CORE_PLATFORM_WINDOWS
     (void)path;
@@ -216,7 +216,7 @@ bool WriteExtractedFile(const std::filesystem::path& dest, std::string_view rela
     }
     if (executable)
     {
-        MarkExecutable(target);
+        MarkArchiveExecutable(target);
     }
     return true;
 }

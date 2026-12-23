@@ -54,8 +54,6 @@ namespace
 {
 constexpr std::uint32_t kWordBytes = 4U;
 constexpr std::uint32_t kLeadInFrames = 150;
-constexpr std::uint32_t kFramesPerSecond = 75;
-constexpr std::uint32_t kSecondsPerMinute = 60;
 
 constexpr std::uint32_t kSPUMainVolumeLeft = 0x180U;
 constexpr std::uint32_t kSPUMainVolumeRight = 0x182U;
@@ -69,13 +67,8 @@ constexpr std::uint16_t kSPUControlOn = 0xC001U;
 
 constexpr int kParamMissingError = -2;
 
-constexpr std::uint8_t kSubmodeAudio = 0x04;
 constexpr std::uint8_t kSubmodeRealtime = 0x40;
-constexpr std::size_t kFileOffset = 16;
-constexpr std::size_t kChannelOffset = 17;
-constexpr std::size_t kSubmodeOffset = 18;
 constexpr std::size_t kAddressOffset = 12;
-constexpr std::size_t kUserOffset = 24;
 constexpr std::size_t kHeaderGetSize = 12;
 constexpr std::size_t kStatusResultBytes = 4;
 
@@ -191,7 +184,7 @@ bool ValidRead(const CdSnapshotPod& pod) noexcept
         return pod.read_remaining == 0;
     }
     const bool user =
-        pod.read_sector_offset == kUserOffset &&
+        pod.read_sector_offset == psx::kXaUserOffset &&
         (pod.read_sector_size == kSectorUserSize || pod.read_sector_size == kSectorRawUserSize);
     const bool whole =
         pod.read_sector_offset == kAddressOffset && pod.read_sector_size == kSectorWholeSize;
@@ -246,7 +239,7 @@ std::uint32_t CdDrive::PosToLba(const CdLocation& pos) noexcept
     const std::uint32_t second = FromBcd(pos.second);
     const std::uint32_t sector = FromBcd(pos.sector);
     const std::uint32_t frames =
-        (((minute * kSecondsPerMinute) + second) * kFramesPerSecond) + sector;
+        (((minute * psx::kSecondsPerMinute) + second) * psx::kFramesPerSecond) + sector;
     return frames >= kLeadInFrames ? (frames - kLeadInFrames) : 0U;
 }
 
@@ -400,15 +393,15 @@ void CdDrive::StatusResult(std::uint8_t* result, int interrupt)
 
 bool CdDrive::IsAdpcm() const noexcept
 {
-    const std::uint8_t submode = m_raw[kSubmodeOffset];
-    return (m_mode & CdlModeRT) != 0 && (submode & kSubmodeAudio) != 0 &&
+    const std::uint8_t submode = m_raw[psx::kXaSubmodeOffset];
+    return (m_mode & CdlModeRT) != 0 && (submode & psx::kXaSubmodeAudio) != 0 &&
            (submode & kSubmodeRealtime) != 0;
 }
 
 bool CdDrive::PassesFilter() const noexcept
 {
-    return (m_mode & CdlModeSF) == 0 ||
-           (m_raw[kFileOffset] == m_filter_file && m_raw[kChannelOffset] == m_filter_channel);
+    return (m_mode & CdlModeSF) == 0 || (m_raw[psx::kXaFileOffset] == m_filter_file &&
+                                         m_raw[psx::kXaChannelOffset] == m_filter_channel);
 }
 
 void CdDrive::FlushAudioBuffers() const
@@ -598,9 +591,9 @@ void CdDrive::GetLocLResult(std::uint8_t* result)
     else
     {
         const std::uint32_t frames = m_lba + kLeadInFrames;
-        loc[0] = ToBcd(frames / (kSecondsPerMinute * kFramesPerSecond));
-        loc[1] = ToBcd((frames / kFramesPerSecond) % kSecondsPerMinute);
-        loc[2] = ToBcd(frames % kFramesPerSecond);
+        loc[0] = ToBcd(frames / (psx::kSecondsPerMinute * psx::kFramesPerSecond));
+        loc[1] = ToBcd((frames / psx::kFramesPerSecond) % psx::kSecondsPerMinute);
+        loc[2] = ToBcd(frames % psx::kFramesPerSecond);
         loc[kLocModeOffset] = kMode2Form;
         loc[kLocSubFileOffset] = m_filter_file;
         loc[kLocSubChannelOffset] = m_filter_channel;
@@ -858,14 +851,14 @@ int CdDrive::GetSector(void* destination, int words)
     {
         return -1;
     }
-    const std::size_t offset = m_getsector_calls == 0 ? kHeaderGetSize : kUserOffset;
+    const std::size_t offset = m_getsector_calls == 0 ? kHeaderGetSize : psx::kXaUserOffset;
     if (offset + bytes > m_raw.size())
     {
         return -1;
     }
     core::MemoryCopy(destination, m_raw.data() + offset, bytes);
     ++m_getsector_calls;
-    if (offset == kUserOffset)
+    if (offset == psx::kXaUserOffset)
     {
         m_consumed = true;
     }
@@ -880,7 +873,7 @@ int CdDrive::ReadSectors(int sectors, std::uint32_t* buffer, int mode)
     }
     const auto bits = static_cast<std::uint8_t>(mode & (CdlModeSize0 | CdlModeSize1));
     std::size_t size = kSectorUserSize;
-    std::size_t offset = kUserOffset;
+    std::size_t offset = psx::kXaUserOffset;
     if (bits == CdlModeSize1)
     {
         size = kSectorWholeSize;
@@ -1138,9 +1131,7 @@ bool CdDrive::RestoreSnapshot(std::span<const std::uint8_t> data)
     m_pending_has_result = (pod.flags & kCdFlagPendingHasResult) != 0U;
     (void)ResolveCdCallback(pod.sync_cb_guest, m_cbsync);
     (void)ResolveCdCallback(pod.ready_cb_guest, m_cbready);
-    m_read_buffer = pod.read_buffer_guest != 0U
-                        ? static_cast<std::uint8_t*>(HostPointer(pod.read_buffer_guest))
-                        : nullptr;
+    m_read_buffer = pod.read_buffer_guest != 0U ? HostPointer(pod.read_buffer_guest) : nullptr;
     m_read_lba = pod.read_lba;
     m_read_remaining = static_cast<int>(pod.read_remaining);
     m_read_written = pod.read_written;

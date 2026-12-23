@@ -4,8 +4,14 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 include("${CMAKE_CURRENT_LIST_DIR}/doctest.cmake")
 
+bof3_add_pch_anchor(
+    bof3_doctest_pch
+    LIBS bof3_doctest
+    EXTRA_HEADERS <doctest.h>
+)
+
 function(bof3_add_test name)
-    cmake_parse_arguments(ARG "DOCTEST" "LABEL" "SOURCES;LIBS" ${ARGN})
+    cmake_parse_arguments(ARG "DOCTEST;NO_PCH" "LABEL" "SOURCES;LIBS" ${ARGN})
     if(NOT ARG_SOURCES)
         set(ARG_SOURCES ${ARG_UNPARSED_ARGUMENTS})
     endif()
@@ -16,6 +22,9 @@ function(bof3_add_test name)
     target_link_libraries(${name} PRIVATE ${ARG_LIBS} bof3_warnings)
     if(ARG_DOCTEST)
         target_link_libraries(${name} PRIVATE bof3_doctest_main)
+        if(NOT ARG_NO_PCH)
+            bof3_reuse_pch(bof3_doctest_pch ${name})
+        endif()
     endif()
     if(EMSCRIPTEN AND COMMAND bof3_configure_wasm_executable)
         bof3_configure_wasm_executable(${name})
@@ -55,6 +64,8 @@ set_tests_properties(lockstep_test PROPERTIES LABELS small)
 
 # Core, PSX & Engine unit tests (no SDL required)
 bof3_add_test(core_test base/core_test.cpp LIBS bof3_core)
+bof3_add_test(build_info_test DOCTEST base/build_info_test.cpp LIBS bof3_build_info)
+bof3_reuse_pch(bof3_stl_pch core_test)
 if(EMSCRIPTEN)
     bof3_add_test(wasm_smoke_test wasm/wasm_smoke_test.cpp LIBS bof3_machine bof3_psx bof3_core)
 endif()
@@ -80,6 +91,7 @@ target_include_directories(
     mod_dispatch_test
     PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api"
 )
+bof3_reuse_pch(bof3_stl_pch mod_dispatch_test)
 set_tests_properties(core_test PROPERTIES TIMEOUT 60)
 set(_engine_host_test_sources
     base/disk_worker_test.cpp
@@ -87,28 +99,15 @@ set(_engine_host_test_sources
     features/feedback_test.cpp
     features/flight_recorder_test.cpp
 )
-if(ENHANCED_HAS_SDL AND TARGET bof3_frontend AND TARGET bof3_psx_backend)
-    bof3_add_test(
-        render_lighting_test
-        features/render_lighting_test.cpp
-        LIBS bof3_frontend bof3_psx bof3_psx_backend SDL3::SDL3
-        DOCTEST
-    )
-endif()
 if(TARGET bof3_engine)
     bof3_add_test(
         engine_host_test
         SOURCES ${_engine_host_test_sources}
         LIBS bof3_engine bof3_game_save
         DOCTEST
+        NO_PCH
     )
-    bof3_add_test(
-        dev_mode_test
-        SOURCES runtime/dev_mode_test.cpp
-        LIBS bof3_engine bof3_core
-        LABEL small
-        DOCTEST
-    )
+    bof3_enable_stl_pch(engine_host_test <chrono> <doctest.h>)
     if(TARGET modding)
         bof3_add_test(mod_script_test features/mods/script_test.cpp LIBS bof3_engine modding DOCTEST)
         target_sources(engine_host_test PRIVATE features/mods/vm_test.cpp)
@@ -131,6 +130,8 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     list(APPEND _psx_test_libs bof3_psx_backend_headers)
 endif()
 bof3_add_test(psx_test SOURCES ${_psx_test_sources} LIBS ${_psx_test_libs})
+set_target_properties(psx_test PROPERTIES UNITY_BUILD OFF)
+bof3_enable_stl_pch(psx_test <chrono>)
 bof3_add_test(gpu_cpu_conformance_test console/gpu_conformance_test.cpp LIBS bof3_psx)
 target_compile_definitions(gpu_cpu_conformance_test PRIVATE TEST_CPU_VIDEO=1)
 if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
@@ -170,15 +171,12 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
 elseif(ENHANCED_BUILD_GAME)
     format_rescan_group(_engine_psx_link bof3_psx bof3_psx_backend)
 endif()
+if(TARGET engine_host_test AND _engine_psx_link)
+    target_link_libraries(engine_host_test PRIVATE ${_engine_psx_link})
+endif()
 
 if(BOF3_PK4 AND BOF3_ENHANCED AND ENHANCED_HAS_SDL)
     bof3_add_test(opening_test runtime/opening_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
-    bof3_add_test(
-        field_assets_test game/field_assets_test.cpp
-        LIBS bof3_engine bof3_game ${_engine_psx_link} SDL3::SDL3
-        DOCTEST
-    )
-    target_include_directories(field_assets_test SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
 endif()
 
 # SDL-backed unit & conformance tests
@@ -194,7 +192,23 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
         target_compile_definitions(game_test PRIVATE PORT_SYMBOL_DB)
         target_link_libraries(game_test PRIVATE symbol_db_test_fixture bof3_symbol_db)
     endif()
-    bof3_add_test(text_test game/text_test.cpp LIBS bof3_game DOCTEST)
+    bof3_add_test(
+        game_unit_test
+        SOURCES game/text_test.cpp console/ot_abi_test.cpp
+        LIBS bof3_game ${_engine_psx_link}
+        DOCTEST
+    )
+    if(TARGET bof3_party_swap)
+        target_sources(game_unit_test PRIVATE game/party_swap_test.cpp game/runtime_lifecycle_test.cpp)
+        target_link_libraries(game_unit_test PRIVATE bof3_party_swap)
+    endif()
+    if(BOF3_PK4)
+        target_sources(game_unit_test PRIVATE game/field_assets_test.cpp)
+        target_link_libraries(game_unit_test PRIVATE bof3_engine SDL3::SDL3)
+        target_include_directories(
+            game_unit_test SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2"
+        )
+    endif()
     if(ENHANCED_BUILD_GAME AND EXISTS "${_bof3_decomp_resolved}/include/hooks/text.h")
         bof3_add_test(text_hooks_test game/text_hooks_test.cpp LIBS bof3_game ${_engine_psx_link} SDL3::SDL3)
         target_include_directories(text_hooks_test PRIVATE "${_bof3_decomp_resolved}/include")
@@ -202,30 +216,37 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
         bof3_add_test(
             hook_unblock_seams_test
             game/hook_unblock_seams_test.cpp
-            LIBS bof3_game bof3_code bof3_title_menu bof3_dev_room bof3_party_editor bof3_game_cheats modding ${_engine_psx_link} SDL3::SDL3
+            LIBS bof3_game bof3_code bof3_title_menu bof3_dev_room bof3_party_editor bof3_party_swap bof3_party_lineup_sync bof3_game_cheats modding ${_engine_psx_link} SDL3::SDL3
         )
         target_include_directories(hook_unblock_seams_test PRIVATE "${_bof3_decomp_resolved}/include")
         bof3_add_test(
             field_records_test game/field_records_test.cpp
-            LIBS bof3_game bof3_code bof3_title_menu bof3_dev_room bof3_party_editor bof3_game_cheats modding bof3_psyq_compat ${_engine_psx_link} SDL3::SDL3
+            LIBS bof3_game bof3_code bof3_title_menu bof3_dev_room bof3_party_editor bof3_party_swap bof3_party_lineup_sync bof3_game_cheats modding bof3_psyq_compat ${_engine_psx_link} SDL3::SDL3
             DOCTEST
+            NO_PCH
         )
         target_compile_options(field_records_test PRIVATE "$<TARGET_PROPERTY:bof3_title_menu,COMPILE_OPTIONS>")
     endif()
     if(TARGET bof3_frontend)
-        bof3_add_test(bundled_packs_test platform/bundled_packs_test.cpp LIBS bof3_frontend)
-        bof3_add_test(null_backends_test platform/null_backends_test.cpp LIBS bof3_frontend bof3_psx)
         bof3_add_test(
-            weather_particles_test platform/weather_particles_test.cpp LIBS bof3_frontend DOCTEST
+            platform_test
+            SOURCES
+                platform/bundled_packs_test.cpp
+                platform/null_backends_test.cpp
+                platform/weather_particles_test.cpp
+            LIBS bof3_frontend bof3_psx
+            DOCTEST
         )
-        bof3_add_test(
-            hdr_color_test platform/hdr_color_test.cpp
-            LIBS bof3_frontend bof3_psx bof3_psx_backend SDL3::SDL3 DOCTEST
-        )
-        bof3_add_test(
-            renderer_selection_test platform/renderer_selection_test.cpp
-            LIBS bof3_frontend bof3_psx bof3_psx_backend SDL3::SDL3 DOCTEST
-        )
+        if(TARGET bof3_psx_backend)
+            target_sources(
+                platform_test
+                PRIVATE
+                    features/render_lighting_test.cpp
+                    platform/hdr_color_test.cpp
+                    platform/renderer_selection_test.cpp
+            )
+            target_link_libraries(platform_test PRIVATE bof3_psx_backend SDL3::SDL3)
+        endif()
     endif()
     if(TARGET bof3_android_disc)
         bof3_add_test(
@@ -245,7 +266,7 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
             bof3_add_test(auto_battle_test game/auto_battle_test.c LIBS bof3_auto_battle bof3_psyq_compat)
             target_compile_options(auto_battle_test PRIVATE "$<TARGET_PROPERTY:bof3_auto_battle,COMPILE_OPTIONS>")
         endif()
-        bof3_add_test(message_speed_test game/message_speed_test.c LIBS bof3_game_cheats bof3_psyq_compat)
+        bof3_add_test(message_speed_test game/message_speed_test.c LIBS bof3_game_cheats bof3_party_swap bof3_game bof3_psyq_compat)
         target_compile_options(
             message_speed_test PRIVATE "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>" "$<$<NOT:$<C_COMPILER_ID:MSVC>>:-Wno-conversion>"
         )
@@ -278,6 +299,14 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
             runtime/input_hotplug_test.cpp
         LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3
     )
+    bof3_add_test(
+        mechanics_sim_test
+        DOCTEST
+        runtime/engine_test_mechanics_sim.cpp
+        LIBS bof3_core
+    )
+    target_include_directories(mechanics_sim_test PRIVATE "${PROJECT_SOURCE_DIR}/src/api")
+    bof3_enable_stl_pch(engine_test <chrono>)
     # The hotplug test measures an 8 ms wall-clock budget per frame.
     set_tests_properties(engine_test PROPERTIES RUN_SERIAL TRUE)
     if(BOF3_SIM)
@@ -287,55 +316,51 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
     bof3_add_test(localization_test base/localization_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
     if(BOF3_PK4 AND BOF3_ENHANCED)
         bof3_add_test(
-            update_pipeline_test
-            runtime/update_pipeline_test.cpp
-            LIBS bof3_engine bof3_updater ${_engine_psx_link} SDL3::SDL3 libzip::zip ZLIB::ZLIB
+            updater_test
+            SOURCES
+                runtime/update_pipeline_test.cpp
+                runtime/component_updater_test.cpp
+            LIBS
+                bof3_engine
+                bof3_updater
+                bof3_build_info
+                bof3_machine
+                bof3_http
+                bof3_frontend
+                bof3_core
+                ${_engine_psx_link}
+                SDL3::SDL3
+                libzip::zip
+                ZLIB::ZLIB
             DOCTEST
+            NO_PCH
         )
         target_include_directories(
-            update_pipeline_test
-            SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2"
-        )
-        bof3_add_test(
-            component_updater_test
-            runtime/component_updater_test.cpp
-            LIBS bof3_updater bof3_build_info bof3_machine bof3_http bof3_frontend bof3_core ${_engine_psx_link} SDL3::SDL3 libzip::zip ZLIB::ZLIB
-            DOCTEST
-        )
-        target_include_directories(
-            component_updater_test
+            updater_test
             SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2"
         )
         if(TARGET bof3_test_valid_game_module AND TARGET bof3_test_bad_abi_game_module)
             target_compile_definitions(
-                component_updater_test
+                updater_test
                 PRIVATE
                     "TEST_VALID_GAME_MODULE_PATH=\"$<TARGET_FILE:bof3_test_valid_game_module>\""
                     "TEST_BAD_ABI_GAME_MODULE_PATH=\"$<TARGET_FILE:bof3_test_bad_abi_game_module>\""
             )
             add_dependencies(
-                component_updater_test
+                updater_test
                 bof3_test_valid_game_module
                 bof3_test_bad_abi_game_module
             )
         endif()
         if(TARGET bof3_launcher_core)
-            bof3_add_test(
-                launcher_test
-                runtime/launcher_test.cpp
-                LIBS bof3_launcher_core ${_engine_psx_link} SDL3::SDL3
-                DOCTEST
-            )
-            target_include_directories(
-                launcher_test
-                SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2"
-            )
+            target_sources(updater_test PRIVATE runtime/launcher_test.cpp)
+            target_link_libraries(updater_test PRIVATE bof3_launcher_core)
+        endif()
+        if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
+            target_sources(updater_test PRIVATE runtime/session_updater_test.cpp)
+            target_compile_definitions(updater_test PRIVATE BOF3_HAS_UPDATER=1)
         endif()
     endif()
-    bof3_add_test(mod_manifest_test features/mod_manifest_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 DOCTEST)
-    bof3_add_test(vfs_native_mods_test features/vfs_native_mods_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 DOCTEST)
-    bof3_add_test(perf_loading_test features/perf_loading_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 DOCTEST)
-    bof3_add_test(rewind_fuzz_test features/rewind_fuzz_test.cpp LIBS bof3_engine ${_engine_psx_link} DOCTEST)
     bof3_add_test(
         overlay_ui_test
         SOURCES
@@ -345,9 +370,14 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
             ui/overlay_ui_test_settings.cpp
         LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3
     )
-    bof3_add_test(hud_layout_test ui/hud_layout_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3 DOCTEST)
+    bof3_enable_stl_pch(
+        overlay_ui_test
+        <chrono>
+        "engine/settings/options.h"
+        "ui/screens/overlay.h"
+        "ui/screens/views.h"
+    )
     bof3_add_test(ui_components_markdown_test ui/ui_components_markdown_test.cpp LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3)
-    bof3_add_test(ot_abi_test console/ot_abi_test.cpp LIBS ${_engine_psx_link} DOCTEST)
     bof3_add_test(
         gpu_conformance_test
         SOURCES
@@ -404,9 +434,9 @@ if(ENHANCED_BUILD_GAME)
         target_compile_options(${name} PRIVATE "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>")
     endforeach()
 
-    target_link_libraries(character_growth_test PRIVATE bof3_party_editor)
+    target_link_libraries(character_growth_test PRIVATE bof3_party_editor bof3_party_swap bof3_party_lineup_sync)
     target_include_directories(character_growth_test PRIVATE "${PROJECT_SOURCE_DIR}/src/game")
-    target_link_libraries(calc_test PRIVATE bof3_party_editor)
+    target_link_libraries(calc_test PRIVATE bof3_party_editor bof3_party_swap bof3_party_lineup_sync)
     target_sources(calc_test PRIVATE game/calc_test_hook_fixture.cpp)
     set_target_properties(calc_test PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
     target_include_directories(calc_test PRIVATE "${PROJECT_SOURCE_DIR}/src/game" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
@@ -729,13 +759,45 @@ if(TARGET bof3-classic-headless)
     endif()
 endif()
 
+if(TARGET bof3_engine)
+    bof3_add_test(
+        features_test
+        SOURCES runtime/dev_mode_test.cpp
+        LIBS bof3_engine bof3_core
+        LABEL small
+        DOCTEST
+    )
+    if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
+        target_sources(
+            features_test
+            PRIVATE
+                features/mod_manifest_test.cpp
+                features/vfs_native_mods_test.cpp
+                features/perf_loading_test.cpp
+                features/rewind_fuzz_test.cpp
+                ui/hud_layout_test.cpp
+        )
+        target_link_libraries(features_test PRIVATE ${_engine_psx_link} SDL3::SDL3)
+    endif()
+    if(BOF3_PK4 AND BOF3_ENHANCED)
+        target_sources(features_test PRIVATE features/mod_profile_test.cpp)
+        if(ENHANCED_HAS_SDL)
+            target_sources(
+                features_test
+                PRIVATE
+                    features/mod_store_test.cpp
+                    features/catalog_transport_test.cpp
+            )
+            target_link_libraries(features_test PRIVATE libzip::zip)
+            target_include_directories(
+                features_test SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2"
+            )
+        endif()
+    endif()
+endif()
+
 if(BOF3_PK4 AND BOF3_ENHANCED)
-    bof3_add_test(mod_profile_test features/mod_profile_test.cpp LIBS bof3_engine DOCTEST)
     if(ENHANCED_HAS_SDL)
-        bof3_add_test(mod_store_test features/mod_store_test.cpp LIBS bof3_engine libzip::zip DOCTEST)
-        target_include_directories(mod_store_test SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
-        bof3_add_test(catalog_transport_test features/catalog_transport_test.cpp LIBS bof3_engine libzip::zip DOCTEST)
-        target_include_directories(catalog_transport_test SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
         add_executable(mod_manager_test features/mod_manager_test.cpp)
         target_link_libraries(mod_manager_test PRIVATE bof3_engine ${_engine_psx_link} SDL3::SDL3 bof3_warnings)
         add_test(
@@ -766,6 +828,9 @@ endif()
 
 add_executable(achievements_probe_test features/probe_test.cpp)
 target_link_libraries(achievements_probe_test PRIVATE bof3_achievements bof3_psx bof3_core bof3_warnings)
+if(NOT BOF3_RETROACHIEVEMENTS)
+    bof3_reuse_pch(bof3_stl_pch achievements_probe_test)
+endif()
 add_test(NAME achievements_memory_test COMMAND achievements_probe_test)
 set_tests_properties(achievements_memory_test PROPERTIES LABELS small TIMEOUT 15)
 
@@ -784,6 +849,39 @@ if(BOF3_RETROACHIEVEMENTS)
 endif()
 
 get_property(_bof3_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+if(TARGET bof3_game AND TARGET bof3_code AND TARGET bof3_machine)
+    bof3_add_pch_anchor(
+        bof3_test_game_pch
+        LIBS bof3_game bof3_code bof3_machine ${_engine_psx_link}
+    )
+endif()
+if(TARGET bof3_engine AND ENHANCED_HAS_SDL)
+    bof3_add_pch_anchor(
+        bof3_test_engine_pch
+        LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3
+    )
+endif()
+bof3_reuse_pch(
+    bof3_test_game_pch
+    classic_parity_test
+    data_tables_bind_test
+    desert_directions_test
+    disc_catalog_test
+    hook_order_test
+    hook_unblock_seams_test
+    machine_test
+    master_lesson_test
+    menu_help_test
+    text_hooks_test
+)
+bof3_reuse_pch(
+    bof3_test_engine_pch
+    localization_test
+    mod_manager_test
+    opening_test
+    packs_test
+    ui_components_markdown_test
+)
 bof3_disable_ipo(${_bof3_test_targets})
 foreach(_bof3_test_target IN LISTS _bof3_test_targets)
     get_target_property(_bof3_test_type ${_bof3_test_target} TYPE)

@@ -38,7 +38,7 @@ constexpr int kXoshiroRotC = 45;
 constexpr std::size_t kMaxCustomEventLen = 128U;
 constexpr std::size_t kMaxCustomKeys = 256U;
 constexpr int kMaxEncodeDepth = 16;
-constexpr int kThirdArgIdx = 3;
+constexpr int kCodecThirdArgIdx = 3;
 
 bool EncodeValueInner(lua_State* state, int index, std::string& out, std::size_t max_bytes,
                       int depth, std::set<const void*>& visiting);
@@ -243,7 +243,7 @@ bool DecodeTableInner(lua_State* state, std::string_view& rest, std::size_t len,
             lua_pop(state, 2);
             return false;
         }
-        lua_rawset(state, -kThirdArgIdx);
+        lua_rawset(state, -kCodecThirdArgIdx);
     }
     return true;
 }
@@ -407,7 +407,7 @@ void DecodeCustomTableLine(lua_State* state, std::string_view line, std::size_t&
     {
         lua_pushnil(state);
     }
-    lua_rawset(state, -kThirdArgIdx);
+    lua_rawset(state, -kCodecThirdArgIdx);
     ++count;
 }
 
@@ -766,7 +766,7 @@ std::string SerializeStorageTable(lua_State* thread, int storage_ref, std::size_
     {
         if (!AppendStorageEntry(thread, max_entries, remaining, entries))
         {
-            lua_pop(thread, kThirdArgIdx);
+            lua_pop(thread, kCodecThirdArgIdx);
             return {};
         }
         lua_pop(thread, 1);

@@ -92,18 +92,8 @@ if(CORE_SPDLOG_TARGET)
     target_link_libraries(bof3_core PRIVATE "${CORE_SPDLOG_TARGET}")
     target_compile_definitions(bof3_core PRIVATE CORE_ENABLE_SPDLOG=1)
 endif()
-if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-    target_precompile_headers(
-        bof3_core
-        PRIVATE
-            "$<$<COMPILE_LANGUAGE:CXX>:<cstddef>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<cstdint>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<filesystem>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<string>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<string_view>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<vector>>"
-    )
-endif()
+bof3_add_pch_anchor(bof3_stl_pch)
+bof3_enable_stl_pch(bof3_core <chrono>)
 
 add_library(bof3_platform STATIC os.cpp os_symbolize.cpp)
 if(EMSCRIPTEN)

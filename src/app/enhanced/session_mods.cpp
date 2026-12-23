@@ -1,5 +1,6 @@
 #include "app/enhanced/session_mods.h"
 
+#include "console/cdrom/disc.h"
 #include "console/gpu/scene.h"
 
 #include "base/build_info.h"
@@ -290,6 +291,14 @@ void WireParticleCallbacks(Session& app, ScriptHostCallbacks& cb)
             .life_sec = spec.life_sec,
             .emissive = spec.emissive,
             .color_rgb = spec.color_rgb,
+            .end_color_rgb = spec.end_color_rgb,
+            .alpha_scale = spec.alpha_scale,
+            .dir_angle_rad = spec.dir_angle_rad,
+            .cone_half_angle_rad = spec.cone_half_angle_rad,
+            .gravity = spec.gravity,
+            .drag = spec.drag,
+            .velocity_aligned = spec.velocity_aligned,
+            .world_anchored = spec.world_anchored,
         });
     };
     cb.particles_clear = [&app]() { RunIfNotVanilla(app, [] { platform::ClearParticles(); }); };

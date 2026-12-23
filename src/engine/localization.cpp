@@ -71,17 +71,23 @@ void HashFileStat(std::uint64_t& hash, const std::filesystem::path& path)
 std::vector<std::filesystem::path> SortedTOMLFiles(const std::filesystem::path& directory,
                                                    std::error_code& error)
 {
+    constexpr int kMaxSubdirDepth = 4;
     std::vector<std::filesystem::path> files;
     if (directory.empty() || !std::filesystem::exists(directory, error) || error)
     {
         return files;
     }
-    const std::filesystem::directory_iterator end;
-    for (std::filesystem::directory_iterator it(directory, error); !error && it != end;
+    const std::filesystem::recursive_directory_iterator end;
+    for (std::filesystem::recursive_directory_iterator it(directory, error); !error && it != end;
          it.increment(error))
     {
+        if (it.depth() > kMaxSubdirDepth)
+        {
+            it.disable_recursion_pending();
+            continue;
+        }
         const auto& path = it->path();
-        if (path.extension() != ".toml")
+        if (it->is_directory(error) || path.extension() != ".toml")
         {
             continue;
         }

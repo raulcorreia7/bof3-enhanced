@@ -1,5 +1,7 @@
 #include "console/cdrom/xa_decoder.h"
 
+#include "console/cdrom/bcd.h"
+
 #include "base/bits.h"
 #include "base/endian.h"
 
@@ -15,7 +17,6 @@ namespace psx
 {
 namespace
 {
-constexpr std::size_t kUserOffset = 24U;
 constexpr std::size_t kCodingInfoOffset = 19U;
 constexpr std::size_t kGroups = 18U;
 constexpr std::size_t kGroupBytes = 128U;
@@ -37,7 +38,7 @@ constexpr int kVolumeShift = 7;
 constexpr std::size_t kVolumeRampSamples = 32U;
 constexpr std::size_t kUnderrunDecaySamples = 64U;
 
-constexpr int kNibbleMask = 0x0F;
+constexpr int kXaNibbleMask = 0x0F;
 constexpr unsigned kNibbleShift = 4U;
 constexpr int kFilterMask = 3;
 constexpr int kMaxRange4Bit = 12;
@@ -85,7 +86,7 @@ struct BlockParams
 BlockParams DecodeBlockParams(const std::uint8_t* group, std::size_t block, bool eight_bit) noexcept
 {
     const std::uint8_t header = group[kHeaderBlockOffset + block];
-    const int raw_range = header & kNibbleMask;
+    const int raw_range = header & kXaNibbleMask;
     const int range =
         raw_range > (eight_bit ? kMaxRange8Bit : kMaxRange4Bit) ? kClampedRange : raw_range;
     const auto filter = static_cast<std::size_t>((header >> kNibbleShift) & kFilterMask);
@@ -120,7 +121,7 @@ std::int16_t DecodeSampleWithParams(const std::uint8_t* group, std::size_t block
         group[kHeaderBytes + (index * kSampleStride) + (eight_bit ? block : (block >> 1U))];
     const int raw = eight_bit
                         ? static_cast<int>(static_cast<std::uint16_t>(byte) << kAdpcmScaleShift8Bit)
-                        : (((block & 1U) != 0U ? byte >> kNibbleShift : byte & kNibbleMask)
+                        : (((block & 1U) != 0U ? byte >> kNibbleShift : byte & kXaNibbleMask)
                            << kAdpcmScaleShift4Bit);
     return PredictSample(static_cast<std::int16_t>(raw) >> params.range, params.f0, params.f1,
                          newer, older);
@@ -147,11 +148,11 @@ std::array<std::int16_t, 2> ApplyFirSymmetric(
     const std::array<std::array<std::int16_t, 2>, XaDecoder::kHalfBandTaps * 2U>& window,
     std::size_t pos, const std::array<std::int16_t, XaDecoder::kHalfBandTaps>& taps) noexcept
 {
-    constexpr std::size_t kHalf = XaDecoder::kHalfBandTaps / 2U;
+    constexpr std::size_t kXaFilterHalf = XaDecoder::kHalfBandTaps / 2U;
     const auto* const src = &window[pos];
     int acc0 = kFirRound;
     int acc1 = kFirRound;
-    for (std::size_t i = 0U; i < kHalf; ++i)
+    for (std::size_t i = 0U; i < kXaFilterHalf; ++i)
     {
         const std::size_t j = XaDecoder::kHalfBandTaps - 1U - i;
         const int t = taps[i];
@@ -342,11 +343,11 @@ void XaDecoder::DecodeSector(const std::uint8_t* raw_sector, std::span<const std
     const auto* samples = pcm.size() == expected ? pcm.data() : nullptr;
     if ((coding & kCodingStereo) != 0U)
     {
-        DecodeStereo(raw_sector + kUserOffset, eight_bit, half_rate, samples);
+        DecodeStereo(raw_sector + psx::kXaUserOffset, eight_bit, half_rate, samples);
     }
     else
     {
-        DecodeMono(raw_sector + kUserOffset, eight_bit, half_rate, samples);
+        DecodeMono(raw_sector + psx::kXaUserOffset, eight_bit, half_rate, samples);
     }
 }
 

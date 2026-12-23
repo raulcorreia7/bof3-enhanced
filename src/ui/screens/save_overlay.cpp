@@ -110,7 +110,7 @@ void DeferCardSaveWithSuspend(OverlayState& ov, std::string_view phase)
     };
     if (saved_suspend)
     {
-        PushToast(ov, std::format("Suspend saved — card save queued ({})", phase), ui::kAccent);
+        PushToast(ov, std::format("Suspend saved: card save queued ({})", phase), ui::kAccent);
     }
     else
     {
@@ -226,7 +226,7 @@ void NotifyLoadedSlot(OverlayState& ov, int slot, const std::filesystem::path& p
         if (env_status == SaveEnvelopeStatus::Invalid)
         {
             core::Log::Warn("state", "slot {} has invalid metadata envelope", slot);
-            PushToast(ov, std::format("Loaded Slot {} — save metadata invalid", slot), ui::kDanger);
+            PushToast(ov, std::format("Loaded Slot {}: save metadata invalid", slot), ui::kDanger);
             return;
         }
         if (env_status == SaveEnvelopeStatus::Match)
@@ -235,7 +235,7 @@ void NotifyLoadedSlot(OverlayState& ov, int slot, const std::filesystem::path& p
             if (check.status == SaveEnvelopeStatus::Mismatch)
             {
                 core::Log::Warn("state", "slot {}: {}", slot, check.warning);
-                PushToast(ov, std::format("Loaded Slot {} — {}", slot, check.warning), ui::kDanger);
+                PushToast(ov, std::format("Loaded Slot {}: {}", slot, check.warning), ui::kDanger);
                 return;
             }
         }
@@ -244,18 +244,18 @@ void NotifyLoadedSlot(OverlayState& ov, int slot, const std::filesystem::path& p
     switch (CheckSaveSlotModManifest(path, snapshot, manifest))
     {
     case SaveSlotModManifestStatus::Match:
-        PushToast(ov, std::format("Loaded State — Slot {}", slot), ui::kAccent);
+        PushToast(ov, std::format("Loaded State: Slot {}", slot), ui::kAccent);
         break;
     case SaveSlotModManifestStatus::Mismatch:
-        PushToast(ov, std::format("Loaded Slot {} — active mods differ from save", slot),
+        PushToast(ov, std::format("Loaded Slot {}: active mods differ from save", slot),
                   ui::kDanger);
         break;
     case SaveSlotModManifestStatus::Unverified:
-        PushToast(ov, std::format("Loaded Slot {} — mod manifest could not be verified", slot),
+        PushToast(ov, std::format("Loaded Slot {}: mod manifest could not be verified", slot),
                   ui::kDanger);
         break;
     case SaveSlotModManifestStatus::Unreadable:
-        PushToast(ov, std::format("Loaded Slot {} — mod manifest unreadable", slot), ui::kDanger);
+        PushToast(ov, std::format("Loaded Slot {}: mod manifest unreadable", slot), ui::kDanger);
         break;
     }
 }
@@ -326,7 +326,7 @@ void ConfirmRewindBar(OverlayState& ov)
             ov.rewind_cancel_vsync = 0;
             std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
             CloseAllMenus(ov);
-            PushToast(ov, "Rewind failed after state change — restart required", ui::kDanger);
+            PushToast(ov, "Rewind failed after state change: restart required", ui::kDanger);
             return;
         }
         PushToast(ov, "Failed to restore rewind snapshot", ui::kDanger);
@@ -480,10 +480,10 @@ SlotResult SaveSlotNow(OverlayState& ov, int slot)
     {
         core::Log::Warn("state", "could not update mod manifest for \"{}\": {}", path.string(),
                         write_err);
-        PushToast(ov, std::format("Saved Slot {} — mod manifest update failed", slot), ui::kDanger);
+        PushToast(ov, std::format("Saved Slot {}: mod manifest update failed", slot), ui::kDanger);
         return SlotResult::Finished;
     }
-    PushToast(ov, std::format("Saved State — Slot {}", slot), ui::kAccent);
+    PushToast(ov, std::format("Saved State: Slot {}", slot), ui::kAccent);
     return SlotResult::Finished;
 }
 
@@ -1029,7 +1029,7 @@ void MaybeCaptureRewindSnapshot(OverlayState& ov)
     std::span<const std::uint8_t> snap;
     if (ov.cfg.machine->SnapshotToArena(core::SharedScratchArena(), snap) == psx::SnapshotError::Ok)
     {
-        (void)rewind->Push(vsync, snap);
+        (void)rewind->TryPush(vsync, snap);
         ov.last_rewind_vsync = vsync;
         ov.last_rewind_sites = cur_sites;
     }

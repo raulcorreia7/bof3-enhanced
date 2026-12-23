@@ -51,7 +51,11 @@ inline constexpr std::uint16_t kTileWingMax = 13;
 inline constexpr std::uint16_t kTileDoorway = 14;
 inline constexpr std::uint16_t kTileReturnDoorway = 15;
 inline constexpr std::uint16_t kTileSubRoomFloor = 16;
-inline constexpr std::uint16_t kTileMaxUsed = kTileSubRoomFloor;
+inline constexpr std::uint16_t kTileCarpet = 17;
+inline constexpr std::uint16_t kTileWalkway = 18;
+inline constexpr std::uint16_t kTileColumn = 19;
+inline constexpr std::uint16_t kTileArena = 20;
+inline constexpr std::uint16_t kTileMaxUsed = kTileArena;
 inline constexpr std::uint16_t kTileFloor = kTileWingBase; // Hub floor tile.
 
 // Stable built-in specialized content room identifiers.
@@ -694,9 +698,14 @@ struct Context
     int return_field_x = 0;
     int return_field_y = 0;
     int return_field_z = 0;
+    int saved_last_area_id = -1;
+    int saved_last_x = 0;
+    int saved_last_y = 0;
+    std::uint8_t saved_last_cell_type = 0U;
     int battle_return_room_id = kGrandHallID;
     GridPoint battle_return_position{kHubX, kHubY};
     std::uint8_t battle_return_facing = kFacingEast;
+    std::uint8_t return_field_facing = kFacingEast;
     bool return_pad_armed = false;
     int preview_area = -1;
 };
@@ -757,7 +766,8 @@ struct Fsm
         ctx = {};
     }
 
-    constexpr bool BeginEnterGrandHall(int field_area, int fx, int fy, int fz) noexcept
+    constexpr bool BeginEnterGrandHall(int field_area, int fx, int fy, int fz,
+                                       std::uint8_t facing = kFacingEast) noexcept
     {
         if (phase != Phase::Inactive || !TransitionTo(Phase::Transitioning))
         {
@@ -769,6 +779,7 @@ struct Fsm
         ctx.return_field_x = fx;
         ctx.return_field_y = fy;
         ctx.return_field_z = fz;
+        ctx.return_field_facing = facing;
         ctx.return_pad_armed = false;
         return true;
     }
@@ -880,6 +891,28 @@ struct Fsm
         return true;
     }
 
+    constexpr bool RollbackPending(bool in_dev_area) noexcept
+    {
+        if (phase != Phase::Transitioning)
+        {
+            if (!in_dev_area && phase != Phase::Inactive)
+            {
+                Reset();
+                return true;
+            }
+            return false;
+        }
+        if (!in_dev_area || prev_phase == Phase::Inactive || prev_phase == Phase::Transitioning)
+        {
+            Reset();
+            return true;
+        }
+        phase = prev_phase;
+        next_phase = prev_phase;
+        ctx.target_room_id = ctx.active_room_id;
+        return true;
+    }
+
     [[nodiscard]] constexpr bool InvariantsHold() const noexcept
     {
         switch (phase)
@@ -898,5 +931,785 @@ struct Fsm
         return false;
     }
 };
+
+// Menu-only Dev Room lifecycle state machine replacing scattered boolean/int flags.
+enum class DevRoomLifecyclePhase : std::uint8_t
+{
+    Disabled = 0,
+    Idle,
+    Entering,
+    GrandHall,
+    SubRoom,
+    BattlePreview,
+    Returning,
+};
+
+enum class MapBuildState : std::uint8_t
+{
+    Unbuilt = 0,
+    Ready,
+};
+
+enum class BattlePreviewState : std::uint8_t
+{
+    Inactive = 0,
+    WaitingForBattle,
+    Active,
+};
+
+struct WorkbenchRequestState
+{
+    enum class Kind : std::uint8_t
+    {
+        None = 0,
+        Open,
+    };
+
+    Kind kind = Kind::None;
+    int room = -1;
+    int tab = -1;
+
+    constexpr void Request(int target_room, int target_tab = -1) noexcept
+    {
+        kind = Kind::Open;
+        room = target_room;
+        tab = target_tab;
+    }
+
+    constexpr int TakeRoom() noexcept
+    {
+        if (kind == Kind::None)
+        {
+            return -1;
+        }
+        const int out = room;
+        room = -1;
+        kind = Kind::None;
+        return out;
+    }
+
+    constexpr int TakeTab() noexcept
+    {
+        const int out = tab;
+        tab = -1;
+        return out;
+    }
+
+    constexpr void Reset() noexcept
+    {
+        kind = Kind::None;
+        room = -1;
+        tab = -1;
+    }
+};
+
+struct StationLatchState
+{
+    int active_key = -1;
+
+    [[nodiscard]] constexpr bool Latch(int key) noexcept
+    {
+        if (active_key == key)
+        {
+            return false;
+        }
+        active_key = key;
+        return true;
+    }
+
+    constexpr void Clear() noexcept { active_key = -1; }
+};
+
+struct EntryBlockerSnapshot
+{
+    bool captured = false;
+    std::uint32_t game_flags_masked = 0U;
+    std::uint32_t walk_flags_masked = 0U;
+    std::uint8_t scroll_mode = 0U;
+    std::uint8_t scroll_step = 0U;
+    std::uint8_t scene_event_mode = 0U;
+    std::uint16_t encounter_steps = 0U;
+    std::uint16_t last_encounter_steps = 0U;
+
+    constexpr void Capture(std::uint32_t game_flags, std::uint32_t walk_flags,
+                           std::uint8_t in_scroll_mode, std::uint8_t in_scroll_step,
+                           std::uint8_t in_scene_event_mode, std::uint16_t in_encounter_steps,
+                           std::uint16_t in_last_encounter_steps) noexcept
+    {
+        captured = true;
+        game_flags_masked = game_flags;
+        walk_flags_masked = walk_flags;
+        scroll_mode = in_scroll_mode;
+        scroll_step = in_scroll_step;
+        scene_event_mode = in_scene_event_mode;
+        encounter_steps = in_encounter_steps;
+        last_encounter_steps = in_last_encounter_steps;
+    }
+
+    constexpr void Clear() noexcept { *this = {}; }
+};
+
+enum class PendingActionKind : std::uint8_t
+{
+    None = 0,
+    Warp,
+    Encounter,
+    Formation,
+    Join,
+    Remove,
+    Return,
+};
+
+struct DevRoomStateMachine
+{
+    bool enabled = false;
+    bool menu_transition_armed = false;
+    PendingActionKind pending_kind = PendingActionKind::None;
+    Fsm fsm{};
+    MapBuildState map_state = MapBuildState::Unbuilt;
+    BattlePreviewState battle_preview_state = BattlePreviewState::Inactive;
+    int battle_preview_ticks = 0;
+    WorkbenchRequestState workbench_request{};
+    StationLatchState station_latch{};
+    EntryBlockerSnapshot entry_blockers{};
+
+    [[nodiscard]] constexpr bool IsMenuTransitionArmed() const noexcept
+    {
+        return menu_transition_armed;
+    }
+
+    constexpr void ArmMenuTransition() noexcept { menu_transition_armed = true; }
+
+    constexpr void DisarmMenuTransition() noexcept { menu_transition_armed = false; }
+
+    constexpr void SetPendingKind(PendingActionKind kind) noexcept { pending_kind = kind; }
+
+    constexpr void ClearPendingKind() noexcept { pending_kind = PendingActionKind::None; }
+
+    // Single authorization predicate shared by world-entry guards and area preparation.
+    [[nodiscard]] constexpr bool IsEntryAuthorized() const noexcept
+    {
+        return menu_transition_armed || fsm.IsInDevRoom() || fsm.phase == Phase::Transitioning ||
+               pending_kind == PendingActionKind::Return;
+    }
+
+    // Rolls back a timed-out queued transition, returning true if entry blockers must be restored.
+    constexpr bool RollbackPending(bool in_dev_area) noexcept
+    {
+        const bool had_blockers = entry_blockers.captured;
+        const bool was_transition =
+            fsm.phase == Phase::Transitioning || pending_kind == PendingActionKind::Return ||
+            pending_kind == PendingActionKind::Warp || menu_transition_armed;
+        pending_kind = PendingActionKind::None;
+        menu_transition_armed = false;
+        (void)fsm.RollbackPending(in_dev_area);
+        return had_blockers || (was_transition && !in_dev_area);
+    }
+
+    // Dev Room is strictly menu-only regardless of whether `enabled` / `developer_mode` is set.
+    [[nodiscard]] constexpr bool CanEnterAreaFromWorld(int area_id) const noexcept
+    {
+        return area_id != kAreaID || menu_transition_armed;
+    }
+
+    [[nodiscard]] constexpr DevRoomLifecyclePhase LifecyclePhase() const noexcept
+    {
+        switch (fsm.phase)
+        {
+        case Phase::Inactive:
+            return enabled ? DevRoomLifecyclePhase::Idle : DevRoomLifecyclePhase::Disabled;
+        case Phase::Transitioning:
+            return fsm.next_phase == Phase::Inactive ? DevRoomLifecyclePhase::Returning
+                                                     : DevRoomLifecyclePhase::Entering;
+        case Phase::GrandHall:
+            return DevRoomLifecyclePhase::GrandHall;
+        case Phase::SubRoom:
+            return DevRoomLifecyclePhase::SubRoom;
+        case Phase::BattlePreview:
+            return DevRoomLifecyclePhase::BattlePreview;
+        }
+        return DevRoomLifecyclePhase::Disabled;
+    }
+
+    constexpr void SetEnabled(bool value) noexcept { enabled = value; }
+
+    [[nodiscard]] constexpr bool CanTransitionTo(DevRoomLifecyclePhase target) const noexcept
+    {
+        const DevRoomLifecyclePhase current = LifecyclePhase();
+        if (current == target)
+        {
+            return false;
+        }
+        switch (current)
+        {
+        case DevRoomLifecyclePhase::Disabled:
+            return target == DevRoomLifecyclePhase::Idle;
+        case DevRoomLifecyclePhase::Idle:
+            return target == DevRoomLifecyclePhase::Disabled ||
+                   target == DevRoomLifecyclePhase::Entering;
+        case DevRoomLifecyclePhase::Entering:
+            return target == DevRoomLifecyclePhase::GrandHall ||
+                   target == DevRoomLifecyclePhase::SubRoom ||
+                   target == DevRoomLifecyclePhase::BattlePreview ||
+                   target == DevRoomLifecyclePhase::Idle;
+        case DevRoomLifecyclePhase::GrandHall:
+        case DevRoomLifecyclePhase::SubRoom:
+        case DevRoomLifecyclePhase::BattlePreview:
+            return target == DevRoomLifecyclePhase::Entering ||
+                   target == DevRoomLifecyclePhase::Returning;
+        case DevRoomLifecyclePhase::Returning:
+            return target == DevRoomLifecyclePhase::Idle ||
+                   target == DevRoomLifecyclePhase::Disabled;
+        }
+        return false;
+    }
+
+    constexpr bool TransitionTo(DevRoomLifecyclePhase target) noexcept
+    {
+        if (!CanTransitionTo(target))
+        {
+            return false;
+        }
+        if (target == DevRoomLifecyclePhase::Disabled)
+        {
+            enabled = false;
+            ResetWorldRoom();
+            return true;
+        }
+        if (target == DevRoomLifecyclePhase::Idle)
+        {
+            enabled = true;
+            ResetWorldRoom();
+            return true;
+        }
+        return true;
+    }
+
+    constexpr void BeginBattlePreviewWait() noexcept
+    {
+        battle_preview_state = BattlePreviewState::WaitingForBattle;
+        battle_preview_ticks = 0;
+    }
+
+    constexpr void MarkBattlePreviewActive() noexcept
+    {
+        battle_preview_state = BattlePreviewState::Active;
+    }
+
+    constexpr void ResetWorldRoom() noexcept
+    {
+        fsm.Reset();
+        menu_transition_armed = false;
+        pending_kind = PendingActionKind::None;
+        map_state = MapBuildState::Unbuilt;
+        battle_preview_state = BattlePreviewState::Inactive;
+        battle_preview_ticks = 0;
+        station_latch.Clear();
+        entry_blockers.Clear();
+    }
+
+    constexpr void ResetAll() noexcept
+    {
+        ResetWorldRoom();
+        workbench_request.Reset();
+    }
+};
+
+// ---- Safe field cell resolver and Dev Room bounds guard ----------------------
+
+[[nodiscard]] constexpr int ClampInt(int value, int lo, int hi) noexcept
+{
+    return value < lo ? lo : (value > hi ? hi : value);
+}
+
+template <typename PassableFn>
+[[nodiscard]] constexpr bool HasPassableNeighbor(int x, int y, int width, int height,
+                                                 PassableFn&& passable_fn) noexcept
+{
+    constexpr std::array<GridPoint, 4> kDirs = {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+    for (const GridPoint d : kDirs)
+    {
+        const int nx = x + d.x;
+        const int ny = y + d.y;
+        if (nx >= 0 && ny >= 0 && nx < width && ny < height && passable_fn(nx, ny))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+template <typename PassableFn, typename IsExitFn>
+[[nodiscard]] GridPoint SearchSafeRing(int anchor_x, int anchor_y, int width, int height,
+                                       bool require_non_exit, bool require_neighbor,
+                                       PassableFn&& passable_fn, IsExitFn&& is_exit_fn) noexcept
+{
+    const int max_r = (width > height ? width : height);
+    for (int r = 0; r <= max_r; ++r)
+    {
+        for (int dy = -r; dy <= r; ++dy)
+        {
+            const int y = anchor_y + dy;
+            if (y < 0 || y >= height)
+            {
+                continue;
+            }
+            for (int dx = -r; dx <= r; ++dx)
+            {
+                if (r > 0 && (dx != -r && dx != r && dy != -r && dy != r))
+                {
+                    continue;
+                }
+                const int x = anchor_x + dx;
+                if (x < 0 || x >= width || !passable_fn(x, y))
+                {
+                    continue;
+                }
+                if (require_non_exit && is_exit_fn(x, y))
+                {
+                    continue;
+                }
+                if (require_neighbor && !HasPassableNeighbor(x, y, width, height, passable_fn))
+                {
+                    continue;
+                }
+                return {x, y};
+            }
+        }
+    }
+    return {-1, -1};
+}
+
+template <typename PassableFn, typename IsExitFn>
+[[nodiscard]] GridPoint ResolveSafeFieldCell(int target_x, int target_y, int width, int height,
+                                             PassableFn&& passable_fn,
+                                             IsExitFn&& is_exit_fn) noexcept
+{
+    if (width <= 0 || height <= 0)
+    {
+        return {0, 0};
+    }
+    const int lo_x = width > 2 ? 1 : 0;
+    const int hi_x = width > 2 ? (width - 2) : (width - 1);
+    const int lo_y = height > 2 ? 1 : 0;
+    const int hi_y = height > 2 ? (height - 2) : (height - 1);
+    const int anchor_x = ClampInt(target_x, lo_x, hi_x);
+    const int anchor_y = ClampInt(target_y, lo_y, hi_y);
+    const int center_x = width / 2;
+    const int center_y = height / 2;
+
+    if (const GridPoint p =
+            SearchSafeRing(anchor_x, anchor_y, width, height, true, true, passable_fn, is_exit_fn);
+        p.x >= 0)
+    {
+        return p;
+    }
+    if (const GridPoint p =
+            SearchSafeRing(anchor_x, anchor_y, width, height, true, false, passable_fn, is_exit_fn);
+        p.x >= 0)
+    {
+        return p;
+    }
+    if (const GridPoint p =
+            SearchSafeRing(center_x, center_y, width, height, true, false, passable_fn, is_exit_fn);
+        p.x >= 0)
+    {
+        return p;
+    }
+    if (const GridPoint p = SearchSafeRing(center_x, center_y, width, height, false, false,
+                                           passable_fn, is_exit_fn);
+        p.x >= 0)
+    {
+        return p;
+    }
+    return {anchor_x, anchor_y};
+}
+
+[[nodiscard]] constexpr GridPoint ClampToWalkableRoomCell(int room_id, int x, int y) noexcept
+{
+    if (room_id > kGrandHallID)
+    {
+        return {ClampInt(x, kSubRoomX0, kSubRoomX1 - 1), ClampInt(y, kSubRoomY0, kSubRoomY1 - 1)};
+    }
+    if (RoomAt(x, y) != nullptr)
+    {
+        return {x, y};
+    }
+    const auto is_walkable = [](int cx, int cy) noexcept { return RoomAt(cx, cy) != nullptr; };
+    const auto is_exit = [](int, int) noexcept { return false; };
+    return SearchSafeRing(ClampInt(x, 0, kMapWidth - 1), ClampInt(y, 0, kMapHeight - 1), kMapWidth,
+                          kMapHeight, false, false, is_walkable, is_exit);
+}
+
+// ---- Interactive Sanctuary talking NPCs and curated test loadouts ------------
+
+struct DevRoomNpcChoiceSpec
+{
+    const char* label = nullptr;
+    runtime::DevRoomNpcAction action = runtime::DevRoomNpcAction::None;
+    int param = 0;
+};
+
+struct DevRoomNpcSpec
+{
+    const char* id;
+    const char* name;
+    const char* role;
+    const char* greeting;
+    int room_id;
+    int x;
+    int y;
+    std::uint8_t sheet_row;
+    std::uint8_t clut;
+    int workbench_room;
+    int default_tab;
+    std::array<DevRoomNpcChoiceSpec, runtime::kDevRoomMaxNpcChoices> choices;
+    int choice_count;
+};
+
+inline constexpr int kNpcInteractRadius = 2;
+
+inline constexpr std::array<DevRoomNpcSpec, 16> kSanctuaryNpcs = {{
+    // Sanctuary Plaza (Central Hub)
+    {"bunyan",
+     "Guide Bunyan",
+     "Sanctuary Host",
+     "Welcome to the Developer Sanctuary! Step right back to your adventure whenever ready.",
+     kGrandHallID,
+     45,
+     36,
+     1U,
+     0U,
+     0,
+     static_cast<int>(runtime::DevRoomTab::Diagnostics),
+     {{
+         {"Safe Return to Game", runtime::DevRoomNpcAction::SafeReturn, 0},
+         {"Restore Original Party", runtime::DevRoomNpcAction::RestorePartySnapshot, 0},
+         {"Open Control Workbench", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+         {"Enter World Gate", runtime::DevRoomNpcAction::EnterWorldGate, 0},
+     }},
+     4},
+    {"momo",
+     "Quartermaster Momo",
+     "Supplies & Support",
+     "Need supplies for testing? I can patch up your party or fill your pockets in a snap!",
+     kGrandHallID,
+     55,
+     36,
+     2U,
+     1U,
+     3,
+     static_cast<int>(runtime::DevRoomTab::Items),
+     {{
+         {"Full Heal Party", runtime::DevRoomNpcAction::FullHeal, 0},
+         {"Grant Max Zenny", runtime::DevRoomNpcAction::MaxZenny, 0},
+         {"Unlock All Dragon Genes", runtime::DevRoomNpcAction::UnlockGenes, 0},
+         {"Quick Test Kit", runtime::DevRoomNpcAction::QuickTestKit, 0},
+     }},
+     4},
+    {"garr",
+     "Arena Steward Garr",
+     "Combat Guide",
+     "The Boss Coliseum lies east, Barracks west, World Gate north, and Training south. Pick your "
+     "wing!",
+     kGrandHallID,
+     55,
+     43,
+     3U,
+     2U,
+     2,
+     static_cast<int>(runtime::DevRoomTab::Bosses),
+     {{
+         {"Visit Boss Coliseum", runtime::DevRoomNpcAction::EnterBossColiseum, 0},
+         {"Visit Barracks & Armory", runtime::DevRoomNpcAction::EnterBarracks, 0},
+         {"Visit Workshop & Stage", runtime::DevRoomNpcAction::EnterWorkshop, 0},
+         {"Open Boss Catalog", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+     }},
+     4},
+    // Boss Coliseum (kRoomCombatLab)
+    {"mini_boss_challenger",
+     "Mini-Boss Challenger",
+     "Arena Tiers",
+     "Ready to warm up against mid-tier threats right here on the Coliseum floor?",
+     kRoomCombatLab,
+     40,
+     38,
+     4U,
+     0U,
+     2,
+     static_cast<int>(runtime::DevRoomTab::Bosses),
+     {{
+         {"Open Mini-Boss List", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+         {"Full Heal Party", runtime::DevRoomNpcAction::FullHeal, 0},
+         {"Return to Plaza", runtime::DevRoomNpcAction::ReturnToPlaza, 0},
+         {"Safe Return to Game", runtime::DevRoomNpcAction::SafeReturn, 0},
+     }},
+     4},
+    {"major_boss_challenger",
+     "Major Boss Challenger",
+     "Story Bosses",
+     "Pick any story boss to spar inside this arena with zero area-load detours.",
+     kRoomCombatLab,
+     46,
+     38,
+     5U,
+     1U,
+     2,
+     static_cast<int>(runtime::DevRoomTab::Bosses),
+     {{
+         {"Open Boss Workbench", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+         {"Full Heal Party", runtime::DevRoomNpcAction::FullHeal, 0},
+         {"Return to Plaza", runtime::DevRoomNpcAction::ReturnToPlaza, 0},
+         {"Safe Return to Game", runtime::DevRoomNpcAction::SafeReturn, 0},
+     }},
+     4},
+    {"trialmaster",
+     "Trialmaster",
+     "SuperBosses & Squads",
+     "Dare face superbosses or assemble custom enemy formations for balance stress tests?",
+     kRoomCombatLab,
+     54,
+     38,
+     6U,
+     2U,
+     2,
+     static_cast<int>(runtime::DevRoomTab::Enemies),
+     {{
+         {"Open Enemy Catalog", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+         {"Full Heal Party", runtime::DevRoomNpcAction::FullHeal, 0},
+         {"Return to Plaza", runtime::DevRoomNpcAction::ReturnToPlaza, 0},
+         {"Safe Return to Game", runtime::DevRoomNpcAction::SafeReturn, 0},
+     }},
+     4},
+    {"combat_referee",
+     "Combat Referee",
+     "Rules & Trials",
+     "Check active scaling curves, Dragon Trials, and battle state between arena bouts.",
+     kRoomCombatLab,
+     60,
+     38,
+     7U,
+     0U,
+     0,
+     static_cast<int>(runtime::DevRoomTab::Battle),
+     {{
+         {"Open Battle Controls", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+         {"Full Heal Party", runtime::DevRoomNpcAction::FullHeal, 0},
+         {"Return to Plaza", runtime::DevRoomNpcAction::ReturnToPlaza, 0},
+         {"Safe Return to Game", runtime::DevRoomNpcAction::SafeReturn, 0},
+     }},
+     4},
+    // Barracks & Armory (kRoomPartyArmoryLab)
+    {"recruiter_rei",
+     "Recruiter Rei",
+     "Test Loadouts",
+     "Swap in a test squad anytime. I keep a backup of your original save party!",
+     kRoomPartyArmoryLab,
+     42,
+     38,
+     8U,
+     0U,
+     4,
+     static_cast<int>(runtime::DevRoomTab::Party),
+     {{
+         {"Endgame Heroes Lv 50", runtime::DevRoomNpcAction::ApplyLoadout, 2},
+         {"Kaiser Master Lv 99", runtime::DevRoomNpcAction::ApplyLoadout, 3},
+         {"Restore Original Party", runtime::DevRoomNpcAction::RestorePartySnapshot, 0},
+         {"Open Party Editor", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+     }},
+     4},
+    {"armorer",
+     "Armorer",
+     "Gear & Shops",
+     "Browse every weapon, piece of armor, item, and shop inventory in the catalog.",
+     kRoomPartyArmoryLab,
+     50,
+     38,
+     9U,
+     1U,
+     3,
+     static_cast<int>(runtime::DevRoomTab::Items),
+     {{
+         {"Open Items & Gear", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+         {"Grant Max Zenny", runtime::DevRoomNpcAction::MaxZenny, 0},
+         {"Quick Test Kit", runtime::DevRoomNpcAction::QuickTestKit, 0},
+         {"Return to Plaza", runtime::DevRoomNpcAction::ReturnToPlaza, 0},
+     }},
+     4},
+    {"master_tutor",
+     "Master Tutor",
+     "Skills & Genes",
+     "Need Dragon Genes, master lessons, or a fresh ability loadout for testing?",
+     kRoomPartyArmoryLab,
+     58,
+     38,
+     10U,
+     2U,
+     4,
+     static_cast<int>(runtime::DevRoomTab::Masters),
+     {{
+         {"Open Masters & Skills", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+         {"Unlock All Dragon Genes", runtime::DevRoomNpcAction::UnlockGenes, 0},
+         {"Status & Buff Lab Kit", runtime::DevRoomNpcAction::ApplyLoadout, 5},
+         {"Return to Plaza", runtime::DevRoomNpcAction::ReturnToPlaza, 0},
+     }},
+     4},
+    // Workshop & Stage
+    {"stage_director_sprites",
+     "Stage Director",
+     "Sprites & Visuals",
+     "Inspect character sheets, animation rows, palettes, and camera framing here.",
+     kRoomSpriteGallery,
+     50,
+     38,
+     11U,
+     0U,
+     0,
+     static_cast<int>(runtime::DevRoomTab::Sprites),
+     {{
+         {"Open Sprite Inspector", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+         {"Return to Plaza", runtime::DevRoomNpcAction::ReturnToPlaza, 0},
+         {"Safe Return to Game", runtime::DevRoomNpcAction::SafeReturn, 0},
+     }},
+     3},
+    {"stage_director_render",
+     "Stage Director",
+     "Camera & Visuals",
+     "Compare lighting, camera angles, widescreen framing, and scene diagnostics.",
+     kRoomRenderCameraLab,
+     50,
+     38,
+     11U,
+     1U,
+     1,
+     static_cast<int>(runtime::DevRoomTab::Diagnostics),
+     {{
+         {"Open Display Diagnostics", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+         {"Return to Plaza", runtime::DevRoomNpcAction::ReturnToPlaza, 0},
+         {"Safe Return to Game", runtime::DevRoomNpcAction::SafeReturn, 0},
+     }},
+     3},
+    {"sound_engineer",
+     "Sound Engineer",
+     "BGM & SFX Jukebox",
+     "Audition background music tracks, sound cues, and reverb profiles live.",
+     kRoomAudioReverbLab,
+     50,
+     38,
+     12U,
+     0U,
+     1,
+     static_cast<int>(runtime::DevRoomTab::Diagnostics),
+     {{
+         {"Open Audio Deck", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+         {"Return to Plaza", runtime::DevRoomNpcAction::ReturnToPlaza, 0},
+         {"Safe Return to Game", runtime::DevRoomNpcAction::SafeReturn, 0},
+     }},
+     3},
+    {"scribe",
+     "Scribe",
+     "Localization & Flags",
+     "Verify localized strings, Unicode pixel fonts, and scenario progress flags.",
+     kRoomLocalizationUILab,
+     50,
+     38,
+     13U,
+     0U,
+     0,
+     static_cast<int>(runtime::DevRoomTab::Flags),
+     {{
+         {"Open Flags & Text", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+         {"Return to Plaza", runtime::DevRoomNpcAction::ReturnToPlaza, 0},
+         {"Safe Return to Game", runtime::DevRoomNpcAction::SafeReturn, 0},
+     }},
+     3},
+    // World Gate
+    {"cartographer",
+     "Cartographer",
+     "Safe Retail Warp",
+     "Warp to any retail area while keeping your original return bookmark safely stored.",
+     kRoomRetailPreview,
+     50,
+     38,
+     14U,
+     0U,
+     1,
+     static_cast<int>(runtime::DevRoomTab::Areas),
+     {{
+         {"Open Area Explorer", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+         {"Return to Plaza", runtime::DevRoomNpcAction::ReturnToPlaza, 0},
+         {"Safe Return to Game", runtime::DevRoomNpcAction::SafeReturn, 0},
+     }},
+     3},
+    {"mod_steward",
+     "Mod Steward",
+     "Custom Rooms & Mods",
+     "Inspect registered mod extensions, custom stations, and sandbox rooms here.",
+     kRoomModderSandbox,
+     50,
+     38,
+     15U,
+     0U,
+     1,
+     static_cast<int>(runtime::DevRoomTab::Extensions),
+     {{
+         {"Open Extensions List", runtime::DevRoomNpcAction::OpenWorkbench, 0},
+         {"Return to Plaza", runtime::DevRoomNpcAction::ReturnToPlaza, 0},
+         {"Safe Return to Game", runtime::DevRoomNpcAction::SafeReturn, 0},
+     }},
+     3},
+}};
+
+struct DevRoomTestLoadoutSpec
+{
+    const char* name;
+    int level;
+    int hp;
+    int ap;
+    bool unlock_genes;
+    bool status_kit;
+};
+
+inline constexpr std::array<DevRoomTestLoadoutSpec, 6> kTestLoadouts = {{
+    {"Early Story Trio Lv 15", 15, 160, 80, false, false},
+    {"Mid-Game Squad Lv 35", 35, 360, 160, true, false},
+    {"Endgame Heroes Lv 50", 50, 560, 260, true, false},
+    {"Kaiser Master Lv 99", 99, 999, 500, true, false},
+    {"Unlocked Legend Lv 255", 255, 999, 999, true, false},
+    {"Status & Buff Lab", 50, 600, 400, true, true},
+}};
+
+[[nodiscard]] constexpr const DevRoomNpcSpec* FindNpcSpec(int index) noexcept
+{
+    if (index < 0 || static_cast<std::size_t>(index) >= kSanctuaryNpcs.size())
+    {
+        return nullptr;
+    }
+    return &kSanctuaryNpcs[static_cast<std::size_t>(index)];
+}
+
+[[nodiscard]] constexpr int FindNearbyNpc(int room_id, int px, int py,
+                                          int radius = kNpcInteractRadius) noexcept
+{
+    int best = -1;
+    int best_dist = (2 * radius * radius) + 1;
+    for (std::size_t i = 0; i < kSanctuaryNpcs.size(); ++i)
+    {
+        const DevRoomNpcSpec& npc = kSanctuaryNpcs[i];
+        if (npc.room_id != room_id)
+        {
+            continue;
+        }
+        const int dx = px - npc.x;
+        const int dy = py - npc.y;
+        const int dist_sq = (dx * dx) + (dy * dy);
+        if (dx >= -radius && dx <= radius && dy >= -radius && dy <= radius && dist_sq < best_dist)
+        {
+            best = static_cast<int>(i);
+            best_dist = dist_sq;
+        }
+    }
+    return best;
+}
 
 } // namespace bof3::detail

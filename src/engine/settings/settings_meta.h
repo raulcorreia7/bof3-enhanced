@@ -20,6 +20,9 @@ struct SettingConditionContext
     bool party_editor = false;
     bool language = false;
     bool open_card_save = false;
+    bool dragon_trial_mode = false;
+    bool enemy_level_mode = false;
+    bool difficulty_scaling_active = false;
 };
 
 /// Outcome of evaluating a schema visibility/enabled condition string.

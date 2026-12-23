@@ -59,6 +59,8 @@ struct StoreView
     std::map<std::string, PackState> packs;
     StoreFilter filter = StoreFilter::All;
     std::uint64_t ui_revision = 0U;
+    std::array<std::string, kCategoryFilterLabels.size()> filter_labels{};
+    std::array<std::string_view, kCategoryFilterLabels.size()> filter_views{};
 };
 
 std::map<const OverlayState*, StoreView>& StoreViews()
@@ -686,9 +688,11 @@ void AddUninstallRow(OverlayState& ov, ui::PageBuilder& builder, const ModStoreI
     }
     const std::string id = item.id;
     ui::Row remove = ui::Action(
-        std::format("  Uninstall {}", item.name),
-        [&ov, id] { RunAction(ov, id, PackAction::Remove); }, {},
-        std::format("Uninstall {}.pk4 from the mods folder?", id),
+        std::format("  Remove {}", item.name), [&ov, id] { RunAction(ov, id, PackAction::Remove); },
+        {},
+        std::format("Remove {}.pk4 from the mods folder? You can reinstall it later from the "
+                    "catalog.",
+                    id),
         "Delete the downloaded .pk4 file from the mods folder.");
     remove.id = std::format("{}.remove:{}", id_prefix, id);
     builder.Add(std::move(remove));
@@ -894,6 +898,32 @@ bool CanManageMods(const OverlayState& ov) noexcept
 namespace
 {
 
+void AppendModStoreRetryAction(OverlayState& ov, ui::PageBuilder& builder, std::string label,
+                               std::string help)
+{
+    ui::Row retry = ui::Action(
+        std::move(label), [&ov] { RefreshModStoreCatalog(ov); }, {}, "", std::move(help));
+    retry.id = "store.retry";
+    builder.Add(std::move(retry));
+}
+
+void AppendModStoreIdleRow(OverlayState& ov, ui::PageBuilder& builder, ::ui::ViewState state,
+                           const std::string& state_badge)
+{
+    ui::Row hint = ui::Header(state == ::ui::ViewState::Loading ? "Fetching catalog..."
+                                                                : "Offline until requested");
+    hint.help = "Select Refresh Catalog to fetch official and custom packs.";
+    hint.badges.push_back(state_badge);
+    hint.id = "store.hint";
+    builder.Add(std::move(hint));
+    if (state == ::ui::ViewState::Idle)
+    {
+        AppendModStoreRetryAction(
+            ov, builder, "Load Official Catalog",
+            "Connect to the catalog to browse, verify, and install mod packs.");
+    }
+}
+
 bool AppendModStoreStatus(OverlayState& ov, ui::PageBuilder& builder)
 {
     ui::Row refresh = ui::Action(
@@ -914,21 +944,18 @@ bool AppendModStoreStatus(OverlayState& ov, ui::PageBuilder& builder)
     if (state == ::ui::ViewState::Idle ||
         ((!ov.mod_store_loaded || ov.mod_store_items.empty()) && state == ::ui::ViewState::Loading))
     {
-        ui::Row hint = ui::Header(state == ::ui::ViewState::Loading ? "Fetching catalog..."
-                                                                    : "Offline until requested");
-        hint.help = "Select Refresh Catalog to fetch official and custom packs.";
-        hint.badges.push_back(state_badge);
-        hint.id = "store.hint";
-        builder.Add(std::move(hint));
+        AppendModStoreIdleRow(ov, builder, state, state_badge);
         return true;
     }
     if (state == ::ui::ViewState::Error)
     {
         ui::Row err = ui::Header(ov.mod_store_status);
-        err.help = "Check your connection and try Refresh Catalog again.";
+        err.help = "Check your connection and retry fetching the catalog.";
         err.badges.push_back(state_badge);
         err.id = "store.error";
         builder.Add(std::move(err));
+        AppendModStoreRetryAction(ov, builder, "Retry Catalog Refresh",
+                                  "Reconnect and try loading the mod catalog again.");
         return true;
     }
     if (state == ::ui::ViewState::Empty)
@@ -942,11 +969,24 @@ bool AppendModStoreStatus(OverlayState& ov, ui::PageBuilder& builder)
     return false;
 }
 
-void AppendCategoryFilterRow(StoreView& vm, ui::PageBuilder& builder)
+void AppendCategoryFilterRow(const OverlayState& ov, StoreView& vm, ui::PageBuilder& builder)
 {
+    for (std::size_t i = 0U; i < kCategoryFilterLabels.size(); ++i)
+    {
+        const auto filter = static_cast<StoreFilter>(i);
+        std::size_t count = 0U;
+        for (const ModStoreItem& item : ov.mod_store_items)
+        {
+            if (MatchesFilter(item, PackFor(vm, item), filter))
+            {
+                ++count;
+            }
+        }
+        vm.filter_labels[i] = std::format("{} ({})", kCategoryFilterLabels[i], count);
+        vm.filter_views[i] = vm.filter_labels[i];
+    }
     builder.Filter(
-        "store.filter", "Category", kCategoryFilterLabels,
-        [&vm] { return static_cast<int>(vm.filter); },
+        "store.filter", "Category", vm.filter_views, [&vm] { return static_cast<int>(vm.filter); },
         [&vm](int next)
         {
             vm.filter = static_cast<StoreFilter>(next);
@@ -1103,16 +1143,66 @@ std::function<std::string()> BrowseSummary(const OverlayState& ov)
     return [summary = std::move(label)] { return summary; };
 }
 
+bool HasModStore(const OverlayState& ov) noexcept
+{
+    return (ov.cfg.mod_store_refresh || ov.cfg.mod_store_refresh_async) &&
+           (ov.cfg.mod_store_install || ov.cfg.mod_store_install_async);
+}
+
 void AppendModStoreBrowseRow(ui::PageBuilder& builder, const OverlayState& ov)
 {
-    const bool available = (ov.cfg.mod_store_refresh || ov.cfg.mod_store_refresh_async) &&
-                           (ov.cfg.mod_store_install || ov.cfg.mod_store_install_async);
-    if (!available)
+    if (!HasModStore(ov))
     {
         return;
     }
-    builder.Link("Browse Mods (catalogs and custom sources)", "system.mod_store", BrowseSummary(ov),
-                 "Download and verify official packs from GitHub and custom sources.");
+    builder.Link("Browse & Install Mod Packs", "system.mod_store", BrowseSummary(ov),
+                 "Download and SHA-256 verify official packs from GitHub and custom sources.");
+}
+
+struct ModsSummaryCounts
+{
+    std::size_t active = 0U;
+    std::size_t installed = 0U;
+};
+
+ModsSummaryCounts ComputeModsSummary(const OverlayState& ov,
+                                     const std::vector<const ModStoreItem*>& installed_store)
+{
+    const std::size_t mod_total = ov.cfg.mod_count ? ov.cfg.mod_count() : 0U;
+    std::size_t active = 0U;
+    for (std::size_t i = 0U; i < mod_total; ++i)
+    {
+        if (ov.cfg.mod_enabled && ov.cfg.mod_enabled(i))
+        {
+            ++active;
+        }
+    }
+    std::size_t store_only = 0U;
+    for (const ModStoreItem* item : installed_store)
+    {
+        if (!FindModIndex(ov, *item).has_value())
+        {
+            ++store_only;
+        }
+    }
+    return {.active = active, .installed = mod_total + store_only};
+}
+
+void AppendModsHeroHeader(ui::PageBuilder& builder, const OverlayState& ov,
+                          const std::vector<const ModStoreItem*>& installed_store,
+                          std::size_t update_count)
+{
+    const ModsSummaryCounts counts = ComputeModsSummary(ov, installed_store);
+    ui::Row hero =
+        ui::Header(std::format("{} Active / {} Installed", counts.active, counts.installed));
+    hero.id = "mods.summary";
+    hero.help = "Enabled mods currently active in this session and total installed packs.";
+    if (update_count > 0U)
+    {
+        hero.badges.push_back(
+            std::format("{} Update{}", update_count, update_count == 1U ? "" : "s"));
+    }
+    builder.Add(std::move(hero));
 }
 
 std::vector<const ModStoreItem*> InstalledStorePacks(const OverlayState& ov, const StoreView& vm,
@@ -1144,11 +1234,35 @@ void AddInstalledSection(OverlayState& ov, StoreView& vm, ui::PageBuilder& build
     {
         return;
     }
-    builder.Header("Installed Store Packs", "group:installed_store_packs");
     AppendUpdateAllRow(ov, builder, update_count, "mods.store.update_all");
+    std::vector<const ModStoreItem*> active_packs;
+    std::vector<const ModStoreItem*> inactive_packs;
     for (const ModStoreItem* item : installed_store)
     {
-        AddPackRows(ov, vm, builder, *item, "mods.store", true);
+        if (IsModEnabled(ov, *item))
+        {
+            active_packs.push_back(item);
+        }
+        else
+        {
+            inactive_packs.push_back(item);
+        }
+    }
+    if (!active_packs.empty())
+    {
+        builder.Header("Active Packs", "group:active_packs");
+        for (const ModStoreItem* item : active_packs)
+        {
+            AddPackRows(ov, vm, builder, *item, "mods.store", true);
+        }
+    }
+    if (!inactive_packs.empty())
+    {
+        builder.Header("Disabled / Installed Store", "group:disabled_store_packs");
+        for (const ModStoreItem* item : inactive_packs)
+        {
+            AddPackRows(ov, vm, builder, *item, "mods.store", true);
+        }
     }
 }
 
@@ -1161,14 +1275,24 @@ void BuildModsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     OverlayState& ov = *context.overlay;
     PollModStore(ov);
     StoreView& vm = ViewFor(ov);
-    AppendModStoreBrowseRow(builder, ov);
     std::size_t installed_updates = 0U;
     const auto installed_store = InstalledStorePacks(ov, vm, installed_updates);
+    if (HasModStore(ov) || !installed_store.empty())
+    {
+        AppendModsHeroHeader(builder, ov, installed_store, installed_updates);
+        AppendModStoreBrowseRow(builder, ov);
+    }
     AddInstalledSection(ov, vm, builder, installed_store, installed_updates);
     if (ov.cfg.mod_count() == 0U && installed_store.empty())
     {
-        builder.Empty("No mods installed",
-                      "Place .pk4 files in the mods folder next to the executable, then restart.");
+        builder.Empty(
+            "No mods installed",
+            "Place .pk4 files in the mods folder next to the executable, or browse the catalog.");
+        if (HasModStore(ov))
+        {
+            builder.Link("Browse Official Catalog", "system.mod_store", {},
+                         "Open the catalog to discover, verify, and install official mod packs.");
+        }
     }
 }
 
@@ -1228,7 +1352,7 @@ void BuildModStorePage(ui::PageBuilder& builder, ui::MenuContext& context)
     {
         return;
     }
-    AppendCategoryFilterRow(vm, builder);
+    AppendCategoryFilterRow(ov, vm, builder);
     std::size_t update_count = 0U;
     for (const ModStoreItem& item : ov.mod_store_items)
     {

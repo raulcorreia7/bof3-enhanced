@@ -771,9 +771,19 @@ IHostVideo& HostVideo() noexcept
     return s_host.software ? *s_host.software : DefaultVideo();
 }
 
-bool SoftwareRendering() noexcept
+bool UsesSdlRendererFallback() noexcept
 {
     return s_host.software != nullptr;
+}
+
+bool IsCpuSoftwareRenderer() noexcept
+{
+    return s_host.active_renderer == ActiveRendererBackend::Software;
+}
+
+bool SoftwareRendering() noexcept
+{
+    return UsesSdlRendererFallback();
 }
 
 std::optional<RendererMode> ParseRendererMode(std::string_view text) noexcept
@@ -787,7 +797,7 @@ std::optional<RendererMode> ParseRendererMode(std::string_view text) noexcept
     {
         return RendererMode::Vulkan;
     }
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
     if (core::EqualsIgnoreCaseAscii(trimmed, "opengles") ||
         core::EqualsIgnoreCaseAscii(trimmed, "gles") ||
         core::EqualsIgnoreCaseAscii(trimmed, "opengl"))
@@ -810,14 +820,55 @@ std::string_view RendererModeName(RendererMode mode) noexcept
         return "auto";
     case RendererMode::Vulkan:
         return "vulkan";
-#if defined(__EMSCRIPTEN__)
     case RendererMode::OpenGLES:
         return "opengles";
-#endif
     case RendererMode::Software:
         return "software";
     }
     return "auto";
+}
+
+RendererFallbackPlan ResolveRendererFallbackPlan(RendererMode mode, bool supports_vulkan,
+                                                 bool supports_gles) noexcept
+{
+    RendererFallbackPlan plan{};
+    const auto push = [&](ActiveRendererBackend backend)
+    {
+        if (plan.count < plan.order.size())
+        {
+            plan.order[plan.count++] = backend;
+        }
+    };
+    switch (mode)
+    {
+    case RendererMode::Auto:
+        if (supports_vulkan)
+        {
+            push(ActiveRendererBackend::Vulkan);
+        }
+        if (supports_gles)
+        {
+            push(ActiveRendererBackend::HardwareGLES);
+        }
+        push(ActiveRendererBackend::Software);
+        break;
+    case RendererMode::Vulkan:
+        if (supports_vulkan)
+        {
+            push(ActiveRendererBackend::Vulkan);
+        }
+        break;
+    case RendererMode::OpenGLES:
+        if (supports_gles)
+        {
+            push(ActiveRendererBackend::HardwareGLES);
+        }
+        break;
+    case RendererMode::Software:
+        push(ActiveRendererBackend::Software);
+        break;
+    }
+    return plan;
 }
 
 std::optional<RendererMode> ResolveRequestedRenderer(std::optional<RendererMode> cli_override,
@@ -861,7 +912,7 @@ std::string_view ActiveRendererName() noexcept
 
 namespace
 {
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 std::unique_ptr<IHostVideo> TryGlesCandidate(SDL_Window* window, const char* candidate,
                                              std::string& active_driver_out, std::string& error_out)
 {
@@ -922,7 +973,7 @@ bool InitSoftwareFallback(RendererMode mode)
     return true;
 }
 
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 bool InitHardwareGlesFallback(RendererMode mode)
 {
     std::string active_driver;
@@ -931,13 +982,7 @@ bool InitHardwareGlesFallback(RendererMode mode)
     if (!gles)
     {
         s_host.last_init_error = std::format("OpenGL ES renderer failed ({}).", gles_err);
-        if (mode == RendererMode::OpenGLES)
-        {
-            return false;
-        }
-        core::Log::Warn("video", "Hardware OpenGL ES unavailable ({}), trying software rendering",
-                        gles_err);
-        return InitSoftwareFallback(mode);
+        return false;
     }
     s_host.software = std::move(gles);
     s_host.last_init_error.clear();
@@ -969,6 +1014,132 @@ bool TryInitVulkanBackend(RendererMode mode)
 #endif
 } // namespace
 
+namespace
+{
+bool TryVulkanCandidate(RendererMode mode, bool has_fallback, ActiveRendererBackend next,
+                        std::string& prior_vulkan_error)
+{
+#if !defined(__EMSCRIPTEN__)
+    if (TryInitVulkanBackend(mode))
+    {
+        return true;
+    }
+    if (has_fallback)
+    {
+        prior_vulkan_error = s_host.last_init_error;
+        const std::string_view next_name = next == ActiveRendererBackend::HardwareGLES
+                                               ? std::string_view("hardware OpenGL ES")
+                                               : std::string_view("software rendering");
+        core::Log::Warn("video", "Vulkan unavailable ({}), trying {}", s_host.last_init_error,
+                        next_name);
+    }
+#else
+    (void)mode;
+    (void)has_fallback;
+    (void)next;
+    (void)prior_vulkan_error;
+#endif
+    return false;
+}
+
+bool TryGlesCandidateBackend(RendererMode mode, bool has_fallback, bool& tried_gles)
+{
+#if defined(__ANDROID__)
+    tried_gles = true;
+#else
+    (void)tried_gles;
+#endif
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+    if (InitHardwareGlesFallback(mode))
+    {
+        return true;
+    }
+    if (has_fallback)
+    {
+        core::Log::Warn("video", "Hardware OpenGL ES unavailable ({}), trying software rendering",
+                        s_host.last_init_error);
+    }
+#else
+    (void)mode;
+    (void)has_fallback;
+#endif
+    return false;
+}
+
+bool TrySoftwareCandidate(RendererMode mode, bool tried_gles)
+{
+    if (InitSoftwareFallback(mode))
+    {
+        return true;
+    }
+#if defined(__ANDROID__)
+    if (!tried_gles)
+    {
+        const std::string software_error = s_host.last_init_error;
+        core::Log::Warn("video", "Software renderer unavailable ({}), trying hardware OpenGL ES",
+                        software_error);
+        if (InitHardwareGlesFallback(mode))
+        {
+            return true;
+        }
+        s_host.last_init_error = std::format("{} {}", software_error, s_host.last_init_error);
+    }
+#else
+    (void)tried_gles;
+#endif
+    return false;
+}
+
+bool TryRendererCandidate(ActiveRendererBackend candidate, RendererMode mode, bool has_fallback,
+                          const RendererFallbackPlan& plan, std::size_t index,
+                          std::string& prior_vulkan_error, bool& tried_gles)
+{
+    if (candidate == ActiveRendererBackend::Vulkan)
+    {
+        const ActiveRendererBackend next =
+            has_fallback ? plan.order[index + 1U] : ActiveRendererBackend::None;
+        return TryVulkanCandidate(mode, has_fallback, next, prior_vulkan_error);
+    }
+    if (candidate == ActiveRendererBackend::HardwareGLES)
+    {
+        return TryGlesCandidateBackend(mode, has_fallback, tried_gles);
+    }
+    return TrySoftwareCandidate(mode, tried_gles);
+}
+
+void AppendPriorVulkanError(std::string&& prior_vulkan_error)
+{
+    if (prior_vulkan_error.empty())
+    {
+        return;
+    }
+    if (s_host.last_init_error.empty())
+    {
+        s_host.last_init_error = std::move(prior_vulkan_error);
+    }
+    else
+    {
+        s_host.last_init_error =
+            std::format("{} (Vulkan error: {})", s_host.last_init_error, prior_vulkan_error);
+    }
+}
+
+RendererFallbackPlan ResolvePlatformFallbackPlan(RendererMode mode) noexcept
+{
+#if defined(__EMSCRIPTEN__)
+    constexpr bool kSupportsVulkan = false;
+#else
+    constexpr bool kSupportsVulkan = true;
+#endif
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+    constexpr bool kSupportsGles = true;
+#else
+    constexpr bool kSupportsGles = false;
+#endif
+    return ResolveRendererFallbackPlan(mode, kSupportsVulkan, kSupportsGles);
+}
+} // namespace
+
 static bool InitRenderer()
 {
     s_host.active_renderer = ActiveRendererBackend::None;
@@ -977,7 +1148,7 @@ static bool InitRenderer()
         ResolveRequestedRenderer(s_host.preferred_renderer, core::GetEnv("BOF3_RENDERER"));
     if (!resolved.has_value())
     {
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
         s_host.last_init_error =
             "Renderer must be auto, vulkan, opengles (or gles/opengl), or software.";
 #else
@@ -986,32 +1157,32 @@ static bool InitRenderer()
         return false;
     }
     const RendererMode mode = *resolved;
-#if defined(__EMSCRIPTEN__)
-    if (mode == RendererMode::Vulkan)
+    const RendererFallbackPlan plan = ResolvePlatformFallbackPlan(mode);
+    if (plan.count == 0U)
     {
-        s_host.last_init_error = "Vulkan is unavailable in WebAssembly builds.";
+#if defined(__EMSCRIPTEN__)
+        if (mode == RendererMode::Vulkan)
+        {
+            s_host.last_init_error = "Vulkan is unavailable in WebAssembly builds.";
+            return false;
+        }
+#endif
+        s_host.last_init_error =
+            std::format("Renderer '{}' is unavailable on this platform.", RendererModeName(mode));
         return false;
     }
-    if (mode == RendererMode::Auto || mode == RendererMode::OpenGLES)
+    std::string prior_vulkan_error;
+    bool tried_gles = false;
+    for (std::size_t i = 0U; i < plan.count; ++i)
     {
-        return InitHardwareGlesFallback(mode);
-    }
-#else
-    if (mode == RendererMode::Auto || mode == RendererMode::Vulkan)
-    {
-        if (TryInitVulkanBackend(mode))
+        if (TryRendererCandidate(plan.order[i], mode, (i + 1U) < plan.count, plan, i,
+                                 prior_vulkan_error, tried_gles))
         {
             return true;
         }
-        if (mode == RendererMode::Vulkan)
-        {
-            return false;
-        }
-        core::Log::Warn("video", "Vulkan unavailable ({}), trying software rendering",
-                        s_host.last_init_error);
     }
-#endif
-    return InitSoftwareFallback(mode);
+    AppendPriorVulkanError(std::move(prior_vulkan_error));
+    return false;
 }
 
 bool InitHostPlatform()
@@ -1633,13 +1804,35 @@ void PacedLoop::ResetClock() noexcept
     m_pending_input_step_ms = 0.0F;
 }
 
-void PacedLoop::RefreshDisplayHzCache(SteadyTp now) noexcept
+bool ShouldLockVsyncTick(bool driver_vsync, bool idle_present, unsigned speed, int frame_limit,
+                         double display_hz, double console_hz, std::int64_t dt_ns,
+                         std::int64_t vblank_ns) noexcept
 {
-    if (m_display_hz_tp == SteadyTp{} ||
-        NsBetween(m_display_hz_tp, now) >= core::FrameClock::kNsPerSecond)
+    constexpr double kVsyncLockSkewLimit = 0.0045;
+    const bool vsync_mode =
+        frame_limit == core::kFrameLimitFollowVsync || frame_limit == core::kFrameLimitAdaptive;
+    if (!driver_vsync || idle_present || speed != 1U || !vsync_mode || display_hz <= 0.0 ||
+        console_hz <= 0.0 || vblank_ns <= 0)
+    {
+        return false;
+    }
+    if (std::abs(display_hz - console_hz) / console_hz > kVsyncLockSkewLimit)
+    {
+        return false;
+    }
+    constexpr std::int64_t kVsyncLockMaxNum = 3;
+    constexpr std::int64_t kVsyncLockDen = 2;
+    return dt_ns >= (vblank_ns / kVsyncLockDen) &&
+           dt_ns <= ((vblank_ns * kVsyncLockMaxNum) / kVsyncLockDen);
+}
+
+void PacedLoop::RefreshDisplayHzCache() noexcept
+{
+    const std::uint64_t gen = DisplayConfigGeneration();
+    if (m_display_hz <= 0.0 || gen != m_display_hz_gen)
     {
         m_display_hz = DisplayRefreshHz();
-        m_display_hz_tp = now;
+        m_display_hz_gen = gen;
     }
 }
 
@@ -1660,7 +1853,7 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_pr
     m_clock.SetVideoStandard(psx::IsPalVideoMode() ? core::VideoStandard::Pal
                                                    : core::VideoStandard::Ntsc);
     const auto now = std::chrono::steady_clock::now();
-    RefreshDisplayHzCache(now);
+    RefreshDisplayHzCache();
     out.sim_start = now;
     const std::int64_t dt_ns =
         m_first_frame
@@ -1805,14 +1998,30 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
     // Allow a second catch-up tick so 20-30ms host frames preserve the console
     // rate, while the batch cap bounds the burst delivered to the audio ring.
     m_clock.SetMaxCatchupTicks(kPlanCatchupTicks);
-    out.clock_plan = m_clock.Advance(dt_ns);
+    const std::int64_t vblank_ns = m_clock.VBlankDurationNs();
+    const double console_hz = vblank_ns > 0 ? static_cast<double>(core::FrameClock::kNsPerSecond) /
+                                                  static_cast<double>(vblank_ns)
+                                            : core::kDefaultDisplayRefreshHz;
+    const bool driver_vsync = IsDriverVsyncActive();
+    const bool high_rate_present = ShouldPresentHighRate(allow_idle_present, m_decoupled_render);
+    const bool will_idle_present =
+        high_rate_present && m_display_hz > console_hz * core::kIdleInterpolationRefreshMargin;
+    if (!m_clock.IsPaused() && mult == 1U &&
+        ShouldLockVsyncTick(driver_vsync, will_idle_present, speed, m_frame_limit, m_display_hz,
+                            console_hz, dt_ns, vblank_ns))
+    {
+        m_clock.Reset();
+        out.clock_plan = m_clock.Advance(vblank_ns);
+    }
+    else
+    {
+        out.clock_plan = m_clock.Advance(dt_ns);
+    }
     const std::uint64_t scaled =
         static_cast<std::uint64_t>(out.clock_plan.vblanks) * static_cast<std::uint64_t>(mult);
     out.vblanks = out.clock_plan.vblanks > 0U
                       ? static_cast<unsigned>(std::min<std::uint64_t>(scaled, kMaxBatchVBlanks))
                       : 0U;
-    const std::int64_t vblank_ns = m_clock.VBlankDurationNs();
-    const bool driver_vsync = IsDriverVsyncActive();
     out.driver_vsync = driver_vsync;
     if (m_frame_limit == core::kFrameLimitFollowVsync)
     {

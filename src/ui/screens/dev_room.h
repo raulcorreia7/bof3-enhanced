@@ -21,6 +21,7 @@ struct OverlayState;
 
 namespace ui
 {
+class Localization;
 
 inline constexpr int kDevRoomVisibleRows = 12;
 
@@ -63,20 +64,52 @@ struct DevRoomActionView
     std::string label;
 };
 
+struct DevRoomNpcDialogState
+{
+    bool open = false;
+    int cursor = 0;
+    std::string feedback;
+    runtime::DevRoomNpcDialog dialog{};
+};
+
+enum class DevRoomUiFocusState : std::uint8_t
+{
+    MapView = 0,
+    ListPane,
+    ActionPane,
+};
+
 struct DevRoomState
 {
     bool initialized = false;
-    bool map_view = true;
+    DevRoomUiFocusState focus_state = DevRoomUiFocusState::MapView;
     int map_room = static_cast<int>(DevRoomRoom::Arena);
     int tab = static_cast<int>(DevRoomTab::Areas);
     std::string search;
     int list_cursor = 0;
     int list_scroll = 0;
-    bool action_focus = false;
     int action_cursor = 0;
+
+    [[nodiscard]] bool InMapView() const noexcept
+    {
+        return focus_state == DevRoomUiFocusState::MapView;
+    }
+
+    [[nodiscard]] bool InActionPane() const noexcept
+    {
+        return focus_state == DevRoomUiFocusState::ActionPane;
+    }
+
+    void EnterMapView() noexcept { focus_state = DevRoomUiFocusState::MapView; }
+
+    void EnterListPane() noexcept { focus_state = DevRoomUiFocusState::ListPane; }
+
+    void EnterActionPane() noexcept { focus_state = DevRoomUiFocusState::ActionPane; }
+
     int formation_choice = 0;
     int target_character = 0;
     std::string result;
+    DevRoomNpcDialogState npc_dialog{};
 
     std::vector<runtime::DevRoomArea> areas;
     std::vector<runtime::DevRoomEncounter> encounters;
@@ -93,6 +126,7 @@ struct DevRoomState
     std::vector<int> visible;
     std::vector<std::string> details;
     std::vector<DevRoomActionView> actions;
+    const Localization* localization = nullptr;
 };
 
 void DevRoomInitState(DevRoomState& st, const runtime::DevRoom& svc);

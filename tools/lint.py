@@ -21,7 +21,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 MAX_JOBS = min(os.cpu_count() or 2, 8)
 CACHE_FILENAME = ".lint-cache.json"
-CACHE_VERSION = 1
+CACHE_VERSION = 3
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.MULTILINE)
 
 
@@ -36,8 +36,26 @@ def worker_count(jobs: int | None) -> int:
     return limit
 
 
+def _unwrap_python_clang_tidy(path: str) -> str:
+    candidate = Path(path)
+    try:
+        if not candidate.is_file() or candidate.stat().st_size > 4096:
+            return path
+        first_line = candidate.read_bytes().splitlines()[0]
+    except (OSError, IndexError):
+        return path
+    if not first_line.startswith(b"#!") or b"python" not in first_line:
+        return path
+    root = candidate.resolve().parent.parent
+    for native in sorted(root.glob("lib/python*/site-packages/clang_tidy/data/bin/clang-tidy")):
+        if native.is_file() and os.access(native, os.X_OK):
+            return str(native)
+    return path
+
+
 def clang_tidy() -> str:
-    return os.getenv("CLANG_TIDY") or shutil.which("clang-tidy") or "clang-tidy"
+    exe = os.getenv("CLANG_TIDY") or shutil.which("clang-tidy") or "clang-tidy"
+    return _unwrap_python_clang_tidy(exe)
 
 
 def is_project_cpp_source(source: Path, build_resolved: Path, roots: tuple[Path, ...]) -> bool:
@@ -213,20 +231,71 @@ def parse_shard(spec: str) -> tuple[int, int]:
     return index, total
 
 
+def _strip_pch_args(tokens: list[str]) -> list[str]:
+    out: list[str] = []
+    i = 0
+    n = len(tokens)
+    while i < n:
+        tok = tokens[i]
+        if tok in ("-Winvalid-pch", "-fpch-preprocess", "-gsplit-dwarf") or tok.startswith("-gz"):
+            i += 1
+            continue
+        if (
+            tok == "-Xclang"
+            and i + 3 < n
+            and tokens[i + 1] == "-include-pch"
+            and tokens[i + 2] == "-Xclang"
+        ):
+            i += 4
+            continue
+        if tok == "-include" and i + 1 < n and "cmake_pch" in tokens[i + 1]:
+            i += 2
+            continue
+        if tok.startswith("-include") and "cmake_pch" in tok:
+            i += 1
+            continue
+        out.append(tok)
+        i += 1
+    return out
+
+
+def _strip_pch_entry(entry: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    import shlex
+
+    cleaned = dict(entry)
+    if "arguments" in cleaned and isinstance(cleaned["arguments"], list):
+        orig = list(cleaned["arguments"])
+        stripped = _strip_pch_args(orig)
+        if stripped != orig:
+            cleaned["arguments"] = stripped
+            return cleaned, True
+    elif "command" in cleaned and isinstance(cleaned["command"], str):
+        orig = shlex.split(cleaned["command"])
+        stripped = _strip_pch_args(orig)
+        if stripped != orig:
+            cleaned["command"] = shlex.join(stripped)
+            return cleaned, True
+    return entry, False
+
+
 @contextlib.contextmanager
 def cpp_compile_database(build: Path) -> Iterator[Path]:
-    """Yield a build dir whose compile_commands.json omits generated C and CMake helper units."""
+    """Yield a build dir whose compile_commands.json omits generated C, helper units, and PCH flags."""
     resolved = build.resolve()
     roots = tuple((ROOT / folder).resolve() for folder in ("src", "tests"))
     commands: list[dict[str, Any]] = json.loads((resolved / "compile_commands.json").read_text())
-    cpp_only = [
-        entry
-        for entry in commands
-        if is_project_cpp_source(
+    cpp_only: list[dict[str, Any]] = []
+    modified = False
+    for entry in commands:
+        if not is_project_cpp_source(
             (Path(entry["directory"]) / entry["file"]).resolve(), resolved, roots
-        )
-    ]
-    if len(cpp_only) == len(commands):
+        ):
+            modified = True
+            continue
+        cleaned, changed = _strip_pch_entry(entry)
+        modified = modified or changed
+        cpp_only.append(cleaned)
+    if not modified:
         yield resolved
         return
     with tempfile.TemporaryDirectory(dir=resolved, prefix=".lint-db-") as tmp:
@@ -238,7 +307,8 @@ def cpp_compile_database(build: Path) -> Iterator[Path]:
 def _command_map(build: Path) -> dict[str, str]:
     commands: list[dict[str, Any]] = json.loads((build / "compile_commands.json").read_text())
     out: dict[str, str] = {}
-    for entry in commands:
+    for raw_entry in commands:
+        entry, _ = _strip_pch_entry(raw_entry)
         source = str((Path(entry["directory"]) / entry["file"]).resolve())
         cmd = entry.get("command") or " ".join(entry.get("arguments", ()))
         out[source] = cmd

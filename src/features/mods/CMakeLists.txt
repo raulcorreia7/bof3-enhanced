@@ -16,6 +16,7 @@ endblock()
 add_library(modding STATIC script/vm.cpp script/vm_codec.cpp script/runtime.cpp)
 target_include_directories(modding PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(modding PRIVATE Luau.VM Luau.Compiler bof3_warnings)
+bof3_enable_stl_pch(modding <expected> <functional> <map> <set> <variant>)
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS script/api.luau)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/script/api.luau" MOD_LIBRARY)

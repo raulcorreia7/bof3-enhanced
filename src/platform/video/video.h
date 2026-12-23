@@ -120,6 +120,7 @@ enum class TextureFilter : int
     Bilinear = 1,
     SharpBilinear = 2,
     PixelArtAA = 3,
+    PixelArtSmooth = 4,
 };
 
 enum class TextureScale : int
@@ -162,6 +163,7 @@ enum class OutputFilter : int
     Lanczos = 5,
     Cas = 6,
     Fsr1 = 7,
+    PixelArtSmooth = 8,
 };
 
 enum class PostAaMode : int
@@ -274,6 +276,19 @@ struct VideoConfigSnapshot
     TextureScaleAlgo tex_scale_algo = TextureScaleAlgo::Mmpx;
     bool present_linear = false;
     bool flash_reduction = false;
+    int character_micro_fx = 0;
+    int transition_polish = 0;
+    int reactive_world_light = 0;
+    int pbr_shading = 0;
+    int shadow_maps = 0;
+    int combat_particles = 0;
+    int status_aura_fx = 0;
+    int battle_modern_fx = 0;
+    int experimental_pbr_mode = 0;
+    int experimental_shadow_mode = 0;
+    int experimental_spell_aura_mode = 0;
+    int yoshikawa_style = 0;
+    int pixel_art_smoothing = 0;
     VsyncMode vsync_mode = VsyncMode::Auto;
 };
 
@@ -346,8 +361,10 @@ enum class WidescreenFitMode : std::uint8_t
 struct WidescreenLayout
 {
     int extra_cols = 0;
+    int logical_width = 320;
     float effective_aspect = 0.0F;
     float rendered_aspect = 0.0F;
+    float motion_travel_scale = 1.0F;
     WidescreenCategory category = WidescreenCategory::Standard;
     WidescreenFitMode fit_mode = WidescreenFitMode::NativeAspect;
 
@@ -400,16 +417,58 @@ struct LightControls
     int ambient_occlusion = 0;
     int rim_lighting = 0;
     int light_shafts = 0;
+    bool radiance_all_lighting = false;
+    int contact_shadows = 0;
+    int pbr_micro_relief = 0;
+    int dynamic_caustics = 0;
+    int spell_impact_fx = 0;
+    int sprite_lighting = 0;
+    int spell_geometry_polish = 0;
+    int gi_bounce = 0;
+    int character_micro_fx = 0;
+    int reactive_world_light = 0;
+    int pbr_shading = 0;
+    int shadow_maps = 0;
+    int battle_modern_fx = 0;
+    int experimental_pbr_mode = 0;
+    int experimental_shadow_mode = 0;
+    int experimental_spell_aura_mode = 0;
+    int yoshikawa_style = 0;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
-        return ambient_occlusion != 0 || rim_lighting != 0 || light_shafts != 0;
+        return ambient_occlusion != 0 || rim_lighting != 0 || light_shafts != 0 ||
+               contact_shadows != 0 || pbr_micro_relief != 0 || dynamic_caustics != 0 ||
+               spell_impact_fx != 0 || sprite_lighting != 0 || spell_geometry_polish != 0 ||
+               gi_bounce != 0 || character_micro_fx != 0 || reactive_world_light != 0 ||
+               pbr_shading != 0 || shadow_maps != 0 || battle_modern_fx != 0 ||
+               experimental_pbr_mode != 0 || experimental_shadow_mode != 0 ||
+               experimental_spell_aura_mode != 0 || yoshikawa_style != 0;
     }
 
     bool operator==(const LightControls&) const = default;
 };
 
 void SetSceneLighting(int radiance, int shadows, LightControls controls = {});
+
+struct BattleImpactPulse
+{
+    float screen_x = 160.0F;
+    float screen_y = 120.0F;
+    float intensity = 0.0F;
+    float radius = 48.0F;
+    float duration_sec = 0.28F;
+    std::uint32_t color_rgb = 0xFFFFFFU;
+    bool shockwave = false;
+};
+
+using SustainedAuraCallback = void (*)(const FieldEnvironment& field, int level, std::uint64_t tick,
+                                       int experimental_mode) noexcept;
+
+void TriggerBattleImpactPulse(const BattleImpactPulse& pulse) noexcept;
+void ClearBattleImpactPulses() noexcept;
+void SetSustainedAuraCallback(SustainedAuraCallback fn) noexcept;
+[[nodiscard]] int ActiveVisualViewportWidth() noexcept;
 
 enum class BattleOcclusionMode : std::uint8_t
 {
@@ -450,13 +509,17 @@ struct FieldEffects
     int scene_detail = 0;
     int depth_fog = 0;
     int surface_sheen = 0;
+    int spell_particles = 0;
+    int combat_particles = 0;
+    int status_aura_fx = 0;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
         return ambient_particles != 0 || environment_light || water_effects != 0 ||
                footstep_particles != 0 || day_night_cycle != 0 || weather != 0 ||
                color_grade != 0 || mist != 0 || scene_detail != 0 || depth_fog != 0 ||
-               surface_sheen != 0;
+               surface_sheen != 0 || spell_particles != 0 || combat_particles != 0 ||
+               status_aura_fx != 0;
     }
 
     bool operator==(const FieldEffects&) const = default;
@@ -467,8 +530,14 @@ struct PostEffects
     int bloom = 0;
     int depth_of_field = 0;
     int cas_sharpness = 0;
+    int cinematic_vignette = 0;
+    int transition_polish = 0;
 
-    [[nodiscard]] bool Enabled() const noexcept { return bloom != 0 || depth_of_field != 0; }
+    [[nodiscard]] bool Enabled() const noexcept
+    {
+        return bloom != 0 || depth_of_field != 0 || cinematic_vignette != 0 ||
+               transition_polish != 0;
+    }
 
     bool operator==(const PostEffects&) const = default;
 };
@@ -523,6 +592,7 @@ struct VulkanDeviceProfile
     std::uint32_t api_major = 1U;
     std::uint32_t api_minor = 0U;
     VulkanDeviceFeatures features{};
+    bool use_vulkan_options = true;
 };
 
 struct GpuFeatureCapabilities
@@ -694,6 +764,7 @@ void SetAntiAliasMode(int mode);
 [[nodiscard]] int GetAntiAliasMode();
 void SetTextureFilter(int mode);
 void SetTexture3DFilter(int mode);
+void SetPixelArtSmoothing(int level);
 void SetTextureScale(int scale);
 void RegisterPostFilters() noexcept;
 // Packed 0xRRGGBB swatches. Negative entries end the optional screen-color mask.
@@ -717,6 +788,7 @@ void SetMotionInterpolationAlpha(float vblank_alpha, bool fractional_present = t
 void SetHostPresentSkip(bool skip) noexcept;
 [[nodiscard]] bool HostPresentSkipEnabled() noexcept;
 [[nodiscard]] double DisplayRefreshHz() noexcept;
+[[nodiscard]] std::uint64_t DisplayConfigGeneration() noexcept;
 void SetGPURebuildCallback(void (*fn)(void*) noexcept, void* user = nullptr) noexcept;
 void QueueFieldMotion(std::uint64_t vblank, bool continuous,
                       const psx::FieldCameraSnapshot* camera = nullptr);

@@ -106,6 +106,18 @@ struct ModStoreUpdate
     std::vector<ModStoreItem> items;
 };
 
+struct UpdatePromptInfo
+{
+    std::string current_version;
+    std::string latest_version;
+    std::string title;
+    std::string summary;
+    bool forced = false;
+    bool pending_ready = false;
+    bool user_initiated = false;
+    std::uint64_t prompt_id = 0U;
+};
+
 struct OverlayConfig
 {
     const runtime::Game* game = nullptr;
@@ -181,6 +193,14 @@ struct OverlayConfig
     std::function<std::string(std::string_view)> dev_watch_cmd = {};
     std::function<InspectorSnapshot()> read_dev_inspector = {};
     std::function<void()> dev_metrics_reset = {};
+    std::function<std::string()> update_status = {};
+    std::function<void()> update_check_async = {};
+    std::function<void()> update_stage_next_launch_async = {};
+    std::function<void()> update_force_reinstall_async = {};
+    std::function<void()> update_verify_files_async = {};
+    std::function<void()> update_apply_now_async = {};
+    std::function<void(std::string_view)> update_skip_version = {};
+    std::function<std::optional<UpdatePromptInfo>()> update_poll = {};
 };
 
 class OverlayController
@@ -232,9 +252,6 @@ using DiscCheck = std::function<std::string(const std::filesystem::path&)>;
 
 std::string WrongDiscSentence(const std::optional<std::string>& found, const runtime::Game& game,
                               std::string_view reason);
-std::filesystem::path ExecutableDir();
-[[nodiscard]] bool IsPortableMode();
-std::filesystem::path SettingsDir(std::string_view config_name);
 bool AskForDisc(const runtime::Game& game, std::string_view message, const DiscCheck& check,
                 const std::filesystem::path& settings_file = {}, Settings* settings = nullptr);
 void ShowFatal(const runtime::Game& game, std::string_view sentence);

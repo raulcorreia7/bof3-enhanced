@@ -2,7 +2,9 @@
 
 #include "base/clock.h"
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -55,9 +57,7 @@ enum class RendererMode : std::uint8_t
 {
     Auto = 0,
     Vulkan = 1,
-#if defined(__EMSCRIPTEN__)
     OpenGLES = 2,
-#endif
     Software = 3,
 };
 
@@ -65,12 +65,18 @@ enum class ActiveRendererBackend : std::uint8_t
 {
     None = 0,
     Vulkan = 1,
-#if defined(__EMSCRIPTEN__)
     HardwareGLES = 2,
-#endif
     Software = 3,
 };
 
+struct RendererFallbackPlan
+{
+    std::array<ActiveRendererBackend, 3> order{};
+    std::size_t count = 0U;
+};
+
+[[nodiscard]] RendererFallbackPlan
+ResolveRendererFallbackPlan(RendererMode mode, bool supports_vulkan, bool supports_gles) noexcept;
 [[nodiscard]] std::optional<RendererMode> ParseRendererMode(std::string_view text) noexcept;
 [[nodiscard]] std::string_view RendererModeName(RendererMode mode) noexcept;
 [[nodiscard]] std::optional<RendererMode>
@@ -79,6 +85,8 @@ void SetPreferredRenderer(std::optional<RendererMode> mode) noexcept;
 [[nodiscard]] std::optional<RendererMode> PreferredRenderer() noexcept;
 [[nodiscard]] ActiveRendererBackend ActiveRenderer() noexcept;
 [[nodiscard]] std::string_view ActiveRendererName() noexcept;
+[[nodiscard]] bool UsesSdlRendererFallback() noexcept;
+[[nodiscard]] bool IsCpuSoftwareRenderer() noexcept;
 
 [[nodiscard]] bool InitHostVideo(bool headless);
 [[nodiscard]] bool InitHostPlatform();
@@ -171,10 +179,14 @@ struct PacedPlan
     bool input_polled = false;
 };
 
+[[nodiscard]] bool ShouldLockVsyncTick(bool driver_vsync, bool idle_present, unsigned speed,
+                                       int frame_limit, double display_hz, double console_hz,
+                                       std::int64_t dt_ns, std::int64_t vblank_ns) noexcept;
+
 class PacedLoop
 {
 public:
-    static constexpr unsigned kMaxBatchVBlanks = 32U;
+    static constexpr unsigned kMaxBatchVBlanks = 64U;
 
     explicit PacedLoop(bool is_pal = false) noexcept;
 
@@ -197,7 +209,7 @@ public:
     PacedTickTiming EndTick(IHostVideo& video, const PacedPlan& plan, bool uncapped, bool flush);
 
 private:
-    void RefreshDisplayHzCache(std::chrono::steady_clock::time_point now) noexcept;
+    void RefreshDisplayHzCache() noexcept;
     void PlanFollowVsync(PacedPlan& out, bool allow_idle_present, bool driver_vsync,
                          std::int64_t vblank_ns);
     void PlanUnlimited(PacedPlan& out, bool allow_idle_present,
@@ -219,9 +231,9 @@ private:
     std::chrono::steady_clock::time_point m_prev_clock_tp{};
     std::chrono::steady_clock::time_point m_prev_frame_tp{};
     std::chrono::steady_clock::time_point m_next_present_tp{};
-    // Display refresh cached at most once per second; SDL queries are too costly per tick.
+    // Display refresh cached until SDL notifies a display/mode change.
     double m_display_hz = 0.0;
-    std::chrono::steady_clock::time_point m_display_hz_tp{};
+    std::uint64_t m_display_hz_gen = 0U;
     int m_frame_limit = 0;
     bool m_decoupled_render = false;
     unsigned m_pending_vblanks = 0U;

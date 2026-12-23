@@ -73,7 +73,7 @@ private:
     };
 
     void RecordLoadedImage(const runtime::ProgramImage& image);
-    void WriteShot(const VBlankAnchor& anchor, std::int64_t vblank);
+    void WriteShot(const core::VBlankAnchor& anchor, std::int64_t vblank);
     [[nodiscard]] std::vector<std::string> LogTail() const;
     void WriteReportJSON(int status, const char* reason) const;
 

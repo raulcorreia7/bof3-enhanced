@@ -16,6 +16,7 @@
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
 #include "ui/screens/pocket_guide.h"
+#include "ui/screens/update_prompt.h"
 #include "ui/screens/views.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/skin_atlas.h"
@@ -53,6 +54,21 @@ enum class OverlayMode : std::uint8_t
     Console,
     PocketGuide,
     DevRoom,
+};
+
+enum class OverlayScreenState : std::uint8_t
+{
+    BootPrompt = 0,
+    Playing,
+    PlayingFastForward,
+    FocusPaused,
+    MenuOpen,
+    RewindActive,
+    RadialActive,
+    QuickPauseActive,
+    ConsoleOpen,
+    PocketGuideOpen,
+    DevRoomOpen,
 };
 
 enum class BootValidationKind : std::uint8_t
@@ -142,13 +158,26 @@ struct PendingSlotOperation
     std::optional<runtime::StartSnapshot> snapshot{};
 };
 
+enum class OverlayFocusOwner : std::uint8_t
+{
+    Game = 0,
+    Menu,
+    UpdateBanner,
+};
+
+enum class OverlayBackendPhase : std::uint8_t
+{
+    Uninstalled = 0,
+    InstalledPendingGpu,
+    Ready,
+};
+
 struct OverlayState
 {
     OverlayConfig cfg;
     BootPhase boot_phase = BootPhase::Running;
     BootPromptState boot;
-    bool installed = false;
-    bool gpu_ready = false;
+    OverlayBackendPhase backend_phase = OverlayBackendPhase::Uninstalled;
     SDL_Window* window = nullptr;
     SDL_GPUDevice* device = nullptr;
     SDL_GPUTextureFormat target_format = SDL_GPU_TEXTUREFORMAT_INVALID;
@@ -220,6 +249,18 @@ struct OverlayState
     std::uint32_t last_xruns = 0U;
     std::uint64_t xrun_until_ns = 0U;
     std::uint16_t last_game_pad = 0;
+    ui::detail::UpdatePromptState update_prompt;
+    OverlayFocusOwner focus_owner = OverlayFocusOwner::Game;
+
+    [[nodiscard]] bool IsInstalled() const noexcept
+    {
+        return backend_phase != OverlayBackendPhase::Uninstalled;
+    }
+
+    [[nodiscard]] bool IsGpuReady() const noexcept
+    {
+        return backend_phase == OverlayBackendPhase::Ready;
+    }
 };
 
 } // namespace runtime
@@ -229,6 +270,10 @@ namespace ui::detail
 
 inline constexpr float kHalf = 0.5F;
 
+[[nodiscard]] runtime::OverlayScreenState
+ResolveOverlayScreenState(const runtime::OverlayState& ov) noexcept;
+[[nodiscard]] runtime::OverlayFocusOwner
+ResolveOverlayFocusOwner(const runtime::OverlayState& ov) noexcept;
 [[nodiscard]] bool OverlayIsPaused(const runtime::OverlayState& ov) noexcept;
 [[nodiscard]] bool IsInteractiveMode(runtime::OverlayMode mode) noexcept;
 
@@ -246,6 +291,7 @@ void SyncEffectiveVsync(const runtime::OverlayState& ov);
 void ApplyOverlayRuntimeSettings(const runtime::OverlayState& ov);
 void SaveCurrentSettings(runtime::OverlayState& ov);
 void SaveCurrentKeybindings(runtime::OverlayState& ov);
+void SyncOverlayInputLayer(const runtime::OverlayState& ov);
 void SetMode(runtime::OverlayState& ov, runtime::OverlayMode next);
 void OpenMenuOnTab(runtime::OverlayState& ov, std::string_view tab_id);
 void EnsureMenuHost(runtime::OverlayState& ov);
@@ -347,6 +393,9 @@ void OpenConsole(runtime::OverlayState& ov);
 void DrawConsoleMode(runtime::OverlayState& ov);
 void OpenDevRoom(runtime::OverlayState& ov, int room = -1, int tab = -1);
 void DrawDevRoomMode(runtime::OverlayState& ov);
+[[nodiscard]] bool HandleDevRoomNpcDialogEvent(runtime::OverlayState& ov, const SDL_Event& event);
+void DrawDevRoomNpcDialog(runtime::OverlayState& ov, const ui::UIFrame& frame,
+                          const ui::UITheme& ui_theme);
 void OpenPocketGuide(runtime::OverlayState& ov);
 void DrawPocketGuideMode(runtime::OverlayState& ov);
 void EnsureSkinAtlasLoaded(runtime::OverlayState& ov);

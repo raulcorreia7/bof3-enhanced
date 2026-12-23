@@ -73,9 +73,9 @@ extern "C"
         return psx::ActiveConsole()->events.WaitEvent(event);
     }
 
-    void DeliverEvent(std::uint32_t ev1, std::uint32_t ev2)
+    void DeliverEvent(std::uint32_t ev1, std::int32_t ev2)
     {
-        psx::ActiveConsole()->events.DeliverEvent(ev1, ev2);
+        psx::ActiveConsole()->events.DeliverEvent(ev1, static_cast<std::uint32_t>(ev2));
     }
 
     std::int32_t SetRCnt(std::int32_t spec, std::uint16_t target, std::int32_t mode)

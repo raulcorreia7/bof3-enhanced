@@ -5,7 +5,10 @@
 
 #include "base/bits.h"
 #include "base/endian.h"
+#include "base/geometry.h"
 #include "base/log.h"
+#include "platform/input/pad_input.h"
+#include "platform/input/touch_pad.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include <SDL3/SDL.h>
@@ -117,7 +120,7 @@ constexpr std::int64_t kLineHalf = kLineOne / 2;
 constexpr std::int64_t kLineBias = 1024;
 
 constexpr int kRgb24Bytes = 3;
-constexpr unsigned kRedShift = 16U;
+constexpr unsigned kSwRedShift = 16U;
 
 using Word = std::uint32_t;
 using Pixel = std::uint16_t;
@@ -359,7 +362,7 @@ Word ExpandRgb5551(Pixel p) noexcept
     const Word r = w & static_cast<Word>(kChannelMax);
     const Word g = (w >> kChannelBits) & static_cast<Word>(kChannelMax);
     const Word b = (w >> (2 * kChannelBits)) & static_cast<Word>(kChannelMax);
-    return (ExpandChannel(r) << kRedShift) | (ExpandChannel(g) << kByteBits) | ExpandChannel(b);
+    return (ExpandChannel(r) << kSwRedShift) | (ExpandChannel(g) << kByteBits) | ExpandChannel(b);
 }
 
 Pixel PackColor(std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept
@@ -1436,6 +1439,7 @@ private:
     int DrawRectangle(const Word* packets, int count, int at, const Vertex& origin,
                       const Paint& paint);
     bool Scanout();
+    void DrawTouchFallbackOverlay() const noexcept;
     void ScanoutRows(std::uint8_t* dst_bytes, int pitch, int w, int h) const noexcept;
     [[nodiscard]] Word DisplayPixel24(int x, int y) const noexcept;
 
@@ -1448,10 +1452,44 @@ private:
         }
     }
 
+    SDL_Window* m_window = nullptr;
+    std::string m_driver_name;
     std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> m_renderer{nullptr,
                                                                              SDL_DestroyRenderer};
     std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> m_texture{nullptr,
                                                                           SDL_DestroyTexture};
+    bool m_surface_error_warned = false;
+    bool m_texture_recreate_attempted = false;
+    bool m_renderer_recreate_attempted = false;
+    int m_consecutive_present_failures = 0;
+
+    bool RecreateTexture()
+    {
+        if (!m_renderer)
+        {
+            return false;
+        }
+        m_texture.reset(SDL_CreateTexture(m_renderer.get(), SDL_PIXELFORMAT_XRGB8888,
+                                          SDL_TEXTUREACCESS_STREAMING, kMaxDisplayWidth,
+                                          kMaxDisplayHeight));
+        return m_texture && SDL_SetTextureScaleMode(m_texture.get(), SDL_SCALEMODE_NEAREST);
+    }
+
+    bool RecreateRendererAndTexture()
+    {
+        if (m_window == nullptr || m_driver_name.empty())
+        {
+            return false;
+        }
+        m_texture.reset();
+        m_renderer.reset(SDL_CreateRenderer(m_window, m_driver_name.c_str()));
+        if (!m_renderer)
+        {
+            return false;
+        }
+        return RecreateTexture();
+    }
+
     std::array<Pixel, psx::kCanonicalVRAMWidth * psx::kCanonicalVRAMHeight> m_vram{};
     psx::GPURegisters m_gpu{};
     int m_vertical = kDefaultLines;
@@ -1934,8 +1972,9 @@ bool SoftwareVideo::Open(SDL_Window* window, const char* renderer_driver,
         }
         return true;
     }
-    const std::string driver_name(driver);
-    m_renderer.reset(SDL_CreateRenderer(window, driver_name.c_str()));
+    m_window = window;
+    m_driver_name = std::string(driver);
+    m_renderer.reset(SDL_CreateRenderer(window, m_driver_name.c_str()));
     if (!m_renderer)
     {
         return false;
@@ -1943,12 +1982,9 @@ bool SoftwareVideo::Open(SDL_Window* window, const char* renderer_driver,
     if (active_driver_out != nullptr)
     {
         const char* active = SDL_GetRendererName(m_renderer.get());
-        *active_driver_out = active != nullptr ? active : driver_name;
+        *active_driver_out = active != nullptr ? active : m_driver_name;
     }
-    m_texture.reset(SDL_CreateTexture(m_renderer.get(), SDL_PIXELFORMAT_XRGB8888,
-                                      SDL_TEXTUREACCESS_STREAMING, kMaxDisplayWidth,
-                                      kMaxDisplayHeight));
-    return m_texture && SDL_SetTextureScaleMode(m_texture.get(), SDL_SCALEMODE_NEAREST);
+    return RecreateTexture();
 }
 
 Word SoftwareVideo::DisplayPixel24(int x, int y) const noexcept
@@ -1960,7 +1996,7 @@ Word SoftwareVideo::DisplayPixel24(int x, int y) const noexcept
         const auto shift = static_cast<unsigned>(pos & 1) * kByteBits;
         return (m_vram[Address(m_gpu.disp_x + (pos / 2), row)] >> shift) & kByteMask;
     };
-    return (byte(0) << kRedShift) | (byte(1) << kByteBits) | byte(2);
+    return (byte(0) << kSwRedShift) | (byte(1) << kByteBits) | byte(2);
 }
 
 void ExpandScanoutRow15(Word* row, const Pixel* src_row, int dx, int w, bool wraps) noexcept
@@ -2005,6 +2041,10 @@ void SoftwareVideo::ScanoutRows(std::uint8_t* dst_bytes, int pitch, int w, int h
 
 bool SoftwareVideo::Scanout()
 {
+    if (!m_texture)
+    {
+        return false;
+    }
     const int w = m_gpu.disp_w;
     const int h = m_gpu.disp_h;
     SDL_Rect pixels{0, 0, w, h};
@@ -2022,6 +2062,10 @@ bool SoftwareVideo::Scanout()
     {
         return false;
     }
+    if (width <= 0 || height <= 0)
+    {
+        return true;
+    }
     const auto layout =
         ComputePresentLayout(AspectMode::ConsolePar, width, height, {0, 0, w, h}, w, h,
                              ConsoleDisplayAspect(m_gpu.disp_horiz, m_vertical, m_pal));
@@ -2037,18 +2081,134 @@ bool SoftwareVideo::Scanout()
     return SDL_RenderTexture(m_renderer.get(), m_texture.get(), &src, &dst);
 }
 
-void SoftwareVideo::Present(bool /*flush_pending*/)
+namespace
 {
-    if (!m_renderer)
+void DrawTouchFallbackControl(SDL_Renderer* renderer, const TouchPadController& pad,
+                              TouchControl control, float sx, float sy, float opacity) noexcept
+{
+    constexpr float kMaxByteF = 255.0F;
+    constexpr float kPressedFillScale = 0.55F;
+    constexpr float kIdleFillScale = 0.24F;
+    constexpr float kPressedRimScale = 0.90F;
+    constexpr float kIdleRimScale = 0.55F;
+    constexpr Uint8 kPressedR = 180U;
+    constexpr Uint8 kPressedG = 210U;
+    constexpr Uint8 kPressedB = 255U;
+    constexpr Uint8 kIdleR = 28U;
+    constexpr Uint8 kIdleG = 34U;
+    constexpr Uint8 kIdleB = 48U;
+    constexpr Uint8 kRimR = 220U;
+    constexpr Uint8 kRimG = 232U;
+    constexpr Uint8 kRimB = 248U;
+    if (!pad.Visible(control))
     {
         return;
     }
-    if (!SDL_RenderClear(m_renderer.get()) || (m_gpu.disp_on && !Scanout()) ||
-        !SDL_RenderPresent(m_renderer.get()))
+    const core::Rect& r = pad.Layout().Rect(control);
+    const SDL_FRect dst{r.x0 * sx, r.y0 * sy, r.W() * sx, r.H() * sy};
+    const bool pressed = pad.Pressed(control);
+    const float fill_scale = pressed ? kPressedFillScale : kIdleFillScale;
+    const float rim_scale = pressed ? kPressedRimScale : kIdleRimScale;
+    const auto fill_a =
+        static_cast<std::uint8_t>(std::clamp(fill_scale * opacity * kMaxByteF, 0.0F, kMaxByteF));
+    const auto rim_a =
+        static_cast<std::uint8_t>(std::clamp(rim_scale * opacity * kMaxByteF, 0.0F, kMaxByteF));
+    const Uint8 fr = pressed ? kPressedR : kIdleR;
+    const Uint8 fg = pressed ? kPressedG : kIdleG;
+    const Uint8 fb = pressed ? kPressedB : kIdleB;
+    (void)SDL_SetRenderDrawColor(renderer, fr, fg, fb, fill_a);
+    (void)SDL_RenderFillRect(renderer, &dst);
+    (void)SDL_SetRenderDrawColor(renderer, kRimR, kRimG, kRimB, rim_a);
+    (void)SDL_RenderRect(renderer, &dst);
+}
+} // namespace
+
+void SoftwareVideo::DrawTouchFallbackOverlay() const noexcept
+{
+    constexpr float kMinAlpha = 0.01F;
+    constexpr Uint8 kOpaqueAlpha = 255U;
+    const TouchPadController* pad =
+        (IsTouchFirstPlatform() && m_renderer) ? ActiveTouchPadForFallback() : nullptr;
+    const float opacity = pad != nullptr ? pad->EffectiveOpacity() : 0.0F;
+    if (pad == nullptr || opacity <= kMinAlpha)
     {
-        core::Log::Error("video", "Software presentation failed: {}", SDL_GetError());
-        RequestQuit();
+        return;
     }
+    int out_w = 0;
+    int out_h = 0;
+    if (!SDL_GetCurrentRenderOutputSize(m_renderer.get(), &out_w, &out_h) || out_w <= 0 ||
+        out_h <= 0)
+    {
+        return;
+    }
+    int win_w = out_w;
+    int win_h = out_h;
+    if (m_window != nullptr)
+    {
+        (void)SDL_GetWindowSize(m_window, &win_w, &win_h);
+    }
+    const float sx = win_w > 0 ? static_cast<float>(out_w) / static_cast<float>(win_w) : 1.0F;
+    const float sy = win_h > 0 ? static_cast<float>(out_h) / static_cast<float>(win_h) : 1.0F;
+    (void)SDL_SetRenderDrawBlendMode(m_renderer.get(), SDL_BLENDMODE_BLEND);
+    for (std::size_t i = 0U; i < kTouchControlCount; ++i)
+    {
+        DrawTouchFallbackControl(m_renderer.get(), *pad, static_cast<TouchControl>(i), sx, sy,
+                                 opacity);
+    }
+    (void)SDL_SetRenderDrawColor(m_renderer.get(), 0U, 0U, 0U, kOpaqueAlpha);
+}
+
+void SoftwareVideo::Present(bool /*flush_pending*/)
+{
+    if (!m_renderer || IsHostInBackground() || !IsHostWindowVisible())
+    {
+        return;
+    }
+    bool frame_ok = SDL_RenderClear(m_renderer.get()) && (!m_gpu.disp_on || Scanout());
+    if (frame_ok)
+    {
+        DrawTouchFallbackOverlay();
+        frame_ok = SDL_RenderPresent(m_renderer.get());
+    }
+    if (!frame_ok)
+    {
+        const char* err = SDL_GetError();
+#if defined(__ANDROID__)
+        constexpr int kMaxAndroidPresentFailures = 30;
+        if (!m_surface_error_warned)
+        {
+            m_surface_error_warned = true;
+            core::Log::Warn("video", "Software presentation reset on Android: {}", err);
+        }
+        if (!m_texture_recreate_attempted)
+        {
+            m_texture_recreate_attempted = true;
+            if (RecreateTexture())
+            {
+                return;
+            }
+        }
+        if (!m_renderer_recreate_attempted)
+        {
+            m_renderer_recreate_attempted = true;
+            if (RecreateRendererAndTexture())
+            {
+                return;
+            }
+        }
+        if (++m_consecutive_present_failures < kMaxAndroidPresentFailures)
+        {
+            return;
+        }
+#endif
+        core::Log::Error("video", "Software presentation failed: {}", err);
+        RequestQuit();
+        return;
+    }
+    m_surface_error_warned = false;
+    m_texture_recreate_attempted = false;
+    m_renderer_recreate_attempted = false;
+    m_consecutive_present_failures = 0;
 }
 
 }

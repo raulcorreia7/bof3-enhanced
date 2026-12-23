@@ -506,6 +506,10 @@ namespace
 {
 
 constexpr float kDuckBedFactor = 0.35F;
+constexpr float kAudioDuckTargetGain = 0.80F;
+constexpr float kAudioDuckAttackMs = 60.0F;
+constexpr float kAudioDuckReleaseMs = 240.0F;
+constexpr std::uint64_t kMaxDuckStepMs = 1000U;
 constexpr std::uint32_t kMaxKeyframeMs = 2000U;
 constexpr std::uint8_t kDefaultEnvelopePriority = 4U;
 constexpr int kHapticTOMLSchemaVersion = 1;
@@ -1453,8 +1457,41 @@ void CFeedbackMixer::ApplyCompositeShake(std::uint64_t now_ms) noexcept
     m_shake_nonzero = (dx != 0.0F || dy != 0.0F);
 }
 
+void CFeedbackMixer::UpdateDuckGain(std::uint64_t now_ms) noexcept
+{
+    if (!m_settings.audio_ducking)
+    {
+        m_duck_gain = 1.0F;
+        m_duck_clock_valid = false;
+        return;
+    }
+    const float target =
+        (m_impact.active && m_impact.duck_background) ? kAudioDuckTargetGain : 1.0F;
+    if (!m_duck_clock_valid)
+    {
+        m_last_duck_ms = now_ms;
+        m_duck_clock_valid = true;
+    }
+    const std::uint64_t raw_dt = now_ms >= m_last_duck_ms ? (now_ms - m_last_duck_ms) : 0U;
+    m_last_duck_ms = now_ms;
+    const auto dt_ms = static_cast<float>(std::min(raw_dt, kMaxDuckStepMs));
+    if (dt_ms <= 0.0F)
+    {
+        return;
+    }
+    const float tau_ms = target < m_duck_gain ? kAudioDuckAttackMs : kAudioDuckReleaseMs;
+    const float alpha = std::clamp(dt_ms / tau_ms, 0.0F, 1.0F);
+    m_duck_gain += (target - m_duck_gain) * alpha;
+    constexpr float kSnapEps = 0.0005F;
+    if (std::fabs(target - m_duck_gain) <= kSnapEps)
+    {
+        m_duck_gain = target;
+    }
+}
+
 void CFeedbackMixer::FlushOutput(std::uint64_t now_ms, bool force_motors) noexcept
 {
+    UpdateDuckGain(now_ms);
     if (!m_impact.active && !m_bed.active)
     {
         ClearChannelsAndStopSink();
@@ -1498,11 +1535,13 @@ void CFeedbackMixer::Step(std::uint64_t now_ms) noexcept
 {
     if (!m_impact.active && !m_bed.active)
     {
+        UpdateDuckGain(now_ms);
         return;
     }
     const AdvanceResult adv = AdvanceChannels(now_ms);
     if (!m_impact.active && !m_bed.active)
     {
+        UpdateDuckGain(now_ms);
         ClearChannelsAndStopSink();
         return;
     }
@@ -1512,6 +1551,7 @@ void CFeedbackMixer::Step(std::uint64_t now_ms) noexcept
     }
     else
     {
+        UpdateDuckGain(now_ms);
         ApplyCompositeShake(now_ms);
     }
 }
@@ -1537,6 +1577,8 @@ void CFeedbackMixer::StopAll() noexcept
     m_outgoing_hit_seen = false;
     m_last_outgoing_hit_ms = 0U;
     m_combo_streak = 0U;
+    m_duck_gain = 1.0F;
+    m_duck_clock_valid = false;
     ClearChannelsAndStopSink();
 }
 

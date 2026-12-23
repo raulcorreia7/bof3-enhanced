@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <doctest.h>
 #include <queue>
 #include <string_view>
@@ -396,4 +397,372 @@ TEST_CASE("dev room custom room ids and sub-room auto-slots handle edge cases cl
     CHECK(std::string_view(layout::PhaseName(Phase::SubRoom)) == "SubRoom");
     CHECK(std::string_view(layout::PhaseName(Phase::BattlePreview)) == "Battle Preview");
     CHECK(std::string_view(layout::PhaseName(Phase::Transitioning)) == "Transitioning");
+}
+
+TEST_CASE("dev room sanctuary npcs are reachable, non-overlapping, and clear of pads")
+{
+    const auto visited = FloodFillFromHub();
+    CHECK(layout::kSanctuaryNpcs.size() == 16U);
+    CHECK(layout::FindNpcSpec(-1) == nullptr);
+    CHECK(layout::FindNpcSpec(static_cast<int>(layout::kSanctuaryNpcs.size())) == nullptr);
+
+    for (std::size_t i = 0; i < layout::kSanctuaryNpcs.size(); ++i)
+    {
+        const layout::DevRoomNpcSpec& npc = layout::kSanctuaryNpcs[i];
+        CHECK(layout::FindNpcSpec(static_cast<int>(i)) == &npc);
+        CHECK(npc.id != nullptr);
+        CHECK(npc.name != nullptr);
+        CHECK(npc.role != nullptr);
+        CHECK(npc.greeting != nullptr);
+        CHECK(std::string_view(npc.greeting).size() > 0U);
+        CHECK(npc.choice_count >= 1);
+        CHECK(npc.choice_count <= runtime::kDevRoomMaxNpcChoices);
+        for (int c = 0; c < npc.choice_count; ++c)
+        {
+            CHECK(npc.choices[static_cast<std::size_t>(c)].label != nullptr);
+            CHECK(npc.choices[static_cast<std::size_t>(c)].action !=
+                  runtime::DevRoomNpcAction::None);
+        }
+
+        if (npc.room_id == layout::kGrandHallID)
+        {
+            CHECK(layout::RoomAt(npc.x, npc.y) != nullptr);
+            CHECK(visited[CellIndex(npc.x, npc.y)]);
+            CHECK(!layout::ReturnPadContains(npc.x, npc.y));
+            CHECK(layout::FindDoorwayAt(npc.x, npc.y) == nullptr);
+            for (const layout::StationSpec& st : layout::kBuiltInStations)
+            {
+                CHECK(!layout::StationPadContains(st, npc.x, npc.y));
+            }
+        }
+        else
+        {
+            const layout::RoomSpec* spec = layout::FindRoomSpec(npc.room_id);
+            CHECK(spec != nullptr);
+            CHECK(layout::SubRoomContains(npc.x, npc.y));
+            CHECK(!layout::SubRoomReturnDoorwayContains(npc.x, npc.y));
+            CHECK((npc.x != layout::kSubRoomSpawnX || npc.y != layout::kSubRoomSpawnY));
+            if (spec != nullptr)
+            {
+                for (int s = 0; s < spec->station_count; ++s)
+                {
+                    CHECK(!layout::RoomStationPadContains(
+                        spec->stations[static_cast<std::size_t>(s)], npc.x, npc.y));
+                }
+            }
+            for (const layout::GridPoint& slot : layout::kSubRoomCustomSlots)
+            {
+                CHECK(!(slot == layout::GridPoint{npc.x, npc.y}));
+            }
+        }
+
+        for (std::size_t j = i + 1U; j < layout::kSanctuaryNpcs.size(); ++j)
+        {
+            const layout::DevRoomNpcSpec& other = layout::kSanctuaryNpcs[j];
+            if (other.room_id == npc.room_id)
+            {
+                CHECK((npc.x != other.x || npc.y != other.y));
+            }
+        }
+
+        CHECK(layout::FindNearbyNpc(npc.room_id, npc.x, npc.y) == static_cast<int>(i));
+    }
+
+    CHECK(layout::FindNearbyNpc(layout::kGrandHallID, 45 + layout::kNpcInteractRadius,
+                                36 + layout::kNpcInteractRadius) == 0);
+    CHECK(layout::FindNearbyNpc(layout::kGrandHallID, 45 + layout::kNpcInteractRadius + 1, 36) ==
+          -1);
+    CHECK(layout::FindNearbyNpc(layout::kRoomSpellVfxLab, 45, 36) == -1);
+}
+
+TEST_CASE("dev room test loadouts are valid and include unlocked and status presets")
+{
+    CHECK(layout::kTestLoadouts.size() == 6U);
+    bool has_unlocked_255 = false;
+    bool has_status_kit = false;
+    for (const layout::DevRoomTestLoadoutSpec& spec : layout::kTestLoadouts)
+    {
+        CHECK(spec.name != nullptr);
+        CHECK(std::string_view(spec.name).size() > 0U);
+        CHECK(spec.level >= 1);
+        CHECK(spec.hp > 0);
+        CHECK(spec.ap > 0);
+        if (spec.level == 255)
+        {
+            has_unlocked_255 = true;
+        }
+        if (spec.status_kit)
+        {
+            has_status_kit = true;
+        }
+    }
+    CHECK(has_unlocked_255);
+    CHECK(has_status_kit);
+}
+
+TEST_CASE("dev room ResolveSafeFieldCell handles oob, walls, exits, 2x2 maps, and traps")
+{
+    constexpr int kW = 10;
+    constexpr int kH = 10;
+    const auto all_open = [](int, int) noexcept { return true; };
+    const auto no_exit = [](int, int) noexcept { return false; };
+
+    // Valid interior point stays put.
+    CHECK(layout::ResolveSafeFieldCell(5, 6, kW, kH, all_open, no_exit) == layout::GridPoint{5, 6});
+
+    // OOB negative and huge coordinates clamp into interior [1, w-2] x [1, h-2], never (0, 0).
+    const layout::GridPoint neg = layout::ResolveSafeFieldCell(-10, -10, kW, kH, all_open, no_exit);
+    CHECK(neg == layout::GridPoint{1, 1});
+    const layout::GridPoint huge =
+        layout::ResolveSafeFieldCell(999, 999, kW, kH, all_open, no_exit);
+    CHECK(huge == layout::GridPoint{8, 8});
+
+    // Solid wall target pushes out to nearest passable non-exit cell.
+    const auto wall_at_5_5 = [](int x, int y) noexcept { return x != 5 || y != 5; };
+    const layout::GridPoint off_wall =
+        layout::ResolveSafeFieldCell(5, 5, kW, kH, wall_at_5_5, no_exit);
+    CHECK(!(off_wall == layout::GridPoint{5, 5}));
+    CHECK(wall_at_5_5(off_wall.x, off_wall.y));
+
+    // Exit cell target avoids landing on the exit trigger.
+    const auto exit_at_4_4 = [](int x, int y) noexcept { return x == 4 && y == 4; };
+    const layout::GridPoint off_exit =
+        layout::ResolveSafeFieldCell(4, 4, kW, kH, all_open, exit_at_4_4);
+    CHECK(!exit_at_4_4(off_exit.x, off_exit.y));
+
+    // Tiny 2x2 map clamps safely without underflow.
+    const layout::GridPoint tiny = layout::ResolveSafeFieldCell(5, -3, 2, 2, all_open, no_exit);
+    CHECK(tiny.x >= 0);
+    CHECK(tiny.x < 2);
+    CHECK(tiny.y >= 0);
+    CHECK(tiny.y < 2);
+
+    // Isolated single-cell trap: prefers connected island over single isolated cell.
+    const auto trap_and_island = [](int x, int y) noexcept
+    { return (x == 1 && y == 1) || (x == 5 && y == 5) || (x == 6 && y == 5); };
+    const layout::GridPoint escaped =
+        layout::ResolveSafeFieldCell(1, 1, kW, kH, trap_and_island, no_exit);
+    CHECK(((escaped == layout::GridPoint{5, 5}) || (escaped == layout::GridPoint{6, 5})));
+
+    // Single passable cell with no neighbors still returns that cell rather than (0, 0).
+    const auto only_3_4 = [](int x, int y) noexcept { return x == 3 && y == 4; };
+    CHECK(layout::ResolveSafeFieldCell(8, 8, kW, kH, only_3_4, no_exit) == layout::GridPoint{3, 4});
+
+    // All-exit map fallback stays inside bounds.
+    const auto all_exit = [](int, int) noexcept { return true; };
+    const layout::GridPoint exit_fallback =
+        layout::ResolveSafeFieldCell(99, 99, kW, kH, all_open, all_exit);
+    CHECK(layout::InRect(exit_fallback.x, exit_fallback.y, 0, 0, kW, kH));
+
+    // Empty map returns origin safely.
+    CHECK(layout::ResolveSafeFieldCell(5, 5, 0, 0, all_open, no_exit) == layout::GridPoint{0, 0});
+}
+
+TEST_CASE("dev room ClampToWalkableRoomCell and fsm exit-from-any-room preserve bookmark")
+{
+    CHECK(layout::ClampToWalkableRoomCell(layout::kGrandHallID, 50, 40) ==
+          layout::GridPoint{50, 40});
+    const layout::GridPoint hall_clamped =
+        layout::ClampToWalkableRoomCell(layout::kGrandHallID, -5, -5);
+    CHECK(layout::RoomAt(hall_clamped.x, hall_clamped.y) != nullptr);
+
+    const layout::GridPoint sub_low = layout::ClampToWalkableRoomCell(layout::kRoomCombatLab, 0, 0);
+    CHECK(sub_low == layout::GridPoint{layout::kSubRoomX0, layout::kSubRoomY0});
+    const layout::GridPoint sub_high =
+        layout::ClampToWalkableRoomCell(layout::kRoomCombatLab, 999, 999);
+    CHECK(sub_high == layout::GridPoint{layout::kSubRoomX1 - 1, layout::kSubRoomY1 - 1});
+
+    layout::Fsm fsm{};
+    CHECK(fsm.BeginEnterGrandHall(37, 0x00128000, 0x00248000, 0x00030000, layout::kFacingWest));
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.BeginEnterSubRoom(layout::kRoomCombatLab, 2, {80, 40}, layout::kFacingWest));
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.BeginBattlePreview({50, 40}, layout::kFacingNorth));
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.BeginReturnFromBattle());
+    CHECK(fsm.CompleteTransition());
+
+    // Field return bookmark survives sub-room and in-arena battle transitions.
+    CHECK(fsm.phase == Phase::SubRoom);
+    CHECK(fsm.ctx.return_field_area == 37);
+    CHECK(fsm.ctx.return_field_x == 0x00128000);
+    CHECK(fsm.ctx.return_field_y == 0x00248000);
+    CHECK(fsm.ctx.return_field_z == 0x00030000);
+    CHECK(fsm.ctx.return_field_facing == layout::kFacingWest);
+
+    // Exiting directly from a SubRoom is allowed and clears state cleanly.
+    CHECK(fsm.BeginExitToField());
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.phase == Phase::Inactive);
+    CHECK(fsm.InvariantsHold());
+}
+
+TEST_CASE("dev room transition return positions, saved last area, and tile swatches are valid")
+{
+    // Verify return positions for all key wings stay strictly walkable in Grand Hall.
+    constexpr std::array<std::pair<int, layout::GridPoint>, 5> kWingReturns = {{
+        {layout::kRoomModderSandbox, {19, 61}},
+        {layout::kRoomCombatLab, {80, 40}},
+        {layout::kRoomPartyArmoryLab, {20, 40}},
+        {layout::kRoomRetailPreview, {50, 17}},
+        {layout::kRoomSpellVfxLab, {50, 64}},
+    }};
+    for (const auto& [room_id, ret_pos] : kWingReturns)
+    {
+        const layout::DoorwaySpec* dw = layout::FindDoorwayForRoom(room_id);
+        CHECK(dw != nullptr);
+        if (dw != nullptr)
+        {
+            CHECK(dw->return_pos == ret_pos);
+        }
+        CHECK(layout::RoomAt(ret_pos.x, ret_pos.y) != nullptr);
+        CHECK(layout::ClampToWalkableRoomCell(layout::kGrandHallID, ret_pos.x, ret_pos.y) ==
+              ret_pos);
+    }
+
+    // Verify saved_last_area_id context survives sub-rooms and in-arena battle transitions.
+    layout::Fsm fsm{};
+    CHECK(fsm.BeginEnterGrandHall(16, 0x00228000, 0x00338000, 0, layout::kFacingSouth));
+    fsm.ctx.saved_last_area_id = 15;
+    fsm.ctx.saved_last_x = 12;
+    fsm.ctx.saved_last_y = 34;
+    fsm.ctx.saved_last_cell_type = 0xA0U;
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.BeginEnterSubRoom(layout::kRoomModderSandbox, 8, {19, 61}, layout::kFacingEast));
+    CHECK(fsm.phase == Phase::Transitioning);
+    CHECK(fsm.ctx.target_room_id == layout::kRoomModderSandbox);
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.BeginBattlePreview({50, 40}, layout::kFacingNorth));
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.BeginReturnFromBattle());
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.ctx.saved_last_area_id == 15);
+    CHECK(fsm.ctx.saved_last_x == 12);
+    CHECK(fsm.ctx.saved_last_y == 34);
+    CHECK(fsm.ctx.saved_last_cell_type == 0xA0U);
+    CHECK(fsm.BeginReturnToHall());
+    CHECK(fsm.phase == Phase::Transitioning);
+    CHECK(fsm.ctx.target_room_id == layout::kGrandHallID);
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.ctx.saved_last_area_id == 15);
+
+    // Verify every Area 190 tile swatch uses the 0x0X800000U palette swatch format.
+    constexpr std::array<std::uint32_t, 14> kSwatches = {
+        layout::kSwatchDoorway,  layout::kSwatchScenario, layout::kSwatchCombat,
+        layout::kSwatchVisual,   layout::kSwatchCorridor, layout::kSwatchWall,
+        layout::kSwatchAudio,    layout::kSwatchArmory,   layout::kSwatchWorld,
+        layout::kSwatchTraining, layout::kSwatchStation,  layout::kSwatchPad,
+        layout::kSwatchControl,  layout::kSwatchModder,
+    };
+    for (const std::uint32_t swatch : kSwatches)
+    {
+        CHECK((swatch & 0xF0FFFFFFU) == 0x00800000U);
+    }
+}
+
+TEST_CASE("dev room state machine enforces typed transitions and request latching")
+{
+    layout::DevRoomStateMachine sm{};
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Disabled);
+    CHECK_FALSE(sm.CanTransitionTo(layout::DevRoomLifecyclePhase::GrandHall));
+    CHECK(sm.TransitionTo(layout::DevRoomLifecyclePhase::Idle));
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Idle);
+
+    // Menu-driven entry transitions through Entering -> GrandHall -> SubRoom -> BattlePreview.
+    CHECK(sm.fsm.BeginEnterGrandHall(12, 0x00108000, 0x00208000, 0, layout::kFacingEast));
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Entering);
+    CHECK(sm.fsm.CompleteTransition());
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::GrandHall);
+
+    sm.map_state = layout::MapBuildState::Ready;
+    CHECK(sm.station_latch.Latch(3));
+    CHECK_FALSE(sm.station_latch.Latch(3));
+    sm.station_latch.Clear();
+    CHECK(sm.station_latch.Latch(3));
+
+    sm.workbench_request.Request(2, 5);
+    CHECK(sm.workbench_request.TakeRoom() == 2);
+    CHECK(sm.workbench_request.TakeTab() == 5);
+    CHECK(sm.workbench_request.TakeRoom() == -1);
+
+    CHECK(sm.fsm.BeginEnterSubRoom(layout::kRoomCombatLab, 2, {70, 40}, layout::kFacingWest));
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Entering);
+    CHECK(sm.fsm.CompleteTransition());
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::SubRoom);
+
+    sm.BeginBattlePreviewWait();
+    CHECK(sm.battle_preview_state == layout::BattlePreviewState::WaitingForBattle);
+    sm.MarkBattlePreviewActive();
+    CHECK(sm.battle_preview_state == layout::BattlePreviewState::Active);
+
+    CHECK(sm.fsm.BeginExitToField());
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Returning);
+    CHECK(sm.fsm.CompleteTransition());
+    sm.ResetAll();
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Idle);
+    CHECK(sm.map_state == layout::MapBuildState::Unbuilt);
+    CHECK(sm.battle_preview_state == layout::BattlePreviewState::Inactive);
+    CHECK(sm.station_latch.active_key == -1);
+
+    CHECK(sm.TransitionTo(layout::DevRoomLifecyclePhase::Disabled));
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Disabled);
+}
+
+TEST_CASE("dev room strictly enforces menu-only gate and blocker snapshot isolation")
+{
+    layout::DevRoomStateMachine sm{};
+    sm.SetEnabled(true); // Even with developer_mode on, world entry stays blocked.
+    CHECK_FALSE(sm.IsMenuTransitionArmed());
+    CHECK_FALSE(sm.CanEnterAreaFromWorld(layout::kAreaID));
+    CHECK(sm.CanEnterAreaFromWorld(12));
+
+    sm.ArmMenuTransition();
+    CHECK(sm.IsMenuTransitionArmed());
+    CHECK(sm.CanEnterAreaFromWorld(layout::kAreaID));
+
+    sm.entry_blockers.Capture(0x12U, 0x05U, 3U, 7U, 2U, 41U, 19U);
+    CHECK(sm.entry_blockers.captured);
+    CHECK(sm.entry_blockers.game_flags_masked == 0x12U);
+    CHECK(sm.entry_blockers.walk_flags_masked == 0x05U);
+    CHECK(sm.entry_blockers.scroll_mode == 3U);
+    CHECK(sm.entry_blockers.scroll_step == 7U);
+    CHECK(sm.entry_blockers.scene_event_mode == 2U);
+    CHECK(sm.entry_blockers.encounter_steps == 41U);
+    CHECK(sm.entry_blockers.last_encounter_steps == 19U);
+
+    sm.ResetWorldRoom();
+    CHECK_FALSE(sm.IsMenuTransitionArmed());
+    CHECK_FALSE(sm.CanEnterAreaFromWorld(layout::kAreaID));
+    CHECK_FALSE(sm.entry_blockers.captured);
+    CHECK(sm.entry_blockers.encounter_steps == 0U);
+}
+
+TEST_CASE("dev room RollbackPending restores phase and blockers after return timeout")
+{
+    layout::DevRoomStateMachine sm{};
+    sm.SetEnabled(true);
+    sm.ArmMenuTransition();
+    CHECK(sm.IsEntryAuthorized());
+    CHECK(sm.fsm.BeginEnterGrandHall(12, 100, 200, 0, layout::kFacingEast));
+    CHECK(sm.fsm.CompleteTransition());
+    sm.DisarmMenuTransition();
+    sm.entry_blockers.Capture(0x12U, 0x05U, 3U, 7U, 2U, 41U, 19U);
+
+    // Timeout during exit while still inside Dev Room reverts to GrandHall and clears pending_kind.
+    sm.SetPendingKind(layout::PendingActionKind::Return);
+    CHECK(sm.fsm.BeginExitToField());
+    CHECK(sm.fsm.phase == Phase::Transitioning);
+    CHECK(sm.IsEntryAuthorized());
+    CHECK(sm.RollbackPending(true));
+    CHECK(sm.fsm.phase == Phase::GrandHall);
+    CHECK(sm.pending_kind == layout::PendingActionKind::None);
+    CHECK(sm.IsEntryAuthorized());
+
+    // Timeout outside Dev Room resets FSM to Inactive and revokes authorization.
+    sm.SetPendingKind(layout::PendingActionKind::Return);
+    CHECK(sm.fsm.BeginExitToField());
+    CHECK(sm.RollbackPending(false));
+    CHECK(sm.fsm.phase == Phase::Inactive);
+    CHECK(sm.pending_kind == layout::PendingActionKind::None);
+    CHECK_FALSE(sm.IsEntryAuthorized());
 }

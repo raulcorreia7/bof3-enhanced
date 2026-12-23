@@ -91,6 +91,10 @@ enum class FingerPhase : std::uint8_t
     Up,
 };
 
+[[nodiscard]] bool IsTouchFirstPlatform() noexcept;
+void SetActiveTouchPadForFallback(const TouchPadController* pad) noexcept;
+[[nodiscard]] const TouchPadController* ActiveTouchPadForFallback() noexcept;
+
 class TouchInput
 {
 public:
@@ -107,10 +111,19 @@ public:
                 core::Vec2 normalized);
     void WindowChanged(std::uint32_t window_id);
     void ConfigureFromHostWindow();
-    void ApplyPreferences(float scale, int layout_preset, float opacity,
-                          TouchStickMode stick_mode) noexcept;
+    void ApplyPreferences(float scale, int layout_preset, float opacity, TouchStickMode stick_mode,
+                          bool auto_dim = true) noexcept;
+
+    void SetSuppressed(bool suppressed) noexcept { m_suppressed = suppressed; }
+
+    [[nodiscard]] bool Suppressed() const noexcept { return m_suppressed; }
 
     void Back() noexcept { m_back = true; }
+
+    void SetExternalKeyboardMouseActive(bool active) noexcept
+    {
+        m_pad.SetExternalKeyboardMouseActive(active);
+    }
 
     void Release() noexcept;
 
@@ -133,6 +146,7 @@ private:
     int m_layout_preset = 1;
     bool m_shortcuts = false;
     bool m_active = false;
+    bool m_suppressed = false;
     bool m_back = false;
 };
 

@@ -493,7 +493,7 @@ void HandleBootSDLEvent(OverlayState& ov, const SDL_Event& event)
     {
         HandleBootKeyDown(ov, event.key);
     }
-    if (ov.gpu_ready && ov.active_backend != nullptr)
+    if (ov.IsGpuReady() && ov.active_backend != nullptr)
     {
         ov.active_backend->ProcessEvent(event);
     }
@@ -529,6 +529,7 @@ void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_v
     const float head_h = (f * kHeadingStepEm) + (subtitle.empty() ? 0.0F : f * kSubtitleStepEm);
     const ui::Rect card =
         LayoutBootCardRect(frame, margin, hint_h, pad, f, card_w, head_h, btn_layout.height, lines);
+    EnsureSkinAtlasLoaded(ov);
     const ui::UITheme ui_theme = ActiveTheme(ov);
     ui::DrawThemedPanel(c, card, ui_theme, 1.0F, f * kCardRadiusEm);
     if (!ui_theme.HasSkin())
@@ -574,7 +575,7 @@ CrashRecoveryChoice OverlayController::RunCrashRecovery(std::string_view summary
                                                         const std::filesystem::path& resume_zip,
                                                         bool can_resume)
 {
-    if (!m_state || !m_state->installed)
+    if (!m_state || !m_state->IsInstalled())
     {
         return CrashRecoveryChoice::Dismiss;
     }

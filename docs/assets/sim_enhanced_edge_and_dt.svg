@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 480" width="1120" height="480">
+<rect width="100%" height="100%" fill="#0f172a"/>
+<text x="32" y="38" fill="#f8fafc" font-family="ui-sans-serif,system-ui,sans-serif" font-size="20" font-weight="700">BOF3 Enhanced Balance Edge % and 22-Tier Dragon Trial Sweep (-5..+16)</text>
+<text x="32" y="58" fill="#94a3b8" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12">Relative to Classic native baseline across 210 P(7,3) permutations x 6 formations x 73 enemies (Lv 50)</text>
+<rect x="40" y="82" width="500" height="360" rx="8" fill="#1e293b" stroke="#334155"/>
+<text x="56" y="110" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="600">Enhanced Balance Edge % vs Classic</text>
+<line x1="250" y1="126" x2="250" y2="418" stroke="#64748b"/>
+<text x="164" y="148" text-anchor="end" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11">Classic</text>
+<rect x="250.0" y="134" width="2.0" height="18" rx="3" fill="#94a3b8"/>
+<text x="256.0" y="147" text-anchor="start" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="10">+0.0%</text>
+<text x="164" y="180" text-anchor="end" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11">Balanced</text>
+<rect x="250.0" y="166" width="144.7" height="18" rx="3" fill="#34d399"/>
+<text x="400.7" y="179" text-anchor="start" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="10">+13.7%</text>
+<text x="164" y="212" text-anchor="end" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11">Dynamic</text>
+<rect x="250.0" y="198" width="190.0" height="18" rx="3" fill="#34d399"/>
+<text x="446.0" y="211" text-anchor="start" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="10">+18.0%</text>
+<text x="164" y="244" text-anchor="end" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11">Tactical</text>
+<rect x="250.0" y="230" width="44.2" height="18" rx="3" fill="#34d399"/>
+<text x="300.2" y="243" text-anchor="start" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="10">+4.2%</text>
+<text x="164" y="276" text-anchor="end" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11">Overdrive</text>
+<rect x="250.0" y="262" width="146.2" height="18" rx="3" fill="#34d399"/>
+<text x="402.2" y="275" text-anchor="start" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="10">+13.9%</text>
+<text x="164" y="308" text-anchor="end" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11">GlassCannon</text>
+<rect x="250.0" y="294" width="181.0" height="18" rx="3" fill="#34d399"/>
+<text x="437.0" y="307" text-anchor="start" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="10">+17.2%</text>
+<text x="164" y="340" text-anchor="end" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11">ArcaneSurge</text>
+<rect x="250.0" y="326" width="169.8" height="18" rx="3" fill="#34d399"/>
+<text x="425.8" y="339" text-anchor="start" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="10">+16.1%</text>
+<text x="164" y="372" text-anchor="end" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11">IronVanguard</text>
+<rect x="250.0" y="358" width="121.2" height="18" rx="3" fill="#34d399"/>
+<text x="377.2" y="371" text-anchor="start" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="10">+11.5%</text>
+<text x="164" y="404" text-anchor="end" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11">ChaosTrial</text>
+<rect x="250.0" y="390" width="91.4" height="18" rx="3" fill="#34d399"/>
+<text x="347.4" y="403" text-anchor="start" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="10">+8.7%</text>
+<rect x="564" y="82" width="516" height="360" rx="8" fill="#1e293b" stroke="#334155"/>
+<text x="580" y="110" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="600">Enhanced Mean HTK Across DT -5..+16</text>
+<line x1="612" y1="398" x2="1056" y2="398" stroke="#475569"/>
+<line x1="612" y1="130" x2="612" y2="398" stroke="#475569"/>
+<polyline fill="none" stroke="#94a3b8" stroke-width="2.2" points="612.0,375.1 633.1,370.9 654.3,365.8 675.4,359.8 696.6,352.7 717.7,344.1 738.9,338.4 760.0,332.2 781.1,325.2 802.3,317.6 823.4,309.1 844.6,299.8 865.7,289.4 886.9,278.0 908.0,265.3 929.1,251.3 950.3,235.9 971.4,218.7 992.6,199.8 1013.7,178.8 1034.9,155.7 1056.0,130.0"/>
+<polyline fill="none" stroke="#38bdf8" stroke-width="2.2" points="612.0,377.8 633.1,374.1 654.3,369.7 675.4,364.5 696.6,358.1 717.7,350.6 738.9,345.6 760.0,340.1 781.1,334.0 802.3,327.3 823.4,319.8 844.6,311.6 865.7,302.5 886.9,292.5 908.0,281.3 929.1,269.0 950.3,255.4 971.4,240.4 992.6,223.7 1013.7,205.3 1034.9,184.9 1056.0,162.3"/>
+<polyline fill="none" stroke="#34d399" stroke-width="2.2" points="612.0,378.6 633.1,375.0 654.3,370.8 675.4,365.7 696.6,359.6 717.7,352.3 738.9,347.5 760.0,342.2 781.1,336.3 802.3,329.9 823.4,322.7 844.6,314.8 865.7,306.0 886.9,296.3 908.0,285.6 929.1,273.7 950.3,260.6 971.4,246.1 992.6,230.1 1013.7,212.3 1034.9,192.7 1056.0,170.9"/>
+<polyline fill="none" stroke="#fbbf24" stroke-width="2.2" points="612.0,377.3 633.1,373.4 654.3,368.9 675.4,363.4 696.6,356.9 717.7,349.0 738.9,343.9 760.0,338.2 781.1,331.9 802.3,324.9 823.4,317.2 844.6,308.7 865.7,299.3 886.9,288.9 908.0,277.3 929.1,264.6 950.3,250.5 971.4,234.9 992.6,217.6 1013.7,198.5 1034.9,177.4 1056.0,154.0"/>
+<polyline fill="none" stroke="#c084fc" stroke-width="2.2" points="612.0,379.6 633.1,376.2 654.3,372.2 675.4,367.3 696.6,361.5 717.7,354.6 738.9,350.0 760.0,345.0 781.1,339.4 802.3,333.2 823.4,326.4 844.6,318.9 865.7,310.5 886.9,301.3 908.0,291.0 929.1,279.8 950.3,267.3 971.4,253.4 992.6,238.1 1013.7,221.2 1034.9,202.4 1056.0,181.7"/>
+<text x="612" y="416" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="10">DT -5</text>
+<text x="717.7" y="416" text-anchor="middle" fill="#cbd5e1" font-family="ui-monospace,monospace" font-size="10">DT 0</text>
+<text x="1056" y="416" text-anchor="end" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="10">DT +16 (max 21.9)</text>
+</svg>

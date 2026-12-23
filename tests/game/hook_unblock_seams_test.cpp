@@ -123,8 +123,8 @@ int CustomEmiHandler(std::uint32_t load_arg, [[maybe_unused]] std::uint32_t firs
 
 void TestTableBaseAndVanillaBypass()
 {
-    bof3::ClearAllUnblockHooks();
-    bof3::SetVanillaMode(false);
+    bof3::HookSystem::ResetAll();
+    bof3::HookSystem::SetVanillaMode(false);
 
     int retail_items = 1;
     int expanded_items = 2;
@@ -134,33 +134,33 @@ void TestTableBaseAndVanillaBypass()
     Check(Port_HookTableBase("items", &retail_items) == &retail_items);
     Check(Port_HookTableCount("items", 92U) == 92U);
 
-    bof3::SetHookTableBase("items", &expanded_items);
-    bof3::SetHookTableCount("items", 512U);
+    bof3::HookSystem::TableBases::Set("items", &expanded_items);
+    bof3::HookSystem::TableCounts::Set("items", 512U);
     Check(Port_HookTableBase("items", &retail_items) == &expanded_items);
     Check(Port_HookTableCount("items", 92U) == 512U);
 
-    bof3::SetHookTableBase("custom_mod_table", &custom_table);
-    bof3::SetHookTableCount("custom_mod_table", 1024U);
+    bof3::HookSystem::TableBases::Set("custom_mod_table", &custom_table);
+    bof3::HookSystem::TableCounts::Set("custom_mod_table", 1024U);
     Check(Port_HookTableBase("custom_mod_table", &retail_items) == &custom_table);
     Check(Port_HookTableCount("custom_mod_table", 16U) == 1024U);
 
-    bof3::SetHookTableBaseHandler(&DynamicTableBase);
+    bof3::HookSystem::TableBases::BindResolver(&DynamicTableBase);
     Check(Port_HookTableBase("spells", &retail_spells) != &retail_spells);
 
     // --vanilla strictly bypasses all table-base and table-count redirects
-    bof3::SetVanillaMode(true);
+    bof3::HookSystem::SetVanillaMode(true);
     Check(Port_HookTableBase("items", &retail_items) == &retail_items);
     Check(Port_HookTableCount("items", 92U) == 92U);
     Check(Port_HookTableBase("spells", &retail_spells) == &retail_spells);
     Check(Port_HookTableBase("custom_mod_table", &retail_items) == &retail_items);
     Check(Port_HookTableCount("custom_mod_table", 16U) == 16U);
 
-    bof3::SetVanillaMode(false);
-    bof3::ClearHookTableBase("items");
-    bof3::ClearHookTableCount("items");
+    bof3::HookSystem::SetVanillaMode(false);
+    bof3::HookSystem::TableBases::Clear("items");
+    bof3::HookSystem::TableCounts::Clear("items");
     Check(Port_HookTableBase("items", &retail_items) == &retail_items);
     Check(Port_HookTableCount("items", 92U) == 92U);
-    bof3::ClearAllUnblockHooks();
+    bof3::HookSystem::ResetAll();
     Check(Port_HookTableCount("custom_mod_table", 16U) == 16U);
 }
 
@@ -201,9 +201,9 @@ void TestGeneratedRowBindings()
     {
         Check(Port_HookTableBase(alias, &fallback) == &fallback);
     }
-    bof3::SetVanillaMode(true);
+    bof3::HookSystem::SetVanillaMode(true);
     Check(Port_HookTableBase("shops", &fallback) == &fallback);
-    bof3::SetVanillaMode(false);
+    bof3::HookSystem::SetVanillaMode(false);
 }
 
 void TestRetailRowBindings()
@@ -236,8 +236,8 @@ void TestRetailRowBindings()
 
 void TestCapAndVanillaBypass()
 {
-    bof3::ClearAllUnblockHooks();
-    bof3::SetVanillaMode(false);
+    bof3::HookSystem::ResetAll();
+    bof3::HookSystem::SetVanillaMode(false);
 
     constexpr std::int64_t kRetailHp = 999;
     constexpr std::int64_t kExpandedHp = 9999;
@@ -245,51 +245,51 @@ void TestCapAndVanillaBypass()
 
     Check(Port_HookCap("hp", kRetailHp) == kRetailHp);
 
-    bof3::SetHookCap("hp", kExpandedHp);
+    bof3::HookSystem::Caps::Set("hp", kExpandedHp);
     Check(Port_HookCap("hp", kRetailHp) == kExpandedHp);
 
-    bof3::SetHookCapHandler(&DynamicCap);
+    bof3::HookSystem::Caps::BindResolver(&DynamicCap);
     Check(Port_HookCap("damage", kRetailDamage) == kRetailDamage * 10);
 
     // --vanilla strictly bypasses all cap overrides
-    bof3::SetVanillaMode(true);
+    bof3::HookSystem::SetVanillaMode(true);
     Check(Port_HookCap("hp", kRetailHp) == kRetailHp);
     Check(Port_HookCap("damage", kRetailDamage) == kRetailDamage);
 
-    bof3::SetVanillaMode(false);
-    bof3::ClearHookCap("hp");
+    bof3::HookSystem::SetVanillaMode(false);
+    bof3::HookSystem::Caps::Clear("hp");
     Check(Port_HookCap("hp", kRetailHp) == kRetailHp);
 
     // Uncapped 32767 damage cap toggle via HOOK_CAP("damage", 9999) + --vanilla bypass
     constexpr std::int64_t kUncappedDamage = 32767;
-    bof3::ClearAllUnblockHooks();
+    bof3::HookSystem::ResetAll();
     Check(Port_HookCap("damage", kRetailDamage) == kRetailDamage);
-    bof3::SetHookCap("damage", kUncappedDamage);
+    bof3::HookSystem::Caps::Set("damage", kUncappedDamage);
     Check(Port_HookCap("damage", kRetailDamage) == kUncappedDamage);
-    bof3::SetVanillaMode(true);
+    bof3::HookSystem::SetVanillaMode(true);
     Check(Port_HookCap("damage", kRetailDamage) == kRetailDamage);
-    bof3::SetVanillaMode(false);
-    bof3::ClearHookCap("damage");
+    bof3::HookSystem::SetVanillaMode(false);
+    bof3::HookSystem::Caps::Clear("damage");
     Check(Port_HookCap("damage", kRetailDamage) == kRetailDamage);
 
     // Item stack cap seam (shop/item_add HOOK_CAP(stack, ITEM_STACK_MAX)) + --vanilla bypass
     constexpr std::int64_t kRetailStack = 99;
     constexpr std::int64_t kExpandedStack = 255;
     Check(Port_HookCap("stack", kRetailStack) == kRetailStack);
-    bof3::SetHookCap("stack", kExpandedStack);
+    bof3::HookSystem::Caps::Set("stack", kExpandedStack);
     Check(Port_HookCap("stack", kRetailStack) == kExpandedStack);
-    bof3::SetVanillaMode(true);
+    bof3::HookSystem::SetVanillaMode(true);
     Check(Port_HookCap("stack", kRetailStack) == kRetailStack);
-    bof3::SetVanillaMode(false);
-    bof3::ClearHookCap("stack");
+    bof3::HookSystem::SetVanillaMode(false);
+    bof3::HookSystem::Caps::Clear("stack");
     Check(Port_HookCap("stack", kRetailStack) == kRetailStack);
-    bof3::ClearAllUnblockHooks();
+    bof3::HookSystem::ResetAll();
 }
 
 void TestOverlayDispatchAndVanillaBypass()
 {
-    bof3::ClearAllUnblockHooks();
-    bof3::SetVanillaMode(false);
+    bof3::HookSystem::ResetAll();
+    bof3::HookSystem::SetVanillaMode(false);
 
     constexpr int kBattleOverlay = 12;
     constexpr int kSpecialOverlay = 77;
@@ -299,8 +299,9 @@ void TestOverlayDispatchAndVanillaBypass()
 
     Check(Port_HookOverlayDispatch(kBattleOverlay, &RetailOverlayFn) == &RetailOverlayFn);
 
-    bof3::RegisterOverlayReplacement(kBattleOverlay, &RetailOverlayFn, &ReplacementOverlayFn);
-    bof3::SetHookOverlayDispatchHandler(&DynamicOverlayDispatch);
+    bof3::HookSystem::RegisterOverlayReplacement(kBattleOverlay, &RetailOverlayFn,
+                                                 &ReplacementOverlayFn);
+    bof3::HookSystem::BindOverlayDispatch(&DynamicOverlayDispatch);
 
     Port_HookOverlayDispatch(kBattleOverlay, &RetailOverlayFn)();
     Check(s_overlay_replacement_calls == 1 && s_overlay_target_calls == 0);
@@ -309,20 +310,20 @@ void TestOverlayDispatchAndVanillaBypass()
     Check(s_overlay_dynamic_calls == 1);
 
     // --vanilla strictly bypasses all overlay dispatch hooks
-    bof3::SetVanillaMode(true);
+    bof3::HookSystem::SetVanillaMode(true);
     Check(Port_HookOverlayDispatch(kBattleOverlay, &RetailOverlayFn) == &RetailOverlayFn);
     Check(Port_HookOverlayDispatch(kSpecialOverlay, &RetailOverlayFn) == &RetailOverlayFn);
     Port_HookOverlayDispatch(kBattleOverlay, &RetailOverlayFn)();
     Check(s_overlay_target_calls == 1 && s_overlay_replacement_calls == 1);
 
-    bof3::SetVanillaMode(false);
-    bof3::ClearAllUnblockHooks();
+    bof3::HookSystem::SetVanillaMode(false);
+    bof3::HookSystem::ResetAll();
 }
 
 void TestScriptOpcodeAndVanillaBypass()
 {
-    bof3::ClearAllUnblockHooks();
-    bof3::SetVanillaMode(false);
+    bof3::HookSystem::ResetAll();
+    bof3::HookSystem::SetVanillaMode(false);
 
     constexpr int kCustomOp = 0xE1;
     constexpr int kFallbackOp = 0xE2;
@@ -332,7 +333,7 @@ void TestScriptOpcodeAndVanillaBypass()
     s_opcode_fallback_calls = 0;
 
     Check(Port_HookScriptOpcode(&fake_ctx, kCustomOp) == 0);
-    const auto& ops = bof3::NativeHookBindings();
+    const auto& ops = bof3::HookSystem::NativeBindings();
     Check(ops.register_script_opcode != nullptr);
     Check(ops.set_script_opcode_handler != nullptr);
     ops.register_script_opcode(kCustomOp, &CustomOpcodeHandler);
@@ -344,27 +345,27 @@ void TestScriptOpcodeAndVanillaBypass()
     Check(s_opcode_fallback_calls == 1);
     Check(Port_HookScriptOpcode(&fake_ctx, kRetailOp) == 0);
 
-    bof3::SetVanillaMode(true);
+    bof3::HookSystem::SetVanillaMode(true);
     const int opcode_calls_before = s_opcode_calls;
     Check(Port_HookScriptOpcode(&fake_ctx, kCustomOp) == 0);
     Check(Port_HookScriptOpcode(&fake_ctx, kFallbackOp) == 0);
     Check(s_opcode_calls == opcode_calls_before);
 
-    bof3::SetVanillaMode(false);
-    bof3::ClearAllUnblockHooks();
+    bof3::HookSystem::SetVanillaMode(false);
+    bof3::HookSystem::ResetAll();
 }
 
 void TestEmiLoadEntryAndVanillaBypass()
 {
-    bof3::ClearAllUnblockHooks();
-    bof3::SetVanillaMode(false);
+    bof3::HookSystem::ResetAll();
+    bof3::HookSystem::SetVanillaMode(false);
 
     constexpr std::uint32_t kInterceptAddr = 0x80120000U;
     constexpr std::uint32_t kOtherAddr = 0x80130000U;
     s_emi_calls = 0;
 
     Check(Port_ActivateOverlay(kInterceptAddr, 0U, 2048U) == 0);
-    const auto& ops = bof3::NativeHookBindings();
+    const auto& ops = bof3::HookSystem::NativeBindings();
     Check(ops.set_emi_load_entry != nullptr);
     ops.set_emi_load_entry(&CustomEmiHandler);
 
@@ -372,13 +373,13 @@ void TestEmiLoadEntryAndVanillaBypass()
     Check(Port_ActivateOverlay(kOtherAddr, 0U, 2048U) == 0);
     Check(s_emi_calls == 2);
 
-    bof3::SetVanillaMode(true);
+    bof3::HookSystem::SetVanillaMode(true);
     const int emi_calls_before = s_emi_calls;
     Check(Port_ActivateOverlay(kInterceptAddr, 0U, 2048U) == 0);
     Check(s_emi_calls == emi_calls_before);
 
-    bof3::SetVanillaMode(false);
-    bof3::ClearAllUnblockHooks();
+    bof3::HookSystem::SetVanillaMode(false);
+    bof3::HookSystem::ResetAll();
 }
 
 void TestLuauVmCapAndOpcodeSeams()
@@ -589,12 +590,12 @@ void CheckExtendedLiveSpawnAndScaling(bof3::ExtendedState& state)
     Check(Port_HookValue(HOOK_ENEMY_EXP, 500, 0, 717, 70, 1) == 2500);
 
     // --vanilla strictly bypasses both live scaling and live spawn dequeue.
-    bof3::SetVanillaMode(true);
+    bof3::HookSystem::SetVanillaMode(true);
     Check(Port_HookValue(HOOK_ENEMY_STAT, 1000, 0, 717, STAT_HP, 70, 40, 1) == 1000);
     state.QueueEnemySpawn({.enemy_id = 555U});
     Port_HookEvent(HOOK_ROUND_START);
     Check(s_spawn_calls == 2);
-    bof3::SetVanillaMode(false);
+    bof3::HookSystem::SetVanillaMode(false);
 
     // HOOK_BATTLE_END clears the bound overlay callback cleanly (no dangling pointers).
     Port_HookEvent(HOOK_BATTLE_END);
@@ -649,25 +650,25 @@ void CheckExtendedLuauSdk(bof3::ExtendedState& state)
     Check(vm.has_value());
     const auto loaded = (*vm)->Load("extended_sdk_test.luau", kExtendedSdkTestScript);
     Check(loaded.has_value());
-    Check(bof3::GetHookCap("hp", 999) == 5000000LL);
-    Check(bof3::GetHookTableCount("items", 99U) == 512U);
+    Check(bof3::HookSystem::Caps::Get("hp", 999) == 5000000LL);
+    Check(bof3::HookSystem::TableCounts::Get("items", 99U) == 512U);
     Check(state.FindEntity("custom_boss") != nullptr);
     Check(state.PendingSpawns().size() == 1U);
 
     // --vanilla strictly bypasses all limit/table/entity/scale/spawn reads and writes.
-    bof3::SetVanillaMode(true);
-    Check(bof3::GetHookCap("hp", 999) == 999);
-    Check(bof3::GetHookTableCount("items", 99U) == 99U);
+    bof3::HookSystem::SetVanillaMode(true);
+    Check(bof3::HookSystem::Caps::Get("hp", 999) == 999);
+    Check(bof3::HookSystem::TableCounts::Get("items", 99U) == 99U);
     Check(bridge.extended->entity_count() == 0U);
     Check(bridge.extended->pending_spawn_count() == 0U);
-    bof3::SetVanillaMode(false);
+    bof3::HookSystem::SetVanillaMode(false);
 }
 
 void TestExtendedStateAndEnemyScaling()
 {
     bof3::ResetExtendedState();
-    bof3::ClearAllUnblockHooks();
-    bof3::SetVanillaMode(false);
+    bof3::HookSystem::ResetAll();
+    bof3::HookSystem::SetVanillaMode(false);
 
     auto& state = bof3::ActiveExtendedState();
     CheckExtendedEntityAndCounts(state);
@@ -680,7 +681,7 @@ void TestExtendedStateAndEnemyScaling()
     const std::size_t cap_before = state.Entities().size();
     (void)cap_before;
     bof3::ResetExtendedState();
-    bof3::ClearAllUnblockHooks();
+    bof3::HookSystem::ResetAll();
     Check(state.Entities().empty());
     Check(state.PendingSpawns().empty());
 }
@@ -700,5 +701,24 @@ int main()
     TestTableAliasesAndModOriginalProbe();
     TestScriptSymbolAndMemoryBounds();
     TestExtendedStateAndEnemyScaling();
+
+    // NamedOverrideChannel self-maintained active flags across Caps, TableBases, TableCounts.
+    bof3::HookSystem::ResetAll();
+    Check(!bof3::HookSystem::Caps::HasAny());
+    Check(!bof3::HookSystem::TableBases::HasAny());
+    Check(!bof3::HookSystem::TableCounts::HasAny());
+    bof3::HookSystem::Caps::Set("hp", 123456);
+    Check(bof3::HookSystem::Caps::HasAny());
+    bof3::HookSystem::Caps::Clear("hp");
+    Check(!bof3::HookSystem::Caps::HasAny());
+    bof3::HookSystem::Caps::BindResolver(&DynamicCap);
+    Check(bof3::HookSystem::Caps::HasAny());
+    bof3::HookSystem::Caps::BindResolver(nullptr);
+    Check(!bof3::HookSystem::Caps::HasAny());
+    bof3::HookSystem::TableCounts::Set("items", 256U);
+    Check(bof3::HookSystem::TableCounts::HasAny() && bof3::HookSystem::TableCounts::Has("items"));
+    bof3::HookSystem::TableCounts::Clear("items");
+    Check(!bof3::HookSystem::TableCounts::HasAny());
+    bof3::HookSystem::ResetAll();
     return 0;
 }

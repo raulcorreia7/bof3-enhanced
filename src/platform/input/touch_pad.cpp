@@ -21,24 +21,40 @@ namespace
 {
 using psx::PadToken;
 
-constexpr float kWordUnits = 1.4F;
 constexpr float kRoundUnits = 1.0F;
-constexpr float kDPadUnits = 2.7F;
-constexpr float kFaceSpacingUnits = 0.1F;
+constexpr float kShoulderWidthUnits = 1.04F;
+constexpr float kShoulderHeightUnits = 0.42F;
+constexpr float kShoulderGapUnits = 0.14F;
+constexpr float kDockItemWidthUnits = 0.78F;
+constexpr float kDockHeightUnits = 0.34F;
+constexpr float kDockGapUnits = 0.08F;
+constexpr float kSystemHeightUnits = 0.32F;
+constexpr float kSystemGapUnits = 0.12F;
+constexpr float kFastHoldWidthUnits = 0.78F;
+constexpr float kSelectWidthUnits = 0.86F;
+constexpr float kStartWidthUnits = 0.94F;
+constexpr float kDPadUnits = 2.38F;
+constexpr float kFaceSpacingUnits = 0.12F;
 constexpr float kFaceUnits = (3.0F * kRoundUnits) + (2.0F * kFaceSpacingUnits);
 constexpr float kClusterUnits = std::max(kDPadUnits, kFaceUnits);
-constexpr float kGapUnits = 0.25F;
+constexpr float kGapUnits = 0.20F;
 constexpr float kHalf = 0.5F;
-constexpr float kMaxSizePoints = 64.0F;
+constexpr float kMaxSizePoints = 46.0F;
 constexpr float kMinScale = 0.75F;
 constexpr float kMaxScale = 1.35F;
 constexpr float kMinOpacity = 0.15F;
 constexpr float kMaxOpacity = 1.0F;
 constexpr float kFadeOutDurationSec = 0.25F;
-constexpr float kEdgePointsStandard = 12.0F;
+constexpr float kIdleDimDelaySec = 2.5F;
+constexpr float kIdleDimMinFactor = 0.34F;
+constexpr float kIdleDimFadeSpeed = 1.6F;
 constexpr float kEdgePointsCompact = 8.0F;
-constexpr float kEdgePointsSpread = 16.0F;
-constexpr float kCompactBottomLiftPoints = 18.0F;
+constexpr float kEdgePointsStandard = 10.0F;
+constexpr float kEdgePointsSpread = 14.0F;
+constexpr float kCompactBottomLiftPoints = 24.0F;
+constexpr float kStandardBottomLiftPoints = 14.0F;
+constexpr float kSpreadBottomLiftPoints = 10.0F;
+constexpr float kMaxBottomLiftShare = 0.14F;
 
 constexpr float kDirectionSectors = 8.0F;
 constexpr float kDirectionReach = 1.5F;
@@ -88,50 +104,127 @@ constexpr bool IsFaceButton(TouchControl control) noexcept
            control == TouchControl::Circle || control == TouchControl::Cross;
 }
 
-constexpr float Units(TouchControl control) noexcept
+constexpr bool IsShoulderControl(TouchControl control) noexcept
 {
-    return control == TouchControl::FastHold ? kRoundUnits : kWordUnits;
+    return control == TouchControl::L2 || control == TouchControl::L1 ||
+           control == TouchControl::R1 || control == TouchControl::R2;
+}
+
+constexpr bool IsDockControl(TouchControl control) noexcept
+{
+    return control == TouchControl::Menu || control == TouchControl::Toggle ||
+           control == TouchControl::Wheel;
+}
+
+constexpr float WidthUnits(TouchControl control) noexcept
+{
+    if (IsShoulderControl(control))
+    {
+        return kShoulderWidthUnits;
+    }
+    if (IsDockControl(control))
+    {
+        return kDockItemWidthUnits;
+    }
+    if (control == TouchControl::FastHold)
+    {
+        return kFastHoldWidthUnits;
+    }
+    if (control == TouchControl::Select)
+    {
+        return kSelectWidthUnits;
+    }
+    if (control == TouchControl::Start)
+    {
+        return kStartWidthUnits;
+    }
+    return kRoundUnits;
+}
+
+constexpr float HeightUnits(TouchControl control) noexcept
+{
+    if (IsShoulderControl(control))
+    {
+        return kShoulderHeightUnits;
+    }
+    if (IsDockControl(control))
+    {
+        return kDockHeightUnits;
+    }
+    if (control == TouchControl::FastHold || control == TouchControl::Select ||
+        control == TouchControl::Start)
+    {
+        return kSystemHeightUnits;
+    }
+    return kRoundUnits;
+}
+
+constexpr float RowGapUnits(Row row) noexcept
+{
+    if (row.empty())
+    {
+        return kGapUnits;
+    }
+    if (IsDockControl(row.front()))
+    {
+        return kDockGapUnits;
+    }
+    if (IsShoulderControl(row.front()))
+    {
+        return kShoulderGapUnits;
+    }
+    return kSystemGapUnits;
 }
 
 constexpr float Units(Row row) noexcept
 {
-    float total = kGapUnits * static_cast<float>(row.size() - 1U);
+    if (row.empty())
+    {
+        return 0.0F;
+    }
+    float total = RowGapUnits(row) * static_cast<float>(row.size() - 1U);
     for (const TouchControl control : row)
     {
-        total += Units(control);
+        total += WidthUnits(control);
     }
     return total;
+}
+
+constexpr float RowHeightUnits(Row row) noexcept
+{
+    return row.empty() ? 0.0F : HeightUnits(row.front());
 }
 
 class Placer
 {
 public:
-    Placer(TouchLayout& out, float size) noexcept
-        : m_out(out), m_size(size), m_gap(size * kGapUnits)
-    {
-        m_out.size = size;
-    }
+    Placer(TouchLayout& out, float size) noexcept : m_out(out), m_size(size) { m_out.size = size; }
 
     [[nodiscard]] float Span(Row row) const noexcept { return Units(row) * m_size; }
 
-    [[nodiscard]] float Line() const noexcept { return m_size + m_gap; }
+    [[nodiscard]] float RowHeight(Row row) const noexcept { return RowHeightUnits(row) * m_size; }
+
+    [[nodiscard]] float Gap() const noexcept { return kGapUnits * m_size; }
 
     void Run(Row row, core::Vec2 at) noexcept
     {
+        const float gap = RowGapUnits(row) * m_size;
         for (const TouchControl control : row)
         {
-            const float w = Units(control) * m_size;
-            Set(control, at, {w, m_size});
-            at.x += w + m_gap;
+            const float w = WidthUnits(control) * m_size;
+            const float h = HeightUnits(control) * m_size;
+            Set(control, at, {w, h});
+            at.x += w + gap;
         }
     }
 
     void Clusters(const core::Rect& area) noexcept
     {
         const float dpad = kDPadUnits * m_size;
-        Set(TouchControl::DPad, {area.x0, area.y1 - dpad}, {dpad, dpad});
+        const float dpad_y = area.y1 - dpad - ((kFaceUnits - kDPadUnits) * kHalf * m_size);
+        Set(TouchControl::DPad, {area.x0, dpad_y}, {dpad, dpad});
         const float face = kFaceUnits * m_size;
-        const float offset = (face - m_size) / 2.0F;
+        const float offset = (face - m_size) * kHalf;
         const core::Vec2 corner{area.x1 - face, area.y1 - face};
         const core::Vec2 button{m_size, m_size};
         Set(TouchControl::Triangle, corner + core::Vec2{offset, 0.0F}, button);
@@ -149,7 +242,6 @@ private:
 
     TouchLayout& m_out;
     float m_size;
-    float m_gap;
 };
 
 float Fit(core::Vec2 area, float max_size, float row_units, float column_units) noexcept
@@ -168,6 +260,19 @@ float EdgePointsForPreset(int preset) noexcept
         return kEdgePointsSpread;
     }
     return kEdgePointsStandard;
+}
+
+float BottomLiftPointsForPreset(int preset) noexcept
+{
+    if (preset <= 0)
+    {
+        return kCompactBottomLiftPoints;
+    }
+    if (preset >= 2)
+    {
+        return kSpreadBottomLiftPoints;
+    }
+    return kStandardBottomLiftPoints;
 }
 
 std::uint32_t ComputeActiveMask(const std::array<bool, kTouchControlCount>& pressed,
@@ -270,56 +375,73 @@ void MergeHeldState(psx::PadDeviceState& held, const psx::PadDeviceState& state)
     }
 }
 
+void PlaceStackedRows(TouchLayout& out, float size, const core::Rect& area, Row shortcuts,
+                      Row system) noexcept
+{
+    const float middle = area.Centre().x;
+    Placer place(out, size);
+    place.Clusters(area);
+    float y = area.y1 - (kClusterUnits * size) - place.Gap() - place.RowHeight(system);
+    place.Run(system, {middle - (place.Span(system) * kHalf), y});
+    y -= place.Gap() + place.RowHeight(kLeftShoulders);
+    place.Run(kLeftShoulders, {area.x0, y});
+    place.Run(kRightShoulders, {area.x1 - place.Span(kRightShoulders), y});
+    y -= place.Gap() + place.RowHeight(shortcuts);
+    place.Run(shortcuts, {middle - (place.Span(shortcuts) * kHalf), y});
+}
+
+void PlaceWideRows(TouchLayout& out, float size, const core::Rect& area, Row shortcuts,
+                   Row system) noexcept
+{
+    const float middle = area.Centre().x;
+    Placer place(out, size);
+    const float dock_y = area.y0 + ((kShoulderHeightUnits - kDockHeightUnits) * kHalf * size);
+    place.Run(kLeftShoulders, area.Min());
+    place.Run(kRightShoulders, {area.x1 - place.Span(kRightShoulders), area.y0});
+    place.Run(shortcuts, {middle - (place.Span(shortcuts) * kHalf), dock_y});
+    place.Clusters(area);
+    place.Run(system, {middle - (place.Span(system) * kHalf), area.y1 - place.RowHeight(system)});
+}
+
 } // namespace
 
 TouchLayout TouchLayout::Place(const TouchLayoutInput& in) noexcept
 {
     const float scale = core::Clamp(in.scale, kMinScale, kMaxScale);
     const float edge = EdgePointsForPreset(in.layout_preset) * in.units_per_point;
-    const float bottom_lift =
-        in.layout_preset <= 0 ? (kCompactBottomLiftPoints * in.units_per_point) : 0.0F;
     core::Rect frame = core::Rect{0.0F, 0.0F, in.size.x, in.size.y}.Deflate(in.safe).Inset(edge);
+    const float avail_h = std::max(0.0F, frame.y1 - frame.y0);
+    const float bottom_lift =
+        std::min(BottomLiftPointsForPreset(in.layout_preset) * in.units_per_point,
+                 avail_h * kMaxBottomLiftShare);
     frame.y1 = std::max(frame.y0, frame.y1 - bottom_lift);
     const core::Rect area{frame.x0, frame.y0, std::max(frame.x0, frame.x1),
                           std::max(frame.y0, frame.y1)};
     const core::Vec2 extent{area.W(), area.H()};
-    const float middle = area.Centre().x;
     const Row shortcuts = in.shortcuts ? Row(kShellShortcuts) : Row(kPlainShortcuts);
     const Row system = in.shortcuts ? Row(kShellSystem) : Row(kPlainSystem);
     const float shoulders = Units(kLeftShoulders) + Units(kRightShoulders);
-    const float clusters = kDPadUnits + kFaceUnits;
     const float max_size = kMaxSizePoints * in.units_per_point * scale;
-
+    const float wide_row_h = std::max(kShoulderHeightUnits, kDockHeightUnits);
     const float wide =
         Fit(extent, max_size,
             std::max(shoulders + Units(shortcuts), (2.0F * kClusterUnits) + Units(system)) +
                 (2.0F * kGapUnits),
-            kRoundUnits + kGapUnits + kClusterUnits);
-    const float stacked = Fit(
-        extent, max_size,
-        std::max({shoulders + kGapUnits, clusters + kGapUnits, Units(shortcuts), Units(system)}),
-        kClusterUnits + (3.0F * (kRoundUnits + kGapUnits)));
-
+            wide_row_h + kGapUnits + kClusterUnits);
+    const float stacked_h = kClusterUnits + kSystemHeightUnits + kShoulderHeightUnits +
+                            kDockHeightUnits + (3.0F * kGapUnits);
+    const float stacked =
+        Fit(extent, max_size,
+            std::max({shoulders + kGapUnits, (kDPadUnits + kFaceUnits) + kGapUnits,
+                      Units(shortcuts), Units(system)}),
+            stacked_h);
     TouchLayout out;
     if (stacked > wide)
     {
-        Placer place(out, stacked);
-        place.Clusters(area);
-        float y = area.y1 - (kClusterUnits * stacked) - place.Line();
-        place.Run(system, {middle - (place.Span(system) * kHalf), y});
-        y -= place.Line();
-        place.Run(kLeftShoulders, {area.x0, y});
-        place.Run(kRightShoulders, {area.x1 - place.Span(kRightShoulders), y});
-        y -= place.Line();
-        place.Run(shortcuts, {middle - (place.Span(shortcuts) * kHalf), y});
+        PlaceStackedRows(out, stacked, area, shortcuts, system);
         return out;
     }
-    Placer place(out, wide);
-    place.Run(kLeftShoulders, area.Min());
-    place.Run(kRightShoulders, {area.x1 - place.Span(kRightShoulders), area.y0});
-    place.Run(shortcuts, {middle - (place.Span(shortcuts) * kHalf), area.y0});
-    place.Clusters(area);
-    place.Run(system, {middle - (place.Span(system) * kHalf), area.y1 - wide});
+    PlaceWideRows(out, wide, area, shortcuts, system);
     return out;
 }
 
@@ -334,15 +456,44 @@ void TouchPadController::SetOpacity(float opacity) noexcept
     m_base_opacity = core::Clamp(opacity, kMinOpacity, kMaxOpacity);
 }
 
+void TouchPadController::SetAutoDim(bool enabled) noexcept
+{
+    m_auto_dim = enabled;
+    if (!enabled)
+    {
+        m_idle_sec = 0.0F;
+        m_idle_dim = 1.0F;
+    }
+}
+
 void TouchPadController::TickFade(float dt_sec) noexcept
 {
-    if (!m_gamepad)
+    const float dt = std::max(0.0F, dt_sec);
+    const bool external_hidden = ExternalInputHidden();
+    if (!external_hidden)
     {
         m_pad_fade = 1.0F;
+    }
+    else
+    {
+        const float step = dt / kFadeOutDurationSec;
+        m_pad_fade = std::max(0.0F, m_pad_fade - step);
+    }
+    if (!m_auto_dim || m_finger_count > 0U || m_pointer.down || external_hidden)
+    {
+        m_idle_sec = 0.0F;
+        m_idle_dim = 1.0F;
         return;
     }
-    const float step = std::max(0.0F, dt_sec) / kFadeOutDurationSec;
-    m_pad_fade = std::max(0.0F, m_pad_fade - step);
+    m_idle_sec += dt;
+    if (m_idle_sec >= kIdleDimDelaySec)
+    {
+        m_idle_dim = std::max(kIdleDimMinFactor, m_idle_dim - (dt * kIdleDimFadeSpeed));
+    }
+    else
+    {
+        m_idle_dim = 1.0F;
+    }
 }
 
 bool TouchPadController::TakeTactilePulse() noexcept
@@ -352,7 +503,12 @@ bool TouchPadController::TakeTactilePulse() noexcept
 
 bool TouchPadController::Visible(TouchControl control) const noexcept
 {
+    constexpr float kHiddenFadeThreshold = 0.01F;
     if (m_layout.Rect(control).Empty())
+    {
+        return false;
+    }
+    if (ExternalInputHidden() && m_pad_fade <= kHiddenFadeThreshold)
     {
         return false;
     }
@@ -366,6 +522,13 @@ bool TouchPadController::Pressed(TouchControl control) const noexcept
 
 bool TouchPadController::FingerDown(std::uint64_t id, core::Vec2 position) noexcept
 {
+    m_idle_sec = 0.0F;
+    m_idle_dim = 1.0F;
+    if (m_external_kbd_mouse && !m_gamepad)
+    {
+        m_external_kbd_mouse = false;
+        SyncVisibilityState();
+    }
     if (m_finger_count == m_fingers.size())
     {
         return false;
@@ -393,7 +556,8 @@ bool TouchPadController::TakeFinger(std::uint64_t id, core::Vec2 position) noexc
         }
         if (control == TouchControl::Toggle)
         {
-            m_shown = !m_shown;
+            m_user_hidden = !m_user_hidden;
+            SyncVisibilityState();
             ReleaseControls();
         }
         m_fingers[m_finger_count++] = Finger{.id = id, .control = control, .position = position};
@@ -405,6 +569,8 @@ bool TouchPadController::TakeFinger(std::uint64_t id, core::Vec2 position) noexc
 
 void TouchPadController::FingerMove(std::uint64_t id, core::Vec2 position) noexcept
 {
+    m_idle_sec = 0.0F;
+    m_idle_dim = 1.0F;
     if (m_pointer_id == id)
     {
         m_pointer.position = position;
@@ -448,6 +614,8 @@ void TouchPadController::ReleaseAll() noexcept
     m_pointer_id.reset();
     m_pointer = {};
     m_latched = {};
+    m_idle_sec = 0.0F;
+    m_idle_dim = 1.0F;
     ReleaseControls();
 }
 
@@ -479,6 +647,30 @@ std::optional<TouchPointer> TouchPadController::UIPointer() const noexcept
     return m_latched;
 }
 
+void TouchPadController::SyncVisibilityState() noexcept
+{
+    TouchVisibilityState next = TouchVisibilityState::Visible;
+    if (m_gamepad || m_external_kbd_mouse)
+    {
+        next = TouchVisibilityState::HiddenByExternalInput;
+    }
+    else if (m_user_hidden)
+    {
+        next = TouchVisibilityState::HiddenByUser;
+    }
+    if (m_visibility == next)
+    {
+        return;
+    }
+    m_visibility = next;
+    if (next != TouchVisibilityState::HiddenByExternalInput)
+    {
+        m_pad_fade = 1.0F;
+        m_idle_sec = 0.0F;
+        m_idle_dim = 1.0F;
+    }
+}
+
 void TouchPadController::SetGamepadConnected(bool connected) noexcept
 {
     if (m_gamepad != connected)
@@ -486,10 +678,23 @@ void TouchPadController::SetGamepadConnected(bool connected) noexcept
         m_gamepad = connected;
         if (!connected)
         {
-            // Instant restore when physical controller disconnects.
-            m_pad_fade = 1.0F;
+            m_external_kbd_mouse = false;
         }
+        SyncVisibilityState();
         ReleaseControls();
+    }
+}
+
+void TouchPadController::SetExternalKeyboardMouseActive(bool active) noexcept
+{
+    if (m_external_kbd_mouse != active)
+    {
+        m_external_kbd_mouse = active;
+        SyncVisibilityState();
+        if (active)
+        {
+            ReleaseControls();
+        }
     }
 }
 
@@ -522,79 +727,6 @@ void TouchPadController::Rebuild() noexcept
     m_prev_active_mask = next_mask;
     MergeHeldState(m_held, m_state);
     m_menu_held = m_menu_held || m_pressed[Index(TouchControl::Menu)];
-}
-
-TouchControl RollFaceControl(const TouchLayout& layout, const TouchPadController& pad,
-                             TouchControl current, core::Vec2 position) noexcept
-{
-    if (!IsFaceButton(current))
-    {
-        return current;
-    }
-    constexpr std::array<TouchControl, 4> kFaces = {
-        TouchControl::Triangle,
-        TouchControl::Square,
-        TouchControl::Circle,
-        TouchControl::Cross,
-    };
-    for (const TouchControl candidate : kFaces)
-    {
-        if (candidate != current && pad.Visible(candidate) &&
-            layout.Rect(candidate).Contains(position))
-        {
-            return candidate;
-        }
-    }
-    return current;
-}
-
-void ApplyDPadFinger(const core::Rect& pad, core::Vec2 pos, TouchStickMode mode,
-                     core::Vec2& stick_offset, psx::PadDeviceState& state) noexcept
-{
-    const float radius = std::max(1.0F, pad.W() * kHalf);
-    const core::Vec2 offset = pos - pad.Centre();
-    const float length = offset.Length();
-    const float dead_radius = kDeadZoneRadiusShare * radius;
-    const float clamped_len = std::min(length, radius);
-    if (length > 0.0F)
-    {
-        stick_offset = offset * (clamped_len / (length * radius));
-    }
-    if (length <= dead_radius)
-    {
-        return;
-    }
-    const core::Vec2 direction = offset * (1.0F / length);
-    if (mode == TouchStickMode::Analog)
-    {
-        const float mag =
-            core::Clamp((clamped_len - dead_radius) / (radius - dead_radius), 0.0F, 1.0F);
-        state.left_x = direction.x * mag;
-        state.left_y = direction.y * mag;
-    }
-    auto& buttons = state.buttons;
-    buttons[static_cast<std::size_t>(PadToken::DpadUp)] |= direction.y < -kDirectionCos;
-    buttons[static_cast<std::size_t>(PadToken::DpadDown)] |= direction.y > kDirectionCos;
-    buttons[static_cast<std::size_t>(PadToken::DpadLeft)] |= direction.x < -kDirectionCos;
-    buttons[static_cast<std::size_t>(PadToken::DpadRight)] |= direction.x > kDirectionCos;
-}
-
-void MergeHeldState(psx::PadDeviceState& held, const psx::PadDeviceState& state) noexcept
-{
-    for (std::size_t i = 0U; i < held.buttons.size(); ++i)
-    {
-        held.buttons[i] = held.buttons[i] || state.buttons[i];
-    }
-    held.left_trigger = std::max(held.left_trigger, state.left_trigger);
-    held.right_trigger = std::max(held.right_trigger, state.right_trigger);
-    if (std::fabs(state.left_x) >= std::fabs(held.left_x))
-    {
-        held.left_x = state.left_x;
-    }
-    if (std::fabs(state.left_y) >= std::fabs(held.left_y))
-    {
-        held.left_y = state.left_y;
-    }
 }
 
 } // namespace platform

@@ -20,7 +20,7 @@ namespace
 using Bytes = std::span<const std::uint8_t>;
 
 constexpr std::uint32_t kAreaLoads = 0x8017F974U;
-constexpr std::uint32_t kProgram = 0x801F2C00U;
+constexpr std::uint32_t kFieldSetupProgram = 0x801F2C00U;
 constexpr std::uint32_t kFirstAreaModule = 52;
 constexpr std::uint8_t kEnd = 0xFF;
 constexpr std::uint8_t kBranch = 0xF0;
@@ -104,8 +104,8 @@ std::optional<Stream> SetupRegion(psx::IDiscSource& disc, std::uint32_t area, By
     {
         return {};
     }
-    const auto load = AreaLoad(disc, area).value_or(0) - kProgram;
-    const auto setup = core::TryReadLe32(program, load).value_or(0) - kProgram;
+    const auto load = AreaLoad(disc, area).value_or(0) - kFieldSetupProgram;
+    const auto setup = core::TryReadLe32(program, load).value_or(0) - kFieldSetupProgram;
     constexpr auto kWord = sizeof(std::uint32_t);
     if (load >= program.size() || setup < kWord || setup >= load || setup % kWord != 0)
     {
@@ -285,7 +285,8 @@ bool ResolveExits(FieldMap map, std::uint32_t area, Stream stream, Bytes origina
     {
         return false;
     }
-    const auto table = core::ReadLe32(original.data() + stream.limit + kExitTable) - kProgram;
+    const auto table =
+        core::ReadLe32(original.data() + stream.limit + kExitTable) - kFieldSetupProgram;
     const auto bytes = (original[stream.limit + kLastExit] + 1U) * kFieldExitBytes;
     constexpr auto kWord = sizeof(std::uint32_t);
     // Eight retail pointers are null and three alias the setup stream.

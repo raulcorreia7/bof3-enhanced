@@ -1,5 +1,4 @@
 #include "app/enhanced/session_mods.h"
-#include "console/cdrom/cd.h"
 #include "console/gpu/precision.h"
 #include "console/pad_bits.h"
 #include "console/snapshot.h"
@@ -604,6 +603,18 @@ void LogFirstFrame(bool& first_frame, bool presented, std::chrono::steady_clock:
                     std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
 }
 
+[[nodiscard]] bool IsImmediateLoadingTransition(const Session& app) noexcept
+{
+    if (app.game == nullptr)
+    {
+        return false;
+    }
+    const bool title_loading = app.game->loading_title != nullptr && app.game->loading_title();
+    const bool blocking_load =
+        app.game->is_loading_transition != nullptr && app.game->is_loading_transition();
+    return title_loading || blocking_load;
+}
+
 unsigned TitleLoadSpeed(const Session& app)
 {
     // Accelerate only the silent archive waits. Keep every guest step and disc callback.
@@ -679,6 +690,12 @@ struct TickPacingPolicy
     bool uncapped_sim = false;
     bool override_vsync_limitless = false;
     bool silence_audio = false;
+
+    [[nodiscard]] bool IsGameplayTurbo() const noexcept
+    {
+        return mode == TickPacingMode::CappedFastForward ||
+               mode == TickPacingMode::UncappedFastForward;
+    }
 };
 
 TickPacingPolicy ResolveTickPacingPolicy(const Session& app, const LoadingTurboPlan& loading_turbo)
@@ -740,6 +757,23 @@ public:
     virtual runtime::Pads PollInput(Session& app) = 0;
 
     virtual void AfterStep(const runtime::VBlankStep& /*step*/) {}
+
+    [[nodiscard]] virtual bool ShouldBreakLoadingBatch(const Session& /*app*/) const
+    {
+        return false;
+    }
+
+    virtual void OnLoadingBatchExited() {}
+
+    [[nodiscard]] virtual GameplayTurboPlan BeginGameplayTurboBatch(const Session& /*app*/) const
+    {
+        return {};
+    }
+
+    virtual void EndGameplayTurboBatch(const GameplayTurboPlan& /*plan*/,
+                                       bool /*any_host_presented*/)
+    {
+    }
 
     virtual FrameSample Present(Session& app, unsigned vblanks,
                                 const runtime::VBlankStep& step) = 0;
@@ -821,7 +855,7 @@ public:
         SyncFastForwardVsync(app, false);
         m_loading_controller.Reset();
         m_loading_turbo = {};
-        m_cd_loading_streak = 0U;
+        m_gameplay_turbo.Reset();
         m_pacing = {};
         m_loop.ResetClock();
         m_audio_factor = kMinAudioFactor;
@@ -854,18 +888,7 @@ public:
         {
             app.overlay.PollFastForward(m_router);
         }
-        const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
-        const bool cd_loading =
-            psx::IsCdDataLoading() || (app.game != nullptr && app.game->loading_title != nullptr &&
-                                       app.game->loading_title());
-        // Debounce transient battle/spell CD reads (<8 ticks) so short asset loads never trigger
-        // loading_turbo speedups or audio hiccups.
-        constexpr unsigned kLoadingTurboDebounceTicks = 8U;
-        m_cd_loading_streak =
-            cd_loading ? std::min(m_cd_loading_streak + 1U, kLoadingTurboDebounceTicks) : 0U;
-        const bool sustained_load = m_cd_loading_streak >= kLoadingTurboDebounceTicks;
-        m_loading_turbo =
-            m_loading_controller.Plan(perf.loading_turbo, sustained_load, false, input_done);
+        const bool trace_loading = UpdateLoadingTurbo(app, input_done);
         m_pacing = ResolveTickPacingPolicy(app, m_loading_turbo);
         SyncFastForwardVsync(app, true);
         const int motion_mode = EffectiveMotionMode(app);
@@ -880,8 +903,25 @@ public:
         UpdateAudioFactor(std::chrono::steady_clock::now());
         TracePlanEvent(m_pacing.speed, m_pacing.uncapped_sim,
                        m_pacing.mode == TickPacingMode::LoadingTurbo, m_audio_factor,
-                       m_plan.vblanks, should_sleep, cd_loading);
+                       m_plan.vblanks, should_sleep, trace_loading);
         return m_plan.vblanks;
+    }
+
+    [[nodiscard]] bool ShouldBreakLoadingBatch(const Session& app) const override
+    {
+        return m_loading_turbo.active && !IsImmediateLoadingTransition(app);
+    }
+
+    void OnLoadingBatchExited() override { m_loading_turbo.skip_present = false; }
+
+    [[nodiscard]] GameplayTurboPlan BeginGameplayTurboBatch(const Session& app) const override
+    {
+        return m_gameplay_turbo.Plan(IsGameplayTurboActive(app));
+    }
+
+    void EndGameplayTurboBatch(const GameplayTurboPlan& plan, bool any_host_presented) override
+    {
+        m_gameplay_turbo.RecordBatch(plan.active, any_host_presented);
     }
 
     runtime::Pads PollInput(Session& app) override
@@ -955,26 +995,54 @@ public:
         {
             app.observer.OnTick(sample, step.presented);
         }
-        if (app.hot_reload.IsWatchingEnabled() &&
-            (app.settings.developer_mode || app.options.watch_mods))
-        {
-            const auto now_ms =
-                static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                               std::chrono::steady_clock::now().time_since_epoch())
-                                               .count());
-            for (const auto& ev : app.hot_reload.Poll(now_ms))
-            {
-                const std::string text =
-                    std::format("[reload:{}] {}", ReloadCategoryName(ev.category), ev.message);
-                app.overlay.ShowToast(text, ev.ok ? "info" : "error");
-            }
-        }
+        PollHotReload(app);
         app.overlay.AfterVBlank(m_router, true, sample, !app.start_snapshot.has_value());
     }
 
     [[nodiscard]] double AudioDecimation() const override { return m_audio_factor; }
 
 private:
+    void PollHotReload(Session& app)
+    {
+        if (!app.hot_reload.IsWatchingEnabled() ||
+            (!app.settings.developer_mode && !app.options.watch_mods))
+        {
+            return;
+        }
+        constexpr std::uint64_t kHotReloadPollIntervalMs = 500U;
+        const auto now_ms =
+            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           std::chrono::steady_clock::now().time_since_epoch())
+                                           .count());
+        if (m_last_hot_reload_poll_ms != 0U && now_ms >= m_last_hot_reload_poll_ms &&
+            (now_ms - m_last_hot_reload_poll_ms) < kHotReloadPollIntervalMs)
+        {
+            return;
+        }
+        m_last_hot_reload_poll_ms = now_ms;
+        for (const auto& ev : app.hot_reload.Poll(now_ms))
+        {
+            const std::string text =
+                std::format("[reload:{}] {}", ReloadCategoryName(ev.category), ev.message);
+            app.overlay.ShowToast(text, ev.ok ? "info" : "error");
+        }
+    }
+
+    [[nodiscard]] bool IsGameplayTurboActive(const Session& app) const noexcept
+    {
+        return !m_loading_turbo.active && !PerfRuntimePolicy::IsDeterministicMode(app.options) &&
+               Windowed(app.options) && m_pacing.IsGameplayTurbo();
+    }
+
+    bool UpdateLoadingTurbo(const Session& app, std::chrono::steady_clock::time_point input_done)
+    {
+        const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
+        const bool blocking_load = IsImmediateLoadingTransition(app);
+        m_loading_turbo =
+            m_loading_controller.Plan(perf.loading_turbo, blocking_load, false, input_done);
+        return blocking_load;
+    }
+
     void UpdateAudioFactor(std::chrono::steady_clock::time_point now)
     {
         if (m_pacing.silence_audio)
@@ -1050,7 +1118,7 @@ private:
 
     LoadingTurboController m_loading_controller;
     LoadingTurboPlan m_loading_turbo{};
-    unsigned m_cd_loading_streak = 0U;
+    GameplayTurboController m_gameplay_turbo;
     TickPacingPolicy m_pacing{};
     RouterOutput m_router{};
     std::uint16_t m_latched_port1 = 0U;
@@ -1063,6 +1131,7 @@ private:
     std::chrono::steady_clock::time_point m_last_plan_tp{};
     bool m_has_plan_time = false;
     int m_saved_vsync_mode = platform::kVsyncOff;
+    std::uint64_t m_last_hot_reload_poll_ms = 0U;
     core::InteractionToken m_pending_interaction = 0U;
 };
 
@@ -1122,7 +1191,7 @@ public:
 
     bool Tick()
     {
-        if (m_host.ShouldQuit())
+        if (m_host.ShouldQuit() || m_app.updater.QuitRequested())
         {
             return false;
         }
@@ -1206,51 +1275,83 @@ private:
         return step_pads;
     }
 
+    bool FinishVBlankStep(runtime::VBlankStep& step, bool& any_presented)
+    {
+        if (m_app.overlay.ProcessPendingSaveState())
+        {
+            m_app.next_flight_snapshot_frame = 0;
+            step.vsync = m_app.machine->VSync();
+            step.frame = m_app.machine->FrameCount();
+            m_app.vsyncs = static_cast<std::int64_t>(step.vsync);
+            m_app.frame = step.frame;
+            any_presented = true;
+            return true;
+        }
+        m_app.overlay.StepPendingCardSave();
+        if (m_host.ShouldBreakLoadingBatch(m_app))
+        {
+            m_host.OnLoadingBatchExited();
+            // Ensure the ready frame renders immediately after leaving loading turbo.
+            any_presented = true;
+            return true;
+        }
+        return false;
+    }
+
+    runtime::VBlankStep RunSingleVBlank(const runtime::Pads& step_pads, double audio_factor)
+    {
+        m_app.features.OnVBlankAll(FeatureVBlankContext{
+            .frame = m_app.frame,
+            .vsync = static_cast<std::uint64_t>(m_app.vsyncs),
+            .presented = false,
+            .before_step = true,
+        });
+        const runtime::VBlankStep step =
+            StepOneVBlank(m_app, *m_app.machine, step_pads, audio_factor);
+        m_app.features.OnVBlankAll(FeatureVBlankContext{
+            .frame = step.frame,
+            .vsync = step.vsync,
+            .presented = step.presented,
+            .before_step = false,
+        });
+        return step;
+    }
+
     bool StepVBlanks(unsigned vblanks, runtime::VBlankStep& step)
     {
         CORE_ZONE_SCOPED_N("Session::StepVBlanks");
+        const GameplayTurboPlan turbo_plan = m_host.BeginGameplayTurboBatch(m_app);
+        const auto batch_start = std::chrono::steady_clock::now();
         bool any_presented = false;
+        bool any_host_presented = false;
         const double audio_factor = m_host.AudioDecimation();
         TraceTickBegin(vblanks, audio_factor);
         for (unsigned s = 0; s < vblanks; ++s)
         {
-            // Keep canonical PS1 VRAM/state exact on skipped VBlanks while limiting host HD
-            // rendering to the final presented VBlank of a multi-VBlank batch.
-            const ScopedHostPresentSkip skip_host(vblanks > 1U && s + 1U < vblanks);
-            const auto step_pads = PollStepInput();
-            m_app.features.OnVBlankAll(FeatureVBlankContext{
-                .frame = m_app.frame,
-                .vsync = static_cast<std::uint64_t>(m_app.vsyncs),
-                .presented = false,
-                .before_step = true,
-            });
-            step = StepOneVBlank(m_app, *m_app.machine, step_pads, audio_factor);
-            m_app.features.OnVBlankAll(FeatureVBlankContext{
-                .frame = step.frame,
-                .vsync = step.vsync,
-                .presented = step.presented,
-                .before_step = false,
-            });
+            const bool skip_host_this = turbo_plan.ShouldSkipHostPresent(s, vblanks);
+            // Keep canonical PS1 VRAM/state exact on skipped VBlanks while preserving host
+            // rendering across the trailing cadence window during live gameplay turbo.
+            const ScopedHostPresentSkip skip_host(skip_host_this);
+            step = RunSingleVBlank(PollStepInput(), audio_factor);
             any_presented = any_presented || step.presented;
+            any_host_presented = any_host_presented || (step.presented && !skip_host_this);
             m_app.vsyncs = static_cast<std::int64_t>(step.vsync);
             m_app.frame = step.frame;
             if (!step.running)
             {
+                m_host.EndGameplayTurboBatch(turbo_plan, any_host_presented);
                 step.presented = any_presented;
                 return false;
             }
-            if (m_app.overlay.ProcessPendingSaveState())
+            if (FinishVBlankStep(step, any_presented) ||
+                (turbo_plan.active &&
+                 turbo_plan.ShouldBreakBatch(s, vblanks, batch_start,
+                                             std::chrono::steady_clock::now())))
             {
-                m_app.next_flight_snapshot_frame = 0;
-                step.vsync = m_app.machine->VSync();
-                step.frame = m_app.machine->FrameCount();
-                m_app.vsyncs = static_cast<std::int64_t>(step.vsync);
-                m_app.frame = step.frame;
-                any_presented = true;
                 break;
             }
-            m_app.overlay.StepPendingCardSave();
         }
+        m_host.EndGameplayTurboBatch(turbo_plan, any_host_presented);
         step.presented = any_presented;
         m_host.AfterStep(step);
         return true;

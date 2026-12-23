@@ -1,8 +1,16 @@
+#include "engine/media/brightmap_rules.h"
 #include "ui/screens/hud_layout.h"
+#include "ui/screens/widescreen_gap.h"
+#include "ui/toolkit/backend.h"
+#include "ui/toolkit/canvas.h"
+#include "ui/toolkit/theme.h"
 
 #include <cmath>
 #include <doctest.h>
 #include <limits>
+#include <map>
+#include <memory>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -151,5 +159,117 @@ TEST_CASE("hud_layout: ApplyWidescreenHUDLayout updates and clears global active
 
     CHECK(runtime::ApplyWidescreenHUDLayout({}));
     CHECK(ui::ActiveWidescreenHUDLayout() == nullptr);
+}
+
+TEST_CASE("brightmap_rules: parses schema=1 manifest, rejects neutral UI, clamps spectral gain")
+{
+    constexpr std::string_view kManifest = R"(
+schema = 1
+name = "Brightmaps Rules"
+mapping = "mapping.toml"
+
+[protection]
+alpha_cutoff = 64
+ui_flat_white_luma = 0.85
+ui_flat_white_max_sat = 0.14
+hdr_gain_min = 0.0
+hdr_gain_max = 4.0
+default_hdr_gain = 1.0
+excluded_keywords = ["ui", "font", "textbox"]
+
+[[rule_files]]
+id = "flames"
+file = "rules/flames.toml"
+)";
+    constexpr std::string_view kRuleFile = R"(
+schema = 1
+id = "flames"
+
+[[rules]]
+id = "warm-flame"
+hue_ranges = [[0.0, 58.0], [345.0, 360.0]]
+min_saturation = 0.36
+min_luma = 0.34
+min_alpha = 64
+gain = 2.50
+softness = 0.35
+auto_spectral = true
+)";
+    const std::map<std::string, std::string> rules{{"rules/flames.toml", std::string(kRuleFile)}};
+    CHECK(runtime::ValidateBrightmapRules(kManifest, rules, "schema = 1\n"));
+    CHECK_FALSE(runtime::ValidateBrightmapRules("schema = 2\n", rules));
+    CHECK_FALSE(runtime::ValidateBrightmapRules(kManifest, rules, "invalid = ["));
+
+    CHECK(runtime::ApplyBrightmapRules(kManifest, rules, "schema = 1\n"));
+    const auto active = runtime::ActiveBrightmapRules();
+    CHECK(active != nullptr);
+    if (active == nullptr)
+    {
+        return;
+    }
+    CHECK(active->rules.size() == 1U);
+    CHECK(runtime::HasSpectralBrightmapRules());
+    CHECK(runtime::IsSpectralTextureExcluded("ui_dialog_panel"));
+    CHECK_FALSE(runtime::IsSpectralTextureExcluded("campfire_flame_01"));
+
+    // Neutral flat white UI pixel is strictly rejected.
+    CHECK(runtime::EvaluateSpectralBrightmap(*active, 250U, 250U, 250U, 255U) == 0.0F);
+    // Low alpha pixel below cutoff is strictly rejected.
+    CHECK(runtime::EvaluateSpectralBrightmap(*active, 255U, 140U, 20U, 32U) == 0.0F);
+    // Saturated warm flame pixel lights up, clamped to the subtle ceiling (<= 1.5).
+    const float flame_gain = runtime::EvaluateSpectralBrightmap(*active, 255U, 140U, 20U, 255U);
+    CHECK(flame_gain > 0.0F);
+    CHECK(flame_gain <= 1.5F);
+    // Cool gray pixel fails hue/saturation thresholds.
+    CHECK(runtime::EvaluateSpectralBrightmap(*active, 100U, 105U, 110U, 255U) == 0.0F);
+
+    CHECK(runtime::ApplyBrightmapRules({}));
+    CHECK(runtime::ActiveBrightmapRules() == nullptr);
+    CHECK_FALSE(runtime::HasSpectralBrightmapRules());
+}
+
+TEST_CASE("widescreen_gap: DrawWidescreenGapFrame stays strictly outside frame.game")
+{
+    auto backend = std::make_unique<ui::Backend>();
+    const bool ready = backend->InitHeadless();
+    CHECK(ready);
+    if (!ready)
+    {
+        return;
+    }
+    backend->BeginFrame({1280.0F, 720.0F});
+    const ui::UIFrame frame =
+        ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {160.0F, 0.0F, 1120.0F, 720.0F});
+    ui::Probe probe;
+    const ui::Canvas canvas(backend.get(), frame, &probe);
+    const ui::UITheme theme = ui::MakeNeutralTheme();
+    ui::DrawWidescreenGapFrame(canvas, frame, theme, nullptr, 1.0F);
+    const ui::DrawFrameData draw = backend->CaptureDrawData();
+    CHECK_FALSE(draw.vertices.empty());
+    for (const ui::DrawVertex& v : draw.vertices)
+    {
+        const bool outside_game = (v.x <= frame.game.x0) || (v.x >= frame.game.x1);
+        CHECK(outside_game);
+    }
+    CHECK(probe.items.size() == 2U);
+    for (const auto& item : probe.items)
+    {
+        if (item.name != "widescreen_gap")
+        {
+            continue;
+        }
+        const bool strictly_left = item.rect.x1 <= frame.game.x0;
+        const bool strictly_right = item.rect.x0 >= frame.game.x1;
+        CHECK((strictly_left || strictly_right));
+    }
+
+    backend->BeginFrame({1280.0F, 720.0F});
+    const ui::UIFrame full = ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {0.0F, 0.0F, 1280.0F, 720.0F});
+    ui::Probe no_gap_probe;
+    const ui::Canvas full_canvas(backend.get(), full, &no_gap_probe);
+    ui::DrawWidescreenGapFrame(full_canvas, full, theme, nullptr, 1.0F);
+    CHECK(no_gap_probe.items.empty());
+    CHECK(backend->CaptureDrawData().vertices.empty());
+    backend->Shutdown();
 }
 } // namespace

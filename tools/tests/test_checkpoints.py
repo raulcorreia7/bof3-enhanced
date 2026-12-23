@@ -27,7 +27,7 @@ class CheckpointProofTest(unittest.TestCase):
 
     def test_future_without_first_restored_tick_is_rejected(self) -> None:
         resumed = self.reference[:2] + self.reference[5:]
-        with self.assertRaisesRegex(ValueError, "every VBlank 5–6"):
+        with self.assertRaisesRegex(ValueError, "every VBlank 5 to 6"):
             check_future(self.reference, resumed, 4, 6)
 
     def test_changed_display_is_reported_at_first_affected_tick(self) -> None:

@@ -17,6 +17,7 @@
 #include <limits>
 #include <memory>
 #include <span>
+#include <utility>
 
 namespace platform::gfx::detail
 {
@@ -211,6 +212,7 @@ struct UI2dBatcher::Impl
         core::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
 
     SDL_GPUDevice* device = nullptr;
+    SDL_GPUTextureFormat color_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     PipelineHandle pipeline;
     SamplerHandle sampler;
     SamplerHandle nearest_sampler;
@@ -311,6 +313,7 @@ bool UI2dBatcher::Init(SDL_GPUDevice* device, int color_format)
     }
     const auto fmt = static_cast<SDL_GPUTextureFormat>(color_format);
     m_impl->pipeline.Reset(device, CreateUIPipeline(device, vs.Get(), fs.Get(), fmt));
+    m_impl->color_format = m_impl->pipeline ? fmt : SDL_GPU_TEXTUREFORMAT_INVALID;
     m_impl->sampler.Reset(device, CreateSampler(device, SDL_GPU_FILTER_LINEAR));
     m_impl->nearest_sampler.Reset(device, CreateSampler(device, SDL_GPU_FILTER_NEAREST));
     m_impl->white_tex.Reset(device, CreateRgba8Texture(1, 1));
@@ -320,6 +323,42 @@ bool UI2dBatcher::Init(SDL_GPUDevice* device, int color_format)
         Shutdown();
         return false;
     }
+    return true;
+}
+
+bool UI2dBatcher::EnsureSwapchainFormat(int color_format)
+{
+    if (!m_impl || m_impl->device == nullptr)
+    {
+        return false;
+    }
+    const auto fmt = static_cast<SDL_GPUTextureFormat>(color_format);
+    if (fmt == SDL_GPU_TEXTUREFORMAT_INVALID)
+    {
+        return false;
+    }
+    if (m_impl->pipeline && fmt == m_impl->color_format)
+    {
+        return true;
+    }
+    const ShaderHandle vs =
+        CreateSpvShader(m_impl->device, platform::kUI2dVertSpv, platform::kUI2dVertSpvLen,
+                        SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+    const ShaderHandle fs =
+        CreateSpvShader(m_impl->device, platform::kUI2dFragSpv, platform::kUI2dFragSpvLen,
+                        SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
+    if (!vs || !fs)
+    {
+        return false;
+    }
+    Impl::PipelineHandle next;
+    next.Reset(m_impl->device, CreateUIPipeline(m_impl->device, vs.Get(), fs.Get(), fmt));
+    if (!next)
+    {
+        return false;
+    }
+    m_impl->pipeline = std::move(next);
+    m_impl->color_format = fmt;
     return true;
 }
 
@@ -370,6 +409,35 @@ void CopyTextureSubRect(std::uint8_t* dst, std::span<const std::uint8_t> rgba, i
     }
 }
 
+struct ResolvedUploadRect
+{
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+    std::size_t row_bytes = 0U;
+    std::size_t stride_bytes = 0U;
+    std::size_t byte_count = 0U;
+};
+
+bool ResolveUploadRect(int width, int height, std::span<const std::uint8_t> rgba,
+                       UI2dSubRect region, ResolvedUploadRect& out) noexcept
+{
+    const bool sub = region.width > 0 && region.height > 0;
+    out.x = sub ? region.x : 0;
+    out.y = sub ? region.y : 0;
+    out.w = sub ? region.width : width;
+    out.h = sub ? region.height : height;
+    out.row_bytes = static_cast<std::size_t>(out.w) * kRgbaBytesPerPixel;
+    out.stride_bytes = static_cast<std::size_t>(width) * kRgbaBytesPerPixel;
+    const auto min_src = (static_cast<std::size_t>(out.y + out.h - 1) * out.stride_bytes) +
+                         (static_cast<std::size_t>(out.x) * kRgbaBytesPerPixel) + out.row_bytes;
+    out.byte_count = out.row_bytes * static_cast<std::size_t>(out.h);
+    return out.x >= 0 && out.y >= 0 && out.x + out.w <= width && out.y + out.h <= height &&
+           rgba.size() >= min_src &&
+           out.byte_count <= static_cast<std::size_t>(std::numeric_limits<Uint32>::max());
+}
+
 } // namespace
 
 void UI2dBatcher::UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* tex, int width,
@@ -380,22 +448,9 @@ void UI2dBatcher::UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* 
     {
         return;
     }
-    const bool sub = region.width > 0 && region.height > 0;
-    const int x = sub ? region.x : 0;
-    const int y = sub ? region.y : 0;
-    const int w = sub ? region.width : width;
-    const int h = sub ? region.height : height;
-    const auto row_bytes = static_cast<std::size_t>(w) * kRgbaBytesPerPixel;
-    const auto stride_bytes = static_cast<std::size_t>(width) * kRgbaBytesPerPixel;
-    const auto min_src = (static_cast<std::size_t>(y + h - 1) * stride_bytes) +
-                         (static_cast<std::size_t>(x) * kRgbaBytesPerPixel) + row_bytes;
-    const auto byte_count = row_bytes * static_cast<std::size_t>(h);
-    if (x < 0 || y < 0 || x + w > width || y + h > height || rgba.size() < min_src)
-    {
-        return;
-    }
-    if (byte_count > static_cast<std::size_t>(std::numeric_limits<Uint32>::max()) ||
-        !m_impl->EnsureTexTransferBuffer(static_cast<std::uint32_t>(byte_count)))
+    ResolvedUploadRect rect{};
+    if (!ResolveUploadRect(width, height, rgba, region, rect) ||
+        !m_impl->EnsureTexTransferBuffer(static_cast<std::uint32_t>(rect.byte_count)))
     {
         return;
     }
@@ -405,22 +460,26 @@ void UI2dBatcher::UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* 
     {
         return;
     }
-    CopyTextureSubRect(mapped, rgba, x, y, w, h, width, row_bytes, stride_bytes);
+    CopyTextureSubRect(mapped, rgba, rect.x, rect.y, rect.w, rect.h, width, rect.row_bytes,
+                       rect.stride_bytes);
     SDL_UnmapGPUTransferBuffer(m_impl->device, m_impl->tex_transfer.Get());
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    const SDL_GPUTextureTransferInfo src{m_impl->tex_transfer.Get(), 0, static_cast<Uint32>(w),
-                                         static_cast<Uint32>(h)};
-    const SDL_GPUTextureRegion dst{tex,
-                                   0,
-                                   0,
-                                   static_cast<Uint32>(x),
-                                   static_cast<Uint32>(y),
-                                   0,
-                                   static_cast<Uint32>(w),
-                                   static_cast<Uint32>(h),
-                                   1};
-    SDL_UploadToGPUTexture(copy, &src, &dst, false);
-    SDL_EndGPUCopyPass(copy);
+    if (SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd))
+    {
+        const SDL_GPUTextureTransferInfo src{m_impl->tex_transfer.Get(), 0,
+                                             static_cast<Uint32>(rect.w),
+                                             static_cast<Uint32>(rect.h)};
+        const SDL_GPUTextureRegion dst{tex,
+                                       0,
+                                       0,
+                                       static_cast<Uint32>(rect.x),
+                                       static_cast<Uint32>(rect.y),
+                                       0,
+                                       static_cast<Uint32>(rect.w),
+                                       static_cast<Uint32>(rect.h),
+                                       1};
+        SDL_UploadToGPUTexture(copy, &src, &dst, false);
+        SDL_EndGPUCopyPass(copy);
+    }
 }
 
 void UI2dBatcher::Prepare(SDL_GPUCommandBuffer* cmd, std::span<const UI2dVertex> vertices,
@@ -447,14 +506,16 @@ void UI2dBatcher::Prepare(SDL_GPUCommandBuffer* cmd, std::span<const UI2dVertex>
         std::memcpy(mapped, vertices.data(), vtx_bytes);
         std::memcpy(mapped + vtx_bytes, indices.data(), idx_bytes);
         SDL_UnmapGPUTransferBuffer(m_impl->device, m_impl->transfer.Get());
-        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        const SDL_GPUTransferBufferLocation vsrc{m_impl->transfer.Get(), 0};
-        const SDL_GPUBufferRegion vdst{m_impl->vbuf.Get(), 0, vtx_bytes};
-        SDL_UploadToGPUBuffer(copy, &vsrc, &vdst, true);
-        const SDL_GPUTransferBufferLocation isrc{m_impl->transfer.Get(), vtx_bytes};
-        const SDL_GPUBufferRegion idst{m_impl->ibuf.Get(), 0, idx_bytes};
-        SDL_UploadToGPUBuffer(copy, &isrc, &idst, true);
-        SDL_EndGPUCopyPass(copy);
+        if (SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd))
+        {
+            const SDL_GPUTransferBufferLocation vsrc{m_impl->transfer.Get(), 0};
+            const SDL_GPUBufferRegion vdst{m_impl->vbuf.Get(), 0, vtx_bytes};
+            SDL_UploadToGPUBuffer(copy, &vsrc, &vdst, true);
+            const SDL_GPUTransferBufferLocation isrc{m_impl->transfer.Get(), vtx_bytes};
+            const SDL_GPUBufferRegion idst{m_impl->ibuf.Get(), 0, idx_bytes};
+            SDL_UploadToGPUBuffer(copy, &isrc, &idst, true);
+            SDL_EndGPUCopyPass(copy);
+        }
     }
 }
 

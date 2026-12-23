@@ -1,4 +1,4 @@
-#include "auto_battle.h"
+#include "game/qol/auto_battle.h"
 
 #include "game/game.h"
 #include "game/state.h"
@@ -23,6 +23,9 @@ extern "C"
 #include <common/util.h>
 }
 
+namespace
+{
+
 enum : std::uint8_t
 {
     // g_BattleCommandStepHandlers and g_BattleRunCommandSubStepHandlers in battle/03.
@@ -34,10 +37,30 @@ enum : std::uint8_t
     kSecondaryPanelSlot = 3
 };
 
+constexpr unsigned kMaxBattlerHp = 0xFFFFU;
+
+bool IsAliveEnemy(const EnemyBattler& enemy) noexcept
+{
+    return enemy.header.flags != 0 && enemy.hp != 0 && !(enemy.status & STATUS_KO);
+}
+
+bool AllAliveEnemiesPristine() noexcept
+{
+    return std::ranges::all_of(g_BattleEnemyBattlers,
+                               [](const EnemyBattler& enemy)
+                               {
+                                   return !IsAliveEnemy(enemy) ||
+                                          (enemy.type < ENCOUNTER_ENEMY_COUNT &&
+                                           enemy.hp == ENCOUNTER_ENEMIES[enemy.type].hp &&
+                                           enemy.stats.max_hp == enemy.hp &&
+                                           enemy.base.max_hp == enemy.hp);
+                               });
+}
+
 // Side selectors deliberately skip the single-target lookup. A physical
 // group skill on the first turn still needs a turn record for hit sounds.
 // The miners do not defend. Keep the enemy-side selector for actual damage.
-static void PrepareGroupHitSound()
+void PrepareGroupHitSound()
 {
     if (g_Battle.phase.mode != BATTLE_MODE_TURNS || g_Battle.active_turn != nullptr ||
         g_Battle.active_battler != 0 || g_Battle.target_selector != BATTLE_TARGET_ENEMY_SIDE ||
@@ -48,13 +71,30 @@ static void PrepareGroupHitSound()
     }
     for (auto& enemy : g_BattleEnemyBattlers)
     {
-        if (enemy.header.flags && enemy.hp && !(enemy.status & STATUS_KO))
+        if (IsAliveEnemy(enemy))
         {
             g_Battle.active_turn = &enemy.turn;
             break;
         }
     }
 }
+
+bool FirstCommandMenu() noexcept
+{
+    // Mirror Battle_Update's modal guards. Only the first party member's menu is eligible.
+    return g_GameMode == GAME_MODE_BATTLE && g_GameEntrySubstate <= kBattleUpdateStep &&
+           g_Battle.phase.mode == BATTLE_MODE_COMMANDS && g_Battle.phase.step == kReadCommandMenu &&
+           g_Battle.phase.sub_step == 0 && g_Battle.command_count == 0 &&
+           g_Battle.party_count > 0 && g_Battle.party_count <= BATTLE_PARTY_CHARACTERS_COUNT &&
+           g_Battle.member_index < g_Battle.party_count &&
+           g_Battle.command_order[0] == g_Battle.member_index && g_Battle.enemy_count > 0 &&
+           g_Battle.outcome.result == 0 && g_Battle.action_lock == 0 &&
+           (g_Battle.flags & (BATTLE_STATE_WINDOW_BUSY | BATTLE_STATE_COMMAND_ARMED)) == 0 &&
+           (g_Battle.outcome.event_flags & kEventBlocksCommands) == 0 &&
+           g_UIPanelTasks[0].active == 0;
+}
+
+} // namespace
 
 // BOSS001 clears its temporary dragon flag only for Whelp Breath. A
 // substituted spell can end the encounter or knock out the caster first.
@@ -88,21 +128,6 @@ bool AtBattleEntrance(void)
            g_Battle.phase.mode == BATTLE_MODE_ENTRANCE;
 }
 
-static bool FirstCommandMenu()
-{
-    // Mirror Battle_Update's modal guards. Only the first party member's menu is eligible.
-    return g_GameMode == GAME_MODE_BATTLE && g_GameEntrySubstate <= kBattleUpdateStep &&
-           g_Battle.phase.mode == BATTLE_MODE_COMMANDS && g_Battle.phase.step == kReadCommandMenu &&
-           g_Battle.phase.sub_step == 0 && g_Battle.command_count == 0 &&
-           g_Battle.party_count > 0 && g_Battle.party_count <= BATTLE_PARTY_CHARACTERS_COUNT &&
-           g_Battle.member_index < g_Battle.party_count &&
-           g_Battle.command_order[0] == g_Battle.member_index && g_Battle.enemy_count > 0 &&
-           g_Battle.outcome.result == 0 && g_Battle.action_lock == 0 &&
-           (g_Battle.flags & (BATTLE_STATE_WINDOW_BUSY | BATTLE_STATE_COMMAND_ARMED)) == 0 &&
-           (g_Battle.outcome.event_flags & kEventBlocksCommands) == 0 &&
-           g_UIPanelTasks[0].active == 0;
-}
-
 unsigned CommandRound(void)
 {
     return FirstCommandMenu() ? g_Battle.round : 0;
@@ -131,51 +156,26 @@ bool StartAutoBattle(void)
     return true;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 bool FortifyEncounter(unsigned percent)
 {
     if (!CanAutoBattle() || g_Battle.round != 1 || g_Battle.boss_flags ||
-        g_Battle.enemy_count > ENCOUNTER_ENEMY_COUNT || percent == 0)
+        g_Battle.enemy_count > ENCOUNTER_ENEMY_COUNT || percent == 0 || !AllAliveEnemiesPristine())
     {
         return false;
     }
-    percent = std::min<unsigned int>(percent, PERCENT_FULL);
-
-    // Validate the entire encounter before writing, including a previous fortification.
-    for (auto& enemy_battler : g_BattleEnemyBattlers)
-    {
-        const EnemyBattler* enemy = &enemy_battler;
-        if (!enemy->header.flags || !enemy->hp || (enemy->status & STATUS_KO))
-        {
-            continue;
-        }
-        if (enemy->type >= ENCOUNTER_ENEMY_COUNT ||
-            enemy->hp != ENCOUNTER_ENEMIES[enemy->type].hp || enemy->stats.max_hp != enemy->hp ||
-            enemy->base.max_hp != enemy->hp)
-        {
-            return false;
-        }
-    }
-
+    const unsigned capped_pct = std::min<unsigned>(percent, PERCENT_FULL);
     bool changed = false;
-    for (auto& enemy_battler : g_BattleEnemyBattlers)
+    for (auto& enemy : g_BattleEnemyBattlers)
     {
-        EnemyBattler* enemy = &enemy_battler;
-        if (!enemy->header.flags || !enemy->hp || (enemy->status & STATUS_KO))
+        if (!IsAliveEnemy(enemy))
         {
             continue;
         }
-        unsigned bonus = enemy->hp * percent / PERCENT_FULL;
-        if (bonus == 0)
-        {
-            bonus = 1;
-        }
-        // Both retail HP fields are unsigned halfwords, including the unbuffed base.
-        constexpr unsigned kMaxBattlerHp = 0xFFFFU;
-        unsigned hp = enemy->hp + bonus;
-        hp = std::min(hp, kMaxBattlerHp);
-        changed |= hp > enemy->hp;
-        enemy->hp = enemy->stats.max_hp = enemy->base.max_hp = (u16)hp;
+        const unsigned bonus = std::max(1U, enemy.hp * capped_pct / PERCENT_FULL);
+        const unsigned hp = std::min(static_cast<unsigned>(enemy.hp) + bonus, kMaxBattlerHp);
+        changed |= hp > enemy.hp;
+        const auto next_hp = static_cast<u16>(hp);
+        enemy.hp = enemy.stats.max_hp = enemy.base.max_hp = next_hp;
     }
     return changed;
 }

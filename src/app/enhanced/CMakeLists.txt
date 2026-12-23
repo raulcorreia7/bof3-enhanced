@@ -14,11 +14,16 @@ if(TARGET bof3_engine)
                 game_main.cpp
                 session_boot.cpp
                 session_loop.cpp
+                session_updater.cpp
         )
         if(BOF3_PK4 AND BOF3_ENHANCED)
             target_sources(bof3_engine PRIVATE session_mods.cpp)
         else()
             target_sources(bof3_engine PRIVATE session_mods_stub.cpp)
+        endif()
+        if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
+            target_link_libraries(bof3_engine PRIVATE bof3_updater)
+            target_compile_definitions(bof3_engine PRIVATE BOF3_HAS_UPDATER=1)
         endif()
     endif()
 endif()
@@ -72,6 +77,8 @@ bof3_strip_release(bof3-enhanced)
 format_rescan_group(_bof3_psx_link bof3_psx bof3_psx_backend bof3_frontend)
 
 if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
+    target_link_libraries(bof3-enhanced PRIVATE bof3_updater)
+    target_compile_definitions(bof3-enhanced PRIVATE BOF3_HAS_UPDATER=1)
     add_library(
         bof3_launcher_core
         STATIC
@@ -127,30 +134,39 @@ if(ENHANCED_SHARED_GAME_MODULE)
             $<COMPILE_ONLY:bof3_game>
             $<COMPILE_ONLY:bof3_game_save>
             $<COMPILE_ONLY:bof3_game_ui_skin>
-            $<TARGET_FILE:bof3_game>
-            $<TARGET_FILE:bof3_game_save>
-            $<TARGET_FILE:bof3_game_ui_skin>
             bof3_title_menu
             bof3_dev_room
-            bof3_code_enhanced
             bof3_warnings
+    )
+    # The game archives reference each other (bof3_code calls the Port_* bridge in bof3_game), so
+    # GNU ld needs them rescanned as one group. Other linkers resolve archives order-independently.
+    set(_bof3_module_archives
+        $<TARGET_FILE:bof3_game>
+        $<TARGET_FILE:bof3_game_save>
+        $<TARGET_FILE:bof3_game_ui_skin>
+        bof3_code
     )
     add_dependencies(bof3_game_module bof3_game bof3_game_save bof3_game_ui_skin bof3_build_commit)
     target_include_directories(bof3_game_module PRIVATE "${ENGINE_BUILD_COMMIT_INCLUDE_DIR}")
     if(BOF3_SIM)
         target_compile_definitions(bof3_game_module PRIVATE ENHANCED_WITH_SIM=1)
-        target_link_libraries(
-            bof3_game_module
-            PRIVATE $<COMPILE_ONLY:bof3_game_sim> $<TARGET_FILE:bof3_game_sim> bof3_sim_glue
-        )
+        target_link_libraries(bof3_game_module PRIVATE $<COMPILE_ONLY:bof3_game_sim> bof3_sim_glue)
+        list(APPEND _bof3_module_archives $<TARGET_FILE:bof3_game_sim>)
         add_dependencies(bof3_game_module bof3_game_sim)
     endif()
     if(TARGET bof3_gameplay)
+        target_link_libraries(bof3_game_module PRIVATE $<COMPILE_ONLY:bof3_gameplay>)
+        list(APPEND _bof3_module_archives $<TARGET_FILE:bof3_gameplay>)
+        add_dependencies(bof3_game_module bof3_gameplay)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        list(JOIN _bof3_module_archives "," _bof3_module_archive_list)
         target_link_libraries(
             bof3_game_module
-            PRIVATE $<COMPILE_ONLY:bof3_gameplay> $<TARGET_FILE:bof3_gameplay>
+            PRIVATE "$<LINK_GROUP:RESCAN,${_bof3_module_archive_list}>"
         )
-        add_dependencies(bof3_game_module bof3_gameplay)
+    else()
+        target_link_libraries(bof3_game_module PRIVATE ${_bof3_module_archives})
     endif()
     if(TARGET content::retail)
         target_link_libraries(bof3_game_module PRIVATE content::retail)

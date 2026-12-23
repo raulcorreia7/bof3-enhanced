@@ -2,9 +2,11 @@
 
 #include "base/math.h"
 #include "engine/settings/options.h"
+#include "features/cheats/cheat_settings.h"
 #include "features/registry.h"
 #include "runtime/gameplay.h"
 #include "runtime/scaling_math.h"
+#include "runtime/scaling_system.h"
 
 #include <array>
 #include <cstddef>
@@ -24,7 +26,7 @@ constexpr int kMaxStealRateMode = 4;
 constexpr int kMaxEscapeRateMode = 3;
 constexpr int kMaxMasterPenaltyMode = 3;
 constexpr int kMaxMasterLevelMode = 3;
-constexpr int kMaxPostBattleRecovery = 3;
+constexpr int kMaxPostBattleRecovery = runtime::kPostBattleRecoveryFull;
 constexpr int kMaxFishingTensionMode = 3;
 constexpr int kMaxDesertWaterMode = 2;
 constexpr int kMaxLevelLockMask = 0xFF;
@@ -89,6 +91,9 @@ void FillCheatFrameEconomy(runtime::CheatFrame& out, const CheatSettings& s, boo
 void FillCheatFrameScalingAndFlags(runtime::CheatFrame& out, const CheatSettings& s) noexcept
 {
     out.scaling_curve = s.scaling_curve;
+    out.overdrive_scaling = s.overdrive_scaling;
+    out.enemy_pack_scaling = s.enemy_pack_scaling;
+    out.boss_scaling_mode = s.boss_scaling_mode;
     out.max_level = s.max_level;
     out.master_penalty_mode = s.master_penalty_mode;
     out.master_level_mode = s.master_level_mode;
@@ -100,10 +105,12 @@ void FillCheatFrameScalingAndFlags(runtime::CheatFrame& out, const CheatSettings
     out.crit_agi_scaling = s.crit_agi_scaling;
     out.turn_speed_scaling = s.turn_speed_scaling;
     out.spell_crit_percent = s.spell_crit_percent;
+    out.difficulty_scaling_mode = s.difficulty_scaling_mode;
     out.monster_level_scaling = s.monster_level_scaling;
     out.monster_level_offset = s.monster_level_offset;
     out.monster_level_target = s.monster_level_target;
     out.world_tier = s.world_tier;
+    out.dragon_trial_director = s.dragon_trial_director;
     out.field_step_regen = s.field_step_regen;
     out.field_step_regen_percent = s.field_step_regen_percent;
     out.ap_cost_percent = s.ap_cost_percent;
@@ -122,6 +129,8 @@ void FillCheatFrameScalingAndFlags(runtime::CheatFrame& out, const CheatSettings
     out.free_skill_notes = s.free_skill_notes;
     out.uncapped_damage = s.uncapped_damage;
     out.desert_compass = s.desert_compass;
+    out.debug_noclip = s.debug_noclip;
+    out.party_change_anywhere = s.party_change_anywhere;
     out.level_lock = static_cast<std::uint32_t>(s.level_lock);
 }
 } // namespace
@@ -140,11 +149,45 @@ CheatSettings NeutralCheatSettings() noexcept
 {
     CheatSettings neutral{};
     neutral.leveling_speed = kLevelingSpeedNeutralPercent;
+    neutral.difficulty_scaling_mode = runtime::kDifficultyModeOff;
     neutral.monster_level_scaling = runtime::kAreaScalingOff;
     neutral.monster_level_offset = runtime::kAreaScalingOffsetDefault;
     neutral.monster_level_target = 0;
     neutral.world_tier = runtime::detail::kWorldTierNeutral;
+    neutral.dragon_trial_director = runtime::kDirectorOff;
     return neutral;
+}
+
+void ReconcileDifficultyMode(CheatSettings& out) noexcept
+{
+    // Strict mutual exclusion between Dragon Trial and Enemy Level Scaling.
+    if (out.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial)
+    {
+        out.monster_level_scaling = runtime::kAreaScalingOff;
+    }
+    else if (out.difficulty_scaling_mode == runtime::kDifficultyModeEnemyLevel)
+    {
+        out.world_tier = runtime::detail::kWorldTierNeutral;
+    }
+    else if (out.world_tier != runtime::detail::kWorldTierNeutral)
+    {
+        out.difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial;
+        out.monster_level_scaling = runtime::kAreaScalingOff;
+    }
+    else if (out.monster_level_scaling > runtime::kAreaScalingOff)
+    {
+        out.difficulty_scaling_mode = runtime::kDifficultyModeEnemyLevel;
+        out.world_tier = runtime::detail::kWorldTierNeutral;
+    }
+    else
+    {
+        out.world_tier = runtime::detail::kWorldTierNeutral;
+        out.monster_level_scaling = runtime::kAreaScalingOff;
+    }
+    if (out.difficulty_scaling_mode != runtime::kDifficultyModeDragonTrial)
+    {
+        out.dragon_trial_director = runtime::kDirectorOff;
+    }
 }
 
 void ClampCombatScalingSettings(CheatSettings& out, const CheatSettings& settings) noexcept
@@ -169,6 +212,9 @@ void ClampCombatScalingSettings(CheatSettings& out, const CheatSettings& setting
     out.spell_crit_percent =
         core::Clamp(settings.spell_crit_percent, runtime::detail::kSpellCritPercentMin,
                     runtime::detail::kSpellCritPercentMax);
+    out.difficulty_scaling_mode =
+        core::Clamp(settings.difficulty_scaling_mode, runtime::kDifficultyModeOff,
+                    runtime::detail::kMaxDifficultyMode);
     out.monster_level_scaling = core::Clamp(settings.monster_level_scaling,
                                             runtime::kAreaScalingOff, runtime::kAreaScalingCustom);
     out.monster_level_offset =
@@ -179,6 +225,9 @@ void ClampCombatScalingSettings(CheatSettings& out, const CheatSettings& setting
                     runtime::kAreaScalingTargetMax);
     out.world_tier = core::Clamp(settings.world_tier, runtime::detail::kWorldTierMin,
                                  runtime::detail::kWorldTierMax);
+    out.dragon_trial_director = core::Clamp(settings.dragon_trial_director, runtime::kDirectorOff,
+                                            runtime::detail::kMaxDirectorMode);
+    ReconcileDifficultyMode(out);
 }
 
 void ClampEconomyAndModeSettings(CheatSettings& out, const CheatSettings& settings) noexcept
@@ -196,6 +245,13 @@ void ClampEconomyAndModeSettings(CheatSettings& out, const CheatSettings& settin
         core::Clamp(settings.escape_rate_percent, runtime::detail::kRatePercentMin,
                     runtime::detail::kEscapeRatePercentMax);
     out.scaling_curve = core::Clamp(settings.scaling_curve, 0, runtime::detail::kMaxScaleCurve);
+    out.overdrive_scaling = settings.overdrive_scaling;
+    out.enemy_pack_scaling =
+        core::Clamp(settings.enemy_pack_scaling, runtime::detail::kEnemyPackOff,
+                    runtime::detail::kMaxEnemyPackScaling);
+    out.boss_scaling_mode =
+        core::Clamp(settings.boss_scaling_mode, runtime::detail::kBossScalingNative,
+                    runtime::detail::kMaxBossScalingMode);
     out.max_level = core::Clamp(settings.max_level, runtime::detail::kMaxLevelRetail,
                                 runtime::detail::kMaxLevelUnlocked);
     out.master_penalty_mode = core::Clamp(settings.master_penalty_mode, 0, kMaxMasterPenaltyMode);
@@ -214,6 +270,8 @@ void ClampEconomyAndModeSettings(CheatSettings& out, const CheatSettings& settin
     out.shop_buy_percent =
         core::Clamp(settings.shop_buy_percent, runtime::detail::kShopPricePercentMin,
                     runtime::detail::kShopPricePercentMax);
+    out.party_change_anywhere = core::Clamp(settings.party_change_anywhere,
+                                            runtime::kPartyChangeOff, runtime::kMaxPartyChangeMode);
     out.shop_sell_percent =
         core::Clamp(settings.shop_sell_percent, runtime::detail::kShopPricePercentMin,
                     runtime::detail::kShopPricePercentMax);
@@ -339,7 +397,9 @@ void CCheats::OnSettings(const runtime::Settings& settings)
     m_rng_mode = m_hardcore_locked ? 0
                                    : core::Clamp(static_cast<int>(settings.rng_mode), 0,
                                                  runtime::detail::kMaxRngMode);
-    SetSettings(settings.cheats);
+    CheatSettings next = settings.cheats;
+    next.debug_noclip = settings.debug_noclip || settings.cheats.debug_noclip;
+    SetSettings(next);
 }
 
 int NextCheatMultiplier(int current) noexcept

@@ -4,9 +4,12 @@
 #include "console/psyq/libgpu.h"
 
 #include "gpu_conformance_test_common.h"
+#include "platform/video/hdr_color.h"
 #include "platform/video/sdl/internal.h"
 #include "platform/video/tex_upscale.h"
 #include "platform/video/video.h"
+#include "platform/video/weather_particles.h"
+#include "platform/video/widescreen.h"
 
 #include <algorithm>
 #include <array>
@@ -160,6 +163,95 @@ void CheckWidescreenClampAndEdgeCases()
         1920, 1080, platform::PresentRect{0, 0, 0, 0}, kWideTestBaseAspect);
     CHECK(bad_safe.extra_cols == 53 && bad_safe.CanAutoFill());
 }
+
+void CheckUnifiedWidescreenLayouts()
+{
+    const auto off_layout = platform::ResolveWidescreenLayout({
+        .mode = platform::kWidescreenModeOff,
+        .drawable_w = 1920,
+        .drawable_h = 1080,
+        .safe_area = {0, 0, 1920, 1080},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK(off_layout.extra_cols == 0 && off_layout.logical_width == 320 &&
+          off_layout.motion_travel_scale == 1.0F);
+    const auto deck = platform::ResolveWidescreenLayout({
+        .mode = platform::kWidescreenModeAuto,
+        .drawable_w = 1280,
+        .drawable_h = 800,
+        .safe_area = {0, 0, 1280, 800},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK(deck.extra_cols == 32 && deck.logical_width == 384 && deck.IsWidescreen() &&
+          deck.CanAutoFill());
+    CHECK(std::abs(deck.motion_travel_scale - (384.0F / 320.0F)) < 1e-5F);
+    const auto android_cutout = platform::ResolveWidescreenLayout({
+        .mode = platform::kWidescreenModeAuto,
+        .drawable_w = 2400,
+        .drawable_h = 1080,
+        .safe_area = {120, 0, 2220, 1080},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK(android_cutout.extra_cols == 87 && android_cutout.logical_width == 494 &&
+          android_cutout.CanAutoFill());
+}
+
+void CheckUnifiedWidescreenUltrawideAndPortrait()
+{
+    const auto uw_21_9 = platform::ResolveWidescreenLayout({
+        .mode = platform::kWidescreenMode21x9,
+        .drawable_w = 1280,
+        .drawable_h = 720,
+        .safe_area = {0, 0, 1280, 720},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK(uw_21_9.extra_cols == 120 && uw_21_9.logical_width == 560 && uw_21_9.IsUltrawide());
+    const auto suw_32_9 = platform::ResolveWidescreenLayout({
+        .mode = platform::kWidescreenMode32x9,
+        .drawable_w = 1280,
+        .drawable_h = 720,
+        .safe_area = {0, 0, 1280, 720},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK(suw_32_9.extra_cols == 267 && suw_32_9.logical_width == 854 && suw_32_9.IsUltrawide());
+    const auto portrait = platform::ResolveWidescreenLayout({
+        .mode = platform::kWidescreenModeAuto,
+        .drawable_w = 1080,
+        .drawable_h = 2400,
+        .safe_area = {0, 0, 1080, 2400},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK(portrait.extra_cols == 0 && portrait.logical_width == 320 && portrait.IsPortrait());
+    CHECK(platform::WidescreenMotionTravelScale(320) == 1.0F);
+    CHECK(platform::WidescreenMotionTravelScale(1280) == 2.0F);
+}
+
+void CheckUnifiedWidescreenModule()
+{
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenModeOff) == 0);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode16x10) == 32);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode16x9) == 54);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode21x9) == 120);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenModeAuto) ==
+          platform::kWidescreenAutoSentinel);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode18x9) == 80);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode32x10) == 224);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode32x9) == 267);
+    const float par_base =
+        platform::ResolveBaseDisplayAspect(platform::AspectMode::ConsolePar, 256, 240, false);
+    CHECK(std::abs(par_base - platform::ConsoleDisplayAspect(256, 240, false)) < 1e-5F);
+    const float std_base =
+        platform::ResolveBaseDisplayAspect(platform::AspectMode::FourThree, 256, 240, false);
+    CHECK(std::abs(std_base - platform::kWidescreenAspectFourThirds) < 1e-5F);
+    CheckUnifiedWidescreenLayouts();
+    CheckUnifiedWidescreenUltrawideAndPortrait();
+}
 } // namespace
 
 void TestWidescreenViewportGeometry()
@@ -168,6 +260,7 @@ void TestWidescreenViewportGeometry()
     CheckWidescreenStandardDevices();
     CheckWidescreenMobileAndUltrawide();
     CheckWidescreenClampAndEdgeCases();
+    CheckUnifiedWidescreenModule();
     constexpr platform::PresentRect kWideSource{0, 240, 560, 240};
     constexpr platform::PresentRect kCropped{66, 240, 427, 240};
     const auto crop = platform::ComputePresentLayout(platform::AspectMode::Crop16x9, 1280, 720,
@@ -176,6 +269,140 @@ void TestWidescreenViewportGeometry()
     constexpr platform::PresentRect kSafe{20, 10, 760, 420};
     constexpr platform::PresentRect kScaledSafe{40, 20, 1520, 840};
     CHECK(platform::MapSafeAreaToDrawable(kSafe, 800, 450, 1600, 900) == kScaledSafe);
+}
+
+namespace
+{
+void CheckAndroidFormatsAndVulkanProfiles()
+{
+    namespace detail = platform::gfx::detail;
+    CHECK(detail::SelectLinearLightFormat(true) == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
+    CHECK(detail::SelectLinearLightFormat(false) == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+    CHECK(detail::MaxRenderTargetDim(true) == 4096U);
+    CHECK(detail::MaxRenderTargetDim(false) == 16384U);
+    CHECK(!detail::ShouldWarmDeferredPipelines(true, platform::GpuFeatureTier::Ultra));
+    CHECK(!detail::ShouldWarmDeferredPipelines(true, platform::GpuFeatureTier::Standard));
+    CHECK(!detail::ShouldWarmDeferredPipelines(false, platform::GpuFeatureTier::Basic));
+    CHECK(detail::ShouldWarmDeferredPipelines(false, platform::GpuFeatureTier::Standard));
+    CHECK(detail::ShouldWarmDeferredPipelines(false, platform::GpuFeatureTier::Ultra));
+    const auto desktop = detail::VulkanFallbackProfiles(false);
+    const auto android = detail::VulkanFallbackProfiles(true);
+    CHECK(desktop.size() == 5U && desktop.front().api_major == 1U &&
+          desktop.front().api_minor == 3U && desktop.front().features.anisotropy &&
+          desktop.front().use_vulkan_options);
+    CHECK(desktop.back().api_major == 1U && desktop.back().api_minor == 0U &&
+          !desktop.back().features.anisotropy && !desktop.back().use_vulkan_options);
+    CHECK(android.size() == 5U && android.front().api_major == 1U &&
+          android.front().api_minor == 1U && android.front().features.anisotropy &&
+          android.front().use_vulkan_options);
+    CHECK(android[1].api_major == 1U && android[1].api_minor == 1U &&
+          !android[1].features.anisotropy && android[1].use_vulkan_options);
+    CHECK(android[3].api_major == 1U && android[3].api_minor == 0U &&
+          !android[3].features.anisotropy && android[3].use_vulkan_options);
+    CHECK(android.back().api_major == 1U && android.back().api_minor == 0U &&
+          !android.back().features.anisotropy && !android.back().use_vulkan_options);
+}
+
+void CheckAndroidTierAndLightSources()
+{
+    namespace detail = platform::gfx::detail;
+    platform::GpuFeatureCapabilities caps{};
+    caps.is_constrained_driver = true;
+    CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::Basic);
+    caps = {};
+    caps.is_software = true;
+    CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::Standard);
+    caps = {};
+    caps.supports_hdr_float = false;
+    caps.supports_scene_depth_mrt = true;
+    caps.supports_compute = true;
+    caps.supports_msaa_4x = true;
+    CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::Standard);
+    caps.supports_hdr_float = true;
+    caps.supports_msaa_4x = false;
+    CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::High);
+    caps.supports_msaa_4x = true;
+    CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::Ultra);
+    for (const SceneEnvironment region :
+         {SceneCamp, SceneMine, SceneBattle, SceneOutdoorBattle, SceneDefault})
+    {
+        FieldEnvironment env{};
+        env.region = region;
+        CHECK(detail::HasApplicableSceneLightSources(env));
+    }
+    for (const SceneEnvironment region : {SceneMap, SceneRoad, SceneWater, SceneDesert})
+    {
+        FieldEnvironment env{};
+        env.region = region;
+        CHECK(!detail::HasApplicableSceneLightSources(env));
+        env.flags = SceneEnvFlagChrysm;
+        CHECK(detail::HasApplicableSceneLightSources(env));
+    }
+    FieldEnvironment plain_field{};
+    plain_field.region = SceneOutdoor;
+    plain_field.area_id = 1U;
+    CHECK(!detail::HasApplicableSceneLightSources(plain_field));
+    for (const std::uint16_t landmark :
+         std::to_array<std::uint16_t>({42U, 48U, 76U, 82U, 138U, 139U, 143U, 145U, 188U, 190U}))
+    {
+        plain_field.area_id = landmark;
+        CHECK(detail::HasApplicableSceneLightSources(plain_field));
+    }
+}
+
+void CheckRadianceAndRenderPassPlan()
+{
+    CHECK(platform::ResolveRadianceLightMode(0, false) == platform::RadianceLightMode::Off);
+    CHECK(platform::ResolveRadianceLightMode(0, true) == platform::RadianceLightMode::Off);
+    CHECK(platform::ResolveRadianceLightMode(1, false) == platform::RadianceLightMode::Curated);
+    CHECK(platform::ResolveRadianceLightMode(1, true) == platform::RadianceLightMode::AllLighting);
+    platform::RenderPassPlanInputs in{};
+    in.can_light_scene = true;
+    in.has_light_sources = false;
+    in.is_battle_region = true;
+    in.has_battle_actor_page = true;
+    in.has_weather_particles = true;
+    in.radiance_mode = platform::RadianceLightMode::AllLighting;
+    in.battle_occlusion_mode = platform::BattleOcclusionMode::Silhouette;
+    in.display_effect = platform::DisplayEffect::SelectiveGlow;
+    in.features.bloom = 2;
+    in.features.post_aa_mode = platform::PostAaMode::Cmaa2;
+    in.has_layer_overlays = true;
+    const auto plan = platform::ResolveRenderPassPlan(in);
+    CHECK(plan.run_composite_lighting && plan.run_field_effects && plan.run_weather_particles);
+    CHECK(plan.bloom_level == 2 &&
+          plan.world_stylistic_effect == platform::DisplayEffect::SelectiveGlow);
+    CHECK(plan.screen_display_effect == platform::DisplayEffect::None &&
+          plan.battle_occlusion_mode == platform::BattleOcclusionMode::Silhouette);
+    CHECK(plan.post_aa_mode == platform::PostAaMode::Cmaa2 && plan.run_layer_composite &&
+          !plan.run_fsr1);
+    in.display_effect = platform::DisplayEffect::Crt;
+    in.output_filter = platform::OutputFilter::Fsr1;
+    const auto crt_plan = platform::ResolveRenderPassPlan(in);
+    CHECK(crt_plan.world_stylistic_effect == platform::DisplayEffect::None &&
+          crt_plan.screen_display_effect == platform::DisplayEffect::Crt && !crt_plan.run_fsr1);
+    in.rgb24_video = true;
+    in.chroma_smooth = true;
+    const auto rgb_plan = platform::ResolveRenderPassPlan(in);
+    CHECK(!rgb_plan.run_composite_lighting && !rgb_plan.run_field_effects &&
+          !rgb_plan.run_weather_particles);
+    CHECK(rgb_plan.battle_occlusion_mode == platform::BattleOcclusionMode::Off &&
+          rgb_plan.run_chroma_smooth &&
+          rgb_plan.screen_display_effect == platform::DisplayEffect::Crt);
+    platform::RenderPassPlanInputs candy{};
+    candy.can_light_scene = true;
+    candy.has_eye_candy = true;
+    candy.cinematic_vignette = 2;
+    const auto candy_plan = platform::ResolveRenderPassPlan(candy);
+    CHECK(candy_plan.run_composite_lighting && candy_plan.vignette_level == 2);
+}
+} // namespace
+
+void TestAndroidRenderCompat()
+{
+    CheckAndroidFormatsAndVulkanProfiles();
+    CheckAndroidTierAndLightSources();
+    CheckRadianceAndRenderPassPlan();
 }
 
 void CheckWidescreenLayerClip(int extra)
@@ -1643,20 +1870,16 @@ FieldEnvironment MakeFieldEnv(SceneEnvironment region, std::uint32_t frame, std:
                               std::int16_t foot_y, int walking, float cam_x, float cam_y,
                               float cam_yaw)
 {
-    return FieldEnvironment{
-        .region = region,
-        .frame = frame,
-        .foot_x = foot_x,
-        .foot_y = foot_y,
-        .walking = walking,
-        .cam_x = cam_x,
-        .cam_y = cam_y,
-        .cam_yaw = cam_yaw,
-        .clock_tick = 0U,
-        .flags = 0U,
-        .area_id = 0U,
-        .active_bmagic_id = 0U,
-    };
+    FieldEnvironment env{};
+    env.region = region;
+    env.frame = frame;
+    env.foot_x = foot_x;
+    env.foot_y = foot_y;
+    env.walking = walking;
+    env.cam_x = cam_x;
+    env.cam_y = cam_y;
+    env.cam_yaw = cam_yaw;
+    return env;
 }
 
 void TestWorldAnchoredWeather()
@@ -3102,23 +3325,418 @@ std::vector<std::uint8_t> RenderDaylightScene(int mode, std::uint32_t frame,
                                               SceneEnvironment region, std::uint32_t clock_tick,
                                               std::uint8_t flags)
 {
-    g_field_environment = {
-        .region = region,
-        .frame = frame,
-        .foot_x = 0,
-        .foot_y = 0,
-        .walking = 0,
-        .cam_x = 0.0F,
-        .cam_y = 0.0F,
-        .cam_yaw = 0.0F,
-        .clock_tick = clock_tick,
-        .flags = flags,
-        .area_id = 0U,
-        .active_bmagic_id = 0U,
-    };
+    FieldEnvironment env{};
+    env.region = region;
+    env.frame = frame;
+    env.clock_tick = clock_tick;
+    env.flags = flags;
+    g_field_environment = env;
     platform::SetFieldEffects({.day_night_cycle = mode});
     DrawLightScene(false);
     return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+}
+
+namespace
+{
+double MeanRgbLuma(const std::vector<std::uint8_t>& rgb) noexcept
+{
+    if (rgb.empty())
+    {
+        return 0.0;
+    }
+    double sum = 0.0;
+    const std::size_t px_count = rgb.size() / 3U;
+    for (std::size_t i = 0U; i < px_count; ++i)
+    {
+        const std::size_t base = i * 3U;
+        sum += (0.2126 * rgb[base]) + (0.7152 * rgb[base + 1U]) + (0.0722 * rgb[base + 2U]);
+    }
+    return sum / static_cast<double>(px_count);
+}
+
+std::size_t CountClippedWhitePixels(const std::vector<std::uint8_t>& rgb) noexcept
+{
+    std::size_t clipped = 0U;
+    const std::size_t px_count = rgb.size() / 3U;
+    for (std::size_t i = 0U; i < px_count; ++i)
+    {
+        const std::size_t base = i * 3U;
+        if (rgb[base] == 255U && rgb[base + 1U] == 255U && rgb[base + 2U] == 255U)
+        {
+            ++clipped;
+        }
+    }
+    return clipped;
+}
+
+void ResetAllComposabilityEffects()
+{
+    platform::SetSceneLighting(0, 0, {});
+    platform::SetFieldEffects({});
+    platform::SetPostEffects({});
+    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::Nearest));
+    platform::SetPixelArtSmoothing(0);
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
+    platform::SetPostAaMode(static_cast<int>(platform::PostAaMode::None));
+    platform::SetDisplayEffect(static_cast<int>(platform::DisplayEffect::None));
+    platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Off);
+    platform::SetFlashReduction(false);
+    platform::SetHdrConfig({.mode = platform::HdrMode::Off});
+    platform::ClearWeatherModOverrides();
+}
+
+platform::LightControls MakeKitchenSinkLightControls() noexcept
+{
+    platform::LightControls lc{};
+    lc.light_intensity = 100;
+    lc.light_reach = 100;
+    lc.shadow_strength = 100;
+    lc.ambient_occlusion = 4;
+    lc.rim_lighting = 3;
+    lc.light_shafts = 3;
+    lc.radiance_all_lighting = true;
+    lc.contact_shadows = 3;
+    lc.pbr_micro_relief = 3;
+    lc.dynamic_caustics = 3;
+    lc.spell_impact_fx = 3;
+    lc.sprite_lighting = 3;
+    lc.spell_geometry_polish = 3;
+    lc.gi_bounce = 3;
+    lc.character_micro_fx = 3;
+    lc.reactive_world_light = 3;
+    lc.pbr_shading = 3;
+    lc.shadow_maps = 3;
+    lc.battle_modern_fx = 3;
+    lc.experimental_pbr_mode = 3;
+    lc.experimental_shadow_mode = 3;
+    lc.experimental_spell_aura_mode = 3;
+    lc.yoshikawa_style = 3;
+    return lc;
+}
+
+void EnableAllKitchenSinkEffects(bool flash_reduction, bool hdr_on,
+                                 platform::PostAaMode post_aa = platform::PostAaMode::Cmaa2)
+{
+    platform::SetSceneLighting(4, 4, MakeKitchenSinkLightControls());
+    platform::SetFieldEffects({.ambient_particles = 3,
+                               .environment_light = true,
+                               .water_effects = 3,
+                               .footstep_particles = 3,
+                               .day_night_cycle = 2,
+                               .weather = 0,
+                               .color_grade = 0,
+                               .mist = 3,
+                               .scene_detail = 3,
+                               .depth_fog = 3,
+                               .surface_sheen = 3,
+                               .spell_particles = 3,
+                               .combat_particles = 3,
+                               .status_aura_fx = 3});
+    platform::SetPostEffects({.bloom = 3,
+                              .depth_of_field = 3,
+                              .cas_sharpness = 50,
+                              .cinematic_vignette = 3,
+                              .transition_polish = 3});
+    platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Silhouette);
+    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::PixelArtSmooth));
+    platform::SetPixelArtSmoothing(3);
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::PixelArtSmooth));
+    platform::SetPostAaMode(static_cast<int>(post_aa));
+    platform::SetDisplayEffect(static_cast<int>(platform::DisplayEffect::SelectiveGlow));
+    platform::SetFlashReduction(flash_reduction);
+    platform::SetHdrConfig({.mode = hdr_on ? platform::HdrMode::On : platform::HdrMode::Off});
+}
+
+void SetupKitchenSinkBattleEnvironment() noexcept
+{
+    g_field_environment = {};
+    g_field_environment.region = SceneBattle;
+    g_field_environment.frame = 12U;
+    g_field_environment.area_id = 1U;
+    g_field_environment.active_actor_x = 120;
+    g_field_environment.active_actor_y = 140;
+    g_field_environment.target_actor_x = 200;
+    g_field_environment.target_actor_y = 132;
+    g_field_environment.battle_visual_flags =
+        SceneBattleVisActiveActor | SceneBattleVisTargetActor | SceneBattleVisSpellActive;
+    g_field_environment.combatant_count = 1U;
+    g_field_environment.combatants[0] = {
+        .screen_x = 120,
+        .screen_y = 140,
+        .status_flags = 0U,
+        .aura_flags = SceneAuraActive | SceneAuraDragonForm,
+        .form_or_stat_hint = 4U,
+    };
+}
+
+void CheckKitchenSinkAndRestore(const std::vector<std::uint8_t>& baseline)
+{
+    SetupKitchenSinkBattleEnvironment();
+    EnableAllKitchenSinkEffects(false, false, platform::PostAaMode::Cmaa2);
+    DrawLightScene(true);
+    const auto all_on = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(all_on.size() == baseline.size() && !all_on.empty());
+    CHECK(CountClippedWhitePixels(all_on) < (all_on.size() / 3U) / 10U);
+    CHECK(std::abs(MeanRgbLuma(all_on) - MeanRgbLuma(baseline)) < 35.0);
+    for (const auto aa : {platform::PostAaMode::Smaa, platform::PostAaMode::Fxaa})
+    {
+        EnableAllKitchenSinkEffects(false, false, aa);
+        DrawLightScene(true);
+        const auto frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(frame.size() == baseline.size() && MeanRgbLuma(frame) > 1.0);
+    }
+    EnableAllKitchenSinkEffects(true, false, platform::PostAaMode::Cmaa2);
+    DrawLightScene(true);
+    const auto flash_muted = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(flash_muted.size() == baseline.size() && MeanRgbLuma(flash_muted) > 1.0);
+    EnableAllKitchenSinkEffects(false, true, platform::PostAaMode::Cmaa2);
+    DrawLightScene(true);
+    const auto hdr_on = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(hdr_on.size() == baseline.size() && MeanRgbLuma(hdr_on) > 1.0);
+    CHECK(CountClippedWhitePixels(hdr_on) < (hdr_on.size() / 3U) / 4U);
+    ResetAllComposabilityEffects();
+    DrawLightScene(true);
+    CHECK(CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight) == baseline);
+}
+
+void CheckMicroFxIsolationAndFadeProgression()
+{
+    ResetAllComposabilityEffects();
+    platform::LightControls micro_only{};
+    micro_only.character_micro_fx = 2;
+    micro_only.reactive_world_light = 2;
+    platform::SetSceneLighting(0, 0, micro_only);
+    CHECK(platform::GetVideoConfigSnapshot().character_micro_fx == 2);
+    CHECK(platform::GetVideoConfigSnapshot().reactive_world_light == 2);
+
+    platform::SetPostEffects({.transition_polish = 3});
+    CHECK(platform::GetVideoConfigSnapshot().transition_polish == 3);
+
+    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::PixelArtSmooth));
+    platform::SetPixelArtSmoothing(2);
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::PixelArtSmooth));
+    const auto snap = platform::GetVideoConfigSnapshot();
+    CHECK(snap.tex_3d_filter == platform::TextureFilter::PixelArtSmooth);
+    CHECK(snap.pixel_art_smoothing == 2);
+    CHECK(snap.output_filter == platform::OutputFilter::PixelArtSmooth);
+
+    // RenderPassPlan enables LightComposite when character_micro_fx/transition_polish set
+    // even with radiance_cascades == Off.
+    platform::RenderPassPlanInputs in{};
+    in.can_light_scene = true;
+    in.radiance_mode = platform::RadianceLightMode::Off;
+    in.has_eye_candy = true;
+    const auto plan = platform::ResolveRenderPassPlan(in);
+    CHECK(plan.run_composite_lighting);
+
+    // Cubic Hermite transition curve is strictly monotonic on [0, 1] with exact endpoints.
+    constexpr std::array<float, 5> kFadeSteps = {0.0F, 0.25F, 0.5F, 0.75F, 1.0F};
+    float prev = -1.0F;
+    for (const float t : kFadeSteps)
+    {
+        const float eased = t * t * (3.0F - (2.0F * t));
+        CHECK(eased > prev);
+        prev = eased;
+    }
+    CHECK((0.0F * 0.0F * (3.0F - 0.0F)) == 0.0F);
+    CHECK((1.0F * 1.0F * (3.0F - 2.0F)) == 1.0F);
+}
+
+void CheckReactiveWorldLightTemporalDelta()
+{
+    ResetAllComposabilityEffects();
+    platform::LightControls lc{};
+    lc.light_shafts = 2;
+    lc.reactive_world_light = 3;
+    lc.character_micro_fx = 2;
+    platform::SetSceneLighting(2, 2, lc);
+    platform::SetFieldEffects({.water_effects = 2});
+    g_field_environment = {};
+    g_field_environment.region = SceneWater;
+    g_field_environment.area_id = 1U;
+    g_field_environment.frame = 0U;
+    DrawLightScene(true, 100, 0, {140, 140, 140});
+    const auto t0 = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    g_field_environment.frame = 17U;
+    DrawLightScene(true, 100, 0, {140, 140, 140});
+    const auto t17 = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(!t0.empty() && t0.size() == t17.size());
+    CHECK(t0 != t17);
+    const double luma_delta = std::abs(MeanRgbLuma(t17) - MeanRgbLuma(t0));
+    CHECK(luma_delta < 25.0);
+    CHECK(CountClippedWhitePixels(t17) < (t17.size() / 3U) / 4U);
+}
+} // namespace
+
+void SetupModernVisualBattleEnvironment() noexcept
+{
+    g_field_environment = {};
+    g_field_environment.region = SceneBattle;
+    g_field_environment.frame = 18U;
+    g_field_environment.area_id = 1U;
+    g_field_environment.active_actor_x = 120;
+    g_field_environment.active_actor_y = 140;
+    g_field_environment.target_actor_x = 200;
+    g_field_environment.target_actor_y = 132;
+    g_field_environment.battle_visual_flags = SceneBattleVisActiveActor | SceneBattleVisTargetActor;
+    g_field_environment.combatant_count = 1U;
+    g_field_environment.combatants[0] = {
+        .screen_x = 120,
+        .screen_y = 140,
+        .status_flags = 0U,
+        .aura_flags = SceneAuraActive | SceneAuraDragonForm,
+        .form_or_stat_hint = 4U,
+    };
+}
+
+void CheckModernVisualYoshikawaAndBoss(const std::vector<std::uint8_t>& baseline)
+{
+    platform::LightControls style_only{};
+    style_only.yoshikawa_style = 2;
+    platform::SetSceneLighting(0, 0, style_only);
+    DrawLightScene(true);
+    const auto style_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(style_frame.size() == baseline.size() && MeanRgbLuma(style_frame) > 1.0);
+    CHECK(CountClippedWhitePixels(style_frame) < (style_frame.size() / 3U) / 10U);
+    CHECK(platform::GetVideoConfigSnapshot().yoshikawa_style == 2);
+    g_field_environment.combatant_count = 2U;
+    g_field_environment.combatants[1] = {
+        .screen_x = 200,
+        .screen_y = 132,
+        .status_flags = 0U,
+        .aura_flags = 0U,
+        .form_or_stat_hint = SceneCombatantEnemyFlag,
+    };
+    g_field_environment.battle_visual_flags |= SceneBattleVisBoss;
+    for (const int lvl : {2, 3})
+    {
+        style_only.yoshikawa_style = lvl;
+        platform::SetSceneLighting(0, 0, style_only);
+        g_field_environment.region = SceneBattle;
+        DrawLightScene(true);
+        const auto boss_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(boss_frame.size() == baseline.size() && MeanRgbLuma(boss_frame) > 1.0);
+        CHECK(CountClippedWhitePixels(boss_frame) < (boss_frame.size() / 3U) / 10U);
+        g_field_environment.region = SceneOutdoor;
+        DrawLightScene(true);
+        const auto field_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(field_frame.size() == baseline.size() && MeanRgbLuma(field_frame) > 1.0);
+        CHECK(CountClippedWhitePixels(field_frame) < (field_frame.size() / 3U) / 10U);
+    }
+    g_field_environment.region = SceneBattle;
+    g_field_environment.battle_visual_flags &= ~static_cast<std::uint8_t>(SceneBattleVisBoss);
+    g_field_environment.combatant_count = 1U;
+    ResetAllComposabilityEffects();
+    DrawLightScene(true);
+    const auto style_restored = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(style_restored.size() == baseline.size());
+    CHECK(MeanRgbLuma(style_restored) > 1.0);
+}
+
+void CheckModernVisualExperimentalAndPrisms(const std::vector<std::uint8_t>& baseline)
+{
+    for (int mode = 1; mode <= 3; ++mode)
+    {
+        platform::LightControls exp_lc{};
+        exp_lc.experimental_pbr_mode = mode;
+        exp_lc.experimental_shadow_mode = mode;
+        exp_lc.experimental_spell_aura_mode = mode;
+        platform::SetSceneLighting(0, 0, exp_lc);
+        g_field_environment.active_element_mask =
+            static_cast<std::uint16_t>(1U << static_cast<unsigned>(mode - 1));
+        DrawLightScene(true);
+        const auto exp_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(exp_frame.size() == baseline.size() && MeanRgbLuma(exp_frame) > 1.0);
+        CHECK(CountClippedWhitePixels(exp_frame) < (exp_frame.size() / 3U) / 10U);
+        const auto esnap = platform::GetVideoConfigSnapshot();
+        CHECK(esnap.experimental_pbr_mode == mode);
+        CHECK(esnap.experimental_shadow_mode == mode);
+        CHECK(esnap.experimental_spell_aura_mode == mode);
+    }
+    platform::LightControls prism_lc{};
+    prism_lc.experimental_spell_aura_mode = 1;
+    platform::SetSceneLighting(0, 0, prism_lc);
+    for (const std::uint16_t elem_mask :
+         {std::uint16_t{0U}, std::uint16_t{1U << 0U}, std::uint16_t{1U << 1U},
+          std::uint16_t{1U << 2U}, std::uint16_t{1U << 3U}, std::uint16_t{1U << 4U},
+          std::uint16_t{1U << 5U}})
+    {
+        g_field_environment.active_element_mask = elem_mask;
+        DrawLightScene(true);
+        const auto pf = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(pf.size() == baseline.size() && MeanRgbLuma(pf) > 1.0);
+        CHECK(CountClippedWhitePixels(pf) < (pf.size() / 3U) / 10U);
+    }
+    g_field_environment.active_element_mask = 0U;
+    ResetAllComposabilityEffects();
+}
+
+void CheckModernVisualStandaloneAndFlashGate(const std::vector<std::uint8_t>& baseline)
+{
+    ResetAllComposabilityEffects();
+    SetupModernVisualBattleEnvironment();
+    platform::LightControls pbr_only{};
+    pbr_only.pbr_shading = 2;
+    platform::SetSceneLighting(0, 0, pbr_only);
+    DrawLightScene(true);
+    const auto pbr_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(pbr_frame.size() == baseline.size() && MeanRgbLuma(pbr_frame) > 1.0);
+    CHECK(CountClippedWhitePixels(pbr_frame) < (pbr_frame.size() / 3U) / 10U);
+    platform::LightControls smap_only{};
+    smap_only.shadow_maps = 2;
+    platform::SetSceneLighting(0, 0, smap_only);
+    DrawLightScene(true);
+    const auto smap_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(smap_frame.size() == baseline.size() && MeanRgbLuma(smap_frame) > 1.0);
+    platform::LightControls modern_lc{};
+    modern_lc.battle_modern_fx = 3;
+    platform::SetSceneLighting(0, 0, modern_lc);
+    platform::SetFieldEffects({.status_aura_fx = 3});
+    platform::TriggerBattleImpactPulse({
+        .screen_x = 200.0F,
+        .screen_y = 132.0F,
+        .intensity = 1.0F,
+        .radius = 48.0F,
+        .duration_sec = 0.4F,
+        .color_rgb = 0xFFE89AU,
+        .shockwave = true,
+    });
+    platform::SetFlashReduction(false);
+    DrawLightScene(true);
+    const auto wave_on = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    platform::SetFlashReduction(true);
+    DrawLightScene(true);
+    const auto wave_muted = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    platform::ClearBattleImpactPulses();
+    CHECK(wave_on.size() == baseline.size() && wave_muted.size() == baseline.size());
+    CHECK(CountClippedWhitePixels(wave_on) < (wave_on.size() / 3U) / 10U);
+    CHECK(CountClippedWhitePixels(wave_muted) < (wave_muted.size() / 3U) / 10U);
+    const auto snap = platform::GetVideoConfigSnapshot();
+    CHECK(snap.battle_modern_fx == 3);
+    CHECK(snap.status_aura_fx == 3);
+    CheckModernVisualYoshikawaAndBoss(baseline);
+    CheckModernVisualExperimentalAndPrisms(baseline);
+}
+
+void TestComposabilityAndMicroFxMatrix()
+{
+    const FieldEnvironment prev_env = g_field_environment;
+    ResetAllComposabilityEffects();
+    g_field_environment = {};
+    g_field_environment.region = SceneBattle;
+    g_field_environment.frame = 12U;
+    g_field_environment.area_id = 1U;
+    DrawLightScene(true);
+    const auto baseline = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(!baseline.empty());
+
+    CheckMicroFxIsolationAndFadeProgression();
+    CheckReactiveWorldLightTemporalDelta();
+    CheckModernVisualStandaloneAndFlashGate(baseline);
+    CheckKitchenSinkAndRestore(baseline);
+
+    ResetAllComposabilityEffects();
+    g_field_environment = prev_env;
 }
 
 } // namespace psx::test

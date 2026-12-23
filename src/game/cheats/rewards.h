@@ -31,6 +31,9 @@ extern "C"
         int32_t escape_rate_percent;
         int32_t rng_mode;
         int32_t scaling_curve;
+        int32_t enemy_pack_scaling;
+        int32_t boss_scaling_mode;
+        uint8_t overdrive_scaling;
         int32_t max_level;
         int32_t master_penalty_mode;
         int32_t master_level_mode;
@@ -42,10 +45,12 @@ extern "C"
         int32_t crit_agi_scaling;
         int32_t turn_speed_scaling;
         int32_t spell_crit_percent;
+        int32_t difficulty_scaling_mode;
         int32_t monster_level_scaling;
         int32_t monster_level_offset;
         int32_t monster_level_target;
         int32_t world_tier;
+        int32_t dragon_trial_director;
         int32_t field_step_regen;
         int32_t field_step_regen_percent;
         int32_t ap_cost_percent;
@@ -61,6 +66,8 @@ extern "C"
         uint8_t always_sort;
         uint8_t uncapped_damage;
         uint8_t desert_compass;
+        uint8_t debug_noclip;
+        int32_t party_change_anywhere;
         uint8_t explicit_zeros;
         uint32_t level_lock;
     } RewardOptions;
@@ -77,13 +84,22 @@ extern "C"
     typedef bool (*RewardsAbilityInfoFn)(int ability_id, CalcAbilityInfo* out);
     typedef void (*RewardsQueueEnemySpawnFn)(uint16_t enemy_index, int32_t x, int32_t y);
     typedef void (*RewardsRebuildStatsFn)(Character* target);
+    typedef void (*RewardsSpellCritVisualFn)(int actor);
 
     typedef struct ReinforcementFootprint
     {
         int32_t x;
         int32_t y;
         uint8_t reach;
+        uint8_t height;
     } ReinforcementFootprint;
+
+    typedef struct ReinforcementEnemyCandidate
+    {
+        uint16_t enemy_type;
+        uint8_t reach;
+        uint8_t height;
+    } ReinforcementEnemyCandidate;
 
     typedef struct ReinforcementOffset
     {
@@ -105,6 +121,7 @@ extern "C"
                                  int16_t to_y);
         bool (*is_footprint_on_screen)(void* user, int32_t x, int32_t y, uint8_t reach,
                                        uint8_t height);
+        bool (*project_screen)(void* user, int32_t x, int32_t y, int16_t* out_sx, int16_t* out_sy);
     } ReinforcementPlacementCallbacks;
 
     typedef struct ReinforcementPlacementInput
@@ -125,12 +142,18 @@ extern "C"
         const ReinforcementStep* spawn_offsets;
         size_t spawn_offset_count;
         ReinforcementPlacementCallbacks callbacks;
+        const ReinforcementEnemyCandidate* candidates;
+        size_t candidate_count;
+        uint8_t large_existing_count;
     } ReinforcementPlacementInput;
 
     typedef struct ReinforcementPlacementResult
     {
         ReinforcementOffset positions[8];
         int32_t placed_count;
+        uint16_t enemy_types[8];
+        uint8_t reaches[8];
+        uint8_t heights[8];
     } ReinforcementPlacementResult;
 
     // NOLINTBEGIN(readability-identifier-naming)
@@ -147,8 +170,17 @@ extern "C"
     void Rewards_SetAbilityInfoFn(RewardsAbilityInfoFn fn);
     void Rewards_SetQueueEnemySpawnFn(RewardsQueueEnemySpawnFn fn);
     void Rewards_SetRebuildStatsFn(RewardsRebuildStatsFn fn);
+    typedef void (*RewardsGameLoadedFn)(void);
+    void Rewards_SetSpellCritVisualFn(RewardsSpellCritVisualFn fn);
+    void Rewards_SetGameLoadedFn(RewardsGameLoadedFn fn);
     void Rewards_ResetRuntime(void);
     bool Rewards_ConsumeLastSpellCrit(void);
+    int Rewards_GetEffectiveWorldTier(void);
+    int Rewards_GetBaselineWorldTier(void);
+    int Rewards_GetDirectorPhase(void);
+    int Rewards_GetDirectorStompStreak(void);
+    int Rewards_GetDirectorStruggleStreak(void);
+    int Rewards_GetDirectorCooldown(void);
     int64_t Rewards_MasterLevels(int64_t required);
     void Rewards_SetSortOrders(const int32_t* orders, size_t count);
     int Rewards_PollSortOrders(int32_t* out, size_t capacity, size_t* count_out);

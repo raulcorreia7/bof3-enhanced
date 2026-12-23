@@ -46,7 +46,17 @@ enum class ParticleKind : std::uint8_t
     DesertSand = 5,
     ChrysmSparkle = 6,
     LeafPetal = 7,
+    FlameCinder = 8,
+    FrostShard = 9,
+    ArcaneSpark = 10,
+    HolyMote = 11,
+    AuraMote = 12,
+    ShimmerGlint = 13,
+    LightBeam = 14,
+    StarGlimmer = 15,
 };
+
+inline constexpr std::size_t kParticleKindCount = 16U;
 
 enum class ParticleLayer : std::uint8_t
 {
@@ -77,7 +87,7 @@ struct ParticleEmitParams
     ParticleKind kind = ParticleKind::Ember;
     ParticleLayer layer = ParticleLayer::Effect;
     std::size_t count = 8U;
-    float origin_x = 0.5F; // [0.0, 1.0] normalized screen space
+    float origin_x = 0.5F; // [0.0, 1.0] normalized viewport space
     float origin_y = 0.5F;
     float spread_x = 0.12F;
     float spread_y = 0.08F;
@@ -86,6 +96,14 @@ struct ParticleEmitParams
     float life_sec = 1.2F;
     float emissive = 0.0F;
     std::uint32_t color_rgb = 0xFFFFFFU;
+    std::uint32_t end_color_rgb = 0U; // 0 keeps color_rgb; nonzero blends in Oklab
+    float alpha_scale = 1.0F; // [0.1, 1.5] opacity multiplier
+    float dir_angle_rad = 0.0F;
+    float cone_half_angle_rad = 3.14159265F; // < pi emits directional cone around dir_angle_rad
+    float gravity = 0.0F; // normalized screen-Y accel/sec^2 (+down, -up)
+    float drag = 0.0F; // exponential velocity damping (1/sec)
+    bool velocity_aligned = false; // rotates/stretches quad along (vx, vy)
+    bool world_anchored = false; // shifts opposite camera pan on field
 };
 
 struct WeatherParticleVertex
@@ -129,13 +147,17 @@ void ClearWeatherModOverrides() noexcept;
 void SeedWeatherParticles(std::uint32_t seed) noexcept;
 void ClearParticles() noexcept;
 [[nodiscard]] std::size_t ActiveParticleCount() noexcept;
-[[nodiscard]] bool HasActiveWeatherParticles() noexcept;
+[[nodiscard]] bool HasActiveWeatherParticles(std::uint16_t area_id = 0U) noexcept;
+
+// Updates active logical viewport width used to align widescreen particle light coordinates.
+void SetWeatherLogicalViewWidth(float width) noexcept;
 
 // Returns number of particles actually emitted into the fixed-capacity pool.
 std::size_t EmitParticles(const ParticleEmitParams& params) noexcept;
 
 // Steps active weather spawner and particle physics by dt_sec for the active area.
-void StepWeatherParticles(float dt_sec, std::uint16_t area_id = 0U) noexcept;
+void StepWeatherParticles(float dt_sec, std::uint16_t area_id = 0U, float cam_dx_norm = 0.0F,
+                          float cam_dy_norm = 0.0F) noexcept;
 
 // Writes depth-sorted billboard quad vertices (Effect first, then EffectFront) into out.
 // Returns vertex count (always a multiple of 4). Pair with FillQuadIndices for drawing.
@@ -144,7 +166,8 @@ std::size_t FillParticleVertices(WeatherParticleVertex* out, std::size_t capacit
                                  float view_h) noexcept;
 
 // Extracts up to kMaxWeatherParticleLights brightest emissive sparks for Radiance Cascades.
-std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity) noexcept;
+std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity,
+                               float logical_view_w = 0.0F) noexcept;
 [[nodiscard]] bool HasActiveParticleLights() noexcept;
 
 } // namespace platform

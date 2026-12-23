@@ -2,10 +2,10 @@
 
 #include "console/bus/address_space.h"
 #include "game/emi.h"
-#include "game/hooks.h"
 #include "game/text/text_codec.h"
 #include "game/text/text_inventory.h"
 #include "game/text/text_provider.h"
+#include "game/text_presentation.h"
 
 #include "runtime/text_output.h"
 

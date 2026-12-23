@@ -893,6 +893,76 @@ export type LightingPulseSpec = {
     scale: number?,
 }
 
+export type ParticleKindName =
+    "rain"
+    | "rain_splash"
+    | "snow"
+    | "firefly"
+    | "ember"
+    | "desert_sand"
+    | "chrysm_sparkle"
+    | "leaf_petal"
+    | "flame_cinder"
+    | "frost_shard"
+    | "arcane_spark"
+    | "holy_mote"
+    | "aura_mote"
+    | "shimmer_glint"
+    | "light_beam"
+    | "star_glimmer"
+
+export type WeatherSpec = {
+    preset: string?,
+    intensity: number?,
+    wind_x: number?,
+    wind_y: number?,
+    tint: number?,
+    tint_rgb: number?,
+    light_gain: number?,
+    enabled: boolean?,
+}
+
+export type WeatherApi = {
+    set: (spec_or_preset: string | WeatherSpec) -> (),
+    clear: () -> (),
+    get: (area_id: number?) -> WeatherSpec,
+    set_area: (area_id: number, spec_or_preset: string | WeatherSpec) -> (),
+    clear_area: (area_id: number) -> (),
+}
+
+export type ParticleEmitSpec = {
+    kind: (ParticleKindName | string)?,
+    layer: ("effect" | "effect_front")?,
+    count: number?,
+    origin_x: number?,
+    origin_y: number?,
+    spread_x: number?,
+    spread_y: number?,
+    speed: number?,
+    size: number?,
+    life_sec: number?,
+    emissive: number?,
+    color: number?,
+    color_rgb: number?,
+    end_color: number?,
+    end_color_rgb: number?,
+    alpha_scale: number?,
+    angle: number?,
+    dir_angle_rad: number?,
+    cone: number?,
+    cone_half_angle_rad: number?,
+    gravity: number?,
+    drag: number?,
+    velocity_aligned: boolean?,
+    world_anchored: boolean?,
+}
+
+export type ParticlesApi = {
+    emit: (spec: ParticleEmitSpec) -> number,
+    clear: () -> (),
+    count: () -> number,
+}
+
 export type LightingApi = {
     pulse: (spec: LightingPulseSpec) -> number,
 }
@@ -913,6 +983,8 @@ declare audio: AudioApi
 declare host: HostApi?
 declare console: ConsoleApi?
 declare render: RenderApi?
+declare weather: WeatherApi
+declare particles: ParticlesApi
 declare events: EventsApi
 declare haptics: HapticsApi
 declare lighting: LightingApi

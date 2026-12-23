@@ -5,6 +5,7 @@
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
+#include "features/cheats/cheat_settings.h"
 #include "features/cheats/cheats.h"
 #include "platform/window/host.h"
 #include "runtime/ui_skin.h"

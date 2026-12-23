@@ -16,6 +16,7 @@
 #include "engine/saves/save_cli.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
+#include "engine/settings/paths.h"
 #include "engine/worker.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
@@ -163,6 +164,11 @@ int RunSession(Session& app, std::chrono::steady_clock::time_point started)
         FatalSessionError(app, SetupFailureMessage(app.CommandName()));
         ShutdownSession(app, 1, "runtime setup failed");
         return 1;
+    }
+    if (app.update_relaunch_pending)
+    {
+        ShutdownSession(app, 0, "relaunching after pending update");
+        return 0;
     }
     if (!PrepareInitialSimOptions(app))
     {

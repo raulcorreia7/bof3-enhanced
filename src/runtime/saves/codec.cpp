@@ -28,7 +28,7 @@ constexpr std::size_t kMaxShortRun = 127U;
 constexpr std::size_t kMinZeroRunBreak = 6U;
 constexpr std::size_t kDeltaPageBytes = 4096U;
 constexpr unsigned kBitsPerByte = 8U;
-constexpr std::size_t kHeaderBytes = sizeof(std::uint32_t);
+constexpr std::size_t kCodecHeaderBytes = sizeof(std::uint32_t);
 
 struct RleRun
 {
@@ -283,18 +283,18 @@ bool CompressWithLz4(std::vector<std::uint64_t>& lz4_state, std::span<const std:
     }
     std::vector<std::uint8_t> compress_fallback;
     const std::span<std::uint8_t> compress_scratch = AllocCodecScratch(
-        scratch, kHeaderBytes + static_cast<std::size_t>(max_dst), compress_fallback);
+        scratch, kCodecHeaderBytes + static_cast<std::size_t>(max_dst), compress_fallback);
     core::WriteInt<std::uint32_t, false>(compress_scratch.data(),
                                          static_cast<std::uint32_t>(raw.size()));
-    const int written =
-        LZ4_compress_fast_extState(lz4_state.data(), reinterpret_cast<const char*>(raw.data()),
-                                   reinterpret_cast<char*>(compress_scratch.data() + kHeaderBytes),
-                                   static_cast<int>(raw.size()), max_dst, 1);
+    const int written = LZ4_compress_fast_extState(
+        lz4_state.data(), reinterpret_cast<const char*>(raw.data()),
+        reinterpret_cast<char*>(compress_scratch.data() + kCodecHeaderBytes),
+        static_cast<int>(raw.size()), max_dst, 1);
     if (written <= 0)
     {
         return false;
     }
-    const std::size_t final_size = kHeaderBytes + static_cast<std::size_t>(written);
+    const std::size_t final_size = kCodecHeaderBytes + static_cast<std::size_t>(written);
     out_compressed.assign(compress_scratch.data(), compress_scratch.data() + final_size);
     return true;
 }
@@ -378,7 +378,7 @@ bool CompressDirtyDelta(std::vector<std::uint64_t>& lz4_state, std::size_t raw_s
                         std::span<const std::uint8_t> dirty_xor,
                         std::vector<std::uint8_t>& out_delta, Arena& scratch)
 {
-    const std::size_t prefix_bytes = kHeaderBytes + bitmap.size();
+    const std::size_t prefix_bytes = kCodecHeaderBytes + bitmap.size();
     const int max_dst = LZ4_compressBound(static_cast<int>(dirty_xor.size()));
     if (max_dst <= 0)
     {
@@ -389,7 +389,7 @@ bool CompressDirtyDelta(std::vector<std::uint64_t>& lz4_state, std::size_t raw_s
         scratch, prefix_bytes + static_cast<std::size_t>(max_dst), compress_fallback);
     core::WriteInt<std::uint32_t, false>(compress_scratch.data(),
                                          static_cast<std::uint32_t>(raw_size));
-    std::memcpy(compress_scratch.data() + kHeaderBytes, bitmap.data(), bitmap.size());
+    std::memcpy(compress_scratch.data() + kCodecHeaderBytes, bitmap.data(), bitmap.size());
     const int written = LZ4_compress_fast_extState(
         lz4_state.data(), reinterpret_cast<const char*>(dirty_xor.data()),
         reinterpret_cast<char*>(compress_scratch.data() + prefix_bytes),
@@ -448,11 +448,11 @@ bool CLZ4DeltaCodec::Encode(std::span<const std::uint8_t> base,
     const std::size_t raw_size = base.size();
     if (raw_size == 0U)
     {
-        out_delta.resize(kHeaderBytes, 0U);
+        out_delta.resize(kCodecHeaderBytes, 0U);
         return true;
     }
     const std::size_t bitmap_bytes = DeltaBitmapBytes(DeltaPageCount(raw_size));
-    const std::size_t prefix_bytes = kHeaderBytes + bitmap_bytes;
+    const std::size_t prefix_bytes = kCodecHeaderBytes + bitmap_bytes;
 
     const ArenaScope scope(scratch);
     std::vector<std::uint8_t> xor_fallback;
@@ -487,7 +487,7 @@ bool CLZ4DeltaCodec::Compress(std::span<const std::uint8_t> raw,
     out_compressed.clear();
     if (raw.empty())
     {
-        out_compressed.resize(kHeaderBytes, 0U);
+        out_compressed.resize(kCodecHeaderBytes, 0U);
         return true;
     }
     if (raw.size() > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
@@ -503,27 +503,27 @@ bool CLZ4DeltaCodec::Decompress(std::span<const std::uint8_t> compressed,
                                 std::vector<std::uint8_t>& out_raw, std::size_t max_output_bytes)
 {
     out_raw.clear();
-    if (compressed.size() < kHeaderBytes)
+    if (compressed.size() < kCodecHeaderBytes)
     {
         return false;
     }
     const auto expected = core::ReadInt<std::uint32_t, false>(compressed.data());
     if (expected == 0U)
     {
-        return compressed.size() == kHeaderBytes;
+        return compressed.size() == kCodecHeaderBytes;
     }
     const std::size_t cap =
         std::min(max_output_bytes, static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE));
     if (static_cast<std::size_t>(expected) > cap ||
-        compressed.size() - kHeaderBytes > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
+        compressed.size() - kCodecHeaderBytes > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
     {
         return false;
     }
     out_raw.resize(expected);
     const int decoded = LZ4_decompress_safe(
-        reinterpret_cast<const char*>(compressed.data() + kHeaderBytes),
-        reinterpret_cast<char*>(out_raw.data()), static_cast<int>(compressed.size() - kHeaderBytes),
-        static_cast<int>(expected));
+        reinterpret_cast<const char*>(compressed.data() + kCodecHeaderBytes),
+        reinterpret_cast<char*>(out_raw.data()),
+        static_cast<int>(compressed.size() - kCodecHeaderBytes), static_cast<int>(expected));
     if (decoded < 0 || std::cmp_not_equal(decoded, expected))
     {
         out_raw.clear();
@@ -535,7 +535,7 @@ bool CLZ4DeltaCodec::Decompress(std::span<const std::uint8_t> compressed,
 bool CLZ4DeltaCodec::ApplyInPlace(std::span<std::uint8_t> state,
                                   std::span<const std::uint8_t> delta)
 {
-    if (delta.size() < kHeaderBytes)
+    if (delta.size() < kCodecHeaderBytes)
     {
         return false;
     }
@@ -546,22 +546,22 @@ bool CLZ4DeltaCodec::ApplyInPlace(std::span<std::uint8_t> state,
     }
     if (expected == 0U)
     {
-        return delta.size() == kHeaderBytes;
+        return delta.size() == kCodecHeaderBytes;
     }
     if (expected > static_cast<std::uint32_t>(LZ4_MAX_INPUT_SIZE) ||
-        delta.size() - kHeaderBytes > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
+        delta.size() - kCodecHeaderBytes > static_cast<std::size_t>(LZ4_MAX_INPUT_SIZE))
     {
         return false;
     }
     const std::size_t page_count = DeltaPageCount(expected);
     const std::size_t bitmap_bytes = DeltaBitmapBytes(page_count);
-    const std::size_t prefix_bytes = kHeaderBytes + bitmap_bytes;
+    const std::size_t prefix_bytes = kCodecHeaderBytes + bitmap_bytes;
     if (delta.size() < prefix_bytes)
     {
         return false;
     }
 
-    const std::uint8_t* const bitmap = delta.data() + kHeaderBytes;
+    const std::uint8_t* const bitmap = delta.data() + kCodecHeaderBytes;
     const std::size_t last_page = page_count - 1U;
     const std::size_t last_page_len = expected - (last_page * kDeltaPageBytes);
     std::size_t dirty_bytes = 0U;

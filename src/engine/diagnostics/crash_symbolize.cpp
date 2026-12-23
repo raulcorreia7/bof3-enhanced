@@ -29,8 +29,8 @@ namespace runtime
 namespace
 {
 
-constexpr std::size_t kHexPtrWidth = sizeof(std::uintptr_t) * 2U;
-constexpr std::size_t kHexBase = 16U;
+constexpr std::size_t kSymHexPtrWidth = sizeof(std::uintptr_t) * 2U;
+constexpr std::size_t kSymHexBase = 16U;
 constexpr std::string_view kSymbolsMarker = "\nSymbols:\n";
 
 struct ParsedBacktrace
@@ -64,7 +64,7 @@ bool ParseHexUintPtr(std::string_view text, std::uintptr_t& out) noexcept
         return false;
     }
     const auto [end, ec] =
-        std::from_chars(text.data(), text.data() + text.size(), out, static_cast<int>(kHexBase));
+        std::from_chars(text.data(), text.data() + text.size(), out, static_cast<int>(kSymHexBase));
     return ec == std::errc{} && end == text.data() + text.size();
 }
 
@@ -150,11 +150,11 @@ std::string FormatSymbolizedSection(std::span<const core::SymbolizedFrame> frame
         if (f.resolved)
         {
             out += std::format("#{:02} {} + 0x{:x} [0x{:0{}x}]\n", i, f.symbol, f.offset, f.address,
-                               kHexPtrWidth);
+                               kSymHexPtrWidth);
         }
         else
         {
-            out += std::format("#{:02} [0x{:0{}x}]\n", i, f.address, kHexPtrWidth);
+            out += std::format("#{:02} [0x{:0{}x}]\n", i, f.address, kSymHexPtrWidth);
         }
     }
     return out;

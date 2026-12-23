@@ -10,6 +10,7 @@ set(_engine_sources
     feedback/feedback.cpp
     input/input_script.cpp
     input/keybindings.cpp
+    media/brightmap_rules.cpp
     media/image_decode.cpp
     media/texture_decode_cache.cpp
     native_mod_loader.cpp
@@ -52,6 +53,7 @@ set(_engine_headers
     input/keybindings.h
     localization.h
     lru_cache.h
+    media/brightmap_rules.h
     media/image_decode.h
     media/opening.h
     media/texture_decode_cache.h
@@ -77,9 +79,16 @@ if(ENHANCED_HAS_SDL)
         utf8.cpp
         diagnostics/audio_recorder.cpp
         feedback/feedback_sinks.cpp
+        feedback/visual_feedback.cpp
         input/actions.cpp
         diagnostics/observe.cpp
         diagnostics/spu_log.cpp
+        visuals/mechanic_catalog.cpp
+    )
+    list(
+        APPEND _engine_headers
+        feedback/visual_feedback.h
+        visuals/mechanic_catalog.h
     )
 endif()
 
@@ -126,19 +135,15 @@ if(ENHANCED_HAS_SDL)
         PUBLIC bof3_frontend bof3_digest_log
         PRIVATE SDL3::SDL3 bof3_stb bof3_post_filters bof3_tex_upscale
     )
+    target_compile_definitions(bof3_engine PUBLIC ENGINE_HAS_SDL=1)
 endif()
-if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-    target_precompile_headers(
-        bof3_engine
-        PRIVATE
-            "$<$<COMPILE_LANGUAGE:CXX>:<algorithm>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<cstdint>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<memory>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<string>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<string_view>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<vector>>"
-    )
-endif()
+bof3_enable_stl_pch(
+    bof3_engine
+    <chrono>
+    "api/runtime/gameplay.h"
+    "base/log.h"
+    "engine/settings/options.h"
+)
 
 if(BOF3_PK4 AND BOF3_ENHANCED)
     target_sources(

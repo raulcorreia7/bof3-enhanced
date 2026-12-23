@@ -285,6 +285,34 @@ const ui::Row* FindRow(const std::vector<ui::Row>& rows, std::string_view id)
     return index ? &rows[*index] : nullptr;
 }
 
+void CheckUpdatesAndModRootPages(const ui::PageRegistry& registry, ui::MenuContext& ctx)
+{
+    const ui::BuiltPage updates = registry.BuildPage("system.updates", ctx);
+    CHECK(FindRow(updates.rows, "mod.setting.0.6") == nullptr);
+    CHECK(FindRow(updates.rows, "updates.channel_selector") != nullptr);
+    CHECK(FindRow(updates.rows, "updates.status") != nullptr);
+    CHECK(FindRow(updates.rows, "action:updates_check") != nullptr);
+    CHECK(FindRow(updates.rows, "action:updates_stage_next_launch") != nullptr);
+    CHECK(FindRow(updates.rows, "action:updates_force_reinstall") == nullptr);
+    CHECK(FindRow(updates.rows, "action:updates_verify_files") != nullptr);
+    ui::MenuContext updates_adv_ctx = ctx;
+    updates_adv_ctx.expander_open = [](std::string_view key, bool fallback)
+    { return key == "system.updates:advanced" ? true : fallback; };
+    const ui::BuiltPage updates_adv = registry.BuildPage("system.updates", updates_adv_ctx);
+    CHECK(FindRow(updates_adv.rows, "action:updates_force_reinstall") != nullptr);
+    const ui::Row* version_row = FindRow(updates.rows, "updates.version");
+    CHECK(version_row != nullptr);
+    if (version_row != nullptr)
+    {
+        CHECK(version_row->label.find(runtime::GetBuildInfo().version) != std::string::npos);
+    }
+    const ui::BuiltPage root = registry.BuildPage("mod.0", ctx);
+    CHECK(FindRow(root.rows, "mod.toggle.0") != nullptr);
+    CHECK(FindRow(root.rows, "mod.setting.0.0") != nullptr);
+    CHECK(FindRow(root.rows, "mod.setting.0.6") != nullptr);
+    CHECK(FindRow(root.rows, "mod.setting.0.1") == nullptr);
+}
+
 void CheckPlacedAudioAndCollision(const ui::PageRegistry& registry, ui::MenuContext& ctx)
 {
     const ui::BuiltPage audio = registry.BuildPage("audio", ctx);
@@ -317,19 +345,7 @@ void CheckPlacedAudioAndCollision(const ui::PageRegistry& registry, ui::MenuCont
     CHECK(FindRow(tools.rows, "mod.setting.0.3") != nullptr);
     CHECK(FindRow(tools.rows, "mod.setting.0.4") == nullptr);
     CHECK(FindRow(tools.rows, "link:mod.0.page.subpage") != nullptr);
-    const ui::BuiltPage updates = registry.BuildPage("system.updates", ctx);
-    CHECK(FindRow(updates.rows, "mod.setting.0.6") == nullptr);
-    const ui::Row* version_row = FindRow(updates.rows, "updates.version");
-    CHECK(version_row != nullptr);
-    if (version_row != nullptr)
-    {
-        CHECK(version_row->label.find(runtime::GetBuildInfo().version) != std::string::npos);
-    }
-    const ui::BuiltPage root = registry.BuildPage("mod.0", ctx);
-    CHECK(FindRow(root.rows, "mod.toggle.0") != nullptr);
-    CHECK(FindRow(root.rows, "mod.setting.0.0") != nullptr);
-    CHECK(FindRow(root.rows, "mod.setting.0.6") != nullptr);
-    CHECK(FindRow(root.rows, "mod.setting.0.1") == nullptr);
+    CheckUpdatesAndModRootPages(registry, ctx);
 }
 
 void CheckModVisibilityDisableAndRemoval(ModContributorFixture& fx)
@@ -613,10 +629,10 @@ void TestAtmosphereDisplay()
     const auto& preset = model.sub_rows.front();
     CheckPresets(preset);
     preset.set(2);
-    CheckAtmospherePresetValues(settings, 2, 2, 1, 0, 2, 0);
+    CheckAtmospherePresetValues(settings, 2, 2, 1, 0, 0, 0);
     CHECK(settings.color_grade == 0);
     preset.set(3);
-    CheckAtmospherePresetValues(settings, 3, 2, 1, 1, 2, 1);
+    CheckAtmospherePresetValues(settings, 3, 2, 1, 1, 0, 1);
     CHECK(settings.color_grade == 0);
     slider->set(145);
     CHECK(preset.get() > preset.max);
@@ -749,9 +765,13 @@ void CheckCheatsGrouping(OverlayState& ov, ui::Model& model)
     ui::detail::BuildMenuModel(ov, model);
     CHECK(model.sub_title == "Balance & Scaling");
     CHECK(model.sub_breadcrumb == "Gameplay");
-    CHECK(std::ranges::find(model.sub_rows, "cheats.rng_mode", &ui::Row::setting_id) !=
+    CHECK(std::ranges::find(model.sub_rows, "cheats.scaling_preset", &ui::Row::setting_id) !=
           model.sub_rows.end());
     CHECK(std::ranges::find(model.sub_rows, "qol.fast_run", &ui::Row::setting_id) ==
+          model.sub_rows.end());
+    ui::detail::NavigateMenuPage(ov, "gameplay.balance.survival");
+    ui::detail::BuildMenuModel(ov, model);
+    CHECK(std::ranges::find(model.sub_rows, "cheats.rng_mode", &ui::Row::setting_id) !=
           model.sub_rows.end());
 }
 
@@ -927,7 +947,8 @@ void CheckChoiceRowFullScroll(const ui::Canvas& canvas, OverlayState& ov, std::s
 
 void CheckRenderingChoicesScroll(const ui::Canvas& canvas, OverlayState& ov)
 {
-    CheckChoiceRowFullScroll(canvas, ov, "Texture Filter", 4U);
+    CheckChoiceRowFullScroll(canvas, ov, "Texture Filter", 5U);
+    CheckChoiceRowFullScroll(canvas, ov, "Pixel Art Smoothing", 4U);
     CheckChoiceRowFullScroll(canvas, ov, "Texture Scaling", 5U);
     CheckChoiceRowFullScroll(canvas, ov, "Texture Policy", 4U);
     CheckChoiceRowFullScroll(canvas, ov, "Anti-Aliasing", 4U);
@@ -962,7 +983,7 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(has_sub("Post AA"));
     CHECK(has_sub("Display Effect"));
     CHECK(has_sub("Texture Filter") && has_sub("Texture Policy") && has_sub("Precise Geometry"));
-    CheckChoiceRowFullScroll(canvas, ov, "Output Filter", 8U);
+    CheckChoiceRowFullScroll(canvas, ov, "Output Filter", 9U);
     ov.menu.expanders["display.rendering:advanced"] = true;
     ui::detail::BuildMenuModel(ov, model);
     CHECK(has_sub("Motion Smoothing"));

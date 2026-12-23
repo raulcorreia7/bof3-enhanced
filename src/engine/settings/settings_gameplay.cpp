@@ -4,8 +4,8 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
-#include "features/cheats/cheats.h"
-#include "runtime/machine.h"
+#include "features/cheats/cheat_settings.h"
+#include "runtime/gameplay.h"
 
 #include <array>
 #include <cstddef>
@@ -60,6 +60,15 @@ template <std::size_t Slot> void SetRadialSlot(Settings& s, std::string_view v)
     s.radial_slots[Slot] = std::string(v);
 }
 
+constexpr std::array<ChoiceOption, 6> kFeedbackPresetChoices = {{
+    {"vanilla_off", "Vanilla (Off)", static_cast<int>(FeedbackPreset::VanillaOff)},
+    {"subtle_tactile", "Subtle Tactile", static_cast<int>(FeedbackPreset::SubtleTactile)},
+    {"modern_impact", "Modern Impact", static_cast<int>(FeedbackPreset::ModernImpact)},
+    {"arcade_heavy", "Arcade Heavy", static_cast<int>(FeedbackPreset::ArcadeHeavy)},
+    {"haptics_only", "Haptics Only", static_cast<int>(FeedbackPreset::HapticsOnly)},
+    {"custom", "Custom", static_cast<int>(FeedbackPreset::Custom)},
+}};
+
 constexpr std::array<ChoiceOption, 4> kMessageSpeedChoices = {{
     {"1", "1x", 1},
     {"2", "2x", 2},
@@ -68,10 +77,10 @@ constexpr std::array<ChoiceOption, 4> kMessageSpeedChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 4> kRngChoices = {{
-    {"original", "Original (PS1)", static_cast<int>(runtime::RngMode::Original)},
+    {"original", "Legacy (PS1)", static_cast<int>(runtime::RngMode::Original)},
     {"modern", "Modern (Fair)", static_cast<int>(runtime::RngMode::Modern)},
-    {"lucky", "Lucky (Generous)", static_cast<int>(runtime::RngMode::Lucky)},
-    {"raw_modern", "Modern (Unbiased)", static_cast<int>(runtime::RngMode::RawModern)},
+    {"lucky", "Lucky (Assisted)", static_cast<int>(runtime::RngMode::Lucky)},
+    {"raw_modern", "Modern (xoshiro)", static_cast<int>(runtime::RngMode::RawModern)},
 }};
 
 constexpr std::array<ChoiceOption, 4> kGlyphStyleChoices = {{
@@ -333,7 +342,8 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Fast Loading Turbo",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Speed up area and battle loading screens automatically",
+        .help = "Accelerate pure area, menu, and archive loads only; never speeds up gameplay, "
+                "battles, or transitions",
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::loading_turbo>,
         .set_bool = &SetBoolField<&Settings::loading_turbo>,
@@ -396,9 +406,9 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Random Rolls",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Original (PS1) uses the retail generator; Modern (Fair) adds xoshiro256++ and "
-                "built-in bad-luck protection; Lucky (Generous) boosts player-favored rolls and "
-                "fast pity; Modern (Unbiased) uses pure xoshiro256++ with no pity modifiers",
+        .help = "Legacy (PS1) uses the retail LCG; Modern (Fair) adds stateful xoshiro256++ and "
+                "gentle smoothing/pity; Lucky (Assisted) adds restrained player-favored rolls and "
+                "faster pity; Modern (xoshiro) uses pure unbiased stateful xoshiro256++",
         .default_int = static_cast<int>(runtime::RngMode::Original),
         .choices = kRngChoices,
         .get_int = &GetRngModeField,
@@ -522,6 +532,43 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .choices = kGlyphStyleChoices,
         .get_int = &GetIntField<&Settings::glyph_style>,
         .set_int = &SetIntField<&Settings::glyph_style>,
+    },
+    {
+        .id = "feedback.preset",
+        .type = SettingType::Choice,
+        .section = "feedback",
+        .key = "preset",
+        .config_section = "controls.options",
+        .config_key = "feedback_preset",
+        .menu_page = SettingPage::Controls,
+        .menu_tier = SettingTier::Basic,
+        .label = "Feedback Preset",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .save_in_bulk = false,
+        .help = "Curated preset for controller vibration, screen shake, categories, and impact "
+                "audio ducking",
+        .default_int = static_cast<int>(FeedbackPreset::VanillaOff),
+        .choices = kFeedbackPresetChoices,
+        .get_int = &DetectFeedbackPreset,
+        .set_int = &ApplyFeedbackPreset,
+    },
+    {
+        .id = "feedback.audio_ducking",
+        .type = SettingType::Bool,
+        .section = "feedback",
+        .key = "audio_ducking",
+        .config_section = "controls.options",
+        .config_key = "feedback_audio_ducking",
+        .menu_page = SettingPage::Controls,
+        .menu_tier = SettingTier::Basic,
+        .label = "Impact Audio Ducking",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Briefly duck background music during critical hits, boss roars, and dragon shifts",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::feedback_audio_ducking>,
+        .set_bool = &SetBoolField<&Settings::feedback_audio_ducking>,
     },
     {
         .id = "gameplay.vibration_strength",
@@ -700,6 +747,20 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .default_bool = true,
         .get_bool = &GetBoolField<&Settings::touch_haptics>,
         .set_bool = &SetBoolField<&Settings::touch_haptics>,
+    },
+    {
+        .id = "gameplay.touch_auto_dim",
+        .type = SettingType::Bool,
+        .section = "gameplay",
+        .key = "touch_auto_dim",
+        .menu_page = SettingPage::Controls,
+        .menu_tier = SettingTier::Basic,
+        .label = "Touch Idle Auto-Dim",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Gently dim touch controls after a few seconds without touch input",
+        .default_bool = true,
+        .get_bool = &GetBoolField<&Settings::touch_auto_dim>,
+        .set_bool = &SetBoolField<&Settings::touch_auto_dim>,
     },
     {
         .id = "saves.card1",

@@ -8,9 +8,11 @@
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
 #include "features/cheats/cheats.h"
+#include "platform/input/pad_input.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/dev_room.h"
+#include "runtime/gameplay.h"
 #include "ui/menu/mod_menu_contributor.h"
 #include "ui/menu/setting_row.h"
 #include "ui/menu/ui_registry.h"
@@ -29,6 +31,7 @@
 #include <functional>
 #include <initializer_list>
 #include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -138,7 +141,8 @@ void AddLanguageRow(OverlayState& ov, ui::PageBuilder& builder)
         translated == kLabel ? std::string(kLabel) : std::format("{} / {}", kLabel, translated);
     const auto help = ov.localization.Text(
         "action.language.help",
-        "Change the menu language. Game dialogue stays in its original language.");
+        "Change the menu and in-game text language (items, equipment, abilities, characters, "
+        "masters, areas). Story dialogue uses localization/ tables or imported regional discs.");
     ui::Row row = ui::Choice(
         std::move(label), ov.cfg.languages, ov.cfg.language_index,
         [&ov](int index)
@@ -594,6 +598,33 @@ void AddResetAllRow(OverlayState& ov, ui::PageBuilder& builder)
     builder.Add(std::move(reset));
 }
 
+} // namespace
+
+std::string ActivePresetSummaryLabel(std::string_view setting_id, const Settings& settings)
+{
+    const SettingSpec* spec = FindSetting(setting_id);
+    if (spec == nullptr || spec->choices.empty() || spec->get_int == nullptr)
+    {
+        return "Custom";
+    }
+    const int idx = ChoiceIndexForValue(*spec, spec->get_int(settings));
+    return std::string(spec->choices[static_cast<std::size_t>(idx)].label);
+}
+
+namespace
+{
+void AppendPresetSummaryPill(ui::PageBuilder& builder, std::string id, std::string title,
+                             std::string_view setting_id, const Settings& settings,
+                             std::string help)
+{
+    const std::string preset_label = ActivePresetSummaryLabel(setting_id, settings);
+    ui::Row pill = ui::Header(std::move(title));
+    pill.id = std::move(id);
+    pill.help = std::move(help);
+    pill.badges.push_back(preset_label);
+    builder.Add(std::move(pill));
+}
+
 void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
     if (context.overlay == nullptr || context.settings == nullptr)
@@ -604,9 +635,11 @@ void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     const bool locked = AssistsLocked(ov);
     if (!locked)
     {
+        AppendPresetSummaryPill(builder, "gameplay.preset_pill", "Active Gameplay Preset",
+                                "gameplay.mode_preset", *context.settings,
+                                "Current gameplay profile detected from active options.");
         builder.Group("General", "group:general");
         (void)builder.Setting("gameplay.mode_preset");
-        (void)builder.Setting("cheats.dragon_trial");
         (void)builder.Setting("qol.message_speed");
         (void)builder.Setting("qol.fast_forward_speed");
         (void)builder.Setting("qol.battle_fast_forward");
@@ -650,6 +683,9 @@ void BuildDisplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     OverlayState& ov = *context.overlay;
     Settings& st = *context.settings;
+    AppendPresetSummaryPill(builder, "display.preset_pill", "Active Look Preset",
+                            "video.look_preset", st,
+                            "Current visual preset detected from active display options.");
     builder.Group("Look", "group:look");
     (void)builder.Setting("video.look_preset");
     builder.EndGroup();
@@ -678,6 +714,7 @@ void BuildDisplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
             [&ov] { ResetSettingsGroup(ov, "display", "Display settings reset to defaults"); }, {},
             "Reset every Display setting to its default?"));
     reset.id = "action:reset_display";
+    reset.badges.emplace_back("Page");
     builder.Add(std::move(reset));
     builder.ModifiedFilter();
 }
@@ -689,7 +726,14 @@ void BuildAudioPage(ui::PageBuilder& builder, ui::MenuContext& context)
         return;
     }
     OverlayState& ov = *context.overlay;
+    if (context.settings != nullptr)
+    {
+        AppendPresetSummaryPill(builder, "audio.preset_pill", "Active Sound DSP Preset",
+                                "audio.preset", *context.settings,
+                                "Current DSP preset detected from active audio options.");
+    }
     AppendSchemaSettings(builder, context, "audio");
+    builder.FlushAdvanced();
     ui::Row reset =
         LocalizeAction(ov.localization, "action.reset_sound",
                        ui::Action(
@@ -697,6 +741,7 @@ void BuildAudioPage(ui::PageBuilder& builder, ui::MenuContext& context)
                            { ResetSettingsGroup(ov, "audio", "Audio settings reset to defaults"); },
                            {}, "Reset every Audio setting to its default?"));
     reset.id = "action:reset_sound";
+    reset.badges.emplace_back("Page");
     builder.Add(std::move(reset));
     builder.ModifiedFilter();
 }
@@ -715,11 +760,13 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.EndGroup();
     builder.Group("Options", "group:options");
     (void)builder.Setting("gameplay.glyph_style");
+    (void)builder.Setting("feedback.preset");
     (void)builder.Setting("gameplay.vibration_strength");
     (void)builder.Setting("gameplay.vibration_combat");
     (void)builder.Setting("gameplay.vibration_field");
     (void)builder.Setting("gameplay.vibration_ui");
     (void)builder.Setting("gameplay.screen_shake");
+    (void)builder.Setting("feedback.audio_ducking");
     if (ov.cfg.test_feedback)
     {
         ui::Row test_row = ui::Action(
@@ -731,8 +778,12 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     (void)builder.Setting("gameplay.turbo_confirm");
     LinkIfVisible(builder, context, "controls.sticks", {},
                   [ov_ptr = context.overlay] { return SticksModifiedSummary(ov_ptr); });
-    LinkWithModifiedSummary(builder, context, "controls.touch");
+    if (platform::IsTouchFirstPlatform())
+    {
+        LinkWithModifiedSummary(builder, context, "controls.touch");
+    }
     builder.EndGroup();
+    builder.FlushAdvanced();
     ui::Row reset = LocalizeAction(ov.localization, "action.reset_controls",
                                    ui::Action(
                                        "Reset Controls", [&ov] { ResetBindings(ov); }, {},
@@ -1026,6 +1077,9 @@ void BuildPartyToolsPage(ui::PageBuilder& builder, ui::MenuContext& context)
         LinkIfVisible(builder, context, "gameplay.party_editor");
         builder.EndGroup();
     }
+    builder.Group("Party & Progression", "group:party_progression");
+    (void)builder.Setting("cheats.party_change_anywhere");
+    builder.EndGroup();
     builder.Group("Level Lock", "group:level_lock");
     BuildCheatsLevelLockPage(builder, context);
     builder.EndGroup();
@@ -1179,31 +1233,116 @@ void BuildAchievementsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.EndGroup();
 }
 
-void AppendInstalledBuildGroup(ui::PageBuilder& builder)
+void AppendCompactBuildRows(ui::PageBuilder& builder, std::string_view prefix)
 {
     const BuildInfo& build = GetBuildInfo();
     const RuntimeModuleInfo mod = GetActiveGameModuleInfo();
-    const std::string_view mod_commit = mod.git_commit.empty() ? std::string_view(build.git_commit)
-                                                               : std::string_view(mod.git_commit);
-    const std::string_view decomp_commit = mod.decomp_git_commit.empty()
-                                               ? std::string_view(build.decomp_git_commit)
-                                               : std::string_view(mod.decomp_git_commit);
-    builder.Group("Installed Build", "group:installed_build");
-    ui::Row version = ui::Header(std::format("Engine v{} ({})", build.version, build.git_commit));
-    version.id = "updates.version";
-    version.help =
-        "Current engine version and commit. Start bof3-launcher to check for and install "
-        "updates.";
+    const ResolvedBuildCommits commits = ResolveBuildCommits(build, mod);
+    ui::Row version =
+        ui::Header(std::format("Engine {}", FormatDisplayVersion(build.version, build.git_commit)));
+    version.id = std::format("{}.version", prefix);
+    version.help = "Current engine version and commit.";
     builder.Add(std::move(version));
-    ui::Row mod_row = ui::Header(
-        std::format("Game module {} ({}, ABI {})", mod.version, mod_commit, mod.abi_version));
-    mod_row.id = "updates.game_module";
+    ui::Row mod_row = ui::Header(std::format("Game module {} ({}, ABI {})", mod.version,
+                                             commits.module_commit, mod.abi_version));
+    mod_row.id = std::format("{}.game_module", prefix);
     mod_row.help = "Loaded game module version, commit, and ABI version.";
     builder.Add(std::move(mod_row));
-    ui::Row decomp_row = ui::Header(std::format("Decomp {}", decomp_commit));
-    decomp_row.id = "updates.decomp";
+    ui::Row decomp_row = ui::Header(std::format("Decomp {}", commits.decomp_commit));
+    decomp_row.id = std::format("{}.decomp", prefix);
     decomp_row.help = "Pinned PlayStation decompilation commit.";
     builder.Add(std::move(decomp_row));
+}
+
+void AppendInstalledBuildGroup(ui::PageBuilder& builder, OverlayState& ov)
+{
+    builder.Group("Status & Installed Build", "group:installed_build");
+    ui::Row status_row =
+        ui::Header(ov.cfg.update_status ? ov.cfg.update_status() : std::string("Status: Ready"));
+    status_row.id = "updates.status";
+    status_row.help = "Current updater state and any pending update staged for next launch.";
+    builder.Add(std::move(status_row));
+    AppendCompactBuildRows(builder, "updates");
+    builder.EndGroup();
+}
+
+void AppendUpdateChannelRow(ui::PageBuilder& builder, OverlayState& ov)
+{
+    static constexpr std::array<std::string_view, 3> kChannels = {"stable", "beta", "dev"};
+    ui::Row row;
+    row.kind = ui::Row::Kind::Value;
+    row.id = "updates.channel_selector";
+    row.label = "Release Channel";
+    row.help = "Select update release channel: Stable, Beta, or Dev.";
+    row.min = 0;
+    row.max = static_cast<int>(kChannels.size()) - 1;
+    row.step = 1;
+    row.options = {"Stable", "Beta", "Dev"};
+    row.get = [&ov]
+    {
+        if (ov.cfg.settings == nullptr)
+        {
+            return 0;
+        }
+        const auto it = std::ranges::find(std::span<const std::string_view>(kChannels),
+                                          ov.cfg.settings->update_channel);
+        return it == std::span<const std::string_view>(kChannels).end()
+                   ? 0
+                   : static_cast<int>(it - std::span<const std::string_view>(kChannels).begin());
+    };
+    row.set = [&ov](int value)
+    {
+        if (ov.cfg.settings == nullptr)
+        {
+            return;
+        }
+        const auto idx =
+            static_cast<std::size_t>(std::clamp(value, 0, static_cast<int>(kChannels.size()) - 1));
+        ov.cfg.settings->update_channel = std::string(kChannels[idx]);
+        SaveCurrentSettings(ov);
+    };
+    builder.Add(std::move(row));
+}
+
+void AppendUpdateActionRow(ui::PageBuilder& builder, OverlayState& ov, std::string id,
+                           std::string label, std::string help, std::function<void()> callback,
+                           std::string toast_msg, std::string confirm = {})
+{
+    ui::Row row;
+    row.kind = ui::Row::Kind::Action;
+    row.id = std::move(id);
+    row.label = std::move(label);
+    row.help = std::move(help);
+    row.confirm = std::move(confirm);
+    row.enabled = static_cast<bool>(callback);
+    row.run = [&ov, fn = std::move(callback), msg = std::move(toast_msg)]
+    {
+        if (fn)
+        {
+            fn();
+            PushToast(ov, msg, ActiveTheme(ov).accent);
+        }
+        else
+        {
+            PushToast(ov, "Use bof3-launcher to run updates.", ActiveTheme(ov).text_secondary);
+        }
+    };
+    builder.Add(std::move(row));
+}
+
+void AppendUpdateActionsGroup(ui::PageBuilder& builder, OverlayState& ov)
+{
+    builder.Group("Update Actions", "group:update_actions");
+    AppendUpdateActionRow(builder, ov, "action:updates_check", "Check for Updates",
+                          "Check the selected release channel for a newer version.",
+                          ov.cfg.update_check_async, "Checking for updates...");
+    AppendUpdateActionRow(builder, ov, "action:updates_stage_next_launch", "Stage for Next Launch",
+                          "Download, verify, and prepare an update to apply on the next launch.",
+                          ov.cfg.update_stage_next_launch_async,
+                          "Staging update for next launch...");
+    AppendUpdateActionRow(builder, ov, "action:updates_verify_files", "Verify Files",
+                          "Verify installation integrity and any staged next-launch update.",
+                          ov.cfg.update_verify_files_async, "Verifying files...");
     builder.EndGroup();
 }
 
@@ -1213,7 +1352,11 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     {
         return;
     }
-    builder.Group("Updates", "group:updates");
+    OverlayState& ov = *context.overlay;
+    AppendUpdateActionsGroup(builder, ov);
+    AppendInstalledBuildGroup(builder, ov);
+    builder.Group("Preferences", "group:updates");
+    AppendUpdateChannelRow(builder, ov);
     (void)builder.Setting("updates.check_automatically");
     (void)builder.Setting("updates.prompt_enabled");
     (void)builder.Setting("updates.auto_apply");
@@ -1223,10 +1366,15 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.EndGroup();
     const bool show_adv =
         context.expander_open ? context.expander_open("system.updates:advanced", false) : false;
-    builder.Expander("Advanced Sources", "system.updates:advanced", false, {},
-                     [] { return std::string("Channels & custom URLs"); });
+    builder.Expander("Recovery & Advanced Sources", "system.updates:advanced", false, {},
+                     [] { return std::string("Repair & custom URLs"); });
     if (show_adv)
     {
+        AppendUpdateActionRow(
+            builder, ov, "action:updates_force_reinstall", "Force Reinstall / Repair",
+            "Re-download and SHA-256 verify even if already on the latest version.",
+            ov.cfg.update_force_reinstall_async, "Starting force reinstall...",
+            "Re-download and SHA-256 verify this installation? Saves and settings are kept.");
         (void)builder.Setting("updates.channel");
         (void)builder.Setting("updates.target");
         (void)builder.Setting("updates.repository");
@@ -1239,7 +1387,6 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
         (void)builder.Setting("content.manifest_file");
         (void)builder.Setting("content.allow_custom_source");
     }
-    AppendInstalledBuildGroup(builder);
 }
 
 void BuildLanguagesPage(ui::PageBuilder& builder, ui::MenuContext& context)
@@ -1251,9 +1398,22 @@ void BuildLanguagesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     OverlayState& ov = *context.overlay;
     builder.Group("Language", "group:language");
     AddLanguageRow(ov, builder);
+    const bool game_text_active = ov.localization.ContainsPrefix("game.") ||
+                                  ov.localization.ContainsPrefix("master.") ||
+                                  ov.localization.ContainsPrefix("area.");
+    ui::Row game_status =
+        ui::Header(std::format("Game Text: {}", game_text_active ? "Active" : "Menu only"));
+    game_status.id = "languages.game_text_status";
+    game_status.help =
+        "Shows whether translated in-game tables ([game.*], [master], [area]) are active. "
+        "Place override tables under localization/ or import regional story dialogue with "
+        "tools/import_localization.py.";
+    builder.Add(std::move(game_status));
     ui::Row packs = ui::Header("Language Packs");
     packs.id = "languages.packs";
-    packs.help = "Language pack catalogs load from languages/languages.pk4 next to the executable.";
+    packs.help = "Language pack catalogs load from languages/languages.pk4 next to the executable. "
+                 "Modular override tables load from localization/ and story dialogue can be "
+                 "imported from regional discs via tools/import_localization.py.";
     builder.Add(std::move(packs));
     builder.EndGroup();
 }
@@ -1291,20 +1451,17 @@ void BuildDiagnosticsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     AppendGpuCapabilityRow(builder);
     const BuildInfo& build = GetBuildInfo();
     const RuntimeModuleInfo mod = GetActiveGameModuleInfo();
-    const std::string_view mod_commit = mod.git_commit.empty() ? std::string_view(build.git_commit)
-                                                               : std::string_view(mod.git_commit);
-    const std::string_view decomp_commit = mod.decomp_git_commit.empty()
-                                               ? std::string_view(build.decomp_git_commit)
-                                               : std::string_view(mod.decomp_git_commit);
+    const ResolvedBuildCommits commits = ResolveBuildCommits(build, mod);
     builder.Group("Build & Modules", "group:build_modules");
-    ui::Row eng_row = ui::Header(std::format("Engine v{} ({})", build.version, build.git_commit));
+    ui::Row eng_row =
+        ui::Header(std::format("Engine {}", FormatDisplayVersion(build.version, build.git_commit)));
     eng_row.id = "diag.engine";
     builder.Add(std::move(eng_row));
-    ui::Row gm_row =
-        ui::Header(std::format("Module {} ({}, ABI {})", mod.version, mod_commit, mod.abi_version));
+    ui::Row gm_row = ui::Header(
+        std::format("Module {} ({}, ABI {})", mod.version, commits.module_commit, mod.abi_version));
     gm_row.id = "diag.game_module";
     builder.Add(std::move(gm_row));
-    ui::Row dec_row = ui::Header(std::format("Decomp {}", decomp_commit));
+    ui::Row dec_row = ui::Header(std::format("Decomp {}", commits.decomp_commit));
     dec_row.id = "diag.decomp";
     builder.Add(std::move(dec_row));
     builder.EndGroup();
@@ -1368,10 +1525,56 @@ void AppendDevRoomActions(ui::PageBuilder& builder, OverlayState& ov)
                                svc->diagnostics(diag) && diag.in_world_room;
     AddDevRoomWarpRow(builder, ov, svc, in_world_room);
     ui::Row workbench = ui::Action(
-        "Open Dev Room Workbench", [&ov] { OpenDevRoom(ov); }, {}, {},
+        "Open Workbench (F9)", [&ov] { OpenDevRoom(ov); }, {}, {},
         "Inspect areas, battles, bosses, items, abilities, party, flags, and live state.");
     workbench.id = "action:dev_room_overlay";
     builder.Add(std::move(workbench));
+}
+
+void AppendDevLiveToolToggles(ui::PageBuilder& builder, OverlayState& ov)
+{
+    ui::Row console = ui::Action(
+        "Toggle Dev Console (~)",
+        [&ov]
+        {
+            if (ov.mode == OverlayMode::Console)
+            {
+                CloseAllMenus(ov);
+                return;
+            }
+            OpenConsole(ov);
+        },
+        [&ov] { return std::string(ov.mode == OverlayMode::Console ? "Open" : "Closed"); }, {},
+        "Open or close the live command and log console.");
+    console.id = "action:dev_console_toggle";
+    builder.Add(std::move(console));
+    ui::Row profiler = ui::Action(
+        "Toggle Profiler HUD (F10)",
+        [&ov]
+        {
+            ov.dev_hud.profiler_visible = !ov.dev_hud.profiler_visible;
+            PushToast(ov,
+                      ov.dev_hud.profiler_visible ? "Profiler HUD enabled" : "Profiler HUD hidden",
+                      ActiveTheme(ov).accent);
+        },
+        [&ov] { return std::string(ov.dev_hud.profiler_visible ? "On" : "Off"); }, {},
+        "Show or hide the live frame-time sparkline and GPU counters.");
+    profiler.id = "action:dev_profiler_toggle";
+    builder.Add(std::move(profiler));
+    ui::Row inspector = ui::Action(
+        "Toggle Live Inspector (F11)",
+        [&ov]
+        {
+            ov.dev_hud.inspector_visible = !ov.dev_hud.inspector_visible;
+            PushToast(ov,
+                      ov.dev_hud.inspector_visible ? "Live Inspector enabled"
+                                                   : "Live Inspector hidden",
+                      ActiveTheme(ov).accent);
+        },
+        [&ov] { return std::string(ov.dev_hud.inspector_visible ? "On" : "Off"); }, {},
+        "Show or hide the tabbed Frame, Profiler, Entities, and Reloads inspector.");
+    inspector.id = "action:dev_inspector_toggle";
+    builder.Add(std::move(inspector));
 }
 
 void BuildDeveloperPage(ui::PageBuilder& builder, ui::MenuContext& context)
@@ -1381,14 +1584,20 @@ void BuildDeveloperPage(ui::PageBuilder& builder, ui::MenuContext& context)
         return;
     }
     OverlayState& ov = *context.overlay;
-    builder.Group("Dev Room", "group:dev_room");
+    builder.Group("Developer Sanctuary & Live Tools", "group:dev_room");
     AppendDevRoomActions(builder, ov);
+    if (FindSetting("debug.noclip") != nullptr)
+    {
+        (void)builder.Setting("debug.noclip");
+    }
+    AppendDevLiveToolToggles(builder, ov);
     builder.EndGroup();
-    builder.Group("Debug", "group:debug");
+    builder.Group("Visualizers & Audio Debug", "group:debug");
     (void)builder.Setting("video.debug_vram");
     (void)builder.Setting("audio.mute_output");
     builder.EndGroup();
-    builder.Group("Diagnostics", "group:diagnostics");
+    builder.Group("Diagnostics & Build Info", "group:diagnostics");
+    AppendCompactBuildRows(builder, "dev.build");
     AppendDiagnosticsActions(ov, builder);
     builder.EndGroup();
     builder.ModifiedFilter();
@@ -1512,6 +1721,44 @@ void RegisterPlayPages(ui::PageRegistry& registry)
     });
 }
 
+void RegisterGameplayBalancePages(ui::PageRegistry& registry)
+{
+    registry.AddPage(ui::PageSpec{
+        .id = "gameplay.balance",
+        .tab_id = "gameplay",
+        .parent_id = "gameplay",
+        .title = "Balance & Scaling",
+        .help = "Scaling preset, curve, Dragon Trial difficulty, and focused tuning submenus.",
+        .layout = ui::PageLayoutKind::List,
+        .order = kMenuOrderThird,
+        .visible = GroupVisible("gameplay.balance", true),
+        .build =
+            [](ui::PageBuilder& builder, ui::MenuContext& context)
+        {
+            AppendSchemaSettings(builder, context, "gameplay.balance");
+            builder.Group("Focused Tuning", "group:balance_tuning");
+            LinkWithModifiedSummary(builder, context, "gameplay.balance.stats");
+            LinkWithModifiedSummary(builder, context, "gameplay.balance.enemies");
+            LinkWithModifiedSummary(builder, context, "gameplay.balance.survival");
+            builder.EndGroup();
+            AddResetSectionRow(builder, context, "gameplay.balance", "Balance & Scaling");
+            builder.ModifiedFilter();
+        },
+    });
+    registry.AddPage(
+        SchemaPage("gameplay.balance.stats", "gameplay", "gameplay", "", "Stat & Combat Formulas",
+                   "", "Magic, healing, skill, crit, turn speed and battle regen scaling.",
+                   kMenuOrderFirst, true, GroupVisible("gameplay.balance.stats", true)));
+    registry.AddPage(
+        SchemaPage("gameplay.balance.enemies", "gameplay", "gameplay", "", "Encounters & Bosses",
+                   "", "Experimental area level bands, boss scaling modes and enemy packs.",
+                   kMenuOrderSecond, true, GroupVisible("gameplay.balance.enemies", true)));
+    registry.AddPage(
+        SchemaPage("gameplay.balance.survival", "gameplay", "gameplay", "", "Survival, AP & RNG",
+                   "", "Post-battle recovery, AP costs, damage caps, escape and RNG.",
+                   kMenuOrderThird, true, GroupVisible("gameplay.balance.survival", true)));
+}
+
 void RegisterGameplayPages(ui::PageRegistry& registry)
 {
     AddRootPage(registry, "gameplay", "Gameplay", BuildGameplayPage);
@@ -1528,9 +1775,7 @@ void RegisterGameplayPages(ui::PageRegistry& registry)
                        return runtime::kSaveStatesEnabled && !context.conditions.assists_locked &&
                               HasVisibleSettingsForGroup("gameplay.recovery", context);
                    }));
-    registry.AddPage(SchemaPage("gameplay.balance", "gameplay", "gameplay", "", "Balance & Scaling",
-                                "", "Scaling curve, combat scaling, recovery, AP costs and RNG.",
-                                kMenuOrderThird, false, GroupVisible("gameplay.balance", true)));
+    RegisterGameplayBalancePages(registry);
     registry.AddPage(SchemaPage("gameplay.rewards", "gameplay", "gameplay", "",
                                 "Rewards, Skills & World", "",
                                 "EXP, Zenny, drops, skills, Masters, encounters, shops and "
@@ -1694,6 +1939,7 @@ void RegisterControlsPages(ui::PageRegistry& registry)
         .title = "Controls",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderRoot,
+        .advanced_disclosure = true,
         .build = BuildControlsPage,
     });
     registry.AddPage(SchemaPage("controls.touch", "controls", "controls", "", "Touch Controls", "",
@@ -1716,6 +1962,7 @@ void RegisterAudioPage(ui::PageRegistry& registry)
         .title = "Audio",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderRoot,
+        .advanced_disclosure = true,
         .build = BuildAudioPage,
     });
 }
@@ -1915,6 +2162,10 @@ ui::MenuContext MakeNavigationContext(OverlayState& ov, Settings& fallback)
     context.conditions.language = !ov.cfg.vanilla && !ov.cfg.languages.empty() &&
                                   ov.cfg.language_index && ov.cfg.select_language;
     context.conditions.open_card_save = static_cast<bool>(ov.cfg.open_card_save);
+    const int dmode = context.settings->cheats.difficulty_scaling_mode;
+    context.conditions.dragon_trial_mode = dmode == runtime::kDifficultyModeDragonTrial;
+    context.conditions.enemy_level_mode = dmode == runtime::kDifficultyModeEnemyLevel;
+    context.conditions.difficulty_scaling_active = dmode != runtime::kDifficultyModeOff;
     return context;
 }
 

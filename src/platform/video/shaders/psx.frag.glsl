@@ -265,6 +265,131 @@ void computeAnisoAxis(vec2 dx, vec2 dy, float maxFootprint, out vec2 major, out 
     taps = clamp(int(ceil(ratio)), 1, 8);
 }
 
+float perceptualColorDist(vec3 a, vec3 b)
+{
+    vec3 d = a - b;
+    float rm = 0.5 * (a.r + b.r);
+    return sqrt(max((2.0 + rm) * d.r * d.r + 4.0 * d.g * d.g + (3.0 - rm) * d.b * d.b, 0.0)) *
+           0.3333333;
+}
+
+float pixelSmoothRadius(uint level)
+{
+    if (level == 1u)
+        return 0.36;
+    if (level == 2u)
+        return 0.45;
+    if (level >= 3u)
+        return 0.52;
+    return 0.0;
+}
+
+// Analytical 3x3 perceptual diagonal corner-rounding for interior corners and exterior sprite
+// silhouettes while preserving 1px checkerboard details (eyes, pupils, ink tips).
+bool smoothCornerPair(vec4 cE, vec4 cA, vec4 cB, vec4 cDiag, vec4 cOppDiag, vec2 cornerUv,
+                      float radius, float aa, bool isSemiTrans, out vec4 outColor)
+{
+    if (!isTexelOpaque(cA) || !isTexelOpaque(cB))
+        return false;
+    if (isSemiTrans && ((cA.a >= 0.5) != (cB.a >= 0.5)))
+        return false;
+    float dAB = perceptualColorDist(cA.rgb, cB.rgb);
+    if (dAB >= 0.16)
+        return false;
+    float dCorner = cornerUv.x + cornerUv.y;
+    if (dCorner >= radius + aa)
+        return false;
+    vec3 midRgb = 0.5 * (cA.rgb + cB.rgb);
+    if (!isTexelOpaque(cE))
+    {
+        if (isTexelOpaque(cDiag) || dCorner >= radius - aa)
+            return false;
+        outColor = vec4(midRgb, cA.a >= 0.5 ? 1.0 : 0.0);
+        return true;
+    }
+    if (isSemiTrans && ((cA.a >= 0.5) != (cE.a >= 0.5)))
+        return false;
+    float dEA = perceptualColorDist(cE.rgb, cA.rgb);
+    float dEB = perceptualColorDist(cE.rgb, cB.rgb);
+    if (min(dEA, dEB) <= dAB + 0.06)
+        return false;
+    bool simDiag = isTexelOpaque(cDiag) && perceptualColorDist(cE.rgb, cDiag.rgb) < 0.12;
+    bool simOpp = isTexelOpaque(cOppDiag) && perceptualColorDist(cE.rgb, cOppDiag.rgb) < 0.12;
+    if (simDiag && simOpp)
+        return false;
+    float t = 1.0 - smoothstep(radius - aa, radius + aa, dCorner);
+    outColor = vec4(mix(cE.rgb, midRgb, t), cE.a);
+    return true;
+}
+
+bool applyPixelArtCornerSmooth(vec4 cE, vec4 cN, vec4 cS, vec4 cW, vec4 cR, vec4 cNW, vec4 cNE,
+                               vec4 cSW, vec4 cSE, vec2 subUv, vec2 uvFwidth, uint level,
+                               bool isSemiTrans, inout vec4 outColor)
+{
+    float radius = pixelSmoothRadius(level);
+    float aa = clamp(max(uvFwidth.x, uvFwidth.y) * 0.65, 0.02, 0.22);
+    vec4 cand;
+    if (subUv.x < 0.5 && subUv.y < 0.5 &&
+        smoothCornerPair(cE, cW, cN, cNW, cSE, subUv, radius, aa, isSemiTrans, cand))
+    {
+        outColor = cand;
+        return true;
+    }
+    if (subUv.x >= 0.5 && subUv.y < 0.5 &&
+        smoothCornerPair(cE, cR, cN, cNE, cSW, vec2(1.0 - subUv.x, subUv.y), radius, aa,
+                         isSemiTrans, cand))
+    {
+        outColor = cand;
+        return true;
+    }
+    if (subUv.x < 0.5 && subUv.y >= 0.5 &&
+        smoothCornerPair(cE, cW, cS, cSW, cNE, vec2(subUv.x, 1.0 - subUv.y), radius, aa,
+                         isSemiTrans, cand))
+    {
+        outColor = cand;
+        return true;
+    }
+    if (subUv.x >= 0.5 && subUv.y >= 0.5 &&
+        smoothCornerPair(cE, cR, cS, cSE, cNW, vec2(1.0 - subUv.x, 1.0 - subUv.y), radius, aa,
+                         isSemiTrans, cand))
+    {
+        outColor = cand;
+        return true;
+    }
+    return isTexelOpaque(cE);
+}
+
+bool samplePixelArtSmoothVram(ivec2 refCoord, vec2 subUv, vec2 uvFwidth, uint level,
+                              bool isSemiTrans, inout vec4 texColor)
+{
+    vec4 cN = fetchTexelAt(clampTapToPage(refCoord + ivec2(0, -1), refCoord));
+    vec4 cS = fetchTexelAt(clampTapToPage(refCoord + ivec2(0, 1), refCoord));
+    vec4 cW = fetchTexelAt(clampTapToPage(refCoord + ivec2(-1, 0), refCoord));
+    vec4 cR = fetchTexelAt(clampTapToPage(refCoord + ivec2(1, 0), refCoord));
+    vec4 cNW = fetchTexelAt(clampTapToPage(refCoord + ivec2(-1, -1), refCoord));
+    vec4 cNE = fetchTexelAt(clampTapToPage(refCoord + ivec2(1, -1), refCoord));
+    vec4 cSW = fetchTexelAt(clampTapToPage(refCoord + ivec2(-1, 1), refCoord));
+    vec4 cSE = fetchTexelAt(clampTapToPage(refCoord + ivec2(1, 1), refCoord));
+    return applyPixelArtCornerSmooth(texColor, cN, cS, cW, cR, cNW, cNE, cSW, cSE, subUv, uvFwidth,
+                                     level, isSemiTrans, texColor);
+}
+
+bool samplePixelArtSmoothUpscaled(ivec2 refUp, int upScale, int upShift, vec2 subUv, vec2 uvFwidth,
+                                  uint level, bool isSemiTrans, inout vec4 texColor)
+{
+    vec3 dummy;
+    vec4 cN = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(0, -1), refUp, upScale), upScale, upShift, false, dummy);
+    vec4 cS = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(0, 1), refUp, upScale), upScale, upShift, false, dummy);
+    vec4 cW = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(-1, 0), refUp, upScale), upScale, upShift, false, dummy);
+    vec4 cR = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(1, 0), refUp, upScale), upScale, upShift, false, dummy);
+    vec4 cNW = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(-1, -1), refUp, upScale), upScale, upShift, false, dummy);
+    vec4 cNE = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(1, -1), refUp, upScale), upScale, upShift, false, dummy);
+    vec4 cSW = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(-1, 1), refUp, upScale), upScale, upShift, false, dummy);
+    vec4 cSE = fetchUpscaledTexelAt(clampUpTapToPage(refUp + ivec2(1, 1), refUp, upScale), upScale, upShift, false, dummy);
+    return applyPixelArtCornerSmooth(texColor, cN, cS, cW, cR, cNW, cNE, cSW, cSE, subUv, uvFwidth,
+                                     level, isSemiTrans, texColor);
+}
+
 void main()
 {
     bool color24 = (fragCtrl.z & 1u) != 0u;
@@ -276,6 +401,7 @@ void main()
     uint texPolicy = (fragCtrl.z >> 11u) & 3u;
     bool hwBlend = (fragCtrl.z & 8192u) != 0u;
     bool isOverlay = (fragCtrl.z & 32768u) != 0u;
+    uint pixelSmooth = (fragCtrl.z >> 18u) & 3u;
     if ((fragCtrl.z & 16384u) != 0u)
     {
 #ifdef PSX_MSAA_DST
@@ -394,6 +520,15 @@ void main()
                     emissive = emAccum / covSum;
                 }
             }
+            else if (pixelSmooth > 0u && !isFontPage && !isOverlay)
+            {
+                vec2 subUv = clamp(upCenterUV * upScaleF - vec2(nearestUp), vec2(0.0), vec2(1.0));
+                if (!samplePixelArtSmoothUpscaled(refUp, upScale, upShift, subUv, uvFwidth * upScaleF,
+                                                  pixelSmooth, isSemiTrans, texColor))
+                {
+                    discard;
+                }
+            }
             else if (useTexFilter)
             {
                 vec2 upFilterUV = upCenterUV * upScaleF - vec2(0.5);
@@ -474,6 +609,15 @@ void main()
                 vec4 f = fetchTexelAt(clampTapToPage(refCoord + ivec2(1, 0), refCoord));
                 vec4 h = fetchTexelAt(clampTapToPage(refCoord + ivec2(0, 1), refCoord));
                 texColor = vec4(applySmartCas(filtered, b, d, f, h), outAlpha);
+            }
+            else if (pixelSmooth > 0u && !isFontPage && !isOverlay)
+            {
+                vec2 subUv = clamp(stableUV - vec2(nearestCoord), vec2(0.0), vec2(1.0));
+                if (!samplePixelArtSmoothVram(refCoord, subUv, uvFwidth, pixelSmooth, isSemiTrans,
+                                              texColor))
+                {
+                    discard;
+                }
             }
             else if (useTexFilter)
             {

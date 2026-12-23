@@ -413,7 +413,8 @@ void ParseReleaseMetadata(std::string_view json, UpdateCheck& out)
 {
     constexpr std::array<std::string_view, 5> kTargets = {"linux-x64", "linux-arm64", "macos-x64",
                                                           "macos-arm64", "windows-x64"};
-    return std::ranges::find(kTargets, target) != kTargets.end();
+    return std::ranges::find(std::span<const std::string_view>(kTargets), target) !=
+           std::span<const std::string_view>(kTargets).end();
 }
 
 [[nodiscard]] std::string DefaultFeedURL(std::string_view repository, std::string_view channel)
@@ -422,7 +423,74 @@ void ParseReleaseMetadata(std::string_view json, UpdateCheck& out)
     {
         return std::format("https://api.github.com/repos/{}/releases?per_page=1", repository);
     }
+    if (channel == "beta" || channel == "dev")
+    {
+        return std::format("https://api.github.com/repos/{}/releases?per_page=10", repository);
+    }
     return std::format("https://api.github.com/repos/{}/releases/latest", repository);
+}
+
+[[nodiscard]] bool JSONObjectIsDraft(std::string_view object) noexcept
+{
+    const std::size_t pos = FindJSONValuePos(object, "draft");
+    return pos != std::string_view::npos && object.substr(pos).starts_with("true");
+}
+
+[[nodiscard]] bool JSONObjectIsPrerelease(std::string_view object) noexcept
+{
+    const std::size_t pos = FindJSONValuePos(object, "prerelease");
+    return pos != std::string_view::npos && object.substr(pos).starts_with("true");
+}
+
+[[nodiscard]] std::string_view NextReleaseObject(std::string_view json, std::size_t& pos) noexcept
+{
+    SkipJSONWhitespace(json, pos);
+    if (pos < json.size() && json[pos] == ',')
+    {
+        ++pos;
+        SkipJSONWhitespace(json, pos);
+    }
+    if (pos >= json.size() || json[pos] == ']')
+    {
+        return {};
+    }
+    const std::size_t end = FindJSONObjectEnd(json, pos);
+    if (end == std::string_view::npos)
+    {
+        return {};
+    }
+    const std::string_view obj = json.substr(pos, end - pos + 1U);
+    pos = end + 1U;
+    return obj;
+}
+
+[[nodiscard]] std::string_view SelectReleaseObject(std::string_view json, std::string_view channel)
+{
+    std::size_t pos = 0U;
+    SkipJSONWhitespace(json, pos);
+    if (pos >= json.size() || json[pos] != '[')
+    {
+        return json;
+    }
+    ++pos;
+    std::string_view first_non_draft;
+    for (std::string_view obj = NextReleaseObject(json, pos); !obj.empty();
+         obj = NextReleaseObject(json, pos))
+    {
+        if (JSONObjectIsDraft(obj))
+        {
+            continue;
+        }
+        if (first_non_draft.empty())
+        {
+            first_non_draft = obj;
+        }
+        if (channel == "dev" || (channel == "beta" && JSONObjectIsPrerelease(obj)))
+        {
+            return obj;
+        }
+    }
+    return first_non_draft.empty() ? json : first_non_draft;
 }
 
 [[nodiscard]] std::string DefaultDownloadBase(std::string_view repository)
@@ -629,9 +697,9 @@ namespace
     channel = config.channel.empty() ? std::string(kDefaultUpdateChannel)
                                      : std::string(core::TrimAscii(config.channel));
     channel = core::LowerAscii(channel);
-    if (channel != "stable" && channel != "prerelease")
+    if (!IsValidUpdateChannel(channel))
     {
-        error = std::format(R"(update channel "{}" must be "stable" or "prerelease")", channel);
+        error = std::format(R"(update channel "{}" must be "stable", "beta", or "dev")", channel);
         return false;
     }
     return true;
@@ -746,8 +814,7 @@ bool ResolveUpdateSource(const UpdateSourceConfig& config, ResolvedUpdateSource&
     {
         return false;
     }
-    const bool custom = repository != kDefaultUpdateRepository ||
-                        channel != kDefaultUpdateChannel || feed_url != default_feed ||
+    const bool custom = repository != kDefaultUpdateRepository || feed_url != default_feed ||
                         download_base != default_base;
     if (!ValidateUpdateSourcePolicy(config, custom, feed_url, download_base, error))
     {
@@ -788,8 +855,9 @@ UpdateCheck CheckForUpdateWithSourceAndFetcher(const UpdateSourceConfig& source,
         out.error = response.error.empty() ? "release check failed" : response.error;
         return out;
     }
-    const std::string_view body(reinterpret_cast<const char*>(response.body.data()),
-                                response.body.size());
+    const std::string_view raw_body(reinterpret_cast<const char*>(response.body.data()),
+                                    response.body.size());
+    const std::string_view body = SelectReleaseObject(raw_body, resolved.channel);
     if (!ParseLatestReleaseTag(body, out.tag))
     {
         out.error = "latest release response has no valid tag_name";
@@ -829,11 +897,19 @@ UpdateCheck CheckForUpdate(std::string_view current_version)
     return CheckForUpdateWithSource(UpdateSourceConfig{}, current_version);
 }
 
+bool IsValidUpdateChannel(std::string_view channel) noexcept
+{
+    constexpr std::array<std::string_view, 4> kChannels = {"stable", "beta", "dev", "prerelease"};
+    const auto span = std::span<const std::string_view>(kChannels);
+    return std::ranges::find(span, channel) != span.end();
+}
+
 namespace
 {
 UpdateDownload UpdateFailure(std::string message)
 {
-    return UpdateDownload{.ok = false, .path = {}, .message = std::move(message)};
+    return UpdateDownload{
+        .ok = false, .path = {}, .archive_sha256 = {}, .message = std::move(message)};
 }
 
 std::optional<std::string> FetchExpectedChecksum(const UpdateCheck& check,
@@ -994,6 +1070,7 @@ UpdateDownload DownloadUpdateImpl(const UpdateCheck& check, const std::filesyste
     {
         return UpdateFailure(std::move(error));
     }
+    const std::string digest = core::LowerAscii(SHA256Hex(*body));
     auto target = StageArchive(check, *body, directory, error);
     if (!target)
     {
@@ -1001,6 +1078,7 @@ UpdateDownload DownloadUpdateImpl(const UpdateCheck& check, const std::filesyste
     }
     return {.ok = true,
             .path = std::move(*target),
+            .archive_sha256 = digest,
             .message = std::format("Downloaded {}", check.asset_name)};
 }
 } // namespace
@@ -1037,6 +1115,7 @@ UpdateStaged StageFailure(const UpdateCheck& check, const UpdateProgressFn& prog
                         .work_dir = {},
                         .archive_path = {},
                         .payload_dir = {},
+                        .archive_sha256 = {},
                         .message = std::move(message)};
 }
 
@@ -1065,22 +1144,27 @@ CreateUpdateStagingDirectory(const std::filesystem::path& work_root, std::string
 
 UpdateStaged StagedUpdateSuccess(const UpdateCheck& check, const std::filesystem::path& staged_dir,
                                  const std::filesystem::path& archive_path,
-                                 const std::filesystem::path& payload_dir)
+                                 const std::filesystem::path& payload_dir,
+                                 std::string archive_sha256)
 {
     return UpdateStaged{.ok = true,
                         .version = check.latest_version,
                         .work_dir = staged_dir,
                         .archive_path = archive_path,
                         .payload_dir = payload_dir,
+                        .archive_sha256 = std::move(archive_sha256),
                         .message = std::format("Update {} staged", check.latest_version)};
 }
 } // namespace
 
 UpdateStaged StageUpdate(const UpdateCheck& check, const std::filesystem::path& work_root,
-                         const UpdateFetchFn& fetch, const UpdateProgressFn& progress)
+                         const UpdateFetchFn& fetch, const UpdateProgressFn& progress,
+                         bool force_update)
 {
     const UpdateFetchFn active_fetch = fetch ? fetch : MakeUpdateFetcher(check.custom_source);
-    if (!check.update_available)
+    const bool allow_current = force_update && check.ok &&
+                               CompareVersions(check.latest_version, check.current_version) == 0;
+    if (!check.update_available && !allow_current)
     {
         return StageFailure(check, progress,
                             check.ok ? "already up to date" : "update check did not succeed");
@@ -1109,7 +1193,8 @@ UpdateStaged StageUpdate(const UpdateCheck& check, const std::filesystem::path& 
         return StageFailure(check, progress, extracted.message, *staged_dir);
     }
     ReportUpdatePhase(progress, UpdatePhase::Ready);
-    return StagedUpdateSuccess(check, *staged_dir, download.path, extracted.payload_dir);
+    return StagedUpdateSuccess(check, *staged_dir, download.path, extracted.payload_dir,
+                               download.archive_sha256);
 }
 
 } // namespace runtime

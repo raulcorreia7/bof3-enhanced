@@ -226,8 +226,8 @@ void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::u
         motion.rendering = false;
         return;
     }
-    constexpr float kMidpointAlpha = 0.5F;
-    motion.rendered_alpha = kMidpointAlpha;
+    constexpr float kVramMidpointAlpha = 0.5F;
+    motion.rendered_alpha = kVramMidpointAlpha;
     motion.target_is_midpoint = true;
     InitFractionalFrame(motion, gpu, r, g, b);
     const SDL_Rect clear_rect =
@@ -282,7 +282,8 @@ unsigned ClampInternalRes(unsigned requested)
 {
     unsigned scale = core::Clamp(requested, 1U, kMaxInternalRes);
     const unsigned max_dim = static_cast<unsigned>(std::max(kVRAMWidth, WideLogicalWidth()));
-    while (scale > 1U && max_dim * scale > kMaxTextureDim)
+    const unsigned tex_limit = EffectiveMaxTextureDim();
+    while (scale > 1U && max_dim * scale > tex_limit)
     {
         --scale;
     }
@@ -297,9 +298,8 @@ unsigned ResolveTargetInternalRes()
         int scale = ActiveGPU().present.win_h / denom;
         if (psx::WidescreenHostExtraCols() > 0)
         {
-            const PresentRect safe =
-                DrawableSafeArea(ActiveGPU().present.win_w, ActiveGPU().present.win_h);
-            scale = std::min(safe.h / denom, safe.w / WideLogicalWidth());
+            scale = std::min(ActiveGPU().present.win_h / denom,
+                             ActiveGPU().present.win_w / WideLogicalWidth());
         }
         const auto auto_scale = static_cast<unsigned>(std::max(1, scale));
         return ClampInternalRes(std::min(auto_scale, AutoInternalResCap(SDL_GetSystemRAM())));
@@ -1095,19 +1095,22 @@ void SeedMsaaTargetRect(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* resolved_tex,
     target.texture = msaa_tex;
     target.load_op = full_cover ? SDL_GPU_LOADOP_DONT_CARE : SDL_GPU_LOADOP_LOAD;
     target.store_op = SDL_GPU_STOREOP_STORE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
-    SDL_BindGPUGraphicsPipeline(pass, ActiveGPU().res.msaa_seed_pipe.Get());
+    const ScopedRenderPass pass(cmd, &target, 1);
+    if (!pass)
+    {
+        return;
+    }
+    SDL_BindGPUGraphicsPipeline(pass.Get(), ActiveGPU().res.msaa_seed_pipe.Get());
     const SDL_GPUViewport vp{0.0F, 0.0F, fw, fh, 0.0F, 1.0F};
-    SDL_SetGPUViewport(pass, &vp);
-    SDL_SetGPUScissor(pass, &scissor);
+    SDL_SetGPUViewport(pass.Get(), &vp);
+    SDL_SetGPUScissor(pass.Get(), &scissor);
     const SDL_GPUTextureSamplerBinding binding{resolved_tex, ActiveGPU().res.sampler.Get()};
-    SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
+    SDL_BindGPUFragmentSamplers(pass.Get(), 0, &binding, 1);
     const PresentUbo ubo{0.0F, 0.0F, fw, fh, fw, fh, fw, fh, 1.0F, fh, fw, 0.0F};
     const PresentHdrUbo hdr_ubo{};
     SDL_PushGPUFragmentUniformData(cmd, 0, &ubo, sizeof(ubo));
     SDL_PushGPUFragmentUniformData(cmd, 1, &hdr_ubo, sizeof(hdr_ubo));
-    SDL_DrawGPUPrimitives(pass, kPresentTriangleVertices, 1, 0, 0);
-    SDL_EndGPURenderPass(pass);
+    SDL_DrawGPUPrimitives(pass.Get(), kPresentTriangleVertices, 1, 0, 0);
 }
 
 void ResolveMsaaTargetIfNeeded(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* msaa_tex,
@@ -1127,7 +1130,11 @@ void ResolveMsaaTargetIfNeeded(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* msaa_t
     target.resolve_texture = resolved_tex;
     target.load_op = SDL_GPU_LOADOP_LOAD;
     target.store_op = SDL_GPU_STOREOP_RESOLVE_AND_STORE;
-    SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &target, 1, nullptr));
+    const ScopedRenderPass resolve_pass(cmd, &target, 1);
+    if (!resolve_pass)
+    {
+        return;
+    }
     needs_resolve = false;
 }
 
@@ -1342,6 +1349,44 @@ void ResetTargetsBeforeWideAlloc()
     }
 }
 
+namespace
+{
+bool AllocateWideTargetWithFallback(unsigned& scale, unsigned& w, unsigned& h,
+                                    SDL_GPUSampleCount& samples)
+{
+    constexpr SDL_GPUTextureUsageFlags kUsage =
+        SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    auto& targets = ActiveGPU().targets;
+    targets.wide_target = CreateVRAMTexture(w, h, kUsage);
+    if (!targets.wide_target && scale > 1U)
+    {
+        // Fall back to 1x native scale without MSAA on memory-constrained devices.
+        core::Log::Warn("psyz", "wide target {}x{} alloc failed; retrying 1x native", w, h);
+        scale = 1U;
+        w = static_cast<unsigned>(WideLogicalWidth());
+        h = static_cast<unsigned>(kWideBaseHeight);
+        samples = SDL_GPU_SAMPLECOUNT_1;
+        targets.wide_target = CreateVRAMTexture(w, h, kUsage);
+    }
+    if (!targets.wide_target)
+    {
+        return false;
+    }
+    if (samples != SDL_GPU_SAMPLECOUNT_1 && EnsureMsaaPipelines(samples))
+    {
+        SDL_GPUDevice* dev = ActiveGPU().res.device.get();
+        targets.wide_msaa_target.Reset(
+            dev, CreateMsaaTexture2D(dev, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, samples));
+        if (!targets.wide_msaa_target)
+        {
+            core::Log::Warn("psyz", "wide MSAA {}x{} alloc failed; continuing without MSAA", w, h);
+            targets.wide_requested_samples = SDL_GPU_SAMPLECOUNT_1;
+        }
+    }
+    return true;
+}
+} // namespace
+
 bool EnsureWideTarget(bool seed_from_vram)
 {
     if (psx::WidescreenHostExtraCols() <= 0 || !IsWidescreenScene() || !ActiveGPU().res.device ||
@@ -1349,39 +1394,32 @@ bool EnsureWideTarget(bool seed_from_vram)
     {
         return false;
     }
-    const unsigned scale = TargetRenderScaleFor(ActiveGPU().present.internal_res);
-    const unsigned w = static_cast<unsigned>(WideLogicalWidth()) * scale;
-    const unsigned h = static_cast<unsigned>(kWideBaseHeight) * scale;
-    const SDL_GPUSampleCount samples = ResolveMsaaSampleCount();
-    if (w == 0U || h == 0U || w > kMaxTextureDim || h > kMaxTextureDim)
+    unsigned scale = TargetRenderScaleFor(ActiveGPU().present.internal_res);
+    unsigned w = static_cast<unsigned>(WideLogicalWidth()) * scale;
+    unsigned h = static_cast<unsigned>(kWideBaseHeight) * scale;
+    SDL_GPUSampleCount samples = ResolveMsaaSampleCount();
+    const unsigned tex_limit = EffectiveMaxTextureDim();
+    if (w == 0U || h == 0U || w > tex_limit || h > tex_limit)
     {
         return false;
     }
-    if (ActiveGPU().targets.wide_requested_w == w && ActiveGPU().targets.wide_requested_h == h &&
-        ActiveGPU().targets.wide_requested_samples == samples)
+    auto& targets = ActiveGPU().targets;
+    if (targets.wide_requested_w == w && targets.wide_requested_h == h &&
+        targets.wide_requested_samples == samples)
     {
-        return static_cast<bool>(ActiveGPU().targets.wide_target);
+        return static_cast<bool>(targets.wide_target);
     }
     ResetTargetsBeforeWideAlloc();
-    ActiveGPU().targets.wide_requested_w = w;
-    ActiveGPU().targets.wide_requested_h = h;
-    ActiveGPU().targets.wide_requested_samples = samples;
-    const bool want_msaa = samples != SDL_GPU_SAMPLECOUNT_1 && EnsureMsaaPipelines(samples);
-    ActiveGPU().targets.wide_target =
-        CreateVRAMTexture(w, h, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    if (!ActiveGPU().targets.wide_target)
+    targets.wide_requested_w = w;
+    targets.wide_requested_h = h;
+    targets.wide_requested_samples = samples;
+    if (!AllocateWideTargetWithFallback(scale, w, h, samples))
     {
         return false;
     }
-    if (want_msaa)
-    {
-        SDL_GPUDevice* dev = ActiveGPU().res.device.get();
-        ActiveGPU().targets.wide_msaa_target.Reset(
-            dev, CreateMsaaTexture2D(dev, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, samples));
-    }
-    ActiveGPU().targets.wide_target_w = w;
-    ActiveGPU().targets.wide_target_h = h;
-    ActiveGPU().targets.wide_target_scale = scale;
+    targets.wide_target_w = w;
+    targets.wide_target_h = h;
+    targets.wide_target_scale = scale;
     if (seed_from_vram)
     {
         SyncVRAMDisplayBuffersToWide();
@@ -1563,8 +1601,11 @@ void ApplyPendingInternalRes()
     ReleaseScaledTargets();
     if (want_display && !wide_only && !AllocateRequestedTarget(next_render, next_samples))
     {
+        core::Log::Warn("psyz", "display target {}x alloc failed; falling back to 1x native",
+                        next_render);
         gpu.present.internal_res = 1U;
-        gpu.present.pending_internal_res = std::max(1U, next_logical - 1U);
+        gpu.present.pending_internal_res = 1U;
+        gpu.targets.msaa_samples = SDL_GPU_SAMPLECOUNT_1;
         return;
     }
     gpu.present.internal_res = next_logical;
@@ -1574,15 +1615,9 @@ void ApplyPendingInternalRes()
                     log_scale, kVRAMWidth * log_scale, kVRAMHeight * log_scale);
 }
 
-void FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
-                            const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b,
-                            SDL_GPUGraphicsPipeline* pipe_override)
+bool UploadClearQuadVertices(SDL_GPUCommandBuffer* cmd, const SDL_Rect& area, std::uint8_t r,
+                             std::uint8_t g, std::uint8_t b)
 {
-    SDL_GPUCommandBuffer* cmd = AcquireCmd();
-    if (cmd == nullptr || area.w <= 0 || area.h <= 0)
-    {
-        return;
-    }
     const std::array<ClearVertex, 4> quad = {{
         {static_cast<std::int16_t>(area.x), static_cast<std::int16_t>(area.y), r, g, b, 0},
         {static_cast<std::int16_t>(area.x + area.w), static_cast<std::int16_t>(area.y), r, g, b, 0},
@@ -1600,31 +1635,48 @@ void FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned 
         SDL_MapGPUTransferBuffer(dev, ActiveGPU().res.vtx_transfer.Get(), xfer_cycle));
     if (mapped == nullptr)
     {
-        return;
+        return false;
     }
     std::memcpy(mapped + xfer_off, quad.data(), sizeof(quad));
     SDL_UnmapGPUTransferBuffer(dev, ActiveGPU().res.vtx_transfer.Get());
-
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    const ScopedCopyPass copy(cmd);
+    if (!copy)
+    {
+        return false;
+    }
     const SDL_GPUTransferBufferLocation src{ActiveGPU().res.vtx_transfer.Get(), xfer_off};
     const SDL_GPUBufferRegion dst{ActiveGPU().res.clear_vbuf.Get(), 0,
                                   static_cast<Uint32>(sizeof(quad))};
-    SDL_UploadToGPUBuffer(copy, &src, &dst, true);
-    SDL_EndGPUCopyPass(copy);
+    SDL_UploadToGPUBuffer(copy.Get(), &src, &dst, true);
+    return true;
+}
 
+void FillTargetRectWithPipe(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
+                            const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                            SDL_GPUGraphicsPipeline* pipe_override)
+{
+    SDL_GPUCommandBuffer* cmd = AcquireCmd();
+    if (cmd == nullptr || area.w <= 0 || area.h <= 0 ||
+        !UploadClearQuadVertices(cmd, area, r, g, b))
+    {
+        return;
+    }
     SDL_GPUColorTargetInfo color_target{};
     color_target.texture = target;
     color_target.load_op = SDL_GPU_LOADOP_LOAD;
     color_target.store_op = SDL_GPU_STOREOP_STORE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, nullptr);
-    SDL_BindGPUGraphicsPipeline(pass, pipe_override != nullptr ? pipe_override
-                                                               : ActiveGPU().res.clear_pipe.Get());
+    const ScopedRenderPass pass(cmd, &color_target, 1);
+    if (!pass)
+    {
+        return;
+    }
+    SDL_BindGPUGraphicsPipeline(
+        pass.Get(), pipe_override != nullptr ? pipe_override : ActiveGPU().res.clear_pipe.Get());
     const ClearUbo ubo{static_cast<float>(target_w), static_cast<float>(target_h), 0.0F, 0.0F};
     SDL_PushGPUVertexUniformData(cmd, 0, &ubo, sizeof(ubo));
     const SDL_GPUBufferBinding vb{ActiveGPU().res.clear_vbuf.Get(), 0};
-    SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
-    SDL_DrawGPUPrimitives(pass, kClearQuadVertices, 1, 0, 0);
-    SDL_EndGPURenderPass(pass);
+    SDL_BindGPUVertexBuffers(pass.Get(), 0, &vb, 1);
+    SDL_DrawGPUPrimitives(pass.Get(), kClearQuadVertices, 1, 0, 0);
 }
 
 void FillTargetRect(SDL_GPUTexture* target, unsigned target_w, unsigned target_h,
@@ -1693,7 +1745,11 @@ bool UploadTransferToTexture(SDL_GPUTexture* dst_tex, Uint32 offset, Uint32 pixe
     {
         return false;
     }
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    const ScopedCopyPass copy(cmd);
+    if (!copy)
+    {
+        return false;
+    }
     const SDL_GPUTextureTransferInfo src{ActiveGPU().res.upload_transfer.Get(), offset,
                                          pixels_per_row, static_cast<Uint32>(dst_rect.h)};
     const SDL_GPUTextureRegion dst{dst_tex,
@@ -1705,8 +1761,7 @@ bool UploadTransferToTexture(SDL_GPUTexture* dst_tex, Uint32 offset, Uint32 pixe
                                    static_cast<Uint32>(dst_rect.w),
                                    static_cast<Uint32>(dst_rect.h),
                                    1};
-    SDL_UploadToGPUTexture(copy, &src, &dst, false);
-    SDL_EndGPUCopyPass(copy);
+    SDL_UploadToGPUTexture(copy.Get(), &src, &dst, false);
     return true;
 }
 
@@ -1828,19 +1883,24 @@ bool DownloadTextureRegion(SDL_GPUTexture* tex, int x, int y, int w, int h, std:
         }
         buf = temp_buf.Get();
     }
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    const SDL_GPUTextureRegion region{tex,
-                                      0,
-                                      0,
-                                      static_cast<Uint32>(x),
-                                      static_cast<Uint32>(y),
-                                      0,
-                                      static_cast<Uint32>(w),
-                                      static_cast<Uint32>(h),
-                                      1};
-    const SDL_GPUTextureTransferInfo transfer{buf, 0, 0, 0};
-    SDL_DownloadFromGPUTexture(copy, &region, &transfer);
-    SDL_EndGPUCopyPass(copy);
+    {
+        const ScopedCopyPass copy(cmd);
+        if (!copy)
+        {
+            return false;
+        }
+        const SDL_GPUTextureRegion region{tex,
+                                          0,
+                                          0,
+                                          static_cast<Uint32>(x),
+                                          static_cast<Uint32>(y),
+                                          0,
+                                          static_cast<Uint32>(w),
+                                          static_cast<Uint32>(h),
+                                          1};
+        const SDL_GPUTextureTransferInfo transfer{buf, 0, 0, 0};
+        SDL_DownloadFromGPUTexture(copy.Get(), &region, &transfer);
+    }
     SubmitCmdAndWait();
 
     const void* mapped = SDL_MapGPUTransferBuffer(dev, buf, false);
@@ -1928,6 +1988,8 @@ constexpr std::size_t kCamYOffset = 16;
 constexpr std::size_t kCamYawOffset = 20;
 constexpr std::size_t kClockTickOffset = 24;
 constexpr std::size_t kEnvFlagsOffset = 28;
+// Off-screen sentinel for actor positions that the scene header does not carry.
+constexpr std::int16_t kNoActorPosition = -1000;
 
 std::size_t MaskBytes()
 {
@@ -1973,20 +2035,22 @@ void RestorePage(const std::uint8_t* info, std::size_t page)
     gpu.present.pending_world_layer = false;
     if (gpu.present.light_pages[page])
     {
-        gpu.present.environment[page] = {
-            .region = static_cast<SceneEnvironment>(info[2]),
-            .frame = core::ReadLe32(info + kFrameOffset),
-            .foot_x = static_cast<std::int16_t>(core::ReadLe16(info + kFootXOffset)),
-            .foot_y = static_cast<std::int16_t>(core::ReadLe16(info + kFootYOffset)),
-            .walking = info[kWalkingOffset] != 0,
-            .cam_x = std::bit_cast<float>(core::ReadLe32(info + kCamXOffset)),
-            .cam_y = std::bit_cast<float>(core::ReadLe32(info + kCamYOffset)),
-            .cam_yaw = std::bit_cast<float>(core::ReadLe32(info + kCamYawOffset)),
-            .clock_tick = core::ReadLe32(info + kClockTickOffset),
-            .flags = info[kEnvFlagsOffset],
-            .area_id = 0U,
-            .active_bmagic_id = 0U,
-        };
+        FieldEnvironment env{};
+        env.region = static_cast<SceneEnvironment>(info[2]);
+        env.frame = core::ReadLe32(info + kFrameOffset);
+        env.foot_x = static_cast<std::int16_t>(core::ReadLe16(info + kFootXOffset));
+        env.foot_y = static_cast<std::int16_t>(core::ReadLe16(info + kFootYOffset));
+        env.walking = info[kWalkingOffset] != 0;
+        env.cam_x = std::bit_cast<float>(core::ReadLe32(info + kCamXOffset));
+        env.cam_y = std::bit_cast<float>(core::ReadLe32(info + kCamYOffset));
+        env.cam_yaw = std::bit_cast<float>(core::ReadLe32(info + kCamYawOffset));
+        env.clock_tick = core::ReadLe32(info + kClockTickOffset);
+        env.flags = info[kEnvFlagsOffset];
+        env.active_actor_x = kNoActorPosition;
+        env.active_actor_y = kNoActorPosition;
+        env.target_actor_x = kNoActorPosition;
+        env.target_actor_y = kNoActorPosition;
+        gpu.present.environment[page] = env;
     }
 }
 
@@ -2459,6 +2523,29 @@ extern "C"
         }
     }
 
+    bool RecordStoreImageDownload(SDL_GPUCommandBuffer* cmd, const psx::VideoRect& rect)
+    {
+        const ScopedCopyPass copy(cmd);
+        if (!copy)
+        {
+            return false;
+        }
+        const SDL_GPUTextureRegion region{ActiveGPU().targets.vram_1x.Get(),
+                                          0,
+                                          0,
+                                          static_cast<Uint32>(rect.x),
+                                          static_cast<Uint32>(rect.y),
+                                          0,
+                                          static_cast<Uint32>(rect.w),
+                                          static_cast<Uint32>(rect.h),
+                                          1};
+        const SDL_GPUTextureTransferInfo transfer{
+            ActiveGPU().res.download_transfer.Get(), ActiveGPU().res.readback_used,
+            static_cast<Uint32>(rect.w), static_cast<Uint32>(rect.h)};
+        SDL_DownloadFromGPUTexture(copy.Get(), &region, &transfer);
+        return true;
+    }
+
     void Draw_StoreImage(const psx::VideoRect* rect, GPUPacketWord* p)
     {
         if (rect == nullptr || p == nullptr || rect->w <= 0 || rect->h <= 0 || rect->x < 0 ||
@@ -2477,25 +2564,10 @@ extern "C"
         NoteDisplayReadbackIfOverlapping({rect->x, rect->y, rect->w, rect->h});
         Draw_FlushBuffer();
         SDL_GPUCommandBuffer* cmd = AcquireCmd();
-        if (cmd == nullptr)
+        if (cmd == nullptr || !RecordStoreImageDownload(cmd, *rect))
         {
             return;
         }
-        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        const SDL_GPUTextureRegion region{ActiveGPU().targets.vram_1x.Get(),
-                                          0,
-                                          0,
-                                          static_cast<Uint32>(rect->x),
-                                          static_cast<Uint32>(rect->y),
-                                          0,
-                                          static_cast<Uint32>(rect->w),
-                                          static_cast<Uint32>(rect->h),
-                                          1};
-        const SDL_GPUTextureTransferInfo transfer{
-            ActiveGPU().res.download_transfer.Get(), ActiveGPU().res.readback_used,
-            static_cast<Uint32>(rect->w), static_cast<Uint32>(rect->h)};
-        SDL_DownloadFromGPUTexture(copy, &region, &transfer);
-        SDL_EndGPUCopyPass(copy);
         SDL_GPUDevice* dev = ActiveGPU().res.device.get();
         ActiveGPU().res.readback_fence.Reset(
             dev, SDL_SubmitGPUCommandBufferAndAcquireFence(ActiveGPU().res.cmd));
@@ -2775,6 +2847,31 @@ extern "C"
         MarkVRAMDirty(dst_r);
     }
 
+    bool ExecuteMoveImagePass(SDL_GPUCommandBuffer* cmd, const SDL_Rect& src_r, int dx, int dy)
+    {
+        const ScopedCopyPass copy(cmd);
+        if (!copy)
+        {
+            return false;
+        }
+        const SDL_Rect dst_r{dx, dy, src_r.w, src_r.h};
+        const bool overlaps = RectsIntersect(src_r, dst_r);
+        CopyMoveImageTarget(copy.Get(), ActiveGPU().targets.vram_1x.Get(),
+                            ActiveGPU().targets.vram_sample.Get(), src_r, dx, dy, overlaps, 1);
+        if (HasDisplayTarget() && EnsureDstNx())
+        {
+            const unsigned rs = ActiveRenderScale();
+            CopyMoveImageTarget(copy.Get(), ActiveGPU().targets.display_nx.Get(),
+                                ActiveGPU().targets.dst_nx.Get(), src_r, dx, dy, overlaps,
+                                static_cast<int>(rs));
+            MarkMsaaDirtyRect(ActiveGPU().targets.msaa_dirty_rect,
+                              ActiveGPU().targets.msaa_target ? ScaleRect(dst_r, rs) : SDL_Rect{});
+        }
+        MirrorMoveImageWideCopy(copy.Get(), src_r, dx, dy, overlaps);
+        MirrorMoveImageLightMaskCopy(copy.Get(), src_r, dx, dy, overlaps);
+        return true;
+    }
+
     void Draw_MoveImage(const psx::VideoRect* rect, unsigned int x, unsigned int y)
     {
         if (rect == nullptr || (std::cmp_equal(rect->x, x) && std::cmp_equal(rect->y, y)))
@@ -2800,25 +2897,11 @@ extern "C"
             return;
         }
         ResolveAllActiveMsaaTargets(cmd);
-        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        const SDL_Rect src_r{sx, sy, cw, ch};
-        const SDL_Rect dst_r{dx, dy, cw, ch};
-        const bool overlaps = RectsIntersect(src_r, dst_r);
-        CopyMoveImageTarget(copy, ActiveGPU().targets.vram_1x.Get(),
-                            ActiveGPU().targets.vram_sample.Get(), src_r, dx, dy, overlaps, 1);
-        if (HasDisplayTarget() && EnsureDstNx())
+        if (!ExecuteMoveImagePass(cmd, {sx, sy, cw, ch}, dx, dy))
         {
-            const unsigned rs = ActiveRenderScale();
-            CopyMoveImageTarget(copy, ActiveGPU().targets.display_nx.Get(),
-                                ActiveGPU().targets.dst_nx.Get(), src_r, dx, dy, overlaps,
-                                static_cast<int>(rs));
-            MarkMsaaDirtyRect(ActiveGPU().targets.msaa_dirty_rect,
-                              ActiveGPU().targets.msaa_target ? ScaleRect(dst_r, rs) : SDL_Rect{});
+            return;
         }
-        MirrorMoveImageWideCopy(copy, src_r, dx, dy, overlaps);
-        MirrorMoveImageLightMaskCopy(copy, src_r, dx, dy, overlaps);
-        SDL_EndGPUCopyPass(copy);
-        FinishMoveImageMetadata(src_r, dst_r);
+        FinishMoveImageMetadata({sx, sy, cw, ch}, {dx, dy, cw, ch});
     }
 }
 // NOLINTEND(readability-identifier-naming)

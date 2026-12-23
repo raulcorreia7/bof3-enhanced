@@ -6,6 +6,7 @@
 #include "platform/window/host.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <doctest.h>
@@ -44,7 +45,145 @@ TEST_CASE("renderer_selection: RendererModeName returns canonical labels")
 {
     CHECK(RendererModeName(RendererMode::Auto) == "auto");
     CHECK(RendererModeName(RendererMode::Vulkan) == "vulkan");
+    CHECK(RendererModeName(RendererMode::OpenGLES) == "opengles");
     CHECK(RendererModeName(RendererMode::Software) == "software");
+}
+
+TEST_CASE("renderer_selection: ResolveRendererFallbackPlan covers mobile and desktop")
+{
+    // Desktop (Vulkan + Software)
+    {
+        const auto plan = ResolveRendererFallbackPlan(RendererMode::Auto, true, false);
+        CHECK(plan.count == 2U);
+        CHECK(plan.order[0] == ActiveRendererBackend::Vulkan);
+        CHECK(plan.order[1] == ActiveRendererBackend::Software);
+    }
+    {
+        const auto plan = ResolveRendererFallbackPlan(RendererMode::Vulkan, true, false);
+        CHECK(plan.count == 1U);
+        CHECK(plan.order[0] == ActiveRendererBackend::Vulkan);
+    }
+    {
+        const auto plan = ResolveRendererFallbackPlan(RendererMode::OpenGLES, true, false);
+        CHECK(plan.count == 0U);
+    }
+    {
+        const auto plan = ResolveRendererFallbackPlan(RendererMode::Software, true, false);
+        CHECK(plan.count == 1U);
+        CHECK(plan.order[0] == ActiveRendererBackend::Software);
+    }
+
+    // Mobile Android (Vulkan + HardwareGLES + Software)
+    {
+        const auto plan = ResolveRendererFallbackPlan(RendererMode::Auto, true, true);
+        CHECK(plan.count == 3U);
+        CHECK(plan.order[0] == ActiveRendererBackend::Vulkan);
+        CHECK(plan.order[1] == ActiveRendererBackend::HardwareGLES);
+        CHECK(plan.order[2] == ActiveRendererBackend::Software);
+    }
+    {
+        const auto plan = ResolveRendererFallbackPlan(RendererMode::Vulkan, true, true);
+        CHECK(plan.count == 1U);
+        CHECK(plan.order[0] == ActiveRendererBackend::Vulkan);
+    }
+    {
+        const auto plan = ResolveRendererFallbackPlan(RendererMode::OpenGLES, true, true);
+        CHECK(plan.count == 1U);
+        CHECK(plan.order[0] == ActiveRendererBackend::HardwareGLES);
+    }
+    {
+        const auto plan = ResolveRendererFallbackPlan(RendererMode::Software, true, true);
+        CHECK(plan.count == 1U);
+        CHECK(plan.order[0] == ActiveRendererBackend::Software);
+    }
+
+    // WebAssembly (HardwareGLES + Software)
+    {
+        const auto plan = ResolveRendererFallbackPlan(RendererMode::Auto, false, true);
+        CHECK(plan.count == 2U);
+        CHECK(plan.order[0] == ActiveRendererBackend::HardwareGLES);
+        CHECK(plan.order[1] == ActiveRendererBackend::Software);
+    }
+    {
+        const auto plan = ResolveRendererFallbackPlan(RendererMode::Vulkan, false, true);
+        CHECK(plan.count == 0U);
+    }
+}
+
+TEST_CASE(
+    "gpu_profiles: Android Vulkan fallback includes 1.1 no-aniso, 1.0 no-aniso, and no options")
+{
+    const auto profiles = platform::gfx::detail::VulkanFallbackProfiles(true);
+    bool has_11_no_aniso = false;
+    bool has_10_no_aniso = false;
+    bool has_no_options = false;
+    for (const auto& p : profiles)
+    {
+        if (p.api_major == 1U && p.api_minor == 1U && !p.features.anisotropy &&
+            p.use_vulkan_options)
+        {
+            has_11_no_aniso = true;
+        }
+        if (p.api_major == 1U && p.api_minor == 0U && !p.features.anisotropy &&
+            p.use_vulkan_options)
+        {
+            has_10_no_aniso = true;
+        }
+        if (!p.use_vulkan_options)
+        {
+            has_no_options = true;
+        }
+    }
+    CHECK(has_11_no_aniso);
+    CHECK(has_10_no_aniso);
+    CHECK(has_no_options);
+}
+
+TEST_CASE("gpu_lifecycle: SurfaceLifecycleState atomic transitions Active -> Backgrounded -> "
+          "ResumePending -> Active")
+{
+    using ::SurfaceLifecycleState;
+    using platform::gfx::detail::ActiveGPU;
+    using platform::gfx::detail::ConsumePendingSurfaceResume;
+    using platform::gfx::detail::GPUNotifyLifecycleEvent;
+
+    PreferOffscreenVideo();
+    if (!InitPlatform())
+    {
+        return;
+    }
+
+    auto& gpu = ActiveGPU();
+    const SurfaceLifecycleState prev_state =
+        gpu.res.surface_lifecycle.load(std::memory_order_acquire);
+
+    gpu.res.surface_lifecycle.store(SurfaceLifecycleState::Active, std::memory_order_release);
+    GPUNotifyLifecycleEvent(true);
+    CHECK(gpu.res.surface_lifecycle.load(std::memory_order_acquire) ==
+          SurfaceLifecycleState::Backgrounded);
+
+    GPUNotifyLifecycleEvent(false);
+    CHECK(gpu.res.surface_lifecycle.load(std::memory_order_acquire) ==
+          SurfaceLifecycleState::ResumePending);
+
+    gpu.res.swapchain_acquire_warned = true;
+    gpu.present.vsync_dirty = false;
+    ConsumePendingSurfaceResume();
+    CHECK(gpu.res.surface_lifecycle.load(std::memory_order_acquire) ==
+          SurfaceLifecycleState::Active);
+    CHECK(!gpu.res.swapchain_acquire_warned);
+    CHECK(gpu.present.vsync_dirty);
+
+    // Second consume is a no-op.
+    gpu.res.swapchain_acquire_warned = true;
+    ConsumePendingSurfaceResume();
+    CHECK(gpu.res.surface_lifecycle.load(std::memory_order_acquire) ==
+          SurfaceLifecycleState::Active);
+    CHECK(gpu.res.swapchain_acquire_warned);
+
+    gpu.res.swapchain_acquire_warned = false;
+    gpu.res.surface_lifecycle.store(prev_state, std::memory_order_release);
+    ShutdownPlatform();
 }
 
 TEST_CASE("renderer_selection: ResolveRequestedRenderer applies CLI > env > auto precedence")

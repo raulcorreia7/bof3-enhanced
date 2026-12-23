@@ -44,7 +44,7 @@ constexpr double kSincEpsilon = 1e-9;
 constexpr int kBesselMaxTerms = 64;
 constexpr double kBesselEpsilon = 1e-16;
 constexpr double kTwo = 2.0;
-constexpr double kHalf = 0.5;
+constexpr double kResamplerHalf = 0.5;
 constexpr double kMinCallbackSeconds = 1e-4;
 constexpr std::uint32_t kMinCalibrationCallbacks = 4U;
 constexpr std::uint32_t kMaxCalibrationCallbacks = 64U;
@@ -230,7 +230,7 @@ void AudioRingResampler::ResetBufferState(std::uint32_t target)
     {
         const double angle =
             (2.0 * kPi * static_cast<double>(n)) / static_cast<double>(kStretchWindow);
-        m_stretch_hann[n] = static_cast<float>(kHalf - (kHalf * std::cos(angle)));
+        m_stretch_hann[n] = static_cast<float>(kResamplerHalf - (kResamplerHalf * std::cos(angle)));
     }
     m_decim_coeff.fill(0.0F);
     std::ranges::fill(m_decim_hist, IntFrame{});

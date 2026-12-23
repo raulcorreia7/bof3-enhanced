@@ -7,6 +7,7 @@
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/theme.h"
+#include "ui/toolkit/widgets.h"
 
 #include <algorithm>
 #include <array>
@@ -33,7 +34,6 @@ constexpr float kPadEm = 0.58F;
 constexpr float kLineEm = 1.32F;
 constexpr float kRadiusEm = 0.35F;
 constexpr float kPanelAlpha = 0.88F;
-constexpr float kBorderSkinAlpha = 0.90F;
 constexpr float kBorderFlatAlpha = 0.85F;
 constexpr float kSparkBgAlpha = 0.92F;
 constexpr float kSparkBarAlpha = 0.90F;
@@ -83,10 +83,14 @@ constexpr std::array<std::string_view, static_cast<std::size_t>(DevInspectorTab:
 
 void DrawDarkBox(const Canvas& c, const Rect& r, const ui::UITheme& ui_theme, float radius)
 {
+    if (ui_theme.HasGameStyle())
+    {
+        ui::DrawGameSubBox(c, r, ui_theme, kPanelAlpha, false, true);
+        return;
+    }
     if (ui_theme.HasSkin())
     {
-        c.Fill(r, Color(kPanelBg, kPanelAlpha), radius);
-        c.Border(r, Color(ui_theme.border, kBorderSkinAlpha), 1.0F, radius);
+        ui::DrawThemedPanel(c, r, ui_theme, kPanelAlpha, radius);
         return;
     }
     c.Fill(r, Color(kPanelBg, kPanelAlpha), radius);
@@ -403,6 +407,45 @@ void DrawReloadsTab(const Canvas& c, const Rect& body, float fh, float line_h,
     }
 }
 
+struct FrameBudget
+{
+    Color4 color = kOkColor;
+    std::string_view label = "OK";
+};
+
+[[nodiscard]] FrameBudget ComputeFrameBudget(float frame_ms) noexcept
+{
+    if (frame_ms <= kTargetFrameMs)
+    {
+        return {kOkColor, "OK"};
+    }
+    if (frame_ms <= kWarnFrameMs)
+    {
+        return {kWarnColor, "WARN"};
+    }
+    return {kErrColor, "DROP"};
+}
+
+void DrawBudgetPill(const Canvas& c, float right_x, float y, float fh, float frame_ms)
+{
+    constexpr float kPillBgAlpha = 0.22F;
+    constexpr float kPillBorderAlpha = 0.72F;
+    constexpr float kPillPadXEm = 0.45F;
+    constexpr float kPillPadYEm = 0.08F;
+    constexpr float kPillRadiusPx = 3.0F;
+    const FrameBudget budget = ComputeFrameBudget(frame_ms);
+    const float pill_font = std::max(kFontMinPx - 1.0F, fh * 0.85F);
+    const float tw = c.Measure(budget.label, pill_font, true).x;
+    const float pad_x = fh * kPillPadXEm;
+    const float pad_y = fh * kPillPadYEm;
+    const Rect pill{right_x - tw - (pad_x * kDouble), y - pad_y, right_x, y + fh + pad_y};
+    c.Fill(pill, Color(budget.color, kPillBgAlpha), kPillRadiusPx);
+    c.Border(pill, Color(budget.color, kPillBorderAlpha), 1.0F, kPillRadiusPx);
+    c.Note(ProbeKind::Region, "dev-profiler-budget", pill);
+    DrawHUDLine(c, {pill.x0 + pad_x, y + ((fh - pill_font) * kHalf)}, pill_font, budget.color,
+                budget.label, true);
+}
+
 void DrawTabStrip(const Canvas& c, const Rect& strip, DevInspectorTab active, float fh,
                   const ui::UITheme& ui_theme)
 {
@@ -410,6 +453,9 @@ void DrawTabStrip(const Canvas& c, const Rect& strip, DevInspectorTab active, fl
     constexpr float kTabRadiusPx = 3.0F;
     constexpr float kTabUnderlinePx = 2.0F;
     constexpr float kTabHintGapPx = 8.0F;
+    constexpr float kTabBorderActiveAlpha = 0.88F;
+    constexpr float kTabBorderIdleAlpha = 0.42F;
+    constexpr float kTabHintMinPx = 80.0F;
     float x = strip.x0;
     for (std::size_t i = 0U; i < kTabLabels.size(); ++i)
     {
@@ -417,6 +463,10 @@ void DrawTabStrip(const Canvas& c, const Rect& strip, DevInspectorTab active, fl
         const float tw = c.Measure(kTabLabels[i], fh, true).x + (fh * kTabPadXEm * kDouble);
         const Rect tab{x, strip.y0, x + tw, strip.y1};
         c.Fill(tab, Color(sel ? ui_theme.card_active : kSubBg, kTabBgAlpha), kTabRadiusPx);
+        c.Border(tab,
+                 Color(sel ? ui_theme.accent : ui_theme.border,
+                       sel ? kTabBorderActiveAlpha : kTabBorderIdleAlpha),
+                 1.0F, kTabRadiusPx);
         if (sel)
         {
             c.Fill({tab.x0, tab.y1 - kTabUnderlinePx, tab.x1, tab.y1}, Color(ui_theme.accent));
@@ -425,12 +475,14 @@ void DrawTabStrip(const Canvas& c, const Rect& strip, DevInspectorTab active, fl
                     sel ? ui_theme.accent : kMutedColor, kTabLabels[i], true);
         x = tab.x1 + kTabGapPx;
     }
-    const std::string_view hint = "Q/E Tab  Up/Dn Scroll  F11 Close";
-    const float hw = c.Measure(hint, fh).x;
-    if (x + hw + kTabHintGapPx <= strip.x1)
+    const float avail_w = strip.x1 - x - kTabHintGapPx;
+    if (avail_w >= kTabHintMinPx)
     {
+        const std::string_view hint = "Q/E Tab  Up/Dn Scroll  F11 Close";
+        const std::string fitted = c.Fit(hint, fh, avail_w);
+        const float hw = c.Measure(fitted, fh).x;
         DrawHUDLine(c, {strip.x1 - hw, strip.y0 + ((strip.H() - fh) * kHalf)}, fh, kMutedColor,
-                    hint);
+                    fitted);
     }
 }
 
@@ -477,6 +529,7 @@ void DrawProfilerBody(const Canvas& c, const Rect& panel, float pad, float fh, f
     const std::string summary = std::format("{:.1f} fps  {:.2f} ms  f#{}", snapshot.fps,
                                             snapshot.frame_ms, snapshot.frame_index);
     DrawTabular(c, {x0, y}, fh, ui_theme.text_primary, summary, true);
+    DrawBudgetPill(c, x1, y, fh, snapshot.frame_ms);
     y += line_h;
     DrawSparkline(c, {x0, y, x1, y + spark_h}, snapshot.frametime_samples_ms);
     y += spark_h + (pad * kHalf);

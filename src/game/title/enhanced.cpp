@@ -13,6 +13,7 @@
 #ifdef ENHANCED_WITH_SIM
   #include "game/sim_setup.h"
 #endif
+#include "console/cdrom/disc.h"
 #include "console/pad_bits.h"
 #include "game/text/text_service.h"
 #include "game/title/title_menu.h"
@@ -130,7 +131,7 @@ runtime::Game EnhancedGame()
     game.dev_room = DevRoomServices();
     game.on_frame_boundary = []
     {
-        if (!IsVanillaMode())
+        if (!HookSystem::IsVanillaMode())
         {
             PrepareWhelpBattle();
         }

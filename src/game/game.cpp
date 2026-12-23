@@ -3,6 +3,7 @@
 #include "console/bus/address_space.h"
 #include "console/bus/arena.h"
 #include "console/cdrom/cd.h"
+#include "console/cdrom/disc.h"
 #include "console/gpu/precision.h"
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
@@ -58,6 +59,7 @@ extern "C"
     void SpriteWorldPosition(const void* packet, float* out_x, float* out_y, float* out_z,
                              bool* out_valid);
     std::uint16_t ObservedArea(void);
+    int NativeIsLoadingTransition(void);
     int NativeHasResumeSites(void);
     std::int32_t ResumeGameLoop(void);
     int OpenCardSaveNative(void);
@@ -122,7 +124,7 @@ bool InstallFieldAssets(psx::IDiscSource& disc)
         core::Log::Error("game", "field data does not match the native area tables");
         return false;
     }
-    SetHookTableBase("area_loads", table);
+    HookSystem::TableBases::Set("area_loads", table);
     return true;
 }
 
@@ -133,10 +135,10 @@ bool OnBoot(psx::IDiscSource& disc, runtime::OverlayRegistry& overlays)
     {
         return false;
     }
-    ClearAllHookFixes();
-    ClearAllHookFeatures();
-    ClearAllHookFuncs();
-    ClearAllUnblockHooks();
+    HookSystem::ClearToggles(HookToggleDomain::Fix);
+    HookSystem::ClearToggles(HookToggleDomain::Feature);
+    HookSystem::ClearFuncs();
+    HookSystem::ResetAll();
     bof3::ReapplyModHost();
     s_psx_scratchpad.fill(0U);
     psx::ResetGuestRam();
@@ -197,6 +199,30 @@ bool OpenCardSave()
     return sites && psx::IsGameLoopSites(*sites) && OpenCardSaveNative() != 0;
 }
 
+void SetItemRollbackFix(bool enabled) noexcept
+{
+    HookSystem::SetToggle(HookToggleDomain::Fix, HookToggleLayer::User, kHookFixItemRollback,
+                          enabled);
+}
+
+bool IsLoadingTitle()
+{
+    const auto sites = psx::CurrentResumeSites();
+    return sites && std::ranges::any_of(*sites, IsTitleLoad);
+}
+
+bool IsLoadingTransition()
+{
+    return NativeIsLoadingTransition() != 0;
+}
+
+runtime::BattleHealth ReadBattleHealth()
+{
+    runtime::BattleHealth health;
+    BattleHealthRead(&health.current, &health.maximum);
+    return health;
+}
+
 const runtime::Game& GameDescriptor()
 {
     // NOLINTNEXTLINE(readability-identifier-naming)
@@ -224,24 +250,13 @@ const runtime::Game& GameDescriptor()
         .resume_game_loop = &ResumeGameLoop,
         .open_card_save = &OpenCardSave,
         .card_save_readiness = &ReadCardSaveReadiness,
-
         .read_area = &ObservedArea,
         .set_item_rollback_fix = &SetItemRollbackFix,
-        .loading_title =
-            []()
-        {
-            const auto sites = psx::CurrentResumeSites();
-            return sites && std::ranges::any_of(*sites, IsTitleLoad);
-        },
-        .read_battle_health =
-            []()
-        {
-            runtime::BattleHealth health;
-            BattleHealthRead(&health.current, &health.maximum);
-            return health;
-        },
-        .set_vanilla_mode = &SetVanillaMode,
-        .native_hooks = &NativeHookBindings(),
+        .loading_title = &IsLoadingTitle,
+        .is_loading_transition = &IsLoadingTransition,
+        .read_battle_health = &ReadBattleHealth,
+        .set_vanilla_mode = &HookSystem::SetVanillaMode,
+        .native_hooks = &HookSystem::NativeBindings(),
     };
     return kGame;
 }

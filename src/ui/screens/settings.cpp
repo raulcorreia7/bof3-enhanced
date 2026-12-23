@@ -2,9 +2,11 @@
 #include "engine/feature_flags.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
+#include "engine/settings/paths.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/feedback.h"
+#include "runtime/gameplay.h"
 #include "runtime/machine.h"
 #include "runtime/ui_skin.h"
 #include "ui/menu/setting_row.h"
@@ -215,15 +217,34 @@ ui::UITheme ActiveTheme(const OverlayState& ov)
     const auto font_mode = (mode >= 0 && mode <= static_cast<int>(ui::UIFontMode::GameHQ))
                                ? static_cast<ui::UIFontMode>(mode)
                                : ui::UIFontMode::Game;
+    ui::UITheme base = ui::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
     if (const auto mod = ui::ActiveModTheme())
     {
         ui::UITheme out = *mod;
+        if (base.HasSkin())
+        {
+            out.game_skin = true;
+            out.game_style = true;
+            out.anim_time_sec = base.anim_time_sec;
+            out.skin_tex = base.skin_tex;
+            out.frame = base.frame;
+            out.window_frame = base.window_frame;
+            out.scrollbar_thumb = base.scrollbar_thumb;
+            out.panel_tile = base.panel_tile;
+            out.panel_tiles = base.panel_tiles;
+            out.cursor = base.cursor;
+            out.cursor_alt = base.cursor_alt;
+            out.ps_buttons = base.ps_buttons;
+            out.font_ascii = base.font_ascii;
+            out.font_symbols = base.font_symbols;
+            out.icons8 = base.icons8;
+            out.icons16 = base.icons16;
+        }
         out.ui_font = font_mode;
         return out;
     }
-    ui::UITheme out = ui::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
-    out.ui_font = font_mode;
-    return out;
+    base.ui_font = font_mode;
+    return base;
 }
 
 void ResolveRowFocus(ui::PageFrame& frame, std::span<const ui::Row> rows)
@@ -398,6 +419,10 @@ ui::MenuContext MakeMenuContext(OverlayState& ov, Settings& st)
     ctx.conditions.language = !ov.cfg.vanilla && !ov.cfg.languages.empty() &&
                               ov.cfg.language_index && ov.cfg.select_language;
     ctx.conditions.open_card_save = static_cast<bool>(ov.cfg.open_card_save);
+    const int dmode = st.cheats.difficulty_scaling_mode;
+    ctx.conditions.dragon_trial_mode = dmode == runtime::kDifficultyModeDragonTrial;
+    ctx.conditions.enemy_level_mode = dmode == runtime::kDifficultyModeEnemyLevel;
+    ctx.conditions.difficulty_scaling_active = dmode != runtime::kDifficultyModeOff;
     ctx.modified_only = ov.menu.modified_only;
     ctx.expander_open = [&ov](std::string_view key, bool default_open)
     { return ov.menu.IsExpanderOpen(key, default_open); };
