@@ -177,6 +177,7 @@ struct GameplayPresetSpec
     int master_penalty_mode = kPresetMasterPenaltyRetail;
     bool free_skill_notes = false;
     int leveling_speed = runtime::detail::kLevelingSpeedNeutralPercent;
+    int difficulty_scaling_mode = runtime::kDifficultyModeOff;
     int monster_level_scaling = runtime::kAreaScalingOff;
     int monster_level_offset = 0;
     int monster_level_target = 0;
@@ -316,6 +317,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .dragon_ap_percent = kPresetPercentHigh,
         .shop_buy_percent = kPresetPercentHigh,
         .shop_sell_percent = kPresetPercentThreeQuarters,
+        .difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial,
         .monster_level_scaling = runtime::kAreaScalingOff,
         .monster_level_offset = 0,
         .world_tier = 3,
@@ -538,7 +540,7 @@ ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view 
 
 ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view key)
 {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 37> kMap{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 38> kMap{{
         {"cheats.leveling_speed", "cheats.rewards"},
         {"cheats.zenny_multiplier", "cheats.rewards"},
         {"cheats.drop_rate_multiplier", "cheats.rewards"},
@@ -556,6 +558,7 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
         {"cheats.overdrive_scaling", "cheats.scaling"},
         {"cheats.enemy_pack_scaling", "cheats.scaling"},
         {"cheats.boss_scaling_mode", "cheats.scaling"},
+        {"cheats.difficulty_scaling_mode", "cheats.scaling"},
         {"cheats.max_level", "cheats.scaling"},
         {"cheats.magic_int_scaling", "cheats.scaling"},
         {"cheats.healing_int_scaling", "cheats.scaling"},
@@ -874,6 +877,7 @@ bool MatchesGameplayEconomy(const CheatSettings& c, const GameplayPresetSpec& p)
 bool MatchesGameplayScaling(const CheatSettings& c, const GameplayPresetSpec& p) noexcept
 {
     return c.leveling_speed == p.leveling_speed &&
+           c.difficulty_scaling_mode == p.difficulty_scaling_mode &&
            c.monster_level_scaling == p.monster_level_scaling &&
            c.monster_level_offset == p.monster_level_offset &&
            c.monster_level_target == p.monster_level_target && c.world_tier == p.world_tier &&
@@ -986,6 +990,7 @@ namespace
 void ApplyGameplayPresetScaling(CheatSettings& c, const GameplayPresetSpec& p) noexcept
 {
     c.leveling_speed = p.leveling_speed;
+    c.difficulty_scaling_mode = p.difficulty_scaling_mode;
     c.monster_level_scaling = p.monster_level_scaling;
     c.monster_level_offset = p.monster_level_offset;
     c.monster_level_target = p.monster_level_target;

@@ -5,6 +5,7 @@
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/feedback.h"
+#include "runtime/gameplay.h"
 #include "runtime/machine.h"
 #include "runtime/ui_skin.h"
 #include "ui/menu/setting_row.h"
@@ -398,6 +399,10 @@ ui::MenuContext MakeMenuContext(OverlayState& ov, Settings& st)
     ctx.conditions.language = !ov.cfg.vanilla && !ov.cfg.languages.empty() &&
                               ov.cfg.language_index && ov.cfg.select_language;
     ctx.conditions.open_card_save = static_cast<bool>(ov.cfg.open_card_save);
+    const int dmode = st.cheats.difficulty_scaling_mode;
+    ctx.conditions.dragon_trial_mode = dmode == runtime::kDifficultyModeDragonTrial;
+    ctx.conditions.enemy_level_mode = dmode == runtime::kDifficultyModeEnemyLevel;
+    ctx.conditions.difficulty_scaling_active = dmode != runtime::kDifficultyModeOff;
     ctx.modified_only = ov.menu.modified_only;
     ctx.expander_open = [&ov](std::string_view key, bool default_open)
     { return ov.menu.IsExpanderOpen(key, default_open); };

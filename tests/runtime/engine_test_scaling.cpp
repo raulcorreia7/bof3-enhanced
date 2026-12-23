@@ -187,6 +187,7 @@ void CheckAreaScalingPresets()
     Settings hardcore{};
     ApplyGameplayPreset(hardcore, static_cast<int>(GameplayPreset::Hardcore));
     CHECK(hardcore.cheats.leveling_speed == 100 &&
+          hardcore.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial &&
           hardcore.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
           hardcore.cheats.monster_level_offset == 0 && hardcore.cheats.monster_level_target == 0 &&
           hardcore.cheats.world_tier == 3 &&
@@ -973,6 +974,47 @@ void CheckWorldTierAndHyperbolicCap()
                                   .curve = sc::ScaleCurve::Classic}));
     CHECK(sc::ScaleEquipRegen(100, 600, 0, sc::ScaleCurve::Overdrive) >
           sc::ScaleEquipRegen(100, 600, 0, sc::ScaleCurve::Classic));
+
+    // #374: Mutually exclusive difficulty scaling mode + 9 curves + formations + resistances.
+    Settings excl{};
+    CHECK(ApplySettingAssignment(excl, "cheats.difficulty_scaling_mode=dragon_trial"));
+    CHECK(excl.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial &&
+          excl.cheats.world_tier == 1 && excl.cheats.monster_level_scaling == 0);
+    CHECK(ApplySettingAssignment(excl, "cheats.monster_level_scaling=hard"));
+    CHECK(excl.cheats.difficulty_scaling_mode == runtime::kDifficultyModeEnemyLevel &&
+          excl.cheats.world_tier == 0 &&
+          excl.cheats.monster_level_scaling == runtime::kAreaScalingHard);
+    CHECK(ApplySettingAssignment(excl, "cheats.dragon_trial=6"));
+    CHECK(excl.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial &&
+          excl.cheats.world_tier == 6 && excl.cheats.monster_level_scaling == 0);
+    CHECK(ApplySettingAssignment(excl, "cheats.difficulty_scaling_mode=off"));
+    CHECK(excl.cheats.difficulty_scaling_mode == runtime::kDifficultyModeOff &&
+          excl.cheats.world_tier == 0 && excl.cheats.monster_level_scaling == 0);
+
+    CHECK(sc::kMaxScaleCurve == 8);
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::ArcaneSurge).spell_crit_dmg_pct == 175);
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::GlassCannon).enemy_hp_mult < 1.0);
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::IronVanguard).enemy_hp_mult > 1.0);
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::ChaosTrial).reprisal_bias_pct == 20);
+    CHECK(sc::ApplySpellCritDamage(100, sc::kDamageCapUncapped, 175) == 175);
+    CHECK(sc::EvalFormationCurveBonusPct(1, 0, true, sc::FormationBonusKind::Offense,
+                                         sc::ScaleCurve::Classic) == 100);
+    CHECK(sc::EvalFormationCurveBonusPct(1, 0, true, sc::FormationBonusKind::Offense,
+                                         sc::ScaleCurve::GlassCannon) > 100);
+    CHECK(sc::EvalFormationCurveBonusPct(2, 0, true, sc::FormationBonusKind::Defense,
+                                         sc::ScaleCurve::IronVanguard) < 100);
+    CHECK(sc::EvalFormationCurveBonusPct(5, 2, true, sc::FormationBonusKind::Regen,
+                                         sc::ScaleCurve::IronVanguard) > 100);
+    CHECK(sc::ScaleElementResistanceRate(0, 1U << 0U, false, false, sc::ScaleCurve::ChaosTrial) ==
+          0);
+    CHECK(sc::ScaleElementResistanceRate(50, 1U << 8U, false, true, sc::ScaleCurve::ChaosTrial) ==
+          50);
+    CHECK(sc::EvalElementalPropertyScalePct(0, true, false, false, sc::ScaleCurve::ArcaneSurge) ==
+          100);
+    CHECK(sc::EvalElementalPropertyScalePct(150, true, false, false, sc::ScaleCurve::ArcaneSurge) >
+          100);
+    CHECK(sc::EvalElementalPropertyScalePct(50, true, false, false, sc::ScaleCurve::ArcaneSurge) >
+          100);
     CHECK(sc::EvalStatChangeDelta({.delta = 10,
                                    .atk_int = 200,
                                    .is_party_caster = true,
