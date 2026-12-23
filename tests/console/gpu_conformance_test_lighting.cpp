@@ -3389,6 +3389,9 @@ void ResetAllComposabilityEffects()
     platform::SetSceneLighting(0, 0, {});
     platform::SetFieldEffects({});
     platform::SetPostEffects({});
+    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::Nearest));
+    platform::SetPixelArtSmoothing(0);
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
     platform::SetPostAaMode(static_cast<int>(platform::PostAaMode::None));
     platform::SetDisplayEffect(static_cast<int>(platform::DisplayEffect::None));
     platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Off);
@@ -3435,6 +3438,9 @@ void EnableAllKitchenSinkEffects(bool flash_reduction, bool hdr_on,
                               .cinematic_vignette = 3,
                               .transition_polish = 3});
     platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Silhouette);
+    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::PixelArtSmooth));
+    platform::SetPixelArtSmoothing(3);
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::PixelArtSmooth));
     platform::SetPostAaMode(static_cast<int>(post_aa));
     platform::SetDisplayEffect(static_cast<int>(platform::DisplayEffect::SelectiveGlow));
     platform::SetFlashReduction(flash_reduction);
@@ -3492,6 +3498,14 @@ void CheckMicroFxIsolationAndFadeProgression()
 
     platform::SetPostEffects({.transition_polish = 3});
     CHECK(platform::GetVideoConfigSnapshot().transition_polish == 3);
+
+    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::PixelArtSmooth));
+    platform::SetPixelArtSmoothing(2);
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::PixelArtSmooth));
+    const auto snap = platform::GetVideoConfigSnapshot();
+    CHECK(snap.tex_3d_filter == platform::TextureFilter::PixelArtSmooth);
+    CHECK(snap.pixel_art_smoothing == 2);
+    CHECK(snap.output_filter == platform::OutputFilter::PixelArtSmooth);
 
     // RenderPassPlan enables LightComposite when character_micro_fx/transition_polish set
     // even with radiance_cascades == Off.

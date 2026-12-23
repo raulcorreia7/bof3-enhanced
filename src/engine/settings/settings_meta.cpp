@@ -217,6 +217,8 @@ constexpr SettingMetadata kMeta[] = {
      "frame limit fps cap limiter refresh rate unlimited", "", false, false, false, false},
     {"video.tex_3d_filter", "display.rendering", "Textures & Geometry", 10, "", "",
      "texture filter sampling", "", false, false, false, false},
+    {"video.pixel_art_smoothing", "display.rendering", "Textures & Geometry", 15, "", "",
+     "pixel art smoothing diagonal corner rounding sprite smooth", "", false, false, false, false},
     {"video.texture_scale", "display.rendering", "Textures & Geometry", 20, "", "",
      "upscale sprites textures", "", false, false, false, false},
     {"video.texture_policy", "display.rendering", "Textures & Geometry", 30, "", "",

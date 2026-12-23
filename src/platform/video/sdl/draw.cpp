@@ -88,11 +88,29 @@ std::uint32_t AuthoredMaskFlags(bool authored, bool canonical, unsigned render_s
     return kPackedAlpha | (selective ? kSelectiveMask : 0U);
 }
 
+void EncodeTexFilterAndSmooth(int raw_tex_filter, int pixel_art_smoothing,
+                              std::uint32_t& encoded_filter,
+                              std::uint32_t& pixel_smooth_bits) noexcept
+{
+    constexpr std::uint32_t kTex3dFilterMask = 3U;
+    constexpr unsigned kPixelSmoothShift = 18U;
+    constexpr int kDefaultPromotedPixelSmooth = 2;
+    const bool filter_is_smooth = raw_tex_filter == static_cast<int>(TextureFilter::PixelArtSmooth);
+    encoded_filter = filter_is_smooth
+                         ? static_cast<std::uint32_t>(TextureFilter::PixelArtAA)
+                         : (static_cast<std::uint32_t>(raw_tex_filter) & kTex3dFilterMask);
+    const int eff_smooth = (filter_is_smooth && pixel_art_smoothing == 0)
+                               ? kDefaultPromotedPixelSmooth
+                               : pixel_art_smoothing;
+    pixel_smooth_bits =
+        (static_cast<std::uint32_t>(std::clamp(eff_smooth, 0, kMaxEffectIntensity)) & kTwoBitMask)
+        << kPixelSmoothShift;
+}
+
 void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_scale,
                       const SDL_Rect& texel_rect, bool canonical, bool use_msaa, int offset_x_extra,
                       bool hw_blend, bool authored = false)
 {
-    constexpr std::uint32_t kTex3dFilterMask = 3U;
     constexpr std::uint32_t kTexScaleMask = 7U;
     constexpr unsigned kTexScaleShift = 3U;
     constexpr unsigned kDitherShift = 6U;
@@ -105,21 +123,23 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_
     const std::uint32_t tex_policy =
         static_cast<std::uint32_t>(ActiveGPU().present.texture_policy) & kTwoBitMask;
     const bool is_overlay = ActiveGPU().present.scene_layer == psx::SceneLayer::Overlay;
+    std::uint32_t encoded_filter = 0U;
+    std::uint32_t pixel_smooth_bits = 0U;
+    EncodeTexFilterAndSmooth(ActiveGPU().present.tex_3d_filter,
+                             ActiveGPU().present.pixel_art_smoothing, encoded_filter,
+                             pixel_smooth_bits);
     std::uint32_t tex_scale_shift = 0U;
     for (auto s = static_cast<unsigned>(std::max(0, tex_scale)); s > 1U; s >>= 1U)
     {
         ++tex_scale_shift;
     }
     const std::uint32_t base_flags =
-        canonical
-            ? 0U
-            : ((ActiveGPU().present.color_24bit ? 1U : 0U) |
-               ((static_cast<std::uint32_t>(ActiveGPU().present.tex_3d_filter) & kTex3dFilterMask)
-                << 1U) |
-               ((tex_scale_shift & kTexScaleMask) << kTexScaleShift) |
-               (DitherOverrideBits() << kDitherShift) | (use_msaa ? kMsaaFlagBit : 0U) |
-               (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift) |
-               (is_overlay ? kOverlayLayerFlagBit : 0U));
+        canonical ? 0U
+                  : ((ActiveGPU().present.color_24bit ? 1U : 0U) | (encoded_filter << 1U) |
+                     ((tex_scale_shift & kTexScaleMask) << kTexScaleShift) |
+                     (DitherOverrideBits() << kDitherShift) | (use_msaa ? kMsaaFlagBit : 0U) |
+                     (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift) |
+                     (is_overlay ? kOverlayLayerFlagBit : 0U) | pixel_smooth_bits);
     const std::uint32_t shader_flags = base_flags | (hw_blend ? kHwBlendFlagBit : 0U) |
                                        AuthoredMaskFlags(authored, canonical, dither_scale);
     const FragUbo fubo{

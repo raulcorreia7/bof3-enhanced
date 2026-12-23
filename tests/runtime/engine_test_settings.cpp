@@ -558,6 +558,7 @@ void CheckHdPresets(const fs::path& folder)
           settings.precise_geometry && settings.vsync_mode == 2);
     CHECK(settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA) &&
           settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::PixelArtAA) &&
+          settings.pixel_art_smoothing == 2 &&
           settings.post_aa_mode == static_cast<int>(platform::PostAaMode::Cmaa2) &&
           settings.dither_mode == static_cast<int>(platform::DitherMode::Deband));
     CheckModernHdCleanScene(settings);
@@ -592,6 +593,22 @@ void CheckHdPresets(const fs::path& folder)
                 ? static_cast<int>(platform::BattleOcclusionMode::Off)
                 : static_cast<int>(platform::BattleOcclusionMode::Silhouette);
         CHECK(cleared.battle_occlusion_reveal == expected_reveal);
+        const int expected_smooth = std::string_view(non_modern) == "enhanced" ? 1
+                                    : std::string_view(non_modern) == "smooth" ? 2
+                                                                               : 0;
+        CHECK(cleared.pixel_art_smoothing == expected_smooth);
+    }
+    {
+        Settings smooth_cfg{};
+        CHECK(smooth_cfg.pixel_art_smoothing == 0);
+        CHECK(ApplySettingAssignment(smooth_cfg, "video.pixel_art_smoothing=strong"));
+        CHECK(smooth_cfg.pixel_art_smoothing == 3);
+        CHECK(ApplySettingAssignment(smooth_cfg, "video.tex_3d_filter=pixel_art_smooth"));
+        CHECK(smooth_cfg.tex_3d_filter ==
+              static_cast<int>(platform::TextureFilter::PixelArtSmooth));
+        CHECK(ApplySettingAssignment(smooth_cfg, "video.present_shader=pixel_art_smooth"));
+        CHECK(smooth_cfg.present_shader ==
+              static_cast<int>(platform::OutputFilter::PixelArtSmooth));
     }
 
     for (const char* legacy : {"glow_hd", "hd_light", "crisp", "performance", "crt", "faithful",
