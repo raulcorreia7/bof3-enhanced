@@ -1048,44 +1048,18 @@ std::optional<ParticleKind> FindParticleKind(std::string_view name) noexcept
     return std::nullopt;
 }
 
+// Indexed by the contiguous ParticleKind enumerator values.
+constexpr std::array<std::string_view, kParticleKindCount> kParticleKindNames = {
+    "rain",         "rain_splash",   "snow",           "firefly",
+    "ember",        "desert_sand",   "chrysm_sparkle", "leaf_petal",
+    "flame_cinder", "frost_shard",   "arcane_spark",   "holy_mote",
+    "aura_mote",    "shimmer_glint", "light_beam",     "star_glimmer",
+};
+
 std::string_view ParticleKindName(ParticleKind kind) noexcept
 {
-    switch (kind)
-    {
-    case ParticleKind::Rain:
-        return "rain";
-    case ParticleKind::RainSplash:
-        return "rain_splash";
-    case ParticleKind::Snow:
-        return "snow";
-    case ParticleKind::Firefly:
-        return "firefly";
-    case ParticleKind::Ember:
-        return "ember";
-    case ParticleKind::DesertSand:
-        return "desert_sand";
-    case ParticleKind::ChrysmSparkle:
-        return "chrysm_sparkle";
-    case ParticleKind::LeafPetal:
-        return "leaf_petal";
-    case ParticleKind::FlameCinder:
-        return "flame_cinder";
-    case ParticleKind::FrostShard:
-        return "frost_shard";
-    case ParticleKind::ArcaneSpark:
-        return "arcane_spark";
-    case ParticleKind::HolyMote:
-        return "holy_mote";
-    case ParticleKind::AuraMote:
-        return "aura_mote";
-    case ParticleKind::ShimmerGlint:
-        return "shimmer_glint";
-    case ParticleKind::LightBeam:
-        return "light_beam";
-    case ParticleKind::StarGlimmer:
-        return "star_glimmer";
-    }
-    return "ember";
+    const auto index = static_cast<std::size_t>(kind);
+    return index < kParticleKindNames.size() ? kParticleKindNames[index] : "ember";
 }
 
 WeatherConfig MakeDefaultWeatherConfig(WeatherPreset preset, float intensity) noexcept

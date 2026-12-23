@@ -1979,31 +1979,51 @@ void RunPendingBattleOcclusionReveal(SDL_GPUCommandBuffer* cmd, PassSource& cur)
                              reveal.mode);
 }
 
+bool HasAlwaysOnEyeCandyControl(const LightControls& lc) noexcept
+{
+    return lc.contact_shadows != 0 || lc.pbr_micro_relief != 0 || lc.dynamic_caustics != 0 ||
+           lc.sprite_lighting != 0 || lc.gi_bounce != 0 || lc.character_micro_fx != 0 ||
+           lc.pbr_shading != 0 || lc.shadow_maps != 0 || lc.battle_modern_fx != 0;
+}
+
+bool HasExperimentalEyeCandyControl(const LightControls& lc) noexcept
+{
+    return lc.experimental_pbr_mode != 0 || lc.experimental_shadow_mode != 0 ||
+           lc.experimental_spell_aura_mode != 0 || lc.yoshikawa_style != 0;
+}
+
+bool HasContextualEyeCandy(const GPUContext& gpu, const FieldEnvironment& field) noexcept
+{
+    const auto& lc = gpu.present.light_controls;
+    const bool flash_safe = !gpu.present.flash_reduction;
+    const bool status_aura = gpu.present.field_effects.status_aura_fx != 0 &&
+                             field.region != SceneMap && field.combatant_count > 0U;
+    const bool reactive_world = lc.reactive_world_light != 0 && flash_safe;
+    const bool spell_polish =
+        (lc.spell_impact_fx != 0 || lc.spell_geometry_polish != 0) && flash_safe;
+    return status_aura || reactive_world || spell_polish ||
+           gpu.present.post_effects.transition_polish != 0;
+}
+
+bool HasSceneEyeCandy(const GPUContext& gpu, const FieldEnvironment& field) noexcept
+{
+    const auto& lc = gpu.present.light_controls;
+    return HasAlwaysOnEyeCandyControl(lc) || HasExperimentalEyeCandyControl(lc) ||
+           HasContextualEyeCandy(gpu, field);
+}
+
 RenderPassPlan BuildSceneLightingPlan(const GPUContext& gpu, const FieldEnvironment& field,
                                       bool sources, bool has_dyn_lights, bool midpoint,
                                       std::size_t page) noexcept
 {
     const bool has_actor_page = midpoint ? gpu.present.battle_reveal_midpoint_pages[page]
                                          : gpu.present.battle_reveal_pages[page];
-    const auto& lc = gpu.present.light_controls;
-    const bool has_eye_candy =
-        lc.contact_shadows != 0 || lc.pbr_micro_relief != 0 || lc.dynamic_caustics != 0 ||
-        lc.sprite_lighting != 0 || lc.gi_bounce != 0 || lc.character_micro_fx != 0 ||
-        lc.pbr_shading != 0 || lc.shadow_maps != 0 || lc.battle_modern_fx != 0 ||
-        lc.experimental_pbr_mode != 0 || lc.experimental_shadow_mode != 0 ||
-        lc.experimental_spell_aura_mode != 0 || lc.yoshikawa_style != 0 ||
-        (gpu.present.field_effects.status_aura_fx != 0 && field.region != SceneMap &&
-         field.combatant_count > 0U) ||
-        (lc.reactive_world_light != 0 && !gpu.present.flash_reduction) ||
-        gpu.present.post_effects.transition_polish != 0 ||
-        ((lc.spell_impact_fx != 0 || lc.spell_geometry_polish != 0) &&
-         !gpu.present.flash_reduction);
     return ResolveRenderPassPlan({
         .can_light_scene = true,
         .has_light_sources = sources,
         .has_dynamic_lights = has_dyn_lights,
         .has_material_overrides = HasRenderMaterialOverrides(),
-        .has_eye_candy = has_eye_candy,
+        .has_eye_candy = HasSceneEyeCandy(gpu, field),
         .is_battle_region = IsBattleRegion(field.region),
         .has_battle_actor_page = has_actor_page,
         .has_weather_particles = HasActiveWeatherParticles(field.area_id),
