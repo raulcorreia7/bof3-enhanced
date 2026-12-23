@@ -1051,7 +1051,7 @@ void CheckHd2dScenePresets()
 {
     Settings hd{};
     CHECK(ApplySettingAssignment(hd, "video.scene_preset=hd2d"));
-    CHECK(hd.radiance_cascades == 2 && hd.soft_shadows == 2 && hd.light_intensity == 60 &&
+    CHECK(hd.radiance_cascades == 2 && hd.soft_shadows == 2 && hd.light_intensity == 50 &&
           hd.light_reach == 80 && hd.shadow_strength == 75);
     CHECK(hd.color_grade == 0 && hd.ambient_occlusion == 2 && !hd.environment_light &&
           hd.rim_lighting == 1 && hd.light_shafts == 0 && hd.surface_sheen == 0 &&
@@ -1060,7 +1060,7 @@ void CheckHd2dScenePresets()
     Settings hd_plus{};
     CHECK(ApplySettingAssignment(hd_plus, "video.scene_preset=hd2d_plus"));
     CHECK(hd_plus.radiance_cascades == 3 && hd_plus.soft_shadows == 3 &&
-          hd_plus.light_intensity == 65 && hd_plus.light_reach == 80 &&
+          hd_plus.light_intensity == 50 && hd_plus.light_reach == 80 &&
           hd_plus.shadow_strength == 80);
     CHECK(hd_plus.color_grade == 0 && hd_plus.ambient_occlusion == 2 &&
           !hd_plus.environment_light && hd_plus.rim_lighting == 1 && hd_plus.light_shafts == 1 &&
@@ -1101,22 +1101,23 @@ void CheckCoreScenePresets(const SettingSpec* spec)
         Settings preset_s{};
         CHECK(ApplySettingAssignment(preset_s, std::format("video.scene_preset={}", kCore[i])));
         CHECK(spec->get_int(preset_s) == static_cast<int>(i));
-        CHECK(preset_s.light_intensity <= 115);
+        CHECK(preset_s.light_intensity <= 65);
         CHECK(preset_s.shadow_strength <= 100);
+        CHECK(preset_s.bloom <= 1);
     }
     CheckHd2dScenePresets();
     Settings diorama{};
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=hd2d_diorama"));
-    CHECK(diorama.depth_fog == 2 && diorama.depth_of_field == 2 && diorama.bloom == 2 &&
-          diorama.color_grade == 5);
+    CHECK(diorama.depth_fog == 2 && diorama.depth_of_field == 2 && diorama.bloom == 1 &&
+          diorama.color_grade == 5 && diorama.light_intensity == 55);
     Settings storm{};
     CHECK(ApplySettingAssignment(storm, "video.scene_preset=thunderstorm"));
     CHECK(storm.weather == 5 && storm.surface_sheen == 2 && storm.depth_fog == 2 &&
-          storm.bloom == 2);
+          storm.bloom == 1 && storm.light_intensity == 55);
     Settings sanctum{};
     CHECK(ApplySettingAssignment(sanctum, "video.scene_preset=chrysm_sanctum"));
     CHECK(sanctum.weather == 8 && sanctum.day_night_cycle == 8 && sanctum.depth_of_field == 2 &&
-          sanctum.surface_sheen == 2 && sanctum.bloom == 2);
+          sanctum.surface_sheen == 2 && sanctum.bloom == 1 && sanctum.light_intensity == 60);
     Settings vanilla{};
     CHECK(ApplySettingAssignment(vanilla, "video.scene_preset=chrysm_sanctum"));
     CHECK(ApplySettingAssignment(vanilla, "video.scene_preset=vanilla"));
@@ -1142,8 +1143,9 @@ void CheckExtraScenePresets(const SettingSpec* spec)
         Settings preset_s{};
         CHECK(ApplySettingAssignment(preset_s, std::format("video.scene_preset={}", kExtra[i])));
         CHECK(spec->get_int(preset_s) == static_cast<int>(7U + i));
-        CHECK(preset_s.light_intensity <= 115);
+        CHECK(preset_s.light_intensity <= 65);
         CHECK(preset_s.shadow_strength <= 100);
+        CHECK(preset_s.bloom <= 1);
     }
     Settings removed{};
     CHECK(!ApplySettingAssignment(removed, "video.scene_preset=christmas"));

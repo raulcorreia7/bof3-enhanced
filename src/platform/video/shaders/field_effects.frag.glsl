@@ -191,8 +191,8 @@ vec3 water(vec2 p, float t, vec3 base, vec2 maskToSrc)
     float caustic = smoothstep(0.62, 1.35, wave) * bankMask;
     float fresnel = pow(clamp(0.5 + 0.5 * (warp.x * 0.48 - warp.y * 0.32), 0.0, 1.0), 5.0) *
                     bankMask;
-    vec3 glint = min(vec3(0.075, 0.105, 0.110) * (caustic * 0.72 + fresnel * 0.55), vec3(0.11));
-    vec3 color = mix(base, refracted, 0.18 * bankMask) + glint;
+    vec3 glint = min(vec3(0.048, 0.066, 0.070) * (caustic * 0.72 + fresnel * 0.55), vec3(0.07));
+    vec3 color = mix(base, refracted, 0.14 * bankMask) + glint;
     for (int i = 1; i <= 12; ++i)
     {
         float h = float(i);
@@ -423,49 +423,49 @@ vec3 applyGradeOklab(vec3 lab, int mode)
     if (mode == 1)
     {
         // Warm / Amber (Warm Amber, Golden Hour): gentle golden warmth without clipping.
-        lab.yz += vec2(0.009, 0.022) * lWeight;
-        lab.x = clamp(lab.x * 1.01, 0.0, 1.0);
+        lab.yz += vec2(0.006, 0.015) * lWeight;
+        lab.x = clamp(lab.x * 1.006, 0.0, 1.0);
     }
     else if (mode == 2)
     {
-        // Cool (Christmas, Rainy Evening): crisp winter/twilight blue shift.
-        lab.yz = lab.yz * 0.92 + vec2(-0.007, -0.022) * lWeight;
+        // Cool (Rainy Evening): crisp twilight blue shift.
+        lab.yz = lab.yz * 0.94 + vec2(-0.005, -0.015) * lWeight;
     }
     else if (mode == 3)
     {
         // Rich Color (Cinematic GI): gentle perceptual S-curve + clean chroma boost.
-        lab.x = clamp(mix(lab.x, smoothstep(0.0, 1.0, lab.x), 0.16), 0.0, 1.0);
-        lab.yz *= 1.12;
+        lab.x = clamp(mix(lab.x, smoothstep(0.0, 1.0, lab.x), 0.11), 0.0, 1.0);
+        lab.yz *= 1.07;
     }
     else if (mode == 4)
     {
         // Pastel: soft storybook palette while keeping blacks clean.
-        lab.yz *= 0.82;
-        lab.x = mix(lab.x, 0.06 + lab.x * 0.90, lWeight);
+        lab.yz *= 0.86;
+        lab.x = mix(lab.x, 0.04 + lab.x * 0.93, lWeight);
     }
     else if (mode == 5)
     {
         // Filmic Neutral: restrained shadow toe and clean balanced chroma.
-        lab.x = clamp(mix(lab.x, lab.x * lab.x * (3.0 - 2.0 * lab.x), 0.14), 0.0, 1.0);
+        lab.x = clamp(mix(lab.x, lab.x * lab.x * (3.0 - 2.0 * lab.x), 0.10), 0.0, 1.0);
         lab.yz *= 0.98;
     }
     else if (mode == 6)
     {
         // Vibrant JRPG: punchy midtones and crisp cerulean/amber separation.
-        lab.x = clamp(mix(lab.x, smoothstep(0.0, 1.0, lab.x), 0.20), 0.0, 1.0);
-        lab.yz *= 1.24;
+        lab.x = clamp(mix(lab.x, smoothstep(0.0, 1.0, lab.x), 0.13), 0.0, 1.0);
+        lab.yz *= 1.12;
     }
     else if (mode == 7)
     {
-        // Twilight Noir: desaturated cool shadows with deep contrast.
-        lab.x = clamp(mix(lab.x, pow(max(lab.x, 0.0), 1.18), 0.55), 0.0, 1.0);
-        lab.yz = lab.yz * 0.48 + vec2(-0.008, -0.026) * lWeight;
+        // Twilight Noir: desaturated cool shadows with restrained contrast.
+        lab.x = clamp(mix(lab.x, pow(max(lab.x, 0.0), 1.14), 0.38), 0.0, 1.0);
+        lab.yz = lab.yz * 0.62 + vec2(-0.006, -0.018) * lWeight;
     }
     else if (mode == 8)
     {
         // Sepia Memory: warm archival tint keeping deep blacks grounded.
-        lab.yz = lab.yz * 0.22 + vec2(0.018, 0.056) * lWeight;
-        lab.x = clamp(lab.x * 0.96, 0.0, 1.0);
+        lab.yz = lab.yz * 0.36 + vec2(0.012, 0.036) * lWeight;
+        lab.x = clamp(lab.x * 0.97, 0.0, 1.0);
     }
     return lab;
 }
@@ -702,7 +702,7 @@ void main()
     {
         vec2 mp = p - cam * 0.45;
         float bank = sin(mp.y * 0.062 + sin(mp.x * 0.022 + t * 0.22) + t * 0.14);
-        float mist = smoothstep(-0.55, 1.0, bank) * (0.11 - vUv.y * 0.07) * fxScale.x;
+        float mist = smoothstep(-0.55, 1.0, bank) * (0.065 - vUv.y * 0.04) * fxScale.x;
         vec3 mistColor = doDaylight
             ? mix(vec3(0.28, 0.36, 0.52), vec3(0.72, 0.78, 0.85),
                   smoothstep(-0.35, 0.45, sunSin))
@@ -755,7 +755,7 @@ void main()
             float expFog = 1.0 - exp2(-depth * fogParams.a * styleParams.w * kLog2E);
             fogAmt = max(fogAmt * 0.45, expFog);
         }
-        base = mix(base, fogParams.rgb, clamp(fogAmt, 0.0, 0.90));
+        base = mix(base, fogParams.rgb, clamp(fogAmt, 0.0, 0.48));
     }
     if (any(notEqual(tintParams.rgb, vec3(1.0))))
     {

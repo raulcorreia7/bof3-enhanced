@@ -48,7 +48,7 @@ void main()
         coc = smoothstep(band * 0.5, band * 2.2, tiltDist);
     }
 
-    float radius = coc * strength * (params.w > 0.0 ? params.w : 3.5);
+    float radius = coc * strength * (params.w > 0.0 ? params.w : 2.0);
     if (radius <= 0.1)
     {
         FragColor = vec4(center, 1.0);
@@ -68,7 +68,7 @@ void main()
         float zS = sampleDepth(sampleUv);
         if (zS <= 0.0)
             continue;
-        float foregroundGuard = zS + 0.05 < zC ? 0.35 : 1.0;
+        float foregroundGuard = zS + 0.03 < zC ? 0.15 : 1.0;
         vec3 s = SampleClamped(b, off);
         float w = foregroundGuard * (0.85 + 0.25 * luma709(s));
         acc += s * w;
