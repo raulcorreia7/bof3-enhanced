@@ -72,3 +72,21 @@ TEST_CASE("party_swap: ApplyPartyOrderSwap keeps field and battle order synced")
     CHECK(!bof3::ApplyPartyOrderSwap(field, battle, 3, 5U));
     CHECK(field == bof3::PartyTriple{4U, 7U, 6U});
 }
+
+TEST_CASE("party_swap: blank triples stay inactive and donor index stays in retail bounds")
+{
+    bof3::ResetPartySwapState();
+    CHECK(bof3::EvaluatePartyComposeHook(bof3::kPartyChangeModeAll, bof3::kPartyMemberBlank,
+                                         bof3::kPartyMemberBlank, bof3::kPartyMemberBlank) == -1);
+    CHECK(!bof3::ActiveComposedPartyArchive().active);
+
+    const std::int64_t donor =
+        bof3::EvaluatePartyComposeHook(bof3::kPartyChangeModeAll, 10U, 9U, 0U);
+    CHECK(donor >= 0);
+    CHECK(donor < static_cast<std::int64_t>(bof3::kRetailPartyArchiveCount));
+    CHECK(bof3::ActiveComposedPartyArchive().active);
+    CHECK(!bof3::ActiveComposedPartyArchive().exact_retail_match);
+
+    bof3::ResetPartySwapState();
+    CHECK(!bof3::ActiveComposedPartyArchive().active);
+}

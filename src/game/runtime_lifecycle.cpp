@@ -37,6 +37,12 @@ void InvokeCallback(const LifecycleCallbacks& cb, LifecycleEvent event) noexcept
             cb.on_battle_end();
         }
         break;
+    case LifecycleEvent::StateRestored:
+        if (cb.on_state_restored != nullptr)
+        {
+            cb.on_state_restored();
+        }
+        break;
     }
 }
 

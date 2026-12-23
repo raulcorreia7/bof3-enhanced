@@ -12,6 +12,7 @@ namespace
 {
 
 // Exact copy of retail g_PartyArchiveMembers[0..18] (PL000..PL018 / PLP / BPLD / BPLU).
+// Used for donor retail archive selection; runtime section splicing is deferred.
 constexpr std::array<PartyTriple, kRetailPartyArchiveCount> kRetailPartyArchives = {{
     {0U, 1U, 2U}, {0U, 1U, 5U},  {0U, 1U, 6U}, {0U, 2U, 5U}, {0U, 2U, 6U},
     {0U, 3U, 4U}, {0U, 5U, 6U},  {2U, 4U, 7U}, {2U, 5U, 7U}, {2U, 6U, 7U},

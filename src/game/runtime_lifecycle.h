@@ -14,6 +14,7 @@ enum class LifecycleEvent : std::uint8_t
     SessionReset,
     BattleStart,
     BattleEnd,
+    StateRestored,
 };
 
 struct LifecycleCallbacks
@@ -22,6 +23,7 @@ struct LifecycleCallbacks
     void (*on_session_reset)() = nullptr;
     void (*on_battle_start)() = nullptr;
     void (*on_battle_end)() = nullptr;
+    void (*on_state_restored)() = nullptr;
 };
 
 class RuntimeLifecycleRegistry final

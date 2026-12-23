@@ -35,12 +35,14 @@ struct ComposedPartyArchive
 [[nodiscard]] int FindExactRetailPartyArchive(std::uint8_t a, std::uint8_t b,
                                               std::uint8_t c) noexcept;
 
-/// Find the best donor retail archive index (0..18) maximizing overlap with `(a, b, c)`,
-/// preferring matches on the lead member `a`.
+/// Select the best-matching donor retail archive index (0..18) for HOOK_PARTY_COMPOSE_ARCHIVE
+/// maximizing overlap with `(a, b, c)` and preferring matches on the lead member `a`.
+/// No runtime PL/PLP/BPLD/BPLU section splicing is performed; returns the retail donor slot.
 [[nodiscard]] int FindBestDonorPartyArchive(std::uint8_t a, std::uint8_t b,
                                             std::uint8_t c) noexcept;
 
-/// Resolve a party archive slot for HOOK_PARTY_COMPOSE_ARCHIVE. Returns -1 when disabled or blank.
+/// Resolve a donor retail party archive slot for HOOK_PARTY_COMPOSE_ARCHIVE.
+/// Returns an inactive descriptor (donor_slot = -1) when disabled or blank.
 [[nodiscard]] ComposedPartyArchive ComposePartyArchive(int mode, std::uint8_t a, std::uint8_t b,
                                                        std::uint8_t c) noexcept;
 
@@ -49,10 +51,10 @@ struct ComposedPartyArchive
 [[nodiscard]] bool ApplyPartyOrderSwap(PartyTriple& field_order, PartyTriple& battle_order,
                                        int slot, std::uint8_t char_id) noexcept;
 
-/// Reset any cached composed party archive state.
+/// Reset any cached donor party archive selection state.
 void ResetPartySwapState() noexcept;
 
-/// Return the most recently composed party archive descriptor.
+/// Return the most recently selected donor retail party archive descriptor.
 [[nodiscard]] ComposedPartyArchive ActiveComposedPartyArchive() noexcept;
 
 /// Handle HOOK_CAN_CHANGE_PARTY value filter.
