@@ -55,6 +55,7 @@ set_tests_properties(lockstep_test PROPERTIES LABELS small)
 
 # Core, PSX & Engine unit tests (no SDL required)
 bof3_add_test(core_test base/core_test.cpp LIBS bof3_core)
+bof3_add_test(build_info_test DOCTEST base/build_info_test.cpp LIBS bof3_build_info)
 if(EMSCRIPTEN)
     bof3_add_test(wasm_smoke_test wasm/wasm_smoke_test.cpp LIBS bof3_machine bof3_psx bof3_core)
 endif()
