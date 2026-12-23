@@ -174,6 +174,27 @@ TEST_CASE("perf_loading: loading turbo controller")
     CHECK(!done.skip_present);
 }
 
+TEST_CASE("perf_loading: default 128-vblank batch strictly requires pure blocking load")
+{
+    CHECK(runtime::LoadingTurboController::kDefaultBatchVBlanks == 128U);
+    runtime::LoadingTurboController ctrl;
+    const auto t0 = std::chrono::steady_clock::now();
+
+    const auto idle = ctrl.Plan(true, false, false, t0);
+    CHECK(!idle.active);
+    CHECK(idle.batch_vblanks == 1U);
+
+    const auto active = ctrl.Plan(true, true, false, t0 + std::chrono::milliseconds(1));
+    CHECK(active.active);
+    CHECK(active.batch_vblanks == 128U);
+    CHECK(!active.skip_present);
+
+    const auto exited = ctrl.Plan(true, false, false, t0 + std::chrono::milliseconds(2));
+    CHECK(!exited.active);
+    CHECK(exited.batch_vblanks == 1U);
+    CHECK(!exited.skip_present);
+}
+
 TEST_CASE("perf_loading: CD drive data loading")
 {
     psx::CdDrive drive;

@@ -181,6 +181,7 @@ struct Game
                                   std::span<const std::uint8_t> archive,
                                   std::span<const std::uint8_t> replacement,
                                   CheckedAsset& result) = nullptr;
+    bool (*is_loading_transition)() = nullptr;
 };
 
 } // namespace runtime

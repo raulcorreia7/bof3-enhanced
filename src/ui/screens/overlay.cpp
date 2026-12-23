@@ -1490,7 +1490,8 @@ void ApplyOverlayRuntimeSettings(const OverlayState& ov)
             ov.cfg.settings->touch_auto_dim);
     }
     SyncEffectiveAudio(ov);
-    psx::SetFastCdLoad(ov.cfg.force_fast_cd_load || ov.cfg.settings->fast_cd_load);
+    psx::SetFastCdLoad(ov.cfg.force_fast_cd_load || ov.cfg.settings->fast_cd_load ||
+                       ov.cfg.settings->loading_turbo);
     if (ov.cfg.on_settings_changed)
     {
         ov.cfg.on_settings_changed();
@@ -1989,7 +1990,7 @@ void ApplyRuntimeSettings(const Settings& settings, AudioOut* audio)
     constexpr std::array<int, 3> kLatencyTargetsMs = {45, 55, 75};
     const auto lat_idx = static_cast<std::size_t>(core::Clamp(settings.audio_latency_mode, 0, 2));
     ApplyRuntimeVideoSettings(settings);
-    psx::SetFastCdLoad(settings.fast_cd_load);
+    psx::SetFastCdLoad(settings.fast_cd_load || settings.loading_turbo);
     psx::SetAudioMusicVolume(settings.music_volume);
     psx::SetAudioSfxVolume(settings.sfx_volume);
     if (audio != nullptr)

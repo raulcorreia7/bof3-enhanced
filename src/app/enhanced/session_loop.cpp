@@ -1,5 +1,4 @@
 #include "app/enhanced/session_mods.h"
-#include "console/cdrom/cd.h"
 #include "console/gpu/precision.h"
 #include "console/pad_bits.h"
 #include "console/snapshot.h"
@@ -604,6 +603,18 @@ void LogFirstFrame(bool& first_frame, bool presented, std::chrono::steady_clock:
                     std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
 }
 
+[[nodiscard]] bool IsImmediateLoadingTransition(const Session& app) noexcept
+{
+    if (app.game == nullptr)
+    {
+        return false;
+    }
+    const bool title_loading = app.game->loading_title != nullptr && app.game->loading_title();
+    const bool blocking_load =
+        app.game->is_loading_transition != nullptr && app.game->is_loading_transition();
+    return title_loading || blocking_load;
+}
+
 unsigned TitleLoadSpeed(const Session& app)
 {
     // Accelerate only the silent archive waits. Keep every guest step and disc callback.
@@ -741,6 +752,11 @@ public:
 
     virtual void AfterStep(const runtime::VBlankStep& /*step*/) {}
 
+    [[nodiscard]] virtual bool ShouldBreakLoadingBatch(const Session& /*app*/) const
+    {
+        return false;
+    }
+
     virtual FrameSample Present(Session& app, unsigned vblanks,
                                 const runtime::VBlankStep& step) = 0;
     virtual void AfterTick(Session& app, const runtime::VBlankStep& step, unsigned vblanks,
@@ -821,7 +837,6 @@ public:
         SyncFastForwardVsync(app, false);
         m_loading_controller.Reset();
         m_loading_turbo = {};
-        m_cd_loading_streak = 0U;
         m_pacing = {};
         m_loop.ResetClock();
         m_audio_factor = kMinAudioFactor;
@@ -855,17 +870,9 @@ public:
             app.overlay.PollFastForward(m_router);
         }
         const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
-        const bool cd_loading =
-            psx::IsCdDataLoading() || (app.game != nullptr && app.game->loading_title != nullptr &&
-                                       app.game->loading_title());
-        // Debounce transient battle/spell CD reads (<8 ticks) so short asset loads never trigger
-        // loading_turbo speedups or audio hiccups.
-        constexpr unsigned kLoadingTurboDebounceTicks = 8U;
-        m_cd_loading_streak =
-            cd_loading ? std::min(m_cd_loading_streak + 1U, kLoadingTurboDebounceTicks) : 0U;
-        const bool sustained_load = m_cd_loading_streak >= kLoadingTurboDebounceTicks;
+        const bool blocking_load = IsImmediateLoadingTransition(app);
         m_loading_turbo =
-            m_loading_controller.Plan(perf.loading_turbo, sustained_load, false, input_done);
+            m_loading_controller.Plan(perf.loading_turbo, blocking_load, false, input_done);
         m_pacing = ResolveTickPacingPolicy(app, m_loading_turbo);
         SyncFastForwardVsync(app, true);
         const int motion_mode = EffectiveMotionMode(app);
@@ -880,8 +887,13 @@ public:
         UpdateAudioFactor(std::chrono::steady_clock::now());
         TracePlanEvent(m_pacing.speed, m_pacing.uncapped_sim,
                        m_pacing.mode == TickPacingMode::LoadingTurbo, m_audio_factor,
-                       m_plan.vblanks, should_sleep, cd_loading);
+                       m_plan.vblanks, should_sleep, blocking_load);
         return m_plan.vblanks;
+    }
+
+    [[nodiscard]] bool ShouldBreakLoadingBatch(const Session& app) const override
+    {
+        return m_loading_turbo.active && !IsImmediateLoadingTransition(app);
     }
 
     runtime::Pads PollInput(Session& app) override
@@ -1050,7 +1062,6 @@ private:
 
     LoadingTurboController m_loading_controller;
     LoadingTurboPlan m_loading_turbo{};
-    unsigned m_cd_loading_streak = 0U;
     TickPacingPolicy m_pacing{};
     RouterOutput m_router{};
     std::uint16_t m_latched_port1 = 0U;
@@ -1206,6 +1217,15 @@ private:
         return step_pads;
     }
 
+    void SyncAfterSaveStateLoad(runtime::VBlankStep& step)
+    {
+        m_app.next_flight_snapshot_frame = 0;
+        step.vsync = m_app.machine->VSync();
+        step.frame = m_app.machine->FrameCount();
+        m_app.vsyncs = static_cast<std::int64_t>(step.vsync);
+        m_app.frame = step.frame;
+    }
+
     bool StepVBlanks(unsigned vblanks, runtime::VBlankStep& step)
     {
         CORE_ZONE_SCOPED_N("Session::StepVBlanks");
@@ -1241,11 +1261,12 @@ private:
             }
             if (m_app.overlay.ProcessPendingSaveState())
             {
-                m_app.next_flight_snapshot_frame = 0;
-                step.vsync = m_app.machine->VSync();
-                step.frame = m_app.machine->FrameCount();
-                m_app.vsyncs = static_cast<std::int64_t>(step.vsync);
-                m_app.frame = step.frame;
+                SyncAfterSaveStateLoad(step);
+                any_presented = true;
+                break;
+            }
+            if (m_host.ShouldBreakLoadingBatch(m_app))
+            {
                 any_presented = true;
                 break;
             }
