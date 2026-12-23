@@ -775,7 +775,7 @@ constexpr float kTouchActiveBoost = 1.25F;
 constexpr float kTouchInkBoost = 1.32F;
 constexpr float kTouchWordShadowOffsetPx = 1.25F;
 constexpr float kTouchMinVisibleAlpha = 0.01F;
-constexpr float kTouchUtilityFadeFloor = 0.32F;
+constexpr float kTouchUtilityFadeFloor = 0.0F;
 constexpr float kTouchDockPadXFrac = 0.18F;
 constexpr float kTouchDockPadYFrac = 0.14F;
 constexpr float kTouchDockGlassAlpha = 0.76F;
@@ -1316,7 +1316,7 @@ void DrawTouchControls(const ui::Canvas& c, const platform::TouchPadController& 
     const float main_opacity = pad.EffectiveOpacity();
     const float idle_base = pad.BaseOpacity() * pad.IdleDimFactor();
     const float utility_opacity =
-        pad.GamepadConnected() ? std::max(kTouchUtilityFadeFloor, main_opacity) : idle_base;
+        pad.ExternalInputHidden() ? std::max(kTouchUtilityFadeFloor, main_opacity) : idle_base;
     DrawUtilityDockPlate(c, pad, utility_opacity);
     for (std::size_t i = 0U; i < platform::kTouchControlCount; ++i)
     {
@@ -1653,11 +1653,55 @@ void DrawDevRoomHUD(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, 
     DrawDevRoomQuickBar(c, s, placer, f, pad, margin);
 }
 
+ui::Rect ComputeTouchSafePlayRect(const ui::Rect& safe,
+                                  const platform::TouchPadController& pad) noexcept
+{
+    if (safe.Empty() || pad.EffectiveOpacity() <= kTouchMinVisibleAlpha)
+    {
+        return safe;
+    }
+    constexpr std::array<platform::TouchControl, 7> kTopControls = {
+        platform::TouchControl::L2,     platform::TouchControl::L1,    platform::TouchControl::Menu,
+        platform::TouchControl::Toggle, platform::TouchControl::Wheel, platform::TouchControl::R1,
+        platform::TouchControl::R2,
+    };
+    constexpr std::array<platform::TouchControl, 3> kBottomSystem = {
+        platform::TouchControl::FastHold,
+        platform::TouchControl::Select,
+        platform::TouchControl::Start,
+    };
+    float top_y = safe.y0;
+    float bottom_y = safe.y1;
+    for (const auto ctrl : kTopControls)
+    {
+        const Rect& r = pad.Layout().Rect(ctrl);
+        if (pad.Visible(ctrl) && r.Overlaps(safe))
+        {
+            top_y = std::max(top_y, r.y1);
+        }
+    }
+    for (const auto ctrl : kBottomSystem)
+    {
+        const Rect& r = pad.Layout().Rect(ctrl);
+        if (pad.Visible(ctrl) && r.Overlaps(safe))
+        {
+            bottom_y = std::min(bottom_y, r.y0);
+        }
+    }
+    if (top_y >= bottom_y)
+    {
+        return safe;
+    }
+    return {safe.x0, top_y, safe.x1, bottom_y};
+}
+
 void DrawHUDScene(const ui::Canvas& c, const HUDScene& s)
 {
     const ui::UIFrame& fr = c.Frame();
     const float margin = c.Px(kHUDMarginPx);
-    ui::Placer placer(fr.Safe(), c.Px(kPlacerGapPx));
+    const Rect play_safe =
+        s.touch_pad != nullptr ? ComputeTouchSafePlayRect(fr.Safe(), *s.touch_pad) : fr.Safe();
+    ui::Placer placer(play_safe, c.Px(kPlacerGapPx));
     const float f = c.Px(kBaseFontPx);
     const float pad = f * kBasePadEm;
     if (s.banner)

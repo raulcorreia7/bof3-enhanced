@@ -299,6 +299,13 @@ void CSDLInput::MergeTouch(ActionMask& keys, PadDeviceState& pad)
     }
     pad.left_trigger = std::max(pad.left_trigger, touch.left_trigger);
     pad.right_trigger = std::max(pad.right_trigger, touch.right_trigger);
+    const float touch_mag2 = (touch.left_x * touch.left_x) + (touch.left_y * touch.left_y);
+    const float pad_mag2 = (pad.left_x * pad.left_x) + (pad.left_y * pad.left_y);
+    if (touch_mag2 >= pad_mag2 && touch_mag2 > 0.0F)
+    {
+        pad.left_x = touch.left_x;
+        pad.left_y = touch.left_y;
+    }
     if (touch_pad.MenuHeld())
     {
         keys |= kMenuActionBit;

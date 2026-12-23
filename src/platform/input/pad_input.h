@@ -114,6 +114,11 @@ public:
 
     void Back() noexcept { m_back = true; }
 
+    void SetExternalKeyboardMouseActive(bool active) noexcept
+    {
+        m_pad.SetExternalKeyboardMouseActive(active);
+    }
+
     void Release() noexcept;
 
     [[nodiscard]] bool TakeBack() noexcept { return std::exchange(m_back, false); }
