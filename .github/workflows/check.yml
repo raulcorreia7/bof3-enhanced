@@ -176,12 +176,54 @@ jobs:
           name: linux-lint-context
           path: lint-context.tar.gz
           retention-days: 1
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
+        with:
+          key: ${{ steps.ccache.outputs.primary-key }}
+          save: ${{ github.ref == 'refs/heads/main' }}
+
+  linux-host-none:
+    needs: [changes]
+    if: >-
+      ${{
+        !cancelled() && needs.changes.result == 'success'
+        && needs.changes.outputs.full_ci == 'true'
+        && needs.changes.outputs.docs_only != 'true'
+      }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
+    timeout-minutes: 25
+    env:
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Fetch port submodules
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
+      - uses: ./.github/actions/setup-linux-deps
+        with:
+          profile: gcc15
+      - id: ccache
+        uses: ./.github/actions/ccache-restore
+        with:
+          prefix: linux-host-none
       - name: Build and test hosted targets without decomp (linux-x64)
-        if: needs.changes.outputs.full_ci == 'true'
         run: |
           cmake --preset linux-x64 -B build/host-none -DBOF3_GAME=OFF
           cmake --build build/host-none --target all all_verify_interface_header_sets
-          ctest --test-dir build/host-none --no-tests=error --output-on-failure
+          ctest --test-dir build/host-none --no-tests=error --output-on-failure -j "$(nproc)"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
@@ -209,7 +251,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 4
       matrix:
         shard: [1, 2, 3, 4]
     steps:
@@ -244,7 +286,7 @@ jobs:
 
   linux:
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
-    needs: [changes, linux-static, linux-build, linux-lint]
+    needs: [changes, linux-static, linux-build, linux-host-none, linux-lint]
     runs-on: >-
       ${{
         (github.event_name != 'pull_request_target'
@@ -266,6 +308,9 @@ jobs:
             exit 0
           fi
           test "${{ needs.linux-build.result }}" = success
+          if [ "${{ needs.changes.outputs.full_ci }}" = "true" ] && [ "${{ needs.linux-host-none.result }}" != "skipped" ]; then
+            test "${{ needs.linux-host-none.result }}" = success
+          fi
           test "${{ needs.linux-lint.result }}" = success
 
   linux-release-clang:
@@ -379,7 +424,51 @@ jobs:
         run: |
           cmake --preset linux-x64-asan -DBOF3_GAME=ON
           cmake --build --preset linux-x64-asan
-          ctest --preset linux-x64-asan -L "small|medium" --output-on-failure
+          ctest --preset linux-x64-asan -L "small|medium" --output-on-failure -j "$(nproc)"
+      - uses: ./.github/actions/ccache-save
+        if: ${{ !cancelled() }}
+        with:
+          key: ${{ steps.ccache.outputs.primary-key }}
+          save: ${{ github.ref == 'refs/heads/main' }}
+
+  linux-asan-host:
+    needs: [changes]
+    if: >-
+      ${{
+        !cancelled() && needs.changes.outputs.full_ci == 'true'
+        && needs.changes.outputs.docs_only != 'true'
+      }}
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request_target'
+          && github.actor == github.repository_owner
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
+    timeout-minutes: 45
+    env:
+      SDL_VIDEO_DRIVER: offscreen
+      # Keep driver symbols and globals available to LeakSanitizer at process exit.
+      VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING: "1"
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Fetch port submodules
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
+      - uses: ./.github/actions/setup-linux-deps
+        with:
+          profile: gcc15
+      - id: ccache
+        uses: ./.github/actions/ccache-restore
+        with:
+          prefix: linux-asan-host
       - name: Build and test hosted targets with all features (linux-x64-asan)
         env:
           ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
@@ -387,7 +476,7 @@ jobs:
         run: |
           cmake --preset linux-x64-asan -B build/host-asan -DBOF3_GAME=OFF
           cmake --build build/host-asan --target all all_verify_interface_header_sets
-          ctest --test-dir build/host-asan --no-tests=error --output-on-failure
+          ctest --test-dir build/host-asan --no-tests=error --output-on-failure -j "$(nproc)"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
@@ -434,7 +523,7 @@ jobs:
         run: |
           cmake --preset linux-arm64-release -DBOF3_GAME=ON -DBOF3_PK4=ON
           cmake --build --preset linux-arm64-release --target all all_verify_interface_header_sets
-          ctest --preset linux-arm64-release -L "small|medium" --output-on-failure
+          ctest --preset linux-arm64-release -L "small|medium" --output-on-failure -j "$(nproc)"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
