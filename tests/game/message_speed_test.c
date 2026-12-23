@@ -21,6 +21,7 @@
 
 #include "../../src/game/cheats/rewards.h"
 #include "../../src/game/cheats/victory.h"
+#include "../../src/game/formulas/calc_abilities.h"
 #include "../../src/game/formulas/calc_rules.h"
 #include "hooks/mods.h"
 
@@ -150,6 +151,9 @@ s16 g_EncounterSteps;
 GameState g_Game;
 GameAreaState g_GameArea;
 SaveData g_SaveData;
+#undef g_Items
+Item g_Items[ITEM_COUNT];
+#define g_Items ((Item*)HOOK_TABLE_BASE(items, (g_Items)))
 ScrollActor g_ScrollActor;
 MessageState g_UIMessageState;
 MenuPanelTask g_UIPanelTasks[MENU_PANEL_COUNT];
@@ -348,8 +352,13 @@ static int TestRewards(void)
     g_Game.members[0].chr.hp = 5;
     g_Game.members[1].chr.hp = 50;
     g_Game.members[2].chr.hp = 0;
+    CHECK(Event(HOOK_BATTLE_START) == 0);
     CHECK(Event(HOOK_BATTLE_END, 2) == 0 && g_Game.members[0].chr.hp == 5);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0 && g_Game.members[0].chr.hp == 5);
+    CHECK(Event(HOOK_BATTLE_START) == 0);
     CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK(g_Game.members[0].chr.hp == 5 && g_Game.members[2].chr.hp == 0);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
     CHECK(g_Game.members[0].chr.hp == 100 && g_Game.members[0].chr.ap == 20);
     CHECK(g_Game.members[1].chr.hp == 100 && g_Game.members[2].chr.hp == 100);
     CHECK(g_SaveData.characters[0].hp == 100 && g_SaveData.characters[2].hp == 100);
@@ -887,14 +896,20 @@ static int TestAllRemainingHooks(void)
     g_Game.members[0].chr.hp = 0;
     g_Game.members[0].chr.ap = 0;
     g_Game.members[0].chr.status = STATUS_KO | STATUS_POISONED;
+    CHECK(Event(HOOK_BATTLE_START) == 0);
     CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK(g_Game.members[0].chr.hp == 0 && (g_Game.members[0].chr.status & STATUS_KO) != 0);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
     CHECK(g_Game.members[0].chr.hp == 1 && g_Game.members[0].chr.status == 0);
     options.post_battle_recovery = 3;
     Rewards_Configure(&options);
     g_Game.members[0].chr.hp = 0;
     g_Game.members[0].chr.ap = 0;
     g_Game.members[0].chr.status = STATUS_KO | STATUS_POISONED;
+    CHECK(Event(HOOK_BATTLE_START) == 0);
     CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK(g_Game.members[0].chr.hp == 0 && (g_Game.members[0].chr.status & STATUS_KO) != 0);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
     CHECK(g_Game.members[0].chr.hp == 100 && g_Game.members[0].chr.ap == 40 &&
           g_Game.members[0].chr.status == 0);
 
@@ -962,7 +977,10 @@ static int TestAllRemainingHooks(void)
     options.post_battle_recovery = 1;
     Rewards_Configure(&options);
     g_Game.members[0].chr.status = STATUS_AILMENT_MASK;
+    CHECK(Event(HOOK_BATTLE_START) == 0);
     CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK((g_Game.members[0].chr.status & STATUS_AILMENT_MASK) == STATUS_AILMENT_MASK);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
     CHECK((g_Game.members[0].chr.status & STATUS_AILMENT_MASK) == 0);
     /* Peco gets extra +10% innate HP regen synergy over Ryu with identical stats */
     CHECK(Event(HOOK_BATTLE_START) == 0);
@@ -2196,6 +2214,39 @@ static void TestRebuildStatsSpy(Character* target)
     }
 }
 
+static bool TestFrostAndHealAbilityInfo(int ability_id, CalcAbilityInfo* out)
+{
+    if (out == NULL)
+    {
+        return false;
+    }
+    if (ability_id == ABILITY_FROST_STRIKE)
+    {
+        out->category = CALC_VALUE_HYBRID_PHYSICAL;
+        out->flags = ABILITY_FLAG_DAMAGE;
+        out->primary_stat = CALC_SOURCE_POWER;
+        out->secondary_stat = CALC_SOURCE_INTELLIGENCE;
+        return true;
+    }
+    if (ability_id == ABILITY_HEAL)
+    {
+        out->category = CALC_VALUE_HEAL;
+        out->flags = ABILITY_FLAG_HEAL;
+        out->primary_stat = CALC_SOURCE_INTELLIGENCE;
+        out->secondary_stat = CALC_SOURCE_NONE;
+        return true;
+    }
+    if (ability_id == ABILITY_SNOOZE)
+    {
+        out->category = CALC_VALUE_STATUS;
+        out->flags = ABILITY_FLAG_STATUS | ABILITY_FLAG_HEAL;
+        out->primary_stat = CALC_SOURCE_INTELLIGENCE;
+        out->secondary_stat = CALC_SOURCE_NONE;
+        return true;
+    }
+    return false;
+}
+
 static int TestAllMechanicsScalingAndLifecycle(void)
 {
     RewardOptions opts = {
@@ -2269,49 +2320,74 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     CHECK(Filter(HOOK_FAIRY_BUILD_POWER, 4, 10) == 16);
     CHECK(Filter(HOOK_FISHING_BITE_CHANCE, 7, 0) == 16);
 
-    // Post-battle recovery & Cleanse: all negative bits, fatigue, rebuild once/char, bench, defeat
+    // Post-battle recovery & Cleanse: defer until WriteBackComplete (4) so retail EXP KO checks
+    // and Battle_WriteBackParty run first; clear all negative bits, fatigue, party_flags bit 0x04,
+    // stale status visuals, and field union flags safely on field return.
     s_rebuild_stats_calls = 0;
     Rewards_SetRebuildStatsFn(&TestRebuildStatsSpy);
+    g_GameMode = GAME_MODE_BATTLE;
+    g_Battle.outcome.result = 0;
     opts.post_battle_recovery = 1; // Cleanse
     Rewards_Configure(&opts);
     g_Battle.party_count = 1;
+    g_Game.members[0].character_index = 0;
     g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
     g_Game.members[0].chr.hp = 0;
     g_Game.members[0].chr.fatigue = 5;
+    g_Game.members[0].chr.party_flags = PARTY_FLAG_JOINED | 0x04U;
     g_Game.members[0].chr.stats.max_hp = 200;
     g_Game.members[0].chr.status =
         (u16)(STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1 | STATUS_KO);
     g_SaveData.characters[0] = g_Game.members[0].chr;
     // Benched joined character
     g_SaveData.characters[1].character_id = CHAR_ID_NINA_ADULT;
-    g_SaveData.characters[1].party_flags = PARTY_FLAG_JOINED;
+    g_SaveData.characters[1].party_flags = PARTY_FLAG_JOINED | 0x04U;
     g_SaveData.characters[1].hp = 300;
     g_SaveData.characters[1].fatigue = 4;
     g_SaveData.characters[1].stats.max_hp = 200;
     g_SaveData.characters[1].status = (u16)(STATUS_UNK_0 | STATUS_LOW_HP);
-    // Defeat (result == 2) leaves everything untouched
+    // Defeat (result == 2 followed by result == 4) leaves everything untouched
     CHECK(Event(HOOK_BATTLE_END, 2) == 0);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
     CHECK((g_Game.members[0].chr.status & STATUS_UNK_0) != 0 && s_rebuild_stats_calls == 0);
-    // Victory cleanses active KO'd member ailments (keeping KO & hp==0) + benched joined member
+    // Direct BATTLE_RESULT_DEFEAT at result == 4 also blocks recovery
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    g_Battle.outcome.result = BATTLE_RESULT_DEFEAT;
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
+    CHECK((g_Game.members[0].chr.status & STATUS_UNK_0) != 0 && s_rebuild_stats_calls == 0);
+    g_Battle.outcome.result = 0;
+
+    // Victory (result == 1) MUST preserve STATUS_KO & ailments until result == 4 writeback
+    CHECK(Event(HOOK_BATTLE_START) == 0);
     CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK((g_Game.members[0].chr.status & STATUS_KO) != 0);
+    CHECK((g_Game.members[0].chr.status & STATUS_UNK_0) != 0);
+    CHECK(s_rebuild_stats_calls == 0);
+    // After writeback (result == 4), Cleanse runs once per unique character
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
     CHECK((g_Game.members[0].chr.status & (STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1)) ==
           0);
     CHECK((g_Game.members[0].chr.status & STATUS_KO) != 0 && g_Game.members[0].chr.hp == 0);
+    CHECK((g_Game.members[0].chr.party_flags & 0x04U) != 0); // KO stays KO in Cleanse
     CHECK(g_Game.members[0].chr.fatigue == 0 && g_Game.members[0].chr.stats.max_hp == 400);
     CHECK(g_SaveData.characters[1].status == 0 && g_SaveData.characters[1].fatigue == 0);
+    CHECK((g_SaveData.characters[1].party_flags & 0x04U) == 0);
     CHECK(s_rebuild_stats_calls == 2); // once per unique character!
 
-    // Revive restores KO'd member to 1 HP + willpower
+    // Revive keeps STATUS_KO at result == 1, then restores to 1 HP + clears KO/0x04 at result == 4
     opts.post_battle_recovery = 2;
     Rewards_Configure(&opts);
     g_Game.members[0].chr.willpower = 0;
+    CHECK(Event(HOOK_BATTLE_START) == 0);
     CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK((g_Game.members[0].chr.status & STATUS_KO) != 0 && g_Game.members[0].chr.hp == 0);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
     CHECK(g_Game.members[0].chr.hp == 1 && (g_Game.members[0].chr.status & STATUS_KO) == 0);
+    CHECK((g_Game.members[0].chr.party_flags & 0x04U) == 0);
     CHECK(g_Game.members[0].chr.willpower == 20);
 
-    // Addendum B: Cleanse removes all negative statuses + post-KO fatigue + stale status visuals
-    // across shifted Dragon-form character_id (resolved via character_index), Escape (3),
-    // WriteBackComplete (4), and defensive HOOK_FRAME_TICK / HOOK_FIELD_STEP on GAME_MODE_FIELD.
+    // Direct Escape (result == 4 without prior 1/3) + shifted Dragon-form character_id + field
+    // union flags cleared on transition to GAME_MODE_FIELD.
     opts.post_battle_recovery = 1;
     Rewards_Configure(&opts);
     g_GameMode = GAME_MODE_BATTLE;
@@ -2321,48 +2397,44 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     g_Game.members[0].chr.hp = 200;
     g_Game.members[0].chr.status = STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1;
     g_Game.members[0].chr.fatigue = 3;
+    g_Game.members[0].chr.party_flags = PARTY_FLAG_JOINED | 0x04U;
     g_Game.members[0].status_counter = 5;
     g_Game.members[0].palette_fade = 2;
+    g_Game.members[0].u.field.flags = 0x0A;
+    g_Game.members[0].u.field.countdown = 0x28;
     g_SaveData.characters[0].character_id = CHAR_ID_RYU_ADULT;
     g_SaveData.characters[0].stats.max_hp = 400;
     g_SaveData.characters[0].hp = 200;
     g_SaveData.characters[0].status = STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1;
     g_SaveData.characters[0].fatigue = 3;
-
-    // Victory fires before Battle_WriteBackParty adds KO fatigue and before form revert.
-    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
-    CHECK((g_Game.members[0].chr.status & (STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1)) ==
-          0);
-    CHECK(g_Game.members[0].chr.fatigue == 0 && g_Game.members[0].status_counter == 0 &&
-          g_Game.members[0].palette_fade == 0);
-    CHECK((g_SaveData.characters[0].status & (STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1)) ==
-              0 &&
-          g_SaveData.characters[0].fatigue == 0);
-
-    // Simulate Battle_WriteBackParty injecting fatigue + stale status after HOOK_BATTLE_END(1).
-    g_Game.members[0].chr.status = STATUS_POISONED | STATUS_PETRIFIED | STATUS_EGG;
-    g_Game.members[0].chr.fatigue = 4;
-    g_SaveData.characters[0].status = STATUS_POISONED | STATUS_PETRIFIED | STATUS_EGG;
-    g_SaveData.characters[0].fatigue = 4;
-    g_Game.members[0].palette_fade = 3;
-    CHECK(Event(HOOK_BATTLE_END, 4) == 0); // kBattleWriteBackComplete
+    g_SaveData.characters[0].party_flags = PARTY_FLAG_JOINED | 0x04U;
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0); // Escape directly calls WriteBackParty -> 4
     CHECK(g_Game.members[0].chr.status == 0 && g_Game.members[0].chr.fatigue == 0 &&
-          g_Game.members[0].palette_fade == 0);
-    CHECK(g_SaveData.characters[0].status == 0 && g_SaveData.characters[0].fatigue == 0);
+          g_Game.members[0].status_counter == 0 && g_Game.members[0].palette_fade == 0);
+    CHECK((g_Game.members[0].chr.party_flags & 0x04U) == 0);
+    CHECK(g_SaveData.characters[0].status == 0 && g_SaveData.characters[0].fatigue == 0 &&
+          (g_SaveData.characters[0].party_flags & 0x04U) == 0);
+    g_GameMode = GAME_MODE_FIELD;
+    CHECK(Event(HOOK_FRAME_TICK) == 0);
+    CHECK(g_Game.members[0].u.field.flags == 0 && g_Game.members[0].u.field.countdown == 0);
 
-    // Escape (3) + late writeback flushed defensively on first HOOK_FRAME_TICK in GAME_MODE_FIELD.
-    CHECK(Event(HOOK_BATTLE_END, 3) == 0);
+    // Scripted Battle_EndToArea (3 -> 4) waits for 4 and recovers once.
+    g_GameMode = GAME_MODE_BATTLE;
     g_Game.members[0].chr.status = STATUS_CONFUSED | STATUS_SILENCED | STATUS_SLEEPING;
     g_Game.members[0].chr.fatigue = 2;
     g_SaveData.characters[0].status = STATUS_CONFUSED | STATUS_SILENCED | STATUS_SLEEPING;
     g_SaveData.characters[0].fatigue = 2;
-    g_GameMode = GAME_MODE_FIELD;
-    CHECK(Event(HOOK_FRAME_TICK) == 0);
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    CHECK(Event(HOOK_BATTLE_END, 3) == 0);
+    CHECK((g_Game.members[0].chr.status & STATUS_CONFUSED) != 0);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
     CHECK(g_Game.members[0].chr.status == 0 && g_Game.members[0].chr.fatigue == 0);
     CHECK(g_SaveData.characters[0].status == 0 && g_SaveData.characters[0].fatigue == 0);
 
-    // Same defensive flush via HOOK_FIELD_STEP on return to GAME_MODE_FIELD.
+    // Fallback defensive flush via HOOK_FIELD_STEP if returning to field without result == 4.
     g_GameMode = GAME_MODE_BATTLE;
+    CHECK(Event(HOOK_BATTLE_START) == 0);
     CHECK(Event(HOOK_BATTLE_END, 1) == 0);
     g_Game.members[0].chr.status = STATUS_BLIND | STATUS_PARALYZED;
     g_Game.members[0].chr.fatigue = 1;
@@ -2373,6 +2445,160 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     CHECK(g_Game.members[0].chr.status == 0 && g_Game.members[0].chr.fatigue == 0);
     CHECK(g_SaveData.characters[0].status == 0 && g_SaveData.characters[0].fatigue == 0);
 
+    // Sticky always_run latch restores original g_SaveData.auto_run when disabled.
+    g_SaveData.auto_run = 0;
+    opts.always_run = 1;
+    Rewards_Configure(&opts);
+    CHECK(g_SaveData.auto_run == 1);
+    opts.always_run = 0;
+    Rewards_Configure(&opts);
+    CHECK(g_SaveData.auto_run == 0);
+
+    // Field step regen: clears STATUS_LOW_HP above max_hp/4, skips STATUS_KO even if hp > 0,
+    // and syncs via ResolveSavedCharacterForSlot (including CHAR_ID_WHELP shifted form).
+    opts.field_step_regen = 3; // strong
+    opts.field_step_regen_percent = 200;
+    Rewards_Configure(&opts);
+    g_Game.party_size = 2;
+    g_Game.members[0].character_index = 0;
+    g_Game.members[0].chr.character_id = CHAR_ID_WHELP;
+    g_Game.members[0].chr.stats.max_hp = 200;
+    g_Game.members[0].chr.hp = 50; // exactly max_hp / 4
+    g_Game.members[0].chr.stats.max_ap = 100;
+    g_Game.members[0].chr.ap = 50;
+    g_Game.members[0].chr.status = STATUS_LOW_HP;
+    g_SaveData.characters[0].character_id = CHAR_ID_RYU_ADULT;
+    g_SaveData.characters[0].stats.max_hp = 200;
+    g_SaveData.characters[0].hp = 50;
+    g_SaveData.characters[0].status = STATUS_LOW_HP;
+    // Slot 1 has stale nonzero HP with STATUS_KO: must NOT regen
+    g_Game.members[1].character_index = 1;
+    g_Game.members[1].chr.character_id = CHAR_ID_NINA_ADULT;
+    g_Game.members[1].chr.stats.max_hp = 200;
+    g_Game.members[1].chr.hp = 20;
+    g_Game.members[1].chr.status = STATUS_KO;
+    g_SaveData.characters[1].character_id = CHAR_ID_NINA_ADULT;
+    g_SaveData.characters[1].stats.max_hp = 200;
+    g_SaveData.characters[1].hp = 20;
+    g_SaveData.characters[1].status = STATUS_KO;
+    CHECK(Event(HOOK_FIELD_STEP) == 0);
+    CHECK(g_Game.members[0].chr.hp > 50);
+    CHECK((g_Game.members[0].chr.status & STATUS_LOW_HP) == 0);
+    CHECK(g_SaveData.characters[0].hp == g_Game.members[0].chr.hp);
+    CHECK((g_SaveData.characters[0].status & STATUS_LOW_HP) == 0);
+    CHECK(g_Game.members[1].chr.hp == 20 && (g_Game.members[1].chr.status & STATUS_KO) != 0);
+
+    // Frost Strike (ability_id = 49, HybridPhysical): normal, weak, resist, immune, absorb, and
+    // Dragon Tier; enemy damage never amplified above 100%, and absorb (< 0) MUST NOT route
+    // through ScaleHealAmount / triage / BossDragonTrialMult.
+    Rewards_ResetRuntime();
+    Rewards_SetAbilityInfoFn(&TestFrostAndHealAbilityInfo);
+    opts = (RewardOptions){
+        .zenny_multiplier = 1,
+        .drop_rate_multiplier = 1,
+        .item_multiplier = 1,
+        .magic_int_scaling = 200,
+        .skill_pwr_scaling = 200,
+        .healing_int_scaling = 200,
+        .world_tier = 3, // Dragon Tier high pressure
+        .difficulty_scaling_mode = 2,
+        .scaling_curve = 2, // Modern
+    };
+    Rewards_Configure(&opts);
+    g_Battle.party_count = 1;
+    g_Game.members[0].character_index = 0;
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
+    g_Game.members[0].chr.level = 30;
+    g_Game.members[0].chr.hp = 10; // low HP triggers triage urgency if misrouted!
+    g_Game.members[0].chr.stats.max_hp = 400;
+    g_Game.members[0].chr.stats.power = 50;
+    g_Game.members[0].chr.stats.defense = 50;
+    g_Game.members[0].chr.stats.intelligence = 50;
+    g_BattleEnemyBattlers[0].type = 1;
+    g_BattleEnemyBattlers[0].level = 30;
+    g_BattleEnemyBattlers[0].stats.max_hp = 1000;
+    g_BattleEnemyBattlers[0].stats.power = 200;
+    g_BattleEnemyBattlers[0].stats.defense = 50;
+    g_BattleEnemyBattlers[0].stats.intelligence = 150;
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    // Enemy slot 3 uses Frost Strike (id 49) on party slot 0
+    CHECK(Event(HOOK_ABILITY_USE, 3, 0, ABILITY_FROST_STRIKE) == 0);
+    CHECK(Filter(HOOK_HIT_HP, 100, 0) <= 100); // normal: capped <= 100%
+    CHECK(Filter(HOOK_HIT_HP, 200, 0) <= 200); // weak: capped <= 100%
+    CHECK(Filter(HOOK_HIT_HP, 50, 0) <= 50); // resist: capped <= 100%
+    CHECK(Filter(HOOK_HIT_HP, 0, 0) == 0); // immune: untouched
+    CHECK(Filter(HOOK_HIT_HP, -100, 0) == -100); // absorb: NOT amplified by heal/triage/DragonTier!
+
+    // Healing sign parity: HandleHealAmountHook (value > 0) matches ApplyAbilityHitHpScaling
+    // (CALC_VALUE_HEAL with value < 0), and heal_scaled_in_hook skips double-scaling.
+    g_Game.members[0].chr.hp = 100;
+    g_Game.members[0].chr.stats.intelligence = 120;
+    CHECK(Event(HOOK_ABILITY_USE, 0, 0, ABILITY_HEAL) == 0);
+    const int64_t hit_heal_only = Filter(HOOK_HIT_HP, -100, 0);
+    CHECK(hit_heal_only < -100);
+    CHECK(Event(HOOK_ABILITY_USE, 0, 0, ABILITY_HEAL) == 0);
+    const int64_t hook_heal_pos = Filter(HOOK_HEAL_AMOUNT, 100, 0, 0);
+    CHECK(hook_heal_pos == -hit_heal_only);
+    CHECK(Filter(HOOK_HIT_HP, -hook_heal_pos, 0) == -hook_heal_pos); // no double-scaling!
+
+    // Snooze (CAT_STATUS | ABILITY_FLAG_HEAL): negative HP still routes into ScaleHealAmount
+    CHECK(Event(HOOK_ABILITY_USE, 0, 0, ABILITY_SNOOZE) == 0);
+    CHECK(Filter(HOOK_HIT_HP, -20, 0) < -20);
+
+    // Offensive elemental item absorbed (actor=0 -> enemy=3, value < 0) is NOT boosted as HealHp
+    CHECK(Event(HOOK_ITEM_USE, 0, 3, ITEM_CATEGORY_ITEM, 9) == 0);
+    CHECK(Filter(HOOK_HIT_HP, -100, 3) == -100);
+    // Same-team item flagged ITEM_TARGET_ENEMY_DEFAULT with value < 0 is also NOT boosted
+    g_Items[10].flags = ITEM_TARGET_ENEMY_DEFAULT;
+    CHECK(Event(HOOK_ITEM_USE, 0, 0, ITEM_CATEGORY_ITEM, 10) == 0);
+    CHECK(Filter(HOOK_HIT_HP, -100, 0) == -100);
+    g_Items[10].flags = 0;
+
+    // AP cost curve multiplier clamps to u8 kApCostCeiling (255), never wrapping
+    opts.ap_cost_percent = 300;
+    opts.dragon_ap_percent = 300;
+    opts.scaling_curve = 3; // Tactical (ap_cost_mult > 1.0)
+    Rewards_Configure(&opts);
+    CHECK(Filter(HOOK_AP_COST, 255) == 255);
+    CHECK(Filter(HOOK_DRAGON_AP_COST, 255) == 255);
+
+    // Non-item AP restore MUST NOT get HP triage urgency boost from low target HP
+    // (keep caster slot 1 at full HP so caster comeback bonus does not confound target triage)
+    g_Battle.party_count = 2;
+    g_Game.members[1].chr.hp = 400;
+    g_Game.members[1].chr.stats.max_hp = 400;
+    g_Game.members[1].chr.stats.intelligence = 120;
+    g_Game.members[0].chr.hp = 10;
+    g_Game.members[0].chr.stats.max_hp = 400;
+    CHECK(Event(HOOK_ABILITY_USE, 1, 0, ABILITY_SNOOZE) == 0);
+    const int64_t ap_low_hp = Filter(HOOK_HIT_AP, -50, 0);
+    g_Game.members[0].chr.hp = 400;
+    CHECK(Event(HOOK_ABILITY_USE, 1, 0, ABILITY_SNOOZE) == 0);
+    const int64_t ap_full_hp = Filter(HOOK_HIT_AP, -50, 0);
+    CHECK(ap_low_hp == ap_full_hp);
+
+    // HOOK_GAME_LOADED resets stale runtime state (pity, director, latches, phases) while keeping
+    // configured options and re-latching always_run against the newly loaded save's auto_run.
+    opts.always_run = 1;
+    opts.post_battle_recovery = 3;
+    Rewards_Configure(&opts);
+    g_SaveData.auto_run = 0;
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    CHECK(Event(HOOK_BATTLE_END, 2) == 0); // sets defeat flag for current battle
+    CHECK(Event(HOOK_GAME_LOADED) == 0);
+    CHECK(g_SaveData.auto_run == 1);
+    g_Game.members[0].chr.hp = 10;
+    g_Game.members[0].chr.stats.max_hp = 100;
+    g_SaveData.characters[0].hp = 10;
+    g_SaveData.characters[0].stats.max_hp = 100;
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0); // defeat flag MUST be cleared by HOOK_GAME_LOADED
+    CHECK(g_Game.members[0].chr.hp == g_Game.members[0].chr.stats.max_hp &&
+          g_Game.members[0].chr.hp == 400);
+    opts.always_run = 0;
+    Rewards_Configure(&opts);
+    CHECK(g_SaveData.auto_run == 0);
+
+    Rewards_SetAbilityInfoFn(NULL);
     Rewards_SetRebuildStatsFn(NULL);
     Rewards_ResetRuntime();
     return 0;

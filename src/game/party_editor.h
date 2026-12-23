@@ -71,6 +71,8 @@ extern "C"
      * Invalid rules are rejected and leave the active rules unchanged. */
     int PartyEditorSetCalcRules(const CalcRules* rules);
     int PartyEditorGetCalcRules(CalcRules* out);
+    int PartyEditorReadSlot(int slot);
+    int PartyEditorSwapSlot(int slot, int char_id);
     int PartyEditorLevelCap(void);
 
 #ifdef __cplusplus

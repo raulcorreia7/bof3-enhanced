@@ -197,6 +197,8 @@ constexpr SettingMetadata kMeta[] = {
      "fishing line tension", "", false, false, false, false},
     {"cheats.keep_fishing_lure", "gameplay.rewards", "Minigames", 320, "", "", "fishing lure snap",
      "", false, false, false, false},
+    {"cheats.party_change_anywhere", "gameplay.party_tools", "Party & Progression", 5, "!vanilla",
+     "", "party swap change anywhere reserve members", "", false, false, false, false},
     {"cheats.level_lock", "gameplay.party_tools", "", 10, "never", "", "level lock exp", "", false,
      false, false, false},
 

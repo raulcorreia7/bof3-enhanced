@@ -464,6 +464,8 @@ add_game_object_library(
     INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/api"
 )
 
+add_game_object_library(bof3_party_swap SOURCES qol/party_swap.cpp)
+
 add_game_object_library(
     bof3_party_editor
     SOURCES
@@ -506,7 +508,7 @@ if(ENHANCED_HAS_SDL)
     target_link_libraries(
         bof3_gameplay
         PUBLIC bof3_machine
-        PRIVATE bof3_qol_hud bof3_auto_battle bof3_auto_sort bof3_feedback bof3_party_editor bof3_game_cheats bof3_warnings
+        PRIVATE bof3_qol_hud bof3_auto_battle bof3_party_swap bof3_auto_sort bof3_feedback bof3_party_editor bof3_game_cheats bof3_warnings
     )
 endif()
 

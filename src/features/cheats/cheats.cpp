@@ -128,6 +128,7 @@ void FillCheatFrameScalingAndFlags(runtime::CheatFrame& out, const CheatSettings
     out.uncapped_damage = s.uncapped_damage;
     out.desert_compass = s.desert_compass;
     out.debug_noclip = s.debug_noclip;
+    out.party_change_anywhere = s.party_change_anywhere;
     out.level_lock = static_cast<std::uint32_t>(s.level_lock);
 }
 } // namespace
@@ -262,6 +263,8 @@ void ClampEconomyAndModeSettings(CheatSettings& out, const CheatSettings& settin
     out.shop_buy_percent =
         core::Clamp(settings.shop_buy_percent, runtime::detail::kShopPricePercentMin,
                     runtime::detail::kShopPricePercentMax);
+    out.party_change_anywhere = core::Clamp(settings.party_change_anywhere,
+                                            runtime::kPartyChangeOff, runtime::kMaxPartyChangeMode);
     out.shop_sell_percent =
         core::Clamp(settings.shop_sell_percent, runtime::detail::kShopPricePercentMin,
                     runtime::detail::kShopPricePercentMax);

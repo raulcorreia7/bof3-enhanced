@@ -106,6 +106,12 @@ void SetWorldTier(Settings& s, int v)
     }
 }
 
+constexpr std::array<ChoiceOption, 3> kPartyChangeChoices = {{
+    {"off", "Off", runtime::kPartyChangeOff},
+    {"joined", "Anywhere (Joined)", runtime::kPartyChangeJoined},
+    {"all", "Anywhere (All)", runtime::kPartyChangeAll},
+}};
+
 bool GetDebugNoClip(const Settings& s)
 {
     return s.debug_noclip || s.cheats.debug_noclip;
@@ -843,6 +849,23 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetDebugNoClip,
         .set_bool = &SetDebugNoClip,
+    },
+    {
+        .id = "cheats.party_change_anywhere",
+        .type = SettingType::Choice,
+        .section = "cheats",
+        .key = "party_change_anywhere",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Basic,
+        .label = "Party Change Anywhere",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Allow swapping active party members outside the world map (joined roster or all "
+                "characters)",
+        .default_int = runtime::kPartyChangeOff,
+        .choices = kPartyChangeChoices,
+        .get_int = &GetCheatInt<&CheatSettings::party_change_anywhere>,
+        .set_int = &SetCheatValue<&CheatSettings::party_change_anywhere>,
     },
     {
         .id = "cheats.bench_exp_percent",

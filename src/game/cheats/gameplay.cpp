@@ -12,7 +12,9 @@
 #include "game/party_editor.h"
 #include "game/qol_hud.h"
 
+#include "qol/party_swap.h"
 #include "runtime/scaling_math.h"
+#include "runtime/scaling_system.h"
 
 #include <algorithm>
 #include <array>
@@ -143,6 +145,7 @@ void FillRewardScalingAndFlags(RewardOptions& out, const runtime::CheatFrame& fr
     out.uncapped_damage = static_cast<std::uint8_t>(frame.uncapped_damage);
     out.desert_compass = static_cast<std::uint8_t>(frame.desert_compass);
     out.debug_noclip = static_cast<std::uint8_t>(frame.debug_noclip);
+    out.party_change_anywhere = frame.party_change_anywhere;
     out.explicit_zeros = 1U;
     out.level_lock = frame.level_lock;
 }
@@ -165,6 +168,12 @@ void ApplyManagedCaps(const runtime::CheatFrame& frame)
     s_managed_caps[kCapEnemyLevel].Apply(lift_battle_caps, runtime::detail::kEnemyLevelCap);
     s_managed_caps[kCapHp].Apply(unlocked_levels, runtime::detail::kEnemyHpCap);
     s_managed_caps[kCapAp].Apply(unlocked_levels, runtime::detail::kEnemyApCap);
+}
+
+void OnGameplayGameLoaded()
+{
+    PartyEditorReset();
+    ResetPartySwapState();
 }
 
 void ApplyCheats(const runtime::CheatFrame& raw_frame)
@@ -204,6 +213,7 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
                 .y = y,
             });
         });
+    Rewards_SetGameLoadedFn(&OnGameplayGameLoaded);
     Rewards_Configure(&options);
     SetHookHandlers(&Rewards_FilterValue, &Rewards_OnEvent);
     const bool hook_level_up =
@@ -354,8 +364,14 @@ void ResetGameplay()
     SetFastRunSpeed(runtime::kFastRunSpeedDefaultPercent);
     CheatsReset();
     PartyEditorReset();
+    ResetPartySwapState();
     QolResetTelemetry();
     ResetFeedback();
+}
+
+bool SwapPartySlot(int slot, int char_id)
+{
+    return PartyEditorSwapSlot(slot, char_id) != 0;
 }
 
 } // namespace
@@ -382,6 +398,8 @@ runtime::Gameplay GameplayServices() noexcept
                 .mentor_name = &MentorName,
                 .read_currency = &PartyEditorReadZenny,
                 .write_currency = &PartyEditorWriteZenny,
+                .read_party_slot = &PartyEditorReadSlot,
+                .swap_party_slot = &SwapPartySlot,
             },
         .read_info_panel = &ReadInfoPanel,
         .poll_notice = &PollNotice,
