@@ -1670,8 +1670,16 @@ ui::Rect ComputeTouchSafePlayRect(const ui::Rect& safe,
         platform::TouchControl::Select,
         platform::TouchControl::Start,
     };
+    constexpr std::array<platform::TouchControl, 4> kRightCluster = {
+        platform::TouchControl::Triangle,
+        platform::TouchControl::Square,
+        platform::TouchControl::Circle,
+        platform::TouchControl::Cross,
+    };
     float top_y = safe.y0;
     float bottom_y = safe.y1;
+    float left_x = safe.x0;
+    float right_x = safe.x1;
     for (const auto ctrl : kTopControls)
     {
         const Rect& r = pad.Layout().Rect(ctrl);
@@ -1688,11 +1696,29 @@ ui::Rect ComputeTouchSafePlayRect(const ui::Rect& safe,
             bottom_y = std::min(bottom_y, r.y0);
         }
     }
+    const Rect& dpad = pad.Layout().Rect(platform::TouchControl::DPad);
+    if (pad.Visible(platform::TouchControl::DPad) && dpad.Overlaps(safe))
+    {
+        left_x = std::max(left_x, dpad.x1);
+    }
+    for (const auto ctrl : kRightCluster)
+    {
+        const Rect& r = pad.Layout().Rect(ctrl);
+        if (pad.Visible(ctrl) && r.Overlaps(safe))
+        {
+            right_x = std::min(right_x, r.x0);
+        }
+    }
+    if (left_x >= right_x)
+    {
+        left_x = safe.x0;
+        right_x = safe.x1;
+    }
     if (top_y >= bottom_y)
     {
         return safe;
     }
-    return {safe.x0, top_y, safe.x1, bottom_y};
+    return {left_x, top_y, right_x, bottom_y};
 }
 
 void DrawHUDScene(const ui::Canvas& c, const HUDScene& s)

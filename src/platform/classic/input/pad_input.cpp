@@ -178,7 +178,7 @@ void GamepadPool::Deleter::operator()(SDL_Gamepad* pad) const noexcept
 bool GamepadPool::OpenConnected(bool log_events)
 {
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
     for (const char* hint : {SDL_HINT_HIDAPI_LIBUSB, SDL_HINT_HIDAPI_UDEV,
                              SDL_HINT_JOYSTICK_HIDAPI_8BITDO, SDL_HINT_JOYSTICK_HIDAPI})
     {
