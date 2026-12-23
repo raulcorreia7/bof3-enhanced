@@ -29,6 +29,7 @@
 #include <functional>
 #include <initializer_list>
 #include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1207,13 +1208,102 @@ void AppendInstalledBuildGroup(ui::PageBuilder& builder)
     builder.EndGroup();
 }
 
+void AppendUpdateChannelRow(ui::PageBuilder& builder, OverlayState& ov)
+{
+    static constexpr std::array<std::string_view, 3> kChannels = {"stable", "beta", "dev"};
+    ui::Row row;
+    row.kind = ui::Row::Kind::Value;
+    row.id = "updates.channel_selector";
+    row.label = "Release Channel";
+    row.help = "Select update release channel: Stable, Beta, or Dev.";
+    row.min = 0;
+    row.max = static_cast<int>(kChannels.size()) - 1;
+    row.step = 1;
+    row.options = {"Stable", "Beta", "Dev"};
+    row.get = [&ov]
+    {
+        if (ov.cfg.settings == nullptr)
+        {
+            return 0;
+        }
+        const auto it = std::ranges::find(std::span<const std::string_view>(kChannels),
+                                          ov.cfg.settings->update_channel);
+        return it == std::span<const std::string_view>(kChannels).end()
+                   ? 0
+                   : static_cast<int>(it - std::span<const std::string_view>(kChannels).begin());
+    };
+    row.set = [&ov](int value)
+    {
+        if (ov.cfg.settings == nullptr)
+        {
+            return;
+        }
+        const auto idx =
+            static_cast<std::size_t>(std::clamp(value, 0, static_cast<int>(kChannels.size()) - 1));
+        ov.cfg.settings->update_channel = std::string(kChannels[idx]);
+        SaveCurrentSettings(ov);
+    };
+    builder.Add(std::move(row));
+}
+
+void AppendUpdateActionRow(ui::PageBuilder& builder, OverlayState& ov, std::string id,
+                           std::string label, std::string help, std::function<void()> callback,
+                           std::string toast_msg)
+{
+    ui::Row row;
+    row.kind = ui::Row::Kind::Action;
+    row.id = std::move(id);
+    row.label = std::move(label);
+    row.help = std::move(help);
+    row.enabled = static_cast<bool>(callback);
+    row.run = [&ov, fn = std::move(callback), msg = std::move(toast_msg)]
+    {
+        if (fn)
+        {
+            fn();
+            PushToast(ov, msg, ActiveTheme(ov).accent);
+        }
+        else
+        {
+            PushToast(ov, "Use bof3-launcher to run updates.", ActiveTheme(ov).text_secondary);
+        }
+    };
+    builder.Add(std::move(row));
+}
+
+void AppendUpdateActionsGroup(ui::PageBuilder& builder, OverlayState& ov)
+{
+    builder.Group("Update Actions", "group:update_actions");
+    ui::Row status_row =
+        ui::Header(ov.cfg.update_status ? ov.cfg.update_status() : std::string("Status: Ready"));
+    status_row.id = "updates.status";
+    status_row.help = "Current updater state and any pending update staged for next launch.";
+    builder.Add(std::move(status_row));
+    AppendUpdateActionRow(builder, ov, "action:updates_check", "Check for Updates",
+                          "Check the selected release channel for a newer version.",
+                          ov.cfg.update_check_async, "Checking for updates...");
+    AppendUpdateActionRow(builder, ov, "action:updates_stage_next_launch", "Stage for Next Launch",
+                          "Download, verify, and prepare an update to apply on the next launch.",
+                          ov.cfg.update_stage_next_launch_async,
+                          "Staging update for next launch...");
+    AppendUpdateActionRow(builder, ov, "action:updates_force_reinstall", "Force Reinstall / Repair",
+                          "Re-download and SHA-256 verify even if already on the latest version.",
+                          ov.cfg.update_force_reinstall_async, "Starting force reinstall...");
+    AppendUpdateActionRow(builder, ov, "action:updates_verify_files", "Verify Files",
+                          "Verify installation integrity and any staged next-launch update.",
+                          ov.cfg.update_verify_files_async, "Verifying files...");
+    builder.EndGroup();
+}
+
 void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
     if (context.overlay == nullptr)
     {
         return;
     }
+    OverlayState& ov = *context.overlay;
     builder.Group("Updates", "group:updates");
+    AppendUpdateChannelRow(builder, ov);
     (void)builder.Setting("updates.check_automatically");
     (void)builder.Setting("updates.prompt_enabled");
     (void)builder.Setting("updates.auto_apply");
@@ -1221,6 +1311,7 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     (void)builder.Setting("content.enabled");
     (void)builder.Setting("content.auto_update");
     builder.EndGroup();
+    AppendUpdateActionsGroup(builder, ov);
     const bool show_adv =
         context.expander_open ? context.expander_open("system.updates:advanced", false) : false;
     builder.Expander("Advanced Sources", "system.updates:advanced", false, {},

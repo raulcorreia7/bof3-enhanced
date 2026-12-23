@@ -106,6 +106,16 @@ struct ModStoreUpdate
     std::vector<ModStoreItem> items;
 };
 
+struct UpdatePromptInfo
+{
+    std::string current_version;
+    std::string latest_version;
+    std::string title;
+    std::string summary;
+    bool forced = false;
+    bool pending_ready = false;
+};
+
 struct OverlayConfig
 {
     const runtime::Game* game = nullptr;
@@ -181,6 +191,14 @@ struct OverlayConfig
     std::function<std::string(std::string_view)> dev_watch_cmd = {};
     std::function<InspectorSnapshot()> read_dev_inspector = {};
     std::function<void()> dev_metrics_reset = {};
+    std::function<std::string()> update_status = {};
+    std::function<void()> update_check_async = {};
+    std::function<void()> update_stage_next_launch_async = {};
+    std::function<void()> update_force_reinstall_async = {};
+    std::function<void()> update_verify_files_async = {};
+    std::function<void()> update_apply_now_async = {};
+    std::function<void(std::string_view)> update_skip_version = {};
+    std::function<std::optional<UpdatePromptInfo>()> update_poll = {};
 };
 
 class OverlayController

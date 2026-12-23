@@ -38,6 +38,12 @@
 #ifdef BOF3_HAS_HTTP
   #include "platform/net/http_client.h"
 #endif
+#ifdef BOF3_HAS_UPDATER
+  #if CORE_PLATFORM_WINDOWS
+    #include "platform/window/update_process.h"
+  #endif
+  #include "updater/update.h"
+#endif
 #include "runtime/dev_room.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/feedback.h"
@@ -1874,8 +1880,84 @@ static bool PrepareHost(Session& app, psx::IDiscSource& disc)
     return InstallSessionMedia(app);
 }
 
+#ifdef BOF3_HAS_UPDATER
+std::vector<std::filesystem::path> PendingUpdateSearchRoots(const Session& app)
+{
+    std::vector<std::filesystem::path> roots;
+    if (!app.data_dir.empty())
+    {
+        roots.push_back(app.data_dir);
+    }
+    const std::filesystem::path settings_dir = SettingsDir(app.game->config_name);
+    if (!settings_dir.empty() && settings_dir != app.data_dir)
+    {
+        roots.push_back(settings_dir);
+    }
+    return roots;
+}
+
+bool TryApplyPendingFromRoot(const Session& app, const std::filesystem::path& install_dir,
+                             const std::filesystem::path& data_root)
+{
+    runtime::PendingScheduleFn schedule_fn;
+  #if CORE_PLATFORM_WINDOWS
+    schedule_fn = [&app, &install_dir, &data_root](const runtime::PendingUpdateManifest& manifest,
+                                                   std::string& error_out)
+    {
+        return platform::ScheduleSelfUpdate(install_dir, manifest.staging_dir, manifest.backup_dir,
+                                            app.executable, app.executable, {}, data_root,
+                                            app.launch_args, &error_out);
+    };
+  #else
+    (void)app;
+  #endif
+    const runtime::PendingApplyResult result =
+        runtime::ApplyPendingUpdateIfPresent(data_root, install_dir, schedule_fn);
+    if (result.status == runtime::PendingApplyStatus::None)
+    {
+        return false;
+    }
+    const bool ok = result.status == runtime::PendingApplyStatus::Applied ||
+                    result.status == runtime::PendingApplyStatus::Scheduled;
+    if (ok)
+    {
+        core::Log::Info("updater", "{}", result.message);
+    }
+    else
+    {
+        core::Log::Warn("updater", "{}", result.message);
+    }
+    return true;
+}
+#endif
+
+void ApplyPendingUpdateBootstrap(Session& app)
+{
+#ifdef BOF3_HAS_UPDATER
+    if (app.options.headless || app.options.offscreen || app.game == nullptr)
+    {
+        return;
+    }
+    const std::filesystem::path install_dir = ExecutableDir();
+    if (install_dir.empty())
+    {
+        return;
+    }
+    for (const std::filesystem::path& data_root : PendingUpdateSearchRoots(app))
+    {
+        if (TryApplyPendingFromRoot(app, install_dir, data_root))
+        {
+            return;
+        }
+    }
+#else
+    (void)app;
+#endif
+}
+
 bool PrepareToRun(Session& app, psx::IDiscSource& disc)
 {
+    ApplyPendingUpdateBootstrap(app);
     platform::RegisterPostFilters();
     platform::RegisterTextureUpscaler();
     ApplyRuntimeCliHints(app);
