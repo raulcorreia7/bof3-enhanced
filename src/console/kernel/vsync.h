@@ -40,12 +40,13 @@ public:
     static constexpr std::uint32_t kValidIrqMask = (1U << static_cast<unsigned>(kIrqCount)) - 1U;
     static constexpr std::uint32_t kValidDmaMask = (1U << kDmaChCount) - 1U;
     static constexpr std::size_t kPadPortCount = 2U;
+    static constexpr std::size_t kXoshiroStateWords = 4U;
 
     using EventHandlerFn = std::int32_t (*)();
     using CallbackFn = void (*)();
     using VideoModeFn = std::int32_t (*)();
 
-    EventKernel() = default;
+    EventKernel() noexcept;
 
     void SetVideoModeSource(VideoModeFn video_mode) noexcept { m_video_mode = video_mode; }
 
@@ -109,7 +110,12 @@ public:
 
     [[nodiscard]] std::uint32_t RandSeed() const noexcept { return m_rand_seed; }
 
-    void SetRandSeed(std::uint32_t seed) noexcept { m_rand_seed = seed; }
+    void SetRandSeed(std::uint32_t seed) noexcept;
+
+    [[nodiscard]] const std::array<std::uint64_t, kXoshiroStateWords>& XoshiroState() const noexcept
+    {
+        return m_xoshiro_state;
+    }
 
     [[nodiscard]] RngBackend GetRngBackend() const noexcept { return m_rng_backend; }
 
@@ -161,7 +167,9 @@ private:
     };
 
     static int MixOriginal(std::uint32_t seed) noexcept;
-    static int MixModern(std::uint32_t seed) noexcept;
+    static void SeedXoshiro(std::uint32_t seed,
+                            std::array<std::uint64_t, kXoshiroStateWords>& state) noexcept;
+    int NextXoshiro() noexcept;
 
     [[nodiscard]] std::uint32_t NowUs() const;
     [[nodiscard]] std::uint32_t CounterClock(std::size_t index, std::int32_t mode) const;
@@ -199,8 +207,8 @@ private:
     std::array<char*, kPadPortCount> m_pad_buffers{};
     std::array<int, kPadPortCount> m_pad_lens{};
     std::uint32_t m_rand_seed = 0U;
+    std::array<std::uint64_t, kXoshiroStateWords> m_xoshiro_state{};
     RngBackend m_rng_backend = RngBackend::Original;
-    RandMixFn m_rand_mix = &MixOriginal;
 
     VideoModeFn m_video_mode = nullptr;
 };

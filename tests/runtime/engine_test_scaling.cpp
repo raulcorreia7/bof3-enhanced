@@ -912,6 +912,32 @@ void CheckWorldTierAndHyperbolicCap()
                                    .is_party_caster = true,
                                    .scaling_active = true,
                                    .curve = sc::ScaleCurve::Classic}));
+
+    // Step 3: DynamicDifficultyCoupling under positive Dragon Trials.
+    const auto ddc0 = sc::EvalDynamicDifficultyCoupling(0, 50, sc::ScaleCurve::Balanced);
+    const auto ddc16 = sc::EvalDynamicDifficultyCoupling(16, 50, sc::ScaleCurve::Balanced);
+    CHECK(ddc0.growth_bonus_pct == 0 && ddc0.heal_item_mult == 1.0 && ddc0.regen_dt_mult == 1.0);
+    CHECK(ddc16.growth_bonus_pct == 4 && ddc16.heal_item_mult > 1.2 && ddc16.regen_dt_mult == 1.2);
+    CHECK(sc::ScalePlayerLevelUpGain(25, sc::ScaleCurve::Balanced, false, 16) >
+          sc::ScalePlayerLevelUpGain(25, sc::ScaleCurve::Balanced, false, 0));
+    CHECK(sc::ScaleHealAmount({.value = 150,
+                               .caster_int = 120,
+                               .target_hp = 200,
+                               .target_max_hp = 500,
+                               .healing_int_scaling = 125,
+                               .world_tier = 16,
+                               .is_party = true,
+                               .curve = sc::ScaleCurve::Balanced}) >
+          sc::ScaleHealAmount({.value = 150,
+                               .caster_int = 120,
+                               .target_hp = 200,
+                               .target_max_hp = 500,
+                               .healing_int_scaling = 125,
+                               .world_tier = 0,
+                               .is_party = true,
+                               .curve = sc::ScaleCurve::Balanced}));
+    CHECK(sc::ScaleEquipRegen(100, 600, 0, sc::ScaleCurve::Balanced, 16) >
+          sc::ScaleEquipRegen(100, 600, 0, sc::ScaleCurve::Balanced, 0));
 }
 
 void CheckBossStatScaling()

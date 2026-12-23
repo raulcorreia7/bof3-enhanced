@@ -114,10 +114,11 @@ constexpr std::array<std::string_view, 3> kBossModeNames = {
     "LevelMatched",
     "TieredBosses",
 };
-constexpr std::array<std::string_view, 3> kRngModeNames = {
-    "Original",
-    "Modern",
-    "Lucky",
+constexpr std::array<std::string_view, 4> kRngModeNames = {
+    "Legacy",
+    "ModernFair",
+    "LuckyAssisted",
+    "ModernXoshiro",
 };
 
 // Canonical Lv 1 starting bases mapped onto the 7 exact retail g_LevelGrowth indices.
@@ -462,7 +463,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
     const sc::CombatStatBlock p = BuildPartyStats(arch, master, form, lvl);
     const sc::CombatStatBlock e = ScaleEnemy(tmpl, lvl, curve, world_tier, boss_mode, overdrive);
     const bool is_boss = sc::IsBossEncounterTier(tmpl.tier);
-    const bool modern_rng = rng_mode >= 1;
+    const bool modern_rng = rng_mode == 1;
     const bool lucky_rng = rng_mode == 2;
     constexpr std::int32_t kMod = 125;
 
@@ -574,6 +575,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .target_hp = p.max_hp / 3,
         .target_max_hp = p.max_hp,
         .healing_int_scaling = kMod,
+        .world_tier = world_tier,
         .is_party = true,
         .overdrive_scaling = overdrive,
         .curve = curve,
@@ -588,6 +590,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .user_pwr = p.power,
         .defender_int = e.intelligence,
         .magic_int_scaling = kMod,
+        .world_tier = world_tier,
         .is_party = true,
         .overdrive_scaling = overdrive,
         .curve = curve,
@@ -600,6 +603,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .target_hp = p.max_hp / 3,
         .target_max_pool = p.max_hp,
         .healing_int_scaling = kMod,
+        .world_tier = world_tier,
         .is_party = true,
         .overdrive_scaling = overdrive,
         .curve = curve,
@@ -612,6 +616,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .user_pwr = p.power,
         .defender_int = e.intelligence,
         .magic_int_scaling = kMod,
+        .world_tier = world_tier,
         .is_party = true,
         .overdrive_scaling = overdrive,
         .curve = curve,
@@ -624,6 +629,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .target_hp = p.max_hp / 3,
         .target_max_pool = p.max_hp,
         .healing_int_scaling = kMod,
+        .world_tier = world_tier,
         .is_party = true,
         .overdrive_scaling = overdrive,
         .curve = curve,
@@ -635,6 +641,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .overdrive_scaling = overdrive,
         .scaling_active = true,
         .curve = curve,
+        .world_tier = world_tier,
     });
     const std::int64_t debuff_delta = sc::EvalStatChangeDelta({
         .delta = -20,
@@ -646,7 +653,10 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .scaling_active = true,
         .tier = tmpl.tier,
         .curve = curve,
+        .world_tier = world_tier,
     });
+    const std::int32_t spell_crit_rng_bonus =
+        lucky_rng ? sc::kSpellCritLuckyBonus : (modern_rng ? sc::kSpellCritModernBonus : 0);
     const std::int32_t spell_crit_pct = sc::EvalSpellCritChancePct({
         .base_pct = 8,
         .caster_int = p.intelligence,
@@ -654,7 +664,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .caster_phys_crit = arch.base_crit,
         .is_party = true,
         .curve = curve,
-        .rng_bonus_pct = modern_rng ? 2 : 0,
+        .rng_bonus_pct = spell_crit_rng_bonus,
         .overdrive_scaling = overdrive,
     });
     const std::int64_t regen_amt = sc::ScaleRegenStep({
@@ -663,6 +673,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .max_pool = p.max_hp,
         .percent = 0,
         .curve = curve,
+        .world_tier = world_tier,
     });
     const std::int64_t pct_hp_dmg = sc::ScaleAbilityDamage({
         .value = 100,
@@ -675,8 +686,10 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .overdrive_scaling = overdrive,
         .curve = curve,
     });
-    const std::int32_t growth_pct = sc::GetScaleCurveProfile(curve).player_growth_pct +
-                                    (overdrive ? sc::kOverdriveGrowthBonusPct : 0);
+    const std::int32_t growth_pct =
+        sc::GetScaleCurveProfile(curve).player_growth_pct +
+        (overdrive ? sc::kOverdriveGrowthBonusPct : 0) +
+        sc::EvalDynamicDifficultyCoupling(world_tier, lvl, curve).growth_bonus_pct;
     const std::int64_t e_hit = std::max(e_phys, e_spell);
     const std::int64_t p_best = std::max(p_phys, p_magic);
     return SimRow{
@@ -788,7 +801,7 @@ void WriteCsv(const std::string& path)
     }
     for (const auto& a : kCharacters)
     {
-        for (int rm = 0; rm < 3; ++rm)
+        for (int rm = 0; rm < 4; ++rm)
         {
             emit("hit_evade", 1, false, sc::kBossScalingTiered, rm, 0, a, kMasters[0], kForms[0],
                  kEnemies[20], 50);
@@ -837,7 +850,7 @@ void WriteMarkdownReport(const std::string& path, const Metrics& m)
         << "Generated by `tools/sim_scaling.cpp` using the exact retail `g_LevelGrowth` cumulative "
            "tables for all 7 playable characters, 9 forms (Human + 8 Dragon forms), 7 Master "
            "archetypes, 25 enemies across all 5 encounter tiers, 5 scaling curves, Overdrive "
-           "toggle, 3 boss scaling modes, 3 RNG modes, Dragon Trials `-5..+16`, and 12 level "
+           "toggle, 3 boss scaling modes, 4 RNG modes, Dragon Trials `-5..+16`, and 12 level "
            "checkpoints (`3..255`).\n\n"
         << "## Summary Invariants & Sweet Spots\n\n"
         << "- Total scenarios simulated: **" << m.total_checks << "**\n"
@@ -908,7 +921,7 @@ int main(int argc, char** argv)
     }
 
     Metrics m{};
-    // Core exhaustive matrix: 5 curves x 2 overdrive x 3 boss x 3 RNG x 7 DT x 7 chars x 25 foes x
+    // Core exhaustive matrix: 5 curves x 2 overdrive x 3 boss x 4 RNG x 7 DT x 7 chars x 25 foes x
     // 12 lvls
     for (int ci = 0; ci <= sc::kMaxScaleCurve; ++ci)
     {
@@ -917,7 +930,7 @@ int main(int argc, char** argv)
         {
             for (int bm = 0; bm <= sc::kMaxBossScalingMode; ++bm)
             {
-                for (int rm = 0; rm < 3; ++rm)
+                for (int rm = 0; rm < 4; ++rm)
                 {
                     for (int wt : kDragonTrials)
                     {
@@ -943,7 +956,7 @@ int main(int argc, char** argv)
                                     {
                                         ++m.bad_hit_evade;
                                     }
-                                    if (rm >= 1 && r.revive_hit != 100)
+                                    if ((rm == 1 || rm == 2) && r.revive_hit != 100)
                                     {
                                         ++m.bad_revive;
                                     }

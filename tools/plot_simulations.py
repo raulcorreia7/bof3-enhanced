@@ -38,9 +38,10 @@ CURVE_COLORS = {
     "Overdrive": "#f43f5e",
 }
 RNG_COLORS = {
-    "Original": "#64748b",
-    "Modern": "#38bdf8",
-    "Lucky": "#34d399",
+    "Legacy": "#64748b",
+    "ModernFair": "#38bdf8",
+    "LuckyAssisted": "#34d399",
+    "ModernXoshiro": "#a78bfa",
 }
 
 
@@ -139,15 +140,15 @@ def _plot_dragon_trials(df: pl.DataFrame) -> None:
 def _plot_hit_evade_matrix(df: pl.DataFrame) -> None:
     sub = df.filter(pl.col("section") == "hit_evade")
     chars = ["Ryu", "Nina", "Garr", "Teepo", "Rei", "Momo", "Peco"]
-    rng_modes = ["Original", "Modern", "Lucky"]
+    rng_modes = ["Legacy", "ModernFair", "LuckyAssisted", "ModernXoshiro"]
     x = np.arange(len(chars))
-    w = 0.25
+    w = 0.20
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.2, 4.6))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.6, 4.6))
     _style_axis(ax1, "Physical Hit Chance (%)", "", "Hit %")
     _style_axis(ax2, "Physical Evade Chance (%)", "", "Evade %")
     for idx, rm in enumerate(rng_modes):
-        offset = (idx - 1) * w
+        offset = (idx - 1.5) * w
         hits = [
             float(sub.filter((pl.col("character") == ch) & (pl.col("rng_mode") == rm))["p_hit"][0])
             for ch in chars

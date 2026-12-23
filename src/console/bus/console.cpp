@@ -69,6 +69,11 @@ Console& DefaultConsole()
 
 } // namespace
 
+EventKernel::EventKernel() noexcept
+{
+    SeedXoshiro(0U, m_xoshiro_state);
+}
+
 int EventKernel::MixOriginal(std::uint32_t seed) noexcept
 {
     constexpr unsigned kRandShift = 16U;
@@ -76,52 +81,71 @@ int EventKernel::MixOriginal(std::uint32_t seed) noexcept
     return static_cast<int>((seed >> kRandShift) & kRandMask);
 }
 
-int EventKernel::MixModern(std::uint32_t seed) noexcept
+void EventKernel::SeedXoshiro(std::uint32_t seed,
+                              std::array<std::uint64_t, kXoshiroStateWords>& state) noexcept
 {
-    // Stateless mix of the current seed: expand it with SplitMix64 (Vigna,
-    // prng.di.unimi.it/splitmix64.c, the seeding the xoshiro page recommends)
-    // into a xoshiro256++ state and take its first output
-    // (prng.di.unimi.it/xoshiro256plusplus.c). Only s[0] and s[3] feed that
-    // output; the state transition is unused because each draw re-seeds.
+    // Expand 32-bit seed via SplitMix64 (Vigna, recommended seeding for xoshiro256++).
     constexpr std::uint64_t kSplitMixGamma = 0x9E3779B97F4A7C15ULL;
     constexpr std::uint64_t kMulShiftA = 0xBF58476D1CE4E5B9ULL;
     constexpr std::uint64_t kMulShiftB = 0x94D049BB133111EBULL;
     constexpr unsigned kShiftA = 30U;
     constexpr unsigned kShiftB = 27U;
     constexpr unsigned kShiftFinal = 31U;
-    constexpr int kRotlAmount = 23;
-    constexpr unsigned kOutputShift = 49U;
-    constexpr std::uint64_t kRandMask = 0x7FFFULL;
-    std::uint64_t splitmix_state = seed;
-    const auto splitmix_next = [&splitmix_state]() noexcept
+    std::uint64_t sm = seed;
+    const auto next_sm = [&sm]() noexcept
     {
-        std::uint64_t z = (splitmix_state += kSplitMixGamma);
+        std::uint64_t z = (sm += kSplitMixGamma);
         z = (z ^ (z >> kShiftA)) * kMulShiftA;
         z = (z ^ (z >> kShiftB)) * kMulShiftB;
         return z ^ (z >> kShiftFinal);
     };
-    const std::uint64_t s0 = splitmix_next();
-    (void)splitmix_next();
-    (void)splitmix_next();
-    const std::uint64_t s3 = splitmix_next();
-    const std::uint64_t result = std::rotl(s0 + s3, kRotlAmount) + s0;
+    for (std::uint64_t& word : state)
+    {
+        word = next_sm();
+    }
+}
+
+int EventKernel::NextXoshiro() noexcept
+{
+    // True stateful xoshiro256++ (2^256 - 1 period, advancing all 4 state words per draw).
+    constexpr int kRotlOut = 23;
+    constexpr int kRotlState = 45;
+    constexpr unsigned kShiftState = 17U;
+    constexpr unsigned kOutputShift = 49U;
+    constexpr std::uint64_t kRandMask = 0x7FFFULL;
+    auto& [s0, s1, s2, s3] = m_xoshiro_state;
+    const std::uint64_t result = std::rotl(s0 + s3, kRotlOut) + s0;
+    const std::uint64_t t = s1 << kShiftState;
+    s2 ^= s0;
+    s3 ^= s1;
+    s1 ^= s2;
+    s0 ^= s3;
+    s2 ^= t;
+    s3 = std::rotl(s3, kRotlState);
     return static_cast<int>((result >> kOutputShift) & kRandMask);
+}
+
+void EventKernel::SetRandSeed(std::uint32_t seed) noexcept
+{
+    m_rand_seed = seed;
+    SeedXoshiro(seed, m_xoshiro_state);
 }
 
 void EventKernel::SetRngBackend(RngBackend backend) noexcept
 {
     m_rng_backend = backend;
-    m_rand_mix = backend == RngBackend::Modern ? &MixModern : &MixOriginal;
 }
 
 int EventKernel::NextRand() noexcept
 {
+    if (m_rng_backend == RngBackend::Modern)
+    {
+        return NextXoshiro();
+    }
     constexpr std::uint32_t kRandMult = 1103515245U;
     constexpr std::uint32_t kRandInc = 12345U;
-    // Keep the original state transition in every backend so changing modes
-    // preserves the draw position; only the output mix is swapped at runtime.
     m_rand_seed = (m_rand_seed * kRandMult) + kRandInc;
-    return m_rand_mix(m_rand_seed);
+    return MixOriginal(m_rand_seed);
 }
 
 bool EventKernel::IsPal() const noexcept
@@ -711,6 +735,12 @@ struct EventKernelSnapshotPod
     std::array<std::uint32_t, EventKernel::kDmaChCount> dma_callbacks{};
 };
 
+struct EventKernelSnapshotV2Pod
+{
+    EventKernelSnapshotPod base{};
+    std::array<std::uint64_t, EventKernel::kXoshiroStateWords> xoshiro_state{};
+};
+
 constexpr std::uint32_t kEventFlagDefaultVSync = 1U << 0U;
 constexpr std::uint32_t kEventFlagCallbacksRunning = 1U << 1U;
 constexpr std::uint32_t kEventFlagInCritical = 1U << 2U;
@@ -793,7 +823,8 @@ void EventKernel::RegisterAllowedEventHandler(EventHandlerFn fn) noexcept
 bool EventKernel::ValidateVSyncSnapshot(std::span<const std::uint8_t> data,
                                         std::optional<std::uint64_t> expected) noexcept
 {
-    if (data.size() != sizeof(EventKernelSnapshotPod))
+    if (data.size() != sizeof(EventKernelSnapshotPod) &&
+        data.size() != sizeof(EventKernelSnapshotV2Pod))
     {
         return false;
     }
@@ -882,8 +913,9 @@ bool EventKernel::CaptureVSyncSnapshot(std::vector<std::uint8_t>& out) const
     }
     PackCallbackArray(m_irq_callbacks, pod.irq_callbacks);
     PackCallbackArray(m_dma_callbacks, pod.dma_callbacks);
-    out.resize(sizeof(pod));
-    core::MemoryCopy(out.data(), &pod, sizeof(pod));
+    EventKernelSnapshotV2Pod v2{.base = pod, .xoshiro_state = m_xoshiro_state};
+    out.resize(sizeof(v2));
+    core::MemoryCopy(out.data(), &v2, sizeof(v2));
     return true;
 }
 
@@ -911,6 +943,16 @@ bool EventKernel::RestoreVSyncSnapshot(std::span<const std::uint8_t> data)
     m_in_interrupt = (pod.flags & kEventFlagInInterrupt) != 0U;
     m_any_timer_active = (pod.flags & kEventFlagAnyTimerActive) != 0U;
     m_rand_seed = pod.rand_seed;
+    if (data.size() == sizeof(EventKernelSnapshotV2Pod))
+    {
+        EventKernelSnapshotV2Pod v2{};
+        core::MemoryCopy(&v2, data.data(), sizeof(v2));
+        m_xoshiro_state = v2.xoshiro_state;
+    }
+    else
+    {
+        SeedXoshiro(m_rand_seed, m_xoshiro_state);
+    }
     SetRngBackend(RngBackendFromFlags(pod.flags));
     (void)EventCallbacks().Resolve(pod.vsync_callback, m_vsync_callback);
     for (std::size_t i = 0; i < kEventCount; ++i)

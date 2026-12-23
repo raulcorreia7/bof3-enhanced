@@ -627,8 +627,8 @@ inline constexpr int kSpellCritDefaultModern = 10;
 inline constexpr std::int64_t kSpellCritIntDivisor = 20;
 inline constexpr std::int32_t kSpellCritPhysicalShareDivisor = 4;
 inline constexpr std::int32_t kSpellCritMaxNonGuaranteedPct = 75;
-inline constexpr std::int32_t kSpellCritModernBonus = 3;
-inline constexpr std::int32_t kSpellCritLuckyBonus = 8;
+inline constexpr std::int32_t kSpellCritModernBonus = 2;
+inline constexpr std::int32_t kSpellCritLuckyBonus = 4;
 inline constexpr std::int64_t kSpellCritDamagePercent = 150;
 
 // Shared combat, consumable, breath, equipment regen, and field hazard reference constants.
@@ -913,20 +913,58 @@ inline constexpr std::array<ScaleCurveProfile, 5> kScaleCurveProfiles = {{
     return kScaleCurveProfiles[idx];
 }
 
-[[nodiscard]] inline std::int64_t ScalePlayerLevelUpGain(std::int64_t gain, ScaleCurve curve,
-                                                         bool overdrive_scaling = false) noexcept
+struct DynamicDifficultyCoupling
+{
+    std::int32_t growth_bonus_pct = 0;
+    double heal_item_mult = 1.0;
+    double buff_dt_bonus_pct = 0.0;
+    double regen_dt_mult = 1.0;
+};
+
+[[nodiscard]] inline DynamicDifficultyCoupling
+EvalDynamicDifficultyCoupling(int world_tier, [[maybe_unused]] int party_avg_level = 1,
+                              ScaleCurve curve = ScaleCurve::Balanced) noexcept
+{
+    if (world_tier <= kWorldTierNeutral)
+    {
+        return DynamicDifficultyCoupling{};
+    }
+    const int pos_dt = std::min(world_tier, kWorldTierMax);
+    constexpr int kGrowthTierDivisor = 4;
+    constexpr int kGrowthBonusCapPct = 4;
+    constexpr double kHealItemPerTier = 0.015;
+    constexpr double kHealItemMaxBonus = 0.24;
+    constexpr double kBuffPerTierPct = 0.75;
+    constexpr double kBuffMaxDtBonusPct = 12.0;
+    constexpr double kRegenPerTier = 0.02;
+    constexpr double kRegenMaxBonus = 0.20;
+    const double curve_adj = curve == ScaleCurve::Classic ? 0.85 : 1.0;
+    return DynamicDifficultyCoupling{
+        .growth_bonus_pct = std::min(kGrowthBonusCapPct, pos_dt / kGrowthTierDivisor),
+        .heal_item_mult =
+            1.0 + (std::min(kHealItemMaxBonus, kHealItemPerTier * pos_dt) * curve_adj),
+        .buff_dt_bonus_pct = std::min(kBuffMaxDtBonusPct, kBuffPerTierPct * pos_dt) * curve_adj,
+        .regen_dt_mult = 1.0 + std::min(kRegenMaxBonus, kRegenPerTier * pos_dt),
+    };
+}
+
+[[nodiscard]] inline std::int64_t
+ScalePlayerLevelUpGain(std::int64_t gain, ScaleCurve curve, bool overdrive_scaling = false,
+                       int world_tier = kWorldTierNeutral) noexcept
 {
     if (gain <= 0)
     {
         return gain;
     }
-    if (curve == ScaleCurve::Classic && !overdrive_scaling)
+    const std::int32_t dt_bonus =
+        EvalDynamicDifficultyCoupling(world_tier, 1, curve).growth_bonus_pct;
+    if (curve == ScaleCurve::Classic && !overdrive_scaling && dt_bonus == 0)
     {
         return gain;
     }
     const ScaleCurveProfile profile = GetScaleCurveProfile(curve);
     const std::int32_t pct =
-        profile.player_growth_pct + (overdrive_scaling ? kOverdriveGrowthBonusPct : 0);
+        profile.player_growth_pct + (overdrive_scaling ? kOverdriveGrowthBonusPct : 0) + dt_bonus;
     if (pct <= kPercent)
     {
         return gain;
@@ -1479,10 +1517,10 @@ inline constexpr std::int64_t kHitLevelDeltaLimit = 5;
 inline constexpr std::int64_t kHitEvasionPenaltyCap = 18;
 inline constexpr std::int64_t kHitMinPct = 25;
 inline constexpr std::int64_t kEvadeMaxPct = 65;
-inline constexpr std::int64_t kHitModernBonusPct = 3;
-inline constexpr std::int64_t kHitLuckyBonusPct = 7;
-inline constexpr std::int64_t kEvadeModernBonusPct = 4;
-inline constexpr std::int64_t kEvadeLuckyBonusPct = 8;
+inline constexpr std::int64_t kHitModernBonusPct = 2;
+inline constexpr std::int64_t kHitLuckyBonusPct = 4;
+inline constexpr std::int64_t kEvadeModernBonusPct = 2;
+inline constexpr std::int64_t kEvadeLuckyBonusPct = 4;
 inline constexpr std::int64_t kEvadeOverdriveBonusPct = 3;
 inline constexpr std::int64_t kEnemyPhysicalOpposedMaxPct = 100;
 inline constexpr std::int64_t kEnemyMagicOpposedMaxPct = 112;
@@ -1491,8 +1529,8 @@ inline constexpr std::int64_t kStatusIntAnchor = 60;
 inline constexpr std::int64_t kStatusIntDeltaScale = 28;
 inline constexpr std::int64_t kStatusMinPct = 35;
 inline constexpr std::int64_t kStatusMaxPct = 95;
-inline constexpr std::int64_t kStatusModernBonusPct = 8;
-inline constexpr std::int64_t kStatusLuckyBonusPct = 14;
+inline constexpr std::int64_t kStatusModernBonusPct = 4;
+inline constexpr std::int64_t kStatusLuckyBonusPct = 7;
 inline constexpr std::int64_t kBuffStepCapPct = 50;
 inline constexpr double kBuffMaxBonusPct = 40.0;
 inline constexpr double kBuffOverdriveBonusPct = 10.0;
@@ -1698,6 +1736,7 @@ struct StatChangeScaleRequest
     bool scaling_active = false;
     EnemyEncounterTier tier = EnemyEncounterTier::Normal;
     ScaleCurve curve = ScaleCurve::Balanced;
+    int world_tier = kWorldTierNeutral;
 };
 
 [[nodiscard]] inline std::int64_t EvalStatChangeDelta(const StatChangeScaleRequest& req) noexcept
@@ -1707,6 +1746,8 @@ struct StatChangeScaleRequest
         return 0;
     }
     const ScaleCurveProfile profile = GetScaleCurveProfile(req.curve);
+    const double dt_buff_bonus =
+        EvalDynamicDifficultyCoupling(req.world_tier, 1, req.curve).buff_dt_bonus_pct;
     if (req.delta > 0)
     {
         if (!req.scaling_active ||
@@ -1714,8 +1755,8 @@ struct StatChangeScaleRequest
         {
             return std::min<std::int64_t>(req.delta, kBuffStepCapPct);
         }
-        const double max_bonus =
-            profile.buff_max_bonus_pct + (req.overdrive_scaling ? kBuffOverdriveBonusPct : 0.0);
+        const double max_bonus = profile.buff_max_bonus_pct + dt_buff_bonus +
+                                 (req.overdrive_scaling ? kBuffOverdriveBonusPct : 0.0);
         const double bonus_pct =
             EvalHyperbolicCap(static_cast<double>(std::max<std::int64_t>(0, req.atk_int)),
                               max_bonus, kBuffScaleIntHalfK);
@@ -2178,14 +2219,16 @@ ScaleConsumablePool(std::int64_t amount, std::int64_t user_int, std::int64_t tar
 
 [[nodiscard]] inline std::int64_t ScaleEquipRegen(std::int64_t value, std::int64_t max_hp,
                                                   std::int32_t field_regen_pct,
-                                                  ScaleCurve curve = ScaleCurve::Balanced) noexcept
+                                                  ScaleCurve curve = ScaleCurve::Balanced,
+                                                  int world_tier = kWorldTierNeutral) noexcept
 {
-    if (value <= 0 ||
-        (field_regen_pct <= 0 && max_hp <= kRetailPoolRefHp && curve == ScaleCurve::Classic))
+    if (value <= 0 || (field_regen_pct <= 0 && max_hp <= kRetailPoolRefHp &&
+                       curve == ScaleCurve::Classic && world_tier <= kWorldTierNeutral))
     {
         return value;
     }
-    double factor = GetScaleCurveProfile(curve).regen_mult;
+    double factor = GetScaleCurveProfile(curve).regen_mult *
+                    EvalDynamicDifficultyCoupling(world_tier, 1, curve).regen_dt_mult;
     if (max_hp > kEquipRegenRefHp)
     {
         factor *= std::sqrt(static_cast<double>(max_hp) / static_cast<double>(kEquipRegenRefHp));
@@ -2565,6 +2608,12 @@ struct HealScaleRequest
             kHealIntHalfK, req.healing_int_scaling, true, req.curve, req.extra_edge_pct,
             req.comeback_pct, req.overdrive_scaling);
         amount = ScalePercentRoundPositive(amount, bonus_pct, req.cap);
+        const double dt_mult =
+            EvalDynamicDifficultyCoupling(req.world_tier, 1, req.curve).heal_item_mult;
+        if (dt_mult != 1.0)
+        {
+            amount = EvalCurveFactor(amount, dt_mult, req.cap);
+        }
     }
     if (req.healing_int_scaling != 0)
     {
@@ -2659,9 +2708,11 @@ struct ItemScaleRequest
         req.healing_int_scaling, static_cast<int>(req.curve), req.cap);
     if (req.is_party && req.healing_int_scaling != 0)
     {
+        const double dt_mult =
+            EvalDynamicDifficultyCoupling(req.world_tier, 1, req.curve).heal_item_mult;
         amount =
             ClampScaledResult(ApplyPlayerEdge(amount, true, req.healing_int_scaling), 1, req.cap);
-        amount = EvalCurveFactor(amount, src_mult, req.cap);
+        amount = EvalCurveFactor(amount, src_mult * dt_mult, req.cap);
     }
     if (req.healing_int_scaling != 0 && req.kind == ItemEffectKind::HealHp)
     {
@@ -2749,15 +2800,16 @@ struct RegenScaleRequest
     std::uint64_t drain_floor = 0U;
     std::uint64_t* accumulator = nullptr;
     ScaleCurve curve = ScaleCurve::Balanced;
+    int world_tier = kWorldTierNeutral;
 };
 
 [[nodiscard]] constexpr std::int64_t ScaleRegenStep(const RegenScaleRequest& req) noexcept
 {
     if (req.kind == RegenKind::Equipment)
     {
-        return std::is_constant_evaluated()
-                   ? req.value
-                   : ScaleEquipRegen(req.value, req.max_pool, req.percent, req.curve);
+        return std::is_constant_evaluated() ? req.value
+                                            : ScaleEquipRegen(req.value, req.max_pool, req.percent,
+                                                              req.curve, req.world_tier);
     }
     if (req.accumulator == nullptr || req.max_pool <= 0)
     {

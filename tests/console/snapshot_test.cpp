@@ -414,11 +414,11 @@ void TestEventKernelSnapshotGuards()
     const std::uint32_t ram_ptr = kRamBase + 0x100U;
     CHECK(bad_cb != 0U && bad_ev != 0U);
 
+    const std::size_t pod_end = base.size() - (4U * sizeof(std::uint64_t));
     const std::size_t irq0 =
-        base.size() -
-        ((static_cast<std::size_t>(EventKernel::kIrqCount) + EventKernel::kDmaChCount) *
-         sizeof(std::uint32_t));
-    const std::size_t dma0 = base.size() - (EventKernel::kDmaChCount * sizeof(std::uint32_t));
+        pod_end - ((static_cast<std::size_t>(EventKernel::kIrqCount) + EventKernel::kDmaChCount) *
+                   sizeof(std::uint32_t));
+    const std::size_t dma0 = pod_end - (EventKernel::kDmaChCount * sizeof(std::uint32_t));
     const std::array<std::pair<std::size_t, std::uint32_t>, 11> invalid_patches{{
         {28U, kOobPending},
         {32U, kOobIrqBit},
