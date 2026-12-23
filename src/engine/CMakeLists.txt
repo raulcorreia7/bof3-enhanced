@@ -10,6 +10,7 @@ set(_engine_sources
     feedback/feedback.cpp
     input/input_script.cpp
     input/keybindings.cpp
+    media/brightmap_rules.cpp
     media/image_decode.cpp
     media/texture_decode_cache.cpp
     native_mod_loader.cpp
@@ -52,6 +53,7 @@ set(_engine_headers
     input/keybindings.h
     localization.h
     lru_cache.h
+    media/brightmap_rules.h
     media/image_decode.h
     media/opening.h
     media/texture_decode_cache.h

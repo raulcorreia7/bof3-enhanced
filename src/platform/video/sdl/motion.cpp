@@ -1096,15 +1096,18 @@ void UploadFieldMidpointPass(SDL_GPUCommandBuffer* cmd, Uint32 xfer_off, Uint32 
                           static_cast<unsigned>(kWideBaseHeight) * motion.scale, dst_rect,
                           motion.msaa_dirty_rect, motion.msaa_needs_resolve, dst_src, dst_copy);
     }
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    const ScopedCopyPass copy(cmd);
+    if (!copy)
+    {
+        return;
+    }
     const SDL_GPUTransferBufferLocation src{gpu.res.vtx_transfer.Get(), xfer_off};
     const SDL_GPUBufferRegion dst{gpu.res.vbuf.Get(), vbuf_off, bytes};
-    SDL_UploadToGPUBuffer(copy, &src, &dst, vbuf_cycle);
+    SDL_UploadToGPUBuffer(copy.Get(), &src, &dst, vbuf_cycle);
     if (dst_src != nullptr)
     {
-        CopyTextureRegion(copy, dst_src, dst_copy, dst_rect);
+        CopyTextureRegion(copy.Get(), dst_src, dst_copy, dst_rect);
     }
-    SDL_EndGPUCopyPass(copy);
 }
 
 struct StagedMotionSlice
@@ -1368,18 +1371,21 @@ void UploadFractionalBatch(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMoti
                           static_cast<unsigned>(kWideBaseHeight) * motion.scale, dst_rect,
                           motion.msaa_dirty_rect, motion.msaa_needs_resolve, dst_src, dst_copy);
     }
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    const ScopedCopyPass copy(cmd);
+    if (!copy)
+    {
+        return;
+    }
     const SDL_GPUTransferBufferLocation vsrc{gpu.res.vtx_transfer.Get(), slice.vtx_xfer};
     const SDL_GPUBufferRegion vdst{gpu.res.vbuf.Get(), slice.vbuf_off, slice.vtx_bytes};
-    SDL_UploadToGPUBuffer(copy, &vsrc, &vdst, slice.vbuf_cycle);
+    SDL_UploadToGPUBuffer(copy.Get(), &vsrc, &vdst, slice.vbuf_cycle);
     const SDL_GPUTransferBufferLocation isrc{gpu.res.vtx_transfer.Get(), slice.idx_xfer};
     const SDL_GPUBufferRegion idst{gpu.res.ibuf.Get(), slice.ibuf_off, slice.idx_bytes};
-    SDL_UploadToGPUBuffer(copy, &isrc, &idst, slice.ibuf_cycle);
+    SDL_UploadToGPUBuffer(copy.Get(), &isrc, &idst, slice.ibuf_cycle);
     if (dst_src != nullptr)
     {
-        CopyTextureRegion(copy, dst_src, dst_copy, dst_rect);
+        CopyTextureRegion(copy.Get(), dst_src, dst_copy, dst_rect);
     }
-    SDL_EndGPUCopyPass(copy);
 }
 
 void RestoreMotionBatchState(GPUContext& gpu, const FieldMotion::MotionBatch& batch,

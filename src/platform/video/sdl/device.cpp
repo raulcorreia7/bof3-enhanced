@@ -309,6 +309,7 @@ void ResetLazyPipelinesAfterReload()
     {
         pipe.Reset();
     }
+    ActiveGPU().tex_cache.upscale_compute_pipe_failed.fill(false);
 }
 
 bool CreatePipelines()
@@ -439,6 +440,7 @@ void ReleasePostAndPresentTargets()
     {
         pipe.Reset();
     }
+    ActiveGPU().tex_cache.upscale_compute_pipe_failed.fill(false);
     ActiveGPU().targets.present_tex.Reset();
     ActiveGPU().targets.present_tex_w = 0;
     ActiveGPU().targets.present_tex_h = 0;

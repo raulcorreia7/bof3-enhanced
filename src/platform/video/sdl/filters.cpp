@@ -480,12 +480,13 @@ SDL_GPUTexture* EnsureNormalFallbackTex(SDL_GPUCommandBuffer* cmd)
     {
         std::memcpy(mapped, neutral.data(), neutral.size());
         SDL_UnmapGPUTransferBuffer(dev, xfer.Get());
-        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        const SDL_GPUTextureTransferInfo src{xfer.Get(), 0U, 1U, 1U};
-        const SDL_GPUTextureRegion dst{
-            gpu.targets.normal_fallback_tex.Get(), 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U};
-        SDL_UploadToGPUTexture(copy, &src, &dst, false);
-        SDL_EndGPUCopyPass(copy);
+        if (const ScopedCopyPass copy{cmd}; copy)
+        {
+            const SDL_GPUTextureTransferInfo src{xfer.Get(), 0U, 1U, 1U};
+            const SDL_GPUTextureRegion dst{
+                gpu.targets.normal_fallback_tex.Get(), 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U};
+            SDL_UploadToGPUTexture(copy.Get(), &src, &dst, false);
+        }
     }
     return gpu.targets.normal_fallback_tex.Get();
 }
@@ -749,12 +750,13 @@ SDL_GPUTexture* EnsureDepthFallbackTex(SDL_GPUCommandBuffer* cmd)
     {
         std::memcpy(mapped, zero.data(), zero.size());
         SDL_UnmapGPUTransferBuffer(dev, xfer.Get());
-        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        const SDL_GPUTextureTransferInfo src{xfer.Get(), 0U, 1U, 1U};
-        const SDL_GPUTextureRegion dst{
-            gpu.targets.depth_fallback_tex.Get(), 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U};
-        SDL_UploadToGPUTexture(copy, &src, &dst, false);
-        SDL_EndGPUCopyPass(copy);
+        if (const ScopedCopyPass copy{cmd}; copy)
+        {
+            const SDL_GPUTextureTransferInfo src{xfer.Get(), 0U, 1U, 1U};
+            const SDL_GPUTextureRegion dst{
+                gpu.targets.depth_fallback_tex.Get(), 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U};
+            SDL_UploadToGPUTexture(copy.Get(), &src, &dst, false);
+        }
     }
     return gpu.targets.depth_fallback_tex.Get();
 }
@@ -1526,9 +1528,15 @@ void EmitWideLayerFlattenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline
                               gpu.targets.wide_target.Get(), gpu.targets.wide_target_w,
                               gpu.targets.wide_target_h, gpu.targets.wide_msaa_dirty_rect,
                               gpu.targets.wide_msaa_needs_resolve);
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    CopyTextureRegion(copy, gpu.targets.wide_target.Get(), gpu.targets.wide_dst.Get(), page_rect);
-    SDL_EndGPUCopyPass(copy);
+    {
+        const ScopedCopyPass copy(cmd);
+        if (!copy)
+        {
+            return;
+        }
+        CopyTextureRegion(copy.Get(), gpu.targets.wide_target.Get(), gpu.targets.wide_dst.Get(),
+                          page_rect);
+    }
     const LayerCompositeUbo ubo{
         .src_rect = {static_cast<float>(page_rect.x), static_cast<float>(page_rect.y),
                      static_cast<float>(page_rect.w), static_cast<float>(page_rect.h)},

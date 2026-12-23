@@ -779,15 +779,18 @@ bool UploadSnap5QuadAndCopyDst(SDL_GPUCommandBuffer* cmd, const SDL_Rect& area_1
     AllocGPURingSlot(idx_bytes, kIbufRingBytes, gpu.res.ibuf_used, gpu.res.ibuf_cycle, out_ibuf_off,
                      ibuf_cycle);
 
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    const ScopedCopyPass copy(cmd);
+    if (!copy)
+    {
+        return false;
+    }
     const SDL_GPUTransferBufferLocation vsrc{gpu.res.vtx_transfer.Get(), xfer_off};
     const SDL_GPUBufferRegion vdst{gpu.res.vbuf.Get(), out_vbuf_off, vtx_bytes};
-    SDL_UploadToGPUBuffer(copy, &vsrc, &vdst, vbuf_cycle);
+    SDL_UploadToGPUBuffer(copy.Get(), &vsrc, &vdst, vbuf_cycle);
     const SDL_GPUTransferBufferLocation isrc{gpu.res.vtx_transfer.Get(), xfer_off + vtx_aligned};
     const SDL_GPUBufferRegion idst{gpu.res.ibuf.Get(), out_ibuf_off, idx_bytes};
-    SDL_UploadToGPUBuffer(copy, &isrc, &idst, ibuf_cycle);
-    CopyTextureRegion(copy, src_copy, dst_copy, scaled);
-    SDL_EndGPUCopyPass(copy);
+    SDL_UploadToGPUBuffer(copy.Get(), &isrc, &idst, ibuf_cycle);
+    CopyTextureRegion(copy.Get(), src_copy, dst_copy, scaled);
     return true;
 }
 
@@ -800,7 +803,11 @@ void DrawSnap5QuadPass(SDL_GPUCommandBuffer* cmd, const SnapTargetSpec& spec, bo
     color_target.texture = use_msaa ? spec.msaa_target : spec.target;
     color_target.load_op = SDL_GPU_LOADOP_LOAD;
     color_target.store_op = SDL_GPU_STOREOP_STORE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, nullptr);
+    const ScopedRenderPass pass(cmd, &color_target, 1);
+    if (!pass)
+    {
+        return;
+    }
     SDL_GPUGraphicsPipeline* pipe = gpu.res.psx_pipes[0].Get();
     if (use_msaa_dst)
     {
@@ -810,15 +817,15 @@ void DrawSnap5QuadPass(SDL_GPUCommandBuffer* cmd, const SnapTargetSpec& spec, bo
     {
         pipe = gpu.res.psx_msaa_pipes[0].Get();
     }
-    SDL_BindGPUGraphicsPipeline(pass, pipe);
+    SDL_BindGPUGraphicsPipeline(pass.Get(), pipe);
     const SDL_GPUViewport viewport{0.0F, 0.0F, static_cast<float>(tw), static_cast<float>(th),
                                    0.0F, 1.0F};
-    SDL_SetGPUViewport(pass, &viewport);
-    SDL_SetGPUScissor(pass, &scaled);
+    SDL_SetGPUViewport(pass.Get(), &viewport);
+    SDL_SetGPUScissor(pass.Get(), &scaled);
     const SDL_GPUBufferBinding vb{gpu.res.vbuf.Get(), vbuf_off};
     const SDL_GPUBufferBinding ib{gpu.res.ibuf.Get(), ibuf_off};
-    SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
-    SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+    SDL_BindGPUVertexBuffers(pass.Get(), 0, &vb, 1);
+    SDL_BindGPUIndexBuffer(pass.Get(), &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
     constexpr float kHalfPixel = 0.5F;
     const VertexUbo vubo{0.0F,
                          0.0F,
@@ -829,12 +836,11 @@ void DrawSnap5QuadPass(SDL_GPUCommandBuffer* cmd, const SnapTargetSpec& spec, bo
                          0.0F,
                          0.0F};
     SDL_PushGPUVertexUniformData(cmd, 0, &vubo, sizeof(vubo));
-    BindFragmentTextures(pass, dst_copy, nullptr);
+    BindFragmentTextures(pass.Get(), dst_copy, nullptr);
     constexpr std::uint32_t kSnap5FlagBit = 1U << 14U;
     const FragUbo fubo{.flags = kSnap5FlagBit, .dither_scale = spec.scale};
     SDL_PushGPUFragmentUniformData(cmd, 0, &fubo, sizeof(fubo));
-    SDL_DrawGPUIndexedPrimitives(pass, static_cast<Uint32>(kQuadIndices), 1, 0, 0, 0);
-    SDL_EndGPURenderPass(pass);
+    SDL_DrawGPUIndexedPrimitives(pass.Get(), static_cast<Uint32>(kQuadIndices), 1, 0, 0, 0);
     if (use_msaa && spec.msaa_needs_resolve != nullptr)
     {
         *spec.msaa_needs_resolve = true;
@@ -1620,15 +1626,20 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wi
     }
     const BatchDstCopyPlan plan = PrepareBatchDstCopies(cmd, needs_dst, draw_wide, dst_box);
 
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    const ScopedCopyPass copy(cmd);
+    if (!copy)
+    {
+        return false;
+    }
     const SDL_GPUTransferBufferLocation vsrc{gpu.res.vtx_transfer.Get(), staged.xfer_off};
     const SDL_GPUBufferRegion vdst{gpu.res.vbuf.Get(), gpu.res.batch_vbuf_offset, staged.vtx_bytes};
-    SDL_UploadToGPUBuffer(copy, &vsrc, &vdst, staged.vbuf_cycle);
+    SDL_UploadToGPUBuffer(copy.Get(), &vsrc, &vdst, staged.vbuf_cycle);
     const SDL_GPUTransferBufferLocation isrc{gpu.res.vtx_transfer.Get(),
                                              staged.xfer_off + staged.vtx_aligned};
     const SDL_GPUBufferRegion idst{gpu.res.ibuf.Get(), gpu.res.batch_ibuf_offset, staged.idx_bytes};
-    SDL_UploadToGPUBuffer(copy, &isrc, &idst, staged.ibuf_cycle);
-    CopyTextureRegion(copy, gpu.targets.vram_1x.Get(), gpu.targets.vram_sample.Get(), copy_1x);
+    SDL_UploadToGPUBuffer(copy.Get(), &isrc, &idst, staged.ibuf_cycle);
+    CopyTextureRegion(copy.Get(), gpu.targets.vram_1x.Get(), gpu.targets.vram_sample.Get(),
+                      copy_1x);
     if (sync_vram_tex)
     {
         gpu.batch.vram_dirty = {0, 0, 0, 0};
@@ -1636,13 +1647,12 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wi
     }
     if (plan.nx_src != nullptr)
     {
-        CopyTextureRegion(copy, plan.nx_src, plan.nx_dst, plan.nx_rect);
+        CopyTextureRegion(copy.Get(), plan.nx_src, plan.nx_dst, plan.nx_rect);
     }
     if (plan.wide_src != nullptr)
     {
-        CopyTextureRegion(copy, plan.wide_src, plan.wide_dst, plan.wide_rect);
+        CopyTextureRegion(copy.Get(), plan.wide_src, plan.wide_dst, plan.wide_rect);
     }
-    SDL_EndGPUCopyPass(copy);
     return true;
 }
 
@@ -1715,17 +1725,21 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
         num_targets = 2U;
     }
 
-    SDL_GPURenderPass* pass =
-        SDL_BeginGPURenderPass(cmd, color_targets.data(), num_targets, nullptr);
-    SDL_SetGPUViewport(pass, &viewport);
-    SDL_SetGPUScissor(pass, &scissor);
-    const SDL_GPUBufferBinding vb{ActiveGPU().res.vbuf.Get(), spec.vbuf_offset};
-    const SDL_GPUBufferBinding ib{ActiveGPU().res.ibuf.Get(), spec.ibuf_offset};
-    SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
-    SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-    PushVertexUniforms(cmd, spec, use_msaa);
-    EmitBatchPassDraws(pass, cmd, spec, use_msaa, use_msaa_blend);
-    SDL_EndGPURenderPass(pass);
+    {
+        const ScopedRenderPass pass(cmd, color_targets.data(), num_targets);
+        if (!pass)
+        {
+            return;
+        }
+        SDL_SetGPUViewport(pass.Get(), &viewport);
+        SDL_SetGPUScissor(pass.Get(), &scissor);
+        const SDL_GPUBufferBinding vb{ActiveGPU().res.vbuf.Get(), spec.vbuf_offset};
+        const SDL_GPUBufferBinding ib{ActiveGPU().res.ibuf.Get(), spec.ibuf_offset};
+        SDL_BindGPUVertexBuffers(pass.Get(), 0, &vb, 1);
+        SDL_BindGPUIndexBuffer(pass.Get(), &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+        PushVertexUniforms(cmd, spec, use_msaa);
+        EmitBatchPassDraws(pass.Get(), cmd, spec, use_msaa, use_msaa_blend);
+    }
     if (use_msaa && spec.msaa_needs_resolve != nullptr)
     {
         *spec.msaa_needs_resolve = true;

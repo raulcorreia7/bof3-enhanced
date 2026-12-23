@@ -95,6 +95,104 @@ using GPUFenceHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUFence, SDL_Releas
 using GPUWindowClaimHandle =
     core::BoundHandle<SDL_GPUDevice, SDL_Window, SDL_ReleaseWindowFromGPUDevice>;
 
+class ScopedCopyPass
+{
+public:
+    explicit ScopedCopyPass(SDL_GPUCommandBuffer* cmd) noexcept
+        : m_pass(cmd != nullptr ? SDL_BeginGPUCopyPass(cmd) : nullptr)
+    {
+    }
+
+    ~ScopedCopyPass() noexcept
+    {
+        if (m_pass != nullptr)
+        {
+            SDL_EndGPUCopyPass(m_pass);
+        }
+    }
+
+    ScopedCopyPass(const ScopedCopyPass&) = delete;
+    ScopedCopyPass& operator=(const ScopedCopyPass&) = delete;
+    ScopedCopyPass(ScopedCopyPass&&) = delete;
+    ScopedCopyPass& operator=(ScopedCopyPass&&) = delete;
+
+    [[nodiscard]] explicit operator bool() const noexcept { return m_pass != nullptr; }
+
+    [[nodiscard]] SDL_GPUCopyPass* Get() const noexcept { return m_pass; }
+
+private:
+    SDL_GPUCopyPass* m_pass = nullptr;
+};
+
+class ScopedRenderPass
+{
+public:
+    ScopedRenderPass(SDL_GPUCommandBuffer* cmd, const SDL_GPUColorTargetInfo* color_targets,
+                     Uint32 num_color_targets,
+                     const SDL_GPUDepthStencilTargetInfo* depth_stencil = nullptr) noexcept
+        : m_pass(cmd != nullptr
+                     ? SDL_BeginGPURenderPass(cmd, color_targets, num_color_targets, depth_stencil)
+                     : nullptr)
+    {
+    }
+
+    ~ScopedRenderPass() noexcept
+    {
+        if (m_pass != nullptr)
+        {
+            SDL_EndGPURenderPass(m_pass);
+        }
+    }
+
+    ScopedRenderPass(const ScopedRenderPass&) = delete;
+    ScopedRenderPass& operator=(const ScopedRenderPass&) = delete;
+    ScopedRenderPass(ScopedRenderPass&&) = delete;
+    ScopedRenderPass& operator=(ScopedRenderPass&&) = delete;
+
+    [[nodiscard]] explicit operator bool() const noexcept { return m_pass != nullptr; }
+
+    [[nodiscard]] SDL_GPURenderPass* Get() const noexcept { return m_pass; }
+
+private:
+    SDL_GPURenderPass* m_pass = nullptr;
+};
+
+class ScopedComputePass
+{
+public:
+    ScopedComputePass(SDL_GPUCommandBuffer* cmd,
+                      const SDL_GPUStorageTextureReadWriteBinding* storage_texture_bindings,
+                      Uint32 num_storage_texture_bindings,
+                      const SDL_GPUStorageBufferReadWriteBinding* storage_buffer_bindings = nullptr,
+                      Uint32 num_storage_buffer_bindings = 0U) noexcept
+        : m_pass(cmd != nullptr ? SDL_BeginGPUComputePass(
+                                      cmd, storage_texture_bindings, num_storage_texture_bindings,
+                                      storage_buffer_bindings, num_storage_buffer_bindings)
+                                : nullptr)
+    {
+    }
+
+    ~ScopedComputePass() noexcept
+    {
+        if (m_pass != nullptr)
+        {
+            SDL_EndGPUComputePass(m_pass);
+        }
+    }
+
+    ScopedComputePass(const ScopedComputePass&) = delete;
+    ScopedComputePass& operator=(const ScopedComputePass&) = delete;
+    ScopedComputePass(ScopedComputePass&&) = delete;
+    ScopedComputePass& operator=(ScopedComputePass&&) = delete;
+
+    [[nodiscard]] explicit operator bool() const noexcept { return m_pass != nullptr; }
+
+    [[nodiscard]] SDL_GPUComputePass* Get() const noexcept { return m_pass; }
+
+private:
+    SDL_GPUComputePass* m_pass = nullptr;
+};
+
 inline constexpr int kVRAMWidth = 1024;
 inline constexpr int kVRAMHeight = 512;
 inline constexpr std::uint32_t kVRAMBytes =
@@ -900,6 +998,7 @@ struct GPUTexScaleCache
     std::array<platform::gfx::detail::GPUComputePipelineHandle,
                platform::gfx::detail::kUpscaleComputePipeCount>
         upscale_compute_pipes{};
+    std::array<bool, platform::gfx::detail::kUpscaleComputePipeCount> upscale_compute_pipe_failed{};
     platform::gfx::detail::GPUTextureHandle tex_scale_compute_src;
     unsigned tex_scale_compute_src_w = 0U;
     unsigned tex_scale_compute_src_h = 0U;
