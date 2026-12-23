@@ -89,7 +89,7 @@ extern "C"
   #define HOOK_VIEWPORT_PANORAMA() Port_OnPanorama()
   #define HOOK_VIEWPORT_LEFT() Port_ViewportLeft()
   #define HOOK_VIEWPORT_RIGHT() Port_ViewportRight()
-  #define DECOMP_WS_RING_INSET(inset) Port_RingInset(inset)
+  #define VIEWPORT_RING_INSET(inset) Port_RingInset(inset)
 #endif
 
 #include <platform/mem.h>
