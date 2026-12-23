@@ -5,6 +5,7 @@
 
 #include <array>
 #include <doctest.h>
+#include <limits>
 
 namespace
 {
@@ -233,6 +234,34 @@ TEST_CASE("gpu_capabilities: MakeVulkanApiVersion and profile capability fields"
     CHECK(!default_caps.device_features.depth_clamping);
     CHECK(!default_caps.device_features.clip_distance);
     CHECK(!default_caps.device_features.indirect_draw_first_instance);
+}
+
+TEST_CASE("gpu_capabilities: ResolveSamplerAnisotropy gates and caps linear filtering")
+{
+    const auto nearest_with_cap = platform::ResolveSamplerAnisotropy(false, true, 16.0F);
+    CHECK(!nearest_with_cap.enabled);
+    CHECK(nearest_with_cap.max_anisotropy == doctest::Approx(1.0F));
+
+    const auto linear_without_cap = platform::ResolveSamplerAnisotropy(true, false, 8.0F);
+    CHECK(!linear_without_cap.enabled);
+    CHECK(linear_without_cap.max_anisotropy == doctest::Approx(1.0F));
+
+    const auto linear_default = platform::ResolveSamplerAnisotropy(true, true);
+    CHECK(linear_default.enabled);
+    CHECK(linear_default.max_anisotropy == doctest::Approx(platform::kDefaultMaxAnisotropy));
+
+    const auto linear_clamped = platform::ResolveSamplerAnisotropy(true, true, 64.0F);
+    CHECK(linear_clamped.enabled);
+    CHECK(linear_clamped.max_anisotropy == doctest::Approx(platform::kMaxAnisotropyLimit));
+
+    const auto linear_low = platform::ResolveSamplerAnisotropy(true, true, 1.0F);
+    CHECK(!linear_low.enabled);
+    CHECK(linear_low.max_anisotropy == doctest::Approx(1.0F));
+
+    const auto linear_nan =
+        platform::ResolveSamplerAnisotropy(true, true, std::numeric_limits<float>::quiet_NaN());
+    CHECK(!linear_nan.enabled);
+    CHECK(linear_nan.max_anisotropy == doctest::Approx(1.0F));
 }
 
 } // namespace
