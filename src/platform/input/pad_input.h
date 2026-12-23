@@ -107,8 +107,8 @@ public:
                 core::Vec2 normalized);
     void WindowChanged(std::uint32_t window_id);
     void ConfigureFromHostWindow();
-    void ApplyPreferences(float scale, int layout_preset, float opacity,
-                          TouchStickMode stick_mode) noexcept;
+    void ApplyPreferences(float scale, int layout_preset, float opacity, TouchStickMode stick_mode,
+                          bool auto_dim = true) noexcept;
 
     void Back() noexcept { m_back = true; }
 

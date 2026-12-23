@@ -74,6 +74,7 @@ class TouchPadController
 {
 public:
     static constexpr std::size_t kMaxFingers = 10U;
+    static constexpr float kDefaultOpacity = 0.65F;
 
     void Configure(const TouchLayoutInput& in) noexcept;
     [[nodiscard]] bool FingerDown(std::uint64_t id, core::Vec2 position) noexcept;
@@ -91,9 +92,18 @@ public:
 
     [[nodiscard]] float BaseOpacity() const noexcept { return m_base_opacity; }
 
+    void SetAutoDim(bool enabled) noexcept;
+
+    [[nodiscard]] bool AutoDim() const noexcept { return m_auto_dim; }
+
+    [[nodiscard]] float IdleDimFactor() const noexcept { return m_idle_dim; }
+
     void TickFade(float dt_sec) noexcept;
 
-    [[nodiscard]] float EffectiveOpacity() const noexcept { return m_base_opacity * m_pad_fade; }
+    [[nodiscard]] float EffectiveOpacity() const noexcept
+    {
+        return m_base_opacity * m_pad_fade * m_idle_dim;
+    }
 
     [[nodiscard]] bool GamepadConnected() const noexcept { return m_gamepad; }
 
@@ -137,8 +147,11 @@ private:
     psx::PadDeviceState m_held{};
     core::Vec2 m_stick_offset{};
     TouchStickMode m_stick_mode = TouchStickMode::DPad;
-    float m_base_opacity = 0.65F;
+    float m_base_opacity = kDefaultOpacity;
     float m_pad_fade = 1.0F;
+    float m_idle_sec = 0.0F;
+    float m_idle_dim = 1.0F;
+    bool m_auto_dim = true;
     std::uint32_t m_prev_active_mask = 0U;
     bool m_tactile_pulse = false;
     bool m_menu_held = false;

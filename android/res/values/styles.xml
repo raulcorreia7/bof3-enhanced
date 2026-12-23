@@ -36,29 +36,39 @@
     <style name="Bof3Pill">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:letterSpacing">0.05</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
         <item name="android:textSize">@dimen/text_label</item>
         <item name="android:textStyle">bold</item>
         <item name="android:paddingStart">10dp</item>
         <item name="android:paddingEnd">10dp</item>
-        <item name="android:paddingTop">4dp</item>
-        <item name="android:paddingBottom">4dp</item>
+        <item name="android:paddingTop">5dp</item>
+        <item name="android:paddingBottom">5dp</item>
     </style>
 
     <style name="Bof3StatTile">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center_horizontal</item>
         <item name="android:orientation">vertical</item>
         <item name="android:background">@drawable/bg_card_elevated</item>
-        <item name="android:paddingStart">10dp</item>
-        <item name="android:paddingEnd">10dp</item>
-        <item name="android:paddingTop">8dp</item>
-        <item name="android:paddingBottom">8dp</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:paddingTop">9dp</item>
+        <item name="android:paddingBottom">9dp</item>
     </style>
 
     <style name="Bof3StatLabel">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:includeFontPadding">false</item>
         <item name="android:textColor">@color/text_secondary</item>
         <item name="android:textSize">@dimen/text_label</item>
         <item name="android:textStyle">bold</item>
@@ -67,6 +77,10 @@
     <style name="Bof3StatValue">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">3dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:includeFontPadding">false</item>
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:textSize">14sp</item>
         <item name="android:textStyle">bold</item>
@@ -77,6 +91,9 @@
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">@dimen/touch_target_lg</item>
         <item name="android:minHeight">@dimen/touch_target_lg</item>
+        <item name="android:gravity">center</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:letterSpacing">0.02</item>
         <item name="android:background">@drawable/btn_primary</item>
         <item name="android:textColor">@color/text_primary_btn</item>
         <item name="android:textSize">@dimen/text_btn_primary</item>
@@ -94,6 +111,8 @@
         <item name="android:layout_height">@dimen/touch_target_min</item>
         <item name="android:layout_weight">1</item>
         <item name="android:minHeight">@dimen/touch_target_min</item>
+        <item name="android:gravity">center</item>
+        <item name="android:includeFontPadding">false</item>
         <item name="android:background">@drawable/btn_secondary</item>
         <item name="android:textColor">@color/text_secondary_btn</item>
         <item name="android:textSize">@dimen/text_btn_secondary</item>
@@ -111,6 +130,8 @@
         <item name="android:layout_height">@dimen/touch_target_min</item>
         <item name="android:layout_weight">1</item>
         <item name="android:minHeight">@dimen/touch_target_min</item>
+        <item name="android:gravity">center</item>
+        <item name="android:includeFontPadding">false</item>
         <item name="android:background">@drawable/btn_pill</item>
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:textSize">13sp</item>

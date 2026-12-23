@@ -45,7 +45,7 @@ public:
     [[nodiscard]] PadKind ActivePadKind() const noexcept override;
     [[nodiscard]] const platform::TouchPadController* TouchPad() const noexcept override;
     void ApplyTouchSettings(float scale, int layout_preset, float opacity, int stick_mode,
-                            bool haptics) noexcept override;
+                            bool haptics, bool auto_dim = true) noexcept override;
     void TickTouchFade(float dt_sec) noexcept override;
     RouterOutput PollRouter() override;
 
