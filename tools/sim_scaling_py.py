@@ -1820,6 +1820,8 @@ class ScalingPlan:
     elemental_mult: float = 1.0
     triage_mult: float = 1.0
     crit_mult: float = 1.0
+    economy_curve_mult: float = 1.0
+    difficulty_bonus_mult: float = 1.0
     flat_bonus: int = 0
     min_floor: int = 1
     max_ceiling: int = DAMAGE_CAP_UNCAPPED
@@ -1877,12 +1879,12 @@ class ScalingPlan:
     def with_economy_curve(self, mult: float) -> ScalingPlan:
         if self.outcome != OutcomeKind.ECONOMY:
             return self
-        return self._with_slot(ScalingDomain.ECONOMY_CURVE, "curve_edge_mult", mult)
+        return self._with_slot(ScalingDomain.ECONOMY_CURVE, "economy_curve_mult", mult)
 
     def with_difficulty_bonus(self, mult: float) -> ScalingPlan:
         if self.outcome != OutcomeKind.REWARD:
             return self
-        return self._with_slot(ScalingDomain.DIFFICULTY_BONUS, "crit_mult", mult)
+        return self._with_slot(ScalingDomain.DIFFICULTY_BONUS, "difficulty_bonus_mult", mult)
 
     def with_flat_bonus(self, bonus: int) -> ScalingPlan:
         return ScalingPlan(**{**self.__dict__, "flat_bonus": int(bonus)})
@@ -1915,6 +1917,8 @@ class ScalingSystem:
             * plan.elemental_mult
             * plan.triage_mult
             * plan.crit_mult
+            * plan.economy_curve_mult
+            * plan.difficulty_bonus_mult
             + float(plan.flat_bonus)
         )
         if not np.isfinite(product) or product <= 0.0:
