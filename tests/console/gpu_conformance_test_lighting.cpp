@@ -349,6 +349,55 @@ void TestAndroidRenderCompat()
             CHECK(detail::HasApplicableSceneLightSources(plain_field));
         }
     }
+
+    // RadianceLightMode state resolution and RenderPassPlan explicit ordering contract.
+    CHECK(platform::ResolveRadianceLightMode(0, false) == platform::RadianceLightMode::Off);
+    CHECK(platform::ResolveRadianceLightMode(0, true) == platform::RadianceLightMode::Off);
+    CHECK(platform::ResolveRadianceLightMode(1, false) == platform::RadianceLightMode::Curated);
+    CHECK(platform::ResolveRadianceLightMode(1, true) == platform::RadianceLightMode::AllLighting);
+
+    {
+        platform::RenderPassPlanInputs in{};
+        in.can_light_scene = true;
+        in.has_light_sources = false;
+        in.is_battle_region = true;
+        in.has_battle_actor_page = true;
+        in.has_weather_particles = true;
+        in.radiance_mode = platform::RadianceLightMode::AllLighting;
+        in.battle_occlusion_mode = platform::BattleOcclusionMode::Silhouette;
+        in.display_effect = platform::DisplayEffect::SelectiveGlow;
+        in.features.bloom = 2;
+        in.features.post_aa_mode = platform::PostAaMode::Cmaa2;
+        in.has_layer_overlays = true;
+        const auto plan = platform::ResolveRenderPassPlan(in);
+        CHECK(plan.run_composite_lighting);
+        CHECK(plan.run_field_effects);
+        CHECK(plan.run_weather_particles);
+        CHECK(plan.bloom_level == 2);
+        CHECK(plan.world_stylistic_effect == platform::DisplayEffect::SelectiveGlow);
+        CHECK(plan.screen_display_effect == platform::DisplayEffect::None);
+        CHECK(plan.battle_occlusion_mode == platform::BattleOcclusionMode::Silhouette);
+        CHECK(plan.post_aa_mode == platform::PostAaMode::Cmaa2);
+        CHECK(plan.run_layer_composite);
+        CHECK(!plan.run_fsr1);
+
+        in.display_effect = platform::DisplayEffect::Crt;
+        in.output_filter = platform::OutputFilter::Fsr1;
+        const auto crt_plan = platform::ResolveRenderPassPlan(in);
+        CHECK(crt_plan.world_stylistic_effect == platform::DisplayEffect::None);
+        CHECK(crt_plan.screen_display_effect == platform::DisplayEffect::Crt);
+        CHECK(!crt_plan.run_fsr1);
+
+        in.rgb24_video = true;
+        in.chroma_smooth = true;
+        const auto rgb_plan = platform::ResolveRenderPassPlan(in);
+        CHECK(!rgb_plan.run_composite_lighting);
+        CHECK(!rgb_plan.run_field_effects);
+        CHECK(!rgb_plan.run_weather_particles);
+        CHECK(rgb_plan.battle_occlusion_mode == platform::BattleOcclusionMode::Off);
+        CHECK(rgb_plan.run_chroma_smooth);
+        CHECK(rgb_plan.screen_display_effect == platform::DisplayEffect::Crt);
+    }
 }
 
 void CheckWidescreenLayerClip(int extra)

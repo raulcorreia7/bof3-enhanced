@@ -2058,8 +2058,10 @@ void BeginLightPage(FieldEnvironment environment)
     FillTargetRect(slot.target.Get(), width, kWideBaseHeight, clear, 0, 0, 0);
     gpu.present.light_pages[index] = true;
     gpu.present.light_page_tick[index] = CurrentVideoTick();
+    const RadianceLightMode rad_mode = gpu.present.LightMode();
     gpu.present.light_sources[index] =
-        (gpu.present.radiance_cascades != 0) && HasApplicableSceneLightSources(environment);
+        rad_mode == RadianceLightMode::AllLighting ||
+        (rad_mode == RadianceLightMode::Curated && HasApplicableSceneLightSources(environment));
     gpu.present.material_normal_pages[index] = false;
     gpu.present.battle_reveal_pages[index] = false;
     gpu.present.battle_reveal_midpoint_pages[index] = false;

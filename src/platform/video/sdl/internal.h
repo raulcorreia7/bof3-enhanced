@@ -917,6 +917,138 @@ struct GPUTexScaleCache
     std::vector<std::uint32_t> tex_scale_orm_scratch;
 };
 
+enum class RadianceLightMode : std::uint8_t
+{
+    Off = 0,
+    Curated = 1,
+    AllLighting = 2,
+};
+
+struct PendingBattleReveal
+{
+    bool active = false;
+    bool midpoint = false;
+    std::size_t page = 0U;
+    BattleOcclusionMode mode = BattleOcclusionMode::Off;
+    gfx::detail::PresentUbo ubo{};
+    SDL_GPUTexture* mask = nullptr;
+};
+
+struct RenderPassPlanInputs
+{
+    bool can_light_scene = false;
+    bool has_light_sources = false;
+    bool has_dynamic_lights = false;
+    bool has_material_overrides = false;
+    bool is_battle_region = false;
+    bool has_battle_actor_page = false;
+    bool has_weather_particles = false;
+    bool rgb24_video = false;
+    bool debug_show_vram = false;
+    bool can_ssaa_downsample = false;
+    bool chroma_smooth = false;
+    bool deband = false;
+    EffectiveRenderFeatures features{};
+    RadianceLightMode radiance_mode = RadianceLightMode::Off;
+    BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Off;
+    DisplayEffect display_effect = DisplayEffect::None;
+    OutputFilter output_filter = OutputFilter::Nearest;
+    bool has_layer_overlays = false;
+};
+
+struct RenderPassPlan
+{
+    bool run_composite_lighting = false;
+    bool run_field_effects = false;
+    bool run_weather_particles = false;
+    bool run_ssaa_downsample = false;
+    bool run_chroma_smooth = false;
+    bool run_deband = false;
+    int bloom_level = 0;
+    int dof_level = 0;
+    DisplayEffect world_stylistic_effect = DisplayEffect::None;
+    BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Off;
+    PostAaMode post_aa_mode = PostAaMode::None;
+    bool run_layer_composite = false;
+    DisplayEffect screen_display_effect = DisplayEffect::None;
+    bool run_fsr1 = false;
+};
+
+[[nodiscard]] constexpr bool IsWorldStylisticDisplayEffect(DisplayEffect effect) noexcept
+{
+    return effect == DisplayEffect::CoolShadows || effect == DisplayEffect::SelectiveGlow;
+}
+
+[[nodiscard]] constexpr RadianceLightMode ResolveRadianceLightMode(int radiance_cascades,
+                                                                   bool all_lighting) noexcept
+{
+    if (radiance_cascades == 0)
+    {
+        return RadianceLightMode::Off;
+    }
+    return all_lighting ? RadianceLightMode::AllLighting : RadianceLightMode::Curated;
+}
+
+[[nodiscard]] constexpr RenderPassPlan
+ResolveSimplePassPlan(const RenderPassPlanInputs& in) noexcept
+{
+    RenderPassPlan plan{};
+    plan.run_chroma_smooth = in.rgb24_video && in.chroma_smooth;
+    plan.run_layer_composite = in.has_layer_overlays;
+    if (!IsWorldStylisticDisplayEffect(in.display_effect))
+    {
+        plan.screen_display_effect = in.display_effect;
+    }
+    plan.run_fsr1 =
+        plan.screen_display_effect == DisplayEffect::None && in.output_filter == OutputFilter::Fsr1;
+    return plan;
+}
+
+[[nodiscard]] constexpr bool ShouldRunCompositeLighting(const RenderPassPlanInputs& in) noexcept
+{
+    if (!in.can_light_scene)
+    {
+        return false;
+    }
+    const bool radiance_active =
+        (in.radiance_mode != RadianceLightMode::Off || in.has_dynamic_lights) &&
+        (in.has_light_sources || in.radiance_mode == RadianceLightMode::AllLighting);
+    const auto& fx = in.features;
+    return radiance_active || fx.soft_shadows != 0 || fx.ambient_occlusion != 0 ||
+           fx.rim_lighting != 0 || fx.light_shafts != 0 || fx.surface_sheen != 0 ||
+           in.has_dynamic_lights || in.has_material_overrides;
+}
+
+[[nodiscard]] constexpr RenderPassPlan
+ResolveRenderPassPlan(const RenderPassPlanInputs& in) noexcept
+{
+    if (in.rgb24_video || in.debug_show_vram)
+    {
+        return ResolveSimplePassPlan(in);
+    }
+    RenderPassPlan plan{};
+    plan.run_composite_lighting = ShouldRunCompositeLighting(in);
+    plan.run_field_effects = in.can_light_scene;
+    plan.run_weather_particles = in.has_weather_particles;
+    plan.run_ssaa_downsample = in.can_ssaa_downsample;
+    plan.run_deband = in.deband;
+    plan.bloom_level = in.features.bloom;
+    plan.dof_level = in.features.depth_of_field;
+    plan.world_stylistic_effect =
+        IsWorldStylisticDisplayEffect(in.display_effect) ? in.display_effect : DisplayEffect::None;
+    plan.screen_display_effect =
+        IsWorldStylisticDisplayEffect(in.display_effect) ? DisplayEffect::None : in.display_effect;
+    plan.battle_occlusion_mode =
+        (in.can_light_scene && in.is_battle_region && in.has_battle_actor_page)
+            ? in.battle_occlusion_mode
+            : BattleOcclusionMode::Off;
+    plan.post_aa_mode = in.features.post_aa_mode;
+    plan.run_layer_composite = in.has_layer_overlays;
+    plan.run_fsr1 =
+        plan.screen_display_effect == DisplayEffect::None && in.output_filter == OutputFilter::Fsr1;
+    return plan;
+}
+
 struct GPUPresentConfig
 {
     bool debug_show_vram = false;
@@ -957,6 +1089,12 @@ struct GPUPresentConfig
     bool render_overrides_scene = false;
     bool render_overrides_any = false;
     BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Silhouette;
+    PendingBattleReveal pending_battle_reveal{};
+
+    [[nodiscard]] RadianceLightMode LightMode() const noexcept
+    {
+        return ResolveRadianceLightMode(radiance_cascades, light_controls.radiance_all_lighting);
+    }
 
     [[nodiscard]] bool BattleRevealEnabled() const noexcept
     {

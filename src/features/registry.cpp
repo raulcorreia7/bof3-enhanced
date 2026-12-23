@@ -390,6 +390,7 @@ void CVideoFiltersFeature::OnSettings(const Settings& settings)
         .post_aa_mode = settings.post_aa_mode,
         .display_effect = settings.display_effect,
         .radiance_cascades = settings.radiance_cascades,
+        .radiance_all_lighting = settings.radiance_all_lighting,
         .soft_shadows = settings.soft_shadows,
         .light_intensity = settings.light_intensity,
         .light_reach = settings.light_reach,

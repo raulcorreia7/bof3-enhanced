@@ -278,6 +278,7 @@ struct VideoFilterState
     int post_aa_mode = 0;
     int display_effect = 0;
     int radiance_cascades = 0;
+    bool radiance_all_lighting = false;
     int soft_shadows = 0;
     int light_intensity = 65;
     int light_reach = 80;

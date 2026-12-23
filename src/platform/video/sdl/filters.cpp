@@ -1188,10 +1188,11 @@ void RunBattleOcclusionReveal(SDL_GPUCommandBuffer* cmd, PassSource& src, const 
         return;
     }
     auto* sampler = gpu.res.sampler.Get();
+    auto* linear_sampler = gpu.res.linear_sampler.Get();
     auto* scene_sampler =
-        (capped.w < src.rect.w || capped.h < src.rect.h) ? gpu.res.linear_sampler.Get() : sampler;
+        (capped.w < src.rect.w || capped.h < src.rect.h) ? linear_sampler : sampler;
     const std::array<SDL_GPUTextureSamplerBinding, 3> inputs = {
-        {{src.tex, scene_sampler}, {mask, sampler}, {actor_slot.target.Get(), sampler}}};
+        {{src.tex, scene_sampler}, {mask, sampler}, {actor_slot.target.Get(), linear_sampler}}};
     PresentUbo ubo = view.ubo;
     ubo.src_x = static_cast<float>(src.rect.x);
     ubo.src_y = static_cast<float>(src.rect.y);
@@ -1529,9 +1530,10 @@ void FlattenLayerPagesToWideTarget(SDL_GPUCommandBuffer* cmd, std::size_t page)
     gpu.present.top_fade_cleared[page] = false;
 }
 
-bool ShouldCompositeLighting(const GPUContext& gpu, bool radiance, bool has_dyn_lights) noexcept
+EffectiveRenderFeatures ResolveActiveRenderFeatures(const GPUContext& gpu,
+                                                    PostAaMode post_aa = PostAaMode::None) noexcept
 {
-    const auto eff = ResolveEffectiveRenderFeatures(
+    return ResolveEffectiveRenderFeatures(
         {
             .radiance_cascades = gpu.present.radiance_cascades,
             .soft_shadows = gpu.present.soft_shadows,
@@ -1542,16 +1544,88 @@ bool ShouldCompositeLighting(const GPUContext& gpu, bool radiance, bool has_dyn_
             .surface_sheen = gpu.present.field_effects.surface_sheen,
             .depth_of_field = gpu.present.post_effects.depth_of_field,
             .bloom = gpu.present.post_effects.bloom,
+            .post_aa_mode = post_aa,
         },
         gpu.present.feature_caps);
-    return radiance || eff.soft_shadows != 0 || eff.ambient_occlusion != 0 ||
-           eff.rim_lighting != 0 || eff.light_shafts != 0 || eff.surface_sheen != 0 ||
-           has_dyn_lights || HasRenderMaterialOverrides();
+}
+
+void RunPendingBattleOcclusionReveal(SDL_GPUCommandBuffer* cmd, PassSource& cur)
+{
+    auto& gpu = ActiveGPU();
+    const PendingBattleReveal reveal = gpu.present.pending_battle_reveal;
+    gpu.present.pending_battle_reveal = {};
+    if (!reveal.active || reveal.mask == nullptr || reveal.mode == BattleOcclusionMode::Off)
+    {
+        return;
+    }
+    LightView view{};
+    view.ubo = reveal.ubo;
+    RunBattleOcclusionReveal(cmd, cur, view, reveal.mask, reveal.midpoint, reveal.page,
+                             reveal.mode);
+}
+
+RenderPassPlan BuildSceneLightingPlan(const GPUContext& gpu, const FieldEnvironment& field,
+                                      bool sources, bool has_dyn_lights, bool midpoint,
+                                      std::size_t page) noexcept
+{
+    const bool has_actor_page = midpoint ? gpu.present.battle_reveal_midpoint_pages[page]
+                                         : gpu.present.battle_reveal_pages[page];
+    return ResolveRenderPassPlan({
+        .can_light_scene = true,
+        .has_light_sources = sources,
+        .has_dynamic_lights = has_dyn_lights,
+        .has_material_overrides = HasRenderMaterialOverrides(),
+        .is_battle_region = IsBattleRegion(field.region),
+        .has_battle_actor_page = has_actor_page,
+        .has_weather_particles = true,
+        .rgb24_video = gpu.display_rgb24,
+        .debug_show_vram = gpu.present.debug_show_vram,
+        .features = ResolveActiveRenderFeatures(gpu),
+        .radiance_mode = gpu.present.LightMode(),
+        .battle_occlusion_mode = gpu.present.battle_occlusion_mode,
+    });
+}
+
+void QueuePendingBattleReveal(GPUContext& gpu, const RenderPassPlan& plan, const LightView& view,
+                              SDL_GPUTexture* mask, bool midpoint, std::size_t page) noexcept
+{
+    if (plan.battle_occlusion_mode == BattleOcclusionMode::Off)
+    {
+        return;
+    }
+    gpu.present.pending_battle_reveal = {.active = true,
+                                         .midpoint = midpoint,
+                                         .page = page,
+                                         .mode = plan.battle_occlusion_mode,
+                                         .ubo = view.ubo,
+                                         .mask = mask};
+}
+
+void ExecuteSceneLightingPasses(SDL_GPUCommandBuffer* cmd, PassSource& src,
+                                const RenderPassPlan& plan, const LightView& view,
+                                SDL_GPUTexture* mask, const FieldEnvironment& field, bool midpoint,
+                                std::size_t page, float sun_phase, float fade,
+                                const RenderAtmosphereOverride& atmo)
+{
+    // Stages 1 to 3: Lighting -> Field Effects -> Weather Particles.
+    if (plan.run_composite_lighting)
+    {
+        CompositeLighting(cmd, src, view, mask, field, midpoint, page, sun_phase, fade, atmo);
+    }
+    if (plan.run_field_effects)
+    {
+        RunFieldEffects(cmd, src, view.ubo, mask, midpoint, page, field, sun_phase, atmo);
+    }
+    if (plan.run_weather_particles)
+    {
+        RunWeatherParticlesPass(cmd, src, field.area_id);
+    }
 }
 
 void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
 {
     auto& gpu = ActiveGPU();
+    gpu.present.pending_battle_reveal = {};
     const bool midpoint = src.tex == gpu.motion_state.motion.target.Get();
     const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
     const auto page = DisplayPageIndex(page_y);
@@ -1571,24 +1645,20 @@ void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
     field.region = atmo.region.value_or(field.region);
     const float fade = UpdateSceneFade(gpu, field.region);
     const bool has_dyn_lights = HasDynamicRenderLights();
-    const bool sources = gpu.present.light_sources[page] || has_dyn_lights;
-    const bool radiance = (gpu.present.radiance_cascades != 0 || has_dyn_lights) && sources;
+    const RadianceLightMode rad_mode = gpu.present.LightMode();
+    const bool sources = rad_mode == RadianceLightMode::AllLighting ||
+                         gpu.present.light_sources[page] || has_dyn_lights;
+    const RenderPassPlan plan =
+        BuildSceneLightingPlan(gpu, field, sources, has_dyn_lights, midpoint, page);
+    const bool radiance = (rad_mode != RadianceLightMode::Off || has_dyn_lights) && sources;
     const auto view = MakeLightView(src, radiance, sources, field.region, fade, atmo);
     const float user_sun = DayPhaseNorm(field, gpu.present.field_effects);
     const float sun_phase =
         (atmo.builtin_only && user_sun >= 0.0F) ? user_sun : atmo.day_phase.value_or(user_sun);
     auto* mask = slot.target.Get();
-    if (ShouldCompositeLighting(gpu, radiance, has_dyn_lights))
-    {
-        CompositeLighting(cmd, src, view, mask, field, midpoint, page, sun_phase, fade, atmo);
-    }
-    RunFieldEffects(cmd, src, view.ubo, mask, midpoint, page, field, sun_phase, atmo);
-    if (IsBattleRegion(field.region))
-    {
-        RunBattleOcclusionReveal(cmd, src, view, mask, midpoint, page,
-                                 gpu.present.battle_occlusion_mode);
-    }
-    RunWeatherParticlesPass(cmd, src, field.area_id);
+    ExecuteSceneLightingPasses(cmd, src, plan, view, mask, field, midpoint, page, sun_phase, fade,
+                               atmo);
+    QueuePendingBattleReveal(gpu, plan, view, mask, midpoint, page);
 }
 
 int CappedPostDim(int src_dim, int dst_dim) noexcept
@@ -1596,39 +1666,19 @@ int CappedPostDim(int src_dim, int dst_dim) noexcept
     return dst_dim > 0 ? std::min(src_dim, dst_dim) : src_dim;
 }
 
-void RunModernFxAndPostAa(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w, int post_h,
-                          PostAaMode post_aa, bool midpoint, std::size_t page)
+void RunPostAaPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w, int post_h,
+                   PostAaMode post_aa, bool midpoint, std::size_t page)
 {
-    const GPUContext& g = ActiveGPU();
-    const auto eff_fx = ResolveEffectiveRenderFeatures(
-        {
-            .radiance_cascades = g.present.radiance_cascades,
-            .soft_shadows = g.present.soft_shadows,
-            .depth_fog = g.present.field_effects.depth_fog,
-            .surface_sheen = g.present.field_effects.surface_sheen,
-            .depth_of_field = g.present.post_effects.depth_of_field,
-            .bloom = g.present.post_effects.bloom,
-            .post_aa_mode = post_aa,
-        },
-        g.present.feature_caps);
-    if (eff_fx.bloom != 0)
-    {
-        RunBloomPass(cmd, cur, eff_fx.bloom);
-    }
-    if (eff_fx.depth_of_field != 0)
-    {
-        RunDofPass(cmd, cur, midpoint, page, eff_fx.depth_of_field);
-    }
-    if (eff_fx.post_aa_mode == PostAaMode::Fxaa)
+    if (post_aa == PostAaMode::Fxaa)
     {
         RunSinglePostPass(cmd, PostSlot::Fxaa, {kPostFxaaFragSpv, kPostFxaaFragSpvLen}, cur, post_w,
                           post_h);
     }
-    else if (eff_fx.post_aa_mode == PostAaMode::Smaa)
+    else if (post_aa == PostAaMode::Smaa)
     {
         RunSmaaPass(cmd, cur, midpoint, page);
     }
-    else if (eff_fx.post_aa_mode == PostAaMode::Cmaa2)
+    else if (post_aa == PostAaMode::Cmaa2)
     {
         RunCmaa2Pass(cmd, cur);
     }
@@ -1636,7 +1686,7 @@ void RunModernFxAndPostAa(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w
 
 bool IsWorldStylisticEffect(DisplayEffect effect) noexcept
 {
-    return effect == DisplayEffect::CoolShadows || effect == DisplayEffect::SelectiveGlow;
+    return IsWorldStylisticDisplayEffect(effect);
 }
 
 PresentUbo BuildDisplayEffectUbo(const SDL_Rect& scaled_rect, unsigned dw, unsigned dh,
@@ -1687,14 +1737,13 @@ void RunWorldStylisticEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, Dis
 }
 
 void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL_Rect& dst_rect,
-                           PostAaMode post_aa, DisplayEffect disp_effect, bool midpoint,
-                           std::size_t page)
+                           const RenderPassPlan& plan, bool midpoint, std::size_t page)
 {
     const GPUContext& g = ActiveGPU();
     unsigned pres_scale =
         WidePresentActive() ? std::max(1U, g.targets.wide_target_scale) : ActiveRenderScale();
-    if (!g.display_rgb24 && g.present.aa_mode == AntiAliasMode::Ssaa2x &&
-        pres_scale > g.present.internal_res)
+    // Stage 4: SSAA Downsample -> Chroma Smooth -> Deband -> Bloom -> DoF -> WorldStylisticEffect.
+    if (plan.run_ssaa_downsample)
     {
         const int half_w = std::max(1, cur.rect.w / 2);
         const int half_h = std::max(1, cur.rect.h / 2);
@@ -1705,7 +1754,7 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL
             pres_scale /= 2U;
         }
     }
-    if (g.display_rgb24 && g.present.chroma_smooth)
+    if (plan.run_chroma_smooth)
     {
         RunSinglePostPass(cmd, PostSlot::Chroma, {kPostChromaFragSpv, kPostChromaFragSpvLen}, cur,
                           cur.rect.w, cur.rect.h);
@@ -1714,13 +1763,24 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL
     // shade and write 2.3x extra pixels that the final present pass immediately downscales away.
     const int post_w = CappedPostDim(cur.rect.w, dst_rect.w);
     const int post_h = CappedPostDim(cur.rect.h, dst_rect.h);
-    if (!g.display_rgb24 && g.present.dither_setting == static_cast<int>(DitherMode::Deband))
+    if (plan.run_deband)
     {
         RunSinglePostPass(cmd, PostSlot::Deband, {kPostDebandFragSpv, kPostDebandFragSpvLen}, cur,
                           post_w, post_h, static_cast<float>(pres_scale));
     }
-    RunModernFxAndPostAa(cmd, cur, post_w, post_h, post_aa, midpoint, page);
-    RunWorldStylisticEffectPass(cmd, cur, disp_effect);
+    if (plan.bloom_level != 0)
+    {
+        RunBloomPass(cmd, cur, plan.bloom_level);
+    }
+    if (plan.dof_level != 0)
+    {
+        RunDofPass(cmd, cur, midpoint, page, plan.dof_level);
+    }
+    RunWorldStylisticEffectPass(cmd, cur, plan.world_stylistic_effect);
+    // Stage 5: Smooth AA Battle Occlusion Reveal (strictly before Post-AA & GameUI).
+    RunPendingBattleOcclusionReveal(cmd, cur);
+    // Stage 6: Post-AA (CMAA2 / SMAA / FXAA).
+    RunPostAaPass(cmd, cur, post_w, post_h, plan.post_aa_mode, midpoint, page);
 }
 
 bool RunDisplayEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture* target_tex,
@@ -1783,19 +1843,39 @@ bool ApplyPostFilters(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture
                       DisplayEffect disp_effect, int& output_filter, const SDL_Rect& orig_src_rect,
                       int page_y)
 {
-    const bool midpoint = cur.tex == ActiveGPU().motion_state.motion.target.Get();
+    const GPUContext& g = ActiveGPU();
+    const bool midpoint = cur.tex == g.motion_state.motion.target.Get();
     const std::size_t page = DisplayPageIndex(page_y);
-    RunPreScalePostPasses(cmd, cur, dst_rect, post_aa, disp_effect, midpoint, page);
+    const unsigned pres_scale =
+        WidePresentActive() ? std::max(1U, g.targets.wide_target_scale) : ActiveRenderScale();
+    const RenderPassPlan plan = ResolveRenderPassPlan({
+        .can_light_scene = true,
+        .rgb24_video = g.display_rgb24,
+        .debug_show_vram = g.present.debug_show_vram,
+        .can_ssaa_downsample = !g.display_rgb24 && g.present.aa_mode == AntiAliasMode::Ssaa2x &&
+                               pres_scale > g.present.internal_res,
+        .chroma_smooth = g.present.chroma_smooth,
+        .deband =
+            !g.display_rgb24 && g.present.dither_setting == static_cast<int>(DitherMode::Deband),
+        .features = ResolveActiveRenderFeatures(g, post_aa),
+        .radiance_mode = g.present.LightMode(),
+        .battle_occlusion_mode = g.present.battle_occlusion_mode,
+        .display_effect = disp_effect,
+        .output_filter = static_cast<OutputFilter>(output_filter),
+        .has_layer_overlays = true,
+    });
+    RunPreScalePostPasses(cmd, cur, dst_rect, plan, midpoint, page);
+    // Stage 7: GameUI + TopFade strictly on top of world FX, silhouettes, and Post-AA.
     RunLayerCompositePass(cmd, cur, orig_src_rect, page_y);
 
+    // Stage 8: DisplayEffect (CRT/LCD/NTSC) -> OutputScale / FSR1.
     if (RunDisplayEffectPass(cmd, cur, target_tex, target_fmt, dst_rect, output_filter,
-                             disp_effect))
+                             plan.screen_display_effect))
     {
         return true;
     }
 
-    return output_filter == static_cast<int>(OutputFilter::Fsr1) &&
-           TryRunFsr1Pass(cmd, cur, target_tex, target_fmt, dst_rect, true);
+    return plan.run_fsr1 && TryRunFsr1Pass(cmd, cur, target_tex, target_fmt, dst_rect, true);
 }
 
 void WarmFixedPostPipelines(SDL_GPUTextureFormat format)

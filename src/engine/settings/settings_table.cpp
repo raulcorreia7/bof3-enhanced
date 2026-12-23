@@ -909,6 +909,7 @@ bool MatchesGameplayPreset(const Settings& s, const GameplayPresetSpec& p) noexc
 void ClearSceneVisualEffects(Settings& settings) noexcept
 {
     settings.radiance_cascades = 0;
+    settings.radiance_all_lighting = false;
     settings.soft_shadows = 0;
     settings.ambient_occlusion = 0;
     settings.water_effects = 0;

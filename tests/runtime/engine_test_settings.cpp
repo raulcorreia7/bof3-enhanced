@@ -494,10 +494,11 @@ void CheckModernHdCleanScene(const Settings& settings)
           settings.color_grade == 0 && settings.mist == 0 && settings.depth_fog == 0 &&
           settings.rim_lighting == 0 && settings.light_shafts == 0 && settings.surface_sheen == 0 &&
           settings.footstep_particles == 0);
-    CHECK(settings.radiance_cascades == 1 && settings.soft_shadows == 1 &&
-          settings.light_intensity == 50 && settings.light_reach == 70 &&
-          settings.shadow_strength == 60 && settings.ambient_occlusion == 0 &&
-          settings.water_effects == 0 && settings.scene_detail == 0);
+    CHECK(settings.radiance_cascades == 1 && !settings.radiance_all_lighting &&
+          settings.soft_shadows == 1 && settings.light_intensity == 50 &&
+          settings.light_reach == 70 && settings.shadow_strength == 60 &&
+          settings.ambient_occlusion == 0 && settings.water_effects == 0 &&
+          settings.scene_detail == 0);
 }
 
 void CheckAllSceneEffectsOff(const Settings& settings)

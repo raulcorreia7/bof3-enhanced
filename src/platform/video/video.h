@@ -402,6 +402,7 @@ struct LightControls
     int ambient_occlusion = 0;
     int rim_lighting = 0;
     int light_shafts = 0;
+    bool radiance_all_lighting = false;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
