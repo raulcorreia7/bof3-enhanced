@@ -94,10 +94,9 @@ android: ## Build test-signed Enhanced APK (ANDROID_ABI=arm64-v8a|x86_64).
 	cmake --build "$(ANDROID_BUILD_DIR)" --target bof3-enhanced bof3_game_module -j $(JOBS)
 	ANDROID_HOME="$(ANDROID_HOME)" ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" $(PYTHON) android/build.py "$(ANDROID_BUILD_DIR)" --test-sign
 
-android-test: ## Test Android disc import and SDK discovery on host.
-	javac --release 11 -d $(ANDROID_TEST_DIR) android/Disc.java android/tests/DiscTest.java
-	java -cp $(ANDROID_TEST_DIR) org.bof3.port.DiscTest
+android-test: ## Test Android packaging, Material XML resources, and native disc import on host.
 	$(PYTHON) -m unittest discover -s android/tests
+	@if [ -x build/linux-dev/tests/android_disc_import_test ]; then build/linux-dev/tests/android_disc_import_test; fi
 
 bof3-classic-psx: ## Verify the byte-matching PS1 binary in third_party/bof3-decomp.
 	$(MAKE) -C $(BOF3_DECOMP_DIR) check

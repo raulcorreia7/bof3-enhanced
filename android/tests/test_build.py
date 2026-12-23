@@ -128,6 +128,24 @@ class AndroidBuildTest(unittest.TestCase):
 
     def test_android_resources_exist(self) -> None:
         for rel in (
+            "res/color/text_primary_btn.xml",
+            "res/color/text_secondary_btn.xml",
+            "res/drawable/bg_page.xml",
+            "res/drawable/bg_card.xml",
+            "res/drawable/bg_card_elevated.xml",
+            "res/drawable/bg_card_accent.xml",
+            "res/drawable/bg_emblem.xml",
+            "res/drawable/bg_progress.xml",
+            "res/drawable/bg_badge_ok.xml",
+            "res/drawable/bg_badge_warn.xml",
+            "res/drawable/bg_badge_info.xml",
+            "res/drawable/bg_badge_gold.xml",
+            "res/drawable/bg_banner_err.xml",
+            "res/drawable/bg_banner_ok.xml",
+            "res/drawable/btn_primary.xml",
+            "res/drawable/btn_secondary.xml",
+            "res/drawable/btn_pill.xml",
+            "res/drawable/btn_pill_selected.xml",
             "res/drawable/ic_launcher_bg.xml",
             "res/drawable/ic_launcher_fg.xml",
             "res/drawable/ic_launcher_monochrome.xml",
@@ -135,6 +153,8 @@ class AndroidBuildTest(unittest.TestCase):
             "res/drawable-xxxhdpi/splash_emblem.png",
             "res/drawable-xhdpi/tv_banner.png",
             "res/drawable/splash_screen.xml",
+            "res/layout/activity_launcher.xml",
+            "res/layout-land/activity_launcher.xml",
             "res/mipmap-anydpi-v26/ic_launcher.xml",
             "res/mipmap-mdpi/ic_launcher.png",
             "res/mipmap-hdpi/ic_launcher.png",
@@ -146,6 +166,9 @@ class AndroidBuildTest(unittest.TestCase):
             "res/mipmap-xhdpi/ic_launcher_round.png",
             "res/mipmap-xxhdpi/ic_launcher_round.png",
             "res/mipmap-xxxhdpi/ic_launcher_round.png",
+            "res/values/colors.xml",
+            "res/values/dimens.xml",
+            "res/values/strings.xml",
             "res/values/styles.xml",
             "res/values-v28/styles.xml",
             "res/values-v31/styles.xml",
@@ -162,6 +185,10 @@ class AndroidBuildTest(unittest.TestCase):
         splash = (ANDROID_DIR / "res/drawable/splash_screen.xml").read_text(encoding="utf-8")
         self.assertIn("@drawable/splash_emblem", splash)
 
+        styles = (ANDROID_DIR / "res/values/styles.xml").read_text(encoding="utf-8")
+        self.assertIn("@android:style/Theme.Material.NoActionBar", styles)
+        self.assertIn("@drawable/splash_screen", styles)
+
         styles_v31 = (ANDROID_DIR / "res/values-v31/styles.xml").read_text(encoding="utf-8")
         self.assertIn("windowSplashScreenBackground", styles_v31)
         self.assertIn("windowSplashScreenAnimatedIcon", styles_v31)
@@ -169,59 +196,103 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn("#FF0D1118", styles_v31)
         self.assertIn("@drawable/ic_launcher_fg", styles_v31)
 
-        for rel in ("res/values/styles.xml", "res/values-v28/styles.xml"):
-            xml = (ANDROID_DIR / rel).read_text(encoding="utf-8")
-            self.assertIn("@drawable/splash_screen", xml, rel)
+        styles_v28 = (ANDROID_DIR / "res/values-v28/styles.xml").read_text(encoding="utf-8")
+        self.assertIn("@drawable/splash_screen", styles_v28)
 
-    def test_game_activity_is_minimal_sdl_bridge(self) -> None:
+        for layout_rel in (
+            "res/layout/activity_launcher.xml",
+            "res/layout-land/activity_launcher.xml",
+        ):
+            xml = (ANDROID_DIR / layout_rel).read_text(encoding="utf-8")
+            for required_id in (
+                "@+id/root_scroll",
+                "@+id/content_container",
+                "@+id/status_badge",
+                "@+id/launch_button",
+                "@+id/disc_card",
+                "@+id/pick_folder_button",
+                "@+id/pick_files_button",
+                "@+id/gpu_badge",
+                "@+id/renderer_vulkan_button",
+                "@+id/renderer_auto_button",
+                "@+id/renderer_software_button",
+                "@drawable/splash_emblem",
+            ):
+                self.assertIn(required_id, xml, f"{layout_rel}: {required_id}")
+
+        for btn_xml in (
+            "res/drawable/btn_primary.xml",
+            "res/drawable/btn_secondary.xml",
+            "res/drawable/btn_pill.xml",
+            "res/drawable/btn_pill_selected.xml",
+        ):
+            xml = (ANDROID_DIR / btn_xml).read_text(encoding="utf-8")
+            self.assertIn("<ripple", xml, btn_xml)
+            self.assertIn("<selector>", xml, btn_xml)
+            self.assertIn('android:state_focused="true"', xml, btn_xml)
+
+    def test_build_script_runs_aapt2_java_before_javac(self) -> None:
+        build_py = (ANDROID_DIR / "build.py").read_text(encoding="utf-8")
+        self.assertIn('"--java"', build_py)
+        self.assertNotIn("DiscIndex.java", build_py)
+        self.assertNotIn("generate_index", build_py)
+        main_section = build_py[build_py.index("def main():") :]
+        self.assertLess(
+            main_section.index("compile_resources("),
+            main_section.index("dex("),
+            "aapt2 link --java must run before javac",
+        )
+
+    def test_java_layer_is_thin_and_vulkan_first(self) -> None:
+        for removed in (
+            "Disc.java",
+            "LauncherTheme.java",
+            "SafDiscSource.java",
+            "tests/DiscTest.java",
+        ):
+            self.assertFalse((ANDROID_DIR / removed).exists(), removed)
+
+        java_files = sorted(ANDROID_DIR.glob("*.java"))
+        self.assertEqual(
+            [p.name for p in java_files],
+            ["Game.java", "Launcher.java", "NativeDisc.java", "SafPicker.java"],
+        )
+
         game_java = (ANDROID_DIR / "Game.java").read_text(encoding="utf-8")
         self.assertIn("extends SDLActivity", game_java)
         self.assertIn('"c++_shared", "SDL3", "bof3-enhanced"', game_java)
         self.assertIn("--renderer=", game_java)
         self.assertIn("PREF_RENDERER", game_java)
-        self.assertIn("Disc.primaryDisc", game_java)
-        self.assertNotIn("Disc.cue", game_java)
+        self.assertIn("NativeDisc.primaryPath", game_java)
+        self.assertNotIn("opengles", game_java.lower())
         self.assertNotIn("PackInstaller", game_java)
         self.assertNotIn("AssetManager", game_java)
-        self.assertFalse((ANDROID_DIR / "PackInstaller.java").exists())
 
-    def test_launcher_and_saf_features(self) -> None:
         launcher_java = (ANDROID_DIR / "Launcher.java").read_text(encoding="utf-8")
-        game_java = (ANDROID_DIR / "Game.java").read_text(encoding="utf-8")
-        theme_java = (ANDROID_DIR / "LauncherTheme.java").read_text(encoding="utf-8")
+        self.assertIn("import org.bof3.port.enhanced.R;", launcher_java)
+        self.assertIn("setContentView(R.layout.activity_launcher)", launcher_java)
         self.assertIn("FEATURE_VULKAN_HARDWARE_VERSION", launcher_java)
-        self.assertIn("defaultRendererMode", launcher_java)
+        self.assertIn("NativeDisc.defaultRenderer", launcher_java)
         self.assertIn('{"vulkan", "auto", "software"}', launcher_java)
-        self.assertIn('{"Vulkan", "Auto", "Software"}', launcher_java)
-        self.assertIn("READY", launcher_java)
-        self.assertIn("NO VULKAN · SOFTWARE FALLBACK", launcher_java)
+        self.assertNotIn("GradientDrawable", launcher_java)
+        self.assertNotIn("RippleDrawable", launcher_java)
         self.assertNotIn("reqGlEsVersion", launcher_java)
         self.assertNotIn("opengles", launcher_java.lower())
         self.assertNotIn("OpenGL ES", launcher_java)
-        self.assertNotIn("opengles", game_java.lower())
-        self.assertIn("SharedPreferences", launcher_java)
-        self.assertIn("EXTRA_RENDERER", launcher_java)
-        self.assertIn("Select Folder", launcher_java)
-        self.assertIn("Select Files", launcher_java)
-        self.assertIn(".cue+.bin · .iso · .bfs · .zip", launcher_java)
-        self.assertIn("splash_emblem", launcher_java)
         self.assertIn("FLAG_GRANT_READ_URI_PERMISSION", launcher_java)
         self.assertIn("ActivityNotFoundException", launcher_java)
-        self.assertIn("Play Breath of Fire III", launcher_java)
-        self.assertIn("RippleDrawable", theme_java)
 
-        saf_java = (ANDROID_DIR / "SafDiscSource.java").read_text(encoding="utf-8")
+        native_java = (ANDROID_DIR / "NativeDisc.java").read_text(encoding="utf-8")
+        self.assertIn('System.loadLibrary("bof3-enhanced")', native_java)
+        self.assertIn("nativeImportFds", native_java)
+        self.assertIn("nativeVerify", native_java)
+        self.assertIn("nativeInspect", native_java)
+
+        saf_java = (ANDROID_DIR / "SafPicker.java").read_text(encoding="utf-8")
         self.assertIn("MIME_TYPE_DIR", saf_java)
-        self.assertIn("scanTree", saf_java)
-        self.assertIn("installUniversal", saf_java)
-
-        disc_java = (ANDROID_DIR / "Disc.java").read_text(encoding="utf-8")
-        self.assertIn("ZipInputStream", disc_java)
-        self.assertIn("primaryDisc", disc_java)
-        self.assertIn("defaultRendererMode", disc_java)
-        self.assertNotIn("opengles", disc_java.lower())
-        self.assertNotIn("formatGlEsVersion", disc_java)
-        self.assertNotIn("static File cue(", disc_java)
+        self.assertIn("detachFd()", saf_java)
+        self.assertIn("NativeDisc.isCandidate", saf_java)
+        self.assertIn("NativeDisc.importFds", saf_java)
 
     def test_cli_help_succeeds(self) -> None:
         proc = subprocess.run(
