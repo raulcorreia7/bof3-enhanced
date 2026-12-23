@@ -462,7 +462,6 @@ int QolPollMasterAlert(QolMasterAlert* out)
 void QolResetTelemetry(void)
 {
     memset(s_master_alerted, 0, sizeof(s_master_alerted));
-    s_desert_compass_enabled = 0;
 }
 
 int QolFormatPanel(char lines[kQolPanelLines][kQolPanelLineBytes])

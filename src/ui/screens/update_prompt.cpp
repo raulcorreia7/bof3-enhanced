@@ -1,6 +1,7 @@
 #include "ui/screens/update_prompt.h"
 
 #include "base/geometry.h"
+#include "engine/utf8.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/overlay.h"
 #include "ui/toolkit/canvas.h"
@@ -10,6 +11,8 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keycode.h>
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_touch.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -63,48 +66,96 @@ constexpr float kDouble = 2.0F;
     return "v" + std::string(raw);
 }
 
-void AppendSummaryChar(char ch, std::string& out)
+[[nodiscard]] bool TryAppendSummaryCodepoint(std::string& out, char32_t cp, std::string_view slice)
 {
-    if (ch == '\n' || ch == '\r' || ch == '\t')
+    if (cp == U'\n' || cp == U'\r' || cp == U'\t')
     {
+        if (out.size() + 1U > kMaxSummaryChars)
+        {
+            return false;
+        }
         if (!out.empty() && out.back() != ' ')
         {
             out.push_back(' ');
         }
-        return;
+        return true;
     }
-    out.push_back(ch);
+    if (out.size() + slice.size() > kMaxSummaryChars)
+    {
+        return false;
+    }
+    out.append(slice);
+    return true;
 }
 
 [[nodiscard]] std::string ConciseSummary(std::string_view raw)
 {
     std::string out;
     out.reserve(std::min(raw.size(), kMaxSummaryChars));
-    for (const char ch : raw)
+    std::size_t pos = 0U;
+    std::size_t last_fit_pos = 0U;
+    bool truncated = false;
+    while (pos < raw.size())
     {
-        AppendSummaryChar(ch, out);
-        if (out.size() >= kMaxSummaryChars)
+        const std::size_t cp_start = pos;
+        const char32_t cp = ui::NextUTF8Codepoint(raw, pos);
+        if (cp == 0U)
         {
             break;
         }
+        if (!TryAppendSummaryCodepoint(out, cp, raw.substr(cp_start, pos - cp_start)))
+        {
+            truncated = true;
+            break;
+        }
+        if (out.size() + kEllipsisLen <= kMaxSummaryChars)
+        {
+            last_fit_pos = out.size();
+        }
     }
-    if (raw.size() > kMaxSummaryChars && out.size() >= kEllipsisLen)
+    if (truncated)
     {
-        out.replace(out.size() - kEllipsisLen, kEllipsisLen, "...");
+        out.resize(last_fit_pos);
+        out.append("...");
     }
     return out;
+}
+
+[[nodiscard]] std::size_t PickWrapCut(std::size_t last_space, std::size_t last_fit,
+                                      std::size_t pos) noexcept
+{
+    if (last_space != std::string::npos && last_space > 0U)
+    {
+        return last_space;
+    }
+    return last_fit > 0U ? last_fit : pos;
 }
 
 [[nodiscard]] std::size_t FindWrapBreak(const ui::Canvas& c, std::string_view text, float font,
                                         float max_w, const ui::UITheme& theme)
 {
-    std::size_t cut = text.size();
-    while (cut > 0U && ui::MeasureUIText(c, text.substr(0U, cut), font, theme).x > max_w)
+    std::size_t pos = 0U;
+    std::size_t last_fit = 0U;
+    std::size_t last_space = std::string::npos;
+    while (pos < text.size())
     {
-        const std::size_t sp = text.rfind(' ', cut - 1U);
-        cut = (sp == std::string::npos || sp == 0U) ? cut - 1U : sp;
+        const std::size_t cp_start = pos;
+        const char32_t cp = ui::NextUTF8Codepoint(text, pos);
+        if (cp == 0U)
+        {
+            break;
+        }
+        if (ui::MeasureUIText(c, text.substr(0U, pos), font, theme).x > max_w)
+        {
+            return PickWrapCut(last_space, last_fit, pos);
+        }
+        last_fit = pos;
+        if (cp == U' ')
+        {
+            last_space = cp_start;
+        }
     }
-    return cut;
+    return text.size();
 }
 
 [[nodiscard]] std::vector<std::string> WrapSummaryLines(const ui::Canvas& c, std::string_view text,
@@ -354,6 +405,23 @@ std::string_view UpdatePromptChoiceLabel(UpdatePromptChoice choice) noexcept
     return {};
 }
 
+void FocusUpdatePrompt(runtime::OverlayState& ov) noexcept
+{
+    if (ov.update_prompt.IsVisible())
+    {
+        ov.focus_owner = runtime::OverlayFocusOwner::UpdateBanner;
+    }
+}
+
+void ReleaseUpdatePromptFocus(runtime::OverlayState& ov) noexcept
+{
+    if (ov.focus_owner == runtime::OverlayFocusOwner::UpdateBanner)
+    {
+        ov.focus_owner = ov.mode == runtime::OverlayMode::Hidden ? runtime::OverlayFocusOwner::Game
+                                                                 : runtime::OverlayFocusOwner::Menu;
+    }
+}
+
 UpdatePromptChoice ApplyUpdatePromptChoice(runtime::OverlayState& ov, UpdatePromptChoice choice)
 {
     if (choice == UpdatePromptChoice::None)
@@ -362,6 +430,7 @@ UpdatePromptChoice ApplyUpdatePromptChoice(runtime::OverlayState& ov, UpdateProm
     }
     DispatchChoiceCallback(ov, choice);
     ov.update_prompt.Dismiss();
+    ReleaseUpdatePromptFocus(ov);
     return choice;
 }
 
@@ -373,8 +442,7 @@ void PollUpdatePrompt(runtime::OverlayState& ov)
     }
     if (auto polled = ov.cfg.update_poll())
     {
-        if (!ov.update_prompt.IsDismissed() ||
-            polled->latest_version != ov.update_prompt.info.latest_version)
+        if (ov.update_prompt.ShouldPresent(*polled))
         {
             ov.update_prompt.Show(std::move(*polled));
         }
@@ -397,6 +465,9 @@ void DrawUpdatePromptBanner(runtime::OverlayState& ov, const ui::UIFrame& frame,
     const std::vector<std::string> summary_lines =
         WrapSummaryLines(c, summary, c.Px(kSummaryFontPx), inner_w, theme);
     const core::Rect card = ComputeBannerRect(frame.Safe(), summary_lines.size());
+    state.card_rect = card;
+    state.display_w = frame.size.x;
+    state.display_h = frame.size.y;
     ui::DrawThemedPanel(c, card, theme, kBannerAlpha, c.Px(kBannerRadiusPx));
     c.Border(card, ui::Color(theme.border, kBannerAlpha), 1.0F, c.Px(kBannerRadiusPx));
     c.Note(ui::ProbeKind::Region, "update-prompt-banner", card);
@@ -447,17 +518,102 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
     }
 }
 
-[[nodiscard]] bool HandlePromptMouseDown(runtime::OverlayState& ov, float x, float y)
+[[nodiscard]] int HitTestPromptButton(const UpdatePromptState& state, float x, float y) noexcept
 {
     const ui::Vec2 pt{x, y};
-    const auto& rects = ov.update_prompt.button_rects;
+    const auto& rects = state.button_rects;
     for (std::size_t i = 0U; i < rects.size() && i < kUpdatePromptChoices.size(); ++i)
     {
         if (rects[i].Contains(pt))
         {
-            (void)ApplyUpdatePromptChoice(ov, kUpdatePromptChoices[i]);
-            return true;
+            return static_cast<int>(i);
         }
+    }
+    return -1;
+}
+
+[[nodiscard]] bool HandlePromptMouseDown(runtime::OverlayState& ov, float x, float y)
+{
+    const int hit = HitTestPromptButton(ov.update_prompt, x, y);
+    if (hit < 0)
+    {
+        return false;
+    }
+    (void)ApplyUpdatePromptChoice(ov, kUpdatePromptChoices[static_cast<std::size_t>(hit)]);
+    return true;
+}
+
+[[nodiscard]] bool HandlePromptFingerDown(UpdatePromptState& state, SDL_FingerID finger_id,
+                                          float px, float py) noexcept
+{
+    if (state.display_w <= 0.0F || state.display_h <= 0.0F || !state.card_rect.Contains({px, py}))
+    {
+        return false;
+    }
+    state.active_finger = finger_id;
+    state.finger_button = HitTestPromptButton(state, px, py);
+    if (state.finger_button >= 0)
+    {
+        state.focused = state.finger_button;
+    }
+    return true;
+}
+
+[[nodiscard]] bool HandlePromptFingerUp(runtime::OverlayState& ov, SDL_FingerID finger_id, float px,
+                                        float py)
+{
+    UpdatePromptState& state = ov.update_prompt;
+    if (state.active_finger != finger_id)
+    {
+        return false;
+    }
+    const int pressed_btn = state.finger_button;
+    state.active_finger.reset();
+    state.finger_button = -1;
+    const int hit = HitTestPromptButton(state, px, py);
+    if (pressed_btn >= 0 && hit == pressed_btn)
+    {
+        (void)ApplyUpdatePromptChoice(ov, kUpdatePromptChoices[static_cast<std::size_t>(hit)]);
+    }
+    return true;
+}
+
+[[nodiscard]] bool HandlePromptFingerEvent(runtime::OverlayState& ov, const SDL_Event& event)
+{
+    UpdatePromptState& state = ov.update_prompt;
+    const SDL_TouchFingerEvent& finger = event.tfinger;
+    if (event.type == SDL_EVENT_FINGER_CANCELED)
+    {
+        if (state.active_finger == finger.fingerID)
+        {
+            state.active_finger.reset();
+            state.finger_button = -1;
+        }
+        return false;
+    }
+    const float px = finger.x * state.display_w;
+    const float py = finger.y * state.display_h;
+    if (event.type == SDL_EVENT_FINGER_DOWN)
+    {
+        return HandlePromptFingerDown(state, finger.fingerID, px, py);
+    }
+    return event.type == SDL_EVENT_FINGER_UP && HandlePromptFingerUp(ov, finger.fingerID, px, py);
+}
+
+[[nodiscard]] bool HandlePromptMouseEvent(runtime::OverlayState& ov, const SDL_Event& event)
+{
+    if (event.type == SDL_EVENT_MOUSE_MOTION)
+    {
+        if (event.motion.which != SDL_TOUCH_MOUSEID)
+        {
+            HandlePromptMouseMotion(ov.update_prompt, event.motion.x, event.motion.y);
+        }
+        return false;
+    }
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.which != SDL_TOUCH_MOUSEID &&
+        event.button.button == SDL_BUTTON_LEFT)
+    {
+        return HandlePromptMouseDown(ov, event.button.x, event.button.y);
     }
     return false;
 }
@@ -468,24 +624,25 @@ bool HandleUpdatePromptEvent(runtime::OverlayState& ov, const SDL_Event& event)
     {
         return false;
     }
-    if (event.type == SDL_EVENT_MOUSE_MOTION)
+    if (event.type == SDL_EVENT_FINGER_DOWN || event.type == SDL_EVENT_FINGER_UP ||
+        event.type == SDL_EVENT_FINGER_CANCELED)
     {
-        HandlePromptMouseMotion(ov.update_prompt, event.motion.x, event.motion.y);
-        return false;
+        return HandlePromptFingerEvent(ov, event);
     }
-    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+    if (event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
     {
-        return HandlePromptMouseDown(ov, event.button.x, event.button.y);
+        return HandlePromptMouseEvent(ov, event);
+    }
+    if (ResolveOverlayFocusOwner(ov) != runtime::OverlayFocusOwner::UpdateBanner)
+    {
+        return false;
     }
     if (event.type == SDL_EVENT_KEY_DOWN)
     {
         return HandlePromptKeyEvent(ov, event.key.key);
     }
-    if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
-    {
-        return HandlePromptGamepadEvent(ov, event.gbutton.button);
-    }
-    return false;
+    return event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+           HandlePromptGamepadEvent(ov, event.gbutton.button);
 }
 
 } // namespace ui::detail

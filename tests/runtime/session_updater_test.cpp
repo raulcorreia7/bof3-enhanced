@@ -306,6 +306,101 @@ TEST_CASE("session updater respects skip_version on startup and ignores it manua
     }
     CHECK(manual_prompt->latest_version == "0.5.0");
     CHECK_FALSE(manual_prompt->pending_ready);
+    CHECK(manual_prompt->user_initiated);
+    CHECK(manual_prompt->prompt_id > 0U);
+}
+
+TEST_CASE("session updater ApplyNowAsync uses verified staged update when offline")
+{
+    SessionFixture fx("apply_offline");
+    bool scheduled = false;
+    std::string scheduled_version;
+    runtime::SessionUpdater updater;
+    runtime::SessionUpdaterConfig cfg = fx.MakeConfig();
+    updater.Configure(cfg);
+    updater.StageNextLaunchAsync(false);
+    updater.WaitIdle();
+    CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::ReadyToRestart);
+
+    cfg.fetch_fn = [](std::string_view, std::size_t) -> runtime::UpdateFetchResult
+    { return {.ok = false, .body = {}, .error = "offline"}; };
+    cfg.schedule_fn =
+        [&scheduled, &scheduled_version](const runtime::PendingUpdateManifest& m, std::string&)
+    {
+        scheduled = true;
+        scheduled_version = m.version;
+        return true;
+    };
+    updater.Configure(std::move(cfg));
+    updater.ApplyNowAsync(false);
+    updater.WaitIdle();
+
+    CHECK(scheduled);
+    CHECK(scheduled_version == "0.5.0");
+    CHECK(updater.QuitRequested());
+}
+
+TEST_CASE("session updater SkipVersion clears staged manifest and resets ReadyToRestart phase")
+{
+    SessionFixture fx("skip_clears_staged");
+    runtime::SessionUpdater updater;
+    updater.Configure(fx.MakeConfig());
+    updater.StageNextLaunchAsync(false);
+    updater.WaitIdle();
+
+    const std::filesystem::path pending_path = runtime::PendingUpdatePath(fx.data_dir);
+    CHECK(std::filesystem::exists(pending_path));
+    CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::ReadyToRestart);
+
+    updater.SkipVersion("0.5.0");
+    CHECK_FALSE(std::filesystem::exists(pending_path));
+    CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::Idle);
+}
+
+TEST_CASE("session updater truncates long UTF-8 release notes on codepoint boundaries")
+{
+    SessionFixture fx("utf8_summary");
+    const std::string cjk_notes = []
+    {
+        std::string out;
+        for (int i = 0; i < 80; ++i)
+        {
+            out.append("更新");
+        }
+        return out;
+    }();
+    runtime::SessionUpdaterConfig cfg = fx.MakeConfig();
+    cfg.fetch_fn = [cjk_notes, bytes = fx.archive.bytes, asset = fx.archive.asset_name,
+                    ver = fx.archive.version, sha = fx.archive.sha256](
+                       std::string_view url, std::size_t) -> runtime::UpdateFetchResult
+    {
+        if (url.find("releases/latest") != std::string_view::npos)
+        {
+            const std::string json = std::format(
+                R"({{"tag_name":"v{}","name":"Release {}","body":"{}","assets":[{{"name":"{}","size":{}}}]}})",
+                ver, ver, cjk_notes, asset, bytes.size());
+            return {.ok = true, .body = ToBytes(json), .error = {}};
+        }
+        if (url.ends_with("SHA256SUMS.txt"))
+        {
+            return {.ok = true, .body = ToBytes(std::format("{}  {}\n", sha, asset)), .error = {}};
+        }
+        return {.ok = false, .body = {}, .error = "unexpected"};
+    };
+    runtime::SessionUpdater updater;
+    updater.Configure(std::move(cfg));
+    updater.CheckAsync();
+    updater.WaitIdle();
+    const auto prompt = updater.PollPrompt();
+    CHECK(prompt.has_value());
+    if (!prompt.has_value())
+    {
+        return;
+    }
+    CHECK(prompt->summary.ends_with("..."));
+    const std::string_view prefix =
+        std::string_view(prompt->summary).substr(0U, prompt->summary.size() - 3U);
+    CHECK((prefix.size() % 3U) == 0U);
 }
 
 TEST_CASE("session updater auto-stages on startup when auto_apply is enabled")
