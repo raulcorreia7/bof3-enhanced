@@ -207,8 +207,8 @@ python3 tools/import_localization.py --source "$HOME/bof3-pc-zhcn" --region ZH-C
 python3 tools/import_localization.py --source "$HOME/bof3-eu.bin" --validate-only
 ```
 
-Do not commit retail disc scripts, extracted regional dumps, or PC-port text files to any repository.
-Users extract and import text strictly from copies they supply locally.
+Do not commit retail disc scripts, extracted regional dumps, or PC-port text files to any
+repository. Users extract and import text strictly from copies they supply locally.
 
 ## Extract, validate, and pack with `tools/l10n_tool.py`
 

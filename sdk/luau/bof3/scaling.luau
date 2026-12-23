@@ -12,6 +12,24 @@ export type StatCurve = {
     percent: number,
 }
 
+export type DifficultyModes = {
+    read off: number,
+    read dragon_trial: number,
+    read enemy_level: number,
+}
+
+export type ScaleCurves = {
+    read classic: number,
+    read balanced: number,
+    read dynamic: number,
+    read tactical: number,
+    read overdrive: number,
+    read glass_cannon: number,
+    read arcane_surge: number,
+    read iron_vanguard: number,
+    read chaos_trial: number,
+}
+
 export type ScalingModule = {
     clamp: (value: number, min_value: number, max_value: number) -> number,
     clamp_bounds: (value: number, bounds: ScaleBounds) -> number,
@@ -20,18 +38,8 @@ export type ScalingModule = {
     clamp_stat: (value: number, max_value: number) -> number,
     linear: (level: number, curve: StatCurve) -> number,
     step_bonus: (stacks: number, per_stack: number, max_stacks: number) -> number,
-    difficulty_modes: { off: number, dragon_trial: number, enemy_level: number },
-    curves: {
-        classic: number,
-        balanced: number,
-        dynamic: number,
-        tactical: number,
-        overdrive: number,
-        glass_cannon: number,
-        arcane_surge: number,
-        iron_vanguard: number,
-        chaos_trial: number,
-    },
+    difficulty_modes: DifficultyModes,
+    curves: ScaleCurves,
 }
 
 local function clamp(value: number, min_value: number, max_value: number): number

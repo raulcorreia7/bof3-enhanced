@@ -2,140 +2,140 @@ enemy,tier,preset,curve,world_tier,e_hp,e_pwr,e_def,e_int,squad_htk,party_ttd
 Goblin,Normal,Classic,Classic,0,326,96,36,28,0.5,269.29
 Goblin,Normal,Modern,Balanced,0,326,96,36,28,0.5,269.29
 Goblin,Normal,Challenge++,Dynamic,4,477,109,38,31,0.74,269.29
-Goblin,Normal,Tactical,Tactical,3,465,108,40,31,0.73,269.29
-Goblin,Normal,Hardcore,Tactical,6,619,119,42,34,0.98,269.29
+Goblin,Normal,Tactical,Tactical,3,456,108,39,31,0.72,269.29
+Goblin,Normal,Hardcore,Tactical,6,607,119,41,34,0.96,269.29
 Goblin,Normal,Overdrive,Overdrive,5,579,118,40,34,0.91,269.29
 Eye Goo,Normal,Classic,Classic,0,421,101,40,50,0.66,269.29
 Eye Goo,Normal,Modern,Balanced,0,421,101,40,50,0.66,269.29
 Eye Goo,Normal,Challenge++,Dynamic,4,616,115,42,57,0.98,269.29
-Eye Goo,Normal,Tactical,Tactical,3,600,115,44,57,0.96,269.29
-Eye Goo,Normal,Hardcore,Tactical,6,799,126,46,62,1.3,269.29
+Eye Goo,Normal,Tactical,Tactical,3,589,115,43,57,0.94,269.29
+Eye Goo,Normal,Hardcore,Tactical,6,783,126,45,62,1.26,269.29
 Eye Goo,Normal,Overdrive,Overdrive,5,747,125,44,61,1.2,269.29
 Mage Goo,Normal,Classic,Classic,0,418,70,36,71,0.65,269.29
 Mage Goo,Normal,Modern,Balanced,0,418,70,36,71,0.65,269.29
 Mage Goo,Normal,Challenge++,Dynamic,4,612,80,38,81,0.96,269.29
-Mage Goo,Normal,Tactical,Tactical,3,596,80,40,81,0.94,269.29
-Mage Goo,Normal,Hardcore,Tactical,6,793,88,42,89,1.26,269.29
+Mage Goo,Normal,Tactical,Tactical,3,584,80,39,81,0.92,269.29
+Mage Goo,Normal,Hardcore,Tactical,6,778,88,41,89,1.23,269.29
 Mage Goo,Normal,Overdrive,Overdrive,5,742,87,40,88,1.17,269.29
 Tar Man,Normal,Classic,Classic,0,480,94,42,33,0.76,269.29
 Tar Man,Normal,Modern,Balanced,0,480,94,42,33,0.76,269.29
 Tar Man,Normal,Challenge++,Dynamic,4,703,107,45,38,1.13,269.29
-Tar Man,Normal,Tactical,Tactical,3,684,107,47,38,1.11,269.29
-Tar Man,Normal,Hardcore,Tactical,6,911,117,49,41,1.5,269.29
+Tar Man,Normal,Tactical,Tactical,3,671,107,46,38,1.09,269.29
+Tar Man,Normal,Hardcore,Tactical,6,893,117,48,41,1.46,269.29
 Tar Man,Normal,Overdrive,Overdrive,5,852,116,47,41,1.39,269.29
 Orc,Normal,Classic,Classic,0,643,112,48,40,1.05,269.29
 Orc,Normal,Modern,Balanced,0,643,112,48,40,1.05,269.29
 Orc,Normal,Challenge++,Dynamic,4,941,127,51,46,1.56,269.29
-Orc,Normal,Tactical,Tactical,3,917,127,53,45,1.54,269.29
-Orc,Normal,Hardcore,Tactical,6,1220,139,55,50,2.07,269.29
+Orc,Normal,Tactical,Tactical,3,899,127,52,45,1.5,269.29
+Orc,Normal,Hardcore,Tactical,6,1197,139,54,50,2.02,269.29
 Orc,Normal,Overdrive,Overdrive,5,1142,137,53,49,1.92,269.29
 Zombie,Normal,Classic,Classic,0,667,109,38,30,1.04,269.29
 Zombie,Normal,Modern,Balanced,0,667,109,38,30,1.04,269.29
 Zombie,Normal,Challenge++,Dynamic,4,977,123,40,35,1.54,269.29
-Zombie,Normal,Tactical,Tactical,3,951,123,42,34,1.51,269.29
-Zombie,Normal,Hardcore,Tactical,6,1266,135,44,38,2.03,269.29
+Zombie,Normal,Tactical,Tactical,3,933,123,41,34,1.48,269.29
+Zombie,Normal,Hardcore,Tactical,6,1242,135,43,38,1.98,269.29
 Zombie,Normal,Overdrive,Overdrive,5,1185,134,42,37,1.88,269.29
 Ghost,Normal,Classic,Classic,0,532,87,47,59,0.87,269.29
 Ghost,Normal,Modern,Balanced,0,532,87,47,59,0.87,269.29
 Ghost,Normal,Challenge++,Dynamic,4,779,99,50,67,1.29,269.29
-Ghost,Normal,Tactical,Tactical,3,759,99,52,67,1.27,269.29
-Ghost,Normal,Hardcore,Tactical,6,1010,109,55,74,1.71,269.29
+Ghost,Normal,Tactical,Tactical,3,744,99,51,67,1.24,269.29
+Ghost,Normal,Hardcore,Tactical,6,990,109,54,74,1.67,269.29
 Ghost,Normal,Overdrive,Overdrive,5,945,107,52,73,1.58,269.29
 Lizard,Normal,Classic,Classic,0,643,105,47,37,1.05,269.29
 Lizard,Normal,Modern,Balanced,0,643,105,47,37,1.05,269.29
 Lizard,Normal,Challenge++,Dynamic,4,941,119,50,42,1.56,269.29
-Lizard,Normal,Tactical,Tactical,3,916,119,52,42,1.53,269.29
-Lizard,Normal,Hardcore,Tactical,6,1219,131,55,46,2.07,269.29
+Lizard,Normal,Tactical,Tactical,3,898,119,51,42,1.49,269.29
+Lizard,Normal,Hardcore,Tactical,6,1196,131,54,46,2.02,269.29
 Lizard,Normal,Overdrive,Overdrive,5,1141,129,52,46,1.91,269.29
 Mage,Normal,Classic,Classic,0,502,76,40,65,0.79,269.29
 Mage,Normal,Modern,Balanced,0,502,76,40,65,0.79,269.29
 Mage,Normal,Challenge++,Dynamic,4,735,86,43,74,1.17,269.29
-Mage,Normal,Tactical,Tactical,3,715,86,44,73,1.15,269.29
-Mage,Normal,Hardcore,Tactical,6,952,95,46,81,1.54,269.29
+Mage,Normal,Tactical,Tactical,3,702,86,43,73,1.12,269.29
+Mage,Normal,Hardcore,Tactical,6,934,95,46,81,1.51,269.29
 Mage,Normal,Overdrive,Overdrive,5,891,93,44,80,1.43,269.29
 Armor,Normal,Classic,Classic,0,668,111,61,35,1.17,269.29
 Armor,Normal,Modern,Balanced,0,668,111,61,35,1.17,269.29
 Armor,Normal,Challenge++,Dynamic,4,978,125,65,40,1.75,269.29
-Armor,Normal,Tactical,Tactical,3,953,125,67,40,1.72,269.29
-Armor,Normal,Hardcore,Tactical,6,1268,138,71,44,2.34,269.29
+Armor,Normal,Tactical,Tactical,3,934,125,66,40,1.68,269.29
+Armor,Normal,Hardcore,Tactical,6,1244,138,69,44,2.27,269.29
 Armor,Normal,Overdrive,Overdrive,5,1186,136,68,43,2.15,269.29
 Bolt Lord,Normal,Classic,Classic,0,756,118,51,65,1.26,269.29
 Bolt Lord,Normal,Modern,Balanced,0,756,118,51,65,1.26,269.29
 Bolt Lord,Normal,Challenge++,Dynamic,4,1107,134,54,74,1.87,269.29
-Bolt Lord,Normal,Tactical,Tactical,3,1078,134,56,73,1.84,269.29
-Bolt Lord,Normal,Hardcore,Tactical,6,1434,147,59,81,2.48,58.45
+Bolt Lord,Normal,Tactical,Tactical,3,1057,134,55,73,1.79,269.29
+Bolt Lord,Normal,Hardcore,Tactical,6,1407,147,58,81,2.42,58.45
 Bolt Lord,Normal,Overdrive,Overdrive,5,1342,145,56,80,2.29,103.29
 Vulcan,Normal,Classic,Classic,0,864,124,54,63,1.46,269.29
 Vulcan,Normal,Modern,Balanced,0,864,124,54,63,1.46,269.29
 Vulcan,Normal,Challenge++,Dynamic,4,1264,141,57,72,2.17,269.29
-Vulcan,Normal,Tactical,Tactical,3,1231,141,60,72,2.14,269.29
-Vulcan,Normal,Hardcore,Tactical,6,1639,155,62,79,2.88,21.36
+Vulcan,Normal,Tactical,Tactical,3,1208,141,58,72,2.08,269.29
+Vulcan,Normal,Hardcore,Tactical,6,1607,155,61,79,2.81,21.36
 Vulcan,Normal,Overdrive,Overdrive,5,1533,153,60,78,2.67,25.39
 Ice Toad,Normal,Classic,Classic,0,877,115,49,63,1.44,269.29
 Ice Toad,Normal,Modern,Balanced,0,877,115,49,63,1.44,269.29
 Ice Toad,Normal,Challenge++,Dynamic,4,1284,130,52,71,2.14,269.29
-Ice Toad,Normal,Tactical,Tactical,3,1251,130,54,71,2.11,269.29
-Ice Toad,Normal,Hardcore,Tactical,6,1665,143,57,78,2.85,269.29
+Ice Toad,Normal,Tactical,Tactical,3,1227,130,53,71,2.06,269.29
+Ice Toad,Normal,Hardcore,Tactical,6,1633,143,56,78,2.78,269.29
 Ice Toad,Normal,Overdrive,Overdrive,5,1558,141,54,77,2.63,269.29
 Slasher,Normal,Classic,Classic,0,916,129,52,45,1.53,269.29
 Slasher,Normal,Modern,Balanced,0,916,129,52,45,1.53,269.29
 Slasher,Normal,Challenge++,Dynamic,4,1341,147,55,51,2.27,58.45
-Slasher,Normal,Tactical,Tactical,3,1306,146,57,51,2.24,74.65
-Slasher,Normal,Hardcore,Tactical,6,1738,161,60,56,3.02,14.47
+Slasher,Normal,Tactical,Tactical,3,1281,146,56,51,2.18,74.65
+Slasher,Normal,Hardcore,Tactical,6,1705,161,59,56,2.95,14.47
 Slasher,Normal,Overdrive,Overdrive,5,1626,159,57,55,2.79,16.22
 Fouler,Normal,Classic,Classic,0,937,118,52,62,1.57,269.29
 Fouler,Normal,Modern,Balanced,0,937,118,52,62,1.57,269.29
 Fouler,Normal,Challenge++,Dynamic,4,1372,134,55,70,2.33,269.29
-Fouler,Normal,Tactical,Tactical,3,1336,134,57,70,2.29,269.29
-Fouler,Normal,Hardcore,Tactical,6,1778,147,60,77,3.09,58.45
+Fouler,Normal,Tactical,Tactical,3,1310,134,56,70,2.23,269.29
+Fouler,Normal,Hardcore,Tactical,6,1744,147,59,77,3.02,58.45
 Fouler,Normal,Overdrive,Overdrive,5,1664,145,57,76,2.85,103.29
 Pipe Bomb,Normal,Classic,Classic,0,944,127,54,55,1.59,269.29
 Pipe Bomb,Normal,Modern,Balanced,0,944,127,54,55,1.59,269.29
 Pipe Bomb,Normal,Challenge++,Dynamic,4,1382,144,58,62,2.38,167.56
-Pipe Bomb,Normal,Tactical,Tactical,3,1346,143,60,62,2.34,269.29
-Pipe Bomb,Normal,Hardcore,Tactical,6,1791,158,63,68,3.17,17.25
+Pipe Bomb,Normal,Tactical,Tactical,3,1320,143,59,62,2.28,269.29
+Pipe Bomb,Normal,Hardcore,Tactical,6,1756,158,62,68,3.09,17.25
 Pipe Bomb,Normal,Overdrive,Overdrive,5,1676,156,60,67,2.92,19.79
 Death Bot,Normal,Classic,Classic,0,1034,128,62,67,1.82,269.29
 Death Bot,Normal,Modern,Balanced,0,1034,128,62,67,1.82,269.29
 Death Bot,Normal,Challenge++,Dynamic,4,1514,146,66,76,2.72,74.65
-Death Bot,Normal,Tactical,Tactical,3,1474,145,69,76,2.69,103.29
-Death Bot,Normal,Hardcore,Tactical,6,1962,160,72,83,3.64,15.29
+Death Bot,Normal,Tactical,Tactical,3,1446,145,67,76,2.61,103.29
+Death Bot,Normal,Hardcore,Tactical,6,1924,160,71,83,3.55,15.29
 Death Bot,Normal,Overdrive,Overdrive,5,1836,158,69,82,3.35,17.25
 Nightmare,Normal,Classic,Classic,0,1108,130,57,79,1.9,269.29
 Nightmare,Normal,Modern,Balanced,0,1108,130,57,79,1.9,269.29
 Nightmare,Normal,Challenge++,Dynamic,4,1622,148,60,89,2.82,48.03
-Nightmare,Normal,Tactical,Tactical,3,1579,147,63,89,2.79,58.45
-Nightmare,Normal,Hardcore,Tactical,6,2102,162,66,98,3.78,13.73
+Nightmare,Normal,Tactical,Tactical,3,1549,147,61,89,2.71,58.45
+Nightmare,Normal,Hardcore,Tactical,6,2061,162,64,98,3.66,13.73
 Nightmare,Normal,Overdrive,Overdrive,5,1967,160,63,97,3.48,15.29
 Mist Man,Normal,Classic,Classic,0,1247,134,60,81,2.17,269.29
 Mist Man,Normal,Modern,Balanced,0,1247,134,60,81,2.17,269.29
 Mist Man,Normal,Challenge++,Dynamic,4,1826,152,64,92,3.24,28.03
-Mist Man,Normal,Tactical,Tactical,3,1778,151,67,92,3.21,31.29
-Mist Man,Normal,Hardcore,Tactical,6,2367,166,70,101,4.35,11.41
+Mist Man,Normal,Tactical,Tactical,3,1744,151,65,92,3.12,31.29
+Mist Man,Normal,Hardcore,Tactical,6,2321,166,69,101,4.24,11.41
 Mist Man,Normal,Overdrive,Overdrive,5,2215,164,67,100,4.0,12.46
 Sand Worm,Normal,Classic,Classic,0,1562,145,67,63,2.82,103.29
 Sand Worm,Normal,Modern,Balanced,0,1562,145,67,63,2.82,103.29
 Sand Worm,Normal,Challenge++,Dynamic,4,2287,165,72,72,4.25,11.91
-Sand Worm,Normal,Tactical,Tactical,3,2227,164,74,72,4.18,12.46
-Sand Worm,Normal,Hardcore,Tactical,6,2964,181,78,79,5.69,6.98
+Sand Worm,Normal,Tactical,Tactical,3,2184,164,73,72,4.08,12.46
+Sand Worm,Normal,Hardcore,Tactical,6,2907,181,77,79,5.55,6.98
 Sand Worm,Normal,Overdrive,Overdrive,5,2774,178,75,78,5.24,7.56
 Dragonfly,Normal,Classic,Classic,0,1440,138,60,74,2.51,269.29
 Dragonfly,Normal,Modern,Balanced,0,1440,138,60,74,2.51,269.29
 Dragonfly,Normal,Challenge++,Dynamic,4,2108,157,64,84,3.75,18.44
-Dragonfly,Normal,Tactical,Tactical,3,2053,156,66,84,3.69,19.79
-Dragonfly,Normal,Hardcore,Tactical,6,2733,172,70,92,5.02,9.1
+Dragonfly,Normal,Tactical,Tactical,3,2014,156,65,84,3.6,19.79
+Dragonfly,Normal,Hardcore,Tactical,6,2680,172,68,92,4.87,9.1
 Dragonfly,Normal,Overdrive,Overdrive,5,2557,170,67,91,4.62,9.75
 Reaper,Normal,Classic,Classic,0,1807,157,70,93,3.32,18.44
 Reaper,Normal,Modern,Balanced,0,1807,157,70,93,3.32,18.44
 Reaper,Normal,Challenge++,Dynamic,4,2645,178,75,106,4.99,7.56
-Reaper,Normal,Tactical,Tactical,3,2576,178,78,106,4.95,7.56
-Reaper,Normal,Hardcore,Tactical,6,3429,195,81,116,6.7,5.12
+Reaper,Normal,Tactical,Tactical,3,2526,178,76,106,4.8,7.56
+Reaper,Normal,Hardcore,Tactical,6,3363,195,80,116,6.53,5.12
 Reaper,Normal,Overdrive,Overdrive,5,3208,193,78,115,6.16,5.32
 Gold Egg,Normal,Classic,Classic,0,1997,156,80,97,3.88,19.79
 Gold Egg,Normal,Modern,Balanced,0,1997,156,80,97,3.88,19.79
 Gold Egg,Normal,Challenge++,Dynamic,4,2924,176,86,110,5.89,8.01
-Gold Egg,Normal,Tactical,Tactical,3,2847,176,89,110,5.84,8.01
-Gold Egg,Normal,Hardcore,Tactical,6,3790,194,93,120,7.97,5.22
+Gold Egg,Normal,Tactical,Tactical,3,2793,176,87,110,5.66,8.01
+Gold Egg,Normal,Hardcore,Tactical,6,3717,194,92,120,7.76,5.22
 Gold Egg,Normal,Overdrive,Overdrive,5,3546,191,89,119,7.27,5.54
 Gary & Mogu,ScriptedEvent,Classic,Classic,0,140,16,10,10,0.19,269.29
 Gary & Mogu,ScriptedEvent,Modern,Balanced,0,140,16,10,10,0.19,269.29
@@ -182,258 +182,258 @@ Garr (Angel Tower),ScriptedEvent,Overdrive,Overdrive,5,640,52,28,24,0.95,269.29
 Torast,MiniBoss,Classic,Classic,0,380,36,18,16,0.54,269.29
 Torast,MiniBoss,Modern,Balanced,0,380,36,18,16,0.54,269.29
 Torast,MiniBoss,Challenge++,Dynamic,4,3127,156,60,65,5.44,19.79
-Torast,MiniBoss,Tactical,Tactical,3,3131,161,62,67,5.51,14.47
-Torast,MiniBoss,Hardcore,Tactical,6,4312,181,65,74,7.7,6.98
+Torast,MiniBoss,Tactical,Tactical,3,3071,161,61,67,5.37,14.47
+Torast,MiniBoss,Hardcore,Tactical,6,4229,181,64,74,7.52,6.98
 Torast,MiniBoss,Overdrive,Overdrive,5,4066,181,62,75,7.15,6.98
 Kassen,MiniBoss,Classic,Classic,0,430,38,19,18,0.62,269.29
 Kassen,MiniBoss,Modern,Balanced,0,430,38,19,18,0.62,269.29
 Kassen,MiniBoss,Challenge++,Dynamic,4,3180,152,59,67,5.5,28.03
-Kassen,MiniBoss,Tactical,Tactical,3,3184,157,61,69,5.57,18.44
-Kassen,MiniBoss,Hardcore,Tactical,6,4385,175,64,77,7.79,8.26
+Kassen,MiniBoss,Tactical,Tactical,3,3123,157,60,69,5.43,18.44
+Kassen,MiniBoss,Hardcore,Tactical,6,4301,175,63,77,7.6,8.26
 Kassen,MiniBoss,Overdrive,Overdrive,5,4135,175,61,77,7.23,8.26
 Amalgam,MiniBoss,Classic,Classic,0,620,48,24,22,0.91,269.29
 Amalgam,MiniBoss,Modern,Balanced,0,620,48,24,22,0.91,269.29
 Amalgam,MiniBoss,Challenge++,Dynamic,4,3803,166,65,71,6.79,11.41
-Amalgam,MiniBoss,Tactical,Tactical,3,3808,171,68,74,6.91,9.41
-Amalgam,MiniBoss,Hardcore,Tactical,6,5244,191,71,82,9.68,5.54
+Amalgam,MiniBoss,Tactical,Tactical,3,3734,171,67,74,6.74,9.41
+Amalgam,MiniBoss,Hardcore,Tactical,6,5143,191,70,82,9.44,5.54
 Amalgam,MiniBoss,Overdrive,Overdrive,5,4945,191,68,82,8.98,5.54
 Contest Claw,MiniBoss,Classic,Classic,0,760,58,28,22,1.13,269.29
 Contest Claw,MiniBoss,Modern,Balanced,0,760,58,28,22,1.13,269.29
 Contest Claw,MiniBoss,Challenge++,Dynamic,4,3238,150,60,54,5.63,35.4
-Contest Claw,MiniBoss,Tactical,Tactical,3,3242,155,62,56,5.7,21.36
-Contest Claw,MiniBoss,Hardcore,Tactical,6,4465,173,65,63,7.98,8.8
+Contest Claw,MiniBoss,Tactical,Tactical,3,3179,155,61,56,5.56,21.36
+Contest Claw,MiniBoss,Hardcore,Tactical,6,4379,173,64,63,7.78,8.8
 Contest Claw,MiniBoss,Overdrive,Overdrive,5,4210,174,62,63,7.4,8.52
 Contest Emitai,MiniBoss,Classic,Classic,0,720,52,26,42,1.06,269.29
 Contest Emitai,MiniBoss,Modern,Balanced,0,720,52,26,42,1.06,269.29
 Contest Emitai,MiniBoss,Challenge++,Dynamic,4,2887,128,53,99,4.85,269.29
-Contest Emitai,MiniBoss,Tactical,Tactical,3,2891,133,55,103,4.9,269.29
-Contest Emitai,MiniBoss,Hardcore,Tactical,6,3981,148,58,115,6.86,48.03
+Contest Emitai,MiniBoss,Tactical,Tactical,3,2835,133,54,103,4.78,269.29
+Contest Emitai,MiniBoss,Hardcore,Tactical,6,3905,148,57,115,6.69,48.03
 Contest Emitai,MiniBoss,Overdrive,Overdrive,5,3754,148,55,115,6.37,48.03
 Contest Garr,MiniBoss,Classic,Classic,0,980,68,32,26,1.49,269.29
 Contest Garr,MiniBoss,Modern,Balanced,0,980,68,32,26,1.49,269.29
 Contest Garr,MiniBoss,Challenge++,Dynamic,4,3711,161,63,59,6.56,14.47
-Contest Garr,MiniBoss,Tactical,Tactical,3,3715,166,65,61,6.64,11.41
-Contest Garr,MiniBoss,Hardcore,Tactical,6,5116,185,69,68,9.34,6.32
+Contest Garr,MiniBoss,Tactical,Tactical,3,3643,166,64,61,6.47,11.41
+Contest Garr,MiniBoss,Hardcore,Tactical,6,5018,185,67,68,9.06,6.32
 Contest Garr,MiniBoss,Overdrive,Overdrive,5,4825,186,66,68,8.67,6.18
 Bully,MiniBoss,Classic,Classic,0,1020,72,34,24,1.56,269.29
 Bully,MiniBoss,Modern,Balanced,0,1020,72,34,24,1.56,269.29
 Bully,MiniBoss,Challenge++,Dynamic,4,3657,163,64,52,6.5,13.07
-Bully,MiniBoss,Tactical,Tactical,3,3661,168,67,54,6.61,10.52
-Bully,MiniBoss,Hardcore,Tactical,6,5042,188,70,60,9.26,5.9
+Bully,MiniBoss,Tactical,Tactical,3,3590,168,66,54,6.45,10.52
+Bully,MiniBoss,Hardcore,Tactical,6,4945,188,69,60,9.03,5.9
 Bully,MiniBoss,Overdrive,Overdrive,5,4754,188,67,60,8.59,5.9
 Gisshan,MiniBoss,Classic,Classic,0,1340,82,38,40,2.09,269.29
 Gisshan,MiniBoss,Modern,Balanced,0,1340,82,38,40,2.09,269.29
 Gisshan,MiniBoss,Challenge++,Dynamic,4,3952,159,63,75,6.99,16.22
-Gisshan,MiniBoss,Tactical,Tactical,3,3956,164,66,78,7.11,12.46
-Gisshan,MiniBoss,Hardcore,Tactical,6,5449,184,69,87,9.95,6.47
+Gisshan,MiniBoss,Tactical,Tactical,3,3880,164,64,78,6.9,12.46
+Gisshan,MiniBoss,Hardcore,Tactical,6,5344,184,67,87,9.65,6.47
 Gisshan,MiniBoss,Overdrive,Overdrive,5,5138,184,66,87,9.23,6.47
 Dragon Zombie,MiniBoss,Classic,Classic,0,1520,88,40,42,2.39,269.29
 Dragon Zombie,MiniBoss,Modern,Balanced,0,1520,88,40,42,2.39,269.29
 Dragon Zombie,MiniBoss,Challenge++,Dynamic,4,4112,160,63,74,7.27,15.29
-Dragon Zombie,MiniBoss,Tactical,Tactical,3,4117,165,65,77,7.36,11.91
-Dragon Zombie,MiniBoss,Hardcore,Tactical,6,5670,184,68,86,10.3,6.47
+Dragon Zombie,MiniBoss,Tactical,Tactical,3,4038,165,64,77,7.18,11.91
+Dragon Zombie,MiniBoss,Hardcore,Tactical,6,5561,184,67,86,10.04,6.47
 Dragon Zombie,MiniBoss,Overdrive,Overdrive,5,5347,184,65,86,9.55,6.47
 Weretiger,MiniBoss,Classic,Classic,0,1580,94,42,38,2.51,269.29
 Weretiger,MiniBoss,Modern,Balanced,0,1580,94,42,38,2.51,269.29
 Weretiger,MiniBoss,Challenge++,Dynamic,4,4104,165,64,65,7.29,11.91
-Weretiger,MiniBoss,Tactical,Tactical,3,4109,170,66,67,7.38,9.75
-Weretiger,MiniBoss,Hardcore,Tactical,6,5659,191,70,75,10.39,5.54
+Weretiger,MiniBoss,Tactical,Tactical,3,4030,170,65,67,7.2,9.75
+Weretiger,MiniBoss,Hardcore,Tactical,6,5550,191,68,75,10.08,5.54
 Weretiger,MiniBoss,Overdrive,Overdrive,5,5336,191,67,75,9.64,5.54
 Angler,MiniBoss,Classic,Classic,0,1760,96,44,46,2.83,269.29
 Angler,MiniBoss,Modern,Balanced,0,1760,96,44,46,2.83,269.29
 Angler,MiniBoss,Challenge++,Dynamic,4,4232,159,64,75,7.52,16.22
-Angler,MiniBoss,Tactical,Tactical,3,4237,164,66,77,7.61,12.46
-Angler,MiniBoss,Hardcore,Tactical,6,5835,183,69,86,10.65,6.63
+Angler,MiniBoss,Tactical,Tactical,3,4155,164,65,77,7.42,12.46
+Angler,MiniBoss,Hardcore,Tactical,6,5723,183,68,86,10.39,6.63
 Angler,MiniBoss,Overdrive,Overdrive,5,5502,183,66,86,9.88,6.63
 Ammonite,MiniBoss,Classic,Classic,0,1890,98,50,48,3.13,269.29
 Ammonite,MiniBoss,Modern,Balanced,0,1890,98,50,48,3.13,269.29
 Ammonite,MiniBoss,Challenge++,Dynamic,4,4380,157,70,76,8.04,18.44
-Ammonite,MiniBoss,Tactical,Tactical,3,4385,162,73,78,8.19,13.73
-Ammonite,MiniBoss,Hardcore,Tactical,6,6040,182,77,87,11.53,6.8
+Ammonite,MiniBoss,Tactical,Tactical,3,4301,162,72,78,7.98,13.73
+Ammonite,MiniBoss,Hardcore,Tactical,6,5924,182,75,87,11.18,6.8
 Ammonite,MiniBoss,Overdrive,Overdrive,5,5695,182,73,87,10.63,6.8
 Sample 1,MiniBoss,Classic,Classic,0,2100,104,48,56,3.44,269.29
 Sample 1,MiniBoss,Modern,Balanced,0,2100,104,48,56,3.44,269.29
 Sample 1,MiniBoss,Challenge++,Dynamic,4,4389,154,63,82,7.76,23.2
-Sample 1,MiniBoss,Tactical,Tactical,3,4394,159,66,84,7.89,16.22
-Sample 1,MiniBoss,Hardcore,Tactical,6,6051,178,69,94,11.05,7.56
+Sample 1,MiniBoss,Tactical,Tactical,3,4309,159,64,84,7.66,16.22
+Sample 1,MiniBoss,Hardcore,Tactical,6,5935,178,67,94,10.72,7.56
 Sample 1,MiniBoss,Overdrive,Overdrive,5,5706,178,66,94,10.25,7.56
 Sample 2,MiniBoss,Classic,Classic,0,2150,106,49,56,3.54,269.29
 Sample 2,MiniBoss,Modern,Balanced,0,2150,106,49,56,3.54,269.29
 Sample 2,MiniBoss,Challenge++,Dynamic,4,4493,157,64,82,7.98,18.44
-Sample 2,MiniBoss,Tactical,Tactical,3,4498,162,67,84,8.12,13.73
-Sample 2,MiniBoss,Hardcore,Tactical,6,6195,181,70,94,11.37,6.98
+Sample 2,MiniBoss,Tactical,Tactical,3,4412,162,66,84,7.93,13.73
+Sample 2,MiniBoss,Hardcore,Tactical,6,6076,181,69,94,11.09,6.98
 Sample 2,MiniBoss,Overdrive,Overdrive,5,5842,181,67,94,10.55,6.98
 Sample 3,MiniBoss,Classic,Classic,0,2240,108,50,58,3.7,269.29
 Sample 3,MiniBoss,Modern,Balanced,0,2240,108,50,58,3.7,269.29
 Sample 3,MiniBoss,Challenge++,Dynamic,4,4532,156,64,83,8.05,19.79
-Sample 3,MiniBoss,Tactical,Tactical,3,4537,161,67,85,8.19,14.47
-Sample 3,MiniBoss,Hardcore,Tactical,6,6249,180,70,95,11.47,7.16
+Sample 3,MiniBoss,Tactical,Tactical,3,4450,161,65,85,7.95,14.47
+Sample 3,MiniBoss,Hardcore,Tactical,6,6128,180,69,95,11.19,7.16
 Sample 3,MiniBoss,Overdrive,Overdrive,5,5892,180,67,96,10.64,7.16
 Sample 4,MiniBoss,Classic,Classic,0,2280,110,51,58,3.79,269.29
 Sample 4,MiniBoss,Modern,Balanced,0,2280,110,51,58,3.79,269.29
 Sample 4,MiniBoss,Challenge++,Dynamic,4,4613,159,66,83,8.29,16.22
-Sample 4,MiniBoss,Tactical,Tactical,3,4618,164,68,85,8.39,12.46
-Sample 4,MiniBoss,Hardcore,Tactical,6,6360,183,71,95,11.74,6.63
+Sample 4,MiniBoss,Tactical,Tactical,3,4529,164,67,85,8.18,12.46
+Sample 4,MiniBoss,Hardcore,Tactical,6,6238,183,70,95,11.45,6.63
 Sample 4,MiniBoss,Overdrive,Overdrive,5,5997,183,68,96,10.89,6.63
 Sample 7,MiniBoss,Classic,Classic,0,2390,112,52,60,3.99,269.29
 Sample 7,MiniBoss,Modern,Balanced,0,2390,112,52,60,3.99,269.29
 Sample 7,MiniBoss,Challenge++,Dynamic,4,4685,158,65,84,8.37,17.25
-Sample 7,MiniBoss,Tactical,Tactical,3,4690,163,68,86,8.52,13.07
-Sample 7,MiniBoss,Hardcore,Tactical,6,6460,182,71,96,11.93,6.8
+Sample 7,MiniBoss,Tactical,Tactical,3,4600,163,67,86,8.31,13.07
+Sample 7,MiniBoss,Hardcore,Tactical,6,6336,182,70,96,11.63,6.8
 Sample 7,MiniBoss,Overdrive,Overdrive,5,6091,182,68,97,11.06,6.8
 Sample 8,MiniBoss,Classic,Classic,0,2440,114,53,60,4.1,269.29
 Sample 8,MiniBoss,Modern,Balanced,0,2440,114,53,60,4.1,269.29
 Sample 8,MiniBoss,Challenge++,Dynamic,4,4783,161,67,84,8.64,14.47
-Sample 8,MiniBoss,Tactical,Tactical,3,4789,166,69,86,8.74,11.41
-Sample 8,MiniBoss,Hardcore,Tactical,6,6595,185,73,96,12.31,6.32
+Sample 8,MiniBoss,Tactical,Tactical,3,4696,166,68,86,8.53,11.41
+Sample 8,MiniBoss,Hardcore,Tactical,6,6468,185,71,96,11.94,6.32
 Sample 8,MiniBoss,Overdrive,Overdrive,5,6219,185,69,97,11.35,6.32
 Sample 9,MiniBoss,Classic,Classic,0,2520,116,54,62,4.25,269.29
 Sample 9,MiniBoss,Modern,Balanced,0,2520,116,54,62,4.25,269.29
 Sample 9,MiniBoss,Challenge++,Dynamic,4,4790,159,67,84,8.65,16.22
-Sample 9,MiniBoss,Tactical,Tactical,3,4796,165,69,87,8.76,11.91
-Sample 9,MiniBoss,Hardcore,Tactical,6,6605,184,73,97,12.33,6.47
+Sample 9,MiniBoss,Tactical,Tactical,3,4704,165,68,87,8.54,11.91
+Sample 9,MiniBoss,Hardcore,Tactical,6,6478,184,71,97,11.96,6.47
 Sample 9,MiniBoss,Overdrive,Overdrive,5,6229,184,69,98,11.37,6.47
 Sample 10,MiniBoss,Classic,Classic,0,2580,118,55,64,4.37,269.29
 Sample 10,MiniBoss,Modern,Balanced,0,2580,118,55,64,4.37,269.29
 Sample 10,MiniBoss,Challenge++,Dynamic,4,4905,162,68,87,8.91,13.73
-Sample 10,MiniBoss,Tactical,Tactical,3,4910,167,70,90,9.01,10.94
-Sample 10,MiniBoss,Hardcore,Tactical,6,6763,187,74,101,12.7,6.04
+Sample 10,MiniBoss,Tactical,Tactical,3,4816,167,69,90,8.79,10.94
+Sample 10,MiniBoss,Hardcore,Tactical,6,6633,187,72,101,12.31,6.04
 Sample 10,MiniBoss,Overdrive,Overdrive,5,6377,187,71,101,11.77,6.04
 Manmo,MiniBoss,Classic,Classic,0,2900,124,58,58,4.99,269.29
 Manmo,MiniBoss,Modern,Balanced,0,2900,124,58,58,4.99,269.29
 Manmo,MiniBoss,Challenge++,Dynamic,4,5197,163,69,76,9.49,13.07
-Manmo,MiniBoss,Tactical,Tactical,3,5203,168,71,78,9.6,10.52
-Manmo,MiniBoss,Hardcore,Tactical,6,7166,188,75,87,13.53,5.9
+Manmo,MiniBoss,Tactical,Tactical,3,5103,168,70,78,9.37,10.52
+Manmo,MiniBoss,Hardcore,Tactical,6,7028,188,73,87,13.12,5.9
 Manmo,MiniBoss,Overdrive,Overdrive,5,6758,188,72,87,12.54,5.9
 Huge Slug,MiniBoss,Classic,Classic,0,2820,122,56,56,4.81,269.29
 Huge Slug,MiniBoss,Modern,Balanced,0,2820,122,56,56,4.81,269.29
 Huge Slug,MiniBoss,Challenge++,Dynamic,4,5054,160,66,73,9.08,15.29
-Huge Slug,MiniBoss,Tactical,Tactical,3,5060,165,69,75,9.24,11.91
-Huge Slug,MiniBoss,Hardcore,Tactical,6,6969,185,72,84,12.94,6.32
+Huge Slug,MiniBoss,Tactical,Tactical,3,4962,165,68,75,9.01,11.91
+Huge Slug,MiniBoss,Hardcore,Tactical,6,6835,185,71,84,12.62,6.32
 Huge Slug,MiniBoss,Overdrive,Overdrive,5,6571,185,69,84,12.0,6.32
 Shroom,MiniBoss,Classic,Classic,0,2980,124,58,66,5.13,269.29
 Shroom,MiniBoss,Modern,Balanced,0,2980,124,58,66,5.13,269.29
 Shroom,MiniBoss,Challenge++,Dynamic,4,5191,159,67,84,9.37,16.22
-Shroom,MiniBoss,Tactical,Tactical,3,5197,164,70,87,9.54,12.46
-Shroom,MiniBoss,Hardcore,Tactical,6,7158,184,73,97,13.36,6.47
+Shroom,MiniBoss,Tactical,Tactical,3,5097,164,69,87,9.31,12.46
+Shroom,MiniBoss,Hardcore,Tactical,6,7020,184,72,97,13.03,6.47
 Shroom,MiniBoss,Overdrive,Overdrive,5,6750,184,70,97,12.39,6.47
 Goo Titan,MiniBoss,Classic,Classic,0,3100,128,60,62,5.39,269.29
 Goo Titan,MiniBoss,Modern,Balanced,0,3100,128,60,62,5.39,269.29
 Goo Titan,MiniBoss,Challenge++,Dynamic,4,5400,164,70,79,9.91,12.46
-Goo Titan,MiniBoss,Tactical,Tactical,3,5407,170,72,82,10.04,9.75
-Goo Titan,MiniBoss,Hardcore,Tactical,6,7446,190,76,91,14.14,5.66
+Goo Titan,MiniBoss,Tactical,Tactical,3,5303,170,71,82,9.79,9.75
+Goo Titan,MiniBoss,Hardcore,Tactical,6,7303,190,74,91,13.71,5.66
 Goo Titan,MiniBoss,Overdrive,Overdrive,5,7022,190,73,91,13.11,5.66
 Nue (Cave),MajorBoss,Classic,Classic,0,420,44,20,22,0.6,269.29
 Nue (Cave),MajorBoss,Modern,Balanced,0,420,44,20,22,0.6,269.29
 Nue (Cave),MajorBoss,Challenge++,Dynamic,4,4754,241,82,111,9.35,2.73
-Nue (Cave),MajorBoss,Tactical,Tactical,3,4760,249,85,114,9.53,2.53
-Nue (Cave),MajorBoss,Hardcore,Tactical,6,6555,278,89,128,13.44,1.99
+Nue (Cave),MajorBoss,Tactical,Tactical,3,4668,249,83,114,9.23,2.53
+Nue (Cave),MajorBoss,Hardcore,Tactical,6,6429,278,87,128,13.02,1.99
 Nue (Cave),MajorBoss,Overdrive,Overdrive,5,6182,278,85,128,12.37,1.99
 Balio & Sunder (Capture),MajorBoss,Classic,Classic,0,940,66,30,34,1.41,269.29
 Balio & Sunder (Capture),MajorBoss,Modern,Balanced,0,940,66,30,34,1.41,269.29
 Balio & Sunder (Capture),MajorBoss,Challenge++,Dynamic,4,4762,194,71,95,8.79,5.22
-Balio & Sunder (Capture),MajorBoss,Tactical,Tactical,3,4767,200,74,98,8.95,4.67
-Balio & Sunder (Capture),MajorBoss,Hardcore,Tactical,6,6566,224,78,109,12.61,3.3
+Balio & Sunder (Capture),MajorBoss,Tactical,Tactical,3,4676,200,73,98,8.73,4.67
+Balio & Sunder (Capture),MajorBoss,Hardcore,Tactical,6,6440,224,76,109,12.23,3.3
 Balio & Sunder (Capture),MajorBoss,Overdrive,Overdrive,5,6191,224,74,109,11.62,3.3
 Balio & Sunder (Rescue),MajorBoss,Classic,Classic,0,1100,72,34,38,1.69,269.29
 Balio & Sunder (Rescue),MajorBoss,Modern,Balanced,0,1100,72,34,38,1.69,269.29
 Balio & Sunder (Rescue),MajorBoss,Challenge++,Dynamic,4,4861,190,74,96,9.12,5.66
-Balio & Sunder (Rescue),MajorBoss,Tactical,Tactical,3,4866,196,77,99,9.29,5.02
-Balio & Sunder (Rescue),MajorBoss,Hardcore,Tactical,6,6702,219,80,111,13.02,3.52
+Balio & Sunder (Rescue),MajorBoss,Tactical,Tactical,3,4773,196,75,99,9.01,5.02
+Balio & Sunder (Rescue),MajorBoss,Hardcore,Tactical,6,6573,219,79,111,12.7,3.52
 Balio & Sunder (Rescue),MajorBoss,Overdrive,Overdrive,5,6320,220,77,111,12.07,3.47
 Stallion,MajorBoss,Classic,Classic,0,1550,84,38,46,2.42,269.29
 Stallion,MajorBoss,Modern,Balanced,0,1550,84,38,46,2.42,269.29
 Stallion,MajorBoss,Challenge++,Dynamic,4,5427,185,71,98,10.02,6.32
-Stallion,MajorBoss,Tactical,Tactical,3,5433,191,73,101,10.14,5.54
-Stallion,MajorBoss,Hardcore,Tactical,6,7483,214,77,113,14.29,3.76
+Stallion,MajorBoss,Tactical,Tactical,3,5329,191,72,101,9.89,5.54
+Stallion,MajorBoss,Hardcore,Tactical,6,7339,214,75,113,13.85,3.76
 Stallion,MajorBoss,Overdrive,Overdrive,5,7056,214,73,113,13.17,3.76
 Gazer,MajorBoss,Classic,Classic,0,2100,98,44,54,3.37,269.29
 Gazer,MajorBoss,Modern,Balanced,0,2100,98,44,54,3.37,269.29
 Gazer,MajorBoss,Challenge++,Dynamic,4,6057,186,72,100,11.24,6.18
-Gazer,MajorBoss,Tactical,Tactical,3,6064,192,74,103,11.38,5.43
-Gazer,MajorBoss,Hardcore,Tactical,6,8352,214,78,115,16.04,3.76
+Gazer,MajorBoss,Tactical,Tactical,3,5948,192,73,103,11.1,5.43
+Gazer,MajorBoss,Hardcore,Tactical,6,8191,214,77,115,15.64,3.76
 Gazer,MajorBoss,Overdrive,Overdrive,5,7876,215,75,115,14.87,3.71
 Dolphin,MajorBoss,Classic,Classic,0,2400,108,48,58,3.93,269.29
 Dolphin,MajorBoss,Modern,Balanced,0,2400,108,48,58,3.93,269.29
 Dolphin,MajorBoss,Challenge++,Dynamic,4,6352,191,74,100,11.92,5.54
-Dolphin,MajorBoss,Tactical,Tactical,3,6360,198,77,104,12.14,4.84
-Dolphin,MajorBoss,Hardcore,Tactical,6,8759,221,80,116,17.02,3.43
+Dolphin,MajorBoss,Tactical,Tactical,3,6237,198,75,104,11.77,4.84
+Dolphin,MajorBoss,Hardcore,Tactical,6,8590,221,79,116,16.59,3.43
 Dolphin,MajorBoss,Overdrive,Overdrive,5,8259,221,77,116,15.77,3.43
 Mikba,MajorBoss,Classic,Classic,0,2800,118,52,64,4.68,269.29
 Mikba,MajorBoss,Modern,Balanced,0,2800,118,52,64,4.68,269.29
 Mikba,MajorBoss,Challenge++,Dynamic,4,6841,197,76,105,12.99,4.93
-Mikba,MajorBoss,Tactical,Tactical,3,6849,203,79,108,13.23,4.44
-Mikba,MajorBoss,Hardcore,Tactical,6,9433,227,83,121,18.65,3.18
+Mikba,MajorBoss,Tactical,Tactical,3,6717,203,77,108,12.83,4.44
+Mikba,MajorBoss,Hardcore,Tactical,6,9251,227,81,121,18.08,3.18
 Mikba,MajorBoss,Overdrive,Overdrive,5,8895,227,79,121,17.18,3.18
 Gaist,MajorBoss,Classic,Classic,0,3250,128,56,70,5.54,269.29
 Gaist,MajorBoss,Modern,Balanced,0,3250,128,56,70,5.54,269.29
 Gaist,MajorBoss,Challenge++,Dynamic,4,7109,196,76,105,13.5,5.02
-Gaist,MajorBoss,Tactical,Tactical,3,7118,202,79,109,13.75,4.52
-Gaist,MajorBoss,Hardcore,Tactical,6,9803,226,83,122,19.38,3.22
+Gaist,MajorBoss,Tactical,Tactical,3,6981,202,77,109,13.33,4.52
+Gaist,MajorBoss,Hardcore,Tactical,6,9614,226,81,122,18.79,3.22
 Gaist,MajorBoss,Overdrive,Overdrive,5,9244,226,79,122,17.86,3.22
 Elder,MajorBoss,Classic,Classic,0,3800,140,62,82,6.68,269.29
 Elder,MajorBoss,Modern,Balanced,0,3800,140,62,82,6.68,269.29
 Elder,MajorBoss,Challenge++,Dynamic,4,7514,198,78,115,14.43,4.84
-Elder,MajorBoss,Tactical,Tactical,3,7523,204,81,118,14.7,4.37
-Elder,MajorBoss,Hardcore,Tactical,6,10361,229,85,132,20.73,3.11
+Elder,MajorBoss,Tactical,Tactical,3,7378,204,80,118,14.33,4.37
+Elder,MajorBoss,Hardcore,Tactical,6,10162,229,84,132,20.21,3.11
 Elder,MajorBoss,Overdrive,Overdrive,5,9770,229,82,133,19.21,3.11
 Chimera,MajorBoss,Classic,Classic,0,4100,146,66,84,7.36,74.65
 Chimera,MajorBoss,Modern,Balanced,0,4100,146,66,84,7.36,74.65
 Chimera,MajorBoss,Challenge++,Dynamic,4,7615,197,80,112,14.79,4.93
-Chimera,MajorBoss,Tactical,Tactical,3,7624,203,83,116,15.08,4.44
-Chimera,MajorBoss,Hardcore,Tactical,6,10500,227,87,130,21.27,3.18
+Chimera,MajorBoss,Tactical,Tactical,3,7477,203,81,116,14.61,4.44
+Chimera,MajorBoss,Hardcore,Tactical,6,10298,227,85,130,20.61,3.18
 Chimera,MajorBoss,Overdrive,Overdrive,5,9901,227,83,130,19.58,3.18
 Arwan,MajorBoss,Classic,Classic,0,4350,150,68,88,7.9,35.4
 Arwan,MajorBoss,Modern,Balanced,0,4350,150,68,88,7.9,35.4
 Arwan,MajorBoss,Challenge++,Dynamic,4,7839,197,81,115,15.32,4.93
-Arwan,MajorBoss,Tactical,Tactical,3,7848,204,84,119,15.61,4.37
-Arwan,MajorBoss,Hardcore,Tactical,6,10809,228,88,133,22.03,3.15
+Arwan,MajorBoss,Tactical,Tactical,3,7697,204,82,119,15.13,4.37
+Arwan,MajorBoss,Hardcore,Tactical,6,10601,228,86,133,21.34,3.15
 Arwan,MajorBoss,Overdrive,Overdrive,5,10193,228,84,133,20.28,3.15
-Dragon Lord,MajorBoss,Classic,Classic,0,4600,154,70,92,8.44,23.2
-Dragon Lord,MajorBoss,Modern,Balanced,0,4600,154,70,92,8.44,23.2
-Dragon Lord,MajorBoss,Challenge++,Dynamic,4,8050,198,81,118,15.73,4.84
-Dragon Lord,MajorBoss,Tactical,Tactical,3,8059,204,85,121,16.13,4.37
-Dragon Lord,MajorBoss,Hardcore,Tactical,6,11100,229,89,136,22.76,3.11
-Dragon Lord,MajorBoss,Overdrive,Overdrive,5,10467,229,85,136,20.95,3.11
-Myria,MajorBoss,Classic,Classic,0,5200,162,74,98,9.76,13.73
-Myria,MajorBoss,Modern,Balanced,0,5200,162,74,98,9.76,13.73
-Myria,MajorBoss,Challenge++,Dynamic,4,8599,199,83,120,17.0,4.76
-Myria,MajorBoss,Tactical,Tactical,3,8609,206,86,124,17.33,4.23
-Myria,MajorBoss,Hardcore,Tactical,6,11857,230,90,139,24.46,3.07
-Myria,MajorBoss,Overdrive,Overdrive,5,11181,230,86,139,22.51,3.07
+Dragon Lord,SuperBoss,Classic,Classic,0,18000,154,70,92,33.04,23.2
+Dragon Lord,SuperBoss,Modern,Balanced,0,18000,154,70,92,33.04,23.2
+Dragon Lord,SuperBoss,Challenge++,Dynamic,4,31642,199,82,118,62.2,4.76
+Dragon Lord,SuperBoss,Tactical,Tactical,3,31070,205,83,122,61.44,4.3
+Dragon Lord,SuperBoss,Hardcore,Tactical,6,32767,229,87,136,66.37,3.11
+Dragon Lord,SuperBoss,Overdrive,Overdrive,5,32767,229,85,136,65.57,3.11
+Myria,SuperBoss,Classic,Classic,0,20000,162,74,98,37.54,13.73
+Myria,SuperBoss,Modern,Balanced,0,20000,162,74,98,37.54,13.73
+Myria,SuperBoss,Challenge++,Dynamic,4,32767,200,83,120,64.79,4.67
+Myria,SuperBoss,Tactical,Tactical,3,32559,206,85,124,65.16,4.23
+Myria,SuperBoss,Hardcore,Tactical,6,32767,230,89,139,67.18,3.07
+Myria,SuperBoss,Overdrive,Overdrive,5,32767,231,86,139,65.97,3.04
 Goo King,SuperBoss,Classic,Classic,0,5900,166,78,112,11.33,11.41
 Goo King,SuperBoss,Modern,Balanced,0,5900,166,78,112,11.33,11.41
 Goo King,SuperBoss,Challenge++,Dynamic,4,9628,202,87,136,19.5,4.52
-Goo King,SuperBoss,Tactical,Tactical,3,9639,209,90,140,19.89,4.04
-Goo King,SuperBoss,Hardcore,Tactical,6,13275,233,94,157,28.08,2.97
+Goo King,SuperBoss,Tactical,Tactical,3,9453,209,88,140,19.26,4.04
+Goo King,SuperBoss,Hardcore,Tactical,6,13020,233,93,157,27.37,2.97
 Goo King,SuperBoss,Overdrive,Overdrive,5,12518,234,90,157,25.83,2.94
 ArchMage,SuperBoss,Classic,Classic,0,6800,178,86,132,13.69,7.56
 ArchMage,SuperBoss,Modern,Balanced,0,6800,178,86,132,13.69,7.56
 ArchMage,SuperBoss,Challenge++,Dynamic,4,10839,213,94,158,22.93,3.81
-ArchMage,SuperBoss,Tactical,Tactical,3,10852,220,98,163,23.55,3.47
-ArchMage,SuperBoss,Hardcore,Tactical,6,14945,246,102,182,33.31,2.6
+ArchMage,SuperBoss,Tactical,Tactical,3,10643,220,96,163,22.8,3.47
+ArchMage,SuperBoss,Hardcore,Tactical,6,14658,246,100,182,32.24,2.6
 ArchMage,SuperBoss,Overdrive,Overdrive,5,14093,246,98,182,30.59,2.6
 Berserker,SuperBoss,Classic,Classic,0,7600,198,88,88,15.49,4.84
 Berserker,SuperBoss,Modern,Balanced,0,7600,198,88,88,15.49,4.84
 Berserker,SuperBoss,Challenge++,Dynamic,4,12114,237,96,105,25.96,2.85
-Berserker,SuperBoss,Tactical,Tactical,3,12128,244,100,108,26.67,2.65
-Berserker,SuperBoss,Hardcore,Tactical,6,16704,273,105,121,37.99,2.06
+Berserker,SuperBoss,Tactical,Tactical,3,11895,244,98,108,25.82,2.65
+Berserker,SuperBoss,Hardcore,Tactical,6,16383,273,103,121,36.76,2.06
 Berserker,SuperBoss,Overdrive,Overdrive,5,15751,274,100,121,34.64,2.05
 Drak,SuperBoss,Classic,Classic,0,8400,192,92,124,17.55,5.43
 Drak,SuperBoss,Modern,Balanced,0,8400,192,92,124,17.55,5.43
 Drak,SuperBoss,Challenge++,Dynamic,4,13085,226,99,146,28.59,3.22
-Drak,SuperBoss,Tactical,Tactical,3,13100,233,103,150,29.39,2.97
-Drak,SuperBoss,Hardcore,Tactical,6,18042,260,108,168,41.89,2.29
+Drak,SuperBoss,Tactical,Tactical,3,12848,233,101,150,28.44,2.97
+Drak,SuperBoss,Hardcore,Tactical,6,17695,260,106,168,40.52,2.29
 Drak,SuperBoss,Overdrive,Overdrive,5,17013,261,103,168,38.17,2.27
 Lava Man,SuperBoss,Classic,Classic,0,9100,204,96,118,19.5,4.37
 Lava Man,SuperBoss,Modern,Balanced,0,9100,204,96,118,19.5,4.37
 Lava Man,SuperBoss,Challenge++,Dynamic,4,13963,237,102,137,31.12,2.85
-Lava Man,SuperBoss,Tactical,Tactical,3,13979,245,106,141,32.01,2.62
-Lava Man,SuperBoss,Hardcore,Tactical,6,19253,273,111,158,45.65,2.06
+Lava Man,SuperBoss,Tactical,Tactical,3,13710,245,104,141,30.97,2.62
+Lava Man,SuperBoss,Hardcore,Tactical,6,18883,273,109,158,44.15,2.06
 Lava Man,SuperBoss,Overdrive,Overdrive,5,18155,274,107,158,41.86,2.05
 Mage Lord,SuperBoss,Classic,Classic,0,9600,198,98,146,20.84,4.84
 Mage Lord,SuperBoss,Modern,Balanced,0,9600,198,98,146,20.84,4.84
 Mage Lord,SuperBoss,Challenge++,Dynamic,4,14512,227,103,168,32.56,3.18
-Mage Lord,SuperBoss,Tactical,Tactical,3,14529,235,107,173,33.5,2.91
-Mage Lord,SuperBoss,Hardcore,Tactical,6,20010,262,113,194,48.13,2.25
+Mage Lord,SuperBoss,Tactical,Tactical,3,14250,235,105,173,32.41,2.91
+Mage Lord,SuperBoss,Hardcore,Tactical,6,19625,262,110,194,46.21,2.25
 Mage Lord,SuperBoss,Overdrive,Overdrive,5,18869,263,108,194,43.81,2.23

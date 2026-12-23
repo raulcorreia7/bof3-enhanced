@@ -300,7 +300,9 @@ def main(argv=None) -> int:
         proof = action(args, directory, spec, binary, disc)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"{error}\nCheckpoint evidence directory: {directory}\n")
-    print(f"{args.checkpoint}: {proof['rows']} matching VBlanks ({proof['first']} to {proof['last']})")
+    print(
+        f"{args.checkpoint}: {proof['rows']} matching VBlanks ({proof['first']} to {proof['last']})"
+    )
     print(f"Manifest: {directory / 'manifest.json'}")
     print(f"Evidence: {directory / proof['evidence']}")
     return 0

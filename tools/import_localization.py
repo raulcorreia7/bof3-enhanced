@@ -191,7 +191,11 @@ def _flatten_toml(table: dict[str, object], prefix: str, out: dict[str, str]) ->
 
 
 def _decode_bytes(raw: bytes, region: str, encoding_override: str | None) -> str:
-    candidates = (encoding_override,) if encoding_override else REGION_ENCODINGS.get(region, ("utf-8-sig", "cp1252"))
+    candidates = (
+        (encoding_override,)
+        if encoding_override
+        else REGION_ENCODINGS.get(region, ("utf-8-sig", "cp1252"))
+    )
     last_error: Exception | None = None
     for enc in candidates:
         try:
@@ -218,7 +222,16 @@ def _detect_iso_layout(handle) -> tuple[int, int, str]:
     return (2048, 0, "ISO9660/2048")
 
 
-def _walk_iso_dir(handle, lba: int, size: int, sector_size: int, user_offset: int, prefix: str, out: list[str], depth: int = 0) -> None:
+def _walk_iso_dir(
+    handle,
+    lba: int,
+    size: int,
+    sector_size: int,
+    user_offset: int,
+    prefix: str,
+    out: list[str],
+    depth: int = 0,
+) -> None:
     if depth > 6 or size <= 0 or size > 4 * 1024 * 1024:
         return
     remaining = size
@@ -252,7 +265,9 @@ def _walk_iso_dir(handle, lba: int, size: int, sector_size: int, user_offset: in
         name = raw_name.decode("ascii", errors="ignore").split(";", 1)[0]
         rel = f"{prefix}/{name}" if prefix else name
         if flags & 0x02:
-            _walk_iso_dir(handle, extent_lba, data_len, sector_size, user_offset, rel, out, depth + 1)
+            _walk_iso_dir(
+                handle, extent_lba, data_len, sector_size, user_offset, rel, out, depth + 1
+            )
         else:
             out.append(rel)
 
@@ -310,7 +325,9 @@ def _load_toml_file(path: Path, out: dict[str, str]) -> list[str]:
     return errors
 
 
-def _load_kv_file(path: Path, region: str, encoding_override: str | None, out: dict[str, str]) -> list[str]:
+def _load_kv_file(
+    path: Path, region: str, encoding_override: str | None, out: dict[str, str]
+) -> list[str]:
     try:
         text = _decode_bytes(path.read_bytes(), region, encoding_override)
     except ValueError as exc:
@@ -342,7 +359,9 @@ def _load_kv_file(path: Path, region: str, encoding_override: str | None, out: d
     return errors
 
 
-def _load_json_file(path: Path, region: str, encoding_override: str | None, out: dict[str, str]) -> list[str]:
+def _load_json_file(
+    path: Path, region: str, encoding_override: str | None, out: dict[str, str]
+) -> list[str]:
     try:
         text = _decode_bytes(path.read_bytes(), region, encoding_override)
         parsed = json.loads(text)
@@ -353,7 +372,9 @@ def _load_json_file(path: Path, region: str, encoding_override: str | None, out:
     return _flatten_toml(parsed, "", out)
 
 
-def load_source_entries(source: Path, region: str, encoding_override: str | None) -> tuple[dict[str, str], list[str]]:
+def load_source_entries(
+    source: Path, region: str, encoding_override: str | None
+) -> tuple[dict[str, str], list[str]]:
     """Load entries from a TOML/JSON/TSV/TXT/CFG directory or single file."""
     entries: dict[str, str] = {}
     errors: list[str] = []
@@ -374,7 +395,9 @@ def validate_hex_font(font_bytes: bytes) -> list[str]:
         return [f"font exceeds valid bounds (1..{MAX_FONT_BYTES} bytes)"]
     seen: set[int] = set()
     errors: list[str] = []
-    for line_no, raw in enumerate(font_bytes.decode("ascii", errors="strict").splitlines(), start=1):
+    for line_no, raw in enumerate(
+        font_bytes.decode("ascii", errors="strict").splitlines(), start=1
+    ):
         if not raw or raw.startswith("#"):
             continue
         match = HEX_LINE_RE.fullmatch(raw)
@@ -492,7 +515,12 @@ def _print_errors(errors: list[str]) -> int:
 
 
 def _write_locale_pack(
-    out_path: Path, pack_id: str, pack_name: str, lang: str, entries: dict[str, str], font_bytes: bytes | None
+    out_path: Path,
+    pack_id: str,
+    pack_name: str,
+    lang: str,
+    entries: dict[str, str],
+    font_bytes: bytes | None,
 ) -> None:
     ui_entries, modular = _partition_entries(entries)
     manifest = (
@@ -508,7 +536,10 @@ def _write_locale_pack(
     ]
     for rel_name, table_entries in sorted(modular.items()):
         pack_files.append(
-            (f"assets/localizations/{rel_name}", _render_catalog_toml(table_entries, f"{lang} {rel_name}"))
+            (
+                f"assets/localizations/{rel_name}",
+                _render_catalog_toml(table_entries, f"{lang} {rel_name}"),
+            )
         )
     if font_bytes is not None:
         pack_files.append(("assets/localization.hex", font_bytes))
@@ -560,7 +591,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Import user-supplied regional BOF3 disc/PC-port text into a .pk4 locale pack."
     )
-    parser.add_argument("--source", required=True, help="Regional disc image (.bin/.iso) or extracted text dir/file")
+    parser.add_argument(
+        "--source", required=True, help="Regional disc image (.bin/.iso) or extracted text dir/file"
+    )
     parser.add_argument(
         "--region",
         choices=sorted(REGION_DEFAULT_LANG),
@@ -568,11 +601,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--lang", help="Target BCP-47 locale tag (e.g. de-DE, fr-FR, zh-CN)")
     parser.add_argument("--name", help="Display name written to mod.toml")
-    parser.add_argument("--encoding", help="Override source text encoding (utf-8-sig, cp936, big5, cp932, cp1252)")
-    parser.add_argument("--reference", help="Reference US exported TOML directory for control-code parity checks")
+    parser.add_argument(
+        "--encoding", help="Override source text encoding (utf-8-sig, cp936, big5, cp932, cp1252)"
+    )
+    parser.add_argument(
+        "--reference", help="Reference US exported TOML directory for control-code parity checks"
+    )
     parser.add_argument("--font", help="Optional Unifont .hex bitmap font to bundle")
     parser.add_argument("--out", help="Output .pk4 path (default: bof3-locale-<lang>.pk4)")
-    parser.add_argument("--validate-only", action="store_true", help="Validate inputs without writing a .pk4")
+    parser.add_argument(
+        "--validate-only", action="store_true", help="Validate inputs without writing a .pk4"
+    )
     return parser.parse_args(argv)
 
 
