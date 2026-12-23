@@ -275,6 +275,13 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
             runtime/input_hotplug_test.cpp
         LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3
     )
+    bof3_add_test(
+        mechanics_sim_test
+        DOCTEST
+        runtime/engine_test_mechanics_sim.cpp
+        LIBS bof3_core
+    )
+    target_include_directories(mechanics_sim_test PRIVATE "${PROJECT_SOURCE_DIR}/src/api")
     # The hotplug test measures an 8 ms wall-clock budget per frame.
     set_tests_properties(engine_test PROPERTIES RUN_SERIAL TRUE)
     if(BOF3_SIM)

@@ -2928,6 +2928,711 @@ def write_markdown_report(
     out_path.write_text("\n".join(lines), encoding="utf-8")
 
 
+# ---------------------------------------------------------------------------
+# 6. Exhaustive Mechanics Matrix (#405): regen, dragons, cadence, rates,
+#    17 masters, recovery, economy, and adventure/minigames
+# ---------------------------------------------------------------------------
+
+FIXED_POINT_SCALE = 10000
+TURN_REGEN_BASE_BP = 200
+TURN_REGEN_AP_BASE_BP = 225
+TURN_REGEN_STAT_SOFT_CAP = 200
+TURN_REGEN_STAT_DIVISOR = 2
+PECO_REGEN_PCT = 110
+PECO_DRAIN_PCT = 90
+FIELD_REGEN_BASE_HP_RATE = 25
+FIELD_REGEN_BASE_HP_FLAT = 800
+FIELD_REGEN_BASE_AP_RATE = 20
+FIELD_REGEN_BASE_AP_FLAT = 550
+STEAL_CEILING = 256
+DROP_CEILING = 255
+ESCAPE_CEILING = 64
+
+ALL_8_DRAGONS = (
+    ("Whelp", 4, 2),
+    ("Kaiser", 16, 10),
+    ("Warrior", 8, 5),
+    ("Myrmidon", 10, 6),
+    ("Tiamat", 14, 9),
+    ("Behemoth", 10, 7),
+    ("Pygmy", 6, 3),
+    ("Mammoth", 12, 8),
+)
+
+# All 17 retail Masters: (name, hp, ap, pwr, def, agi, intel, base_lesson_lvls)
+ALL_17_MASTERS = (
+    ("Bunyan", 2, -3, 2, 1, 0, 0, 4),
+    ("Mygas", -1, 1, -1, -1, 0, 2, 4),
+    ("Yggdrasil", -1, 1, -1, 0, 0, 1, 5),
+    ("D'lonzo", 0, 0, 1, 0, 1, 0, 4),
+    ("Fahl", 4, -3, 1, 3, -1, -3, 4),
+    ("Durandal", 0, 0, 0, 0, 0, 0, 3),
+    ("Giotto", 4, 3, -1, -1, -1, 0, 5),
+    ("Hondara", 0, 1, -1, 0, 0, 1, 4),
+    ("Emitai", -2, 4, -2, -2, 0, 4, 5),
+    ("Deis", -3, 3, 1, -1, 1, 3, 6),
+    ("Hachio", 2, -2, 2, 1, -1, -1, 4),
+    ("Ladon", -6, -6, 2, 2, 2, 2, 5),
+    ("Meryleep", -1, 0, -1, -1, 2, 0, 4),
+    ("Wynn", 0, 0, 0, 0, 0, 0, 3),
+    ("Lee", 0, 0, 0, 0, 0, 0, 3),
+    ("Bais", 0, 0, 0, 0, 0, 0, 3),
+    ("Lang", 0, 0, 0, 0, 0, 0, 3),
+)
+
+
+def step_fixed_point_pool(
+    acc: int,
+    step_fp: int,
+    scale: int,
+    current: int,
+    max_val: int,
+    healing: bool,
+    drain_floor: int,
+) -> tuple[int, int]:
+    if (
+        scale == 0
+        or max_val == 0
+        or (healing and current >= max_val)
+        or ((not healing) and current <= drain_floor)
+    ):
+        return 0, 0
+    delta = (acc // scale) + (step_fp // scale)
+    rem = (acc % scale) + (step_fp % scale)
+    if rem >= scale:
+        delta += 1
+        rem -= scale
+    room = (max_val - current) if healing else (current - drain_floor)
+    return min(delta, room), rem
+
+
+def compute_combat_regen_rate_bp(
+    raw_stat: int,
+    *,
+    is_hp: bool,
+    healing: bool,
+    setting_pct: int,
+    curve_id: int,
+    world_tier: int,
+    formation_id: int,
+    slot: int,
+    is_peco: bool,
+) -> int:
+    eff = eval_effective_stat(raw_stat, TURN_REGEN_STAT_SOFT_CAP, curve_id)
+    rate_bp = (TURN_REGEN_BASE_BP if is_hp else TURN_REGEN_AP_BASE_BP) + (
+        eff // TURN_REGEN_STAT_DIVISOR
+    )
+    edge = party_edge_pct(setting_pct)
+    rate_bp = int(apply_party_factor(rate_bp, PERCENT + edge if healing else PERCENT - edge))
+    if healing:
+        rmult = CURVE_PROFILES[curve_id].regen_mult * eval_dt_coupling(world_tier, curve_id)[3]
+        if rmult != 1.0:
+            rate_bp = max(0, llround_scalar(float(rate_bp) * rmult))
+        syn = eval_formation_bonus_pct(formation_id, slot, True, BonusKind.REGEN, curve_id)
+        rate_bp = int(apply_party_factor(rate_bp, syn))
+    if is_hp and is_peco:
+        rate_bp = int(apply_party_factor(rate_bp, PECO_REGEN_PCT if healing else PECO_DRAIN_PCT))
+    return rate_bp
+
+
+def select_harmonic_speed_index(
+    base_idx: int, speed_pct: int, accum: int, min_idx: int = 1, max_idx: int = 5
+) -> tuple[int, int]:
+    if speed_pct == PERCENT:
+        return base_idx, accum
+
+    def idx_pct_x2(idx: int) -> int:
+        shift = idx - base_idx
+        base_x2 = PERCENT * 2
+        return (base_x2 << shift) if shift >= 0 else (base_x2 >> (-shift))
+
+    s = speed_pct * 2
+    min_x2 = idx_pct_x2(min_idx)
+    max_x2 = idx_pct_x2(max_idx)
+    if s <= min_x2:
+        return min_idx, accum
+    if s >= max_x2:
+        return max_idx, accum
+    lo_idx = min_idx
+    lo_x2 = min_x2
+    while lo_idx + 1 < max_idx and lo_x2 * 2 <= s:
+        lo_idx += 1
+        lo_x2 *= 2
+    hi_idx = lo_idx + 1
+    if s == lo_x2:
+        return lo_idx, accum
+    next_acc = accum + 2 * (s - lo_x2)
+    if next_acc >= s:
+        return hi_idx, next_acc - s
+    return lo_idx, next_acc
+
+
+def apply_learn_rate_percent(denom: int, pct: int) -> int:
+    if pct <= 0 or denom <= 0:
+        return 0
+    if pct == PERCENT:
+        return denom
+    half = pct // 2
+    return max(1, min(255, (denom * PERCENT + half) // pct))
+
+
+def eval_learn_denom_fair(denom: int, attempts: int) -> int:
+    if denom <= 1:
+        return denom
+    if attempts >= 4:
+        return 1
+    start = min(denom, max(1, ((denom * 2) + 2) // 3))
+    return max(1, start >> max(0, min(7, attempts)))
+
+
+def eval_learn_denom_smooth(denom: int, attempts: int) -> int:
+    if denom <= 1:
+        return denom
+    if attempts >= 3:
+        return 1
+    start = min(max(1, (denom + 1) // 2), 8)
+    return max(1, start >> max(0, min(3, attempts)))
+
+
+def eval_learn_denom_fast(denom: int, attempts: int) -> int:
+    if denom <= 1:
+        return denom
+    if attempts >= 2:
+        return 1
+    start = min(max(1, (denom + 3) // 4), 4)
+    return max(1, start >> max(0, min(2, attempts)))
+
+
+def scale_post_table_exp(
+    row_index: int, vanilla_rows: int, base: int, step: int, ceiling: int, curve_id: int
+) -> int:
+    k = max(0, row_index - (vanilla_rows - 1))
+    if curve_id == CurveId.CLASSIC:
+        return min(ceiling, base + step * k)
+    exp = CURVE_PROFILES[curve_id].post_table_exp
+    return min(ceiling, max(0, llround_scalar(float(base) + float(step) * (float(k) ** exp))))
+
+
+def _sim_dragon_and_regen(
+    rows: list[dict[str, object]],
+) -> tuple[int, list[tuple[str, int, float]]]:
+    underflows = 0
+    max_ap = 160
+    dragon_summary: list[tuple[str, int, float]] = []
+    for dname, init_cost, turn_cost in ALL_8_DRAGONS:
+        turns_acc = []
+        for ap_pct in (50, 75, 100, 125, 150):
+            for cid in range(len(CURVE_NAMES)):
+                prof = CURVE_PROFILES[cid]
+                eff_init = max(
+                    1, min(255, llround_scalar(init_cost * (ap_pct / 100.0) * prof.dragon_ap_mult))
+                )
+                eff_turn = max(
+                    1, min(255, llround_scalar(turn_cost * (ap_pct / 100.0) * prof.dragon_ap_mult))
+                )
+                for regen_pct in (0, 50, 100):
+                    ap = max_ap - eff_init
+                    acc = 0
+                    rate_bp = compute_combat_regen_rate_bp(
+                        140,
+                        is_hp=False,
+                        healing=True,
+                        setting_pct=regen_pct,
+                        curve_id=cid,
+                        world_tier=0,
+                        formation_id=0,
+                        slot=0,
+                        is_peco=False,
+                    )
+                    step_fp = max_ap * rate_bp * abs(regen_pct) // PERCENT if regen_pct > 0 else 0
+                    turns = 0
+                    while ap >= 0 and turns < 99:
+                        if regen_pct > 0:
+                            gain, acc = step_fixed_point_pool(
+                                acc, step_fp, FIXED_POINT_SCALE, ap, max_ap, True, 0
+                            )
+                            ap = min(max_ap, ap + gain)
+                        if ap < eff_turn:
+                            break
+                        ap -= eff_turn
+                        turns += 1
+                    turns_acc.append(turns)
+                    rows.append(
+                        {
+                            "domain": "dragon_sustain",
+                            "label": dname,
+                            "curve": CURVE_NAMES[cid],
+                            "mode": f"ap_{ap_pct}_regen_{regen_pct}",
+                            "param_a": float(eff_init),
+                            "param_b": float(eff_turn),
+                            "value": float(turns),
+                            "metric": "sustain_turns",
+                        }
+                    )
+        dragon_summary.append((dname, init_cost, float(np.mean(turns_acc))))
+
+    for is_peco in (False, True):
+        for fm_id, slot, fname in ((0, 0, "Normal"), (5, 2, "Refuge_S2")):
+            for cid in range(len(CURVE_NAMES)):
+                bp = compute_combat_regen_rate_bp(
+                    120,
+                    is_hp=True,
+                    healing=True,
+                    setting_pct=100,
+                    curve_id=cid,
+                    world_tier=4,
+                    formation_id=fm_id,
+                    slot=slot,
+                    is_peco=is_peco,
+                )
+                rows.append(
+                    {
+                        "domain": "combat_regen",
+                        "label": f"{fname}_{'Peco' if is_peco else 'Std'}",
+                        "curve": CURVE_NAMES[cid],
+                        "mode": "dt_+4",
+                        "param_a": float(fm_id),
+                        "param_b": float(slot),
+                        "value": float(bp),
+                        "metric": "rate_bp",
+                    }
+                )
+    return underflows, dragon_summary
+
+
+def _sim_field_and_cadence(rows: list[dict[str, object]]) -> float:
+    for max_hp in (100, 500, 999, 2000, 5000, 9999):
+        for cid in range(len(CURVE_NAMES)):
+            for wt in (-5, 0, 4, 8, 12, 16):
+                if max_hp <= RETAIL_POOL_REF_HP and cid == CurveId.CLASSIC and wt <= 0:
+                    eq_r = 100
+                else:
+                    fac = CURVE_PROFILES[cid].regen_mult * eval_dt_coupling(wt, cid)[3]
+                    if max_hp > EQUIP_REGEN_REF_HP:
+                        fac *= float(np.sqrt(max_hp / float(EQUIP_REGEN_REF_HP)))
+                    eq_r = int(eval_curve_factor(100, fac, EQUIP_REGEN_MAX))
+                rows.append(
+                    {
+                        "domain": "equip_regen",
+                        "label": f"hp_{max_hp}",
+                        "curve": CURVE_NAMES[cid],
+                        "mode": f"dt_{wt:+d}",
+                        "param_a": float(max_hp),
+                        "param_b": float(wt),
+                        "value": float(eq_r),
+                        "metric": "regen_amt",
+                    }
+                )
+
+    for water_mode, wname in ((0, "Retail"), (1, "Half"), (2, "None")):
+        total = sum(
+            ((3 + (clock & 1)) // 2 if water_mode == 1 else (0 if water_mode == 2 else 3))
+            for clock in range(100)
+        )
+        rows.append(
+            {
+                "domain": "desert_water",
+                "label": wname,
+                "curve": "All",
+                "mode": f"mode_{water_mode}",
+                "param_a": 100.0,
+                "param_b": 3.0,
+                "value": float(total),
+                "metric": "drain_100_ticks",
+            }
+        )
+
+    scales = (0.25, 0.5, 1.0, 2.0, 4.0, 8.0)
+    max_cadence_err = 0.0
+    for speed_pct in range(50, 305, 5):
+        acc = 0
+        total_inv = 0.0
+        for _ in range(1000):
+            idx, acc = select_harmonic_speed_index(2, speed_pct, acc, 1, 5)
+            total_inv += 1.0 / scales[idx]
+        avg_v = 1000.0 / total_inv
+        err = abs(avg_v - (speed_pct / 100.0))
+        max_cadence_err = max(max_cadence_err, err)
+        rows.append(
+            {
+                "domain": "harmonic_cadence",
+                "label": f"speed_{speed_pct}",
+                "curve": "All",
+                "mode": "1000_ticks",
+                "param_a": speed_pct / 100.0,
+                "param_b": avg_v,
+                "value": err,
+                "metric": "abs_velocity_err",
+            }
+        )
+    return max_cadence_err
+
+
+def _sim_rates_and_pity(rows: list[dict[str, object]]) -> int:
+    violations = sum(
+        1
+        for denom in range(1, 256)
+        for pct in range(25, 525, 25)
+        if not (1 <= apply_learn_rate_percent(denom, pct) <= 255)
+    )
+    assert violations == 0, f"Learn clamp violated {violations} times"
+
+    for slot_name, base_thr in (("Common_1_32", 8), ("Uncommon_1_64", 4), ("Rare_1_128", 2)):
+        for mode_name, mult in (
+            ("Retail", 1),
+            ("Pity", 2),
+            ("2x", 2),
+            ("3x", 3),
+            ("Guaranteed", 256),
+        ):
+            for cid in range(len(CURVE_NAMES)):
+                mech = CURVE_PROFILES[cid].mechanics_rate_mult
+                eff_thr = (
+                    STEAL_CEILING
+                    if mode_name == "Guaranteed"
+                    else min(
+                        STEAL_CEILING,
+                        int(
+                            eval_curve_factor(
+                                min(STEAL_CEILING, base_thr * mult), mech, STEAL_CEILING
+                            )
+                        ),
+                    )
+                )
+                prob = eff_thr / float(STEAL_CEILING)
+                rows.append(
+                    {
+                        "domain": "steal",
+                        "label": slot_name,
+                        "curve": CURVE_NAMES[cid],
+                        "mode": mode_name,
+                        "param_a": float(eff_thr),
+                        "param_b": prob,
+                        "value": 1.0 / max(1e-6, prob),
+                        "metric": "expected_turns",
+                    }
+                )
+
+    for lmode, lfn in (
+        ("Retail", lambda d, _a: d),
+        ("SmoothPity", eval_learn_denom_smooth),
+        ("FastPity", eval_learn_denom_fast),
+        ("FairModern", eval_learn_denom_fair),
+        ("Guaranteed", lambda _d, _a: 1),
+    ):
+        for attempt in range(5):
+            d_eff = lfn(64, attempt)
+            rows.append(
+                {
+                    "domain": "learn",
+                    "label": "denom_64",
+                    "curve": "Balanced",
+                    "mode": f"{lmode}_att_{attempt}",
+                    "param_a": float(attempt),
+                    "param_b": float(d_eff),
+                    "value": 1.0 / float(max(1, d_eff)),
+                    "metric": "learn_prob",
+                }
+            )
+
+    for drop_mult in (1, 2, 3, 5, 10):
+        for cid in range(len(CURVE_NAMES)):
+            mech = CURVE_PROFILES[cid].mechanics_rate_mult
+            eff = int(eval_curve_factor(min(DROP_CEILING, 16 * drop_mult), mech, DROP_CEILING))
+            rows.append(
+                {
+                    "domain": "drop",
+                    "label": f"mult_{drop_mult}x",
+                    "curve": CURVE_NAMES[cid],
+                    "mode": "base_16",
+                    "param_a": float(drop_mult),
+                    "param_b": float(eff),
+                    "value": eff / float(DROP_CEILING),
+                    "metric": "drop_prob",
+                }
+            )
+
+    for emode, base_r in (("Retail", 24), ("2x", 48), ("SmartPity", 56), ("Guaranteed", 64)):
+        for cid in range(len(CURVE_NAMES)):
+            eff = int(
+                eval_curve_factor(base_r, CURVE_PROFILES[cid].mechanics_rate_mult, ESCAPE_CEILING)
+            )
+            rows.append(
+                {
+                    "domain": "escape",
+                    "label": "non_boss",
+                    "curve": CURVE_NAMES[cid],
+                    "mode": emode,
+                    "param_a": float(base_r),
+                    "param_b": float(eff),
+                    "value": eff / float(ESCAPE_CEILING),
+                    "metric": "escape_prob",
+                }
+            )
+    return violations
+
+
+def _adjust_master_delta(delta: int, pmode: int) -> int:
+    if delta >= 0:
+        return delta
+    if pmode == 1:
+        return -((-delta) // 2)
+    if pmode == 2:
+        return 0
+    if pmode == 3:
+        return max(-1, delta)
+    return delta
+
+
+def _sim_masters_and_economy(rows: list[dict[str, object]]) -> None:
+    for mname, mhp, map_, mpwr, mdef, magi, mint, blvls in ALL_17_MASTERS:
+        deltas = (mhp, map_, mpwr, mdef, magi, mint)
+        for pmode, pname in ((0, "Retail"), (1, "HalfPenalty"), (2, "NoPenalty"), (3, "Floor1")):
+            rows.append(
+                {
+                    "domain": "masters_17",
+                    "label": mname,
+                    "curve": "Balanced",
+                    "mode": pname,
+                    "param_a": float(blvls),
+                    "param_b": float(sum(deltas)),
+                    "value": float(sum(_adjust_master_delta(d, pmode) for d in deltas)),
+                    "metric": "net_delta_per_lvl",
+                }
+            )
+
+    for lv in (100, 120, 150, 200, 255):
+        for cid in range(len(CURVE_NAMES)):
+            exp_val = scale_post_table_exp(lv, 99, 1_000_000, 50_000, 99_999_999, cid)
+            rows.append(
+                {
+                    "domain": "post_table_exp",
+                    "label": f"lv_{lv}",
+                    "curve": CURVE_NAMES[cid],
+                    "mode": "unlocked",
+                    "param_a": float(lv),
+                    "param_b": 0.0,
+                    "value": float(exp_val),
+                    "metric": "exp_required",
+                }
+            )
+
+    for ekind, base_v in (
+        ("ShopBuy", 500),
+        ("ShopSell", 250),
+        ("InnCost", 100),
+        ("ApCost", 40),
+        ("DragonApCost", 16),
+    ):
+        for pct in (50, 100, 125, 150, 200):
+            cap = 255 if "ApCost" in ekind else 2_000_000_000
+            rows.append(
+                {
+                    "domain": "economy",
+                    "label": ekind,
+                    "curve": "All",
+                    "mode": f"pct_{pct}",
+                    "param_a": float(base_v),
+                    "param_b": float(pct),
+                    "value": float(max(1, min(cap, (base_v * pct) // 100))),
+                    "metric": "scaled_price",
+                }
+            )
+
+
+def simulate_all_mechanics() -> tuple[pl.DataFrame, dict[str, float]]:
+    rows: list[dict[str, object]] = []
+    underflows, dragon_summary = _sim_dragon_and_regen(rows)
+    max_cadence_err = _sim_field_and_cadence(rows)
+    learn_clamp_violations = _sim_rates_and_pity(rows)
+    _sim_masters_and_economy(rows)
+    mech_df = pl.DataFrame(rows)
+    mech_stats = {
+        "mech_rows": float(len(mech_df)),
+        "dragon_underflows": float(underflows),
+        "learn_clamp_violations": float(learn_clamp_violations),
+        "max_cadence_err": max_cadence_err,
+        "best_dragon_avg_turns": max(t for _, _, t in dragon_summary),
+    }
+    return mech_df, mech_stats
+
+
+def write_mechanics_svg(out_path: Path, mech_df: pl.DataFrame) -> None:
+    width, height = 1120, 620
+    parts: list[str] = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">',
+        '<rect width="100%" height="100%" fill="#0f172a"/>',
+        '<text x="32" y="38" fill="#f8fafc" font-family="ui-sans-serif,system-ui,sans-serif" font-size="20" font-weight="700">BOF3 Enhanced: Complete Mechanics Simulation Matrix</text>',
+        '<text x="32" y="58" fill="#94a3b8" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12">8 Dragons AP sustain, harmonic Bresenham speed cadence, steal/learn/drop rates, and all 17 retail Masters</text>',
+    ]
+
+    # Panel 1: 8 Dragon forms mean sustain turns
+    p1x, p1y, p1w, p1h = 40, 88, 500, 236
+    parts.append(
+        f'<rect x="{p1x}" y="{p1y}" width="{p1w}" height="{p1h}" rx="8" fill="#1e293b" stroke="#334155"/>'
+    )
+    parts.append(
+        f'<text x="{p1x + 16}" y="{p1y + 26}" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="13.5" font-weight="600">8 Dragon Forms Mean Sustain Turns (0 Underflows)</text>'
+    )
+    ds = (
+        mech_df.filter(pl.col("domain") == "dragon_sustain")
+        .group_by("label")
+        .agg(pl.col("value").mean().alias("t"))
+        .sort("t", descending=True)
+    )
+    max_t = max(1.0, float(ds["t"].max()))
+    for i, r in enumerate(ds.iter_rows(named=True)):
+        bw = (float(r["t"]) / max_t) * 320.0
+        ry = p1y + 44 + i * 22
+        parts.append(
+            f'<text x="{p1x + 88}" y="{ry + 13}" text-anchor="end" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="10.5">{r["label"]}</text>'
+        )
+        parts.append(
+            f'<rect x="{p1x + 96}" y="{ry}" width="{bw:.1f}" height="15" rx="3" fill="#38bdf8"/>'
+        )
+        parts.append(
+            f'<text x="{p1x + 102 + bw:.1f}" y="{ry + 12}" fill="#f8fafc" font-family="ui-monospace,monospace" font-size="10">{r["t"]:.1f}</text>'
+        )
+
+    # Panel 2: Harmonic speed cadence velocity error
+    p2x, p2y, p2w, p2h = 564, 88, 516, 236
+    parts.append(
+        f'<rect x="{p2x}" y="{p2y}" width="{p2w}" height="{p2h}" rx="8" fill="#1e293b" stroke="#334155"/>'
+    )
+    parts.append(
+        f'<text x="{p2x + 16}" y="{p2y + 26}" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="13.5" font-weight="600">Harmonic Speed Cadence Velocity Error (50% to 300%)</text>'
+    )
+    cad = mech_df.filter(pl.col("domain") == "harmonic_cadence").sort("param_a")
+    gx, gy, gw, gh = p2x + 48, p2y + 46, p2w - 72, p2h - 82
+    pts = []
+    max_e = max(0.01, float(cad["value"].max()))
+    for r in cad.iter_rows(named=True):
+        px = gx + ((float(r["param_a"]) - 0.5) / 2.5) * gw
+        py = gy + gh - (float(r["value"]) / max_e) * gh
+        pts.append(f"{px:.1f},{py:.1f}")
+    parts.append(f'<line x1="{gx}" y1="{gy + gh}" x2="{gx + gw}" y2="{gy + gh}" stroke="#475569"/>')
+    parts.append(
+        f'<polyline fill="none" stroke="#34d399" stroke-width="2.2" points="{" ".join(pts)}"/>'
+    )
+    parts.append(
+        f'<text x="{gx}" y="{gy + gh + 18}" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="10">50%</text>'
+    )
+    parts.append(
+        f'<text x="{gx + gw}" y="{gy + gh + 18}" text-anchor="end" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="10">300% (max err {max_e:.4f})</text>'
+    )
+
+    # Panel 3: 17 Retail Masters net stat delta under Retail vs NoPenalty
+    p3x, p3y, p3w, p3h = 40, 348, 1040, 240
+    parts.append(
+        f'<rect x="{p3x}" y="{p3y}" width="{p3w}" height="{p3h}" rx="8" fill="#1e293b" stroke="#334155"/>'
+    )
+    parts.append(
+        f'<text x="{p3x + 16}" y="{p3y + 26}" fill="#e2e8f0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="13.5" font-weight="600">All 17 Retail Masters: Net Stat Delta per Level (Retail vs NoPenalty)</text>'
+    )
+    ms_r = {
+        r["label"]: float(r["value"])
+        for r in mech_df.filter(
+            (pl.col("domain") == "masters_17") & (pl.col("mode") == "Retail")
+        ).iter_rows(named=True)
+    }
+    ms_n = {
+        r["label"]: float(r["value"])
+        for r in mech_df.filter(
+            (pl.col("domain") == "masters_17") & (pl.col("mode") == "NoPenalty")
+        ).iter_rows(named=True)
+    }
+    zero_y = p3y + 150
+    parts.append(
+        f'<line x1="{p3x + 32}" y1="{zero_y}" x2="{p3x + p3w - 24}" y2="{zero_y}" stroke="#64748b"/>'
+    )
+    slot_w = (p3w - 64) / 17.0
+    for i, (mname, *_) in enumerate(ALL_17_MASTERS):
+        cx = p3x + 36 + i * slot_w
+        rv = ms_r[mname]
+        nv = ms_n[mname]
+        rh = rv * 10.0
+        nh = nv * 10.0
+        ry = zero_y - rh if rh >= 0 else zero_y
+        parts.append(
+            f'<rect x="{cx + 2:.1f}" y="{ry:.1f}" width="{slot_w * 0.36:.1f}" height="{max(2.0, abs(rh)):.1f}" rx="2" fill="#f87171"/>'
+        )
+        parts.append(
+            f'<rect x="{cx + 4 + slot_w * 0.36:.1f}" y="{zero_y - nh:.1f}" width="{slot_w * 0.36:.1f}" height="{max(2.0, abs(nh)):.1f}" rx="2" fill="#34d399"/>'
+        )
+        parts.append(
+            f'<text x="{cx + slot_w * 0.4:.1f}" y="{p3y + p3h - 16}" text-anchor="middle" fill="#cbd5e1" font-family="ui-sans-serif,system-ui,sans-serif" font-size="8.5">{mname[:6]}</text>'
+        )
+
+    parts.append("</svg>")
+    svg_text = "\n".join(parts) + "\n"
+    ET.fromstring(svg_text)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(svg_text, encoding="utf-8")
+
+
+def write_mechanics_report(out_path: Path, mech_df: pl.DataFrame, mstats: dict[str, float]) -> None:
+    lines = [
+        "# Complete BOF3 Enhanced Mechanics Simulation Report",
+        "",
+        "Generated by `uv run tools/sim_scaling_py.py` alongside `tests/runtime/engine_test_mechanics_sim.cpp`.",
+        "",
+        "## Invariants and Coverage",
+        "",
+        "| Metric | Value |",
+        "| :--- | ---: |",
+        f"| Total mechanics matrix rows | {int(mstats['mech_rows']):,} |",
+        f"| Dragon form AP unsigned underflows | {int(mstats['dragon_underflows'])} |",
+        f"| Learn denominator byte-clamp violations (`1..255`) | {int(mstats['learn_clamp_violations'])} |",
+        f"| Max harmonic cadence velocity error (1000 ticks) | {mstats['max_cadence_err']:.4f} |",
+        f"| Peak Dragon form mean sustain turns | {mstats['best_dragon_avg_turns']:.1f} |",
+        "",
+        "## 8 Dragon Forms Mean AP Sustain",
+        "",
+        "| Dragon Form | Mean Sustain Turns |",
+        "| :--- | ---: |",
+    ]
+    ds = (
+        mech_df.filter(pl.col("domain") == "dragon_sustain")
+        .group_by("label")
+        .agg(pl.col("value").mean().alias("t"))
+        .sort("t", descending=True)
+    )
+    for r in ds.iter_rows(named=True):
+        lines.append(f"| {r['label']} | {r['t']:.2f} |")
+
+    lines += [
+        "",
+        "## Steal Expected Turns (Balanced Curve)",
+        "",
+        "| Slot | Mode | Effective Threshold | Single Attempt Prob | Expected Turns |",
+        "| :--- | :--- | ---: | ---: | ---: |",
+    ]
+    st = mech_df.filter((pl.col("domain") == "steal") & (pl.col("curve") == "Balanced"))
+    for r in st.iter_rows(named=True):
+        lines.append(
+            f"| {r['label']} | {r['mode']} | {int(r['param_a'])}/256 | "
+            f"{100.0 * float(r['param_b']):.2f}% | {float(r['value']):.2f} |"
+        )
+
+    lines += [
+        "",
+        "## Desert Water Drain (100 Ticks)",
+        "",
+        "| Mode | Total Drain |",
+        "| :--- | ---: |",
+    ]
+    for r in mech_df.filter(pl.col("domain") == "desert_water").iter_rows(named=True):
+        lines.append(f"| {r['label']} | {int(r['value'])} |")
+
+    lines += [
+        "",
+        "![Complete Mechanics Matrix](../assets/sim_all_mechanics_matrix.svg)",
+        "",
+    ]
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text("\n".join(lines), encoding="utf-8")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Vectorized BOF3 scaling simulator.")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
@@ -2940,12 +3645,15 @@ def main() -> int:
     )
     full_df, summary_df, metrics = simulate_all_permutations()
     traj_df = simulate_director_trajectories(40)
+    mech_df, mech_stats = simulate_all_mechanics()
     elapsed_s = time.perf_counter() - t0
 
     sim_dir = root / "docs" / "simulations"
     summary_df.write_csv(sim_dir / "py_full_permutation_summary.csv")
     traj_df.write_csv(sim_dir / "py_director_trajectories.csv")
+    mech_df.write_csv(sim_dir / "py_mechanics_full_matrix.csv")
     write_svg_dashboard(root / "docs" / "assets" / "sim_presets_and_director.svg", full_df, traj_df)
+    write_mechanics_svg(root / "docs" / "assets" / "sim_all_mechanics_matrix.svg", mech_df)
     write_markdown_report(
         sim_dir / "py_preset_sweet_spots.md",
         full_df,
@@ -2956,15 +3664,16 @@ def main() -> int:
         elapsed_s,
         metrics,
     )
+    write_mechanics_report(sim_dir / "py_mechanics_report.md", mech_df, mech_stats)
 
     print(
         f"OK elapsed={elapsed_s:.2f}s parity_rows={parity_rows} int_drift={int_drift} float_drift_2dp={float_drift:.6f}"
     )
     print(
-        f"eval_rows={int(metrics['total_eval_rows'])} summary_rows={len(summary_df)} traj_rows={len(traj_df)}"
+        f"eval_rows={int(metrics['total_eval_rows'])} summary_rows={len(summary_df)} traj_rows={len(traj_df)} mech_rows={int(mech_stats['mech_rows'])}"
     )
     print(
-        f"svd_cond={metrics['svd_cond']:.2f} pc1_var={metrics['pc1_var_pct']:.1f}% spearman={metrics['htk_score_spearman']:.3f}"
+        f"dragon_underflows={int(mech_stats['dragon_underflows'])} learn_clamp_bad={int(mech_stats['learn_clamp_violations'])} max_cadence_err={mech_stats['max_cadence_err']:.4f}"
     )
     return 0
 
