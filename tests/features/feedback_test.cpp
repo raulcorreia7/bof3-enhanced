@@ -1,5 +1,14 @@
 #include "api/runtime/feedback.h"
 #include "engine/feedback/feedback.h"
+#if defined(ENGINE_HAS_SDL)
+  #include "engine/feedback/visual_feedback.h"
+  #include "engine/settings/options.h"
+  #include "engine/visuals/mechanic_catalog.h"
+  #include "features/registry.h"
+  #include "platform/video/render_overrides.h"
+  #include "platform/video/visual_fx_system.h"
+  #include "platform/video/weather_particles.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -878,3 +887,181 @@ TEST_CASE("CFeedbackMixer ActiveDuckGain smoothly ducks and releases when opted 
     mixer.Step(2000U);
     CHECK(mixer.ActiveDuckGain() > 0.95F);
 }
+
+#if defined(ENGINE_HAS_SDL)
+TEST_CASE("mechanic_catalog and visual_feedback cover all 228 abilities, 18 genes, 26 forms, "
+          "and 16 statuses with beams and glimmers")
+{
+    using PK = platform::ParticleKind;
+    for (std::uint16_t id = 0U; id < runtime::kMechanicAbilityCount; ++id)
+    {
+        const auto& p = runtime::LookupAbilityVisualProfile(id);
+        CHECK(p.ability_id == id);
+        if (p.family == runtime::MechanicFamily::Placeholder)
+        {
+            continue;
+        }
+        CHECK(static_cast<std::uint8_t>(p.primary_kind) < platform::kParticleKindCount);
+        CHECK(static_cast<std::uint8_t>(p.secondary_kind) < platform::kParticleKindCount);
+        CHECK(p.life_sec > 0.0F);
+        CHECK(p.alpha_scale >= 0.1F);
+    }
+    // Non-luminous spells remain strictly non-luminous.
+    for (const std::uint16_t non_lum :
+         {std::uint16_t{27U}, std::uint16_t{87U}, std::uint16_t{81U}, std::uint16_t{126U},
+          std::uint16_t{216U}, std::uint16_t{107U}, std::uint16_t{108U}})
+    {
+        CHECK(runtime::LookupAbilityVisualProfile(non_lum).luminance ==
+              runtime::LuminanceClass::NonLuminous);
+    }
+    // Heals, revives, wards, and summons layer LightBeam or StarGlimmer accents.
+    CHECK(runtime::LookupAbilityVisualProfile(70U).secondary_kind == PK::LightBeam);
+    CHECK(runtime::LookupAbilityVisualProfile(76U).secondary_kind == PK::LightBeam);
+    CHECK(runtime::LookupAbilityVisualProfile(83U).primary_kind == PK::LightBeam);
+    CHECK(runtime::LookupAbilityVisualProfile(99U).secondary_kind == PK::LightBeam);
+    CHECK(runtime::LookupAbilityVisualProfile(105U).secondary_kind == PK::LightBeam);
+    CHECK(runtime::LookupAbilityVisualProfile(75U).primary_kind == PK::StarGlimmer);
+
+    for (std::uint8_t g = 0U; g < runtime::kMechanicGeneCount; ++g)
+    {
+        const auto& gp = runtime::LookupGeneVisualProfile(g);
+        CHECK(gp.gene_id == g);
+        CHECK(static_cast<std::uint8_t>(gp.kind) < platform::kParticleKindCount);
+    }
+    for (std::uint8_t f = 0U; f < static_cast<std::uint8_t>(runtime::kMechanicDragonFormCount); ++f)
+    {
+        const auto& fp = runtime::LookupDragonFormVisualProfile(f);
+        const platform::PigmentPair canonical = platform::ResolveDragonFormPigment(f);
+        CHECK(fp.form_id == f);
+        CHECK(fp.cadence_ticks >= 32U);
+        CHECK(fp.start_rgb == canonical.start_rgb);
+        CHECK(fp.end_rgb == canonical.end_rgb);
+    }
+    CHECK(static_cast<std::uint8_t>(runtime::SustainedStatusKind::Count) == 17U);
+    for (std::uint8_t s = 0U; s < static_cast<std::uint8_t>(runtime::SustainedStatusKind::Count);
+         ++s)
+    {
+        const auto& sp =
+            runtime::LookupSustainedStatusProfile(static_cast<runtime::SustainedStatusKind>(s));
+        CHECK(sp.life_sec > 0.0F);
+        CHECK(sp.alpha_scale >= 0.1F);
+    }
+
+    // Retail power and AoE scaling, plus experimental halo_ribbons/hybrid_plus cascade.
+    platform::ClearWeatherModOverrides();
+    platform::SetWeatherVanillaDisabled(false);
+    runtime::FeedbackEvent low_spell{};
+    low_spell.cue = runtime::FeedbackCueID::SpellCast;
+    low_spell.spell_id = 91U; // Flare
+    low_spell.power = 15U;
+    low_spell.aoe = 0U;
+    low_spell.screen_x = 180;
+    low_spell.screen_y = 120;
+    runtime::DispatchVisualFeedbackEvent(low_spell, 2, 0, 0);
+    const std::size_t low_count = platform::ActiveParticleCount();
+
+    platform::ClearParticles();
+    runtime::FeedbackEvent high_spell = low_spell;
+    high_spell.power = 120U;
+    high_spell.aoe = 1U;
+    runtime::DispatchVisualFeedbackEvent(high_spell, 2, 0, 0);
+    const std::size_t high_count = platform::ActiveParticleCount();
+    CHECK(high_count > low_count);
+
+    platform::ClearParticles();
+    runtime::DispatchVisualFeedbackEvent(high_spell, 2, 0, 3);
+    CHECK(platform::ActiveParticleCount() > high_count);
+    platform::ClearParticles();
+
+    // Verify visual feedback fires even when vibration_strength == 0 and screen_shake == 0.
+    static std::uint32_t s_last_mask = 0U;
+    s_last_mask = 0U;
+    SpyFeedbackSink sink;
+    runtime::CFeedbackFeature feat;
+    feat.Bind(&sink, [](std::uint32_t mask) { s_last_mask = mask; }, nullptr, nullptr, nullptr);
+    feat.SetAllowed(true);
+    feat.Enable();
+    runtime::Settings settings{};
+    settings.vibration_strength = 0;
+    settings.screen_shake = 0;
+    settings.combat_particles = 2;
+    settings.battle_modern_fx = 2;
+    feat.OnSettings(settings);
+    const std::uint32_t expected_mask = runtime::kFeedbackMaskCombat | runtime::kFeedbackMaskField |
+                                        runtime::kFeedbackMaskMinigame |
+                                        runtime::kFeedbackMaskMenuUI;
+    CHECK(s_last_mask == expected_mask);
+
+    // Dispatch representative cues across combat, dragon shift, willpower, camp, and minigames.
+    platform::ClearWeatherModOverrides();
+    platform::ClearRenderLightImpulses();
+    platform::SetRenderImpulsesEnabled(true);
+    platform::SetWeatherVanillaDisabled(false);
+
+    runtime::FeedbackEvent spell{};
+    spell.cue = runtime::FeedbackCueID::SpellCast;
+    spell.spell_id = 93U; // Inferno
+    spell.screen_x = 180;
+    spell.screen_y = 120;
+    runtime::DispatchVisualFeedbackEvent(spell, 2, 2);
+    CHECK(platform::ActiveParticleCount() > 0U);
+    CHECK(platform::ActiveRenderLightImpulseCount() > 0U);
+
+    // Verify StepRenderLightImpulses decays impulse to zero.
+    platform::StepRenderLightImpulses(2.0F);
+    CHECK(platform::ActiveRenderLightImpulseCount() == 0U);
+
+    platform::ClearParticles();
+    for (const auto cue :
+         {runtime::FeedbackCueID::LevelUp, runtime::FeedbackCueID::DragonShift,
+          runtime::FeedbackCueID::Heartbeat, runtime::FeedbackCueID::CampInn,
+          runtime::FeedbackCueID::FishingRecordCatch, runtime::FeedbackCueID::UISave})
+    {
+        runtime::FeedbackEvent ev{};
+        ev.cue = cue;
+        ev.screen_x = 160;
+        ev.screen_y = 120;
+        ev.status_mask = (cue == runtime::FeedbackCueID::Heartbeat) ? 1U : 0U;
+        runtime::DispatchVisualFeedbackEvent(ev, 2, 2);
+    }
+    CHECK(platform::ActiveParticleCount() >= 10U);
+
+    // Orthogonal toggle test: battle_modern_fx=2 with combat_particles=0 emits zero particles
+    // while still firing transient light impulses and battle wave effects.
+    platform::ClearParticles();
+    platform::ClearRenderLightImpulses();
+    platform::ClearBattleImpactPulses();
+    runtime::DispatchVisualFeedbackEvent(spell, 0, 2);
+    CHECK(platform::ActiveParticleCount() == 0U);
+    CHECK(platform::ActiveRenderLightImpulseCount() > 0U);
+    platform::ClearRenderLightImpulses();
+    platform::ClearBattleImpactPulses();
+
+    // Field-persistent Poison aura emits subtle motes; healthy field (combatant_count==0) emits 0.
+    platform::ClearParticles();
+    FieldEnvironment field_poison{};
+    field_poison.region = SceneRoad;
+    field_poison.combatant_count = 1U;
+    field_poison.combatants[0] = {
+        .screen_x = 160,
+        .screen_y = 130,
+        .status_flags = 1U << 7U,
+        .aura_flags = SceneAuraActive,
+        .form_or_stat_hint = 0U,
+    };
+    runtime::EmitSustainedBattleAuras(field_poison, 2, 0U, 0);
+    CHECK(platform::ActiveParticleCount() > 0U);
+    platform::ClearParticles();
+    field_poison.combatant_count = 0U;
+    runtime::EmitSustainedBattleAuras(field_poison, 2, 0U, 0);
+    CHECK(platform::ActiveParticleCount() == 0U);
+
+    // Vanilla gate emits zero particles and zero impulses.
+    platform::ClearParticles();
+    platform::SetWeatherVanillaDisabled(true);
+    runtime::DispatchVisualFeedbackEvent(spell, 3, 3);
+    CHECK(platform::ActiveParticleCount() == 0U);
+    platform::SetWeatherVanillaDisabled(false);
+    platform::ClearWeatherModOverrides();
+}
+#endif

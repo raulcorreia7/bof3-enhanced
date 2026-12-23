@@ -1870,20 +1870,16 @@ FieldEnvironment MakeFieldEnv(SceneEnvironment region, std::uint32_t frame, std:
                               std::int16_t foot_y, int walking, float cam_x, float cam_y,
                               float cam_yaw)
 {
-    return FieldEnvironment{
-        .region = region,
-        .frame = frame,
-        .foot_x = foot_x,
-        .foot_y = foot_y,
-        .walking = walking,
-        .cam_x = cam_x,
-        .cam_y = cam_y,
-        .cam_yaw = cam_yaw,
-        .clock_tick = 0U,
-        .flags = 0U,
-        .area_id = 0U,
-        .active_bmagic_id = 0U,
-    };
+    FieldEnvironment env{};
+    env.region = region;
+    env.frame = frame;
+    env.foot_x = foot_x;
+    env.foot_y = foot_y;
+    env.walking = walking;
+    env.cam_x = cam_x;
+    env.cam_y = cam_y;
+    env.cam_yaw = cam_yaw;
+    return env;
 }
 
 void TestWorldAnchoredWeather()
@@ -3329,20 +3325,12 @@ std::vector<std::uint8_t> RenderDaylightScene(int mode, std::uint32_t frame,
                                               SceneEnvironment region, std::uint32_t clock_tick,
                                               std::uint8_t flags)
 {
-    g_field_environment = {
-        .region = region,
-        .frame = frame,
-        .foot_x = 0,
-        .foot_y = 0,
-        .walking = 0,
-        .cam_x = 0.0F,
-        .cam_y = 0.0F,
-        .cam_yaw = 0.0F,
-        .clock_tick = clock_tick,
-        .flags = flags,
-        .area_id = 0U,
-        .active_bmagic_id = 0U,
-    };
+    FieldEnvironment env{};
+    env.region = region;
+    env.frame = frame;
+    env.clock_tick = clock_tick;
+    env.flags = flags;
+    g_field_environment = env;
     platform::SetFieldEffects({.day_night_cycle = mode});
     DrawLightScene(false);
     return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
@@ -3417,6 +3405,13 @@ void EnableAllKitchenSinkEffects(bool flash_reduction, bool hdr_on,
     lc.gi_bounce = 3;
     lc.character_micro_fx = 3;
     lc.reactive_world_light = 3;
+    lc.pbr_shading = 3;
+    lc.shadow_maps = 3;
+    lc.battle_modern_fx = 3;
+    lc.experimental_pbr_mode = 3;
+    lc.experimental_shadow_mode = 3;
+    lc.experimental_spell_aura_mode = 3;
+    lc.yoshikawa_style = 3;
     platform::SetSceneLighting(4, 4, lc);
     platform::SetFieldEffects({.ambient_particles = 3,
                                .environment_light = true,
@@ -3429,7 +3424,9 @@ void EnableAllKitchenSinkEffects(bool flash_reduction, bool hdr_on,
                                .scene_detail = 3,
                                .depth_fog = 3,
                                .surface_sheen = 3,
-                               .spell_particles = 3});
+                               .spell_particles = 3,
+                               .combat_particles = 3,
+                               .status_aura_fx = 3});
     platform::SetPostEffects({.bloom = 3,
                               .depth_of_field = 3,
                               .cas_sharpness = 50,
@@ -3451,6 +3448,20 @@ void CheckKitchenSinkAndRestore(const std::vector<std::uint8_t>& baseline)
     g_field_environment.region = SceneBattle;
     g_field_environment.frame = 12U;
     g_field_environment.area_id = 1U;
+    g_field_environment.active_actor_x = 120;
+    g_field_environment.active_actor_y = 140;
+    g_field_environment.target_actor_x = 200;
+    g_field_environment.target_actor_y = 132;
+    g_field_environment.battle_visual_flags =
+        SceneBattleVisActiveActor | SceneBattleVisTargetActor | SceneBattleVisSpellActive;
+    g_field_environment.combatant_count = 1U;
+    g_field_environment.combatants[0] = {
+        .screen_x = 120,
+        .screen_y = 140,
+        .status_flags = 0U,
+        .aura_flags = SceneAuraActive | SceneAuraDragonForm,
+        .form_or_stat_hint = 4U,
+    };
     EnableAllKitchenSinkEffects(false, false, platform::PostAaMode::Cmaa2);
     DrawLightScene(true);
     const auto all_on = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
@@ -3556,6 +3567,155 @@ void CheckReactiveWorldLightTemporalDelta()
 }
 } // namespace
 
+void CheckModernVisualStandaloneAndFlashGate(const std::vector<std::uint8_t>& baseline)
+{
+    ResetAllComposabilityEffects();
+    g_field_environment = {};
+    g_field_environment.region = SceneBattle;
+    g_field_environment.frame = 18U;
+    g_field_environment.area_id = 1U;
+    g_field_environment.active_actor_x = 120;
+    g_field_environment.active_actor_y = 140;
+    g_field_environment.target_actor_x = 200;
+    g_field_environment.target_actor_y = 132;
+    g_field_environment.battle_visual_flags = SceneBattleVisActiveActor | SceneBattleVisTargetActor;
+    g_field_environment.combatant_count = 1U;
+    g_field_environment.combatants[0] = {
+        .screen_x = 120,
+        .screen_y = 140,
+        .status_flags = 0U,
+        .aura_flags = SceneAuraActive | SceneAuraDragonForm,
+        .form_or_stat_hint = 4U,
+    };
+
+    // Standalone PBR shading without radiance cascades.
+    platform::LightControls pbr_only{};
+    pbr_only.pbr_shading = 2;
+    platform::SetSceneLighting(0, 0, pbr_only);
+    DrawLightScene(true);
+    const auto pbr_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(pbr_frame.size() == baseline.size() && MeanRgbLuma(pbr_frame) > 1.0);
+    CHECK(CountClippedWhitePixels(pbr_frame) < (pbr_frame.size() / 3U) / 10U);
+
+    // Standalone 2.5D shadow maps without soft_shadows.
+    platform::LightControls smap_only{};
+    smap_only.shadow_maps = 2;
+    platform::SetSceneLighting(0, 0, smap_only);
+    DrawLightScene(true);
+    const auto smap_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(smap_frame.size() == baseline.size() && MeanRgbLuma(smap_frame) > 1.0);
+
+    // Modernized battle FX + character aura/beam shimmer + flash reduction gating.
+    platform::LightControls modern_lc{};
+    modern_lc.battle_modern_fx = 3;
+    platform::SetSceneLighting(0, 0, modern_lc);
+    platform::SetFieldEffects({.status_aura_fx = 3});
+    platform::TriggerBattleImpactPulse({
+        .screen_x = 200.0F,
+        .screen_y = 132.0F,
+        .intensity = 1.0F,
+        .radius = 48.0F,
+        .duration_sec = 0.4F,
+        .color_rgb = 0xFFE89AU,
+        .shockwave = true,
+    });
+    platform::SetFlashReduction(false);
+    DrawLightScene(true);
+    const auto wave_on = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    platform::SetFlashReduction(true);
+    DrawLightScene(true);
+    const auto wave_muted = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    platform::ClearBattleImpactPulses();
+    CHECK(wave_on.size() == baseline.size() && wave_muted.size() == baseline.size());
+    CHECK(CountClippedWhitePixels(wave_on) < (wave_on.size() / 3U) / 10U);
+    CHECK(CountClippedWhitePixels(wave_muted) < (wave_muted.size() / 3U) / 10U);
+
+    const auto snap = platform::GetVideoConfigSnapshot();
+    CHECK(snap.battle_modern_fx == 3);
+    CHECK(snap.status_aura_fx == 3);
+
+    // Standalone Yoshikawa gouache & ink style across party, enemy, boss, and field scenes.
+    platform::LightControls style_only{};
+    style_only.yoshikawa_style = 2;
+    platform::SetSceneLighting(0, 0, style_only);
+    DrawLightScene(true);
+    const auto style_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(style_frame.size() == baseline.size() && MeanRgbLuma(style_frame) > 1.0);
+    CHECK(CountClippedWhitePixels(style_frame) < (style_frame.size() / 3U) / 10U);
+    CHECK(platform::GetVideoConfigSnapshot().yoshikawa_style == 2);
+
+    g_field_environment.combatant_count = 2U;
+    g_field_environment.combatants[1] = {
+        .screen_x = 200,
+        .screen_y = 132,
+        .status_flags = 0U,
+        .aura_flags = 0U,
+        .form_or_stat_hint = SceneCombatantEnemyFlag,
+    };
+    g_field_environment.battle_visual_flags |= SceneBattleVisBoss;
+    for (const int lvl : {2, 3})
+    {
+        style_only.yoshikawa_style = lvl;
+        platform::SetSceneLighting(0, 0, style_only);
+        g_field_environment.region = SceneBattle;
+        DrawLightScene(true);
+        const auto boss_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(boss_frame.size() == baseline.size() && MeanRgbLuma(boss_frame) > 1.0);
+        CHECK(CountClippedWhitePixels(boss_frame) < (boss_frame.size() / 3U) / 10U);
+
+        g_field_environment.region = SceneOutdoor;
+        DrawLightScene(true);
+        const auto field_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(field_frame.size() == baseline.size() && MeanRgbLuma(field_frame) > 1.0);
+        CHECK(CountClippedWhitePixels(field_frame) < (field_frame.size() / 3U) / 10U);
+    }
+    g_field_environment.region = SceneBattle;
+    g_field_environment.battle_visual_flags &= ~static_cast<std::uint8_t>(SceneBattleVisBoss);
+    g_field_environment.combatant_count = 1U;
+    ResetAllComposabilityEffects();
+    DrawLightScene(true);
+    const auto style_restored = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(style_restored.size() == baseline.size());
+    CHECK(MeanRgbLuma(style_restored) > 1.0);
+
+    // Verify all alternative experimental paths (1, 2, 3) and all 7 elemental prism hints render
+    // safely without white blowouts.
+    for (int mode = 1; mode <= 3; ++mode)
+    {
+        platform::LightControls exp_lc{};
+        exp_lc.experimental_pbr_mode = mode;
+        exp_lc.experimental_shadow_mode = mode;
+        exp_lc.experimental_spell_aura_mode = mode;
+        platform::SetSceneLighting(0, 0, exp_lc);
+        g_field_environment.active_element_mask =
+            static_cast<std::uint16_t>(1U << static_cast<unsigned>(mode - 1));
+        DrawLightScene(true);
+        const auto exp_frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(exp_frame.size() == baseline.size() && MeanRgbLuma(exp_frame) > 1.0);
+        CHECK(CountClippedWhitePixels(exp_frame) < (exp_frame.size() / 3U) / 10U);
+        const auto esnap = platform::GetVideoConfigSnapshot();
+        CHECK(esnap.experimental_pbr_mode == mode);
+        CHECK(esnap.experimental_shadow_mode == mode);
+        CHECK(esnap.experimental_spell_aura_mode == mode);
+    }
+    platform::LightControls prism_lc{};
+    prism_lc.experimental_spell_aura_mode = 1;
+    platform::SetSceneLighting(0, 0, prism_lc);
+    for (const std::uint16_t elem_mask :
+         {std::uint16_t{0U}, std::uint16_t{1U << 0U}, std::uint16_t{1U << 1U},
+          std::uint16_t{1U << 2U}, std::uint16_t{1U << 3U}, std::uint16_t{1U << 4U},
+          std::uint16_t{1U << 5U}})
+    {
+        g_field_environment.active_element_mask = elem_mask;
+        DrawLightScene(true);
+        const auto pf = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(pf.size() == baseline.size() && MeanRgbLuma(pf) > 1.0);
+        CHECK(CountClippedWhitePixels(pf) < (pf.size() / 3U) / 10U);
+    }
+    g_field_environment.active_element_mask = 0U;
+    ResetAllComposabilityEffects();
+}
+
 void TestComposabilityAndMicroFxMatrix()
 {
     const FieldEnvironment prev_env = g_field_environment;
@@ -3570,6 +3730,7 @@ void TestComposabilityAndMicroFxMatrix()
 
     CheckMicroFxIsolationAndFadeProgression();
     CheckReactiveWorldLightTemporalDelta();
+    CheckModernVisualStandaloneAndFlashGate(baseline);
     CheckKitchenSinkAndRestore(baseline);
 
     ResetAllComposabilityEffects();

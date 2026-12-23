@@ -688,7 +688,7 @@ ui_font = "game"  # Font used for Enhanced menus and localized text (game matche
 flash_reduction = false  # Soften full-screen white flashes
 
 [display.atmosphere]
-scene_preset = "vanilla"  # Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, or Custom). Vanilla switches every effect off.
+scene_preset = "vanilla"  # Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, Modernized HD-2D & Battle as modern_hd2d, Experimental Remaster++ as experimental_remaster, or Custom). Vanilla switches every effect off.
 day_night_cycle = "off"  # Outdoor lighting follows game time or stays at your chosen hour.
 weather = "off"  # Choose an outdoor effect for woods, roads and fishing areas.
 color_grade = "off"  # Change the world palette while preserving the original interface.
@@ -707,6 +707,15 @@ environment_light = false  # Animate cloud shadows and dappled light outdoors
 area_atmospheres = false  # Apply built-in per-area lighting, weather, and fog presets (mod overrides still apply)
 water_effects = false  # Add ripples, reflections and caustics in fishing areas
 footstep_particles = false  # Kick up leaves or dust while walking in selected areas
+pbr_shading = "off"  # Cook-Torrance GGX PBR shading with warm gouache key, cool wash shadows, sepia-ink preservation, and multi-scale normals (off, subtle, balanced, strong)
+shadow_maps = "off"  # 2.5D depth and point-light contact-hardening shadow maps (off, subtle, balanced, strong)
+combat_particles = "off"  # Reactive particle bursts for all attacks, spells, Dragon shifts, buffs, level-ups, and field cues (off, subtle, balanced, strong)
+status_aura_fx = "off"  # Subtle sustained auras, shimmers, and light beams around buffed, afflicted, Dragon, or Weretiger combatants (off, subtle, balanced, strong)
+battle_modern_fx = "off"  # Active turn pools, target focus rings, spell contrast focus, shockwaves, and reactive glimmers in battle (off, subtle, balanced, strong)
+experimental_pbr_mode = "off"  # Alternative experimental PBR path with BoF3 Chrysm mineral interference and Yoshikawa gouache cel-metals (off, anisotropic_cel, chrysm_iridescence, hybrid_plus)
+experimental_shadow_mode = "off"  # Alternative experimental cerulean sky-wash shadow and emitter volumetric path (off, raymarch_umbra, emitter_volumetrics, hybrid_plus)
+experimental_spell_aura_mode = "off"  # Alternative experimental spell prism and 8-fold Dragon crest halo path with archetype-aware beams (off, elemental_prism, halo_ribbons, hybrid_plus)
+yoshikawa_style = "off"  # Apply Tatsuya Yoshikawa sepia-ink preservation, warm gouache midtone richness, cool cerulean watercolor shadow wash, and painted spell harmony where applicable (off, subtle, balanced, strong)
 
 [audio.volume]
 volume = 1.0  # Master output volume

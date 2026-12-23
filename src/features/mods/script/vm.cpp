@@ -3005,6 +3005,24 @@ struct Vm::Impl
         {
             spec.color_rgb = static_cast<std::uint32_t>(*c2) & kRenderRgbMask;
         }
+        if (const auto ec = TableOptIntOpt(state, idx, "end_color_rgb"))
+        {
+            spec.end_color_rgb = static_cast<std::uint32_t>(*ec) & kRenderRgbMask;
+        }
+        else if (const auto ec2 = TableOptIntOpt(state, idx, "end_color"))
+        {
+            spec.end_color_rgb = static_cast<std::uint32_t>(*ec2) & kRenderRgbMask;
+        }
+        spec.alpha_scale = TableOptFloat(state, idx, "alpha_scale").value_or(1.0F);
+        spec.dir_angle_rad = TableOptFloat(state, idx, "dir_angle_rad")
+                                 .value_or(TableOptFloat(state, idx, "angle").value_or(0.0F));
+        constexpr float kPi = 3.14159265F;
+        spec.cone_half_angle_rad = TableOptFloat(state, idx, "cone_half_angle_rad")
+                                       .value_or(TableOptFloat(state, idx, "cone").value_or(kPi));
+        spec.gravity = TableOptFloat(state, idx, "gravity").value_or(0.0F);
+        spec.drag = TableOptFloat(state, idx, "drag").value_or(0.0F);
+        spec.velocity_aligned = TableOptBool(state, idx, "velocity_aligned").value_or(false);
+        spec.world_anchored = TableOptBool(state, idx, "world_anchored").value_or(false);
         return spec;
     }
 

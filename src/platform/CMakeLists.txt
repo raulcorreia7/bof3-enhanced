@@ -21,6 +21,7 @@ add_library(
     video/sdl/vram.cpp
     video/render_overrides.cpp
     video/shader_hot_reload.cpp
+    video/visual_fx_system.cpp
     video/weather_particles.cpp
     window/shared_library.cpp
     window/update_process.cpp
@@ -72,6 +73,7 @@ target_sources(
             video/quad_geometry.h
             video/render_overrides.h
             video/shader_hot_reload.h
+            video/visual_fx_system.h
             video/weather_particles.h
             video/touch_overlay.h
             input/touch_pad.h

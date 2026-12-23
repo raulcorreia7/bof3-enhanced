@@ -13,6 +13,7 @@
 #include "platform/video/shader_hot_reload.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/video.h"
+#include "platform/video/visual_fx_system.h"
 #include "platform/video/weather_particles.h"
 #include "platform/video/widescreen.h"
 #include "platform/window/host.h"
@@ -1749,6 +1750,10 @@ void ClearLightPages() noexcept
     gpu.present.environment = {};
     gpu.present.light_page_tick = {};
     gpu.present.pending_world_layer = false;
+    ClearBattleImpactPulses();
+    gpu.present.cam_delta_valid = false;
+    gpu.present.micro_foot_valid = false;
+    gpu.present.last_micro_tick = 0U;
 }
 
 SDL_GPUColorTargetBlendState PsxLayerBlendState(std::size_t mode) noexcept
@@ -2387,6 +2392,7 @@ void SetWidescreenExtraCols(int extra_cols)
         ReleaseWideTargets();
     }
     psx::SetWidescreenHostExtraCols(render_extra);
+    SetActiveVisualViewportWidth(WidePresentActive() ? WideLogicalWidth() : kWideBaseWidth);
     if (render_extra == 0)
     {
         ActiveGPU().present.display_target_dirty = true;
@@ -2467,6 +2473,8 @@ void SetFieldEffects(FieldEffects effects)
     effects.depth_fog = ClampFxLevel(effects.depth_fog, kMaxEffectIntensity);
     effects.surface_sheen = ClampFxLevel(effects.surface_sheen, kMaxEffectIntensity);
     effects.spell_particles = ClampFxLevel(effects.spell_particles, kMaxEffectIntensity);
+    effects.combat_particles = ClampFxLevel(effects.combat_particles, kMaxEffectIntensity);
+    effects.status_aura_fx = ClampFxLevel(effects.status_aura_fx, kMaxEffectIntensity);
     auto& gpu = ActiveGPU();
     if (gpu.present.field_effects == effects)
     {
@@ -2474,6 +2482,7 @@ void SetFieldEffects(FieldEffects effects)
     }
     Draw_FlushBuffer();
     gpu.present.field_effects = effects;
+    SyncVisualFxFieldControls(effects);
     gpu.present.scene_fade = 1.0F;
     gpu.present.scene_fade_valid = false;
     gpu.motion_state.replay_dirty = true;
@@ -2564,6 +2573,15 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     controls.character_micro_fx = ClampFxLevel(controls.character_micro_fx, kMaxEffectIntensity);
     controls.reactive_world_light =
         ClampFxLevel(controls.reactive_world_light, kMaxEffectIntensity);
+    controls.pbr_shading = ClampFxLevel(controls.pbr_shading, kMaxEffectIntensity);
+    controls.shadow_maps = ClampFxLevel(controls.shadow_maps, kMaxEffectIntensity);
+    controls.battle_modern_fx = ClampFxLevel(controls.battle_modern_fx, kMaxEffectIntensity);
+    controls.experimental_pbr_mode =
+        ClampFxLevel(controls.experimental_pbr_mode, kMaxEffectIntensity);
+    controls.experimental_shadow_mode =
+        ClampFxLevel(controls.experimental_shadow_mode, kMaxEffectIntensity);
+    controls.experimental_spell_aura_mode =
+        ClampFxLevel(controls.experimental_spell_aura_mode, kMaxEffectIntensity);
     if (gpu.present.radiance_cascades == radiance && gpu.present.soft_shadows == shadows &&
         gpu.present.light_controls == controls)
     {
@@ -2575,6 +2593,7 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     gpu.present.radiance_cascades = radiance;
     gpu.present.soft_shadows = shadows;
     gpu.present.light_controls = controls;
+    SyncVisualFxLightControls(controls);
     gpu.present.scene_fade = 1.0F;
     gpu.present.scene_fade_valid = false;
     if (was_lighting != gpu.LightingEnabled() || was_scene_fx != gpu.SceneEffectsEnabled())
@@ -2914,6 +2933,7 @@ void ResetFieldMotion()
 void SetFlashReduction(bool enabled)
 {
     ActiveGPU().present.flash_reduction = enabled;
+    SetVisualFxFlashReduction(enabled);
     if (!enabled)
     {
         ActiveGPU().present.frame_flash_peak = 0.0F;
@@ -3119,6 +3139,15 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
         .character_micro_fx = g.present.light_controls.character_micro_fx,
         .transition_polish = g.present.post_effects.transition_polish,
         .reactive_world_light = g.present.light_controls.reactive_world_light,
+        .pbr_shading = g.present.light_controls.pbr_shading,
+        .shadow_maps = g.present.light_controls.shadow_maps,
+        .combat_particles = g.present.field_effects.combat_particles,
+        .status_aura_fx = g.present.field_effects.status_aura_fx,
+        .battle_modern_fx = g.present.light_controls.battle_modern_fx,
+        .experimental_pbr_mode = g.present.light_controls.experimental_pbr_mode,
+        .experimental_shadow_mode = g.present.light_controls.experimental_shadow_mode,
+        .experimental_spell_aura_mode = g.present.light_controls.experimental_spell_aura_mode,
+        .yoshikawa_style = g.present.light_controls.yoshikawa_style,
         .pixel_art_smoothing = g.present.pixel_art_smoothing,
         .vsync_mode = ResolveSnapshotVsyncMode(g.present.pending_vsync_mode),
     };
@@ -3616,6 +3645,11 @@ CSDL3Video& DefaultVideo() noexcept
 {
     static CSDL3Video s_video;
     return s_video;
+}
+
+void SetSustainedAuraCallback(SustainedAuraCallback fn) noexcept
+{
+    platform::gfx::detail::ActiveGPU().present.sustained_aura_cb = fn;
 }
 
 } // namespace platform

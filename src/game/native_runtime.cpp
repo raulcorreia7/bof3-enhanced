@@ -23,6 +23,7 @@ extern "C"
     int NativeIsGPUTag(const void* base, unsigned long offset);
     std::uint32_t* NativeEmiStepPointer(void);
     std::uint32_t NativeActiveBattleMagicModuleID(void);
+    std::uint16_t NativeActiveBattleMagicAbilityID(void);
     void* NativeSeqStateA(void);
     void* NativeSeqStateB(void);
     unsigned long NativeSeqStride(void);
@@ -192,6 +193,39 @@ const NativeTables& Tables()
 }
 
 std::uint32_t s_active_bmagic_module_id = 0U;
+std::uint16_t s_active_bmagic_ability_id = 0U;
+
+std::uint16_t ParseBattleMagicAbilityID(const char* id) noexcept
+{
+    constexpr std::string_view kPrefix = "emi/bmagic/magic";
+    constexpr std::uint32_t kMaxAbilityCount = 228U;
+    if (id == nullptr)
+    {
+        return 0U;
+    }
+    std::string_view sv(id);
+    if (!sv.starts_with(kPrefix))
+    {
+        return 0U;
+    }
+    sv.remove_prefix(kPrefix.size());
+    std::uint32_t val = 0U;
+    std::size_t digits = 0U;
+    for (char ch : sv)
+    {
+        if (ch < '0' || ch > '9')
+        {
+            break;
+        }
+        val = (val * 10U) + static_cast<std::uint32_t>(ch - '0');
+        ++digits;
+    }
+    if (digits == 0U || val >= kMaxAbilityCount)
+    {
+        return 0U;
+    }
+    return static_cast<std::uint16_t>(val);
+}
 
 bool IsBattleMagicImage(const NativeImage& img) noexcept
 {
@@ -213,6 +247,7 @@ void OnSlotActivate(std::uint32_t index, bool reset_mutable)
     if (IsBattleMagicImage(native_images[image]))
     {
         s_active_bmagic_module_id = static_cast<std::uint32_t>(native_images[image].module_id);
+        s_active_bmagic_ability_id = ParseBattleMagicAbilityID(native_images[image].id);
     }
 }
 
@@ -227,6 +262,7 @@ void OnSlotForget(std::uint32_t index)
         s_active_bmagic_module_id == static_cast<std::uint32_t>(native_images[image].module_id))
     {
         s_active_bmagic_module_id = 0U;
+        s_active_bmagic_ability_id = 0U;
     }
     native_slot_unload(image);
 }
@@ -234,6 +270,7 @@ void OnSlotForget(std::uint32_t index)
 void OnSlotForgetAll()
 {
     s_active_bmagic_module_id = 0U;
+    s_active_bmagic_ability_id = 0U;
     native_slot_reset();
 }
 
@@ -243,6 +280,12 @@ void OnSlotForgetAll()
 extern "C" std::uint32_t NativeActiveBattleMagicModuleID(void)
 {
     return bof3::s_active_bmagic_module_id;
+}
+
+// NOLINTNEXTLINE(readability-identifier-naming)
+extern "C" std::uint16_t NativeActiveBattleMagicAbilityID(void)
+{
+    return bof3::s_active_bmagic_ability_id;
 }
 
 namespace

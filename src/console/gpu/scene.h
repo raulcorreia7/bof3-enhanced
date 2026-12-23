@@ -25,6 +25,43 @@ enum
     SceneEnvFlagNoEffectLight = 1 << 3
 };
 
+#define SCENE_MAX_BATTLE_COMBATANTS 11
+
+enum
+{
+    SceneBattleVisActiveActor = 1 << 0,
+    SceneBattleVisTargetActor = 1 << 1,
+    SceneBattleVisBoss = 1 << 2,
+    SceneBattleVisSpellActive = 1 << 3
+};
+
+enum
+{
+    SceneAuraActive = 1 << 0,
+    SceneAuraDragonForm = 1 << 1,
+    SceneAuraWeretiger = 1 << 2,
+    SceneAuraStanceFocus = 1 << 3,
+    SceneAuraWardBarrier = 1 << 4,
+    SceneAuraStatBuff = 1 << 5,
+    SceneAuraStatDebuff = 1 << 6,
+    SceneAuraVulnCurse = 1 << 7
+};
+
+enum
+{
+    SceneCombatantHintMask = 0x7F,
+    SceneCombatantEnemyFlag = 0x80
+};
+
+typedef struct
+{
+    int16_t screen_x;
+    int16_t screen_y;
+    uint16_t status_flags;
+    uint8_t aura_flags;
+    uint8_t form_or_stat_hint;
+} BattleCombatantVisual;
+
 typedef struct
 {
     SceneEnvironment region;
@@ -39,4 +76,13 @@ typedef struct
     uint8_t flags;
     uint16_t area_id;
     uint16_t active_bmagic_id;
+    int16_t active_actor_x;
+    int16_t active_actor_y;
+    int16_t target_actor_x;
+    int16_t target_actor_y;
+    uint16_t active_ability_id;
+    uint16_t active_element_mask;
+    uint8_t battle_visual_flags;
+    uint8_t combatant_count;
+    BattleCombatantVisual combatants[SCENE_MAX_BATTLE_COMBATANTS];
 } FieldEnvironment;

@@ -246,6 +246,15 @@ struct Settings
     int character_micro_fx = 0;
     int transition_polish = 0;
     int reactive_world_light = 0;
+    int pbr_shading = 0;
+    int shadow_maps = 0;
+    int combat_particles = 0;
+    int status_aura_fx = 0;
+    int battle_modern_fx = 0;
+    int experimental_pbr_mode = 0;
+    int experimental_shadow_mode = 0;
+    int experimental_spell_aura_mode = 0;
+    int yoshikawa_style = 0;
     int ambient_particles = 0;
     bool environment_light = false;
     bool area_atmospheres = false;
