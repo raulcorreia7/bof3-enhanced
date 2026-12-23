@@ -349,6 +349,9 @@ void OpenConsole(runtime::OverlayState& ov);
 void DrawConsoleMode(runtime::OverlayState& ov);
 void OpenDevRoom(runtime::OverlayState& ov, int room = -1, int tab = -1);
 void DrawDevRoomMode(runtime::OverlayState& ov);
+[[nodiscard]] bool HandleDevRoomNpcDialogEvent(runtime::OverlayState& ov, const SDL_Event& event);
+void DrawDevRoomNpcDialog(runtime::OverlayState& ov, const ui::UIFrame& frame,
+                          const ui::UITheme& ui_theme);
 void OpenPocketGuide(runtime::OverlayState& ov);
 void DrawPocketGuideMode(runtime::OverlayState& ov);
 void EnsureSkinAtlasLoaded(runtime::OverlayState& ov);

@@ -397,3 +397,201 @@ TEST_CASE("dev room custom room ids and sub-room auto-slots handle edge cases cl
     CHECK(std::string_view(layout::PhaseName(Phase::BattlePreview)) == "Battle Preview");
     CHECK(std::string_view(layout::PhaseName(Phase::Transitioning)) == "Transitioning");
 }
+
+TEST_CASE("dev room sanctuary npcs are reachable, non-overlapping, and clear of pads")
+{
+    const auto visited = FloodFillFromHub();
+    CHECK(layout::kSanctuaryNpcs.size() == 16U);
+    CHECK(layout::FindNpcSpec(-1) == nullptr);
+    CHECK(layout::FindNpcSpec(static_cast<int>(layout::kSanctuaryNpcs.size())) == nullptr);
+
+    for (std::size_t i = 0; i < layout::kSanctuaryNpcs.size(); ++i)
+    {
+        const layout::DevRoomNpcSpec& npc = layout::kSanctuaryNpcs[i];
+        CHECK(layout::FindNpcSpec(static_cast<int>(i)) == &npc);
+        CHECK(npc.id != nullptr);
+        CHECK(npc.name != nullptr);
+        CHECK(npc.role != nullptr);
+        CHECK(npc.greeting != nullptr);
+        CHECK(std::string_view(npc.greeting).size() > 0U);
+        CHECK(npc.choice_count >= 1);
+        CHECK(npc.choice_count <= runtime::kDevRoomMaxNpcChoices);
+        for (int c = 0; c < npc.choice_count; ++c)
+        {
+            CHECK(npc.choices[static_cast<std::size_t>(c)].label != nullptr);
+            CHECK(npc.choices[static_cast<std::size_t>(c)].action !=
+                  runtime::DevRoomNpcAction::None);
+        }
+
+        if (npc.room_id == layout::kGrandHallID)
+        {
+            CHECK(layout::RoomAt(npc.x, npc.y) != nullptr);
+            CHECK(visited[CellIndex(npc.x, npc.y)]);
+            CHECK(!layout::ReturnPadContains(npc.x, npc.y));
+            CHECK(layout::FindDoorwayAt(npc.x, npc.y) == nullptr);
+            for (const layout::StationSpec& st : layout::kBuiltInStations)
+            {
+                CHECK(!layout::StationPadContains(st, npc.x, npc.y));
+            }
+        }
+        else
+        {
+            const layout::RoomSpec* spec = layout::FindRoomSpec(npc.room_id);
+            CHECK(spec != nullptr);
+            CHECK(layout::SubRoomContains(npc.x, npc.y));
+            CHECK(!layout::SubRoomReturnDoorwayContains(npc.x, npc.y));
+            CHECK(!(npc.x == layout::kSubRoomSpawnX && npc.y == layout::kSubRoomSpawnY));
+            if (spec != nullptr)
+            {
+                for (int s = 0; s < spec->station_count; ++s)
+                {
+                    CHECK(!layout::RoomStationPadContains(
+                        spec->stations[static_cast<std::size_t>(s)], npc.x, npc.y));
+                }
+            }
+            for (const layout::GridPoint& slot : layout::kSubRoomCustomSlots)
+            {
+                CHECK(!(slot == layout::GridPoint{npc.x, npc.y}));
+            }
+        }
+
+        for (std::size_t j = i + 1U; j < layout::kSanctuaryNpcs.size(); ++j)
+        {
+            const layout::DevRoomNpcSpec& other = layout::kSanctuaryNpcs[j];
+            if (other.room_id == npc.room_id)
+            {
+                CHECK((npc.x != other.x || npc.y != other.y));
+            }
+        }
+
+        CHECK(layout::FindNearbyNpc(npc.room_id, npc.x, npc.y) == static_cast<int>(i));
+    }
+
+    CHECK(layout::FindNearbyNpc(layout::kGrandHallID, 45 + layout::kNpcInteractRadius,
+                                36 + layout::kNpcInteractRadius) == 0);
+    CHECK(layout::FindNearbyNpc(layout::kGrandHallID, 45 + layout::kNpcInteractRadius + 1, 36) ==
+          -1);
+    CHECK(layout::FindNearbyNpc(layout::kRoomSpellVfxLab, 45, 36) == -1);
+}
+
+TEST_CASE("dev room test loadouts are valid and include unlocked and status presets")
+{
+    CHECK(layout::kTestLoadouts.size() == 6U);
+    bool has_unlocked_255 = false;
+    bool has_status_kit = false;
+    for (const layout::DevRoomTestLoadoutSpec& spec : layout::kTestLoadouts)
+    {
+        CHECK(spec.name != nullptr);
+        CHECK(std::string_view(spec.name).size() > 0U);
+        CHECK(spec.level >= 1);
+        CHECK(spec.hp > 0);
+        CHECK(spec.ap > 0);
+        if (spec.level == 255)
+        {
+            has_unlocked_255 = true;
+        }
+        if (spec.status_kit)
+        {
+            has_status_kit = true;
+        }
+    }
+    CHECK(has_unlocked_255);
+    CHECK(has_status_kit);
+}
+
+TEST_CASE("dev room ResolveSafeFieldCell handles oob, walls, exits, 2x2 maps, and traps")
+{
+    constexpr int kW = 10;
+    constexpr int kH = 10;
+    const auto all_open = [](int, int) noexcept { return true; };
+    const auto no_exit = [](int, int) noexcept { return false; };
+
+    // Valid interior point stays put.
+    CHECK(layout::ResolveSafeFieldCell(5, 6, kW, kH, all_open, no_exit) == layout::GridPoint{5, 6});
+
+    // OOB negative and huge coordinates clamp into interior [1, w-2] x [1, h-2], never (0, 0).
+    const layout::GridPoint neg = layout::ResolveSafeFieldCell(-10, -10, kW, kH, all_open, no_exit);
+    CHECK(neg == layout::GridPoint{1, 1});
+    const layout::GridPoint huge =
+        layout::ResolveSafeFieldCell(999, 999, kW, kH, all_open, no_exit);
+    CHECK(huge == layout::GridPoint{8, 8});
+
+    // Solid wall target pushes out to nearest passable non-exit cell.
+    const auto wall_at_5_5 = [](int x, int y) noexcept { return !(x == 5 && y == 5); };
+    const layout::GridPoint off_wall =
+        layout::ResolveSafeFieldCell(5, 5, kW, kH, wall_at_5_5, no_exit);
+    CHECK(!(off_wall == layout::GridPoint{5, 5}));
+    CHECK(wall_at_5_5(off_wall.x, off_wall.y));
+
+    // Exit cell target avoids landing on the exit trigger.
+    const auto exit_at_4_4 = [](int x, int y) noexcept { return x == 4 && y == 4; };
+    const layout::GridPoint off_exit =
+        layout::ResolveSafeFieldCell(4, 4, kW, kH, all_open, exit_at_4_4);
+    CHECK(!exit_at_4_4(off_exit.x, off_exit.y));
+
+    // Tiny 2x2 map clamps safely without underflow.
+    const layout::GridPoint tiny = layout::ResolveSafeFieldCell(5, -3, 2, 2, all_open, no_exit);
+    CHECK(tiny.x >= 0);
+    CHECK(tiny.x < 2);
+    CHECK(tiny.y >= 0);
+    CHECK(tiny.y < 2);
+
+    // Isolated single-cell trap: prefers connected island over single isolated cell.
+    const auto trap_and_island = [](int x, int y) noexcept
+    { return (x == 1 && y == 1) || (x == 5 && y == 5) || (x == 6 && y == 5); };
+    const layout::GridPoint escaped =
+        layout::ResolveSafeFieldCell(1, 1, kW, kH, trap_and_island, no_exit);
+    CHECK(((escaped == layout::GridPoint{5, 5}) || (escaped == layout::GridPoint{6, 5})));
+
+    // Single passable cell with no neighbors still returns that cell rather than (0, 0).
+    const auto only_3_4 = [](int x, int y) noexcept { return x == 3 && y == 4; };
+    CHECK(layout::ResolveSafeFieldCell(8, 8, kW, kH, only_3_4, no_exit) == layout::GridPoint{3, 4});
+
+    // All-exit map fallback stays inside bounds.
+    const auto all_exit = [](int, int) noexcept { return true; };
+    const layout::GridPoint exit_fallback =
+        layout::ResolveSafeFieldCell(99, 99, kW, kH, all_open, all_exit);
+    CHECK(layout::InRect(exit_fallback.x, exit_fallback.y, 0, 0, kW, kH));
+
+    // Empty map returns origin safely.
+    CHECK(layout::ResolveSafeFieldCell(5, 5, 0, 0, all_open, no_exit) == layout::GridPoint{0, 0});
+}
+
+TEST_CASE("dev room ClampToWalkableRoomCell and fsm exit-from-any-room preserve bookmark")
+{
+    CHECK(layout::ClampToWalkableRoomCell(layout::kGrandHallID, 50, 40) ==
+          layout::GridPoint{50, 40});
+    const layout::GridPoint hall_clamped =
+        layout::ClampToWalkableRoomCell(layout::kGrandHallID, -5, -5);
+    CHECK(layout::RoomAt(hall_clamped.x, hall_clamped.y) != nullptr);
+
+    const layout::GridPoint sub_low = layout::ClampToWalkableRoomCell(layout::kRoomCombatLab, 0, 0);
+    CHECK(sub_low == layout::GridPoint{layout::kSubRoomX0, layout::kSubRoomY0});
+    const layout::GridPoint sub_high =
+        layout::ClampToWalkableRoomCell(layout::kRoomCombatLab, 999, 999);
+    CHECK(sub_high == layout::GridPoint{layout::kSubRoomX1 - 1, layout::kSubRoomY1 - 1});
+
+    layout::Fsm fsm{};
+    CHECK(fsm.BeginEnterGrandHall(37, 0x00128000, 0x00248000, 0x00030000, layout::kFacingWest));
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.BeginEnterSubRoom(layout::kRoomCombatLab, 2, {80, 40}, layout::kFacingWest));
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.BeginBattlePreview({50, 40}, layout::kFacingNorth));
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.BeginReturnFromBattle());
+    CHECK(fsm.CompleteTransition());
+
+    // Field return bookmark survives sub-room and in-arena battle transitions.
+    CHECK(fsm.phase == Phase::SubRoom);
+    CHECK(fsm.ctx.return_field_area == 37);
+    CHECK(fsm.ctx.return_field_x == 0x00128000);
+    CHECK(fsm.ctx.return_field_y == 0x00248000);
+    CHECK(fsm.ctx.return_field_z == 0x00030000);
+    CHECK(fsm.ctx.return_field_facing == layout::kFacingWest);
+
+    // Exiting directly from a SubRoom is allowed and clears state cleanly.
+    CHECK(fsm.BeginExitToField());
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.phase == Phase::Inactive);
+    CHECK(fsm.InvariantsHold());
+}

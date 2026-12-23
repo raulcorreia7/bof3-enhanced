@@ -363,6 +363,39 @@ struct DevRoomDiagnostics
 
 inline constexpr int kDevRoomMaxHUDStations = 24;
 inline constexpr int kDevRoomMaxHUDDoorways = 12;
+inline constexpr int kDevRoomMaxNpcChoices = 4;
+inline constexpr int kDevRoomNpcGreetingMax = 128;
+
+enum class DevRoomNpcAction : std::uint8_t
+{
+    None = 0,
+    SafeReturn,
+    RestorePartySnapshot,
+    FullHeal,
+    MaxZenny,
+    UnlockGenes,
+    QuickTestKit,
+    ApplyLoadout,
+    OpenWorkbench,
+    EnterBossColiseum,
+    EnterBarracks,
+    EnterWorkshop,
+    EnterWorldGate,
+    ReturnToPlaza,
+};
+
+struct DevRoomNpcDialog
+{
+    bool active = false;
+    int npc_index = -1;
+    char name[kDevRoomNameMax]{};
+    char role[kDevRoomNameMax]{};
+    char greeting[kDevRoomNpcGreetingMax]{};
+    int choice_count = 0;
+    char choice_labels[kDevRoomMaxNpcChoices][kDevRoomNameMax]{};
+    int choice_actions[kDevRoomMaxNpcChoices]{};
+    int choice_params[kDevRoomMaxNpcChoices]{};
+};
 
 struct DevRoomHUDStation
 {
@@ -410,6 +443,10 @@ struct DevRoomHUDSnapshot
     int return_doorway_y = 0;
     int doorway_count = 0;
     DevRoomHUDDoorway doorways[kDevRoomMaxHUDDoorways]{};
+    bool has_nearby_npc = false;
+    int nearby_npc_index = -1;
+    char nearby_npc_name[kDevRoomNameMax]{};
+    char nearby_npc_role[kDevRoomNameMax]{};
 };
 
 struct DevRoom
@@ -519,6 +556,17 @@ struct DevRoom
     void (*unregister_custom_room)(const DevRoomCustomRoom* room) = nullptr;
     bool (*register_station)(const DevRoomCustomStation* station) = nullptr;
     void (*unregister_station)(const DevRoomCustomStation* station) = nullptr;
+
+    // Interactive Sanctuary NPC dialogue, curated test loadouts, custom squads, and safe exit.
+    bool (*nearby_npc_dialog)(DevRoomNpcDialog& out) = nullptr;
+    bool (*invoke_npc_choice)(int npc_index, int choice_index, char* result,
+                              std::size_t result_cap) = nullptr;
+    bool (*apply_test_loadout)(int loadout_index) = nullptr;
+    bool (*restore_party_snapshot)() = nullptr;
+    bool (*has_party_snapshot)() = nullptr;
+    bool (*fight_custom_squad)(const int* catalog_enemy_indices, int count, int level_override,
+                               int hp_override) = nullptr;
+    bool (*return_to_saved_field)() = nullptr;
 };
 
 } // namespace runtime
