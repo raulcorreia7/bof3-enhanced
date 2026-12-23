@@ -1351,6 +1351,54 @@ static int CountInitialEncounterEnemies() noexcept
     return count;
 }
 
+static void AppendObstacleFootprint(int32_t x, int32_t y, uint8_t reach, uint8_t height,
+                                    std::array<ReinforcementFootprint, kMaxPlacementObstacles>& out,
+                                    size_t& count, uint8_t& large) noexcept
+{
+    if (count >= out.size())
+    {
+        return;
+    }
+    out[count++] = {x, y, reach, height};
+    if (IsLargeEnemyVisual(reach, height))
+    {
+        ++large;
+    }
+}
+
+static void
+CollectEncounterEnemyObstacles(const Enemy* enemy_records,
+                               std::array<ReinforcementFootprint, kMaxPlacementObstacles>& out,
+                               size_t& count, uint8_t& large) noexcept
+{
+    for (const EncounterEnemy& entry : g_EncounterEnemies)
+    {
+        if (entry.active != 0U && entry.id != GAME_NONE)
+        {
+            AppendObstacleFootprint(entry.pos.x, entry.pos.y, enemy_records[entry.id].reach,
+                                    enemy_records[entry.id].height, out, count, large);
+        }
+    }
+}
+
+static void
+CollectBattleBattlerObstacles(int slot, const Enemy* enemy_records,
+                              std::array<ReinforcementFootprint, kMaxPlacementObstacles>& out,
+                              size_t& count, uint8_t& large) noexcept
+{
+    for (int i = 0; i < BATTLE_ENEMY_SLOT_COUNT; ++i)
+    {
+        const EnemyBattler& battler = g_BattleEnemyBattlers[i];
+        const bool initialized = (battler.header.flags & ACTOR_FLAG_IN_USE) != 0U || i == slot;
+        if (initialized && battler.type != GAME_NONE)
+        {
+            AppendObstacleFootprint(battler.pos.x.fixed, battler.pos.y.fixed,
+                                    enemy_records[battler.type].reach,
+                                    enemy_records[battler.type].height, out, count, large);
+        }
+    }
+}
+
 static size_t
 CollectPlacementObstacles(int slot, const Enemy* enemy_records,
                           std::array<ReinforcementFootprint, kMaxPlacementObstacles>& out,
@@ -1358,34 +1406,8 @@ CollectPlacementObstacles(int slot, const Enemy* enemy_records,
 {
     size_t count = 0U;
     uint8_t large = 0U;
-    for (const EncounterEnemy& entry : g_EncounterEnemies)
-    {
-        if (entry.active != 0U && entry.id != GAME_NONE && count < out.size())
-        {
-            const uint8_t r = enemy_records[entry.id].reach;
-            const uint8_t h = enemy_records[entry.id].height;
-            out[count++] = {entry.pos.x, entry.pos.y, r, h};
-            if (IsLargeEnemyVisual(r, h))
-            {
-                ++large;
-            }
-        }
-    }
-    for (int i = 0; i < BATTLE_ENEMY_SLOT_COUNT; ++i)
-    {
-        const EnemyBattler& battler = g_BattleEnemyBattlers[i];
-        const bool initialized = (battler.header.flags & ACTOR_FLAG_IN_USE) != 0U || i == slot;
-        if (initialized && battler.type != GAME_NONE && count < out.size())
-        {
-            const uint8_t r = enemy_records[battler.type].reach;
-            const uint8_t h = enemy_records[battler.type].height;
-            out[count++] = {battler.pos.x.fixed, battler.pos.y.fixed, r, h};
-            if (IsLargeEnemyVisual(r, h))
-            {
-                ++large;
-            }
-        }
-    }
+    CollectEncounterEnemyObstacles(enemy_records, out, count, large);
+    CollectBattleBattlerObstacles(slot, enemy_records, out, count, large);
     if (out_large_count != nullptr)
     {
         *out_large_count = large;
@@ -2325,22 +2347,67 @@ static int64_t HandleEscapeChanceHook(int64_t value, va_list context)
     return FilterEscapeChance(value, attempts);
 }
 
+static int32_t CombatantLevelFor(int slot) noexcept
+{
+    if (!IsValidCombatant(slot))
+    {
+        return 0;
+    }
+    if (IsPartySlot(slot))
+    {
+        return static_cast<int32_t>(g_Game.members[slot].chr.level);
+    }
+    const int enemy_slot = slot - BATTLE_PARTY_CHARACTERS_COUNT;
+    return s_enemy_effective_level[enemy_slot] > 0 ? s_enemy_effective_level[enemy_slot]
+                                                   : s_enemy_native_level[enemy_slot];
+}
+
 static int64_t HandleHitChanceHook(int64_t value, va_list context)
 {
-    (void)va_arg(context, int);
-    (void)va_arg(context, int);
+    const int attacker = va_arg(context, int);
+    const int defender = va_arg(context, int);
     const int is_evasion = va_arg(context, int);
-    if (s_options.rng_mode != kRngModeModern && s_options.rng_mode != kRngModeLucky)
+    const bool modern_rng = s_options.rng_mode == kRngModeModern;
+    const bool lucky_rng = s_options.rng_mode == kRngModeLucky;
+    const bool scaling_active = s_options.monster_level_scaling > sc::kAreaScalingOff ||
+                                s_options.world_tier != sc::kWorldTierNeutral ||
+                                s_options.skill_pwr_scaling != 0;
+    if (!modern_rng && !lucky_rng && !scaling_active)
     {
         return value;
     }
+    const Stats* const atk_stats = BattlerStatsFor(attacker);
+    const Stats* const def_stats = BattlerStatsFor(defender);
+    const int64_t atk_agi = atk_stats != nullptr ? static_cast<int64_t>(atk_stats->agility) : 0;
+    const int64_t def_agi = def_stats != nullptr ? static_cast<int64_t>(def_stats->agility) : 0;
+    const int64_t atk_acc =
+        atk_stats != nullptr ? static_cast<int64_t>(atk_stats->accuracy) : sc::kPercent;
+    const int64_t def_eva = def_stats != nullptr ? static_cast<int64_t>(def_stats->evasion) : 0;
     if (is_evasion == 0)
     {
-        return sc::EvalTrueHit2RN(value);
+        return sc::EvalPhysicalHitChancePct({
+            .raw_accuracy = value,
+            .atk_agi = atk_agi,
+            .def_agi = def_agi,
+            .def_evasion = def_eva,
+            .atk_level = CombatantLevelFor(attacker),
+            .def_level = CombatantLevelFor(defender),
+            .is_party_attacker = IsPartySlot(attacker),
+            .modern_rng = modern_rng,
+            .lucky_rng = lucky_rng,
+        });
     }
-    const int64_t bonus =
-        s_options.rng_mode == kRngModeLucky ? kEvadeLuckyBonus : kEvadeModernBonus;
-    return std::min<int64_t>(std::max<int64_t>(0, value) + bonus, kEvadeBonusCap);
+    const int64_t evade_pct = sc::EvalPhysicalEvadeChancePct({
+        .raw_evasion = value,
+        .atk_agi = atk_agi,
+        .def_agi = def_agi,
+        .atk_accuracy = atk_acc,
+        .is_party_defender = IsPartySlot(defender),
+        .modern_rng = modern_rng,
+        .lucky_rng = lucky_rng,
+        .overdrive_scaling = OverdriveScalingActive(),
+    });
+    return evade_pct <= 0 ? -1 : (evade_pct - 1);
 }
 
 static int64_t HandleLevelUpHook(int64_t value, va_list context)

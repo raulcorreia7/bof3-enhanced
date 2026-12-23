@@ -36,8 +36,10 @@ constexpr int kMinLevel = 1;
 constexpr int kNoAbility = 0;
 constexpr int kPackedStatBitShift = 4;
 constexpr uint8_t kPackedStatMask = 0x0F;
-/* Post-retail growth spreads the average of the final 19 retail rows over each extra level. */
-constexpr int kTailWindowRows = 19;
+/* Post-retail growth spreads the average of the final 49 retail rows (Lv 50..98) per extra level.
+ */
+constexpr int kTailWindowRows = 49;
+constexpr int kPostRetailMinHpGain = 1;
 constexpr int kTailHp = 0;
 constexpr int kTailAp = kTailHp + 1;
 constexpr int kTailPower = kTailAp + 1;
@@ -151,6 +153,7 @@ void RowGains(int character_index, int row_index, const CalcLevelRules* levels, 
     {
         *values[i] = SpreadTailGain(tail[i], extra_level_index, tail_count);
     }
+    out->hp = std::max(out->hp, kPostRetailMinHpGain);
     out->ability = static_cast<uint8_t>(kNoAbility);
     out->extra_ability = static_cast<uint8_t>(kNoAbility);
 }

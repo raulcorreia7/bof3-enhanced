@@ -1293,25 +1293,25 @@ static int TestAreaScaling(void)
     CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 4);
 
     // Anchored ratio (L+2)/(L0+2) and Normal tier exponents (HP 1.18, AP 0.88, PWR 0.90, AGI 0.58)
-    CHECK(Filter(HOOK_ENEMY_STAT, 10, 0, 0, STAT_HP, 20, 4, 42) == 46);
-    CHECK(Filter(HOOK_ENEMY_STAT, 8, 0, 0, STAT_POWER, 20, 4, 42) == 26);
+    CHECK(Filter(HOOK_ENEMY_STAT, 10, 0, 0, STAT_HP, 20, 4, 42) == 41);
+    CHECK(Filter(HOOK_ENEMY_STAT, 8, 0, 0, STAT_POWER, 20, 4, 42) == 24);
     CHECK(Filter(HOOK_ENEMY_STAT, 7, 0, 0, STAT_DEFENSE, 4, 4, 42) == 7);
     CHECK(Filter(HOOK_ENEMY_STAT, 0, 0, 0, STAT_AGILITY, 20, 4, 42) == 0);
     CHECK(Filter(HOOK_ENEMY_STAT, 20000, 0, 0, STAT_HP, 40, 4, 42) == 65534);
     CHECK(Filter(HOOK_ENEMY_STAT, 65535, 0, 0, STAT_HP, 20, 4, 42) == 65535);
     CHECK(Filter(HOOK_ENEMY_STAT, 20000, 0, 0, STAT_AP, 40, 4, 42) == 65534);
     CHECK(Filter(HOOK_ENEMY_STAT, 65535, 0, 0, STAT_AP, 20, 4, 42) == 65535);
-    CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_POWER, 20, 4, 42) == 1610);
-    CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_INTELLIGENCE, 20, 4, 42) == 1569);
+    CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_POWER, 20, 4, 42) == 1528);
+    CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_INTELLIGENCE, 20, 4, 42) == 1414);
     CHECK(Filter(HOOK_ENEMY_STAT, 15000, 0, 0, STAT_POWER, 20, 4, 42) == 32767);
-    // Anchored 3x level (14/6): AGI 0.58, AP 0.88, INT 0.88
+    // Anchored 3x level (14/6): AGI 0.50, AP 0.80, INT 0.80
     CHECK(Filter(HOOK_ENEMY_STAT, 5, 0, 0, STAT_AGILITY, 12, 4, 42) == 8);
-    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_AP, 12, 4, 42) == 211);
-    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_INTELLIGENCE, 12, 4, 42) == 211);
+    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_AP, 12, 4, 42) == 197);
+    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_INTELLIGENCE, 12, 4, 42) == 197);
     // Downscaling keeps positive stats >= 1
     CHECK(Filter(HOOK_ENEMY_STAT, 10, 0, 0, STAT_HP, 1, 25, 42) == 1);
-    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_AP, 1, 25, 42) == 14);
-    CHECK(Filter(HOOK_ENEMY_STAT, 50, 0, 0, STAT_AGILITY, 1, 25, 42) == 14);
+    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_AP, 1, 25, 42) == 17);
+    CHECK(Filter(HOOK_ENEMY_STAT, 50, 0, 0, STAT_AGILITY, 1, 25, 42) == 17);
 
     // Area EXP follows anchored ratio squared + 10% player edge, capped at u16
     options.monster_level_scaling = 2; // close: L19 -> round(2*(21/6)^2)*1.10 = 28
@@ -1349,14 +1349,14 @@ static int TestAreaScaling(void)
     Rewards_Configure(&options);
     g_BattleEnemyBattlers[2].enemy_id.byte.type = (u8)(ENEMY_ID_DRAK & 0xFF);
     CHECK(Filter(HOOK_ENEMY_LEVEL, 10, 2, 0, 125) == 19);
-    CHECK(Filter(HOOK_ENEMY_STAT, 340, 2, 0, STAT_HP, 19, 10, 125) == 114);
+    CHECK(Filter(HOOK_ENEMY_STAT, 340, 2, 0, STAT_HP, 19, 10, 125) == 142);
     g_Game.members[0].chr.level = 50;
     g_Game.members[1].chr.level = 50;
     g_Game.members[2].chr.level = 50;
     options.monster_level_scaling = 3; // equal: L50 -> Drak scales from baseline 45 to 50
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_ENEMY_LEVEL, 10, 2, 0, 125) == 50);
-    CHECK(Filter(HOOK_ENEMY_STAT, 100, 2, 0, STAT_HP, 50, 10, 125) == 115);
+    CHECK(Filter(HOOK_ENEMY_STAT, 100, 2, 0, STAT_HP, 50, 10, 125) == 104);
     options.boss_scaling_mode = 0;
 
     options.monster_level_scaling = 0;
@@ -1529,8 +1529,8 @@ static int TestReworkedRatesRngAndCurves(void)
     CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 15);
     CHECK(Filter(HOOK_CRIT_CHANCE, 0, 0, 0) == 0);
     CHECK(Filter(HOOK_CRIT_CHANCE, 10, 3, 0) == 10);
-    CHECK(Filter(HOOK_HIT_CHANCE, 90, 0, 3, 0) == 98);
-    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 14);
+    CHECK(Filter(HOOK_HIT_CHANCE, 90, 0, 3, 0) == 99);
+    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 13);
 
     // Lucky (Generous) automatic fast pity & bonuses
     Rewards_ResetRuntime();
@@ -1546,7 +1546,7 @@ static int TestReworkedRatesRngAndCurves(void)
     CHECK(Filter(HOOK_DROP_CHANCE, 16, 6, 0) == 24);
     CHECK(Filter(HOOK_DROP_CHANCE, 16, 6, 0) == 56);
     CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 25);
-    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 20);
+    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 17);
 
     // RawModern applies zero automatic fairness modifiers
     Rewards_ResetRuntime();

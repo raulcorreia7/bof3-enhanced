@@ -32,7 +32,7 @@ enum
     kUnboundedHpCap = 65534,
     kUnboundedApCap = 65534,
     kUnboundedExpCeiling = 2000000000U,
-    kTailWindowRows = 19,
+    kTailWindowRows = 49,
     kProbeMidLevel = 50,
 };
 
@@ -563,7 +563,8 @@ static bool CheckLevelProgress(void)
         extended_tail[4] += g.agility;
         extended_tail[5] += g.intelligence;
     }
-    for (int i = 0; i < 6; ++i)
+    CHECK(extended_tail[0] >= tail[0]);
+    for (int i = 1; i < 6; ++i)
     {
         CHECK(extended_tail[i] == tail[i]);
     }
