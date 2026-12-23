@@ -179,23 +179,37 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn('"c++_shared", "SDL3", "bof3-enhanced"', game_java)
         self.assertIn("--renderer=", game_java)
         self.assertIn("PREF_RENDERER", game_java)
+        self.assertIn("Disc.primaryDisc", game_java)
+        self.assertNotIn("Disc.cue", game_java)
         self.assertNotIn("PackInstaller", game_java)
         self.assertNotIn("AssetManager", game_java)
         self.assertFalse((ANDROID_DIR / "PackInstaller.java").exists())
 
     def test_launcher_and_saf_features(self) -> None:
         launcher_java = (ANDROID_DIR / "Launcher.java").read_text(encoding="utf-8")
+        theme_java = (ANDROID_DIR / "LauncherTheme.java").read_text(encoding="utf-8")
         self.assertIn("FEATURE_VULKAN_HARDWARE_VERSION", launcher_java)
         self.assertIn("reqGlEsVersion", launcher_java)
         self.assertIn("SharedPreferences", launcher_java)
         self.assertIn("EXTRA_RENDERER", launcher_java)
         self.assertIn("Select Folder", launcher_java)
-        self.assertIn("Select Files (.cue/.bin)", launcher_java)
+        self.assertIn("Select Files", launcher_java)
+        self.assertIn(".cue+.bin · .iso · .bfs · .zip", launcher_java)
+        self.assertIn("splash_emblem", launcher_java)
+        self.assertIn("FLAG_GRANT_READ_URI_PERMISSION", launcher_java)
+        self.assertIn("ActivityNotFoundException", launcher_java)
         self.assertIn("Play Breath of Fire III", launcher_java)
+        self.assertIn("RippleDrawable", theme_java)
 
         saf_java = (ANDROID_DIR / "SafDiscSource.java").read_text(encoding="utf-8")
         self.assertIn("MIME_TYPE_DIR", saf_java)
-        self.assertIn("resolveTreeDirectory", saf_java)
+        self.assertIn("scanTree", saf_java)
+        self.assertIn("installUniversal", saf_java)
+
+        disc_java = (ANDROID_DIR / "Disc.java").read_text(encoding="utf-8")
+        self.assertIn("ZipInputStream", disc_java)
+        self.assertIn("primaryDisc", disc_java)
+        self.assertNotIn("static File cue(", disc_java)
 
     def test_cli_help_succeeds(self) -> None:
         proc = subprocess.run(

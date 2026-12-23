@@ -27,7 +27,7 @@ public final class Game extends SDLActivity {
     }
 
     @Override protected String[] getArguments() {
-        String disc = Disc.cue(getFilesDir()).getAbsolutePath();
+        String disc = Disc.primaryDisc(getFilesDir()).getAbsolutePath();
         String renderer = resolveRendererArg(getIntent());
         String menu = safeMenuTarget(getIntent());
         if (menu != null) {

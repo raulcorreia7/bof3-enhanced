@@ -17,7 +17,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Resolves pinned Redump US disc tracks from Android Storage Access Framework selections.
+ * Resolves Redump US and custom disc layouts (.cue+.bin, .iso, .img, .bin, .bfs, .zip)
+ * from Android Storage Access Framework selections.
  */
 final class SafDiscSource {
     private static final String[] TREE_COLUMNS = {
@@ -29,37 +30,55 @@ final class SafDiscSource {
     private SafDiscSource() {
     }
 
-    static void installFromTree(File filesDir, ContentResolver resolver, Uri tree,
-                                Disc.Progress progress) throws IOException {
+    static Disc.Status installFromTree(File filesDir, ContentResolver resolver, Uri tree,
+                                       Disc.Progress progress) throws IOException {
         String rootDocId = DocumentsContract.getTreeDocumentId(tree);
         List<Disc.TreeEntry> rootEntries = listChildren(resolver, tree, rootDocId, true);
-        Map<String, String> resolvedIds = Disc.resolveTreeDirectory(
-            rootEntries, dirId -> listChildren(resolver, tree, dirId, false));
-        Map<String, Uri> resolvedUris = new HashMap<>();
-        for (Map.Entry<String, String> entry : resolvedIds.entrySet()) {
-            resolvedUris.put(
-                entry.getKey(), DocumentsContract.buildDocumentUriUsingTree(tree, entry.getValue()));
-        }
-        installResolved(filesDir, resolver, resolvedUris, progress);
-    }
-
-    static void installFromFiles(File filesDir, ContentResolver resolver, List<Uri> uris,
-                                 Disc.Progress progress) throws IOException {
-        Map<String, Uri> exact = new HashMap<>();
-        Map<String, Uri> lower = new HashMap<>();
-        for (Uri uri : uris) {
-            String name = queryDisplayName(resolver, uri);
-            if (name != null) {
-                recordTrackMatch(name, uri, exact, lower);
+        List<Disc.NamedEntry> scanned = Disc.scanTree(
+            rootEntries, dirId -> listChildren(resolver, tree, dirId, false), Disc.MAX_SCAN_DEPTH);
+        List<Disc.NamedEntry> candidates = new ArrayList<>();
+        for (Disc.NamedEntry entry : scanned) {
+            if (Disc.isDiscCandidate(entry.name)) {
+                candidates.add(entry);
             }
         }
-        Map<String, Uri> resolved = new HashMap<>(lower);
-        resolved.putAll(exact);
-        installResolved(filesDir, resolver, resolved, progress);
+        return Disc.installUniversal(filesDir, candidates, docId -> {
+            Uri uri = DocumentsContract.buildDocumentUriUsingTree(tree, docId);
+            return resolver.openInputStream(uri);
+        }, progress);
+    }
+
+    static Disc.Status installFromFiles(File filesDir, ContentResolver resolver, List<Uri> uris,
+                                        Disc.Progress progress) throws IOException {
+        List<Disc.NamedEntry> entries = new ArrayList<>();
+        Map<String, Uri> uriMap = new HashMap<>();
+        int index = 0;
+        for (Uri uri : uris) {
+            String name = queryDisplayName(resolver, uri);
+            if (name == null || name.trim().isEmpty()) {
+                name = fallbackNameFromUri(uri);
+            }
+            if (name == null || name.trim().isEmpty()) {
+                continue;
+            }
+            String id = String.valueOf(index++);
+            uriMap.put(id, uri);
+            entries.add(new Disc.NamedEntry(name.trim(), id, "", 0));
+        }
+        return Disc.installUniversal(filesDir, entries, id -> {
+            Uri uri = uriMap.get(id);
+            if (uri == null) {
+                throw new IOException("Selected file is no longer accessible.");
+            }
+            return resolver.openInputStream(uri);
+        }, progress);
     }
 
     static List<Uri> extractSelectedUris(Intent data) {
         List<Uri> out = new ArrayList<>();
+        if (data == null) {
+            return out;
+        }
         ClipData clip = data.getClipData();
         if (clip != null) {
             for (int i = 0; i < clip.getItemCount(); i++) {
@@ -104,32 +123,6 @@ final class SafDiscSource {
         return out;
     }
 
-    private static void recordTrackMatch(String name, Uri uri, Map<String, Uri> exact,
-                                         Map<String, Uri> lower) throws IOException {
-        for (Disc.Track track : DiscIndex.TRACKS) {
-            if (track.name.equals(name)) {
-                if (exact.put(track.name, uri) != null) {
-                    throw new IOException("Duplicate file " + track.name);
-                }
-            } else if (track.name.equalsIgnoreCase(name)) {
-                lower.putIfAbsent(track.name, uri);
-            }
-        }
-    }
-
-    private static void installResolved(File filesDir, ContentResolver resolver,
-                                        Map<String, Uri> resolved, Disc.Progress progress)
-            throws IOException {
-        Disc.install(filesDir, name -> {
-            Uri uri = resolved.get(name);
-            if (uri == null) {
-                throw new IOException("Missing " + name
-                    + ". Make sure the CUE and both BIN tracks are selected.");
-            }
-            return resolver.openInputStream(uri);
-        }, progress);
-    }
-
     private static String queryDisplayName(ContentResolver resolver, Uri uri) {
         try (Cursor cursor = resolver.query(
             uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
@@ -140,5 +133,18 @@ final class SafDiscSource {
             return null;
         }
         return null;
+    }
+
+    private static String fallbackNameFromUri(Uri uri) {
+        if (uri == null) {
+            return null;
+        }
+        String last = uri.getLastPathSegment();
+        if (last == null) {
+            return null;
+        }
+        int slash = Math.max(last.lastIndexOf('/'), last.lastIndexOf(':'));
+        String tail = slash >= 0 ? last.substring(slash + 1) : last;
+        return tail.isEmpty() ? null : tail;
     }
 }
