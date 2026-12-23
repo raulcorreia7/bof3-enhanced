@@ -606,7 +606,7 @@ ConfigLocationPair CheatsConfigLocation(std::string_view id, std::string_view se
 ConfigLocationPair ConfigLocation(std::string_view id, std::string_view section,
                                   std::string_view key)
 {
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kPrefixLocations{{
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 8> kPrefixLocations{{
         {"saves.", "saves"},
         {"log.", "system.log"},
         {"updates.", "system.updates"},
@@ -614,6 +614,7 @@ ConfigLocationPair ConfigLocation(std::string_view id, std::string_view section,
         {"mods.", "mods"},
         {"radial.", "controls.radial"},
         {"fixes.", "gameplay.fixes"},
+        {"debug.", "system.developer"},
     }};
     for (const auto& [prefix, mapped] : kPrefixLocations)
     {
@@ -1151,6 +1152,8 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.cheats.field_step_regen = runtime::kFieldStepRegenOff;
     settings.cheats.field_step_regen_percent = 0;
     settings.cheats.world_tier = runtime::detail::kWorldTierNeutral;
+    settings.debug_noclip = false;
+    settings.cheats.debug_noclip = false;
 }
 
 int ChoiceIndexForValue(const SettingSpec& spec, int value) noexcept

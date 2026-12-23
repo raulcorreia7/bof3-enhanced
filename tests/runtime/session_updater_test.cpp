@@ -278,6 +278,7 @@ TEST_CASE("session updater startup check prompts without auto-staging")
     }
     CHECK(prompt->latest_version == "0.5.0");
     CHECK_FALSE(prompt->pending_ready);
+    CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::Idle);
     CHECK_FALSE(updater.QuitRequested());
     CHECK_FALSE(std::filesystem::exists(runtime::PendingUpdatePath(fx.data_dir)));
 }
@@ -325,6 +326,7 @@ TEST_CASE("session updater auto-stages on startup when auto_apply is enabled")
         return;
     }
     CHECK(prompt->pending_ready);
+    CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::ReadyToRestart);
     CHECK(prompt->latest_version == "0.5.0");
 
     runtime::PendingUpdateManifest pending{};
@@ -381,6 +383,7 @@ TEST_CASE("session updater ApplyNowAsync stages, invokes scheduler, and requests
 
     CHECK(scheduled);
     CHECK(scheduled_version == "0.5.0");
+    CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::ReadyToRestart);
     CHECK(updater.QuitRequested());
 }
 
@@ -397,12 +400,14 @@ TEST_CASE("session updater VerifyFilesAsync distinguishes valid and corrupted pe
     updater.WaitIdle();
     CHECK(updater.StatusSummary().find("Verified install and staged update v0.5.0") !=
           std::string::npos);
+    CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::ReadyToRestart);
 
     const std::filesystem::path pending_path = runtime::PendingUpdatePath(fx.data_dir);
     CHECK(core::WriteFileAtomic(pending_path, ToU8Bytes("not valid toml {{{")));
     updater.VerifyFilesAsync();
     updater.WaitIdle();
     CHECK(updater.StatusSummary().find("corrupted") != std::string::npos);
+    CHECK(updater.LifecyclePhase() == runtime::UpdateLifecyclePhase::Failed);
 }
 
 TEST_CASE("session updater ForceReinstallAsync stages when latest equals current version")

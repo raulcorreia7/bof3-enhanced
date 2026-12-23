@@ -371,6 +371,7 @@ void AppendQolFlags(std::string& rules, const CheatSettings& c)
         {"always_sort", &CheatSettings::always_sort},
         {"uncapped_damage", &CheatSettings::uncapped_damage},
         {"desert_compass", &CheatSettings::desert_compass},
+        {"debug_noclip", &CheatSettings::debug_noclip},
     };
     for (const auto& [name, field] : flags)
     {

@@ -658,3 +658,51 @@ TEST_CASE("dev room transition return positions, saved last area, and tile swatc
         CHECK((swatch & 0xF0FFFFFFU) == 0x00800000U);
     }
 }
+
+TEST_CASE("dev room state machine enforces typed transitions and request latching")
+{
+    layout::DevRoomStateMachine sm{};
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Disabled);
+    CHECK_FALSE(sm.CanTransitionTo(layout::DevRoomLifecyclePhase::GrandHall));
+    CHECK(sm.TransitionTo(layout::DevRoomLifecyclePhase::Idle));
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Idle);
+
+    // Menu-driven entry transitions through Entering -> GrandHall -> SubRoom -> BattlePreview.
+    CHECK(sm.fsm.BeginEnterGrandHall(12, 0x00108000, 0x00208000, 0, layout::kFacingEast));
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Entering);
+    CHECK(sm.fsm.CompleteTransition());
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::GrandHall);
+
+    sm.map_state = layout::MapBuildState::Ready;
+    CHECK(sm.station_latch.Latch(3));
+    CHECK_FALSE(sm.station_latch.Latch(3));
+    sm.station_latch.Clear();
+    CHECK(sm.station_latch.Latch(3));
+
+    sm.workbench_request.Request(2, 5);
+    CHECK(sm.workbench_request.TakeRoom() == 2);
+    CHECK(sm.workbench_request.TakeTab() == 5);
+    CHECK(sm.workbench_request.TakeRoom() == -1);
+
+    CHECK(sm.fsm.BeginEnterSubRoom(layout::kRoomCombatLab, 2, {70, 40}, layout::kFacingWest));
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Entering);
+    CHECK(sm.fsm.CompleteTransition());
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::SubRoom);
+
+    sm.BeginBattlePreviewWait();
+    CHECK(sm.battle_preview_state == layout::BattlePreviewState::WaitingForBattle);
+    sm.MarkBattlePreviewActive();
+    CHECK(sm.battle_preview_state == layout::BattlePreviewState::Active);
+
+    CHECK(sm.fsm.BeginExitToField());
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Returning);
+    CHECK(sm.fsm.CompleteTransition());
+    sm.ResetAll();
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Idle);
+    CHECK(sm.map_state == layout::MapBuildState::Unbuilt);
+    CHECK(sm.battle_preview_state == layout::BattlePreviewState::Inactive);
+    CHECK(sm.station_latch.active_key == -1);
+
+    CHECK(sm.TransitionTo(layout::DevRoomLifecyclePhase::Disabled));
+    CHECK(sm.LifecyclePhase() == layout::DevRoomLifecyclePhase::Disabled);
+}

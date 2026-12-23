@@ -3343,6 +3343,14 @@ static int64_t HandleTurnRegenApHook(int64_t value, va_list context)
     return StepCombatPoolRegen(va_arg(context, int), false, value);
 }
 
+#ifdef HOOK_NO_CLIP
+static int64_t HandleNoClipHook(int64_t value, va_list context)
+{
+    (void)context;
+    return s_options.debug_noclip != 0U ? 1 : value;
+}
+#endif
+
 using HookValueHandler = int64_t (*)(int64_t value, va_list context);
 
 struct HookValueDispatch
@@ -3351,7 +3359,13 @@ struct HookValueDispatch
     HookValueHandler handler;
 };
 
-static constexpr std::array<HookValueDispatch, 40> kValueHandlers = {{
+#ifdef HOOK_NO_CLIP
+static constexpr std::size_t kValueHandlerCount = 41U;
+#else
+static constexpr std::size_t kValueHandlerCount = 40U;
+#endif
+
+static constexpr std::array<HookValueDispatch, kValueHandlerCount> kValueHandlers = {{
     {HOOK_ENEMY_LEVEL, HandleEnemyLevelHook},
     {HOOK_ENEMY_STAT, HandleEnemyStatHook},
     {HOOK_ENEMY_EXP, HandleEnemyExpHook},
@@ -3392,6 +3406,9 @@ static constexpr std::array<HookValueDispatch, 40> kValueHandlers = {{
     {HOOK_HEAL_AMOUNT, HandleHealAmountHook},
     {HOOK_CRIT_CHANCE, HandleCritChanceHook},
     {HOOK_TURN_SPEED, HandleTurnSpeedHook},
+#ifdef HOOK_NO_CLIP
+    {HOOK_NO_CLIP, HandleNoClipHook},
+#endif
 }};
 
 int64_t Rewards_FilterValue(int id, int64_t value, va_list context)

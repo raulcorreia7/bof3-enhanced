@@ -94,6 +94,7 @@ struct CheatSettings
     bool free_skill_notes = false;
     bool uncapped_damage = false;
     bool desert_compass = false;
+    bool debug_noclip = false;
     int level_lock = 0;
 
     [[nodiscard]] constexpr bool operator==(const CheatSettings&) const noexcept = default;

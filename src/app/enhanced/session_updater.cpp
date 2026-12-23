@@ -8,6 +8,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -71,17 +72,24 @@ std::filesystem::path SelectUpdateHelperExecutable(const std::filesystem::path& 
 
 struct SessionUpdater::Impl
 {
+    enum class WorkerState : std::uint8_t
+    {
+        Idle = 0,
+        Running,
+        Stopping,
+    };
+
     mutable std::mutex state_mutex;
     std::mutex queue_mutex;
     std::condition_variable cv;
     std::condition_variable idle_cv;
     std::deque<std::function<void()>> queue;
-    bool stopping = false;
-    bool running_job = false;
+    WorkerState worker_state = WorkerState::Idle;
     std::jthread worker;
 
     SessionUpdaterConfig cfg;
     std::string status = "Status: Ready";
+    UpdateLifecyclePhase phase = UpdateLifecyclePhase::Idle;
     std::optional<UpdatePromptInfo> pending_prompt;
     std::atomic<bool>& quit_requested;
 
@@ -93,9 +101,10 @@ struct SessionUpdater::Impl
     {
         {
             const std::lock_guard<std::mutex> lock(queue_mutex);
-            stopping = true;
+            worker_state = WorkerState::Stopping;
             queue.clear();
         }
+        SetPhase(UpdateLifecyclePhase::Stopping);
         cv.notify_all();
         if (worker.joinable())
         {
@@ -119,14 +128,15 @@ struct SessionUpdater::Impl
             std::function<void()> job;
             {
                 std::unique_lock<std::mutex> lock(queue_mutex);
-                cv.wait(lock, [this]() { return stopping || !queue.empty(); });
-                if (stopping && queue.empty())
+                cv.wait(lock, [this]()
+                        { return worker_state == WorkerState::Stopping || !queue.empty(); });
+                if (worker_state == WorkerState::Stopping && queue.empty())
                 {
                     return;
                 }
                 job = std::move(queue.front());
                 queue.pop_front();
-                running_job = true;
+                worker_state = WorkerState::Running;
             }
             if (job)
             {
@@ -134,7 +144,10 @@ struct SessionUpdater::Impl
             }
             {
                 const std::lock_guard<std::mutex> lock(queue_mutex);
-                running_job = false;
+                if (worker_state != WorkerState::Stopping)
+                {
+                    worker_state = WorkerState::Idle;
+                }
                 if (queue.empty())
                 {
                     idle_cv.notify_all();
@@ -147,7 +160,7 @@ struct SessionUpdater::Impl
     {
         {
             const std::lock_guard<std::mutex> lock(queue_mutex);
-            if (stopping)
+            if (worker_state == WorkerState::Stopping)
             {
                 return;
             }
@@ -157,10 +170,30 @@ struct SessionUpdater::Impl
         cv.notify_one();
     }
 
+    void SetPhase(UpdateLifecyclePhase next)
+    {
+        const std::lock_guard<std::mutex> lock(state_mutex);
+        if (phase == UpdateLifecyclePhase::Stopping && next != UpdateLifecyclePhase::Stopping)
+        {
+            return;
+        }
+        phase = next;
+    }
+
     void SetStatus(std::string next)
     {
         const std::lock_guard<std::mutex> lock(state_mutex);
         status = std::move(next);
+    }
+
+    void Fail(std::string next_status)
+    {
+        const std::lock_guard<std::mutex> lock(state_mutex);
+        status = std::move(next_status);
+        if (phase != UpdateLifecyclePhase::Stopping)
+        {
+            phase = UpdateLifecyclePhase::Failed;
+        }
     }
 
     void PushPrompt(UpdatePromptInfo info)
@@ -201,6 +234,7 @@ struct SessionUpdater::Impl
             return false;
         }
         SetStatus("Update ready for next launch: v" + pending.version);
+        SetPhase(UpdateLifecyclePhase::ReadyToRestart);
         PushPrompt(UpdatePromptInfo{
             .current_version = current,
             .latest_version = pending.version,
@@ -245,15 +279,17 @@ struct SessionUpdater::Impl
         if (!check.update_available && !allow_current)
         {
             SetStatus("Already up to date (v" + check.current_version + ")");
+            SetPhase(UpdateLifecyclePhase::Idle);
             return false;
         }
+        SetPhase(UpdateLifecyclePhase::Staging);
         SetStatus("Downloading update v" + check.latest_version + "...");
         const std::filesystem::path temp_root =
             platform::ResolveWritableUpdateTempRoot(snap.data_dir);
         const UpdateStaged staged = StageUpdate(check, temp_root, fetch, {}, force);
         if (!staged.ok)
         {
-            SetStatus("Update stage failed: " + staged.message);
+            Fail("Update stage failed: " + staged.message);
             return false;
         }
         const UpdateDirectories layout = ResolveUpdateDirectories(snap.install_dir);
@@ -265,13 +301,13 @@ struct SessionUpdater::Impl
         }
         if (!prepared.ok)
         {
-            SetStatus("Update prepare failed: " + prepared.message);
+            Fail("Update prepare failed: " + prepared.message);
             return false;
         }
         std::string write_err;
         if (!WriteStagedPending(snap, check, layout, staged.archive_sha256, force, write_err))
         {
-            SetStatus("Update manifest failed: " + write_err);
+            Fail("Update manifest failed: " + write_err);
             return false;
         }
         out_manifest = PendingUpdateManifest{
@@ -296,6 +332,7 @@ struct SessionUpdater::Impl
             return;
         }
         SetStatus("Update ready for next launch: v" + staged.version);
+        SetPhase(UpdateLifecyclePhase::ReadyToRestart);
         PushPrompt(UpdatePromptInfo{
             .current_version = current,
             .latest_version = staged.version,
@@ -311,6 +348,7 @@ struct SessionUpdater::Impl
                                 const std::string& current, bool startup)
     {
         SetStatus("Update available: v" + check.latest_version);
+        SetPhase(UpdateLifecyclePhase::Idle);
         if (startup && !snap.prompt_enabled)
         {
             return;
@@ -336,17 +374,19 @@ struct SessionUpdater::Impl
         {
             return;
         }
+        SetPhase(UpdateLifecyclePhase::Checking);
         SetStatus("Checking for updates...");
         const UpdateFetchFn fetch = MakeFetcher(snap);
         const UpdateCheck check = CheckForUpdateWithSourceAndFetcher(snap.source, fetch, current);
         if (!check.ok)
         {
-            SetStatus("Update check failed: " + check.error);
+            Fail("Update check failed: " + check.error);
             return;
         }
         if (!check.update_available)
         {
             SetStatus("Up to date (v" + current + ")");
+            SetPhase(UpdateLifecyclePhase::Idle);
             return;
         }
         const bool is_skipped =
@@ -354,6 +394,7 @@ struct SessionUpdater::Impl
         if (is_skipped)
         {
             SetStatus("Update v" + check.latest_version + " skipped");
+            SetPhase(UpdateLifecyclePhase::Idle);
             return;
         }
         if (startup && snap.auto_apply)
@@ -368,12 +409,13 @@ struct SessionUpdater::Impl
     {
         const SessionUpdaterConfig snap = SnapshotConfig();
         const std::string current = ResolveCurrentVersion(snap);
+        SetPhase(UpdateLifecyclePhase::Checking);
         SetStatus(force ? "Re-verifying and staging update..." : "Checking update to stage...");
         const UpdateFetchFn fetch = MakeFetcher(snap);
         const UpdateCheck check = CheckForUpdateWithSourceAndFetcher(snap.source, fetch, current);
         if (!check.ok)
         {
-            SetStatus("Update check failed: " + check.error);
+            Fail("Update check failed: " + check.error);
             return;
         }
         PendingUpdateManifest staged{};
@@ -382,6 +424,7 @@ struct SessionUpdater::Impl
             return;
         }
         SetStatus("Update ready for next launch: v" + staged.version);
+        SetPhase(UpdateLifecyclePhase::ReadyToRestart);
         PushPrompt(UpdatePromptInfo{
             .current_version = current,
             .latest_version = staged.version,
@@ -412,11 +455,12 @@ struct SessionUpdater::Impl
         const SessionUpdaterConfig snap = SnapshotConfig();
         const std::string current = ResolveCurrentVersion(snap);
         const UpdateFetchFn fetch = MakeFetcher(snap);
+        SetPhase(UpdateLifecyclePhase::Applying);
         SetStatus("Preparing update to apply now...");
         const UpdateCheck check = CheckForUpdateWithSourceAndFetcher(snap.source, fetch, current);
         if (!check.ok)
         {
-            SetStatus("Update check failed: " + check.error);
+            Fail("Update check failed: " + check.error);
             return;
         }
         PendingUpdateManifest manifest{};
@@ -431,27 +475,29 @@ struct SessionUpdater::Impl
         std::string sched_err;
         if (!InvokeSchedule(snap, manifest, sched_err))
         {
-            SetStatus("Update relaunch failed: " + sched_err);
+            Fail("Update relaunch failed: " + sched_err);
             core::Log::Warn("updater", "Failed to schedule update: {}", sched_err);
             return;
         }
         SetStatus("Applying update v" + manifest.version + " and restarting...");
+        SetPhase(UpdateLifecyclePhase::ReadyToRestart);
         quit_requested.store(true, std::memory_order_release);
     }
 
     void RunVerifyJob()
     {
+        SetPhase(UpdateLifecyclePhase::Verifying);
         const SessionUpdaterConfig snap = SnapshotConfig();
         std::error_code ec;
         if (snap.executable.empty() || !std::filesystem::is_regular_file(snap.executable, ec))
         {
-            SetStatus("Verify failed: executable missing");
+            Fail("Verify failed: executable missing");
             return;
         }
         if (!snap.module_path.empty() && snap.module_path != "static" &&
             !std::filesystem::is_regular_file(snap.module_path, ec))
         {
-            SetStatus("Verify failed: game module missing");
+            Fail("Verify failed: game module missing");
             return;
         }
         const std::filesystem::path pending_path = PendingUpdatePath(snap.data_dir);
@@ -462,13 +508,15 @@ struct SessionUpdater::Impl
             if (!ReadPendingUpdate(snap.data_dir, pending, err) ||
                 !ValidatePendingUpdate(pending, snap.install_dir, err))
             {
-                SetStatus("Verify failed: pending update corrupted (" + err + ")");
+                Fail("Verify failed: pending update corrupted (" + err + ")");
                 return;
             }
             SetStatus("Verified install and staged update v" + pending.version);
+            SetPhase(UpdateLifecyclePhase::ReadyToRestart);
             return;
         }
         SetStatus("Verified install files (no pending update)");
+        SetPhase(UpdateLifecyclePhase::Idle);
     }
 };
 
@@ -535,7 +583,9 @@ void SessionUpdater::SkipVersion(std::string_view version)
 void SessionUpdater::WaitIdle()
 {
     std::unique_lock<std::mutex> lock(m_impl->queue_mutex);
-    m_impl->idle_cv.wait(lock, [this]() { return m_impl->queue.empty() && !m_impl->running_job; });
+    m_impl->idle_cv.wait(
+        lock, [this]()
+        { return m_impl->queue.empty() && m_impl->worker_state != Impl::WorkerState::Running; });
 }
 
 std::string SessionUpdater::StatusSummary() const
@@ -550,6 +600,12 @@ std::optional<UpdatePromptInfo> SessionUpdater::PollPrompt()
     std::optional<UpdatePromptInfo> out = std::move(m_impl->pending_prompt);
     m_impl->pending_prompt.reset();
     return out;
+}
+
+UpdateLifecyclePhase SessionUpdater::LifecyclePhase() const noexcept
+{
+    const std::lock_guard<std::mutex> lock(m_impl->state_mutex);
+    return m_impl->phase;
 }
 
 bool SessionUpdater::QuitRequested() const noexcept
@@ -592,6 +648,11 @@ std::string SessionUpdater::StatusSummary() const
 std::optional<UpdatePromptInfo> SessionUpdater::PollPrompt()
 {
     return std::nullopt;
+}
+
+UpdateLifecyclePhase SessionUpdater::LifecyclePhase() const noexcept
+{
+    return UpdateLifecyclePhase::Idle;
 }
 
 bool SessionUpdater::QuitRequested() const noexcept
