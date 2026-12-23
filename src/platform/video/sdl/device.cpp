@@ -1383,14 +1383,28 @@ void GPUNotifyLifecycleEvent(bool entering_background)
     {
         return;
     }
-    gpu.res.swapchain_acquire_warned = false;
-    gpu.present.vsync_dirty = true;
-    if (entering_background)
+    // OnAppEvent may fire from the Android UI thread; record lifecycle state atomically and defer
+    // pipeline invalidation, idle waits, and window queries to the render thread.
+    gpu.res.surface_lifecycle.store(entering_background ? SurfaceLifecycleState::Backgrounded
+                                                        : SurfaceLifecycleState::ResumePending,
+                                    std::memory_order_release);
+}
+
+void ConsumePendingSurfaceResume()
+{
+    auto& gpu = ActiveGPU();
+    if (!gpu.res.device || !gpu.res.init_ok)
     {
-        // Note: OnAppEvent may fire from the Android UI thread; defer heavy flush/wait to the
-        // render thread while clearing stale acquire warnings and flagging swapchain refresh.
         return;
     }
+    SurfaceLifecycleState expected = SurfaceLifecycleState::ResumePending;
+    if (!gpu.res.surface_lifecycle.compare_exchange_strong(expected, SurfaceLifecycleState::Active,
+                                                           std::memory_order_acq_rel,
+                                                           std::memory_order_acquire))
+    {
+        return;
+    }
+    GPUPrepareForSurfaceChange();
     if (gpu.res.window != nullptr)
     {
         int w = 0;
@@ -1401,8 +1415,10 @@ void GPUNotifyLifecycleEvent(bool entering_background)
             gpu.present.win_w = w;
             gpu.present.win_h = h;
         }
-        InvalidateStaleSwapchainPipelines(gpu);
     }
+    gpu.res.swapchain_acquire_warned = false;
+    gpu.present.vsync_dirty = true;
+    InvalidateStaleSwapchainPipelines(gpu);
 }
 
 void GPUPrepareForSurfaceChange()
@@ -1881,11 +1897,7 @@ bool ClearLayerTargetPage(PostSlot slot, unsigned width, unsigned height, SDL_GP
     color.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
     color.load_op = SDL_GPU_LOADOP_CLEAR;
     color.store_op = SDL_GPU_STOREOP_STORE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr);
-    if (pass != nullptr)
-    {
-        SDL_EndGPURenderPass(pass);
-    }
+    const ScopedRenderPass pass(cmd, &color, 1, nullptr);
     return true;
 }
 
@@ -1940,10 +1952,7 @@ void ClearSceneDepthPage(PostSlot slot, unsigned width, const SDL_Rect& clear)
         color.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
         color.load_op = SDL_GPU_LOADOP_CLEAR;
         color.store_op = SDL_GPU_STOREOP_STORE;
-        if (SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr))
-        {
-            SDL_EndGPURenderPass(pass);
-        }
+        const ScopedRenderPass pass(cmd, &color, 1, nullptr);
     }
 }
 
@@ -3465,8 +3474,9 @@ constexpr std::array<VulkanDeviceProfile, 5> kDesktopVulkanProfiles{{
     {.api_major = 1U, .api_minor = 0U, .features = {}, .use_vulkan_options = false},
 }};
 
-constexpr std::array<VulkanDeviceProfile, 4> kAndroidVulkanProfiles{{
+constexpr std::array<VulkanDeviceProfile, 5> kAndroidVulkanProfiles{{
     {.api_major = 1U, .api_minor = 1U, .features = {.anisotropy = true}},
+    {.api_major = 1U, .api_minor = 1U, .features = {}},
     {.api_major = 1U, .api_minor = 0U, .features = {.anisotropy = true}},
     {.api_major = 1U, .api_minor = 0U, .features = {}},
     {.api_major = 1U, .api_minor = 0U, .features = {}, .use_vulkan_options = false},
@@ -3511,6 +3521,11 @@ SDL_GPUDevice* TryCreateGenericSpirvDevice(bool debug_mode)
     }
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug_mode);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
+    SDL_SetBooleanProperty(
+        props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, false);
     SDL_GPUDevice* dev = SDL_CreateGPUDeviceWithProperties(props);
     SDL_DestroyProperties(props);
     return dev;

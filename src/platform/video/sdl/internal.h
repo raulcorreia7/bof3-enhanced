@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <list>
@@ -818,11 +819,19 @@ using PostFilterFn = bool (*)(SDL_GPUCommandBuffer* cmd, PassSource& cur,
                               const SDL_Rect& orig_src_rect, int page_y);
 }
 
+enum class SurfaceLifecycleState : std::uint8_t
+{
+    Active = 0,
+    Backgrounded = 1,
+    ResumePending = 2,
+};
+
 struct GPUDeviceResources
 {
     SDL_Window* window = nullptr;
     platform::gfx::detail::GPUDeviceHandle device;
     platform::gfx::detail::GPUWindowClaimHandle window_claim;
+    std::atomic<SurfaceLifecycleState> surface_lifecycle{SurfaceLifecycleState::Active};
     bool swapchain_acquire_warned = false;
     bool headless_mode = false;
     bool initialized = false;
@@ -1735,6 +1744,7 @@ void ResetGPUState();
 void GPUNotifyWindowResized(int width, int height);
 void GPUNotifyDisplayChanged();
 void GPUNotifyLifecycleEvent(bool entering_background);
+void ConsumePendingSurfaceResume();
 void GPUPrepareForSurfaceChange();
 void SetHostInitError(std::string_view message);
 

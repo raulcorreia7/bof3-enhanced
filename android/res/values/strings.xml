@@ -38,7 +38,7 @@
     <string name="renderer_auto">Auto</string>
     <string name="renderer_software">Software</string>
     <string name="renderer_note_vulkan">Vulkan hardware renderer: enables overlay, widescreen, upscaling, shaders, and motion smoothing.</string>
-    <string name="renderer_note_auto">Auto: prefers Vulkan hardware rendering and falls back to software when unavailable.</string>
+    <string name="renderer_note_auto">Auto: prefers Vulkan hardware rendering and falls back to OpenGL ES or software when unavailable.</string>
     <string name="renderer_note_software">Software rasterizer: maximum compatibility for troubleshooting or devices without Vulkan.</string>
 
     <string name="btn_cancel">Cancel</string>
