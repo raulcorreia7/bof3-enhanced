@@ -244,6 +244,7 @@ struct Settings
     int gi_bounce = 0;
     int character_micro_fx = 0;
     int transition_polish = 0;
+    int reactive_world_light = 0;
     int ambient_particles = 0;
     bool environment_light = false;
     bool area_atmospheres = false;

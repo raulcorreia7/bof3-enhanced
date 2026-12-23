@@ -20,7 +20,7 @@ layout(set = 3, binding = 1) uniform LightCompositeModUbo
     vec4 matActor;
     vec4 matRaised;
     vec4 gainRimAo;
-    vec4 sunDirPad;
+    vec4 sunDirPad;       // xy=sun_dir, z=has_mat_buf, w=reactive_world_light
     vec4 hdrShadowParams; // x=hdr_headroom, y=shadow_strength, z=shadow_softness, w=emissive_hdr_gain
     vec4 depthWetParams;  // x=wetness, y=has_depth, z=transition_polish, w=scene_fade
     vec4 eyeCandyParams;  // x=contact_shadows, y=pbr_micro_relief, z=dynamic_caustics, w=spell_impact_fx
@@ -272,10 +272,11 @@ void main()
     bool doSpellPolish = yoshikawaParams.y > 0.001 && eyeCandyTime.w < 0.5;
     bool doGiBounce = yoshikawaParams.z > 0.001;
     bool doCharMicro = yoshikawaParams.w > 0.001 && actor && eyeCandyTime.w < 0.5;
+    bool doReactiveFill = sunDirPad.w > 0.001 && actor && eyeCandyTime.w < 0.5;
     bool doFadeDamp = depthWetParams.z > 0.001 && depthWetParams.w < 0.999;
     if (shadow <= 0.0 && !doGi && !doRim && !doShafts && !doContact && !doRelief && !doCaustics &&
         !doSpellShimmer && !doSpriteLight && !doSpellPolish && !doGiBounce && !doCharMicro &&
-        !doFadeDamp)
+        !doReactiveFill && !doFadeDamp)
         return;
 
     float hdrHeadroom = max(hdrShadowParams.x, 1.0);
@@ -614,6 +615,23 @@ void main()
                 microAdd += baseLin * (glint * 0.10 * microLvl * bossPresence);
             }
             litLin += (1.0 - min(litLin, vec3(0.95))) * microAdd * inkGate;
+        }
+    }
+
+    // Opt-in Reactive World Light: gentle breathing player-proximity warm sprite fill (<= 0.06
+    // linear), strictly preserving dark Yoshikawa ink linework (luma >= 0.18 gate).
+    if (doReactiveFill)
+    {
+        float inkGate = smoothstep(0.10, 0.24, luma);
+        if (inkGate > 0.001)
+        {
+            float t = eyeCandyTime.x;
+            float breathe = 0.72 + 0.16 * sin(t * 0.43 + p.y * 0.03) +
+                            0.08 * sin(t * 0.97 + p.x * 0.04) + 0.04 * sin(t * 1.61);
+            vec2 normP = vUv - vec2(0.5, 0.54);
+            float prox = exp(-dot(normP, normP) * 9.5);
+            vec3 warmFill = vec3(1.0, 0.88, 0.70) * min(0.055 * sunDirPad.w * breathe * prox, 0.06);
+            litLin += (1.0 - min(litLin, vec3(0.95))) * warmFill * inkGate;
         }
     }
 

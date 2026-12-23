@@ -3419,6 +3419,7 @@ void EnableAllKitchenSinkEffects(bool flash_reduction, bool hdr_on,
     lc.spell_geometry_polish = 3;
     lc.gi_bounce = 3;
     lc.character_micro_fx = 3;
+    lc.reactive_world_light = 3;
     platform::SetSceneLighting(4, 4, lc);
     platform::SetFieldEffects({.ambient_particles = 3,
                                .environment_light = true,
@@ -3493,8 +3494,10 @@ void CheckMicroFxIsolationAndFadeProgression()
     ResetAllComposabilityEffects();
     platform::LightControls micro_only{};
     micro_only.character_micro_fx = 2;
+    micro_only.reactive_world_light = 2;
     platform::SetSceneLighting(0, 0, micro_only);
     CHECK(platform::GetVideoConfigSnapshot().character_micro_fx == 2);
+    CHECK(platform::GetVideoConfigSnapshot().reactive_world_light == 2);
 
     platform::SetPostEffects({.transition_polish = 3});
     CHECK(platform::GetVideoConfigSnapshot().transition_polish == 3);
@@ -3528,6 +3531,31 @@ void CheckMicroFxIsolationAndFadeProgression()
     CHECK((0.0F * 0.0F * (3.0F - 0.0F)) == 0.0F);
     CHECK((1.0F * 1.0F * (3.0F - 2.0F)) == 1.0F);
 }
+
+void CheckReactiveWorldLightTemporalDelta()
+{
+    ResetAllComposabilityEffects();
+    platform::LightControls lc{};
+    lc.light_shafts = 2;
+    lc.reactive_world_light = 3;
+    lc.character_micro_fx = 2;
+    platform::SetSceneLighting(2, 2, lc);
+    platform::SetFieldEffects({.water_effects = 2});
+    g_field_environment = {};
+    g_field_environment.region = SceneWater;
+    g_field_environment.area_id = 1U;
+    g_field_environment.frame = 0U;
+    DrawLightScene(true, 100, 0, {140, 140, 140});
+    const auto t0 = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    g_field_environment.frame = 17U;
+    DrawLightScene(true, 100, 0, {140, 140, 140});
+    const auto t17 = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(!t0.empty() && t0.size() == t17.size());
+    CHECK(t0 != t17);
+    const double luma_delta = std::abs(MeanRgbLuma(t17) - MeanRgbLuma(t0));
+    CHECK(luma_delta < 25.0);
+    CHECK(CountClippedWhitePixels(t17) < (t17.size() / 3U) / 4U);
+}
 } // namespace
 
 void TestComposabilityAndMicroFxMatrix()
@@ -3543,6 +3571,7 @@ void TestComposabilityAndMicroFxMatrix()
     CHECK(!baseline.empty());
 
     CheckMicroFxIsolationAndFadeProgression();
+    CheckReactiveWorldLightTemporalDelta();
     CheckKitchenSinkAndRestore(baseline);
 
     ResetAllComposabilityEffects();

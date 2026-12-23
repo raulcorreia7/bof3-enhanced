@@ -2518,6 +2518,8 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
         ClampFxLevel(controls.spell_geometry_polish, kMaxEffectIntensity);
     controls.gi_bounce = ClampFxLevel(controls.gi_bounce, kMaxEffectIntensity);
     controls.character_micro_fx = ClampFxLevel(controls.character_micro_fx, kMaxEffectIntensity);
+    controls.reactive_world_light =
+        ClampFxLevel(controls.reactive_world_light, kMaxEffectIntensity);
     if (gpu.present.radiance_cascades == radiance && gpu.present.soft_shadows == shadows &&
         gpu.present.light_controls == controls)
     {
@@ -3068,6 +3070,7 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
         .flash_reduction = g.present.flash_reduction,
         .character_micro_fx = g.present.light_controls.character_micro_fx,
         .transition_polish = g.present.post_effects.transition_polish,
+        .reactive_world_light = g.present.light_controls.reactive_world_light,
         .pixel_art_smoothing = g.present.pixel_art_smoothing,
         .vsync_mode = vsync,
     };
