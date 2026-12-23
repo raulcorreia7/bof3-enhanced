@@ -116,6 +116,7 @@ void FillRewardScalingAndFlags(RewardOptions& out, const runtime::CheatFrame& fr
     out.skill_pwr_scaling = frame.skill_pwr_scaling;
     out.crit_agi_scaling = frame.crit_agi_scaling;
     out.turn_speed_scaling = frame.turn_speed_scaling;
+    out.spell_crit_percent = frame.spell_crit_percent;
     out.monster_level_scaling = frame.monster_level_scaling;
     out.monster_level_offset = frame.monster_level_offset;
     out.monster_level_target = frame.monster_level_target;

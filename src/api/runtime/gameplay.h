@@ -145,6 +145,7 @@ struct CheatFrame
     int skill_pwr_scaling = 0;
     int crit_agi_scaling = 0;
     int turn_speed_scaling = 0;
+    int spell_crit_percent = 0;
     int monster_level_scaling = 0;
     int monster_level_offset = kAreaScalingOffsetDefault;
     int monster_level_target = 0;

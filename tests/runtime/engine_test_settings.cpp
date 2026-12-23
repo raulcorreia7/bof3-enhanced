@@ -960,6 +960,22 @@ void CheckHd2dScenePresets()
           hd_plus.surface_sheen == 1 && hd_plus.scene_detail == 2);
     CHECK(hd_plus.water_effects == 2 && hd_plus.ambient_particles == 0 &&
           hd_plus.footstep_particles == 0);
+
+    // Switching from a preset with environment light to Crisp HD / 2D HD / 2D HD+ clears it.
+    Settings toggled{};
+    CHECK(ApplySettingAssignment(toggled, "video.scene_preset=thunderstorm"));
+    CHECK(toggled.environment_light);
+    for (const std::string_view preset : {"crisp_hd", "hd2d", "hd2d_plus"})
+    {
+        CHECK(ApplySettingAssignment(toggled, "video.scene_preset=thunderstorm"));
+        CHECK(toggled.environment_light);
+        CHECK(ApplySettingAssignment(toggled, std::format("video.scene_preset={}", preset)));
+        CHECK(!toggled.environment_light);
+    }
+    CHECK(ApplySettingAssignment(toggled, "video.environment_light=true"));
+    CHECK(toggled.environment_light);
+    CHECK(ApplySettingAssignment(toggled, "video.environment_light=false"));
+    CHECK(!toggled.environment_light);
 }
 
 void CheckCoreScenePresets(const SettingSpec* spec)

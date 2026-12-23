@@ -123,6 +123,8 @@ constexpr SettingMetadata kMeta[] = {
      "skill attack power agility pwr agi scaling", "", false, false, false, false},
     {"cheats.crit_agi_scaling", "gameplay.balance", "Scaling", 40, "", "",
      "crit critical reprisal agility agi scaling", "", false, false, false, false},
+    {"cheats.spell_crit_percent", "gameplay.balance", "Scaling", 45, "", "",
+     "spell magic crit critical chance int intelligence damage", "", false, false, false, false},
     {"cheats.turn_speed_scaling", "gameplay.balance", "Scaling", 50, "", "",
      "turn speed order agility agi scaling", "", false, false, false, false},
     {"cheats.battle_regen_percent", "gameplay.balance", "Scaling", 60, "", "",

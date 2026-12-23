@@ -4,6 +4,7 @@
 #include "game/records.h"
 #include "game/state.h"
 
+#include "../cheats/rewards.h"
 #include "audio/se.h"
 #include "battle/records.h"
 #include "feedback_queue.h"
@@ -505,7 +506,8 @@ void HandleHitHp(int64_t value, va_list context)
     {
         return;
     }
-    const bool is_crit = (g_Battle.flags & BATTLE_STATE_CRITICAL) != 0;
+    const bool is_crit =
+        ((g_Battle.flags & BATTLE_STATE_CRITICAL) != 0) || Rewards_ConsumeLastSpellCrit();
     if (target >= 0 && target < kPartyMemberCount)
     {
         HandlePartyHit(target, value, is_crit, 0U);
