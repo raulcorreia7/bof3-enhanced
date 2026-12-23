@@ -8,8 +8,8 @@
 #include "runtime/game_module.h"
 #ifdef BOF3_HAS_UPDATER
   #include "base/strings.h"
+  #include "platform/window/host.h"
   #include "platform/window/update_process.h"
-  #include "ui/screens/overlay.h"
   #include "updater/update.h"
 
   #include <optional>
@@ -245,7 +245,7 @@ int StageUpdateForNextLaunch(const UpdateCliArgs& cli, const runtime::UpdateChec
         return 0;
     }
     const std::filesystem::path install_dir = ResolveExecutableInstallDir(argc, argv);
-    const std::filesystem::path data_dir = runtime::SettingsDir("bof3-enhanced");
+    const std::filesystem::path data_dir = platform::ResolveConfigDir("bof3-enhanced");
     const std::filesystem::path temp_root = platform::ResolveWritableUpdateTempRoot(data_dir);
     const runtime::UpdateStaged staged =
         runtime::StageUpdate(check, temp_root, fetch, {}, cli.force_update);
