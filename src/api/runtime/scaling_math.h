@@ -3251,4 +3251,92 @@ struct AdventureScaleRequest
     return lo_idx;
 }
 
+// Exact retail 8-step damage variance table (g_BattleDamageVariance in battle_damage_rules.c).
+inline constexpr std::array<std::int16_t, 8> kRetailDamageVariance = {
+    0x55, 0x5A, 0x5F, 0x64, 0x69, 0x6E, 0x73, 0x78,
+};
+inline constexpr std::size_t kRetailDamageVarianceMask = 7U;
+inline constexpr std::uint32_t kRetailNeutralVarianceIndex = 3U;
+inline constexpr std::int64_t kRetailDamageScaleShift = 8;
+inline constexpr std::int64_t kRetailMagicDefDivisor = 5;
+inline constexpr std::int64_t kRetailMagicDefFloorPct = 50;
+inline constexpr std::int64_t kRetailMagicScaleDenom = 10000;
+
+[[nodiscard]] constexpr std::int64_t
+ComposeScaleMultipliers(std::int64_t base, std::int64_t mult_pct_a, std::int64_t mult_pct_b,
+                        std::int64_t cap = kDamageCapUncapped) noexcept
+{
+    if (base <= 0)
+    {
+        return base;
+    }
+    const std::int64_t step_a = ScalePercentRoundPositive(base, mult_pct_a, cap);
+    return ScalePercentRoundPositive(step_a, mult_pct_b, cap);
+}
+
+[[nodiscard]] constexpr std::int64_t EvalRetailDamageVariance(std::int64_t damage,
+                                                              std::uint32_t roll_index) noexcept
+{
+    const std::int64_t factor =
+        kRetailDamageVariance[static_cast<std::size_t>(roll_index) & kRetailDamageVarianceMask];
+    return (damage * factor) / kPercent;
+}
+
+[[nodiscard]] constexpr std::int64_t
+EvalRetailPhysicalDamage(std::int64_t attacker_pwr, std::int64_t defender_def,
+                         std::uint32_t roll_index = kRetailNeutralVarianceIndex,
+                         int element_mod_pct = kPercent, bool low_bit_bonus = false) noexcept
+{
+    constexpr std::int64_t kScaleBase = 0x100;
+    constexpr std::int64_t kScaleStepDiv = 0x3E800;
+    constexpr std::int64_t kScaleStepShift = 17;
+    constexpr std::int64_t kScaleMin = 0xCD;
+    constexpr std::int64_t kHalfByte = 0x80;
+    constexpr std::int64_t kByteMask = 0xFF;
+    constexpr std::array<std::int64_t, 8> kPhysMul = {218, 230, 243, 256, 269, 282, 294, 307};
+
+    std::int64_t dmg = std::max<std::int64_t>(0, attacker_pwr - defender_def);
+    if (low_bit_bonus)
+    {
+        dmg += 1;
+    }
+    std::int64_t fixed = dmg << kRetailDamageScaleShift;
+    std::int64_t value =
+        (kScaleBase - ((fixed / kScaleStepDiv) << kScaleStepShift)) >> kRetailDamageScaleShift;
+    value = std::max(value, kScaleMin);
+    const std::int64_t mul =
+        kPhysMul[static_cast<std::size_t>(roll_index) & kRetailDamageVarianceMask];
+    fixed = (((fixed * value) >> kRetailDamageScaleShift) * mul) >> kRetailDamageScaleShift;
+    if (element_mod_pct != kPercent)
+    {
+        fixed = (fixed * element_mod_pct) / kPercent;
+    }
+    if ((fixed & kByteMask) >= kHalfByte)
+    {
+        fixed += kScaleBase;
+    }
+    return fixed >> kRetailDamageScaleShift;
+}
+
+[[nodiscard]] constexpr std::int64_t
+EvalRetailMagicDamage(std::int64_t base_value, std::int64_t attacker_int, std::int64_t defender_int,
+                      std::uint32_t roll_index = kRetailNeutralVarianceIndex,
+                      int element_mod_pct = kPercent) noexcept
+{
+    if (base_value <= 0)
+    {
+        return 0;
+    }
+    const std::int64_t scale = (std::max<std::int64_t>(0, attacker_int) + kPercent) * kPercent;
+    std::int64_t damage = (base_value * scale) / kPercent;
+    const std::int64_t def_mult = std::max<std::int64_t>(
+        kRetailMagicDefFloorPct,
+        kPercent - (std::max<std::int64_t>(0, defender_int) / kRetailMagicDefDivisor));
+    damage = (damage * def_mult) / kPercent;
+    damage = (damage * element_mod_pct) / kPercent;
+    const std::int64_t var =
+        kRetailDamageVariance[static_cast<std::size_t>(roll_index) & kRetailDamageVarianceMask];
+    return (damage * var) / kRetailMagicScaleDenom;
+}
+
 } // namespace runtime::detail

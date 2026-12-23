@@ -155,6 +155,7 @@ MessageState g_UIMessageState;
 MenuPanelTask g_UIPanelTasks[MENU_PANEL_COUNT];
 PadState g_PadStates[INPUT_PORT_COUNT];
 u16 g_InputMasks[INPUT_SLOT_COUNT];
+Thread g_SysThreads[SYS_THREAD_COUNT];
 
 enum
 {
@@ -2298,6 +2299,70 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     CHECK(Event(HOOK_BATTLE_END, 1) == 0);
     CHECK(g_Game.members[0].chr.hp == 1 && (g_Game.members[0].chr.status & STATUS_KO) == 0);
     CHECK(g_Game.members[0].chr.willpower == 20);
+
+    // Addendum B: Cleanse removes all negative statuses + post-KO fatigue + stale status visuals
+    // across shifted Dragon-form character_id (resolved via character_index), Escape (3),
+    // WriteBackComplete (4), and defensive HOOK_FRAME_TICK / HOOK_FIELD_STEP on GAME_MODE_FIELD.
+    opts.post_battle_recovery = 1;
+    Rewards_Configure(&opts);
+    g_GameMode = GAME_MODE_BATTLE;
+    g_Game.members[0].character_index = 0;
+    g_Game.members[0].chr.character_id = CHAR_ID_WHELP; // shifted during Dragon form
+    g_Game.members[0].chr.stats.max_hp = 400;
+    g_Game.members[0].chr.hp = 200;
+    g_Game.members[0].chr.status = STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1;
+    g_Game.members[0].chr.fatigue = 3;
+    g_Game.members[0].status_counter = 5;
+    g_Game.members[0].palette_fade = 2;
+    g_SaveData.characters[0].character_id = CHAR_ID_RYU_ADULT;
+    g_SaveData.characters[0].stats.max_hp = 400;
+    g_SaveData.characters[0].hp = 200;
+    g_SaveData.characters[0].status = STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1;
+    g_SaveData.characters[0].fatigue = 3;
+
+    // Victory fires before Battle_WriteBackParty adds KO fatigue and before form revert.
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK((g_Game.members[0].chr.status & (STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1)) ==
+          0);
+    CHECK(g_Game.members[0].chr.fatigue == 0 && g_Game.members[0].status_counter == 0 &&
+          g_Game.members[0].palette_fade == 0);
+    CHECK((g_SaveData.characters[0].status & (STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1)) ==
+              0 &&
+          g_SaveData.characters[0].fatigue == 0);
+
+    // Simulate Battle_WriteBackParty injecting fatigue + stale status after HOOK_BATTLE_END(1).
+    g_Game.members[0].chr.status = STATUS_POISONED | STATUS_PETRIFIED | STATUS_EGG;
+    g_Game.members[0].chr.fatigue = 4;
+    g_SaveData.characters[0].status = STATUS_POISONED | STATUS_PETRIFIED | STATUS_EGG;
+    g_SaveData.characters[0].fatigue = 4;
+    g_Game.members[0].palette_fade = 3;
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0); // kBattleWriteBackComplete
+    CHECK(g_Game.members[0].chr.status == 0 && g_Game.members[0].chr.fatigue == 0 &&
+          g_Game.members[0].palette_fade == 0);
+    CHECK(g_SaveData.characters[0].status == 0 && g_SaveData.characters[0].fatigue == 0);
+
+    // Escape (3) + late writeback flushed defensively on first HOOK_FRAME_TICK in GAME_MODE_FIELD.
+    CHECK(Event(HOOK_BATTLE_END, 3) == 0);
+    g_Game.members[0].chr.status = STATUS_CONFUSED | STATUS_SILENCED | STATUS_SLEEPING;
+    g_Game.members[0].chr.fatigue = 2;
+    g_SaveData.characters[0].status = STATUS_CONFUSED | STATUS_SILENCED | STATUS_SLEEPING;
+    g_SaveData.characters[0].fatigue = 2;
+    g_GameMode = GAME_MODE_FIELD;
+    CHECK(Event(HOOK_FRAME_TICK) == 0);
+    CHECK(g_Game.members[0].chr.status == 0 && g_Game.members[0].chr.fatigue == 0);
+    CHECK(g_SaveData.characters[0].status == 0 && g_SaveData.characters[0].fatigue == 0);
+
+    // Same defensive flush via HOOK_FIELD_STEP on return to GAME_MODE_FIELD.
+    g_GameMode = GAME_MODE_BATTLE;
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    g_Game.members[0].chr.status = STATUS_BLIND | STATUS_PARALYZED;
+    g_Game.members[0].chr.fatigue = 1;
+    g_SaveData.characters[0].status = STATUS_BLIND | STATUS_PARALYZED;
+    g_SaveData.characters[0].fatigue = 1;
+    g_GameMode = GAME_MODE_FIELD;
+    CHECK(Event(HOOK_FIELD_STEP) == 0);
+    CHECK(g_Game.members[0].chr.status == 0 && g_Game.members[0].chr.fatigue == 0);
+    CHECK(g_SaveData.characters[0].status == 0 && g_SaveData.characters[0].fatigue == 0);
 
     Rewards_SetRebuildStatsFn(NULL);
     Rewards_ResetRuntime();

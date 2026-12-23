@@ -895,6 +895,52 @@ void WriteMarkdownReport(const std::string& path, const Metrics& m)
             << r.heal_pct_max_hp << "% | " << r.revive_hit << "% | " << r.status_hit << "% | "
             << r.e_htk << " |\n";
     }
+    // Retail Baseline vs Enhanced Scaling Parity (zero drift at neutral/Classic unscaled).
+    const std::int64_t retail_phys = sc::EvalRetailPhysicalDamage(150, 70, 3);
+    const std::int64_t retail_phys_min = sc::EvalRetailPhysicalDamage(150, 70, 0);
+    const std::int64_t retail_phys_max = sc::EvalRetailPhysicalDamage(150, 70, 7);
+    const std::int64_t retail_magic = sc::EvalRetailMagicDamage(100, 80, 40, 3);
+    const std::int64_t retail_magic_min = sc::EvalRetailMagicDamage(100, 80, 40, 0);
+    const std::int64_t retail_magic_max = sc::EvalRetailMagicDamage(100, 80, 40, 7);
+    const sc::CombatStatBlock ref_atk{.max_hp = 500, .power = 150, .intelligence = 80};
+    const sc::CombatStatBlock ref_def{.max_hp = 500, .defense = 70, .intelligence = 40};
+    const std::int64_t unscaled_phys = sc::ScaleAbilityDamage({
+        .value = retail_phys,
+        .category = sc::AbilityScaleCategory::PhysicalAttack,
+        .attacker = ref_atk,
+        .defender = ref_def,
+        .is_party = true,
+        .curve = sc::ScaleCurve::Classic,
+    });
+    const std::int64_t unscaled_magic = sc::ScaleAbilityDamage({
+        .value = retail_magic,
+        .category = sc::AbilityScaleCategory::MagicAttack,
+        .attacker = ref_atk,
+        .defender = ref_def,
+        .is_party = true,
+        .curve = sc::ScaleCurve::Classic,
+    });
+    out << "\n## Retail Baseline vs Enhanced Scaling Parity\n\n"
+        << "- Retail 8-step variance table (`g_BattleDamageVariance`): "
+           "`{85, 90, 95, 100, 105, 110, 115, 120}`\n"
+        << "- Retail physical (`PWR=150, DEF=70`, neutral roll 3): **" << retail_phys
+        << "** (range `[" << retail_phys_min << ", " << retail_phys_max << "]`), "
+        << "Classic unscaled drift: **" << (unscaled_phys - retail_phys) << "**\n"
+        << "- Retail magic (`base=100, INT=80 vs 40`, neutral roll 3): **" << retail_magic
+        << "** (range `[" << retail_magic_min << ", " << retail_magic_max << "]`), "
+        << "Classic unscaled drift: **" << (unscaled_magic - retail_magic) << "**\n\n"
+        << "| Curve | Growth% | Ryu Phys (Myria L50) | Ryu Magic (Myria L50) | P->E HTK | "
+           "E->P HTK | Heal Amt | Buff Delta |\n"
+        << "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n";
+    for (int ci = 0; ci <= sc::kMaxScaleCurve; ++ci)
+    {
+        const SimRow r =
+            EvalPair(kCharacters[0], kMasters[0], kForms[0], kEnemies[20], 50,
+                     static_cast<sc::ScaleCurve>(ci), 0, sc::kBossScalingTiered, 1, false);
+        out << "| " << kCurveNames[static_cast<std::size_t>(ci)] << " | " << r.player_growth_pct
+            << "% | " << r.p_phys << " | " << r.p_magic << " | " << r.p_htk << " | " << r.e_htk
+            << " | " << r.heal_amt << " | " << r.buff_delta << " |\n";
+    }
 }
 } // namespace
 

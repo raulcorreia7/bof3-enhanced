@@ -39,6 +39,7 @@ extern "C"
 #include <platform/native/types.h>
 }
 #include "hooks/mods.h"
+#include "match/bss_aliases.h"
 #include "menu/save_data.h"
 
 namespace sc = runtime::detail;
@@ -116,6 +117,7 @@ enum
     kRecoveryModeRevive = 2,
     kRecoveryModeFull = 3,
     kBattleEndToArea = 3,
+    kBattleWriteBackComplete = 4,
     kCharacterStatCount = 6,
     kTurnRegenBaseBp = 200U,
     kTurnRegenApBaseBp = 225U,
@@ -179,6 +181,7 @@ static bool s_reinforcements_queued_for_battle = false;
 static int s_queued_reinforcements_count = 0;
 static int s_battle_difficulty_pct = sc::kPercent;
 static bool s_casino_payout_scaled = false;
+static uint8_t s_pending_post_battle_recovery = 0U;
 static int s_current_exp_slot = -1;
 static ActiveCombatAction s_active_action{};
 static int s_enemy_native_level[BATTLE_ENEMY_SLOT_COUNT] = {0};
@@ -546,6 +549,7 @@ void Rewards_ResetRuntime(void)
     s_casino_payout_scaled = false;
     s_runtime_level_lock_override = 0U;
     s_runtime_level_lock_value = 0U;
+    s_pending_post_battle_recovery = 0U;
     s_current_exp_slot = -1;
     ClearActiveCombatAction();
 }
@@ -3534,7 +3538,41 @@ struct RecoveredIdSet
     }
 };
 
-static void RecoverActiveMember(Character& member, int mode, RecoveredIdSet& seen)
+static Character* ResolveSavedCharacterForSlot(unsigned slot, const Character& member) noexcept
+{
+    Character* by_id = FindSavedCharacter(member.character_id);
+    if (slot < BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        const u8 char_idx = g_Game.members[slot].character_index;
+        if (char_idx < CHAR_INDEX_COUNT && g_SaveData.characters[char_idx].stats.max_hp > 0)
+        {
+            Character* by_idx = &g_SaveData.characters[char_idx];
+            if (by_idx->character_id == member.character_id || member.character_id == CHAR_ID_WHELP)
+            {
+                return by_idx;
+            }
+            if (by_id != nullptr)
+            {
+                return by_id;
+            }
+            return by_idx;
+        }
+    }
+    return by_id;
+}
+
+static void ClearBattlePartyStatusVisuals(unsigned slot) noexcept
+{
+    if (slot >= BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        return;
+    }
+    PartyMember& pm = g_Game.members[slot];
+    pm.status_counter = 0U;
+    pm.palette_fade = 0U;
+}
+
+static void RecoverActiveMember(unsigned slot, Character& member, int mode, RecoveredIdSet& seen)
 {
     if (member.stats.max_hp == 0)
     {
@@ -3542,8 +3580,10 @@ static void RecoverActiveMember(Character& member, int mode, RecoveredIdSet& see
     }
     (void)seen.MarkSeen(member.character_id);
     ApplyRecoveryToCharacter(&member, mode, true);
-    if (Character* saved = FindSavedCharacter(member.character_id); saved != nullptr)
+    ClearBattlePartyStatusVisuals(slot);
+    if (Character* saved = ResolveSavedCharacterForSlot(slot, member); saved != nullptr)
     {
+        (void)seen.MarkSeen(saved->character_id);
         ApplyRecoveryToCharacter(saved, mode, false);
         saved->stats = member.stats;
     }
@@ -3560,7 +3600,7 @@ static void ApplyPostBattleRecovery()
     const unsigned count = g_Battle.party_count > 0 ? g_Battle.party_count : g_Game.party_size;
     for (unsigned i = 0; i < count && i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
     {
-        RecoverActiveMember(g_Game.members[i].chr, mode, seen);
+        RecoverActiveMember(i, g_Game.members[i].chr, mode, seen);
     }
     for (Character& saved : g_SaveData.characters)
     {
@@ -3569,6 +3609,15 @@ static void ApplyPostBattleRecovery()
         {
             ApplyRecoveryToCharacter(&saved, mode, true);
         }
+    }
+}
+
+static void MaybeFlushPendingPostBattleRecovery()
+{
+    if (s_pending_post_battle_recovery != 0U && g_GameMode == GAME_MODE_FIELD)
+    {
+        ApplyPostBattleRecovery();
+        s_pending_post_battle_recovery = 0U;
     }
 }
 
@@ -3697,6 +3746,7 @@ static void HandleBattleStartEvent(va_list context)
     s_last_battle_exp = 0;
     s_queued_reinforcements_count = 0;
     s_battle_difficulty_pct = sc::kPercent;
+    s_pending_post_battle_recovery = 0U;
     s_current_exp_slot = -1;
     ClearActiveCombatAction();
 }
@@ -3808,10 +3858,17 @@ static void HandleBattleEndEvent(va_list context)
     {
         ApplyBenchExpShare();
         ApplyPostBattleRecovery();
+        s_pending_post_battle_recovery = 1U;
     }
     else if (result == kBattleEndToArea)
     {
         ApplyPostBattleRecovery();
+        s_pending_post_battle_recovery = 1U;
+    }
+    else if (result == kBattleWriteBackComplete)
+    {
+        ApplyPostBattleRecovery();
+        s_pending_post_battle_recovery = 0U;
     }
     DispatchAutoSort(HOOK_SORT_LIST_ITEMS, -1, 0);
     ResetStealState();
@@ -3827,6 +3884,7 @@ static void HandleBattleEndEvent(va_list context)
 static void HandleFieldStepEvent(va_list context)
 {
     (void)context;
+    MaybeFlushPendingPostBattleRecovery();
     ApplyEncounterSpawnScaling();
     ApplyFieldStepRegen();
 }
@@ -3907,6 +3965,9 @@ int Rewards_OnEvent(int id, va_list context)
         break;
     case HOOK_FIELD_STEP:
         HandleFieldStepEvent(context);
+        break;
+    case HOOK_FRAME_TICK:
+        MaybeFlushPendingPostBattleRecovery();
         break;
     case HOOK_ITEM_GAINED:
     case HOOK_ITEM_REMOVED:
