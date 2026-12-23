@@ -1316,9 +1316,9 @@ static int TestAreaScaling(void)
     CHECK(Filter(HOOK_ENEMY_STAT, 8, 0, 0, STAT_POWER, 20, 4, 42) == 24);
     CHECK(Filter(HOOK_ENEMY_STAT, 7, 0, 0, STAT_DEFENSE, 4, 4, 42) == 7);
     CHECK(Filter(HOOK_ENEMY_STAT, 0, 0, 0, STAT_AGILITY, 20, 4, 42) == 0);
-    CHECK(Filter(HOOK_ENEMY_STAT, 20000, 0, 0, STAT_HP, 40, 4, 42) == 65534);
+    CHECK(Filter(HOOK_ENEMY_STAT, 20000, 0, 0, STAT_HP, 40, 4, 42) == 32767);
     CHECK(Filter(HOOK_ENEMY_STAT, 65535, 0, 0, STAT_HP, 20, 4, 42) == 65535);
-    CHECK(Filter(HOOK_ENEMY_STAT, 20000, 0, 0, STAT_AP, 40, 4, 42) == 65534);
+    CHECK(Filter(HOOK_ENEMY_STAT, 20000, 0, 0, STAT_AP, 40, 4, 42) == 32767);
     CHECK(Filter(HOOK_ENEMY_STAT, 65535, 0, 0, STAT_AP, 20, 4, 42) == 65535);
     CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_POWER, 20, 4, 42) == 1528);
     CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_INTELLIGENCE, 20, 4, 42) == 1414);
@@ -2540,6 +2540,24 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     const int64_t hook_heal_pos = Filter(HOOK_HEAL_AMOUNT, 100, 0, 0);
     CHECK(hook_heal_pos == -hit_heal_only);
     CHECK(Filter(HOOK_HIT_HP, -hook_heal_pos, 0) == -hook_heal_pos); // no double-scaling!
+
+    // Heal-on-undead: HOOK_HEAL_AMOUNT with negative value marks target scaled so HOOK_HIT_HP > 0
+    // is never scaled a second time.
+    CHECK(Event(HOOK_ABILITY_USE, 0, 3, ABILITY_HEAL) == 0);
+    const int64_t undead_heal_dmg = Filter(HOOK_HEAL_AMOUNT, -100, 3, 0);
+    CHECK(Filter(HOOK_HIT_HP, -undead_heal_dmg, 3) == -undead_heal_dmg);
+
+    // Guaranteed full heals / revives (-value >= max_hp) stay unshrunk under negative scaling.
+    opts.healing_int_scaling = -50;
+    Rewards_Configure(&opts);
+    g_Game.members[0].chr.stats.max_hp = 500;
+    CHECK(Event(HOOK_ITEM_USE, 0, 0, ITEM_CATEGORY_ITEM, 1) == 0);
+    CHECK(Filter(HOOK_HIT_HP, -500, 0) == -500);
+    CHECK(Filter(HOOK_HIT_HP, -10000, 0) == -10000);
+    CHECK(Event(HOOK_ABILITY_USE, 0, 0, ABILITY_HEAL) == 0);
+    CHECK(Filter(HOOK_HIT_HP, -500, 0) == -500);
+    opts.healing_int_scaling = 125;
+    Rewards_Configure(&opts);
 
     // Snooze (CAT_STATUS | ABILITY_FLAG_HEAL): negative HP still routes into ScaleHealAmount
     CHECK(Event(HOOK_ABILITY_USE, 0, 0, ABILITY_SNOOZE) == 0);

@@ -53,8 +53,8 @@ ENEMY_PACK_ADAPTIVE = 4
 
 BATTLE_STAT_CAP = 32767
 DAMAGE_CAP_UNCAPPED = 32767
-ENEMY_HP_CAP = 65534
-ENEMY_AP_CAP = 65534
+ENEMY_HP_CAP = 32767
+ENEMY_AP_CAP = 32767
 ENEMY_EXP_CAP = 65535
 ENEMY_ZENNY_CAP = 65535
 MAX_LEVEL_RETAIL = 99
@@ -981,9 +981,9 @@ ENEMIES = (
     ("Elder", Tier.MAJOR_BOSS, 34, 3800, 440, 140, 62, 48, 82, 94, 13, 4100, 2800, 50, 54, False),
     (
         "Dragon Lord",
-        Tier.MAJOR_BOSS,
+        Tier.SUPER_BOSS,
         38,
-        4600,
+        18000,
         520,
         154,
         70,
@@ -997,7 +997,7 @@ ENEMIES = (
         56,
         False,
     ),
-    ("Myria", Tier.MAJOR_BOSS, 40, 5200, 600, 162, 74, 56, 98, 95, 14, 6500, 4000, 54, 58, False),
+    ("Myria", Tier.SUPER_BOSS, 40, 20000, 600, 162, 74, 56, 98, 95, 14, 6500, 4000, 54, 58, False),
     (
         "Goo King",
         Tier.SUPER_BOSS,
@@ -1630,7 +1630,12 @@ def scale_enemy(
         if val <= 0 or tier == Tier.SCRIPTED:
             return val
         lvl_chg = (not skip_lvl) and base_lvl > 0 and target_lvl > 0 and target_lvl != base_lvl
-        out = scale_power_law(val, target_lvl, base_lvl, exp_v_stat, cap) if lvl_chg else val
+        if not lvl_chg and world_tier == 0:
+            return val
+        base_mult = 1.0
+        if lvl_chg:
+            ratio = eval_effective_growth_level(float(target_lvl)) / eval_effective_growth_level(float(base_lvl))
+            base_mult *= float(ratio**exp_v_stat)
         if world_tier != 0:
             boss_dt = 1.0
             if boss and boss_mode == BOSS_SCALING_TIERED and world_tier > 0:
@@ -1646,22 +1651,30 @@ def scale_enemy(
                 "agi": "agi",
                 "int": "core",
             }[kind]
-            out = eval_curve_factor(out, float(wt[wt_k]) * boss_dt, cap)
-        if lvl_chg or world_tier != 0:
-            sm = prof.enemy_stat_mult
-            if kind == "hp":
-                sm *= prof.enemy_hp_mult
-            elif kind == "def":
-                sm = (1.0 + DEFENSE_MULT_DAMP * (prof.enemy_stat_mult - 1.0)) * prof.enemy_def_mult
-            if sm != 1.0:
-                out = eval_curve_factor(out, sm, cap)
+            base_mult *= float(wt[wt_k]) * boss_dt
+        sm = prof.enemy_stat_mult
+        if kind == "hp":
+            sm *= prof.enemy_hp_mult
+        elif kind == "def":
+            sm = (1.0 + DEFENSE_MULT_DAMP * (prof.enemy_stat_mult - 1.0)) * prof.enemy_def_mult
+        base_mult *= sm
+        plan = ScalingPlan(
+            base_value=val,
+            outcome=OutcomeKind.STAT,
+            is_party=False,
+            enemy_stats_scaled=False,
+            min_floor=1,
+            max_ceiling=cap,
+        )
+        if base_mult != 1.0:
+            plan = plan.with_base_tier(base_mult)
         if boss and (lvl_chg or world_tier > 0) and kind in ("hp", "pwr", "int"):
             press = prof.boss_pressure * (
                 OVERDRIVE_BOSS_PRESSURE_MULT if heroic_boost_active(curve_id, overdrive) else 1.0
             )
             if press > 1.0:
-                out = eval_curve_factor(out, press, cap)
-        return int(out)
+                plan = plan.with_boss_pressure(press)
+        return ScalingSystem.resolve_once(plan)
 
     untouched = tier == Tier.SCRIPTED or (is_boss_tier(tier) and boss_mode == BOSS_SCALING_NATIVE)
     return {
@@ -1867,7 +1880,7 @@ class ScalingPlan:
         return self._with_slot(ScalingDomain.ELEMENTAL, "elemental_mult", mult)
 
     def with_triage(self, mult: float) -> ScalingPlan:
-        if self.base_value <= 0 or not self.is_party or self.outcome != OutcomeKind.HEAL:
+        if not self.is_party or self.outcome != OutcomeKind.HEAL:
             return self
         return self._with_slot(ScalingDomain.TRIAGE, "triage_mult", mult)
 
@@ -1906,7 +1919,7 @@ class ScalingSystem:
             return 0
         negative = plan.base_value < 0
         ceiling = plan.max_ceiling if plan.max_ceiling > 0 else DAMAGE_CAP_UNCAPPED
-        abs_base = float(min(abs(plan.base_value), ceiling))
+        abs_base = float(abs(plan.base_value))
         product = (
             abs_base
             * plan.base_tier_mult
@@ -1954,11 +1967,22 @@ def _eval_item_dmg(
             od,
         )[0]
     )
-    sc_v = int(scale_pct_round_pos(120, b_pct, DAMAGE_CAP_UNCAPPED))
     od_m = OVERDRIVE_BOSS_PRESSURE_MULT if heroic_boost_active(cid, od) else 1.0
-    sc_v = int(eval_curve_factor(sc_v, src_mult * od_m, DAMAGE_CAP_UNCAPPED))
+    stat_mult = (b_pct / float(PERCENT)) * src_mult * od_m
     opp = int(eval_opposed_factor_vec(_arr(atk_stat), _arr(def_int), k_mod, cid)[0])
-    return int(scale_pct_round_pos(sc_v, opp, DAMAGE_CAP_UNCAPPED))
+    opp_mult = opp / float(PERCENT)
+    plan = (
+        ScalingPlan(
+            base_value=120,
+            outcome=OutcomeKind.DAMAGE,
+            is_party=True,
+            min_floor=1,
+            max_ceiling=DAMAGE_CAP_UNCAPPED,
+        )
+        .with_stat_axis(stat_mult)
+        .with_curve_edge(opp_mult)
+    )
+    return ScalingSystem.resolve_once(plan)
 
 
 def _eval_item_heal(
@@ -1972,13 +1996,9 @@ def _eval_item_heal(
     triage: int,
     od: bool = False,
 ) -> int:
-    amt = 150
+    stat_mult = 1.0
     if max_hp > RETAIL_POOL_REF_HP:
-        amt = int(
-            eval_curve_factor(
-                amt, float(np.sqrt(max_hp / float(RETAIL_POOL_REF_HP))), DAMAGE_CAP_UNCAPPED
-            )
-        )
+        stat_mult *= float(np.sqrt(max_hp / float(RETAIL_POOL_REF_HP)))
     ib = int(
         eval_bounded_stat_bonus_vec(
             _arr(user_int),
@@ -1991,12 +2011,23 @@ def _eval_item_heal(
             False,
         )[0]
     )
-    amt = int(scale_pct_round_pos(amt, ib, DAMAGE_CAP_UNCAPPED))
+    stat_mult *= ib / float(PERCENT)
     edge = effective_party_edge(cid, k_mod, od)
     if edge > 0:
-        amt = int(apply_party_factor(amt, PERCENT + edge))
-    amt = int(eval_curve_factor(amt, src_mult * dt_heal, DAMAGE_CAP_UNCAPPED))
-    return int(scale_pct_round_pos(amt, triage, DAMAGE_CAP_UNCAPPED))
+        stat_mult *= (PERCENT + edge) / float(PERCENT)
+    plan = (
+        ScalingPlan(
+            base_value=150,
+            outcome=OutcomeKind.HEAL,
+            is_party=True,
+            min_floor=1,
+            max_ceiling=DAMAGE_CAP_UNCAPPED,
+        )
+        .with_stat_axis(stat_mult)
+        .with_curve_edge(src_mult * dt_heal)
+        .with_triage(triage / float(PERCENT))
+    )
+    return ScalingSystem.resolve_once(plan)
 
 
 def verify_csv_parity(csv_path: Path) -> tuple[int, int, float]:
@@ -2073,15 +2104,17 @@ def verify_csv_parity(csv_path: Path) -> tuple[int, int, float]:
                 cid,
                 od,
             )
-            p_phys = int(eval_opposed_factor_vec(_arr(atk_p), _arr(def_e), k_mod, cid)[0])
-            p_phys = int(
-                scale_pct_round_pos(
-                    scale_pct_round_pos(
-                        max(1, p["power"] - e["def"]), int(phys_b[0]), DAMAGE_CAP_UNCAPPED
-                    ),
-                    p_phys,
-                    DAMAGE_CAP_UNCAPPED,
+            p_phys_opp = int(eval_opposed_factor_vec(_arr(atk_p), _arr(def_e), k_mod, cid)[0])
+            p_phys = ScalingSystem.resolve_once(
+                ScalingPlan(
+                    base_value=max(1, p["power"] - e["def"]),
+                    outcome=OutcomeKind.DAMAGE,
+                    is_party=True,
+                    min_floor=1,
+                    max_ceiling=DAMAGE_CAP_UNCAPPED,
                 )
+                .with_stat_axis(int(phys_b[0]) / float(PERCENT))
+                .with_curve_edge(p_phys_opp / float(PERCENT))
             )
 
             mag_b = eval_bounded_stat_bonus_vec(
@@ -2098,12 +2131,16 @@ def verify_csv_parity(csv_path: Path) -> tuple[int, int, float]:
             p_mag_opp = int(
                 eval_opposed_factor_vec(_arr(p["intelligence"]), _arr(e["int"]), k_mod, cid)[0]
             )
-            p_magic = int(
-                scale_pct_round_pos(
-                    scale_pct_round_pos(p_mag_base, int(mag_b[0]), DAMAGE_CAP_UNCAPPED),
-                    p_mag_opp,
-                    DAMAGE_CAP_UNCAPPED,
+            p_magic = ScalingSystem.resolve_once(
+                ScalingPlan(
+                    base_value=p_mag_base,
+                    outcome=OutcomeKind.DAMAGE,
+                    is_party=True,
+                    min_floor=1,
+                    max_ceiling=DAMAGE_CAP_UNCAPPED,
                 )
+                .with_stat_axis(int(mag_b[0]) / float(PERCENT))
+                .with_curve_edge(p_mag_opp / float(PERCENT))
             )
 
             e_atk_p = e["pwr"] + e["agi"] // SKILL_AGI_HALF_DIV
@@ -2113,16 +2150,41 @@ def verify_csv_parity(csv_path: Path) -> tuple[int, int, float]:
                 ENEMY_PHYS_OPPOSED_MAX,
                 int(eval_opposed_factor_vec(_arr(e_atk_p), _arr(p_def_p), k_mod, cid)[0]),
             )
-            e_phys = int(scale_pct_round_pos(e_phys_base, e_phys_opp, DAMAGE_CAP_UNCAPPED))
+            e_phys = ScalingSystem.resolve_once(
+                ScalingPlan(
+                    base_value=e_phys_base,
+                    outcome=OutcomeKind.DAMAGE,
+                    is_party=False,
+                    enemy_stats_scaled=True,
+                    min_floor=1,
+                    max_ceiling=DAMAGE_CAP_UNCAPPED,
+                ).with_stat_axis(e_phys_opp / float(PERCENT))
+            )
 
-            e_sp_base = scale_enemy_ability(e["spell"], e, lvl, cid, wt, bm, od)
+            e_eff_t, e_skip_lvl = effective_tier(Tier(e["tier"]), bm)
+            e_lvl_m = 1.0
+            if (not e_skip_lvl) and e["base_lvl"] > 0 and lvl > 0 and lvl != e["base_lvl"]:
+                e_lvl_m = float(
+                    (eval_effective_growth_level(float(lvl)) / eval_effective_growth_level(float(e["base_lvl"])))
+                    ** TIER_EXPONENTS[e_eff_t][6]
+                )
+            e_wt_m = float(eval_world_tier_profile(wt, lvl, MAX_LEVEL_UNLOCKED)["ability"])
             e_sp_opp = min(
                 ENEMY_MAGIC_OPPOSED_MAX,
                 int(
                     eval_opposed_factor_vec(_arr(e["int"]), _arr(p["intelligence"]), k_mod, cid)[0]
                 ),
             )
-            e_spell = int(scale_pct_round_pos(e_sp_base, e_sp_opp, DAMAGE_CAP_UNCAPPED))
+            e_spell = ScalingSystem.resolve_once(
+                ScalingPlan(
+                    base_value=e["spell"],
+                    outcome=OutcomeKind.DAMAGE,
+                    is_party=False,
+                    enemy_stats_scaled=True,
+                    min_floor=1,
+                    max_ceiling=DAMAGE_CAP_UNCAPPED,
+                ).with_stat_axis(e_lvl_m * e_wt_m * (e_sp_opp / float(PERCENT)))
+            )
             e_hit = max(e_phys, e_spell)
 
             base_heal = 150 if lvl >= 40 else (80 if lvl >= 15 else 30)
@@ -2139,11 +2201,19 @@ def verify_csv_parity(csv_path: Path) -> tuple[int, int, float]:
                     od,
                 )[0]
             )
-            heal_amt = int(scale_pct_round_pos(base_heal, h_b, DAMAGE_CAP_UNCAPPED))
-            if dt_heal != 1.0:
-                heal_amt = int(eval_curve_factor(heal_amt, dt_heal, DAMAGE_CAP_UNCAPPED))
             triage = int(eval_triage_urgency_vec(_arr(p["max_hp"] // 3), _arr(p["max_hp"]))[0])
-            heal_amt = int(scale_pct_round_pos(heal_amt, triage, DAMAGE_CAP_UNCAPPED))
+            heal_amt = ScalingSystem.resolve_once(
+                ScalingPlan(
+                    base_value=base_heal,
+                    outcome=OutcomeKind.HEAL,
+                    is_party=True,
+                    min_floor=1,
+                    max_ceiling=DAMAGE_CAP_UNCAPPED,
+                )
+                .with_stat_axis(h_b / float(PERCENT))
+                .with_curve_edge(dt_heal)
+                .with_triage(triage / float(PERCENT))
+            )
 
             it_d = _eval_item_dmg(
                 prof.item_effect_mult, p["intelligence"], e["int"], prof, k_mod, cid, od
