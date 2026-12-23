@@ -532,11 +532,14 @@ void CheckHdPresets(const fs::path& folder)
     settings.bloom = 2;
     settings.depth_of_field = 2;
     CHECK(ApplySettingAssignment(settings, "video.look_preset=modern_hd"));
-    CHECK(settings.internal_res == 4U && settings.texture_scale == 2 &&
+    CHECK(settings.internal_res == 4U &&
+          settings.texture_scale == static_cast<int>(platform::TextureScale::Scale4x) &&
           settings.aa_mode == static_cast<int>(platform::AntiAliasMode::Off));
-    CHECK(settings.texture_policy == 3 && settings.widescreen_mode == 4 &&
-          settings.motion_interpolation == 1 && settings.precise_geometry &&
-          settings.vsync_mode == 2);
+    CHECK(settings.battle_occlusion_reveal ==
+          static_cast<int>(platform::BattleOcclusionMode::Silhouette));
+    CHECK(settings.texture_policy == static_cast<int>(platform::TexturePolicy::Smart) &&
+          settings.widescreen_mode == 4 && settings.motion_interpolation == 1 &&
+          settings.precise_geometry && settings.vsync_mode == 2);
     CHECK(settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA) &&
           settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::PixelArtAA) &&
           settings.post_aa_mode == static_cast<int>(platform::PostAaMode::Cmaa2) &&
@@ -545,6 +548,9 @@ void CheckHdPresets(const fs::path& folder)
     const auto file = folder / "modern-hd.toml";
     CHECK(SaveSettings(file, settings));
     CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::ModernHd));
+    settings.battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Off);
+    CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
+    settings.battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette);
     settings.texture_policy = 1;
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
     std::ofstream(file) << "schema_version = 1\n"
@@ -565,6 +571,11 @@ void CheckHdPresets(const fs::path& folder)
         cleared.bloom = 2;
         CHECK(ApplySettingAssignment(cleared, std::format("video.look_preset={}", non_modern)));
         CheckAllSceneEffectsOff(cleared);
+        const int expected_reveal =
+            std::string_view(non_modern) == "vanilla"
+                ? static_cast<int>(platform::BattleOcclusionMode::Off)
+                : static_cast<int>(platform::BattleOcclusionMode::Silhouette);
+        CHECK(cleared.battle_occlusion_reveal == expected_reveal);
     }
 
     for (const char* legacy : {"glow_hd", "hd_light", "crisp", "performance", "crt", "faithful",
@@ -667,10 +678,11 @@ void CheckHardwareDefaultsNeverPickLookPreset(const fs::path& folder)
                                         .system_ram_mib = kRam16Gb,
                                         .software_renderer = false,
                                         .steam_deck = true});
-    CHECK(DetectLookPreset(deck) == static_cast<int>(LookPreset::Vanilla));
+    // Default Settings enables Silhouette battle reveal, while Vanilla forces it Off.
+    CHECK(DetectLookPreset(deck) == static_cast<int>(LookPreset::Custom));
     const fs::path file = folder / "hardware-defaults.toml";
     CHECK(SaveSettings(file, deck));
-    CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::Vanilla));
+    CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::Custom));
 }
 
 void CheckSettingsTableRoundTrip(const fs::path& folder)
