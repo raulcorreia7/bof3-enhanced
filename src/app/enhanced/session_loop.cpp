@@ -690,6 +690,12 @@ struct TickPacingPolicy
     bool uncapped_sim = false;
     bool override_vsync_limitless = false;
     bool silence_audio = false;
+
+    [[nodiscard]] bool IsGameplayTurbo() const noexcept
+    {
+        return mode == TickPacingMode::CappedFastForward ||
+               mode == TickPacingMode::UncappedFastForward;
+    }
 };
 
 TickPacingPolicy ResolveTickPacingPolicy(const Session& app, const LoadingTurboPlan& loading_turbo)
@@ -759,6 +765,15 @@ public:
 
     virtual void OnLoadingBatchExited() {}
 
+    [[nodiscard]] virtual GameplayTurboPlan BeginGameplayTurboBatch(const Session& /*app*/) const
+    {
+        return {};
+    }
+
+    virtual void EndGameplayTurboBatch(const GameplayTurboPlan& /*plan*/,
+                                       bool /*any_host_presented*/)
+    {
+    }
 
     virtual FrameSample Present(Session& app, unsigned vblanks,
                                 const runtime::VBlankStep& step) = 0;
@@ -840,6 +855,7 @@ public:
         SyncFastForwardVsync(app, false);
         m_loading_controller.Reset();
         m_loading_turbo = {};
+        m_gameplay_turbo.Reset();
         m_pacing = {};
         m_loop.ResetClock();
         m_audio_factor = kMinAudioFactor;
@@ -897,6 +913,16 @@ public:
     }
 
     void OnLoadingBatchExited() override { m_loading_turbo.skip_present = false; }
+
+    [[nodiscard]] GameplayTurboPlan BeginGameplayTurboBatch(const Session& app) const override
+    {
+        return m_gameplay_turbo.Plan(IsGameplayTurboActive(app));
+    }
+
+    void EndGameplayTurboBatch(const GameplayTurboPlan& plan, bool any_host_presented) override
+    {
+        m_gameplay_turbo.RecordBatch(plan.active, any_host_presented);
+    }
 
     runtime::Pads PollInput(Session& app) override
     {
@@ -989,6 +1015,12 @@ public:
     [[nodiscard]] double AudioDecimation() const override { return m_audio_factor; }
 
 private:
+    [[nodiscard]] bool IsGameplayTurboActive(const Session& app) const noexcept
+    {
+        return !m_loading_turbo.active && !PerfRuntimePolicy::IsDeterministicMode(app.options) &&
+               Windowed(app.options) && m_pacing.IsGameplayTurbo();
+    }
+
     bool UpdateLoadingTurbo(const Session& app, std::chrono::steady_clock::time_point input_done)
     {
         const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
@@ -1073,6 +1105,7 @@ private:
 
     LoadingTurboController m_loading_controller;
     LoadingTurboPlan m_loading_turbo{};
+    GameplayTurboController m_gameplay_turbo;
     TickPacingPolicy m_pacing{};
     RouterOutput m_router{};
     std::uint16_t m_latched_port1 = 0U;
@@ -1251,44 +1284,60 @@ private:
         return false;
     }
 
+    runtime::VBlankStep RunSingleVBlank(const runtime::Pads& step_pads, double audio_factor)
+    {
+        m_app.features.OnVBlankAll(FeatureVBlankContext{
+            .frame = m_app.frame,
+            .vsync = static_cast<std::uint64_t>(m_app.vsyncs),
+            .presented = false,
+            .before_step = true,
+        });
+        const runtime::VBlankStep step =
+            StepOneVBlank(m_app, *m_app.machine, step_pads, audio_factor);
+        m_app.features.OnVBlankAll(FeatureVBlankContext{
+            .frame = step.frame,
+            .vsync = step.vsync,
+            .presented = step.presented,
+            .before_step = false,
+        });
+        return step;
+    }
+
     bool StepVBlanks(unsigned vblanks, runtime::VBlankStep& step)
     {
         CORE_ZONE_SCOPED_N("Session::StepVBlanks");
+        const GameplayTurboPlan turbo_plan = m_host.BeginGameplayTurboBatch(m_app);
+        const auto batch_start = std::chrono::steady_clock::now();
         bool any_presented = false;
+        bool any_host_presented = false;
         const double audio_factor = m_host.AudioDecimation();
         TraceTickBegin(vblanks, audio_factor);
         for (unsigned s = 0; s < vblanks; ++s)
         {
-            // Keep canonical PS1 VRAM/state exact on skipped VBlanks while limiting host HD
-            // rendering to the final presented VBlank of a multi-VBlank batch.
-            const ScopedHostPresentSkip skip_host(vblanks > 1U && s + 1U < vblanks);
-            const auto step_pads = PollStepInput();
-            m_app.features.OnVBlankAll(FeatureVBlankContext{
-                .frame = m_app.frame,
-                .vsync = static_cast<std::uint64_t>(m_app.vsyncs),
-                .presented = false,
-                .before_step = true,
-            });
-            step = StepOneVBlank(m_app, *m_app.machine, step_pads, audio_factor);
-            m_app.features.OnVBlankAll(FeatureVBlankContext{
-                .frame = step.frame,
-                .vsync = step.vsync,
-                .presented = step.presented,
-                .before_step = false,
-            });
+            const bool skip_host_this = turbo_plan.ShouldSkipHostPresent(s, vblanks);
+            // Keep canonical PS1 VRAM/state exact on skipped VBlanks while preserving host
+            // rendering across the trailing cadence window during live gameplay turbo.
+            const ScopedHostPresentSkip skip_host(skip_host_this);
+            step = RunSingleVBlank(PollStepInput(), audio_factor);
             any_presented = any_presented || step.presented;
+            any_host_presented = any_host_presented || (step.presented && !skip_host_this);
             m_app.vsyncs = static_cast<std::int64_t>(step.vsync);
             m_app.frame = step.frame;
             if (!step.running)
             {
+                m_host.EndGameplayTurboBatch(turbo_plan, any_host_presented);
                 step.presented = any_presented;
                 return false;
             }
-            if (FinishVBlankStep(step, any_presented))
+            if (FinishVBlankStep(step, any_presented) ||
+                (turbo_plan.active &&
+                 turbo_plan.ShouldBreakBatch(s, vblanks, batch_start,
+                                             std::chrono::steady_clock::now())))
             {
                 break;
             }
         }
+        m_host.EndGameplayTurboBatch(turbo_plan, any_host_presented);
         step.presented = any_presented;
         m_host.AfterStep(step);
         return true;

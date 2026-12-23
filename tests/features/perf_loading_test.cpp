@@ -16,6 +16,7 @@
 #include "features/rewind/rewind.h"
 #include "platform/window/host.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -506,6 +507,133 @@ TEST_CASE("perf_loading: system RAM aware cache caps")
     CHECK(tex_16g.max_bytes == 64UZ * kMiB);
     CHECK(tex_16g.max_entries == 512UZ);
     CHECK(unknown_tex.max_bytes == platform::media::TextureDecodeCacheConfig::kDefaultMaxBytes);
+}
+
+unsigned SimulateGameplayTurboTicks(runtime::GameplayTurboController& ctrl, bool active,
+                                    unsigned vblanks_per_tick, unsigned cadence, unsigned phase,
+                                    unsigned ticks, unsigned& out_max_consecutive_frozen)
+{
+    unsigned host_presents = 0U;
+    unsigned consecutive_frozen = 0U;
+    unsigned max_frozen = 0U;
+    unsigned guest_vsync = 0U;
+    for (unsigned t = 0U; t < ticks; ++t)
+    {
+        const auto plan = ctrl.Plan(active);
+        bool any_host_presented = false;
+        for (unsigned s = 0U; s < vblanks_per_tick; ++s)
+        {
+            const bool skip_host = plan.ShouldSkipHostPresent(s, vblanks_per_tick);
+            const bool guest_presented = ((guest_vsync + phase) % cadence) == 0U;
+            ++guest_vsync;
+            if (guest_presented && !skip_host)
+            {
+                any_host_presented = true;
+            }
+        }
+        ctrl.RecordBatch(plan.active, any_host_presented);
+        if (any_host_presented)
+        {
+            ++host_presents;
+            consecutive_frozen = 0U;
+        }
+        else
+        {
+            ++consecutive_frozen;
+            max_frozen = std::max(max_frozen, consecutive_frozen);
+        }
+    }
+    out_max_consecutive_frozen = max_frozen;
+    return host_presents;
+}
+
+TEST_CASE("perf_loading: gameplay turbo 60/30/20 fps cadence avoids host freezes")
+{
+    CHECK(runtime::GameplayTurboController::kRenderTailVBlanks == 2U);
+    CHECK(runtime::GameplayTurboController::kMaxBatchMs == 10);
+
+    constexpr unsigned kTicks = 24U;
+    for (const unsigned speed : {2U, 3U, 4U, 6U, 8U, 16U})
+    {
+        // 60 FPS and 30 FPS content never miss a single host frame in any phase.
+        for (const unsigned cadence : {1U, 2U})
+        {
+            for (unsigned phase = 0U; phase < cadence; ++phase)
+            {
+                runtime::GameplayTurboController ctrl;
+                unsigned max_frozen = 0U;
+                const unsigned presents = SimulateGameplayTurboTicks(ctrl, true, speed, cadence,
+                                                                     phase, kTicks, max_frozen);
+                CHECK(presents == kTicks);
+                CHECK(max_frozen == 0U);
+            }
+        }
+    }
+
+    // 20 FPS content under 3x/6x never freezes indefinitely: if the trailing 2 VBlanks miss the
+    // render VBlank, the very next tick keeps host rendering active across the entire batch.
+    for (const unsigned speed : {3U, 6U})
+    {
+        for (unsigned phase = 0U; phase < 3U; ++phase)
+        {
+            runtime::GameplayTurboController ctrl;
+            unsigned max_frozen = 0U;
+            const unsigned presents =
+                SimulateGameplayTurboTicks(ctrl, true, speed, 3U, phase, kTicks, max_frozen);
+            CHECK(presents >= kTicks / 2U);
+            CHECK(max_frozen <= 1U);
+        }
+    }
+
+    // When a tick presents nothing, force_render_all latches on until a frame renders and clears
+    // immediately on Reset() or leaving gameplay turbo.
+    runtime::GameplayTurboController ctrl;
+    ctrl.RecordBatch(true, false);
+    const auto forced = ctrl.Plan(true);
+    CHECK(forced.force_render_all);
+    for (unsigned s = 0U; s < 8U; ++s)
+    {
+        CHECK(!forced.ShouldSkipHostPresent(s, 8U));
+    }
+    ctrl.RecordBatch(false, false);
+    CHECK(!ctrl.Plan(true).force_render_all);
+
+    ctrl.RecordBatch(true, false);
+    CHECK(ctrl.Plan(true).force_render_all);
+    ctrl.Reset();
+    CHECK(!ctrl.Plan(true).force_render_all);
+}
+
+TEST_CASE("perf_loading: gameplay turbo wall-clock budget and loading turbo preservation")
+{
+    runtime::GameplayTurboController ctrl;
+    const auto t0 = std::chrono::steady_clock::now();
+
+    const auto gameplay = ctrl.Plan(true);
+    CHECK(gameplay.active);
+    CHECK(gameplay.max_batch_ms == 10);
+    CHECK(!gameplay.ShouldBreakBatch(0U, 8U, t0, t0 + std::chrono::milliseconds(9)));
+    CHECK(gameplay.ShouldBreakBatch(0U, 8U, t0, t0 + std::chrono::milliseconds(10)));
+    CHECK(gameplay.ShouldBreakBatch(6U, 8U, t0, t0 + std::chrono::milliseconds(25)));
+    // Never trigger an early break on the final VBlank of the batch.
+    CHECK(!gameplay.ShouldBreakBatch(7U, 8U, t0, t0 + std::chrono::milliseconds(25)));
+
+    // LoadingTurbo / inactive gameplay turbo preserves exact skip-until-last semantics and never
+    // breaks early by wall-clock budget.
+    const auto loading = ctrl.Plan(false);
+    CHECK(!loading.active);
+    for (unsigned s = 0U; s < 7U; ++s)
+    {
+        CHECK(loading.ShouldSkipHostPresent(s, 8U));
+    }
+    CHECK(!loading.ShouldSkipHostPresent(7U, 8U));
+    CHECK(!loading.ShouldBreakBatch(0U, 8U, t0, t0 + std::chrono::milliseconds(500)));
+
+    // An early break before any unskipped present latches force_render_all for the next tick.
+    ctrl.RecordBatch(gameplay.active, false);
+    CHECK(ctrl.Plan(true).force_render_all);
+    ctrl.RecordBatch(gameplay.active, true);
+    CHECK(!ctrl.Plan(true).force_render_all);
 }
 
 } // namespace

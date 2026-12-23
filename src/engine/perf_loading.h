@@ -62,4 +62,43 @@ private:
     LoadingTurboStats m_stats{};
 };
 
+struct GameplayTurboPlan
+{
+    bool active = false;
+    unsigned render_tail_vblanks = 1U;
+    bool force_render_all = false;
+    std::int64_t max_batch_ms = 0;
+
+    [[nodiscard]] bool ShouldSkipHostPresent(unsigned step_index, unsigned vblanks) const noexcept;
+    [[nodiscard]] bool ShouldBreakBatch(unsigned step_index, unsigned vblanks,
+                                        std::chrono::steady_clock::time_point batch_start,
+                                        std::chrono::steady_clock::time_point now) const noexcept;
+};
+
+// Plans smooth, non-blocking host rendering and wall-clock batch budgets during windowed
+// gameplay fast-forward. Every guest VBlank executes unchanged; only intermediate host GPU
+// presents outside the trailing window are skipped, and if a tick presents zero unskipped host
+// frames (for example, 20 FPS cadence mismatch or an early budget break), the next tick keeps
+// host rendering active until a frame actually renders.
+class GameplayTurboController final
+{
+public:
+    static constexpr unsigned kRenderTailVBlanks = 2U;
+    static constexpr std::int64_t kMaxBatchMs = 10;
+
+    explicit GameplayTurboController(unsigned render_tail_vblanks = kRenderTailVBlanks,
+                                     std::int64_t max_batch_ms = kMaxBatchMs) noexcept;
+
+    void Reset() noexcept;
+
+    [[nodiscard]] GameplayTurboPlan Plan(bool gameplay_turbo_active) const noexcept;
+
+    void RecordBatch(bool gameplay_turbo_active, bool any_host_presented) noexcept;
+
+private:
+    unsigned m_render_tail_vblanks = kRenderTailVBlanks;
+    std::int64_t m_max_batch_ms = kMaxBatchMs;
+    bool m_force_render_next = false;
+};
+
 } // namespace runtime
