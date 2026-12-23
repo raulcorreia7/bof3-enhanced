@@ -37,15 +37,15 @@ see [menu languages](localization.md) for installation, coverage and overrides.
 Select **Gameplay → Game Mode Preset** (or set `mode_preset` under `[gameplay.qol]`) to apply a
 curated gameplay bundle:
 
-| Preset         | TOML value   | Behavior                                                                                                                 |
-| -------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| **Vanilla**    | `vanilla`    | Retail PS1 rules, original RNG, 1x message speed, and all assists off.                                                   |
+| Preset         | TOML value   | Behavior                                                                                                                                                 |
+| -------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Vanilla**    | `vanilla`    | Retail PS1 rules, original RNG, 1x message speed, and all assists off.                                                                                   |
 | **Modern**     | `modern`     | Modern RNG, 2x message speed, fast CD load, fast/auto run at 125% speed, light recovery, half master penalties, combat scaling (area level scaling Off). |
-| **Story**      | `story`      | Modern RNG, instant text, no random encounters, full recovery, free AP, 50% shops, no master penalties, combat scaling.                                |
-| **Fast Grind** | `fast_grind` | Modern RNG, 4x text, 5x zenny/drops, 100% bench EXP, 200% encounters, full recovery, free AP, no master penalties.       |
-| **Hardcore**   | `hardcore`   | Original RNG, 150% encounters, 150% AP and dragon AP costs, 150% shop buy / 75% sell, no assists.                        |
-| **Sandbox**    | `sandbox`    | Modern RNG, instant text, 100x zenny/drops, 100% bench EXP, no random encounters, free AP, free shops, full recovery.    |
-| **Custom**     | `custom`     | Manual gameplay settings that do not match a preset.                                                                     |
+| **Story**      | `story`      | Modern RNG, instant text, no random encounters, full recovery, free AP, 50% shops, no master penalties, combat scaling.                                  |
+| **Fast Grind** | `fast_grind` | Modern RNG, 4x text, 5x zenny/drops, 100% bench EXP, 200% encounters, full recovery, free AP, no master penalties.                                       |
+| **Hardcore**   | `hardcore`   | Original RNG, 150% encounters, 150% AP and dragon AP costs, 150% shop buy / 75% sell, no assists.                                                        |
+| **Sandbox**    | `sandbox`    | Modern RNG, instant text, 100x zenny/drops, 100% bench EXP, no random encounters, free AP, free shops, full recovery.                                    |
+| **Custom**     | `custom`     | Manual gameplay settings that do not match a preset.                                                                                                     |
 
 Custom `schema = 1` presets can also live in `presets/<name>.toml` files or inline under
 `[presets.<name>]` in `bof3.toml`. Both reuse the canonical settings table and accept any value
@@ -79,17 +79,17 @@ Scaling is **bidirectional**: enemies scale both **up** and **down** to `L = cla
 rewards clamp to at least `1`. Enemy HP and AP cap at `32767` (`INT16_MAX`) while preserving `65535`
 as the infinite sentinel.
 
-| Stat / reward       | Scaling rule (`EvalEffectiveGrowthLevel` anchored ratio `r = g(L) / g(L0)`)                                    | Cap / sentinel                              |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| HP                  | Tiered exponent `r^k_hp` (`Normal 1.08`, `MiniBoss 1.12`, `MajorBoss 1.16`, `SuperBoss 1.20`)                  | Cap `32767`, `65535` infinite sentinel kept |
-| AP                  | Tiered exponent `r^k_ap` (`Normal 0.80`, `MiniBoss 0.84`, `MajorBoss 0.86`, `SuperBoss 0.88`)                  | Cap `32767`, `65535` infinite sentinel kept |
-| Power, Int          | Tiered exponents (`PWR: 0.86..0.92`, `INT: 0.80..0.87`)                                                        | Cap `32767`                                 |
-| Defense             | Tiered exponent (`DEF: 0.74..0.80`, always `< PWR`)                                                            | Cap `32767`                                 |
-| Agility             | Tiered exponent (`AGI: 0.50..0.56`)                                                                            | Cap `32767`                                 |
-| Non-PWR abilities   | Tiered exponent (`0.40..0.50`, no double-scale on PWR/Breath)                                                  | Cap `32767`                                 |
-| Enemy EXP           | Base exponent `2.00` (`+25%` boss reward bonus when scaled/active)                                             | `u16` max `65535`                           |
-| Enemy Zenny         | Base exponent `1.60` (`+25%` boss reward bonus when scaled/active)                                             | `u16` max `65535`                           |
-| Leveling Speed      | `round_half_up(exp * leveling_speed / 100)` once per share                                                     | `0%` to `500%`; `2,000,000,000` ceiling     |
+| Stat / reward     | Scaling rule (`EvalEffectiveGrowthLevel` anchored ratio `r = g(L) / g(L0)`)                   | Cap / sentinel                              |
+| ----------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| HP                | Tiered exponent `r^k_hp` (`Normal 1.08`, `MiniBoss 1.12`, `MajorBoss 1.16`, `SuperBoss 1.20`) | Cap `32767`, `65535` infinite sentinel kept |
+| AP                | Tiered exponent `r^k_ap` (`Normal 0.80`, `MiniBoss 0.84`, `MajorBoss 0.86`, `SuperBoss 0.88`) | Cap `32767`, `65535` infinite sentinel kept |
+| Power, Int        | Tiered exponents (`PWR: 0.86..0.92`, `INT: 0.80..0.87`)                                       | Cap `32767`                                 |
+| Defense           | Tiered exponent (`DEF: 0.74..0.80`, always `< PWR`)                                           | Cap `32767`                                 |
+| Agility           | Tiered exponent (`AGI: 0.50..0.56`)                                                           | Cap `32767`                                 |
+| Non-PWR abilities | Tiered exponent (`0.40..0.50`, no double-scale on PWR/Breath)                                 | Cap `32767`                                 |
+| Enemy EXP         | Base exponent `2.00` (`+25%` boss reward bonus when scaled/active)                            | `u16` max `65535`                           |
+| Enemy Zenny       | Base exponent `1.60` (`+25%` boss reward bonus when scaled/active)                            | `u16` max `65535`                           |
+| Leveling Speed    | `round_half_up(exp * leveling_speed / 100)` once per share                                    | `0%` to `500%`; `2,000,000,000` ceiling     |
 
 Positive Dragon Trial tiers also apply an extra boss bonus (`+1.2%` HP and `+0.6%` offense per tier
 when bosses scale), while scripted bosses never spawn random pack reinforcements and `Standard (0)`
@@ -104,24 +104,29 @@ configurable from `0%` to `500%` (default `150%`). Log-log regression across 125
 BOF3 area enemy records (`AREA*.EMI`, L2-L50, HP≤1200) established baseline slopes of HP 1.002, AP
 0.829, Power 1.108, Defense 1.253, Agility 0.544, Intelligence 1.280, EXP 2.150, and Zenny 1.631.
 Unified scaling uses an anchored piecewise growth level `g(L)` (`L + 2` through Lv 40, compressed
-slope `0.28` across Lv 41-99, and `0.14` across Lv 100-255) and tiered enemy exponents
-(`DEF < PWR` at every tier) across nine selectable curves (`cheats.scaling_curve`, `0..8`:
-`Classic (0)`, `Balanced (1)`, `Dynamic (2)`, `Tactical (3)`, `Overdrive (4)`, `Glass Cannon (5)`,
+slope `0.28` across Lv 41-99, and `0.14` across Lv 100-255) and tiered enemy exponents (`DEF < PWR`
+at every tier) across nine selectable curves (`cheats.scaling_curve`, `0..8`: `Classic (0)`,
+`Balanced (1)`, `Dynamic (2)`, `Tactical (3)`, `Overdrive (4)`, `Glass Cannon (5)`,
 `Arcane Surge (6)`, `Iron Vanguard (7)`, and `Chaos Trial (8)`):
 
-| Encounter Tier | HP | AP | PWR | DEF | AGI | INT | Ability |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Normal | 1.08 | 0.80 | 0.86 | 0.74 | 0.50 | 0.80 | 0.40 |
-| MiniBoss | 1.12 | 0.84 | 0.88 | 0.76 | 0.52 | 0.83 | 0.44 |
-| MajorBoss | 1.16 | 0.86 | 0.90 | 0.78 | 0.54 | 0.85 | 0.47 |
-| SuperBoss | 1.20 | 0.88 | 0.92 | 0.80 | 0.56 | 0.87 | 0.50 |
-| ScriptedEvent | untouched | untouched | untouched | untouched | untouched | untouched | untouched |
+| Encounter Tier | HP        | AP        | PWR       | DEF       | AGI       | INT       | Ability   |
+| -------------- | --------- | --------- | --------- | --------- | --------- | --------- | --------- |
+| Normal         | 1.08      | 0.80      | 0.86      | 0.74      | 0.50      | 0.80      | 0.40      |
+| MiniBoss       | 1.12      | 0.84      | 0.88      | 0.76      | 0.52      | 0.83      | 0.44      |
+| MajorBoss      | 1.16      | 0.86      | 0.90      | 0.78      | 0.54      | 0.85      | 0.47      |
+| SuperBoss      | 1.20      | 0.88      | 0.92      | 0.80      | 0.56      | 0.87      | 0.50      |
+| ScriptedEvent  | untouched | untouched | untouched | untouched | untouched | untouched | untouched |
 
 Three explicit scaling controls configure behavior independently:
 
-- `cheats.overdrive_scaling` (bool, default `false`): layers a heroic boost onto non-Overdrive curves with elevated hyperbolic caps and mild boss counter-pressure (`1.03x`).
-- `cheats.enemy_pack_scaling` (choice `0=Off`, `1=Subtle (+1 max)`, `2=Balanced (+2 max)`, `3=Swarm (+3 max)`, `4=Adaptive (Dragon Trial)`, default `0`): adds extra reinforcements in normal random encounters only, never in bosses or scripted fights. `Adaptive` scales pack pressure with the active Dragon Trial tier.
-- `cheats.boss_scaling_mode` (choice `0=Native/Off`, `1=Level Matched`, `2=Tiered Bosses`, default `0`): lets bosses stay native, match normal scaling exponents, or use tiered boss exponents.
+- `cheats.overdrive_scaling` (bool, default `false`): layers a heroic boost onto non-Overdrive
+  curves with elevated hyperbolic caps and mild boss counter-pressure (`1.03x`).
+- `cheats.enemy_pack_scaling` (choice `0=Off`, `1=Subtle (+1 max)`, `2=Balanced (+2 max)`,
+  `3=Swarm (+3 max)`, `4=Adaptive (Dragon Trial)`, default `0`): adds extra reinforcements in normal
+  random encounters only, never in bosses or scripted fights. `Adaptive` scales pack pressure with
+  the active Dragon Trial tier.
+- `cheats.boss_scaling_mode` (choice `0=Native/Off`, `1=Level Matched`, `2=Tiered Bosses`, default
+  `0`): lets bosses stay native, match normal scaling exponents, or use tiered boss exponents.
 
 Fixed/anomalous ROM records (Dodai 1/2, Beyd/Beyd Alt, Nina) stay classified as `ScriptedEvent` and
 are untouched, rare superbosses (Berserker, ArchMage, GooKing, Drak) use `SuperBoss`, and Drak
@@ -176,12 +181,12 @@ rate `0%..400%`, AP and dragon AP cost `0%..300%`, shop buy/sell `10%..300%`, fa
 `50%..300%`, multipliers `0..10x` (fairy speed `1..10x`), and learn / steal / escape rates
 `0%..500%`.
 
-| Dragon Trial (`cheats.dragon_trial`) | HP          | AP / Core / DEF / Ability                                   | AGI         | Pack Pressure     | Rewards (EXP / Zenny / Rates)                      |
-| ------------------------------------ | ----------- | ----------------------------------------------------------- | ----------- | ----------------- | -------------------------------------------------- |
-| `-5 .. -1` (Whelp V .. I)            | `0.86^(-t)` | `0.92^(-t)`                                                 | `0.95^(-t)` | Softer packs      | `max(0.70, 0.94^(-t))`, rate bonus `+0%`           |
-| `0` (Standard / Vanilla)             | `1.00x`     | `1.00x`                                                     | `1.00x`     | Retail (`+0`)     | `1.00x`, rate bonus `+0%` (bit-exact identity)     |
-| `+1 .. +12` (Brood I .. XII)         | `1.10^t`    | AP `1.06^t`, Core `1.032^t`, DEF `1.016^t`, Abl `1.035^t`   | `1.015^t`   | `+(t / 4)` extras | EXP `1.14^t`, Zenny `1.12^t`, rates `+8% * t`      |
-| `+13 .. +16` (Kaiser XIII .. XVI)    | `1.10^t`    | AP `1.06^t`, Core `1.032^t`, DEF `1.016^t`, Abl `1.035^t`   | `1.015^t`   | `+(t / 4)` extras | EXP `1.14^t`, Zenny `1.12^t`, rates `+8% * t`      |
+| Dragon Trial (`cheats.dragon_trial`) | HP          | AP / Core / DEF / Ability                                 | AGI         | Pack Pressure     | Rewards (EXP / Zenny / Rates)                  |
+| ------------------------------------ | ----------- | --------------------------------------------------------- | ----------- | ----------------- | ---------------------------------------------- |
+| `-5 .. -1` (Whelp V .. I)            | `0.86^(-t)` | `0.92^(-t)`                                               | `0.95^(-t)` | Softer packs      | `max(0.70, 0.94^(-t))`, rate bonus `+0%`       |
+| `0` (Standard / Vanilla)             | `1.00x`     | `1.00x`                                                   | `1.00x`     | Retail (`+0`)     | `1.00x`, rate bonus `+0%` (bit-exact identity) |
+| `+1 .. +12` (Brood I .. XII)         | `1.10^t`    | AP `1.06^t`, Core `1.032^t`, DEF `1.016^t`, Abl `1.035^t` | `1.015^t`   | `+(t / 4)` extras | EXP `1.14^t`, Zenny `1.12^t`, rates `+8% * t`  |
+| `+13 .. +16` (Kaiser XIII .. XVI)    | `1.10^t`    | AP `1.06^t`, Core `1.032^t`, DEF `1.016^t`, Abl `1.035^t` | `1.015^t`   | `+(t / 4)` extras | EXP `1.14^t`, Zenny `1.12^t`, rates `+8% * t`  |
 
 Unified JRPG scaling composes three complementary primitives aligned with BoF3's native physical
 (`PWR - DEF`), magic (`(INT + 100) * (100 - DefINT / 5)`), and HP-based breath mechanics:
@@ -192,10 +197,10 @@ Unified JRPG scaling composes three complementary primitives aligned with BoF3's
 - **Anchored piecewise power curve** `(g(L) / g(L0))^k` scales normal enemy HP (`1.08`), PWR
   (`0.86`), DEF (`0.74`), INT (`0.80`), AP (`0.80`), AGI (`0.50`), non-PWR abilities (`0.40`), EXP
   (`2.00`), and Zenny (`1.60`), rising across `MiniBoss`, `MajorBoss`, and `SuperBoss` tiers.
-- **Logarithmic post-99 progression** (`EvalDragonTrialProgression`) stays `1.0` when
-  `tier <= 0`, `L <= 99`, or `max_level <= 99`, and scales by
-  `1.0 + 0.08 * ln(1 + (L - 99) / 50) * (t / 16)` for unlocked Lv 100-255 parties (`sqrt` of that
-  pressure applies to AP, Core, and Ability multipliers).
+- **Logarithmic post-99 progression** (`EvalDragonTrialProgression`) stays `1.0` when `tier <= 0`,
+  `L <= 99`, or `max_level <= 99`, and scales by `1.0 + 0.08 * ln(1 + (L - 99) / 50) * (t / 16)` for
+  unlocked Lv 100-255 parties (`sqrt` of that pressure applies to AP, Core, and Ability
+  multipliers).
 
 `HOOK_CRIT_CHANCE` applies the agility critical curve opposed by defender Agility whenever invoked
 by battle hooks, preserving the exact retail `RANDOM_MASK(1)` path when unmodified.

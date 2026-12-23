@@ -316,9 +316,7 @@ class AndroidBuildTest(unittest.TestCase):
         android_block = deps_cmake[block_start:block_end]
         self.assertIn('set(SDL_OPENGLES ON CACHE BOOL "" FORCE)', android_block)
 
-        device_cpp = (repo_root / "src/platform/video/sdl/device.cpp").read_text(
-            encoding="utf-8"
-        )
+        device_cpp = (repo_root / "src/platform/video/sdl/device.cpp").read_text(encoding="utf-8")
         self.assertIn("Failed to create GPU buffers and textures", device_cpp)
         self.assertIn("Failed to create weather index buffer", device_cpp)
         self.assertIn("Failed to create GPU graphics pipelines", device_cpp)

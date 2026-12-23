@@ -12,11 +12,11 @@ All user-visible changes to the port. The format follows
 
 - **For Players**
   - Added `cheats.party_change_anywhere` (`Off`, `Anywhere (Joined)`, `Anywhere (All)`) and live
-    slot-swap controls in the Party Editor keeping field order and live character IDs in sync.
-    Exact retail `PL`/`PLP`/`BPLD`/`BPLU` archive slots (`0..18`) are used when available;
-    non-retail triples fall back to the closest donor retail archive (`FindBestDonorPartyArchive`,
-    preferring a lead-member match) with `Party_MemberLoadSprite` and area-table bounds safety
-    guards (runtime CD/EMI section splicing is deferred to post-v0.8.0).
+    slot-swap controls in the Party Editor keeping field order and live character IDs in sync. Exact
+    retail `PL`/`PLP`/`BPLD`/`BPLU` archive slots (`0..18`) are used when available; non-retail
+    triples fall back to the closest donor retail archive (`FindBestDonorPartyArchive`, preferring a
+    lead-member match) with `Party_MemberLoadSprite` and area-table bounds safety guards (runtime
+    CD/EMI section splicing is deferred to post-v0.8.0).
   - Added nine combat scaling curves (`Classic`, `Balanced`, `Dynamic`, `Tactical`, `Overdrive`,
     `Glass Cannon`, `Arcane Surge`, `Iron Vanguard`, and `Chaos Trial`), six curated scaling
     presets, mutually exclusive difficulty modes (`Off`, `Dragon Trial`, and `Enemy Level`), the
@@ -31,8 +31,8 @@ All user-visible changes to the port. The format follows
     with opposed INT).
   - Added a battle-inspect EX-turn badge (`2x` Agility threshold), concise `Wk`/`Rs` elemental tags,
     elemental hit feedback cues, Sound DSP presets, tactile Feedback presets, opt-in impact audio
-    ducking, and Master Growth preview in the Party Editor (zero-floor stat deltas and levels to
-    the next skill).
+    ducking, and Master Growth preview in the Party Editor (zero-floor stat deltas and levels to the
+    next skill).
   - Added opt-in Eye Candy polish, a `Remaster+` scene preset, the experimental Yoshikawa HD-2D
     sprite and spell suite (`sprite_lighting`, `spell_particles`, `spell_geometry_polish`,
     `gi_bounce`; all default `0`, zero GPU cost when off), diagonal corner smoothing, character
@@ -41,19 +41,19 @@ All user-visible changes to the port. The format follows
   - Added midnight-azure and brass widescreen side-gap framing (`DrawWidescreenGapFrame`) and
     pack-bundled theme sprite loading (`panel_9slice.png`, `dialog_frame_9slice.png`,
     `gauge_bar_9slice.png`, `safe_vignette.png`) for the `widescreen-hud.pk4` pack.
-  - Redesigned Android touch controls with slim perimeter proportions (`Menu`, `Wheel`, and `FastHold`
-    icons), a frosted top-center utility dock, slim bottom-center micro-capsules (`FF`, `Sel`,
-    `Start`), lifted D-Pad and face clusters, a non-overlapping four-arm D-Pad around a recessed
-    pivot dish, vector PlayStation face symbols, analog stick preservation in touch merge,
+  - Redesigned Android touch controls with slim perimeter proportions (`Menu`, `Wheel`, and
+    `FastHold` icons), a frosted top-center utility dock, slim bottom-center micro-capsules (`FF`,
+    `Sel`, `Start`), lifted D-Pad and face clusters, a non-overlapping four-arm D-Pad around a
+    recessed pivot dish, vector PlayStation face symbols, analog stick preservation in touch merge,
     `ComputeTouchSafePlayRect`, idle auto-dimming (`gameplay.touch_auto_dim`, default `true`), and
     an explicit `TouchVisibilityState` state machine with keyboard/mouse auto-hide and automatic
     hiding while any overlay or update prompt is open.
   - Added Android HIDAPI controller parity (including embedded `src/platform/classic/` guard) for
     broader USB and Bluetooth gamepad support.
   - Added Android 3-tier renderer fallback (`Vulkan` -> hardware `OpenGL ES` -> `Software`) with
-    `"auto"` as the default renderer and a 2x2 `opengles` selector pill in `Launcher.java`
-    (keeping desktop renderer parsing unchanged), plus subtle touch glyphs on software fallback
-    and `SDLK_AC_BACK` exit handling when no overlay is active.
+    `"auto"` as the default renderer and a 2x2 `opengles` selector pill in `Launcher.java` (keeping
+    desktop renderer parsing unchanged), plus subtle touch glyphs on software fallback and
+    `SDLK_AC_BACK` exit handling when no overlay is active.
   - Restricted virtual touch controls and settings to touch-first mobile platforms.
   - Redesigned the Pocket Guide into a responsive, color-coded 19-section Codex scaling from 720p
     and Steam Deck to 4K and mobile, adding **Combat Mechanics & Scaling**, **Bosses &
@@ -65,26 +65,27 @@ All user-visible changes to the port. The format follows
     release banner), plus `debug.noclip` and an expanded Developer Sanctuary (Area 190) with 16
     talking NPCs, party snapshots with six loadouts, and in-arena custom squad battles.
   - Expanded the built-in 8x12 pixel font (`game_font`) for Latin-1, Latin Extended-A/B (including
-    Vietnamese), Cyrillic (including Ukrainian, Belarusian, Serbian, and Macedonian), complete Greek,
-    smart quotes/guillemets, currency, and RPG symbols, bundled full-game `languages.pk4` in desktop
-    and Android releases, localized Developer Room labels, and added a live `Game Text` status row
-    on the Language settings page.
+    Vietnamese), Cyrillic (including Ukrainian, Belarusian, Serbian, and Macedonian), complete
+    Greek, smart quotes/guillemets, currency, and RPG symbols, bundled full-game `languages.pk4` in
+    desktop and Android releases, localized Developer Room labels, and added a live `Game Text`
+    status row on the Language settings page.
   - Unified version, prerelease badge, and commit formatting (`v0.8.0 (abc1234)`,
     `v0.8.0 RC 1 (abc1234)`) across CLI output, Settings, Developer Room, and the overlay menu.
 - **For Modders**
-  - Added composable `BrightmapRuleSystem` (`schema = 1`, `src/engine/media/brightmap_rules.{h,cpp}`)
-    loading `brightmaps.toml`, `mapping.toml`, and `rules/*.toml` from brightmap packs with
-    neutral white UI rejection, excluded keyword checks, alpha/luma/saturation ramps, and subtle
-    gain caps, connected to spectral fallback mask generation.
+  - Added composable `BrightmapRuleSystem` (`schema = 1`,
+    `src/engine/media/brightmap_rules.{h,cpp}`) loading `brightmaps.toml`, `mapping.toml`, and
+    `rules/*.toml` from brightmap packs with neutral white UI rejection, excluded keyword checks,
+    alpha/luma/saturation ramps, and subtle gain caps, connected to spectral fallback mask
+    generation.
   - Added modular translator-ready TOML text export (`ui.toml`, `items.toml`, `equipment.toml`,
     `abilities.toml`, `characters.toml`, `enemies.toml`, `masters.toml`, `areas.toml`,
     `battle_messages.toml`, `dialogue/<area>.toml`, and `credits.toml`), recursive hot-reload for
     `localization/dialogue/*.toml`, and pure-stdlib `tools/import_localization.py` for importing
-    user-supplied regional PS1/PSP discs or PC-port text into deterministic
-    `bof3-locale-<lang>.pk4` packs.
-  - Reworked Developer, Update, and Mod menus with task-first hierarchy, active preset summary pills,
-    `Page` reset badges, search clear (`Ctrl+U`), FPS budget pills, SHA-256 verification badges,
-    and grouped store filters.
+    user-supplied regional PS1/PSP discs or PC-port text into deterministic `bof3-locale-<lang>.pk4`
+    packs.
+  - Reworked Developer, Update, and Mod menus with task-first hierarchy, active preset summary
+    pills, `Page` reset badges, search clear (`Ctrl+U`), FPS budget pills, SHA-256 verification
+    badges, and grouped store filters.
 - **For Developers**
   - Added header-only `ScalingSystem` (`src/api/runtime/scaling_system.h`) with flat value types
     (`ScalingContext`, `ScalingPlan`, `ScalingDomain`, `OutcomeKind`, `EnemyScalingDomain`),
@@ -98,8 +99,8 @@ All user-visible changes to the port. The format follows
   - Added an atomic `SurfaceLifecycleState` FSM (`Active`, `Backgrounded`, `ResumePending`)
     preventing UI-thread Vulkan races, plus dynamic swapchain format rebuild for `TouchOverlay`,
     `UI2dBatcher`, and `OverlayState`.
-  - Added `RuntimeLifecycleRegistry` (`GameLoaded`, `SessionReset`, `BattleStart`, `BattleEnd`,
-    and `StateRestored` dispatched on save-state restore), `PartyLineupSync` (`FlushAndRebuild`,
+  - Added `RuntimeLifecycleRegistry` (`GameLoaded`, `SessionReset`, `BattleStart`, `BattleEnd`, and
+    `StateRestored` dispatched on save-state restore), `PartyLineupSync` (`FlushAndRebuild`,
     `RebuildFromSaveParty`, `SyncMemberPreservingId`), `OverlayFocusOwner` (`Game`, `Menu`,
     `UpdateBanner`), `OverlayBackendPhase` (`Uninstalled`, `InstalledPendingGpu`, `Ready`),
     `GameplayTurboController` (`kRenderTailVBlanks = 2U`, `kMaxBatchMs = 10`),
@@ -120,8 +121,8 @@ All user-visible changes to the port. The format follows
   - Made `video.area_atmospheres` opt-in (default `false`), kept `monster_level_scaling` off by
     default across all six `GameplayPreset` and six `ScalingPreset` modes so Dragon Tier stays the
     single primary scaling knob, decoupled `always_run` from `fast_run`, kept non-Modern presets
-    visually clean with neutral camps and `water_effects` off, and enabled `fast_run` at `125%`
-    with `always_run` in `Modern`.
+    visually clean with neutral camps and `water_effects` off, and enabled `fast_run` at `125%` with
+    `always_run` in `Modern`.
   - Restrained post-processing and lighting ceilings so no effect overpowers original pixel art or
     dark ink linework: union shadow cap `0.40` field / `0.30` battle, additive `baseCap` `0.18`
     field / `0.11` battle, `qualityGain` `1.04`, bloom threshold `0.85` / strength `0.09` (max `1`
@@ -151,10 +152,9 @@ All user-visible changes to the port. The format follows
   - Enforced the explicit 8-stage `RenderPassPlan` pipeline order across live presentation and
     headless capture, improved HDR handoff so FSR1/upscalers never run twice, gated `ScenePostFmt`
     on `HdrActive()` and `supports_hdr_float`, and hardened Android Vulkan compatibility
-    (`RGBA8_UNORM` fallback, Vulkan 1.1 no-anisotropy profile and 1.1-to-1.0 ladder, generic
-    SPIR-V safe defaults, SDR/VSync defaults, 4096px target cap, 1x non-MSAA OOM retry, deferred
-    shader warming, pipeline invalidation on resume, and embedded `src/platform/classic/` mobile
-    parity).
+    (`RGBA8_UNORM` fallback, Vulkan 1.1 no-anisotropy profile and 1.1-to-1.0 ladder, generic SPIR-V
+    safe defaults, SDR/VSync defaults, 4096px target cap, 1x non-MSAA OOM retry, deferred shader
+    warming, pipeline invalidation on resume, and embedded `src/platform/classic/` mobile parity).
   - Updated `docs/settings.md` against live code (`Monster Level Scaling` default `Off`, `Modern`
     preset `125%` run speed and level scaling `Off`, 9 scaling curves, tiered exponents,
     `4=Adaptive` pack scaling, Dragon Trial `1.10^t` HP / `1.06^t` AP / `1.14^t` EXP, enemy HP/AP
@@ -178,10 +178,10 @@ All user-visible changes to the port. The format follows
 ### Fixed
 
 - **For Players**
-  - Fixed the update prompt banner stealing keyboard/gamepad input over active gameplay or menus
-    and risking accidental `UpdateNow` restarts; added offline reuse of staged updates, staged
-    manifest cleanup on `SkipVersion()`, manual re-prompting after **Later**, codepoint-safe UTF-8
-    summary truncation/wrapping, and direct left-click/finger input handling.
+  - Fixed the update prompt banner stealing keyboard/gamepad input over active gameplay or menus and
+    risking accidental `UpdateNow` restarts; added offline reuse of staged updates, staged manifest
+    cleanup on `SkipVersion()`, manual re-prompting after **Later**, codepoint-safe UTF-8 summary
+    truncation/wrapping, and direct left-click/finger input handling.
   - Fixed cross-save stale runtime state by invoking `Rewards_ResetRuntime()`, `CheatsReset()`,
     `PartyEditorReset()`, `ResetPartySwapState()`, `QolResetTelemetry()` (preserving
     `s_desert_compass_enabled`), and `ClearDevRoomSessionState()` (clearing `s_party_snapshot`) on
@@ -190,10 +190,10 @@ All user-visible changes to the port. The format follows
     (flushing live field HP/AP before rewriting slots, syncing `character_id` and `header.flags`,
     flooring `party_size >= 1`, guarding live battle slots) so Eastern Wyndia Fairy Pond
     (`area091`), rock kicks, and other leader-gated triggers work reliably.
-  - Fixed Dragon form AP upkeep subtracting AP twice (preventing `u16` underflow) and running
-    after turn-end AP regen instead of before it; AP regen is skipped while mid-revert.
-  - Fixed premature post-battle recovery at `HOOK_BATTLE_END` `1`/`3` (deferred until
-    `result == 4` after `Battle_GivePartyExp` KO checks and `Battle_WriteBackParty`, guarded against
+  - Fixed Dragon form AP upkeep subtracting AP twice (preventing `u16` underflow) and running after
+    turn-end AP regen instead of before it; AP regen is skipped while mid-revert.
+  - Fixed premature post-battle recovery at `HOOK_BATTLE_END` `1`/`3` (deferred until `result == 4`
+    after `Battle_GivePartyExp` KO checks and `Battle_WriteBackParty`, guarded against
     `BATTLE_RESULT_DEFEAT`), cleared `party_flags & 0x04` and deferred field status timers, and
     fixed `ApplyFieldStepRegen` (`STATUS_LOW_HP`, `STATUS_KO`, `ResolveSavedCharacterForSlot`).
   - Fixed Issue `#193` on Android by enabling `SDL_OPENGLES ON` inside `BOF3_ANDROID_APP`, reporting
@@ -208,9 +208,9 @@ All user-visible changes to the port. The format follows
     `HasHealScaled(target)` above `value < 0` in both item and ability paths, and added
     `IsGuaranteedFullHeal` so negative `healing_int_scaling` never shrinks full heals or revives.
   - Fixed absorbed elemental abilities and equipment/item effects (such as Frost Strike vs
-    ice-absorb and `Snooze`) being misrouted into heal/triage scaling, gated ally triage off
-    undead heal-as-damage, eliminated enemy spell/dragon/`DrainHp`/`DrainAp`/heal double-scaling,
-    and replaced single `heal_scaled_in_hook` bool with per-target `heal_scaled_target_mask`.
+    ice-absorb and `Snooze`) being misrouted into heal/triage scaling, gated ally triage off undead
+    heal-as-damage, eliminated enemy spell/dragon/`DrainHp`/`DrainAp`/heal double-scaling, and
+    replaced single `heal_scaled_in_hook` bool with per-target `heal_scaled_target_mask`.
   - Fixed walk-speed re-entrancy double-step (`s_scaled_walk_depth`), reclassified `Paralyzer`
     (`id=139`) to `CAT_HYBRID_PHYSICAL`, fixed `u8` AP cost overflow (`kApCostCeiling = 255`),
     clamped `ApplyLearnRatePercent` to `[1, 255]`, fixed floor/hazard Dragon Tier scaling and
@@ -237,8 +237,8 @@ All user-visible changes to the port. The format follows
 
 - **For Developers**
   - Anchored `sim_start` and aligned the fractional motion-alpha tolerance in
-    `tests/runtime/engine_test.cpp` so paced-loop high-refresh and Steam Deck tests stay stable under
-    ASan runner jitter.
+    `tests/runtime/engine_test.cpp` so paced-loop high-refresh and Steam Deck tests stay stable
+    under ASan runner jitter.
   - Wrapped `std::array` range lookups in `std::span` across `hud_layout.cpp`, `overlay.cpp`,
     `mod_theme.cpp`, `render_overrides.cpp`, and `game_font.cpp` for portable `clang-tidy`
     compliance across libstdc++, libc++, and MSVC STL.
@@ -275,8 +275,8 @@ All user-visible changes to the port. The format follows
     GTAO and contact shadows, depth-reconstructed normals, wet Fresnel sheen, exponential depth fog,
     Dual Kawase and Karis bloom, Khronos PBR Neutral tonemapping, tunable CAS sharpness, HD-2D
     tilt-shift and bokeh DoF, depth-aware SMAA, and CMAA2 (`#173`).
-  - Added `Time & Weather` and `Color & Surfaces` atmosphere resets, HD-2D Diorama, Thunderstorm, and
-    Chrysm Sanctum scene presets, seven built-in area atmosphere presets (gated on
+  - Added `Time & Weather` and `Color & Surfaces` atmosphere resets, HD-2D Diorama, Thunderstorm,
+    and Chrysm Sanctum scene presets, seven built-in area atmosphere presets (gated on
     `!vanilla && environment_light`), a master penalty floor (`>= 1`), and faster (`-1`) master
     lesson pace (`#174`, `#189`).
   - Added `video.decoupled_render` to render and present at the frame limit or display refresh rate
@@ -300,8 +300,8 @@ All user-visible changes to the port. The format follows
   - Added rich ABI v2 `FeedbackEvent` metadata, multi-phase `HapticEnvelope` TOML profiles,
     elemental Radiance Cascades lighting impulses, `events.on/off`, `haptics.play`,
     `lighting.pulse`, and `render.*` Luau APIs with companion PBR texture namespaces
-    (`media/normals/`, `media/orm/`, `media/emissive/`), unified `schema = 1` manifests/profiles, and
-    the unblocked Enhanced Scripting SDK.
+    (`media/normals/`, `media/orm/`, `media/emissive/`), unified `schema = 1` manifests/profiles,
+    and the unblocked Enhanced Scripting SDK.
   - Added `tools/l10n_tool.py` and live localization hot-reload.
 - **For Developers**
   - Added the negotiated Vulkan profile ladder (Vulkan 1.3 down to 1.0 baseline) with depth clipping
@@ -325,10 +325,11 @@ All user-visible changes to the port. The format follows
     regen slightly (`kTurnRegenApBaseBp` `150U` to `225U`, `kFieldRegenBaseApRate` `15U` to `20U`,
     `kFieldRegenBaseApFlat` `400U` to `550U`) (`#189`).
   - Kept **Crisp HD**, **2D HD**, and **2D HD+** clean (`environment_light = false`,
-    `ambient_particles = 0`), defaulted Field Step Regen to Light (50%), reorganized the overlay into
-    six tabs (`Play`, `Gameplay`, `Display`, `Audio`, `Controls`, `System`), expanded lighting/AO to
-    five levels (`off` to `ultra`) and FX to four levels (`off` to `strong`), and improved battle
-    reveal outlines with colorblind-friendly palettes (`#168`, `#170`, `#178`, `#186`).
+    `ambient_particles = 0`), defaulted Field Step Regen to Light (50%), reorganized the overlay
+    into six tabs (`Play`, `Gameplay`, `Display`, `Audio`, `Controls`, `System`), expanded
+    lighting/AO to five levels (`off` to `ultra`) and FX to four levels (`off` to `strong`), and
+    improved battle reveal outlines with colorblind-friendly palettes (`#168`, `#170`, `#178`,
+    `#186`).
   - Regenerated Steam, Windows `.ico`, macOS `.icns`, and Android raster/adaptive/splash artwork
     from HD masters.
 - **For Developers**
@@ -374,9 +375,9 @@ All user-visible changes to the port. The format follows
 ### Added
 
 - Android **arm64-v8a** and **x86_64** APKs are now built and published with every release.
-- An expandable **Dev Room** overlay (requires Developer Mode) with cozy, room-scoped halls (Control,
-  World, Bestiary, Inventory and Training) covering live battle, actor, sprite, flag, asset and
-  diagnostics edits, party and inventory actions, and registered mod extensions.
+- An expandable **Dev Room** overlay (requires Developer Mode) with cozy, room-scoped halls
+  (Control, World, Bestiary, Inventory and Training) covering live battle, actor, sprite, flag,
+  asset and diagnostics edits, party and inventory actions, and registered mod extensions.
 - A physical Dev Room reachable from any world map through a visible entrance beside the party's
   arrival point: a five-hall VR training room whose station pads open each hall, with mod-registered
   stations; stepping off and back onto the hub pad returns to the exact map position.
