@@ -295,6 +295,28 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn("NativeDisc.isCandidate", saf_java)
         self.assertIn("NativeDisc.importFds", saf_java)
 
+    def test_android_enables_sdl_opengles_and_diagnostics(self) -> None:
+        repo_root = ANDROID_DIR.parent
+        deps_cmake = (repo_root / "cmake/Dependencies.cmake").read_text(encoding="utf-8")
+        marker = "if(BOF3_ANDROID_APP)"
+        self.assertIn(marker, deps_cmake)
+        block_start = deps_cmake.index(marker)
+        block_end = deps_cmake.index("endif()", block_start)
+        android_block = deps_cmake[block_start:block_end]
+        self.assertIn('set(SDL_OPENGLES ON CACHE BOOL "" FORCE)', android_block)
+
+        device_cpp = (repo_root / "src/platform/video/sdl/device.cpp").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("Failed to create GPU buffers and textures", device_cpp)
+        self.assertIn("Failed to create weather index buffer", device_cpp)
+        self.assertIn("Failed to create GPU graphics pipelines", device_cpp)
+
+        host_cpp = (repo_root / "src/platform/window/host.cpp").read_text(encoding="utf-8")
+        self.assertIn("prior_vulkan_error", host_cpp)
+        self.assertIn("InitHardwareGlesFallback(mode)", host_cpp)
+        self.assertIn("Software renderer unavailable", host_cpp)
+
     def test_cli_help_succeeds(self) -> None:
         proc = subprocess.run(
             [sys.executable, str(ANDROID_DIR / "build.py"), "--help"],

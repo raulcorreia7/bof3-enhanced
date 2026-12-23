@@ -1268,9 +1268,31 @@ bool InitGPUDevice(SDL_Window* window, bool headless)
         return ActiveGPU().res.init_ok;
     }
     ActiveGPU().res.initialized = true;
-    if (!CreateDeviceAndSwapchain(window, headless) || !CreateBuffersAndTextures() ||
-        !CreateWeatherIndexBuffer() || !CreatePipelines())
+    const auto sdl_err_or_unknown = []() -> const char*
     {
+        const char* err = SDL_GetError();
+        return (err != nullptr && err[0] != '\0') ? err : "unknown error";
+    };
+    if (!CreateDeviceAndSwapchain(window, headless))
+    {
+        return false;
+    }
+    if (!CreateBuffersAndTextures())
+    {
+        SetHostInitError(
+            std::format("Failed to create GPU buffers and textures ({}).", sdl_err_or_unknown()));
+        return false;
+    }
+    if (!CreateWeatherIndexBuffer())
+    {
+        SetHostInitError(
+            std::format("Failed to create weather index buffer ({}).", sdl_err_or_unknown()));
+        return false;
+    }
+    if (!CreatePipelines())
+    {
+        SetHostInitError(
+            std::format("Failed to create GPU graphics pipelines ({}).", sdl_err_or_unknown()));
         return false;
     }
     WarmUpscaleComputePipes();

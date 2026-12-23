@@ -270,6 +270,7 @@ static bool InitRenderer()
         s_host.last_init_error = "Renderer must be auto, vulkan or software.";
         return false;
     }
+    std::string prior_vulkan_error;
     if (renderer != "software")
     {
         if (platform::gfx::detail::InitGPUDevice(s_host.window.get(), s_host.headless_mode))
@@ -281,12 +282,22 @@ static bool InitRenderer()
         {
             return false;
         }
-        core::Log::Warn("video", "Vulkan unavailable, trying software rendering");
+        prior_vulkan_error = s_host.last_init_error;
+        core::Log::Warn("video", "Vulkan unavailable ({}), trying software rendering",
+                        prior_vulkan_error);
     }
     s_host.software = CreateSoftwareVideo(s_host.window.get());
     if (!s_host.software)
     {
-        s_host.last_init_error = std::format("Software renderer failed ({}).", SDL_GetError());
+        if (!prior_vulkan_error.empty())
+        {
+            s_host.last_init_error = std::format("Software renderer failed ({}) (Vulkan error: {})",
+                                                 SDL_GetError(), prior_vulkan_error);
+        }
+        else
+        {
+            s_host.last_init_error = std::format("Software renderer failed ({}).", SDL_GetError());
+        }
         return false;
     }
     s_host.last_init_error.clear();
