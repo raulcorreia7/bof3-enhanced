@@ -85,6 +85,8 @@ void SetPreferredRenderer(std::optional<RendererMode> mode) noexcept;
 [[nodiscard]] std::optional<RendererMode> PreferredRenderer() noexcept;
 [[nodiscard]] ActiveRendererBackend ActiveRenderer() noexcept;
 [[nodiscard]] std::string_view ActiveRendererName() noexcept;
+[[nodiscard]] bool UsesSdlRendererFallback() noexcept;
+[[nodiscard]] bool IsCpuSoftwareRenderer() noexcept;
 
 [[nodiscard]] bool InitHostVideo(bool headless);
 [[nodiscard]] bool InitHostPlatform();
