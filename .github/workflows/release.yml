@@ -160,6 +160,16 @@ jobs:
           submodules: false
       - name: Fetch port submodules
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
+      - name: Fetch bof3-modpacks for bundled languages
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: raulcorreia7/bof3-modpacks
+          path: build/bof3-modpacks
+          persist-credentials: false
+      - name: Build bundled languages.pk4
+        run: |
+          python3 build/bof3-modpacks/build.py build/locales
+          test -s build/locales/languages.pk4
       - uses: ./.github/actions/setup-linux-deps
         with:
           profile: ${{ matrix.target == 'linux-x64' && 'gcc14-release' || matrix.target }}
@@ -171,7 +181,7 @@ jobs:
         env:
           BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
           TARGET: ${{ matrix.target }}
-        run: tools/release_build.sh "$TARGET" enhanced
+        run: tools/release_build.sh "$TARGET" enhanced -DBOF3_LANGUAGES_PACK="$PWD/build/locales/languages.pk4"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
@@ -246,12 +256,24 @@ jobs:
         run: |
           python3 -m venv build/py
           build/py/bin/python -m pip install --no-warn-script-location pyyaml
+      - name: Fetch bof3-modpacks for bundled languages
+        if: steps.macos_host.outputs.native == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: raulcorreia7/bof3-modpacks
+          path: build/bof3-modpacks
+          persist-credentials: false
+      - name: Build bundled languages.pk4
+        if: steps.macos_host.outputs.native == 'true'
+        run: |
+          python3 build/bof3-modpacks/build.py build/locales
+          test -s build/locales/languages.pk4
       - name: Build, test, package and verify
         if: steps.macos_host.outputs.native == 'true'
         env:
           BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
           TARGET: ${{ matrix.target }}
-        run: tools/release_build.sh "$TARGET" enhanced -DPython3_EXECUTABLE="$PWD/build/py/bin/python"
+        run: tools/release_build.sh "$TARGET" enhanced -DPython3_EXECUTABLE="$PWD/build/py/bin/python" -DBOF3_LANGUAGES_PACK="$PWD/build/locales/languages.pk4"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() && steps.macos_host.outputs.native == 'true' }}
         with:
