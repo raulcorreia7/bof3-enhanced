@@ -2208,7 +2208,10 @@ WidescreenLayout DetectWidescreenLayout(int drawable_w, int drawable_h, PresentR
     WidescreenLayout out{};
     out.effective_aspect = static_cast<float>(effective_aspect);
     out.rendered_aspect = static_cast<float>(base);
-    out.is_portrait = effective_aspect < 1.0;
+    if (effective_aspect < 1.0)
+    {
+        out.category = WidescreenCategory::Portrait;
+    }
 
     const double ratio = effective_aspect / base;
     if (ratio < (1.0 + kWidescreenMinAspectGain))
@@ -2218,17 +2221,27 @@ WidescreenLayout DetectWidescreenLayout(int drawable_w, int drawable_h, PresentR
 
     const double raw_extra = (ratio - 1.0) * (static_cast<double>(kWideBaseWidth) / 2.0);
     const auto limit = static_cast<double>(psx::kMaxWidescreenExtraCols);
-    out.aspect_clamped = raw_extra > limit;
+    const bool aspect_clamped = raw_extra > limit;
     out.extra_cols = static_cast<int>(std::lround(core::Clamp(raw_extra, 0.0, limit)));
     const double rendered_aspect =
         base * (static_cast<double>(kWideBaseWidth + (2 * out.extra_cols)) /
                 static_cast<double>(kWideBaseWidth));
     out.rendered_aspect = static_cast<float>(rendered_aspect);
-    out.is_widescreen = out.extra_cols > 0;
-    out.is_ultrawide = out.is_widescreen && effective_aspect >= kUltrawideAspectThreshold;
+    if (out.extra_cols > 0)
+    {
+        out.category = effective_aspect >= kUltrawideAspectThreshold
+                           ? WidescreenCategory::Ultrawide
+                           : WidescreenCategory::Widescreen;
+    }
     const double rel_mismatch = std::abs(effective_aspect - rendered_aspect) / effective_aspect;
-    out.can_auto_fill =
-        out.extra_cols > 0 && !out.aspect_clamped && rel_mismatch <= kWidescreenAutoFillTolerance;
+    if (aspect_clamped)
+    {
+        out.fit_mode = WidescreenFitMode::ClampedPillarbox;
+    }
+    else if (out.extra_cols > 0 && rel_mismatch <= kWidescreenAutoFillTolerance)
+    {
+        out.fit_mode = WidescreenFitMode::AutoFillWide;
+    }
     return out;
 }
 
@@ -2699,12 +2712,13 @@ float MotionInterpolationAlphaValue() noexcept
 
 void SetHostPresentSkip(bool skip) noexcept
 {
-    ActiveGPU().motion_state.host_skip_render = skip;
+    ActiveGPU().motion_state.host_skip.mode =
+        skip ? HostSkipMode::SkipVisibleDraws : HostSkipMode::RenderLive;
 }
 
 bool HostPresentSkipEnabled() noexcept
 {
-    return ActiveGPU().motion_state.host_skip_render;
+    return ActiveGPU().motion_state.host_skip.IsSkipping();
 }
 
 double DisplayRefreshHz() noexcept
@@ -3096,6 +3110,7 @@ void ClearTargetsForSoftReset()
 void ResetGPUForSoftReset()
 {
     ActiveGPU().motion_state.frame_replay.Clear();
+    ActiveGPU().motion_state.host_skip.ClearDirty();
     Draw_Reset();
     ActiveGPU().present.widescreen_world_tick.reset();
     ActiveGPU().present.guest_draw_tick = 0;
@@ -3135,6 +3150,7 @@ void CSDL3Video::Present(bool flush_pending)
 void CSDL3Video::Reset()
 {
     ActiveGPU().motion_state.frame_replay.Clear();
+    ActiveGPU().motion_state.host_skip.ClearDirty();
     Draw_Reset();
 }
 
@@ -3152,13 +3168,10 @@ void CSDL3Video::DisplayArea(unsigned int x, unsigned int y)
 {
     ActiveGPU().motion_state.frame_replay.BeginDisplayFrame();
     ActiveGPU().motion_state.replay_dirty = false;
-    if (!ActiveGPU().motion_state.host_skip_render)
+    auto& skip = ActiveGPU().motion_state.host_skip;
+    if (!skip.IsSkipping() && skip.readback_guard_frames > 0U)
     {
-        ActiveGPU().motion_state.host_skip_dirty = false;
-        if (ActiveGPU().motion_state.host_skip_readback_guard > 0U)
-        {
-            --ActiveGPU().motion_state.host_skip_readback_guard;
-        }
+        --skip.readback_guard_frames;
     }
     Draw_DisplayArea(x, y);
 }

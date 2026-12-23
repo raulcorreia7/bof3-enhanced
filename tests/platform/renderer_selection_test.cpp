@@ -1,5 +1,6 @@
 #include "console/gpu/video.h"
 
+#include "base/raii.h"
 #include "platform/video/sdl/internal.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
@@ -94,9 +95,7 @@ TEST_CASE("host_skip: zero-GPU visible draws, offscreen VRAM, and readback guard
         return;
     }
     auto& gpu = ActiveGPU();
-    const bool prev_skip = gpu.motion_state.host_skip_render;
-    const bool prev_dirty = gpu.motion_state.host_skip_dirty;
-    const unsigned prev_guard = gpu.motion_state.host_skip_readback_guard;
+    const HostSkipState prev_skip_state = gpu.motion_state.host_skip;
     const int prev_disp_x = gpu.disp_x;
     const int prev_disp_y = gpu.disp_y;
     const int prev_disp_w = gpu.disp_w;
@@ -107,8 +106,11 @@ TEST_CASE("host_skip: zero-GPU visible draws, offscreen VRAM, and readback guard
     gpu.disp_y = 0;
     gpu.disp_w = 320;
     gpu.disp_h = 240;
-    gpu.motion_state.host_skip_dirty = false;
-    gpu.motion_state.host_skip_readback_guard = 0U;
+    gpu.motion_state.frame_replay.Clear();
+    gpu.motion_state.frame_replay.BeginDisplayFrame();
+    gpu.motion_state.frame_replay.BeginDisplayFrame();
+    gpu.motion_state.host_skip.ClearDirty();
+    gpu.motion_state.host_skip.readback_guard_frames = 0U;
     SetHostPresentSkip(true);
 
     auto push_dummy_tri = [&]
@@ -124,14 +126,17 @@ TEST_CASE("host_skip: zero-GPU visible draws, offscreen VRAM, and readback guard
         gpu.batch.pending_box = gpu.batch.scissor;
     };
 
-    // 1. Visible display batch with skip_host=true and guard==0 skips GPU submission completely.
+    // 1. Visible display batch with skip_host=true, guard==0, and CanReplay()==true skips GPU
+    // submission completely.
     gpu.batch.scissor = {0, 0, 320, 240};
     const std::uint32_t batches_before_skip = gpu.present.frame_batches;
     push_dummy_tri();
     Draw_FlushBuffer();
     CHECK(gpu.present.frame_batches == batches_before_skip);
     CHECK(gpu.batch.vertex_count == 0U);
-    CHECK(gpu.motion_state.host_skip_dirty);
+    CHECK(gpu.motion_state.host_skip.HasAnyDirtyPage());
+    CHECK(gpu.motion_state.host_skip.IsPageDirty(0U));
+    CHECK(!gpu.motion_state.host_skip.IsPageDirty(1U));
 
     // 2. Off-screen VRAM/CLUT batch with skip_host=true STILL submits to canonical vram_1x.
     gpu.batch.scissor = {512, 0, 16, 16};
@@ -140,17 +145,17 @@ TEST_CASE("host_skip: zero-GPU visible draws, offscreen VRAM, and readback guard
     Draw_FlushBuffer();
     CHECK(gpu.present.frame_batches == batches_before_offscreen + 1U);
 
-    // 3. MoveImage and StoreImage overlapping display area raise host_skip_readback_guard > 0.
-    gpu.motion_state.host_skip_readback_guard = 0U;
+    // 3. MoveImage and StoreImage overlapping display area raise readback_guard_frames > 0.
+    gpu.motion_state.host_skip.readback_guard_frames = 0U;
     const psx::VideoRect disp_rect{0, 0, 64, 64};
     Draw_MoveImage(&disp_rect, 512U, 0U);
-    CHECK(gpu.motion_state.host_skip_readback_guard > 0U);
+    CHECK(gpu.motion_state.host_skip.readback_guard_frames > 0U);
 
-    gpu.motion_state.host_skip_readback_guard = 0U;
+    gpu.motion_state.host_skip.readback_guard_frames = 0U;
     constexpr std::size_t kStoreBufWords = std::size_t{64} * std::size_t{64};
     std::array<GPUPacketWord, kStoreBufWords> store_buf{};
     Draw_StoreImage(&disp_rect, store_buf.data());
-    CHECK(gpu.motion_state.host_skip_readback_guard > 0U);
+    CHECK(gpu.motion_state.host_skip.readback_guard_frames > 0U);
     Draw_ExequeSync();
 
     // With guard > 0, visible display batch renders canonically instead of skipping.
@@ -165,9 +170,195 @@ TEST_CASE("host_skip: zero-GPU visible draws, offscreen VRAM, and readback guard
     gpu.disp_y = prev_disp_y;
     gpu.disp_w = prev_disp_w;
     gpu.disp_h = prev_disp_h;
-    gpu.motion_state.host_skip_render = prev_skip;
-    gpu.motion_state.host_skip_dirty = prev_dirty;
-    gpu.motion_state.host_skip_readback_guard = prev_guard;
+    gpu.motion_state.frame_replay.Clear();
+    gpu.motion_state.host_skip = prev_skip_state;
+    ShutdownPlatform();
+}
+
+TEST_CASE("host_skip: double-buffered turbo flip replays dirty displayed page")
+{
+    using namespace platform::gfx::detail;
+    PreferOffscreenVideo();
+    if (!InitPlatform())
+    {
+        return;
+    }
+    auto& gpu = ActiveGPU();
+    auto& video = DefaultVideo();
+    SetHostPresentSkip(false);
+    ResetGPUForSoftReset();
+    gpu.motion_state.host_skip.readback_guard_frames = 0U;
+    const psx::VideoDisplayMode mode{.horizontal_resolution = 1U, .vertical_resolution = 0U};
+    video.SetDisplayMode(mode);
+    video.DisplayEnable(true);
+
+    auto sample_top_left_rgb = [](std::uint8_t& r, std::uint8_t& g, std::uint8_t& b) -> bool
+    {
+        int w = 0;
+        int h = 0;
+        const core::UniqueMalloc<unsigned char> px(AllocCapturedFrame(w, h));
+        CHECK(px != nullptr);
+        CHECK(w >= 320);
+        CHECK(h >= 240);
+        if (!px || w < 320 || h < 240)
+        {
+            return false;
+        }
+        r = px.get()[0];
+        g = px.get()[1];
+        b = px.get()[2];
+        return true;
+    };
+
+    const psx::VideoRect page0{0, 0, 320, 240};
+    const psx::VideoRect page1{0, 240, 320, 240};
+
+    // Prime double-buffered display pages so frame_replay.CanReplay() is true.
+    video.ClearImage(page0, 255U, 0U, 0U);
+    video.DisplayArea(0U, 240U);
+    video.ClearImage(page1, 0U, 0U, 255U);
+    video.DisplayArea(0U, 0U);
+    CHECK(gpu.motion_state.frame_replay.CanReplay());
+
+    std::uint8_t r = 0U;
+    std::uint8_t g = 0U;
+    std::uint8_t b = 0U;
+    if (sample_top_left_rgb(r, g, b))
+    {
+        CHECK(r > 200U);
+        CHECK(g < 30U);
+        CHECK(b < 30U);
+    }
+
+    // Skip a turbo VBlank drawing green to page 0.
+    SetHostPresentSkip(true);
+    video.ClearImage(page0, 0U, 255U, 0U);
+    CHECK(gpu.motion_state.host_skip.HasAnyDirtyPage());
+    CHECK(gpu.motion_state.host_skip.IsPageDirty(0U));
+
+    // Final VBlank disables skip and flips to page 0; dirty flags must survive DisplayArea.
+    SetHostPresentSkip(false);
+    video.DisplayArea(0U, 0U);
+    CHECK(gpu.motion_state.host_skip.HasAnyDirtyPage());
+    CHECK(gpu.motion_state.host_skip.IsPageDirty(0U));
+
+    // Present replays the skipped frame so page 0 shows green instead of stale red.
+    video.Present(true);
+    CHECK(!gpu.motion_state.host_skip.HasAnyDirtyPage());
+    CHECK(!gpu.motion_state.host_skip.IsPageDirty(0U));
+    CHECK(!gpu.motion_state.host_skip.IsPageDirty(1U));
+    if (sample_top_left_rgb(r, g, b))
+    {
+        CHECK(r < 30U);
+        CHECK(g > 200U);
+        CHECK(b < 30U);
+    }
+
+    // Multi-VBlank flip sequence: page 0 dirty flag survives DisplayArea while page 1 is drawn
+    // and presented freshly.
+    SetHostPresentSkip(true);
+    video.ClearImage(page0, 255U, 0U, 255U);
+    CHECK(gpu.motion_state.host_skip.IsPageDirty(0U));
+    video.DisplayArea(0U, 240U);
+    CHECK(gpu.motion_state.host_skip.HasAnyDirtyPage());
+    CHECK(gpu.motion_state.host_skip.IsPageDirty(0U));
+    video.ClearImage(page1, 0U, 255U, 255U);
+    CHECK(gpu.motion_state.host_skip.IsPageDirty(1U));
+    CHECK(gpu.motion_state.host_skip.dirty_pages == SkippedPageState::BothPagesDirty);
+    SetHostPresentSkip(false);
+    video.DisplayArea(0U, 240U);
+    CHECK(gpu.motion_state.host_skip.IsPageDirty(1U));
+    video.Present(true);
+    CHECK(!gpu.motion_state.host_skip.HasAnyDirtyPage());
+    CHECK(!gpu.motion_state.host_skip.IsPageDirty(0U));
+    CHECK(!gpu.motion_state.host_skip.IsPageDirty(1U));
+    if (sample_top_left_rgb(r, g, b))
+    {
+        CHECK(r < 30U);
+        CHECK(g > 200U);
+        CHECK(b > 200U);
+    }
+
+    // Pausing mid-turbo must also replay dirty skipped frames instead of freezing.
+    SetHostPresentSkip(true);
+    video.ClearImage(page1, 255U, 255U, 0U);
+    CHECK(gpu.motion_state.host_skip.IsPageDirty(1U));
+    SetHostPresentSkip(false);
+    PresentPausedFrame();
+    CHECK(!gpu.motion_state.host_skip.HasAnyDirtyPage());
+    CHECK(!gpu.motion_state.host_skip.IsPageDirty(1U));
+    if (sample_top_left_rgb(r, g, b))
+    {
+        CHECK(r > 200U);
+        CHECK(g > 200U);
+        CHECK(b < 30U);
+    }
+
+    ResetGPUForSoftReset();
+    ShutdownPlatform();
+}
+
+TEST_CASE("host_skip: draws render live when frame_replay cannot replay")
+{
+    using namespace platform::gfx::detail;
+    PreferOffscreenVideo();
+    if (!InitPlatform())
+    {
+        return;
+    }
+    auto& gpu = ActiveGPU();
+    auto& video = DefaultVideo();
+    SetHostPresentSkip(false);
+    ResetGPUForSoftReset();
+    gpu.motion_state.host_skip.readback_guard_frames = 0U;
+    CHECK(!gpu.motion_state.frame_replay.CanReplay());
+    CHECK(!gpu.motion_state.host_skip.HasAnyDirtyPage());
+    CHECK(!gpu.motion_state.host_skip.IsPageDirty(0U));
+    CHECK(!gpu.motion_state.host_skip.IsPageDirty(1U));
+
+    const psx::VideoDisplayMode mode{.horizontal_resolution = 1U, .vertical_resolution = 0U};
+    video.SetDisplayMode(mode);
+    video.DisplayEnable(true);
+    video.DisplayArea(0U, 0U);
+    CHECK(!gpu.motion_state.frame_replay.CanReplay());
+
+    SetHostPresentSkip(true);
+    const psx::VideoRect page0{0, 0, 320, 240};
+    video.ClearImage(page0, 0U, 0U, 255U);
+    CHECK(!gpu.motion_state.host_skip.HasAnyDirtyPage());
+    CHECK(!gpu.motion_state.host_skip.IsPageDirty(0U));
+
+    int w = 0;
+    int h = 0;
+    const core::UniqueMalloc<unsigned char> px(AllocCapturedFrame(w, h));
+    CHECK(px != nullptr);
+    CHECK(w >= 320);
+    CHECK(h >= 240);
+    if (px && w >= 320 && h >= 240)
+    {
+        CHECK(px.get()[0] < 30U);
+        CHECK(px.get()[1] < 30U);
+        CHECK(px.get()[2] > 200U);
+    }
+
+    // Geometry flush also renders live instead of dropping when !CanReplay().
+    gpu.batch.scissor = {0, 0, 320, 240};
+    gpu.batch.vertices[0] = GPUVertex{};
+    gpu.batch.vertices[1] = GPUVertex{};
+    gpu.batch.vertices[2] = GPUVertex{};
+    gpu.batch.indices[0] = 0U;
+    gpu.batch.indices[1] = 1U;
+    gpu.batch.indices[2] = 2U;
+    gpu.batch.vertex_count = 3U;
+    gpu.batch.index_count = 3U;
+    gpu.batch.pending_box = gpu.batch.scissor;
+    const std::uint32_t batches_before = gpu.present.frame_batches;
+    Draw_FlushBuffer();
+    CHECK(gpu.present.frame_batches == batches_before + 1U);
+    CHECK(!gpu.motion_state.host_skip.HasAnyDirtyPage());
+
+    SetHostPresentSkip(false);
+    ResetGPUForSoftReset();
     ShutdownPlatform();
 }
 
