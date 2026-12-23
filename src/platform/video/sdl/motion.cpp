@@ -3,6 +3,7 @@
 #include "base/math.h"
 #include "internal.h"
 #include "platform/video/video.h"
+#include "platform/video/widescreen.h"
 #include "platform/window/host.h"
 
 #include <algorithm>
@@ -49,9 +50,9 @@ bool AxisAligned(std::span<const GPUVertex> q)
 
 int UltrawideMotionTravelLimit(int base_travel) noexcept
 {
-    constexpr int kBaseWidth = kWideBaseWidth;
-    const int wide_w = std::clamp(WideLogicalWidth(), kBaseWidth, kBaseWidth * 2);
-    return ((base_travel * wide_w) + (kBaseWidth - 1)) / kBaseWidth;
+    constexpr float kCeilEpsilon = 1e-4F;
+    const float scale = WidescreenMotionTravelScale(WideLogicalWidth());
+    return static_cast<int>(std::ceil((static_cast<float>(base_travel) * scale) - kCeilEpsilon));
 }
 
 bool IsCameraRotating(const psx::FieldCameraSnapshot& prev_cam,

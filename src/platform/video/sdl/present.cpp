@@ -10,6 +10,7 @@
 #include "platform/video/hdr_color.h"
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
+#include "platform/video/widescreen.h"
 #include "platform/window/host.h"
 
 #include <algorithm>
@@ -416,12 +417,16 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     const GPUContext& gpu = ActiveGPU();
     const PresentRect full_dst{0, 0, static_cast<int>(sc_w), static_cast<int>(sc_h)};
     const float base_aspect =
-        gpu.present.present_aspect_mode == AspectMode::ConsolePar
-            ? ConsoleDisplayAspect(gpu.disp_horiz, gpu.present.disp_v_lines,
-                                   gpu.present.display_pal)
-            : kAspectFourThirds * (static_cast<float>(gpu.disp_horiz) / kBaseHorizRange);
-    const WidescreenLayout wide_layout =
-        DetectWidescreenLayout(full_dst.w, full_dst.h, full_dst, base_aspect);
+        ResolveBaseDisplayAspect(gpu.present.present_aspect_mode, gpu.disp_horiz,
+                                 gpu.present.disp_v_lines, gpu.present.display_pal);
+    const WidescreenLayout wide_layout = ResolveWidescreenLayout({
+        .mode = kWidescreenModeAuto,
+        .drawable_w = full_dst.w,
+        .drawable_h = full_dst.h,
+        .safe_area = full_dst,
+        .base_aspect = base_aspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
     const bool auto_fill = gpu.present.widescreen_auto && WidePresentActive() &&
                            GetWidescreenExtraCols() > 0 && wide_layout.CanAutoFill();
     // Keep every source pixel when the drawable is wider than the native geometry limit.

@@ -346,8 +346,10 @@ enum class WidescreenFitMode : std::uint8_t
 struct WidescreenLayout
 {
     int extra_cols = 0;
+    int logical_width = 320;
     float effective_aspect = 0.0F;
     float rendered_aspect = 0.0F;
+    float motion_travel_scale = 1.0F;
     WidescreenCategory category = WidescreenCategory::Standard;
     WidescreenFitMode fit_mode = WidescreenFitMode::NativeAspect;
 

@@ -22,6 +22,8 @@ option(BOF3_SAVE_STATES "Build rewind, save-state slots, suspend, crash backup a
 add_compile_definitions(ENHANCED_SAVE_STATES=$<BOOL:${BOF3_SAVE_STATES}>)
 option(BOF3_EXTRA_SCENE_PRESETS "Build extra Atmosphere scene presets (Cinematic GI, Christmas, Night, Golden Hour, Rainy Evening)" OFF)
 add_compile_definitions(ENHANCED_EXTRA_SCENE_PRESETS=$<BOOL:${BOF3_EXTRA_SCENE_PRESETS}>)
+option(ENHANCED_EXPERIMENTAL_BUILTIN_ATMOSPHERES "Build experimental built-in per-area atmosphere presets" OFF)
+add_compile_definitions(ENHANCED_BUILTIN_ATMOSPHERES=$<BOOL:${ENHANCED_EXPERIMENTAL_BUILTIN_ATMOSPHERES}>)
 
 set(_desktop_mods OFF)
 if(ENHANCED_BUILD_GAME AND BOF3_ENHANCED AND BOF3_SDL
