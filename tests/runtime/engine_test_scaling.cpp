@@ -157,14 +157,13 @@ void CheckAreaScalingPresets()
     Settings modern{};
     ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
     CHECK(modern.cheats.leveling_speed == 150 &&
-          modern.cheats.monster_level_scaling == runtime::kAreaScalingClose &&
-          modern.cheats.monster_level_offset == runtime::kAreaScalingOffsetDefault &&
-          modern.cheats.monster_level_target == 0 &&
+          modern.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
+          modern.cheats.monster_level_offset == 0 && modern.cheats.monster_level_target == 0 &&
           modern.cheats.world_tier == runtime::detail::kWorldTierNeutral);
     CHECK(modern.cheats.max_level == runtime::detail::kMaxLevelUnlocked &&
           modern.cheats.scaling_curve == 1 && !modern.cheats.overdrive_scaling &&
           modern.cheats.enemy_pack_scaling == runtime::detail::kEnemyPackOff &&
-          modern.cheats.boss_scaling_mode == runtime::detail::kBossScalingTiered &&
+          modern.cheats.boss_scaling_mode == runtime::detail::kBossScalingNative &&
           modern.cheats.magic_int_scaling == 125 && modern.cheats.battle_regen_percent == 125 &&
           modern.cheats.healing_int_scaling == 125 && modern.cheats.skill_pwr_scaling == 125 &&
           modern.cheats.crit_agi_scaling == 125 && modern.cheats.turn_speed_scaling == 125 &&
@@ -180,7 +179,7 @@ void CheckAreaScalingPresets()
     Settings fast_grind{};
     ApplyGameplayPreset(fast_grind, static_cast<int>(GameplayPreset::FastGrind));
     CHECK(fast_grind.cheats.leveling_speed == 200 &&
-          fast_grind.cheats.monster_level_scaling == runtime::kAreaScalingEqual &&
+          fast_grind.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
           fast_grind.cheats.monster_level_offset == 0 &&
           fast_grind.cheats.monster_level_target == 0 &&
           fast_grind.cheats.world_tier == runtime::detail::kWorldTierNeutral);
@@ -188,9 +187,10 @@ void CheckAreaScalingPresets()
     Settings hardcore{};
     ApplyGameplayPreset(hardcore, static_cast<int>(GameplayPreset::Hardcore));
     CHECK(hardcore.cheats.leveling_speed == 100 &&
-          hardcore.cheats.monster_level_scaling == runtime::kAreaScalingOver &&
-          hardcore.cheats.monster_level_offset == 2 && hardcore.cheats.monster_level_target == 0 &&
-          hardcore.cheats.world_tier == runtime::detail::kWorldTierNeutral);
+          hardcore.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
+          hardcore.cheats.monster_level_offset == 0 && hardcore.cheats.monster_level_target == 0 &&
+          hardcore.cheats.world_tier == 3 &&
+          hardcore.cheats.boss_scaling_mode == runtime::detail::kBossScalingNative);
 
     Settings sandbox{};
     ApplyGameplayPreset(sandbox, static_cast<int>(GameplayPreset::Sandbox));
@@ -465,42 +465,45 @@ void CheckHarmonicSpeedCadence()
 void CheckEncounterPackScalingMath()
 {
     namespace sc = runtime::detail;
-    CHECK(sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 10, 0, 20) ==
+    // Axis 5: enemy_pack_scaling is the SINGLE authoritative knob for pack size.
+    CHECK(sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 10, 0, 20, 16, sc::kEnemyPackOff) ==
           sc::kRetailEncounterSpawnChances);
-    CHECK(sc::ComputeEncounterSpawnChances(sc::kAreaScalingEqual, 0, 0, 20) ==
+    CHECK(sc::ComputeEncounterSpawnChances(sc::kAreaScalingHard, 0, 0, 20, 16, sc::kEnemyPackOff) ==
           sc::kRetailEncounterSpawnChances);
-    const auto close_chances = sc::ComputeEncounterSpawnChances(sc::kAreaScalingClose, 0, 0, 20);
-    const auto under_chances = sc::ComputeEncounterSpawnChances(sc::kAreaScalingUnder, 0, 0, 20);
-    const auto tiny_chances = sc::ComputeEncounterSpawnChances(sc::kAreaScalingCustom, -5, 0, 20);
-    const auto over_chances = sc::ComputeEncounterSpawnChances(sc::kAreaScalingOver, 0, 0, 20);
-    const auto hard_chances = sc::ComputeEncounterSpawnChances(sc::kAreaScalingHard, 0, 0, 20);
-    const auto max_chances = sc::ComputeEncounterSpawnChances(sc::kAreaScalingCustom, 0, 35, 20);
-    CHECK(close_chances[0] == 0x10U && under_chances[0] == 0x10U && tiny_chances[0] == 0x10U);
-    CHECK(close_chances[1] < sc::kRetailEncounterSpawnChances[1]);
-    CHECK(under_chances[1] < close_chances[1] && under_chances[3] < close_chances[3]);
-    CHECK(tiny_chances[1] <= 0x02U && tiny_chances[2] == 0U && tiny_chances[7] == 0U);
-    CHECK(over_chances[0] == 0x10U && over_chances[3] > sc::kRetailEncounterSpawnChances[3]);
-    CHECK(hard_chances[3] == 0x10U && hard_chances[7] > over_chances[7]);
-    for (const std::uint8_t chance : max_chances)
+    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingHard, 0, 0, 20, 16,
+                                               sc::kEnemyPackOff) == 0);
+    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 0, 50, 20, 16,
+                                               sc::kEnemyPackOff) == 0);
+    CHECK(sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 0, 0, 20, 0,
+                                           sc::kEnemyPackAdaptive) ==
+          sc::kRetailEncounterSpawnChances);
+    const auto adaptive_neg =
+        sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 0, 0, 20, -5, sc::kEnemyPackAdaptive);
+    const auto adaptive_pos =
+        sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 0, 0, 20, 8, sc::kEnemyPackAdaptive);
+    const auto adaptive_max =
+        sc::ComputeEncounterSpawnChances(sc::kAreaScalingOff, 0, 0, 20, 16, sc::kEnemyPackAdaptive);
+    CHECK(adaptive_neg[0] == 0x10U && adaptive_neg[1] <= 0x02U && adaptive_neg[7] == 0U);
+    CHECK(adaptive_pos[0] == 0x10U && adaptive_pos[3] == 0x10U &&
+          adaptive_pos[7] > sc::kRetailEncounterSpawnChances[7]);
+    for (const std::uint8_t chance : adaptive_max)
     {
         CHECK(chance == 0x10U);
     }
-    CHECK(sc::ComputeEncounterSpawnChances(sc::kAreaScalingCustom, std::numeric_limits<int>::min(),
-                                           0, 20)[0] == 0x10U);
-    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingOff, 20, 0, 20) == 0);
-    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 3, 0, 20) == 0);
-    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingHard, 0, 0, 20) == 1);
-    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 7, 0, 20) == 1);
-    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 8, 0, 20) == 2);
-    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 11, 0, 20) == 2);
-    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 12, 0, 20) == 3);
-    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingCustom, 0, 50, 20) == 3);
     CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingOff, 0, 0, 20, 0,
                                                sc::kEnemyPackSubtle) == 1);
     CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingOff, 0, 0, 20, 0,
                                                sc::kEnemyPackBalanced) == 2);
     CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingOff, 0, 0, 20, 0,
                                                sc::kEnemyPackSwarm) == 3);
+    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingOff, 0, 0, 20, 0,
+                                               sc::kEnemyPackAdaptive) == 0);
+    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingOff, 0, 0, 20, 8,
+                                               sc::kEnemyPackAdaptive) == 2);
+    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingOff, 0, 0, 20, 16,
+                                               sc::kEnemyPackAdaptive) == 3);
+    CHECK(sc::ComputeScalingReinforcementCount(sc::kAreaScalingOff, 0, 0, 20, -5,
+                                               sc::kEnemyPackAdaptive) == 0);
     CHECK(sc::ScaleEnemyAbilityPower(100, 10, 10, 0, sc::kDamageCapUncapped) == 100);
     CHECK(sc::ScaleEnemyAbilityPower(0, 10, 40, 0, sc::kDamageCapUncapped) == 0);
     CHECK(sc::ScaleEnemyAbilityPower(100, 0, 40, 0, sc::kDamageCapUncapped) == 100);
@@ -634,7 +637,10 @@ void CheckClosedLoopOpposedFactors()
     CHECK(sc::EvalTriageUrgencyPct(500, 1000) == 100);
     CHECK(sc::EvalTriageUrgencyPct(100, 1000) > 100);
     CHECK(sc::EvalEncounterDifficultyPct(0, 0) == 100);
-    CHECK(sc::EvalEncounterDifficultyPct(4, 1) > 100);
+    CHECK(sc::EvalEncounterDifficultyPct(12, 0) == 100); // No level double-dip.
+    CHECK(sc::EvalEncounterDifficultyPct(0, 1) == 106);
+    CHECK(sc::EvalEncounterDifficultyPct(0, 4) == 124);
+    CHECK(sc::EvalEncounterDifficultyPct(0, 10) == 124);
 }
 
 void CheckTypedAbilityAndHealEntrypoints()
@@ -843,11 +849,61 @@ void CheckWorldTierAndHyperbolicCap()
     CHECK(debuff_norm >= sc::kDebuffCapNormal && debuff_norm <= -1);
     CHECK(debuff_boss >= sc::kDebuffCapBoss && debuff_boss <= -1);
 
-    // Step 2.2: full-spectrum ScaleCurveProfile differentiation across all domains.
+    // Step 2.2 + 5-axis orthogonality: no quadruple stacking, non-stacking Heroic Boost.
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Classic).enemy_stat_mult == 1.0);
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Balanced).enemy_stat_mult == 1.0);
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Dynamic).enemy_stat_mult == 1.0);
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Classic).boss_pressure_mult == 1.0);
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Balanced).boss_pressure_mult == 1.0);
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Dynamic).boss_pressure_mult == 1.0);
+    CHECK(!sc::HeroicBoostActive(sc::ScaleCurve::Overdrive, true));
+    CHECK(sc::HeroicBoostActive(sc::ScaleCurve::Balanced, true));
     CHECK(sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Classic, false) == 10);
     CHECK(sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Dynamic, false) > 10);
-    CHECK(sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Overdrive, true) >
+    CHECK(sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Overdrive, true) ==
           sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Overdrive, false));
+    CHECK(sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Balanced, true) >
+          sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Balanced, false));
+    // Native boss + DT +8 scales via standard WorldTier only (no tiered boss pressure/bonus).
+    const std::int64_t native_boss_exp = sc::ScaleReward({
+        .kind = sc::RewardKind::EnemyExp,
+        .value = 1000,
+        .world_tier = 8,
+        .curve = sc::ScaleCurve::Balanced,
+        .is_boss = true,
+        .tier = sc::EnemyEncounterTier::MajorBoss,
+        .boss_scaling_mode = sc::kBossScalingNative,
+        .party_avg_level = 50,
+        .max_level = 99,
+    });
+    const std::int64_t tiered_boss_exp = sc::ScaleReward({
+        .kind = sc::RewardKind::EnemyExp,
+        .value = 1000,
+        .world_tier = 8,
+        .curve = sc::ScaleCurve::Balanced,
+        .is_boss = true,
+        .tier = sc::EnemyEncounterTier::MajorBoss,
+        .boss_scaling_mode = sc::kBossScalingTiered,
+        .party_avg_level = 50,
+        .max_level = 99,
+    });
+    CHECK(native_boss_exp > 1000 && tiered_boss_exp > native_boss_exp);
+    // Boss debuffs differentiate across curves instead of saturating at the cap.
+    const std::int64_t bdeb_classic = sc::EvalStatChangeDelta({.delta = -20,
+                                                               .atk_int = 220,
+                                                               .def_int = 60,
+                                                               .is_party_caster = true,
+                                                               .is_boss_target = true,
+                                                               .scaling_active = true,
+                                                               .curve = sc::ScaleCurve::Classic});
+    const std::int64_t bdeb_tactical = sc::EvalStatChangeDelta({.delta = -20,
+                                                                .atk_int = 220,
+                                                                .def_int = 60,
+                                                                .is_party_caster = true,
+                                                                .is_boss_target = true,
+                                                                .scaling_active = true,
+                                                                .curve = sc::ScaleCurve::Tactical});
+    CHECK(bdeb_tactical < bdeb_classic && bdeb_tactical >= sc::kDebuffCapBoss);
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Hp,
                               .base_level = 10,

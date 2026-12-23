@@ -852,7 +852,8 @@ static void ApplyEncounterSpawnScaling()
 {
     WriteEncounterSpawnChances(sc::ComputeEncounterSpawnChances(
         s_options.monster_level_scaling, s_options.monster_level_offset,
-        s_options.monster_level_target, PartyAverageLevel(), s_options.world_tier));
+        s_options.monster_level_target, PartyAverageLevel(), s_options.world_tier,
+        s_options.enemy_pack_scaling));
 }
 
 static constexpr int kSpawnHalfTileShift = 15;
@@ -1575,9 +1576,7 @@ static void QueueReinforcementSpawnsForSlot(int slot, int occupied, int to_queue
 static void MaybeQueueScalingReinforcements(int slot)
 {
     if (s_reinforcements_queued_for_battle || s_queue_enemy_spawn_fn == nullptr ||
-        (s_options.monster_level_scaling <= sc::kAreaScalingOff &&
-         s_options.world_tier <= sc::kWorldTierNeutral &&
-         s_options.enemy_pack_scaling <= sc::kEnemyPackOff))
+        s_options.enemy_pack_scaling <= sc::kEnemyPackOff)
     {
         return;
     }
@@ -1611,11 +1610,6 @@ static void MaybeQueueScalingReinforcements(int slot)
 
 static void RefreshBattleDifficultyPct(int level_delta) noexcept
 {
-    if (s_options.monster_level_scaling <= sc::kAreaScalingOff)
-    {
-        s_battle_difficulty_pct = sc::kPercent;
-        return;
-    }
     const int next_pct = static_cast<int>(
         sc::EvalEncounterDifficultyPct(level_delta, s_queued_reinforcements_count));
     s_battle_difficulty_pct = std::max(s_battle_difficulty_pct, next_pct);
@@ -1754,6 +1748,8 @@ static int64_t HandleEnemyStatHook(int64_t value, va_list context)
         .tier = tier,
         .boss_scaling_mode = s_options.boss_scaling_mode,
         .overdrive_scaling = OverdriveScalingActive(),
+        .party_avg_level = PartyAverageLevel(),
+        .max_level = s_options.max_level,
     });
 }
 
@@ -1775,9 +1771,7 @@ static int64_t HandleEnemyExpHook(int64_t value, va_list context)
         return value;
     }
     const sc::EnemyEncounterTier level_tier = ClassifyEnemyTierForSlot(slot);
-    if (level_tier == sc::EnemyEncounterTier::ScriptedEvent ||
-        (sc::IsBossEncounterTier(level_tier) &&
-         s_options.boss_scaling_mode == sc::kBossScalingNative))
+    if (level_tier == sc::EnemyEncounterTier::ScriptedEvent)
     {
         if (slot >= 0 && slot < BATTLE_ENEMY_SLOT_COUNT)
         {
@@ -1800,6 +1794,8 @@ static int64_t HandleEnemyExpHook(int64_t value, va_list context)
         .is_boss = sc::IsBossEncounterTier(tier),
         .tier = tier,
         .boss_scaling_mode = s_options.boss_scaling_mode,
+        .party_avg_level = PartyAverageLevel(),
+        .max_level = s_options.max_level,
     });
 }
 
@@ -1965,7 +1961,7 @@ static int64_t FilterLearnChance(int64_t denom, int ability)
     const int wt_rate_bonus = sc::EvalWorldTierProfile(s_options.world_tier).rate_bonus_pct;
     const int64_t diff_bonus =
         s_battle_difficulty_pct > sc::kPercent ? ((s_battle_difficulty_pct - sc::kPercent) / 2) : 0;
-    const int64_t total_bonus = diff_bonus + wt_rate_bonus;
+    const int64_t total_bonus = std::max<int64_t>(diff_bonus, wt_rate_bonus);
     if (total_bonus > 0 && filtered > 1)
     {
         filtered =
@@ -2052,7 +2048,7 @@ static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
     const int wt_rate_bonus = sc::EvalWorldTierProfile(s_options.world_tier).rate_bonus_pct;
     const int64_t diff_bonus =
         s_battle_difficulty_pct > sc::kPercent ? ((s_battle_difficulty_pct - sc::kPercent) / 2) : 0;
-    const int64_t total_bonus = diff_bonus + wt_rate_bonus;
+    const int64_t total_bonus = std::max<int64_t>(diff_bonus, wt_rate_bonus);
     if (total_bonus > 0 && out > 0)
     {
         out = sc::ScalePercentRound(out, sc::kPercent + total_bonus, sc::kStealCeiling);
@@ -2147,7 +2143,7 @@ static int64_t FilterDropChance(int64_t value, int enemy_type)
     const int wt_rate_bonus = sc::EvalWorldTierProfile(s_options.world_tier).rate_bonus_pct;
     const int64_t diff_bonus =
         s_battle_difficulty_pct > sc::kPercent ? ((s_battle_difficulty_pct - sc::kPercent) / 2) : 0;
-    const int64_t total_bonus = diff_bonus + wt_rate_bonus;
+    const int64_t total_bonus = std::max<int64_t>(diff_bonus, wt_rate_bonus);
     if (total_bonus > 0)
     {
         scaled = sc::ScalePercentRound(scaled, sc::kPercent + total_bonus, sc::kChanceCeiling);
@@ -2874,6 +2870,8 @@ static sc::HealScaleRequest MakeHealRequest(int64_t value, int caster, int targe
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
         .comeback_pct = ComebackBonusForSlot(caster),
+        .party_avg_level = PartyAverageLevel(),
+        .max_level = s_options.max_level,
     };
 }
 
@@ -3056,6 +3054,8 @@ static int64_t ApplyAbilityHitHpScaling(int64_t value, int actor, int target) no
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
         .comeback_pct = ComebackBonusForSlot(actor),
+        .party_avg_level = PartyAverageLevel(),
+        .max_level = s_options.max_level,
     });
     return MaybeApplySpellCrit(scaled, category, primary_axis, actor, target, atk, def);
 }
@@ -3116,6 +3116,8 @@ static int64_t HandleHitApHook(int64_t value, va_list context)
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
         .comeback_pct = ComebackBonusForSlot(actor),
+        .party_avg_level = PartyAverageLevel(),
+        .max_level = s_options.max_level,
     });
 }
 
@@ -3848,6 +3850,8 @@ static void HandleEnemySpawnEvent(va_list context)
         .is_boss = sc::IsBossEncounterTier(tier),
         .tier = tier,
         .boss_scaling_mode = s_options.boss_scaling_mode,
+        .party_avg_level = PartyAverageLevel(),
+        .max_level = s_options.max_level,
     }));
 }
 

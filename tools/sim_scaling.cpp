@@ -400,6 +400,8 @@ sc::CombatStatBlock ScaleEnemy(const EnemyTemplate& e, int target_lvl, sc::Scale
             .tier = e.tier,
             .boss_scaling_mode = boss_mode,
             .overdrive_scaling = overdrive,
+            .party_avg_level = target_lvl,
+            .max_level = sc::kMaxLevelUnlocked,
         });
     };
     const bool untouched = e.tier == sc::EnemyEncounterTier::ScriptedEvent ||
@@ -688,7 +690,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
     });
     const std::int32_t growth_pct =
         sc::GetScaleCurveProfile(curve).player_growth_pct +
-        (overdrive ? sc::kOverdriveGrowthBonusPct : 0) +
+        (sc::HeroicBoostActive(curve, overdrive) ? sc::kOverdriveGrowthBonusPct : 0) +
         sc::EvalDynamicDifficultyCoupling(world_tier, lvl, curve).growth_bonus_pct;
     const std::int64_t e_hit = std::max(e_phys, e_spell);
     const std::int64_t p_best = std::max(p_phys, p_magic);
@@ -942,12 +944,436 @@ void WriteMarkdownReport(const std::string& path, const Metrics& m)
             << " | " << r.heal_amt << " | " << r.buff_delta << " |\n";
     }
 }
+
+void WriteKnobTweakMatrix(const std::string& path)
+{
+    std::ofstream out(path);
+    if (!out)
+    {
+        std::cerr << "Failed to open knob tweak CSV output: " << path << "\n";
+        std::exit(2);
+    }
+    out << "sweep,mob_mode,boss_mode,pack_mode,world_tier,curve,heroic_boost,slider,slider_pct,"
+           "rng_mode,character,enemy,tier,level,reinforcements,diff_pct,p_phys,p_hybrid,p_magic,"
+           "p_dragon,p_breath,p_drain,p_pct_hp,p_item,p_weapon,p_spell_crit,p_hit,p_status,"
+           "p_debuff,p_htk,e_phys,e_magic,e_breath,e_heal,e_hit,p_eva,e_ttd,turn_speed_pct,"
+           "regen_amt,exp_reward,zenny_reward\n";
+    out << std::fixed << std::setprecision(2);
+    constexpr std::array<std::string_view, 6> kMobNames = {
+        "Off", "Under-2", "Close-1", "Equal0", "Over+2", "Hard+4",
+    };
+    constexpr std::array<int, 6> kMobOffsets = {0, -2, -1, 0, 2, 4};
+    constexpr std::array<std::string_view, 5> kPackNames = {
+        "Off", "Subtle", "Balanced", "Swarm", "Adaptive",
+    };
+    constexpr std::array<std::string_view, 7> kSliders = {
+        "magic_int_scaling",  "healing_int_scaling",  "skill_pwr_scaling",  "crit_agi_scaling",
+        "turn_speed_scaling", "battle_regen_percent", "spell_crit_percent",
+    };
+    constexpr std::array<int, 5> kSliderPcts = {-50, 0, 100, 125, 150};
+
+    auto emit_row = [&](std::string_view sweep, int mob_i, int bm, int pm, int wt, int ci,
+                        bool heroic, std::string_view slider, int spct, int rm,
+                        const ArchetypeSpec& a, const EnemyTemplate& tmpl, int lvl)
+    {
+        const auto curve = static_cast<sc::ScaleCurve>(ci);
+        const int mob_lvl =
+            mob_i == 0 ? tmpl.base_lvl : std::clamp(lvl + kMobOffsets[mob_i], 1, 255);
+        const int magic_pct = slider == "magic_int_scaling" ? spct : 100;
+        const int heal_pct = slider == "healing_int_scaling" ? spct : 100;
+        const int skill_pct = slider == "skill_pwr_scaling" ? spct : 100;
+        const int crit_pct = slider == "crit_agi_scaling" ? spct : 100;
+        const int spd_pct = slider == "turn_speed_scaling" ? spct : 100;
+        const int regen_pct = slider == "battle_regen_percent" ? spct : 100;
+        const int scrit_base = slider == "spell_crit_percent" ? std::max(0, spct) : 10;
+        const sc::CombatStatBlock p = BuildPartyStats(a, kMasters[0], kForms[0], lvl);
+        const sc::CombatStatBlock e = ScaleEnemy(tmpl, mob_lvl, curve, wt, bm, heroic);
+        const bool is_boss = sc::IsBossEncounterTier(tmpl.tier);
+        const bool modern_rng = rm == 1;
+        const bool lucky_rng = rm == 2;
+        const int reinf =
+            (tmpl.tier == sc::EnemyEncounterTier::Normal)
+                ? sc::ComputeScalingReinforcementCount(mob_i, kMobOffsets[mob_i], 0, lvl, wt, pm)
+                : 0;
+        const std::int64_t diff_pct =
+            sc::EvalEncounterDifficultyPct(mob_lvl - tmpl.base_lvl, reinf);
+        const auto p_phys = sc::ScaleAbilityDamage({
+            .value = PartyAttackBase(p.power, e.defense),
+            .category = sc::AbilityScaleCategory::PhysicalAttack,
+            .attacker = p,
+            .defender = e,
+            .magic_int_scaling = magic_pct,
+            .skill_pwr_scaling = skill_pct,
+            .is_party = true,
+            .is_boss = is_boss,
+            .tier = tmpl.tier,
+            .boss_scaling_mode = bm,
+            .overdrive_scaling = heroic,
+            .curve = curve,
+            .party_avg_level = lvl,
+            .max_level = sc::kMaxLevelUnlocked,
+        });
+        const auto p_hyb = sc::ScaleAbilityDamage({
+            .value = PartyAttackBase((p.power + p.agility) / 2, e.defense),
+            .category = sc::AbilityScaleCategory::HybridPhysical,
+            .attacker = p,
+            .defender = e,
+            .magic_int_scaling = magic_pct,
+            .skill_pwr_scaling = skill_pct,
+            .is_party = true,
+            .is_boss = is_boss,
+            .tier = tmpl.tier,
+            .boss_scaling_mode = bm,
+            .overdrive_scaling = heroic,
+            .curve = curve,
+            .party_avg_level = lvl,
+            .max_level = sc::kMaxLevelUnlocked,
+        });
+        const auto p_mag = sc::ScaleAbilityDamage({
+            .value = 26 + (lvl * 2) + (p.intelligence / 2),
+            .category = sc::AbilityScaleCategory::MagicAttack,
+            .attacker = p,
+            .defender = e,
+            .magic_int_scaling = magic_pct,
+            .skill_pwr_scaling = skill_pct,
+            .is_party = true,
+            .is_boss = is_boss,
+            .tier = tmpl.tier,
+            .boss_scaling_mode = bm,
+            .overdrive_scaling = heroic,
+            .curve = curve,
+            .party_avg_level = lvl,
+            .max_level = sc::kMaxLevelUnlocked,
+        });
+        const auto p_drg = sc::ScaleAbilityDamage({
+            .value = 60 + (lvl * 3),
+            .category = sc::AbilityScaleCategory::Dragon,
+            .attacker = p,
+            .defender = e,
+            .magic_int_scaling = magic_pct,
+            .skill_pwr_scaling = skill_pct,
+            .is_party = true,
+            .is_boss = is_boss,
+            .tier = tmpl.tier,
+            .boss_scaling_mode = bm,
+            .overdrive_scaling = heroic,
+            .curve = curve,
+            .party_avg_level = lvl,
+            .max_level = sc::kMaxLevelUnlocked,
+        });
+        const auto p_brth = sc::ScaleAbilityDamage({
+            .value = 40 + (lvl * 2),
+            .category = sc::AbilityScaleCategory::Breath,
+            .attacker = p,
+            .defender = e,
+            .magic_int_scaling = magic_pct,
+            .skill_pwr_scaling = skill_pct,
+            .is_party = true,
+            .is_boss = is_boss,
+            .tier = tmpl.tier,
+            .boss_scaling_mode = bm,
+            .overdrive_scaling = heroic,
+            .curve = curve,
+            .party_avg_level = lvl,
+            .max_level = sc::kMaxLevelUnlocked,
+        });
+        const auto p_drain = sc::ScaleAbilityDamage({
+            .value = 50 + lvl,
+            .category = sc::AbilityScaleCategory::DrainHp,
+            .attacker = p,
+            .defender = e,
+            .magic_int_scaling = magic_pct,
+            .skill_pwr_scaling = skill_pct,
+            .is_party = true,
+            .is_boss = is_boss,
+            .tier = tmpl.tier,
+            .boss_scaling_mode = bm,
+            .overdrive_scaling = heroic,
+            .curve = curve,
+            .party_avg_level = lvl,
+            .max_level = sc::kMaxLevelUnlocked,
+        });
+        const auto p_pct = sc::ScaleAbilityDamage({
+            .value = 100,
+            .category = sc::AbilityScaleCategory::PercentHp,
+            .attacker = p,
+            .defender = e,
+            .magic_int_scaling = magic_pct,
+            .skill_pwr_scaling = skill_pct,
+            .is_party = true,
+            .overdrive_scaling = heroic,
+            .curve = curve,
+        });
+        const auto p_item = sc::ScaleItemEffect({
+            .value = 120,
+            .kind = sc::ItemEffectKind::Damage,
+            .source = sc::ItemUseSource::Consumable,
+            .user_int = p.intelligence,
+            .user_pwr = p.power,
+            .defender_int = e.intelligence,
+            .magic_int_scaling = magic_pct,
+            .world_tier = wt,
+            .is_party = true,
+            .overdrive_scaling = heroic,
+            .curve = curve,
+        });
+        const auto p_weap = sc::ScaleItemEffect({
+            .value = 120,
+            .kind = sc::ItemEffectKind::Damage,
+            .source = sc::ItemUseSource::WeaponEffect,
+            .user_int = p.intelligence,
+            .user_pwr = p.power,
+            .defender_int = e.intelligence,
+            .magic_int_scaling = magic_pct,
+            .world_tier = wt,
+            .is_party = true,
+            .overdrive_scaling = heroic,
+            .curve = curve,
+        });
+        const auto scrit = sc::EvalSpellCritChancePct({
+            .base_pct = scrit_base,
+            .caster_int = p.intelligence,
+            .target_int = e.intelligence,
+            .caster_phys_crit = a.base_crit,
+            .is_party = true,
+            .curve = curve,
+            .rng_bonus_pct =
+                lucky_rng ? sc::kSpellCritLuckyBonus : (modern_rng ? sc::kSpellCritModernBonus : 0),
+            .overdrive_scaling = heroic,
+        });
+        const auto p_hit = sc::EvalPhysicalHitChancePct({
+            .raw_accuracy = a.base_acc,
+            .atk_agi = p.agility,
+            .def_agi = e.agility,
+            .def_evasion = tmpl.eva,
+            .atk_level = lvl,
+            .def_level = static_cast<std::int32_t>(e.level),
+            .is_party_attacker = true,
+            .modern_rng = modern_rng,
+            .lucky_rng = lucky_rng,
+            .curve = curve,
+        });
+        const auto p_eva = sc::EvalPhysicalEvadeChancePct({
+            .raw_evasion = a.base_eva,
+            .atk_agi = e.agility,
+            .def_agi = p.agility,
+            .atk_accuracy = tmpl.acc,
+            .is_party_defender = true,
+            .modern_rng = modern_rng,
+            .lucky_rng = lucky_rng,
+            .overdrive_scaling = heroic,
+            .curve = curve,
+        });
+        const auto p_sta = sc::EvalStatusAbilityHitChancePct({
+            .base_hit_pct = 70,
+            .atk_int = p.intelligence,
+            .def_int = e.intelligence,
+            .resistance_pct = 100,
+            .is_party_caster = true,
+            .modern_rng = modern_rng,
+            .lucky_rng = lucky_rng,
+            .curve = curve,
+        });
+        const auto p_deb = sc::EvalStatChangeDelta({
+            .delta = -20,
+            .atk_int = p.intelligence,
+            .def_int = e.intelligence,
+            .is_party_caster = true,
+            .is_boss_target = is_boss,
+            .overdrive_scaling = heroic,
+            .scaling_active = true,
+            .tier = tmpl.tier,
+            .curve = curve,
+            .world_tier = wt,
+        });
+        const auto e_phys = sc::ScaleAbilityDamage({
+            .value = EnemyAttackBase(e.power, p.defense),
+            .category = sc::AbilityScaleCategory::PhysicalAttack,
+            .attacker = e,
+            .defender = p,
+            .magic_int_scaling = magic_pct,
+            .skill_pwr_scaling = skill_pct,
+            .enemy_base_level = tmpl.base_lvl,
+            .enemy_effective_level = mob_lvl,
+            .world_tier = wt,
+            .is_party = false,
+            .is_boss = is_boss,
+            .tier = tmpl.tier,
+            .boss_scaling_mode = bm,
+            .overdrive_scaling = heroic,
+            .curve = curve,
+            .party_avg_level = lvl,
+            .max_level = sc::kMaxLevelUnlocked,
+        });
+        const auto e_mag = sc::ScaleAbilityDamage({
+            .value = tmpl.spell_base,
+            .category = sc::AbilityScaleCategory::MagicAttack,
+            .attacker = e,
+            .defender = p,
+            .magic_int_scaling = magic_pct,
+            .skill_pwr_scaling = skill_pct,
+            .enemy_base_level = tmpl.base_lvl,
+            .enemy_effective_level = mob_lvl,
+            .world_tier = wt,
+            .is_party = false,
+            .is_boss = is_boss,
+            .tier = tmpl.tier,
+            .boss_scaling_mode = bm,
+            .overdrive_scaling = heroic,
+            .curve = curve,
+            .party_avg_level = lvl,
+            .max_level = sc::kMaxLevelUnlocked,
+        });
+        const auto e_brth = sc::ScaleAbilityDamage({
+            .value = std::max<std::int64_t>(1, tmpl.breath_base),
+            .category = sc::AbilityScaleCategory::Breath,
+            .attacker = e,
+            .defender = p,
+            .magic_int_scaling = magic_pct,
+            .skill_pwr_scaling = skill_pct,
+            .enemy_base_level = tmpl.base_lvl,
+            .enemy_effective_level = mob_lvl,
+            .world_tier = wt,
+            .is_party = false,
+            .is_boss = is_boss,
+            .tier = tmpl.tier,
+            .boss_scaling_mode = bm,
+            .overdrive_scaling = heroic,
+            .curve = curve,
+            .party_avg_level = lvl,
+            .max_level = sc::kMaxLevelUnlocked,
+        });
+        const auto e_heal = sc::ScaleHealAmount({
+            .value = 120,
+            .caster_int = e.intelligence,
+            .target_hp = e.max_hp / 2,
+            .target_max_hp = e.max_hp,
+            .healing_int_scaling = heal_pct,
+            .enemy_base_level = tmpl.base_lvl,
+            .enemy_effective_level = mob_lvl,
+            .world_tier = wt,
+            .is_party = false,
+            .is_boss = is_boss,
+            .tier = tmpl.tier,
+            .boss_scaling_mode = bm,
+            .overdrive_scaling = heroic,
+            .curve = curve,
+            .party_avg_level = lvl,
+            .max_level = sc::kMaxLevelUnlocked,
+        });
+        const auto e_hit = sc::EvalPhysicalHitChancePct({
+            .raw_accuracy = tmpl.acc,
+            .atk_agi = e.agility,
+            .def_agi = p.agility,
+            .def_evasion = a.base_eva,
+            .atk_level = static_cast<std::int32_t>(e.level),
+            .def_level = lvl,
+            .is_party_attacker = false,
+            .curve = curve,
+        });
+        const auto tspd =
+            sc::EvalBoundedStatBonusPct(p.agility, 120, sc::kTurnSpeedMaxBonusPct,
+                                        sc::kTurnSpeedHalfK, spd_pct, true, curve, 0, 0, heroic);
+        const auto regen = sc::ScaleRegenStep({
+            .kind = sc::RegenKind::Equipment,
+            .value = 100,
+            .max_pool = p.max_hp,
+            .percent = regen_pct,
+            .curve = curve,
+            .world_tier = wt,
+        });
+        const auto exp_r = sc::ScaleReward({
+            .kind = sc::RewardKind::EnemyExp,
+            .value = tmpl.exp,
+            .base_level = tmpl.base_lvl,
+            .effective_level = mob_lvl,
+            .world_tier = wt,
+            .curve = curve,
+            .is_boss = is_boss,
+            .tier = tmpl.tier,
+            .boss_scaling_mode = bm,
+            .party_avg_level = lvl,
+            .max_level = sc::kMaxLevelUnlocked,
+        });
+        const auto zen_r = sc::ScaleReward({
+            .kind = sc::RewardKind::EnemyZenny,
+            .value = tmpl.zenny,
+            .base_level = tmpl.base_lvl,
+            .effective_level = mob_lvl,
+            .world_tier = wt,
+            .curve = curve,
+            .is_boss = is_boss,
+            .tier = tmpl.tier,
+            .boss_scaling_mode = bm,
+            .party_avg_level = lvl,
+            .max_level = sc::kMaxLevelUnlocked,
+        });
+        const double p_htk =
+            static_cast<double>(e.max_hp) /
+            static_cast<double>(std::max<std::int64_t>(1, std::max(p_phys, p_mag)));
+        const double e_ttd =
+            static_cast<double>(p.max_hp) /
+            static_cast<double>(std::max<std::int64_t>(1, std::max(e_phys, e_mag)));
+        (void)crit_pct;
+        out << sweep << ',' << kMobNames[mob_i] << ',' << kBossModeNames[bm] << ','
+            << kPackNames[pm] << ',' << wt << ',' << kCurveNames[ci] << ',' << (heroic ? 1 : 0)
+            << ',' << slider << ',' << spct << ',' << kRngModeNames[rm] << ',' << a.name << ','
+            << tmpl.name << ',' << static_cast<int>(tmpl.tier) << ',' << lvl << ',' << reinf << ','
+            << diff_pct << ',' << p_phys << ',' << p_hyb << ',' << p_mag << ',' << p_drg << ','
+            << p_brth << ',' << p_drain << ',' << p_pct << ',' << p_item << ',' << p_weap << ','
+            << scrit << ',' << p_hit << ',' << p_sta << ',' << p_deb << ',' << p_htk << ','
+            << e_phys << ',' << e_mag << ',' << e_brth << ',' << e_heal << ',' << e_hit << ','
+            << p_eva << ',' << e_ttd << ',' << tspd << ',' << regen << ',' << exp_r << ',' << zen_r
+            << '\n';
+    };
+
+    // Sweep 1: 6 mob modes x 3 boss modes x 25 enemies x 7 DT x 5 pack modes (Balanced, Ryu, L50)
+    for (int mob_i = 0; mob_i < 6; ++mob_i)
+    {
+        for (int bm = 0; bm <= sc::kMaxBossScalingMode; ++bm)
+        {
+            for (const auto& tmpl : kEnemies)
+            {
+                for (int wt : kDragonTrials)
+                {
+                    for (int pm = 0; pm <= sc::kMaxEnemyPackScaling; ++pm)
+                    {
+                        emit_row("axes_matrix", mob_i, bm, pm, wt, 1, false, "default", 100, 1,
+                                 kCharacters[0], tmpl, 50);
+                    }
+                }
+            }
+        }
+    }
+    // Sweep 2: 5 curves x 2 heroic x 7 sliders x 5 pcts x 7 chars x 4 RNG (Myria L50, Tiered, DT=0)
+    for (int ci = 0; ci <= sc::kMaxScaleCurve; ++ci)
+    {
+        for (bool heroic : {false, true})
+        {
+            for (const auto slider : kSliders)
+            {
+                for (int spct : kSliderPcts)
+                {
+                    for (const auto& a : kCharacters)
+                    {
+                        for (int rm = 0; rm < 4; ++rm)
+                        {
+                            emit_row("slider_matrix", 3, sc::kBossScalingTiered, 0, 0, ci, heroic,
+                                     slider, spct, rm, a, kEnemies[20], 50);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 } // namespace
 
 int main(int argc, char** argv)
 {
     std::string csv_path;
     std::string md_path;
+    std::string knobs_path;
     for (int i = 1; i < argc; ++i)
     {
         const std::string_view arg(argv[i]);
@@ -958,6 +1384,10 @@ int main(int argc, char** argv)
         else if (arg == "--write-md" && i + 1 < argc)
         {
             md_path = argv[++i];
+        }
+        else if (arg == "--write-knobs" && i + 1 < argc)
+        {
+            knobs_path = argv[++i];
         }
         else
         {
@@ -1139,6 +1569,10 @@ int main(int argc, char** argv)
     if (!md_path.empty())
     {
         WriteMarkdownReport(md_path, m);
+    }
+    if (!knobs_path.empty())
+    {
+        WriteKnobTweakMatrix(knobs_path);
     }
 
     if (m.overflows != 0 || m.one_dmg_walls != 0 || m.scripted_mutations != 0 ||
