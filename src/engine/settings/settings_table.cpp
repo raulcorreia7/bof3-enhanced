@@ -123,6 +123,7 @@ constexpr int kPresetMsgSpeedNormal = 1;
 constexpr int kPresetMsgSpeedInstant = 0;
 constexpr int kPresetMsgSpeedFast = 2;
 constexpr int kPresetMsgSpeedTurbo = 4;
+constexpr int kPresetFastRunModern = 125;
 constexpr int kPresetMultiplier1x = 1;
 constexpr int kPresetMultiplier5x = 5;
 constexpr int kPresetMultiplier10x = 10;
@@ -144,6 +145,8 @@ constexpr int kPresetFieldRegenStrongPercent = 200;
 constexpr int kPresetMasterPenaltyRetail = 0;
 constexpr int kPresetMasterPenaltyHalf = 1;
 constexpr int kPresetMasterPenaltyNone = 2;
+constexpr int kPresetLevelingBoost = 200;
+constexpr int kPresetOverScalingOffset = 2;
 
 struct GameplayPresetSpec
 {
@@ -152,7 +155,9 @@ struct GameplayPresetSpec
     int message_speed = kPresetMsgSpeedNormal;
     bool fast_cd_load = false;
     bool fast_run = false;
+    std::optional<int> fast_run_speed = std::nullopt;
     bool always_run = false;
+    bool always_sort = false;
     int zenny_multiplier = kPresetMultiplier1x;
     int drop_rate_multiplier = kPresetMultiplier1x;
     int bench_exp_percent = kPresetPercentOff;
@@ -165,8 +170,14 @@ struct GameplayPresetSpec
     int dragon_ap_percent = kPresetPercentDefault;
     int shop_buy_percent = kPresetPercentDefault;
     int shop_sell_percent = kPresetPercentDefault;
+    bool master_learn_all = false;
     int master_penalty_mode = kPresetMasterPenaltyRetail;
     bool free_skill_notes = false;
+    int leveling_speed = runtime::detail::kLevelingSpeedNeutralPercent;
+    int monster_level_scaling = runtime::kAreaScalingOff;
+    int monster_level_offset = 0;
+    int monster_level_target = 0;
+    int world_tier = runtime::detail::kWorldTierNeutral;
     int learn_rate_mode = 0;
     int steal_rate_mode = 0;
     int escape_rate_mode = 0;
@@ -193,11 +204,17 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .message_speed = kPresetMsgSpeedFast,
         .fast_cd_load = true,
         .fast_run = true,
+        .fast_run_speed = kPresetFastRunModern,
         .always_run = true,
+        .always_sort = true,
         .post_battle_recovery = kPresetRecoveryCleanse,
         .field_step_regen = kPresetFieldRegenLight,
         .field_step_regen_percent = kPresetFieldRegenLightPercent,
+        .master_learn_all = true,
         .master_penalty_mode = kPresetMasterPenaltyHalf,
+        .leveling_speed = runtime::detail::kLevelingSpeedDefaultPercent,
+        .monster_level_scaling = runtime::kAreaScalingClose,
+        .monster_level_offset = runtime::kAreaScalingOffsetDefault,
         .learn_rate_mode = 1,
         .steal_rate_mode = 1,
         .escape_rate_mode = 3,
@@ -228,6 +245,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .shop_sell_percent = kPresetPercentHalf,
         .master_penalty_mode = kPresetMasterPenaltyNone,
         .free_skill_notes = true,
+        .leveling_speed = kPresetLevelingBoost,
         .learn_rate_mode = 3,
         .steal_rate_mode = 4,
         .escape_rate_mode = 2,
@@ -257,6 +275,8 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .dragon_ap_percent = kPresetPercentOff,
         .master_penalty_mode = kPresetMasterPenaltyNone,
         .free_skill_notes = true,
+        .leveling_speed = kPresetLevelingBoost,
+        .monster_level_scaling = runtime::kAreaScalingEqual,
         .learn_rate_mode = 4,
         .steal_rate_mode = 3,
         .escape_rate_mode = 2,
@@ -275,6 +295,8 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .dragon_ap_percent = kPresetPercentHigh,
         .shop_buy_percent = kPresetPercentHigh,
         .shop_sell_percent = kPresetPercentThreeQuarters,
+        .monster_level_scaling = runtime::kAreaScalingOver,
+        .monster_level_offset = kPresetOverScalingOffset,
     },
     {
         .preset = GameplayPreset::Sandbox,
@@ -297,6 +319,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .shop_sell_percent = kPresetShopMin,
         .master_penalty_mode = kPresetMasterPenaltyNone,
         .free_skill_notes = true,
+        .leveling_speed = kPresetLevelingBoost,
         .learn_rate_mode = 3,
         .steal_rate_mode = 4,
         .escape_rate_mode = 2,
@@ -798,7 +821,9 @@ bool MatchesGameplayCore(const Settings& s, const GameplayPresetSpec& p) noexcep
     const CheatSettings& c = s.cheats;
     return s.rng_mode == p.rng_mode && s.message_speed == p.message_speed &&
            s.fast_cd_load == p.fast_cd_load && c.fast_run == p.fast_run &&
-           c.always_run == p.always_run && c.zenny_multiplier == p.zenny_multiplier &&
+           (!p.fast_run_speed || c.fast_run_speed == *p.fast_run_speed) &&
+           c.always_run == p.always_run && c.always_sort == p.always_sort &&
+           c.zenny_multiplier == p.zenny_multiplier &&
            c.drop_rate_multiplier == p.drop_rate_multiplier &&
            c.bench_exp_percent == p.bench_exp_percent;
 }
@@ -816,7 +841,12 @@ bool MatchesGameplayEconomy(const CheatSettings& c, const GameplayPresetSpec& p)
 
 bool MatchesGameplayScaling(const CheatSettings& c, const GameplayPresetSpec& p) noexcept
 {
-    return c.master_penalty_mode == p.master_penalty_mode &&
+    return c.leveling_speed == p.leveling_speed &&
+           c.monster_level_scaling == p.monster_level_scaling &&
+           c.monster_level_offset == p.monster_level_offset &&
+           c.monster_level_target == p.monster_level_target && c.world_tier == p.world_tier &&
+           c.master_learn_all == p.master_learn_all &&
+           c.master_penalty_mode == p.master_penalty_mode &&
            c.free_skill_notes == p.free_skill_notes && c.learn_rate_mode == p.learn_rate_mode &&
            c.steal_rate_mode == p.steal_rate_mode && c.escape_rate_mode == p.escape_rate_mode &&
            c.learn_rate_percent == p.learn_rate_percent &&
@@ -834,6 +864,38 @@ bool MatchesGameplayPreset(const Settings& s, const GameplayPresetSpec& p) noexc
     return MatchesGameplayCore(s, p) && MatchesGameplayEconomy(s.cheats, p) &&
            MatchesGameplayScaling(s.cheats, p);
 }
+}
+
+void ApplyCrispHdSceneDefaults(Settings& settings) noexcept
+{
+    constexpr int kCrispQuality = 1;
+    constexpr int kCrispIntensity = 55;
+    constexpr int kCrispReach = 75;
+    constexpr int kCrispShadowStrength = 70;
+    constexpr int kCrispAo = 1;
+    constexpr int kCrispWater = 2;
+    constexpr int kCrispDetail = 2;
+    settings.radiance_cascades = kCrispQuality;
+    settings.soft_shadows = kCrispQuality;
+    settings.light_intensity = kCrispIntensity;
+    settings.light_reach = kCrispReach;
+    settings.shadow_strength = kCrispShadowStrength;
+    settings.ambient_occlusion = kCrispAo;
+    settings.water_effects = kCrispWater;
+    settings.scene_detail = kCrispDetail;
+    settings.environment_light = false;
+    settings.ambient_particles = 0;
+    settings.day_night_cycle = 0;
+    settings.weather = 0;
+    settings.color_grade = 0;
+    settings.mist = 0;
+    settings.depth_fog = 0;
+    settings.rim_lighting = 0;
+    settings.light_shafts = 0;
+    settings.surface_sheen = 0;
+    settings.depth_of_field = 0;
+    settings.bloom = 0;
+    settings.footstep_particles = 0;
 }
 
 void ApplyLookPreset(Settings& settings, int preset) noexcept
@@ -868,7 +930,37 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.color_24bit = p.color_24bit;
     settings.chroma_smooth = p.chroma_smooth;
     settings.linear_filter = p.linear_filter;
+    if (p.preset == LookPreset::ModernHd)
+    {
+        ApplyCrispHdSceneDefaults(settings);
+    }
 }
+
+namespace
+{
+void ApplyGameplayPresetScaling(CheatSettings& c, const GameplayPresetSpec& p) noexcept
+{
+    c.leveling_speed = p.leveling_speed;
+    c.monster_level_scaling = p.monster_level_scaling;
+    c.monster_level_offset = p.monster_level_offset;
+    c.monster_level_target = p.monster_level_target;
+    c.world_tier = p.world_tier;
+    c.learn_rate_mode = p.learn_rate_mode;
+    c.steal_rate_mode = p.steal_rate_mode;
+    c.escape_rate_mode = p.escape_rate_mode;
+    c.learn_rate_percent = p.learn_rate_percent;
+    c.steal_rate_percent = p.steal_rate_percent;
+    c.escape_rate_percent = p.escape_rate_percent;
+    c.scaling_curve = p.scaling_curve;
+    c.max_level = p.max_level;
+    c.magic_int_scaling = p.magic_int_scaling;
+    c.battle_regen_percent = p.battle_regen_percent;
+    c.healing_int_scaling = p.healing_int_scaling;
+    c.skill_pwr_scaling = p.skill_pwr_scaling;
+    c.crit_agi_scaling = p.crit_agi_scaling;
+    c.turn_speed_scaling = p.turn_speed_scaling;
+}
+} // namespace
 
 void ApplyGameplayPreset(Settings& settings, int preset) noexcept
 {
@@ -885,7 +977,12 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     settings.message_speed = p.message_speed;
     settings.fast_cd_load = p.fast_cd_load;
     c.fast_run = p.fast_run;
+    if (p.fast_run_speed)
+    {
+        c.fast_run_speed = *p.fast_run_speed;
+    }
     c.always_run = p.always_run;
+    c.always_sort = p.always_sort;
     c.zenny_multiplier = p.zenny_multiplier;
     c.drop_rate_multiplier = p.drop_rate_multiplier;
     c.bench_exp_percent = p.bench_exp_percent;
@@ -898,22 +995,10 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     c.dragon_ap_percent = p.dragon_ap_percent;
     c.shop_buy_percent = p.shop_buy_percent;
     c.shop_sell_percent = p.shop_sell_percent;
+    c.master_learn_all = p.master_learn_all;
     c.master_penalty_mode = p.master_penalty_mode;
     c.free_skill_notes = p.free_skill_notes;
-    c.learn_rate_mode = p.learn_rate_mode;
-    c.steal_rate_mode = p.steal_rate_mode;
-    c.escape_rate_mode = p.escape_rate_mode;
-    c.learn_rate_percent = p.learn_rate_percent;
-    c.steal_rate_percent = p.steal_rate_percent;
-    c.escape_rate_percent = p.escape_rate_percent;
-    c.scaling_curve = p.scaling_curve;
-    c.max_level = p.max_level;
-    c.magic_int_scaling = p.magic_int_scaling;
-    c.battle_regen_percent = p.battle_regen_percent;
-    c.healing_int_scaling = p.healing_int_scaling;
-    c.skill_pwr_scaling = p.skill_pwr_scaling;
-    c.crit_agi_scaling = p.crit_agi_scaling;
-    c.turn_speed_scaling = p.turn_speed_scaling;
+    ApplyGameplayPresetScaling(c, p);
 }
 
 int RecommendedRewindMemoryMb(int system_ram_mib) noexcept
@@ -1023,6 +1108,10 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.hdr_mode = static_cast<int>(platform::HdrMode::Off);
     settings.tonemap_mode = static_cast<int>(platform::TonemapMode::None);
     settings.linear_filter = false;
+    settings.cheats.leveling_speed = runtime::detail::kLevelingSpeedNeutralPercent;
+    settings.cheats.monster_level_scaling = runtime::kAreaScalingOff;
+    settings.cheats.monster_level_offset = 0;
+    settings.cheats.monster_level_target = 0;
     settings.cheats.field_step_regen = runtime::kFieldStepRegenOff;
     settings.cheats.field_step_regen_percent = 0;
     settings.cheats.world_tier = runtime::detail::kWorldTierNeutral;
