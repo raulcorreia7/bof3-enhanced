@@ -323,8 +323,13 @@ void CheckPlacedAudioAndCollision(const ui::PageRegistry& registry, ui::MenuCont
     CHECK(FindRow(updates.rows, "updates.status") != nullptr);
     CHECK(FindRow(updates.rows, "action:updates_check") != nullptr);
     CHECK(FindRow(updates.rows, "action:updates_stage_next_launch") != nullptr);
-    CHECK(FindRow(updates.rows, "action:updates_force_reinstall") != nullptr);
+    CHECK(FindRow(updates.rows, "action:updates_force_reinstall") == nullptr);
     CHECK(FindRow(updates.rows, "action:updates_verify_files") != nullptr);
+    ui::MenuContext updates_adv_ctx = ctx;
+    updates_adv_ctx.expander_open = [](std::string_view key, bool fallback)
+    { return key == "system.updates:advanced" ? true : fallback; };
+    const ui::BuiltPage updates_adv = registry.BuildPage("system.updates", updates_adv_ctx);
+    CHECK(FindRow(updates_adv.rows, "action:updates_force_reinstall") != nullptr);
     const ui::Row* version_row = FindRow(updates.rows, "updates.version");
     CHECK(version_row != nullptr);
     if (version_row != nullptr)

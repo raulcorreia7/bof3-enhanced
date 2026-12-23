@@ -56,6 +56,21 @@ enum class OverlayMode : std::uint8_t
     DevRoom,
 };
 
+enum class OverlayScreenState : std::uint8_t
+{
+    BootPrompt = 0,
+    Playing,
+    PlayingFastForward,
+    FocusPaused,
+    MenuOpen,
+    RewindActive,
+    RadialActive,
+    QuickPauseActive,
+    ConsoleOpen,
+    PocketGuideOpen,
+    DevRoomOpen,
+};
+
 enum class BootValidationKind : std::uint8_t
 {
     None = 0,
@@ -231,6 +246,8 @@ namespace ui::detail
 
 inline constexpr float kHalf = 0.5F;
 
+[[nodiscard]] runtime::OverlayScreenState
+ResolveOverlayScreenState(const runtime::OverlayState& ov) noexcept;
 [[nodiscard]] bool OverlayIsPaused(const runtime::OverlayState& ov) noexcept;
 [[nodiscard]] bool IsInteractiveMode(runtime::OverlayMode mode) noexcept;
 

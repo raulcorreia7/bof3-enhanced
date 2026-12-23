@@ -27,8 +27,10 @@ extern "C"
         int zenny;
         int has_steal;
         int has_drop;
+        int agility;
         char steal_item[kQolNameMax];
         char drop_item[kQolNameMax];
+        char elem_tag[kQolNameMax];
     } QolEnemyRow;
 
     typedef struct QolBattleInspect
@@ -41,6 +43,8 @@ extern "C"
         int director_stomp_streak;
         int director_struggle_streak;
         int director_cooldown;
+        int party_lead_agility;
+        int ex_turn_active;
         QolEnemyRow enemies[kQolEnemyMax];
     } QolBattleInspect;
 

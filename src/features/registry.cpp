@@ -939,6 +939,7 @@ void CFeedbackFeature::OnSettings(const Settings& settings)
         .combat = settings.vibration_combat,
         .field = settings.vibration_field,
         .menu_ui = settings.vibration_ui,
+        .audio_ducking = settings.feedback_audio_ducking,
     });
     SyncEnabledMask();
 }
