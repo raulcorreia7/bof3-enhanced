@@ -1908,7 +1908,27 @@ void CheckGameplayPresets()
         no_triage_heal.allow_triage = false;
         CHECK(sc::ScalingSystem::BuildHealPlan(no_triage_heal).triage_mult == 1.0);
 
-        // Infinite HP/AP sentinel (65535) must never be clamped down to 65534 by ResolveOnce.
+        // Infinite HP/AP sentinel (65535) must never be clamped down to s16 cap (32767).
+        static_assert(sc::kEnemyHpCap == 32767);
+        static_assert(sc::kEnemyApCap == 32767);
+        static_assert(sc::kEnemyHpSentinel == 65535);
+        static_assert(sc::kEnemyApSentinel == 65535);
+        const sc::ScalingPlan capped_hp = sc::ScalingSystem::BuildEnemyStatPlan({
+            .value = 20000,
+            .kind = sc::EnemyStatKind::Hp,
+            .base_level = 4,
+            .effective_level = 40,
+            .curve = sc::ScaleCurve::Balanced,
+        });
+        CHECK(sc::ScalingSystem::ResolveOnce(capped_hp) == 32767);
+        const sc::ScalingPlan capped_ap = sc::ScalingSystem::BuildEnemyStatPlan({
+            .value = 20000,
+            .kind = sc::EnemyStatKind::Ap,
+            .base_level = 4,
+            .effective_level = 40,
+            .curve = sc::ScaleCurve::Balanced,
+        });
+        CHECK(sc::ScalingSystem::ResolveOnce(capped_ap) == 32767);
         const sc::ScalingPlan sentinel_hp = sc::ScalingSystem::BuildEnemyStatPlan({
             .value = sc::kEnemyHpSentinel,
             .kind = sc::EnemyStatKind::Hp,

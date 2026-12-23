@@ -216,9 +216,9 @@ ClassifyEnemyEncounterTier(int encounter_id, std::uint8_t enemy_type, bool has_b
 
 // True ABI, integer-width, and engine-safety ceilings.
 inline constexpr int64_t kSafeRewardCeiling = 2'000'000'000; // s32 compare in Char_ApplyLevelUps
-inline constexpr int kEnemyHpCap = 65534; // 65535 is infinite HP sentinel
+inline constexpr int kEnemyHpCap = 32767; // s16 cap (65535 is infinite HP sentinel)
 inline constexpr int kEnemyHpSentinel = 65535;
-inline constexpr int kEnemyApCap = 65534; // 65535 is infinite AP sentinel
+inline constexpr int kEnemyApCap = 32767; // s16 cap (65535 is infinite AP sentinel)
 inline constexpr int kEnemyApSentinel = 65535;
 inline constexpr int kEnemyExpCap = 65535; // EnemyBattler.exp is u16
 inline constexpr int kEnemyZennyCap = 65535; // EnemyBattler.zenny is u16
