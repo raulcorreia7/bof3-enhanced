@@ -2109,9 +2109,9 @@ void ApplyPendingWidescreen()
         base_aspect =
             ConsoleDisplayAspect(gpu.disp_horiz, gpu.present.disp_v_lines, gpu.present.display_pal);
     }
-    const PresentRect safe = DrawableSafeArea(gpu.present.win_w, gpu.present.win_h);
+    const PresentRect full{0, 0, gpu.present.win_w, gpu.present.win_h};
     const WidescreenLayout layout =
-        DetectWidescreenLayout(gpu.present.win_w, gpu.present.win_h, safe, base_aspect);
+        DetectWidescreenLayout(gpu.present.win_w, gpu.present.win_h, full, base_aspect);
     SetWidescreenExtraCols(layout.extra_cols);
 }
 

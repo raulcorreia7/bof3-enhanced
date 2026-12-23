@@ -47,7 +47,8 @@ public:
     }
 
     virtual void ApplyTouchSettings(float /*scale*/, int /*layout_preset*/, float /*opacity*/,
-                                    int /*stick_mode*/, bool /*haptics*/) noexcept
+                                    int /*stick_mode*/, bool /*haptics*/,
+                                    bool /*auto_dim*/ = true) noexcept
     {
     }
 

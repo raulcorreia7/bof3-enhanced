@@ -717,39 +717,96 @@ void DrawInfoPanel(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, f
     }
 }
 
-constexpr float kTouchPressedAlpha = 0.92F;
-constexpr float kTouchBorderAlpha = 0.72F;
-constexpr float kTouchBorderPx = 1.75F;
+constexpr float kTouchPressedAlpha = 0.94F;
+constexpr float kTouchBorderAlpha = 0.44F;
+constexpr float kTouchFaceRimAlpha = 0.64F;
+constexpr float kTouchBorderPx = 1.25F;
+constexpr float kTouchFaceRimPx = 1.4F;
 constexpr float kTouchLinePx = 1.5F;
-constexpr float kTouchRoundingFrac = 0.28F;
-constexpr float kTouchWordFontFrac = 0.34F;
-constexpr float kTouchFaceFontFrac = 0.54F;
-constexpr float kTouchDPadArmFrac = 0.34F;
-constexpr float kTouchDPadInsetFrac = 0.13F;
-constexpr float kTouchShadowOffsetPx = 2.0F;
-constexpr float kTouchShadowAlpha = 0.34F;
-constexpr float kTouchHighlightAlpha = 0.20F;
-constexpr float kTouchFaceHaloScale = 1.12F;
-constexpr float kTouchFaceHaloAlpha = 0.24F;
+constexpr float kTouchChevStrokePx = 1.65F;
+constexpr float kTouchIconStrokeMinPx = 1.5F;
+constexpr float kTouchFaceStrokeMinPx = 1.85F;
+constexpr float kTouchFaceStrokeFrac = 0.068F;
+constexpr float kTouchFaceSymbolFrac = 0.46F;
+constexpr float kTouchFaceSquareScale = 0.80F;
+constexpr float kTouchFaceCrossScale = 0.76F;
+constexpr float kTouchFaceCircleScale = 0.92F;
+constexpr float kTouchFaceTriYShift = 0.12F;
+constexpr float kTouchFaceSquareRound = 0.10F;
+constexpr float kTouchTriHalfBaseScale = 0.8660254F;
+constexpr float kTouchTriBaseYScale = 0.5F;
+constexpr float kTouchShoulderFontFrac = 0.46F;
+constexpr float kTouchSystemFontFrac = 0.44F;
+constexpr float kTouchDPadArmFrac = 0.29F;
+constexpr float kTouchDPadArmGapFrac = 0.015F;
+constexpr float kTouchDPadInsetFrac = 0.10F;
+constexpr float kTouchDPadArmRoundFrac = 0.30F;
+constexpr float kTouchDPadPivotScale = 0.78F;
+constexpr float kTouchDPadArmGlowPadPx = 2.5F;
+constexpr float kTouchDPadArmGlowAlpha = 0.28F;
+constexpr float kTouchDPadArmIdleAlpha = 0.54F;
+constexpr float kTouchDPadPivotAlpha = 0.82F;
+constexpr float kTouchDPadPivotRimAlpha = 0.32F;
+constexpr float kTouchShadowOffsetPx = 1.5F;
+constexpr float kTouchShadowAlpha = 0.28F;
+constexpr float kTouchHighlightAlpha = 0.24F;
+constexpr float kTouchFaceHaloScale = 1.18F;
+constexpr float kTouchFaceHaloAlpha = 0.28F;
+constexpr float kTouchFacePressFillAlpha = 0.36F;
 constexpr float kTouchStickTravelFrac = 0.44F;
 constexpr float kTouchStickPuckFrac = 0.38F;
 constexpr float kTouchStickHaloScale = 1.18F;
 constexpr float kTouchStickCapFrac = 0.28F;
 constexpr float kTouchStickTickInnerFrac = 0.72F;
 constexpr float kTouchStickTickOuterFrac = 0.86F;
-constexpr float kTouchChevSpanFrac = 0.16F;
-constexpr float kTouchChevDepthFrac = 0.11F;
-constexpr float kTouchChevDistFrac = 0.56F;
-constexpr float kTouchDPadCenterFrac = 0.16F;
-constexpr float kTouchDPadCenterAlpha = 0.72F;
-constexpr float kTouchIdleChevAlpha = 0.65F;
+constexpr float kTouchChevSpanFrac = 0.21F;
+constexpr float kTouchChevDepthFrac = 0.12F;
+constexpr float kTouchChevDistFrac = 0.62F;
+constexpr float kTouchIdleChevAlpha = 0.78F;
 constexpr float kTouchLitBorderAlpha = 0.92F;
 constexpr float kTouchActiveBoost = 1.25F;
-constexpr float kTouchInkBoost = 1.35F;
-constexpr float kTouchWordInkBoost = 1.30F;
-constexpr float kTouchWordShadowOffsetPx = 1.5F;
+constexpr float kTouchInkBoost = 1.32F;
+constexpr float kTouchWordShadowOffsetPx = 1.25F;
 constexpr float kTouchMinVisibleAlpha = 0.01F;
 constexpr float kTouchUtilityFadeFloor = 0.32F;
+constexpr float kTouchDockPadXFrac = 0.18F;
+constexpr float kTouchDockPadYFrac = 0.14F;
+constexpr float kTouchDockGlassAlpha = 0.76F;
+constexpr float kTouchDockRimAlpha = 0.36F;
+constexpr float kTouchDockDividerFrac = 0.52F;
+constexpr float kTouchDockDividerAlpha = 0.22F;
+constexpr float kTouchDockDividerPx = 1.0F;
+constexpr float kTouchDockPressFillAlpha = 0.26F;
+constexpr float kTouchDockPressInsetPx = 1.5F;
+constexpr float kTouchDockIconScale = 0.26F;
+constexpr float kTouchHamburgerWScale = 1.15F;
+constexpr float kTouchHamburgerStepScale = 0.68F;
+constexpr float kTouchEyeWScale = 1.24F;
+constexpr float kTouchEyeHScale = 0.58F;
+constexpr float kTouchEyePupilScale = 0.24F;
+constexpr float kTouchEyeSlashScale = 0.88F;
+constexpr float kTouchWheelRingScale = 0.92F;
+constexpr float kTouchWheelInnerScale = 0.48F;
+constexpr float kTouchWheelDotScale = 0.18F;
+constexpr float kTouchDockSmallStrokeMinPx = 1.25F;
+constexpr float kTouchFfSpanFrac = 0.16F;
+constexpr float kTouchFfDepthFrac = 0.15F;
+constexpr float kTouchFfShiftFrac = 0.12F;
+constexpr float kTouchPillGlassAlpha = 0.80F;
+constexpr float kTouchFaceGlassAlpha = 0.82F;
+constexpr float kTouchDPadGlassAlpha = 0.74F;
+
+constexpr ui::Color4 kTouchGlassBg{0.055F, 0.068F, 0.095F, 1.0F};
+constexpr ui::Color4 kTouchGlassPressed{0.125F, 0.158F, 0.220F, 1.0F};
+constexpr ui::Color4 kTouchGlassRim{0.82F, 0.87F, 0.96F, 1.0F};
+constexpr ui::Color4 kTouchGlassArm{0.14F, 0.175F, 0.235F, 1.0F};
+constexpr ui::Color4 kTouchGlassPivot{0.035F, 0.045F, 0.065F, 1.0F};
+constexpr ui::Color4 kTouchShadowCol{0.0F, 0.0F, 0.0F, 1.0F};
+constexpr ui::Color4 kTouchSymInk{0.96F, 0.98F, 1.0F, 1.0F};
+constexpr ui::Color4 kTouchPsTriangle{0.28F, 0.88F, 0.64F, 1.0F};
+constexpr ui::Color4 kTouchPsCircle{0.96F, 0.38F, 0.40F, 1.0F};
+constexpr ui::Color4 kTouchPsCross{0.40F, 0.71F, 0.98F, 1.0F};
+constexpr ui::Color4 kTouchPsSquare{0.95F, 0.50F, 0.80F, 1.0F};
 
 [[nodiscard]] std::string_view TouchControlName(platform::TouchControl control) noexcept
 {
@@ -792,11 +849,48 @@ constexpr float kTouchUtilityFadeFloor = 0.32F;
     }
 }
 
+[[nodiscard]] bool IsTouchFaceControl(platform::TouchControl control) noexcept
+{
+    using platform::TouchControl;
+    return control == TouchControl::Triangle || control == TouchControl::Square ||
+           control == TouchControl::Circle || control == TouchControl::Cross;
+}
+
+[[nodiscard]] bool IsTouchDockControl(platform::TouchControl control) noexcept
+{
+    using platform::TouchControl;
+    return control == TouchControl::Menu || control == TouchControl::Toggle ||
+           control == TouchControl::Wheel;
+}
+
+[[nodiscard]] bool IsTouchShoulderControl(platform::TouchControl control) noexcept
+{
+    using platform::TouchControl;
+    return control == TouchControl::L2 || control == TouchControl::L1 ||
+           control == TouchControl::R1 || control == TouchControl::R2;
+}
+
+[[nodiscard]] ui::Color4 FaceButtonColor(platform::TouchControl control) noexcept
+{
+    using platform::TouchControl;
+    switch (control)
+    {
+    case TouchControl::Triangle:
+        return kTouchPsTriangle;
+    case TouchControl::Circle:
+        return kTouchPsCircle;
+    case TouchControl::Square:
+        return kTouchPsSquare;
+    default:
+        return kTouchPsCross;
+    }
+}
+
 void DrawDPadChevron(const ui::Canvas& c, ui::Vec2 tip, ui::Vec2 left, ui::Vec2 right,
                      ui::Color32 col)
 {
-    c.Line(left, tip, col, kTouchLinePx);
-    c.Line(right, tip, col, kTouchLinePx);
+    c.Line(left, tip, col, kTouchChevStrokePx);
+    c.Line(right, tip, col, kTouchChevStrokePx);
 }
 
 void DrawAnalogStickWell(const ui::Canvas& c, const platform::TouchPadController& pad,
@@ -804,7 +898,7 @@ void DrawAnalogStickWell(const ui::Canvas& c, const platform::TouchPadController
 {
     const float tick_inner = radius * kTouchStickTickInnerFrac;
     const float tick_outer = radius * kTouchStickTickOuterFrac;
-    const ui::Color32 tick_col = ui::Color(ui::kTextMuted, kTouchBorderAlpha * opacity);
+    const ui::Color32 tick_col = ui::Color(kTouchGlassRim, kTouchBorderAlpha * opacity);
     c.Line({center.x, center.y - tick_outer}, {center.x, center.y - tick_inner}, tick_col,
            kTouchLinePx);
     c.Line({center.x, center.y + tick_inner}, {center.x, center.y + tick_outer}, tick_col,
@@ -825,42 +919,55 @@ void DrawAnalogStickWell(const ui::Canvas& c, const platform::TouchPadController
                        ui::Color(ui::kAccent, kTouchHighlightAlpha * opacity));
     }
     c.CircleFilled({puck_c.x, puck_c.y + kTouchShadowOffsetPx}, puck_r,
-                   ui::Color(ui::Color4(0.0F, 0.0F, 0.0F, 1.0F), kTouchShadowAlpha * opacity));
+                   ui::Color(kTouchShadowCol, kTouchShadowAlpha * opacity));
     c.CircleFilled(puck_c, puck_r,
-                   ui::Color(pressed ? ui::kCardActive : ui::kCardHover,
+                   ui::Color(pressed ? kTouchGlassPressed : kTouchGlassArm,
                              std::min(1.0F, opacity * kTouchActiveBoost)));
     c.Border(puck_box,
-             ui::Color(pressed ? ui::kAccent : ui::kTextPrimary,
-                       (pressed ? kTouchPressedAlpha : kTouchBorderAlpha) * opacity),
+             ui::Color(pressed ? ui::kAccent : kTouchGlassRim,
+                       (pressed ? kTouchLitBorderAlpha : kTouchBorderAlpha) * opacity),
              kTouchBorderPx, puck_r);
     c.CircleFilled(puck_c, puck_r * kTouchStickCapFrac,
-                   ui::Color(pressed ? ui::kAccent : ui::kBorder, opacity));
+                   ui::Color(pressed ? ui::kAccent : kTouchGlassRim, opacity));
 }
 
 void DrawDPadChevrons(const ui::Canvas& c, ui::Vec2 center, float arm, float radius, bool up,
                       bool down, bool left, bool right, float opacity)
 {
-    const ui::Color32 idle_chev = ui::Color(ui::kTextMuted, kTouchIdleChevAlpha * opacity);
-    const ui::Color32 hi_chev = ui::Color(kHUDBg, std::min(1.0F, opacity * kTouchActiveBoost));
-    const float chev_span = arm * kTouchChevSpanFrac;
-    const float chev_depth = arm * kTouchChevDepthFrac;
-    const float chev_dist = radius * kTouchChevDistFrac;
-    DrawDPadChevron(c, {center.x, center.y - chev_dist - chev_depth},
-                    {center.x - chev_span, center.y - chev_dist + chev_depth},
-                    {center.x + chev_span, center.y - chev_dist + chev_depth},
-                    up ? hi_chev : idle_chev);
-    DrawDPadChevron(c, {center.x, center.y + chev_dist + chev_depth},
-                    {center.x - chev_span, center.y + chev_dist - chev_depth},
-                    {center.x + chev_span, center.y + chev_dist - chev_depth},
-                    down ? hi_chev : idle_chev);
-    DrawDPadChevron(c, {center.x - chev_dist - chev_depth, center.y},
-                    {center.x - chev_dist + chev_depth, center.y - chev_span},
-                    {center.x - chev_dist + chev_depth, center.y + chev_span},
-                    left ? hi_chev : idle_chev);
-    DrawDPadChevron(c, {center.x + chev_dist + chev_depth, center.y},
-                    {center.x + chev_dist - chev_depth, center.y - chev_span},
-                    {center.x + chev_dist - chev_depth, center.y + chev_span},
-                    right ? hi_chev : idle_chev);
+    const ui::Color32 idle_chev = ui::Color(kTouchGlassRim, kTouchIdleChevAlpha * opacity);
+    const ui::Color32 hi_chev = ui::Color(kTouchSymInk, std::min(1.0F, opacity * kTouchInkBoost));
+    const float span = arm * kTouchChevSpanFrac;
+    const float depth = arm * kTouchChevDepthFrac;
+    const float dist = radius * kTouchChevDistFrac;
+    DrawDPadChevron(c, {center.x, center.y - dist - depth},
+                    {center.x - span, center.y - dist + depth},
+                    {center.x + span, center.y - dist + depth}, up ? hi_chev : idle_chev);
+    DrawDPadChevron(c, {center.x, center.y + dist + depth},
+                    {center.x - span, center.y + dist - depth},
+                    {center.x + span, center.y + dist - depth}, down ? hi_chev : idle_chev);
+    DrawDPadChevron(c, {center.x - dist - depth, center.y},
+                    {center.x - dist + depth, center.y - span},
+                    {center.x - dist + depth, center.y + span}, left ? hi_chev : idle_chev);
+    DrawDPadChevron(c, {center.x + dist + depth, center.y},
+                    {center.x + dist - depth, center.y - span},
+                    {center.x + dist - depth, center.y + span}, right ? hi_chev : idle_chev);
+}
+
+void DrawDPadArmSegment(const ui::Canvas& c, const Rect& seg, float round, bool active,
+                        float opacity)
+{
+    if (active)
+    {
+        const Rect glow{seg.x0 - kTouchDPadArmGlowPadPx, seg.y0 - kTouchDPadArmGlowPadPx,
+                        seg.x1 + kTouchDPadArmGlowPadPx, seg.y1 + kTouchDPadArmGlowPadPx};
+        c.Fill(glow, ui::Color(ui::kAccent, kTouchDPadArmGlowAlpha * opacity),
+               round + kTouchDPadArmGlowPadPx);
+        c.Fill(seg, ui::Color(ui::kAccent, kTouchPressedAlpha * opacity), round);
+        return;
+    }
+    c.Fill(seg, ui::Color(kTouchGlassArm, kTouchDPadArmIdleAlpha * opacity), round);
+    c.Border(seg, ui::Color(kTouchGlassRim, kTouchDPadPivotRimAlpha * opacity), kTouchBorderPx,
+             round);
 }
 
 void DrawDPadCrossArms(const ui::Canvas& c, const Rect& r, const platform::TouchPadController& pad,
@@ -868,40 +975,36 @@ void DrawDPadCrossArms(const ui::Canvas& c, const Rect& r, const platform::Touch
 {
     const float arm = r.W() * kTouchDPadArmFrac;
     const float half_arm = arm * kHalf;
-    const float pad_inset = r.W() * kTouchDPadInsetFrac;
-    const Rect vert{center.x - half_arm, r.y0 + pad_inset, center.x + half_arm, r.y1 - pad_inset};
-    const Rect horiz{r.x0 + pad_inset, center.y - half_arm, r.x1 - pad_inset, center.y + half_arm};
-    const ui::Color32 arm_col = ui::Color(ui::kBorder, kTouchBorderAlpha * opacity);
-    const float round = arm * kTouchRoundingFrac;
-    c.Fill(vert, arm_col, round);
-    c.Fill(horiz, arm_col, round);
-
+    const float inner = half_arm + (r.W() * kTouchDPadArmGapFrac);
+    const float inset = r.W() * kTouchDPadInsetFrac;
+    const float round = arm * kTouchDPadArmRoundFrac;
     const auto& btns = pad.State().buttons;
-    const ui::Color32 hi = ui::Color(ui::kAccent, kTouchPressedAlpha * opacity);
     const bool up = btns[static_cast<std::size_t>(PadToken::DpadUp)];
     const bool down = btns[static_cast<std::size_t>(PadToken::DpadDown)];
     const bool left = btns[static_cast<std::size_t>(PadToken::DpadLeft)];
     const bool right = btns[static_cast<std::size_t>(PadToken::DpadRight)];
-    if (up)
-    {
-        c.Fill({vert.x0, vert.y0, vert.x1, center.y - half_arm}, hi, round);
-    }
-    if (down)
-    {
-        c.Fill({vert.x0, center.y + half_arm, vert.x1, vert.y1}, hi, round);
-    }
-    if (left)
-    {
-        c.Fill({horiz.x0, horiz.y0, center.x - half_arm, horiz.y1}, hi, round);
-    }
-    if (right)
-    {
-        c.Fill({center.x + half_arm, horiz.y0, horiz.x1, horiz.y1}, hi, round);
-    }
 
+    // Four separate cardinal arms guarantee zero double-blended overlap at the center.
+    DrawDPadArmSegment(c,
+                       {center.x - half_arm, r.y0 + inset, center.x + half_arm, center.y - inner},
+                       round, up, opacity);
+    DrawDPadArmSegment(c,
+                       {center.x - half_arm, center.y + inner, center.x + half_arm, r.y1 - inset},
+                       round, down, opacity);
+    DrawDPadArmSegment(c,
+                       {r.x0 + inset, center.y - half_arm, center.x - inner, center.y + half_arm},
+                       round, left, opacity);
+    DrawDPadArmSegment(c,
+                       {center.x + inner, center.y - half_arm, r.x1 - inset, center.y + half_arm},
+                       round, right, opacity);
+
+    const float pivot_r = half_arm * kTouchDPadPivotScale;
+    const Rect pivot_box{center.x - pivot_r, center.y - pivot_r, center.x + pivot_r,
+                         center.y + pivot_r};
+    c.CircleFilled(center, pivot_r, ui::Color(kTouchGlassPivot, kTouchDPadPivotAlpha * opacity));
+    c.Border(pivot_box, ui::Color(kTouchGlassRim, kTouchDPadPivotRimAlpha * opacity),
+             kTouchBorderPx, pivot_r);
     DrawDPadChevrons(c, center, arm, radius, up, down, left, right, opacity);
-    c.CircleFilled(center, arm * kTouchDPadCenterFrac,
-                   ui::Color(ui::kCard, kTouchDPadCenterAlpha * opacity));
 }
 
 void DrawTouchDPad(const ui::Canvas& c, const Rect& r, const platform::TouchPadController& pad,
@@ -909,12 +1012,15 @@ void DrawTouchDPad(const ui::Canvas& c, const Rect& r, const platform::TouchPadC
 {
     const float radius = r.W() * kHalf;
     const ui::Vec2 center = r.Centre();
-    const ui::Color4 shell = pressed ? ui::kCardActive : ui::kCard;
+    const ui::Color4 shell = pressed ? kTouchGlassPressed : kTouchGlassBg;
     c.CircleFilled({center.x, center.y + kTouchShadowOffsetPx}, radius,
-                   ui::Color(ui::Color4(0.0F, 0.0F, 0.0F, 1.0F), kTouchShadowAlpha * opacity));
-    c.CircleFilled(center, radius,
-                   ui::Color(shell, (pressed ? kTouchPressedAlpha : 1.0F) * opacity));
-    c.Border(r, ui::Color(pressed ? ui::kAccent : ui::kBorder, kTouchBorderAlpha * opacity),
+                   ui::Color(kTouchShadowCol, kTouchShadowAlpha * opacity));
+    c.CircleFilled(
+        center, radius,
+        ui::Color(shell, (pressed ? kTouchPressedAlpha : kTouchDPadGlassAlpha) * opacity));
+    c.Border(r,
+             ui::Color(pressed ? ui::kAccent : kTouchGlassRim,
+                       (pressed ? kTouchLitBorderAlpha : kTouchBorderAlpha) * opacity),
              kTouchBorderPx, radius);
     if (pad.StickMode() == platform::TouchStickMode::Analog)
     {
@@ -924,77 +1030,244 @@ void DrawTouchDPad(const ui::Canvas& c, const Rect& r, const platform::TouchPadC
     DrawDPadCrossArms(c, r, pad, center, radius, opacity);
 }
 
-ui::Color32 WithAlpha(ui::Color32 rgb, float alpha) noexcept
+void DrawPlayStationSymbol(const ui::Canvas& c, ui::Vec2 center, float sym_r, float stroke,
+                           platform::TouchControl control, ui::Color32 col)
 {
-    constexpr float kByteScale = 255.0F;
-    constexpr ui::Color32 kRgbMask = 0x00FFFFFFU;
-    constexpr unsigned kAlphaShift = 24U;
-    const auto a =
-        static_cast<ui::Color32>(std::lround(std::clamp(alpha, 0.0F, 1.0F) * kByteScale));
-    return (rgb & kRgbMask) | (a << kAlphaShift);
+    using platform::TouchControl;
+    if (control == TouchControl::Triangle)
+    {
+        const float y_off = sym_r * kTouchFaceTriYShift;
+        const float half_base = sym_r * kTouchTriHalfBaseScale;
+        const float base_y = center.y + (sym_r * kTouchTriBaseYScale) + y_off;
+        const std::array<ui::Vec2, 3> pts = {
+            ui::Vec2{center.x, center.y - sym_r + y_off},
+            ui::Vec2{center.x + half_base, base_y},
+            ui::Vec2{center.x - half_base, base_y},
+        };
+        c.Polyline(pts, col, stroke, true);
+        return;
+    }
+    if (control == TouchControl::Circle)
+    {
+        const float r = sym_r * kTouchFaceCircleScale;
+        c.Border({center.x - r, center.y - r, center.x + r, center.y + r}, col, stroke, r);
+        return;
+    }
+    if (control == TouchControl::Square)
+    {
+        const float h = sym_r * kTouchFaceSquareScale;
+        c.Border({center.x - h, center.y - h, center.x + h, center.y + h}, col, stroke,
+                 sym_r * kTouchFaceSquareRound);
+        return;
+    }
+    const float h = sym_r * kTouchFaceCrossScale;
+    c.Line({center.x - h, center.y - h}, {center.x + h, center.y + h}, col, stroke);
+    c.Line({center.x + h, center.y - h}, {center.x - h, center.y + h}, col, stroke);
 }
 
 void DrawTouchFaceButton(const ui::Canvas& c, const Rect& r, platform::TouchControl control,
                          bool pressed, float opacity)
 {
-    using platform::TouchControl;
-    PadToken token = PadToken::South;
-    if (control == TouchControl::Triangle)
-    {
-        token = PadToken::North;
-    }
-    else if (control == TouchControl::Square)
-    {
-        token = PadToken::West;
-    }
-    else if (control == TouchControl::Circle)
-    {
-        token = PadToken::East;
-    }
-    const ui::Chip& icon = PadIcon(token);
+    const ui::Color4 accent = FaceButtonColor(control);
     const ui::Vec2 center = r.Centre();
-    const float radius = std::min(r.W(), r.H()) * kHalf;
-    const ui::Color32 shadow =
-        ui::Color(ui::Color4(0.0F, 0.0F, 0.0F, 1.0F), kTouchShadowAlpha * opacity);
-    c.CircleFilled({center.x, center.y + kTouchShadowOffsetPx}, radius, shadow);
+    const float diameter = std::min(r.W(), r.H());
+    const float radius = diameter * kHalf;
+    c.CircleFilled({center.x, center.y + kTouchShadowOffsetPx}, radius,
+                   ui::Color(kTouchShadowCol, kTouchShadowAlpha * opacity));
     if (pressed)
     {
         c.CircleFilled(center, radius * kTouchFaceHaloScale,
-                       ui::Color(ui::kAccent, kTouchFaceHaloAlpha * opacity));
+                       ui::Color(accent, kTouchFaceHaloAlpha * opacity));
+        c.CircleFilled(center, radius, ui::Color(accent, kTouchFacePressFillAlpha * opacity));
     }
-    const ui::Color32 fill = pressed ? WithAlpha(icon.color, opacity * kTouchActiveBoost)
-                                     : ui::Color(ui::kCard, opacity);
-    const ui::Color32 ink = pressed ? ui::Color(kHUDBg, std::min(1.0F, opacity * kTouchInkBoost))
-                                    : WithAlpha(icon.color, opacity * kTouchActiveBoost);
-    const ui::Color32 edge = pressed ? ui::Color(ui::kAccent, opacity)
-                                     : WithAlpha(icon.color, kTouchBorderAlpha * opacity);
-    c.CircleFilled(center, radius, fill);
-    c.Border(r, edge, kTouchBorderPx, radius);
-    const float font = std::min(r.W(), r.H()) * kTouchFaceFontFrac;
-    const ui::Vec2 sz = c.Measure(icon.text, font, true);
-    c.Text({center.x - (sz.x * kHalf), center.y - (sz.y * kHalf)}, font, ink, icon.text, true);
+    else
+    {
+        c.CircleFilled(center, radius, ui::Color(kTouchGlassBg, kTouchFaceGlassAlpha * opacity));
+    }
+    const ui::Color32 rim =
+        ui::Color(accent, (pressed ? kTouchLitBorderAlpha : kTouchFaceRimAlpha) * opacity);
+    c.Border(r, rim, kTouchFaceRimPx, radius);
+    const float sym_r = diameter * kTouchFaceSymbolFrac * kHalf;
+    const float stroke = std::max(kTouchFaceStrokeMinPx, diameter * kTouchFaceStrokeFrac);
+    const ui::Color32 ink =
+        ui::Color(pressed ? kTouchSymInk : accent, std::min(1.0F, opacity * kTouchInkBoost));
+    DrawPlayStationSymbol(c, center, sym_r, stroke, control, ink);
 }
 
-void DrawTouchWordButton(const ui::Canvas& c, const Rect& r, std::string_view label, bool pressed,
-                         bool active_toggle, float opacity)
+void DrawHamburgerIcon(const ui::Canvas& c, ui::Vec2 center, float span, float stroke,
+                       ui::Color32 col)
 {
-    const float rounding = std::min(r.W(), r.H()) * kTouchRoundingFrac;
+    const float half_w = span * kTouchHamburgerWScale;
+    const float step = span * kTouchHamburgerStepScale;
+    c.Line({center.x - half_w, center.y - step}, {center.x + half_w, center.y - step}, col, stroke);
+    c.Line({center.x - half_w, center.y}, {center.x + half_w, center.y}, col, stroke);
+    c.Line({center.x - half_w, center.y + step}, {center.x + half_w, center.y + step}, col, stroke);
+}
+
+void DrawEyeIcon(const ui::Canvas& c, ui::Vec2 center, float span, float stroke, bool slashed,
+                 ui::Color32 col)
+{
+    const float w = span * kTouchEyeWScale;
+    const float h = span * kTouchEyeHScale;
+    const std::array<ui::Vec2, 6> pts = {
+        ui::Vec2{center.x - w, center.y},
+        ui::Vec2{center.x - (w * kHalf), center.y - h},
+        ui::Vec2{center.x + (w * kHalf), center.y - h},
+        ui::Vec2{center.x + w, center.y},
+        ui::Vec2{center.x + (w * kHalf), center.y + h},
+        ui::Vec2{center.x - (w * kHalf), center.y + h},
+    };
+    c.Polyline(pts, col, stroke, true);
+    c.CircleFilled(center, span * kTouchEyePupilScale, col);
+    if (slashed)
+    {
+        const float s = span * kTouchEyeSlashScale;
+        c.Line({center.x - s, center.y + s}, {center.x + s, center.y - s}, col, stroke);
+    }
+}
+
+void DrawWheelIcon(const ui::Canvas& c, ui::Vec2 center, float span, float stroke, ui::Color32 col)
+{
+    const float ring = span * kTouchWheelRingScale;
+    const float inner = span * kTouchWheelInnerScale;
+    c.Border({center.x - ring, center.y - ring, center.x + ring, center.y + ring}, col, stroke,
+             ring);
+    c.CircleFilled(center, span * kTouchWheelDotScale, col);
+    c.Line({center.x, center.y - ring}, {center.x, center.y - inner}, col, stroke);
+    c.Line({center.x, center.y + inner}, {center.x, center.y + ring}, col, stroke);
+    c.Line({center.x - ring, center.y}, {center.x - inner, center.y}, col, stroke);
+    c.Line({center.x + inner, center.y}, {center.x + ring, center.y}, col, stroke);
+}
+
+void DrawFastForwardIcon(const ui::Canvas& c, const Rect& r, float stroke, ui::Color32 col)
+{
+    const ui::Vec2 center = r.Centre();
+    const float h = r.H();
+    const float span = h * kTouchFfSpanFrac;
+    const float depth = h * kTouchFfDepthFrac;
+    const float shift = h * kTouchFfShiftFrac;
+    for (const float dir : {-1.0F, 1.0F})
+    {
+        const float tip_x = center.x + (dir * shift) + (span * kHalf);
+        const float back_x = tip_x - span;
+        c.Line({back_x, center.y - depth}, {tip_x, center.y}, col, stroke);
+        c.Line({back_x, center.y + depth}, {tip_x, center.y}, col, stroke);
+    }
+}
+
+void DrawTouchDockButton(const ui::Canvas& c, const Rect& r, platform::TouchControl control,
+                         bool shown, bool pressed, float opacity)
+{
+    const float h = r.H();
+    const float rounding = h * kHalf;
+    if (pressed)
+    {
+        const Rect fill_r{r.x0 + kTouchDockPressInsetPx, r.y0 + kTouchDockPressInsetPx,
+                          r.x1 - kTouchDockPressInsetPx, r.y1 - kTouchDockPressInsetPx};
+        c.Fill(fill_r, ui::Color(ui::kAccent, kTouchDockPressFillAlpha * opacity), rounding);
+    }
+    const ui::Vec2 center = r.Centre();
+    const float span = h * kTouchDockIconScale;
+    const float stroke = std::max(kTouchDockSmallStrokeMinPx, h * kTouchFaceStrokeFrac);
+    const ui::Color32 ink =
+        ui::Color(pressed ? ui::kAccent : kTouchSymInk, std::min(1.0F, opacity * kTouchInkBoost));
+    if (control == platform::TouchControl::Menu)
+    {
+        DrawHamburgerIcon(c, center, span, stroke, ink);
+    }
+    else if (control == platform::TouchControl::Toggle)
+    {
+        DrawEyeIcon(c, center, span, stroke, shown, ink);
+    }
+    else
+    {
+        DrawWheelIcon(c, center, span, stroke, ink);
+    }
+}
+
+void DrawTouchCapsuleButton(const ui::Canvas& c, const Rect& r, platform::TouchControl control,
+                            bool pressed, bool active_toggle, float opacity)
+{
+    const float rounding = std::min(r.W(), r.H()) * kHalf;
     const Rect shadow_r{r.x0, r.y0 + kTouchWordShadowOffsetPx, r.x1,
                         r.y1 + kTouchWordShadowOffsetPx};
-    c.Fill(shadow_r, ui::Color(ui::Color4(0.0F, 0.0F, 0.0F, 1.0F), kTouchShadowAlpha * opacity),
-           rounding);
+    c.Fill(shadow_r, ui::Color(kTouchShadowCol, kTouchShadowAlpha * opacity), rounding);
     const bool lit = pressed || active_toggle;
-    const ui::Color4 bg = lit ? ui::kAccentTint : ui::kCard;
-    const ui::Color4 edge = lit ? ui::kAccent : ui::kBorder;
-    c.Fill(r, ui::Color(bg, (pressed ? kTouchPressedAlpha : 1.0F) * opacity), rounding);
+    const ui::Color4 bg = lit ? kTouchGlassPressed : kTouchGlassBg;
+    const ui::Color4 edge = lit ? ui::kAccent : kTouchGlassRim;
+    const float bg_alpha = (pressed ? kTouchPressedAlpha : kTouchPillGlassAlpha) * opacity;
+    c.Fill(r, ui::Color(bg, bg_alpha), rounding);
     c.Border(r, ui::Color(edge, (lit ? kTouchLitBorderAlpha : kTouchBorderAlpha) * opacity),
              kTouchBorderPx, rounding);
-    const float font = std::min(r.W(), r.H()) * kTouchWordFontFrac;
+    const ui::Color32 ink =
+        ui::Color(lit ? ui::kAccent : kTouchSymInk, std::min(1.0F, opacity * kTouchInkBoost));
+    if (control == platform::TouchControl::FastHold)
+    {
+        const float stroke = std::max(kTouchIconStrokeMinPx, r.H() * kTouchFaceStrokeFrac);
+        DrawFastForwardIcon(c, r, stroke, ink);
+        return;
+    }
+    const float font_frac =
+        IsTouchShoulderControl(control) ? kTouchShoulderFontFrac : kTouchSystemFontFrac;
+    const float font = r.H() * font_frac;
+    const std::string_view label = TouchControlLabel(control, true);
     const ui::Vec2 sz = c.Measure(label, font, true);
     const ui::Vec2 center = r.Centre();
-    const ui::Color32 ink = ui::Color(lit ? ui::kAccent : ui::kTextPrimary,
-                                      std::min(1.0F, opacity * kTouchWordInkBoost));
     c.Text({center.x - (sz.x * kHalf), center.y - (sz.y * kHalf)}, font, ink, label, true);
+}
+
+void DrawUtilityDockPlate(const ui::Canvas& c, const platform::TouchPadController& pad,
+                          float opacity)
+{
+    if (opacity <= kTouchMinVisibleAlpha)
+    {
+        return;
+    }
+    constexpr std::size_t kTouchDockItemCount = 3U;
+    constexpr std::array<platform::TouchControl, kTouchDockItemCount> kDock = {
+        platform::TouchControl::Menu,
+        platform::TouchControl::Toggle,
+        platform::TouchControl::Wheel,
+    };
+    std::array<Rect, kTouchDockItemCount> visible{};
+    std::size_t count = 0U;
+    for (const auto ctrl : kDock)
+    {
+        if (pad.Visible(ctrl))
+        {
+            visible[count++] = pad.Layout().Rect(ctrl);
+        }
+    }
+    if (count == 0U)
+    {
+        return;
+    }
+    Rect hull = visible[0];
+    for (std::size_t i = 1U; i < count; ++i)
+    {
+        hull.x0 = std::min(hull.x0, visible[i].x0);
+        hull.y0 = std::min(hull.y0, visible[i].y0);
+        hull.x1 = std::max(hull.x1, visible[i].x1);
+        hull.y1 = std::max(hull.y1, visible[i].y1);
+    }
+    const float pad_x = hull.H() * kTouchDockPadXFrac;
+    const float pad_y = hull.H() * kTouchDockPadYFrac;
+    const Rect plate{hull.x0 - pad_x, hull.y0 - pad_y, hull.x1 + pad_x, hull.y1 + pad_y};
+    const float rounding = plate.H() * kHalf;
+    c.Fill({plate.x0, plate.y0 + kTouchWordShadowOffsetPx, plate.x1,
+            plate.y1 + kTouchWordShadowOffsetPx},
+           ui::Color(kTouchShadowCol, kTouchShadowAlpha * opacity), rounding);
+    c.Fill(plate, ui::Color(kTouchGlassBg, kTouchDockGlassAlpha * opacity), rounding);
+    c.Border(plate, ui::Color(kTouchGlassRim, kTouchDockRimAlpha * opacity), kTouchBorderPx,
+             rounding);
+    const ui::Color32 sep_col = ui::Color(kTouchGlassRim, kTouchDockDividerAlpha * opacity);
+    const float div_h = hull.H() * kTouchDockDividerFrac * kHalf;
+    const float mid_y = hull.Centre().y;
+    for (std::size_t i = 1U; i < count; ++i)
+    {
+        const float div_x = (visible[i - 1U].x1 + visible[i].x0) * kHalf;
+        c.Line({div_x, mid_y - div_h}, {div_x, mid_y + div_h}, sep_col, kTouchDockDividerPx);
+    }
 }
 
 void DrawSingleTouchControl(const ui::Canvas& c, const platform::TouchPadController& pad,
@@ -1015,15 +1288,18 @@ void DrawSingleTouchControl(const ui::Canvas& c, const platform::TouchPadControl
     {
         DrawTouchDPad(c, r, pad, pressed, opacity);
     }
-    else if (control == TouchControl::Triangle || control == TouchControl::Square ||
-             control == TouchControl::Circle || control == TouchControl::Cross)
+    else if (IsTouchFaceControl(control))
     {
         DrawTouchFaceButton(c, r, control, pressed, opacity);
     }
+    else if (IsTouchDockControl(control))
+    {
+        DrawTouchDockButton(c, r, control, pad.Shown(), pressed, opacity);
+    }
     else
     {
-        DrawTouchWordButton(c, r, TouchControlLabel(control, pad.Shown()), pressed,
-                            control == TouchControl::FastHold && fast_forward_active, opacity);
+        DrawTouchCapsuleButton(c, r, control, pressed,
+                               control == TouchControl::FastHold && fast_forward_active, opacity);
     }
 }
 
@@ -1031,8 +1307,10 @@ void DrawTouchControls(const ui::Canvas& c, const platform::TouchPadController& 
                        bool fast_forward_active)
 {
     const float main_opacity = pad.EffectiveOpacity();
+    const float idle_base = pad.BaseOpacity() * pad.IdleDimFactor();
     const float utility_opacity =
-        pad.GamepadConnected() ? std::max(kTouchUtilityFadeFloor, main_opacity) : pad.BaseOpacity();
+        pad.GamepadConnected() ? std::max(kTouchUtilityFadeFloor, main_opacity) : idle_base;
+    DrawUtilityDockPlate(c, pad, utility_opacity);
     for (std::size_t i = 0U; i < platform::kTouchControlCount; ++i)
     {
         const auto control = static_cast<platform::TouchControl>(i);

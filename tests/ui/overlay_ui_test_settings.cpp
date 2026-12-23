@@ -1343,18 +1343,37 @@ void TestTouchGamepadFeaturesAndScroll()
         TouchLayoutInput{.size = screen, .shortcuts = true, .scale = 1.25F, .layout_preset = 1});
     CHECK(compact.Rect(TouchControl::DPad).y1 < standard.Rect(TouchControl::DPad).y1);
     CHECK(big.size >= standard.size);
+    const ui::Rect l1 = standard.Rect(TouchControl::L1);
+    const ui::Rect menu = standard.Rect(TouchControl::Menu);
+    const ui::Rect ff = standard.Rect(TouchControl::FastHold);
+    CHECK(l1.H() < l1.W() * 0.5F);
+    CHECK(menu.H() < l1.H());
+    CHECK(ff.H() < menu.H());
+    CHECK(standard.Rect(TouchControl::Cross).y1 < screen.y - 20.0F);
 
     TouchPadController pad;
     pad.Configure(TouchLayoutInput{.size = screen, .shortcuts = true});
     pad.SetStickMode(TouchStickMode::Analog);
     pad.SetOpacity(0.75F);
     CHECK(std::fabs(pad.BaseOpacity() - 0.75F) < 0.001F);
+    CHECK(pad.AutoDim() && std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F);
+    pad.TickFade(2.0F);
+    CHECK(std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F);
+    pad.TickFade(2.5F);
+    CHECK(std::fabs(pad.IdleDimFactor() - 0.48F) < 0.02F);
+    CHECK(pad.EffectiveOpacity() < pad.BaseOpacity());
     const ui::Rect dpad = pad.Layout().Rect(TouchControl::DPad);
     CHECK(pad.FingerDown(1U, {dpad.x1 - 6.0F, dpad.Centre().y}));
+    CHECK(std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F);
     pad.Latch();
     CHECK(pad.State().left_x > 0.5F && pad.StickOffset().x > 0.5F);
     CHECK(pad.TakeTactilePulse() && !pad.TakeTactilePulse());
     pad.FingerUp(1U);
+
+    pad.SetAutoDim(false);
+    pad.TickFade(10.0F);
+    CHECK(std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F);
+    pad.SetAutoDim(true);
 
     CHECK(pad.FingerDown(2U, pad.Layout().Rect(TouchControl::Cross).Centre()));
     CHECK(pad.TakeTactilePulse() && pad.Pressed(TouchControl::Cross));

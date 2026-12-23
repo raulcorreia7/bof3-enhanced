@@ -492,7 +492,7 @@ LookupConfigLocation(std::string_view id, std::string_view key,
 ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view section,
                                           std::string_view key)
 {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 26> kMap{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 27> kMap{{
         {"gameplay.input_display", "display.hud"},
         {"gameplay.info_panel", "display.hud"},
         {"gameplay.glyph_style", "controls.prompts"},
@@ -507,6 +507,7 @@ ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view 
         {"gameplay.touch_layout", "controls.touch"},
         {"gameplay.touch_stick_mode", "controls.touch"},
         {"gameplay.touch_haptics", "controls.touch"},
+        {"gameplay.touch_auto_dim", "controls.touch"},
         {"gameplay.developer_mode", "system.developer"},
         {"gameplay.loading_turbo", "gameplay.speed"},
         {"gameplay.asset_cache", "gameplay.speed"},

@@ -287,6 +287,7 @@ struct Settings
     int touch_layout = 1;
     int touch_stick_mode = 0;
     bool touch_haptics = true;
+    bool touch_auto_dim = true;
     bool input_display = false;
     bool info_panel = false;
     bool master_alert = false;
