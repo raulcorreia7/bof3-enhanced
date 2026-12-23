@@ -660,6 +660,58 @@ void TestTouchInputStaysDisabledOffMobile()
     input.Close();
 }
 
+void TestTouchVisibilityStateMachine()
+{
+    using platform::TouchVisibilityState;
+    TouchPadController pad;
+    pad.Configure(Input(kSurfaces[0], true));
+    CHECK(pad.VisibilityState() == TouchVisibilityState::Visible);
+    CHECK(pad.Shown());
+
+    // User toggle switches between Visible and HiddenByUser.
+    Press(pad, 1U, TouchControl::Toggle);
+    pad.FingerUp(1U);
+    CHECK(pad.VisibilityState() == TouchVisibilityState::HiddenByUser);
+    CHECK(!pad.Shown());
+    Press(pad, 2U, TouchControl::Toggle);
+    pad.FingerUp(2U);
+    CHECK(pad.VisibilityState() == TouchVisibilityState::Visible);
+
+    // Physical keyboard/mouse hides overlay; genuine touch tap restores it.
+    pad.SetExternalKeyboardMouseActive(true);
+    CHECK(pad.VisibilityState() == TouchVisibilityState::HiddenByExternalInput);
+    CHECK(pad.ExternalInputHidden());
+    pad.TickFade(0.25F);
+    CHECK(pad.EffectiveOpacity() == 0.0F);
+    const core::Vec2 middle = kSurfaces[0].size * 0.5F;
+    (void)pad.FingerDown(3U, middle);
+    pad.FingerUp(3U);
+    CHECK(pad.VisibilityState() == TouchVisibilityState::Visible);
+    CHECK(pad.EffectiveOpacity() > 0.0F);
+
+    // Gamepad connection keeps overlay hidden even across touch taps until disconnected.
+    pad.SetGamepadConnected(true);
+    CHECK(pad.VisibilityState() == TouchVisibilityState::HiddenByExternalInput);
+    pad.SetExternalKeyboardMouseActive(true);
+    (void)pad.FingerDown(4U, middle);
+    pad.FingerUp(4U);
+    CHECK(pad.VisibilityState() == TouchVisibilityState::HiddenByExternalInput);
+    pad.SetGamepadConnected(false);
+    CHECK(pad.VisibilityState() == TouchVisibilityState::Visible);
+}
+
+void TestAnalogTouchStatePreservesVector()
+{
+    TouchPadController pad;
+    pad.Configure(Input(kSurfaces[0], true));
+    pad.SetStickMode(platform::TouchStickMode::Analog);
+    const core::Rect dpad = pad.Layout().Rect(TouchControl::DPad);
+    CHECK(pad.FingerDown(1U, {dpad.x1 - 4.0F, dpad.Centre().y}));
+    pad.Latch();
+    CHECK(pad.State().left_x > 0.5F);
+    pad.FingerUp(1U);
+}
+
 } // namespace
 
 int RunInputHotplugTest()
@@ -672,6 +724,8 @@ int RunInputHotplugTest()
     TestToggleKeepsMenuAndToggle();
     TestMissedFingerIsOneUITap();
     TestBackOpensMenuThenStepsBack();
+    TestTouchVisibilityStateMachine();
+    TestAnalogTouchStatePreservesVector();
     TestTouchInputStaysDisabledOffMobile();
     TestIdleCursorHides();
     TestHotplugKeepsFramesWithinBudget();
