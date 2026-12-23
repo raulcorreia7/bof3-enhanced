@@ -20,9 +20,11 @@ extern "C" uint16_t NativeActiveBattleMagicAbilityID(void);
 #include "sys/sched.h" // NOLINT(misc-include-cleaner)
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
+#include <span>
 #include <utility>
 
 namespace
@@ -166,30 +168,17 @@ bool IsBreathOrBeamAbility(int ability_id)
     }
 }
 
+constexpr std::array<int, 16> kUltimateVisualAbilities = {
+    ABILITY_METEOR_STRIKE, ABILITY_METEOR_STRIKE_2, ABILITY_RAGNAROK,  ABILITY_RAGNAROK_SKILL,
+    ABILITY_INFERNO,       ABILITY_INFERNO_SKILL,   ABILITY_BLIZZARD,  ABILITY_BLIZZARD_SKILL,
+    ABILITY_MYOLLNIR,      ABILITY_MYOLLNIR_SKILL,  ABILITY_QUAKE,     ABILITY_QUAKE_SKILL,
+    ABILITY_TSUNAMI,       ABILITY_HOLOCAUST,       ABILITY_LAVABURST, ABILITY_CORONA,
+};
+
 bool IsUltimateVisualAbility(int ability_id)
 {
-    switch (ability_id)
-    {
-    case ABILITY_METEOR_STRIKE:
-    case ABILITY_METEOR_STRIKE_2:
-    case ABILITY_RAGNAROK:
-    case ABILITY_RAGNAROK_SKILL:
-    case ABILITY_INFERNO:
-    case ABILITY_INFERNO_SKILL:
-    case ABILITY_BLIZZARD:
-    case ABILITY_BLIZZARD_SKILL:
-    case ABILITY_MYOLLNIR:
-    case ABILITY_MYOLLNIR_SKILL:
-    case ABILITY_QUAKE:
-    case ABILITY_QUAKE_SKILL:
-    case ABILITY_TSUNAMI:
-    case ABILITY_HOLOCAUST:
-    case ABILITY_LAVABURST:
-    case ABILITY_CORONA:
-        return true;
-    default:
-        return false;
-    }
+    const std::span<const int> table{kUltimateVisualAbilities};
+    return std::ranges::find(table, ability_id) != table.end();
 }
 
 uint8_t ResolveAbilityFlavor(int ability_id, const volatile Ability& ab)

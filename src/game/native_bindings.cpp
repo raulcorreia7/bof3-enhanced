@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <utility>
 
 extern "C"
@@ -493,49 +494,48 @@ extern "C"
         kBmagicTempest = 0x1BCU, // magic223
     };
 
+    static constexpr std::array<uint32_t, 30> kNonLuminousBattleMagicModules = {
+        // Targeting, scanning, mental, status, and taunt effects.
+        kBmagicDreamBreath,
+        kBmagicIdentify,
+        kBmagicInfluence,
+        kBmagicSilence,
+        kBmagicSleep,
+        kBmagicHypnotize,
+        kBmagicNoting,
+        kBmagicIntimidate,
+        // Poison, gas, spores, and sticky/slowing effects.
+        kBmagicChlorine,
+        kBmagicPollen,
+        kBmagicMolasses,
+        kBmagicVenom,
+        // Non-emitting wind and water effects.
+        kBmagicTornado,
+        kBmagicTsunami,
+        kBmagicCyclone,
+        kBmagicTyphoon,
+        kBmagicTempest,
+        // Darkness, shadow, curse, and death effects.
+        kBmagicEvilEye,
+        kBmagicSuddenDeath,
+        kBmagicDeath,
+        kBmagicShadowBreath,
+        kBmagicDoomBreath,
+        kBmagicGloom,
+        // Physical strikes and stances.
+        kBmagicSnap,
+        kBmagicDisembowel,
+        kBmagicBonebreak,
+        kBmagicCounter,
+        kBmagicUtmostAttack,
+        kBmagicMightyChop,
+        kBmagicTimedBlow,
+    };
+
     static bool IsNonLuminousBattleMagicModule(uint32_t module_id)
     {
-        switch (module_id)
-        {
-        // Targeting, scanning, mental, status, and taunt effects.
-        case kBmagicDreamBreath:
-        case kBmagicIdentify:
-        case kBmagicInfluence:
-        case kBmagicSilence:
-        case kBmagicSleep:
-        case kBmagicHypnotize:
-        case kBmagicNoting:
-        case kBmagicIntimidate:
-        // Poison, gas, spores, and sticky/slowing effects.
-        case kBmagicChlorine:
-        case kBmagicPollen:
-        case kBmagicMolasses:
-        case kBmagicVenom:
-        // Non-emitting wind and water effects.
-        case kBmagicTornado:
-        case kBmagicTsunami:
-        case kBmagicCyclone:
-        case kBmagicTyphoon:
-        case kBmagicTempest:
-        // Darkness, shadow, curse, and death effects.
-        case kBmagicEvilEye:
-        case kBmagicSuddenDeath:
-        case kBmagicDeath:
-        case kBmagicShadowBreath:
-        case kBmagicDoomBreath:
-        case kBmagicGloom:
-        // Physical strikes and stances.
-        case kBmagicSnap:
-        case kBmagicDisembowel:
-        case kBmagicBonebreak:
-        case kBmagicCounter:
-        case kBmagicUtmostAttack:
-        case kBmagicMightyChop:
-        case kBmagicTimedBlow:
-            return true;
-        default:
-            return false;
-        }
+        const std::span<const uint32_t> table{kNonLuminousBattleMagicModules};
+        return std::ranges::find(table, module_id) != table.end();
     }
 
     static bool ValidBattleScreenPos(int16_t x, int16_t y) noexcept
@@ -914,34 +914,64 @@ extern "C"
         return true;
     }
 
+    static bool IsWorldBackdropRoot(const void* root)
+    {
+        return g_SysThreads[0].entry == Game_UpdateMain && g_GfxCurrentBuffer &&
+               root == &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP];
+    }
+
+    static bool HasFieldFrame()
+    {
+        return ((g_FrameCount - s_field_owners_frame) <= 1U && s_field_owner_count > 0U) ||
+               (Port_HasRecentFieldCameraFrame(g_FrameCount) != 0);
+    }
+
+    static bool IsMenuModeOverField()
+    {
+        return g_GameMode == GAME_MODE_MENU || g_GameMode == GAME_MODE_ABILITY_MENU ||
+               g_GameMode == GAME_MODE_SHISU;
+    }
+
+    static bool IsFieldRenderMode()
+    {
+        switch (g_GameMode)
+        {
+        case GAME_MODE_FIELD:
+        case GAME_MODE_MESSAGE:
+        case GAME_MODE_CAMERA_LOOK:
+        case GAME_MODE_SHOP:
+        case GAME_MODE_SCENE_CAMERA:
+        case GAME_MODE_AREA_LOAD:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    static const void* PopulateFishingEnvironment(FieldEnvironment* environment)
+    {
+        environment->region = SceneWater;
+        environment->frame = g_FrameCount;
+        environment->active_bmagic_id = 0U;
+        UpdateWeatherAndClock(environment, 0, 0);
+        return &g_GfxCurrentBuffer->ot[GFX_LAYER_BATTLE_SCENE];
+    }
+
     const void* WorldEnd(const void* root, FieldEnvironment* environment)
     {
-        if (g_SysThreads[0].entry != Game_UpdateMain || !g_GfxCurrentBuffer ||
-            root != &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP])
+        if (!IsWorldBackdropRoot(root))
         {
             return nullptr;
         }
         if (g_GameMode == GAME_MODE_FISHING)
         {
-            environment->region = SceneWater;
-            environment->frame = g_FrameCount;
-            environment->active_bmagic_id = 0U;
-            UpdateWeatherAndClock(environment, 0, 0);
-            return &g_GfxCurrentBuffer->ot[GFX_LAYER_BATTLE_SCENE];
+            return PopulateFishingEnvironment(environment);
         }
-        const int has_field_frame =
-            ((g_FrameCount - s_field_owners_frame) <= 1U && s_field_owner_count > 0U) ||
-            (Port_HasRecentFieldCameraFrame(g_FrameCount) != 0);
         const int world_menu_fade =
-            (g_GameMode == GAME_MODE_MENU || g_GameMode == GAME_MODE_ABILITY_MENU ||
-             g_GameMode == GAME_MODE_SHISU) &&
-            g_GameEntrySubstate != 1 && has_field_frame;
+            IsMenuModeOverField() && g_GameEntrySubstate != 1 && HasFieldFrame();
         const int battle_transition =
             g_GameMode == GAME_MODE_BATTLE && g_GameEntrySubstate != kBattleUpdateStep;
-        if (g_GameMode == GAME_MODE_FIELD || g_GameMode == GAME_MODE_MESSAGE ||
-            g_GameMode == GAME_MODE_CAMERA_LOOK || g_GameMode == GAME_MODE_SHOP ||
-            g_GameMode == GAME_MODE_SCENE_CAMERA || g_GameMode == GAME_MODE_AREA_LOAD ||
-            world_menu_fade || battle_transition)
+        if (IsFieldRenderMode() || world_menu_fade || battle_transition)
         {
             return PopulateFieldEnvironment(environment, world_menu_fade);
         }
