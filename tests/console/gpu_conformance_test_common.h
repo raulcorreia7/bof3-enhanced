@@ -608,6 +608,7 @@ void TestRenderOverridesAndCompanionPbr();
 void TestBattleOcclusionRevealAndOverdraw();
 void TestZLayerIsolationAndWeather();
 void TestModernShadersAndSceneDepth();
+void TestComposabilityAndMicroFxMatrix();
 void TestShaderHotReloadAtomicSwap();
 void TestRuntimeSimdParity();
 

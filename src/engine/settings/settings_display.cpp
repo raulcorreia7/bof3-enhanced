@@ -76,7 +76,7 @@ void SetLookPresetField(Settings& s, int v)
     ApplyLookPreset(s, v);
 }
 
-constexpr std::array<ChoiceOption, 8> kOutputFilterChoices = {{
+constexpr std::array<ChoiceOption, 9> kOutputFilterChoices = {{
     {"sharp_bilinear", "Sharp Bilinear", static_cast<int>(platform::OutputFilter::SharpBilinear)},
     {"nearest", "Nearest", static_cast<int>(platform::OutputFilter::Nearest)},
     {"bilinear", "Bilinear", static_cast<int>(platform::OutputFilter::Bilinear)},
@@ -85,13 +85,24 @@ constexpr std::array<ChoiceOption, 8> kOutputFilterChoices = {{
     {"lanczos", "Lanczos", static_cast<int>(platform::OutputFilter::Lanczos)},
     {"cas", "Sharpen (CAS)", static_cast<int>(platform::OutputFilter::Cas)},
     {"fsr1", "AMD FSR 1", static_cast<int>(platform::OutputFilter::Fsr1)},
+    {"pixel_art_smooth", "Pixel Art Smooth",
+     static_cast<int>(platform::OutputFilter::PixelArtSmooth)},
 }};
 
-constexpr std::array<ChoiceOption, 4> kTexFilterChoices = {{
+constexpr std::array<ChoiceOption, 5> kTexFilterChoices = {{
     {"nearest", "Nearest", static_cast<int>(platform::TextureFilter::Nearest)},
     {"bilinear", "Bilinear", static_cast<int>(platform::TextureFilter::Bilinear)},
     {"sharp_bilinear", "Sharp Bilinear", static_cast<int>(platform::TextureFilter::SharpBilinear)},
     {"pixel_art_aa", "Pixel Art AA", static_cast<int>(platform::TextureFilter::PixelArtAA)},
+    {"pixel_art_smooth", "Pixel Art Smooth",
+     static_cast<int>(platform::TextureFilter::PixelArtSmooth)},
+}};
+
+constexpr std::array<ChoiceOption, 4> kPixelArtSmoothingChoices = {{
+    {"off", "Off", 0},
+    {"subtle", "Subtle", 1},
+    {"balanced", "Balanced", 2},
+    {"strong", "Strong", 3},
 }};
 
 constexpr std::array<ChoiceOption, 5> kTexScaleChoices = {{
@@ -402,7 +413,7 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Output scaling filter (sharp_bilinear, nearest, bilinear, bicubic, pixel_art_aa, "
-                "lanczos, cas, or fsr1)",
+                "lanczos, cas, fsr1, or pixel_art_smooth)",
         .menu_help = "Choose how smooth or sharp the scaled image looks.",
         .default_int = static_cast<int>(platform::OutputFilter::Nearest),
         .choices = kOutputFilterChoices,
@@ -420,12 +431,30 @@ constexpr auto kDisplaySettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Texture sampling filter for 3D, sprites, and 2D (nearest, bilinear, "
-                "sharp_bilinear, or pixel_art_aa)",
+                "sharp_bilinear, pixel_art_aa, or pixel_art_smooth)",
         .menu_help = "Blend texture pixels for a smoother look or keep them sharp.",
         .default_int = static_cast<int>(platform::TextureFilter::Nearest),
         .choices = kTexFilterChoices,
         .get_int = &GetIntField<&Settings::tex_3d_filter>,
         .set_int = &SetIntField<&Settings::tex_3d_filter>,
+    },
+    {
+        .id = "video.pixel_art_smoothing",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "pixel_art_smoothing",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Pixel Art Smoothing",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Analytical 3x3 diagonal corner-rounding for sprites and pixel-art textures "
+                "(off, subtle, balanced, or strong).",
+        .menu_help = "Round diagonal stair-steps on sprites while preserving crisp 1px details.",
+        .default_int = 0,
+        .choices = kPixelArtSmoothingChoices,
+        .get_int = &GetIntField<&Settings::pixel_art_smoothing>,
+        .set_int = &SetIntField<&Settings::pixel_art_smoothing>,
     },
     {
         .id = "video.texture_scale",

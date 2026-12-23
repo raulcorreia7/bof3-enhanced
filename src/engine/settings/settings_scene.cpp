@@ -151,6 +151,9 @@ struct ScenePreset
     int spell_particles = 0;
     int spell_geometry_polish = 0;
     int gi_bounce = 0;
+    int character_micro_fx = 0;
+    int transition_polish = 0;
+    int reactive_world_light = 0;
 };
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
@@ -162,9 +165,11 @@ constexpr std::array<ScenePreset, 13> kScenePresets = {{
     // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, and surface detail.
     {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 2, 0, 0, 0, 0},
     // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, detail, and sheen.
-    {3, 65, 80, 80, 0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0, 1, 0, 0},
+    {3, 65, 80, 80,    0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
+     1, 0,  0,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,     0, 0, 1},
     // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
-    {4, 75, 90, 85, 7, 0, 5, 2, 0, 4, 2, 2, true, 0, 0, 2, 2, 0, 2, 2},
+    {4, 75, 90, 85,    7, 0, 5, 2, 0, 4, 2, 2, true, 0, 0, 2, 2,
+     0, 2,  2,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,    0, 0, 2},
     // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
     {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 0, 0, 2, 2, 2, 0, 2},
     // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
@@ -178,10 +183,11 @@ constexpr std::array<ScenePreset, 13> kScenePresets = {{
     // 10: Rainy Evening, twilight rain streaks + cool tone + mist.
     {3, 70, 85, 80, 3, 2, 2, 2, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 11: Eye Candy (Remaster+), full opt-in lighting and polish with authentic palette.
-    {2, 65, 80, 75, 0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0, 1, 0, 1, true, 2, 2, 2, 2, 1},
+    {2, 65, 80, 75,   0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
+     1, 0,  1,  true, 2, 2, 2, 2, 1, 0, 0, 0, 0,     1, 2, 1},
     // 12: Yoshikawa HD-2D (Experimental), warm cel-inked sprite lighting + multi-bounce GI.
-    {3, 65, 80, 75, 0, 0,    0, 0, 0, 2, 1, 0, false, 0, 0,
-     0, 0,  0,  0,  1, true, 2, 1, 0, 1, 0, 2, 2,     2, 2},
+    {3, 65, 80, 75,   0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 0, 0,
+     0, 0,  1,  true, 2, 1, 0, 1, 0, 2, 2, 2, 2,     2, 2, 2},
 }};
 #else
 constexpr std::array<ScenePreset, 9> kScenePresets = {{
@@ -192,18 +198,21 @@ constexpr std::array<ScenePreset, 9> kScenePresets = {{
     // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, and surface detail.
     {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 2, 0, 0, 0, 0},
     // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, detail, and sheen.
-    {3, 65, 80, 80, 0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0, 1, 0, 0},
+    {3, 65, 80, 80,    0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
+     1, 0,  0,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,     0, 0, 1},
     // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
-    {4, 75, 90, 85, 7, 0, 5, 2, 0, 4, 2, 2, true, 0, 0, 2, 2, 0, 2, 2},
+    {4, 75, 90, 85,    7, 0, 5, 2, 0, 4, 2, 2, true, 0, 0, 2, 2,
+     0, 2,  2,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,    0, 0, 2},
     // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
     {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 0, 0, 2, 2, 2, 0, 2},
     // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
     {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 0, 0, 2, 2, 2, 2, 2},
     // 7: Eye Candy (Remaster+), full opt-in lighting and polish with authentic palette.
-    {2, 65, 80, 75, 0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0, 1, 0, 1, true, 2, 2, 2, 2, 1},
+    {2, 65, 80, 75,   0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
+     1, 0,  1,  true, 2, 2, 2, 2, 1, 0, 0, 0, 0,     1, 2, 1},
     // 8: Yoshikawa HD-2D (Experimental), warm cel-inked sprite lighting + multi-bounce GI.
-    {3, 65, 80, 75, 0, 0,    0, 0, 0, 2, 1, 0, false, 0, 0,
-     0, 0,  0,  0,  1, true, 2, 1, 0, 1, 0, 2, 2,     2, 2},
+    {3, 65, 80, 75,   0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 0, 0,
+     0, 0,  1,  true, 2, 1, 0, 1, 0, 2, 2, 2, 2,     2, 2, 2},
 }};
 #endif
 
@@ -252,6 +261,9 @@ void SetScenePreset(Settings& s, int value)
     s.spell_particles = p.spell_particles;
     s.spell_geometry_polish = p.spell_geometry_polish;
     s.gi_bounce = p.gi_bounce;
+    s.character_micro_fx = p.character_micro_fx;
+    s.transition_polish = p.transition_polish;
+    s.reactive_world_light = p.reactive_world_light;
 }
 
 bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_levels) noexcept
@@ -265,7 +277,10 @@ bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_leve
         s.dynamic_caustics == p.dynamic_caustics && s.spell_impact_fx == p.spell_impact_fx &&
         s.cinematic_vignette == p.cinematic_vignette && s.sprite_lighting == p.sprite_lighting &&
         s.spell_particles == p.spell_particles &&
-        s.spell_geometry_polish == p.spell_geometry_polish && s.gi_bounce == p.gi_bounce;
+        s.spell_geometry_polish == p.spell_geometry_polish && s.gi_bounce == p.gi_bounce &&
+        s.character_micro_fx == p.character_micro_fx &&
+        s.transition_polish == p.transition_polish &&
+        s.reactive_world_light == p.reactive_world_light;
     const bool same_fx =
         s.ambient_particles == p.ambient_particles && s.ambient_occlusion == p.ambient_occlusion &&
         s.rim_lighting == p.rim_lighting && s.light_shafts == p.light_shafts &&
@@ -916,6 +931,57 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::footstep_particles>,
         .set_int = &SetIntField<&Settings::footstep_particles>,
+    },
+    {
+        .id = "video.character_micro_fx",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "character_micro_fx",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Character Micro FX",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Subtle jewel-tone sprite highlight glints, breathing rim sheen, and micro motes "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::character_micro_fx>,
+        .set_int = &SetIntField<&Settings::character_micro_fx>,
+    },
+    {
+        .id = "video.transition_polish",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "transition_polish",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Transition Polish",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Smooth fade easing, sub-5-bit debanding, and highlight damping during transitions "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::transition_polish>,
+        .set_int = &SetIntField<&Settings::transition_polish>,
+    },
+    {
+        .id = "video.reactive_world_light",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "reactive_world_light",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Reactive World Light",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Subtle breathing light, player-proximity sprite fill, and drifting godrays "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::reactive_world_light>,
+        .set_int = &SetIntField<&Settings::reactive_world_light>,
     },
     {
         .id = "video.display_effect",

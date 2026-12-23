@@ -128,7 +128,8 @@ void RunCmaa2Pass(SDL_GPUCommandBuffer* cmd, PassSource& src)
     src = {blend_tex, dst, w, h};
 }
 
-void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int intensity)
+void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int intensity,
+                  float bloom_damp = 1.0F)
 {
     constexpr float kBloomThreshold = 0.80F;
     constexpr float kBloomStrength = 0.14F;
@@ -166,7 +167,8 @@ void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int intensity)
     DrawFullscreenPass(cmd, p1, t1, false, r1, t0, u1);
     constexpr float kBloomRadiusBase = 0.80F;
     constexpr float kBloomRadiusGain = 0.20F;
-    PresentUbo uup = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, kBloomStrength * scale);
+    PresentUbo uup =
+        MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, kBloomStrength * scale * bloom_damp);
     uup.disp_h = kBloomRadius * (kBloomRadiusBase + (kBloomRadiusGain * scale));
     auto* linear = ActiveGPU().res.linear_sampler.Get();
     const std::array<SDL_GPUTextureSamplerBinding, 2> bindings = {
@@ -771,6 +773,13 @@ SDL_GPUTexture* ResolveSceneDepthTex(SDL_GPUCommandBuffer* cmd, bool midpoint, s
     return has_depth ? tex : EnsureDepthFallbackTex(cmd);
 }
 
+float ReactiveWorldLightScalar(const GPUContext& gpu) noexcept
+{
+    return gpu.present.flash_reduction
+               ? 0.0F
+               : EffectIntensityScalar(gpu.present.light_controls.reactive_world_light);
+}
+
 SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
                                SDL_GPUTexture* src, SDL_GPUTexture* mask, SDL_GPUTexture* light,
                                SDL_GPUTexture* depth_tex, float sun_phase, float cam_yaw,
@@ -817,7 +826,7 @@ SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
                        atmo.shaft_strength.value_or(1.0F) * shaft_mul,
                        atmo.sun_azimuth.value_or(0.0F), atmo.sun_azimuth.has_value() ? 1.0F : 0.0F},
         .shadow_params = {atmo.shadow_strength.value_or(1.0F), atmo.shadow_softness.value_or(1.0F),
-                          ao_rad, 0.0F},
+                          ao_rad, ReactiveWorldLightScalar(gpu)},
     };
     DrawFullscreenPassUbos(cmd, pipe, target, false, view.rect, inputs, &ubo,
                            static_cast<Uint32>(sizeof(ubo)), &mod_ubo,
@@ -850,11 +859,16 @@ constexpr float WeatherWetness(int weather) noexcept
 }
 
 void FillEyeCandyUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
-                           const FieldEnvironment& field) noexcept
+                           const FieldEnvironment& field, float fade) noexcept
 {
     constexpr float kEyeCandyFrameTimeScale = 0.05F;
     const auto& lc = gpu.present.light_controls;
     const bool muted = gpu.present.flash_reduction;
+    constexpr std::size_t kTransitionPolishSlot = 2U;
+    constexpr std::size_t kSceneFadeSlot = 3U;
+    ubo.depth_wet_params[kTransitionPolishSlot] =
+        EffectIntensityScalar(gpu.present.post_effects.transition_polish);
+    ubo.depth_wet_params[kSceneFadeSlot] = std::clamp(fade, 0.0F, 1.0F);
     ubo.eye_candy_params = {EffectIntensityScalar(lc.contact_shadows),
                             EffectIntensityScalar(lc.pbr_micro_relief),
                             EffectIntensityScalar(lc.dynamic_caustics),
@@ -864,12 +878,13 @@ void FillEyeCandyUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
                           IsBattle(field.region) ? 1.0F : 0.0F, muted ? 1.0F : 0.0F};
     ubo.yoshikawa_params = {EffectIntensityScalar(lc.sprite_lighting),
                             muted ? 0.0F : EffectIntensityScalar(lc.spell_geometry_polish),
-                            EffectIntensityScalar(lc.gi_bounce), 0.0F};
+                            EffectIntensityScalar(lc.gi_bounce),
+                            muted ? 0.0F : EffectIntensityScalar(lc.character_micro_fx)};
 }
 
 LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const FieldEnvironment& field,
-                                               float sun_phase, bool has_mat_buf, bool has_depth,
-                                               const RenderAtmosphereOverride& atmo)
+                                               float sun_phase, float fade, bool has_mat_buf,
+                                               bool has_depth, const RenderAtmosphereOverride& atmo)
 {
     constexpr float kTwoPi = 6.28318530718F;
     const float sun_az = atmo.sun_azimuth.value_or(sun_phase >= 0.0F ? sun_phase * kTwoPi : 0.95F);
@@ -903,12 +918,12 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
                         atmo.ao_strength.value_or(1.0F) * ao_mul, emissive_gain,
                         HasRenderMaterialOverrides() ? 1.0F : 0.0F},
         .sun_dir_pad = {std::cos(sun_az), std::sin(sun_az), has_mat_buf ? 1.0F : 0.0F,
-                        IsBattle(field.region) ? 1.0F : 0.0F},
+                        ReactiveWorldLightScalar(gpu)},
         .hdr_shadow_params = {hdr_headroom, atmo.shadow_strength.value_or(1.0F),
                               atmo.shadow_softness.value_or(1.0F), emissive_gain},
         .depth_wet_params = {wetness, has_depth ? 1.0F : 0.0F, 0.0F, 0.0F},
     };
-    FillEyeCandyUboFields(ubo, gpu, field);
+    FillEyeCandyUboFields(ubo, gpu, field, fade);
     return ubo;
 }
 
@@ -963,7 +978,7 @@ void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightVi
                                                                  {mat_tex, sampler},
                                                                  {depth_tex, sampler}}};
     const LightCompositeModUbo mod_ubo =
-        BuildLightCompositeModUbo(gpu, field, sun_phase, has_mat_buf, has_depth, atmo);
+        BuildLightCompositeModUbo(gpu, field, sun_phase, fade, has_mat_buf, has_depth, atmo);
     DrawFullscreenPassUbos(cmd, pipe, target, false, capped, inputs, &view.ubo,
                            static_cast<Uint32>(sizeof(view.ubo)), &mod_ubo,
                            static_cast<Uint32>(sizeof(mod_ubo)));
@@ -1140,11 +1155,23 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
     src = {target, capped, w, h};
 }
 
+float EaseSceneFade(float t, int transition_polish) noexcept
+{
+    constexpr float kHermiteA = 3.0F;
+    constexpr float kHermiteB = 2.0F;
+    if (transition_polish > 0)
+    {
+        return t * t * (kHermiteA - (kHermiteB * t));
+    }
+    return t;
+}
+
 float UpdateSceneFade(GPUContext& gpu, SceneEnvironment region) noexcept
 {
     const std::uint64_t tick = CurrentVideoTick();
     constexpr std::uint64_t kMaxFadeGap = 60U;
     constexpr float kFadePerTick = 0.125F;
+    constexpr float kPolishFadePerTick = 0.095F;
     constexpr float kTransitionFadeFloor = 0.25F;
     if (!gpu.present.scene_fade_valid)
     {
@@ -1160,15 +1187,12 @@ float UpdateSceneFade(GPUContext& gpu, SceneEnvironment region) noexcept
     if (tick > gpu.present.scene_fade_tick)
     {
         const std::uint64_t dt = tick - gpu.present.scene_fade_tick;
-        if (prev_out != cur_out && dt <= kMaxFadeGap)
-        {
-            gpu.present.scene_fade = std::min(gpu.present.scene_fade, kTransitionFadeFloor);
-        }
-        else
-        {
-            gpu.present.scene_fade =
-                std::min(1.0F, gpu.present.scene_fade + (static_cast<float>(dt) * kFadePerTick));
-        }
+        const bool crossed = prev_out != cur_out && dt <= kMaxFadeGap;
+        const float rate =
+            gpu.present.post_effects.transition_polish > 0 ? kPolishFadePerTick : kFadePerTick;
+        gpu.present.scene_fade =
+            crossed ? std::min(gpu.present.scene_fade, kTransitionFadeFloor)
+                    : std::min(1.0F, gpu.present.scene_fade + (static_cast<float>(dt) * rate));
         gpu.present.scene_fade_tick = tick;
         gpu.present.scene_fade_region = region;
     }
@@ -1178,7 +1202,7 @@ float UpdateSceneFade(GPUContext& gpu, SceneEnvironment region) noexcept
         gpu.present.scene_fade_tick = tick;
         gpu.present.scene_fade_region = region;
     }
-    return gpu.present.scene_fade;
+    return EaseSceneFade(gpu.present.scene_fade, gpu.present.post_effects.transition_polish);
 }
 
 void RunBattleOcclusionReveal(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightView& view,
@@ -1474,7 +1498,9 @@ void RunLayerCompositePass(SDL_GPUCommandBuffer* cmd, PassSource& cur,
         .tex_size = {static_cast<float>(std::max(1U, cur.tex_w)),
                      static_cast<float>(std::max(1U, cur.tex_h))},
         .flags = {static_cast<float>(has_ui), static_cast<float>(has_top)},
-        .mode_info = {static_cast<float>(mode), 0.0F, 0.0F, 0.0F},
+        .mode_info = {static_cast<float>(mode),
+                      EffectIntensityScalar(gpu.present.post_effects.transition_polish),
+                      gpu.present.HdrActive() ? 1.0F : 0.0F, 0.0F},
     };
     const std::array<SDL_GPUTextureSamplerBinding, 3> bindings = {{
         {cur.tex, gpu.res.linear_sampler.Get()},
@@ -1510,7 +1536,8 @@ void EmitWideLayerFlattenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline
         .tex_size = {static_cast<float>(std::max(1U, gpu.targets.wide_target_w)),
                      static_cast<float>(std::max(1U, gpu.targets.wide_target_h))},
         .flags = {static_cast<float>(ui_tex != nullptr), static_cast<float>(top_tex != nullptr)},
-        .mode_info = {0.0F, 0.0F, 0.0F, 0.0F},
+        .mode_info = {0.0F, EffectIntensityScalar(gpu.present.post_effects.transition_polish),
+                      gpu.present.HdrActive() ? 1.0F : 0.0F, 0.0F},
     };
     const std::array<SDL_GPUTextureSamplerBinding, 3> bindings = {{
         {gpu.targets.wide_dst.Get(), gpu.res.sampler.Get()},
@@ -1596,7 +1623,9 @@ RenderPassPlan BuildSceneLightingPlan(const GPUContext& gpu, const FieldEnvironm
     const auto& lc = gpu.present.light_controls;
     const bool has_eye_candy = lc.contact_shadows != 0 || lc.pbr_micro_relief != 0 ||
                                lc.dynamic_caustics != 0 || lc.sprite_lighting != 0 ||
-                               lc.gi_bounce != 0 ||
+                               lc.gi_bounce != 0 || lc.character_micro_fx != 0 ||
+                               (lc.reactive_world_light != 0 && !gpu.present.flash_reduction) ||
+                               gpu.present.post_effects.transition_polish != 0 ||
                                ((lc.spell_impact_fx != 0 || lc.spell_geometry_polish != 0) &&
                                 !gpu.present.flash_reduction);
     return ResolveRenderPassPlan({
@@ -1669,6 +1698,103 @@ void MaybeEmitBattleSpellParticles(const GPUContext& gpu, const FieldEnvironment
     });
 }
 
+struct MicroMoteSpec
+{
+    float origin_y = 0.0F;
+    float spread_x = 0.0F;
+    float spread_y = 0.0F;
+    float speed = 0.0F;
+    float size = 0.0F;
+    float life_sec = 0.0F;
+    float emissive = 0.0F;
+    std::uint32_t color_rgb = 0U;
+};
+
+void EmitCharacterMicroMote(ParticleKind kind, std::size_t count,
+                            const MicroMoteSpec& spec) noexcept
+{
+    constexpr float kMicroOriginX = 0.50F;
+    (void)EmitParticles({
+        .kind = kind,
+        .layer = ParticleLayer::Effect,
+        .count = count,
+        .origin_x = kMicroOriginX,
+        .origin_y = spec.origin_y,
+        .spread_x = spec.spread_x,
+        .spread_y = spec.spread_y,
+        .speed = spec.speed,
+        .size = spec.size,
+        .life_sec = spec.life_sec,
+        .emissive = spec.emissive,
+        .color_rgb = spec.color_rgb,
+    });
+}
+
+void EmitBattleMicroMote(std::uint64_t tick, std::uint16_t bmagic_id, int level) noexcept
+{
+    constexpr int kMaxBattleMotes = 3;
+    constexpr std::uint32_t kGlintBattleColor = 0xFFF2C8U;
+    constexpr std::uint32_t kAuraBattleColor = 0xAEE8FFU;
+    constexpr MicroMoteSpec kBattleGlint{0.54F, 0.24F, 0.14F, 0.08F,
+                                         0.85F, 0.90F, 0.55F, kGlintBattleColor};
+    constexpr MicroMoteSpec kBattleAura{0.54F, 0.24F, 0.14F, 0.08F,
+                                        0.85F, 0.90F, 0.40F, kAuraBattleColor};
+    const bool glint = (bmagic_id != 0U) || ((tick & 1U) != 0U);
+    EmitCharacterMicroMote(glint ? ParticleKind::ShimmerGlint : ParticleKind::AuraMote,
+                           static_cast<std::size_t>(std::min(level, kMaxBattleMotes)),
+                           glint ? kBattleGlint : kBattleAura);
+}
+
+void EmitFieldMicroMote(bool ambient_camp, int level) noexcept
+{
+    constexpr int kMaxFieldMotes = 2;
+    constexpr std::uint32_t kAuraCampColor = 0xFFD996U;
+    constexpr std::uint32_t kGlintFieldColor = 0xC8F4FFU;
+    constexpr MicroMoteSpec kCampSpec{0.62F, 0.18F, 0.10F, 0.05F,
+                                      0.72F, 1.15F, 0.35F, kAuraCampColor};
+    constexpr MicroMoteSpec kFieldSpec{0.62F, 0.18F, 0.10F, 0.05F,
+                                       0.72F, 1.15F, 0.35F, kGlintFieldColor};
+    EmitCharacterMicroMote(ambient_camp ? ParticleKind::AuraMote : ParticleKind::ShimmerGlint,
+                           static_cast<std::size_t>(std::min(level, kMaxFieldMotes)),
+                           ambient_camp ? kCampSpec : kFieldSpec);
+}
+
+void MaybeEmitCharacterMicroParticles(const GPUContext& gpu, const FieldEnvironment& field) noexcept
+{
+    const int level = gpu.present.light_controls.character_micro_fx;
+    if (level == 0 || gpu.present.flash_reduction || IsWeatherVanillaDisabled())
+    {
+        return;
+    }
+    const std::uint64_t tick = CurrentVideoTick();
+    static std::uint64_t s_last_micro_tick = 0U;
+    static std::int16_t s_last_foot_x = 0;
+    static std::int16_t s_last_foot_y = 0;
+    static bool s_foot_valid = false;
+    constexpr std::uint64_t kBattleCadenceTicks = 18U;
+    constexpr std::uint64_t kFieldCadenceTicks = 28U;
+    if (IsBattleRegion(field.region))
+    {
+        if (tick >= s_last_micro_tick + kBattleCadenceTicks)
+        {
+            s_last_micro_tick = tick;
+            EmitBattleMicroMote(tick, field.active_bmagic_id, level);
+        }
+        return;
+    }
+    const bool moved =
+        s_foot_valid && (field.foot_x != s_last_foot_x || field.foot_y != s_last_foot_y);
+    s_last_foot_x = field.foot_x;
+    s_last_foot_y = field.foot_y;
+    s_foot_valid = true;
+    const bool ambient_camp = field.region == SceneCamp;
+    if ((moved || ambient_camp) && tick >= s_last_micro_tick + kFieldCadenceTicks)
+    {
+        s_last_micro_tick = tick;
+        EmitFieldMicroMote(ambient_camp, level);
+    }
+}
+
 void ExecuteSceneLightingPasses(SDL_GPUCommandBuffer* cmd, PassSource& src,
                                 const RenderPassPlan& plan, const LightView& view,
                                 SDL_GPUTexture* mask, const FieldEnvironment& field, bool midpoint,
@@ -1685,6 +1811,7 @@ void ExecuteSceneLightingPasses(SDL_GPUCommandBuffer* cmd, PassSource& src,
         RunFieldEffects(cmd, src, view.ubo, mask, midpoint, page, field, sun_phase, atmo);
     }
     MaybeEmitBattleSpellParticles(ActiveGPU(), field);
+    MaybeEmitCharacterMicroParticles(ActiveGPU(), field);
     if (plan.run_weather_particles)
     {
         RunWeatherParticlesPass(cmd, src, field.area_id);
@@ -1805,6 +1932,26 @@ void RunWorldStylisticEffectPass(SDL_GPUCommandBuffer* cmd, PassSource& cur, Dis
     cur = {out_tex, dst, dw, dh};
 }
 
+float ComputeBloomDamp(const GPUContext& g, const RenderPassPlan& plan) noexcept
+{
+    constexpr float kFadeBloomFloor = 0.15F;
+    constexpr float kFadeBloomWeight = 0.75F;
+    constexpr float kSelectiveGlowBloomDamp = 0.62F;
+    constexpr float kActiveFadeEpsilon = 0.999F;
+    float damp = 1.0F;
+    if (g.present.post_effects.transition_polish != 0 && g.present.scene_fade < kActiveFadeEpsilon)
+    {
+        const float p = EffectIntensityScalar(g.present.post_effects.transition_polish);
+        damp *= std::lerp(1.0F, std::max(kFadeBloomFloor, g.present.scene_fade),
+                          std::min(p * kFadeBloomWeight, 1.0F));
+    }
+    if (plan.world_stylistic_effect == DisplayEffect::SelectiveGlow)
+    {
+        damp *= kSelectiveGlowBloomDamp;
+    }
+    return damp;
+}
+
 void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL_Rect& dst_rect,
                            const RenderPassPlan& plan, bool midpoint, std::size_t page)
 {
@@ -1839,7 +1986,7 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL
     }
     if (plan.bloom_level != 0)
     {
-        RunBloomPass(cmd, cur, plan.bloom_level);
+        RunBloomPass(cmd, cur, plan.bloom_level, ComputeBloomDamp(g, plan));
     }
     if (plan.dof_level != 0)
     {

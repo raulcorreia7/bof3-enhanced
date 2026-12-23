@@ -16,7 +16,7 @@ layout(set = 3, binding = 0) uniform LightAoUbo
 layout(set = 3, binding = 1) uniform LightAoModUbo
 {
     vec4 modParams;
-    vec4 shadowParams; // x = shadow_strength, y = shadow_softness, z = ao_radius_scale
+    vec4 shadowParams; // x = shadow_strength, y = shadow_softness, z = ao_radius_scale, w = reactive_world_light
 };
 layout(location = 0) out vec4 result;
 
@@ -253,11 +253,23 @@ float occlusion(vec2 p, vec3 base, vec2 maskToSrc)
 vec3 shafts(vec2 p, int flags, vec2 maskToSrc)
 {
     bool battle = (flags & 16) != 0;
+    float reactive = clamp(shadowParams.w, 0.0, 1.0);
+    float t = extra.z * 0.05;
+    float drift = reactive > 0.001
+                      ? (0.075 * sin(t * 0.31 + extra.y * 0.7) + 0.038 * sin(t * 0.73 + 1.4)) *
+                            reactive
+                      : 0.0;
     float azimuth =
         (modParams.w > 0.5 ? modParams.z
                            : (extra.x >= 0.0 ? extra.x * kTwoPi : kDefaultSunAzimuth)) +
-        extra.y;
+        extra.y + drift;
     vec2 dir = vec2(clamp(cos(azimuth) * 1.15, -1.2, 1.2), -2.0);
+    float beamWave = reactive > 0.001
+                         ? (0.82 + 0.18 * (0.62 * sin((p.x * cos(azimuth) + p.y * 0.28) * 0.09 +
+                                                      t * 0.47 + extra.y * 3.0) +
+                                           0.38 * sin((p.x * 0.15 - p.y * 0.06) + t * 0.29)))
+                         : 1.0;
+    float reactiveGain = mix(1.0, beamWave, reactive);
     vec3 scatter = vec3(0.0);
     float visibility = 1.0;
     float battleAtten = battle ? 0.25 : 1.0;
@@ -277,7 +289,7 @@ vec3 shafts(vec2 p, int flags, vec2 maskToSrc)
         if (visibility < 0.04)
             break;
     }
-    return min(scatter * 0.022 * params.z * max(modParams.y, 0.0), vec3(0.08));
+    return min(scatter * 0.022 * params.z * max(modParams.y, 0.0) * reactiveGain, vec3(0.08));
 }
 
 void main()

@@ -1190,6 +1190,7 @@ void BeginCrashBackupSession(Session& app)
 void ApplyVideoFilters(const VideoFilterState& state)
 {
     platform::SetTextureFilter(state.texture_filter);
+    platform::SetPixelArtSmoothing(state.pixel_art_smoothing);
     platform::SetTexturePolicy(state.texture_policy);
     platform::SetOutputFilter(state.output_filter);
     platform::SetPostAaMode(state.post_aa_mode);
@@ -1210,6 +1211,8 @@ void ApplyVideoFilters(const VideoFilterState& state)
                                    .sprite_lighting = state.sprite_lighting,
                                    .spell_geometry_polish = state.spell_geometry_polish,
                                    .gi_bounce = state.gi_bounce,
+                                   .character_micro_fx = state.character_micro_fx,
+                                   .reactive_world_light = state.reactive_world_light,
                                });
     platform::SetFieldEffects({
         .ambient_particles = state.ambient_particles,
@@ -1230,6 +1233,7 @@ void ApplyVideoFilters(const VideoFilterState& state)
         .depth_of_field = state.depth_of_field,
         .cas_sharpness = state.cas_sharpness,
         .cinematic_vignette = state.cinematic_vignette,
+        .transition_polish = state.transition_polish,
     });
     platform::SetPresentLinearFilter(state.linear_filter);
     platform::SetAntiAliasMode(state.aa_mode);

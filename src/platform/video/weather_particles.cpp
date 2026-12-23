@@ -533,7 +533,8 @@ float EffectiveAlpha(const ParticleSOA& pool, std::size_t i) noexcept
     const float t = std::clamp(pool.life[i] / pool.max_life[i], 0.0F, 1.0F);
     const auto kind = static_cast<ParticleKind>(pool.kind[i]);
     if (kind == ParticleKind::Firefly || kind == ParticleKind::ChrysmSparkle ||
-        kind == ParticleKind::ArcaneSpark || kind == ParticleKind::HolyMote)
+        kind == ParticleKind::ArcaneSpark || kind == ParticleKind::HolyMote ||
+        kind == ParticleKind::AuraMote || kind == ParticleKind::ShimmerGlint)
     {
         const float env = std::sin(t * kPi);
         const float twinkle =
@@ -753,7 +754,7 @@ constexpr std::array<PresetAlias, 18U> kPresetAliases = {{
     {"leaves", WeatherPreset::Leaves},
 }};
 
-constexpr std::array<KindAlias, 20U> kKindAliases = {{
+constexpr std::array<KindAlias, 22U> kKindAliases = {{
     {"rain", ParticleKind::Rain},
     {"splash", ParticleKind::RainSplash},
     {"rain_splash", ParticleKind::RainSplash},
@@ -774,6 +775,8 @@ constexpr std::array<KindAlias, 20U> kKindAliases = {{
     {"frost_shard", ParticleKind::FrostShard},
     {"arcane_spark", ParticleKind::ArcaneSpark},
     {"holy_mote", ParticleKind::HolyMote},
+    {"aura_mote", ParticleKind::AuraMote},
+    {"shimmer_glint", ParticleKind::ShimmerGlint},
 }};
 } // namespace
 
@@ -865,6 +868,10 @@ std::string_view ParticleKindName(ParticleKind kind) noexcept
         return "arcane_spark";
     case ParticleKind::HolyMote:
         return "holy_mote";
+    case ParticleKind::AuraMote:
+        return "aura_mote";
+    case ParticleKind::ShimmerGlint:
+        return "shimmer_glint";
     }
     return "ember";
 }

@@ -37,6 +37,28 @@ vec3 SamplePixelArtAA(PostBounds b)
     return SampleClampedPos(b, adj);
 }
 
+vec3 SamplePixelArtSmooth(PostBounds b)
+{
+    vec2 stepPx = max(srcRect.zw / max(texSize.zw, vec2(1.0)), vec2(0.5));
+    vec3 c = SamplePixelArtAA(b);
+    vec3 n = SampleClamped(b, vec2(0.0, -stepPx.y));
+    vec3 s = SampleClamped(b, vec2(0.0, stepPx.y));
+    vec3 w = SampleClamped(b, vec2(-stepPx.x, 0.0));
+    vec3 e = SampleClamped(b, vec2(stepPx.x, 0.0));
+    float wn = dot(abs(w - n), vec3(0.3333));
+    float en = dot(abs(e - n), vec3(0.3333));
+    float ws = dot(abs(w - s), vec3(0.3333));
+    float es = dot(abs(e - s), vec3(0.3333));
+    float minD = min(min(wn, en), min(ws, es));
+    if (minD >= 0.14)
+        return c;
+    vec3 pair = wn == minD ? (w + n) : (en == minD ? (e + n) : (ws == minD ? (w + s) : (e + s)));
+    pair *= 0.5;
+    float edgeC = dot(abs(c - pair), vec3(0.3333));
+    float blend = smoothstep(0.06, 0.22, edgeC) * (1.0 - smoothstep(0.05, 0.14, minD)) * 0.42;
+    return mix(c, pair, blend);
+}
+
 vec4 CatmullRomWeights(float t)
 {
     float t2 = t * t;
@@ -283,6 +305,8 @@ void main()
         color = SampleLanczos2(b);
     else if (filterMode == 6)
         color = SampleCas(b);
+    else if (filterMode == 8)
+        color = SamplePixelArtSmooth(b);
     else
         color = SampleSharpBilinear(b);
 

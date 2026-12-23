@@ -984,8 +984,8 @@ bool NeedsDisplayTarget(unsigned logical_res) noexcept
 {
     const GPUContext& g = ActiveGPU();
     return logical_res > 1U || g.present.aa_mode != AntiAliasMode::Off || g.present.color_24bit ||
-           g.present.tex_3d_filter != 0 || g.present.dither_setting != 0 ||
-           g.present.texture_scale > 1;
+           g.present.tex_3d_filter != 0 || g.present.pixel_art_smoothing != 0 ||
+           g.present.dither_setting != 0 || g.present.texture_scale > 1;
 }
 
 unsigned TargetRenderScaleFor(unsigned logical_res) noexcept
@@ -2448,6 +2448,7 @@ void SetPostEffects(PostEffects effects)
     effects.bloom = ClampFxLevel(effects.bloom, kMaxEffectIntensity);
     effects.depth_of_field = ClampFxLevel(effects.depth_of_field, kMaxEffectIntensity);
     effects.cinematic_vignette = ClampFxLevel(effects.cinematic_vignette, kMaxEffectIntensity);
+    effects.transition_polish = ClampFxLevel(effects.transition_polish, kMaxEffectIntensity);
     effects.cas_sharpness = core::Clamp(effects.cas_sharpness, 0, kMaxCasPercent);
     if (gpu.present.post_effects == effects)
     {
@@ -2516,6 +2517,9 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     controls.spell_geometry_polish =
         ClampFxLevel(controls.spell_geometry_polish, kMaxEffectIntensity);
     controls.gi_bounce = ClampFxLevel(controls.gi_bounce, kMaxEffectIntensity);
+    controls.character_micro_fx = ClampFxLevel(controls.character_micro_fx, kMaxEffectIntensity);
+    controls.reactive_world_light =
+        ClampFxLevel(controls.reactive_world_light, kMaxEffectIntensity);
     if (gpu.present.radiance_cascades == radiance && gpu.present.soft_shadows == shadows &&
         gpu.present.light_controls == controls)
     {
@@ -2655,6 +2659,19 @@ void SetTextureFilter(int mode)
 void SetTexture3DFilter(int mode)
 {
     SetTextureFilter(mode);
+}
+
+void SetPixelArtSmoothing(int level)
+{
+    const int clamped = ClampFxLevel(level, kMaxEffectIntensity);
+    if (ActiveGPU().present.pixel_art_smoothing == clamped)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    ActiveGPU().present.pixel_art_smoothing = clamped;
+    ActiveGPU().motion_state.replay_dirty = true;
+    ApplyPendingInternalRes();
 }
 
 void SetTextureSource(std::unique_ptr<ITextureSource> source)
@@ -2976,7 +2993,7 @@ namespace
 OutputFilter SafeOutputFilter(int raw) noexcept
 {
     return raw >= static_cast<int>(OutputFilter::SharpBilinear) &&
-                   raw <= static_cast<int>(OutputFilter::Fsr1)
+                   raw <= static_cast<int>(OutputFilter::PixelArtSmooth)
                ? static_cast<OutputFilter>(raw)
                : OutputFilter::Nearest;
 }
@@ -2984,7 +3001,7 @@ OutputFilter SafeOutputFilter(int raw) noexcept
 TextureFilter SafeTextureFilter(int raw) noexcept
 {
     return raw >= static_cast<int>(TextureFilter::Nearest) &&
-                   raw <= static_cast<int>(TextureFilter::PixelArtAA)
+                   raw <= static_cast<int>(TextureFilter::PixelArtSmooth)
                ? static_cast<TextureFilter>(raw)
                : TextureFilter::Nearest;
 }
@@ -3051,6 +3068,10 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
         .tex_scale_algo = SafeTextureScaleAlgo(g.present.texture_scale_algo),
         .present_linear = g.present.present_linear,
         .flash_reduction = g.present.flash_reduction,
+        .character_micro_fx = g.present.light_controls.character_micro_fx,
+        .transition_polish = g.present.post_effects.transition_polish,
+        .reactive_world_light = g.present.light_controls.reactive_world_light,
+        .pixel_art_smoothing = g.present.pixel_art_smoothing,
         .vsync_mode = vsync,
     };
 }

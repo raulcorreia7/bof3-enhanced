@@ -208,6 +208,7 @@ struct Settings
     bool linear_filter = false;
     int present_shader = static_cast<int>(platform::OutputFilter::Nearest);
     int tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
+    int pixel_art_smoothing = 0;
     int battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette);
     int texture_scale = static_cast<int>(platform::TextureScale::Off);
     int texture_policy = kDefaultTexturePolicy;
@@ -241,6 +242,9 @@ struct Settings
     int spell_particles = 0;
     int spell_geometry_polish = 0;
     int gi_bounce = 0;
+    int character_micro_fx = 0;
+    int transition_polish = 0;
+    int reactive_world_light = 0;
     int ambient_particles = 0;
     bool environment_light = false;
     bool area_atmospheres = false;

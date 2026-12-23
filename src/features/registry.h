@@ -273,6 +273,7 @@ private:
 struct VideoFilterState
 {
     int texture_filter = 0;
+    int pixel_art_smoothing = 0;
     int texture_policy = 0;
     int output_filter = 1;
     int post_aa_mode = 0;
@@ -307,6 +308,9 @@ struct VideoFilterState
     int spell_particles = 0;
     int spell_geometry_polish = 0;
     int gi_bounce = 0;
+    int character_micro_fx = 0;
+    int transition_polish = 0;
+    int reactive_world_light = 0;
     int depth_of_field = 0;
     int cas_sharpness = 0;
     int aa_mode = 0;
@@ -329,23 +333,25 @@ public:
 
     [[nodiscard]] bool IsEnabled() const noexcept override
     {
-        return m_state.texture_filter != 0 || m_state.texture_policy != 0 ||
-               m_state.output_filter != kDefaultOutputFilter || m_state.post_aa_mode != 0 ||
-               m_state.display_effect != 0 || m_state.radiance_cascades != 0 ||
-               m_state.soft_shadows != 0 || m_state.ambient_occlusion != 0 ||
-               m_state.rim_lighting != 0 || m_state.light_shafts != 0 ||
-               m_state.ambient_particles != 0 || m_state.environment_light ||
-               m_state.water_effects != 0 || m_state.footstep_particles != 0 ||
-               m_state.day_night_cycle != 0 || m_state.weather != 0 || m_state.color_grade != 0 ||
-               m_state.mist != 0 || m_state.depth_fog != 0 || m_state.scene_detail != 0 ||
-               m_state.surface_sheen != 0 || m_state.bloom != 0 || m_state.depth_of_field != 0 ||
-               m_state.contact_shadows != 0 || m_state.pbr_micro_relief != 0 ||
-               m_state.dynamic_caustics != 0 || m_state.spell_impact_fx != 0 ||
-               m_state.cinematic_vignette != 0 || m_state.sprite_lighting != 0 ||
-               m_state.spell_particles != 0 || m_state.spell_geometry_polish != 0 ||
-               m_state.gi_bounce != 0 || m_state.cas_sharpness != 0 || m_state.aa_mode != 0 ||
-               m_state.dither_mode != 0 || m_state.color_24bit || m_state.chroma_smooth ||
-               m_state.linear_filter;
+        return m_state.texture_filter != 0 || m_state.pixel_art_smoothing != 0 ||
+               m_state.texture_policy != 0 || m_state.output_filter != kDefaultOutputFilter ||
+               m_state.post_aa_mode != 0 || m_state.display_effect != 0 ||
+               m_state.radiance_cascades != 0 || m_state.soft_shadows != 0 ||
+               m_state.ambient_occlusion != 0 || m_state.rim_lighting != 0 ||
+               m_state.light_shafts != 0 || m_state.ambient_particles != 0 ||
+               m_state.environment_light || m_state.water_effects != 0 ||
+               m_state.footstep_particles != 0 || m_state.day_night_cycle != 0 ||
+               m_state.weather != 0 || m_state.color_grade != 0 || m_state.mist != 0 ||
+               m_state.depth_fog != 0 || m_state.scene_detail != 0 || m_state.surface_sheen != 0 ||
+               m_state.bloom != 0 || m_state.depth_of_field != 0 || m_state.contact_shadows != 0 ||
+               m_state.pbr_micro_relief != 0 || m_state.dynamic_caustics != 0 ||
+               m_state.spell_impact_fx != 0 || m_state.cinematic_vignette != 0 ||
+               m_state.sprite_lighting != 0 || m_state.spell_particles != 0 ||
+               m_state.spell_geometry_polish != 0 || m_state.gi_bounce != 0 ||
+               m_state.character_micro_fx != 0 || m_state.transition_polish != 0 ||
+               m_state.reactive_world_light != 0 || m_state.cas_sharpness != 0 ||
+               m_state.aa_mode != 0 || m_state.dither_mode != 0 || m_state.color_24bit ||
+               m_state.chroma_smooth || m_state.linear_filter;
     }
 
     void Disable() override;
