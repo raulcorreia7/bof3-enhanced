@@ -14,6 +14,7 @@
 #include "engine/worker.h"
 #include "features/registry.h"
 #include "features/rewind/rewind.h"
+#include "platform/window/host.h"
 
 #include <array>
 #include <atomic>
@@ -92,8 +93,10 @@ TEST_CASE("perf_loading: runtime policy vanilla and replay bypass")
     const runtime::Options options{};
     runtime::Settings settings{};
     const auto enhanced = runtime::PerfRuntimePolicy::Resolve(options, settings);
-    CHECK(!enhanced.loading_turbo);
+    CHECK(enhanced.loading_turbo);
     CHECK(enhanced.asset_cache);
+    settings.loading_turbo = false;
+    CHECK(!runtime::PerfRuntimePolicy::Resolve(options, settings).loading_turbo);
     settings.loading_turbo = true;
     CHECK(runtime::PerfRuntimePolicy::Resolve(options, settings).loading_turbo);
     CHECK(enhanced.async_texture_decode);
@@ -172,6 +175,55 @@ TEST_CASE("perf_loading: loading turbo controller")
     const auto done = ctrl.Plan(true, false, false, now);
     CHECK(!done.active);
     CHECK(!done.skip_present);
+}
+
+TEST_CASE("perf_loading: turbo defaults and immediate exit")
+{
+    CHECK(platform::PacedLoop::kMaxBatchVBlanks == 64U);
+    CHECK(runtime::LoadingTurboController::kDefaultBatchVBlanks == 64U);
+    CHECK(runtime::LoadingTurboController::kHeartbeatIntervalMs == 32);
+
+    runtime::LoadingTurboController ctrl;
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto enter = ctrl.Plan(true, true, false, t0);
+    CHECK(enter.active);
+    CHECK(!enter.skip_present);
+    CHECK(enter.batch_vblanks == 64U);
+
+    const auto mid = ctrl.Plan(true, true, false, t0 + std::chrono::milliseconds(16));
+    CHECK(mid.active);
+    CHECK(mid.skip_present);
+    CHECK(mid.batch_vblanks == 64U);
+
+    const auto hb = ctrl.Plan(true, true, false, t0 + std::chrono::milliseconds(32));
+    CHECK(hb.active);
+    CHECK(!hb.skip_present);
+
+    const auto mid2 = ctrl.Plan(true, true, false, t0 + std::chrono::milliseconds(33));
+    CHECK(mid2.active);
+    CHECK(mid2.skip_present);
+
+    // Exiting load immediately clears active and skip_present without waiting for heartbeat.
+    const auto exit = ctrl.Plan(true, false, false, t0 + std::chrono::milliseconds(34));
+    CHECK(!exit.active);
+    CHECK(!exit.skip_present);
+    CHECK(exit.batch_vblanks == 1U);
+
+    // Re-entering a new load starts with a visible frame immediately.
+    const auto reenter = ctrl.Plan(true, true, false, t0 + std::chrono::milliseconds(35));
+    CHECK(reenter.active);
+    CHECK(!reenter.skip_present);
+
+    runtime::Settings preset{};
+    runtime::ApplyGameplayPreset(preset, static_cast<int>(runtime::GameplayPreset::Vanilla));
+    CHECK(!preset.loading_turbo);
+    for (const auto p : {runtime::GameplayPreset::Modern, runtime::GameplayPreset::Story,
+                         runtime::GameplayPreset::FastGrind, runtime::GameplayPreset::Hardcore,
+                         runtime::GameplayPreset::Sandbox})
+    {
+        runtime::ApplyGameplayPreset(preset, static_cast<int>(p));
+        CHECK(preset.loading_turbo);
+    }
 }
 
 TEST_CASE("perf_loading: CD drive data loading")

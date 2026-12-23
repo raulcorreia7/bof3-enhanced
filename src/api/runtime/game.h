@@ -165,6 +165,7 @@ struct Game
     void (*connect_text)(psx::IDiscSource*, psx::DiscCatalog, TextOutput*) = nullptr;
     void (*apply_text_fixes)(bool enabled) = nullptr;
     bool (*loading_title)() = nullptr;
+    bool (*is_loading_transition)() = nullptr;
     BattleHealth (*read_battle_health)() = nullptr;
     // Return the permitted byte range within a verified disc file.
     bool (*resolve_asset)(std::string_view path, std::size_t entry,

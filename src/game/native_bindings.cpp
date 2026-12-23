@@ -1606,6 +1606,54 @@ extern "C"
                site == HOOK_RESUME_TITLE_LOAD;
     }
 
+    static bool IsSubmenuLoadingSubstate()
+    {
+        constexpr int kSubmenuLoadSubstate = 0;
+        constexpr int kSubmenuReturnSubstate = 2;
+        return g_GameEntrySubstate == kSubmenuLoadSubstate ||
+               g_GameEntrySubstate == kSubmenuReturnSubstate;
+    }
+
+    static bool IsMainModeLoadingTransition()
+    {
+        constexpr int kBattleLoadPartySubstate = 1;
+        constexpr int kBattleLoadArchiveSubstate = 3;
+        constexpr int kBattleReturnSubstate = 7;
+        switch (g_GameMode)
+        {
+        case GAME_MODE_NEW_GAME:
+        case GAME_MODE_AREA_LOAD:
+            return true;
+        case GAME_MODE_FIELD:
+            return g_GameRequest == GAME_REQUEST_AREA_CHANGE;
+        case GAME_MODE_MENU:
+        case GAME_MODE_SHOP:
+        case GAME_MODE_ABILITY_MENU:
+        case GAME_MODE_SHISU:
+            return IsSubmenuLoadingSubstate();
+        case GAME_MODE_BATTLE:
+            return g_GameEntrySubstate == kBattleLoadPartySubstate ||
+                   g_GameEntrySubstate == kBattleLoadArchiveSubstate ||
+                   g_GameEntrySubstate == kBattleReturnSubstate;
+        default:
+            return false;
+        }
+    }
+
+    int NativeIsLoadingTransition(void)
+    {
+        constexpr int kCampMenuLoadingMode = 0;
+        if (g_SysThreads[0].entry == Game_UpdateMain)
+        {
+            return IsMainModeLoadingTransition() ? 1 : 0;
+        }
+        if (g_SysThreads[0].entry == Game_UpdateCampMenu && g_GameMode == kCampMenuLoadingMode)
+        {
+            return 1;
+        }
+        return 0;
+    }
+
     // Resume immediately after the outer SYS_ThreadWait in Game_UpdateMain.
     // Running its initialization again would erase the restored mode and UI tasks.
     s32 ResumeGameLoop(void)

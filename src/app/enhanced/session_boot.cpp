@@ -546,16 +546,14 @@ void ConfigureBuiltinAreaAtmospheres(bool vanilla, bool area_atmospheres)
         platform::ClearBuiltinAreaAtmosphere();
         return;
     }
-    constexpr std::array<std::pair<std::uint16_t, std::string_view>, 36> kAreaAtmospheres = {{
-        {1U, "dauna-mine"},   {2U, "dauna-mine"},   {4U, "dauna-mine"},   {24U, "dauna-mine"},
-        {32U, "dauna-mine"},  {34U, "dauna-mine"},  {108U, "dauna-mine"}, {109U, "dauna-mine"},
-        {3U, "cedar-woods"},  {5U, "cedar-woods"},  {6U, "cedar-woods"},  {8U, "cedar-woods"},
-        {9U, "cedar-woods"},  {10U, "cedar-woods"}, {46U, "rhapala"},     {57U, "rhapala"},
-        {72U, "rhapala"},     {93U, "rhapala"},     {94U, "rhapala"},     {189U, "desert"},
-        {97U, "volcano"},     {102U, "volcano"},    {103U, "volcano"},    {195U, "volcano"},
-        {148U, "caer-xhan"},  {149U, "caer-xhan"},  {157U, "caer-xhan"},  {53U, "camp-night"},
-        {90U, "camp-night"},  {153U, "camp-night"}, {154U, "camp-night"}, {187U, "camp-night"},
-        {191U, "camp-night"}, {192U, "camp-night"}, {193U, "camp-night"}, {194U, "camp-night"},
+    constexpr std::array<std::pair<std::uint16_t, std::string_view>, 27> kAreaAtmospheres = {{
+        {1U, "dauna-mine"},  {2U, "dauna-mine"},   {4U, "dauna-mine"},   {24U, "dauna-mine"},
+        {32U, "dauna-mine"}, {34U, "dauna-mine"},  {108U, "dauna-mine"}, {109U, "dauna-mine"},
+        {3U, "cedar-woods"}, {5U, "cedar-woods"},  {6U, "cedar-woods"},  {8U, "cedar-woods"},
+        {9U, "cedar-woods"}, {10U, "cedar-woods"}, {46U, "rhapala"},     {57U, "rhapala"},
+        {72U, "rhapala"},    {93U, "rhapala"},     {94U, "rhapala"},     {189U, "desert"},
+        {97U, "volcano"},    {102U, "volcano"},    {103U, "volcano"},    {195U, "volcano"},
+        {148U, "caer-xhan"}, {149U, "caer-xhan"},  {157U, "caer-xhan"},
     }};
     for (const auto& [area_id, preset] : kAreaAtmospheres)
     {
@@ -1001,7 +999,7 @@ void PrefetchHotVFSAssets(Session& app)
     {
         return;
     }
-    constexpr std::size_t kMaxBootPrefetchEntries = 32U;
+    constexpr std::size_t kMaxBootPrefetchEntries = 64U;
     std::size_t queued = 0U;
     for (const std::string& subdir : app.asset_vfs->Enumerate("emi"))
     {
