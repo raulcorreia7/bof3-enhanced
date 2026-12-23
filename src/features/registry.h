@@ -307,6 +307,8 @@ struct VideoFilterState
     int spell_particles = 0;
     int spell_geometry_polish = 0;
     int gi_bounce = 0;
+    int character_micro_fx = 0;
+    int transition_polish = 0;
     int depth_of_field = 0;
     int cas_sharpness = 0;
     int aa_mode = 0;
@@ -343,9 +345,10 @@ public:
                m_state.dynamic_caustics != 0 || m_state.spell_impact_fx != 0 ||
                m_state.cinematic_vignette != 0 || m_state.sprite_lighting != 0 ||
                m_state.spell_particles != 0 || m_state.spell_geometry_polish != 0 ||
-               m_state.gi_bounce != 0 || m_state.cas_sharpness != 0 || m_state.aa_mode != 0 ||
-               m_state.dither_mode != 0 || m_state.color_24bit || m_state.chroma_smooth ||
-               m_state.linear_filter;
+               m_state.gi_bounce != 0 || m_state.character_micro_fx != 0 ||
+               m_state.transition_polish != 0 || m_state.cas_sharpness != 0 ||
+               m_state.aa_mode != 0 || m_state.dither_mode != 0 || m_state.color_24bit ||
+               m_state.chroma_smooth || m_state.linear_filter;
     }
 
     void Disable() override;

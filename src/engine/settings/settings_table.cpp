@@ -945,6 +945,8 @@ void ClearSceneVisualEffects(Settings& settings) noexcept
     settings.spell_particles = 0;
     settings.spell_geometry_polish = 0;
     settings.gi_bounce = 0;
+    settings.character_micro_fx = 0;
+    settings.transition_polish = 0;
     settings.footstep_particles = 0;
 }
 

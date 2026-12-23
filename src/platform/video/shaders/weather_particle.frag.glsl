@@ -9,7 +9,7 @@ layout(location = 0) out vec4 FragColor;
 
 // Particle kind indices match platform::ParticleKind:
 // 0=Rain, 1=RainSplash, 2=Snow, 3=Firefly, 4=Ember, 5=DesertSand, 6=ChrysmSparkle, 7=LeafPetal,
-// 8=FlameCinder, 9=FrostShard, 10=ArcaneSpark, 11=HolyMote
+// 8=FlameCinder, 9=FrostShard, 10=ArcaneSpark, 11=HolyMote, 12=AuraMote, 13=ShimmerGlint
 void main()
 {
     vec2 p = vUv * 2.0 - 1.0;
@@ -96,7 +96,7 @@ void main()
                            exp(-abs(p.y) * 9.0) * (1.0 - smoothstep(0.0, 1.0, abs(p.x))));
         mask = clamp(core * 0.85 + spikes * 0.95, 0.0, 1.0);
     }
-    else
+    else if (kind == 11)
     {
         // HolyMote: emerald-gold halo ring with soft star core.
         float d = length(p);
@@ -104,6 +104,24 @@ void main()
         float ring = (1.0 - smoothstep(0.06, 0.24, abs(d - 0.58))) * 0.55;
         float glow = exp(-d * d * 2.8) * 0.45;
         mask = clamp(core * 0.92 + ring + glow, 0.0, 1.0);
+    }
+    else if (kind == 12)
+    {
+        // AuraMote: soft crescent jewel mote floating gently around active actors.
+        float outer = 1.0 - smoothstep(0.32, 0.88, length(p));
+        float cut = 1.0 - smoothstep(0.18, 0.72, length(p - vec2(0.24, 0.18)));
+        float crescent = clamp(outer * (1.0 - cut * 0.65), 0.0, 1.0);
+        float core = exp(-dot(p, p) * 6.5) * 0.55;
+        mask = clamp(crescent * 0.80 + core, 0.0, 1.0);
+    }
+    else
+    {
+        // ShimmerGlint: crisp delicate diamond glint with fine cross rays.
+        float diamond = abs(p.x) + abs(p.y);
+        float core = 1.0 - smoothstep(0.0, 0.36, diamond);
+        float rays = max(exp(-abs(p.x) * 11.0) * (1.0 - smoothstep(0.0, 0.92, abs(p.y))),
+                         exp(-abs(p.y) * 11.0) * (1.0 - smoothstep(0.0, 0.92, abs(p.x))));
+        mask = clamp(core * 0.90 + rays * 0.82, 0.0, 1.0);
     }
 
     float a = mask * vColor.a;

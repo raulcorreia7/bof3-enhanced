@@ -31,10 +31,10 @@ TEST_CASE("weather_particles: presets and kinds round-trip cleanly")
     }
     CHECK(!FindWeatherPreset("nonexistent_weather").has_value());
 
-    constexpr std::array<std::string_view, 12> kKinds = {
-        "rain",         "rain_splash", "snow",           "firefly",
-        "ember",        "desert_sand", "chrysm_sparkle", "leaf_petal",
-        "flame_cinder", "frost_shard", "arcane_spark",   "holy_mote",
+    constexpr std::array<std::string_view, 14> kKinds = {
+        "rain",         "rain_splash",    "snow",       "firefly",       "ember",
+        "desert_sand",  "chrysm_sparkle", "leaf_petal", "flame_cinder",  "frost_shard",
+        "arcane_spark", "holy_mote",      "aura_mote",  "shimmer_glint",
     };
     for (const std::string_view name : kKinds)
     {
@@ -214,6 +214,44 @@ TEST_CASE("weather_particles: fixed SOA pool cap, swap-remove, depth sort, and R
     CHECK(ActiveParticleCount() == 0U);
 
     SetWeatherVanillaDisabled(false);
+    ClearWeatherModOverrides();
+}
+
+TEST_CASE("weather_particles: character micro mote kinds emit valid quads on Effect layer")
+{
+    ClearWeatherModOverrides();
+    SetWeatherVanillaDisabled(false);
+    SeedWeatherParticles(4242U);
+
+    CHECK(EmitParticles({.kind = ParticleKind::AuraMote,
+                         .layer = ParticleLayer::Effect,
+                         .count = 2U,
+                         .life_sec = 0.8F,
+                         .emissive = 0.4F}) == 2U);
+    CHECK(EmitParticles({.kind = ParticleKind::ShimmerGlint,
+                         .layer = ParticleLayer::Effect,
+                         .count = 3U,
+                         .life_sec = 0.8F,
+                         .emissive = 0.55F}) == 3U);
+    StepWeatherParticles(0.1F, 0U);
+    std::array<WeatherParticleVertex, 5U * kVerticesPerWeatherParticle> verts{};
+    const std::size_t n = FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F);
+    CHECK(n == 5U * kVerticesPerWeatherParticle);
+    bool saw_aura = false;
+    bool saw_glint = false;
+    for (std::size_t i = 0U; i < n; i += kVerticesPerWeatherParticle)
+    {
+        if (verts[i].kind == doctest::Approx(static_cast<float>(ParticleKind::AuraMote)))
+        {
+            saw_aura = true;
+        }
+        if (verts[i].kind == doctest::Approx(static_cast<float>(ParticleKind::ShimmerGlint)))
+        {
+            saw_glint = true;
+        }
+    }
+    CHECK(saw_aura);
+    CHECK(saw_glint);
     ClearWeatherModOverrides();
 }
 

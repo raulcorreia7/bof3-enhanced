@@ -241,6 +241,8 @@ struct Settings
     int spell_particles = 0;
     int spell_geometry_polish = 0;
     int gi_bounce = 0;
+    int character_micro_fx = 0;
+    int transition_polish = 0;
     int ambient_particles = 0;
     bool environment_light = false;
     bool area_atmospheres = false;
