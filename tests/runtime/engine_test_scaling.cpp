@@ -136,8 +136,9 @@ void CheckFastRunSpeedSettings()
     CHECK(speed_settings.cheats.fast_run_speed == 50);
     Settings modern{};
     ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
-    CHECK(modern.cheats.fast_run && modern.cheats.always_run &&
-          modern.cheats.fast_run_speed == 150);
+    CHECK(modern.message_speed == 2 && modern.cheats.fast_run && modern.cheats.always_run &&
+          modern.cheats.always_sort && modern.cheats.master_learn_all &&
+          modern.cheats.fast_run_speed == 125);
 }
 
 void CheckAreaScalingPresets()
@@ -1011,11 +1012,23 @@ void CheckGameplayPresets()
 
     Settings custom{};
     ApplyGameplayPreset(custom, static_cast<int>(GameplayPreset::Modern));
+    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Modern));
     custom.cheats.zenny_multiplier = 2;
+    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
+    custom.cheats.zenny_multiplier = 1;
+    custom.cheats.always_sort = false;
+    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
+    custom.cheats.always_sort = true;
+    custom.cheats.master_learn_all = false;
+    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
+    custom.cheats.master_learn_all = true;
+    custom.cheats.fast_run_speed = 150;
     CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
 
     Settings untouched{};
+    untouched.cheats.fast_run_speed = 175;
     ApplyGameplayPreset(untouched, static_cast<int>(GameplayPreset::Hardcore));
+    CHECK(untouched.cheats.fast_run_speed == 175);
     ApplyGameplayPreset(untouched, static_cast<int>(GameplayPreset::Custom));
     CHECK(DetectGameplayPreset(untouched) == static_cast<int>(GameplayPreset::Hardcore));
 
