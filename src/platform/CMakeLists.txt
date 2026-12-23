@@ -25,6 +25,7 @@ add_library(
     window/shared_library.cpp
     window/update_process.cpp
     video/software_video.cpp
+    video/widescreen.cpp
     video/sdl/touch_overlay.cpp
     input/touch_pad.cpp
     video/sdl/ui2d.cpp
@@ -76,6 +77,7 @@ target_sources(
             input/touch_pad.h
             video/ui2d_sdl3.h
             video/video.h
+            video/widescreen.h
 )
 target_link_libraries(
     bof3_frontend
