@@ -1526,7 +1526,7 @@ void RefreshSelection(DevRoomState& st, const runtime::DevRoom& svc)
     }
     if (st.actions.empty())
     {
-        st.action_focus = false;
+        st.EnterListPane();
     }
 }
 
@@ -1559,7 +1559,7 @@ void ChangeTab(DevRoomState& st, int delta, const runtime::DevRoom& svc)
     st.search.clear();
     st.list_cursor = 0;
     st.list_scroll = 0;
-    st.action_focus = false;
+    st.EnterListPane();
     st.action_cursor = 0;
     st.result.clear();
     RefreshAll(st, svc);
@@ -1571,7 +1571,7 @@ void EnterRoom(DevRoomState& st, int room, const runtime::DevRoom& svc)
     {
         return;
     }
-    st.map_view = false;
+    st.EnterListPane();
     st.map_room = room;
     if (RoomForTab(st.tab) != room)
     {
@@ -1580,7 +1580,6 @@ void EnterRoom(DevRoomState& st, int room, const runtime::DevRoom& svc)
     st.search.clear();
     st.list_cursor = 0;
     st.list_scroll = 0;
-    st.action_focus = false;
     st.action_cursor = 0;
     st.result.clear();
     RefreshAll(st, svc);
@@ -2377,7 +2376,7 @@ float DrawDevRoomHeader(const Canvas& c, const Rect& panel, const DevRoomState& 
     y += font * 1.75F;
     const int room_idx = std::clamp(st.map_room, 0, static_cast<int>(DevRoomRoom::Count) - 1);
     const int tab_idx = std::clamp(st.tab, 0, static_cast<int>(DevRoomTab::Count) - 1);
-    if (!st.map_view)
+    if (!st.InMapView())
     {
         const std::string crumb = std::format(
             "Map  /  {}  /  {}   ({} entries)", kRoomInfo[static_cast<std::size_t>(room_idx)].title,
@@ -2799,7 +2798,7 @@ Rect DrawHallSearchBox(const Canvas& c, const DevRoomState& st, const Rect& left
     const Rect search_rect{left.x0 + pad * 0.6F, left.y0 + pad * 0.6F, left.x1 - pad * 0.6F,
                            left.y0 + pad * 0.6F + search_h};
     c.Fill(search_rect, Color(ui_theme.card, 0.96F), font * 0.3F);
-    c.Border(search_rect, Color(st.action_focus ? ui_theme.border : ui_theme.accent, 0.9F),
+    c.Border(search_rect, Color(st.InActionPane() ? ui_theme.border : ui_theme.accent, 0.9F),
              c.Px(1.2F), font * 0.3F);
     const std::string search_text =
         st.search.empty() ? "Filter this hall..." : "Filter: " + st.search + "_";
@@ -2897,7 +2896,7 @@ void DrawHallList(const Canvas& c, const DevRoomState& st, const Rect& left,
         const float y0 = list_top + row_h * static_cast<float>(i);
         const Rect row_rect{left.x0 + pad * 0.4F, y0, left.x1 - pad * 0.4F, y0 + row_h};
         DrawHallListRow(c, row, row_rect, ui_theme, font, (i % 2) != 0, index == st.list_cursor,
-                        st.action_focus);
+                        st.InActionPane());
     }
     const Rect track{left.x1 - pad * 0.7F, list_top, left.x1 - pad * 0.45F, list_bottom};
     DrawGameScrollbar(c, track, static_cast<float>(start), static_cast<float>(kDevRoomVisibleRows),
@@ -2919,7 +2918,7 @@ void DrawHallActions(const Canvas& c, const DevRoomState& st, const Rect& right,
     {
         const DevRoomActionView& action = st.actions[static_cast<std::size_t>(i)];
         const Rect ar{right.x0 + pad * 0.5F, ay, right.x1 - pad * 0.5F, ay + action_row_h};
-        const bool selected = st.action_focus && i == st.action_cursor;
+        const bool selected = st.InActionPane() && i == st.action_cursor;
         if (selected)
         {
             c.Fill(ar, Color(ui_theme.accent_tint, 0.95F), font * 0.25F);
@@ -2953,7 +2952,7 @@ void DrawHallView(const Canvas& c, const DevRoomState& st, const Rect& body,
     const float gap = font * 0.9F;
     const Rect left{body.x0, body.y0, body.x0 + body.W() * 0.42F, body.y1};
     const Rect right{left.x1 + gap, body.y0, body.x1, body.y1};
-    const bool list_active = !st.action_focus;
+    const bool list_active = !st.InActionPane();
     DrawGameSubBox(c, left, ui_theme, list_active ? 0.97F : 0.80F);
     DrawGameSubBox(c, right, ui_theme, list_active ? 0.82F : 0.97F);
     const Rect& active_pane = list_active ? left : right;
@@ -3044,7 +3043,7 @@ void DevRoomInitState(DevRoomState& st, const runtime::DevRoom& svc)
     LoadIndexedCatalog(svc.shop_count, svc.shop, st.shops);
     LoadIndexedCatalog(svc.master_count, svc.master, st.masters);
     st.initialized = true;
-    st.map_view = true;
+    st.EnterMapView();
     st.map_room = static_cast<int>(DevRoomRoom::Arena);
     st.tab = static_cast<int>(DevRoomTab::Areas);
     RefreshAll(st, svc);
@@ -3077,7 +3076,7 @@ void DevRoomOpenRoomAtTab(DevRoomState& st, int room, int tab, const runtime::De
 
 void DevRoomScroll(DevRoomState& st, const runtime::DevRoom& svc, int delta)
 {
-    if (st.map_view || st.visible.empty() || delta == 0)
+    if (st.InMapView() || st.visible.empty() || delta == 0)
     {
         return;
     }
@@ -3240,7 +3239,7 @@ bool HandleActionHorizontalOrConfirm(DevRoomState& st, NavMask nav, bool confirm
         }
         else
         {
-            st.action_focus = false;
+            st.EnterListPane();
             ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Cancel);
         }
         return false;
@@ -3265,7 +3264,7 @@ bool UpdateDevRoomActionFocus(DevRoomState& st, NavMask nav, bool back, bool con
 {
     if (back)
     {
-        st.action_focus = false;
+        st.EnterListPane();
         ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Cancel);
         return false;
     }
@@ -3357,7 +3356,7 @@ void UpdateDevRoomListNav(DevRoomState& st, NavMask nav, bool confirm, const run
     }
     if (!st.actions.empty() && ((nav & Bit(NavKey::Right)) != 0U || confirm))
     {
-        st.action_focus = true;
+        st.EnterActionPane();
         st.action_cursor = 0;
         ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Confirm);
     }
@@ -3379,19 +3378,18 @@ bool UpdateDevRoom(DevRoomState& st, const TextInputEvent& text_ev, NavMask nav_
     const NavMask nav = NormalizeDevRoomNav(text_ev, nav_fired);
     const bool back = text_ev.escape || (nav & Bit(NavKey::Back)) != 0U;
     const bool confirm = text_ev.enter || (nav & Bit(NavKey::Confirm)) != 0U;
-    if (st.map_view)
+    if (st.InMapView())
     {
         return UpdateDevRoomMapView(st, text_ev, nav, back, confirm, svc, ov);
     }
-    if (st.action_focus)
+    if (st.InActionPane())
     {
         return UpdateDevRoomActionFocus(st, nav, back, confirm, svc, ov);
     }
     if (back)
     {
-        st.map_view = true;
+        st.EnterMapView();
         st.map_room = RoomForTab(st.tab);
-        st.action_focus = false;
         st.result.clear();
         ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Cancel);
         return false;
@@ -3443,7 +3441,7 @@ void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
     const float header_bottom = DrawDevRoomHeader(c, panel, st, ui_theme, font, pad);
     const Rect footer{panel.x0 + pad, panel.y1 - pad - font * 1.6F, panel.x1 - pad, panel.y1 - pad};
     const Rect inner{panel.x0 + pad, header_bottom, panel.x1 - pad, footer.y0 - font * 0.5F};
-    if (st.map_view)
+    if (st.InMapView())
     {
         DrawMapView(c, st, inner, ui_theme, font);
     }
@@ -3461,8 +3459,8 @@ void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
         .status_font = font * 0.88F,
         .alpha = 1.0F,
         .pad = 0.0F,
-        .hints = st.map_view ? std::span<const HintSpec>(kMapHints)
-                             : std::span<const HintSpec>(kHallHints),
+        .hints = st.InMapView() ? std::span<const HintSpec>(kMapHints)
+                                : std::span<const HintSpec>(kHallHints),
         .status = {},
         .probe_name = {},
         .draw_box = false,

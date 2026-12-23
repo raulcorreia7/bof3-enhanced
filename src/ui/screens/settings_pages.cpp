@@ -1540,6 +1540,10 @@ void BuildDeveloperPage(ui::PageBuilder& builder, ui::MenuContext& context)
     OverlayState& ov = *context.overlay;
     builder.Group("Developer Sanctuary & Live Tools", "group:dev_room");
     AppendDevRoomActions(builder, ov);
+    if (FindSetting("debug.noclip") != nullptr)
+    {
+        (void)builder.Setting("debug.noclip");
+    }
     AppendDevLiveToolToggles(builder, ov);
     builder.EndGroup();
     builder.Group("Visualizers & Audio Debug", "group:debug");

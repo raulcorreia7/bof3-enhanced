@@ -238,9 +238,9 @@ bool NeedsOverlayUI(const OverlayState& ov) noexcept
     {
         return true;
     }
-    if (ov.boot_phase != BootPhase::Running || ov.mode != OverlayMode::Hidden ||
-        !ov.cfg.initial_surface.empty() || !ov.toasts.empty() || ov.intro_fade_active ||
-        ov.fast_forward_active || !ov.card_save.status_label.empty() ||
+    const OverlayScreenState screen = ui::detail::ResolveOverlayScreenState(ov);
+    if (screen != OverlayScreenState::Playing || !ov.cfg.initial_surface.empty() ||
+        !ov.toasts.empty() || ov.intro_fade_active || !ov.card_save.status_label.empty() ||
         ov.dev_hud.profiler_visible || ov.dev_hud.inspector_visible ||
         ui::detail::ReadTitleMenu(ov).opacity > 0.0F)
     {
@@ -1392,11 +1392,45 @@ RebindKey ToRebindKey(const SDL_KeyboardEvent& key)
     return {.kind = RebindKind::Bind, .chord = chord};
 }
 
+OverlayScreenState ResolveOverlayScreenState(const OverlayState& ov) noexcept
+{
+    if (ov.boot_phase != BootPhase::Running)
+    {
+        return OverlayScreenState::BootPrompt;
+    }
+    switch (ov.mode)
+    {
+    case OverlayMode::MainMenu:
+        return OverlayScreenState::MenuOpen;
+    case OverlayMode::RewindBar:
+        return OverlayScreenState::RewindActive;
+    case OverlayMode::Radial:
+        return OverlayScreenState::RadialActive;
+    case OverlayMode::QuickPause:
+        return OverlayScreenState::QuickPauseActive;
+    case OverlayMode::Console:
+        return OverlayScreenState::ConsoleOpen;
+    case OverlayMode::PocketGuide:
+        return OverlayScreenState::PocketGuideOpen;
+    case OverlayMode::DevRoom:
+        return OverlayScreenState::DevRoomOpen;
+    case OverlayMode::Hidden:
+        break;
+    }
+    if (ov.focus_paused)
+    {
+        return OverlayScreenState::FocusPaused;
+    }
+    return ov.fast_forward_active ? OverlayScreenState::PlayingFastForward
+                                  : OverlayScreenState::Playing;
+}
+
 bool OverlayIsPaused(const OverlayState& ov) noexcept
 {
+    const OverlayScreenState screen = ui::detail::ResolveOverlayScreenState(ov);
     const bool menu_pauses =
         ov.mode != OverlayMode::Hidden && ov.title_settings.confirm_sound_vblanks == 0U;
-    return ov.installed && (menu_pauses || ov.focus_paused);
+    return ov.installed && (menu_pauses || screen == OverlayScreenState::FocusPaused);
 }
 
 bool IsInteractiveMode(OverlayMode mode) noexcept
