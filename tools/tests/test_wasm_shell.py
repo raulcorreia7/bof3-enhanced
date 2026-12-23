@@ -28,6 +28,10 @@ class WASMShellAndDXTest(unittest.TestCase):
             self.assertTrue((web_dir / name).is_file(), f"missing web/{name}")
 
         self.assertFalse(
+            (web_dir / "shell_main.c").exists(),
+            "web/shell_main.c stub must stay deleted in favor of real wasm-web build",
+        )
+        self.assertFalse(
             (web_dir / "sources.toml").exists(), "web/sources.toml must stay untracked"
         )
         gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
@@ -35,6 +39,9 @@ class WASMShellAndDXTest(unittest.TestCase):
 
         html = (web_dir / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="canvas"', html)
+        self.assertIn('id="disc-folder-btn"', html)
+        self.assertIn('id="disc-folder-input"', html)
+        self.assertIn("webkitdirectory", html)
         self.assertIn('id="load-progress"', html)
         self.assertIn('accept=".7z,.zip,.cue,.bin,.iso,.bfs"', html)
         self.assertIn('accept=".mcr,.mcd,.srm,.bof3save"', html)
@@ -48,6 +55,21 @@ class WASMShellAndDXTest(unittest.TestCase):
         self.assertIn("/saves", js)
         self.assertIn("./sources.toml", js)
         self.assertIn("BOF3ArchiveExtractor", js)
+        self.assertIn("showDirectoryPicker", js)
+        self.assertIn("webkitGetAsEntry", js)
+        self.assertIn("callMain", js)
+        self.assertIn("resumeWebAudio", js)
+        self.assertIn("noInitialRun: true", js)
+
+        dockerfile = (REPO_ROOT / "tools" / "web.Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("wasm-web", dockerfile)
+        self.assertIn("bof3-enhanced", dockerfile)
+        self.assertNotIn("shell_main.c", dockerfile)
+
+        workflow = (REPO_ROOT / ".github" / "workflows" / "web-image.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("submodules: recursive", workflow)
 
     def test_sources_toml_example_is_schema_one_with_placeholders_only(self) -> None:
         example_path = REPO_ROOT / "web" / "sources.toml.example"
@@ -370,9 +392,10 @@ function buildZip(items) {
         configure_names = {entry["name"] for entry in data["configurePresets"]}
         build_names = {entry["name"] for entry in data["buildPresets"]}
         test_names = {entry["name"] for entry in data["testPresets"]}
-        for preset in ("wasm-dev", "wasm-release"):
+        for preset in ("wasm-dev", "wasm-release", "wasm-web"):
             self.assertIn(preset, configure_names)
             self.assertIn(preset, build_names)
+        for preset in ("wasm-dev", "wasm-release"):
             self.assertIn(preset, test_names)
 
         by_name = {entry["name"]: entry for entry in data["configurePresets"]}
@@ -380,6 +403,16 @@ function buildZip(items) {
         self.assertEqual(dev_vars["BOF3_USE_LIBCURL"], "OFF")
         self.assertEqual(dev_vars["BOF3_RETROACHIEVEMENTS"], "OFF")
         self.assertEqual(dev_vars["BOF3_CLASSIC"], "OFF")
+
+        web_vars = by_name["wasm-web"]["cacheVariables"]
+        self.assertEqual(web_vars["BOF3_GAME"], "ON")
+        self.assertEqual(web_vars["BOF3_SDL"], "ON")
+        self.assertEqual(web_vars["BOF3_ENHANCED"], "ON")
+        self.assertEqual(web_vars["BOF3_CLASSIC"], "OFF")
+        self.assertEqual(web_vars["BOF3_SIM"], "OFF")
+        self.assertEqual(web_vars["BOF3_PK4"], "OFF")
+        self.assertEqual(web_vars["BOF3_RETROACHIEVEMENTS"], "OFF")
+        self.assertEqual(web_vars["BOF3_WASM_THREADS"], "OFF")
 
     def test_makefile_declares_universal_verbs(self) -> None:
         makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")

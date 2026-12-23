@@ -376,6 +376,33 @@
                 "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
                 "BOF3_WASM_OPT": "ON"
             }
+        },
+        {
+            "name": "wasm-web",
+            "displayName": "WebAssembly Browser (Emscripten, playable SDL3 bof3-enhanced)",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_C_FLAGS_RELEASE": "-O2 -DNDEBUG",
+                "CMAKE_CXX_FLAGS_RELEASE": "-O2 -DNDEBUG",
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "OFF",
+                "BUILD_TESTING": "OFF",
+                "BOF3_GAME": "ON",
+                "BOF3_SDL": "ON",
+                "BOF3_ENHANCED": "ON",
+                "BOF3_CLASSIC": "OFF",
+                "BOF3_SIM": "OFF",
+                "BOF3_PK4": "OFF",
+                "BOF3_RETROACHIEVEMENTS": "OFF",
+                "BOF3_WASM_THREADS": "OFF",
+                "BOF3_WASM_OPT": "OFF",
+                "BOF3_USE_LIBCURL": "OFF",
+                "BOF3_USE_PHYSFS": "OFF",
+                "BOF3_USE_SPDLOG": "OFF",
+                "BOF3_CCACHE": "OFF"
+            }
         }
     ],
     "buildPresets": [
@@ -474,6 +501,10 @@
         {
             "name": "wasm-release",
             "configurePreset": "wasm-release"
+        },
+        {
+            "name": "wasm-web",
+            "configurePreset": "wasm-web"
         }
     ],
     "testPresets": [

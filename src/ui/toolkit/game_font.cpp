@@ -420,7 +420,7 @@ constexpr std::array<DiacriticPattern, 14> kDiacriticPatterns{{
 
 void ApplyDiacritic(GlyphRows& rows, Diacritic mark, bool uppercase) noexcept
 {
-    const auto* it = std::ranges::find(kDiacriticPatterns, mark, &DiacriticPattern::mark);
+    const auto it = std::ranges::find(kDiacriticPatterns, mark, &DiacriticPattern::mark);
     if (it == kDiacriticPatterns.end())
     {
         return;
