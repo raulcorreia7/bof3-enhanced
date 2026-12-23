@@ -25,6 +25,6 @@ void main()
     sum += textureLod(texBloom, uv + vec2(0.0, r) * invBloom, 0.0).rgb * 2.0;
     sum += textureLod(texBloom, uv + vec2(r, r) * invBloom, 0.0).rgb * 1.0;
 
-    float strength = params.x > 0.0 ? params.x : 0.12;
+    float strength = params.x > 0.0 ? params.x : 0.09;
     FragColor = vec4(max(base + (sum / 16.0) * strength, vec3(0.0)), 1.0);
 }

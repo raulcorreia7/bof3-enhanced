@@ -163,30 +163,30 @@ constexpr std::array<ScenePreset, 13> kScenePresets = {{
     // 1: Crisp HD, restrained in-world light sources with all extra FX off.
     {1, 50, 70, 60, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, and surface detail.
-    {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 2, 0, 0, 0, 0},
+    {2, 50, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 2, 0, 0, 0, 0},
     // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, detail, and sheen.
-    {3, 65, 80, 80,    0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
+    {3, 50, 80, 80,    0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
      1, 0,  0,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,     0, 0, 1},
     // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
-    {4, 75, 90, 85,    7, 0, 5, 2, 0, 4, 2, 2, true, 0, 0, 2, 2,
-     0, 2,  2,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,    0, 0, 2},
+    {4, 55, 90, 85,    7, 0, 5, 2, 0, 4, 2, 2, true, 0, 0, 2, 2,
+     0, 2,  1,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,    0, 0, 2},
     // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
-    {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 0, 0, 2, 2, 2, 0, 2},
+    {3, 55, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 0, 0, 2, 2, 2, 0, 1},
     // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
-    {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 0, 0, 2, 2, 2, 2, 2},
+    {4, 60, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 0, 0, 2, 2, 2, 2, 1},
     // 7: Cinematic GI, energy-conserving GI + 20-minute solar day/night cycle.
-    {3, 80, 95, 85, 6, 0, 3, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
+    {3, 60, 95, 85, 6, 0, 3, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 8: Night, moonlit Oklab night + fireflies + soft mist.
-    {3, 75, 90, 80, 4, 1, 0, 2, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
+    {3, 55, 90, 80, 4, 1, 0, 2, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 9: Golden Hour, warm sunset + drifting petals & leaves.
-    {3, 75, 90, 85, 7, 4, 1, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
+    {3, 55, 90, 85, 7, 4, 1, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 10: Rainy Evening, twilight rain streaks + cool tone + mist.
-    {3, 70, 85, 80, 3, 2, 2, 2, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
+    {3, 55, 85, 80, 3, 2, 2, 2, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 11: Eye Candy (Remaster+), full opt-in lighting and polish with authentic palette.
-    {2, 65, 80, 75,   0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
+    {2, 50, 80, 75,   0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
      1, 0,  1,  true, 2, 2, 2, 2, 1, 0, 0, 0, 0,     1, 2, 1},
     // 12: Yoshikawa HD-2D (Experimental), warm cel-inked sprite lighting + multi-bounce GI.
-    {3, 65, 80, 75,   0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 0, 0,
+    {3, 50, 80, 75,   0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 0, 0,
      0, 0,  1,  true, 2, 1, 0, 1, 0, 2, 2, 2, 2,     2, 2, 2},
 }};
 #else
@@ -196,22 +196,22 @@ constexpr std::array<ScenePreset, 9> kScenePresets = {{
     // 1: Crisp HD, restrained in-world light sources with all extra FX off.
     {1, 50, 70, 60, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, and surface detail.
-    {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 2, 0, 0, 0, 0},
+    {2, 50, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 2, 0, 0, 0, 0},
     // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, detail, and sheen.
-    {3, 65, 80, 80,    0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
+    {3, 50, 80, 80,    0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
      1, 0,  0,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,     0, 0, 1},
     // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
-    {4, 75, 90, 85,    7, 0, 5, 2, 0, 4, 2, 2, true, 0, 0, 2, 2,
-     0, 2,  2,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,    0, 0, 2},
+    {4, 55, 90, 85,    7, 0, 5, 2, 0, 4, 2, 2, true, 0, 0, 2, 2,
+     0, 2,  1,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,    0, 0, 2},
     // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
-    {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 0, 0, 2, 2, 2, 0, 2},
+    {3, 55, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 0, 0, 2, 2, 2, 0, 1},
     // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
-    {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 0, 0, 2, 2, 2, 2, 2},
+    {4, 60, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 0, 0, 2, 2, 2, 2, 1},
     // 7: Eye Candy (Remaster+), full opt-in lighting and polish with authentic palette.
-    {2, 65, 80, 75,   0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
+    {2, 50, 80, 75,   0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
      1, 0,  1,  true, 2, 2, 2, 2, 1, 0, 0, 0, 0,     1, 2, 1},
     // 8: Yoshikawa HD-2D (Experimental), warm cel-inked sprite lighting + multi-bounce GI.
-    {3, 65, 80, 75,   0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 0, 0,
+    {3, 50, 80, 75,   0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 0, 0,
      0, 0,  1,  true, 2, 1, 0, 1, 0, 2, 2, 2, 2,     2, 2, 2},
 }};
 #endif
