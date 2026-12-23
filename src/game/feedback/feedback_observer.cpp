@@ -101,7 +101,7 @@ FeedbackListener& FeedbackObserver() noexcept
 void SetFeedbackEnabled(std::uint32_t mask) noexcept
 {
     Bof3FeedbackSetEnabled(mask);
-    SetHookListener(HookSlot::Observer, mask != 0U ? &FeedbackObserver() : nullptr);
+    HookSystem::BindListener(HookSlot::Observer, mask != 0U ? &FeedbackObserver() : nullptr);
 }
 
 bool PollFeedback(runtime::FeedbackEvent& out) noexcept
