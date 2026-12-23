@@ -1960,6 +1960,10 @@ bool SoftwareVideo::Scanout()
     {
         return false;
     }
+    if (width <= 0 || height <= 0)
+    {
+        return true;
+    }
     const auto layout = ComputePresentLayout(width, height, {0, 0, w, h},
                                              ConsoleDisplayAspect(m_horizontal, m_vertical, m_pal));
     const SDL_FRect src{0, 0, static_cast<float>(w), static_cast<float>(h)};
@@ -1970,7 +1974,7 @@ bool SoftwareVideo::Scanout()
 
 void SoftwareVideo::Present(bool /*flush_pending*/)
 {
-    if (!m_renderer)
+    if (!m_renderer || IsHostInBackground() || !IsHostWindowVisible())
     {
         return;
     }

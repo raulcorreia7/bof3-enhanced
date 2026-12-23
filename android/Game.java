@@ -62,7 +62,7 @@ public final class Game extends SDLActivity {
         String extra = intent != null ? intent.getStringExtra(EXTRA_RENDERER) : null;
         if (extra != null && !extra.trim().isEmpty()) return NativeDisc.sanitizeRenderer(extra);
         String stored = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(PREF_RENDERER, null);
-        return stored != null ? NativeDisc.sanitizeRenderer(stored) : "vulkan";
+        return stored != null ? NativeDisc.sanitizeRenderer(stored) : "auto";
     }
 
     private static String safeMenuTarget(Intent intent) {

@@ -293,11 +293,13 @@ void TestAndroidRenderCompat()
           desktop.front().use_vulkan_options);
     CHECK(desktop.back().api_major == 1U && desktop.back().api_minor == 0U &&
           !desktop.back().features.anisotropy && !desktop.back().use_vulkan_options);
-    CHECK(android.size() == 4U && android.front().api_major == 1U &&
+    CHECK(android.size() == 5U && android.front().api_major == 1U &&
           android.front().api_minor == 1U && android.front().features.anisotropy &&
           android.front().use_vulkan_options);
-    CHECK(android[2].api_major == 1U && android[2].api_minor == 0U &&
-          !android[2].features.anisotropy && android[2].use_vulkan_options);
+    CHECK(android[1].api_major == 1U && android[1].api_minor == 1U &&
+          !android[1].features.anisotropy && android[1].use_vulkan_options);
+    CHECK(android[3].api_major == 1U && android[3].api_minor == 0U &&
+          !android[3].features.anisotropy && android[3].use_vulkan_options);
     CHECK(android.back().api_major == 1U && android.back().api_minor == 0U &&
           !android.back().features.anisotropy && !android.back().use_vulkan_options);
 
