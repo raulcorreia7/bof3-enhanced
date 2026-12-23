@@ -135,7 +135,7 @@ class WorkflowValidationTest(unittest.TestCase):
                 job_name,
             )
         self.assertIs(release_doc["jobs"]["ci"]["with"]["skip_release_duplicates"], True)
-        self.assertEqual(check_doc["jobs"]["linux-lint"]["strategy"]["max-parallel"], 2)
+        self.assertEqual(check_doc["jobs"]["linux-lint"]["strategy"]["max-parallel"], 4)
 
         for wf_name, doc in (("check.yml", check_doc), ("release.yml", release_doc)):
             for job_name, job in doc["jobs"].items():
