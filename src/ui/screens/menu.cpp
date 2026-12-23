@@ -5,6 +5,7 @@
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "runtime/ui_skin.h"
+#include "ui/screens/widescreen_gap.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/components.h"
 #include "ui/toolkit/draw_backend.h"
@@ -1235,8 +1236,12 @@ Rect PanelRect(const Canvas& c, bool gs)
     const float raw_m = gs ? std::max(std::floor(c.Px(kPanelMarginPx)), sf * kGameSafeMarginPx)
                            : c.Px(kPanelMarginPx);
     const Rect safe = c.Frame().Safe();
+    const float aspect = safe.H() > 0.0F ? (safe.W() / safe.H()) : kReferenceAspect4x3;
+    const ResolvedHUDLayout hud_layout = ResolveActiveHUDLayout(aspect);
     const float m = std::min(raw_m, std::min(safe.W(), safe.H()) * kMaxMarginFrac);
-    const float pw = std::max(1.0F, std::min(safe.W() - (kDouble * m), c.Px(kPanelMaxWidthPx)));
+    const float layout_pw = safe.W() * hud_layout.menu_frame_width;
+    const float max_pw = std::max(c.Px(kPanelMaxWidthPx), layout_pw);
+    const float pw = std::max(1.0F, std::min(safe.W() - (kDouble * m), max_pw));
     const float centered = safe.x0 + ((safe.W() - pw) * kHalf);
     const float px0 = gs ? std::floor(centered) : centered;
     const float py0 = gs ? std::floor(safe.y0 + m) : (safe.y0 + m);

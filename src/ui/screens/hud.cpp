@@ -8,6 +8,7 @@
 #include "runtime/dev_room.h"
 #include "runtime/gameplay.h"
 #include "ui/screens/views.h"
+#include "ui/screens/widescreen_gap.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/prompts.h"
@@ -544,6 +545,11 @@ void DrawMetricsHUD(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, 
 {
     const ui::UIFrame& fr = c.Frame();
     const ui::UITheme& ui_theme = ResolveTheme(s);
+    const float aspect = fr.game.H() > 0.0F ? (fr.game.W() / fr.game.H()) : ui::kReferenceAspect4x3;
+    const ui::ResolvedHUDLayout hud_layout = ui::ResolveActiveHUDLayout(aspect);
+    const float effective_margin =
+        std::max(margin, std::min(fr.game.W() * hud_layout.safe_inset_x,
+                                  fr.game.H() * hud_layout.safe_inset_y));
     const float fh = std::max(c.Px(kMetricsFontPx), kHUDMinFontPx * fr.dpi);
     const HUD h{fh, BoxInset(c, ui_theme) + (fh * kHUDPadEm),
                 core::Clamp(static_cast<float>(s.opacity) / kOpacityScale, 0.0F, 1.0F), &ui_theme};
@@ -552,11 +558,12 @@ void DrawMetricsHUD(const ui::Canvas& c, const HUDScene& s, ui::Placer& placer, 
     const std::array<Rect, 1> zone = {Rect{fr.game.x0, zone_y, fr.game.x1, fr.game.y1}};
     const std::span<const Rect> avoid =
         s.corner >= 2 && !fr.game.Empty() ? std::span<const Rect>(zone) : std::span<const Rect>();
-    if (s.level > kMetricsHUDSimple && DrawDetailedHUD(c, s, h, placer, anchor, margin, avoid))
+    if (s.level > kMetricsHUDSimple &&
+        DrawDetailedHUD(c, s, h, placer, anchor, effective_margin, avoid))
     {
         return;
     }
-    DrawSimpleHUD(c, s, h, placer, anchor, margin, avoid);
+    DrawSimpleHUD(c, s, h, placer, anchor, effective_margin, avoid);
 }
 
 constexpr float kPadWidth = 10.2F;

@@ -3458,7 +3458,8 @@ void CheckKitchenSinkAndRestore(const std::vector<std::uint8_t>& baseline)
     DrawLightScene(true);
     const auto all_on = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     CHECK(all_on.size() == baseline.size() && !all_on.empty());
-    CHECK(CountClippedWhitePixels(all_on) < (all_on.size() / 3U) / 4U);
+    CHECK(CountClippedWhitePixels(all_on) < (all_on.size() / 3U) / 10U);
+    CHECK(std::abs(MeanRgbLuma(all_on) - MeanRgbLuma(baseline)) < 35.0);
 
     // Check Smaa and Fxaa permutations compose cleanly without crashing or blanking.
     for (const auto aa : {platform::PostAaMode::Smaa, platform::PostAaMode::Fxaa})

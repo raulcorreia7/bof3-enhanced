@@ -485,7 +485,7 @@ void CheckSteamDeckLookPreset()
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
     CHECK(settings.window_width == 1100U && settings.window_height == 700U &&
           settings.hud_opacity == 45 && settings.memcard_slot1 == "my-save.mcr" &&
-          settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation == 1);
+          settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation == 0);
     ApplyVanillaSettings(settings);
     CHECK(settings.motion_interpolation == 0 && !settings.precise_geometry &&
           settings.texture_policy == 0);
@@ -581,6 +581,10 @@ void CheckHdPresets(const fs::path& folder)
     for (const char* non_modern : {"vanilla", "enhanced", "smooth", "steam_deck"})
     {
         Settings cleared{};
+        CHECK(cleared.battle_occlusion_reveal ==
+              static_cast<int>(platform::BattleOcclusionMode::Off));
+        CHECK(ApplySettingAssignment(cleared, "video.look_preset=modern_hd"));
+        CHECK(cleared.motion_interpolation == 1);
         cleared.radiance_cascades = 2;
         cleared.soft_shadows = 2;
         cleared.ambient_occlusion = 2;
@@ -590,6 +594,8 @@ void CheckHdPresets(const fs::path& folder)
         cleared.area_atmospheres = true;
         cleared.bloom = 2;
         CHECK(ApplySettingAssignment(cleared, std::format("video.look_preset={}", non_modern)));
+        CHECK(cleared.motion_interpolation ==
+              static_cast<int>(platform::MotionInterpolationMode::Off));
         CheckAllSceneEffectsOff(cleared);
         const int expected_reveal =
             std::string_view(non_modern) == "vanilla"
@@ -714,11 +720,11 @@ void CheckHardwareDefaultsNeverPickLookPreset(const fs::path& folder)
                                         .system_ram_mib = kRam16Gb,
                                         .software_renderer = false,
                                         .steam_deck = true});
-    // Default Settings enables Silhouette battle reveal, while Vanilla forces it Off.
-    CHECK(DetectLookPreset(deck) == static_cast<int>(LookPreset::Custom));
+    // Default Settings matches LookPreset::Vanilla (battle_occlusion_reveal Off).
+    CHECK(DetectLookPreset(deck) == static_cast<int>(LookPreset::Vanilla));
     const fs::path file = folder / "hardware-defaults.toml";
     CHECK(SaveSettings(file, deck));
-    CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::Custom));
+    CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::Vanilla));
 }
 
 void CheckSettingsTableRoundTrip(const fs::path& folder)
@@ -1052,7 +1058,7 @@ void CheckHd2dScenePresets()
 {
     Settings hd{};
     CHECK(ApplySettingAssignment(hd, "video.scene_preset=hd2d"));
-    CHECK(hd.radiance_cascades == 2 && hd.soft_shadows == 2 && hd.light_intensity == 60 &&
+    CHECK(hd.radiance_cascades == 2 && hd.soft_shadows == 2 && hd.light_intensity == 50 &&
           hd.light_reach == 80 && hd.shadow_strength == 75);
     CHECK(hd.color_grade == 0 && hd.ambient_occlusion == 2 && !hd.environment_light &&
           hd.rim_lighting == 1 && hd.light_shafts == 0 && hd.surface_sheen == 0 &&
@@ -1061,7 +1067,7 @@ void CheckHd2dScenePresets()
     Settings hd_plus{};
     CHECK(ApplySettingAssignment(hd_plus, "video.scene_preset=hd2d_plus"));
     CHECK(hd_plus.radiance_cascades == 3 && hd_plus.soft_shadows == 3 &&
-          hd_plus.light_intensity == 65 && hd_plus.light_reach == 80 &&
+          hd_plus.light_intensity == 50 && hd_plus.light_reach == 80 &&
           hd_plus.shadow_strength == 80);
     CHECK(hd_plus.color_grade == 0 && hd_plus.ambient_occlusion == 2 &&
           !hd_plus.environment_light && hd_plus.rim_lighting == 1 && hd_plus.light_shafts == 1 &&
@@ -1102,22 +1108,23 @@ void CheckCoreScenePresets(const SettingSpec* spec)
         Settings preset_s{};
         CHECK(ApplySettingAssignment(preset_s, std::format("video.scene_preset={}", kCore[i])));
         CHECK(spec->get_int(preset_s) == static_cast<int>(i));
-        CHECK(preset_s.light_intensity <= 115);
+        CHECK(preset_s.light_intensity <= 65);
         CHECK(preset_s.shadow_strength <= 100);
+        CHECK(preset_s.bloom <= 1);
     }
     CheckHd2dScenePresets();
     Settings diorama{};
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=hd2d_diorama"));
-    CHECK(diorama.depth_fog == 2 && diorama.depth_of_field == 2 && diorama.bloom == 2 &&
-          diorama.color_grade == 5);
+    CHECK(diorama.depth_fog == 2 && diorama.depth_of_field == 2 && diorama.bloom == 1 &&
+          diorama.color_grade == 5 && diorama.light_intensity == 55);
     Settings storm{};
     CHECK(ApplySettingAssignment(storm, "video.scene_preset=thunderstorm"));
     CHECK(storm.weather == 5 && storm.surface_sheen == 2 && storm.depth_fog == 2 &&
-          storm.bloom == 2);
+          storm.bloom == 1 && storm.light_intensity == 55);
     Settings sanctum{};
     CHECK(ApplySettingAssignment(sanctum, "video.scene_preset=chrysm_sanctum"));
     CHECK(sanctum.weather == 8 && sanctum.day_night_cycle == 8 && sanctum.depth_of_field == 2 &&
-          sanctum.surface_sheen == 2 && sanctum.bloom == 2);
+          sanctum.surface_sheen == 2 && sanctum.bloom == 1 && sanctum.light_intensity == 60);
     Settings vanilla{};
     CHECK(ApplySettingAssignment(vanilla, "video.scene_preset=chrysm_sanctum"));
     CHECK(ApplySettingAssignment(vanilla, "video.scene_preset=vanilla"));
@@ -1143,8 +1150,9 @@ void CheckExtraScenePresets(const SettingSpec* spec)
         Settings preset_s{};
         CHECK(ApplySettingAssignment(preset_s, std::format("video.scene_preset={}", kExtra[i])));
         CHECK(spec->get_int(preset_s) == static_cast<int>(7U + i));
-        CHECK(preset_s.light_intensity <= 115);
+        CHECK(preset_s.light_intensity <= 65);
         CHECK(preset_s.shadow_strength <= 100);
+        CHECK(preset_s.bloom <= 1);
     }
     Settings removed{};
     CHECK(!ApplySettingAssignment(removed, "video.scene_preset=christmas"));

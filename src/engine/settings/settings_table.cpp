@@ -48,7 +48,7 @@ struct LookPresetSpec
     std::optional<int> widescreen_mode = std::nullopt;
     int texture_policy = kDefaultTexturePolicy;
     bool precise_geometry = false;
-    std::optional<int> motion_interpolation = std::nullopt;
+    int motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off);
 };
 
 constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
@@ -846,7 +846,7 @@ bool MatchesLookDisplay(const Settings& s, const LookPresetSpec& p) noexcept
            s.aa_mode == p.aa_mode && s.texture_policy == p.texture_policy &&
            s.precise_geometry == p.precise_geometry &&
            s.battle_occlusion_reveal == p.battle_occlusion_reveal &&
-           (!p.motion_interpolation || s.motion_interpolation == *p.motion_interpolation);
+           s.motion_interpolation == p.motion_interpolation;
 }
 
 bool MatchesLookFilters(const Settings& s, const LookPresetSpec& p) noexcept
@@ -989,10 +989,7 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.aa_mode = p.aa_mode;
     settings.texture_policy = p.texture_policy;
     settings.precise_geometry = p.precise_geometry;
-    if (p.motion_interpolation)
-    {
-        settings.motion_interpolation = *p.motion_interpolation;
-    }
+    settings.motion_interpolation = p.motion_interpolation;
     settings.texture_scale = p.texture_scale;
     settings.tex_3d_filter = p.tex_3d_filter;
     settings.pixel_art_smoothing = p.pixel_art_smoothing;

@@ -1273,8 +1273,8 @@ void CheckVanillaLookPresetMatchesVanilla()
           preset.battle_occlusion_reveal == vanilla.battle_occlusion_reveal &&
           preset.motion_interpolation == vanilla.motion_interpolation);
     CHECK(DetectLookPreset(preset) == static_cast<int>(LookPreset::Vanilla));
-    // Default Settings enables Silhouette battle reveal, while Vanilla forces it Off.
-    CHECK(DetectLookPreset(Settings{}) == static_cast<int>(LookPreset::Custom));
+    // Default Settings matches LookPreset::Vanilla (battle_occlusion_reveal Off).
+    CHECK(DetectLookPreset(Settings{}) == static_cast<int>(LookPreset::Vanilla));
 }
 
 void CheckLookPresetDetection()

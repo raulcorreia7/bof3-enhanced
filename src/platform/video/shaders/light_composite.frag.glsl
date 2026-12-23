@@ -297,7 +297,7 @@ void main()
         // Restrained gain so 100% intensity never floods the screen in field or battle.
         vec3 incomingLin = lightAt(p, radMax, invRadSize) +
                            bounce(p, actor, maskToSrc, radMax, invRadSize);
-        float qualityGain = params.x == 2.0 ? 1.12 : 1.0;
+        float qualityGain = params.x == 2.0 ? 1.04 : 1.0;
         // Sprites and raised models retain more of their painted surface colour.
         vec3 reflectance = ground ? 0.34 + 0.52 * baseLin : 0.22 + 0.64 * baseLin;
         vec3 rawLight = incomingLin * reflectance * max(params.z, 0.0) * qualityGain;
@@ -354,10 +354,10 @@ void main()
         float wetness = clamp(depthWetParams.x, 0.0, 1.0);
         if (wetness > 0.01 && ground)
         {
-            roughness = mix(roughness, 0.14, wetness);
-            specStrength = max(specStrength, 0.55 * wetness);
+            roughness = mix(roughness, 0.22, wetness);
+            specStrength = max(specStrength, 0.34 * wetness);
             float fresnel = fresnelSchlick(max(surfNormal.z, 0.0), 0.04);
-            rawLight += vec3(0.18, 0.24, 0.34) * fresnel * wetness * (0.12 + 0.35 * max3(incomingLin));
+            rawLight += vec3(0.18, 0.24, 0.34) * fresnel * wetness * (0.07 + 0.22 * max3(incomingLin));
         }
         if (hasNormal && (normalStrength > 0.001 || specStrength > 0.001))
         {
@@ -380,7 +380,7 @@ void main()
             }
         }
         float peak = max3(rawLight);
-        float ceiling = ((flags & 16) != 0 ? 0.10 : 0.18) * (hdrActive ? hdrHeadroom : 1.0);
+        float ceiling = ((flags & 16) != 0 ? 0.09 : 0.15) * (hdrActive ? hdrHeadroom : 1.0);
         float softPeak = (peak * ceiling) / (peak + ceiling);
         vec3 exposure = rawLight * (softPeak / max(peak, 1e-5));
         if (hdrActive)
@@ -436,8 +436,8 @@ void main()
                 depthWeight = 1.0 - smoothstep(0.02, 0.14, abs(dG - dA));
         }
         float darkGate = smoothstep(0.03, 0.14, luma);
-        shadow = max(shadow, clamp(footOcc * 0.42 * eyeCandyParams.x * depthWeight * darkGate, 0.0,
-                                   0.48));
+        shadow = max(shadow, clamp(footOcc * 0.32 * eyeCandyParams.x * depthWeight * darkGate, 0.0,
+                                   0.32));
     }
 
     // Opt-in Procedural Surface Micro-Relief from high-res luminance gradients.
@@ -533,7 +533,7 @@ void main()
                     castOcc += (1.0 - float(k - 1) * 0.22) * 0.30;
             }
             float gGate = smoothstep(0.03, 0.14, luma);
-            shadow = max(shadow, clamp(castOcc * 0.34 * sprLvl * gGate, 0.0, 0.42));
+            shadow = max(shadow, clamp(castOcc * 0.24 * sprLvl * gGate, 0.0, 0.25));
         }
     }
 
@@ -551,8 +551,8 @@ void main()
                        0.25;
             vec3 avgLin = hdrActive ? pow(max(avg, vec3(0.0)), vec3(2.2)) : srgbToLinear(avg);
             float shimmer =
-                1.0 + 0.06 * sin(eyeCandyTime.x * 2.4 + (p.x + p.y) * 0.22) * yoshikawaParams.y;
-            float blend = clamp(0.38 * yoshikawaParams.y * lumSpell, 0.0, 0.55);
+                1.0 + 0.04 * sin(eyeCandyTime.x * 2.4 + (p.x + p.y) * 0.22) * yoshikawaParams.y;
+            float blend = clamp(0.24 * yoshikawaParams.y * lumSpell, 0.0, 0.32);
             litLin = mix(litLin, max(avgLin, litLin * 0.92) * shimmer, blend);
         }
     }
@@ -579,9 +579,9 @@ void main()
                              surface(p + vec2(1.5, 0.0)).a < 0.9)
                                 ? 1.0
                                 : 0.0;
-            float penumbraScale = mix(0.84, 1.18, nearOcc);
-            shadow = clamp(shadow * mix(1.0, penumbraScale, min(yoshikawaParams.z * 0.65, 1.0)),
-                           0.0, 0.60);
+            float penumbraScale = mix(0.86, 1.12, nearOcc);
+            shadow = clamp(shadow * mix(1.0, penumbraScale, min(yoshikawaParams.z * 0.55, 1.0)),
+                           0.0, 0.40);
         }
     }
 
@@ -603,16 +603,16 @@ void main()
             if (edge)
             {
                 vec3 rimTint = mix(vec3(0.95, 0.90, 0.80), baseLin + vec3(0.25), 0.35);
-                microAdd += rimTint * (0.045 * breathe * microLvl);
+                microAdd += rimTint * (0.025 * breathe * microLvl);
             }
             if (maxBase > 0.42 && chroma > 0.12)
             {
                 float wave = 0.5 + 0.5 * sin(t * 2.1 + p.x * 0.18 - p.y * 0.14);
                 float glint = pow(clamp(wave, 0.0, 1.0), 6.0);
                 float bossPresence =
-                    (eyeCandyTime.z > 0.5 || any(greaterThan(material.rgb, vec3(0.04)))) ? 1.25
+                    (eyeCandyTime.z > 0.5 || any(greaterThan(material.rgb, vec3(0.04)))) ? 1.15
                                                                                          : 0.85;
-                microAdd += baseLin * (glint * 0.10 * microLvl * bossPresence);
+                microAdd += baseLin * (glint * 0.05 * microLvl * bossPresence);
             }
             litLin += (1.0 - min(litLin, vec3(0.95))) * microAdd * inkGate;
         }
@@ -630,7 +630,7 @@ void main()
                             0.08 * sin(t * 0.97 + p.x * 0.04) + 0.04 * sin(t * 1.61);
             vec2 normP = vUv - vec2(0.5, 0.54);
             float prox = exp(-dot(normP, normP) * 9.5);
-            vec3 warmFill = vec3(1.0, 0.88, 0.70) * min(0.055 * sunDirPad.w * breathe * prox, 0.06);
+            vec3 warmFill = vec3(1.0, 0.88, 0.70) * min(0.045 * sunDirPad.w * breathe * prox, 0.06);
             litLin += (1.0 - min(litLin, vec3(0.95))) * warmFill * inkGate;
         }
     }
@@ -645,9 +645,10 @@ void main()
         litLin = shadedBase + added * fadeMul;
     }
 
-    // Unified union shadow cap so stacked AO, SoftShadows, ContactShadows, SpriteCastShadow, and
-    // GiBouncePenumbra never crush ground detail to pure black.
-    shadow = clamp(shadow, 0.0, 0.62);
+    // Unified union shadow cap keeps stacked AO, SoftShadows, ContactShadows, SpriteCastShadow,
+    // and GiBouncePenumbra subtle so original ground detail always stays crisp.
+    float maxShadow = (flags & 16) != 0 ? 0.30 : 0.40;
+    shadow = clamp(shadow, 0.0, maxShadow);
 
     // Unified energy-conserving additive ceiling preserving negative-relief and 2.5D cel-wrap
     // shading (litLin < baseLin) in both battle and field scenes.
@@ -659,7 +660,7 @@ void main()
         {
             float highlight = max3(baseLin) / hdrHeadroom;
             float gain = 1.0 - smoothstep(0.45, 0.95, highlight);
-            float baseCap = ((flags & 16) != 0 ? 0.14 : 0.26) * (hdrActive ? hdrHeadroom : 1.0);
+            float baseCap = ((flags & 16) != 0 ? 0.11 : 0.18) * (hdrActive ? hdrHeadroom : 1.0);
             float cap = max(baseCap * gain, 0.0);
             float limited = (peak * cap) / max(peak + cap, 1e-5);
             litLin = shadedBase + added * (limited / peak);
