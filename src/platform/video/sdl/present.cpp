@@ -183,8 +183,12 @@ void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* 
     color_target.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
     color_target.load_op = clear_target ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_DONT_CARE;
     color_target.store_op = SDL_GPU_STOREOP_STORE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, nullptr);
-    SDL_BindGPUGraphicsPipeline(pass, pipe);
+    const ScopedRenderPass pass(cmd, &color_target, 1);
+    if (!pass)
+    {
+        return;
+    }
+    SDL_BindGPUGraphicsPipeline(pass.Get(), pipe);
     const SDL_GPUViewport viewport{
         .x = static_cast<float>(viewport_rect.x),
         .y = static_cast<float>(viewport_rect.y),
@@ -193,15 +197,15 @@ void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* 
         .min_depth = 0.0F,
         .max_depth = 1.0F,
     };
-    SDL_SetGPUViewport(pass, &viewport);
-    SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), static_cast<Uint32>(bindings.size()));
+    SDL_SetGPUViewport(pass.Get(), &viewport);
+    SDL_BindGPUFragmentSamplers(pass.Get(), 0, bindings.data(),
+                                static_cast<Uint32>(bindings.size()));
     SDL_PushGPUFragmentUniformData(cmd, 0, ubo0, ubo0_size);
     if (ubo1 != nullptr && ubo1_size > 0U)
     {
         SDL_PushGPUFragmentUniformData(cmd, 1, ubo1, ubo1_size);
     }
-    SDL_DrawGPUPrimitives(pass, kPresentTriangleVertices, 1, 0, 0);
-    SDL_EndGPURenderPass(pass);
+    SDL_DrawGPUPrimitives(pass.Get(), kPresentTriangleVertices, 1, 0, 0);
 }
 
 void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
@@ -477,9 +481,10 @@ void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     target.texture = swapchain;
     target.load_op = SDL_GPU_LOADOP_LOAD;
     target.store_op = SDL_GPU_STOREOP_STORE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
-    hooks->OnRender(cmd, pass);
-    SDL_EndGPURenderPass(pass);
+    if (const ScopedRenderPass pass{cmd, &target, 1}; pass)
+    {
+        hooks->OnRender(cmd, pass.Get());
+    }
 }
 
 void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
@@ -493,7 +498,8 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
         blank.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
         blank.load_op = SDL_GPU_LOADOP_CLEAR;
         blank.store_op = SDL_GPU_STOREOP_STORE;
-        SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &blank, 1, nullptr));
+        const ScopedRenderPass clear_pass(cmd, &blank, 1);
+        (void)clear_pass;
     }
     else
     {
@@ -686,6 +692,7 @@ void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
         }
         return;
     }
+    ActiveGPU().res.swapchain_acquire_warned = false;
     if (swapchain != nullptr)
     {
         const SDL_GPUTextureFormat sc_fmt =

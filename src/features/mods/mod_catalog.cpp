@@ -3,6 +3,7 @@
 #include "base/fs.h"
 #include "base/os.h"
 #include "engine/localization.h"
+#include "engine/media/brightmap_rules.h"
 #include "engine/media/image_decode.h"
 #include "engine/pack_archive.h"
 #include "features/mods/script/manifest.h"
@@ -425,6 +426,24 @@ bool ReadAuxiliaryAssets(const PackArchive& pack, const modding::PackManifest& m
         {
             return false;
         }
+        const auto refs = ExtractBrightmapRuleFiles(mod.brightmaps);
+        if (!refs)
+        {
+            return false;
+        }
+        for (const auto& ref : *refs)
+        {
+            if (!IsSafeAssetPath(ref.file))
+            {
+                return false;
+            }
+            std::string rule_text = ReadText(pack, ref.file, kDocumentLimit);
+            if (rule_text.empty())
+            {
+                return false;
+            }
+            mod.brightmap_rules.emplace(ref.file, std::move(rule_text));
+        }
     }
     if (manifest.mapping)
     {
@@ -796,9 +815,34 @@ bool ReadDevelopmentHybridAssets(const std::filesystem::path& path,
     mod.font_ui_bold_ttf =
         ReadFirstLooseFont(path, {"fonts/ui_bold.ttf", "fonts/ui_bold.otf",
                                   "assets/fonts/ui_bold.ttf", "assets/fonts/ui_bold.otf"});
-    return ReadLooseAsset(path, manifest.ui_layout, mod.ui_layout) &&
-           ReadLooseAsset(path, manifest.brightmaps, mod.brightmaps) &&
-           ReadLooseAsset(path, manifest.mapping, mod.mapping);
+    if (!ReadLooseAsset(path, manifest.ui_layout, mod.ui_layout) ||
+        !ReadLooseAsset(path, manifest.brightmaps, mod.brightmaps) ||
+        !ReadLooseAsset(path, manifest.mapping, mod.mapping))
+    {
+        return false;
+    }
+    if (!mod.brightmaps.empty())
+    {
+        const auto refs = ExtractBrightmapRuleFiles(mod.brightmaps);
+        if (!refs)
+        {
+            return false;
+        }
+        for (const auto& ref : *refs)
+        {
+            if (!IsSafeAssetPath(ref.file))
+            {
+                return false;
+            }
+            std::string rule_text = ReadLoose(path / ref.file, kDocumentLimit);
+            if (rule_text.empty())
+            {
+                return false;
+            }
+            mod.brightmap_rules.emplace(ref.file, std::move(rule_text));
+        }
+    }
+    return true;
 }
 
 bool HasDevelopmentAuxAssets(const modding::PackManifest& entry) noexcept

@@ -5,6 +5,7 @@
 #include "base/log.h"
 #include "base/os.h"
 #include "engine/localization.h"
+#include "engine/media/brightmap_rules.h"
 #include "engine/native_mod_loader.h"
 #include "engine/settings/options.h"
 #include "features/mods/mod_catalog.h"
@@ -164,6 +165,8 @@ bool ValidDisplayPayload(const ModPack& pack)
 {
     return (pack.theme.empty() || ValidateModTheme(pack.theme)) &&
            (pack.ui_layout.empty() || ValidateWidescreenHUDLayout(pack.ui_layout)) &&
+           (pack.brightmaps.empty() ||
+            ValidateBrightmapRules(pack.brightmaps, pack.brightmap_rules, pack.mapping)) &&
            (pack.localization.empty() ||
             ui::Localization::ValidateModCatalog(pack.localization, pack.font_hex));
 }
@@ -184,7 +187,8 @@ bool SameSlot(const ModPack& lhs, const ModPack& rhs)
     return (!lhs.theme.empty() && !rhs.theme.empty()) ||
            (!lhs.profile.empty() && !rhs.profile.empty()) ||
            (!lhs.localization.empty() && !rhs.localization.empty()) ||
-           (!lhs.ui_layout.empty() && !rhs.ui_layout.empty());
+           (!lhs.ui_layout.empty() && !rhs.ui_layout.empty()) ||
+           (!lhs.brightmaps.empty() && !rhs.brightmaps.empty());
 }
 } // namespace
 
@@ -204,6 +208,11 @@ ModManager::~ModManager()
                             { return item.enabled && !item.pack.ui_layout.empty(); }))
     {
         (void)ApplyWidescreenHUDLayout({});
+    }
+    if (std::ranges::any_of(m_items, [](const auto& item)
+                            { return item.enabled && !item.pack.brightmaps.empty(); }))
+    {
+        (void)ApplyBrightmapRules({});
     }
     if (m_localization != nullptr &&
         std::ranges::any_of(m_items, [](const auto& item)
@@ -787,6 +796,12 @@ bool ModManager::ApplyPayload(const InstalledMod& item, Settings& settings,
     }
     if (!pack.ui_layout.empty() &&
         !ApplyWidescreenHUDLayout(item.enabled ? std::string_view{} : pack.ui_layout))
+    {
+        return false;
+    }
+    if (!pack.brightmaps.empty() &&
+        !(item.enabled ? ApplyBrightmapRules({})
+                       : ApplyBrightmapRules(pack.brightmaps, pack.brightmap_rules, pack.mapping)))
     {
         return false;
     }

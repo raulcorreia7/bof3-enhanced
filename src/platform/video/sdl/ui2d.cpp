@@ -407,20 +407,22 @@ void UI2dBatcher::UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* 
     }
     CopyTextureSubRect(mapped, rgba, x, y, w, h, width, row_bytes, stride_bytes);
     SDL_UnmapGPUTransferBuffer(m_impl->device, m_impl->tex_transfer.Get());
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    const SDL_GPUTextureTransferInfo src{m_impl->tex_transfer.Get(), 0, static_cast<Uint32>(w),
-                                         static_cast<Uint32>(h)};
-    const SDL_GPUTextureRegion dst{tex,
-                                   0,
-                                   0,
-                                   static_cast<Uint32>(x),
-                                   static_cast<Uint32>(y),
-                                   0,
-                                   static_cast<Uint32>(w),
-                                   static_cast<Uint32>(h),
-                                   1};
-    SDL_UploadToGPUTexture(copy, &src, &dst, false);
-    SDL_EndGPUCopyPass(copy);
+    if (SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd))
+    {
+        const SDL_GPUTextureTransferInfo src{m_impl->tex_transfer.Get(), 0, static_cast<Uint32>(w),
+                                             static_cast<Uint32>(h)};
+        const SDL_GPUTextureRegion dst{tex,
+                                       0,
+                                       0,
+                                       static_cast<Uint32>(x),
+                                       static_cast<Uint32>(y),
+                                       0,
+                                       static_cast<Uint32>(w),
+                                       static_cast<Uint32>(h),
+                                       1};
+        SDL_UploadToGPUTexture(copy, &src, &dst, false);
+        SDL_EndGPUCopyPass(copy);
+    }
 }
 
 void UI2dBatcher::Prepare(SDL_GPUCommandBuffer* cmd, std::span<const UI2dVertex> vertices,
@@ -447,14 +449,16 @@ void UI2dBatcher::Prepare(SDL_GPUCommandBuffer* cmd, std::span<const UI2dVertex>
         std::memcpy(mapped, vertices.data(), vtx_bytes);
         std::memcpy(mapped + vtx_bytes, indices.data(), idx_bytes);
         SDL_UnmapGPUTransferBuffer(m_impl->device, m_impl->transfer.Get());
-        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-        const SDL_GPUTransferBufferLocation vsrc{m_impl->transfer.Get(), 0};
-        const SDL_GPUBufferRegion vdst{m_impl->vbuf.Get(), 0, vtx_bytes};
-        SDL_UploadToGPUBuffer(copy, &vsrc, &vdst, true);
-        const SDL_GPUTransferBufferLocation isrc{m_impl->transfer.Get(), vtx_bytes};
-        const SDL_GPUBufferRegion idst{m_impl->ibuf.Get(), 0, idx_bytes};
-        SDL_UploadToGPUBuffer(copy, &isrc, &idst, true);
-        SDL_EndGPUCopyPass(copy);
+        if (SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd))
+        {
+            const SDL_GPUTransferBufferLocation vsrc{m_impl->transfer.Get(), 0};
+            const SDL_GPUBufferRegion vdst{m_impl->vbuf.Get(), 0, vtx_bytes};
+            SDL_UploadToGPUBuffer(copy, &vsrc, &vdst, true);
+            const SDL_GPUTransferBufferLocation isrc{m_impl->transfer.Get(), vtx_bytes};
+            const SDL_GPUBufferRegion idst{m_impl->ibuf.Get(), 0, idx_bytes};
+            SDL_UploadToGPUBuffer(copy, &isrc, &idst, true);
+            SDL_EndGPUCopyPass(copy);
+        }
     }
 }
 
