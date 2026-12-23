@@ -65,6 +65,11 @@ All user-visible changes to the port. The format follows
   - Updated combat scaling to give Defense lower growth than Power across all tiers, cap player
     bonuses hyperbolically, protect scripted fights (Dodai, Beyd, Nina) from scaling mutations, and
     remove enemy spell triple-dipping and physical/breath double-dipping.
+- **For Developers**
+  - Consolidated 21 single-file unit test executables into 4 per-layer doctest suite binaries
+    (`features_test`, `platform_test`, `updater_test`, `game_unit_test`) without dropping any test
+    case or assertion, reducing CTest entries from 80 to 63 while preserving all CI and script
+    target names.
 
 ### Fixed
 
