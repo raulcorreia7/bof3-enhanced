@@ -1046,9 +1046,11 @@ void CheckVanillaLookPresetMatchesVanilla()
           preset.chroma_smooth == vanilla.chroma_smooth &&
           preset.linear_filter == vanilla.linear_filter &&
           preset.texture_policy == vanilla.texture_policy &&
+          preset.battle_occlusion_reveal == vanilla.battle_occlusion_reveal &&
           preset.motion_interpolation == vanilla.motion_interpolation);
     CHECK(DetectLookPreset(preset) == static_cast<int>(LookPreset::Vanilla));
-    CHECK(DetectLookPreset(Settings{}) == static_cast<int>(LookPreset::Vanilla));
+    // Default Settings enables Silhouette battle reveal, while Vanilla forces it Off.
+    CHECK(DetectLookPreset(Settings{}) == static_cast<int>(LookPreset::Custom));
 }
 
 void CheckLookPresetDetection()

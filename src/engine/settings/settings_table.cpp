@@ -36,6 +36,7 @@ struct LookPresetSpec
     int aa_mode = static_cast<int>(platform::AntiAliasMode::Off);
     int texture_scale = static_cast<int>(platform::TextureScale::Off);
     int tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
+    int battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Off);
     int present_shader = static_cast<int>(platform::OutputFilter::Nearest);
     int post_aa_mode = static_cast<int>(platform::PostAaMode::None);
     int display_effect = static_cast<int>(platform::DisplayEffect::None);
@@ -65,6 +66,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
         .aa_mode = static_cast<int>(platform::AntiAliasMode::Msaa2x),
         .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
+        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
         .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Cmaa2),
         .color_24bit = true,
@@ -79,6 +81,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
         .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
         .tex_3d_filter = static_cast<int>(platform::TextureFilter::SharpBilinear),
+        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
         .present_shader = static_cast<int>(platform::OutputFilter::Lanczos),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Smaa),
         .dither_mode = static_cast<int>(platform::DitherMode::Deband),
@@ -93,6 +96,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .internal_res = kInternalRes2x,
         .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
         .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
+        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
         .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Fxaa),
         .color_24bit = true,
@@ -105,8 +109,9 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .preset = LookPreset::ModernHd,
         .internal_res = kInternalRes4x,
         .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
-        .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
+        .texture_scale = static_cast<int>(platform::TextureScale::Scale4x),
         .tex_3d_filter = static_cast<int>(platform::TextureFilter::PixelArtAA),
+        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
         .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Cmaa2),
         .dither_mode = static_cast<int>(platform::DitherMode::Deband),
@@ -828,6 +833,7 @@ bool MatchesLookDisplay(const Settings& s, const LookPresetSpec& p) noexcept
            (!p.widescreen_mode || s.widescreen_mode == *p.widescreen_mode) &&
            s.aa_mode == p.aa_mode && s.texture_policy == p.texture_policy &&
            s.precise_geometry == p.precise_geometry &&
+           s.battle_occlusion_reveal == p.battle_occlusion_reveal &&
            (!p.motion_interpolation || s.motion_interpolation == *p.motion_interpolation);
 }
 
@@ -962,6 +968,7 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     }
     settings.texture_scale = p.texture_scale;
     settings.tex_3d_filter = p.tex_3d_filter;
+    settings.battle_occlusion_reveal = p.battle_occlusion_reveal;
     settings.present_shader = p.present_shader;
     settings.post_aa_mode = p.post_aa_mode;
     settings.display_effect = p.display_effect;
