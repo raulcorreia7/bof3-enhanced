@@ -22,6 +22,7 @@ import polars as pl
 ROOT = Path(__file__).resolve().parent.parent
 CSV_PATH = ROOT / "docs" / "simulations" / "scaling_matrix.csv"
 MC_CSV_PATH = ROOT / "docs" / "simulations" / "monte_carlo_bands.csv"
+PERMS_CSV_PATH = ROOT / "docs" / "simulations" / "full_permutation_sweet_spot.csv"
 ASSETS_DIR = ROOT / "docs" / "assets"
 
 BG = "#0f172a"
@@ -284,6 +285,98 @@ def _plot_all_domains_heatmap(df: pl.DataFrame) -> None:
     _save_svg(fig, "sim_all_domains_curves.svg")
 
 
+def _plot_formations_spells_sweetspot() -> None:
+    if not PERMS_CSV_PATH.exists():
+        return
+    dfp = pl.read_csv(PERMS_CSV_PATH)
+    tf = dfp.filter((pl.col("section") == "trio_formation") & (pl.col("curve") == "Balanced"))
+    ac = dfp.filter(
+        (pl.col("section") == "archetype_curve")
+        & (pl.col("heroic_boost") == 0)
+        & (pl.col("world_tier") == 0)
+    )
+
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(15.4, 5.2))
+    # Panel A: 4 Formations (Aggro TTD, Squishy TTD, Tank TTD, Squad HTK)
+    forms = ["Normal", "Attack", "Defense", "Chain"]
+    fx = np.arange(len(forms))
+    fw = 0.25
+    aggro = [float(tf.filter(pl.col("formation") == f)["aggro_ttd"].mean()) for f in forms]
+    squishy = [float(tf.filter(pl.col("formation") == f)["squishy_ttd"].mean()) for f in forms]
+    tank = [float(tf.filter(pl.col("formation") == f)["tank_ttd"].mean()) for f in forms]
+    _style_axis(ax1, "4 BoF3 Formations (All 35 Trios, Balanced)", "", "Turns to Defeat (TTD)")
+    ax1.bar(fx - fw, squishy, width=fw, color="#f43f5e", label="Squishy TTD")
+    ax1.bar(fx, aggro, width=fw, color="#38bdf8", label="Aggro-Weighted")
+    ax1.bar(fx + fw, tank, width=fw, color="#34d399", label="Tank TTD")
+    ax1.set_xticks(fx, forms)
+    ax1.legend(facecolor=PANEL, edgecolor=GRID, labelcolor=TEXT, fontsize=8)
+
+    # Panel B: 14 Spell & Ability Archetypes vs Physical Baseline (Balanced & Overdrive)
+    dmg_arch = [
+        "ElemT1_Single",
+        "ElemT2_Single",
+        "ElemT3_Single",
+        "ElemT4_Single",
+        "ElemT1_AoE",
+        "ElemT2_AoE",
+        "ElemT3_AoE",
+        "ElemT4_AoE",
+        "PhysSkill",
+        "BreathDragon",
+    ]
+    ax_idx = np.arange(len(dmg_arch))
+    short_names = [
+        n.replace("_Single", "-S").replace("_AoE", "-A").replace("Dragon", "Drg") for n in dmg_arch
+    ]
+    _style_axis(ax2, "Ability Ratios vs Phys Base (DT=0)", "", "Ratio (x Phys)")
+    for curve in ("Classic", "Balanced", "Overdrive"):
+        vals = [
+            float(
+                ac.filter((pl.col("archetype") == a) & (pl.col("curve") == curve))[
+                    "spell_phys_ratio"
+                ][0]
+            )
+            for a in dmg_arch
+        ]
+        ax2.plot(ax_idx, vals, marker="o", linewidth=2.0, color=CURVE_COLORS[curve], label=curve)
+    ax2.axhline(1.0, color=MUTED, linestyle="--", linewidth=1.2)
+    ax2.set_xticks(ax_idx, short_names, rotation=32, ha="right", fontsize=7.5)
+    ax2.legend(facecolor=PANEL, edgecolor=GRID, labelcolor=TEXT, fontsize=8)
+
+    # Panel C: Top 8 vs Bottom 4 Party Trios (Balanced, Normal Formation)
+    tn = tf.filter(pl.col("formation") == "Normal")
+    scored = []
+    for row in tn.iter_rows(named=True):
+        htk_s = max(0.0, 1.0 - abs(float(row["squad_htk"]) - 16.0) / 16.0)
+        sq_s = min(1.0, float(row["squishy_ttd"]) / 3.5)
+        sp_s = max(0.0, 1.0 - abs(float(row["spell_phys_ratio"]) - 1.05) / 1.05)
+        hl_s = min(1.0, float(row["heal_pct"]) / 45.0)
+        score = 100.0 * (0.30 * htk_s + 0.30 * sq_s + 0.20 * sp_s + 0.20 * hl_s)
+        scored.append((str(row["trio"]), score))
+    scored.sort(key=lambda x: x[1], reverse=True)
+    picks = scored[:8] + scored[-4:]
+    labels = [p[0] for p in picks]
+    vals = [p[1] for p in picks]
+    colors = ["#34d399"] * 8 + ["#f59e0b"] * 4
+    py = np.arange(len(picks))
+    _style_axis(ax3, "Pareto Sweet-Spot Trios (Top 8 / Bottom 4)", "Composite Score", "")
+    ax3.barh(py, vals, color=colors, height=0.68, alpha=0.9)
+    ax3.set_yticks(py, labels, fontsize=7.5)
+    ax3.invert_yaxis()
+    ax3.set_xlim(0, 108)
+    for i, v in enumerate(vals):
+        ax3.text(v + 1.0, i, f"{v:.1f}", color=TEXT, va="center", fontsize=7.2)
+
+    fig.suptitle(
+        "Full Permutation Sweet-Spot: 4 Formations, 14 Archetypes & 35 Party Trios",
+        color=TEXT,
+        fontsize=13.5,
+        fontweight="bold",
+        y=1.02,
+    )
+    _save_svg(fig, "sim_formations_spells_sweetspot.svg")
+
+
 def main() -> None:
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     df = pl.read_csv(CSV_PATH)
@@ -292,7 +385,8 @@ def main() -> None:
     _plot_hit_evade_matrix(df)
     _plot_recovery_dragons(df)
     _plot_all_domains_heatmap(df)
-    print("Generated 5 vector SVG charts in docs/assets/")
+    _plot_formations_spells_sweetspot()
+    print("Generated 6 vector SVG charts in docs/assets/")
 
 
 if __name__ == "__main__":
