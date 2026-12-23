@@ -2765,17 +2765,15 @@ ApplyEnemyOpposedModifier(std::int64_t value, std::int64_t atk_stat, std::int64_
     }
     case AbilityScaleCategory::DrainHp:
     {
+        if (!req.is_party)
+        {
+            return req.value;
+        }
         const bool phys = req.primary_axis == AbilityStatAxis::Power;
         const std::int64_t atk = phys ? req.attacker.power : req.attacker.intelligence;
         const std::int64_t def =
             phys ? EvalPhysicalDefenderStat(req.defender) : req.defender.intelligence;
         const std::int32_t pct = phys ? req.skill_pwr_scaling : req.magic_int_scaling;
-        if (!req.is_party)
-        {
-            return ApplyEnemyOpposedModifier(
-                ScaleEnemyBaseAbility(req), atk, def, pct, req.curve, req.cap,
-                phys ? kEnemyPhysicalOpposedMaxPct : kEnemyMagicOpposedMaxPct);
-        }
         return ScalePartyAbilityByStat(req, atk, def, phys ? kSkillStatSoftCap : kMagicIntSoftCap,
                                        phys ? profile.skill_cap_pct : profile.magic_cap_pct,
                                        phys ? kSkillPwrHalfK : kMagicIntHalfK, pct);
