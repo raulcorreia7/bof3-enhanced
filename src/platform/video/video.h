@@ -253,18 +253,18 @@ struct VideoConfigSnapshot
     int light_intensity = 65;
     int light_reach = 80;
     int shadow_strength = 80;
-    bool ambient_occlusion = false;
-    bool rim_lighting = false;
-    bool light_shafts = false;
-    bool ambient_particles = false;
+    int ambient_occlusion = 0;
+    int rim_lighting = 0;
+    int light_shafts = 0;
+    int ambient_particles = 0;
     bool environment_light = false;
-    bool water_effects = false;
-    bool footstep_particles = false;
+    int water_effects = 0;
+    int footstep_particles = 0;
     int day_night_cycle = 0;
     int weather = 0;
     int color_grade = 0;
-    bool mist = false;
-    bool scene_detail = false;
+    int mist = 0;
+    int scene_detail = 0;
     TextureFilter tex_3d_filter = TextureFilter::Nearest;
     TexturePolicy texture_policy = TexturePolicy::All;
     DitherMode dither_mode = DitherMode::Auto;
@@ -341,13 +341,13 @@ struct LightControls
     int light_intensity = 65;
     int light_reach = 80;
     int shadow_strength = 80;
-    bool ambient_occlusion = false;
-    bool rim_lighting = false;
-    bool light_shafts = false;
+    int ambient_occlusion = 0;
+    int rim_lighting = 0;
+    int light_shafts = 0;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
-        return ambient_occlusion || rim_lighting || light_shafts;
+        return ambient_occlusion != 0 || rim_lighting != 0 || light_shafts != 0;
     }
 
     bool operator==(const LightControls&) const = default;
@@ -383,23 +383,24 @@ void SetHdrConfig(const HdrConfig& config) noexcept;
 
 struct FieldEffects
 {
-    bool ambient_particles = false;
+    int ambient_particles = 0;
     bool environment_light = false;
-    bool water_effects = false;
-    bool footstep_particles = false;
+    int water_effects = 0;
+    int footstep_particles = 0;
     int day_night_cycle = 0;
     int weather = 0;
     int color_grade = 0;
-    bool mist = false;
-    bool scene_detail = false;
-    bool depth_fog = false;
-    bool surface_sheen = false;
+    int mist = 0;
+    int scene_detail = 0;
+    int depth_fog = 0;
+    int surface_sheen = 0;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
-        return ambient_particles || environment_light || water_effects || footstep_particles ||
-               day_night_cycle || weather || color_grade || mist || scene_detail || depth_fog ||
-               surface_sheen;
+        return ambient_particles != 0 || environment_light || water_effects != 0 ||
+               footstep_particles != 0 || day_night_cycle != 0 || weather != 0 ||
+               color_grade != 0 || mist != 0 || scene_detail != 0 || depth_fog != 0 ||
+               surface_sheen != 0;
     }
 
     bool operator==(const FieldEffects&) const = default;
@@ -407,11 +408,11 @@ struct FieldEffects
 
 struct PostEffects
 {
-    bool bloom = false;
-    bool depth_of_field = false;
+    int bloom = 0;
+    int depth_of_field = 0;
     int cas_sharpness = 0;
 
-    [[nodiscard]] bool Enabled() const noexcept { return bloom || depth_of_field; }
+    [[nodiscard]] bool Enabled() const noexcept { return bloom != 0 || depth_of_field != 0; }
 
     bool operator==(const PostEffects&) const = default;
 };
@@ -440,13 +441,13 @@ struct RequestedRenderFeatures
 {
     int radiance_cascades = 0;
     int soft_shadows = 0;
-    bool ambient_occlusion = false;
-    bool rim_lighting = false;
-    bool light_shafts = false;
-    bool depth_fog = false;
-    bool surface_sheen = false;
-    bool depth_of_field = false;
-    bool bloom = false;
+    int ambient_occlusion = 0;
+    int rim_lighting = 0;
+    int light_shafts = 0;
+    int depth_fog = 0;
+    int surface_sheen = 0;
+    int depth_of_field = 0;
+    int bloom = 0;
     bool hdr_output = false;
     bool compute_upscale = false;
     AntiAliasMode aa_mode = AntiAliasMode::Off;
@@ -457,13 +458,13 @@ struct EffectiveRenderFeatures
 {
     int radiance_cascades = 0;
     int soft_shadows = 0;
-    bool ambient_occlusion = false;
-    bool rim_lighting = false;
-    bool light_shafts = false;
-    bool depth_fog = false;
-    bool surface_sheen = false;
-    bool depth_of_field = false;
-    bool bloom = false;
+    int ambient_occlusion = 0;
+    int rim_lighting = 0;
+    int light_shafts = 0;
+    int depth_fog = 0;
+    int surface_sheen = 0;
+    int depth_of_field = 0;
+    int bloom = 0;
     bool hdr_output = false;
     bool compute_upscale = false;
     bool depth_aware_effects = false;
@@ -487,20 +488,49 @@ struct EffectiveRenderFeatures
     return "Standard";
 }
 
+inline constexpr int kMaxLightingQuality = 4;
+inline constexpr int kStandardMaxLightingQuality = 3;
+inline constexpr int kMaxEffectIntensity = 3;
+inline constexpr int kDefaultEnabledQuality = 2;
+inline constexpr int kDefaultEnabledIntensity = 2;
+
+[[nodiscard]] constexpr int ClampFxLevel(int level, int max_level) noexcept
+{
+    return level < 0 ? 0 : (level > max_level ? max_level : level);
+}
+
+[[nodiscard]] constexpr float EffectIntensityScalar(int level) noexcept
+{
+    constexpr std::array<float, 4> kScales = {0.0F, 0.55F, 1.0F, 1.45F};
+    return kScales[static_cast<std::size_t>(ClampFxLevel(level, kMaxEffectIntensity))];
+}
+
+[[nodiscard]] constexpr float AmbientOcclusionStrengthScalar(int level) noexcept
+{
+    constexpr std::array<float, 5> kScales = {0.0F, 0.55F, 0.85F, 1.15F, 1.50F};
+    return kScales[static_cast<std::size_t>(ClampFxLevel(level, kMaxLightingQuality))];
+}
+
+[[nodiscard]] constexpr float AmbientOcclusionRadiusScalar(int level) noexcept
+{
+    constexpr std::array<float, 5> kScales = {0.0F, 0.75F, 0.95F, 1.15F, 1.40F};
+    return kScales[static_cast<std::size_t>(ClampFxLevel(level, kMaxLightingQuality))];
+}
+
 [[nodiscard]] constexpr EffectiveRenderFeatures
 ResolveEffectiveRenderFeatures(const RequestedRenderFeatures& req,
                                const GpuFeatureCapabilities& caps) noexcept
 {
     EffectiveRenderFeatures out{
-        .radiance_cascades = req.radiance_cascades,
-        .soft_shadows = req.soft_shadows,
-        .ambient_occlusion = req.ambient_occlusion,
-        .rim_lighting = req.rim_lighting,
-        .light_shafts = req.light_shafts,
-        .depth_fog = req.depth_fog,
-        .surface_sheen = req.surface_sheen,
-        .depth_of_field = req.depth_of_field,
-        .bloom = req.bloom,
+        .radiance_cascades = ClampFxLevel(req.radiance_cascades, kMaxLightingQuality),
+        .soft_shadows = ClampFxLevel(req.soft_shadows, kMaxLightingQuality),
+        .ambient_occlusion = ClampFxLevel(req.ambient_occlusion, kMaxLightingQuality),
+        .rim_lighting = ClampFxLevel(req.rim_lighting, kMaxEffectIntensity),
+        .light_shafts = ClampFxLevel(req.light_shafts, kMaxEffectIntensity),
+        .depth_fog = ClampFxLevel(req.depth_fog, kMaxEffectIntensity),
+        .surface_sheen = ClampFxLevel(req.surface_sheen, kMaxEffectIntensity),
+        .depth_of_field = ClampFxLevel(req.depth_of_field, kMaxEffectIntensity),
+        .bloom = ClampFxLevel(req.bloom, kMaxEffectIntensity),
         .hdr_output = req.hdr_output,
         .compute_upscale = req.compute_upscale,
         .depth_aware_effects = caps.supports_scene_depth_mrt,
@@ -509,15 +539,15 @@ ResolveEffectiveRenderFeatures(const RequestedRenderFeatures& req,
     };
     if (!caps.supports_scene_depth_mrt)
     {
-        out.depth_fog = false;
-        out.depth_of_field = false;
-        out.surface_sheen = false;
+        out.depth_fog = 0;
+        out.depth_of_field = 0;
+        out.surface_sheen = 0;
         out.depth_aware_effects = false;
     }
     if (!caps.supports_hdr_float)
     {
         out.hdr_output = false;
-        out.bloom = false;
+        out.bloom = 0;
     }
     if (!caps.supports_compute)
     {
@@ -531,14 +561,20 @@ ResolveEffectiveRenderFeatures(const RequestedRenderFeatures& req,
     {
         out.radiance_cascades = 0;
         out.soft_shadows = 0;
-        out.ambient_occlusion = false;
-        out.depth_of_field = false;
-        out.bloom = false;
+        out.ambient_occlusion = 0;
+        out.depth_of_field = 0;
+        out.bloom = 0;
         out.aa_mode = AntiAliasMode::Off;
         if (out.post_aa_mode != PostAaMode::None)
         {
             out.post_aa_mode = PostAaMode::Cmaa2;
         }
+    }
+    else if (caps.tier == GpuFeatureTier::Standard)
+    {
+        out.radiance_cascades = ClampFxLevel(out.radiance_cascades, kStandardMaxLightingQuality);
+        out.soft_shadows = ClampFxLevel(out.soft_shadows, kStandardMaxLightingQuality);
+        out.ambient_occlusion = ClampFxLevel(out.ambient_occlusion, kStandardMaxLightingQuality);
     }
     return out;
 }

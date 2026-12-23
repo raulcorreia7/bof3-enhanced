@@ -16,7 +16,7 @@ layout(set = 3, binding = 0) uniform LightAoUbo
 layout(set = 3, binding = 1) uniform LightAoModUbo
 {
     vec4 modParams;
-    vec4 shadowParams; // x = shadow_strength, y = shadow_softness
+    vec4 shadowParams; // x = shadow_strength, y = shadow_softness, z = ao_radius_scale
 };
 layout(location = 0) out vec4 result;
 
@@ -41,13 +41,14 @@ float horizonGtao(vec2 p, float centerDepth)
         vec2( 0.7071, -0.7071), vec2(-0.7071, -0.7071),
         vec2( 0.7071,  0.7071), vec2(-0.7071,  0.7071));
     float occ = 0.0;
-    float radiusScale = max(centerDepth * 0.08, 1e-3);
+    float aoRadiusMul = shadowParams.z > 0.0 ? clamp(shadowParams.z, 0.5, 2.0) : 1.0;
+    float radiusScale = max(centerDepth * 0.08 * aoRadiusMul, 1e-3);
     for (int i = 0; i < 8; ++i)
     {
         float maxSin = 0.0;
         for (int s = 1; s <= 2; ++s)
         {
-            float dist = float(s) * 2.0;
+            float dist = float(s) * 2.0 * aoRadiusMul;
             float d = sampleViewDepth(p + dirs[i] * dist);
             if (d <= 0.0)
                 continue;

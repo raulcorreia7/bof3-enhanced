@@ -15,9 +15,10 @@ layout(set = 3, binding = 0) uniform FieldUbo
 layout(set = 3, binding = 1) uniform FieldModUbo
 {
     vec4 fogParams;
-    vec4 tintParams;
+    vec4 tintParams;    // rgb = albedo tint, w = footstep_particles scale
     vec4 reflectParams; // x=strength, y=ripple, z=zone_mask (bit0=water, bit1=wet_floor), w=hdr_active
     vec4 styleParams;   // x=weather_mode, y=color_grade, z=time_variant, w=depth_fog_scale
+    vec4 fxScale;       // x=mist, y=scene_detail, z=water_effects, w=ambient_particles
 };
 layout(location = 0) out vec4 result;
 
@@ -652,7 +653,7 @@ void main()
                           pCell.x >= 1.0 && pCell.y >= 1.0 &&
                           pCell.x < maskRect.z - 1.0 && pCell.y < maskRect.w - 1.0;
     if ((flags & 32768) != 0 && interiorGround)
-        base = detail(fragPx, srcMin, srcMax, base);
+        base = max(base + (detail(fragPx, srcMin, srcMax, base) - base) * fxScale.y, vec3(0.0));
     if (palette != 0 || sunPhase >= 0.0)
     {
         float dayMix = 0.0;
@@ -681,7 +682,7 @@ void main()
     {
         vec2 mp = p - cam * 0.45;
         float bank = sin(mp.y * 0.062 + sin(mp.x * 0.022 + t * 0.22) + t * 0.14);
-        float mist = smoothstep(-0.55, 1.0, bank) * (0.11 - vUv.y * 0.07);
+        float mist = smoothstep(-0.55, 1.0, bank) * (0.11 - vUv.y * 0.07) * fxScale.x;
         vec3 mistColor = sunPhase >= 0.0
             ? mix(vec3(0.28, 0.36, 0.52), vec3(0.72, 0.78, 0.85),
                   smoothstep(-0.35, 0.45, sunSin))
@@ -705,12 +706,12 @@ void main()
         }
     }
     if ((flags & 64) != 0)
-        base = water(pCell, t, base, maskToSrc);
+        base = max(base + (water(pCell, t, base, maskToSrc) - base) * fxScale.z, vec3(0.0));
     int reflMask = int(reflectParams.z + 0.5);
     if (reflectParams.x > 0.001 && reflMask > 0 && ground)
         base = planarReflection(pCell, t, base, maskToSrc, reflectParams.x, reflectParams.y, reflMask);
     if ((flags & 16) != 0 && !(mode == 4 && region == 2))
-        base += particles(p, t, region, cam, yaw, aa, sizeScale);
+        base += particles(p, t, region, cam, yaw, aa, sizeScale) * fxScale.w;
     if (mode != 0)
         base += weather(p, t, mode, cam, yaw, aa, sizeScale);
     if ((flags & 128) != 0)
@@ -720,7 +721,8 @@ void main()
         float side = mod(floor(stepPhase), 2.0) * 2.0 - 1.0;
         vec2 d = p - params.zw - vec2(side * (3.0 + age * 6.0), 2.0 - age * 4.0);
         float flecks = max(0.0, 1.0 - length(d) * 0.55) + max(0.0, 1.0 - length(d + vec2(3.0, 1.0)));
-        base += (region == 2 ? vec3(0.12, 0.18, 0.03) : vec3(0.22, 0.17, 0.11)) * flecks * (1.0 - age);
+        base += (region == 2 ? vec3(0.12, 0.18, 0.03) : vec3(0.22, 0.17, 0.11)) * flecks *
+                (1.0 - age) * tintParams.w;
     }
 
     if (fogParams.a > 0.001)

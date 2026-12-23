@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 
 namespace platform
 {
@@ -127,12 +128,13 @@ void RunCmaa2Pass(SDL_GPUCommandBuffer* cmd, PassSource& src)
     src = {blend_tex, dst, w, h};
 }
 
-void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src)
+void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src, int intensity)
 {
     constexpr float kBloomThreshold = 0.80F;
     constexpr float kBloomStrength = 0.14F;
     constexpr float kBloomRadius = 1.25F;
     constexpr Uint32 kTwoSamplers = 2U;
+    const float scale = EffectIntensityScalar(intensity);
     const auto full_w = static_cast<unsigned>(src.rect.w);
     const auto full_h = static_cast<unsigned>(src.rect.h);
     const unsigned w0 = std::max(1U, full_w / 2U);
@@ -162,8 +164,10 @@ void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src)
     DrawFullscreenPass(cmd, p0, t0, false, r0, src.tex, u0);
     const PresentUbo u1 = MakePresentUbo(r0, w0, h0, r1, 0.0F);
     DrawFullscreenPass(cmd, p1, t1, false, r1, t0, u1);
-    PresentUbo uup = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, kBloomStrength);
-    uup.disp_h = kBloomRadius;
+    constexpr float kBloomRadiusBase = 0.80F;
+    constexpr float kBloomRadiusGain = 0.20F;
+    PresentUbo uup = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, kBloomStrength * scale);
+    uup.disp_h = kBloomRadius * (kBloomRadiusBase + (kBloomRadiusGain * scale));
     auto* linear = ActiveGPU().res.linear_sampler.Get();
     const std::array<SDL_GPUTextureSamplerBinding, 2> bindings = {
         {{src.tex, linear}, {t1, linear}}};
@@ -171,12 +175,14 @@ void RunBloomPass(SDL_GPUCommandBuffer* cmd, PassSource& src)
     src = {up, dst, full_w, full_h};
 }
 
-void RunDofPass(SDL_GPUCommandBuffer* cmd, PassSource& src, bool midpoint, std::size_t page)
+void RunDofPass(SDL_GPUCommandBuffer* cmd, PassSource& src, bool midpoint, std::size_t page,
+                int intensity)
 {
     constexpr float kDofStrength = 0.42F;
     constexpr float kDofFocusBand = 0.18F;
     constexpr float kDofMaxRadius = 3.0F;
     constexpr Uint32 kTwoSamplers = 2U;
+    const float scale = EffectIntensityScalar(intensity);
     bool has_depth = false;
     SDL_GPUTexture* depth_tex = ResolveSceneDepthTex(cmd, midpoint, page, has_depth);
     if (!has_depth || depth_tex == nullptr)
@@ -194,10 +200,12 @@ void RunDofPass(SDL_GPUCommandBuffer* cmd, PassSource& src, bool midpoint, std::
     {
         return;
     }
-    PresentUbo ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, kDofStrength);
+    constexpr float kDofRadiusBase = 0.75F;
+    constexpr float kDofRadiusGain = 0.25F;
+    PresentUbo ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst, kDofStrength * scale);
     ubo.disp_h = 0.0F;
     ubo.disp_w = kDofFocusBand;
-    ubo.pad = kDofMaxRadius;
+    ubo.pad = kDofMaxRadius * (kDofRadiusBase + (kDofRadiusGain * scale));
     const std::array<SDL_GPUTextureSamplerBinding, 2> bindings = {{
         {src.tex, ActiveGPU().res.linear_sampler.Get()},
         {depth_tex, ActiveGPU().res.sampler.Get()},
@@ -333,6 +341,7 @@ struct LightView
     int spacing;
     int levels;
     float reach;
+    float refine_flag;
 };
 
 constexpr float kPercent = 0.01F;
@@ -342,18 +351,21 @@ bool IsBattle(SceneEnvironment region)
     return region == SceneBattle || region == SceneOutdoorBattle;
 }
 
-float CompositeFlags(const GPUContext& gpu, bool sources, SceneEnvironment region)
+float CompositeFlags(const GPUContext& gpu, bool sources, SceneEnvironment region,
+                     int effective_soft_shadows)
 {
     constexpr unsigned kLongShadow = 1U;
+    constexpr int kHighShadowLevel = 3;
     constexpr unsigned kOcclusion = 2U;
     constexpr unsigned kBattle = 16U;
     constexpr unsigned kRim = 4U;
     constexpr unsigned kShafts = 8U;
     const auto& c = gpu.present.light_controls;
-    return static_cast<float>((gpu.present.soft_shadows == 2 ? kLongShadow : 0U) |
-                              (c.ambient_occlusion && region != SceneMap ? kOcclusion : 0U) |
-                              (IsBattle(region) ? kBattle : 0U) | (c.rim_lighting ? kRim : 0U) |
-                              (c.light_shafts && sources ? kShafts : 0U));
+    return static_cast<float>((effective_soft_shadows >= kHighShadowLevel ? kLongShadow : 0U) |
+                              (c.ambient_occlusion != 0 && region != SceneMap ? kOcclusion : 0U) |
+                              (IsBattle(region) ? kBattle : 0U) |
+                              (c.rim_lighting != 0 ? kRim : 0U) |
+                              (c.light_shafts != 0 && sources ? kShafts : 0U));
 }
 
 constexpr std::size_t kVec4Count = 4U;
@@ -362,7 +374,7 @@ constexpr float kDefaultSunDiag = 0.7071F;
 constexpr std::size_t kLightSceneModUboBytes = 528U;
 constexpr std::size_t kLightAoModUboBytes = 32U;
 constexpr std::size_t kLightCompositeModUboBytes = 112U;
-constexpr std::size_t kFieldModUboBytes = 64U;
+constexpr std::size_t kFieldModUboBytes = 80U;
 constexpr float kSrgbLinearCutoff = 0.04045F;
 constexpr float kSrgbLinearScale = 12.92F;
 constexpr float kSrgbCurveOffset = 0.055F;
@@ -404,6 +416,7 @@ struct FieldModUbo
     std::array<float, kVec4Count> tint_params{1.0F, 1.0F, 1.0F, 1.0F};
     std::array<float, kVec4Count> reflect_params{0.0F, 1.0F, 0.0F, 0.0F};
     std::array<float, kVec4Count> style_params{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> fx_scale{1.0F, 1.0F, 1.0F, 1.0F};
 };
 
 static_assert(sizeof(LightSceneModUbo) == kLightSceneModUboBytes);
@@ -526,6 +539,27 @@ std::array<float, kVec4Count> PackMatProfile(const RenderMaterialProfile& m) noe
     return {m.roughness, m.metallic, m.normal_strength, m.specular_strength};
 }
 
+struct CascadeQualitySpec
+{
+    int spacing;
+    int levels;
+    float refine_flag;
+};
+
+constexpr std::array<CascadeQualitySpec, 5> kCascadeQualitySpecs = {{
+    {4, 4, 0.0F}, // 0: Off (unused)
+    {4, 4, 0.0F}, // 1: Low
+    {4, 5, 0.0F}, // 2: Medium
+    {2, 5, 1.0F}, // 3: High
+    {2, 6, 1.0F}, // 4: Ultra
+}};
+
+constexpr CascadeQualitySpec ResolveCascadeQuality(int quality) noexcept
+{
+    const int clamped = std::clamp(quality, 0, static_cast<int>(kCascadeQualitySpecs.size() - 1U));
+    return kCascadeQualitySpecs[static_cast<std::size_t>(clamped)];
+}
+
 LightView MakeLightView(const PassSource& src, bool radiance, bool sources, SceneEnvironment region,
                         float fade, const RenderAtmosphereOverride& atmo)
 {
@@ -535,9 +569,12 @@ LightView MakeLightView(const PassSource& src, bool radiance, bool sources, Scen
     const int margin = (WidePresentActive() || src.tex == gpu.motion_state.motion.target.Get())
                            ? 0
                            : (WideLogicalWidth() - kWideBaseWidth) / 2;
-    const int spacing = gpu.present.radiance_cascades == 2 ? 2 : 4;
-    constexpr int kLowLevels = 4;
-    constexpr int kHighLevels = 5;
+    const auto eff =
+        ResolveEffectiveRenderFeatures({.radiance_cascades = gpu.present.radiance_cascades,
+                                        .soft_shadows = gpu.present.soft_shadows},
+                                       gpu.present.feature_caps);
+    const CascadeQualitySpec spec = ResolveCascadeQuality(eff.radiance_cascades);
+    const int spacing = spec.spacing;
     const SDL_Rect dst{0, 0, src.rect.w / scale, src.rect.h / scale};
     auto ubo = MakePresentUbo(src.rect, src.tex_w, src.tex_h, dst,
                               radiance ? static_cast<float>(spacing) : 0.0F);
@@ -549,18 +586,22 @@ LightView MakeLightView(const PassSource& src, bool radiance, bool sources, Scen
     const float rad_mul = atmo.radiance_gain.value_or(1.0F);
     const float reach_mul = atmo.radiance_reach.value_or(1.0F);
     const float base_shadow =
-        gpu.present.soft_shadows
+        eff.soft_shadows != 0
             ? static_cast<float>(gpu.present.light_controls.shadow_strength) * kPercent * fade
             : 0.0F;
     ubo.disp_h = base_shadow * shadow_mul;
     ubo.disp_w =
         static_cast<float>(gpu.present.light_controls.light_intensity) * kPercent * fade * rad_mul;
-    ubo.pad = CompositeFlags(gpu, sources, region);
+    ubo.pad = CompositeFlags(gpu, sources, region, eff.soft_shadows);
     constexpr float kBattleReach = 0.65F;
     const float reach =
         static_cast<float>(gpu.present.light_controls.light_reach) * kPercent * reach_mul;
-    return {dst, ubo, spacing, gpu.present.radiance_cascades == 2 ? kHighLevels : kLowLevels,
-            IsBattle(region) ? reach * kBattleReach : reach};
+    return {dst,
+            ubo,
+            spacing,
+            spec.levels,
+            IsBattle(region) ? reach * kBattleReach : reach,
+            spec.refine_flag};
 }
 
 PresentUbo CascadeUniforms(const LightView& view, SDL_Rect grid, int level, int tiles)
@@ -575,20 +616,28 @@ PresentUbo CascadeUniforms(const LightView& view, SDL_Rect grid, int level, int 
                       .preset = level == 0 ? 0.0F : step,
                       .disp_h = kIntervalScale * step,
                       .disp_w = level + 1 == view.levels ? 0.0F : 1.0F,
-                      .pad = ActiveGPU().present.radiance_cascades == 2 ? 1.0F : 0.0F};
+                      .pad = view.refine_flag};
 }
 
 SDL_GPUTexture* TraceCascades(SDL_GPUCommandBuffer* cmd, const LightView& view,
                               SDL_GPUTexture* scene, SDL_GPUTextureFormat light_fmt)
 {
     constexpr int kBaseRays = 8;
+    constexpr unsigned kMaxCascadeAtlasWidth = 4096U;
+    constexpr int kSafeFallbackLevels = 5;
     const int width = (view.rect.w + view.spacing - 1) / view.spacing;
     const int height = (view.rect.h + view.spacing - 1) / view.spacing;
-    const int align = 1 << (view.levels - 1);
-    const auto atlas_w =
-        static_cast<unsigned>(((width + align - 1) / align) * align * (kBaseRays / 2));
+    int levels = view.levels;
+    int align = 1 << (levels - 1);
+    auto atlas_w = static_cast<unsigned>(((width + align - 1) / align) * align * (kBaseRays / 2));
+    if (levels > kSafeFallbackLevels && atlas_w > kMaxCascadeAtlasWidth)
+    {
+        levels = kSafeFallbackLevels;
+        align = 1 << (levels - 1);
+        atlas_w = static_cast<unsigned>(((width + align - 1) / align) * align * (kBaseRays / 2));
+    }
     SDL_GPUTexture* farther = scene;
-    for (int level = view.levels - 1; level >= 0; --level)
+    for (int level = levels - 1; level >= 0; --level)
     {
         auto& slot = PostPass(level % 2 == 0 ? PostSlot::LightEven : PostSlot::LightOdd);
         const int rows = level % 2 == 0 ? height : (height + 1) / 2;
@@ -747,11 +796,25 @@ SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
         .extra_z = static_cast<float>(frame),
         .extra_w = fade,
     };
+    const auto& gpu = ActiveGPU();
+    const auto eff = ResolveEffectiveRenderFeatures(
+        {
+            .radiance_cascades = gpu.present.radiance_cascades,
+            .soft_shadows = gpu.present.soft_shadows,
+            .ambient_occlusion = gpu.present.light_controls.ambient_occlusion,
+            .rim_lighting = gpu.present.light_controls.rim_lighting,
+            .light_shafts = gpu.present.light_controls.light_shafts,
+        },
+        gpu.present.feature_caps);
+    const float ao_mul = AmbientOcclusionStrengthScalar(eff.ambient_occlusion);
+    const float ao_rad = AmbientOcclusionRadiusScalar(eff.ambient_occlusion);
+    const float shaft_mul = EffectIntensityScalar(eff.light_shafts);
     const LightAoModUbo mod_ubo{
-        .mod_params = {atmo.ao_strength.value_or(1.0F), atmo.shaft_strength.value_or(1.0F),
+        .mod_params = {atmo.ao_strength.value_or(1.0F) * ao_mul,
+                       atmo.shaft_strength.value_or(1.0F) * shaft_mul,
                        atmo.sun_azimuth.value_or(0.0F), atmo.sun_azimuth.has_value() ? 1.0F : 0.0F},
         .shadow_params = {atmo.shadow_strength.value_or(1.0F), atmo.shadow_softness.value_or(1.0F),
-                          0.0F, 0.0F},
+                          ao_rad, 0.0F},
     };
     DrawFullscreenPassUbos(cmd, pipe, target, false, view.rect, inputs, &ubo,
                            static_cast<Uint32>(sizeof(ubo)), &mod_ubo,
@@ -795,17 +858,29 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
     const float hdr_headroom = HdrHeadroom(gpu.present.hdr, gpu.present.active_hdr_mode);
     const float emissive_gain = m_ground.active ? m_ground.emissive_gain : 1.0F;
     constexpr float kSurfaceSheenDefault = 0.55F;
+    const auto eff = ResolveEffectiveRenderFeatures(
+        {
+            .radiance_cascades = gpu.present.radiance_cascades,
+            .soft_shadows = gpu.present.soft_shadows,
+            .ambient_occlusion = gpu.present.light_controls.ambient_occlusion,
+            .rim_lighting = gpu.present.light_controls.rim_lighting,
+            .light_shafts = gpu.present.light_controls.light_shafts,
+            .surface_sheen = gpu.present.field_effects.surface_sheen,
+        },
+        gpu.present.feature_caps);
+    const float rim_mul = EffectIntensityScalar(eff.rim_lighting);
+    const float ao_mul = AmbientOcclusionStrengthScalar(eff.ambient_occlusion);
     const float weather_wet =
         WeatherWetness(atmo.weather.value_or(gpu.present.field_effects.weather));
-    const float wetness = gpu.present.field_effects.surface_sheen
-                              ? std::max(weather_wet, kSurfaceSheenDefault)
-                              : weather_wet;
+    const float sheen_wet = kSurfaceSheenDefault * EffectIntensityScalar(eff.surface_sheen);
+    const float wetness = eff.surface_sheen != 0 ? std::max(weather_wet, sheen_wet) : weather_wet;
     return {
         .mat_ground = PackMatProfile(m_ground),
         .mat_actor = PackMatProfile(m_actor),
         .mat_raised = PackMatProfile(m_raised),
-        .gain_rim_ao = {atmo.rim_strength.value_or(1.0F), atmo.ao_strength.value_or(1.0F),
-                        emissive_gain, HasRenderMaterialOverrides() ? 1.0F : 0.0F},
+        .gain_rim_ao = {atmo.rim_strength.value_or(1.0F) * rim_mul,
+                        atmo.ao_strength.value_or(1.0F) * ao_mul, emissive_gain,
+                        HasRenderMaterialOverrides() ? 1.0F : 0.0F},
         .sun_dir_pad = {std::cos(sun_az), std::sin(sun_az), has_mat_buf ? 1.0F : 0.0F,
                         IsBattle(field.region) ? 1.0F : 0.0F},
         .hdr_shadow_params = {hdr_headroom, atmo.shadow_strength.value_or(1.0F),
@@ -872,16 +947,29 @@ void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightVi
     src = {target, capped, w, h};
 }
 
+int ApplyBoolOverride(int base_level, std::optional<bool> override_val) noexcept
+{
+    if (!override_val.has_value())
+    {
+        return base_level;
+    }
+    if (!*override_val)
+    {
+        return 0;
+    }
+    return base_level != 0 ? base_level : kDefaultEnabledIntensity;
+}
+
 FieldEffects ResolveFieldEffects(const FieldEffects& base, const RenderAtmosphereOverride& atmo)
 {
     FieldEffects eff = base;
     eff.weather = atmo.weather.value_or(eff.weather);
     eff.color_grade = atmo.color_grade.value_or(eff.color_grade);
-    eff.ambient_particles = atmo.ambient_particles.value_or(eff.ambient_particles);
+    eff.ambient_particles = ApplyBoolOverride(eff.ambient_particles, atmo.ambient_particles);
     eff.environment_light = atmo.environment_light.value_or(eff.environment_light);
-    eff.water_effects = atmo.water_effects.value_or(eff.water_effects);
-    eff.mist = atmo.mist.value_or(eff.mist);
-    eff.scene_detail = atmo.scene_detail.value_or(eff.scene_detail);
+    eff.water_effects = ApplyBoolOverride(eff.water_effects, atmo.water_effects);
+    eff.mist = ApplyBoolOverride(eff.mist, atmo.mist);
+    eff.scene_detail = ApplyBoolOverride(eff.scene_detail, atmo.scene_detail);
     return eff;
 }
 
@@ -918,8 +1006,8 @@ FieldModUbo BuildFieldModUbo(const GPUContext& gpu, const FieldEffects& eff,
     constexpr int kDefaultReflectionZoneMask = 3;
     const int time_variant = ResolveTimeVariant(eff.day_night_cycle);
     const std::uint32_t fog_rgb = atmo.fog_color.value_or(0xA8B8CCU);
-    const float fog_density =
-        atmo.fog_density.value_or(eff.depth_fog ? kBuiltinDepthFogDensity : 0.0F);
+    const float fog_density = atmo.fog_density.value_or(
+        eff.depth_fog != 0 ? kBuiltinDepthFogDensity * EffectIntensityScalar(eff.depth_fog) : 0.0F);
     const std::uint32_t tint_rgb = has_tint ? mat_g.albedo_tint : 0xFFFFFFU;
     return {
         .fog_params = {static_cast<float>((fog_rgb >> kRedShift) & kByteMask) / kByteMaxF,
@@ -927,7 +1015,8 @@ FieldModUbo BuildFieldModUbo(const GPUContext& gpu, const FieldEffects& eff,
                        static_cast<float>(fog_rgb & kByteMask) / kByteMaxF, fog_density},
         .tint_params = {static_cast<float>((tint_rgb >> kRedShift) & kByteMask) / kByteMaxF,
                         static_cast<float>((tint_rgb >> kGreenShift) & kByteMask) / kByteMaxF,
-                        static_cast<float>(tint_rgb & kByteMask) / kByteMaxF, 1.0F},
+                        static_cast<float>(tint_rgb & kByteMask) / kByteMaxF,
+                        EffectIntensityScalar(eff.footstep_particles)},
         .reflect_params = {refl_strength, atmo.reflection_ripple.value_or(1.0F),
                            static_cast<float>(
                                atmo.reflection_zone_mask.value_or(kDefaultReflectionZoneMask)),
@@ -935,6 +1024,9 @@ FieldModUbo BuildFieldModUbo(const GPUContext& gpu, const FieldEffects& eff,
         .style_params = {static_cast<float>(eff.weather), static_cast<float>(eff.color_grade),
                          static_cast<float>(time_variant),
                          has_depth ? kDefaultDepthFogScale : 0.0F},
+        .fx_scale = {EffectIntensityScalar(eff.mist), EffectIntensityScalar(eff.scene_detail),
+                     EffectIntensityScalar(eff.water_effects),
+                     EffectIntensityScalar(eff.ambient_particles)},
     };
 }
 
@@ -958,7 +1050,7 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
     const FieldEffects eff = ResolveGatedFieldEffects(gpu, atmo);
     const unsigned flags = EnvironmentFlags(field, eff);
     const bool has_fog =
-        (atmo.fog_density.has_value() && *atmo.fog_density > 0.001F) || eff.depth_fog;
+        (atmo.fog_density.has_value() && *atmo.fog_density > 0.001F) || eff.depth_fog != 0;
     const float refl_strength = atmo.reflection_strength.value_or(0.0F);
     const bool has_reflection = refl_strength > 0.001F && atmo.reflection_zone_mask.value_or(3) > 0;
     const auto mat_g = ResolveRenderMaterialForClass(MaterialSurfaceClass::Ground);
@@ -1366,8 +1458,9 @@ bool ShouldCompositeLighting(const GPUContext& gpu, bool radiance, bool has_dyn_
             .bloom = gpu.present.post_effects.bloom,
         },
         gpu.present.feature_caps);
-    return radiance || eff.soft_shadows != 0 || eff.ambient_occlusion || eff.rim_lighting ||
-           eff.light_shafts || eff.surface_sheen || has_dyn_lights || HasRenderMaterialOverrides();
+    return radiance || eff.soft_shadows != 0 || eff.ambient_occlusion != 0 ||
+           eff.rim_lighting != 0 || eff.light_shafts != 0 || eff.surface_sheen != 0 ||
+           has_dyn_lights || HasRenderMaterialOverrides();
 }
 
 void RunSceneLighting(SDL_GPUCommandBuffer* cmd, PassSource& src)
@@ -1430,13 +1523,13 @@ void RunModernFxAndPostAa(SDL_GPUCommandBuffer* cmd, PassSource& cur, int post_w
             .post_aa_mode = post_aa,
         },
         g.present.feature_caps);
-    if (eff_fx.bloom)
+    if (eff_fx.bloom != 0)
     {
-        RunBloomPass(cmd, cur);
+        RunBloomPass(cmd, cur, eff_fx.bloom);
     }
-    if (eff_fx.depth_of_field)
+    if (eff_fx.depth_of_field != 0)
     {
-        RunDofPass(cmd, cur, midpoint, page);
+        RunDofPass(cmd, cur, midpoint, page, eff_fx.depth_of_field);
     }
     if (eff_fx.post_aa_mode == PostAaMode::Fxaa)
     {

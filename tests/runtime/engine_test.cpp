@@ -1228,6 +1228,44 @@ void CheckPresentLayout()
     CheckPresentLayoutEdgeCases(kFull, k4x3);
 }
 
+void CheckMultiLevelAtmosphereAssignments(Settings& s)
+{
+    constexpr std::array<std::pair<std::string_view, int>, 5> kQualityLevels = {{
+        {"off", 0},
+        {"low", 1},
+        {"medium", 2},
+        {"high", 3},
+        {"ultra", 4},
+    }};
+    for (const auto& [name, expected] : kQualityLevels)
+    {
+        CHECK(ApplySettingAssignment(s, std::format("video.radiance_cascades={}", name)));
+        CHECK(ApplySettingAssignment(s, std::format("video.soft_shadows={}", name)));
+        CHECK(ApplySettingAssignment(s, std::format("video.ambient_occlusion={}", name)));
+        CHECK(s.radiance_cascades == expected && s.soft_shadows == expected &&
+              s.ambient_occlusion == expected);
+    }
+    constexpr std::array<std::pair<std::string_view, int>, 4> kIntensityLevels = {{
+        {"off", 0},
+        {"subtle", 1},
+        {"balanced", 2},
+        {"strong", 3},
+    }};
+    for (const auto& [name, expected] : kIntensityLevels)
+    {
+        CHECK(ApplySettingAssignment(s, std::format("video.rim_lighting={}", name)));
+        CHECK(ApplySettingAssignment(s, std::format("video.light_shafts={}", name)));
+        CHECK(ApplySettingAssignment(s, std::format("video.mist={}", name)));
+        CHECK(ApplySettingAssignment(s, std::format("video.scene_detail={}", name)));
+        CHECK(ApplySettingAssignment(s, std::format("video.water_effects={}", name)));
+        CHECK(ApplySettingAssignment(s, std::format("video.ambient_particles={}", name)));
+        CHECK(ApplySettingAssignment(s, std::format("video.footstep_particles={}", name)));
+        CHECK(s.rim_lighting == expected && s.light_shafts == expected && s.mist == expected &&
+              s.scene_detail == expected && s.water_effects == expected &&
+              s.ambient_particles == expected && s.footstep_particles == expected);
+    }
+}
+
 void CheckNewAtmosphereModesAndVanillaReset()
 {
     Settings s{};
@@ -1259,11 +1297,14 @@ void CheckNewAtmosphereModesAndVanillaReset()
     CHECK(s.color_grade == 7);
     CHECK(ApplySettingAssignment(s, "video.color_grade=sepia_memory"));
     CHECK(s.color_grade == 8);
-    CHECK(ApplySettingAssignment(s, "video.depth_fog=true"));
-    CHECK(ApplySettingAssignment(s, "video.surface_sheen=true"));
-    CHECK(ApplySettingAssignment(s, "video.depth_of_field=true"));
-    CHECK(ApplySettingAssignment(s, "video.bloom=true"));
-    CHECK(s.depth_fog && s.surface_sheen && s.depth_of_field && s.bloom);
+    CHECK(ApplySettingAssignment(s, "video.depth_fog=balanced"));
+    CHECK(ApplySettingAssignment(s, "video.surface_sheen=strong"));
+    CHECK(ApplySettingAssignment(s, "video.depth_of_field=subtle"));
+    CHECK(ApplySettingAssignment(s, "video.bloom=balanced"));
+    CHECK(s.depth_fog == 2 && s.surface_sheen == 3 && s.depth_of_field == 1 && s.bloom == 2);
+    CHECK(!ApplySettingAssignment(s, "video.bloom=true"));
+    CHECK(!ApplySettingAssignment(s, "video.depth_fog=false"));
+    CheckMultiLevelAtmosphereAssignments(s);
 
     ApplyVanillaSettings(s);
     CHECK(!s.depth_fog && !s.surface_sheen && !s.depth_of_field && !s.bloom);
@@ -1288,29 +1329,33 @@ void CheckCoreScenePresets(const SettingSpec* spec)
     Settings hd{};
     CHECK(ApplySettingAssignment(hd, "video.scene_preset=hd2d"));
     CHECK(hd.radiance_cascades == 1 && hd.soft_shadows == 1);
-    CHECK(hd.color_grade == 0 && hd.ambient_occlusion && hd.environment_light && hd.scene_detail);
-    CHECK(!hd.water_effects && !hd.ambient_particles && !hd.footstep_particles);
+    CHECK(hd.color_grade == 0 && hd.ambient_occlusion == 1 && hd.environment_light &&
+          hd.scene_detail == 2);
+    CHECK(hd.water_effects == 0 && hd.ambient_particles == 0 && hd.footstep_particles == 0);
     Settings hd_plus{};
     CHECK(ApplySettingAssignment(hd_plus, "video.scene_preset=hd2d_plus"));
-    CHECK(hd_plus.radiance_cascades == 2 && hd_plus.soft_shadows == 2);
-    CHECK(hd_plus.color_grade == 0 && hd_plus.ambient_occlusion && hd_plus.environment_light &&
-          hd_plus.scene_detail);
-    CHECK(!hd_plus.water_effects && !hd_plus.ambient_particles && !hd_plus.footstep_particles);
+    CHECK(hd_plus.radiance_cascades == 3 && hd_plus.soft_shadows == 3);
+    CHECK(hd_plus.color_grade == 0 && hd_plus.ambient_occlusion == 3 && hd_plus.environment_light &&
+          hd_plus.scene_detail == 2);
+    CHECK(hd_plus.water_effects == 0 && hd_plus.ambient_particles == 0 &&
+          hd_plus.footstep_particles == 0);
     Settings diorama{};
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=hd2d_diorama"));
-    CHECK(diorama.depth_fog && diorama.depth_of_field && diorama.bloom && diorama.color_grade == 5);
+    CHECK(diorama.depth_fog == 2 && diorama.depth_of_field == 2 && diorama.bloom == 2 &&
+          diorama.color_grade == 5);
     Settings storm{};
     CHECK(ApplySettingAssignment(storm, "video.scene_preset=thunderstorm"));
-    CHECK(storm.weather == 5 && storm.surface_sheen && storm.depth_fog && storm.bloom);
+    CHECK(storm.weather == 5 && storm.surface_sheen == 2 && storm.depth_fog == 2 &&
+          storm.bloom == 2);
     Settings sanctum{};
     CHECK(ApplySettingAssignment(sanctum, "video.scene_preset=chrysm_sanctum"));
-    CHECK(sanctum.weather == 8 && sanctum.day_night_cycle == 8 && sanctum.depth_of_field &&
-          sanctum.surface_sheen && sanctum.bloom);
+    CHECK(sanctum.weather == 8 && sanctum.day_night_cycle == 8 && sanctum.depth_of_field == 2 &&
+          sanctum.surface_sheen == 2 && sanctum.bloom == 2);
     Settings vanilla{};
     CHECK(ApplySettingAssignment(vanilla, "video.scene_preset=chrysm_sanctum"));
     CHECK(ApplySettingAssignment(vanilla, "video.scene_preset=vanilla"));
-    CHECK(!vanilla.depth_fog && !vanilla.surface_sheen && !vanilla.depth_of_field &&
-          !vanilla.bloom && vanilla.weather == 0 && vanilla.color_grade == 0);
+    CHECK(vanilla.depth_fog == 0 && vanilla.surface_sheen == 0 && vanilla.depth_of_field == 0 &&
+          vanilla.bloom == 0 && vanilla.weather == 0 && vanilla.color_grade == 0);
     Settings legacy{};
     CHECK(ApplySettingAssignment(legacy, "video.scene_preset=hd2d_warm"));
     CHECK(spec->get_int(legacy) == 2);
@@ -1333,7 +1378,7 @@ void CheckExtraScenePresets(const SettingSpec* spec)
     }
     Settings xmas{};
     CHECK(ApplySettingAssignment(xmas, "video.scene_preset=christmas"));
-    CHECK(xmas.weather == 3 && xmas.mist && xmas.radiance_cascades == 2);
+    CHECK(xmas.weather == 3 && xmas.mist == 2 && xmas.radiance_cascades == 3);
 #else
     CHECK(spec->choices.size() == 8);
     for (const std::string_view disabled : {"cinematic_gi", "christmas", "night", "dusk", "rainy"})
@@ -1368,30 +1413,30 @@ soft_shadows = "low"
 light_intensity = 140
 light_reach = 115
 shadow_strength = 80
-rim_lighting = true
-light_shafts = true
-ambient_occlusion = true
-ambient_particles = true
+rim_lighting = "subtle"
+light_shafts = "strong"
+ambient_occlusion = "high"
+ambient_particles = "balanced"
 environment_light = true
-water_effects = true
-footstep_particles = true
+water_effects = "subtle"
+footstep_particles = "strong"
 )";
     const auto loaded = ReadSettings(file);
-    CHECK(loaded.radiance_cascades == 2);
+    CHECK(loaded.radiance_cascades == 3);
     CHECK(loaded.soft_shadows == 1);
-    CHECK(loaded.ambient_particles && loaded.environment_light);
-    CHECK(loaded.water_effects && loaded.footstep_particles);
+    CHECK(loaded.ambient_particles == 2 && loaded.environment_light);
+    CHECK(loaded.water_effects == 1 && loaded.footstep_particles == 3);
     CHECK(SaveSettings(file, loaded));
     auto saved = ReadSettings(file);
-    CHECK(saved.radiance_cascades == 2 && saved.soft_shadows == 1);
+    CHECK(saved.radiance_cascades == 3 && saved.soft_shadows == 1);
     CHECK(saved.light_intensity == 140 && saved.light_reach == 115);
-    CHECK(saved.shadow_strength == 80 && saved.rim_lighting);
-    CHECK(saved.light_shafts && saved.ambient_occlusion);
+    CHECK(saved.shadow_strength == 80 && saved.rim_lighting == 1);
+    CHECK(saved.light_shafts == 3 && saved.ambient_occlusion == 3);
     ApplyVanillaSettings(saved);
-    CHECK(!saved.rim_lighting && !saved.light_shafts && !saved.ambient_occlusion);
-    CHECK(!saved.radiance_cascades && !saved.soft_shadows);
-    CHECK(!saved.ambient_particles && !saved.environment_light);
-    CHECK(!saved.water_effects && !saved.footstep_particles);
+    CHECK(saved.rim_lighting == 0 && saved.light_shafts == 0 && saved.ambient_occlusion == 0);
+    CHECK(saved.radiance_cascades == 0 && saved.soft_shadows == 0);
+    CHECK(saved.ambient_particles == 0 && !saved.environment_light);
+    CHECK(saved.water_effects == 0 && saved.footstep_particles == 0);
 }
 
 void CheckSmartPolicyAndMotionModes(const fs::path& folder)
@@ -1438,15 +1483,15 @@ void CheckScenePresetAtmosphereDefaults()
     {
         Settings s{};
         CHECK(ApplySettingAssignment(s, std::format("video.scene_preset={}", preset)));
-        CHECK(!s.ambient_particles && !s.footstep_particles && !s.rim_lighting && !s.light_shafts &&
-              s.weather == 0);
+        CHECK(s.ambient_particles == 0 && s.footstep_particles == 0 && s.rim_lighting == 0 &&
+              s.light_shafts == 0 && s.weather == 0);
     }
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
     {
         Settings s{};
         CHECK(ApplySettingAssignment(s, "video.scene_preset=cinematic_gi"));
-        CHECK(!s.ambient_particles && !s.footstep_particles && !s.rim_lighting && !s.light_shafts &&
-              s.weather == 0);
+        CHECK(s.ambient_particles == 0 && s.footstep_particles == 0 && s.rim_lighting == 0 &&
+              s.light_shafts == 0 && s.weather == 0);
     }
 #endif
     Settings legacy_scene{};
@@ -1466,14 +1511,14 @@ void CheckSceneLighting(const fs::path& folder)
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
     std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\nscene_preset = \"night\"\n";
     const auto moonlit = ReadSettings(file);
-    CHECK(moonlit.day_night_cycle == 4 && moonlit.weather == 1 && moonlit.mist);
+    CHECK(moonlit.day_night_cycle == 4 && moonlit.weather == 1 && moonlit.mist == 2);
     CHECK(SaveSettings(file, moonlit));
     const auto restored = ReadSettings(file);
-    CHECK(restored.day_night_cycle == 4 && restored.weather == 1 && restored.mist);
+    CHECK(restored.day_night_cycle == 4 && restored.weather == 1 && restored.mist == 2);
 #else
     std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\nscene_preset = \"night\"\n";
     const auto defaults = ReadSettings(file);
-    CHECK(defaults.day_night_cycle == 0 && defaults.weather == 0 && !defaults.mist);
+    CHECK(defaults.day_night_cycle == 0 && defaults.weather == 0 && defaults.mist == 0);
 #endif
     CheckCuratedScenePresets();
 }

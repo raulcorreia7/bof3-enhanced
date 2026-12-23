@@ -116,15 +116,15 @@ reflection_zone_mask = 3
 TEST_CASE("gpu feature capability gating across Basic, Standard, High, and Ultra tiers")
 {
     const platform::RequestedRenderFeatures req{
-        .radiance_cascades = 2,
-        .soft_shadows = 2,
-        .ambient_occlusion = true,
-        .rim_lighting = true,
-        .light_shafts = true,
-        .depth_fog = true,
-        .surface_sheen = true,
-        .depth_of_field = true,
-        .bloom = true,
+        .radiance_cascades = 4,
+        .soft_shadows = 4,
+        .ambient_occlusion = 4,
+        .rim_lighting = 3,
+        .light_shafts = 3,
+        .depth_fog = 3,
+        .surface_sheen = 3,
+        .depth_of_field = 3,
+        .bloom = 3,
         .hdr_output = true,
         .compute_upscale = true,
         .aa_mode = platform::AntiAliasMode::Msaa4x,
@@ -143,12 +143,12 @@ TEST_CASE("gpu feature capability gating across Basic, Standard, High, and Ultra
     const auto eff_basic = platform::ResolveEffectiveRenderFeatures(req, basic);
     CHECK(eff_basic.radiance_cascades == 0);
     CHECK(eff_basic.soft_shadows == 0);
-    CHECK(!eff_basic.ambient_occlusion);
-    CHECK(!eff_basic.depth_fog);
-    CHECK(!eff_basic.surface_sheen);
-    CHECK(!eff_basic.depth_of_field);
+    CHECK(eff_basic.ambient_occlusion == 0);
+    CHECK(eff_basic.depth_fog == 0);
+    CHECK(eff_basic.surface_sheen == 0);
+    CHECK(eff_basic.depth_of_field == 0);
     CHECK(!eff_basic.depth_aware_effects);
-    CHECK(!eff_basic.bloom);
+    CHECK(eff_basic.bloom == 0);
     CHECK(!eff_basic.hdr_output);
     CHECK(!eff_basic.compute_upscale);
     CHECK(eff_basic.aa_mode == platform::AntiAliasMode::Off);
@@ -164,10 +164,12 @@ TEST_CASE("gpu feature capability gating across Basic, Standard, High, and Ultra
         .is_software = true,
     };
     const auto eff_std = platform::ResolveEffectiveRenderFeatures(req, standard);
-    CHECK(eff_std.radiance_cascades == 2);
-    CHECK(eff_std.depth_fog);
-    CHECK(eff_std.depth_of_field);
-    CHECK(eff_std.bloom);
+    CHECK(eff_std.radiance_cascades == 3);
+    CHECK(eff_std.soft_shadows == 3);
+    CHECK(eff_std.ambient_occlusion == 3);
+    CHECK(eff_std.depth_fog == 3);
+    CHECK(eff_std.depth_of_field == 3);
+    CHECK(eff_std.bloom == 3);
     CHECK(eff_std.depth_aware_effects);
     CHECK(eff_std.aa_mode == platform::AntiAliasMode::Msaa2x);
     CHECK(eff_std.post_aa_mode == platform::PostAaMode::Smaa);
@@ -195,12 +197,18 @@ TEST_CASE("gpu feature capability gating across Basic, Standard, High, and Ultra
         .supports_msaa_4x = true,
     };
     const auto eff_ultra = platform::ResolveEffectiveRenderFeatures(req, ultra);
-    CHECK(eff_ultra.radiance_cascades == 2);
+    CHECK(eff_ultra.radiance_cascades == 4);
+    CHECK(eff_ultra.soft_shadows == 4);
+    CHECK(eff_ultra.ambient_occlusion == 4);
     CHECK(eff_ultra.aa_mode == platform::AntiAliasMode::Msaa4x);
-    CHECK(eff_ultra.bloom);
-    CHECK(eff_ultra.depth_of_field);
+    CHECK(eff_ultra.bloom == 3);
+    CHECK(eff_ultra.depth_of_field == 3);
     CHECK(eff_ultra.hdr_output);
     CHECK(eff_ultra.compute_upscale);
+    CHECK(platform::EffectIntensityScalar(0) == doctest::Approx(0.0F));
+    CHECK(platform::EffectIntensityScalar(1) == doctest::Approx(0.55F));
+    CHECK(platform::EffectIntensityScalar(2) == doctest::Approx(1.0F));
+    CHECK(platform::EffectIntensityScalar(3) == doctest::Approx(1.45F));
 }
 
 } // namespace
