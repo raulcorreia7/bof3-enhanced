@@ -103,13 +103,13 @@ memory cards across builds. [Saves and the overlay](settings.md#saves-and-the-ov
 
 ## Troubleshooting
 
-| What you see                    | What to check                                                                                                                                                                                          |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The disc setup window reappears | Use the USA release (`SLUS-00422`) and check that all tracks referenced by your `.cue` are present.                                                                                                    |
-| Update check says offline       | No action is needed; play normally and run `bof3-launcher --check-update` or use the installer later.                                                                                                  |
-| Update fails with permissions   | Move the game to a writable folder or update with the installer; no administrator access is required.                                                                                                  |
-| The game window fails to start  | Run `bof3-enhanced --doctor` to check disc discovery, graphics, and audio. Read `bof3.log` for details.                                                                                                |
-| A "Software rendering" warning  | Vulkan and hardware OpenGL ES are unavailable, or `--renderer=software` / `BOF3_RENDERER=software` is set. Use `--renderer=auto\|vulkan\|opengles\|software` (or `BOF3_RENDERER`) to select a backend. |
+| What you see                    | What to check                                                                                                                                                        |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The disc setup window reappears | Use the USA release (`SLUS-00422`) and check that all tracks referenced by your `.cue` are present.                                                                  |
+| Update check says offline       | No action is needed; play normally and run `bof3-launcher --check-update` or use the installer later.                                                                |
+| Update fails with permissions   | Move the game to a writable folder or update with the installer; no administrator access is required.                                                                |
+| The game window fails to start  | Run `bof3-enhanced --doctor` to check disc discovery, graphics, and audio. Read `bof3.log` for details.                                                              |
+| A "Software rendering" warning  | Vulkan is unavailable, or `--renderer=software` / `BOF3_RENDERER=software` is set. Use `--renderer=auto\|vulkan\|software` (or `BOF3_RENDERER`) to select a backend. |
 
 ## Pocket Guide
 

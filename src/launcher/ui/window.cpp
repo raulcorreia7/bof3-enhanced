@@ -1,5 +1,6 @@
 #include "launcher/ui/window.h"
 
+#include "platform/video/sdl/vulkan_device.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
@@ -50,7 +51,7 @@ bool OpenWindow(std::string_view title, SDL_Window*& window, std::string* error_
 
 bool OpenGPUDevice(SDL_Window* window, SDL_GPUDevice*& device, std::string* error_out)
 {
-    device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, "vulkan");
+    device = platform::CreateVulkanGpuDevice(false);
     if (device == nullptr)
     {
         SetSdlError(error_out, "Could not start graphics for the update window: ");

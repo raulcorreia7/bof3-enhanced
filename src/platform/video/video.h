@@ -425,6 +425,29 @@ enum class GpuFeatureTier : std::uint8_t
     Ultra = 3,
 };
 
+[[nodiscard]] constexpr std::uint32_t MakeVulkanApiVersion(std::uint32_t major, std::uint32_t minor,
+                                                           std::uint32_t patch = 0U) noexcept
+{
+    constexpr std::uint32_t kMajorShift = 22U;
+    constexpr std::uint32_t kMinorShift = 12U;
+    return (major << kMajorShift) | (minor << kMinorShift) | patch;
+}
+
+struct VulkanDeviceFeatures
+{
+    bool anisotropy = false;
+    bool depth_clamping = false;
+    bool clip_distance = false;
+    bool indirect_draw_first_instance = false;
+};
+
+struct VulkanDeviceProfile
+{
+    std::uint32_t api_major = 1U;
+    std::uint32_t api_minor = 0U;
+    VulkanDeviceFeatures features{};
+};
+
 struct GpuFeatureCapabilities
 {
     GpuFeatureTier tier = GpuFeatureTier::Standard;
@@ -435,6 +458,9 @@ struct GpuFeatureCapabilities
     bool supports_msaa_4x = true;
     bool is_software = false;
     bool is_constrained_driver = false;
+    std::uint32_t vulkan_api_major = 0U;
+    std::uint32_t vulkan_api_minor = 0U;
+    VulkanDeviceFeatures device_features{};
 };
 
 struct RequestedRenderFeatures
