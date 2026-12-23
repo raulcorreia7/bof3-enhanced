@@ -2857,6 +2857,7 @@ struct HealScaleRequest
     std::int64_t cap = kDamageCapUncapped;
     int party_avg_level = 0;
     int max_level = kMaxLevelRetail;
+    bool allow_triage = true;
 };
 
 [[nodiscard]] inline std::int64_t ScaleHealAmount(const HealScaleRequest& req) noexcept
@@ -2906,7 +2907,7 @@ struct HealScaleRequest
             amount = EvalCurveFactor(amount, dt_mult, req.cap);
         }
     }
-    if (req.is_party && req.healing_int_scaling != 0)
+    if (req.value > 0 && req.is_party && req.healing_int_scaling != 0 && req.allow_triage)
     {
         const std::int64_t triage_pct = EvalTriageUrgencyPct(req.target_hp, req.target_max_hp);
         if (triage_pct != kPercent)
@@ -3604,7 +3605,7 @@ EvalPartyDrainHpRatios(const AbilityScaleRequest& req, const ScaleCurveProfile& 
     {
         plan = plan.WithCurveEdge(dt_mult);
     }
-    if (!restore_ap)
+    if (req.value > 0 && req.is_party && !restore_ap && req.allow_triage)
     {
         const double triage_mult =
             EvalPercentMult(EvalTriageUrgencyPct(req.target_hp, req.target_max_hp));
@@ -3819,13 +3820,16 @@ ScalingSystem::BuildRewardPlan(const RewardScaleRequest& req) noexcept
 [[nodiscard]] inline ScalingPlan
 ScalingSystem::BuildEnemyStatPlan(const EnemyStatScaleRequest& req) noexcept
 {
+    const std::int64_t cap = req.at_sentinel
+                                 ? std::max<std::int64_t>(EnemyStatCap(req.kind), req.value)
+                                 : EnemyStatCap(req.kind);
     ScalingPlan plan{
         .base_value = req.value,
         .outcome = OutcomeKind::Stat,
         .is_party = false,
         .enemy_stats_scaled = false,
         .min_floor = req.value == 0 ? 0 : 1,
-        .max_ceiling = EnemyStatCap(req.kind),
+        .max_ceiling = cap,
     };
     if (req.at_sentinel || req.value <= 0 || req.tier == EnemyEncounterTier::ScriptedEvent)
     {

@@ -1888,6 +1888,43 @@ void CheckGameplayPresets()
         CHECK(mag_plan.stat_ratio_mult > 1.0);
         CHECK(mag_plan.curve_edge_mult > 1.0);
         CHECK(sc::ScalingSystem::ResolveOnce(mag_plan) > 10);
+
+        // Undead heal-as-damage (negative value or allow_triage=false) never receives ally triage.
+        sc::HealScaleRequest ally_heal_low{};
+        ally_heal_low.value = 200;
+        ally_heal_low.caster_int = 150;
+        ally_heal_low.target_hp = 50;
+        ally_heal_low.target_max_hp = 1000;
+        ally_heal_low.healing_int_scaling = 125;
+        ally_heal_low.is_party = true;
+        ally_heal_low.curve = sc::ScaleCurve::Balanced;
+        sc::HealScaleRequest undead_heal_dmg = ally_heal_low;
+        undead_heal_dmg.value = -200;
+        const sc::ScalingPlan ally_plan = sc::ScalingSystem::BuildHealPlan(ally_heal_low);
+        const sc::ScalingPlan undead_plan = sc::ScalingSystem::BuildHealPlan(undead_heal_dmg);
+        CHECK(ally_plan.triage_mult > 1.0);
+        CHECK(undead_plan.triage_mult == 1.0);
+        sc::HealScaleRequest no_triage_heal = ally_heal_low;
+        no_triage_heal.allow_triage = false;
+        CHECK(sc::ScalingSystem::BuildHealPlan(no_triage_heal).triage_mult == 1.0);
+
+        // Infinite HP/AP sentinel (65535) must never be clamped down to 65534 by ResolveOnce.
+        const sc::ScalingPlan sentinel_hp = sc::ScalingSystem::BuildEnemyStatPlan({
+            .value = sc::kEnemyHpSentinel,
+            .kind = sc::EnemyStatKind::Hp,
+            .base_level = 4,
+            .effective_level = 20,
+            .at_sentinel = true,
+        });
+        CHECK(sc::ScalingSystem::ResolveOnce(sentinel_hp) == sc::kEnemyHpSentinel);
+        const sc::ScalingPlan sentinel_ap = sc::ScalingSystem::BuildEnemyStatPlan({
+            .value = sc::kEnemyApSentinel,
+            .kind = sc::EnemyStatKind::Ap,
+            .base_level = 4,
+            .effective_level = 20,
+            .at_sentinel = true,
+        });
+        CHECK(sc::ScalingSystem::ResolveOnce(sentinel_ap) == sc::kEnemyApSentinel);
     }
 
     CheckUnboundCheatsAndCustomPresets();

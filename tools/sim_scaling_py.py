@@ -1867,7 +1867,7 @@ class ScalingPlan:
         return self._with_slot(ScalingDomain.ELEMENTAL, "elemental_mult", mult)
 
     def with_triage(self, mult: float) -> ScalingPlan:
-        if not self.is_party or self.outcome != OutcomeKind.HEAL:
+        if self.base_value <= 0 or not self.is_party or self.outcome != OutcomeKind.HEAL:
             return self
         return self._with_slot(ScalingDomain.TRIAGE, "triage_mult", mult)
 
