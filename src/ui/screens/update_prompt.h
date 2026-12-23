@@ -3,7 +3,6 @@
 #include "ui/screens/overlay.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/theme.h"
-#include <SDL3/SDL_touch.h>
 
 #include <array>
 #include <cstdint>
@@ -53,7 +52,7 @@ struct UpdatePromptState
     runtime::UpdatePromptInfo info;
     ui::Rect card_rect{};
     std::vector<ui::Rect> button_rects;
-    std::optional<SDL_FingerID> active_finger;
+    std::optional<std::uint64_t> active_finger;
     int finger_button = -1;
     float display_w = 0.0F;
     float display_h = 0.0F;
