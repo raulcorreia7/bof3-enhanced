@@ -2153,30 +2153,38 @@ static int64_t FilterDropChance(int64_t value, int enemy_type)
 
 static int64_t FilterLevelUp(int64_t gain, int char_id, int stat)
 {
-    s8 mod;
-    if (s_options.master_penalty_mode <= 0 || char_id < 0 || char_id >= CHAR_INDEX_COUNT ||
-        stat < 0 || stat >= kCharacterStatCount)
+    int64_t adjusted = gain;
+    if (s_options.master_penalty_mode > 0 && char_id >= 0 && char_id < CHAR_INDEX_COUNT &&
+        stat >= 0 && stat < kCharacterStatCount)
     {
-        return gain;
+        const s8 mod = g_SaveData.characters[char_id].level_up_modifiers[stat];
+        if (mod < 0)
+        {
+            constexpr int32_t kMasterPenaltyFloorMode = 3;
+            if (s_options.master_penalty_mode == 1)
+            {
+                /* Half negative master penalties. */
+                adjusted = gain + (((-mod) + 1) / 2);
+            }
+            else if (s_options.master_penalty_mode == kMasterPenaltyFloorMode)
+            {
+                /* Keep negative master modifiers, guaranteeing at least 1 growth. */
+                adjusted = gain < 1 ? 1 : gain;
+            }
+            else
+            {
+                /* Remove negative master penalties while keeping positive bonuses. */
+                adjusted = gain - mod;
+            }
+        }
     }
-    mod = g_SaveData.characters[char_id].level_up_modifiers[stat];
-    if (mod >= 0)
+    const sc::ScaleCurve curve = ActiveScaleCurve();
+    const bool overdrive = OverdriveScalingActive();
+    if (curve != sc::ScaleCurve::Classic || overdrive)
     {
-        return gain;
+        adjusted = sc::ScalePlayerLevelUpGain(adjusted, curve, overdrive);
     }
-    if (s_options.master_penalty_mode == 1)
-    {
-        /* Half negative master penalties. */
-        return gain + (((-mod) + 1) / 2);
-    }
-    constexpr int32_t kMasterPenaltyFloorMode = 3;
-    if (s_options.master_penalty_mode == kMasterPenaltyFloorMode)
-    {
-        /* Keep negative master modifiers, but guarantee at least 1 growth when apprenticed. */
-        return gain < 1 ? 1 : gain;
-    }
-    /* Remove negative master penalties while keeping positive bonuses. */
-    return gain - mod;
+    return adjusted;
 }
 
 int64_t Rewards_MasterLevels(int64_t required)
@@ -2392,6 +2400,7 @@ std::int64_t EvalEvadeHookValue(std::int64_t value, const HitHookContext& ctx,
         .modern_rng = ctx.modern_rng,
         .lucky_rng = ctx.lucky_rng,
         .overdrive_scaling = OverdriveScalingActive(),
+        .curve = ActiveScaleCurve(),
     });
     return evade_pct <= 0 ? -1 : (evade_pct - 1);
 }
@@ -2412,6 +2421,7 @@ std::int64_t EvalStatusHookValue(std::int64_t value, const HitHookContext& ctx,
         .is_party_caster = IsPartySlot(ctx.attacker),
         .modern_rng = ctx.modern_rng,
         .lucky_rng = ctx.lucky_rng,
+        .curve = ActiveScaleCurve(),
     });
 }
 
@@ -2448,6 +2458,7 @@ std::int64_t HandleHitChanceHook(std::int64_t value, va_list context)
             .is_party_attacker = IsPartySlot(attacker),
             .modern_rng = ctx.modern_rng,
             .lucky_rng = ctx.lucky_rng,
+            .curve = ActiveScaleCurve(),
         });
     case sc::HitChanceMode::EvadeOnParty:
         return EvalEvadeHookValue(value, ctx, atk_stats, def_stats);
@@ -2458,6 +2469,7 @@ std::int64_t HandleHitChanceHook(std::int64_t value, va_list context)
             .modern_rng = ctx.modern_rng,
             .lucky_rng = ctx.lucky_rng,
             .scaling_active = ctx.scaling_active,
+            .curve = ActiveScaleCurve(),
         });
     case sc::HitChanceMode::StatusOrAbility:
         return EvalStatusHookValue(value, ctx, atk_stats, def_stats);
@@ -2477,6 +2489,7 @@ std::int64_t HandleHitChanceHook(std::int64_t value, va_list context)
             .overdrive_scaling = OverdriveScalingActive(),
             .scaling_active = ctx.scaling_active,
             .tier = target_tier,
+            .curve = ActiveScaleCurve(),
         });
     }
     default:
@@ -2551,6 +2564,7 @@ static int64_t HandleEquipRegenHook(int64_t value, va_list context)
         .value = value,
         .max_pool = max_hp,
         .percent = field_regen_pct,
+        .curve = ActiveScaleCurve(),
     });
 }
 
@@ -2856,6 +2870,22 @@ static sc::HealScaleRequest MakeHealRequest(int64_t value, int caster, int targe
     };
 }
 
+static sc::ItemUseSource ToItemUseSource(int category) noexcept
+{
+    switch (category)
+    {
+    case ITEM_CATEGORY_WEAPON:
+        return sc::ItemUseSource::WeaponEffect;
+    case ITEM_CATEGORY_ARMOR:
+        return sc::ItemUseSource::ArmorEffect;
+    case ITEM_CATEGORY_ACCESSORY:
+        return sc::ItemUseSource::AccessoryEffect;
+    case ITEM_CATEGORY_ITEM:
+    default:
+        return sc::ItemUseSource::Consumable;
+    }
+}
+
 static sc::ItemScaleRequest MakeItemRequest(int64_t value, sc::ItemEffectKind kind, int actor,
                                             int target) noexcept
 {
@@ -2865,7 +2895,9 @@ static sc::ItemScaleRequest MakeItemRequest(int64_t value, sc::ItemEffectKind ki
     return sc::ItemScaleRequest{
         .value = value,
         .kind = kind,
+        .source = ToItemUseSource(s_active_action.item_category),
         .user_int = atk.intelligence,
+        .user_pwr = atk.power,
         .defender_int = def.intelligence,
         .target_hp = kind == sc::ItemEffectKind::HealHp ? def.hp : 0,
         .target_max_pool = kind == sc::ItemEffectKind::RestoreAp ? def.max_ap : def.max_hp,
@@ -3109,8 +3141,10 @@ static int64_t ScaleCritByAgility(int64_t value, int slot)
     const double mag_factor = std::min(std::abs(static_cast<double>(s_options.crit_agi_scaling)) /
                                            static_cast<double>(sc::kPercent),
                                        sc::kMaxSettingFactorForHyperbolic);
-    const int64_t delta = std::llround(
-        sc::EvalHyperbolicCap(eff_agi, sc::kCritAgiMaxBonusPct, sc::kCritAgiHalfK) * mag_factor);
+    const double crit_cap = sc::GetScaleCurveProfile(ActiveScaleCurve()).crit_cap_pct +
+                            (OverdriveScalingActive() ? sc::kOverdriveCapBonusPct : 0.0);
+    const int64_t delta =
+        std::llround(sc::EvalHyperbolicCap(eff_agi, crit_cap, sc::kCritAgiHalfK) * mag_factor);
     const int64_t symmetric = s_options.crit_agi_scaling > 0 ? (value + delta) : (value - delta);
     if (symmetric <= 0)
     {
@@ -3250,6 +3284,15 @@ static uint64_t ComputeCombatRegenRateBp(int slot, bool is_party, bool is_hp, bo
                                   : sc::ApplyPartyDrainEdge(static_cast<int64_t>(rate_bp), true,
                                                             s_options.battle_regen_percent);
     rate_bp = static_cast<uint64_t>(std::max<int64_t>(edged, 0));
+    if (healing)
+    {
+        const double rmult = sc::GetScaleCurveProfile(ActiveScaleCurve()).regen_mult;
+        if (rmult != 1.0)
+        {
+            rate_bp = static_cast<uint64_t>(
+                std::max<int64_t>(0, std::llround(static_cast<double>(rate_bp) * rmult)));
+        }
+    }
     if (is_hp && g_Game.members[slot].chr.character_id == CHAR_ID_PECO)
     {
         const int64_t peco_factor = healing ? kPecoRegenPercent : kPecoDrainPercent;

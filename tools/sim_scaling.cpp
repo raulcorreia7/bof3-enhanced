@@ -429,6 +429,7 @@ struct SimRow
     std::int64_t p_hp;
     std::int64_t p_ap;
     std::int64_t e_hp;
+    std::int64_t e_pwr;
     std::int64_t e_def;
     std::int64_t p_phys;
     std::int64_t p_magic;
@@ -438,6 +439,16 @@ struct SimRow
     std::int64_t revive_hit;
     std::int64_t status_hit;
     std::int64_t heal_amt;
+    std::int64_t item_dmg;
+    std::int64_t item_heal;
+    std::int64_t weapon_eff_dmg;
+    std::int64_t armor_eff_heal;
+    std::int64_t buff_delta;
+    std::int64_t debuff_delta;
+    std::int32_t spell_crit_pct;
+    std::int64_t regen_amt;
+    std::int64_t pct_hp_dmg;
+    std::int32_t player_growth_pct;
     double heal_pct_max_hp;
     int dragon_turns;
     double p_htk;
@@ -465,6 +476,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .is_party_attacker = true,
         .modern_rng = modern_rng,
         .lucky_rng = lucky_rng,
+        .curve = curve,
     });
     const std::int64_t p_eva = sc::EvalPhysicalEvadeChancePct({
         .raw_evasion = arch.base_eva,
@@ -475,6 +487,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .modern_rng = modern_rng,
         .lucky_rng = lucky_rng,
         .overdrive_scaling = overdrive,
+        .curve = curve,
     });
     const std::int64_t revive_hit = sc::EvalReviveHitChancePct({
         .raw_hit_pct = sc::kReviveClassicHitPct,
@@ -482,6 +495,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .modern_rng = modern_rng,
         .lucky_rng = lucky_rng,
         .scaling_active = true,
+        .curve = curve,
     });
     const std::int64_t status_hit = sc::EvalStatusAbilityHitChancePct({
         .base_hit_pct = 70,
@@ -492,6 +506,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .is_party_caster = true,
         .modern_rng = modern_rng,
         .lucky_rng = lucky_rng,
+        .curve = curve,
     });
     const std::int64_t p_phys = sc::ScaleAbilityDamage({
         .value = PartyAttackBase(p.power, e.defense),
@@ -565,12 +580,110 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
     });
     std::int64_t dummy_uf = 0;
     const int d_turns = SimulateDragonUptimeTurns(p.max_ap, form, dummy_uf);
+    const std::int64_t item_dmg = sc::ScaleItemEffect({
+        .value = 120,
+        .kind = sc::ItemEffectKind::Damage,
+        .source = sc::ItemUseSource::Consumable,
+        .user_int = p.intelligence,
+        .user_pwr = p.power,
+        .defender_int = e.intelligence,
+        .magic_int_scaling = kMod,
+        .is_party = true,
+        .overdrive_scaling = overdrive,
+        .curve = curve,
+    });
+    const std::int64_t item_heal = sc::ScaleItemEffect({
+        .value = 150,
+        .kind = sc::ItemEffectKind::HealHp,
+        .source = sc::ItemUseSource::Consumable,
+        .user_int = p.intelligence,
+        .target_hp = p.max_hp / 3,
+        .target_max_pool = p.max_hp,
+        .healing_int_scaling = kMod,
+        .is_party = true,
+        .overdrive_scaling = overdrive,
+        .curve = curve,
+    });
+    const std::int64_t weapon_eff_dmg = sc::ScaleItemEffect({
+        .value = 120,
+        .kind = sc::ItemEffectKind::Damage,
+        .source = sc::ItemUseSource::WeaponEffect,
+        .user_int = p.intelligence,
+        .user_pwr = p.power,
+        .defender_int = e.intelligence,
+        .magic_int_scaling = kMod,
+        .is_party = true,
+        .overdrive_scaling = overdrive,
+        .curve = curve,
+    });
+    const std::int64_t armor_eff_heal = sc::ScaleItemEffect({
+        .value = 150,
+        .kind = sc::ItemEffectKind::HealHp,
+        .source = sc::ItemUseSource::ArmorEffect,
+        .user_int = p.intelligence,
+        .target_hp = p.max_hp / 3,
+        .target_max_pool = p.max_hp,
+        .healing_int_scaling = kMod,
+        .is_party = true,
+        .overdrive_scaling = overdrive,
+        .curve = curve,
+    });
+    const std::int64_t buff_delta = sc::EvalStatChangeDelta({
+        .delta = 10,
+        .atk_int = p.intelligence,
+        .is_party_caster = true,
+        .overdrive_scaling = overdrive,
+        .scaling_active = true,
+        .curve = curve,
+    });
+    const std::int64_t debuff_delta = sc::EvalStatChangeDelta({
+        .delta = -20,
+        .atk_int = p.intelligence,
+        .def_int = e.intelligence,
+        .is_party_caster = true,
+        .is_boss_target = is_boss,
+        .overdrive_scaling = overdrive,
+        .scaling_active = true,
+        .tier = tmpl.tier,
+        .curve = curve,
+    });
+    const std::int32_t spell_crit_pct = sc::EvalSpellCritChancePct({
+        .base_pct = 8,
+        .caster_int = p.intelligence,
+        .target_int = e.intelligence,
+        .caster_phys_crit = arch.base_crit,
+        .is_party = true,
+        .curve = curve,
+        .rng_bonus_pct = modern_rng ? 2 : 0,
+        .overdrive_scaling = overdrive,
+    });
+    const std::int64_t regen_amt = sc::ScaleRegenStep({
+        .kind = sc::RegenKind::Equipment,
+        .value = 100,
+        .max_pool = p.max_hp,
+        .percent = 0,
+        .curve = curve,
+    });
+    const std::int64_t pct_hp_dmg = sc::ScaleAbilityDamage({
+        .value = 100,
+        .category = sc::AbilityScaleCategory::PercentHp,
+        .attacker = p,
+        .defender = e,
+        .magic_int_scaling = kMod,
+        .skill_pwr_scaling = kMod,
+        .is_party = true,
+        .overdrive_scaling = overdrive,
+        .curve = curve,
+    });
+    const std::int32_t growth_pct = sc::GetScaleCurveProfile(curve).player_growth_pct +
+                                    (overdrive ? sc::kOverdriveGrowthBonusPct : 0);
     const std::int64_t e_hit = std::max(e_phys, e_spell);
     const std::int64_t p_best = std::max(p_phys, p_magic);
     return SimRow{
         .p_hp = p.max_hp,
         .p_ap = p.max_ap,
         .e_hp = e.max_hp,
+        .e_pwr = e.power,
         .e_def = e.defense,
         .p_phys = p_phys,
         .p_magic = p_magic,
@@ -580,6 +693,16 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .revive_hit = revive_hit,
         .status_hit = status_hit,
         .heal_amt = heal_amt,
+        .item_dmg = item_dmg,
+        .item_heal = item_heal,
+        .weapon_eff_dmg = weapon_eff_dmg,
+        .armor_eff_heal = armor_eff_heal,
+        .buff_delta = buff_delta,
+        .debuff_delta = debuff_delta,
+        .spell_crit_pct = spell_crit_pct,
+        .regen_amt = regen_amt,
+        .pct_hp_dmg = pct_hp_dmg,
+        .player_growth_pct = growth_pct,
         .heal_pct_max_hp = (100.0 * static_cast<double>(heal_amt)) /
                            static_cast<double>(std::max<std::int64_t>(1, p.max_hp)),
         .dragon_turns = d_turns,
@@ -622,8 +745,10 @@ void WriteCsv(const std::string& path)
         std::exit(2);
     }
     out << "section,curve,overdrive,boss_mode,rng_mode,world_tier,character,master,form,enemy,"
-           "tier,level,p_hp,p_ap,e_hp,e_def,p_phys,p_magic,e_hit,p_htk,e_htk,p_hit,p_eva,"
-           "revive_hit,status_hit,heal_amt,heal_pct,dragon_turns\n";
+           "tier,level,p_hp,p_ap,e_hp,e_pwr,e_def,p_phys,p_magic,e_hit,p_htk,e_htk,p_hit,p_eva,"
+           "revive_hit,status_hit,heal_amt,heal_pct,dragon_turns,player_growth_pct,item_dmg,"
+           "item_heal,weapon_eff_dmg,armor_eff_heal,buff_delta,debuff_delta,spell_crit_pct,"
+           "regen_amt,pct_hp_dmg\n";
     out << std::fixed << std::setprecision(2);
     auto emit = [&](std::string_view section, int ci, bool od, int bm, int rm, int wt,
                     const ArchetypeSpec& a, const MasterSpec& ms, const DragonFormSpec& f,
@@ -635,10 +760,14 @@ void WriteCsv(const std::string& path)
             << ',' << kBossModeNames[static_cast<std::size_t>(bm)] << ','
             << kRngModeNames[static_cast<std::size_t>(rm)] << ',' << wt << ',' << a.name << ','
             << ms.name << ',' << f.name << ',' << e.name << ',' << static_cast<int>(e.tier) << ','
-            << lvl << ',' << r.p_hp << ',' << r.p_ap << ',' << r.e_hp << ',' << r.e_def << ','
-            << r.p_phys << ',' << r.p_magic << ',' << r.e_hit << ',' << r.p_htk << ',' << r.e_htk
-            << ',' << r.p_hit << ',' << r.p_eva << ',' << r.revive_hit << ',' << r.status_hit << ','
-            << r.heal_amt << ',' << r.heal_pct_max_hp << ',' << r.dragon_turns << '\n';
+            << lvl << ',' << r.p_hp << ',' << r.p_ap << ',' << r.e_hp << ',' << r.e_pwr << ','
+            << r.e_def << ',' << r.p_phys << ',' << r.p_magic << ',' << r.e_hit << ',' << r.p_htk
+            << ',' << r.e_htk << ',' << r.p_hit << ',' << r.p_eva << ',' << r.revive_hit << ','
+            << r.status_hit << ',' << r.heal_amt << ',' << r.heal_pct_max_hp << ','
+            << r.dragon_turns << ',' << r.player_growth_pct << ',' << r.item_dmg << ','
+            << r.item_heal << ',' << r.weapon_eff_dmg << ',' << r.armor_eff_heal << ','
+            << r.buff_delta << ',' << r.debuff_delta << ',' << r.spell_crit_pct << ','
+            << r.regen_amt << ',' << r.pct_hp_dmg << '\n';
     };
 
     for (int ci = 0; ci <= sc::kMaxScaleCurve; ++ci)
@@ -681,6 +810,17 @@ void WriteCsv(const std::string& path)
         {
             emit("recovery", 1, false, sc::kBossScalingTiered, 1, 0, a, kMasters[0], kForms[0],
                  kEnemies[20], lvl);
+        }
+    }
+    for (int ci = 0; ci <= sc::kMaxScaleCurve; ++ci)
+    {
+        for (bool od : {false, true})
+        {
+            for (int lvl : {15, 50, 99, 255})
+            {
+                emit("all_domains", ci, od, sc::kBossScalingTiered, 1, 0, kCharacters[0],
+                     kMasters[0], kForms[0], kEnemies[20], lvl);
+            }
         }
     }
 }

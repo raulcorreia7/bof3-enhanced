@@ -109,9 +109,9 @@ uint32_t RowExp(int character_index, int row_index, const CalcLevelRules* levels
     {
         return static_cast<uint32_t>(VanillaRow(character_index, row_index).exp);
     }
-    return runtime::detail::EvalPostTableExp(row_index, vanilla_rows, levels->past_table_exp_base,
-                                             levels->past_table_exp_step, levels->exp_ceiling,
-                                             runtime::detail::ScaleCurve::Classic);
+    return runtime::detail::EvalPostTableExp(
+        row_index, vanilla_rows, levels->past_table_exp_base, levels->past_table_exp_step,
+        levels->exp_ceiling, static_cast<runtime::detail::ScaleCurve>(levels->scaling_curve));
 }
 
 void RowGains(int character_index, int row_index, const CalcLevelRules* levels, CalcLevelGains* out)

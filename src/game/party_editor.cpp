@@ -727,6 +727,7 @@ static CalcRules ResolveExtendedLevelRules(int max_level, runtime::detail::Scale
     CalcRulesLoadPreset(&rules, CALC_PRESET_UNBOUNDED);
     rules.levels.max_level =
         std::clamp(max_level, runtime::detail::kMaxLevelRetail, runtime::detail::kMaxLevelUnlocked);
+    rules.levels.scaling_curve = static_cast<int32_t>(curve);
     if (curve != runtime::detail::ScaleCurve::Classic)
     {
         rules.levels.post_cap_efficiency_pct = curve == runtime::detail::ScaleCurve::Overdrive
