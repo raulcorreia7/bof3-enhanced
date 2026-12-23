@@ -543,7 +543,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
     return true;
 }
 
-[[nodiscard]] bool HandlePromptFingerDown(UpdatePromptState& state, SDL_FingerID finger_id,
+[[nodiscard]] bool HandlePromptFingerDown(UpdatePromptState& state, std::uint64_t finger_id,
                                           float px, float py) noexcept
 {
     if (state.display_w <= 0.0F || state.display_h <= 0.0F || !state.card_rect.Contains({px, py}))
@@ -559,8 +559,8 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
     return true;
 }
 
-[[nodiscard]] bool HandlePromptFingerUp(runtime::OverlayState& ov, SDL_FingerID finger_id, float px,
-                                        float py)
+[[nodiscard]] bool HandlePromptFingerUp(runtime::OverlayState& ov, std::uint64_t finger_id,
+                                        float px, float py)
 {
     UpdatePromptState& state = ov.update_prompt;
     if (state.active_finger != finger_id)
@@ -582,9 +582,10 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
 {
     UpdatePromptState& state = ov.update_prompt;
     const SDL_TouchFingerEvent& finger = event.tfinger;
+    const auto finger_id = static_cast<std::uint64_t>(finger.fingerID);
     if (event.type == SDL_EVENT_FINGER_CANCELED)
     {
-        if (state.active_finger == finger.fingerID)
+        if (state.active_finger == finger_id)
         {
             state.active_finger.reset();
             state.finger_button = -1;
@@ -595,9 +596,9 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
     const float py = finger.y * state.display_h;
     if (event.type == SDL_EVENT_FINGER_DOWN)
     {
-        return HandlePromptFingerDown(state, finger.fingerID, px, py);
+        return HandlePromptFingerDown(state, finger_id, px, py);
     }
-    return event.type == SDL_EVENT_FINGER_UP && HandlePromptFingerUp(ov, finger.fingerID, px, py);
+    return event.type == SDL_EVENT_FINGER_UP && HandlePromptFingerUp(ov, finger_id, px, py);
 }
 
 [[nodiscard]] bool HandlePromptMouseEvent(runtime::OverlayState& ov, const SDL_Event& event)
