@@ -210,33 +210,25 @@ static int64_t FilterExp(int64_t share, int source)
         {
             share = g_Battle.outcome.reward_exp;
         }
-        int64_t final_share = sc::ScaleReward({
+        sc::ScalingPlan plan = sc::ScalingSystem::BuildRewardPlan({
             .kind = sc::RewardKind::ExpShare,
             .value = share,
             .factor = s_options.leveling_speed,
         });
-        if (s_battle_difficulty_pct > sc::kPercent && final_share > 0)
+        if (s_battle_difficulty_pct > sc::kPercent && share > 0)
         {
-            final_share =
-                sc::ScalePercentRound(final_share, s_battle_difficulty_pct, sc::kSafeRewardCeiling);
+            plan = plan.WithDifficultyBonus(static_cast<double>(s_battle_difficulty_pct) /
+                                            static_cast<double>(sc::kPercent));
         }
+        const int64_t final_share = sc::ScalingSystem::ResolveOnce(plan);
         s_last_battle_exp = final_share;
         return final_share;
     }
-    return sc::ScaleReward({
+    return sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildRewardPlan({
         .kind = sc::RewardKind::ExpShare,
         .value = share,
         .factor = s_options.leveling_speed,
-    });
-}
-
-static int64_t FilterZenny(int64_t zenny)
-{
-    return sc::ScaleReward({
-        .kind = sc::RewardKind::ZennyPayout,
-        .value = zenny,
-        .factor = s_options.zenny_multiplier,
-    });
+    }));
 }
 
 static int64_t HeldItemCount(int category, int item_id)
@@ -380,16 +372,12 @@ static int64_t FilterLearnChance(int64_t denom, int ability)
         .factor = s_options.learn_rate_percent,
     });
     const int64_t total_bonus = EffectiveLootRateBonusPct();
-    if (total_bonus > 0 && filtered > 1)
-    {
-        filtered =
-            sc::ApplyLearnRatePercent(filtered, static_cast<int32_t>(sc::kPercent + total_bonus));
-    }
     const double mech_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).mechanics_rate_mult;
-    if (filtered > 1 && mech_mult != 1.0)
+    if (filtered > 1 && (total_bonus > 0 || mech_mult != 1.0))
     {
-        filtered = sc::ApplyLearnRatePercent(
-            filtered, static_cast<int32_t>(std::llround(mech_mult * sc::kPercent)));
+        const double combined_pct = static_cast<double>(sc::kPercent + total_bonus) * mech_mult;
+        filtered =
+            sc::ApplyLearnRatePercent(filtered, static_cast<int32_t>(std::llround(combined_pct)));
     }
     return filtered;
 }
@@ -464,17 +452,23 @@ static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
         }
         break;
     }
-    int64_t out = sc::ScaleAdventureRate({
-        .kind = sc::AdventureKind::StealChance,
-        .value = result,
-        .factor = s_options.steal_rate_percent,
-    });
     const int64_t total_bonus = EffectiveLootRateBonusPct();
-    if (total_bonus > 0 && out > 0)
-    {
-        out = sc::ScalePercentRound(out, sc::kPercent + total_bonus, sc::kStealCeiling);
-    }
-    return ApplyMechanicsRateMult(out, sc::kStealCeiling);
+    const double mech_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).mechanics_rate_mult;
+    const sc::ScalingPlan plan =
+        sc::ScalingPlan{
+            .base_value = result,
+            .outcome = sc::OutcomeKind::Reward,
+            .is_party = true,
+            .min_floor = 0,
+            .max_ceiling = sc::kStealCeiling,
+        }
+            .WithStatAxis(static_cast<double>(s_options.steal_rate_percent) /
+                          static_cast<double>(sc::kPercent))
+            .WithDifficultyBonus(total_bonus > 0 ? static_cast<double>(sc::kPercent + total_bonus) /
+                                                       static_cast<double>(sc::kPercent)
+                                                 : 1.0)
+            .WithBaseTier(mech_mult);
+    return sc::ScalingSystem::ResolveOnce(plan);
 }
 
 static int64_t FilterEscapeChance(int64_t roll, int attempts)
@@ -563,11 +557,20 @@ static int64_t FilterDropChance(int64_t value, int enemy_type)
         scaled = ApplyDropFairPity(scaled, enemy_type);
     }
     const int64_t total_bonus = EffectiveLootRateBonusPct();
-    if (total_bonus > 0)
-    {
-        scaled = sc::ScalePercentRound(scaled, sc::kPercent + total_bonus, sc::kChanceCeiling);
-    }
-    return ApplyMechanicsRateMult(scaled, sc::kChanceCeiling);
+    const double mech_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).mechanics_rate_mult;
+    const sc::ScalingPlan plan =
+        sc::ScalingPlan{
+            .base_value = scaled,
+            .outcome = sc::OutcomeKind::Reward,
+            .is_party = true,
+            .min_floor = 0,
+            .max_ceiling = sc::kChanceCeiling,
+        }
+            .WithDifficultyBonus(total_bonus > 0 ? static_cast<double>(sc::kPercent + total_bonus) /
+                                                       static_cast<double>(sc::kPercent)
+                                                 : 1.0)
+            .WithBaseTier(mech_mult);
+    return sc::ScalingSystem::ResolveOnce(plan);
 }
 
 static int64_t FilterLevelUp(int64_t gain, int char_id, int stat)
@@ -708,12 +711,17 @@ int64_t HandleZennyHook(int64_t value, va_list context)
         s_casino_payout_scaled = false;
         return value;
     }
-    int64_t payout = FilterZenny(value);
-    if (source == SOURCE_BATTLE && s_battle_difficulty_pct > sc::kPercent && payout > 0)
+    sc::ScalingPlan plan = sc::ScalingSystem::BuildRewardPlan({
+        .kind = sc::RewardKind::ZennyPayout,
+        .value = value,
+        .factor = s_options.zenny_multiplier,
+    });
+    if (source == SOURCE_BATTLE && s_battle_difficulty_pct > sc::kPercent && value > 0)
     {
-        payout = sc::ScalePercentRound(payout, s_battle_difficulty_pct, sc::kSafeRewardCeiling);
+        plan = plan.WithDifficultyBonus(static_cast<double>(s_battle_difficulty_pct) /
+                                        static_cast<double>(sc::kPercent));
     }
-    return payout;
+    return sc::ScalingSystem::ResolveOnce(plan);
 }
 
 int64_t HandleItemCountHook(int64_t value, va_list context)
@@ -861,13 +869,26 @@ int64_t HandleFloorDamageHook(int64_t value, va_list context)
     const int64_t max_hp = FindPartyMaxHpByCharId(character_id);
     const bool active = s_options.monster_level_scaling > sc::kAreaScalingOff ||
                         EffectiveWorldTier() != sc::kWorldTierNeutral;
-    return sc::ScaleHazardDamage({
-        .value = value,
-        .max_hp = max_hp,
-        .enemy_scaling_active = active,
-        .is_party = true,
-        .edge_setting_pct = active ? sc::kPercent : 0,
-    });
+    if (value <= 0 || !active || max_hp <= sc::kFloorDamageRefHp)
+    {
+        return value;
+    }
+    const double pool_mult =
+        std::sqrt(static_cast<double>(max_hp) / static_cast<double>(sc::kFloorDamageRefHp));
+    const double party_mult =
+        static_cast<double>(sc::ApplyPartyDrainEdge(sc::kPercent, true, sc::kPercent)) /
+        static_cast<double>(sc::kPercent);
+    const sc::ScalingPlan plan =
+        sc::ScalingPlan{
+            .base_value = value,
+            .outcome = sc::OutcomeKind::Hazard,
+            .is_party = true,
+            .min_floor = 1,
+            .max_ceiling = sc::kFloorDamageMax,
+        }
+            .WithBaseTier(pool_mult)
+            .WithCurveEdge(party_mult);
+    return sc::ScalingSystem::ResolveOnce(plan);
 }
 
 int64_t HandleInnCostHook(int64_t value, va_list context)

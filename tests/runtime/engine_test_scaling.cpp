@@ -1837,7 +1837,94 @@ void CheckGameplayPresets()
             .ceiling = sc::kApCostCeiling,
             .curve_mult = 1.05,
         });
+        CHECK(econ_plan.economy_curve_mult == 1.05);
+        CHECK(econ_plan.curve_edge_mult == 1.0);
         CHECK(sc::ScalingSystem::ResolveOnce(econ_plan) == 53);
+
+        // Separate difficulty_bonus_mult slot (zero aliasing with crit_mult) and pure double
+        // ratios in BuildRewardPlan / BuildEnemyStatPlan / BuildAbilityPlan.
+        sc::RewardScaleRequest rew_req{};
+        rew_req.kind = sc::RewardKind::EnemyExp;
+        rew_req.value = 100;
+        rew_req.base_level = 10;
+        rew_req.effective_level = 20;
+        rew_req.world_tier = 2;
+        rew_req.is_boss = true;
+        rew_req.tier = sc::EnemyEncounterTier::MajorBoss;
+        rew_req.boss_scaling_mode = sc::kBossScalingTiered;
+        rew_req.curve = sc::ScaleCurve::Balanced;
+        const sc::ScalingPlan rew_plan = sc::ScalingSystem::BuildRewardPlan(rew_req);
+        CHECK(rew_plan.difficulty_bonus_mult > 1.0);
+        CHECK(rew_plan.crit_mult == 1.0);
+        CHECK(sc::ScalingSystem::ResolveOnce(rew_plan) > 100);
+
+        sc::EnemyStatScaleRequest stat_req{};
+        stat_req.value = 1000;
+        stat_req.kind = sc::EnemyStatKind::Hp;
+        stat_req.base_level = 10;
+        stat_req.effective_level = 20;
+        stat_req.world_tier = 2;
+        stat_req.is_boss = true;
+        stat_req.tier = sc::EnemyEncounterTier::MajorBoss;
+        stat_req.boss_scaling_mode = sc::kBossScalingTiered;
+        stat_req.curve = sc::ScaleCurve::Tactical;
+        const sc::ScalingPlan stat_plan = sc::ScalingSystem::BuildEnemyStatPlan(stat_req);
+        CHECK(stat_plan.base_tier_mult > 1.0);
+        CHECK(stat_plan.boss_pressure_mult > 1.0);
+        CHECK(sc::ScalingSystem::ResolveOnce(stat_plan) > 1000);
+
+        // Pure single-pass rounding on BuildAbilityPlan (zero integer quantization before
+        // chaining WithElemental / WithCrit).
+        sc::AbilityScaleRequest mag_req{};
+        mag_req.value = 10;
+        mag_req.category = sc::AbilityScaleCategory::MagicAttack;
+        mag_req.is_party = true;
+        mag_req.attacker = {.power = 50, .defense = 40, .agility = 40, .intelligence = 120};
+        mag_req.defender = {.power = 40, .defense = 40, .agility = 40, .intelligence = 80};
+        mag_req.magic_int_scaling = 125;
+        mag_req.curve = sc::ScaleCurve::Balanced;
+        const sc::ScalingPlan mag_plan =
+            sc::ScalingSystem::BuildAbilityPlan(mag_req).WithElemental(1.25).WithCrit(1.50);
+        CHECK(mag_plan.stat_ratio_mult > 1.0);
+        CHECK(mag_plan.curve_edge_mult > 1.0);
+        CHECK(sc::ScalingSystem::ResolveOnce(mag_plan) > 10);
+
+        // Undead heal-as-damage (negative value or allow_triage=false) never receives ally triage.
+        sc::HealScaleRequest ally_heal_low{};
+        ally_heal_low.value = 200;
+        ally_heal_low.caster_int = 150;
+        ally_heal_low.target_hp = 50;
+        ally_heal_low.target_max_hp = 1000;
+        ally_heal_low.healing_int_scaling = 125;
+        ally_heal_low.is_party = true;
+        ally_heal_low.curve = sc::ScaleCurve::Balanced;
+        sc::HealScaleRequest undead_heal_dmg = ally_heal_low;
+        undead_heal_dmg.value = -200;
+        const sc::ScalingPlan ally_plan = sc::ScalingSystem::BuildHealPlan(ally_heal_low);
+        const sc::ScalingPlan undead_plan = sc::ScalingSystem::BuildHealPlan(undead_heal_dmg);
+        CHECK(ally_plan.triage_mult > 1.0);
+        CHECK(undead_plan.triage_mult == 1.0);
+        sc::HealScaleRequest no_triage_heal = ally_heal_low;
+        no_triage_heal.allow_triage = false;
+        CHECK(sc::ScalingSystem::BuildHealPlan(no_triage_heal).triage_mult == 1.0);
+
+        // Infinite HP/AP sentinel (65535) must never be clamped down to 65534 by ResolveOnce.
+        const sc::ScalingPlan sentinel_hp = sc::ScalingSystem::BuildEnemyStatPlan({
+            .value = sc::kEnemyHpSentinel,
+            .kind = sc::EnemyStatKind::Hp,
+            .base_level = 4,
+            .effective_level = 20,
+            .at_sentinel = true,
+        });
+        CHECK(sc::ScalingSystem::ResolveOnce(sentinel_hp) == sc::kEnemyHpSentinel);
+        const sc::ScalingPlan sentinel_ap = sc::ScalingSystem::BuildEnemyStatPlan({
+            .value = sc::kEnemyApSentinel,
+            .kind = sc::EnemyStatKind::Ap,
+            .base_level = 4,
+            .effective_level = 20,
+            .at_sentinel = true,
+        });
+        CHECK(sc::ScalingSystem::ResolveOnce(sentinel_ap) == sc::kEnemyApSentinel);
     }
 
     CheckUnboundCheatsAndCustomPresets();
