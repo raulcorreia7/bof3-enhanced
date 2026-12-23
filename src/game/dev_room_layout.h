@@ -698,6 +698,10 @@ struct Context
     int return_field_x = 0;
     int return_field_y = 0;
     int return_field_z = 0;
+    int saved_last_area_id = -1;
+    int saved_last_x = 0;
+    int saved_last_y = 0;
+    std::uint8_t saved_last_cell_type = 0U;
     int battle_return_room_id = kGrandHallID;
     GridPoint battle_return_position{kHubX, kHubY};
     std::uint8_t battle_return_facing = kFacingEast;
@@ -1101,7 +1105,8 @@ inline constexpr std::array<DevRoomNpcSpec, 16> kSanctuaryNpcs = {{
     {"garr",
      "Arena Steward Garr",
      "Combat Guide",
-     "The Boss Coliseum lies north, the Barracks east, and the Workshop west. Pick your wing!",
+     "The Boss Coliseum lies east, Barracks west, World Gate north, and Training south. Pick your "
+     "wing!",
      kGrandHallID,
      55,
      43,

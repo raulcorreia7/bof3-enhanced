@@ -595,3 +595,66 @@ TEST_CASE("dev room ClampToWalkableRoomCell and fsm exit-from-any-room preserve 
     CHECK(fsm.phase == Phase::Inactive);
     CHECK(fsm.InvariantsHold());
 }
+
+TEST_CASE("dev room transition return positions, saved last area, and tile swatches are valid")
+{
+    // Verify return positions for all key wings stay strictly walkable in Grand Hall.
+    constexpr std::array<std::pair<int, layout::GridPoint>, 5> kWingReturns = {{
+        {layout::kRoomModderSandbox, {19, 61}},
+        {layout::kRoomCombatLab, {80, 40}},
+        {layout::kRoomPartyArmoryLab, {20, 40}},
+        {layout::kRoomRetailPreview, {50, 17}},
+        {layout::kRoomSpellVfxLab, {50, 64}},
+    }};
+    for (const auto& [room_id, ret_pos] : kWingReturns)
+    {
+        const layout::DoorwaySpec* dw = layout::FindDoorwayForRoom(room_id);
+        CHECK(dw != nullptr);
+        if (dw != nullptr)
+        {
+            CHECK(dw->return_pos == ret_pos);
+        }
+        CHECK(layout::RoomAt(ret_pos.x, ret_pos.y) != nullptr);
+        CHECK(layout::ClampToWalkableRoomCell(layout::kGrandHallID, ret_pos.x, ret_pos.y) ==
+              ret_pos);
+    }
+
+    // Verify saved_last_area_id context survives sub-rooms and in-arena battle transitions.
+    layout::Fsm fsm{};
+    CHECK(fsm.BeginEnterGrandHall(16, 0x00228000, 0x00338000, 0, layout::kFacingSouth));
+    fsm.ctx.saved_last_area_id = 15;
+    fsm.ctx.saved_last_x = 12;
+    fsm.ctx.saved_last_y = 34;
+    fsm.ctx.saved_last_cell_type = 0xA0U;
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.BeginEnterSubRoom(layout::kRoomModderSandbox, 8, {19, 61}, layout::kFacingEast));
+    CHECK(fsm.phase == Phase::Transitioning);
+    CHECK(fsm.ctx.target_room_id == layout::kRoomModderSandbox);
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.BeginBattlePreview({50, 40}, layout::kFacingNorth));
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.BeginReturnFromBattle());
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.ctx.saved_last_area_id == 15);
+    CHECK(fsm.ctx.saved_last_x == 12);
+    CHECK(fsm.ctx.saved_last_y == 34);
+    CHECK(fsm.ctx.saved_last_cell_type == 0xA0U);
+    CHECK(fsm.BeginReturnToHall());
+    CHECK(fsm.phase == Phase::Transitioning);
+    CHECK(fsm.ctx.target_room_id == layout::kGrandHallID);
+    CHECK(fsm.CompleteTransition());
+    CHECK(fsm.ctx.saved_last_area_id == 15);
+
+    // Verify every Area 190 tile swatch uses the 0x0X800000U palette swatch format.
+    constexpr std::array<std::uint32_t, 14> kSwatches = {
+        layout::kSwatchDoorway,  layout::kSwatchScenario, layout::kSwatchCombat,
+        layout::kSwatchVisual,   layout::kSwatchCorridor, layout::kSwatchWall,
+        layout::kSwatchAudio,    layout::kSwatchArmory,   layout::kSwatchWorld,
+        layout::kSwatchTraining, layout::kSwatchStation,  layout::kSwatchPad,
+        layout::kSwatchControl,  layout::kSwatchModder,
+    };
+    for (const std::uint32_t swatch : kSwatches)
+    {
+        CHECK((swatch & 0xF0FFFFFFU) == 0x00800000U);
+    }
+}
