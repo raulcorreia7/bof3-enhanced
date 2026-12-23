@@ -591,6 +591,7 @@ void TestNamedTerrainMotion();
 void TestTurningSurfaceMotion();
 void TestAnchoredSpriteMotion();
 void TestFieldMotionFallbacks();
+void TestRotatingCameraFieldMotion();
 void TestGPUComputeUpscalersMatchCPU();
 void TestGPUBusyCounters();
 
@@ -599,6 +600,8 @@ void TestPresentationPipeline();
 void TestHwBlendChainedExactnessForMode(std::uint32_t scale, platform::AntiAliasMode aa);
 void TestFoldedTexturedQuad();
 void TestHwBlendTexturedMixedStp();
+void TestSemiTransStpParityFiltering();
+void TestIsolatedOverlayTexturedSubtractive();
 void TestGouraudLineAndDeferredMsaa();
 void TestRenderOverridesAndCompanionPbr();
 void TestBattleOcclusionRevealAndOverdraw();

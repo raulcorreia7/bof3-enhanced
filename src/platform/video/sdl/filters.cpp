@@ -1443,6 +1443,72 @@ void RunLayerCompositePass(SDL_GPUCommandBuffer* cmd, PassSource& cur,
     cur = {out_tex, dst_rect, dst_w, dst_h};
 }
 
+void EmitWideLayerFlattenPass(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
+                              SDL_GPUTexture* ui_tex, SDL_GPUTexture* top_tex, std::size_t page)
+{
+    auto& gpu = ActiveGPU();
+    constexpr int kPageHeight = kWideBaseHeight / 2;
+    const unsigned scale = std::max(1U, gpu.targets.wide_target_scale);
+    const SDL_Rect page_rect{0, static_cast<int>(page) * kPageHeight * static_cast<int>(scale),
+                             static_cast<int>(gpu.targets.wide_target_w),
+                             kPageHeight * static_cast<int>(scale)};
+    ResolveMsaaTargetIfNeeded(cmd, gpu.targets.wide_msaa_target.Get(),
+                              gpu.targets.wide_target.Get(), gpu.targets.wide_target_w,
+                              gpu.targets.wide_target_h, gpu.targets.wide_msaa_dirty_rect,
+                              gpu.targets.wide_msaa_needs_resolve);
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    CopyTextureRegion(copy, gpu.targets.wide_target.Get(), gpu.targets.wide_dst.Get(), page_rect);
+    SDL_EndGPUCopyPass(copy);
+    const LayerCompositeUbo ubo{
+        .src_rect = {static_cast<float>(page_rect.x), static_cast<float>(page_rect.y),
+                     static_cast<float>(page_rect.w), static_cast<float>(page_rect.h)},
+        .layer_uv_rect = {0.0F, 0.0F, 1.0F, 1.0F},
+        .tex_size = {static_cast<float>(std::max(1U, gpu.targets.wide_target_w)),
+                     static_cast<float>(std::max(1U, gpu.targets.wide_target_h))},
+        .flags = {static_cast<float>(ui_tex != nullptr), static_cast<float>(top_tex != nullptr)},
+        .mode_info = {0.0F, 0.0F, 0.0F, 0.0F},
+    };
+    const std::array<SDL_GPUTextureSamplerBinding, 3> bindings = {{
+        {gpu.targets.wide_dst.Get(), gpu.res.sampler.Get()},
+        {ui_tex != nullptr ? ui_tex : gpu.targets.wide_dst.Get(), gpu.res.sampler.Get()},
+        {top_tex != nullptr ? top_tex : gpu.targets.wide_dst.Get(), gpu.res.sampler.Get()},
+    }};
+    DrawFullscreenPassUbo(cmd, pipe, gpu.targets.wide_target.Get(), false, page_rect, bindings,
+                          &ubo, static_cast<Uint32>(sizeof(ubo)));
+    MarkMsaaDirtyRect(gpu.targets.wide_msaa_dirty_rect, page_rect);
+}
+
+void FlattenLayerPagesToWideTarget(SDL_GPUCommandBuffer* cmd, std::size_t page)
+{
+    auto& gpu = ActiveGPU();
+    if (gpu.present.layer_isolation_debug != LayerIsolationDebugMode::Composite ||
+        !gpu.targets.wide_target)
+    {
+        return;
+    }
+    const auto& ui_res = PostPass(page == 0U ? PostSlot::GameUIPage0 : PostSlot::GameUIPage1);
+    const auto& top_res = PostPass(page == 0U ? PostSlot::TopFadePage0 : PostSlot::TopFadePage1);
+    SDL_GPUTexture* ui_tex = gpu.present.game_ui_pages[page] ? ui_res.target.Get() : nullptr;
+    SDL_GPUTexture* top_tex = gpu.present.top_fade_pages[page] ? top_res.target.Get() : nullptr;
+    if ((ui_tex == nullptr && top_tex == nullptr) || !EnsureWideDst())
+    {
+        return;
+    }
+    constexpr Uint32 kLayerCompositeSamplers = 3U;
+    SDL_GPUGraphicsPipeline* pipe = EnsurePostPipeline(
+        PostPass(PostSlot::LayerCompositeWide), kLayerCompositeFragSpv, kLayerCompositeFragSpvLen,
+        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, kLayerCompositeSamplers);
+    if (pipe == nullptr)
+    {
+        return;
+    }
+    EmitWideLayerFlattenPass(cmd, pipe, ui_tex, top_tex, page);
+    gpu.present.game_ui_pages[page] = false;
+    gpu.present.top_fade_pages[page] = false;
+    gpu.present.game_ui_cleared[page] = false;
+    gpu.present.top_fade_cleared[page] = false;
+}
+
 bool ShouldCompositeLighting(const GPUContext& gpu, bool radiance, bool has_dyn_lights) noexcept
 {
     const auto eff = ResolveEffectiveRenderFeatures(
@@ -1768,6 +1834,8 @@ void RegisterPostFilters() noexcept
     platform::gfx::detail::ActiveGPU().scene_filter_fn = &platform::gfx::detail::RunSceneLighting;
     platform::gfx::detail::ActiveGPU().layer_composite_fn =
         &platform::gfx::detail::RunLayerCompositePass;
+    platform::gfx::detail::ActiveGPU().flatten_layer_pages_fn =
+        &platform::gfx::detail::FlattenLayerPagesToWideTarget;
     platform::gfx::detail::ActiveGPU().post_filter_fn = &platform::gfx::detail::ApplyPostFilters;
     platform::gfx::detail::ActiveGPU().post_warm_fn =
         &platform::gfx::detail::WarmPostFilterPipelines;

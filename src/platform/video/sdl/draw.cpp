@@ -1935,8 +1935,14 @@ void AppendVertices(const GPUVertex* verts, std::size_t n_verts, const std::uint
     const auto index_count = static_cast<std::uint32_t>(n_idx);
     AppendBatchRun(first_index, index_count, blend, item_key);
     RecordBattleActorRun(gpu, is_textured, is_semi, first_index, index_count);
+    constexpr unsigned kAbrShift = 5U;
+    constexpr unsigned kAbrSub = 2U;
+    const bool is_textured_sub =
+        is_textured && is_semi && n_verts > 0U &&
+        (((static_cast<unsigned>(verts[0].tpage) >> kAbrShift) & kTwoBitMask) == kAbrSub);
     gpu.batch.batch_has_texture = gpu.batch.batch_has_texture || is_textured;
     gpu.batch.batch_has_semitrans = gpu.batch.batch_has_semitrans || is_semi;
+    gpu.batch.batch_has_textured_sub = gpu.batch.batch_has_textured_sub || is_textured_sub;
     gpu.batch.batch_needs_dst = gpu.batch.batch_needs_dst || (blend == PsxBlendMode::Software);
     gpu.batch.pending_box = UnionRect(gpu.batch.pending_box, box);
     gpu.batch.wide_pending_box = UnionRect(gpu.batch.wide_pending_box, wide_box);
@@ -1944,6 +1950,21 @@ void AppendVertices(const GPUVertex* verts, std::size_t n_verts, const std::uint
     if (wide_box.w > 0 && wide_box.h > 0)
     {
         MarkTileBits(gpu.batch.wide_pending_tiles, wide_box);
+    }
+}
+
+void FlushForOverlaySubTransition(bool textured, bool semi, std::uint16_t tpage)
+{
+    constexpr unsigned kAbrShift = 5U;
+    constexpr unsigned kAbrSub = 2U;
+    const bool is_textured_sub =
+        textured && semi &&
+        (((static_cast<unsigned>(tpage) >> kAbrShift) & kTwoBitMask) == kAbrSub);
+    const auto& gpu = ActiveGPU();
+    if (gpu.batch.vertex_count > 0 && IsIsolatedOverlayBucket(gpu.present.draw_bucket) &&
+        gpu.batch.batch_has_textured_sub != is_textured_sub)
+    {
+        Draw_FlushBuffer();
     }
 }
 
@@ -1965,6 +1986,7 @@ void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::
         Draw_FlushBuffer();
         ActiveGPU().batch.clip_to_viewport = false;
     }
+    FlushForOverlaySubTransition(textured, semi, tpage);
     const SDL_Rect wide_box = bypass_clip ? WideVerticesBounds(verts, n_verts) : pre_wide_box;
     const bool overlap =
         textured && semi && n_idx == kQuadIndices && QuadTrianglesOverlap(vertices);
@@ -2337,6 +2359,7 @@ extern "C"
         gpu.batch.index_count = 0;
         gpu.batch.batch_has_texture = false;
         gpu.batch.batch_has_semitrans = false;
+        gpu.batch.batch_has_textured_sub = false;
         gpu.batch.batch_needs_dst = false;
         gpu.batch.pending_box = {0, 0, 0, 0};
         gpu.batch.wide_pending_box = {0, 0, 0, 0};
@@ -2499,7 +2522,7 @@ extern "C"
         DispatchScaledFlushTarget(cmd, needs_dst, draw_upscaled);
         const bool isolate_layer =
             draw_wide && gpu.present.LayerIsolationEligible(gpu.display_rgb24, draw_wide) &&
-            IsIsolatedOverlayBucket(gpu.present.draw_bucket);
+            IsIsolatedOverlayBucket(gpu.present.draw_bucket) && !gpu.batch.batch_has_textured_sub;
         if (isolate_layer)
         {
             DispatchLayerFlushTarget(cmd, draw_upscaled);
@@ -2568,6 +2591,18 @@ extern "C"
                ActiveGPU().motion_state.frame_replay.CanReplay();
     }
 
+    void MaybeFlattenLayerPagesForBypass(SDL_GPUCommandBuffer* cmd, bool draw_wide)
+    {
+        auto& gpu = ActiveGPU();
+        const bool bypass = draw_wide && gpu.batch.batch_has_textured_sub &&
+                            gpu.present.LayerIsolationEligible(gpu.display_rgb24, draw_wide) &&
+                            IsIsolatedOverlayBucket(gpu.present.draw_bucket);
+        if (bypass && gpu.flatten_layer_pages_fn != nullptr)
+        {
+            gpu.flatten_layer_pages_fn(cmd, DisplayPageIndex(gpu.batch.scissor.y));
+        }
+    }
+
     void Draw_FlushBuffer(void)
     {
         if (ActiveGPU().batch.vertex_count == 0 || ActiveGPU().batch.index_count == 0)
@@ -2596,7 +2631,12 @@ extern "C"
         const bool draw_upscaled = !skip_host && ShouldDrawUpscaledBatch(draw_wide);
         const bool needs_dst = ActiveGPU().batch.batch_needs_dst;
         SDL_GPUCommandBuffer* cmd = AcquireFlushCommand(draw_upscaled);
-        if (cmd == nullptr || !UploadBatchGeometry(cmd, needs_dst, draw_wide))
+        if (cmd == nullptr)
+        {
+            return;
+        }
+        MaybeFlattenLayerPagesForBypass(cmd, draw_wide);
+        if (!UploadBatchGeometry(cmd, needs_dst, draw_wide))
         {
             return;
         }
