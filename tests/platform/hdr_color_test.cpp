@@ -211,4 +211,28 @@ TEST_CASE("gpu feature capability gating across Basic, Standard, High, and Ultra
     CHECK(platform::EffectIntensityScalar(3) == doctest::Approx(1.45F));
 }
 
+TEST_CASE("gpu_capabilities: MakeVulkanApiVersion and profile capability fields")
+{
+    CHECK(platform::MakeVulkanApiVersion(1U, 3U) == 0x00403000U);
+    CHECK(platform::MakeVulkanApiVersion(1U, 1U) == 0x00401000U);
+    CHECK(platform::MakeVulkanApiVersion(1U, 0U) == 0x00400000U);
+    CHECK(platform::MakeVulkanApiVersion(1U, 3U, 7U) == 0x00403007U);
+
+    const platform::VulkanDeviceProfile default_profile{};
+    CHECK(default_profile.api_major == 1U);
+    CHECK(default_profile.api_minor == 0U);
+    CHECK(!default_profile.features.anisotropy);
+    CHECK(!default_profile.features.depth_clamping);
+    CHECK(!default_profile.features.clip_distance);
+    CHECK(!default_profile.features.indirect_draw_first_instance);
+
+    const platform::GpuFeatureCapabilities default_caps{};
+    CHECK(default_caps.vulkan_api_major == 0U);
+    CHECK(default_caps.vulkan_api_minor == 0U);
+    CHECK(!default_caps.device_features.anisotropy);
+    CHECK(!default_caps.device_features.depth_clamping);
+    CHECK(!default_caps.device_features.clip_distance);
+    CHECK(!default_caps.device_features.indirect_draw_first_instance);
+}
+
 } // namespace

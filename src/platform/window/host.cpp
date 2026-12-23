@@ -717,9 +717,14 @@ void ForceOffscreenVideo()
 
 bool IsWindowlessVideoDriver() noexcept
 {
-    const char* driver = core::GetEnv(SDL_HINT_VIDEO_DRIVER);
-    return driver != nullptr &&
-           (std::string_view(driver) == "offscreen" || std::string_view(driver) == "dummy");
+    const auto is_windowless = [](const char* driver) noexcept
+    {
+        return driver != nullptr &&
+               (std::string_view(driver) == "offscreen" || std::string_view(driver) == "dummy");
+    };
+    return is_windowless(SDL_GetCurrentVideoDriver()) ||
+           is_windowless(SDL_GetHint(SDL_HINT_VIDEO_DRIVER)) ||
+           is_windowless(core::GetEnv(SDL_HINT_VIDEO_DRIVER));
 }
 
 bool InitHostVideo(bool headless)
@@ -781,12 +786,14 @@ std::optional<RendererMode> ParseRendererMode(std::string_view text) noexcept
     {
         return RendererMode::Vulkan;
     }
+#if defined(__EMSCRIPTEN__)
     if (core::EqualsIgnoreCaseAscii(trimmed, "opengles") ||
         core::EqualsIgnoreCaseAscii(trimmed, "gles") ||
         core::EqualsIgnoreCaseAscii(trimmed, "opengl"))
     {
         return RendererMode::OpenGLES;
     }
+#endif
     if (core::EqualsIgnoreCaseAscii(trimmed, "software"))
     {
         return RendererMode::Software;
@@ -802,8 +809,10 @@ std::string_view RendererModeName(RendererMode mode) noexcept
         return "auto";
     case RendererMode::Vulkan:
         return "vulkan";
+#if defined(__EMSCRIPTEN__)
     case RendererMode::OpenGLES:
         return "opengles";
+#endif
     case RendererMode::Software:
         return "software";
     }
@@ -851,6 +860,7 @@ std::string_view ActiveRendererName() noexcept
 
 namespace
 {
+#if defined(__EMSCRIPTEN__)
 std::unique_ptr<IHostVideo> TryGlesCandidate(SDL_Window* window, const char* candidate,
                                              std::string& active_driver_out, std::string& error_out)
 {
@@ -879,11 +889,7 @@ std::unique_ptr<IHostVideo> TryHardwareGlesVideo(SDL_Window* window, std::string
         error_out = "OpenGL ES requires a game window.";
         return nullptr;
     }
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
     constexpr std::array<const char*, 1> kCandidates{"opengles2"};
-#else
-    constexpr std::array<const char*, 2> kCandidates{"opengl", "opengles2"};
-#endif
     std::string last_err;
     for (const char* candidate : kCandidates)
     {
@@ -892,9 +898,10 @@ std::unique_ptr<IHostVideo> TryHardwareGlesVideo(SDL_Window* window, std::string
             return video;
         }
     }
-    error_out = last_err.empty() ? "no hardware OpenGL ES/OpenGL driver available" : last_err;
+    error_out = last_err.empty() ? "no hardware OpenGL ES driver available" : last_err;
     return nullptr;
 }
+#endif
 
 bool InitSoftwareFallback(RendererMode mode)
 {
@@ -914,6 +921,7 @@ bool InitSoftwareFallback(RendererMode mode)
     return true;
 }
 
+#if defined(__EMSCRIPTEN__)
 bool InitHardwareGlesFallback(RendererMode mode)
 {
     std::string active_driver;
@@ -939,6 +947,7 @@ bool InitHardwareGlesFallback(RendererMode mode)
                     s_host.active_renderer_name, RendererModeName(mode));
     return true;
 }
+#endif
 
 #if !defined(__EMSCRIPTEN__)
 bool TryInitVulkanBackend(RendererMode mode)
@@ -967,8 +976,12 @@ static bool InitRenderer()
         ResolveRequestedRenderer(s_host.preferred_renderer, core::GetEnv("BOF3_RENDERER"));
     if (!resolved.has_value())
     {
+#if defined(__EMSCRIPTEN__)
         s_host.last_init_error =
             "Renderer must be auto, vulkan, opengles (or gles/opengl), or software.";
+#else
+        s_host.last_init_error = "Renderer must be auto, vulkan, or software.";
+#endif
         return false;
     }
     const RendererMode mode = *resolved;
@@ -977,6 +990,10 @@ static bool InitRenderer()
     {
         s_host.last_init_error = "Vulkan is unavailable in WebAssembly builds.";
         return false;
+    }
+    if (mode == RendererMode::Auto || mode == RendererMode::OpenGLES)
+    {
+        return InitHardwareGlesFallback(mode);
     }
 #else
     if (mode == RendererMode::Auto || mode == RendererMode::Vulkan)
@@ -989,14 +1006,10 @@ static bool InitRenderer()
         {
             return false;
         }
-        core::Log::Warn("video", "Vulkan unavailable ({}), trying hardware OpenGL ES",
+        core::Log::Warn("video", "Vulkan unavailable ({}), trying software rendering",
                         s_host.last_init_error);
     }
 #endif
-    if (mode == RendererMode::Auto || mode == RendererMode::OpenGLES)
-    {
-        return InitHardwareGlesFallback(mode);
-    }
     return InitSoftwareFallback(mode);
 }
 

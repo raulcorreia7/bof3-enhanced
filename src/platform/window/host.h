@@ -55,7 +55,9 @@ enum class RendererMode : std::uint8_t
 {
     Auto = 0,
     Vulkan = 1,
+#if defined(__EMSCRIPTEN__)
     OpenGLES = 2,
+#endif
     Software = 3,
 };
 
@@ -63,7 +65,9 @@ enum class ActiveRendererBackend : std::uint8_t
 {
     None = 0,
     Vulkan = 1,
+#if defined(__EMSCRIPTEN__)
     HardwareGLES = 2,
+#endif
     Software = 3,
 };
 

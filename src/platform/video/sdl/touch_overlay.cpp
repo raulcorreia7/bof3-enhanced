@@ -159,6 +159,7 @@ SDL_GPUGraphicsPipeline* CreatePipeline(SDL_GPUDevice* device, SDL_GPUTextureFor
     target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
     target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
     SDL_GPUGraphicsPipelineCreateInfo info{};
+    info.rasterizer_state.enable_depth_clip = true;
     info.vertex_shader = vs.Get();
     info.fragment_shader = fs.Get();
     info.vertex_input_state.vertex_buffer_descriptions = &buffer;
