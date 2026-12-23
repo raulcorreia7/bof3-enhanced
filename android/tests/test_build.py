@@ -104,7 +104,7 @@ class AndroidBuildTest(unittest.TestCase):
             'android:required="false"',
             manifest,
         )
-        self.assertIn('android:glEsVersion="0x00030000" android:required="false"', manifest)
+        self.assertNotIn("glEsVersion", manifest)
         self.assertEqual(manifest.count('android:resizeableActivity="true"'), 2)
         self.assertNotIn("EDITION", manifest)
 
@@ -187,9 +187,18 @@ class AndroidBuildTest(unittest.TestCase):
 
     def test_launcher_and_saf_features(self) -> None:
         launcher_java = (ANDROID_DIR / "Launcher.java").read_text(encoding="utf-8")
+        game_java = (ANDROID_DIR / "Game.java").read_text(encoding="utf-8")
         theme_java = (ANDROID_DIR / "LauncherTheme.java").read_text(encoding="utf-8")
         self.assertIn("FEATURE_VULKAN_HARDWARE_VERSION", launcher_java)
-        self.assertIn("reqGlEsVersion", launcher_java)
+        self.assertIn("defaultRendererMode", launcher_java)
+        self.assertIn('{"vulkan", "auto", "software"}', launcher_java)
+        self.assertIn('{"Vulkan", "Auto", "Software"}', launcher_java)
+        self.assertIn("READY", launcher_java)
+        self.assertIn("NO VULKAN · SOFTWARE FALLBACK", launcher_java)
+        self.assertNotIn("reqGlEsVersion", launcher_java)
+        self.assertNotIn("opengles", launcher_java.lower())
+        self.assertNotIn("OpenGL ES", launcher_java)
+        self.assertNotIn("opengles", game_java.lower())
         self.assertIn("SharedPreferences", launcher_java)
         self.assertIn("EXTRA_RENDERER", launcher_java)
         self.assertIn("Select Folder", launcher_java)
@@ -209,6 +218,9 @@ class AndroidBuildTest(unittest.TestCase):
         disc_java = (ANDROID_DIR / "Disc.java").read_text(encoding="utf-8")
         self.assertIn("ZipInputStream", disc_java)
         self.assertIn("primaryDisc", disc_java)
+        self.assertIn("defaultRendererMode", disc_java)
+        self.assertNotIn("opengles", disc_java.lower())
+        self.assertNotIn("formatGlEsVersion", disc_java)
         self.assertNotIn("static File cue(", disc_java)
 
     def test_cli_help_succeeds(self) -> None:

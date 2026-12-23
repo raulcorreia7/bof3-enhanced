@@ -1,11 +1,9 @@
 package org.bof3.port;
 
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.ConfigurationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -47,17 +45,14 @@ public final class Launcher extends Activity {
     private static final int VULKAN_1_1 = 0x00401000;
     private static final int VULKAN_1_2 = 0x00402000;
     private static final int VULKAN_1_3 = 0x00403000;
-    private static final int GLES_3_0 = 0x00030000;
 
-    private static final String[] RENDERER_MODES = {"auto", "vulkan", "opengles", "software"};
-    private static final String[] RENDERER_LABELS = {"Auto", "Vulkan", "OpenGL ES", "Software"};
+    private static final String[] RENDERER_MODES = {"vulkan", "auto", "software"};
+    private static final String[] RENDERER_LABELS = {"Vulkan", "Auto", "Software"};
 
     private LauncherTheme theme;
     private SharedPreferences prefs;
-    private String selectedRenderer = "auto";
+    private String selectedRenderer = "vulkan";
     private String gpuVulkanLabel;
-    private String gpuGlesLabel = "Unavailable";
-    private int gpuGlesVersion;
     private ExecutorService worker;
     private Future<?> activeTask;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
@@ -117,8 +112,11 @@ public final class Launcher extends Activity {
         super.onCreate(state);
         theme = new LauncherTheme(this);
         prefs = getSharedPreferences(Game.PREFS_NAME, MODE_PRIVATE);
-        selectedRenderer = Disc.sanitizeRendererMode(prefs.getString(Game.PREF_RENDERER, "auto"));
         probeGpuCapabilities();
+        String storedRenderer = prefs.getString(Game.PREF_RENDERER, null);
+        selectedRenderer = storedRenderer != null
+            ? Disc.sanitizeRendererMode(storedRenderer)
+            : Disc.defaultRendererMode(gpuVulkanLabel != null);
         worker = Executors.newSingleThreadExecutor();
         configureEdgeToEdge();
         buildUi();
@@ -482,8 +480,8 @@ public final class Launcher extends Activity {
         card.addView(theme.makeSectionTitle("GRAPHICS & RENDERER"));
 
         gpuBadge = theme.makePill(
-            gpuGlesLabel.toUpperCase(Locale.ROOT), LauncherTheme.ACCENT_AZURE,
-            LauncherTheme.AZURE_BG, LauncherTheme.ACCENT_AZURE);
+            "NO VULKAN · SOFTWARE FALLBACK", LauncherTheme.WARN_AMBER,
+            LauncherTheme.WARN_BG, LauncherTheme.WARN_AMBER);
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         badgeLp.topMargin = theme.dp(10);
@@ -722,15 +720,6 @@ public final class Launcher extends Activity {
             has13 = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, VULKAN_1_3);
         }
         gpuVulkanLabel = Disc.formatVulkanVersion(has13, has12, has11, has10, hasLevel);
-
-        ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-        if (am != null) {
-            ConfigurationInfo info = am.getDeviceConfigurationInfo();
-            if (info != null) {
-                gpuGlesVersion = info.reqGlEsVersion;
-                gpuGlesLabel = Disc.formatGlEsVersion(gpuGlesVersion);
-            }
-        }
     }
 
     private void selectRenderer(String mode) {
@@ -745,19 +734,13 @@ public final class Launcher extends Activity {
         if (gpuBadge == null || rendererButtons == null || rendererNote == null) {
             return;
         }
-        String upperGles = gpuGlesLabel.toUpperCase(Locale.ROOT);
         if (gpuVulkanLabel != null) {
-            gpuBadge.setText(gpuVulkanLabel.toUpperCase(Locale.ROOT) + " · " + upperGles);
+            gpuBadge.setText(gpuVulkanLabel.toUpperCase(Locale.ROOT) + " READY");
             gpuBadge.setTextColor(LauncherTheme.OK_EMERALD);
             gpuBadge.setBackground(LauncherTheme.roundedRect(
                 LauncherTheme.OK_BG, LauncherTheme.OK_EMERALD, theme.dp(1), theme.dp(20)));
-        } else if (gpuGlesVersion >= GLES_3_0) {
-            gpuBadge.setText(upperGles + " · NO VULKAN");
-            gpuBadge.setTextColor(LauncherTheme.ACCENT_AZURE);
-            gpuBadge.setBackground(LauncherTheme.roundedRect(
-                LauncherTheme.AZURE_BG, LauncherTheme.ACCENT_AZURE, theme.dp(1), theme.dp(20)));
         } else {
-            gpuBadge.setText(upperGles + " · SOFTWARE FALLBACK");
+            gpuBadge.setText("NO VULKAN · SOFTWARE FALLBACK");
             gpuBadge.setTextColor(LauncherTheme.WARN_AMBER);
             gpuBadge.setBackground(LauncherTheme.roundedRect(
                 LauncherTheme.WARN_BG, LauncherTheme.WARN_AMBER, theme.dp(1), theme.dp(20)));
@@ -772,18 +755,16 @@ public final class Launcher extends Activity {
 
         if ("vulkan".equals(selectedRenderer)) {
             rendererNote.setText(
-                "Vulkan only: enables overlay, widescreen, upscaling, shaders, and motion "
-                + "smoothing.");
-        } else if ("opengles".equals(selectedRenderer)) {
-            rendererNote.setText(
-                "Hardware OpenGL ES compatibility mode: native gameplay without Vulkan-only "
-                + "post-FX or overlay.");
+                "Vulkan hardware renderer: enables overlay, widescreen, upscaling, shaders, and "
+                + "motion smoothing.");
         } else if ("software".equals(selectedRenderer)) {
             rendererNote.setText(
-                "Software rasterizer: maximum compatibility for troubleshooting or older GPUs.");
+                "Software rasterizer: maximum compatibility for troubleshooting or devices without "
+                + "Vulkan.");
         } else {
             rendererNote.setText(
-                "Auto: prefers Vulkan, falls back to hardware OpenGL ES, then software.");
+                "Auto: prefers Vulkan hardware rendering and falls back to software when "
+                + "unavailable.");
         }
     }
 
