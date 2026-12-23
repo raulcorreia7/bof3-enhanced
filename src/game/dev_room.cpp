@@ -4199,12 +4199,21 @@ void BindStateServices(runtime::DevRoom& services)
 }
 } // namespace
 
+void OnDevRoomStateRestored()
+{
+    if (!std::cmp_equal(g_GameAreaId, kDevRoomAreaID))
+    {
+        ClearDevRoomSessionState();
+    }
+}
+
 runtime::DevRoom DevRoomServices()
 {
     bof3::ActiveLifecycleRegistry().Register("dev_room",
                                              {
                                                  .on_game_loaded = &ClearDevRoomSessionState,
                                                  .on_session_reset = &DevRoomReset,
+                                                 .on_state_restored = &OnDevRoomStateRestored,
                                              });
     runtime::DevRoom services{};
     BindDiscoveryServices(services);
