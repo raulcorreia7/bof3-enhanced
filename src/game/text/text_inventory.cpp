@@ -79,15 +79,15 @@ struct Entry
 
     [[nodiscard]] bool Credits() const
     {
-        constexpr std::size_t kEnd = 0xb13;
+        constexpr std::size_t kCreditsEnd = 0xb13;
         constexpr std::size_t kStart = 4;
-        if (bytes.size() < kEnd)
+        if (bytes.size() < kCreditsEnd)
         {
             return false;
         }
         TextTable slots;
         auto start = kStart;
-        for (auto i = start; i < kEnd; ++i)
+        for (auto i = start; i < kCreditsEnd; ++i)
         {
             if (bytes[i] == 0)
             {
@@ -95,7 +95,7 @@ struct Entry
                 start = i + 1;
             }
         }
-        if (start != kEnd)
+        if (start != kCreditsEnd)
         {
             return false;
         }

@@ -18,6 +18,7 @@ target_sources(
 target_link_libraries(bof3_achievements PRIVATE bof3_psx bof3_core bof3_warnings)
 
 if(NOT BOF3_RETROACHIEVEMENTS)
+    bof3_reuse_pch(bof3_stl_pch bof3_achievements)
     return()
 endif()
 

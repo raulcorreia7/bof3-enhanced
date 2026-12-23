@@ -3,6 +3,7 @@
 #include "console/bus/address_space.h"
 #include "console/bus/arena.h"
 #include "console/cdrom/cd.h"
+#include "console/cdrom/disc.h"
 #include "console/gpu/precision.h"
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"

@@ -22,8 +22,8 @@ namespace modding
 namespace
 {
 
-constexpr std::uint64_t kFnvOffset = 14695981039346656037ULL;
-constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
+constexpr std::uint64_t kRuntimeFnvOffset = 14695981039346656037ULL;
+constexpr std::uint64_t kRuntimeFnvPrime = 1099511628211ULL;
 constexpr std::uint8_t kHashSeparator = 0xFFU;
 constexpr std::uint16_t kByteMask = 0xFFU;
 constexpr unsigned kByteShift = 8U;
@@ -33,7 +33,7 @@ void HashBytes(std::uint64_t& hash, std::span<const std::uint8_t> bytes)
     for (const std::uint8_t byte : bytes)
     {
         hash ^= byte;
-        hash *= kFnvPrime;
+        hash *= kRuntimeFnvPrime;
     }
 }
 
@@ -42,10 +42,10 @@ void HashText(std::uint64_t& hash, std::string_view text)
     for (const char ch : text)
     {
         hash ^= static_cast<std::uint8_t>(ch);
-        hash *= kFnvPrime;
+        hash *= kRuntimeFnvPrime;
     }
     hash ^= kHashSeparator;
-    hash *= kFnvPrime;
+    hash *= kRuntimeFnvPrime;
 }
 
 }
@@ -716,7 +716,7 @@ std::string CModRuntime::ActiveModDigest() const
     {
         return {};
     }
-    std::uint64_t hash = kFnvOffset;
+    std::uint64_t hash = kRuntimeFnvOffset;
     for (const LoadedMod& mod : m_mods)
     {
         HashText(hash, mod.id);

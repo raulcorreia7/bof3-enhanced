@@ -1,5 +1,7 @@
 #include "console/cdrom/disc.h"
 
+#include "console/cdrom/disc_catalog.h"
+
 #include "base/arena.h"
 #include "base/strings.h"
 

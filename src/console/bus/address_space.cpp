@@ -109,8 +109,8 @@ std::uint32_t PackWindowAddress(core::ProcessImageRange img, const std::uint8_t*
     }
     const auto delta = static_cast<std::int64_t>(addr) -
                        static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(anchor));
-    constexpr auto kHalf = static_cast<std::int64_t>(kStaticWindowHalf);
-    if (delta > -kHalf && delta < kHalf)
+    constexpr auto kWindowHalfSigned = static_cast<std::int64_t>(kStaticWindowHalf);
+    if (delta > -kWindowHalfSigned && delta < kWindowHalfSigned)
     {
         return base + static_cast<std::uint32_t>(delta);
     }

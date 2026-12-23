@@ -2,6 +2,7 @@
 
 #include "console/bus/console.h"
 #include "console/kernel/vsync.h"
+#include "console/psyq/kernel.h"
 
 #include "base/log.h"
 #include "base/raii.h"
@@ -514,16 +515,17 @@ extern "C"
         return 1;
     }
 
-    std::int32_t Exec(void* exec, [[maybe_unused]] std::int32_t argc, [[maybe_unused]] char** argv)
+    std::int32_t Exec(struct EXEC* header, [[maybe_unused]] std::int32_t argc,
+                      [[maybe_unused]] char** argv)
     {
         constexpr std::uintptr_t kHeaderToExec = offsetof(psx::ExecHeader, pc0);
-        const auto* header = reinterpret_cast<const psx::ExecHeader*>(
-            reinterpret_cast<std::uintptr_t>(exec) - kHeaderToExec);
+        const auto* exec_header = reinterpret_cast<const psx::ExecHeader*>(
+            reinterpret_cast<std::uintptr_t>(header) - kHeaderToExec);
         if (s_kernel.program_runner == nullptr)
         {
             return 0;
         }
-        return static_cast<std::int32_t>(s_kernel.program_runner(*header));
+        return static_cast<std::int32_t>(s_kernel.program_runner(*exec_header));
     }
 
     std::uint32_t GetSp(void)
@@ -531,7 +533,7 @@ extern "C"
         return 0;
     }
 
-    std::uint32_t SetSp([[maybe_unused]] std::uint32_t value)
+    std::uint32_t SetSp([[maybe_unused]] std::uint32_t sp)
     {
         return 0;
     }

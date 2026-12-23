@@ -247,7 +247,7 @@ SessionObserver::SessionObserver() = default;
 
 SessionObserver::~SessionObserver() = default;
 
-void SessionObserver::WriteShot(const VBlankAnchor& anchor, std::int64_t vblank)
+void SessionObserver::WriteShot(const core::VBlankAnchor& anchor, std::int64_t vblank)
 {
     const auto path = m_options->out_dir / std::format("shot-{}.png", vblank);
     const auto& present = m_options->shot_present;
@@ -340,7 +340,7 @@ void SessionObserver::OnVBlank(std::int64_t vblank, bool display_on)
     m_shot_taken.resize(options.shots.size(), false);
     for (std::size_t i = 0; i < options.shots.size(); ++i)
     {
-        const VBlankAnchor& shot = options.shots[i];
+        const core::VBlankAnchor& shot = options.shots[i];
         const std::optional<std::int64_t> base = EventVBlank(shot.event);
         if (!m_shot_taken[i] && base && vblank >= *base + shot.offset)
         {

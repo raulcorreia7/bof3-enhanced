@@ -120,7 +120,7 @@ constexpr std::int64_t kLineHalf = kLineOne / 2;
 constexpr std::int64_t kLineBias = 1024;
 
 constexpr int kRgb24Bytes = 3;
-constexpr unsigned kRedShift = 16U;
+constexpr unsigned kSwRedShift = 16U;
 
 using Word = std::uint32_t;
 using Pixel = std::uint16_t;
@@ -362,7 +362,7 @@ Word ExpandRgb5551(Pixel p) noexcept
     const Word r = w & static_cast<Word>(kChannelMax);
     const Word g = (w >> kChannelBits) & static_cast<Word>(kChannelMax);
     const Word b = (w >> (2 * kChannelBits)) & static_cast<Word>(kChannelMax);
-    return (ExpandChannel(r) << kRedShift) | (ExpandChannel(g) << kByteBits) | ExpandChannel(b);
+    return (ExpandChannel(r) << kSwRedShift) | (ExpandChannel(g) << kByteBits) | ExpandChannel(b);
 }
 
 Pixel PackColor(std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept
@@ -1996,7 +1996,7 @@ Word SoftwareVideo::DisplayPixel24(int x, int y) const noexcept
         const auto shift = static_cast<unsigned>(pos & 1) * kByteBits;
         return (m_vram[Address(m_gpu.disp_x + (pos / 2), row)] >> shift) & kByteMask;
     };
-    return (byte(0) << kRedShift) | (byte(1) << kByteBits) | byte(2);
+    return (byte(0) << kSwRedShift) | (byte(1) << kByteBits) | byte(2);
 }
 
 void ExpandScanoutRow15(Word* row, const Pixel* src_row, int dx, int w, bool wraps) noexcept

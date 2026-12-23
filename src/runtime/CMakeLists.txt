@@ -41,6 +41,9 @@ target_link_libraries(
 )
 target_include_directories(bof3_machine PUBLIC "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")
 target_include_directories(bof3_machine SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2")
+bof3_enable_stl_pch(bof3_machine)
+bof3_reuse_pch(bof3_machine bof3_platform)
+bof3_reuse_pch(bof3_stl_pch bof3_rewind)
 
 if(ENHANCED_HAS_SDL)
     add_library(bof3_digest_log STATIC diagnostics/digest_log.cpp)
@@ -56,6 +59,7 @@ if(ENHANCED_HAS_SDL)
         PUBLIC bof3_frontend bof3_psx bof3_core
         PRIVATE bof3_warnings
     )
+    bof3_reuse_pch(bof3_stl_pch bof3_digest_log)
 endif()
 
 if(BOF3_SIM)
@@ -65,4 +69,5 @@ if(BOF3_SIM)
         PUBLIC bof3_machine
         PRIVATE bof3_toml bof3_warnings
     )
+    bof3_reuse_pch(bof3_machine bof3_sim)
 endif()

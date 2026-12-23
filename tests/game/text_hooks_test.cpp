@@ -1,5 +1,6 @@
 #include "console/bus/address_space.h"
 #include "console/cdrom/disc.h"
+#include "console/cdrom/disc_catalog.h"
 #include "game/hooks.h"
 #include "game/text/text_provider.h"
 #include "game/text/text_runtime.h"

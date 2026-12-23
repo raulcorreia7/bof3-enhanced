@@ -1,6 +1,7 @@
 #include "engine/asset_source.h"
 
 #include "console/cdrom/disc.h"
+#include "console/cdrom/disc_catalog.h"
 
 #include "base/fs.h"
 #include "base/hash.h"

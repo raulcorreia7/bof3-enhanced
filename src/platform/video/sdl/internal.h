@@ -1,12 +1,6 @@
 #pragma once
 
 #include "console/backend.h"
-// psyz/system.h redirects POSIX read()/write() macros, which breaks libstdc++16 <ostream>.
-#undef open
-#undef close
-#undef lseek
-#undef read
-#undef write
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 

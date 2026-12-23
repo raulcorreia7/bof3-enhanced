@@ -37,7 +37,7 @@ using platform::TouchControl;
 using platform::TouchLayoutInput;
 using platform::TouchPadController;
 
-void Check(bool ok, const char* what, const char* file, int line)
+[[maybe_unused]] void Check(bool ok, const char* what, const char* file, int line)
 {
     if (!ok)
     {

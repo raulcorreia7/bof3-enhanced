@@ -36,14 +36,14 @@ constexpr std::size_t kMaxComponentDownloadBytes = 256UZ * 1024UZ * 1024UZ;
 constexpr std::size_t kMaxComponentStateBytes = 4UZ * 1024UZ * 1024UZ;
 constexpr std::size_t kMaxComponentPathChars = 512UZ;
 constexpr std::size_t kMaxComponentIDChars = 64UZ;
-constexpr std::size_t kSHA256HexChars = 64UZ;
-constexpr unsigned char kMinPrintableAscii = 0x20U;
+constexpr std::size_t kComponentSHA256HexChars = 64UZ;
+constexpr unsigned char kComponentMinPrintableAscii = 0x20U;
 constexpr std::uint64_t kMaxArchiveFileCount = 4096ULL;
 
-constexpr std::array<std::string_view, 7> kProtectedDirs{
+constexpr std::array<std::string_view, 7> kComponentProtectedDirs{
     "saves", "mods", "mod-storage", "guides", "states", "crashes", "cache",
 };
-constexpr std::array<std::string_view, 8> kProtectedFiles{
+constexpr std::array<std::string_view, 8> kComponentProtectedFiles{
     "bof3.toml",         "portable.txt",          "bof3.log",
     "bof3.previous.log", "content-registry.toml", "content-state.toml",
     "update-check.txt",  kComponentStateFileName,
@@ -77,7 +77,7 @@ bool IsSafeRelativePath(std::string_view raw) noexcept
         return false;
     }
     const bool bad_char = std::ranges::any_of(
-        raw, [](char ch) { return static_cast<unsigned char>(ch) < kMinPrintableAscii; });
+        raw, [](char ch) { return static_cast<unsigned char>(ch) < kComponentMinPrintableAscii; });
     if (bad_char)
     {
         return false;
@@ -118,7 +118,7 @@ bool IsValidComponentID(std::string_view id) noexcept
 
 bool IsValidSHA256Hex(std::string_view hex) noexcept
 {
-    if (hex.size() != kSHA256HexChars)
+    if (hex.size() != kComponentSHA256HexChars)
     {
         return false;
     }
@@ -830,11 +830,12 @@ bool IsProtectedComponentPath(std::string_view relative_path) noexcept
     const std::string normalized = NormalizeSlashes(relative_path);
     const std::size_t slash = normalized.find('/');
     const std::string_view first = std::string_view(normalized).substr(0U, slash);
-    if (std::ranges::contains(kProtectedDirs, first))
+    if (std::ranges::contains(kComponentProtectedDirs, first))
     {
         return true;
     }
-    return slash == std::string_view::npos && std::ranges::contains(kProtectedFiles, first);
+    return slash == std::string_view::npos &&
+           std::ranges::contains(kComponentProtectedFiles, first);
 }
 
 bool ParseComponentManifest(std::string_view toml_text, std::string_view manifest_uri,

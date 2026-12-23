@@ -4,8 +4,14 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 include("${CMAKE_CURRENT_LIST_DIR}/doctest.cmake")
 
+bof3_add_pch_anchor(
+    bof3_doctest_pch
+    LIBS bof3_doctest
+    EXTRA_HEADERS <doctest.h>
+)
+
 function(bof3_add_test name)
-    cmake_parse_arguments(ARG "DOCTEST" "LABEL" "SOURCES;LIBS" ${ARGN})
+    cmake_parse_arguments(ARG "DOCTEST;NO_PCH" "LABEL" "SOURCES;LIBS" ${ARGN})
     if(NOT ARG_SOURCES)
         set(ARG_SOURCES ${ARG_UNPARSED_ARGUMENTS})
     endif()
@@ -16,6 +22,9 @@ function(bof3_add_test name)
     target_link_libraries(${name} PRIVATE ${ARG_LIBS} bof3_warnings)
     if(ARG_DOCTEST)
         target_link_libraries(${name} PRIVATE bof3_doctest_main)
+        if(NOT ARG_NO_PCH)
+            bof3_reuse_pch(bof3_doctest_pch ${name})
+        endif()
     endif()
     if(EMSCRIPTEN AND COMMAND bof3_configure_wasm_executable)
         bof3_configure_wasm_executable(${name})
@@ -56,6 +65,7 @@ set_tests_properties(lockstep_test PROPERTIES LABELS small)
 # Core, PSX & Engine unit tests (no SDL required)
 bof3_add_test(core_test base/core_test.cpp LIBS bof3_core)
 bof3_add_test(build_info_test DOCTEST base/build_info_test.cpp LIBS bof3_build_info)
+bof3_reuse_pch(bof3_stl_pch core_test)
 if(EMSCRIPTEN)
     bof3_add_test(wasm_smoke_test wasm/wasm_smoke_test.cpp LIBS bof3_machine bof3_psx bof3_core)
 endif()
@@ -81,6 +91,7 @@ target_include_directories(
     mod_dispatch_test
     PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api"
 )
+bof3_reuse_pch(bof3_stl_pch mod_dispatch_test)
 set_tests_properties(core_test PROPERTIES TIMEOUT 60)
 set(_engine_host_test_sources
     base/disk_worker_test.cpp
@@ -94,7 +105,9 @@ if(TARGET bof3_engine)
         SOURCES ${_engine_host_test_sources}
         LIBS bof3_engine bof3_game_save
         DOCTEST
+        NO_PCH
     )
+    bof3_enable_stl_pch(engine_host_test <chrono> <doctest.h>)
     if(TARGET modding)
         bof3_add_test(mod_script_test features/mods/script_test.cpp LIBS bof3_engine modding DOCTEST)
         target_sources(engine_host_test PRIVATE features/mods/vm_test.cpp)
@@ -117,6 +130,8 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
     list(APPEND _psx_test_libs bof3_psx_backend_headers)
 endif()
 bof3_add_test(psx_test SOURCES ${_psx_test_sources} LIBS ${_psx_test_libs})
+set_target_properties(psx_test PROPERTIES UNITY_BUILD OFF)
+bof3_enable_stl_pch(psx_test <chrono>)
 bof3_add_test(gpu_cpu_conformance_test console/gpu_conformance_test.cpp LIBS bof3_psx)
 target_compile_definitions(gpu_cpu_conformance_test PRIVATE TEST_CPU_VIDEO=1)
 if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
@@ -208,6 +223,7 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
             field_records_test game/field_records_test.cpp
             LIBS bof3_game bof3_code bof3_title_menu bof3_dev_room bof3_party_editor bof3_party_swap bof3_party_lineup_sync bof3_game_cheats modding bof3_psyq_compat ${_engine_psx_link} SDL3::SDL3
             DOCTEST
+            NO_PCH
         )
         target_compile_options(field_records_test PRIVATE "$<TARGET_PROPERTY:bof3_title_menu,COMPILE_OPTIONS>")
     endif()
@@ -290,6 +306,7 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
         LIBS bof3_core
     )
     target_include_directories(mechanics_sim_test PRIVATE "${PROJECT_SOURCE_DIR}/src/api")
+    bof3_enable_stl_pch(engine_test <chrono>)
     # The hotplug test measures an 8 ms wall-clock budget per frame.
     set_tests_properties(engine_test PROPERTIES RUN_SERIAL TRUE)
     if(BOF3_SIM)
@@ -316,6 +333,7 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
                 libzip::zip
                 ZLIB::ZLIB
             DOCTEST
+            NO_PCH
         )
         target_include_directories(
             updater_test
@@ -351,6 +369,13 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
             ui/overlay_ui_test_presets.cpp
             ui/overlay_ui_test_settings.cpp
         LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3
+    )
+    bof3_enable_stl_pch(
+        overlay_ui_test
+        <chrono>
+        "engine/settings/options.h"
+        "ui/screens/overlay.h"
+        "ui/screens/views.h"
     )
     bof3_add_test(ui_components_markdown_test ui/ui_components_markdown_test.cpp LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3)
     bof3_add_test(
@@ -803,6 +828,9 @@ endif()
 
 add_executable(achievements_probe_test features/probe_test.cpp)
 target_link_libraries(achievements_probe_test PRIVATE bof3_achievements bof3_psx bof3_core bof3_warnings)
+if(NOT BOF3_RETROACHIEVEMENTS)
+    bof3_reuse_pch(bof3_stl_pch achievements_probe_test)
+endif()
 add_test(NAME achievements_memory_test COMMAND achievements_probe_test)
 set_tests_properties(achievements_memory_test PROPERTIES LABELS small TIMEOUT 15)
 
@@ -821,6 +849,39 @@ if(BOF3_RETROACHIEVEMENTS)
 endif()
 
 get_property(_bof3_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+if(TARGET bof3_game AND TARGET bof3_code AND TARGET bof3_machine)
+    bof3_add_pch_anchor(
+        bof3_test_game_pch
+        LIBS bof3_game bof3_code bof3_machine ${_engine_psx_link}
+    )
+endif()
+if(TARGET bof3_engine AND ENHANCED_HAS_SDL)
+    bof3_add_pch_anchor(
+        bof3_test_engine_pch
+        LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3
+    )
+endif()
+bof3_reuse_pch(
+    bof3_test_game_pch
+    classic_parity_test
+    data_tables_bind_test
+    desert_directions_test
+    disc_catalog_test
+    hook_order_test
+    hook_unblock_seams_test
+    machine_test
+    master_lesson_test
+    menu_help_test
+    text_hooks_test
+)
+bof3_reuse_pch(
+    bof3_test_engine_pch
+    localization_test
+    mod_manager_test
+    opening_test
+    packs_test
+    ui_components_markdown_test
+)
 bof3_disable_ipo(${_bof3_test_targets})
 foreach(_bof3_test_target IN LISTS _bof3_test_targets)
     get_target_property(_bof3_test_type ${_bof3_test_target} TYPE)

@@ -27,6 +27,9 @@ if(BOF3_ENHANCED OR BUILD_TESTING)
                 EXCLUDE_FROM_ALL
             )
             bof3_disable_ipo(physfs-static)
+            if(TARGET physfs-static)
+                set_target_properties(physfs-static PROPERTIES UNITY_BUILD OFF)
+            endif()
         else()
             find_package(PhysFS CONFIG QUIET)
             if(NOT PhysFS_FOUND AND NOT TARGET PhysFS::PhysFS AND NOT TARGET PhysFS::PhysFS-static)
@@ -231,7 +234,10 @@ elseif(BOF3_SDL AND _bof3_sdl_dir)
     if(EMSCRIPTEN)
         set(SDL_OPENGLES ON CACHE BOOL "" FORCE)
     endif()
-    add_subdirectory("${_bof3_sdl_dir}" "${CMAKE_CURRENT_BINARY_DIR}/third_party/SDL" SYSTEM EXCLUDE_FROM_ALL)
+    block()
+        set(CMAKE_UNITY_BUILD OFF)
+        add_subdirectory("${_bof3_sdl_dir}" "${CMAKE_CURRENT_BINARY_DIR}/third_party/SDL" SYSTEM EXCLUDE_FROM_ALL)
+    endblock()
     get_property(
         _bof3_sdl_targets
         DIRECTORY "${_bof3_sdl_dir}"

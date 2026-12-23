@@ -1,5 +1,6 @@
 # Release optimization helpers: IPO/LTO, link job pooling, stripping, hot-path tuning, and linker maps.
 
+option(BOF3_LINKER_MAP "Emit linker .map files for shipped Linux Release binaries" ON)
 set(BOF3_LTO_JOBS "auto" CACHE STRING "Maximum parallel GCC LTO workers for Release links")
 set(BOF3_LINK_JOBS "2" CACHE STRING "Maximum concurrent Ninja link jobs for Release builds")
 if(NOT BOF3_LINK_JOBS STREQUAL "" AND NOT BOF3_LINK_JOBS MATCHES "^[1-9][0-9]*$")
@@ -7,11 +8,30 @@ if(NOT BOF3_LINK_JOBS STREQUAL "" AND NOT BOF3_LINK_JOBS MATCHES "^[1-9][0-9]*$"
 endif()
 
 set(BOF3_IPO_ENABLED FALSE)
+set(_bof3_thinlto_cache_flags "")
 if(BOF3_LTO AND NOT MINGW AND CMAKE_BUILD_TYPE STREQUAL "Release")
     include(CheckIPOSupported)
     check_ipo_supported(RESULT _ipo_supported OUTPUT _ipo_error)
     if(_ipo_supported)
         set(BOF3_IPO_ENABLED TRUE)
+        if(
+            CMAKE_SYSTEM_NAME STREQUAL "Linux"
+            AND _bof3_fast_ld_name STREQUAL "lld"
+            AND CMAKE_CXX_COMPILER_ID MATCHES "Clang"
+        )
+            include(CheckLinkerFlag)
+            set(_bof3_thinlto_cache_dir "${CMAKE_BINARY_DIR}/.thinlto-cache")
+            check_linker_flag(
+                CXX
+                "${_bof3_probe_ld_prefix}-flto=thin;LINKER:--thinlto-cache-dir=${_bof3_thinlto_cache_dir}"
+                _bof3_has_thinlto_cache
+            )
+            if(_bof3_has_thinlto_cache)
+                set(_bof3_thinlto_cache_flags
+                    "LINKER:--thinlto-cache-dir=${_bof3_thinlto_cache_dir}"
+                )
+            endif()
+        endif()
     endif()
 endif()
 
@@ -34,6 +54,8 @@ function(bof3_enable_ipo)
             AND NOT BOF3_LTO_JOBS STREQUAL ""
         )
             target_link_options("${_target}" PRIVATE $<$<CONFIG:Release>:-flto=${BOF3_LTO_JOBS}>)
+        elseif(_bof3_thinlto_cache_flags)
+            target_link_options("${_target}" PRIVATE $<$<CONFIG:Release>:${_bof3_thinlto_cache_flags}>)
         endif()
     endforeach()
 endfunction()
@@ -62,6 +84,9 @@ function(bof3_link_ipo_consumer target)
             set(_flag "-flto=thin")
         endif()
         target_link_options("${target}" PRIVATE $<$<CONFIG:Release>:${_flag}>)
+        if(_bof3_thinlto_cache_flags)
+            target_link_options("${target}" PRIVATE $<$<CONFIG:Release>:${_bof3_thinlto_cache_flags}>)
+        endif()
     endif()
 endfunction()
 
@@ -131,15 +156,20 @@ function(bof3_enable_hot_opt target)
 endfunction()
 
 function(apply_target_tuning)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(
+        CMAKE_SYSTEM_NAME STREQUAL "Linux"
+        AND BOF3_LINKER_MAP
+        AND CMAKE_BUILD_TYPE STREQUAL "Release"
+        AND NOT _bof3_fast_ld_name STREQUAL "wild"
+    )
         if(TARGET bof3-enhanced)
             set(_enhanced_engine_map "$<TARGET_FILE:bof3-enhanced>.map")
-            target_link_options(bof3-enhanced PRIVATE "LINKER:-Map,${_enhanced_engine_map}")
+            target_link_options(bof3-enhanced PRIVATE $<$<CONFIG:Release>:LINKER:-Map,${_enhanced_engine_map}>)
             set(_enhanced_engine_map "${_enhanced_engine_map}" PARENT_SCOPE)
         endif()
         if(TARGET bof3_game_module)
             set(_enhanced_game_map "$<TARGET_FILE:bof3_game_module>.map")
-            target_link_options(bof3_game_module PRIVATE "LINKER:-Map,${_enhanced_game_map}")
+            target_link_options(bof3_game_module PRIVATE $<$<CONFIG:Release>:LINKER:-Map,${_enhanced_game_map}>)
             set(_enhanced_game_map "${_enhanced_game_map}" PARENT_SCOPE)
         endif()
     endif()

@@ -33,10 +33,12 @@
                 "BOF3_CLASSIC": "OFF",
                 "BOF3_PCH": "ON",
                 "BOF3_SPLIT_DWARF": "ON",
+                "BOF3_THIN_ARCHIVES": "ON",
                 "BOF3_LTO": "OFF",
                 "BOF3_FAST_LINKER": "ON",
                 "BOF3_CCACHE": "ON",
-                "BOF3_PREFER_SYSTEM_LIBS": "ON"
+                "BOF3_PREFER_SYSTEM_LIBS": "ON",
+                "BOF3_USE_SPDLOG": "OFF"
             }
         },
         {

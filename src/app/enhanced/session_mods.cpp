@@ -1,5 +1,6 @@
 #include "app/enhanced/session_mods.h"
 
+#include "console/cdrom/disc.h"
 #include "console/gpu/scene.h"
 
 #include "base/build_info.h"

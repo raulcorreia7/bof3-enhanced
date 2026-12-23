@@ -34,7 +34,7 @@ namespace runtime
 namespace
 {
 
-constexpr int kHexBase = 16;
+constexpr int kFlightHexBase = 16;
 constexpr std::uint8_t kFieldSep = 0x1FU;
 constexpr std::string_view kRedactedTag = "<REDACTED>";
 constexpr std::string_view kPathTag = "<PATH>";
@@ -52,7 +52,7 @@ constexpr std::array<std::string_view, 8> kRedactedPlaceholders = {
     "<REDACTED>", "<PATH>", "<HOME>", "<USER>", "<DATA>", "<APP>", "<DISC>", "<CRASHES>",
 };
 
-void ReplaceAll(std::string& text, std::string_view needle, std::string_view repl)
+void FlightReplaceAll(std::string& text, std::string_view needle, std::string_view repl)
 {
     if (needle.empty() || needle == repl)
     {
@@ -66,13 +66,13 @@ void ReplaceAll(std::string& text, std::string_view needle, std::string_view rep
     }
 }
 
-bool IsPathTokenChar(char c) noexcept
+bool IsFlightPathTokenChar(char c) noexcept
 {
     return c != ' ' && c != '\t' && c != '\r' && c != '\n' && c != '"' && c != '\'' && c != ')' &&
            c != ']' && c != ',' && c != ';';
 }
 
-bool IsAbsolutePathStart(std::string_view text, std::size_t idx) noexcept
+bool IsFlightAbsolutePathStart(std::string_view text, std::size_t idx) noexcept
 {
     if (text[idx] == '/')
     {
@@ -95,13 +95,13 @@ void RedactAbsolutePaths(std::string& text)
     std::size_t i = 0U;
     while (i + 1U < text.size())
     {
-        if (!IsAbsolutePathStart(text, i))
+        if (!IsFlightAbsolutePathStart(text, i))
         {
             ++i;
             continue;
         }
         std::size_t end = i;
-        while (end < text.size() && IsPathTokenChar(text[end]))
+        while (end < text.size() && IsFlightPathTokenChar(text[end]))
         {
             ++end;
         }
@@ -201,7 +201,8 @@ bool ParseHashHex(std::string_view text, std::uint64_t& out) noexcept
     {
         return false;
     }
-    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), out, kHexBase);
+    const auto [end, ec] =
+        std::from_chars(text.data(), text.data() + text.size(), out, kFlightHexBase);
     return ec == std::errc{} && end == text.data() + text.size();
 }
 
@@ -748,7 +749,7 @@ std::string RedactFlightText(std::string_view value, const FlightRedactionContex
     }};
     for (const auto& [needle, repl] : replacements)
     {
-        ReplaceAll(out, needle, repl);
+        FlightReplaceAll(out, needle, repl);
     }
     const std::string lower = core::LowerAscii(out);
     if (core::StartsWithIgnoreCaseAscii(out, "bearer ") || ContainsSecretTokenPrefix(lower))

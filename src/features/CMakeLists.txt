@@ -4,6 +4,12 @@ endif()
 
 target_sources(
     bof3_engine
+    PUBLIC
+        FILE_SET HEADERS
+        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+        FILES
+            cheats/cheat_settings.h
+            cheats/cheats.h
     PRIVATE
         cheats/cheats.cpp
         mods/script/manifest.cpp
