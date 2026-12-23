@@ -1029,7 +1029,7 @@ void MaybeCaptureRewindSnapshot(OverlayState& ov)
     std::span<const std::uint8_t> snap;
     if (ov.cfg.machine->SnapshotToArena(core::SharedScratchArena(), snap) == psx::SnapshotError::Ok)
     {
-        (void)rewind->Push(vsync, snap);
+        (void)rewind->TryPush(vsync, snap);
         ov.last_rewind_vsync = vsync;
         ov.last_rewind_sites = cur_sites;
     }

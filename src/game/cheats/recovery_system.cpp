@@ -278,17 +278,27 @@ static void RecoverActiveMember(unsigned slot, Character& member, int mode,
     const bool was_battle_ko =
         saved_idx.has_value() && (s_battle_ko_mask & static_cast<uint8_t>(1U << *saved_idx)) != 0U;
     const u8 pre_ko_fatigue = saved_idx.has_value() ? s_battle_pre_ko_fatigue[*saved_idx] : 0U;
+    if (saved_idx.has_value())
+    {
+        Character* saved = &g_SaveData.characters[*saved_idx];
+        recovered_saved[*saved_idx] = true;
+        ApplyRecoveryToCharacter(saved, mode, was_battle_ko, pre_ko_fatigue, true);
+        member.hp = saved->hp;
+        member.ap = saved->ap;
+        member.willpower = saved->willpower;
+        member.status = saved->status;
+        member.fatigue = saved->fatigue;
+        member.party_flags = saved->party_flags;
+        member.stats = saved->stats;
+        const bool clear_visuals =
+            ShouldCleanseMode(mode) || (saved->status & kAllNegativeStatusMask) == 0U;
+        ClearBattlePartyStatusVisuals(slot, clear_visuals);
+        return;
+    }
     ApplyRecoveryToCharacter(&member, mode, was_battle_ko, pre_ko_fatigue, true);
     const bool clear_visuals =
         ShouldCleanseMode(mode) || (member.status & kAllNegativeStatusMask) == 0U;
     ClearBattlePartyStatusVisuals(slot, clear_visuals);
-    if (saved_idx.has_value())
-    {
-        recovered_saved[*saved_idx] = true;
-        Character* saved = &g_SaveData.characters[*saved_idx];
-        saved->stats = member.stats;
-        ApplyRecoveryToCharacter(saved, mode, was_battle_ko, pre_ko_fatigue, false);
-    }
 }
 
 static void ApplyPostBattleRecovery()
@@ -432,29 +442,36 @@ static void StepFieldPool(u16& value, u16 max_val, uint64_t& acc, uint64_t base_
 static void StepFieldRegenMember(unsigned slot, uint64_t mag, bool healing)
 {
     Character* member = &g_Game.members[slot].chr;
-    if (member->hp == 0 || member->stats.max_hp == 0 || (member->status & STATUS_KO) != 0U)
+    Character* saved = ResolveSavedCharacterForSlot(slot, *member);
+    Character* source = saved != nullptr ? saved : member;
+    if (source->hp == 0 || source->stats.max_hp == 0 || (source->status & STATUS_KO) != 0U)
     {
         s_hp_regen_acc[slot] = 0U;
         s_ap_regen_acc[slot] = 0U;
+        if (saved != nullptr)
+        {
+            member->hp = saved->hp;
+            member->ap = saved->ap;
+            member->status = saved->status;
+            member->stats = saved->stats;
+        }
         return;
     }
-    StepFieldPool(member->hp, member->stats.max_hp, s_hp_regen_acc[slot], kFieldRegenBaseHpRate,
+    StepFieldPool(source->hp, source->stats.max_hp, s_hp_regen_acc[slot], kFieldRegenBaseHpRate,
                   kFieldRegenBaseHpFlat, mag, healing, 1U);
-    StepFieldPool(member->ap, member->stats.max_ap, s_ap_regen_acc[slot], kFieldRegenBaseApRate,
+    StepFieldPool(source->ap, source->stats.max_ap, s_ap_regen_acc[slot], kFieldRegenBaseApRate,
                   kFieldRegenBaseApFlat, mag, healing, 0U);
-    const bool clear_low_hp = member->hp > member->stats.max_hp / kLowHpDivisor;
+    const bool clear_low_hp = source->hp > source->stats.max_hp / kLowHpDivisor;
     if (clear_low_hp)
     {
-        member->status &= static_cast<u16>(~STATUS_LOW_HP);
+        source->status &= static_cast<u16>(~STATUS_LOW_HP);
     }
-    if (Character* saved = ResolveSavedCharacterForSlot(slot, *member); saved != nullptr)
+    if (saved != nullptr)
     {
-        saved->hp = member->hp;
-        saved->ap = member->ap;
-        if (clear_low_hp)
-        {
-            saved->status &= static_cast<u16>(~STATUS_LOW_HP);
-        }
+        member->hp = saved->hp;
+        member->ap = saved->ap;
+        member->status = saved->status;
+        member->stats = saved->stats;
     }
 }
 

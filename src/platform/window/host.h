@@ -179,6 +179,10 @@ struct PacedPlan
     bool input_polled = false;
 };
 
+[[nodiscard]] bool ShouldLockVsyncTick(bool driver_vsync, bool idle_present, unsigned speed,
+                                       int frame_limit, double display_hz, double console_hz,
+                                       std::int64_t dt_ns, std::int64_t vblank_ns) noexcept;
+
 class PacedLoop
 {
 public:
@@ -205,7 +209,7 @@ public:
     PacedTickTiming EndTick(IHostVideo& video, const PacedPlan& plan, bool uncapped, bool flush);
 
 private:
-    void RefreshDisplayHzCache(std::chrono::steady_clock::time_point now) noexcept;
+    void RefreshDisplayHzCache() noexcept;
     void PlanFollowVsync(PacedPlan& out, bool allow_idle_present, bool driver_vsync,
                          std::int64_t vblank_ns);
     void PlanUnlimited(PacedPlan& out, bool allow_idle_present,
@@ -227,9 +231,9 @@ private:
     std::chrono::steady_clock::time_point m_prev_clock_tp{};
     std::chrono::steady_clock::time_point m_prev_frame_tp{};
     std::chrono::steady_clock::time_point m_next_present_tp{};
-    // Display refresh cached at most once per second; SDL queries are too costly per tick.
+    // Display refresh cached until SDL notifies a display/mode change.
     double m_display_hz = 0.0;
-    std::chrono::steady_clock::time_point m_display_hz_tp{};
+    std::uint64_t m_display_hz_gen = 0U;
     int m_frame_limit = 0;
     bool m_decoupled_render = false;
     unsigned m_pending_vblanks = 0U;

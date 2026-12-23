@@ -49,18 +49,6 @@ void MarkJoinedIfValid(u8 cid) noexcept
     }
 }
 
-void FlushLiveMembersToSave() noexcept
-{
-    for (int j = 0; j < PartyLineupSync::kSlotCount && std::cmp_less(j, g_Game.party_size); ++j)
-    {
-        const u8 prev_idx = g_Game.members[j].character_index;
-        if (prev_idx < CHAR_INDEX_COUNT)
-        {
-            g_SaveData.characters[prev_idx] = g_Game.members[j].chr;
-        }
-    }
-}
-
 void PopulateMemberSlot(int slot, u8 cid, int& active_count) noexcept
 {
     const u8 roster_slot = ResolveRosterSlot(cid);
@@ -109,10 +97,7 @@ int PartyLineupSync::FlushAndRebuild(const std::array<std::uint8_t, kSlotCount>&
                                      const std::array<std::uint8_t, kSlotCount>& battle_order,
                                      bool in_battle, bool ensure_joined) noexcept
 {
-    if (!in_battle)
-    {
-        FlushLiveMembersToSave();
-    }
+    (void)in_battle;
     for (int i = 0; i < kSlotCount; ++i)
     {
         const auto idx = static_cast<std::size_t>(i);
