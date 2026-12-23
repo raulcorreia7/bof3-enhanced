@@ -1526,17 +1526,17 @@ static int TestReworkedRatesRngAndCurves(void)
     CHECK(Filter(HOOK_DROP_CHANCE, 16, 5, 0) == 32);
     CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_BATTLE, ITEM_CATEGORY_ITEM, 1) == 1);
     CHECK(Filter(HOOK_DROP_CHANCE, 16, 5, 0) == 16);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 15);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 12);
     CHECK(Filter(HOOK_CRIT_CHANCE, 0, 0, 0) == 0);
     CHECK(Filter(HOOK_CRIT_CHANCE, 10, 3, 0) == 10);
     CHECK(Filter(HOOK_HIT_CHANCE, 90, 0, 3, 0) == 99);
-    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 13);
+    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 11);
     CHECK(Filter(HOOK_HIT_CHANCE, 75, 0, 1, 2) == 100);
     CHECK(Filter(HOOK_HIT_CHANCE, 0, 0, 3, 3) == 0);
     CHECK(Filter(HOOK_HIT_CHANCE, 70, 0, 3, 3) >= 35);
     CHECK(Filter(HOOK_HIT_CHANCE, 70, 0, 3, 3) <= 95);
 
-    // Lucky (Generous) automatic fast pity & bonuses
+    // Lucky (Assisted) automatic fast pity & bonuses
     Rewards_ResetRuntime();
     options.rng_mode = 2;
     Rewards_Configure(&options);
@@ -1545,12 +1545,12 @@ static int TestReworkedRatesRngAndCurves(void)
     CHECK(Filter(HOOK_LEARN_CHANCE, 48, 7, 21) == 1);
     CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 1) == 48);
     CHECK(Filter(HOOK_ESCAPE_CHANCE, 28, 2) == 64);
-    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 32);
-    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 96);
-    CHECK(Filter(HOOK_DROP_CHANCE, 16, 6, 0) == 24);
-    CHECK(Filter(HOOK_DROP_CHANCE, 16, 6, 0) == 56);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 25);
-    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 17);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 24);
+    CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 88);
+    CHECK(Filter(HOOK_DROP_CHANCE, 16, 6, 0) == 20);
+    CHECK(Filter(HOOK_DROP_CHANCE, 16, 6, 0) == 52);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 15);
+    CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 13);
 
     // RawModern applies zero automatic fairness modifiers
     Rewards_ResetRuntime();

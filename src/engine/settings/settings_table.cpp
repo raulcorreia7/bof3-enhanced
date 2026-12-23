@@ -240,7 +240,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
     },
     {
         .preset = GameplayPreset::Story,
-        .rng_mode = runtime::RngMode::Lucky,
+        .rng_mode = runtime::RngMode::Modern,
         .message_speed = kPresetMsgSpeedInstant,
         .fast_cd_load = true,
         .fast_run = true,
@@ -272,7 +272,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
     },
     {
         .preset = GameplayPreset::FastGrind,
-        .rng_mode = runtime::RngMode::Lucky,
+        .rng_mode = runtime::RngMode::Modern,
         .message_speed = kPresetMsgSpeedTurbo,
         .fast_cd_load = true,
         .fast_run = true,
@@ -305,6 +305,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
     },
     {
         .preset = GameplayPreset::Hardcore,
+        .rng_mode = runtime::RngMode::RawModern,
         .encounter_rate = kPresetPercentHigh,
         .ap_cost_percent = kPresetPercentHigh,
         .dragon_ap_percent = kPresetPercentHigh,

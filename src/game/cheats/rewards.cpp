@@ -64,11 +64,11 @@ enum
     kEscapePityFloor1 = 42,
     kEscapePityBonus2 = 28,
     kEscapePityFloor2 = 56,
-    kCritModernBonus = 5,
-    kCritLuckyBonus = 15,
-    kLuckyExtraEdgePct = 3,
-    kEvadeModernBonus = 4,
-    kEvadeLuckyBonus = 10,
+    kCritModernBonus = 2,
+    kCritLuckyBonus = 5,
+    kLuckyExtraEdgePct = 2,
+    kEvadeModernBonus = 2,
+    kEvadeLuckyBonus = 4,
     kEvadeBonusCap = 75,
     kRngModeOriginal = 0,
     kRngModeModern = 1,
@@ -1997,7 +1997,7 @@ static int64_t ApplyStealPityMode(int64_t threshold, int enemy_slot)
 static int64_t ApplyStealFairPity(int64_t threshold, int enemy_slot)
 {
     const bool lucky = s_options.rng_mode == kRngModeLucky;
-    const int64_t base = lucky ? sc::MultiplyCapped(threshold, 2, sc::kStealCeiling) : threshold;
+    const int64_t base = lucky ? (((threshold * 3) + 1) / 2) : threshold;
     if (enemy_slot < 0 || enemy_slot >= kStealEnemySlots)
     {
         return std::min<int64_t>(base, sc::kStealCeiling);
@@ -2109,7 +2109,7 @@ static int64_t FilterEscapeChance(int64_t roll, int attempts)
 static int64_t ApplyDropFairPity(int64_t scaled, int enemy_type)
 {
     const bool lucky = s_options.rng_mode == kRngModeLucky;
-    const int64_t base = lucky ? (((scaled * 3) + 1) / 2) : scaled;
+    const int64_t base = lucky ? (((scaled * 5) + 2) / 4) : scaled;
     if (enemy_type < 0 || enemy_type >= kDropEnemyTypes)
     {
         return std::min<int64_t>(base, sc::kChanceCeiling);
@@ -2180,9 +2180,10 @@ static int64_t FilterLevelUp(int64_t gain, int char_id, int stat)
     }
     const sc::ScaleCurve curve = ActiveScaleCurve();
     const bool overdrive = OverdriveScalingActive();
-    if (curve != sc::ScaleCurve::Classic || overdrive)
+    if (curve != sc::ScaleCurve::Classic || overdrive ||
+        s_options.world_tier > sc::kWorldTierNeutral)
     {
-        adjusted = sc::ScalePlayerLevelUpGain(adjusted, curve, overdrive);
+        adjusted = sc::ScalePlayerLevelUpGain(adjusted, curve, overdrive, s_options.world_tier);
     }
     return adjusted;
 }
@@ -2490,6 +2491,7 @@ std::int64_t HandleHitChanceHook(std::int64_t value, va_list context)
             .scaling_active = ctx.scaling_active,
             .tier = target_tier,
             .curve = ActiveScaleCurve(),
+            .world_tier = s_options.world_tier,
         });
     }
     default:
@@ -2565,6 +2567,7 @@ static int64_t HandleEquipRegenHook(int64_t value, va_list context)
         .max_pool = max_hp,
         .percent = field_regen_pct,
         .curve = ActiveScaleCurve(),
+        .world_tier = s_options.world_tier,
     });
 }
 
@@ -2905,6 +2908,7 @@ static sc::ItemScaleRequest MakeItemRequest(int64_t value, sc::ItemEffectKind ki
         .healing_int_scaling = s_options.healing_int_scaling,
         .enemy_base_level = enemy.has_value() ? enemy->base_level : 0,
         .enemy_effective_level = enemy.has_value() ? enemy->effective_level : 0,
+        .world_tier = s_options.world_tier,
         .is_party = atk.is_party,
         .overdrive_scaling = OverdriveScalingActive(),
         .curve = ActiveScaleCurve(),
@@ -3286,7 +3290,10 @@ static uint64_t ComputeCombatRegenRateBp(int slot, bool is_party, bool is_hp, bo
     rate_bp = static_cast<uint64_t>(std::max<int64_t>(edged, 0));
     if (healing)
     {
-        const double rmult = sc::GetScaleCurveProfile(ActiveScaleCurve()).regen_mult;
+        const double rmult =
+            sc::GetScaleCurveProfile(ActiveScaleCurve()).regen_mult *
+            sc::EvalDynamicDifficultyCoupling(s_options.world_tier, 1, ActiveScaleCurve())
+                .regen_dt_mult;
         if (rmult != 1.0)
         {
             rate_bp = static_cast<uint64_t>(

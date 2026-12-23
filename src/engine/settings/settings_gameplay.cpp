@@ -68,10 +68,10 @@ constexpr std::array<ChoiceOption, 4> kMessageSpeedChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 4> kRngChoices = {{
-    {"original", "Original (PS1)", static_cast<int>(runtime::RngMode::Original)},
+    {"original", "Legacy (PS1)", static_cast<int>(runtime::RngMode::Original)},
     {"modern", "Modern (Fair)", static_cast<int>(runtime::RngMode::Modern)},
-    {"lucky", "Lucky (Generous)", static_cast<int>(runtime::RngMode::Lucky)},
-    {"raw_modern", "Modern (Unbiased)", static_cast<int>(runtime::RngMode::RawModern)},
+    {"lucky", "Lucky (Assisted)", static_cast<int>(runtime::RngMode::Lucky)},
+    {"raw_modern", "Modern (xoshiro)", static_cast<int>(runtime::RngMode::RawModern)},
 }};
 
 constexpr std::array<ChoiceOption, 4> kGlyphStyleChoices = {{
@@ -396,9 +396,9 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Random Rolls",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Original (PS1) uses the retail generator; Modern (Fair) adds xoshiro256++ and "
-                "built-in bad-luck protection; Lucky (Generous) boosts player-favored rolls and "
-                "fast pity; Modern (Unbiased) uses pure xoshiro256++ with no pity modifiers",
+        .help = "Legacy (PS1) uses the retail LCG; Modern (Fair) adds stateful xoshiro256++ and "
+                "gentle smoothing/pity; Lucky (Assisted) adds restrained player-favored rolls and "
+                "faster pity; Modern (xoshiro) uses pure unbiased stateful xoshiro256++",
         .default_int = static_cast<int>(runtime::RngMode::Original),
         .choices = kRngChoices,
         .get_int = &GetRngModeField,
