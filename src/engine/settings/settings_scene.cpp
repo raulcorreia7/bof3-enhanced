@@ -143,8 +143,8 @@ struct ScenePreset
 constexpr std::array<ScenePreset, 11> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
-    // 1: Crisp HD, clean low-overhead half-res GI + bilateral AO + surface detail.
-    {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, false, 0, 0, 2, 0, 0, 0, 0},
+    // 1: Crisp HD, restrained in-world light sources with all extra FX off.
+    {1, 50, 70, 60, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, and surface detail.
     {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 2, 0, 0, 0, 0},
     // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, detail, and sheen.
@@ -168,8 +168,8 @@ constexpr std::array<ScenePreset, 11> kScenePresets = {{
 constexpr std::array<ScenePreset, 7> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
-    // 1: Crisp HD, clean low-overhead half-res GI + bilateral AO + surface detail.
-    {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, false, 0, 0, 2, 0, 0, 0, 0},
+    // 1: Crisp HD, restrained in-world light sources with all extra FX off.
+    {1, 50, 70, 60, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, and surface detail.
     {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 2, 0, 0, 0, 0},
     // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, detail, and sheen.

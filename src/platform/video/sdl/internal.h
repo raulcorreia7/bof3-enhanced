@@ -1409,6 +1409,7 @@ EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
 [[nodiscard]] SDL_GPUTextureFormat SelectLinearLightFormat(bool supports_hdr_float) noexcept;
 [[nodiscard]] SDL_GPUTextureFormat LinearLightFormat() noexcept;
 [[nodiscard]] GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps) noexcept;
+[[nodiscard]] bool HasApplicableSceneLightSources(const FieldEnvironment& env) noexcept;
 
 [[nodiscard]] constexpr bool ShouldWarmDeferredPipelines(bool is_android,
                                                          GpuFeatureTier tier) noexcept

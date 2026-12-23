@@ -494,9 +494,22 @@ void CheckModernHdCleanScene(const Settings& settings)
           settings.color_grade == 0 && settings.mist == 0 && settings.depth_fog == 0 &&
           settings.rim_lighting == 0 && settings.light_shafts == 0 && settings.surface_sheen == 0 &&
           settings.footstep_particles == 0);
+    CHECK(settings.radiance_cascades == 1 && settings.soft_shadows == 1 &&
+          settings.light_intensity == 50 && settings.light_reach == 70 &&
+          settings.shadow_strength == 60 && settings.ambient_occlusion == 0 &&
+          settings.water_effects == 0 && settings.scene_detail == 0);
+}
+
+void CheckAllSceneEffectsOff(const Settings& settings)
+{
     CHECK(settings.radiance_cascades == 0 && settings.soft_shadows == 0 &&
           settings.ambient_occlusion == 0 && settings.water_effects == 0 &&
-          settings.scene_detail == 0);
+          settings.scene_detail == 0 && !settings.environment_light && !settings.area_atmospheres &&
+          settings.ambient_particles == 0 && settings.day_night_cycle == 0 &&
+          settings.weather == 0 && settings.color_grade == 0 && settings.mist == 0 &&
+          settings.depth_fog == 0 && settings.rim_lighting == 0 && settings.light_shafts == 0 &&
+          settings.surface_sheen == 0 && settings.depth_of_field == 0 && settings.bloom == 0 &&
+          settings.footstep_particles == 0);
 }
 
 void CheckHdPresets(const fs::path& folder)
@@ -538,6 +551,21 @@ void CheckHdPresets(const fs::path& folder)
                            "[display]\nlook_preset = \"modern_hd\"\n"
                            "[display.resolution]\ninternal_res = 4\n";
     CHECK(ReadSettings(file).internal_res == 4U);
+
+    for (const char* non_modern : {"vanilla", "enhanced", "smooth", "steam_deck"})
+    {
+        Settings cleared{};
+        cleared.radiance_cascades = 2;
+        cleared.soft_shadows = 2;
+        cleared.ambient_occlusion = 2;
+        cleared.water_effects = 2;
+        cleared.scene_detail = 2;
+        cleared.environment_light = true;
+        cleared.area_atmospheres = true;
+        cleared.bloom = 2;
+        CHECK(ApplySettingAssignment(cleared, std::format("video.look_preset={}", non_modern)));
+        CheckAllSceneEffectsOff(cleared);
+    }
 
     for (const char* legacy : {"glow_hd", "hd_light", "crisp", "performance", "crt", "faithful",
                                "recommended", "vanilla_plus"})
@@ -1155,7 +1183,10 @@ void CheckScenePresetAtmosphereDefaults()
               s.depth_fog == 0 && s.depth_of_field == 0 && s.bloom == 0);
         if (preset == "crisp_hd")
         {
-            CHECK(s.rim_lighting == 0 && s.light_shafts == 0 && s.surface_sheen == 0);
+            CHECK(s.radiance_cascades == 1 && s.soft_shadows == 1 && s.light_intensity == 50 &&
+                  s.light_reach == 70 && s.shadow_strength == 60 && s.ambient_occlusion == 0 &&
+                  s.scene_detail == 0 && s.rim_lighting == 0 && s.light_shafts == 0 &&
+                  s.surface_sheen == 0);
         }
     }
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS

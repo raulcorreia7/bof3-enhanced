@@ -900,7 +900,7 @@ bool MatchesGameplayPreset(const Settings& s, const GameplayPresetSpec& p) noexc
 }
 }
 
-void ApplyCrispHdSceneDefaults(Settings& settings) noexcept
+void ClearSceneVisualEffects(Settings& settings) noexcept
 {
     settings.radiance_cascades = 0;
     settings.soft_shadows = 0;
@@ -921,6 +921,20 @@ void ApplyCrispHdSceneDefaults(Settings& settings) noexcept
     settings.depth_of_field = 0;
     settings.bloom = 0;
     settings.footstep_particles = 0;
+}
+
+void ApplyModernHdSceneDefaults(Settings& settings) noexcept
+{
+    constexpr int kModernHdLightQuality = 1;
+    constexpr int kModernHdLightIntensity = 50;
+    constexpr int kModernHdLightReach = 70;
+    constexpr int kModernHdShadowStrength = 60;
+    ClearSceneVisualEffects(settings);
+    settings.radiance_cascades = kModernHdLightQuality;
+    settings.soft_shadows = kModernHdLightQuality;
+    settings.light_intensity = kModernHdLightIntensity;
+    settings.light_reach = kModernHdLightReach;
+    settings.shadow_strength = kModernHdShadowStrength;
 }
 
 void ApplyLookPreset(Settings& settings, int preset) noexcept
@@ -957,7 +971,11 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.linear_filter = p.linear_filter;
     if (p.preset == LookPreset::ModernHd)
     {
-        ApplyCrispHdSceneDefaults(settings);
+        ApplyModernHdSceneDefaults(settings);
+    }
+    else
+    {
+        ClearSceneVisualEffects(settings);
     }
 }
 
