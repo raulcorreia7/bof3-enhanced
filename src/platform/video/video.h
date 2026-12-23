@@ -403,10 +403,16 @@ struct LightControls
     int rim_lighting = 0;
     int light_shafts = 0;
     bool radiance_all_lighting = false;
+    int contact_shadows = 0;
+    int pbr_micro_relief = 0;
+    int dynamic_caustics = 0;
+    int spell_impact_fx = 0;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
-        return ambient_occlusion != 0 || rim_lighting != 0 || light_shafts != 0;
+        return ambient_occlusion != 0 || rim_lighting != 0 || light_shafts != 0 ||
+               contact_shadows != 0 || pbr_micro_relief != 0 || dynamic_caustics != 0 ||
+               spell_impact_fx != 0;
     }
 
     bool operator==(const LightControls&) const = default;
@@ -470,8 +476,12 @@ struct PostEffects
     int bloom = 0;
     int depth_of_field = 0;
     int cas_sharpness = 0;
+    int cinematic_vignette = 0;
 
-    [[nodiscard]] bool Enabled() const noexcept { return bloom != 0 || depth_of_field != 0; }
+    [[nodiscard]] bool Enabled() const noexcept
+    {
+        return bloom != 0 || depth_of_field != 0 || cinematic_vignette != 0;
+    }
 
     bool operator==(const PostEffects&) const = default;
 };

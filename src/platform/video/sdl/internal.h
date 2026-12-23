@@ -322,6 +322,7 @@ enum class PostSlot : std::size_t
     BloomDown1,
     BloomUp,
     Dof,
+    Vignette,
     FsrEasu = 7U,
     FsrRcas = 8U,
     DisplayPre = 9U,
@@ -940,6 +941,7 @@ struct RenderPassPlanInputs
     bool has_light_sources = false;
     bool has_dynamic_lights = false;
     bool has_material_overrides = false;
+    bool has_eye_candy = false;
     bool is_battle_region = false;
     bool has_battle_actor_page = false;
     bool has_weather_particles = false;
@@ -948,6 +950,7 @@ struct RenderPassPlanInputs
     bool can_ssaa_downsample = false;
     bool chroma_smooth = false;
     bool deband = false;
+    int cinematic_vignette = 0;
     EffectiveRenderFeatures features{};
     RadianceLightMode radiance_mode = RadianceLightMode::Off;
     BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Off;
@@ -966,6 +969,7 @@ struct RenderPassPlan
     bool run_deband = false;
     int bloom_level = 0;
     int dof_level = 0;
+    int vignette_level = 0;
     DisplayEffect world_stylistic_effect = DisplayEffect::None;
     BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Off;
     PostAaMode post_aa_mode = PostAaMode::None;
@@ -1016,7 +1020,7 @@ ResolveSimplePassPlan(const RenderPassPlanInputs& in) noexcept
     const auto& fx = in.features;
     return radiance_active || fx.soft_shadows != 0 || fx.ambient_occlusion != 0 ||
            fx.rim_lighting != 0 || fx.light_shafts != 0 || fx.surface_sheen != 0 ||
-           in.has_dynamic_lights || in.has_material_overrides;
+           in.has_dynamic_lights || in.has_material_overrides || in.has_eye_candy;
 }
 
 [[nodiscard]] constexpr RenderPassPlan
@@ -1034,6 +1038,7 @@ ResolveRenderPassPlan(const RenderPassPlanInputs& in) noexcept
     plan.run_deband = in.deband;
     plan.bloom_level = in.features.bloom;
     plan.dof_level = in.features.depth_of_field;
+    plan.vignette_level = in.cinematic_vignette;
     plan.world_stylistic_effect =
         IsWorldStylisticDisplayEffect(in.display_effect) ? in.display_effect : DisplayEffect::None;
     plan.screen_display_effect =

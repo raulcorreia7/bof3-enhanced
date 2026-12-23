@@ -373,7 +373,7 @@ constexpr float kDefaultRoughness = 0.82F;
 constexpr float kDefaultSunDiag = 0.7071F;
 constexpr std::size_t kLightSceneModUboBytes = 528U;
 constexpr std::size_t kLightAoModUboBytes = 32U;
-constexpr std::size_t kLightCompositeModUboBytes = 112U;
+constexpr std::size_t kLightCompositeModUboBytes = 144U;
 constexpr std::size_t kFieldModUboBytes = 80U;
 constexpr float kSrgbLinearCutoff = 0.04045F;
 constexpr float kSrgbLinearScale = 12.92F;
@@ -408,6 +408,8 @@ struct LightCompositeModUbo
     std::array<float, kVec4Count> sun_dir_pad{kDefaultSunDiag, kDefaultSunDiag, 0.0F, 0.0F};
     std::array<float, kVec4Count> hdr_shadow_params{1.0F, 1.0F, 1.0F, 1.0F};
     std::array<float, kVec4Count> depth_wet_params{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> eye_candy_params{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> eye_candy_time{0.0F, 0.0F, 0.0F, 0.0F};
 };
 
 struct FieldModUbo
@@ -874,6 +876,10 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
         WeatherWetness(atmo.weather.value_or(gpu.present.field_effects.weather));
     const float sheen_wet = kSurfaceSheenDefault * EffectIntensityScalar(eff.surface_sheen);
     const float wetness = eff.surface_sheen != 0 ? std::max(weather_wet, sheen_wet) : weather_wet;
+    constexpr float kEyeCandyFrameTimeScale = 0.05F;
+    const auto& lc = gpu.present.light_controls;
+    const float spell_fx =
+        gpu.present.flash_reduction ? 0.0F : EffectIntensityScalar(lc.spell_impact_fx);
     return {
         .mat_ground = PackMatProfile(m_ground),
         .mat_actor = PackMatProfile(m_actor),
@@ -886,6 +892,13 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
         .hdr_shadow_params = {hdr_headroom, atmo.shadow_strength.value_or(1.0F),
                               atmo.shadow_softness.value_or(1.0F), emissive_gain},
         .depth_wet_params = {wetness, has_depth ? 1.0F : 0.0F, 0.0F, 0.0F},
+        .eye_candy_params = {EffectIntensityScalar(lc.contact_shadows),
+                             EffectIntensityScalar(lc.pbr_micro_relief),
+                             EffectIntensityScalar(lc.dynamic_caustics), spell_fx},
+        .eye_candy_time = {static_cast<float>(field.frame) * kEyeCandyFrameTimeScale,
+                           field.region == SceneWater ? 1.0F : 0.0F,
+                           IsBattle(field.region) ? 1.0F : 0.0F,
+                           gpu.present.flash_reduction ? 1.0F : 0.0F},
     };
 }
 
@@ -1570,11 +1583,16 @@ RenderPassPlan BuildSceneLightingPlan(const GPUContext& gpu, const FieldEnvironm
 {
     const bool has_actor_page = midpoint ? gpu.present.battle_reveal_midpoint_pages[page]
                                          : gpu.present.battle_reveal_pages[page];
+    const auto& lc = gpu.present.light_controls;
+    const bool has_eye_candy = lc.contact_shadows != 0 || lc.pbr_micro_relief != 0 ||
+                               lc.dynamic_caustics != 0 ||
+                               (lc.spell_impact_fx != 0 && !gpu.present.flash_reduction);
     return ResolveRenderPassPlan({
         .can_light_scene = true,
         .has_light_sources = sources,
         .has_dynamic_lights = has_dyn_lights,
         .has_material_overrides = HasRenderMaterialOverrides(),
+        .has_eye_candy = has_eye_candy,
         .is_battle_region = IsBattleRegion(field.region),
         .has_battle_actor_page = has_actor_page,
         .has_weather_particles = true,
@@ -1776,6 +1794,11 @@ void RunPreScalePostPasses(SDL_GPUCommandBuffer* cmd, PassSource& cur, const SDL
     {
         RunDofPass(cmd, cur, midpoint, page, plan.dof_level);
     }
+    if (plan.vignette_level != 0)
+    {
+        RunSinglePostPass(cmd, PostSlot::Vignette, {kPostVignetteFragSpv, kPostVignetteFragSpvLen},
+                          cur, post_w, post_h, EffectIntensityScalar(plan.vignette_level));
+    }
     RunWorldStylisticEffectPass(cmd, cur, plan.world_stylistic_effect);
     // Stage 5: Smooth AA Battle Occlusion Reveal (strictly before Post-AA & GameUI).
     RunPendingBattleOcclusionReveal(cmd, cur);
@@ -1857,6 +1880,7 @@ bool ApplyPostFilters(SDL_GPUCommandBuffer* cmd, PassSource& cur, SDL_GPUTexture
         .chroma_smooth = g.present.chroma_smooth,
         .deband =
             !g.display_rgb24 && g.present.dither_setting == static_cast<int>(DitherMode::Deband),
+        .cinematic_vignette = g.present.post_effects.cinematic_vignette,
         .features = ResolveActiveRenderFeatures(g, post_aa),
         .radiance_mode = g.present.LightMode(),
         .battle_occlusion_mode = g.present.battle_occlusion_mode,
@@ -1891,10 +1915,11 @@ void WarmFixedPostPipelines(SDL_GPUTextureFormat format)
         std::uint32_t samplers;
     };
 
-    const std::array<FixedPass, 11U> fixed_passes = {{
+    const std::array<FixedPass, 12U> fixed_passes = {{
         {PostSlot::Downsample, kPostDownsampleFragSpv, kPostDownsampleFragSpvLen, kOneSampler},
         {PostSlot::Chroma, kPostChromaFragSpv, kPostChromaFragSpvLen, kOneSampler},
         {PostSlot::Deband, kPostDebandFragSpv, kPostDebandFragSpvLen, kOneSampler},
+        {PostSlot::Vignette, kPostVignetteFragSpv, kPostVignetteFragSpvLen, kOneSampler},
         {PostSlot::Fxaa, kPostFxaaFragSpv, kPostFxaaFragSpvLen, kOneSampler},
         {PostSlot::SmaaEdge, kPostSmaaEdgeFragSpv, kPostSmaaEdgeFragSpvLen, kTwoSamplers},
         {PostSlot::SmaaWeight, kPostSmaaWeightFragSpv, kPostSmaaWeightFragSpvLen, kOneSampler},

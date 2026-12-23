@@ -23,6 +23,8 @@ layout(set = 3, binding = 1) uniform LightCompositeModUbo
     vec4 sunDirPad;
     vec4 hdrShadowParams; // x=hdr_headroom, y=shadow_strength, z=shadow_softness, w=emissive_hdr_gain
     vec4 depthWetParams;  // x=wetness, y=has_depth, z=unused, w=unused
+    vec4 eyeCandyParams;  // x=contact_shadows, y=pbr_micro_relief, z=dynamic_caustics, w=spell_impact_fx
+    vec4 eyeCandyTime;    // x=anim_time, y=is_water, z=is_battle, w=flash_reduction
 };
 layout(location = 0) out vec4 result;
 
@@ -261,7 +263,12 @@ void main()
     bool doGi = params.x > 0.0;
     bool doRim = (flags & 4) != 0 && actor;
     bool doShafts = (flags & 8) != 0;
-    if (shadow <= 0.0 && !doGi && !doRim && !doShafts)
+    bool doContact = eyeCandyParams.x > 0.001 && ground;
+    bool doRelief = eyeCandyParams.y > 0.001;
+    bool doCaustics = eyeCandyParams.z > 0.001 && ground;
+    bool doSpellShimmer = eyeCandyParams.w > 0.001 && eyeCandyTime.w < 0.5;
+    if (shadow <= 0.0 && !doGi && !doRim && !doShafts && !doContact && !doRelief && !doCaustics &&
+        !doSpellShimmer)
         return;
 
     float hdrHeadroom = max(hdrShadowParams.x, 1.0);
@@ -397,6 +404,82 @@ void main()
         vec2 gatherUv = clamp(p, vec2(0.5), vec2(gatherSize) - 0.5) / vec2(gatherSize);
         vec3 shaftLin = textureLod(gather, gatherUv, 0.0).rgb;
         litLin += (1.0 - litLin) * shaftLin * lumaGate;
+    }
+
+    // Opt-in Sprite Ground Contact Shadows (elliptical occlusion under actor feet).
+    if (doContact)
+    {
+        float footOcc = 0.0;
+        const vec2 cTaps[5] = vec2[5](vec2(0.0, -1.5), vec2(-1.5, -2.5), vec2(1.5, -2.5),
+                                      vec2(0.0, -3.5), vec2(0.0, -5.0));
+        const float cWeights[5] = float[5](0.40, 0.22, 0.22, 0.16, 0.10);
+        for (int i = 0; i < 5; ++i)
+        {
+            float m = surface(p + cTaps[i]).a;
+            if (m >= 0.1 && m < 0.9)
+                footOcc += cWeights[i];
+        }
+        float depthWeight = 1.0;
+        if (depthWetParams.y > 0.5)
+        {
+            float dG = sampleViewDepth(p);
+            float dA = sampleViewDepth(p + vec2(0.0, -2.0));
+            if (dG > 0.0 && dA > 0.0)
+                depthWeight = 1.0 - smoothstep(0.02, 0.14, abs(dG - dA));
+        }
+        float darkGate = smoothstep(0.03, 0.14, luma);
+        shadow = max(shadow, clamp(footOcc * 0.42 * eyeCandyParams.x * depthWeight * darkGate, 0.0,
+                                   0.48));
+    }
+
+    // Opt-in Procedural Surface Micro-Relief from high-res luminance gradients.
+    if (doRelief)
+    {
+        float lC = luma709(baseSrgb);
+        float lR = luma709(texelFetch(scene, clamp(fragPx + ivec2(1, 0), srcMin, srcMax), 0).rgb);
+        float lL = luma709(texelFetch(scene, clamp(fragPx + ivec2(-1, 0), srcMin, srcMax), 0).rgb);
+        float lD = luma709(texelFetch(scene, clamp(fragPx + ivec2(0, 1), srcMin, srcMax), 0).rgb);
+        float lU = luma709(texelFetch(scene, clamp(fragPx + ivec2(0, -1), srcMin, srcMax), 0).rgb);
+        vec2 gMicro = vec2(lR - lL, lD - lU);
+        float edgeAtten = 1.0 / (1.0 + length(gMicro) * 3.0);
+        vec3 nMicro = normalize(vec3(-gMicro * (3.2 * eyeCandyParams.y * edgeAtten), 1.0));
+        vec3 lDir = normalize(vec3(sunDirPad.xy, 0.85));
+        float relief = clamp(dot(nMicro, lDir) - lDir.z, -0.22, 0.22);
+        litLin = max(litLin * (1.0 + relief * (actor ? 0.38 : 0.72) * lumaGate), vec3(0.0));
+    }
+
+    // Opt-in Dynamic Water Caustics & Crystal/Metallic Specular Glint.
+    if (doCaustics)
+    {
+        float t = eyeCandyTime.x;
+        vec2 wp = p * 0.085;
+        float w1 = sin(wp.x * 2.1 + t * 0.85 + cos(wp.y * 1.7 - t * 0.65));
+        float w2 = cos(wp.y * 2.5 - t * 0.75 + sin(wp.x * 1.9 + t * 0.55));
+        float caustic = pow(clamp(0.5 + 0.5 * (w1 * w2), 0.0, 1.0), 4.0);
+        float chroma = maxBase - min(baseSrgb.r, min(baseSrgb.g, baseSrgb.b));
+        bool waterLike = eyeCandyTime.y > 0.5 || (baseSrgb.b > baseSrgb.r + 0.08 && chroma > 0.12);
+        float nUp = depthWetParams.y > 0.5 ? max(reconstructDepthNormal(p, sampleViewDepth(p)).z, 0.0)
+                                           : 1.0;
+        if (waterLike)
+        {
+            vec3 cTint = vec3(0.52, 0.84, 1.0) * caustic * 0.14 * eyeCandyParams.z * nUp * lumaGate;
+            litLin += (1.0 - min(litLin, vec3(0.95))) * cTint;
+        }
+        else if (maxBase > 0.62 && chroma > 0.16)
+        {
+            float glint = pow(clamp(0.5 + 0.5 * sin(t * 1.4 + wp.x * 3.1 - wp.y * 2.7), 0.0, 1.0), 8.0);
+            litLin += baseLin * (glint * 0.12 * eyeCandyParams.z);
+        }
+    }
+
+    // Opt-in Spell & Crit Energy Shimmer (strictly zeroed when Flash Reduction is active).
+    if (doSpellShimmer)
+    {
+        vec3 sRad = doGi ? lightAtSingle(p, radMax, invRadSize) : vec3(0.0);
+        float radPeak = max3(sRad);
+        float gain = eyeCandyTime.z > 0.5 ? 0.18 : 0.11;
+        float glow = smoothstep(0.10, 0.58, radPeak) * gain * eyeCandyParams.w;
+        litLin += (1.0 - min(litLin, vec3(0.95))) * sRad * glow * lumaGate;
     }
 
     if ((flags & 16) != 0)

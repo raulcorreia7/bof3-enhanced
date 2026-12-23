@@ -927,6 +927,11 @@ void ClearSceneVisualEffects(Settings& settings) noexcept
     settings.surface_sheen = 0;
     settings.depth_of_field = 0;
     settings.bloom = 0;
+    settings.contact_shadows = 0;
+    settings.pbr_micro_relief = 0;
+    settings.dynamic_caustics = 0;
+    settings.spell_impact_fx = 0;
+    settings.cinematic_vignette = 0;
     settings.footstep_particles = 0;
 }
 
