@@ -1677,6 +1677,8 @@ void CheckGameplayPresets()
             Settings s{};
             ApplyScalingPreset(s, p);
             CHECK(DetectScalingPreset(s) == p);
+            CHECK(s.cheats.monster_level_scaling == runtime::kAreaScalingOff);
+            CHECK(s.cheats.difficulty_scaling_mode != runtime::kDifficultyModeEnemyLevel);
         }
         Settings ch{};
         ApplyScalingPreset(ch, static_cast<int>(ScalingPreset::ChallengePlus));
@@ -1700,6 +1702,142 @@ void CheckGameplayPresets()
         Settings van{};
         ApplyVanillaSettings(van);
         CHECK(van.cheats.dragon_trial_director == runtime::kDirectorOff);
+
+        // Enemy DrainHp computes target->hp / 5 and heals attacker before HOOK_HIT_HP;
+        // verify it never double-pressures Dragon Tier or desyncs drain vs heal.
+        namespace sc = runtime::detail;
+        sc::AbilityScaleRequest drain_req{};
+        drain_req.value = 120;
+        drain_req.category = sc::AbilityScaleCategory::DrainHp;
+        drain_req.is_party = false;
+        drain_req.world_tier = 8;
+        drain_req.enemy_base_level = 20;
+        drain_req.enemy_effective_level = 50;
+        drain_req.is_boss = true;
+        drain_req.tier = sc::EnemyEncounterTier::MajorBoss;
+        drain_req.curve = sc::ScaleCurve::Tactical;
+        drain_req.magic_int_scaling = 125;
+        drain_req.skill_pwr_scaling = 125;
+        drain_req.primary_axis = sc::AbilityStatAxis::Power;
+        CHECK(sc::ScaleAbilityDamage(drain_req) == 120);
+        drain_req.primary_axis = sc::AbilityStatAxis::Intelligence;
+        CHECK(sc::ScaleAbilityDamage(drain_req) == 120);
+
+        // Unified ScalingContext, OutcomeKind, EnemyScalingDomain, and single-source edge helpers.
+        CHECK(sc::ShouldRouteToHealScaling(sc::OutcomeKind::Heal));
+        CHECK(sc::ShouldRouteToHealScaling(sc::OutcomeKind::RestoreAp));
+        CHECK(!sc::ShouldRouteToHealScaling(sc::OutcomeKind::Damage));
+        CHECK(!sc::ShouldRouteToHealScaling(sc::OutcomeKind::AbsorbedElement));
+        CHECK(sc::kCritAgiSoftCap == 120 && sc::kTurnSpeedAgiSoftCap == 120);
+        sc::ScalingContext ctx{
+            .curve = sc::ScaleCurve::Tactical,
+            .world_tier = 4,
+            .boss_scaling_mode = sc::kBossScalingTiered,
+            .magic_int_scaling = 125,
+            .skill_pwr_scaling = 125,
+            .healing_int_scaling = 125,
+            .monster_level_scaling = sc::kAreaScalingOff,
+        };
+        CHECK(sc::ResolvePartyEdgePct(ctx, ctx.magic_int_scaling) ==
+              sc::EffectivePartyEdgeForCurve(sc::ScaleCurve::Tactical, 125, false));
+        CHECK(sc::ResolvePartyEdgePct(sc::ScaleCurve::Classic, 125, false) <
+              sc::PartyEdgePercent(125));
+        CHECK(sc::EvalBoundedStatBonusDelta(120, sc::kCritAgiSoftCap, 25.0, 120.0, 125,
+                                            sc::ScaleCurve::Balanced) > 0);
+
+        // Zero enemy spell/heal/drainAp double-scaling across DT -2..+8 + Bosses.
+        for (const int wt : {-2, 0, 4, 8})
+        {
+            sc::AbilityScaleRequest norm_req{};
+            norm_req.value = 100;
+            norm_req.enemy_base_level = 30;
+            norm_req.enemy_effective_level = 30;
+            norm_req.world_tier = wt;
+            norm_req.curve = sc::ScaleCurve::Tactical;
+            norm_req.is_boss = false;
+            norm_req.tier = sc::EnemyEncounterTier::Normal;
+            norm_req.boss_scaling_mode = sc::kBossScalingTiered;
+            norm_req.party_avg_level = 30;
+            norm_req.max_level = sc::kMaxLevelUnlocked;
+            sc::AbilityScaleRequest boss_req = norm_req;
+            boss_req.is_boss = true;
+            boss_req.tier = sc::EnemyEncounterTier::MajorBoss;
+            CHECK(sc::ScaleEnemyBaseAbility(boss_req) == sc::ScaleEnemyBaseAbility(norm_req));
+
+            // Zero enemy triage heal boost and zero boss double-scaling on HealOutput.
+            sc::HealScaleRequest eh_full{};
+            eh_full.value = 200;
+            eh_full.target_hp = 1000;
+            eh_full.target_max_hp = 1000;
+            eh_full.healing_int_scaling = 125;
+            eh_full.is_party = false;
+            eh_full.world_tier = wt;
+            eh_full.is_boss = true;
+            eh_full.tier = sc::EnemyEncounterTier::MajorBoss;
+            eh_full.boss_scaling_mode = sc::kBossScalingTiered;
+            eh_full.party_avg_level = 30;
+            eh_full.max_level = sc::kMaxLevelUnlocked;
+            sc::HealScaleRequest eh_low = eh_full;
+            eh_low.target_hp = 100;
+            CHECK(sc::ScaleHealAmount(eh_low) == sc::ScaleHealAmount(eh_full));
+        }
+
+        // Single-step ScaleEconomyPrice with curve_mult and 255 AP ceiling.
+        CHECK(sc::ScaleEconomyPrice({.kind = sc::EconomyKind::ApCost,
+                                     .value = 40,
+                                     .percent = 125,
+                                     .ceiling = sc::kApCostCeiling,
+                                     .curve_mult = 1.05}) == 53);
+        CHECK(sc::ScaleEconomyPrice({.kind = sc::EconomyKind::ApCost,
+                                     .value = 255,
+                                     .percent = 100,
+                                     .ceiling = sc::kApCostCeiling,
+                                     .curve_mult = 1.05}) == sc::kApCostCeiling);
+
+        // ScalingSystem + ScalingPlan + ResolveOnce invariants: single-pass rounding,
+        // duplicate-domain guards, absorbed-element rejection, enemy stat-baked protection,
+        // and triage party gating.
+        const sc::ScalingPlan single_pass = sc::ScalingPlan{.base_value = 100,
+                                                            .outcome = sc::OutcomeKind::Damage,
+                                                            .is_party = true,
+                                                            .max_ceiling = sc::kDamageCapUncapped}
+                                                .WithFormation(1.10)
+                                                .WithFormation(2.50) // duplicate ignored
+                                                .WithElemental(1.20)
+                                                .WithCrit(1.50);
+        CHECK(sc::ScalingSystem::ResolveOnce(single_pass) == 198); // 100 * 1.10 * 1.20 * 1.50 = 198
+
+        const sc::ScalingPlan absorbed = sc::ScalingSystem::BuildAbilityPlan(drain_req, true)
+                                             .WithTriage(1.50)
+                                             .WithBossPressure(2.0);
+        CHECK(absorbed.outcome == sc::OutcomeKind::AbsorbedElement);
+        CHECK(sc::ScalingSystem::ResolveOnce(absorbed) == 120);
+
+        const sc::ScalingPlan enemy_baked = sc::ScalingSystem::BuildAbilityPlan(drain_req, false)
+                                                .WithBaseTier(2.0)
+                                                .WithBossPressure(2.0);
+        CHECK(enemy_baked.enemy_stats_scaled);
+        CHECK(sc::ScalingSystem::ResolveOnce(enemy_baked) == 120);
+
+        const sc::ScalingPlan enemy_heal =
+            sc::ScalingPlan{.base_value = -200, .outcome = sc::OutcomeKind::Heal, .is_party = false}
+                .WithTriage(1.50);
+        CHECK(sc::ScalingSystem::ResolveOnce(enemy_heal) == -200);
+
+        const sc::ScalingPlan ap_restore = sc::ScalingPlan{.base_value = -25,
+                                                           .outcome = sc::OutcomeKind::RestoreAp,
+                                                           .is_party = true}
+                                               .WithTriage(1.50);
+        CHECK(sc::ScalingSystem::ResolveOnce(ap_restore) == -25);
+
+        const sc::ScalingPlan econ_plan = sc::ScalingSystem::BuildEconomyPlan({
+            .kind = sc::EconomyKind::ApCost,
+            .value = 40,
+            .percent = 125,
+            .ceiling = sc::kApCostCeiling,
+            .curve_mult = 1.05,
+        });
+        CHECK(sc::ScalingSystem::ResolveOnce(econ_plan) == 53);
     }
 
     CheckUnboundCheatsAndCustomPresets();

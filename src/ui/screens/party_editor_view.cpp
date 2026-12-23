@@ -496,9 +496,84 @@ struct PartyRoster
     return roster;
 }
 
+struct PartySwapChoices
+{
+    std::vector<int> indices;
+    std::vector<std::string> labels;
+};
+
+PartySwapChoices BuildPartySwapChoices(const runtime::PartyEditor& pe, const PartyRoster& roster,
+                                       bool allow_all)
+{
+    PartySwapChoices out{};
+    for (std::size_t i = 0U; i < roster.indices.size(); ++i)
+    {
+        runtime::CharacterSnapshot snap{};
+        if (!pe.read_character(roster.indices[i], snap) || !snap.valid)
+        {
+            continue;
+        }
+        if (allow_all || snap.joined)
+        {
+            out.indices.push_back(roster.indices[i]);
+            out.labels.push_back(roster.labels[i]);
+        }
+    }
+    return out;
+}
+
+void HandlePartySlotSwapChoice(OverlayState& ov, const runtime::PartyEditor& pe, int slot,
+                               const std::vector<int>& choices, int next)
+{
+    if (next < 0 || std::cmp_greater_equal(next, choices.size()))
+    {
+        return;
+    }
+    if (pe.swap_party_slot(slot, choices[static_cast<std::size_t>(next)]))
+    {
+        ToastParty(ov, std::format("Swapped active slot {}", slot + 1));
+    }
+}
+
+void AppendActivePartySwapRows(OverlayState& ov, const runtime::PartyEditor& pe,
+                               const PartyRoster& roster, std::vector<ui::Row>& rows)
+{
+    if (pe.read_party_slot == nullptr || pe.swap_party_slot == nullptr || roster.indices.empty())
+    {
+        return;
+    }
+    const bool allow_all =
+        ov.cfg.settings != nullptr &&
+        ov.cfg.settings->cheats.party_change_anywhere == runtime::kPartyChangeAll;
+    const PartySwapChoices choices = BuildPartySwapChoices(pe, roster, allow_all);
+    if (choices.indices.empty())
+    {
+        return;
+    }
+    static constexpr std::array<std::string_view, 3> kSlotLabels = {
+        "Active Slot 1 (Lead)",
+        "Active Slot 2",
+        "Active Slot 3",
+    };
+    for (std::size_t idx = 0U; idx < kSlotLabels.size(); ++idx)
+    {
+        const int slot = static_cast<int>(idx);
+        const int cur_id = pe.read_party_slot(slot);
+        const auto found = std::ranges::find(choices.indices, cur_id);
+        const int cur_pos =
+            found == choices.indices.end() ? 0 : static_cast<int>(found - choices.indices.begin());
+        rows.push_back(ui::Choice(
+            std::string(kSlotLabels[idx]), choices.labels, [cur_pos] { return cur_pos; },
+            [&ov, pe, slot, ids = choices.indices](int next)
+            { HandlePartySlotSwapChoice(ov, pe, slot, ids, next); },
+            "Swap active party slot immediately (keeps field order and actors synchronized)."));
+    }
+}
+
 void AppendPartyEditorCharacterRows(OverlayState& ov, const runtime::PartyEditor& pe,
                                     PartyRoster roster, std::vector<ui::Row>& rows)
 {
+    AppendActivePartySwapRows(ov, pe, roster, rows);
     const auto found = std::ranges::find(roster.indices, ov.party_editor_char);
     const int pos =
         found == roster.indices.end() ? 0 : static_cast<int>(found - roster.indices.begin());

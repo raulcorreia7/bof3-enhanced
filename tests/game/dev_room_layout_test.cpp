@@ -735,3 +735,33 @@ TEST_CASE("dev room strictly enforces menu-only gate and blocker snapshot isolat
     CHECK_FALSE(sm.entry_blockers.captured);
     CHECK(sm.entry_blockers.encounter_steps == 0U);
 }
+
+TEST_CASE("dev room RollbackPending restores phase and blockers after return timeout")
+{
+    layout::DevRoomStateMachine sm{};
+    sm.SetEnabled(true);
+    sm.ArmMenuTransition();
+    CHECK(sm.IsEntryAuthorized());
+    CHECK(sm.fsm.BeginEnterGrandHall(12, 100, 200, 0, layout::kFacingEast));
+    CHECK(sm.fsm.CompleteTransition());
+    sm.DisarmMenuTransition();
+    sm.entry_blockers.Capture(0x12U, 0x05U, 3U, 7U, 2U, 41U, 19U);
+
+    // Timeout during exit while still inside Dev Room reverts to GrandHall and clears pending_kind.
+    sm.SetPendingKind(layout::PendingActionKind::Return);
+    CHECK(sm.fsm.BeginExitToField());
+    CHECK(sm.fsm.phase == Phase::Transitioning);
+    CHECK(sm.IsEntryAuthorized());
+    CHECK(sm.RollbackPending(true));
+    CHECK(sm.fsm.phase == Phase::GrandHall);
+    CHECK(sm.pending_kind == layout::PendingActionKind::None);
+    CHECK(sm.IsEntryAuthorized());
+
+    // Timeout outside Dev Room resets FSM to Inactive and revokes authorization.
+    sm.SetPendingKind(layout::PendingActionKind::Return);
+    CHECK(sm.fsm.BeginExitToField());
+    CHECK(sm.RollbackPending(false));
+    CHECK(sm.fsm.phase == Phase::Inactive);
+    CHECK(sm.pending_kind == layout::PendingActionKind::None);
+    CHECK_FALSE(sm.IsEntryAuthorized());
+}

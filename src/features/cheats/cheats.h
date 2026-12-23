@@ -97,6 +97,7 @@ struct CheatSettings
     bool uncapped_damage = false;
     bool desert_compass = false;
     bool debug_noclip = false;
+    int party_change_anywhere = runtime::kPartyChangeOff;
     int level_lock = 0;
 
     [[nodiscard]] constexpr bool operator==(const CheatSettings&) const noexcept = default;
