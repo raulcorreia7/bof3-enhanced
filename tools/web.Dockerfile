@@ -8,7 +8,7 @@ ENV EM_CACHE=/var/cache/emscripten \
     CCACHE_DIR=/var/cache/ccache
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ccache ninja-build \
+    && apt-get install -y --no-install-recommends ccache ninja-build python3-yaml \
     && rm -rf /var/lib/apt/lists/*
 
 COPY CMakeLists.txt CMakePresets.json /src/
