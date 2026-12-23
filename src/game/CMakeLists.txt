@@ -32,6 +32,7 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
         field_animation.cpp
         field_assets.cpp
         field_setup.cpp
+        runtime_lifecycle.cpp
         text/text_aliases.cpp
         text/text_codec.cpp
         text/text_export.cpp
@@ -49,6 +50,7 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
                 emi.h
                 extended_state.h
                 field_assets.h
+                runtime_lifecycle.h
                 text/text_aliases.h
                 text/text_codec.h
                 text/text_export.h
@@ -471,6 +473,12 @@ add_game_object_library(
 )
 
 add_game_object_library(bof3_party_swap SOURCES qol/party_swap.cpp)
+add_game_object_library(
+    bof3_party_lineup_sync
+    SOURCES party_lineup_sync.cpp
+    PUBLIC_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src"
+    INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src"
+)
 
 add_game_object_library(
     bof3_party_editor
@@ -514,7 +522,7 @@ if(ENHANCED_HAS_SDL)
     target_link_libraries(
         bof3_gameplay
         PUBLIC bof3_machine
-        PRIVATE bof3_qol_hud bof3_auto_battle bof3_party_swap bof3_auto_sort bof3_feedback bof3_party_editor bof3_game_cheats bof3_warnings
+        PRIVATE bof3_qol_hud bof3_auto_battle bof3_party_swap bof3_party_lineup_sync bof3_auto_sort bof3_feedback bof3_party_editor bof3_game_cheats bof3_warnings
     )
 endif()
 

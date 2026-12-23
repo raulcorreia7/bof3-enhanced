@@ -1,4 +1,5 @@
 #include "game/mod_records.h"
+#include "game/party_lineup_sync.h"
 
 #include "features/mods/script/records.h"
 #include "runtime/scaling_math.h"
@@ -184,8 +185,28 @@ TEST_CASE("Lineup synchronizes field order and live members for Fairy Pond and p
     CHECK(g_Game.party_size == 2);
     CHECK(g_SaveData.party.order[PARTY_ORDER_FIELD][0] == CHAR_ID_TEEPO);
     CHECK(g_Game.members[0].chr.character_id == CHAR_ID_TEEPO);
+    CHECK(g_Game.members[0].header.flags == PARTY_MEMBER_FLAG_OCCUPIED);
     CHECK(g_Game.members[2].chr.character_id == GAME_NONE);
+    CHECK(g_Game.members[2].header.flags == 0U);
     CHECK(SimulateArea091ShrineCheck(true));
+
+    // SyncMemberPreservingId keeps live form-specific character_id while updating stats.
+    g_Game.members[1].chr.character_id = CHAR_ID_RYU_ADULT;
+    g_SaveData.characters[CHAR_INDEX_RYU].character_id = CHAR_ID_RYU_YOUNG;
+    g_SaveData.characters[CHAR_INDEX_RYU].hp = 123;
+    bof3::PartyLineupSync::SyncMemberPreservingId(CHAR_INDEX_RYU);
+    CHECK(g_Game.members[1].chr.character_id == CHAR_ID_RYU_ADULT);
+    CHECK(g_Game.members[1].chr.hp == 123);
+
+    // RebuildFromSaveParty updates slots, flags, and party_size without clobbering battle mode.
+    g_SaveData.party.order[PARTY_ORDER_FIELD][0] = CHAR_ID_PECO;
+    g_SaveData.party.order[PARTY_ORDER_FIELD][1] = CHAR_ID_BLANK;
+    g_SaveData.party.order[PARTY_ORDER_FIELD][2] = CHAR_ID_BLANK;
+    CHECK(bof3::PartyLineupSync::RebuildFromSaveParty(false) == 1);
+    CHECK(g_Game.party_size == 1);
+    CHECK(g_Game.members[0].chr.character_id == CHAR_ID_PECO);
+    CHECK(g_Game.members[0].header.flags == PARTY_MEMBER_FLAG_OCCUPIED);
+    CHECK(g_Game.members[1].header.flags == 0U);
 
     // During live battle, Lineup must not overwrite live battle member slots.
     EnterMode(GAME_MODE_BATTLE);

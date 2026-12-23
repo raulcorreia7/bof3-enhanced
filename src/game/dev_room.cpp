@@ -5,7 +5,9 @@
 #include "game/emi.h"
 #include "game/inventory_edit.h"
 #include "game/party_editor.h"
+#include "game/party_lineup_sync.h"
 #include "game/record_name.h"
+#include "game/runtime_lifecycle.h"
 
 #include "base/log.h"
 
@@ -236,16 +238,7 @@ bool DevRoomWorldExtensionAt(int index, runtime::DevRoomWorldExtension& out)
 
 // ---- Queued field/battle actions and explicit Dev Room state machine ---------
 
-enum class PendingKind : std::uint8_t
-{
-    None = 0,
-    Warp,
-    Encounter,
-    Formation,
-    Join,
-    Remove,
-    Return,
-};
+using PendingKind = layout::PendingActionKind;
 
 struct PendingAction
 {
@@ -1530,11 +1523,7 @@ void GuardUnauthorizedDevRoomEntry()
     {
         return;
     }
-    const bool authorized = s_runtime.state.IsMenuTransitionArmed() ||
-                            s_runtime.fsm.IsInDevRoom() ||
-                            s_runtime.fsm.phase == layout::Phase::Transitioning ||
-                            s_runtime.pending.kind == PendingKind::Return;
-    if (authorized)
+    if (s_runtime.state.IsEntryAuthorized())
     {
         return;
     }
@@ -1549,8 +1538,7 @@ void PrepareAreaChange(int area)
 {
     if (area == kDevRoomAreaID && std::cmp_not_equal(g_GameAreaId, kDevRoomAreaID))
     {
-        if (!s_runtime.state.CanEnterAreaFromWorld(area) &&
-            s_runtime.fsm.phase != layout::Phase::Transitioning)
+        if (!s_runtime.state.IsEntryAuthorized())
         {
             core::Log::Warn("dev", "Blocked non-menu area change into Dev Room area {}", area);
             return;
@@ -1573,8 +1561,7 @@ void PrepareAreaChange(int area)
 
 bool IsDevRoomEntryAuthorized() noexcept
 {
-    return s_runtime.state.IsMenuTransitionArmed() || s_runtime.fsm.IsInDevRoom() ||
-           s_runtime.fsm.phase == layout::Phase::Transitioning;
+    return s_runtime.state.IsEntryAuthorized();
 }
 
 void EnterPreparedArea(int area, bool apply_safe_cell)
@@ -1640,6 +1627,18 @@ bool StepAreaWarp(int area, bool apply_safe_cell = true)
 void ClearPending()
 {
     s_runtime.pending = {};
+    s_runtime.state.ClearPendingKind();
+}
+
+void RollbackPendingAction()
+{
+    const bool in_dev_area = std::cmp_equal(g_GameAreaId, kDevRoomAreaID);
+    const bool restore_blockers = s_runtime.state.RollbackPending(in_dev_area);
+    s_runtime.pending = {};
+    if (restore_blockers)
+    {
+        RestoreEntryBlockers();
+    }
 }
 
 void QueuePending(PendingKind kind, int area, int formation, int encounter, int character_id)
@@ -1651,6 +1650,7 @@ void QueuePending(PendingKind kind, int area, int formation, int encounter, int 
     s_runtime.pending.encounter = encounter;
     s_runtime.pending.character_id = character_id;
     s_runtime.pending.ticks = 0;
+    s_runtime.state.SetPendingKind(kind);
 }
 
 bool QueueWarp(int area)
@@ -1871,19 +1871,7 @@ bool QueueCharacter(int index, PendingKind kind)
 
 void SyncCharacterMirror(int index)
 {
-    if (index < 0 || index >= CHAR_INDEX_COUNT)
-    {
-        return;
-    }
-    const Character* src = &g_SaveData.characters[index];
-    for (int slot = 0; slot < PARTY_SLOT_COUNT; ++slot)
-    {
-        if (std::cmp_less(slot, g_Game.party_size) &&
-            g_Game.members[slot].character_index == (u8)index)
-        {
-            g_Game.members[slot].chr = *src;
-        }
-    }
+    bof3::PartyLineupSync::SyncMemberPreservingId(index);
 }
 
 void DecodeCharacterName(const Character& chr, char* out, std::size_t cap)
@@ -2998,13 +2986,20 @@ bool DevRoomReturnToHall()
     return ReturnToHallInPlace();
 }
 
-void DevRoomReset()
+void ClearDevRoomSessionState()
 {
     ClearPending();
     ClearSpawnedDevRoomNpcs();
     ResetWorldRoomState();
-    s_disc = nullptr;
     s_party_snapshot = {};
+    s_live_enemies_ready = false;
+    s_live_enemy_area = -2;
+}
+
+void DevRoomReset()
+{
+    ClearDevRoomSessionState();
+    s_disc = nullptr;
     s_runtime.state.ResetAll();
     runtime::DevRoomClearExtensions();
     runtime::DevRoomClearWorldExtensions();
@@ -3873,10 +3868,7 @@ bool DevRoomRestorePartySnapshot()
     g_SaveData.party = s_party_snapshot.party;
     g_SaveData.zenny = s_party_snapshot.zenny;
     g_SaveData.found_genes = s_party_snapshot.found_genes;
-    for (int i = 0; i < CHAR_INDEX_COUNT; ++i)
-    {
-        SyncCharacterMirror(i);
-    }
+    (void)bof3::PartyLineupSync::RebuildFromSaveParty(g_GameMode == GAME_MODE_BATTLE);
     s_party_snapshot.valid = false;
     return true;
 }
@@ -4209,6 +4201,11 @@ void BindStateServices(runtime::DevRoom& services)
 
 runtime::DevRoom DevRoomServices()
 {
+    bof3::ActiveLifecycleRegistry().Register("dev_room",
+                                             {
+                                                 .on_game_loaded = &ClearDevRoomSessionState,
+                                                 .on_session_reset = &DevRoomReset,
+                                             });
     runtime::DevRoom services{};
     BindDiscoveryServices(services);
     BindEditServices(services);
@@ -4497,7 +4494,7 @@ void DevRoomTick()
     {
         core::Log::Warn("dev", "queued action timed out in area {} mode {}", (int)g_GameAreaId,
                         (int)g_GameMode);
-        ClearPending();
+        RollbackPendingAction();
     }
 }
 

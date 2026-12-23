@@ -2,6 +2,7 @@
 
 #include "game/cheats/rewards.h"
 #include "game/mod_dispatch.h"
+#include "game/party_lineup_sync.h"
 
 #include "data_tables.h"
 #include "descriptor.h"
@@ -9,6 +10,7 @@
 #include "inventory_edit.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -883,48 +885,13 @@ int ModInventory(int category, int item, int count)
 
 static void SyncLineupMembers(const int* ids)
 {
-    int count = 0;
-    const bool in_battle = g_GameMode == GAME_MODE_BATTLE;
-    if (!in_battle)
+    std::array<std::uint8_t, bof3::PartyLineupSync::kSlotCount> order{};
+    for (int i = 0; i < bof3::PartyLineupSync::kSlotCount; ++i)
     {
-        for (unsigned i = 0; i < PARTY_SLOT_COUNT && i < g_Game.party_size; ++i)
-        {
-            const u8 prev_idx = g_Game.members[i].character_index;
-            if (prev_idx < CHAR_INDEX_COUNT)
-            {
-                g_SaveData.characters[prev_idx] = g_Game.members[i].chr;
-            }
-        }
+        order[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(ids[i]);
     }
-    for (int i = 0; i < PARTY_SLOT_COUNT; ++i)
-    {
-        g_SaveData.party.order[PARTY_ORDER_FIELD][i] = static_cast<u8>(ids[i]);
-        g_SaveData.party.order[PARTY_ORDER_BATTLE][i] = static_cast<u8>(ids[i]);
-        if (ids[i] != GAME_NONE)
-        {
-            const u8 char_idx = g_CharSlot[ids[i]];
-            if (char_idx < CHAR_INDEX_COUNT)
-            {
-                g_SaveData.characters[char_idx].party_flags |= PARTY_FLAG_JOINED;
-                if (!in_battle)
-                {
-                    g_Game.members[i].character_index = char_idx;
-                    g_Game.members[i].chr = g_SaveData.characters[char_idx];
-                    g_Game.members[i].chr.character_id = static_cast<u8>(ids[i]);
-                }
-            }
-            ++count;
-        }
-        else if (!in_battle)
-        {
-            g_Game.members[i].character_index = GAME_NONE;
-            g_Game.members[i].chr.character_id = GAME_NONE;
-        }
-    }
-    if (!in_battle)
-    {
-        g_Game.party_size = static_cast<u8>(count);
-    }
+    (void)bof3::PartyLineupSync::FlushAndRebuild(order, order, g_GameMode == GAME_MODE_BATTLE,
+                                                 true);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)

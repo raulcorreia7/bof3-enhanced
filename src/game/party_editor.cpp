@@ -21,6 +21,7 @@ extern "C"
 #include "formulas/game_canonical.h"
 #include "formulas/game_limits.h"
 #include "menu/save_data.h"
+#include "party_lineup_sync.h"
 #include "qol/party_swap.h"
 #include "runtime/scaling_math.h"
 #include "slus/data.h"
@@ -133,15 +134,7 @@ static int IsEditableCharacter(int index)
 
 static void SyncActivePartyMirror(int index)
 {
-    const Character* src = &g_SaveData.characters[index];
-    for (int slot = 0; slot < kActivePartySlots; ++slot)
-    {
-        if (std::cmp_less(slot, g_Game.party_size) &&
-            g_Game.members[slot].character_index == (u8)index)
-        {
-            g_Game.members[slot].chr = *src;
-        }
-    }
+    bof3::PartyLineupSync::SyncMemberPreservingId(index);
 }
 
 static int IsNaturalAbilityInRange(int char_idx, u8 ability_id, int from_level_idx,
@@ -865,49 +858,6 @@ int PartyEditorSwapSlot(int slot, int char_id)
         return 0;
     }
     const bool in_battle = g_GameMode == GAME_MODE_BATTLE;
-    if (!in_battle)
-    {
-        for (int j = 0; j < kActivePartySlots && j < static_cast<int>(g_Game.party_size); ++j)
-        {
-            const u8 prev_idx = g_Game.members[j].character_index;
-            if (prev_idx < CHAR_INDEX_COUNT)
-            {
-                g_SaveData.characters[prev_idx] = g_Game.members[j].chr;
-            }
-        }
-    }
-    int active_count = 0;
-    for (int i = 0; i < kActivePartySlots; ++i)
-    {
-        const u8 cid = field_order[static_cast<std::size_t>(i)];
-        g_SaveData.party.order[PARTY_ORDER_FIELD][i] = cid;
-        g_SaveData.party.order[PARTY_ORDER_BATTLE][i] = battle_order[static_cast<std::size_t>(i)];
-        if (in_battle)
-        {
-            continue;
-        }
-        if (cid != CHAR_ID_BLANK && cid < CHAR_ID_SLOT_COUNT)
-        {
-            const u8 roster_slot = g_CharSlot[cid];
-            if (roster_slot < CHAR_INDEX_COUNT)
-            {
-                g_Game.members[i].character_index = roster_slot;
-                g_Game.members[i].chr = g_SaveData.characters[roster_slot];
-                g_Game.members[i].chr.character_id = cid;
-                g_Game.members[i].header.flags = PARTY_MEMBER_FLAG_OCCUPIED;
-                ++active_count;
-            }
-        }
-        else if (cid == CHAR_ID_BLANK)
-        {
-            g_Game.members[i].character_index = GAME_NONE;
-            g_Game.members[i].chr.character_id = GAME_NONE;
-            g_Game.members[i].header.flags = 0U;
-        }
-    }
-    if (!in_battle)
-    {
-        g_Game.party_size = static_cast<u8>(std::max(1, active_count));
-    }
+    (void)bof3::PartyLineupSync::FlushAndRebuild(field_order, battle_order, in_battle);
     return 1;
 }
