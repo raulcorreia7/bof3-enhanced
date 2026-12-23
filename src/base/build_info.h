@@ -34,11 +34,33 @@ struct RuntimeModuleInfo
     std::string path;
 };
 
+struct ParsedVersionDisplay
+{
+    std::string base_version;
+    std::string badge;
+    std::string short_commit;
+};
+
+struct ResolvedBuildCommits
+{
+    std::string_view module_commit;
+    std::string_view decomp_commit;
+};
+
 [[nodiscard]] const BuildInfo& GetBuildInfo() noexcept;
 void SetActiveGameModuleInfo(RuntimeModuleInfo info);
 [[nodiscard]] RuntimeModuleInfo GetActiveGameModuleInfo();
 
+[[nodiscard]] ResolvedBuildCommits ResolveBuildCommits(const BuildInfo& build,
+                                                       const RuntimeModuleInfo& mod,
+                                                       bool full = false) noexcept;
+
+[[nodiscard]] ParsedVersionDisplay ParseVersionDisplay(std::string_view version,
+                                                       std::string_view short_commit = {});
+[[nodiscard]] std::string FormatDisplayVersion(std::string_view version,
+                                               std::string_view short_commit = {});
+
 [[nodiscard]] std::string VersionText(std::string_view command);
 [[nodiscard]] std::string BuildInfoText(std::string_view command);
 
-}
+} // namespace runtime

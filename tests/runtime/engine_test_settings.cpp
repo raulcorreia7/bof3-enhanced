@@ -62,10 +62,11 @@ void CheckOptionHelp()
 
     const BuildInfo& build = GetBuildInfo();
     const std::string version = VersionText("bof3-enhanced");
-    CHECK(version.starts_with(std::format("bof3-enhanced {} (", build.version)));
-    CHECK(version.find(build.git_commit) != std::string::npos);
+    CHECK(version.starts_with(
+        std::format("bof3-enhanced {} (", FormatDisplayVersion(build.version, build.git_commit))));
     CHECK(version.find(build.build_type) != std::string::npos);
     const std::string info = BuildInfoText("bof3-enhanced");
+    CHECK(info.starts_with(std::format("bof3-enhanced {}\n", FormatDisplayVersion(build.version))));
     CHECK(info.find(build.git_commit_full) != std::string::npos);
     CHECK(info.find(build.build_type) != std::string::npos);
     CHECK(info.find(build.compiler) != std::string::npos);
