@@ -67,6 +67,7 @@ extern "C"
         uint8_t uncapped_damage;
         uint8_t desert_compass;
         uint8_t debug_noclip;
+        int32_t party_change_anywhere;
         uint8_t explicit_zeros;
         uint32_t level_lock;
     } RewardOptions;
@@ -169,7 +170,9 @@ extern "C"
     void Rewards_SetAbilityInfoFn(RewardsAbilityInfoFn fn);
     void Rewards_SetQueueEnemySpawnFn(RewardsQueueEnemySpawnFn fn);
     void Rewards_SetRebuildStatsFn(RewardsRebuildStatsFn fn);
+    typedef void (*RewardsGameLoadedFn)(void);
     void Rewards_SetSpellCritVisualFn(RewardsSpellCritVisualFn fn);
+    void Rewards_SetGameLoadedFn(RewardsGameLoadedFn fn);
     void Rewards_ResetRuntime(void);
     bool Rewards_ConsumeLastSpellCrit(void);
     int Rewards_GetEffectiveWorldTier(void);

@@ -1077,6 +1077,9 @@ void BuildPartyToolsPage(ui::PageBuilder& builder, ui::MenuContext& context)
         LinkIfVisible(builder, context, "gameplay.party_editor");
         builder.EndGroup();
     }
+    builder.Group("Party & Progression", "group:party_progression");
+    (void)builder.Setting("cheats.party_change_anywhere");
+    builder.EndGroup();
     builder.Group("Level Lock", "group:level_lock");
     BuildCheatsLevelLockPage(builder, context);
     builder.EndGroup();

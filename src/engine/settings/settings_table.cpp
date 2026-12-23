@@ -210,6 +210,7 @@ struct GameplayPresetSpec
     int crit_agi_scaling = kPresetPercentOff;
     int turn_speed_scaling = kPresetPercentOff;
     int spell_crit_percent = kPresetPercentOff;
+    int party_change_anywhere = runtime::kPartyChangeOff;
     std::optional<int> vibration_strength = std::nullopt;
 };
 
@@ -249,6 +250,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .crit_agi_scaling = kPresetPercentScalingModern,
         .turn_speed_scaling = kPresetPercentScalingModern,
         .spell_crit_percent = runtime::detail::kSpellCritDefaultModern,
+        .party_change_anywhere = runtime::kPartyChangeJoined,
         .vibration_strength = kPresetVibrationModern,
     },
     {
@@ -599,7 +601,7 @@ ConfigLocationPair CheatsProgressLocation(std::string_view id, std::string_view 
     if (id == "cheats.no_random_encounters" || id == "cheats.encounter_rate" ||
         id == "cheats.field_step_regen" || id == "cheats.field_step_regen_percent" ||
         id == "cheats.desert_water_mode" || id == "cheats.shop_buy_percent" ||
-        id == "cheats.shop_sell_percent")
+        id == "cheats.shop_sell_percent" || id == "cheats.party_change_anywhere")
     {
         return {"cheats.exploration", key};
     }
@@ -873,7 +875,8 @@ bool MatchesGameplayCore(const Settings& s, const GameplayPresetSpec& p) noexcep
            c.always_run == p.always_run && c.always_sort == p.always_sort &&
            c.zenny_multiplier == p.zenny_multiplier &&
            c.drop_rate_multiplier == p.drop_rate_multiplier &&
-           c.bench_exp_percent == p.bench_exp_percent;
+           c.bench_exp_percent == p.bench_exp_percent &&
+           c.party_change_anywhere == p.party_change_anywhere;
 }
 
 bool MatchesGameplayEconomy(const CheatSettings& c, const GameplayPresetSpec& p) noexcept
@@ -1087,6 +1090,7 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     c.master_learn_all = p.master_learn_all;
     c.master_penalty_mode = p.master_penalty_mode;
     c.free_skill_notes = p.free_skill_notes;
+    c.party_change_anywhere = p.party_change_anywhere;
     ApplyGameplayPresetScaling(c, p);
 }
 
@@ -1325,6 +1329,7 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.cheats.field_step_regen_percent = 0;
     settings.cheats.world_tier = runtime::detail::kWorldTierNeutral;
     settings.cheats.dragon_trial_director = runtime::kDirectorOff;
+    settings.cheats.party_change_anywhere = runtime::kPartyChangeOff;
     settings.debug_noclip = false;
     settings.cheats.debug_noclip = false;
     settings.feedback_audio_ducking = false;

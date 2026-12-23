@@ -179,6 +179,10 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
         LIBS bof3_game ${_engine_psx_link}
         DOCTEST
     )
+    if(TARGET bof3_party_swap)
+        target_sources(game_unit_test PRIVATE game/party_swap_test.cpp)
+        target_link_libraries(game_unit_test PRIVATE bof3_party_swap)
+    endif()
     if(BOF3_PK4)
         target_sources(game_unit_test PRIVATE game/field_assets_test.cpp)
         target_link_libraries(game_unit_test PRIVATE bof3_engine SDL3::SDL3)
@@ -193,12 +197,12 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
         bof3_add_test(
             hook_unblock_seams_test
             game/hook_unblock_seams_test.cpp
-            LIBS bof3_game bof3_code bof3_title_menu bof3_dev_room bof3_party_editor bof3_game_cheats modding ${_engine_psx_link} SDL3::SDL3
+            LIBS bof3_game bof3_code bof3_title_menu bof3_dev_room bof3_party_editor bof3_party_swap bof3_game_cheats modding ${_engine_psx_link} SDL3::SDL3
         )
         target_include_directories(hook_unblock_seams_test PRIVATE "${_bof3_decomp_resolved}/include")
         bof3_add_test(
             field_records_test game/field_records_test.cpp
-            LIBS bof3_game bof3_code bof3_title_menu bof3_dev_room bof3_party_editor bof3_game_cheats modding bof3_psyq_compat ${_engine_psx_link} SDL3::SDL3
+            LIBS bof3_game bof3_code bof3_title_menu bof3_dev_room bof3_party_editor bof3_party_swap bof3_game_cheats modding bof3_psyq_compat ${_engine_psx_link} SDL3::SDL3
             DOCTEST
         )
         target_compile_options(field_records_test PRIVATE "$<TARGET_PROPERTY:bof3_title_menu,COMPILE_OPTIONS>")
@@ -401,9 +405,9 @@ if(ENHANCED_BUILD_GAME)
         target_compile_options(${name} PRIVATE "$<TARGET_PROPERTY:bof3_native_bindings,COMPILE_OPTIONS>")
     endforeach()
 
-    target_link_libraries(character_growth_test PRIVATE bof3_party_editor)
+    target_link_libraries(character_growth_test PRIVATE bof3_party_editor bof3_party_swap)
     target_include_directories(character_growth_test PRIVATE "${PROJECT_SOURCE_DIR}/src/game")
-    target_link_libraries(calc_test PRIVATE bof3_party_editor)
+    target_link_libraries(calc_test PRIVATE bof3_party_editor bof3_party_swap)
     target_sources(calc_test PRIVATE game/calc_test_hook_fixture.cpp)
     set_target_properties(calc_test PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
     target_include_directories(calc_test PRIVATE "${PROJECT_SOURCE_DIR}/src/game" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api")

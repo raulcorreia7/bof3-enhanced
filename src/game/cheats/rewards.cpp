@@ -5,8 +5,10 @@
 
 #include "../formulas/calc_abilities.h"
 #include "../formulas/calc_rules.h"
+#include "../qol/party_swap.h"
 #include "battle/records.h"
 #include "runtime/scaling_math.h"
+#include "runtime/scaling_system.h"
 
 #include <algorithm>
 #include <array>
@@ -82,17 +84,7 @@ enum
     kBattleVictory = 1,
     kDrakNativeLevelFloor = 45,
     kEnemyTypeByteMask = 0xFF,
-    kMagicIntSoftCap = 200,
-    kMagicIntDivisor = 400,
-    kHealIntSoftCap = 200,
-    kHealIntDivisor = 400,
     kSkillAgiHalfDivisor = 2,
-    kSkillStatSoftCap = 250,
-    kSkillPwrDivisor = 500,
-    kCritAgiSoftCap = 120,
-    kCritAgiDivisor = 800,
-    kTurnSpeedAgiSoftCap = 120,
-    kTurnSpeedDivisor = 400,
     kLowHpDivisor = 4U,
     kAllNegativeStatusMask =
         static_cast<uint16_t>(STATUS_AILMENT_MASK | STATUS_UNK_0 | STATUS_UNK_1),
@@ -116,8 +108,10 @@ enum
     kRecoveryModeCleanse = 1,
     kRecoveryModeRevive = 2,
     kRecoveryModeFull = 3,
+    kBattleDefeat = 2,
     kBattleEndToArea = 3,
     kBattleWriteBackComplete = 4,
+    kPartyFlagKo = 0x04U,
     kCharacterStatCount = 6,
     kTurnRegenBaseBp = 200U,
     kTurnRegenApBaseBp = 225U,
@@ -177,6 +171,7 @@ static RewardsAbilityInfoFn s_ability_info_fn = nullptr;
 static RewardsQueueEnemySpawnFn s_queue_enemy_spawn_fn = nullptr;
 static RewardsRebuildStatsFn s_rebuild_stats_fn = nullptr;
 static RewardsSpellCritVisualFn s_spell_crit_visual_fn = nullptr;
+static RewardsGameLoadedFn s_game_loaded_fn = nullptr;
 static bool s_reinforcements_queued_for_battle = false;
 static int s_queued_reinforcements_count = 0;
 static int s_battle_difficulty_pct = sc::kPercent;
@@ -184,10 +179,12 @@ static bool s_casino_payout_scaled = false;
 enum class PostBattleRecoveryPhase : uint8_t
 {
     Idle = 0,
-    PendingFieldFlush = 1,
+    PendingWriteBack = 1,
     Completed = 2,
 };
 static PostBattleRecoveryPhase s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
+static bool s_battle_defeated = false;
+static bool s_pending_field_flag_clear = false;
 static sc::DragonTrialDirectorState s_director_state{};
 static int s_battle_turns = 0;
 static bool s_battle_is_boss = false;
@@ -221,6 +218,8 @@ static uint64_t s_spell_crit_seq = 0U;
 static bool s_last_hit_spell_crit = false;
 static int s_field_regen_sign = 0;
 static int s_battle_regen_sign = 0;
+static bool s_forced_auto_run = false;
+static u8 s_saved_auto_run = 0U;
 static int32_t s_sort_orders[HOOK_SORT_LIST_COUNT];
 static uint8_t s_sort_orders_init = 0;
 static uint8_t s_sort_orders_dirty = 0;
@@ -503,6 +502,24 @@ static void SyncDirectorOptions() noexcept
     }
 }
 
+static void SyncAlwaysRunLatch(bool enable) noexcept
+{
+    if (enable)
+    {
+        if (!s_forced_auto_run)
+        {
+            s_saved_auto_run = g_SaveData.auto_run;
+            s_forced_auto_run = true;
+        }
+        g_SaveData.auto_run = 1U;
+    }
+    else if (s_forced_auto_run)
+    {
+        g_SaveData.auto_run = s_saved_auto_run;
+        s_forced_auto_run = false;
+    }
+}
+
 void Rewards_Configure(const RewardOptions* options)
 {
     if (options == nullptr)
@@ -517,10 +534,7 @@ void Rewards_Configure(const RewardOptions* options)
         s_battle_difficulty_pct = sc::kPercent;
     }
     ApplyEncounterSpawnScaling();
-    if (s_options.always_run)
-    {
-        g_SaveData.auto_run = 1;
-    }
+    SyncAlwaysRunLatch(s_options.always_run != 0U);
 }
 
 void Rewards_SetLevelUpFn(RewardsLevelUpFn fn)
@@ -573,6 +587,11 @@ void Rewards_SetSpellCritVisualFn(RewardsSpellCritVisualFn fn)
     s_spell_crit_visual_fn = fn;
 }
 
+void Rewards_SetGameLoadedFn(RewardsGameLoadedFn fn)
+{
+    s_game_loaded_fn = fn;
+}
+
 static void ClearActiveCombatAction() noexcept
 {
     s_active_action = {};
@@ -623,6 +642,10 @@ void Rewards_ResetRuntime(void)
     s_runtime_level_lock_override = 0U;
     s_runtime_level_lock_value = 0U;
     s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
+    s_battle_defeated = false;
+    s_pending_field_flag_clear = false;
+    s_forced_auto_run = false;
+    s_saved_auto_run = 0U;
     s_director_state = {};
     s_director_state.baseline_tier = s_options.world_tier;
     s_director_state.active_tier = s_options.world_tier;
@@ -858,16 +881,6 @@ static int32_t ComebackBonusForSlot(int slot)
     return sc::EvalComebackBonusPct(g_Game.members[slot].chr.hp,
                                     g_Game.members[slot].chr.stats.max_hp, true, ActiveScaleCurve(),
                                     OverdriveScalingActive());
-}
-
-static int64_t ScaleCombatValue(int64_t value, int64_t raw_stat, int64_t soft_cap, int64_t divisor,
-                                int32_t setting_pct, bool is_party, int64_t ceiling,
-                                int32_t comeback_pct = 0)
-{
-    const int64_t total_pct = sc::ScaleCombatPercentWithCurve(
-        raw_stat, soft_cap, divisor, setting_pct, is_party, ActiveScaleCurve(),
-        ExtraPlayerEdgePct(), comeback_pct, 1, OverdriveScalingActive());
-    return sc::ScalePercentRoundPositive(value, total_pct, ceiling);
 }
 
 static int32_t EffectiveMagicScaling()
@@ -2024,6 +2037,14 @@ static int64_t ApplyMechanicsRateMult(int64_t value, int64_t ceiling) noexcept
     return sc::EvalCurveFactor(value, mult, ceiling);
 }
 
+static int64_t EffectiveLootRateBonusPct() noexcept
+{
+    const int wt_rate_bonus = sc::EvalWorldTierProfile(EffectiveWorldTier()).rate_bonus_pct;
+    const int64_t diff_bonus =
+        s_battle_difficulty_pct > sc::kPercent ? ((s_battle_difficulty_pct - sc::kPercent) / 2) : 0;
+    return std::max<int64_t>(diff_bonus, wt_rate_bonus);
+}
+
 static int64_t FilterLearnChance(int64_t denom, int ability)
 {
     if (s_options.learn_rate_percent <= 0)
@@ -2047,10 +2068,7 @@ static int64_t FilterLearnChance(int64_t denom, int ability)
         .value = result,
         .factor = s_options.learn_rate_percent,
     });
-    const int wt_rate_bonus = sc::EvalWorldTierProfile(EffectiveWorldTier()).rate_bonus_pct;
-    const int64_t diff_bonus =
-        s_battle_difficulty_pct > sc::kPercent ? ((s_battle_difficulty_pct - sc::kPercent) / 2) : 0;
-    const int64_t total_bonus = std::max<int64_t>(diff_bonus, wt_rate_bonus);
+    const int64_t total_bonus = EffectiveLootRateBonusPct();
     if (total_bonus > 0 && filtered > 1)
     {
         filtered =
@@ -2140,10 +2158,7 @@ static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
         .value = result,
         .factor = s_options.steal_rate_percent,
     });
-    const int wt_rate_bonus = sc::EvalWorldTierProfile(EffectiveWorldTier()).rate_bonus_pct;
-    const int64_t diff_bonus =
-        s_battle_difficulty_pct > sc::kPercent ? ((s_battle_difficulty_pct - sc::kPercent) / 2) : 0;
-    const int64_t total_bonus = std::max<int64_t>(diff_bonus, wt_rate_bonus);
+    const int64_t total_bonus = EffectiveLootRateBonusPct();
     if (total_bonus > 0 && out > 0)
     {
         out = sc::ScalePercentRound(out, sc::kPercent + total_bonus, sc::kStealCeiling);
@@ -2236,10 +2251,7 @@ static int64_t FilterDropChance(int64_t value, int enemy_type)
     {
         scaled = ApplyDropFairPity(scaled, enemy_type);
     }
-    const int wt_rate_bonus = sc::EvalWorldTierProfile(EffectiveWorldTier()).rate_bonus_pct;
-    const int64_t diff_bonus =
-        s_battle_difficulty_pct > sc::kPercent ? ((s_battle_difficulty_pct - sc::kPercent) / 2) : 0;
-    const int64_t total_bonus = std::max<int64_t>(diff_bonus, wt_rate_bonus);
+    const int64_t total_bonus = EffectiveLootRateBonusPct();
     if (total_bonus > 0)
     {
         scaled = sc::ScalePercentRound(scaled, sc::kPercent + total_bonus, sc::kChanceCeiling);
@@ -2534,7 +2546,8 @@ std::int64_t HandleHitChanceHook(std::int64_t value, va_list context)
         .lucky_rng = s_options.rng_mode == kRngModeLucky,
         .scaling_active = s_options.monster_level_scaling > sc::kAreaScalingOff ||
                           EffectiveWorldTier() != sc::kWorldTierNeutral ||
-                          s_options.skill_pwr_scaling != 0,
+                          s_options.skill_pwr_scaling != 0 || s_options.magic_int_scaling != 0 ||
+                          s_options.healing_int_scaling != 0,
     };
     if (!ctx.modern_rng && !ctx.lucky_rng && !ctx.scaling_active)
     {
@@ -2627,27 +2640,26 @@ static int64_t HandleSkillInkFreeHook(int64_t value, va_list context)
     return s_options.free_skill_notes != 0U ? 1 : value;
 }
 
-static int64_t ApplyCurveApMult(int64_t value, double mult) noexcept
-{
-    if (value <= 0 || mult == 1.0)
-    {
-        return value;
-    }
-    return std::max<int64_t>(1, sc::EvalCurveFactor(value, mult, sc::kDamageCapUncapped));
-}
-
 static int64_t HandleApCostHook(int64_t value, va_list context)
 {
     (void)context;
-    const int64_t scaled = FilterApCost(value, s_options.ap_cost_percent);
-    return ApplyCurveApMult(scaled, sc::GetScaleCurveProfile(ActiveScaleCurve()).ap_cost_mult);
+    return sc::ScaleEconomyPrice({
+        .kind = sc::EconomyKind::ApCost,
+        .value = value,
+        .percent = s_options.ap_cost_percent,
+        .curve_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).ap_cost_mult,
+    });
 }
 
 static int64_t HandleDragonApCostHook(int64_t value, va_list context)
 {
     (void)context;
-    const int64_t scaled = FilterApCost(value, s_options.dragon_ap_percent);
-    return ApplyCurveApMult(scaled, sc::GetScaleCurveProfile(ActiveScaleCurve()).dragon_ap_mult);
+    return sc::ScaleEconomyPrice({
+        .kind = sc::EconomyKind::DragonApCost,
+        .value = value,
+        .percent = s_options.dragon_ap_percent,
+        .curve_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).dragon_ap_mult,
+    });
 }
 
 static int64_t HandleShopBuyHook(int64_t value, va_list context)
@@ -2682,7 +2694,8 @@ static int64_t HandleFloorDamageHook(int64_t value, va_list context)
 {
     const int character_id = va_arg(context, int);
     const int64_t max_hp = FindPartyMaxHpByCharId(character_id);
-    const bool active = s_options.monster_level_scaling > sc::kAreaScalingOff;
+    const bool active = s_options.monster_level_scaling > sc::kAreaScalingOff ||
+                        EffectiveWorldTier() != sc::kWorldTierNeutral;
     return sc::ScaleHazardDamage({
         .value = value,
         .max_hp = max_hp,
@@ -2798,6 +2811,19 @@ static int64_t HandleLimitExpHook(int64_t value, va_list context)
     return value;
 }
 
+static double FormationSynergyMult(int actor, int target, sc::FormationBonusKind kind) noexcept
+{
+    const bool is_def = kind == sc::FormationBonusKind::Defense;
+    const int slot = is_def ? target : actor;
+    if (!IsPartySlot(slot))
+    {
+        return 1.0;
+    }
+    const int64_t pct = sc::EvalFormationCurveBonusPct(static_cast<int>(g_SaveData.party.formation),
+                                                       slot, true, kind, ActiveScaleCurve());
+    return static_cast<double>(pct) / static_cast<double>(sc::kPercent);
+}
+
 static int64_t ApplyFormationSynergy(int64_t value, int actor, int target,
                                      sc::FormationBonusKind kind) noexcept
 {
@@ -2805,16 +2831,8 @@ static int64_t ApplyFormationSynergy(int64_t value, int actor, int target,
     {
         return value;
     }
-    const bool is_def = kind == sc::FormationBonusKind::Defense;
-    const int slot = is_def ? target : actor;
-    if (!IsPartySlot(slot))
-    {
-        return value;
-    }
-    const int64_t pct = sc::EvalFormationCurveBonusPct(static_cast<int>(g_SaveData.party.formation),
-                                                       slot, true, kind, ActiveScaleCurve());
-    return pct == sc::kPercent ? value
-                               : sc::ScalePercentRoundPositive(value, pct, sc::kDamageCapUncapped);
+    const double mult = FormationSynergyMult(actor, target, kind);
+    return mult == 1.0 ? value : sc::EvalCurveFactor(value, mult, sc::kDamageCapUncapped);
 }
 
 static int64_t HandleElementResistanceHook(int64_t value, va_list context)
@@ -3061,16 +3079,31 @@ static sc::ItemScaleRequest MakeItemRequest(int64_t value, sc::ItemEffectKind ki
     };
 }
 
+static bool IsOffensiveItemAction() noexcept
+{
+    if (s_active_action.item_category != ITEM_CATEGORY_ITEM || s_active_action.id < 0 ||
+        s_active_action.id >= ITEM_COUNT)
+    {
+        return false;
+    }
+    return (g_Items[s_active_action.id].flags & ITEM_TARGET_ENEMY_DEFAULT) != 0U;
+}
+
 static int64_t ApplyItemHitHpScaling(int64_t value, int actor, int target) noexcept
 {
     if (value < 0)
     {
-        return s_active_action.heal_scaled_in_hook
-                   ? value
-                   : sc::ScaleItemEffect(
-                         MakeItemRequest(value, sc::ItemEffectKind::HealHp, actor, target));
+        const bool same_team = IsPartySlot(actor) == IsPartySlot(target);
+        const bool absorbed = !same_team || IsOffensiveItemAction();
+        if (s_active_action.heal_scaled_in_hook)
+        {
+            return value;
+        }
+        return sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildItemPlan(
+            MakeItemRequest(value, sc::ItemEffectKind::HealHp, actor, target), absorbed));
     }
-    return sc::ScaleItemEffect(MakeItemRequest(value, sc::ItemEffectKind::Damage, actor, target));
+    return sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildItemPlan(
+        MakeItemRequest(value, sc::ItemEffectKind::Damage, actor, target)));
 }
 
 int Rewards_GetEffectiveWorldTier(void)
@@ -3148,15 +3181,13 @@ static uint64_t NextSpellCritRoll(int actor, int target) noexcept
     return z % static_cast<uint64_t>(sc::kPercent);
 }
 
-static int64_t MaybeApplySpellCrit(int64_t scaled, sc::AbilityScaleCategory category,
-                                   sc::AbilityStatAxis primary_axis, int actor, int target,
-                                   const sc::CombatantSnapshot& atk,
-                                   const sc::CombatantSnapshot& def) noexcept
+static double EvalSpellCritMult(sc::AbilityScaleCategory category, sc::AbilityStatAxis primary_axis,
+                                int actor, int target, const sc::CombatantSnapshot& atk,
+                                const sc::CombatantSnapshot& def) noexcept
 {
-    if (scaled <= 0 || s_options.spell_crit_percent <= 0 ||
-        !IsSpellCritEligible(category, primary_axis))
+    if (s_options.spell_crit_percent <= 0 || !IsSpellCritEligible(category, primary_axis))
     {
-        return scaled;
+        return 1.0;
     }
     const Stats* const atk_stats = BattlerStatsFor(actor);
     const int32_t caster_phys_crit =
@@ -3180,35 +3211,83 @@ static int64_t MaybeApplySpellCrit(int64_t scaled, sc::AbilityScaleCategory cate
             s_active_action.spell_crit_visual_triggered = true;
             s_spell_crit_visual_fn(actor);
         }
-        return sc::ApplySpellCritDamage(
-            scaled, sc::kDamageCapUncapped,
-            sc::GetScaleCurveProfile(ActiveScaleCurve()).spell_crit_dmg_pct);
+        return static_cast<double>(
+                   sc::GetScaleCurveProfile(ActiveScaleCurve()).spell_crit_dmg_pct) /
+               static_cast<double>(sc::kPercent);
     }
-    return scaled;
+    return 1.0;
+}
+
+static int64_t ResolveNegativeAbilityHit(const CalcAbilityInfo& info, int64_t value, int actor,
+                                         int target, bool is_party) noexcept
+{
+    const bool is_heal_ability = (info.flags & ABILITY_FLAG_HEAL) != 0U ||
+                                 info.category == CALC_VALUE_HEAL ||
+                                 info.category == CALC_VALUE_REVIVE;
+    if (!is_heal_ability)
+    {
+        return sc::ScalingSystem::ResolveOnce(
+            sc::ScalingSystem::BuildAbilityPlan({.value = value, .is_party = is_party}, true));
+    }
+    if (s_active_action.heal_scaled_in_hook)
+    {
+        return value;
+    }
+    return sc::ScalingSystem::ResolveOnce(
+        sc::ScalingSystem::BuildHealPlan(MakeHealRequest(value, actor, target)));
+}
+
+static sc::ScalingPlan AttachAbilityModifiers(sc::ScalingPlan plan,
+                                              sc::AbilityScaleCategory category,
+                                              sc::AbilityStatAxis primary_axis, int actor,
+                                              int target, const sc::CombatantSnapshot& atk,
+                                              const sc::CombatantSnapshot& def) noexcept
+{
+    const bool is_magic = category == sc::AbilityScaleCategory::MagicAttack ||
+                          category == sc::AbilityScaleCategory::Dragon;
+    const double off_mult = FormationSynergyMult(
+        actor, target, is_magic ? sc::FormationBonusKind::Magic : sc::FormationBonusKind::Offense);
+    const double def_mult = FormationSynergyMult(actor, target, sc::FormationBonusKind::Defense);
+    if (off_mult != 1.0 || def_mult != 1.0)
+    {
+        plan = plan.WithFormation(off_mult * def_mult);
+    }
+    const bool is_dragon = category == sc::AbilityScaleCategory::Dragon ||
+                           category == sc::AbilityScaleCategory::Breath;
+    if (is_dragon && atk.is_party)
+    {
+        const int64_t prop_pct =
+            sc::EvalElementalPropertyScalePct(sc::kPercent, true, false, true, ActiveScaleCurve());
+        if (prop_pct != sc::kPercent)
+        {
+            plan = plan.WithElemental(static_cast<double>(prop_pct) /
+                                      static_cast<double>(sc::kPercent));
+        }
+    }
+    const double crit_mult = EvalSpellCritMult(category, primary_axis, actor, target, atk, def);
+    return crit_mult != 1.0 ? plan.WithCrit(crit_mult) : plan;
 }
 
 static int64_t ApplyAbilityHitHpScaling(int64_t value, int actor, int target) noexcept
 {
-    if (value < 0)
-    {
-        return s_active_action.heal_scaled_in_hook
-                   ? value
-                   : sc::ScaleHealAmount(MakeHealRequest(value, actor, target));
-    }
     CalcAbilityInfo info{};
     if (!LookupAbilityInfo(s_active_action.id, info))
     {
         info.category = CALC_VALUE_MAGIC_ATTACK;
     }
+    const sc::CombatantSnapshot atk = SnapshotCombatant(actor);
+    if (value < 0)
+    {
+        return ResolveNegativeAbilityHit(info, value, actor, target, atk.is_party);
+    }
     const sc::AbilityScaleCategory category = ToAbilityScaleCategory(info.category);
     const sc::AbilityStatAxis primary_axis = ToAbilityStatAxis(info.primary_stat);
-    const sc::CombatantSnapshot atk = SnapshotCombatant(actor);
     const sc::CombatantSnapshot def = (target != actor && IsValidCombatant(target))
                                           ? SnapshotCombatant(target)
                                           : sc::CombatantSnapshot{};
     const std::optional<ScaledEnemyLevel> enemy = QueryScaledEnemy(actor);
     const sc::EnemyEncounterTier tier = ClassifyCombatantTier(actor);
-    const int64_t scaled = sc::ScaleAbilityDamage({
+    const sc::ScalingPlan base = sc::ScalingSystem::BuildAbilityPlan({
         .value = value,
         .category = category,
         .attacker = atk.ToStatBlock(),
@@ -3231,28 +3310,8 @@ static int64_t ApplyAbilityHitHpScaling(int64_t value, int actor, int target) no
         .party_avg_level = PartyAverageLevel(),
         .max_level = s_options.max_level,
     });
-    int64_t formed = scaled;
-    if (formed > 0)
-    {
-        const bool is_magic = category == sc::AbilityScaleCategory::MagicAttack ||
-                              category == sc::AbilityScaleCategory::Dragon;
-        formed = ApplyFormationSynergy(formed, actor, target,
-                                       is_magic ? sc::FormationBonusKind::Magic
-                                                : sc::FormationBonusKind::Offense);
-        formed = ApplyFormationSynergy(formed, actor, target, sc::FormationBonusKind::Defense);
-        const bool is_dragon = category == sc::AbilityScaleCategory::Dragon ||
-                               category == sc::AbilityScaleCategory::Breath;
-        if (is_dragon && atk.is_party)
-        {
-            const int64_t prop_pct = sc::EvalElementalPropertyScalePct(sc::kPercent, true, false,
-                                                                       true, ActiveScaleCurve());
-            if (prop_pct != sc::kPercent)
-            {
-                formed = sc::ScalePercentRoundPositive(formed, prop_pct, sc::kDamageCapUncapped);
-            }
-        }
-    }
-    return MaybeApplySpellCrit(formed, category, primary_axis, actor, target, atk, def);
+    return sc::ScalingSystem::ResolveOnce(
+        AttachAbilityModifiers(base, category, primary_axis, actor, target, atk, def));
 }
 
 static int64_t HandleHitHpHook(int64_t value, va_list context)
@@ -3283,10 +3342,11 @@ static int64_t HandleHitApHook(int64_t value, va_list context)
     {
         if (s_active_action.kind == CombatActionKind::Item)
         {
-            return sc::ScaleItemEffect(
-                MakeItemRequest(value, sc::ItemEffectKind::RestoreAp, actor, target));
+            return sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildItemPlan(
+                MakeItemRequest(value, sc::ItemEffectKind::RestoreAp, actor, target)));
         }
-        return sc::ScaleHealAmount(MakeHealRequest(value, actor, target));
+        return sc::ScalingSystem::ResolveOnce(
+            sc::ScalingSystem::BuildHealPlan(MakeHealRequest(value, actor, target), true));
     }
     const sc::CombatantSnapshot atk = SnapshotCombatant(actor);
     const sc::CombatantSnapshot def = (target != actor && IsValidCombatant(target))
@@ -3294,7 +3354,7 @@ static int64_t HandleHitApHook(int64_t value, va_list context)
                                           : sc::CombatantSnapshot{};
     const std::optional<ScaledEnemyLevel> enemy = QueryScaledEnemy(actor);
     const sc::EnemyEncounterTier tier = ClassifyCombatantTier(actor);
-    return sc::ScaleAbilityDamage({
+    return sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
         .value = value,
         .category = sc::AbilityScaleCategory::DrainAp,
         .attacker = atk.ToStatBlock(),
@@ -3313,7 +3373,7 @@ static int64_t HandleHitApHook(int64_t value, va_list context)
         .comeback_pct = ComebackBonusForSlot(actor),
         .party_avg_level = PartyAverageLevel(),
         .max_level = s_options.max_level,
-    });
+    }));
 }
 
 static int64_t HandleHealAmountHook(int64_t value, va_list context)
@@ -3326,8 +3386,15 @@ static int64_t HandleHealAmountHook(int64_t value, va_list context)
         return value;
     }
     s_active_action.heal_scaled_in_hook = true;
-    const int64_t scaled = sc::ScaleHealAmount(MakeHealRequest(value, caster, battler_index));
-    return ApplyFormationSynergy(scaled, caster, battler_index, sc::FormationBonusKind::Heal);
+    sc::ScalingPlan plan =
+        sc::ScalingSystem::BuildHealPlan(MakeHealRequest(value, caster, battler_index));
+    const double form_mult =
+        FormationSynergyMult(caster, battler_index, sc::FormationBonusKind::Heal);
+    if (form_mult != 1.0)
+    {
+        plan = plan.WithFormation(form_mult);
+    }
+    return sc::ScalingSystem::ResolveOnce(plan);
 }
 
 static int64_t ScaleCritByAgility(int64_t value, int slot)
@@ -3342,15 +3409,10 @@ static int64_t ScaleCritByAgility(int64_t value, int slot)
     {
         return value;
     }
-    const auto eff_agi = static_cast<double>(
-        sc::EvalEffectiveStat(stats->agility, kCritAgiSoftCap, ActiveScaleCurve()));
-    const double mag_factor = std::min(std::abs(static_cast<double>(s_options.crit_agi_scaling)) /
-                                           static_cast<double>(sc::kPercent),
-                                       sc::kMaxSettingFactorForHyperbolic);
-    const double crit_cap = sc::GetScaleCurveProfile(ActiveScaleCurve()).crit_cap_pct +
-                            (OverdriveScalingActive() ? sc::kOverdriveCapBonusPct : 0.0);
-    const int64_t delta =
-        std::llround(sc::EvalHyperbolicCap(eff_agi, crit_cap, sc::kCritAgiHalfK) * mag_factor);
+    const double max_bonus_pct = sc::GetScaleCurveProfile(ActiveScaleCurve()).crit_cap_pct;
+    const int64_t delta = sc::EvalBoundedStatBonusDelta(
+        stats->agility, sc::kCritAgiSoftCap, max_bonus_pct, sc::kCritAgiHalfK,
+        s_options.crit_agi_scaling, ActiveScaleCurve(), OverdriveScalingActive());
     const int64_t symmetric = s_options.crit_agi_scaling > 0 ? (value + delta) : (value - delta);
     if (symmetric <= 0)
     {
@@ -3432,7 +3494,7 @@ static int64_t HandleTurnSpeedHook(int64_t value, va_list context)
     const double spd_cap = sc::GetScaleCurveProfile(ActiveScaleCurve()).turn_speed_cap_pct;
     return sc::ScalePercentRoundPositive(
         value,
-        sc::EvalBoundedStatBonusPct(stats->agility, kTurnSpeedAgiSoftCap, spd_cap,
+        sc::EvalBoundedStatBonusPct(stats->agility, sc::kTurnSpeedAgiSoftCap, spd_cap,
                                     sc::kTurnSpeedHalfK, s_options.turn_speed_scaling,
                                     IsPartySlot(index), ActiveScaleCurve(), ExtraPlayerEdgePct(), 0,
                                     OverdriveScalingActive()),
@@ -3612,6 +3674,26 @@ static int64_t HandleNoClipHook(int64_t value, va_list context)
 }
 #endif
 
+#ifdef HOOK_CAN_CHANGE_PARTY
+static int64_t HandleCanChangePartyHook(int64_t value, va_list context)
+{
+    const int area_id = va_arg(context, int);
+    return bof3::EvaluateCanChangePartyHook(s_options.party_change_anywhere, value, area_id);
+}
+#endif
+
+#ifdef HOOK_PARTY_COMPOSE_ARCHIVE
+static int64_t HandlePartyComposeArchiveHook(int64_t value, va_list context)
+{
+    const auto a = static_cast<std::uint8_t>(va_arg(context, int));
+    const auto b = static_cast<std::uint8_t>(va_arg(context, int));
+    const auto c = static_cast<std::uint8_t>(va_arg(context, int));
+    const std::int64_t slot =
+        bof3::EvaluatePartyComposeHook(s_options.party_change_anywhere, a, b, c);
+    return slot >= 0 ? slot : value;
+}
+#endif
+
 using HookValueHandler = int64_t (*)(int64_t value, va_list context);
 
 struct HookValueDispatch
@@ -3620,11 +3702,17 @@ struct HookValueDispatch
     HookValueHandler handler;
 };
 
+static constexpr std::size_t kValueHandlerCount = 41U
 #ifdef HOOK_NO_CLIP
-static constexpr std::size_t kValueHandlerCount = 42U;
-#else
-static constexpr std::size_t kValueHandlerCount = 41U;
+                                                  + 1U
 #endif
+#ifdef HOOK_CAN_CHANGE_PARTY
+                                                  + 1U
+#endif
+#ifdef HOOK_PARTY_COMPOSE_ARCHIVE
+                                                  + 1U
+#endif
+    ;
 
 static constexpr std::array<HookValueDispatch, kValueHandlerCount> kValueHandlers = {{
     {HOOK_ENEMY_LEVEL, HandleEnemyLevelHook},
@@ -3671,6 +3759,12 @@ static constexpr std::array<HookValueDispatch, kValueHandlerCount> kValueHandler
 #ifdef HOOK_NO_CLIP
     {HOOK_NO_CLIP, HandleNoClipHook},
 #endif
+#ifdef HOOK_CAN_CHANGE_PARTY
+    {HOOK_CAN_CHANGE_PARTY, HandleCanChangePartyHook},
+#endif
+#ifdef HOOK_PARTY_COMPOSE_ARCHIVE
+    {HOOK_PARTY_COMPOSE_ARCHIVE, HandlePartyComposeArchiveHook},
+#endif
 }};
 
 int64_t Rewards_FilterValue(int id, int64_t value, va_list context)
@@ -3703,6 +3797,10 @@ static void ApplyCleanseToCharacter(Character* target, bool rebuild)
 {
     target->status &= static_cast<u16>(~static_cast<u16>(kAllNegativeStatusMask));
     target->fatigue = 0U;
+    if ((target->status & STATUS_KO) == 0U)
+    {
+        target->party_flags &= static_cast<u8>(~kPartyFlagKo);
+    }
     if (rebuild && s_rebuild_stats_fn != nullptr)
     {
         s_rebuild_stats_fn(target);
@@ -3727,6 +3825,7 @@ static void ApplyRecoveryToCharacter(Character* target, int mode, bool rebuild =
             s_rebuild_stats_fn(target);
         }
         target->status = 0U;
+        target->party_flags &= static_cast<u8>(~kPartyFlagKo);
         target->willpower = target->stats.willpower;
         target->hp = target->stats.max_hp;
         target->ap = target->stats.max_ap;
@@ -3737,6 +3836,7 @@ static void ApplyRecoveryToCharacter(Character* target, int mode, bool rebuild =
     {
         target->hp = 1U;
         target->status &= static_cast<u16>(~STATUS_KO);
+        target->party_flags &= static_cast<u8>(~kPartyFlagKo);
         target->willpower = target->stats.willpower;
     }
 }
@@ -3786,6 +3886,15 @@ static Character* ResolveSavedCharacterForSlot(unsigned slot, const Character& m
     return by_id;
 }
 
+static void ClearFieldUnionStatusFlags() noexcept
+{
+    for (PartyMember& pm : g_Game.members)
+    {
+        pm.u.field.flags = 0U;
+        pm.u.field.countdown = 0U;
+    }
+}
+
 static void ClearBattlePartyStatusVisuals(unsigned slot) noexcept
 {
     if (slot >= BATTLE_PARTY_CHARACTERS_COUNT)
@@ -3795,6 +3904,11 @@ static void ClearBattlePartyStatusVisuals(unsigned slot) noexcept
     PartyMember& pm = g_Game.members[slot];
     pm.status_counter = 0U;
     pm.palette_fade = 0U;
+    if (g_GameMode != GAME_MODE_BATTLE)
+    {
+        pm.u.field.flags = 0U;
+        pm.u.field.countdown = 0U;
+    }
 }
 
 static void RecoverActiveMember(unsigned slot, Character& member, int mode, RecoveredIdSet& seen)
@@ -3835,15 +3949,36 @@ static void ApplyPostBattleRecovery()
             ApplyRecoveryToCharacter(&saved, mode, true);
         }
     }
+    s_pending_field_flag_clear = (g_GameMode == GAME_MODE_BATTLE);
+}
+
+static bool IsBattleDefeatOutcome() noexcept
+{
+    return s_battle_defeated || (g_Battle.outcome.result & BATTLE_RESULT_DEFEAT) != 0U;
 }
 
 static void MaybeFlushPendingPostBattleRecovery()
 {
-    if (s_post_battle_recovery_phase == PostBattleRecoveryPhase::PendingFieldFlush &&
-        g_GameMode == GAME_MODE_FIELD)
+    if (g_GameMode != GAME_MODE_FIELD)
     {
-        ApplyPostBattleRecovery();
-        s_post_battle_recovery_phase = PostBattleRecoveryPhase::Completed;
+        return;
+    }
+    if (s_post_battle_recovery_phase == PostBattleRecoveryPhase::PendingWriteBack)
+    {
+        if (!IsBattleDefeatOutcome())
+        {
+            ApplyPostBattleRecovery();
+            s_post_battle_recovery_phase = PostBattleRecoveryPhase::Completed;
+        }
+        else
+        {
+            s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
+        }
+    }
+    if (s_pending_field_flag_clear)
+    {
+        ClearFieldUnionStatusFlags();
+        s_pending_field_flag_clear = false;
     }
 }
 
@@ -3918,12 +4053,38 @@ static void StepFieldPool(u16& value, u16 max_val, uint64_t& acc, uint64_t base_
     }
 }
 
+static void StepFieldRegenMember(unsigned slot, uint64_t mag, bool healing)
+{
+    Character* member = &g_Game.members[slot].chr;
+    if (member->hp == 0 || member->stats.max_hp == 0 || (member->status & STATUS_KO) != 0U)
+    {
+        s_hp_regen_acc[slot] = 0U;
+        s_ap_regen_acc[slot] = 0U;
+        return;
+    }
+    StepFieldPool(member->hp, member->stats.max_hp, s_hp_regen_acc[slot], kFieldRegenBaseHpRate,
+                  kFieldRegenBaseHpFlat, mag, healing, 1U);
+    StepFieldPool(member->ap, member->stats.max_ap, s_ap_regen_acc[slot], kFieldRegenBaseApRate,
+                  kFieldRegenBaseApFlat, mag, healing, 0U);
+    const bool clear_low_hp = member->hp > member->stats.max_hp / kLowHpDivisor;
+    if (clear_low_hp)
+    {
+        member->status &= static_cast<u16>(~STATUS_LOW_HP);
+    }
+    if (Character* saved = ResolveSavedCharacterForSlot(slot, *member); saved != nullptr)
+    {
+        saved->hp = member->hp;
+        saved->ap = member->ap;
+        if (clear_low_hp)
+        {
+            saved->status &= static_cast<u16>(~STATUS_LOW_HP);
+        }
+    }
+}
+
 static void ApplyFieldStepRegen()
 {
-    if (s_options.always_run)
-    {
-        g_SaveData.auto_run = 1;
-    }
+    SyncAlwaysRunLatch(s_options.always_run != 0U);
     const int32_t effective_pct = sc::EffectiveFieldRegenPercent(
         s_options.field_step_regen, s_options.field_step_regen_percent);
     if (effective_pct == 0)
@@ -3941,22 +4102,7 @@ static void ApplyFieldStepRegen()
     const auto mag = static_cast<uint64_t>(std::abs(static_cast<int64_t>(effective_pct)));
     for (unsigned i = 0; i < g_Game.party_size && i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
     {
-        Character* member = &g_Game.members[i].chr;
-        if (member->hp == 0 || member->stats.max_hp == 0)
-        {
-            s_hp_regen_acc[i] = 0U;
-            s_ap_regen_acc[i] = 0U;
-            continue;
-        }
-        StepFieldPool(member->hp, member->stats.max_hp, s_hp_regen_acc[i], kFieldRegenBaseHpRate,
-                      kFieldRegenBaseHpFlat, mag, healing, 1U);
-        StepFieldPool(member->ap, member->stats.max_ap, s_ap_regen_acc[i], kFieldRegenBaseApRate,
-                      kFieldRegenBaseApFlat, mag, healing, 0U);
-        if (Character* saved = FindSavedCharacter(member->character_id); saved != nullptr)
-        {
-            saved->hp = member->hp;
-            saved->ap = member->ap;
-        }
+        StepFieldRegenMember(i, mag, healing);
     }
 }
 
@@ -4034,7 +4180,10 @@ static void HandleBattleStartEvent(va_list context)
     s_last_battle_exp = 0;
     s_queued_reinforcements_count = 0;
     s_battle_difficulty_pct = sc::kPercent;
+    s_casino_payout_scaled = false;
     s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
+    s_battle_defeated = false;
+    s_pending_field_flag_clear = false;
     s_current_exp_slot = -1;
     CaptureBattleDirectorMeta();
     ClearActiveCombatAction();
@@ -4148,7 +4297,6 @@ static void HandleEnemySpawnEvent(va_list context)
 
 static void HandleBattleEndEvent(va_list context)
 {
-    constexpr int kBattleDefeat = 2;
     const int result = va_arg(context, int);
     if (s_options.difficulty_scaling_mode == sc::kDifficultyModeDragonTrial &&
         s_options.dragon_trial_director > sc::kDirectorOff &&
@@ -4160,18 +4308,28 @@ static void HandleBattleEndEvent(va_list context)
     if (result == kBattleVictory)
     {
         ApplyBenchExpShare();
-        ApplyPostBattleRecovery();
-        s_post_battle_recovery_phase = PostBattleRecoveryPhase::PendingFieldFlush;
+        s_post_battle_recovery_phase = PostBattleRecoveryPhase::PendingWriteBack;
+    }
+    else if (result == kBattleDefeat)
+    {
+        s_battle_defeated = true;
+        s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
     }
     else if (result == kBattleEndToArea)
     {
-        ApplyPostBattleRecovery();
-        s_post_battle_recovery_phase = PostBattleRecoveryPhase::PendingFieldFlush;
+        s_post_battle_recovery_phase = PostBattleRecoveryPhase::PendingWriteBack;
     }
     else if (result == kBattleWriteBackComplete)
     {
-        ApplyPostBattleRecovery();
-        s_post_battle_recovery_phase = PostBattleRecoveryPhase::Completed;
+        if (!IsBattleDefeatOutcome())
+        {
+            ApplyPostBattleRecovery();
+            s_post_battle_recovery_phase = PostBattleRecoveryPhase::Completed;
+        }
+        else
+        {
+            s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
+        }
     }
     DispatchAutoSort(HOOK_SORT_LIST_ITEMS, -1, 0);
     ResetStealState();
@@ -4179,6 +4337,7 @@ static void HandleBattleEndEvent(va_list context)
     s_reinforcements_queued_for_battle = false;
     s_queued_reinforcements_count = 0;
     s_battle_difficulty_pct = sc::kPercent;
+    s_casino_payout_scaled = false;
     s_last_battle_exp = 0;
     s_current_exp_slot = -1;
     ClearActiveCombatAction();
@@ -4282,7 +4441,15 @@ int Rewards_OnEvent(int id, va_list context)
         HandleSkillLearnedEvent(context);
         break;
     case HOOK_MENU_OPEN:
+        HandleAutoSortAllEvent(context);
+        break;
     case HOOK_GAME_LOADED:
+        Rewards_ResetRuntime();
+        SyncAlwaysRunLatch(s_options.always_run != 0U);
+        if (s_game_loaded_fn != nullptr)
+        {
+            s_game_loaded_fn();
+        }
         HandleAutoSortAllEvent(context);
         break;
     case HOOK_SORT_SELECTED:
