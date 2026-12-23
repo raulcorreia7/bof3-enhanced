@@ -667,6 +667,15 @@ set_target_properties(
 if(ENHANCED_SHARED_GAME_MODULE)
     set_target_properties(bof3_code PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
+# The native objects call the Port_* hook bridge that bof3_game defines. Declaring the
+# dependency for executables makes CMake place bof3_game after bof3_code, which GNU ld needs
+# for static archives. The shared game module keeps linking bof3_game itself (PIC only).
+if(TARGET bof3_game)
+    target_link_libraries(
+        bof3_code
+        INTERFACE "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:bof3_game>"
+    )
+endif()
 
 add_library(bof3_code_enhanced INTERFACE)
 target_link_libraries(bof3_code_enhanced INTERFACE bof3_code)
