@@ -771,9 +771,19 @@ IHostVideo& HostVideo() noexcept
     return s_host.software ? *s_host.software : DefaultVideo();
 }
 
-bool SoftwareRendering() noexcept
+bool UsesSdlRendererFallback() noexcept
 {
     return s_host.software != nullptr;
+}
+
+bool IsCpuSoftwareRenderer() noexcept
+{
+    return s_host.active_renderer == ActiveRendererBackend::Software;
+}
+
+bool SoftwareRendering() noexcept
+{
+    return UsesSdlRendererFallback();
 }
 
 std::optional<RendererMode> ParseRendererMode(std::string_view text) noexcept

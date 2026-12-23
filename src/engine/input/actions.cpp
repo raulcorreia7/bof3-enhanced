@@ -290,6 +290,10 @@ void CSDLInput::OnInputFocusGained()
 
 void CSDLInput::MergeTouch(ActionMask& keys, PadDeviceState& pad)
 {
+    if (m_layer != InputLayer::Game)
+    {
+        return;
+    }
     platform::TouchPadController& touch_pad = m_touch.Pad();
     touch_pad.SetGamepadConnected(m_connected_pad_count > 0);
     const PadDeviceState& touch = touch_pad.State();
@@ -429,7 +433,12 @@ void CSDLInput::Close()
 
 void CSDLInput::SetLayer(InputLayer layer)
 {
+    if (m_layer != layer)
+    {
+        m_touch.Release();
+    }
     m_layer = layer;
+    m_touch.SetSuppressed(layer != InputLayer::Game);
     m_router.SetLayer(layer);
 }
 
@@ -528,7 +537,7 @@ RouterOutput CSDLInput::PollRouter()
     m_last_pad_state = ReadGamepadState();
     ActionMask keys = ReadKeyboardActions();
     const PadDeviceState physical = m_last_pad_state;
-    if (m_touch.Active())
+    if (m_touch.Active() && m_layer == InputLayer::Game)
     {
         m_touch.ConfigureFromHostWindow();
         MergeTouch(keys, m_last_pad_state);

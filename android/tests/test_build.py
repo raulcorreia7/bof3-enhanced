@@ -215,6 +215,7 @@ class AndroidBuildTest(unittest.TestCase):
                 "@+id/pick_files_button",
                 "@+id/gpu_badge",
                 "@+id/renderer_vulkan_button",
+                "@+id/renderer_opengles_button",
                 "@+id/renderer_auto_button",
                 "@+id/renderer_software_button",
                 "@drawable/splash_emblem",
@@ -274,12 +275,22 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn("setContentView(R.layout.activity_launcher)", launcher_java)
         self.assertIn("FEATURE_VULKAN_HARDWARE_VERSION", launcher_java)
         self.assertIn("NativeDisc.defaultRenderer", launcher_java)
-        self.assertIn('{"vulkan", "auto", "software"}', launcher_java)
+        self.assertIn('{"vulkan", "opengles", "auto", "software"}', launcher_java)
         self.assertNotIn("GradientDrawable", launcher_java)
         self.assertNotIn("RippleDrawable", launcher_java)
         self.assertNotIn("reqGlEsVersion", launcher_java)
-        self.assertNotIn("opengles", launcher_java.lower())
-        self.assertNotIn("OpenGL ES", launcher_java)
+        self.assertIn("renderer_opengles_button", launcher_java)
+        self.assertIn("renderer_note_opengles", launcher_java)
+        strings_xml = (ANDROID_DIR / "res/values/strings.xml").read_text(encoding="utf-8")
+        self.assertIn('name="renderer_opengles"', strings_xml)
+        self.assertIn('name="renderer_note_opengles"', strings_xml)
+        self.assertIn('name="hint_opengles"', strings_xml)
+        disc_cpp = (ANDROID_DIR.parent / "src/platform/android/disc_import.cpp").read_text(
+            encoding="utf-8"
+        )
+        for mode in ('"vulkan"', '"opengles"', '"auto"', '"software"'):
+            self.assertIn(mode, disc_cpp)
+            self.assertIn(mode, launcher_java)
         self.assertIn("FLAG_GRANT_READ_URI_PERMISSION", launcher_java)
         self.assertIn("ActivityNotFoundException", launcher_java)
 

@@ -503,7 +503,12 @@ bool TouchPadController::TakeTactilePulse() noexcept
 
 bool TouchPadController::Visible(TouchControl control) const noexcept
 {
+    constexpr float kHiddenFadeThreshold = 0.01F;
     if (m_layout.Rect(control).Empty())
+    {
+        return false;
+    }
+    if (ExternalInputHidden() && m_pad_fade <= kHiddenFadeThreshold)
     {
         return false;
     }
