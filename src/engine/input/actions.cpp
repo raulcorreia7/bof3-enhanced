@@ -461,12 +461,12 @@ const platform::TouchPadController* CSDLInput::TouchPad() const noexcept
 }
 
 void CSDLInput::ApplyTouchSettings(float scale, int layout_preset, float opacity, int stick_mode,
-                                   bool haptics) noexcept
+                                   bool haptics, bool auto_dim) noexcept
 {
     m_touch_haptics = haptics;
     const auto mode =
         stick_mode == 1 ? platform::TouchStickMode::Analog : platform::TouchStickMode::DPad;
-    m_touch.ApplyPreferences(scale, layout_preset, opacity, mode);
+    m_touch.ApplyPreferences(scale, layout_preset, opacity, mode, auto_dim);
 }
 
 void CSDLInput::TickTouchFade(float dt_sec) noexcept

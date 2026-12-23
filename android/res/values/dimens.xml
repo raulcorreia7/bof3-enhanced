@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="page_padding">18dp</dimen>
-    <dimen name="col_gap">10dp</dimen>
+    <dimen name="page_padding">16dp</dimen>
+    <dimen name="col_gap">8dp</dimen>
     <dimen name="card_gap">14dp</dimen>
     <dimen name="card_padding">16dp</dimen>
     <dimen name="card_padding_lg">18dp</dimen>
@@ -12,7 +12,7 @@
     <dimen name="pill_radius">20dp</dimen>
     <dimen name="progress_radius">6dp</dimen>
     <dimen name="progress_height">10dp</dimen>
-    <dimen name="emblem_size">54dp</dimen>
+    <dimen name="emblem_size">56dp</dimen>
     <dimen name="touch_target_lg">56dp</dimen>
     <dimen name="touch_target_md">50dp</dimen>
     <dimen name="touch_target_min">48dp</dimen>

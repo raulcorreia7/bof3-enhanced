@@ -995,6 +995,7 @@ void DrawForcedTouchHUDCapture(OverlayState& ov, bool analog)
         .layout_preset = layout,
     });
     demo_pad.SetOpacity(opacity);
+    demo_pad.SetAutoDim(st != nullptr ? st->touch_auto_dim : true);
     demo_pad.SetStickMode(analog ? platform::TouchStickMode::Analog
                                  : platform::TouchStickMode::DPad);
     const core::Rect dpad = demo_pad.Layout().Rect(platform::TouchControl::DPad);
@@ -1476,7 +1477,8 @@ void ApplyOverlayRuntimeSettings(const OverlayState& ov)
             static_cast<float>(ov.cfg.settings->touch_scale) / 100.0F,
             ov.cfg.settings->touch_layout,
             static_cast<float>(ov.cfg.settings->touch_opacity) / 100.0F,
-            ov.cfg.settings->touch_stick_mode, ov.cfg.settings->touch_haptics);
+            ov.cfg.settings->touch_stick_mode, ov.cfg.settings->touch_haptics,
+            ov.cfg.settings->touch_auto_dim);
     }
     SyncEffectiveAudio(ov);
     psx::SetFastCdLoad(ov.cfg.force_fast_cd_load || ov.cfg.settings->fast_cd_load);

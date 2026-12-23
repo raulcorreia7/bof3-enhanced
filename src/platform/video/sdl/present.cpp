@@ -414,23 +414,23 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     }
     const PresentSourceSpec src = ResolvePresentSource(rgb24);
     const GPUContext& gpu = ActiveGPU();
-    const PresentRect safe = DrawableSafeArea(static_cast<int>(sc_w), static_cast<int>(sc_h));
+    const PresentRect full_dst{0, 0, static_cast<int>(sc_w), static_cast<int>(sc_h)};
     const float base_aspect =
         gpu.present.present_aspect_mode == AspectMode::ConsolePar
             ? ConsoleDisplayAspect(gpu.disp_horiz, gpu.present.disp_v_lines,
                                    gpu.present.display_pal)
             : kAspectFourThirds * (static_cast<float>(gpu.disp_horiz) / kBaseHorizRange);
     const WidescreenLayout wide_layout =
-        DetectWidescreenLayout(static_cast<int>(sc_w), static_cast<int>(sc_h), safe, base_aspect);
+        DetectWidescreenLayout(full_dst.w, full_dst.h, full_dst, base_aspect);
     const bool auto_fill = gpu.present.widescreen_auto && WidePresentActive() &&
                            GetWidescreenExtraCols() > 0 && wide_layout.CanAutoFill();
     // Keep every source pixel when the drawable is wider than the native geometry limit.
     const auto mode = auto_fill ? AspectMode::Stretch : src.mode;
-    const PresentLayout layout = ComputePresentLayout(mode, safe.w, safe.h, src.full_src,
+    const PresentLayout layout = ComputePresentLayout(mode, full_dst.w, full_dst.h, src.full_src,
                                                       src.disp_w, src.disp_h, src.aspect);
     SDL_Rect src_rect{layout.src.x, layout.src.y, layout.src.w, layout.src.h};
-    const int base_x = layout.dst.x + safe.x;
-    const int base_y = layout.dst.y + safe.y;
+    const int base_x = layout.dst.x;
+    const int base_y = layout.dst.y;
     const SDL_Rect base_rect{base_x, base_y, layout.dst.w, layout.dst.h};
     ActiveGPU().present.last_dst_rect = base_rect;
     float shake_dx = ActiveGPU().present.shake_dx;
