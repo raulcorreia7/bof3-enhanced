@@ -123,6 +123,7 @@ constexpr int kPresetMsgSpeedNormal = 1;
 constexpr int kPresetMsgSpeedInstant = 0;
 constexpr int kPresetMsgSpeedFast = 2;
 constexpr int kPresetMsgSpeedTurbo = 4;
+constexpr int kPresetFastRunModern = 125;
 constexpr int kPresetMultiplier1x = 1;
 constexpr int kPresetMultiplier5x = 5;
 constexpr int kPresetMultiplier10x = 10;
@@ -152,7 +153,9 @@ struct GameplayPresetSpec
     int message_speed = kPresetMsgSpeedNormal;
     bool fast_cd_load = false;
     bool fast_run = false;
+    std::optional<int> fast_run_speed = std::nullopt;
     bool always_run = false;
+    bool always_sort = false;
     int zenny_multiplier = kPresetMultiplier1x;
     int drop_rate_multiplier = kPresetMultiplier1x;
     int bench_exp_percent = kPresetPercentOff;
@@ -165,6 +168,7 @@ struct GameplayPresetSpec
     int dragon_ap_percent = kPresetPercentDefault;
     int shop_buy_percent = kPresetPercentDefault;
     int shop_sell_percent = kPresetPercentDefault;
+    bool master_learn_all = false;
     int master_penalty_mode = kPresetMasterPenaltyRetail;
     bool free_skill_notes = false;
     int learn_rate_mode = 0;
@@ -193,10 +197,13 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .message_speed = kPresetMsgSpeedFast,
         .fast_cd_load = true,
         .fast_run = true,
+        .fast_run_speed = kPresetFastRunModern,
         .always_run = true,
+        .always_sort = true,
         .post_battle_recovery = kPresetRecoveryCleanse,
         .field_step_regen = kPresetFieldRegenLight,
         .field_step_regen_percent = kPresetFieldRegenLightPercent,
+        .master_learn_all = true,
         .master_penalty_mode = kPresetMasterPenaltyHalf,
         .learn_rate_mode = 1,
         .steal_rate_mode = 1,
@@ -798,7 +805,9 @@ bool MatchesGameplayCore(const Settings& s, const GameplayPresetSpec& p) noexcep
     const CheatSettings& c = s.cheats;
     return s.rng_mode == p.rng_mode && s.message_speed == p.message_speed &&
            s.fast_cd_load == p.fast_cd_load && c.fast_run == p.fast_run &&
-           c.always_run == p.always_run && c.zenny_multiplier == p.zenny_multiplier &&
+           (!p.fast_run_speed || c.fast_run_speed == *p.fast_run_speed) &&
+           c.always_run == p.always_run && c.always_sort == p.always_sort &&
+           c.zenny_multiplier == p.zenny_multiplier &&
            c.drop_rate_multiplier == p.drop_rate_multiplier &&
            c.bench_exp_percent == p.bench_exp_percent;
 }
@@ -816,7 +825,8 @@ bool MatchesGameplayEconomy(const CheatSettings& c, const GameplayPresetSpec& p)
 
 bool MatchesGameplayScaling(const CheatSettings& c, const GameplayPresetSpec& p) noexcept
 {
-    return c.master_penalty_mode == p.master_penalty_mode &&
+    return c.master_learn_all == p.master_learn_all &&
+           c.master_penalty_mode == p.master_penalty_mode &&
            c.free_skill_notes == p.free_skill_notes && c.learn_rate_mode == p.learn_rate_mode &&
            c.steal_rate_mode == p.steal_rate_mode && c.escape_rate_mode == p.escape_rate_mode &&
            c.learn_rate_percent == p.learn_rate_percent &&
@@ -885,7 +895,12 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     settings.message_speed = p.message_speed;
     settings.fast_cd_load = p.fast_cd_load;
     c.fast_run = p.fast_run;
+    if (p.fast_run_speed)
+    {
+        c.fast_run_speed = *p.fast_run_speed;
+    }
     c.always_run = p.always_run;
+    c.always_sort = p.always_sort;
     c.zenny_multiplier = p.zenny_multiplier;
     c.drop_rate_multiplier = p.drop_rate_multiplier;
     c.bench_exp_percent = p.bench_exp_percent;
@@ -898,6 +913,7 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     c.dragon_ap_percent = p.dragon_ap_percent;
     c.shop_buy_percent = p.shop_buy_percent;
     c.shop_sell_percent = p.shop_sell_percent;
+    c.master_learn_all = p.master_learn_all;
     c.master_penalty_mode = p.master_penalty_mode;
     c.free_skill_notes = p.free_skill_notes;
     c.learn_rate_mode = p.learn_rate_mode;
