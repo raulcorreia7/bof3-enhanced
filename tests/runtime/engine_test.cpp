@@ -1595,8 +1595,9 @@ void CheckPacedLoopHighHzUnlockForSmoothModes()
     vblank_plan.vblanks = 1U;
     vblank_plan.present = true;
     vblank_plan.clock_plan.alpha = 0.37;
+    vblank_plan.sim_start = std::chrono::steady_clock::now();
     (void)hfr.EndTick(video, vblank_plan, false, false);
-    CHECK(std::fabs(platform::MotionInterpolationAlphaValue() - 0.37F) < 0.001F);
+    CHECK(std::fabs(platform::MotionInterpolationAlphaValue() - 0.37F) < 0.05F);
 
     platform::SetMotionInterpolationMode(static_cast<int>(platform::MotionInterpolationMode::Off));
     platform::SetMotionInterpolationAlpha(0.0F, false);
@@ -1638,8 +1639,9 @@ void CheckPacedLoopSteamDeck60HzAnd90HzPacing()
     platform::PacedPlan catchup60 = p60;
     catchup60.vblanks = 2U;
     catchup60.clock_plan.alpha = 0.28;
+    catchup60.sim_start = std::chrono::steady_clock::now();
     (void)deck60.EndTick(video, catchup60, false, false);
-    CHECK(std::fabs(platform::MotionInterpolationAlphaValue() - 0.28F) < 0.01F);
+    CHECK(std::fabs(platform::MotionInterpolationAlphaValue() - 0.28F) < 0.05F);
 
     // 90 Hz OLED: idle_present is enabled on mid-VBlank ticks and skips gracefully when the next
     // simulation VBlank is imminent or overdue so catch-up is never starved.

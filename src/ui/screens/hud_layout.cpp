@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -146,8 +147,9 @@ bool ParsePositiveFloatToken(std::string_view token, float& out) noexcept
 
 std::optional<float> ParseRatioString(std::string_view name) noexcept
 {
-    const auto found = std::ranges::find(kNamedAspects, name, &NamedAspect::name);
-    if (found != kNamedAspects.end())
+    const std::span aspects(kNamedAspects);
+    const auto found = std::ranges::find(aspects, name, &NamedAspect::name);
+    if (found != aspects.end())
     {
         return found->aspect;
     }

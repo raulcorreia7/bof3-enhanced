@@ -25,9 +25,15 @@ extern "C"
 #include "game/game.h"
 #include "game/records.h"
 
+#include "area/map.h"
+#include "common/fixed.h"
+#include "common/geometry.h"
+#include "common/util.h"
+#include "engine/game/00/data.h"
 #include "engine/game/00/game_00.h"
 #include "menu/inventory.h"
 #include "slus/exports.h"
+#include "sys/actor.h"
 
 #include <platform/native/types.h>
 }
@@ -188,6 +194,12 @@ static constexpr uint64_t kSpellCritSeed = 0xD6E8FEB86659FD93ULL;
 static constexpr uint64_t kSpellCritWeyl = 0x9E3779B97F4A7C15ULL;
 static constexpr uint64_t kSpellCritMul1 = 0xBF58476D1CE4E5B9ULL;
 static constexpr uint64_t kSpellCritMul2 = 0x94D049BB133111EBULL;
+static constexpr unsigned kSpellCritFrameShift = 32U;
+static constexpr unsigned kSpellCritActorShift = 16U;
+static constexpr unsigned kSpellCritTargetShift = 8U;
+static constexpr unsigned kSpellCritMixShift1 = 30U;
+static constexpr unsigned kSpellCritMixShift2 = 27U;
+static constexpr unsigned kSpellCritMixShift3 = 31U;
 static uint64_t s_spell_crit_rng = kSpellCritSeed;
 static uint64_t s_spell_crit_seq = 0U;
 static bool s_last_hit_spell_crit = false;
@@ -825,7 +837,7 @@ enum class PlacementPass : uint8_t
 
 static void RotateEncounterOffset(uint8_t scroll_dir, int32_t* x, int32_t* y) noexcept
 {
-    uint8_t dir = static_cast<uint8_t>(scroll_dir & kScrollDirMask);
+    auto dir = static_cast<uint8_t>(scroll_dir & kScrollDirMask);
     while (dir != 0U)
     {
         const int32_t temp = *x;
@@ -860,6 +872,57 @@ static int16_t CoordTileInt(int32_t fixed) noexcept
     return static_cast<int16_t>(fixed >> kSpawnCoordShift);
 }
 
+static bool AreFootprintsClearOfList(const ReinforcementFootprint* list, size_t count,
+                                     int32_t cand_x, int32_t cand_y, uint8_t spawn_reach,
+                                     PlacementPass pass) noexcept
+{
+    for (size_t i = 0U; i < count; ++i)
+    {
+        const ReinforcementFootprint& item = list[i];
+        if (!FootprintsAreClear(cand_x, cand_y, spawn_reach, item.x, item.y, item.reach, pass))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool ArePlacedPositionsClear(const ReinforcementPlacementResult& placed, int32_t cand_x,
+                                    int32_t cand_y, uint8_t spawn_reach,
+                                    PlacementPass pass) noexcept
+{
+    for (int32_t i = 0; i < placed.placed_count; ++i)
+    {
+        if (!FootprintsAreClear(cand_x, cand_y, spawn_reach, placed.positions[i].x,
+                                placed.positions[i].y, spawn_reach, pass))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool IsReachableFromParty(const ReinforcementPlacementInput& input, int32_t cand_x,
+                                 int32_t cand_y)
+{
+    if (input.callbacks.can_walk_between == nullptr || input.party_count == 0U)
+    {
+        return true;
+    }
+    const int16_t target_x = CoordTileInt(cand_x);
+    const int16_t target_y = CoordTileInt(cand_y);
+    for (size_t i = 0U; i < input.party_count; ++i)
+    {
+        const ReinforcementFootprint& member = input.party[i];
+        if (input.callbacks.can_walk_between(input.callbacks.user, CoordTileInt(member.x),
+                                             CoordTileInt(member.y), target_x, target_y))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool CandidateFitsAt(const ReinforcementPlacementInput& input,
                             const ReinforcementPlacementResult& placed, int32_t cand_x,
                             int32_t cand_y, PlacementPass pass)
@@ -869,59 +932,21 @@ static bool CandidateFitsAt(const ReinforcementPlacementInput& input,
     {
         return false;
     }
-    for (size_t i = 0U; i < input.obstacle_count; ++i)
-    {
-        const ReinforcementFootprint& obstacle = input.obstacles[i];
-        if (!FootprintsAreClear(cand_x, cand_y, input.spawn_reach, obstacle.x, obstacle.y,
-                                obstacle.reach, pass))
-        {
-            return false;
-        }
-    }
-    for (int32_t i = 0; i < placed.placed_count; ++i)
-    {
-        if (!FootprintsAreClear(cand_x, cand_y, input.spawn_reach, placed.positions[i].x,
-                                placed.positions[i].y, input.spawn_reach, pass))
-        {
-            return false;
-        }
-    }
-    for (size_t i = 0U; i < input.party_count; ++i)
-    {
-        const ReinforcementFootprint& member = input.party[i];
-        if (!FootprintsAreClear(cand_x, cand_y, input.spawn_reach, member.x, member.y, member.reach,
-                                pass))
-        {
-            return false;
-        }
-    }
-    if (input.callbacks.can_walk_between != nullptr && input.party_count > 0U)
-    {
-        const int16_t target_x = CoordTileInt(cand_x);
-        const int16_t target_y = CoordTileInt(cand_y);
-        bool reachable = false;
-        for (size_t i = 0U; i < input.party_count; ++i)
-        {
-            const ReinforcementFootprint& member = input.party[i];
-            if (input.callbacks.can_walk_between(input.callbacks.user, CoordTileInt(member.x),
-                                                 CoordTileInt(member.y), target_x, target_y))
-            {
-                reachable = true;
-                break;
-            }
-        }
-        if (!reachable)
-        {
-            return false;
-        }
-    }
-    if (input.callbacks.is_footprint_on_screen != nullptr &&
-        !input.callbacks.is_footprint_on_screen(input.callbacks.user, cand_x, cand_y,
-                                                input.spawn_reach, input.spawn_height))
+    if (!AreFootprintsClearOfList(input.obstacles, input.obstacle_count, cand_x, cand_y,
+                                  input.spawn_reach, pass) ||
+        !ArePlacedPositionsClear(placed, cand_x, cand_y, input.spawn_reach, pass) ||
+        !AreFootprintsClearOfList(input.party, input.party_count, cand_x, cand_y, input.spawn_reach,
+                                  pass))
     {
         return false;
     }
-    return true;
+    if (!IsReachableFromParty(input, cand_x, cand_y))
+    {
+        return false;
+    }
+    return input.callbacks.is_footprint_on_screen == nullptr ||
+           input.callbacks.is_footprint_on_screen(input.callbacks.user, cand_x, cand_y,
+                                                  input.spawn_reach, input.spawn_height);
 }
 
 static bool TryCandidateStep(const ReinforcementPlacementInput& input,
@@ -940,6 +965,53 @@ static bool TryCandidateStep(const ReinforcementPlacementInput& input,
     return true;
 }
 
+static bool TryHorizontalRingEdge(const ReinforcementPlacementInput& input,
+                                  const ReinforcementPlacementResult& placed, int32_t anchor_x,
+                                  int32_t anchor_y, int32_t min_dx, int32_t max_dx, int32_t step_y,
+                                  PlacementPass pass, ReinforcementOffset* out_pos)
+{
+    const int32_t dir = min_dx <= max_dx ? 1 : -1;
+    for (int32_t dx = min_dx; dir > 0 ? dx <= max_dx : dx >= max_dx; dx += dir)
+    {
+        if (TryCandidateStep(input, placed, anchor_x, anchor_y, dx, step_y, pass, out_pos))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool TryVerticalRingEdge(const ReinforcementPlacementInput& input,
+                                const ReinforcementPlacementResult& placed, int32_t anchor_x,
+                                int32_t anchor_y, int32_t step_x, int32_t min_dy, int32_t max_dy,
+                                PlacementPass pass, ReinforcementOffset* out_pos)
+{
+    const int32_t dir = min_dy <= max_dy ? 1 : -1;
+    for (int32_t dy = min_dy; dir > 0 ? dy <= max_dy : dy >= max_dy; dy += dir)
+    {
+        if (TryCandidateStep(input, placed, anchor_x, anchor_y, step_x, dy, pass, out_pos))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool TryOuterRing(const ReinforcementPlacementInput& input,
+                         const ReinforcementPlacementResult& placed, int32_t anchor_x,
+                         int32_t anchor_y, int32_t ring, PlacementPass pass,
+                         ReinforcementOffset* out_pos)
+{
+    return TryHorizontalRingEdge(input, placed, anchor_x, anchor_y, -ring, ring, -ring, pass,
+                                 out_pos) ||
+           TryVerticalRingEdge(input, placed, anchor_x, anchor_y, ring, -ring + 1, ring, pass,
+                               out_pos) ||
+           TryHorizontalRingEdge(input, placed, anchor_x, anchor_y, ring - 1, -ring, ring, pass,
+                                 out_pos) ||
+           TryVerticalRingEdge(input, placed, anchor_x, anchor_y, -ring, ring - 1, -ring + 1, pass,
+                               out_pos);
+}
+
 static bool FindPlacementInPass(const ReinforcementPlacementInput& input,
                                 const ReinforcementPlacementResult& placed, int32_t anchor_x,
                                 int32_t anchor_y, PlacementPass pass, ReinforcementOffset* out_pos)
@@ -954,36 +1026,30 @@ static bool FindPlacementInPass(const ReinforcementPlacementInput& input,
     }
     for (int32_t ring = kOuterRingMinHalfTiles; ring <= kOuterRingMaxHalfTiles; ++ring)
     {
-        for (int32_t dx = -ring; dx <= ring; ++dx)
+        if (TryOuterRing(input, placed, anchor_x, anchor_y, ring, pass, out_pos))
         {
-            if (TryCandidateStep(input, placed, anchor_x, anchor_y, dx, -ring, pass, out_pos))
-            {
-                return true;
-            }
-        }
-        for (int32_t dy = -ring + 1; dy <= ring; ++dy)
-        {
-            if (TryCandidateStep(input, placed, anchor_x, anchor_y, ring, dy, pass, out_pos))
-            {
-                return true;
-            }
-        }
-        for (int32_t dx = ring - 1; dx >= -ring; --dx)
-        {
-            if (TryCandidateStep(input, placed, anchor_x, anchor_y, dx, ring, pass, out_pos))
-            {
-                return true;
-            }
-        }
-        for (int32_t dy = ring - 1; dy >= -ring + 1; --dy)
-        {
-            if (TryCandidateStep(input, placed, anchor_x, anchor_y, -ring, dy, pass, out_pos))
-            {
-                return true;
-            }
+            return true;
         }
     }
     return false;
+}
+
+static bool TryPlaceReinforcementSlot(const ReinforcementPlacementInput& input,
+                                      const ReinforcementPlacementResult& placed, int32_t slot,
+                                      ReinforcementOffset* out_pos)
+{
+    int32_t offset_x = input.enemy_offsets[slot].x + kEnemyFormationBaseOffsetX;
+    int32_t offset_y = input.enemy_offsets[slot].y;
+    RotateEncounterOffset(input.scroll_dir, &offset_x, &offset_y);
+    const int32_t anchor_x = input.origin_x + offset_x;
+    const int32_t anchor_y = input.origin_y + offset_y;
+    static constexpr std::array<PlacementPass, 2> kPasses = {{
+        PlacementPass::BreathingRoom,
+        PlacementPass::ExactRetail,
+    }};
+    return std::ranges::any_of(
+        kPasses, [&](PlacementPass pass)
+        { return FindPlacementInPass(input, placed, anchor_x, anchor_y, pass, out_pos); });
 }
 
 ReinforcementPlacementResult
@@ -997,8 +1063,8 @@ Rewards_PlanReinforcementSpawns(const ReinforcementPlacementInput* input)
     }
     const int32_t existing =
         std::clamp<int32_t>(input->existing_enemy_count, 0, BATTLE_ENEMY_SLOT_COUNT);
-    const int32_t max_new = BATTLE_ENEMY_SLOT_COUNT - existing;
-    const int32_t to_place = std::min<int32_t>(input->requested_count, max_new);
+    const int32_t to_place =
+        std::min<int32_t>(input->requested_count, BATTLE_ENEMY_SLOT_COUNT - existing);
     if (to_place <= 0)
     {
         return result;
@@ -1006,39 +1072,19 @@ Rewards_PlanReinforcementSpawns(const ReinforcementPlacementInput* input)
     const int32_t formation_total =
         std::clamp<int32_t>(existing + to_place, 1, BATTLE_ENEMY_SLOT_COUNT);
     const int32_t base_slot = (formation_total * (formation_total - 1)) >> 1;
-    static constexpr std::array<PlacementPass, 2> kPasses = {{
-        PlacementPass::BreathingRoom,
-        PlacementPass::ExactRetail,
-    }};
     for (int32_t batch_idx = 0; batch_idx < to_place; ++batch_idx)
     {
-        const int32_t placed_index = existing + batch_idx;
-        const int32_t slot = base_slot + placed_index;
-        if (slot < 0 || static_cast<size_t>(slot) >= input->enemy_offset_count)
+        const int32_t slot = base_slot + existing + batch_idx;
+        if (slot < 0 || std::cmp_greater_equal(slot, input->enemy_offset_count))
         {
             break;
         }
-        int32_t offset_x = input->enemy_offsets[slot].x + kEnemyFormationBaseOffsetX;
-        int32_t offset_y = input->enemy_offsets[slot].y;
-        RotateEncounterOffset(input->scroll_dir, &offset_x, &offset_y);
-        const int32_t anchor_x = input->origin_x + offset_x;
-        const int32_t anchor_y = input->origin_y + offset_y;
         ReinforcementOffset chosen{};
-        bool found = false;
-        for (const PlacementPass pass : kPasses)
+        if (TryPlaceReinforcementSlot(*input, result, slot, &chosen))
         {
-            if (FindPlacementInPass(*input, result, anchor_x, anchor_y, pass, &chosen))
-            {
-                found = true;
-                break;
-            }
+            result.positions[result.placed_count] = chosen;
+            ++result.placed_count;
         }
-        if (!found)
-        {
-            continue;
-        }
-        result.positions[result.placed_count] = chosen;
-        ++result.placed_count;
     }
     return result;
 }
@@ -1060,79 +1106,48 @@ static bool RetailIsFootprintOnScreen(void* /*user*/, int32_t x, int32_t y, uint
     return Area_IsFootprintOnScreen(x, y, static_cast<s32>(reach), static_cast<s32>(height));
 }
 
-static void MaybeQueueScalingReinforcements(int slot)
+static int CountInitialEncounterEnemies() noexcept
 {
-    if (s_reinforcements_queued_for_battle || s_queue_enemy_spawn_fn == nullptr ||
-        (s_options.monster_level_scaling <= sc::kAreaScalingOff &&
-         s_options.world_tier <= sc::kWorldTierNeutral))
-    {
-        return;
-    }
-    if (g_Battle.encounter != BATTLE_ENC_RANDOM)
-    {
-        s_reinforcements_queued_for_battle = true;
-        return;
-    }
-    if (slot < 0 || slot >= BATTLE_ENEMY_SLOT_COUNT || EnemyNativeLevelBaseline(slot, 1) <= 0)
-    {
-        return;
-    }
-    s_reinforcements_queued_for_battle = true;
-    const int extra = sc::ComputeScalingReinforcementCount(
-        s_options.monster_level_scaling, s_options.monster_level_offset,
-        s_options.monster_level_target, PartyAverageLevel(), s_options.world_tier);
-    if (extra <= 0)
-    {
-        return;
-    }
-    int initial_count = 0;
+    int count = 0;
     for (const EncounterEnemy& entry : g_EncounterEnemies)
     {
         if (entry.active != 0U)
         {
-            ++initial_count;
+            ++count;
         }
     }
-    const int occupied = std::max({initial_count, static_cast<int>(g_Battle.enemy_count), 1});
-    const int to_queue = std::min(extra, BATTLE_ENEMY_SLOT_COUNT - occupied);
-    if (to_queue <= 0)
-    {
-        return;
-    }
-    const EnemyBattler& tmpl = g_BattleEnemyBattlers[slot];
-    if (tmpl.type == GAME_NONE)
-    {
-        return;
-    }
-    const Enemy* const enemy_records = ENCOUNTER_ENEMIES;
-    std::array<ReinforcementFootprint, kMaxPlacementObstacles> obstacles{};
-    size_t obstacle_count = 0U;
+    return count;
+}
+
+static size_t
+CollectPlacementObstacles(int slot, const Enemy* enemy_records,
+                          std::array<ReinforcementFootprint, kMaxPlacementObstacles>& out)
+{
+    size_t count = 0U;
     for (const EncounterEnemy& entry : g_EncounterEnemies)
     {
-        if (entry.active != 0U && entry.id != GAME_NONE && obstacle_count < obstacles.size())
+        if (entry.active != 0U && entry.id != GAME_NONE && count < out.size())
         {
-            obstacles[obstacle_count++] = {
-                entry.pos.x,
-                entry.pos.y,
-                enemy_records[entry.id].reach,
-            };
+            out[count++] = {entry.pos.x, entry.pos.y, enemy_records[entry.id].reach};
         }
     }
     for (int i = 0; i < BATTLE_ENEMY_SLOT_COUNT; ++i)
     {
         const EnemyBattler& battler = g_BattleEnemyBattlers[i];
         const bool initialized = (battler.header.flags & ACTOR_FLAG_IN_USE) != 0U || i == slot;
-        if (initialized && battler.type != GAME_NONE && obstacle_count < obstacles.size())
+        if (initialized && battler.type != GAME_NONE && count < out.size())
         {
-            obstacles[obstacle_count++] = {
-                battler.pos.x.fixed,
-                battler.pos.y.fixed,
-                enemy_records[battler.type].reach,
-            };
+            out[count++] = {battler.pos.x.fixed, battler.pos.y.fixed,
+                            enemy_records[battler.type].reach};
         }
     }
-    std::array<ReinforcementFootprint, AREA_FORMATION_PARTY_COUNT> party{};
-    size_t party_count = 0U;
+    return count;
+}
+
+static size_t
+CollectPlacementParty(std::array<ReinforcementFootprint, AREA_FORMATION_PARTY_COUNT>& out)
+{
+    size_t count = 0U;
     const int raw_party_count =
         std::clamp<int>(g_Battle.party_count, 0, AREA_FORMATION_PARTY_COUNT);
     for (int i = 0; i < raw_party_count; ++i)
@@ -1140,23 +1155,42 @@ static void MaybeQueueScalingReinforcements(int slot)
         const uint8_t char_id = g_SaveData.party.order[PARTY_ORDER_BATTLE][i];
         const uint8_t reach =
             (char_id == CHAR_ID_GARR || char_id == CHAR_ID_PECO) ? kLargePartyReach : 0U;
-        party[party_count++] = {
-            g_AreaEncounterPlacement.party[i].x.fixed,
-            g_AreaEncounterPlacement.party[i].y.fixed,
-            reach,
-        };
+        out[count++] = {g_AreaEncounterPlacement.party[i].x.fixed,
+                        g_AreaEncounterPlacement.party[i].y.fixed, reach};
     }
-    std::array<ReinforcementOffset, ENCOUNTER_ENEMY_OFFSET_COUNT> enemy_offsets{};
+    return count;
+}
+
+static void CopyEncounterPlacementOffsets(
+    std::array<ReinforcementOffset, ENCOUNTER_ENEMY_OFFSET_COUNT>& enemy_offsets,
+    std::array<ReinforcementStep, ENTITY_SPAWN_SEARCH_COUNT>& spawn_offsets) noexcept
+{
     for (size_t i = 0U; i < enemy_offsets.size(); ++i)
     {
         enemy_offsets[i] = {s_EncounterEnemyOffsets[i].x, s_EncounterEnemyOffsets[i].y};
     }
-    std::array<ReinforcementStep, ENTITY_SPAWN_SEARCH_COUNT> spawn_offsets{};
     const Step2* const raw_spawn_offsets = s_EncounterSpawnOffsets;
     for (size_t i = 0U; i < spawn_offsets.size(); ++i)
     {
         spawn_offsets[i] = {raw_spawn_offsets[i].x, raw_spawn_offsets[i].y};
     }
+}
+
+static void QueueReinforcementSpawnsForSlot(int slot, int occupied, int to_queue)
+{
+    const EnemyBattler& tmpl = g_BattleEnemyBattlers[slot];
+    if (tmpl.type == GAME_NONE)
+    {
+        return;
+    }
+    const Enemy* const enemy_records = ENCOUNTER_ENEMIES;
+    std::array<ReinforcementFootprint, kMaxPlacementObstacles> obstacles{};
+    const size_t obstacle_count = CollectPlacementObstacles(slot, enemy_records, obstacles);
+    std::array<ReinforcementFootprint, AREA_FORMATION_PARTY_COUNT> party{};
+    const size_t party_count = CollectPlacementParty(party);
+    std::array<ReinforcementOffset, ENCOUNTER_ENEMY_OFFSET_COUNT> enemy_offsets{};
+    std::array<ReinforcementStep, ENTITY_SPAWN_SEARCH_COUNT> spawn_offsets{};
+    CopyEncounterPlacementOffsets(enemy_offsets, spawn_offsets);
     const ReinforcementPlacementInput input = {
         .origin_x = g_AreaEncounterPlacement.origin.x.fixed,
         .origin_y = g_AreaEncounterPlacement.origin.y.fixed,
@@ -1186,6 +1220,40 @@ static void MaybeQueueScalingReinforcements(int slot)
     for (int32_t i = 0; i < placed.placed_count; ++i)
     {
         s_queue_enemy_spawn_fn(tmpl.type, placed.positions[i].x, placed.positions[i].y);
+    }
+}
+
+static void MaybeQueueScalingReinforcements(int slot)
+{
+    if (s_reinforcements_queued_for_battle || s_queue_enemy_spawn_fn == nullptr ||
+        (s_options.monster_level_scaling <= sc::kAreaScalingOff &&
+         s_options.world_tier <= sc::kWorldTierNeutral))
+    {
+        return;
+    }
+    if (g_Battle.encounter != BATTLE_ENC_RANDOM)
+    {
+        s_reinforcements_queued_for_battle = true;
+        return;
+    }
+    if (slot < 0 || slot >= BATTLE_ENEMY_SLOT_COUNT || EnemyNativeLevelBaseline(slot, 1) <= 0)
+    {
+        return;
+    }
+    s_reinforcements_queued_for_battle = true;
+    const int extra = sc::ComputeScalingReinforcementCount(
+        s_options.monster_level_scaling, s_options.monster_level_offset,
+        s_options.monster_level_target, PartyAverageLevel(), s_options.world_tier);
+    if (extra <= 0)
+    {
+        return;
+    }
+    const int occupied =
+        std::max({CountInitialEncounterEnemies(), static_cast<int>(g_Battle.enemy_count), 1});
+    const int to_queue = std::min(extra, BATTLE_ENEMY_SLOT_COUNT - occupied);
+    if (to_queue > 0)
+    {
+        QueueReinforcementSpawnsForSlot(slot, occupied, to_queue);
     }
 }
 
@@ -2347,16 +2415,48 @@ static int32_t SpellCritRngBonusPct() noexcept
 
 static uint64_t NextSpellCritRoll(int actor, int target) noexcept
 {
-    uint64_t z = s_spell_crit_rng + kSpellCritWeyl + (static_cast<uint64_t>(g_FrameCount) << 32U) +
-                 (static_cast<uint64_t>(static_cast<uint32_t>(actor)) << 16U) +
-                 (static_cast<uint64_t>(static_cast<uint32_t>(target)) << 8U) +
+    uint64_t z = s_spell_crit_rng + kSpellCritWeyl +
+                 (static_cast<uint64_t>(g_FrameCount) << kSpellCritFrameShift) +
+                 (static_cast<uint64_t>(static_cast<uint32_t>(actor)) << kSpellCritActorShift) +
+                 (static_cast<uint64_t>(static_cast<uint32_t>(target)) << kSpellCritTargetShift) +
                  static_cast<uint64_t>(static_cast<uint32_t>(s_active_action.id)) +
                  (++s_spell_crit_seq);
     s_spell_crit_rng = z;
-    z = (z ^ (z >> 30U)) * kSpellCritMul1;
-    z = (z ^ (z >> 27U)) * kSpellCritMul2;
-    z = z ^ (z >> 31U);
+    z = (z ^ (z >> kSpellCritMixShift1)) * kSpellCritMul1;
+    z = (z ^ (z >> kSpellCritMixShift2)) * kSpellCritMul2;
+    z = z ^ (z >> kSpellCritMixShift3);
     return z % static_cast<uint64_t>(sc::kPercent);
+}
+
+static int64_t MaybeApplySpellCrit(int64_t scaled, sc::AbilityScaleCategory category,
+                                   sc::AbilityStatAxis primary_axis, int actor, int target,
+                                   const sc::CombatantSnapshot& atk,
+                                   const sc::CombatantSnapshot& def) noexcept
+{
+    if (scaled <= 0 || s_options.spell_crit_percent <= 0 ||
+        !IsSpellCritEligible(category, primary_axis))
+    {
+        return scaled;
+    }
+    const Stats* const atk_stats = BattlerStatsFor(actor);
+    const int32_t caster_phys_crit =
+        atk_stats != nullptr ? static_cast<int32_t>(atk_stats->critical_chance) : 0;
+    const int32_t chance = sc::EvalSpellCritChancePct({
+        .base_pct = s_options.spell_crit_percent,
+        .caster_int = atk.intelligence,
+        .target_int = def.intelligence,
+        .caster_phys_crit = caster_phys_crit,
+        .is_party = atk.is_party,
+        .curve = ActiveScaleCurve(),
+        .rng_bonus_pct = SpellCritRngBonusPct(),
+    });
+    if (chance >= sc::kPercent ||
+        (chance > 0 && NextSpellCritRoll(actor, target) < static_cast<uint64_t>(chance)))
+    {
+        s_last_hit_spell_crit = true;
+        return sc::ApplySpellCritDamage(scaled);
+    }
+    return scaled;
 }
 
 static int64_t ApplyAbilityHitHpScaling(int64_t value, int actor, int target) noexcept
@@ -2379,7 +2479,7 @@ static int64_t ApplyAbilityHitHpScaling(int64_t value, int actor, int target) no
                                           ? SnapshotCombatant(target)
                                           : sc::CombatantSnapshot{};
     const std::optional<ScaledEnemyLevel> enemy = QueryScaledEnemy(actor);
-    int64_t scaled = sc::ScaleAbilityDamage({
+    const int64_t scaled = sc::ScaleAbilityDamage({
         .value = value,
         .category = category,
         .attacker = atk.ToStatBlock(),
@@ -2397,29 +2497,7 @@ static int64_t ApplyAbilityHitHpScaling(int64_t value, int actor, int target) no
         .extra_edge_pct = ExtraPlayerEdgePct(),
         .comeback_pct = ComebackBonusForSlot(actor),
     });
-    if (scaled > 0 && s_options.spell_crit_percent > 0 &&
-        IsSpellCritEligible(category, primary_axis))
-    {
-        const Stats* atk_stats = BattlerStatsFor(actor);
-        const int32_t caster_phys_crit =
-            atk_stats != nullptr ? static_cast<int32_t>(atk_stats->critical_chance) : 0;
-        const int32_t chance = sc::EvalSpellCritChancePct({
-            .base_pct = s_options.spell_crit_percent,
-            .caster_int = atk.intelligence,
-            .target_int = def.intelligence,
-            .caster_phys_crit = caster_phys_crit,
-            .is_party = atk.is_party,
-            .curve = ActiveScaleCurve(),
-            .rng_bonus_pct = SpellCritRngBonusPct(),
-        });
-        if (chance >= sc::kPercent ||
-            (chance > 0 && NextSpellCritRoll(actor, target) < static_cast<uint64_t>(chance)))
-        {
-            scaled = sc::ApplySpellCritDamage(scaled);
-            s_last_hit_spell_crit = true;
-        }
-    }
-    return scaled;
+    return MaybeApplySpellCrit(scaled, category, primary_axis, actor, target, atk, def);
 }
 
 static int64_t HandleHitHpHook(int64_t value, va_list context)

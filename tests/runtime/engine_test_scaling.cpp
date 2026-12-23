@@ -488,6 +488,11 @@ void CheckUnifiedEnemyStatExponents()
                               .base_level = 10,
                               .effective_level = 40,
                               .at_sentinel = true}) == 65535);
+}
+
+void CheckSpellCritChanceAndDamage()
+{
+    namespace sc = runtime::detail;
     // Spell crit chance and 1.5x damage cap rules.
     CHECK(sc::EvalSpellCritChancePct({.base_pct = 0, .caster_int = 200, .is_party = true}) == 0);
     CHECK(sc::EvalSpellCritChancePct({.base_pct = 100, .caster_int = 1, .is_party = false}) == 100);
@@ -703,6 +708,7 @@ void CheckBossAbilityAndRewardScaling()
 void CheckCompleteScalingArchitecture()
 {
     CheckUnifiedEnemyStatExponents();
+    CheckSpellCritChanceAndDamage();
     CheckClosedLoopOpposedFactors();
     CheckTypedAbilityAndHealEntrypoints();
     CheckTypedItemAndWorldEntrypoints();
@@ -1129,6 +1135,10 @@ void CheckModernPresetCustomTransitions()
     custom.cheats.magic_int_scaling = 125;
     custom.cheats.spell_crit_percent = 0;
     CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
+}
+
+void CheckPresetSpellCritDefaults()
+{
     // Verify preset spell_crit_percent values.
     Settings pcheck{};
     ApplyGameplayPreset(pcheck, static_cast<int>(GameplayPreset::Vanilla));
@@ -1165,6 +1175,7 @@ void CheckGameplayPresets()
     }
 
     CheckModernPresetCustomTransitions();
+    CheckPresetSpellCritDefaults();
 
     Settings untouched{};
     untouched.cheats.fast_run_speed = 175;

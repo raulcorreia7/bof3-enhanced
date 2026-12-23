@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -145,10 +146,11 @@ bool ParseOptionalColorGroup(const toml::table& root, std::string_view table_nam
     {
         return false;
     }
+    const std::span color_fields(kOptionalColorFields);
     for (const auto& [k, node] : *tbl)
     {
-        const auto match = std::ranges::find(kOptionalColorFields, k.str(), &PaletteField::key);
-        if (match == kOptionalColorFields.end())
+        const auto match = std::ranges::find(color_fields, k.str(), &PaletteField::key);
+        if (match == color_fields.end())
         {
             return false;
         }
@@ -172,11 +174,13 @@ bool ParseOptionalTokens(const toml::table& root, ui::UITheme& out)
     {
         return false;
     }
+    const std::span float_fields(kFloatFields);
+    const std::span color_fields(kOptionalColorFields);
     for (const auto& [k, node] : *tbl)
     {
         (void)node;
-        const auto f_it = std::ranges::find(kFloatFields, k.str(), &FloatField::key);
-        if (f_it != kFloatFields.end())
+        const auto f_it = std::ranges::find(float_fields, k.str(), &FloatField::key);
+        if (f_it != float_fields.end())
         {
             if (!ParseOptionalFloat(*tbl, *f_it, out))
             {
@@ -184,8 +188,8 @@ bool ParseOptionalTokens(const toml::table& root, ui::UITheme& out)
             }
             continue;
         }
-        const auto c_it = std::ranges::find(kOptionalColorFields, k.str(), &PaletteField::key);
-        if (c_it == kOptionalColorFields.end() || !ParseRgbField(*tbl, c_it->key, out.*c_it->color))
+        const auto c_it = std::ranges::find(color_fields, k.str(), &PaletteField::key);
+        if (c_it == color_fields.end() || !ParseRgbField(*tbl, c_it->key, out.*c_it->color))
         {
             return false;
         }
@@ -264,11 +268,12 @@ bool ParseOptionalTextures(const toml::table& root, ui::UITheme& out)
         return false;
     }
     auto overrides = std::make_shared<ui::ThemeSpriteOverrides>();
+    const std::span texture_fields(kTextureFields);
     for (const auto& [k, node] : *tbl)
     {
         (void)node;
-        const auto spec = std::ranges::find(kTextureFields, k.str(), &TextureFieldSpec::key);
-        if (spec == kTextureFields.end())
+        const auto spec = std::ranges::find(texture_fields, k.str(), &TextureFieldSpec::key);
+        if (spec == texture_fields.end())
         {
             return false;
         }
