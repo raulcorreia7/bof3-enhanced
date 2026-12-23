@@ -104,7 +104,8 @@ class AndroidBuildTest(unittest.TestCase):
             'android:required="false"',
             manifest,
         )
-        self.assertNotIn("glEsVersion", manifest)
+        self.assertIn('android:hardwareAccelerated="true"', manifest)
+        self.assertIn('android:glEsVersion="0x00030000" android:required="false"', manifest)
         self.assertEqual(manifest.count('android:resizeableActivity="true"'), 2)
         self.assertNotIn("EDITION", manifest)
 

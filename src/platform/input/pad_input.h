@@ -91,6 +91,8 @@ enum class FingerPhase : std::uint8_t
     Up,
 };
 
+[[nodiscard]] bool IsTouchFirstPlatform() noexcept;
+
 class TouchInput
 {
 public:

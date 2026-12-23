@@ -721,6 +721,13 @@ TickPacingPolicy ResolveTickPacingPolicy(const Session& app, const LoadingTurboP
     return {};
 }
 
+bool IsImmediateLoadingTransition(const Session& app) noexcept
+{
+    return app.game != nullptr &&
+           ((app.game->loading_title != nullptr && app.game->loading_title()) ||
+            (app.game->is_loading_transition != nullptr && app.game->is_loading_transition()));
+}
+
 class IHost
 {
 public:
@@ -740,6 +747,13 @@ public:
     virtual runtime::Pads PollInput(Session& app) = 0;
 
     virtual void AfterStep(const runtime::VBlankStep& /*step*/) {}
+
+    [[nodiscard]] virtual bool ShouldBreakLoadingBatch(const Session& /*app*/) const
+    {
+        return false;
+    }
+
+    virtual void OnLoadingBatchExited() {}
 
     virtual FrameSample Present(Session& app, unsigned vblanks,
                                 const runtime::VBlankStep& step) = 0;
@@ -854,18 +868,7 @@ public:
         {
             app.overlay.PollFastForward(m_router);
         }
-        const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
-        const bool cd_loading =
-            psx::IsCdDataLoading() || (app.game != nullptr && app.game->loading_title != nullptr &&
-                                       app.game->loading_title());
-        // Debounce transient battle/spell CD reads (<8 ticks) so short asset loads never trigger
-        // loading_turbo speedups or audio hiccups.
-        constexpr unsigned kLoadingTurboDebounceTicks = 8U;
-        m_cd_loading_streak =
-            cd_loading ? std::min(m_cd_loading_streak + 1U, kLoadingTurboDebounceTicks) : 0U;
-        const bool sustained_load = m_cd_loading_streak >= kLoadingTurboDebounceTicks;
-        m_loading_turbo =
-            m_loading_controller.Plan(perf.loading_turbo, sustained_load, false, input_done);
+        const bool trace_loading = UpdateLoadingTurbo(app, input_done);
         m_pacing = ResolveTickPacingPolicy(app, m_loading_turbo);
         SyncFastForwardVsync(app, true);
         const int motion_mode = EffectiveMotionMode(app);
@@ -880,9 +883,17 @@ public:
         UpdateAudioFactor(std::chrono::steady_clock::now());
         TracePlanEvent(m_pacing.speed, m_pacing.uncapped_sim,
                        m_pacing.mode == TickPacingMode::LoadingTurbo, m_audio_factor,
-                       m_plan.vblanks, should_sleep, cd_loading);
+                       m_plan.vblanks, should_sleep, trace_loading);
         return m_plan.vblanks;
     }
+
+    [[nodiscard]] bool ShouldBreakLoadingBatch(const Session& app) const override
+    {
+        return m_pacing.mode == TickPacingMode::LoadingTurbo &&
+               !IsImmediateLoadingTransition(app) && !psx::IsCdDataLoading();
+    }
+
+    void OnLoadingBatchExited() override { m_loading_turbo.skip_present = false; }
 
     runtime::Pads PollInput(Session& app) override
     {
@@ -975,6 +986,22 @@ public:
     [[nodiscard]] double AudioDecimation() const override { return m_audio_factor; }
 
 private:
+    bool UpdateLoadingTurbo(const Session& app, std::chrono::steady_clock::time_point input_done)
+    {
+        const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
+        const bool immediate_transition = IsImmediateLoadingTransition(app);
+        const bool cd_loading = psx::IsCdDataLoading();
+        // Debounce transient battle/spell CD reads (<2 ticks) so short audio/SFX reads never
+        // trigger loading_turbo speedups while real CD loads turbo within 33 ms.
+        constexpr unsigned kLoadingTurboDebounceTicks = 2U;
+        m_cd_loading_streak =
+            cd_loading ? std::min(m_cd_loading_streak + 1U, kLoadingTurboDebounceTicks) : 0U;
+        const bool sustained_cd_load = m_cd_loading_streak >= kLoadingTurboDebounceTicks;
+        m_loading_turbo = m_loading_controller.Plan(
+            perf.loading_turbo, immediate_transition || sustained_cd_load, false, input_done);
+        return immediate_transition || cd_loading;
+    }
+
     void UpdateAudioFactor(std::chrono::steady_clock::time_point now)
     {
         if (m_pacing.silence_audio)
@@ -1206,6 +1233,29 @@ private:
         return step_pads;
     }
 
+    bool FinishVBlankStep(runtime::VBlankStep& step, bool& any_presented)
+    {
+        if (m_app.overlay.ProcessPendingSaveState())
+        {
+            m_app.next_flight_snapshot_frame = 0;
+            step.vsync = m_app.machine->VSync();
+            step.frame = m_app.machine->FrameCount();
+            m_app.vsyncs = static_cast<std::int64_t>(step.vsync);
+            m_app.frame = step.frame;
+            any_presented = true;
+            return true;
+        }
+        m_app.overlay.StepPendingCardSave();
+        if (m_host.ShouldBreakLoadingBatch(m_app))
+        {
+            m_host.OnLoadingBatchExited();
+            // Ensure the ready frame renders immediately after leaving loading turbo.
+            any_presented = true;
+            return true;
+        }
+        return false;
+    }
+
     bool StepVBlanks(unsigned vblanks, runtime::VBlankStep& step)
     {
         CORE_ZONE_SCOPED_N("Session::StepVBlanks");
@@ -1239,17 +1289,10 @@ private:
                 step.presented = any_presented;
                 return false;
             }
-            if (m_app.overlay.ProcessPendingSaveState())
+            if (FinishVBlankStep(step, any_presented))
             {
-                m_app.next_flight_snapshot_frame = 0;
-                step.vsync = m_app.machine->VSync();
-                step.frame = m_app.machine->FrameCount();
-                m_app.vsyncs = static_cast<std::int64_t>(step.vsync);
-                m_app.frame = step.frame;
-                any_presented = true;
                 break;
             }
-            m_app.overlay.StepPendingCardSave();
         }
         step.presented = any_presented;
         m_host.AfterStep(step);

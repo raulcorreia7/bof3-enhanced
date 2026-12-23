@@ -1604,7 +1604,8 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .shaft_strength = 0.40F,
              .fog_density = 0.12F,
              .fog_color = 0x2A1F18U,
-             .environment_light = true,
+             .ambient_particles = false,
+             .environment_light = false,
          }},
         {"torch",
          RenderAtmosphereOverride{
@@ -1779,13 +1780,11 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .ao_strength = 0.60F,
              .rim_strength = 0.44F,
              .shaft_strength = 0.12F,
-             .fog_density = 0.24F,
-             .fog_color = 0x1D2640U,
-             .ambient_color = 0x1D2640U,
+             .fog_density = 0.0F,
              .key_color = 0xFF9E44U,
-             .weather = 1,
-             .ambient_particles = true,
-             .environment_light = true,
+             .weather = 0,
+             .ambient_particles = false,
+             .environment_light = false,
          }},
     }};
 

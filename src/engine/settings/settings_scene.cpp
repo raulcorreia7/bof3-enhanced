@@ -21,7 +21,7 @@ int NormalizeHUDOpacity(std::int64_t raw)
 }
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-constexpr std::array<ChoiceOption, 13> kSceneChoices = {{
+constexpr std::array<ChoiceOption, 12> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
     {"hd2d", "2D HD", 2, "hd2d_warm"},
@@ -30,11 +30,10 @@ constexpr std::array<ChoiceOption, 13> kSceneChoices = {{
     {"thunderstorm", "Thunderstorm", 5},
     {"chrysm_sanctum", "Chrysm Sanctum", 6},
     {"cinematic_gi", "Cinematic GI", 7},
-    {"christmas", "Christmas", 8},
-    {"night", "Night", 9},
-    {"dusk", "Golden Hour", 10},
-    {"rainy", "Rainy Evening", 11},
-    {"custom", "Custom", 12},
+    {"night", "Night", 8},
+    {"dusk", "Golden Hour", 9},
+    {"rainy", "Rainy Evening", 10},
+    {"custom", "Custom", 11},
 }};
 #else
 constexpr std::array<ChoiceOption, 8> kSceneChoices = {{
@@ -141,48 +140,46 @@ struct ScenePreset
 };
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-constexpr std::array<ScenePreset, 12> kScenePresets = {{
+constexpr std::array<ScenePreset, 11> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
-    // 1: Crisp HD, clean low-overhead half-res GI + bilateral AO + surface detail.
-    {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, false, 2, 0, 2, 0, 0, 0, 0},
-    // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, water and surface detail.
-    {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 2, 0, 2, 0, 0, 0, 0},
-    // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, water, detail and sheen.
-    {3, 65, 80, 80, 0, 0, 0, 0, 0, 2, 1, 1, false, 2, 0, 2, 0, 1, 0, 0},
+    // 1: Crisp HD, restrained in-world light sources with all extra FX off.
+    {1, 50, 70, 60, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
+    // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, and surface detail.
+    {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 2, 0, 0, 0, 0},
+    // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, detail, and sheen.
+    {3, 65, 80, 80, 0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0, 1, 0, 0},
     // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
-    {4, 75, 90, 85, 7, 0, 5, 2, 0, 4, 2, 2, true, 2, 0, 2, 2, 0, 2, 2},
+    {4, 75, 90, 85, 7, 0, 5, 2, 0, 4, 2, 2, true, 0, 0, 2, 2, 0, 2, 2},
     // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
-    {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 2, 0, 2, 2, 2, 0, 2},
+    {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 0, 0, 2, 2, 2, 0, 2},
     // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
-    {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 2, 0, 2, 2, 2, 2, 2},
+    {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 0, 0, 2, 2, 2, 2, 2},
     // 7: Cinematic GI, energy-conserving GI + 20-minute solar day/night cycle.
-    {3, 80, 95, 85, 6, 0, 3, 0, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
-    // 8: Christmas, crisp winter light + world-anchored snow + subtle mist.
-    {3, 70, 85, 75, 2, 3, 2, 2, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
-    // 9: Night, moonlit Oklab night + fireflies + soft mist.
-    {3, 75, 90, 80, 4, 1, 0, 2, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
-    // 10: Golden Hour, warm sunset + drifting petals & leaves.
-    {3, 75, 90, 85, 7, 4, 1, 0, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
-    // 11: Rainy Evening, twilight rain streaks + cool tone + mist.
-    {3, 70, 85, 80, 3, 2, 2, 2, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
+    {3, 80, 95, 85, 6, 0, 3, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
+    // 8: Night, moonlit Oklab night + fireflies + soft mist.
+    {3, 75, 90, 80, 4, 1, 0, 2, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
+    // 9: Golden Hour, warm sunset + drifting petals & leaves.
+    {3, 75, 90, 85, 7, 4, 1, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
+    // 10: Rainy Evening, twilight rain streaks + cool tone + mist.
+    {3, 70, 85, 80, 3, 2, 2, 2, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
 }};
 #else
 constexpr std::array<ScenePreset, 7> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
-    // 1: Crisp HD, clean low-overhead half-res GI + bilateral AO + surface detail.
-    {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, false, 2, 0, 2, 0, 0, 0, 0},
-    // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, water and surface detail.
-    {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 2, 0, 2, 0, 0, 0, 0},
-    // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, water, detail and sheen.
-    {3, 65, 80, 80, 0, 0, 0, 0, 0, 2, 1, 1, false, 2, 0, 2, 0, 1, 0, 0},
+    // 1: Crisp HD, restrained in-world light sources with all extra FX off.
+    {1, 50, 70, 60, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
+    // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, and surface detail.
+    {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 2, 0, 0, 0, 0},
+    // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, detail, and sheen.
+    {3, 65, 80, 80, 0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0, 1, 0, 0},
     // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
-    {4, 75, 90, 85, 7, 0, 5, 2, 0, 4, 2, 2, true, 2, 0, 2, 2, 0, 2, 2},
+    {4, 75, 90, 85, 7, 0, 5, 2, 0, 4, 2, 2, true, 0, 0, 2, 2, 0, 2, 2},
     // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
-    {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 2, 0, 2, 2, 2, 0, 2},
+    {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 0, 0, 2, 2, 2, 0, 2},
     // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
-    {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 2, 0, 2, 2, 2, 2, 2},
+    {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 0, 0, 2, 2, 2, 2, 2},
 }};
 #endif
 
@@ -322,7 +319,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .save_in_bulk = false,
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
         .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, "
-                "HD-2D Diorama, Thunderstorm, Chrysm Sanctum, Cinematic GI, Christmas, Night, "
+                "HD-2D Diorama, Thunderstorm, Chrysm Sanctum, Cinematic GI, Night, "
                 "Golden Hour, Rainy Evening, or Custom). Vanilla switches every effect off.",
 #else
         .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, "

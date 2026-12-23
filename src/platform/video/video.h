@@ -525,6 +525,7 @@ struct VulkanDeviceProfile
     std::uint32_t api_major = 1U;
     std::uint32_t api_minor = 0U;
     VulkanDeviceFeatures features{};
+    bool use_vulkan_options = true;
 };
 
 struct GpuFeatureCapabilities
