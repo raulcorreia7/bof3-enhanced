@@ -529,7 +529,7 @@ class ReleasePackagingTest(unittest.TestCase):
             self.assertNotIn("flavor", triggers["workflow_dispatch"]["inputs"])
             chk = yaml.safe_load((wf_dir / "check.yml").read_text(encoding="utf-8"))
             self.assertIn("concurrency", chk)
-            self.assertIn("linux-static", chk["jobs"])
+            self.assertIn("linux-checks", chk["jobs"])
 
     @unittest.skipIf(yaml is None, "PyYAML required to inspect workflow matrices")
     def test_release_targets_have_build_and_test_presets(self) -> None:

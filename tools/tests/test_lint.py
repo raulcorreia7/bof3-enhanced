@@ -47,11 +47,11 @@ class LintSelectionTests(unittest.TestCase):
     def test_indirect_or_ambiguous_changes_run_full_lint(self):
         all_sources, _ = lint.select_sources(self.build)
         for changed in (
-            ["src/shared.h"],
             ["CMakeLists.txt"],
-            ["src/deleted.cpp"],
-            ["src/old.cpp", "src/new.cpp"],
+            ["cmake/Options.cmake"],
+            [".clang-tidy"],
             ["tools/lint.py"],
+            ["src/deleted.h"],
             [],
             [""],
         ):
@@ -59,6 +59,33 @@ class LintSelectionTests(unittest.TestCase):
                 sources, filtered = lint.select_sources(self.build, changed)
                 self.assertFalse(filtered)
                 self.assertEqual(sources, all_sources)
+
+    def test_changed_header_selects_only_dependent_translation_units(self):
+        (self.root / "src/inner.h").write_text("#pragma once\ninline int kInner = 1;\n")
+        (self.root / "src/outer.h").write_text('#pragma once\n#include "inner.h"\n')
+        (self.root / "src/a.cpp").write_text('#include "outer.h"\n')
+        (self.root / "src/new.cpp").write_text('#include "inner.h"\n')
+        sources, filtered = lint.select_sources(self.build, ["src/inner.h"])
+        self.assertTrue(filtered)
+        self.assertEqual(
+            sources,
+            sorted((str(self.root / "src/a.cpp"), str(self.root / "src/new.cpp"))),
+        )
+
+    def test_non_cpp_changes_select_zero_sources(self):
+        sources, filtered = lint.select_sources(
+            self.build, [".github/workflows/check.yml", "docs/ci.md"]
+        )
+        self.assertTrue(filtered)
+        self.assertEqual(sources, [])
+        with patch.object(lint, "clang_tidy") as resolve:
+            self.assertEqual(
+                lint.run_lint(
+                    self.build, jobs=1, changed=[".github/workflows/check.yml", "docs/ci.md"]
+                ),
+                0,
+            )
+            resolve.assert_not_called()
 
     def test_changed_translation_unit_missing_from_database_runs_full_lint(self):
         (self.root / "src/unlisted.cpp").write_text("// unlisted source\n")
@@ -245,6 +272,43 @@ class LintSelectionTests(unittest.TestCase):
             self.assertEqual(lint.run_lint(self.build, jobs=1, use_cache=True), 0)
             self.assertEqual(run.call_count, 1)
             self.assertEqual(run.call_args.args[0][-1], str(self.root / "src/a.cpp"))
+
+    def test_cache_is_portable_across_executable_paths(self) -> None:
+        with (
+            patch.dict(os.environ, {"CLANG_TIDY_VERSION": "20.1.0"}, clear=False),
+            patch.object(lint, "clang_tidy", return_value="/tmp/uv-a/clang-tidy"),
+            patch.object(
+                lint.subprocess,
+                "run",
+                return_value=subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+            ) as run,
+        ):
+            self.assertEqual(lint.run_lint(self.build, jobs=1, use_cache=True), 0)
+            self.assertEqual(run.call_count, 4)
+
+        with (
+            patch.dict(os.environ, {"CLANG_TIDY_VERSION": "20.1.0"}, clear=False),
+            patch.object(lint, "clang_tidy", return_value="/tmp/uv-b/clang-tidy"),
+            patch.object(
+                lint.subprocess,
+                "run",
+                return_value=subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+            ) as run,
+        ):
+            self.assertEqual(lint.run_lint(self.build, jobs=1, use_cache=True), 0)
+            self.assertEqual(run.call_count, 0)
+
+        with (
+            patch.dict(os.environ, {"CLANG_TIDY_VERSION": "21.0.0"}, clear=False),
+            patch.object(lint, "clang_tidy", return_value="/tmp/uv-b/clang-tidy"),
+            patch.object(
+                lint.subprocess,
+                "run",
+                return_value=subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+            ) as run,
+        ):
+            self.assertEqual(lint.run_lint(self.build, jobs=1, use_cache=True), 0)
+            self.assertEqual(run.call_count, 4)
 
 
 if __name__ == "__main__":

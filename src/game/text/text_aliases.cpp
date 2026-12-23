@@ -1,6 +1,7 @@
 #include "game/text/text_aliases.h"
 
 #include <array>
+#include <cstddef>
 #include <format>
 #include <string>
 #include <string_view>
@@ -16,6 +17,15 @@ struct SuffixAlias
     std::string_view suffix;
     std::string_view alias;
 };
+
+constexpr std::array<std::string_view, 6> kGameEmiPrefixes{{
+    "game.item.",
+    "game.vital_item.",
+    "game.weapon.",
+    "game.armor.",
+    "game.accessory.",
+    "game.ability.",
+}};
 
 constexpr std::array<SuffixAlias, 8> kFixedAliases{{
     {".items", "game.item"},
@@ -136,14 +146,10 @@ std::vector<std::string> ArchiveSemanticPrefixes(std::string_view archive_path)
     std::vector<std::string> out;
     if (upper_or_lower.ends_with("game.emi"))
     {
-        out.emplace_back("game.item.");
-        out.emplace_back("game.vital_item.");
-        out.emplace_back("game.weapon.");
-        out.emplace_back("game.armor.");
-        out.emplace_back("game.accessory.");
-        out.emplace_back("game.ability.");
-        return out;
+        return {kGameEmiPrefixes.begin(), kGameEmiPrefixes.end()};
     }
+    constexpr std::size_t kMaxArchivePrefixes = 7U;
+    out.reserve(kMaxArchivePrefixes);
     if (upper_or_lower.ends_with("status.emi") || upper_or_lower.ends_with("start.emi"))
     {
         out.emplace_back("game.character.");
