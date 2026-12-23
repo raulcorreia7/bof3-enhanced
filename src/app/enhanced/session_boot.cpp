@@ -21,6 +21,7 @@
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
+#include "engine/feedback/visual_feedback.h"
 #include "engine/input/keybindings.h"
 #include "engine/perf_loading.h"
 #include "engine/saves/saves.h"
@@ -1252,25 +1253,33 @@ void BeginCrashBackupSession(Session& app)
 
 void ApplySceneLightingFilters(const VideoFilterState& state)
 {
-    platform::SetSceneLighting(state.radiance_cascades, state.soft_shadows,
-                               {
-                                   .light_intensity = state.light_intensity,
-                                   .light_reach = state.light_reach,
-                                   .shadow_strength = state.shadow_strength,
-                                   .ambient_occlusion = state.ambient_occlusion,
-                                   .rim_lighting = state.rim_lighting,
-                                   .light_shafts = state.light_shafts,
-                                   .radiance_all_lighting = state.radiance_all_lighting,
-                                   .contact_shadows = state.contact_shadows,
-                                   .pbr_micro_relief = state.pbr_micro_relief,
-                                   .dynamic_caustics = state.dynamic_caustics,
-                                   .spell_impact_fx = state.spell_impact_fx,
-                                   .sprite_lighting = state.sprite_lighting,
-                                   .spell_geometry_polish = state.spell_geometry_polish,
-                                   .gi_bounce = state.gi_bounce,
-                                   .character_micro_fx = state.character_micro_fx,
-                                   .reactive_world_light = state.reactive_world_light,
-                               });
+    platform::SetSceneLighting(
+        state.radiance_cascades, state.soft_shadows,
+        {
+            .light_intensity = state.light_intensity,
+            .light_reach = state.light_reach,
+            .shadow_strength = state.shadow_strength,
+            .ambient_occlusion = state.ambient_occlusion,
+            .rim_lighting = state.rim_lighting,
+            .light_shafts = state.light_shafts,
+            .radiance_all_lighting = state.radiance_all_lighting,
+            .contact_shadows = state.contact_shadows,
+            .pbr_micro_relief = state.pbr_micro_relief,
+            .dynamic_caustics = state.dynamic_caustics,
+            .spell_impact_fx = state.spell_impact_fx,
+            .sprite_lighting = state.sprite_lighting,
+            .spell_geometry_polish = state.spell_geometry_polish,
+            .gi_bounce = state.gi_bounce,
+            .character_micro_fx = state.character_micro_fx,
+            .reactive_world_light = state.reactive_world_light,
+            .pbr_shading = state.pbr_shading,
+            .shadow_maps = state.shadow_maps,
+            .battle_modern_fx = state.battle_modern_fx,
+            .experimental_pbr_mode = state.experimental_pbr_mode,
+            .experimental_shadow_mode = state.experimental_shadow_mode,
+            .experimental_spell_aura_mode = state.experimental_spell_aura_mode,
+            .yoshikawa_style = state.yoshikawa_style,
+        });
 }
 
 void ApplyVideoFilters(const VideoFilterState& state)
@@ -1295,6 +1304,8 @@ void ApplyVideoFilters(const VideoFilterState& state)
         .depth_fog = state.depth_fog,
         .surface_sheen = state.surface_sheen,
         .spell_particles = state.spell_particles,
+        .combat_particles = state.combat_particles,
+        .status_aura_fx = state.status_aura_fx,
     });
     platform::SetPostEffects({
         .bloom = state.bloom,
@@ -1340,6 +1351,13 @@ void BindVideoAudioFeatureCallbacks(Session& app)
     // Keep the extra columns available before the overlay pauses native drawing.
     platform::KeepWidescreenOverscan(!app.options.vanilla && !app.options.headless);
     platform::SetWeatherVanillaDisabled(app.options.vanilla);
+    platform::SetRenderImpulsesEnabled(!app.options.vanilla);
+    platform::SetSustainedAuraCallback(app.options.vanilla ? nullptr
+                                                           : &runtime::EmitSustainedBattleAuras);
+    if (app.options.vanilla)
+    {
+        platform::ClearBattleImpactPulses();
+    }
     platform::SetBattleOcclusionReveal(
         app.options.vanilla
             ? platform::BattleOcclusionMode::Off

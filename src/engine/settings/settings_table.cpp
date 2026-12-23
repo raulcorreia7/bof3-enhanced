@@ -957,6 +957,15 @@ void ClearSceneVisualEffects(Settings& settings) noexcept
     settings.character_micro_fx = 0;
     settings.transition_polish = 0;
     settings.reactive_world_light = 0;
+    settings.pbr_shading = 0;
+    settings.shadow_maps = 0;
+    settings.combat_particles = 0;
+    settings.status_aura_fx = 0;
+    settings.battle_modern_fx = 0;
+    settings.experimental_pbr_mode = 0;
+    settings.experimental_shadow_mode = 0;
+    settings.experimental_spell_aura_mode = 0;
+    settings.yoshikawa_style = 0;
     settings.footstep_particles = 0;
 }
 

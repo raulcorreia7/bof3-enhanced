@@ -1203,6 +1203,15 @@ struct GPUPresentConfig
     bool render_overrides_any = false;
     BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Silhouette;
     PendingBattleReveal pending_battle_reveal{};
+    SustainedAuraCallback sustained_aura_cb = nullptr;
+    std::uint64_t last_micro_tick = 0U;
+    std::int16_t last_micro_foot_x = 0;
+    std::int16_t last_micro_foot_y = 0;
+    bool micro_foot_valid = false;
+    float last_weather_cam_x = 0.0F;
+    float last_weather_cam_y = 0.0F;
+    std::uint16_t last_weather_area_id = 0xFFFFU;
+    bool cam_delta_valid = false;
 
     [[nodiscard]] RadianceLightMode LightMode() const noexcept
     {
@@ -1241,7 +1250,8 @@ struct GPUPresentConfig
         return LightingEnabled() || post_aa_mode != PostAaMode::None || post_effects.Enabled() ||
                dither_setting == static_cast<int>(DitherMode::Deband) ||
                layer_isolation_debug != LayerIsolationDebugMode::Composite ||
-               HasActiveWeatherParticles();
+               HasActiveWeatherParticles(environment[0].area_id) ||
+               HasActiveWeatherParticles(environment[1].area_id);
     }
 
     std::array<int, 4> glow_colors = {-1, -1, -1, -1};

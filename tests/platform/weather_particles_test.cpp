@@ -1,5 +1,9 @@
+#include "console/gpu/scene.h"
+
 #include "platform/video/quad_geometry.h"
 #include "platform/video/render_overrides.h"
+#include "platform/video/video.h"
+#include "platform/video/visual_fx_system.h"
 #include "platform/video/weather_particles.h"
 
 #include <array>
@@ -31,10 +35,11 @@ TEST_CASE("weather_particles: presets and kinds round-trip cleanly")
     }
     CHECK(!FindWeatherPreset("nonexistent_weather").has_value());
 
-    constexpr std::array<std::string_view, 14> kKinds = {
-        "rain",         "rain_splash",    "snow",       "firefly",       "ember",
-        "desert_sand",  "chrysm_sparkle", "leaf_petal", "flame_cinder",  "frost_shard",
-        "arcane_spark", "holy_mote",      "aura_mote",  "shimmer_glint",
+    constexpr std::array<std::string_view, 16> kKinds = {
+        "rain",         "rain_splash",   "snow",           "firefly",
+        "ember",        "desert_sand",   "chrysm_sparkle", "leaf_petal",
+        "flame_cinder", "frost_shard",   "arcane_spark",   "holy_mote",
+        "aura_mote",    "shimmer_glint", "light_beam",     "star_glimmer",
     };
     for (const std::string_view name : kKinds)
     {
@@ -45,6 +50,8 @@ TEST_CASE("weather_particles: presets and kinds round-trip cleanly")
             CHECK(ParticleKindName(*parsed) == name);
         }
     }
+    CHECK(FindParticleKind("beam") == ParticleKind::LightBeam);
+    CHECK(FindParticleKind("glimmer") == ParticleKind::StarGlimmer);
     CHECK(!FindParticleKind("nonexistent_kind").has_value());
 }
 
@@ -317,6 +324,285 @@ TEST_CASE("quad_geometry: FillQuadIndices fills u16/u32 and guards overflow and 
     CHECK(edge32.back() == static_cast<std::uint32_t>(kU32Max));
     CHECK(FillQuadIndices(std::span<std::uint32_t>(edge32), 1U, kU32LastValidBase + 1U) == 0U);
     CHECK(FillQuadIndices(std::span<std::uint32_t>(edge32), 1U, kU32Max) == 0U);
+}
+
+TEST_CASE("weather_particles: Oklab shift, rotated quads, camera anchor, empty-pool weather, "
+          "and top-8 widescreen lights")
+{
+    ClearWeatherModOverrides();
+    SetWeatherVanillaDisabled(false);
+    SeedWeatherParticles(777U);
+
+    // Empty-pool weather reports active and spawns particles on step.
+    SetWeatherOverride(MakeDefaultWeatherConfig(WeatherPreset::Rain, 1.0F));
+    CHECK(ActiveParticleCount() == 0U);
+    CHECK(HasActiveWeatherParticles(0U));
+    StepWeatherParticles(0.05F, 0U);
+    CHECK(ActiveParticleCount() > 0U);
+    ClearWeatherOverride();
+    ClearParticles();
+
+    // Oklab lifetime shift and alpha_scale.
+    CHECK(EmitParticles({.kind = ParticleKind::LightBeam,
+                         .layer = ParticleLayer::EffectFront,
+                         .count = 1U,
+                         .origin_x = 0.5F,
+                         .origin_y = 0.5F,
+                         .spread_x = 0.0F,
+                         .spread_y = 0.0F,
+                         .speed = 0.0F,
+                         .size = 1.0F,
+                         .life_sec = 1.0F,
+                         .color_rgb = 0xFF0000U,
+                         .end_color_rgb = 0x0080FFU,
+                         .alpha_scale = 0.5F}) == 1U);
+    StepWeatherParticles(0.5F, 0U);
+    std::array<WeatherParticleVertex, 8> verts{};
+    const std::size_t vc = FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F);
+    CHECK(vc == kVerticesPerWeatherParticle);
+    CHECK(verts[0].kind == doctest::Approx(static_cast<float>(ParticleKind::LightBeam)));
+    CHECK(verts[0].b > 0.2F);
+    CHECK(verts[0].a < 0.4F);
+    ClearParticles();
+
+    // Velocity-aligned rotated quad produces non-axis-aligned corners.
+    CHECK(EmitParticles({.kind = ParticleKind::ShimmerGlint,
+                         .count = 1U,
+                         .origin_x = 0.5F,
+                         .origin_y = 0.5F,
+                         .spread_x = 0.0F,
+                         .spread_y = 0.0F,
+                         .speed = 0.5F,
+                         .life_sec = 1.0F,
+                         .dir_angle_rad = 0.785398F,
+                         .cone_half_angle_rad = 0.0F,
+                         .velocity_aligned = true}) == 1U);
+    StepWeatherParticles(0.05F, 0U);
+    CHECK(FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F) ==
+          kVerticesPerWeatherParticle);
+    CHECK(verts[kQuadCornerTL].x != doctest::Approx(verts[kQuadCornerBL].x));
+    ClearParticles();
+
+    // world_anchored particles shift opposite camera pan; screen-anchored particles do not.
+    CHECK(EmitParticles({.kind = ParticleKind::StarGlimmer,
+                         .layer = ParticleLayer::Effect,
+                         .count = 1U,
+                         .origin_x = 0.5F,
+                         .origin_y = 0.5F,
+                         .spread_x = 0.0F,
+                         .spread_y = 0.0F,
+                         .speed = 0.0F,
+                         .life_sec = 2.0F,
+                         .world_anchored = true}) == 1U);
+    CHECK(EmitParticles({.kind = ParticleKind::AuraMote,
+                         .layer = ParticleLayer::EffectFront,
+                         .count = 1U,
+                         .origin_x = 0.5F,
+                         .origin_y = 0.5F,
+                         .spread_x = 0.0F,
+                         .spread_y = 0.0F,
+                         .speed = 0.0F,
+                         .life_sec = 2.0F,
+                         .world_anchored = false}) == 1U);
+    StepWeatherParticles(0.1F, 0U, 0.1F, 0.0F);
+    CHECK(FillParticleVertices(verts.data(), verts.size(), 320.0F, 240.0F) ==
+          2U * kVerticesPerWeatherParticle);
+    const float anchored_cx = 0.5F * (verts[0].x + verts[1].x);
+    const float screen_cx =
+        0.5F * (verts[kVerticesPerWeatherParticle].x + verts[kVerticesPerWeatherParticle + 1].x);
+    CHECK(anchored_cx < 140.0F);
+    CHECK(screen_cx == doctest::Approx(160.0F).epsilon(0.01));
+    ClearParticles();
+
+    // Top-8 brightest selection and widescreen logical X alignment.
+    for (int i = 0; i < 12; ++i)
+    {
+        CHECK(EmitParticles({.kind = ParticleKind::Ember,
+                             .count = 1U,
+                             .origin_x = 0.25F,
+                             .origin_y = 0.5F,
+                             .spread_x = 0.0F,
+                             .spread_y = 0.0F,
+                             .speed = 0.0F,
+                             .life_sec = 2.0F,
+                             .emissive = 0.40F,
+                             .color_rgb = 0x444444U}) == 1U);
+    }
+    for (int i = 0; i < 4; ++i)
+    {
+        CHECK(EmitParticles({.kind = ParticleKind::FlameCinder,
+                             .count = 1U,
+                             .origin_x = 0.5F,
+                             .origin_y = 0.5F,
+                             .spread_x = 0.0F,
+                             .spread_y = 0.0F,
+                             .speed = 0.0F,
+                             .life_sec = 2.0F,
+                             .emissive = 1.60F,
+                             .color_rgb = 0xFFE8A0U}) == 1U);
+    }
+    for (int s = 0; s < 8; ++s)
+    {
+        StepWeatherParticles(0.05F, 0U);
+    }
+    SetWeatherLogicalViewWidth(426.0F);
+    std::array<RenderDynamicLight, 12> lights{};
+    CHECK(FillParticleLights(lights.data(), lights.size()) == kMaxWeatherParticleLights);
+    for (std::size_t i = 0U; i < 4U; ++i)
+    {
+        CHECK(lights[i].x == doctest::Approx(160.0F).epsilon(0.02));
+        CHECK(lights[i].intensity >= lights[4].intensity);
+    }
+    SetWeatherLogicalViewWidth(320.0F);
+    ClearWeatherModOverrides();
+}
+
+TEST_CASE("visual fx system palettes, coordinate mapping, and motif choreographer")
+{
+    ClearWeatherModOverrides();
+    ClearParticles();
+    ClearRenderLightImpulses();
+    SetRenderImpulsesEnabled(true);
+    SetWeatherVanillaDisabled(false);
+
+    // Retail elemental signatures cover all elemental masks and non-elemental fallback.
+    CHECK(ResolveElementalSignature(1U << 0U).primary_kind == ParticleKind::FlameCinder);
+    CHECK(ResolveElementalSignature(1U << 1U).primary_kind == ParticleKind::FrostShard);
+    CHECK(ResolveElementalSignature(1U << 2U).primary_kind == ParticleKind::ArcaneSpark);
+    CHECK(ResolveElementalSignature(1U << 3U).primary_kind == ParticleKind::DesertSand);
+    CHECK(ResolveElementalSignature(1U << 4U).primary_kind == ParticleKind::LeafPetal);
+    CHECK(ResolveElementalSignature(1U << 5U).primary_kind == ParticleKind::HolyMote);
+    CHECK(ResolveElementalSignature(1U << 6U).primary_kind == ParticleKind::ChrysmSparkle);
+    CHECK(ResolveElementalSignature(1U << 7U).primary_kind == ParticleKind::ChrysmSparkle);
+    CHECK(ResolveElementalSignature(1U << 8U).primary_kind == ParticleKind::ChrysmSparkle);
+    CHECK(ResolveElementalSignature(0U).shader_element_hint == doctest::Approx(0.0F));
+    CHECK(ResolveElementalSignature(0U).accent_kind == ParticleKind::LightBeam);
+
+    // Canonical Dragon/Weretiger and stat-buff aura signatures.
+    for (std::uint8_t f = 0U; f < static_cast<std::uint8_t>(kDragonFormPaletteCount); ++f)
+    {
+        const PigmentPair p = ResolveDragonFormPigment(f);
+        CHECK(p.start_rgb != 0U);
+        CHECK(p.end_rgb != 0U);
+        BattleCombatantVisual c{};
+        c.aura_flags = SceneAuraActive | SceneAuraDragonForm;
+        c.form_or_stat_hint = f;
+        const CombatantAuraSignature sig = ResolveCombatantAuraSignature(c);
+        CHECK(sig.active);
+        CHECK(sig.priority == 5);
+        CHECK(sig.shader_kind == doctest::Approx(3.0F));
+        CHECK(sig.pigment.start_rgb == p.start_rgb);
+        c.form_or_stat_hint = static_cast<std::uint8_t>(f | SceneCombatantEnemyFlag);
+        const CombatantAuraSignature enemy_sig = ResolveCombatantAuraSignature(c);
+        CHECK(enemy_sig.priority == sig.priority);
+        CHECK(enemy_sig.shader_kind == doctest::Approx(sig.shader_kind));
+        CHECK(enemy_sig.pigment.start_rgb == sig.pigment.start_rgb);
+        CHECK(enemy_sig.pigment.end_rgb == sig.pigment.end_rgb);
+    }
+    BattleCombatantVisual ward{};
+    ward.aura_flags = SceneAuraActive | SceneAuraWardBarrier;
+    CHECK(ResolveCombatantAuraSignature(ward).priority == 4);
+    CHECK(ResolveCombatantAuraSignature(ward).shader_kind == doctest::Approx(2.0F));
+
+    BattleCombatantVisual learn{};
+    learn.aura_flags = SceneAuraActive | SceneAuraStanceFocus;
+    learn.form_or_stat_hint = 11U;
+    CHECK(ResolveCombatantAuraSignature(learn).priority == 3);
+    CHECK(ResolveCombatantAuraSignature(learn).beam_strength == doctest::Approx(1.0F));
+
+    for (std::uint8_t s = 0U; s < static_cast<std::uint8_t>(kStatBuffPaletteCount); ++s)
+    {
+        BattleCombatantVisual buff{};
+        buff.aura_flags = SceneAuraActive | SceneAuraStatBuff;
+        buff.form_or_stat_hint = s;
+        const CombatantAuraSignature sig = ResolveCombatantAuraSignature(buff);
+        CHECK(sig.priority == 2);
+        CHECK(sig.pigment.start_rgb == ResolveStatBuffPigment(s).start_rgb);
+        buff.form_or_stat_hint = static_cast<std::uint8_t>(s | SceneCombatantEnemyFlag);
+        const CombatantAuraSignature enemy_sig = ResolveCombatantAuraSignature(buff);
+        CHECK(enemy_sig.priority == sig.priority);
+        CHECK(enemy_sig.shader_kind == doctest::Approx(sig.shader_kind));
+        CHECK(enemy_sig.pigment.start_rgb == sig.pigment.start_rgb);
+    }
+
+    // Coordinate mapping and trajectory angles.
+    const VisualViewportCoord a = MapScreenToVisualCoord(100.0F, 120.0F);
+    const VisualViewportCoord b = MapScreenToVisualCoord(220.0F, 120.0F);
+    CHECK(b.norm_x > a.norm_x);
+    CHECK(ComputeVisualTrajectoryAngle(a, b, -1.0F) == doctest::Approx(0.0F).epsilon(0.001));
+    CHECK(ComputeVisualTrajectoryAngle(a, a, -1.0F) == doctest::Approx(-1.0F).epsilon(0.001));
+    CHECK(VisualIntensityScale(0) == doctest::Approx(0.0F));
+    CHECK(VisualIntensityScale(2) == doctest::Approx(1.0F));
+
+    // Multi-channel motif dispatch: particles + cascade + impulse, flash_muted, and vanilla gate.
+    VisualMotifDesc motif =
+        MakePillarAndGlimmerMotif(a, {0xFFF4C8U, 0x7AE4FFU}, 2U, 3U, 0.40F, 0.70F, false);
+    motif.luminance = VisualLuminanceTier::ElementalGlow;
+    motif.custom_impulse_rgb = 0xFFE8A0U;
+    motif.custom_impulse_radius = 48.0F;
+    motif.custom_impulse_peak = 0.24F;
+    const VisualDispatchResult full = DispatchVisualMotif(motif, false);
+    CHECK(full.emitted_particles == 5U);
+    CHECK(full.impulse_id != 0U);
+    CHECK(ActiveRenderLightImpulseCount() == 1U);
+
+    ClearParticles();
+    ClearRenderLightImpulses();
+    const VisualDispatchResult muted = DispatchVisualMotif(motif, true);
+    CHECK(muted.emitted_particles == 0U);
+    CHECK(muted.impulse_id == 0U);
+    CHECK(!muted.wave_triggered);
+    CHECK(ActiveRenderLightImpulseCount() == 0U);
+
+    SetWeatherVanillaDisabled(true);
+    const VisualDispatchResult vanilla = DispatchVisualMotif(motif, false);
+    CHECK(vanilla.emitted_particles == 0U);
+    CHECK(vanilla.impulse_id == 0U);
+    SetWeatherVanillaDisabled(false);
+
+    // VisualDispatchGates orthogonality across particles, impulses, and battle waves.
+    ClearParticles();
+    ClearRenderLightImpulses();
+    ClearBattleImpactPulses();
+    motif.trigger_wave = true;
+    motif.wave = {.screen_x = 120.0F,
+                  .screen_y = 120.0F,
+                  .intensity = 0.8F,
+                  .radius = 48.0F,
+                  .duration_sec = 0.25F,
+                  .color_rgb = 0xFFE89AU,
+                  .shockwave = true};
+    const VisualDispatchResult wave_only = DispatchVisualMotif(
+        motif,
+        VisualDispatchGates{.allow_particles = false, .allow_impulses = true, .allow_waves = true});
+    CHECK(wave_only.emitted_particles == 0U);
+    CHECK(wave_only.impulse_id != 0U);
+    CHECK(wave_only.wave_triggered);
+    CHECK(ActiveRenderLightImpulseCount() == 1U);
+
+    ClearParticles();
+    ClearRenderLightImpulses();
+    ClearBattleImpactPulses();
+    const VisualDispatchResult particles_only = DispatchVisualMotif(
+        motif, VisualDispatchGates{
+                   .allow_particles = true, .allow_impulses = false, .allow_waves = false});
+    CHECK(particles_only.emitted_particles == 5U);
+    CHECK(particles_only.impulse_id == 0U);
+    CHECK(!particles_only.wave_triggered);
+
+    // Field-persistent Poison aura signature (no vertical beam).
+    BattleCombatantVisual poisoned{};
+    poisoned.aura_flags = SceneAuraActive;
+    poisoned.status_flags = 1U << 7U;
+    const CombatantAuraSignature ps = ResolveCombatantAuraSignature(poisoned);
+    CHECK(ps.active);
+    CHECK(ps.priority == 1);
+    CHECK(ps.beam_strength == doctest::Approx(0.0F));
+
+    ClearBattleImpactPulses();
+    ClearParticles();
+    ClearRenderLightImpulses();
+    ClearWeatherModOverrides();
 }
 
 } // namespace

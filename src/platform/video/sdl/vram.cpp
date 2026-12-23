@@ -1988,6 +1988,8 @@ constexpr std::size_t kCamYOffset = 16;
 constexpr std::size_t kCamYawOffset = 20;
 constexpr std::size_t kClockTickOffset = 24;
 constexpr std::size_t kEnvFlagsOffset = 28;
+// Off-screen sentinel for actor positions that the scene header does not carry.
+constexpr std::int16_t kNoActorPosition = -1000;
 
 std::size_t MaskBytes()
 {
@@ -2033,20 +2035,22 @@ void RestorePage(const std::uint8_t* info, std::size_t page)
     gpu.present.pending_world_layer = false;
     if (gpu.present.light_pages[page])
     {
-        gpu.present.environment[page] = {
-            .region = static_cast<SceneEnvironment>(info[2]),
-            .frame = core::ReadLe32(info + kFrameOffset),
-            .foot_x = static_cast<std::int16_t>(core::ReadLe16(info + kFootXOffset)),
-            .foot_y = static_cast<std::int16_t>(core::ReadLe16(info + kFootYOffset)),
-            .walking = info[kWalkingOffset] != 0,
-            .cam_x = std::bit_cast<float>(core::ReadLe32(info + kCamXOffset)),
-            .cam_y = std::bit_cast<float>(core::ReadLe32(info + kCamYOffset)),
-            .cam_yaw = std::bit_cast<float>(core::ReadLe32(info + kCamYawOffset)),
-            .clock_tick = core::ReadLe32(info + kClockTickOffset),
-            .flags = info[kEnvFlagsOffset],
-            .area_id = 0U,
-            .active_bmagic_id = 0U,
-        };
+        FieldEnvironment env{};
+        env.region = static_cast<SceneEnvironment>(info[2]);
+        env.frame = core::ReadLe32(info + kFrameOffset);
+        env.foot_x = static_cast<std::int16_t>(core::ReadLe16(info + kFootXOffset));
+        env.foot_y = static_cast<std::int16_t>(core::ReadLe16(info + kFootYOffset));
+        env.walking = info[kWalkingOffset] != 0;
+        env.cam_x = std::bit_cast<float>(core::ReadLe32(info + kCamXOffset));
+        env.cam_y = std::bit_cast<float>(core::ReadLe32(info + kCamYOffset));
+        env.cam_yaw = std::bit_cast<float>(core::ReadLe32(info + kCamYawOffset));
+        env.clock_tick = core::ReadLe32(info + kClockTickOffset);
+        env.flags = info[kEnvFlagsOffset];
+        env.active_actor_x = kNoActorPosition;
+        env.active_actor_y = kNoActorPosition;
+        env.target_actor_x = kNoActorPosition;
+        env.target_actor_y = kNoActorPosition;
+        gpu.present.environment[page] = env;
     }
 }
 

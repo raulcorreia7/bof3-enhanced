@@ -6,6 +6,26 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **For Players**
+  - Added opt-in modern HD-2D and Tatsuya Yoshikawa visual remaster controls (`video.pbr_shading`,
+    `video.shadow_maps`, `video.combat_particles`, `video.status_aura_fx`, `video.battle_modern_fx`,
+    `video.yoshikawa_style`, plus experimental lab paths `video.experimental_pbr_mode`,
+    `video.experimental_shadow_mode`, and `video.experimental_spell_aura_mode` and scene presets
+    `Modern HD-2D` and `Experimental Remaster`), all defaulting to `Off` and bypassed under
+    `--vanilla`. Covers 16 procedural particle SDFs, 2.5D shadow maps, PBR microfacet shading,
+    foot-to-crown gouache and ink shading for party characters, field sprites, regular enemies,
+    bosses, and luminous spells, Yoshikawa watercolor battle occlusion silhouettes, and
+    retail-derived visual cues across all 228 abilities, 18 Dragon genes, 26 Dragon and Weretiger
+    forms, and 17 status states.
+- **For Modders**
+  - Decomposed the Enhanced GLSL pipeline into reusable single-responsibility shader modules
+    (`color_space`, `shader_noise`, `particle_sdf`, `pbr_brdf`, `spell_light_profiles`,
+    `yoshikawa_stylize`, `depth_normals`, `ao_shadow_maps`, `radiance_gi`, `battle_aura_fx`, and
+    `field_grading_weather`) and added `VisualFxSystem` multi-channel particle, light-impulse, and
+    impact-wave choreography.
+
 ## [0.8.0] - 2026-12-23
 
 ### Added

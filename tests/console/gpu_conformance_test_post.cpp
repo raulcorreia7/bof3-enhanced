@@ -2422,6 +2422,31 @@ void TestBattleOcclusionRevealAndOverdraw()
                            {.raised = &TestBattleRaisedSurface, .battle_role = &TestBattleRole});
     g_field_environment = MakeFieldEnv(SceneBattle, 1U);
     RunBattleRevealMatrix();
+    {
+        g_field_environment.battle_visual_flags = SceneBattleVisBoss;
+        platform::LightControls style_lc{};
+        style_lc.yoshikawa_style = 2;
+        BeginCanvas(1U);
+        platform::SetWidescreenExtraCols(0);
+        platform::SetSceneLighting(0, 0, style_lc);
+        platform::SetFieldEffects({});
+        std::uint16_t clut = 0;
+        std::uint16_t unused = 0;
+        UploadDiag4bppPageAndCluts(clut, unused);
+        const std::uint16_t tpage = getTPage(0, 0, 320, 0);
+        platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Off);
+        EmitBattleTestScene(0, clut, tpage);
+        const auto off_frame = CapturePresentVec(320, 240);
+        platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Silhouette);
+        EmitBattleTestScene(0, clut, tpage);
+        const auto sil_frame = CapturePresentVec(320, 240);
+        platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Translucent);
+        EmitBattleTestScene(0, clut, tpage);
+        const auto trn_frame = CapturePresentVec(320, 240);
+        VerifyBattleRevealFrame(off_frame, sil_frame, trn_frame, 320, 0);
+        platform::SetSceneLighting(0, 0);
+        g_field_environment.battle_visual_flags = 0U;
+    }
     TestBattleOcclusionMoveImageAndMotion();
     CHECK(platform::gfx::detail::ComputeRenderExtraCols(0, false, false) == 0);
     CHECK(platform::gfx::detail::ComputeRenderExtraCols(53, false, false) ==

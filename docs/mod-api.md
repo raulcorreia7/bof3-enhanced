@@ -422,10 +422,14 @@ are read-only. Active script overrides clear automatically when a script session
   Optional table fields: `intensity` (`0.0..2.0`), `wind_x`, `wind_y`, `tint_rgb` / `tint`
   (`0xRRGGBB`), `light_gain`, and `enabled`.
 - `particles`: `emit(spec)`, `clear()`, and `count()`. Supported kinds: `"rain"`, `"rain_splash"`,
-  `"snow"`, `"firefly"`, `"ember"`, `"desert_sand"`, `"chrysm_sparkle"`, and `"leaf_petal"`. Layer
-  values `"effect"` and `"effect_front"` sort strictly behind `GameUI`. Optional fields: `count`,
-  `origin_x`, `origin_y`, `spread_x`, `spread_y`, `speed`, `size`, `life_sec`, `emissive`, and
-  `color_rgb` / `color`.
+  `"snow"`, `"firefly"`, `"ember"`, `"desert_sand"`, `"chrysm_sparkle"`, `"leaf_petal"`,
+  `"flame_cinder"`, `"frost_shard"`, `"arcane_spark"`, `"holy_mote"`, `"aura_mote"`,
+  `"shimmer_glint"`, `"light_beam"`, and `"star_glimmer"`. Layer values `"effect"` and
+  `"effect_front"` sort strictly behind `GameUI`. Optional fields: `count`, `origin_x`, `origin_y`,
+  `spread_x`, `spread_y`, `speed`, `size`, `life_sec`, `emissive`, `color_rgb` / `color`,
+  `end_color_rgb` / `end_color` (Oklab lifetime color blend), `alpha_scale`, `dir_angle_rad` /
+  `angle`, `cone_half_angle_rad` / `cone`, `gravity`, `drag`, `velocity_aligned`, and
+  `world_anchored`.
 
 Limits and invariants:
 

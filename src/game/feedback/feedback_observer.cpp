@@ -127,6 +127,12 @@ bool PollFeedback(runtime::FeedbackEvent& out) noexcept
         .aoe = raw.aoe != 0U,
         .boss_flag = raw.boss_flag != 0U,
         .damage_ratio = raw.damage_ratio,
+        .screen_x = raw.screen_x,
+        .screen_y = raw.screen_y,
+        .origin_x = raw.origin_x,
+        .origin_y = raw.origin_y,
+        .status_mask = raw.status_mask,
+        .form_genes = raw.form_genes,
     };
     return true;
 }

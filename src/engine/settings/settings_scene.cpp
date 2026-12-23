@@ -21,7 +21,7 @@ int NormalizeHUDOpacity(std::int64_t raw)
 }
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-constexpr std::array<ChoiceOption, 14> kSceneChoices = {{
+constexpr std::array<ChoiceOption, 16> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
     {"hd2d", "2D HD", 2, "hd2d_warm"},
@@ -35,10 +35,12 @@ constexpr std::array<ChoiceOption, 14> kSceneChoices = {{
     {"rainy", "Rainy Evening", 10},
     {"eye_candy", "Eye Candy (Remaster+)", 11},
     {"yoshikawa_hd2d", "Yoshikawa HD-2D (Experimental)", 12},
-    {"custom", "Custom", 13},
+    {"modern_hd2d", "Modernized HD-2D & Battle", 13},
+    {"experimental_remaster", "Experimental Remaster++ (Lab)", 14},
+    {"custom", "Custom", 15},
 }};
 #else
-constexpr std::array<ChoiceOption, 10> kSceneChoices = {{
+constexpr std::array<ChoiceOption, 12> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
     {"hd2d", "2D HD", 2, "hd2d_warm"},
@@ -48,9 +50,32 @@ constexpr std::array<ChoiceOption, 10> kSceneChoices = {{
     {"chrysm_sanctum", "Chrysm Sanctum", 6},
     {"eye_candy", "Eye Candy (Remaster+)", 7},
     {"yoshikawa_hd2d", "Yoshikawa HD-2D (Experimental)", 8},
-    {"custom", "Custom", 9},
+    {"modern_hd2d", "Modernized HD-2D & Battle", 9},
+    {"experimental_remaster", "Experimental Remaster++ (Lab)", 10},
+    {"custom", "Custom", 11},
 }};
 #endif
+
+constexpr std::array<ChoiceOption, 4> kExpPbrChoices = {{
+    {"off", "Standard (GGX Filtered)", 0},
+    {"anisotropic_cel", "Anisotropic Cel-Metals & Cloth", 1},
+    {"chrysm_iridescence", "Chrysm Thin-Film Iridescence", 2},
+    {"hybrid_plus", "Hybrid Remaster++", 3},
+}};
+
+constexpr std::array<ChoiceOption, 4> kExpShadowChoices = {{
+    {"off", "Standard (2.5D PCSS)", 0},
+    {"raymarch_umbra", "Multi-Cone Sky-Tinted Raymarch", 1},
+    {"emitter_volumetrics", "Retail Emitter Mie Volumetrics", 2},
+    {"hybrid_plus", "Hybrid Remaster++", 3},
+}};
+
+constexpr std::array<ChoiceOption, 4> kExpSpellAuraChoices = {{
+    {"off", "Standard (Subtle HD-2D)", 0},
+    {"elemental_prism", "Elemental Spell Prism & Heat-Haze", 1},
+    {"halo_ribbons", "Character Ground Halos & Beams++", 2},
+    {"hybrid_plus", "Hybrid Remaster++", 3},
+}};
 
 constexpr std::array<ChoiceOption, 11> kClockChoices = {{
     {"off", "Off", 0},
@@ -154,10 +179,19 @@ struct ScenePreset
     int character_micro_fx = 0;
     int transition_polish = 0;
     int reactive_world_light = 0;
+    int pbr_shading = 0;
+    int shadow_maps = 0;
+    int combat_particles = 0;
+    int status_aura_fx = 0;
+    int battle_modern_fx = 0;
+    int experimental_pbr_mode = 0;
+    int experimental_shadow_mode = 0;
+    int experimental_spell_aura_mode = 0;
+    int yoshikawa_style = 0;
 };
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-constexpr std::array<ScenePreset, 13> kScenePresets = {{
+constexpr std::array<ScenePreset, 15> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 1: Crisp HD, restrained in-world light sources with all extra FX off.
@@ -186,11 +220,17 @@ constexpr std::array<ScenePreset, 13> kScenePresets = {{
     {2, 50, 80, 75,   0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
      1, 0,  1,  true, 2, 2, 2, 2, 1, 0, 0, 0, 0,     1, 2, 1},
     // 12: Yoshikawa HD-2D (Experimental), warm cel-inked sprite lighting + multi-bounce GI.
-    {3, 50, 80, 75,   0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 0, 0,
-     0, 0,  1,  true, 2, 1, 0, 1, 0, 2, 2, 2, 2,     2, 2, 2},
+    {3, 50, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 0, 0, 0, 0, 1, true,
+     2, 1,  0,  1,  0, 2, 2, 2, 2, 2, 2, 2, 0,     0, 0, 0, 0, 0, 0, 0, 2},
+    // 13: Modernized HD-2D & Battle, subtle remastered PBR, shadow maps, particles, and auras.
+    {3, 55, 85, 80, 0, 0, 0, 0, 0, 3, 2, 1, false, 0, 0, 2, 0, 1, 0, 1, true,
+     2, 2,  1,  2,  1, 2, 2, 2, 2, 2, 2, 2, 2,     2, 2, 1, 2, 0, 0, 0, 2},
+    // 14: Experimental Remaster++ (Lab), enables all alternative experimental paths.
+    {3, 55, 85, 80, 0, 0, 0, 0, 0, 3, 2, 1, false, 0, 0, 2, 0, 1, 0, 1, true,
+     2, 2,  1,  2,  1, 2, 2, 2, 2, 2, 2, 2, 2,     2, 2, 1, 2, 3, 3, 3, 3},
 }};
 #else
-constexpr std::array<ScenePreset, 9> kScenePresets = {{
+constexpr std::array<ScenePreset, 11> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 1: Crisp HD, restrained in-world light sources with all extra FX off.
@@ -211,10 +251,42 @@ constexpr std::array<ScenePreset, 9> kScenePresets = {{
     {2, 50, 80, 75,   0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
      1, 0,  1,  true, 2, 2, 2, 2, 1, 0, 0, 0, 0,     1, 2, 1},
     // 8: Yoshikawa HD-2D (Experimental), warm cel-inked sprite lighting + multi-bounce GI.
-    {3, 50, 80, 75,   0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 0, 0,
-     0, 0,  1,  true, 2, 1, 0, 1, 0, 2, 2, 2, 2,     2, 2, 2},
+    {3, 50, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 0, 0, 0, 0, 1, true,
+     2, 1,  0,  1,  0, 2, 2, 2, 2, 2, 2, 2, 0,     0, 0, 0, 0, 0, 0, 0, 2},
+    // 9: Modernized HD-2D & Battle, subtle remastered PBR, shadow maps, particles, and auras.
+    {3, 55, 85, 80, 0, 0, 0, 0, 0, 3, 2, 1, false, 0, 0, 2, 0, 1, 0, 1, true,
+     2, 2,  1,  2,  1, 2, 2, 2, 2, 2, 2, 2, 2,     2, 2, 1, 2, 0, 0, 0, 2},
+    // 10: Experimental Remaster++ (Lab), enables all alternative experimental paths.
+    {3, 55, 85, 80, 0, 0, 0, 0, 0, 3, 2, 1, false, 0, 0, 2, 0, 1, 0, 1, true,
+     2, 2,  1,  2,  1, 2, 2, 2, 2, 2, 2, 2, 2,     2, 2, 1, 2, 3, 3, 3, 3},
 }};
 #endif
+
+void ApplyScenePresetExtendedFlags(Settings& s, const ScenePreset& p) noexcept
+{
+    s.radiance_all_lighting = p.radiance_all_lighting;
+    s.contact_shadows = p.contact_shadows;
+    s.pbr_micro_relief = p.pbr_micro_relief;
+    s.dynamic_caustics = p.dynamic_caustics;
+    s.spell_impact_fx = p.spell_impact_fx;
+    s.cinematic_vignette = p.cinematic_vignette;
+    s.sprite_lighting = p.sprite_lighting;
+    s.spell_particles = p.spell_particles;
+    s.spell_geometry_polish = p.spell_geometry_polish;
+    s.gi_bounce = p.gi_bounce;
+    s.character_micro_fx = p.character_micro_fx;
+    s.transition_polish = p.transition_polish;
+    s.reactive_world_light = p.reactive_world_light;
+    s.pbr_shading = p.pbr_shading;
+    s.shadow_maps = p.shadow_maps;
+    s.combat_particles = p.combat_particles;
+    s.status_aura_fx = p.status_aura_fx;
+    s.battle_modern_fx = p.battle_modern_fx;
+    s.experimental_pbr_mode = p.experimental_pbr_mode;
+    s.experimental_shadow_mode = p.experimental_shadow_mode;
+    s.experimental_spell_aura_mode = p.experimental_spell_aura_mode;
+    s.yoshikawa_style = p.yoshikawa_style;
+}
 
 void SetScenePreset(Settings& s, int value)
 {
@@ -251,19 +323,7 @@ void SetScenePreset(Settings& s, int value)
     s.surface_sheen = p.surface_sheen;
     s.depth_of_field = p.depth_of_field;
     s.bloom = p.bloom;
-    s.radiance_all_lighting = p.radiance_all_lighting;
-    s.contact_shadows = p.contact_shadows;
-    s.pbr_micro_relief = p.pbr_micro_relief;
-    s.dynamic_caustics = p.dynamic_caustics;
-    s.spell_impact_fx = p.spell_impact_fx;
-    s.cinematic_vignette = p.cinematic_vignette;
-    s.sprite_lighting = p.sprite_lighting;
-    s.spell_particles = p.spell_particles;
-    s.spell_geometry_polish = p.spell_geometry_polish;
-    s.gi_bounce = p.gi_bounce;
-    s.character_micro_fx = p.character_micro_fx;
-    s.transition_polish = p.transition_polish;
-    s.reactive_world_light = p.reactive_world_light;
+    ApplyScenePresetExtendedFlags(s, p);
 }
 
 bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_levels) noexcept
@@ -280,7 +340,13 @@ bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_leve
         s.spell_geometry_polish == p.spell_geometry_polish && s.gi_bounce == p.gi_bounce &&
         s.character_micro_fx == p.character_micro_fx &&
         s.transition_polish == p.transition_polish &&
-        s.reactive_world_light == p.reactive_world_light;
+        s.reactive_world_light == p.reactive_world_light && s.pbr_shading == p.pbr_shading &&
+        s.shadow_maps == p.shadow_maps && s.combat_particles == p.combat_particles &&
+        s.status_aura_fx == p.status_aura_fx && s.battle_modern_fx == p.battle_modern_fx &&
+        s.experimental_pbr_mode == p.experimental_pbr_mode &&
+        s.experimental_shadow_mode == p.experimental_shadow_mode &&
+        s.experimental_spell_aura_mode == p.experimental_spell_aura_mode &&
+        s.yoshikawa_style == p.yoshikawa_style;
     const bool same_fx =
         s.ambient_particles == p.ambient_particles && s.ambient_occlusion == p.ambient_occlusion &&
         s.rim_lighting == p.rim_lighting && s.light_shafts == p.light_shafts &&
@@ -950,6 +1016,24 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .set_int = &SetIntField<&Settings::character_micro_fx>,
     },
     {
+        .id = "video.yoshikawa_style",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "yoshikawa_style",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Yoshikawa Gouache & Ink Style",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Apply Tatsuya Yoshikawa sepia-ink preservation, warm gouache midtone richness, "
+                "cool cerulean watercolor shadow wash, and painted spell harmony where applicable "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::yoshikawa_style>,
+        .set_int = &SetIntField<&Settings::yoshikawa_style>,
+    },
+    {
         .id = "video.transition_polish",
         .type = SettingType::Choice,
         .section = "video",
@@ -982,6 +1066,143 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::reactive_world_light>,
         .set_int = &SetIntField<&Settings::reactive_world_light>,
+    },
+    {
+        .id = "video.pbr_shading",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "pbr_shading",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "PBR Microfacet & Normals",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Cook-Torrance GGX shading with Kaplanyan specular filtering, warm gouache key, "
+                "cool wash shadows, and sepia-ink preservation (off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::pbr_shading>,
+        .set_int = &SetIntField<&Settings::pbr_shading>,
+    },
+    {
+        .id = "video.shadow_maps",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "shadow_maps",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "2.5D Depth & Light Shadow Maps",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "View-depth height occlusion, contact-hardening penumbra, and radial point-light "
+                "shadows (off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::shadow_maps>,
+        .set_int = &SetIntField<&Settings::shadow_maps>,
+    },
+    {
+        .id = "video.combat_particles",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "combat_particles",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Combat & Ability Particles",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Oklab-blended directional sparks, elemental spell bursts, parries, heals, "
+                "defeats, and dragon shifts (off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::combat_particles>,
+        .set_int = &SetIntField<&Settings::combat_particles>,
+    },
+    {
+        .id = "video.status_aura_fx",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "status_aura_fx",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Buff, Status & Dragon Auras",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Subtle sustained motes for buffs, debuffs, wards, stances, ailments, dragon "
+                "forms, and Weretiger (off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::status_aura_fx>,
+        .set_int = &SetIntField<&Settings::status_aura_fx>,
+    },
+    {
+        .id = "video.battle_modern_fx",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "battle_modern_fx",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Modernized Battle Presentation",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Battle arena light sources, active-turn ground pool, spell contrast focus, "
+                "and subtle impact waves (off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::battle_modern_fx>,
+        .set_int = &SetIntField<&Settings::battle_modern_fx>,
+    },
+    {
+        .id = "video.experimental_pbr_mode",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "experimental_pbr_mode",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Experimental PBR Path",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Select alternative experimental PBR shading path with BoF3 Chrysm mineral "
+                "interference and Yoshikawa gouache cel-metals (off, anisotropic_cel, "
+                "chrysm_iridescence, hybrid_plus).",
+        .default_int = 0,
+        .choices = kExpPbrChoices,
+        .get_int = &GetIntField<&Settings::experimental_pbr_mode>,
+        .set_int = &SetIntField<&Settings::experimental_pbr_mode>,
+    },
+    {
+        .id = "video.experimental_shadow_mode",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "experimental_shadow_mode",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Experimental Shadow Path",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Select alternative experimental cerulean sky-wash shadow and emitter volumetric "
+                "path (off, raymarch_umbra, emitter_volumetrics, hybrid_plus).",
+        .default_int = 0,
+        .choices = kExpShadowChoices,
+        .get_int = &GetIntField<&Settings::experimental_shadow_mode>,
+        .set_int = &SetIntField<&Settings::experimental_shadow_mode>,
+    },
+    {
+        .id = "video.experimental_spell_aura_mode",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "experimental_spell_aura_mode",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Experimental Spell & Aura Path",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Select alternative experimental spell prism and 8-fold Dragon crest halo path "
+                "with archetype-aware beams (off, elemental_prism, halo_ribbons, hybrid_plus).",
+        .default_int = 0,
+        .choices = kExpSpellAuraChoices,
+        .get_int = &GetIntField<&Settings::experimental_spell_aura_mode>,
+        .set_int = &SetIntField<&Settings::experimental_spell_aura_mode>,
     },
     {
         .id = "video.display_effect",

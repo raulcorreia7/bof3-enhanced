@@ -8,6 +8,9 @@
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
 #include "engine/feedback/feedback.h"
+#if defined(ENGINE_HAS_SDL)
+  #include "engine/feedback/visual_feedback.h"
+#endif
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
@@ -436,6 +439,19 @@ void ApplyFilterPolishSettings(VideoFilterState& state, const Settings& settings
     state.chroma_smooth = settings.chroma_smooth;
     state.linear_filter = settings.linear_filter;
 }
+
+void ApplyFilterModernSettings(VideoFilterState& state, const Settings& settings) noexcept
+{
+    state.pbr_shading = settings.pbr_shading;
+    state.shadow_maps = settings.shadow_maps;
+    state.combat_particles = settings.combat_particles;
+    state.status_aura_fx = settings.status_aura_fx;
+    state.battle_modern_fx = settings.battle_modern_fx;
+    state.experimental_pbr_mode = settings.experimental_pbr_mode;
+    state.experimental_shadow_mode = settings.experimental_shadow_mode;
+    state.experimental_spell_aura_mode = settings.experimental_spell_aura_mode;
+    state.yoshikawa_style = settings.yoshikawa_style;
+}
 } // namespace
 
 void CVideoFiltersFeature::OnSettings(const Settings& settings)
@@ -443,6 +459,7 @@ void CVideoFiltersFeature::OnSettings(const Settings& settings)
     m_state = VideoFilterState{};
     ApplyFilterCoreSettings(m_state, settings);
     ApplyFilterPolishSettings(m_state, settings);
+    ApplyFilterModernSettings(m_state, settings);
     if (m_apply != nullptr)
     {
         m_apply(m_state);
@@ -939,6 +956,9 @@ void CFeedbackFeature::Enable()
 void CFeedbackFeature::Disable()
 {
     m_enabled = false;
+    m_combat_particles = 0;
+    m_battle_modern_fx = 0;
+    m_experimental_spell_aura_mode = 0;
     StopAll();
     SyncEnabledMask();
 }
@@ -953,6 +973,9 @@ void CFeedbackFeature::OnSettings(const Settings& settings)
         .menu_ui = settings.vibration_ui,
         .audio_ducking = settings.feedback_audio_ducking,
     });
+    m_combat_particles = settings.combat_particles;
+    m_battle_modern_fx = settings.battle_modern_fx;
+    m_experimental_spell_aura_mode = settings.experimental_spell_aura_mode;
     SyncEnabledMask();
 }
 
@@ -1069,6 +1092,10 @@ void CFeedbackFeature::OnVBlank(const FeatureVBlankContext& ctx)
         const std::size_t count = PollAndCoalesceFeedback(m_poll, events);
         for (std::size_t i = 0U; i < count; ++i)
         {
+#if defined(ENGINE_HAS_SDL)
+            runtime::DispatchVisualFeedbackEvent(events[i], m_combat_particles, m_battle_modern_fx,
+                                                 m_experimental_spell_aura_mode);
+#endif
             (void)m_mixer.Trigger(events[i], now_ms);
         }
     }
@@ -1128,11 +1155,26 @@ void CFeedbackFeature::StopAll() noexcept
     }
 }
 
+void CFeedbackFeature::SetVisualEffectsLevels(int combat_particles, int battle_modern_fx,
+                                              int experimental_spell_aura_mode) noexcept
+{
+    m_combat_particles = combat_particles;
+    m_battle_modern_fx = battle_modern_fx;
+    m_experimental_spell_aura_mode = experimental_spell_aura_mode;
+    SyncEnabledMask();
+}
+
 void CFeedbackFeature::SyncEnabledMask() noexcept
 {
     if (m_set_enabled != nullptr)
     {
-        const std::uint32_t mask = (m_enabled && m_allowed) ? m_mixer.ActiveCategoryMask() : 0U;
+        const std::uint32_t visual_mask =
+            (m_combat_particles > 0 || m_battle_modern_fx > 0)
+                ? (runtime::kFeedbackMaskCombat | runtime::kFeedbackMaskField |
+                   runtime::kFeedbackMaskMinigame | runtime::kFeedbackMaskMenuUI)
+                : 0U;
+        const std::uint32_t mask =
+            (m_enabled && m_allowed) ? (m_mixer.ActiveCategoryMask() | visual_mask) : 0U;
         m_set_enabled(mask);
     }
 }

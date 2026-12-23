@@ -79,9 +79,16 @@ if(ENHANCED_HAS_SDL)
         utf8.cpp
         diagnostics/audio_recorder.cpp
         feedback/feedback_sinks.cpp
+        feedback/visual_feedback.cpp
         input/actions.cpp
         diagnostics/observe.cpp
         diagnostics/spu_log.cpp
+        visuals/mechanic_catalog.cpp
+    )
+    list(
+        APPEND _engine_headers
+        feedback/visual_feedback.h
+        visuals/mechanic_catalog.h
     )
 endif()
 
@@ -128,6 +135,7 @@ if(ENHANCED_HAS_SDL)
         PUBLIC bof3_frontend bof3_digest_log
         PRIVATE SDL3::SDL3 bof3_stb bof3_post_filters bof3_tex_upscale
     )
+    target_compile_definitions(bof3_engine PUBLIC ENGINE_HAS_SDL=1)
 endif()
 if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
     target_precompile_headers(

@@ -311,6 +311,15 @@ struct VideoFilterState
     int character_micro_fx = 0;
     int transition_polish = 0;
     int reactive_world_light = 0;
+    int pbr_shading = 0;
+    int shadow_maps = 0;
+    int combat_particles = 0;
+    int status_aura_fx = 0;
+    int battle_modern_fx = 0;
+    int experimental_pbr_mode = 0;
+    int experimental_shadow_mode = 0;
+    int experimental_spell_aura_mode = 0;
+    int yoshikawa_style = 0;
     int depth_of_field = 0;
     int cas_sharpness = 0;
     int aa_mode = 0;
@@ -349,7 +358,11 @@ public:
                m_state.sprite_lighting != 0 || m_state.spell_particles != 0 ||
                m_state.spell_geometry_polish != 0 || m_state.gi_bounce != 0 ||
                m_state.character_micro_fx != 0 || m_state.transition_polish != 0 ||
-               m_state.reactive_world_light != 0 || m_state.cas_sharpness != 0 ||
+               m_state.reactive_world_light != 0 || m_state.pbr_shading != 0 ||
+               m_state.shadow_maps != 0 || m_state.combat_particles != 0 ||
+               m_state.status_aura_fx != 0 || m_state.battle_modern_fx != 0 ||
+               m_state.experimental_pbr_mode != 0 || m_state.experimental_shadow_mode != 0 ||
+               m_state.experimental_spell_aura_mode != 0 || m_state.cas_sharpness != 0 ||
                m_state.aa_mode != 0 || m_state.dither_mode != 0 || m_state.color_24bit ||
                m_state.chroma_smooth || m_state.linear_filter;
     }
@@ -613,6 +626,8 @@ public:
     void Bind(IFeedbackSink* sink, SetEnabledFn set_enabled, PollFn poll, ResetFn reset,
               IsFocusedFn is_focused = nullptr) noexcept;
     void SetAllowed(bool allowed) noexcept;
+    void SetVisualEffectsLevels(int combat_particles, int battle_modern_fx,
+                                int experimental_spell_aura_mode = 0) noexcept;
 
     [[nodiscard]] std::string_view Name() const noexcept override { return "feedback"; }
 
@@ -644,6 +659,9 @@ private:
     PollFn m_poll = nullptr;
     ResetFn m_reset = nullptr;
     IsFocusedFn m_is_focused = nullptr;
+    int m_combat_particles = 0;
+    int m_battle_modern_fx = 0;
+    int m_experimental_spell_aura_mode = 0;
     bool m_allowed = false;
     bool m_enabled = false;
 };

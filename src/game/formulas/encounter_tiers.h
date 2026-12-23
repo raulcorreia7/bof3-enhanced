@@ -1,7 +1,8 @@
 #pragma once
 
-#include "battle/records.h"
 #include "game/enemy.h"
+
+#include "battle/records.h"
 #include "runtime/scaling_math.h"
 
 #include <algorithm>
@@ -109,23 +110,23 @@ inline constexpr std::array<EnemyId, 6> kSuperBossEnemyIds = {
     ENEMY_ID_DRAK,     ENEMY_ID_BERSERKER, ENEMY_ID_MYRIA,
 };
 inline constexpr std::array<EnemyId, 24> kMajorBossEnemyIds = {
-    ENEMY_ID_NUE_CAVE,     ENEMY_ID_AMALGAM,           ENEMY_ID_BALIO,         ENEMY_ID_SUNDER,
-    ENEMY_ID_MUTANT,       ENEMY_ID_STALLION,          ENEMY_ID_EMITAI,        ENEMY_ID_GARR_CONTEST,
-    ENEMY_ID_GAZER,        ENEMY_ID_DOLPHIN,           ENEMY_ID_GISSHAN,       ENEMY_ID_GARR_ANGEL_TOWER,
-    ENEMY_ID_D_ZOMBIE,     ENEMY_ID_WERETIGER,         ENEMY_ID_MIKBA,         ENEMY_ID_ZOMBIE_DRAGON,
-    ENEMY_ID_GAIST,        ENEMY_ID_ANGLER,            ENEMY_ID_ELDER,         ENEMY_ID_AMMONITE,
-    ENEMY_ID_AMMONITE_ALT, ENEMY_ID_MANMO,             ENEMY_ID_CHIMERA,       ENEMY_ID_ARWAN,
+    ENEMY_ID_NUE_CAVE,     ENEMY_ID_AMALGAM,   ENEMY_ID_BALIO,   ENEMY_ID_SUNDER,
+    ENEMY_ID_MUTANT,       ENEMY_ID_STALLION,  ENEMY_ID_EMITAI,  ENEMY_ID_GARR_CONTEST,
+    ENEMY_ID_GAZER,        ENEMY_ID_DOLPHIN,   ENEMY_ID_GISSHAN, ENEMY_ID_GARR_ANGEL_TOWER,
+    ENEMY_ID_D_ZOMBIE,     ENEMY_ID_WERETIGER, ENEMY_ID_MIKBA,   ENEMY_ID_ZOMBIE_DRAGON,
+    ENEMY_ID_GAIST,        ENEMY_ID_ANGLER,    ENEMY_ID_ELDER,   ENEMY_ID_AMMONITE,
+    ENEMY_ID_AMMONITE_ALT, ENEMY_ID_MANMO,     ENEMY_ID_CHIMERA, ENEMY_ID_ARWAN,
 };
 inline constexpr std::array<EnemyId, 34> kMiniBossEnemyIds = {
-    ENEMY_ID_OPERATOR,   ENEMY_ID_TORAST,    ENEMY_ID_KASSEN,      ENEMY_ID_GALTEL,
-    ENEMY_ID_DOKSEN,     ENEMY_ID_GOO_TITAN, ENEMY_ID_BOSS_GOBLIN, ENEMY_ID_ROCKY,
-    ENEMY_ID_POOCH,      ENEMY_ID_CLAW,      ENEMY_ID_CAWER,       ENEMY_ID_PATRIO,
-    ENEMY_ID_GOLEM,      ENEMY_ID_GOLEM_ALT, ENEMY_ID_BULLY_1,     ENEMY_ID_BULLY_2,
-    ENEMY_ID_BULLY_3,    ENEMY_ID_ZIG,       ENEMY_ID_SCYLLA,      ENEMY_ID_CHARYBDIS,
-    ENEMY_ID_CEREBUS,    ENEMY_ID_ADEPT,     ENEMY_ID_REAPER,      ENEMY_ID_REVENANT,
-    ENEMY_ID_BOLT_LORD,  ENEMY_ID_KING_TOAD, ENEMY_ID_RED_DRAKE,   ENEMY_ID_ICE_DRAKE,
-    ENEMY_ID_GIANT_ORC,  ENEMY_ID_PLANT_42,  ENEMY_ID_GOLD_EGG,    ENEMY_ID_TANK_BOT,
-    ENEMY_ID_HUGE_SLUG,  ENEMY_ID_SHROOM,
+    ENEMY_ID_OPERATOR,  ENEMY_ID_TORAST,    ENEMY_ID_KASSEN,      ENEMY_ID_GALTEL,
+    ENEMY_ID_DOKSEN,    ENEMY_ID_GOO_TITAN, ENEMY_ID_BOSS_GOBLIN, ENEMY_ID_ROCKY,
+    ENEMY_ID_POOCH,     ENEMY_ID_CLAW,      ENEMY_ID_CAWER,       ENEMY_ID_PATRIO,
+    ENEMY_ID_GOLEM,     ENEMY_ID_GOLEM_ALT, ENEMY_ID_BULLY_1,     ENEMY_ID_BULLY_2,
+    ENEMY_ID_BULLY_3,   ENEMY_ID_ZIG,       ENEMY_ID_SCYLLA,      ENEMY_ID_CHARYBDIS,
+    ENEMY_ID_CEREBUS,   ENEMY_ID_ADEPT,     ENEMY_ID_REAPER,      ENEMY_ID_REVENANT,
+    ENEMY_ID_BOLT_LORD, ENEMY_ID_KING_TOAD, ENEMY_ID_RED_DRAKE,   ENEMY_ID_ICE_DRAKE,
+    ENEMY_ID_GIANT_ORC, ENEMY_ID_PLANT_42,  ENEMY_ID_GOLD_EGG,    ENEMY_ID_TANK_BOT,
+    ENEMY_ID_HUGE_SLUG, ENEMY_ID_SHROOM,
 };
 
 template <std::size_t N>
@@ -185,8 +186,8 @@ ClassifyEnemyTypeOverride(std::uint8_t enemy_type, bool& matched) noexcept
 ClassifyEnemyEncounterTier(int encounter_id, std::uint8_t enemy_type, bool has_boss_hook) noexcept
 {
     // Explicit ScriptedEvent encounters take precedence over enemy_type overrides.
-    if (encounter_id != BATTLE_ENC_RANDOM &&
-        ResolveEnemyEncounterTier(encounter_id) == runtime::detail::EnemyEncounterTier::ScriptedEvent)
+    if (encounter_id != BATTLE_ENC_RANDOM && ResolveEnemyEncounterTier(encounter_id) ==
+                                                 runtime::detail::EnemyEncounterTier::ScriptedEvent)
     {
         return runtime::detail::EnemyEncounterTier::ScriptedEvent;
     }
