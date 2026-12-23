@@ -755,9 +755,13 @@ void CheckCheatsGrouping(OverlayState& ov, ui::Model& model)
     ui::detail::BuildMenuModel(ov, model);
     CHECK(model.sub_title == "Balance & Scaling");
     CHECK(model.sub_breadcrumb == "Gameplay");
-    CHECK(std::ranges::find(model.sub_rows, "cheats.rng_mode", &ui::Row::setting_id) !=
+    CHECK(std::ranges::find(model.sub_rows, "cheats.scaling_preset", &ui::Row::setting_id) !=
           model.sub_rows.end());
     CHECK(std::ranges::find(model.sub_rows, "qol.fast_run", &ui::Row::setting_id) ==
+          model.sub_rows.end());
+    ui::detail::NavigateMenuPage(ov, "gameplay.balance.survival");
+    ui::detail::BuildMenuModel(ov, model);
+    CHECK(std::ranges::find(model.sub_rows, "cheats.rng_mode", &ui::Row::setting_id) !=
           model.sub_rows.end());
 }
 

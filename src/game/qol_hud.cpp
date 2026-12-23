@@ -156,6 +156,12 @@ int QolReadBattleInspect(QolBattleInspect* out)
         return 0;
     }
     out->in_battle = 1;
+    out->dragon_trial_baseline = Rewards_GetBaselineWorldTier();
+    out->dragon_trial_effective = Rewards_GetEffectiveWorldTier();
+    out->director_phase = Rewards_GetDirectorPhase();
+    out->director_stomp_streak = Rewards_GetDirectorStompStreak();
+    out->director_struggle_streak = Rewards_GetDirectorStruggleStreak();
+    out->director_cooldown = Rewards_GetDirectorCooldown();
     for (slot = 0; slot < g_Battle.enemy_count && out->enemy_count < kQolEnemyMax; ++slot)
     {
         const EnemyBattler* enemy = &g_BattleEnemyBattlers[slot];

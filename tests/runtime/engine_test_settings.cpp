@@ -299,6 +299,10 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
     {
         return runtime::detail::kLevelingSpeedNeutralPercent;
     }
+    if (spec.id == "cheats.scaling_preset")
+    {
+        return static_cast<int>(ScalingPreset::Classic);
+    }
     return spec.default_int;
 }
 

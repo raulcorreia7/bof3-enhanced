@@ -1,5 +1,6 @@
 #include "game/ability.h"
 #include "game/encoding.h"
+#include "game/enemy.h"
 #include "game/game.h"
 #include "game/records.h"
 #include "game/state.h"
@@ -331,6 +332,73 @@ void PushPartyOutcomeAfterHit(int target, int old_hp, int max_hp, int64_t value)
     }
 }
 
+uint8_t ResolveTargetResistanceFlavor(int target, uint32_t elem_mask, bool& out_is_weakness)
+{
+    constexpr uint8_t kNeutralResistanceIndex = 5U;
+    out_is_weakness = false;
+    if (elem_mask == 0U || target < 0 || target >= kMaxBattlerSlots)
+    {
+        return FB_FLAVOR_DEFAULT;
+    }
+    const auto* resist = (target < kPartyMemberCount) ? g_Game.members[target].chr.stats.resistances
+                                                      : ENEMY_COMBATANT(target).stats.resistances;
+
+    struct ElemEntry
+    {
+        uint32_t bit;
+        uint8_t res_index;
+        uint8_t flavor;
+    };
+
+    constexpr ElemEntry kEntries[] = {
+        {ELEM_FIRE, RES_INDEX_FIRE, FB_FLAVOR_FIRE},
+        {ELEM_FROST, RES_INDEX_FROST, FB_FLAVOR_FROST},
+        {ELEM_ELECTRIC, RES_INDEX_ELECTRIC, FB_FLAVOR_ELECTRIC},
+        {ELEM_EARTH, RES_INDEX_EARTH, FB_FLAVOR_EARTH},
+        {ELEM_WIND, RES_INDEX_WIND, FB_FLAVOR_WIND},
+        {ELEM_HOLY, RES_INDEX_HOLY, FB_FLAVOR_HOLY},
+        {ELEM_PSIONIC, RES_INDEX_PSIONIC, FB_FLAVOR_PSIONIC},
+    };
+    for (const auto& entry : kEntries)
+    {
+        if ((elem_mask & entry.bit) != 0U && resist[entry.res_index] < kNeutralResistanceIndex)
+        {
+            out_is_weakness = true;
+            return entry.flavor;
+        }
+    }
+    return FB_FLAVOR_DEFAULT;
+}
+
+uint32_t ActiveActionElementMask(uint32_t fallback_mask)
+{
+    if (fallback_mask != 0U)
+    {
+        return fallback_mask;
+    }
+    if (g_Battle.action_type == BATTLE_ACTION_ABILITY && g_Battle.action_id >= 0 &&
+        g_Battle.action_id < ABILITY_COUNT)
+    {
+        return static_cast<uint32_t>(g_Abilities[g_Battle.action_id].element);
+    }
+    return 0U;
+}
+
+uint8_t ApplyElementalHitFlavor(int target, uint32_t elem_mask, bool is_crit, uint8_t style)
+{
+    bool is_weakness = false;
+    const uint8_t weak_flavor = ResolveTargetResistanceFlavor(target, elem_mask, is_weakness);
+    if (weak_flavor != FB_FLAVOR_DEFAULT)
+    {
+        style = static_cast<uint8_t>((style & ~FB_STYLE_FLAVOR_MASK) | weak_flavor);
+    }
+    if (is_weakness || is_crit)
+    {
+        style |= FB_FLAG_SEVERE;
+    }
+    return style;
+}
+
 void HandlePartyHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
 {
     const int old_hp = g_Game.members[target].chr.hp;
@@ -344,8 +412,10 @@ void HandlePartyHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
     const float ratio =
         max_hp > 0 ? std::clamp(static_cast<float>(value) / static_cast<float>(max_hp), 0.0F, 1.0F)
                    : 1.0F;
-    uint8_t style = ResolveHitStyle(elem_mask);
-    if (ratio >= kIncomingSevereRatio || value >= old_hp || is_crit)
+    const uint32_t resolved_mask = ActiveActionElementMask(elem_mask);
+    uint8_t style =
+        ApplyElementalHitFlavor(target, resolved_mask, is_crit, ResolveHitStyle(resolved_mask));
+    if (ratio >= kIncomingSevereRatio || value >= old_hp)
     {
         style |= FB_FLAG_SEVERE;
     }
@@ -355,7 +425,7 @@ void HandlePartyHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
     ev.style = style;
     ev.intensity = ClampIntensity(kIncomingMinIntensity + (kDamageSqrtSpan * std::sqrt(ratio)),
                                   kIncomingMinIntensity);
-    ev.element_mask = static_cast<uint16_t>(elem_mask & kElementMask16);
+    ev.element_mask = static_cast<uint16_t>(resolved_mask & kElementMask16);
     ev.ability_category = FB_ABILITY_CAT_PHYSICAL;
     ev.actor_slot = static_cast<uint8_t>(target);
     ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
@@ -409,8 +479,10 @@ void HandleOtherHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
     bool lethal = false;
     float ratio = 0.0F;
     const float intensity = ComputeEnemyHitIntensity(target, value, lethal, ratio);
-    uint8_t style = ResolveHitStyle(elem_mask);
-    if (lethal || is_crit)
+    const uint32_t resolved_mask = ActiveActionElementMask(elem_mask);
+    uint8_t style =
+        ApplyElementalHitFlavor(target, resolved_mask, is_crit, ResolveHitStyle(resolved_mask));
+    if (lethal)
     {
         style |= FB_FLAG_SEVERE;
     }
@@ -419,7 +491,7 @@ void HandleOtherHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
     ev.category = FB_CAT_COMBAT;
     ev.style = style;
     ev.intensity = ClampIntensity(intensity, kOutgoingMinIntensity);
-    ev.element_mask = static_cast<uint16_t>(elem_mask & kElementMask16);
+    ev.element_mask = static_cast<uint16_t>(resolved_mask & kElementMask16);
     ev.ability_category = FB_ABILITY_CAT_PHYSICAL;
     ev.actor_slot = target >= 0 ? static_cast<uint8_t>(target) : kNoActorSlot;
     ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
@@ -529,12 +601,13 @@ void HandleHitHp(int64_t value, va_list context)
     }
     const bool is_crit =
         ((g_Battle.flags & BATTLE_STATE_CRITICAL) != 0) || Rewards_ConsumeLastSpellCrit();
+    const uint32_t elem_mask = ActiveActionElementMask(0U);
     if (target >= 0 && target < kPartyMemberCount)
     {
-        HandlePartyHit(target, value, is_crit, 0U);
+        HandlePartyHit(target, value, is_crit, elem_mask);
         return;
     }
-    HandleOtherHit(target, value, is_crit, 0U);
+    HandleOtherHit(target, value, is_crit, elem_mask);
 }
 
 void HandleTurnRegen(int64_t value, va_list context)

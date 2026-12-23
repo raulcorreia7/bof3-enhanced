@@ -35,6 +35,12 @@ extern "C"
     {
         int in_battle;
         int enemy_count;
+        int dragon_trial_baseline;
+        int dragon_trial_effective;
+        int director_phase;
+        int director_stomp_streak;
+        int director_struggle_streak;
+        int director_cooldown;
         QolEnemyRow enemies[kQolEnemyMax];
     } QolBattleInspect;
 

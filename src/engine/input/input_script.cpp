@@ -731,7 +731,7 @@ void ApplyReplayBoolField(std::string_view key, bool val, Options& options, Sett
 void ApplyReplayIntField(std::string_view key, int val, Settings& settings)
 {
     CheatSettings& c = settings.cheats;
-    constexpr std::array<std::pair<std::string_view, int CheatSettings::*>, 36> kCheatInts{{
+    constexpr std::array<std::pair<std::string_view, int CheatSettings::*>, 37> kCheatInts{{
         {"fast_run_speed", &CheatSettings::fast_run_speed},
         {"leveling", &CheatSettings::leveling_speed},
         {"zenny", &CheatSettings::zenny_multiplier},
@@ -758,6 +758,7 @@ void ApplyReplayIntField(std::string_view key, int val, Settings& settings)
         {"monster_level_offset", &CheatSettings::monster_level_offset},
         {"monster_level_target", &CheatSettings::monster_level_target},
         {"dragon_trial", &CheatSettings::world_tier},
+        {"dragon_trial_director", &CheatSettings::dragon_trial_director},
         {"step_regen", &CheatSettings::field_step_regen},
         {"step_regen_percent", &CheatSettings::field_step_regen_percent},
         {"ap_cost", &CheatSettings::ap_cost_percent},

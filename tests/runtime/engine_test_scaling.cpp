@@ -1600,6 +1600,106 @@ void CheckGameplayPresets()
     ApplyGameplayPreset(untouched, static_cast<int>(GameplayPreset::Custom));
     CHECK(DetectGameplayPreset(untouched) == static_cast<int>(GameplayPreset::Hardcore));
 
+    // DragonTrialDirector state machine tests.
+    {
+        namespace sc = runtime::detail;
+        sc::DragonTrialDirectorState st{};
+        st.baseline_tier = 2;
+        const sc::DirectorBattleSample stomp{.turns = 2, .avg_party_hp_pct = 90, .ko_count = 0};
+        sc::StepDragonTrialDirector(st, runtime::kDirectorOff, stomp);
+        CHECK(st.phase == sc::DirectorPhase::Disabled && st.active_tier == 2);
+
+        // Scripted events are ignored.
+        sc::DirectorBattleSample scripted = stomp;
+        scripted.is_scripted = true;
+        sc::StepDragonTrialDirector(st, runtime::kDirectorStandard, scripted);
+        CHECK(st.phase == sc::DirectorPhase::Disabled && st.active_tier == 2);
+
+        // Standard escalates +1 on 3rd clean stomp, then cools down 2 battles.
+        sc::StepDragonTrialDirector(st, runtime::kDirectorStandard, stomp);
+        sc::StepDragonTrialDirector(st, runtime::kDirectorStandard, stomp);
+        CHECK(st.active_tier == 2 && st.stomp_streak == 2);
+        sc::StepDragonTrialDirector(st, runtime::kDirectorStandard, stomp);
+        CHECK(st.phase == sc::DirectorPhase::Escalating && st.active_tier == 3 &&
+              st.cooldown_battles == sc::kDirectorCooldownBattles);
+        sc::StepDragonTrialDirector(st, runtime::kDirectorStandard, stomp);
+        CHECK(st.phase == sc::DirectorPhase::Cooldown && st.active_tier == 3 &&
+              st.cooldown_battles == 1);
+        sc::StepDragonTrialDirector(st, runtime::kDirectorStandard, stomp);
+        CHECK(st.phase == sc::DirectorPhase::Steady && st.active_tier == 3 &&
+              st.cooldown_battles == 0);
+
+        // Immediate relief on party wipe.
+        const sc::DirectorBattleSample wipe{
+            .turns = 4, .avg_party_hp_pct = 0, .ko_count = 3, .party_wiped = true};
+        sc::StepDragonTrialDirector(st, runtime::kDirectorStandard, wipe);
+        CHECK(st.phase == sc::DirectorPhase::Relief && st.active_tier == 2 &&
+              st.cooldown_battles == sc::kDirectorCooldownBattles);
+
+        // Aggressive escalates after 2 clean stomps after cooldown.
+        sc::StepDragonTrialDirector(st, runtime::kDirectorAggressive, stomp);
+        sc::StepDragonTrialDirector(st, runtime::kDirectorAggressive, stomp);
+        CHECK(st.cooldown_battles == 0 && st.active_tier == 2);
+        sc::StepDragonTrialDirector(st, runtime::kDirectorAggressive, stomp);
+        sc::StepDragonTrialDirector(st, runtime::kDirectorAggressive, stomp);
+        CHECK(st.phase == sc::DirectorPhase::Escalating && st.active_tier == 3);
+
+        // Gentle requires 4 clean stomps after cooldown.
+        sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, stomp);
+        sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, stomp);
+        for (int i = 0; i < 3; ++i)
+        {
+            sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, stomp);
+            CHECK(st.active_tier == 3);
+        }
+        sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, stomp);
+        CHECK(st.phase == sc::DirectorPhase::Escalating && st.active_tier == 4);
+
+        // 2 consecutive grueling wins trigger relief.
+        sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, stomp);
+        sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, stomp);
+        const sc::DirectorBattleSample grueling{.turns = 12, .avg_party_hp_pct = 20, .ko_count = 2};
+        sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, grueling);
+        CHECK(st.active_tier == 4 && st.struggle_streak == 1);
+        sc::StepDragonTrialDirector(st, runtime::kDirectorGentle, grueling);
+        CHECK(st.phase == sc::DirectorPhase::Relief && st.active_tier == 3);
+    }
+
+    // All 6 ScalingPreset round-trips + Custom detection.
+    {
+        CHECK(FindSetting("cheats.scaling_preset") != nullptr);
+        CHECK(FindSetting("cheats.dragon_trial_director") != nullptr);
+        for (int p = static_cast<int>(ScalingPreset::Classic);
+             p <= static_cast<int>(ScalingPreset::Overdrive); ++p)
+        {
+            Settings s{};
+            ApplyScalingPreset(s, p);
+            CHECK(DetectScalingPreset(s) == p);
+        }
+        Settings ch{};
+        ApplyScalingPreset(ch, static_cast<int>(ScalingPreset::ChallengePlus));
+        CHECK(ch.cheats.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial &&
+              ch.cheats.world_tier == 4 &&
+              ch.cheats.dragon_trial_director == runtime::kDirectorStandard &&
+              ch.cheats.boss_scaling_mode == runtime::detail::kBossScalingTiered &&
+              ch.cheats.enemy_pack_scaling == runtime::detail::kEnemyPackSubtle);
+        ch.cheats.world_tier = 5;
+        CHECK(DetectScalingPreset(ch) == static_cast<int>(ScalingPreset::Custom));
+        Settings hc{};
+        ApplyScalingPreset(hc, static_cast<int>(ScalingPreset::Hardcore));
+        CHECK(hc.cheats.world_tier == 6 &&
+              hc.cheats.dragon_trial_director == runtime::kDirectorAggressive &&
+              hc.cheats.enemy_pack_scaling == runtime::detail::kEnemyPackAdaptive);
+        Settings ov{};
+        ApplyScalingPreset(ov, static_cast<int>(ScalingPreset::Overdrive));
+        CHECK(ov.cheats.scaling_curve == static_cast<int>(runtime::detail::ScaleCurve::Overdrive) &&
+              !ov.cheats.overdrive_scaling && ov.cheats.world_tier == 5 &&
+              ov.cheats.enemy_pack_scaling == runtime::detail::kEnemyPackSwarm);
+        Settings van{};
+        ApplyVanillaSettings(van);
+        CHECK(van.cheats.dragon_trial_director == runtime::kDirectorOff);
+    }
+
     CheckUnboundCheatsAndCustomPresets();
 }
 
