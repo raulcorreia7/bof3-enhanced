@@ -34,6 +34,14 @@ enum class MdAlign : std::uint8_t
     Right,
 };
 
+enum class MdCallout : std::uint8_t
+{
+    None = 0,
+    Summary,
+    Tip,
+    Warning,
+};
+
 inline constexpr std::uint16_t kMdSpanStrong = 1U << 0U;
 inline constexpr std::uint16_t kMdSpanEmphasis = 1U << 1U;
 inline constexpr std::uint16_t kMdSpanStrike = 1U << 2U;
@@ -86,6 +94,7 @@ struct MdBlock
     std::uint32_t lang_offset = 0U;
     std::uint32_t lang_len = 0U;
     std::uint32_t table_index = 0U;
+    MdCallout callout = MdCallout::None;
 };
 
 struct MarkdownDocument
@@ -112,6 +121,8 @@ enum class MdRunKind : std::uint8_t
     CodePill,
     CodeBlockBg,
     QuoteRail,
+    CalloutBg,
+    HeadingBg,
     HeadingRule,
     ThematicBreak,
     TaskBox,
@@ -134,6 +145,7 @@ struct MdLayoutRun
     bool header = false;
     bool striped = false;
     std::uint8_t heading_level = 0U;
+    MdCallout callout = MdCallout::None;
     std::uint32_t text_offset = 0U;
     std::uint32_t text_len = 0U;
     std::uint32_t url_offset = 0U;
@@ -221,6 +233,7 @@ void DrawMarkdown(const ui::Canvas& canvas, const core::Rect& area, float scroll
 
 static_assert(sizeof(MdBlockKind) == 1U);
 static_assert(sizeof(MdAlign) == 1U);
+static_assert(sizeof(MdCallout) == 1U);
 static_assert(sizeof(MdRunKind) == 1U);
 static_assert(sizeof(MdInlineSpan) == 20U);
 

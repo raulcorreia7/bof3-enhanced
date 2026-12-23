@@ -5,6 +5,7 @@
 #include "base/math.h"
 #include "base/strings.h"
 #include "ui/toolkit/canvas.h"
+#include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/texture_bank.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
@@ -44,7 +45,7 @@ constexpr float kHeadingScale2 = 1.32F;
 constexpr float kHeadingScale3 = 1.15F;
 constexpr float kHeadingScale4 = 1.04F;
 constexpr float kHeadingLineMul = 1.30F;
-constexpr float kLineHeightMul = 1.38F;
+constexpr float kLineHeightMul = 1.42F;
 constexpr float kCodeFontScale = 0.90F;
 constexpr float kCodeLineMul = 1.32F;
 constexpr float kCodeLangScale = 0.85F;
@@ -101,10 +102,17 @@ constexpr float kQuoteRailAlpha = 0.92F;
 constexpr float kH1RuleAlpha = 0.65F;
 constexpr float kH2RuleAlpha = 0.75F;
 constexpr float kHrAlpha = 0.85F;
-constexpr float kTableHeaderAlpha = 0.88F;
+constexpr float kTableHeaderAlpha = 0.24F;
 constexpr float kTableStripeAlpha = 0.65F;
-constexpr float kTableHeaderRuleAlpha = 0.55F;
+constexpr float kTableHeaderRuleAlpha = 0.65F;
 constexpr float kTableBodyRuleAlpha = 0.45F;
+constexpr float kCalloutBgAlpha = 0.12F;
+constexpr float kHeadingBgAlpha = 0.12F;
+constexpr float kHeadingBgRadius = 3.0F;
+constexpr float kHeadingBgPadX = 6.0F;
+constexpr float kHeadingBgPadY = 2.0F;
+constexpr std::uint8_t kHeadingLevelH2 = 2U;
+constexpr std::uint8_t kHeadingLevelH3 = 3U;
 constexpr float kTaskFillAlpha = 0.95F;
 constexpr float kImageBgAlpha = 0.85F;
 constexpr float kStrikeAlpha = 0.90F;
@@ -705,6 +713,63 @@ void SplitLinesView(std::string_view full, std::vector<std::string_view>& out)
     }
 }
 
+MdCallout DetectBlockCallout(const MarkdownDocument& doc, const MdBlock& blk)
+{
+    if (blk.kind != MdBlockKind::BlockQuote)
+    {
+        return MdCallout::None;
+    }
+    const std::string lower =
+        core::LowerAscii(core::TrimAscii(GatherSpanText(doc, blk.span_start, blk.span_count)));
+    if (lower.starts_with("summary:") || lower.starts_with("note:"))
+    {
+        return MdCallout::Summary;
+    }
+    if (lower.starts_with("tip:") || lower.starts_with("pro tip:"))
+    {
+        return MdCallout::Tip;
+    }
+    if (lower.starts_with("warning:") || lower.starts_with("missable:") ||
+        lower.starts_with("caution:"))
+    {
+        return MdCallout::Warning;
+    }
+    return MdCallout::None;
+}
+
+ui::Color4 CalloutColor(MdCallout callout, const ui::UITheme& theme) noexcept
+{
+    switch (callout)
+    {
+    case MdCallout::Summary:
+        return theme.info;
+    case MdCallout::Tip:
+        return theme.success;
+    case MdCallout::Warning:
+        return theme.warning;
+    case MdCallout::None:
+        return theme.quote_rail;
+    }
+    return theme.quote_rail;
+}
+
+ui::Color4 HeadingColor(std::uint8_t level, const ui::UITheme& theme) noexcept
+{
+    if (level == 1U)
+    {
+        return theme.accent;
+    }
+    if (level == kHeadingLevelH2)
+    {
+        return theme.info;
+    }
+    if (level == kHeadingLevelH3)
+    {
+        return theme.success;
+    }
+    return theme.accent;
+}
+
 struct WrapCursor
 {
     std::uint32_t block_idx = 0U;
@@ -716,6 +781,7 @@ struct WrapCursor
     std::uint16_t base_flags = 0U;
     std::uint8_t heading_level = 0U;
     bool is_quote = false;
+    MdCallout callout = MdCallout::None;
 };
 
 class LayoutBuilder
@@ -794,11 +860,21 @@ private:
         {
             return;
         }
+        if (cur.callout != MdCallout::None)
+        {
+            const float bg_x = std::max(0.0F, cur.start_x - kQuotePadLeft + kQuoteRailInset);
+            m_out.runs.push_back(MdLayoutRun{.kind = MdRunKind::CalloutBg,
+                                             .x = bg_x,
+                                             .w = std::max(0.0F, m_wrap_w - bg_x),
+                                             .h = cur.line_h,
+                                             .callout = cur.callout});
+        }
         MdLayoutRun rail{};
         rail.kind = MdRunKind::QuoteRail;
         rail.x = std::max(0.0F, cur.start_x - kQuotePadLeft + kQuoteRailInset);
         rail.w = kQuoteRailW;
         rail.h = cur.line_h;
+        rail.callout = cur.callout;
         m_out.runs.push_back(rail);
     }
 
@@ -942,6 +1018,27 @@ private:
         m_out.runs.push_back(run);
     }
 
+    void EmitHeading1Line(std::uint32_t idx, float f, float line_h)
+    {
+        const float banner_h = line_h + (kHeadingBgPadY * kDouble);
+        BeginLine(idx, banner_h);
+        m_out.runs.push_back(MdLayoutRun{
+            .kind = MdRunKind::HeadingBg, .w = m_wrap_w, .h = banner_h, .heading_level = 1U});
+        float hx = kHeadingBgPadX;
+        const float limit_x = std::max(kMinContentLineWPx, m_wrap_w - kHeadingBgPadX);
+        for (const WordPiece& p : m_pieces)
+        {
+            const float w = MeasurePieceWidth(m_canvas, p, m_theme);
+            if (hx > kHeadingBgPadX && hx + w > limit_x)
+            {
+                break;
+            }
+            EmitTextRun(p.text, hx, kHeadingBgPadY, w, line_h, f, kMdSpanStrong, p.url, 1U);
+            hx += w;
+        }
+        EndLine();
+    }
+
     void BuildHeading(std::uint32_t idx, const MdBlock& blk)
     {
         if (m_y > 0.0F)
@@ -952,16 +1049,23 @@ private:
         const float line_h = std::ceil(f * kHeadingLineMul);
         m_pieces.clear();
         CollectPieces(m_doc, blk.span_start, blk.span_count, f, m_pieces);
-        EmitWrappedPieces({.block_idx = idx,
-                           .start_x = 0.0F,
-                           .limit_x = std::max(kMinContentLineWPx, m_wrap_w),
-                           .x = 0.0F,
-                           .font_px = f,
-                           .line_h = line_h,
-                           .base_flags = kMdSpanStrong,
-                           .heading_level = blk.heading_level,
-                           .is_quote = false},
-                          m_pieces, nullptr);
+        if (blk.heading_level == 1U)
+        {
+            EmitHeading1Line(idx, f, line_h);
+        }
+        else
+        {
+            EmitWrappedPieces({.block_idx = idx,
+                               .start_x = 0.0F,
+                               .limit_x = std::max(kMinContentLineWPx, m_wrap_w),
+                               .x = 0.0F,
+                               .font_px = f,
+                               .line_h = line_h,
+                               .base_flags = kMdSpanStrong,
+                               .heading_level = blk.heading_level,
+                               .is_quote = false},
+                              m_pieces, nullptr);
+        }
         if (blk.heading_level <= 2U)
         {
             BeginLine(idx, kHeadingRuleLineH);
@@ -985,6 +1089,7 @@ private:
             return;
         }
         const float line_h = std::ceil(m_base_px * kLineHeightMul);
+        const MdCallout callout = is_quote ? blk.callout : MdCallout::None;
         EmitWrappedPieces({.block_idx = idx,
                            .start_x = indent,
                            .limit_x = indent + std::max(kMinContentLineWPx, m_wrap_w - indent),
@@ -993,7 +1098,8 @@ private:
                            .line_h = line_h,
                            .base_flags = 0U,
                            .heading_level = 0U,
-                           .is_quote = is_quote},
+                           .is_quote = is_quote,
+                           .callout = callout},
                           m_pieces, nullptr);
         m_y += m_base_px * kParagraphGapEm;
     }
@@ -1197,7 +1303,11 @@ void DrawTextRun(const ui::Canvas& canvas, float rx, float ry, const MarkdownLay
     }
     const bool bold = (run.flags & kMdSpanStrong) != 0U || run.heading_level > 0U;
     ui::Color4 col = theme.text_primary;
-    if (run.heading_level > 0U || (run.flags & kMdSpanLink) != 0U)
+    if (run.heading_level > 0U)
+    {
+        col = HeadingColor(run.heading_level, theme);
+    }
+    else if ((run.flags & kMdSpanLink) != 0U)
     {
         col = theme.accent;
     }
@@ -1222,11 +1332,46 @@ void DrawTableRowBg(const ui::Canvas& canvas, const core::Rect& dst, const MdLay
 {
     if (run.header)
     {
-        canvas.Fill(dst, ui::Color(theme.card_active, kTableHeaderAlpha), 0.0F);
+        canvas.Fill(dst, ui::Color(theme.info, kTableHeaderAlpha), 0.0F);
     }
     else if (run.striped)
     {
         canvas.Fill(dst, ui::Color(theme.table_stripe, kTableStripeAlpha), 0.0F);
+    }
+}
+
+bool DrawBlockSurfaceRun(const ui::Canvas& canvas, const core::Rect& dst, const MdLayoutRun& run,
+                         const ui::UITheme& theme)
+{
+    switch (run.kind)
+    {
+    case MdRunKind::CodeBlockBg:
+    case MdRunKind::CodePill:
+        canvas.Fill(dst, ui::Color(theme.code_bg, kCodeBgAlpha),
+                    run.kind == MdRunKind::CodeBlockBg ? kCodeBgRadius : theme.radius_sm);
+        return true;
+    case MdRunKind::CalloutBg:
+        canvas.Fill(dst, ui::Color(CalloutColor(run.callout, theme), kCalloutBgAlpha),
+                    kCodeBgRadius);
+        return true;
+    case MdRunKind::HeadingBg:
+        canvas.Fill(dst, ui::Color(theme.accent, kHeadingBgAlpha), kHeadingBgRadius);
+        return true;
+    case MdRunKind::QuoteRail:
+        canvas.Fill(dst, ui::Color(CalloutColor(run.callout, theme), kQuoteRailAlpha),
+                    kQuoteRailRadius);
+        return true;
+    case MdRunKind::HeadingRule:
+        canvas.Fill(dst,
+                    ui::Color(HeadingColor(run.heading_level, theme),
+                              run.heading_level == 1U ? kH1RuleAlpha : kH2RuleAlpha),
+                    1.0F);
+        return true;
+    case MdRunKind::ThematicBreak:
+        canvas.Fill(dst, ui::Color(theme.border, kHrAlpha), 1.0F);
+        return true;
+    default:
+        return false;
     }
 }
 
@@ -1236,32 +1381,18 @@ void DrawRun(const ui::Canvas& canvas, float base_x, float line_y, const Markdow
     const float rx = base_x + run.x;
     const float ry = line_y + run.y_offset;
     const core::Rect dst{rx, ry, rx + run.w, ry + run.h};
+    if (DrawBlockSurfaceRun(canvas, dst, run, theme))
+    {
+        return;
+    }
     switch (run.kind)
     {
-    case MdRunKind::CodeBlockBg:
-        canvas.Fill(dst, ui::Color(theme.code_bg, kCodeBgAlpha), kCodeBgRadius);
-        return;
-    case MdRunKind::CodePill:
-        canvas.Fill(dst, ui::Color(theme.code_bg, kCodeBgAlpha), theme.radius_sm);
-        return;
-    case MdRunKind::QuoteRail:
-        canvas.Fill(dst, ui::Color(theme.quote_rail, kQuoteRailAlpha), kQuoteRailRadius);
-        return;
-    case MdRunKind::HeadingRule:
-        canvas.Fill(dst,
-                    ui::Color(run.heading_level == 1U ? theme.accent : theme.border,
-                              run.heading_level == 1U ? kH1RuleAlpha : kH2RuleAlpha),
-                    1.0F);
-        return;
-    case MdRunKind::ThematicBreak:
-        canvas.Fill(dst, ui::Color(theme.border, kHrAlpha), 1.0F);
-        return;
     case MdRunKind::TableRowBg:
         DrawTableRowBg(canvas, dst, run, theme);
         return;
     case MdRunKind::TableRule:
         canvas.Fill(dst,
-                    ui::Color(run.header ? theme.accent : theme.border,
+                    ui::Color(run.header ? theme.info : theme.border,
                               run.header ? kTableHeaderRuleAlpha : kTableBodyRuleAlpha),
                     0.0F);
         return;
@@ -1278,6 +1409,8 @@ void DrawRun(const ui::Canvas& canvas, float base_x, float line_y, const Markdow
         return;
     case MdRunKind::Text:
         DrawTextRun(canvas, rx, ry, lay, run, theme);
+        return;
+    default:
         return;
     }
 }
@@ -1348,6 +1481,13 @@ MarkdownDocument ParseMarkdown(std::string_view utf8)
     parser.leave_span = OnLeaveSpan;
     parser.text = OnText;
     (void)md_parse(utf8.data(), static_cast<MD_SIZE>(utf8.size()), &parser, &ctx);
+    for (MdBlock& blk : doc.blocks)
+    {
+        if (blk.kind == MdBlockKind::BlockQuote)
+        {
+            blk.callout = DetectBlockCallout(doc, blk);
+        }
+    }
     return doc;
 }
 
