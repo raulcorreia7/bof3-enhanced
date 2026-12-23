@@ -213,7 +213,7 @@ void ConfigureGamepadHints()
 {
     // SDL can start device discovery with video, before the first gamepad opens.
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
     for (const char* hint : {SDL_HINT_HIDAPI_LIBUSB, SDL_HINT_HIDAPI_UDEV,
                              SDL_HINT_JOYSTICK_HIDAPI_8BITDO, SDL_HINT_JOYSTICK_HIDAPI})
     {
@@ -589,7 +589,6 @@ public:
 
     void OnEvent(const SDL_Event& event) override
     {
-        const SDL_TouchFingerEvent& f = event.tfinger;
         switch (event.type)
         {
         case SDL_EVENT_WINDOW_RESIZED:
@@ -604,28 +603,14 @@ public:
             m_touch.Release();
             break;
         case SDL_EVENT_KEY_DOWN:
-            if (event.key.key == SDLK_AC_BACK && !event.key.repeat)
-            {
-                m_touch.Back();
-            }
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_MOTION:
+            HandleKeyOrMouse(event);
             break;
         case SDL_EVENT_FINGER_DOWN:
-            if (m_touch.Active())
-            {
-                m_touch.Finger(FingerPhase::Down, f.fingerID, f.windowID, {f.x, f.y});
-            }
-            break;
         case SDL_EVENT_FINGER_MOTION:
-            if (m_touch.Active())
-            {
-                m_touch.Finger(FingerPhase::Move, f.fingerID, f.windowID, {f.x, f.y});
-            }
-            break;
         case SDL_EVENT_FINGER_UP:
-            if (m_touch.Active())
-            {
-                m_touch.Finger(FingerPhase::Up, f.fingerID, f.windowID, {f.x, f.y});
-            }
+            HandleFinger(event);
             break;
         default:
             break;
@@ -633,6 +618,51 @@ public:
     }
 
 private:
+    void HandleKeyOrMouse(const SDL_Event& event)
+    {
+        if (event.type == SDL_EVENT_KEY_DOWN)
+        {
+            if (event.key.key == SDLK_AC_BACK && !event.key.repeat)
+            {
+                m_touch.Back();
+            }
+            else if (m_touch.Active() && event.key.key != SDLK_AC_BACK)
+            {
+                m_touch.SetExternalKeyboardMouseActive(true);
+            }
+            return;
+        }
+        if (!m_touch.Active())
+        {
+            return;
+        }
+        const SDL_MouseID which =
+            event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? event.button.which : event.motion.which;
+        if (which != SDL_TOUCH_MOUSEID)
+        {
+            m_touch.SetExternalKeyboardMouseActive(true);
+        }
+    }
+
+    void HandleFinger(const SDL_Event& event)
+    {
+        if (!m_touch.Active())
+        {
+            return;
+        }
+        const SDL_TouchFingerEvent& f = event.tfinger;
+        FingerPhase phase = FingerPhase::Up;
+        if (event.type == SDL_EVENT_FINGER_DOWN)
+        {
+            phase = FingerPhase::Down;
+        }
+        else if (event.type == SDL_EVENT_FINGER_MOTION)
+        {
+            phase = FingerPhase::Move;
+        }
+        m_touch.Finger(phase, f.fingerID, f.windowID, {f.x, f.y});
+    }
+
     TouchInput& m_touch;
 };
 
