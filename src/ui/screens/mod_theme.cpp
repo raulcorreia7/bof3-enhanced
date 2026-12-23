@@ -147,8 +147,7 @@ bool ParseOptionalColorGroup(const toml::table& root, std::string_view table_nam
     }
     for (const auto& [k, node] : *tbl)
     {
-        const auto* const match =
-            std::ranges::find(kOptionalColorFields, k.str(), &PaletteField::key);
+        const auto match = std::ranges::find(kOptionalColorFields, k.str(), &PaletteField::key);
         if (match == kOptionalColorFields.end())
         {
             return false;
@@ -176,7 +175,7 @@ bool ParseOptionalTokens(const toml::table& root, ui::UITheme& out)
     for (const auto& [k, node] : *tbl)
     {
         (void)node;
-        const auto* const f_it = std::ranges::find(kFloatFields, k.str(), &FloatField::key);
+        const auto f_it = std::ranges::find(kFloatFields, k.str(), &FloatField::key);
         if (f_it != kFloatFields.end())
         {
             if (!ParseOptionalFloat(*tbl, *f_it, out))
@@ -185,8 +184,7 @@ bool ParseOptionalTokens(const toml::table& root, ui::UITheme& out)
             }
             continue;
         }
-        const auto* const c_it =
-            std::ranges::find(kOptionalColorFields, k.str(), &PaletteField::key);
+        const auto c_it = std::ranges::find(kOptionalColorFields, k.str(), &PaletteField::key);
         if (c_it == kOptionalColorFields.end() || !ParseRgbField(*tbl, c_it->key, out.*c_it->color))
         {
             return false;
@@ -269,7 +267,7 @@ bool ParseOptionalTextures(const toml::table& root, ui::UITheme& out)
     for (const auto& [k, node] : *tbl)
     {
         (void)node;
-        const auto* const spec = std::ranges::find(kTextureFields, k.str(), &TextureFieldSpec::key);
+        const auto spec = std::ranges::find(kTextureFields, k.str(), &TextureFieldSpec::key);
         if (spec == kTextureFields.end())
         {
             return false;

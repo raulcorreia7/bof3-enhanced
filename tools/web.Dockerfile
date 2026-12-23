@@ -4,33 +4,36 @@
 
 FROM --platform=$BUILDPLATFORM emscripten/emsdk:7.0.5 AS builder
 WORKDIR /src
-ENV EM_CACHE=/var/cache/emscripten
+ENV EM_CACHE=/var/cache/emscripten \
+    CCACHE_DIR=/var/cache/ccache
 
-# Copy only the C/HTML inputs first so CSS/JS edits never invalidate the emcc layer.
-COPY web/shell_main.c web/index.html /src/web/
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ccache ninja-build \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY CMakeLists.txt CMakePresets.json /src/
+COPY cmake /src/cmake
+COPY src /src/src
+COPY third_party /src/third_party
+COPY tools /src/tools
+COPY web /src/web
 
 RUN --mount=type=cache,id=bof3-emscripten-cache,target=/var/cache/emscripten \
+    --mount=type=cache,id=bof3-wasm-ccache,target=/var/cache/ccache \
     emcc --version \
+    && cmake --version \
+    && emcmake cmake --preset wasm-web -DBOF3_CCACHE=ON \
+    && cmake --build --preset wasm-web --target bof3-enhanced \
     && mkdir -p /stage/public \
-    && emcc -O3 /src/web/shell_main.c \
-      --shell-file /src/web/index.html \
-      -sFORCE_FILESYSTEM=1 \
-      -lidbfs.js \
-      -sEXPORTED_RUNTIME_METHODS='["FS","IDBFS","ccall","cwrap"]' \
-      -sALLOW_MEMORY_GROWTH=1 \
-      -sNO_EXIT_RUNTIME=1 \
-      -o /stage/public/bof3-enhanced.html \
-    && mv /stage/public/bof3-enhanced.html /stage/public/index.html \
+    && cp /src/build/wasm-web/bin/bof3-enhanced.html /stage/public/index.html \
+    && cp /src/build/wasm-web/bin/bof3-enhanced.js /stage/public/bof3-enhanced.js \
+    && cp /src/build/wasm-web/bin/bof3-enhanced.wasm /stage/public/bof3-enhanced.wasm \
     && test -f /stage/public/index.html \
     && test -f /stage/public/bof3-enhanced.js \
     && test -f /stage/public/bof3-enhanced.wasm \
     && grep -q 'bof3-enhanced.js' /stage/public/index.html \
-    && ! grep -q '{{{ SCRIPT }}}' /stage/public/index.html
-
-COPY tools/check_release_assets.py /src/tools/check_release_assets.py
-COPY web/styles.css web/shell.js web/sources.js web/archive_extractor.js web/sources.toml.example /src/web/
-
-RUN cp \
+    && ! grep -q '{{{ SCRIPT }}}' /stage/public/index.html \
+    && cp \
       /src/web/styles.css \
       /src/web/shell.js \
       /src/web/sources.js \

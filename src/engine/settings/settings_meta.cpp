@@ -465,12 +465,12 @@ bool EvaluateTerm(std::string_view term, const SettingConditionContext& context)
     {
         value = true;
     }
-    else if (const auto* it = std::ranges::find(kConditionFields, term, &ConditionField::name);
+    else if (const auto it = std::ranges::find(kConditionFields, term, &ConditionField::name);
              it != kConditionFields.end())
     {
         value = context.*(it->field);
     }
-    else if (const auto* lang_it = std::ranges::find(kLanguageFields, term, &ConditionField::name);
+    else if (const auto lang_it = std::ranges::find(kLanguageFields, term, &ConditionField::name);
              lang_it != kLanguageFields.end())
     {
         value = context.*(lang_it->field);
