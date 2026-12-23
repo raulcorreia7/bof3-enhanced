@@ -460,7 +460,13 @@ endif()
 add_game_object_library(
     bof3_game_cheats
     EXCLUDE_FROM_ALL
-    SOURCES cheats/cheats.cpp cheats/rewards.cpp
+    SOURCES
+        cheats/cheats.cpp
+        cheats/rewards.cpp
+        cheats/combat_scaling_system.cpp
+        cheats/recovery_system.cpp
+        cheats/encounter_spawn_system.cpp
+        cheats/economy_loot_system.cpp
     INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/api"
 )
 
