@@ -708,7 +708,12 @@ static bool CheckAbilityManifest(void)
     const AbilityScalingSpec* combustion = AbilityScalingSpecFor(ABILITY_COMBUSTION);
     CHECK(combustion != 0 && combustion->category == CALC_VALUE_DRAGON);
     const AbilityScalingSpec* paralyzer = AbilityScalingSpecFor(ABILITY_PARALYZER);
-    CHECK(paralyzer != 0 && paralyzer->category == CALC_VALUE_STATUS);
+    CHECK(paralyzer != 0 && paralyzer->category == CALC_VALUE_HYBRID_PHYSICAL);
+    CHECK((paralyzer->flags &
+           (ABILITY_FLAG_DAMAGE | ABILITY_FLAG_STATUS | ABILITY_FLAG_DRAGON_GENE)) ==
+          (ABILITY_FLAG_DAMAGE | ABILITY_FLAG_STATUS | ABILITY_FLAG_DRAGON_GENE));
+    CHECK(paralyzer->primary_stat == CALC_SOURCE_POWER &&
+          paralyzer->secondary_stat == CALC_SOURCE_AGILITY);
     const AbilityScalingSpec* steal = AbilityScalingSpecFor(ABILITY_STEAL);
     CHECK(steal != 0 && steal->category == CALC_VALUE_UTILITY);
     CHECK((steal->flags & ABILITY_FLAG_STEAL) != 0U);

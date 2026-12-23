@@ -1702,6 +1702,26 @@ void CheckGameplayPresets()
         Settings van{};
         ApplyVanillaSettings(van);
         CHECK(van.cheats.dragon_trial_director == runtime::kDirectorOff);
+
+        // Enemy DrainHp computes target->hp / 5 and heals attacker before HOOK_HIT_HP;
+        // verify it never double-pressures Dragon Tier or desyncs drain vs heal.
+        namespace sc = runtime::detail;
+        sc::AbilityScaleRequest drain_req{};
+        drain_req.value = 120;
+        drain_req.category = sc::AbilityScaleCategory::DrainHp;
+        drain_req.is_party = false;
+        drain_req.world_tier = 8;
+        drain_req.enemy_base_level = 20;
+        drain_req.enemy_effective_level = 50;
+        drain_req.is_boss = true;
+        drain_req.tier = sc::EnemyEncounterTier::MajorBoss;
+        drain_req.curve = sc::ScaleCurve::Tactical;
+        drain_req.magic_int_scaling = 125;
+        drain_req.skill_pwr_scaling = 125;
+        drain_req.primary_axis = sc::AbilityStatAxis::Power;
+        CHECK(sc::ScaleAbilityDamage(drain_req) == 120);
+        drain_req.primary_axis = sc::AbilityStatAxis::Intelligence;
+        CHECK(sc::ScaleAbilityDamage(drain_req) == 120);
     }
 
     CheckUnboundCheatsAndCustomPresets();
