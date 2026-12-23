@@ -385,6 +385,7 @@ void CVideoFiltersFeature::OnSettings(const Settings& settings)
 {
     m_state = VideoFilterState{
         .texture_filter = settings.tex_3d_filter,
+        .pixel_art_smoothing = settings.pixel_art_smoothing,
         .texture_policy = settings.texture_policy,
         .output_filter = settings.present_shader,
         .post_aa_mode = settings.post_aa_mode,
@@ -419,6 +420,9 @@ void CVideoFiltersFeature::OnSettings(const Settings& settings)
         .spell_particles = settings.spell_particles,
         .spell_geometry_polish = settings.spell_geometry_polish,
         .gi_bounce = settings.gi_bounce,
+        .character_micro_fx = settings.character_micro_fx,
+        .transition_polish = settings.transition_polish,
+        .reactive_world_light = settings.reactive_world_light,
         .depth_of_field = settings.depth_of_field,
         .cas_sharpness = settings.cas_sharpness,
         .aa_mode = settings.aa_mode,

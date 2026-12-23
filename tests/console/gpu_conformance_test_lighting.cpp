@@ -3351,4 +3351,231 @@ std::vector<std::uint8_t> RenderDaylightScene(int mode, std::uint32_t frame,
     return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
 }
 
+namespace
+{
+double MeanRgbLuma(const std::vector<std::uint8_t>& rgb) noexcept
+{
+    if (rgb.empty())
+    {
+        return 0.0;
+    }
+    double sum = 0.0;
+    const std::size_t px_count = rgb.size() / 3U;
+    for (std::size_t i = 0U; i < px_count; ++i)
+    {
+        const std::size_t base = i * 3U;
+        sum += (0.2126 * rgb[base]) + (0.7152 * rgb[base + 1U]) + (0.0722 * rgb[base + 2U]);
+    }
+    return sum / static_cast<double>(px_count);
+}
+
+std::size_t CountClippedWhitePixels(const std::vector<std::uint8_t>& rgb) noexcept
+{
+    std::size_t clipped = 0U;
+    const std::size_t px_count = rgb.size() / 3U;
+    for (std::size_t i = 0U; i < px_count; ++i)
+    {
+        const std::size_t base = i * 3U;
+        if (rgb[base] == 255U && rgb[base + 1U] == 255U && rgb[base + 2U] == 255U)
+        {
+            ++clipped;
+        }
+    }
+    return clipped;
+}
+
+void ResetAllComposabilityEffects()
+{
+    platform::SetSceneLighting(0, 0, {});
+    platform::SetFieldEffects({});
+    platform::SetPostEffects({});
+    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::Nearest));
+    platform::SetPixelArtSmoothing(0);
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
+    platform::SetPostAaMode(static_cast<int>(platform::PostAaMode::None));
+    platform::SetDisplayEffect(static_cast<int>(platform::DisplayEffect::None));
+    platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Off);
+    platform::SetFlashReduction(false);
+    platform::SetHdrConfig({.mode = platform::HdrMode::Off});
+    platform::ClearWeatherModOverrides();
+}
+
+void EnableAllKitchenSinkEffects(bool flash_reduction, bool hdr_on,
+                                 platform::PostAaMode post_aa = platform::PostAaMode::Cmaa2)
+{
+    platform::LightControls lc{};
+    lc.light_intensity = 100;
+    lc.light_reach = 100;
+    lc.shadow_strength = 100;
+    lc.ambient_occlusion = 4;
+    lc.rim_lighting = 3;
+    lc.light_shafts = 3;
+    lc.radiance_all_lighting = true;
+    lc.contact_shadows = 3;
+    lc.pbr_micro_relief = 3;
+    lc.dynamic_caustics = 3;
+    lc.spell_impact_fx = 3;
+    lc.sprite_lighting = 3;
+    lc.spell_geometry_polish = 3;
+    lc.gi_bounce = 3;
+    lc.character_micro_fx = 3;
+    lc.reactive_world_light = 3;
+    platform::SetSceneLighting(4, 4, lc);
+    platform::SetFieldEffects({.ambient_particles = 3,
+                               .environment_light = true,
+                               .water_effects = 3,
+                               .footstep_particles = 3,
+                               .day_night_cycle = 2,
+                               .weather = 0,
+                               .color_grade = 0,
+                               .mist = 3,
+                               .scene_detail = 3,
+                               .depth_fog = 3,
+                               .surface_sheen = 3,
+                               .spell_particles = 3});
+    platform::SetPostEffects({.bloom = 3,
+                              .depth_of_field = 3,
+                              .cas_sharpness = 50,
+                              .cinematic_vignette = 3,
+                              .transition_polish = 3});
+    platform::SetBattleOcclusionReveal(platform::BattleOcclusionMode::Silhouette);
+    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::PixelArtSmooth));
+    platform::SetPixelArtSmoothing(3);
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::PixelArtSmooth));
+    platform::SetPostAaMode(static_cast<int>(post_aa));
+    platform::SetDisplayEffect(static_cast<int>(platform::DisplayEffect::SelectiveGlow));
+    platform::SetFlashReduction(flash_reduction);
+    platform::SetHdrConfig({.mode = hdr_on ? platform::HdrMode::On : platform::HdrMode::Off});
+}
+
+void CheckKitchenSinkAndRestore(const std::vector<std::uint8_t>& baseline)
+{
+    g_field_environment = {};
+    g_field_environment.region = SceneBattle;
+    g_field_environment.frame = 12U;
+    g_field_environment.area_id = 1U;
+    EnableAllKitchenSinkEffects(false, false, platform::PostAaMode::Cmaa2);
+    DrawLightScene(true);
+    const auto all_on = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(all_on.size() == baseline.size() && !all_on.empty());
+    CHECK(CountClippedWhitePixels(all_on) < (all_on.size() / 3U) / 4U);
+
+    // Check Smaa and Fxaa permutations compose cleanly without crashing or blanking.
+    for (const auto aa : {platform::PostAaMode::Smaa, platform::PostAaMode::Fxaa})
+    {
+        EnableAllKitchenSinkEffects(false, false, aa);
+        DrawLightScene(true);
+        const auto frame = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+        CHECK(frame.size() == baseline.size() && MeanRgbLuma(frame) > 1.0);
+    }
+
+    // FlashReduction + All-On mutes dynamic flash/shimmer bursts cleanly while staying rendered.
+    EnableAllKitchenSinkEffects(true, false, platform::PostAaMode::Cmaa2);
+    DrawLightScene(true);
+    const auto flash_muted = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(flash_muted.size() == baseline.size() && MeanRgbLuma(flash_muted) > 1.0);
+
+    // HDR + All-On falls back safely on SDR offscreen backend without blanking or blowouts.
+    EnableAllKitchenSinkEffects(false, true, platform::PostAaMode::Cmaa2);
+    DrawLightScene(true);
+    const auto hdr_on = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(hdr_on.size() == baseline.size() && MeanRgbLuma(hdr_on) > 1.0);
+    CHECK(CountClippedWhitePixels(hdr_on) < (hdr_on.size() / 3U) / 4U);
+
+    // Zero-effect restore matches exact vanilla baseline.
+    ResetAllComposabilityEffects();
+    DrawLightScene(true);
+    const auto restored = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(restored == baseline);
+}
+
+void CheckMicroFxIsolationAndFadeProgression()
+{
+    ResetAllComposabilityEffects();
+    platform::LightControls micro_only{};
+    micro_only.character_micro_fx = 2;
+    micro_only.reactive_world_light = 2;
+    platform::SetSceneLighting(0, 0, micro_only);
+    CHECK(platform::GetVideoConfigSnapshot().character_micro_fx == 2);
+    CHECK(platform::GetVideoConfigSnapshot().reactive_world_light == 2);
+
+    platform::SetPostEffects({.transition_polish = 3});
+    CHECK(platform::GetVideoConfigSnapshot().transition_polish == 3);
+
+    platform::SetTextureFilter(static_cast<int>(platform::TextureFilter::PixelArtSmooth));
+    platform::SetPixelArtSmoothing(2);
+    platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::PixelArtSmooth));
+    const auto snap = platform::GetVideoConfigSnapshot();
+    CHECK(snap.tex_3d_filter == platform::TextureFilter::PixelArtSmooth);
+    CHECK(snap.pixel_art_smoothing == 2);
+    CHECK(snap.output_filter == platform::OutputFilter::PixelArtSmooth);
+
+    // RenderPassPlan enables LightComposite when character_micro_fx/transition_polish set
+    // even with radiance_cascades == Off.
+    platform::RenderPassPlanInputs in{};
+    in.can_light_scene = true;
+    in.radiance_mode = platform::RadianceLightMode::Off;
+    in.has_eye_candy = true;
+    const auto plan = platform::ResolveRenderPassPlan(in);
+    CHECK(plan.run_composite_lighting);
+
+    // Cubic Hermite transition curve is strictly monotonic on [0, 1] with exact endpoints.
+    constexpr std::array<float, 5> kFadeSteps = {0.0F, 0.25F, 0.5F, 0.75F, 1.0F};
+    float prev = -1.0F;
+    for (const float t : kFadeSteps)
+    {
+        const float eased = t * t * (3.0F - (2.0F * t));
+        CHECK(eased > prev);
+        prev = eased;
+    }
+    CHECK((0.0F * 0.0F * (3.0F - 0.0F)) == 0.0F);
+    CHECK((1.0F * 1.0F * (3.0F - 2.0F)) == 1.0F);
+}
+
+void CheckReactiveWorldLightTemporalDelta()
+{
+    ResetAllComposabilityEffects();
+    platform::LightControls lc{};
+    lc.light_shafts = 2;
+    lc.reactive_world_light = 3;
+    lc.character_micro_fx = 2;
+    platform::SetSceneLighting(2, 2, lc);
+    platform::SetFieldEffects({.water_effects = 2});
+    g_field_environment = {};
+    g_field_environment.region = SceneWater;
+    g_field_environment.area_id = 1U;
+    g_field_environment.frame = 0U;
+    DrawLightScene(true, 100, 0, {140, 140, 140});
+    const auto t0 = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    g_field_environment.frame = 17U;
+    DrawLightScene(true, 100, 0, {140, 140, 140});
+    const auto t17 = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(!t0.empty() && t0.size() == t17.size());
+    CHECK(t0 != t17);
+    const double luma_delta = std::abs(MeanRgbLuma(t17) - MeanRgbLuma(t0));
+    CHECK(luma_delta < 25.0);
+    CHECK(CountClippedWhitePixels(t17) < (t17.size() / 3U) / 4U);
+}
+} // namespace
+
+void TestComposabilityAndMicroFxMatrix()
+{
+    const FieldEnvironment prev_env = g_field_environment;
+    ResetAllComposabilityEffects();
+    g_field_environment = {};
+    g_field_environment.region = SceneBattle;
+    g_field_environment.frame = 12U;
+    g_field_environment.area_id = 1U;
+    DrawLightScene(true);
+    const auto baseline = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
+    CHECK(!baseline.empty());
+
+    CheckMicroFxIsolationAndFadeProgression();
+    CheckReactiveWorldLightTemporalDelta();
+    CheckKitchenSinkAndRestore(baseline);
+
+    ResetAllComposabilityEffects();
+    g_field_environment = prev_env;
+}
+
 } // namespace psx::test

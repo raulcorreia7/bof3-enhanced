@@ -13,8 +13,13 @@ layout(set = 3, binding = 0) uniform LayerCompositeUbo
     vec4 layerUvRect; // u0, v0, du, dv in normalized per-page layer UVs
     vec2 texSize;     // world texture width, height
     vec2 flags;       // x = has_ui (0/1), y = has_top (0/1)
-    vec4 modeInfo;    // x = mode (0=Composite, 1=WorldOnly, 2=GameUIOnly, 3=TopFadeOnly)
+    vec4 modeInfo;    // x = mode (0=Composite, 1=WorldOnly, 2=GameUIOnly, 3=TopFadeOnly), y = transition_polish, z = hdr_active
 };
+
+float InterleavedGradientNoise(vec2 px)
+{
+    return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+}
 
 vec3 CheckerBackdrop(vec2 px)
 {
@@ -62,8 +67,31 @@ void main()
     }
     if (flags.y > 0.5)
     {
-        vec3 topRgb = topLayer.a < 0.01 ? clamp(topLayer.rgb, 0.0, 1.0) : topLayer.rgb;
-        outCol = max(outCol * topLayer.a + topRgb, vec3(0.0));
+        float polish = clamp(modeInfo.y, 0.0, 1.0);
+        bool hdrActive = modeInfo.z > 0.5;
+        float topAlpha = topLayer.a;
+        vec3 topRgb = topAlpha < 0.01 ? clamp(topLayer.rgb, 0.0, 1.0) : topLayer.rgb;
+        if (polish > 0.001 && topAlpha > 0.002 && topAlpha < 0.998)
+        {
+            // Gentle perceptual curve smoothing keeping exact 0.0 and 1.0 endpoints.
+            float smoothA = topAlpha * topAlpha * (3.0 - 2.0 * topAlpha);
+            topAlpha = mix(topAlpha, smoothA, polish * 0.65);
+        }
+        outCol = max(outCol * topAlpha + topRgb, vec3(0.0));
+        if (polish > 0.001 && topAlpha > 0.002 && topAlpha < 0.998)
+        {
+            // Triangular-PDF IGN sub-5-bit debanding (+/- 0.5/31.0), zeroed at pure black/full.
+            float peak = max(outCol.r, max(outCol.g, outCol.b));
+            if (peak > 0.002 && (hdrActive || peak < 0.998))
+            {
+                float n1 = InterleavedGradientNoise(gl_FragCoord.xy);
+                float n2 = InterleavedGradientNoise(gl_FragCoord.xy + vec2(17.0, 31.0));
+                float tri = (n1 + n2) - 1.0;
+                float amp = (0.5 / 31.0) * polish;
+                outCol = hdrActive ? max(outCol + vec3(tri * amp), vec3(0.0))
+                                   : clamp(outCol + vec3(tri * amp), 0.0, 1.0);
+            }
+        }
     }
     FragColor = vec4(outCol, 1.0);
 }

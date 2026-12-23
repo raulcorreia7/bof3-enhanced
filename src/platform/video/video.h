@@ -120,6 +120,7 @@ enum class TextureFilter : int
     Bilinear = 1,
     SharpBilinear = 2,
     PixelArtAA = 3,
+    PixelArtSmooth = 4,
 };
 
 enum class TextureScale : int
@@ -162,6 +163,7 @@ enum class OutputFilter : int
     Lanczos = 5,
     Cas = 6,
     Fsr1 = 7,
+    PixelArtSmooth = 8,
 };
 
 enum class PostAaMode : int
@@ -274,6 +276,10 @@ struct VideoConfigSnapshot
     TextureScaleAlgo tex_scale_algo = TextureScaleAlgo::Mmpx;
     bool present_linear = false;
     bool flash_reduction = false;
+    int character_micro_fx = 0;
+    int transition_polish = 0;
+    int reactive_world_light = 0;
+    int pixel_art_smoothing = 0;
     VsyncMode vsync_mode = VsyncMode::Auto;
 };
 
@@ -410,13 +416,15 @@ struct LightControls
     int sprite_lighting = 0;
     int spell_geometry_polish = 0;
     int gi_bounce = 0;
+    int character_micro_fx = 0;
+    int reactive_world_light = 0;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
         return ambient_occlusion != 0 || rim_lighting != 0 || light_shafts != 0 ||
                contact_shadows != 0 || pbr_micro_relief != 0 || dynamic_caustics != 0 ||
                spell_impact_fx != 0 || sprite_lighting != 0 || spell_geometry_polish != 0 ||
-               gi_bounce != 0;
+               gi_bounce != 0 || character_micro_fx != 0 || reactive_world_light != 0;
     }
 
     bool operator==(const LightControls&) const = default;
@@ -482,10 +490,12 @@ struct PostEffects
     int depth_of_field = 0;
     int cas_sharpness = 0;
     int cinematic_vignette = 0;
+    int transition_polish = 0;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
-        return bloom != 0 || depth_of_field != 0 || cinematic_vignette != 0;
+        return bloom != 0 || depth_of_field != 0 || cinematic_vignette != 0 ||
+               transition_polish != 0;
     }
 
     bool operator==(const PostEffects&) const = default;
@@ -713,6 +723,7 @@ void SetAntiAliasMode(int mode);
 [[nodiscard]] int GetAntiAliasMode();
 void SetTextureFilter(int mode);
 void SetTexture3DFilter(int mode);
+void SetPixelArtSmoothing(int level);
 void SetTextureScale(int scale);
 void RegisterPostFilters() noexcept;
 // Packed 0xRRGGBB swatches. Negative entries end the optional screen-color mask.

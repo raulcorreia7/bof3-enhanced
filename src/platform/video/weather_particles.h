@@ -50,6 +50,8 @@ enum class ParticleKind : std::uint8_t
     FrostShard = 9,
     ArcaneSpark = 10,
     HolyMote = 11,
+    AuraMote = 12,
+    ShimmerGlint = 13,
 };
 
 enum class ParticleLayer : std::uint8_t

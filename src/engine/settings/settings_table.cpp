@@ -36,6 +36,7 @@ struct LookPresetSpec
     int aa_mode = static_cast<int>(platform::AntiAliasMode::Off);
     int texture_scale = static_cast<int>(platform::TextureScale::Off);
     int tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
+    int pixel_art_smoothing = 0;
     int battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Off);
     int present_shader = static_cast<int>(platform::OutputFilter::Nearest);
     int post_aa_mode = static_cast<int>(platform::PostAaMode::None);
@@ -66,6 +67,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
         .aa_mode = static_cast<int>(platform::AntiAliasMode::Msaa2x),
         .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
+        .pixel_art_smoothing = 1,
         .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
         .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Cmaa2),
@@ -81,6 +83,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
         .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
         .tex_3d_filter = static_cast<int>(platform::TextureFilter::SharpBilinear),
+        .pixel_art_smoothing = 2,
         .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
         .present_shader = static_cast<int>(platform::OutputFilter::Lanczos),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Smaa),
@@ -111,6 +114,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
         .texture_scale = static_cast<int>(platform::TextureScale::Scale4x),
         .tex_3d_filter = static_cast<int>(platform::TextureFilter::PixelArtAA),
+        .pixel_art_smoothing = 2,
         .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
         .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Cmaa2),
@@ -847,10 +851,10 @@ bool MatchesLookDisplay(const Settings& s, const LookPresetSpec& p) noexcept
 bool MatchesLookFilters(const Settings& s, const LookPresetSpec& p) noexcept
 {
     return s.texture_scale == p.texture_scale && s.tex_3d_filter == p.tex_3d_filter &&
-           s.present_shader == p.present_shader && s.post_aa_mode == p.post_aa_mode &&
-           s.display_effect == p.display_effect && s.dither_mode == p.dither_mode &&
-           s.color_24bit == p.color_24bit && s.chroma_smooth == p.chroma_smooth &&
-           s.linear_filter == p.linear_filter;
+           s.pixel_art_smoothing == p.pixel_art_smoothing && s.present_shader == p.present_shader &&
+           s.post_aa_mode == p.post_aa_mode && s.display_effect == p.display_effect &&
+           s.dither_mode == p.dither_mode && s.color_24bit == p.color_24bit &&
+           s.chroma_smooth == p.chroma_smooth && s.linear_filter == p.linear_filter;
 }
 
 bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
@@ -945,6 +949,9 @@ void ClearSceneVisualEffects(Settings& settings) noexcept
     settings.spell_particles = 0;
     settings.spell_geometry_polish = 0;
     settings.gi_bounce = 0;
+    settings.character_micro_fx = 0;
+    settings.transition_polish = 0;
+    settings.reactive_world_light = 0;
     settings.footstep_particles = 0;
 }
 
@@ -987,6 +994,7 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     }
     settings.texture_scale = p.texture_scale;
     settings.tex_3d_filter = p.tex_3d_filter;
+    settings.pixel_art_smoothing = p.pixel_art_smoothing;
     settings.battle_occlusion_reveal = p.battle_occlusion_reveal;
     settings.present_shader = p.present_shader;
     settings.post_aa_mode = p.post_aa_mode;
@@ -1177,6 +1185,7 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off);
     settings.texture_scale = static_cast<int>(platform::TextureScale::Off);
     settings.tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
+    settings.pixel_art_smoothing = 0;
     settings.battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Off);
     settings.present_shader = static_cast<int>(platform::OutputFilter::Nearest);
     settings.post_aa_mode = static_cast<int>(platform::PostAaMode::None);

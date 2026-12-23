@@ -20,12 +20,12 @@ layout(set = 3, binding = 1) uniform LightCompositeModUbo
     vec4 matActor;
     vec4 matRaised;
     vec4 gainRimAo;
-    vec4 sunDirPad;
+    vec4 sunDirPad;       // xy=sun_dir, z=has_mat_buf, w=reactive_world_light
     vec4 hdrShadowParams; // x=hdr_headroom, y=shadow_strength, z=shadow_softness, w=emissive_hdr_gain
-    vec4 depthWetParams;  // x=wetness, y=has_depth, z=unused, w=unused
+    vec4 depthWetParams;  // x=wetness, y=has_depth, z=transition_polish, w=scene_fade
     vec4 eyeCandyParams;  // x=contact_shadows, y=pbr_micro_relief, z=dynamic_caustics, w=spell_impact_fx
     vec4 eyeCandyTime;    // x=anim_time, y=is_water, z=is_battle, w=flash_reduction
-    vec4 yoshikawaParams; // x=sprite_lighting, y=spell_geometry_polish, z=gi_bounce, w=reserved
+    vec4 yoshikawaParams; // x=sprite_lighting, y=spell_geometry_polish, z=gi_bounce, w=character_micro_fx
 };
 layout(location = 0) out vec4 result;
 
@@ -271,8 +271,12 @@ void main()
     bool doSpriteLight = yoshikawaParams.x > 0.001;
     bool doSpellPolish = yoshikawaParams.y > 0.001 && eyeCandyTime.w < 0.5;
     bool doGiBounce = yoshikawaParams.z > 0.001;
+    bool doCharMicro = yoshikawaParams.w > 0.001 && actor && eyeCandyTime.w < 0.5;
+    bool doReactiveFill = sunDirPad.w > 0.001 && actor && eyeCandyTime.w < 0.5;
+    bool doFadeDamp = depthWetParams.z > 0.001 && depthWetParams.w < 0.999;
     if (shadow <= 0.0 && !doGi && !doRim && !doShafts && !doContact && !doRelief && !doCaustics &&
-        !doSpellShimmer && !doSpriteLight && !doSpellPolish && !doGiBounce)
+        !doSpellShimmer && !doSpriteLight && !doSpellPolish && !doGiBounce && !doCharMicro &&
+        !doReactiveFill && !doFadeDamp)
         return;
 
     float hdrHeadroom = max(hdrShadowParams.x, 1.0);
@@ -581,21 +585,94 @@ void main()
         }
     }
 
-    if ((flags & 16) != 0)
+    // Opt-in Yoshikawa Character/Enemy Micro FX (jewel glint + breathing rim sheen).
+    if (doCharMicro)
     {
-        // Hue-preserving linear battle limiter (<= 0.10 linear) for overlapping spells, rims and
-        // shafts.
+        // Strictly preserve dark ink linework (luma < 0.18 remains untouched).
+        float inkGate = smoothstep(0.10, 0.24, luma);
+        if (inkGate > 0.001)
+        {
+            float microLvl = yoshikawaParams.w;
+            float t = eyeCandyTime.x;
+            float breathe = 0.65 + 0.35 * sin(t * 1.45 + p.y * 0.05);
+            bool edge = surface(p + vec2(-1.5, 0.0)).a > 0.9 ||
+                        surface(p + vec2(1.5, 0.0)).a > 0.9 ||
+                        surface(p + vec2(0.0, -1.5)).a > 0.9;
+            float chroma = maxBase - min(baseSrgb.r, min(baseSrgb.g, baseSrgb.b));
+            vec3 microAdd = vec3(0.0);
+            if (edge)
+            {
+                vec3 rimTint = mix(vec3(0.95, 0.90, 0.80), baseLin + vec3(0.25), 0.35);
+                microAdd += rimTint * (0.045 * breathe * microLvl);
+            }
+            if (maxBase > 0.42 && chroma > 0.12)
+            {
+                float wave = 0.5 + 0.5 * sin(t * 2.1 + p.x * 0.18 - p.y * 0.14);
+                float glint = pow(clamp(wave, 0.0, 1.0), 6.0);
+                float bossPresence =
+                    (eyeCandyTime.z > 0.5 || any(greaterThan(material.rgb, vec3(0.04)))) ? 1.25
+                                                                                         : 0.85;
+                microAdd += baseLin * (glint * 0.10 * microLvl * bossPresence);
+            }
+            litLin += (1.0 - min(litLin, vec3(0.95))) * microAdd * inkGate;
+        }
+    }
+
+    // Opt-in Reactive World Light: gentle breathing player-proximity warm sprite fill (<= 0.06
+    // linear), strictly preserving dark Yoshikawa ink linework (luma >= 0.18 gate).
+    if (doReactiveFill)
+    {
+        float inkGate = smoothstep(0.10, 0.24, luma);
+        if (inkGate > 0.001)
+        {
+            float t = eyeCandyTime.x;
+            float breathe = 0.72 + 0.16 * sin(t * 0.43 + p.y * 0.03) +
+                            0.08 * sin(t * 0.97 + p.x * 0.04) + 0.04 * sin(t * 1.61);
+            vec2 normP = vUv - vec2(0.5, 0.54);
+            float prox = exp(-dot(normP, normP) * 9.5);
+            vec3 warmFill = vec3(1.0, 0.88, 0.70) * min(0.055 * sunDirPad.w * breathe * prox, 0.06);
+            litLin += (1.0 - min(litLin, vec3(0.95))) * warmFill * inkGate;
+        }
+    }
+
+    if (doFadeDamp)
+    {
+        float fadeAmt = clamp(depthWetParams.w, 0.0, 1.0);
+        float dampMix = clamp(depthWetParams.z * 0.85, 0.0, 1.0);
+        float fadeMul = mix(1.0, fadeAmt, dampMix);
+        vec3 shadedBase = min(litLin, baseLin);
+        vec3 added = max(litLin - baseLin, vec3(0.0));
+        litLin = shadedBase + added * fadeMul;
+    }
+
+    // Unified union shadow cap so stacked AO, SoftShadows, ContactShadows, SpriteCastShadow, and
+    // GiBouncePenumbra never crush ground detail to pure black.
+    shadow = clamp(shadow, 0.0, 0.62);
+
+    // Unified energy-conserving additive ceiling preserving negative-relief and 2.5D cel-wrap
+    // shading (litLin < baseLin) in both battle and field scenes.
+    {
+        vec3 shadedBase = min(litLin, baseLin);
         vec3 added = max(litLin - baseLin, vec3(0.0));
         float peak = max3(added);
-        float highlight = max3(baseLin);
-        float gain = 1.0 - smoothstep(0.45, 0.95, highlight);
-        float battleCap = 0.10 * gain;
-        float limited = (peak * battleCap) / max(peak + battleCap, 1e-5);
-        litLin = baseLin + added * (limited / max(peak, 1e-5));
+        if (peak > 1e-5)
+        {
+            float highlight = max3(baseLin) / hdrHeadroom;
+            float gain = 1.0 - smoothstep(0.45, 0.95, highlight);
+            float baseCap = ((flags & 16) != 0 ? 0.14 : 0.26) * (hdrActive ? hdrHeadroom : 1.0);
+            float cap = max(baseCap * gain, 0.0);
+            float limited = (peak * cap) / max(peak + cap, 1e-5);
+            litLin = shadedBase + added * (limited / peak);
+        }
+        else
+        {
+            litLin = shadedBase;
+        }
     }
 
     // Apply restrained shadow/AO in linear light space and convert back to sRGB.
-    vec3 outLin = litLin * (1.0 - vec3(1.0, 0.96, 0.86) * shadow);
+    vec3 outLin = clamp(litLin * (1.0 - vec3(1.0, 0.96, 0.86) * shadow), vec3(0.0),
+                        vec3(hdrActive ? hdrHeadroom : 1.0));
     if (shadow <= 0.0 && all(equal(litLin, baseLin)))
         return;
     vec3 outSrgb = hdrActive ? pow(max(outLin, vec3(0.0)), vec3(1.0 / 2.2)) : linearToSrgb(outLin);
