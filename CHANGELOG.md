@@ -6,6 +6,16 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-23
+
+### Fixed
+
+- Removed unused `kMenuOrderScaling` and `kMenuOrderSeventh` constants from
+  `src/ui/screens/settings_pages.cpp` that failed Clang, Emscripten, macOS, and Android `-Werror`
+  builds.
+- Replaced C++ `nullptr` with `NULL` in `tests/game/message_speed_test.c` for strict C17 GCC
+  compilation.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added
@@ -828,4 +838,5 @@ All user-visible changes to the port. The format follows
 [0.6.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.0...v0.6.1
 [0.6.4]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.1...v0.6.4
 [0.7.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.4...v0.7.0
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0...HEAD
+[0.7.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0...v0.7.1
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.1...HEAD
