@@ -1170,7 +1170,8 @@ void CheckCoreScenePresets(const SettingSpec* spec)
     CheckNewAtmosphereModesAndVanillaReset();
 }
 
-void CheckEyeCandyAndYoshikawaPresets(const SettingSpec* spec, int eye_id, int yoshikawa_id)
+void CheckEyeCandyAndYoshikawaPresets(const SettingSpec* spec, int eye_id, int yoshikawa_id,
+                                      int modern_id, int exp_id)
 {
     Settings eye_candy{};
     CHECK(ApplySettingAssignment(eye_candy, "video.scene_preset=eye_candy"));
@@ -1189,7 +1190,18 @@ void CheckEyeCandyAndYoshikawaPresets(const SettingSpec* spec, int eye_id, int y
           yoshikawa.spell_particles == 2 && yoshikawa.spell_geometry_polish == 2 &&
           yoshikawa.spell_impact_fx == 1 && yoshikawa.pbr_micro_relief == 1 &&
           yoshikawa.character_micro_fx == 2 && yoshikawa.transition_polish == 2 &&
-          yoshikawa.reactive_world_light == 2);
+          yoshikawa.reactive_world_light == 2 && yoshikawa.yoshikawa_style == 2);
+    Settings modern{};
+    CHECK(ApplySettingAssignment(modern, "video.scene_preset=modern_hd2d"));
+    CHECK(spec->get_int(modern) == modern_id);
+    CHECK(modern.pbr_shading == 2 && modern.shadow_maps == 2 && modern.combat_particles == 2 &&
+          modern.status_aura_fx == 1 && modern.battle_modern_fx == 2 &&
+          modern.yoshikawa_style == 2);
+    Settings exp_preset{};
+    CHECK(ApplySettingAssignment(exp_preset, "video.scene_preset=experimental_remaster"));
+    CHECK(spec->get_int(exp_preset) == exp_id);
+    CHECK(exp_preset.experimental_pbr_mode == 3 && exp_preset.experimental_shadow_mode == 3 &&
+          exp_preset.experimental_spell_aura_mode == 3 && exp_preset.yoshikawa_style == 3);
 }
 
 void CheckExtraScenePresets(const SettingSpec* spec)
@@ -1212,10 +1224,11 @@ void CheckExtraScenePresets(const SettingSpec* spec)
     }
     Settings removed{};
     CHECK(!ApplySettingAssignment(removed, "video.scene_preset=christmas"));
-    CheckEyeCandyAndYoshikawaPresets(spec, 11, 12);
+    CHECK(spec->choices.size() == 16);
+    CheckEyeCandyAndYoshikawaPresets(spec, 11, 12, 13, 14);
 #else
-    CHECK(spec->choices.size() == 10);
-    CheckEyeCandyAndYoshikawaPresets(spec, 7, 8);
+    CHECK(spec->choices.size() == 12);
+    CheckEyeCandyAndYoshikawaPresets(spec, 7, 8, 9, 10);
     for (const std::string_view disabled : {"cinematic_gi", "christmas", "night", "dusk", "rainy"})
     {
         Settings preset_s{};
@@ -1239,6 +1252,39 @@ void CheckCuratedScenePresets()
     CHECK(golden_clock.day_night_cycle == 7);
 }
 
+void VerifySceneLightingSavedValues(const Settings& saved)
+{
+    CHECK(saved.radiance_cascades == 3 && saved.soft_shadows == 1);
+    CHECK(saved.light_intensity == 140 && saved.light_reach == 115);
+    CHECK(saved.shadow_strength == 80 && saved.rim_lighting == 1);
+    CHECK(saved.light_shafts == 3 && saved.ambient_occlusion == 3);
+    CHECK(saved.pbr_shading == 2 && saved.shadow_maps == 3);
+    CHECK(saved.combat_particles == 3 && saved.status_aura_fx == 1 && saved.battle_modern_fx == 2);
+    CHECK(saved.experimental_pbr_mode == 2 && saved.experimental_shadow_mode == 2 &&
+          saved.experimental_spell_aura_mode == 3 && saved.yoshikawa_style == 2);
+    for (const std::string_view exp_id :
+         {"video.experimental_pbr_mode", "video.experimental_shadow_mode",
+          "video.experimental_spell_aura_mode"})
+    {
+        const auto* es = FindSetting(exp_id);
+        CHECK(es != nullptr);
+        CHECK(es != nullptr && es->experimental);
+    }
+}
+
+void VerifySceneLightingVanillaReset(Settings& saved)
+{
+    ApplyVanillaSettings(saved);
+    CHECK(saved.rim_lighting == 0 && saved.light_shafts == 0 && saved.ambient_occlusion == 0);
+    CHECK(saved.radiance_cascades == 0 && saved.soft_shadows == 0);
+    CHECK(saved.ambient_particles == 0 && !saved.environment_light);
+    CHECK(saved.water_effects == 0 && saved.footstep_particles == 0);
+    CHECK(saved.pbr_shading == 0 && saved.shadow_maps == 0 && saved.combat_particles == 0 &&
+          saved.status_aura_fx == 0 && saved.battle_modern_fx == 0);
+    CHECK(saved.experimental_pbr_mode == 0 && saved.experimental_shadow_mode == 0 &&
+          saved.experimental_spell_aura_mode == 0 && saved.yoshikawa_style == 0);
+}
+
 void CheckSceneLightingRoundTrip(const fs::path& file)
 {
     std::ofstream(file) << R"(schema_version = 1
@@ -1255,23 +1301,30 @@ ambient_particles = "balanced"
 environment_light = true
 water_effects = "subtle"
 footstep_particles = "strong"
+pbr_shading = "balanced"
+shadow_maps = "strong"
+combat_particles = "strong"
+status_aura_fx = "subtle"
+battle_modern_fx = "balanced"
+experimental_pbr_mode = "chrysm_iridescence"
+experimental_shadow_mode = "emitter_volumetrics"
+experimental_spell_aura_mode = "hybrid_plus"
+yoshikawa_style = "balanced"
 )";
     const auto loaded = ReadSettings(file);
     CHECK(loaded.radiance_cascades == 3);
     CHECK(loaded.soft_shadows == 1);
     CHECK(loaded.ambient_particles == 2 && loaded.environment_light);
     CHECK(loaded.water_effects == 1 && loaded.footstep_particles == 3);
+    CHECK(loaded.pbr_shading == 2 && loaded.shadow_maps == 3);
+    CHECK(loaded.combat_particles == 3 && loaded.status_aura_fx == 1 &&
+          loaded.battle_modern_fx == 2);
+    CHECK(loaded.experimental_pbr_mode == 2 && loaded.experimental_shadow_mode == 2 &&
+          loaded.experimental_spell_aura_mode == 3 && loaded.yoshikawa_style == 2);
     CHECK(SaveSettings(file, loaded));
     auto saved = ReadSettings(file);
-    CHECK(saved.radiance_cascades == 3 && saved.soft_shadows == 1);
-    CHECK(saved.light_intensity == 140 && saved.light_reach == 115);
-    CHECK(saved.shadow_strength == 80 && saved.rim_lighting == 1);
-    CHECK(saved.light_shafts == 3 && saved.ambient_occlusion == 3);
-    ApplyVanillaSettings(saved);
-    CHECK(saved.rim_lighting == 0 && saved.light_shafts == 0 && saved.ambient_occlusion == 0);
-    CHECK(saved.radiance_cascades == 0 && saved.soft_shadows == 0);
-    CHECK(saved.ambient_particles == 0 && !saved.environment_light);
-    CHECK(saved.water_effects == 0 && saved.footstep_particles == 0);
+    VerifySceneLightingSavedValues(saved);
+    VerifySceneLightingVanillaReset(saved);
 }
 
 void CheckSmartPolicyAndMotionModes(const fs::path& folder)
@@ -1326,7 +1379,7 @@ void CheckScenePresetAtmosphereDefaults()
             CHECK(s.radiance_cascades == 1 && s.soft_shadows == 1 && s.light_intensity == 50 &&
                   s.light_reach == 70 && s.shadow_strength == 60 && s.ambient_occlusion == 0 &&
                   s.scene_detail == 0 && s.rim_lighting == 0 && s.light_shafts == 0 &&
-                  s.surface_sheen == 0);
+                  s.surface_sheen == 0 && s.yoshikawa_style == 0);
         }
     }
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS

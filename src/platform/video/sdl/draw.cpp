@@ -404,17 +404,19 @@ void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ub
     SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
 }
 
-FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
-                          bool all_lighting) noexcept
+FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed, bool all_lighting,
+                          bool battle_arena_sources = false) noexcept
 {
     constexpr Uint32 kWorld = 1U;
     constexpr Uint32 kChrysm = 2U;
     constexpr Uint32 kAllLighting = 4U;
+    constexpr Uint32 kBattleArenaSources = 8U;
     Uint32 flags = 0U;
     if (world)
     {
         flags = kWorld | ((field.flags & SceneEnvFlagChrysm) != 0U ? kChrysm : 0U) |
-                (all_lighting ? kAllLighting : 0U);
+                (all_lighting ? kAllLighting : 0U) |
+                (battle_arena_sources ? kBattleArenaSources : 0U);
     }
     return {
         .flags = flags,
@@ -424,6 +426,26 @@ FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
         .tex_width = field.region == SceneMap ? 1 : 0,
         .brightmap_keys = keyed ? PaletteKeys() : GlowColors{-1, -1, -1, -1},
     };
+}
+
+// Splits authored brightmap runs out of the batch and returns the first index left to draw.
+Uint32 EmitAuthoredBrightmapRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
+                                 const FragUbo& base, const LightMaskModUbo& mod_ubo,
+                                 std::size_t page)
+{
+    auto& gpu = ActiveGPU();
+    Uint32 first = 0;
+    for (const auto& run : gpu.batch.batch_tex_runs)
+    {
+        if (run.authored_brightmap)
+        {
+            gpu.present.light_sources[page] = true;
+            EmitLightRun(pass, cmd, base, mod_ubo, first, run.first_index - first, nullptr);
+            EmitLightRun(pass, cmd, base, mod_ubo, run.first_index, run.index_count, &run);
+            first = run.first_index + run.index_count;
+        }
+    }
+    return first;
 }
 
 void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
@@ -437,29 +459,19 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     const RadianceLightMode rad_mode = gpu.present.LightMode();
     const bool radiance = world && rad_mode != RadianceLightMode::Off;
     const bool all_lighting = world && rad_mode == RadianceLightMode::AllLighting;
+    const bool battle_arena = world && IsBattleRegion(field.region) &&
+                              gpu.present.light_controls.battle_modern_fx != 0 &&
+                              rad_mode != RadianceLightMode::Off;
     const bool keyed = radiance && gpu.present.glow_colors.front() >= 0;
     bool has_vram_rules = false;
     const LightMaskModUbo mod_ubo = BuildLightMaskModUbo(field, has_vram_rules);
-    if (keyed || all_lighting || (world && has_vram_rules))
+    if (keyed || all_lighting || battle_arena || (world && has_vram_rules))
     {
         ActiveGPU().present.light_sources[page] = true;
     }
-    const auto base = LightMaskUniforms(field, world, keyed, all_lighting);
+    const auto base = LightMaskUniforms(field, world, keyed, all_lighting, battle_arena);
     // Preserve occlusion order and keep adjacent unmasked triangles in one draw.
-    Uint32 first = 0;
-    if (radiance)
-    {
-        for (const auto& run : gpu.batch.batch_tex_runs)
-        {
-            if (run.authored_brightmap)
-            {
-                ActiveGPU().present.light_sources[page] = true;
-                EmitLightRun(pass, cmd, base, mod_ubo, first, run.first_index - first, nullptr);
-                EmitLightRun(pass, cmd, base, mod_ubo, run.first_index, run.index_count, &run);
-                first = run.first_index + run.index_count;
-            }
-        }
-    }
+    const Uint32 first = radiance ? EmitAuthoredBrightmapRuns(pass, cmd, base, mod_ubo, page) : 0U;
     EmitLightRun(pass, cmd, base, mod_ubo, first,
                  static_cast<Uint32>(gpu.batch.index_count) - first, nullptr);
 }

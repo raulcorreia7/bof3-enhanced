@@ -37,6 +37,17 @@ uint8_t InferSurfaceType(unsigned area_id)
     return FB_SURFACE_STONE;
 }
 
+void FillLeaderCoords(Bof3FeedbackEvent& ev) noexcept
+{
+    constexpr int16_t kLeaderAnchorOffsetY = 10;
+    const int16_t lx = g_Game.members[0].screen_x.signed_value;
+    const int16_t ly = g_Game.members[0].screen_y.signed_value;
+    ev.screen_x = lx;
+    ev.screen_y = static_cast<int16_t>(ly - kLeaderAnchorOffsetY);
+    ev.origin_x = lx;
+    ev.origin_y = ev.screen_y;
+}
+
 void PushFieldSurfaceCue(uint16_t cue, float intensity)
 {
     Bof3FeedbackEvent ev{};
@@ -45,6 +56,7 @@ void PushFieldSurfaceCue(uint16_t cue, float intensity)
     ev.intensity = intensity;
     ev.actor_slot = 0U;
     ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_SaveData.area_id));
+    FillLeaderCoords(ev);
     Bof3FeedbackPushRich(&ev);
 }
 
@@ -113,6 +125,7 @@ void Bof3FeedbackFieldValue(int id, int64_t value, va_list context)
             ev.actor_slot = 0U;
             ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_SaveData.area_id));
             ev.damage_ratio = ratio;
+            FillLeaderCoords(ev);
             Bof3FeedbackPushRich(&ev);
         }
         break;
@@ -147,7 +160,7 @@ void Bof3FeedbackFieldEvent(int id, va_list context)
         PushFieldSurfaceCue(FB_CUE_DOOR_WARP, kDoorWarpIntensity);
         break;
     case HOOK_KEY_ITEM_GAINED:
-        Bof3FeedbackPush(FB_CUE_KEY_ITEM, FB_CAT_FIELD, 1.0f);
+        PushFieldSurfaceCue(FB_CUE_KEY_ITEM, 1.0F);
         break;
     case HOOK_AREA_ENTER:
     case HOOK_WORLD_MAP_ENTER:

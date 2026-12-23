@@ -1,3 +1,5 @@
+#include "spell_light_profiles.glsl"
+
 // Profiles use the modulated texel so palette cycling, Gouraud fades and moving effects
 // drive the light. Return a negative gain for the ordinary additive threshold.
 float effectGain(uint page, int tag, inout vec3 color)
@@ -8,36 +10,8 @@ float effectGain(uint page, int tag, inout vec3 color)
     {
         if (tag == 130 && !battle)
             return 1.0; // Glow fans and beam ribbons can have dim, neutral centres.
-        // Battle magic draws sparks, glow fans and bolts on the two effect draw pages.
-        // Flat tiles (including damage flashes) carry neither polygon nor line flags.
-        if (battle && (page == 0x35u || page == 0xb5u))
-        {
-            bool polygon = (tpage & 0x2000u) != 0u;
-            bool line = !polygon && (dither & 2u) != 0u;
-            float chroma = peak - min(color.r, min(color.g, color.b));
-            if (line)
-            {
-                // Electric/cyan bolts carry crisp chroma; preserve neutral white only at high peak.
-                return smoothstep(0.10, 0.62, peak) * (0.85 + 0.25 * smoothstep(0.10, 0.45, chroma));
-            }
-            if (polygon)
-            {
-                // Reject flat neutral white flashes; boost Ice/Frost cyan and Holy/Heal gold-green.
-                float chromaGate = smoothstep(0.08, 0.22, chroma);
-                if (color.b > color.r + 0.14 && color.g > color.r + 0.06)
-                {
-                    color *= vec3(0.68, 0.92, 1.0);
-                    return 0.78 * smoothstep(0.20, 0.78, peak) * chromaGate;
-                }
-                bool holyGold = color.r > color.b + 0.12 && color.g > color.b + 0.08;
-                bool healEmerald = color.g > color.r + 0.10 && color.g > color.b + 0.05;
-                if (holyGold || healEmerald)
-                {
-                    return 0.76 * smoothstep(0.20, 0.78, peak) * chromaGate;
-                }
-                return 0.72 * smoothstep(0.20, 0.78, peak) * chromaGate;
-            }
-        }
+        if (battle)
+            return evalUntexturedBattleSpellGain(page, tpage, dither, color);
         return -1.0;
     }
 
@@ -91,59 +65,7 @@ float effectGain(uint page, int tag, inout vec3 color)
         return -1.0;
     }
 
-    // Whelp and Flame Breath scroll two eight-row strips. The impact puffs dissipate faster.
-    if (page == 0x3eu && clut == 0x7e80u && (uvBounds.x == 0 || uvBounds.x == 64) &&
-        uvBounds.z - uvBounds.x == 64 && uvBounds.w - uvBounds.y == 8)
-        return smoothstep(0.25, 0.75, peak);
-    if (page == 0x3du && clut == 0x7e82u && all(equal(uvBounds, ivec4(8, 64, 40, 96))))
-        return 0.58 * smoothstep(0.32, 0.85, peak);
-    // Firebreath motes, Simoon and the long Inferno flame strip.
-    if (page == 0x3du && (clut == 0x7e80u || clut == 0x7e81u) &&
-        all(equal(uvBounds, ivec4(1, 1, 31, 31))))
-        return 0.80 * smoothstep(0.18, 0.65, peak);
-    if (page == 0xbdu && clut == 0x7e80u &&
-        (all(equal(uvBounds, ivec4(64, 64, 192, 255))) ||
-         all(equal(uvBounds, ivec4(64, 48, 192, 64)))))
-        return 0.75 * smoothstep(0.36, 0.85, peak);
-    // Lavaburst, Meteor, Ragnarok, Geo Breath and Combustion share a spark cell.
-    if (page == 0x3du && clut == 0x7880u && all(equal(uvBounds, ivec4(0, 128, 32, 160))))
-        return 0.88 * smoothstep(0.16, 0.68, peak);
-    // Narrow strips build Burn, rings and domes. Wider textured spells (waves,
-    // auras and columns) cover many more probes, so keep their spill restrained.
-    if ((page == 0x3du || page == 0xbdu) && (clut == 0x7e80u || clut == 0x7880u))
-    {
-        int width = uvBounds.z - uvBounds.x;
-        if (width == 4 || width == 8)
-            return 0.70 * smoothstep(0.22, 0.78, peak);
-        if (width >= 64)
-            return 0.56 * smoothstep(0.48, 0.92, peak);
-    }
-    // Ice/Frost cyan and Holy/Heal gold-emerald spell emitters on battle effect pages.
-    if (page == 0x3du || page == 0xbdu || page == 0x3eu || page == 0xbeu)
-    {
-        float chroma = peak - min(color.r, min(color.g, color.b));
-        if (chroma > 0.18 && peak > 0.34)
-        {
-            if (color.b > color.r + 0.16 && color.g > color.r + 0.05)
-            {
-                color *= vec3(0.68, 0.92, 1.0);
-                return 0.70 * smoothstep(0.28, 0.80, peak);
-            }
-            bool healEmerald = color.g > color.r + 0.12 && color.g > color.b + 0.04;
-            bool holyGold = color.r > color.b + 0.18 && color.g > color.b + 0.12;
-            if (healEmerald)
-            {
-                color *= vec3(0.58, 1.0, 0.74);
-                return 0.66 * smoothstep(0.30, 0.82, peak);
-            }
-            if (holyGold)
-            {
-                color *= vec3(1.0, 0.88, 0.52);
-                return 0.66 * smoothstep(0.30, 0.82, peak);
-            }
-        }
-    }
-    return -1.0;
+    return evalAtlasBattleSpellGain(page, clut, uvBounds, color);
 }
 
 bool isInterfaceSprite(uint page)
@@ -193,12 +115,18 @@ void applyFieldSources(uint pageKey, float tag, inout bool additive, inout vec3 
     // volcanic magma/lava, chrysm crystals/teleporters/consoles, save diaries,
     // healing springs, and lighthouse beacons (strictly rejects neutral white UI/terrain
     // and flat untextured polygons).
-    if (!additive && texScaleRect.y == 0 && textureMode != 0u)
+    bool battleArena = texScaleRect.y != 0 && (fragCtrl.z & 8u) != 0u;
+    if (!additive && (texScaleRect.y == 0 || battleArena) && textureMode != 0u)
     {
         float peak = max(color.r, max(color.g, color.b));
         float minC = min(color.r, min(color.g, color.b));
         float chroma = peak - minC;
         float time = float(fragCtrl.w);
+        float arenaGain = battleArena ? 0.68 : 1.0;
+        float warmThr = battleArena ? 0.29 : 0.25;
+        float magmaThr = battleArena ? 0.32 : 0.28;
+        float coolThr = battleArena ? 0.34 : 0.30;
+        float springThr = battleArena ? 0.32 : 0.28;
         // Warm flame / brazier / torch / hearth / lighthouse beacon signature.
         float warmCore = smoothstep(0.72, 0.95, color.r) * smoothstep(0.22, 0.55, color.g) *
                          smoothstep(0.30, 0.58, color.r - color.b) * smoothstep(0.28, 0.55, chroma);
@@ -213,35 +141,35 @@ void applyFieldSources(uint pageKey, float tag, inout bool additive, inout vec3 
         float springCore = smoothstep(0.60, 0.88, color.g) *
                            smoothstep(0.18, 0.42, color.g - color.r) *
                            smoothstep(0.22, 0.48, chroma);
-        if (warmCore > 0.25)
+        if (warmCore > warmThr)
         {
             float flicker = 0.90 + 0.046 * sin(time * 0.193) + 0.028 * sin(time * 0.431 + 1.3) +
                             0.016 * sin(time * 0.787 + 0.7);
             additive = true;
-            color = vec3(1.0, 0.48, 0.12) * (warmCore * 0.58 * flicker);
+            color = vec3(1.0, 0.48, 0.12) * (warmCore * 0.58 * flicker * arenaGain);
         }
-        else if (magmaCore > 0.28)
+        else if (magmaCore > magmaThr)
         {
             float molten = 0.88 + 0.065 * sin(time * 0.107) + 0.035 * sin(time * 0.241 + 1.9) +
                            0.020 * sin(time * 0.389 + 0.4);
             additive = true;
-            color = vec3(1.0, 0.30, 0.06) * (magmaCore * 0.54 * molten);
+            color = vec3(1.0, 0.30, 0.06) * (magmaCore * 0.54 * molten * arenaGain);
         }
-        else if (coolCore > 0.30)
+        else if (coolCore > coolThr)
         {
             float shimmer = 0.94 + 0.034 * sin(time * 0.157) + 0.018 * sin(time * 0.347 + 2.0) +
                             0.010 * sin(time * 0.613 + 0.8);
             additive = true;
-            color = vec3(0.45, 0.82, 1.0) * (coolCore * 0.46 * shimmer);
+            color = vec3(0.45, 0.82, 1.0) * (coolCore * 0.46 * shimmer * arenaGain);
         }
-        else if (springCore > 0.28)
+        else if (springCore > springThr)
         {
             float breathe = 0.92 + 0.044 * sin(time * 0.131) + 0.024 * sin(time * 0.293 + 1.6) +
                             0.012 * sin(time * 0.521 + 0.3);
             additive = true;
-            color = vec3(0.42, 0.96, 0.68) * (springCore * 0.40 * breathe);
+            color = vec3(0.42, 0.96, 0.68) * (springCore * 0.40 * breathe * arenaGain);
         }
-        else if ((fragCtrl.z & 4u) != 0u && chroma > 0.20 && peak > 0.48)
+        else if (!battleArena && (fragCtrl.z & 4u) != 0u && chroma > 0.20 && peak > 0.48)
         {
             float emissive = 0.42 * smoothstep(0.48, 0.88, peak) * smoothstep(0.20, 0.48, chroma);
             additive = true;

@@ -160,6 +160,8 @@ extern "C"
         FB_FLAG_SEVERE = 0x20
     };
 
+#define FB_COORD_UNSET ((int16_t)-32768)
+
     typedef struct Bof3FeedbackEvent
     {
         uint16_t cue;
@@ -177,6 +179,12 @@ extern "C"
         uint8_t aoe;
         uint8_t boss_flag;
         float damage_ratio;
+        int16_t screen_x;
+        int16_t screen_y;
+        int16_t origin_x;
+        int16_t origin_y;
+        uint16_t status_mask;
+        uint32_t form_genes;
     } Bof3FeedbackEvent;
 
     void Bof3FeedbackSetEnabled(uint32_t mask);

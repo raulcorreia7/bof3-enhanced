@@ -35,6 +35,10 @@ void Bof3FeedbackPushStyled(uint16_t cue, uint8_t category, float intensity, uin
     ev.abi_version = FB_EVENT_ABI_VERSION;
     ev.actor_slot = kNoActorSlot;
     ev.boss_flag = (style & FB_FLAG_BOSS) != 0U ? 1U : 0U;
+    ev.screen_x = FB_COORD_UNSET;
+    ev.screen_y = FB_COORD_UNSET;
+    ev.origin_x = FB_COORD_UNSET;
+    ev.origin_y = FB_COORD_UNSET;
     Bof3FeedbackPushRich(&ev);
 }
 

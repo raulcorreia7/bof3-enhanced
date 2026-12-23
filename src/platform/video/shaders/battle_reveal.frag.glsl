@@ -14,6 +14,8 @@ layout(set = 3, binding = 0) uniform BattleRevealUbo
 layout(location = 0) out vec4 result;
 
 #include "color_space.glsl"
+#include "light_coverage.glsl"
+#include "yoshikawa_stylize.glsl"
 
 bool isOpaqueOccluderAlpha(float a)
 {
@@ -161,6 +163,8 @@ void main()
     vec3 fillLight = isParty ? vec3(0.24, 0.66, 0.98) : vec3(0.96, 0.34, 0.16);
     vec3 rimColor = isParty ? vec3(0.46, 0.93, 1.00) : vec3(1.00, 0.54, 0.22);
     vec3 keyline = isParty ? vec3(0.03, 0.09, 0.22) : vec3(0.18, 0.03, 0.04);
+    yoshikawaBattleRevealPalette(isParty, params.z > 0.5, params.y, fillDark, fillLight, rimColor,
+                                   keyline);
 
     vec2 outline = smoothSideOutline(ap, actorMax, isParty, cov);
     float rim = outline.x;

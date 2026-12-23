@@ -279,6 +279,15 @@ struct VideoConfigSnapshot
     int character_micro_fx = 0;
     int transition_polish = 0;
     int reactive_world_light = 0;
+    int pbr_shading = 0;
+    int shadow_maps = 0;
+    int combat_particles = 0;
+    int status_aura_fx = 0;
+    int battle_modern_fx = 0;
+    int experimental_pbr_mode = 0;
+    int experimental_shadow_mode = 0;
+    int experimental_spell_aura_mode = 0;
+    int yoshikawa_style = 0;
     int pixel_art_smoothing = 0;
     VsyncMode vsync_mode = VsyncMode::Auto;
 };
@@ -418,19 +427,48 @@ struct LightControls
     int gi_bounce = 0;
     int character_micro_fx = 0;
     int reactive_world_light = 0;
+    int pbr_shading = 0;
+    int shadow_maps = 0;
+    int battle_modern_fx = 0;
+    int experimental_pbr_mode = 0;
+    int experimental_shadow_mode = 0;
+    int experimental_spell_aura_mode = 0;
+    int yoshikawa_style = 0;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
         return ambient_occlusion != 0 || rim_lighting != 0 || light_shafts != 0 ||
                contact_shadows != 0 || pbr_micro_relief != 0 || dynamic_caustics != 0 ||
                spell_impact_fx != 0 || sprite_lighting != 0 || spell_geometry_polish != 0 ||
-               gi_bounce != 0 || character_micro_fx != 0 || reactive_world_light != 0;
+               gi_bounce != 0 || character_micro_fx != 0 || reactive_world_light != 0 ||
+               pbr_shading != 0 || shadow_maps != 0 || battle_modern_fx != 0 ||
+               experimental_pbr_mode != 0 || experimental_shadow_mode != 0 ||
+               experimental_spell_aura_mode != 0 || yoshikawa_style != 0;
     }
 
     bool operator==(const LightControls&) const = default;
 };
 
 void SetSceneLighting(int radiance, int shadows, LightControls controls = {});
+
+struct BattleImpactPulse
+{
+    float screen_x = 160.0F;
+    float screen_y = 120.0F;
+    float intensity = 0.0F;
+    float radius = 48.0F;
+    float duration_sec = 0.28F;
+    std::uint32_t color_rgb = 0xFFFFFFU;
+    bool shockwave = false;
+};
+
+using SustainedAuraCallback = void (*)(const FieldEnvironment& field, int level, std::uint64_t tick,
+                                       int experimental_mode) noexcept;
+
+void TriggerBattleImpactPulse(const BattleImpactPulse& pulse) noexcept;
+void ClearBattleImpactPulses() noexcept;
+void SetSustainedAuraCallback(SustainedAuraCallback fn) noexcept;
+[[nodiscard]] int ActiveVisualViewportWidth() noexcept;
 
 enum class BattleOcclusionMode : std::uint8_t
 {
@@ -472,13 +510,16 @@ struct FieldEffects
     int depth_fog = 0;
     int surface_sheen = 0;
     int spell_particles = 0;
+    int combat_particles = 0;
+    int status_aura_fx = 0;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
         return ambient_particles != 0 || environment_light || water_effects != 0 ||
                footstep_particles != 0 || day_night_cycle != 0 || weather != 0 ||
                color_grade != 0 || mist != 0 || scene_detail != 0 || depth_fog != 0 ||
-               surface_sheen != 0 || spell_particles != 0;
+               surface_sheen != 0 || spell_particles != 0 || combat_particles != 0 ||
+               status_aura_fx != 0;
     }
 
     bool operator==(const FieldEffects&) const = default;

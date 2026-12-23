@@ -61,6 +61,9 @@ constexpr float kEmitSandWidth = 18.0F;
 constexpr float kEmitSandHeight = 2.5F;
 constexpr float kEmitSplashWidth = 12.0F;
 constexpr float kEmitSplashHeight = 6.0F;
+constexpr float kEmitBeamWidth = 5.5F;
+constexpr float kEmitBeamHeight = 28.0F;
+constexpr float kEmitStarScale = 1.15F;
 constexpr float kEmitDefaultAlpha = 0.64F;
 constexpr float kEmitSpeedMinMul = 0.45F;
 constexpr float kEmitSpeedMaxMul = 1.15F;
@@ -98,6 +101,23 @@ constexpr float kBaseViewWidth = 320.0F;
 constexpr float kBaseViewHeight = 240.0F;
 constexpr float kLightRadiusBase = 28.0F;
 constexpr float kLightRadiusSizeScale = 2.5F;
+constexpr float kVelocityStretchX = 1.85F;
+constexpr float kVelocityStretchY = 0.48F;
+constexpr float kFullConeThreshold = kPi - 1.0e-4F;
+constexpr float kMinVelAlignLenSq = 1.0e-4F;
+constexpr float kMinAlphaScale = 0.1F;
+constexpr float kMaxAlphaScale = 1.5F;
+constexpr float kSrgbLinearCut = 0.04045F;
+constexpr float kLinearSrgbCut = 0.0031308F;
+constexpr float kSrgbLinearDiv = 12.92F;
+constexpr float kSrgbCurveOff = 0.055F;
+constexpr float kSrgbCurveDiv = 1.055F;
+constexpr float kSrgbExp = 2.4F;
+constexpr float kInvSrgbExp = 1.0F / 2.4F;
+constexpr float kColorEps = 1.0e-4F;
+constexpr std::uint8_t kParticleFlagVelocityAligned = 1U << 0U;
+constexpr std::uint8_t kParticleFlagWorldAnchored = 1U << 1U;
+constexpr std::uint8_t kParticleFlagOklabShift = 1U << 2U;
 
 // Ambient spawn parameter ranges per weather family.
 struct Range
@@ -236,10 +256,16 @@ struct ParticleSOA
     std::array<float, kMaxWeatherParticles> r{};
     std::array<float, kMaxWeatherParticles> g{};
     std::array<float, kMaxWeatherParticles> b{};
+    std::array<float, kMaxWeatherParticles> end_r{};
+    std::array<float, kMaxWeatherParticles> end_g{};
+    std::array<float, kMaxWeatherParticles> end_b{};
     std::array<float, kMaxWeatherParticles> a{};
     std::array<float, kMaxWeatherParticles> emissive{};
+    std::array<float, kMaxWeatherParticles> gravity{};
+    std::array<float, kMaxWeatherParticles> drag{};
     std::array<std::uint8_t, kMaxWeatherParticles> kind{};
     std::array<std::uint8_t, kMaxWeatherParticles> layer{};
+    std::array<std::uint8_t, kMaxWeatherParticles> flags{};
     std::size_t count = 0U;
     std::uint32_t rng = kDefaultSeed;
     float spawn_accum = 0.0F;
@@ -288,10 +314,16 @@ struct ParticleSOA
             r[idx] = r[last];
             g[idx] = g[last];
             b[idx] = b[last];
+            end_r[idx] = end_r[last];
+            end_g[idx] = end_g[last];
+            end_b[idx] = end_b[last];
             a[idx] = a[last];
             emissive[idx] = emissive[last];
+            gravity[idx] = gravity[last];
+            drag[idx] = drag[last];
             kind[idx] = kind[last];
             layer[idx] = layer[last];
+            flags[idx] = flags[last];
         }
         --count;
     }
@@ -302,11 +334,13 @@ struct WeatherState
     std::mutex mutex;
     bool vanilla_disabled = false;
     bool has_global_override = false;
+    float logical_view_w = kBaseViewWidth;
     WeatherConfig global_override{};
     WeatherPresetTable pack_table{};
     std::array<std::optional<WeatherConfig>, kAreaOverrideCount> area_overrides{};
     ParticleSOA pool{};
     std::array<std::size_t, kMaxWeatherParticles> light_candidates{};
+    std::array<float, kMaxWeatherParticles> light_intensities{};
     std::uint32_t next_light_id = kInitialLightID;
 };
 
@@ -322,6 +356,115 @@ struct RgbFloat
     float g = 1.0F;
     float b = 1.0F;
 };
+
+struct LabFloat
+{
+    float l = 0.0F;
+    float a = 0.0F;
+    float b = 0.0F;
+};
+
+inline float SrgbToLinear(float c) noexcept
+{
+    const float v = std::clamp(c, 0.0F, 1.0F);
+    return v <= kSrgbLinearCut ? (v / kSrgbLinearDiv)
+                               : std::pow((v + kSrgbCurveOff) / kSrgbCurveDiv, kSrgbExp);
+}
+
+inline float LinearToSrgb(float c) noexcept
+{
+    const float v = std::clamp(c, 0.0F, 1.0F);
+    return v <= kLinearSrgbCut ? (v * kSrgbLinearDiv)
+                               : ((kSrgbCurveDiv * std::pow(v, kInvSrgbExp)) - kSrgbCurveOff);
+}
+
+struct Row3
+{
+    float x;
+    float y;
+    float z;
+};
+
+struct Mat3
+{
+    Row3 row0;
+    Row3 row1;
+    Row3 row2;
+};
+
+constexpr float Dot(const Row3& row, float x, float y, float z) noexcept
+{
+    return (row.x * x) + (row.y * y) + (row.z * z);
+}
+
+// Reference matrices from Bjorn Ottosson's Oklab (https://bottosson.github.io/posts/oklab/).
+constexpr Mat3 kLinearToLms{
+    {0.4122214708F, 0.5363325363F, 0.0514459929F},
+    {0.2119034982F, 0.6806995451F, 0.1073969566F},
+    {0.0883024619F, 0.2817188376F, 0.6299787005F},
+};
+constexpr Mat3 kLmsCbrtToOklab{
+    {0.2104542553F, 0.7936177850F, -0.0040720468F},
+    {1.9779984951F, -2.4285922050F, 0.4505937099F},
+    {0.0259040371F, 0.7827717662F, -0.8086757660F},
+};
+constexpr Mat3 kOklabToLmsCbrt{
+    {1.0F, 0.3963377774F, 0.2158037573F},
+    {1.0F, -0.1055613458F, -0.0638541728F},
+    {1.0F, -0.0894841775F, -1.2914855480F},
+};
+constexpr Mat3 kLmsToLinear{
+    {4.0767416621F, -3.3077115913F, 0.2309699292F},
+    {-1.2684380046F, 2.6097574011F, -0.3413193965F},
+    {-0.0041960863F, 0.7034186147F, 1.7076147010F},
+};
+
+inline LabFloat SrgbToOklab(RgbFloat srgb) noexcept
+{
+    const float lr = SrgbToLinear(srgb.r);
+    const float lg = SrgbToLinear(srgb.g);
+    const float lb = SrgbToLinear(srgb.b);
+    const float l = std::cbrt(Dot(kLinearToLms.row0, lr, lg, lb));
+    const float m = std::cbrt(Dot(kLinearToLms.row1, lr, lg, lb));
+    const float s = std::cbrt(Dot(kLinearToLms.row2, lr, lg, lb));
+    return {
+        Dot(kLmsCbrtToOklab.row0, l, m, s),
+        Dot(kLmsCbrtToOklab.row1, l, m, s),
+        Dot(kLmsCbrtToOklab.row2, l, m, s),
+    };
+}
+
+inline RgbFloat OklabToSrgb(LabFloat lab) noexcept
+{
+    const float l_cbrt = Dot(kOklabToLmsCbrt.row0, lab.l, lab.a, lab.b);
+    const float m_cbrt = Dot(kOklabToLmsCbrt.row1, lab.l, lab.a, lab.b);
+    const float s_cbrt = Dot(kOklabToLmsCbrt.row2, lab.l, lab.a, lab.b);
+    const float l = l_cbrt * l_cbrt * l_cbrt;
+    const float m = m_cbrt * m_cbrt * m_cbrt;
+    const float s = s_cbrt * s_cbrt * s_cbrt;
+    return {
+        LinearToSrgb(Dot(kLmsToLinear.row0, l, m, s)),
+        LinearToSrgb(Dot(kLmsToLinear.row1, l, m, s)),
+        LinearToSrgb(Dot(kLmsToLinear.row2, l, m, s)),
+    };
+}
+
+inline RgbFloat SampleParticleColor(const ParticleSOA& pool, std::size_t i) noexcept
+{
+    const RgbFloat start{pool.r[i], pool.g[i], pool.b[i]};
+    if ((pool.flags[i] & kParticleFlagOklabShift) == 0U)
+    {
+        return start;
+    }
+    const float t = std::clamp(pool.life[i] / std::max(kMinLifeSec, pool.max_life[i]), 0.0F, 1.0F);
+    const LabFloat a = SrgbToOklab(start);
+    const LabFloat b = SrgbToOklab({pool.end_r[i], pool.end_g[i], pool.end_b[i]});
+    return OklabToSrgb({
+        a.l + ((b.l - a.l) * t),
+        a.a + ((b.a - a.a) * t),
+        a.b + ((b.b - a.b) * t),
+    });
+}
 
 RgbFloat UnpackRGB(std::uint32_t rgb) noexcept
 {
@@ -361,7 +504,9 @@ WeatherConfig ResolveConfigLocked(const WeatherState& st, std::uint16_t area_id)
 
 void PushOneLocked(ParticleSOA& pool, ParticleKind kind, ParticleLayer layer, float px, float py,
                    float vx, float vy, float sx, float sy, float life_sec, float r, float g,
-                   float b, float a, float emissive) noexcept
+                   float b, float a, float emissive, float grav = 0.0F, float damping = 0.0F,
+                   std::uint8_t flags = 0U, float end_r = -1.0F, float end_g = -1.0F,
+                   float end_b = -1.0F) noexcept
 {
     if (pool.count >= kMaxWeatherParticles)
     {
@@ -380,10 +525,17 @@ void PushOneLocked(ParticleSOA& pool, ParticleKind kind, ParticleLayer layer, fl
     pool.r[i] = r;
     pool.g[i] = g;
     pool.b[i] = b;
+    const bool has_shift = end_r >= 0.0F && end_g >= 0.0F && end_b >= 0.0F;
+    pool.end_r[i] = has_shift ? end_r : r;
+    pool.end_g[i] = has_shift ? end_g : g;
+    pool.end_b[i] = has_shift ? end_b : b;
     pool.a[i] = a;
     pool.emissive[i] = emissive;
+    pool.gravity[i] = grav;
+    pool.drag[i] = damping;
     pool.kind[i] = static_cast<std::uint8_t>(kind);
     pool.layer[i] = static_cast<std::uint8_t>(layer);
+    pool.flags[i] = has_shift ? static_cast<std::uint8_t>(flags | kParticleFlagOklabShift) : flags;
 }
 
 void SpawnRainLocked(ParticleSOA& pool, const WeatherConfig& cfg, ParticleLayer layer,
@@ -534,12 +686,17 @@ float EffectiveAlpha(const ParticleSOA& pool, std::size_t i) noexcept
     const auto kind = static_cast<ParticleKind>(pool.kind[i]);
     if (kind == ParticleKind::Firefly || kind == ParticleKind::ChrysmSparkle ||
         kind == ParticleKind::ArcaneSpark || kind == ParticleKind::HolyMote ||
-        kind == ParticleKind::AuraMote || kind == ParticleKind::ShimmerGlint)
+        kind == ParticleKind::AuraMote || kind == ParticleKind::ShimmerGlint ||
+        kind == ParticleKind::StarGlimmer)
     {
         const float env = std::sin(t * kPi);
         const float twinkle =
             kTwinkleBase + (kTwinkleAmp * std::sin((pool.life[i] * kTwinkleFreq) + pool.phase[i]));
         return pool.a[i] * env * twinkle;
+    }
+    if (kind == ParticleKind::LightBeam)
+    {
+        return pool.a[i] * std::sin(t * kPi);
     }
     if (kind == ParticleKind::RainSplash)
     {
@@ -561,6 +718,20 @@ void EmitQuad(WeatherParticleVertex* out, std::size_t& written, float cx, float 
     out[written++] = {x1, y0, 1.0F, 0.0F, r, g, b, a, kind, emissive};
     out[written++] = {x1, y1, 1.0F, 1.0F, r, g, b, a, kind, emissive};
     out[written++] = {x0, y1, 0.0F, 1.0F, r, g, b, a, kind, emissive};
+}
+
+void EmitRotatedQuad(WeatherParticleVertex* out, std::size_t& written, float cx, float cy, float hw,
+                     float hh, float dir_x, float dir_y, float r, float g, float b, float a,
+                     float kind, float emissive) noexcept
+{
+    const float ax = dir_x * hw;
+    const float ay = dir_y * hw;
+    const float bx = -dir_y * hh;
+    const float by = dir_x * hh;
+    out[written++] = {cx - ax - bx, cy - ay - by, 0.0F, 0.0F, r, g, b, a, kind, emissive};
+    out[written++] = {cx + ax - bx, cy + ay - by, 1.0F, 0.0F, r, g, b, a, kind, emissive};
+    out[written++] = {cx + ax + bx, cy + ay + by, 1.0F, 1.0F, r, g, b, a, kind, emissive};
+    out[written++] = {cx - ax + bx, cy - ay + by, 0.0F, 1.0F, r, g, b, a, kind, emissive};
 }
 
 void ParseConfigTint(const toml::table& tbl, WeatherConfig& out) noexcept
@@ -655,7 +826,8 @@ void StepWeatherSpawnerLocked(ParticleSOA& pool, const WeatherConfig& cfg, float
     }
 }
 
-bool StepOneParticleLocked(ParticleSOA& pool, std::size_t i, float dt) noexcept
+bool StepOneParticleLocked(ParticleSOA& pool, std::size_t i, float dt, float cam_dx_norm,
+                           float cam_dy_norm) noexcept
 {
     pool.life[i] += dt;
     if (pool.life[i] >= pool.max_life[i])
@@ -663,8 +835,20 @@ bool StepOneParticleLocked(ParticleSOA& pool, std::size_t i, float dt) noexcept
         return false;
     }
     const auto kind = static_cast<ParticleKind>(pool.kind[i]);
+    if ((pool.flags[i] & kParticleFlagWorldAnchored) != 0U)
+    {
+        pool.pos_x[i] -= cam_dx_norm;
+        pool.pos_y[i] -= cam_dy_norm;
+    }
     float vx = pool.vel_x[i];
     float vy = pool.vel_y[i];
+    vy += pool.gravity[i] * dt;
+    if (pool.drag[i] > 0.0F)
+    {
+        const float damp = std::exp(-pool.drag[i] * dt);
+        vx *= damp;
+        vy *= damp;
+    }
     if (kind == ParticleKind::Snow || kind == ParticleKind::LeafPetal)
     {
         vx += std::sin((pool.life[i] * kSnowSwayFreq) + pool.phase[i]) * kSnowSwayAmp * dt;
@@ -715,9 +899,27 @@ void EmitParticleLayer(const ParticleSOA& pool, std::uint8_t layer, WeatherParti
         {
             continue;
         }
-        EmitQuad(out, written, pool.pos_x[i] * view_w, pool.pos_y[i] * view_h,
-                 pool.size_x[i] * kHalf, pool.size_y[i] * kHalf, pool.r[i], pool.g[i], pool.b[i],
-                 alpha, static_cast<float>(pool.kind[i]), pool.emissive[i]);
+        const float cx = pool.pos_x[i] * view_w;
+        const float cy = pool.pos_y[i] * view_h;
+        const float hw = pool.size_x[i] * kHalf;
+        const float hh = pool.size_y[i] * kHalf;
+        const RgbFloat rgb = SampleParticleColor(pool, i);
+        if ((pool.flags[i] & kParticleFlagVelocityAligned) != 0U)
+        {
+            const float svx = pool.vel_x[i] * view_w;
+            const float svy = pool.vel_y[i] * view_h;
+            const float len_sq = (svx * svx) + (svy * svy);
+            if (len_sq > kMinVelAlignLenSq)
+            {
+                const float inv_len = 1.0F / std::sqrt(len_sq);
+                EmitRotatedQuad(out, written, cx, cy, hw, hh, svx * inv_len, svy * inv_len, rgb.r,
+                                rgb.g, rgb.b, alpha, static_cast<float>(pool.kind[i]),
+                                pool.emissive[i]);
+                continue;
+            }
+        }
+        EmitQuad(out, written, cx, cy, hw, hh, rgb.r, rgb.g, rgb.b, alpha,
+                 static_cast<float>(pool.kind[i]), pool.emissive[i]);
     }
 }
 
@@ -754,7 +956,7 @@ constexpr std::array<PresetAlias, 18U> kPresetAliases = {{
     {"leaves", WeatherPreset::Leaves},
 }};
 
-constexpr std::array<KindAlias, 22U> kKindAliases = {{
+constexpr std::array<KindAlias, 28U> kKindAliases = {{
     {"rain", ParticleKind::Rain},
     {"splash", ParticleKind::RainSplash},
     {"rain_splash", ParticleKind::RainSplash},
@@ -777,6 +979,12 @@ constexpr std::array<KindAlias, 22U> kKindAliases = {{
     {"holy_mote", ParticleKind::HolyMote},
     {"aura_mote", ParticleKind::AuraMote},
     {"shimmer_glint", ParticleKind::ShimmerGlint},
+    {"light_beam", ParticleKind::LightBeam},
+    {"beam", ParticleKind::LightBeam},
+    {"ray", ParticleKind::LightBeam},
+    {"star_glimmer", ParticleKind::StarGlimmer},
+    {"glimmer", ParticleKind::StarGlimmer},
+    {"twinkle", ParticleKind::StarGlimmer},
 }};
 } // namespace
 
@@ -872,6 +1080,10 @@ std::string_view ParticleKindName(ParticleKind kind) noexcept
         return "aura_mote";
     case ParticleKind::ShimmerGlint:
         return "shimmer_glint";
+    case ParticleKind::LightBeam:
+        return "light_beam";
+    case ParticleKind::StarGlimmer:
+        return "star_glimmer";
     }
     return "ember";
 }
@@ -1015,12 +1227,100 @@ std::size_t ActiveParticleCount() noexcept
     return st.vanilla_disabled ? 0U : st.pool.count;
 }
 
-bool HasActiveWeatherParticles() noexcept
+bool HasActiveWeatherParticles(std::uint16_t area_id) noexcept
 {
     auto& st = State();
     const std::scoped_lock lock(st.mutex);
-    return !st.vanilla_disabled && st.pool.count > 0U;
+    if (st.vanilla_disabled)
+    {
+        return false;
+    }
+    if (st.pool.count > 0U)
+    {
+        return true;
+    }
+    const WeatherConfig cfg = ResolveConfigLocked(st, area_id);
+    return cfg.enabled && cfg.intensity > 0.0F && cfg.preset != WeatherPreset::Clear;
 }
+
+void SetWeatherLogicalViewWidth(float width) noexcept
+{
+    auto& st = State();
+    const std::scoped_lock lock(st.mutex);
+    st.logical_view_w = std::max(kBaseViewWidth, width);
+}
+
+namespace
+{
+struct EmitMotion
+{
+    float vx;
+    float vy;
+    float sx;
+    float sy;
+};
+
+// Per-kind velocity and size overrides. Random draws happen in the same order as the emitter loop.
+EmitMotion ResolveEmitMotion(ParticleSOA& pool, const ParticleEmitParams& params, float ang,
+                             float spd, float size_scale) noexcept
+{
+    const float base_size = kEmitDefaultSize * size_scale;
+    EmitMotion motion{std::cos(ang) * spd, std::sin(ang) * spd, base_size, base_size};
+    if (params.velocity_aligned)
+    {
+        motion.sx = base_size * kVelocityStretchX;
+        motion.sy = base_size * kVelocityStretchY;
+    }
+    if (params.kind == ParticleKind::Rain)
+    {
+        motion = {kEmitRainVx, std::max(kEmitRainMinSpeed, params.speed),
+                  kEmitRainWidth * size_scale, kEmitRainHeight * size_scale};
+    }
+    else if (params.kind == ParticleKind::DesertSand)
+    {
+        motion.vx = std::max(kEmitSandMinSpeed, params.speed);
+        motion.vy = pool.NextRange(kEmitSandVyMin, kEmitSandVyMax);
+        motion.sx = kEmitSandWidth * size_scale;
+        motion.sy = kEmitSandHeight * size_scale;
+    }
+    else if (params.kind == ParticleKind::RainSplash)
+    {
+        motion = {0.0F, 0.0F, kEmitSplashWidth * size_scale, kEmitSplashHeight * size_scale};
+    }
+    else if (params.kind == ParticleKind::LightBeam && !params.velocity_aligned)
+    {
+        motion.sx = kEmitBeamWidth * size_scale;
+        motion.sy = kEmitBeamHeight * size_scale;
+    }
+    else if (params.kind == ParticleKind::StarGlimmer && !params.velocity_aligned)
+    {
+        motion.sx = base_size * kEmitStarScale;
+        motion.sy = motion.sx;
+    }
+    return motion;
+}
+
+std::uint8_t EmitFlags(const ParticleEmitParams& params) noexcept
+{
+    std::uint8_t flags = 0U;
+    if (params.velocity_aligned)
+    {
+        flags |= kParticleFlagVelocityAligned;
+    }
+    if (params.world_anchored)
+    {
+        flags |= kParticleFlagWorldAnchored;
+    }
+    return flags;
+}
+
+bool IsColorShift(const RgbFloat& color, const RgbFloat& end_color, bool has_end_rgb) noexcept
+{
+    return has_end_rgb && (std::abs(end_color.r - color.r) > kColorEps ||
+                           std::abs(end_color.g - color.g) > kColorEps ||
+                           std::abs(end_color.b - color.b) > kColorEps);
+}
+} // namespace
 
 std::size_t EmitParticles(const ParticleEmitParams& params) noexcept
 {
@@ -1031,46 +1331,36 @@ std::size_t EmitParticles(const ParticleEmitParams& params) noexcept
         return 0U;
     }
     const RgbFloat color = UnpackRGB(params.color_rgb);
+    const bool has_end_rgb = (params.end_color_rgb & kRgbMask) != 0U;
+    const RgbFloat end_color = has_end_rgb ? UnpackRGB(params.end_color_rgb) : color;
+    const bool shift_color = IsColorShift(color, end_color, has_end_rgb);
+    const float alpha_val =
+        kEmitDefaultAlpha * std::clamp(params.alpha_scale, kMinAlphaScale, kMaxAlphaScale);
     const std::size_t to_emit = std::min(params.count, kMaxWeatherParticles - st.pool.count);
     const float size_scale = std::max(kEmitMinSizeScale, params.size);
+    const bool use_cone = params.cone_half_angle_rad < kFullConeThreshold;
+    const std::uint8_t flags = EmitFlags(params);
+    const RgbFloat shift_end = shift_color ? end_color : RgbFloat{-1.0F, -1.0F, -1.0F};
+    const float damping = std::max(0.0F, params.drag);
     for (std::size_t n = 0; n < to_emit; ++n)
     {
         const float px = params.origin_x + st.pool.NextRange(-params.spread_x, params.spread_x);
         const float py = params.origin_y + st.pool.NextRange(-params.spread_y, params.spread_y);
-        const float ang = st.pool.NextRange(0.0F, kPi2);
+        const float ang =
+            use_cone ? (params.dir_angle_rad +
+                        st.pool.NextRange(-params.cone_half_angle_rad, params.cone_half_angle_rad))
+                     : st.pool.NextRange(0.0F, kPi2);
         const float spd = params.speed * st.pool.NextRange(kEmitSpeedMinMul, kEmitSpeedMaxMul);
-        float vx = std::cos(ang) * spd;
-        float vy = std::sin(ang) * spd;
-        float sx = kEmitDefaultSize * size_scale;
-        float sy = sx;
-        if (params.kind == ParticleKind::Rain)
-        {
-            vx = kEmitRainVx;
-            vy = std::max(kEmitRainMinSpeed, params.speed);
-            sx = kEmitRainWidth * size_scale;
-            sy = kEmitRainHeight * size_scale;
-        }
-        else if (params.kind == ParticleKind::DesertSand)
-        {
-            vx = std::max(kEmitSandMinSpeed, params.speed);
-            vy = st.pool.NextRange(kEmitSandVyMin, kEmitSandVyMax);
-            sx = kEmitSandWidth * size_scale;
-            sy = kEmitSandHeight * size_scale;
-        }
-        else if (params.kind == ParticleKind::RainSplash)
-        {
-            vx = 0.0F;
-            vy = 0.0F;
-            sx = kEmitSplashWidth * size_scale;
-            sy = kEmitSplashHeight * size_scale;
-        }
+        const auto [vx, vy, sx, sy] = ResolveEmitMotion(st.pool, params, ang, spd, size_scale);
         PushOneLocked(st.pool, params.kind, params.layer, px, py, vx, vy, sx, sy, params.life_sec,
-                      color.r, color.g, color.b, kEmitDefaultAlpha, params.emissive);
+                      color.r, color.g, color.b, alpha_val, params.emissive, params.gravity,
+                      damping, flags, shift_end.r, shift_end.g, shift_end.b);
     }
     return to_emit;
 }
 
-void StepWeatherParticles(float dt_sec, std::uint16_t area_id) noexcept
+void StepWeatherParticles(float dt_sec, std::uint16_t area_id, float cam_dx_norm,
+                          float cam_dy_norm) noexcept
 {
     auto& st = State();
     const std::scoped_lock lock(st.mutex);
@@ -1083,7 +1373,7 @@ void StepWeatherParticles(float dt_sec, std::uint16_t area_id) noexcept
     std::size_t i = 0U;
     while (i < st.pool.count)
     {
-        if (!StepOneParticleLocked(st.pool, i, dt))
+        if (!StepOneParticleLocked(st.pool, i, dt, cam_dx_norm, cam_dy_norm))
         {
             st.pool.RemoveAt(i);
             continue;
@@ -1115,21 +1405,13 @@ std::size_t FillParticleVertices(WeatherParticleVertex* out, std::size_t capacit
     return written;
 }
 
-std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity) noexcept
+namespace
 {
-    if (out == nullptr || capacity == 0U)
-    {
-        return 0U;
-    }
-    auto& st = State();
-    const std::scoped_lock lock(st.mutex);
-    if (st.vanilla_disabled || st.pool.count == 0U)
-    {
-        return 0U;
-    }
-    const std::size_t limit = std::min(capacity, kMaxWeatherParticleLights);
-    std::size_t n = 0U;
-    for (std::size_t i = 0U; i < st.pool.count && n < limit; ++i)
+// Collects emissive particles above the light threshold and records their intensities.
+std::size_t CollectLightCandidatesLocked(WeatherState& st) noexcept
+{
+    std::size_t cand_count = 0U;
+    for (std::size_t i = 0U; i < st.pool.count; ++i)
     {
         if (st.pool.emissive[i] < kMinEmissiveForLight)
         {
@@ -1142,17 +1424,63 @@ std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity) no
         {
             continue;
         }
-        const auto cr = static_cast<std::uint32_t>(std::clamp(st.pool.r[i], 0.0F, 1.0F) * 255.0F);
-        const auto cg = static_cast<std::uint32_t>(std::clamp(st.pool.g[i], 0.0F, 1.0F) * 255.0F);
-        const auto cb = static_cast<std::uint32_t>(std::clamp(st.pool.b[i], 0.0F, 1.0F) * 255.0F);
+        st.light_candidates[cand_count++] = i;
+        st.light_intensities[i] = intensity;
+    }
+    return cand_count;
+}
+
+std::uint32_t PackLightColor(const RgbFloat& rgb) noexcept
+{
+    const auto cr = static_cast<std::uint32_t>(std::clamp(rgb.r, 0.0F, 1.0F) * 255.0F);
+    const auto cg = static_cast<std::uint32_t>(std::clamp(rgb.g, 0.0F, 1.0F) * 255.0F);
+    const auto cb = static_cast<std::uint32_t>(std::clamp(rgb.b, 0.0F, 1.0F) * 255.0F);
+    return (cr << kRedShift) | (cg << kGreenShift) | cb;
+}
+} // namespace
+
+std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity,
+                               float logical_view_w) noexcept
+{
+    if (out == nullptr || capacity == 0U)
+    {
+        return 0U;
+    }
+    auto& st = State();
+    const std::scoped_lock lock(st.mutex);
+    if (st.vanilla_disabled || st.pool.count == 0U)
+    {
+        return 0U;
+    }
+    const std::size_t cand_count = CollectLightCandidatesLocked(st);
+    if (cand_count == 0U)
+    {
+        return 0U;
+    }
+    const std::size_t limit = std::min({cand_count, capacity, kMaxWeatherParticleLights});
+    if (cand_count > limit)
+    {
+        std::partial_sort(st.light_candidates.begin(),
+                          st.light_candidates.begin() + static_cast<std::ptrdiff_t>(limit),
+                          st.light_candidates.begin() + static_cast<std::ptrdiff_t>(cand_count),
+                          [&st](std::size_t a, std::size_t b)
+                          { return st.light_intensities[a] > st.light_intensities[b]; });
+    }
+    const float logical_w = logical_view_w >= kBaseViewWidth ? logical_view_w : st.logical_view_w;
+    const float margin = 0.5F * (logical_w - kBaseViewWidth);
+    std::size_t n = 0U;
+    for (std::size_t c = 0U; c < limit; ++c)
+    {
+        const std::size_t i = st.light_candidates[c];
+        const RgbFloat rgb = SampleParticleColor(st.pool, i);
         out[n++] = RenderDynamicLight{
             .id = st.next_light_id + static_cast<std::uint32_t>(n),
             .space = LightSpace::Screen,
-            .x = st.pool.pos_x[i] * kBaseViewWidth,
+            .x = (st.pool.pos_x[i] * logical_w) - margin,
             .y = st.pool.pos_y[i] * kBaseViewHeight,
             .radius = kLightRadiusBase + (st.pool.size_x[i] * kLightRadiusSizeScale),
-            .intensity = intensity,
-            .color_rgb = (cr << kRedShift) | (cg << kGreenShift) | cb,
+            .intensity = st.light_intensities[i],
+            .color_rgb = PackLightColor(rgb),
             .flicker_amp = 0.0F,
             .flicker_hz = 0.0F,
             .enabled = true,

@@ -29,6 +29,7 @@ inline constexpr std::uint32_t kFeedbackMaskAll = kFeedbackMaskCombat | kFeedbac
                                                   kFeedbackMaskMod;
 
 inline constexpr std::uint16_t kFeedbackEventABIVersion = 2U;
+inline constexpr std::int16_t kFeedbackCoordUnset = -32768;
 
 enum class FeedbackAbilityCategory : std::uint8_t
 {
@@ -186,6 +187,12 @@ struct FeedbackEvent
     bool aoe = false;
     bool boss_flag = false;
     float damage_ratio = 0.0F;
+    std::int16_t screen_x = kFeedbackCoordUnset;
+    std::int16_t screen_y = kFeedbackCoordUnset;
+    std::int16_t origin_x = kFeedbackCoordUnset;
+    std::int16_t origin_y = kFeedbackCoordUnset;
+    std::uint16_t status_mask = 0U;
+    std::uint32_t form_genes = 0U;
 };
 
 } // namespace runtime
