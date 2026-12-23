@@ -509,10 +509,11 @@ bool SectionHasToken(const ui::CodexSection& sec, std::string_view token)
 void CheckBuiltInCodexContent()
 {
     const auto sections = ui::BuiltInCodexSections();
-    CHECK(sections.size() == 18U);
+    CHECK(sections.size() == 19U);
     bool found_east = false;
     bool found_infinity = false;
     bool found_bunyan = false;
+    bool found_advisor = false;
     bool found_formats = false;
     const ui::UITheme theme = ui::MakeNeutralTheme();
     for (const ui::CodexSection& sec : sections)
@@ -525,6 +526,7 @@ void CheckBuiltInCodexContent()
         for (std::string_view line : sec.lines)
         {
             CHECK(!line.contains("-----"));
+            CHECK(!line.contains(" -- "));
             CHECK(!line.contains("\xE2\x80\x94"));
             CHECK(!line.contains("\xE2\x80\x93"));
             full_md.append(line);
@@ -535,13 +537,17 @@ void CheckBuiltInCodexContent()
         found_east = found_east || (sec.id == "desert" && SectionHasToken(sec, "EAST"));
         found_infinity = found_infinity || (sec.id == "genes" && SectionHasToken(sec, "Infinity"));
         found_bunyan = found_bunyan || (sec.id == "masters" && SectionHasToken(sec, "Bunyan"));
+        found_advisor = found_advisor ||
+                        (sec.id == "build_advisor" && SectionHasToken(sec, "Three Golden Rules") &&
+                         SectionHasToken(sec, "Quick Summary Cheat Sheet") &&
+                         SectionHasToken(sec, "Skill Mule"));
         found_formats = found_formats || (sec.id == "start" && sec.lines.front().starts_with("# "));
     }
-    CHECK(found_east && found_infinity && found_bunyan && found_formats);
+    CHECK(found_east && found_infinity && found_bunyan && found_advisor && found_formats);
     for (const std::string_view id :
-         {"start", "walkthrough", "characters", "genes", "forms", "masters", "skills", "examine",
-          "combat", "bosses", "equipment", "items", "shops", "desert", "fishing", "fairy",
-          "secrets", "enhanced"})
+         {"start", "walkthrough", "characters", "genes", "forms", "masters", "build_advisor",
+          "skills", "examine", "combat", "bosses", "equipment", "items", "shops", "desert",
+          "fishing", "fairy", "secrets", "enhanced"})
     {
         CHECK(std::ranges::any_of(sections, [id](const auto& s) { return s.id == id; }));
     }

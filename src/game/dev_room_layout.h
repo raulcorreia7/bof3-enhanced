@@ -998,15 +998,61 @@ struct StationLatchState
     constexpr void Clear() noexcept { active_key = -1; }
 };
 
+struct EntryBlockerSnapshot
+{
+    bool captured = false;
+    std::uint32_t game_flags_masked = 0U;
+    std::uint32_t walk_flags_masked = 0U;
+    std::uint8_t scroll_mode = 0U;
+    std::uint8_t scroll_step = 0U;
+    std::uint8_t scene_event_mode = 0U;
+    std::uint16_t encounter_steps = 0U;
+    std::uint16_t last_encounter_steps = 0U;
+
+    constexpr void Capture(std::uint32_t game_flags, std::uint32_t walk_flags,
+                           std::uint8_t in_scroll_mode, std::uint8_t in_scroll_step,
+                           std::uint8_t in_scene_event_mode, std::uint16_t in_encounter_steps,
+                           std::uint16_t in_last_encounter_steps) noexcept
+    {
+        captured = true;
+        game_flags_masked = game_flags;
+        walk_flags_masked = walk_flags;
+        scroll_mode = in_scroll_mode;
+        scroll_step = in_scroll_step;
+        scene_event_mode = in_scene_event_mode;
+        encounter_steps = in_encounter_steps;
+        last_encounter_steps = in_last_encounter_steps;
+    }
+
+    constexpr void Clear() noexcept { *this = {}; }
+};
+
 struct DevRoomStateMachine
 {
     bool enabled = false;
+    bool menu_transition_armed = false;
     Fsm fsm{};
     MapBuildState map_state = MapBuildState::Unbuilt;
     BattlePreviewState battle_preview_state = BattlePreviewState::Inactive;
     int battle_preview_ticks = 0;
     WorkbenchRequestState workbench_request{};
     StationLatchState station_latch{};
+    EntryBlockerSnapshot entry_blockers{};
+
+    [[nodiscard]] constexpr bool IsMenuTransitionArmed() const noexcept
+    {
+        return menu_transition_armed;
+    }
+
+    constexpr void ArmMenuTransition() noexcept { menu_transition_armed = true; }
+
+    constexpr void DisarmMenuTransition() noexcept { menu_transition_armed = false; }
+
+    // Dev Room is strictly menu-only regardless of whether `enabled` / `developer_mode` is set.
+    [[nodiscard]] constexpr bool CanEnterAreaFromWorld(int area_id) const noexcept
+    {
+        return area_id != kAreaID || menu_transition_armed;
+    }
 
     [[nodiscard]] constexpr DevRoomLifecyclePhase LifecyclePhase() const noexcept
     {
@@ -1095,10 +1141,12 @@ struct DevRoomStateMachine
     constexpr void ResetWorldRoom() noexcept
     {
         fsm.Reset();
+        menu_transition_armed = false;
         map_state = MapBuildState::Unbuilt;
         battle_preview_state = BattlePreviewState::Inactive;
         battle_preview_ticks = 0;
         station_latch.Clear();
+        entry_blockers.Clear();
     }
 
     constexpr void ResetAll() noexcept
