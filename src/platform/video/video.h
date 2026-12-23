@@ -441,6 +441,27 @@ struct VulkanDeviceFeatures
     bool indirect_draw_first_instance = false;
 };
 
+inline constexpr float kDefaultMaxAnisotropy = 8.0F;
+inline constexpr float kMaxAnisotropyLimit = 16.0F;
+
+struct SamplerAnisotropyState
+{
+    bool enabled = false;
+    float max_anisotropy = 1.0F;
+};
+
+[[nodiscard]] constexpr SamplerAnisotropyState
+ResolveSamplerAnisotropy(bool linear_filter, bool device_anisotropy_supported,
+                         float requested_max = kDefaultMaxAnisotropy) noexcept
+{
+    if (!linear_filter || !device_anisotropy_supported || !(requested_max > 1.0F))
+    {
+        return {};
+    }
+    const float clamped = requested_max < kMaxAnisotropyLimit ? requested_max : kMaxAnisotropyLimit;
+    return {.enabled = true, .max_anisotropy = clamped};
+}
+
 struct VulkanDeviceProfile
 {
     std::uint32_t api_major = 1U;

@@ -575,15 +575,17 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
     caps.vulkan_api_minor = negotiated.api_minor;
     caps.device_features = negotiated.features;
     ActiveGPU().present.feature_caps = caps;
+    const SamplerAnisotropyState linear_aniso =
+        ResolveSamplerAnisotropy(true, caps.device_features.anisotropy);
     core::Log::Info(
         "psyz",
         "GPU driver={} api={}.{} tier={} depth_mrt={} hdr_float={} compute={} msaa4x={} "
-        "sw={} aniso={} depth_clamp={} clip_dist={} indirect_fi={}",
+        "sw={} aniso={} linear_aniso={}x depth_clamp={} clip_dist={} indirect_fi={}",
         caps.driver, caps.vulkan_api_major, caps.vulkan_api_minor, GpuFeatureTierName(caps.tier),
         caps.supports_scene_depth_mrt, caps.supports_hdr_float, caps.supports_compute,
         caps.supports_msaa_4x, caps.is_software, caps.device_features.anisotropy,
-        caps.device_features.depth_clamping, caps.device_features.clip_distance,
-        caps.device_features.indirect_draw_first_instance);
+        linear_aniso.max_anisotropy, caps.device_features.depth_clamping,
+        caps.device_features.clip_distance, caps.device_features.indirect_draw_first_instance);
 
     ActiveGPU().res.headless_mode = headless;
     ActiveGPU().res.window = headless ? nullptr : window;

@@ -242,6 +242,9 @@ void BeginFieldPage(const SDL_Rect& area, std::uint8_t r, std::uint8_t g, std::u
 GPUSamplerHandle CreateClampedSampler(SDL_GPUFilter filter)
 {
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
+    const bool aniso_supported = ActiveGPU().present.feature_caps.device_features.anisotropy;
+    const SamplerAnisotropyState aniso =
+        ResolveSamplerAnisotropy(filter == SDL_GPU_FILTER_LINEAR, aniso_supported);
     SDL_GPUSamplerCreateInfo info{};
     info.min_filter = filter;
     info.mag_filter = filter;
@@ -249,7 +252,8 @@ GPUSamplerHandle CreateClampedSampler(SDL_GPUFilter filter)
     info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    info.max_anisotropy = 1.0F;
+    info.enable_anisotropy = aniso.enabled;
+    info.max_anisotropy = aniso.max_anisotropy;
     return {dev, SDL_CreateGPUSampler(dev, &info)};
 }
 
