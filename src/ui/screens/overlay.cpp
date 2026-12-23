@@ -840,8 +840,9 @@ constexpr std::array<CaptureRoute, 17> kCaptureRoutes = {{
 
 const CaptureRoute* FindCaptureRoute(std::string_view name)
 {
-    const auto it = std::ranges::find(kCaptureRoutes, name, &CaptureRoute::name);
-    return it == kCaptureRoutes.end() ? nullptr : &*it;
+    const std::span routes(kCaptureRoutes);
+    const auto it = std::ranges::find(routes, name, &CaptureRoute::name);
+    return it == routes.end() ? nullptr : &*it;
 }
 
 void ApplyCaptureRoute(OverlayState& ov, const CaptureRoute& route)
