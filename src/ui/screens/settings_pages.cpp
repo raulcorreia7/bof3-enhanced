@@ -1181,7 +1181,7 @@ void BuildAchievementsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.EndGroup();
 }
 
-void AppendInstalledBuildGroup(ui::PageBuilder& builder)
+void AppendCompactBuildRows(ui::PageBuilder& builder, std::string_view prefix)
 {
     const BuildInfo& build = GetBuildInfo();
     const RuntimeModuleInfo mod = GetActiveGameModuleInfo();
@@ -1190,22 +1190,30 @@ void AppendInstalledBuildGroup(ui::PageBuilder& builder)
     const std::string_view decomp_commit = mod.decomp_git_commit.empty()
                                                ? std::string_view(build.decomp_git_commit)
                                                : std::string_view(mod.decomp_git_commit);
-    builder.Group("Installed Build", "group:installed_build");
     ui::Row version = ui::Header(std::format("Engine v{} ({})", build.version, build.git_commit));
-    version.id = "updates.version";
-    version.help =
-        "Current engine version and commit. Start bof3-launcher to check for and install "
-        "updates.";
+    version.id = std::format("{}.version", prefix);
+    version.help = "Current engine version and commit.";
     builder.Add(std::move(version));
     ui::Row mod_row = ui::Header(
         std::format("Game module {} ({}, ABI {})", mod.version, mod_commit, mod.abi_version));
-    mod_row.id = "updates.game_module";
+    mod_row.id = std::format("{}.game_module", prefix);
     mod_row.help = "Loaded game module version, commit, and ABI version.";
     builder.Add(std::move(mod_row));
     ui::Row decomp_row = ui::Header(std::format("Decomp {}", decomp_commit));
-    decomp_row.id = "updates.decomp";
+    decomp_row.id = std::format("{}.decomp", prefix);
     decomp_row.help = "Pinned PlayStation decompilation commit.";
     builder.Add(std::move(decomp_row));
+}
+
+void AppendInstalledBuildGroup(ui::PageBuilder& builder, OverlayState& ov)
+{
+    builder.Group("Status & Installed Build", "group:installed_build");
+    ui::Row status_row =
+        ui::Header(ov.cfg.update_status ? ov.cfg.update_status() : std::string("Status: Ready"));
+    status_row.id = "updates.status";
+    status_row.help = "Current updater state and any pending update staged for next launch.";
+    builder.Add(std::move(status_row));
+    AppendCompactBuildRows(builder, "updates");
     builder.EndGroup();
 }
 
@@ -1249,13 +1257,14 @@ void AppendUpdateChannelRow(ui::PageBuilder& builder, OverlayState& ov)
 
 void AppendUpdateActionRow(ui::PageBuilder& builder, OverlayState& ov, std::string id,
                            std::string label, std::string help, std::function<void()> callback,
-                           std::string toast_msg)
+                           std::string toast_msg, std::string confirm = {})
 {
     ui::Row row;
     row.kind = ui::Row::Kind::Action;
     row.id = std::move(id);
     row.label = std::move(label);
     row.help = std::move(help);
+    row.confirm = std::move(confirm);
     row.enabled = static_cast<bool>(callback);
     row.run = [&ov, fn = std::move(callback), msg = std::move(toast_msg)]
     {
@@ -1275,11 +1284,6 @@ void AppendUpdateActionRow(ui::PageBuilder& builder, OverlayState& ov, std::stri
 void AppendUpdateActionsGroup(ui::PageBuilder& builder, OverlayState& ov)
 {
     builder.Group("Update Actions", "group:update_actions");
-    ui::Row status_row =
-        ui::Header(ov.cfg.update_status ? ov.cfg.update_status() : std::string("Status: Ready"));
-    status_row.id = "updates.status";
-    status_row.help = "Current updater state and any pending update staged for next launch.";
-    builder.Add(std::move(status_row));
     AppendUpdateActionRow(builder, ov, "action:updates_check", "Check for Updates",
                           "Check the selected release channel for a newer version.",
                           ov.cfg.update_check_async, "Checking for updates...");
@@ -1287,9 +1291,6 @@ void AppendUpdateActionsGroup(ui::PageBuilder& builder, OverlayState& ov)
                           "Download, verify, and prepare an update to apply on the next launch.",
                           ov.cfg.update_stage_next_launch_async,
                           "Staging update for next launch...");
-    AppendUpdateActionRow(builder, ov, "action:updates_force_reinstall", "Force Reinstall / Repair",
-                          "Re-download and SHA-256 verify even if already on the latest version.",
-                          ov.cfg.update_force_reinstall_async, "Starting force reinstall...");
     AppendUpdateActionRow(builder, ov, "action:updates_verify_files", "Verify Files",
                           "Verify installation integrity and any staged next-launch update.",
                           ov.cfg.update_verify_files_async, "Verifying files...");
@@ -1303,7 +1304,9 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
         return;
     }
     OverlayState& ov = *context.overlay;
-    builder.Group("Updates", "group:updates");
+    AppendUpdateActionsGroup(builder, ov);
+    AppendInstalledBuildGroup(builder, ov);
+    builder.Group("Preferences", "group:updates");
     AppendUpdateChannelRow(builder, ov);
     (void)builder.Setting("updates.check_automatically");
     (void)builder.Setting("updates.prompt_enabled");
@@ -1312,13 +1315,17 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     (void)builder.Setting("content.enabled");
     (void)builder.Setting("content.auto_update");
     builder.EndGroup();
-    AppendUpdateActionsGroup(builder, ov);
     const bool show_adv =
         context.expander_open ? context.expander_open("system.updates:advanced", false) : false;
-    builder.Expander("Advanced Sources", "system.updates:advanced", false, {},
-                     [] { return std::string("Channels & custom URLs"); });
+    builder.Expander("Recovery & Advanced Sources", "system.updates:advanced", false, {},
+                     [] { return std::string("Repair & custom URLs"); });
     if (show_adv)
     {
+        AppendUpdateActionRow(
+            builder, ov, "action:updates_force_reinstall", "Force Reinstall / Repair",
+            "Re-download and SHA-256 verify even if already on the latest version.",
+            ov.cfg.update_force_reinstall_async, "Starting force reinstall...",
+            "Re-download and SHA-256 verify this installation? Saves and settings are kept.");
         (void)builder.Setting("updates.channel");
         (void)builder.Setting("updates.target");
         (void)builder.Setting("updates.repository");
@@ -1331,7 +1338,6 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
         (void)builder.Setting("content.manifest_file");
         (void)builder.Setting("content.allow_custom_source");
     }
-    AppendInstalledBuildGroup(builder);
 }
 
 void BuildLanguagesPage(ui::PageBuilder& builder, ui::MenuContext& context)
@@ -1473,10 +1479,56 @@ void AppendDevRoomActions(ui::PageBuilder& builder, OverlayState& ov)
                                svc->diagnostics(diag) && diag.in_world_room;
     AddDevRoomWarpRow(builder, ov, svc, in_world_room);
     ui::Row workbench = ui::Action(
-        "Open Dev Room Workbench", [&ov] { OpenDevRoom(ov); }, {}, {},
+        "Open Workbench (F9)", [&ov] { OpenDevRoom(ov); }, {}, {},
         "Inspect areas, battles, bosses, items, abilities, party, flags, and live state.");
     workbench.id = "action:dev_room_overlay";
     builder.Add(std::move(workbench));
+}
+
+void AppendDevLiveToolToggles(ui::PageBuilder& builder, OverlayState& ov)
+{
+    ui::Row console = ui::Action(
+        "Toggle Dev Console (~)",
+        [&ov]
+        {
+            if (ov.mode == OverlayMode::Console)
+            {
+                CloseAllMenus(ov);
+                return;
+            }
+            OpenConsole(ov);
+        },
+        [&ov] { return std::string(ov.mode == OverlayMode::Console ? "Open" : "Closed"); }, {},
+        "Open or close the live command and log console.");
+    console.id = "action:dev_console_toggle";
+    builder.Add(std::move(console));
+    ui::Row profiler = ui::Action(
+        "Toggle Profiler HUD (F10)",
+        [&ov]
+        {
+            ov.dev_hud.profiler_visible = !ov.dev_hud.profiler_visible;
+            PushToast(ov,
+                      ov.dev_hud.profiler_visible ? "Profiler HUD enabled" : "Profiler HUD hidden",
+                      ActiveTheme(ov).accent);
+        },
+        [&ov] { return std::string(ov.dev_hud.profiler_visible ? "On" : "Off"); }, {},
+        "Show or hide the live frame-time sparkline and GPU counters.");
+    profiler.id = "action:dev_profiler_toggle";
+    builder.Add(std::move(profiler));
+    ui::Row inspector = ui::Action(
+        "Toggle Live Inspector (F11)",
+        [&ov]
+        {
+            ov.dev_hud.inspector_visible = !ov.dev_hud.inspector_visible;
+            PushToast(ov,
+                      ov.dev_hud.inspector_visible ? "Live Inspector enabled"
+                                                   : "Live Inspector hidden",
+                      ActiveTheme(ov).accent);
+        },
+        [&ov] { return std::string(ov.dev_hud.inspector_visible ? "On" : "Off"); }, {},
+        "Show or hide the tabbed Frame, Profiler, Entities, and Reloads inspector.");
+    inspector.id = "action:dev_inspector_toggle";
+    builder.Add(std::move(inspector));
 }
 
 void BuildDeveloperPage(ui::PageBuilder& builder, ui::MenuContext& context)
@@ -1486,14 +1538,16 @@ void BuildDeveloperPage(ui::PageBuilder& builder, ui::MenuContext& context)
         return;
     }
     OverlayState& ov = *context.overlay;
-    builder.Group("Dev Room", "group:dev_room");
+    builder.Group("Developer Sanctuary & Live Tools", "group:dev_room");
     AppendDevRoomActions(builder, ov);
+    AppendDevLiveToolToggles(builder, ov);
     builder.EndGroup();
-    builder.Group("Debug", "group:debug");
+    builder.Group("Visualizers & Audio Debug", "group:debug");
     (void)builder.Setting("video.debug_vram");
     (void)builder.Setting("audio.mute_output");
     builder.EndGroup();
-    builder.Group("Diagnostics", "group:diagnostics");
+    builder.Group("Diagnostics & Build Info", "group:diagnostics");
+    AppendCompactBuildRows(builder, "dev.build");
     AppendDiagnosticsActions(ov, builder);
     builder.EndGroup();
     builder.ModifiedFilter();
