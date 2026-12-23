@@ -333,8 +333,9 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Fast Loading Turbo",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Speed up area and battle loading screens automatically",
-        .default_bool = true,
+        .help = "Accelerate pure area, menu, and archive loads only; never speeds up gameplay, "
+                "battles, or transitions",
+        .default_bool = false,
         .get_bool = &GetBoolField<&Settings::loading_turbo>,
         .set_bool = &SetBoolField<&Settings::loading_turbo>,
     },

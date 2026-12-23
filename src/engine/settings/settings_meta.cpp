@@ -433,6 +433,8 @@ constexpr SettingMetadata kMeta[] = {
      "", false, false, false, false},
     {"video.debug_vram", "system.developer", "Debug", 10, "developer", "", "vram memory viewer", "",
      false, false, false, false},
+    {"debug.noclip", "system.developer", "Debug", 15, "developer", "",
+     "noclip walk through walls collision bypass", "", false, false, false, false},
     {"audio.mute_output", "system.developer", "Audio", 20, "developer", "", "mute system audio", "",
      false, false, false, false},
     {"updates.check_automatically", "system.updates", "Updates", 10, "", "",

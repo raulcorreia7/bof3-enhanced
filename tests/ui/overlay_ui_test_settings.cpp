@@ -515,27 +515,85 @@ bool SectionHasToken(const ui::CodexSection& sec, std::string_view token)
 void CheckBuiltInCodexContent()
 {
     const auto sections = ui::BuiltInCodexSections();
-    CHECK(sections.size() == 17U);
+    CHECK(sections.size() == 19U);
     bool found_east = false;
     bool found_infinity = false;
     bool found_bunyan = false;
+    bool found_advisor = false;
     bool found_formats = false;
+    const ui::UITheme theme = ui::MakeNeutralTheme();
     for (const ui::CodexSection& sec : sections)
     {
-        CHECK(!sec.id.empty() && !sec.title.empty() && !sec.lines.empty());
-        CHECK(std::ranges::all_of(sec.lines,
-                                  [](std::string_view line) { return line.size() <= 80U; }));
+        CHECK(!sec.id.empty() && !sec.title.empty() && !sec.subtitle.empty() && !sec.lines.empty());
+        CHECK(!ui::CodexCategoryLabel(sec.category).empty());
+        const ui::Color4 cat_col = ui::CodexCategoryColor(sec.category, theme);
+        CHECK(cat_col.a > 0.0F);
+        std::string full_md;
+        for (std::string_view line : sec.lines)
+        {
+            CHECK(!line.contains("-----"));
+            CHECK(!line.contains(" -- "));
+            CHECK(!line.contains("\xE2\x80\x94"));
+            CHECK(!line.contains("\xE2\x80\x93"));
+            full_md.append(line);
+            full_md.push_back('\n');
+        }
+        const ui::MarkdownDocument doc = ui::ParseMarkdown(full_md);
+        CHECK(!doc.Empty());
         found_east = found_east || (sec.id == "desert" && SectionHasToken(sec, "EAST"));
         found_infinity = found_infinity || (sec.id == "genes" && SectionHasToken(sec, "Infinity"));
         found_bunyan = found_bunyan || (sec.id == "masters" && SectionHasToken(sec, "Bunyan"));
+        found_advisor = found_advisor ||
+                        (sec.id == "build_advisor" && SectionHasToken(sec, "Three Golden Rules") &&
+                         SectionHasToken(sec, "Quick Summary Cheat Sheet") &&
+                         SectionHasToken(sec, "Skill Mule"));
         found_formats = found_formats || (sec.id == "start" && sec.lines.front().starts_with("# "));
     }
-    CHECK(found_east && found_infinity && found_bunyan && found_formats);
+    CHECK(found_east && found_infinity && found_bunyan && found_advisor && found_formats);
     for (const std::string_view id :
-         {"start", "walkthrough", "characters", "forms", "skills", "equipment", "items", "shops",
-          "enemies", "secrets", "enhanced"})
+         {"start", "walkthrough", "characters", "genes", "forms", "masters", "build_advisor",
+          "skills", "examine", "combat", "bosses", "equipment", "items", "shops", "desert",
+          "fishing", "fairy", "secrets", "enhanced"})
     {
         CHECK(std::ranges::any_of(sections, [id](const auto& s) { return s.id == id; }));
+    }
+}
+
+void CheckPocketGuideResponsiveViewports()
+{
+    const ui::UITheme ui_theme = ui::MakeNeutralTheme();
+    const Keybindings bindings = DefaultKeybindings();
+    constexpr std::array<ui::Vec2, 3> kViewports = {{
+        {1280.0F, 720.0F},
+        {1920.0F, 1080.0F},
+        {480.0F, 960.0F},
+    }};
+    for (const ui::Vec2 size : kViewports)
+    {
+        Gui gui;
+        gui.Begin(size);
+        const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(size, 1.0F, {}));
+        ui::PocketGuideState guide;
+        guide.Open({}, {});
+        const ui::PocketGuideLayout index_lay =
+            ui::ComputePocketGuideLayout(canvas, guide, ui_theme);
+        CHECK(index_lay.ui_scale >= 0.85F && index_lay.ui_scale <= 1.45F);
+        CHECK(!index_lay.summary_banner.Empty());
+        CHECK(index_lay.summary_banner.y0 >= index_lay.header.y1);
+        CHECK(index_lay.sidebar.y0 >= index_lay.summary_banner.y1);
+        CHECK(index_lay.sidebar.y1 <= index_lay.footer.y0);
+        CHECK(!index_lay.sidebar_rows.empty());
+        ui::DrawPocketGuide(canvas, guide, ui::Device::Keyboard, bindings, ui_theme);
+
+        guide.SelectCodexSection(8); // Combat Mechanics & Scaling
+        guide.OpenReader();
+        const ui::PocketGuideLayout reader_lay =
+            ui::ComputePocketGuideLayout(canvas, guide, ui_theme);
+        CHECK(reader_lay.content.y0 >= reader_lay.header.y1);
+        CHECK(reader_lay.content.y1 <= reader_lay.footer.y0);
+        CHECK(reader_lay.content.W() > 0.0F && reader_lay.content.H() > 0.0F);
+        ui::DrawPocketGuide(canvas, guide, ui::Device::Keyboard, bindings, ui_theme);
+        gui.End();
     }
 }
 
@@ -568,6 +626,7 @@ void CheckBuiltInCodexAndWrap()
 {
     CheckBuiltInCodexContent();
     CheckGuideWrapping();
+    CheckPocketGuideResponsiveViewports();
 }
 
 std::filesystem::path CreateTestGuidesDir(const std::filesystem::path& temp)

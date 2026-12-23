@@ -330,6 +330,10 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
             target_sources(updater_test PRIVATE runtime/launcher_test.cpp)
             target_link_libraries(updater_test PRIVATE bof3_launcher_core)
         endif()
+        if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
+            target_sources(updater_test PRIVATE runtime/session_updater_test.cpp)
+            target_compile_definitions(updater_test PRIVATE BOF3_HAS_UPDATER=1)
+        endif()
     endif()
     bof3_add_test(
         overlay_ui_test

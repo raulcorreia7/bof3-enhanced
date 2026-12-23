@@ -64,6 +64,14 @@ struct DevRoomActionView
     std::string label;
 };
 
+struct DevRoomNpcDialogState
+{
+    bool open = false;
+    int cursor = 0;
+    std::string feedback;
+    runtime::DevRoomNpcDialog dialog{};
+};
+
 struct DevRoomState
 {
     bool initialized = false;
@@ -78,6 +86,7 @@ struct DevRoomState
     int formation_choice = 0;
     int target_character = 0;
     std::string result;
+    DevRoomNpcDialogState npc_dialog{};
 
     std::vector<runtime::DevRoomArea> areas;
     std::vector<runtime::DevRoomEncounter> encounters;

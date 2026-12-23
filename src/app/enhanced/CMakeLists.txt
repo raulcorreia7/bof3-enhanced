@@ -14,6 +14,7 @@ if(TARGET bof3_engine)
                 game_main.cpp
                 session_boot.cpp
                 session_loop.cpp
+                session_updater.cpp
         )
         if(BOF3_PK4 AND BOF3_ENHANCED)
             target_sources(bof3_engine PRIVATE session_mods.cpp)

@@ -778,6 +778,31 @@ void CheckSettingLookupInvariants(const std::string& help_all)
     }
 }
 
+void CheckDebugNoClipSetting()
+{
+    Settings s{};
+    CHECK(!s.debug_noclip);
+    CHECK(!s.cheats.debug_noclip);
+    const SettingSpec* spec = FindSetting("debug.noclip");
+    CHECK(spec != nullptr);
+    if (spec == nullptr)
+    {
+        return;
+    }
+    CHECK(spec->type == SettingType::Bool);
+    CHECK(spec->vanilla_off);
+    CHECK(spec->menu_page == SettingPage::Developer);
+    CHECK(SettingConfigSection(*spec) == "system.developer");
+    CHECK(SettingConfigKey(*spec) == "noclip");
+    spec->set_bool(s, true);
+    CHECK(s.debug_noclip);
+    CHECK(s.cheats.debug_noclip);
+    CHECK(spec->get_bool(s));
+    ApplyVanillaSettings(s);
+    CHECK(!s.debug_noclip);
+    CHECK(!s.cheats.debug_noclip);
+}
+
 void CheckSettingsTableDocsAndCli()
 {
     const runtime::Game test_game{
@@ -791,6 +816,7 @@ void CheckSettingsTableDocsAndCli()
     const std::string help_all = HelpText(true, test_game);
     CheckHUDOptions(help_all);
     CheckSettingLookupInvariants(help_all);
+    CheckDebugNoClipSetting();
     if (const SettingSpec* ff = FindSetting("qol.fast_forward_speed");
         ff != nullptr && ff->normalize_int != nullptr)
     {

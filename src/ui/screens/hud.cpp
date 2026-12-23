@@ -1554,6 +1554,15 @@ void DrawDevRoomMinimap(const ui::Canvas& c, const HUDScene& s, ui::Placer& plac
 
 std::string FormatNearbyPrompt(const runtime::DevRoomHUDSnapshot& snap)
 {
+    if (snap.has_nearby_npc && snap.nearby_npc_name[0] != '\0')
+    {
+        if (snap.nearby_npc_role[0] != '\0')
+        {
+            return std::format("[Confirm] Talk to {}: {}", snap.nearby_npc_name,
+                               snap.nearby_npc_role);
+        }
+        return std::format("[Confirm] Talk to {}", snap.nearby_npc_name);
+    }
     if (snap.nearby_label[0] == '\0')
     {
         return {};

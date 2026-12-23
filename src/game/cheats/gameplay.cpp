@@ -142,6 +142,7 @@ void FillRewardScalingAndFlags(RewardOptions& out, const runtime::CheatFrame& fr
     out.always_sort = static_cast<std::uint8_t>(frame.always_sort);
     out.uncapped_damage = static_cast<std::uint8_t>(frame.uncapped_damage);
     out.desert_compass = static_cast<std::uint8_t>(frame.desert_compass);
+    out.debug_noclip = static_cast<std::uint8_t>(frame.debug_noclip);
     out.explicit_zeros = 1U;
     out.level_lock = frame.level_lock;
 }

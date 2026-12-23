@@ -1932,4 +1932,80 @@ extern "C"
     {
         RunWithScaledWalkSpeed(1, &RetailAreaSetWalkVelocity);
     }
+
+    enum class GameLoadPhase : std::uint8_t
+    {
+        GameplayOrBattle = 0,
+        VisualTransition,
+        PureBlockingLoad,
+    };
+
+    static GameLoadPhase ResolveBattleLoadPhase(unsigned substate) noexcept
+    {
+        // Only archive load (3), battle return (7), or post-walk setup (2, 4) while camera and
+        // EMI are idle are pure blocking loads; turns (0, 1), active battle (5), and victory (6)
+        // must always run at 1x.
+        constexpr unsigned kBattleSubstateWalkIn = 2U;
+        constexpr unsigned kBattleSubstateLoadArchive = 3U;
+        constexpr unsigned kBattleSubstateSetup = 4U;
+        constexpr unsigned kBattleSubstateReturn = 7U;
+        const bool is_load_substate =
+            substate == kBattleSubstateWalkIn || substate == kBattleSubstateLoadArchive ||
+            substate == kBattleSubstateSetup || substate == kBattleSubstateReturn;
+        if (!is_load_substate || g_AreaCameraMoving != 0 || EMI_IsReady() != 0)
+        {
+            return GameLoadPhase::GameplayOrBattle;
+        }
+        return GameLoadPhase::PureBlockingLoad;
+    }
+
+    static GameLoadPhase ResolveSubmenuLoadPhase(unsigned substate) noexcept
+    {
+        constexpr unsigned kSubmenuSubstateLoad = 0U;
+        constexpr unsigned kSubmenuSubstateReturn = 2U;
+        const bool is_load_substate =
+            substate == kSubmenuSubstateLoad || substate == kSubmenuSubstateReturn;
+        if (!is_load_substate || EMI_IsReady() != 0)
+        {
+            return GameLoadPhase::GameplayOrBattle;
+        }
+        return GameLoadPhase::PureBlockingLoad;
+    }
+
+    static GameLoadPhase ResolveGameLoadPhase() noexcept
+    {
+        if (WINDOW_EFFECT_BUSY())
+        {
+            return GameLoadPhase::VisualTransition;
+        }
+        if (g_SysThreads[0].entry == Game_UpdateCampMenu && g_GameMode == 0)
+        {
+            return GameLoadPhase::PureBlockingLoad;
+        }
+        if (g_SysThreads[0].entry != Game_UpdateMain)
+        {
+            return GameLoadPhase::GameplayOrBattle;
+        }
+        switch (g_GameMode)
+        {
+        case GAME_MODE_NEW_GAME:
+        case GAME_MODE_AREA_LOAD:
+            return GameLoadPhase::PureBlockingLoad;
+        case GAME_MODE_MENU:
+        case GAME_MODE_SHOP:
+        case GAME_MODE_ABILITY_MENU:
+        case GAME_MODE_SHISU:
+            return ResolveSubmenuLoadPhase(static_cast<unsigned>(g_GameEntrySubstate));
+        case GAME_MODE_BATTLE:
+            return ResolveBattleLoadPhase(static_cast<unsigned>(g_GameEntrySubstate));
+        case GAME_MODE_FIELD:
+        default:
+            return GameLoadPhase::GameplayOrBattle;
+        }
+    }
+
+    int NativeIsLoadingTransition(void)
+    {
+        return ResolveGameLoadPhase() == GameLoadPhase::PureBlockingLoad ? 1 : 0;
+    }
 } // extern "C"

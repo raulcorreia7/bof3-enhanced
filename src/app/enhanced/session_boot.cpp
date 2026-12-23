@@ -1,4 +1,5 @@
 #include "app/enhanced/session_mods.h"
+#include "app/enhanced/session_updater.h"
 #include "console/cdrom/cd.h"
 #include "console/cdrom/disc.h"
 #include "console/gpu/precision.h"
@@ -39,9 +40,7 @@
   #include "platform/net/http_client.h"
 #endif
 #ifdef BOF3_HAS_UPDATER
-  #if CORE_PLATFORM_WINDOWS
-    #include "platform/window/update_process.h"
-  #endif
+  #include "platform/window/update_process.h"
   #include "updater/update.h"
 #endif
 #include "runtime/dev_room.h"
@@ -372,6 +371,7 @@ void AppendQolFlags(std::string& rules, const CheatSettings& c)
         {"always_sort", &CheatSettings::always_sort},
         {"uncapped_damage", &CheatSettings::uncapped_damage},
         {"desert_compass", &CheatSettings::desert_compass},
+        {"debug_noclip", &CheatSettings::debug_noclip},
     };
     for (const auto& [name, field] : flags)
     {
@@ -941,6 +941,28 @@ InspectorSnapshot BuildInspectorSnapshot(const Session& app)
     return snap;
 }
 
+void ConnectDevOverlay(OverlayConfig& config, Session& app)
+{
+    config.dev_reload = [&app](std::string_view target)
+    { return HandleDevReloadCommand(app, target); };
+    config.dev_watch_cmd = [&app](std::string_view args)
+    { return HandleDevWatchCommand(app, args); };
+    config.read_dev_inspector = [&app]() { return BuildInspectorSnapshot(app); };
+    config.dev_metrics_reset = []() { core::Metrics::Instance().Reset(); };
+}
+
+void ConnectUpdaterOverlay(OverlayConfig& config, Session& app)
+{
+    config.update_status = [&app]() { return app.updater.StatusSummary(); };
+    config.update_check_async = [&app]() { app.updater.CheckAsync(); };
+    config.update_stage_next_launch_async = [&app]() { app.updater.StageNextLaunchAsync(false); };
+    config.update_force_reinstall_async = [&app]() { app.updater.ForceReinstallAsync(); };
+    config.update_verify_files_async = [&app]() { app.updater.VerifyFilesAsync(); };
+    config.update_apply_now_async = [&app]() { app.updater.ApplyNowAsync(false); };
+    config.update_skip_version = [&app](std::string_view v) { app.updater.SkipVersion(v); };
+    config.update_poll = [&app]() { return app.updater.PollPrompt(); };
+}
+
 OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, platform::IHostVideo& video)
 {
     app.active_disc = &disc;
@@ -984,12 +1006,9 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, platform::
         .guide_bookmarks_file = app.data_dir / "guide_bookmarks.toml",
         .initial_surface = app.options.ui_open,
         .open_menu = app.options.open_menu,
-        .dev_reload = [&app](std::string_view target)
-        { return HandleDevReloadCommand(app, target); },
-        .dev_watch_cmd = [&app](std::string_view args) { return HandleDevWatchCommand(app, args); },
-        .read_dev_inspector = [&app]() { return BuildInspectorSnapshot(app); },
-        .dev_metrics_reset = []() { core::Metrics::Instance().Reset(); },
     };
+    ConnectDevOverlay(config, app);
+    ConnectUpdaterOverlay(config, app);
     ConnectModOverlay(config, app);
     return config;
 }
@@ -1022,6 +1041,48 @@ void PrefetchHotVFSAssets(Session& app)
     }
 }
 
+void ConfigureAndStartSessionUpdater(Session& app)
+{
+#ifdef BOF3_HAS_UPDATER
+    SessionUpdaterConfig cfg;
+    cfg.data_dir = app.data_dir;
+    cfg.install_dir = app.executable.empty() ? ExecutableDir() : app.executable.parent_path();
+    cfg.executable = app.executable;
+    if (app.game_module_slot != nullptr && app.game_module_slot->Active() != nullptr)
+    {
+        cfg.module_path = app.game_module_slot->Active()->Path();
+    }
+    cfg.launch_args = app.launch_args;
+    cfg.current_version = std::string(GetBuildInfo().version);
+    cfg.source.repository = app.settings.update_repository;
+    cfg.source.channel = app.settings.update_channel;
+    cfg.source.target = app.settings.update_target;
+    cfg.source.feed_url = app.settings.update_feed_url;
+    cfg.source.download_base = app.settings.update_download_base;
+    cfg.source.allow_custom = app.settings.update_allow_custom_source;
+    cfg.auto_check = app.settings.update_check_automatically;
+    cfg.prompt_enabled = app.settings.update_prompt_enabled;
+    cfg.auto_apply = app.settings.update_auto_apply;
+    cfg.skip_version = app.settings.update_skip_version;
+    cfg.on_skip_version = [&app](std::string_view version)
+    {
+        app.settings.update_skip_version.assign(version);
+        if (!app.settings_file.empty())
+        {
+            (void)SaveSettings(app.settings_file, app.settings, nullptr);
+        }
+    };
+    app.updater.Configure(std::move(cfg));
+    if (!app.options.headless && !app.options.offscreen && !app.options.vanilla &&
+        app.settings.update_check_automatically)
+    {
+        app.updater.StartStartupCheck();
+    }
+#else
+    (void)app;
+#endif
+}
+
 void InstallWindowedServices(Session& app, psx::IDiscSource& disc, platform::IHostVideo& video)
 {
     app.disk_worker.Start();
@@ -1050,6 +1111,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, platform::IHo
     {
         app.overlay.Install(MakeOverlayConfig(app, disc, video));
     }
+    ConfigureAndStartSessionUpdater(app);
 }
 
 void HoldHangWatch(Session& app, bool held) noexcept
@@ -1916,37 +1978,45 @@ std::vector<std::filesystem::path> PendingUpdateSearchRoots(const Session& app)
     return roots;
 }
 
-bool TryApplyPendingFromRoot(const Session& app, const std::filesystem::path& install_dir,
+bool TryApplyPendingFromRoot(Session& app, const std::filesystem::path& install_dir,
                              const std::filesystem::path& data_root)
 {
-    runtime::PendingScheduleFn schedule_fn;
-  #if CORE_PLATFORM_WINDOWS
-    schedule_fn = [&app, &install_dir, &data_root](const runtime::PendingUpdateManifest& manifest,
-                                                   std::string& error_out)
+    const std::filesystem::path helper = SelectUpdateHelperExecutable(install_dir, app.executable);
+    const runtime::PendingScheduleFn schedule_fn =
+        [&app, &install_dir, &data_root, &helper](const runtime::PendingUpdateManifest& manifest,
+                                                  std::string& error_out)
     {
         return platform::ScheduleSelfUpdate(install_dir, manifest.staging_dir, manifest.backup_dir,
-                                            app.executable, app.executable, {}, data_root,
-                                            app.launch_args, &error_out);
+                                            app.executable, helper, {}, data_root, app.launch_args,
+                                            &error_out);
     };
-  #else
-    (void)app;
-  #endif
     const runtime::PendingApplyResult result =
         runtime::ApplyPendingUpdateIfPresent(data_root, install_dir, schedule_fn);
     if (result.status == runtime::PendingApplyStatus::None)
     {
         return false;
     }
-    const bool ok = result.status == runtime::PendingApplyStatus::Applied ||
-                    result.status == runtime::PendingApplyStatus::Scheduled;
-    if (ok)
+    if (result.status == runtime::PendingApplyStatus::Scheduled)
     {
         core::Log::Info("updater", "{}", result.message);
+        app.update_relaunch_pending = true;
+        return true;
     }
-    else
+    if (result.status == runtime::PendingApplyStatus::Applied)
     {
-        core::Log::Warn("updater", "{}", result.message);
+        core::Log::Info("updater", "{}", result.message);
+        std::string launch_err;
+        if (core::LaunchProcessDetached(app.executable, app.launch_args, &launch_err))
+        {
+            app.update_relaunch_pending = true;
+        }
+        else
+        {
+            core::Log::Warn("updater", "Failed to relaunch after update: {}", launch_err);
+        }
+        return true;
     }
+    core::Log::Warn("updater", "{}", result.message);
     return true;
 }
 #endif
@@ -1978,6 +2048,10 @@ void ApplyPendingUpdateBootstrap(Session& app)
 bool PrepareToRun(Session& app, psx::IDiscSource& disc)
 {
     ApplyPendingUpdateBootstrap(app);
+    if (app.update_relaunch_pending)
+    {
+        return true;
+    }
     platform::RegisterPostFilters();
     platform::RegisterTextureUpscaler();
     ApplyRuntimeCliHints(app);

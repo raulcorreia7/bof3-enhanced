@@ -1,5 +1,4 @@
 #include "app/enhanced/session_mods.h"
-#include "console/cdrom/cd.h"
 #include "console/gpu/precision.h"
 #include "console/pad_bits.h"
 #include "console/snapshot.h"
@@ -604,6 +603,18 @@ void LogFirstFrame(bool& first_frame, bool presented, std::chrono::steady_clock:
                     std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
 }
 
+[[nodiscard]] bool IsImmediateLoadingTransition(const Session& app) noexcept
+{
+    if (app.game == nullptr)
+    {
+        return false;
+    }
+    const bool title_loading = app.game->loading_title != nullptr && app.game->loading_title();
+    const bool blocking_load =
+        app.game->is_loading_transition != nullptr && app.game->is_loading_transition();
+    return title_loading || blocking_load;
+}
+
 unsigned TitleLoadSpeed(const Session& app)
 {
     // Accelerate only the silent archive waits. Keep every guest step and disc callback.
@@ -721,13 +732,6 @@ TickPacingPolicy ResolveTickPacingPolicy(const Session& app, const LoadingTurboP
     return {};
 }
 
-bool IsImmediateLoadingTransition(const Session& app) noexcept
-{
-    return app.game != nullptr &&
-           ((app.game->loading_title != nullptr && app.game->loading_title()) ||
-            (app.game->is_loading_transition != nullptr && app.game->is_loading_transition()));
-}
-
 class IHost
 {
 public:
@@ -754,6 +758,7 @@ public:
     }
 
     virtual void OnLoadingBatchExited() {}
+
 
     virtual FrameSample Present(Session& app, unsigned vblanks,
                                 const runtime::VBlankStep& step) = 0;
@@ -835,7 +840,6 @@ public:
         SyncFastForwardVsync(app, false);
         m_loading_controller.Reset();
         m_loading_turbo = {};
-        m_cd_loading_streak = 0U;
         m_pacing = {};
         m_loop.ResetClock();
         m_audio_factor = kMinAudioFactor;
@@ -889,8 +893,7 @@ public:
 
     [[nodiscard]] bool ShouldBreakLoadingBatch(const Session& app) const override
     {
-        return m_pacing.mode == TickPacingMode::LoadingTurbo &&
-               !IsImmediateLoadingTransition(app) && !psx::IsCdDataLoading();
+        return m_loading_turbo.active && !IsImmediateLoadingTransition(app);
     }
 
     void OnLoadingBatchExited() override { m_loading_turbo.skip_present = false; }
@@ -989,17 +992,10 @@ private:
     bool UpdateLoadingTurbo(const Session& app, std::chrono::steady_clock::time_point input_done)
     {
         const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
-        const bool immediate_transition = IsImmediateLoadingTransition(app);
-        const bool cd_loading = psx::IsCdDataLoading();
-        // Debounce transient battle/spell CD reads (<2 ticks) so short audio/SFX reads never
-        // trigger loading_turbo speedups while real CD loads turbo within 33 ms.
-        constexpr unsigned kLoadingTurboDebounceTicks = 2U;
-        m_cd_loading_streak =
-            cd_loading ? std::min(m_cd_loading_streak + 1U, kLoadingTurboDebounceTicks) : 0U;
-        const bool sustained_cd_load = m_cd_loading_streak >= kLoadingTurboDebounceTicks;
-        m_loading_turbo = m_loading_controller.Plan(
-            perf.loading_turbo, immediate_transition || sustained_cd_load, false, input_done);
-        return immediate_transition || cd_loading;
+        const bool blocking_load = IsImmediateLoadingTransition(app);
+        m_loading_turbo =
+            m_loading_controller.Plan(perf.loading_turbo, blocking_load, false, input_done);
+        return blocking_load;
     }
 
     void UpdateAudioFactor(std::chrono::steady_clock::time_point now)
@@ -1077,7 +1073,6 @@ private:
 
     LoadingTurboController m_loading_controller;
     LoadingTurboPlan m_loading_turbo{};
-    unsigned m_cd_loading_streak = 0U;
     TickPacingPolicy m_pacing{};
     RouterOutput m_router{};
     std::uint16_t m_latched_port1 = 0U;
@@ -1149,7 +1144,7 @@ public:
 
     bool Tick()
     {
-        if (m_host.ShouldQuit())
+        if (m_host.ShouldQuit() || m_app.updater.QuitRequested())
         {
             return false;
         }
