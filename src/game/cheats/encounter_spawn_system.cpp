@@ -673,7 +673,7 @@ CollectEncounterEnemyObstacles(const Enemy* enemy_records,
 {
     for (const EncounterEnemy& entry : g_EncounterEnemies)
     {
-        if (entry.active != 0U && entry.id != GAME_NONE)
+        if (entry.active != 0U && entry.id != GAME_NONE && entry.id < ENCOUNTER_ENEMY_COUNT)
         {
             AppendObstacleFootprint(entry.pos.x, entry.pos.y, enemy_records[entry.id].reach,
                                     enemy_records[entry.id].height, out, count, large);
@@ -690,7 +690,7 @@ CollectBattleBattlerObstacles(int slot, const Enemy* enemy_records,
     {
         const EnemyBattler& battler = g_BattleEnemyBattlers[i];
         const bool initialized = (battler.header.flags & ACTOR_FLAG_IN_USE) != 0U || i == slot;
-        if (initialized && battler.type != GAME_NONE)
+        if (initialized && battler.type != GAME_NONE && battler.type < ENCOUNTER_ENEMY_COUNT)
         {
             AppendObstacleFootprint(battler.pos.x.fixed, battler.pos.y.fixed,
                                     enemy_records[battler.type].reach,
@@ -790,6 +790,10 @@ static size_t
 CollectAreaCandidates(uint16_t tmpl_type, const Enemy* enemy_records,
                       std::array<ReinforcementEnemyCandidate, kMaxCandidateCount>& out) noexcept
 {
+    if (tmpl_type >= ENCOUNTER_ENEMY_COUNT)
+    {
+        return 0U;
+    }
     const Enemy& tmpl_rec = enemy_records[tmpl_type];
     out[0] = {tmpl_type, tmpl_rec.reach, tmpl_rec.height};
     size_t count = 1U;
@@ -816,7 +820,7 @@ CollectAreaCandidates(uint16_t tmpl_type, const Enemy* enemy_records,
 static void QueueReinforcementSpawnsForSlot(int slot, int occupied, int to_queue)
 {
     const EnemyBattler& tmpl = g_BattleEnemyBattlers[slot];
-    if (tmpl.type == GAME_NONE)
+    if (tmpl.type == GAME_NONE || tmpl.type >= ENCOUNTER_ENEMY_COUNT)
     {
         return;
     }
@@ -1031,7 +1035,7 @@ int64_t HandleEnemyStatHook(int64_t value, va_list context)
     {
         return value;
     }
-    return sc::ScaleEnemyStat({
+    return sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildEnemyStatPlan({
         .value = value,
         .kind = *kind,
         .base_level = base_level,
@@ -1045,7 +1049,7 @@ int64_t HandleEnemyStatHook(int64_t value, va_list context)
         .overdrive_scaling = OverdriveScalingActive(),
         .party_avg_level = PartyAverageLevel(),
         .max_level = s_options.max_level,
-    });
+    }));
 }
 
 int64_t HandleEnemyExpHook(int64_t value, va_list context)
@@ -1077,7 +1081,7 @@ int64_t HandleEnemyExpHook(int64_t value, va_list context)
     }
     const int effective = EffectiveEnemyLevel(base_level);
     const sc::EnemyEncounterTier tier = ClassifyEnemyTierForSlot(slot);
-    return sc::ScaleReward({
+    return sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildRewardPlan({
         .kind = sc::RewardKind::EnemyExp,
         .value = value,
         .factor = sc::kPercent,
@@ -1091,7 +1095,7 @@ int64_t HandleEnemyExpHook(int64_t value, va_list context)
         .boss_scaling_mode = s_options.boss_scaling_mode,
         .party_avg_level = PartyAverageLevel(),
         .max_level = s_options.max_level,
-    });
+    }));
 }
 
 std::optional<ScaledEnemyLevel> QueryScaledEnemy(int battler_index) noexcept
@@ -1228,20 +1232,21 @@ void HandleEnemySpawnEvent(va_list context)
         return;
     }
     const sc::EnemyEncounterTier tier = ClassifyEnemyTierForSlot(slot);
-    g_BattleEnemyBattlers[slot].zenny = static_cast<uint16_t>(sc::ScaleReward({
-        .kind = sc::RewardKind::EnemyZenny,
-        .value = zenny,
-        .base_level = base_level,
-        .effective_level = effective,
-        .world_tier = EffectiveWorldTier(),
-        .curve = ActiveScaleCurve(),
-        .extra_edge_pct = ExtraPlayerEdgePct(),
-        .is_boss = sc::IsBossEncounterTier(tier),
-        .tier = tier,
-        .boss_scaling_mode = s_options.boss_scaling_mode,
-        .party_avg_level = PartyAverageLevel(),
-        .max_level = s_options.max_level,
-    }));
+    g_BattleEnemyBattlers[slot].zenny =
+        static_cast<uint16_t>(sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildRewardPlan({
+            .kind = sc::RewardKind::EnemyZenny,
+            .value = zenny,
+            .base_level = base_level,
+            .effective_level = effective,
+            .world_tier = EffectiveWorldTier(),
+            .curve = ActiveScaleCurve(),
+            .extra_edge_pct = ExtraPlayerEdgePct(),
+            .is_boss = sc::IsBossEncounterTier(tier),
+            .tier = tier,
+            .boss_scaling_mode = s_options.boss_scaling_mode,
+            .party_avg_level = PartyAverageLevel(),
+            .max_level = s_options.max_level,
+        })));
 }
 
 void ResetEncounterBattleEndState() noexcept

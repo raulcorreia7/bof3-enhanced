@@ -1332,13 +1332,13 @@ static int TestAreaScaling(void)
     CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_AP, 1, 25, 42) == 17);
     CHECK(Filter(HOOK_ENEMY_STAT, 50, 0, 0, STAT_AGILITY, 1, 25, 42) == 17);
 
-    // Area EXP follows anchored ratio squared + 10% player edge, capped at u16
-    options.monster_level_scaling = 2; // close: L19 -> round(2*(21/6)^2)*1.10 = 28
+    // Area EXP follows anchored ratio squared + 10% player edge (single-pass), capped at u16
+    options.monster_level_scaling = 2; // close: L19 -> round(2*(21/6)^2*1.10) = 27
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 28);
-    options.monster_level_scaling = 5; // hard: L24 -> 42
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 27);
+    options.monster_level_scaling = 5; // hard: L24 -> round(2*(26/6)^2*1.10) = 41
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 42);
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 41);
     CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 20, 42) == 3);
     CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 30, 42) == 1);
     CHECK(Filter(HOOK_ENEMY_EXP, 15000, 0, 0, 1, 42) == 65535);
@@ -1349,7 +1349,7 @@ static int TestAreaScaling(void)
     g_BattleEnemyBattlers[0].zenny = 10;
     CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 19);
     CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0);
-    CHECK(g_BattleEnemyBattlers[0].zenny == 81);
+    CHECK(g_BattleEnemyBattlers[0].zenny == 82);
     g_BattleEnemyBattlers[0].zenny = 100;
     CHECK(Filter(HOOK_ENEMY_LEVEL, 40, 0, 0, 42) == 19);
     CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0);

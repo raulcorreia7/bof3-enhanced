@@ -139,8 +139,23 @@ struct ActiveCombatAction
     int target = -1;
     int id = 0;
     int item_category = 0;
-    bool heal_scaled_in_hook = false;
+    uint16_t heal_scaled_target_mask = 0U;
     bool spell_crit_visual_triggered = false;
+
+    [[nodiscard]] bool HasHealScaled(int slot) const noexcept
+    {
+        return slot >= 0 && slot < COMBATANT_COUNT &&
+               (heal_scaled_target_mask & static_cast<uint16_t>(1U << slot)) != 0U;
+    }
+
+    void MarkHealScaled(int slot) noexcept
+    {
+        if (slot >= 0 && slot < COMBATANT_COUNT)
+        {
+            heal_scaled_target_mask =
+                static_cast<uint16_t>(heal_scaled_target_mask | static_cast<uint16_t>(1U << slot));
+        }
+    }
 };
 
 struct ScaledEnemyLevel
