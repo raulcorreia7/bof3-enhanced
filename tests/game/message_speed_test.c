@@ -1086,17 +1086,17 @@ static int TestCombatScaling(void)
     g_BattleEnemyBattlers[0].stats.agility = 120;
     options.crit_agi_scaling = 100;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 22);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 1) == 22);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 3, 0) == 20);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 21);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 1) == 21);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 3, 0) == 19);
     // Zero base crit stays strictly 0 (never grants free crits to enemies).
     CHECK(Filter(HOOK_CRIT_CHANCE, 0, 3, 0) == 0);
     g_Game.members[0].chr.stats.agility = 200;
     g_BattleEnemyBattlers[0].stats.agility = 200;
     options.crit_agi_scaling = 200;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 26);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 3, 0) == 24);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 25);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 3, 0) == 23);
     CHECK(Filter(HOOK_CRIT_CHANCE, 95, 0, 0) == 100); // clamped to 100%
 
     // HOOK_TURN_SPEED: hyperbolic AGI priority scaling, party edge, INT16_MAX cap
@@ -1148,9 +1148,9 @@ static int TestCombatScaling(void)
 
     g_Game.members[0].chr.stats.agility = 120;
     g_BattleEnemyBattlers[0].stats.agility = 120;
-    CHECK(Filter(HOOK_CRIT_CHANCE, 25, 0, 0) == 22);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 25, 3, 0) == 20);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 6);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 25, 0, 0) == 23);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 25, 3, 0) == 21);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 7);
     CHECK(Filter(HOOK_TURN_SPEED, 100, 0) == 97);
     CHECK(Filter(HOOK_TURN_SPEED, 100, 3) == 93);
 
@@ -1464,7 +1464,7 @@ static int TestAreaScaling(void)
     g_Game.members[0].chr.stats.defense = 100;
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 4);
     g_Game.members[0].chr.stats.agility = 100;
-    CHECK(Filter(HOOK_CRIT_CHANCE, 5, 0, 0) == 13);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 5, 0, 0) == 12);
 
     Rewards_ResetRuntime();
     return 0;

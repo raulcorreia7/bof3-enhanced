@@ -142,6 +142,7 @@ extern "C"
         int32_t ap_cap;
         uint32_t past_table_exp_base;
         uint32_t past_table_exp_step;
+        int32_t scaling_curve;
     } CalcLevelRules;
 
     typedef struct CalcRegenRule

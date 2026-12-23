@@ -827,6 +827,91 @@ void CheckWorldTierAndHyperbolicCap()
                                                               .scaling_active = true});
     CHECK(debuff_norm >= sc::kDebuffCapNormal && debuff_norm <= -1);
     CHECK(debuff_boss >= sc::kDebuffCapBoss && debuff_boss <= -1);
+
+    // Step 2.2: full-spectrum ScaleCurveProfile differentiation across all domains.
+    CHECK(sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Classic, false) == 10);
+    CHECK(sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Dynamic, false) > 10);
+    CHECK(sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Overdrive, true) >
+          sc::ScalePlayerLevelUpGain(10, sc::ScaleCurve::Overdrive, false));
+    CHECK(sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Hp,
+                              .base_level = 10,
+                              .effective_level = 40,
+                              .curve = sc::ScaleCurve::Tactical}) >
+          sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Hp,
+                              .base_level = 10,
+                              .effective_level = 40,
+                              .curve = sc::ScaleCurve::Classic}));
+    CHECK(sc::ScaleReward({.kind = sc::RewardKind::EnemyExp,
+                           .value = 100,
+                           .base_level = 10,
+                           .effective_level = 40,
+                           .curve = sc::ScaleCurve::Overdrive}) >
+          sc::ScaleReward({.kind = sc::RewardKind::EnemyExp,
+                           .value = 100,
+                           .base_level = 10,
+                           .effective_level = 40,
+                           .curve = sc::ScaleCurve::Classic}));
+    const std::int64_t cons_dmg = sc::ScaleItemEffect({.value = 100,
+                                                       .kind = sc::ItemEffectKind::Damage,
+                                                       .source = sc::ItemUseSource::Consumable,
+                                                       .user_int = 80,
+                                                       .user_pwr = 240,
+                                                       .defender_int = 50,
+                                                       .magic_int_scaling = 125,
+                                                       .is_party = true,
+                                                       .curve = sc::ScaleCurve::Balanced});
+    const std::int64_t weap_dmg = sc::ScaleItemEffect({.value = 100,
+                                                       .kind = sc::ItemEffectKind::Damage,
+                                                       .source = sc::ItemUseSource::WeaponEffect,
+                                                       .user_int = 80,
+                                                       .user_pwr = 240,
+                                                       .defender_int = 50,
+                                                       .magic_int_scaling = 125,
+                                                       .is_party = true,
+                                                       .curve = sc::ScaleCurve::Balanced});
+    CHECK(weap_dmg > cons_dmg);
+    CHECK(sc::ScaleItemEffect({.value = 100,
+                               .kind = sc::ItemEffectKind::HealHp,
+                               .source = sc::ItemUseSource::ArmorEffect,
+                               .user_int = 120,
+                               .target_hp = 200,
+                               .target_max_pool = 500,
+                               .healing_int_scaling = 125,
+                               .is_party = true,
+                               .curve = sc::ScaleCurve::Overdrive}) >
+          sc::ScaleItemEffect({.value = 100,
+                               .kind = sc::ItemEffectKind::HealHp,
+                               .source = sc::ItemUseSource::ArmorEffect,
+                               .user_int = 120,
+                               .target_hp = 200,
+                               .target_max_pool = 500,
+                               .healing_int_scaling = 125,
+                               .is_party = true,
+                               .curve = sc::ScaleCurve::Classic}));
+    CHECK(sc::ScaleAbilityDamage({.value = 100,
+                                  .category = sc::AbilityScaleCategory::PercentHp,
+                                  .magic_int_scaling = 125,
+                                  .is_party = true,
+                                  .curve = sc::ScaleCurve::Overdrive}) >
+          sc::ScaleAbilityDamage({.value = 100,
+                                  .category = sc::AbilityScaleCategory::PercentHp,
+                                  .magic_int_scaling = 125,
+                                  .is_party = true,
+                                  .curve = sc::ScaleCurve::Classic}));
+    CHECK(sc::ScaleEquipRegen(100, 600, 0, sc::ScaleCurve::Overdrive) >
+          sc::ScaleEquipRegen(100, 600, 0, sc::ScaleCurve::Classic));
+    CHECK(sc::EvalStatChangeDelta({.delta = 10,
+                                   .atk_int = 200,
+                                   .is_party_caster = true,
+                                   .scaling_active = true,
+                                   .curve = sc::ScaleCurve::Overdrive}) >=
+          sc::EvalStatChangeDelta({.delta = 10,
+                                   .atk_int = 200,
+                                   .is_party_caster = true,
+                                   .scaling_active = true,
+                                   .curve = sc::ScaleCurve::Classic}));
 }
 
 void CheckBossStatScaling()
