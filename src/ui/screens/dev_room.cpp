@@ -1417,17 +1417,14 @@ void SelectDiagnosticBuildInfo(DevRoomState& st)
 {
     const BuildInfo& build = GetBuildInfo();
     const RuntimeModuleInfo mod = GetActiveGameModuleInfo();
-    const std::string_view mod_commit = mod.git_commit.empty() ? std::string_view(build.git_commit)
-                                                               : std::string_view(mod.git_commit);
-    const std::string_view decomp_commit = mod.decomp_git_commit.empty()
-                                               ? std::string_view(build.decomp_git_commit)
-                                               : std::string_view(mod.decomp_git_commit);
+    const ResolvedBuildCommits commits = ResolveBuildCommits(build, mod);
     st.details.emplace_back("Build & modules");
-    st.details.push_back(
-        std::format("Engine: {} ({}, {})", build.version, build.git_commit, build.build_type));
+    st.details.push_back(std::format("Engine: {} ({})",
+                                     FormatDisplayVersion(build.version, build.git_commit),
+                                     build.build_type));
     st.details.push_back(std::format("Game module: {} {} ({}, ABI {})", mod.id, mod.version,
-                                     mod_commit, mod.abi_version));
-    st.details.push_back(std::format("Decomp: {}", decomp_commit));
+                                     commits.module_commit, mod.abi_version));
+    st.details.push_back(std::format("Decomp: {}", commits.decomp_commit));
     if (!mod.path.empty())
     {
         st.details.push_back(std::format("Module path: {}", mod.path));
