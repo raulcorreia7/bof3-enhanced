@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_splash">#FF0D1118</color>
+    <color name="bg_top">#FF0B0F17</color>
+    <color name="bg_bottom">#FF162033</color>
+    <color name="card_bg">#FF172031</color>
+    <color name="card_elevated">#FF1E2A40</color>
+    <color name="card_border">#FF2E3E5C</color>
+
+    <color name="accent_gold_light">#FFF0C978</color>
+    <color name="accent_gold">#FFE2B45A</color>
+    <color name="accent_gold_dark">#FFC29036</color>
+    <color name="accent_gold_focus">#FFF8DC94</color>
+    <color name="accent_azure">#FF63A6EC</color>
+
+    <color name="ok_emerald">#FF4EC284</color>
+    <color name="ok_bg">#FF153026</color>
+    <color name="ok_banner_bg">#FF132A21</color>
+    <color name="warn_amber">#FFE8AF52</color>
+    <color name="warn_bg">#FF332813</color>
+    <color name="azure_bg">#FF16263D</color>
+    <color name="gold_pill_bg">#FF2B2415</color>
+    <color name="err_crimson">#FFE66363</color>
+    <color name="err_bg">#FF2D1820</color>
+
+    <color name="text_primary">#FFF5F1E8</color>
+    <color name="text_secondary">#FFA7B4CA</color>
+    <color name="text_on_gold">#FF131822</color>
+    <color name="progress_track">#FF0E1420</color>
+
+    <color name="primary_disabled_bg">#FF273145</color>
+    <color name="primary_disabled_text">#FF758299</color>
+    <color name="secondary_top">#FF23324B</color>
+    <color name="secondary_bottom">#FF1B263B</color>
+    <color name="secondary_pressed_bg">#FF2A3B59</color>
+    <color name="secondary_disabled_bg">#FF172030</color>
+    <color name="secondary_disabled_text">#FF647188</color>
+    <color name="secondary_border">#FF374A6D</color>
+
+    <color name="ripple_on_gold">#40FFFFFF</color>
+    <color name="ripple_on_dark">#38E2B45A</color>
+    <color name="focus_ring_white">#FFFFFFFF</color>
+    <color name="transparent">#00000000</color>
+</resources>

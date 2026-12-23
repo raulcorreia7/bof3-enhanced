@@ -1,13 +1,11 @@
 """Package the Enhanced SDL3 Android activity using only the installed Android SDK and NDK."""
 
 import argparse
-import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
-import tomllib
 import zipfile
 from pathlib import Path
 from typing import NamedTuple
@@ -155,24 +153,40 @@ def commit(repo):
         return "unknown"
 
 
-def generate_index(work):
-    disc = tomllib.loads((ROOT / "third_party/bof3-decomp/config/disc.toml").read_text())["disc"]
-    entries = []
-    for track in [disc["cue"], *disc["tracks"]]:
-        name = track["name"]
-        if not name or Path(name).name != name or name in (".", ".."):
-            raise ValueError(f"Expected a single filename, got {name!r}")
-        entries.append(f'new Disc.Track({json.dumps(name)}, {track["size"]}, "{track["sha1"]}")')
-    source = work / "DiscIndex.java"
-    source.write_text(
-        "package org.bof3.port; final class DiscIndex { static final Disc.Track[] TRACKS = {"
-        + ",\n".join(entries)
-        + "}; }\n"
-    )
-    return source
+def compile_resources(work, tools, platform, target_api, api, version):
+    stem = f"bof3-{EDITION}"
+    manifest = work / "AndroidManifest.xml"
+    template = (HERE / manifest.name).read_text()
+    manifest.write_text(template.replace("PACKAGE_VERSION", version))
+    apk = work / f"{stem}.apk"
+    gen_dir = work / "gen"
+    gen_dir.mkdir(parents=True, exist_ok=True)
+    res_dir = HERE / "res"
+    link_args = [
+        tools / "aapt2",
+        "link",
+        "-I",
+        platform,
+        "--manifest",
+        manifest,
+        "--min-sdk-version",
+        api,
+        "--target-sdk-version",
+        str(target_api),
+        "--java",
+        gen_dir,
+        "-o",
+        apk,
+    ]
+    if res_dir.is_dir():
+        res_zip = work / "res.zip"
+        run(tools / "aapt2", "compile", "--dir", res_dir, "-o", res_zip)
+        link_args.append(res_zip)
+    run(*link_args)
+    return apk, sorted(gen_dir.rglob("*.java"))
 
 
-def dex(work, tools, platform, api):
+def dex(work, tools, platform, api, gen_sources):
     classes = work / "classes"
     classes.mkdir()
     run(
@@ -187,7 +201,7 @@ def dex(work, tools, platform, api):
         classes,
         *sorted(SDL.rglob("*.java")),
         *sorted(HERE.glob("*.java")),
-        generate_index(work),
+        *gen_sources,
     )
     archive = work / "classes.jar"
     run("jar", "cf", archive, "-C", classes, ".")
@@ -197,10 +211,8 @@ def dex(work, tools, platform, api):
 def package(
     build,
     work,
+    apk,
     tools,
-    platform,
-    target_api,
-    api,
     abi,
     signing,
     zip_notice,
@@ -211,30 +223,6 @@ def package(
     mods=(),
 ):
     stem = f"bof3-{EDITION}"
-    manifest = work / "AndroidManifest.xml"
-    template = (HERE / manifest.name).read_text()
-    manifest.write_text(template.replace("PACKAGE_VERSION", version))
-    apk = work / f"{stem}.apk"
-    res_dir = HERE / "res"
-    link_args = [
-        tools / "aapt2",
-        "link",
-        "-I",
-        platform,
-        "--manifest",
-        manifest,
-        "--min-sdk-version",
-        api,
-        "--target-sdk-version",
-        str(target_api),
-        "-o",
-        apk,
-    ]
-    if res_dir.is_dir():
-        res_zip = work / "res.zip"
-        run(tools / "aapt2", "compile", "--dir", res_dir, "-o", res_zip)
-        link_args.append(res_zip)
-    run(*link_args)
     ndk = Path(os.environ["ANDROID_NDK_HOME"])
     strip = find_ndk_strip(ndk)
     cpp_shared = find_ndk_cpp_shared(ndk, abi)
@@ -352,7 +340,9 @@ def main():
     platform, target_api = find_platform_jar(sdk)
     with tempfile.TemporaryDirectory(dir=build) as temp:
         work = Path(temp)
-        dex(work, tools, platform, api)
+        version = cache.get("BOF3_PACKAGE_VERSION") or cache["CMAKE_PROJECT_VERSION"] + "-dev"
+        apk, gen_sources = compile_resources(work, tools, platform, target_api, api, version)
+        dex(work, tools, platform, api, gen_sources)
         signing = None
         if args.keystore:
             if KEYSTORE_PASSWORD_ENV not in os.environ:
@@ -383,16 +373,13 @@ def main():
         zip_notice = None
         if cache.get("BOF3_PK4") == "ON":
             zip_notice = ROOT / "third_party/libzip/LICENSE"
-        version = cache.get("BOF3_PACKAGE_VERSION") or cache["CMAKE_PROJECT_VERSION"] + "-dev"
         decomp = cache.get("BOF3_DECOMP_DIR") or ROOT / "third_party/bof3-decomp"
         source = f"port={commit(ROOT)}\ndecomp={commit(decomp)}\n"
         package(
             build,
             work,
+            apk,
             tools,
-            platform,
-            target_api,
-            api,
             abi,
             signing,
             zip_notice,

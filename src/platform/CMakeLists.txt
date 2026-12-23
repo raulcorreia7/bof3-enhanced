@@ -157,3 +157,43 @@ target_include_directories(bof3_post_filters PUBLIC "${PROJECT_SOURCE_DIR}/src")
 add_library(bof3_tex_upscale STATIC video/tex_upscale.cpp)
 target_link_libraries(bof3_tex_upscale PUBLIC bof3_frontend PRIVATE bof3_warnings)
 target_include_directories(bof3_tex_upscale PUBLIC "${PROJECT_SOURCE_DIR}/src")
+
+if(BOF3_ENHANCED AND ((BOF3_PK4 AND TARGET libzip::zip) OR BOF3_ANDROID_APP))
+    if(NOT TARGET libzip::zip)
+        find_package(ZLIB REQUIRED)
+        block()
+            foreach(feature COMMONCRYPTO GNUTLS MBEDTLS OPENSSL WINDOWS_CRYPTO BZIP2 LZMA ZSTD)
+                set(ENABLE_${feature} OFF)
+            endforeach()
+            foreach(part TOOLS REGRESS OSSFUZZ EXAMPLES DOC)
+                set(BUILD_${part} OFF)
+            endforeach()
+            set(BUILD_SHARED_LIBS OFF)
+            set(LIBZIP_DO_INSTALL OFF)
+            set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+            add_subdirectory(
+                "${PROJECT_SOURCE_DIR}/third_party/libzip"
+                "${PROJECT_BINARY_DIR}/libzip"
+                SYSTEM
+                EXCLUDE_FROM_ALL
+            )
+            bof3_disable_ipo(zip)
+        endblock()
+    endif()
+    add_library(bof3_android_disc STATIC android/disc_import.cpp)
+    set_target_properties(bof3_android_disc PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_sources(
+        bof3_android_disc
+        PUBLIC
+            FILE_SET HEADERS
+            BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+            FILES android/disc_import_abi.h android/disc_import_internal.h
+    )
+    target_include_directories(bof3_android_disc PUBLIC "${PROJECT_SOURCE_DIR}/src")
+    target_include_directories(
+        bof3_android_disc
+        SYSTEM
+        PRIVATE "${PROJECT_SOURCE_DIR}/third_party/sha1"
+    )
+    target_link_libraries(bof3_android_disc PRIVATE libzip::zip ZLIB::ZLIB bof3_warnings)
+endif()
