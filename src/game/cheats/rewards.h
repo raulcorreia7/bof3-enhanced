@@ -87,7 +87,15 @@ extern "C"
         int32_t x;
         int32_t y;
         uint8_t reach;
+        uint8_t height;
     } ReinforcementFootprint;
+
+    typedef struct ReinforcementEnemyCandidate
+    {
+        uint16_t enemy_type;
+        uint8_t reach;
+        uint8_t height;
+    } ReinforcementEnemyCandidate;
 
     typedef struct ReinforcementOffset
     {
@@ -109,6 +117,7 @@ extern "C"
                                  int16_t to_y);
         bool (*is_footprint_on_screen)(void* user, int32_t x, int32_t y, uint8_t reach,
                                        uint8_t height);
+        bool (*project_screen)(void* user, int32_t x, int32_t y, int16_t* out_sx, int16_t* out_sy);
     } ReinforcementPlacementCallbacks;
 
     typedef struct ReinforcementPlacementInput
@@ -129,12 +138,18 @@ extern "C"
         const ReinforcementStep* spawn_offsets;
         size_t spawn_offset_count;
         ReinforcementPlacementCallbacks callbacks;
+        const ReinforcementEnemyCandidate* candidates;
+        size_t candidate_count;
+        uint8_t large_existing_count;
     } ReinforcementPlacementInput;
 
     typedef struct ReinforcementPlacementResult
     {
         ReinforcementOffset positions[8];
         int32_t placed_count;
+        uint16_t enemy_types[8];
+        uint8_t reaches[8];
+        uint8_t heights[8];
     } ReinforcementPlacementResult;
 
     // NOLINTBEGIN(readability-identifier-naming)

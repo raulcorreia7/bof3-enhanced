@@ -99,13 +99,25 @@ void* psx_host_ptr(uint32_t address)
     return s_test_enemies;
 }
 
+static EncounterFormation s_test_formations[8];
+
 void* Port_HookTableBase(const char* name, const volatile void* default_base)
 {
     if (name != NULL && strcmp(name, "enemies") == 0)
     {
         return s_test_enemies;
     }
+    if (name != NULL && strcmp(name, "formations") == 0)
+    {
+        return s_test_formations;
+    }
     return (void*)default_base;
+}
+
+uint32_t Port_HookTableCount(const char* name, uint32_t default_count)
+{
+    (void)name;
+    return default_count;
 }
 
 s32 Area_CheckReach(s32 pos_x, s32 pos_y, s32 reach)
@@ -174,6 +186,26 @@ uint32_t Battle_AllocEffect__emi_battle_battle_03(int mode, uint32_t effect_type
 void Battle_PlayEffectSE(uint32_t effect_index)
 {
     (void)effect_index;
+}
+
+s16 Area_HeightSample(s32 x, s32 y)
+{
+    (void)x;
+    (void)y;
+    return 0;
+}
+
+u16* Area_ProjectPosition(u16* out, s32 pos_x, s32 pos_y, s32 view_height)
+{
+    (void)view_height;
+    if (out != NULL)
+    {
+        const s32 dx = pos_x >> 15;
+        const s32 dy = pos_y >> 15;
+        out[0] = (u16)(160 + (dx - dy) * 8);
+        out[1] = (u16)(120 + (dx + dy) * 4);
+    }
+    return out;
 }
 
 static int s_fairy_ticks;
@@ -1785,10 +1817,10 @@ static int TestReinforcementPlacementLogic(void)
 
     // 1. Three large Orcs (reach=2): existing Orc + 2 reinforcements must all clear each other.
     {
-        const ReinforcementFootprint obstacles[1] = {{TO_COORD(18), TO_COORD(10), 2U}};
+        const ReinforcementFootprint obstacles[1] = {{TO_COORD(18), TO_COORD(10), 2U, 0U}};
         const ReinforcementFootprint party[2] = {
-            {TO_COORD(10), TO_COORD(10), 1U}, // Garr
-            {TO_COORD(10), TO_COORD(12), 0U}, // Ryu
+            {TO_COORD(10), TO_COORD(10), 1U, 0U}, // Garr
+            {TO_COORD(10), TO_COORD(12), 0U, 0U}, // Ryu
         };
         const ReinforcementPlacementInput input = {
             .origin_x = TO_COORD(10),
@@ -1806,7 +1838,7 @@ static int TestReinforcementPlacementLogic(void)
             .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
             .spawn_offsets = spawn_offsets,
             .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
-            .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll},
+            .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll, NULL},
         };
         const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
         CHECK(res.placed_count == 2);
@@ -1830,11 +1862,11 @@ static int TestReinforcementPlacementLogic(void)
     // 2. Mixed reaches (reach=0, reach=1, reach=2) + spawning reach=1 clears every footprint.
     {
         const ReinforcementFootprint obstacles[3] = {
-            {TO_COORD(18), TO_COORD(10), 0U},
-            {TO_COORD(16), TO_COORD(13), 1U},
-            {TO_COORD(16), TO_COORD(7), 2U},
+            {TO_COORD(18), TO_COORD(10), 0U, 0U},
+            {TO_COORD(16), TO_COORD(13), 1U, 0U},
+            {TO_COORD(16), TO_COORD(7), 2U, 0U},
         };
-        const ReinforcementFootprint party[1] = {{TO_COORD(10), TO_COORD(10), 1U}};
+        const ReinforcementFootprint party[1] = {{TO_COORD(10), TO_COORD(10), 1U, 0U}};
         const ReinforcementPlacementInput input = {
             .origin_x = TO_COORD(10),
             .origin_y = TO_COORD(10),
@@ -1851,7 +1883,7 @@ static int TestReinforcementPlacementLogic(void)
             .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
             .spawn_offsets = spawn_offsets,
             .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
-            .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll},
+            .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll, NULL},
         };
         const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
         CHECK(res.placed_count == 2);
@@ -1873,7 +1905,7 @@ static int TestReinforcementPlacementLogic(void)
         const int32_t slot = 1 + ((2 * 1) / 2); // total=2, placed_index=1
         const int32_t anchor_x = TO_COORD(10) + s_EncounterEnemyOffsets[slot].x + TO_COORD(5);
         const int32_t anchor_y = TO_COORD(10) + s_EncounterEnemyOffsets[slot].y;
-        const ReinforcementFootprint party_garr[1] = {{anchor_x, anchor_y, 1U}};
+        const ReinforcementFootprint party_garr[1] = {{anchor_x, anchor_y, 1U, 0U}};
         const ReinforcementPlacementInput input = {
             .origin_x = TO_COORD(10),
             .origin_y = TO_COORD(10),
@@ -1890,7 +1922,7 @@ static int TestReinforcementPlacementLogic(void)
             .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
             .spawn_offsets = spawn_offsets,
             .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
-            .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll},
+            .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll, NULL},
         };
         const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
         CHECK(res.placed_count == 1);
@@ -1931,7 +1963,7 @@ static int TestReinforcementPlacementLogic(void)
                 .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
                 .spawn_offsets = spawn_offsets,
                 .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
-                .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll},
+                .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll, NULL},
             };
             const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
             CHECK(res.placed_count == 1);
@@ -1945,8 +1977,8 @@ static int TestReinforcementPlacementLogic(void)
         int16_t walkable_party_x = 12;
         int32_t min_screen_x = TO_COORD(18);
         const ReinforcementFootprint party[2] = {
-            {TO_COORD(10), TO_COORD(10), 0U},
-            {TO_COORD(12), TO_COORD(10), 0U},
+            {TO_COORD(10), TO_COORD(10), 0U, 0U},
+            {TO_COORD(12), TO_COORD(10), 0U, 0U},
         };
         const ReinforcementPlacementInput input = {
             .origin_x = TO_COORD(10),
@@ -1964,7 +1996,7 @@ static int TestReinforcementPlacementLogic(void)
             .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
             .spawn_offsets = spawn_offsets,
             .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
-            .callbacks = {&min_screen_x, TestCheckReachAll, TestWalkAll, TestOnScreenMinX},
+            .callbacks = {&min_screen_x, TestCheckReachAll, TestWalkAll, TestOnScreenMinX, NULL},
         };
         const ReinforcementPlacementResult on_screen = Rewards_PlanReinforcementSpawns(&input);
         CHECK(on_screen.placed_count == 1);
@@ -1997,7 +2029,7 @@ static int TestReinforcementPlacementLogic(void)
             .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
             .spawn_offsets = spawn_offsets,
             .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
-            .callbacks = {NULL, TestCheckReachNone, TestWalkAll, TestOnScreenAll},
+            .callbacks = {NULL, TestCheckReachNone, TestWalkAll, TestOnScreenAll, NULL},
         };
         const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
         CHECK(res.placed_count == 0);
@@ -2267,13 +2299,217 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     return 0;
 }
 
+static bool TestProjectAlwaysOverlap(void* user, int32_t x, int32_t y, int16_t* out_sx,
+                                     int16_t* out_sy)
+{
+    (void)user;
+    (void)x;
+    (void)y;
+    *out_sx = 160;
+    *out_sy = 120;
+    return true;
+}
+
+static bool TestProjectFlankOnly(void* user, int32_t x, int32_t y, int16_t* out_sx, int16_t* out_sy)
+{
+    const int32_t anchor_y = *(const int32_t*)user;
+    (void)x;
+    if (y == anchor_y)
+    {
+        *out_sx = 160;
+        *out_sy = 120;
+    }
+    else
+    {
+        *out_sx = 220;
+        *out_sy = 140;
+    }
+    return true;
+}
+
+static int TestVisualClearanceAndCompanionFallback(void)
+{
+    ReinforcementOffset enemy_offsets[ENCOUNTER_ENEMY_OFFSET_COUNT];
+    ReinforcementStep spawn_offsets[ENTITY_SPAWN_SEARCH_COUNT];
+    FillPlacementTables(enemy_offsets, spawn_offsets);
+
+    // (a) project_screen visual sprite overlap rejection moves spawn to a visually clear flank.
+    {
+        const int32_t slot = 1 + ((2 * 1) / 2);
+        const int32_t anchor_x = TO_COORD(10) + s_EncounterEnemyOffsets[slot].x + TO_COORD(5);
+        int32_t anchor_y = TO_COORD(10) + s_EncounterEnemyOffsets[slot].y;
+        const ReinforcementFootprint obstacles[1] = {{anchor_x + TO_COORD(6), anchor_y, 0U, 36U}};
+        const ReinforcementPlacementInput input = {
+            .origin_x = TO_COORD(10),
+            .origin_y = TO_COORD(10),
+            .scroll_dir = 0U,
+            .existing_enemy_count = 1,
+            .requested_count = 1,
+            .spawn_reach = 0U,
+            .spawn_height = 36U,
+            .obstacles = obstacles,
+            .obstacle_count = 1U,
+            .enemy_offsets = enemy_offsets,
+            .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
+            .spawn_offsets = spawn_offsets,
+            .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
+            .callbacks = {&anchor_y, TestCheckReachAll, TestWalkAll, TestOnScreenAll,
+                          TestProjectFlankOnly},
+        };
+        const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
+        CHECK(res.placed_count == 1);
+        CHECK(res.positions[0].y != anchor_y);
+    }
+
+    // (b) Pure-math isometric depth-axis overlap rejection without project_screen.
+    {
+        const int32_t slot = 1 + ((2 * 1) / 2);
+        const int32_t anchor_x = TO_COORD(10) + s_EncounterEnemyOffsets[slot].x + TO_COORD(5);
+        const int32_t anchor_y = TO_COORD(10) + s_EncounterEnemyOffsets[slot].y;
+        const ReinforcementFootprint obstacles[1] = {
+            {anchor_x + TO_COORD(1), anchor_y + TO_COORD(1), 0U, 48U}};
+        const ReinforcementPlacementInput input = {
+            .origin_x = TO_COORD(10),
+            .origin_y = TO_COORD(10),
+            .scroll_dir = 0U,
+            .existing_enemy_count = 1,
+            .requested_count = 1,
+            .spawn_reach = 0U,
+            .spawn_height = 48U,
+            .obstacles = obstacles,
+            .obstacle_count = 1U,
+            .enemy_offsets = enemy_offsets,
+            .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
+            .spawn_offsets = spawn_offsets,
+            .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
+            .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll, NULL},
+        };
+        const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
+        CHECK(res.placed_count == 1);
+        CHECK(res.positions[0].x != anchor_x || res.positions[0].y != anchor_y);
+        CHECK(TestFootprintsClearRetail(res.positions[0].x, res.positions[0].y, 0U, obstacles[0].x,
+                                        obstacles[0].y, obstacles[0].reach));
+    }
+
+    // (c) Crowded large enemy (reach=2, height=56) switches to smaller Normal companion (reach=0).
+    {
+        const ReinforcementEnemyCandidate candidates[2] = {
+            {.enemy_type = 10U, .reach = 2U, .height = 56U},
+            {.enemy_type = 22U, .reach = 0U, .height = 28U},
+        };
+        const ReinforcementFootprint obstacles[2] = {
+            {TO_COORD(18), TO_COORD(10), 2U, 56U},
+            {TO_COORD(15), TO_COORD(14), 2U, 56U},
+        };
+        const ReinforcementPlacementInput input = {
+            .origin_x = TO_COORD(10),
+            .origin_y = TO_COORD(10),
+            .scroll_dir = 0U,
+            .existing_enemy_count = 2,
+            .requested_count = 1,
+            .spawn_reach = 2U,
+            .spawn_height = 56U,
+            .obstacles = obstacles,
+            .obstacle_count = 2U,
+            .enemy_offsets = enemy_offsets,
+            .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
+            .spawn_offsets = spawn_offsets,
+            .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
+            .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll, NULL},
+            .candidates = candidates,
+            .candidate_count = 2U,
+            .large_existing_count = 2U,
+        };
+        const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
+        CHECK(res.placed_count == 1);
+        CHECK(res.enemy_types[0] == 22U);
+        CHECK(res.reaches[0] == 0U);
+        CHECK(res.heights[0] == 28U);
+    }
+
+    // (d) Tight max scatter bound: placed spawn stays within 5 half-tiles of a row anchor.
+    {
+        const int32_t slot = 1 + ((2 * 1) / 2);
+        const int32_t anchor_x = TO_COORD(10) + s_EncounterEnemyOffsets[slot].x + TO_COORD(5);
+        const int32_t anchor_y = TO_COORD(10) + s_EncounterEnemyOffsets[slot].y;
+        const ReinforcementFootprint obstacles[1] = {{anchor_x, anchor_y, 1U, 40U}};
+        const ReinforcementPlacementInput input = {
+            .origin_x = TO_COORD(10),
+            .origin_y = TO_COORD(10),
+            .scroll_dir = 0U,
+            .existing_enemy_count = 1,
+            .requested_count = 1,
+            .spawn_reach = 0U,
+            .spawn_height = 32U,
+            .obstacles = obstacles,
+            .obstacle_count = 1U,
+            .enemy_offsets = enemy_offsets,
+            .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
+            .spawn_offsets = spawn_offsets,
+            .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
+            .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll, NULL},
+        };
+        const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
+        CHECK(res.placed_count == 1);
+        const int32_t base_slot = (2 * 1) >> 1;
+        bool within_bound = false;
+        for (int32_t s = base_slot; s < base_slot + 2; ++s)
+        {
+            const int32_t ax = TO_COORD(10) + s_EncounterEnemyOffsets[s].x + TO_COORD(5);
+            const int32_t ay = TO_COORD(10) + s_EncounterEnemyOffsets[s].y;
+            const int64_t dx = (int64_t)res.positions[0].x - (int64_t)ax;
+            const int64_t dy = (int64_t)res.positions[0].y - (int64_t)ay;
+            const int64_t dx_half = (dx < 0 ? -dx : dx) >> 15;
+            const int64_t dy_half = (dy < 0 ? -dy : dy) >> 15;
+            if (dx_half <= 5 && dy_half <= 5)
+            {
+                within_bound = true;
+            }
+        }
+        CHECK(within_bound);
+    }
+
+    // (e) Graceful skip (placed_count == 0) when even smaller companions visually overlap.
+    {
+        const ReinforcementEnemyCandidate candidates[2] = {
+            {.enemy_type = 10U, .reach = 2U, .height = 56U},
+            {.enemy_type = 22U, .reach = 0U, .height = 28U},
+        };
+        const ReinforcementFootprint obstacles[1] = {{TO_COORD(15), TO_COORD(10), 0U, 32U}};
+        const ReinforcementPlacementInput input = {
+            .origin_x = TO_COORD(10),
+            .origin_y = TO_COORD(10),
+            .scroll_dir = 0U,
+            .existing_enemy_count = 1,
+            .requested_count = 2,
+            .spawn_reach = 2U,
+            .spawn_height = 56U,
+            .obstacles = obstacles,
+            .obstacle_count = 1U,
+            .enemy_offsets = enemy_offsets,
+            .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
+            .spawn_offsets = spawn_offsets,
+            .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
+            .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll,
+                          TestProjectAlwaysOverlap},
+            .candidates = candidates,
+            .candidate_count = 2U,
+            .large_existing_count = 1U,
+        };
+        const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
+        CHECK(res.placed_count == 0);
+    }
+    return 0;
+}
+
 int main(void)
 {
     if (TestRewards() != 0 || TestLevelLock() != 0 || TestStealPityFishAndSkillNotes() != 0 ||
         TestPerCharLevelLockAndQolHooks() != 0 || TestAllRemainingHooks() != 0 ||
         TestCombatScaling() != 0 || TestAreaScaling() != 0 || TestEncounterPackScaling() != 0 ||
-        TestReinforcementPlacementLogic() != 0 || TestEnemyAbilityAndHealScaling() != 0 ||
-        TestReworkedRatesRngAndCurves() != 0 || TestAllMechanicsScalingAndLifecycle() != 0)
+        TestReinforcementPlacementLogic() != 0 || TestVisualClearanceAndCompanionFallback() != 0 ||
+        TestEnemyAbilityAndHealScaling() != 0 || TestReworkedRatesRngAndCurves() != 0 ||
+        TestAllMechanicsScalingAndLifecycle() != 0)
     {
         return 1;
     }
