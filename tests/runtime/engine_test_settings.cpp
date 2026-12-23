@@ -1729,6 +1729,37 @@ void CheckCliOverridesAndConfigPath()
     const Settings saved = ReadSettings(file);
     CHECK(!saved.mute_output && std::abs(saved.volume - 1.0F) < 0.01F);
     fs::remove_all(folder);
+
+    // Sound DSP preset round-trips and custom detection.
+    for (int preset = static_cast<int>(AudioPreset::Vanilla);
+         preset <= static_cast<int>(AudioPreset::HeadphonesNight); ++preset)
+    {
+        Settings s;
+        ApplyAudioPreset(s, preset);
+        CHECK(DetectAudioPreset(s) == preset);
+    }
+    Settings audio_s;
+    ApplyAudioPreset(audio_s, static_cast<int>(AudioPreset::WideCinema));
+    CHECK(audio_s.audio_mix_quality == 1 && audio_s.audio_voice_interpolation == 2 &&
+          audio_s.audio_character == 2 && std::abs(audio_s.audio_stereo_width - 1.35F) < 0.01F);
+    audio_s.audio_low_pass = true;
+    CHECK(DetectAudioPreset(audio_s) == static_cast<int>(AudioPreset::Custom));
+
+    // Feedback preset round-trips, custom detection, and Vanilla reset.
+    for (int preset = static_cast<int>(FeedbackPreset::VanillaOff);
+         preset <= static_cast<int>(FeedbackPreset::HapticsOnly); ++preset)
+    {
+        Settings s;
+        ApplyFeedbackPreset(s, preset);
+        CHECK(DetectFeedbackPreset(s) == preset);
+    }
+    Settings fb_s;
+    ApplyFeedbackPreset(fb_s, static_cast<int>(FeedbackPreset::ModernImpact));
+    CHECK(fb_s.feedback_audio_ducking && fb_s.vibration_strength == 75 && fb_s.screen_shake == 50);
+    fb_s.screen_shake = 33;
+    CHECK(DetectFeedbackPreset(fb_s) == static_cast<int>(FeedbackPreset::Custom));
+    ApplyVanillaSettings(fb_s);
+    CHECK(!fb_s.feedback_audio_ducking && fb_s.vibration_strength == 0 && fb_s.screen_shake == 0);
 }
 
 } // namespace runtime::test

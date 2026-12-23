@@ -692,6 +692,7 @@ void BuildAudioPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     OverlayState& ov = *context.overlay;
     AppendSchemaSettings(builder, context, "audio");
+    builder.FlushAdvanced();
     ui::Row reset =
         LocalizeAction(ov.localization, "action.reset_sound",
                        ui::Action(
@@ -717,11 +718,13 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     builder.EndGroup();
     builder.Group("Options", "group:options");
     (void)builder.Setting("gameplay.glyph_style");
+    (void)builder.Setting("feedback.preset");
     (void)builder.Setting("gameplay.vibration_strength");
     (void)builder.Setting("gameplay.vibration_combat");
     (void)builder.Setting("gameplay.vibration_field");
     (void)builder.Setting("gameplay.vibration_ui");
     (void)builder.Setting("gameplay.screen_shake");
+    (void)builder.Setting("feedback.audio_ducking");
     if (ov.cfg.test_feedback)
     {
         ui::Row test_row = ui::Action(
@@ -735,6 +738,7 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
                   [ov_ptr = context.overlay] { return SticksModifiedSummary(ov_ptr); });
     LinkWithModifiedSummary(builder, context, "controls.touch");
     builder.EndGroup();
+    builder.FlushAdvanced();
     ui::Row reset = LocalizeAction(ov.localization, "action.reset_controls",
                                    ui::Action(
                                        "Reset Controls", [&ov] { ResetBindings(ov); }, {},
@@ -1857,6 +1861,7 @@ void RegisterControlsPages(ui::PageRegistry& registry)
         .title = "Controls",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderRoot,
+        .advanced_disclosure = true,
         .build = BuildControlsPage,
     });
     registry.AddPage(SchemaPage("controls.touch", "controls", "controls", "", "Touch Controls", "",
@@ -1879,6 +1884,7 @@ void RegisterAudioPage(ui::PageRegistry& registry)
         .title = "Audio",
         .layout = ui::PageLayoutKind::List,
         .order = kMenuOrderRoot,
+        .advanced_disclosure = true,
         .build = BuildAudioPage,
     });
 }

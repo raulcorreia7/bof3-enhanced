@@ -285,6 +285,7 @@ struct Settings
     bool vibration_field = true;
     bool vibration_ui = true;
     int screen_shake = 0;
+    bool feedback_audio_ducking = false;
     bool turbo_confirm = false;
     int touch_opacity = 65;
     int touch_scale = 100;

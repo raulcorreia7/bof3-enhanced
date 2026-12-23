@@ -843,3 +843,38 @@ keyframes = [{ low = 0.77, high = 0.11, duration_ms = 50 }]
     CHECK(sink.motors.size() == 1U);
     CHECK(sink.motors[0].low == static_cast<std::uint16_t>(std::lround(0.77F * 65535.0F)));
 }
+
+TEST_CASE("CFeedbackMixer ActiveDuckGain smoothly ducks and releases when opted in")
+{
+    SpyFeedbackSink sink;
+    runtime::CFeedbackMixer mixer;
+    mixer.SetSink(&sink);
+
+    runtime::HapticEnvelope env{};
+    env.priority = 8U;
+    env.cooldown_ms = 0U;
+    env.category = runtime::FeedbackCategory::Combat;
+    env.duck_background = true;
+    env.keyframe_count = 1U;
+    env.keyframes[0] = runtime::FeedbackStep{0.8F, 0.8F, 0.0F, 0.0F, 0.0F, 300U};
+
+    // Disabled by default -> stays at 1.0F.
+    mixer.Configure(runtime::FeedbackSettings{
+        .master_strength = 100, .screen_shake = 0, .audio_ducking = false});
+    CHECK(mixer.TriggerEnvelope(env, 1.0F, 100U));
+    mixer.Step(160U);
+    CHECK(mixer.ActiveDuckGain() == doctest::Approx(1.0F));
+    mixer.StopAll();
+
+    // Enabled -> attenuates toward 0.80F while duck_background impact is active, then recovers.
+    mixer.Configure(runtime::FeedbackSettings{
+        .master_strength = 100, .screen_shake = 0, .audio_ducking = true});
+    CHECK(mixer.TriggerEnvelope(env, 1.0F, 1000U));
+    CHECK(mixer.ActiveDuckGain() == doctest::Approx(1.0F));
+    mixer.Step(1060U);
+    CHECK(mixer.ActiveDuckGain() < 0.85F);
+    CHECK(mixer.ActiveDuckGain() >= 0.79F);
+    mixer.Step(1500U); // envelope ended at 1300ms
+    mixer.Step(2000U);
+    CHECK(mixer.ActiveDuckGain() > 0.95F);
+}

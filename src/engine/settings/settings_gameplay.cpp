@@ -60,6 +60,15 @@ template <std::size_t Slot> void SetRadialSlot(Settings& s, std::string_view v)
     s.radial_slots[Slot] = std::string(v);
 }
 
+constexpr std::array<ChoiceOption, 6> kFeedbackPresetChoices = {{
+    {"vanilla_off", "Vanilla (Off)", static_cast<int>(FeedbackPreset::VanillaOff)},
+    {"subtle_tactile", "Subtle Tactile", static_cast<int>(FeedbackPreset::SubtleTactile)},
+    {"modern_impact", "Modern Impact", static_cast<int>(FeedbackPreset::ModernImpact)},
+    {"arcade_heavy", "Arcade Heavy", static_cast<int>(FeedbackPreset::ArcadeHeavy)},
+    {"haptics_only", "Haptics Only", static_cast<int>(FeedbackPreset::HapticsOnly)},
+    {"custom", "Custom", static_cast<int>(FeedbackPreset::Custom)},
+}};
+
 constexpr std::array<ChoiceOption, 4> kMessageSpeedChoices = {{
     {"1", "1x", 1},
     {"2", "2x", 2},
@@ -522,6 +531,43 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .choices = kGlyphStyleChoices,
         .get_int = &GetIntField<&Settings::glyph_style>,
         .set_int = &SetIntField<&Settings::glyph_style>,
+    },
+    {
+        .id = "feedback.preset",
+        .type = SettingType::Choice,
+        .section = "feedback",
+        .key = "preset",
+        .config_section = "controls.options",
+        .config_key = "feedback_preset",
+        .menu_page = SettingPage::Controls,
+        .menu_tier = SettingTier::Basic,
+        .label = "Feedback Preset",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .save_in_bulk = false,
+        .help = "Curated preset for controller vibration, screen shake, categories, and impact "
+                "audio ducking",
+        .default_int = static_cast<int>(FeedbackPreset::VanillaOff),
+        .choices = kFeedbackPresetChoices,
+        .get_int = &DetectFeedbackPreset,
+        .set_int = &ApplyFeedbackPreset,
+    },
+    {
+        .id = "feedback.audio_ducking",
+        .type = SettingType::Bool,
+        .section = "feedback",
+        .key = "audio_ducking",
+        .config_section = "controls.options",
+        .config_key = "feedback_audio_ducking",
+        .menu_page = SettingPage::Controls,
+        .menu_tier = SettingTier::Basic,
+        .label = "Impact Audio Ducking",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Briefly duck background music during critical hits, boss roars, and dragon shifts",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::feedback_audio_ducking>,
+        .set_bool = &SetBoolField<&Settings::feedback_audio_ducking>,
     },
     {
         .id = "gameplay.vibration_strength",
