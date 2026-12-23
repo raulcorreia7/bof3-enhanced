@@ -23,12 +23,12 @@ using psx::PadToken;
 
 constexpr float kRoundUnits = 1.0F;
 constexpr float kShoulderWidthUnits = 1.04F;
-constexpr float kShoulderHeightUnits = 0.48F;
+constexpr float kShoulderHeightUnits = 0.42F;
 constexpr float kShoulderGapUnits = 0.14F;
 constexpr float kDockItemWidthUnits = 0.78F;
-constexpr float kDockHeightUnits = 0.42F;
+constexpr float kDockHeightUnits = 0.34F;
 constexpr float kDockGapUnits = 0.08F;
-constexpr float kSystemHeightUnits = 0.38F;
+constexpr float kSystemHeightUnits = 0.32F;
 constexpr float kSystemGapUnits = 0.12F;
 constexpr float kFastHoldWidthUnits = 0.78F;
 constexpr float kSelectWidthUnits = 0.86F;
@@ -39,18 +39,18 @@ constexpr float kFaceUnits = (3.0F * kRoundUnits) + (2.0F * kFaceSpacingUnits);
 constexpr float kClusterUnits = std::max(kDPadUnits, kFaceUnits);
 constexpr float kGapUnits = 0.20F;
 constexpr float kHalf = 0.5F;
-constexpr float kMaxSizePoints = 52.0F;
+constexpr float kMaxSizePoints = 46.0F;
 constexpr float kMinScale = 0.75F;
 constexpr float kMaxScale = 1.35F;
 constexpr float kMinOpacity = 0.15F;
 constexpr float kMaxOpacity = 1.0F;
 constexpr float kFadeOutDurationSec = 0.25F;
-constexpr float kIdleDimDelaySec = 3.5F;
-constexpr float kIdleDimMinFactor = 0.48F;
+constexpr float kIdleDimDelaySec = 2.5F;
+constexpr float kIdleDimMinFactor = 0.34F;
 constexpr float kIdleDimFadeSpeed = 1.6F;
-constexpr float kEdgePointsCompact = 10.0F;
-constexpr float kEdgePointsStandard = 14.0F;
-constexpr float kEdgePointsSpread = 18.0F;
+constexpr float kEdgePointsCompact = 8.0F;
+constexpr float kEdgePointsStandard = 10.0F;
+constexpr float kEdgePointsSpread = 14.0F;
 constexpr float kCompactBottomLiftPoints = 24.0F;
 constexpr float kStandardBottomLiftPoints = 14.0F;
 constexpr float kSpreadBottomLiftPoints = 10.0F;
@@ -469,7 +469,8 @@ void TouchPadController::SetAutoDim(bool enabled) noexcept
 void TouchPadController::TickFade(float dt_sec) noexcept
 {
     const float dt = std::max(0.0F, dt_sec);
-    if (!m_gamepad)
+    const bool external_hidden = ExternalInputHidden();
+    if (!external_hidden)
     {
         m_pad_fade = 1.0F;
     }
@@ -478,7 +479,7 @@ void TouchPadController::TickFade(float dt_sec) noexcept
         const float step = dt / kFadeOutDurationSec;
         m_pad_fade = std::max(0.0F, m_pad_fade - step);
     }
-    if (!m_auto_dim || m_finger_count > 0U || m_pointer.down || m_gamepad)
+    if (!m_auto_dim || m_finger_count > 0U || m_pointer.down || external_hidden)
     {
         m_idle_sec = 0.0F;
         m_idle_dim = 1.0F;
@@ -518,6 +519,11 @@ bool TouchPadController::FingerDown(std::uint64_t id, core::Vec2 position) noexc
 {
     m_idle_sec = 0.0F;
     m_idle_dim = 1.0F;
+    if (m_external_kbd_mouse && !m_gamepad)
+    {
+        m_external_kbd_mouse = false;
+        SyncVisibilityState();
+    }
     if (m_finger_count == m_fingers.size())
     {
         return false;
@@ -545,7 +551,8 @@ bool TouchPadController::TakeFinger(std::uint64_t id, core::Vec2 position) noexc
         }
         if (control == TouchControl::Toggle)
         {
-            m_shown = !m_shown;
+            m_user_hidden = !m_user_hidden;
+            SyncVisibilityState();
             ReleaseControls();
         }
         m_fingers[m_finger_count++] = Finger{.id = id, .control = control, .position = position};
@@ -635,6 +642,30 @@ std::optional<TouchPointer> TouchPadController::UIPointer() const noexcept
     return m_latched;
 }
 
+void TouchPadController::SyncVisibilityState() noexcept
+{
+    TouchVisibilityState next = TouchVisibilityState::Visible;
+    if (m_gamepad || m_external_kbd_mouse)
+    {
+        next = TouchVisibilityState::HiddenByExternalInput;
+    }
+    else if (m_user_hidden)
+    {
+        next = TouchVisibilityState::HiddenByUser;
+    }
+    if (m_visibility == next)
+    {
+        return;
+    }
+    m_visibility = next;
+    if (next != TouchVisibilityState::HiddenByExternalInput)
+    {
+        m_pad_fade = 1.0F;
+        m_idle_sec = 0.0F;
+        m_idle_dim = 1.0F;
+    }
+}
+
 void TouchPadController::SetGamepadConnected(bool connected) noexcept
 {
     if (m_gamepad != connected)
@@ -642,12 +673,23 @@ void TouchPadController::SetGamepadConnected(bool connected) noexcept
         m_gamepad = connected;
         if (!connected)
         {
-            // Instant restore when physical controller disconnects.
-            m_pad_fade = 1.0F;
-            m_idle_sec = 0.0F;
-            m_idle_dim = 1.0F;
+            m_external_kbd_mouse = false;
         }
+        SyncVisibilityState();
         ReleaseControls();
+    }
+}
+
+void TouchPadController::SetExternalKeyboardMouseActive(bool active) noexcept
+{
+    if (m_external_kbd_mouse != active)
+    {
+        m_external_kbd_mouse = active;
+        SyncVisibilityState();
+        if (active)
+        {
+            ReleaseControls();
+        }
     }
 }
 
@@ -680,79 +722,6 @@ void TouchPadController::Rebuild() noexcept
     m_prev_active_mask = next_mask;
     MergeHeldState(m_held, m_state);
     m_menu_held = m_menu_held || m_pressed[Index(TouchControl::Menu)];
-}
-
-TouchControl RollFaceControl(const TouchLayout& layout, const TouchPadController& pad,
-                             TouchControl current, core::Vec2 position) noexcept
-{
-    if (!IsFaceButton(current))
-    {
-        return current;
-    }
-    constexpr std::array<TouchControl, 4> kFaces = {
-        TouchControl::Triangle,
-        TouchControl::Square,
-        TouchControl::Circle,
-        TouchControl::Cross,
-    };
-    for (const TouchControl candidate : kFaces)
-    {
-        if (candidate != current && pad.Visible(candidate) &&
-            layout.Rect(candidate).Contains(position))
-        {
-            return candidate;
-        }
-    }
-    return current;
-}
-
-void ApplyDPadFinger(const core::Rect& pad, core::Vec2 pos, TouchStickMode mode,
-                     core::Vec2& stick_offset, psx::PadDeviceState& state) noexcept
-{
-    const float radius = std::max(1.0F, pad.W() * kHalf);
-    const core::Vec2 offset = pos - pad.Centre();
-    const float length = offset.Length();
-    const float dead_radius = kDeadZoneRadiusShare * radius;
-    const float clamped_len = std::min(length, radius);
-    if (length > 0.0F)
-    {
-        stick_offset = offset * (clamped_len / (length * radius));
-    }
-    if (length <= dead_radius)
-    {
-        return;
-    }
-    const core::Vec2 direction = offset * (1.0F / length);
-    if (mode == TouchStickMode::Analog)
-    {
-        const float mag =
-            core::Clamp((clamped_len - dead_radius) / (radius - dead_radius), 0.0F, 1.0F);
-        state.left_x = direction.x * mag;
-        state.left_y = direction.y * mag;
-    }
-    auto& buttons = state.buttons;
-    buttons[static_cast<std::size_t>(PadToken::DpadUp)] |= direction.y < -kDirectionCos;
-    buttons[static_cast<std::size_t>(PadToken::DpadDown)] |= direction.y > kDirectionCos;
-    buttons[static_cast<std::size_t>(PadToken::DpadLeft)] |= direction.x < -kDirectionCos;
-    buttons[static_cast<std::size_t>(PadToken::DpadRight)] |= direction.x > kDirectionCos;
-}
-
-void MergeHeldState(psx::PadDeviceState& held, const psx::PadDeviceState& state) noexcept
-{
-    for (std::size_t i = 0U; i < held.buttons.size(); ++i)
-    {
-        held.buttons[i] = held.buttons[i] || state.buttons[i];
-    }
-    held.left_trigger = std::max(held.left_trigger, state.left_trigger);
-    held.right_trigger = std::max(held.right_trigger, state.right_trigger);
-    if (std::fabs(state.left_x) >= std::fabs(held.left_x))
-    {
-        held.left_x = state.left_x;
-    }
-    if (std::fabs(state.left_y) >= std::fabs(held.left_y))
-    {
-        held.left_y = state.left_y;
-    }
 }
 
 } // namespace platform

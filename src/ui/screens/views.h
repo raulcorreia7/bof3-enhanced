@@ -162,6 +162,8 @@ struct HUDScene
     const runtime::DevRoomHUDSnapshot* dev_room_hud = nullptr;
 };
 
+[[nodiscard]] ui::Rect ComputeTouchSafePlayRect(const ui::Rect& safe,
+                                                const platform::TouchPadController& pad) noexcept;
 void DrawHUDScene(const ui::Canvas& c, const HUDScene& scene);
 
 }
