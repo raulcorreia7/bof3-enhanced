@@ -1107,7 +1107,7 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, platform::IHo
         (void)app.live_audio.Open();
     }
     // The overlay draws only through SDL_GPU; installed without it, it would take input unseen.
-    if (!platform::SoftwareRendering())
+    if (!platform::UsesSdlRendererFallback())
     {
         app.overlay.Install(MakeOverlayConfig(app, disc, video));
     }
@@ -1911,7 +1911,7 @@ void ReportMissingBodies(const runtime::OverlayRegistry& overlays, bool list)
 // The machine was created before platform init chose the software renderer.
 static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
 {
-    if (!platform::SoftwareRendering())
+    if (!platform::UsesSdlRendererFallback())
     {
         return true;
     }
@@ -1929,7 +1929,7 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
     {
         return false;
     }
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
     if (platform::ActiveRenderer() == platform::ActiveRendererBackend::HardwareGLES)
     {
         const std::string_view backend = platform::ActiveRendererName();

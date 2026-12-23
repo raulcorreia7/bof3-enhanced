@@ -41,7 +41,7 @@ public final class Launcher extends Activity {
     private static final int PICK_FILES = 2;
     private static final int[] VK_VERSIONS = {0x00403000, 0x00402000, 0x00401000, 0x00400000};
     private static final String[] VK_NAMES = {"Vulkan 1.3", "Vulkan 1.2", "Vulkan 1.1", "Vulkan 1.0"};
-    private static final String[] RENDERER_MODES = {"vulkan", "auto", "software"};
+    private static final String[] RENDERER_MODES = {"vulkan", "opengles", "auto", "software"};
     private static final String UPDATE_API_URL =
         "https://api.github.com/repos/raulcorreia7/bof3-enhanced/releases/latest";
     private static final String UPDATE_RELEASE_PREFIX =
@@ -155,6 +155,7 @@ public final class Launcher extends Activity {
         cancelBtn = findViewById(R.id.cancel_button);
         rendererBtns = new Button[] {
             findViewById(R.id.renderer_vulkan_button),
+            findViewById(R.id.renderer_opengles_button),
             findViewById(R.id.renderer_auto_button),
             findViewById(R.id.renderer_software_button)
         };
@@ -249,8 +250,11 @@ public final class Launcher extends Activity {
             rendererBtns[i].setTextColor(getColor(sel ? R.color.text_on_gold : R.color.text_primary));
             rendererBtns[i].setEnabled(!busy);
         }
-        rendererNote.setText("software".equals(selectedRenderer) ? R.string.renderer_note_software
-            : "auto".equals(selectedRenderer) ? R.string.renderer_note_auto : R.string.renderer_note_vulkan);
+        int noteRes = "software".equals(selectedRenderer) ? R.string.renderer_note_software
+            : "opengles".equals(selectedRenderer) ? R.string.renderer_note_opengles
+            : "auto".equals(selectedRenderer) ? R.string.renderer_note_auto
+            : R.string.renderer_note_vulkan;
+        rendererNote.setText(noteRes);
     }
 
     private void applyBanner() {

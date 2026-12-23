@@ -1433,6 +1433,8 @@ void TestTouchGamepadFeaturesAndScroll()
     CHECK(play_rect.y0 >= pad.Layout().Rect(TouchControl::Menu).y1);
     CHECK(play_rect.y1 <= pad.Layout().Rect(TouchControl::Start).y0);
     CHECK(play_rect.y1 <= pad.Layout().Rect(TouchControl::FastHold).y0);
+    CHECK(play_rect.x0 >= pad.Layout().Rect(TouchControl::DPad).x1);
+    CHECK(play_rect.x1 <= pad.Layout().Rect(TouchControl::Square).x0);
     const ui::Rect dpad = pad.Layout().Rect(TouchControl::DPad);
     CHECK(pad.FingerDown(1U, {dpad.x1 - 6.0F, dpad.Centre().y}));
     CHECK(std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F);
@@ -1459,7 +1461,8 @@ void TestTouchGamepadFeaturesAndScroll()
     pad.TickFade(0.25F);
     CHECK(pad.EffectiveOpacity() == 0.0F);
     const ui::Rect full_play = runtime::ComputeTouchSafePlayRect(safe_screen, pad);
-    CHECK(full_play.y0 == safe_screen.y0 && full_play.y1 == safe_screen.y1);
+    CHECK(full_play.x0 == safe_screen.x0 && full_play.x1 == safe_screen.x1 &&
+          full_play.y0 == safe_screen.y0 && full_play.y1 == safe_screen.y1);
     pad.SetGamepadConnected(false);
     CHECK(std::fabs(pad.EffectiveOpacity() - pad.BaseOpacity()) < 0.001F);
 
