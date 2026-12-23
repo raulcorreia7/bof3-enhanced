@@ -375,7 +375,7 @@ constexpr SettingMetadata kMeta[] = {
     {"updates.check_automatically", "system.updates", "Updates", 10, "", "",
      "automatic update check github release before intro", "", false, false, false, false},
     {"updates.channel", "system.updates", "Updates", 20, "", "",
-     "update channel stable prerelease release", "", false, false, false, true},
+     "update channel stable beta dev prerelease release", "", false, false, false, true},
     {"updates.target", "system.updates", "Updates", 30, "", "",
      "update target platform triple linux macos windows", "", false, false, false, true},
     {"updates.repository", "system.updates", "Updates", 40, "", "",

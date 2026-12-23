@@ -1,5 +1,6 @@
 #include "launcher/config.h"
 
+#include "base/fs.h"
 #include "base/os.h"
 #include "base/strings.h"
 #include "engine/settings/options.h"
@@ -11,8 +12,11 @@
 #include <array>
 #include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -32,6 +36,7 @@ constexpr int kMaxCheckFrequencyHours = 720;
 constexpr std::string_view kSetArgPrefix = "--set=";
 constexpr std::string_view kConfigArgPrefix = "--config=";
 constexpr std::string_view kOutArgPrefix = "--out=";
+constexpr std::string_view kUpdateChannelArgPrefix = "--update-channel=";
 
 std::optional<std::string> StringValue(const toml::node* node)
 {
@@ -73,8 +78,9 @@ bool ParseIntText(std::string_view raw, int min_value, int max_value, int& out)
 bool ApplyBoolSettingText(LauncherSettings& settings, std::string_view key,
                           const std::string& value)
 {
-    const std::array<std::pair<std::string_view, bool LauncherSettings::*>, 5> fields = {{
+    const std::array<std::pair<std::string_view, bool LauncherSettings::*>, 6> fields = {{
         {"check_automatically", &LauncherSettings::check_automatically},
+        {"auto_check", &LauncherSettings::check_automatically},
         {"allow_custom_source", &LauncherSettings::allow_custom_source},
         {"prompt_enabled", &LauncherSettings::prompt_enabled},
         {"auto_apply", &LauncherSettings::auto_apply},
@@ -120,13 +126,14 @@ bool ApplyIntSettingText(LauncherSettings& settings, std::string_view key, const
 bool ApplyStringSettingText(LauncherSettings& settings, std::string_view key,
                             const std::string& value)
 {
-    const std::array<std::pair<std::string_view, std::string LauncherSettings::*>, 6> fields = {{
+    const std::array<std::pair<std::string_view, std::string LauncherSettings::*>, 7> fields = {{
         {"channel", &LauncherSettings::channel},
         {"target", &LauncherSettings::target},
         {"repository", &LauncherSettings::repository},
         {"feed_url", &LauncherSettings::feed_url},
         {"download_base", &LauncherSettings::download_base},
         {"skip_version", &LauncherSettings::skip_version},
+        {"skipped_version", &LauncherSettings::skip_version},
     }};
     for (const auto& [name, field] : fields)
     {
@@ -334,8 +341,9 @@ void LoadStringFields(
 
 void LoadUpdateSettings(const toml::table& updates, LauncherSettings& settings)
 {
-    const std::array<std::pair<std::string_view, bool LauncherSettings::*>, 5> bools = {{
+    const std::array<std::pair<std::string_view, bool LauncherSettings::*>, 6> bools = {{
         {"check_automatically", &LauncherSettings::check_automatically},
+        {"auto_check", &LauncherSettings::check_automatically},
         {"allow_custom_source", &LauncherSettings::allow_custom_source},
         {"prompt_enabled", &LauncherSettings::prompt_enabled},
         {"auto_apply", &LauncherSettings::auto_apply},
@@ -354,13 +362,14 @@ void LoadUpdateSettings(const toml::table& updates, LauncherSettings& settings)
         settings.check_frequency_hours =
             std::clamp(static_cast<int>(value->as_integer()->get()), 0, kMaxCheckFrequencyHours);
     }
-    const std::array<std::pair<std::string_view, std::string LauncherSettings::*>, 6> strings = {{
+    const std::array<std::pair<std::string_view, std::string LauncherSettings::*>, 7> strings = {{
         {"channel", &LauncherSettings::channel},
         {"target", &LauncherSettings::target},
         {"repository", &LauncherSettings::repository},
         {"feed_url", &LauncherSettings::feed_url},
         {"download_base", &LauncherSettings::download_base},
         {"skip_version", &LauncherSettings::skip_version},
+        {"skipped_version", &LauncherSettings::skip_version},
     }};
     LoadStringFields(updates, strings, settings);
 }
@@ -425,10 +434,61 @@ std::string_view FirstArg(int argc, char** argv) noexcept
     return argv[0];
 }
 
+bool SaveSkippedVersion(const std::filesystem::path& file, std::string_view version,
+                        std::string* error_out)
+{
+    if (file.empty())
+    {
+        if (error_out != nullptr)
+        {
+            *error_out = "settings file path is empty";
+        }
+        return false;
+    }
+    toml::table root;
+    std::error_code ec;
+    if (std::filesystem::exists(file, ec))
+    {
+        const toml::parse_result parsed = toml::parse_file(file.string());
+        if (parsed)
+        {
+            root = parsed.table();
+        }
+    }
+    if (!root["system"].is_table())
+    {
+        root.insert_or_assign("system", toml::table{});
+    }
+    toml::table& system = *root["system"].as_table();
+    if (!system["updates"].is_table())
+    {
+        system.insert_or_assign("updates", toml::table{});
+    }
+    system["updates"].as_table()->insert_or_assign("skip_version", std::string(version));
+    std::ostringstream stream;
+    stream << root << '\n';
+    const std::string text = stream.str();
+    const auto bytes = std::span<const std::uint8_t>(
+        reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
+    return core::WriteFileAtomic(file, bytes, error_out);
+}
+
+void ApplyChannelOverride(std::string_view raw, Invocation& out)
+{
+    const std::string lowered = core::LowerAscii(core::TrimAscii(raw));
+    if (lowered != "stable" && lowered != "beta" && lowered != "dev")
+    {
+        out.cli_error = "--update-channel must be one of: stable, beta, dev";
+        return;
+    }
+    out.channel_override_cli = lowered;
+}
+
 void ParseUpdateFlags(const std::vector<std::string>& args, Invocation& out)
 {
-    for (const std::string& arg : args)
+    for (std::size_t i = 0U; i < args.size(); ++i)
     {
+        const std::string_view arg = args[i];
         if (arg == "--check-update")
         {
             out.check_update_cli = true;
@@ -437,7 +497,30 @@ void ParseUpdateFlags(const std::vector<std::string>& args, Invocation& out)
         {
             out.download_update_cli = true;
         }
+        else if (arg == "--update-on-next-launch")
+        {
+            out.update_on_next_launch_cli = true;
+        }
+        else if (arg == "--force-update")
+        {
+            out.force_update_cli = true;
+        }
+        else if (arg.starts_with(kUpdateChannelArgPrefix))
+        {
+            ApplyChannelOverride(arg.substr(kUpdateChannelArgPrefix.size()), out);
+        }
+        else if (arg == "--update-channel" && i + 1U < args.size())
+        {
+            ApplyChannelOverride(args[++i], out);
+        }
     }
+}
+
+bool IsUpdateOnlyFlag(std::string_view arg) noexcept
+{
+    return arg == "--check-update" || arg == "--download-update" ||
+           arg == "--update-on-next-launch" || arg == "--force-update" ||
+           arg.starts_with(kUpdateChannelArgPrefix);
 }
 
 void ParseGameArgs(const std::vector<std::string>& args, Invocation& out)
@@ -445,8 +528,13 @@ void ParseGameArgs(const std::vector<std::string>& args, Invocation& out)
     for (std::size_t i = 0U; i < args.size(); ++i)
     {
         const std::string_view arg = args[i];
-        if (arg == "--check-update" || arg == "--download-update")
+        if (IsUpdateOnlyFlag(arg))
         {
+            continue;
+        }
+        if (arg == "--update-channel" && i + 1U < args.size())
+        {
+            ++i;
             continue;
         }
         if (out.download_update_cli && arg == "--out" && i + 1U < args.size())
@@ -480,6 +568,14 @@ Invocation ParseInvocation(int argc, char** argv)
     }
     out.settings_file = ResolveSettingsFile(out.install_dir, args);
     out.settings = LoadSettings(out.settings_file, args);
+    if (out.force_update_cli)
+    {
+        out.settings.force_update = true;
+    }
+    if (!out.channel_override_cli.empty())
+    {
+        out.settings.channel = out.channel_override_cli;
+    }
     return out;
 }
 

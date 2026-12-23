@@ -235,21 +235,43 @@ struct UpdateSession::Shared
         return true;
     }
 
+    struct SelfAvailability
+    {
+        bool available = false;
+        bool forced = false;
+    };
+
+    static SelfAvailability EvaluateSelfAvailability(const LauncherSettings& settings,
+                                                     const runtime::UpdateCheck& check)
+    {
+        if (!check.ok)
+        {
+            return {};
+        }
+        const bool same_version =
+            runtime::CompareVersions(check.latest_version, check.current_version) == 0;
+        const bool force_reinstall =
+            settings.force_update && (check.update_available || same_version);
+        const bool skipped = !settings.force_update && !settings.skip_version.empty() &&
+                             settings.skip_version == check.latest_version;
+        return {.available = (check.update_available && !skipped) || force_reinstall,
+                .forced = force_reinstall};
+    }
+
     void FinishCheck(const LauncherSettings& settings, std::int64_t now_unix,
                      const std::filesystem::path& data_root, const runtime::UpdateCheck& check,
                      const runtime::ContentPlan& plan,
                      runtime::ResolvedContentSource resolved_content, bool content_loaded)
     {
-        const bool skipped = !settings.skip_version.empty() && check.ok &&
-                             settings.skip_version == check.latest_version;
-        const bool self_available = check.ok && check.update_available && !skipped;
+        const SelfAvailability self = EvaluateSelfAvailability(settings, check);
         const bool content_available = content_loaded && !plan.Empty();
         const std::scoped_lock lock(mutex);
         check_busy = false;
         snapshot.check = check;
+        snapshot.forced = self.forced;
         snapshot.content_summary = runtime::ContentPlanSummary(plan);
         snapshot.content_update_count = plan.updates.size() + plan.removals.size();
-        snapshot.self_update_available = self_available;
+        snapshot.self_update_available = self.available;
         snapshot.content_update_available = content_available;
         content_plan = plan;
         content_source = std::move(resolved_content);
@@ -257,29 +279,26 @@ struct UpdateSession::Shared
         {
             return;
         }
-        if (!self_available && !content_available)
-        {
-            snapshot.phase = Phase::UpToDate;
-            snapshot.technical_detail = check.ok ? std::string{} : std::string(check.error);
-            if (check.ok)
-            {
-                RecordAutomaticCheck(data_root, now_unix);
-            }
-            return;
-        }
-        snapshot.technical_detail.clear();
-        snapshot.phase = Phase::UpdateAvailable;
         if (check.ok)
         {
             RecordAutomaticCheck(data_root, now_unix);
         }
+        if (!self.available && !content_available)
+        {
+            snapshot.phase = Phase::UpToDate;
+            snapshot.technical_detail = check.ok ? std::string{} : std::string(check.error);
+            return;
+        }
+        snapshot.technical_detail.clear();
+        snapshot.phase = Phase::UpdateAvailable;
     }
 
     void RunCheck(const LauncherSettings& settings, const std::filesystem::path& install_dir,
                   const std::filesystem::path& data_root)
     {
         const std::int64_t now_unix = NowUnix();
-        if (!AutomaticCheckDue(data_root, settings.check_frequency_hours, now_unix))
+        if (!settings.force_update &&
+            !AutomaticCheckDue(data_root, settings.check_frequency_hours, now_unix))
         {
             const std::scoped_lock lock(mutex);
             check_busy = false;
@@ -335,6 +354,8 @@ struct UpdateSession::Shared
         std::filesystem::path data_root;
         runtime::UpdateCheck check;
         bool self_update = false;
+        bool defer_apply = false;
+        bool force_update = false;
         runtime::ContentPlan content_plan;
         runtime::ResolvedContentSource content_source;
         bool content_requested = false;
@@ -432,7 +453,8 @@ struct UpdateSession::Shared
             {
                 return true;
             }
-            staged_self = runtime::StageUpdate(check, temp_root, self_fetch, progress);
+            staged_self =
+                runtime::StageUpdate(check, temp_root, self_fetch, progress, force_update);
             if (staged_self.ok)
             {
                 return true;
@@ -634,6 +656,42 @@ struct UpdateSession::Shared
             }
         }
 
+        void WriteDeferredManifest()
+        {
+            const runtime::PendingUpdateManifest manifest{
+                .version = check.latest_version,
+                .tag = check.tag,
+                .staging_dir = layout.staging_dir,
+                .backup_dir = layout.backup_dir,
+                .archive_sha256 = staged_self.archive_sha256,
+                .apply_on_next_launch = true,
+                .forced = force_update,
+                .channel = invocation.settings.channel,
+            };
+            std::string write_error;
+            if (!runtime::WritePendingUpdate(data_root, manifest, write_error))
+            {
+                core::RemoveDirectoryQuietly(layout.staging_dir);
+                RollbackContent();
+                CleanupWork();
+                Fail("Could not save the pending update marker. Your current install was not "
+                     "changed.",
+                     std::move(write_error));
+                return;
+            }
+            FinishContentTransaction();
+            CleanupWork();
+            {
+                const std::scoped_lock lock(shared->mutex);
+                shared->update_busy = false;
+                shared->snapshot.staged_for_next_launch = true;
+                shared->snapshot.pending_version = check.latest_version;
+                shared->snapshot.forced = force_update;
+                (void)EnterPhase(shared->snapshot.phase, Phase::Launching);
+                shared->snapshot.progress = 1.0F;
+            }
+        }
+
         void ApplySelfUpdate()
         {
             if (content_requested)
@@ -644,7 +702,16 @@ struct UpdateSession::Shared
                     return;
                 }
             }
-            if (!PrepareSelfPayload() || !BeginSelfApply())
+            if (!PrepareSelfPayload())
+            {
+                return;
+            }
+            if (defer_apply)
+            {
+                WriteDeferredManifest();
+                return;
+            }
+            if (!BeginSelfApply())
             {
                 return;
             }
@@ -741,6 +808,7 @@ void UpdateSession::StartUpdate()
     runtime::ContentPlan plan;
     runtime::ResolvedContentSource content_source;
     bool self_update = false;
+    bool force_update = false;
     {
         const std::scoped_lock lock(m_shared->mutex);
         if (m_shared->update_busy)
@@ -754,6 +822,7 @@ void UpdateSession::StartUpdate()
         }
         check = m_shared->snapshot.check;
         self_update = m_shared->snapshot.self_update_available;
+        force_update = m_shared->snapshot.forced || m_invocation.settings.force_update;
         plan = m_shared->content_plan;
         content_source = m_shared->content_source;
         if (!EnterPhase(m_shared->snapshot.phase, Phase::Downloading))
@@ -766,19 +835,105 @@ void UpdateSession::StartUpdate()
         m_shared->snapshot.progress = kDownloadProgress;
         m_shared->snapshot.indeterminate = false;
     }
-    SpawnUpdate(std::move(check), self_update, std::move(plan), std::move(content_source));
+    SpawnUpdate(std::move(check), self_update, std::move(plan), std::move(content_source), false,
+                force_update);
+}
+
+void UpdateSession::StartForceUpdate()
+{
+    runtime::UpdateCheck check;
+    runtime::ContentPlan plan;
+    runtime::ResolvedContentSource content_source;
+    {
+        const std::scoped_lock lock(m_shared->mutex);
+        if (m_shared->update_busy || !m_shared->snapshot.check.ok)
+        {
+            return;
+        }
+        check = m_shared->snapshot.check;
+        plan = m_shared->content_plan;
+        content_source = m_shared->content_source;
+        m_shared->snapshot.self_update_available = true;
+        m_shared->snapshot.forced = true;
+        if (!EnterPhase(m_shared->snapshot.phase, Phase::Downloading))
+        {
+            return;
+        }
+        m_shared->update_busy = true;
+        m_shared->snapshot.error.clear();
+        m_shared->snapshot.technical_detail.clear();
+        m_shared->snapshot.progress = kDownloadProgress;
+        m_shared->snapshot.indeterminate = false;
+    }
+    SpawnUpdate(std::move(check), true, std::move(plan), std::move(content_source), false, true);
+}
+
+void UpdateSession::ApplyOnNextLaunch()
+{
+    runtime::UpdateCheck check;
+    runtime::ContentPlan plan;
+    runtime::ResolvedContentSource content_source;
+    bool self_update = false;
+    bool force_update = false;
+    {
+        const std::scoped_lock lock(m_shared->mutex);
+        if (m_shared->update_busy)
+        {
+            return;
+        }
+        if (!m_shared->snapshot.self_update_available &&
+            !m_shared->snapshot.content_update_available)
+        {
+            return;
+        }
+        check = m_shared->snapshot.check;
+        self_update = m_shared->snapshot.self_update_available;
+        force_update = m_shared->snapshot.forced || m_invocation.settings.force_update;
+        plan = m_shared->content_plan;
+        content_source = m_shared->content_source;
+        if (!EnterPhase(m_shared->snapshot.phase, Phase::Downloading))
+        {
+            return;
+        }
+        m_shared->update_busy = true;
+        m_shared->snapshot.error.clear();
+        m_shared->snapshot.technical_detail.clear();
+        m_shared->snapshot.progress = kDownloadProgress;
+        m_shared->snapshot.indeterminate = false;
+    }
+    SpawnUpdate(std::move(check), self_update, std::move(plan), std::move(content_source), true,
+                force_update);
+}
+
+void UpdateSession::SkipVersion()
+{
+    std::string version;
+    {
+        const std::scoped_lock lock(m_shared->mutex);
+        version = m_shared->snapshot.check.latest_version;
+        if (m_shared->snapshot.phase != Phase::Launching)
+        {
+            (void)EnterPhase(m_shared->snapshot.phase, Phase::Launching);
+        }
+    }
+    if (!version.empty())
+    {
+        m_invocation.settings.skip_version = version;
+        (void)SaveSkippedVersion(m_invocation.settings_file, version);
+    }
 }
 
 void UpdateSession::SpawnUpdate(runtime::UpdateCheck check, bool self_update,
                                 runtime::ContentPlan content_plan,
-                                runtime::ResolvedContentSource content_source)
+                                runtime::ResolvedContentSource content_source, bool defer_apply,
+                                bool force_update)
 {
     const auto shared = m_shared;
     Invocation invocation = m_invocation;
     const std::filesystem::path data_root = invocation.settings_file.parent_path();
     std::thread(
-        [shared, invocation, data_root, check = std::move(check), self_update,
-         content_plan = std::move(content_plan),
+        [shared, invocation, data_root, check = std::move(check), self_update, defer_apply,
+         force_update, content_plan = std::move(content_plan),
          content_source = std::move(content_source)]() mutable
         {
             Shared::UpdateJob job{};
@@ -787,6 +942,8 @@ void UpdateSession::SpawnUpdate(runtime::UpdateCheck check, bool self_update,
             job.data_root = data_root;
             job.check = std::move(check);
             job.self_update = self_update;
+            job.defer_apply = defer_apply;
+            job.force_update = force_update;
             job.content_plan = std::move(content_plan);
             job.content_source = std::move(content_source);
             job.Run();

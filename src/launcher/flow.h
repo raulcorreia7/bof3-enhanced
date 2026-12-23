@@ -26,6 +26,9 @@ struct SessionSnapshot
     float progress = 0.0F;
     bool indeterminate = false;
     bool helper_started = false;
+    bool forced = false;
+    bool staged_for_next_launch = false;
+    std::string pending_version;
 };
 
 class UpdateSession final
@@ -39,6 +42,9 @@ public:
 
     void StartCheck();
     void StartUpdate();
+    void StartForceUpdate();
+    void ApplyOnNextLaunch();
+    void SkipVersion();
     void Retry();
     void Later();
 
@@ -52,7 +58,8 @@ private:
     void SpawnCheck();
     void SpawnUpdate(runtime::UpdateCheck check, bool self_update,
                      runtime::ContentPlan content_plan,
-                     runtime::ResolvedContentSource content_source);
+                     runtime::ResolvedContentSource content_source, bool defer_apply = false,
+                     bool force_update = false);
 
     Invocation m_invocation;
     std::shared_ptr<Shared> m_shared;
