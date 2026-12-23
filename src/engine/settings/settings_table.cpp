@@ -132,6 +132,7 @@ constexpr int kPresetPercentHalf = 50;
 constexpr int kPresetPercentThreeQuarters = 75;
 constexpr int kPresetPercentDefault = 100;
 constexpr int kPresetPercentScalingModern = 125;
+constexpr int kPresetFastRunSpeedModern = 125;
 constexpr int kPresetVibrationModern = 75;
 constexpr int kPresetPercentHigh = 150;
 constexpr int kPresetPercentDouble = 200;
@@ -186,6 +187,9 @@ struct GameplayPresetSpec
     int steal_rate_percent = kPresetPercentDefault;
     int escape_rate_percent = kPresetPercentDefault;
     int scaling_curve = 0;
+    bool overdrive_scaling = false;
+    int enemy_pack_scaling = runtime::detail::kEnemyPackDefault;
+    int boss_scaling_mode = runtime::detail::kBossScalingNative;
     int max_level = runtime::detail::kMaxLevelRetail;
     int magic_int_scaling = kPresetPercentOff;
     int battle_regen_percent = kPresetPercentOff;
@@ -207,8 +211,8 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .rng_mode = runtime::RngMode::Modern,
         .message_speed = kPresetMsgSpeedFast,
         .fast_cd_load = true,
-        .fast_run = false,
-        .fast_run_speed = kPresetPercentDefault,
+        .fast_run = true,
+        .fast_run_speed = kPresetFastRunSpeedModern,
         .always_run = true,
         .always_sort = true,
         .post_battle_recovery = kPresetRecoveryCleanse,
@@ -223,6 +227,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .steal_rate_mode = 1,
         .escape_rate_mode = 3,
         .scaling_curve = 1,
+        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
         .max_level = runtime::detail::kMaxLevelUnlocked,
         .magic_int_scaling = kPresetPercentScalingModern,
         .battle_regen_percent = kPresetPercentScalingModern,
@@ -289,6 +294,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .steal_rate_mode = 3,
         .escape_rate_mode = 2,
         .scaling_curve = 1,
+        .boss_scaling_mode = runtime::detail::kBossScalingMatched,
         .magic_int_scaling = kPresetPercentDefault,
         .battle_regen_percent = kPresetPercentDefault,
         .healing_int_scaling = kPresetPercentDefault,
@@ -306,6 +312,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .shop_sell_percent = kPresetPercentThreeQuarters,
         .monster_level_scaling = runtime::kAreaScalingOver,
         .monster_level_offset = kPresetOverScalingOffset,
+        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
     },
     {
         .preset = GameplayPreset::Sandbox,
@@ -332,7 +339,8 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .learn_rate_mode = 3,
         .steal_rate_mode = 4,
         .escape_rate_mode = 2,
-        .scaling_curve = 2,
+        .scaling_curve = 4,
+        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
         .max_level = runtime::detail::kMaxLevelUnlocked,
         .magic_int_scaling = kPresetPercentDefault,
         .battle_regen_percent = kPresetPercentDefault,
@@ -521,7 +529,7 @@ ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view 
 
 ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view key)
 {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 34> kMap{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 37> kMap{{
         {"cheats.leveling_speed", "cheats.rewards"},
         {"cheats.zenny_multiplier", "cheats.rewards"},
         {"cheats.drop_rate_multiplier", "cheats.rewards"},
@@ -536,6 +544,9 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
         {"cheats.escape_rate_percent", "cheats.battle"},
         {"cheats.rng_mode", "cheats.battle"},
         {"cheats.scaling_curve", "cheats.scaling"},
+        {"cheats.overdrive_scaling", "cheats.scaling"},
+        {"cheats.enemy_pack_scaling", "cheats.scaling"},
+        {"cheats.boss_scaling_mode", "cheats.scaling"},
         {"cheats.max_level", "cheats.scaling"},
         {"cheats.magic_int_scaling", "cheats.scaling"},
         {"cheats.healing_int_scaling", "cheats.scaling"},
@@ -863,7 +874,10 @@ bool MatchesGameplayScaling(const CheatSettings& c, const GameplayPresetSpec& p)
            c.learn_rate_percent == p.learn_rate_percent &&
            c.steal_rate_percent == p.steal_rate_percent &&
            c.escape_rate_percent == p.escape_rate_percent && c.scaling_curve == p.scaling_curve &&
-           c.max_level == p.max_level && c.magic_int_scaling == p.magic_int_scaling &&
+           c.overdrive_scaling == p.overdrive_scaling &&
+           c.enemy_pack_scaling == p.enemy_pack_scaling &&
+           c.boss_scaling_mode == p.boss_scaling_mode && c.max_level == p.max_level &&
+           c.magic_int_scaling == p.magic_int_scaling &&
            c.battle_regen_percent == p.battle_regen_percent &&
            c.healing_int_scaling == p.healing_int_scaling &&
            c.skill_pwr_scaling == p.skill_pwr_scaling && c.crit_agi_scaling == p.crit_agi_scaling &&
@@ -896,6 +910,7 @@ void ApplyCrispHdSceneDefaults(Settings& settings) noexcept
     settings.water_effects = kCrispWater;
     settings.scene_detail = kCrispDetail;
     settings.environment_light = false;
+    settings.area_atmospheres = false;
     settings.ambient_particles = 0;
     settings.day_night_cycle = 0;
     settings.weather = 0;
@@ -964,6 +979,9 @@ void ApplyGameplayPresetScaling(CheatSettings& c, const GameplayPresetSpec& p) n
     c.steal_rate_percent = p.steal_rate_percent;
     c.escape_rate_percent = p.escape_rate_percent;
     c.scaling_curve = p.scaling_curve;
+    c.overdrive_scaling = p.overdrive_scaling;
+    c.enemy_pack_scaling = p.enemy_pack_scaling;
+    c.boss_scaling_mode = p.boss_scaling_mode;
     c.max_level = p.max_level;
     c.magic_int_scaling = p.magic_int_scaling;
     c.battle_regen_percent = p.battle_regen_percent;

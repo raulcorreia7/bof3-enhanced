@@ -231,15 +231,33 @@ vec3 ApplyTonemapAndEncode(vec3 color)
     float headroom = swapMode == 0 ? 1.0 : max(1.0, peakNits / paperNits);
     vec3 lin = pow(max(color, vec3(0.0)), vec3(2.2));
     if (toneMode == 1)
+    {
         lin = TonemapReinhard(lin, headroom);
+        if (swapMode == 0)
+            lin /= max(TonemapReinhard(vec3(1.0), 1.0), vec3(1e-4));
+    }
     else if (toneMode == 2)
+    {
         lin = TonemapAces(lin, headroom);
+        if (swapMode == 0)
+            lin /= max(TonemapAces(vec3(1.0), 1.0), vec3(1e-4));
+    }
     else if (toneMode == 3)
+    {
         lin = TonemapAgx(lin, headroom);
+        if (swapMode == 0)
+            lin /= max(TonemapAgx(vec3(1.0), 1.0), vec3(1e-4));
+    }
     else if (toneMode == 4)
+    {
         lin = TonemapKhronosPbrNeutral(lin, headroom);
+        if (swapMode == 0)
+            lin /= max(TonemapKhronosPbrNeutral(vec3(1.0), 1.0), vec3(1e-4));
+    }
     else
+    {
         lin = clamp(lin, 0.0, headroom);
+    }
     if (swapMode == 1)
         return lin * (paperNits / 80.0);
     if (swapMode == 2)

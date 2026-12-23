@@ -100,20 +100,32 @@ Exile's EXP curve and BOF3's level-growth rows both grow superlinearly (BOF3 nex
 configurable from `0%` to `500%` (default `150%`). Log-log regression across 125 regular non-boss
 BOF3 area enemy records (`AREA*.EMI`, L2-L50, HP≤1200) established baseline slopes of HP 1.002, AP
 0.829, Power 1.108, Defense 1.253, Agility 0.544, Intelligence 1.280, EXP 2.150, and Zenny 1.631.
-Unified scaling raises survivability and magic pacing cleanly across all three curves (`Classic`,
-`Revamped`, and `Power Surge`) with `HP 1.30`, `AP 1.05`, `Power/Defense/Intelligence 1.08`,
-`Agility 0.65`, `Ability 0.90`, `EXP 2.00 (+10% edge)`, and `Zenny 1.60 (+10% edge)`.
-Fixed/anomalous ROM records (Dodai 1/2, Beyd/Beyd Alt) are excluded from scaling, and Drak floors
+Unified scaling uses an anchored level ratio `(target + 2) / (base + 2)` and tiered enemy exponents
+(`DEF < PWR` at every tier) across five selectable curves (`cheats.scaling_curve`: `Classic (0)`,
+`Balanced (1)`, `Dynamic (2)`, `Tactical (3)`, and `Overdrive (4)`):
+
+| Encounter Tier | HP | AP | PWR | DEF | AGI | INT | Ability |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Normal | 1.18 | 0.88 | 0.90 | 0.83 | 0.58 | 0.88 | 0.40 |
+| MiniBoss | 1.24 | 0.92 | 0.94 | 0.86 | 0.60 | 0.92 | 0.45 |
+| MajorBoss | 1.30 | 0.96 | 0.97 | 0.88 | 0.62 | 0.95 | 0.50 |
+| SuperBoss | 1.36 | 1.00 | 1.00 | 0.90 | 0.65 | 0.98 | 0.55 |
+| ScriptedEvent | untouched | untouched | untouched | untouched | untouched | untouched | untouched |
+
+Three explicit scaling controls configure behavior independently:
+
+- `cheats.overdrive_scaling` (bool, default `false`): stacks a heroic boost onto any selected curve with elevated hyperbolic caps and mild boss counter-pressure.
+- `cheats.enemy_pack_scaling` (choice `0=Off`, `1=Subtle (+1 max)`, `2=Balanced (+2 max)`, `3=Swarm (+3 max)`, default `0`): adds extra reinforcements in normal random encounters only, never in bosses or scripted fights.
+- `cheats.boss_scaling_mode` (choice `0=Native/Off`, `1=Level Matched`, `2=Tiered Bosses`, default `2` in Modern): lets bosses stay native, match normal scaling exponents, or use tiered boss exponents.
+
+Fixed/anomalous ROM records (Dodai 1/2, Beyd/Beyd Alt, Nina) stay classified as `ScriptedEvent` and are untouched, rare superbosses (Berserker, ArchMage, GooKing, Drak) use `SuperBoss`, and Drak floors
 its baseline at L45 to match its endgame stats (scaling both down and up from L45). Both HP and AP
 preserve `65535` as an infinite sentinel and cap scaled values at `65534`.
 
 All combat scaling options (`magic_int_scaling`, `battle_regen_percent`, `healing_int_scaling`,
 `skill_pwr_scaling`, `crit_agi_scaling`, and `turn_speed_scaling`) and `field_step_regen_percent`
-accept signed values from `-200%` to `+300%` (UI `-100%` to `+200%`), apply symmetrically to both
-the party (`0..2`) and enemies (`3..10`) through a shared composable curve (`cheats.scaling_curve`:
-Classic, Revamped 3-stage curve, or Power Surge), and grant the party a consistent **+10% edge**
-(ramping `0% to 10%` with `|percent|`, capped at `+10%` beyond `100%`, plus `+5%` under `lucky` RNG
-and low-HP comeback scaling on Revamped/Surge curves). Negative `battle_regen_percent` and
+accept signed values from `-200%` to `+300%` (UI `-100%` to `+200%`) and apply hyperbolic bounded
+player stat scaling with tightened per-curve opposed bounds (`Balanced [82%..122%]`, `Tactical [78%..128%]`, `Classic [85%..118%]`, `Dynamic [80%..125%]`, `Overdrive [84%..126%]`). Enemy physical attacks avoid double-dipping and enemy spells avoid triple-dipping. Negative `battle_regen_percent` and
 `field_step_regen_percent` apply non-lethal attrition (HP stops at `1`, AP stops at `0`; party takes
 10% less combat drain and Peco an extra 10% less).
 
@@ -140,8 +152,8 @@ All 9 typed scaling entrypoints (`ScaleEnemyStat`, `ScaleAbilityDamage`, `ScaleH
 
 ```mermaid
 flowchart LR
-    P["Party & Enemy Stats"] --> C["Shared ScaleCurve (Classic / Revamped / Surge)"]
-    C --> O["Opposed Tug-of-War [65%..150%] + Triage [100%..115%]"]
+    P["Party & Enemy Stats"] --> C["Shared ScaleCurve (Classic / Balanced / Dynamic / Tactical / Overdrive)"]
+    C --> O["Opposed Tug-of-War [78%..128%] + Triage [100%..115%]"]
     O --> B["Combat: Physical / Hybrid / Magic / Breath / Drains / Heals / Items"]
     L["Scaled Enemy Level Delta + Pack Size"] --> D["Encounter Difficulty [100%..150%]"]
     D --> R["Battle EXP / Zenny / Drop / Steal / Learn"]
@@ -670,6 +682,7 @@ rim_lighting = false  # Catch light on exposed edges of nearby sprites
 light_shafts = false  # Draw short rays through gaps around bright light sources
 ambient_particles = false  # Add drifting dust, leaves and sparks in selected areas
 environment_light = false  # Animate cloud shadows and dappled light outdoors
+area_atmospheres = false  # Apply built-in per-area lighting, weather, and fog presets (mod overrides still apply)
 water_effects = false  # Add ripples, reflections and caustics in fishing areas
 footstep_particles = false  # Kick up leaves or dust while walking in selected areas
 

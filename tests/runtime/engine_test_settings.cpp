@@ -976,6 +976,11 @@ void CheckHd2dScenePresets()
     CHECK(toggled.environment_light);
     CHECK(ApplySettingAssignment(toggled, "video.environment_light=false"));
     CHECK(!toggled.environment_light);
+    CHECK(!toggled.area_atmospheres);
+    CHECK(ApplySettingAssignment(toggled, "video.area_atmospheres=true"));
+    CHECK(toggled.area_atmospheres);
+    CHECK(ApplySettingAssignment(toggled, "video.scene_preset=vanilla"));
+    CHECK(!toggled.area_atmospheres);
 }
 
 void CheckCoreScenePresets(const SettingSpec* spec)

@@ -532,9 +532,9 @@ runtime::ProbeConfig BuildAchievementsConfig(const Session& app)
     return cfg;
 }
 
-void ConfigureBuiltinAreaAtmospheres(bool vanilla, bool environment_light)
+void ConfigureBuiltinAreaAtmospheres(bool vanilla, bool area_atmospheres)
 {
-    if (vanilla || !environment_light)
+    if (vanilla || !area_atmospheres)
     {
         platform::ClearBuiltinAreaAtmosphere();
         return;
@@ -573,7 +573,7 @@ void OnOverlaySettingsChanged(Session& app)
     }
     SyncModPolicy(app, locked);
     app.features.OnSettingsAll(app.settings, locked);
-    ConfigureBuiltinAreaAtmospheres(app.options.vanilla, app.settings.environment_light);
+    ConfigureBuiltinAreaAtmospheres(app.options.vanilla, app.settings.area_atmospheres);
     ApplySessionRules(app);
     ApplyGameFixes(app);
     SyncEffectiveMotion(app);
@@ -1259,7 +1259,7 @@ void BindVideoAudioFeatureCallbacks(Session& app)
                   .peak_nits = static_cast<float>(app.settings.hdr_peak_nits),
                   .paper_white_nits = static_cast<float>(app.settings.hdr_paper_white_nits),
               });
-    ConfigureBuiltinAreaAtmospheres(app.options.vanilla, app.settings.environment_light);
+    ConfigureBuiltinAreaAtmospheres(app.options.vanilla, app.settings.area_atmospheres);
     app.widescreen.BindApply(+[](int aspect_mode, int extra_cols)
                              {
                                  platform::SetAspectMode(aspect_mode);

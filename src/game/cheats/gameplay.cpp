@@ -31,10 +31,11 @@ extern "C"
     void CheatSetNoEncounters(int enabled);
     void CheatRestorePartyHpAp(void);
     void CheatGrantMaxZenny(void);
-    // NOLINTNEXTLINE(readability-identifier-naming)
+    void CheatTriggerSpellCritVisual(int actor);
+    // NOLINTBEGIN(readability-identifier-naming)
     void Char_ApplyLevelUps(std::int32_t char_id);
-    // NOLINTNEXTLINE(readability-identifier-naming)
     void Char_RebuildStats(Character* record);
+    // NOLINTEND(readability-identifier-naming)
     void ApplyMessageSpeed(int multiplier);
     int ReadPartyPosition(std::int32_t* x, std::int32_t* y);
     void SetFastRun(int enabled);
@@ -106,6 +107,9 @@ void FillRewardEconomyOptions(RewardOptions& out, const runtime::CheatFrame& fra
 void FillRewardScalingAndFlags(RewardOptions& out, const runtime::CheatFrame& frame) noexcept
 {
     out.scaling_curve = frame.scaling_curve;
+    out.enemy_pack_scaling = frame.enemy_pack_scaling;
+    out.boss_scaling_mode = frame.boss_scaling_mode;
+    out.overdrive_scaling = static_cast<std::uint8_t>(frame.overdrive_scaling);
     out.max_level = frame.max_level;
     out.master_penalty_mode = frame.master_penalty_mode;
     out.master_level_mode = frame.master_level_mode;
@@ -186,6 +190,7 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
     Rewards_SetAbilityCategoryFn(&AbilityScalingCategory);
     Rewards_SetAbilityInfoFn(&CalcAbilityLookup);
     Rewards_SetRebuildStatsFn(&Char_RebuildStats);
+    Rewards_SetSpellCritVisualFn(&CheatTriggerSpellCritVisual);
     Rewards_SetQueueEnemySpawnFn(
         [](std::uint16_t enemy_index, std::int32_t x, std::int32_t y)
         {

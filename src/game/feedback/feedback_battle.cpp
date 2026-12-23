@@ -7,9 +7,11 @@
 #include "../cheats/rewards.h"
 #include "audio/se.h"
 #include "battle/records.h"
+#include "common/util.h"
 #include "feedback_queue.h"
 #include "hooks/mods.h"
 #include "match/bss_aliases.h"
+#include "runtime/scaling_math.h"
 #include "sys/sched.h" // NOLINT(misc-include-cleaner)
 
 #include <algorithm>
@@ -80,7 +82,26 @@ float ClampIntensity(float value, float min_val)
 
 uint8_t BossFlag()
 {
-    return g_Battle.boss_flags != 0 ? static_cast<uint8_t>(FB_FLAG_BOSS) : 0U;
+    if (g_Battle.boss_flags != 0)
+    {
+        return static_cast<uint8_t>(FB_FLAG_BOSS);
+    }
+    const bool has_boss_hook = g_Battle.boss_event_hook != nullptr;
+    const int encounter = static_cast<int>(g_Battle.encounter);
+    for (const auto& enemy : g_BattleEnemyBattlers)
+    {
+        if (enemy.type == GAME_NONE)
+        {
+            continue;
+        }
+        const auto tier = runtime::detail::ClassifyEnemyEncounterTier(
+            encounter, enemy.enemy_id.byte.type, has_boss_hook);
+        if (runtime::detail::IsBossEncounterTier(tier))
+        {
+            return static_cast<uint8_t>(FB_FLAG_BOSS);
+        }
+    }
+    return 0U;
 }
 
 uint8_t FlavorFromElementMask(uint32_t mask)

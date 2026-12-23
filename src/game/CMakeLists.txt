@@ -498,6 +498,7 @@ if(ENHANCED_HAS_SDL)
             feedback/feedback_field.cpp
             feedback/feedback_minigames.cpp
             feedback/feedback_ui.cpp
+        INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/api"
     )
     add_game_object_library(bof3_qol_hud SOURCES qol_hud.cpp)
     add_game_object_library(bof3_auto_battle SOURCES qol/auto_battle.cpp)

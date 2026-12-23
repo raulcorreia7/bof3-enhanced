@@ -654,10 +654,11 @@ void main()
                           pCell.x < maskRect.z - 1.0 && pCell.y < maskRect.w - 1.0;
     if ((flags & 32768) != 0 && interiorGround)
         base = max(base + (detail(fragPx, srcMin, srcMax, base) - base) * fxScale.y, vec3(0.0));
-    if (palette != 0 || sunPhase >= 0.0)
+    bool doDaylight = ((flags & 65536) != 0) && sunPhase >= 0.0;
+    if (palette != 0 || doDaylight)
     {
         float dayMix = 0.0;
-        if (sunPhase >= 0.0)
+        if (doDaylight)
         {
             float emitLin = smoothEmitEnergy(p);
             float pixelGlow = smoothstep(0.28, 0.85, max3(base));
@@ -683,7 +684,7 @@ void main()
         vec2 mp = p - cam * 0.45;
         float bank = sin(mp.y * 0.062 + sin(mp.x * 0.022 + t * 0.22) + t * 0.14);
         float mist = smoothstep(-0.55, 1.0, bank) * (0.11 - vUv.y * 0.07) * fxScale.x;
-        vec3 mistColor = sunPhase >= 0.0
+        vec3 mistColor = doDaylight
             ? mix(vec3(0.28, 0.36, 0.52), vec3(0.72, 0.78, 0.85),
                   smoothstep(-0.35, 0.45, sunSin))
             : vec3(0.68, 0.75, 0.83);
