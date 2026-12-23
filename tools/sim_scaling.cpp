@@ -1367,6 +1367,527 @@ void WriteKnobTweakMatrix(const std::string& path)
         }
     }
 }
+
+void WriteFullPermutationSweetSpotMatrix(const std::string& path)
+{
+    std::ofstream out(path);
+    if (!out)
+    {
+        std::cerr << "Failed to open full permutation CSV: " << path << "\n";
+        std::exit(2);
+    }
+    out << "section,trio,formation,archetype,enemy,tier,pack_size,curve,heroic_boost,world_tier,"
+           "slider,slider_pct,rng_mode,level,squad_htk,squishy_ttd,tank_ttd,aggro_ttd,"
+           "phys_dmg,spell_dmg,spell_phys_ratio,heal_pct,buff_delta,debuff_delta,hit_pct,"
+           "evade_pct,status_pct,revive_pct,dragon_uptime,aoe_pack_eff,total_pack_hp,"
+           "overflows,walls\n";
+    out << std::fixed << std::setprecision(2);
+
+    struct FormationSpec
+    {
+        std::string_view name;
+        std::array<double, 3> target_w;
+        double front_pwr_mult;
+        double front_def_mult;
+        double back_def_mult;
+        double incoming_dmg_mult;
+        double agi_mult;
+    };
+
+    // Exact retail s_BattleFullPartyTargetWeights (battle_data.c:653) + Defense 0.75x rule.
+    constexpr std::array<FormationSpec, 4> kFormations = {{
+        {"Normal", {6.0 / 16.0, 6.0 / 16.0, 4.0 / 16.0}, 1.00, 1.00, 1.00, 1.00, 1.00},
+        {"Attack", {10.0 / 16.0, 3.0 / 16.0, 3.0 / 16.0}, 1.20, 0.85, 1.00, 1.00, 1.00},
+        {"Defense", {6.0 / 16.0, 5.0 / 16.0, 5.0 / 16.0}, 0.90, 1.25, 1.05, 0.75, 0.96},
+        {"Chain", {8.0 / 16.0, 5.0 / 16.0, 3.0 / 16.0}, 1.00, 0.95, 0.95, 1.00, 1.12},
+    }};
+
+    struct ArchetypeAbilitySpec
+    {
+        std::string_view name;
+        sc::AbilityScaleCategory cat;
+        std::int64_t base_val;
+        bool is_aoe;
+        bool is_heal_or_revive;
+    };
+
+    constexpr std::array<ArchetypeAbilitySpec, 14> kAbilities = {{
+        {"ElemT1_Single", sc::AbilityScaleCategory::MagicAttack, 45, false, false},
+        {"ElemT2_Single", sc::AbilityScaleCategory::MagicAttack, 85, false, false},
+        {"ElemT3_Single", sc::AbilityScaleCategory::MagicAttack, 140, false, false},
+        {"ElemT4_Single", sc::AbilityScaleCategory::MagicAttack, 210, false, false},
+        {"ElemT1_AoE", sc::AbilityScaleCategory::MagicAttack, 35, true, false},
+        {"ElemT2_AoE", sc::AbilityScaleCategory::MagicAttack, 68, true, false},
+        {"ElemT3_AoE", sc::AbilityScaleCategory::MagicAttack, 112, true, false},
+        {"ElemT4_AoE", sc::AbilityScaleCategory::MagicAttack, 168, true, false},
+        {"PhysSkill", sc::AbilityScaleCategory::PhysicalAttack, 125, false, false},
+        {"BreathDragon", sc::AbilityScaleCategory::Breath, 130, true, false},
+        {"Heal", sc::AbilityScaleCategory::Heal, 150, false, true},
+        {"Revive", sc::AbilityScaleCategory::Revive, 100, false, true},
+        {"BuffDebuff", sc::AbilityScaleCategory::StatChange, 20, false, false},
+        {"StatusInflict", sc::AbilityScaleCategory::Status, 70, false, false},
+    }};
+    constexpr std::array<int, 6> kPermDt = {-5, 0, 4, 8, 12, 16};
+    constexpr std::array<std::string_view, 7> kSliders = {
+        "magic_int_scaling",  "healing_int_scaling",  "skill_pwr_scaling",  "crit_agi_scaling",
+        "turn_speed_scaling", "battle_regen_percent", "spell_crit_percent",
+    };
+    constexpr std::array<int, 5> kSliderPcts = {-50, 0, 100, 125, 150};
+
+    // 1. All 35 3-member trios C(7,3) x 4 retail formations x 5 curves (vs Myria Lv 50, DT=0)
+    const EnemyTemplate& myria = kEnemies[20];
+    std::int64_t perm_overflows = 0;
+    std::int64_t perm_walls = 0;
+    std::int64_t perm_checks = 0;
+
+    for (std::size_t i = 0; i < kCharacters.size(); ++i)
+    {
+        for (std::size_t j = i + 1U; j < kCharacters.size(); ++j)
+        {
+            for (std::size_t k = j + 1U; k < kCharacters.size(); ++k)
+            {
+                const std::array<std::size_t, 3> idx = {i, j, k};
+                const std::string trio_name = std::string(kCharacters[i].name) + "+" +
+                                              std::string(kCharacters[j].name) + "+" +
+                                              std::string(kCharacters[k].name);
+                for (const auto& fm : kFormations)
+                {
+                    for (int ci = 0; ci <= sc::kMaxScaleCurve; ++ci)
+                    {
+                        const auto curve = static_cast<sc::ScaleCurve>(ci);
+                        const sc::CombatStatBlock e =
+                            ScaleEnemy(myria, 50, curve, 0, sc::kBossScalingTiered, false);
+                        double total_dps = 0.0;
+                        double total_phys = 0.0;
+                        double total_spell = 0.0;
+                        double squishy_ttd = 999.0;
+                        double tank_ttd = 0.0;
+                        double aggro_ttd_inv = 0.0;
+                        double best_heal_pct = 0.0;
+                        double sum_hit = 0.0;
+                        double sum_eva = 0.0;
+                        double sum_sta = 0.0;
+                        std::int64_t ov = 0;
+                        std::int64_t wl = 0;
+
+                        for (std::size_t s = 0; s < 3U; ++s)
+                        {
+                            const auto& arch = kCharacters[idx[s]];
+                            sc::CombatStatBlock p =
+                                BuildPartyStats(arch, kMasters[0], kForms[0], 50);
+                            const double pwr_m = s == 0U ? fm.front_pwr_mult : 1.0;
+                            const double def_m = s == 0U ? fm.front_def_mult : fm.back_def_mult;
+                            p.power = std::max<std::int64_t>(
+                                1, std::llround(static_cast<double>(p.power) * pwr_m));
+                            p.defense = std::max<std::int64_t>(
+                                1, std::llround(static_cast<double>(p.defense) * def_m));
+                            p.agility = std::max<std::int64_t>(
+                                1, std::llround(static_cast<double>(p.agility) * fm.agi_mult));
+
+                            const auto p_phys = sc::ScaleAbilityDamage({
+                                .value = PartyAttackBase(p.power, e.defense),
+                                .category = sc::AbilityScaleCategory::PhysicalAttack,
+                                .attacker = p,
+                                .defender = e,
+                                .magic_int_scaling = 125,
+                                .skill_pwr_scaling = 125,
+                                .is_party = true,
+                                .is_boss = true,
+                                .tier = myria.tier,
+                                .curve = curve,
+                                .party_avg_level = 50,
+                                .max_level = sc::kMaxLevelUnlocked,
+                            });
+                            const auto p_mag = sc::ScaleAbilityDamage({
+                                .value = 126 + (p.intelligence / 2),
+                                .category = sc::AbilityScaleCategory::MagicAttack,
+                                .attacker = p,
+                                .defender = e,
+                                .magic_int_scaling = 125,
+                                .skill_pwr_scaling = 125,
+                                .is_party = true,
+                                .is_boss = true,
+                                .tier = myria.tier,
+                                .curve = curve,
+                                .party_avg_level = 50,
+                                .max_level = sc::kMaxLevelUnlocked,
+                            });
+                            const auto e_phys = sc::ScaleAbilityDamage({
+                                .value = EnemyAttackBase(e.power, p.defense),
+                                .category = sc::AbilityScaleCategory::PhysicalAttack,
+                                .attacker = e,
+                                .defender = p,
+                                .magic_int_scaling = 125,
+                                .skill_pwr_scaling = 125,
+                                .enemy_base_level = myria.base_lvl,
+                                .enemy_effective_level = 50,
+                                .is_party = false,
+                                .is_boss = true,
+                                .tier = myria.tier,
+                                .curve = curve,
+                                .party_avg_level = 50,
+                                .max_level = sc::kMaxLevelUnlocked,
+                            });
+                            const auto e_mag = sc::ScaleAbilityDamage({
+                                .value = myria.spell_base,
+                                .category = sc::AbilityScaleCategory::MagicAttack,
+                                .attacker = e,
+                                .defender = p,
+                                .magic_int_scaling = 125,
+                                .skill_pwr_scaling = 125,
+                                .enemy_base_level = myria.base_lvl,
+                                .enemy_effective_level = 50,
+                                .is_party = false,
+                                .is_boss = true,
+                                .tier = myria.tier,
+                                .curve = curve,
+                                .party_avg_level = 50,
+                                .max_level = sc::kMaxLevelUnlocked,
+                            });
+                            const auto heal = sc::ScaleHealAmount({
+                                .value = 150,
+                                .caster_int = p.intelligence,
+                                .target_hp = p.max_hp / 3,
+                                .target_max_hp = p.max_hp,
+                                .healing_int_scaling = 125,
+                                .is_party = true,
+                                .curve = curve,
+                                .party_avg_level = 50,
+                                .max_level = sc::kMaxLevelUnlocked,
+                            });
+                            const auto hit = sc::EvalPhysicalHitChancePct({
+                                .raw_accuracy = arch.base_acc,
+                                .atk_agi = p.agility,
+                                .def_agi = e.agility,
+                                .def_evasion = myria.eva,
+                                .atk_level = 50,
+                                .def_level = 50,
+                                .is_party_attacker = true,
+                                .modern_rng = true,
+                                .curve = curve,
+                            });
+                            const auto eva = sc::EvalPhysicalEvadeChancePct({
+                                .raw_evasion = arch.base_eva,
+                                .atk_agi = e.agility,
+                                .def_agi = p.agility,
+                                .atk_accuracy = myria.acc,
+                                .is_party_defender = true,
+                                .modern_rng = true,
+                                .curve = curve,
+                            });
+                            const auto sta = sc::EvalStatusAbilityHitChancePct({
+                                .base_hit_pct = 70,
+                                .atk_int = p.intelligence,
+                                .def_int = e.intelligence,
+                                .resistance_pct = 100,
+                                .is_party_caster = true,
+                                .modern_rng = true,
+                                .curve = curve,
+                            });
+                            if (p_phys > sc::kDamageCapUncapped || p_mag > sc::kDamageCapUncapped)
+                            {
+                                ++ov;
+                            }
+                            if (std::max(p_phys, p_mag) <= 1)
+                            {
+                                ++wl;
+                            }
+                            const double e_hit_eff =
+                                std::max(1.0, static_cast<double>(std::max(e_phys, e_mag)) *
+                                                  fm.incoming_dmg_mult);
+                            const double ttd = static_cast<double>(p.max_hp) / e_hit_eff;
+                            squishy_ttd = std::min(squishy_ttd, ttd);
+                            tank_ttd = std::max(tank_ttd, ttd);
+                            aggro_ttd_inv += fm.target_w[s] / std::max(0.25, ttd);
+                            total_dps += static_cast<double>(std::max(p_phys, p_mag));
+                            total_phys += static_cast<double>(p_phys);
+                            total_spell += static_cast<double>(p_mag);
+                            best_heal_pct = std::max(
+                                best_heal_pct,
+                                100.0 * static_cast<double>(heal) /
+                                    static_cast<double>(std::max<std::int64_t>(1, p.max_hp)));
+                            sum_hit += static_cast<double>(hit);
+                            sum_eva += static_cast<double>(eva);
+                            sum_sta += static_cast<double>(sta);
+                            ++perm_checks;
+                        }
+                        perm_overflows += ov;
+                        perm_walls += wl;
+                        const double squad_htk =
+                            static_cast<double>(e.max_hp) / std::max(1.0, total_dps / 3.0);
+                        const auto buff_d = sc::EvalStatChangeDelta({
+                            .delta = 10,
+                            .atk_int = 110,
+                            .is_party_caster = true,
+                            .scaling_active = true,
+                            .curve = curve,
+                        });
+                        const auto deb_d = sc::EvalStatChangeDelta({
+                            .delta = -20,
+                            .atk_int = 110,
+                            .def_int = e.intelligence,
+                            .is_party_caster = true,
+                            .is_boss_target = true,
+                            .scaling_active = true,
+                            .tier = myria.tier,
+                            .curve = curve,
+                        });
+                        out << "trio_formation," << trio_name << ',' << fm.name << ",PartyAvg,"
+                            << myria.name << ',' << static_cast<int>(myria.tier) << ",1,"
+                            << kCurveNames[ci] << ",0,0,default,100,ModernFair,50," << squad_htk
+                            << ',' << squishy_ttd << ',' << tank_ttd << ','
+                            << (1.0 / std::max(0.001, aggro_ttd_inv)) << ',' << (total_phys / 3.0)
+                            << ',' << (total_spell / 3.0) << ','
+                            << (total_spell / std::max(1.0, total_phys)) << ',' << best_heal_pct
+                            << ',' << buff_d << ',' << deb_d << ',' << (sum_hit / 3.0) << ','
+                            << (sum_eva / 3.0) << ',' << (sum_sta / 3.0) << ",100.00,16.00,1.00,"
+                            << e.max_hp << ',' << ov << ',' << wl << '\n';
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. All 14 spell & ability archetypes x 5 curves x 2 heroic x 6 DT (Ryu vs Myria Lv 50)
+    const sc::CombatStatBlock ryu50 = BuildPartyStats(kCharacters[0], kMasters[0], kForms[0], 50);
+    for (const auto& ab : kAbilities)
+    {
+        for (int ci = 0; ci <= sc::kMaxScaleCurve; ++ci)
+        {
+            const auto curve = static_cast<sc::ScaleCurve>(ci);
+            for (bool heroic : {false, true})
+            {
+                for (int wt : kPermDt)
+                {
+                    const sc::CombatStatBlock e =
+                        ScaleEnemy(myria, 50, curve, wt, sc::kBossScalingTiered, heroic);
+                    std::int64_t val = ab.base_val;
+                    if (ab.cat == sc::AbilityScaleCategory::Heal)
+                    {
+                        val = sc::ScaleHealAmount({
+                            .value = ab.base_val,
+                            .caster_int = ryu50.intelligence,
+                            .target_hp = ryu50.max_hp / 3,
+                            .target_max_hp = ryu50.max_hp,
+                            .healing_int_scaling = 125,
+                            .world_tier = wt,
+                            .is_party = true,
+                            .overdrive_scaling = heroic,
+                            .curve = curve,
+                            .party_avg_level = 50,
+                            .max_level = sc::kMaxLevelUnlocked,
+                        });
+                    }
+                    else if (ab.cat == sc::AbilityScaleCategory::StatChange)
+                    {
+                        val = sc::EvalStatChangeDelta({
+                            .delta = -ab.base_val,
+                            .atk_int = ryu50.intelligence,
+                            .def_int = e.intelligence,
+                            .is_party_caster = true,
+                            .is_boss_target = true,
+                            .overdrive_scaling = heroic,
+                            .scaling_active = true,
+                            .tier = myria.tier,
+                            .curve = curve,
+                            .world_tier = wt,
+                        });
+                    }
+                    else if (ab.cat == sc::AbilityScaleCategory::Status)
+                    {
+                        val = sc::EvalStatusAbilityHitChancePct({
+                            .base_hit_pct = ab.base_val,
+                            .atk_int = ryu50.intelligence,
+                            .def_int = e.intelligence,
+                            .resistance_pct = 100,
+                            .is_party_caster = true,
+                            .modern_rng = true,
+                            .curve = curve,
+                        });
+                    }
+                    else if (ab.cat == sc::AbilityScaleCategory::Revive)
+                    {
+                        val = sc::EvalReviveHitChancePct({
+                            .raw_hit_pct = sc::kReviveClassicHitPct,
+                            .is_party_target = true,
+                            .modern_rng = true,
+                            .scaling_active = true,
+                            .curve = curve,
+                        });
+                    }
+                    else
+                    {
+                        val = sc::ScaleAbilityDamage({
+                            .value = ab.base_val,
+                            .category = ab.cat,
+                            .attacker = ryu50,
+                            .defender = e,
+                            .magic_int_scaling = 125,
+                            .skill_pwr_scaling = 125,
+                            .world_tier = wt,
+                            .is_party = true,
+                            .is_boss = true,
+                            .tier = myria.tier,
+                            .overdrive_scaling = heroic,
+                            .curve = curve,
+                            .party_avg_level = 50,
+                            .max_level = sc::kMaxLevelUnlocked,
+                        });
+                    }
+                    const auto ref_phys = sc::ScaleAbilityDamage({
+                        .value = PartyAttackBase(ryu50.power, e.defense),
+                        .category = sc::AbilityScaleCategory::PhysicalAttack,
+                        .attacker = ryu50,
+                        .defender = e,
+                        .magic_int_scaling = 125,
+                        .skill_pwr_scaling = 125,
+                        .world_tier = wt,
+                        .is_party = true,
+                        .is_boss = true,
+                        .tier = myria.tier,
+                        .overdrive_scaling = heroic,
+                        .curve = curve,
+                        .party_avg_level = 50,
+                        .max_level = sc::kMaxLevelUnlocked,
+                    });
+                    const double htk = ab.is_heal_or_revive ||
+                                               ab.cat == sc::AbilityScaleCategory::StatChange ||
+                                               ab.cat == sc::AbilityScaleCategory::Status
+                                           ? 0.0
+                                           : static_cast<double>(e.max_hp) /
+                                                 std::max(1.0, static_cast<double>(std::abs(val)));
+                    const double aoe_eff = ab.is_aoe ? 3.0 : 1.0;
+                    ++perm_checks;
+                    out << "archetype_curve,Ryu,Normal," << ab.name << ',' << myria.name << ','
+                        << static_cast<int>(myria.tier) << ',' << (ab.is_aoe ? 3 : 1) << ','
+                        << kCurveNames[ci] << ',' << (heroic ? 1 : 0) << ',' << wt
+                        << ",default,100,ModernFair,50," << htk << ",0,0,0," << ref_phys << ','
+                        << val << ','
+                        << (static_cast<double>(std::abs(val)) /
+                            std::max(1.0, static_cast<double>(ref_phys)))
+                        << ",0,0,0,0,0,0,100.00,16.00," << aoe_eff << ',' << e.max_hp << ",0,0\n";
+                }
+            }
+        }
+    }
+
+    // 3. All 25 enemies x 6 pack sizes (1..6)
+    for (const auto& tmpl : kEnemies)
+    {
+        for (int pack = 1; pack <= 6; ++pack)
+        {
+            const sc::CombatStatBlock e =
+                ScaleEnemy(tmpl, std::max(tmpl.base_lvl, 30), sc::ScaleCurve::Balanced, 0,
+                           sc::kBossScalingTiered, false);
+            const std::int64_t total_hp = e.max_hp * pack;
+            const auto st_dmg = sc::ScaleAbilityDamage({
+                .value = 140,
+                .category = sc::AbilityScaleCategory::MagicAttack,
+                .attacker = ryu50,
+                .defender = e,
+                .magic_int_scaling = 125,
+                .is_party = true,
+                .tier = tmpl.tier,
+                .curve = sc::ScaleCurve::Balanced,
+            });
+            const auto aoe_dmg = sc::ScaleAbilityDamage({
+                .value = 112,
+                .category = sc::AbilityScaleCategory::MagicAttack,
+                .attacker = ryu50,
+                .defender = e,
+                .magic_int_scaling = 125,
+                .is_party = true,
+                .tier = tmpl.tier,
+                .curve = sc::ScaleCurve::Balanced,
+            });
+            const double aoe_eff =
+                static_cast<double>(aoe_dmg * pack) / std::max(1.0, static_cast<double>(st_dmg));
+            ++perm_checks;
+            out << "pack_enemy,Ryu,Normal,ElemT3_AoE," << tmpl.name << ','
+                << static_cast<int>(tmpl.tier) << ',' << pack << ",Balanced,0,0,default,100,"
+                << "ModernFair,50,"
+                << (static_cast<double>(total_hp) /
+                    std::max(1.0, static_cast<double>(aoe_dmg * pack)))
+                << ",0,0,0," << st_dmg << ',' << aoe_dmg << ','
+                << (static_cast<double>(aoe_dmg) / std::max(1.0, static_cast<double>(st_dmg)))
+                << ",0,0,0,0,0,0,100.00,16.00," << aoe_eff << ',' << total_hp << ",0,0\n";
+        }
+    }
+
+    // 4. All 7 stat sliders x 5 pcts (-50..150) x 5 curves
+    for (const auto slider : kSliders)
+    {
+        for (int spct : kSliderPcts)
+        {
+            for (int ci = 0; ci <= sc::kMaxScaleCurve; ++ci)
+            {
+                const auto curve = static_cast<sc::ScaleCurve>(ci);
+                const sc::CombatStatBlock e =
+                    ScaleEnemy(myria, 50, curve, 0, sc::kBossScalingTiered, false);
+                const auto phys = sc::ScaleAbilityDamage({
+                    .value = PartyAttackBase(ryu50.power, e.defense),
+                    .category = sc::AbilityScaleCategory::PhysicalAttack,
+                    .attacker = ryu50,
+                    .defender = e,
+                    .magic_int_scaling = slider == "magic_int_scaling" ? spct : 100,
+                    .skill_pwr_scaling = slider == "skill_pwr_scaling" ? spct : 100,
+                    .is_party = true,
+                    .is_boss = true,
+                    .tier = myria.tier,
+                    .curve = curve,
+                });
+                const auto mag = sc::ScaleAbilityDamage({
+                    .value = 126 + (ryu50.intelligence / 2),
+                    .category = sc::AbilityScaleCategory::MagicAttack,
+                    .attacker = ryu50,
+                    .defender = e,
+                    .magic_int_scaling = slider == "magic_int_scaling" ? spct : 100,
+                    .skill_pwr_scaling = slider == "skill_pwr_scaling" ? spct : 100,
+                    .is_party = true,
+                    .is_boss = true,
+                    .tier = myria.tier,
+                    .curve = curve,
+                });
+                ++perm_checks;
+                out << "slider_sweep,Ryu,Normal,Slider," << myria.name << ','
+                    << static_cast<int>(myria.tier) << ",1," << kCurveNames[ci] << ",0,0," << slider
+                    << ',' << spct << ",ModernFair,50,"
+                    << (static_cast<double>(e.max_hp) /
+                        std::max(1.0, static_cast<double>(std::max(phys, mag))))
+                    << ",0,0,0," << phys << ',' << mag << ','
+                    << (static_cast<double>(mag) / std::max(1.0, static_cast<double>(phys)))
+                    << ",0,0,0,0,0,0,100.00,16.00,1.00," << e.max_hp << ",0,0\n";
+            }
+        }
+    }
+
+    // 5. All 4 RNG modes x 12 levels x 5 curves
+    for (int rm = 0; rm < 4; ++rm)
+    {
+        for (int lvl : kLevelCheckpoints)
+        {
+            for (int ci = 0; ci <= sc::kMaxScaleCurve; ++ci)
+            {
+                const SimRow r =
+                    EvalPair(kCharacters[0], kMasters[0], kForms[0], myria, lvl,
+                             static_cast<sc::ScaleCurve>(ci), 0, sc::kBossScalingTiered, rm, false);
+                ++perm_checks;
+                out << "rng_level,Ryu,Normal,BalancedPair," << myria.name << ','
+                    << static_cast<int>(myria.tier) << ",1," << kCurveNames[ci] << ",0,0,"
+                    << "default,100," << kRngModeNames[rm] << ',' << lvl << ',' << r.p_htk << ','
+                    << r.e_htk << ',' << r.e_htk << ',' << r.e_htk << ',' << r.p_phys << ','
+                    << r.p_magic << ','
+                    << (static_cast<double>(r.p_magic) /
+                        std::max(1.0, static_cast<double>(r.p_phys)))
+                    << ',' << r.heal_pct_max_hp << ',' << r.buff_delta << ',' << r.debuff_delta
+                    << ',' << r.p_hit << ',' << r.p_eva << ',' << r.status_hit << ','
+                    << r.revive_hit << ',' << r.dragon_turns << ",1.00," << r.e_hp << ",0,0\n";
+            }
+        }
+    }
+    std::cout << "Full permutation sweep: " << perm_checks << " rows/checks"
+              << "  overflows=" << perm_overflows << "  walls=" << perm_walls << "\n";
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -1374,6 +1895,7 @@ int main(int argc, char** argv)
     std::string csv_path;
     std::string md_path;
     std::string knobs_path;
+    std::string perms_path;
     for (int i = 1; i < argc; ++i)
     {
         const std::string_view arg(argv[i]);
@@ -1388,6 +1910,10 @@ int main(int argc, char** argv)
         else if (arg == "--write-knobs" && i + 1 < argc)
         {
             knobs_path = argv[++i];
+        }
+        else if (arg == "--write-perms" && i + 1 < argc)
+        {
+            perms_path = argv[++i];
         }
         else
         {
@@ -1573,6 +2099,10 @@ int main(int argc, char** argv)
     if (!knobs_path.empty())
     {
         WriteKnobTweakMatrix(knobs_path);
+    }
+    if (!perms_path.empty())
+    {
+        WriteFullPermutationSweetSpotMatrix(perms_path);
     }
 
     if (m.overflows != 0 || m.one_dmg_walls != 0 || m.scripted_mutations != 0 ||
