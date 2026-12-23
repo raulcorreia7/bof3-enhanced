@@ -141,7 +141,14 @@ if(NOT ENHANCED_DECOMP_PYTHON)
     endforeach()
 endif()
 
-target_sources(bof3_game PRIVATE game.cpp hooks.cpp)
+target_sources(
+    bof3_game
+    PRIVATE
+        game.cpp
+        hooks/hook_camera.cpp
+        hooks/hook_port_bridge.cpp
+        hooks/hook_registry.cpp
+)
 set(_mod_hook_table "${_bof3_decomp_resolved}/config/hooks.toml")
 set(_mod_hook_header "${CMAKE_CURRENT_BINARY_DIR}/generated/game/mod_hook_table.h")
 if(EXISTS "${_mod_hook_table}")
@@ -179,7 +186,8 @@ endif()
 if(EXISTS "${_bof3_decomp_resolved}/include/hooks/text.h")
     target_sources(bof3_game PRIVATE text/text_runtime.cpp text/text_service.cpp)
     set_source_files_properties(
-        hooks.cpp text/text_runtime.cpp text/text_service.cpp
+        hooks/hook_camera.cpp hooks/hook_port_bridge.cpp hooks/hook_registry.cpp
+        text/text_runtime.cpp text/text_service.cpp
         PROPERTIES
             INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/src;${_bof3_decomp_resolved}/include"
     )

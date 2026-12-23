@@ -124,7 +124,7 @@ bool InstallFieldAssets(psx::IDiscSource& disc)
         core::Log::Error("game", "field data does not match the native area tables");
         return false;
     }
-    SetHookTableBase("area_loads", table);
+    HookSystem::TableBases::Set("area_loads", table);
     return true;
 }
 
@@ -135,10 +135,10 @@ bool OnBoot(psx::IDiscSource& disc, runtime::OverlayRegistry& overlays)
     {
         return false;
     }
-    ClearAllHookFixes();
-    ClearAllHookFeatures();
-    ClearAllHookFuncs();
-    ClearAllUnblockHooks();
+    HookSystem::ClearToggles(HookToggleDomain::Fix);
+    HookSystem::ClearToggles(HookToggleDomain::Feature);
+    HookSystem::ClearFuncs();
+    HookSystem::ResetAll();
     bof3::ReapplyModHost();
     s_psx_scratchpad.fill(0U);
     psx::ResetGuestRam();
@@ -228,7 +228,12 @@ const runtime::Game& GameDescriptor()
         .card_save_readiness = &ReadCardSaveReadiness,
 
         .read_area = &ObservedArea,
-        .set_item_rollback_fix = &SetItemRollbackFix,
+        .set_item_rollback_fix =
+            [](bool enabled) noexcept
+        {
+            HookSystem::SetToggle(HookToggleDomain::Fix, HookToggleLayer::User,
+                                  kHookFixItemRollback, enabled);
+        },
         .loading_title =
             []()
         {
@@ -243,8 +248,8 @@ const runtime::Game& GameDescriptor()
             BattleHealthRead(&health.current, &health.maximum);
             return health;
         },
-        .set_vanilla_mode = &SetVanillaMode,
-        .native_hooks = &NativeHookBindings(),
+        .set_vanilla_mode = &HookSystem::SetVanillaMode,
+        .native_hooks = &HookSystem::NativeBindings(),
     };
     return kGame;
 }

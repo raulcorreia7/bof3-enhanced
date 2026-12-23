@@ -467,7 +467,7 @@ void CModHostAdapter::Uninstall() noexcept
     }
     for (const auto& [key, _] : m_expanded_tables)
     {
-        ClearHookTableCount(key);
+        HookSystem::TableCounts::Clear(key);
     }
     m_expanded_tables.clear();
     m_installed = false;
@@ -476,7 +476,8 @@ void CModHostAdapter::Uninstall() noexcept
 Bof3HookResult CModHostAdapter::DispatchGeneric(const Bof3HookEvent& event,
                                                 Bof3HookPayload& payload)
 {
-    if (IsVanillaMode() || event.abi_version != BOF3_HOOK_ABI_VERSION || event.name == nullptr)
+    if (HookSystem::IsVanillaMode() || event.abi_version != BOF3_HOOK_ABI_VERSION ||
+        event.name == nullptr)
     {
         return BOF3_HOOK_CONTINUE;
     }
@@ -516,7 +517,7 @@ Bof3HookResult CModHostAdapter::OnGenericDispatch(void* registry, const Bof3Hook
 
 Bof3HookRegistryApi CModHostAdapter::GenericAPI() noexcept
 {
-    Bof3HookRegistryApi api = GenericHookRegistryAPI();
+    Bof3HookRegistryApi api = HookSystem::RegistryApi();
     api.registry = this;
     api.dispatch = &OnGenericDispatch;
     return api;
@@ -677,7 +678,7 @@ void* CModHostAdapter::OnTableBase(void* context, const char* name,
     {
         return fallback;
     }
-    SetHookTableCount(key, static_cast<std::uint32_t>(expanded_count));
+    HookSystem::TableCounts::Set(key, static_cast<std::uint32_t>(expanded_count));
     const auto [it, inserted] =
         self.m_expanded_tables.emplace(std::string(key), std::move(expanded));
     (void)inserted;
@@ -781,39 +782,39 @@ modding::ExtendedEnemyScaleSpec FromEnemyScale(const bof3::EnemyScaleSpec& s) no
 
 void SetLimitOp(std::string_view name, std::int64_t value)
 {
-    if (!bof3::IsVanillaMode())
+    if (!bof3::HookSystem::IsVanillaMode())
     {
-        bof3::SetHookCap(name, value);
+        bof3::HookSystem::Caps::Set(name, value);
     }
 }
 
 void ClearLimitOp(std::string_view name)
 {
-    if (bof3::IsVanillaMode())
+    if (bof3::HookSystem::IsVanillaMode())
     {
         return;
     }
     if (name.empty())
     {
-        bof3::ClearAllHookCaps();
+        bof3::HookSystem::Caps::ClearAll();
     }
     else
     {
-        bof3::ClearHookCap(name);
+        bof3::HookSystem::Caps::Clear(name);
     }
 }
 
 void SetTableCountOp(std::string_view name, std::uint32_t count)
 {
-    if (!bof3::IsVanillaMode())
+    if (!bof3::HookSystem::IsVanillaMode())
     {
-        bof3::SetHookTableCount(name, count);
+        bof3::HookSystem::TableCounts::Set(name, count);
     }
 }
 
 bool GetEntityOp(std::string_view id, modding::ExtendedEntitySnapshot& out)
 {
-    if (bof3::IsVanillaMode())
+    if (bof3::HookSystem::IsVanillaMode())
     {
         return false;
     }
@@ -829,7 +830,7 @@ bool GetEntityOp(std::string_view id, modding::ExtendedEntitySnapshot& out)
 
 void SetEntityOp(const modding::ExtendedEntitySnapshot& spec)
 {
-    if (bof3::IsVanillaMode() || spec.id.empty())
+    if (bof3::HookSystem::IsVanillaMode() || spec.id.empty())
     {
         return;
     }
@@ -846,7 +847,7 @@ void SetEntityOp(const modding::ExtendedEntitySnapshot& spec)
 
 void SetEntityAttrOp(std::string_view id, std::string_view key, double value)
 {
-    if (bof3::IsVanillaMode() || id.empty() || key.empty())
+    if (bof3::HookSystem::IsVanillaMode() || id.empty() || key.empty())
     {
         return;
     }
@@ -855,7 +856,7 @@ void SetEntityAttrOp(std::string_view id, std::string_view key, double value)
 
 void VisitEntityAttrsOp(std::string_view id, void* ctx, void (*cb)(void*, std::string_view, double))
 {
-    if (bof3::IsVanillaMode() || cb == nullptr)
+    if (bof3::HookSystem::IsVanillaMode() || cb == nullptr)
     {
         return;
     }
@@ -872,17 +873,17 @@ void VisitEntityAttrsOp(std::string_view id, void* ctx, void (*cb)(void*, std::s
 
 bool RemoveEntityOp(std::string_view id)
 {
-    return !bof3::IsVanillaMode() && bof3::ActiveExtendedState().RemoveEntity(id);
+    return !bof3::HookSystem::IsVanillaMode() && bof3::ActiveExtendedState().RemoveEntity(id);
 }
 
 std::size_t EntityCountOp()
 {
-    return bof3::IsVanillaMode() ? 0U : bof3::ActiveExtendedState().Entities().size();
+    return bof3::HookSystem::IsVanillaMode() ? 0U : bof3::ActiveExtendedState().Entities().size();
 }
 
 void VisitEntitiesOp(void* ctx, void (*cb)(void*, const modding::ExtendedEntitySnapshot&))
 {
-    if (bof3::IsVanillaMode() || cb == nullptr)
+    if (bof3::HookSystem::IsVanillaMode() || cb == nullptr)
     {
         return;
     }
@@ -897,7 +898,7 @@ void VisitEntitiesOp(void* ctx, void (*cb)(void*, const modding::ExtendedEntityS
 
 void ClearEntitiesOp()
 {
-    if (!bof3::IsVanillaMode())
+    if (!bof3::HookSystem::IsVanillaMode())
     {
         bof3::ActiveExtendedState().ClearEntities();
     }
@@ -905,7 +906,7 @@ void ClearEntitiesOp()
 
 void SetEnemyScaleOp(std::int32_t enemy_id, const modding::ExtendedEnemyScaleSpec& spec)
 {
-    if (bof3::IsVanillaMode())
+    if (bof3::HookSystem::IsVanillaMode())
     {
         return;
     }
@@ -922,7 +923,7 @@ void SetEnemyScaleOp(std::int32_t enemy_id, const modding::ExtendedEnemyScaleSpe
 
 bool GetEnemyScaleOp(std::int32_t enemy_id, modding::ExtendedEnemyScaleSpec& out)
 {
-    if (bof3::IsVanillaMode())
+    if (bof3::HookSystem::IsVanillaMode())
     {
         return false;
     }
@@ -940,7 +941,7 @@ bool GetEnemyScaleOp(std::int32_t enemy_id, modding::ExtendedEnemyScaleSpec& out
 
 bool ClearEnemyScaleOp(std::int32_t enemy_id)
 {
-    if (bof3::IsVanillaMode())
+    if (bof3::HookSystem::IsVanillaMode())
     {
         return false;
     }
@@ -954,7 +955,7 @@ bool ClearEnemyScaleOp(std::int32_t enemy_id)
 
 std::size_t QueueEnemySpawnOp(const modding::ExtendedSpawnSpec& spec)
 {
-    if (bof3::IsVanillaMode())
+    if (bof3::HookSystem::IsVanillaMode())
     {
         return 0U;
     }
@@ -974,19 +975,20 @@ std::size_t QueueEnemySpawnOp(const modding::ExtendedSpawnSpec& spec)
 
 std::size_t PendingSpawnCountOp()
 {
-    return bof3::IsVanillaMode() ? 0U : bof3::ActiveExtendedState().PendingSpawns().size();
+    return bof3::HookSystem::IsVanillaMode() ? 0U
+                                             : bof3::ActiveExtendedState().PendingSpawns().size();
 }
 
 const modding::ExtendedSdkOps& ExtendedOps() noexcept
 {
     static const modding::ExtendedSdkOps s_ops{
-        .get_limit = &bof3::GetHookCap,
+        .get_limit = &bof3::HookSystem::Caps::Get,
         .set_limit = &SetLimitOp,
         .clear_limit = &ClearLimitOp,
-        .visit_limits = &bof3::VisitHookCaps,
-        .table_count = &bof3::GetHookTableCount,
+        .visit_limits = &bof3::HookSystem::Caps::Visit,
+        .table_count = &bof3::HookSystem::TableCounts::Get,
         .set_table_count = &SetTableCountOp,
-        .has_table_count = &bof3::HasHookTableCount,
+        .has_table_count = &bof3::HookSystem::TableCounts::Has,
         .get_entity = &GetEntityOp,
         .set_entity = &SetEntityOp,
         .set_entity_attr = &SetEntityAttrOp,

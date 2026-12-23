@@ -116,33 +116,37 @@ void TestHookToggleIsolation()
     // Verify fix IDs 0..7 remain isolated under user toggles, mod overrides, and clears.
     for (int id = 0; id < 8; ++id)
     {
-        bof3::SetHookFix(id, (id % 2) == 0);
+        bof3::HookSystem::SetToggle(bof3::HookToggleDomain::Fix, bof3::HookToggleLayer::User, id,
+                                    (id % 2) == 0);
     }
     for (int id = 0; id < 8; ++id)
     {
         Check(Port_HookFix(id) == ((id % 2) == 0 ? 1 : 0));
     }
-    bof3::SetModHookFix(0, false);
-    bof3::SetModHookFix(3, true);
-    bof3::SetModHookFix(7, true);
+    bof3::HookSystem::SetToggle(bof3::HookToggleDomain::Fix, bof3::HookToggleLayer::Mod, 0, false);
+    bof3::HookSystem::SetToggle(bof3::HookToggleDomain::Fix, bof3::HookToggleLayer::Mod, 3, true);
+    bof3::HookSystem::SetToggle(bof3::HookToggleDomain::Fix, bof3::HookToggleLayer::Mod, 7, true);
     Check(Port_HookFix(0) == 0 && Port_HookFix(1) == 0 && Port_HookFix(2) == 1 &&
           Port_HookFix(3) == 1 && Port_HookFix(7) == 1);
-    bof3::ClearModHookOverrides();
+    bof3::HookSystem::ClearModToggles();
     for (int id = 0; id < 8; ++id)
     {
         Check(Port_HookFix(id) == ((id % 2) == 0 ? 1 : 0));
     }
     for (int id = 0; id < 8; ++id)
     {
-        bof3::SetHookFix(id, false);
+        bof3::HookSystem::SetToggle(bof3::HookToggleDomain::Fix, bof3::HookToggleLayer::User, id,
+                                    false);
         Check(Port_HookFix(id) == 0);
     }
 
-    bof3::SetHookFeature(0, false);
+    bof3::HookSystem::SetToggle(bof3::HookToggleDomain::Feature, bof3::HookToggleLayer::User, 0,
+                                false);
     Check(Port_HookFeature(0) == 0);
-    bof3::SetModHookFeature(0, true);
+    bof3::HookSystem::SetToggle(bof3::HookToggleDomain::Feature, bof3::HookToggleLayer::Mod, 0,
+                                true);
     Check(Port_HookFeature(0) == 1);
-    bof3::ClearModHookOverrides();
+    bof3::HookSystem::ClearModToggles();
     Check(Port_HookFeature(0) == 0);
 }
 
@@ -236,14 +240,15 @@ void TestGenericHookReentrancy(const Bof3HookRegistryApi& api)
     Check(state.self_calls == 1 && state.added_calls == 0);
     Check(api.dispatch(api.registry, &ev, &re_payload) == BOF3_HOOK_CONTINUE);
     Check(state.self_calls == 1 && state.added_calls == 1);
-    Check(api.unregister_hook(api.registry, state.added_handle) == 1 && !bof3::HasGenericHooks());
+    Check(api.unregister_hook(api.registry, state.added_handle) == 1 &&
+          !bof3::HookSystem::HasGeneric());
 }
 
 void TestGenericHookABIAndDomains()
 {
     TestGenericHookDomains();
-    bof3::ClearAllGenericHooks();
-    auto api = bof3::GenericHookRegistryAPI();
+    bof3::HookSystem::ClearAllGeneric();
+    auto api = bof3::HookSystem::RegistryApi();
     int trace = 0;
     std::int64_t observed_final = -1;
     const auto r_obs = Bof3HookMakeRegistration(BOF3_HOOK_DRAGON_FORM, BOF3_HOOK_PRIORITY_OBSERVER,
@@ -261,38 +266,38 @@ void TestGenericHookABIAndDomains()
     Bof3HookPayload payload = Bof3HookMakePayload(10, 0U);
     Check(api.dispatch(api.registry, &ev, &payload) == BOF3_HOOK_MODIFY);
     Check(trace == 12 && payload.value == 30 && observed_final == 30);
-    bof3::SetVanillaMode(true);
+    bof3::HookSystem::SetVanillaMode(true);
     Bof3HookPayload vanilla_payload = Bof3HookMakePayload(10, 0U);
     Check(api.dispatch(api.registry, &ev, &vanilla_payload) == BOF3_HOOK_CONTINUE &&
           vanilla_payload.value == 10);
-    bof3::SetVanillaMode(false);
+    bof3::HookSystem::SetVanillaMode(false);
     TestGenericHookCancelAndReadOnly(api);
     Check(api.unregister_hook(api.registry, h_obs) == 1 &&
           api.unregister_hook(api.registry, h_qol) == 1 &&
-          api.unregister_hook(api.registry, h_fix) == 1 && !bof3::HasGenericHooks());
+          api.unregister_hook(api.registry, h_fix) == 1 && !bof3::HookSystem::HasGeneric());
     TestGenericHookReentrancy(api);
 }
 }
 
 int main()
 {
-    bof3::SetHookSlot(bof3::HookSlot::Observer, &Observe, &OnObserverEvent);
-    bof3::SetHookSlot(bof3::HookSlot::Gameplay, &Triple, &OnGameplayEvent);
-    bof3::SetHookSlot(bof3::HookSlot::Mod, &AddOne, &OnModEvent);
+    bof3::HookSystem::BindSlot(bof3::HookSlot::Observer, &Observe, &OnObserverEvent);
+    bof3::HookSystem::BindSlot(bof3::HookSlot::Gameplay, &Triple, &OnGameplayEvent);
+    bof3::HookSystem::BindSlot(bof3::HookSlot::Mod, &AddOne, &OnModEvent);
     Check(Port_HookValue(0, kStartValue) == kExpectedWithMod);
     Check(s_observed == kExpectedWithMod);
     Check(Port_HookEvent(kHookIDBattleStart) == 0);
     Check(s_mod_event_seq == 1 && s_gameplay_event_seq == 2 && s_observer_event_seq == kThirdSeq);
-    bof3::SetFieldCameraHost({
+    bof3::HookSystem::SetFieldCameraHost({
         .reset_field_motion = &ResetMotion,
         .mark_widescreen_world = &MarkWideWorld,
     });
     Port_ResetFieldCamera();
     Check(s_reset_calls == 1);
     Check(s_wide_world_calls == 1);
-    bof3::SetFieldCameraHost({});
+    bof3::HookSystem::SetFieldCameraHost({});
 
-    bof3::SetHookSlot(bof3::HookSlot::Mod, nullptr, nullptr);
+    bof3::HookSystem::BindSlot(bof3::HookSlot::Mod, nullptr, nullptr);
     s_observed = 0;
     s_event_order = 0;
     s_observer_event_seq = 0;
@@ -302,9 +307,9 @@ int main()
     TestHookToggleIsolation();
     TestGenericHookABIAndDomains();
 
-    bof3::SetHookSlot(bof3::HookSlot::Gameplay, &Triple, &OnGameplayEvent);
+    bof3::HookSystem::BindSlot(bof3::HookSlot::Gameplay, &Triple, &OnGameplayEvent);
     ListenerProbe listener;
-    bof3::SetHookListener(bof3::HookSlot::Observer, &listener);
+    bof3::HookSystem::BindListener(bof3::HookSlot::Observer, &listener);
     s_observed = 0;
     s_event_order = 0;
     s_gameplay_event_seq = 0;
@@ -313,6 +318,39 @@ int main()
           s_observed == kExpectedWithoutMod);
     Check(Port_HookEvent(kHookIDBattleStart) == 0 && s_gameplay_event_seq == 1 &&
           s_observer_event_seq == 2);
-    bof3::SetHookListener(bof3::HookSlot::Observer, nullptr);
+    bof3::HookSystem::BindListener(bof3::HookSlot::Observer, nullptr);
+
+    // Unified HookToggleDomain / HookToggleLayer precedence and RAII guards.
+    bof3::HookSystem::ClearToggles(bof3::HookToggleDomain::Fix);
+    bof3::HookSystem::ClearToggles(bof3::HookToggleDomain::Feature);
+    bof3::HookSystem::SetToggle(bof3::HookToggleDomain::Fix, bof3::HookToggleLayer::User, 3, true);
+    Check(bof3::HookSystem::IsToggleEnabled(bof3::HookToggleDomain::Fix, 3));
+    bof3::HookSystem::SetToggle(bof3::HookToggleDomain::Fix, bof3::HookToggleLayer::Mod, 3, false);
+    Check(!bof3::HookSystem::IsToggleEnabled(bof3::HookToggleDomain::Fix, 3));
+    bof3::HookSystem::ClearModToggles();
+    Check(bof3::HookSystem::IsToggleEnabled(bof3::HookToggleDomain::Fix, 3));
+    bof3::HookSystem::ClearToggles(bof3::HookToggleDomain::Fix);
+
+    // ScopedHookSlot + ScopedHookListener + ScopedHook move-only RAII cleanup.
+    s_observed = 0;
+    {
+        auto slot_guard = bof3::HookSystem::ScopedSlot(bof3::HookSlot::Mod, &AddOne, &OnModEvent);
+        auto moved_slot = std::move(slot_guard);
+        (void)moved_slot;
+        Check(Port_HookValue(0, kStartValue) == kExpectedWithMod);
+        auto listener_guard = bof3::HookSystem::ScopedListener(bof3::HookSlot::Observer, &listener);
+        auto moved_listener = std::move(listener_guard);
+        (void)moved_listener;
+        Check(Port_HookValue(0, kStartValue) == kExpectedWithMod && s_observed == kExpectedWithMod);
+        const auto reg = Bof3HookMakeRegistration(
+            BOF3_HOOK_DRAGON_FORM, BOF3_HOOK_PRIORITY_OBSERVER, &GenericObsCb, nullptr);
+        auto generic_guard = bof3::HookSystem::Register(reg);
+        Check(static_cast<bool>(generic_guard) && bof3::HookSystem::HasGeneric());
+        auto moved_generic = std::move(generic_guard);
+        Check(!static_cast<bool>(generic_guard) && static_cast<bool>(moved_generic));
+    }
+    Check(!bof3::HookSystem::HasGeneric());
+    Check(Port_HookValue(0, kStartValue) == kExpectedWithoutMod);
+    bof3::HookSystem::UnbindSlot(bof3::HookSlot::Gameplay);
     return 0;
 }
