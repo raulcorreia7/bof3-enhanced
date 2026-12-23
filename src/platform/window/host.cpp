@@ -1046,6 +1046,10 @@ static bool InitRenderer()
             std::format("Renderer '{}' is unavailable on this platform.", RendererModeName(mode));
         return false;
     }
+    std::string prior_vulkan_error;
+#if defined(__ANDROID__)
+    bool tried_gles = false;
+#endif
     for (std::size_t i = 0U; i < plan.count; ++i)
     {
         const ActiveRendererBackend candidate = plan.order[i];
@@ -1059,6 +1063,7 @@ static bool InitRenderer()
             }
             if (has_fallback)
             {
+                prior_vulkan_error = s_host.last_init_error;
                 const std::string_view next_name =
                     plan.order[i + 1U] == ActiveRendererBackend::HardwareGLES
                         ? std::string_view("hardware OpenGL ES")
@@ -1070,6 +1075,9 @@ static bool InitRenderer()
         }
         else if (candidate == ActiveRendererBackend::HardwareGLES)
         {
+#if defined(__ANDROID__)
+            tried_gles = true;
+#endif
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
             if (InitHardwareGlesFallback(mode))
             {
@@ -1089,6 +1097,33 @@ static bool InitRenderer()
             {
                 return true;
             }
+#if defined(__ANDROID__)
+            if (!tried_gles)
+            {
+                const std::string software_error = s_host.last_init_error;
+                core::Log::Warn("video",
+                                "Software renderer unavailable ({}), trying hardware OpenGL ES",
+                                software_error);
+                if (InitHardwareGlesFallback(mode))
+                {
+                    return true;
+                }
+                s_host.last_init_error =
+                    std::format("{} {}", software_error, s_host.last_init_error);
+            }
+#endif
+        }
+    }
+    if (!prior_vulkan_error.empty())
+    {
+        if (s_host.last_init_error.empty())
+        {
+            s_host.last_init_error = std::move(prior_vulkan_error);
+        }
+        else
+        {
+            s_host.last_init_error =
+                std::format("{} (Vulkan error: {})", s_host.last_init_error, prior_vulkan_error);
         }
     }
     return false;
