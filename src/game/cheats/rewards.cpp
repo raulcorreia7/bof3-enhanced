@@ -29,6 +29,7 @@ extern "C"
 #include "common/fixed.h"
 #include "common/geometry.h"
 #include "common/util.h"
+#include "engine/area/collision/collision.h"
 #include "engine/game/00/data.h"
 #include "engine/game/00/game_00.h"
 #include "menu/inventory.h"
@@ -856,17 +857,27 @@ static constexpr int32_t kEnemyFormationBaseOffsetX = TO_COORD(5);
 static constexpr uint8_t kScrollDirMask = 0x3U;
 static constexpr uint8_t kLargePartyReach = 1U;
 static constexpr uint8_t kLargeEnemyReachThreshold = 1U;
-static constexpr int64_t kBreathingRoomHalfTiles = 1;
+static constexpr uint8_t kLargeEnemyHeightThreshold = 44U;
+static constexpr uint8_t kDefaultVisualHeightPx = 32U;
+static constexpr uint8_t kPartyVisualHeightPx = 36U;
+static constexpr int kMinVisualHeightPx = 24;
+static constexpr int kMaxVisualHeightPx = 80;
+static constexpr int kVisualBaseHalfWidthPx = 14;
+static constexpr int kVisualHalfWidthPerReachPx = 10;
+static constexpr int kVisualOverlapWidthPct = 85;
+static constexpr int kVisualOverlapHeightPct = 38;
+static constexpr int kVisualOverlapMinHeightPx = 16;
+static constexpr int kVisualOverlapMaxHeightPx = 36;
+static constexpr int64_t kIsoHalfTilePixels = 16;
+static constexpr int64_t kSmallBreathingHalfTiles = 1;
+static constexpr int64_t kLargeBreathingHalfTiles = 2;
 static constexpr int32_t kOuterRingMinHalfTiles = 4;
-static constexpr int32_t kOuterRingMaxHalfTiles = 10;
+static constexpr int32_t kOuterRingMaxHalfTiles = 5;
+static constexpr int32_t kLargePackThreshold = 2;
+static constexpr int kCompanionMinLevelBand = 6;
+static constexpr size_t kMaxCandidateCount = 64U;
 static constexpr size_t kMaxPlacementObstacles = ENCOUNTER_ENEMY_COUNT + BATTLE_ENEMY_SLOT_COUNT;
 static constexpr int kByteMask = 0xFF;
-
-enum class PlacementPass : uint8_t
-{
-    BreathingRoom,
-    ExactRetail,
-};
 
 static void RotateEncounterOffset(uint8_t scroll_dir, int32_t* x, int32_t* y) noexcept
 {
@@ -880,19 +891,34 @@ static void RotateEncounterOffset(uint8_t scroll_dir, int32_t* x, int32_t* y) no
     }
 }
 
-static int64_t FootprintHalfExtent(uint8_t reach, PlacementPass pass) noexcept
+static bool IsLargeEnemyVisual(uint8_t reach, uint8_t height) noexcept
 {
-    const int64_t pad = (pass == PlacementPass::BreathingRoom && reach >= kLargeEnemyReachThreshold)
-                            ? kBreathingRoomHalfTiles
-                            : 0;
+    return reach >= kLargeEnemyReachThreshold || height >= kLargeEnemyHeightThreshold;
+}
+
+static int VisualHalfWidthPx(uint8_t reach) noexcept
+{
+    return kVisualBaseHalfWidthPx + (static_cast<int>(reach) * kVisualHalfWidthPerReachPx);
+}
+
+static int VisualHeightPx(uint8_t height) noexcept
+{
+    const int raw =
+        height == 0U ? static_cast<int>(kDefaultVisualHeightPx) : static_cast<int>(height);
+    return std::clamp(raw, kMinVisualHeightPx, kMaxVisualHeightPx);
+}
+
+static int64_t FootprintHalfExtent(uint8_t reach) noexcept
+{
+    const int64_t pad =
+        reach >= kLargeEnemyReachThreshold ? kLargeBreathingHalfTiles : kSmallBreathingHalfTiles;
     return (static_cast<int64_t>(reach) + 1 + pad) << kSpawnHalfTileShift;
 }
 
 static bool FootprintsAreClear(int32_t ax, int32_t ay, uint8_t reach_a, int32_t bx, int32_t by,
-                               uint8_t reach_b, PlacementPass pass) noexcept
+                               uint8_t reach_b) noexcept
 {
-    const int64_t combined_limit =
-        FootprintHalfExtent(reach_a, pass) + FootprintHalfExtent(reach_b, pass);
+    const int64_t combined_limit = FootprintHalfExtent(reach_a) + FootprintHalfExtent(reach_b);
     const int64_t dx = static_cast<int64_t>(ax) - static_cast<int64_t>(bx);
     const int64_t dy = static_cast<int64_t>(ay) - static_cast<int64_t>(by);
     const int64_t abs_dx = dx < 0 ? -dx : dx;
@@ -900,19 +926,65 @@ static bool FootprintsAreClear(int32_t ax, int32_t ay, uint8_t reach_a, int32_t 
     return abs_dx >= combined_limit || abs_dy >= combined_limit;
 }
 
+static bool VisualRectsClear(int64_t abs_sx_diff, int64_t abs_sy_diff, uint8_t reach_a,
+                             uint8_t height_a, uint8_t reach_b, uint8_t height_b) noexcept
+{
+    const int64_t min_x =
+        ((VisualHalfWidthPx(reach_a) + VisualHalfWidthPx(reach_b)) * kVisualOverlapWidthPct) /
+        sc::kPercent;
+    const int64_t raw_y =
+        ((VisualHeightPx(height_a) + VisualHeightPx(height_b)) * kVisualOverlapHeightPct) /
+        sc::kPercent;
+    const int64_t min_y =
+        std::clamp<int64_t>(raw_y, kVisualOverlapMinHeightPx, kVisualOverlapMaxHeightPx);
+    return abs_sx_diff >= min_x || abs_sy_diff >= min_y;
+}
+
+static bool PairIsVisuallyClear(const ReinforcementPlacementInput& input, int32_t ax, int32_t ay,
+                                uint8_t reach_a, uint8_t height_a, int32_t bx, int32_t by,
+                                uint8_t reach_b, uint8_t height_b)
+{
+    if (input.callbacks.project_screen != nullptr)
+    {
+        int16_t sx_a = 0;
+        int16_t sy_a = 0;
+        int16_t sx_b = 0;
+        int16_t sy_b = 0;
+        if (input.callbacks.project_screen(input.callbacks.user, ax, ay, &sx_a, &sy_a) &&
+            input.callbacks.project_screen(input.callbacks.user, bx, by, &sx_b, &sy_b))
+        {
+            const int64_t abs_sx =
+                std::abs(static_cast<int64_t>(sx_a) - static_cast<int64_t>(sx_b));
+            const int64_t abs_sy =
+                std::abs(static_cast<int64_t>(sy_a) - static_cast<int64_t>(sy_b));
+            return VisualRectsClear(abs_sx, abs_sy, reach_a, height_a, reach_b, height_b);
+        }
+    }
+    int32_t dx = ax - bx;
+    int32_t dy = ay - by;
+    RotateEncounterOffset(input.scroll_dir, &dx, &dy);
+    const int64_t iso_x = static_cast<int64_t>(dx) - static_cast<int64_t>(dy);
+    const int64_t iso_y = (static_cast<int64_t>(dx) + static_cast<int64_t>(dy)) / 2;
+    const int64_t iso_x_px = (std::abs(iso_x) * kIsoHalfTilePixels) >> kSpawnHalfTileShift;
+    const int64_t iso_y_px = (std::abs(iso_y) * kIsoHalfTilePixels) >> kSpawnHalfTileShift;
+    return VisualRectsClear(iso_x_px, iso_y_px, reach_a, height_a, reach_b, height_b);
+}
+
 static int16_t CoordTileInt(int32_t fixed) noexcept
 {
     return static_cast<int16_t>(fixed >> kSpawnCoordShift);
 }
 
-static bool AreFootprintsClearOfList(const ReinforcementFootprint* list, size_t count,
-                                     int32_t cand_x, int32_t cand_y, uint8_t spawn_reach,
-                                     PlacementPass pass) noexcept
+static bool IsClearOfFootprintList(const ReinforcementPlacementInput& input,
+                                   const ReinforcementFootprint* list, size_t count, int32_t cand_x,
+                                   int32_t cand_y, const ReinforcementEnemyCandidate& cand)
 {
     for (size_t i = 0U; i < count; ++i)
     {
         const ReinforcementFootprint& item = list[i];
-        if (!FootprintsAreClear(cand_x, cand_y, spawn_reach, item.x, item.y, item.reach, pass))
+        if (!FootprintsAreClear(cand_x, cand_y, cand.reach, item.x, item.y, item.reach) ||
+            !PairIsVisuallyClear(input, cand_x, cand_y, cand.reach, cand.height, item.x, item.y,
+                                 item.reach, item.height))
         {
             return false;
         }
@@ -920,14 +992,17 @@ static bool AreFootprintsClearOfList(const ReinforcementFootprint* list, size_t 
     return true;
 }
 
-static bool ArePlacedPositionsClear(const ReinforcementPlacementResult& placed, int32_t cand_x,
-                                    int32_t cand_y, uint8_t spawn_reach,
-                                    PlacementPass pass) noexcept
+static bool IsClearOfPlaced(const ReinforcementPlacementInput& input,
+                            const ReinforcementPlacementResult& placed, int32_t cand_x,
+                            int32_t cand_y, const ReinforcementEnemyCandidate& cand)
 {
     for (int32_t i = 0; i < placed.placed_count; ++i)
     {
-        if (!FootprintsAreClear(cand_x, cand_y, spawn_reach, placed.positions[i].x,
-                                placed.positions[i].y, spawn_reach, pass))
+        const int32_t px = placed.positions[i].x;
+        const int32_t py = placed.positions[i].y;
+        if (!FootprintsAreClear(cand_x, cand_y, cand.reach, px, py, placed.reaches[i]) ||
+            !PairIsVisuallyClear(input, cand_x, cand_y, cand.reach, cand.height, px, py,
+                                 placed.reaches[i], placed.heights[i]))
         {
             return false;
         }
@@ -958,18 +1033,17 @@ static bool IsReachableFromParty(const ReinforcementPlacementInput& input, int32
 
 static bool CandidateFitsAt(const ReinforcementPlacementInput& input,
                             const ReinforcementPlacementResult& placed, int32_t cand_x,
-                            int32_t cand_y, PlacementPass pass)
+                            int32_t cand_y, const ReinforcementEnemyCandidate& cand)
 {
     if (input.callbacks.check_reach != nullptr &&
-        !input.callbacks.check_reach(input.callbacks.user, cand_x, cand_y, input.spawn_reach))
+        !input.callbacks.check_reach(input.callbacks.user, cand_x, cand_y, cand.reach))
     {
         return false;
     }
-    if (!AreFootprintsClearOfList(input.obstacles, input.obstacle_count, cand_x, cand_y,
-                                  input.spawn_reach, pass) ||
-        !ArePlacedPositionsClear(placed, cand_x, cand_y, input.spawn_reach, pass) ||
-        !AreFootprintsClearOfList(input.party, input.party_count, cand_x, cand_y, input.spawn_reach,
-                                  pass))
+    if (!IsClearOfFootprintList(input, input.obstacles, input.obstacle_count, cand_x, cand_y,
+                                cand) ||
+        !IsClearOfPlaced(input, placed, cand_x, cand_y, cand) ||
+        !IsClearOfFootprintList(input, input.party, input.party_count, cand_x, cand_y, cand))
     {
         return false;
     }
@@ -978,18 +1052,18 @@ static bool CandidateFitsAt(const ReinforcementPlacementInput& input,
         return false;
     }
     return input.callbacks.is_footprint_on_screen == nullptr ||
-           input.callbacks.is_footprint_on_screen(input.callbacks.user, cand_x, cand_y,
-                                                  input.spawn_reach, input.spawn_height);
+           input.callbacks.is_footprint_on_screen(input.callbacks.user, cand_x, cand_y, cand.reach,
+                                                  cand.height);
 }
 
 static bool TryCandidateStep(const ReinforcementPlacementInput& input,
                              const ReinforcementPlacementResult& placed, int32_t anchor_x,
-                             int32_t anchor_y, int32_t step_x, int32_t step_y, PlacementPass pass,
-                             ReinforcementOffset* out_pos)
+                             int32_t anchor_y, int32_t step_x, int32_t step_y,
+                             const ReinforcementEnemyCandidate& cand, ReinforcementOffset* out_pos)
 {
     const int32_t cand_x = anchor_x + (step_x << kSpawnHalfTileShift);
     const int32_t cand_y = anchor_y + (step_y << kSpawnHalfTileShift);
-    if (!CandidateFitsAt(input, placed, cand_x, cand_y, pass))
+    if (!CandidateFitsAt(input, placed, cand_x, cand_y, cand))
     {
         return false;
     }
@@ -1001,12 +1075,13 @@ static bool TryCandidateStep(const ReinforcementPlacementInput& input,
 static bool TryHorizontalRingEdge(const ReinforcementPlacementInput& input,
                                   const ReinforcementPlacementResult& placed, int32_t anchor_x,
                                   int32_t anchor_y, int32_t min_dx, int32_t max_dx, int32_t step_y,
-                                  PlacementPass pass, ReinforcementOffset* out_pos)
+                                  const ReinforcementEnemyCandidate& cand,
+                                  ReinforcementOffset* out_pos)
 {
     const int32_t dir = min_dx <= max_dx ? 1 : -1;
     for (int32_t dx = min_dx; dir > 0 ? dx <= max_dx : dx >= max_dx; dx += dir)
     {
-        if (TryCandidateStep(input, placed, anchor_x, anchor_y, dx, step_y, pass, out_pos))
+        if (TryCandidateStep(input, placed, anchor_x, anchor_y, dx, step_y, cand, out_pos))
         {
             return true;
         }
@@ -1017,12 +1092,13 @@ static bool TryHorizontalRingEdge(const ReinforcementPlacementInput& input,
 static bool TryVerticalRingEdge(const ReinforcementPlacementInput& input,
                                 const ReinforcementPlacementResult& placed, int32_t anchor_x,
                                 int32_t anchor_y, int32_t step_x, int32_t min_dy, int32_t max_dy,
-                                PlacementPass pass, ReinforcementOffset* out_pos)
+                                const ReinforcementEnemyCandidate& cand,
+                                ReinforcementOffset* out_pos)
 {
     const int32_t dir = min_dy <= max_dy ? 1 : -1;
     for (int32_t dy = min_dy; dir > 0 ? dy <= max_dy : dy >= max_dy; dy += dir)
     {
-        if (TryCandidateStep(input, placed, anchor_x, anchor_y, step_x, dy, pass, out_pos))
+        if (TryCandidateStep(input, placed, anchor_x, anchor_y, step_x, dy, cand, out_pos))
         {
             return true;
         }
@@ -1032,34 +1108,37 @@ static bool TryVerticalRingEdge(const ReinforcementPlacementInput& input,
 
 static bool TryOuterRing(const ReinforcementPlacementInput& input,
                          const ReinforcementPlacementResult& placed, int32_t anchor_x,
-                         int32_t anchor_y, int32_t ring, PlacementPass pass,
+                         int32_t anchor_y, int32_t ring, const ReinforcementEnemyCandidate& cand,
                          ReinforcementOffset* out_pos)
 {
-    return TryHorizontalRingEdge(input, placed, anchor_x, anchor_y, -ring, ring, -ring, pass,
+    return TryHorizontalRingEdge(input, placed, anchor_x, anchor_y, -ring, ring, -ring, cand,
                                  out_pos) ||
-           TryVerticalRingEdge(input, placed, anchor_x, anchor_y, ring, -ring + 1, ring, pass,
+           TryVerticalRingEdge(input, placed, anchor_x, anchor_y, ring, -ring + 1, ring, cand,
                                out_pos) ||
-           TryHorizontalRingEdge(input, placed, anchor_x, anchor_y, ring - 1, -ring, ring, pass,
+           TryHorizontalRingEdge(input, placed, anchor_x, anchor_y, ring - 1, -ring, ring, cand,
                                  out_pos) ||
-           TryVerticalRingEdge(input, placed, anchor_x, anchor_y, -ring, ring - 1, -ring + 1, pass,
+           TryVerticalRingEdge(input, placed, anchor_x, anchor_y, -ring, ring - 1, -ring + 1, cand,
                                out_pos);
 }
 
-static bool FindPlacementInPass(const ReinforcementPlacementInput& input,
-                                const ReinforcementPlacementResult& placed, int32_t anchor_x,
-                                int32_t anchor_y, PlacementPass pass, ReinforcementOffset* out_pos)
+static ReinforcementOffset ComputeFormationAnchor(const ReinforcementPlacementInput& input,
+                                                  int32_t slot) noexcept
+{
+    int32_t offset_x = input.enemy_offsets[slot].x + kEnemyFormationBaseOffsetX;
+    int32_t offset_y = input.enemy_offsets[slot].y;
+    RotateEncounterOffset(input.scroll_dir, &offset_x, &offset_y);
+    return {input.origin_x + offset_x, input.origin_y + offset_y};
+}
+
+static bool TrySpiralAtAnchor(const ReinforcementPlacementInput& input,
+                              const ReinforcementPlacementResult& placed,
+                              const ReinforcementOffset& anchor,
+                              const ReinforcementEnemyCandidate& cand, ReinforcementOffset* out_pos)
 {
     for (size_t i = 0U; i < input.spawn_offset_count; ++i)
     {
-        if (TryCandidateStep(input, placed, anchor_x, anchor_y, input.spawn_offsets[i].x,
-                             input.spawn_offsets[i].y, pass, out_pos))
-        {
-            return true;
-        }
-    }
-    for (int32_t ring = kOuterRingMinHalfTiles; ring <= kOuterRingMaxHalfTiles; ++ring)
-    {
-        if (TryOuterRing(input, placed, anchor_x, anchor_y, ring, pass, out_pos))
+        if (TryCandidateStep(input, placed, anchor.x, anchor.y, input.spawn_offsets[i].x,
+                             input.spawn_offsets[i].y, cand, out_pos))
         {
             return true;
         }
@@ -1067,22 +1146,116 @@ static bool FindPlacementInPass(const ReinforcementPlacementInput& input,
     return false;
 }
 
-static bool TryPlaceReinforcementSlot(const ReinforcementPlacementInput& input,
-                                      const ReinforcementPlacementResult& placed, int32_t slot,
-                                      ReinforcementOffset* out_pos)
+static bool TryPlaceCandidateInFormation(const ReinforcementPlacementInput& input,
+                                         const ReinforcementPlacementResult& placed,
+                                         int32_t base_slot, int32_t formation_total,
+                                         int32_t assigned_slot,
+                                         const ReinforcementEnemyCandidate& cand,
+                                         ReinforcementOffset* out_pos)
 {
-    int32_t offset_x = input.enemy_offsets[slot].x + kEnemyFormationBaseOffsetX;
-    int32_t offset_y = input.enemy_offsets[slot].y;
-    RotateEncounterOffset(input.scroll_dir, &offset_x, &offset_y);
-    const int32_t anchor_x = input.origin_x + offset_x;
-    const int32_t anchor_y = input.origin_y + offset_y;
-    static constexpr std::array<PlacementPass, 2> kPasses = {{
-        PlacementPass::BreathingRoom,
-        PlacementPass::ExactRetail,
-    }};
-    return std::ranges::any_of(
-        kPasses, [&](PlacementPass pass)
-        { return FindPlacementInPass(input, placed, anchor_x, anchor_y, pass, out_pos); });
+    const ReinforcementOffset assigned = ComputeFormationAnchor(input, assigned_slot);
+    if (TrySpiralAtAnchor(input, placed, assigned, cand, out_pos))
+    {
+        return true;
+    }
+    const int32_t row_end = base_slot + formation_total;
+    for (int32_t alt = base_slot; alt < row_end; ++alt)
+    {
+        if (alt == assigned_slot || alt < 0 ||
+            std::cmp_greater_equal(alt, input.enemy_offset_count))
+        {
+            continue;
+        }
+        if (TrySpiralAtAnchor(input, placed, ComputeFormationAnchor(input, alt), cand, out_pos))
+        {
+            return true;
+        }
+    }
+    for (int32_t ring = kOuterRingMinHalfTiles; ring <= kOuterRingMaxHalfTiles; ++ring)
+    {
+        if (TryOuterRing(input, placed, assigned.x, assigned.y, ring, cand, out_pos))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool IsStrictlySmallerCandidate(const ReinforcementEnemyCandidate& cand,
+                                       const ReinforcementEnemyCandidate& tmpl) noexcept
+{
+    return cand.reach < tmpl.reach || (cand.reach == tmpl.reach && cand.height < tmpl.height);
+}
+
+static size_t CountPlacedLarge(const ReinforcementPlacementResult& placed) noexcept
+{
+    size_t count = 0U;
+    for (int32_t i = 0; i < placed.placed_count; ++i)
+    {
+        if (IsLargeEnemyVisual(placed.reaches[i], placed.heights[i]))
+        {
+            ++count;
+        }
+    }
+    return count;
+}
+
+static bool CandidateMatchesTemplate(const ReinforcementEnemyCandidate& cand,
+                                     const ReinforcementEnemyCandidate& tmpl) noexcept
+{
+    return cand.enemy_type == tmpl.enemy_type && cand.reach == tmpl.reach &&
+           cand.height == tmpl.height;
+}
+
+static bool CandidatePriorityLess(const ReinforcementEnemyCandidate& a,
+                                  const ReinforcementEnemyCandidate& b,
+                                  const ReinforcementEnemyCandidate& tmpl,
+                                  bool prefer_smaller) noexcept
+{
+    const bool a_prio =
+        prefer_smaller ? IsStrictlySmallerCandidate(a, tmpl) : CandidateMatchesTemplate(a, tmpl);
+    const bool b_prio =
+        prefer_smaller ? IsStrictlySmallerCandidate(b, tmpl) : CandidateMatchesTemplate(b, tmpl);
+    if (a_prio != b_prio)
+    {
+        return a_prio;
+    }
+    if (a.reach != b.reach)
+    {
+        return a.reach < b.reach;
+    }
+    if (a.height != b.height)
+    {
+        return a.height < b.height;
+    }
+    return (a.enemy_type != tmpl.enemy_type) && (b.enemy_type == tmpl.enemy_type);
+}
+
+static size_t
+BuildSlotCandidateOrder(const ReinforcementPlacementInput& input,
+                        const ReinforcementPlacementResult& placed,
+                        std::array<ReinforcementEnemyCandidate, kMaxCandidateCount>& out) noexcept
+{
+    if (input.candidates == nullptr || input.candidate_count == 0U)
+    {
+        out[0] = {0U, input.spawn_reach, input.spawn_height};
+        return 1U;
+    }
+    const size_t total = std::min(input.candidate_count, out.size());
+    for (size_t i = 0U; i < total; ++i)
+    {
+        out[i] = input.candidates[i];
+    }
+    const ReinforcementEnemyCandidate tmpl = out[0];
+    const size_t large_total =
+        static_cast<size_t>(input.large_existing_count) + CountPlacedLarge(placed);
+    const bool prefer_smaller =
+        IsLargeEnemyVisual(tmpl.reach, tmpl.height) && large_total >= kLargePackThreshold;
+    std::stable_sort(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(total),
+                     [prefer_smaller, &tmpl](const ReinforcementEnemyCandidate& a,
+                                             const ReinforcementEnemyCandidate& b) noexcept
+                     { return CandidatePriorityLess(a, b, tmpl, prefer_smaller); });
+    return total;
 }
 
 ReinforcementPlacementResult
@@ -1105,6 +1278,7 @@ Rewards_PlanReinforcementSpawns(const ReinforcementPlacementInput* input)
     const int32_t formation_total =
         std::clamp<int32_t>(existing + to_place, 1, BATTLE_ENEMY_SLOT_COUNT);
     const int32_t base_slot = (formation_total * (formation_total - 1)) >> 1;
+    std::array<ReinforcementEnemyCandidate, kMaxCandidateCount> ordered{};
     for (int32_t batch_idx = 0; batch_idx < to_place; ++batch_idx)
     {
         const int32_t slot = base_slot + existing + batch_idx;
@@ -1112,11 +1286,21 @@ Rewards_PlanReinforcementSpawns(const ReinforcementPlacementInput* input)
         {
             break;
         }
-        ReinforcementOffset chosen{};
-        if (TryPlaceReinforcementSlot(*input, result, slot, &chosen))
+        const size_t cand_count = BuildSlotCandidateOrder(*input, result, ordered);
+        for (size_t ci = 0U; ci < cand_count; ++ci)
         {
-            result.positions[result.placed_count] = chosen;
-            ++result.placed_count;
+            ReinforcementOffset chosen{};
+            if (TryPlaceCandidateInFormation(*input, result, base_slot, formation_total, slot,
+                                             ordered[ci], &chosen))
+            {
+                const int32_t out_idx = result.placed_count;
+                result.positions[out_idx] = chosen;
+                result.enemy_types[out_idx] = ordered[ci].enemy_type;
+                result.reaches[out_idx] = ordered[ci].reach;
+                result.heights[out_idx] = ordered[ci].height;
+                ++result.placed_count;
+                break;
+            }
         }
     }
     return result;
@@ -1139,6 +1323,21 @@ static bool RetailIsFootprintOnScreen(void* /*user*/, int32_t x, int32_t y, uint
     return Area_IsFootprintOnScreen(x, y, static_cast<s32>(reach), static_cast<s32>(height));
 }
 
+static bool RetailProjectScreen(void* /*user*/, int32_t x, int32_t y, int16_t* out_sx,
+                                int16_t* out_sy)
+{
+    if (out_sx == nullptr || out_sy == nullptr)
+    {
+        return false;
+    }
+    const s32 view_height = static_cast<s32>(Area_HeightSample(x, y)) << kSpawnCoordShift;
+    std::array<u16, 2> projected{};
+    Area_ProjectPosition(projected.data(), x, y, view_height);
+    *out_sx = static_cast<int16_t>(projected[0]);
+    *out_sy = static_cast<int16_t>(projected[1]);
+    return true;
+}
+
 static int CountInitialEncounterEnemies() noexcept
 {
     int count = 0;
@@ -1154,14 +1353,22 @@ static int CountInitialEncounterEnemies() noexcept
 
 static size_t
 CollectPlacementObstacles(int slot, const Enemy* enemy_records,
-                          std::array<ReinforcementFootprint, kMaxPlacementObstacles>& out)
+                          std::array<ReinforcementFootprint, kMaxPlacementObstacles>& out,
+                          uint8_t* out_large_count) noexcept
 {
     size_t count = 0U;
+    uint8_t large = 0U;
     for (const EncounterEnemy& entry : g_EncounterEnemies)
     {
         if (entry.active != 0U && entry.id != GAME_NONE && count < out.size())
         {
-            out[count++] = {entry.pos.x, entry.pos.y, enemy_records[entry.id].reach};
+            const uint8_t r = enemy_records[entry.id].reach;
+            const uint8_t h = enemy_records[entry.id].height;
+            out[count++] = {entry.pos.x, entry.pos.y, r, h};
+            if (IsLargeEnemyVisual(r, h))
+            {
+                ++large;
+            }
         }
     }
     for (int i = 0; i < BATTLE_ENEMY_SLOT_COUNT; ++i)
@@ -1170,15 +1377,24 @@ CollectPlacementObstacles(int slot, const Enemy* enemy_records,
         const bool initialized = (battler.header.flags & ACTOR_FLAG_IN_USE) != 0U || i == slot;
         if (initialized && battler.type != GAME_NONE && count < out.size())
         {
-            out[count++] = {battler.pos.x.fixed, battler.pos.y.fixed,
-                            enemy_records[battler.type].reach};
+            const uint8_t r = enemy_records[battler.type].reach;
+            const uint8_t h = enemy_records[battler.type].height;
+            out[count++] = {battler.pos.x.fixed, battler.pos.y.fixed, r, h};
+            if (IsLargeEnemyVisual(r, h))
+            {
+                ++large;
+            }
         }
+    }
+    if (out_large_count != nullptr)
+    {
+        *out_large_count = large;
     }
     return count;
 }
 
 static size_t
-CollectPlacementParty(std::array<ReinforcementFootprint, AREA_FORMATION_PARTY_COUNT>& out)
+CollectPlacementParty(std::array<ReinforcementFootprint, AREA_FORMATION_PARTY_COUNT>& out) noexcept
 {
     size_t count = 0U;
     const int raw_party_count =
@@ -1189,7 +1405,7 @@ CollectPlacementParty(std::array<ReinforcementFootprint, AREA_FORMATION_PARTY_CO
         const uint8_t reach =
             (char_id == CHAR_ID_GARR || char_id == CHAR_ID_PECO) ? kLargePartyReach : 0U;
         out[count++] = {g_AreaEncounterPlacement.party[i].x.fixed,
-                        g_AreaEncounterPlacement.party[i].y.fixed, reach};
+                        g_AreaEncounterPlacement.party[i].y.fixed, reach, kPartyVisualHeightPx};
     }
     return count;
 }
@@ -1209,6 +1425,72 @@ static void CopyEncounterPlacementOffsets(
     }
 }
 
+static bool
+CandidateListContains(const std::array<ReinforcementEnemyCandidate, kMaxCandidateCount>& list,
+                      size_t count, uint16_t enemy_type) noexcept
+{
+    for (size_t k = 0U; k < count; ++k)
+    {
+        if (list[k].enemy_type == enemy_type)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void TryAppendAreaCandidate(uint8_t eid, uint16_t tmpl_type, int tmpl_lvl, int max_lvl_diff,
+                                   const Enemy* enemy_records,
+                                   std::array<ReinforcementEnemyCandidate, kMaxCandidateCount>& out,
+                                   size_t& count) noexcept
+{
+    if (eid == GAME_NONE || eid == tmpl_type || count >= out.size() ||
+        CandidateListContains(out, count, eid))
+    {
+        return;
+    }
+    const Enemy& rec = enemy_records[eid];
+    if (rec.hp <= 0 || rec.level <= 0)
+    {
+        return;
+    }
+    const bool is_normal =
+        sc::ClassifyEnemyEncounterTier(static_cast<int>(g_Battle.encounter), rec.enemy_id.byte.type,
+                                       false) == sc::EnemyEncounterTier::Normal;
+    const bool level_ok = std::abs(static_cast<int>(rec.level) - tmpl_lvl) <= max_lvl_diff;
+    if (is_normal && level_ok)
+    {
+        out[count++] = {eid, rec.reach, rec.height};
+    }
+}
+
+static size_t
+CollectAreaCandidates(uint16_t tmpl_type, const Enemy* enemy_records,
+                      std::array<ReinforcementEnemyCandidate, kMaxCandidateCount>& out) noexcept
+{
+    const Enemy& tmpl_rec = enemy_records[tmpl_type];
+    out[0] = {tmpl_type, tmpl_rec.reach, tmpl_rec.height};
+    size_t count = 1U;
+    const int tmpl_lvl = static_cast<int>(tmpl_rec.level);
+    const int max_lvl_diff = std::max(kCompanionMinLevelBand, tmpl_lvl / 2);
+    const EncounterFormation* const formations = ENCOUNTER_FORMATIONS;
+    // NOLINTNEXTLINE(misc-include-cleaner)
+    const uint32_t formation_count = HOOK_TABLE_COUNT(formations, 8U);
+    for (uint32_t fi = 0U; fi < formation_count; ++fi)
+    {
+        if (formations[fi].weight == 0U)
+        {
+            continue;
+        }
+        for (const uint8_t eid : formations[fi].enemies)
+        {
+            TryAppendAreaCandidate(eid, tmpl_type, tmpl_lvl, max_lvl_diff, enemy_records, out,
+                                   count);
+        }
+    }
+    return count;
+}
+
 static void QueueReinforcementSpawnsForSlot(int slot, int occupied, int to_queue)
 {
     const EnemyBattler& tmpl = g_BattleEnemyBattlers[slot];
@@ -1218,12 +1500,16 @@ static void QueueReinforcementSpawnsForSlot(int slot, int occupied, int to_queue
     }
     const Enemy* const enemy_records = ENCOUNTER_ENEMIES;
     std::array<ReinforcementFootprint, kMaxPlacementObstacles> obstacles{};
-    const size_t obstacle_count = CollectPlacementObstacles(slot, enemy_records, obstacles);
+    uint8_t large_existing = 0U;
+    const size_t obstacle_count =
+        CollectPlacementObstacles(slot, enemy_records, obstacles, &large_existing);
     std::array<ReinforcementFootprint, AREA_FORMATION_PARTY_COUNT> party{};
     const size_t party_count = CollectPlacementParty(party);
     std::array<ReinforcementOffset, ENCOUNTER_ENEMY_OFFSET_COUNT> enemy_offsets{};
     std::array<ReinforcementStep, ENTITY_SPAWN_SEARCH_COUNT> spawn_offsets{};
     CopyEncounterPlacementOffsets(enemy_offsets, spawn_offsets);
+    std::array<ReinforcementEnemyCandidate, kMaxCandidateCount> candidates{};
+    const size_t candidate_count = CollectAreaCandidates(tmpl.type, enemy_records, candidates);
     const ReinforcementPlacementInput input = {
         .origin_x = g_AreaEncounterPlacement.origin.x.fixed,
         .origin_y = g_AreaEncounterPlacement.origin.y.fixed,
@@ -1246,13 +1532,17 @@ static void QueueReinforcementSpawnsForSlot(int slot, int occupied, int to_queue
                 .check_reach = &RetailCheckReach,
                 .can_walk_between = &RetailCanWalkBetween,
                 .is_footprint_on_screen = &RetailIsFootprintOnScreen,
+                .project_screen = &RetailProjectScreen,
             },
+        .candidates = candidates.data(),
+        .candidate_count = candidate_count,
+        .large_existing_count = large_existing,
     };
     const ReinforcementPlacementResult placed = Rewards_PlanReinforcementSpawns(&input);
     s_queued_reinforcements_count = placed.placed_count;
     for (int32_t i = 0; i < placed.placed_count; ++i)
     {
-        s_queue_enemy_spawn_fn(tmpl.type, placed.positions[i].x, placed.positions[i].y);
+        s_queue_enemy_spawn_fn(placed.enemy_types[i], placed.positions[i].x, placed.positions[i].y);
     }
 }
 
