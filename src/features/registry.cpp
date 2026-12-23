@@ -419,6 +419,8 @@ void CVideoFiltersFeature::OnSettings(const Settings& settings)
         .spell_particles = settings.spell_particles,
         .spell_geometry_polish = settings.spell_geometry_polish,
         .gi_bounce = settings.gi_bounce,
+        .character_micro_fx = settings.character_micro_fx,
+        .transition_polish = settings.transition_polish,
         .depth_of_field = settings.depth_of_field,
         .cas_sharpness = settings.cas_sharpness,
         .aa_mode = settings.aa_mode,

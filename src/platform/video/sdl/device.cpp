@@ -2448,6 +2448,7 @@ void SetPostEffects(PostEffects effects)
     effects.bloom = ClampFxLevel(effects.bloom, kMaxEffectIntensity);
     effects.depth_of_field = ClampFxLevel(effects.depth_of_field, kMaxEffectIntensity);
     effects.cinematic_vignette = ClampFxLevel(effects.cinematic_vignette, kMaxEffectIntensity);
+    effects.transition_polish = ClampFxLevel(effects.transition_polish, kMaxEffectIntensity);
     effects.cas_sharpness = core::Clamp(effects.cas_sharpness, 0, kMaxCasPercent);
     if (gpu.present.post_effects == effects)
     {
@@ -2516,6 +2517,7 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     controls.spell_geometry_polish =
         ClampFxLevel(controls.spell_geometry_polish, kMaxEffectIntensity);
     controls.gi_bounce = ClampFxLevel(controls.gi_bounce, kMaxEffectIntensity);
+    controls.character_micro_fx = ClampFxLevel(controls.character_micro_fx, kMaxEffectIntensity);
     if (gpu.present.radiance_cascades == radiance && gpu.present.soft_shadows == shadows &&
         gpu.present.light_controls == controls)
     {
@@ -3051,6 +3053,8 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
         .tex_scale_algo = SafeTextureScaleAlgo(g.present.texture_scale_algo),
         .present_linear = g.present.present_linear,
         .flash_reduction = g.present.flash_reduction,
+        .character_micro_fx = g.present.light_controls.character_micro_fx,
+        .transition_polish = g.present.post_effects.transition_polish,
         .vsync_mode = vsync,
     };
 }

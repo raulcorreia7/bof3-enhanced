@@ -2055,6 +2055,7 @@ void RunModernRenderConformanceTests()
     TestBattleOcclusionRevealAndOverdraw();
     TestZLayerIsolationAndWeather();
     TestModernShadersAndSceneDepth();
+    TestComposabilityAndMicroFxMatrix();
     TestRuntimeSimdParity();
     TestShaderHotReloadAtomicSwap();
     TestPresentationPipeline();
