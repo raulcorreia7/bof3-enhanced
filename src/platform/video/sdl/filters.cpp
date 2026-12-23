@@ -773,6 +773,13 @@ SDL_GPUTexture* ResolveSceneDepthTex(SDL_GPUCommandBuffer* cmd, bool midpoint, s
     return has_depth ? tex : EnsureDepthFallbackTex(cmd);
 }
 
+float ReactiveWorldLightScalar(const GPUContext& gpu) noexcept
+{
+    return gpu.present.flash_reduction
+               ? 0.0F
+               : EffectIntensityScalar(gpu.present.light_controls.reactive_world_light);
+}
+
 SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
                                SDL_GPUTexture* src, SDL_GPUTexture* mask, SDL_GPUTexture* light,
                                SDL_GPUTexture* depth_tex, float sun_phase, float cam_yaw,
@@ -819,7 +826,7 @@ SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
                        atmo.shaft_strength.value_or(1.0F) * shaft_mul,
                        atmo.sun_azimuth.value_or(0.0F), atmo.sun_azimuth.has_value() ? 1.0F : 0.0F},
         .shadow_params = {atmo.shadow_strength.value_or(1.0F), atmo.shadow_softness.value_or(1.0F),
-                          ao_rad, 0.0F},
+                          ao_rad, ReactiveWorldLightScalar(gpu)},
     };
     DrawFullscreenPassUbos(cmd, pipe, target, false, view.rect, inputs, &ubo,
                            static_cast<Uint32>(sizeof(ubo)), &mod_ubo,
@@ -911,7 +918,7 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
                         atmo.ao_strength.value_or(1.0F) * ao_mul, emissive_gain,
                         HasRenderMaterialOverrides() ? 1.0F : 0.0F},
         .sun_dir_pad = {std::cos(sun_az), std::sin(sun_az), has_mat_buf ? 1.0F : 0.0F,
-                        IsBattle(field.region) ? 1.0F : 0.0F},
+                        ReactiveWorldLightScalar(gpu)},
         .hdr_shadow_params = {hdr_headroom, atmo.shadow_strength.value_or(1.0F),
                               atmo.shadow_softness.value_or(1.0F), emissive_gain},
         .depth_wet_params = {wetness, has_depth ? 1.0F : 0.0F, 0.0F, 0.0F},
@@ -1617,6 +1624,7 @@ RenderPassPlan BuildSceneLightingPlan(const GPUContext& gpu, const FieldEnvironm
     const bool has_eye_candy = lc.contact_shadows != 0 || lc.pbr_micro_relief != 0 ||
                                lc.dynamic_caustics != 0 || lc.sprite_lighting != 0 ||
                                lc.gi_bounce != 0 || lc.character_micro_fx != 0 ||
+                               (lc.reactive_world_light != 0 && !gpu.present.flash_reduction) ||
                                gpu.present.post_effects.transition_polish != 0 ||
                                ((lc.spell_impact_fx != 0 || lc.spell_geometry_polish != 0) &&
                                 !gpu.present.flash_reduction);

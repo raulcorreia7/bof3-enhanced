@@ -951,6 +951,7 @@ void ClearSceneVisualEffects(Settings& settings) noexcept
     settings.gi_bounce = 0;
     settings.character_micro_fx = 0;
     settings.transition_polish = 0;
+    settings.reactive_world_light = 0;
     settings.footstep_particles = 0;
 }
 

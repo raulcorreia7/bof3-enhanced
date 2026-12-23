@@ -278,6 +278,7 @@ struct VideoConfigSnapshot
     bool flash_reduction = false;
     int character_micro_fx = 0;
     int transition_polish = 0;
+    int reactive_world_light = 0;
     int pixel_art_smoothing = 0;
     VsyncMode vsync_mode = VsyncMode::Auto;
 };
@@ -416,13 +417,14 @@ struct LightControls
     int spell_geometry_polish = 0;
     int gi_bounce = 0;
     int character_micro_fx = 0;
+    int reactive_world_light = 0;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
         return ambient_occlusion != 0 || rim_lighting != 0 || light_shafts != 0 ||
                contact_shadows != 0 || pbr_micro_relief != 0 || dynamic_caustics != 0 ||
                spell_impact_fx != 0 || sprite_lighting != 0 || spell_geometry_polish != 0 ||
-               gi_bounce != 0 || character_micro_fx != 0;
+               gi_bounce != 0 || character_micro_fx != 0 || reactive_world_light != 0;
     }
 
     bool operator==(const LightControls&) const = default;

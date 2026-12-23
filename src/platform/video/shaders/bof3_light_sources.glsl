@@ -51,7 +51,9 @@ float effectGain(uint page, int tag, inout vec3 color)
                       all(equal(uvBounds, ivec4(208, 24, 231, 47))));
         if (mesh || shard)
         {
-            float shimmer = 0.94 + 0.06 * sin(float(fragCtrl.w) * 0.21 + float(clut & 7u));
+            float time = float(fragCtrl.w);
+            float shimmer = 0.93 + 0.036 * sin(time * 0.193 + float(clut & 7u)) +
+                            0.022 * sin(time * 0.431 + 1.7) + 0.012 * sin(time * 0.719 + 0.6);
             // Light transmitted through chrysm stays violet even at white specular highlights.
             color *= vec3(0.82, 0.65, 1.0) * shimmer;
             return (shard ? 0.80 : 0.58) * smoothstep(0.28, 0.78, peak);
@@ -173,8 +175,8 @@ void applyFieldSources(uint pageKey, float tag, inout bool additive, inout vec3 
         additive = true;
         float wick = smoothstep(0.77, 0.96, color.r) * smoothstep(0.44, 0.64, color.g);
         float time = float(fragCtrl.w);
-        float flame = 0.90 + 0.055 * sin(time * 0.31) + 0.032 * sin(time * 0.73) +
-                      0.018 * sin(time * 1.47);
+        float flame = 0.90 + 0.048 * sin(time * 0.193) + 0.030 * sin(time * 0.431 + 1.1) +
+                      0.018 * sin(time * 0.719 + 2.4) + 0.010 * sin(time * 1.13 + 0.5);
         color = vec3(1.0, 0.54, 0.14) * wick * flame;
     }
     if (tag > 252.5 && tag < 253.5)
@@ -183,7 +185,8 @@ void applyFieldSources(uint pageKey, float tag, inout bool additive, inout vec3 
         float wick = smoothstep(0.60, 0.84, color.r) * smoothstep(0.27, 0.45, color.g) *
                      smoothstep(0.12, 0.30, color.r - color.b);
         float time = float(fragCtrl.w);
-        float flicker = 0.91 + 0.06 * sin(time * 0.37) + 0.03 * sin(time * 0.91);
+        float flicker = 0.91 + 0.044 * sin(time * 0.211) + 0.028 * sin(time * 0.487 + 0.9) +
+                        0.016 * sin(time * 0.823 + 2.1);
         color = vec3(1.0, 0.50, 0.11) * wick * (clut == 0x78c7u ? flicker : 0.86);
     }
     // Spectral brightmap extraction for textured campfires, braziers, torches, hearths,
@@ -212,25 +215,29 @@ void applyFieldSources(uint pageKey, float tag, inout bool additive, inout vec3 
                            smoothstep(0.22, 0.48, chroma);
         if (warmCore > 0.25)
         {
-            float flicker = 0.90 + 0.06 * sin(time * 0.31) + 0.04 * sin(time * 0.79);
+            float flicker = 0.90 + 0.046 * sin(time * 0.193) + 0.028 * sin(time * 0.431 + 1.3) +
+                            0.016 * sin(time * 0.787 + 0.7);
             additive = true;
             color = vec3(1.0, 0.48, 0.12) * (warmCore * 0.58 * flicker);
         }
         else if (magmaCore > 0.28)
         {
-            float molten = 0.88 + 0.12 * sin(time * 0.13);
+            float molten = 0.88 + 0.065 * sin(time * 0.107) + 0.035 * sin(time * 0.241 + 1.9) +
+                           0.020 * sin(time * 0.389 + 0.4);
             additive = true;
             color = vec3(1.0, 0.30, 0.06) * (magmaCore * 0.54 * molten);
         }
         else if (coolCore > 0.30)
         {
-            float shimmer = 0.94 + 0.06 * sin(time * 0.19);
+            float shimmer = 0.94 + 0.034 * sin(time * 0.157) + 0.018 * sin(time * 0.347 + 2.0) +
+                            0.010 * sin(time * 0.613 + 0.8);
             additive = true;
             color = vec3(0.45, 0.82, 1.0) * (coolCore * 0.46 * shimmer);
         }
         else if (springCore > 0.28)
         {
-            float breathe = 0.92 + 0.08 * sin(time * 0.17);
+            float breathe = 0.92 + 0.044 * sin(time * 0.131) + 0.024 * sin(time * 0.293 + 1.6) +
+                            0.012 * sin(time * 0.521 + 0.3);
             additive = true;
             color = vec3(0.42, 0.96, 0.68) * (springCore * 0.40 * breathe);
         }

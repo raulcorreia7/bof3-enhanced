@@ -1212,6 +1212,7 @@ void ApplyVideoFilters(const VideoFilterState& state)
                                    .spell_geometry_polish = state.spell_geometry_polish,
                                    .gi_bounce = state.gi_bounce,
                                    .character_micro_fx = state.character_micro_fx,
+                                   .reactive_world_light = state.reactive_world_light,
                                });
     platform::SetFieldEffects({
         .ambient_particles = state.ambient_particles,

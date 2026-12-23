@@ -161,19 +161,38 @@ vec3 particles(vec2 p, float t, int region, vec2 cam, float yaw, float aa, float
     return tint * dotShape * fade;
 }
 
+vec2 waterDomainWarp(vec2 p, float t)
+{
+    // 2-octave non-linear domain-warped flow (incommensurate drift vectors).
+    vec2 q = vec2(sin(p.y * 0.14 + t * 0.91 + cos(p.x * 0.08 - t * 0.43)),
+                  cos(p.x * 0.13 - t * 0.67 + sin(p.y * 0.09 + t * 0.51)));
+    vec2 r = p + q * 3.8;
+    return vec2(sin(r.y * 0.27 + t * 1.37 + q.x * 1.2) + sin(r.x * 0.19 - t * 0.79),
+                cos(r.x * 0.23 - t * 1.13 + q.y * 1.1) + cos(r.y * 0.16 + t * 0.63));
+}
+
 vec3 water(vec2 p, float t, vec3 base, vec2 maskToSrc)
 {
     if (min(base.g, base.b) - base.r < 0.075 || base.b < 0.23)
         return base;
-    float wave = sin(0.32 * p.y + t * 1.7 + sin(p.x * 0.10)) + sin(0.17 * p.x - t);
-    vec2 q = p + vec2(round(wave * 0.65), -1.0);
+    vec2 warp = waterDomainWarp(p, t);
+    float wave = 0.5 * (warp.x + warp.y);
+    vec2 q = p + vec2(round(warp.x * 0.52), -1.0 + round(warp.y * 0.18));
     if (surface(q).a < 0.9)
         return base;
     vec3 refracted = colorAt(q, maskToSrc);
     if (min(refracted.g, refracted.b) - refracted.r < 0.075)
         return base;
-    float caustic = smoothstep(1.56, 1.99, wave);
-    vec3 color = mix(base, refracted, 0.18) + vec3(0.09, 0.15, 0.17) * caustic;
+    // Shoreline and actor-edge damping keeps foam/refraction from crawling onto banks or sprites.
+    float bankMask = 0.25 * ((surface(p + vec2(2.0, 0.0)).a > 0.98 ? 1.0 : 0.0) +
+                             (surface(p + vec2(-2.0, 0.0)).a > 0.98 ? 1.0 : 0.0) +
+                             (surface(p + vec2(0.0, 2.0)).a > 0.98 ? 1.0 : 0.0) +
+                             (surface(p + vec2(0.0, -2.0)).a > 0.98 ? 1.0 : 0.0));
+    float caustic = smoothstep(0.62, 1.35, wave) * bankMask;
+    float fresnel = pow(clamp(0.5 + 0.5 * (warp.x * 0.48 - warp.y * 0.32), 0.0, 1.0), 5.0) *
+                    bankMask;
+    vec3 glint = min(vec3(0.075, 0.105, 0.110) * (caustic * 0.72 + fresnel * 0.55), vec3(0.11));
+    vec3 color = mix(base, refracted, 0.18 * bankMask) + glint;
     for (int i = 1; i <= 12; ++i)
     {
         float h = float(i);
