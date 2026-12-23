@@ -11,6 +11,7 @@ set(_machine_headers
     ../api/runtime/game_module.h
     game_module_loader.h
     ../api/runtime/gameplay.h
+    ../api/runtime/scaling_system.h
     ../api/runtime/scaling_math.h
     ../api/runtime/images.h
     ../api/runtime/overlay_registry.h

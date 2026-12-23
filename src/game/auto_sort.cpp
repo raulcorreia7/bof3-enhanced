@@ -40,16 +40,38 @@ static int ItemSortShouldSwap(u8 category, int32_t order, u8 left, u8 right)
     switch (order)
     {
     case HOOK_SORT_ORDER_ITEM_NORMAL:
+        if (left >= ITEM_COUNT || right >= ITEM_COUNT)
+        {
+            return 0;
+        }
         return !(g_Items[left].flags & ITEM_TARGET_BOTH) &&
                (g_Items[right].flags & ITEM_TARGET_BOTH);
     case HOOK_SORT_ORDER_ITEM_COMBAT:
+        if (left >= ITEM_COUNT || right >= ITEM_COUNT)
+        {
+            return 0;
+        }
         return !(g_Items[left].flags & ITEM_TARGET_SELECTABLE) &&
                (g_Items[right].flags & ITEM_TARGET_SELECTABLE);
     case HOOK_SORT_ORDER_WEAPON_POWER:
+        if (left >= WEAPON_COUNT || right >= WEAPON_COUNT)
+        {
+            return 0;
+        }
         return g_Weapons[left].power < g_Weapons[right].power;
     case HOOK_SORT_ORDER_ARMOR_DEFENSE:
+        if (left >= ARMOR_COUNT || right >= ARMOR_COUNT)
+        {
+            return 0;
+        }
         return g_Armors[left].power < g_Armors[right].power;
     case HOOK_SORT_ORDER_TYPE:
+        if ((category == ITEM_CATEGORY_ARMOR && (left >= ARMOR_COUNT || right >= ARMOR_COUNT)) ||
+            (category == ITEM_CATEGORY_ACCESSORY &&
+             (left >= ACCESSORY_COUNT || right >= ACCESSORY_COUNT)))
+        {
+            return 0;
+        }
         return (u8)Item_GetIcon((ItemCategory)category, left) >
                (u8)Item_GetIcon((ItemCategory)category, right);
     default:
@@ -112,7 +134,8 @@ static void SortAbilityBuffer(u8* list, unsigned count, int32_t order)
     unsigned j;
     u8 tmp;
 
-    if (order != HOOK_SORT_ORDER_AP_DESC && order != HOOK_SORT_ORDER_AP_ASC)
+    if (list == nullptr || count < 2U ||
+        (order != HOOK_SORT_ORDER_AP_DESC && order != HOOK_SORT_ORDER_AP_ASC))
     {
         return;
     }
@@ -132,7 +155,8 @@ static void SortAbilityBuffer(u8* list, unsigned count, int32_t order)
     {
         for (j = 0; j < count - 1U - i; ++j)
         {
-            if (list[j] != 0U && list[j + 1U] != 0U)
+            if (list[j] != 0U && list[j + 1U] != 0U && list[j] < ABILITY_COUNT &&
+                list[j + 1U] < ABILITY_COUNT)
             {
                 const int swap = (order == HOOK_SORT_ORDER_AP_DESC)
                                      ? (g_Abilities[list[j]].cost < g_Abilities[list[j + 1U]].cost)

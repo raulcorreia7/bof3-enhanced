@@ -810,6 +810,29 @@ void CheckDebugNoClipSetting()
     CHECK(!s.cheats.debug_noclip);
 }
 
+void CheckPartyChangeAnywhereSetting()
+{
+    Settings s{};
+    CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeOff);
+    const SettingSpec* spec = FindSetting("cheats.party_change_anywhere");
+    CHECK(spec != nullptr);
+    if (spec == nullptr)
+    {
+        return;
+    }
+    CHECK(spec->type == SettingType::Choice);
+    CHECK(spec->vanilla_off);
+    CHECK(spec->choices.size() == 3U);
+    ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Modern));
+    CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeJoined);
+    ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Vanilla));
+    CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeOff);
+    spec->set_int(s, runtime::kPartyChangeAll);
+    CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeAll);
+    ApplyVanillaSettings(s);
+    CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeOff);
+}
+
 void CheckSettingsTableDocsAndCli()
 {
     const runtime::Game test_game{
@@ -824,6 +847,7 @@ void CheckSettingsTableDocsAndCli()
     CheckHUDOptions(help_all);
     CheckSettingLookupInvariants(help_all);
     CheckDebugNoClipSetting();
+    CheckPartyChangeAnywhereSetting();
     if (const SettingSpec* ff = FindSetting("qol.fast_forward_speed");
         ff != nullptr && ff->normalize_int != nullptr)
     {

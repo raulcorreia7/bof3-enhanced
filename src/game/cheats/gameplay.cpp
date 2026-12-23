@@ -12,8 +12,11 @@
 #include "game/party_editor.h"
 #include "game/qol/hud.h"
 #include "game/qol/qol_system.h"
+#include "game/runtime_lifecycle.h"
 
+#include "qol/party_swap.h"
 #include "runtime/scaling_math.h"
+#include "runtime/scaling_system.h"
 
 #include <algorithm>
 #include <array>
@@ -144,6 +147,7 @@ void FillRewardScalingAndFlags(RewardOptions& out, const runtime::CheatFrame& fr
     out.uncapped_damage = static_cast<std::uint8_t>(frame.uncapped_damage);
     out.desert_compass = static_cast<std::uint8_t>(frame.desert_compass);
     out.debug_noclip = static_cast<std::uint8_t>(frame.debug_noclip);
+    out.party_change_anywhere = frame.party_change_anywhere;
     out.explicit_zeros = 1U;
     out.level_lock = frame.level_lock;
 }
@@ -168,12 +172,48 @@ void ApplyManagedCaps(const runtime::CheatFrame& frame)
     s_managed_caps[kCapAp].Apply(unlocked_levels, runtime::detail::kEnemyApCap);
 }
 
+void ResetGameplaySubsystems() noexcept
+{
+    CheatsReset();
+    PartyEditorReset();
+    ResetPartySwapState();
+    bof3::QolSystem::Reset();
+    ResetFeedback();
+}
+
+void ResetGameLoadedSubsystems() noexcept
+{
+    CheatsReset();
+    PartyEditorReset();
+    ResetPartySwapState();
+    QolResetTelemetry();
+}
+
+void EnsureLifecycleRegistered() noexcept
+{
+    bof3::ActiveLifecycleRegistry().Register("gameplay",
+                                             {
+                                                 .on_game_loaded = &ResetGameLoadedSubsystems,
+                                                 .on_session_reset = &ResetGameplaySubsystems,
+                                             });
+    bof3::ActiveLifecycleRegistry().Register("rewards",
+                                             {
+                                                 .on_session_reset = &Rewards_ResetRuntime,
+                                             });
+}
+
+void OnGameplayGameLoaded()
+{
+    EnsureLifecycleRegistered();
+    bof3::ActiveLifecycleRegistry().Dispatch(bof3::LifecycleEvent::GameLoaded);
+}
+
 void ApplyCheats(const runtime::CheatFrame& raw_frame)
 {
     const runtime::CheatFrame frame = IsVanillaMode() ? runtime::CheatFrame{} : raw_frame;
     CheatSetNoEncounters((frame.no_random_encounters || frame.encounter_rate_percent <= 0) ? 1 : 0);
     SetFastRunSpeed(frame.fast_run_speed_percent);
-    SetFastRun((frame.fast_run || frame.always_run) ? 1 : 0);
+    SetFastRun(frame.fast_run ? 1 : 0);
     if (frame.restore_party)
     {
         CheatRestorePartyHpAp();
@@ -205,6 +245,8 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
                 .y = y,
             });
         });
+    EnsureLifecycleRegistered();
+    Rewards_SetGameLoadedFn(&OnGameplayGameLoaded);
     Rewards_Configure(&options);
     SetHookHandlers(&Rewards_FilterValue, &Rewards_OnEvent);
     const bool hook_level_up =
@@ -353,10 +395,13 @@ void ResetGameplay()
     SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(), nullptr);
     SetFastRun(0);
     SetFastRunSpeed(runtime::kFastRunSpeedDefaultPercent);
-    CheatsReset();
-    PartyEditorReset();
-    bof3::QolSystem::Reset();
-    ResetFeedback();
+    EnsureLifecycleRegistered();
+    bof3::ActiveLifecycleRegistry().Dispatch(bof3::LifecycleEvent::SessionReset);
+}
+
+bool SwapPartySlot(int slot, int char_id)
+{
+    return PartyEditorSwapSlot(slot, char_id) != 0;
 }
 
 } // namespace
@@ -383,6 +428,8 @@ runtime::Gameplay GameplayServices() noexcept
                 .mentor_name = &MentorName,
                 .read_currency = &PartyEditorReadZenny,
                 .write_currency = &PartyEditorWriteZenny,
+                .read_party_slot = &PartyEditorReadSlot,
+                .swap_party_slot = &SwapPartySlot,
             },
         .read_info_panel = &ReadInfoPanel,
         .poll_notice = &PollNotice,

@@ -891,6 +891,28 @@ struct Fsm
         return true;
     }
 
+    constexpr bool RollbackPending(bool in_dev_area) noexcept
+    {
+        if (phase != Phase::Transitioning)
+        {
+            if (!in_dev_area && phase != Phase::Inactive)
+            {
+                Reset();
+                return true;
+            }
+            return false;
+        }
+        if (!in_dev_area || prev_phase == Phase::Inactive || prev_phase == Phase::Transitioning)
+        {
+            Reset();
+            return true;
+        }
+        phase = prev_phase;
+        next_phase = prev_phase;
+        ctx.target_room_id = ctx.active_room_id;
+        return true;
+    }
+
     [[nodiscard]] constexpr bool InvariantsHold() const noexcept
     {
         switch (phase)
@@ -1027,10 +1049,22 @@ struct EntryBlockerSnapshot
     constexpr void Clear() noexcept { *this = {}; }
 };
 
+enum class PendingActionKind : std::uint8_t
+{
+    None = 0,
+    Warp,
+    Encounter,
+    Formation,
+    Join,
+    Remove,
+    Return,
+};
+
 struct DevRoomStateMachine
 {
     bool enabled = false;
     bool menu_transition_armed = false;
+    PendingActionKind pending_kind = PendingActionKind::None;
     Fsm fsm{};
     MapBuildState map_state = MapBuildState::Unbuilt;
     BattlePreviewState battle_preview_state = BattlePreviewState::Inactive;
@@ -1047,6 +1081,30 @@ struct DevRoomStateMachine
     constexpr void ArmMenuTransition() noexcept { menu_transition_armed = true; }
 
     constexpr void DisarmMenuTransition() noexcept { menu_transition_armed = false; }
+
+    constexpr void SetPendingKind(PendingActionKind kind) noexcept { pending_kind = kind; }
+
+    constexpr void ClearPendingKind() noexcept { pending_kind = PendingActionKind::None; }
+
+    // Single authorization predicate shared by world-entry guards and area preparation.
+    [[nodiscard]] constexpr bool IsEntryAuthorized() const noexcept
+    {
+        return menu_transition_armed || fsm.IsInDevRoom() || fsm.phase == Phase::Transitioning ||
+               pending_kind == PendingActionKind::Return;
+    }
+
+    // Rolls back a timed-out queued transition, returning true if entry blockers must be restored.
+    constexpr bool RollbackPending(bool in_dev_area) noexcept
+    {
+        const bool had_blockers = entry_blockers.captured;
+        const bool was_transition =
+            fsm.phase == Phase::Transitioning || pending_kind == PendingActionKind::Return ||
+            pending_kind == PendingActionKind::Warp || menu_transition_armed;
+        pending_kind = PendingActionKind::None;
+        menu_transition_armed = false;
+        (void)fsm.RollbackPending(in_dev_area);
+        return had_blockers || (was_transition && !in_dev_area);
+    }
 
     // Dev Room is strictly menu-only regardless of whether `enabled` / `developer_mode` is set.
     [[nodiscard]] constexpr bool CanEnterAreaFromWorld(int area_id) const noexcept
@@ -1142,6 +1200,7 @@ struct DevRoomStateMachine
     {
         fsm.Reset();
         menu_transition_armed = false;
+        pending_kind = PendingActionKind::None;
         map_state = MapBuildState::Unbuilt;
         battle_preview_state = BattlePreviewState::Inactive;
         battle_preview_ticks = 0;

@@ -1697,7 +1697,6 @@ def scale_enemy_ability(
     if val <= 0 or tier == Tier.SCRIPTED:
         return val
     eff_t, skip_lvl = effective_tier(tier, boss_mode)
-    boss = is_boss_tier(tier)
     out = val
     scaled = (
         (not skip_lvl)
@@ -1711,18 +1710,7 @@ def scale_enemy_ability(
         )
     if world_tier != 0:
         wt = eval_world_tier_profile(world_tier, target_lvl, MAX_LEVEL_UNLOCKED)
-        boss_dt = (
-            (1.0 + BOSS_DT_OFF_BONUS * min(world_tier, WORLD_TIER_MAX))
-            if (boss and boss_mode == BOSS_SCALING_TIERED and world_tier > 0)
-            else 1.0
-        )
-        out = int(eval_curve_factor(out, float(wt["ability"]) * boss_dt, DAMAGE_CAP_UNCAPPED))
-    if boss and (scaled or world_tier > 0):
-        press = CURVE_PROFILES[curve_id].boss_pressure * (
-            OVERDRIVE_BOSS_PRESSURE_MULT if heroic_boost_active(curve_id, overdrive) else 1.0
-        )
-        if press > 1.0:
-            out = int(eval_curve_factor(out, press, DAMAGE_CAP_UNCAPPED))
+        out = int(eval_curve_factor(out, float(wt["ability"]), DAMAGE_CAP_UNCAPPED))
     return out
 
 
@@ -1771,6 +1759,174 @@ def compute_reinforcements(pack_mode: int, world_tier: int) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Deferred composable ScalingSystem / ScalingPlan (1:1 mirror of scaling_system.h)
+# ---------------------------------------------------------------------------
+
+
+class ScalingDomain:
+    NONE = 0
+    BASE_TIER = 1 << 0
+    BOSS_PRESSURE = 1 << 1
+    STAT_AXIS = 1 << 2
+    CURVE_EDGE = 1 << 3
+    FORMATION = 1 << 4
+    ELEMENTAL = 1 << 5
+    TRIAGE = 1 << 6
+    CRIT = 1 << 7
+    ECONOMY_CURVE = 1 << 8
+    DIFFICULTY_BONUS = 1 << 9
+
+
+class OutcomeKind:
+    DAMAGE = 0
+    HEAL = 1
+    ABSORBED_ELEMENT = 2
+    RESTORE_AP = 3
+    ECONOMY = 4
+    REWARD = 5
+    STAT = 6
+    REGEN = 7
+    HAZARD = 8
+
+
+@dataclass(frozen=True)
+class ScalingContext:
+    curve: int = 0
+    world_tier: int = 0
+    boss_scaling_mode: int = 0
+    overdrive_scaling: bool = False
+    extra_edge_pct: int = 0
+    comeback_pct: int = 0
+    party_avg_level: int = 0
+    max_level: int = 99
+    formation: int = 0
+    magic_int_scaling: int = 0
+    skill_pwr_scaling: int = 0
+    healing_int_scaling: int = 0
+    monster_level_scaling: int = 0
+
+
+@dataclass(frozen=True)
+class ScalingPlan:
+    base_value: int = 0
+    outcome: int = OutcomeKind.DAMAGE
+    is_party: bool = False
+    enemy_stats_scaled: bool = False
+    base_tier_mult: float = 1.0
+    boss_pressure_mult: float = 1.0
+    stat_ratio_mult: float = 1.0
+    curve_edge_mult: float = 1.0
+    formation_mult: float = 1.0
+    elemental_mult: float = 1.0
+    triage_mult: float = 1.0
+    crit_mult: float = 1.0
+    flat_bonus: int = 0
+    min_floor: int = 1
+    max_ceiling: int = DAMAGE_CAP_UNCAPPED
+    applied_domains: int = 0
+
+    def _with_slot(self, domain: int, field_name: str, mult: float) -> ScalingPlan:
+        if (self.applied_domains & domain) != 0 or mult < 0.0:
+            return self
+        return ScalingPlan(
+            **{
+                **self.__dict__,
+                field_name: float(mult),
+                "applied_domains": self.applied_domains | domain,
+            }
+        )
+
+    def with_base_tier(self, mult: float) -> ScalingPlan:
+        if self.outcome == OutcomeKind.ABSORBED_ELEMENT or self.enemy_stats_scaled:
+            return self
+        return self._with_slot(ScalingDomain.BASE_TIER, "base_tier_mult", mult)
+
+    def with_boss_pressure(self, mult: float) -> ScalingPlan:
+        if self.outcome == OutcomeKind.ABSORBED_ELEMENT or self.enemy_stats_scaled:
+            return self
+        return self._with_slot(ScalingDomain.BOSS_PRESSURE, "boss_pressure_mult", mult)
+
+    def with_stat_axis(self, mult: float) -> ScalingPlan:
+        if self.outcome == OutcomeKind.ABSORBED_ELEMENT:
+            return self
+        return self._with_slot(ScalingDomain.STAT_AXIS, "stat_ratio_mult", mult)
+
+    def with_curve_edge(self, mult: float) -> ScalingPlan:
+        if self.outcome == OutcomeKind.ABSORBED_ELEMENT:
+            return self
+        return self._with_slot(ScalingDomain.CURVE_EDGE, "curve_edge_mult", mult)
+
+    def with_formation(self, mult: float) -> ScalingPlan:
+        if self.outcome == OutcomeKind.ABSORBED_ELEMENT:
+            return self
+        return self._with_slot(ScalingDomain.FORMATION, "formation_mult", mult)
+
+    def with_elemental(self, mult: float) -> ScalingPlan:
+        return self._with_slot(ScalingDomain.ELEMENTAL, "elemental_mult", mult)
+
+    def with_triage(self, mult: float) -> ScalingPlan:
+        if not self.is_party or self.outcome != OutcomeKind.HEAL:
+            return self
+        return self._with_slot(ScalingDomain.TRIAGE, "triage_mult", mult)
+
+    def with_crit(self, mult: float) -> ScalingPlan:
+        if self.outcome != OutcomeKind.DAMAGE:
+            return self
+        return self._with_slot(ScalingDomain.CRIT, "crit_mult", mult)
+
+    def with_economy_curve(self, mult: float) -> ScalingPlan:
+        if self.outcome != OutcomeKind.ECONOMY:
+            return self
+        return self._with_slot(ScalingDomain.ECONOMY_CURVE, "curve_edge_mult", mult)
+
+    def with_difficulty_bonus(self, mult: float) -> ScalingPlan:
+        if self.outcome != OutcomeKind.REWARD:
+            return self
+        return self._with_slot(ScalingDomain.DIFFICULTY_BONUS, "crit_mult", mult)
+
+    def with_flat_bonus(self, bonus: int) -> ScalingPlan:
+        return ScalingPlan(**{**self.__dict__, "flat_bonus": int(bonus)})
+
+    def with_clamp(self, floor_val: int, ceil_val: int) -> ScalingPlan:
+        return ScalingPlan(
+            **{**self.__dict__, "min_floor": int(floor_val), "max_ceiling": int(ceil_val)}
+        )
+
+
+class ScalingSystem:
+    @staticmethod
+    def should_route_to_heal(outcome: int) -> bool:
+        return outcome in (OutcomeKind.HEAL, OutcomeKind.RESTORE_AP)
+
+    @staticmethod
+    def resolve_once(plan: ScalingPlan) -> int:
+        if plan.base_value == 0 and plan.flat_bonus == 0:
+            return 0
+        negative = plan.base_value < 0
+        ceiling = plan.max_ceiling if plan.max_ceiling > 0 else DAMAGE_CAP_UNCAPPED
+        abs_base = float(min(abs(plan.base_value), ceiling))
+        product = (
+            abs_base
+            * plan.base_tier_mult
+            * plan.boss_pressure_mult
+            * plan.stat_ratio_mult
+            * plan.curve_edge_mult
+            * plan.formation_mult
+            * plan.elemental_mult
+            * plan.triage_mult
+            * plan.crit_mult
+            + float(plan.flat_bonus)
+        )
+        if not np.isfinite(product) or product <= 0.0:
+            return 0
+        if product >= float(ceiling):
+            return -ceiling if negative else ceiling
+        # Match std::llround halfway-away-from-zero semantics for positive product.
+        rounded = max(plan.min_floor, min(ceiling, int(np.floor(product + 0.5))))
+        return -rounded if negative else rounded
+
+
+# ---------------------------------------------------------------------------
 # 1. Exact parity check against docs/simulations/scaling_matrix.csv
 # ---------------------------------------------------------------------------
 
@@ -1791,7 +1947,7 @@ def _eval_item_dmg(
             k_mod,
             True,
             cid,
-            False,
+            od,
         )[0]
     )
     sc_v = int(scale_pct_round_pos(120, b_pct, DAMAGE_CAP_UNCAPPED))
@@ -1810,6 +1966,7 @@ def _eval_item_heal(
     cid: int,
     dt_heal: float,
     triage: int,
+    od: bool = False,
 ) -> int:
     amt = 150
     if max_hp > RETAIL_POOL_REF_HP:
@@ -1831,7 +1988,9 @@ def _eval_item_heal(
         )[0]
     )
     amt = int(scale_pct_round_pos(amt, ib, DAMAGE_CAP_UNCAPPED))
-    amt = int(apply_party_factor(amt, PERCENT + party_edge_pct(k_mod)))
+    edge = effective_party_edge(cid, k_mod, od)
+    if edge > 0:
+        amt = int(apply_party_factor(amt, PERCENT + edge))
     amt = int(eval_curve_factor(amt, src_mult * dt_heal, DAMAGE_CAP_UNCAPPED))
     return int(scale_pct_round_pos(amt, triage, DAMAGE_CAP_UNCAPPED))
 
@@ -2003,6 +2162,7 @@ def verify_csv_parity(csv_path: Path) -> tuple[int, int, float]:
                 cid,
                 dt_heal,
                 triage,
+                od,
             )
             ar_h = _eval_item_heal(
                 prof.item_effect_mult,
@@ -2013,6 +2173,7 @@ def verify_csv_parity(csv_path: Path) -> tuple[int, int, float]:
                 cid,
                 dt_heal,
                 triage,
+                od,
             )
 
             buff_d = int(

@@ -15,12 +15,16 @@ extern "C"
 {
 #include "engine/party/character/character.h"
 #include "engine/party/item/item.h"
+#include "sys/sched.h"
 }
 #include "formulas/calc.h"
 #include "formulas/game_canonical.h"
 #include "formulas/game_limits.h"
 #include "menu/save_data.h"
+#include "party_lineup_sync.h"
+#include "qol/party_swap.h"
 #include "runtime/scaling_math.h"
+#include "slus/data.h"
 
 #include <algorithm>
 #include <cstring>
@@ -130,15 +134,7 @@ static int IsEditableCharacter(int index)
 
 static void SyncActivePartyMirror(int index)
 {
-    const Character* src = &g_SaveData.characters[index];
-    for (int slot = 0; slot < kActivePartySlots; ++slot)
-    {
-        if (std::cmp_less(slot, g_Game.party_size) &&
-            g_Game.members[slot].character_index == (u8)index)
-        {
-            g_Game.members[slot].chr = *src;
-        }
-    }
+    bof3::PartyLineupSync::SyncMemberPreservingId(index);
 }
 
 static int IsNaturalAbilityInRange(int char_idx, u8 ability_id, int from_level_idx,
@@ -832,4 +828,36 @@ int AbilityIsOffensiveMagic(int ability_id)
 {
     const int category = AbilityScalingCategoryFor(ability_id);
     return (category == CALC_VALUE_MAGIC_ATTACK || category == CALC_VALUE_DRAGON) ? 1 : 0;
+}
+
+int PartyEditorReadSlot(int slot)
+{
+    if (slot < 0 || slot >= kActivePartySlots)
+    {
+        return -1;
+    }
+    const u8 char_id = g_SaveData.party.order[PARTY_ORDER_FIELD][slot];
+    return char_id == CHAR_ID_BLANK ? -1 : static_cast<int>(char_id);
+}
+
+int PartyEditorSwapSlot(int slot, int char_id)
+{
+    if (slot < 0 || slot >= kActivePartySlots || char_id < 0 || char_id >= CHAR_ID_SLOT_COUNT)
+    {
+        return 0;
+    }
+    bof3::PartyTriple field_order{};
+    bof3::PartyTriple battle_order{};
+    for (int i = 0; i < kActivePartySlots; ++i)
+    {
+        field_order[static_cast<std::size_t>(i)] = g_SaveData.party.order[PARTY_ORDER_FIELD][i];
+        battle_order[static_cast<std::size_t>(i)] = g_SaveData.party.order[PARTY_ORDER_BATTLE][i];
+    }
+    if (!bof3::ApplyPartyOrderSwap(field_order, battle_order, slot, static_cast<u8>(char_id)))
+    {
+        return 0;
+    }
+    const bool in_battle = g_GameMode == GAME_MODE_BATTLE;
+    (void)bof3::PartyLineupSync::FlushAndRebuild(field_order, battle_order, in_battle);
+    return 1;
 }
