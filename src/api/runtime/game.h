@@ -1,6 +1,6 @@
 #pragma once
 
-#include "console/cdrom/disc.h"
+#include "console/cdrom/disc_catalog.h"
 
 #include "runtime/dev_room.h"
 #include "runtime/gameplay.h"

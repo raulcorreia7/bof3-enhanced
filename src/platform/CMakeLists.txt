@@ -133,19 +133,7 @@ endif()
 if(WIN32 AND NOT MSVC)
     target_compile_options(bof3_frontend PRIVATE -Wno-array-bounds)
 endif()
-if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-    target_precompile_headers(
-        bof3_frontend
-        PRIVATE
-            "$<$<COMPILE_LANGUAGE:CXX>:<algorithm>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<array>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<cmath>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<cstdint>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<span>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<string>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<vector>>"
-    )
-endif()
+bof3_enable_stl_pch(bof3_frontend <chrono> <cmath>)
 
 add_library(bof3_post_filters STATIC video/sdl/filters.cpp)
 target_link_libraries(
@@ -161,6 +149,7 @@ target_include_directories(bof3_post_filters PUBLIC "${PROJECT_SOURCE_DIR}/src")
 add_library(bof3_tex_upscale STATIC video/tex_upscale.cpp)
 target_link_libraries(bof3_tex_upscale PUBLIC bof3_frontend PRIVATE bof3_warnings)
 target_include_directories(bof3_tex_upscale PUBLIC "${PROJECT_SOURCE_DIR}/src")
+bof3_reuse_pch(bof3_stl_pch bof3_post_filters bof3_tex_upscale)
 
 if(BOF3_ENHANCED AND ((BOF3_PK4 AND TARGET libzip::zip) OR BOF3_ANDROID_APP))
     if(NOT TARGET libzip::zip)

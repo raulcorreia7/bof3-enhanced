@@ -31,6 +31,7 @@
 #include "engine/worker.h"
 #include "features/achievements/client.h"
 #include "features/achievements/probe.h"
+#include "features/cheats/cheat_settings.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
 #include "platform/video/hdr_color.h"
@@ -38,6 +39,7 @@
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
 #include "platform/window/host.h"
+#include "runtime/gameplay.h"
 #ifdef BOF3_HAS_HTTP
   #include "platform/net/http_client.h"
 #endif

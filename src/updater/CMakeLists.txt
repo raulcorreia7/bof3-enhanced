@@ -31,3 +31,4 @@ target_include_directories(bof3_updater PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_include_directories(
     bof3_updater SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2"
 )
+bof3_enable_stl_pch(bof3_updater <chrono>)

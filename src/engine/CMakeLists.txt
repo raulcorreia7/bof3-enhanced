@@ -137,18 +137,13 @@ if(ENHANCED_HAS_SDL)
     )
     target_compile_definitions(bof3_engine PUBLIC ENGINE_HAS_SDL=1)
 endif()
-if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-    target_precompile_headers(
-        bof3_engine
-        PRIVATE
-            "$<$<COMPILE_LANGUAGE:CXX>:<algorithm>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<cstdint>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<memory>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<string>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<string_view>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<vector>>"
-    )
-endif()
+bof3_enable_stl_pch(
+    bof3_engine
+    <chrono>
+    "api/runtime/gameplay.h"
+    "base/log.h"
+    "engine/settings/options.h"
+)
 
 if(BOF3_PK4 AND BOF3_ENHANCED)
     target_sources(

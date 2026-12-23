@@ -1,4 +1,5 @@
 #include "console/cdrom/disc.h"
+#include "console/cdrom/disc_catalog.h"
 
 #include "base/arena.h"
 #include "base/endian.h"
@@ -33,7 +34,7 @@ namespace
 {
 constexpr std::uint32_t kVolumeDescriptorLba = 16;
 constexpr std::uint32_t kModeOffset = 15;
-constexpr std::uint8_t kMode2 = 2;
+constexpr std::uint8_t kCueMode2 = 2;
 constexpr std::array<std::uint8_t, 7> kPrimaryDescriptor = {1, 'C', 'D', '0', '0', '1', 1};
 constexpr std::uint32_t kRootRecordOffset = 156;
 
@@ -104,7 +105,7 @@ public:
     {
         RawSector scratch{};
         const auto raw = SectorView(kVolumeDescriptorLba, scratch);
-        if (raw.size() != kRawSectorSize || raw[kModeOffset] != kMode2 ||
+        if (raw.size() != kRawSectorSize || raw[kModeOffset] != kCueMode2 ||
             !std::ranges::equal(raw.first(kSectorSync.size()), kSectorSync) ||
             std::memcmp(raw.data() + kSectorDataOffset, kPrimaryDescriptor.data(),
                         kPrimaryDescriptor.size()) != 0)

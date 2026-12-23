@@ -43,6 +43,16 @@ inline constexpr int kPostBattleRecoveryRevive = 2;
 inline constexpr int kPostBattleRecoveryReviveCleanse = 3;
 inline constexpr int kPostBattleRecoveryFull = 4;
 
+// Random-roll mode selected in settings. The machine layer maps it to the
+// platform RNG backend so engine code never needs the psx RNG headers.
+enum class RngMode : std::uint8_t
+{
+    Original = 0,
+    Modern = 1,
+    Lucky = 2,
+    RawModern = 3,
+};
+
 inline constexpr std::size_t kPartyEditorNameMax = 16U;
 
 struct CharacterSnapshot

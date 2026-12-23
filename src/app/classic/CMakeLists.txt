@@ -41,7 +41,7 @@ target_link_libraries(
         bof3_warnings
 )
 
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT _bof3_fast_ld_name STREQUAL "wild")
     set(_classic_engine_map "$<TARGET_FILE:bof3-classic>.map")
     target_link_options(bof3-classic PRIVATE "LINKER:-Map,${_classic_engine_map}")
 endif()

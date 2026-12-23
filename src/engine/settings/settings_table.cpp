@@ -7,10 +7,9 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_meta.h"
-#include "features/cheats/cheats.h"
+#include "features/cheats/cheat_settings.h"
 #include "platform/video/hdr_color.h"
 #include "platform/video/video.h"
-#include "runtime/machine.h"
 
 #include <algorithm>
 #include <array>
@@ -158,7 +157,6 @@ constexpr int kPresetMasterPenaltyRetail = 0;
 constexpr int kPresetMasterPenaltyHalf = 1;
 constexpr int kPresetMasterPenaltyNone = 2;
 constexpr int kPresetLevelingBoost = 200;
-constexpr int kPresetOverScalingOffset = 2;
 
 struct GameplayPresetSpec
 {

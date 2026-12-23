@@ -1,5 +1,7 @@
 #pragma once
 
+#include "console/cdrom/disc_catalog.h" // IWYU pragma: export
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -43,21 +45,6 @@ struct DiscCacheStats
     }
 };
 
-struct DiscCatalogEntry
-{
-    std::string_view path;
-    std::uint32_t lba;
-    std::uint32_t size;
-    std::string_view sha1;
-    bool raw_xa;
-};
-
-struct DiscCatalog
-{
-    std::string_view serial;
-    std::span<const DiscCatalogEntry> files;
-};
-
 struct DiscFile
 {
     std::uint32_t lba;
@@ -81,14 +68,6 @@ public:
     virtual std::size_t ReadAt(std::string_view path, std::uint64_t offset,
                                std::span<std::uint8_t> out) = 0;
     [[nodiscard]] virtual std::string Describe() const = 0;
-};
-
-// Checked replacements for disc data also compiled into native overlays.
-// Each byte view lives as long as its mounted archive.
-struct NativeAsset
-{
-    std::uint32_t key = 0;
-    std::span<const std::uint8_t> bytes{};
 };
 
 class IDiscSource

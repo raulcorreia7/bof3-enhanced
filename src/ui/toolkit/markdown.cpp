@@ -27,7 +27,7 @@ namespace ui
 namespace
 {
 
-constexpr float kHalf = 0.5F;
+constexpr float kMarkdownHalf = 0.5F;
 constexpr float kDouble = 2.0F;
 constexpr float kMinBaseFontPx = 8.0F;
 constexpr float kMinCodeFontPx = 9.0F;
@@ -999,7 +999,7 @@ private:
             const float box_sz = std::max(kTaskBoxMinPx, font_px * kTaskBoxScale);
             m_out.runs.push_back(MdLayoutRun{.kind = MdRunKind::TaskBox,
                                              .x = gutter_x,
-                                             .y_offset = (line_h - box_sz) * kHalf,
+                                             .y_offset = (line_h - box_sz) * kMarkdownHalf,
                                              .w = box_sz,
                                              .h = box_sz,
                                              .checked = blk.task_checked});
@@ -1168,7 +1168,7 @@ private:
         const float col_x = static_cast<float>(col) * col_w;
         if (align == MdAlign::Center)
         {
-            return col_x + ((col_w - text_w) * kHalf);
+            return col_x + ((col_w - text_w) * kMarkdownHalf);
         }
         if (align == MdAlign::Right)
         {
@@ -1289,7 +1289,8 @@ void DrawImageRun(const ui::Canvas& canvas, const core::Rect& dst, const Markdow
     const std::string fit = ui::FitUIText(
         canvas, label, run.font_px, std::max(kMinCellWidthPx, dst.W() - (kImageTextPadX * kDouble)),
         theme, false);
-    ui::DrawUIText(canvas, {dst.x0 + kImageTextPadX, dst.y0 + ((dst.H() - run.font_px) * kHalf)},
+    ui::DrawUIText(canvas,
+                   {dst.x0 + kImageTextPadX, dst.y0 + ((dst.H() - run.font_px) * kMarkdownHalf)},
                    run.font_px, theme.text_muted, 1.0F, fit, theme, false);
 }
 

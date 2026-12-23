@@ -1,6 +1,6 @@
 #pragma once
 
-#include "console/pad_bits.h"
+#include "console/pad_bits.h" // IWYU pragma: export
 
 #include "base/geometry.h"
 

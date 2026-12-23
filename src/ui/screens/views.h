@@ -27,6 +27,7 @@ class TouchPadController;
 
 namespace runtime
 {
+struct DevRoomHUDSnapshot;
 
 inline constexpr float kNtscVBlankHz = 59.94F;
 inline constexpr float kPalVBlankHz = 50.0F;

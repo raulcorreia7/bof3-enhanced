@@ -30,12 +30,13 @@ void GPURegisters::SetTexpageMode(const VideoTexpageMode& mode) noexcept
 {
     constexpr unsigned kTexYShift = 4U;
     constexpr unsigned kSemiShift = 5U;
-    constexpr unsigned kBppShift = 7U;
+    constexpr unsigned kVideoBppShift = 7U;
     constexpr std::uint32_t kMask4 = 0xFU;
     constexpr std::uint32_t kMask2 = 0x3U;
-    cur_tpage = static_cast<std::uint16_t>(
-        (mode.tex_x & kMask4) | ((mode.tex_y & 1U) << kTexYShift) |
-        ((mode.semi_transparency & kMask2) << kSemiShift) | ((mode.bpp & kMask2) << kBppShift));
+    cur_tpage =
+        static_cast<std::uint16_t>((mode.tex_x & kMask4) | ((mode.tex_y & 1U) << kTexYShift) |
+                                   ((mode.semi_transparency & kMask2) << kSemiShift) |
+                                   ((mode.bpp & kMask2) << kVideoBppShift));
     dither_flag = (mode.dither & 1U) != 0U;
     tex_flip_x = mode.tex_flip_x != 0U;
     tex_flip_y = mode.tex_flip_y != 0U;
@@ -44,7 +45,7 @@ void GPURegisters::SetTexpageMode(const VideoTexpageMode& mode) noexcept
 void GPURegisters::SetTextureWindow(unsigned int mask_x, unsigned int mask_y, unsigned int off_x,
                                     unsigned int off_y) noexcept
 {
-    constexpr unsigned kByteShift = 8U;
+    constexpr unsigned kVideoByteShift = 8U;
     constexpr unsigned kHalfWordShift = 16U;
     constexpr unsigned kTopByteShift = 24U;
     constexpr unsigned kMask5 = 0x1FU;
@@ -53,7 +54,8 @@ void GPURegisters::SetTextureWindow(unsigned int mask_x, unsigned int mask_y, un
     const auto my = static_cast<std::uint8_t>(~((mask_y & kMask5) * kStep));
     const auto ox = static_cast<std::uint8_t>(((off_x & mask_x) & kMask5) * kStep);
     const auto oy = static_cast<std::uint8_t>(((off_y & mask_y) & kMask5) * kStep);
-    cur_twin = static_cast<std::uint32_t>(mx) | (static_cast<std::uint32_t>(my) << kByteShift) |
+    cur_twin = static_cast<std::uint32_t>(mx) |
+               (static_cast<std::uint32_t>(my) << kVideoByteShift) |
                (static_cast<std::uint32_t>(ox) << kHalfWordShift) |
                (static_cast<std::uint32_t>(oy) << kTopByteShift);
 }

@@ -34,15 +34,15 @@ namespace runtime
 {
 namespace
 {
-constexpr std::size_t kMaxPathChars = 512U;
+constexpr std::size_t kContentMaxPathChars = 512U;
 constexpr std::size_t kMaxManifestEntries = 256U;
 constexpr std::size_t kMaxIDChars = 64U;
 constexpr std::size_t kMaxRevisionChars = 128U;
 constexpr std::size_t kMaxStateBytes = 16UZ * 1024UZ * 1024UZ;
 constexpr std::size_t kMaxBackupState = 16UZ * 1024UZ * 1024UZ;
 constexpr std::size_t kMaxStateFiles = 65536U;
-constexpr std::size_t kSHA256HexChars = 64U;
-constexpr unsigned char kMinPrintableAscii = 0x20U;
+constexpr std::size_t kContentSHA256HexChars = 64U;
+constexpr unsigned char kContentMinPrintableAscii = 0x20U;
 
 std::string SHA256Text(std::string_view text)
 {
@@ -89,14 +89,15 @@ bool ValidRelativePart(std::string_view part) noexcept
                                [](char ch) noexcept
                                {
                                    const auto uch = static_cast<unsigned char>(ch);
-                                   return uch >= kMinPrintableAscii && ch != '<' && ch != '>' &&
-                                          ch != '"' && ch != '|' && ch != '?' && ch != '*';
+                                   return uch >= kContentMinPrintableAscii && ch != '<' &&
+                                          ch != '>' && ch != '"' && ch != '|' && ch != '?' &&
+                                          ch != '*';
                                });
 }
 
 bool SafeRelativePath(std::string_view path) noexcept
 {
-    if (path.empty() || path.size() > kMaxPathChars || path.front() == '/' ||
+    if (path.empty() || path.size() > kContentMaxPathChars || path.front() == '/' ||
         path.find('\\') != std::string_view::npos || path.find(':') != std::string_view::npos ||
         path.find('\0') != std::string_view::npos)
     {
@@ -126,18 +127,18 @@ bool IsProtectedContentPath(std::string_view path) noexcept
     const std::string lower = core::LowerAscii(path);
     const std::size_t slash = lower.find('/');
     const std::string_view first = std::string_view(lower).substr(0U, slash);
-    constexpr std::array<std::string_view, 4> kProtectedDirs = {"saves", "states", "crashes",
-                                                                "mod-storage"};
-    if (std::ranges::find(kProtectedDirs, first) != kProtectedDirs.end())
+    constexpr std::array<std::string_view, 4> kContentProtectedDirs = {"saves", "states", "crashes",
+                                                                       "mod-storage"};
+    if (std::ranges::find(kContentProtectedDirs, first) != kContentProtectedDirs.end())
     {
         return true;
     }
-    constexpr std::array<std::string_view, 11> kProtectedFiles = {
+    constexpr std::array<std::string_view, 11> kContentProtectedFiles = {
         "bof3.toml",          "portable.txt",      "bof3.log",      "bof3.previous.log",
         "content-state.toml", "update-check.txt",  "bof3-enhanced", "bof3-enhanced.exe",
         "bof3-launcher",      "bof3-launcher.exe", "game.so"};
     if (slash == std::string_view::npos &&
-        std::ranges::find(kProtectedFiles, lower) != kProtectedFiles.end())
+        std::ranges::find(kContentProtectedFiles, lower) != kContentProtectedFiles.end())
     {
         return true;
     }
@@ -191,7 +192,7 @@ bool ValidRevision(std::string_view revision) noexcept
     return !revision.empty() && revision.size() <= kMaxRevisionChars &&
            std::ranges::none_of(
                revision, [](char c) noexcept
-               { return static_cast<unsigned char>(c) < kMinPrintableAscii || c == '\0'; });
+               { return static_cast<unsigned char>(c) < kContentMinPrintableAscii || c == '\0'; });
 }
 
 bool ValidChannel(std::string_view channel) noexcept
@@ -296,7 +297,7 @@ bool ParseFileSource(const toml::table& table, ContentFileSource& source, std::s
         error = std::format("registered content file URL must be HTTPS: {}", *url);
         return false;
     }
-    if (!core::IsHexDigest(*sha, kSHA256HexChars, true))
+    if (!core::IsHexDigest(*sha, kContentSHA256HexChars, true))
     {
         error = std::format("registered content file {} has an invalid sha256", *path);
         return false;
@@ -429,7 +430,7 @@ bool ParseEntrySource(const toml::table& table, ContentEntry& entry, std::string
         error = std::format("content entry {} URL must be HTTPS", entry.id);
         return false;
     }
-    if (!core::IsHexDigest(*sha, kSHA256HexChars, true))
+    if (!core::IsHexDigest(*sha, kContentSHA256HexChars, true))
     {
         error = std::format("content entry {} has an invalid sha256", entry.id);
         return false;
@@ -504,7 +505,7 @@ bool VerifyInstalledEntry(const ContentInstalledEntry& entry,
     for (const auto& file : entry.files)
     {
         if (!SafeRelativePath(file.path) || IsProtectedContentPath(file.path) ||
-            !core::IsHexDigest(file.sha256, kSHA256HexChars, true))
+            !core::IsHexDigest(file.sha256, kContentSHA256HexChars, true))
         {
             return false;
         }
@@ -527,7 +528,7 @@ bool ParseStateFileRecord(const toml::table& file_table, const std::string& entr
     const auto size = TOMLSize(file_table, "size");
     const auto sha = TOMLString(file_table, "sha256");
     if (!path || !size || !sha || !SafeRelativePath(*path) || IsProtectedContentPath(*path) ||
-        !core::IsHexDigest(*sha, kSHA256HexChars, true) || !seen.insert(*path).second)
+        !core::IsHexDigest(*sha, kContentSHA256HexChars, true) || !seen.insert(*path).second)
     {
         error = std::format("content state entry {} has invalid file record", entry_id);
         return false;
@@ -585,7 +586,7 @@ bool ParseStateEntry(const toml::table& table, ContentInstalledEntry& entry, std
     entry.root = *parsed_root;
     entry.source_digest = digest ? NormalizeSha(*digest) : std::string{};
     if (!entry.source_digest.empty() &&
-        !core::IsHexDigest(entry.source_digest, kSHA256HexChars, true))
+        !core::IsHexDigest(entry.source_digest, kContentSHA256HexChars, true))
     {
         error = std::format("content state entry {} has invalid source digest", *id);
         return false;
@@ -605,7 +606,7 @@ bool SerializeState(const ContentState& state, std::string& output, std::string&
     {
         if (!ValidID(entry.id) || !ValidRevision(entry.revision) ||
             (!entry.source_digest.empty() &&
-             !core::IsHexDigest(entry.source_digest, kSHA256HexChars, true)))
+             !core::IsHexDigest(entry.source_digest, kContentSHA256HexChars, true)))
         {
             error = "cannot write invalid content state entry";
             return false;
@@ -619,7 +620,7 @@ bool SerializeState(const ContentState& state, std::string& output, std::string&
         for (const auto& file : entry.files)
         {
             if (!SafeRelativePath(file.path) || IsProtectedContentPath(file.path) ||
-                !core::IsHexDigest(file.sha256, kSHA256HexChars, true))
+                !core::IsHexDigest(file.sha256, kContentSHA256HexChars, true))
             {
                 error = "cannot write invalid content state file record";
                 return false;
@@ -1416,7 +1417,7 @@ bool AppendFileJobs(const ContentEntry& entry, bool custom_source,
     for (const auto& file : entry.files)
     {
         if (!ValidContentURL(file.url, custom_source) || file.size > kMaxContentDownloadBytes ||
-            !core::IsHexDigest(file.sha256, kSHA256HexChars, true))
+            !core::IsHexDigest(file.sha256, kContentSHA256HexChars, true))
         {
             error = std::format("content entry {} has an invalid source", entry.id);
             return false;
@@ -1436,7 +1437,7 @@ bool AppendSingleJob(const ContentEntry& entry, bool custom_source,
                      std::string& error)
 {
     if (!ValidContentURL(entry.url, custom_source) || entry.size > kMaxContentDownloadBytes ||
-        !core::IsHexDigest(entry.sha256, kSHA256HexChars, true) || entry.size == 0U)
+        !core::IsHexDigest(entry.sha256, kContentSHA256HexChars, true) || entry.size == 0U)
     {
         error = std::format("content entry {} has an invalid source", entry.id);
         return false;

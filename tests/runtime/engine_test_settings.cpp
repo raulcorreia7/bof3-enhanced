@@ -15,7 +15,6 @@
 #include "platform/video/video.h"
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
-#include "runtime/machine.h"
 #include "runtime/scaling_math.h"
 #include "ui/screens/overlay.h"
 

@@ -36,13 +36,13 @@ namespace platform::net
 
 namespace
 {
-constexpr std::string_view kHttpsPrefix = "https://";
+constexpr std::string_view kTransportHttpsPrefix = "https://";
 constexpr std::string_view kHTTPPrefix = "http://";
 constexpr std::string_view kSftpPrefix = "sftp://";
 constexpr std::string_view kFilePrefix = "file://";
 constexpr unsigned kMaxPort = 65535U;
 
-[[nodiscard]] bool HasForbiddenChars(std::string_view text) noexcept
+[[nodiscard]] bool TransportHasForbiddenChars(std::string_view text) noexcept
 {
     constexpr unsigned char kMinPrintable = 0x21U;
     constexpr unsigned char kMaxPrintable = 0x7EU;
@@ -54,7 +54,7 @@ constexpr unsigned kMaxPort = 65535U;
                                });
 }
 
-[[nodiscard]] bool IsBlockedPercentPair(char h1, char h2) noexcept
+[[nodiscard]] bool TransportIsBlockedPercentPair(char h1, char h2) noexcept
 {
     const auto lower = [](char c) noexcept -> char
     { return (c >= 'A' && c <= 'F') ? static_cast<char>(c - 'A' + 'a') : c; };
@@ -63,11 +63,11 @@ constexpr unsigned kMaxPort = 65535U;
     return (a == '2' && (b == 'e' || b == 'f')) || (a == '5' && b == 'c') || (a == '0' && b == '0');
 }
 
-[[nodiscard]] bool HasEncodedTraversal(std::string_view path) noexcept
+[[nodiscard]] bool TransportHasEncodedTraversal(std::string_view path) noexcept
 {
     for (std::size_t i = 0U; i + 2U < path.size(); ++i)
     {
-        if (path[i] == '%' && IsBlockedPercentPair(path[i + 1U], path[i + 2U]))
+        if (path[i] == '%' && TransportIsBlockedPercentPair(path[i + 1U], path[i + 2U]))
         {
             return true;
         }
@@ -125,16 +125,16 @@ constexpr unsigned kMaxPort = 65535U;
 
 [[nodiscard]] bool HasTraversalSegment(std::string_view path) noexcept
 {
-    return path.contains("..") || HasEncodedTraversal(path);
+    return path.contains("..") || TransportHasEncodedTraversal(path);
 }
 
 [[nodiscard]] bool IsAllowedUserHttpsURL(std::string_view url) noexcept
 {
-    if (!url.starts_with(kHttpsPrefix) || HasForbiddenChars(url))
+    if (!url.starts_with(kTransportHttpsPrefix) || TransportHasForbiddenChars(url))
     {
         return false;
     }
-    const std::string_view rest = url.substr(kHttpsPrefix.size());
+    const std::string_view rest = url.substr(kTransportHttpsPrefix.size());
     const std::size_t slash = rest.find('/');
     if (slash == std::string_view::npos || slash == 0U)
     {
@@ -441,7 +441,7 @@ private:
 
 TransportScheme DetectScheme(std::string_view uri) noexcept
 {
-    if (core::StartsWithIgnoreCaseAscii(uri, kHttpsPrefix))
+    if (core::StartsWithIgnoreCaseAscii(uri, kTransportHttpsPrefix))
     {
         return TransportScheme::Https;
     }
@@ -462,7 +462,7 @@ TransportScheme DetectScheme(std::string_view uri) noexcept
 
 bool IsLoopbackHTTPURL(std::string_view uri) noexcept
 {
-    if (!uri.starts_with(kHTTPPrefix) || HasForbiddenChars(uri))
+    if (!uri.starts_with(kHTTPPrefix) || TransportHasForbiddenChars(uri))
     {
         return false;
     }
@@ -509,7 +509,7 @@ bool IsLoopbackHTTPURL(std::string_view uri) noexcept
 
 bool IsAllowedSftpURL(std::string_view uri) noexcept
 {
-    if (!uri.starts_with(kSftpPrefix) || HasForbiddenChars(uri))
+    if (!uri.starts_with(kSftpPrefix) || TransportHasForbiddenChars(uri))
     {
         return false;
     }
@@ -533,7 +533,7 @@ bool IsAllowedSftpURL(std::string_view uri) noexcept
 
 bool IsAllowedFileUri(std::string_view uri) noexcept
 {
-    if (!uri.starts_with(kFilePrefix) || HasForbiddenChars(uri))
+    if (!uri.starts_with(kFilePrefix) || TransportHasForbiddenChars(uri))
     {
         return false;
     }

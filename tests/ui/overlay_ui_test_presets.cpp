@@ -13,7 +13,6 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
-#include "features/cheats/cheats.h"
 #include "features/registry.h"
 #include "features/rewind/rewind.h"
 #include "overlay_ui_test_common.h"

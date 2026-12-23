@@ -17,11 +17,13 @@
 #include <ctime>
 #include <filesystem>
 #include <format>
+#include <iterator>
 #ifdef CORE_ENABLE_SPDLOG
   #include <memory>
 #endif
 #include <mutex>
 #include <optional>
+#include <source_location>
 #include <span>
 #include <string>
 #include <string_view>
@@ -575,7 +577,7 @@ int FindChannelLocked(std::string_view channel)
     return -1;
 }
 
-bool SetError(std::string* error_out, std::string message)
+bool SetLogError(std::string* error_out, std::string message)
 {
     if (error_out != nullptr)
     {
@@ -609,13 +611,13 @@ bool ApplySingleChannelToken(std::string_view token, std::string* error_out)
         const auto parsed = Log::ParseChannelLevel(rhs);
         if (!parsed)
         {
-            return SetError(error_out, std::format("unknown log level \"{}\"", rhs));
+            return SetLogError(error_out, std::format("unknown log level \"{}\"", rhs));
         }
         lvl = *parsed;
     }
     if (ch.empty())
     {
-        return SetError(error_out, "empty log channel name");
+        return SetLogError(error_out, "empty log channel name");
     }
     Log::SetChannelLevel(ch, lvl);
     return true;
@@ -967,6 +969,23 @@ void Log::Write(Level level, std::string_view category, std::string_view message
             pos = sink.write_head.load(std::memory_order_relaxed);
         }
     }
+}
+
+void Log::VWrite(Level level, std::string_view category, std::string_view format,
+                 std::format_args args)
+{
+    Write(level, category, std::vformat(format, args));
+}
+
+void Log::VError(std::string_view category, std::source_location loc, std::string_view format,
+                 std::format_args args)
+{
+    constexpr std::size_t kSourceLocationPadding = 64U;
+    std::string message;
+    message.reserve(format.size() + kSourceLocationPadding);
+    std::format_to(std::back_inserter(message), "[{}:{}] ", Basename(loc.file_name()), loc.line());
+    std::vformat_to(std::back_inserter(message), format, args);
+    Write(Level::Error, category, message);
 }
 
 } // namespace core
