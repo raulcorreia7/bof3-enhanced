@@ -600,6 +600,7 @@ struct Metrics
     std::int64_t ap_underflows = 0;
     std::int64_t bad_revive = 0;
     std::int64_t bad_status = 0;
+    std::int64_t bad_buff_debuff = 0;
     std::int64_t low_heal_cases = 0;
     std::int64_t low_dragon_uptime = 0;
     std::int64_t low_ttd_cases = 0;
@@ -884,6 +885,40 @@ int main(int argc, char** argv)
     {
         ++m.low_dragon_uptime;
     }
+    // Verify Buff (+10 -> [10, 15], capped <= 50) and Debuff (normal >= -25, boss >= -18).
+    for (int atk_int : {10, 60, 140, 260, 400})
+    {
+        for (bool od : {false, true})
+        {
+            const auto b = sc::EvalStatChangeDelta({.delta = 10,
+                                                    .atk_int = atk_int,
+                                                    .is_party_caster = true,
+                                                    .overdrive_scaling = od,
+                                                    .scaling_active = true});
+            const auto bc = sc::EvalStatChangeDelta({.delta = 48,
+                                                     .atk_int = atk_int,
+                                                     .is_party_caster = true,
+                                                     .overdrive_scaling = od,
+                                                     .scaling_active = true});
+            const auto dn = sc::EvalStatChangeDelta({.delta = -20,
+                                                     .atk_int = atk_int,
+                                                     .def_int = 40,
+                                                     .is_party_caster = true,
+                                                     .is_boss_target = false,
+                                                     .scaling_active = true});
+            const auto db = sc::EvalStatChangeDelta({.delta = -20,
+                                                     .atk_int = atk_int,
+                                                     .def_int = 40,
+                                                     .is_party_caster = true,
+                                                     .is_boss_target = true,
+                                                     .scaling_active = true});
+            if (b < 10 || b > 15 || bc > sc::kBuffStepCapPct || dn < sc::kDebuffCapNormal ||
+                dn > -1 || db < sc::kDebuffCapBoss || db > -1)
+            {
+                ++m.bad_buff_debuff;
+            }
+        }
+    }
 
     std::cout << "Simulated " << m.total_checks << " scenarios.\n"
               << "Overflows: " << m.overflows << "  1-dmg walls: " << m.one_dmg_walls
@@ -909,7 +944,8 @@ int main(int argc, char** argv)
 
     if (m.overflows != 0 || m.one_dmg_walls != 0 || m.scripted_mutations != 0 ||
         m.ap_underflows != 0 || m.bad_hit_evade != 0 || m.bad_revive != 0 || m.bad_status != 0 ||
-        m.low_dragon_uptime != 0 || m.low_heal_cases != 0 || m.low_ttd_cases != 0)
+        m.bad_buff_debuff != 0 || m.low_dragon_uptime != 0 || m.low_heal_cases != 0 ||
+        m.low_ttd_cases != 0)
     {
         std::cerr << "FAIL: sweet-spot invariant violated (low_heal=" << m.low_heal_cases
                   << ", low_dragon=" << m.low_dragon_uptime << ", low_ttd=" << m.low_ttd_cases

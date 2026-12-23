@@ -385,9 +385,20 @@ void CheckScalingMathPrimitives()
     CHECK(sc::ClassifyEnemyEncounterTier(4, 0x01U, false) == sc::EnemyEncounterTier::Normal);
     CHECK(sc::ClassifyEnemyEncounterTier(25, 0x58U, false) ==
           sc::EnemyEncounterTier::ScriptedEvent);
-    CHECK(sc::ClassifyEnemyEncounterTier(55, 0x01U, false) == sc::EnemyEncounterTier::MajorBoss);
+    CHECK(sc::ClassifyEnemyEncounterTier(1, 0x01U, false) == sc::EnemyEncounterTier::ScriptedEvent);
+    CHECK(sc::ClassifyEnemyEncounterTier(2, 0x0EU, false) == sc::EnemyEncounterTier::ScriptedEvent);
+    // Explicit ScriptedEvent encounter overrides MajorBoss enemy_type (e.g. Balio/Sunder capture).
+    CHECK(sc::ClassifyEnemyEncounterTier(13, 0x29U, true) == sc::EnemyEncounterTier::ScriptedEvent);
+    CHECK(sc::ClassifyEnemyEncounterTier(16, 0x29U, true) == sc::EnemyEncounterTier::MajorBoss);
+    CHECK(sc::ClassifyEnemyEncounterTier(52, 0xA9U, false) == sc::EnemyEncounterTier::SuperBoss);
+    CHECK(sc::ClassifyEnemyEncounterTier(55, 0x01U, false) == sc::EnemyEncounterTier::SuperBoss);
     CHECK(sc::ClassifyEnemyEncounterTier(56, 0x01U, false) == sc::EnemyEncounterTier::MajorBoss);
     CHECK(sc::ClassifyEnemyEncounterTier(0, 0x01U, true) == sc::EnemyEncounterTier::MajorBoss);
+    CHECK(sc::ClassifyEnemyEncounterTier(0, 0xB5U, false) == sc::EnemyEncounterTier::SuperBoss);
+    CHECK(sc::ClassifyEnemyEncounterTier(0, 0x41U, false) == sc::EnemyEncounterTier::MajorBoss);
+    CHECK(sc::ClassifyEnemyEncounterTier(0, 0x1CU, false) == sc::EnemyEncounterTier::MiniBoss);
+    CHECK(static_cast<int>(sc::EnemyFamily::Dragon) == 1);
+    CHECK(static_cast<int>(sc::EnemyFamily::Demon) == 4);
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Hp,
                               .base_level = 5,
@@ -786,6 +797,36 @@ void CheckWorldTierAndHyperbolicCap()
                                                                          .is_party_caster = true,
                                                                          .lucky_rng = true});
     CHECK(maxed_status == sc::kStatusMaxPct);
+
+    // Buff/Debuff delta scaling (HitChanceMode::StatChangeDelta == 4).
+    CHECK(static_cast<int>(sc::HitChanceMode::StatChangeDelta) == 4);
+    CHECK(sc::EvalStatChangeDelta({.delta = 10, .atk_int = 200, .scaling_active = false}) == 10);
+    const std::int64_t buff_mid = sc::EvalStatChangeDelta(
+        {.delta = 10, .atk_int = 120, .is_party_caster = true, .scaling_active = true});
+    const std::int64_t buff_od = sc::EvalStatChangeDelta({.delta = 10,
+                                                          .atk_int = 300,
+                                                          .is_party_caster = true,
+                                                          .overdrive_scaling = true,
+                                                          .scaling_active = true});
+    CHECK(buff_mid >= 10 && buff_mid <= 15);
+    CHECK(buff_od >= buff_mid && buff_od <= 15);
+    CHECK(sc::EvalStatChangeDelta(
+              {.delta = 48, .atk_int = 400, .is_party_caster = true, .scaling_active = true}) ==
+          sc::kBuffStepCapPct);
+    const std::int64_t debuff_norm = sc::EvalStatChangeDelta({.delta = -20,
+                                                              .atk_int = 300,
+                                                              .def_int = 20,
+                                                              .is_party_caster = true,
+                                                              .is_boss_target = false,
+                                                              .scaling_active = true});
+    const std::int64_t debuff_boss = sc::EvalStatChangeDelta({.delta = -20,
+                                                              .atk_int = 300,
+                                                              .def_int = 20,
+                                                              .is_party_caster = true,
+                                                              .is_boss_target = true,
+                                                              .scaling_active = true});
+    CHECK(debuff_norm >= sc::kDebuffCapNormal && debuff_norm <= -1);
+    CHECK(debuff_boss >= sc::kDebuffCapBoss && debuff_boss <= -1);
 }
 
 void CheckBossStatScaling()

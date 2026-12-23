@@ -2461,6 +2461,24 @@ std::int64_t HandleHitChanceHook(std::int64_t value, va_list context)
         });
     case sc::HitChanceMode::StatusOrAbility:
         return EvalStatusHookValue(value, ctx, atk_stats, def_stats);
+    case sc::HitChanceMode::StatChangeDelta:
+    {
+        const sc::EnemyEncounterTier target_tier = IsPartySlot(defender)
+                                                       ? sc::EnemyEncounterTier::Normal
+                                                       : ClassifyEnemyTierForSlot(defender);
+        return sc::EvalStatChangeDelta({
+            .delta = value,
+            .atk_int =
+                atk_stats != nullptr ? static_cast<std::int64_t>(atk_stats->intelligence) : 0,
+            .def_int =
+                def_stats != nullptr ? static_cast<std::int64_t>(def_stats->intelligence) : 0,
+            .is_party_caster = IsPartySlot(attacker),
+            .is_boss_target = sc::IsBossEncounterTier(target_tier),
+            .overdrive_scaling = OverdriveScalingActive(),
+            .scaling_active = ctx.scaling_active,
+            .tier = target_tier,
+        });
+    }
     default:
         return value;
     }

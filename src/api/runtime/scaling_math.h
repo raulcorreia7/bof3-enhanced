@@ -44,31 +44,38 @@ inline constexpr int kMaxEnemyPackScaling = 3;
            tier == EnemyEncounterTier::SuperBoss;
 }
 
+enum class EnemyFamily : std::uint8_t
+{
+    None = 0,
+    Dragon = 1,
+    Demon = 4,
+};
+
 inline constexpr std::array<EnemyEncounterTier, 56> kEncounterTierTable = {{
     EnemyEncounterTier::Normal, // 0: RANDOM
-    EnemyEncounterTier::MajorBoss, // 1: GARY_MOGU
-    EnemyEncounterTier::MajorBoss, // 2: NUE_MOUNT_GLAUS
+    EnemyEncounterTier::ScriptedEvent, // 1: GARY_MOGU
+    EnemyEncounterTier::ScriptedEvent, // 2: NUE_MOUNT_GLAUS
     EnemyEncounterTier::MajorBoss, // 3: NUE_CAVE
     EnemyEncounterTier::Normal, // 4: MINER_ENGINEER
     EnemyEncounterTier::Normal, // 5: ENGINEER_FOREMAN
     EnemyEncounterTier::Normal, // 6: MINER_FOREMAN
-    EnemyEncounterTier::Normal, // 7: WORKER_OPERATOR
+    EnemyEncounterTier::MiniBoss, // 7: WORKER_OPERATOR
     EnemyEncounterTier::MiniBoss, // 8: TORAST
     EnemyEncounterTier::MiniBoss, // 9: KASSEN
     EnemyEncounterTier::MiniBoss, // 10: GALTEL
     EnemyEncounterTier::MiniBoss, // 11: DOKSEN
     EnemyEncounterTier::MajorBoss, // 12: AMALGAM
-    EnemyEncounterTier::MajorBoss, // 13: BALIO_SUNDER_CAPTURE
-    EnemyEncounterTier::Normal, // 14: ROCKY
-    EnemyEncounterTier::Normal, // 15: POOCH
+    EnemyEncounterTier::ScriptedEvent, // 13: BALIO_SUNDER_CAPTURE
+    EnemyEncounterTier::MiniBoss, // 14: ROCKY
+    EnemyEncounterTier::MiniBoss, // 15: POOCH
     EnemyEncounterTier::MajorBoss, // 16: BALIO_SUNDER_RESCUE
     EnemyEncounterTier::MajorBoss, // 17: MUTANT
     EnemyEncounterTier::MiniBoss, // 18: CONTEST_CLAW
     EnemyEncounterTier::MiniBoss, // 19: CONTEST_CAWER
     EnemyEncounterTier::MiniBoss, // 20: CONTEST_PATRIO
-    EnemyEncounterTier::MiniBoss, // 21: CONTEST_EMITAI
-    EnemyEncounterTier::MiniBoss, // 22: CONTEST_GARR
-    EnemyEncounterTier::Normal, // 23: BULLY
+    EnemyEncounterTier::MajorBoss, // 21: CONTEST_EMITAI
+    EnemyEncounterTier::MajorBoss, // 22: CONTEST_GARR
+    EnemyEncounterTier::MiniBoss, // 23: BULLY
     EnemyEncounterTier::MajorBoss, // 24: STALLION
     EnemyEncounterTier::ScriptedEvent, // 25: BEYD_TRAINING_1
     EnemyEncounterTier::ScriptedEvent, // 26: BEYD_TRAINING_2
@@ -94,29 +101,41 @@ inline constexpr std::array<EnemyEncounterTier, 56> kEncounterTierTable = {{
     EnemyEncounterTier::MiniBoss, // 46: SAMPLE_8
     EnemyEncounterTier::MiniBoss, // 47: SAMPLE_9
     EnemyEncounterTier::MiniBoss, // 48: SAMPLE_10
-    EnemyEncounterTier::MiniBoss, // 49: MANMO
-    EnemyEncounterTier::MiniBoss, // 50: CHIMERA
+    EnemyEncounterTier::MajorBoss, // 49: MANMO
+    EnemyEncounterTier::MajorBoss, // 50: CHIMERA
     EnemyEncounterTier::MajorBoss, // 51: ARWAN
-    EnemyEncounterTier::MajorBoss, // 52: DRAGON_LORD
+    EnemyEncounterTier::SuperBoss, // 52: DRAGON_LORD
     EnemyEncounterTier::MiniBoss, // 53: HUGE_SLUG
     EnemyEncounterTier::MiniBoss, // 54: SHROOM
-    EnemyEncounterTier::MajorBoss, // 55: MYRIA
+    EnemyEncounterTier::SuperBoss, // 55: MYRIA
 }};
 
 inline constexpr std::uint8_t kEnemyTypeMageGoo = 0x18U;
-inline constexpr std::uint8_t kEnemyTypeGooKing = 0x2EU;
-inline constexpr std::uint8_t kEnemyTypeGooTitan = 0x31U;
-inline constexpr std::uint8_t kEnemyTypeBossGoblin = 0x32U;
-inline constexpr std::uint8_t kEnemyTypeNina = 0x40U;
-inline constexpr std::uint8_t kEnemyTypeDodai1 = 0x4EU;
-inline constexpr std::uint8_t kEnemyTypeDodai2 = 0x4FU;
-inline constexpr std::uint8_t kEnemyTypeBeyd = 0x58U;
-inline constexpr std::uint8_t kEnemyTypeBeydAlt = 0x59U;
-inline constexpr std::uint8_t kEnemyTypeArchMage = 0x7CU;
 inline constexpr std::uint8_t kEnemyTypeSampleFirst = 0x97U;
 inline constexpr std::uint8_t kEnemyTypeSampleLast = 0xA2U;
-inline constexpr std::uint8_t kEnemyTypeDrak = 0xB3U;
-inline constexpr std::uint8_t kEnemyTypeBerserker = 0xB4U;
+inline constexpr std::array<std::uint8_t, 8> kScriptedEnemyTypes = {
+    0x0DU, 0x1DU, 0x1EU, 0x40U, 0x4EU, 0x4FU, 0x58U, 0x59U,
+};
+inline constexpr std::array<std::uint8_t, 6> kSuperBossEnemyTypes = {
+    0x2EU, 0x7CU, 0xA9U, 0xB3U, 0xB4U, 0xB5U,
+};
+inline constexpr std::array<std::uint8_t, 24> kMajorBossEnemyTypes = {
+    0x0EU, 0x29U, 0x2AU, 0x2BU, 0x41U, 0x47U, 0x4BU, 0x54U, 0x5BU, 0x61U, 0x64U, 0x65U,
+    0x66U, 0x69U, 0x6AU, 0x6EU, 0x75U, 0x77U, 0x94U, 0x95U, 0x96U, 0xA6U, 0xA7U, 0xA8U,
+};
+inline constexpr std::array<std::uint8_t, 33> kMiniBossEnemyTypes = {
+    0x1CU, 0x25U, 0x26U, 0x27U, 0x28U, 0x31U, 0x32U, 0x3DU, 0x3EU, 0x48U, 0x49U,
+    0x4AU, 0x4CU, 0x4DU, 0x55U, 0x56U, 0x57U, 0x5AU, 0x62U, 0x63U, 0x67U, 0x7BU,
+    0x7DU, 0x7EU, 0x83U, 0x85U, 0x88U, 0x89U, 0x8BU, 0x91U, 0x92U, 0x93U, 0xB0U,
+};
+inline constexpr std::uint8_t kEnemyTypeMiniBossExtra = 0xB1U;
+
+template <std::size_t N>
+[[nodiscard]] constexpr bool ContainsEnemyType(const std::array<std::uint8_t, N>& table,
+                                               std::uint8_t enemy_type) noexcept
+{
+    return std::ranges::any_of(table, [enemy_type](std::uint8_t id) { return id == enemy_type; });
+}
 
 [[nodiscard]] constexpr EnemyEncounterTier ResolveEnemyEncounterTier(int encounter_id) noexcept
 {
@@ -136,37 +155,41 @@ inline constexpr std::uint8_t kEnemyTypeBerserker = 0xB4U;
                                                                      bool& matched) noexcept
 {
     matched = true;
-    switch (enemy_type)
+    if (ContainsEnemyType(kScriptedEnemyTypes, enemy_type))
     {
-    case kEnemyTypeNina:
-    case kEnemyTypeDodai1:
-    case kEnemyTypeDodai2:
-    case kEnemyTypeBeyd:
-    case kEnemyTypeBeydAlt:
         return EnemyEncounterTier::ScriptedEvent;
-    case kEnemyTypeGooKing:
-    case kEnemyTypeArchMage:
-    case kEnemyTypeDrak:
-    case kEnemyTypeBerserker:
+    }
+    if (ContainsEnemyType(kSuperBossEnemyTypes, enemy_type))
+    {
         return EnemyEncounterTier::SuperBoss;
-    case kEnemyTypeMageGoo:
-        return EnemyEncounterTier::Normal;
-    case kEnemyTypeGooTitan:
-    case kEnemyTypeBossGoblin:
-        return EnemyEncounterTier::MiniBoss;
-    default:
-        if (enemy_type >= kEnemyTypeSampleFirst && enemy_type <= kEnemyTypeSampleLast)
-        {
-            return EnemyEncounterTier::MiniBoss;
-        }
-        matched = false;
+    }
+    if (ContainsEnemyType(kMajorBossEnemyTypes, enemy_type))
+    {
+        return EnemyEncounterTier::MajorBoss;
+    }
+    if (enemy_type == kEnemyTypeMageGoo)
+    {
         return EnemyEncounterTier::Normal;
     }
+    if (enemy_type == kEnemyTypeMiniBossExtra ||
+        ContainsEnemyType(kMiniBossEnemyTypes, enemy_type) ||
+        (enemy_type >= kEnemyTypeSampleFirst && enemy_type <= kEnemyTypeSampleLast))
+    {
+        return EnemyEncounterTier::MiniBoss;
+    }
+    matched = false;
+    return EnemyEncounterTier::Normal;
 }
 
 [[nodiscard]] constexpr EnemyEncounterTier
 ClassifyEnemyEncounterTier(int encounter_id, std::uint8_t enemy_type, bool has_boss_hook) noexcept
 {
+    // Explicit ScriptedEvent encounters take precedence over enemy_type overrides.
+    if (encounter_id != 0 &&
+        ResolveEnemyEncounterTier(encounter_id) == EnemyEncounterTier::ScriptedEvent)
+    {
+        return EnemyEncounterTier::ScriptedEvent;
+    }
     bool type_matched = false;
     const EnemyEncounterTier type_tier = ClassifyEnemyTypeOverride(enemy_type, type_matched);
     if (type_matched && type_tier != EnemyEncounterTier::Normal)
@@ -1370,6 +1393,14 @@ inline constexpr std::int64_t kStatusMinPct = 35;
 inline constexpr std::int64_t kStatusMaxPct = 95;
 inline constexpr std::int64_t kStatusModernBonusPct = 8;
 inline constexpr std::int64_t kStatusLuckyBonusPct = 14;
+inline constexpr std::int64_t kBuffStepCapPct = 50;
+inline constexpr double kBuffMaxBonusPct = 40.0;
+inline constexpr double kBuffOverdriveBonusPct = 10.0;
+inline constexpr double kBuffScaleIntHalfK = 180.0;
+inline constexpr std::int64_t kDebuffCapNormal = -25;
+inline constexpr std::int64_t kDebuffCapBoss = -18;
+inline constexpr double kDebuffIntAnchor = 60.0;
+inline constexpr double kDebuffRatioScale = 0.35;
 
 enum class HitChanceMode : std::uint8_t
 {
@@ -1377,6 +1408,7 @@ enum class HitChanceMode : std::uint8_t
     EvadeOnParty = 1,
     Revive = 2,
     StatusOrAbility = 3,
+    StatChangeDelta = 4,
 };
 
 struct HitChanceRequest
@@ -1537,6 +1569,57 @@ EvalStatusAbilityHitChancePct(const StatusHitRequest& req) noexcept
         pct = std::clamp<std::int64_t>(EvalTrueHitAboveHalf(pct), kStatusMinPct, kStatusMaxPct);
     }
     return pct;
+}
+
+struct StatChangeScaleRequest
+{
+    std::int64_t delta = 0;
+    std::int64_t atk_int = 0;
+    std::int64_t def_int = 0;
+    bool is_party_caster = false;
+    bool is_boss_target = false;
+    bool overdrive_scaling = false;
+    bool scaling_active = false;
+    EnemyEncounterTier tier = EnemyEncounterTier::Normal;
+};
+
+[[nodiscard]] inline std::int64_t EvalStatChangeDelta(const StatChangeScaleRequest& req) noexcept
+{
+    if (req.delta == 0)
+    {
+        return 0;
+    }
+    if (req.delta > 0)
+    {
+        if (!req.scaling_active ||
+            (!req.is_party_caster && req.tier == EnemyEncounterTier::ScriptedEvent))
+        {
+            return std::min<std::int64_t>(req.delta, kBuffStepCapPct);
+        }
+        const double max_bonus =
+            kBuffMaxBonusPct + (req.overdrive_scaling ? kBuffOverdriveBonusPct : 0.0);
+        const double bonus_pct =
+            EvalHyperbolicCap(static_cast<double>(std::max<std::int64_t>(0, req.atk_int)),
+                              max_bonus, kBuffScaleIntHalfK);
+        const std::int64_t max_step = std::min<std::int64_t>(kBuffStepCapPct, (req.delta * 3) / 2);
+        const std::int64_t scaled =
+            std::llround(static_cast<double>(req.delta) * (1.0 + (bonus_pct / 100.0)));
+        return std::clamp<std::int64_t>(scaled, req.delta,
+                                        std::max<std::int64_t>(req.delta, max_step));
+    }
+    const std::int64_t cap_neg = req.is_boss_target ? kDebuffCapBoss : kDebuffCapNormal;
+    if (!req.scaling_active)
+    {
+        return std::max<std::int64_t>(req.delta, cap_neg);
+    }
+    const double int_sum = static_cast<double>(std::max<std::int64_t>(0, req.atk_int)) +
+                           static_cast<double>(std::max<std::int64_t>(0, req.def_int)) +
+                           kDebuffIntAnchor;
+    const double ratio = static_cast<double>(req.atk_int - req.def_int) / int_sum;
+    const double factor = std::max(0.5, 1.0 + (kDebuffRatioScale * ratio));
+    const std::int64_t mag =
+        std::max<std::int64_t>(1, std::llround(static_cast<double>(-req.delta) * factor));
+    return std::clamp<std::int64_t>(-mag, cap_neg, -1);
 }
 
 [[nodiscard]] constexpr double EvalRationalMitigation(double stat, double k_scale) noexcept
