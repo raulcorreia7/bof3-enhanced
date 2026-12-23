@@ -216,8 +216,40 @@ static RewardOptions NormalizeOptions(const RewardOptions* in)
     return out;
 }
 
+static void ResyncEnemyLevelsAfterRestore() noexcept
+{
+    if (g_GameMode != GAME_MODE_BATTLE)
+    {
+        memset(s_enemy_native_level, 0, sizeof(s_enemy_native_level));
+        memset(s_enemy_effective_level, 0, sizeof(s_enemy_effective_level));
+        return;
+    }
+    for (int slot = 0; slot < BATTLE_ENEMY_SLOT_COUNT; ++slot)
+    {
+        const EnemyBattler& battler = g_BattleEnemyBattlers[slot];
+        const int level = static_cast<int>(battler.level);
+        s_enemy_native_level[slot] = level > 0 ? level : 0;
+        s_enemy_effective_level[slot] = level > 0 ? level : 0;
+    }
+}
+
+static void HandleRewardsStateRestored() noexcept
+{
+    ResetRecoveryRuntime();
+    bof3::ResetPartySwapState();
+    ClearActiveCombatAction();
+    ResyncEnemyLevelsAfterRestore();
+}
+
+static void EnsureRewardsRestoreRegistered() noexcept
+{
+    bof3::ActiveLifecycleRegistry().Register("rewards_restore",
+                                             {.on_state_restored = &HandleRewardsStateRestored});
+}
+
 void Rewards_Configure(const RewardOptions* options)
 {
+    EnsureRewardsRestoreRegistered();
     if (options == nullptr)
     {
         return;
@@ -447,6 +479,7 @@ static void HandleFieldStepEvent(va_list context)
 
 int Rewards_OnEvent(int id, va_list context)
 {
+    EnsureRewardsRestoreRegistered();
     switch (id)
     {
     case HOOK_BATTLE_START:

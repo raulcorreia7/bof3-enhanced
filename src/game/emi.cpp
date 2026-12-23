@@ -2,6 +2,8 @@
 
 #include "console/bus/address_space.h"
 #include "console/cdrom/disc.h"
+#include "game/extended_state.h"
+#include "game/runtime_lifecycle.h"
 
 #include "base/log.h"
 #include "runtime/images.h"
@@ -142,6 +144,8 @@ bool EmiLoader::Install(runtime::OverlayRegistry& registry, psx::IDiscSource& di
 
     m_entry_image = nullptr;
     registry.SetPendingTransferImage(std::nullopt);
+    ActiveLifecycleRegistry().Register("extended_state",
+                                       {.on_state_restored = &ResetExtendedState});
     SetActive(this);
     registry.Activate(*exe);
     registry.SetAfterRestore(&ResetEmiPending);
@@ -170,6 +174,7 @@ void ResetEmiPending()
     {
         loader->ResetPending();
     }
+    ActiveLifecycleRegistry().Dispatch(LifecycleEvent::StateRestored);
 }
 
 }
