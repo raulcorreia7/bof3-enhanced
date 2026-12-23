@@ -36,12 +36,22 @@ jobs:
           prefix: android
       - name: Fetch pinned dependencies
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
+      - name: Fetch bof3-modpacks for bundled languages
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: raulcorreia7/bof3-modpacks
+          path: build/bof3-modpacks
+          persist-credentials: false
+      - name: Build bundled languages.pk4
+        run: |
+          python3 build/bof3-modpacks/build.py build/locales
+          test -s build/locales/languages.pk4
       - name: Test disc import
         run: make android-test
       - name: Build Enhanced Android arm64-v8a and x86_64 APKs
         run: |
-          make android ANDROID_ABI=arm64-v8a ANDROID_BUILD_DIR=build/android-arm64-v8a ANDROID_PYTHON=python3
-          make android ANDROID_ABI=x86_64 ANDROID_BUILD_DIR=build/android-x86_64 ANDROID_PYTHON=python3
+          make android ANDROID_ABI=arm64-v8a ANDROID_BUILD_DIR=build/android-arm64-v8a ANDROID_PYTHON=python3 ANDROID_LOCALES_DIR="$PWD/build/locales"
+          make android ANDROID_ABI=x86_64 ANDROID_BUILD_DIR=build/android-x86_64 ANDROID_PYTHON=python3 ANDROID_LOCALES_DIR="$PWD/build/locales"
       - name: Collect and verify APKs
         run: |
           mkdir -p build/android-dist build/android-dist-x86_64

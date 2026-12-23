@@ -7,6 +7,7 @@
 #include "platform/video/sdl/internal.h"
 #include "platform/video/tex_upscale.h"
 #include "platform/video/video.h"
+#include "platform/video/widescreen.h"
 
 #include <algorithm>
 #include <array>
@@ -160,6 +161,93 @@ void CheckWidescreenClampAndEdgeCases()
         1920, 1080, platform::PresentRect{0, 0, 0, 0}, kWideTestBaseAspect);
     CHECK(bad_safe.extra_cols == 53 && bad_safe.CanAutoFill());
 }
+
+void CheckUnifiedWidescreenModule()
+{
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenModeOff) == 0);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode16x10) == 32);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode16x9) == 54);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode21x9) == 120);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenModeAuto) ==
+          platform::kWidescreenAutoSentinel);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode18x9) == 80);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode32x10) == 224);
+    CHECK(platform::ResolveWidescreenPresetExtraCols(platform::kWidescreenMode32x9) == 267);
+
+    const float par_base =
+        platform::ResolveBaseDisplayAspect(platform::AspectMode::ConsolePar, 256, 240, false);
+    CHECK(std::abs(par_base - platform::ConsoleDisplayAspect(256, 240, false)) < 1e-5F);
+    const float std_base =
+        platform::ResolveBaseDisplayAspect(platform::AspectMode::FourThree, 256, 240, false);
+    CHECK(std::abs(std_base - platform::kWidescreenAspectFourThirds) < 1e-5F);
+
+    const auto off_layout = platform::ResolveWidescreenLayout({
+        .mode = platform::kWidescreenModeOff,
+        .drawable_w = 1920,
+        .drawable_h = 1080,
+        .safe_area = {0, 0, 1920, 1080},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK(off_layout.extra_cols == 0 && off_layout.logical_width == 320 &&
+          off_layout.motion_travel_scale == 1.0F);
+
+    const auto deck = platform::ResolveWidescreenLayout({
+        .mode = platform::kWidescreenModeAuto,
+        .drawable_w = 1280,
+        .drawable_h = 800,
+        .safe_area = {0, 0, 1280, 800},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK(deck.extra_cols == 32 && deck.logical_width == 384 && deck.IsWidescreen() &&
+          deck.CanAutoFill());
+    CHECK(std::abs(deck.motion_travel_scale - (384.0F / 320.0F)) < 1e-5F);
+
+    const auto android_cutout = platform::ResolveWidescreenLayout({
+        .mode = platform::kWidescreenModeAuto,
+        .drawable_w = 2400,
+        .drawable_h = 1080,
+        .safe_area = {120, 0, 2220, 1080},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK(android_cutout.extra_cols == 87 && android_cutout.logical_width == 494 &&
+          android_cutout.CanAutoFill());
+
+    const auto uw_21_9 = platform::ResolveWidescreenLayout({
+        .mode = platform::kWidescreenMode21x9,
+        .drawable_w = 1280,
+        .drawable_h = 720,
+        .safe_area = {0, 0, 1280, 720},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK(uw_21_9.extra_cols == 120 && uw_21_9.logical_width == 560 && uw_21_9.IsUltrawide());
+
+    const auto suw_32_9 = platform::ResolveWidescreenLayout({
+        .mode = platform::kWidescreenMode32x9,
+        .drawable_w = 1280,
+        .drawable_h = 720,
+        .safe_area = {0, 0, 1280, 720},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK(suw_32_9.extra_cols == 267 && suw_32_9.logical_width == 854 && suw_32_9.IsUltrawide());
+
+    const auto portrait = platform::ResolveWidescreenLayout({
+        .mode = platform::kWidescreenModeAuto,
+        .drawable_w = 1080,
+        .drawable_h = 2400,
+        .safe_area = {0, 0, 1080, 2400},
+        .base_aspect = kWideTestBaseAspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
+    CHECK(portrait.extra_cols == 0 && portrait.logical_width == 320 && portrait.IsPortrait());
+
+    CHECK(platform::WidescreenMotionTravelScale(320) == 1.0F);
+    CHECK(platform::WidescreenMotionTravelScale(1280) == 2.0F);
+}
 } // namespace
 
 void TestWidescreenViewportGeometry()
@@ -168,6 +256,7 @@ void TestWidescreenViewportGeometry()
     CheckWidescreenStandardDevices();
     CheckWidescreenMobileAndUltrawide();
     CheckWidescreenClampAndEdgeCases();
+    CheckUnifiedWidescreenModule();
     constexpr platform::PresentRect kWideSource{0, 240, 560, 240};
     constexpr platform::PresentRect kCropped{66, 240, 427, 240};
     const auto crop = platform::ComputePresentLayout(platform::AspectMode::Crop16x9, 1280, 720,

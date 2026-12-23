@@ -13,6 +13,7 @@
 #include "engine/worker.h"
 #include "features/rewind/rewind.h"
 #include "platform/video/video.h"
+#include "platform/video/widescreen.h"
 #include "runtime/feedback.h"
 #include "runtime/images.h"
 #include "runtime/machine.h"
@@ -348,12 +349,7 @@ void CInputDisplayFeature::OnSettings(const Settings& settings)
 
 int CWidescreenFeature::ExtraColsForMode(int mode) noexcept
 {
-    constexpr std::array<int, 8> kCols = {kExtraColsOff,   kExtraCols16x10, kExtraCols16x9,
-                                          kExtraCols21x9,  kExtraColsAuto,  kExtraCols18x9,
-                                          kExtraCols32x10, kExtraCols32x9};
-    const auto idx =
-        static_cast<std::size_t>(core::Clamp(mode, 0, static_cast<int>(kCols.size()) - 1));
-    return kCols[idx];
+    return platform::ResolveWidescreenPresetExtraCols(mode);
 }
 
 void CWidescreenFeature::Disable()

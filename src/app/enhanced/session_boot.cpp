@@ -540,6 +540,7 @@ runtime::ProbeConfig BuildAchievementsConfig(const Session& app)
 
 void ConfigureBuiltinAreaAtmospheres(bool vanilla, bool area_atmospheres)
 {
+#if defined(ENHANCED_BUILTIN_ATMOSPHERES) && ENHANCED_BUILTIN_ATMOSPHERES
     if (vanilla || !area_atmospheres)
     {
         platform::ClearBuiltinAreaAtmosphere();
@@ -560,6 +561,11 @@ void ConfigureBuiltinAreaAtmospheres(bool vanilla, bool area_atmospheres)
     {
         platform::SetBuiltinAreaAtmosphere(area_id, preset);
     }
+#else
+    (void)vanilla;
+    (void)area_atmospheres;
+    platform::ClearBuiltinAreaAtmosphere();
+#endif
 }
 
 void OnOverlaySettingsChanged(Session& app)
