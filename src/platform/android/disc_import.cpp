@@ -1,6 +1,5 @@
 #include "platform/android/disc_import_abi.h"
 #include "platform/android/disc_import_internal.h"
-
 #include "sha1.hpp"
 #include "zip.h"
 
@@ -12,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -26,12 +26,10 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unistd.h>
 #include <unordered_map>
 #include <utility>
 #include <vector>
-
-#include <fcntl.h>
-#include <unistd.h>
 #include <zipconf.h>
 
 namespace fs = std::filesystem;
@@ -105,9 +103,11 @@ struct ErrorOut
 
 class FdGuard
 {
-  public:
+public:
     FdGuard() noexcept = default;
+
     FdGuard(int fd, bool owns) noexcept : m_fd(fd), m_owns(owns && fd >= 0) {}
+
     ~FdGuard() noexcept { Reset(); }
 
     FdGuard(const FdGuard&) = delete;
@@ -144,7 +144,7 @@ class FdGuard
         m_owns = false;
     }
 
-  private:
+private:
     int m_fd = -1;
     bool m_owns = false;
 };
@@ -304,9 +304,9 @@ std::uint64_t ExpectedRedumpBytes() noexcept
 
 bool HasDrivePrefix(std::string_view normalized) noexcept
 {
-    const bool is_alpha = (normalized.size() >= 2UZ) &&
-                          ((normalized[0] >= 'a' && normalized[0] <= 'z') ||
-                           (normalized[0] >= 'A' && normalized[0] <= 'Z'));
+    const bool is_alpha =
+        (normalized.size() >= 2UZ) && ((normalized[0] >= 'a' && normalized[0] <= 'z') ||
+                                       (normalized[0] >= 'A' && normalized[0] <= 'Z'));
     return is_alpha && normalized[1] == ':';
 }
 
@@ -467,11 +467,9 @@ std::map<std::string, fs::path> IndexDirectoryFiles(const fs::path& dir)
 
 std::optional<fs::path> PickPreferredCue(std::vector<fs::path>& cues)
 {
-    std::ranges::sort(cues,
-                      [](const fs::path& a, const fs::path& b) {
-                          return ToLowerAscii(a.filename().string()) <
-                                 ToLowerAscii(b.filename().string());
-                      });
+    std::ranges::sort(
+        cues, [](const fs::path& a, const fs::path& b)
+        { return ToLowerAscii(a.filename().string()) < ToLowerAscii(b.filename().string()); });
     for (const fs::path& cue : cues)
     {
         if (EqualsIgnoreCase(cue.filename().string(), s_active_tracks[0].name))
@@ -547,8 +545,8 @@ int32_t CountFilesWithExts(const fs::path& dir, std::span<const std::string_view
             continue;
         }
         const std::string name = it->path().filename().string();
-        if (std::ranges::any_of(exts,
-                                [&](std::string_view ext) { return EndsWithIgnoreCase(name, ext); }))
+        if (std::ranges::any_of(exts, [&](std::string_view ext)
+                                { return EndsWithIgnoreCase(name, ext); }))
         {
             ++count;
         }
@@ -569,9 +567,8 @@ void FillStatus(AndroidDiscStatus& out, const StatusSpec& spec) noexcept
     CopyCString(out.summary, sizeof(out.summary), spec.summary);
 }
 
-std::pair<std::size_t, std::uint64_t> CountCueRefs(const fs::path& dir,
-                                                   const std::vector<std::string>& refs,
-                                                   std::uint64_t cue_size)
+std::pair<std::size_t, std::uint64_t>
+CountCueRefs(const fs::path& dir, const std::vector<std::string>& refs, std::uint64_t cue_size)
 {
     const auto by_lower = IndexDirectoryFiles(dir);
     std::size_t found = 0UZ;
@@ -1150,9 +1147,9 @@ struct PlannedCueTrack
     std::string target_name;
 };
 
-std::optional<std::vector<PlannedCueTrack>>
-ResolveCueTracks(const OwnedEntry& cue, const std::vector<std::string>& refs,
-                 const std::vector<OwnedEntry>& all)
+std::optional<std::vector<PlannedCueTrack>> ResolveCueTracks(const OwnedEntry& cue,
+                                                             const std::vector<std::string>& refs,
+                                                             const std::vector<OwnedEntry>& all)
 {
     std::unordered_map<std::string, std::size_t> same_dir;
     std::unordered_map<std::string, std::size_t> anywhere;
@@ -1322,11 +1319,10 @@ std::optional<std::size_t> SelectBestSingleImage(const std::vector<OwnedEntry>& 
         {
             continue;
         }
-        const bool better =
-            !best || entries[i].depth < entries[*best].depth ||
-            (entries[i].depth == entries[*best].depth && rank < best_rank) ||
-            (entries[i].depth == entries[*best].depth && rank == best_rank &&
-             ToLowerAscii(entries[i].name) < ToLowerAscii(entries[*best].name));
+        const bool better = !best || entries[i].depth < entries[*best].depth ||
+                            (entries[i].depth == entries[*best].depth && rank < best_rank) ||
+                            (entries[i].depth == entries[*best].depth && rank == best_rank &&
+                             ToLowerAscii(entries[i].name) < ToLowerAscii(entries[*best].name));
         if (better)
         {
             best = i;
@@ -1580,13 +1576,15 @@ bool ExtractZipEntry(zip_t* archive, zip_uint64_t index, const fs::path& dest,
 bool IsMacOsJunk(std::string_view safe_rel) noexcept
 {
     const std::size_t slash = safe_rel.find('/');
-    const std::string_view first = slash == std::string_view::npos ? safe_rel : safe_rel.substr(0UZ, slash);
+    const std::string_view first =
+        slash == std::string_view::npos ? safe_rel : safe_rel.substr(0UZ, slash);
     return first == "__MACOSX";
 }
 
 struct TempDirGuard
 {
     fs::path dir;
+
     ~TempDirGuard() noexcept { RemoveTree(dir); }
 };
 
@@ -1781,8 +1779,7 @@ bool InstallUniversal(const fs::path& files_dir, const std::vector<OwnedEntry>& 
     {
         return fallback_ok;
     }
-    KeepFirstError(err,
-                   "No supported disc image found (.cue+.bin, .iso, .img, .bin, .bfs, .zip).");
+    KeepFirstError(err, "No supported disc image found (.cue+.bin, .iso, .img, .bin, .bfs, .zip).");
     return false;
 }
 
@@ -2013,7 +2010,6 @@ ScopedRedumpTracksForTest::~ScopedRedumpTracksForTest() noexcept
 
 extern "C"
 {
-
     int32_t bof3_android_disc_inspect(const char* files_dir, AndroidDiscStatus* out_status)
     {
         if (files_dir == nullptr || out_status == nullptr)
@@ -2157,8 +2153,8 @@ extern "C"
         {
             return 1;
         }
-        const bool is_redump = std::ranges::any_of(
-            s_active_tracks, [&](const auto& track) { return EqualsIgnoreCase(sv, track.name); });
+        const bool is_redump = std::ranges::any_of(s_active_tracks, [&](const auto& track)
+                                                   { return EqualsIgnoreCase(sv, track.name); });
         return is_redump ? 1 : 0;
     }
 

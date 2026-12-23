@@ -18,7 +18,7 @@ struct RedumpTrackSpec
 
 class ScopedRedumpTracksForTest
 {
-  public:
+public:
     explicit ScopedRedumpTracksForTest(std::span<const RedumpTrackSpec> tracks) noexcept;
     ~ScopedRedumpTracksForTest() noexcept;
 
@@ -27,7 +27,7 @@ class ScopedRedumpTracksForTest
     ScopedRedumpTracksForTest(ScopedRedumpTracksForTest&&) = delete;
     ScopedRedumpTracksForTest& operator=(ScopedRedumpTracksForTest&&) = delete;
 
-  private:
+private:
     std::span<const RedumpTrackSpec> m_previous;
 };
 
