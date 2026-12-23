@@ -431,6 +431,7 @@ UpdatePromptChoice ApplyUpdatePromptChoice(runtime::OverlayState& ov, UpdateProm
     DispatchChoiceCallback(ov, choice);
     ov.update_prompt.Dismiss();
     ReleaseUpdatePromptFocus(ov);
+    SyncOverlayInputLayer(ov);
     return choice;
 }
 
@@ -445,6 +446,7 @@ void PollUpdatePrompt(runtime::OverlayState& ov)
         if (ov.update_prompt.ShouldPresent(*polled))
         {
             ov.update_prompt.Show(std::move(*polled));
+            SyncOverlayInputLayer(ov);
         }
     }
 }
@@ -619,7 +621,7 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
     return false;
 }
 
-bool HandleUpdatePromptEvent(runtime::OverlayState& ov, const SDL_Event& event)
+bool HandleUpdatePromptEvent(runtime::OverlayState& ov, const platform::HostEvent& event)
 {
     if (!ov.update_prompt.IsVisible())
     {

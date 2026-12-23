@@ -493,7 +493,7 @@ void HandleBootSDLEvent(OverlayState& ov, const SDL_Event& event)
     {
         HandleBootKeyDown(ov, event.key);
     }
-    if (ov.gpu_ready && ov.active_backend != nullptr)
+    if (ov.IsGpuReady() && ov.active_backend != nullptr)
     {
         ov.active_backend->ProcessEvent(event);
     }
@@ -574,7 +574,7 @@ CrashRecoveryChoice OverlayController::RunCrashRecovery(std::string_view summary
                                                         const std::filesystem::path& resume_zip,
                                                         bool can_resume)
 {
-    if (!m_state || !m_state->installed)
+    if (!m_state || !m_state->IsInstalled())
     {
         return CrashRecoveryChoice::Dismiss;
     }

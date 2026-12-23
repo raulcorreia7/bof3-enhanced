@@ -82,7 +82,7 @@ void ToastParty(OverlayState& ov, std::string message)
             {
                 PushToast(
                     ov,
-                    std::format("Skill Notes is full — make room before resetting {}", char_name),
+                    std::format("Skill Notes is full: make room before resetting {}", char_name),
                     ActiveTheme(ov).danger);
             }
             else if (rc > 0)
@@ -416,7 +416,7 @@ void AppendPartyEditorStatRows(const runtime::PartyEditor& pe, int char_idx,
             const int rc = pe.reset_all_to_defaults();
             if (rc < 0)
             {
-                PushToast(ov, "Skill Notes is full — make room before resetting party",
+                PushToast(ov, "Skill Notes is full: make room before resetting party",
                           ActiveTheme(ov).danger);
             }
             else

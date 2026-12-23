@@ -252,9 +252,6 @@ using DiscCheck = std::function<std::string(const std::filesystem::path&)>;
 
 std::string WrongDiscSentence(const std::optional<std::string>& found, const runtime::Game& game,
                               std::string_view reason);
-std::filesystem::path ExecutableDir();
-[[nodiscard]] bool IsPortableMode();
-std::filesystem::path SettingsDir(std::string_view config_name);
 bool AskForDisc(const runtime::Game& game, std::string_view message, const DiscCheck& check,
                 const std::filesystem::path& settings_file = {}, Settings* settings = nullptr);
 void ShowFatal(const runtime::Game& game, std::string_view sentence);
