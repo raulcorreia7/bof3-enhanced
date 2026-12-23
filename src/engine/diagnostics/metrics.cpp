@@ -14,7 +14,7 @@ namespace runtime
 {
 namespace
 {
-constexpr float kMsPerSecond = 1000.0F;
+constexpr float kMetricsMsPerSecond = 1000.0F;
 constexpr double kP95Rank = 0.95;
 constexpr double kP99Rank = 0.99;
 constexpr std::size_t kPercentDivisor = 100U;
@@ -51,7 +51,8 @@ void FillPercentiles(std::array<float, MetricsTracker::kHistorySize>& totals, st
         slow_sum += static_cast<double>(totals[i]);
     }
     const double slow_avg = slow_sum / static_cast<double>(slow_count);
-    out.one_pct_low_fps = slow_avg > 0.0 ? static_cast<float>(kMsPerSecond / slow_avg) : 0.0F;
+    out.one_pct_low_fps =
+        slow_avg > 0.0 ? static_cast<float>(kMetricsMsPerSecond / slow_avg) : 0.0F;
 }
 
 float ComputeJitterMs(const std::array<float, MetricsTracker::kHistorySize>& totals,
@@ -169,11 +170,11 @@ MetricsSummary MetricsTracker::ComputeSummary() const noexcept
     const auto count_d = static_cast<double>(m_count);
     const double avg_d = sums.total / count_d;
     out.avg_ms = static_cast<float>(avg_d);
-    out.display_fps = avg_d > 0.0 ? static_cast<float>(kMsPerSecond / avg_d) : 0.0F;
-    out.sim_hz =
-        sums.total > 0.0
-            ? static_cast<float>((static_cast<double>(sums.vblanks) * kMsPerSecond) / sums.total)
-            : 0.0F;
+    out.display_fps = avg_d > 0.0 ? static_cast<float>(kMetricsMsPerSecond / avg_d) : 0.0F;
+    out.sim_hz = sums.total > 0.0
+                     ? static_cast<float>(
+                           (static_cast<double>(sums.vblanks) * kMetricsMsPerSecond) / sums.total)
+                     : 0.0F;
     out.sim_avg_ms = sums.sim_frames > 0U
                          ? static_cast<float>(sums.sim / static_cast<double>(sums.sim_frames))
                          : 0.0F;

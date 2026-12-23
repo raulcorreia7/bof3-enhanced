@@ -64,6 +64,9 @@ if(ENHANCED_HAS_SDL OR ENHANCED_BUILD_GAME)
         PUBLIC bof3_machine
         PRIVATE bof3_warnings
     )
+    bof3_enable_stl_pch(bof3_game)
+    bof3_add_pch_anchor(bof3_game_pic_pch)
+    bof3_reuse_pch(bof3_game_pic_pch bof3_game_save)
 
     # Direct CD builds remain standalone. A content checkout enables validated EMI views.
     set(BOF3_CONTENT_DIR "" CACHE PATH "Path to a bof3-content checkout")
@@ -95,6 +98,9 @@ if(ENHANCED_HAS_SDL)
                 ui_skin.h
     )
     target_link_libraries(bof3_game_ui_skin PUBLIC bof3_machine PRIVATE bof3_game bof3_warnings)
+    if(NOT TARGET modding)
+        bof3_reuse_pch(bof3_game_pic_pch bof3_game_ui_skin)
+    endif()
 endif()
 
 if(NOT ENHANCED_BUILD_GAME)
@@ -240,6 +246,20 @@ else()
     set(BOF3_DECOMP_GENERATOR_PYTHON "${ENHANCED_DECOMP_PYTHON}" CACHE FILEPATH "" FORCE)
 endif()
 
+set(_bof3_decomp_override_sources
+    "emi+etc+game+00/engine+area+map+area_setup_script.c"
+    "emi+etc+game+00/engine+state+mode+game_frame.c"
+    "emi+etc+game+00/engine+ui+text+ui_list_draw.c"
+    "emi+etc+shop+00/overlays+menu+shop+00+shop_panels.c"
+    "emi+battle+batl_end+00/overlays+battle+batl_end+00+battle_levelup.c"
+    "emi+etc+game+00/engine+area+map+area_walk.c"
+    "exe+slus_004_22/engine+sys+boot+boot.c"
+    "exe+slus_004_22/engine+sound+xa+xa.c"
+)
+set(BOF3_DECOMP_NATIVE_UNBUNDLED_SOURCES "${_bof3_decomp_override_sources}" CACHE STRING "" FORCE)
+set(BOF3_DECOMP_NATIVE_WIDESCREEN_EXTRA_SOURCES "${_bof3_decomp_override_sources}" CACHE STRING "" FORCE)
+set(BOF3_DECOMP_NATIVE_WIDESCREEN_SPLIT ON CACHE BOOL "" FORCE)
+
 add_subdirectory("${_bof3_decomp_resolved}" "${CMAKE_CURRENT_BINARY_DIR}/decomp" EXCLUDE_FROM_ALL)
 
 if(TARGET native_game_widescreen)
@@ -250,50 +270,63 @@ else()
     message(FATAL_ERROR "Decomp did not define native_game or native_game_widescreen")
 endif()
 
+if(TARGET native_game_classic_delta)
+    set(_bof3_native_classic_target native_game_classic_delta)
+else()
+    set(_bof3_native_classic_target native_game)
+endif()
+
 # Decompiled overlay code intentionally copies past a five-byte name row and trips
 # GCC 13's array-bounds diagnostic in Release builds; keep the warning, not -Werror.
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
-    foreach(_native_target IN ITEMS native_game native_game_widescreen)
+    foreach(_native_target IN ITEMS native_game native_game_classic_delta native_game_widescreen)
         if(TARGET ${_native_target})
             target_compile_options(${_native_target} PRIVATE -Wno-error=array-bounds)
         endif()
     endforeach()
 endif()
 
-# Keep the original interpreter behind the port's contiguous stream adapter.
-set_property(
-    SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+area+map+area_setup_script.c"
-    TARGET_DIRECTORY ${_bof3_native_game_target}
-    APPEND PROPERTY COMPILE_DEFINITIONS Area_RunSetupStream=RunContiguousSetup
-)
+set(_bof3_adapter_targets "${_bof3_native_game_target}")
+if(TARGET native_game_classic_delta AND NOT _bof3_native_game_target STREQUAL "native_game_classic_delta")
+    list(APPEND _bof3_adapter_targets native_game_classic_delta)
+endif()
 
-# The START menu submits its wallpaper before sliding the task panels into view.
-set_property(
-    SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+state+mode+game_frame.c"
-    TARGET_DIRECTORY ${_bof3_native_game_target}
-    APPEND PROPERTY COMPILE_DEFINITIONS UI_PanelUpdateTasks=UpdatePanelTasks
-)
+foreach(_adapter_target IN LISTS _bof3_adapter_targets)
+    # Keep the original interpreter behind the port's contiguous stream adapter.
+    set_property(
+        SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+area+map+area_setup_script.c"
+        TARGET_DIRECTORY ${_adapter_target}
+        APPEND PROPERTY COMPILE_DEFINITIONS Area_RunSetupStream=RunContiguousSetup
+    )
 
-# Item labels retain the record pointer after their shared category sprite is queued.
-set_property(
-    SOURCE
-        "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+ui+text+ui_list_draw.c"
-        "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+shop+00/overlays+menu+shop+00+shop_panels.c"
-        "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+battle+batl_end+00/overlays+battle+batl_end+00+battle_levelup.c"
-    TARGET_DIRECTORY ${_bof3_native_game_target}
-    APPEND PROPERTY COMPILE_DEFINITIONS
-        Item_GetRecord=ItemLabelRecord
-        UI_TextDraw=DrawItemLabel
-)
+    # The START menu submits its wallpaper before sliding the task panels into view.
+    set_property(
+        SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+state+mode+game_frame.c"
+        TARGET_DIRECTORY ${_adapter_target}
+        APPEND PROPERTY COMPILE_DEFINITIONS UI_PanelUpdateTasks=UpdatePanelTasks
+    )
 
-# Route field running steps through the port wrapper so fast-run can select g_RouteSpeedScale[5].
-set_property(
-    SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+area+map+area_walk.c"
-    TARGET_DIRECTORY ${_bof3_native_game_target}
-    APPEND PROPERTY COMPILE_DEFINITIONS
-        Area_RunWalk=RetailAreaRunWalk
-        Area_SetWalkVelocity=RetailAreaSetWalkVelocity
-)
+    # Item labels retain the record pointer after their shared category sprite is queued.
+    set_property(
+        SOURCE
+            "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+ui+text+ui_list_draw.c"
+            "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+shop+00/overlays+menu+shop+00+shop_panels.c"
+            "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+battle+batl_end+00/overlays+battle+batl_end+00+battle_levelup.c"
+        TARGET_DIRECTORY ${_adapter_target}
+        APPEND PROPERTY COMPILE_DEFINITIONS
+            Item_GetRecord=ItemLabelRecord
+            UI_TextDraw=DrawItemLabel
+    )
+
+    # Route field running steps through the port wrapper so fast-run can select g_RouteSpeedScale[5].
+    set_property(
+        SOURCE "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/emi+etc+game+00/engine+area+map+area_walk.c"
+        TARGET_DIRECTORY ${_adapter_target}
+        APPEND PROPERTY COMPILE_DEFINITIONS
+            Area_RunWalk=RetailAreaRunWalk
+            Area_SetWalkVelocity=RetailAreaSetWalkVelocity
+    )
+endforeach()
 
 # Expose the three static decomp callbacks to the snapshot allowlist without editing decomp.
 set(_boot_unit "${CMAKE_CURRENT_BINARY_DIR}/decomp/native/exe+slus_004_22/engine+sys+boot+boot.c")
@@ -312,15 +345,20 @@ file(
     CONTENT
         "#include \"engine+sound+xa+xa.c\"\nvoid (*XaSyncCallback(void))(unsigned char, unsigned char*) { return (void (*)(unsigned char, unsigned char*))(void (*)(void))SND_XASetSyncResult; }\n"
 )
-foreach(_native_target IN ITEMS native_game native_game_widescreen)
-    if(TARGET ${_native_target})
-        set_property(
-            SOURCE "${_boot_unit}" "${_xa_unit}"
-            TARGET_DIRECTORY ${_native_target}
-            PROPERTY HEADER_FILE_ONLY TRUE
-        )
-        target_sources(${_native_target} PRIVATE "${_boot_wrapper}" "${_xa_wrapper}")
-    endif()
+set(_bof3_callback_targets "")
+if(TARGET ${_bof3_native_classic_target})
+    list(APPEND _bof3_callback_targets ${_bof3_native_classic_target})
+endif()
+if(TARGET native_game_widescreen)
+    list(APPEND _bof3_callback_targets native_game_widescreen)
+endif()
+foreach(_native_target IN LISTS _bof3_callback_targets)
+    set_property(
+        SOURCE "${_boot_unit}" "${_xa_unit}"
+        TARGET_DIRECTORY ${_native_target}
+        PROPERTY HEADER_FILE_ONLY TRUE
+    )
+    target_sources(${_native_target} PRIVATE "${_boot_wrapper}" "${_xa_wrapper}")
 endforeach()
 
 # Older checkouts silently select the standalone SDK when they ignore the port's settings.
@@ -333,7 +371,7 @@ if(NOT BOF3_DECOMP_NATIVE_PSYQ_TARGET IN_LIST _native_links)
 endif()
 
 # Decomp units have cross-TU prototype mismatches (e.g. Actor_RequestRoute) that GCC LTO flags.
-foreach(_native_target IN ITEMS native_game native_game_widescreen)
+foreach(_native_target IN ITEMS native_game native_game_classic_delta native_game_widescreen)
     if(TARGET ${_native_target})
         set_target_properties(
             ${_native_target}
@@ -342,6 +380,9 @@ foreach(_native_target IN ITEMS native_game native_game_widescreen)
                 INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
                 UNITY_BUILD OFF
         )
+        if(ENHANCED_SHARED_GAME_MODULE)
+            set_target_properties(${_native_target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+        endif()
     endif()
 endforeach()
 set_target_properties(
@@ -414,7 +455,17 @@ function(add_game_object_library target)
     endif()
     target_link_libraries(${target} PRIVATE bof3_psyq_compat)
     target_compile_options(${target} PRIVATE ${_port_game_c_args} ${ARG_EXTRA_COMPILE_OPTIONS})
+    if(NOT ARG_C_ONLY)
+        bof3_reuse_pch(bof3_game_port_pch ${target})
+    endif()
 endfunction()
+
+bof3_add_pch_anchor(
+    bof3_game_port_pch
+    NO_WARNINGS
+    LIBS bof3_psyq_compat
+    COMPILE_OPTIONS ${_port_game_c_args}
+)
 
 add_game_object_library(
     bof3_data_tables
@@ -465,6 +516,7 @@ if(BOF3_ENHANCED)
             FILES symbol_db.h
     )
     target_link_libraries(bof3_symbol_db PRIVATE bof3_warnings)
+    bof3_reuse_pch(bof3_game_pic_pch bof3_symbol_db)
 endif()
 
 add_game_object_library(
@@ -545,6 +597,7 @@ if(ENHANCED_HAS_SDL)
         PUBLIC bof3_machine
         PRIVATE bof3_qol_hud bof3_auto_battle bof3_qol_system bof3_party_swap bof3_party_lineup_sync bof3_auto_sort bof3_feedback bof3_party_editor bof3_game_cheats bof3_warnings
     )
+    bof3_reuse_pch(bof3_game_pic_pch bof3_gameplay)
 endif()
 
 if(BOF3_SIM)
@@ -563,6 +616,7 @@ if(BOF3_SIM)
         PUBLIC bof3_machine
         PRIVATE bof3_sim bof3_warnings
     )
+    bof3_reuse_pch(bof3_game_pic_pch bof3_game_sim)
 endif()
 
 add_game_object_library(
@@ -579,31 +633,70 @@ target_link_libraries(
         native_slots
         bof3_warnings
 )
+if(TARGET modding)
+    bof3_reuse_pch(bof3_game bof3_game_ui_skin bof3_native_runtime)
+else()
+    bof3_reuse_pch(bof3_game_pic_pch bof3_native_runtime)
+endif()
 
-# Tests and shipped targets share the decomp variant the Enhanced game module runs.
-add_library(bof3_code INTERFACE)
-target_sources(
+# Archive the ~1,800 native decomp objects once instead of re-opening them on every consumer link.
+set(_bof3_code_native_objects $<TARGET_OBJECTS:${_bof3_native_game_target}>)
+if(TARGET native_game_classic_delta)
+    set(_bof3_code_native_objects
+        $<TARGET_OBJECTS:native_game>
+        $<TARGET_OBJECTS:native_game_widescreen>
+    )
+endif()
+add_library(
     bof3_code
-    INTERFACE
-        $<TARGET_OBJECTS:bof3_native_bindings>
-        $<TARGET_OBJECTS:bof3_native_runtime>
-        $<TARGET_OBJECTS:bof3_data_tables>
-        $<TARGET_OBJECTS:${_bof3_native_game_target}>
-        $<TARGET_OBJECTS:native_slots>
+    STATIC
+    $<TARGET_OBJECTS:bof3_native_bindings>
+    $<TARGET_OBJECTS:bof3_native_runtime>
+    $<TARGET_OBJECTS:bof3_data_tables>
+    ${_bof3_code_native_objects}
+    $<TARGET_OBJECTS:native_slots>
 )
+set_target_properties(
+    bof3_code
+    PROPERTIES
+        LINKER_LANGUAGE CXX
+        INTERPROCEDURAL_OPTIMIZATION OFF
+        INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+        UNITY_BUILD OFF
+)
+if(ENHANCED_SHARED_GAME_MODULE)
+    set_target_properties(bof3_code PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
 
 add_library(bof3_code_enhanced INTERFACE)
 target_link_libraries(bof3_code_enhanced INTERFACE bof3_code)
 
 if(BOF3_CLASSIC)
-    add_library(bof3_code_classic INTERFACE)
-    target_sources(
-        bof3_code_classic
-        INTERFACE
-            $<TARGET_OBJECTS:bof3_native_bindings>
-            $<TARGET_OBJECTS:bof3_native_runtime>
-            $<TARGET_OBJECTS:bof3_data_tables>
+    set(_bof3_classic_native_objects $<TARGET_OBJECTS:native_game>)
+    if(TARGET native_game_classic_delta)
+        set(_bof3_classic_native_objects
             $<TARGET_OBJECTS:native_game>
-            $<TARGET_OBJECTS:native_slots>
+            $<TARGET_OBJECTS:native_game_classic_delta>
+        )
+    endif()
+    add_library(
+        bof3_code_classic
+        STATIC
+        $<TARGET_OBJECTS:bof3_native_bindings>
+        $<TARGET_OBJECTS:bof3_native_runtime>
+        $<TARGET_OBJECTS:bof3_data_tables>
+        ${_bof3_classic_native_objects}
+        $<TARGET_OBJECTS:native_slots>
     )
+    set_target_properties(
+        bof3_code_classic
+        PROPERTIES
+            LINKER_LANGUAGE CXX
+            INTERPROCEDURAL_OPTIMIZATION OFF
+            INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF
+            UNITY_BUILD OFF
+    )
+    if(ENHANCED_SHARED_GAME_MODULE)
+        set_target_properties(bof3_code_classic PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    endif()
 endif()

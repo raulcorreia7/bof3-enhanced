@@ -536,11 +536,12 @@ bool HasEntry(const ModPack& mod)
 bool ReadScripts(const PackArchive& pack, ModPack& mod)
 {
     std::size_t total = 0;
-    constexpr std::string_view kPrefix = "scripts/";
+    constexpr std::string_view kScriptsPrefix = "scripts/";
     for (const auto path : pack.Files())
     {
-        if (path.starts_with(kPrefix) && path.ends_with(".luau") &&
-            !AddSource(mod, path.substr(kPrefix.size()), ReadText(pack, path, kMaxSource), total))
+        if (path.starts_with(kScriptsPrefix) && path.ends_with(".luau") &&
+            !AddSource(mod, path.substr(kScriptsPrefix.size()), ReadText(pack, path, kMaxSource),
+                       total))
         {
             return false;
         }
@@ -575,12 +576,12 @@ bool ReadThemeEntry(const PackArchive& pack, bool flagged, ModPack& mod)
 
 bool ReadLanguageEntry(const PackArchive& pack, bool flagged, ModPack& mod)
 {
-    constexpr std::string_view kPrefix = "locale-";
-    if (!mod.id.starts_with(kPrefix) || mod.id.size() == kPrefix.size())
+    constexpr std::string_view kLocalePrefix = "locale-";
+    if (!mod.id.starts_with(kLocalePrefix) || mod.id.size() == kLocalePrefix.size())
     {
         return false;
     }
-    const std::string code = mod.id.substr(kPrefix.size());
+    const std::string code = mod.id.substr(kLocalePrefix.size());
     mod.localization = ReadText(pack, "assets/localizations/" + code + ".toml",
                                 ui::Localization::kMaxCatalogBytes);
     if (!ReadPackExtraTables(pack, "assets/localizations/" + code + "/", mod.localization_tables))

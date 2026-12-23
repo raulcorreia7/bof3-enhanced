@@ -60,16 +60,6 @@ struct VBlankStep
     bool running = false;
 };
 
-// Random-roll mode selected in settings. The machine layer maps it to the
-// platform RNG backend so engine code never needs the psx RNG headers.
-enum class RngMode : std::uint8_t
-{
-    Original = 0,
-    Modern = 1,
-    Lucky = 2,
-    RawModern = 3,
-};
-
 struct StartSnapshot
 {
     std::vector<std::uint8_t> bytes;

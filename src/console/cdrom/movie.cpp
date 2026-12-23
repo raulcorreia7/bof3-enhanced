@@ -1,6 +1,7 @@
 #include "console/cdrom/movie.h"
 
 #include "console/bus/console.h"
+#include "console/cdrom/bcd.h"
 #include "console/cdrom/cd.h"
 #include "console/cdrom/disc.h"
 #include "console/psyq/_abi.h"
@@ -26,14 +27,9 @@
 
 namespace
 {
-constexpr std::size_t kUserOffset = 24;
-constexpr std::size_t kSubmodeOffset = 18;
-constexpr std::size_t kFileOffset = 16;
-constexpr std::size_t kChannelOffset = 17;
 constexpr std::size_t kIndexOffset = 4;
 constexpr std::size_t kCountOffset = 6;
 constexpr std::size_t kNumberOffset = 8;
-constexpr std::uint8_t kSubmodeAudio = 0x04;
 constexpr std::uint8_t kSubmodeVideo = 0x02;
 constexpr std::uint16_t kStreamMagic = 0x160;
 constexpr std::size_t kHeaderBytes = 32;
@@ -63,7 +59,7 @@ struct FrameBuffer
 
 bool AppendVideoSector(const std::uint8_t* raw, FrameBuffer& frame)
 {
-    const std::uint8_t* user = raw + kUserOffset;
+    const std::uint8_t* user = raw + psx::kXaUserOffset;
     const std::uint16_t magic = core::ReadLe16(user);
     const std::uint16_t index = core::ReadLe16(user + kIndexOffset);
     const std::uint16_t count = core::ReadLe16(user + kCountOffset);
@@ -146,10 +142,11 @@ private:
             {
                 return false;
             }
-            const std::uint8_t submode = raw[kSubmodeOffset];
-            if ((submode & kSubmodeAudio) != 0U)
+            const std::uint8_t submode = raw[psx::kXaSubmodeOffset];
+            if ((submode & psx::kXaSubmodeAudio) != 0U)
             {
-                if (raw[kFileOffset] == m_audio_file && raw[kChannelOffset] == m_audio_channel)
+                if (raw[psx::kXaFileOffset] == m_audio_file &&
+                    raw[psx::kXaChannelOffset] == m_audio_channel)
                 {
                     psx::XaPlay(raw.data(), m_disc.XaPcm(lba, raw));
                 }

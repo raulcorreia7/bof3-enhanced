@@ -4,8 +4,8 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
-#include "features/cheats/cheats.h"
-#include "runtime/machine.h"
+#include "features/cheats/cheat_settings.h"
+#include "runtime/gameplay.h"
 
 #include <array>
 #include <cstddef>

@@ -160,6 +160,7 @@ if(EXISTS "${PSYZ_ROOT}/src/platform/psyz.c")
             C_STANDARD 11
             C_STANDARD_REQUIRED ON
             C_EXTENSIONS ON
+            UNITY_BUILD OFF
     )
     target_compile_definitions(psyz PUBLIC __psyz PRIVATE _FILE_OFFSET_BITS=64)
     target_include_directories(psyz SYSTEM PUBLIC "${PSYZ_ROOT}/include")

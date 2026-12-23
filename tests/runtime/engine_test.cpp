@@ -16,6 +16,7 @@
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
 #include "engine_test_common.h"
+#include "features/cheats/cheat_settings.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
 #include "features/rewind/rewind.h"

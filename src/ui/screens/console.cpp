@@ -43,22 +43,22 @@ namespace
 {
 
 constexpr float kFontPx = 14.0F;
-constexpr float kHalf = 0.5F;
-constexpr float kDouble = 2.0F;
-constexpr float kMarginPx = 14.0F;
+constexpr float kConsoleHalf = 0.5F;
+constexpr float kConsoleDouble = 2.0F;
+constexpr float kConsoleMarginPx = 14.0F;
 constexpr float kPadPx = 12.0F;
-constexpr float kRadiusFrac = 0.4F;
+constexpr float kConsoleRadiusFrac = 0.4F;
 constexpr float kConsoleHeightFrac = 0.62F;
 constexpr float kLineStepFrac = 1.35F;
 constexpr float kInputHeightFrac = 2.0F;
 constexpr float kQuickBarHeightFrac = 1.9F;
 constexpr float kHeaderHeightFrac = 1.8F;
-constexpr float kFooterHeightFrac = 1.5F;
+constexpr float kConsoleFooterHeightFrac = 1.5F;
 constexpr float kScrimAlpha = 0.55F;
-constexpr float kPanelAlpha = 0.96F;
+constexpr float kConsolePanelAlpha = 0.96F;
 constexpr float kGameQuickGapPx = 4.0F;
 constexpr float kGameQuickPadPx = 6.0F;
-constexpr float kGameGlyphBaseH = 12.0F;
+constexpr float kConsoleGameGlyphBaseH = 12.0F;
 constexpr std::size_t kLogTailBytes = 8192U;
 constexpr std::size_t kMaxOutputLines = 64U;
 constexpr std::size_t kQuickCmdCount = 6U;
@@ -67,7 +67,7 @@ constexpr std::size_t kMaxHintCandidates = 8U;
 constexpr int kDecimalBase = 10;
 
 constexpr Color4 kSuccessColor{0.48F, 0.85F, 0.54F, 1.0F};
-constexpr Color4 kWarnColor{0.96F, 0.74F, 0.32F, 1.0F};
+constexpr Color4 kConsoleWarnColor{0.96F, 0.74F, 0.32F, 1.0F};
 
 constexpr std::array<const char*, kQuickCmdCount> kQuickCmds = {
     "help", "status", "reload", "profiler", "clear", "close",
@@ -874,7 +874,7 @@ Color4 SeverityColor(ConsoleSeverity severity, const ui::UITheme& ui_theme) noex
     case ConsoleSeverity::Success:
         return kSuccessColor;
     case ConsoleSeverity::Warn:
-        return kWarnColor;
+        return kConsoleWarnColor;
     case ConsoleSeverity::Error:
         return ui_theme.danger;
     default:
@@ -970,7 +970,7 @@ void DrawConsoleLog(const Canvas& c, const ConsoleState& st, const Rect& log_box
     const std::vector<ConsoleLine> lines = CollectLines(st);
     const bool gs = ui_theme.HasGameStyle();
     const float line_f =
-        gs ? (static_cast<float>(std::max(1, GamePixelScale(c))) * kGameGlyphBaseH) : f;
+        gs ? (static_cast<float>(std::max(1, GamePixelScale(c))) * kConsoleGameGlyphBaseH) : f;
     const float step = line_f * (gs ? 1.15F : kLineStepFrac);
     const int vis = std::max(1, static_cast<int>(log_box.H() / step));
     const int end_idx =
@@ -992,16 +992,16 @@ void DrawConsoleLog(const Canvas& c, const ConsoleState& st, const Rect& log_box
 float DrawQuickCmdGameItem(const Canvas& c, const Rect& quick_bar, float qx, float sf,
                            const char* label, bool sel, const ui::UITheme& ui_theme)
 {
-    const float cf = kGameGlyphBaseH * sf;
+    const float cf = kConsoleGameGlyphBaseH * sf;
     const Vec2 sz = MeasureUIText(c, label, cf, ui_theme, true);
     const float pad_x = sf * kGameQuickPadPx;
-    const Rect box{qx, quick_bar.y0, qx + sz.x + (pad_x * kDouble), quick_bar.y1};
+    const Rect box{qx, quick_bar.y0, qx + sz.x + (pad_x * kConsoleDouble), quick_bar.y1};
     if (box.x1 > quick_bar.x1)
     {
         return quick_bar.x1 + 1.0F;
     }
-    DrawGameSubBox(c, box, ui_theme, kPanelAlpha, sel, false);
-    DrawUIText(c, {box.x0 + pad_x, box.y0 + ((box.H() - sz.y) * kHalf)}, cf,
+    DrawGameSubBox(c, box, ui_theme, kConsolePanelAlpha, sel, false);
+    DrawUIText(c, {box.x0 + pad_x, box.y0 + ((box.H() - sz.y) * kConsoleHalf)}, cf,
                sel ? ui_theme.accent : ui_theme.text_secondary, 1.0F, label, ui_theme, true, sel);
     if (sel)
     {
@@ -1014,7 +1014,7 @@ void DrawQuickCmdBar(const Canvas& c, const ConsoleState& st, const Rect& quick_
                      const ui::UITheme& ui_theme)
 {
     constexpr float kQuickBorderPx = 1.5F;
-    constexpr float kQuickRadiusFrac = 0.35F;
+    constexpr float kQuickConsoleRadiusFrac = 0.35F;
     const bool gs = ui_theme.HasGameStyle();
     const auto sf = static_cast<float>(GamePixelScale(c));
     float qx = quick_bar.x0;
@@ -1031,10 +1031,10 @@ void DrawQuickCmdBar(const Canvas& c, const ConsoleState& st, const Rect& quick_
                                         sel ? ui_theme.accent : ui_theme.text_secondary, 1.0F);
         if (sel)
         {
-            c.Border(pill, Color(ui_theme.accent), kQuickBorderPx, f * kQuickRadiusFrac);
+            c.Border(pill, Color(ui_theme.accent), kQuickBorderPx, f * kQuickConsoleRadiusFrac);
             c.Note(ProbeKind::Region, "focus", pill);
         }
-        qx = pill.x1 + (f * kHalf);
+        qx = pill.x1 + (f * kConsoleHalf);
     }
 }
 
@@ -1059,13 +1059,13 @@ bool AppendTypedChars(ConsoleState& st, std::string_view text)
 void DrawConsoleInputBox(const Canvas& c, const ConsoleState& st, const Rect& input_box, float f,
                          float radius, const ui::UITheme& ui_theme)
 {
-    DrawUIBox(c, input_box, ui_theme, kPanelAlpha, radius * kHalf, true);
+    DrawUIBox(c, input_box, ui_theme, kConsolePanelAlpha, radius * kConsoleHalf, true);
     const std::string prompt = "> " + st.input + "_";
     const float inner_w = input_box.W() - f;
     const std::string fit_p = FitUIText(c, prompt, f, inner_w, ui_theme);
     const float py =
-        input_box.y0 + ((input_box.H() - MeasureUIText(c, fit_p, f, ui_theme).y) * kHalf);
-    DrawUIText(c, {input_box.x0 + (f * kHalf), py}, f, ui_theme.text_primary, 1.0F, fit_p,
+        input_box.y0 + ((input_box.H() - MeasureUIText(c, fit_p, f, ui_theme).y) * kConsoleHalf);
+    DrawUIText(c, {input_box.x0 + (f * kConsoleHalf), py}, f, ui_theme.text_primary, 1.0F, fit_p,
                ui_theme);
     if (!st.completion_hint.empty())
     {
@@ -1075,8 +1075,8 @@ void DrawConsoleInputBox(const Canvas& c, const ConsoleState& st, const Rect& in
         if (rem > f * kMinHintWidthEm)
         {
             const std::string hint = FitUIText(c, "[" + st.completion_hint + "]", f, rem, ui_theme);
-            DrawUIText(c, {input_box.x0 + (f * kHalf) + used, py}, f, ui_theme.text_muted, 1.0F,
-                       hint, ui_theme);
+            DrawUIText(c, {input_box.x0 + (f * kConsoleHalf) + used, py}, f, ui_theme.text_muted,
+                       1.0F, hint, ui_theme);
         }
     }
 }
@@ -1188,15 +1188,15 @@ void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
     const UIFrame& fr = c.Frame();
     const bool gs = ui_theme.HasGameStyle();
     const auto sf = static_cast<float>(GamePixelScale(c));
-    const float f = gs ? (kGameGlyphBaseH * sf) : c.Px(kFontPx);
-    const float m = c.Px(kMarginPx);
+    const float f = gs ? (kConsoleGameGlyphBaseH * sf) : c.Px(kFontPx);
+    const float m = c.Px(kConsoleMarginPx);
     const float pad = gs ? (sf * 10.0F) : c.Px(kPadPx);
-    const float radius = f * kRadiusFrac;
+    const float radius = f * kConsoleRadiusFrac;
     const Rect safe = fr.Safe();
     const float h = std::max(f * kMinConsoleEm, safe.H() * kConsoleHeightFrac);
     const Rect panel{safe.x0 + m, safe.y0 + m, safe.x1 - m, std::min(safe.y1 - m, safe.y0 + m + h)};
     c.Fill(fr.Window(), Color(Color4{0.0F, 0.0F, 0.0F, kScrimAlpha}));
-    DrawThemedPanel(c, panel, ui_theme, kPanelAlpha, radius);
+    DrawThemedPanel(c, panel, ui_theme, kConsolePanelAlpha, radius);
     c.Note(ProbeKind::Region, "console", panel);
 
     const float header_h = f * (gs ? 1.4F : kHeaderHeightFrac);
@@ -1206,14 +1206,15 @@ void DrawConsole(const Canvas& c, const ConsoleState& st, Device device,
                       gs ? std::max(0.0F, (sf * kGameTitleInsetPx) - pad) : 0.0F, 1.0F, ui_theme,
                       true, false);
 
-    const Rect footer{panel.x0 + pad, panel.y1 - pad - (f * kFooterHeightFrac), panel.x1 - pad,
-                      panel.y1 - pad};
+    const Rect footer{panel.x0 + pad, panel.y1 - pad - (f * kConsoleFooterHeightFrac),
+                      panel.x1 - pad, panel.y1 - pad};
     const Rect quick_bar{panel.x0 + pad, footer.y0 - (f * kQuickBarHeightFrac), panel.x1 - pad,
-                         footer.y0 - (pad * kHalf)};
-    const Rect input_box{panel.x0 + pad, quick_bar.y0 - (f * kInputHeightFrac) - (pad * kHalf),
-                         panel.x1 - pad, quick_bar.y0 - (pad * kHalf)};
-    const Rect log_box{panel.x0 + pad, panel.y0 + pad + header_h + (pad * kHalf), panel.x1 - pad,
-                       input_box.y0 - (pad * kHalf)};
+                         footer.y0 - (pad * kConsoleHalf)};
+    const Rect input_box{panel.x0 + pad,
+                         quick_bar.y0 - (f * kInputHeightFrac) - (pad * kConsoleHalf),
+                         panel.x1 - pad, quick_bar.y0 - (pad * kConsoleHalf)};
+    const Rect log_box{panel.x0 + pad, panel.y0 + pad + header_h + (pad * kConsoleHalf),
+                       panel.x1 - pad, input_box.y0 - (pad * kConsoleHalf)};
 
     DrawConsoleLog(c, st, log_box, f, ui_theme);
     DrawConsoleInputBox(c, st, input_box, f, radius, ui_theme);

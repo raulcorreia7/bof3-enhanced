@@ -702,15 +702,15 @@ bool FontAtlas::GrowAtlasHeight()
     m_height *= 2;
     m_pixels.resize(
         static_cast<std::size_t>(m_width) * static_cast<std::size_t>(m_height) * kRgbaStride, 0U);
-    constexpr float kHalf = 0.5F;
+    constexpr float kGrowHalf = 0.5F;
     for (auto& [key, face] : m_faces)
     {
         (void)key;
         for (auto& [cp, g] : face.glyphs)
         {
             (void)cp;
-            g.v0 *= kHalf;
-            g.v1 *= kHalf;
+            g.v0 *= kGrowHalf;
+            g.v1 *= kGrowHalf;
         }
     }
     m_band_y = old_h;
@@ -789,9 +789,10 @@ void FontAtlas::BakeGlyphBitmap(const void* raw_info, int glyph_idx, const FaceM
                                            metrics.scale.y, 0.0F, 0.0F, oversample_h, 1, &sub_x,
                                            &sub_y, glyph_idx);
     BlitAlphaToAtlas(px, py, w, h, bmp.data());
-    constexpr float kHalf = 0.5F;
+    constexpr float kBakeHalf = 0.5F;
     const float icon_off_y =
-        is_icon ? std::floor((kPromptGlyphOffsetY * (face.size_px / kBaseFontPx)) + kHalf) : 0.0F;
+        is_icon ? std::floor((kPromptGlyphOffsetY * (face.size_px / kBaseFontPx)) + kBakeHalf)
+                : 0.0F;
     const float off_y = icon_off_y + sub_y + metrics.baseline;
     const float recip_h = 1.0F / static_cast<float>(oversample_h);
     g.x0 = (static_cast<float>(x0) * recip_h) + sub_x;

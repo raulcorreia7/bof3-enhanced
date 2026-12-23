@@ -17,7 +17,6 @@
 #include "runtime/dev_room.h"
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
-#include "runtime/machine.h"
 #include "ui/menu/mod_menu_contributor.h"
 #include "ui/menu/setting_row.h"
 #include "ui/menu/ui_registry.h"

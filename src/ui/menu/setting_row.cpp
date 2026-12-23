@@ -138,7 +138,7 @@ void ApplyHardIntBounds(Row& row, const SettingSpec& spec) noexcept
 
 Row RangeRow(const SettingSpec& spec, Settings& st)
 {
-    if (spec.type == SettingType::IntRange)
+    if (spec.type == runtime::SettingType::IntRange)
     {
         Row row = Slider(
             std::string(spec.label), spec.int_min, spec.int_max, spec.int_step,
@@ -185,11 +185,11 @@ std::string_view LocalizedSettingText(const Localization& localization, const Se
 bool HasRealChoice(const SettingSpec& spec, const Settings& st,
                    const DynamicChoicesRegistry* choices)
 {
-    if (spec.type == SettingType::Choice)
+    if (spec.type == runtime::SettingType::Choice)
     {
         return spec.choices.size() > 1U;
     }
-    if (spec.type == SettingType::String && spec.has_dynamic_choices)
+    if (spec.type == runtime::SettingType::String && spec.has_dynamic_choices)
     {
         return EffectiveDynamicChoices(spec, st, choices).size() > 1U;
     }
@@ -240,19 +240,20 @@ Row MakeSettingRow(const SettingSpec& spec, Settings& st, const DynamicChoicesRe
 {
     Row row = [&]() -> Row
     {
-        if (spec.type == SettingType::Bool)
+        if (spec.type == runtime::SettingType::Bool)
         {
             return BoolRow(spec, st);
         }
-        if (spec.type == SettingType::Choice)
+        if (spec.type == runtime::SettingType::Choice)
         {
             return ChoiceRow(spec, st);
         }
-        if (spec.type == SettingType::String && spec.has_dynamic_choices)
+        if (spec.type == runtime::SettingType::String && spec.has_dynamic_choices)
         {
             return DynamicChoiceRow(spec, st, choices);
         }
-        if (spec.type == SettingType::IntRange || spec.type == SettingType::FloatRange)
+        if (spec.type == runtime::SettingType::IntRange ||
+            spec.type == runtime::SettingType::FloatRange)
         {
             return RangeRow(spec, st);
         }
@@ -293,7 +294,7 @@ void LocalizeSettingRows(const Localization& localization, std::span<Row> rows)
         }
         row.label = LocalizedSettingText(localization, *spec, ".label", row.label);
         row.help = LocalizedSettingText(localization, *spec, ".help", row.help);
-        if (spec->type == SettingType::Bool && row.options.size() == 2U)
+        if (spec->type == runtime::SettingType::Bool && row.options.size() == 2U)
         {
             row.options.front() = localization.Text("value.off", row.options.front());
             row.options.back() = localization.Text("value.on", row.options.back());
@@ -308,25 +309,26 @@ void LocalizeSettingRows(const Localization& localization, std::span<Row> rows)
 
 bool IsSettingModified(const SettingSpec& spec, const Settings& st)
 {
-    if (spec.type == SettingType::Bool && spec.get_bool != nullptr)
+    if (spec.type == runtime::SettingType::Bool && spec.get_bool != nullptr)
     {
         return spec.get_bool(st) != spec.default_bool;
     }
-    if ((spec.type == SettingType::Choice || spec.type == SettingType::IntRange) &&
+    if ((spec.type == runtime::SettingType::Choice ||
+         spec.type == runtime::SettingType::IntRange) &&
         spec.get_int != nullptr)
     {
         return spec.get_int(st) != spec.default_int;
     }
-    if (spec.type == SettingType::FloatRange && spec.get_float != nullptr)
+    if (spec.type == runtime::SettingType::FloatRange && spec.get_float != nullptr)
     {
         constexpr float kEpsilon = 0.01F;
         return std::fabs(spec.get_float(st) - spec.default_float) > kEpsilon;
     }
-    if (spec.type == SettingType::String && spec.get_string != nullptr)
+    if (spec.type == runtime::SettingType::String && spec.get_string != nullptr)
     {
         return spec.get_string(st) != spec.default_string;
     }
-    if (spec.type == SettingType::StringList && spec.get_string_list != nullptr)
+    if (spec.type == runtime::SettingType::StringList && spec.get_string_list != nullptr)
     {
         return !spec.get_string_list(st).empty();
     }
@@ -342,16 +344,17 @@ void ApplySettingPreset(const SettingPreset& preset, Settings& st)
         {
             continue;
         }
-        if (spec->type == SettingType::Bool && spec->set_bool != nullptr)
+        if (spec->type == runtime::SettingType::Bool && spec->set_bool != nullptr)
         {
             spec->set_bool(st, override_value.value != 0);
         }
-        else if ((spec->type == SettingType::Choice || spec->type == SettingType::IntRange) &&
+        else if ((spec->type == runtime::SettingType::Choice ||
+                  spec->type == runtime::SettingType::IntRange) &&
                  spec->set_int != nullptr)
         {
             spec->set_int(st, override_value.value);
         }
-        else if (spec->type == SettingType::FloatRange && spec->set_float != nullptr)
+        else if (spec->type == runtime::SettingType::FloatRange && spec->set_float != nullptr)
         {
             spec->set_float(st, static_cast<float>(override_value.value) / kPercentF);
         }
@@ -360,24 +363,25 @@ void ApplySettingPreset(const SettingPreset& preset, Settings& st)
 
 void ResetSettingToDefault(const SettingSpec& spec, Settings& st)
 {
-    if (spec.type == SettingType::Bool && spec.set_bool != nullptr)
+    if (spec.type == runtime::SettingType::Bool && spec.set_bool != nullptr)
     {
         spec.set_bool(st, spec.default_bool);
     }
-    else if ((spec.type == SettingType::Choice || spec.type == SettingType::IntRange) &&
+    else if ((spec.type == runtime::SettingType::Choice ||
+              spec.type == runtime::SettingType::IntRange) &&
              spec.set_int != nullptr)
     {
         spec.set_int(st, spec.default_int);
     }
-    else if (spec.type == SettingType::FloatRange && spec.set_float != nullptr)
+    else if (spec.type == runtime::SettingType::FloatRange && spec.set_float != nullptr)
     {
         spec.set_float(st, spec.default_float);
     }
-    else if (spec.type == SettingType::String && spec.set_string != nullptr)
+    else if (spec.type == runtime::SettingType::String && spec.set_string != nullptr)
     {
         spec.set_string(st, spec.default_string);
     }
-    else if (spec.type == SettingType::StringList && spec.set_string_list != nullptr)
+    else if (spec.type == runtime::SettingType::StringList && spec.set_string_list != nullptr)
     {
         spec.set_string_list(st, {});
     }

@@ -44,8 +44,8 @@ namespace
 {
 
 #if CORE_PLATFORM_LINUX
-constexpr unsigned kHexShiftBits = 4U;
-constexpr unsigned kHexNibbleMask = 0xFU;
+constexpr unsigned kSymHexShiftBits = 4U;
+constexpr unsigned kSymHexNibbleMask = 0xFU;
 constexpr std::size_t kExePathBufSize = 4096U;
 constexpr std::size_t kMaxElfNoteBytes = std::size_t{64U} * 1024U;
 constexpr std::size_t kNoteAlignBytes = 4U;
@@ -181,8 +181,8 @@ std::string FormatHexLower(std::span<const char> bytes)
     for (const char ch : bytes)
     {
         const auto byte = static_cast<unsigned>(static_cast<unsigned char>(ch));
-        out.push_back(kLowerHexDigits[(byte >> kHexShiftBits) & kHexNibbleMask]);
-        out.push_back(kLowerHexDigits[byte & kHexNibbleMask]);
+        out.push_back(kLowerHexDigits[(byte >> kSymHexShiftBits) & kSymHexNibbleMask]);
+        out.push_back(kLowerHexDigits[byte & kSymHexNibbleMask]);
     }
     return out;
 }

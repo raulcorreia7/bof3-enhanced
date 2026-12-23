@@ -1,7 +1,5 @@
 #include "platform/video/touch_overlay.h"
 
-#include "console/pad_bits.h"
-
 #include "base/geometry.h"
 #include "base/log.h"
 #include "internal.h"

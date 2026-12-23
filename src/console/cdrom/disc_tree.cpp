@@ -1,5 +1,6 @@
 #include "console/cdrom/bcd.h"
 #include "console/cdrom/disc.h"
+#include "console/cdrom/disc_catalog.h"
 
 #include "base/fs.h"
 #include "base/log.h"
@@ -32,9 +33,6 @@ namespace psx
 namespace
 {
 constexpr std::uint32_t kLeadIn = 150;
-constexpr std::uint32_t kFramesPerSecond = 75;
-constexpr std::uint32_t kSecondsPerMinute = 60;
-constexpr std::uint8_t kMode2 = 2;
 constexpr std::uint8_t kSubmodeData = 0x08;
 
 constexpr std::size_t kHeaderOffset = kSectorSync.size();
@@ -660,11 +658,11 @@ void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std
     core::MemoryCopy(raw, kSectorSync.data(), kSectorSync.size());
 
     const std::uint64_t frames = std::uint64_t{lba} + kLeadIn;
-    const auto seconds = static_cast<std::uint32_t>(frames / kFramesPerSecond);
-    raw[kHeaderOffset + 0] = ToBcd(seconds / kSecondsPerMinute);
-    raw[kHeaderOffset + 1] = ToBcd(seconds % kSecondsPerMinute);
-    raw[kHeaderOffset + 2] = ToBcd(static_cast<std::uint32_t>(frames % kFramesPerSecond));
-    raw[kHeaderOffset + kHeaderModeOffset] = kMode2;
+    const auto seconds = static_cast<std::uint32_t>(frames / psx::kFramesPerSecond);
+    raw[kHeaderOffset + 0] = ToBcd(seconds / psx::kSecondsPerMinute);
+    raw[kHeaderOffset + 1] = ToBcd(seconds % psx::kSecondsPerMinute);
+    raw[kHeaderOffset + 2] = ToBcd(static_cast<std::uint32_t>(frames % psx::kFramesPerSecond));
+    raw[kHeaderOffset + kHeaderModeOffset] = psx::kMode2;
 
     if (payload.size() == kXaSectorSize)
     {

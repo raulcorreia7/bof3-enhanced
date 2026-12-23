@@ -1,5 +1,6 @@
 #include "game/field_assets.h"
 
+#include "console/cdrom/disc.h"
 #include "game/emi.h"
 
 #include "base/endian.h"

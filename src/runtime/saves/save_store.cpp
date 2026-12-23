@@ -29,7 +29,7 @@ namespace
 {
 constexpr std::array<std::uint8_t, 8> kModernSaveMagic = {'B', 'O', 'F', '3', 'S', 'A', 'V', '\0'};
 constexpr std::size_t kSHA256Bytes = 32U;
-constexpr std::size_t kHeaderBytes =
+constexpr std::size_t kStoreHeaderBytes =
     kModernSaveMagic.size() + sizeof(std::uint32_t) + sizeof(std::uint32_t) + kSHA256Bytes;
 constexpr std::uint32_t kModernSaveFlags = 0U;
 constexpr std::string_view kPortableSlotPrefix = "slot_";
@@ -157,7 +157,7 @@ struct BodyReader
 std::expected<void, SaveStoreError> ReadHeader(std::span<const std::uint8_t> bytes,
                                                std::span<const std::uint8_t>& body_out)
 {
-    if (bytes.size() < kHeaderBytes)
+    if (bytes.size() < kStoreHeaderBytes)
     {
         return MakeError(SaveStoreErrorCode::CorruptData, "modern save header is truncated");
     }
@@ -174,7 +174,7 @@ std::expected<void, SaveStoreError> ReadHeader(std::span<const std::uint8_t> byt
     }
     const std::size_t digest_off = schema_off + sizeof(std::uint32_t) + sizeof(std::uint32_t);
     const std::span<const std::uint8_t> expected_digest = bytes.subspan(digest_off, kSHA256Bytes);
-    body_out = bytes.subspan(kHeaderBytes);
+    body_out = bytes.subspan(kStoreHeaderBytes);
     std::array<std::uint8_t, kSHA256Bytes> actual_digest{};
     picosha2::hash256(body_out.begin(), body_out.end(), actual_digest.begin(), actual_digest.end());
     if (!std::equal(expected_digest.begin(), expected_digest.end(), actual_digest.begin()))
@@ -575,7 +575,7 @@ SerializeModernSave(const SaveRecord& record)
     picosha2::hash256(body.begin(), body.end(), digest.begin(), digest.end());
 
     std::vector<std::uint8_t> out;
-    out.reserve(kHeaderBytes + body.size());
+    out.reserve(kStoreHeaderBytes + body.size());
     AppendBytes(out, kModernSaveMagic);
     core::AppendLe<std::uint32_t>(out, kModernSaveSchemaVersion);
     core::AppendLe<std::uint32_t>(out, kModernSaveFlags);

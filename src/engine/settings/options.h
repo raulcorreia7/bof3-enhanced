@@ -4,12 +4,9 @@
 
 #include "api/runtime/gameplay.h"
 #include "base/clock.h"
-#include "engine/input/keybindings.h"
 #include "engine/settings/paths.h"
 #include "engine/settings/video_settings.h"
-#include "features/cheats/cheats.h"
-#include "runtime/game.h"
-#include "runtime/machine.h"
+#include "features/cheats/cheat_settings.h"
 
 #include <array>
 #include <cstdint>
@@ -23,6 +20,7 @@
 
 namespace runtime
 {
+struct Game;
 class PackSet;
 struct SettingSpec;
 
@@ -107,7 +105,7 @@ struct Options
     std::filesystem::path save_io;
     int save_slot = 0;
     std::string save_format;
-    std::vector<VBlankAnchor> dump_at;
+    std::vector<core::VBlankAnchor> dump_at;
     std::string dump_path;
     unsigned internal_res = 0;
     bool internal_res_given = false;
@@ -136,7 +134,7 @@ struct Options
     std::string renderer;
     std::int64_t frames = 0;
     std::string until_image;
-    std::vector<VBlankAnchor> shots;
+    std::vector<core::VBlankAnchor> shots;
     std::optional<ShotPresentSize> shot_present;
     bool vram_dump = false;
     std::filesystem::path out_dir;

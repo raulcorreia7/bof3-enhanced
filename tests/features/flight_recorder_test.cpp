@@ -8,7 +8,7 @@
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/setting_text.h"
-#include "runtime/machine.h"
+#include "runtime/gameplay.h"
 #ifdef ENHANCED_PK4
   #include "engine/pack_archive.h"
 #endif

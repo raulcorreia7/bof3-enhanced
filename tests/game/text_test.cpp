@@ -1,4 +1,5 @@
 #include "console/cdrom/disc.h"
+#include "console/cdrom/disc_catalog.h"
 #include "game/text/text_aliases.h"
 #include "game/text/text_codec.h"
 #include "game/text/text_export.h"
