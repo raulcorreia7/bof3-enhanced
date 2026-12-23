@@ -39,9 +39,7 @@ function(bof3_configure_wasm_executable target)
 
     set(_wasm_link_options
         -sALLOW_MEMORY_GROWTH=1
-        -sINITIAL_MEMORY=67108864
         -sSTACK_SIZE=2097152
-        -sEXIT_RUNTIME=1
     )
 
     if(BOF3_WASM_THREADS)
@@ -51,17 +49,22 @@ function(bof3_configure_wasm_executable target)
     if(ARG_BROWSER)
         list(
             APPEND _wasm_link_options
+            -sINITIAL_MEMORY=134217728
+            -sINVOKE_RUN=0
+            -sEXIT_RUNTIME=0
             -sUSE_WEBGL2=1
             -sFULL_ES3=1
             -lidbfs.js
             -sFORCE_FILESYSTEM=1
             "--shell-file=${PROJECT_SOURCE_DIR}/web/index.html"
-            "-sEXPORTED_RUNTIME_METHODS=[\"FS\",\"IDBFS\",\"ccall\",\"cwrap\"]"
+            "-sEXPORTED_RUNTIME_METHODS=[\"FS\",\"IDBFS\",\"ccall\",\"cwrap\",\"callMain\"]"
         )
         set_target_properties(${target} PROPERTIES SUFFIX ".html")
     else()
         list(
             APPEND _wasm_link_options
+            -sINITIAL_MEMORY=67108864
+            -sEXIT_RUNTIME=1
             -sNODERAWFS=1
             -sENVIRONMENT=node
         )

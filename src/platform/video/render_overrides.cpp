@@ -648,8 +648,7 @@ bool ApplyDynamicLightFloatField(RenderDynamicLight& l, std::string_view key,
         {"flicker_amp", &l.flicker_amp},
         {"flicker_hz", &l.flicker_hz},
     }};
-    const auto* const it =
-        std::ranges::find_if(floats, [key](const auto& e) { return e.first == key; });
+    const auto it = std::ranges::find_if(floats, [key](const auto& e) { return e.first == key; });
     if (it == floats.end())
     {
         return false;

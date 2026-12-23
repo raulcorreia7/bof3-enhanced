@@ -146,7 +146,7 @@ bool ParsePositiveFloatToken(std::string_view token, float& out) noexcept
 
 std::optional<float> ParseRatioString(std::string_view name) noexcept
 {
-    const auto* const found = std::ranges::find(kNamedAspects, name, &NamedAspect::name);
+    const auto found = std::ranges::find(kNamedAspects, name, &NamedAspect::name);
     if (found != kNamedAspects.end())
     {
         return found->aspect;

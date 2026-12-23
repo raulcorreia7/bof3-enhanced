@@ -30,8 +30,8 @@
             tabindex="-1"
           ></canvas>
           <div id="drop-overlay" class="drop-overlay">
-            <p>Drop your legal PS1 disc image (.cue + .bin or .iso) here</p>
-            <p class="hint">Disc images stay local in browser memory and are never uploaded.</p>
+            <p id="overlay-title">Drop your legal PS1 disc image (.cue + .bin or .iso) or folder here</p>
+            <p id="overlay-hint" class="hint">Disc images stay local in browser memory and are never uploaded.</p>
           </div>
         </div>
       </section>
@@ -43,12 +43,22 @@
             Loaded from optional <code>./sources.toml</code> or your local disc archive/image
             (.7z, .zip, .cue + .bin, .iso, or .bfs).
           </p>
-          <label class="button primary" for="disc-input">Select disc files</label>
+          <div class="button-row">
+            <label class="button primary" for="disc-input">Select disc files</label>
+            <button id="disc-folder-btn" class="button" type="button">Select disc folder</button>
+          </div>
           <input
             id="disc-input"
             type="file"
             multiple
             accept=".7z,.zip,.cue,.bin,.iso,.bfs"
+            hidden
+          />
+          <input
+            id="disc-folder-input"
+            type="file"
+            webkitdirectory
+            multiple
             hidden
           />
           <div id="progress-wrap" class="progress-wrap hidden">

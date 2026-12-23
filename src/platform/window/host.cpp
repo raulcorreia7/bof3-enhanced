@@ -879,7 +879,7 @@ std::unique_ptr<IHostVideo> TryHardwareGlesVideo(SDL_Window* window, std::string
         error_out = "OpenGL ES requires a game window.";
         return nullptr;
     }
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
     constexpr std::array<const char*, 1> kCandidates{"opengles2"};
 #else
     constexpr std::array<const char*, 2> kCandidates{"opengl", "opengles2"};
@@ -940,6 +940,7 @@ bool InitHardwareGlesFallback(RendererMode mode)
     return true;
 }
 
+#if !defined(__EMSCRIPTEN__)
 bool TryInitVulkanBackend(RendererMode mode)
 {
     if (platform::gfx::detail::InitGPUDevice(s_host.window.get(), s_host.headless_mode))
@@ -955,6 +956,7 @@ bool TryInitVulkanBackend(RendererMode mode)
     platform::gfx::detail::ShutdownGPUDevice();
     return false;
 }
+#endif
 } // namespace
 
 static bool InitRenderer()
@@ -970,6 +972,13 @@ static bool InitRenderer()
         return false;
     }
     const RendererMode mode = *resolved;
+#if defined(__EMSCRIPTEN__)
+    if (mode == RendererMode::Vulkan)
+    {
+        s_host.last_init_error = "Vulkan is unavailable in WebAssembly builds.";
+        return false;
+    }
+#else
     if (mode == RendererMode::Auto || mode == RendererMode::Vulkan)
     {
         if (TryInitVulkanBackend(mode))
@@ -983,6 +992,7 @@ static bool InitRenderer()
         core::Log::Warn("video", "Vulkan unavailable ({}), trying hardware OpenGL ES",
                         s_host.last_init_error);
     }
+#endif
     if (mode == RendererMode::Auto || mode == RendererMode::OpenGLES)
     {
         return InitHardwareGlesFallback(mode);
@@ -1409,6 +1419,11 @@ constexpr std::int64_t kMinPresentIntervalNs = 1;
 
 void SleepPacedNs(std::int64_t sleep_ns) noexcept
 {
+#if defined(__EMSCRIPTEN__)
+    // Browser requestAnimationFrame paces the main loop; blocking inside a tick stalls JS.
+    (void)sleep_ns;
+    return;
+#else
     if (sleep_ns <= 0)
     {
         return;
@@ -1425,6 +1440,7 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     {
         SDL_CPUPauseInstruction();
     }
+#endif
 }
 
 bool IsHighHzInterpolationEnabled() noexcept
