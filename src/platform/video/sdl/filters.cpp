@@ -1098,6 +1098,39 @@ FieldEffects ResolveGatedFieldEffects(const GPUContext& gpu,
     return eff;
 }
 
+struct FieldEffectFlags
+{
+    unsigned flags = 0U;
+    float sun_phase = -1.0F;
+    float refl_strength = 0.0F;
+    bool has_tint = false;
+    bool active = false;
+    RenderMaterialProfile mat_g{};
+};
+
+FieldEffectFlags ResolveFieldEffectFlags(const FieldEnvironment& field, const FieldEffects& eff,
+                                         float sun_phase, const RenderAtmosphereOverride& atmo)
+{
+    constexpr unsigned kDaylightFlag = 1U << 16U;
+    constexpr std::uint32_t kWhiteAlbedoTint = 0x00FFFFFFU;
+    FieldEffectFlags out{};
+    out.flags = EnvironmentFlags(field, eff);
+    if (atmo.day_phase.has_value() && sun_phase >= 0.0F)
+    {
+        out.flags |= kDaylightFlag | static_cast<unsigned>(field.region);
+    }
+    out.sun_phase = ((out.flags & kDaylightFlag) != 0U) ? sun_phase : -1.0F;
+    const bool has_fog =
+        (atmo.fog_density.has_value() && *atmo.fog_density > 0.001F) || eff.depth_fog != 0;
+    out.refl_strength = atmo.reflection_strength.value_or(0.0F);
+    const bool has_reflection =
+        out.refl_strength > 0.001F && atmo.reflection_zone_mask.value_or(3) > 0;
+    out.mat_g = ResolveRenderMaterialForClass(MaterialSurfaceClass::Ground);
+    out.has_tint = out.mat_g.active && out.mat_g.albedo_tint != kWhiteAlbedoTint;
+    out.active = (out.flags != 0U) || has_fog || out.has_tint || has_reflection;
+    return out;
+}
+
 void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
                      SDL_GPUTexture* mask, bool midpoint, std::size_t page,
                      const FieldEnvironment& field, float sun_phase,
@@ -1105,20 +1138,8 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
 {
     const auto& gpu = ActiveGPU();
     const FieldEffects eff = ResolveGatedFieldEffects(gpu, atmo);
-    unsigned flags = EnvironmentFlags(field, eff);
-    constexpr unsigned kDaylightFlag = 1U << 16U;
-    if (atmo.day_phase.has_value() && sun_phase >= 0.0F)
-    {
-        flags |= kDaylightFlag | static_cast<unsigned>(field.region);
-    }
-    const float effective_sun_phase = ((flags & kDaylightFlag) != 0U) ? sun_phase : -1.0F;
-    const bool has_fog =
-        (atmo.fog_density.has_value() && *atmo.fog_density > 0.001F) || eff.depth_fog != 0;
-    const float refl_strength = atmo.reflection_strength.value_or(0.0F);
-    const bool has_reflection = refl_strength > 0.001F && atmo.reflection_zone_mask.value_or(3) > 0;
-    const auto mat_g = ResolveRenderMaterialForClass(MaterialSurfaceClass::Ground);
-    const bool has_tint = mat_g.active && mat_g.albedo_tint != 0x00FFFFFFU;
-    if (!flags && !has_fog && !has_tint && !has_reflection)
+    const FieldEffectFlags state = ResolveFieldEffectFlags(field, eff, sun_phase, atmo);
+    if (!state.active)
     {
         return;
     }
@@ -1141,14 +1162,14 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
     ubo.src_y = static_cast<float>(src.rect.y);
     ubo.src_w = static_cast<float>(src.rect.w);
     ubo.src_h = static_cast<float>(src.rect.h);
-    ubo.preset = static_cast<float>(flags);
+    ubo.preset = static_cast<float>(state.flags);
     ubo.disp_h = static_cast<float>(field.frame);
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
     ubo.disp_w = static_cast<float>(field.foot_x + margin) - ubo.tex_w;
     ubo.pad = static_cast<float>(field.foot_y);
-    const FieldUbo field_ubo{ubo, field.cam_x, field.cam_y, field.cam_yaw, effective_sun_phase};
-    const FieldModUbo mod_ubo =
-        BuildFieldModUbo(gpu, eff, atmo, mat_g, has_tint, refl_strength, has_depth);
+    const FieldUbo field_ubo{ubo, field.cam_x, field.cam_y, field.cam_yaw, state.sun_phase};
+    const FieldModUbo mod_ubo = BuildFieldModUbo(gpu, eff, atmo, state.mat_g, state.has_tint,
+                                                 state.refl_strength, has_depth);
     auto* sampler = gpu.res.sampler.Get();
     auto* scene_sampler =
         (capped.w < src.rect.w || capped.h < src.rect.h) ? gpu.res.linear_sampler.Get() : sampler;

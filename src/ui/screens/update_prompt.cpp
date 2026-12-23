@@ -2,6 +2,7 @@
 
 #include "base/geometry.h"
 #include "engine/utf8.h"
+#include "platform/window/host_events.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/overlay.h"
 #include "ui/toolkit/canvas.h"
@@ -451,29 +452,10 @@ void PollUpdatePrompt(runtime::OverlayState& ov)
     }
 }
 
-void DrawUpdatePromptBanner(runtime::OverlayState& ov, const ui::UIFrame& frame,
-                            const ui::UITheme& theme)
+void DrawUpdatePromptContents(const ui::Canvas& c, UpdatePromptState& state, const core::Rect& card,
+                              float inner_w, const std::vector<std::string>& summary_lines,
+                              const ui::UITheme& theme)
 {
-    UpdatePromptState& state = ov.update_prompt;
-    if (!state.IsVisible() || ov.active_backend == nullptr)
-    {
-        return;
-    }
-    const ui::Canvas c(ov.active_backend, frame);
-    const std::string summary =
-        ConciseSummary(state.info.summary.empty() ? state.info.title : state.info.summary);
-    const float max_w = std::max(kBannerMinWidthPx, frame.Safe().W() - (kBannerMarginPx * kDouble));
-    const float inner_w = std::min(kBannerWidthPx, max_w) - (kBannerPadPx * kDouble);
-    const std::vector<std::string> summary_lines =
-        WrapSummaryLines(c, summary, c.Px(kSummaryFontPx), inner_w, theme);
-    const core::Rect card = ComputeBannerRect(frame.Safe(), summary_lines.size());
-    state.card_rect = card;
-    state.display_w = frame.size.x;
-    state.display_h = frame.size.y;
-    ui::DrawThemedPanel(c, card, theme, kBannerAlpha, c.Px(kBannerRadiusPx));
-    c.Border(card, ui::Color(theme.border, kBannerAlpha), 1.0F, c.Px(kBannerRadiusPx));
-    c.Note(ui::ProbeKind::Region, "update-prompt-banner", card);
-
     const float x = card.x0 + kBannerPadPx;
     float y = card.y0 + kBannerPadPx;
     DrawBadgeRow(c, x, y, inner_w, state.info.pending_ready, theme);
@@ -503,6 +485,38 @@ void DrawUpdatePromptBanner(runtime::OverlayState& ov, const ui::UIFrame& frame,
 
     PopulateButtonRects(state, card, y);
     DrawPromptButtons(c, state, theme);
+}
+
+void DrawUpdatePromptBanner(runtime::OverlayState& ov, const ui::UIFrame& frame,
+                            const ui::UITheme& theme)
+{
+    UpdatePromptState& state = ov.update_prompt;
+    if (!state.IsVisible() || ov.active_backend == nullptr)
+    {
+        return;
+    }
+    const ui::Canvas c(ov.active_backend, frame);
+    const std::string summary =
+        ConciseSummary(state.info.summary.empty() ? state.info.title : state.info.summary);
+    const float max_w = std::max(kBannerMinWidthPx, frame.Safe().W() - (kBannerMarginPx * kDouble));
+    const float inner_w = std::min(kBannerWidthPx, max_w) - (kBannerPadPx * kDouble);
+    const std::vector<std::string> summary_lines =
+        WrapSummaryLines(c, summary, c.Px(kSummaryFontPx), inner_w, theme);
+    const core::Rect card = ComputeBannerRect(frame.Safe(), summary_lines.size());
+    state.card_rect = card;
+    state.display_w = frame.size.x;
+    state.display_h = frame.size.y;
+    if (theme.HasGameStyle())
+    {
+        ui::DrawGameWindow(c, card, theme, kBannerAlpha);
+    }
+    else
+    {
+        ui::DrawThemedPanel(c, card, theme, kBannerAlpha, c.Px(kBannerRadiusPx));
+        c.Border(card, ui::Color(theme.border, kBannerAlpha), 1.0F, c.Px(kBannerRadiusPx));
+    }
+    c.Note(ui::ProbeKind::Region, "update-prompt-banner", card);
+    DrawUpdatePromptContents(c, state, card, inner_w, summary_lines, theme);
 }
 
 void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcept

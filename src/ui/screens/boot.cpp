@@ -529,6 +529,7 @@ void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_v
     const float head_h = (f * kHeadingStepEm) + (subtitle.empty() ? 0.0F : f * kSubtitleStepEm);
     const ui::Rect card =
         LayoutBootCardRect(frame, margin, hint_h, pad, f, card_w, head_h, btn_layout.height, lines);
+    EnsureSkinAtlasLoaded(ov);
     const ui::UITheme ui_theme = ActiveTheme(ov);
     ui::DrawThemedPanel(c, card, ui_theme, 1.0F, f * kCardRadiusEm);
     if (!ui_theme.HasSkin())

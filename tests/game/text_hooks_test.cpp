@@ -4,6 +4,7 @@
 #include "game/text/text_provider.h"
 #include "game/text/text_runtime.h"
 #include "game/text/text_service.h"
+#include "game/text_presentation.h"
 
 #include "base/endian.h"
 #include "runtime/text_output.h"

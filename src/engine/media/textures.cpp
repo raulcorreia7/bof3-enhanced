@@ -518,9 +518,23 @@ public:
             mask->rgba[di] = em;
             mask->rgba[di + 1U] = em;
             mask->rgba[di + 2U] = em;
-            mask->rgba[di + 3U] = 255U;
+            constexpr std::size_t kAlphaChannelOffset = 3U;
+            constexpr std::uint8_t kOpaqueAlpha = 255U;
+            mask->rgba[di + kAlphaChannelOffset] = kOpaqueAlpha;
         }
         return any_lit ? mask : platform::media::TextureDecodeCache::ImagePtr{};
+    }
+
+    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
+    ResolveOptionalCompanion(const PackArchive* pack, std::string_view folder, bool requested,
+                             int width, int height, std::string_view id,
+                             std::string_view raw_id) const
+    {
+        if (!requested)
+        {
+            return nullptr;
+        }
+        return ResolveCompanionMap(pack, folder, width, height, id, raw_id);
     }
 
     [[nodiscard]] bool ResolveCompanionsAndCoverage(const PackArchive* pack, int width, int height,
@@ -536,13 +550,10 @@ public:
         {
             mask = BuildSpectralFallbackMask(width, height, original, chosen_id);
         }
-        const auto normal_img =
-            (info.normal_rgba != nullptr || !has_albedo)
-                ? ResolveCompanionMap(pack, "normals", width, height, id, raw_id)
-                : nullptr;
-        const auto orm_img = (info.orm_rgba != nullptr || !has_albedo)
-                                 ? ResolveCompanionMap(pack, "orm", width, height, id, raw_id)
-                                 : nullptr;
+        const auto normal_img = ResolveOptionalCompanion(
+            pack, "normals", info.normal_rgba != nullptr || !has_albedo, width, height, id, raw_id);
+        const auto orm_img = ResolveOptionalCompanion(
+            pack, "orm", info.orm_rgba != nullptr || !has_albedo, width, height, id, raw_id);
         if (!has_albedo)
         {
             if (!mask && !normal_img && !orm_img)

@@ -16,6 +16,7 @@
 #include "engine/saves/save_cli.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
+#include "engine/settings/paths.h"
 #include "engine/worker.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"

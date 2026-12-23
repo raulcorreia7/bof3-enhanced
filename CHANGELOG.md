@@ -196,6 +196,15 @@ All user-visible changes to the port. The format follows
     after `Battle_GivePartyExp` KO checks and `Battle_WriteBackParty`, guarded against
     `BATTLE_RESULT_DEFEAT`), cleared `party_flags & 0x04` and deferred field status timers, and
     fixed `ApplyFieldStepRegen` (`STATUS_LOW_HP`, `STATUS_KO`, `ResolveSavedCharacterForSlot`).
+  - Expanded post-battle recovery to four distinct modes (`Cleanse`, `Revive`, `Revive + Cleanse`,
+    `Full Restore`) applied to all active, field, and benched joined party members. Captured
+    battle-KO state before retail writeback so `Revive` restores willpower and reverts the KO
+    fatigue penalty without removing unrelated ailments, and copied rebuilt stats into saved
+    character records before applying recovery.
+  - Seeded interactive console sessions (`m_rand_seed` and `xoshiro256++`) from wall and monotonic
+    clock entropy on launch so re-entering areas across fresh launches does not repeat the same
+    opening random encounters, while keeping replay, recording, headless, vanilla, hardcore, and
+    soak runs deterministic.
   - Fixed Issue `#193` on Android by enabling `SDL_OPENGLES ON` inside `BOF3_ANDROID_APP`, reporting
     concrete `SetHostInitError` causes when GPU buffers or pipelines fail, preserving prior Vulkan
     init errors across Auto fallback, retrying OpenGL ES (`opengles2`) if software init fails, and

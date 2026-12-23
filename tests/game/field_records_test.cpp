@@ -1,3 +1,4 @@
+#include "game/formulas/encounter_tiers.h"
 #include "game/mod_records.h"
 #include "game/party_lineup_sync.h"
 
@@ -14,12 +15,15 @@ extern "C"
 #include <area/area.h>
 #include <area/map.h>
 #include <battle/records.h>
+#include <common/util.h>
 #include <game/character.h>
+#include <game/enemy.h>
 #include <game/game.h>
 #include <game/state.h>
 #include <match/bss_aliases.h>
 #include <menu/gameui.h>
 #include <menu/save_data.h>
+#include <platform/native/types.h>
 #include <sys/actor.h>
 #include <sys/sched.h>
 }
@@ -132,8 +136,8 @@ bool SimulateRockReachesShrine(int rock_x, int rock_y, int shrine_x, int shrine_
         const int idx = runtime::detail::SelectHarmonicSpeedIndex(4, speed_pct, accum, 1, 5);
         idx_sum += idx;
         ++steps;
-        if (std::abs(rock_x * kTileCoord - shrine_x * kTileCoord) < bound &&
-            std::abs(y - shrine_y * kTileCoord) < bound)
+        if (std::abs((rock_x * kTileCoord) - (shrine_x * kTileCoord)) < bound &&
+            std::abs(y - (shrine_y * kTileCoord)) < bound)
         {
             CHECK(steps > 0);
             CHECK(idx_sum >= steps * 4);
@@ -213,5 +217,60 @@ TEST_CASE("Lineup synchronizes field order and live members for Fairy Pond and p
     g_Game.members[0].chr.character_id = CHAR_ID_PECO;
     CHECK(ModCommand("lineup", CHAR_ID_RYU_YOUNG, CHAR_ID_GARR, CHAR_ID_PECO, 0, 1));
     CHECK(g_Game.members[0].chr.character_id == CHAR_ID_PECO);
+}
+
+TEST_CASE("bof3::ClassifyEnemyEncounterTier maps named BattleEncounterId and EnemyId")
+{
+    namespace sc = runtime::detail;
+    using bof3::ClassifyEnemyEncounterTier;
+    using bof3::EnemyTypeByte;
+
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_RANDOM, EnemyTypeByte(ENEMY_ID_DODAI_1), false) ==
+          sc::EnemyEncounterTier::ScriptedEvent);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_RANDOM, EnemyTypeByte(ENEMY_ID_NINA), false) ==
+          sc::EnemyEncounterTier::ScriptedEvent);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_RANDOM, EnemyTypeByte(ENEMY_ID_GOO_KING), false) ==
+          sc::EnemyEncounterTier::SuperBoss);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_RANDOM, EnemyTypeByte(ENEMY_ID_BERSERKER), false) ==
+          sc::EnemyEncounterTier::SuperBoss);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_RANDOM, EnemyTypeByte(ENEMY_ID_MAGE_GOO), false) ==
+          sc::EnemyEncounterTier::Normal);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_RANDOM, EnemyTypeByte(ENEMY_ID_BOSS_GOBLIN),
+                                     false) == sc::EnemyEncounterTier::MiniBoss);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_TORAST, EnemyTypeByte(ENEMY_ID_BARB_BULB), false) ==
+          sc::EnemyEncounterTier::MiniBoss);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_MINER_ENGINEER, EnemyTypeByte(ENEMY_ID_BARB_BULB),
+                                     false) == sc::EnemyEncounterTier::Normal);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_BEYD_TRAINING_1, EnemyTypeByte(ENEMY_ID_BEYD),
+                                     false) == sc::EnemyEncounterTier::ScriptedEvent);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_GARY_MOGU, EnemyTypeByte(ENEMY_ID_BARB_BULB),
+                                     false) == sc::EnemyEncounterTier::ScriptedEvent);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_NUE_MOUNT_GLAUS, EnemyTypeByte(ENEMY_ID_NUE_CAVE),
+                                     false) == sc::EnemyEncounterTier::ScriptedEvent);
+    // Explicit ScriptedEvent encounter overrides MajorBoss enemy_type (e.g. Balio/Sunder capture).
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_BALIO_SUNDER_CAPTURE,
+                                     EnemyTypeByte(ENEMY_ID_AMALGAM),
+                                     true) == sc::EnemyEncounterTier::ScriptedEvent);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_BALIO_SUNDER_RESCUE,
+                                     EnemyTypeByte(ENEMY_ID_AMALGAM),
+                                     true) == sc::EnemyEncounterTier::MajorBoss);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_DRAGON_LORD, EnemyTypeByte(ENEMY_ID_D_LORD),
+                                     false) == sc::EnemyEncounterTier::SuperBoss);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_MYRIA, EnemyTypeByte(ENEMY_ID_BARB_BULB), false) ==
+          sc::EnemyEncounterTier::SuperBoss);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_COUNT, EnemyTypeByte(ENEMY_ID_BARB_BULB), false) ==
+          sc::EnemyEncounterTier::MajorBoss);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_RANDOM, EnemyTypeByte(ENEMY_ID_BARB_BULB), true) ==
+          sc::EnemyEncounterTier::MajorBoss);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_RANDOM, EnemyTypeByte(ENEMY_ID_MYRIA), false) ==
+          sc::EnemyEncounterTier::SuperBoss);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_RANDOM, EnemyTypeByte(ENEMY_ID_DRAK), false) ==
+          sc::EnemyEncounterTier::SuperBoss);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_RANDOM, EnemyTypeByte(ENEMY_ID_MUTANT), false) ==
+          sc::EnemyEncounterTier::MajorBoss);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_RANDOM, EnemyTypeByte(ENEMY_ID_OPERATOR), false) ==
+          sc::EnemyEncounterTier::MiniBoss);
+    CHECK(ClassifyEnemyEncounterTier(BATTLE_ENC_RANDOM, EnemyTypeByte(ENEMY_ID_SHROOM), false) ==
+          sc::EnemyEncounterTier::MiniBoss);
 }
 } // namespace

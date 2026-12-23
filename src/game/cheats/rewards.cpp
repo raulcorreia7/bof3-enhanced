@@ -1,6 +1,25 @@
+#include "rewards.h"
+
 #include "../qol/party_swap.h"
 #include "../runtime_lifecycle.h"
 #include "rewards_internal.h"
+#include "runtime/scaling_math.h"
+#include "runtime/scaling_system.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+extern "C"
+{
+#include "game/game.h"
+
+#include "battle/records.h"
+}
+#include "hooks/mods.h"
+#include "match/bss_aliases.h"
 
 // Cross-subsystem declarations owned by sibling modules.
 void NoteEncounterTurnEnd() noexcept;
@@ -106,25 +125,8 @@ static void NormalizeRewardMultipliers(RewardOptions& out)
     }
 }
 
-static void NormalizeScalingOptions(RewardOptions& out)
+static void ReconcileDifficultyMode(RewardOptions& out)
 {
-    out.difficulty_scaling_mode =
-        std::clamp(out.difficulty_scaling_mode, static_cast<int32_t>(sc::kDifficultyModeOff),
-                   static_cast<int32_t>(sc::kMaxDifficultyMode));
-    out.monster_level_scaling =
-        std::clamp(out.monster_level_scaling, static_cast<int32_t>(sc::kAreaScalingOff),
-                   static_cast<int32_t>(sc::kAreaScalingCustom));
-    out.monster_level_offset =
-        std::clamp(out.monster_level_offset, static_cast<int32_t>(sc::kAreaScalingOffsetMin),
-                   static_cast<int32_t>(sc::kAreaScalingOffsetMax));
-    out.monster_level_target =
-        std::clamp(out.monster_level_target, static_cast<int32_t>(sc::kAreaScalingTargetMin),
-                   static_cast<int32_t>(sc::kAreaScalingTargetMax));
-    out.world_tier = std::clamp(out.world_tier, static_cast<int32_t>(sc::kWorldTierMin),
-                                static_cast<int32_t>(sc::kWorldTierMax));
-    out.dragon_trial_director =
-        std::clamp(out.dragon_trial_director, static_cast<int32_t>(sc::kDirectorOff),
-                   static_cast<int32_t>(sc::kMaxDirectorMode));
     if (out.difficulty_scaling_mode == sc::kDifficultyModeDragonTrial)
     {
         out.monster_level_scaling = sc::kAreaScalingOff;
@@ -147,6 +149,28 @@ static void NormalizeScalingOptions(RewardOptions& out)
     {
         out.dragon_trial_director = sc::kDirectorOff;
     }
+}
+
+static void NormalizeScalingOptions(RewardOptions& out)
+{
+    out.difficulty_scaling_mode =
+        std::clamp(out.difficulty_scaling_mode, static_cast<int32_t>(sc::kDifficultyModeOff),
+                   static_cast<int32_t>(sc::kMaxDifficultyMode));
+    out.monster_level_scaling =
+        std::clamp(out.monster_level_scaling, static_cast<int32_t>(sc::kAreaScalingOff),
+                   static_cast<int32_t>(sc::kAreaScalingCustom));
+    out.monster_level_offset =
+        std::clamp(out.monster_level_offset, static_cast<int32_t>(sc::kAreaScalingOffsetMin),
+                   static_cast<int32_t>(sc::kAreaScalingOffsetMax));
+    out.monster_level_target =
+        std::clamp(out.monster_level_target, static_cast<int32_t>(sc::kAreaScalingTargetMin),
+                   static_cast<int32_t>(sc::kAreaScalingTargetMax));
+    out.world_tier = std::clamp(out.world_tier, static_cast<int32_t>(sc::kWorldTierMin),
+                                static_cast<int32_t>(sc::kWorldTierMax));
+    out.dragon_trial_director =
+        std::clamp(out.dragon_trial_director, static_cast<int32_t>(sc::kDirectorOff),
+                   static_cast<int32_t>(sc::kMaxDirectorMode));
+    ReconcileDifficultyMode(out);
     out.field_step_regen =
         std::clamp(out.field_step_regen, static_cast<int32_t>(sc::kFieldStepRegenOff),
                    static_cast<int32_t>(sc::kFieldStepRegenCustom));
@@ -477,41 +501,54 @@ static void HandleFieldStepEvent(va_list context)
     ApplyFieldStepRegen();
 }
 
-int Rewards_OnEvent(int id, va_list context)
+static bool DispatchBattleOrFieldEvent(int id, va_list context)
 {
-    EnsureRewardsRestoreRegistered();
     switch (id)
     {
     case HOOK_BATTLE_START:
         HandleBattleStartEvent(context);
-        break;
+        return true;
     case HOOK_TURN_START:
         HandleTurnBoundaryEvent(context, false);
-        break;
+        return true;
     case HOOK_TURN_END:
         HandleTurnBoundaryEvent(context, true);
-        break;
+        return true;
     case HOOK_FAIRY_TICK:
         HandleFairyTickEvent(context);
-        break;
+        return true;
     case HOOK_ABILITY_USE:
         HandleAbilityUseEvent(context);
-        break;
+        return true;
     case HOOK_ITEM_USE:
         HandleItemUseEvent(context);
-        break;
+        return true;
     case HOOK_ENEMY_SPAWN:
         HandleEnemySpawnEvent(context);
-        break;
+        return true;
     case HOOK_BATTLE_END:
         HandleBattleEndEvent(context);
-        break;
+        return true;
     case HOOK_FIELD_STEP:
         HandleFieldStepEvent(context);
-        break;
+        return true;
     case HOOK_FRAME_TICK:
         MaybeFlushPendingPostBattleRecovery();
-        break;
+        return true;
+    default:
+        return false;
+    }
+}
+
+int Rewards_OnEvent(int id, va_list context)
+{
+    EnsureRewardsRestoreRegistered();
+    if (DispatchBattleOrFieldEvent(id, context))
+    {
+        return 0;
+    }
+    switch (id)
+    {
     case HOOK_ITEM_GAINED:
     case HOOK_ITEM_REMOVED:
         HandleItemChangedEvent(context);

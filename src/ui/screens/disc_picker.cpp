@@ -1,6 +1,7 @@
 #include "base/math.h"
 #include "base/raii.h"
 #include "engine/settings/options.h"
+#include "engine/settings/paths.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
 #include "platform/window/host.h"
@@ -1520,6 +1521,10 @@ void DrawDiscPickerFrame(OverlayState& ov, const ui::Canvas& c, const ui::UIThem
     const bool pointer_moved =
         in.mouse_pos.x != ov.boot.picker_pointer.x || in.mouse_pos.y != ov.boot.picker_pointer.y;
     ov.boot.picker_pointer = in.mouse_pos;
+    if (theme_override == nullptr)
+    {
+        EnsureSkinAtlasLoaded(ov);
+    }
     const ui::UITheme ui_theme = theme_override != nullptr ? *theme_override : ActiveTheme(ov);
     const float f = c.Px(kFontPx);
     if (ov.boot.accessibility_open)

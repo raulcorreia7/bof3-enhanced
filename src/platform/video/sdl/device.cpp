@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -1259,6 +1260,39 @@ bool CreateWeatherIndexBuffer()
     return true;
 }
 
+const char* SdlErrorOrUnknown() noexcept
+{
+    const char* err = SDL_GetError();
+    return (err != nullptr && err[0] != '\0') ? err : "unknown error";
+}
+
+bool InitGPUResources(SDL_Window* window, bool headless)
+{
+    if (!CreateDeviceAndSwapchain(window, headless))
+    {
+        return false;
+    }
+    if (!CreateBuffersAndTextures())
+    {
+        SetHostInitError(
+            std::format("Failed to create GPU buffers and textures ({}).", SdlErrorOrUnknown()));
+        return false;
+    }
+    if (!CreateWeatherIndexBuffer())
+    {
+        SetHostInitError(
+            std::format("Failed to create weather index buffer ({}).", SdlErrorOrUnknown()));
+        return false;
+    }
+    if (!CreatePipelines())
+    {
+        SetHostInitError(
+            std::format("Failed to create GPU graphics pipelines ({}).", SdlErrorOrUnknown()));
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 bool InitGPUDevice(SDL_Window* window, bool headless)
@@ -1268,31 +1302,8 @@ bool InitGPUDevice(SDL_Window* window, bool headless)
         return ActiveGPU().res.init_ok;
     }
     ActiveGPU().res.initialized = true;
-    const auto sdl_err_or_unknown = []() -> const char*
+    if (!InitGPUResources(window, headless))
     {
-        const char* err = SDL_GetError();
-        return (err != nullptr && err[0] != '\0') ? err : "unknown error";
-    };
-    if (!CreateDeviceAndSwapchain(window, headless))
-    {
-        return false;
-    }
-    if (!CreateBuffersAndTextures())
-    {
-        SetHostInitError(
-            std::format("Failed to create GPU buffers and textures ({}).", sdl_err_or_unknown()));
-        return false;
-    }
-    if (!CreateWeatherIndexBuffer())
-    {
-        SetHostInitError(
-            std::format("Failed to create weather index buffer ({}).", sdl_err_or_unknown()));
-        return false;
-    }
-    if (!CreatePipelines())
-    {
-        SetHostInitError(
-            std::format("Failed to create GPU graphics pipelines ({}).", sdl_err_or_unknown()));
         return false;
     }
     WarmUpscaleComputePipes();
@@ -3050,24 +3061,28 @@ TextureScaleAlgo SafeTextureScaleAlgo([[maybe_unused]] int raw) noexcept
 {
     return TextureScaleAlgo::Mmpx;
 }
+
+VsyncMode ResolveSnapshotVsyncMode(int pending) noexcept
+{
+    if (pending == PSYZ_VSYNC_OFF)
+    {
+        return VsyncMode::Off;
+    }
+    if (pending == PSYZ_VSYNC_ON)
+    {
+        return VsyncMode::On;
+    }
+    if (pending == PSYZ_VSYNC_LIMITLESS)
+    {
+        return VsyncMode::Limitless;
+    }
+    return VsyncMode::Auto;
+}
 } // namespace
 
 VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
 {
     const GPUContext& g = ActiveGPU();
-    VsyncMode vsync = VsyncMode::Auto;
-    if (g.present.pending_vsync_mode == PSYZ_VSYNC_OFF)
-    {
-        vsync = VsyncMode::Off;
-    }
-    else if (g.present.pending_vsync_mode == PSYZ_VSYNC_ON)
-    {
-        vsync = VsyncMode::On;
-    }
-    else if (g.present.pending_vsync_mode == PSYZ_VSYNC_LIMITLESS)
-    {
-        vsync = VsyncMode::Limitless;
-    }
     return VideoConfigSnapshot{
         .internal_res = g.present.pending_internal_res,
         .aspect_mode = g.present.present_aspect_mode,
@@ -3105,7 +3120,7 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
         .transition_polish = g.present.post_effects.transition_polish,
         .reactive_world_light = g.present.light_controls.reactive_world_light,
         .pixel_art_smoothing = g.present.pixel_art_smoothing,
-        .vsync_mode = vsync,
+        .vsync_mode = ResolveSnapshotVsyncMode(g.present.pending_vsync_mode),
     };
 }
 

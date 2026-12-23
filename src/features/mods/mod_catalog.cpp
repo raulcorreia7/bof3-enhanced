@@ -408,50 +408,54 @@ bool ReadTextures(const PackArchive& pack, ModPack& mod)
     return true;
 }
 
+template <typename ReadRuleFn> bool LoadBrightmapRules(ModPack& mod, ReadRuleFn&& read_rule)
+{
+    const auto refs = ExtractBrightmapRuleFiles(mod.brightmaps);
+    if (!refs)
+    {
+        return false;
+    }
+    for (const auto& ref : *refs)
+    {
+        if (!IsSafeAssetPath(ref.file))
+        {
+            return false;
+        }
+        std::string rule_text = read_rule(ref.file);
+        if (rule_text.empty())
+        {
+            return false;
+        }
+        mod.brightmap_rules.emplace(ref.file, std::move(rule_text));
+    }
+    return true;
+}
+
+bool ReadOptionalArchiveDoc(const PackArchive& pack, const std::optional<std::string>& path,
+                            std::string& out)
+{
+    if (!path)
+    {
+        return true;
+    }
+    out = ReadText(pack, *path, kDocumentLimit);
+    return !out.empty();
+}
+
 bool ReadAuxiliaryAssets(const PackArchive& pack, const modding::PackManifest& manifest,
                          ModPack& mod)
 {
-    if (manifest.ui_layout)
+    if (!ReadOptionalArchiveDoc(pack, manifest.ui_layout, mod.ui_layout) ||
+        !ReadOptionalArchiveDoc(pack, manifest.brightmaps, mod.brightmaps) ||
+        !ReadOptionalArchiveDoc(pack, manifest.mapping, mod.mapping))
     {
-        mod.ui_layout = ReadText(pack, *manifest.ui_layout, kDocumentLimit);
-        if (mod.ui_layout.empty())
-        {
-            return false;
-        }
+        return false;
     }
-    if (manifest.brightmaps)
+    if (manifest.brightmaps &&
+        !LoadBrightmapRules(mod, [&](std::string_view file)
+                            { return ReadText(pack, file, kDocumentLimit); }))
     {
-        mod.brightmaps = ReadText(pack, *manifest.brightmaps, kDocumentLimit);
-        if (mod.brightmaps.empty())
-        {
-            return false;
-        }
-        const auto refs = ExtractBrightmapRuleFiles(mod.brightmaps);
-        if (!refs)
-        {
-            return false;
-        }
-        for (const auto& ref : *refs)
-        {
-            if (!IsSafeAssetPath(ref.file))
-            {
-                return false;
-            }
-            std::string rule_text = ReadText(pack, ref.file, kDocumentLimit);
-            if (rule_text.empty())
-            {
-                return false;
-            }
-            mod.brightmap_rules.emplace(ref.file, std::move(rule_text));
-        }
-    }
-    if (manifest.mapping)
-    {
-        mod.mapping = ReadText(pack, *manifest.mapping, kDocumentLimit);
-        if (mod.mapping.empty())
-        {
-            return false;
-        }
+        return false;
     }
     ReadArchiveOutlineFonts(pack, mod);
     return true;
@@ -821,26 +825,11 @@ bool ReadDevelopmentHybridAssets(const std::filesystem::path& path,
     {
         return false;
     }
-    if (!mod.brightmaps.empty())
+    if (!mod.brightmaps.empty() &&
+        !LoadBrightmapRules(mod, [&](std::string_view file)
+                            { return ReadLoose(path / file, kDocumentLimit); }))
     {
-        const auto refs = ExtractBrightmapRuleFiles(mod.brightmaps);
-        if (!refs)
-        {
-            return false;
-        }
-        for (const auto& ref : *refs)
-        {
-            if (!IsSafeAssetPath(ref.file))
-            {
-                return false;
-            }
-            std::string rule_text = ReadLoose(path / ref.file, kDocumentLimit);
-            if (rule_text.empty())
-            {
-                return false;
-            }
-            mod.brightmap_rules.emplace(ref.file, std::move(rule_text));
-        }
+        return false;
     }
     return true;
 }

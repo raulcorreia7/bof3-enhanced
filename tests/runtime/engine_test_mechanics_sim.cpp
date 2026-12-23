@@ -1,7 +1,10 @@
 #include "runtime/scaling_math.h"
+#include "runtime/scaling_system.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <doctest.h>
 
@@ -102,7 +105,7 @@ TEST_CASE("mechanics_sim: all 8 dragon forms sustain with regen-before-cost and 
     constexpr std::uint64_t kMaxAp = 160U;
     for (const DragonFormApSpec& form : kDragonForms)
     {
-        const std::uint64_t init_cost = static_cast<std::uint64_t>(form.init_cost);
+        const auto init_cost = static_cast<std::uint64_t>(form.init_cost);
         CHECK(kMaxAp > init_cost);
         if (kMaxAp <= init_cost)
         {
@@ -119,7 +122,7 @@ TEST_CASE("mechanics_sim: all 8 dragon forms sustain with regen-before-cost and 
             const std::uint64_t regen =
                 sc::StepFixedPointPool(acc, step_fp, sc::kFixedPointScale, ap, kMaxAp, true, 0U);
             ap = std::min(kMaxAp, ap + regen);
-            const std::uint64_t cost = static_cast<std::uint64_t>(form.per_turn_cost);
+            const auto cost = static_cast<std::uint64_t>(form.per_turn_cost);
             if (ap < cost)
             {
                 break;

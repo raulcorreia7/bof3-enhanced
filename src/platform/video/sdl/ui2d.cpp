@@ -17,6 +17,7 @@
 #include <limits>
 #include <memory>
 #include <span>
+#include <utility>
 
 namespace platform::gfx::detail
 {
@@ -408,6 +409,35 @@ void CopyTextureSubRect(std::uint8_t* dst, std::span<const std::uint8_t> rgba, i
     }
 }
 
+struct ResolvedUploadRect
+{
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+    std::size_t row_bytes = 0U;
+    std::size_t stride_bytes = 0U;
+    std::size_t byte_count = 0U;
+};
+
+bool ResolveUploadRect(int width, int height, std::span<const std::uint8_t> rgba,
+                       UI2dSubRect region, ResolvedUploadRect& out) noexcept
+{
+    const bool sub = region.width > 0 && region.height > 0;
+    out.x = sub ? region.x : 0;
+    out.y = sub ? region.y : 0;
+    out.w = sub ? region.width : width;
+    out.h = sub ? region.height : height;
+    out.row_bytes = static_cast<std::size_t>(out.w) * kRgbaBytesPerPixel;
+    out.stride_bytes = static_cast<std::size_t>(width) * kRgbaBytesPerPixel;
+    const auto min_src = (static_cast<std::size_t>(out.y + out.h - 1) * out.stride_bytes) +
+                         (static_cast<std::size_t>(out.x) * kRgbaBytesPerPixel) + out.row_bytes;
+    out.byte_count = out.row_bytes * static_cast<std::size_t>(out.h);
+    return out.x >= 0 && out.y >= 0 && out.x + out.w <= width && out.y + out.h <= height &&
+           rgba.size() >= min_src &&
+           out.byte_count <= static_cast<std::size_t>(std::numeric_limits<Uint32>::max());
+}
+
 } // namespace
 
 void UI2dBatcher::UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* tex, int width,
@@ -418,22 +448,9 @@ void UI2dBatcher::UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* 
     {
         return;
     }
-    const bool sub = region.width > 0 && region.height > 0;
-    const int x = sub ? region.x : 0;
-    const int y = sub ? region.y : 0;
-    const int w = sub ? region.width : width;
-    const int h = sub ? region.height : height;
-    const auto row_bytes = static_cast<std::size_t>(w) * kRgbaBytesPerPixel;
-    const auto stride_bytes = static_cast<std::size_t>(width) * kRgbaBytesPerPixel;
-    const auto min_src = (static_cast<std::size_t>(y + h - 1) * stride_bytes) +
-                         (static_cast<std::size_t>(x) * kRgbaBytesPerPixel) + row_bytes;
-    const auto byte_count = row_bytes * static_cast<std::size_t>(h);
-    if (x < 0 || y < 0 || x + w > width || y + h > height || rgba.size() < min_src)
-    {
-        return;
-    }
-    if (byte_count > static_cast<std::size_t>(std::numeric_limits<Uint32>::max()) ||
-        !m_impl->EnsureTexTransferBuffer(static_cast<std::uint32_t>(byte_count)))
+    ResolvedUploadRect rect{};
+    if (!ResolveUploadRect(width, height, rgba, region, rect) ||
+        !m_impl->EnsureTexTransferBuffer(static_cast<std::uint32_t>(rect.byte_count)))
     {
         return;
     }
@@ -443,20 +460,22 @@ void UI2dBatcher::UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* 
     {
         return;
     }
-    CopyTextureSubRect(mapped, rgba, x, y, w, h, width, row_bytes, stride_bytes);
+    CopyTextureSubRect(mapped, rgba, rect.x, rect.y, rect.w, rect.h, width, rect.row_bytes,
+                       rect.stride_bytes);
     SDL_UnmapGPUTransferBuffer(m_impl->device, m_impl->tex_transfer.Get());
     if (SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd))
     {
-        const SDL_GPUTextureTransferInfo src{m_impl->tex_transfer.Get(), 0, static_cast<Uint32>(w),
-                                             static_cast<Uint32>(h)};
+        const SDL_GPUTextureTransferInfo src{m_impl->tex_transfer.Get(), 0,
+                                             static_cast<Uint32>(rect.w),
+                                             static_cast<Uint32>(rect.h)};
         const SDL_GPUTextureRegion dst{tex,
                                        0,
                                        0,
-                                       static_cast<Uint32>(x),
-                                       static_cast<Uint32>(y),
+                                       static_cast<Uint32>(rect.x),
+                                       static_cast<Uint32>(rect.y),
                                        0,
-                                       static_cast<Uint32>(w),
-                                       static_cast<Uint32>(h),
+                                       static_cast<Uint32>(rect.w),
+                                       static_cast<Uint32>(rect.h),
                                        1};
         SDL_UploadToGPUTexture(copy, &src, &dst, false);
         SDL_EndGPUCopyPass(copy);

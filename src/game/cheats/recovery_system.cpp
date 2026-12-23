@@ -1,4 +1,26 @@
+#include "rewards.h"
 #include "rewards_internal.h"
+#include "runtime/scaling_math.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <optional>
+extern "C"
+{
+#include "game/character.h"
+#include "game/game.h"
+#include "game/state.h"
+
+#include "battle/records.h"
+
+#include <platform/native/types.h>
+}
+#include "match/bss_aliases.h"
+#include "menu/save_data.h"
 
 enum class PostBattleRecoveryState : uint8_t
 {
@@ -10,11 +32,19 @@ enum class PostBattleRecoveryState : uint8_t
 };
 
 static PostBattleRecoveryState s_recovery_state = PostBattleRecoveryState::Idle;
+static uint8_t s_battle_ko_mask = 0U;
+static std::array<u8, CHAR_INDEX_COUNT> s_battle_pre_ko_fatigue{};
 static uint64_t s_hp_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
 static uint64_t s_ap_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
 static int s_field_regen_sign = 0;
 static bool s_forced_auto_run = false;
 static u8 s_saved_auto_run = 0U;
+
+static void ClearBattleKoSnapshot() noexcept
+{
+    s_battle_ko_mask = 0U;
+    s_battle_pre_ko_fatigue.fill(0U);
+}
 
 void ResetRecoveryRuntime() noexcept
 {
@@ -22,6 +52,7 @@ void ResetRecoveryRuntime() noexcept
     memset(s_ap_regen_acc, 0, sizeof(s_ap_regen_acc));
     s_field_regen_sign = 0;
     s_recovery_state = PostBattleRecoveryState::Idle;
+    ClearBattleKoSnapshot();
     s_forced_auto_run = false;
     s_saved_auto_run = 0U;
 }
@@ -29,6 +60,7 @@ void ResetRecoveryRuntime() noexcept
 void HandleBattleStartRecovery() noexcept
 {
     s_recovery_state = PostBattleRecoveryState::Idle;
+    ClearBattleKoSnapshot();
 }
 
 void SyncAlwaysRunLatch(bool enable) noexcept
@@ -49,18 +81,53 @@ void SyncAlwaysRunLatch(bool enable) noexcept
     }
 }
 
-static Character* FindSavedCharacter(u8 character_id)
+static bool ShouldCleanseMode(int mode) noexcept
 {
-    unsigned i;
-    for (i = 0; i < CHAR_INDEX_COUNT; ++i)
+    return mode == kRecoveryModeCleanse || mode == kRecoveryModeReviveCleanse ||
+           mode == kRecoveryModeFull;
+}
+
+static std::optional<unsigned> ResolveSavedCharacterIndex(u8 character_id) noexcept
+{
+    for (unsigned i = 0; i < CHAR_INDEX_COUNT; ++i)
     {
-        Character* saved = &g_SaveData.characters[i];
-        if (saved->character_id == character_id && saved->stats.max_hp > 0)
+        const Character& saved = g_SaveData.characters[i];
+        if (saved.character_id == character_id && saved.stats.max_hp > 0)
         {
-            return saved;
+            return i;
         }
     }
-    return nullptr;
+    return std::nullopt;
+}
+
+static std::optional<unsigned> ResolveSavedCharacterIndexForSlot(unsigned slot,
+                                                                 const Character& member) noexcept
+{
+    const std::optional<unsigned> by_id = ResolveSavedCharacterIndex(member.character_id);
+    if (slot < BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        const u8 char_idx = g_Game.members[slot].character_index;
+        if (char_idx < CHAR_INDEX_COUNT && g_SaveData.characters[char_idx].stats.max_hp > 0)
+        {
+            const Character& by_idx = g_SaveData.characters[char_idx];
+            if (by_idx.character_id == member.character_id || member.character_id == CHAR_ID_WHELP)
+            {
+                return static_cast<unsigned>(char_idx);
+            }
+            if (by_id.has_value())
+            {
+                return by_id;
+            }
+            return static_cast<unsigned>(char_idx);
+        }
+    }
+    return by_id;
+}
+
+static Character* ResolveSavedCharacterForSlot(unsigned slot, const Character& member) noexcept
+{
+    const std::optional<unsigned> idx = ResolveSavedCharacterIndexForSlot(slot, member);
+    return idx.has_value() ? &g_SaveData.characters[*idx] : nullptr;
 }
 
 static void ApplyCleanseToCharacter(Character* target, bool rebuild)
@@ -81,7 +148,38 @@ static void ApplyCleanseToCharacter(Character* target, bool rebuild)
     }
 }
 
-static void ApplyRecoveryToCharacter(Character* target, int mode, bool rebuild = true)
+static void ApplyReviveToCharacter(Character* target, bool was_battle_ko, u8 pre_ko_fatigue,
+                                   bool rebuild)
+{
+    const bool retail_ko_revived = target->hp == kReviveHp &&
+                                   target->willpower <= kRetailKoWillpower &&
+                                   target->stats.willpower > kRetailKoWillpower;
+    const bool needs_revive = target->hp == 0U || (target->status & STATUS_KO) != 0U ||
+                              (target->party_flags & kPartyFlagKo) != 0U || was_battle_ko ||
+                              retail_ko_revived;
+    if (!needs_revive)
+    {
+        return;
+    }
+    if (was_battle_ko && target->fatigue > pre_ko_fatigue)
+    {
+        target->fatigue = pre_ko_fatigue;
+        if (rebuild && s_rebuild_stats_fn != nullptr)
+        {
+            s_rebuild_stats_fn(target);
+        }
+    }
+    if (target->hp == 0U)
+    {
+        target->hp = kReviveHp;
+    }
+    target->status &= static_cast<u16>(~STATUS_KO);
+    target->party_flags &= static_cast<u8>(~kPartyFlagKo);
+    target->willpower = target->stats.willpower;
+}
+
+static void ApplyRecoveryToCharacter(Character* target, int mode, bool was_battle_ko,
+                                     u8 pre_ko_fatigue, bool rebuild = true)
 {
     if (target == nullptr)
     {
@@ -101,59 +199,47 @@ static void ApplyRecoveryToCharacter(Character* target, int mode, bool rebuild =
         target->ap = target->stats.max_ap;
         return;
     }
-    ApplyCleanseToCharacter(target, rebuild);
-    if (mode == kRecoveryModeRevive && (target->hp == 0U || (target->status & STATUS_KO) != 0U))
+    if (mode == kRecoveryModeCleanse)
     {
-        target->hp = 1U;
-        target->status &= static_cast<u16>(~STATUS_KO);
-        target->party_flags &= static_cast<u8>(~kPartyFlagKo);
-        target->willpower = target->stats.willpower;
+        ApplyCleanseToCharacter(target, rebuild);
+        return;
+    }
+    if (mode == kRecoveryModeRevive)
+    {
+        ApplyReviveToCharacter(target, was_battle_ko, pre_ko_fatigue, rebuild);
+        return;
+    }
+    if (mode == kRecoveryModeReviveCleanse)
+    {
+        ApplyCleanseToCharacter(target, rebuild);
+        ApplyReviveToCharacter(target, was_battle_ko, pre_ko_fatigue, false);
     }
 }
 
-struct RecoveredIdSet
+static void CaptureBattleKoSnapshot() noexcept
 {
-    std::array<u8, CHAR_INDEX_COUNT> ids{};
-    size_t count = 0U;
-
-    bool MarkSeen(u8 char_id) noexcept
+    ClearBattleKoSnapshot();
+    const unsigned count = std::min<unsigned>(g_Battle.party_count, BATTLE_PARTY_CHARACTERS_COUNT);
+    for (unsigned slot = 0; slot < count; ++slot)
     {
-        for (size_t k = 0U; k < count; ++k)
+        const Character& chr = g_Game.members[slot].chr;
+        if (chr.stats.max_hp == 0U)
         {
-            if (ids[k] == char_id)
-            {
-                return true;
-            }
+            continue;
         }
-        if (count < ids.size())
+        const bool is_ko = chr.hp == 0U || (chr.status & STATUS_KO) != 0U ||
+                           (chr.party_flags & kPartyFlagKo) != 0U;
+        if (!is_ko)
         {
-            ids[count++] = char_id;
+            continue;
         }
-        return false;
-    }
-};
-
-static Character* ResolveSavedCharacterForSlot(unsigned slot, const Character& member) noexcept
-{
-    Character* by_id = FindSavedCharacter(member.character_id);
-    if (slot < BATTLE_PARTY_CHARACTERS_COUNT)
-    {
-        const u8 char_idx = g_Game.members[slot].character_index;
-        if (char_idx < CHAR_INDEX_COUNT && g_SaveData.characters[char_idx].stats.max_hp > 0)
+        const std::optional<unsigned> saved_idx = ResolveSavedCharacterIndexForSlot(slot, chr);
+        if (saved_idx.has_value())
         {
-            Character* by_idx = &g_SaveData.characters[char_idx];
-            if (by_idx->character_id == member.character_id || member.character_id == CHAR_ID_WHELP)
-            {
-                return by_idx;
-            }
-            if (by_id != nullptr)
-            {
-                return by_id;
-            }
-            return by_idx;
+            s_battle_ko_mask |= static_cast<uint8_t>(1U << *saved_idx);
+            s_battle_pre_ko_fatigue[*saved_idx] = g_SaveData.characters[*saved_idx].fatigue;
         }
     }
-    return by_id;
 }
 
 static void ClearFieldUnionStatusFlags() noexcept
@@ -165,9 +251,9 @@ static void ClearFieldUnionStatusFlags() noexcept
     }
 }
 
-static void ClearBattlePartyStatusVisuals(unsigned slot) noexcept
+static void ClearBattlePartyStatusVisuals(unsigned slot, bool clear_status_visuals) noexcept
 {
-    if (slot >= BATTLE_PARTY_CHARACTERS_COUNT)
+    if (!clear_status_visuals || slot >= BATTLE_PARTY_CHARACTERS_COUNT)
     {
         return;
     }
@@ -181,46 +267,62 @@ static void ClearBattlePartyStatusVisuals(unsigned slot) noexcept
     }
 }
 
-static void RecoverActiveMember(unsigned slot, Character& member, int mode, RecoveredIdSet& seen)
+static void RecoverActiveMember(unsigned slot, Character& member, int mode,
+                                std::array<bool, CHAR_INDEX_COUNT>& recovered_saved)
 {
     if (member.stats.max_hp == 0)
     {
         return;
     }
-    (void)seen.MarkSeen(member.character_id);
-    ApplyRecoveryToCharacter(&member, mode, true);
-    ClearBattlePartyStatusVisuals(slot);
-    if (Character* saved = ResolveSavedCharacterForSlot(slot, member); saved != nullptr)
+    const std::optional<unsigned> saved_idx = ResolveSavedCharacterIndexForSlot(slot, member);
+    const bool was_battle_ko =
+        saved_idx.has_value() && (s_battle_ko_mask & static_cast<uint8_t>(1U << *saved_idx)) != 0U;
+    const u8 pre_ko_fatigue = saved_idx.has_value() ? s_battle_pre_ko_fatigue[*saved_idx] : 0U;
+    ApplyRecoveryToCharacter(&member, mode, was_battle_ko, pre_ko_fatigue, true);
+    const bool clear_visuals =
+        ShouldCleanseMode(mode) || (member.status & kAllNegativeStatusMask) == 0U;
+    ClearBattlePartyStatusVisuals(slot, clear_visuals);
+    if (saved_idx.has_value())
     {
-        (void)seen.MarkSeen(saved->character_id);
-        ApplyRecoveryToCharacter(saved, mode, false);
+        recovered_saved[*saved_idx] = true;
+        Character* saved = &g_SaveData.characters[*saved_idx];
         saved->stats = member.stats;
+        ApplyRecoveryToCharacter(saved, mode, was_battle_ko, pre_ko_fatigue, false);
     }
 }
 
 static void ApplyPostBattleRecovery()
 {
     const int mode = s_options.second_wind ? kRecoveryModeFull : s_options.post_battle_recovery;
-    if (mode <= 0)
+    if (mode <= kRecoveryModeOff)
     {
+        ClearBattleKoSnapshot();
         return;
     }
-    RecoveredIdSet seen{};
-    const unsigned count = g_Battle.party_count > 0 ? g_Battle.party_count : g_Game.party_size;
-    for (unsigned i = 0; i < count && i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
+    std::array<bool, CHAR_INDEX_COUNT> recovered_saved{};
+    const unsigned active_count = std::min<unsigned>(
+        std::max<unsigned>(g_Battle.party_count, g_Game.party_size), BATTLE_PARTY_CHARACTERS_COUNT);
+    for (unsigned i = 0; i < active_count; ++i)
     {
-        RecoverActiveMember(i, g_Game.members[i].chr, mode, seen);
+        RecoverActiveMember(i, g_Game.members[i].chr, mode, recovered_saved);
     }
-    for (Character& saved : g_SaveData.characters)
+    for (unsigned idx = 0; idx < CHAR_INDEX_COUNT; ++idx)
     {
-        if ((saved.party_flags & PARTY_FLAG_JOINED) != 0U && saved.stats.max_hp != 0 &&
-            !seen.MarkSeen(saved.character_id))
+        Character& saved = g_SaveData.characters[idx];
+        if (recovered_saved[idx] ||
+            (saved.party_flags & (PARTY_FLAG_JOINED | kPartyFlagActive)) == 0U ||
+            saved.stats.max_hp == 0U)
         {
-            ApplyRecoveryToCharacter(&saved, mode, true);
+            continue;
         }
+        const bool was_ko = (s_battle_ko_mask & static_cast<uint8_t>(1U << idx)) != 0U;
+        ApplyRecoveryToCharacter(&saved, mode, was_ko, s_battle_pre_ko_fatigue[idx], true);
+        recovered_saved[idx] = true;
     }
-    s_recovery_state = (g_GameMode == GAME_MODE_BATTLE) ? PostBattleRecoveryState::PendingFieldClear
-                                                        : PostBattleRecoveryState::Completed;
+    ClearBattleKoSnapshot();
+    s_recovery_state = (g_GameMode == GAME_MODE_BATTLE && ShouldCleanseMode(mode))
+                           ? PostBattleRecoveryState::PendingFieldClear
+                           : PostBattleRecoveryState::Completed;
 }
 
 static bool IsBattleDefeatOutcome() noexcept
@@ -385,14 +487,17 @@ void HandleBattleEndRecovery(int result)
     if (result == kBattleVictory)
     {
         ApplyBenchExpShare();
+        CaptureBattleKoSnapshot();
         s_recovery_state = PostBattleRecoveryState::PendingWriteBack;
     }
     else if (result == kBattleDefeat)
     {
+        ClearBattleKoSnapshot();
         s_recovery_state = PostBattleRecoveryState::Defeated;
     }
     else if (result == kBattleEndToArea)
     {
+        CaptureBattleKoSnapshot();
         s_recovery_state = PostBattleRecoveryState::PendingWriteBack;
     }
     else if (result == kBattleWriteBackComplete)
@@ -403,6 +508,7 @@ void HandleBattleEndRecovery(int result)
         }
         else
         {
+            ClearBattleKoSnapshot();
             s_recovery_state = PostBattleRecoveryState::Idle;
         }
     }

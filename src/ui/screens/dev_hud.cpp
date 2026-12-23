@@ -7,6 +7,7 @@
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/theme.h"
+#include "ui/toolkit/widgets.h"
 
 #include <algorithm>
 #include <array>
@@ -33,7 +34,6 @@ constexpr float kPadEm = 0.58F;
 constexpr float kLineEm = 1.32F;
 constexpr float kRadiusEm = 0.35F;
 constexpr float kPanelAlpha = 0.88F;
-constexpr float kBorderSkinAlpha = 0.90F;
 constexpr float kBorderFlatAlpha = 0.85F;
 constexpr float kSparkBgAlpha = 0.92F;
 constexpr float kSparkBarAlpha = 0.90F;
@@ -83,10 +83,14 @@ constexpr std::array<std::string_view, static_cast<std::size_t>(DevInspectorTab:
 
 void DrawDarkBox(const Canvas& c, const Rect& r, const ui::UITheme& ui_theme, float radius)
 {
+    if (ui_theme.HasGameStyle())
+    {
+        ui::DrawGameSubBox(c, r, ui_theme, kPanelAlpha, false, true);
+        return;
+    }
     if (ui_theme.HasSkin())
     {
-        c.Fill(r, Color(kPanelBg, kPanelAlpha), radius);
-        c.Border(r, Color(ui_theme.border, kBorderSkinAlpha), 1.0F, radius);
+        ui::DrawThemedPanel(c, r, ui_theme, kPanelAlpha, radius);
         return;
     }
     c.Fill(r, Color(kPanelBg, kPanelAlpha), radius);

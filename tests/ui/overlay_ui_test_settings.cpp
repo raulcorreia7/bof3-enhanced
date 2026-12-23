@@ -23,16 +23,19 @@
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/console.h"
 #include "ui/screens/dev_hud.h"
+#include "ui/screens/dev_room.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
 #include "ui/screens/pocket_guide.h"
 #include "ui/screens/settings_internal.h"
+#include "ui/screens/update_prompt.h"
 #include "ui/screens/views.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/font_atlas.h"
+#include "ui/toolkit/markdown.h"
 #include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
@@ -1391,43 +1394,10 @@ void TestTouchBackendTapDragAndCancel()
     gui.End();
 }
 
-void TestTouchGamepadFeaturesAndScroll()
+void CheckTouchPadGesturesAndAutoHide(platform::TouchPadController& pad,
+                                      const ui::Rect& safe_screen)
 {
     using platform::TouchControl;
-    using platform::TouchLayout;
-    using platform::TouchLayoutInput;
-    using platform::TouchPadController;
-    using platform::TouchStickMode;
-
-    const ui::Vec2 screen{1280.0F, 720.0F};
-    const TouchLayout compact =
-        TouchLayout::Place(TouchLayoutInput{.size = screen, .shortcuts = true, .layout_preset = 0});
-    const TouchLayout standard =
-        TouchLayout::Place(TouchLayoutInput{.size = screen, .shortcuts = true, .layout_preset = 1});
-    const TouchLayout big = TouchLayout::Place(
-        TouchLayoutInput{.size = screen, .shortcuts = true, .scale = 1.25F, .layout_preset = 1});
-    CHECK(compact.Rect(TouchControl::DPad).y1 < standard.Rect(TouchControl::DPad).y1);
-    CHECK(big.size >= standard.size);
-    const ui::Rect l1 = standard.Rect(TouchControl::L1);
-    const ui::Rect menu = standard.Rect(TouchControl::Menu);
-    const ui::Rect ff = standard.Rect(TouchControl::FastHold);
-    CHECK(l1.H() < l1.W() * 0.5F);
-    CHECK(menu.H() < l1.H());
-    CHECK(ff.H() < menu.H());
-    CHECK(standard.Rect(TouchControl::Cross).y1 < screen.y - 20.0F);
-
-    TouchPadController pad;
-    pad.Configure(TouchLayoutInput{.size = screen, .shortcuts = true});
-    pad.SetStickMode(TouchStickMode::Analog);
-    pad.SetOpacity(0.75F);
-    CHECK(std::fabs(pad.BaseOpacity() - 0.75F) < 0.001F);
-    CHECK(pad.AutoDim() && std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F);
-    pad.TickFade(2.0F);
-    CHECK(std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F);
-    pad.TickFade(2.0F);
-    CHECK(std::fabs(pad.IdleDimFactor() - 0.34F) < 0.02F);
-    CHECK(pad.EffectiveOpacity() < pad.BaseOpacity());
-    const ui::Rect safe_screen{0.0F, 0.0F, screen.x, screen.y};
     const ui::Rect play_rect = runtime::ComputeTouchSafePlayRect(safe_screen, pad);
     CHECK(play_rect.y0 >= pad.Layout().Rect(TouchControl::L1).y1);
     CHECK(play_rect.y0 >= pad.Layout().Rect(TouchControl::Menu).y1);
@@ -1442,19 +1412,16 @@ void TestTouchGamepadFeaturesAndScroll()
     CHECK(pad.State().left_x > 0.5F && pad.StickOffset().x > 0.5F);
     CHECK(pad.TakeTactilePulse() && !pad.TakeTactilePulse());
     pad.FingerUp(1U);
-
     pad.SetAutoDim(false);
     pad.TickFade(10.0F);
     CHECK(std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F);
     pad.SetAutoDim(true);
-
     CHECK(pad.FingerDown(2U, pad.Layout().Rect(TouchControl::Cross).Centre()));
     CHECK(pad.TakeTactilePulse() && pad.Pressed(TouchControl::Cross));
     pad.FingerMove(2U, pad.Layout().Rect(TouchControl::Circle).Centre());
     CHECK(!pad.Pressed(TouchControl::Cross) && pad.Pressed(TouchControl::Circle));
     CHECK(pad.TakeTactilePulse());
     pad.FingerUp(2U);
-
     pad.SetGamepadConnected(true);
     pad.TickFade(0.125F);
     CHECK(pad.EffectiveOpacity() > 0.0F && pad.EffectiveOpacity() < pad.BaseOpacity());
@@ -1465,7 +1432,41 @@ void TestTouchGamepadFeaturesAndScroll()
           full_play.y0 == safe_screen.y0 && full_play.y1 == safe_screen.y1);
     pad.SetGamepadConnected(false);
     CHECK(std::fabs(pad.EffectiveOpacity() - pad.BaseOpacity()) < 0.001F);
+}
 
+void TestTouchGamepadFeaturesAndScroll()
+{
+    using platform::TouchControl;
+    using platform::TouchLayout;
+    using platform::TouchLayoutInput;
+    using platform::TouchPadController;
+    using platform::TouchStickMode;
+    const ui::Vec2 screen{1280.0F, 720.0F};
+    const TouchLayout compact =
+        TouchLayout::Place(TouchLayoutInput{.size = screen, .shortcuts = true, .layout_preset = 0});
+    const TouchLayout standard =
+        TouchLayout::Place(TouchLayoutInput{.size = screen, .shortcuts = true, .layout_preset = 1});
+    const TouchLayout big = TouchLayout::Place(
+        TouchLayoutInput{.size = screen, .shortcuts = true, .scale = 1.25F, .layout_preset = 1});
+    CHECK(compact.Rect(TouchControl::DPad).y1 < standard.Rect(TouchControl::DPad).y1);
+    CHECK(big.size >= standard.size);
+    const ui::Rect l1 = standard.Rect(TouchControl::L1);
+    const ui::Rect menu = standard.Rect(TouchControl::Menu);
+    const ui::Rect ff = standard.Rect(TouchControl::FastHold);
+    CHECK(l1.H() < l1.W() * 0.5F && menu.H() < l1.H() && ff.H() < menu.H());
+    CHECK(standard.Rect(TouchControl::Cross).y1 < screen.y - 20.0F);
+    TouchPadController pad;
+    pad.Configure(TouchLayoutInput{.size = screen, .shortcuts = true});
+    pad.SetStickMode(TouchStickMode::Analog);
+    pad.SetOpacity(0.75F);
+    CHECK(std::fabs(pad.BaseOpacity() - 0.75F) < 0.001F);
+    CHECK(pad.AutoDim() && std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F);
+    pad.TickFade(2.0F);
+    CHECK(std::fabs(pad.IdleDimFactor() - 1.0F) < 0.001F);
+    pad.TickFade(2.0F);
+    CHECK(std::fabs(pad.IdleDimFactor() - 0.34F) < 0.02F &&
+          pad.EffectiveOpacity() < pad.BaseOpacity());
+    CheckTouchPadGesturesAndAutoHide(pad, {0.0F, 0.0F, screen.x, screen.y});
     TestTouchBackendTapDragAndCancel();
 }
 
@@ -2090,39 +2091,10 @@ void CheckUpdatesPageUXRework(OverlayState& ov, Settings& settings)
     }
 }
 
-void CheckModsAndStoreUXRework()
+void CheckLoadedModCatalogAndEmptyState(OverlayState& ov, const ui::PageRegistry& reg,
+                                        ui::MenuContext& ctx,
+                                        std::vector<std::pair<std::string, bool>>& local_mods)
 {
-    Settings settings{};
-    std::vector<std::pair<std::string, bool>> local_mods = {
-        {"Pack A", true},
-        {"Pack B", false},
-    };
-    OverlayController controller;
-    OverlayConfig cfg{};
-    cfg.settings = &settings;
-    cfg.offscreen = true;
-    cfg.mod_count = [&local_mods] { return local_mods.size(); };
-    cfg.mod_name = [&local_mods](std::size_t i) { return local_mods[i].first; };
-    cfg.mod_enabled = [&local_mods](std::size_t i) { return local_mods[i].second; };
-    cfg.toggle_mod = [&local_mods](std::size_t i)
-    {
-        local_mods[i].second = !local_mods[i].second;
-        return true;
-    };
-    cfg.mod_store_refresh = [](std::vector<ModStoreItem>&) { return std::string{}; };
-    cfg.mod_store_install = [](std::string_view) { return std::pair<bool, std::string>{true, {}}; };
-    cfg.mod_store_remove = [](std::string_view) { return std::pair<bool, std::string>{true, {}}; };
-    controller.Install(cfg);
-    OverlayState& ov = controller.State();
-    ui::MenuContext ctx = MakeTestMenuContext(ov, settings);
-    const ui::PageRegistry reg = ui::detail::BuildOverlayPageRegistry(ov, ctx);
-
-    // Offline idle store shows actionable Load Official Catalog CTA.
-    const ui::BuiltPage idle_store = reg.BuildPage("system.mod_store", ctx);
-    CHECK(std::ranges::any_of(idle_store.rows,
-                              [](const ui::Row& r) { return r.id == "store.retry"; }));
-
-    // Loaded catalog shows live per-category pack counts and active/disabled split.
     auto make_item = [](std::string id, std::string name, std::string category, bool installed,
                         bool update_available)
     {
@@ -2150,37 +2122,59 @@ void CheckModsAndStoreUXRework()
                               { return r.id == "group:disabled_store_packs"; }));
     const auto rm_it = std::ranges::find(mods.rows, "mods.store.remove:a", &ui::Row::id);
     CHECK(rm_it != mods.rows.end() && !rm_it->confirm.empty());
-
     const ui::BuiltPage store = reg.BuildPage("system.mod_store", ctx);
     const auto filter_it = std::ranges::find(store.rows, "store.filter", &ui::Row::id);
     CHECK(filter_it != store.rows.end());
     if (filter_it != store.rows.end())
     {
-        CHECK(filter_it->options.size() == 6U);
-        CHECK(filter_it->options[0] == "All (3)");
-        CHECK(filter_it->options[1] == "Installed (2)");
-        CHECK(filter_it->options[2] == "Updates (1)");
+        CHECK(filter_it->options.size() == 6U && filter_it->options[0] == "All (3)");
+        CHECK(filter_it->options[1] == "Installed (2)" && filter_it->options[2] == "Updates (1)");
         CHECK(filter_it->options[5] == "Languages (1)");
     }
-
-    // Empty state exposes direct catalog link.
     local_mods.clear();
     ov.mod_store_items.clear();
     const ui::BuiltPage empty_mods = reg.BuildPage("system.mods", ctx);
     CHECK(std::ranges::any_of(
         empty_mods.rows, [](const ui::Row& r)
         { return r.kind == ui::Row::Kind::Link && r.link_page == "system.mod_store"; }));
+}
+
+void CheckModsAndStoreUXRework()
+{
+    Settings settings{};
+    std::vector<std::pair<std::string, bool>> local_mods = {
+        {"Pack A", true},
+        {"Pack B", false},
+    };
+    OverlayController controller;
+    OverlayConfig cfg{};
+    cfg.settings = &settings;
+    cfg.offscreen = true;
+    cfg.mod_count = [&local_mods] { return local_mods.size(); };
+    cfg.mod_name = [&local_mods](std::size_t i) { return local_mods[i].first; };
+    cfg.mod_enabled = [&local_mods](std::size_t i) { return local_mods[i].second; };
+    cfg.toggle_mod = [&local_mods](std::size_t i)
+    {
+        local_mods[i].second = !local_mods[i].second;
+        return true;
+    };
+    cfg.mod_store_refresh = [](std::vector<ModStoreItem>&) { return std::string{}; };
+    cfg.mod_store_install = [](std::string_view) { return std::pair<bool, std::string>{true, {}}; };
+    cfg.mod_store_remove = [](std::string_view) { return std::pair<bool, std::string>{true, {}}; };
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    ui::MenuContext ctx = MakeTestMenuContext(ov, settings);
+    const ui::PageRegistry reg = ui::detail::BuildOverlayPageRegistry(ov, ctx);
+    const ui::BuiltPage idle_store = reg.BuildPage("system.mod_store", ctx);
+    CHECK(std::ranges::any_of(idle_store.rows,
+                              [](const ui::Row& r) { return r.id == "store.retry"; }));
+    CheckLoadedModCatalogAndEmptyState(ov, reg, ctx, local_mods);
     controller.Close();
 }
 
-void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
+void CheckUpdatePromptInteractions(OverlayState& ov, const ui::Vec2& size, const ui::UIFrame& frame,
+                                   const ui::UITheme& theme)
 {
-    Gui gui;
-    const ui::Vec2 size{1280.0F, 720.0F};
-    const ui::UIFrame frame = ui::MakeFrame(size, 1.0F, {});
-    const ui::UITheme theme = ui::MakeNeutralTheme();
-    gui.Begin(size);
-    ov.active_backend = gui.backend.get();
     ov.update_prompt.Show({
         .current_version = "1.0.0",
         .latest_version = "1.1.0",
@@ -2191,14 +2185,11 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
     CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Visible);
     ui::detail::DrawUpdatePromptBanner(ov, frame, theme);
     CHECK(ov.update_prompt.button_rects.size() == 4U);
-    // Focus owner stays Game/Menu when banner appears, so menu/game keys are not hijacked.
     ov.focus_owner = runtime::OverlayFocusOwner::Menu;
     SDL_Event key_ev{};
     key_ev.type = SDL_EVENT_KEY_DOWN;
     key_ev.key.key = SDLK_RETURN;
-    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, key_ev));
-    CHECK(ov.update_prompt.IsVisible());
-    // Right-click and synthetic touch-mouse events are ignored on banner buttons.
+    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, key_ev) && ov.update_prompt.IsVisible());
     const auto& later_rect = ov.update_prompt.button_rects[3];
     const float bx = (later_rect.x0 + later_rect.x1) * 0.5F;
     const float by = (later_rect.y0 + later_rect.y1) * 0.5F;
@@ -2211,7 +2202,6 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
     mouse_ev.button.button = SDL_BUTTON_LEFT;
     mouse_ev.button.which = SDL_TOUCH_MOUSEID;
     CHECK(!ui::detail::HandleUpdatePromptEvent(ov, mouse_ev));
-    // Direct finger tap inside the button dismisses the banner; tap outside passes through.
     SDL_Event touch_ev{};
     touch_ev.type = SDL_EVENT_FINGER_DOWN;
     touch_ev.tfinger.fingerID = 7;
@@ -2224,7 +2214,10 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
     touch_ev.type = SDL_EVENT_FINGER_UP;
     CHECK(ui::detail::HandleUpdatePromptEvent(ov, touch_ev));
     CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Dismissed);
-    // Dismissed banner suppresses duplicate non-manual polls, allows manual checks & new versions.
+}
+
+void CheckUpdatePromptFocusAndSuppress(OverlayState& ov)
+{
     CHECK(!ov.update_prompt.ShouldPresent({.current_version = "1.0.0",
                                            .latest_version = "1.1.0",
                                            .title = "Release 1.1.0",
@@ -2240,7 +2233,6 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
                                           .title = "Release 1.2.0",
                                           .summary = "",
                                           .user_initiated = false}));
-    // Explicit banner focus enables keyboard navigation and releases focus on dismiss.
     ov.update_prompt.Show({
         .current_version = "1.0.0",
         .latest_version = "1.2.0",
@@ -2250,17 +2242,19 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
     });
     ui::detail::FocusUpdatePrompt(ov);
     CHECK(ui::detail::ResolveOverlayFocusOwner(ov) == runtime::OverlayFocusOwner::UpdateBanner);
+    SDL_Event key_ev{};
+    key_ev.type = SDL_EVENT_KEY_DOWN;
     key_ev.key.key = SDLK_RIGHT;
-    CHECK(ui::detail::HandleUpdatePromptEvent(ov, key_ev));
-    CHECK(ov.update_prompt.focused == 1);
+    CHECK(ui::detail::HandleUpdatePromptEvent(ov, key_ev) && ov.update_prompt.focused == 1);
     key_ev.key.key = SDLK_ESCAPE;
     CHECK(ui::detail::HandleUpdatePromptEvent(ov, key_ev));
-    CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Dismissed);
-    CHECK(!ov.update_prompt.IsVisible());
-    CHECK(ui::detail::ResolveOverlayFocusOwner(ov) != runtime::OverlayFocusOwner::UpdateBanner);
-    ov.active_backend = nullptr;
+    CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Dismissed &&
+          !ov.update_prompt.IsVisible() &&
+          ui::detail::ResolveOverlayFocusOwner(ov) != runtime::OverlayFocusOwner::UpdateBanner);
+}
 
-    // Dev HUD FPS budget pills across OK/WARN/DROP.
+void CheckDevHudBudgetPills(Gui& gui, const ui::UIFrame& frame, const ui::UITheme& theme)
+{
     ui::DevHUDState hud{};
     hud.profiler_visible = true;
     InspectorSnapshot snap = MakeDevInspectorFixture();
@@ -2272,16 +2266,20 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
         CHECK(std::ranges::any_of(hud_probe.items, [](const ui::ProbeItem& p)
                                   { return p.name == "dev-profiler-budget"; }));
     }
+}
 
-    // Dev Room 1-5 jump, match-count pill, Ctrl+U search clear, and status pill.
+void CheckDevHudAndDevRoomUX(OverlayState& ov, Gui& gui, const ui::UIFrame& frame,
+                             const ui::UITheme& theme)
+{
+    CheckDevHudBudgetPills(gui, frame, theme);
     runtime::Game game{};
     game.dev_room.area_count = [] { return 2; };
     game.dev_room.area = [](int id, runtime::DevRoomArea& out)
     {
         out = {};
         out.id = id;
-        const std::string_view name = id == 0 ? "Cedar" : "McNeil";
-        std::ranges::copy(name, out.name);
+        std::ranges::copy(id == 0 ? std::string_view("Cedar") : std::string_view("McNeil"),
+                          out.name);
         return true;
     };
     ov.cfg.game = &game;
@@ -2320,30 +2318,34 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
     (void)ui::UpdateDevRoom(dr, clear_ev, 0U, ov);
     CHECK(dr.search.empty());
     ov.cfg.game = nullptr;
+}
+
+void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
+{
+    Gui gui;
+    const ui::Vec2 size{1280.0F, 720.0F};
+    const ui::UIFrame frame = ui::MakeFrame(size, 1.0F, {});
+    const ui::UITheme theme = ui::MakeNeutralTheme();
+    gui.Begin(size);
+    ov.active_backend = gui.backend.get();
+    CheckUpdatePromptInteractions(ov, size, frame, theme);
+    CheckUpdatePromptFocusAndSuppress(ov);
+    ov.active_backend = nullptr;
+    CheckDevHudAndDevRoomUX(ov, gui, frame, theme);
     gui.End();
 }
 
-void CheckTouchAutoHidePresetPillsAndMasterPreview()
+void CheckTouchSafeAreaAndPresetPills(OverlayState& ov, Settings& settings)
 {
-    // 1. Safe-area clamping on TouchLayout::Place with notch/cutout insets.
     const core::Insets safe{.left = 44.0F, .top = 12.0F, .right = 44.0F, .bottom = 24.0F};
     const platform::TouchLayout layout =
         platform::TouchLayout::Place({.size = {1280.0F, 720.0F}, .safe = safe, .shortcuts = true});
     for (std::size_t i = 0U; i < platform::kTouchControlCount; ++i)
     {
         const core::Rect& r = layout.rects[i];
-        CHECK(r.x0 >= safe.left && r.y0 >= safe.top);
-        CHECK(r.x1 <= 1280.0F - safe.right && r.y1 <= 720.0F - safe.bottom);
+        CHECK(r.x0 >= safe.left && r.y0 >= safe.top && r.x1 <= 1280.0F - safe.right &&
+              r.y1 <= 720.0F - safe.bottom);
     }
-
-    // 2. Touch controls auto-hide whenever any overlay screen or update banner is active.
-    Settings settings{};
-    OverlayController controller;
-    OverlayConfig cfg{};
-    cfg.settings = &settings;
-    cfg.offscreen = true;
-    controller.Install(cfg);
-    OverlayState& ov = controller.State();
     ov.mode = OverlayMode::Hidden;
     CHECK(ui::detail::ResolveOverlayScreenState(ov) == OverlayScreenState::Playing);
     for (const OverlayMode mode : {OverlayMode::MainMenu, OverlayMode::Radial, OverlayMode::Console,
@@ -2354,8 +2356,6 @@ void CheckTouchAutoHidePresetPillsAndMasterPreview()
         CHECK(ui::detail::ResolveOverlayScreenState(ov) != OverlayScreenState::Playing);
     }
     ov.mode = OverlayMode::Hidden;
-
-    // 3. Active Preset Summary Pills on Display, Gameplay, and Audio root pages.
     ui::MenuContext ctx = MakeTestMenuContext(ov, settings);
     const ui::PageRegistry reg = ui::detail::BuildOverlayPageRegistry(ov, ctx);
     for (const auto& [page_id, pill_id] :
@@ -2375,13 +2375,22 @@ void CheckTouchAutoHidePresetPillsAndMasterPreview()
     const auto reset_disp = std::ranges::find(disp.rows, "action:reset_display", &ui::Row::id);
     CHECK(reset_disp != disp.rows.end() && !reset_disp->badges.empty() &&
           reset_disp->badges.front() == "Page");
+}
 
-    // 4. Master 0-floor stat delta & next-skill preview.
+void CheckTouchAutoHidePresetPillsAndMasterPreview()
+{
+    Settings settings{};
+    OverlayController controller;
+    OverlayConfig cfg{};
+    cfg.settings = &settings;
+    cfg.offscreen = true;
+    controller.Install(cfg);
+    CheckTouchSafeAreaAndPresetPills(controller.State(), settings);
     const ui::detail::MasterGrowthPreview bunyan_start =
         ui::detail::FormatMasterGrowthPreview(0, 10, 10);
-    CHECK(bunyan_start.stat_deltas.contains("PWR +2"));
-    CHECK(bunyan_start.stat_deltas.contains("INT +0"));
-    CHECK(bunyan_start.next_skill == "Next skill in 3 lv");
+    CHECK(bunyan_start.stat_deltas.contains("PWR +2") &&
+          bunyan_start.stat_deltas.contains("INT +0") &&
+          bunyan_start.next_skill == "Next skill in 3 lv");
     const ui::detail::MasterGrowthPreview bunyan_done =
         ui::detail::FormatMasterGrowthPreview(0, 20, 10);
     CHECK(bunyan_done.next_skill == "All learned");

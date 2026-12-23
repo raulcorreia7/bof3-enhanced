@@ -1721,22 +1721,8 @@ void RegisterPlayPages(ui::PageRegistry& registry)
     });
 }
 
-void RegisterGameplayPages(ui::PageRegistry& registry)
+void RegisterGameplayBalancePages(ui::PageRegistry& registry)
 {
-    AddRootPage(registry, "gameplay", "Gameplay", BuildGameplayPage);
-    registry.AddPage(
-        SchemaPage("gameplay.pacing", "gameplay", "gameplay", "", "Pacing & QoL", "",
-                   "Fast-forward, loading, movement, startup and optional retail bug fixes.",
-                   kMenuOrderFirst, true, GroupVisible("gameplay.pacing", true)));
-    registry.AddPage(
-        SchemaPage("gameplay.recovery", "gameplay", "gameplay", "submenu.recovery.label",
-                   "Saves & Rewind", "submenu.recovery.help",
-                   "Automatic saves, suspend and rewind history.", kMenuOrderSecond, true,
-                   [](const ui::MenuContext& context)
-                   {
-                       return runtime::kSaveStatesEnabled && !context.conditions.assists_locked &&
-                              HasVisibleSettingsForGroup("gameplay.recovery", context);
-                   }));
     registry.AddPage(ui::PageSpec{
         .id = "gameplay.balance",
         .tab_id = "gameplay",
@@ -1771,6 +1757,25 @@ void RegisterGameplayPages(ui::PageRegistry& registry)
         SchemaPage("gameplay.balance.survival", "gameplay", "gameplay", "", "Survival, AP & RNG",
                    "", "Post-battle recovery, AP costs, damage caps, escape and RNG.",
                    kMenuOrderThird, true, GroupVisible("gameplay.balance.survival", true)));
+}
+
+void RegisterGameplayPages(ui::PageRegistry& registry)
+{
+    AddRootPage(registry, "gameplay", "Gameplay", BuildGameplayPage);
+    registry.AddPage(
+        SchemaPage("gameplay.pacing", "gameplay", "gameplay", "", "Pacing & QoL", "",
+                   "Fast-forward, loading, movement, startup and optional retail bug fixes.",
+                   kMenuOrderFirst, true, GroupVisible("gameplay.pacing", true)));
+    registry.AddPage(
+        SchemaPage("gameplay.recovery", "gameplay", "gameplay", "submenu.recovery.label",
+                   "Saves & Rewind", "submenu.recovery.help",
+                   "Automatic saves, suspend and rewind history.", kMenuOrderSecond, true,
+                   [](const ui::MenuContext& context)
+                   {
+                       return runtime::kSaveStatesEnabled && !context.conditions.assists_locked &&
+                              HasVisibleSettingsForGroup("gameplay.recovery", context);
+                   }));
+    RegisterGameplayBalancePages(registry);
     registry.AddPage(SchemaPage("gameplay.rewards", "gameplay", "gameplay", "",
                                 "Rewards, Skills & World", "",
                                 "EXP, Zenny, drops, skills, Masters, encounters, shops and "

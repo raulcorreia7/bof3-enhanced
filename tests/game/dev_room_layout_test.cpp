@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <doctest.h>
 #include <queue>
 #include <string_view>
@@ -440,7 +441,7 @@ TEST_CASE("dev room sanctuary npcs are reachable, non-overlapping, and clear of 
             CHECK(spec != nullptr);
             CHECK(layout::SubRoomContains(npc.x, npc.y));
             CHECK(!layout::SubRoomReturnDoorwayContains(npc.x, npc.y));
-            CHECK(!(npc.x == layout::kSubRoomSpawnX && npc.y == layout::kSubRoomSpawnY));
+            CHECK((npc.x != layout::kSubRoomSpawnX || npc.y != layout::kSubRoomSpawnY));
             if (spec != nullptr)
             {
                 for (int s = 0; s < spec->station_count; ++s)
@@ -517,7 +518,7 @@ TEST_CASE("dev room ResolveSafeFieldCell handles oob, walls, exits, 2x2 maps, an
     CHECK(huge == layout::GridPoint{8, 8});
 
     // Solid wall target pushes out to nearest passable non-exit cell.
-    const auto wall_at_5_5 = [](int x, int y) noexcept { return !(x == 5 && y == 5); };
+    const auto wall_at_5_5 = [](int x, int y) noexcept { return x != 5 || y != 5; };
     const layout::GridPoint off_wall =
         layout::ResolveSafeFieldCell(5, 5, kW, kH, wall_at_5_5, no_exit);
     CHECK(!(off_wall == layout::GridPoint{5, 5}));

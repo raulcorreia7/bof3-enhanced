@@ -2,6 +2,7 @@
 #include "engine/feature_flags.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
+#include "engine/settings/paths.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/feedback.h"
@@ -216,15 +217,34 @@ ui::UITheme ActiveTheme(const OverlayState& ov)
     const auto font_mode = (mode >= 0 && mode <= static_cast<int>(ui::UIFontMode::GameHQ))
                                ? static_cast<ui::UIFontMode>(mode)
                                : ui::UIFontMode::Game;
+    ui::UITheme base = ui::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
     if (const auto mod = ui::ActiveModTheme())
     {
         ui::UITheme out = *mod;
+        if (base.HasSkin())
+        {
+            out.game_skin = true;
+            out.game_style = true;
+            out.anim_time_sec = base.anim_time_sec;
+            out.skin_tex = base.skin_tex;
+            out.frame = base.frame;
+            out.window_frame = base.window_frame;
+            out.scrollbar_thumb = base.scrollbar_thumb;
+            out.panel_tile = base.panel_tile;
+            out.panel_tiles = base.panel_tiles;
+            out.cursor = base.cursor;
+            out.cursor_alt = base.cursor_alt;
+            out.ps_buttons = base.ps_buttons;
+            out.font_ascii = base.font_ascii;
+            out.font_symbols = base.font_symbols;
+            out.icons8 = base.icons8;
+            out.icons16 = base.icons16;
+        }
         out.ui_font = font_mode;
         return out;
     }
-    ui::UITheme out = ui::MakeGameTheme(&ov.skin_atlas, true, ov.ui_anim_sec);
-    out.ui_font = font_mode;
-    return out;
+    base.ui_font = font_mode;
+    return base;
 }
 
 void ResolveRowFocus(ui::PageFrame& frame, std::span<const ui::Row> rows)

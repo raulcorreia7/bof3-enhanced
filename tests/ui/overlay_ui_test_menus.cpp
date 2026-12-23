@@ -285,6 +285,34 @@ const ui::Row* FindRow(const std::vector<ui::Row>& rows, std::string_view id)
     return index ? &rows[*index] : nullptr;
 }
 
+void CheckUpdatesAndModRootPages(const ui::PageRegistry& registry, ui::MenuContext& ctx)
+{
+    const ui::BuiltPage updates = registry.BuildPage("system.updates", ctx);
+    CHECK(FindRow(updates.rows, "mod.setting.0.6") == nullptr);
+    CHECK(FindRow(updates.rows, "updates.channel_selector") != nullptr);
+    CHECK(FindRow(updates.rows, "updates.status") != nullptr);
+    CHECK(FindRow(updates.rows, "action:updates_check") != nullptr);
+    CHECK(FindRow(updates.rows, "action:updates_stage_next_launch") != nullptr);
+    CHECK(FindRow(updates.rows, "action:updates_force_reinstall") == nullptr);
+    CHECK(FindRow(updates.rows, "action:updates_verify_files") != nullptr);
+    ui::MenuContext updates_adv_ctx = ctx;
+    updates_adv_ctx.expander_open = [](std::string_view key, bool fallback)
+    { return key == "system.updates:advanced" ? true : fallback; };
+    const ui::BuiltPage updates_adv = registry.BuildPage("system.updates", updates_adv_ctx);
+    CHECK(FindRow(updates_adv.rows, "action:updates_force_reinstall") != nullptr);
+    const ui::Row* version_row = FindRow(updates.rows, "updates.version");
+    CHECK(version_row != nullptr);
+    if (version_row != nullptr)
+    {
+        CHECK(version_row->label.find(runtime::GetBuildInfo().version) != std::string::npos);
+    }
+    const ui::BuiltPage root = registry.BuildPage("mod.0", ctx);
+    CHECK(FindRow(root.rows, "mod.toggle.0") != nullptr);
+    CHECK(FindRow(root.rows, "mod.setting.0.0") != nullptr);
+    CHECK(FindRow(root.rows, "mod.setting.0.6") != nullptr);
+    CHECK(FindRow(root.rows, "mod.setting.0.1") == nullptr);
+}
+
 void CheckPlacedAudioAndCollision(const ui::PageRegistry& registry, ui::MenuContext& ctx)
 {
     const ui::BuiltPage audio = registry.BuildPage("audio", ctx);
@@ -317,30 +345,7 @@ void CheckPlacedAudioAndCollision(const ui::PageRegistry& registry, ui::MenuCont
     CHECK(FindRow(tools.rows, "mod.setting.0.3") != nullptr);
     CHECK(FindRow(tools.rows, "mod.setting.0.4") == nullptr);
     CHECK(FindRow(tools.rows, "link:mod.0.page.subpage") != nullptr);
-    const ui::BuiltPage updates = registry.BuildPage("system.updates", ctx);
-    CHECK(FindRow(updates.rows, "mod.setting.0.6") == nullptr);
-    CHECK(FindRow(updates.rows, "updates.channel_selector") != nullptr);
-    CHECK(FindRow(updates.rows, "updates.status") != nullptr);
-    CHECK(FindRow(updates.rows, "action:updates_check") != nullptr);
-    CHECK(FindRow(updates.rows, "action:updates_stage_next_launch") != nullptr);
-    CHECK(FindRow(updates.rows, "action:updates_force_reinstall") == nullptr);
-    CHECK(FindRow(updates.rows, "action:updates_verify_files") != nullptr);
-    ui::MenuContext updates_adv_ctx = ctx;
-    updates_adv_ctx.expander_open = [](std::string_view key, bool fallback)
-    { return key == "system.updates:advanced" ? true : fallback; };
-    const ui::BuiltPage updates_adv = registry.BuildPage("system.updates", updates_adv_ctx);
-    CHECK(FindRow(updates_adv.rows, "action:updates_force_reinstall") != nullptr);
-    const ui::Row* version_row = FindRow(updates.rows, "updates.version");
-    CHECK(version_row != nullptr);
-    if (version_row != nullptr)
-    {
-        CHECK(version_row->label.find(runtime::GetBuildInfo().version) != std::string::npos);
-    }
-    const ui::BuiltPage root = registry.BuildPage("mod.0", ctx);
-    CHECK(FindRow(root.rows, "mod.toggle.0") != nullptr);
-    CHECK(FindRow(root.rows, "mod.setting.0.0") != nullptr);
-    CHECK(FindRow(root.rows, "mod.setting.0.6") != nullptr);
-    CHECK(FindRow(root.rows, "mod.setting.0.1") == nullptr);
+    CheckUpdatesAndModRootPages(registry, ctx);
 }
 
 void CheckModVisibilityDisableAndRemoval(ModContributorFixture& fx)

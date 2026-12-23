@@ -1,4 +1,41 @@
+#include "../formulas/encounter_tiers.h"
+#include "rewards.h"
 #include "rewards_internal.h"
+#include "runtime/scaling_math.h"
+#include "runtime/scaling_system.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <optional>
+#include <utility>
+extern "C"
+{
+#include "game/character.h"
+#include "game/enemy.h"
+#include "game/game.h"
+#include "game/records.h"
+#include "game/state.h"
+
+#include "area/map.h"
+#include "battle/records.h"
+#include "common/fixed.h"
+#include "common/geometry.h"
+#include "common/util.h"
+#include "engine/area/collision/collision.h"
+#include "engine/game/00/data.h"
+#include "engine/game/00/game_00.h"
+#include "slus/exports.h"
+#include "sys/actor.h"
+
+#include <platform/native/types.h>
+}
+#include "hooks/mods.h"
+#include "menu/save_data.h"
 
 static bool s_reinforcements_queued_for_battle = false;
 static int s_queued_reinforcements_count = 0;
@@ -78,8 +115,8 @@ sc::EnemyEncounterTier ClassifyEnemyTierForSlot(int enemy_slot) noexcept
     {
         enemy_type = g_BattleEnemyBattlers[enemy_slot].enemy_id.byte.type;
     }
-    return sc::ClassifyEnemyEncounterTier(static_cast<int>(g_Battle.encounter), enemy_type,
-                                          g_Battle.boss_event_hook != nullptr);
+    return bof3::ClassifyEnemyEncounterTier(static_cast<int>(g_Battle.encounter), enemy_type,
+                                            g_Battle.boss_event_hook != nullptr);
 }
 
 sc::EnemyEncounterTier ClassifyCombatantTier(int battler_index) noexcept
@@ -776,9 +813,9 @@ static void TryAppendAreaCandidate(uint8_t eid, uint16_t tmpl_type, int tmpl_lvl
     {
         return;
     }
-    const bool is_normal =
-        sc::ClassifyEnemyEncounterTier(static_cast<int>(g_Battle.encounter), rec.enemy_id.byte.type,
-                                       false) == sc::EnemyEncounterTier::Normal;
+    const bool is_normal = bof3::ClassifyEnemyEncounterTier(static_cast<int>(g_Battle.encounter),
+                                                            rec.enemy_id.byte.type, false) ==
+                           sc::EnemyEncounterTier::Normal;
     const bool level_ok = std::abs(static_cast<int>(rec.level) - tmpl_lvl) <= max_lvl_diff;
     if (is_normal && level_ok)
     {
@@ -817,6 +854,17 @@ CollectAreaCandidates(uint16_t tmpl_type, const Enemy* enemy_records,
     return count;
 }
 
+static ReinforcementPlacementCallbacks RetailPlacementCallbacks() noexcept
+{
+    return {
+        .user = nullptr,
+        .check_reach = &RetailCheckReach,
+        .can_walk_between = &RetailCanWalkBetween,
+        .is_footprint_on_screen = &RetailIsFootprintOnScreen,
+        .project_screen = &RetailProjectScreen,
+    };
+}
+
 static void QueueReinforcementSpawnsForSlot(int slot, int occupied, int to_queue)
 {
     const EnemyBattler& tmpl = g_BattleEnemyBattlers[slot];
@@ -852,14 +900,7 @@ static void QueueReinforcementSpawnsForSlot(int slot, int occupied, int to_queue
         .enemy_offset_count = enemy_offsets.size(),
         .spawn_offsets = spawn_offsets.data(),
         .spawn_offset_count = spawn_offsets.size(),
-        .callbacks =
-            {
-                .user = nullptr,
-                .check_reach = &RetailCheckReach,
-                .can_walk_between = &RetailCanWalkBetween,
-                .is_footprint_on_screen = &RetailIsFootprintOnScreen,
-                .project_screen = &RetailProjectScreen,
-            },
+        .callbacks = RetailPlacementCallbacks(),
         .candidates = candidates.data(),
         .candidate_count = candidate_count,
         .large_existing_count = large_existing,
@@ -934,6 +975,15 @@ static int EffectiveEnemyLevel(int base_level)
     return std::clamp<int>(target, 1, sc::kEnemyLevelCap);
 }
 
+static void SetEnemyLevelTracking(int slot, int native_level, int effective_level) noexcept
+{
+    if (slot >= 0 && slot < BATTLE_ENEMY_SLOT_COUNT)
+    {
+        s_enemy_native_level[slot] = native_level;
+        s_enemy_effective_level[slot] = effective_level;
+    }
+}
+
 int64_t HandleEnemyLevelHook(int64_t value, va_list context)
 {
     const int slot = va_arg(context, int);
@@ -947,11 +997,7 @@ int64_t HandleEnemyLevelHook(int64_t value, va_list context)
     const int base_level = EnemyNativeLevelBaseline(slot, native_level);
     if (base_level < 0)
     {
-        if (slot >= 0 && slot < BATTLE_ENEMY_SLOT_COUNT)
-        {
-            s_enemy_native_level[slot] = 0;
-            s_enemy_effective_level[slot] = 0;
-        }
+        SetEnemyLevelTracking(slot, 0, 0);
         return value;
     }
     const sc::EnemyEncounterTier level_tier = ClassifyEnemyTierForSlot(slot);
@@ -959,30 +1005,17 @@ int64_t HandleEnemyLevelHook(int64_t value, va_list context)
         (sc::IsBossEncounterTier(level_tier) &&
          s_options.boss_scaling_mode == sc::kBossScalingNative))
     {
-        if (slot >= 0 && slot < BATTLE_ENEMY_SLOT_COUNT)
-        {
-            s_enemy_native_level[slot] = 0;
-            s_enemy_effective_level[slot] = 0;
-        }
+        SetEnemyLevelTracking(slot, 0, 0);
         return value;
     }
     const int effective = EffectiveEnemyLevel(base_level);
-    const bool changed = effective != base_level;
-    const int out_level = changed ? effective : native_level;
-    if (slot >= 0 && slot < BATTLE_ENEMY_SLOT_COUNT)
+    if (effective == base_level)
     {
-        if (changed)
-        {
-            s_enemy_native_level[slot] = base_level;
-            s_enemy_effective_level[slot] = effective;
-        }
-        else
-        {
-            s_enemy_native_level[slot] = 0;
-            s_enemy_effective_level[slot] = 0;
-        }
+        SetEnemyLevelTracking(slot, 0, 0);
+        return native_level;
     }
-    return out_level;
+    SetEnemyLevelTracking(slot, base_level, effective);
+    return effective;
 }
 
 static bool IsEnemyStatAtSentinel(int stat, int64_t value) noexcept
@@ -1163,7 +1196,7 @@ void CaptureBattleDirectorMeta() noexcept
             continue;
         }
         const auto tier =
-            sc::ClassifyEnemyEncounterTier(encounter, enemy.enemy_id.byte.type, has_boss_hook);
+            bof3::ClassifyEnemyEncounterTier(encounter, enemy.enemy_id.byte.type, has_boss_hook);
         if (tier == sc::EnemyEncounterTier::ScriptedEvent)
         {
             s_battle_is_scripted = true;

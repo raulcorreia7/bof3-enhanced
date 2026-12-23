@@ -1367,13 +1367,25 @@ void DrawGuideSummaryBanner(const Canvas& c, const PocketGuideState& st,
     constexpr float kBannerRow1Frac = 0.34F;
     constexpr float kBannerRow2Frac = 0.62F;
     constexpr float kBannerGapMul = 0.7F;
+    const bool gs = ui_theme.HasGameStyle();
     const BannerInfo info = ResolveSummaryBannerInfo(st, ui_theme);
     const Rect& b = lay.summary_banner;
     const float br = radius * kHalf;
-    c.Fill(b, Color(info.cat_color, kBannerBgAlpha), br);
-    c.Border(b, Color(info.cat_color, kBannerBorderAlpha), 1.0F, br);
+    if (gs)
+    {
+        DrawGameSubBox(c, b, ui_theme, kBannerBgAlpha, false, true);
+    }
+    else if (ui_theme.HasSkin())
+    {
+        DrawThemedPanel(c, b, ui_theme, kBannerBgAlpha, br);
+    }
+    else
+    {
+        c.Fill(b, Color(info.cat_color, kBannerBgAlpha), br);
+        c.Border(b, Color(info.cat_color, kBannerBorderAlpha), 1.0F, br);
+    }
     c.Fill({b.x0, b.y0, b.x0 + (kIndexStripeWidthPx * lay.ui_scale), b.y1}, Color(info.cat_color),
-           br);
+           gs ? 0.0F : br);
     const float text_x = b.x0 + pad + (kIndexStripeWidthPx * lay.ui_scale);
     const float row1_cy = b.y0 + (b.H() * kBannerRow1Frac);
     const float pill_w = DrawCategoryPill(c, text_x, row1_cy, info.badge, info.cat_color, lay.font,
@@ -1424,6 +1436,38 @@ IndexRowInfo ResolveIndexRowInfo(const PocketGuideState& st, int idx, const ui::
     return info;
 }
 
+void DrawGuideIndexCardBg(const Canvas& c, const Rect& r, const IndexRowInfo& info, bool sel,
+                          float pad, float card_r, float row_line1_frac,
+                          const PocketGuideLayout& lay, const ui::UITheme& ui_theme)
+{
+    if (ui_theme.HasGameStyle())
+    {
+        DrawGameSubBox(c, r, ui_theme, kSidebarActiveAlpha, sel, false);
+        if (sel)
+        {
+            DrawCursorSprite(c,
+                             {r.x0 + pad + (kIndexStripeWidthPx * lay.ui_scale),
+                              r.y0 + (r.H() * row_line1_frac)},
+                             lay.font, ui_theme, 1.0F);
+        }
+        return;
+    }
+    if (ui_theme.HasSkin())
+    {
+        DrawThemedPanel(c, r, ui_theme, kSidebarActiveAlpha, card_r);
+        if (sel)
+        {
+            DrawFocusFrame(c, r, ui_theme, 1.0F, card_r, true);
+        }
+        return;
+    }
+    const Color4 bg = sel ? ui_theme.card_active : ui_theme.card;
+    const Color4 border = sel ? info.cat_color : ui_theme.border;
+    const float border_w = sel ? kSidebarFocusBorderPx : 1.0F;
+    c.Fill(r, Color(bg, kSidebarActiveAlpha), card_r);
+    c.Border(r, Color(border), border_w, card_r);
+}
+
 void DrawGuideIndexRow(const Canvas& c, const PocketGuideState& st, const Rect& r, int idx,
                        bool sel, float pad, float radius, const PocketGuideLayout& lay,
                        const ui::UITheme& ui_theme)
@@ -1433,38 +1477,38 @@ void DrawGuideIndexRow(const Canvas& c, const PocketGuideState& st, const Rect& 
     constexpr float kRowLine1Frac = 0.34F;
     constexpr float kRowLine2Frac = 0.60F;
     constexpr float kRowGapMul = 0.65F;
+    const bool gs = ui_theme.HasGameStyle();
     const IndexRowInfo info = ResolveIndexRowInfo(st, idx, ui_theme);
     const float card_r = radius * kSidebarRadiusScale;
-    c.Fill(r, Color(sel ? ui_theme.card_active : ui_theme.card, kSidebarActiveAlpha), card_r);
-    c.Border(r, Color(sel ? info.cat_color : ui_theme.border), sel ? kSidebarFocusBorderPx : 1.0F,
-             card_r);
+    DrawGuideIndexCardBg(c, r, info, sel, pad, card_r, kRowLine1Frac, lay, ui_theme);
     const float stripe_w = kIndexStripeWidthPx * lay.ui_scale;
     c.Fill({r.x0, r.y0, r.x0 + stripe_w, r.y1},
-           Color(info.cat_color, sel ? 1.0F : kStripeIdleAlpha), card_r);
+           Color(info.cat_color, sel ? 1.0F : kStripeIdleAlpha), gs ? 0.0F : card_r);
     if (sel)
     {
         c.Note(ProbeKind::Region, "focus", r);
     }
-    const float text_x = r.x0 + stripe_w + pad;
-    const Vec2 count_sz = c.Measure(info.count_label, lay.mono_font, false);
+    const float text_x = r.x0 + stripe_w + pad + (gs && sel ? lay.font : 0.0F);
+    const Vec2 count_sz = MeasureUIText(c, info.count_label, lay.mono_font, ui_theme, false);
     const float right_x = r.x1 - pad - count_sz.x;
     const float line1_cy = r.y0 + (r.H() * kRowLine1Frac);
     const float pill_w = DrawCategoryPill(c, text_x, line1_cy, info.badge, info.cat_color, lay.font,
                                           lay.ui_scale, ui_theme);
     const float title_x = text_x + pill_w + (pad * kRowGapMul);
     const float title_w = std::max(kMinItemFitPx, right_x - pad - title_x);
-    const std::string fit_title = c.Fit(info.title, lay.font, title_w, true);
-    const Vec2 tsz = c.Measure(fit_title, lay.font, true);
-    c.Text({title_x, line1_cy - (tsz.y * kHalf)}, lay.font,
-           Color(sel ? info.cat_color : ui_theme.text_primary), fit_title, true);
-    c.Text({right_x, line1_cy - (count_sz.y * kHalf)}, lay.mono_font, Color(ui_theme.text_muted),
-           info.count_label, false);
+    const std::string fit_title = FitUIText(c, info.title, lay.font, title_w, ui_theme, true);
+    const Vec2 tsz = MeasureUIText(c, fit_title, lay.font, ui_theme, true);
+    DrawUIText(c, {title_x, line1_cy - (tsz.y * kHalf)}, lay.font,
+               sel ? info.cat_color : ui_theme.text_primary, 1.0F, fit_title, ui_theme, true);
+    DrawUIText(c, {right_x, line1_cy - (count_sz.y * kHalf)}, lay.mono_font, ui_theme.text_muted,
+               1.0F, info.count_label, ui_theme, false);
     const float det_w = std::max(kMinItemFitPx, r.x1 - pad - text_x);
     if (!info.detail.empty())
     {
-        const std::string fit_det = c.Fit(info.detail, lay.mono_font, det_w, false);
-        c.Text({text_x, r.y0 + (r.H() * kRowLine2Frac)}, lay.mono_font,
-               Color(ui_theme.text_secondary), fit_det, false);
+        const std::string fit_det =
+            FitUIText(c, info.detail, lay.mono_font, det_w, ui_theme, false);
+        DrawUIText(c, {text_x, r.y0 + (r.H() * kRowLine2Frac)}, lay.mono_font,
+                   ui_theme.text_secondary, 1.0F, fit_det, ui_theme, false);
     }
 }
 

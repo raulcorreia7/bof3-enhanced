@@ -6,6 +6,7 @@
 #include "platform/window/host.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <doctest.h>

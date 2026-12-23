@@ -409,17 +409,9 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
     return out;
 }
 
-void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
-                            SDL_GPUTextureFormat target_fmt, Uint32 sc_w, Uint32 sc_h,
-                            SDL_GPUTexture* rgb24)
+AspectMode ResolvePresentAspectMode(const GPUContext& gpu, const PresentSourceSpec& src,
+                                    const PresentRect& full_dst) noexcept
 {
-    if (sc_w == 0U || sc_h == 0U)
-    {
-        return;
-    }
-    const PresentSourceSpec src = ResolvePresentSource(rgb24);
-    const GPUContext& gpu = ActiveGPU();
-    const PresentRect full_dst{0, 0, static_cast<int>(sc_w), static_cast<int>(sc_h)};
     const float base_aspect =
         ResolveBaseDisplayAspect(gpu.present.present_aspect_mode, gpu.disp_horiz,
                                  gpu.present.disp_v_lines, gpu.present.display_pal);
@@ -434,18 +426,16 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     const bool auto_fill = gpu.present.widescreen_auto && WidePresentActive() &&
                            GetWidescreenExtraCols() > 0 && wide_layout.CanAutoFill();
     // Keep every source pixel when the drawable is wider than the native geometry limit.
-    const auto mode = auto_fill ? AspectMode::Stretch : src.mode;
-    const PresentLayout layout = ComputePresentLayout(mode, full_dst.w, full_dst.h, src.full_src,
-                                                      src.disp_w, src.disp_h, src.aspect);
-    SDL_Rect src_rect{layout.src.x, layout.src.y, layout.src.w, layout.src.h};
-    const int base_x = layout.dst.x;
-    const int base_y = layout.dst.y;
-    const SDL_Rect base_rect{base_x, base_y, layout.dst.w, layout.dst.h};
-    ActiveGPU().present.last_dst_rect = base_rect;
+    return auto_fill ? AspectMode::Stretch : src.mode;
+}
+
+SDL_Rect ApplyPresentShake(const PresentSourceSpec& src, SDL_Rect& src_rect,
+                           const PresentRect& dst_base, bool is_rgb24) noexcept
+{
     float shake_dx = ActiveGPU().present.shake_dx;
     const float shake_dy = ActiveGPU().present.shake_dy;
     const float disp_w_f = static_cast<float>(std::max(1, src.disp_w));
-    if (rgb24 == nullptr && !ActiveGPU().present.debug_show_vram && src.tex_w > 0U &&
+    if (!is_rgb24 && !ActiveGPU().present.debug_show_vram && src.tex_w > 0U &&
         std::cmp_less(src_rect.w, src.tex_w) && shake_dx != 0.0F)
     {
         const float src_w_f = static_cast<float>(std::max(1, src_rect.w));
@@ -458,10 +448,28 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
         shake_dx += consumed_dx;
     }
     const int shake_px_x =
-        static_cast<int>(std::lround(shake_dx * (static_cast<float>(layout.dst.w) / disp_w_f)));
+        static_cast<int>(std::lround(shake_dx * (static_cast<float>(dst_base.w) / disp_w_f)));
     const int shake_px_y =
-        static_cast<int>(std::lround(shake_dy * (static_cast<float>(layout.dst.h) / 240.0F)));
-    const SDL_Rect dst_rect{base_x + shake_px_x, base_y + shake_px_y, layout.dst.w, layout.dst.h};
+        static_cast<int>(std::lround(shake_dy * (static_cast<float>(dst_base.h) / 240.0F)));
+    return {dst_base.x + shake_px_x, dst_base.y + shake_px_y, dst_base.w, dst_base.h};
+}
+
+void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
+                            SDL_GPUTextureFormat target_fmt, Uint32 sc_w, Uint32 sc_h,
+                            SDL_GPUTexture* rgb24)
+{
+    if (sc_w == 0U || sc_h == 0U)
+    {
+        return;
+    }
+    const PresentSourceSpec src = ResolvePresentSource(rgb24);
+    const PresentRect full_dst{0, 0, static_cast<int>(sc_w), static_cast<int>(sc_h)};
+    const auto mode = ResolvePresentAspectMode(ActiveGPU(), src, full_dst);
+    const PresentLayout layout = ComputePresentLayout(mode, full_dst.w, full_dst.h, src.full_src,
+                                                      src.disp_w, src.disp_h, src.aspect);
+    SDL_Rect src_rect{layout.src.x, layout.src.y, layout.src.w, layout.src.h};
+    ActiveGPU().present.last_dst_rect = {layout.dst.x, layout.dst.y, layout.dst.w, layout.dst.h};
+    const SDL_Rect dst_rect = ApplyPresentShake(src, src_rect, layout.dst, rgb24 != nullptr);
     DrawPresentPass(cmd, swapchain, target_fmt, src.tex, src_rect, src.tex_w, src.tex_h, dst_rect);
 }
 

@@ -381,56 +381,68 @@ void CVideoFiltersFeature::Disable()
     }
 }
 
+namespace
+{
+void ApplyFilterCoreSettings(VideoFilterState& state, const Settings& settings) noexcept
+{
+    state.texture_filter = settings.tex_3d_filter;
+    state.pixel_art_smoothing = settings.pixel_art_smoothing;
+    state.texture_policy = settings.texture_policy;
+    state.output_filter = settings.present_shader;
+    state.post_aa_mode = settings.post_aa_mode;
+    state.display_effect = settings.display_effect;
+    state.radiance_cascades = settings.radiance_cascades;
+    state.radiance_all_lighting = settings.radiance_all_lighting;
+    state.soft_shadows = settings.soft_shadows;
+    state.light_intensity = settings.light_intensity;
+    state.light_reach = settings.light_reach;
+    state.shadow_strength = settings.shadow_strength;
+    state.ambient_occlusion = settings.ambient_occlusion;
+    state.rim_lighting = settings.rim_lighting;
+    state.light_shafts = settings.light_shafts;
+    state.ambient_particles = settings.ambient_particles;
+    state.environment_light = settings.environment_light;
+    state.water_effects = settings.water_effects;
+    state.footstep_particles = settings.footstep_particles;
+    state.day_night_cycle = settings.day_night_cycle;
+    state.weather = settings.weather;
+    state.color_grade = settings.color_grade;
+    state.mist = settings.mist;
+}
+
+void ApplyFilterPolishSettings(VideoFilterState& state, const Settings& settings) noexcept
+{
+    state.depth_fog = settings.depth_fog;
+    state.scene_detail = settings.scene_detail;
+    state.surface_sheen = settings.surface_sheen;
+    state.bloom = settings.bloom;
+    state.contact_shadows = settings.contact_shadows;
+    state.pbr_micro_relief = settings.pbr_micro_relief;
+    state.dynamic_caustics = settings.dynamic_caustics;
+    state.spell_impact_fx = settings.spell_impact_fx;
+    state.cinematic_vignette = settings.cinematic_vignette;
+    state.sprite_lighting = settings.sprite_lighting;
+    state.spell_particles = settings.spell_particles;
+    state.spell_geometry_polish = settings.spell_geometry_polish;
+    state.gi_bounce = settings.gi_bounce;
+    state.character_micro_fx = settings.character_micro_fx;
+    state.transition_polish = settings.transition_polish;
+    state.reactive_world_light = settings.reactive_world_light;
+    state.depth_of_field = settings.depth_of_field;
+    state.cas_sharpness = settings.cas_sharpness;
+    state.aa_mode = settings.aa_mode;
+    state.dither_mode = settings.dither_mode;
+    state.color_24bit = settings.color_24bit;
+    state.chroma_smooth = settings.chroma_smooth;
+    state.linear_filter = settings.linear_filter;
+}
+} // namespace
+
 void CVideoFiltersFeature::OnSettings(const Settings& settings)
 {
-    m_state = VideoFilterState{
-        .texture_filter = settings.tex_3d_filter,
-        .pixel_art_smoothing = settings.pixel_art_smoothing,
-        .texture_policy = settings.texture_policy,
-        .output_filter = settings.present_shader,
-        .post_aa_mode = settings.post_aa_mode,
-        .display_effect = settings.display_effect,
-        .radiance_cascades = settings.radiance_cascades,
-        .radiance_all_lighting = settings.radiance_all_lighting,
-        .soft_shadows = settings.soft_shadows,
-        .light_intensity = settings.light_intensity,
-        .light_reach = settings.light_reach,
-        .shadow_strength = settings.shadow_strength,
-        .ambient_occlusion = settings.ambient_occlusion,
-        .rim_lighting = settings.rim_lighting,
-        .light_shafts = settings.light_shafts,
-        .ambient_particles = settings.ambient_particles,
-        .environment_light = settings.environment_light,
-        .water_effects = settings.water_effects,
-        .footstep_particles = settings.footstep_particles,
-        .day_night_cycle = settings.day_night_cycle,
-        .weather = settings.weather,
-        .color_grade = settings.color_grade,
-        .mist = settings.mist,
-        .depth_fog = settings.depth_fog,
-        .scene_detail = settings.scene_detail,
-        .surface_sheen = settings.surface_sheen,
-        .bloom = settings.bloom,
-        .contact_shadows = settings.contact_shadows,
-        .pbr_micro_relief = settings.pbr_micro_relief,
-        .dynamic_caustics = settings.dynamic_caustics,
-        .spell_impact_fx = settings.spell_impact_fx,
-        .cinematic_vignette = settings.cinematic_vignette,
-        .sprite_lighting = settings.sprite_lighting,
-        .spell_particles = settings.spell_particles,
-        .spell_geometry_polish = settings.spell_geometry_polish,
-        .gi_bounce = settings.gi_bounce,
-        .character_micro_fx = settings.character_micro_fx,
-        .transition_polish = settings.transition_polish,
-        .reactive_world_light = settings.reactive_world_light,
-        .depth_of_field = settings.depth_of_field,
-        .cas_sharpness = settings.cas_sharpness,
-        .aa_mode = settings.aa_mode,
-        .dither_mode = settings.dither_mode,
-        .color_24bit = settings.color_24bit,
-        .chroma_smooth = settings.chroma_smooth,
-        .linear_filter = settings.linear_filter,
-    };
+    m_state = VideoFilterState{};
+    ApplyFilterCoreSettings(m_state, settings);
+    ApplyFilterPolishSettings(m_state, settings);
     if (m_apply != nullptr)
     {
         m_apply(m_state);

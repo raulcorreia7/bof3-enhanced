@@ -531,6 +531,68 @@ void CheckAllSceneEffectsOff(const Settings& settings)
           settings.reactive_world_light == 0);
 }
 
+void CheckSmoothingAndLegacyLookPresets(Settings& settings)
+{
+    Settings smooth_cfg{};
+    CHECK(smooth_cfg.pixel_art_smoothing == 0);
+    CHECK(ApplySettingAssignment(smooth_cfg, "video.pixel_art_smoothing=strong"));
+    CHECK(smooth_cfg.pixel_art_smoothing == 3);
+    CHECK(ApplySettingAssignment(smooth_cfg, "video.tex_3d_filter=pixel_art_smooth"));
+    CHECK(smooth_cfg.tex_3d_filter == static_cast<int>(platform::TextureFilter::PixelArtSmooth));
+    CHECK(ApplySettingAssignment(smooth_cfg, "video.present_shader=pixel_art_smooth"));
+    CHECK(smooth_cfg.present_shader == static_cast<int>(platform::OutputFilter::PixelArtSmooth));
+    for (const char* legacy : {"glow_hd", "hd_light", "crisp", "performance", "crt", "faithful",
+                               "recommended", "vanilla_plus"})
+    {
+        CHECK(!ApplySettingAssignment(settings, std::format("video.look_preset={}", legacy)));
+    }
+    CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
+    Settings untouched = settings;
+    CHECK(!ApplySettingAssignment(untouched, "video.look_preset=does_not_exist"));
+    CHECK(untouched.present_shader == settings.present_shader &&
+          untouched.internal_res == settings.internal_res);
+}
+
+void CheckNonModernAndLegacyLookPresets(Settings& settings)
+{
+    for (const char* non_modern : {"vanilla", "enhanced", "smooth", "steam_deck"})
+    {
+        Settings cleared{};
+        CHECK(cleared.battle_occlusion_reveal ==
+              static_cast<int>(platform::BattleOcclusionMode::Off));
+        CHECK(ApplySettingAssignment(cleared, "video.look_preset=modern_hd"));
+        CHECK(cleared.motion_interpolation == 1);
+        cleared.radiance_cascades = 2;
+        cleared.soft_shadows = 2;
+        cleared.ambient_occlusion = 2;
+        cleared.water_effects = 2;
+        cleared.scene_detail = 2;
+        cleared.environment_light = true;
+        cleared.area_atmospheres = true;
+        cleared.bloom = 2;
+        CHECK(ApplySettingAssignment(cleared, std::format("video.look_preset={}", non_modern)));
+        CHECK(cleared.motion_interpolation ==
+              static_cast<int>(platform::MotionInterpolationMode::Off));
+        CheckAllSceneEffectsOff(cleared);
+        const int expected_reveal =
+            std::string_view(non_modern) == "vanilla"
+                ? static_cast<int>(platform::BattleOcclusionMode::Off)
+                : static_cast<int>(platform::BattleOcclusionMode::Silhouette);
+        CHECK(cleared.battle_occlusion_reveal == expected_reveal);
+        int expected_smooth = 0;
+        if (std::string_view(non_modern) == "enhanced")
+        {
+            expected_smooth = 1;
+        }
+        else if (std::string_view(non_modern) == "smooth")
+        {
+            expected_smooth = 2;
+        }
+        CHECK(cleared.pixel_art_smoothing == expected_smooth);
+    }
+    CheckSmoothingAndLegacyLookPresets(settings);
+}
+
 void CheckHdPresets(const fs::path& folder)
 {
     Settings settings{};
@@ -577,59 +639,7 @@ void CheckHdPresets(const fs::path& folder)
                            "[display]\nlook_preset = \"modern_hd\"\n"
                            "[display.resolution]\ninternal_res = 4\n";
     CHECK(ReadSettings(file).internal_res == 4U);
-
-    for (const char* non_modern : {"vanilla", "enhanced", "smooth", "steam_deck"})
-    {
-        Settings cleared{};
-        CHECK(cleared.battle_occlusion_reveal ==
-              static_cast<int>(platform::BattleOcclusionMode::Off));
-        CHECK(ApplySettingAssignment(cleared, "video.look_preset=modern_hd"));
-        CHECK(cleared.motion_interpolation == 1);
-        cleared.radiance_cascades = 2;
-        cleared.soft_shadows = 2;
-        cleared.ambient_occlusion = 2;
-        cleared.water_effects = 2;
-        cleared.scene_detail = 2;
-        cleared.environment_light = true;
-        cleared.area_atmospheres = true;
-        cleared.bloom = 2;
-        CHECK(ApplySettingAssignment(cleared, std::format("video.look_preset={}", non_modern)));
-        CHECK(cleared.motion_interpolation ==
-              static_cast<int>(platform::MotionInterpolationMode::Off));
-        CheckAllSceneEffectsOff(cleared);
-        const int expected_reveal =
-            std::string_view(non_modern) == "vanilla"
-                ? static_cast<int>(platform::BattleOcclusionMode::Off)
-                : static_cast<int>(platform::BattleOcclusionMode::Silhouette);
-        CHECK(cleared.battle_occlusion_reveal == expected_reveal);
-        const int expected_smooth = std::string_view(non_modern) == "enhanced" ? 1
-                                    : std::string_view(non_modern) == "smooth" ? 2
-                                                                               : 0;
-        CHECK(cleared.pixel_art_smoothing == expected_smooth);
-    }
-    {
-        Settings smooth_cfg{};
-        CHECK(smooth_cfg.pixel_art_smoothing == 0);
-        CHECK(ApplySettingAssignment(smooth_cfg, "video.pixel_art_smoothing=strong"));
-        CHECK(smooth_cfg.pixel_art_smoothing == 3);
-        CHECK(ApplySettingAssignment(smooth_cfg, "video.tex_3d_filter=pixel_art_smooth"));
-        CHECK(smooth_cfg.tex_3d_filter ==
-              static_cast<int>(platform::TextureFilter::PixelArtSmooth));
-        CHECK(ApplySettingAssignment(smooth_cfg, "video.present_shader=pixel_art_smooth"));
-        CHECK(smooth_cfg.present_shader ==
-              static_cast<int>(platform::OutputFilter::PixelArtSmooth));
-    }
-
-    for (const char* legacy : {"glow_hd", "hd_light", "crisp", "performance", "crt", "faithful",
-                               "recommended", "vanilla_plus"})
-    {
-        CHECK(!ApplySettingAssignment(settings, std::format("video.look_preset={}", legacy)));
-    }
-    CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
-    Settings untouched = settings;
-    CHECK(!ApplySettingAssignment(untouched, "video.look_preset=does_not_exist"));
-    CHECK(untouched.present_shader == settings.present_shader &&
-          untouched.internal_res == settings.internal_res);
+    CheckNonModernAndLegacyLookPresets(settings);
 }
 
 void CheckQuickLookPresets()
@@ -1160,6 +1170,28 @@ void CheckCoreScenePresets(const SettingSpec* spec)
     CheckNewAtmosphereModesAndVanillaReset();
 }
 
+void CheckEyeCandyAndYoshikawaPresets(const SettingSpec* spec, int eye_id, int yoshikawa_id)
+{
+    Settings eye_candy{};
+    CHECK(ApplySettingAssignment(eye_candy, "video.scene_preset=eye_candy"));
+    CHECK(spec->get_int(eye_candy) == eye_id);
+    CHECK(eye_candy.radiance_all_lighting && eye_candy.contact_shadows == 2 &&
+          eye_candy.pbr_micro_relief == 2 && eye_candy.dynamic_caustics == 2 &&
+          eye_candy.spell_impact_fx == 2 && eye_candy.cinematic_vignette == 1 &&
+          eye_candy.character_micro_fx == 1 && eye_candy.transition_polish == 2 &&
+          eye_candy.reactive_world_light == 1);
+    Settings yoshikawa{};
+    CHECK(ApplySettingAssignment(yoshikawa, "video.scene_preset=yoshikawa_hd2d"));
+    CHECK(spec->get_int(yoshikawa) == yoshikawa_id);
+    CHECK(yoshikawa.radiance_cascades == 3 && yoshikawa.soft_shadows == 3 &&
+          yoshikawa.radiance_all_lighting && yoshikawa.sprite_lighting == 2 &&
+          yoshikawa.gi_bounce == 2 && yoshikawa.contact_shadows == 2 &&
+          yoshikawa.spell_particles == 2 && yoshikawa.spell_geometry_polish == 2 &&
+          yoshikawa.spell_impact_fx == 1 && yoshikawa.pbr_micro_relief == 1 &&
+          yoshikawa.character_micro_fx == 2 && yoshikawa.transition_polish == 2 &&
+          yoshikawa.reactive_world_light == 2);
+}
+
 void CheckExtraScenePresets(const SettingSpec* spec)
 {
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
@@ -1180,44 +1212,10 @@ void CheckExtraScenePresets(const SettingSpec* spec)
     }
     Settings removed{};
     CHECK(!ApplySettingAssignment(removed, "video.scene_preset=christmas"));
-    Settings eye_candy{};
-    CHECK(ApplySettingAssignment(eye_candy, "video.scene_preset=eye_candy"));
-    CHECK(spec->get_int(eye_candy) == 11);
-    CHECK(eye_candy.radiance_all_lighting && eye_candy.contact_shadows == 2 &&
-          eye_candy.pbr_micro_relief == 2 && eye_candy.dynamic_caustics == 2 &&
-          eye_candy.spell_impact_fx == 2 && eye_candy.cinematic_vignette == 1 &&
-          eye_candy.character_micro_fx == 1 && eye_candy.transition_polish == 2 &&
-          eye_candy.reactive_world_light == 1);
-    Settings yoshikawa{};
-    CHECK(ApplySettingAssignment(yoshikawa, "video.scene_preset=yoshikawa_hd2d"));
-    CHECK(spec->get_int(yoshikawa) == 12);
-    CHECK(yoshikawa.radiance_cascades == 3 && yoshikawa.soft_shadows == 3 &&
-          yoshikawa.radiance_all_lighting && yoshikawa.sprite_lighting == 2 &&
-          yoshikawa.gi_bounce == 2 && yoshikawa.contact_shadows == 2 &&
-          yoshikawa.spell_particles == 2 && yoshikawa.spell_geometry_polish == 2 &&
-          yoshikawa.spell_impact_fx == 1 && yoshikawa.pbr_micro_relief == 1 &&
-          yoshikawa.character_micro_fx == 2 && yoshikawa.transition_polish == 2 &&
-          yoshikawa.reactive_world_light == 2);
+    CheckEyeCandyAndYoshikawaPresets(spec, 11, 12);
 #else
     CHECK(spec->choices.size() == 10);
-    Settings eye_candy{};
-    CHECK(ApplySettingAssignment(eye_candy, "video.scene_preset=eye_candy"));
-    CHECK(spec->get_int(eye_candy) == 7);
-    CHECK(eye_candy.radiance_all_lighting && eye_candy.contact_shadows == 2 &&
-          eye_candy.pbr_micro_relief == 2 && eye_candy.dynamic_caustics == 2 &&
-          eye_candy.spell_impact_fx == 2 && eye_candy.cinematic_vignette == 1 &&
-          eye_candy.character_micro_fx == 1 && eye_candy.transition_polish == 2 &&
-          eye_candy.reactive_world_light == 1);
-    Settings yoshikawa{};
-    CHECK(ApplySettingAssignment(yoshikawa, "video.scene_preset=yoshikawa_hd2d"));
-    CHECK(spec->get_int(yoshikawa) == 8);
-    CHECK(yoshikawa.radiance_cascades == 3 && yoshikawa.soft_shadows == 3 &&
-          yoshikawa.radiance_all_lighting && yoshikawa.sprite_lighting == 2 &&
-          yoshikawa.gi_bounce == 2 && yoshikawa.contact_shadows == 2 &&
-          yoshikawa.spell_particles == 2 && yoshikawa.spell_geometry_polish == 2 &&
-          yoshikawa.spell_impact_fx == 1 && yoshikawa.pbr_micro_relief == 1 &&
-          yoshikawa.character_micro_fx == 2 && yoshikawa.transition_polish == 2 &&
-          yoshikawa.reactive_world_light == 2);
+    CheckEyeCandyAndYoshikawaPresets(spec, 7, 8);
     for (const std::string_view disabled : {"cinematic_gi", "christmas", "night", "dusk", "rainy"})
     {
         Settings preset_s{};
@@ -1877,6 +1875,37 @@ void CheckSettingsFile()
     fs::remove_all(folder);
 }
 
+void CheckAudioAndFeedbackPresets()
+{
+    for (int preset = static_cast<int>(AudioPreset::Vanilla);
+         preset <= static_cast<int>(AudioPreset::HeadphonesNight); ++preset)
+    {
+        Settings s;
+        ApplyAudioPreset(s, preset);
+        CHECK(DetectAudioPreset(s) == preset);
+    }
+    Settings audio_s;
+    ApplyAudioPreset(audio_s, static_cast<int>(AudioPreset::WideCinema));
+    CHECK(audio_s.audio_mix_quality == 1 && audio_s.audio_voice_interpolation == 2 &&
+          audio_s.audio_character == 2 && std::abs(audio_s.audio_stereo_width - 1.35F) < 0.01F);
+    audio_s.audio_low_pass = true;
+    CHECK(DetectAudioPreset(audio_s) == static_cast<int>(AudioPreset::Custom));
+    for (int preset = static_cast<int>(FeedbackPreset::VanillaOff);
+         preset <= static_cast<int>(FeedbackPreset::HapticsOnly); ++preset)
+    {
+        Settings s;
+        ApplyFeedbackPreset(s, preset);
+        CHECK(DetectFeedbackPreset(s) == preset);
+    }
+    Settings fb_s;
+    ApplyFeedbackPreset(fb_s, static_cast<int>(FeedbackPreset::ModernImpact));
+    CHECK(fb_s.feedback_audio_ducking && fb_s.vibration_strength == 75 && fb_s.screen_shake == 50);
+    fb_s.screen_shake = 33;
+    CHECK(DetectFeedbackPreset(fb_s) == static_cast<int>(FeedbackPreset::Custom));
+    ApplyVanillaSettings(fb_s);
+    CHECK(!fb_s.feedback_audio_ducking && fb_s.vibration_strength == 0 && fb_s.screen_shake == 0);
+}
+
 void CheckCliOverridesAndConfigPath()
 {
     const fs::path folder = fs::temp_directory_path() / "bof3-cli-overrides";
@@ -1895,7 +1924,6 @@ void CheckCliOverridesAndConfigPath()
     constexpr int kCropAspectMode = 3;
     CHECK(cli_applied.aspect_mode == kCropAspectMode);
     CHECK(!ApplySettingAssignment(cli_applied, "unknown.key=1", &override_err));
-
     fs::create_directories(folder);
     const fs::path file = folder / "launch.toml";
     LaunchOverrides launch;
@@ -1910,37 +1938,7 @@ void CheckCliOverridesAndConfigPath()
     const Settings saved = ReadSettings(file);
     CHECK(!saved.mute_output && std::abs(saved.volume - 1.0F) < 0.01F);
     fs::remove_all(folder);
-
-    // Sound DSP preset round-trips and custom detection.
-    for (int preset = static_cast<int>(AudioPreset::Vanilla);
-         preset <= static_cast<int>(AudioPreset::HeadphonesNight); ++preset)
-    {
-        Settings s;
-        ApplyAudioPreset(s, preset);
-        CHECK(DetectAudioPreset(s) == preset);
-    }
-    Settings audio_s;
-    ApplyAudioPreset(audio_s, static_cast<int>(AudioPreset::WideCinema));
-    CHECK(audio_s.audio_mix_quality == 1 && audio_s.audio_voice_interpolation == 2 &&
-          audio_s.audio_character == 2 && std::abs(audio_s.audio_stereo_width - 1.35F) < 0.01F);
-    audio_s.audio_low_pass = true;
-    CHECK(DetectAudioPreset(audio_s) == static_cast<int>(AudioPreset::Custom));
-
-    // Feedback preset round-trips, custom detection, and Vanilla reset.
-    for (int preset = static_cast<int>(FeedbackPreset::VanillaOff);
-         preset <= static_cast<int>(FeedbackPreset::HapticsOnly); ++preset)
-    {
-        Settings s;
-        ApplyFeedbackPreset(s, preset);
-        CHECK(DetectFeedbackPreset(s) == preset);
-    }
-    Settings fb_s;
-    ApplyFeedbackPreset(fb_s, static_cast<int>(FeedbackPreset::ModernImpact));
-    CHECK(fb_s.feedback_audio_ducking && fb_s.vibration_strength == 75 && fb_s.screen_shake == 50);
-    fb_s.screen_shake = 33;
-    CHECK(DetectFeedbackPreset(fb_s) == static_cast<int>(FeedbackPreset::Custom));
-    ApplyVanillaSettings(fb_s);
-    CHECK(!fb_s.feedback_audio_ducking && fb_s.vibration_strength == 0 && fb_s.screen_shake == 0);
+    CheckAudioAndFeedbackPresets();
 }
 
 } // namespace runtime::test

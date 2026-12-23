@@ -37,6 +37,12 @@ inline constexpr int kFieldStepRegenPercentMax = runtime::detail::kFieldStepRege
 inline constexpr int kCombatScalingMinPercent = runtime::detail::kCombatScalingMinPercent;
 inline constexpr int kCombatScalingMaxPercent = runtime::detail::kCombatScalingMaxPercent;
 
+inline constexpr int kPostBattleRecoveryOff = 0;
+inline constexpr int kPostBattleRecoveryCleanse = 1;
+inline constexpr int kPostBattleRecoveryRevive = 2;
+inline constexpr int kPostBattleRecoveryReviveCleanse = 3;
+inline constexpr int kPostBattleRecoveryFull = 4;
+
 inline constexpr std::size_t kPartyEditorNameMax = 16U;
 
 struct CharacterSnapshot
@@ -157,7 +163,7 @@ struct CheatFrame
     int max_level = runtime::detail::kMaxLevelRetail;
     int master_penalty_mode = 0;
     int master_level_mode = 0;
-    int post_battle_recovery = 0;
+    int post_battle_recovery = kPostBattleRecoveryOff;
     int battle_regen_percent = 0;
     int magic_int_scaling = 0;
     int healing_int_scaling = 0;

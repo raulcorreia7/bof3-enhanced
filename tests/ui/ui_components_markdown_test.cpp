@@ -670,6 +670,35 @@ void DumpScreenshots(const std::filesystem::path& out_dir)
     bank.ReleaseAll(gui.backend.get());
 }
 
+void CheckMarkdownCalloutCounts(const ui::MarkdownDocument& doc)
+{
+    int summaries = 0;
+    int tips = 0;
+    int warnings = 0;
+    for (const ui::MdBlock& blk : doc.blocks)
+    {
+        if (blk.kind != ui::MdBlockKind::BlockQuote)
+        {
+            continue;
+        }
+        if (blk.callout == ui::MdCallout::Summary)
+        {
+            ++summaries;
+        }
+        else if (blk.callout == ui::MdCallout::Tip)
+        {
+            ++tips;
+        }
+        else if (blk.callout == ui::MdCallout::Warning)
+        {
+            ++warnings;
+        }
+    }
+    CHECK(summaries == 1);
+    CHECK(tips == 1);
+    CHECK(warnings == 2);
+}
+
 void TestMarkdownSemanticCalloutsAndHeadings()
 {
     constexpr std::string_view kDocText = "# Title\n\n"
@@ -679,32 +708,7 @@ void TestMarkdownSemanticCalloutsAndHeadings()
                                           "> **Missable:** Grab Radiance gene.\n\n"
                                           "## Subheading\n\n"
                                           "### Label\n";
-    const ui::MarkdownDocument doc = ui::ParseMarkdown(kDocText);
-    int summaries = 0;
-    int tips = 0;
-    int warnings = 0;
-    for (const ui::MdBlock& blk : doc.blocks)
-    {
-        if (blk.kind == ui::MdBlockKind::BlockQuote)
-        {
-            if (blk.callout == ui::MdCallout::Summary)
-            {
-                ++summaries;
-            }
-            else if (blk.callout == ui::MdCallout::Tip)
-            {
-                ++tips;
-            }
-            else if (blk.callout == ui::MdCallout::Warning)
-            {
-                ++warnings;
-            }
-        }
-    }
-    CHECK(summaries == 1);
-    CHECK(tips == 1);
-    CHECK(warnings == 2);
-
+    CheckMarkdownCalloutCounts(ui::ParseMarkdown(kDocText));
     HeadlessGui gui;
     const ui::Vec2 sz{960.0F, 640.0F};
     gui.backend->BeginFrame(sz);
@@ -719,8 +723,7 @@ void TestMarkdownSemanticCalloutsAndHeadings()
         saw_heading_bg = saw_heading_bg || run.kind == ui::MdRunKind::HeadingBg;
         saw_callout_bg = saw_callout_bg || run.kind == ui::MdRunKind::CalloutBg;
     }
-    CHECK(saw_heading_bg);
-    CHECK(saw_callout_bg);
+    CHECK(saw_heading_bg && saw_callout_bg);
     ui::DrawMarkdown(canvas, {10.0F, 10.0F, 810.0F, 600.0F}, 0.0F, lay, theme);
     gui.backend->EndFrame();
 }

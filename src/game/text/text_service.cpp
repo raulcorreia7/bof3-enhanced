@@ -8,6 +8,7 @@
 #include "game/text/text_inventory.h"
 #include "game/text/text_provider.h"
 #include "game/text/text_runtime.h"
+#include "game/text_presentation.h"
 
 #include "runtime/game.h"
 #include "runtime/text_output.h"

@@ -5,6 +5,7 @@
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "runtime/ui_skin.h"
+#include "ui/screens/hud_layout.h"
 #include "ui/screens/widescreen_gap.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/components.h"
