@@ -974,6 +974,7 @@ void DrawForcedBootCapture(OverlayState& ov, std::string_view s)
 
 void DrawForcedDevRoomCapture(OverlayState& ov)
 {
+    ov.dev_room.localization = &ov.localization;
     if (ov.cfg.game != nullptr && ov.cfg.game->dev_room.area_count != nullptr)
     {
         ui::DevRoomInitState(ov.dev_room, ov.cfg.game->dev_room);

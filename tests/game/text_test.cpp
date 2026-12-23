@@ -4,15 +4,19 @@
 #include "game/text/text_export.h"
 #include "game/text/text_inventory.h"
 #include "game/text/text_provider.h"
+#include "game/text/text_service.h"
 #include "game/text/text_table.h"
 
 #include "base/endian.h"
 #include "base/fs.h"
+#include "engine/localization.h"
+#include "engine/utf8.h"
 #include "runtime/text_output.h"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <doctest.h>
 #include <filesystem>
@@ -348,6 +352,108 @@ TEST_CASE("text: semantic aliases and plain fixed names")
         if (cell != nullptr)
         {
             CHECK(cell->text == "E");
+        }
+    }
+}
+
+TEST_CASE("text: end-to-end localization pack with game_data.toml and UTF-8 names")
+{
+    constexpr std::string_view kBaseUi = "version = 1\n"
+                                         "[strings]\n"
+                                         "\"action.language.label\" = \"Idioma\"\n";
+    constexpr std::string_view kGameData = "version = 1\n"
+                                           "[game.item]\n"
+                                           "\"0\" = \"Maçã Verde\"\n"
+                                           "[game.vital_item]\n"
+                                           "\"0\" = \"Chave Real\"\n"
+                                           "[game.weapon]\n"
+                                           "\"0\" = \"青りんご\"\n"
+                                           "[game.armor]\n"
+                                           "\"0\" = \"Armadura Solar\"\n"
+                                           "[game.accessory]\n"
+                                           "\"0\" = \"Anel Lunático\"\n"
+                                           "[game.ability]\n"
+                                           "\"0\" = \"Зелёное яблоко\"\n"
+                                           "[game.character]\n"
+                                           "\"0\" = \"초록 사과\"\n"
+                                           "[master]\n"
+                                           "\"0\" = \"Bunyan\"\n"
+                                           "[area]\n"
+                                           "\"1\" = \"Bosque\"\n";
+    const std::array<std::string, 1> extra_tables{std::string(kGameData)};
+    ui::Localization locale;
+    CHECK(locale.ApplyLanguage(kBaseUi, {}, {}, extra_tables));
+    CHECK(locale.Text("action.language.label", "") == "Idioma");
+    CHECK(locale.ContainsPrefix("game."));
+    CHECK(locale.ContainsPrefix("master."));
+    CHECK(locale.ContainsPrefix("area."));
+    CHECK(locale.Text("game.item.0", "") == "Maçã Verde");
+    CHECK(locale.Text("game.vital_item.0", "") == "Chave Real");
+    CHECK(locale.Text("game.weapon.0", "") == "青りんご");
+    CHECK(locale.Text("game.armor.0", "") == "Armadura Solar");
+    CHECK(locale.Text("game.accessory.0", "") == "Anel Lunático");
+    CHECK(locale.Text("game.ability.0", "") == "Зелёное яблоко");
+    CHECK(locale.Text("game.character.0", "") == "초록 사과");
+    CHECK(locale.Text("master.0", "") == "Bunyan");
+    CHECK(locale.Text("area.1", "") == "Bosque");
+
+    // Adapt ui::Localization to runtime::TextOutput with UTF-8 cluster measurement.
+    struct CatalogOutput final : runtime::TextOutput
+    {
+        const ui::Localization& loc;
+
+        explicit CatalogOutput(const ui::Localization& l) : loc(l) {}
+
+        [[nodiscard]] bool Contains(std::string_view prefix) const override
+        {
+            return loc.ContainsPrefix(prefix);
+        }
+
+        [[nodiscard]] std::string_view Lookup(std::string_view key) const override
+        {
+            return loc.Text(key, {});
+        }
+
+        [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view text) const override
+        {
+            std::size_t end = 0U;
+            const char32_t cp = ui::NextUTF8Codepoint(text, end);
+            if (cp < U' ' || cp == ui::kReplacementCodepoint)
+            {
+                return {};
+            }
+            constexpr int kWideAdvancePx = 12;
+            constexpr int kNarrowAdvancePx = 6;
+            const bool wide = cp >= U'\u2e80';
+            return {end, wide ? kWideAdvancePx : kNarrowAdvancePx, cp == U' ' || wide};
+        }
+
+        bool Draw(std::string_view /*text*/, int /*x*/, int /*y*/, int /*width*/, int /*height*/,
+                  int /*palette*/ = 0) override
+        {
+            return true;
+        }
+    } output(locale);
+
+    CHECK(bof3::HasText(output));
+
+    constexpr std::array<std::uint8_t, 5> kSlotBytes{'H', 'e', 'r', 'b', 0};
+    constexpr std::array<std::string_view, 4> kTables{
+        "slus-00422.bin.etc.game.emi.0.items",
+        "slus-00422.bin.etc.game.emi.0.weapons",
+        "slus-00422.bin.etc.game.emi.0.abilities",
+        "slus-00422.bin.etc.game.emi.0.characters",
+    };
+    for (const std::string_view table_id : kTables)
+    {
+        const bof3::DiscTextTable table{
+            std::string(table_id), 0, bof3::TextForm::Name, {{0, 5, 0}}};
+        const auto rep = bof3::TextReplacement::Prepare(table, 0, kSlotBytes, output);
+        CHECK_MESSAGE(rep.has_value(), table_id);
+        if (rep.has_value())
+        {
+            CHECK(rep->At(0) != nullptr);
+            CHECK(!rep->At(0)->text.empty());
         }
     }
 }
