@@ -174,7 +174,7 @@ struct PacedPlan
 class PacedLoop
 {
 public:
-    static constexpr unsigned kMaxBatchVBlanks = 32U;
+    static constexpr unsigned kMaxBatchVBlanks = 64U;
 
     explicit PacedLoop(bool is_pal = false) noexcept;
 

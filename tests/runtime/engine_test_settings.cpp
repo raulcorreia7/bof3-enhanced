@@ -488,15 +488,15 @@ void CheckSteamDeckLookPreset()
 
 void CheckModernHdCleanScene(const Settings& settings)
 {
-    CHECK(!settings.environment_light && settings.ambient_particles == 0 &&
-          settings.day_night_cycle == 0 && settings.weather == 0 && settings.bloom == 0 &&
-          settings.depth_of_field == 0 && settings.color_grade == 0 && settings.mist == 0 &&
-          settings.depth_fog == 0 && settings.rim_lighting == 0 && settings.light_shafts == 0 &&
-          settings.surface_sheen == 0 && settings.footstep_particles == 0);
-    CHECK(settings.radiance_cascades == 1 && settings.soft_shadows == 1 &&
-          settings.light_intensity == 55 && settings.light_reach == 75 &&
-          settings.shadow_strength == 70 && settings.ambient_occlusion == 1 &&
-          settings.water_effects == 0 && settings.scene_detail == 2);
+    CHECK(!settings.environment_light && !settings.area_atmospheres &&
+          settings.ambient_particles == 0 && settings.day_night_cycle == 0 &&
+          settings.weather == 0 && settings.bloom == 0 && settings.depth_of_field == 0 &&
+          settings.color_grade == 0 && settings.mist == 0 && settings.depth_fog == 0 &&
+          settings.rim_lighting == 0 && settings.light_shafts == 0 && settings.surface_sheen == 0 &&
+          settings.footstep_particles == 0);
+    CHECK(settings.radiance_cascades == 0 && settings.soft_shadows == 0 &&
+          settings.ambient_occlusion == 0 && settings.water_effects == 0 &&
+          settings.scene_detail == 0);
 }
 
 void CheckHdPresets(const fs::path& folder)
@@ -507,6 +507,12 @@ void CheckHdPresets(const fs::path& folder)
     settings.vsync_mode = 2;
     settings.memcard_slot1 = "keep.mcr";
     settings.environment_light = true;
+    settings.area_atmospheres = true;
+    settings.radiance_cascades = 2;
+    settings.soft_shadows = 2;
+    settings.ambient_occlusion = 2;
+    settings.scene_detail = 2;
+    settings.water_effects = 2;
     settings.ambient_particles = 2;
     settings.day_night_cycle = 4;
     settings.weather = 2;
@@ -1024,8 +1030,11 @@ void CheckCoreScenePresets(const SettingSpec* spec)
 void CheckExtraScenePresets(const SettingSpec* spec)
 {
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-    constexpr std::array<std::string_view, 5> kExtra = {
-        "cinematic_gi", "christmas", "night", "dusk", "rainy",
+    constexpr std::array<std::string_view, 4> kExtra = {
+        "cinematic_gi",
+        "night",
+        "dusk",
+        "rainy",
     };
     for (std::size_t i = 0; i < kExtra.size(); ++i)
     {
@@ -1035,9 +1044,8 @@ void CheckExtraScenePresets(const SettingSpec* spec)
         CHECK(preset_s.light_intensity <= 115);
         CHECK(preset_s.shadow_strength <= 100);
     }
-    Settings xmas{};
-    CHECK(ApplySettingAssignment(xmas, "video.scene_preset=christmas"));
-    CHECK(xmas.weather == 3 && xmas.mist == 2 && xmas.radiance_cascades == 3);
+    Settings removed{};
+    CHECK(!ApplySettingAssignment(removed, "video.scene_preset=christmas"));
 #else
     CHECK(spec->choices.size() == 8);
     for (const std::string_view disabled : {"cinematic_gi", "christmas", "night", "dusk", "rainy"})

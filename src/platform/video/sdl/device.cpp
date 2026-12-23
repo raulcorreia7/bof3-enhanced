@@ -2004,7 +2004,8 @@ void BeginLightPage(FieldEnvironment environment)
     FillTargetRect(slot.target.Get(), width, kWideBaseHeight, clear, 0, 0, 0);
     gpu.present.light_pages[index] = true;
     gpu.present.light_page_tick[index] = CurrentVideoTick();
-    gpu.present.light_sources[index] = environment.region == SceneCamp;
+    gpu.present.light_sources[index] =
+        (gpu.present.radiance_cascades != 0) && (environment.region == SceneCamp);
     gpu.present.material_normal_pages[index] = false;
     gpu.present.battle_reveal_pages[index] = false;
     gpu.present.battle_reveal_midpoint_pages[index] = false;
