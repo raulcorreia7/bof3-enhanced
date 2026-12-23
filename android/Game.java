@@ -27,7 +27,7 @@ public final class Game extends SDLActivity {
     }
 
     @Override protected String[] getArguments() {
-        String disc = Disc.cue(getFilesDir()).getAbsolutePath();
+        String disc = Disc.primaryDisc(getFilesDir()).getAbsolutePath();
         String renderer = resolveRendererArg(getIntent());
         String menu = safeMenuTarget(getIntent());
         if (menu != null) {
@@ -62,8 +62,8 @@ public final class Game extends SDLActivity {
             return Disc.sanitizeRendererMode(extra);
         }
         String stored = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            .getString(PREF_RENDERER, "auto");
-        return Disc.sanitizeRendererMode(stored);
+            .getString(PREF_RENDERER, null);
+        return stored != null ? Disc.sanitizeRendererMode(stored) : "vulkan";
     }
 
     private static String safeMenuTarget(Intent intent) {
