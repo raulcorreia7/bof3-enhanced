@@ -1,6 +1,7 @@
 #include "qol_hud.h"
 
 #include "game/character.h"
+#include "game/enemy.h"
 #include "game/game.h"
 #include "game/item.h"
 #include "game/state.h"
@@ -137,51 +138,125 @@ static void DecodeItemCode(uint16_t packed, char* dst, size_t dst_cap)
     bof3::DecodeRecordName(Item_GetRecord(cat, item_id), kItemNameBytes, dst, dst_cap);
 }
 
+static int ReadPartyLeadAgility()
+{
+    int best = 0;
+    for (int slot = 0;
+         std::cmp_less(slot, g_Game.party_size) && std::cmp_less(slot, ARRAY_COUNT(g_Game.members));
+         ++slot)
+    {
+        const u8 idx = g_Game.members[slot].character_index;
+        if (idx >= CHAR_INDEX_COUNT)
+        {
+            continue;
+        }
+        const Character* chr = &g_SaveData.characters[idx];
+        if (chr->hp == 0)
+        {
+            continue;
+        }
+        best = std::max(best, static_cast<int>(chr->stats.agility));
+    }
+    return best;
+}
+
+static void FormatEnemyElemTag(const u8 resistances[RES_INDEX_COUNT], char* dst, size_t dst_cap)
+{
+    constexpr int kElemCount = 6;
+    static constexpr const char* kElemNames[kElemCount] = {"Fire",  "Frost", "Elec",
+                                                           "Earth", "Wind",  "Holy"};
+    constexpr int kWeakThreshold = 5;
+    constexpr int kResistThreshold = 7;
+    int weak_idx = -1;
+    int weak_val = kWeakThreshold;
+    int res_idx = -1;
+    int res_val = kResistThreshold - 1;
+    for (int i = 0; i < kElemCount; ++i)
+    {
+        const int v = (int)resistances[i];
+        if (v < weak_val)
+        {
+            weak_val = v;
+            weak_idx = i;
+        }
+        if (v > res_val)
+        {
+            res_val = v;
+            res_idx = i;
+        }
+    }
+    if (weak_idx >= 0)
+    {
+        snprintf(dst, dst_cap, "Wk:%s", kElemNames[weak_idx]);
+    }
+    else if (res_idx >= 0)
+    {
+        snprintf(dst, dst_cap, "Rs:%s", kElemNames[res_idx]);
+    }
+    else
+    {
+        dst[0] = '\0';
+    }
+}
+
+static void PopulateEnemyRow(const EnemyBattler* enemy, QolEnemyRow* row)
+{
+    row->alive = (enemy->hp > 0 && !(enemy->status & STATUS_KO)) ? 1 : 0;
+    bof3::DecodeRecordName(enemy->name, sizeof(enemy->name), row->name, sizeof(row->name));
+    row->hp = enemy->hp;
+    row->max_hp = enemy->stats.max_hp;
+    row->level = enemy->level;
+    row->exp = enemy->exp;
+    row->zenny = enemy->zenny;
+    row->agility = enemy->stats.agility;
+    FormatEnemyElemTag(enemy->stats.resistances, row->elem_tag, sizeof(row->elem_tag));
+    if (enemy->drops[0].item != 0 && enemy->drops[0].rate != 0)
+    {
+        row->has_steal = 1;
+        DecodeItemCode(enemy->drops[0].item, row->steal_item, sizeof(row->steal_item));
+    }
+    if (enemy->drops[1].item != 0 && enemy->drops[1].rate != 0)
+    {
+        row->has_drop = 1;
+        DecodeItemCode(enemy->drops[1].item, row->drop_item, sizeof(row->drop_item));
+    }
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 int QolReadBattleInspect(QolBattleInspect* out)
 {
-    int has_battle;
-    int live_battlers;
-    unsigned slot;
     if (out == nullptr)
     {
         return 0;
     }
     memset(out, 0, sizeof(*out));
-    has_battle = g_GameMode == GAME_MODE_BATTLE && g_GameEntrySubstate <= kBattleUpdateStep &&
-                 g_Battle.phase.mode <= BATTLE_MODE_RESULT;
-    live_battlers = has_battle && g_Battle.phase.mode >= BATTLE_MODE_COMMANDS;
-    if (!live_battlers || g_Battle.enemy_count == 0)
+    const int has_battle = g_GameMode == GAME_MODE_BATTLE &&
+                           g_GameEntrySubstate <= kBattleUpdateStep &&
+                           g_Battle.phase.mode <= BATTLE_MODE_RESULT;
+    if (!has_battle || g_Battle.phase.mode < BATTLE_MODE_COMMANDS || g_Battle.enemy_count == 0)
     {
         return 0;
     }
     out->in_battle = 1;
-    for (slot = 0; slot < g_Battle.enemy_count && out->enemy_count < kQolEnemyMax; ++slot)
+    out->party_lead_agility = ReadPartyLeadAgility();
+    int slowest_alive_agl = 0;
+    for (unsigned slot = 0; slot < g_Battle.enemy_count && out->enemy_count < kQolEnemyMax; ++slot)
     {
         const EnemyBattler* enemy = &g_BattleEnemyBattlers[slot];
-        QolEnemyRow* row;
         if (!enemy->header.flags || enemy->stats.max_hp == 0)
         {
             continue;
         }
-        row = &out->enemies[out->enemy_count++];
-        row->alive = (enemy->hp > 0 && !(enemy->status & STATUS_KO)) ? 1 : 0;
-        bof3::DecodeRecordName(enemy->name, sizeof(enemy->name), row->name, sizeof(row->name));
-        row->hp = enemy->hp;
-        row->max_hp = enemy->stats.max_hp;
-        row->level = enemy->level;
-        row->exp = enemy->exp;
-        row->zenny = enemy->zenny;
-        if (enemy->drops[0].item != 0 && enemy->drops[0].rate != 0)
+        QolEnemyRow* row = &out->enemies[out->enemy_count++];
+        PopulateEnemyRow(enemy, row);
+        if (row->alive && (slowest_alive_agl == 0 || row->agility < slowest_alive_agl))
         {
-            row->has_steal = 1;
-            DecodeItemCode(enemy->drops[0].item, row->steal_item, sizeof(row->steal_item));
+            slowest_alive_agl = row->agility;
         }
-        if (enemy->drops[1].item != 0 && enemy->drops[1].rate != 0)
-        {
-            row->has_drop = 1;
-            DecodeItemCode(enemy->drops[1].item, row->drop_item, sizeof(row->drop_item));
-        }
+    }
+    if (slowest_alive_agl > 0 && out->party_lead_agility >= slowest_alive_agl * 2)
+    {
+        out->ex_turn_active = 1;
     }
     return out->enemy_count > 0 ? 1 : 0;
 }
@@ -328,6 +403,32 @@ void QolResetTelemetry(void)
     s_desert_compass_enabled = 0;
 }
 
+static int FormatBattlePanelLines(const QolBattleInspect* battle,
+                                  char lines[kQolPanelLines][kQolPanelLineBytes])
+{
+    int count = 0;
+    for (int i = 0; i < battle->enemy_count && count < kQolPanelLines; ++i)
+    {
+        const QolEnemyRow* e = &battle->enemies[i];
+        const bool ex =
+            (e->alive && e->agility > 0 && battle->party_lead_agility >= e->agility * 2);
+        const char* ex_tag = ex ? " [EX]" : "";
+        const char* steal = e->has_steal ? e->steal_item : "-";
+        const char* drop = e->has_drop ? e->drop_item : "-";
+        if (e->elem_tag[0] != '\0')
+        {
+            snprintf(lines[count++], kQolPanelLineBytes, "%s %d/%d%s %s  S:%s D:%s", e->name, e->hp,
+                     e->max_hp, ex_tag, e->elem_tag, steal, drop);
+        }
+        else
+        {
+            snprintf(lines[count++], kQolPanelLineBytes, "%s %d/%d%s  Steal %s  Drop %s", e->name,
+                     e->hp, e->max_hp, ex_tag, steal, drop);
+        }
+    }
+    return count;
+}
+
 /* The info panel: each enemy's HP, steal and drop in battle; encounter danger and desert water on
  * the field. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -338,14 +439,7 @@ int QolFormatPanel(char lines[kQolPanelLines][kQolPanelLineBytes])
     int count = 0;
     if (QolReadBattleInspect(&battle))
     {
-        for (int i = 0; i < battle.enemy_count && count < kQolPanelLines; ++i)
-        {
-            const QolEnemyRow* e = &battle.enemies[i];
-            snprintf(lines[count++], kQolPanelLineBytes, "%s %d/%d  Steal %s  Drop %s", e->name,
-                     e->hp, e->max_hp, e->has_steal ? e->steal_item : "-",
-                     e->has_drop ? e->drop_item : "-");
-        }
-        return count;
+        return FormatBattlePanelLines(&battle, lines);
     }
     if (!QolReadFieldTelemetry(&field))
     {

@@ -596,6 +596,33 @@ void AddResetAllRow(OverlayState& ov, ui::PageBuilder& builder)
     builder.Add(std::move(reset));
 }
 
+} // namespace
+
+std::string ActivePresetSummaryLabel(std::string_view setting_id, const Settings& settings)
+{
+    const SettingSpec* spec = FindSetting(setting_id);
+    if (spec == nullptr || spec->choices.empty() || spec->get_int == nullptr)
+    {
+        return "Custom";
+    }
+    const int idx = ChoiceIndexForValue(*spec, spec->get_int(settings));
+    return std::string(spec->choices[static_cast<std::size_t>(idx)].label);
+}
+
+namespace
+{
+void AppendPresetSummaryPill(ui::PageBuilder& builder, std::string id, std::string title,
+                             std::string_view setting_id, const Settings& settings,
+                             std::string help)
+{
+    const std::string preset_label = ActivePresetSummaryLabel(setting_id, settings);
+    ui::Row pill = ui::Header(std::move(title));
+    pill.id = std::move(id);
+    pill.help = std::move(help);
+    pill.badges.push_back(preset_label);
+    builder.Add(std::move(pill));
+}
+
 void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
 {
     if (context.overlay == nullptr || context.settings == nullptr)
@@ -606,6 +633,9 @@ void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     const bool locked = AssistsLocked(ov);
     if (!locked)
     {
+        AppendPresetSummaryPill(builder, "gameplay.preset_pill", "Active Gameplay Preset",
+                                "gameplay.mode_preset", *context.settings,
+                                "Current gameplay profile detected from active options.");
         builder.Group("General", "group:general");
         (void)builder.Setting("gameplay.mode_preset");
         (void)builder.Setting("cheats.dragon_trial");
@@ -652,6 +682,9 @@ void BuildDisplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     }
     OverlayState& ov = *context.overlay;
     Settings& st = *context.settings;
+    AppendPresetSummaryPill(builder, "display.preset_pill", "Active Look Preset",
+                            "video.look_preset", st,
+                            "Current visual preset detected from active display options.");
     builder.Group("Look", "group:look");
     (void)builder.Setting("video.look_preset");
     builder.EndGroup();
@@ -680,6 +713,7 @@ void BuildDisplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
             [&ov] { ResetSettingsGroup(ov, "display", "Display settings reset to defaults"); }, {},
             "Reset every Display setting to its default?"));
     reset.id = "action:reset_display";
+    reset.badges.emplace_back("Page");
     builder.Add(std::move(reset));
     builder.ModifiedFilter();
 }
@@ -691,6 +725,12 @@ void BuildAudioPage(ui::PageBuilder& builder, ui::MenuContext& context)
         return;
     }
     OverlayState& ov = *context.overlay;
+    if (context.settings != nullptr)
+    {
+        AppendPresetSummaryPill(builder, "audio.preset_pill", "Active Sound DSP Preset",
+                                "audio.preset", *context.settings,
+                                "Current DSP preset detected from active audio options.");
+    }
     AppendSchemaSettings(builder, context, "audio");
     builder.FlushAdvanced();
     ui::Row reset =
@@ -700,6 +740,7 @@ void BuildAudioPage(ui::PageBuilder& builder, ui::MenuContext& context)
                            { ResetSettingsGroup(ov, "audio", "Audio settings reset to defaults"); },
                            {}, "Reset every Audio setting to its default?"));
     reset.id = "action:reset_sound";
+    reset.badges.emplace_back("Page");
     builder.Add(std::move(reset));
     builder.ModifiedFilter();
 }
