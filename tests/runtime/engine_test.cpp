@@ -1749,6 +1749,68 @@ void CheckPacedLoopDecoupledRender()
     platform::SetMotionInterpolationAlpha(0.0F, false);
 }
 
+void CheckVsyncLock()
+{
+    core::FrameClock ntsc(core::VideoStandard::Ntsc);
+    const std::int64_t vblank_ns = ntsc.VBlankDurationNs();
+    const double ntsc_hz =
+        static_cast<double>(core::FrameClock::kNsPerSecond) / static_cast<double>(vblank_ns);
+    constexpr std::int64_t kTick60HzNs = 16'666'667;
+    // 600 consecutive 60.00 Hz driver VSync ticks lock 1:1 with NTSC 59.826 Hz (zero sawtooth
+    // drops), while mismatched refresh rates, idle interpolation, speed > 1, or stalled dt_ns
+    // fall back to normal accumulator catch-up.
+    for (int i = 0; i < 600; ++i)
+    {
+        CHECK(platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitFollowVsync, 60.0,
+                                            ntsc_hz, kTick60HzNs, vblank_ns));
+        ntsc.Reset();
+        const core::StepPlan plan = ntsc.Advance(vblank_ns);
+        CHECK(plan.vblanks == 1U);
+    }
+    CHECK(platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitAdaptive, 59.94, ntsc_hz,
+                                        kTick60HzNs, vblank_ns));
+    CHECK(!platform::ShouldLockVsyncTick(false, false, 1U, core::kFrameLimitFollowVsync, 60.0,
+                                         ntsc_hz, kTick60HzNs, vblank_ns));
+    CHECK(!platform::ShouldLockVsyncTick(true, true, 1U, core::kFrameLimitFollowVsync, 60.0,
+                                         ntsc_hz, kTick60HzNs, vblank_ns));
+    CHECK(!platform::ShouldLockVsyncTick(true, false, 2U, core::kFrameLimitFollowVsync, 60.0,
+                                         ntsc_hz, kTick60HzNs, vblank_ns));
+    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitFps60, 60.0, ntsc_hz,
+                                         kTick60HzNs, vblank_ns));
+    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitFollowVsync, 50.0,
+                                         ntsc_hz, kTick60HzNs, vblank_ns));
+    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitFollowVsync, 120.0,
+                                         ntsc_hz, kTick60HzNs, vblank_ns));
+    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitFollowVsync, 60.0,
+                                         ntsc_hz, vblank_ns * 2, vblank_ns));
+    CHECK(!platform::ShouldLockVsyncTick(true, false, 1U, core::kFrameLimitFollowVsync, 60.0,
+                                         ntsc_hz, vblank_ns / 3, vblank_ns));
+}
+
+void CheckNonBlockingRewind()
+{
+    core::RewindBuffer buf(core::RewindConfig{
+        .max_memory_bytes = 256UZ * 1024UZ,
+        .keyframe_interval = 4U,
+        .async_compress = true,
+    });
+    const std::vector<std::uint8_t> payload(4096U, 0x5AU);
+    CHECK(buf.TryPush(100U, payload));
+    CHECK(buf.TryPush(280U, payload));
+    // Non-blocking snapshot reads must never deadlock or fail while async worker runs.
+    const core::RewindStats live = buf.SnapshotStatsNonBlocking();
+    CHECK(live.frame_count <= 2U);
+    buf.FlushAsync();
+    const core::RewindStats settled = buf.SnapshotStatsNonBlocking();
+    CHECK(settled.frame_count == 2U);
+    CHECK(settled.oldest_vsync == 100U);
+    CHECK(settled.newest_vsync == 280U);
+    CHECK(settled.memory_bytes > 0U);
+    buf.Clear();
+    const core::RewindStats cleared = buf.SnapshotStatsNonBlocking();
+    CHECK(cleared.frame_count == 0U && cleared.memory_bytes == 0U);
+}
+
 void CheckMetricsRingAndFormatStack()
 {
     auto near = [](float a, float b, float eps = 0.05F) { return std::fabs(a - b) <= eps; };
@@ -2015,6 +2077,8 @@ void TestOptions()
     CheckPacedLoopHighHzUnlockForSmoothModes();
     CheckPacedLoopSteamDeck60HzAnd90HzPacing();
     CheckPacedLoopDecoupledRender();
+    CheckVsyncLock();
+    CheckNonBlockingRewind();
     CheckMetricsRingAndFormatStack();
     CheckInputStepSummary();
     CheckDigestLogAndFnv();

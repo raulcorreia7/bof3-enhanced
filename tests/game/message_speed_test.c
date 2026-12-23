@@ -2391,6 +2391,8 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     Rewards_Configure(&opts);
     g_Game.members[0].chr.status |= STATUS_POISONED;
     g_Game.members[0].chr.willpower = 0;
+    g_SaveData.characters[0].status |= STATUS_POISONED;
+    g_SaveData.characters[0].willpower = 0;
     CHECK(Event(HOOK_BATTLE_START) == 0);
     CHECK(Event(HOOK_BATTLE_END, 1) == 0);
     CHECK((g_Game.members[0].chr.status & STATUS_KO) != 0 && g_Game.members[0].chr.hp == 0);
@@ -2501,6 +2503,36 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     CHECK(g_SaveData.characters[0].hp == g_Game.members[0].chr.hp);
     CHECK((g_SaveData.characters[0].status & STATUS_LOW_HP) == 0);
     CHECK(g_Game.members[1].chr.hp == 20 && (g_Game.members[1].chr.status & STATUS_KO) != 0);
+
+    // Menu heal regression: g_SaveData is canonical on the field; stale g_Game.members must never
+    // overwrite a menu/inn/camp heal back down on HOOK_FIELD_STEP.
+    g_SaveData.characters[0].stats.max_hp = 100;
+    g_SaveData.characters[0].hp = 100;
+    g_SaveData.characters[0].stats.max_ap = 60;
+    g_SaveData.characters[0].ap = 60;
+    g_SaveData.characters[0].status = 0;
+    g_Game.members[0].chr.stats.max_hp = 100;
+    g_Game.members[0].chr.hp = 30;
+    g_Game.members[0].chr.stats.max_ap = 60;
+    g_Game.members[0].chr.ap = 10;
+    g_Game.members[0].chr.status = STATUS_LOW_HP;
+    // Menu revive regression: g_SaveData revived member with stale KO in g_Game.members must keep
+    // revived HP and clear KO on the mirrored member record.
+    g_SaveData.characters[1].stats.max_hp = 200;
+    g_SaveData.characters[1].hp = 50;
+    g_SaveData.characters[1].stats.max_ap = 80;
+    g_SaveData.characters[1].ap = 40;
+    g_SaveData.characters[1].status = 0;
+    g_Game.members[1].chr.stats.max_hp = 200;
+    g_Game.members[1].chr.hp = 0;
+    g_Game.members[1].chr.stats.max_ap = 80;
+    g_Game.members[1].chr.ap = 0;
+    g_Game.members[1].chr.status = STATUS_KO;
+    CHECK(Event(HOOK_FIELD_STEP) == 0);
+    CHECK(g_SaveData.characters[0].hp == 100 && g_Game.members[0].chr.hp == 100);
+    CHECK(g_SaveData.characters[0].ap == 60 && g_Game.members[0].chr.ap == 60);
+    CHECK(g_SaveData.characters[1].hp >= 50 && g_Game.members[1].chr.hp == g_SaveData.characters[1].hp);
+    CHECK((g_Game.members[1].chr.status & STATUS_KO) == 0);
 
     // Frost Strike (ability_id = 49, HybridPhysical): normal, weak, resist, immune, absorb, and
     // Dragon Tier; enemy damage never amplified above 100%, and absorb (< 0) MUST NOT route
