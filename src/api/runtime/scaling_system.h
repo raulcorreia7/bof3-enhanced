@@ -109,6 +109,8 @@ struct ScalingPlan
     double elemental_mult = 1.0;
     double triage_mult = 1.0;
     double crit_mult = 1.0;
+    double economy_curve_mult = 1.0;
+    double difficulty_bonus_mult = 1.0;
     std::int64_t flat_bonus = 0;
     std::int64_t min_floor = 1;
     std::int64_t max_ceiling = kDamageCapUncapped;
@@ -217,7 +219,7 @@ struct ScalingPlan
         ScalingPlan next = *this;
         if (next.outcome == OutcomeKind::Economy)
         {
-            next.ApplySlot(ScalingDomain::EconomyCurve, next.curve_edge_mult, mult);
+            next.ApplySlot(ScalingDomain::EconomyCurve, next.economy_curve_mult, mult);
         }
         return next;
     }
@@ -227,7 +229,7 @@ struct ScalingPlan
         ScalingPlan next = *this;
         if (next.outcome == OutcomeKind::Reward)
         {
-            next.ApplySlot(ScalingDomain::DifficultyBonus, next.crit_mult, mult);
+            next.ApplySlot(ScalingDomain::DifficultyBonus, next.difficulty_bonus_mult, mult);
         }
         return next;
     }
@@ -297,10 +299,11 @@ struct ScalingSystem
     const bool negative = plan.base_value < 0;
     const std::int64_t ceiling = plan.max_ceiling > 0 ? plan.max_ceiling : kDamageCapUncapped;
     const auto abs_base = static_cast<double>(AbsClamped(plan.base_value, ceiling));
-    const double product = (abs_base * plan.base_tier_mult * plan.boss_pressure_mult *
-                            plan.stat_ratio_mult * plan.curve_edge_mult * plan.formation_mult *
-                            plan.elemental_mult * plan.triage_mult * plan.crit_mult) +
-                           static_cast<double>(plan.flat_bonus);
+    const double product =
+        (abs_base * plan.base_tier_mult * plan.boss_pressure_mult * plan.stat_ratio_mult *
+         plan.curve_edge_mult * plan.formation_mult * plan.elemental_mult * plan.triage_mult *
+         plan.crit_mult * plan.economy_curve_mult * plan.difficulty_bonus_mult) +
+        static_cast<double>(plan.flat_bonus);
     if (!std::isfinite(product) || product <= 0.0)
     {
         return 0;
