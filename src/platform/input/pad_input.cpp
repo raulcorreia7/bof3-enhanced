@@ -659,10 +659,11 @@ void TouchInput::Configure(std::uint32_t window_id)
 }
 
 void TouchInput::ApplyPreferences(float scale, int layout_preset, float opacity,
-                                  TouchStickMode stick_mode) noexcept
+                                  TouchStickMode stick_mode, bool auto_dim) noexcept
 {
     m_pad.SetOpacity(opacity);
     m_pad.SetStickMode(stick_mode);
+    m_pad.SetAutoDim(auto_dim);
     const bool layout_changed =
         std::fabs(m_scale - scale) > 0.001F || m_layout_preset != layout_preset;
     m_scale = scale;

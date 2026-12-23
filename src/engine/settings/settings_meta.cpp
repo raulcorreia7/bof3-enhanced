@@ -350,6 +350,8 @@ constexpr SettingMetadata kMeta[] = {
     {"gameplay.touch_haptics", "controls.touch", "", 50, "", "",
      "touch virtual pad vibration haptic pulse android mobile", "motor", false, false, false,
      false},
+    {"gameplay.touch_auto_dim", "controls.touch", "", 60, "", "",
+     "touch virtual pad idle dim fade opacity android mobile", "", false, false, false, false},
     {"gameplay.glyph_style", "controls", "Options", 5, "", "",
      "button icons prompts playstation xbox switch", "", false, false, false, false},
     {"radial.slot_1", "controls.radial", "", 10, "!vanilla", "", "quick wheel radial north", "",
