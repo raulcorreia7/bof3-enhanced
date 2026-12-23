@@ -40,6 +40,7 @@ struct UpdatePromptState
     bool visible = false;
     bool dismissed = false;
     int focused = 0;
+    int hovered = -1;
     runtime::UpdatePromptInfo info;
     std::vector<ui::Rect> button_rects;
 };

@@ -2277,6 +2277,86 @@ float DrawWrappedText(const Canvas& c, std::string_view text, float x, float y, 
     return y;
 }
 
+[[nodiscard]] std::size_t RoomCatalogCount(const DevRoomState& st, int room) noexcept
+{
+    switch (static_cast<DevRoomRoom>(room))
+    {
+    case DevRoomRoom::Arena:
+        return st.actors.size() + st.flags.size();
+    case DevRoomRoom::World:
+        return st.areas.size() + st.assets.size();
+    case DevRoomRoom::Bestiary:
+        return st.enemies.size() + st.encounters.size();
+    case DevRoomRoom::Inventory:
+        return st.items.size() + st.shops.size();
+    case DevRoomRoom::Training:
+        return st.abilities.size() + st.masters.size();
+    case DevRoomRoom::Count:
+        break;
+    }
+    return 0U;
+}
+
+[[nodiscard]] Color4 ClassifyActionTone(std::string_view label, const ui::UITheme& ui_theme)
+{
+    const std::string lower = Lower(label);
+    const bool destructive = lower.contains("clear") || lower.contains("reset") ||
+                             lower.contains("1 hp") || lower.contains("delete") ||
+                             lower.contains("kill") || lower.contains("remove") ||
+                             lower.contains("drain");
+    if (destructive)
+    {
+        return ui_theme.danger;
+    }
+    const bool safe_boost = lower.contains("restore") || lower.contains("heal") ||
+                            lower.contains("give") || lower.contains("learn") ||
+                            lower.contains("max") || lower.contains("unlock") ||
+                            lower.contains("grant");
+    if (safe_boost)
+    {
+        return ui_theme.accent;
+    }
+    return ui_theme.text_primary;
+}
+
+[[nodiscard]] Color4 ClassifyResultTone(std::string_view result, const ui::UITheme& ui_theme)
+{
+    const std::string lower = Lower(result);
+    if (lower.contains("fail") || lower.contains("error") || lower.contains("locked") ||
+        lower.contains("cannot") || lower.contains("invalid") || lower.contains("unable"))
+    {
+        return ui_theme.danger;
+    }
+    if (lower.contains("cleared") || lower.contains("removed") || lower.contains("reset"))
+    {
+        return Color4{0.96F, 0.72F, 0.28F, 1.0F};
+    }
+    return Color4{0.42F, 0.84F, 0.50F, 1.0F};
+}
+
+void DrawFooterStatusPill(const Canvas& c, const Rect& footer, std::string_view status,
+                          const ui::UITheme& ui_theme, float font)
+{
+    if (status.empty())
+    {
+        return;
+    }
+    const float pill_font = font * 0.84F;
+    const float max_w = footer.W() * 0.45F;
+    const float pad_x = font * 0.55F;
+    const std::string fitted = FitUIText(c, status, pill_font, max_w - (pad_x * 2.0F), ui_theme);
+    const Vec2 measured = MeasureUIText(c, fitted, pill_font, ui_theme);
+    const float pill_w = measured.x + (pad_x * 2.0F);
+    const Rect pill{footer.x1 - pill_w, footer.y0 + ((footer.H() - (font * 1.28F)) * 0.5F),
+                    footer.x1, footer.y0 + ((footer.H() + (font * 1.28F)) * 0.5F)};
+    const Color4 tone = ClassifyResultTone(status, ui_theme);
+    c.Fill(pill, Color(tone, 0.16F), font * 0.35F);
+    c.Border(pill, Color(tone, 0.72F), c.Px(1.2F), font * 0.35F);
+    c.Note(ProbeKind::Region, "dev_room_status_pill", pill);
+    DrawUIText(c, {pill.x0 + pad_x, pill.y0 + ((pill.H() - measured.y) * 0.5F)}, pill_font, tone,
+               1.0F, fitted, ui_theme, true);
+}
+
 float DrawDevRoomHeader(const Canvas& c, const Rect& panel, const DevRoomState& st,
                         const ui::UITheme& ui_theme, float font, float pad)
 {
@@ -2284,37 +2364,38 @@ float DrawDevRoomHeader(const Canvas& c, const Rect& panel, const DevRoomState& 
     const float x = panel.x0 + pad;
     float y = panel.y0 + pad;
     DrawUIText(c, {x, y}, title_size, ui_theme.accent, 1.0F, "DEV ROOM", ui_theme, true);
-    const char* warning = "DEV ROOM — live save edits. Use a disposable save.";
-    const float warn_w = MeasureUIText(c, warning, font, ui_theme).x;
+    const char* warning = "Live save edits: use a disposable save.";
+    const float warn_w = MeasureUIText(c, warning, font * 0.9F, ui_theme).x;
     const float warn_x = std::max(x + MeasureUIText(c, "DEV ROOM", title_size, ui_theme).x + pad,
                                   panel.x1 - pad - warn_w);
     const float pill_pad = font * 0.45F;
     const Rect warn_pill{warn_x - pill_pad, y - font * 0.08F, panel.x1 - pad, y + font * 1.38F};
     c.Fill(warn_pill, Color(ui_theme.danger, 0.14F), font * 0.35F);
     c.Border(warn_pill, Color(ui_theme.danger, 0.55F), c.Px(1.0F), font * 0.35F);
-    DrawUIText(c, {warn_x, y + (title_size - font) * 0.55F}, font, ui_theme.danger, 1.0F, warning,
-               ui_theme);
+    DrawUIText(c, {warn_x, y + (title_size - font * 0.9F) * 0.55F}, font * 0.9F, ui_theme.danger,
+               1.0F, warning, ui_theme);
     y += font * 1.75F;
+    const int room_idx = std::clamp(st.map_room, 0, static_cast<int>(DevRoomRoom::Count) - 1);
+    const int tab_idx = std::clamp(st.tab, 0, static_cast<int>(DevRoomTab::Count) - 1);
     if (!st.map_view)
     {
-        const std::string crumb =
-            std::format("{}  /  {}",
-                        kRoomInfo[static_cast<std::size_t>(std::clamp(
-                                      st.map_room, 0, static_cast<int>(DevRoomRoom::Count) - 1))]
-                            .title,
-                        kTabNames[static_cast<std::size_t>(
-                            std::clamp(st.tab, 0, static_cast<int>(DevRoomTab::Count) - 1))]);
-        DrawUIText(c, {x, y}, font * 0.95F, ui_theme.text_secondary, 1.0F, crumb, ui_theme);
+        const std::string crumb = std::format(
+            "Map  /  {}  /  {}   ({} entries)", kRoomInfo[static_cast<std::size_t>(room_idx)].title,
+            kTabNames[static_cast<std::size_t>(tab_idx)], st.rows.size());
+        DrawUIText(c, {x, y}, font * 0.92F, ui_theme.text_secondary, 1.0F, crumb, ui_theme);
+        const std::string_view quick = "Q/E Tab  |  Esc Map";
+        const float qw = MeasureUIText(c, quick, font * 0.82F, ui_theme).x;
+        DrawUIText(c, {panel.x1 - pad - qw, y}, font * 0.82F, ui_theme.text_muted, 1.0F, quick,
+                   ui_theme);
     }
     else
     {
-        DrawUIText(c, {x, y}, font * 0.95F, ui_theme.text_secondary, 1.0F,
-                   "Map — choose a hall to test every area, battle, entity and state.", ui_theme);
-        DrawUIText(
-            c,
-            {panel.x1 - pad - MeasureUIText(c, "cozy den · live editing", font * 0.85F, ui_theme).x,
-             y},
-            font * 0.85F, ui_theme.text_muted, 1.0F, "cozy den · live editing", ui_theme);
+        DrawUIText(c, {x, y}, font * 0.92F, ui_theme.text_secondary, 1.0F,
+                   "Map: press 1-5 to jump straight into a hall, or arrows + Confirm.", ui_theme);
+        const std::string_view quick = "1-5 Hall  |  Esc Close";
+        const float qw = MeasureUIText(c, quick, font * 0.82F, ui_theme).x;
+        DrawUIText(c, {panel.x1 - pad - qw, y}, font * 0.82F, ui_theme.text_muted, 1.0F, quick,
+                   ui_theme);
     }
     return panel.y0 + pad + font * 2.85F;
 }
@@ -2627,16 +2708,28 @@ void DrawMapView(const Canvas& c, const DevRoomState& st, const Rect& body,
         DrawRoomGlyph(c, room, glyph_rect, ui_theme, font);
         const float tx = glyph_rect.x1 + font * 0.45F;
         float ty = rect.y0 + inset + font * 0.05F;
-        DrawUIText(c, {tx, ty}, font * 1.02F, ui_theme.text_primary, 1.0F,
-                   FitUIText(c, info.title, font * 1.02F, rect.x1 - tx - inset, ui_theme), ui_theme,
-                   true);
+        const std::string title_with_key = std::format("[{}] {}", room + 1, info.title);
+        DrawUIText(c, {tx, ty}, font * 0.98F, ui_theme.text_primary, 1.0F,
+                   FitUIText(c, title_with_key, font * 0.98F, rect.x1 - tx - inset, ui_theme),
+                   ui_theme, true);
         ty += font * 1.28F;
-        DrawUIText(c, {tx, ty}, font * 0.72F, ui_theme.text_muted, 1.0F,
-                   FitUIText(c, info.short_label, font * 0.72F, rect.x1 - tx - inset, ui_theme),
+        const std::size_t count = RoomCatalogCount(st, room);
+        const std::string badge = std::format("{} entries", count);
+        const float badge_font = font * 0.72F;
+        const float bw = MeasureUIText(c, badge, badge_font, ui_theme).x + (font * 0.55F);
+        const Rect count_pill{tx, ty, std::min(rect.x1 - inset, tx + bw), ty + (font * 1.02F)};
+        c.Fill(count_pill, Color(selected ? ui_theme.card : ui_theme.accent_tint, 0.88F),
+               font * 0.3F);
+        c.Border(count_pill, Color(selected ? ui_theme.accent : ui_theme.border, 0.55F), c.Px(1.0F),
+                 font * 0.3F);
+        DrawUIText(c, {count_pill.x0 + font * 0.27F, ty + font * 0.12F}, badge_font,
+                   selected ? ui_theme.accent : ui_theme.text_secondary, 1.0F,
+                   FitUIText(c, badge, badge_font, count_pill.W() - font * 0.4F, ui_theme),
+                   ui_theme, true);
+        ty += font * 1.38F;
+        DrawUIText(c, {rect.x0 + inset, ty}, font * 0.78F, ui_theme.text_secondary, 1.0F,
+                   FitUIText(c, info.short_label, font * 0.78F, rect.W() - inset * 2.0F, ui_theme),
                    ui_theme);
-        ty += font * 1.5F;
-        DrawWrappedText(c, info.description, rect.x0 + inset, ty, rect.W() - inset * 2.0F,
-                        font * 0.82F, font * 1.15F, ui_theme.text_secondary, 1.0F, ui_theme, 3);
         if (selected)
         {
             DrawUIText(c, {rect.x0 + inset, rect.y1 - inset - font * 0.85F}, font * 0.8F,
@@ -2670,7 +2763,7 @@ void DrawMapView(const Canvas& c, const DevRoomState& st, const Rect& body,
         const RoomSubInfo& sub = info.subs[static_cast<std::size_t>(i)];
         c.CircleFilled({tx + font * 0.2F, ty + font * 0.42F}, font * 0.14F,
                        Color(ui_theme.accent, 0.9F));
-        const std::string line = std::format("{} — {}", sub.tab_name, sub.info);
+        const std::string line = std::format("{}: {}", sub.tab_name, sub.info);
         ty = DrawWrappedText(c, line, tx + font * 0.62F, ty, max_w - font * 0.62F, font * 0.78F,
                              font * 1.1F, ui_theme.text_secondary, 1.0F, ui_theme, 2);
         ty += font * 0.18F;
@@ -2689,7 +2782,7 @@ void DrawMapView(const Canvas& c, const DevRoomState& st, const Rect& body,
         ui_theme);
     ty += font * 1.15F;
     DrawUIText(c, {tx, ty}, font * 0.76F, ui_theme.text_muted, 1.0F,
-               FitUIText(c, "Confirm: enter hall  ·  Arrows/Tab: move  ·  Back: close",
+               FitUIText(c, "1-5: jump  |  Confirm: enter  |  Arrows/Tab: move  |  Back: close",
                          font * 0.76F, max_w, ui_theme),
                ui_theme);
     ty += font * 0.95F;
@@ -2718,13 +2811,28 @@ Rect DrawHallSearchBox(const Canvas& c, const DevRoomState& st, const Rect& left
     c.Line({search_rect.x0 + font * 1.08F, search_rect.y0 + search_rect.H() * 0.62F},
            {search_rect.x0 + font * 1.32F, search_rect.y0 + search_rect.H() * 0.82F},
            Color(ui_theme.accent, 0.75F), std::max(c.Px(1.2F), font * 0.1F));
+    const std::string count_pill = std::format("{} / {}", st.visible.size(), st.rows.size());
+    const float pill_font = font * 0.76F;
+    const float pill_pad_x = font * 0.45F;
+    const float pill_w = MeasureUIText(c, count_pill, pill_font, ui_theme).x + (pill_pad_x * 2.0F);
+    const Rect pill_rect{search_rect.x1 - pill_w - font * 0.25F, search_rect.y0 + font * 0.24F,
+                         search_rect.x1 - font * 0.25F, search_rect.y1 - font * 0.24F};
+    c.Fill(pill_rect, Color(ui_theme.accent_tint, st.search.empty() ? 0.48F : 0.90F), font * 0.28F);
+    c.Border(pill_rect, Color(st.search.empty() ? ui_theme.border : ui_theme.accent, 0.65F),
+             c.Px(1.0F), font * 0.28F);
+    c.Note(ProbeKind::Region, "dev_room_match_count", pill_rect);
+    const Vec2 pill_measured = MeasureUIText(c, count_pill, pill_font, ui_theme);
+    DrawUIText(c,
+               {pill_rect.x0 + pill_pad_x, pill_rect.y0 + (pill_rect.H() - pill_measured.y) * 0.5F},
+               pill_font, st.visible.empty() ? ui_theme.danger : ui_theme.text_secondary, 1.0F,
+               count_pill, ui_theme, true);
+    const float text_max_w = std::max(font * 2.0F, pill_rect.x0 - (search_rect.x0 + font * 1.9F));
     DrawUIText(c,
                {search_rect.x0 + font * 1.6F,
                 search_rect.y0 +
                     (search_rect.H() - MeasureUIText(c, search_text, font, ui_theme).y) * 0.5F},
                font * 0.92F, st.search.empty() ? ui_theme.text_muted : ui_theme.text_primary, 1.0F,
-               FitUIText(c, search_text, font * 0.92F, search_rect.W() - font * 2.0F, ui_theme),
-               ui_theme);
+               FitUIText(c, search_text, font * 0.92F, text_max_w, ui_theme), ui_theme);
     return search_rect;
 }
 
@@ -2822,12 +2930,13 @@ void DrawHallActions(const Canvas& c, const DevRoomState& st, const Rect& right,
         const float action_font = font * 0.82F;
         const std::string action_label =
             FitUIText(c, action.label, action_font, ar.W() - font * 1.5F, ui_theme);
+        const Color4 tone =
+            action.disabled ? ui_theme.text_muted : ClassifyActionTone(action.label, ui_theme);
         DrawUIText(
             c,
             {ar.x0 + font * 1.1F,
              ay + (action_row_h - MeasureUIText(c, action_label, action_font, ui_theme).y) * 0.5F},
-            action_font, action.disabled ? ui_theme.text_muted : ui_theme.text_primary, 1.0F,
-            action_label, ui_theme, selected);
+            action_font, tone, 1.0F, action_label, ui_theme, selected);
         ay += action_row_h;
     }
     if (st.actions.empty())
@@ -2844,8 +2953,15 @@ void DrawHallView(const Canvas& c, const DevRoomState& st, const Rect& body,
     const float gap = font * 0.9F;
     const Rect left{body.x0, body.y0, body.x0 + body.W() * 0.42F, body.y1};
     const Rect right{left.x1 + gap, body.y0, body.x1, body.y1};
-    DrawGameSubBox(c, left, ui_theme, 0.94F);
-    DrawGameSubBox(c, right, ui_theme, 0.95F);
+    const bool list_active = !st.action_focus;
+    DrawGameSubBox(c, left, ui_theme, list_active ? 0.97F : 0.80F);
+    DrawGameSubBox(c, right, ui_theme, list_active ? 0.82F : 0.97F);
+    const Rect& active_pane = list_active ? left : right;
+    const float rail_w = std::max(c.Px(2.5F), font * 0.18F);
+    c.Fill({active_pane.x0, active_pane.y0 + font * 0.35F, active_pane.x0 + rail_w,
+            active_pane.y1 - font * 0.35F},
+           Color(ui_theme.accent, 0.95F), rail_w * 0.5F);
+    c.Border(active_pane, Color(ui_theme.accent, 0.72F), c.Px(1.5F), font * 0.35F);
     c.Note(ProbeKind::Region, "dev_room_list", left);
     c.Note(ProbeKind::Region, "dev_room_detail", right);
 
@@ -3050,12 +3166,23 @@ bool MoveMapViewCursor(DevRoomState& st, NavMask nav, OverlayState& ov)
     return true;
 }
 
-bool UpdateDevRoomMapView(DevRoomState& st, NavMask nav, bool back, bool confirm,
-                          const runtime::DevRoom& svc, OverlayState& ov)
+bool UpdateDevRoomMapView(DevRoomState& st, const TextInputEvent& text_ev, NavMask nav, bool back,
+                          bool confirm, const runtime::DevRoom& svc, OverlayState& ov)
 {
     if (back)
     {
         return true;
+    }
+    for (const char ch : text_ev.text)
+    {
+        if (ch >= '1' && ch <= '5')
+        {
+            const int target_room = ch - '1';
+            st.map_room = target_room;
+            EnterRoom(st, target_room, svc);
+            ui::detail::PlayUISfx(ov, runtime::SkinSfxID::Confirm);
+            return false;
+        }
     }
     if ((nav & (Bit(NavKey::TabNext) | Bit(NavKey::TabPrev))) != 0U)
     {
@@ -3176,6 +3303,12 @@ bool ApplyDevRoomSearchInput(DevRoomState& st, const TextInputEvent& text_ev,
     }
     for (const char ch : text_ev.text)
     {
+        if (ch == '\x15' && !st.search.empty())
+        {
+            st.search.clear();
+            changed = true;
+            continue;
+        }
         const auto u = static_cast<unsigned char>(ch);
         if (u >= kSearchPrintableMin && u <= kSearchPrintableMax)
         {
@@ -3248,7 +3381,7 @@ bool UpdateDevRoom(DevRoomState& st, const TextInputEvent& text_ev, NavMask nav_
     const bool confirm = text_ev.enter || (nav & Bit(NavKey::Confirm)) != 0U;
     if (st.map_view)
     {
-        return UpdateDevRoomMapView(st, nav, back, confirm, svc, ov);
+        return UpdateDevRoomMapView(st, text_ev, nav, back, confirm, svc, ov);
     }
     if (st.action_focus)
     {
@@ -3330,11 +3463,12 @@ void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
         .pad = 0.0F,
         .hints = st.map_view ? std::span<const HintSpec>(kMapHints)
                              : std::span<const HintSpec>(kHallHints),
-        .status = st.result,
+        .status = {},
         .probe_name = {},
         .draw_box = false,
     };
     DrawFooterHintBar(c, spec, device, bindings, ui_theme);
+    DrawFooterStatusPill(c, footer, st.result, ui_theme, font);
 }
 
 // NOLINTEND(readability-magic-numbers, readability-math-missing-parentheses)
