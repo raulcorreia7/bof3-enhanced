@@ -2446,6 +2446,7 @@ void SetPostEffects(PostEffects effects)
     auto& gpu = ActiveGPU();
     effects.bloom = ClampFxLevel(effects.bloom, kMaxEffectIntensity);
     effects.depth_of_field = ClampFxLevel(effects.depth_of_field, kMaxEffectIntensity);
+    effects.cinematic_vignette = ClampFxLevel(effects.cinematic_vignette, kMaxEffectIntensity);
     effects.cas_sharpness = core::Clamp(effects.cas_sharpness, 0, kMaxCasPercent);
     if (gpu.present.post_effects == effects)
     {
@@ -2506,6 +2507,10 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     controls.ambient_occlusion = ClampFxLevel(controls.ambient_occlusion, kMaxLightingQuality);
     controls.rim_lighting = ClampFxLevel(controls.rim_lighting, kMaxEffectIntensity);
     controls.light_shafts = ClampFxLevel(controls.light_shafts, kMaxEffectIntensity);
+    controls.contact_shadows = ClampFxLevel(controls.contact_shadows, kMaxEffectIntensity);
+    controls.pbr_micro_relief = ClampFxLevel(controls.pbr_micro_relief, kMaxEffectIntensity);
+    controls.dynamic_caustics = ClampFxLevel(controls.dynamic_caustics, kMaxEffectIntensity);
+    controls.spell_impact_fx = ClampFxLevel(controls.spell_impact_fx, kMaxEffectIntensity);
     if (gpu.present.radiance_cascades == radiance && gpu.present.soft_shadows == shadows &&
         gpu.present.light_controls == controls)
     {

@@ -21,7 +21,7 @@ int NormalizeHUDOpacity(std::int64_t raw)
 }
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-constexpr std::array<ChoiceOption, 12> kSceneChoices = {{
+constexpr std::array<ChoiceOption, 13> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
     {"hd2d", "2D HD", 2, "hd2d_warm"},
@@ -33,10 +33,11 @@ constexpr std::array<ChoiceOption, 12> kSceneChoices = {{
     {"night", "Night", 8},
     {"dusk", "Golden Hour", 9},
     {"rainy", "Rainy Evening", 10},
-    {"custom", "Custom", 11},
+    {"eye_candy", "Eye Candy (Remaster+)", 11},
+    {"custom", "Custom", 12},
 }};
 #else
-constexpr std::array<ChoiceOption, 8> kSceneChoices = {{
+constexpr std::array<ChoiceOption, 9> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
     {"hd2d", "2D HD", 2, "hd2d_warm"},
@@ -44,7 +45,8 @@ constexpr std::array<ChoiceOption, 8> kSceneChoices = {{
     {"hd2d_diorama", "HD-2D Diorama", 4},
     {"thunderstorm", "Thunderstorm", 5},
     {"chrysm_sanctum", "Chrysm Sanctum", 6},
-    {"custom", "Custom", 7},
+    {"eye_candy", "Eye Candy (Remaster+)", 7},
+    {"custom", "Custom", 8},
 }};
 #endif
 
@@ -137,10 +139,16 @@ struct ScenePreset
     int surface_sheen;
     int depth_of_field;
     int bloom;
+    bool radiance_all_lighting = false;
+    int contact_shadows = 0;
+    int pbr_micro_relief = 0;
+    int dynamic_caustics = 0;
+    int spell_impact_fx = 0;
+    int cinematic_vignette = 0;
 };
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-constexpr std::array<ScenePreset, 11> kScenePresets = {{
+constexpr std::array<ScenePreset, 12> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 1: Crisp HD, restrained in-world light sources with all extra FX off.
@@ -163,9 +171,11 @@ constexpr std::array<ScenePreset, 11> kScenePresets = {{
     {3, 75, 90, 85, 7, 4, 1, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 10: Rainy Evening, twilight rain streaks + cool tone + mist.
     {3, 70, 85, 80, 3, 2, 2, 2, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
+    // 11: Eye Candy (Remaster+), full opt-in lighting and polish with authentic palette.
+    {2, 65, 80, 75, 0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0, 1, 0, 1, true, 2, 2, 2, 2, 1},
 }};
 #else
-constexpr std::array<ScenePreset, 7> kScenePresets = {{
+constexpr std::array<ScenePreset, 8> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 1: Crisp HD, restrained in-world light sources with all extra FX off.
@@ -180,6 +190,8 @@ constexpr std::array<ScenePreset, 7> kScenePresets = {{
     {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 0, 0, 2, 2, 2, 0, 2},
     // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
     {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 0, 0, 2, 2, 2, 2, 2},
+    // 7: Eye Candy (Remaster+), full opt-in lighting and polish with authentic palette.
+    {2, 65, 80, 75, 0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0, 1, 0, 1, true, 2, 2, 2, 2, 1},
 }};
 #endif
 
@@ -218,6 +230,12 @@ void SetScenePreset(Settings& s, int value)
     s.surface_sheen = p.surface_sheen;
     s.depth_of_field = p.depth_of_field;
     s.bloom = p.bloom;
+    s.radiance_all_lighting = p.radiance_all_lighting;
+    s.contact_shadows = p.contact_shadows;
+    s.pbr_micro_relief = p.pbr_micro_relief;
+    s.dynamic_caustics = p.dynamic_caustics;
+    s.spell_impact_fx = p.spell_impact_fx;
+    s.cinematic_vignette = p.cinematic_vignette;
 }
 
 bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_levels) noexcept
@@ -225,6 +243,11 @@ bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_leve
     const bool same_levels =
         !check_levels || (s.light_intensity == p.intensity && s.light_reach == p.reach &&
                           s.shadow_strength == p.strength);
+    const bool same_eye_candy =
+        s.radiance_all_lighting == p.radiance_all_lighting &&
+        s.contact_shadows == p.contact_shadows && s.pbr_micro_relief == p.pbr_micro_relief &&
+        s.dynamic_caustics == p.dynamic_caustics && s.spell_impact_fx == p.spell_impact_fx &&
+        s.cinematic_vignette == p.cinematic_vignette;
     const bool same_fx =
         s.ambient_particles == p.ambient_particles && s.ambient_occlusion == p.ambient_occlusion &&
         s.rim_lighting == p.rim_lighting && s.light_shafts == p.light_shafts &&
@@ -232,7 +255,7 @@ bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_leve
         s.footstep_particles == p.footstep_particles && s.scene_detail == p.scene_detail &&
         s.depth_fog == p.depth_fog && s.surface_sheen == p.surface_sheen &&
         s.depth_of_field == p.depth_of_field && s.bloom == p.bloom;
-    return same_levels && same_fx && s.radiance_cascades == p.quality &&
+    return same_levels && same_eye_candy && same_fx && s.radiance_cascades == p.quality &&
            s.soft_shadows == p.quality && s.day_night_cycle == p.clock && s.weather == p.weather &&
            s.color_grade == p.grade && s.mist == p.mist;
 }
@@ -320,11 +343,12 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
         .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, "
                 "HD-2D Diorama, Thunderstorm, Chrysm Sanctum, Cinematic GI, Night, "
-                "Golden Hour, Rainy Evening, or Custom). Vanilla switches every effect off.",
+                "Golden Hour, Rainy Evening, Eye Candy (Remaster+), or Custom). "
+                "Vanilla switches every effect off.",
 #else
         .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, "
-                "HD-2D Diorama, Thunderstorm, Chrysm Sanctum, or Custom). Vanilla switches every "
-                "effect off.",
+                "HD-2D Diorama, Thunderstorm, Chrysm Sanctum, Eye Candy (Remaster+), or Custom). "
+                "Vanilla switches every effect off.",
 #endif
         .default_int = 0,
         .choices = kSceneChoices,
@@ -513,6 +537,91 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::radiance_all_lighting>,
         .set_bool = &SetBoolField<&Settings::radiance_all_lighting>,
+    },
+    {
+        .id = "video.contact_shadows",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "contact_shadows",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Sprite Ground Contact Shadows",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Ground-contact occlusion beneath character and enemy feet "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::contact_shadows>,
+        .set_int = &SetIntField<&Settings::contact_shadows>,
+    },
+    {
+        .id = "video.pbr_micro_relief",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "pbr_micro_relief",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Procedural Surface Micro-Relief",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "High-res luminance micro-normal relief for stone, wood, foliage, and terrain "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::pbr_micro_relief>,
+        .set_int = &SetIntField<&Settings::pbr_micro_relief>,
+    },
+    {
+        .id = "video.dynamic_caustics",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "dynamic_caustics",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Dynamic Water Caustics & Glint",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Animated water caustics and crystal or metallic specular shimmer "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::dynamic_caustics>,
+        .set_int = &SetIntField<&Settings::dynamic_caustics>,
+    },
+    {
+        .id = "video.spell_impact_fx",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "spell_impact_fx",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Spell & Crit Energy Shimmer",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Radial spell, breath, and crit glow lift on the 3D scene; automatically muted "
+                "when Flash Reduction is enabled (off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::spell_impact_fx>,
+        .set_int = &SetIntField<&Settings::spell_impact_fx>,
+    },
+    {
+        .id = "video.cinematic_vignette",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "cinematic_vignette",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Cinematic Lens Polish",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Subtle pre-UI optical vignette and filmic micro-contrast "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::cinematic_vignette>,
+        .set_int = &SetIntField<&Settings::cinematic_vignette>,
     },
     {
         .id = "video.soft_shadows",

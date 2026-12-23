@@ -397,6 +397,14 @@ void TestAndroidRenderCompat()
         CHECK(rgb_plan.battle_occlusion_mode == platform::BattleOcclusionMode::Off);
         CHECK(rgb_plan.run_chroma_smooth);
         CHECK(rgb_plan.screen_display_effect == platform::DisplayEffect::Crt);
+
+        platform::RenderPassPlanInputs candy{};
+        candy.can_light_scene = true;
+        candy.has_eye_candy = true;
+        candy.cinematic_vignette = 2;
+        const auto candy_plan = platform::ResolveRenderPassPlan(candy);
+        CHECK(candy_plan.run_composite_lighting);
+        CHECK(candy_plan.vignette_level == 2);
     }
 }
 

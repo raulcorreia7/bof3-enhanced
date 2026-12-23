@@ -232,6 +232,11 @@ struct Settings
     int rim_lighting = 0;
     int light_shafts = 0;
     int bloom = 0;
+    int contact_shadows = 0;
+    int pbr_micro_relief = 0;
+    int dynamic_caustics = 0;
+    int spell_impact_fx = 0;
+    int cinematic_vignette = 0;
     int ambient_particles = 0;
     bool environment_light = false;
     bool area_atmospheres = false;
