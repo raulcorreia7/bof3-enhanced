@@ -120,7 +120,7 @@ def check_future(
     if len(prefix) >= tick:
         raise ValueError("No jump to the saved checkpoint in the fresh process")
     if [row.vblank for row in future] != expected:
-        raise ValueError(f"Fresh process did not cover every VBlank {tick + 1}–{end}")
+        raise ValueError(f"Fresh process did not cover every VBlank {tick + 1} to {end}")
     result = lockstep.compare_digests("checkpoint", reference[tick:], future, DOMAINS)
     if not result.passed:
         raise ValueError(lockstep.format_summary_table([result]))
@@ -300,7 +300,7 @@ def main(argv=None) -> int:
         proof = action(args, directory, spec, binary, disc)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"{error}\nCheckpoint evidence directory: {directory}\n")
-    print(f"{args.checkpoint}: {proof['rows']} matching VBlanks ({proof['first']}–{proof['last']})")
+    print(f"{args.checkpoint}: {proof['rows']} matching VBlanks ({proof['first']} to {proof['last']})")
     print(f"Manifest: {directory / 'manifest.json'}")
     print(f"Evidence: {directory / proof['evidence']}")
     return 0

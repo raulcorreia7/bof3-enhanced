@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/window/host_events.h"
 #include "ui/screens/overlay.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/theme.h"
@@ -10,8 +11,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-
-union SDL_Event;
 
 namespace runtime
 {
@@ -108,6 +107,7 @@ void ReleaseUpdatePromptFocus(runtime::OverlayState& ov) noexcept;
 void PollUpdatePrompt(runtime::OverlayState& ov);
 void DrawUpdatePromptBanner(runtime::OverlayState& ov, const ui::UIFrame& frame,
                             const ui::UITheme& theme);
-[[nodiscard]] bool HandleUpdatePromptEvent(runtime::OverlayState& ov, const SDL_Event& event);
+[[nodiscard]] bool HandleUpdatePromptEvent(runtime::OverlayState& ov,
+                                           const platform::HostEvent& event);
 
 } // namespace ui::detail
