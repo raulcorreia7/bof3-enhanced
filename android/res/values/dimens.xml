@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="page_padding">18dp</dimen>
+    <dimen name="col_gap">10dp</dimen>
+    <dimen name="card_gap">14dp</dimen>
+    <dimen name="card_padding">16dp</dimen>
+    <dimen name="card_padding_lg">18dp</dimen>
+    <dimen name="card_radius">16dp</dimen>
+    <dimen name="tile_radius">10dp</dimen>
+    <dimen name="btn_radius">14dp</dimen>
+    <dimen name="btn_radius_sm">12dp</dimen>
+    <dimen name="pill_radius">20dp</dimen>
+    <dimen name="progress_radius">6dp</dimen>
+    <dimen name="progress_height">10dp</dimen>
+    <dimen name="emblem_size">54dp</dimen>
+    <dimen name="touch_target_lg">56dp</dimen>
+    <dimen name="touch_target_md">50dp</dimen>
+    <dimen name="touch_target_min">48dp</dimen>
+    <dimen name="text_title">22sp</dimen>
+    <dimen name="text_btn_primary">16sp</dimen>
+    <dimen name="text_btn_secondary">14sp</dimen>
+    <dimen name="text_heading">15sp</dimen>
+    <dimen name="text_body">13sp</dimen>
+    <dimen name="text_label">12sp</dimen>
+</resources>

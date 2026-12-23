@@ -227,6 +227,12 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
             LIBS bof3_frontend bof3_psx bof3_psx_backend SDL3::SDL3 DOCTEST
         )
     endif()
+    if(TARGET bof3_android_disc)
+        bof3_add_test(
+            android_disc_import_test platform/android_disc_import_test.cpp
+            LIBS bof3_android_disc libzip::zip ZLIB::ZLIB DOCTEST
+        )
+    endif()
     if(TARGET bof3-enhanced)
         bof3_add_test(
             desert_directions_test
