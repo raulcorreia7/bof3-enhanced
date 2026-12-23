@@ -1096,18 +1096,27 @@ RenderAtmosphereOverride ResolveAtmosphereForArea(std::uint16_t area_id) noexcep
         it != s_builtin_area_atmosphere.end())
     {
         out.MergeFrom(it->second);
+        out.builtin_only = true;
     }
-    out.MergeFrom(s_pack_overrides.global_atmosphere);
+    const auto merge_override = [&out](const RenderAtmosphereOverride& patch) noexcept
+    {
+        if (!patch.Empty())
+        {
+            out.MergeFrom(patch);
+            out.builtin_only = false;
+        }
+    };
+    merge_override(s_pack_overrides.global_atmosphere);
     if (const auto it = s_pack_overrides.area_atmosphere.find(area_id);
         it != s_pack_overrides.area_atmosphere.end())
     {
-        out.MergeFrom(it->second);
+        merge_override(it->second);
     }
-    out.MergeFrom(s_script_overrides.global_atmosphere);
+    merge_override(s_script_overrides.global_atmosphere);
     if (const auto it = s_script_overrides.area_atmosphere.find(area_id);
         it != s_script_overrides.area_atmosphere.end())
     {
-        out.MergeFrom(it->second);
+        merge_override(it->second);
     }
     return out;
 }

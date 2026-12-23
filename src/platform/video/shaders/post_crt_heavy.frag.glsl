@@ -83,12 +83,12 @@ void main()
     beam.r = mix(beam.r, convR.r * wCurr, 0.12);
     beam.b = mix(beam.b, convB.b * wCurr, 0.12);
 
-    vec3 masked = beam * SlotMask(gl_FragCoord.xy) * 1.18;
+    vec3 masked = beam * SlotMask(gl_FragCoord.xy) * 1.32;
 
     vec2 edge = min(uv, 1.0 - uv) * vec2(26.0, 20.0);
     float bezel = clamp(min(edge.x, edge.y), 0.0, 1.0);
     vec2 centered = uv * 2.0 - 1.0;
-    float vignette = clamp(1.0 - dot(centered, centered) * 0.16, 0.68, 1.0);
+    float vignette = clamp(1.0 - dot(centered, centered) * 0.10, 0.80, 1.0);
 
     FragColor = vec4(linearToSrgb(masked * vignette * bezel), 1.0);
 }

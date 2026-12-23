@@ -89,6 +89,9 @@ void FillCheatFrameEconomy(runtime::CheatFrame& out, const CheatSettings& s, boo
 void FillCheatFrameScalingAndFlags(runtime::CheatFrame& out, const CheatSettings& s) noexcept
 {
     out.scaling_curve = s.scaling_curve;
+    out.overdrive_scaling = s.overdrive_scaling;
+    out.enemy_pack_scaling = s.enemy_pack_scaling;
+    out.boss_scaling_mode = s.boss_scaling_mode;
     out.max_level = s.max_level;
     out.master_penalty_mode = s.master_penalty_mode;
     out.master_level_mode = s.master_level_mode;
@@ -196,6 +199,13 @@ void ClampEconomyAndModeSettings(CheatSettings& out, const CheatSettings& settin
         core::Clamp(settings.escape_rate_percent, runtime::detail::kRatePercentMin,
                     runtime::detail::kEscapeRatePercentMax);
     out.scaling_curve = core::Clamp(settings.scaling_curve, 0, runtime::detail::kMaxScaleCurve);
+    out.overdrive_scaling = settings.overdrive_scaling;
+    out.enemy_pack_scaling =
+        core::Clamp(settings.enemy_pack_scaling, runtime::detail::kEnemyPackOff,
+                    runtime::detail::kMaxEnemyPackScaling);
+    out.boss_scaling_mode =
+        core::Clamp(settings.boss_scaling_mode, runtime::detail::kBossScalingNative,
+                    runtime::detail::kMaxBossScalingMode);
     out.max_level = core::Clamp(settings.max_level, runtime::detail::kMaxLevelRetail,
                                 runtime::detail::kMaxLevelUnlocked);
     out.master_penalty_mode = core::Clamp(settings.master_penalty_mode, 0, kMaxMasterPenaltyMode);

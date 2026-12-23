@@ -65,7 +65,7 @@ enum
     kEscapePityFloor2 = 56,
     kCritModernBonus = 5,
     kCritLuckyBonus = 15,
-    kLuckyExtraEdgePct = 5,
+    kLuckyExtraEdgePct = 3,
     kEvadeModernBonus = 4,
     kEvadeLuckyBonus = 10,
     kEvadeBonusCap = 75,
@@ -160,6 +160,7 @@ struct ActiveCombatAction
     int id = 0;
     int item_category = 0;
     bool heal_scaled_in_hook = false;
+    bool spell_crit_visual_triggered = false;
 };
 
 static RewardsLevelUpFn s_level_up_fn = nullptr;
@@ -172,6 +173,7 @@ static RewardsAbilityCategoryFn s_ability_category_fn = nullptr;
 static RewardsAbilityInfoFn s_ability_info_fn = nullptr;
 static RewardsQueueEnemySpawnFn s_queue_enemy_spawn_fn = nullptr;
 static RewardsRebuildStatsFn s_rebuild_stats_fn = nullptr;
+static RewardsSpellCritVisualFn s_spell_crit_visual_fn = nullptr;
 static bool s_reinforcements_queued_for_battle = false;
 static int s_queued_reinforcements_count = 0;
 static int s_battle_difficulty_pct = sc::kPercent;
@@ -371,6 +373,12 @@ static void NormalizeRateOptions(RewardOptions& out)
 {
     out.rng_mode = std::clamp(out.rng_mode, 0, sc::kMaxRngMode);
     out.scaling_curve = std::clamp(out.scaling_curve, 0, sc::kMaxScaleCurve);
+    out.enemy_pack_scaling =
+        std::clamp(out.enemy_pack_scaling, static_cast<int32_t>(sc::kEnemyPackOff),
+                   static_cast<int32_t>(sc::kMaxEnemyPackScaling));
+    out.boss_scaling_mode =
+        std::clamp(out.boss_scaling_mode, static_cast<int32_t>(sc::kBossScalingNative),
+                   static_cast<int32_t>(sc::kMaxBossScalingMode));
     const bool keep_zero = out.explicit_zeros != 0U;
     out.learn_rate_percent =
         (!keep_zero && out.learn_rate_percent == 0)
@@ -481,6 +489,11 @@ void Rewards_SetQueueEnemySpawnFn(RewardsQueueEnemySpawnFn fn)
 void Rewards_SetRebuildStatsFn(RewardsRebuildStatsFn fn)
 {
     s_rebuild_stats_fn = fn;
+}
+
+void Rewards_SetSpellCritVisualFn(RewardsSpellCritVisualFn fn)
+{
+    s_spell_crit_visual_fn = fn;
 }
 
 static void ClearActiveCombatAction() noexcept
@@ -641,9 +654,24 @@ static bool IsPartySlot(int slot)
     return slot >= 0 && slot < BATTLE_PARTY_CHARACTERS_COUNT;
 }
 
-static bool IsBossEncounter() noexcept
+static sc::EnemyEncounterTier ClassifyEnemyTierForSlot(int enemy_slot) noexcept
 {
-    return g_Battle.encounter != BATTLE_ENC_RANDOM;
+    uint8_t enemy_type = 0U;
+    if (enemy_slot >= 0 && enemy_slot < BATTLE_ENEMY_SLOT_COUNT)
+    {
+        enemy_type = g_BattleEnemyBattlers[enemy_slot].enemy_id.byte.type;
+    }
+    return sc::ClassifyEnemyEncounterTier(static_cast<int>(g_Battle.encounter), enemy_type,
+                                          g_Battle.boss_event_hook != nullptr);
+}
+
+static sc::EnemyEncounterTier ClassifyCombatantTier(int battler_index) noexcept
+{
+    if (battler_index < BATTLE_PARTY_CHARACTERS_COUNT || battler_index >= COMBATANT_COUNT)
+    {
+        return sc::EnemyEncounterTier::Normal;
+    }
+    return ClassifyEnemyTierForSlot(battler_index - BATTLE_PARTY_CHARACTERS_COUNT);
 }
 
 static bool IsValidCombatant(int slot)
@@ -732,24 +760,29 @@ static int32_t ExtraPlayerEdgePct() noexcept
     return s_options.rng_mode == kRngModeLucky ? kLuckyExtraEdgePct : 0;
 }
 
+static bool OverdriveScalingActive() noexcept
+{
+    return s_options.overdrive_scaling != 0U;
+}
+
 static int32_t ComebackBonusForSlot(int slot)
 {
-    if (ActiveScaleCurve() == sc::ScaleCurve::Classic || !IsPartySlot(slot))
+    if (!IsPartySlot(slot))
     {
         return 0;
     }
     return sc::EvalComebackBonusPct(g_Game.members[slot].chr.hp,
-                                    g_Game.members[slot].chr.stats.max_hp, true,
-                                    ActiveScaleCurve());
+                                    g_Game.members[slot].chr.stats.max_hp, true, ActiveScaleCurve(),
+                                    OverdriveScalingActive());
 }
 
 static int64_t ScaleCombatValue(int64_t value, int64_t raw_stat, int64_t soft_cap, int64_t divisor,
                                 int32_t setting_pct, bool is_party, int64_t ceiling,
                                 int32_t comeback_pct = 0)
 {
-    const int64_t total_pct =
-        sc::ScaleCombatPercentWithCurve(raw_stat, soft_cap, divisor, setting_pct, is_party,
-                                        ActiveScaleCurve(), ExtraPlayerEdgePct(), comeback_pct);
+    const int64_t total_pct = sc::ScaleCombatPercentWithCurve(
+        raw_stat, soft_cap, divisor, setting_pct, is_party, ActiveScaleCurve(),
+        ExtraPlayerEdgePct(), comeback_pct, 1, OverdriveScalingActive());
     return sc::ScalePercentRoundPositive(value, total_pct, ceiling);
 }
 
@@ -1227,11 +1260,13 @@ static void MaybeQueueScalingReinforcements(int slot)
 {
     if (s_reinforcements_queued_for_battle || s_queue_enemy_spawn_fn == nullptr ||
         (s_options.monster_level_scaling <= sc::kAreaScalingOff &&
-         s_options.world_tier <= sc::kWorldTierNeutral))
+         s_options.world_tier <= sc::kWorldTierNeutral &&
+         s_options.enemy_pack_scaling <= sc::kEnemyPackOff))
     {
         return;
     }
-    if (g_Battle.encounter != BATTLE_ENC_RANDOM)
+    if (g_Battle.encounter != BATTLE_ENC_RANDOM ||
+        ClassifyEnemyTierForSlot(slot) != sc::EnemyEncounterTier::Normal)
     {
         s_reinforcements_queued_for_battle = true;
         return;
@@ -1243,7 +1278,8 @@ static void MaybeQueueScalingReinforcements(int slot)
     s_reinforcements_queued_for_battle = true;
     const int extra = sc::ComputeScalingReinforcementCount(
         s_options.monster_level_scaling, s_options.monster_level_offset,
-        s_options.monster_level_target, PartyAverageLevel(), s_options.world_tier);
+        s_options.monster_level_target, PartyAverageLevel(), s_options.world_tier,
+        s_options.enemy_pack_scaling);
     if (extra <= 0)
     {
         return;
@@ -1301,6 +1337,18 @@ static int64_t HandleEnemyLevelHook(int64_t value, va_list context)
     const int native_level = (int)value;
     const int base_level = EnemyNativeLevelBaseline(slot, native_level);
     if (base_level < 0)
+    {
+        if (slot >= 0 && slot < BATTLE_ENEMY_SLOT_COUNT)
+        {
+            s_enemy_native_level[slot] = 0;
+            s_enemy_effective_level[slot] = 0;
+        }
+        return value;
+    }
+    const sc::EnemyEncounterTier level_tier = ClassifyEnemyTierForSlot(slot);
+    if (level_tier == sc::EnemyEncounterTier::ScriptedEvent ||
+        (sc::IsBossEncounterTier(level_tier) &&
+         s_options.boss_scaling_mode == sc::kBossScalingNative))
     {
         if (slot >= 0 && slot < BATTLE_ENEMY_SLOT_COUNT)
         {
@@ -1373,6 +1421,11 @@ static int64_t HandleEnemyStatHook(int64_t value, va_list context)
     {
         return value;
     }
+    const sc::EnemyEncounterTier tier = ClassifyEnemyTierForSlot(slot);
+    if (tier == sc::EnemyEncounterTier::ScriptedEvent)
+    {
+        return value;
+    }
     return sc::ScaleEnemyStat({
         .value = value,
         .kind = *kind,
@@ -1381,7 +1434,10 @@ static int64_t HandleEnemyStatHook(int64_t value, va_list context)
         .world_tier = s_options.world_tier,
         .curve = ActiveScaleCurve(),
         .at_sentinel = IsEnemyStatAtSentinel(stat, value),
-        .is_boss = IsBossEncounter(),
+        .is_boss = sc::IsBossEncounterTier(tier),
+        .tier = tier,
+        .boss_scaling_mode = s_options.boss_scaling_mode,
+        .overdrive_scaling = OverdriveScalingActive(),
     });
 }
 
@@ -1402,7 +1458,20 @@ static int64_t HandleEnemyExpHook(int64_t value, va_list context)
     {
         return value;
     }
+    const sc::EnemyEncounterTier level_tier = ClassifyEnemyTierForSlot(slot);
+    if (level_tier == sc::EnemyEncounterTier::ScriptedEvent ||
+        (sc::IsBossEncounterTier(level_tier) &&
+         s_options.boss_scaling_mode == sc::kBossScalingNative))
+    {
+        if (slot >= 0 && slot < BATTLE_ENEMY_SLOT_COUNT)
+        {
+            s_enemy_native_level[slot] = 0;
+            s_enemy_effective_level[slot] = 0;
+        }
+        return value;
+    }
     const int effective = EffectiveEnemyLevel(base_level);
+    const sc::EnemyEncounterTier tier = ClassifyEnemyTierForSlot(slot);
     return sc::ScaleReward({
         .kind = sc::RewardKind::EnemyExp,
         .value = value,
@@ -1412,7 +1481,9 @@ static int64_t HandleEnemyExpHook(int64_t value, va_list context)
         .world_tier = s_options.world_tier,
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
-        .is_boss = IsBossEncounter(),
+        .is_boss = sc::IsBossEncounterTier(tier),
+        .tier = tier,
+        .boss_scaling_mode = s_options.boss_scaling_mode,
     });
 }
 
@@ -2194,6 +2265,7 @@ static int64_t HandleDamageHook(int64_t value, va_list context)
         .defender = def.ToStatBlock(),
         .skill_pwr_scaling = s_options.skill_pwr_scaling,
         .is_party = atk.is_party,
+        .overdrive_scaling = OverdriveScalingActive(),
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
         .comeback_pct = ComebackBonusForSlot(attacker),
@@ -2330,6 +2402,7 @@ static sc::HealScaleRequest MakeHealRequest(int64_t value, int caster, int targe
     const sc::CombatantSnapshot atk = SnapshotCombatant(caster);
     const sc::CombatantSnapshot def = SnapshotCombatant(target);
     const std::optional<ScaledEnemyLevel> enemy = QueryScaledEnemy(caster);
+    const sc::EnemyEncounterTier tier = ClassifyCombatantTier(caster);
     return sc::HealScaleRequest{
         .value = value,
         .caster_int = atk.intelligence,
@@ -2340,7 +2413,10 @@ static sc::HealScaleRequest MakeHealRequest(int64_t value, int caster, int targe
         .enemy_effective_level = enemy.has_value() ? enemy->effective_level : 0,
         .world_tier = s_options.world_tier,
         .is_party = atk.is_party,
-        .is_boss = IsBossEncounter(),
+        .is_boss = sc::IsBossEncounterTier(tier),
+        .tier = tier,
+        .boss_scaling_mode = s_options.boss_scaling_mode,
+        .overdrive_scaling = OverdriveScalingActive(),
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
         .comeback_pct = ComebackBonusForSlot(caster),
@@ -2365,6 +2441,7 @@ static sc::ItemScaleRequest MakeItemRequest(int64_t value, sc::ItemEffectKind ki
         .enemy_base_level = enemy.has_value() ? enemy->base_level : 0,
         .enemy_effective_level = enemy.has_value() ? enemy->effective_level : 0,
         .is_party = atk.is_party,
+        .overdrive_scaling = OverdriveScalingActive(),
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
         .comeback_pct = ComebackBonusForSlot(actor),
@@ -2449,11 +2526,17 @@ static int64_t MaybeApplySpellCrit(int64_t scaled, sc::AbilityScaleCategory cate
         .is_party = atk.is_party,
         .curve = ActiveScaleCurve(),
         .rng_bonus_pct = SpellCritRngBonusPct(),
+        .overdrive_scaling = OverdriveScalingActive(),
     });
     if (chance >= sc::kPercent ||
         (chance > 0 && NextSpellCritRoll(actor, target) < static_cast<uint64_t>(chance)))
     {
         s_last_hit_spell_crit = true;
+        if (!s_active_action.spell_crit_visual_triggered && s_spell_crit_visual_fn != nullptr)
+        {
+            s_active_action.spell_crit_visual_triggered = true;
+            s_spell_crit_visual_fn(actor);
+        }
         return sc::ApplySpellCritDamage(scaled);
     }
     return scaled;
@@ -2479,6 +2562,7 @@ static int64_t ApplyAbilityHitHpScaling(int64_t value, int actor, int target) no
                                           ? SnapshotCombatant(target)
                                           : sc::CombatantSnapshot{};
     const std::optional<ScaledEnemyLevel> enemy = QueryScaledEnemy(actor);
+    const sc::EnemyEncounterTier tier = ClassifyCombatantTier(actor);
     const int64_t scaled = sc::ScaleAbilityDamage({
         .value = value,
         .category = category,
@@ -2492,7 +2576,10 @@ static int64_t ApplyAbilityHitHpScaling(int64_t value, int actor, int target) no
         .enemy_effective_level = enemy.has_value() ? enemy->effective_level : 0,
         .world_tier = s_options.world_tier,
         .is_party = atk.is_party,
-        .is_boss = IsBossEncounter(),
+        .is_boss = sc::IsBossEncounterTier(tier),
+        .tier = tier,
+        .boss_scaling_mode = s_options.boss_scaling_mode,
+        .overdrive_scaling = OverdriveScalingActive(),
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
         .comeback_pct = ComebackBonusForSlot(actor),
@@ -2538,6 +2625,7 @@ static int64_t HandleHitApHook(int64_t value, va_list context)
                                           ? SnapshotCombatant(target)
                                           : sc::CombatantSnapshot{};
     const std::optional<ScaledEnemyLevel> enemy = QueryScaledEnemy(actor);
+    const sc::EnemyEncounterTier tier = ClassifyCombatantTier(actor);
     return sc::ScaleAbilityDamage({
         .value = value,
         .category = sc::AbilityScaleCategory::DrainAp,
@@ -2548,7 +2636,10 @@ static int64_t HandleHitApHook(int64_t value, va_list context)
         .enemy_effective_level = enemy.has_value() ? enemy->effective_level : 0,
         .world_tier = s_options.world_tier,
         .is_party = atk.is_party,
-        .is_boss = IsBossEncounter(),
+        .is_boss = sc::IsBossEncounterTier(tier),
+        .tier = tier,
+        .boss_scaling_mode = s_options.boss_scaling_mode,
+        .overdrive_scaling = OverdriveScalingActive(),
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
         .comeback_pct = ComebackBonusForSlot(actor),
@@ -2570,19 +2661,23 @@ static int64_t HandleHealAmountHook(int64_t value, va_list context)
 
 static int64_t ScaleCritByAgility(int64_t value, int slot)
 {
+    // Never grant free crits to enemies/attacks with zero base crit chance.
+    if (value <= 0)
+    {
+        return 0;
+    }
     const Stats* stats = BattlerStatsFor(slot);
     if (stats == nullptr)
     {
         return value;
     }
-    const int64_t eff_agi =
-        sc::EvalEffectiveStat(stats->agility, kCritAgiSoftCap, ActiveScaleCurve());
-    const int64_t mag = std::abs(static_cast<int64_t>(s_options.crit_agi_scaling));
-    constexpr int64_t kHalfDiv = kCritAgiDivisor / 2;
-    const int64_t delta =
-        (eff_agi > 0 && mag > 0 && eff_agi > (std::numeric_limits<int64_t>::max() - kHalfDiv) / mag)
-            ? (std::numeric_limits<int64_t>::max() / 4)
-            : ((eff_agi * mag + kHalfDiv) / kCritAgiDivisor);
+    const auto eff_agi = static_cast<double>(
+        sc::EvalEffectiveStat(stats->agility, kCritAgiSoftCap, ActiveScaleCurve()));
+    const double mag_factor = std::min(std::abs(static_cast<double>(s_options.crit_agi_scaling)) /
+                                           static_cast<double>(sc::kPercent),
+                                       sc::kMaxSettingFactorForHyperbolic);
+    const int64_t delta = std::llround(
+        sc::EvalHyperbolicCap(eff_agi, sc::kCritAgiMaxBonusPct, sc::kCritAgiHalfK) * mag_factor);
     const int64_t symmetric = s_options.crit_agi_scaling > 0 ? (value + delta) : (value - delta);
     if (symmetric <= 0)
     {
@@ -2655,8 +2750,13 @@ static int64_t HandleTurnSpeedHook(int64_t value, va_list context)
     {
         return value;
     }
-    return ScaleCombatValue(value, stats->agility, kTurnSpeedAgiSoftCap, kTurnSpeedDivisor,
-                            s_options.turn_speed_scaling, IsPartySlot(index), sc::kBattleStatCap);
+    return sc::ScalePercentRoundPositive(
+        value,
+        sc::EvalBoundedStatBonusPct(stats->agility, kTurnSpeedAgiSoftCap, sc::kTurnSpeedMaxBonusPct,
+                                    sc::kTurnSpeedHalfK, s_options.turn_speed_scaling,
+                                    IsPartySlot(index), ActiveScaleCurve(), ExtraPlayerEdgePct(), 0,
+                                    OverdriveScalingActive()),
+        sc::kBattleStatCap);
 }
 
 static int64_t HandleFishingLureKeepHook(int64_t value, va_list context)
@@ -2775,6 +2875,14 @@ static int64_t StepCombatPoolRegen(int slot, bool is_hp, int64_t value)
         return value;
     }
     const bool is_party = IsPartySlot(slot);
+    constexpr int kDragonRevertMode = 6;
+    constexpr int kDragonRevertStep = 4;
+    if (!is_hp && is_party && g_Game.members[slot].header.mode == kDragonRevertMode &&
+        g_Game.members[slot].header.step == kDragonRevertStep)
+    {
+        s_battle_ap_regen_acc[slot] = 0U;
+        return value;
+    }
     const CombatPoolState pool = CombatPoolCurrentAndMax(slot, is_party, is_hp, *stats);
     uint64_t& acc = is_hp ? s_battle_hp_regen_acc[slot] : s_battle_ap_regen_acc[slot];
     if (pool.hp == 0U || pool.max_val == 0U || pool.max_val >= pool.sentinel)
@@ -3179,7 +3287,8 @@ static void HandleEnemySpawnEvent(va_list context)
 {
     const int slot = va_arg(context, int);
     if ((s_options.monster_level_scaling <= sc::kAreaScalingOff &&
-         s_options.world_tier == sc::kWorldTierNeutral) ||
+         s_options.world_tier == sc::kWorldTierNeutral &&
+         s_options.enemy_pack_scaling <= sc::kEnemyPackOff) ||
         slot < 0 || slot >= BATTLE_ENEMY_SLOT_COUNT)
     {
         return;
@@ -3194,6 +3303,7 @@ static void HandleEnemySpawnEvent(va_list context)
     {
         return;
     }
+    const sc::EnemyEncounterTier tier = ClassifyEnemyTierForSlot(slot);
     g_BattleEnemyBattlers[slot].zenny = static_cast<uint16_t>(sc::ScaleReward({
         .kind = sc::RewardKind::EnemyZenny,
         .value = zenny,
@@ -3202,6 +3312,9 @@ static void HandleEnemySpawnEvent(va_list context)
         .world_tier = s_options.world_tier,
         .curve = ActiveScaleCurve(),
         .extra_edge_pct = ExtraPlayerEdgePct(),
+        .is_boss = sc::IsBossEncounterTier(tier),
+        .tier = tier,
+        .boss_scaling_mode = s_options.boss_scaling_mode,
     }));
 }
 

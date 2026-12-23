@@ -14,14 +14,14 @@ void main()
 
     float gapX = smoothstep(0.0, 0.12, cell.x) * smoothstep(1.0, 0.88, cell.x);
     float gapY = smoothstep(0.0, 0.14, cell.y) * smoothstep(1.0, 0.86, cell.y);
-    float grid = mix(0.76, 1.0, gapX * gapY);
+    float grid = mix(0.84, 1.04, gapX * gapY);
 
     vec3 sub = vec3(
         smoothstep(0.0, 0.08, cell.x) * smoothstep(0.42, 0.30, cell.x),
         smoothstep(0.28, 0.38, cell.x) * smoothstep(0.74, 0.62, cell.x),
         smoothstep(0.60, 0.70, cell.x) * smoothstep(1.0, 0.90, cell.x));
-    vec3 triad = mix(vec3(0.84), vec3(1.16), sub);
+    vec3 triad = mix(vec3(0.92), vec3(1.14), sub);
 
-    vec3 outCol = pow(clamp(color, 0.0, 1.0), vec3(1.05)) * grid * triad;
+    vec3 outCol = clamp(color, 0.0, 1.0) * grid * triad;
     FragColor = vec4(clamp(outCol, 0.0, 1.0), 1.0);
 }

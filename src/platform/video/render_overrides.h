@@ -80,6 +80,7 @@ struct RenderAtmosphereOverride
     std::optional<bool> mist = std::nullopt;
     std::optional<bool> scene_detail = std::nullopt;
     std::optional<std::array<int, 4>> glow_colors = std::nullopt;
+    bool builtin_only = false;
 
     [[nodiscard]] bool Empty() const noexcept;
     void MergeFrom(const RenderAtmosphereOverride& patch) noexcept;

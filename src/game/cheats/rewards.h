@@ -31,6 +31,9 @@ extern "C"
         int32_t escape_rate_percent;
         int32_t rng_mode;
         int32_t scaling_curve;
+        int32_t enemy_pack_scaling;
+        int32_t boss_scaling_mode;
+        uint8_t overdrive_scaling;
         int32_t max_level;
         int32_t master_penalty_mode;
         int32_t master_level_mode;
@@ -77,6 +80,7 @@ extern "C"
     typedef bool (*RewardsAbilityInfoFn)(int ability_id, CalcAbilityInfo* out);
     typedef void (*RewardsQueueEnemySpawnFn)(uint16_t enemy_index, int32_t x, int32_t y);
     typedef void (*RewardsRebuildStatsFn)(Character* target);
+    typedef void (*RewardsSpellCritVisualFn)(int actor);
 
     typedef struct ReinforcementFootprint
     {
@@ -147,6 +151,7 @@ extern "C"
     void Rewards_SetAbilityInfoFn(RewardsAbilityInfoFn fn);
     void Rewards_SetQueueEnemySpawnFn(RewardsQueueEnemySpawnFn fn);
     void Rewards_SetRebuildStatsFn(RewardsRebuildStatsFn fn);
+    void Rewards_SetSpellCritVisualFn(RewardsSpellCritVisualFn fn);
     void Rewards_ResetRuntime(void);
     bool Rewards_ConsumeLastSpellCrit(void);
     int64_t Rewards_MasterLevels(int64_t required);

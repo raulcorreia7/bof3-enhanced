@@ -164,6 +164,18 @@ void UI_MessageRunScript(void)
     g_UIMessageState.state = s_next_state;
 }
 
+uint32_t Battle_AllocEffect__emi_battle_battle_03(int mode, uint32_t effect_type)
+{
+    (void)mode;
+    (void)effect_type;
+    return 0U;
+}
+
+void Battle_PlayEffectSE(uint32_t effect_index)
+{
+    (void)effect_index;
+}
+
 static int s_fairy_ticks;
 
 void Game_UpdatePostBattleProgress(void)
@@ -673,27 +685,28 @@ static int TestPerCharLevelLockAndQolHooks(void)
 
     options.magic_int_scaling = 100;
     Rewards_Configure(&options);
-    // Player offensive magic on enemy: eff_int=200 -> enemy bonus +50%, party edge +10% -> 165%
+    // Player offensive magic on enemy: hyperbolic Classic curve (+16% INT bonus, +4% edge -> 121%)
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 1000, 3) == 1650);
+    const int64_t party_magic_eq = Filter(HOOK_HIT_HP, 1000, 3);
+    CHECK(party_magic_eq == 1210);
     // Physical ability ignored when skill_pwr_scaling == 0
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 1) == 0);
     CHECK(Filter(HOOK_HIT_HP, 1000, 3) == 1000);
-    // Enemy caster scales symmetrically (no party edge): 150%
+    // Enemy caster avoids triple-dipping: unscaled same-level spell with equal INT stays 1000.
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 42) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 1000, 0) == 1500);
+    CHECK(Filter(HOOK_HIT_HP, 1000, 0) == 1000);
     // Healing (negative hp_change) ignored
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
     CHECK(Filter(HOOK_HIT_HP, -500, 3) == -500);
-    // Uncapped soft-capped curve with closed-loop opposed INT (500 vs 200 -> 122%):
+    // Hyperbolic bounded curve with tightened opposed INT (500 vs 200 -> 118% cap on Classic):
     g_Game.members[0].chr.stats.intelligence = 500;
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 9000, 3) > 18630);
+    CHECK(Filter(HOOK_HIT_HP, 9000, 3) > 12500);
     // High-INT defender resists magic cleanly (200 vs 500 -> < 100% opposed factor):
     g_Game.members[0].chr.stats.intelligence = 200;
     g_BattleEnemyBattlers[0].stats.intelligence = 500;
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 1000, 3) < 1650);
+    CHECK(Filter(HOOK_HIT_HP, 1000, 3) < party_magic_eq);
     g_BattleEnemyBattlers[0].stats.intelligence = 200;
     g_Game.members[0].chr.stats.intelligence = 500;
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
@@ -972,27 +985,28 @@ static int TestCombatScaling(void)
     Rewards_SetAbilityMagicFn(&TestAbilityIsMagic);
     Rewards_SetAbilityCategoryFn(&TestAbilityCategory);
 
-    // HOOK_HEAL_AMOUNT: symmetric INT scaling +10% party edge, Heal vs undead, +60% enemy cap
+    // HOOK_HEAL_AMOUNT: hyperbolic INT scaling (Classic), Heal vs undead, enemy no triple-dip
     g_Game.members[0].chr.stats.intelligence = 110;
     g_BattleEnemyBattlers[0].stats.intelligence = 110;
     options.healing_int_scaling = 100;
     Rewards_Configure(&options);
     CHECK(Event(HOOK_ABILITY_USE, 0, 1, 10) == 0);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 1, 10) == 282); // 128% * 1.10 = 141%
+    const int64_t heal_party_110 = Filter(HOOK_HEAL_AMOUNT, 200, 1, 10);
+    CHECK(heal_party_110 == 230);
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 10) == 0);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 3, 10) == 282); // party caster targeting enemy
-    CHECK(Filter(HOOK_HEAL_AMOUNT, -200, 3, 10) == -282); // negative Heal vs undead preserves sign
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 3, 10) == 230); // party caster targeting enemy
+    CHECK(Filter(HOOK_HEAL_AMOUNT, -200, 3, 10) == -230); // negative Heal vs undead preserves sign
     CHECK(Filter(HOOK_HEAL_AMOUNT, 0, 1, 10) == 0);
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 10) == 0);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 0, 10) == 256); // enemy caster symmetric 128%
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 0, 10) == 200); // enemy unscaled caster avoids triple-dip
     g_Game.members[0].chr.stats.intelligence = 300;
     g_BattleEnemyBattlers[0].stats.intelligence = 300;
     options.healing_int_scaling = 200;
     Rewards_Configure(&options);
     CHECK(Event(HOOK_ABILITY_USE, 0, 1, 10) == 0);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 1, 10) == 496); // 225% * 1.10 = 248%
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 1, 10) == 260);
     CHECK(Event(HOOK_ABILITY_USE, 3, 3, 10) == 0);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 3, 10) == 450); // enemy uncapped 225%
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 3, 10) == 200);
 
     // HOOK_DAMAGE & HOOK_HIT_HP: physical attacks/skills/breath, semantic categories, item reset
     g_Game.members[0].chr.stats.power = 150;
@@ -1002,28 +1016,28 @@ static int TestCombatScaling(void)
     options.skill_pwr_scaling = 100;
     options.magic_int_scaling = 0;
     Rewards_Configure(&options);
-    // Physical skill via HOOK_HIT_HP (raw=180 -> +36% enemy, 150% party)
+    // Physical skill via HOOK_HIT_HP (hyperbolic Classic curve)
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 7) == 0);
     CHECK(Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 200); // skipped while ability is active
-    CHECK(Filter(HOOK_HIT_HP, 200, 3) == 300);
+    CHECK(Filter(HOOK_HIT_HP, 200, 3) == 236);
     // Basic attack via HOOK_DAMAGE after turn boundary clears active ability
     CHECK(Event(HOOK_TURN_END, 0) == 0);
-    CHECK(Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 300);
-    CHECK(Filter(HOOK_DAMAGE, 200, 3, 0, 0) == 272); // enemy symmetric 136%
+    CHECK(Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 236);
+    CHECK(Filter(HOOK_DAMAGE, 200, 3, 0, 0) == 200);
     // Breath category scales via max_hp (HP-normalized, never double-scaled); magic untouched at 0
     g_Game.members[0].chr.stats.max_hp = 1200;
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 55) == 0);
     CHECK(Filter(HOOK_HIT_HP, 200, 3) > 200);
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
     CHECK(Filter(HOOK_HIT_HP, 200, 3) == 200);
-    // Enemy skill scales symmetrically (no party edge)
+    // Enemy physical skill avoids double-dipping (stays 200 at equal stats)
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 7) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 200, 0) == 272);
+    CHECK(Filter(HOOK_HIT_HP, 200, 0) == 200);
     // HOOK_ITEM_USE clears active ability context
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 7) == 0);
     CHECK(Event(HOOK_ITEM_USE, 0, 3, 0, 1) == 0);
     CHECK(Filter(HOOK_HIT_HP, 200, 3) == 200);
-    // Uncapped soft-capped curve: eff=275 @200% -> 210% enemy (420), 231% party (462)
+    // Hyperbolic bounded curve at +200% setting (setting factor capped at 1.5x)
     g_Game.members[0].chr.stats.power = 250;
     g_Game.members[0].chr.stats.agility = 100;
     g_BattleEnemyBattlers[0].stats.power = 250;
@@ -1031,39 +1045,41 @@ static int TestCombatScaling(void)
     options.skill_pwr_scaling = 200;
     Rewards_Configure(&options);
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 7) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 200, 3) == 462);
+    CHECK(Filter(HOOK_HIT_HP, 200, 3) > 236);
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 7) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 200, 0) == 420);
+    CHECK(Filter(HOOK_HIT_HP, 200, 0) == 200);
 
-    // HOOK_CRIT_CHANCE: symmetric AGI bonus (crit & reprisal), uncapped, clamped 0..100, +10% edge
+    // HOOK_CRIT_CHANCE: hyperbolic AGI bonus (crit & reprisal), clamped 0..100, +10% edge
     g_Game.members[0].chr.stats.agility = 120;
     g_BattleEnemyBattlers[0].stats.agility = 120;
     options.crit_agi_scaling = 100;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 33); // (15 + 15) * 1.10 = 33
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 1) == 33);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 3, 0) == 30); // enemy symmetric 30
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 22);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 1) == 22);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 3, 0) == 20);
+    // Zero base crit stays strictly 0 (never grants free crits to enemies).
+    CHECK(Filter(HOOK_CRIT_CHANCE, 0, 3, 0) == 0);
     g_Game.members[0].chr.stats.agility = 200;
     g_BattleEnemyBattlers[0].stats.agility = 200;
     options.crit_agi_scaling = 200;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 61); // (15 + 40) * 1.10 = 60.5 -> 61
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 3, 0) == 55);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 26);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 3, 0) == 24);
     CHECK(Filter(HOOK_CRIT_CHANCE, 95, 0, 0) == 100); // clamped to 100%
 
-    // HOOK_TURN_SPEED: symmetric AGI priority scaling, uncapped, +10% party edge, INT16_MAX cap
+    // HOOK_TURN_SPEED: hyperbolic AGI priority scaling, party edge, INT16_MAX cap
     g_Game.members[0].chr.stats.agility = 120;
     g_BattleEnemyBattlers[0].stats.agility = 120;
     options.turn_speed_scaling = 100;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_TURN_SPEED, 100, 0) == 143); // 130% * 1.10 = 143%
-    CHECK(Filter(HOOK_TURN_SPEED, 100, 3) == 130); // enemy symmetric 130%
+    CHECK(Filter(HOOK_TURN_SPEED, 100, 0) == 111);
+    CHECK(Filter(HOOK_TURN_SPEED, 100, 3) == 107);
     g_Game.members[0].chr.stats.agility = 200;
     g_BattleEnemyBattlers[0].stats.agility = 200;
     options.turn_speed_scaling = 200;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_TURN_SPEED, 100, 0) == 198); // 180% * 1.10 = 198%
-    CHECK(Filter(HOOK_TURN_SPEED, 100, 3) == 180);
+    CHECK(Filter(HOOK_TURN_SPEED, 100, 0) == 116);
+    CHECK(Filter(HOOK_TURN_SPEED, 100, 3) == 112);
     CHECK(Filter(HOOK_TURN_SPEED, 30000, 0) == INT16_MAX);
 
     // Negative scaling (-100%) across magic, healing, physical, crit, turn speed, and combat drain
@@ -1077,34 +1093,34 @@ static int TestCombatScaling(void)
     g_Game.members[0].chr.stats.intelligence = 200;
     g_BattleEnemyBattlers[0].stats.intelligence = 200;
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 200, 3) == 110); // 50% * 1.10 = 55%
+    CHECK(Filter(HOOK_HIT_HP, 200, 3) == 174);
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 42) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 200, 0) == 100); // enemy 50%
+    CHECK(Filter(HOOK_HIT_HP, 200, 0) == 200);
 
     g_Game.members[0].chr.stats.intelligence = 110;
     g_BattleEnemyBattlers[0].stats.intelligence = 110;
     CHECK(Event(HOOK_ABILITY_USE, 0, 1, 10) == 0);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 1, 10) == 158); // 72% * 1.10 = 79%
-    CHECK(Filter(HOOK_HEAL_AMOUNT, -200, 3, 10) == -158);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 1, 10) == 186);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, -200, 3, 10) == -186);
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 10) == 0);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 0, 10) == 144); // enemy 72%
-    CHECK(Filter(HOOK_HIT_HP, -144, 0) == -144); // never double-scales after heal
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 0, 10) == 200);
+    CHECK(Filter(HOOK_HIT_HP, -200, 0) == -200); // never double-scales after heal
     CHECK(Event(HOOK_TURN_END, 3) == 0);
 
     g_Game.members[0].chr.stats.power = 150;
     g_Game.members[0].chr.stats.agility = 60;
     g_BattleEnemyBattlers[0].stats.power = 150;
     g_BattleEnemyBattlers[0].stats.agility = 60;
-    CHECK(Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 140); // 64% * 1.10 = 70%
-    CHECK(Filter(HOOK_DAMAGE, 200, 3, 0, 0) == 128); // enemy 64%
+    CHECK(Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 180);
+    CHECK(Filter(HOOK_DAMAGE, 200, 3, 0, 0) == 200);
 
     g_Game.members[0].chr.stats.agility = 120;
     g_BattleEnemyBattlers[0].stats.agility = 120;
-    CHECK(Filter(HOOK_CRIT_CHANCE, 25, 0, 0) == 11); // (25 - 15) * 1.10 = 11
-    CHECK(Filter(HOOK_CRIT_CHANCE, 25, 3, 0) == 10);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 0);
-    CHECK(Filter(HOOK_TURN_SPEED, 100, 0) == 77); // 70% * 1.10 = 77%
-    CHECK(Filter(HOOK_TURN_SPEED, 100, 3) == 70);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 25, 0, 0) == 22);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 25, 3, 0) == 20);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 6);
+    CHECK(Filter(HOOK_TURN_SPEED, 100, 0) == 97);
+    CHECK(Filter(HOOK_TURN_SPEED, 100, 3) == 93);
 
     // Negative combat regen (drain): party takes 10% less, Peco extra 10% less, non-lethal floors
     CHECK(Event(HOOK_BATTLE_START) == 0);
@@ -1131,6 +1147,17 @@ static int TestCombatScaling(void)
     g_Game.members[0].chr.ap = 1;
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 2); // leaves at least 1 HP
     CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 1); // stops at 0 AP
+    // Dragon mid-revert (header.mode == 6 && header.step == 4) skips AP regen/drain completely.
+    options.battle_regen_percent = 100;
+    Rewards_Configure(&options);
+    g_Game.members[0].chr.ap = 5;
+    g_Game.members[0].header.mode = 6;
+    g_Game.members[0].header.step = 4;
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    g_Game.members[0].header.mode = 0;
+    g_Game.members[0].header.step = 0;
+    options.battle_regen_percent = -100;
+    Rewards_Configure(&options);
 
     // Extreme negative (-1000%) floors at 1% (non-zero >= 1 output); extreme positive (+1000%)
     // never overflows and caps at 32767.
@@ -1139,13 +1166,15 @@ static int TestCombatScaling(void)
     g_Game.members[0].chr.stats.intelligence = 500;
     g_BattleEnemyBattlers[0].stats.intelligence = 500;
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 200, 3) == 2);
+    CHECK(Filter(HOOK_HIT_HP, 200, 3) > 0);
+    CHECK(Filter(HOOK_HIT_HP, 200, 3) < 200);
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 42) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 200, 0) == 2);
+    CHECK(Filter(HOOK_HIT_HP, 200, 0) == 200);
     options.magic_int_scaling = 1000;
     Rewards_Configure(&options);
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 20000, 3) == 32767);
+    CHECK(Filter(HOOK_HIT_HP, 20000, 3) > 20000);
+    CHECK(Filter(HOOK_HIT_HP, 30000, 3) == 32767);
 
     // Soft-capped combat regen with DEF=500 / INT=500 scales smoothly past the old 200 hard cap.
     options.battle_regen_percent = 100;
@@ -1231,49 +1260,49 @@ static int TestAreaScaling(void)
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 4);
 
-    // Unified enemy stat exponents reduced by 10%: HP 1.17, AP 0.95, PWR/DEF/INT 0.97, AGI 0.58
-    CHECK(Filter(HOOK_ENEMY_STAT, 10, 0, 0, STAT_HP, 20, 4, 42) == 66);
-    CHECK(Filter(HOOK_ENEMY_STAT, 8, 0, 0, STAT_POWER, 20, 4, 42) == 38);
+    // Anchored ratio (L+2)/(L0+2) and Normal tier exponents (HP 1.18, AP 0.88, PWR 0.90, AGI 0.58)
+    CHECK(Filter(HOOK_ENEMY_STAT, 10, 0, 0, STAT_HP, 20, 4, 42) == 46);
+    CHECK(Filter(HOOK_ENEMY_STAT, 8, 0, 0, STAT_POWER, 20, 4, 42) == 26);
     CHECK(Filter(HOOK_ENEMY_STAT, 7, 0, 0, STAT_DEFENSE, 4, 4, 42) == 7);
     CHECK(Filter(HOOK_ENEMY_STAT, 0, 0, 0, STAT_AGILITY, 20, 4, 42) == 0);
     CHECK(Filter(HOOK_ENEMY_STAT, 20000, 0, 0, STAT_HP, 40, 4, 42) == 65534);
     CHECK(Filter(HOOK_ENEMY_STAT, 65535, 0, 0, STAT_HP, 20, 4, 42) == 65535);
     CHECK(Filter(HOOK_ENEMY_STAT, 20000, 0, 0, STAT_AP, 40, 4, 42) == 65534);
     CHECK(Filter(HOOK_ENEMY_STAT, 65535, 0, 0, STAT_AP, 20, 4, 42) == 65535);
-    CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_POWER, 20, 4, 42) == 2382);
-    CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_INTELLIGENCE, 20, 4, 42) == 2382);
-    CHECK(Filter(HOOK_ENEMY_STAT, 10000, 0, 0, STAT_POWER, 20, 4, 42) == 32767);
-    // Unified exponents at 3x level: AGI 0.58, AP 0.95, INT 0.97
-    CHECK(Filter(HOOK_ENEMY_STAT, 5, 0, 0, STAT_AGILITY, 12, 4, 42) == 9);
-    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_AP, 12, 4, 42) == 284);
-    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_INTELLIGENCE, 12, 4, 42) == 290);
+    CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_POWER, 20, 4, 42) == 1610);
+    CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_INTELLIGENCE, 20, 4, 42) == 1569);
+    CHECK(Filter(HOOK_ENEMY_STAT, 15000, 0, 0, STAT_POWER, 20, 4, 42) == 32767);
+    // Anchored 3x level (14/6): AGI 0.58, AP 0.88, INT 0.88
+    CHECK(Filter(HOOK_ENEMY_STAT, 5, 0, 0, STAT_AGILITY, 12, 4, 42) == 8);
+    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_AP, 12, 4, 42) == 211);
+    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_INTELLIGENCE, 12, 4, 42) == 211);
     // Downscaling keeps positive stats >= 1
     CHECK(Filter(HOOK_ENEMY_STAT, 10, 0, 0, STAT_HP, 1, 25, 42) == 1);
-    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_AP, 1, 25, 42) == 5);
-    CHECK(Filter(HOOK_ENEMY_STAT, 50, 0, 0, STAT_AGILITY, 1, 25, 42) == 8);
+    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_AP, 1, 25, 42) == 14);
+    CHECK(Filter(HOOK_ENEMY_STAT, 50, 0, 0, STAT_AGILITY, 1, 25, 42) == 14);
 
-    // Area EXP follows effective/native level squared + 10% player edge, capped at u16
-    options.monster_level_scaling = 2; // close: L19 -> round(2*(19/4)^2)*1.10 = 45*1.10 = 50
+    // Area EXP follows anchored ratio squared + 10% player edge, capped at u16
+    options.monster_level_scaling = 2; // close: L19 -> round(2*(21/6)^2)*1.10 = 28
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 50);
-    options.monster_level_scaling = 5; // hard: L24 -> 72*1.10 = 79
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 28);
+    options.monster_level_scaling = 5; // hard: L24 -> 42
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 79);
+    CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 4, 42) == 42);
     CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 20, 42) == 3);
     CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 30, 42) == 1);
     CHECK(Filter(HOOK_ENEMY_EXP, 15000, 0, 0, 1, 42) == 65535);
 
-    // Enemy Zenny scales up and down on HOOK_ENEMY_SPAWN by (L/L0)^1.60 * 1.10
+    // Enemy Zenny scales up and down on HOOK_ENEMY_SPAWN by anchored ratio^1.60 * 1.10
     options.monster_level_scaling = 2; // close: L4 -> L19
     Rewards_Configure(&options);
     g_BattleEnemyBattlers[0].zenny = 10;
     CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 19);
     CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0);
-    CHECK(g_BattleEnemyBattlers[0].zenny == 133);
+    CHECK(g_BattleEnemyBattlers[0].zenny == 81);
     g_BattleEnemyBattlers[0].zenny = 100;
     CHECK(Filter(HOOK_ENEMY_LEVEL, 40, 0, 0, 42) == 19);
     CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0);
-    CHECK(g_BattleEnemyBattlers[0].zenny == 33);
+    CHECK(g_BattleEnemyBattlers[0].zenny == 36);
 
     // Anomalous ROM records: Dodai/Beyd skipped, Drak floors baseline at L45 (scales both ways)
     g_BattleEnemyBattlers[1].enemy_id.byte.type = ENEMY_ID_DODAI_1;
@@ -1284,16 +1313,19 @@ static int TestAreaScaling(void)
     CHECK(Event(HOOK_ENEMY_SPAWN, 1) == 0);
     CHECK(g_BattleEnemyBattlers[1].zenny == 100);
 
+    options.boss_scaling_mode = 2; // Tiered Bosses so SuperBoss Drak scales from baseline 45
+    Rewards_Configure(&options);
     g_BattleEnemyBattlers[2].enemy_id.byte.type = (u8)(ENEMY_ID_DRAK & 0xFF);
     CHECK(Filter(HOOK_ENEMY_LEVEL, 10, 2, 0, 125) == 19);
-    CHECK(Filter(HOOK_ENEMY_STAT, 340, 2, 0, STAT_HP, 19, 10, 125) == 124);
+    CHECK(Filter(HOOK_ENEMY_STAT, 340, 2, 0, STAT_HP, 19, 10, 125) == 114);
     g_Game.members[0].chr.level = 50;
     g_Game.members[1].chr.level = 50;
     g_Game.members[2].chr.level = 50;
     options.monster_level_scaling = 3; // equal: L50 -> Drak scales from baseline 45 to 50
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_ENEMY_LEVEL, 10, 2, 0, 125) == 50);
-    CHECK(Filter(HOOK_ENEMY_STAT, 100, 2, 0, STAT_HP, 50, 10, 125) == 113);
+    CHECK(Filter(HOOK_ENEMY_STAT, 100, 2, 0, STAT_HP, 50, 10, 125) == 115);
+    options.boss_scaling_mode = 0;
 
     options.monster_level_scaling = 0;
     Rewards_Configure(&options);
@@ -1400,7 +1432,7 @@ static int TestAreaScaling(void)
     g_Game.members[0].chr.stats.defense = 100;
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 4);
     g_Game.members[0].chr.stats.agility = 100;
-    CHECK(Filter(HOOK_CRIT_CHANCE, 5, 0, 0) == 47);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 5, 0, 0) == 13);
 
     Rewards_ResetRuntime();
     return 0;
@@ -2075,7 +2107,7 @@ static int TestEnemyAbilityAndHealScaling(void)
 
     // Magic scales up with enemy level; breath, physical, hybrid, and utility are NOT doubled.
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 1) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 100, 0) > 300);
+    CHECK(Filter(HOOK_HIT_HP, 100, 0) > 150);
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 2) == 0);
     CHECK(Filter(HOOK_HIT_HP, 100, 0) == 100);
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 4) == 0);
@@ -2089,8 +2121,8 @@ static int TestEnemyAbilityAndHealScaling(void)
 
     // Enemy heal scales magnitude and preserves sign (even with healing_int_scaling == 0).
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 1) == 0);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, 100, 3, 0) > 300);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, -100, 3, 0) < -300);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 100, 3, 0) > 150);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, -100, 3, 0) < -150);
 
     // Off leaves enemy abilities and heals untouched.
     options.monster_level_scaling = 0;

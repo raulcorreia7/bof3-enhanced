@@ -261,6 +261,12 @@ TEST_CASE("render lighting camp atmospheres clear and re-apply cleanly on toggle
     check_all_cleared();
     apply_camp();
     check_all_applied();
+    CHECK(platform::ResolveAtmosphereForArea(kCampAreas.front()).builtin_only);
+    platform::SetRenderAreaAtmosphere(
+        kCampAreas.front(), {.weather = 2, .ambient_particles = false, .environment_light = false});
+    CHECK(!platform::ResolveAtmosphereForArea(kCampAreas.front()).builtin_only);
+    CHECK(platform::ResolveAtmosphereForArea(kCampAreas.front()).weather == 2);
+    platform::ClearRenderAreaAtmosphere(kCampAreas.front());
     platform::ClearBuiltinAreaAtmosphere();
     check_all_cleared();
     apply_camp();

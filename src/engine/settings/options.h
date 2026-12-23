@@ -229,6 +229,7 @@ struct Settings
     int bloom = 0;
     int ambient_particles = 0;
     bool environment_light = false;
+    bool area_atmospheres = false;
     int water_effects = 0;
     int footstep_particles = 0;
     int day_night_cycle = 0;

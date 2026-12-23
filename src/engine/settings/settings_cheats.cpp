@@ -142,10 +142,23 @@ constexpr std::array<ChoiceOption, 4> kEscapeRateChoices = {{
     {"guaranteed", "Guaranteed", 2},
     {"pity", "Smart Pity", 3},
 }};
-constexpr std::array<ChoiceOption, 3> kScalingCurveChoices = {{
-    {"classic", "Classic Linear", 0},
-    {"revamped", "Revamped Curve", 1},
-    {"surge", "Power Surge", 2},
+constexpr std::array<ChoiceOption, 5> kScalingCurveChoices = {{
+    {"classic", "Classic", 0},
+    {"balanced", "Balanced", 1},
+    {"dynamic", "Dynamic", 2},
+    {"tactical", "Tactical", 3},
+    {"overdrive", "Overdrive", 4},
+}};
+constexpr std::array<ChoiceOption, 4> kEnemyPackScalingChoices = {{
+    {"off", "Off", 0},
+    {"subtle", "Subtle (+1 max)", 1},
+    {"balanced", "Balanced (+2 max)", 2},
+    {"swarm", "Swarm (+3 max)", 3},
+}};
+constexpr std::array<ChoiceOption, 3> kBossScalingModeChoices = {{
+    {"native", "Native / Off", 0},
+    {"matched", "Level Matched", 1},
+    {"tiered", "Tiered Bosses", 2},
 }};
 constexpr std::array<ChoiceOption, 4> kMasterPenaltyChoices = {{
     {"retail", "Retail", 0},
@@ -577,12 +590,62 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Scaling Curve",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Progression curve for combat and level scaling (classic linear, revamped "
-                "3-stage curve, or power surge)",
+        .help = "Progression formula for combat and level scaling (Classic, Balanced, Dynamic, "
+                "Tactical, or Overdrive)",
         .default_int = 0,
         .choices = kScalingCurveChoices,
         .get_int = &GetCheatInt<&CheatSettings::scaling_curve>,
         .set_int = &SetCheatValue<&CheatSettings::scaling_curve>,
+    },
+    {
+        .id = "cheats.overdrive_scaling",
+        .type = SettingType::Bool,
+        .section = "cheats",
+        .key = "overdrive_scaling",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Overdrive Scaling Boost",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Layer a heroic high-power boost onto any scaling curve with elevated stat caps "
+                "and modest boss counter-pressure",
+        .default_bool = false,
+        .get_bool = &GetCheatBool<&CheatSettings::overdrive_scaling>,
+        .set_bool = &SetCheatBool<&CheatSettings::overdrive_scaling>,
+    },
+    {
+        .id = "cheats.enemy_pack_scaling",
+        .type = SettingType::Choice,
+        .section = "cheats",
+        .key = "enemy_pack_scaling",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Enemy Pack Scaling",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Add extra enemy reinforcements in normal random encounters only (never affects "
+                "bosses or scripted fights)",
+        .default_int = runtime::detail::kEnemyPackDefault,
+        .choices = kEnemyPackScalingChoices,
+        .get_int = &GetCheatInt<&CheatSettings::enemy_pack_scaling>,
+        .set_int = &SetCheatValue<&CheatSettings::enemy_pack_scaling>,
+    },
+    {
+        .id = "cheats.boss_scaling_mode",
+        .type = SettingType::Choice,
+        .section = "cheats",
+        .key = "boss_scaling_mode",
+        .menu_page = SettingPage::Game,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Boss Scaling Mode",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Control boss level scaling independently (Native/Off, Level Matched to regular "
+                "curve, or Tiered Bosses)",
+        .default_int = runtime::detail::kBossScalingNative,
+        .choices = kBossScalingModeChoices,
+        .get_int = &GetCheatInt<&CheatSettings::boss_scaling_mode>,
+        .set_int = &SetCheatValue<&CheatSettings::boss_scaling_mode>,
     },
     {
         .id = "cheats.max_level",

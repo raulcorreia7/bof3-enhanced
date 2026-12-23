@@ -275,7 +275,7 @@ void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
     const PostAaMode post_aa = dbg_vram ? PostAaMode::None : ActiveGPU().present.post_aa_mode;
     const DisplayEffect disp_effect =
         dbg_vram ? DisplayEffect::None : ActiveGPU().present.display_effect;
-    const int output_filter = dbg_vram ? 1 : ActiveGPU().present.present_shader;
+    int output_filter = dbg_vram ? 1 : ActiveGPU().present.present_shader;
     PassSource cur{src_tex, src_rect, src_tex_w, src_tex_h};
     const bool midpoint = src_tex == ActiveGPU().motion_state.motion.target.Get();
     const int page_y = midpoint ? ActiveGPU().motion_state.motion.page : ActiveGPU().disp_y;
@@ -969,9 +969,10 @@ unsigned char* CaptureHeadlessComposite(const GPUContext& gpu, int& width, int& 
                                                               SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM))
         {
             const SDL_Rect dst{0, 0, orig_src.w, orig_src.h};
+            int nearest_filter = static_cast<int>(OutputFilter::Nearest);
             (void)gpu.post_filter_fn(cmd, src, comp_tex, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, dst,
-                                     gpu.present.post_aa_mode, DisplayEffect::None,
-                                     static_cast<int>(OutputFilter::Nearest), orig_src, page_y);
+                                     gpu.present.post_aa_mode, DisplayEffect::None, nearest_filter,
+                                     orig_src, page_y);
         }
     }
     else if (gpu.layer_composite_fn != nullptr)

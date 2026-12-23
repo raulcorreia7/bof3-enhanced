@@ -317,6 +317,7 @@ enum class PostSlot : std::size_t
     DisplayLcd,
     DisplaySelectiveGlow,
     DisplayCoolShadows,
+    DisplayHdrOut,
     LightMask,
     LightMidpoint,
     SceneDepth,
@@ -698,7 +699,7 @@ using ResolveUpscalerFn = const platform::ITextureUpscaler* (*)(TextureScaleAlgo
 using PostFilterFn = bool (*)(SDL_GPUCommandBuffer* cmd, PassSource& cur,
                               SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
                               const SDL_Rect& dst_rect, PostAaMode post_aa,
-                              DisplayEffect disp_effect, int output_filter,
+                              DisplayEffect disp_effect, int& output_filter,
                               const SDL_Rect& orig_src_rect, int page_y);
 }
 

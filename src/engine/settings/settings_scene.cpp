@@ -210,6 +210,10 @@ void SetScenePreset(Settings& s, int value)
     s.rim_lighting = p.rim_lighting;
     s.light_shafts = p.light_shafts;
     s.environment_light = p.environment_light;
+    if (value == 0)
+    {
+        s.area_atmospheres = false;
+    }
     s.water_effects = p.water_effects;
     s.footstep_particles = p.footstep_particles;
     s.scene_detail = p.scene_detail;
@@ -653,6 +657,22 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::environment_light>,
         .set_bool = &SetBoolField<&Settings::environment_light>,
+    },
+    {
+        .id = "video.area_atmospheres",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "area_atmospheres",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Area Atmospheres",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Apply built-in per-area lighting, weather, and fog presets (off by default). "
+                "Mod overrides still apply.",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::area_atmospheres>,
+        .set_bool = &SetBoolField<&Settings::area_atmospheres>,
     },
     {
         .id = "video.water_effects",
