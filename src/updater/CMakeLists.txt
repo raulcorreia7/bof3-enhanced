@@ -3,6 +3,7 @@ add_library(
     STATIC
     component_updater.cpp
     content.cpp
+    pending_update.cpp
     update.cpp
     update_archive.cpp
     update_apply.cpp

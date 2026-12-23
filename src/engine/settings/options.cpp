@@ -125,6 +125,27 @@ constexpr OptionSpec kOptionSpecs[] = {
     {"--doctor", "", "--doctor", "Play",
      "Print a plain-English environment and disc diagnostic report, then exit", 0,
      SetFlag<&Options::doctor>},
+    {"--check-update", "", "--check-update", "Play",
+     "Check for a newer release and print the result, then exit", 0,
+     SetFlag<&Options::check_update>},
+    {"--update-on-next-launch", "", "--update-on-next-launch", "Play",
+     "Stage and verify the update now so it applies atomically on the next launch", 0,
+     SetFlag<&Options::update_on_next_launch>},
+    {"--force-update", "", "--force-update", "Play",
+     "Re-download and SHA-256 verify even when already on the latest version", 0,
+     SetFlag<&Options::force_update>},
+    {"--update-channel", "", "--update-channel=CH", "Play",
+     "Select update channel for this run: stable, beta, or dev", 1,
+     [](Options& o, std::span<const char* const> a)
+     {
+         const std::string ch = core::LowerAscii(core::TrimAscii(a[0]));
+         if (ch != "stable" && ch != "beta" && ch != "dev")
+         {
+             o.parse_error = "--update-channel must be one of: stable, beta, dev";
+             return;
+         }
+         o.update_channel = ch;
+     }},
     {"--save-export", "", "--save-export MCR FILE", "Play",
      "Export a memory card save slot as human-readable TOML or JSON", 2,
      [](Options& o, std::span<const char* const> a) { ApplySaveCommand(o, "export", a); }},

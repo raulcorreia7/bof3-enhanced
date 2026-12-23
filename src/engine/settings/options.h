@@ -95,6 +95,10 @@ struct Options
     bool version = false;
     bool build_info = false;
     bool doctor = false;
+    bool check_update = false;
+    bool update_on_next_launch = false;
+    bool force_update = false;
+    std::string update_channel;
     bool load_only = false;
     bool list_missing = false;
     std::string save_cmd;

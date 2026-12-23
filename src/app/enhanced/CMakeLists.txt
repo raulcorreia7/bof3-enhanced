@@ -20,6 +20,10 @@ if(TARGET bof3_engine)
         else()
             target_sources(bof3_engine PRIVATE session_mods_stub.cpp)
         endif()
+        if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
+            target_link_libraries(bof3_engine PRIVATE bof3_updater)
+            target_compile_definitions(bof3_engine PRIVATE BOF3_HAS_UPDATER=1)
+        endif()
     endif()
 endif()
 
@@ -72,6 +76,8 @@ bof3_strip_release(bof3-enhanced)
 format_rescan_group(_bof3_psx_link bof3_psx bof3_psx_backend bof3_frontend)
 
 if(NOT BOF3_ANDROID_APP AND TARGET bof3_updater)
+    target_link_libraries(bof3-enhanced PRIVATE bof3_updater)
+    target_compile_definitions(bof3-enhanced PRIVATE BOF3_HAS_UPDATER=1)
     add_library(
         bof3_launcher_core
         STATIC

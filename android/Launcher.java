@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -18,13 +19,21 @@ import android.widget.TextView;
 
 import org.bof3.port.enhanced.R;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Declarative Material launcher controller backed by {@link NativeDisc}. */
 public final class Launcher extends Activity {
@@ -33,15 +42,26 @@ public final class Launcher extends Activity {
     private static final int[] VK_VERSIONS = {0x00403000, 0x00402000, 0x00401000, 0x00400000};
     private static final String[] VK_NAMES = {"Vulkan 1.3", "Vulkan 1.2", "Vulkan 1.1", "Vulkan 1.0"};
     private static final String[] RENDERER_MODES = {"vulkan", "auto", "software"};
+    private static final String UPDATE_API_URL =
+        "https://api.github.com/repos/raulcorreia7/bof3-enhanced/releases/latest";
+    private static final String UPDATE_RELEASE_PREFIX =
+        "https://github.com/raulcorreia7/bof3-enhanced/releases/tag/";
+    private static final String PREF_DISMISSED_UPDATE = "dismissed_update_tag";
+    private static final int UPDATE_TIMEOUT_MS = 4000;
+    private static final int UPDATE_MAX_BYTES = 16384;
+    private static final Pattern TAG_NAME_PATTERN =
+        Pattern.compile("\"tag_name\"\\s*:\\s*\"([vV]?[0-9A-Za-z.+-]+)\"");
 
     private SharedPreferences prefs;
     private String selectedRenderer = "vulkan";
     private String gpuVulkanLabel;
     private ExecutorService worker;
+    private ExecutorService updateExecutor;
     private Future<?> activeTask;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
-    private boolean busy, bannerIsError;
+    private boolean busy, bannerIsError, updateBannerActive;
     private String busyTitle = "", busyDetail = "", bannerMessage;
+    private String updateBannerTag, updateBannerUrl;
     private int busyPercent;
 
     private TextView statusBadge, statusSummary, tracksValue, sizeValue, savesValue, modsValue;
@@ -60,9 +80,11 @@ public final class Launcher extends Activity {
         selectedRenderer = stored != null ? NativeDisc.sanitizeRenderer(stored)
             : NativeDisc.defaultRenderer(gpuVulkanLabel != null);
         worker = Executors.newSingleThreadExecutor();
+        updateExecutor = Executors.newSingleThreadExecutor();
         configureEdgeToEdge();
         bindViews();
         refreshState();
+        checkForLatestReleaseAsync();
     }
 
     @Override protected void onResume() { super.onResume(); if (!busy) refreshState(); }
@@ -71,6 +93,7 @@ public final class Launcher extends Activity {
         cancelled.set(true);
         if (activeTask != null) activeTask.cancel(true);
         if (worker != null) worker.shutdownNow();
+        if (updateExecutor != null) updateExecutor.shutdownNow();
         super.onDestroy();
     }
 
@@ -231,12 +254,146 @@ public final class Launcher extends Activity {
     }
 
     private void applyBanner() {
-        if (bannerMessage == null || bannerMessage.isEmpty()) { bannerCard.setVisibility(View.GONE); return; }
-        bannerCard.setVisibility(View.VISIBLE);
-        bannerCard.setBackgroundResource(bannerIsError ? R.drawable.bg_banner_err : R.drawable.bg_banner_ok);
-        bannerTitle.setText(bannerIsError ? R.string.banner_error_title : R.string.banner_ok_title);
-        bannerTitle.setTextColor(getColor(bannerIsError ? R.color.err_crimson : R.color.ok_emerald));
-        bannerBody.setText(bannerMessage);
+        if (bannerMessage != null && !bannerMessage.isEmpty()) {
+            bannerCard.setVisibility(View.VISIBLE);
+            bannerCard.setBackgroundResource(bannerIsError ? R.drawable.bg_banner_err : R.drawable.bg_banner_ok);
+            bannerTitle.setText(bannerIsError ? R.string.banner_error_title : R.string.banner_ok_title);
+            bannerTitle.setTextColor(getColor(bannerIsError ? R.color.err_crimson : R.color.ok_emerald));
+            bannerBody.setText(bannerMessage);
+            bannerCard.setOnClickListener(null);
+            bannerCard.setOnLongClickListener(null);
+            return;
+        }
+        if (updateBannerActive && updateBannerTag != null && isAllowedReleaseUrl(updateBannerUrl)) {
+            bannerCard.setVisibility(View.VISIBLE);
+            bannerCard.setBackgroundResource(R.drawable.bg_badge_info);
+            bannerTitle.setText("Update available: " + updateBannerTag);
+            bannerTitle.setTextColor(getColor(R.color.accent_azure));
+            bannerBody.setText("Tap to open the verified GitHub release page. Hold to dismiss.");
+            bannerCard.setOnClickListener(v -> openVerifiedReleaseUrl(updateBannerUrl));
+            bannerCard.setOnLongClickListener(v -> {
+                dismissUpdateBanner();
+                return true;
+            });
+            return;
+        }
+        bannerCard.setVisibility(View.GONE);
+        bannerCard.setOnClickListener(null);
+        bannerCard.setOnLongClickListener(null);
+    }
+
+    private void dismissUpdateBanner() {
+        if (updateBannerTag != null) {
+            prefs.edit().putString(PREF_DISMISSED_UPDATE, updateBannerTag).apply();
+        }
+        updateBannerActive = false;
+        applyBanner();
+    }
+
+    private void openVerifiedReleaseUrl(String url) {
+        if (!isAllowedReleaseUrl(url)) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException ignored) {
+            // Leave the launcher usable if no browser handler is installed.
+        }
+    }
+
+    private void checkForLatestReleaseAsync() {
+        if (updateExecutor == null) return;
+        final String currentVersion = currentAppVersion();
+        updateExecutor.execute(() -> {
+            String tag = fetchLatestReleaseTag();
+            if (tag == null || tag.isEmpty()) return;
+            String dismissed = prefs.getString(PREF_DISMISSED_UPDATE, "");
+            if (tag.equals(dismissed) || compareVersions(tag, currentVersion) <= 0) return;
+            String url = UPDATE_RELEASE_PREFIX + tag;
+            if (!isAllowedReleaseUrl(url)) return;
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                updateBannerTag = tag;
+                updateBannerUrl = url;
+                updateBannerActive = true;
+                applyBanner();
+            });
+        });
+    }
+
+    private String currentAppVersion() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return info != null && info.versionName != null ? info.versionName : "0.0.0";
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return "0.0.0";
+        }
+    }
+
+    private String fetchLatestReleaseTag() {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(UPDATE_API_URL).openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(UPDATE_TIMEOUT_MS);
+            conn.setReadTimeout(UPDATE_TIMEOUT_MS);
+            conn.setRequestProperty("Accept", "application/vnd.github+json");
+            if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
+            String body = readBoundedBody(conn.getInputStream());
+            Matcher m = TAG_NAME_PATTERN.matcher(body);
+            return m.find() ? m.group(1) : null;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static String readBoundedBody(InputStream in) throws IOException {
+        if (in == null) return "";
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            char[] buf = new char[1024];
+            int total = 0;
+            int read;
+            while ((read = reader.read(buf)) > 0 && total < UPDATE_MAX_BYTES) {
+                int take = Math.min(read, UPDATE_MAX_BYTES - total);
+                sb.append(buf, 0, take);
+                total += take;
+            }
+        }
+        return sb.toString();
+    }
+
+    private static boolean isAllowedReleaseUrl(String url) {
+        return url != null && url.startsWith(UPDATE_RELEASE_PREFIX)
+            && !url.contains("..") && !url.contains("?") && !url.contains("#");
+    }
+
+    private static int compareVersions(String lhs, String rhs) {
+        String[] a = stripPrefix(lhs).split("\\.");
+        String[] b = stripPrefix(rhs).split("\\.");
+        int n = Math.max(a.length, b.length);
+        for (int i = 0; i < n; i++) {
+            int av = i < a.length ? parseLeadingInt(a[i]) : 0;
+            int bv = i < b.length ? parseLeadingInt(b[i]) : 0;
+            if (av != bv) return Integer.compare(av, bv);
+        }
+        return 0;
+    }
+
+    private static String stripPrefix(String v) {
+        if (v == null) return "0";
+        String trimmed = v.trim();
+        return (trimmed.startsWith("v") || trimmed.startsWith("V")) ? trimmed.substring(1) : trimmed;
+    }
+
+    private static int parseLeadingInt(String part) {
+        int value = 0;
+        for (int i = 0; i < part.length(); i++) {
+            char c = part.charAt(i);
+            if (c < '0' || c > '9') break;
+            value = (value * 10) + (c - '0');
+        }
+        return value;
     }
 
     private String probeVulkan() {
