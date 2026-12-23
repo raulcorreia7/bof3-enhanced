@@ -1176,6 +1176,13 @@ void ApplyVideoFilters(const VideoFilterState& state)
         .color_grade = state.color_grade,
         .mist = state.mist,
         .scene_detail = state.scene_detail,
+        .depth_fog = state.depth_fog,
+        .surface_sheen = state.surface_sheen,
+    });
+    platform::SetPostEffects({
+        .bloom = state.bloom,
+        .depth_of_field = state.depth_of_field,
+        .cas_sharpness = state.cas_sharpness,
     });
     platform::SetPresentLinearFilter(state.linear_filter);
     platform::SetAntiAliasMode(state.aa_mode);
@@ -1209,6 +1216,30 @@ void BindAudioAndRebuildCallbacks(Session& app)
         &app.live_audio);
 }
 
+void ConfigureBuiltinAreaAtmospheres(bool vanilla)
+{
+    if (vanilla)
+    {
+        platform::ClearBuiltinAreaAtmosphere();
+        return;
+    }
+    constexpr std::array<std::pair<std::uint16_t, std::string_view>, 36> kAreaAtmospheres = {{
+        {1U, "dauna-mine"},   {2U, "dauna-mine"},   {4U, "dauna-mine"},   {24U, "dauna-mine"},
+        {32U, "dauna-mine"},  {34U, "dauna-mine"},  {108U, "dauna-mine"}, {109U, "dauna-mine"},
+        {3U, "cedar-woods"},  {5U, "cedar-woods"},  {6U, "cedar-woods"},  {8U, "cedar-woods"},
+        {9U, "cedar-woods"},  {10U, "cedar-woods"}, {46U, "rhapala"},     {57U, "rhapala"},
+        {72U, "rhapala"},     {93U, "rhapala"},     {94U, "rhapala"},     {189U, "desert"},
+        {97U, "volcano"},     {102U, "volcano"},    {103U, "volcano"},    {195U, "volcano"},
+        {148U, "caer-xhan"},  {149U, "caer-xhan"},  {157U, "caer-xhan"},  {53U, "camp-night"},
+        {90U, "camp-night"},  {153U, "camp-night"}, {154U, "camp-night"}, {187U, "camp-night"},
+        {191U, "camp-night"}, {192U, "camp-night"}, {193U, "camp-night"}, {194U, "camp-night"},
+    }};
+    for (const auto& [area_id, preset] : kAreaAtmospheres)
+    {
+        platform::SetBuiltinAreaAtmosphere(area_id, preset);
+    }
+}
+
 void BindVideoAudioFeatureCallbacks(Session& app)
 {
     // Keep the extra columns available before the overlay pauses native drawing.
@@ -1227,6 +1258,7 @@ void BindVideoAudioFeatureCallbacks(Session& app)
                   .peak_nits = static_cast<float>(app.settings.hdr_peak_nits),
                   .paper_white_nits = static_cast<float>(app.settings.hdr_paper_white_nits),
               });
+    ConfigureBuiltinAreaAtmospheres(app.options.vanilla);
     app.widescreen.BindApply(+[](int aspect_mode, int extra_cols)
                              {
                                  platform::SetAspectMode(aspect_mode);

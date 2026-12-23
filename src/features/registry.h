@@ -293,7 +293,12 @@ struct VideoFilterState
     int weather = 0;
     int color_grade = 0;
     bool mist = false;
+    bool depth_fog = false;
     bool scene_detail = false;
+    bool surface_sheen = false;
+    bool bloom = false;
+    bool depth_of_field = false;
+    int cas_sharpness = 0;
     int aa_mode = 0;
     int dither_mode = 0;
     bool color_24bit = false;
@@ -320,9 +325,11 @@ public:
                m_state.soft_shadows != 0 || m_state.ambient_occlusion || m_state.rim_lighting ||
                m_state.light_shafts || m_state.ambient_particles || m_state.environment_light ||
                m_state.water_effects || m_state.footstep_particles || m_state.day_night_cycle ||
-               m_state.weather || m_state.color_grade || m_state.mist || m_state.scene_detail ||
-               m_state.aa_mode != 0 || m_state.dither_mode != 0 || m_state.color_24bit ||
-               m_state.chroma_smooth || m_state.linear_filter;
+               m_state.weather || m_state.color_grade || m_state.mist || m_state.depth_fog ||
+               m_state.scene_detail || m_state.surface_sheen || m_state.bloom ||
+               m_state.depth_of_field || m_state.cas_sharpness != 0 || m_state.aa_mode != 0 ||
+               m_state.dither_mode != 0 || m_state.color_24bit || m_state.chroma_smooth ||
+               m_state.linear_filter;
     }
 
     void Disable() override;

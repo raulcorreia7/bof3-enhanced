@@ -2667,8 +2667,8 @@ void CheckFilterChoices()
     {
         Settings profile;
         const auto simple = ui::MakeSettingRow(*post, profile);
-        CHECK(simple.options.size() == 3U && simple.options[1] == "FXAA" &&
-              simple.options.back() == "SMAA");
+        CHECK(simple.options.size() == 4U && simple.options[1] == "FXAA" &&
+              simple.options[2] == "SMAA" && simple.options.back() == "CMAA2");
         simple.set(1);
         CHECK(profile.post_aa_mode == 1);
         profile.post_aa_mode = 1;
@@ -2677,6 +2677,9 @@ void CheckFilterChoices()
         profile.post_aa_mode = 2;
         const auto smaa = ui::MakeSettingRow(*post, profile);
         CHECK(smaa.ValueText(smaa.get()) == "SMAA");
+        profile.post_aa_mode = 3;
+        const auto cmaa2 = ui::MakeSettingRow(*post, profile);
+        CHECK(cmaa2.ValueText(cmaa2.get()) == "CMAA2");
     }
 }
 
@@ -8191,6 +8194,20 @@ void CheckExpanderResetAndInput()
     CHECK(ov.menu.IsExpanderOpen("display.atmosphere:section:Time & Weather", false));
     ov.menu.SetTab("audio", "audio");
     CHECK(!ov.menu.IsExpanderOpen("display.atmosphere:section:Time & Weather", false));
+
+    // 4. Section resets clear only their targeted atmosphere section.
+    settings.weather = 5;
+    settings.depth_fog = true;
+    settings.color_grade = 6;
+    settings.surface_sheen = true;
+    settings.depth_of_field = true;
+    ui::detail::ResetSettingsSection(ov, "display.atmosphere", "Time & Weather",
+                                     "Time & Weather reset");
+    CHECK(settings.weather == 0 && !settings.depth_fog);
+    CHECK(settings.color_grade == 6 && settings.surface_sheen && settings.depth_of_field);
+    ui::detail::ResetSettingsSection(ov, "display.atmosphere", "Color & Surfaces",
+                                     "Color & Surfaces reset");
+    CHECK(settings.color_grade == 0 && !settings.surface_sheen && !settings.depth_of_field);
 
     controller.Close();
 }

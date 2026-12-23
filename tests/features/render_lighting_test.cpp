@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <doctest.h>
 #include <string_view>
 
@@ -137,4 +138,81 @@ TEST_CASE("render lighting zero-alloc fill prioritizes brightest lights under UB
     CHECK(min_kept >= 0.45F);
 
     platform::ClearRenderLightImpulses();
+}
+
+TEST_CASE("render lighting built-in area atmosphere presets and mod precedence")
+{
+    platform::ClearRenderModOverrides();
+    platform::ClearBuiltinAreaAtmosphere();
+
+    const std::array<std::string_view, 7> names = {{
+        "dauna-mine",
+        "cedar-woods",
+        "rhapala",
+        "desert",
+        "volcano",
+        "caer-xhan",
+        "camp-night",
+    }};
+    for (const std::string_view name : names)
+    {
+        const auto p = platform::GetBuiltinAtmospherePreset(name);
+        CHECK(p.has_value());
+        if (p.has_value())
+        {
+            CHECK(p->ambient_color.has_value());
+            CHECK(p->key_color.has_value());
+            CHECK(p->ambient_particles.value_or(false));
+            CHECK(p->environment_light.value_or(false));
+        }
+    }
+
+    const auto dauna = platform::GetBuiltinAtmospherePreset("dauna-mine");
+    CHECK(dauna.has_value());
+    if (dauna.has_value())
+    {
+        CHECK(dauna->region == SceneMine);
+        CHECK(dauna->radiance_gain == doctest::Approx(1.25F));
+        CHECK(dauna->shadow_strength == doctest::Approx(0.72F));
+        CHECK(dauna->ao_strength == doctest::Approx(0.65F));
+        CHECK(dauna->rim_strength == doctest::Approx(0.35F));
+        CHECK(dauna->shaft_strength == doctest::Approx(0.18F));
+        CHECK(dauna->fog_density == doctest::Approx(0.38F));
+        CHECK(dauna->ambient_color == 0x26313EU);
+        CHECK(dauna->key_color == 0xF4B462U);
+    }
+
+    const auto volcano = platform::GetBuiltinAtmospherePreset("volcano");
+    CHECK(volcano.has_value());
+    if (volcano.has_value())
+    {
+        CHECK(volcano->weather == 6);
+        CHECK(volcano->radiance_gain == doctest::Approx(1.42F));
+        CHECK(volcano->key_color == 0xFF7F3FU);
+    }
+
+    const auto caer = platform::GetBuiltinAtmospherePreset("caer-xhan");
+    CHECK(caer.has_value());
+    if (caer.has_value())
+    {
+        CHECK(caer->weather == 8);
+        CHECK(caer->key_color == 0x9CD9FFU);
+    }
+
+    // Built-in area default applies, and mod override wins.
+    constexpr std::uint16_t kDaunaArea = 1U;
+    platform::SetBuiltinAreaAtmosphere(kDaunaArea, "dauna-mine");
+    auto resolved = platform::ResolveAtmosphereForArea(kDaunaArea);
+    CHECK(resolved.fog_density == doctest::Approx(0.38F));
+    CHECK(resolved.ambient_color == 0x26313EU);
+
+    platform::SetRenderAreaAtmosphere(
+        kDaunaArea, platform::RenderAtmosphereOverride{.fog_density = 0.05F, .color_grade = 8});
+    resolved = platform::ResolveAtmosphereForArea(kDaunaArea);
+    CHECK(resolved.fog_density == doctest::Approx(0.05F));
+    CHECK(resolved.color_grade == 8);
+    CHECK(resolved.key_color == 0xF4B462U);
+
+    platform::ClearRenderModOverrides();
+    platform::ClearBuiltinAreaAtmosphere();
 }

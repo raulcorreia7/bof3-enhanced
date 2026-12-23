@@ -21,29 +21,35 @@ int NormalizeHUDOpacity(std::int64_t raw)
 }
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-constexpr std::array<ChoiceOption, 10> kSceneChoices = {{
+constexpr std::array<ChoiceOption, 13> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
     {"hd2d", "2D HD", 2, "hd2d_warm"},
     {"hd2d_plus", "2D HD+", 3},
-    {"cinematic_gi", "Cinematic GI", 4},
-    {"christmas", "Christmas", 5},
-    {"night", "Night", 6},
-    {"dusk", "Golden Hour", 7},
-    {"rainy", "Rainy Evening", 8},
-    {"custom", "Custom", 9},
+    {"hd2d_diorama", "HD-2D Diorama", 4},
+    {"thunderstorm", "Thunderstorm", 5},
+    {"chrysm_sanctum", "Chrysm Sanctum", 6},
+    {"cinematic_gi", "Cinematic GI", 7},
+    {"christmas", "Christmas", 8},
+    {"night", "Night", 9},
+    {"dusk", "Golden Hour", 10},
+    {"rainy", "Rainy Evening", 11},
+    {"custom", "Custom", 12},
 }};
 #else
-constexpr std::array<ChoiceOption, 5> kSceneChoices = {{
+constexpr std::array<ChoiceOption, 8> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
     {"hd2d", "2D HD", 2, "hd2d_warm"},
     {"hd2d_plus", "2D HD+", 3},
-    {"custom", "Custom", 4},
+    {"hd2d_diorama", "HD-2D Diorama", 4},
+    {"thunderstorm", "Thunderstorm", 5},
+    {"chrysm_sanctum", "Chrysm Sanctum", 6},
+    {"custom", "Custom", 7},
 }};
 #endif
 
-constexpr std::array<ChoiceOption, 8> kClockChoices = {{
+constexpr std::array<ChoiceOption, 11> kClockChoices = {{
     {"off", "Off", 0},
     {"dawn", "Dawn", 1},
     {"day", "Noon", 2},
@@ -52,22 +58,33 @@ constexpr std::array<ChoiceOption, 8> kClockChoices = {{
     {"fast", "5 min cycle", 5},
     {"slow", "20 min cycle", 6},
     {"golden", "Golden Hour", 7},
+    {"blue_hour", "Blue Hour", 8},
+    {"overcast", "Overcast", 9},
+    {"blood_moon", "Blood Moon", 10},
 }};
 
-constexpr std::array<ChoiceOption, 5> kWeatherChoices = {{
+constexpr std::array<ChoiceOption, 9> kWeatherChoices = {{
     {"off", "Off", 0},
     {"fireflies", "Fireflies", 1},
     {"rain", "Rain", 2},
     {"snow", "Snow", 3},
     {"leaves", "Petals & Leaves", 4},
+    {"storm", "Storm", 5},
+    {"embers", "Embers / Ash", 6},
+    {"sandstorm", "Sandstorm", 7},
+    {"chrysm_motes", "Chrysm Motes", 8},
 }};
 
-constexpr std::array<ChoiceOption, 5> kGradeChoices = {{
+constexpr std::array<ChoiceOption, 9> kGradeChoices = {{
     {"off", "Original", 0},
     {"gold", "Warm Amber", 1},
     {"cool", "Cool", 2},
     {"rich", "Rich Color", 3},
     {"pastel", "Pastel", 4},
+    {"filmic_neutral", "Filmic Neutral", 5},
+    {"vibrant_jrpg", "Vibrant JRPG", 6},
+    {"twilight_noir", "Twilight Noir", 7},
+    {"sepia_memory", "Sepia Memory", 8},
 }};
 
 constexpr std::array<ChoiceOption, 4> kUIFontChoices = {{
@@ -91,11 +108,12 @@ constexpr std::array<ChoiceOption, 3> kHdrChoices = {{
     {"on", "On", 2},
 }};
 
-constexpr std::array<ChoiceOption, 4> kTonemapChoices = {{
+constexpr std::array<ChoiceOption, 5> kTonemapChoices = {{
     {"none", "None", 0},
     {"reinhard", "Reinhard", 1},
     {"aces", "ACES", 2},
     {"agx", "AgX", 3},
+    {"khronos_pbr_neutral", "Khronos PBR Neutral", 4},
 }};
 
 struct ScenePreset
@@ -116,39 +134,74 @@ struct ScenePreset
     bool water_effects;
     bool footstep_particles;
     bool scene_detail;
+    bool depth_fog;
+    bool surface_sheen;
+    bool depth_of_field;
+    bool bloom;
 };
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-constexpr std::array<ScenePreset, 9> kScenePresets = {{
-    // 0: Vanilla — 100% original parity, all scene lighting & FX off.
-    {0, 65, 80, 80, 0, 0, 0, false, false, false, false, false, false, false, false, false},
-    // 1: Crisp HD — clean low-overhead half-res GI + bilateral AO + surface detail (RPi3/Deck).
-    {1, 55, 75, 70, 0, 0, 0, false, false, true, false, false, false, true, false, true},
-    // 2: 2D HD — low lighting/shadows, ambient occlusion + environmental light, original palette.
-    {1, 55, 75, 70, 0, 0, 0, false, false, true, false, false, true, false, false, true},
-    // 3: 2D HD+ — high lighting/shadows, ambient occlusion + environmental light, original palette.
-    {2, 65, 80, 80, 0, 0, 0, false, false, true, false, false, true, false, false, true},
-    // 4: Cinematic GI — rich energy-conserving GI + 20-minute solar day/night cycle.
-    {2, 80, 95, 85, 6, 0, 3, false, false, true, false, false, true, true, false, true},
-    // 5: Christmas — crisp winter light + world-anchored snow + subtle mist.
-    {2, 70, 85, 75, 2, 3, 2, true, false, true, false, false, true, true, false, true},
-    // 6: Night — serene moonlit Oklab night + fireflies + soft mist.
-    {2, 75, 90, 80, 4, 1, 0, true, false, true, false, false, true, true, false, true},
-    // 7: Golden Hour — warm Kelvin sunset + drifting petals & leaves.
-    {2, 75, 90, 85, 7, 4, 1, false, false, true, false, false, true, true, false, true},
-    // 8: Rainy Evening — twilight rain streaks + cool tone + mist.
-    {2, 70, 85, 80, 3, 2, 2, true, false, true, false, false, true, true, false, true},
+constexpr std::array<ScenePreset, 12> kScenePresets = {{
+    // 0: Vanilla, all scene lighting and FX off.
+    {0,     65,    80,    80,    0,     0,     0,     false, false, false,
+     false, false, false, false, false, false, false, false, false, false},
+    // 1: Crisp HD, clean low-overhead half-res GI + bilateral AO + surface detail.
+    {1,     55,    75,    70,   0,     0,    0,     false, false, true,
+     false, false, false, true, false, true, false, false, false, false},
+    // 2: 2D HD, low lighting/shadows, ambient occlusion + environmental light.
+    {1,     55,    75,   70,    0,     0,    0,     false, false, true,
+     false, false, true, false, false, true, false, false, false, false},
+    // 3: 2D HD+, high lighting/shadows, ambient occlusion + environmental light.
+    {2,     65,    80,   80,    0,     0,    0,     false, false, true,
+     false, false, true, false, false, true, false, false, false, false},
+    // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
+    {2,    75,   90,   85,   7,     0,    5,    true,  false, true,
+     true, true, true, true, false, true, true, false, true,  true},
+    // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
+    {2,    75,    95,   90,   9,     5,    7,    true, false, true,
+     true, false, true, true, false, true, true, true, false, true},
+    // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
+    {2,    85,   100,  80,   8,     8,    6,    true, true, true,
+     true, true, true, true, false, true, true, true, true, true},
+    // 7: Cinematic GI, energy-conserving GI + 20-minute solar day/night cycle.
+    {2,     80,    95,   85,   6,     0,    3,     false, false, true,
+     false, false, true, true, false, true, false, false, false, false},
+    // 8: Christmas, crisp winter light + world-anchored snow + subtle mist.
+    {2,     70,    85,   75,   2,     3,    2,     true,  false, true,
+     false, false, true, true, false, true, false, false, false, false},
+    // 9: Night, moonlit Oklab night + fireflies + soft mist.
+    {2,     75,    90,   80,   4,     1,    0,     true,  false, true,
+     false, false, true, true, false, true, false, false, false, false},
+    // 10: Golden Hour, warm sunset + drifting petals & leaves.
+    {2,     75,    90,   85,   7,     4,    1,     false, false, true,
+     false, false, true, true, false, true, false, false, false, false},
+    // 11: Rainy Evening, twilight rain streaks + cool tone + mist.
+    {2,     70,    85,   80,   3,     2,    2,     true,  false, true,
+     false, false, true, true, false, true, false, false, false, false},
 }};
 #else
-constexpr std::array<ScenePreset, 4> kScenePresets = {{
-    // 0: Vanilla — 100% original parity, all scene lighting & FX off.
-    {0, 65, 80, 80, 0, 0, 0, false, false, false, false, false, false, false, false, false},
-    // 1: Crisp HD — clean low-overhead half-res GI + bilateral AO + surface detail (RPi3/Deck).
-    {1, 55, 75, 70, 0, 0, 0, false, false, true, false, false, false, true, false, true},
-    // 2: 2D HD — low lighting/shadows, ambient occlusion + environmental light, original palette.
-    {1, 55, 75, 70, 0, 0, 0, false, false, true, false, false, true, false, false, true},
-    // 3: 2D HD+ — high lighting/shadows, ambient occlusion + environmental light, original palette.
-    {2, 65, 80, 80, 0, 0, 0, false, false, true, false, false, true, false, false, true},
+constexpr std::array<ScenePreset, 7> kScenePresets = {{
+    // 0: Vanilla, all scene lighting and FX off.
+    {0,     65,    80,    80,    0,     0,     0,     false, false, false,
+     false, false, false, false, false, false, false, false, false, false},
+    // 1: Crisp HD, clean low-overhead half-res GI + bilateral AO + surface detail.
+    {1,     55,    75,    70,   0,     0,    0,     false, false, true,
+     false, false, false, true, false, true, false, false, false, false},
+    // 2: 2D HD, low lighting/shadows, ambient occlusion + environmental light.
+    {1,     55,    75,   70,    0,     0,    0,     false, false, true,
+     false, false, true, false, false, true, false, false, false, false},
+    // 3: 2D HD+, high lighting/shadows, ambient occlusion + environmental light.
+    {2,     65,    80,   80,    0,     0,    0,     false, false, true,
+     false, false, true, false, false, true, false, false, false, false},
+    // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
+    {2,    75,   90,   85,   7,     0,    5,    true,  false, true,
+     true, true, true, true, false, true, true, false, true,  true},
+    // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
+    {2,    75,    95,   90,   9,     5,    7,    true, false, true,
+     true, false, true, true, false, true, true, true, false, true},
+    // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
+    {2,    85,   100,  80,   8,     8,    6,    true, true, true,
+     true, true, true, true, false, true, true, true, true, true},
 }};
 #endif
 
@@ -179,6 +232,10 @@ void SetScenePreset(Settings& s, int value)
     s.water_effects = p.water_effects;
     s.footstep_particles = p.footstep_particles;
     s.scene_detail = p.scene_detail;
+    s.depth_fog = p.depth_fog;
+    s.surface_sheen = p.surface_sheen;
+    s.depth_of_field = p.depth_of_field;
+    s.bloom = p.bloom;
 }
 
 bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_levels) noexcept
@@ -190,7 +247,9 @@ bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_leve
         s.ambient_particles == p.ambient_particles && s.ambient_occlusion == p.ambient_occlusion &&
         s.rim_lighting == p.rim_lighting && s.light_shafts == p.light_shafts &&
         s.environment_light == p.environment_light && s.water_effects == p.water_effects &&
-        s.footstep_particles == p.footstep_particles && s.scene_detail == p.scene_detail;
+        s.footstep_particles == p.footstep_particles && s.scene_detail == p.scene_detail &&
+        s.depth_fog == p.depth_fog && s.surface_sheen == p.surface_sheen &&
+        s.depth_of_field == p.depth_of_field && s.bloom == p.bloom;
     return same_levels && same_fx && s.radiance_cascades == p.quality &&
            s.soft_shadows == p.quality && s.day_night_cycle == p.clock && s.weather == p.weather &&
            s.color_grade == p.grade && s.mist == p.mist;
@@ -269,11 +328,12 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .save_in_bulk = false,
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
         .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, "
-                "Cinematic GI, Christmas, Night, Golden Hour, Rainy Evening, or Custom). "
-                "Vanilla switches every effect off.",
+                "HD-2D Diorama, Thunderstorm, Chrysm Sanctum, Cinematic GI, Christmas, Night, "
+                "Golden Hour, Rainy Evening, or Custom). Vanilla switches every effect off.",
 #else
-        .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, or "
-                "Custom). Vanilla switches every effect off.",
+        .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, "
+                "HD-2D Diorama, Thunderstorm, Chrysm Sanctum, or Custom). Vanilla switches every "
+                "effect off.",
 #endif
         .default_int = 0,
         .choices = kSceneChoices,
@@ -344,6 +404,21 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .set_bool = &SetBoolField<&Settings::mist>,
     },
     {
+        .id = "video.depth_fog",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "depth_fog",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Depth Fog",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Apply exponential atmospheric fog using linear scene depth.",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::depth_fog>,
+        .set_bool = &SetBoolField<&Settings::depth_fog>,
+    },
+    {
         .id = "video.scene_detail",
         .type = SettingType::Bool,
         .section = "video",
@@ -357,6 +432,51 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::scene_detail>,
         .set_bool = &SetBoolField<&Settings::scene_detail>,
+    },
+    {
+        .id = "video.surface_sheen",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "surface_sheen",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Surface Sheen",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Add depth-normal Fresnel wet sheen highlights to terrain surfaces.",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::surface_sheen>,
+        .set_bool = &SetBoolField<&Settings::surface_sheen>,
+    },
+    {
+        .id = "video.depth_of_field",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "depth_of_field",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Depth of Field",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Subtle HD-2D tilt-shift and Vogel bokeh depth of field using scene depth.",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::depth_of_field>,
+        .set_bool = &SetBoolField<&Settings::depth_of_field>,
+    },
+    {
+        .id = "video.bloom",
+        .type = SettingType::Bool,
+        .section = "video",
+        .key = "bloom",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "HDR Bloom",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Karis-weighted Dual-Kawase bloom around bright light sources and spells.",
+        .default_bool = false,
+        .get_bool = &GetBoolField<&Settings::bloom>,
+        .set_bool = &SetBoolField<&Settings::bloom>,
     },
     {
         .id = "video.radiance_cascades",
@@ -698,7 +818,8 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Tone Mapping",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Tone mapping curve applied before swapchain encoding (none, reinhard, aces, agx).",
+        .help = "Tone mapping curve applied before swapchain encoding (none, reinhard, aces, agx, "
+                "khronos_pbr_neutral).",
         .default_int = 0,
         .choices = kTonemapChoices,
         .get_int = &GetIntField<&Settings::tonemap_mode>,

@@ -147,15 +147,17 @@ constexpr std::array<ChoiceOption, 3> kScalingCurveChoices = {{
     {"revamped", "Revamped Curve", 1},
     {"surge", "Power Surge", 2},
 }};
-constexpr std::array<ChoiceOption, 3> kMasterPenaltyChoices = {{
+constexpr std::array<ChoiceOption, 4> kMasterPenaltyChoices = {{
     {"retail", "Retail", 0},
     {"half", "Half", 1},
     {"none", "None", 2},
+    {"floor", "Floor >= 1", 3},
 }};
-constexpr std::array<ChoiceOption, 3> kMasterLevelChoices = {{
+constexpr std::array<ChoiceOption, 4> kMasterLevelChoices = {{
     {"retail", "Retail", 0},
     {"half", "Half", 1},
     {"one", "1 Level", 2},
+    {"faster", "Faster (-1)", 3},
 }};
 constexpr std::array<ChoiceOption, 4> kRecoveryChoices = {{
     {"off", "Off", 0},
@@ -823,7 +825,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Master Penalties",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Negative master level-up modifiers (retail, half, none)",
+        .help = "Negative master level-up modifiers (retail, half, none, or floor >= 1)",
         .default_int = 0,
         .choices = kMasterPenaltyChoices,
         .get_int = &GetCheatInt<&CheatSettings::master_penalty_mode>,
@@ -839,7 +841,7 @@ constexpr auto kCheatsSettings = std::to_array<SettingSpec>({
         .label = "Master Lessons",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Levels needed per master lesson (retail, half, one)",
+        .help = "Levels needed per master lesson (retail, half, one, or faster -1)",
         .default_int = 0,
         .choices = kMasterLevelChoices,
         .get_int = &GetCheatInt<&CheatSettings::master_level_mode>,
