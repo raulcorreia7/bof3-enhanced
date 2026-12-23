@@ -1452,6 +1452,18 @@ private:
                                                                              SDL_DestroyRenderer};
     std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> m_texture{nullptr,
                                                                           SDL_DestroyTexture};
+    bool m_surface_error_warned = false;
+    bool m_texture_recreate_attempted = false;
+    int m_consecutive_present_failures = 0;
+
+    bool RecreateTexture()
+    {
+        m_texture.reset(SDL_CreateTexture(m_renderer.get(), SDL_PIXELFORMAT_XRGB8888,
+                                          SDL_TEXTUREACCESS_STREAMING, kMaxDisplayWidth,
+                                          kMaxDisplayHeight));
+        return m_texture && SDL_SetTextureScaleMode(m_texture.get(), SDL_SCALEMODE_NEAREST);
+    }
+
     std::array<Pixel, psx::kCanonicalVRAMWidth * psx::kCanonicalVRAMHeight> m_vram{};
     psx::GPURegisters m_gpu{};
     int m_vertical = kDefaultLines;
@@ -1945,10 +1957,7 @@ bool SoftwareVideo::Open(SDL_Window* window, const char* renderer_driver,
         const char* active = SDL_GetRendererName(m_renderer.get());
         *active_driver_out = active != nullptr ? active : driver_name;
     }
-    m_texture.reset(SDL_CreateTexture(m_renderer.get(), SDL_PIXELFORMAT_XRGB8888,
-                                      SDL_TEXTUREACCESS_STREAMING, kMaxDisplayWidth,
-                                      kMaxDisplayHeight));
-    return m_texture && SDL_SetTextureScaleMode(m_texture.get(), SDL_SCALEMODE_NEAREST);
+    return RecreateTexture();
 }
 
 Word SoftwareVideo::DisplayPixel24(int x, int y) const noexcept
@@ -2005,6 +2014,10 @@ void SoftwareVideo::ScanoutRows(std::uint8_t* dst_bytes, int pitch, int w, int h
 
 bool SoftwareVideo::Scanout()
 {
+    if (!m_texture)
+    {
+        return false;
+    }
     const int w = m_gpu.disp_w;
     const int h = m_gpu.disp_h;
     SDL_Rect pixels{0, 0, w, h};
@@ -2021,6 +2034,10 @@ bool SoftwareVideo::Scanout()
     if (!SDL_GetCurrentRenderOutputSize(m_renderer.get(), &width, &height))
     {
         return false;
+    }
+    if (width <= 0 || height <= 0)
+    {
+        return true;
     }
     const auto layout =
         ComputePresentLayout(AspectMode::ConsolePar, width, height, {0, 0, w, h}, w, h,
@@ -2039,16 +2056,41 @@ bool SoftwareVideo::Scanout()
 
 void SoftwareVideo::Present(bool /*flush_pending*/)
 {
-    if (!m_renderer)
+    if (!m_renderer || IsHostInBackground() || !IsHostWindowVisible())
     {
         return;
     }
     if (!SDL_RenderClear(m_renderer.get()) || (m_gpu.disp_on && !Scanout()) ||
         !SDL_RenderPresent(m_renderer.get()))
     {
-        core::Log::Error("video", "Software presentation failed: {}", SDL_GetError());
+        const char* err = SDL_GetError();
+#if defined(__ANDROID__)
+        constexpr int kMaxAndroidPresentFailures = 30;
+        if (!m_surface_error_warned)
+        {
+            m_surface_error_warned = true;
+            core::Log::Warn("video", "Software presentation reset on Android: {}", err);
+        }
+        if (!m_texture_recreate_attempted)
+        {
+            m_texture_recreate_attempted = true;
+            if (RecreateTexture())
+            {
+                return;
+            }
+        }
+        if (++m_consecutive_present_failures < kMaxAndroidPresentFailures)
+        {
+            return;
+        }
+#endif
+        core::Log::Error("video", "Software presentation failed: {}", err);
         RequestQuit();
+        return;
     }
+    m_surface_error_warned = false;
+    m_texture_recreate_attempted = false;
+    m_consecutive_present_failures = 0;
 }
 
 }

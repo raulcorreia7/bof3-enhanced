@@ -431,7 +431,10 @@ static_assert(sizeof(FieldModUbo) == kFieldModUboBytes);
 
 SDL_GPUTextureFormat ScenePostFmt() noexcept
 {
-    return ActiveGPU().present.HdrActive() ? SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT : kPostFmt;
+    const auto& present = ActiveGPU().present;
+    return (present.HdrActive() && present.feature_caps.supports_hdr_float)
+               ? SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
+               : kPostFmt;
 }
 
 constexpr float SrgbChannelToLinear(float c) noexcept
@@ -1367,11 +1370,12 @@ void DrawWeatherParticles(SDL_GPUCommandBuffer* cmd, const GPUContext& gpu,
     color.texture = target.tex;
     color.load_op = SDL_GPU_LOADOP_LOAD;
     color.store_op = SDL_GPU_STOREOP_STORE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr);
-    if (pass == nullptr)
+    const ScopedRenderPass pass_guard(cmd, &color, 1, nullptr);
+    if (!pass_guard)
     {
         return;
     }
+    SDL_GPURenderPass* pass = pass_guard.Get();
     SDL_BindGPUGraphicsPipeline(pass, gpu.res.weather_pipe.Get());
     const SDL_GPUViewport viewport{static_cast<float>(target.rect.x),
                                    static_cast<float>(target.rect.y),
@@ -1389,7 +1393,6 @@ void DrawWeatherParticles(SDL_GPUCommandBuffer* cmd, const GPUContext& gpu,
     SDL_PushGPUVertexUniformData(cmd, 0, &ubo, sizeof(ubo));
     SDL_DrawGPUIndexedPrimitives(pass, quad_count * static_cast<Uint32>(kIndicesPerWeatherParticle),
                                  1U, 0U, 0, 0U);
-    SDL_EndGPURenderPass(pass);
 }
 
 void RunWeatherParticlesPass(SDL_GPUCommandBuffer* cmd, PassSource& src, std::uint16_t area_id)

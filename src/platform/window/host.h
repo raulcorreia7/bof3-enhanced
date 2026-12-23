@@ -2,7 +2,9 @@
 
 #include "base/clock.h"
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -55,9 +57,7 @@ enum class RendererMode : std::uint8_t
 {
     Auto = 0,
     Vulkan = 1,
-#if defined(__EMSCRIPTEN__)
     OpenGLES = 2,
-#endif
     Software = 3,
 };
 
@@ -65,12 +65,18 @@ enum class ActiveRendererBackend : std::uint8_t
 {
     None = 0,
     Vulkan = 1,
-#if defined(__EMSCRIPTEN__)
     HardwareGLES = 2,
-#endif
     Software = 3,
 };
 
+struct RendererFallbackPlan
+{
+    std::array<ActiveRendererBackend, 3> order{};
+    std::size_t count = 0U;
+};
+
+[[nodiscard]] RendererFallbackPlan
+ResolveRendererFallbackPlan(RendererMode mode, bool supports_vulkan, bool supports_gles) noexcept;
 [[nodiscard]] std::optional<RendererMode> ParseRendererMode(std::string_view text) noexcept;
 [[nodiscard]] std::string_view RendererModeName(RendererMode mode) noexcept;
 [[nodiscard]] std::optional<RendererMode>

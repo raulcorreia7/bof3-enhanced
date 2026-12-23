@@ -1343,6 +1343,18 @@ public:
     {
         if (m_ov.gpu_ready && m_ov.active_backend != nullptr)
         {
+            if (m_ov.device != nullptr && m_ov.window != nullptr)
+            {
+                const SDL_GPUTextureFormat fmt =
+                    SDL_GetGPUSwapchainTextureFormat(m_ov.device, m_ov.window);
+                if (fmt != SDL_GPU_TEXTUREFORMAT_INVALID && fmt != m_ov.target_format)
+                {
+                    if (m_ov.active_backend->EnsureSwapchainFormat(fmt))
+                    {
+                        m_ov.target_format = fmt;
+                    }
+                }
+            }
             m_ov.active_backend->PrepareGPU(cmd);
         }
     }

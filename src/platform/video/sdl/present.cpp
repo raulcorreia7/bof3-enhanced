@@ -693,11 +693,14 @@ void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
         return;
     }
     ActiveGPU().res.swapchain_acquire_warned = false;
-    if (swapchain != nullptr)
+    if (swapchain != nullptr && sc_w > 0U && sc_h > 0U)
     {
         const SDL_GPUTextureFormat sc_fmt =
             SDL_GetGPUSwapchainTextureFormat(ActiveGPU().res.device.get(), ActiveGPU().res.window);
-        PresentToSwapchain(cmd, swapchain, sc_fmt, sc_w, sc_h, rgb24);
+        if (sc_fmt != SDL_GPU_TEXTUREFORMAT_INVALID)
+        {
+            PresentToSwapchain(cmd, swapchain, sc_fmt, sc_w, sc_h, rgb24);
+        }
     }
 }
 
@@ -715,6 +718,7 @@ static void PresentFrame(bool flush_pending, PresentMode mode)
         ActiveGPU().present.finish_time = SDL_GetPerformanceCounter();
         return;
     }
+    ConsumePendingSurfaceResume();
     const bool visible = HasVisibleSwapchain();
     SDL_GPUTexture* rgb24 = PrepareFrameTargets(flush_pending, visible, mode);
     if (visible)
