@@ -373,7 +373,7 @@ constexpr float kDefaultRoughness = 0.82F;
 constexpr float kDefaultSunDiag = 0.7071F;
 constexpr std::size_t kLightSceneModUboBytes = 528U;
 constexpr std::size_t kLightAoModUboBytes = 32U;
-constexpr std::size_t kLightCompositeModUboBytes = 144U;
+constexpr std::size_t kLightCompositeModUboBytes = 160U;
 constexpr std::size_t kFieldModUboBytes = 80U;
 constexpr float kSrgbLinearCutoff = 0.04045F;
 constexpr float kSrgbLinearScale = 12.92F;
@@ -410,6 +410,7 @@ struct LightCompositeModUbo
     std::array<float, kVec4Count> depth_wet_params{0.0F, 0.0F, 0.0F, 0.0F};
     std::array<float, kVec4Count> eye_candy_params{0.0F, 0.0F, 0.0F, 0.0F};
     std::array<float, kVec4Count> eye_candy_time{0.0F, 0.0F, 0.0F, 0.0F};
+    std::array<float, kVec4Count> yoshikawa_params{0.0F, 0.0F, 0.0F, 0.0F};
 };
 
 struct FieldModUbo
@@ -848,6 +849,24 @@ constexpr float WeatherWetness(int weather) noexcept
     return weather == kRainMode ? kRainWetness : 0.0F;
 }
 
+void FillEyeCandyUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
+                           const FieldEnvironment& field) noexcept
+{
+    constexpr float kEyeCandyFrameTimeScale = 0.05F;
+    const auto& lc = gpu.present.light_controls;
+    const bool muted = gpu.present.flash_reduction;
+    ubo.eye_candy_params = {EffectIntensityScalar(lc.contact_shadows),
+                            EffectIntensityScalar(lc.pbr_micro_relief),
+                            EffectIntensityScalar(lc.dynamic_caustics),
+                            muted ? 0.0F : EffectIntensityScalar(lc.spell_impact_fx)};
+    ubo.eye_candy_time = {static_cast<float>(field.frame) * kEyeCandyFrameTimeScale,
+                          field.region == SceneWater ? 1.0F : 0.0F,
+                          IsBattle(field.region) ? 1.0F : 0.0F, muted ? 1.0F : 0.0F};
+    ubo.yoshikawa_params = {EffectIntensityScalar(lc.sprite_lighting),
+                            muted ? 0.0F : EffectIntensityScalar(lc.spell_geometry_polish),
+                            EffectIntensityScalar(lc.gi_bounce), 0.0F};
+}
+
 LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const FieldEnvironment& field,
                                                float sun_phase, bool has_mat_buf, bool has_depth,
                                                const RenderAtmosphereOverride& atmo)
@@ -876,11 +895,7 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
         WeatherWetness(atmo.weather.value_or(gpu.present.field_effects.weather));
     const float sheen_wet = kSurfaceSheenDefault * EffectIntensityScalar(eff.surface_sheen);
     const float wetness = eff.surface_sheen != 0 ? std::max(weather_wet, sheen_wet) : weather_wet;
-    constexpr float kEyeCandyFrameTimeScale = 0.05F;
-    const auto& lc = gpu.present.light_controls;
-    const float spell_fx =
-        gpu.present.flash_reduction ? 0.0F : EffectIntensityScalar(lc.spell_impact_fx);
-    return {
+    LightCompositeModUbo ubo{
         .mat_ground = PackMatProfile(m_ground),
         .mat_actor = PackMatProfile(m_actor),
         .mat_raised = PackMatProfile(m_raised),
@@ -892,14 +907,9 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
         .hdr_shadow_params = {hdr_headroom, atmo.shadow_strength.value_or(1.0F),
                               atmo.shadow_softness.value_or(1.0F), emissive_gain},
         .depth_wet_params = {wetness, has_depth ? 1.0F : 0.0F, 0.0F, 0.0F},
-        .eye_candy_params = {EffectIntensityScalar(lc.contact_shadows),
-                             EffectIntensityScalar(lc.pbr_micro_relief),
-                             EffectIntensityScalar(lc.dynamic_caustics), spell_fx},
-        .eye_candy_time = {static_cast<float>(field.frame) * kEyeCandyFrameTimeScale,
-                           field.region == SceneWater ? 1.0F : 0.0F,
-                           IsBattle(field.region) ? 1.0F : 0.0F,
-                           gpu.present.flash_reduction ? 1.0F : 0.0F},
     };
+    FillEyeCandyUboFields(ubo, gpu, field);
+    return ubo;
 }
 
 SDL_GPUTexture* ResolveMaterialNormalTex(SDL_GPUCommandBuffer* cmd, const GPUContext& gpu,
@@ -1585,8 +1595,10 @@ RenderPassPlan BuildSceneLightingPlan(const GPUContext& gpu, const FieldEnvironm
                                          : gpu.present.battle_reveal_pages[page];
     const auto& lc = gpu.present.light_controls;
     const bool has_eye_candy = lc.contact_shadows != 0 || lc.pbr_micro_relief != 0 ||
-                               lc.dynamic_caustics != 0 ||
-                               (lc.spell_impact_fx != 0 && !gpu.present.flash_reduction);
+                               lc.dynamic_caustics != 0 || lc.sprite_lighting != 0 ||
+                               lc.gi_bounce != 0 ||
+                               ((lc.spell_impact_fx != 0 || lc.spell_geometry_polish != 0) &&
+                                !gpu.present.flash_reduction);
     return ResolveRenderPassPlan({
         .can_light_scene = true,
         .has_light_sources = sources,
@@ -1619,13 +1631,51 @@ void QueuePendingBattleReveal(GPUContext& gpu, const RenderPassPlan& plan, const
                                          .mask = mask};
 }
 
+void MaybeEmitBattleSpellParticles(const GPUContext& gpu, const FieldEnvironment& field) noexcept
+{
+    const int level = gpu.present.field_effects.spell_particles;
+    if (level == 0 || gpu.present.flash_reduction || !IsBattleRegion(field.region) ||
+        field.active_bmagic_id == 0U || IsWeatherVanillaDisabled())
+    {
+        return;
+    }
+    constexpr std::uint32_t kPaletteMask = 3U;
+    constexpr float kSpellOriginX = 0.5F;
+    constexpr float kSpellOriginY = 0.52F;
+    constexpr float kSpellSpreadX = 0.22F;
+    constexpr float kSpellSpreadY = 0.14F;
+    constexpr float kSpellSpeed = 0.28F;
+    constexpr float kSpellLifeSec = 0.75F;
+    constexpr float kSpellEmissive = 0.9F;
+    constexpr std::array<ParticleKind, 4U> kSpellKinds = {
+        ParticleKind::FlameCinder, ParticleKind::FrostShard, ParticleKind::ArcaneSpark,
+        ParticleKind::HolyMote};
+    constexpr std::array<std::uint32_t, 4U> kSpellColors = {0xFF5A24U, 0x5CC8FFU, 0x8C7BFFU,
+                                                            0xA6FFD4U};
+    const auto slot = static_cast<std::size_t>(field.active_bmagic_id & kPaletteMask);
+    (void)EmitParticles({
+        .kind = kSpellKinds[slot],
+        .layer = ParticleLayer::Effect,
+        .count = static_cast<std::size_t>(level) * 2U,
+        .origin_x = kSpellOriginX,
+        .origin_y = kSpellOriginY,
+        .spread_x = kSpellSpreadX,
+        .spread_y = kSpellSpreadY,
+        .speed = kSpellSpeed,
+        .size = 1.0F,
+        .life_sec = kSpellLifeSec,
+        .emissive = kSpellEmissive,
+        .color_rgb = kSpellColors[slot],
+    });
+}
+
 void ExecuteSceneLightingPasses(SDL_GPUCommandBuffer* cmd, PassSource& src,
                                 const RenderPassPlan& plan, const LightView& view,
                                 SDL_GPUTexture* mask, const FieldEnvironment& field, bool midpoint,
                                 std::size_t page, float sun_phase, float fade,
                                 const RenderAtmosphereOverride& atmo)
 {
-    // Stages 1 to 3: Lighting -> Field Effects -> Weather Particles.
+    // Stages 1 to 3: Lighting -> Field Effects -> Weather/Spell Particles.
     if (plan.run_composite_lighting)
     {
         CompositeLighting(cmd, src, view, mask, field, midpoint, page, sun_phase, fade, atmo);
@@ -1634,6 +1684,7 @@ void ExecuteSceneLightingPasses(SDL_GPUCommandBuffer* cmd, PassSource& src,
     {
         RunFieldEffects(cmd, src, view.ubo, mask, midpoint, page, field, sun_phase, atmo);
     }
+    MaybeEmitBattleSpellParticles(ActiveGPU(), field);
     if (plan.run_weather_particles)
     {
         RunWeatherParticlesPass(cmd, src, field.area_id);

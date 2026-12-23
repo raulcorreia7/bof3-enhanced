@@ -46,6 +46,10 @@ enum class ParticleKind : std::uint8_t
     DesertSand = 5,
     ChrysmSparkle = 6,
     LeafPetal = 7,
+    FlameCinder = 8,
+    FrostShard = 9,
+    ArcaneSpark = 10,
+    HolyMote = 11,
 };
 
 enum class ParticleLayer : std::uint8_t

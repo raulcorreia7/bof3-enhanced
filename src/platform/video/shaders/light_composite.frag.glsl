@@ -25,6 +25,7 @@ layout(set = 3, binding = 1) uniform LightCompositeModUbo
     vec4 depthWetParams;  // x=wetness, y=has_depth, z=unused, w=unused
     vec4 eyeCandyParams;  // x=contact_shadows, y=pbr_micro_relief, z=dynamic_caustics, w=spell_impact_fx
     vec4 eyeCandyTime;    // x=anim_time, y=is_water, z=is_battle, w=flash_reduction
+    vec4 yoshikawaParams; // x=sprite_lighting, y=spell_geometry_polish, z=gi_bounce, w=reserved
 };
 layout(location = 0) out vec4 result;
 
@@ -267,8 +268,11 @@ void main()
     bool doRelief = eyeCandyParams.y > 0.001;
     bool doCaustics = eyeCandyParams.z > 0.001 && ground;
     bool doSpellShimmer = eyeCandyParams.w > 0.001 && eyeCandyTime.w < 0.5;
+    bool doSpriteLight = yoshikawaParams.x > 0.001;
+    bool doSpellPolish = yoshikawaParams.y > 0.001 && eyeCandyTime.w < 0.5;
+    bool doGiBounce = yoshikawaParams.z > 0.001;
     if (shadow <= 0.0 && !doGi && !doRim && !doShafts && !doContact && !doRelief && !doCaustics &&
-        !doSpellShimmer)
+        !doSpellShimmer && !doSpriteLight && !doSpellPolish && !doGiBounce)
         return;
 
     float hdrHeadroom = max(hdrShadowParams.x, 1.0);
@@ -480,6 +484,101 @@ void main()
         float gain = eyeCandyTime.z > 0.5 ? 0.18 : 0.11;
         float glow = smoothstep(0.10, 0.58, radPeak) * gain * eyeCandyParams.w;
         litLin += (1.0 - min(litLin, vec3(0.95))) * sRad * glow * lumaGate;
+    }
+
+    // Experimental Yoshikawa Cel-Inked Sprite Lighting & Directional Drop-Shadow.
+    if (doSpriteLight)
+    {
+        float sprLvl = yoshikawaParams.x;
+        if (actor)
+        {
+            // Strict dark-ink linework gate (luma < 0.18 ink lines and eyes remain untouched).
+            float inkGate = smoothstep(0.10, 0.24, luma);
+            if (inkGate > 0.001)
+            {
+                float sL = surface(p + vec2(-2.0, 0.0)).a < 0.9 ? 1.0 : 0.0;
+                float sR = surface(p + vec2(2.0, 0.0)).a < 0.9 ? 1.0 : 0.0;
+                float sU = surface(p + vec2(0.0, -2.5)).a < 0.9 ? 1.0 : 0.0;
+                float sD = surface(p + vec2(0.0, 2.5)).a < 0.9 ? 1.0 : 0.0;
+                vec3 macroN = safeNormalize(vec3((sL - sR) * 0.72, (sU - sD) * 0.58, 1.0),
+                                            vec3(0.0, 0.0, 1.0));
+                vec3 lDir = normalize(vec3(sunDirPad.xy, 0.78));
+                float wrap = 0.5 * dot(macroN, lDir) + 0.5;
+                // Cel soft-knee warm key + cool sky fill above + warm ground bounce below.
+                float celKey = mix(0.86, 1.14, smoothstep(0.28, 0.76, wrap));
+                vec3 skyFill = vec3(0.88, 0.94, 1.06) * max(-macroN.y, 0.0) * 0.08;
+                vec3 groundBounce = vec3(1.06, 0.94, 0.80) * max(macroN.y, 0.0) * 0.09;
+                vec3 celGain = mix(vec3(1.0), vec3(celKey) + skyFill + groundBounce,
+                                   clamp(0.45 * sprLvl * inkGate, 0.0, 0.85));
+                vec3 celLit = litLin * celGain;
+                // Hue-preserving soft-knee ceiling protects cel highlights from clipping.
+                float cp = max3(celLit);
+                if (cp > 0.92 && !hdrActive)
+                    celLit *= (0.92 + (cp - 0.92) / (1.0 + (cp - 0.92) * 3.0)) / cp;
+                litLin = celLit;
+            }
+        }
+        else if (ground)
+        {
+            vec2 stepDir = -normalize(vec2(sunDirPad.x, sunDirPad.y) + vec2(1e-4, 0.0));
+            float castOcc = 0.0;
+            for (int k = 1; k <= 4; ++k)
+            {
+                float m = surface(p + stepDir * (float(k) * 2.2)).a;
+                if (m >= 0.1 && m < 0.9)
+                    castOcc += (1.0 - float(k - 1) * 0.22) * 0.30;
+            }
+            float gGate = smoothstep(0.03, 0.14, luma);
+            shadow = max(shadow, clamp(castOcc * 0.34 * sprLvl * gGate, 0.0, 0.42));
+        }
+    }
+
+    // Experimental Spell Ribbon, Beam & Polygon Shimmer/Smoothing.
+    if (doSpellPolish)
+    {
+        float chroma = maxBase - min(baseSrgb.r, min(baseSrgb.g, baseSrgb.b));
+        float lumSpell = smoothstep(0.32, 0.82, maxBase) * smoothstep(0.14, 0.42, chroma);
+        if (lumSpell > 0.01 && (eyeCandyTime.z > 0.5 || any(greaterThan(material.rgb, vec3(0.05)))))
+        {
+            vec3 avg = (texelFetch(scene, clamp(fragPx + ivec2(-1, 0), srcMin, srcMax), 0).rgb +
+                        texelFetch(scene, clamp(fragPx + ivec2(1, 0), srcMin, srcMax), 0).rgb +
+                        texelFetch(scene, clamp(fragPx + ivec2(0, -1), srcMin, srcMax), 0).rgb +
+                        texelFetch(scene, clamp(fragPx + ivec2(0, 1), srcMin, srcMax), 0).rgb) *
+                       0.25;
+            vec3 avgLin = hdrActive ? pow(max(avg, vec3(0.0)), vec3(2.2)) : srgbToLinear(avg);
+            float shimmer =
+                1.0 + 0.06 * sin(eyeCandyTime.x * 2.4 + (p.x + p.y) * 0.22) * yoshikawaParams.y;
+            float blend = clamp(0.38 * yoshikawaParams.y * lumSpell, 0.0, 0.55);
+            litLin = mix(litLin, max(avgLin, litLin * 0.92) * shimmer, blend);
+        }
+    }
+
+    // Experimental Multi-Bounce Albedo GI & Contact-Hardening Penumbra Shadows.
+    if (doGiBounce && doGi)
+    {
+        vec3 outerBounce = vec3(0.0);
+        for (int i = 0; i < 4; ++i)
+        {
+            vec2 q = p + vec2(i < 2 ? -5.0 : 5.0, (i & 1) == 0 ? -5.0 : 5.0);
+            if (surface(q).a < 0.1)
+                continue;
+            vec3 alb = colorAt(q, maskToSrc);
+            outerBounce += lightAtSingle(q, radMax, invRadSize) * (alb * alb);
+        }
+        litLin += (1.0 - min(litLin, vec3(0.95))) * outerBounce *
+                  (0.032 * yoshikawaParams.z * lumaGate);
+        if (ground && shadow > 0.001)
+        {
+            // Contact-hardening: crisp tight dark near contact, softly feathered outward.
+            float nearOcc = (surface(p + vec2(0.0, -1.5)).a < 0.9 ||
+                             surface(p + vec2(-1.5, 0.0)).a < 0.9 ||
+                             surface(p + vec2(1.5, 0.0)).a < 0.9)
+                                ? 1.0
+                                : 0.0;
+            float penumbraScale = mix(0.84, 1.18, nearOcc);
+            shadow = clamp(shadow * mix(1.0, penumbraScale, min(yoshikawaParams.z * 0.65, 1.0)),
+                           0.0, 0.60);
+        }
     }
 
     if ((flags & 16) != 0)

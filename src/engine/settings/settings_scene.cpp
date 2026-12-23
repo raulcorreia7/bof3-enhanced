@@ -21,7 +21,7 @@ int NormalizeHUDOpacity(std::int64_t raw)
 }
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-constexpr std::array<ChoiceOption, 13> kSceneChoices = {{
+constexpr std::array<ChoiceOption, 14> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
     {"hd2d", "2D HD", 2, "hd2d_warm"},
@@ -34,10 +34,11 @@ constexpr std::array<ChoiceOption, 13> kSceneChoices = {{
     {"dusk", "Golden Hour", 9},
     {"rainy", "Rainy Evening", 10},
     {"eye_candy", "Eye Candy (Remaster+)", 11},
-    {"custom", "Custom", 12},
+    {"yoshikawa_hd2d", "Yoshikawa HD-2D (Experimental)", 12},
+    {"custom", "Custom", 13},
 }};
 #else
-constexpr std::array<ChoiceOption, 9> kSceneChoices = {{
+constexpr std::array<ChoiceOption, 10> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
     {"hd2d", "2D HD", 2, "hd2d_warm"},
@@ -46,7 +47,8 @@ constexpr std::array<ChoiceOption, 9> kSceneChoices = {{
     {"thunderstorm", "Thunderstorm", 5},
     {"chrysm_sanctum", "Chrysm Sanctum", 6},
     {"eye_candy", "Eye Candy (Remaster+)", 7},
-    {"custom", "Custom", 8},
+    {"yoshikawa_hd2d", "Yoshikawa HD-2D (Experimental)", 8},
+    {"custom", "Custom", 9},
 }};
 #endif
 
@@ -145,10 +147,14 @@ struct ScenePreset
     int dynamic_caustics = 0;
     int spell_impact_fx = 0;
     int cinematic_vignette = 0;
+    int sprite_lighting = 0;
+    int spell_particles = 0;
+    int spell_geometry_polish = 0;
+    int gi_bounce = 0;
 };
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-constexpr std::array<ScenePreset, 12> kScenePresets = {{
+constexpr std::array<ScenePreset, 13> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 1: Crisp HD, restrained in-world light sources with all extra FX off.
@@ -173,9 +179,12 @@ constexpr std::array<ScenePreset, 12> kScenePresets = {{
     {3, 70, 85, 80, 3, 2, 2, 2, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 11: Eye Candy (Remaster+), full opt-in lighting and polish with authentic palette.
     {2, 65, 80, 75, 0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0, 1, 0, 1, true, 2, 2, 2, 2, 1},
+    // 12: Yoshikawa HD-2D (Experimental), warm cel-inked sprite lighting + multi-bounce GI.
+    {3, 65, 80, 75, 0, 0,    0, 0, 0, 2, 1, 0, false, 0, 0,
+     0, 0,  0,  0,  1, true, 2, 1, 0, 1, 0, 2, 2,     2, 2},
 }};
 #else
-constexpr std::array<ScenePreset, 8> kScenePresets = {{
+constexpr std::array<ScenePreset, 9> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 1: Crisp HD, restrained in-world light sources with all extra FX off.
@@ -192,6 +201,9 @@ constexpr std::array<ScenePreset, 8> kScenePresets = {{
     {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 0, 0, 2, 2, 2, 2, 2},
     // 7: Eye Candy (Remaster+), full opt-in lighting and polish with authentic palette.
     {2, 65, 80, 75, 0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0, 1, 0, 1, true, 2, 2, 2, 2, 1},
+    // 8: Yoshikawa HD-2D (Experimental), warm cel-inked sprite lighting + multi-bounce GI.
+    {3, 65, 80, 75, 0, 0,    0, 0, 0, 2, 1, 0, false, 0, 0,
+     0, 0,  0,  0,  1, true, 2, 1, 0, 1, 0, 2, 2,     2, 2},
 }};
 #endif
 
@@ -236,6 +248,10 @@ void SetScenePreset(Settings& s, int value)
     s.dynamic_caustics = p.dynamic_caustics;
     s.spell_impact_fx = p.spell_impact_fx;
     s.cinematic_vignette = p.cinematic_vignette;
+    s.sprite_lighting = p.sprite_lighting;
+    s.spell_particles = p.spell_particles;
+    s.spell_geometry_polish = p.spell_geometry_polish;
+    s.gi_bounce = p.gi_bounce;
 }
 
 bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_levels) noexcept
@@ -247,7 +263,9 @@ bool MatchesScenePreset(const Settings& s, const ScenePreset& p, bool check_leve
         s.radiance_all_lighting == p.radiance_all_lighting &&
         s.contact_shadows == p.contact_shadows && s.pbr_micro_relief == p.pbr_micro_relief &&
         s.dynamic_caustics == p.dynamic_caustics && s.spell_impact_fx == p.spell_impact_fx &&
-        s.cinematic_vignette == p.cinematic_vignette;
+        s.cinematic_vignette == p.cinematic_vignette && s.sprite_lighting == p.sprite_lighting &&
+        s.spell_particles == p.spell_particles &&
+        s.spell_geometry_polish == p.spell_geometry_polish && s.gi_bounce == p.gi_bounce;
     const bool same_fx =
         s.ambient_particles == p.ambient_particles && s.ambient_occlusion == p.ambient_occlusion &&
         s.rim_lighting == p.rim_lighting && s.light_shafts == p.light_shafts &&
@@ -622,6 +640,74 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::cinematic_vignette>,
         .set_int = &SetIntField<&Settings::cinematic_vignette>,
+    },
+    {
+        .id = "video.sprite_lighting",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "sprite_lighting",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Cel-Inked Sprite Lighting",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "2.5D cylindrical sprite lighting with strict dark-ink linework preservation "
+                "and directional drop-shadows (off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::sprite_lighting>,
+        .set_int = &SetIntField<&Settings::sprite_lighting>,
+    },
+    {
+        .id = "video.spell_particles",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "spell_particles",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Elemental Spell Particles",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Procedural elemental embers, frost shards, arcane sparks, and holy motes "
+                "during battle spells; muted when Flash Reduction is active.",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::spell_particles>,
+        .set_int = &SetIntField<&Settings::spell_particles>,
+    },
+    {
+        .id = "video.spell_geometry_polish",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "spell_geometry_polish",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Spell Ribbon & Beam Polish",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Sub-pixel feathering and crystalline shimmer on battle spell polygons; "
+                "muted when Flash Reduction is active.",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::spell_geometry_polish>,
+        .set_int = &SetIntField<&Settings::spell_geometry_polish>,
+    },
+    {
+        .id = "video.gi_bounce",
+        .type = SettingType::Choice,
+        .section = "video",
+        .key = "gi_bounce",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Advanced,
+        .label = "Multi-Bounce Albedo GI",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .help = "Two-ring indirect color bleeding and contact-hardening penumbra shadows "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::gi_bounce>,
+        .set_int = &SetIntField<&Settings::gi_bounce>,
     },
     {
         .id = "video.soft_shadows",

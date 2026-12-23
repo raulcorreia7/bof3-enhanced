@@ -2422,6 +2422,7 @@ void SetFieldEffects(FieldEffects effects)
     effects.scene_detail = ClampFxLevel(effects.scene_detail, kMaxEffectIntensity);
     effects.depth_fog = ClampFxLevel(effects.depth_fog, kMaxEffectIntensity);
     effects.surface_sheen = ClampFxLevel(effects.surface_sheen, kMaxEffectIntensity);
+    effects.spell_particles = ClampFxLevel(effects.spell_particles, kMaxEffectIntensity);
     auto& gpu = ActiveGPU();
     if (gpu.present.field_effects == effects)
     {
@@ -2511,6 +2512,10 @@ void SetSceneLighting(int radiance, int shadows, LightControls controls)
     controls.pbr_micro_relief = ClampFxLevel(controls.pbr_micro_relief, kMaxEffectIntensity);
     controls.dynamic_caustics = ClampFxLevel(controls.dynamic_caustics, kMaxEffectIntensity);
     controls.spell_impact_fx = ClampFxLevel(controls.spell_impact_fx, kMaxEffectIntensity);
+    controls.sprite_lighting = ClampFxLevel(controls.sprite_lighting, kMaxEffectIntensity);
+    controls.spell_geometry_polish =
+        ClampFxLevel(controls.spell_geometry_polish, kMaxEffectIntensity);
+    controls.gi_bounce = ClampFxLevel(controls.gi_bounce, kMaxEffectIntensity);
     if (gpu.present.radiance_cascades == radiance && gpu.present.soft_shadows == shadows &&
         gpu.present.light_controls == controls)
     {

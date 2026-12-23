@@ -407,12 +407,16 @@ struct LightControls
     int pbr_micro_relief = 0;
     int dynamic_caustics = 0;
     int spell_impact_fx = 0;
+    int sprite_lighting = 0;
+    int spell_geometry_polish = 0;
+    int gi_bounce = 0;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
         return ambient_occlusion != 0 || rim_lighting != 0 || light_shafts != 0 ||
                contact_shadows != 0 || pbr_micro_relief != 0 || dynamic_caustics != 0 ||
-               spell_impact_fx != 0;
+               spell_impact_fx != 0 || sprite_lighting != 0 || spell_geometry_polish != 0 ||
+               gi_bounce != 0;
     }
 
     bool operator==(const LightControls&) const = default;
@@ -459,13 +463,14 @@ struct FieldEffects
     int scene_detail = 0;
     int depth_fog = 0;
     int surface_sheen = 0;
+    int spell_particles = 0;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
         return ambient_particles != 0 || environment_light || water_effects != 0 ||
                footstep_particles != 0 || day_night_cycle != 0 || weather != 0 ||
                color_grade != 0 || mist != 0 || scene_detail != 0 || depth_fog != 0 ||
-               surface_sheen != 0;
+               surface_sheen != 0 || spell_particles != 0;
     }
 
     bool operator==(const FieldEffects&) const = default;
