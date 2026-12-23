@@ -523,7 +523,8 @@ void DrawCardActions(const ui::Canvas& c, const CardModel& model, const CardLayo
         const ui::Rect& rect = layout.actions[i];
         const bool hovered = rect.Contains(mouse);
         const bool focused = std::cmp_equal(i, focus);
-        const bool primary = model.actions[i] != CardAction::Later;
+        const bool primary =
+            model.actions[i] == CardAction::UpdateNow || model.actions[i] == CardAction::TryAgain;
         const std::string label(ActionLabel(model.actions[i], strings));
         ui::DrawActionButton(c,
                              {.rect = rect,
@@ -548,6 +549,10 @@ std::string_view ActionLabel(CardAction action, const Strings& strings) noexcept
     {
     case CardAction::UpdateNow:
         return strings.update_now;
+    case CardAction::ApplyOnNextLaunch:
+        return strings.apply_on_next_launch;
+    case CardAction::SkipVersion:
+        return strings.skip_version;
     case CardAction::TryAgain:
         return strings.try_again;
     case CardAction::Later:
@@ -673,7 +678,15 @@ void FillAvailableCard(CardModel& model, const SessionSnapshot& snapshot, const 
         model.title = snapshot.content_summary;
         model.message = strings.content_available_detail;
     }
-    model.actions = {CardAction::UpdateNow, CardAction::Later};
+    if (snapshot.self_update_available)
+    {
+        model.actions = {CardAction::UpdateNow, CardAction::ApplyOnNextLaunch,
+                         CardAction::SkipVersion, CardAction::Later};
+    }
+    else
+    {
+        model.actions = {CardAction::UpdateNow, CardAction::Later};
+    }
 }
 
 void FillDownloadingCard(CardModel& model, const SessionSnapshot& snapshot, const Strings& strings,

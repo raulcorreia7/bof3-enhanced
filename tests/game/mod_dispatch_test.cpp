@@ -30,7 +30,7 @@ int ModListenerEventThunk(int id, std::va_list context)
     return s_mod_listener != nullptr ? s_mod_listener->OnHookEvent(id, context) : 0;
 }
 
-// Keep MinGW's va_list calling convention on the member, as in game/hooks.cpp.
+// Keep MinGW's va_list calling convention on the member, as in game/hooks/hook_internal.h.
 struct FunctionHandler
 {
     bof3::HookFuncFn callback;
@@ -43,7 +43,7 @@ std::array<bool, static_cast<std::size_t>(bof3::kMaxHookFeatureID)> s_mod_featur
 
 namespace bof3
 {
-void SetHookSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept
+void HookSystem::BindSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept
 {
     if (slot == HookSlot::Mod)
     {
@@ -53,7 +53,7 @@ void SetHookSlot(HookSlot slot, HookValueFn value, HookEventFn event) noexcept
     }
 }
 
-void SetHookListener(HookSlot slot, IListener* listener) noexcept
+void HookSystem::BindListener(HookSlot slot, IListener* listener) noexcept
 {
     if (slot == HookSlot::Mod)
     {
@@ -63,7 +63,12 @@ void SetHookListener(HookSlot slot, IListener* listener) noexcept
     }
 }
 
-void SetHookFuncHandler(int func_id, HookFuncFn fn) noexcept
+void HookSystem::UnbindSlot(HookSlot slot) noexcept
+{
+    BindSlot(slot, nullptr, nullptr);
+}
+
+void HookSystem::BindFunc(int func_id, HookFuncFn fn) noexcept
 {
     if (func_id >= 0 && func_id < kMaxHookFuncID)
     {
@@ -71,43 +76,35 @@ void SetHookFuncHandler(int func_id, HookFuncFn fn) noexcept
     }
 }
 
-void SetHookFix(int fix_id, bool enabled) noexcept
+void HookSystem::SetToggle(HookToggleDomain domain, [[maybe_unused]] HookToggleLayer layer, int id,
+                           bool enabled) noexcept
 {
-    if (fix_id >= 0 && fix_id < kMaxHookFixID)
+    if (domain == HookToggleDomain::Fix && id >= 0 && id < kMaxHookFixID)
     {
-        s_mod_fixes[static_cast<std::size_t>(fix_id)] = enabled;
+        s_mod_fixes[static_cast<std::size_t>(id)] = enabled;
+    }
+    else if (domain == HookToggleDomain::Feature && id >= 0 && id < kMaxHookFeatureID)
+    {
+        s_mod_features[static_cast<std::size_t>(id)] = enabled;
     }
 }
 
-void SetModHookFix(int fix_id, bool enabled) noexcept
-{
-    SetHookFix(fix_id, enabled);
-}
-
-void SetModHookFeature(int feature_id, bool enabled) noexcept
-{
-    if (feature_id >= 0 && feature_id < kMaxHookFeatureID)
-    {
-        s_mod_features[static_cast<std::size_t>(feature_id)] = enabled;
-    }
-}
-
-void ClearModHookOverrides() noexcept
+void HookSystem::ClearModToggles() noexcept
 {
     s_mod_fixes.fill(false);
     s_mod_features.fill(false);
 }
 
-void SetHookTableBaseHandler([[maybe_unused]] HookTableBaseFn fn) noexcept {}
+void HookSystem::TableBases::BindResolver([[maybe_unused]] HookTableBaseFn fn) noexcept {}
 
-void SetHookCapHandler([[maybe_unused]] HookCapFn fn) noexcept {}
+void HookSystem::Caps::BindResolver([[maybe_unused]] HookCapFn fn) noexcept {}
 
-void SetHookOverlayDispatchHandler([[maybe_unused]] HookOverlayDispatchFn fn) noexcept {}
+void HookSystem::BindOverlayDispatch([[maybe_unused]] HookOverlayDispatchFn fn) noexcept {}
 
-void SetHookScriptOpcodeHandler([[maybe_unused]] HookScriptOpcodeFn fn) noexcept {}
+void HookSystem::BindScriptOpcodeFallback([[maybe_unused]] HookScriptOpcodeFn fn) noexcept {}
 
-void SetHookEmiLoadEntryHandler([[maybe_unused]] HookEmiLoadEntryFn fn) noexcept {}
-}
+void HookSystem::BindEmiLoadEntry([[maybe_unused]] HookEmiLoadEntryFn fn) noexcept {}
+} // namespace bof3
 
 namespace
 {

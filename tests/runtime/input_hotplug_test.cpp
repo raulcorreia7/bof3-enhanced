@@ -2,6 +2,7 @@
 #include "engine/input/actions.h"
 #include "engine/input/host_input.h"
 #include "engine/input/keybindings.h"
+#include "platform/input/pad_input.h"
 #include "platform/input/touch_pad.h"
 #include "platform/window/host.h"
 #include <SDL3/SDL_events.h>
@@ -36,7 +37,7 @@ using platform::TouchControl;
 using platform::TouchLayoutInput;
 using platform::TouchPadController;
 
-void Check(bool ok, const char* what, const char* file, int line)
+[[maybe_unused]] void Check(bool ok, const char* what, const char* file, int line)
 {
     if (!ok)
     {
@@ -627,6 +628,121 @@ void TestEventDrivenGamepadCacheTracksButtonsAxesAndFocusLoss()
     input.Close();
 }
 
+void TestTouchInputStaysDisabledOffMobile()
+{
+    if (platform::IsTouchFirstPlatform())
+    {
+        return;
+    }
+    platform::TouchInput touch{true};
+    CHECK(!touch.Active());
+    touch.Finger(platform::FingerPhase::Down, 1U, 1U, {0.5F, 0.5F});
+    CHECK(!touch.Active());
+    SDL_Event fdown{};
+    fdown.type = SDL_EVENT_FINGER_DOWN;
+    fdown.tfinger.fingerID = 1U;
+    fdown.tfinger.windowID = 1U;
+    fdown.tfinger.x = 0.5F;
+    fdown.tfinger.y = 0.5F;
+    touch.Events().OnEvent(fdown);
+    CHECK(!touch.Active());
+    SDL_Event fmove = fdown;
+    fmove.type = SDL_EVENT_FINGER_MOTION;
+    touch.Events().OnEvent(fmove);
+    SDL_Event fup = fdown;
+    fup.type = SDL_EVENT_FINGER_UP;
+    touch.Events().OnEvent(fup);
+    CHECK(!touch.Active());
+
+    CSDLInput input;
+    input.Install({});
+    input.EventListener()->OnEvent(fdown);
+    CHECK(input.TouchPad() == nullptr);
+    input.Close();
+}
+
+void TestTouchVisibilityStateMachine()
+{
+    using platform::TouchVisibilityState;
+    TouchPadController pad;
+    pad.Configure(Input(kSurfaces[0], true));
+    CHECK(pad.VisibilityState() == TouchVisibilityState::Visible);
+    CHECK(pad.Shown());
+
+    // User toggle switches between Visible and HiddenByUser.
+    Press(pad, 1U, TouchControl::Toggle);
+    pad.FingerUp(1U);
+    CHECK(pad.VisibilityState() == TouchVisibilityState::HiddenByUser);
+    CHECK(!pad.Shown());
+    Press(pad, 2U, TouchControl::Toggle);
+    pad.FingerUp(2U);
+    CHECK(pad.VisibilityState() == TouchVisibilityState::Visible);
+
+    // Physical keyboard/mouse hides overlay; genuine touch tap restores it.
+    pad.SetExternalKeyboardMouseActive(true);
+    CHECK(pad.VisibilityState() == TouchVisibilityState::HiddenByExternalInput);
+    CHECK(pad.ExternalInputHidden());
+    pad.TickFade(0.25F);
+    CHECK(pad.EffectiveOpacity() == 0.0F);
+    CHECK(!pad.Visible(TouchControl::Cross));
+    CHECK(!pad.Visible(TouchControl::Menu));
+    CHECK(!pad.Visible(TouchControl::Toggle));
+    const core::Vec2 middle = kSurfaces[0].size * 0.5F;
+    (void)pad.FingerDown(3U, middle);
+    pad.FingerUp(3U);
+    CHECK(pad.VisibilityState() == TouchVisibilityState::Visible);
+    CHECK(pad.EffectiveOpacity() > 0.0F);
+
+    // Gamepad connection keeps overlay hidden even across touch taps until disconnected.
+    pad.SetGamepadConnected(true);
+    CHECK(pad.VisibilityState() == TouchVisibilityState::HiddenByExternalInput);
+    pad.SetExternalKeyboardMouseActive(true);
+    (void)pad.FingerDown(4U, middle);
+    pad.FingerUp(4U);
+    CHECK(pad.VisibilityState() == TouchVisibilityState::HiddenByExternalInput);
+    pad.SetGamepadConnected(false);
+    CHECK(pad.VisibilityState() == TouchVisibilityState::Visible);
+}
+
+void TestAnalogTouchStatePreservesVector()
+{
+    TouchPadController pad;
+    pad.Configure(Input(kSurfaces[0], true));
+    pad.SetStickMode(platform::TouchStickMode::Analog);
+    const core::Rect dpad = pad.Layout().Rect(TouchControl::DPad);
+    CHECK(pad.FingerDown(1U, {dpad.x1 - 4.0F, dpad.Centre().y}));
+    pad.Latch();
+    CHECK(pad.State().left_x > 0.5F);
+    pad.FingerUp(1U);
+}
+
+void TestOverlayLayerSuppressesTouchInput()
+{
+    platform::TouchInput touch{true};
+    CHECK(!touch.Suppressed());
+    touch.SetSuppressed(true);
+    CHECK(touch.Suppressed());
+    SDL_Event fdown{};
+    fdown.type = SDL_EVENT_FINGER_DOWN;
+    fdown.tfinger.fingerID = 9U;
+    fdown.tfinger.windowID = 1U;
+    fdown.tfinger.x = 0.5F;
+    fdown.tfinger.y = 0.5F;
+    touch.Events().OnEvent(fdown);
+    CHECK(!touch.Pad().UIPointer().has_value());
+    touch.SetSuppressed(false);
+    CHECK(!touch.Suppressed());
+
+    CSDLInput input;
+    input.Install({});
+    input.SetLayer(InputLayer::Overlay);
+    input.EventListener()->OnEvent(fdown);
+    CHECK(input.PollRouter().game_pad == 0U);
+    CHECK(!input.GamepadState().buttons[static_cast<std::size_t>(PadToken::South)]);
+    input.SetLayer(InputLayer::Game);
+    input.Close();
+}
+
 } // namespace
 
 int RunInputHotplugTest()
@@ -639,6 +755,10 @@ int RunInputHotplugTest()
     TestToggleKeepsMenuAndToggle();
     TestMissedFingerIsOneUITap();
     TestBackOpensMenuThenStepsBack();
+    TestTouchVisibilityStateMachine();
+    TestAnalogTouchStatePreservesVector();
+    TestOverlayLayerSuppressesTouchInput();
+    TestTouchInputStaysDisabledOffMobile();
     TestIdleCursorHides();
     TestHotplugKeepsFramesWithinBudget();
     TestCoalescedAndPacedHotplug();

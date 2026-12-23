@@ -982,6 +982,11 @@ struct Backend::Impl
         return true;
     }
 
+    bool EnsureSwapchainFormat(SDL_GPUTextureFormat color_format)
+    {
+        return m_gpu_mode && m_ready && m_batcher.EnsureSwapchainFormat(color_format);
+    }
+
     bool InitHeadless()
     {
         Shutdown();
@@ -1878,6 +1883,11 @@ Backend::~Backend() = default;
 bool Backend::InitGPU(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat color_format)
 {
     return m_impl->InitGPU(window, device, color_format);
+}
+
+bool Backend::EnsureSwapchainFormat(SDL_GPUTextureFormat color_format)
+{
+    return m_impl->EnsureSwapchainFormat(color_format);
 }
 
 bool Backend::InitHeadless()

@@ -1096,18 +1096,27 @@ RenderAtmosphereOverride ResolveAtmosphereForArea(std::uint16_t area_id) noexcep
         it != s_builtin_area_atmosphere.end())
     {
         out.MergeFrom(it->second);
+        out.builtin_only = true;
     }
-    out.MergeFrom(s_pack_overrides.global_atmosphere);
+    const auto merge_override = [&out](const RenderAtmosphereOverride& patch) noexcept
+    {
+        if (!patch.Empty())
+        {
+            out.MergeFrom(patch);
+            out.builtin_only = false;
+        }
+    };
+    merge_override(s_pack_overrides.global_atmosphere);
     if (const auto it = s_pack_overrides.area_atmosphere.find(area_id);
         it != s_pack_overrides.area_atmosphere.end())
     {
-        out.MergeFrom(it->second);
+        merge_override(it->second);
     }
-    out.MergeFrom(s_script_overrides.global_atmosphere);
+    merge_override(s_script_overrides.global_atmosphere);
     if (const auto it = s_script_overrides.area_atmosphere.find(area_id);
         it != s_script_overrides.area_atmosphere.end())
     {
-        out.MergeFrom(it->second);
+        merge_override(it->second);
     }
     return out;
 }
@@ -1595,7 +1604,8 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .shaft_strength = 0.40F,
              .fog_density = 0.12F,
              .fog_color = 0x2A1F18U,
-             .environment_light = true,
+             .ambient_particles = false,
+             .environment_light = false,
          }},
         {"torch",
          RenderAtmosphereOverride{
@@ -1770,13 +1780,11 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
              .ao_strength = 0.60F,
              .rim_strength = 0.44F,
              .shaft_strength = 0.12F,
-             .fog_density = 0.24F,
-             .fog_color = 0x1D2640U,
-             .ambient_color = 0x1D2640U,
+             .fog_density = 0.0F,
              .key_color = 0xFF9E44U,
-             .weather = 1,
-             .ambient_particles = true,
-             .environment_light = true,
+             .weather = 0,
+             .ambient_particles = false,
+             .environment_light = false,
          }},
     }};
 

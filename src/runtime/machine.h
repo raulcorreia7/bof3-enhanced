@@ -60,16 +60,6 @@ struct VBlankStep
     bool running = false;
 };
 
-// Random-roll mode selected in settings. The machine layer maps it to the
-// platform RNG backend so engine code never needs the psx RNG headers.
-enum class RngMode : std::uint8_t
-{
-    Original = 0,
-    Modern = 1,
-    Lucky = 2,
-    RawModern = 3,
-};
-
 struct StartSnapshot
 {
     std::vector<std::uint8_t> bytes;
@@ -130,6 +120,8 @@ public:
         m_console.events.SetRngBackend(mode == RngMode::Original ? psx::RngBackend::Original
                                                                  : psx::RngBackend::Modern);
     }
+
+    void SeedRng(std::uint32_t seed) noexcept { m_console.events.SetRandSeed(seed); }
 
     [[nodiscard]] RngMode GetRngMode() const noexcept
     {

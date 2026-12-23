@@ -20,6 +20,7 @@
 
 extern "C"
 {
+#include "battle/functions.h"
 #include "engine/input/pad/pad.h"
 
 #include <common/util.h>
@@ -29,6 +30,11 @@ extern "C"
     void CheatsReset(void);
     void CheatRestorePartyHpAp(void);
     void CheatGrantMaxZenny(void);
+    void CheatTriggerSpellCritVisual(int actor);
+    // NOLINTBEGIN(readability-identifier-naming,bugprone-reserved-identifier)
+    extern std::uint32_t Battle_AllocEffect__emi_battle_battle_03(BattleEffectMode mode,
+                                                                  std::uint32_t effect_type);
+    // NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)
 
     void ApplyMessageSpeed(int multiplier);
     int ReadPartyPosition(s32* x, s32* y);
@@ -64,6 +70,19 @@ void CheatsReset(void)
 {
     s_instant_message_active = 0;
     s_message_reveal_armed = 0;
+}
+
+void CheatTriggerSpellCritVisual(int actor)
+{
+    if (actor < 0 || actor >= COMBATANT_COUNT || g_Battle.active_battler != static_cast<u8>(actor))
+    {
+        return;
+    }
+    constexpr std::uint32_t kRetailCritSfxIndex = 3U;
+    constexpr std::uint32_t kRetailScreenFlashEffectType = 2U;
+    Battle_PlayEffectSE(kRetailCritSfxIndex);
+    (void)Battle_AllocEffect__emi_battle_battle_03(BATTLE_EFFECT_MODE_BATTLER,
+                                                   kRetailScreenFlashEffectType);
 }
 
 void CheatRestorePartyHpAp(void)

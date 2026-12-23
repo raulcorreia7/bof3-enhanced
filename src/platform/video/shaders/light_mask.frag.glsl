@@ -95,10 +95,25 @@ void main()
         color = min(texel.rgb * color * (255.0 / 128.0), vec3(1.0));
     }
     float tag = vertexColor.a * 255.0;
-    // Tag 131 marks non-luminous translucent effects that should not emit light
-    // or overwrite underlying light-mask occluders.
+    bool allLighting = (fragCtrl.z & 4u) != 0u;
+    // Tag 131 marks non-luminous translucent effects. In AllLighting mode, only bright
+    // chroma-gated particles emit into Radiance Cascades; neutral fog/smoke stays discarded.
     if (int(round(tag)) == 131)
+    {
+        if (allLighting)
+        {
+            float pPeak = max3(color);
+            float pChroma = pPeak - min(color.r, min(color.g, color.b));
+            if (pChroma > 0.14 && pPeak > 0.28)
+            {
+                float pGain = 0.65 * smoothstep(0.28, 0.80, pPeak) * smoothstep(0.14, 0.42, pChroma);
+                FragColor = vec4(color * pow(pGain, 1.0 / 2.2), 253.0 / 255.0);
+                writeSceneDepth(vViewDepth);
+                return;
+            }
+        }
         discard;
+    }
     float coverage = tag > 191.5 && tag < 252.5 ? (tag - 160.0) / 128.0 : 1.0;
     if (tag > 252.5 && tag < 254.5)
         coverage = 0.94;
@@ -133,6 +148,12 @@ void main()
         }
         else
             gain = effectGain(pageKey, int(round(tag)), color);
+        if (gain < 0.0 && allLighting)
+        {
+            float aPeak = max3(color);
+            float aChroma = aPeak - min(color.r, min(color.g, color.b));
+            gain = 0.75 * smoothstep(0.14, 0.72, aPeak) * (0.45 + 0.55 * smoothstep(0.08, 0.30, aChroma));
+        }
         if (hasSpellMod && gain >= 0.0)
         {
             color *= spellMod.rgb;

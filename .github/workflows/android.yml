@@ -11,7 +11,8 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
-  arm64:
+  build:
+    name: android (${{ matrix.abi }})
     if: ${{ !cancelled() }}
     runs-on: >-
       ${{
@@ -25,6 +26,12 @@ jobs:
         || 'ubuntu-24.04'
       }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            artifact: bof3-android-arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,21 +40,30 @@ jobs:
       - id: ccache
         uses: ./.github/actions/ccache-restore
         with:
-          prefix: android
+          prefix: android-${{ matrix.abi }}
       - name: Fetch pinned dependencies
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
+      - name: Fetch bof3-modpacks for bundled languages
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: raulcorreia7/bof3-modpacks
+          path: build/bof3-modpacks
+          persist-credentials: false
+      - name: Build bundled languages.pk4
+        run: |
+          python3 build/bof3-modpacks/build.py build/locales
+          test -s build/locales/languages.pk4
       - name: Test disc import
+        if: matrix.abi == 'arm64-v8a'
         run: make android-test
-      - name: Build Enhanced Android arm64-v8a and x86_64 APKs
+      - name: Build Enhanced Android ${{ matrix.abi }} APK
         run: |
-          make android ANDROID_ABI=arm64-v8a ANDROID_BUILD_DIR=build/android-arm64-v8a ANDROID_PYTHON=python3
-          make android ANDROID_ABI=x86_64 ANDROID_BUILD_DIR=build/android-x86_64 ANDROID_PYTHON=python3
-      - name: Collect and verify APKs
+          make android ANDROID_ABI=${{ matrix.abi }} ANDROID_BUILD_DIR=build/android-${{ matrix.abi }} ANDROID_PYTHON=python3 ANDROID_LOCALES_DIR="$PWD/build/locales"
+      - name: Collect and verify APK
         run: |
-          mkdir -p build/android-dist build/android-dist-x86_64
-          cp build/android-arm64-v8a/bof3-enhanced-arm64-v8a-*.apk build/android-dist/
-          cp build/android-x86_64/bof3-enhanced-x86_64-*.apk build/android-dist-x86_64/
-          python3 tools/check_release_assets.py build/android-dist/*.apk build/android-dist-x86_64/*.apk
+          mkdir -p build/android-dist
+          cp build/android-${{ matrix.abi }}/bof3-enhanced-${{ matrix.abi }}-*.apk build/android-dist/
+          python3 tools/check_release_assets.py build/android-dist/*.apk
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
@@ -55,13 +71,7 @@ jobs:
           save: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: bof3-android-arm64
+          name: ${{ matrix.artifact }}
           path: build/android-dist/*.apk
-          if-no-files-found: error
-          retention-days: 30
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bof3-android-x86_64
-          path: build/android-dist-x86_64/*.apk
           if-no-files-found: error
           retention-days: 30

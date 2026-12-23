@@ -20,8 +20,8 @@ namespace ui
 {
 namespace
 {
-constexpr float kHalf = 0.5F;
-constexpr float kDouble = 2.0F;
+constexpr float kWidgetsHalf = 0.5F;
+constexpr float kWidgetsDouble = 2.0F;
 constexpr float kFocusBorderPx = 2.5F;
 constexpr float kArrowSizeFrac = 0.28F;
 constexpr float kBadgePadXFrac = 0.45F;
@@ -60,7 +60,7 @@ constexpr Color4 kPulseWarmBase{0.72F, 0.58F, 0.25F, 1.0F};
 
 void DrawChamferedOutline(const Canvas& c, const Rect& r, float cut, Color32 col, float thickness)
 {
-    const float k = std::min({cut, r.W() * kHalf, r.H() * kHalf});
+    const float k = std::min({cut, r.W() * kWidgetsHalf, r.H() * kWidgetsHalf});
     const std::array<Vec2, 6> pts = {{
         {r.x0 + k, r.y0},
         {r.x1, r.y0},
@@ -117,7 +117,7 @@ void DrawOrnateWindowFrame(const Canvas& c, const Rect& rect, const ui::UITheme&
     const float ch = static_cast<float>(wf.tl.height) * scale;
     const float ew = static_cast<float>(wf.t.width) * scale;
     const float eh = static_cast<float>(wf.t.height) * scale;
-    if (rect.W() < cw * kDouble || rect.H() < ch * kDouble)
+    if (rect.W() < cw * kWidgetsDouble || rect.H() < ch * kWidgetsDouble)
     {
         c.DrawNineSlice(theme.skin_tex, rect, ScaleNineSlice(theme.frame, scale), tint);
         return;
@@ -263,13 +263,14 @@ int GameFontScale(const Canvas& c, float requested_px) noexcept
 
 float GamePulseWave(float anim_time_sec) noexcept
 {
-    constexpr unsigned kHalfMask = 8U;
+    constexpr unsigned kWidgetsHalfMask = 8U;
     constexpr unsigned kStepMask = 6U;
     constexpr unsigned kStepShift = 1U;
     constexpr float kMaxStep = 3.0F;
     const auto frame = static_cast<unsigned>(std::max(0.0F, anim_time_sec) * kNtscRate);
-    const unsigned step = ((frame & kHalfMask) != 0U) ? ((frame & kStepMask) >> kStepShift)
-                                                      : (((~frame) & kStepMask) >> kStepShift);
+    const unsigned step = ((frame & kWidgetsHalfMask) != 0U)
+                              ? ((frame & kStepMask) >> kStepShift)
+                              : (((~frame) & kStepMask) >> kStepShift);
     return kPulseMinFrac + (kPulseSpanFrac * (static_cast<float>(step) / kMaxStep));
 }
 
@@ -346,10 +347,10 @@ void DrawGameWindow(const Canvas& c, const Rect& rect, const ui::UITheme& theme,
     if (open_anim && alpha < kOpenOutlineCutoff)
     {
         const float t = core::Clamp(alpha / kOpenOutlineCutoff, 0.1F, 1.0F);
-        const float cx = (rect.x0 + rect.x1) * kHalf;
-        const float cy = (rect.y0 + rect.y1) * kHalf;
-        const float hw = rect.W() * kHalf * t;
-        const float hh = rect.H() * kHalf * t;
+        const float cx = (rect.x0 + rect.x1) * kWidgetsHalf;
+        const float cy = (rect.y0 + rect.y1) * kWidgetsHalf;
+        const float hw = rect.W() * kWidgetsHalf * t;
+        const float hh = rect.H() * kWidgetsHalf * t;
         const Rect growing{cx - hw, cy - hh, cx + hw, cy + hh};
         constexpr Color4 kGrowOuter{0.55F, 0.55F, 0.55F, 0.95F};
         constexpr Color4 kGrowInner{0.82F, 0.82F, 0.78F, 1.0F};
@@ -362,7 +363,7 @@ void DrawGameWindow(const Canvas& c, const Rect& rect, const ui::UITheme& theme,
         core::Clamp(style_idx, 0, static_cast<int>(runtime::kSkinWindowStyleCount) - 1));
     const runtime::SkinUvRect& tile =
         theme.panel_tiles[st].Valid() ? theme.panel_tiles[st] : theme.panel_tile;
-    const float inset = std::min(scale * 4.0F, std::min(rect.W(), rect.H()) * kHalf);
+    const float inset = std::min(scale * 4.0F, std::min(rect.W(), rect.H()) * kWidgetsHalf);
     const Rect inner = rect.Inset(inset);
     c.Fill(inner, Color(kWindowScrimColor, alpha));
     DrawTiledTile(
@@ -402,7 +403,7 @@ void DrawGameSubBox(const Canvas& c, const Rect& rect, const ui::UITheme& theme,
         constexpr Color4 kMsgInner{0.86F, 0.86F, 0.82F, 1.0F};
         c.Border(rect, Color(kMsgDarkOuter, alpha), scale);
         c.Border(rect.Inset(scale), Color(kMsgOuter, alpha), scale);
-        c.Border(rect.Inset(scale * kDouble), Color(kMsgInner, alpha), scale);
+        c.Border(rect.Inset(scale * kWidgetsDouble), Color(kMsgInner, alpha), scale);
     }
     else
     {
@@ -420,8 +421,8 @@ void DrawGameSubBox(const Canvas& c, const Rect& rect, const ui::UITheme& theme,
         const Color4 col{(theme.accent.r * pulse) + (inv * kPulseWarmBase.r),
                          (theme.accent.g * pulse) + (inv * kPulseWarmBase.g),
                          (theme.accent.b * pulse) + (inv * kPulseWarmBase.b), 1.0F};
-        DrawChamferedOutline(c, rect.Inset(scale * kHalf), kChamferPx * scale, Color(col, alpha),
-                             scale * kPulseBorderScale);
+        DrawChamferedOutline(c, rect.Inset(scale * kWidgetsHalf), kChamferPx * scale,
+                             Color(col, alpha), scale * kPulseBorderScale);
     }
 }
 
@@ -507,7 +508,7 @@ void DrawThemedPanel(const Canvas& c, const Rect& rect, const ui::UITheme& theme
         const Color32 frame_tint = Color(Color4{1.0F, 1.0F, 1.0F, 1.0F}, alpha);
         const NineSlice scaled = ScaleNineSlice(theme.frame, scale);
         const float inset =
-            std::min(scaled.border_l * kTileInsetFrac, std::min(rect.W(), rect.H()) * kHalf);
+            std::min(scaled.border_l * kTileInsetFrac, std::min(rect.W(), rect.H()) * kWidgetsHalf);
         DrawTiledTile(c, rect.Inset(inset), theme.panel_tile, scale, tile_tint, theme.skin_tex);
         c.DrawNineSlice(theme.skin_tex, rect, scaled, frame_tint);
         return;
@@ -545,14 +546,15 @@ void DrawCursorSprite(const Canvas& c, Vec2 tip_right_center, float font, const 
         const auto sf = static_cast<float>(GamePixelScale(c));
         const auto frame = static_cast<unsigned>(std::max(0.0F, theme.anim_time_sec) * kNtscRate);
         constexpr unsigned kBlinkPeriod = 16U;
-        constexpr unsigned kBlinkHalf = 8U;
-        const bool blink_alt = ((frame % kBlinkPeriod) >= kBlinkHalf) && theme.cursor_alt.Valid();
-        const float bob = ((frame % kBlinkPeriod) >= kBlinkHalf) ? -sf : 0.0F;
+        constexpr unsigned kBlinkWidgetsHalf = 8U;
+        const bool blink_alt =
+            ((frame % kBlinkPeriod) >= kBlinkWidgetsHalf) && theme.cursor_alt.Valid();
+        const float bob = ((frame % kBlinkPeriod) >= kBlinkWidgetsHalf) ? -sf : 0.0F;
         const runtime::SkinUvRect& uv = blink_alt ? theme.cursor_alt : theme.cursor;
         const float w = static_cast<float>(uv.width) * sf;
         const float h = static_cast<float>(uv.height) * sf;
         const float x1 = std::floor(tip_right_center.x - (sf * 2.0F) + bob);
-        const float y0 = std::floor(tip_right_center.y - (h * kHalf));
+        const float y0 = std::floor(tip_right_center.y - (h * kWidgetsHalf));
         c.Image(theme.skin_tex, Rect{x1 - w, y0, x1, y0 + h}, {uv.u0, uv.v0}, {uv.u1, uv.v1},
                 Color(Color4{1.0F, 1.0F, 1.0F, 1.0F}, alpha));
         return;
@@ -561,7 +563,7 @@ void DrawCursorSprite(const Canvas& c, Vec2 tip_right_center, float font, const 
     const float w =
         h * static_cast<float>(theme.cursor.width) / static_cast<float>(theme.cursor.height);
     const float x1 = tip_right_center.x - (font * kCursorGapFrac);
-    const float y0 = tip_right_center.y - (h * kHalf);
+    const float y0 = tip_right_center.y - (h * kWidgetsHalf);
     c.Image(theme.skin_tex, Rect{x1 - w, y0, x1, y0 + h}, {theme.cursor.u0, theme.cursor.v0},
             {theme.cursor.u1, theme.cursor.v1}, Color(Color4{1.0F, 1.0F, 1.0F, 1.0F}, alpha));
 }
@@ -578,8 +580,8 @@ void DrawChevron(const Canvas& c, const Rect& area, float dir, bool at_edge, flo
             const auto sf = static_cast<float>(GameFontScale(c, font));
             const float w = static_cast<float>(uv.width) * sf;
             const float h = static_cast<float>(uv.height) * sf;
-            const float x0 = std::floor(((area.x0 + area.x1) * kHalf) - (w * kHalf));
-            const float y0 = std::floor(((area.y0 + area.y1) * kHalf) - (h * kHalf));
+            const float x0 = std::floor(((area.x0 + area.x1) * kWidgetsHalf) - (w * kWidgetsHalf));
+            const float y0 = std::floor(((area.y0 + area.y1) * kWidgetsHalf) - (h * kWidgetsHalf));
             const Color4 col = at_edge ? theme.text_muted : theme.accent;
             c.Image(theme.skin_tex, {x0, y0, x0 + w, y0 + h}, {uv.u0, uv.v0}, {uv.u1, uv.v1},
                     Color(col, alpha));
@@ -587,8 +589,8 @@ void DrawChevron(const Canvas& c, const Rect& area, float dir, bool at_edge, flo
         }
     }
     const Color32 col = Color(at_edge ? theme.text_muted : theme.accent, alpha);
-    const float cx = (area.x0 + area.x1) * kHalf;
-    const float cy = (area.y0 + area.y1) * kHalf;
+    const float cx = (area.x0 + area.x1) * kWidgetsHalf;
+    const float cy = (area.y0 + area.y1) * kWidgetsHalf;
     const float s = font * kArrowSizeFrac;
     if (dir < 0.0F)
     {
@@ -622,7 +624,7 @@ void DrawSliderTrack(const Canvas& c, const Rect& track, float fraction, const u
         }
         return;
     }
-    const float radius = track.H() * kHalf;
+    const float radius = track.H() * kWidgetsHalf;
     c.Fill(track, Color(theme.border, alpha), radius);
     if (t > 0.0F)
     {
@@ -634,7 +636,7 @@ void DrawSliderTrack(const Canvas& c, const Rect& track, float fraction, const u
 float MeasurePillBadge(const Canvas& c, std::string_view text, float font)
 {
     const float pad_x = font * kBadgePadXFrac;
-    return c.Measure(text, font, true).x + (kDouble * pad_x);
+    return c.Measure(text, font, true).x + (kWidgetsDouble * pad_x);
 }
 
 Rect DrawPillBadge(const Canvas& c, Vec2 pos, std::string_view text, float font, Color4 fill,
@@ -643,7 +645,8 @@ Rect DrawPillBadge(const Canvas& c, Vec2 pos, std::string_view text, float font,
     const Vec2 sz = c.Measure(text, font, true);
     const float pad_x = font * kBadgePadXFrac;
     const float pad_y = font * kBadgePadYFrac;
-    const Rect r{pos.x, pos.y, pos.x + sz.x + (kDouble * pad_x), pos.y + sz.y + (kDouble * pad_y)};
+    const Rect r{pos.x, pos.y, pos.x + sz.x + (kWidgetsDouble * pad_x),
+                 pos.y + sz.y + (kWidgetsDouble * pad_y)};
     c.Fill(r, Color(fill, alpha), font * kBadgeRadiusFrac);
     c.Text({r.x0 + pad_x, r.y0 + pad_y}, font, Color(text_col, alpha), text, true);
     return r;

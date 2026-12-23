@@ -2,12 +2,14 @@
 
 #include "console/bus/address_space.h"
 #include "console/cdrom/disc.h"
+#include "console/cdrom/disc_catalog.h"
 #include "game/emi.h"
 #include "game/hooks.h"
 #include "game/text/text_aliases.h"
 #include "game/text/text_inventory.h"
 #include "game/text/text_provider.h"
 #include "game/text/text_runtime.h"
+#include "game/text_presentation.h"
 
 #include "runtime/game.h"
 #include "runtime/text_output.h"
@@ -146,7 +148,7 @@ bool HasText(const runtime::TextOutput& output)
 
 void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog, runtime::TextOutput* output)
 {
-    SetTextPresentation(nullptr);
+    HookSystem::SetTextPresentation(nullptr);
     s_service.reset();
     if (output == nullptr || disc == nullptr)
     {
@@ -162,7 +164,7 @@ void ConnectText(psx::IDiscSource* disc, psx::DiscCatalog catalog, runtime::Text
     {
         s_service->Load(entry);
     }
-    SetTextPresentation(&s_service->Runtime());
+    HookSystem::SetTextPresentation(&s_service->Runtime());
 }
 
 void TextTransfer(std::uint32_t base, std::uint32_t size, std::size_t file, std::size_t entry)

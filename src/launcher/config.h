@@ -27,6 +27,7 @@ struct LauncherSettings
     bool prompt_enabled = true;
     bool auto_apply = false;
     bool show_changelog = true;
+    bool force_update = false;
     int prompt_timeout_seconds = 10;
     int check_frequency_hours = 0;
     std::string channel = std::string(runtime::kDefaultUpdateChannel);
@@ -51,6 +52,10 @@ struct Invocation
     std::vector<std::string> game_args;
     bool check_update_cli = false;
     bool download_update_cli = false;
+    bool update_on_next_launch_cli = false;
+    bool force_update_cli = false;
+    std::string channel_override_cli;
+    std::string cli_error;
     std::filesystem::path out_dir;
     LauncherSettings settings;
 };
@@ -60,6 +65,8 @@ struct Invocation
                                                         const std::vector<std::string>& args);
 [[nodiscard]] LauncherSettings LoadSettings(const std::filesystem::path& file,
                                             const std::vector<std::string>& args);
+[[nodiscard]] bool SaveSkippedVersion(const std::filesystem::path& file, std::string_view version,
+                                      std::string* error_out = nullptr);
 [[nodiscard]] Invocation ParseInvocation(int argc, char** argv);
 
 } // namespace launcher

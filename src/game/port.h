@@ -51,11 +51,11 @@ extern "C"
     int64_t Port_HookCap(const char* name, int64_t default_val);
     PortOverlayFn Port_HookOverlayDispatch(int overlay_id, PortOverlayFn fn);
     int Port_HookScriptOpcode(void* ctx, int op);
-#define HOOK_VALUE(id, value, ...) Port_HookValue((int)(id), (int64_t)(value), ##__VA_ARGS__)
-#define HOOK_EVENT(id, ...) Port_HookEvent((int)(id), ##__VA_ARGS__)
+#define HOOK_VALUE(id, ...) Port_HookValue((int)(id), __VA_ARGS__)
+#define HOOK_EVENT(...) Port_HookEvent(__VA_ARGS__)
 #define HOOK_FIX(id) Port_HookFix((int)(id))
 #define HOOK_FEATURE(id) Port_HookFeature((int)(id))
-#define HOOK_FUNC_CALL(id, result, ...) Port_HookFuncCall((int)(id), (result), ##__VA_ARGS__)
+#define HOOK_FUNC_CALL(id, ...) Port_HookFuncCall((int)(id), __VA_ARGS__)
 #define HOOK_TABLE_BASE(name, default_base) Port_HookTableBase(#name, (default_base))
 #define HOOK_TABLE_COUNT(name, default_count) Port_HookTableCount(#name, (uint32_t)(default_count))
     typedef void (*PortBattleInitEnemyFn)(uint8_t enemy_slot, uint16_t enemy_index, int32_t x,
@@ -89,7 +89,7 @@ extern "C"
   #define HOOK_VIEWPORT_PANORAMA() Port_OnPanorama()
   #define HOOK_VIEWPORT_LEFT() Port_ViewportLeft()
   #define HOOK_VIEWPORT_RIGHT() Port_ViewportRight()
-  #define DECOMP_WS_RING_INSET(inset) Port_RingInset(inset)
+  #define VIEWPORT_RING_INSET(inset) Port_RingInset(inset)
 #endif
 
 #include <platform/mem.h>

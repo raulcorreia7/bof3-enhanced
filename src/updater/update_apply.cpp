@@ -15,12 +15,12 @@ namespace runtime
 {
 namespace
 {
-constexpr std::string_view kProtectedDirs[] = {"saves",  "mods",    "mod-storage", "guides",
-                                               "states", "crashes", "cache"};
-constexpr std::string_view kProtectedFiles[] = {
+constexpr std::string_view kApplyProtectedDirs[] = {"saves",  "mods",    "mod-storage", "guides",
+                                                    "states", "crashes", "cache"};
+constexpr std::string_view kApplyProtectedFiles[] = {
     "bof3.toml",         "portable.txt",          "bof3.log",
     "bof3.previous.log", "content-registry.toml", "content-state.toml",
-    "update-check.txt"};
+    "update-check.txt",  "pending_update.toml"};
 
 UpdateApplyResult ApplyFailure(std::string message, std::filesystem::path new_dir = {},
                                std::filesystem::path backup_dir = {})
@@ -34,7 +34,7 @@ UpdateApplyResult ApplyFailure(std::string message, std::filesystem::path new_di
                              .message = std::move(message)};
 }
 
-void MarkExecutable(const std::filesystem::path& path)
+void MarkApplyExecutable(const std::filesystem::path& path)
 {
 #if CORE_PLATFORM_WINDOWS
     (void)path;
@@ -80,12 +80,12 @@ bool IsProtectedUserPath(std::string_view relative)
 {
     const std::size_t slash = relative.find('/');
     const std::string_view first = relative.substr(0U, slash);
-    if (std::ranges::find(kProtectedDirs, first) != std::end(kProtectedDirs))
+    if (std::ranges::find(kApplyProtectedDirs, first) != std::end(kApplyProtectedDirs))
     {
         return true;
     }
     return slash == std::string_view::npos &&
-           std::ranges::find(kProtectedFiles, relative) != std::end(kProtectedFiles);
+           std::ranges::find(kApplyProtectedFiles, relative) != std::end(kApplyProtectedFiles);
 }
 
 bool DisjointDirectories(const std::filesystem::path& install_dir,
@@ -293,7 +293,7 @@ bool CopyPayloadEntry(const std::filesystem::path& source, const std::filesystem
     }
     if (relative_text == ReleaseExecutableName())
     {
-        MarkExecutable(destination);
+        MarkApplyExecutable(destination);
     }
     return true;
 }

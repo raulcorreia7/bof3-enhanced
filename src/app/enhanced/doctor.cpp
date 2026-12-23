@@ -7,6 +7,7 @@
 #include "base/os.h"
 #include "engine/diagnostics/crash.h"
 #include "engine/settings/options.h"
+#include "engine/settings/paths.h"
 #include "platform/window/host.h"
 #include "runtime/game.h"
 #include "ui/screens/overlay.h"

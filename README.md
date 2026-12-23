@@ -3,7 +3,7 @@
 **BOF3 projects:** [Decompilation](https://github.com/raulcorreia7/bof3-decomp) ·
 [Classic](https://github.com/raulcorreia7/bof3-classic) ·
 [Enhanced](https://github.com/raulcorreia7/bof3-enhanced) ·
-[Downloads](https://github.com/raulcorreia7/bof3-downloads)
+[Downloads](https://github.com/raulcorreia7/bof3-downloads) ·
 [Tools](https://github.com/raulcorreia7/bof3-tools) ·
 [Player](https://github.com/raulcorreia7/bof3-player) ·
 [Mod packs](https://github.com/raulcorreia7/bof3-modpacks) ·

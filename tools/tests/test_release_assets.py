@@ -152,6 +152,19 @@ class ReleaseMovieGuardTest(unittest.TestCase):
             for forbidden in ("game.bin", "game.cue", "opening-60fps.pk4"):
                 self.assertIn(forbidden, joined)
 
+    def test_verify_archive_allows_bundled_languages_pk4(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "bof3-enhanced-test.zip"
+            lang_pk4 = make_pk4_bytes(
+                {
+                    "assets/localizations/en.toml": b'[strings]\n"ok" = "OK"\n',
+                    "assets/localizations/en/game_data.toml": b'[game.item]\n"0" = "Herb"\n',
+                }
+            )
+            with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("languages/languages.pk4", lang_pk4)
+            self.assertEqual(check_release_assets.verify_archive(archive), [])
+
 
 if __name__ == "__main__":
     unittest.main()

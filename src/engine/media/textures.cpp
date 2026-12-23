@@ -6,6 +6,7 @@
 #include "base/fs.h"
 #include "base/hash.h"
 #include "base/log.h"
+#include "engine/media/brightmap_rules.h"
 #include "engine/media/image_decode.h"
 #include "engine/media/texture_decode_cache.h"
 #include "engine/pack_archive.h"
@@ -481,6 +482,61 @@ public:
                                        : ResolvePNG(*pack, width, height, path, output);
     }
 
+    [[nodiscard]] static platform::media::TextureDecodeCache::ImagePtr
+    BuildSpectralFallbackMask(int width, int height, std::span<const std::uint32_t> original,
+                              std::string_view id)
+    {
+        if (!HasSpectralBrightmapRules() || IsSpectralTextureExcluded(id))
+        {
+            return {};
+        }
+        const auto count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+        if (original.size() < count)
+        {
+            return {};
+        }
+        constexpr std::size_t kRgbaChannels = 4U;
+        auto mask = std::make_shared<platform::media::DecodedImage>();
+        mask->width = width;
+        mask->height = height;
+        mask->rgba.resize(count * kRgbaChannels, 0U);
+        bool any_lit = false;
+        for (std::size_t i = 0U; i < count; ++i)
+        {
+            const std::uint32_t px = original[i];
+            const auto r = static_cast<std::uint8_t>(px & 0xFFU);
+            const auto g = static_cast<std::uint8_t>((px >> 8U) & 0xFFU);
+            const auto b = static_cast<std::uint8_t>((px >> 16U) & 0xFFU);
+            const auto a = static_cast<std::uint8_t>((px >> 24U) != 0U ? 255U : 0U);
+            const std::uint8_t em = EvaluateSpectralBrightmap(r, g, b, a);
+            if (em == 0U)
+            {
+                continue;
+            }
+            any_lit = true;
+            const std::size_t di = i * kRgbaChannels;
+            mask->rgba[di] = em;
+            mask->rgba[di + 1U] = em;
+            mask->rgba[di + 2U] = em;
+            constexpr std::size_t kAlphaChannelOffset = 3U;
+            constexpr std::uint8_t kOpaqueAlpha = 255U;
+            mask->rgba[di + kAlphaChannelOffset] = kOpaqueAlpha;
+        }
+        return any_lit ? mask : platform::media::TextureDecodeCache::ImagePtr{};
+    }
+
+    [[nodiscard]] platform::media::TextureDecodeCache::ImagePtr
+    ResolveOptionalCompanion(const PackArchive* pack, std::string_view folder, bool requested,
+                             int width, int height, std::string_view id,
+                             std::string_view raw_id) const
+    {
+        if (!requested)
+        {
+            return nullptr;
+        }
+        return ResolveCompanionMap(pack, folder, width, height, id, raw_id);
+    }
+
     [[nodiscard]] bool ResolveCompanionsAndCoverage(const PackArchive* pack, int width, int height,
                                                     const platform::TextureSourceInfo& info,
                                                     std::string_view id, std::string_view raw_id,
@@ -489,15 +545,15 @@ public:
                                                     std::span<std::uint32_t> output) const
     {
         const bool has_albedo = pack != nullptr;
-        const auto mask =
-            ResolveMaskLayers(pack, has_albedo, info, width, height, id, raw_id, chosen_id);
-        const auto normal_img =
-            (info.normal_rgba != nullptr || !has_albedo)
-                ? ResolveCompanionMap(pack, "normals", width, height, id, raw_id)
-                : nullptr;
-        const auto orm_img = (info.orm_rgba != nullptr || !has_albedo)
-                                 ? ResolveCompanionMap(pack, "orm", width, height, id, raw_id)
-                                 : nullptr;
+        auto mask = ResolveMaskLayers(pack, has_albedo, info, width, height, id, raw_id, chosen_id);
+        if (!mask && info.authored_brightmap != nullptr)
+        {
+            mask = BuildSpectralFallbackMask(width, height, original, chosen_id);
+        }
+        const auto normal_img = ResolveOptionalCompanion(
+            pack, "normals", info.normal_rgba != nullptr || !has_albedo, width, height, id, raw_id);
+        const auto orm_img = ResolveOptionalCompanion(
+            pack, "orm", info.orm_rgba != nullptr || !has_albedo, width, height, id, raw_id);
         if (!has_albedo)
         {
             if (!mask && !normal_img && !orm_img)

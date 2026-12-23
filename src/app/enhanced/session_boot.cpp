@@ -1,4 +1,5 @@
 #include "app/enhanced/session_mods.h"
+#include "app/enhanced/session_updater.h"
 #include "console/cdrom/cd.h"
 #include "console/cdrom/disc.h"
 #include "console/gpu/precision.h"
@@ -20,14 +21,17 @@
 #include "engine/diagnostics/crash.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
+#include "engine/feedback/visual_feedback.h"
 #include "engine/input/keybindings.h"
 #include "engine/perf_loading.h"
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
+#include "engine/settings/paths.h"
 #include "engine/settings/settings_table.h"
 #include "engine/worker.h"
 #include "features/achievements/client.h"
 #include "features/achievements/probe.h"
+#include "features/cheats/cheat_settings.h"
 #include "features/cheats/cheats.h"
 #include "features/registry.h"
 #include "platform/video/hdr_color.h"
@@ -35,8 +39,13 @@
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
 #include "platform/window/host.h"
+#include "runtime/gameplay.h"
 #ifdef BOF3_HAS_HTTP
   #include "platform/net/http_client.h"
+#endif
+#ifdef BOF3_HAS_UPDATER
+  #include "platform/window/update_process.h"
+  #include "updater/update.h"
 #endif
 #include "runtime/dev_room.h"
 #include "runtime/diagnostics/digest_log.h"
@@ -366,6 +375,7 @@ void AppendQolFlags(std::string& rules, const CheatSettings& c)
         {"always_sort", &CheatSettings::always_sort},
         {"uncapped_damage", &CheatSettings::uncapped_damage},
         {"desert_compass", &CheatSettings::desert_compass},
+        {"debug_noclip", &CheatSettings::debug_noclip},
     };
     for (const auto& [name, field] : flags)
     {
@@ -398,9 +408,11 @@ void AppendQolRules(std::string& rules, const CheatSettings& c)
         {"master_level", &CheatSettings::master_level_mode},
         {"recovery", &CheatSettings::post_battle_recovery},
         {"magic_int_scaling", &CheatSettings::magic_int_scaling},
+        {"difficulty_scaling_mode", &CheatSettings::difficulty_scaling_mode},
         {"monster_level_offset", &CheatSettings::monster_level_offset},
         {"monster_level_target", &CheatSettings::monster_level_target},
         {"dragon_trial", &CheatSettings::world_tier},
+        {"dragon_trial_director", &CheatSettings::dragon_trial_director},
         {"step_regen", &CheatSettings::field_step_regen},
         {"step_regen_percent", &CheatSettings::field_step_regen_percent},
         {"ap_cost", &CheatSettings::ap_cost_percent},
@@ -532,28 +544,32 @@ runtime::ProbeConfig BuildAchievementsConfig(const Session& app)
     return cfg;
 }
 
-void ConfigureBuiltinAreaAtmospheres(bool vanilla, bool environment_light)
+void ConfigureBuiltinAreaAtmospheres(bool vanilla, bool area_atmospheres)
 {
-    if (vanilla || !environment_light)
+#if defined(ENHANCED_BUILTIN_ATMOSPHERES) && ENHANCED_BUILTIN_ATMOSPHERES
+    if (vanilla || !area_atmospheres)
     {
         platform::ClearBuiltinAreaAtmosphere();
         return;
     }
-    constexpr std::array<std::pair<std::uint16_t, std::string_view>, 36> kAreaAtmospheres = {{
-        {1U, "dauna-mine"},   {2U, "dauna-mine"},   {4U, "dauna-mine"},   {24U, "dauna-mine"},
-        {32U, "dauna-mine"},  {34U, "dauna-mine"},  {108U, "dauna-mine"}, {109U, "dauna-mine"},
-        {3U, "cedar-woods"},  {5U, "cedar-woods"},  {6U, "cedar-woods"},  {8U, "cedar-woods"},
-        {9U, "cedar-woods"},  {10U, "cedar-woods"}, {46U, "rhapala"},     {57U, "rhapala"},
-        {72U, "rhapala"},     {93U, "rhapala"},     {94U, "rhapala"},     {189U, "desert"},
-        {97U, "volcano"},     {102U, "volcano"},    {103U, "volcano"},    {195U, "volcano"},
-        {148U, "caer-xhan"},  {149U, "caer-xhan"},  {157U, "caer-xhan"},  {53U, "camp-night"},
-        {90U, "camp-night"},  {153U, "camp-night"}, {154U, "camp-night"}, {187U, "camp-night"},
-        {191U, "camp-night"}, {192U, "camp-night"}, {193U, "camp-night"}, {194U, "camp-night"},
+    constexpr std::array<std::pair<std::uint16_t, std::string_view>, 27> kAreaAtmospheres = {{
+        {1U, "dauna-mine"},  {2U, "dauna-mine"},   {4U, "dauna-mine"},   {24U, "dauna-mine"},
+        {32U, "dauna-mine"}, {34U, "dauna-mine"},  {108U, "dauna-mine"}, {109U, "dauna-mine"},
+        {3U, "cedar-woods"}, {5U, "cedar-woods"},  {6U, "cedar-woods"},  {8U, "cedar-woods"},
+        {9U, "cedar-woods"}, {10U, "cedar-woods"}, {46U, "rhapala"},     {57U, "rhapala"},
+        {72U, "rhapala"},    {93U, "rhapala"},     {94U, "rhapala"},     {189U, "desert"},
+        {97U, "volcano"},    {102U, "volcano"},    {103U, "volcano"},    {195U, "volcano"},
+        {148U, "caer-xhan"}, {149U, "caer-xhan"},  {157U, "caer-xhan"},
     }};
     for (const auto& [area_id, preset] : kAreaAtmospheres)
     {
         platform::SetBuiltinAreaAtmosphere(area_id, preset);
     }
+#else
+    (void)vanilla;
+    (void)area_atmospheres;
+    platform::ClearBuiltinAreaAtmosphere();
+#endif
 }
 
 void OnOverlaySettingsChanged(Session& app)
@@ -573,7 +589,7 @@ void OnOverlaySettingsChanged(Session& app)
     }
     SyncModPolicy(app, locked);
     app.features.OnSettingsAll(app.settings, locked);
-    ConfigureBuiltinAreaAtmospheres(app.options.vanilla, app.settings.environment_light);
+    ConfigureBuiltinAreaAtmospheres(app.options.vanilla, app.settings.area_atmospheres);
     ApplySessionRules(app);
     ApplyGameFixes(app);
     SyncEffectiveMotion(app);
@@ -929,6 +945,28 @@ InspectorSnapshot BuildInspectorSnapshot(const Session& app)
     return snap;
 }
 
+void ConnectDevOverlay(OverlayConfig& config, Session& app)
+{
+    config.dev_reload = [&app](std::string_view target)
+    { return HandleDevReloadCommand(app, target); };
+    config.dev_watch_cmd = [&app](std::string_view args)
+    { return HandleDevWatchCommand(app, args); };
+    config.read_dev_inspector = [&app]() { return BuildInspectorSnapshot(app); };
+    config.dev_metrics_reset = []() { core::Metrics::Instance().Reset(); };
+}
+
+void ConnectUpdaterOverlay(OverlayConfig& config, Session& app)
+{
+    config.update_status = [&app]() { return app.updater.StatusSummary(); };
+    config.update_check_async = [&app]() { app.updater.CheckAsync(); };
+    config.update_stage_next_launch_async = [&app]() { app.updater.StageNextLaunchAsync(false); };
+    config.update_force_reinstall_async = [&app]() { app.updater.ForceReinstallAsync(); };
+    config.update_verify_files_async = [&app]() { app.updater.VerifyFilesAsync(); };
+    config.update_apply_now_async = [&app]() { app.updater.ApplyNowAsync(false); };
+    config.update_skip_version = [&app](std::string_view v) { app.updater.SkipVersion(v); };
+    config.update_poll = [&app]() { return app.updater.PollPrompt(); };
+}
+
 OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, platform::IHostVideo& video)
 {
     app.active_disc = &disc;
@@ -972,12 +1010,9 @@ OverlayConfig MakeOverlayConfig(Session& app, psx::IDiscSource& disc, platform::
         .guide_bookmarks_file = app.data_dir / "guide_bookmarks.toml",
         .initial_surface = app.options.ui_open,
         .open_menu = app.options.open_menu,
-        .dev_reload = [&app](std::string_view target)
-        { return HandleDevReloadCommand(app, target); },
-        .dev_watch_cmd = [&app](std::string_view args) { return HandleDevWatchCommand(app, args); },
-        .read_dev_inspector = [&app]() { return BuildInspectorSnapshot(app); },
-        .dev_metrics_reset = []() { core::Metrics::Instance().Reset(); },
     };
+    ConnectDevOverlay(config, app);
+    ConnectUpdaterOverlay(config, app);
     ConnectModOverlay(config, app);
     return config;
 }
@@ -989,7 +1024,7 @@ void PrefetchHotVFSAssets(Session& app)
     {
         return;
     }
-    constexpr std::size_t kMaxBootPrefetchEntries = 32U;
+    constexpr std::size_t kMaxBootPrefetchEntries = 64U;
     std::size_t queued = 0U;
     for (const std::string& subdir : app.asset_vfs->Enumerate("emi"))
     {
@@ -1008,6 +1043,48 @@ void PrefetchHotVFSAssets(Session& app)
             }
         }
     }
+}
+
+void ConfigureAndStartSessionUpdater(Session& app)
+{
+#ifdef BOF3_HAS_UPDATER
+    SessionUpdaterConfig cfg;
+    cfg.data_dir = app.data_dir;
+    cfg.install_dir = app.executable.empty() ? ExecutableDir() : app.executable.parent_path();
+    cfg.executable = app.executable;
+    if (app.game_module_slot != nullptr && app.game_module_slot->Active() != nullptr)
+    {
+        cfg.module_path = app.game_module_slot->Active()->Path();
+    }
+    cfg.launch_args = app.launch_args;
+    cfg.current_version = std::string(GetBuildInfo().version);
+    cfg.source.repository = app.settings.update_repository;
+    cfg.source.channel = app.settings.update_channel;
+    cfg.source.target = app.settings.update_target;
+    cfg.source.feed_url = app.settings.update_feed_url;
+    cfg.source.download_base = app.settings.update_download_base;
+    cfg.source.allow_custom = app.settings.update_allow_custom_source;
+    cfg.auto_check = app.settings.update_check_automatically;
+    cfg.prompt_enabled = app.settings.update_prompt_enabled;
+    cfg.auto_apply = app.settings.update_auto_apply;
+    cfg.skip_version = app.settings.update_skip_version;
+    cfg.on_skip_version = [&app](std::string_view version)
+    {
+        app.settings.update_skip_version.assign(version);
+        if (!app.settings_file.empty())
+        {
+            (void)SaveSettings(app.settings_file, app.settings, nullptr);
+        }
+    };
+    app.updater.Configure(std::move(cfg));
+    if (!app.options.headless && !app.options.offscreen && !app.options.vanilla &&
+        app.settings.update_check_automatically)
+    {
+        app.updater.StartStartupCheck();
+    }
+#else
+    (void)app;
+#endif
 }
 
 void InstallWindowedServices(Session& app, psx::IDiscSource& disc, platform::IHostVideo& video)
@@ -1034,10 +1111,11 @@ void InstallWindowedServices(Session& app, psx::IDiscSource& disc, platform::IHo
         (void)app.live_audio.Open();
     }
     // The overlay draws only through SDL_GPU; installed without it, it would take input unseen.
-    if (!platform::SoftwareRendering())
+    if (!platform::UsesSdlRendererFallback())
     {
         app.overlay.Install(MakeOverlayConfig(app, disc, video));
     }
+    ConfigureAndStartSessionUpdater(app);
 }
 
 void HoldHangWatch(Session& app, bool held) noexcept
@@ -1175,22 +1253,46 @@ void BeginCrashBackupSession(Session& app)
     MaybePromptAndRestoreCrashBackup(app);
 }
 
+void ApplySceneLightingFilters(const VideoFilterState& state)
+{
+    platform::SetSceneLighting(
+        state.radiance_cascades, state.soft_shadows,
+        {
+            .light_intensity = state.light_intensity,
+            .light_reach = state.light_reach,
+            .shadow_strength = state.shadow_strength,
+            .ambient_occlusion = state.ambient_occlusion,
+            .rim_lighting = state.rim_lighting,
+            .light_shafts = state.light_shafts,
+            .radiance_all_lighting = state.radiance_all_lighting,
+            .contact_shadows = state.contact_shadows,
+            .pbr_micro_relief = state.pbr_micro_relief,
+            .dynamic_caustics = state.dynamic_caustics,
+            .spell_impact_fx = state.spell_impact_fx,
+            .sprite_lighting = state.sprite_lighting,
+            .spell_geometry_polish = state.spell_geometry_polish,
+            .gi_bounce = state.gi_bounce,
+            .character_micro_fx = state.character_micro_fx,
+            .reactive_world_light = state.reactive_world_light,
+            .pbr_shading = state.pbr_shading,
+            .shadow_maps = state.shadow_maps,
+            .battle_modern_fx = state.battle_modern_fx,
+            .experimental_pbr_mode = state.experimental_pbr_mode,
+            .experimental_shadow_mode = state.experimental_shadow_mode,
+            .experimental_spell_aura_mode = state.experimental_spell_aura_mode,
+            .yoshikawa_style = state.yoshikawa_style,
+        });
+}
+
 void ApplyVideoFilters(const VideoFilterState& state)
 {
     platform::SetTextureFilter(state.texture_filter);
+    platform::SetPixelArtSmoothing(state.pixel_art_smoothing);
     platform::SetTexturePolicy(state.texture_policy);
     platform::SetOutputFilter(state.output_filter);
     platform::SetPostAaMode(state.post_aa_mode);
     platform::SetDisplayEffect(state.display_effect);
-    platform::SetSceneLighting(state.radiance_cascades, state.soft_shadows,
-                               {
-                                   .light_intensity = state.light_intensity,
-                                   .light_reach = state.light_reach,
-                                   .shadow_strength = state.shadow_strength,
-                                   .ambient_occlusion = state.ambient_occlusion,
-                                   .rim_lighting = state.rim_lighting,
-                                   .light_shafts = state.light_shafts,
-                               });
+    ApplySceneLightingFilters(state);
     platform::SetFieldEffects({
         .ambient_particles = state.ambient_particles,
         .environment_light = state.environment_light,
@@ -1203,11 +1305,16 @@ void ApplyVideoFilters(const VideoFilterState& state)
         .scene_detail = state.scene_detail,
         .depth_fog = state.depth_fog,
         .surface_sheen = state.surface_sheen,
+        .spell_particles = state.spell_particles,
+        .combat_particles = state.combat_particles,
+        .status_aura_fx = state.status_aura_fx,
     });
     platform::SetPostEffects({
         .bloom = state.bloom,
         .depth_of_field = state.depth_of_field,
         .cas_sharpness = state.cas_sharpness,
+        .cinematic_vignette = state.cinematic_vignette,
+        .transition_polish = state.transition_polish,
     });
     platform::SetPresentLinearFilter(state.linear_filter);
     platform::SetAntiAliasMode(state.aa_mode);
@@ -1246,6 +1353,13 @@ void BindVideoAudioFeatureCallbacks(Session& app)
     // Keep the extra columns available before the overlay pauses native drawing.
     platform::KeepWidescreenOverscan(!app.options.vanilla && !app.options.headless);
     platform::SetWeatherVanillaDisabled(app.options.vanilla);
+    platform::SetRenderImpulsesEnabled(!app.options.vanilla);
+    platform::SetSustainedAuraCallback(app.options.vanilla ? nullptr
+                                                           : &runtime::EmitSustainedBattleAuras);
+    if (app.options.vanilla)
+    {
+        platform::ClearBattleImpactPulses();
+    }
     platform::SetBattleOcclusionReveal(
         app.options.vanilla
             ? platform::BattleOcclusionMode::Off
@@ -1259,7 +1373,7 @@ void BindVideoAudioFeatureCallbacks(Session& app)
                   .peak_nits = static_cast<float>(app.settings.hdr_peak_nits),
                   .paper_white_nits = static_cast<float>(app.settings.hdr_paper_white_nits),
               });
-    ConfigureBuiltinAreaAtmospheres(app.options.vanilla, app.settings.environment_light);
+    ConfigureBuiltinAreaAtmospheres(app.options.vanilla, app.settings.area_atmospheres);
     app.widescreen.BindApply(+[](int aspect_mode, int extra_cols)
                              {
                                  platform::SetAspectMode(aspect_mode);
@@ -1753,6 +1867,39 @@ bool PrepareFeatures(Session& app, const psx::IDiscSource& disc)
     return app.features.Start(app.flight);
 }
 
+std::uint32_t InteractiveLaunchRngSeed() noexcept
+{
+    static std::uint64_t s_launch_counter = 0U;
+    constexpr std::uint64_t kSplitMixGamma = 0x9E3779B97F4A7C15ULL;
+    constexpr std::uint64_t kMulA = 0xBF58476D1CE4E5B9ULL;
+    constexpr std::uint64_t kMulB = 0x94D049BB133111EBULL;
+    constexpr unsigned kShiftA = 30U;
+    constexpr unsigned kShiftB = 27U;
+    constexpr unsigned kShiftC = 31U;
+    constexpr unsigned kHighShift = 32U;
+    const auto wall =
+        static_cast<std::uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());
+    const auto mono =
+        static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    std::uint64_t z = wall ^ (mono * kSplitMixGamma) ^ (++s_launch_counter);
+    z = (z ^ (z >> kShiftA)) * kMulA;
+    z = (z ^ (z >> kShiftB)) * kMulB;
+    z ^= z >> kShiftC;
+    const auto seed = static_cast<std::uint32_t>(z ^ (z >> kHighShift));
+    return seed != 0U ? seed : 1U;
+}
+
+void SeedInteractiveSessionRng(const Session& app) noexcept
+{
+    if (!app.machine || PerfRuntimePolicy::IsDeterministicMode(app.options) ||
+        !app.options.sim_setup.empty() || app.options.victory_seed != 0U ||
+        SessionAssistsLocked(app))
+    {
+        return;
+    }
+    app.machine->SeedRng(InteractiveLaunchRngSeed());
+}
+
 bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, platform::IHostVideo& video)
 {
     app.logo_skip.BindMachine(nullptr);
@@ -1776,6 +1923,7 @@ bool CreateOrResetMachine(Session& app, psx::IDiscSource& disc, platform::IHostV
         return false;
     }
     ApplySessionRules(app);
+    SeedInteractiveSessionRng(app);
     app.machine->SetOnImagesChanged(&OnSessionImagesChanged, &app);
     OnSessionImagesChanged(app.machine->Images(), &app);
     app.logo_skip.BindMachine(app.machine.get());
@@ -1823,7 +1971,7 @@ void ReportMissingBodies(const runtime::OverlayRegistry& overlays, bool list)
 // The machine was created before platform init chose the software renderer.
 static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
 {
-    if (!platform::SoftwareRendering())
+    if (!platform::UsesSdlRendererFallback())
     {
         return true;
     }
@@ -1841,7 +1989,7 @@ static bool AdoptHostRenderer(Session& app, psx::IDiscSource& disc)
     {
         return false;
     }
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
     if (platform::ActiveRenderer() == platform::ActiveRendererBackend::HardwareGLES)
     {
         const std::string_view backend = platform::ActiveRendererName();
@@ -1874,8 +2022,96 @@ static bool PrepareHost(Session& app, psx::IDiscSource& disc)
     return InstallSessionMedia(app);
 }
 
+#ifdef BOF3_HAS_UPDATER
+std::vector<std::filesystem::path> PendingUpdateSearchRoots(const Session& app)
+{
+    std::vector<std::filesystem::path> roots;
+    if (!app.data_dir.empty())
+    {
+        roots.push_back(app.data_dir);
+    }
+    const std::filesystem::path settings_dir = SettingsDir(app.game->config_name);
+    if (!settings_dir.empty() && settings_dir != app.data_dir)
+    {
+        roots.push_back(settings_dir);
+    }
+    return roots;
+}
+
+bool TryApplyPendingFromRoot(Session& app, const std::filesystem::path& install_dir,
+                             const std::filesystem::path& data_root)
+{
+    const std::filesystem::path helper = SelectUpdateHelperExecutable(install_dir, app.executable);
+    const runtime::PendingScheduleFn schedule_fn =
+        [&app, &install_dir, &data_root, &helper](const runtime::PendingUpdateManifest& manifest,
+                                                  std::string& error_out)
+    {
+        return platform::ScheduleSelfUpdate(install_dir, manifest.staging_dir, manifest.backup_dir,
+                                            app.executable, helper, {}, data_root, app.launch_args,
+                                            &error_out);
+    };
+    const runtime::PendingApplyResult result =
+        runtime::ApplyPendingUpdateIfPresent(data_root, install_dir, schedule_fn);
+    if (result.status == runtime::PendingApplyStatus::None)
+    {
+        return false;
+    }
+    if (result.status == runtime::PendingApplyStatus::Scheduled)
+    {
+        core::Log::Info("updater", "{}", result.message);
+        app.update_relaunch_pending = true;
+        return true;
+    }
+    if (result.status == runtime::PendingApplyStatus::Applied)
+    {
+        core::Log::Info("updater", "{}", result.message);
+        std::string launch_err;
+        if (core::LaunchProcessDetached(app.executable, app.launch_args, &launch_err))
+        {
+            app.update_relaunch_pending = true;
+        }
+        else
+        {
+            core::Log::Warn("updater", "Failed to relaunch after update: {}", launch_err);
+        }
+        return true;
+    }
+    core::Log::Warn("updater", "{}", result.message);
+    return true;
+}
+#endif
+
+void ApplyPendingUpdateBootstrap(Session& app)
+{
+#ifdef BOF3_HAS_UPDATER
+    if (app.options.headless || app.options.offscreen || app.game == nullptr)
+    {
+        return;
+    }
+    const std::filesystem::path install_dir = ExecutableDir();
+    if (install_dir.empty())
+    {
+        return;
+    }
+    for (const std::filesystem::path& data_root : PendingUpdateSearchRoots(app))
+    {
+        if (TryApplyPendingFromRoot(app, install_dir, data_root))
+        {
+            return;
+        }
+    }
+#else
+    (void)app;
+#endif
+}
+
 bool PrepareToRun(Session& app, psx::IDiscSource& disc)
 {
+    ApplyPendingUpdateBootstrap(app);
+    if (app.update_relaunch_pending)
+    {
+        return true;
+    }
     platform::RegisterPostFilters();
     platform::RegisterTextureUpscaler();
     ApplyRuntimeCliHints(app);

@@ -8,11 +8,15 @@
 #include "engine/diagnostics/metrics.h"
 #include "engine/feature_flags.h"
 #include "engine/feedback/feedback.h"
+#if defined(ENGINE_HAS_SDL)
+  #include "engine/feedback/visual_feedback.h"
+#endif
 #include "engine/saves/saves.h"
 #include "engine/settings/options.h"
 #include "engine/worker.h"
 #include "features/rewind/rewind.h"
 #include "platform/video/video.h"
+#include "platform/video/widescreen.h"
 #include "runtime/feedback.h"
 #include "runtime/images.h"
 #include "runtime/machine.h"
@@ -348,12 +352,7 @@ void CInputDisplayFeature::OnSettings(const Settings& settings)
 
 int CWidescreenFeature::ExtraColsForMode(int mode) noexcept
 {
-    constexpr std::array<int, 8> kCols = {kExtraColsOff,   kExtraCols16x10, kExtraCols16x9,
-                                          kExtraCols21x9,  kExtraColsAuto,  kExtraCols18x9,
-                                          kExtraCols32x10, kExtraCols32x9};
-    const auto idx =
-        static_cast<std::size_t>(core::Clamp(mode, 0, static_cast<int>(kCols.size()) - 1));
-    return kCols[idx];
+    return platform::ResolveWidescreenPresetExtraCols(mode);
 }
 
 void CWidescreenFeature::Disable()
@@ -385,42 +384,82 @@ void CVideoFiltersFeature::Disable()
     }
 }
 
+namespace
+{
+void ApplyFilterCoreSettings(VideoFilterState& state, const Settings& settings) noexcept
+{
+    state.texture_filter = settings.tex_3d_filter;
+    state.pixel_art_smoothing = settings.pixel_art_smoothing;
+    state.texture_policy = settings.texture_policy;
+    state.output_filter = settings.present_shader;
+    state.post_aa_mode = settings.post_aa_mode;
+    state.display_effect = settings.display_effect;
+    state.radiance_cascades = settings.radiance_cascades;
+    state.radiance_all_lighting = settings.radiance_all_lighting;
+    state.soft_shadows = settings.soft_shadows;
+    state.light_intensity = settings.light_intensity;
+    state.light_reach = settings.light_reach;
+    state.shadow_strength = settings.shadow_strength;
+    state.ambient_occlusion = settings.ambient_occlusion;
+    state.rim_lighting = settings.rim_lighting;
+    state.light_shafts = settings.light_shafts;
+    state.ambient_particles = settings.ambient_particles;
+    state.environment_light = settings.environment_light;
+    state.water_effects = settings.water_effects;
+    state.footstep_particles = settings.footstep_particles;
+    state.day_night_cycle = settings.day_night_cycle;
+    state.weather = settings.weather;
+    state.color_grade = settings.color_grade;
+    state.mist = settings.mist;
+}
+
+void ApplyFilterPolishSettings(VideoFilterState& state, const Settings& settings) noexcept
+{
+    state.depth_fog = settings.depth_fog;
+    state.scene_detail = settings.scene_detail;
+    state.surface_sheen = settings.surface_sheen;
+    state.bloom = settings.bloom;
+    state.contact_shadows = settings.contact_shadows;
+    state.pbr_micro_relief = settings.pbr_micro_relief;
+    state.dynamic_caustics = settings.dynamic_caustics;
+    state.spell_impact_fx = settings.spell_impact_fx;
+    state.cinematic_vignette = settings.cinematic_vignette;
+    state.sprite_lighting = settings.sprite_lighting;
+    state.spell_particles = settings.spell_particles;
+    state.spell_geometry_polish = settings.spell_geometry_polish;
+    state.gi_bounce = settings.gi_bounce;
+    state.character_micro_fx = settings.character_micro_fx;
+    state.transition_polish = settings.transition_polish;
+    state.reactive_world_light = settings.reactive_world_light;
+    state.depth_of_field = settings.depth_of_field;
+    state.cas_sharpness = settings.cas_sharpness;
+    state.aa_mode = settings.aa_mode;
+    state.dither_mode = settings.dither_mode;
+    state.color_24bit = settings.color_24bit;
+    state.chroma_smooth = settings.chroma_smooth;
+    state.linear_filter = settings.linear_filter;
+}
+
+void ApplyFilterModernSettings(VideoFilterState& state, const Settings& settings) noexcept
+{
+    state.pbr_shading = settings.pbr_shading;
+    state.shadow_maps = settings.shadow_maps;
+    state.combat_particles = settings.combat_particles;
+    state.status_aura_fx = settings.status_aura_fx;
+    state.battle_modern_fx = settings.battle_modern_fx;
+    state.experimental_pbr_mode = settings.experimental_pbr_mode;
+    state.experimental_shadow_mode = settings.experimental_shadow_mode;
+    state.experimental_spell_aura_mode = settings.experimental_spell_aura_mode;
+    state.yoshikawa_style = settings.yoshikawa_style;
+}
+} // namespace
+
 void CVideoFiltersFeature::OnSettings(const Settings& settings)
 {
-    m_state = VideoFilterState{
-        .texture_filter = settings.tex_3d_filter,
-        .texture_policy = settings.texture_policy,
-        .output_filter = settings.present_shader,
-        .post_aa_mode = settings.post_aa_mode,
-        .display_effect = settings.display_effect,
-        .radiance_cascades = settings.radiance_cascades,
-        .soft_shadows = settings.soft_shadows,
-        .light_intensity = settings.light_intensity,
-        .light_reach = settings.light_reach,
-        .shadow_strength = settings.shadow_strength,
-        .ambient_occlusion = settings.ambient_occlusion,
-        .rim_lighting = settings.rim_lighting,
-        .light_shafts = settings.light_shafts,
-        .ambient_particles = settings.ambient_particles,
-        .environment_light = settings.environment_light,
-        .water_effects = settings.water_effects,
-        .footstep_particles = settings.footstep_particles,
-        .day_night_cycle = settings.day_night_cycle,
-        .weather = settings.weather,
-        .color_grade = settings.color_grade,
-        .mist = settings.mist,
-        .depth_fog = settings.depth_fog,
-        .scene_detail = settings.scene_detail,
-        .surface_sheen = settings.surface_sheen,
-        .bloom = settings.bloom,
-        .depth_of_field = settings.depth_of_field,
-        .cas_sharpness = settings.cas_sharpness,
-        .aa_mode = settings.aa_mode,
-        .dither_mode = settings.dither_mode,
-        .color_24bit = settings.color_24bit,
-        .chroma_smooth = settings.chroma_smooth,
-        .linear_filter = settings.linear_filter,
-    };
+    m_state = VideoFilterState{};
+    ApplyFilterCoreSettings(m_state, settings);
+    ApplyFilterPolishSettings(m_state, settings);
+    ApplyFilterModernSettings(m_state, settings);
     if (m_apply != nullptr)
     {
         m_apply(m_state);
@@ -917,6 +956,9 @@ void CFeedbackFeature::Enable()
 void CFeedbackFeature::Disable()
 {
     m_enabled = false;
+    m_combat_particles = 0;
+    m_battle_modern_fx = 0;
+    m_experimental_spell_aura_mode = 0;
     StopAll();
     SyncEnabledMask();
 }
@@ -929,7 +971,11 @@ void CFeedbackFeature::OnSettings(const Settings& settings)
         .combat = settings.vibration_combat,
         .field = settings.vibration_field,
         .menu_ui = settings.vibration_ui,
+        .audio_ducking = settings.feedback_audio_ducking,
     });
+    m_combat_particles = settings.combat_particles;
+    m_battle_modern_fx = settings.battle_modern_fx;
+    m_experimental_spell_aura_mode = settings.experimental_spell_aura_mode;
     SyncEnabledMask();
 }
 
@@ -1046,6 +1092,10 @@ void CFeedbackFeature::OnVBlank(const FeatureVBlankContext& ctx)
         const std::size_t count = PollAndCoalesceFeedback(m_poll, events);
         for (std::size_t i = 0U; i < count; ++i)
         {
+#if defined(ENGINE_HAS_SDL)
+            runtime::DispatchVisualFeedbackEvent(events[i], m_combat_particles, m_battle_modern_fx,
+                                                 m_experimental_spell_aura_mode);
+#endif
             (void)m_mixer.Trigger(events[i], now_ms);
         }
     }
@@ -1105,11 +1155,26 @@ void CFeedbackFeature::StopAll() noexcept
     }
 }
 
+void CFeedbackFeature::SetVisualEffectsLevels(int combat_particles, int battle_modern_fx,
+                                              int experimental_spell_aura_mode) noexcept
+{
+    m_combat_particles = combat_particles;
+    m_battle_modern_fx = battle_modern_fx;
+    m_experimental_spell_aura_mode = experimental_spell_aura_mode;
+    SyncEnabledMask();
+}
+
 void CFeedbackFeature::SyncEnabledMask() noexcept
 {
     if (m_set_enabled != nullptr)
     {
-        const std::uint32_t mask = (m_enabled && m_allowed) ? m_mixer.ActiveCategoryMask() : 0U;
+        const std::uint32_t visual_mask =
+            (m_combat_particles > 0 || m_battle_modern_fx > 0)
+                ? (runtime::kFeedbackMaskCombat | runtime::kFeedbackMaskField |
+                   runtime::kFeedbackMaskMinigame | runtime::kFeedbackMaskMenuUI)
+                : 0U;
+        const std::uint32_t mask =
+            (m_enabled && m_allowed) ? (m_mixer.ActiveCategoryMask() | visual_mask) : 0U;
         m_set_enabled(mask);
     }
 }

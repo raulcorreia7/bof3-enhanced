@@ -61,12 +61,16 @@ struct Log
     static std::size_t ReadRing(std::uint64_t since_seq, std::vector<LogEntry>& out,
                                 std::size_t max_entries = 0U);
     static void Write(Level level, std::string_view category, std::string_view message);
+    static void VWrite(Level level, std::string_view category, std::string_view format,
+                       std::format_args args);
+    static void VError(std::string_view category, std::source_location loc, std::string_view format,
+                       std::format_args args);
 
     template <typename... Args>
     static void WriteFormatted(Level level, std::string_view category,
                                std::format_string<Args...> format, Args&&... args)
     {
-        Write(level, category, std::format(format, std::forward<Args>(args)...));
+        VWrite(level, category, format.get(), std::make_format_args(args...));
     }
 
     template <typename... Args>
@@ -75,7 +79,7 @@ struct Log
     {
         if (ShouldLog(level, category))
         {
-            Write(level, category, std::format(format, std::forward<Args>(args)...));
+            VWrite(level, category, format.get(), std::make_format_args(args...));
         }
     }
 
@@ -105,9 +109,7 @@ struct Log
     {
         if (ShouldLog(Level::Error, category))
         {
-            Write(Level::Error, category,
-                  std::format("[{}:{}] {}", Basename(format.loc.file_name()), format.loc.line(),
-                              std::format(format.fmt, std::forward<Args>(args)...)));
+            VError(category, format.loc, format.fmt.get(), std::make_format_args(args...));
         }
     }
 

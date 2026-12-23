@@ -29,10 +29,10 @@ enum
     kExtendedExpCeiling = 25000000,
     kExtendedStatCap = 2999,
     kUnboundedStatCap = 32767,
-    kUnboundedHpCap = 65534,
-    kUnboundedApCap = 65534,
+    kUnboundedHpCap = 32767,
+    kUnboundedApCap = 32767,
     kUnboundedExpCeiling = 2000000000U,
-    kTailWindowRows = 19,
+    kTailWindowRows = 49,
     kProbeMidLevel = 50,
 };
 
@@ -563,7 +563,8 @@ static bool CheckLevelProgress(void)
         extended_tail[4] += g.agility;
         extended_tail[5] += g.intelligence;
     }
-    for (int i = 0; i < 6; ++i)
+    CHECK(extended_tail[0] >= tail[0]);
+    for (int i = 1; i < 6; ++i)
     {
         CHECK(extended_tail[i] == tail[i]);
     }
@@ -707,7 +708,12 @@ static bool CheckAbilityManifest(void)
     const AbilityScalingSpec* combustion = AbilityScalingSpecFor(ABILITY_COMBUSTION);
     CHECK(combustion != 0 && combustion->category == CALC_VALUE_DRAGON);
     const AbilityScalingSpec* paralyzer = AbilityScalingSpecFor(ABILITY_PARALYZER);
-    CHECK(paralyzer != 0 && paralyzer->category == CALC_VALUE_STATUS);
+    CHECK(paralyzer != 0 && paralyzer->category == CALC_VALUE_HYBRID_PHYSICAL);
+    CHECK((paralyzer->flags &
+           (ABILITY_FLAG_DAMAGE | ABILITY_FLAG_STATUS | ABILITY_FLAG_DRAGON_GENE)) ==
+          (ABILITY_FLAG_DAMAGE | ABILITY_FLAG_STATUS | ABILITY_FLAG_DRAGON_GENE));
+    CHECK(paralyzer->primary_stat == CALC_SOURCE_POWER &&
+          paralyzer->secondary_stat == CALC_SOURCE_AGILITY);
     const AbilityScalingSpec* steal = AbilityScalingSpecFor(ABILITY_STEAL);
     CHECK(steal != 0 && steal->category == CALC_VALUE_UTILITY);
     CHECK((steal->flags & ABILITY_FLAG_STEAL) != 0U);

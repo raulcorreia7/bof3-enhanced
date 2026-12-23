@@ -31,7 +31,7 @@ extern "C" CORE_EXPORT bool EngineGameModuleInit(const runtime::GameModuleHost* 
     {
         return false;
     }
-    bof3::SetFieldCameraHost(host->field_camera);
+    bof3::HookSystem::SetFieldCameraHost(host->field_camera);
     *out = runtime::GameModuleDescriptor{
         .magic = runtime::kGameModuleMagic,
         .abi_version = runtime::kGameModuleABIVersion,

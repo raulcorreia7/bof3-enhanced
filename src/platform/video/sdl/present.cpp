@@ -10,6 +10,7 @@
 #include "platform/video/hdr_color.h"
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
+#include "platform/video/widescreen.h"
 #include "platform/window/host.h"
 
 #include <algorithm>
@@ -182,8 +183,12 @@ void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* 
     color_target.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
     color_target.load_op = clear_target ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_DONT_CARE;
     color_target.store_op = SDL_GPU_STOREOP_STORE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, nullptr);
-    SDL_BindGPUGraphicsPipeline(pass, pipe);
+    const ScopedRenderPass pass(cmd, &color_target, 1);
+    if (!pass)
+    {
+        return;
+    }
+    SDL_BindGPUGraphicsPipeline(pass.Get(), pipe);
     const SDL_GPUViewport viewport{
         .x = static_cast<float>(viewport_rect.x),
         .y = static_cast<float>(viewport_rect.y),
@@ -192,15 +197,15 @@ void DrawFullscreenPassUbos(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* 
         .min_depth = 0.0F,
         .max_depth = 1.0F,
     };
-    SDL_SetGPUViewport(pass, &viewport);
-    SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(), static_cast<Uint32>(bindings.size()));
+    SDL_SetGPUViewport(pass.Get(), &viewport);
+    SDL_BindGPUFragmentSamplers(pass.Get(), 0, bindings.data(),
+                                static_cast<Uint32>(bindings.size()));
     SDL_PushGPUFragmentUniformData(cmd, 0, ubo0, ubo0_size);
     if (ubo1 != nullptr && ubo1_size > 0U)
     {
         SDL_PushGPUFragmentUniformData(cmd, 1, ubo1, ubo1_size);
     }
-    SDL_DrawGPUPrimitives(pass, kPresentTriangleVertices, 1, 0, 0);
-    SDL_EndGPURenderPass(pass);
+    SDL_DrawGPUPrimitives(pass.Get(), kPresentTriangleVertices, 1, 0, 0);
 }
 
 void DrawFullscreenPassBindings(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipe,
@@ -275,7 +280,7 @@ void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
     const PostAaMode post_aa = dbg_vram ? PostAaMode::None : ActiveGPU().present.post_aa_mode;
     const DisplayEffect disp_effect =
         dbg_vram ? DisplayEffect::None : ActiveGPU().present.display_effect;
-    const int output_filter = dbg_vram ? 1 : ActiveGPU().present.present_shader;
+    int output_filter = dbg_vram ? 1 : ActiveGPU().present.present_shader;
     PassSource cur{src_tex, src_rect, src_tex_w, src_tex_h};
     const bool midpoint = src_tex == ActiveGPU().motion_state.motion.target.Get();
     const int page_y = midpoint ? ActiveGPU().motion_state.motion.page : ActiveGPU().disp_y;
@@ -404,39 +409,33 @@ PresentSourceSpec ResolvePresentSource(SDL_GPUTexture* rgb24) noexcept
     return out;
 }
 
-void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
-                            SDL_GPUTextureFormat target_fmt, Uint32 sc_w, Uint32 sc_h,
-                            SDL_GPUTexture* rgb24)
+AspectMode ResolvePresentAspectMode(const GPUContext& gpu, const PresentSourceSpec& src,
+                                    const PresentRect& full_dst) noexcept
 {
-    if (sc_w == 0U || sc_h == 0U)
-    {
-        return;
-    }
-    const PresentSourceSpec src = ResolvePresentSource(rgb24);
-    const GPUContext& gpu = ActiveGPU();
-    const PresentRect safe = DrawableSafeArea(static_cast<int>(sc_w), static_cast<int>(sc_h));
     const float base_aspect =
-        gpu.present.present_aspect_mode == AspectMode::ConsolePar
-            ? ConsoleDisplayAspect(gpu.disp_horiz, gpu.present.disp_v_lines,
-                                   gpu.present.display_pal)
-            : kAspectFourThirds * (static_cast<float>(gpu.disp_horiz) / kBaseHorizRange);
-    const WidescreenLayout wide_layout =
-        DetectWidescreenLayout(static_cast<int>(sc_w), static_cast<int>(sc_h), safe, base_aspect);
+        ResolveBaseDisplayAspect(gpu.present.present_aspect_mode, gpu.disp_horiz,
+                                 gpu.present.disp_v_lines, gpu.present.display_pal);
+    const WidescreenLayout wide_layout = ResolveWidescreenLayout({
+        .mode = kWidescreenModeAuto,
+        .drawable_w = full_dst.w,
+        .drawable_h = full_dst.h,
+        .safe_area = full_dst,
+        .base_aspect = base_aspect,
+        .pixel_aspect_ratio = 1.0F,
+    });
     const bool auto_fill = gpu.present.widescreen_auto && WidePresentActive() &&
                            GetWidescreenExtraCols() > 0 && wide_layout.CanAutoFill();
     // Keep every source pixel when the drawable is wider than the native geometry limit.
-    const auto mode = auto_fill ? AspectMode::Stretch : src.mode;
-    const PresentLayout layout = ComputePresentLayout(mode, safe.w, safe.h, src.full_src,
-                                                      src.disp_w, src.disp_h, src.aspect);
-    SDL_Rect src_rect{layout.src.x, layout.src.y, layout.src.w, layout.src.h};
-    const int base_x = layout.dst.x + safe.x;
-    const int base_y = layout.dst.y + safe.y;
-    const SDL_Rect base_rect{base_x, base_y, layout.dst.w, layout.dst.h};
-    ActiveGPU().present.last_dst_rect = base_rect;
+    return auto_fill ? AspectMode::Stretch : src.mode;
+}
+
+SDL_Rect ApplyPresentShake(const PresentSourceSpec& src, SDL_Rect& src_rect,
+                           const PresentRect& dst_base, bool is_rgb24) noexcept
+{
     float shake_dx = ActiveGPU().present.shake_dx;
     const float shake_dy = ActiveGPU().present.shake_dy;
     const float disp_w_f = static_cast<float>(std::max(1, src.disp_w));
-    if (rgb24 == nullptr && !ActiveGPU().present.debug_show_vram && src.tex_w > 0U &&
+    if (!is_rgb24 && !ActiveGPU().present.debug_show_vram && src.tex_w > 0U &&
         std::cmp_less(src_rect.w, src.tex_w) && shake_dx != 0.0F)
     {
         const float src_w_f = static_cast<float>(std::max(1, src_rect.w));
@@ -449,10 +448,28 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
         shake_dx += consumed_dx;
     }
     const int shake_px_x =
-        static_cast<int>(std::lround(shake_dx * (static_cast<float>(layout.dst.w) / disp_w_f)));
+        static_cast<int>(std::lround(shake_dx * (static_cast<float>(dst_base.w) / disp_w_f)));
     const int shake_px_y =
-        static_cast<int>(std::lround(shake_dy * (static_cast<float>(layout.dst.h) / 240.0F)));
-    const SDL_Rect dst_rect{base_x + shake_px_x, base_y + shake_px_y, layout.dst.w, layout.dst.h};
+        static_cast<int>(std::lround(shake_dy * (static_cast<float>(dst_base.h) / 240.0F)));
+    return {dst_base.x + shake_px_x, dst_base.y + shake_px_y, dst_base.w, dst_base.h};
+}
+
+void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
+                            SDL_GPUTextureFormat target_fmt, Uint32 sc_w, Uint32 sc_h,
+                            SDL_GPUTexture* rgb24)
+{
+    if (sc_w == 0U || sc_h == 0U)
+    {
+        return;
+    }
+    const PresentSourceSpec src = ResolvePresentSource(rgb24);
+    const PresentRect full_dst{0, 0, static_cast<int>(sc_w), static_cast<int>(sc_h)};
+    const auto mode = ResolvePresentAspectMode(ActiveGPU(), src, full_dst);
+    const PresentLayout layout = ComputePresentLayout(mode, full_dst.w, full_dst.h, src.full_src,
+                                                      src.disp_w, src.disp_h, src.aspect);
+    SDL_Rect src_rect{layout.src.x, layout.src.y, layout.src.w, layout.src.h};
+    ActiveGPU().present.last_dst_rect = {layout.dst.x, layout.dst.y, layout.dst.w, layout.dst.h};
+    const SDL_Rect dst_rect = ApplyPresentShake(src, src_rect, layout.dst, rgb24 != nullptr);
     DrawPresentPass(cmd, swapchain, target_fmt, src.tex, src_rect, src.tex_w, src.tex_h, dst_rect);
 }
 
@@ -472,9 +489,10 @@ void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     target.texture = swapchain;
     target.load_op = SDL_GPU_LOADOP_LOAD;
     target.store_op = SDL_GPU_STOREOP_STORE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
-    hooks->OnRender(cmd, pass);
-    SDL_EndGPURenderPass(pass);
+    if (const ScopedRenderPass pass{cmd, &target, 1}; pass)
+    {
+        hooks->OnRender(cmd, pass.Get());
+    }
 }
 
 void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
@@ -488,7 +506,8 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
         blank.clear_color = {0.0F, 0.0F, 0.0F, 1.0F};
         blank.load_op = SDL_GPU_LOADOP_CLEAR;
         blank.store_op = SDL_GPU_STOREOP_STORE;
-        SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &blank, 1, nullptr));
+        const ScopedRenderPass clear_pass(cmd, &blank, 1);
+        (void)clear_pass;
     }
     else
     {
@@ -681,11 +700,15 @@ void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
         }
         return;
     }
-    if (swapchain != nullptr)
+    ActiveGPU().res.swapchain_acquire_warned = false;
+    if (swapchain != nullptr && sc_w > 0U && sc_h > 0U)
     {
         const SDL_GPUTextureFormat sc_fmt =
             SDL_GetGPUSwapchainTextureFormat(ActiveGPU().res.device.get(), ActiveGPU().res.window);
-        PresentToSwapchain(cmd, swapchain, sc_fmt, sc_w, sc_h, rgb24);
+        if (sc_fmt != SDL_GPU_TEXTUREFORMAT_INVALID)
+        {
+            PresentToSwapchain(cmd, swapchain, sc_fmt, sc_w, sc_h, rgb24);
+        }
     }
 }
 
@@ -703,6 +726,7 @@ static void PresentFrame(bool flush_pending, PresentMode mode)
         ActiveGPU().present.finish_time = SDL_GetPerformanceCounter();
         return;
     }
+    ConsumePendingSurfaceResume();
     const bool visible = HasVisibleSwapchain();
     SDL_GPUTexture* rgb24 = PrepareFrameTargets(flush_pending, visible, mode);
     if (visible)
@@ -961,17 +985,23 @@ unsigned char* CaptureHeadlessComposite(const GPUContext& gpu, int& width, int& 
     const bool midpoint = view.tex == gpu.motion_state.motion.target.Get();
     const int page_y = midpoint ? gpu.motion_state.motion.page : gpu.disp_y;
     gpu.scene_filter_fn(cmd, src);
-    if (gpu.post_filter_fn != nullptr && gpu.present.post_aa_mode != PostAaMode::None)
+    if (gpu.post_filter_fn != nullptr)
     {
-        // Apply pre-scale AA + layer composite through an intermediate RGBA8 texture.
+        // Always route headless composite capture through the exact same pre-scale, silhouette,
+        // world-stylistic, Post-AA, and layer-composite order as live presentation.
         if (SDL_GPUTexture* comp_tex = EnsureCompositeTexture(static_cast<unsigned>(orig_src.w),
                                                               static_cast<unsigned>(orig_src.h),
                                                               SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM))
         {
             const SDL_Rect dst{0, 0, orig_src.w, orig_src.h};
+            int nearest_filter = static_cast<int>(OutputFilter::Nearest);
+            const DisplayEffect headless_effect =
+                IsWorldStylisticDisplayEffect(gpu.present.display_effect)
+                    ? gpu.present.display_effect
+                    : DisplayEffect::None;
             (void)gpu.post_filter_fn(cmd, src, comp_tex, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, dst,
-                                     gpu.present.post_aa_mode, DisplayEffect::None,
-                                     static_cast<int>(OutputFilter::Nearest), orig_src, page_y);
+                                     gpu.present.post_aa_mode, headless_effect, nearest_filter,
+                                     orig_src, page_y);
         }
     }
     else if (gpu.layer_composite_fn != nullptr)

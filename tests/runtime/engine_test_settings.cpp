@@ -15,7 +15,6 @@
 #include "platform/video/video.h"
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
-#include "runtime/machine.h"
 #include "runtime/scaling_math.h"
 #include "ui/screens/overlay.h"
 
@@ -62,10 +61,11 @@ void CheckOptionHelp()
 
     const BuildInfo& build = GetBuildInfo();
     const std::string version = VersionText("bof3-enhanced");
-    CHECK(version.starts_with(std::format("bof3-enhanced {} (", build.version)));
-    CHECK(version.find(build.git_commit) != std::string::npos);
+    CHECK(version.starts_with(
+        std::format("bof3-enhanced {} (", FormatDisplayVersion(build.version, build.git_commit))));
     CHECK(version.find(build.build_type) != std::string::npos);
     const std::string info = BuildInfoText("bof3-enhanced");
+    CHECK(info.starts_with(std::format("bof3-enhanced {}\n", FormatDisplayVersion(build.version))));
     CHECK(info.find(build.git_commit_full) != std::string::npos);
     CHECK(info.find(build.build_type) != std::string::npos);
     CHECK(info.find(build.compiler) != std::string::npos);
@@ -299,6 +299,10 @@ int ExpectedVanillaInt(const SettingSpec& spec) noexcept
     {
         return runtime::detail::kLevelingSpeedNeutralPercent;
     }
+    if (spec.id == "cheats.scaling_preset")
+    {
+        return static_cast<int>(ScalingPreset::Classic);
+    }
     return spec.default_int;
 }
 
@@ -480,7 +484,7 @@ void CheckSteamDeckLookPreset()
     CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
     CHECK(settings.window_width == 1100U && settings.window_height == 700U &&
           settings.hud_opacity == 45 && settings.memcard_slot1 == "my-save.mcr" &&
-          settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation == 1);
+          settings.glyph_style == 2 && settings.skip_logo && settings.motion_interpolation == 0);
     ApplyVanillaSettings(settings);
     CHECK(settings.motion_interpolation == 0 && !settings.precise_geometry &&
           settings.texture_policy == 0);
@@ -488,51 +492,54 @@ void CheckSteamDeckLookPreset()
 
 void CheckModernHdCleanScene(const Settings& settings)
 {
-    CHECK(!settings.environment_light && settings.ambient_particles == 0 &&
-          settings.day_night_cycle == 0 && settings.weather == 0 && settings.bloom == 0 &&
-          settings.depth_of_field == 0 && settings.color_grade == 0 && settings.mist == 0 &&
-          settings.depth_fog == 0 && settings.rim_lighting == 0 && settings.light_shafts == 0 &&
-          settings.surface_sheen == 0 && settings.footstep_particles == 0);
-    CHECK(settings.radiance_cascades == 1 && settings.soft_shadows == 1 &&
-          settings.light_intensity == 55 && settings.light_reach == 75 &&
-          settings.shadow_strength == 70 && settings.ambient_occlusion == 1 &&
-          settings.water_effects == 2 && settings.scene_detail == 2);
+    CHECK(!settings.environment_light && !settings.area_atmospheres &&
+          settings.ambient_particles == 0 && settings.day_night_cycle == 0 &&
+          settings.weather == 0 && settings.bloom == 0 && settings.depth_of_field == 0 &&
+          settings.color_grade == 0 && settings.mist == 0 && settings.depth_fog == 0 &&
+          settings.rim_lighting == 0 && settings.light_shafts == 0 && settings.surface_sheen == 0 &&
+          settings.footstep_particles == 0);
+    CHECK(settings.radiance_cascades == 1 && !settings.radiance_all_lighting &&
+          settings.soft_shadows == 1 && settings.light_intensity == 50 &&
+          settings.light_reach == 70 && settings.shadow_strength == 60 &&
+          settings.ambient_occlusion == 0 && settings.water_effects == 0 &&
+          settings.scene_detail == 0 && settings.contact_shadows == 0 &&
+          settings.pbr_micro_relief == 0 && settings.dynamic_caustics == 0 &&
+          settings.spell_impact_fx == 0 && settings.cinematic_vignette == 0 &&
+          settings.sprite_lighting == 0 && settings.spell_particles == 0 &&
+          settings.spell_geometry_polish == 0 && settings.gi_bounce == 0 &&
+          settings.character_micro_fx == 0 && settings.transition_polish == 0 &&
+          settings.reactive_world_light == 0);
 }
 
-void CheckHdPresets(const fs::path& folder)
+void CheckAllSceneEffectsOff(const Settings& settings)
 {
-    Settings settings{};
-    settings.texture_policy = 2;
-    settings.widescreen_mode = 1;
-    settings.vsync_mode = 2;
-    settings.memcard_slot1 = "keep.mcr";
-    settings.environment_light = true;
-    settings.ambient_particles = 2;
-    settings.day_night_cycle = 4;
-    settings.weather = 2;
-    settings.bloom = 2;
-    settings.depth_of_field = 2;
-    CHECK(ApplySettingAssignment(settings, "video.look_preset=modern_hd"));
-    CHECK(settings.internal_res == 4U && settings.texture_scale == 2 &&
-          settings.aa_mode == static_cast<int>(platform::AntiAliasMode::Off));
-    CHECK(settings.texture_policy == 3 && settings.widescreen_mode == 4 &&
-          settings.motion_interpolation == 1 && settings.precise_geometry &&
-          settings.vsync_mode == 2);
-    CHECK(settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA) &&
-          settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::PixelArtAA) &&
-          settings.post_aa_mode == static_cast<int>(platform::PostAaMode::Cmaa2) &&
-          settings.dither_mode == static_cast<int>(platform::DitherMode::Deband));
-    CheckModernHdCleanScene(settings);
-    const auto file = folder / "modern-hd.toml";
-    CHECK(SaveSettings(file, settings));
-    CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::ModernHd));
-    settings.texture_policy = 1;
-    CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
-    std::ofstream(file) << "schema_version = 1\n"
-                           "[display]\nlook_preset = \"modern_hd\"\n"
-                           "[display.resolution]\ninternal_res = 4\n";
-    CHECK(ReadSettings(file).internal_res == 4U);
+    CHECK(settings.radiance_cascades == 0 && !settings.radiance_all_lighting &&
+          settings.soft_shadows == 0 && settings.ambient_occlusion == 0 &&
+          settings.water_effects == 0 && settings.scene_detail == 0 &&
+          !settings.environment_light && !settings.area_atmospheres &&
+          settings.ambient_particles == 0 && settings.day_night_cycle == 0 &&
+          settings.weather == 0 && settings.color_grade == 0 && settings.mist == 0 &&
+          settings.depth_fog == 0 && settings.rim_lighting == 0 && settings.light_shafts == 0 &&
+          settings.surface_sheen == 0 && settings.depth_of_field == 0 && settings.bloom == 0 &&
+          settings.contact_shadows == 0 && settings.pbr_micro_relief == 0 &&
+          settings.dynamic_caustics == 0 && settings.spell_impact_fx == 0 &&
+          settings.cinematic_vignette == 0 && settings.sprite_lighting == 0 &&
+          settings.spell_particles == 0 && settings.spell_geometry_polish == 0 &&
+          settings.gi_bounce == 0 && settings.footstep_particles == 0 &&
+          settings.character_micro_fx == 0 && settings.transition_polish == 0 &&
+          settings.reactive_world_light == 0);
+}
 
+void CheckSmoothingAndLegacyLookPresets(Settings& settings)
+{
+    Settings smooth_cfg{};
+    CHECK(smooth_cfg.pixel_art_smoothing == 0);
+    CHECK(ApplySettingAssignment(smooth_cfg, "video.pixel_art_smoothing=strong"));
+    CHECK(smooth_cfg.pixel_art_smoothing == 3);
+    CHECK(ApplySettingAssignment(smooth_cfg, "video.tex_3d_filter=pixel_art_smooth"));
+    CHECK(smooth_cfg.tex_3d_filter == static_cast<int>(platform::TextureFilter::PixelArtSmooth));
+    CHECK(ApplySettingAssignment(smooth_cfg, "video.present_shader=pixel_art_smooth"));
+    CHECK(smooth_cfg.present_shader == static_cast<int>(platform::OutputFilter::PixelArtSmooth));
     for (const char* legacy : {"glow_hd", "hd_light", "crisp", "performance", "crt", "faithful",
                                "recommended", "vanilla_plus"})
     {
@@ -543,6 +550,95 @@ void CheckHdPresets(const fs::path& folder)
     CHECK(!ApplySettingAssignment(untouched, "video.look_preset=does_not_exist"));
     CHECK(untouched.present_shader == settings.present_shader &&
           untouched.internal_res == settings.internal_res);
+}
+
+void CheckNonModernAndLegacyLookPresets(Settings& settings)
+{
+    for (const char* non_modern : {"vanilla", "enhanced", "smooth", "steam_deck"})
+    {
+        Settings cleared{};
+        CHECK(cleared.battle_occlusion_reveal ==
+              static_cast<int>(platform::BattleOcclusionMode::Off));
+        CHECK(ApplySettingAssignment(cleared, "video.look_preset=modern_hd"));
+        CHECK(cleared.motion_interpolation == 1);
+        cleared.radiance_cascades = 2;
+        cleared.soft_shadows = 2;
+        cleared.ambient_occlusion = 2;
+        cleared.water_effects = 2;
+        cleared.scene_detail = 2;
+        cleared.environment_light = true;
+        cleared.area_atmospheres = true;
+        cleared.bloom = 2;
+        CHECK(ApplySettingAssignment(cleared, std::format("video.look_preset={}", non_modern)));
+        CHECK(cleared.motion_interpolation ==
+              static_cast<int>(platform::MotionInterpolationMode::Off));
+        CheckAllSceneEffectsOff(cleared);
+        const int expected_reveal =
+            std::string_view(non_modern) == "vanilla"
+                ? static_cast<int>(platform::BattleOcclusionMode::Off)
+                : static_cast<int>(platform::BattleOcclusionMode::Silhouette);
+        CHECK(cleared.battle_occlusion_reveal == expected_reveal);
+        int expected_smooth = 0;
+        if (std::string_view(non_modern) == "enhanced")
+        {
+            expected_smooth = 1;
+        }
+        else if (std::string_view(non_modern) == "smooth")
+        {
+            expected_smooth = 2;
+        }
+        CHECK(cleared.pixel_art_smoothing == expected_smooth);
+    }
+    CheckSmoothingAndLegacyLookPresets(settings);
+}
+
+void CheckHdPresets(const fs::path& folder)
+{
+    Settings settings{};
+    settings.texture_policy = 2;
+    settings.widescreen_mode = 1;
+    settings.vsync_mode = 2;
+    settings.memcard_slot1 = "keep.mcr";
+    settings.environment_light = true;
+    settings.area_atmospheres = true;
+    settings.radiance_cascades = 2;
+    settings.soft_shadows = 2;
+    settings.ambient_occlusion = 2;
+    settings.scene_detail = 2;
+    settings.water_effects = 2;
+    settings.ambient_particles = 2;
+    settings.day_night_cycle = 4;
+    settings.weather = 2;
+    settings.bloom = 2;
+    settings.depth_of_field = 2;
+    CHECK(ApplySettingAssignment(settings, "video.look_preset=modern_hd"));
+    CHECK(settings.internal_res == 4U &&
+          settings.texture_scale == static_cast<int>(platform::TextureScale::Scale4x) &&
+          settings.aa_mode == static_cast<int>(platform::AntiAliasMode::Off));
+    CHECK(settings.battle_occlusion_reveal ==
+          static_cast<int>(platform::BattleOcclusionMode::Silhouette));
+    CHECK(settings.texture_policy == static_cast<int>(platform::TexturePolicy::Smart) &&
+          settings.widescreen_mode == 4 && settings.motion_interpolation == 1 &&
+          settings.precise_geometry && settings.vsync_mode == 2);
+    CHECK(settings.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA) &&
+          settings.tex_3d_filter == static_cast<int>(platform::TextureFilter::PixelArtAA) &&
+          settings.pixel_art_smoothing == 2 &&
+          settings.post_aa_mode == static_cast<int>(platform::PostAaMode::Cmaa2) &&
+          settings.dither_mode == static_cast<int>(platform::DitherMode::Deband));
+    CheckModernHdCleanScene(settings);
+    const auto file = folder / "modern-hd.toml";
+    CHECK(SaveSettings(file, settings));
+    CHECK(DetectLookPreset(ReadSettings(file)) == static_cast<int>(LookPreset::ModernHd));
+    settings.battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Off);
+    CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
+    settings.battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette);
+    settings.texture_policy = 1;
+    CHECK(DetectLookPreset(settings) == static_cast<int>(LookPreset::Custom));
+    std::ofstream(file) << "schema_version = 1\n"
+                           "[display]\nlook_preset = \"modern_hd\"\n"
+                           "[display.resolution]\ninternal_res = 4\n";
+    CHECK(ReadSettings(file).internal_res == 4U);
+    CheckNonModernAndLegacyLookPresets(settings);
 }
 
 void CheckQuickLookPresets()
@@ -633,6 +729,7 @@ void CheckHardwareDefaultsNeverPickLookPreset(const fs::path& folder)
                                         .system_ram_mib = kRam16Gb,
                                         .software_renderer = false,
                                         .steam_deck = true});
+    // Default Settings matches LookPreset::Vanilla (battle_occlusion_reveal Off).
     CHECK(DetectLookPreset(deck) == static_cast<int>(LookPreset::Vanilla));
     const fs::path file = folder / "hardware-defaults.toml";
     CHECK(SaveSettings(file, deck));
@@ -697,6 +794,54 @@ void CheckSettingLookupInvariants(const std::string& help_all)
     }
 }
 
+void CheckDebugNoClipSetting()
+{
+    Settings s{};
+    CHECK(!s.debug_noclip);
+    CHECK(!s.cheats.debug_noclip);
+    const SettingSpec* spec = FindSetting("debug.noclip");
+    CHECK(spec != nullptr);
+    if (spec == nullptr)
+    {
+        return;
+    }
+    CHECK(spec->type == SettingType::Bool);
+    CHECK(spec->vanilla_off);
+    CHECK(spec->menu_page == SettingPage::Developer);
+    CHECK(SettingConfigSection(*spec) == "system.developer");
+    CHECK(SettingConfigKey(*spec) == "noclip");
+    spec->set_bool(s, true);
+    CHECK(s.debug_noclip);
+    CHECK(s.cheats.debug_noclip);
+    CHECK(spec->get_bool(s));
+    ApplyVanillaSettings(s);
+    CHECK(!s.debug_noclip);
+    CHECK(!s.cheats.debug_noclip);
+}
+
+void CheckPartyChangeAnywhereSetting()
+{
+    Settings s{};
+    CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeOff);
+    const SettingSpec* spec = FindSetting("cheats.party_change_anywhere");
+    CHECK(spec != nullptr);
+    if (spec == nullptr)
+    {
+        return;
+    }
+    CHECK(spec->type == SettingType::Choice);
+    CHECK(spec->vanilla_off);
+    CHECK(spec->choices.size() == 3U);
+    ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Modern));
+    CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeJoined);
+    ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Vanilla));
+    CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeOff);
+    spec->set_int(s, runtime::kPartyChangeAll);
+    CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeAll);
+    ApplyVanillaSettings(s);
+    CHECK(s.cheats.party_change_anywhere == runtime::kPartyChangeOff);
+}
+
 void CheckSettingsTableDocsAndCli()
 {
     const runtime::Game test_game{
@@ -710,6 +855,8 @@ void CheckSettingsTableDocsAndCli()
     const std::string help_all = HelpText(true, test_game);
     CheckHUDOptions(help_all);
     CheckSettingLookupInvariants(help_all);
+    CheckDebugNoClipSetting();
+    CheckPartyChangeAnywhereSetting();
     if (const SettingSpec* ff = FindSetting("qol.fast_forward_speed");
         ff != nullptr && ff->normalize_int != nullptr)
     {
@@ -944,21 +1091,21 @@ void CheckHd2dScenePresets()
 {
     Settings hd{};
     CHECK(ApplySettingAssignment(hd, "video.scene_preset=hd2d"));
-    CHECK(hd.radiance_cascades == 2 && hd.soft_shadows == 2 && hd.light_intensity == 60 &&
+    CHECK(hd.radiance_cascades == 2 && hd.soft_shadows == 2 && hd.light_intensity == 50 &&
           hd.light_reach == 80 && hd.shadow_strength == 75);
     CHECK(hd.color_grade == 0 && hd.ambient_occlusion == 2 && !hd.environment_light &&
           hd.rim_lighting == 1 && hd.light_shafts == 0 && hd.surface_sheen == 0 &&
           hd.scene_detail == 2);
-    CHECK(hd.water_effects == 2 && hd.ambient_particles == 0 && hd.footstep_particles == 0);
+    CHECK(hd.water_effects == 0 && hd.ambient_particles == 0 && hd.footstep_particles == 0);
     Settings hd_plus{};
     CHECK(ApplySettingAssignment(hd_plus, "video.scene_preset=hd2d_plus"));
     CHECK(hd_plus.radiance_cascades == 3 && hd_plus.soft_shadows == 3 &&
-          hd_plus.light_intensity == 65 && hd_plus.light_reach == 80 &&
+          hd_plus.light_intensity == 50 && hd_plus.light_reach == 80 &&
           hd_plus.shadow_strength == 80);
     CHECK(hd_plus.color_grade == 0 && hd_plus.ambient_occlusion == 2 &&
           !hd_plus.environment_light && hd_plus.rim_lighting == 1 && hd_plus.light_shafts == 1 &&
           hd_plus.surface_sheen == 1 && hd_plus.scene_detail == 2);
-    CHECK(hd_plus.water_effects == 2 && hd_plus.ambient_particles == 0 &&
+    CHECK(hd_plus.water_effects == 0 && hd_plus.ambient_particles == 0 &&
           hd_plus.footstep_particles == 0);
 
     // Switching from a preset with environment light to Crisp HD / 2D HD / 2D HD+ clears it.
@@ -976,6 +1123,11 @@ void CheckHd2dScenePresets()
     CHECK(toggled.environment_light);
     CHECK(ApplySettingAssignment(toggled, "video.environment_light=false"));
     CHECK(!toggled.environment_light);
+    CHECK(!toggled.area_atmospheres);
+    CHECK(ApplySettingAssignment(toggled, "video.area_atmospheres=true"));
+    CHECK(toggled.area_atmospheres);
+    CHECK(ApplySettingAssignment(toggled, "video.scene_preset=vanilla"));
+    CHECK(!toggled.area_atmospheres);
 }
 
 void CheckCoreScenePresets(const SettingSpec* spec)
@@ -989,22 +1141,23 @@ void CheckCoreScenePresets(const SettingSpec* spec)
         Settings preset_s{};
         CHECK(ApplySettingAssignment(preset_s, std::format("video.scene_preset={}", kCore[i])));
         CHECK(spec->get_int(preset_s) == static_cast<int>(i));
-        CHECK(preset_s.light_intensity <= 115);
+        CHECK(preset_s.light_intensity <= 65);
         CHECK(preset_s.shadow_strength <= 100);
+        CHECK(preset_s.bloom <= 1);
     }
     CheckHd2dScenePresets();
     Settings diorama{};
     CHECK(ApplySettingAssignment(diorama, "video.scene_preset=hd2d_diorama"));
-    CHECK(diorama.depth_fog == 2 && diorama.depth_of_field == 2 && diorama.bloom == 2 &&
-          diorama.color_grade == 5);
+    CHECK(diorama.depth_fog == 2 && diorama.depth_of_field == 2 && diorama.bloom == 1 &&
+          diorama.color_grade == 5 && diorama.light_intensity == 55);
     Settings storm{};
     CHECK(ApplySettingAssignment(storm, "video.scene_preset=thunderstorm"));
     CHECK(storm.weather == 5 && storm.surface_sheen == 2 && storm.depth_fog == 2 &&
-          storm.bloom == 2);
+          storm.bloom == 1 && storm.light_intensity == 55);
     Settings sanctum{};
     CHECK(ApplySettingAssignment(sanctum, "video.scene_preset=chrysm_sanctum"));
     CHECK(sanctum.weather == 8 && sanctum.day_night_cycle == 8 && sanctum.depth_of_field == 2 &&
-          sanctum.surface_sheen == 2 && sanctum.bloom == 2);
+          sanctum.surface_sheen == 2 && sanctum.bloom == 1 && sanctum.light_intensity == 60);
     Settings vanilla{};
     CHECK(ApplySettingAssignment(vanilla, "video.scene_preset=chrysm_sanctum"));
     CHECK(ApplySettingAssignment(vanilla, "video.scene_preset=vanilla"));
@@ -1016,25 +1169,65 @@ void CheckCoreScenePresets(const SettingSpec* spec)
     CheckNewAtmosphereModesAndVanillaReset();
 }
 
+void CheckEyeCandyAndYoshikawaPresets(const SettingSpec* spec, int eye_id, int yoshikawa_id,
+                                      int modern_id, int exp_id)
+{
+    Settings eye_candy{};
+    CHECK(ApplySettingAssignment(eye_candy, "video.scene_preset=eye_candy"));
+    CHECK(spec->get_int(eye_candy) == eye_id);
+    CHECK(eye_candy.radiance_all_lighting && eye_candy.contact_shadows == 2 &&
+          eye_candy.pbr_micro_relief == 2 && eye_candy.dynamic_caustics == 2 &&
+          eye_candy.spell_impact_fx == 2 && eye_candy.cinematic_vignette == 1 &&
+          eye_candy.character_micro_fx == 1 && eye_candy.transition_polish == 2 &&
+          eye_candy.reactive_world_light == 1);
+    Settings yoshikawa{};
+    CHECK(ApplySettingAssignment(yoshikawa, "video.scene_preset=yoshikawa_hd2d"));
+    CHECK(spec->get_int(yoshikawa) == yoshikawa_id);
+    CHECK(yoshikawa.radiance_cascades == 3 && yoshikawa.soft_shadows == 3 &&
+          yoshikawa.radiance_all_lighting && yoshikawa.sprite_lighting == 2 &&
+          yoshikawa.gi_bounce == 2 && yoshikawa.contact_shadows == 2 &&
+          yoshikawa.spell_particles == 2 && yoshikawa.spell_geometry_polish == 2 &&
+          yoshikawa.spell_impact_fx == 1 && yoshikawa.pbr_micro_relief == 1 &&
+          yoshikawa.character_micro_fx == 2 && yoshikawa.transition_polish == 2 &&
+          yoshikawa.reactive_world_light == 2 && yoshikawa.yoshikawa_style == 2);
+    Settings modern{};
+    CHECK(ApplySettingAssignment(modern, "video.scene_preset=modern_hd2d"));
+    CHECK(spec->get_int(modern) == modern_id);
+    CHECK(modern.pbr_shading == 2 && modern.shadow_maps == 2 && modern.combat_particles == 2 &&
+          modern.status_aura_fx == 1 && modern.battle_modern_fx == 2 &&
+          modern.yoshikawa_style == 2);
+    Settings exp_preset{};
+    CHECK(ApplySettingAssignment(exp_preset, "video.scene_preset=experimental_remaster"));
+    CHECK(spec->get_int(exp_preset) == exp_id);
+    CHECK(exp_preset.experimental_pbr_mode == 3 && exp_preset.experimental_shadow_mode == 3 &&
+          exp_preset.experimental_spell_aura_mode == 3 && exp_preset.yoshikawa_style == 3);
+}
+
 void CheckExtraScenePresets(const SettingSpec* spec)
 {
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-    constexpr std::array<std::string_view, 5> kExtra = {
-        "cinematic_gi", "christmas", "night", "dusk", "rainy",
+    constexpr std::array<std::string_view, 4> kExtra = {
+        "cinematic_gi",
+        "night",
+        "dusk",
+        "rainy",
     };
     for (std::size_t i = 0; i < kExtra.size(); ++i)
     {
         Settings preset_s{};
         CHECK(ApplySettingAssignment(preset_s, std::format("video.scene_preset={}", kExtra[i])));
         CHECK(spec->get_int(preset_s) == static_cast<int>(7U + i));
-        CHECK(preset_s.light_intensity <= 115);
+        CHECK(preset_s.light_intensity <= 65);
         CHECK(preset_s.shadow_strength <= 100);
+        CHECK(preset_s.bloom <= 1);
     }
-    Settings xmas{};
-    CHECK(ApplySettingAssignment(xmas, "video.scene_preset=christmas"));
-    CHECK(xmas.weather == 3 && xmas.mist == 2 && xmas.radiance_cascades == 3);
+    Settings removed{};
+    CHECK(!ApplySettingAssignment(removed, "video.scene_preset=christmas"));
+    CHECK(spec->choices.size() == 16);
+    CheckEyeCandyAndYoshikawaPresets(spec, 11, 12, 13, 14);
 #else
-    CHECK(spec->choices.size() == 8);
+    CHECK(spec->choices.size() == 12);
+    CheckEyeCandyAndYoshikawaPresets(spec, 7, 8, 9, 10);
     for (const std::string_view disabled : {"cinematic_gi", "christmas", "night", "dusk", "rainy"})
     {
         Settings preset_s{};
@@ -1058,6 +1251,39 @@ void CheckCuratedScenePresets()
     CHECK(golden_clock.day_night_cycle == 7);
 }
 
+void VerifySceneLightingSavedValues(const Settings& saved)
+{
+    CHECK(saved.radiance_cascades == 3 && saved.soft_shadows == 1);
+    CHECK(saved.light_intensity == 140 && saved.light_reach == 115);
+    CHECK(saved.shadow_strength == 80 && saved.rim_lighting == 1);
+    CHECK(saved.light_shafts == 3 && saved.ambient_occlusion == 3);
+    CHECK(saved.pbr_shading == 2 && saved.shadow_maps == 3);
+    CHECK(saved.combat_particles == 3 && saved.status_aura_fx == 1 && saved.battle_modern_fx == 2);
+    CHECK(saved.experimental_pbr_mode == 2 && saved.experimental_shadow_mode == 2 &&
+          saved.experimental_spell_aura_mode == 3 && saved.yoshikawa_style == 2);
+    for (const std::string_view exp_id :
+         {"video.experimental_pbr_mode", "video.experimental_shadow_mode",
+          "video.experimental_spell_aura_mode"})
+    {
+        const auto* es = FindSetting(exp_id);
+        CHECK(es != nullptr);
+        CHECK(es != nullptr && es->experimental);
+    }
+}
+
+void VerifySceneLightingVanillaReset(Settings& saved)
+{
+    ApplyVanillaSettings(saved);
+    CHECK(saved.rim_lighting == 0 && saved.light_shafts == 0 && saved.ambient_occlusion == 0);
+    CHECK(saved.radiance_cascades == 0 && saved.soft_shadows == 0);
+    CHECK(saved.ambient_particles == 0 && !saved.environment_light);
+    CHECK(saved.water_effects == 0 && saved.footstep_particles == 0);
+    CHECK(saved.pbr_shading == 0 && saved.shadow_maps == 0 && saved.combat_particles == 0 &&
+          saved.status_aura_fx == 0 && saved.battle_modern_fx == 0);
+    CHECK(saved.experimental_pbr_mode == 0 && saved.experimental_shadow_mode == 0 &&
+          saved.experimental_spell_aura_mode == 0 && saved.yoshikawa_style == 0);
+}
+
 void CheckSceneLightingRoundTrip(const fs::path& file)
 {
     std::ofstream(file) << R"(schema_version = 1
@@ -1074,23 +1300,30 @@ ambient_particles = "balanced"
 environment_light = true
 water_effects = "subtle"
 footstep_particles = "strong"
+pbr_shading = "balanced"
+shadow_maps = "strong"
+combat_particles = "strong"
+status_aura_fx = "subtle"
+battle_modern_fx = "balanced"
+experimental_pbr_mode = "chrysm_iridescence"
+experimental_shadow_mode = "emitter_volumetrics"
+experimental_spell_aura_mode = "hybrid_plus"
+yoshikawa_style = "balanced"
 )";
     const auto loaded = ReadSettings(file);
     CHECK(loaded.radiance_cascades == 3);
     CHECK(loaded.soft_shadows == 1);
     CHECK(loaded.ambient_particles == 2 && loaded.environment_light);
     CHECK(loaded.water_effects == 1 && loaded.footstep_particles == 3);
+    CHECK(loaded.pbr_shading == 2 && loaded.shadow_maps == 3);
+    CHECK(loaded.combat_particles == 3 && loaded.status_aura_fx == 1 &&
+          loaded.battle_modern_fx == 2);
+    CHECK(loaded.experimental_pbr_mode == 2 && loaded.experimental_shadow_mode == 2 &&
+          loaded.experimental_spell_aura_mode == 3 && loaded.yoshikawa_style == 2);
     CHECK(SaveSettings(file, loaded));
     auto saved = ReadSettings(file);
-    CHECK(saved.radiance_cascades == 3 && saved.soft_shadows == 1);
-    CHECK(saved.light_intensity == 140 && saved.light_reach == 115);
-    CHECK(saved.shadow_strength == 80 && saved.rim_lighting == 1);
-    CHECK(saved.light_shafts == 3 && saved.ambient_occlusion == 3);
-    ApplyVanillaSettings(saved);
-    CHECK(saved.rim_lighting == 0 && saved.light_shafts == 0 && saved.ambient_occlusion == 0);
-    CHECK(saved.radiance_cascades == 0 && saved.soft_shadows == 0);
-    CHECK(saved.ambient_particles == 0 && !saved.environment_light);
-    CHECK(saved.water_effects == 0 && saved.footstep_particles == 0);
+    VerifySceneLightingSavedValues(saved);
+    VerifySceneLightingVanillaReset(saved);
 }
 
 void CheckSmartPolicyAndMotionModes(const fs::path& folder)
@@ -1142,7 +1375,10 @@ void CheckScenePresetAtmosphereDefaults()
               s.depth_fog == 0 && s.depth_of_field == 0 && s.bloom == 0);
         if (preset == "crisp_hd")
         {
-            CHECK(s.rim_lighting == 0 && s.light_shafts == 0 && s.surface_sheen == 0);
+            CHECK(s.radiance_cascades == 1 && s.soft_shadows == 1 && s.light_intensity == 50 &&
+                  s.light_reach == 70 && s.shadow_strength == 60 && s.ambient_occlusion == 0 &&
+                  s.scene_detail == 0 && s.rim_lighting == 0 && s.light_shafts == 0 &&
+                  s.surface_sheen == 0 && s.yoshikawa_style == 0);
         }
     }
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
@@ -1691,6 +1927,37 @@ void CheckSettingsFile()
     fs::remove_all(folder);
 }
 
+void CheckAudioAndFeedbackPresets()
+{
+    for (int preset = static_cast<int>(AudioPreset::Vanilla);
+         preset <= static_cast<int>(AudioPreset::HeadphonesNight); ++preset)
+    {
+        Settings s;
+        ApplyAudioPreset(s, preset);
+        CHECK(DetectAudioPreset(s) == preset);
+    }
+    Settings audio_s;
+    ApplyAudioPreset(audio_s, static_cast<int>(AudioPreset::WideCinema));
+    CHECK(audio_s.audio_mix_quality == 1 && audio_s.audio_voice_interpolation == 2 &&
+          audio_s.audio_character == 2 && std::abs(audio_s.audio_stereo_width - 1.35F) < 0.01F);
+    audio_s.audio_low_pass = true;
+    CHECK(DetectAudioPreset(audio_s) == static_cast<int>(AudioPreset::Custom));
+    for (int preset = static_cast<int>(FeedbackPreset::VanillaOff);
+         preset <= static_cast<int>(FeedbackPreset::HapticsOnly); ++preset)
+    {
+        Settings s;
+        ApplyFeedbackPreset(s, preset);
+        CHECK(DetectFeedbackPreset(s) == preset);
+    }
+    Settings fb_s;
+    ApplyFeedbackPreset(fb_s, static_cast<int>(FeedbackPreset::ModernImpact));
+    CHECK(fb_s.feedback_audio_ducking && fb_s.vibration_strength == 75 && fb_s.screen_shake == 50);
+    fb_s.screen_shake = 33;
+    CHECK(DetectFeedbackPreset(fb_s) == static_cast<int>(FeedbackPreset::Custom));
+    ApplyVanillaSettings(fb_s);
+    CHECK(!fb_s.feedback_audio_ducking && fb_s.vibration_strength == 0 && fb_s.screen_shake == 0);
+}
+
 void CheckCliOverridesAndConfigPath()
 {
     const fs::path folder = fs::temp_directory_path() / "bof3-cli-overrides";
@@ -1709,7 +1976,6 @@ void CheckCliOverridesAndConfigPath()
     constexpr int kCropAspectMode = 3;
     CHECK(cli_applied.aspect_mode == kCropAspectMode);
     CHECK(!ApplySettingAssignment(cli_applied, "unknown.key=1", &override_err));
-
     fs::create_directories(folder);
     const fs::path file = folder / "launch.toml";
     LaunchOverrides launch;
@@ -1724,6 +1990,7 @@ void CheckCliOverridesAndConfigPath()
     const Settings saved = ReadSettings(file);
     CHECK(!saved.mute_output && std::abs(saved.volume - 1.0F) < 0.01F);
     fs::remove_all(folder);
+    CheckAudioAndFeedbackPresets();
 }
 
 } // namespace runtime::test

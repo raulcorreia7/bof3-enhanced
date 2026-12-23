@@ -135,8 +135,9 @@ psyq/psx (precision sideband + FieldCameraSnapshot)
    projection intrinsics (`focal`, `cx`, `cy`) captured directly inside `ProjectVec` alongside the
    integer `SXY` output.
 1. **Camera pose and discontinuity epochs (`src/console/gpu/video.h`, `src/game/camera_history.h`,
-   `src/game/hooks.cpp`).** `Port_OnFieldCamera` records a pure-value `psx::FieldCameraSnapshot`
-   matching the exact `camera_update.c` `RotMatrix` ($R_x R_y R_z$) and view translation convention
+   `src/game/hooks/hook_camera.cpp`).** `Port_OnFieldCamera` records a pure-value
+   `psx::FieldCameraSnapshot` matching the exact `camera_update.c` `RotMatrix` ($R_x R_y R_z$) and
+   view translation convention
    (`t = R * (x>>1, y>>1, height>>1) + (offset_x, offset_y, offset_z + 0x1194)`). `CameraHistory`
    increments a monotonic `epoch` counter on every reset, area change, scene change, non-consecutive
    frame, position jump larger than one `0x200` tile refill, or angle jump larger than a sixteenth

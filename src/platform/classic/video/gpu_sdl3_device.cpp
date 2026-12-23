@@ -181,6 +181,7 @@ struct VulkanProfile
     std::uint32_t api_major = 1U;
     std::uint32_t api_minor = 0U;
     bool anisotropy = false;
+    bool use_vulkan_options = true;
 };
 
 constexpr std::uint32_t MakeVulkanApiVersion(std::uint32_t major, std::uint32_t minor,
@@ -193,11 +194,13 @@ constexpr std::uint32_t MakeVulkanApiVersion(std::uint32_t major, std::uint32_t 
 
 // Upgrade rule: bump profile/options (including SDL_GPUVulkanOptions::feature_list for Vulkan
 // 1.1/1.2/1.3 features) only when adding rendering passes that consume them.
-constexpr std::array<VulkanProfile, 4> kVulkanProfiles{{
+constexpr std::array<VulkanProfile, 6> kVulkanProfiles{{
     {.api_major = 1U, .api_minor = 3U, .anisotropy = true},
     {.api_major = 1U, .api_minor = 1U, .anisotropy = true},
+    {.api_major = 1U, .api_minor = 1U, .anisotropy = false},
     {.api_major = 1U, .api_minor = 0U, .anisotropy = true},
     {.api_major = 1U, .api_minor = 0U, .anisotropy = false},
+    {.api_major = 1U, .api_minor = 0U, .anisotropy = false, .use_vulkan_options = false},
 }};
 
 SDL_GPUDevice* TryCreateVulkanDeviceWithProfile(bool debug_mode, const VulkanProfile& profile)
@@ -208,17 +211,39 @@ SDL_GPUDevice* TryCreateVulkanDeviceWithProfile(bool debug_mode, const VulkanPro
         return nullptr;
     }
     SDL_GPUVulkanOptions vk_opts{};
-    vk_opts.vulkan_api_version = MakeVulkanApiVersion(profile.api_major, profile.api_minor);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug_mode);
     SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
-    SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vk_opts);
+    if (profile.use_vulkan_options)
+    {
+        vk_opts.vulkan_api_version = MakeVulkanApiVersion(profile.api_major, profile.api_minor);
+        SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vk_opts);
+    }
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false);
     SDL_SetBooleanProperty(
         props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, false);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN,
                            profile.anisotropy);
+    SDL_GPUDevice* dev = SDL_CreateGPUDeviceWithProperties(props);
+    SDL_DestroyProperties(props);
+    return dev;
+}
+
+SDL_GPUDevice* TryCreateGenericSpirvDevice(bool debug_mode)
+{
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    if (props == 0)
+    {
+        return nullptr;
+    }
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug_mode);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
+    SDL_SetBooleanProperty(
+        props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, false);
     SDL_GPUDevice* dev = SDL_CreateGPUDeviceWithProperties(props);
     SDL_DestroyProperties(props);
     return dev;
@@ -236,6 +261,15 @@ SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanProfile* negotiated_
             }
             return dev;
         }
+    }
+    if (SDL_GPUDevice* dev = TryCreateGenericSpirvDevice(debug_mode))
+    {
+        if (negotiated_out != nullptr)
+        {
+            *negotiated_out = {
+                .api_major = 1U, .api_minor = 0U, .anisotropy = false, .use_vulkan_options = false};
+        }
+        return dev;
     }
     if (negotiated_out != nullptr)
     {
@@ -407,6 +441,7 @@ void ConfigureVSync()
         return;
     }
     SDL_GPUPresentMode mode = SDL_GPU_PRESENTMODE_VSYNC;
+#ifndef __ANDROID__
     if (SDL_WindowSupportsGPUPresentMode(dev, ActiveGPU().window, SDL_GPU_PRESENTMODE_MAILBOX))
     {
         mode = SDL_GPU_PRESENTMODE_MAILBOX;
@@ -416,6 +451,7 @@ void ConfigureVSync()
     {
         mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
     }
+#endif
     if (static_cast<int>(mode) == ActiveGPU().applied_present_mode)
     {
         return;

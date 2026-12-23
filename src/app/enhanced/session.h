@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/enhanced/session_mods.h"
+#include "app/enhanced/session_updater.h"
 #include "console/memcard.h"
 
 #include "engine/asset_cache.h"
@@ -144,6 +145,7 @@ struct Session
     bool crash_backup_restore = false;
     bool first_run_defaults = false;
     OverlayController overlay;
+    SessionUpdater updater;
     SPULogger spu_log;
     CHudFeature hud;
     CInputDisplayFeature input_display;
@@ -192,6 +194,7 @@ struct Session
     bool sim_setup_pending = false;
     bool dump_failed = false;
     bool ra_hardcore_enforced = false;
+    bool update_relaunch_pending = false;
 
     [[nodiscard]] std::string CommandName() const { return executable.stem().string(); }
 

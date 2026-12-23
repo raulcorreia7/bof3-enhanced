@@ -28,12 +28,25 @@ enum class PocketGuideTab : std::uint8_t
     LocalGuides = 1,
 };
 
+enum class CodexCategory : std::uint8_t
+{
+    Start = 0,
+    World,
+    Dragons,
+    Masters,
+    Combat,
+    Gear,
+    SideQuests,
+    Enhanced,
+};
+
 struct CodexSection
 {
     std::string_view id;
     std::string_view title;
     std::string_view subtitle;
-    std::span<const std::string_view> lines;
+    CodexCategory category = CodexCategory::Start;
+    std::span<const std::string_view> lines{};
 };
 
 struct LocalGuideEntry
@@ -84,11 +97,13 @@ struct PocketGuideLayout
     Rect search_bar;
     Rect match_prev;
     Rect match_next;
+    Rect summary_banner;
     Rect sidebar;
     Rect content;
     Rect scrollbar;
     Rect footer;
     std::vector<Rect> sidebar_rows;
+    float ui_scale = 1.0F;
     float font = kGuideDefaultFontPx;
     float mono_font = kGuideDefaultMonoFontPx;
     float line_h = kGuideDefaultLineHeightPx;
@@ -144,6 +159,9 @@ struct PocketGuideState
 };
 
 [[nodiscard]] std::span<const CodexSection> BuiltInCodexSections() noexcept;
+[[nodiscard]] std::string_view CodexCategoryLabel(CodexCategory category) noexcept;
+[[nodiscard]] ui::Color4 CodexCategoryColor(CodexCategory category,
+                                            const ui::UITheme& ui_theme) noexcept;
 [[nodiscard]] std::vector<LocalGuideEntry>
 ScanLocalGuides(std::span<const std::filesystem::path> dirs);
 [[nodiscard]] std::vector<WrappedGuideLine>

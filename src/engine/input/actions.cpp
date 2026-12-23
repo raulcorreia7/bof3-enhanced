@@ -290,6 +290,10 @@ void CSDLInput::OnInputFocusGained()
 
 void CSDLInput::MergeTouch(ActionMask& keys, PadDeviceState& pad)
 {
+    if (m_layer != InputLayer::Game)
+    {
+        return;
+    }
     platform::TouchPadController& touch_pad = m_touch.Pad();
     touch_pad.SetGamepadConnected(m_connected_pad_count > 0);
     const PadDeviceState& touch = touch_pad.State();
@@ -299,6 +303,13 @@ void CSDLInput::MergeTouch(ActionMask& keys, PadDeviceState& pad)
     }
     pad.left_trigger = std::max(pad.left_trigger, touch.left_trigger);
     pad.right_trigger = std::max(pad.right_trigger, touch.right_trigger);
+    const float touch_mag2 = (touch.left_x * touch.left_x) + (touch.left_y * touch.left_y);
+    const float pad_mag2 = (pad.left_x * pad.left_x) + (pad.left_y * pad.left_y);
+    if (touch_mag2 >= pad_mag2 && touch_mag2 > 0.0F)
+    {
+        pad.left_x = touch.left_x;
+        pad.left_y = touch.left_y;
+    }
     if (touch_pad.MenuHeld())
     {
         keys |= kMenuActionBit;
@@ -422,7 +433,12 @@ void CSDLInput::Close()
 
 void CSDLInput::SetLayer(InputLayer layer)
 {
+    if (m_layer != layer)
+    {
+        m_touch.Release();
+    }
     m_layer = layer;
+    m_touch.SetSuppressed(layer != InputLayer::Game);
     m_router.SetLayer(layer);
 }
 
@@ -461,12 +477,12 @@ const platform::TouchPadController* CSDLInput::TouchPad() const noexcept
 }
 
 void CSDLInput::ApplyTouchSettings(float scale, int layout_preset, float opacity, int stick_mode,
-                                   bool haptics) noexcept
+                                   bool haptics, bool auto_dim) noexcept
 {
     m_touch_haptics = haptics;
     const auto mode =
         stick_mode == 1 ? platform::TouchStickMode::Analog : platform::TouchStickMode::DPad;
-    m_touch.ApplyPreferences(scale, layout_preset, opacity, mode);
+    m_touch.ApplyPreferences(scale, layout_preset, opacity, mode, auto_dim);
 }
 
 void CSDLInput::TickTouchFade(float dt_sec) noexcept
@@ -521,7 +537,7 @@ RouterOutput CSDLInput::PollRouter()
     m_last_pad_state = ReadGamepadState();
     ActionMask keys = ReadKeyboardActions();
     const PadDeviceState physical = m_last_pad_state;
-    if (m_touch.Active())
+    if (m_touch.Active() && m_layer == InputLayer::Game)
     {
         m_touch.ConfigureFromHostWindow();
         MergeTouch(keys, m_last_pad_state);

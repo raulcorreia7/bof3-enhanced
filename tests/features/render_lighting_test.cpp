@@ -145,14 +145,13 @@ TEST_CASE("render lighting built-in area atmosphere presets and mod precedence")
     platform::ClearRenderModOverrides();
     platform::ClearBuiltinAreaAtmosphere();
 
-    const std::array<std::string_view, 7> names = {{
+    const std::array<std::string_view, 6> names = {{
         "dauna-mine",
         "cedar-woods",
         "rhapala",
         "desert",
         "volcano",
         "caer-xhan",
-        "camp-night",
     }};
     for (const std::string_view name : names)
     {
@@ -165,6 +164,16 @@ TEST_CASE("render lighting built-in area atmosphere presets and mod precedence")
             CHECK(p->ambient_particles.value_or(false));
             CHECK(p->environment_light.value_or(false));
         }
+    }
+    const auto camp_night = platform::GetBuiltinAtmospherePreset("camp-night");
+    CHECK(camp_night.has_value());
+    if (camp_night.has_value())
+    {
+        CHECK(!camp_night->ambient_color.has_value());
+        CHECK(!camp_night->fog_color.has_value());
+        CHECK(camp_night->weather.value_or(0) == 0);
+        CHECK(!camp_night->ambient_particles.value_or(false));
+        CHECK(!camp_night->environment_light.value_or(false));
     }
 
     const auto dauna = platform::GetBuiltinAtmospherePreset("dauna-mine");
@@ -250,17 +259,23 @@ TEST_CASE("render lighting camp atmospheres clear and re-apply cleanly on toggle
         {
             const auto resolved = platform::ResolveAtmosphereForArea(area_id);
             CHECK(resolved.day_phase == doctest::Approx(0.75F));
-            CHECK(resolved.fog_color == 0x1D2640U);
-            CHECK(resolved.ambient_color == 0x1D2640U);
-            CHECK(resolved.weather == 1);
-            CHECK(resolved.ambient_particles.value_or(false));
-            CHECK(resolved.environment_light.value_or(false));
+            CHECK(!resolved.fog_color.has_value());
+            CHECK(!resolved.ambient_color.has_value());
+            CHECK(resolved.weather.value_or(0) == 0);
+            CHECK(!resolved.ambient_particles.value_or(false));
+            CHECK(!resolved.environment_light.value_or(false));
         }
     };
 
     check_all_cleared();
     apply_camp();
     check_all_applied();
+    CHECK(platform::ResolveAtmosphereForArea(kCampAreas.front()).builtin_only);
+    platform::SetRenderAreaAtmosphere(
+        kCampAreas.front(), {.weather = 2, .ambient_particles = false, .environment_light = false});
+    CHECK(!platform::ResolveAtmosphereForArea(kCampAreas.front()).builtin_only);
+    CHECK(platform::ResolveAtmosphereForArea(kCampAreas.front()).weather == 2);
+    platform::ClearRenderAreaAtmosphere(kCampAreas.front());
     platform::ClearBuiltinAreaAtmosphere();
     check_all_cleared();
     apply_camp();

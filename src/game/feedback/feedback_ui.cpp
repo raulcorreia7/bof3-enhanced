@@ -16,7 +16,7 @@
 namespace
 {
 
-enum SeIndex : std::uint8_t
+enum CommonSeIndex : std::uint8_t
 {
     kSeCursorMove = 0U,
     kSeCursorTab = 1U,
@@ -29,6 +29,19 @@ enum SeIndex : std::uint8_t
     kSeCount = 8U,
 };
 
+enum FishingSeIndex : std::uint8_t
+{
+    kFishingSeCast = 0U,
+    kFishingSeSplash = 1U,
+    kFishingSeReelSlow = 2U,
+    kFishingSeReelSlowQuiet = 3U,
+    kFishingSeLineSnap = 4U,
+    kFishingSeReelFast = 5U,
+    kFishingSeBite = 6U,
+    kFishingSeTensionWarn = 7U,
+    kFishingSeCount = 8U,
+};
+
 constexpr float kFishingTensionQuiet = 0.8F;
 
 struct SeCue
@@ -37,27 +50,46 @@ struct SeCue
     float intensity;
 };
 
-constexpr std::array<SeCue, kSeCount> kCommonSeCues{{
-    {FB_CUE_UI_CURSOR_MOVE, 1.0F},
-    {FB_CUE_UI_CURSOR_TAB, 1.0F},
-    {FB_CUE_UI_PANEL_OPEN, 1.0F},
-    {FB_CUE_UI_CONFIRM, 1.0F},
-    {FB_CUE_UI_PRIMARY_CONFIRM, 1.0F},
-    {FB_CUE_UI_TITLE_CONFIRM, 1.0F},
-    {FB_CUE_UI_CANCEL, 1.0F},
-    {FB_CUE_UI_ERROR, 1.0F},
-}};
+template <typename IndexEnum> struct SeCueEntry
+{
+    IndexEnum index;
+    std::uint16_t cue;
+    float intensity;
+};
 
-constexpr std::array<SeCue, kSeCount> kFishingSeCues{{
-    {FB_CUE_FISHING_CAST, 1.0F},
-    {FB_CUE_FISHING_SPLASH, 1.0F},
-    {FB_CUE_FISHING_REEL_SLOW, 1.0F},
-    {FB_CUE_FISHING_REEL_SLOW, kFishingTensionQuiet},
-    {FB_CUE_FISHING_LINE_SNAP, 1.0F},
-    {FB_CUE_FISHING_REEL_FAST, 1.0F},
-    {FB_CUE_FISHING_BITE, 1.0F},
-    {FB_CUE_FISHING_TENSION_WARN, 1.0F},
-}};
+template <typename IndexEnum, std::size_t Count>
+[[nodiscard]] consteval std::array<SeCue, Count>
+BuildSeCueTable(const std::array<SeCueEntry<IndexEnum>, Count>& entries) noexcept
+{
+    std::array<SeCue, Count> table{};
+    for (const auto& entry : entries)
+    {
+        table[static_cast<std::size_t>(entry.index)] = {entry.cue, entry.intensity};
+    }
+    return table;
+}
+
+constexpr auto kCommonSeCues = BuildSeCueTable<CommonSeIndex, kSeCount>({{
+    {kSeCursorMove, FB_CUE_UI_CURSOR_MOVE, 1.0F},
+    {kSeCursorTab, FB_CUE_UI_CURSOR_TAB, 1.0F},
+    {kSePanelOpen, FB_CUE_UI_PANEL_OPEN, 1.0F},
+    {kSeConfirm, FB_CUE_UI_CONFIRM, 1.0F},
+    {kSePrimaryConfirm, FB_CUE_UI_PRIMARY_CONFIRM, 1.0F},
+    {kSeTitleConfirm, FB_CUE_UI_TITLE_CONFIRM, 1.0F},
+    {kSeCancel, FB_CUE_UI_CANCEL, 1.0F},
+    {kSeError, FB_CUE_UI_ERROR, 1.0F},
+}});
+
+constexpr auto kFishingSeCues = BuildSeCueTable<FishingSeIndex, kFishingSeCount>({{
+    {kFishingSeCast, FB_CUE_FISHING_CAST, 1.0F},
+    {kFishingSeSplash, FB_CUE_FISHING_SPLASH, 1.0F},
+    {kFishingSeReelSlow, FB_CUE_FISHING_REEL_SLOW, 1.0F},
+    {kFishingSeReelSlowQuiet, FB_CUE_FISHING_REEL_SLOW, kFishingTensionQuiet},
+    {kFishingSeLineSnap, FB_CUE_FISHING_LINE_SNAP, 1.0F},
+    {kFishingSeReelFast, FB_CUE_FISHING_REEL_FAST, 1.0F},
+    {kFishingSeBite, FB_CUE_FISHING_BITE, 1.0F},
+    {kFishingSeTensionWarn, FB_CUE_FISHING_TENSION_WARN, 1.0F},
+}});
 
 template <std::size_t N>
 void DispatchSeTable(const std::array<SeCue, N>& table, unsigned idx, std::uint8_t category)

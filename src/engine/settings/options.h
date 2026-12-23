@@ -4,11 +4,9 @@
 
 #include "api/runtime/gameplay.h"
 #include "base/clock.h"
-#include "engine/input/keybindings.h"
+#include "engine/settings/paths.h"
 #include "engine/settings/video_settings.h"
-#include "features/cheats/cheats.h"
-#include "runtime/game.h"
-#include "runtime/machine.h"
+#include "features/cheats/cheat_settings.h"
 
 #include <array>
 #include <cstdint>
@@ -22,6 +20,7 @@
 
 namespace runtime
 {
+struct Game;
 class PackSet;
 struct SettingSpec;
 
@@ -95,6 +94,10 @@ struct Options
     bool version = false;
     bool build_info = false;
     bool doctor = false;
+    bool check_update = false;
+    bool update_on_next_launch = false;
+    bool force_update = false;
+    std::string update_channel;
     bool load_only = false;
     bool list_missing = false;
     std::string save_cmd;
@@ -102,7 +105,7 @@ struct Options
     std::filesystem::path save_io;
     int save_slot = 0;
     std::string save_format;
-    std::vector<VBlankAnchor> dump_at;
+    std::vector<core::VBlankAnchor> dump_at;
     std::string dump_path;
     unsigned internal_res = 0;
     bool internal_res_given = false;
@@ -131,7 +134,7 @@ struct Options
     std::string renderer;
     std::int64_t frames = 0;
     std::string until_image;
-    std::vector<VBlankAnchor> shots;
+    std::vector<core::VBlankAnchor> shots;
     std::optional<ShotPresentSize> shot_present;
     bool vram_dump = false;
     std::filesystem::path out_dir;
@@ -204,7 +207,8 @@ struct Settings
     bool linear_filter = false;
     int present_shader = static_cast<int>(platform::OutputFilter::Nearest);
     int tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
-    int battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette);
+    int pixel_art_smoothing = 0;
+    int battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Off);
     int texture_scale = static_cast<int>(platform::TextureScale::Off);
     int texture_policy = kDefaultTexturePolicy;
     int aa_mode = static_cast<int>(platform::AntiAliasMode::Off);
@@ -219,6 +223,7 @@ struct Settings
     int display_effect = static_cast<int>(platform::DisplayEffect::None);
     int cas_sharpness = 0;
     int radiance_cascades = 0;
+    bool radiance_all_lighting = false;
     int soft_shadows = 0;
     int light_intensity = kDefaultLightIntensity;
     int light_reach = kDefaultLightReach;
@@ -227,8 +232,30 @@ struct Settings
     int rim_lighting = 0;
     int light_shafts = 0;
     int bloom = 0;
+    int contact_shadows = 0;
+    int pbr_micro_relief = 0;
+    int dynamic_caustics = 0;
+    int spell_impact_fx = 0;
+    int cinematic_vignette = 0;
+    int sprite_lighting = 0;
+    int spell_particles = 0;
+    int spell_geometry_polish = 0;
+    int gi_bounce = 0;
+    int character_micro_fx = 0;
+    int transition_polish = 0;
+    int reactive_world_light = 0;
+    int pbr_shading = 0;
+    int shadow_maps = 0;
+    int combat_particles = 0;
+    int status_aura_fx = 0;
+    int battle_modern_fx = 0;
+    int experimental_pbr_mode = 0;
+    int experimental_shadow_mode = 0;
+    int experimental_spell_aura_mode = 0;
+    int yoshikawa_style = 0;
     int ambient_particles = 0;
     bool environment_light = false;
+    bool area_atmospheres = false;
     int water_effects = 0;
     int footstep_particles = 0;
     int day_night_cycle = 0;
@@ -246,6 +273,7 @@ struct Settings
     bool decoupled_render = false;
     int metrics_hud_mode = kMetricsHUDOff;
     bool debug_vram = false;
+    bool debug_noclip = false;
     int hud_opacity = kDefaultHUDOpacity;
     int hud_corner = 0;
     int ui_font =
@@ -280,12 +308,14 @@ struct Settings
     bool vibration_field = true;
     bool vibration_ui = true;
     int screen_shake = 0;
+    bool feedback_audio_ducking = false;
     bool turbo_confirm = false;
     int touch_opacity = 65;
     int touch_scale = 100;
     int touch_layout = 1;
     int touch_stick_mode = 0;
     bool touch_haptics = true;
+    bool touch_auto_dim = true;
     bool input_display = false;
     bool info_panel = false;
     bool master_alert = false;

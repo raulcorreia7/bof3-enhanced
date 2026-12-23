@@ -1,6 +1,7 @@
 package org.bof3.port;
 
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -42,6 +43,11 @@ public final class Game extends SDLActivity {
         registerBackGesture();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        applyImmersiveCutout();
+    }
+
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) applyImmersiveCutout();
@@ -56,7 +62,7 @@ public final class Game extends SDLActivity {
         String extra = intent != null ? intent.getStringExtra(EXTRA_RENDERER) : null;
         if (extra != null && !extra.trim().isEmpty()) return NativeDisc.sanitizeRenderer(extra);
         String stored = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(PREF_RENDERER, null);
-        return stored != null ? NativeDisc.sanitizeRenderer(stored) : "vulkan";
+        return stored != null ? NativeDisc.sanitizeRenderer(stored) : "auto";
     }
 
     private static String safeMenuTarget(Intent intent) {
@@ -68,6 +74,8 @@ public final class Game extends SDLActivity {
     private void applyImmersiveCutout() {
         Window window = getWindow();
         if (window == null) return;
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
         WindowManager.LayoutParams params = window.getAttributes();
         if (Build.VERSION.SDK_INT >= 30) {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;

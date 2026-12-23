@@ -82,7 +82,7 @@ constexpr unsigned kColorGreenShift = 8U;
 constexpr unsigned kColorBlueShift = 16U;
 constexpr unsigned kCoordHighShift = 16U;
 constexpr unsigned kOpcodeShift = 24U;
-constexpr std::uint32_t kByteMask = 0xFFU;
+constexpr std::uint32_t kGpuByteMask = 0xFFU;
 constexpr std::uint32_t kHalfMask = 0xFFFFU;
 
 constexpr std::uint32_t kDrawMoveWords = 5U;
@@ -338,7 +338,7 @@ psx::VideoTexpageMode DecodeTexpageMode(std::uint32_t op) noexcept
 {
     constexpr unsigned kTexYShift = 4U;
     constexpr unsigned kSemiShift = 5U;
-    constexpr unsigned kBppShift = 7U;
+    constexpr unsigned kGpuBppShift = 7U;
     constexpr unsigned kDitherShift = 9U;
     constexpr unsigned kDfeShift = 10U;
     constexpr unsigned kExtraVRAMShift = 11U;
@@ -350,7 +350,7 @@ psx::VideoTexpageMode DecodeTexpageMode(std::uint32_t op) noexcept
         .tex_x = op & kMask4,
         .tex_y = (op >> kTexYShift) & 1U,
         .semi_transparency = (op >> kSemiShift) & kMask2,
-        .bpp = (op >> kBppShift) & kMask2,
+        .bpp = (op >> kGpuBppShift) & kMask2,
         .dither = (op >> kDitherShift) & 1U,
         .dfe = (op >> kDfeShift) & 1U,
         .tex_y_extra_vram = (op >> kExtraVRAMShift) & 1U,
@@ -395,7 +395,7 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
                                  std::uint32_t remaining)
 {
     const std::uint32_t op = words[0];
-    const auto code = static_cast<std::uint8_t>((op >> kOpcodeShift) & kByteMask);
+    const auto code = static_cast<std::uint8_t>((op >> kOpcodeShift) & kGpuByteMask);
     if (code >= kOpPrimMin && code < kOpPrimMax)
     {
         const int consumed = video.PushPrim(words, static_cast<int>(remaining));
@@ -417,9 +417,9 @@ std::uint32_t DispatchGp0Command(psx::IVideo& video, const std::uint32_t* words,
             static_cast<std::int16_t>(words[2] & kHalfMask),
             static_cast<std::int16_t>((words[2] >> kCoordHighShift) & kHalfMask)};
         psx::NoteGPUCycles(RectPixels(rect.w, rect.h) / 2U);
-        video.ClearImage(rect, static_cast<std::uint8_t>(op & kByteMask),
-                         static_cast<std::uint8_t>((op >> kColorGreenShift) & kByteMask),
-                         static_cast<std::uint8_t>((op >> kColorBlueShift) & kByteMask));
+        video.ClearImage(rect, static_cast<std::uint8_t>(op & kGpuByteMask),
+                         static_cast<std::uint8_t>((op >> kColorGreenShift) & kGpuByteMask),
+                         static_cast<std::uint8_t>((op >> kColorBlueShift) & kGpuByteMask));
         return kFillRectWords;
     }
     if (code == kOpVRAMCopy && remaining >= kVRAMCopyWords)

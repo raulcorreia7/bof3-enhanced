@@ -88,11 +88,29 @@ std::uint32_t AuthoredMaskFlags(bool authored, bool canonical, unsigned render_s
     return kPackedAlpha | (selective ? kSelectiveMask : 0U);
 }
 
+void EncodeTexFilterAndSmooth(int raw_tex_filter, int pixel_art_smoothing,
+                              std::uint32_t& encoded_filter,
+                              std::uint32_t& pixel_smooth_bits) noexcept
+{
+    constexpr std::uint32_t kTex3dFilterMask = 3U;
+    constexpr unsigned kPixelSmoothShift = 18U;
+    constexpr int kDefaultPromotedPixelSmooth = 2;
+    const bool filter_is_smooth = raw_tex_filter == static_cast<int>(TextureFilter::PixelArtSmooth);
+    encoded_filter = filter_is_smooth
+                         ? static_cast<std::uint32_t>(TextureFilter::PixelArtAA)
+                         : (static_cast<std::uint32_t>(raw_tex_filter) & kTex3dFilterMask);
+    const int eff_smooth = (filter_is_smooth && pixel_art_smoothing == 0)
+                               ? kDefaultPromotedPixelSmooth
+                               : pixel_art_smoothing;
+    pixel_smooth_bits =
+        (static_cast<std::uint32_t>(std::clamp(eff_smooth, 0, kMaxEffectIntensity)) & kTwoBitMask)
+        << kPixelSmoothShift;
+}
+
 void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_scale,
                       const SDL_Rect& texel_rect, bool canonical, bool use_msaa, int offset_x_extra,
                       bool hw_blend, bool authored = false)
 {
-    constexpr std::uint32_t kTex3dFilterMask = 3U;
     constexpr std::uint32_t kTexScaleMask = 7U;
     constexpr unsigned kTexScaleShift = 3U;
     constexpr unsigned kDitherShift = 6U;
@@ -105,21 +123,23 @@ void PushFragUniforms(SDL_GPUCommandBuffer* cmd, unsigned dither_scale, int tex_
     const std::uint32_t tex_policy =
         static_cast<std::uint32_t>(ActiveGPU().present.texture_policy) & kTwoBitMask;
     const bool is_overlay = ActiveGPU().present.scene_layer == psx::SceneLayer::Overlay;
+    std::uint32_t encoded_filter = 0U;
+    std::uint32_t pixel_smooth_bits = 0U;
+    EncodeTexFilterAndSmooth(ActiveGPU().present.tex_3d_filter,
+                             ActiveGPU().present.pixel_art_smoothing, encoded_filter,
+                             pixel_smooth_bits);
     std::uint32_t tex_scale_shift = 0U;
     for (auto s = static_cast<unsigned>(std::max(0, tex_scale)); s > 1U; s >>= 1U)
     {
         ++tex_scale_shift;
     }
     const std::uint32_t base_flags =
-        canonical
-            ? 0U
-            : ((ActiveGPU().present.color_24bit ? 1U : 0U) |
-               ((static_cast<std::uint32_t>(ActiveGPU().present.tex_3d_filter) & kTex3dFilterMask)
-                << 1U) |
-               ((tex_scale_shift & kTexScaleMask) << kTexScaleShift) |
-               (DitherOverrideBits() << kDitherShift) | (use_msaa ? kMsaaFlagBit : 0U) |
-               (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift) |
-               (is_overlay ? kOverlayLayerFlagBit : 0U));
+        canonical ? 0U
+                  : ((ActiveGPU().present.color_24bit ? 1U : 0U) | (encoded_filter << 1U) |
+                     ((tex_scale_shift & kTexScaleMask) << kTexScaleShift) |
+                     (DitherOverrideBits() << kDitherShift) | (use_msaa ? kMsaaFlagBit : 0U) |
+                     (dither_off_x << kDitherOffShift) | (tex_policy << kTexPolicyShift) |
+                     (is_overlay ? kOverlayLayerFlagBit : 0U) | pixel_smooth_bits);
     const std::uint32_t shader_flags = base_flags | (hw_blend ? kHwBlendFlagBit : 0U) |
                                        AuthoredMaskFlags(authored, canonical, dither_scale);
     const FragUbo fubo{
@@ -384,18 +404,48 @@ void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ub
     SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
 }
 
-FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed) noexcept
+FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed, bool all_lighting,
+                          bool battle_arena_sources = false) noexcept
 {
     constexpr Uint32 kWorld = 1U;
     constexpr Uint32 kChrysm = 2U;
+    constexpr Uint32 kAllLighting = 4U;
+    constexpr Uint32 kBattleArenaSources = 8U;
+    Uint32 flags = 0U;
+    if (world)
+    {
+        flags = kWorld | ((field.flags & SceneEnvFlagChrysm) != 0U ? kChrysm : 0U) |
+                (all_lighting ? kAllLighting : 0U) |
+                (battle_arena_sources ? kBattleArenaSources : 0U);
+    }
     return {
-        .flags = world ? (kWorld | ((field.flags & SceneEnvFlagChrysm) != 0U ? kChrysm : 0U)) : 0U,
+        .flags = flags,
         .dither_scale = field.frame,
         .tex_origin_u = field.region == SceneCamp ? 1 : 0,
         .tex_origin_v = field.region == SceneBattle || field.region == SceneOutdoorBattle ? 1 : 0,
         .tex_width = field.region == SceneMap ? 1 : 0,
         .brightmap_keys = keyed ? PaletteKeys() : GlowColors{-1, -1, -1, -1},
     };
+}
+
+// Splits authored brightmap runs out of the batch and returns the first index left to draw.
+Uint32 EmitAuthoredBrightmapRuns(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
+                                 const FragUbo& base, const LightMaskModUbo& mod_ubo,
+                                 std::size_t page)
+{
+    auto& gpu = ActiveGPU();
+    Uint32 first = 0;
+    for (const auto& run : gpu.batch.batch_tex_runs)
+    {
+        if (run.authored_brightmap)
+        {
+            gpu.present.light_sources[page] = true;
+            EmitLightRun(pass, cmd, base, mod_ubo, first, run.first_index - first, nullptr);
+            EmitLightRun(pass, cmd, base, mod_ubo, run.first_index, run.index_count, &run);
+            first = run.first_index + run.index_count;
+        }
+    }
+    return first;
 }
 
 void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
@@ -406,30 +456,22 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     const auto page = static_cast<std::size_t>(gpu.batch.scissor.y / (kWideBaseHeight / 2));
     const auto& field = gpu.present.environment[page];
     const bool world = gpu.present.scene_layer == psx::SceneLayer::World;
-    const bool radiance = world && gpu.present.radiance_cascades != 0;
+    const RadianceLightMode rad_mode = gpu.present.LightMode();
+    const bool radiance = world && rad_mode != RadianceLightMode::Off;
+    const bool all_lighting = world && rad_mode == RadianceLightMode::AllLighting;
+    const bool battle_arena = world && IsBattleRegion(field.region) &&
+                              gpu.present.light_controls.battle_modern_fx != 0 &&
+                              rad_mode != RadianceLightMode::Off;
     const bool keyed = radiance && gpu.present.glow_colors.front() >= 0;
     bool has_vram_rules = false;
     const LightMaskModUbo mod_ubo = BuildLightMaskModUbo(field, has_vram_rules);
-    if (keyed || (world && has_vram_rules))
+    if (keyed || all_lighting || battle_arena || (world && has_vram_rules))
     {
         ActiveGPU().present.light_sources[page] = true;
     }
-    const auto base = LightMaskUniforms(field, world, keyed);
+    const auto base = LightMaskUniforms(field, world, keyed, all_lighting, battle_arena);
     // Preserve occlusion order and keep adjacent unmasked triangles in one draw.
-    Uint32 first = 0;
-    if (radiance)
-    {
-        for (const auto& run : gpu.batch.batch_tex_runs)
-        {
-            if (run.authored_brightmap)
-            {
-                ActiveGPU().present.light_sources[page] = true;
-                EmitLightRun(pass, cmd, base, mod_ubo, first, run.first_index - first, nullptr);
-                EmitLightRun(pass, cmd, base, mod_ubo, run.first_index, run.index_count, &run);
-                first = run.first_index + run.index_count;
-            }
-        }
-    }
+    const Uint32 first = radiance ? EmitAuthoredBrightmapRuns(pass, cmd, base, mod_ubo, page) : 0U;
     EmitLightRun(pass, cmd, base, mod_ubo, first,
                  static_cast<Uint32>(gpu.batch.index_count) - first, nullptr);
 }
@@ -749,15 +791,18 @@ bool UploadSnap5QuadAndCopyDst(SDL_GPUCommandBuffer* cmd, const SDL_Rect& area_1
     AllocGPURingSlot(idx_bytes, kIbufRingBytes, gpu.res.ibuf_used, gpu.res.ibuf_cycle, out_ibuf_off,
                      ibuf_cycle);
 
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    const ScopedCopyPass copy(cmd);
+    if (!copy)
+    {
+        return false;
+    }
     const SDL_GPUTransferBufferLocation vsrc{gpu.res.vtx_transfer.Get(), xfer_off};
     const SDL_GPUBufferRegion vdst{gpu.res.vbuf.Get(), out_vbuf_off, vtx_bytes};
-    SDL_UploadToGPUBuffer(copy, &vsrc, &vdst, vbuf_cycle);
+    SDL_UploadToGPUBuffer(copy.Get(), &vsrc, &vdst, vbuf_cycle);
     const SDL_GPUTransferBufferLocation isrc{gpu.res.vtx_transfer.Get(), xfer_off + vtx_aligned};
     const SDL_GPUBufferRegion idst{gpu.res.ibuf.Get(), out_ibuf_off, idx_bytes};
-    SDL_UploadToGPUBuffer(copy, &isrc, &idst, ibuf_cycle);
-    CopyTextureRegion(copy, src_copy, dst_copy, scaled);
-    SDL_EndGPUCopyPass(copy);
+    SDL_UploadToGPUBuffer(copy.Get(), &isrc, &idst, ibuf_cycle);
+    CopyTextureRegion(copy.Get(), src_copy, dst_copy, scaled);
     return true;
 }
 
@@ -770,7 +815,11 @@ void DrawSnap5QuadPass(SDL_GPUCommandBuffer* cmd, const SnapTargetSpec& spec, bo
     color_target.texture = use_msaa ? spec.msaa_target : spec.target;
     color_target.load_op = SDL_GPU_LOADOP_LOAD;
     color_target.store_op = SDL_GPU_STOREOP_STORE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1, nullptr);
+    const ScopedRenderPass pass(cmd, &color_target, 1);
+    if (!pass)
+    {
+        return;
+    }
     SDL_GPUGraphicsPipeline* pipe = gpu.res.psx_pipes[0].Get();
     if (use_msaa_dst)
     {
@@ -780,15 +829,15 @@ void DrawSnap5QuadPass(SDL_GPUCommandBuffer* cmd, const SnapTargetSpec& spec, bo
     {
         pipe = gpu.res.psx_msaa_pipes[0].Get();
     }
-    SDL_BindGPUGraphicsPipeline(pass, pipe);
+    SDL_BindGPUGraphicsPipeline(pass.Get(), pipe);
     const SDL_GPUViewport viewport{0.0F, 0.0F, static_cast<float>(tw), static_cast<float>(th),
                                    0.0F, 1.0F};
-    SDL_SetGPUViewport(pass, &viewport);
-    SDL_SetGPUScissor(pass, &scaled);
+    SDL_SetGPUViewport(pass.Get(), &viewport);
+    SDL_SetGPUScissor(pass.Get(), &scaled);
     const SDL_GPUBufferBinding vb{gpu.res.vbuf.Get(), vbuf_off};
     const SDL_GPUBufferBinding ib{gpu.res.ibuf.Get(), ibuf_off};
-    SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
-    SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+    SDL_BindGPUVertexBuffers(pass.Get(), 0, &vb, 1);
+    SDL_BindGPUIndexBuffer(pass.Get(), &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
     constexpr float kHalfPixel = 0.5F;
     const VertexUbo vubo{0.0F,
                          0.0F,
@@ -799,12 +848,11 @@ void DrawSnap5QuadPass(SDL_GPUCommandBuffer* cmd, const SnapTargetSpec& spec, bo
                          0.0F,
                          0.0F};
     SDL_PushGPUVertexUniformData(cmd, 0, &vubo, sizeof(vubo));
-    BindFragmentTextures(pass, dst_copy, nullptr);
+    BindFragmentTextures(pass.Get(), dst_copy, nullptr);
     constexpr std::uint32_t kSnap5FlagBit = 1U << 14U;
     const FragUbo fubo{.flags = kSnap5FlagBit, .dither_scale = spec.scale};
     SDL_PushGPUFragmentUniformData(cmd, 0, &fubo, sizeof(fubo));
-    SDL_DrawGPUIndexedPrimitives(pass, static_cast<Uint32>(kQuadIndices), 1, 0, 0, 0);
-    SDL_EndGPURenderPass(pass);
+    SDL_DrawGPUIndexedPrimitives(pass.Get(), static_cast<Uint32>(kQuadIndices), 1, 0, 0, 0);
     if (use_msaa && spec.msaa_needs_resolve != nullptr)
     {
         *spec.msaa_needs_resolve = true;
@@ -1590,15 +1638,20 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wi
     }
     const BatchDstCopyPlan plan = PrepareBatchDstCopies(cmd, needs_dst, draw_wide, dst_box);
 
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    const ScopedCopyPass copy(cmd);
+    if (!copy)
+    {
+        return false;
+    }
     const SDL_GPUTransferBufferLocation vsrc{gpu.res.vtx_transfer.Get(), staged.xfer_off};
     const SDL_GPUBufferRegion vdst{gpu.res.vbuf.Get(), gpu.res.batch_vbuf_offset, staged.vtx_bytes};
-    SDL_UploadToGPUBuffer(copy, &vsrc, &vdst, staged.vbuf_cycle);
+    SDL_UploadToGPUBuffer(copy.Get(), &vsrc, &vdst, staged.vbuf_cycle);
     const SDL_GPUTransferBufferLocation isrc{gpu.res.vtx_transfer.Get(),
                                              staged.xfer_off + staged.vtx_aligned};
     const SDL_GPUBufferRegion idst{gpu.res.ibuf.Get(), gpu.res.batch_ibuf_offset, staged.idx_bytes};
-    SDL_UploadToGPUBuffer(copy, &isrc, &idst, staged.ibuf_cycle);
-    CopyTextureRegion(copy, gpu.targets.vram_1x.Get(), gpu.targets.vram_sample.Get(), copy_1x);
+    SDL_UploadToGPUBuffer(copy.Get(), &isrc, &idst, staged.ibuf_cycle);
+    CopyTextureRegion(copy.Get(), gpu.targets.vram_1x.Get(), gpu.targets.vram_sample.Get(),
+                      copy_1x);
     if (sync_vram_tex)
     {
         gpu.batch.vram_dirty = {0, 0, 0, 0};
@@ -1606,13 +1659,12 @@ bool UploadBatchGeometry(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wi
     }
     if (plan.nx_src != nullptr)
     {
-        CopyTextureRegion(copy, plan.nx_src, plan.nx_dst, plan.nx_rect);
+        CopyTextureRegion(copy.Get(), plan.nx_src, plan.nx_dst, plan.nx_rect);
     }
     if (plan.wide_src != nullptr)
     {
-        CopyTextureRegion(copy, plan.wide_src, plan.wide_dst, plan.wide_rect);
+        CopyTextureRegion(copy.Get(), plan.wide_src, plan.wide_dst, plan.wide_rect);
     }
-    SDL_EndGPUCopyPass(copy);
     return true;
 }
 
@@ -1685,17 +1737,21 @@ void DrawBatchToTarget(SDL_GPUCommandBuffer* cmd, const BatchTargetSpec& spec)
         num_targets = 2U;
     }
 
-    SDL_GPURenderPass* pass =
-        SDL_BeginGPURenderPass(cmd, color_targets.data(), num_targets, nullptr);
-    SDL_SetGPUViewport(pass, &viewport);
-    SDL_SetGPUScissor(pass, &scissor);
-    const SDL_GPUBufferBinding vb{ActiveGPU().res.vbuf.Get(), spec.vbuf_offset};
-    const SDL_GPUBufferBinding ib{ActiveGPU().res.ibuf.Get(), spec.ibuf_offset};
-    SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
-    SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-    PushVertexUniforms(cmd, spec, use_msaa);
-    EmitBatchPassDraws(pass, cmd, spec, use_msaa, use_msaa_blend);
-    SDL_EndGPURenderPass(pass);
+    {
+        const ScopedRenderPass pass(cmd, color_targets.data(), num_targets);
+        if (!pass)
+        {
+            return;
+        }
+        SDL_SetGPUViewport(pass.Get(), &viewport);
+        SDL_SetGPUScissor(pass.Get(), &scissor);
+        const SDL_GPUBufferBinding vb{ActiveGPU().res.vbuf.Get(), spec.vbuf_offset};
+        const SDL_GPUBufferBinding ib{ActiveGPU().res.ibuf.Get(), spec.ibuf_offset};
+        SDL_BindGPUVertexBuffers(pass.Get(), 0, &vb, 1);
+        SDL_BindGPUIndexBuffer(pass.Get(), &ib, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+        PushVertexUniforms(cmd, spec, use_msaa);
+        EmitBatchPassDraws(pass.Get(), cmd, spec, use_msaa, use_msaa_blend);
+    }
     if (use_msaa && spec.msaa_needs_resolve != nullptr)
     {
         *spec.msaa_needs_resolve = true;

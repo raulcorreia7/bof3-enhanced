@@ -8,7 +8,7 @@ extern "C" int CalcTestSetHookCap(const char* name, std::int64_t value)
     {
         return 0;
     }
-    bof3::SetHookCap(name, value);
+    bof3::HookSystem::Caps::Set(name, value);
     return 1;
 }
 
@@ -18,6 +18,6 @@ extern "C" int CalcTestClearHookCap(const char* name)
     {
         return 0;
     }
-    bof3::ClearHookCap(name);
+    bof3::HookSystem::Caps::Clear(name);
     return 1;
 }

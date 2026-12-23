@@ -427,17 +427,17 @@ TEST_CASE("android_disc: libzip custom cue, redump zip, and zip-slip rejection")
     }
 }
 
-TEST_CASE("android_disc: Vulkan-first renderer sanitization, candidate check, and format size")
+TEST_CASE("android_disc: auto-default renderer sanitization, candidate check, and format size")
 {
-    CHECK(std::string_view(bof3_android_disc_default_renderer(1)) == "vulkan");
+    CHECK(std::string_view(bof3_android_disc_default_renderer(1)) == "auto");
     CHECK(std::string_view(bof3_android_disc_default_renderer(0)) == "auto");
 
-    CHECK(std::string_view(bof3_android_disc_sanitize_renderer(nullptr)) == "vulkan");
-    CHECK(std::string_view(bof3_android_disc_sanitize_renderer("bogus")) == "vulkan");
+    CHECK(std::string_view(bof3_android_disc_sanitize_renderer(nullptr)) == "auto");
+    CHECK(std::string_view(bof3_android_disc_sanitize_renderer("bogus")) == "auto");
     CHECK(std::string_view(bof3_android_disc_sanitize_renderer(" Vulkan ")) == "vulkan");
-    CHECK(std::string_view(bof3_android_disc_sanitize_renderer("opengles")) == "vulkan");
-    CHECK(std::string_view(bof3_android_disc_sanitize_renderer("gles")) == "vulkan");
-    CHECK(std::string_view(bof3_android_disc_sanitize_renderer("OpenGL")) == "vulkan");
+    CHECK(std::string_view(bof3_android_disc_sanitize_renderer("opengles")) == "opengles");
+    CHECK(std::string_view(bof3_android_disc_sanitize_renderer("gles")) == "opengles");
+    CHECK(std::string_view(bof3_android_disc_sanitize_renderer("OpenGL")) == "opengles");
     CHECK(std::string_view(bof3_android_disc_sanitize_renderer(" AUTO ")) == "auto");
     CHECK(std::string_view(bof3_android_disc_sanitize_renderer("SOFTWARE")) == "software");
 

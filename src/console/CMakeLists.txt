@@ -37,6 +37,7 @@ set(_psx_headers
     cdrom/xa_decoder.h
     bus/console.h
     cdrom/disc.h
+    cdrom/disc_catalog.h
     kernel/kernel.h
     memcard.h
     pad_bits.h
@@ -88,3 +89,4 @@ endif()
 if(WIN32 AND NOT MSVC)
     target_compile_options(bof3_psx PRIVATE -Wno-array-bounds)
 endif()
+bof3_enable_stl_pch(bof3_psx)

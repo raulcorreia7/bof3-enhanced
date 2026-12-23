@@ -63,6 +63,7 @@ public:
     Backend& operator=(const Backend&) = delete;
 
     bool InitGPU(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat color_format);
+    bool EnsureSwapchainFormat(SDL_GPUTextureFormat color_format);
     bool InitHeadless();
     void Shutdown();
 

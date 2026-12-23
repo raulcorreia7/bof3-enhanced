@@ -23,6 +23,7 @@
 #include "base/os.h"
 #include "base/scratch_arena.h"
 #include "runtime/game.h"
+#include "runtime/gameplay.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
 

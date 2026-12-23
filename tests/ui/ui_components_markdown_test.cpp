@@ -670,12 +670,71 @@ void DumpScreenshots(const std::filesystem::path& out_dir)
     bank.ReleaseAll(gui.backend.get());
 }
 
+void CheckMarkdownCalloutCounts(const ui::MarkdownDocument& doc)
+{
+    int summaries = 0;
+    int tips = 0;
+    int warnings = 0;
+    for (const ui::MdBlock& blk : doc.blocks)
+    {
+        if (blk.kind != ui::MdBlockKind::BlockQuote)
+        {
+            continue;
+        }
+        if (blk.callout == ui::MdCallout::Summary)
+        {
+            ++summaries;
+        }
+        else if (blk.callout == ui::MdCallout::Tip)
+        {
+            ++tips;
+        }
+        else if (blk.callout == ui::MdCallout::Warning)
+        {
+            ++warnings;
+        }
+    }
+    CHECK(summaries == 1);
+    CHECK(tips == 1);
+    CHECK(warnings == 2);
+}
+
+void TestMarkdownSemanticCalloutsAndHeadings()
+{
+    constexpr std::string_view kDocText = "# Title\n\n"
+                                          "> **Summary:** Quick overview.\n\n"
+                                          "> **Tip:** Helpful hint.\n\n"
+                                          "> **Warning:** Watch out for missables.\n\n"
+                                          "> **Missable:** Grab Radiance gene.\n\n"
+                                          "## Subheading\n\n"
+                                          "### Label\n";
+    CheckMarkdownCalloutCounts(ui::ParseMarkdown(kDocText));
+    HeadlessGui gui;
+    const ui::Vec2 sz{960.0F, 640.0F};
+    gui.backend->BeginFrame(sz);
+    const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame(sz, 1.0F, {}));
+    const ui::UITheme theme = ui::MakeNeutralTheme();
+    ui::MarkdownLayoutCache cache;
+    const ui::MarkdownLayout& lay = cache.EnsureLayout(kDocText, 800.0F, 14.0F, canvas, theme);
+    bool saw_heading_bg = false;
+    bool saw_callout_bg = false;
+    for (const ui::MdLayoutRun& run : lay.runs)
+    {
+        saw_heading_bg = saw_heading_bg || run.kind == ui::MdRunKind::HeadingBg;
+        saw_callout_bg = saw_callout_bg || run.kind == ui::MdRunKind::CalloutBg;
+    }
+    CHECK(saw_heading_bg && saw_callout_bg);
+    ui::DrawMarkdown(canvas, {10.0F, 10.0F, 810.0F, 600.0F}, 0.0F, lay, theme);
+    gui.backend->EndFrame();
+}
+
 } // namespace
 } // namespace ui_test_suite
 
 int main(int argc, char** argv)
 {
     ui_test_suite::TestMarkdownParsingAndCache();
+    ui_test_suite::TestMarkdownSemanticCalloutsAndHeadings();
     ui_test_suite::TestTextureBankLifecycle();
     ui_test_suite::TestUIDataStoreAndFsm();
     ui_test_suite::TestUINodeResponsiveLayoutAndScroll();

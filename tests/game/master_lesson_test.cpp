@@ -1,6 +1,6 @@
 #include "game/descriptor.h"
 #include "game/hooks.h"
-#include "game/qol_hud.h"
+#include "game/qol/hud.h"
 
 #include "master_lesson_fixture.h"
 #include "runtime/gameplay.h"
@@ -50,7 +50,7 @@ void Configure(bool learn_all)
     runtime::CheatFrame frame{};
     frame.master_learn_all = learn_all;
     bof3::GameplayServices().apply_cheats(frame);
-    bof3::SetHookSlot(bof3::HookSlot::Observer, nullptr, &CountSkillLearned);
+    bof3::HookSystem::BindSlot(bof3::HookSlot::Observer, nullptr, &CountSkillLearned);
     s_learned_events = 0;
 }
 

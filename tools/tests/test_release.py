@@ -506,7 +506,7 @@ class ReleasePackagingTest(unittest.TestCase):
     def test_workflows_valid_and_release_is_draft_only(self) -> None:
         wf_dir = REPO_ROOT / ".github/workflows"
         workflows = {file.name for file in wf_dir.glob("*.y*ml")}
-        self.assertTrue({"check.yml", "android.yml", "release.yml", "desktop.yml"} <= workflows)
+        self.assertTrue({"check.yml", "android.yml", "release.yml"} <= workflows)
         self.assertNotIn("pr.yml", workflows)
         for name in sorted(workflows):
             text = (wf_dir / name).read_text(encoding="utf-8")
@@ -545,7 +545,7 @@ class ReleasePackagingTest(unittest.TestCase):
             for job in build_jobs.values()
             for row in job.get("strategy", {}).get("matrix", {}).get("include", [])
         ]
-        expected = ["linux-x64", "windows-x86", "windows-x64", "macos-arm64"]
+        expected = ["linux-x64", "windows-x64", "macos-arm64"]
         self.assertCountEqual([row["target"] for row in rows], expected)
         presets = json.loads((REPO_ROOT / "CMakePresets.json").read_text())
         for group in ("configurePresets", "buildPresets", "testPresets"):
@@ -556,47 +556,3 @@ class ReleasePackagingTest(unittest.TestCase):
             self.assertIn("needs.prepare.outputs.should_run == 'true'", job["if"], name)
             self.assertIn("vars.USE_GITHUB_HOSTED_RUNNERS != 'true'", job["runs-on"], name)
             self.assertIn("vars.SELF_HOSTED_", job["runs-on"], name)
-
-    @unittest.skipIf(yaml is None, "PyYAML required to inspect the desktop workflow")
-    def test_desktop_builds_require_owner_dispatch_on_main(self) -> None:
-        workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/desktop.yml").read_text())
-        triggers = workflow.get(True, workflow.get("on"))
-        self.assertEqual(list(triggers), ["workflow_dispatch"])
-        self.assertEqual(workflow["name"], "Desktop builds")
-        self.assertEqual(workflow["permissions"], {"contents": "read"})
-        for name, platform, hosted in (
-            ("desktop", "linux", "ubuntu-24.04"),
-            ("windows-native", "windows", "windows-2025"),
-        ):
-            job = workflow["jobs"][name]
-            self.assertIn("vars.USE_GITHUB_HOSTED_RUNNERS != 'true'", job["runs-on"])
-            self.assertIn(f"vars.DESKTOP_{platform.upper()}_RUNNER", job["runs-on"])
-            self.assertIn(f"|| '{hosted}'", job["runs-on"])
-            self.assertNotIn(f"vars.DESKTOP_{platform.upper()}_RUNNER", job["if"])
-            self.assertIn("github.event_name == 'workflow_dispatch'", job["if"])
-            self.assertEqual(job["concurrency"]["group"], f"desktop-{platform}")
-            self.assertIn("github.ref == 'refs/heads/main'", job["if"])
-            self.assertIn("github.actor == github.repository_owner", job["if"])
-            self.assertIn("github.triggering_actor == github.repository_owner", job["if"])
-            self.assertIn("github.repository_id == '1497039262'", job["if"])
-        self.assertNotIn("concurrency", workflow)
-        linux = workflow["jobs"]["desktop"]
-        win = workflow["jobs"]["windows-native"]
-        self.assertNotEqual(linux["concurrency"]["group"], win["concurrency"]["group"])
-        self.assertIn("inputs.run_linux_desktop == true", linux["if"])
-        self.assertEqual(
-            triggers["workflow_dispatch"]["inputs"]["run_linux_desktop"]["default"], True
-        )
-        self.assertIn("github.event_name == 'workflow_dispatch'", win["if"])
-        self.assertIn("inputs.run_windows_native == true", win["if"])
-        self.assertEqual(
-            triggers["workflow_dispatch"]["inputs"]["run_windows_native"]["default"], False
-        )
-        self.assertEqual(win["env"]["HOME"], r"C:\actions-runner\msys-home")
-        self.assertIn(
-            "-DBOF3_NATIVE_EMIT_CACHE=C:/actions-runner/msys-home/emit",
-            win["steps"][-1]["run"],
-        )
-        for step in win["steps"]:
-            self.assertNotIn("upload-artifact", step.get("uses", ""))
-            self.assertNotIn("gh release", step.get("run", ""))

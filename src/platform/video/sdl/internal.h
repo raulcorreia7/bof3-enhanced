@@ -1,12 +1,6 @@
 #pragma once
 
 #include "console/backend.h"
-// psyz/system.h redirects POSIX read()/write() macros, which breaks libstdc++16 <ostream>.
-#undef open
-#undef close
-#undef lseek
-#undef read
-#undef write
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
@@ -18,6 +12,7 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <list>
@@ -95,6 +90,104 @@ using GPUFenceHandle = core::BoundHandle<SDL_GPUDevice, SDL_GPUFence, SDL_Releas
 using GPUWindowClaimHandle =
     core::BoundHandle<SDL_GPUDevice, SDL_Window, SDL_ReleaseWindowFromGPUDevice>;
 
+class ScopedCopyPass
+{
+public:
+    explicit ScopedCopyPass(SDL_GPUCommandBuffer* cmd) noexcept
+        : m_pass(cmd != nullptr ? SDL_BeginGPUCopyPass(cmd) : nullptr)
+    {
+    }
+
+    ~ScopedCopyPass() noexcept
+    {
+        if (m_pass != nullptr)
+        {
+            SDL_EndGPUCopyPass(m_pass);
+        }
+    }
+
+    ScopedCopyPass(const ScopedCopyPass&) = delete;
+    ScopedCopyPass& operator=(const ScopedCopyPass&) = delete;
+    ScopedCopyPass(ScopedCopyPass&&) = delete;
+    ScopedCopyPass& operator=(ScopedCopyPass&&) = delete;
+
+    [[nodiscard]] explicit operator bool() const noexcept { return m_pass != nullptr; }
+
+    [[nodiscard]] SDL_GPUCopyPass* Get() const noexcept { return m_pass; }
+
+private:
+    SDL_GPUCopyPass* m_pass = nullptr;
+};
+
+class ScopedRenderPass
+{
+public:
+    ScopedRenderPass(SDL_GPUCommandBuffer* cmd, const SDL_GPUColorTargetInfo* color_targets,
+                     Uint32 num_color_targets,
+                     const SDL_GPUDepthStencilTargetInfo* depth_stencil = nullptr) noexcept
+        : m_pass(cmd != nullptr
+                     ? SDL_BeginGPURenderPass(cmd, color_targets, num_color_targets, depth_stencil)
+                     : nullptr)
+    {
+    }
+
+    ~ScopedRenderPass() noexcept
+    {
+        if (m_pass != nullptr)
+        {
+            SDL_EndGPURenderPass(m_pass);
+        }
+    }
+
+    ScopedRenderPass(const ScopedRenderPass&) = delete;
+    ScopedRenderPass& operator=(const ScopedRenderPass&) = delete;
+    ScopedRenderPass(ScopedRenderPass&&) = delete;
+    ScopedRenderPass& operator=(ScopedRenderPass&&) = delete;
+
+    [[nodiscard]] explicit operator bool() const noexcept { return m_pass != nullptr; }
+
+    [[nodiscard]] SDL_GPURenderPass* Get() const noexcept { return m_pass; }
+
+private:
+    SDL_GPURenderPass* m_pass = nullptr;
+};
+
+class ScopedComputePass
+{
+public:
+    ScopedComputePass(SDL_GPUCommandBuffer* cmd,
+                      const SDL_GPUStorageTextureReadWriteBinding* storage_texture_bindings,
+                      Uint32 num_storage_texture_bindings,
+                      const SDL_GPUStorageBufferReadWriteBinding* storage_buffer_bindings = nullptr,
+                      Uint32 num_storage_buffer_bindings = 0U) noexcept
+        : m_pass(cmd != nullptr ? SDL_BeginGPUComputePass(
+                                      cmd, storage_texture_bindings, num_storage_texture_bindings,
+                                      storage_buffer_bindings, num_storage_buffer_bindings)
+                                : nullptr)
+    {
+    }
+
+    ~ScopedComputePass() noexcept
+    {
+        if (m_pass != nullptr)
+        {
+            SDL_EndGPUComputePass(m_pass);
+        }
+    }
+
+    ScopedComputePass(const ScopedComputePass&) = delete;
+    ScopedComputePass& operator=(const ScopedComputePass&) = delete;
+    ScopedComputePass(ScopedComputePass&&) = delete;
+    ScopedComputePass& operator=(ScopedComputePass&&) = delete;
+
+    [[nodiscard]] explicit operator bool() const noexcept { return m_pass != nullptr; }
+
+    [[nodiscard]] SDL_GPUComputePass* Get() const noexcept { return m_pass; }
+
+private:
+    SDL_GPUComputePass* m_pass = nullptr;
+};
+
 inline constexpr int kVRAMWidth = 1024;
 inline constexpr int kVRAMHeight = 512;
 inline constexpr std::uint32_t kVRAMBytes =
@@ -118,6 +211,22 @@ inline constexpr unsigned kLowMemoryAutoResMax = 2U;
 }
 
 inline constexpr unsigned kMaxTextureDim = 16384U;
+inline constexpr unsigned kAndroidMaxTextureDim = 4096U;
+
+[[nodiscard]] constexpr unsigned MaxRenderTargetDim(bool is_android) noexcept
+{
+    return is_android ? kAndroidMaxTextureDim : kMaxTextureDim;
+}
+
+[[nodiscard]] constexpr unsigned EffectiveMaxTextureDim() noexcept
+{
+#ifdef __ANDROID__
+    return MaxRenderTargetDim(true);
+#else
+    return MaxRenderTargetDim(false);
+#endif
+}
+
 inline constexpr std::uint32_t kUploadAlign = 16U;
 inline constexpr std::uint32_t kGeomAlign = 16U;
 inline constexpr std::size_t kMaxVertices = 16384;
@@ -203,8 +312,8 @@ inline constexpr std::uint32_t kDefaultDisplayWidth = psx::GPURegisters::kDefaul
 inline constexpr std::uint32_t kDefaultDisplayHeight = psx::GPURegisters::kDefaultHeight;
 inline constexpr int kWideBaseWidth = 320;
 inline constexpr int kWideBaseHeight = 480;
-inline constexpr int kOutputFilterMax = static_cast<int>(OutputFilter::Fsr1);
-inline constexpr int kTextureFilterMax = static_cast<int>(TextureFilter::PixelArtAA);
+inline constexpr int kOutputFilterMax = static_cast<int>(OutputFilter::PixelArtSmooth);
+inline constexpr int kTextureFilterMax = static_cast<int>(TextureFilter::PixelArtSmooth);
 inline constexpr int kPostFilterMax = static_cast<int>(PostFilter::SmaaCrtHeavy);
 inline constexpr int kPostAaModeMax = static_cast<int>(PostAaMode::Cmaa2);
 inline constexpr int kDisplayEffectMax = static_cast<int>(DisplayEffect::CoolShadows);
@@ -306,6 +415,7 @@ enum class PostSlot : std::size_t
     BloomDown1,
     BloomUp,
     Dof,
+    Vignette,
     FsrEasu = 7U,
     FsrRcas = 8U,
     DisplayPre = 9U,
@@ -317,6 +427,7 @@ enum class PostSlot : std::size_t
     DisplayLcd,
     DisplaySelectiveGlow,
     DisplayCoolShadows,
+    DisplayHdrOut,
     LightMask,
     LightMidpoint,
     SceneDepth,
@@ -698,15 +809,23 @@ using ResolveUpscalerFn = const platform::ITextureUpscaler* (*)(TextureScaleAlgo
 using PostFilterFn = bool (*)(SDL_GPUCommandBuffer* cmd, PassSource& cur,
                               SDL_GPUTexture* target_tex, SDL_GPUTextureFormat target_fmt,
                               const SDL_Rect& dst_rect, PostAaMode post_aa,
-                              DisplayEffect disp_effect, int output_filter,
+                              DisplayEffect disp_effect, int& output_filter,
                               const SDL_Rect& orig_src_rect, int page_y);
 }
+
+enum class SurfaceLifecycleState : std::uint8_t
+{
+    Active = 0,
+    Backgrounded = 1,
+    ResumePending = 2,
+};
 
 struct GPUDeviceResources
 {
     SDL_Window* window = nullptr;
     platform::gfx::detail::GPUDeviceHandle device;
     platform::gfx::detail::GPUWindowClaimHandle window_claim;
+    std::atomic<SurfaceLifecycleState> surface_lifecycle{SurfaceLifecycleState::Active};
     bool swapchain_acquire_warned = false;
     bool headless_mode = false;
     bool initialized = false;
@@ -882,6 +1001,7 @@ struct GPUTexScaleCache
     std::array<platform::gfx::detail::GPUComputePipelineHandle,
                platform::gfx::detail::kUpscaleComputePipeCount>
         upscale_compute_pipes{};
+    std::array<bool, platform::gfx::detail::kUpscaleComputePipeCount> upscale_compute_pipe_failed{};
     platform::gfx::detail::GPUTextureHandle tex_scale_compute_src;
     unsigned tex_scale_compute_src_w = 0U;
     unsigned tex_scale_compute_src_h = 0U;
@@ -899,6 +1019,142 @@ struct GPUTexScaleCache
     std::vector<std::uint32_t> tex_scale_normal_scratch;
     std::vector<std::uint32_t> tex_scale_orm_scratch;
 };
+
+enum class RadianceLightMode : std::uint8_t
+{
+    Off = 0,
+    Curated = 1,
+    AllLighting = 2,
+};
+
+struct PendingBattleReveal
+{
+    bool active = false;
+    bool midpoint = false;
+    std::size_t page = 0U;
+    BattleOcclusionMode mode = BattleOcclusionMode::Off;
+    gfx::detail::PresentUbo ubo{};
+    SDL_GPUTexture* mask = nullptr;
+};
+
+struct RenderPassPlanInputs
+{
+    bool can_light_scene = false;
+    bool has_light_sources = false;
+    bool has_dynamic_lights = false;
+    bool has_material_overrides = false;
+    bool has_eye_candy = false;
+    bool is_battle_region = false;
+    bool has_battle_actor_page = false;
+    bool has_weather_particles = false;
+    bool rgb24_video = false;
+    bool debug_show_vram = false;
+    bool can_ssaa_downsample = false;
+    bool chroma_smooth = false;
+    bool deband = false;
+    int cinematic_vignette = 0;
+    EffectiveRenderFeatures features{};
+    RadianceLightMode radiance_mode = RadianceLightMode::Off;
+    BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Off;
+    DisplayEffect display_effect = DisplayEffect::None;
+    OutputFilter output_filter = OutputFilter::Nearest;
+    bool has_layer_overlays = false;
+};
+
+struct RenderPassPlan
+{
+    bool run_composite_lighting = false;
+    bool run_field_effects = false;
+    bool run_weather_particles = false;
+    bool run_ssaa_downsample = false;
+    bool run_chroma_smooth = false;
+    bool run_deband = false;
+    int bloom_level = 0;
+    int dof_level = 0;
+    int vignette_level = 0;
+    DisplayEffect world_stylistic_effect = DisplayEffect::None;
+    BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Off;
+    PostAaMode post_aa_mode = PostAaMode::None;
+    bool run_layer_composite = false;
+    DisplayEffect screen_display_effect = DisplayEffect::None;
+    bool run_fsr1 = false;
+};
+
+[[nodiscard]] constexpr bool IsWorldStylisticDisplayEffect(DisplayEffect effect) noexcept
+{
+    return effect == DisplayEffect::CoolShadows || effect == DisplayEffect::SelectiveGlow;
+}
+
+[[nodiscard]] constexpr RadianceLightMode ResolveRadianceLightMode(int radiance_cascades,
+                                                                   bool all_lighting) noexcept
+{
+    if (radiance_cascades == 0)
+    {
+        return RadianceLightMode::Off;
+    }
+    return all_lighting ? RadianceLightMode::AllLighting : RadianceLightMode::Curated;
+}
+
+[[nodiscard]] constexpr RenderPassPlan
+ResolveSimplePassPlan(const RenderPassPlanInputs& in) noexcept
+{
+    RenderPassPlan plan{};
+    plan.run_chroma_smooth = in.rgb24_video && in.chroma_smooth;
+    plan.run_layer_composite = in.has_layer_overlays;
+    if (!IsWorldStylisticDisplayEffect(in.display_effect))
+    {
+        plan.screen_display_effect = in.display_effect;
+    }
+    plan.run_fsr1 =
+        plan.screen_display_effect == DisplayEffect::None && in.output_filter == OutputFilter::Fsr1;
+    return plan;
+}
+
+[[nodiscard]] constexpr bool ShouldRunCompositeLighting(const RenderPassPlanInputs& in) noexcept
+{
+    if (!in.can_light_scene)
+    {
+        return false;
+    }
+    const bool radiance_active =
+        (in.radiance_mode != RadianceLightMode::Off || in.has_dynamic_lights) &&
+        (in.has_light_sources || in.radiance_mode == RadianceLightMode::AllLighting);
+    const auto& fx = in.features;
+    return radiance_active || fx.soft_shadows != 0 || fx.ambient_occlusion != 0 ||
+           fx.rim_lighting != 0 || fx.light_shafts != 0 || fx.surface_sheen != 0 ||
+           in.has_dynamic_lights || in.has_material_overrides || in.has_eye_candy;
+}
+
+[[nodiscard]] constexpr RenderPassPlan
+ResolveRenderPassPlan(const RenderPassPlanInputs& in) noexcept
+{
+    if (in.rgb24_video || in.debug_show_vram)
+    {
+        return ResolveSimplePassPlan(in);
+    }
+    RenderPassPlan plan{};
+    plan.run_composite_lighting = ShouldRunCompositeLighting(in);
+    plan.run_field_effects = in.can_light_scene;
+    plan.run_weather_particles = in.has_weather_particles;
+    plan.run_ssaa_downsample = in.can_ssaa_downsample;
+    plan.run_deband = in.deband;
+    plan.bloom_level = in.features.bloom;
+    plan.dof_level = in.features.depth_of_field;
+    plan.vignette_level = in.cinematic_vignette;
+    plan.world_stylistic_effect =
+        IsWorldStylisticDisplayEffect(in.display_effect) ? in.display_effect : DisplayEffect::None;
+    plan.screen_display_effect =
+        IsWorldStylisticDisplayEffect(in.display_effect) ? DisplayEffect::None : in.display_effect;
+    plan.battle_occlusion_mode =
+        (in.can_light_scene && in.is_battle_region && in.has_battle_actor_page)
+            ? in.battle_occlusion_mode
+            : BattleOcclusionMode::Off;
+    plan.post_aa_mode = in.features.post_aa_mode;
+    plan.run_layer_composite = in.has_layer_overlays;
+    plan.run_fsr1 =
+        plan.screen_display_effect == DisplayEffect::None && in.output_filter == OutputFilter::Fsr1;
+    return plan;
+}
 
 struct GPUPresentConfig
 {
@@ -940,6 +1196,21 @@ struct GPUPresentConfig
     bool render_overrides_scene = false;
     bool render_overrides_any = false;
     BattleOcclusionMode battle_occlusion_mode = BattleOcclusionMode::Silhouette;
+    PendingBattleReveal pending_battle_reveal{};
+    SustainedAuraCallback sustained_aura_cb = nullptr;
+    std::uint64_t last_micro_tick = 0U;
+    std::int16_t last_micro_foot_x = 0;
+    std::int16_t last_micro_foot_y = 0;
+    bool micro_foot_valid = false;
+    float last_weather_cam_x = 0.0F;
+    float last_weather_cam_y = 0.0F;
+    std::uint16_t last_weather_area_id = 0xFFFFU;
+    bool cam_delta_valid = false;
+
+    [[nodiscard]] RadianceLightMode LightMode() const noexcept
+    {
+        return ResolveRadianceLightMode(radiance_cascades, light_controls.radiance_all_lighting);
+    }
 
     [[nodiscard]] bool BattleRevealEnabled() const noexcept
     {
@@ -973,7 +1244,8 @@ struct GPUPresentConfig
         return LightingEnabled() || post_aa_mode != PostAaMode::None || post_effects.Enabled() ||
                dither_setting == static_cast<int>(DitherMode::Deband) ||
                layer_isolation_debug != LayerIsolationDebugMode::Composite ||
-               HasActiveWeatherParticles();
+               HasActiveWeatherParticles(environment[0].area_id) ||
+               HasActiveWeatherParticles(environment[1].area_id);
     }
 
     std::array<int, 4> glow_colors = {-1, -1, -1, -1};
@@ -992,6 +1264,7 @@ struct GPUPresentConfig
     bool chroma_smooth = false;
     AntiAliasMode aa_mode = AntiAliasMode::Off;
     int tex_3d_filter = 0;
+    int pixel_art_smoothing = 0;
     int texture_scale = 0;
     int texture_scale_algo = static_cast<int>(platform::TextureScaleAlgo::Mmpx);
     bool display_target_dirty = false;
@@ -1389,7 +1662,18 @@ SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::u
 SDL_GPUTexture*
 EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
                  SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+[[nodiscard]] SDL_GPUTextureFormat SelectLinearLightFormat(bool supports_hdr_float) noexcept;
 [[nodiscard]] SDL_GPUTextureFormat LinearLightFormat() noexcept;
+[[nodiscard]] GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps) noexcept;
+[[nodiscard]] bool HasApplicableSceneLightSources(const FieldEnvironment& env) noexcept;
+
+[[nodiscard]] constexpr bool ShouldWarmDeferredPipelines(bool is_android,
+                                                         GpuFeatureTier tier) noexcept
+{
+    return !is_android && tier != GpuFeatureTier::Basic;
+}
+
+[[nodiscard]] std::span<const VulkanDeviceProfile> VulkanFallbackProfiles(bool is_android) noexcept;
 PostPassResource& PostPass(PostSlot slot) noexcept;
 void ReleaseUnusedPostPasses();
 bool EnsureMsaaPipelines(SDL_GPUSampleCount samples);
@@ -1464,6 +1748,7 @@ void ResetGPUState();
 void GPUNotifyWindowResized(int width, int height);
 void GPUNotifyDisplayChanged();
 void GPUNotifyLifecycleEvent(bool entering_background);
+void ConsumePendingSurfaceResume();
 void GPUPrepareForSurfaceChange();
 void SetHostInitError(std::string_view message);
 

@@ -345,6 +345,14 @@ struct ParticleEmitSpec
     float life_sec = 1.2F;
     float emissive = 0.0F;
     std::uint32_t color_rgb = 0xFFFFFFU;
+    std::uint32_t end_color_rgb = 0U;
+    float alpha_scale = 1.0F;
+    float dir_angle_rad = 0.0F;
+    float cone_half_angle_rad = 3.14159265F;
+    float gravity = 0.0F;
+    float drag = 0.0F;
+    bool velocity_aligned = false;
+    bool world_anchored = false;
 };
 
 struct ModInfo

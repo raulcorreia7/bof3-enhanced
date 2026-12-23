@@ -133,6 +133,7 @@ struct FeedbackSettings
     bool combat = true;
     bool field = true;
     bool menu_ui = true;
+    bool audio_ducking = false;
 };
 
 [[nodiscard]] FeedbackPattern GetFeedbackPattern(runtime::FeedbackCueID cue) noexcept;
@@ -156,6 +157,8 @@ public:
     [[nodiscard]] bool IsActive() const noexcept { return m_impact.active || m_bed.active; }
 
     [[nodiscard]] std::uint8_t ActivePriority() const noexcept;
+
+    [[nodiscard]] float ActiveDuckGain() const noexcept { return m_duck_gain; }
 
     bool Trigger(const runtime::FeedbackEvent& event, std::uint64_t now_ms) noexcept;
     bool TriggerProfile(std::string_view name, float intensity, std::uint8_t priority_override,
@@ -204,6 +207,7 @@ private:
     AdvanceResult AdvanceChannels(std::uint64_t now_ms) noexcept;
     void FlushOutput(std::uint64_t now_ms, bool force_motors) noexcept;
     void ApplyCompositeShake(std::uint64_t now_ms) noexcept;
+    void UpdateDuckGain(std::uint64_t now_ms) noexcept;
     void ClearChannelsAndStopSink() noexcept;
 
     IFeedbackSink* m_sink = nullptr;
@@ -232,6 +236,9 @@ private:
     std::uint16_t m_last_trig_r = 0U;
     bool m_last_output_valid = false;
     bool m_shake_nonzero = false;
+    float m_duck_gain = 1.0F;
+    std::uint64_t m_last_duck_ms = 0U;
+    bool m_duck_clock_valid = false;
 };
 
 } // namespace runtime

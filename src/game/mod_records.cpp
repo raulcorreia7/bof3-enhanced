@@ -2,6 +2,7 @@
 
 #include "game/cheats/rewards.h"
 #include "game/mod_dispatch.h"
+#include "game/party_lineup_sync.h"
 
 #include "data_tables.h"
 #include "descriptor.h"
@@ -9,6 +10,7 @@
 #include "inventory_edit.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -881,6 +883,17 @@ int ModInventory(int category, int item, int count)
     return InventoryEdit(category, item, count);
 }
 
+static void SyncLineupMembers(const int* ids)
+{
+    std::array<std::uint8_t, bof3::PartyLineupSync::kSlotCount> order{};
+    for (int i = 0; i < bof3::PartyLineupSync::kSlotCount; ++i)
+    {
+        order[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(ids[i]);
+    }
+    (void)bof3::PartyLineupSync::FlushAndRebuild(order, order, g_GameMode == GAME_MODE_BATTLE,
+                                                 true);
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static int Lineup(int a, int b, int c, int execute)
 {
@@ -905,14 +918,7 @@ static int Lineup(int a, int b, int c, int execute)
     }
     if (execute)
     {
-        for (int i = 0; i < PARTY_SLOT_COUNT; ++i)
-        {
-            g_SaveData.party.order[0][i] = g_SaveData.party.order[1][i] = (u8)ids[i];
-            if (ids[i] != GAME_NONE)
-            {
-                g_SaveData.characters[g_CharSlot[ids[i]]].party_flags |= PARTY_FLAG_JOINED;
-            }
-        }
+        SyncLineupMembers(ids);
     }
     return 1;
 }

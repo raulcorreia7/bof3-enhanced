@@ -2,14 +2,14 @@
 
 #include "api/runtime/gameplay.h"
 #include "api/runtime/scaling_math.h"
+#include "api/runtime/scaling_system.h"
 #include "engine/feature_flags.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_meta.h"
-#include "features/cheats/cheats.h"
+#include "features/cheats/cheat_settings.h"
 #include "platform/video/hdr_color.h"
 #include "platform/video/video.h"
-#include "runtime/machine.h"
 
 #include <algorithm>
 #include <array>
@@ -36,6 +36,8 @@ struct LookPresetSpec
     int aa_mode = static_cast<int>(platform::AntiAliasMode::Off);
     int texture_scale = static_cast<int>(platform::TextureScale::Off);
     int tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
+    int pixel_art_smoothing = 0;
+    int battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Off);
     int present_shader = static_cast<int>(platform::OutputFilter::Nearest);
     int post_aa_mode = static_cast<int>(platform::PostAaMode::None);
     int display_effect = static_cast<int>(platform::DisplayEffect::None);
@@ -46,7 +48,7 @@ struct LookPresetSpec
     std::optional<int> widescreen_mode = std::nullopt;
     int texture_policy = kDefaultTexturePolicy;
     bool precise_geometry = false;
-    std::optional<int> motion_interpolation = std::nullopt;
+    int motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off);
 };
 
 constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
@@ -65,6 +67,8 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
         .aa_mode = static_cast<int>(platform::AntiAliasMode::Msaa2x),
         .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
+        .pixel_art_smoothing = 1,
+        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
         .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Cmaa2),
         .color_24bit = true,
@@ -79,6 +83,8 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
         .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
         .tex_3d_filter = static_cast<int>(platform::TextureFilter::SharpBilinear),
+        .pixel_art_smoothing = 2,
+        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
         .present_shader = static_cast<int>(platform::OutputFilter::Lanczos),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Smaa),
         .dither_mode = static_cast<int>(platform::DitherMode::Deband),
@@ -93,6 +99,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .internal_res = kInternalRes2x,
         .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
         .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
+        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
         .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Fxaa),
         .color_24bit = true,
@@ -105,8 +112,10 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .preset = LookPreset::ModernHd,
         .internal_res = kInternalRes4x,
         .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
-        .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
+        .texture_scale = static_cast<int>(platform::TextureScale::Scale4x),
         .tex_3d_filter = static_cast<int>(platform::TextureFilter::PixelArtAA),
+        .pixel_art_smoothing = 2,
+        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
         .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Cmaa2),
         .dither_mode = static_cast<int>(platform::DitherMode::Deband),
@@ -132,12 +141,13 @@ constexpr int kPresetPercentHalf = 50;
 constexpr int kPresetPercentThreeQuarters = 75;
 constexpr int kPresetPercentDefault = 100;
 constexpr int kPresetPercentScalingModern = 125;
+constexpr int kPresetFastRunSpeedModern = 125;
 constexpr int kPresetVibrationModern = 75;
 constexpr int kPresetPercentHigh = 150;
 constexpr int kPresetPercentDouble = 200;
-constexpr int kPresetRecoveryOff = 0;
-constexpr int kPresetRecoveryCleanse = 1;
-constexpr int kPresetRecoveryFull = 3;
+constexpr int kPresetRecoveryOff = runtime::kPostBattleRecoveryOff;
+constexpr int kPresetRecoveryCleanse = runtime::kPostBattleRecoveryCleanse;
+constexpr int kPresetRecoveryFull = runtime::kPostBattleRecoveryFull;
 constexpr int kPresetFieldRegenOff = 0;
 constexpr int kPresetFieldRegenLight = 1;
 constexpr int kPresetFieldRegenStrong = 3;
@@ -147,7 +157,6 @@ constexpr int kPresetMasterPenaltyRetail = 0;
 constexpr int kPresetMasterPenaltyHalf = 1;
 constexpr int kPresetMasterPenaltyNone = 2;
 constexpr int kPresetLevelingBoost = 200;
-constexpr int kPresetOverScalingOffset = 2;
 
 struct GameplayPresetSpec
 {
@@ -155,6 +164,7 @@ struct GameplayPresetSpec
     runtime::RngMode rng_mode = runtime::RngMode::Original;
     int message_speed = kPresetMsgSpeedNormal;
     bool fast_cd_load = false;
+    bool loading_turbo = false;
     bool fast_run = false;
     std::optional<int> fast_run_speed = std::nullopt;
     bool always_run = false;
@@ -175,10 +185,12 @@ struct GameplayPresetSpec
     int master_penalty_mode = kPresetMasterPenaltyRetail;
     bool free_skill_notes = false;
     int leveling_speed = runtime::detail::kLevelingSpeedNeutralPercent;
+    int difficulty_scaling_mode = runtime::kDifficultyModeOff;
     int monster_level_scaling = runtime::kAreaScalingOff;
     int monster_level_offset = 0;
     int monster_level_target = 0;
     int world_tier = runtime::detail::kWorldTierNeutral;
+    int dragon_trial_director = runtime::kDirectorOff;
     int learn_rate_mode = 0;
     int steal_rate_mode = 0;
     int escape_rate_mode = 0;
@@ -186,6 +198,9 @@ struct GameplayPresetSpec
     int steal_rate_percent = kPresetPercentDefault;
     int escape_rate_percent = kPresetPercentDefault;
     int scaling_curve = 0;
+    bool overdrive_scaling = false;
+    int enemy_pack_scaling = runtime::detail::kEnemyPackDefault;
+    int boss_scaling_mode = runtime::detail::kBossScalingNative;
     int max_level = runtime::detail::kMaxLevelRetail;
     int magic_int_scaling = kPresetPercentOff;
     int battle_regen_percent = kPresetPercentOff;
@@ -194,6 +209,7 @@ struct GameplayPresetSpec
     int crit_agi_scaling = kPresetPercentOff;
     int turn_speed_scaling = kPresetPercentOff;
     int spell_crit_percent = kPresetPercentOff;
+    int party_change_anywhere = runtime::kPartyChangeOff;
     std::optional<int> vibration_strength = std::nullopt;
 };
 
@@ -207,8 +223,9 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .rng_mode = runtime::RngMode::Modern,
         .message_speed = kPresetMsgSpeedFast,
         .fast_cd_load = true,
-        .fast_run = false,
-        .fast_run_speed = kPresetPercentDefault,
+        .loading_turbo = true,
+        .fast_run = true,
+        .fast_run_speed = kPresetFastRunSpeedModern,
         .always_run = true,
         .always_sort = true,
         .post_battle_recovery = kPresetRecoveryCleanse,
@@ -217,12 +234,13 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .master_learn_all = true,
         .master_penalty_mode = kPresetMasterPenaltyHalf,
         .leveling_speed = runtime::detail::kLevelingSpeedDefaultPercent,
-        .monster_level_scaling = runtime::kAreaScalingClose,
-        .monster_level_offset = runtime::kAreaScalingOffsetDefault,
+        .monster_level_scaling = runtime::kAreaScalingOff,
+        .monster_level_offset = 0,
         .learn_rate_mode = 1,
         .steal_rate_mode = 1,
         .escape_rate_mode = 3,
         .scaling_curve = 1,
+        .boss_scaling_mode = runtime::detail::kBossScalingNative,
         .max_level = runtime::detail::kMaxLevelUnlocked,
         .magic_int_scaling = kPresetPercentScalingModern,
         .battle_regen_percent = kPresetPercentScalingModern,
@@ -231,13 +249,15 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .crit_agi_scaling = kPresetPercentScalingModern,
         .turn_speed_scaling = kPresetPercentScalingModern,
         .spell_crit_percent = runtime::detail::kSpellCritDefaultModern,
+        .party_change_anywhere = runtime::kPartyChangeJoined,
         .vibration_strength = kPresetVibrationModern,
     },
     {
         .preset = GameplayPreset::Story,
-        .rng_mode = runtime::RngMode::Lucky,
+        .rng_mode = runtime::RngMode::Modern,
         .message_speed = kPresetMsgSpeedInstant,
         .fast_cd_load = true,
+        .loading_turbo = true,
         .fast_run = true,
         .always_run = true,
         .bench_exp_percent = kPresetPercentDefault,
@@ -267,9 +287,10 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
     },
     {
         .preset = GameplayPreset::FastGrind,
-        .rng_mode = runtime::RngMode::Lucky,
+        .rng_mode = runtime::RngMode::Modern,
         .message_speed = kPresetMsgSpeedTurbo,
         .fast_cd_load = true,
+        .loading_turbo = true,
         .fast_run = true,
         .always_run = true,
         .zenny_multiplier = kPresetMultiplier5x,
@@ -284,11 +305,12 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .master_penalty_mode = kPresetMasterPenaltyNone,
         .free_skill_notes = true,
         .leveling_speed = kPresetLevelingBoost,
-        .monster_level_scaling = runtime::kAreaScalingEqual,
+        .monster_level_scaling = runtime::kAreaScalingOff,
         .learn_rate_mode = 4,
         .steal_rate_mode = 3,
         .escape_rate_mode = 2,
         .scaling_curve = 1,
+        .boss_scaling_mode = runtime::detail::kBossScalingNative,
         .magic_int_scaling = kPresetPercentDefault,
         .battle_regen_percent = kPresetPercentDefault,
         .healing_int_scaling = kPresetPercentDefault,
@@ -299,19 +321,25 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
     },
     {
         .preset = GameplayPreset::Hardcore,
+        .rng_mode = runtime::RngMode::RawModern,
+        .loading_turbo = true,
         .encounter_rate = kPresetPercentHigh,
         .ap_cost_percent = kPresetPercentHigh,
         .dragon_ap_percent = kPresetPercentHigh,
         .shop_buy_percent = kPresetPercentHigh,
         .shop_sell_percent = kPresetPercentThreeQuarters,
-        .monster_level_scaling = runtime::kAreaScalingOver,
-        .monster_level_offset = kPresetOverScalingOffset,
+        .difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial,
+        .monster_level_scaling = runtime::kAreaScalingOff,
+        .monster_level_offset = 0,
+        .world_tier = 3,
+        .boss_scaling_mode = runtime::detail::kBossScalingNative,
     },
     {
         .preset = GameplayPreset::Sandbox,
         .rng_mode = runtime::RngMode::Lucky,
         .message_speed = kPresetMsgSpeedInstant,
         .fast_cd_load = true,
+        .loading_turbo = true,
         .fast_run = true,
         .always_run = true,
         .zenny_multiplier = kPresetMultiplier10x,
@@ -332,7 +360,8 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .learn_rate_mode = 3,
         .steal_rate_mode = 4,
         .escape_rate_mode = 2,
-        .scaling_curve = 2,
+        .scaling_curve = 4,
+        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
         .max_level = runtime::detail::kMaxLevelUnlocked,
         .magic_int_scaling = kPresetPercentDefault,
         .battle_regen_percent = kPresetPercentDefault,
@@ -484,7 +513,7 @@ LookupConfigLocation(std::string_view id, std::string_view key,
 ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view section,
                                           std::string_view key)
 {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 26> kMap{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 27> kMap{{
         {"gameplay.input_display", "display.hud"},
         {"gameplay.info_panel", "display.hud"},
         {"gameplay.glyph_style", "controls.prompts"},
@@ -499,6 +528,7 @@ ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view 
         {"gameplay.touch_layout", "controls.touch"},
         {"gameplay.touch_stick_mode", "controls.touch"},
         {"gameplay.touch_haptics", "controls.touch"},
+        {"gameplay.touch_auto_dim", "controls.touch"},
         {"gameplay.developer_mode", "system.developer"},
         {"gameplay.loading_turbo", "gameplay.speed"},
         {"gameplay.asset_cache", "gameplay.speed"},
@@ -521,7 +551,7 @@ ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view 
 
 ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view key)
 {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 34> kMap{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 39> kMap{{
         {"cheats.leveling_speed", "cheats.rewards"},
         {"cheats.zenny_multiplier", "cheats.rewards"},
         {"cheats.drop_rate_multiplier", "cheats.rewards"},
@@ -536,6 +566,10 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
         {"cheats.escape_rate_percent", "cheats.battle"},
         {"cheats.rng_mode", "cheats.battle"},
         {"cheats.scaling_curve", "cheats.scaling"},
+        {"cheats.overdrive_scaling", "cheats.scaling"},
+        {"cheats.enemy_pack_scaling", "cheats.scaling"},
+        {"cheats.boss_scaling_mode", "cheats.scaling"},
+        {"cheats.difficulty_scaling_mode", "cheats.scaling"},
         {"cheats.max_level", "cheats.scaling"},
         {"cheats.magic_int_scaling", "cheats.scaling"},
         {"cheats.healing_int_scaling", "cheats.scaling"},
@@ -547,6 +581,7 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
         {"cheats.monster_level_offset", "cheats.scaling"},
         {"cheats.monster_level_target", "cheats.scaling"},
         {"cheats.dragon_trial", "cheats.scaling"},
+        {"cheats.dragon_trial_director", "cheats.scaling"},
         {"cheats.learn_rate_mode", "cheats.skills"},
         {"cheats.learn_rate_percent", "cheats.skills"},
         {"cheats.steal_rate_mode", "cheats.skills"},
@@ -565,7 +600,7 @@ ConfigLocationPair CheatsProgressLocation(std::string_view id, std::string_view 
     if (id == "cheats.no_random_encounters" || id == "cheats.encounter_rate" ||
         id == "cheats.field_step_regen" || id == "cheats.field_step_regen_percent" ||
         id == "cheats.desert_water_mode" || id == "cheats.shop_buy_percent" ||
-        id == "cheats.shop_sell_percent")
+        id == "cheats.shop_sell_percent" || id == "cheats.party_change_anywhere")
     {
         return {"cheats.exploration", key};
     }
@@ -594,7 +629,7 @@ ConfigLocationPair CheatsConfigLocation(std::string_view id, std::string_view se
 ConfigLocationPair ConfigLocation(std::string_view id, std::string_view section,
                                   std::string_view key)
 {
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kPrefixLocations{{
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 8> kPrefixLocations{{
         {"saves.", "saves"},
         {"log.", "system.log"},
         {"updates.", "system.updates"},
@@ -602,6 +637,7 @@ ConfigLocationPair ConfigLocation(std::string_view id, std::string_view section,
         {"mods.", "mods"},
         {"radial.", "controls.radial"},
         {"fixes.", "gameplay.fixes"},
+        {"debug.", "system.developer"},
     }};
     for (const auto& [prefix, mapped] : kPrefixLocations)
     {
@@ -810,16 +846,17 @@ bool MatchesLookDisplay(const Settings& s, const LookPresetSpec& p) noexcept
            (!p.widescreen_mode || s.widescreen_mode == *p.widescreen_mode) &&
            s.aa_mode == p.aa_mode && s.texture_policy == p.texture_policy &&
            s.precise_geometry == p.precise_geometry &&
-           (!p.motion_interpolation || s.motion_interpolation == *p.motion_interpolation);
+           s.battle_occlusion_reveal == p.battle_occlusion_reveal &&
+           s.motion_interpolation == p.motion_interpolation;
 }
 
 bool MatchesLookFilters(const Settings& s, const LookPresetSpec& p) noexcept
 {
     return s.texture_scale == p.texture_scale && s.tex_3d_filter == p.tex_3d_filter &&
-           s.present_shader == p.present_shader && s.post_aa_mode == p.post_aa_mode &&
-           s.display_effect == p.display_effect && s.dither_mode == p.dither_mode &&
-           s.color_24bit == p.color_24bit && s.chroma_smooth == p.chroma_smooth &&
-           s.linear_filter == p.linear_filter;
+           s.pixel_art_smoothing == p.pixel_art_smoothing && s.present_shader == p.present_shader &&
+           s.post_aa_mode == p.post_aa_mode && s.display_effect == p.display_effect &&
+           s.dither_mode == p.dither_mode && s.color_24bit == p.color_24bit &&
+           s.chroma_smooth == p.chroma_smooth && s.linear_filter == p.linear_filter;
 }
 
 bool MatchesLookPreset(const Settings& s, const LookPresetSpec& p) noexcept
@@ -831,12 +868,14 @@ bool MatchesGameplayCore(const Settings& s, const GameplayPresetSpec& p) noexcep
 {
     const CheatSettings& c = s.cheats;
     return s.rng_mode == p.rng_mode && s.message_speed == p.message_speed &&
-           s.fast_cd_load == p.fast_cd_load && c.fast_run == p.fast_run &&
+           s.fast_cd_load == p.fast_cd_load && s.loading_turbo == p.loading_turbo &&
+           c.fast_run == p.fast_run &&
            (!p.fast_run_speed || c.fast_run_speed == *p.fast_run_speed) &&
            c.always_run == p.always_run && c.always_sort == p.always_sort &&
            c.zenny_multiplier == p.zenny_multiplier &&
            c.drop_rate_multiplier == p.drop_rate_multiplier &&
-           c.bench_exp_percent == p.bench_exp_percent;
+           c.bench_exp_percent == p.bench_exp_percent &&
+           c.party_change_anywhere == p.party_change_anywhere;
 }
 
 bool MatchesGameplayEconomy(const CheatSettings& c, const GameplayPresetSpec& p) noexcept
@@ -853,9 +892,11 @@ bool MatchesGameplayEconomy(const CheatSettings& c, const GameplayPresetSpec& p)
 bool MatchesGameplayScaling(const CheatSettings& c, const GameplayPresetSpec& p) noexcept
 {
     return c.leveling_speed == p.leveling_speed &&
+           c.difficulty_scaling_mode == p.difficulty_scaling_mode &&
            c.monster_level_scaling == p.monster_level_scaling &&
            c.monster_level_offset == p.monster_level_offset &&
            c.monster_level_target == p.monster_level_target && c.world_tier == p.world_tier &&
+           c.dragon_trial_director == p.dragon_trial_director &&
            c.master_learn_all == p.master_learn_all &&
            c.master_penalty_mode == p.master_penalty_mode &&
            c.free_skill_notes == p.free_skill_notes && c.learn_rate_mode == p.learn_rate_mode &&
@@ -863,7 +904,10 @@ bool MatchesGameplayScaling(const CheatSettings& c, const GameplayPresetSpec& p)
            c.learn_rate_percent == p.learn_rate_percent &&
            c.steal_rate_percent == p.steal_rate_percent &&
            c.escape_rate_percent == p.escape_rate_percent && c.scaling_curve == p.scaling_curve &&
-           c.max_level == p.max_level && c.magic_int_scaling == p.magic_int_scaling &&
+           c.overdrive_scaling == p.overdrive_scaling &&
+           c.enemy_pack_scaling == p.enemy_pack_scaling &&
+           c.boss_scaling_mode == p.boss_scaling_mode && c.max_level == p.max_level &&
+           c.magic_int_scaling == p.magic_int_scaling &&
            c.battle_regen_percent == p.battle_regen_percent &&
            c.healing_int_scaling == p.healing_int_scaling &&
            c.skill_pwr_scaling == p.skill_pwr_scaling && c.crit_agi_scaling == p.crit_agi_scaling &&
@@ -878,24 +922,16 @@ bool MatchesGameplayPreset(const Settings& s, const GameplayPresetSpec& p) noexc
 }
 }
 
-void ApplyCrispHdSceneDefaults(Settings& settings) noexcept
+void ClearSceneVisualEffects(Settings& settings) noexcept
 {
-    constexpr int kCrispQuality = 1;
-    constexpr int kCrispIntensity = 55;
-    constexpr int kCrispReach = 75;
-    constexpr int kCrispShadowStrength = 70;
-    constexpr int kCrispAo = 1;
-    constexpr int kCrispWater = 2;
-    constexpr int kCrispDetail = 2;
-    settings.radiance_cascades = kCrispQuality;
-    settings.soft_shadows = kCrispQuality;
-    settings.light_intensity = kCrispIntensity;
-    settings.light_reach = kCrispReach;
-    settings.shadow_strength = kCrispShadowStrength;
-    settings.ambient_occlusion = kCrispAo;
-    settings.water_effects = kCrispWater;
-    settings.scene_detail = kCrispDetail;
+    settings.radiance_cascades = 0;
+    settings.radiance_all_lighting = false;
+    settings.soft_shadows = 0;
+    settings.ambient_occlusion = 0;
+    settings.water_effects = 0;
+    settings.scene_detail = 0;
     settings.environment_light = false;
+    settings.area_atmospheres = false;
     settings.ambient_particles = 0;
     settings.day_night_cycle = 0;
     settings.weather = 0;
@@ -907,7 +943,42 @@ void ApplyCrispHdSceneDefaults(Settings& settings) noexcept
     settings.surface_sheen = 0;
     settings.depth_of_field = 0;
     settings.bloom = 0;
+    settings.contact_shadows = 0;
+    settings.pbr_micro_relief = 0;
+    settings.dynamic_caustics = 0;
+    settings.spell_impact_fx = 0;
+    settings.cinematic_vignette = 0;
+    settings.sprite_lighting = 0;
+    settings.spell_particles = 0;
+    settings.spell_geometry_polish = 0;
+    settings.gi_bounce = 0;
+    settings.character_micro_fx = 0;
+    settings.transition_polish = 0;
+    settings.reactive_world_light = 0;
+    settings.pbr_shading = 0;
+    settings.shadow_maps = 0;
+    settings.combat_particles = 0;
+    settings.status_aura_fx = 0;
+    settings.battle_modern_fx = 0;
+    settings.experimental_pbr_mode = 0;
+    settings.experimental_shadow_mode = 0;
+    settings.experimental_spell_aura_mode = 0;
+    settings.yoshikawa_style = 0;
     settings.footstep_particles = 0;
+}
+
+void ApplyModernHdSceneDefaults(Settings& settings) noexcept
+{
+    constexpr int kModernHdLightQuality = 1;
+    constexpr int kModernHdLightIntensity = 50;
+    constexpr int kModernHdLightReach = 70;
+    constexpr int kModernHdShadowStrength = 60;
+    ClearSceneVisualEffects(settings);
+    settings.radiance_cascades = kModernHdLightQuality;
+    settings.soft_shadows = kModernHdLightQuality;
+    settings.light_intensity = kModernHdLightIntensity;
+    settings.light_reach = kModernHdLightReach;
+    settings.shadow_strength = kModernHdShadowStrength;
 }
 
 void ApplyLookPreset(Settings& settings, int preset) noexcept
@@ -929,12 +1000,11 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.aa_mode = p.aa_mode;
     settings.texture_policy = p.texture_policy;
     settings.precise_geometry = p.precise_geometry;
-    if (p.motion_interpolation)
-    {
-        settings.motion_interpolation = *p.motion_interpolation;
-    }
+    settings.motion_interpolation = p.motion_interpolation;
     settings.texture_scale = p.texture_scale;
     settings.tex_3d_filter = p.tex_3d_filter;
+    settings.pixel_art_smoothing = p.pixel_art_smoothing;
+    settings.battle_occlusion_reveal = p.battle_occlusion_reveal;
     settings.present_shader = p.present_shader;
     settings.post_aa_mode = p.post_aa_mode;
     settings.display_effect = p.display_effect;
@@ -944,7 +1014,11 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.linear_filter = p.linear_filter;
     if (p.preset == LookPreset::ModernHd)
     {
-        ApplyCrispHdSceneDefaults(settings);
+        ApplyModernHdSceneDefaults(settings);
+    }
+    else
+    {
+        ClearSceneVisualEffects(settings);
     }
 }
 
@@ -953,10 +1027,12 @@ namespace
 void ApplyGameplayPresetScaling(CheatSettings& c, const GameplayPresetSpec& p) noexcept
 {
     c.leveling_speed = p.leveling_speed;
+    c.difficulty_scaling_mode = p.difficulty_scaling_mode;
     c.monster_level_scaling = p.monster_level_scaling;
     c.monster_level_offset = p.monster_level_offset;
     c.monster_level_target = p.monster_level_target;
     c.world_tier = p.world_tier;
+    c.dragon_trial_director = p.dragon_trial_director;
     c.learn_rate_mode = p.learn_rate_mode;
     c.steal_rate_mode = p.steal_rate_mode;
     c.escape_rate_mode = p.escape_rate_mode;
@@ -964,6 +1040,9 @@ void ApplyGameplayPresetScaling(CheatSettings& c, const GameplayPresetSpec& p) n
     c.steal_rate_percent = p.steal_rate_percent;
     c.escape_rate_percent = p.escape_rate_percent;
     c.scaling_curve = p.scaling_curve;
+    c.overdrive_scaling = p.overdrive_scaling;
+    c.enemy_pack_scaling = p.enemy_pack_scaling;
+    c.boss_scaling_mode = p.boss_scaling_mode;
     c.max_level = p.max_level;
     c.magic_int_scaling = p.magic_int_scaling;
     c.battle_regen_percent = p.battle_regen_percent;
@@ -989,6 +1068,7 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     settings.rng_mode = p.rng_mode;
     settings.message_speed = p.message_speed;
     settings.fast_cd_load = p.fast_cd_load;
+    settings.loading_turbo = p.loading_turbo;
     if (p.vibration_strength.has_value())
     {
         settings.vibration_strength = *p.vibration_strength;
@@ -1015,6 +1095,7 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     c.master_learn_all = p.master_learn_all;
     c.master_penalty_mode = p.master_penalty_mode;
     c.free_skill_notes = p.free_skill_notes;
+    c.party_change_anywhere = p.party_change_anywhere;
     ApplyGameplayPresetScaling(c, p);
 }
 
@@ -1097,6 +1178,125 @@ int DetectGameplayPreset(const Settings& settings) noexcept
     return static_cast<int>(GameplayPreset::Custom);
 }
 
+namespace
+{
+
+struct AudioPresetSpec
+{
+    AudioPreset preset;
+    int mix_quality = 0;
+    int voice_interpolation = 0;
+    int character = 0;
+    float stereo_width = 1.0F;
+    bool low_pass = false;
+    int latency_mode = 1;
+};
+
+constexpr std::array<AudioPresetSpec, 5> kAudioPresets = {{
+    {AudioPreset::Vanilla, 0, 0, 0, 1.00F, false, 1},
+    {AudioPreset::ModernStudio, 1, 2, 2, 1.10F, false, 0},
+    {AudioPreset::WarmAnalog, 1, 1, 1, 1.00F, true, 1},
+    {AudioPreset::WideCinema, 1, 2, 2, 1.35F, false, 1},
+    {AudioPreset::HeadphonesNight, 1, 1, 1, 0.85F, true, 2},
+}};
+
+[[nodiscard]] bool MatchesAudioPreset(const Settings& s, const AudioPresetSpec& p) noexcept
+{
+    constexpr float kWidthEps = 0.005F;
+    const float dw = s.audio_stereo_width - p.stereo_width;
+    const float abs_dw = dw < 0.0F ? -dw : dw;
+    return s.audio_mix_quality == p.mix_quality &&
+           s.audio_voice_interpolation == p.voice_interpolation &&
+           s.audio_character == p.character && abs_dw <= kWidthEps &&
+           s.audio_low_pass == p.low_pass && s.audio_latency_mode == p.latency_mode;
+}
+
+struct FeedbackPresetSpec
+{
+    FeedbackPreset preset;
+    int vibration_strength = 0;
+    int screen_shake = 0;
+    bool vibration_combat = false;
+    bool vibration_field = false;
+    bool vibration_ui = false;
+    bool audio_ducking = false;
+};
+
+constexpr std::array<FeedbackPresetSpec, 5> kFeedbackPresets = {{
+    {FeedbackPreset::VanillaOff, 0, 0, false, false, false, false},
+    {FeedbackPreset::SubtleTactile, 40, 20, true, true, true, false},
+    {FeedbackPreset::ModernImpact, 75, 50, true, true, true, true},
+    {FeedbackPreset::ArcadeHeavy, 100, 90, true, true, true, true},
+    {FeedbackPreset::HapticsOnly, 80, 0, true, true, true, false},
+}};
+
+[[nodiscard]] bool MatchesFeedbackPreset(const Settings& s, const FeedbackPresetSpec& p) noexcept
+{
+    return s.vibration_strength == p.vibration_strength && s.screen_shake == p.screen_shake &&
+           s.vibration_combat == p.vibration_combat && s.vibration_field == p.vibration_field &&
+           s.vibration_ui == p.vibration_ui && s.feedback_audio_ducking == p.audio_ducking;
+}
+
+} // namespace
+
+void ApplyAudioPreset(Settings& settings, int preset) noexcept
+{
+    for (const AudioPresetSpec& spec : kAudioPresets)
+    {
+        if (static_cast<int>(spec.preset) == preset)
+        {
+            settings.audio_mix_quality = spec.mix_quality;
+            settings.audio_voice_interpolation = spec.voice_interpolation;
+            settings.audio_character = spec.character;
+            settings.audio_stereo_width = spec.stereo_width;
+            settings.audio_low_pass = spec.low_pass;
+            settings.audio_latency_mode = spec.latency_mode;
+            return;
+        }
+    }
+}
+
+int DetectAudioPreset(const Settings& settings) noexcept
+{
+    for (const AudioPresetSpec& spec : kAudioPresets)
+    {
+        if (MatchesAudioPreset(settings, spec))
+        {
+            return static_cast<int>(spec.preset);
+        }
+    }
+    return static_cast<int>(AudioPreset::Custom);
+}
+
+void ApplyFeedbackPreset(Settings& settings, int preset) noexcept
+{
+    for (const FeedbackPresetSpec& spec : kFeedbackPresets)
+    {
+        if (static_cast<int>(spec.preset) == preset)
+        {
+            settings.vibration_strength = spec.vibration_strength;
+            settings.screen_shake = spec.screen_shake;
+            settings.vibration_combat = spec.vibration_combat;
+            settings.vibration_field = spec.vibration_field;
+            settings.vibration_ui = spec.vibration_ui;
+            settings.feedback_audio_ducking = spec.audio_ducking;
+            return;
+        }
+    }
+}
+
+int DetectFeedbackPreset(const Settings& settings) noexcept
+{
+    for (const FeedbackPresetSpec& spec : kFeedbackPresets)
+    {
+        if (MatchesFeedbackPreset(settings, spec))
+        {
+            return static_cast<int>(spec.preset);
+        }
+    }
+    return static_cast<int>(FeedbackPreset::Custom);
+}
+
 void ApplyVanillaSettings(Settings& settings) noexcept
 {
     for (const SettingSpec& spec : SettingsTable())
@@ -1114,6 +1314,7 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off);
     settings.texture_scale = static_cast<int>(platform::TextureScale::Off);
     settings.tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
+    settings.pixel_art_smoothing = 0;
     settings.battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Off);
     settings.present_shader = static_cast<int>(platform::OutputFilter::Nearest);
     settings.post_aa_mode = static_cast<int>(platform::PostAaMode::None);
@@ -1132,6 +1333,11 @@ void ApplyVanillaSettings(Settings& settings) noexcept
     settings.cheats.field_step_regen = runtime::kFieldStepRegenOff;
     settings.cheats.field_step_regen_percent = 0;
     settings.cheats.world_tier = runtime::detail::kWorldTierNeutral;
+    settings.cheats.dragon_trial_director = runtime::kDirectorOff;
+    settings.cheats.party_change_anywhere = runtime::kPartyChangeOff;
+    settings.debug_noclip = false;
+    settings.cheats.debug_noclip = false;
+    settings.feedback_audio_ducking = false;
 }
 
 int ChoiceIndexForValue(const SettingSpec& spec, int value) noexcept
@@ -1247,6 +1453,232 @@ std::string FormatSettingsTOMLMarkdown()
     }
     out += "```";
     return out;
+}
+
+namespace
+{
+struct ScalingPresetSpec
+{
+    ScalingPreset preset = ScalingPreset::Classic;
+    int scaling_curve = 0;
+    bool overdrive_scaling = false;
+    int difficulty_scaling_mode = runtime::kDifficultyModeOff;
+    int world_tier = runtime::detail::kWorldTierNeutral;
+    int dragon_trial_director = runtime::kDirectorOff;
+    int magic_int_scaling = 0;
+    int healing_int_scaling = 0;
+    int skill_pwr_scaling = 0;
+    int crit_agi_scaling = 0;
+    int turn_speed_scaling = 0;
+    int battle_regen_percent = 0;
+    int spell_crit_percent = 0;
+    int max_level = runtime::detail::kMaxLevelRetail;
+    int boss_scaling_mode = runtime::detail::kBossScalingNative;
+    int enemy_pack_scaling = runtime::detail::kEnemyPackOff;
+    int ap_cost_percent = kPresetPercentDefault;
+    int dragon_ap_percent = kPresetPercentDefault;
+    runtime::RngMode rng_mode = runtime::RngMode::Original;
+};
+
+constexpr int kScalingPresetPct50 = 50;
+constexpr int kScalingPresetPct75 = 75;
+constexpr int kScalingPresetPct100 = 100;
+constexpr int kScalingPresetPct125 = 125;
+constexpr int kScalingPresetPct150 = 150;
+constexpr int kScalingPresetPct175 = 175;
+constexpr int kScalingPresetSpellCrit5 = 5;
+constexpr int kScalingPresetSpellCrit10 = 10;
+constexpr int kScalingPresetSpellCrit15 = 15;
+constexpr int kScalingPresetTierChallenge = 4;
+constexpr int kScalingPresetTierTactical = 3;
+constexpr int kScalingPresetTierHardcore = 6;
+constexpr int kScalingPresetTierOverdrive = 5;
+
+constexpr std::array<ScalingPresetSpec, 6> kScalingPresets = {{
+    {
+        .preset = ScalingPreset::Classic,
+        .scaling_curve = static_cast<int>(runtime::detail::ScaleCurve::Classic),
+        .difficulty_scaling_mode = runtime::kDifficultyModeOff,
+        .world_tier = runtime::detail::kWorldTierNeutral,
+        .dragon_trial_director = runtime::kDirectorOff,
+        .max_level = runtime::detail::kMaxLevelRetail,
+        .boss_scaling_mode = runtime::detail::kBossScalingNative,
+        .enemy_pack_scaling = runtime::detail::kEnemyPackOff,
+        .ap_cost_percent = kScalingPresetPct100,
+        .dragon_ap_percent = kScalingPresetPct100,
+        .rng_mode = runtime::RngMode::Original,
+    },
+    {
+        .preset = ScalingPreset::Modern,
+        .scaling_curve = static_cast<int>(runtime::detail::ScaleCurve::Balanced),
+        .difficulty_scaling_mode = runtime::kDifficultyModeOff,
+        .world_tier = runtime::detail::kWorldTierNeutral,
+        .dragon_trial_director = runtime::kDirectorOff,
+        .magic_int_scaling = kScalingPresetPct125,
+        .healing_int_scaling = kScalingPresetPct125,
+        .skill_pwr_scaling = kScalingPresetPct125,
+        .crit_agi_scaling = kScalingPresetPct125,
+        .turn_speed_scaling = kScalingPresetPct125,
+        .battle_regen_percent = kScalingPresetPct125,
+        .spell_crit_percent = kScalingPresetSpellCrit10,
+        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .boss_scaling_mode = runtime::detail::kBossScalingNative,
+        .enemy_pack_scaling = runtime::detail::kEnemyPackOff,
+        .ap_cost_percent = kScalingPresetPct100,
+        .dragon_ap_percent = kScalingPresetPct100,
+        .rng_mode = runtime::RngMode::Modern,
+    },
+    {
+        .preset = ScalingPreset::ChallengePlus,
+        .scaling_curve = static_cast<int>(runtime::detail::ScaleCurve::Dynamic),
+        .difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial,
+        .world_tier = kScalingPresetTierChallenge,
+        .dragon_trial_director = runtime::kDirectorStandard,
+        .magic_int_scaling = kScalingPresetPct125,
+        .healing_int_scaling = kScalingPresetPct125,
+        .skill_pwr_scaling = kScalingPresetPct125,
+        .crit_agi_scaling = kScalingPresetPct125,
+        .turn_speed_scaling = kScalingPresetPct125,
+        .battle_regen_percent = kScalingPresetPct100,
+        .spell_crit_percent = kScalingPresetSpellCrit10,
+        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
+        .enemy_pack_scaling = runtime::detail::kEnemyPackSubtle,
+        .ap_cost_percent = kScalingPresetPct100,
+        .dragon_ap_percent = kScalingPresetPct100,
+        .rng_mode = runtime::RngMode::Modern,
+    },
+    {
+        .preset = ScalingPreset::Tactical,
+        .scaling_curve = static_cast<int>(runtime::detail::ScaleCurve::Tactical),
+        .difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial,
+        .world_tier = kScalingPresetTierTactical,
+        .dragon_trial_director = runtime::kDirectorGentle,
+        .magic_int_scaling = kScalingPresetPct150,
+        .healing_int_scaling = kScalingPresetPct150,
+        .skill_pwr_scaling = kScalingPresetPct150,
+        .crit_agi_scaling = kScalingPresetPct150,
+        .turn_speed_scaling = kScalingPresetPct150,
+        .battle_regen_percent = kScalingPresetPct75,
+        .spell_crit_percent = kScalingPresetSpellCrit10,
+        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
+        .enemy_pack_scaling = runtime::detail::kEnemyPackBalanced,
+        .ap_cost_percent = kScalingPresetPct100,
+        .dragon_ap_percent = kScalingPresetPct100,
+        .rng_mode = runtime::RngMode::RawModern,
+    },
+    {
+        .preset = ScalingPreset::Hardcore,
+        .scaling_curve = static_cast<int>(runtime::detail::ScaleCurve::Tactical),
+        .difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial,
+        .world_tier = kScalingPresetTierHardcore,
+        .dragon_trial_director = runtime::kDirectorAggressive,
+        .magic_int_scaling = kScalingPresetPct100,
+        .healing_int_scaling = kScalingPresetPct100,
+        .skill_pwr_scaling = kScalingPresetPct100,
+        .crit_agi_scaling = kScalingPresetPct100,
+        .turn_speed_scaling = kScalingPresetPct100,
+        .battle_regen_percent = kScalingPresetPct50,
+        .spell_crit_percent = kScalingPresetSpellCrit5,
+        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
+        .enemy_pack_scaling = runtime::detail::kEnemyPackAdaptive,
+        .ap_cost_percent = kScalingPresetPct125,
+        .dragon_ap_percent = kScalingPresetPct125,
+        .rng_mode = runtime::RngMode::RawModern,
+    },
+    {
+        .preset = ScalingPreset::Overdrive,
+        .scaling_curve = static_cast<int>(runtime::detail::ScaleCurve::Overdrive),
+        .overdrive_scaling = false,
+        .difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial,
+        .world_tier = kScalingPresetTierOverdrive,
+        .dragon_trial_director = runtime::kDirectorStandard,
+        .magic_int_scaling = kScalingPresetPct175,
+        .healing_int_scaling = kScalingPresetPct175,
+        .skill_pwr_scaling = kScalingPresetPct175,
+        .crit_agi_scaling = kScalingPresetPct175,
+        .turn_speed_scaling = kScalingPresetPct175,
+        .battle_regen_percent = kScalingPresetPct150,
+        .spell_crit_percent = kScalingPresetSpellCrit15,
+        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .boss_scaling_mode = runtime::detail::kBossScalingTiered,
+        .enemy_pack_scaling = runtime::detail::kEnemyPackSwarm,
+        .ap_cost_percent = kScalingPresetPct100,
+        .dragon_ap_percent = kScalingPresetPct100,
+        .rng_mode = runtime::RngMode::Lucky,
+    },
+}};
+
+bool MatchesScalingCore(const Settings& s, const ScalingPresetSpec& p) noexcept
+{
+    const CheatSettings& c = s.cheats;
+    return c.scaling_curve == p.scaling_curve && c.overdrive_scaling == p.overdrive_scaling &&
+           c.difficulty_scaling_mode == p.difficulty_scaling_mode &&
+           c.monster_level_scaling == runtime::kAreaScalingOff && c.world_tier == p.world_tier &&
+           c.dragon_trial_director == p.dragon_trial_director && c.max_level == p.max_level &&
+           c.boss_scaling_mode == p.boss_scaling_mode &&
+           c.enemy_pack_scaling == p.enemy_pack_scaling;
+}
+
+bool MatchesScalingStats(const Settings& s, const ScalingPresetSpec& p) noexcept
+{
+    const CheatSettings& c = s.cheats;
+    return c.magic_int_scaling == p.magic_int_scaling &&
+           c.healing_int_scaling == p.healing_int_scaling &&
+           c.skill_pwr_scaling == p.skill_pwr_scaling && c.crit_agi_scaling == p.crit_agi_scaling &&
+           c.turn_speed_scaling == p.turn_speed_scaling &&
+           c.battle_regen_percent == p.battle_regen_percent &&
+           c.spell_crit_percent == p.spell_crit_percent && c.ap_cost_percent == p.ap_cost_percent &&
+           c.dragon_ap_percent == p.dragon_ap_percent && s.rng_mode == p.rng_mode;
+}
+} // namespace
+
+void ApplyScalingPreset(Settings& settings, int preset) noexcept
+{
+    const std::span presets(kScalingPresets);
+    const auto it =
+        std::ranges::find(presets, static_cast<ScalingPreset>(preset), &ScalingPresetSpec::preset);
+    if (it == presets.end())
+    {
+        return;
+    }
+    const ScalingPresetSpec& p = *it;
+    CheatSettings& c = settings.cheats;
+    c.scaling_curve = p.scaling_curve;
+    c.overdrive_scaling = p.overdrive_scaling;
+    c.difficulty_scaling_mode = p.difficulty_scaling_mode;
+    c.monster_level_scaling = runtime::kAreaScalingOff;
+    c.monster_level_offset = 0;
+    c.monster_level_target = 0;
+    c.world_tier = p.world_tier;
+    c.dragon_trial_director = p.dragon_trial_director;
+    c.magic_int_scaling = p.magic_int_scaling;
+    c.healing_int_scaling = p.healing_int_scaling;
+    c.skill_pwr_scaling = p.skill_pwr_scaling;
+    c.crit_agi_scaling = p.crit_agi_scaling;
+    c.turn_speed_scaling = p.turn_speed_scaling;
+    c.battle_regen_percent = p.battle_regen_percent;
+    c.spell_crit_percent = p.spell_crit_percent;
+    c.max_level = p.max_level;
+    c.boss_scaling_mode = p.boss_scaling_mode;
+    c.enemy_pack_scaling = p.enemy_pack_scaling;
+    c.ap_cost_percent = p.ap_cost_percent;
+    c.dragon_ap_percent = p.dragon_ap_percent;
+    settings.rng_mode = p.rng_mode;
+}
+
+int DetectScalingPreset(const Settings& settings) noexcept
+{
+    for (const ScalingPresetSpec& preset : kScalingPresets)
+    {
+        if (MatchesScalingCore(settings, preset) && MatchesScalingStats(settings, preset))
+        {
+            return static_cast<int>(preset.preset);
+        }
+    }
+    return static_cast<int>(ScalingPreset::Custom);
 }
 
 }

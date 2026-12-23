@@ -475,11 +475,14 @@ bool UploadPixelsToTexture(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* dst_tex, u
     gpu.tex_cache.tex_scale_transfer_used = aligned + bytes;
     gpu.tex_cache.tex_scale_transfer_cycle = false;
 
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    const ScopedCopyPass copy(cmd);
+    if (!copy)
+    {
+        return false;
+    }
     const SDL_GPUTextureTransferInfo src{gpu.tex_cache.tex_scale_transfer.Get(), aligned, w, h};
     const SDL_GPUTextureRegion dst{dst_tex, 0, 0, 0, 0, 0, w, h, 1};
-    SDL_UploadToGPUTexture(copy, &src, &dst, false);
-    SDL_EndGPUCopyPass(copy);
+    SDL_UploadToGPUTexture(copy.Get(), &src, &dst, false);
     return true;
 }
 
@@ -517,23 +520,8 @@ std::span<const std::uint8_t> SelectUpscaleComputeSpv(UpscalerComputeKind /*kind
     return {platform::kUpscaleMmpxCompSpv, platform::kUpscaleMmpxCompSpvLen};
 }
 
-SDL_GPUComputePipeline* EnsureUpscaleComputePipe(UpscalerComputeKind kind)
+SDL_GPUComputePipeline* CreateUpscaleComputePipe(SDL_GPUDevice* dev, UpscalerComputeKind kind)
 {
-    if (kind == UpscalerComputeKind::None)
-    {
-        return nullptr;
-    }
-    const auto slot = static_cast<std::size_t>(kind) - 1U;
-    if (slot >= kUpscaleComputePipeCount)
-    {
-        return nullptr;
-    }
-    auto& gpu = ActiveGPU();
-    if (gpu.tex_cache.upscale_compute_pipes[slot])
-    {
-        return gpu.tex_cache.upscale_compute_pipes[slot].Get();
-    }
-    SDL_GPUDevice* dev = gpu.res.device.get();
     constexpr SDL_GPUTextureUsageFlags kStorageSamplerUsage =
         SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
     if (dev == nullptr ||
@@ -559,7 +547,36 @@ SDL_GPUComputePipeline* EnsureUpscaleComputePipe(UpscalerComputeKind kind)
         .threadcount_z = 1U,
         .props = 0,
     };
-    gpu.tex_cache.upscale_compute_pipes[slot].Reset(dev, SDL_CreateGPUComputePipeline(dev, &info));
+    return SDL_CreateGPUComputePipeline(dev, &info);
+}
+
+SDL_GPUComputePipeline* EnsureUpscaleComputePipe(UpscalerComputeKind kind)
+{
+    if (kind == UpscalerComputeKind::None)
+    {
+        return nullptr;
+    }
+    const auto slot = static_cast<std::size_t>(kind) - 1U;
+    if (slot >= kUpscaleComputePipeCount)
+    {
+        return nullptr;
+    }
+    auto& gpu = ActiveGPU();
+    if (gpu.tex_cache.upscale_compute_pipes[slot])
+    {
+        return gpu.tex_cache.upscale_compute_pipes[slot].Get();
+    }
+    if (gpu.tex_cache.upscale_compute_pipe_failed[slot])
+    {
+        return nullptr;
+    }
+    SDL_GPUDevice* dev = gpu.res.device.get();
+    SDL_GPUComputePipeline* pipe = CreateUpscaleComputePipe(dev, kind);
+    gpu.tex_cache.upscale_compute_pipes[slot].Reset(dev, pipe);
+    if (!gpu.tex_cache.upscale_compute_pipes[slot])
+    {
+        gpu.tex_cache.upscale_compute_pipe_failed[slot] = true;
+    }
     return gpu.tex_cache.upscale_compute_pipes[slot].Get();
 }
 
@@ -609,15 +626,18 @@ void DispatchUpscalePass(SDL_GPUCommandBuffer* cmd, SDL_GPUComputePipeline* pipe
         .padding2 = 0U,
         .padding3 = 0U,
     };
-    SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, &rw_binding, 1U, nullptr, 0U);
-    SDL_BindGPUComputePipeline(pass, pipe);
+    const ScopedComputePass pass(cmd, &rw_binding, 1U);
+    if (!pass)
+    {
+        return;
+    }
+    SDL_BindGPUComputePipeline(pass.Get(), pipe);
     const SDL_GPUTextureSamplerBinding samp{src, ActiveGPU().res.sampler.Get()};
-    SDL_BindGPUComputeSamplers(pass, 0U, &samp, 1U);
+    SDL_BindGPUComputeSamplers(pass.Get(), 0U, &samp, 1U);
     SDL_PushGPUComputeUniformData(cmd, 0U, &ubo, sizeof(ubo));
     const Uint32 gx = (dispatch_w + kComputeGroupSize - 1U) / kComputeGroupSize;
     const Uint32 gy = (dispatch_h + kComputeGroupSize - 1U) / kComputeGroupSize;
-    SDL_DispatchGPUCompute(pass, gx, gy, 1U);
-    SDL_EndGPUComputePass(pass);
+    SDL_DispatchGPUCompute(pass.Get(), gx, gy, 1U);
 }
 
 bool DispatchMmpxComputeChain(SDL_GPUCommandBuffer* cmd, SDL_GPUComputePipeline* pipe,

@@ -3,6 +3,7 @@
 #include "calc_rules.h"
 #include "game_canonical.h"
 #include "runtime/scaling_math.h"
+#include "runtime/scaling_system.h"
 
 #include <algorithm>
 #include <array>
@@ -36,8 +37,10 @@ constexpr int kMinLevel = 1;
 constexpr int kNoAbility = 0;
 constexpr int kPackedStatBitShift = 4;
 constexpr uint8_t kPackedStatMask = 0x0F;
-/* Post-retail growth spreads the average of the final 19 retail rows over each extra level. */
-constexpr int kTailWindowRows = 19;
+/* Post-retail growth spreads the average of the final 49 retail rows (Lv 50..98) per extra level.
+ */
+constexpr int kTailWindowRows = 49;
+constexpr int kPostRetailMinHpGain = 1;
 constexpr int kTailHp = 0;
 constexpr int kTailAp = kTailHp + 1;
 constexpr int kTailPower = kTailAp + 1;
@@ -107,9 +110,9 @@ uint32_t RowExp(int character_index, int row_index, const CalcLevelRules* levels
     {
         return static_cast<uint32_t>(VanillaRow(character_index, row_index).exp);
     }
-    return runtime::detail::EvalPostTableExp(row_index, vanilla_rows, levels->past_table_exp_base,
-                                             levels->past_table_exp_step, levels->exp_ceiling,
-                                             runtime::detail::ScaleCurve::Classic);
+    return runtime::detail::EvalPostTableExp(
+        row_index, vanilla_rows, levels->past_table_exp_base, levels->past_table_exp_step,
+        levels->exp_ceiling, static_cast<runtime::detail::ScaleCurve>(levels->scaling_curve));
 }
 
 void RowGains(int character_index, int row_index, const CalcLevelRules* levels, CalcLevelGains* out)
@@ -151,6 +154,7 @@ void RowGains(int character_index, int row_index, const CalcLevelRules* levels, 
     {
         *values[i] = SpreadTailGain(tail[i], extra_level_index, tail_count);
     }
+    out->hp = std::max(out->hp, kPostRetailMinHpGain);
     out->ability = static_cast<uint8_t>(kNoAbility);
     out->extra_ability = static_cast<uint8_t>(kNoAbility);
 }

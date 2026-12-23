@@ -23,10 +23,11 @@ To translate any overlay or in-game text locally, create either:
 - a `localization/` subfolder beside your settings TOML containing any number of `*.toml` files
   (merged in sorted filename order).
 
-Enhanced polls `localization.toml`, `localization.hex`, `localization/*.toml`, and active
-`locales/<language-id>/*.toml` every 0.5 seconds (outside `--vanilla` mode). Saving a valid edit
-reloads translations and glyphs immediately without restarting. If a saved file has a syntax or
-validation error, Enhanced logs a warning and keeps the previous valid catalog active.
+Enhanced polls `localization.toml`, `localization.hex`, `localization/*.toml` (including nested
+subfolders such as `localization/dialogue/*.toml`), and active `locales/<language-id>/*.toml` every
+0.5 seconds outside `--vanilla` mode. Saving a valid edit reloads translations and glyphs
+immediately without restarting. If a saved file has a syntax or validation error, Enhanced logs a
+warning and keeps the previous valid catalog active.
 
 ## Catalog format
 
@@ -126,11 +127,15 @@ slate).
 Built-in coverage includes:
 
 - Printable ASCII (`U+0020` to `U+007E`)
-- Latin-1 Supplement and Latin Extended-A diacritics (Portuguese, Spanish, French, German, Italian,
-  Polish, Czech, Slovak, Hungarian, Romanian, Turkish, Nordic, and Baltic)
-- Cyrillic (`U+0401` to `U+045F`, Russian, Ukrainian, Belarusian, Bulgarian, and Serbian)
-- Greek (`U+0391` to `U+03C9`)
-- Common typographic and CJK punctuation
+- Complete Latin-1 Supplement (`U+00A0` to `U+00FF`, including `ª`, `º`, `¿`, `¡`, `ß`, `æ`, `ø`,
+  `¢`, `£`, `¥`, `©`, `®`, `×`, `÷`, `°`, and fractions)
+- Latin Extended-A and key Extended-B / Vietnamese glyphs (`Ăă`, `Đđ`, `Ơơ`, `Ưư`, Polish, Czech,
+  Slovak, Hungarian, Romanian, Turkish, Nordic, Baltic, and Vietnamese tonal vowels)
+- Cyrillic (`U+0401` to `U+045F` plus `Ґ`/`ґ`, covering Russian, Ukrainian `Є`/`І`/`Ї`/`Ґ`,
+  Belarusian `ў`, Bulgarian, and Serbian/Macedonian)
+- Complete Greek uppercase and lowercase (`Α` to `Ω`, `α` to `ω`)
+- Smart quotes and guillemets (`«»`, `‹›`, `“”`, `‘’`, `„`, `‚`), ellipsis (`…`), arrows, currency
+  (`€`), RPG symbols (`♥`, `♡`, `★`, `☆`, `♪`, `♫`, suits, geometric shapes), and CJK punctuation
 
 Choose the overlay font under **Display > Overlays > UI Font** (or `[display.hud] ui_font` in TOML):
 
@@ -168,9 +173,42 @@ bof3-enhanced --disc "$disc" --export-text "$HOME/bof3-translations"
 ```
 
 Choose a new directory outside any git repository or mod pack with an existing parent directory. The
-exporter writes one TOML per table with `# semantic alias prefix:` hints, alias comments for shared
-byte slots, and a `coverage.tsv` report. Keep exported disc text private; never commit or distribute
-original game text in a repository or language pack.
+exporter writes canonical `slus-00422.*.toml` files, a `coverage.tsv` report, and a modular
+translator workspace ready for `localization/`:
+
+- `ui.toml` (starter `[strings]` template for overlay UI keys)
+- `items.toml` (`[game.item]` and `[game.vital_item]`)
+- `equipment.toml` (`[game.weapon]`, `[game.armor]`, and `[game.accessory]`)
+- `abilities.toml` (`[game.ability]`)
+- `characters.toml` (`[game.character]`)
+- `enemies.toml` (`[game.enemy.<area>]`)
+- `masters.toml` (starter `[master]` template)
+- `areas.toml` (starter `[area]` template listing discovered archive stems)
+- `battle_messages.toml` (`[game.shared.<stem>.<group>]`)
+- `dialogue/<area>.toml` (`[game.dialogue.<area>]`, one file per area archive)
+- `credits.toml` (`[game.credits]`)
+
+Every modular entry includes `# source:` reference comments and `# controls:` hints whenever control
+markers such as `{WAIT}`, `{PAUSE}`, `{NL}`, `{COLOR:xx}`, `{NAME}`, `{PAGE}`, or `{END}` appear.
+Keep exported disc text private; never commit or distribute original game text in a repository or
+language pack.
+
+## Import official regional discs or PC-port text
+
+`tools/import_localization.py` uses only the Python standard library (zero Pillow dependency). It
+reads user-supplied official regional PS1/PSP disc images (`.bin`/`.iso`), extracted text dumps, or
+2001 PC-port localization files (`US`, `UK`, `DE`, `FR`, `ES`, `IT`, `JP`, `ZH-CN`, `ZH-TW`) at
+runtime, validates `version = 1` TOML rules and control-code parity against an optional reference
+export, and writes a deterministic `bof3-locale-<lang>.pk4` archive.
+
+```sh
+python3 tools/import_localization.py --source "$HOME/bof3-de-text" --region DE --lang de-DE --reference "$HOME/bof3-translations" --out "$HOME/bof3-locale-de-de.pk4"
+python3 tools/import_localization.py --source "$HOME/bof3-pc-zhcn" --region ZH-CN --font "$HOME/zh-cn.hex" --out "$HOME/bof3-locale-zh-cn.pk4"
+python3 tools/import_localization.py --source "$HOME/bof3-eu.bin" --validate-only
+```
+
+Do not commit retail disc scripts, extracted regional dumps, or PC-port text files to any
+repository. Users extract and import text strictly from copies they supply locally.
 
 ## Extract, validate, and pack with `tools/l10n_tool.py`
 

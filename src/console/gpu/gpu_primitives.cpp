@@ -1,3 +1,5 @@
+#include "console/psyq/libgpu.h"
+
 #include "gpu_tag.h"
 
 #include <cstdint>
@@ -53,107 +55,107 @@ std::uint8_t WithFlag(std::uint8_t code, std::uint8_t flag, int on)
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C"
 {
-    void SetPolyF3(void* p)
+    void SetPolyF3(POLY_F3* p)
     {
         GPUSetPrim(p, kPolyF3.words, kPolyF3.code);
     }
 
-    void SetPolyFT3(void* p)
+    void SetPolyFT3(POLY_FT3* p)
     {
         GPUSetPrim(p, kPolyFT3.words, kPolyFT3.code);
     }
 
-    void SetPolyG3(void* p)
+    void SetPolyG3(POLY_G3* p)
     {
         GPUSetPrim(p, kPolyG3.words, kPolyG3.code);
     }
 
-    void SetPolyGT3(void* p)
+    void SetPolyGT3(POLY_GT3* p)
     {
         GPUSetPrim(p, kPolyGT3.words, kPolyGT3.code);
     }
 
-    void SetPolyF4(void* p)
+    void SetPolyF4(POLY_F4* p)
     {
         GPUSetPrim(p, kPolyF4.words, kPolyF4.code);
     }
 
-    void SetPolyFT4(void* p)
+    void SetPolyFT4(POLY_FT4* p)
     {
         GPUSetPrim(p, kPolyFT4.words, kPolyFT4.code);
     }
 
-    void SetPolyG4(void* p)
+    void SetPolyG4(POLY_G4* p)
     {
         GPUSetPrim(p, kPolyG4.words, kPolyG4.code);
     }
 
-    void SetPolyGT4(void* p)
+    void SetPolyGT4(POLY_GT4* p)
     {
         GPUSetPrim(p, kPolyGT4.words, kPolyGT4.code);
     }
 
-    void SetSprt8(void* p)
+    void SetSprt8(SPRT_8* p)
     {
         GPUSetPrim(p, kSprt8.words, kSprt8.code);
     }
 
-    void SetSprt16(void* p)
+    void SetSprt16(SPRT_16* p)
     {
         GPUSetPrim(p, kSprt16.words, kSprt16.code);
     }
 
-    void SetSprt(void* p)
+    void SetSprt(SPRT* p)
     {
         GPUSetPrim(p, kSprt.words, kSprt.code);
     }
 
-    void SetTile1(void* p)
+    void SetTile1(TILE_1* p)
     {
         GPUSetPrim(p, kTile1.words, kTile1.code);
     }
 
-    void SetTile8(void* p)
+    void SetTile8(TILE_8* p)
     {
         GPUSetPrim(p, kTile8.words, kTile8.code);
     }
 
-    void SetTile16(void* p)
+    void SetTile16(TILE_16* p)
     {
         GPUSetPrim(p, kTile16.words, kTile16.code);
     }
 
-    void SetTile(void* p)
+    void SetTile(TILE* p)
     {
         GPUSetPrim(p, kTile.words, kTile.code);
     }
 
-    void SetLineF2(void* p)
+    void SetLineF2(LINE_F2* p)
     {
         GPUSetPrim(p, kLineF2.words, kLineF2.code);
     }
 
-    void SetLineG2(void* p)
+    void SetLineG2(LINE_G2* p)
     {
         GPUSetPrim(p, kLineG2.words, kLineG2.code);
     }
 
-    void SetLineF3(void* p)
+    void SetLineF3(LINE_F3* p)
     {
         GPUSetLine(p, kLineF3.words, kLineF3.code);
     }
 
-    void SetLineG3(void* p)
+    void SetLineG3(LINE_G3* p)
     {
         GPUSetLine(p, kLineG3.words, kLineG3.code);
     }
 
-    void SetLineF4(void* p)
+    void SetLineF4(LINE_F4* p)
     {
         GPUSetLine(p, kLineF4.words, kLineF4.code);
     }
 
-    void SetLineG4(void* p)
+    void SetLineG4(LINE_G4* p)
     {
         GPUSetLine(p, kLineG4.words, kLineG4.code);
     }

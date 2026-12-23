@@ -1,6 +1,6 @@
 #pragma once
 
-#include "console/pad_bits.h"
+#include "console/pad_bits.h" // IWYU pragma: export
 
 #include "base/geometry.h"
 
@@ -40,6 +40,13 @@ enum class TouchStickMode : std::uint8_t
     Analog = 1,
 };
 
+enum class TouchVisibilityState : std::uint8_t
+{
+    Visible = 0,
+    HiddenByUser = 1,
+    HiddenByExternalInput = 2,
+};
+
 struct TouchLayoutInput
 {
     core::Vec2 size{};
@@ -74,6 +81,7 @@ class TouchPadController
 {
 public:
     static constexpr std::size_t kMaxFingers = 10U;
+    static constexpr float kDefaultOpacity = 0.42F;
 
     void Configure(const TouchLayoutInput& in) noexcept;
     [[nodiscard]] bool FingerDown(std::uint64_t id, core::Vec2 position) noexcept;
@@ -82,6 +90,7 @@ public:
     void ReleaseAll() noexcept;
     void Latch() noexcept;
     void SetGamepadConnected(bool connected) noexcept;
+    void SetExternalKeyboardMouseActive(bool active) noexcept;
 
     void SetStickMode(TouchStickMode mode) noexcept { m_stick_mode = mode; }
 
@@ -91,17 +100,36 @@ public:
 
     [[nodiscard]] float BaseOpacity() const noexcept { return m_base_opacity; }
 
+    void SetAutoDim(bool enabled) noexcept;
+
+    [[nodiscard]] bool AutoDim() const noexcept { return m_auto_dim; }
+
+    [[nodiscard]] float IdleDimFactor() const noexcept { return m_idle_dim; }
+
     void TickFade(float dt_sec) noexcept;
 
-    [[nodiscard]] float EffectiveOpacity() const noexcept { return m_base_opacity * m_pad_fade; }
+    [[nodiscard]] float EffectiveOpacity() const noexcept
+    {
+        return m_base_opacity * m_pad_fade * m_idle_dim;
+    }
 
     [[nodiscard]] bool GamepadConnected() const noexcept { return m_gamepad; }
+
+    [[nodiscard]] bool ExternalInputHidden() const noexcept
+    {
+        return m_visibility == TouchVisibilityState::HiddenByExternalInput;
+    }
+
+    [[nodiscard]] TouchVisibilityState VisibilityState() const noexcept { return m_visibility; }
 
     [[nodiscard]] core::Vec2 StickOffset() const noexcept { return m_stick_offset; }
 
     [[nodiscard]] bool TakeTactilePulse() noexcept;
 
-    [[nodiscard]] bool Shown() const noexcept { return m_shown && !m_gamepad; }
+    [[nodiscard]] bool Shown() const noexcept
+    {
+        return m_visibility == TouchVisibilityState::Visible;
+    }
 
     [[nodiscard]] bool Visible(TouchControl control) const noexcept;
     [[nodiscard]] bool Pressed(TouchControl control) const noexcept;
@@ -123,6 +151,7 @@ private:
     };
 
     [[nodiscard]] bool TakeFinger(std::uint64_t id, core::Vec2 position) noexcept;
+    void SyncVisibilityState() noexcept;
     void ReleaseControls() noexcept;
     void Rebuild() noexcept;
 
@@ -137,13 +166,18 @@ private:
     psx::PadDeviceState m_held{};
     core::Vec2 m_stick_offset{};
     TouchStickMode m_stick_mode = TouchStickMode::DPad;
-    float m_base_opacity = 0.65F;
+    float m_base_opacity = kDefaultOpacity;
     float m_pad_fade = 1.0F;
+    float m_idle_sec = 0.0F;
+    float m_idle_dim = 1.0F;
+    bool m_auto_dim = true;
     std::uint32_t m_prev_active_mask = 0U;
     bool m_tactile_pulse = false;
     bool m_menu_held = false;
-    bool m_shown = true;
+    bool m_user_hidden = false;
+    bool m_external_kbd_mouse = false;
     bool m_gamepad = false;
+    TouchVisibilityState m_visibility = TouchVisibilityState::Visible;
 };
 
 } // namespace platform

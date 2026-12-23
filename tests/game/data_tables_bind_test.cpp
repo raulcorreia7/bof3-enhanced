@@ -1,4 +1,4 @@
-#include "console/cdrom/disc.h"
+#include "console/cdrom/disc_catalog.h"
 #include "game/data_tables.h"
 #include "game/field_assets.h"
 #include "game/mod_hook_table.h"

@@ -19,14 +19,14 @@ namespace ui
 {
 namespace
 {
-constexpr float kHalf = 0.5F;
+constexpr float kCanvasHalf = 0.5F;
 constexpr float kByteScale = 255.0F;
 constexpr float kOutlineFontDiv = 14.0F;
 constexpr std::uint8_t kOutlineAlpha = 215U;
 
 std::uint8_t FloatToByte(float v) noexcept
 {
-    return static_cast<std::uint8_t>((core::Clamp(v, 0.0F, 1.0F) * kByteScale) + kHalf);
+    return static_cast<std::uint8_t>((core::Clamp(v, 0.0F, 1.0F) * kByteScale) + kCanvasHalf);
 }
 
 float AnchorX(const Rect& bounds, Anchor anchor, float width, float margin) noexcept
@@ -37,7 +37,7 @@ float AnchorX(const Rect& bounds, Anchor anchor, float width, float margin) noex
     }
     if (anchor == Anchor::TopCenter || anchor == Anchor::BottomCenter)
     {
-        return bounds.x0 + ((bounds.W() - width) * kHalf);
+        return bounds.x0 + ((bounds.W() - width) * kCanvasHalf);
     }
     return bounds.x0 + margin;
 }

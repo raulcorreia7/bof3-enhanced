@@ -12,6 +12,24 @@ export type StatCurve = {
     percent: number,
 }
 
+export type DifficultyModes = {
+    read off: number,
+    read dragon_trial: number,
+    read enemy_level: number,
+}
+
+export type ScaleCurves = {
+    read classic: number,
+    read balanced: number,
+    read dynamic: number,
+    read tactical: number,
+    read overdrive: number,
+    read glass_cannon: number,
+    read arcane_surge: number,
+    read iron_vanguard: number,
+    read chaos_trial: number,
+}
+
 export type ScalingModule = {
     clamp: (value: number, min_value: number, max_value: number) -> number,
     clamp_bounds: (value: number, bounds: ScaleBounds) -> number,
@@ -20,6 +38,8 @@ export type ScalingModule = {
     clamp_stat: (value: number, max_value: number) -> number,
     linear: (level: number, curve: StatCurve) -> number,
     step_bonus: (stacks: number, per_stack: number, max_stacks: number) -> number,
+    difficulty_modes: DifficultyModes,
+    curves: ScaleCurves,
 }
 
 local function clamp(value: number, min_value: number, max_value: number): number
@@ -70,6 +90,18 @@ local Scaling: ScalingModule = {
     clamp_stat = clamp_stat,
     linear = linear,
     step_bonus = step_bonus,
+    difficulty_modes = table.freeze({ off = 0, dragon_trial = 1, enemy_level = 2 }),
+    curves = table.freeze({
+        classic = 0,
+        balanced = 1,
+        dynamic = 2,
+        tactical = 3,
+        overdrive = 4,
+        glass_cannon = 5,
+        arcane_surge = 6,
+        iron_vanguard = 7,
+        chaos_trial = 8,
+    }),
 }
 
 return table.freeze(Scaling)

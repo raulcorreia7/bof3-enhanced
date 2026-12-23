@@ -3,6 +3,7 @@
 #include "game_canonical.h"
 #include "game_limits.h"
 #include "runtime/scaling_math.h"
+#include "runtime/scaling_system.h"
 
 #include <algorithm>
 #include <array>
@@ -213,6 +214,7 @@ void LoadRetailRules(CalcRules* rules, int32_t full, int32_t hp_cap, int32_t ap_
         .ap_cap = ap_cap,
         .past_table_exp_base = kPastTableExpBaseDefault,
         .past_table_exp_step = kPastTableExpStepTuning,
+        .scaling_curve = 0,
     };
     LoadRetailScaling(rules, full, stat_cap);
     rules->regen.hp = CalcRegenRule{0, 1, kZero, kZero};
@@ -572,6 +574,7 @@ void NormalizeLevels(CalcLevelRules* lv)
     }
     lv->past_table_exp_base = std::min(lv->past_table_exp_base, kPastTableExpComponentSchemaMax);
     lv->past_table_exp_step = std::min(lv->past_table_exp_step, kPastTableExpComponentSchemaMax);
+    lv->scaling_curve = ClampI32(lv->scaling_curve, 0, runtime::detail::kMaxScaleCurve);
 }
 
 void NormalizeScalingRule(CalcScaleRule* rule)
@@ -681,7 +684,8 @@ bool ValidLevels(const CalcLevelRules& lv)
            InRange(lv.hp_cap, kHpCapSchemaMin, kStatCapSchemaMax) &&
            InRange(lv.ap_cap, kApCapSchemaMin, kStatCapSchemaMax) && lv.past_table_exp_base >= 1U &&
            lv.past_table_exp_base <= kPastTableExpComponentSchemaMax &&
-           lv.past_table_exp_step <= kPastTableExpComponentSchemaMax;
+           lv.past_table_exp_step <= kPastTableExpComponentSchemaMax &&
+           InRange(lv.scaling_curve, 0, runtime::detail::kMaxScaleCurve);
 }
 
 bool ValidScaleTerm(const CalcScaleTerm& term)

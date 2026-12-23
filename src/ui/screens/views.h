@@ -27,6 +27,7 @@ class TouchPadController;
 
 namespace runtime
 {
+struct DevRoomHUDSnapshot;
 
 inline constexpr float kNtscVBlankHz = 59.94F;
 inline constexpr float kPalVBlankHz = 50.0F;
@@ -162,6 +163,8 @@ struct HUDScene
     const runtime::DevRoomHUDSnapshot* dev_room_hud = nullptr;
 };
 
+[[nodiscard]] ui::Rect ComputeTouchSafePlayRect(const ui::Rect& safe,
+                                                const platform::TouchPadController& pad) noexcept;
 void DrawHUDScene(const ui::Canvas& c, const HUDScene& scene);
 
 }

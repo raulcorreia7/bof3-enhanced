@@ -27,6 +27,7 @@ struct ModPack
     std::vector<std::uint8_t> font_ui_bold_ttf;
     std::string ui_layout;
     std::string brightmaps;
+    std::map<std::string, std::string> brightmap_rules;
     std::string mapping;
     std::string version;
     std::string category;

@@ -3,6 +3,7 @@
 #include "base/fs.h"
 #include "base/os.h"
 #include "engine/localization.h"
+#include "engine/media/brightmap_rules.h"
 #include "engine/media/image_decode.h"
 #include "engine/pack_archive.h"
 #include "features/mods/script/manifest.h"
@@ -407,32 +408,54 @@ bool ReadTextures(const PackArchive& pack, ModPack& mod)
     return true;
 }
 
+template <typename ReadRuleFn> bool LoadBrightmapRules(ModPack& mod, ReadRuleFn&& read_rule)
+{
+    const auto refs = ExtractBrightmapRuleFiles(mod.brightmaps);
+    if (!refs)
+    {
+        return false;
+    }
+    for (const auto& ref : *refs)
+    {
+        if (!IsSafeAssetPath(ref.file))
+        {
+            return false;
+        }
+        std::string rule_text = read_rule(ref.file);
+        if (rule_text.empty())
+        {
+            return false;
+        }
+        mod.brightmap_rules.emplace(ref.file, std::move(rule_text));
+    }
+    return true;
+}
+
+bool ReadOptionalArchiveDoc(const PackArchive& pack, const std::optional<std::string>& path,
+                            std::string& out)
+{
+    if (!path)
+    {
+        return true;
+    }
+    out = ReadText(pack, *path, kDocumentLimit);
+    return !out.empty();
+}
+
 bool ReadAuxiliaryAssets(const PackArchive& pack, const modding::PackManifest& manifest,
                          ModPack& mod)
 {
-    if (manifest.ui_layout)
+    if (!ReadOptionalArchiveDoc(pack, manifest.ui_layout, mod.ui_layout) ||
+        !ReadOptionalArchiveDoc(pack, manifest.brightmaps, mod.brightmaps) ||
+        !ReadOptionalArchiveDoc(pack, manifest.mapping, mod.mapping))
     {
-        mod.ui_layout = ReadText(pack, *manifest.ui_layout, kDocumentLimit);
-        if (mod.ui_layout.empty())
-        {
-            return false;
-        }
+        return false;
     }
-    if (manifest.brightmaps)
+    if (manifest.brightmaps &&
+        !LoadBrightmapRules(mod, [&](std::string_view file)
+                            { return ReadText(pack, file, kDocumentLimit); }))
     {
-        mod.brightmaps = ReadText(pack, *manifest.brightmaps, kDocumentLimit);
-        if (mod.brightmaps.empty())
-        {
-            return false;
-        }
-    }
-    if (manifest.mapping)
-    {
-        mod.mapping = ReadText(pack, *manifest.mapping, kDocumentLimit);
-        if (mod.mapping.empty())
-        {
-            return false;
-        }
+        return false;
     }
     ReadArchiveOutlineFonts(pack, mod);
     return true;
@@ -513,11 +536,12 @@ bool HasEntry(const ModPack& mod)
 bool ReadScripts(const PackArchive& pack, ModPack& mod)
 {
     std::size_t total = 0;
-    constexpr std::string_view kPrefix = "scripts/";
+    constexpr std::string_view kScriptsPrefix = "scripts/";
     for (const auto path : pack.Files())
     {
-        if (path.starts_with(kPrefix) && path.ends_with(".luau") &&
-            !AddSource(mod, path.substr(kPrefix.size()), ReadText(pack, path, kMaxSource), total))
+        if (path.starts_with(kScriptsPrefix) && path.ends_with(".luau") &&
+            !AddSource(mod, path.substr(kScriptsPrefix.size()), ReadText(pack, path, kMaxSource),
+                       total))
         {
             return false;
         }
@@ -552,12 +576,12 @@ bool ReadThemeEntry(const PackArchive& pack, bool flagged, ModPack& mod)
 
 bool ReadLanguageEntry(const PackArchive& pack, bool flagged, ModPack& mod)
 {
-    constexpr std::string_view kPrefix = "locale-";
-    if (!mod.id.starts_with(kPrefix) || mod.id.size() == kPrefix.size())
+    constexpr std::string_view kLocalePrefix = "locale-";
+    if (!mod.id.starts_with(kLocalePrefix) || mod.id.size() == kLocalePrefix.size())
     {
         return false;
     }
-    const std::string code = mod.id.substr(kPrefix.size());
+    const std::string code = mod.id.substr(kLocalePrefix.size());
     mod.localization = ReadText(pack, "assets/localizations/" + code + ".toml",
                                 ui::Localization::kMaxCatalogBytes);
     if (!ReadPackExtraTables(pack, "assets/localizations/" + code + "/", mod.localization_tables))
@@ -796,9 +820,19 @@ bool ReadDevelopmentHybridAssets(const std::filesystem::path& path,
     mod.font_ui_bold_ttf =
         ReadFirstLooseFont(path, {"fonts/ui_bold.ttf", "fonts/ui_bold.otf",
                                   "assets/fonts/ui_bold.ttf", "assets/fonts/ui_bold.otf"});
-    return ReadLooseAsset(path, manifest.ui_layout, mod.ui_layout) &&
-           ReadLooseAsset(path, manifest.brightmaps, mod.brightmaps) &&
-           ReadLooseAsset(path, manifest.mapping, mod.mapping);
+    if (!ReadLooseAsset(path, manifest.ui_layout, mod.ui_layout) ||
+        !ReadLooseAsset(path, manifest.brightmaps, mod.brightmaps) ||
+        !ReadLooseAsset(path, manifest.mapping, mod.mapping))
+    {
+        return false;
+    }
+    if (!mod.brightmaps.empty() &&
+        !LoadBrightmapRules(mod, [&](std::string_view file)
+                            { return ReadLoose(path / file, kDocumentLimit); }))
+    {
+        return false;
+    }
+    return true;
 }
 
 bool HasDevelopmentAuxAssets(const modding::PackManifest& entry) noexcept

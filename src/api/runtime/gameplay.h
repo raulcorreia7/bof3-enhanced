@@ -37,6 +37,22 @@ inline constexpr int kFieldStepRegenPercentMax = runtime::detail::kFieldStepRege
 inline constexpr int kCombatScalingMinPercent = runtime::detail::kCombatScalingMinPercent;
 inline constexpr int kCombatScalingMaxPercent = runtime::detail::kCombatScalingMaxPercent;
 
+inline constexpr int kPostBattleRecoveryOff = 0;
+inline constexpr int kPostBattleRecoveryCleanse = 1;
+inline constexpr int kPostBattleRecoveryRevive = 2;
+inline constexpr int kPostBattleRecoveryReviveCleanse = 3;
+inline constexpr int kPostBattleRecoveryFull = 4;
+
+// Random-roll mode selected in settings. The machine layer maps it to the
+// platform RNG backend so engine code never needs the psx RNG headers.
+enum class RngMode : std::uint8_t
+{
+    Original = 0,
+    Modern = 1,
+    Lucky = 2,
+    RawModern = 3,
+};
+
 inline constexpr std::size_t kPartyEditorNameMax = 16U;
 
 struct CharacterSnapshot
@@ -91,6 +107,8 @@ struct PartyEditor
     std::string_view (*mentor_name)(int mentor_id) = nullptr;
     std::uint32_t (*read_currency)() = nullptr;
     void (*write_currency)(std::uint32_t amount) = nullptr;
+    int (*read_party_slot)(int slot) = nullptr;
+    bool (*swap_party_slot)(int slot, int char_id) = nullptr;
 };
 
 inline constexpr std::size_t kInfoPanelLines = 8U;
@@ -98,6 +116,11 @@ inline constexpr std::size_t kInfoPanelLineBytes = 64U;
 inline constexpr std::size_t kMaxSortLists = 16U;
 inline constexpr int kSortOrderNone = -1;
 inline constexpr int kMaxSortOrder = 6;
+inline constexpr int kPartyChangeOff = 0;
+inline constexpr int kPartyChangeJoined = 1;
+inline constexpr int kPartyChangeAll = 2;
+inline constexpr int kMaxPartyChangeMode = 2;
+
 inline constexpr int kFastRunSpeedMinPercent = runtime::detail::kFastRunSpeedMinPercent;
 inline constexpr int kFastRunSpeedMaxPercent = runtime::detail::kFastRunSpeedMaxPercent;
 inline constexpr int kFastRunSpeedDefaultPercent = runtime::detail::kFastRunSpeedDefaultPercent;
@@ -112,6 +135,15 @@ struct Notice
 {
     char text[kInfoPanelLineBytes]{};
 };
+
+inline constexpr int kDifficultyModeOff = runtime::detail::kDifficultyModeOff;
+inline constexpr int kDifficultyModeDragonTrial = runtime::detail::kDifficultyModeDragonTrial;
+inline constexpr int kDifficultyModeEnemyLevel = runtime::detail::kDifficultyModeEnemyLevel;
+
+inline constexpr int kDirectorOff = runtime::detail::kDirectorOff;
+inline constexpr int kDirectorGentle = runtime::detail::kDirectorGentle;
+inline constexpr int kDirectorStandard = runtime::detail::kDirectorStandard;
+inline constexpr int kDirectorAggressive = runtime::detail::kDirectorAggressive;
 
 struct CheatFrame
 {
@@ -135,10 +167,13 @@ struct CheatFrame
     int escape_rate_percent = 100;
     int rng_mode = 0;
     int scaling_curve = 0;
+    bool overdrive_scaling = false;
+    int enemy_pack_scaling = runtime::detail::kEnemyPackDefault;
+    int boss_scaling_mode = runtime::detail::kBossScalingNative;
     int max_level = runtime::detail::kMaxLevelRetail;
     int master_penalty_mode = 0;
     int master_level_mode = 0;
-    int post_battle_recovery = 0;
+    int post_battle_recovery = kPostBattleRecoveryOff;
     int battle_regen_percent = 0;
     int magic_int_scaling = 0;
     int healing_int_scaling = 0;
@@ -146,10 +181,12 @@ struct CheatFrame
     int crit_agi_scaling = 0;
     int turn_speed_scaling = 0;
     int spell_crit_percent = 0;
+    int difficulty_scaling_mode = runtime::detail::kDifficultyModeOff;
     int monster_level_scaling = 0;
     int monster_level_offset = kAreaScalingOffsetDefault;
     int monster_level_target = 0;
     int world_tier = runtime::detail::kWorldTierNeutral;
+    int dragon_trial_director = runtime::detail::kDirectorOff;
     int field_step_regen = kFieldStepRegenDefault;
     int field_step_regen_percent = kFieldStepRegenDefaultPercent;
     int ap_cost_percent = 100;
@@ -168,6 +205,8 @@ struct CheatFrame
     bool free_skill_notes = false;
     bool uncapped_damage = false;
     bool desert_compass = false;
+    bool debug_noclip = false;
+    int party_change_anywhere = kPartyChangeOff;
     std::uint32_t level_lock = 0U;
 };
 

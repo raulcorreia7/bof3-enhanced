@@ -10,9 +10,13 @@
 #include "game/formulas/calc_abilities.h"
 #include "game/hooks.h"
 #include "game/party_editor.h"
-#include "game/qol_hud.h"
+#include "game/qol/hud.h"
+#include "game/qol/qol_system.h"
+#include "game/runtime_lifecycle.h"
 
+#include "qol/party_swap.h"
 #include "runtime/scaling_math.h"
+#include "runtime/scaling_system.h"
 
 #include <algorithm>
 #include <array>
@@ -31,10 +35,11 @@ extern "C"
     void CheatSetNoEncounters(int enabled);
     void CheatRestorePartyHpAp(void);
     void CheatGrantMaxZenny(void);
-    // NOLINTNEXTLINE(readability-identifier-naming)
+    void CheatTriggerSpellCritVisual(int actor);
+    // NOLINTBEGIN(readability-identifier-naming)
     void Char_ApplyLevelUps(std::int32_t char_id);
-    // NOLINTNEXTLINE(readability-identifier-naming)
     void Char_RebuildStats(Character* record);
+    // NOLINTEND(readability-identifier-naming)
     void ApplyMessageSpeed(int multiplier);
     int ReadPartyPosition(std::int32_t* x, std::int32_t* y);
     void SetFastRun(int enabled);
@@ -55,12 +60,12 @@ struct ManagedHookCap
     {
         if (enable)
         {
-            SetHookCap(name, limit);
+            HookSystem::Caps::Set(name, limit);
             active = true;
         }
         else if (active)
         {
-            ClearHookCap(name);
+            HookSystem::Caps::Clear(name);
             active = false;
         }
     }
@@ -106,6 +111,9 @@ void FillRewardEconomyOptions(RewardOptions& out, const runtime::CheatFrame& fra
 void FillRewardScalingAndFlags(RewardOptions& out, const runtime::CheatFrame& frame) noexcept
 {
     out.scaling_curve = frame.scaling_curve;
+    out.enemy_pack_scaling = frame.enemy_pack_scaling;
+    out.boss_scaling_mode = frame.boss_scaling_mode;
+    out.overdrive_scaling = static_cast<std::uint8_t>(frame.overdrive_scaling);
     out.max_level = frame.max_level;
     out.master_penalty_mode = frame.master_penalty_mode;
     out.master_level_mode = frame.master_level_mode;
@@ -117,10 +125,12 @@ void FillRewardScalingAndFlags(RewardOptions& out, const runtime::CheatFrame& fr
     out.crit_agi_scaling = frame.crit_agi_scaling;
     out.turn_speed_scaling = frame.turn_speed_scaling;
     out.spell_crit_percent = frame.spell_crit_percent;
+    out.difficulty_scaling_mode = frame.difficulty_scaling_mode;
     out.monster_level_scaling = frame.monster_level_scaling;
     out.monster_level_offset = frame.monster_level_offset;
     out.monster_level_target = frame.monster_level_target;
     out.world_tier = frame.world_tier;
+    out.dragon_trial_director = frame.dragon_trial_director;
     out.field_step_regen = frame.field_step_regen;
     out.field_step_regen_percent = frame.field_step_regen_percent;
     out.ap_cost_percent = frame.ap_cost_percent;
@@ -136,6 +146,8 @@ void FillRewardScalingAndFlags(RewardOptions& out, const runtime::CheatFrame& fr
     out.always_sort = static_cast<std::uint8_t>(frame.always_sort);
     out.uncapped_damage = static_cast<std::uint8_t>(frame.uncapped_damage);
     out.desert_compass = static_cast<std::uint8_t>(frame.desert_compass);
+    out.debug_noclip = static_cast<std::uint8_t>(frame.debug_noclip);
+    out.party_change_anywhere = frame.party_change_anywhere;
     out.explicit_zeros = 1U;
     out.level_lock = frame.level_lock;
 }
@@ -160,12 +172,49 @@ void ApplyManagedCaps(const runtime::CheatFrame& frame)
     s_managed_caps[kCapAp].Apply(unlocked_levels, runtime::detail::kEnemyApCap);
 }
 
+void ResetGameplaySubsystems() noexcept
+{
+    CheatsReset();
+    PartyEditorReset();
+    ResetPartySwapState();
+    bof3::QolSystem::Reset();
+    ResetFeedback();
+}
+
+void ResetGameLoadedSubsystems() noexcept
+{
+    CheatsReset();
+    PartyEditorReset();
+    ResetPartySwapState();
+    QolResetTelemetry();
+}
+
+void EnsureLifecycleRegistered() noexcept
+{
+    bof3::ActiveLifecycleRegistry().Register("gameplay",
+                                             {
+                                                 .on_game_loaded = &ResetGameLoadedSubsystems,
+                                                 .on_session_reset = &ResetGameplaySubsystems,
+                                             });
+    bof3::ActiveLifecycleRegistry().Register("rewards",
+                                             {
+                                                 .on_session_reset = &Rewards_ResetRuntime,
+                                             });
+}
+
+void OnGameplayGameLoaded()
+{
+    EnsureLifecycleRegistered();
+    bof3::ActiveLifecycleRegistry().Dispatch(bof3::LifecycleEvent::GameLoaded);
+}
+
 void ApplyCheats(const runtime::CheatFrame& raw_frame)
 {
-    const runtime::CheatFrame frame = IsVanillaMode() ? runtime::CheatFrame{} : raw_frame;
+    const runtime::CheatFrame frame =
+        HookSystem::IsVanillaMode() ? runtime::CheatFrame{} : raw_frame;
     CheatSetNoEncounters((frame.no_random_encounters || frame.encounter_rate_percent <= 0) ? 1 : 0);
     SetFastRunSpeed(frame.fast_run_speed_percent);
-    SetFastRun((frame.fast_run || frame.always_run) ? 1 : 0);
+    SetFastRun(frame.fast_run ? 1 : 0);
     if (frame.restore_party)
     {
         CheatRestorePartyHpAp();
@@ -186,6 +235,7 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
     Rewards_SetAbilityCategoryFn(&AbilityScalingCategory);
     Rewards_SetAbilityInfoFn(&CalcAbilityLookup);
     Rewards_SetRebuildStatsFn(&Char_RebuildStats);
+    Rewards_SetSpellCritVisualFn(&CheatTriggerSpellCritVisual);
     Rewards_SetQueueEnemySpawnFn(
         [](std::uint16_t enemy_index, std::int32_t x, std::int32_t y)
         {
@@ -196,12 +246,14 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
                 .y = y,
             });
         });
+    EnsureLifecycleRegistered();
+    Rewards_SetGameLoadedFn(&OnGameplayGameLoaded);
     Rewards_Configure(&options);
-    SetHookHandlers(&Rewards_FilterValue, &Rewards_OnEvent);
+    HookSystem::BindSlot(HookSlot::Gameplay, &Rewards_FilterValue, &Rewards_OnEvent);
     const bool hook_level_up =
         frame.level_lock != 0U || frame.max_level > runtime::detail::kMaxLevelRetail;
-    SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(),
-                       hook_level_up ? &Rewards_HandleLevelUpFunc : nullptr);
+    HookSystem::BindFunc(Rewards_CharApplyLevelUpsFuncId(),
+                         hook_level_up ? &Rewards_HandleLevelUpFunc : nullptr);
     PartyEditorDropRegrantedAbilities();
 }
 
@@ -341,13 +393,16 @@ void ResetGameplay()
     {
         cap.Apply(false, 0);
     }
-    SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(), nullptr);
+    HookSystem::BindFunc(Rewards_CharApplyLevelUpsFuncId(), nullptr);
     SetFastRun(0);
     SetFastRunSpeed(runtime::kFastRunSpeedDefaultPercent);
-    CheatsReset();
-    PartyEditorReset();
-    QolResetTelemetry();
-    ResetFeedback();
+    EnsureLifecycleRegistered();
+    bof3::ActiveLifecycleRegistry().Dispatch(bof3::LifecycleEvent::SessionReset);
+}
+
+bool SwapPartySlot(int slot, int char_id)
+{
+    return PartyEditorSwapSlot(slot, char_id) != 0;
 }
 
 } // namespace
@@ -374,6 +429,8 @@ runtime::Gameplay GameplayServices() noexcept
                 .mentor_name = &MentorName,
                 .read_currency = &PartyEditorReadZenny,
                 .write_currency = &PartyEditorWriteZenny,
+                .read_party_slot = &PartyEditorReadSlot,
+                .swap_party_slot = &SwapPartySlot,
             },
         .read_info_panel = &ReadInfoPanel,
         .poll_notice = &PollNotice,

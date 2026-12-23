@@ -21,10 +21,12 @@ add_library(
     video/sdl/vram.cpp
     video/render_overrides.cpp
     video/shader_hot_reload.cpp
+    video/visual_fx_system.cpp
     video/weather_particles.cpp
     window/shared_library.cpp
     window/update_process.cpp
     video/software_video.cpp
+    video/widescreen.cpp
     video/sdl/touch_overlay.cpp
     input/touch_pad.cpp
     video/sdl/ui2d.cpp
@@ -71,11 +73,13 @@ target_sources(
             video/quad_geometry.h
             video/render_overrides.h
             video/shader_hot_reload.h
+            video/visual_fx_system.h
             video/weather_particles.h
             video/touch_overlay.h
             input/touch_pad.h
             video/ui2d_sdl3.h
             video/video.h
+            video/widescreen.h
 )
 target_link_libraries(
     bof3_frontend
@@ -129,19 +133,7 @@ endif()
 if(WIN32 AND NOT MSVC)
     target_compile_options(bof3_frontend PRIVATE -Wno-array-bounds)
 endif()
-if(NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-    target_precompile_headers(
-        bof3_frontend
-        PRIVATE
-            "$<$<COMPILE_LANGUAGE:CXX>:<algorithm>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<array>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<cmath>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<cstdint>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<span>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<string>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<vector>>"
-    )
-endif()
+bof3_enable_stl_pch(bof3_frontend <chrono> <cmath>)
 
 add_library(bof3_post_filters STATIC video/sdl/filters.cpp)
 target_link_libraries(
@@ -157,6 +149,7 @@ target_include_directories(bof3_post_filters PUBLIC "${PROJECT_SOURCE_DIR}/src")
 add_library(bof3_tex_upscale STATIC video/tex_upscale.cpp)
 target_link_libraries(bof3_tex_upscale PUBLIC bof3_frontend PRIVATE bof3_warnings)
 target_include_directories(bof3_tex_upscale PUBLIC "${PROJECT_SOURCE_DIR}/src")
+bof3_reuse_pch(bof3_stl_pch bof3_post_filters bof3_tex_upscale)
 
 if(BOF3_ENHANCED AND ((BOF3_PK4 AND TARGET libzip::zip) OR BOF3_ANDROID_APP))
     if(NOT TARGET libzip::zip)

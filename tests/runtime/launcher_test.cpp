@@ -1,4 +1,5 @@
 #include "../test_util.h"
+#include "base/build_info.h"
 #include "base/os.h"
 #include "launcher/config.h"
 #include "launcher/flow.h"
@@ -617,9 +618,11 @@ TEST_CASE("launcher: card decision, changelog, countdown and content presentatio
 
     runtime::CardModel card = runtime::BuildCard(snapshot, strings, true, 7);
     CHECK(card.page == runtime::Page::Available);
-    CHECK(card.actions.size() == 2U);
+    CHECK(card.actions.size() == 4U);
     CHECK(card.actions[0] == runtime::CardAction::UpdateNow);
-    CHECK(card.actions[1] == runtime::CardAction::Later);
+    CHECK(card.actions[1] == runtime::CardAction::ApplyOnNextLaunch);
+    CHECK(card.actions[2] == runtime::CardAction::SkipVersion);
+    CHECK(card.actions[3] == runtime::CardAction::Later);
     CHECK(card.title == "Enhanced 0.6.0");
     CHECK(card.versions == "0.5.0  ->  0.6.0");
     CHECK(card.notes.find("Changelog details for 0.6.0") != std::string::npos);
@@ -652,3 +655,293 @@ TEST_CASE("launcher: card decision, changelog, countdown and content presentatio
     CHECK(card.notes == "Details: download failed");
     CHECK(card.message.find("3s") != std::string::npos);
 }
+
+TEST_CASE("launcher: channel selection, CLI flags and setting aliases")
+{
+    const std::filesystem::path root = MakeTempDir("channel_cli");
+    const std::filesystem::path file = root / "bof3.toml";
+    WriteText(file, R"(
+[system.updates]
+auto_check = false
+channel = "beta"
+skipped_version = "0.8.0"
+)");
+    const runtime::LauncherSettings loaded = runtime::LoadSettings(file, {});
+    CHECK_FALSE(loaded.check_automatically);
+    CHECK(loaded.channel == "beta");
+    CHECK(loaded.skip_version == "0.8.0");
+
+    for (const std::string_view ch : {"stable", "beta", "dev"})
+    {
+        runtime::LauncherSettings cfg;
+        cfg.channel = std::string(ch);
+        runtime::ResolvedUpdateSource resolved;
+        std::string error;
+        CHECK(runtime::ResolveUpdateSource(cfg.SourceConfig(), resolved, error));
+        CHECK_FALSE(resolved.custom);
+        CHECK(resolved.channel == ch);
+    }
+
+    std::array<std::string, 5> args = {"bof3-launcher", "--check-update", "--update-on-next-launch",
+                                       "--force-update", "--update-channel=dev"};
+    std::array<char*, 5> argv = {args[0].data(), args[1].data(), args[2].data(), args[3].data(),
+                                 args[4].data()};
+    const runtime::Invocation parsed =
+        runtime::ParseInvocation(static_cast<int>(argv.size()), argv.data());
+    CHECK(parsed.cli_error.empty());
+    CHECK(parsed.check_update_cli);
+    CHECK(parsed.update_on_next_launch_cli);
+    CHECK(parsed.force_update_cli);
+    CHECK(parsed.settings.force_update);
+    CHECK(parsed.settings.channel == "dev");
+
+    std::array<std::string, 2> bad_args = {"bof3-launcher", "--update-channel=bogus"};
+    std::array<char*, 2> bad_argv = {bad_args[0].data(), bad_args[1].data()};
+    const runtime::Invocation rejected =
+        runtime::ParseInvocation(static_cast<int>(bad_argv.size()), bad_argv.data());
+    CHECK_FALSE(rejected.cli_error.empty());
+
+    // Beta/dev feed selection skips draft releases and prefers prerelease for beta.
+    const std::string array_json =
+        R"([{"tag_name":"v2.0.0-draft","draft":true,"prerelease":true},)"
+        R"({"tag_name":"v1.9.0","draft":false,"prerelease":false},)"
+        R"({"tag_name":"v2.0.0-beta.1","draft":false,"prerelease":true}])";
+    const auto array_fetch = [&array_json](std::string_view, std::size_t)
+    {
+        const auto* ptr = reinterpret_cast<const std::byte*>(array_json.data());
+        return runtime::UpdateFetchResult{
+            .ok = true, .body = {ptr, ptr + array_json.size()}, .error = {}};
+    };
+    runtime::UpdateSourceConfig beta_cfg;
+    beta_cfg.channel = "beta";
+    const runtime::UpdateCheck beta_check =
+        runtime::CheckForUpdateWithSourceAndFetcher(beta_cfg, array_fetch, "1.0.0");
+    CHECK(beta_check.ok);
+    CHECK(beta_check.latest_version == "2.0.0-beta.1");
+
+    runtime::UpdateSourceConfig dev_cfg;
+    dev_cfg.channel = "dev";
+    const runtime::UpdateCheck dev_check =
+        runtime::CheckForUpdateWithSourceAndFetcher(dev_cfg, array_fetch, "1.0.0");
+    CHECK(dev_check.ok);
+    CHECK(dev_check.latest_version == "1.9.0");
+
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("updater: pending update manifest roundtrip, validation and rollback cleanup")
+{
+    const std::filesystem::path root = MakeTempDir("pending_manifest");
+    const std::filesystem::path install = root / "game";
+    const std::filesystem::path staging = root / "game.update-staging";
+    const std::filesystem::path backup = root / "game.previous";
+    const std::filesystem::path data = root / "data";
+    const std::string exe = std::string(runtime::ReleaseExecutableName());
+    const std::string valid_sha(64U, 'a');
+
+    WriteText(install / exe, "v1-binary");
+    WriteText(install / "saves/slot1.sav", "save-data");
+    WriteText(staging / exe, "v2-binary");
+    WriteText(staging / "notes.txt", "v2-notes");
+
+    runtime::PendingUpdateManifest manifest;
+    manifest.version = "2.0.0";
+    manifest.tag = "v2.0.0";
+    manifest.staging_dir = staging;
+    manifest.backup_dir = backup;
+    manifest.archive_sha256 = valid_sha;
+    manifest.apply_on_next_launch = true;
+    manifest.forced = true;
+    manifest.channel = "beta";
+
+    std::string error;
+    CHECK(runtime::WritePendingUpdate(data, manifest, error));
+    CHECK(std::filesystem::exists(runtime::PendingUpdatePath(data)));
+
+    runtime::PendingUpdateManifest loaded;
+    CHECK(runtime::ReadPendingUpdate(data, loaded, error));
+    CHECK(loaded.version == "2.0.0");
+    CHECK(loaded.tag == "v2.0.0");
+    CHECK(loaded.staging_dir == staging);
+    CHECK(loaded.backup_dir == backup);
+    CHECK(loaded.archive_sha256 == valid_sha);
+    CHECK(loaded.apply_on_next_launch);
+    CHECK(loaded.forced);
+    CHECK(loaded.channel == "beta");
+    CHECK(runtime::ValidatePendingUpdate(loaded, install, error));
+
+    const runtime::PendingApplyResult applied = runtime::ApplyPendingUpdateIfPresent(data, install);
+    CHECK(applied.status == runtime::PendingApplyStatus::Applied);
+    CHECK(applied.version == "2.0.0");
+    CHECK_FALSE(std::filesystem::exists(runtime::PendingUpdatePath(data)));
+    CHECK(ReadText(install / exe) == "v2-binary");
+    CHECK(ReadText(backup / exe) == "v1-binary");
+
+    // Corrupted staging (empty executable) must clean staging, restore backup if install broken,
+    // and clear marker.
+    const std::filesystem::path bad_staging = root / "bad.update-staging";
+    WriteText(bad_staging / exe, "");
+    manifest.staging_dir = bad_staging;
+    manifest.version = "2.1.0";
+    CHECK(runtime::WritePendingUpdate(data, manifest, error));
+    CHECK_FALSE(runtime::ValidatePendingUpdate(manifest, install, error));
+
+    std::filesystem::remove(install / exe);
+    const runtime::PendingApplyResult cleaned = runtime::ApplyPendingUpdateIfPresent(data, install);
+    CHECK(cleaned.status == runtime::PendingApplyStatus::InvalidCleaned);
+    CHECK_FALSE(std::filesystem::exists(runtime::PendingUpdatePath(data)));
+    CHECK_FALSE(std::filesystem::exists(bad_staging));
+    CHECK(ReadText(install / exe) == "v1-binary");
+
+    // Invalid SHA-256 digest is rejected.
+    manifest.staging_dir = staging;
+    manifest.archive_sha256 = "not-a-sha";
+    CHECK_FALSE(runtime::WritePendingUpdate(data, manifest, error));
+
+    // Malformed marker is cleaned on startup.
+    WriteText(runtime::PendingUpdatePath(data), "not = [valid toml");
+    const runtime::PendingApplyResult malformed =
+        runtime::ApplyPendingUpdateIfPresent(data, install);
+    CHECK(malformed.status == runtime::PendingApplyStatus::InvalidCleaned);
+    CHECK_FALSE(std::filesystem::exists(runtime::PendingUpdatePath(data)));
+
+    std::filesystem::remove_all(root);
+}
+
+#if !CORE_PLATFORM_WINDOWS
+TEST_CASE("launcher: stage for next launch, skip version, force update on current version")
+{
+    const std::filesystem::path root = MakeTempDir("next_launch_force");
+    const std::filesystem::path install = root / "game";
+    const std::filesystem::path config_dir = root / "config";
+    const std::filesystem::path settings_file = config_dir / "bof3.toml";
+    const std::string exe = std::string(runtime::ReleaseExecutableName());
+    const std::string current_ver(runtime::GetBuildInfo().version);
+    WriteText(install / exe, "current-binary");
+    WriteText(install / "saves/keep.sav", "keep-save");
+
+    const std::filesystem::path payload_root = root / "payload";
+    WriteText(payload_root / "pkg" / exe, "staged-binary");
+    const std::string target = runtime::UpdateTargetTriple();
+    const std::string next_ver = "9.8.7";
+    const std::string next_asset = runtime::ReleaseAssetName(next_ver, target);
+    const std::filesystem::path next_archive = root / next_asset;
+    CHECK(CreateTarArchive(next_archive, payload_root));
+    const std::string next_sha = SHA256File(next_archive);
+
+    const std::string cur_asset = runtime::ReleaseAssetName(current_ver, target);
+    const std::filesystem::path cur_archive = root / cur_asset;
+    CHECK(CreateTarArchive(cur_archive, payload_root));
+    const std::string cur_sha = SHA256File(cur_archive);
+
+    const std::filesystem::path fake = root / "fake-curl.sh";
+    WriteText(fake,
+              std::format("#!/bin/sh\n"
+                          "url=\"\"\n"
+                          "for arg in \"$@\"; do url=\"$arg\"; done\n"
+                          "emit() {{ printf 'HTTP/1.1 200 OK\\r\\nContent-Length: %s\\r\\n\\r\\n' "
+                          "\"$(wc -c < \"$1\")\"; cat \"$1\"; }}\n"
+                          "case \"$url\" in\n"
+                          "  */releases/latest) emit '{}' ;;\n"
+                          "  */SHA256SUMS.txt) emit '{}' ;;\n"
+                          "  *{}*) emit '{}' ;;\n"
+                          "  *) emit '{}' ;;\n"
+                          "esac\n",
+                          (root / "release.json").string(), (root / "sums.txt").string(), cur_asset,
+                          cur_archive.string(), next_archive.string()));
+    std::filesystem::permissions(fake, std::filesystem::perms::owner_all,
+                                 std::filesystem::perm_options::replace);
+    WriteText(
+        root / "release.json",
+        std::format(
+            R"({{"tag_name":"v{}","name":"Enhanced {}","body":"Next launch build.","assets":[{{"name":"{}","size":{}}}]}})",
+            next_ver, next_ver, next_asset, std::filesystem::file_size(next_archive)));
+    WriteText(root / "sums.txt",
+              std::format("{}  {}\n{}  {}\n", next_sha, next_asset, cur_sha, cur_asset));
+
+    const char* previous_curl = std::getenv("BOF3_CURL");
+    const std::string saved_curl = previous_curl != nullptr ? previous_curl : "";
+    const bool had_curl = previous_curl != nullptr;
+    CHECK(SDL_setenv_unsafe("BOF3_CURL", fake.c_str(), 1) == 0);
+
+    runtime::Invocation inv;
+    inv.install_dir = install;
+    inv.game_executable = install / exe;
+    inv.launcher_executable = fake;
+    inv.settings_file = settings_file;
+    inv.settings.config_file = settings_file;
+    inv.settings.check_automatically = true;
+
+    // 1. Check -> Stage for next launch (does NOT modify install yet).
+    runtime::UpdateSession stage_session(inv);
+    stage_session.StartCheck();
+    CHECK(WaitFor(stage_session, [](const runtime::SessionSnapshot& s)
+                  { return s.phase != runtime::Phase::Checking; }));
+    CHECK(stage_session.Snapshot().phase == runtime::Phase::UpdateAvailable);
+    stage_session.ApplyOnNextLaunch();
+    CHECK(WaitFor(
+        stage_session, [](const runtime::SessionSnapshot& s)
+        { return s.phase == runtime::Phase::Launching || s.phase == runtime::Phase::Failed; }));
+    CHECK(stage_session.Snapshot().phase == runtime::Phase::Launching);
+    CHECK(stage_session.Snapshot().staged_for_next_launch);
+    CHECK(ReadText(install / exe) == "current-binary");
+    CHECK(std::filesystem::exists(runtime::PendingUpdatePath(config_dir)));
+
+    // 2. Next launch validates & applies atomically.
+    const runtime::PendingApplyResult applied =
+        runtime::ApplyPendingUpdateIfPresent(config_dir, install);
+    CHECK(applied.status == runtime::PendingApplyStatus::Applied);
+    CHECK(ReadText(install / exe) == "staged-binary");
+    CHECK(ReadText(install / "saves/keep.sav") == "keep-save");
+    CHECK_FALSE(std::filesystem::exists(runtime::PendingUpdatePath(config_dir)));
+
+    // 3. Skip version persists and suppresses subsequent checks.
+    runtime::UpdateSession skip_session(inv);
+    skip_session.StartCheck();
+    CHECK(WaitFor(skip_session, [](const runtime::SessionSnapshot& s)
+                  { return s.phase != runtime::Phase::Checking; }));
+    CHECK(skip_session.Snapshot().phase == runtime::Phase::UpdateAvailable);
+    skip_session.SkipVersion();
+    const runtime::LauncherSettings after_skip = runtime::LoadSettings(settings_file, {});
+    CHECK(after_skip.skip_version == next_ver);
+    inv.settings.skip_version = after_skip.skip_version;
+
+    runtime::UpdateSession suppressed(inv);
+    suppressed.StartCheck();
+    CHECK(WaitFor(suppressed, [](const runtime::SessionSnapshot& s)
+                  { return s.phase != runtime::Phase::Checking; }));
+    CHECK(suppressed.Snapshot().phase == runtime::Phase::UpToDate);
+
+    // 4. Force update on current version (latest == current) still downloads and verifies.
+    WriteText(
+        root / "release.json",
+        std::format(
+            R"({{"tag_name":"v{}","name":"Current {}","body":"Repair.","assets":[{{"name":"{}","size":{}}}]}})",
+            current_ver, current_ver, cur_asset, std::filesystem::file_size(cur_archive)));
+    WriteText(install / exe, "corrupted-binary");
+    runtime::Invocation force_inv = inv;
+    force_inv.settings.force_update = true;
+    runtime::UpdateSession force_session(force_inv);
+    force_session.StartCheck();
+    CHECK(WaitFor(force_session, [](const runtime::SessionSnapshot& s)
+                  { return s.phase != runtime::Phase::Checking; }));
+    CHECK(force_session.Snapshot().phase == runtime::Phase::UpdateAvailable);
+    CHECK(force_session.Snapshot().forced);
+    force_session.StartUpdate();
+    CHECK(WaitFor(
+        force_session, [](const runtime::SessionSnapshot& s)
+        { return s.phase == runtime::Phase::Launching || s.phase == runtime::Phase::Failed; }));
+    CHECK(force_session.Snapshot().phase == runtime::Phase::Launching);
+    CHECK(ReadText(install / exe) == "staged-binary");
+
+    if (had_curl)
+    {
+        (void)SDL_setenv_unsafe("BOF3_CURL", saved_curl.c_str(), 1);
+    }
+    else
+    {
+        (void)SDL_unsetenv_unsafe("BOF3_CURL");
+    }
+    std::filesystem::remove_all(root);
+}
+#endif

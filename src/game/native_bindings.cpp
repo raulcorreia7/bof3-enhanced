@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <utility>
 
 extern "C"
@@ -48,8 +49,11 @@ extern "C"
 #include <engine/sys/boot/boot.h>
 #include <engine/ui/menu/menu.h>
 #include <engine/ui/text/text.h>
+#include <game/ability.h>
 #include <game/character.h>
+#include <game/encoding.h>
 #include <game/item.h>
+#include <game/records.h>
 #include <hooks/runtime.h>
 #include <libgpu.h>
 #include <libgte.h>
@@ -63,6 +67,7 @@ extern "C"
 #include <scenario/state.h>
 
     uint32_t NativeActiveBattleMagicModuleID(void);
+    uint16_t NativeActiveBattleMagicAbilityID(void);
 
     constexpr unsigned kNibbleBits = 4U;
     constexpr std::size_t kSetupConditionBytes = 3U;
@@ -489,59 +494,106 @@ extern "C"
         kBmagicTempest = 0x1BCU, // magic223
     };
 
+    static constexpr std::array<uint32_t, 30> kNonLuminousBattleMagicModules = {
+        // Targeting, scanning, mental, status, and taunt effects.
+        kBmagicDreamBreath,
+        kBmagicIdentify,
+        kBmagicInfluence,
+        kBmagicSilence,
+        kBmagicSleep,
+        kBmagicHypnotize,
+        kBmagicNoting,
+        kBmagicIntimidate,
+        // Poison, gas, spores, and sticky/slowing effects.
+        kBmagicChlorine,
+        kBmagicPollen,
+        kBmagicMolasses,
+        kBmagicVenom,
+        // Non-emitting wind and water effects.
+        kBmagicTornado,
+        kBmagicTsunami,
+        kBmagicCyclone,
+        kBmagicTyphoon,
+        kBmagicTempest,
+        // Darkness, shadow, curse, and death effects.
+        kBmagicEvilEye,
+        kBmagicSuddenDeath,
+        kBmagicDeath,
+        kBmagicShadowBreath,
+        kBmagicDoomBreath,
+        kBmagicGloom,
+        // Physical strikes and stances.
+        kBmagicSnap,
+        kBmagicDisembowel,
+        kBmagicBonebreak,
+        kBmagicCounter,
+        kBmagicUtmostAttack,
+        kBmagicMightyChop,
+        kBmagicTimedBlow,
+    };
+
     static bool IsNonLuminousBattleMagicModule(uint32_t module_id)
     {
-        switch (module_id)
+        const std::span<const uint32_t> table{kNonLuminousBattleMagicModules};
+        return std::ranges::find(table, module_id) != table.end();
+    }
+
+    static bool ValidBattleScreenPos(int16_t x, int16_t y) noexcept
+    {
+        constexpr int16_t kMinBattleScreenX = -64;
+        constexpr int16_t kMaxBattleScreenX = 384;
+        constexpr int16_t kMaxBattleScreenY = 260;
+        return (x != 0 || y != 0) && x > kMinBattleScreenX && x < kMaxBattleScreenX && y > 0 &&
+               y < kMaxBattleScreenY;
+    }
+
+    static bool IsFieldEnvironmentPaused() noexcept
+    {
+        if (g_GameMode != GAME_MODE_FIELD)
         {
-        // Targeting, scanning, mental, status, and taunt effects.
-        case kBmagicDreamBreath:
-        case kBmagicIdentify:
-        case kBmagicInfluence:
-        case kBmagicSilence:
-        case kBmagicSleep:
-        case kBmagicHypnotize:
-        case kBmagicNoting:
-        case kBmagicIntimidate:
-        // Poison, gas, spores, and sticky/slowing effects.
-        case kBmagicChlorine:
-        case kBmagicPollen:
-        case kBmagicMolasses:
-        case kBmagicVenom:
-        // Non-emitting wind and water effects.
-        case kBmagicTornado:
-        case kBmagicTsunami:
-        case kBmagicCyclone:
-        case kBmagicTyphoon:
-        case kBmagicTempest:
-        // Darkness, shadow, curse, and death effects.
-        case kBmagicEvilEye:
-        case kBmagicSuddenDeath:
-        case kBmagicDeath:
-        case kBmagicShadowBreath:
-        case kBmagicDoomBreath:
-        case kBmagicGloom:
-        // Physical strikes and stances.
-        case kBmagicSnap:
-        case kBmagicDisembowel:
-        case kBmagicBonebreak:
-        case kBmagicCounter:
-        case kBmagicUtmostAttack:
-        case kBmagicMightyChop:
-        case kBmagicTimedBlow:
             return true;
-        default:
-            return false;
         }
+        return ((g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) != 0) ||
+               ((g_Game.walk_flags &
+                 (AREA_WALK_MENU_ACTIVE | AREA_WALK_TRANSITION | AREA_WALK_MAP_LOADING)) != 0);
+    }
+
+    static bool IsAnyPartyMemberPoisoned() noexcept
+    {
+        return std::ranges::any_of(g_Game.members,
+                                   [](const PartyMember& pm)
+                                   {
+                                       return (pm.header.flags & PARTY_MEMBER_FLAG_OCCUPIED) !=
+                                                  0U &&
+                                              (pm.chr.status & STATUS_KO) == 0U &&
+                                              (pm.chr.status & STATUS_POISONED) != 0U;
+                                   });
+    }
+
+    static void PopulateFieldLeaderAura(FieldEnvironment* environment) noexcept
+    {
+        constexpr uint8_t kChrysmOrPoisonHint = 3U;
+        const bool poisoned = IsAnyPartyMemberPoisoned();
+        const bool chrysm_room = (environment->flags & SceneEnvFlagChrysm) != 0U;
+        if (!poisoned && !chrysm_room)
+        {
+            return;
+        }
+        environment->combatants[0] = {
+            .screen_x = environment->foot_x,
+            .screen_y = environment->foot_y,
+            .status_flags = poisoned ? static_cast<uint16_t>(STATUS_POISONED) : uint16_t{0U},
+            .aura_flags =
+                static_cast<uint8_t>(SceneAuraActive | (poisoned ? 0U : SceneAuraStatBuff)),
+            .form_or_stat_hint = kChrysmOrPoisonHint,
+        };
+        environment->combatant_count = 1U;
     }
 
     static const void* PopulateFieldEnvironment(FieldEnvironment* environment, int world_menu_fade)
     {
         const PartyMember* leader = &g_Game.members[0];
-        const int is_field = g_GameMode == GAME_MODE_FIELD;
-        const int paused =
-            !is_field || ((g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) != 0) ||
-            ((g_Game.walk_flags &
-              (AREA_WALK_MENU_ACTIVE | AREA_WALK_TRANSITION | AREA_WALK_MAP_LOADING)) != 0);
+        const int paused = IsFieldEnvironmentPaused();
         environment->region = FieldRegion();
         environment->frame = g_FrameCount;
         environment->active_bmagic_id = 0U;
@@ -553,9 +605,253 @@ extern "C"
         }
         environment->foot_x = leader->screen_x.signed_value;
         environment->foot_y = leader->screen_y.signed_value;
-        environment->walking = is_field && leader->header.mode == 1 && leader->header.step == 2 &&
-                               leader->u.field.mode.unsigned_value == 1 && !paused;
+        environment->walking = !paused && leader->header.mode == 1 && leader->header.step == 2 &&
+                               leader->u.field.mode.unsigned_value == 1;
+        environment->combatant_count = 0U;
+        if (!paused && ValidBattleScreenPos(environment->foot_x, environment->foot_y))
+        {
+            PopulateFieldLeaderAura(environment);
+        }
         return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
+    }
+
+    static uint8_t ComputeBattlerFormAura(uint8_t slot, uint32_t action_flags,
+                                          uint8_t& out_hint) noexcept
+    {
+        constexpr unsigned kMaxDragonFormHint = 24U;
+        constexpr uint8_t kWeretigerHint = 25U;
+        if ((action_flags & BATTLER_ACTION_DRAGON_FORM) != 0U)
+        {
+            out_hint =
+                static_cast<uint8_t>(std::min<unsigned>(g_Battle.dragon_form, kMaxDragonFormHint));
+            return SceneAuraDragonForm;
+        }
+        if (slot < BATTLE_PARTY_CHARACTERS_COUNT &&
+            g_Game.members[slot].chr.character_id == CHAR_ID_REI &&
+            (action_flags & (BATTLER_ACTION_CHARGING | BATTLER_ACTION_DRAGON_FORM_BERSERK)) != 0U)
+        {
+            out_hint = kWeretigerHint;
+            return SceneAuraWeretiger;
+        }
+        return 0U;
+    }
+
+    static uint8_t ComputeBattlerStatAura(const s8* stat_mults, uint8_t& out_hint) noexcept
+    {
+        constexpr uint8_t kStatMultiplierCount = 7U;
+        uint8_t aura = 0U;
+        s8 best_buff = 0;
+        uint8_t best_stat = 0U;
+        for (uint8_t k = 0U; k < kStatMultiplierCount; ++k)
+        {
+            if (stat_mults[k] > best_buff)
+            {
+                best_buff = stat_mults[k];
+                best_stat = k;
+                aura |= SceneAuraStatBuff;
+            }
+            else if (stat_mults[k] < 0)
+            {
+                aura |= SceneAuraStatDebuff;
+            }
+        }
+        if (out_hint == 0U && best_buff > 0)
+        {
+            out_hint = best_stat;
+        }
+        return aura;
+    }
+
+    static uint8_t ComputeBattlerAuraFlags(uint8_t slot, uint32_t action_flags,
+                                           uint32_t damage_flags, uint8_t focus_cnt,
+                                           uint8_t med_cnt, const s8* stat_mults,
+                                           uint8_t& out_hint) noexcept
+    {
+        constexpr uint8_t kExamineHint = 10U;
+        constexpr uint8_t kLearningHint = 11U;
+        out_hint = 0U;
+        auto aura = static_cast<uint8_t>(SceneAuraActive |
+                                         ComputeBattlerFormAura(slot, action_flags, out_hint));
+        if ((damage_flags & (BATTLER_DAMAGE_IMMUNE | BATTLER_DAMAGE_DEFENDING)) != 0U ||
+            (action_flags & BATTLER_ACTION_DAMAGE_HALVED) != 0U)
+        {
+            aura |= SceneAuraWardBarrier;
+        }
+        const bool has_stance =
+            focus_cnt > 0U || med_cnt > 0U ||
+            (action_flags & (BATTLER_ACTION_POWER_BOOST | BATTLER_ACTION_MEDITATION |
+                             BATTLER_ACTION_CHARGING | BATTLER_ACTION_ALWAYS_HITS)) != 0U ||
+            (damage_flags &
+             (BATTLER_DAMAGE_REPRISAL | BATTLER_DAMAGE_EXAMINING | BATTLER_DAMAGE_LEARNING)) != 0U;
+        if (has_stance)
+        {
+            aura |= SceneAuraStanceFocus;
+            if (out_hint == 0U &&
+                (damage_flags & (BATTLER_DAMAGE_EXAMINING | BATTLER_DAMAGE_LEARNING)) != 0U)
+            {
+                out_hint =
+                    (damage_flags & BATTLER_DAMAGE_LEARNING) != 0U ? kLearningHint : kExamineHint;
+            }
+        }
+        if ((action_flags & (BATTLER_ACTION_FIRE_RESIST_ZERO | BATTLER_ACTION_HOLY_RESIST_ZERO)) !=
+            0U)
+        {
+            aura |= SceneAuraVulnCurse;
+        }
+        aura |= ComputeBattlerStatAura(stat_mults, out_hint);
+        return aura;
+    }
+
+    static bool IsActivePartyCombatant(const PartyMember& pm) noexcept
+    {
+        return (pm.header.flags & PARTY_MEMBER_FLAG_OCCUPIED) != 0U &&
+               (pm.chr.status & STATUS_KO) == 0U &&
+               ValidBattleScreenPos(pm.screen_x.signed_value, pm.screen_y.signed_value);
+    }
+
+    static bool IsActiveEnemyCombatant(const EnemyBattler& eb) noexcept
+    {
+        return (eb.header.flags & ACTOR_FLAG_IN_USE) != 0U && eb.type != GAME_NONE &&
+               (eb.status & STATUS_KO) == 0U && ValidBattleScreenPos(eb.screen_x, eb.screen_y);
+    }
+
+    static void PopulateBattleCombatants(FieldEnvironment* environment) noexcept
+    {
+        constexpr int kPartyStatSlotCount = 8;
+        uint8_t out_count = 0U;
+        for (uint8_t i = 0U; i < BATTLE_PARTY_CHARACTERS_COUNT; ++i)
+        {
+            const PartyMember& pm = g_Game.members[i];
+            if (!IsActivePartyCombatant(pm))
+            {
+                continue;
+            }
+            s8 mults[kPartyStatSlotCount]{};
+            for (int k = 0; k < kPartyStatSlotCount; ++k)
+            {
+                mults[k] = static_cast<s8>(pm.status.stat_multipliers[k]);
+            }
+            uint8_t hint = 0U;
+            const uint8_t aura = ComputeBattlerAuraFlags(
+                i, pm.u.turn.action_flags.value, pm.u.turn.damage_flags.value, pm.focus_counter,
+                pm.meditation_counter, mults, hint);
+            environment->combatants[out_count++] = {
+                .screen_x = pm.screen_x.signed_value,
+                .screen_y = pm.screen_y.signed_value,
+                .status_flags = pm.chr.status,
+                .aura_flags = aura,
+                .form_or_stat_hint = static_cast<uint8_t>(hint & SceneCombatantHintMask),
+            };
+        }
+        for (uint8_t i = 0U; i < BATTLE_ENEMY_SLOT_COUNT && out_count < SCENE_MAX_BATTLE_COMBATANTS;
+             ++i)
+        {
+            const EnemyBattler& eb = g_BattleEnemyBattlers[i];
+            if (!IsActiveEnemyCombatant(eb))
+            {
+                continue;
+            }
+            uint8_t hint = 0U;
+            const uint8_t aura = ComputeBattlerAuraFlags(
+                static_cast<uint8_t>(i + BATTLE_PARTY_CHARACTERS_COUNT), eb.turn.action_flags.value,
+                eb.turn.damage_flags.value, eb.focus_counter, eb.meditation_counter,
+                eb.stat_multipliers, hint);
+            environment->combatants[out_count++] = {
+                .screen_x = eb.screen_x,
+                .screen_y = eb.screen_y,
+                .status_flags = eb.status,
+                .aura_flags = aura,
+                .form_or_stat_hint =
+                    static_cast<uint8_t>((hint & SceneCombatantHintMask) | SceneCombatantEnemyFlag),
+            };
+        }
+        environment->combatant_count = out_count;
+    }
+
+    static uint16_t ResolveActiveAbilityId(uint32_t active_bmagic) noexcept
+    {
+        if (g_Battle.action_type == BATTLE_ACTION_ABILITY && g_Battle.action_id < ABILITY_COUNT)
+        {
+            return static_cast<uint16_t>(g_Battle.action_id);
+        }
+        return active_bmagic != 0U ? NativeActiveBattleMagicAbilityID() : 0U;
+    }
+
+    static uint16_t ResolveActiveElementMask(uint16_t active_ability_id) noexcept
+    {
+        if (active_ability_id != 0U && active_ability_id < ABILITY_COUNT)
+        {
+            const volatile Ability& ab = g_Abilities[active_ability_id];
+            const uint32_t death_bit = (ab.ability_flags & ABILITY_ELEMENT_DEATH) != 0
+                                           ? static_cast<uint32_t>(ELEM_DEATH)
+                                           : 0U;
+            return static_cast<uint16_t>(static_cast<uint32_t>(ab.element) | death_bit);
+        }
+        if (g_Battle.action_type == BATTLE_ACTION_ATTACK &&
+            g_Battle.active_battler < BATTLE_PARTY_CHARACTERS_COUNT)
+        {
+            const uint8_t wid = g_Game.members[g_Battle.active_battler].chr.equip.weapon;
+            if (wid < WEAPON_COUNT)
+            {
+                return static_cast<uint16_t>(g_Weapons[wid].element);
+            }
+        }
+        return 0U;
+    }
+
+    static void SumActiveCombatantCoords(bool targets_enemies, int& sum_x, int& sum_y,
+                                         int& count) noexcept
+    {
+        if (targets_enemies)
+        {
+            for (const EnemyBattler& eb : g_BattleEnemyBattlers)
+            {
+                if (IsActiveEnemyCombatant(eb))
+                {
+                    sum_x += eb.screen_x;
+                    sum_y += eb.screen_y;
+                    ++count;
+                }
+            }
+            return;
+        }
+        for (const PartyMember& pm : g_Game.members)
+        {
+            if (IsActivePartyCombatant(pm))
+            {
+                sum_x += pm.screen_x.signed_value;
+                sum_y += pm.screen_y.signed_value;
+                ++count;
+            }
+        }
+    }
+
+    static void PopulateAoeTargetCentroid(FieldEnvironment* environment) noexcept
+    {
+        if (environment->active_ability_id == 0U || environment->active_ability_id >= ABILITY_COUNT)
+        {
+            return;
+        }
+        const volatile Ability& ab = g_Abilities[environment->active_ability_id];
+        if ((ab.targeting_flags & ABILITY_TARGET_FLAG_ALL) == 0U ||
+            ValidBattleScreenPos(environment->target_actor_x, environment->target_actor_y))
+        {
+            return;
+        }
+        const bool actor_is_party = g_Battle.active_battler < BATTLE_PARTY_CHARACTERS_COUNT;
+        const bool targets_enemies = ((ab.targeting_flags & ABILITY_TARGET_FLAG_OPPONENT) != 0U)
+                                         ? actor_is_party
+                                         : !actor_is_party;
+        int sum_x = 0;
+        int sum_y = 0;
+        int count = 0;
+        SumActiveCombatantCoords(targets_enemies, sum_x, sum_y, count);
+        if (count > 0)
+        {
+            environment->target_actor_x = static_cast<int16_t>(sum_x / count);
+            environment->target_actor_y = static_cast<int16_t>(sum_y / count);
+            environment->battle_visual_flags |= SceneBattleVisTargetActor;
+        }
     }
 
     static const void* PopulateBattleEnvironment(FieldEnvironment* environment)
@@ -568,10 +864,39 @@ extern "C"
                                            ? NativeActiveBattleMagicModuleID()
                                            : 0U;
         environment->active_bmagic_id = static_cast<uint16_t>(active_bmagic);
-        if (active_bmagic != 0U && IsNonLuminousBattleMagicModule(active_bmagic))
+        environment->active_actor_x = g_Battle.active_screen_x;
+        environment->active_actor_y = g_Battle.active_screen_y;
+        environment->target_actor_x = g_Battle.target_screen_x;
+        environment->target_actor_y = g_Battle.target_screen_y;
+        environment->active_ability_id = ResolveActiveAbilityId(active_bmagic);
+        environment->active_element_mask = ResolveActiveElementMask(environment->active_ability_id);
+        uint8_t vis_flags = 0U;
+        if (ValidBattleScreenPos(g_Battle.active_screen_x, g_Battle.active_screen_y))
         {
-            environment->flags |= SceneEnvFlagNoEffectLight;
+            vis_flags |= SceneBattleVisActiveActor;
         }
+        if (ValidBattleScreenPos(g_Battle.target_screen_x, g_Battle.target_screen_y))
+        {
+            vis_flags |= SceneBattleVisTargetActor;
+        }
+        if (g_Battle.boss_flags != 0U || g_Battle.boss_event_hook != nullptr)
+        {
+            vis_flags |= SceneBattleVisBoss;
+        }
+        if (active_bmagic != 0U)
+        {
+            if (IsNonLuminousBattleMagicModule(active_bmagic))
+            {
+                environment->flags |= SceneEnvFlagNoEffectLight;
+            }
+            else
+            {
+                vis_flags |= SceneBattleVisSpellActive;
+            }
+        }
+        environment->battle_visual_flags = vis_flags;
+        PopulateBattleCombatants(environment);
+        PopulateAoeTargetCentroid(environment);
         return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
     }
 
@@ -589,34 +914,64 @@ extern "C"
         return true;
     }
 
+    static bool IsWorldBackdropRoot(const void* root)
+    {
+        return g_SysThreads[0].entry == Game_UpdateMain && g_GfxCurrentBuffer &&
+               root == &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP];
+    }
+
+    static bool HasFieldFrame()
+    {
+        return ((g_FrameCount - s_field_owners_frame) <= 1U && s_field_owner_count > 0U) ||
+               (Port_HasRecentFieldCameraFrame(g_FrameCount) != 0);
+    }
+
+    static bool IsMenuModeOverField()
+    {
+        return g_GameMode == GAME_MODE_MENU || g_GameMode == GAME_MODE_ABILITY_MENU ||
+               g_GameMode == GAME_MODE_SHISU;
+    }
+
+    static bool IsFieldRenderMode()
+    {
+        switch (g_GameMode)
+        {
+        case GAME_MODE_FIELD:
+        case GAME_MODE_MESSAGE:
+        case GAME_MODE_CAMERA_LOOK:
+        case GAME_MODE_SHOP:
+        case GAME_MODE_SCENE_CAMERA:
+        case GAME_MODE_AREA_LOAD:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    static const void* PopulateFishingEnvironment(FieldEnvironment* environment)
+    {
+        environment->region = SceneWater;
+        environment->frame = g_FrameCount;
+        environment->active_bmagic_id = 0U;
+        UpdateWeatherAndClock(environment, 0, 0);
+        return &g_GfxCurrentBuffer->ot[GFX_LAYER_BATTLE_SCENE];
+    }
+
     const void* WorldEnd(const void* root, FieldEnvironment* environment)
     {
-        if (g_SysThreads[0].entry != Game_UpdateMain || !g_GfxCurrentBuffer ||
-            root != &g_GfxCurrentBuffer->ot[GFX_LAYER_BACKDROP])
+        if (!IsWorldBackdropRoot(root))
         {
             return nullptr;
         }
         if (g_GameMode == GAME_MODE_FISHING)
         {
-            environment->region = SceneWater;
-            environment->frame = g_FrameCount;
-            environment->active_bmagic_id = 0U;
-            UpdateWeatherAndClock(environment, 0, 0);
-            return &g_GfxCurrentBuffer->ot[GFX_LAYER_BATTLE_SCENE];
+            return PopulateFishingEnvironment(environment);
         }
-        const int has_field_frame =
-            ((g_FrameCount - s_field_owners_frame) <= 1U && s_field_owner_count > 0U) ||
-            (Port_HasRecentFieldCameraFrame(g_FrameCount) != 0);
         const int world_menu_fade =
-            (g_GameMode == GAME_MODE_MENU || g_GameMode == GAME_MODE_ABILITY_MENU ||
-             g_GameMode == GAME_MODE_SHISU) &&
-            g_GameEntrySubstate != 1 && has_field_frame;
+            IsMenuModeOverField() && g_GameEntrySubstate != 1 && HasFieldFrame();
         const int battle_transition =
             g_GameMode == GAME_MODE_BATTLE && g_GameEntrySubstate != kBattleUpdateStep;
-        if (g_GameMode == GAME_MODE_FIELD || g_GameMode == GAME_MODE_MESSAGE ||
-            g_GameMode == GAME_MODE_CAMERA_LOOK || g_GameMode == GAME_MODE_SHOP ||
-            g_GameMode == GAME_MODE_SCENE_CAMERA || g_GameMode == GAME_MODE_AREA_LOAD ||
-            world_menu_fade || battle_transition)
+        if (IsFieldRenderMode() || world_menu_fade || battle_transition)
         {
             return PopulateFieldEnvironment(environment, world_menu_fade);
         }
@@ -1777,10 +2132,12 @@ extern "C"
 
     static int s_fast_run = 0;
     static int s_fast_run_speed = runtime::kFastRunSpeedDefaultPercent;
+    static int s_scaled_walk_depth = 0;
     static std::array<int, kFastRunMemberSlots> s_fast_run_accum{};
 
     void ResetFastRunCadence()
     {
+        s_scaled_walk_depth = 0;
         s_fast_run_accum.fill(0);
     }
 
@@ -1862,13 +2219,15 @@ extern "C"
 
     static void RunWithScaledWalkSpeed(int include_followers, void (*retail_fn)())
     {
-        if (CanBoostRunSpeed(include_followers))
+        if (s_scaled_walk_depth == 0 && CanBoostRunSpeed(include_followers))
         {
             const int slot = FastRunMemberSlot((const Actor*)g_Self);
             const u8 saved_speed = g_Game.current->u.field.counter.unsigned_value;
             g_Game.current->u.field.counter.unsigned_value =
                 static_cast<u8>(SelectWalkSpeedIndex(slot, static_cast<int>(saved_speed)));
+            ++s_scaled_walk_depth;
             retail_fn();
+            --s_scaled_walk_depth;
             g_Game.current->u.field.counter.unsigned_value = saved_speed;
             return;
         }
@@ -1883,5 +2242,81 @@ extern "C"
     void Area_SetWalkVelocity(void)
     {
         RunWithScaledWalkSpeed(1, &RetailAreaSetWalkVelocity);
+    }
+
+    enum class GameLoadPhase : std::uint8_t
+    {
+        GameplayOrBattle = 0,
+        VisualTransition,
+        PureBlockingLoad,
+    };
+
+    static GameLoadPhase ResolveBattleLoadPhase(unsigned substate) noexcept
+    {
+        // Only archive load (3), battle return (7), or post-walk setup (2, 4) while camera and
+        // EMI are idle are pure blocking loads; turns (0, 1), active battle (5), and victory (6)
+        // must always run at 1x.
+        constexpr unsigned kBattleSubstateWalkIn = 2U;
+        constexpr unsigned kBattleSubstateLoadArchive = 3U;
+        constexpr unsigned kBattleSubstateSetup = 4U;
+        constexpr unsigned kBattleSubstateReturn = 7U;
+        const bool is_load_substate =
+            substate == kBattleSubstateWalkIn || substate == kBattleSubstateLoadArchive ||
+            substate == kBattleSubstateSetup || substate == kBattleSubstateReturn;
+        if (!is_load_substate || g_AreaCameraMoving != 0 || EMI_IsReady() != 0)
+        {
+            return GameLoadPhase::GameplayOrBattle;
+        }
+        return GameLoadPhase::PureBlockingLoad;
+    }
+
+    static GameLoadPhase ResolveSubmenuLoadPhase(unsigned substate) noexcept
+    {
+        constexpr unsigned kSubmenuSubstateLoad = 0U;
+        constexpr unsigned kSubmenuSubstateReturn = 2U;
+        const bool is_load_substate =
+            substate == kSubmenuSubstateLoad || substate == kSubmenuSubstateReturn;
+        if (!is_load_substate || EMI_IsReady() != 0)
+        {
+            return GameLoadPhase::GameplayOrBattle;
+        }
+        return GameLoadPhase::PureBlockingLoad;
+    }
+
+    static GameLoadPhase ResolveGameLoadPhase() noexcept
+    {
+        if (WINDOW_EFFECT_BUSY())
+        {
+            return GameLoadPhase::VisualTransition;
+        }
+        if (g_SysThreads[0].entry == Game_UpdateCampMenu && g_GameMode == 0)
+        {
+            return GameLoadPhase::PureBlockingLoad;
+        }
+        if (g_SysThreads[0].entry != Game_UpdateMain)
+        {
+            return GameLoadPhase::GameplayOrBattle;
+        }
+        switch (g_GameMode)
+        {
+        case GAME_MODE_NEW_GAME:
+        case GAME_MODE_AREA_LOAD:
+            return GameLoadPhase::PureBlockingLoad;
+        case GAME_MODE_MENU:
+        case GAME_MODE_SHOP:
+        case GAME_MODE_ABILITY_MENU:
+        case GAME_MODE_SHISU:
+            return ResolveSubmenuLoadPhase(static_cast<unsigned>(g_GameEntrySubstate));
+        case GAME_MODE_BATTLE:
+            return ResolveBattleLoadPhase(static_cast<unsigned>(g_GameEntrySubstate));
+        case GAME_MODE_FIELD:
+        default:
+            return GameLoadPhase::GameplayOrBattle;
+        }
+    }
+
+    int NativeIsLoadingTransition(void)
+    {
+        return ResolveGameLoadPhase() == GameLoadPhase::PureBlockingLoad ? 1 : 0;
     }
 } // extern "C"

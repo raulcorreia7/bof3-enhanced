@@ -32,7 +32,7 @@ constexpr std::uint8_t kConfirmSoundVBlanks = 96U;
 
 bool OffersTitleSettings(const OverlayState& ov)
 {
-    return ov.installed && !ov.cfg.vanilla && ov.cfg.settings != nullptr &&
+    return ov.IsInstalled() && !ov.cfg.vanilla && ov.cfg.settings != nullptr &&
            ov.cfg.settings->title_settings_shortcut && ov.boot_phase == BootPhase::Running &&
            ov.cfg.initial_surface.empty() && ov.cfg.game != nullptr &&
            ov.cfg.game->read_title_menu != nullptr;

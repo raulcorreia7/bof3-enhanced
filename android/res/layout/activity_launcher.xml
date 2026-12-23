@@ -32,7 +32,8 @@
                     android:layout_marginEnd="14dp"
                     android:background="@drawable/bg_emblem"
                     android:contentDescription="@string/emblem_desc"
-                    android:padding="5dp"
+                    android:elevation="2dp"
+                    android:padding="6dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/splash_emblem" />
 
@@ -46,6 +47,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:fontFamily="serif"
+                        android:includeFontPadding="false"
+                        android:letterSpacing="0.01"
                         android:text="@string/app_name"
                         android:textColor="@color/text_primary"
                         android:textSize="@dimen/text_title"
@@ -54,7 +57,7 @@
                     <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="8dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
@@ -297,6 +300,18 @@
                     style="@style/Bof3PillButton"
                     android:layout_marginEnd="6dp"
                     android:text="@string/renderer_vulkan" />
+
+                <Button
+                    android:id="@+id/renderer_opengles_button"
+                    style="@style/Bof3PillButton"
+                    android:text="@string/renderer_opengles" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
 
                 <Button
                     android:id="@+id/renderer_auto_button"

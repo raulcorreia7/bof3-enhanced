@@ -7,7 +7,7 @@
     <string name="badge_redump_verified">REDUMP VERIFIED</string>
     <string name="badge_disc_ready">DISC READY</string>
     <string name="badge_check_needed">CHECK NEEDED</string>
-    <string name="badge_no_vulkan">NO VULKAN · SOFTWARE FALLBACK</string>
+    <string name="badge_no_vulkan">NO VULKAN · OPENGL ES / SOFTWARE</string>
     <string name="badge_vulkan_ready">%1$s READY</string>
 
     <string name="stat_tracks">TRACKS</string>
@@ -35,10 +35,13 @@
 
     <string name="section_renderer">GRAPHICS &amp; RENDERER</string>
     <string name="renderer_vulkan">Vulkan</string>
+    <string name="renderer_opengles">OpenGL ES</string>
     <string name="renderer_auto">Auto</string>
     <string name="renderer_software">Software</string>
     <string name="renderer_note_vulkan">Vulkan hardware renderer: enables overlay, widescreen, upscaling, shaders, and motion smoothing.</string>
-    <string name="renderer_note_auto">Auto: prefers Vulkan hardware rendering and falls back to software when unavailable.</string>
+    <string name="renderer_note_opengles">OpenGL ES compatibility renderer: runs gameplay on the GPU when Vulkan is unavailable. Vulkan-only overlay and enhancements are disabled.</string>
+    <string name="hint_opengles">OpenGL ES compatibility mode runs gameplay on the GPU without Vulkan-only features.</string>
+    <string name="renderer_note_auto">Auto: prefers Vulkan hardware rendering and falls back to OpenGL ES or software when unavailable.</string>
     <string name="renderer_note_software">Software rasterizer: maximum compatibility for troubleshooting or devices without Vulkan.</string>
 
     <string name="btn_cancel">Cancel</string>
