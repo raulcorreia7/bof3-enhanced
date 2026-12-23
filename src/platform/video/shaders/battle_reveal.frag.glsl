@@ -15,6 +15,11 @@ layout(location = 0) out vec4 result;
 
 #include "color_space.glsl"
 
+bool isOpaqueOccluderAlpha(float a)
+{
+    return a > 0.91 && abs(a - (253.0 / 255.0)) > 0.003;
+}
+
 bool isUiOrEdge(ivec2 px, ivec2 maxPx)
 {
     if (texelFetch(mask, clamp(px, ivec2(0), maxPx), 0).a < 0.1)
@@ -25,35 +30,86 @@ bool isUiOrEdge(ivec2 px, ivec2 maxPx)
            texelFetch(mask, clamp(px + ivec2(0, 1), ivec2(0), maxPx), 0).a < 0.1;
 }
 
-float sampleActorAlpha(ivec2 px, ivec2 maxPx)
+float occluderCoverage(vec2 mp, ivec2 maxPx)
 {
-    return texelFetch(texBattleActor, clamp(px, ivec2(0), maxPx), 0).a;
+    ivec2 basePx = ivec2(floor(mp - 0.5));
+    vec2 f = clamp(mp - 0.5 - vec2(basePx), vec2(0.0), vec2(1.0));
+    float o00 = isOpaqueOccluderAlpha(texelFetch(mask, clamp(basePx, ivec2(0), maxPx), 0).a) ? 1.0 : 0.0;
+    float o10 = isOpaqueOccluderAlpha(texelFetch(mask, clamp(basePx + ivec2(1, 0), ivec2(0), maxPx), 0).a) ? 1.0 : 0.0;
+    float o01 = isOpaqueOccluderAlpha(texelFetch(mask, clamp(basePx + ivec2(0, 1), ivec2(0), maxPx), 0).a) ? 1.0 : 0.0;
+    float o11 = isOpaqueOccluderAlpha(texelFetch(mask, clamp(basePx + ivec2(1, 1), ivec2(0), maxPx), 0).a) ? 1.0 : 0.0;
+    return mix(mix(o00, o10, f.x), mix(o01, o11, f.x), f.y);
 }
 
-vec2 actorOutlineMetrics(ivec2 px, ivec2 maxPx)
+// Separate party (~0.5 alpha) and enemy (~1.0 alpha) texels strictly so edges never cross-bleed.
+float sideMaskAt(ivec2 px, ivec2 maxPx, bool party)
 {
-    bool cMissing =
-        sampleActorAlpha(px + ivec2(-1, 0), maxPx) < 0.4 ||
-        sampleActorAlpha(px + ivec2(1, 0), maxPx) < 0.4 ||
-        sampleActorAlpha(px + ivec2(0, -1), maxPx) < 0.4 ||
-        sampleActorAlpha(px + ivec2(0, 1), maxPx) < 0.4;
-    if (cMissing)
-        return vec2(1.0, 0.0);
+    float a = texelFetch(texBattleActor, clamp(px, ivec2(0), maxPx), 0).a;
+    if (party)
+        return (a >= 0.25 && a < 0.8) ? 1.0 : 0.0;
+    return (a >= 0.8) ? 1.0 : 0.0;
+}
 
-    bool dMissing =
-        sampleActorAlpha(px + ivec2(-1, -1), maxPx) < 0.4 ||
-        sampleActorAlpha(px + ivec2(1, -1), maxPx) < 0.4 ||
-        sampleActorAlpha(px + ivec2(-1, 1), maxPx) < 0.4 ||
-        sampleActorAlpha(px + ivec2(1, 1), maxPx) < 0.4;
-    if (dMissing)
-        return vec2(0.80, 0.0);
+float sampleSideBilinear(vec2 ap, ivec2 maxPx, bool party)
+{
+    vec2 p = ap - 0.5;
+    ivec2 b = ivec2(floor(p));
+    vec2 f = clamp(p - vec2(b), vec2(0.0), vec2(1.0));
+    float s00 = sideMaskAt(b, maxPx, party);
+    float s10 = sideMaskAt(b + ivec2(1, 0), maxPx, party);
+    float s01 = sideMaskAt(b + ivec2(0, 1), maxPx, party);
+    float s11 = sideMaskAt(b + ivec2(1, 1), maxPx, party);
+    return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
+}
 
-    bool innerMissing =
-        sampleActorAlpha(px + ivec2(-2, 0), maxPx) < 0.4 ||
-        sampleActorAlpha(px + ivec2(2, 0), maxPx) < 0.4 ||
-        sampleActorAlpha(px + ivec2(0, -2), maxPx) < 0.4 ||
-        sampleActorAlpha(px + ivec2(0, 2), maxPx) < 0.4;
-    return vec2(0.0, innerMissing ? 1.0 : 0.0);
+vec3 sampleSideColor(vec2 ap, ivec2 maxPx, bool party)
+{
+    vec2 p = ap - 0.5;
+    ivec2 b = ivec2(floor(p));
+    vec2 f = clamp(p - vec2(b), vec2(0.0), vec2(1.0));
+    vec3 sum = vec3(0.0);
+    float wSum = 0.0;
+    for (int dy = 0; dy <= 1; ++dy)
+    {
+        for (int dx = 0; dx <= 1; ++dx)
+        {
+            ivec2 q = clamp(b + ivec2(dx, dy), ivec2(0), maxPx);
+            vec4 tex = texelFetch(texBattleActor, q, 0);
+            float m = party ? ((tex.a >= 0.25 && tex.a < 0.8) ? 1.0 : 0.0)
+                            : ((tex.a >= 0.8) ? 1.0 : 0.0);
+            float w = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y) * m;
+            sum += tex.rgb * w;
+            wSum += w;
+        }
+    }
+    return wSum > 0.001 ? sum / wSum : vec3(0.0);
+}
+
+// Continuous Scharr gradient on the separated side coverage reconstructs smooth AA contours.
+vec2 smoothSideOutline(vec2 ap, ivec2 maxPx, bool party, float centerCov)
+{
+    float stepPx = 1.0;
+    float tl = sampleSideBilinear(ap + vec2(-stepPx, -stepPx), maxPx, party);
+    float tc = sampleSideBilinear(ap + vec2(0.0, -stepPx), maxPx, party);
+    float tr = sampleSideBilinear(ap + vec2(stepPx, -stepPx), maxPx, party);
+    float ml = sampleSideBilinear(ap + vec2(-stepPx, 0.0), maxPx, party);
+    float mr = sampleSideBilinear(ap + vec2(stepPx, 0.0), maxPx, party);
+    float bl = sampleSideBilinear(ap + vec2(-stepPx, stepPx), maxPx, party);
+    float bc = sampleSideBilinear(ap + vec2(0.0, stepPx), maxPx, party);
+    float br = sampleSideBilinear(ap + vec2(stepPx, stepPx), maxPx, party);
+
+    float gx = (3.0 * (tr - tl) + 10.0 * (mr - ml) + 3.0 * (br - bl)) / 16.0;
+    float gy = (3.0 * (bl - tl) + 10.0 * (bc - tc) + 3.0 * (br - tr)) / 16.0;
+    float grad = length(vec2(gx, gy));
+    float rim = smoothstep(0.18, 0.62, grad) * smoothstep(0.08, 0.55, centerCov);
+
+    float wideStep = 2.0;
+    float ringMin = min(min(sampleSideBilinear(ap + vec2(-wideStep, 0.0), maxPx, party),
+                            sampleSideBilinear(ap + vec2(wideStep, 0.0), maxPx, party)),
+                        min(sampleSideBilinear(ap + vec2(0.0, -wideStep), maxPx, party),
+                            sampleSideBilinear(ap + vec2(0.0, wideStep), maxPx, party)));
+    float innerBevel = smoothstep(0.15, 0.78, centerCov - ringMin) * (1.0 - rim * 0.5);
+    return vec2(rim, innerBevel);
 }
 
 void main()
@@ -74,12 +130,9 @@ void main()
     ivec2 maskMax = max(maskSize - ivec2(1), ivec2(0));
     ivec2 actorSize = textureSize(texBattleActor, 0);
     ivec2 actorMax = max(actorSize - ivec2(1), ivec2(0));
-    ivec2 px = clamp(ivec2(maskRect.xy + p), ivec2(0), maskMax);
-    ivec2 apx = clamp(ivec2(maskRect.xy + p), ivec2(0), actorMax);
-
-    vec4 actor = texelFetch(texBattleActor, apx, 0);
-    if (actor.a < 0.4)
-        return;
+    vec2 mp = maskRect.xy + p;
+    vec2 ap = mp;
+    ivec2 px = clamp(ivec2(mp), ivec2(0), maskMax);
 
     // Keep foreground UI and 1-texel UI borders completely untouched.
     if (isUiOrEdge(px, maskMax))
@@ -88,10 +141,20 @@ void main()
     // Only reveal behind foreground opaque geometry (mask.a > 0.91), never over visible
     // actors (0.1..0.9) or weighted translucent spell emissions (253 / 255).
     float maskA = texelFetch(mask, px, 0).a;
-    if (maskA <= 0.91 || abs(maskA - (253.0 / 255.0)) <= 0.003)
+    if (!isOpaqueOccluderAlpha(maskA))
         return;
 
-    bool isParty = actor.a < 0.8;
+    float partyCov = sampleSideBilinear(ap, actorMax, true);
+    float enemyCov = sampleSideBilinear(ap, actorMax, false);
+    float cov = max(partyCov, enemyCov);
+    if (cov < 0.02)
+        return;
+
+    bool isParty = partyCov >= enemyCov;
+    vec3 actorRgb = sampleSideColor(ap, actorMax, isParty);
+    float occFade = smoothstep(0.15, 0.85, occluderCoverage(mp, maskMax));
+    float alphaAA = smoothstep(0.04, 0.88, cov) * occFade;
+
     // Party: deep sapphire-to-azure fill, luminous ice-cyan rim, midnight contrast keyline.
     // Enemy: deep crimson-to-ember fill, vivid amber-vermilion rim, dark crimson keyline.
     vec3 fillDark = isParty ? vec3(0.08, 0.24, 0.56) : vec3(0.46, 0.08, 0.09);
@@ -99,7 +162,7 @@ void main()
     vec3 rimColor = isParty ? vec3(0.46, 0.93, 1.00) : vec3(1.00, 0.54, 0.22);
     vec3 keyline = isParty ? vec3(0.03, 0.09, 0.22) : vec3(0.18, 0.03, 0.04);
 
-    vec2 outline = actorOutlineMetrics(apx, actorMax);
+    vec2 outline = smoothSideOutline(ap, actorMax, isParty, cov);
     float rim = outline.x;
     float innerBevel = outline.y;
     float bgLuma = luma709(clamp(base.rgb, vec3(0.0), vec3(1.0)));
@@ -109,7 +172,7 @@ void main()
     vec3 outRgb;
     if (mode == 1)
     {
-        vec3 fill = mix(fillDark, fillLight, 0.24 + 0.76 * luma709(actor.rgb));
+        vec3 fill = mix(fillDark, fillLight, 0.24 + 0.76 * luma709(actorRgb));
         float fillAlpha = mix(0.56, 0.70, brightBgBoost);
         vec3 body = mix(base.rgb, fill, fillAlpha);
         body = mix(body, keyline, innerBevel * mix(0.32, 0.48, brightBgBoost));
@@ -118,12 +181,13 @@ void main()
     }
     else
     {
-        vec3 spriteColor = mix(actor.rgb, actor.rgb * mix(vec3(1.0), fillLight, 0.35), 0.20);
+        vec3 spriteColor = mix(actorRgb, actorRgb * mix(vec3(1.0), fillLight, 0.35), 0.20);
         float bodyAlpha = mix(0.56, 0.64, brightBgBoost);
         vec3 body = mix(base.rgb, spriteColor, bodyAlpha);
         body = mix(body, keyline, innerBevel * mix(0.28, 0.44, brightBgBoost));
         vec3 rimBase = mix(body, keyline, brightBgBoost * 0.30);
         outRgb = mix(rimBase, rimColor * hdrRimGain, rim * 0.84);
     }
+    outRgb = mix(base.rgb, outRgb, alphaAA);
     result.rgb = params.w > 0.5 ? max(outRgb, vec3(0.0)) : clamp(outRgb, vec3(0.0), vec3(1.0));
 }

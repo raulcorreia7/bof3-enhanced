@@ -223,6 +223,7 @@ struct Settings
     int display_effect = static_cast<int>(platform::DisplayEffect::None);
     int cas_sharpness = 0;
     int radiance_cascades = 0;
+    bool radiance_all_lighting = false;
     int soft_shadows = 0;
     int light_intensity = kDefaultLightIntensity;
     int light_reach = kDefaultLightReach;
@@ -231,6 +232,15 @@ struct Settings
     int rim_lighting = 0;
     int light_shafts = 0;
     int bloom = 0;
+    int contact_shadows = 0;
+    int pbr_micro_relief = 0;
+    int dynamic_caustics = 0;
+    int spell_impact_fx = 0;
+    int cinematic_vignette = 0;
+    int sprite_lighting = 0;
+    int spell_particles = 0;
+    int spell_geometry_polish = 0;
+    int gi_bounce = 0;
     int ambient_particles = 0;
     bool environment_light = false;
     bool area_atmospheres = false;

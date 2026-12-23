@@ -234,5 +234,11 @@ void applyFieldSources(uint pageKey, float tag, inout bool additive, inout vec3 
             additive = true;
             color = vec3(0.42, 0.96, 0.68) * (springCore * 0.40 * breathe);
         }
+        else if ((fragCtrl.z & 4u) != 0u && chroma > 0.20 && peak > 0.48)
+        {
+            float emissive = 0.42 * smoothstep(0.48, 0.88, peak) * smoothstep(0.20, 0.48, chroma);
+            additive = true;
+            color *= emissive;
+        }
     }
 }

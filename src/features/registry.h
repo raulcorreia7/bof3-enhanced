@@ -278,6 +278,7 @@ struct VideoFilterState
     int post_aa_mode = 0;
     int display_effect = 0;
     int radiance_cascades = 0;
+    bool radiance_all_lighting = false;
     int soft_shadows = 0;
     int light_intensity = 65;
     int light_reach = 80;
@@ -297,6 +298,15 @@ struct VideoFilterState
     int scene_detail = 0;
     int surface_sheen = 0;
     int bloom = 0;
+    int contact_shadows = 0;
+    int pbr_micro_relief = 0;
+    int dynamic_caustics = 0;
+    int spell_impact_fx = 0;
+    int cinematic_vignette = 0;
+    int sprite_lighting = 0;
+    int spell_particles = 0;
+    int spell_geometry_polish = 0;
+    int gi_bounce = 0;
     int depth_of_field = 0;
     int cas_sharpness = 0;
     int aa_mode = 0;
@@ -329,8 +339,13 @@ public:
                m_state.day_night_cycle != 0 || m_state.weather != 0 || m_state.color_grade != 0 ||
                m_state.mist != 0 || m_state.depth_fog != 0 || m_state.scene_detail != 0 ||
                m_state.surface_sheen != 0 || m_state.bloom != 0 || m_state.depth_of_field != 0 ||
-               m_state.cas_sharpness != 0 || m_state.aa_mode != 0 || m_state.dither_mode != 0 ||
-               m_state.color_24bit || m_state.chroma_smooth || m_state.linear_filter;
+               m_state.contact_shadows != 0 || m_state.pbr_micro_relief != 0 ||
+               m_state.dynamic_caustics != 0 || m_state.spell_impact_fx != 0 ||
+               m_state.cinematic_vignette != 0 || m_state.sprite_lighting != 0 ||
+               m_state.spell_particles != 0 || m_state.spell_geometry_polish != 0 ||
+               m_state.gi_bounce != 0 || m_state.cas_sharpness != 0 || m_state.aa_mode != 0 ||
+               m_state.dither_mode != 0 || m_state.color_24bit || m_state.chroma_smooth ||
+               m_state.linear_filter;
     }
 
     void Disable() override;

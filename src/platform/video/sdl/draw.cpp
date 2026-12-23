@@ -384,12 +384,20 @@ void EmitLightRun(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, FragUbo ub
     SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
 }
 
-FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed) noexcept
+FragUbo LightMaskUniforms(const FieldEnvironment& field, bool world, bool keyed,
+                          bool all_lighting) noexcept
 {
     constexpr Uint32 kWorld = 1U;
     constexpr Uint32 kChrysm = 2U;
+    constexpr Uint32 kAllLighting = 4U;
+    Uint32 flags = 0U;
+    if (world)
+    {
+        flags = kWorld | ((field.flags & SceneEnvFlagChrysm) != 0U ? kChrysm : 0U) |
+                (all_lighting ? kAllLighting : 0U);
+    }
     return {
-        .flags = world ? (kWorld | ((field.flags & SceneEnvFlagChrysm) != 0U ? kChrysm : 0U)) : 0U,
+        .flags = flags,
         .dither_scale = field.frame,
         .tex_origin_u = field.region == SceneCamp ? 1 : 0,
         .tex_origin_v = field.region == SceneBattle || field.region == SceneOutdoorBattle ? 1 : 0,
@@ -406,15 +414,17 @@ void EmitLightMask(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
     const auto page = static_cast<std::size_t>(gpu.batch.scissor.y / (kWideBaseHeight / 2));
     const auto& field = gpu.present.environment[page];
     const bool world = gpu.present.scene_layer == psx::SceneLayer::World;
-    const bool radiance = world && gpu.present.radiance_cascades != 0;
+    const RadianceLightMode rad_mode = gpu.present.LightMode();
+    const bool radiance = world && rad_mode != RadianceLightMode::Off;
+    const bool all_lighting = world && rad_mode == RadianceLightMode::AllLighting;
     const bool keyed = radiance && gpu.present.glow_colors.front() >= 0;
     bool has_vram_rules = false;
     const LightMaskModUbo mod_ubo = BuildLightMaskModUbo(field, has_vram_rules);
-    if (keyed || (world && has_vram_rules))
+    if (keyed || all_lighting || (world && has_vram_rules))
     {
         ActiveGPU().present.light_sources[page] = true;
     }
-    const auto base = LightMaskUniforms(field, world, keyed);
+    const auto base = LightMaskUniforms(field, world, keyed, all_lighting);
     // Preserve occlusion order and keep adjacent unmasked triangles in one draw.
     Uint32 first = 0;
     if (radiance)

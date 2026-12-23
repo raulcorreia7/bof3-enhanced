@@ -66,6 +66,7 @@ ENHANCED_SHADERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("post_bloom_down.frag.glsl", "kPostBloomDownFragSpv", ()),
     ("post_bloom_up.frag.glsl", "kPostBloomUpFragSpv", ()),
     ("post_dof.frag.glsl", "kPostDofFragSpv", ()),
+    ("post_vignette.frag.glsl", "kPostVignetteFragSpv", ()),
     ("ui2d.vert.glsl", "kUI2dVertSpv", ()),
     ("ui2d.frag.glsl", "kUI2dFragSpv", ()),
     ("upscale_mmpx.comp.glsl", "kUpscaleMmpxCompSpv", ()),
