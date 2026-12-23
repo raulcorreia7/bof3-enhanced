@@ -500,13 +500,26 @@ if(ENHANCED_HAS_SDL)
             feedback/feedback_ui.cpp
         INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src/api"
     )
-    add_game_object_library(bof3_qol_hud SOURCES qol_hud.cpp)
-    add_game_object_library(bof3_auto_battle SOURCES qol/auto_battle.cpp)
+    add_game_object_library(
+        bof3_qol_hud
+        SOURCES qol/hud.cpp
+        INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src"
+    )
+    add_game_object_library(
+        bof3_auto_battle
+        SOURCES qol/auto_battle.cpp
+        INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src"
+    )
+    add_game_object_library(
+        bof3_qol_system
+        SOURCES qol/qol_system.cpp
+        INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/src"
+    )
     add_game_object_library(bof3_auto_sort SOURCES auto_sort.cpp)
     target_link_libraries(
         bof3_gameplay
         PUBLIC bof3_machine
-        PRIVATE bof3_qol_hud bof3_auto_battle bof3_auto_sort bof3_feedback bof3_party_editor bof3_game_cheats bof3_warnings
+        PRIVATE bof3_qol_hud bof3_auto_battle bof3_qol_system bof3_auto_sort bof3_feedback bof3_party_editor bof3_game_cheats bof3_warnings
     )
 endif()
 

@@ -191,6 +191,7 @@ function(apply_ipo_targets)
         bof3_feedback
         bof3_qol_hud
         bof3_auto_battle
+        bof3_qol_system
         bof3_auto_sort
         bof3_sim_glue
         bof3_game_sim

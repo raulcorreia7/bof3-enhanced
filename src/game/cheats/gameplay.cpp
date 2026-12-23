@@ -10,7 +10,8 @@
 #include "game/formulas/calc_abilities.h"
 #include "game/hooks.h"
 #include "game/party_editor.h"
-#include "game/qol_hud.h"
+#include "game/qol/hud.h"
+#include "game/qol/qol_system.h"
 
 #include "runtime/scaling_math.h"
 
@@ -354,7 +355,7 @@ void ResetGameplay()
     SetFastRunSpeed(runtime::kFastRunSpeedDefaultPercent);
     CheatsReset();
     PartyEditorReset();
-    QolResetTelemetry();
+    bof3::QolSystem::Reset();
     ResetFeedback();
 }
 
