@@ -267,6 +267,60 @@ void TestWidescreenViewportGeometry()
     CHECK(platform::MapSafeAreaToDrawable(kSafe, 800, 450, 1600, 900) == kScaledSafe);
 }
 
+void TestAndroidRenderCompat()
+{
+    namespace detail = platform::gfx::detail;
+    // Linear light format cleanly falls back to RGBA8_UNORM when RGBA16F is unavailable.
+    CHECK(detail::SelectLinearLightFormat(true) == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
+    CHECK(detail::SelectLinearLightFormat(false) == SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+
+    // Texture dimension clamp keeps Android targets <= 4096.
+    CHECK(detail::MaxRenderTargetDim(true) == 4096U);
+    CHECK(detail::MaxRenderTargetDim(false) == 16384U);
+
+    // Deferred heavy shader warming is skipped on Android and Basic tier GPUs.
+    CHECK(!detail::ShouldWarmDeferredPipelines(true, platform::GpuFeatureTier::Ultra));
+    CHECK(!detail::ShouldWarmDeferredPipelines(true, platform::GpuFeatureTier::Standard));
+    CHECK(!detail::ShouldWarmDeferredPipelines(false, platform::GpuFeatureTier::Basic));
+    CHECK(detail::ShouldWarmDeferredPipelines(false, platform::GpuFeatureTier::Standard));
+    CHECK(detail::ShouldWarmDeferredPipelines(false, platform::GpuFeatureTier::Ultra));
+
+    // Vulkan fallback ladder: desktop starts at 1.3; Android skips 1.3 and ends with bare/no-opts.
+    const auto desktop = detail::VulkanFallbackProfiles(false);
+    const auto android = detail::VulkanFallbackProfiles(true);
+    CHECK(desktop.size() == 5U && desktop.front().api_major == 1U &&
+          desktop.front().api_minor == 3U && desktop.front().features.anisotropy &&
+          desktop.front().use_vulkan_options);
+    CHECK(desktop.back().api_major == 1U && desktop.back().api_minor == 0U &&
+          !desktop.back().features.anisotropy && !desktop.back().use_vulkan_options);
+    CHECK(android.size() == 4U && android.front().api_major == 1U &&
+          android.front().api_minor == 1U && android.front().features.anisotropy &&
+          android.front().use_vulkan_options);
+    CHECK(android[2].api_major == 1U && android[2].api_minor == 0U &&
+          !android[2].features.anisotropy && android[2].use_vulkan_options);
+    CHECK(android.back().api_major == 1U && android.back().api_minor == 0U &&
+          !android.back().features.anisotropy && !android.back().use_vulkan_options);
+
+    // GPU tier classification for constrained, software, and full-featured devices.
+    platform::GpuFeatureCapabilities caps{};
+    caps.is_constrained_driver = true;
+    CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::Basic);
+    caps = {};
+    caps.is_software = true;
+    CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::Standard);
+    caps = {};
+    caps.supports_hdr_float = false;
+    caps.supports_scene_depth_mrt = true;
+    caps.supports_compute = true;
+    caps.supports_msaa_4x = true;
+    CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::Standard);
+    caps.supports_hdr_float = true;
+    caps.supports_msaa_4x = false;
+    CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::High);
+    caps.supports_msaa_4x = true;
+    CHECK(detail::ClassifyGpuTier(caps) == platform::GpuFeatureTier::Ultra);
+}
+
 void CheckWidescreenLayerClip(int extra)
 {
     int cw = 0;

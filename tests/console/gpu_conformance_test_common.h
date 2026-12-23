@@ -541,6 +541,7 @@ std::vector<std::uint8_t> RenderDaylightScene(int mode, std::uint32_t frame,
 
 // Entrypoints from gpu_conformance_test_lighting.cpp
 void TestWidescreenViewportGeometry();
+void TestAndroidRenderCompat();
 void TestLeavingWideSceneAllocatesScaledTarget();
 void TestWidescreenWideTargetAndSnapshot();
 void TestWidescreenClippedLayerFullViewportPrimitives();

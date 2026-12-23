@@ -118,6 +118,22 @@ inline constexpr unsigned kLowMemoryAutoResMax = 2U;
 }
 
 inline constexpr unsigned kMaxTextureDim = 16384U;
+inline constexpr unsigned kAndroidMaxTextureDim = 4096U;
+
+[[nodiscard]] constexpr unsigned MaxRenderTargetDim(bool is_android) noexcept
+{
+    return is_android ? kAndroidMaxTextureDim : kMaxTextureDim;
+}
+
+[[nodiscard]] constexpr unsigned EffectiveMaxTextureDim() noexcept
+{
+#ifdef __ANDROID__
+    return MaxRenderTargetDim(true);
+#else
+    return MaxRenderTargetDim(false);
+#endif
+}
+
 inline constexpr std::uint32_t kUploadAlign = 16U;
 inline constexpr std::uint32_t kGeomAlign = 16U;
 inline constexpr std::size_t kMaxVertices = 16384;
@@ -1390,7 +1406,17 @@ SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::u
 SDL_GPUTexture*
 EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
                  SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
+[[nodiscard]] SDL_GPUTextureFormat SelectLinearLightFormat(bool supports_hdr_float) noexcept;
 [[nodiscard]] SDL_GPUTextureFormat LinearLightFormat() noexcept;
+[[nodiscard]] GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps) noexcept;
+
+[[nodiscard]] constexpr bool ShouldWarmDeferredPipelines(bool is_android,
+                                                         GpuFeatureTier tier) noexcept
+{
+    return !is_android && tier != GpuFeatureTier::Basic;
+}
+
+[[nodiscard]] std::span<const VulkanDeviceProfile> VulkanFallbackProfiles(bool is_android) noexcept;
 PostPassResource& PostPass(PostSlot slot) noexcept;
 void ReleaseUnusedPostPasses();
 bool EnsureMsaaPipelines(SDL_GPUSampleCount samples);

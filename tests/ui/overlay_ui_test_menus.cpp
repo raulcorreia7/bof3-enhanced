@@ -619,10 +619,10 @@ void TestAtmosphereDisplay()
     const auto& preset = model.sub_rows.front();
     CheckPresets(preset);
     preset.set(2);
-    CheckAtmospherePresetValues(settings, 2, 2, 1, 0, 2, 0);
+    CheckAtmospherePresetValues(settings, 2, 2, 1, 0, 0, 0);
     CHECK(settings.color_grade == 0);
     preset.set(3);
-    CheckAtmospherePresetValues(settings, 3, 2, 1, 1, 2, 1);
+    CheckAtmospherePresetValues(settings, 3, 2, 1, 1, 0, 1);
     CHECK(settings.color_grade == 0);
     slider->set(145);
     CHECK(preset.get() > preset.max);

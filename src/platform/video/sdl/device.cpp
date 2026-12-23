@@ -328,6 +328,13 @@ bool CreatePipelines()
 SDL_GPUPresentMode SelectPresentMode(SDL_GPUDevice* dev, SDL_Window* window, bool enable,
                                      bool allow_immediate)
 {
+#ifdef __ANDROID__
+    (void)dev;
+    (void)window;
+    (void)enable;
+    (void)allow_immediate;
+    return SDL_GPU_PRESENTMODE_VSYNC;
+#else
     if (enable)
     {
         return SDL_GPU_PRESENTMODE_VSYNC;
@@ -342,6 +349,7 @@ SDL_GPUPresentMode SelectPresentMode(SDL_GPUDevice* dev, SDL_Window* window, boo
         return SDL_GPU_PRESENTMODE_IMMEDIATE;
     }
     return SDL_GPU_PRESENTMODE_VSYNC;
+#endif
 }
 
 SDL_GPUSwapchainComposition SelectSwapchainComposition(SDL_GPUDevice* dev, SDL_Window* window,
@@ -349,7 +357,12 @@ SDL_GPUSwapchainComposition SelectSwapchainComposition(SDL_GPUDevice* dev, SDL_W
                                                        HdrSwapchainMode& hdr_mode)
 {
     hdr_mode = HdrSwapchainMode::Sdr;
-    if (hdr_cfg.mode == HdrMode::Off)
+#ifdef __ANDROID__
+    const bool allow_hdr = hdr_cfg.mode == HdrMode::On;
+#else
+    const bool allow_hdr = hdr_cfg.mode != HdrMode::Off;
+#endif
+    if (!allow_hdr)
     {
         return SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
     }
@@ -499,6 +512,7 @@ bool DriverContainsInsensitive(std::string_view driver, std::string_view needle)
                                            { return to_lower(a) == to_lower(b); });
     return !found.empty();
 }
+} // namespace
 
 GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps) noexcept
 {
@@ -518,6 +532,8 @@ GpuFeatureTier ClassifyGpuTier(const GpuFeatureCapabilities& caps) noexcept
     return GpuFeatureTier::Standard;
 }
 
+namespace
+{
 GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool headless) noexcept
 {
     GpuFeatureCapabilities caps{};
@@ -845,6 +861,15 @@ SDL_GPUGraphicsPipeline* EnsurePostPipeline(PostPassResource& slot, const std::u
 
 void WarmDeferredPipelines()
 {
+#ifdef __ANDROID__
+    constexpr bool kIsAndroid = true;
+#else
+    constexpr bool kIsAndroid = false;
+#endif
+    if (!ShouldWarmDeferredPipelines(kIsAndroid, ActiveGPU().present.feature_caps.tier))
+    {
+        return;
+    }
     // Scene lighting and field effects are optional, so these pipelines would otherwise compile
     // during the first gameplay frame that enables them.
     constexpr SDL_GPUTextureFormat kPostFmt = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -971,7 +996,8 @@ unsigned TargetRenderScaleFor(unsigned logical_res) noexcept
         scale = std::min(logical_res * 2U, kMaxInternalRes);
     }
     const unsigned max_dim = static_cast<unsigned>(std::max(kVRAMWidth, WideLogicalWidth()));
-    while (scale > 1U && max_dim * scale > kMaxTextureDim)
+    const unsigned tex_limit = EffectiveMaxTextureDim();
+    while (scale > 1U && max_dim * scale > tex_limit)
     {
         --scale;
     }
@@ -1062,17 +1088,21 @@ void ReleaseMsaaPipelines()
     ActiveGPU().res.msaa_pipe_samples = SDL_GPU_SAMPLECOUNT_1;
 }
 
+SDL_GPUTextureFormat SelectLinearLightFormat(bool supports_hdr_float) noexcept
+{
+    return supports_hdr_float ? SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
+                              : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+}
+
 SDL_GPUTextureFormat LinearLightFormat() noexcept
 {
     SDL_GPUDevice* dev = ActiveGPU().res.device.get();
     constexpr SDL_GPUTextureFormat kHdrFmt = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
-    if (dev != nullptr && SDL_GPUTextureSupportsFormat(dev, kHdrFmt, SDL_GPU_TEXTURETYPE_2D,
+    const bool supports_hdr =
+        dev != nullptr && SDL_GPUTextureSupportsFormat(dev, kHdrFmt, SDL_GPU_TEXTURETYPE_2D,
                                                        SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
-                                                           SDL_GPU_TEXTUREUSAGE_SAMPLER))
-    {
-        return kHdrFmt;
-    }
-    return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+                                                           SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    return SelectLinearLightFormat(supports_hdr);
 }
 
 SDL_GPUTexture* EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
@@ -1312,6 +1342,38 @@ void GPUNotifyDisplayChanged()
     }
 }
 
+namespace
+{
+void InvalidateStaleSwapchainPipelines(GPUContext& gpu) noexcept
+{
+    if (!gpu.res.window_claim || gpu.res.window == nullptr)
+    {
+        return;
+    }
+    const SDL_GPUTextureFormat sc_fmt =
+        SDL_GetGPUSwapchainTextureFormat(gpu.res.device.get(), gpu.res.window);
+    if (sc_fmt == SDL_GPU_TEXTUREFORMAT_INVALID)
+    {
+        return;
+    }
+    for (std::size_t i = 0U; i < kPresentPipelineCacheCount; ++i)
+    {
+        if (gpu.res.present_pipe_formats[i] != SDL_GPU_TEXTUREFORMAT_INVALID &&
+            gpu.res.present_pipe_formats[i] != sc_fmt)
+        {
+            gpu.res.present_pipes[i].Reset();
+            gpu.res.present_pipe_formats[i] = SDL_GPU_TEXTUREFORMAT_INVALID;
+        }
+    }
+    if (gpu.res.weather_pipe_format != SDL_GPU_TEXTUREFORMAT_INVALID &&
+        gpu.res.weather_pipe_format != sc_fmt)
+    {
+        gpu.res.weather_pipe.Reset();
+        gpu.res.weather_pipe_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    }
+}
+} // namespace
+
 void GPUNotifyLifecycleEvent(bool entering_background)
 {
     auto& gpu = ActiveGPU();
@@ -1319,16 +1381,14 @@ void GPUNotifyLifecycleEvent(bool entering_background)
     {
         return;
     }
+    gpu.res.swapchain_acquire_warned = false;
+    gpu.present.vsync_dirty = true;
     if (entering_background)
     {
         // Note: OnAppEvent may fire from the Android UI thread; defer heavy flush/wait to the
         // render thread while clearing stale acquire warnings and flagging swapchain refresh.
-        gpu.res.swapchain_acquire_warned = false;
-        gpu.present.vsync_dirty = true;
         return;
     }
-    gpu.res.swapchain_acquire_warned = false;
-    gpu.present.vsync_dirty = true;
     if (gpu.res.window != nullptr)
     {
         int w = 0;
@@ -1339,6 +1399,7 @@ void GPUNotifyLifecycleEvent(bool entering_background)
             gpu.present.win_w = w;
             gpu.present.win_h = h;
         }
+        InvalidateStaleSwapchainPipelines(gpu);
     }
 }
 
@@ -1702,12 +1763,12 @@ bool EnsureLayerPipelines()
         {6, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
          static_cast<Uint32>(offsetof(GPUVertex, projected))},
     }};
+    const SDL_GPUTextureFormat layer_fmt = LinearLightFormat();
     for (std::size_t i = 0; i < res.psx_layer_pipes.size(); ++i)
     {
-        res.psx_layer_pipes[i] =
-            CreateGraphicsPipeline(vs.Get(), fs.Get(), SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
-                                   SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, sizeof(GPUVertex), kAttribs,
-                                   SDL_GPU_SAMPLECOUNT_1, PsxLayerBlendState(i));
+        res.psx_layer_pipes[i] = CreateGraphicsPipeline(
+            vs.Get(), fs.Get(), layer_fmt, SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, sizeof(GPUVertex),
+            kAttribs, SDL_GPU_SAMPLECOUNT_1, PsxLayerBlendState(i));
         if (!res.psx_layer_pipes[i])
         {
             for (auto& pipe : res.psx_layer_pipes)
@@ -1791,12 +1852,13 @@ bool EnsureWeatherPipeline(SDL_GPUTextureFormat target_fmt)
 bool ClearLayerTargetPage(PostSlot slot, unsigned width, unsigned height, SDL_GPUCommandBuffer* cmd)
 {
     auto& pass_slot = PostPass(slot);
+    const SDL_GPUTextureFormat layer_fmt = LinearLightFormat();
     if (!pass_slot.target || pass_slot.target_w != width || pass_slot.target_h != height ||
-        pass_slot.target_format != SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT)
+        pass_slot.target_format != layer_fmt)
     {
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
-        info.format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+        info.format = layer_fmt;
         info.width = width;
         info.height = height;
         info.layer_count_or_depth = 1U;
@@ -3305,11 +3367,19 @@ namespace
 // Upgrade rule: bump profile/options (including SDL_GPUVulkanOptions::feature_list for Vulkan
 // 1.1/1.2/1.3 features) only when adding rendering passes that consume them, and gate samplers
 // and passes on GpuFeatureCapabilities.
-constexpr std::array<VulkanDeviceProfile, 4> kVulkanProfiles{{
+constexpr std::array<VulkanDeviceProfile, 5> kDesktopVulkanProfiles{{
     {.api_major = 1U, .api_minor = 3U, .features = {.anisotropy = true}},
     {.api_major = 1U, .api_minor = 1U, .features = {.anisotropy = true}},
     {.api_major = 1U, .api_minor = 0U, .features = {.anisotropy = true}},
     {.api_major = 1U, .api_minor = 0U, .features = {}},
+    {.api_major = 1U, .api_minor = 0U, .features = {}, .use_vulkan_options = false},
+}};
+
+constexpr std::array<VulkanDeviceProfile, 4> kAndroidVulkanProfiles{{
+    {.api_major = 1U, .api_minor = 1U, .features = {.anisotropy = true}},
+    {.api_major = 1U, .api_minor = 0U, .features = {.anisotropy = true}},
+    {.api_major = 1U, .api_minor = 0U, .features = {}},
+    {.api_major = 1U, .api_minor = 0U, .features = {}, .use_vulkan_options = false},
 }};
 
 SDL_GPUDevice* TryCreateVulkanDeviceWithProfile(bool debug_mode, const VulkanDeviceProfile& profile)
@@ -3320,11 +3390,14 @@ SDL_GPUDevice* TryCreateVulkanDeviceWithProfile(bool debug_mode, const VulkanDev
         return nullptr;
     }
     SDL_GPUVulkanOptions vk_opts{};
-    vk_opts.vulkan_api_version = MakeVulkanApiVersion(profile.api_major, profile.api_minor);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug_mode);
     SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
-    SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vk_opts);
+    if (profile.use_vulkan_options)
+    {
+        vk_opts.vulkan_api_version = MakeVulkanApiVersion(profile.api_major, profile.api_minor);
+        SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vk_opts);
+    }
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN,
                            profile.features.anisotropy);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN,
@@ -3338,11 +3411,39 @@ SDL_GPUDevice* TryCreateVulkanDeviceWithProfile(bool debug_mode, const VulkanDev
     SDL_DestroyProperties(props);
     return dev;
 }
+
+SDL_GPUDevice* TryCreateGenericSpirvDevice(bool debug_mode)
+{
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    if (props == 0)
+    {
+        return nullptr;
+    }
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug_mode);
+    SDL_GPUDevice* dev = SDL_CreateGPUDeviceWithProperties(props);
+    SDL_DestroyProperties(props);
+    return dev;
+}
 } // namespace
+
+namespace gfx::detail
+{
+std::span<const VulkanDeviceProfile> VulkanFallbackProfiles(bool is_android) noexcept
+{
+    return is_android ? std::span<const VulkanDeviceProfile>(kAndroidVulkanProfiles)
+                      : std::span<const VulkanDeviceProfile>(kDesktopVulkanProfiles);
+}
+} // namespace gfx::detail
 
 SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanDeviceProfile* negotiated_out)
 {
-    for (const VulkanDeviceProfile& profile : kVulkanProfiles)
+#ifdef __ANDROID__
+    constexpr bool kIsAndroid = true;
+#else
+    constexpr bool kIsAndroid = false;
+#endif
+    for (const VulkanDeviceProfile& profile : gfx::detail::VulkanFallbackProfiles(kIsAndroid))
     {
         if (SDL_GPUDevice* dev = TryCreateVulkanDeviceWithProfile(debug_mode, profile))
         {
@@ -3352,6 +3453,15 @@ SDL_GPUDevice* CreateVulkanGpuDevice(bool debug_mode, VulkanDeviceProfile* negot
             }
             return dev;
         }
+    }
+    if (SDL_GPUDevice* dev = TryCreateGenericSpirvDevice(debug_mode))
+    {
+        if (negotiated_out != nullptr)
+        {
+            *negotiated_out = {
+                .api_major = 1U, .api_minor = 0U, .features = {}, .use_vulkan_options = false};
+        }
+        return dev;
     }
     if (negotiated_out != nullptr)
     {
