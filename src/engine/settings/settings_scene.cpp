@@ -125,83 +125,64 @@ struct ScenePreset
     int clock;
     int weather;
     int grade;
-    bool mist;
-    bool ambient_particles;
-    bool ambient_occlusion;
-    bool rim_lighting;
-    bool light_shafts;
+    int mist;
+    int ambient_particles;
+    int ambient_occlusion;
+    int rim_lighting;
+    int light_shafts;
     bool environment_light;
-    bool water_effects;
-    bool footstep_particles;
-    bool scene_detail;
-    bool depth_fog;
-    bool surface_sheen;
-    bool depth_of_field;
-    bool bloom;
+    int water_effects;
+    int footstep_particles;
+    int scene_detail;
+    int depth_fog;
+    int surface_sheen;
+    int depth_of_field;
+    int bloom;
 };
 
 #if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
 constexpr std::array<ScenePreset, 12> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
-    {0,     65,    80,    80,    0,     0,     0,     false, false, false,
-     false, false, false, false, false, false, false, false, false, false},
+    {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 1: Crisp HD, clean low-overhead half-res GI + bilateral AO + surface detail.
-    {1,     55,    75,    70,   0,     0,    0,     false, false, true,
-     false, false, false, true, false, true, false, false, false, false},
+    {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, false, 2, 0, 2, 0, 0, 0, 0},
     // 2: 2D HD, low lighting/shadows, ambient occlusion + environmental light.
-    {1,     55,    75,   70,    0,     0,    0,     false, false, true,
-     false, false, true, false, false, true, false, false, false, false},
+    {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 3: 2D HD+, high lighting/shadows, ambient occlusion + environmental light.
-    {2,     65,    80,   80,    0,     0,    0,     false, false, true,
-     false, false, true, false, false, true, false, false, false, false},
+    {3, 65, 80, 80, 0, 0, 0, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
-    {2,    75,   90,   85,   7,     0,    5,    true,  false, true,
-     true, true, true, true, false, true, true, false, true,  true},
+    {4, 75, 90, 85, 7, 0, 5, 2, 0, 4, 2, 2, true, 2, 0, 2, 2, 0, 2, 2},
     // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
-    {2,    75,    95,   90,   9,     5,    7,    true, false, true,
-     true, false, true, true, false, true, true, true, false, true},
+    {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 2, 0, 2, 2, 2, 0, 2},
     // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
-    {2,    85,   100,  80,   8,     8,    6,    true, true, true,
-     true, true, true, true, false, true, true, true, true, true},
+    {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 2, 0, 2, 2, 2, 2, 2},
     // 7: Cinematic GI, energy-conserving GI + 20-minute solar day/night cycle.
-    {2,     80,    95,   85,   6,     0,    3,     false, false, true,
-     false, false, true, true, false, true, false, false, false, false},
+    {3, 80, 95, 85, 6, 0, 3, 0, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
     // 8: Christmas, crisp winter light + world-anchored snow + subtle mist.
-    {2,     70,    85,   75,   2,     3,    2,     true,  false, true,
-     false, false, true, true, false, true, false, false, false, false},
+    {3, 70, 85, 75, 2, 3, 2, 2, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
     // 9: Night, moonlit Oklab night + fireflies + soft mist.
-    {2,     75,    90,   80,   4,     1,    0,     true,  false, true,
-     false, false, true, true, false, true, false, false, false, false},
+    {3, 75, 90, 80, 4, 1, 0, 2, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
     // 10: Golden Hour, warm sunset + drifting petals & leaves.
-    {2,     75,    90,   85,   7,     4,    1,     false, false, true,
-     false, false, true, true, false, true, false, false, false, false},
+    {3, 75, 90, 85, 7, 4, 1, 0, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
     // 11: Rainy Evening, twilight rain streaks + cool tone + mist.
-    {2,     70,    85,   80,   3,     2,    2,     true,  false, true,
-     false, false, true, true, false, true, false, false, false, false},
+    {3, 70, 85, 80, 3, 2, 2, 2, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
 }};
 #else
 constexpr std::array<ScenePreset, 7> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
-    {0,     65,    80,    80,    0,     0,     0,     false, false, false,
-     false, false, false, false, false, false, false, false, false, false},
+    {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 1: Crisp HD, clean low-overhead half-res GI + bilateral AO + surface detail.
-    {1,     55,    75,    70,   0,     0,    0,     false, false, true,
-     false, false, false, true, false, true, false, false, false, false},
+    {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, false, 2, 0, 2, 0, 0, 0, 0},
     // 2: 2D HD, low lighting/shadows, ambient occlusion + environmental light.
-    {1,     55,    75,   70,    0,     0,    0,     false, false, true,
-     false, false, true, false, false, true, false, false, false, false},
+    {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 3: 2D HD+, high lighting/shadows, ambient occlusion + environmental light.
-    {2,     65,    80,   80,    0,     0,    0,     false, false, true,
-     false, false, true, false, false, true, false, false, false, false},
+    {3, 65, 80, 80, 0, 0, 0, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
-    {2,    75,   90,   85,   7,     0,    5,    true,  false, true,
-     true, true, true, true, false, true, true, false, true,  true},
+    {4, 75, 90, 85, 7, 0, 5, 2, 0, 4, 2, 2, true, 2, 0, 2, 2, 0, 2, 2},
     // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
-    {2,    75,    95,   90,   9,     5,    7,    true, false, true,
-     true, false, true, true, false, true, true, true, false, true},
+    {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 2, 0, 2, 2, 2, 0, 2},
     // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
-    {2,    85,   100,  80,   8,     8,    6,    true, true, true,
-     true, true, true, true, false, true, true, true, true, true},
+    {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 2, 0, 2, 2, 2, 2, 2},
 }};
 #endif
 
@@ -268,10 +249,19 @@ int GetScenePreset(const Settings& s)
     return kCustom;
 }
 
-constexpr std::array<ChoiceOption, 3> kRadianceChoices = {{
+constexpr std::array<ChoiceOption, 5> kQualityChoices = {{
     {"off", "Off", 0},
     {"low", "Low", 1},
-    {"high", "High", 2},
+    {"medium", "Medium", 2},
+    {"high", "High", 3},
+    {"ultra", "Ultra", 4},
+}};
+
+constexpr std::array<ChoiceOption, 4> kIntensityChoices = {{
+    {"off", "Off", 0},
+    {"subtle", "Subtle", 1},
+    {"balanced", "Balanced", 2},
+    {"strong", "Strong", 3},
 }};
 
 constexpr std::array<ChoiceOption, 9> kDisplayEffectChoices = {{
@@ -390,7 +380,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
     },
     {
         .id = "video.mist",
-        .type = SettingType::Bool,
+        .type = SettingType::Choice,
         .section = "video",
         .key = "mist",
         .menu_page = SettingPage::Display,
@@ -398,14 +388,15 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Drifting Mist",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Add thin bands of moving mist outdoors.",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::mist>,
-        .set_bool = &SetBoolField<&Settings::mist>,
+        .help = "Add thin bands of moving mist outdoors (off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::mist>,
+        .set_int = &SetIntField<&Settings::mist>,
     },
     {
         .id = "video.depth_fog",
-        .type = SettingType::Bool,
+        .type = SettingType::Choice,
         .section = "video",
         .key = "depth_fog",
         .menu_page = SettingPage::Display,
@@ -413,14 +404,16 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Depth Fog",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Apply exponential atmospheric fog using linear scene depth.",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::depth_fog>,
-        .set_bool = &SetBoolField<&Settings::depth_fog>,
+        .help = "Apply exponential atmospheric fog using linear scene depth "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::depth_fog>,
+        .set_int = &SetIntField<&Settings::depth_fog>,
     },
     {
         .id = "video.scene_detail",
-        .type = SettingType::Bool,
+        .type = SettingType::Choice,
         .section = "video",
         .key = "scene_detail",
         .menu_page = SettingPage::Display,
@@ -428,14 +421,16 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Surface Detail",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Bring out fine texture on terrain and architecture.",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::scene_detail>,
-        .set_bool = &SetBoolField<&Settings::scene_detail>,
+        .help = "Bring out fine texture on terrain and architecture "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::scene_detail>,
+        .set_int = &SetIntField<&Settings::scene_detail>,
     },
     {
         .id = "video.surface_sheen",
-        .type = SettingType::Bool,
+        .type = SettingType::Choice,
         .section = "video",
         .key = "surface_sheen",
         .menu_page = SettingPage::Display,
@@ -443,14 +438,16 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Surface Sheen",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Add depth-normal Fresnel wet sheen highlights to terrain surfaces.",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::surface_sheen>,
-        .set_bool = &SetBoolField<&Settings::surface_sheen>,
+        .help = "Add depth-normal Fresnel wet sheen highlights to terrain surfaces "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::surface_sheen>,
+        .set_int = &SetIntField<&Settings::surface_sheen>,
     },
     {
         .id = "video.depth_of_field",
-        .type = SettingType::Bool,
+        .type = SettingType::Choice,
         .section = "video",
         .key = "depth_of_field",
         .menu_page = SettingPage::Display,
@@ -458,14 +455,16 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Depth of Field",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Subtle HD-2D tilt-shift and Vogel bokeh depth of field using scene depth.",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::depth_of_field>,
-        .set_bool = &SetBoolField<&Settings::depth_of_field>,
+        .help = "Subtle HD-2D tilt-shift and Vogel bokeh depth of field using scene depth "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::depth_of_field>,
+        .set_int = &SetIntField<&Settings::depth_of_field>,
     },
     {
         .id = "video.bloom",
-        .type = SettingType::Bool,
+        .type = SettingType::Choice,
         .section = "video",
         .key = "bloom",
         .menu_page = SettingPage::Display,
@@ -473,10 +472,12 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "HDR Bloom",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Karis-weighted Dual-Kawase bloom around bright light sources and spells.",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::bloom>,
-        .set_bool = &SetBoolField<&Settings::bloom>,
+        .help = "Karis-weighted Dual-Kawase bloom around bright light sources and spells "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::bloom>,
+        .set_int = &SetIntField<&Settings::bloom>,
     },
     {
         .id = "video.radiance_cascades",
@@ -488,10 +489,11 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Radiance Cascades",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Local lighting from field and battle effects on Vulkan (off, low, high)",
-        .menu_help = "Low adds a subtle glow. High casts stronger, longer-range colored light.",
+        .help = "Local lighting from field and battle effects on Vulkan (off, low, medium, high, "
+                "ultra)",
+        .menu_help = "Scales radiance cascade density, reach and refinement from Low to Ultra.",
         .default_int = 0,
-        .choices = kRadianceChoices,
+        .choices = kQualityChoices,
         .get_int = &GetIntField<&Settings::radiance_cascades>,
         .set_int = &SetIntField<&Settings::radiance_cascades>,
     },
@@ -505,10 +507,11 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Soft Shadows",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Soft shadows from actors, walls and models on Vulkan (off, low, high)",
-        .menu_help = "Cast shadows from actors and scenery. High extends the soft edges.",
+        .help =
+            "Soft shadows from actors, walls and models on Vulkan (off, low, medium, high, ultra)",
+        .menu_help = "Cast shadows from actors and scenery. High and Ultra extend soft edges.",
         .default_int = 0,
-        .choices = kRadianceChoices,
+        .choices = kQualityChoices,
         .get_int = &GetIntField<&Settings::soft_shadows>,
         .set_int = &SetIntField<&Settings::soft_shadows>,
     },
@@ -571,7 +574,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
     },
     {
         .id = "video.ambient_occlusion",
-        .type = SettingType::Bool,
+        .type = SettingType::Choice,
         .section = "video",
         .key = "ambient_occlusion",
         .menu_page = SettingPage::Display,
@@ -579,14 +582,16 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Ambient Occlusion",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Shade creases and ground near sprites using screen-space coverage",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::ambient_occlusion>,
-        .set_bool = &SetBoolField<&Settings::ambient_occlusion>,
+        .help = "Shade creases and ground near sprites using screen-space coverage "
+                "(off, low, medium, high, ultra).",
+        .default_int = 0,
+        .choices = kQualityChoices,
+        .get_int = &GetIntField<&Settings::ambient_occlusion>,
+        .set_int = &SetIntField<&Settings::ambient_occlusion>,
     },
     {
         .id = "video.rim_lighting",
-        .type = SettingType::Bool,
+        .type = SettingType::Choice,
         .section = "video",
         .key = "rim_lighting",
         .menu_page = SettingPage::Display,
@@ -594,14 +599,15 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Rim Lighting",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Catch light on exposed edges of nearby sprites",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::rim_lighting>,
-        .set_bool = &SetBoolField<&Settings::rim_lighting>,
+        .help = "Catch light on exposed edges of nearby sprites (off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::rim_lighting>,
+        .set_int = &SetIntField<&Settings::rim_lighting>,
     },
     {
         .id = "video.light_shafts",
-        .type = SettingType::Bool,
+        .type = SettingType::Choice,
         .section = "video",
         .key = "light_shafts",
         .menu_page = SettingPage::Display,
@@ -609,14 +615,16 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Light Shafts",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Draw short rays through gaps around bright light sources",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::light_shafts>,
-        .set_bool = &SetBoolField<&Settings::light_shafts>,
+        .help = "Draw short rays through gaps around bright light sources "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::light_shafts>,
+        .set_int = &SetIntField<&Settings::light_shafts>,
     },
     {
         .id = "video.ambient_particles",
-        .type = SettingType::Bool,
+        .type = SettingType::Choice,
         .section = "video",
         .key = "ambient_particles",
         .menu_page = SettingPage::Display,
@@ -624,10 +632,12 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Ambient Particles",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Add drifting dust, leaves and sparks in selected areas",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::ambient_particles>,
-        .set_bool = &SetBoolField<&Settings::ambient_particles>,
+        .help = "Add drifting dust, leaves and sparks in selected areas "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::ambient_particles>,
+        .set_int = &SetIntField<&Settings::ambient_particles>,
     },
     {
         .id = "video.environment_light",
@@ -646,7 +656,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
     },
     {
         .id = "video.water_effects",
-        .type = SettingType::Bool,
+        .type = SettingType::Choice,
         .section = "video",
         .key = "water_effects",
         .menu_page = SettingPage::Display,
@@ -654,14 +664,16 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Water Effects",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Add ripples, reflections and caustics in fishing areas",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::water_effects>,
-        .set_bool = &SetBoolField<&Settings::water_effects>,
+        .help = "Add ripples, reflections and caustics in fishing areas "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::water_effects>,
+        .set_int = &SetIntField<&Settings::water_effects>,
     },
     {
         .id = "video.footstep_particles",
-        .type = SettingType::Bool,
+        .type = SettingType::Choice,
         .section = "video",
         .key = "footstep_particles",
         .menu_page = SettingPage::Display,
@@ -669,10 +681,12 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Footstep Particles",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Kick up leaves or dust while walking in selected areas",
-        .default_bool = false,
-        .get_bool = &GetBoolField<&Settings::footstep_particles>,
-        .set_bool = &SetBoolField<&Settings::footstep_particles>,
+        .help = "Kick up leaves or dust while walking in selected areas "
+                "(off, subtle, balanced, strong).",
+        .default_int = 0,
+        .choices = kIntensityChoices,
+        .get_int = &GetIntField<&Settings::footstep_particles>,
+        .set_int = &SetIntField<&Settings::footstep_particles>,
     },
     {
         .id = "video.display_effect",
