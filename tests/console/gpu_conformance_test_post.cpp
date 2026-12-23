@@ -1439,6 +1439,7 @@ void TestPresentationPipeline()
     TestOutputFilterSelectors();
     TestPostFilterChainAndLazyMemory();
     TestWidescreenViewportGeometry();
+    TestAndroidRenderCompat();
     TestLeavingWideSceneAllocatesScaledTarget();
     TestWidescreenWideTargetAndSnapshot();
     TestWidescreenClippedLayerFullViewportPrimitives();

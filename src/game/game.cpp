@@ -63,6 +63,7 @@ extern "C"
     int OpenCardSaveNative(void);
     int NativeCardSaveReadiness(void);
     int IsTitleLoad(std::uint8_t site);
+    int NativeIsLoadingTransition(void);
     void BattleHealthRead(std::uint32_t* current, std::uint32_t* maximum);
 }
 
@@ -233,6 +234,7 @@ const runtime::Game& GameDescriptor()
             const auto sites = psx::CurrentResumeSites();
             return sites && std::ranges::any_of(*sites, IsTitleLoad);
         },
+        .is_loading_transition = []() { return NativeIsLoadingTransition() != 0; },
         .read_battle_health =
             []()
         {

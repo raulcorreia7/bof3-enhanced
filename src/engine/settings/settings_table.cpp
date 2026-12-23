@@ -156,6 +156,7 @@ struct GameplayPresetSpec
     runtime::RngMode rng_mode = runtime::RngMode::Original;
     int message_speed = kPresetMsgSpeedNormal;
     bool fast_cd_load = false;
+    bool loading_turbo = false;
     bool fast_run = false;
     std::optional<int> fast_run_speed = std::nullopt;
     bool always_run = false;
@@ -211,6 +212,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .rng_mode = runtime::RngMode::Modern,
         .message_speed = kPresetMsgSpeedFast,
         .fast_cd_load = true,
+        .loading_turbo = true,
         .fast_run = true,
         .fast_run_speed = kPresetFastRunSpeedModern,
         .always_run = true,
@@ -243,6 +245,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .rng_mode = runtime::RngMode::Modern,
         .message_speed = kPresetMsgSpeedInstant,
         .fast_cd_load = true,
+        .loading_turbo = true,
         .fast_run = true,
         .always_run = true,
         .bench_exp_percent = kPresetPercentDefault,
@@ -275,6 +278,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .rng_mode = runtime::RngMode::Modern,
         .message_speed = kPresetMsgSpeedTurbo,
         .fast_cd_load = true,
+        .loading_turbo = true,
         .fast_run = true,
         .always_run = true,
         .zenny_multiplier = kPresetMultiplier5x,
@@ -306,6 +310,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
     {
         .preset = GameplayPreset::Hardcore,
         .rng_mode = runtime::RngMode::RawModern,
+        .loading_turbo = true,
         .encounter_rate = kPresetPercentHigh,
         .ap_cost_percent = kPresetPercentHigh,
         .dragon_ap_percent = kPresetPercentHigh,
@@ -321,6 +326,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .rng_mode = runtime::RngMode::Lucky,
         .message_speed = kPresetMsgSpeedInstant,
         .fast_cd_load = true,
+        .loading_turbo = true,
         .fast_run = true,
         .always_run = true,
         .zenny_multiplier = kPresetMultiplier10x,
@@ -845,7 +851,8 @@ bool MatchesGameplayCore(const Settings& s, const GameplayPresetSpec& p) noexcep
 {
     const CheatSettings& c = s.cheats;
     return s.rng_mode == p.rng_mode && s.message_speed == p.message_speed &&
-           s.fast_cd_load == p.fast_cd_load && c.fast_run == p.fast_run &&
+           s.fast_cd_load == p.fast_cd_load && s.loading_turbo == p.loading_turbo &&
+           c.fast_run == p.fast_run &&
            (!p.fast_run_speed || c.fast_run_speed == *p.fast_run_speed) &&
            c.always_run == p.always_run && c.always_sort == p.always_sort &&
            c.zenny_multiplier == p.zenny_multiplier &&
@@ -895,23 +902,13 @@ bool MatchesGameplayPreset(const Settings& s, const GameplayPresetSpec& p) noexc
 }
 }
 
-void ApplyCrispHdSceneDefaults(Settings& settings) noexcept
+void ClearSceneVisualEffects(Settings& settings) noexcept
 {
-    constexpr int kCrispQuality = 1;
-    constexpr int kCrispIntensity = 55;
-    constexpr int kCrispReach = 75;
-    constexpr int kCrispShadowStrength = 70;
-    constexpr int kCrispAo = 1;
-    constexpr int kCrispWater = 2;
-    constexpr int kCrispDetail = 2;
-    settings.radiance_cascades = kCrispQuality;
-    settings.soft_shadows = kCrispQuality;
-    settings.light_intensity = kCrispIntensity;
-    settings.light_reach = kCrispReach;
-    settings.shadow_strength = kCrispShadowStrength;
-    settings.ambient_occlusion = kCrispAo;
-    settings.water_effects = kCrispWater;
-    settings.scene_detail = kCrispDetail;
+    settings.radiance_cascades = 0;
+    settings.soft_shadows = 0;
+    settings.ambient_occlusion = 0;
+    settings.water_effects = 0;
+    settings.scene_detail = 0;
     settings.environment_light = false;
     settings.area_atmospheres = false;
     settings.ambient_particles = 0;
@@ -926,6 +923,20 @@ void ApplyCrispHdSceneDefaults(Settings& settings) noexcept
     settings.depth_of_field = 0;
     settings.bloom = 0;
     settings.footstep_particles = 0;
+}
+
+void ApplyModernHdSceneDefaults(Settings& settings) noexcept
+{
+    constexpr int kModernHdLightQuality = 1;
+    constexpr int kModernHdLightIntensity = 50;
+    constexpr int kModernHdLightReach = 70;
+    constexpr int kModernHdShadowStrength = 60;
+    ClearSceneVisualEffects(settings);
+    settings.radiance_cascades = kModernHdLightQuality;
+    settings.soft_shadows = kModernHdLightQuality;
+    settings.light_intensity = kModernHdLightIntensity;
+    settings.light_reach = kModernHdLightReach;
+    settings.shadow_strength = kModernHdShadowStrength;
 }
 
 void ApplyLookPreset(Settings& settings, int preset) noexcept
@@ -962,7 +973,11 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.linear_filter = p.linear_filter;
     if (p.preset == LookPreset::ModernHd)
     {
-        ApplyCrispHdSceneDefaults(settings);
+        ApplyModernHdSceneDefaults(settings);
+    }
+    else
+    {
+        ClearSceneVisualEffects(settings);
     }
 }
 
@@ -1010,6 +1025,7 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     settings.rng_mode = p.rng_mode;
     settings.message_speed = p.message_speed;
     settings.fast_cd_load = p.fast_cd_load;
+    settings.loading_turbo = p.loading_turbo;
     if (p.vibration_strength.has_value())
     {
         settings.vibration_strength = *p.vibration_strength;

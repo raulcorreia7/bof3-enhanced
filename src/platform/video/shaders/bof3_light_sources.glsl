@@ -14,14 +14,29 @@ float effectGain(uint page, int tag, inout vec3 color)
         {
             bool polygon = (tpage & 0x2000u) != 0u;
             bool line = !polygon && (dither & 2u) != 0u;
+            float chroma = peak - min(color.r, min(color.g, color.b));
             if (line)
             {
                 // Electric/cyan bolts carry crisp chroma; preserve neutral white only at high peak.
-                float chroma = peak - min(color.r, min(color.g, color.b));
                 return smoothstep(0.10, 0.62, peak) * (0.85 + 0.25 * smoothstep(0.10, 0.45, chroma));
             }
             if (polygon)
-                return 0.72 * smoothstep(0.20, 0.78, peak);
+            {
+                // Reject flat neutral white flashes; boost Ice/Frost cyan and Holy/Heal gold-green.
+                float chromaGate = smoothstep(0.08, 0.22, chroma);
+                if (color.b > color.r + 0.14 && color.g > color.r + 0.06)
+                {
+                    color *= vec3(0.68, 0.92, 1.0);
+                    return 0.78 * smoothstep(0.20, 0.78, peak) * chromaGate;
+                }
+                bool holyGold = color.r > color.b + 0.12 && color.g > color.b + 0.08;
+                bool healEmerald = color.g > color.r + 0.10 && color.g > color.b + 0.05;
+                if (holyGold || healEmerald)
+                {
+                    return 0.76 * smoothstep(0.20, 0.78, peak) * chromaGate;
+                }
+                return 0.72 * smoothstep(0.20, 0.78, peak) * chromaGate;
+            }
         }
         return -1.0;
     }
@@ -47,21 +62,28 @@ float effectGain(uint page, int tag, inout vec3 color)
         // Plant sparks share a palette with the crystal but use a single radial cell.
         if (page == 0x3bu && clut == 0x78c5u && all(equal(uvBounds, ivec4(224, 48, 255, 79))))
             return 0.72 * smoothstep(0.12, 0.48, peak);
-        // Dragon shrine / healing spring / save point soft luminous aura on field effect pages.
+        // Dragon shrine / healing spring / save diary / lighthouse beacon on field effect pages.
+        // Reject neutral white UI, text, and stone terrain via strict chroma gating.
         float chroma = peak - min(color.r, min(color.g, color.b));
-        if (chroma > 0.14 && peak > 0.35 && (tag == 129 || tag == 130))
+        if (chroma > 0.16 && peak > 0.34 && (tag == 129 || tag == 130))
         {
             bool coolBeacon = color.b > color.r + 0.10 && color.g > color.r;
+            bool healBeacon = color.g > color.r + 0.10 && color.g > color.b * 0.85;
             bool warmBeacon = color.r > color.b + 0.18 && color.g > color.b + 0.06;
             if (coolBeacon)
             {
                 color *= vec3(0.76, 0.94, 1.0);
-                return 0.52 * smoothstep(0.32, 0.82, peak);
+                return 0.54 * smoothstep(0.32, 0.82, peak);
+            }
+            if (healBeacon)
+            {
+                color *= vec3(0.56, 1.0, 0.76);
+                return 0.48 * smoothstep(0.32, 0.82, peak);
             }
             if (warmBeacon)
             {
                 color *= vec3(1.0, 0.72, 0.32);
-                return 0.48 * smoothstep(0.35, 0.86, peak);
+                return 0.50 * smoothstep(0.35, 0.86, peak);
             }
         }
         return -1.0;
@@ -93,6 +115,31 @@ float effectGain(uint page, int tag, inout vec3 color)
             return 0.70 * smoothstep(0.22, 0.78, peak);
         if (width >= 64)
             return 0.56 * smoothstep(0.48, 0.92, peak);
+    }
+    // Ice/Frost cyan and Holy/Heal gold-emerald spell emitters on battle effect pages.
+    if (page == 0x3du || page == 0xbdu || page == 0x3eu || page == 0xbeu)
+    {
+        float chroma = peak - min(color.r, min(color.g, color.b));
+        if (chroma > 0.18 && peak > 0.34)
+        {
+            if (color.b > color.r + 0.16 && color.g > color.r + 0.05)
+            {
+                color *= vec3(0.68, 0.92, 1.0);
+                return 0.70 * smoothstep(0.28, 0.80, peak);
+            }
+            bool healEmerald = color.g > color.r + 0.12 && color.g > color.b + 0.04;
+            bool holyGold = color.r > color.b + 0.18 && color.g > color.b + 0.12;
+            if (healEmerald)
+            {
+                color *= vec3(0.58, 1.0, 0.74);
+                return 0.66 * smoothstep(0.30, 0.82, peak);
+            }
+            if (holyGold)
+            {
+                color *= vec3(1.0, 0.88, 0.52);
+                return 0.66 * smoothstep(0.30, 0.82, peak);
+            }
+        }
     }
     return -1.0;
 }
@@ -139,35 +186,53 @@ void applyFieldSources(uint pageKey, float tag, inout bool additive, inout vec3 
         float flicker = 0.91 + 0.06 * sin(time * 0.37) + 0.03 * sin(time * 0.91);
         color = vec3(1.0, 0.50, 0.11) * wick * (clut == 0x78c7u ? flicker : 0.86);
     }
-    // Spectral legacy brightmap extraction for field campfires, braziers, torches,
-    // magma/lava glow, and chrysm crystals/consoles (strictly rejects neutral white UI/terrain).
-    if (!additive && texScaleRect.y == 0)
+    // Spectral brightmap extraction for textured campfires, braziers, torches, hearths,
+    // volcanic magma/lava, chrysm crystals/teleporters/consoles, save diaries,
+    // healing springs, and lighthouse beacons (strictly rejects neutral white UI/terrain
+    // and flat untextured polygons).
+    if (!additive && texScaleRect.y == 0 && textureMode != 0u)
     {
         float peak = max(color.r, max(color.g, color.b));
         float minC = min(color.r, min(color.g, color.b));
         float chroma = peak - minC;
         float time = float(fragCtrl.w);
-        // Warm flame / brazier / magma signature (high red, warm green, low blue).
+        // Warm flame / brazier / torch / hearth / lighthouse beacon signature.
         float warmCore = smoothstep(0.72, 0.95, color.r) * smoothstep(0.22, 0.55, color.g) *
                          smoothstep(0.30, 0.58, color.r - color.b) * smoothstep(0.28, 0.55, chroma);
+        // Deep volcanic magma / lava signature with slower molten pulse.
+        float magmaCore = smoothstep(0.62, 0.90, color.r) * (1.0 - smoothstep(0.38, 0.58, color.g)) *
+                          (1.0 - smoothstep(0.14, 0.28, color.b)) * smoothstep(0.40, 0.68, chroma);
+        // Cool chrysm crystal / teleporter / console signature.
+        float coolCore = smoothstep(0.68, 0.94, color.b) *
+                         smoothstep(0.24, 0.52, color.b - color.r) *
+                         smoothstep(0.24, 0.50, chroma);
+        // Emerald/teal save diary and healing spring signature.
+        float springCore = smoothstep(0.60, 0.88, color.g) *
+                           smoothstep(0.18, 0.42, color.g - color.r) *
+                           smoothstep(0.22, 0.48, chroma);
         if (warmCore > 0.25)
         {
-            float pulse = 0.93 + 0.07 * sin(time * 0.29);
+            float flicker = 0.90 + 0.06 * sin(time * 0.31) + 0.04 * sin(time * 0.79);
             additive = true;
-            color = vec3(1.0, 0.48, 0.12) * (warmCore * 0.58 * pulse);
+            color = vec3(1.0, 0.48, 0.12) * (warmCore * 0.58 * flicker);
         }
-        else
+        else if (magmaCore > 0.28)
         {
-            // Cool chrysm crystal / teleporter / shrine signature (high blue/cyan chroma).
-            float coolCore = smoothstep(0.68, 0.94, color.b) *
-                             smoothstep(0.24, 0.52, color.b - color.r) *
-                             smoothstep(0.24, 0.50, chroma);
-            if (coolCore > 0.30)
-            {
-                float shimmer = 0.94 + 0.06 * sin(time * 0.19);
-                additive = true;
-                color = vec3(0.45, 0.82, 1.0) * (coolCore * 0.44 * shimmer);
-            }
+            float molten = 0.88 + 0.12 * sin(time * 0.13);
+            additive = true;
+            color = vec3(1.0, 0.30, 0.06) * (magmaCore * 0.54 * molten);
+        }
+        else if (coolCore > 0.30)
+        {
+            float shimmer = 0.94 + 0.06 * sin(time * 0.19);
+            additive = true;
+            color = vec3(0.45, 0.82, 1.0) * (coolCore * 0.46 * shimmer);
+        }
+        else if (springCore > 0.28)
+        {
+            float breathe = 0.92 + 0.08 * sin(time * 0.17);
+            additive = true;
+            color = vec3(0.42, 0.96, 0.68) * (springCore * 0.40 * breathe);
         }
     }
 }
