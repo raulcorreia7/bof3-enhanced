@@ -30,7 +30,7 @@ int ModListenerEventThunk(int id, std::va_list context)
     return s_mod_listener != nullptr ? s_mod_listener->OnHookEvent(id, context) : 0;
 }
 
-// Keep MinGW's va_list calling convention on the member, as in game/hooks.cpp.
+// Keep MinGW's va_list calling convention on the member, as in game/hooks/hook_internal.h.
 struct FunctionHandler
 {
     bof3::HookFuncFn callback;
