@@ -12,6 +12,7 @@
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/dev_room.h"
+#include "runtime/gameplay.h"
 #include "ui/menu/mod_menu_contributor.h"
 #include "ui/menu/setting_row.h"
 #include "ui/menu/ui_registry.h"
@@ -609,7 +610,9 @@ void BuildGameplayPage(ui::PageBuilder& builder, ui::MenuContext& context)
     {
         builder.Group("General", "group:general");
         (void)builder.Setting("gameplay.mode_preset");
+        (void)builder.Setting("cheats.difficulty_scaling_mode");
         (void)builder.Setting("cheats.dragon_trial");
+        (void)builder.Setting("cheats.monster_level_scaling");
         (void)builder.Setting("qol.message_speed");
         (void)builder.Setting("qol.fast_forward_speed");
         (void)builder.Setting("qol.battle_fast_forward");
@@ -2024,6 +2027,10 @@ ui::MenuContext MakeNavigationContext(OverlayState& ov, Settings& fallback)
     context.conditions.language = !ov.cfg.vanilla && !ov.cfg.languages.empty() &&
                                   ov.cfg.language_index && ov.cfg.select_language;
     context.conditions.open_card_save = static_cast<bool>(ov.cfg.open_card_save);
+    const int dmode = context.settings->cheats.difficulty_scaling_mode;
+    context.conditions.dragon_trial_mode = dmode == runtime::kDifficultyModeDragonTrial;
+    context.conditions.enemy_level_mode = dmode == runtime::kDifficultyModeEnemyLevel;
+    context.conditions.difficulty_scaling_active = dmode != runtime::kDifficultyModeOff;
     return context;
 }
 

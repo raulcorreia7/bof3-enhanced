@@ -113,6 +113,10 @@ struct Notice
     char text[kInfoPanelLineBytes]{};
 };
 
+inline constexpr int kDifficultyModeOff = runtime::detail::kDifficultyModeOff;
+inline constexpr int kDifficultyModeDragonTrial = runtime::detail::kDifficultyModeDragonTrial;
+inline constexpr int kDifficultyModeEnemyLevel = runtime::detail::kDifficultyModeEnemyLevel;
+
 struct CheatFrame
 {
     bool no_random_encounters = false;
@@ -149,6 +153,7 @@ struct CheatFrame
     int crit_agi_scaling = 0;
     int turn_speed_scaling = 0;
     int spell_crit_percent = 0;
+    int difficulty_scaling_mode = runtime::detail::kDifficultyModeOff;
     int monster_level_scaling = 0;
     int monster_level_offset = kAreaScalingOffsetDefault;
     int monster_level_target = 0;

@@ -31,13 +31,27 @@ GRID = "#334155"
 TEXT = "#e2e8f0"
 MUTED = "#94a3b8"
 
-CURVE_ORDER = ["Classic", "Balanced", "Dynamic", "Tactical", "Overdrive"]
+CURVE_ORDER = [
+    "Classic",
+    "Balanced",
+    "Dynamic",
+    "Tactical",
+    "Overdrive",
+    "GlassCannon",
+    "ArcaneSurge",
+    "IronVanguard",
+    "ChaosTrial",
+]
 CURVE_COLORS = {
     "Classic": "#94a3b8",
     "Balanced": "#38bdf8",
     "Dynamic": "#34d399",
     "Tactical": "#f59e0b",
     "Overdrive": "#f43f5e",
+    "GlassCannon": "#fb7185",
+    "ArcaneSurge": "#a78bfa",
+    "IronVanguard": "#2dd4bf",
+    "ChaosTrial": "#facc15",
 }
 RNG_COLORS = {
     "Legacy": "#64748b",
@@ -297,14 +311,14 @@ def _plot_formations_spells_sweetspot() -> None:
     )
 
     fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(15.4, 5.2))
-    # Panel A: 4 Formations (Aggro TTD, Squishy TTD, Tank TTD, Squad HTK)
-    forms = ["Normal", "Attack", "Defense", "Chain"]
+    # Panel A: 6 Retail Formations (Aggro TTD, Squishy TTD, Tank TTD)
+    forms = ["Normal", "Attack", "Defense", "Chain", "Magic", "Refuge"]
     fx = np.arange(len(forms))
     fw = 0.25
     aggro = [float(tf.filter(pl.col("formation") == f)["aggro_ttd"].mean()) for f in forms]
     squishy = [float(tf.filter(pl.col("formation") == f)["squishy_ttd"].mean()) for f in forms]
     tank = [float(tf.filter(pl.col("formation") == f)["tank_ttd"].mean()) for f in forms]
-    _style_axis(ax1, "4 BoF3 Formations (All 35 Trios, Balanced)", "", "Turns to Defeat (TTD)")
+    _style_axis(ax1, "6 Retail Formations (All 35 Trios, Balanced)", "", "Turns to Defeat (TTD)")
     ax1.bar(fx - fw, squishy, width=fw, color="#f43f5e", label="Squishy TTD")
     ax1.bar(fx, aggro, width=fw, color="#38bdf8", label="Aggro-Weighted")
     ax1.bar(fx + fw, tank, width=fw, color="#34d399", label="Tank TTD")
@@ -323,13 +337,15 @@ def _plot_formations_spells_sweetspot() -> None:
         "ElemT4_AoE",
         "PhysSkill",
         "BreathDragon",
+        "WeaknessHit",
+        "ResistHit",
     ]
     ax_idx = np.arange(len(dmg_arch))
     short_names = [
         n.replace("_Single", "-S").replace("_AoE", "-A").replace("Dragon", "Drg") for n in dmg_arch
     ]
     _style_axis(ax2, "Ability Ratios vs Phys Base (DT=0)", "", "Ratio (x Phys)")
-    for curve in ("Classic", "Balanced", "Overdrive"):
+    for curve in ("Classic", "Balanced", "GlassCannon", "ArcaneSurge", "ChaosTrial"):
         vals = [
             float(
                 ac.filter((pl.col("archetype") == a) & (pl.col("curve") == curve))[
@@ -368,7 +384,7 @@ def _plot_formations_spells_sweetspot() -> None:
         ax3.text(v + 1.0, i, f"{v:.1f}", color=TEXT, va="center", fontsize=7.2)
 
     fig.suptitle(
-        "Full Permutation Sweet-Spot: 4 Formations, 14 Archetypes & 35 Party Trios",
+        "Full Permutation Sweet-Spot: 9 Curves, 6 Formations, 16 Archetypes & 35 Party Trios",
         color=TEXT,
         fontsize=13.5,
         fontweight="bold",

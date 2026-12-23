@@ -45,6 +45,7 @@ extern "C"
         int32_t crit_agi_scaling;
         int32_t turn_speed_scaling;
         int32_t spell_crit_percent;
+        int32_t difficulty_scaling_mode;
         int32_t monster_level_scaling;
         int32_t monster_level_offset;
         int32_t monster_level_target;

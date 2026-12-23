@@ -103,6 +103,7 @@ void FillCheatFrameScalingAndFlags(runtime::CheatFrame& out, const CheatSettings
     out.crit_agi_scaling = s.crit_agi_scaling;
     out.turn_speed_scaling = s.turn_speed_scaling;
     out.spell_crit_percent = s.spell_crit_percent;
+    out.difficulty_scaling_mode = s.difficulty_scaling_mode;
     out.monster_level_scaling = s.monster_level_scaling;
     out.monster_level_offset = s.monster_level_offset;
     out.monster_level_target = s.monster_level_target;
@@ -143,6 +144,7 @@ CheatSettings NeutralCheatSettings() noexcept
 {
     CheatSettings neutral{};
     neutral.leveling_speed = kLevelingSpeedNeutralPercent;
+    neutral.difficulty_scaling_mode = runtime::kDifficultyModeOff;
     neutral.monster_level_scaling = runtime::kAreaScalingOff;
     neutral.monster_level_offset = runtime::kAreaScalingOffsetDefault;
     neutral.monster_level_target = 0;
@@ -172,6 +174,9 @@ void ClampCombatScalingSettings(CheatSettings& out, const CheatSettings& setting
     out.spell_crit_percent =
         core::Clamp(settings.spell_crit_percent, runtime::detail::kSpellCritPercentMin,
                     runtime::detail::kSpellCritPercentMax);
+    out.difficulty_scaling_mode =
+        core::Clamp(settings.difficulty_scaling_mode, runtime::kDifficultyModeOff,
+                    runtime::detail::kMaxDifficultyMode);
     out.monster_level_scaling = core::Clamp(settings.monster_level_scaling,
                                             runtime::kAreaScalingOff, runtime::kAreaScalingCustom);
     out.monster_level_offset =
@@ -182,6 +187,30 @@ void ClampCombatScalingSettings(CheatSettings& out, const CheatSettings& setting
                     runtime::kAreaScalingTargetMax);
     out.world_tier = core::Clamp(settings.world_tier, runtime::detail::kWorldTierMin,
                                  runtime::detail::kWorldTierMax);
+    // Strict mutual exclusion between Dragon Trial and Enemy Level Scaling.
+    if (out.difficulty_scaling_mode == runtime::kDifficultyModeDragonTrial)
+    {
+        out.monster_level_scaling = runtime::kAreaScalingOff;
+    }
+    else if (out.difficulty_scaling_mode == runtime::kDifficultyModeEnemyLevel)
+    {
+        out.world_tier = runtime::detail::kWorldTierNeutral;
+    }
+    else if (out.world_tier != runtime::detail::kWorldTierNeutral)
+    {
+        out.difficulty_scaling_mode = runtime::kDifficultyModeDragonTrial;
+        out.monster_level_scaling = runtime::kAreaScalingOff;
+    }
+    else if (out.monster_level_scaling > runtime::kAreaScalingOff)
+    {
+        out.difficulty_scaling_mode = runtime::kDifficultyModeEnemyLevel;
+        out.world_tier = runtime::detail::kWorldTierNeutral;
+    }
+    else
+    {
+        out.world_tier = runtime::detail::kWorldTierNeutral;
+        out.monster_level_scaling = runtime::kAreaScalingOff;
+    }
 }
 
 void ClampEconomyAndModeSettings(CheatSettings& out, const CheatSettings& settings) noexcept

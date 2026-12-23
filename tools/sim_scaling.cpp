@@ -106,8 +106,9 @@ struct EnemyTemplate
 
 constexpr std::array<int, 12> kLevelCheckpoints = {3, 5, 10, 15, 24, 30, 40, 50, 70, 99, 150, 255};
 constexpr std::array<int, 7> kDragonTrials = {-5, -2, 0, 4, 8, 12, 16};
-constexpr std::array<std::string_view, 5> kCurveNames = {
-    "Classic", "Balanced", "Dynamic", "Tactical", "Overdrive",
+constexpr std::array<std::string_view, 9> kCurveNames = {
+    "Classic",     "Balanced",    "Dynamic",      "Tactical",   "Overdrive",
+    "GlassCannon", "ArcaneSurge", "IronVanguard", "ChaosTrial",
 };
 constexpr std::array<std::string_view, 3> kBossModeNames = {
     "Native",
@@ -1394,12 +1395,15 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
         double agi_mult;
     };
 
-    // Exact retail s_BattleFullPartyTargetWeights (battle_data.c:653) + Defense 0.75x rule.
-    constexpr std::array<FormationSpec, 4> kFormations = {{
+    // Exact retail s_BattleFullPartyTargetWeights (battle_data.c:653) + Defense 0.75x +
+    // Magic/Refuge.
+    constexpr std::array<FormationSpec, 6> kFormations = {{
         {"Normal", {6.0 / 16.0, 6.0 / 16.0, 4.0 / 16.0}, 1.00, 1.00, 1.00, 1.00, 1.00},
         {"Attack", {10.0 / 16.0, 3.0 / 16.0, 3.0 / 16.0}, 1.20, 0.85, 1.00, 1.00, 1.00},
         {"Defense", {6.0 / 16.0, 5.0 / 16.0, 5.0 / 16.0}, 0.90, 1.25, 1.05, 0.75, 0.96},
         {"Chain", {8.0 / 16.0, 5.0 / 16.0, 3.0 / 16.0}, 1.00, 0.95, 0.95, 1.00, 1.12},
+        {"Magic", {6.0 / 16.0, 6.0 / 16.0, 4.0 / 16.0}, 0.96, 0.96, 0.98, 1.00, 1.02},
+        {"Refuge", {8.0 / 16.0, 5.0 / 16.0, 3.0 / 16.0}, 0.92, 1.08, 1.10, 0.92, 0.98},
     }};
 
     struct ArchetypeAbilitySpec
@@ -1411,7 +1415,7 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
         bool is_heal_or_revive;
     };
 
-    constexpr std::array<ArchetypeAbilitySpec, 14> kAbilities = {{
+    constexpr std::array<ArchetypeAbilitySpec, 16> kAbilities = {{
         {"ElemT1_Single", sc::AbilityScaleCategory::MagicAttack, 45, false, false},
         {"ElemT2_Single", sc::AbilityScaleCategory::MagicAttack, 85, false, false},
         {"ElemT3_Single", sc::AbilityScaleCategory::MagicAttack, 140, false, false},
@@ -1426,6 +1430,8 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
         {"Revive", sc::AbilityScaleCategory::Revive, 100, false, true},
         {"BuffDebuff", sc::AbilityScaleCategory::StatChange, 20, false, false},
         {"StatusInflict", sc::AbilityScaleCategory::Status, 70, false, false},
+        {"WeaknessHit", sc::AbilityScaleCategory::MagicAttack, 160, false, false},
+        {"ResistHit", sc::AbilityScaleCategory::MagicAttack, 160, false, false},
     }};
     constexpr std::array<int, 6> kPermDt = {-5, 0, 4, 8, 12, 16};
     constexpr std::array<std::string_view, 7> kSliders = {
@@ -1677,6 +1683,20 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
                             .party_avg_level = 50,
                             .max_level = sc::kMaxLevelUnlocked,
                         });
+                        if (ab.name == "WeaknessHit")
+                        {
+                            const auto prop =
+                                sc::EvalElementalPropertyScalePct(150, true, false, false, curve);
+                            val = sc::ScalePercentRoundPositive((val * 3) / 2, prop,
+                                                                sc::kDamageCapUncapped);
+                        }
+                        else if (ab.name == "ResistHit")
+                        {
+                            const auto prop =
+                                sc::EvalElementalPropertyScalePct(50, true, false, false, curve);
+                            val = sc::ScalePercentRoundPositive(std::max<std::int64_t>(1, val / 2),
+                                                                prop, sc::kDamageCapUncapped);
+                        }
                     }
                     else if (ab.cat == sc::AbilityScaleCategory::StatChange)
                     {
@@ -1733,6 +1753,20 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
                             .party_avg_level = 50,
                             .max_level = sc::kMaxLevelUnlocked,
                         });
+                        if (ab.name == "WeaknessHit")
+                        {
+                            const auto prop =
+                                sc::EvalElementalPropertyScalePct(150, true, false, false, curve);
+                            val = sc::ScalePercentRoundPositive((val * 3) / 2, prop,
+                                                                sc::kDamageCapUncapped);
+                        }
+                        else if (ab.name == "ResistHit")
+                        {
+                            const auto prop =
+                                sc::EvalElementalPropertyScalePct(50, true, false, false, curve);
+                            val = sc::ScalePercentRoundPositive(std::max<std::int64_t>(1, val / 2),
+                                                                prop, sc::kDamageCapUncapped);
+                        }
                     }
                     const auto ref_phys = sc::ScaleAbilityDamage({
                         .value = PartyAttackBase(ryu50.power, e.defense),
@@ -1883,6 +1917,17 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
                     << ',' << r.p_hit << ',' << r.p_eva << ',' << r.status_hit << ','
                     << r.revive_hit << ',' << r.dragon_turns << ",1.00," << r.e_hp << ",0,0\n";
             }
+        }
+    }
+    // Guardrail: verify 0% immunity and boss ELEM_DEATH immunity never break across all 9 curves.
+    for (int ci = 0; ci <= sc::kMaxScaleCurve; ++ci)
+    {
+        const auto curve = static_cast<sc::ScaleCurve>(ci);
+        if (sc::ScaleElementResistanceRate(0, 1U << 0U, false, false, curve) != 0 ||
+            sc::ScaleElementResistanceRate(50, 1U << 8U, false, true, curve) != 50 ||
+            sc::EvalElementalPropertyScalePct(0, true, false, false, curve) != sc::kPercent)
+        {
+            ++perm_overflows;
         }
     }
     std::cout << "Full permutation sweep: " << perm_checks << " rows/checks"

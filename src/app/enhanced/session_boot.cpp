@@ -404,6 +404,7 @@ void AppendQolRules(std::string& rules, const CheatSettings& c)
         {"master_level", &CheatSettings::master_level_mode},
         {"recovery", &CheatSettings::post_battle_recovery},
         {"magic_int_scaling", &CheatSettings::magic_int_scaling},
+        {"difficulty_scaling_mode", &CheatSettings::difficulty_scaling_mode},
         {"monster_level_offset", &CheatSettings::monster_level_offset},
         {"monster_level_target", &CheatSettings::monster_level_target},
         {"dragon_trial", &CheatSettings::world_tier},

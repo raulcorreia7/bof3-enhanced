@@ -110,8 +110,13 @@ constexpr SettingMetadata kMeta[] = {
      "flee escape percent rate", "", false, false, false, false},
     {"cheats.rng_mode", "gameplay.balance", "Combat & Survival", 150, "", "",
      "random rng rolls original modern lucky unbiased fair", "", false, false, false, false},
+    {"cheats.difficulty_scaling_mode", "gameplay", "General", 7, "", "",
+     "difficulty scaling mode off dragon trial enemy level mutually exclusive", "", false, false,
+     false, false},
     {"cheats.scaling_curve", "gameplay.balance", "Difficulty & Curve", 10, "", "",
-     "scaling curve classic balanced dynamic tactical overdrive", "", false, false, false, false},
+     "scaling curve classic balanced dynamic tactical overdrive glass cannon arcane surge iron "
+     "vanguard chaos trial",
+     "", false, false, false, false},
     {"cheats.overdrive_scaling", "gameplay.balance", "Difficulty & Curve", 15, "", "",
      "heroic overdrive power boost scaling", "", false, false, false, false},
     {"cheats.max_level", "gameplay.balance", "Difficulty & Curve", 20, "", "",
@@ -130,21 +135,24 @@ constexpr SettingMetadata kMeta[] = {
      "turn speed order agility agi scaling", "", false, false, false, false},
     {"cheats.battle_regen_percent", "gameplay.balance", "Stat Scaling Tuning", 90, "", "",
      "combat regen hp ap turn", "", false, false, false, false},
-    {"cheats.monster_level_scaling", "gameplay.balance", "Experimental Enemy Scaling", 160, "", "",
-     "area monster enemy level scale scaling exp experimental", "", false, false, true, false},
-    {"cheats.monster_level_offset", "gameplay.balance", "Experimental Enemy Scaling", 165, "", "",
+    {"cheats.monster_level_scaling", "gameplay.balance", "Experimental Enemy Scaling", 160,
+     "enemy_level_mode", "", "area monster enemy level scale scaling exp experimental", "", false,
+     false, true, false},
+    {"cheats.monster_level_offset", "gameplay.balance", "Experimental Enemy Scaling", 165,
+     "enemy_level_mode", "",
      "area monster enemy level offset relative custom negative positive experimental", "", false,
      false, true, false},
-    {"cheats.monster_level_target", "gameplay.balance", "Experimental Enemy Scaling", 170, "", "",
-     "area monster enemy fixed exact target level custom experimental", "", false, false, true,
-     false},
-    {"cheats.boss_scaling_mode", "gameplay.balance", "Experimental Enemy Scaling", 175, "", "",
+    {"cheats.monster_level_target", "gameplay.balance", "Experimental Enemy Scaling", 170,
+     "enemy_level_mode", "", "area monster enemy fixed exact target level custom experimental", "",
+     false, false, true, false},
+    {"cheats.boss_scaling_mode", "gameplay.balance", "Experimental Enemy Scaling", 175,
+     "difficulty_scaling_active", "",
      "boss scaling mode native matched tiered miniboss superboss experimental", "", false, false,
      true, false},
     {"cheats.enemy_pack_scaling", "gameplay.balance", "Experimental Enemy Scaling", 180, "", "",
      "enemy pack reinforcements swarm adaptive dragon trial random battles experimental", "", false,
      false, true, false},
-    {"cheats.dragon_trial", "gameplay", "General", 8, "", "",
+    {"cheats.dragon_trial", "gameplay", "General", 8, "dragon_trial_mode", "",
      "dragon trial whelp brood kaiser difficulty scaling negative positive", "", false, false,
      false, false},
     {"cheats.learn_rate_mode", "gameplay.rewards", "Skills & Masters", 100, "", "",
@@ -449,7 +457,7 @@ struct ConditionField
     bool SettingConditionContext::* field = nullptr;
 };
 
-constexpr std::array<ConditionField, 10> kConditionFields = {{
+constexpr std::array<ConditionField, 13> kConditionFields = {{
     {"vanilla", &SettingConditionContext::vanilla},
     {"locked", &SettingConditionContext::assists_locked},
     {"hardcore", &SettingConditionContext::assists_locked},
@@ -460,6 +468,9 @@ constexpr std::array<ConditionField, 10> kConditionFields = {{
     {"mods", &SettingConditionContext::mods_manageable},
     {"mod_store", &SettingConditionContext::mod_store},
     {"party_editor", &SettingConditionContext::party_editor},
+    {"dragon_trial_mode", &SettingConditionContext::dragon_trial_mode},
+    {"enemy_level_mode", &SettingConditionContext::enemy_level_mode},
+    {"difficulty_scaling_active", &SettingConditionContext::difficulty_scaling_active},
 }};
 
 constexpr std::array<ConditionField, 2> kLanguageFields = {{
