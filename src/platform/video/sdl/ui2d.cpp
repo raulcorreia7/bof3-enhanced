@@ -96,6 +96,7 @@ SDL_GPUGraphicsPipeline* CreateUIPipeline(SDL_GPUDevice* dev, SDL_GPUShader* vs,
     }};
     SDL_GPUColorTargetDescription target = MakeBlendTarget(format);
     SDL_GPUGraphicsPipelineCreateInfo info{};
+    info.rasterizer_state.enable_depth_clip = true;
     info.vertex_shader = vs;
     info.fragment_shader = fs;
     info.vertex_input_state.vertex_buffer_descriptions = &vb_desc;

@@ -501,9 +501,9 @@ void CheckBasicOptions()
     CHECK(!Parse({"bof3", "--disc="}).parse_error.empty());
     CHECK(Parse({"bof3", "--renderer=auto"}).renderer == "auto");
     CHECK(Parse({"bof3", "--renderer=vulkan"}).renderer == "vulkan");
-    CHECK(Parse({"bof3", "--renderer=opengles"}).renderer == "opengles");
-    CHECK(Parse({"bof3", "--renderer=gles"}).renderer == "opengles");
-    CHECK(Parse({"bof3", "--renderer=opengl"}).renderer == "opengles");
+    CHECK(!Parse({"bof3", "--renderer=opengles"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--renderer=gles"}).parse_error.empty());
+    CHECK(!Parse({"bof3", "--renderer=opengl"}).parse_error.empty());
     CHECK(Parse({"bof3", "--renderer=software"}).renderer == "software");
     CHECK(Parse({"bof3", "--renderer", "vulkan"}).renderer == "vulkan");
     CHECK(!Parse({"bof3", "--renderer=bogus"}).parse_error.empty());
