@@ -375,6 +375,21 @@ void CheckScalingMathPrimitives()
     CHECK(sc::EvalComebackBonusPct(500, 1000, true, sc::ScaleCurve::Balanced) == 0);
     CHECK(sc::EvalComebackBonusPct(100, 1000, true, sc::ScaleCurve::Overdrive) >
           sc::EvalComebackBonusPct(100, 1000, true, sc::ScaleCurve::Balanced));
+    // Composable primitives and exact retail damage parity helpers.
+    CHECK(std::abs(sc::EvalHyperbolicCap(100.0, 40.0, 100.0) - 20.0) < 1e-9);
+    CHECK(sc::EvalHyperbolicCap(0.0, 40.0, 100.0) == 0.0);
+    CHECK(sc::ComposeScaleMultipliers(100, 120, 125) == 150);
+    CHECK(sc::EvalRetailDamageVariance(100, 0) == 85);
+    CHECK(sc::EvalRetailDamageVariance(100, 3) == 100);
+    CHECK(sc::EvalRetailDamageVariance(100, 7) == 120);
+    CHECK(sc::EvalRetailPhysicalDamage(120, 80, 3) == 32);
+    CHECK(sc::EvalRetailPhysicalDamage(120, 80, 0) < sc::EvalRetailPhysicalDamage(120, 80, 3));
+    CHECK(sc::EvalRetailPhysicalDamage(120, 80, 7) > sc::EvalRetailPhysicalDamage(120, 80, 3));
+    CHECK(sc::EvalRetailMagicDamage(100, 100, 0, 3) == 200);
+    CHECK(sc::EvalRetailMagicDamage(100, 100, 100, 3) == 160);
+    CHECK(sc::EvalRetailMagicDamage(100, 100, 500, 3) == 100);
+    CHECK(sc::EvalRetailMagicDamage(100, 100, 0, 0) == 170);
+    CHECK(sc::EvalRetailMagicDamage(100, 100, 0, 7) == 240);
     CHECK(sc::ClassifyEnemyEncounterTier(0, 0x4EU, false) == sc::EnemyEncounterTier::ScriptedEvent);
     CHECK(sc::ClassifyEnemyEncounterTier(0, 0x40U, false) == sc::EnemyEncounterTier::ScriptedEvent);
     CHECK(sc::ClassifyEnemyEncounterTier(0, 0x2EU, false) == sc::EnemyEncounterTier::SuperBoss);

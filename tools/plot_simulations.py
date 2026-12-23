@@ -21,6 +21,7 @@ import polars as pl
 
 ROOT = Path(__file__).resolve().parent.parent
 CSV_PATH = ROOT / "docs" / "simulations" / "scaling_matrix.csv"
+MC_CSV_PATH = ROOT / "docs" / "simulations" / "monte_carlo_bands.csv"
 ASSETS_DIR = ROOT / "docs" / "assets"
 
 BG = "#0f172a"
@@ -68,18 +69,29 @@ def _save_svg(fig: plt.Figure, filename: str) -> None:
 
 def _plot_scaling_curves(df: pl.DataFrame) -> None:
     sub = df.filter(pl.col("section") == "curves")
+    mc = pl.read_csv(MC_CSV_PATH) if MC_CSV_PATH.exists() else None
     levels = sorted(sub["level"].unique().to_list())
     x = np.arange(len(levels))
 
     fig, ax = plt.subplots(figsize=(9.6, 4.8))
     _style_axis(
         ax,
-        "Scaling Curves vs Myria (Lv 3 to 255): Solid = Overdrive Off, Dashed = On",
+        "Scaling Curves vs Myria (Lv 3..255): Solid=OD Off, Dashed=OD On, Band=MC P5..P95",
         "Party / Enemy Level Checkpoint",
         "Hits to Kill (Ryu -> Myria)",
     )
     for curve in CURVE_ORDER:
         color = CURVE_COLORS[curve]
+        if mc is not None:
+            mrow = mc.filter(pl.col("curve") == curve).sort("level")
+            if mrow.height == len(levels):
+                ax.fill_between(
+                    x,
+                    mrow["ttk_p5"].to_numpy(),
+                    mrow["ttk_p95"].to_numpy(),
+                    color=color,
+                    alpha=0.12,
+                )
         for od in (0, 1):
             rows = sub.filter((pl.col("curve") == curve) & (pl.col("overdrive") == od)).sort(
                 "level"
