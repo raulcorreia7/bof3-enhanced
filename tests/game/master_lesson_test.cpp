@@ -1,6 +1,6 @@
 #include "game/descriptor.h"
 #include "game/hooks.h"
-#include "game/qol_hud.h"
+#include "game/qol/hud.h"
 
 #include "master_lesson_fixture.h"
 #include "runtime/gameplay.h"
