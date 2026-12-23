@@ -10,11 +10,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -23,26 +25,148 @@
 
 namespace psx::test
 {
-void TestWidescreenViewportGeometry()
+namespace
 {
-    constexpr float kBaseAspect = 4.0F / 3.0F;
-    CHECK(platform::ResolveWidescreenExtraCols(1280, 800, kBaseAspect) == 32);
-    CHECK(platform::ResolveWidescreenExtraCols(1920, 1080, kBaseAspect) == 53);
-    CHECK(platform::ResolveWidescreenExtraCols(2160, 1080, kBaseAspect) == 80);
-    CHECK(platform::ResolveWidescreenExtraCols(3440, 1440, kBaseAspect) == 127);
-    CHECK(platform::ResolveWidescreenExtraCols(3840, 1200, kBaseAspect) == 224);
-    CHECK(platform::ResolveWidescreenExtraCols(3840, 1080, kBaseAspect) == 267);
-    CHECK(platform::ResolveWidescreenExtraCols(5120, 1440, kBaseAspect) == 267);
-    CHECK(platform::ResolveWidescreenExtraCols(3840, 960, kBaseAspect) == 320);
+constexpr float kWideTestBaseAspect = 4.0F / 3.0F;
+
+platform::WidescreenLayout DetectFull(int w, int h, float base = kWideTestBaseAspect,
+                                      float par = 1.0F) noexcept
+{
+    return platform::DetectWidescreenLayout(w, h, platform::PresentRect{0, 0, w, h}, base, par);
+}
+
+void CheckWidescreenLegacyCols()
+{
+    CHECK(platform::ResolveWidescreenExtraCols(1280, 800, kWideTestBaseAspect) == 32);
+    CHECK(platform::ResolveWidescreenExtraCols(1920, 1080, kWideTestBaseAspect) == 53);
+    CHECK(platform::ResolveWidescreenExtraCols(2160, 1080, kWideTestBaseAspect) == 80);
+    CHECK(platform::ResolveWidescreenExtraCols(3440, 1440, kWideTestBaseAspect) == 127);
+    CHECK(platform::ResolveWidescreenExtraCols(3840, 1200, kWideTestBaseAspect) == 224);
+    CHECK(platform::ResolveWidescreenExtraCols(3840, 1080, kWideTestBaseAspect) == 267);
+    CHECK(platform::ResolveWidescreenExtraCols(5120, 1440, kWideTestBaseAspect) == 267);
+    CHECK(platform::ResolveWidescreenExtraCols(3840, 960, kWideTestBaseAspect) == 320);
     const float console_par = platform::ConsoleDisplayAspect(256, 240, false);
     CHECK(platform::ResolveWidescreenExtraCols(5120, 1440, console_par) == 307);
     CHECK(platform::ResolveWidescreenExtraCols(3840, 960, console_par) == 365);
-    CHECK(platform::ResolveWidescreenExtraCols(6000, 1000, kBaseAspect) ==
+    CHECK(platform::ResolveWidescreenExtraCols(6000, 1000, kWideTestBaseAspect) ==
           psx::kMaxWidescreenExtraCols);
-    CHECK(platform::ResolveWidescreenExtraCols(1024, 768, kBaseAspect) == 0);
-    CHECK(platform::ResolveWidescreenExtraCols(1080, 2400, kBaseAspect) == 0);
-    CHECK(platform::ResolveWidescreenExtraCols(0, 0, kBaseAspect) == 0);
+    CHECK(platform::ResolveWidescreenExtraCols(1024, 768, kWideTestBaseAspect) == 0);
+    CHECK(platform::ResolveWidescreenExtraCols(1080, 2400, kWideTestBaseAspect) == 0);
+    CHECK(platform::ResolveWidescreenExtraCols(0, 0, kWideTestBaseAspect) == 0);
     CHECK(platform::ResolveWidescreenExtraCols(1920, 1080, 0.0F) == 0);
+}
+
+void CheckWidescreenStandardDevices()
+{
+    // 4:3 CRT NTSC ConsolePar (~1.309) deadzone stays cleanly at 4:3.
+    const float ntsc_near_43 = platform::ConsoleDisplayAspect(275, 240, false);
+    const auto crt_ntsc = DetectFull(1024, 768, ntsc_near_43);
+    CHECK(crt_ntsc.extra_cols == 0 && !crt_ntsc.is_widescreen && !crt_ntsc.can_auto_fill &&
+          !crt_ntsc.is_portrait && !crt_ntsc.aspect_clamped);
+    // 5:4 monitor and Samsung Z Fold unfolded square inner panel.
+    const auto ratio_5_4 = DetectFull(1280, 1024);
+    CHECK(ratio_5_4.extra_cols == 0 && !ratio_5_4.is_widescreen && !ratio_5_4.can_auto_fill &&
+          !ratio_5_4.is_portrait);
+    const auto zfold = DetectFull(2176, 1812);
+    CHECK(zfold.extra_cols == 0 && !zfold.is_widescreen && !zfold.can_auto_fill &&
+          !zfold.is_portrait);
+    // Surface 3:2, Steam Deck 16:10, 1366x768, and 16:9 1080p/4K.
+    const auto surface_3_2 = DetectFull(2256, 1504);
+    CHECK(surface_3_2.extra_cols == 20 && surface_3_2.is_widescreen && !surface_3_2.is_ultrawide &&
+          surface_3_2.can_auto_fill && !surface_3_2.aspect_clamped);
+    const auto deck_16_10 = DetectFull(1280, 800);
+    CHECK(deck_16_10.extra_cols == 32 && deck_16_10.is_widescreen && !deck_16_10.is_ultrawide &&
+          deck_16_10.can_auto_fill && !deck_16_10.aspect_clamped);
+    const auto laptop_1366 = DetectFull(1366, 768);
+    CHECK(laptop_1366.extra_cols == 53 && laptop_1366.is_widescreen && laptop_1366.can_auto_fill);
+    const auto fhd_16_9 = DetectFull(1920, 1080);
+    const auto uhd_16_9 = DetectFull(3840, 2160);
+    CHECK(fhd_16_9.extra_cols == 53 && fhd_16_9.is_widescreen && !fhd_16_9.is_ultrawide &&
+          fhd_16_9.can_auto_fill && !fhd_16_9.aspect_clamped);
+    CHECK(uhd_16_9.extra_cols == 53 && uhd_16_9.is_widescreen && uhd_16_9.can_auto_fill);
+}
+
+void CheckWidescreenMobileAndUltrawide()
+{
+    // Android 18:9, 19.5:9, and 20:9 displays with camera-cutout safe areas.
+    const auto phone_18_9 = platform::DetectWidescreenLayout(
+        2160, 1080, platform::PresentRect{108, 0, 2052, 1080}, kWideTestBaseAspect);
+    CHECK(phone_18_9.extra_cols == 68 && phone_18_9.is_widescreen && !phone_18_9.is_ultrawide &&
+          phone_18_9.can_auto_fill);
+    const auto phone_19_5_9 = platform::DetectWidescreenLayout(
+        2340, 1080, platform::PresentRect{110, 0, 2230, 1080}, kWideTestBaseAspect);
+    CHECK(phone_19_5_9.extra_cols == 88 && phone_19_5_9.is_widescreen &&
+          !phone_19_5_9.is_ultrawide && phone_19_5_9.can_auto_fill);
+    const auto phone_20_9 = platform::DetectWidescreenLayout(
+        2400, 1080, platform::PresentRect{120, 0, 2220, 1080}, kWideTestBaseAspect);
+    CHECK(phone_20_9.extra_cols == 87 && phone_20_9.is_widescreen && !phone_20_9.is_ultrawide &&
+          phone_20_9.can_auto_fill);
+    // 21:9 ultrawide, 32:10, and 32:9 Odyssey G9.
+    const auto uw_2560 = DetectFull(2560, 1080);
+    const auto uw_3440 = DetectFull(3440, 1440);
+    const auto uw_3840 = DetectFull(3840, 1600);
+    CHECK(uw_2560.extra_cols == 124 && uw_2560.is_ultrawide && uw_2560.can_auto_fill);
+    CHECK(uw_3440.extra_cols == 127 && uw_3440.is_ultrawide && uw_3440.can_auto_fill);
+    CHECK(uw_3840.extra_cols == 128 && uw_3840.is_ultrawide && uw_3840.can_auto_fill);
+    const auto suw_32_10 = DetectFull(3840, 1200);
+    CHECK(suw_32_10.extra_cols == 224 && suw_32_10.is_ultrawide && suw_32_10.can_auto_fill);
+    const auto g9_32_9 = DetectFull(5120, 1440);
+    CHECK(g9_32_9.extra_cols == 267 && g9_32_9.is_ultrawide && g9_32_9.can_auto_fill &&
+          !g9_32_9.aspect_clamped);
+}
+
+void CheckWidescreenClampAndEdgeCases()
+{
+    // Super-wide beyond 4.4:1 native geometry limit clamps and disables auto-fill stretch.
+    const auto extreme_4_5 = DetectFull(4500, 1000);
+    CHECK(extreme_4_5.extra_cols == psx::kMaxWidescreenExtraCols && extreme_4_5.aspect_clamped &&
+          !extreme_4_5.can_auto_fill && extreme_4_5.is_ultrawide);
+    const auto extreme_6_1 = DetectFull(6000, 1000);
+    CHECK(extreme_6_1.extra_cols == psx::kMaxWidescreenExtraCols && extreme_6_1.aspect_clamped &&
+          !extreme_6_1.can_auto_fill && extreme_6_1.is_ultrawide);
+    // Pillarboxed layout preserves exact clamped 4.4:1 aspect with centered bars.
+    constexpr platform::PresentRect kMaxWideSrc{0, 240, 320 + (2 * psx::kMaxWidescreenExtraCols),
+                                                240};
+    const auto clamped_fit =
+        platform::ComputePresentLayout(platform::AspectMode::FourThree, 6000, 1000, kMaxWideSrc,
+                                       kMaxWideSrc.w, kMaxWideSrc.h, extreme_6_1.rendered_aspect);
+    CHECK(clamped_fit.dst.x == 800 && clamped_fit.dst.w == 4400 && clamped_fit.dst.h == 1000);
+    // Portrait phones stay cleanly at 4:3 with portrait flag set.
+    const auto portrait_fhd = DetectFull(1080, 1920);
+    const auto portrait_tall = DetectFull(1080, 2400);
+    CHECK(portrait_fhd.extra_cols == 0 && portrait_fhd.is_portrait && !portrait_fhd.is_widescreen &&
+          !portrait_fhd.can_auto_fill);
+    CHECK(portrait_tall.extra_cols == 0 && portrait_tall.is_portrait &&
+          !portrait_tall.is_widescreen && !portrait_tall.can_auto_fill);
+    // Non-square pixel aspect ratio adjusts effective aspect cleanly.
+    const auto par_wide = DetectFull(1280, 960, kWideTestBaseAspect, 1.3333334F);
+    CHECK(par_wide.extra_cols == 53 && par_wide.is_widescreen && par_wide.can_auto_fill);
+    const auto par_portrait = DetectFull(1000, 1000, kWideTestBaseAspect, 0.5F);
+    CHECK(par_portrait.extra_cols == 0 && par_portrait.is_portrait && !par_portrait.is_widescreen);
+    // Degenerate zero, negative, NaN, and infinite inputs fail closed.
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    CHECK(DetectFull(0, 1080).extra_cols == 0 && !DetectFull(0, 1080).can_auto_fill);
+    CHECK(DetectFull(1920, 0).extra_cols == 0 && !DetectFull(1920, 0).can_auto_fill);
+    CHECK(DetectFull(1920, 1080, nan).extra_cols == 0 &&
+          !DetectFull(1920, 1080, nan).is_widescreen);
+    CHECK(DetectFull(1920, 1080, inf).extra_cols == 0 &&
+          !DetectFull(1920, 1080, inf).is_widescreen);
+    CHECK(DetectFull(1920, 1080, kWideTestBaseAspect, nan).extra_cols == 0);
+    CHECK(DetectFull(1920, 1080, kWideTestBaseAspect, 0.0F).extra_cols == 0);
+    CHECK(DetectFull(1920, 1080, kWideTestBaseAspect, -1.0F).extra_cols == 0);
+    const auto bad_safe = platform::DetectWidescreenLayout(
+        1920, 1080, platform::PresentRect{0, 0, 0, 0}, kWideTestBaseAspect);
+    CHECK(bad_safe.extra_cols == 53 && bad_safe.can_auto_fill);
+}
+} // namespace
+
+void TestWidescreenViewportGeometry()
+{
+    CheckWidescreenLegacyCols();
+    CheckWidescreenStandardDevices();
+    CheckWidescreenMobileAndUltrawide();
+    CheckWidescreenClampAndEdgeCases();
     constexpr platform::PresentRect kWideSource{0, 240, 560, 240};
     constexpr platform::PresentRect kCropped{66, 240, 427, 240};
     const auto crop = platform::ComputePresentLayout(platform::AspectMode::Crop16x9, 1280, 720,

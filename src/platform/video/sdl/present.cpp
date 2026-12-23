@@ -413,9 +413,17 @@ void BlitDisplayToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
         return;
     }
     const PresentSourceSpec src = ResolvePresentSource(rgb24);
+    const GPUContext& gpu = ActiveGPU();
     const PresentRect safe = DrawableSafeArea(static_cast<int>(sc_w), static_cast<int>(sc_h));
-    const bool auto_fill = ActiveGPU().present.widescreen_auto && WidePresentActive() &&
-                           GetWidescreenExtraCols() > 0 && safe.w >= safe.h;
+    const float base_aspect =
+        gpu.present.present_aspect_mode == AspectMode::ConsolePar
+            ? ConsoleDisplayAspect(gpu.disp_horiz, gpu.present.disp_v_lines,
+                                   gpu.present.display_pal)
+            : kAspectFourThirds * (static_cast<float>(gpu.disp_horiz) / kBaseHorizRange);
+    const WidescreenLayout wide_layout =
+        DetectWidescreenLayout(static_cast<int>(sc_w), static_cast<int>(sc_h), safe, base_aspect);
+    const bool auto_fill = gpu.present.widescreen_auto && WidePresentActive() &&
+                           GetWidescreenExtraCols() > 0 && wide_layout.can_auto_fill;
     // Keep every source pixel when the drawable is wider than the native geometry limit.
     const auto mode = auto_fill ? AspectMode::Stretch : src.mode;
     const PresentLayout layout = ComputePresentLayout(mode, safe.w, safe.h, src.full_src,

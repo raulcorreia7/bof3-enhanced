@@ -323,16 +323,17 @@ void HandleSystemEvent(const SDL_Event& event)
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
     case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
     case SDL_EVENT_DISPLAY_ORIENTATION:
-        RefreshHostWindowPixels(event.type == SDL_EVENT_DISPLAY_ORIENTATION);
-        break;
     case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
     case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
-        platform::gfx::detail::GPUNotifyDisplayChanged();
+    {
+        const bool notify_display = event.type == SDL_EVENT_DISPLAY_ORIENTATION ||
+                                    event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED ||
+                                    event.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED;
+        RefreshHostWindowPixels(notify_display);
         break;
-    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
-        SetHostWindowSizeInPixels(s_host.win_w, s_host.win_h);
-        break;
+    }
     case SDL_EVENT_MOUSE_MOTION:
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_WHEEL:
