@@ -68,6 +68,7 @@ struct CheatSettings
     int skill_pwr_scaling = 0;
     int crit_agi_scaling = 0;
     int turn_speed_scaling = 0;
+    int spell_crit_percent = 0;
     int monster_level_scaling = runtime::kAreaScalingDefault;
     int monster_level_offset = runtime::kAreaScalingOffsetDefault;
     int monster_level_target = 0;

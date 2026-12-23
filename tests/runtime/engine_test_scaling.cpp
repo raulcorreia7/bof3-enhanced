@@ -136,9 +136,13 @@ void CheckFastRunSpeedSettings()
     CHECK(speed_settings.cheats.fast_run_speed == 50);
     Settings modern{};
     ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
-    CHECK(modern.message_speed == 2 && modern.cheats.fast_run && modern.cheats.always_run &&
+    CHECK(modern.message_speed == 2 && !modern.cheats.fast_run && modern.cheats.always_run &&
           modern.cheats.always_sort && modern.cheats.master_learn_all &&
-          modern.cheats.fast_run_speed == 125);
+          modern.cheats.fast_run_speed == 100 && modern.vibration_strength == 75);
+    Settings vanilla_haptic{};
+    vanilla_haptic.vibration_strength = 90;
+    ApplyGameplayPreset(vanilla_haptic, static_cast<int>(GameplayPreset::Vanilla));
+    CHECK(vanilla_haptic.vibration_strength == 0);
 }
 
 void CheckAreaScalingPresets()
@@ -157,10 +161,12 @@ void CheckAreaScalingPresets()
           modern.cheats.monster_level_offset == runtime::kAreaScalingOffsetDefault &&
           modern.cheats.monster_level_target == 0 &&
           modern.cheats.world_tier == runtime::detail::kWorldTierNeutral);
-    CHECK(modern.cheats.scaling_curve == 1 && modern.cheats.magic_int_scaling == 100 &&
-          modern.cheats.battle_regen_percent == 100 && modern.cheats.healing_int_scaling == 100 &&
-          modern.cheats.skill_pwr_scaling == 100 && modern.cheats.crit_agi_scaling == 100 &&
-          modern.cheats.turn_speed_scaling == 100);
+    CHECK(modern.cheats.max_level == runtime::detail::kMaxLevelUnlocked &&
+          modern.cheats.scaling_curve == 1 && modern.cheats.magic_int_scaling == 125 &&
+          modern.cheats.battle_regen_percent == 125 && modern.cheats.healing_int_scaling == 125 &&
+          modern.cheats.skill_pwr_scaling == 125 && modern.cheats.crit_agi_scaling == 125 &&
+          modern.cheats.turn_speed_scaling == 125 &&
+          modern.cheats.spell_crit_percent == runtime::detail::kSpellCritDefaultModern);
 
     Settings story{};
     ApplyGameplayPreset(story, static_cast<int>(GameplayPreset::Story));
@@ -447,32 +453,80 @@ void CheckEncounterPackScalingMath()
 void CheckUnifiedEnemyStatExponents()
 {
     namespace sc = runtime::detail;
-    // 1. Tougher unified enemy stat exponents (HP 1.30, AP 1.05, core 1.08, AGI 0.65).
+    // 1. Unified enemy stat exponents reduced by 10% (HP 1.17, AP 0.95, core 0.97, AGI 0.58).
+    CHECK(sc::kBossHpExponent > sc::kEnemyHpExponent &&
+          sc::kBossApExponent > sc::kEnemyApExponent &&
+          sc::kBossCoreStatExponent > sc::kEnemyCoreStatExponent &&
+          sc::kBossAgiExponent > sc::kEnemyAgiExponent &&
+          sc::kBossAbilityExponent > sc::kEnemyAbilityExponent);
+    CHECK(sc::ScaleEnemyStat({.value = 100,
+                              .kind = sc::EnemyStatKind::Hp,
+                              .base_level = 20,
+                              .effective_level = 20}) == 100);
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Hp,
                               .base_level = 10,
-                              .effective_level = 20}) == 246);
+                              .effective_level = 20}) == 225);
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Hp,
                               .base_level = 10,
-                              .effective_level = 60}) == 1027);
+                              .effective_level = 60}) == 814);
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Ap,
                               .base_level = 10,
-                              .effective_level = 20}) == 207);
+                              .effective_level = 20}) == 193);
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Power,
                               .base_level = 10,
-                              .effective_level = 20}) == 211);
+                              .effective_level = 20}) == 196);
     CHECK(sc::ScaleEnemyStat({.value = 100,
                               .kind = sc::EnemyStatKind::Agility,
                               .base_level = 10,
-                              .effective_level = 20}) == 157);
+                              .effective_level = 20}) == 149);
     CHECK(sc::ScaleEnemyStat({.value = 65535,
                               .kind = sc::EnemyStatKind::Hp,
                               .base_level = 10,
                               .effective_level = 40,
                               .at_sentinel = true}) == 65535);
+    // Spell crit chance and 1.5x damage cap rules.
+    CHECK(sc::EvalSpellCritChancePct({.base_pct = 0, .caster_int = 200, .is_party = true}) == 0);
+    CHECK(sc::EvalSpellCritChancePct({.base_pct = 100, .caster_int = 1, .is_party = false}) == 100);
+    const std::int32_t party_spell_crit = sc::EvalSpellCritChancePct({
+        .base_pct = 10,
+        .caster_int = 200,
+        .target_int = 100,
+        .caster_phys_crit = 16,
+        .is_party = true,
+        .curve = sc::ScaleCurve::Classic,
+    });
+    const std::int32_t enemy_spell_crit = sc::EvalSpellCritChancePct({
+        .base_pct = 10,
+        .caster_int = 200,
+        .target_int = 100,
+        .caster_phys_crit = 16,
+        .is_party = false,
+        .curve = sc::ScaleCurve::Classic,
+    });
+    CHECK(party_spell_crit > enemy_spell_crit);
+    CHECK(party_spell_crit <= sc::kSpellCritMaxNonGuaranteedPct);
+    const std::int32_t modern_bonus = sc::EvalSpellCritChancePct({
+        .base_pct = 10,
+        .caster_int = 100,
+        .target_int = 100,
+        .is_party = true,
+        .rng_bonus_pct = sc::kSpellCritModernBonus,
+    });
+    const std::int32_t lucky_bonus = sc::EvalSpellCritChancePct({
+        .base_pct = 10,
+        .caster_int = 100,
+        .target_int = 100,
+        .is_party = true,
+        .rng_bonus_pct = sc::kSpellCritLuckyBonus,
+    });
+    CHECK(lucky_bonus == modern_bonus + (sc::kSpellCritLuckyBonus - sc::kSpellCritModernBonus));
+    CHECK(sc::ApplySpellCritDamage(100) == 150);
+    CHECK(sc::ApplySpellCritDamage(30000, sc::kDamageCapUncapped) == sc::kDamageCapUncapped);
+    CHECK(sc::ApplySpellCritDamage(0) == 0);
 }
 
 void CheckClosedLoopOpposedFactors()
@@ -873,6 +927,7 @@ void AssignUnboundScalingCheats(Settings& s)
     CHECK(ApplySettingAssignment(s, "cheats.skill_pwr_scaling=300"));
     CHECK(ApplySettingAssignment(s, "cheats.crit_agi_scaling=-200"));
     CHECK(ApplySettingAssignment(s, "cheats.turn_speed_scaling=300"));
+    CHECK(ApplySettingAssignment(s, "cheats.spell_crit_percent=35"));
     CHECK(ApplySettingAssignment(s, "cheats.field_step_regen_percent=-200"));
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_offset=-50"));
     CHECK(ApplySettingAssignment(s, "cheats.monster_level_target=255"));
@@ -962,6 +1017,7 @@ void CheckUnboundTomlRoundTripAndLocks(const Settings& s)
     CHECK(loaded.cheats.item_multiplier == 0 && loaded.cheats.fish_multiplier == 10);
     CHECK(loaded.cheats.shop_buy_percent == 10 && loaded.cheats.shop_sell_percent == 300);
     CHECK(loaded.cheats.magic_int_scaling == -200 && loaded.cheats.battle_regen_percent == 300);
+    CHECK(loaded.cheats.spell_crit_percent == 35);
     CHECK(loaded.cheats.monster_level_offset == -50 && loaded.cheats.monster_level_target == 255);
     CHECK(loaded.cheats.world_tier == 16);
     CHECK(loaded.cheats.fairy_speed == 10);
@@ -975,6 +1031,7 @@ void CheckUnboundTomlRoundTripAndLocks(const Settings& s)
     CHECK(vanilla.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
           vanilla.cheats.monster_level_offset == 0 && vanilla.cheats.monster_level_target == 0);
     CHECK(vanilla.cheats.shop_buy_percent == 100 && vanilla.cheats.magic_int_scaling == 0);
+    CHECK(vanilla.cheats.spell_crit_percent == 0);
     CHECK(vanilla.cheats.world_tier == 0);
     CHECK(vanilla.cheats.fairy_speed == 1 && vanilla.message_speed == 1);
     CHECK(vanilla.fast_forward_speed == kDefaultFastForwardSpeed);
@@ -1044,7 +1101,11 @@ void CheckModernPresetCustomTransitions()
     custom.cheats.master_learn_all = true;
     custom.cheats.fast_run_speed = 150;
     CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.fast_run_speed = 125;
+    custom.cheats.fast_run_speed = 100;
+    // Tweaking vibration_strength in Controls must NOT flip Gameplay Preset to Custom.
+    custom.vibration_strength = 42;
+    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Modern));
+    custom.vibration_strength = 75;
     custom.cheats.leveling_speed = 200;
     CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
     custom.cheats.leveling_speed = 150;
@@ -1059,6 +1120,27 @@ void CheckModernPresetCustomTransitions()
     custom.cheats.monster_level_target = 0;
     custom.cheats.world_tier = 1;
     CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
+    custom.cheats.world_tier = runtime::detail::kWorldTierNeutral;
+    custom.cheats.max_level = runtime::detail::kMaxLevelRetail;
+    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
+    custom.cheats.max_level = runtime::detail::kMaxLevelUnlocked;
+    custom.cheats.magic_int_scaling = 100;
+    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
+    custom.cheats.magic_int_scaling = 125;
+    custom.cheats.spell_crit_percent = 0;
+    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
+    // Verify preset spell_crit_percent values.
+    Settings pcheck{};
+    ApplyGameplayPreset(pcheck, static_cast<int>(GameplayPreset::Vanilla));
+    CHECK(pcheck.cheats.spell_crit_percent == 0);
+    ApplyGameplayPreset(pcheck, static_cast<int>(GameplayPreset::Hardcore));
+    CHECK(pcheck.cheats.spell_crit_percent == 0);
+    for (const GameplayPreset p : {GameplayPreset::Modern, GameplayPreset::Story,
+                                   GameplayPreset::FastGrind, GameplayPreset::Sandbox})
+    {
+        ApplyGameplayPreset(pcheck, static_cast<int>(p));
+        CHECK(pcheck.cheats.spell_crit_percent == runtime::detail::kSpellCritDefaultModern);
+    }
 }
 } // namespace
 

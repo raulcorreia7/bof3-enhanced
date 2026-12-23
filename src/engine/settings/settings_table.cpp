@@ -123,7 +123,6 @@ constexpr int kPresetMsgSpeedNormal = 1;
 constexpr int kPresetMsgSpeedInstant = 0;
 constexpr int kPresetMsgSpeedFast = 2;
 constexpr int kPresetMsgSpeedTurbo = 4;
-constexpr int kPresetFastRunModern = 125;
 constexpr int kPresetMultiplier1x = 1;
 constexpr int kPresetMultiplier5x = 5;
 constexpr int kPresetMultiplier10x = 10;
@@ -132,6 +131,8 @@ constexpr int kPresetPercentOff = 0;
 constexpr int kPresetPercentHalf = 50;
 constexpr int kPresetPercentThreeQuarters = 75;
 constexpr int kPresetPercentDefault = 100;
+constexpr int kPresetPercentScalingModern = 125;
+constexpr int kPresetVibrationModern = 75;
 constexpr int kPresetPercentHigh = 150;
 constexpr int kPresetPercentDouble = 200;
 constexpr int kPresetRecoveryOff = 0;
@@ -192,19 +193,22 @@ struct GameplayPresetSpec
     int skill_pwr_scaling = kPresetPercentOff;
     int crit_agi_scaling = kPresetPercentOff;
     int turn_speed_scaling = kPresetPercentOff;
+    int spell_crit_percent = kPresetPercentOff;
+    std::optional<int> vibration_strength = std::nullopt;
 };
 
 constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
     {
         .preset = GameplayPreset::Vanilla,
+        .vibration_strength = kPresetPercentOff,
     },
     {
         .preset = GameplayPreset::Modern,
         .rng_mode = runtime::RngMode::Modern,
         .message_speed = kPresetMsgSpeedFast,
         .fast_cd_load = true,
-        .fast_run = true,
-        .fast_run_speed = kPresetFastRunModern,
+        .fast_run = false,
+        .fast_run_speed = kPresetPercentDefault,
         .always_run = true,
         .always_sort = true,
         .post_battle_recovery = kPresetRecoveryCleanse,
@@ -219,12 +223,15 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .steal_rate_mode = 1,
         .escape_rate_mode = 3,
         .scaling_curve = 1,
-        .magic_int_scaling = kPresetPercentDefault,
-        .battle_regen_percent = kPresetPercentDefault,
-        .healing_int_scaling = kPresetPercentDefault,
-        .skill_pwr_scaling = kPresetPercentDefault,
-        .crit_agi_scaling = kPresetPercentDefault,
-        .turn_speed_scaling = kPresetPercentDefault,
+        .max_level = runtime::detail::kMaxLevelUnlocked,
+        .magic_int_scaling = kPresetPercentScalingModern,
+        .battle_regen_percent = kPresetPercentScalingModern,
+        .healing_int_scaling = kPresetPercentScalingModern,
+        .skill_pwr_scaling = kPresetPercentScalingModern,
+        .crit_agi_scaling = kPresetPercentScalingModern,
+        .turn_speed_scaling = kPresetPercentScalingModern,
+        .spell_crit_percent = runtime::detail::kSpellCritDefaultModern,
+        .vibration_strength = kPresetVibrationModern,
     },
     {
         .preset = GameplayPreset::Story,
@@ -256,6 +263,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .skill_pwr_scaling = kPresetPercentDefault,
         .crit_agi_scaling = kPresetPercentDefault,
         .turn_speed_scaling = kPresetPercentDefault,
+        .spell_crit_percent = runtime::detail::kSpellCritDefaultModern,
     },
     {
         .preset = GameplayPreset::FastGrind,
@@ -287,6 +295,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .skill_pwr_scaling = kPresetPercentDefault,
         .crit_agi_scaling = kPresetPercentDefault,
         .turn_speed_scaling = kPresetPercentDefault,
+        .spell_crit_percent = runtime::detail::kSpellCritDefaultModern,
     },
     {
         .preset = GameplayPreset::Hardcore,
@@ -331,6 +340,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .skill_pwr_scaling = kPresetPercentDefault,
         .crit_agi_scaling = kPresetPercentDefault,
         .turn_speed_scaling = kPresetPercentDefault,
+        .spell_crit_percent = runtime::detail::kSpellCritDefaultModern,
     },
 }};
 
@@ -511,7 +521,7 @@ ConfigLocationPair GameplayConfigLocation(std::string_view id, std::string_view 
 
 ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view key)
 {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 33> kMap{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 34> kMap{{
         {"cheats.leveling_speed", "cheats.rewards"},
         {"cheats.zenny_multiplier", "cheats.rewards"},
         {"cheats.drop_rate_multiplier", "cheats.rewards"},
@@ -532,6 +542,7 @@ ConfigLocationPair CheatsCombatLocation(std::string_view id, std::string_view ke
         {"cheats.skill_pwr_scaling", "cheats.scaling"},
         {"cheats.crit_agi_scaling", "cheats.scaling"},
         {"cheats.turn_speed_scaling", "cheats.scaling"},
+        {"cheats.spell_crit_percent", "cheats.scaling"},
         {"cheats.monster_level_scaling", "cheats.scaling"},
         {"cheats.monster_level_offset", "cheats.scaling"},
         {"cheats.monster_level_target", "cheats.scaling"},
@@ -856,7 +867,8 @@ bool MatchesGameplayScaling(const CheatSettings& c, const GameplayPresetSpec& p)
            c.battle_regen_percent == p.battle_regen_percent &&
            c.healing_int_scaling == p.healing_int_scaling &&
            c.skill_pwr_scaling == p.skill_pwr_scaling && c.crit_agi_scaling == p.crit_agi_scaling &&
-           c.turn_speed_scaling == p.turn_speed_scaling;
+           c.turn_speed_scaling == p.turn_speed_scaling &&
+           c.spell_crit_percent == p.spell_crit_percent;
 }
 
 bool MatchesGameplayPreset(const Settings& s, const GameplayPresetSpec& p) noexcept
@@ -959,6 +971,7 @@ void ApplyGameplayPresetScaling(CheatSettings& c, const GameplayPresetSpec& p) n
     c.skill_pwr_scaling = p.skill_pwr_scaling;
     c.crit_agi_scaling = p.crit_agi_scaling;
     c.turn_speed_scaling = p.turn_speed_scaling;
+    c.spell_crit_percent = p.spell_crit_percent;
 }
 } // namespace
 
@@ -976,6 +989,10 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     settings.rng_mode = p.rng_mode;
     settings.message_speed = p.message_speed;
     settings.fast_cd_load = p.fast_cd_load;
+    if (p.vibration_strength.has_value())
+    {
+        settings.vibration_strength = *p.vibration_strength;
+    }
     c.fast_run = p.fast_run;
     if (p.fast_run_speed)
     {

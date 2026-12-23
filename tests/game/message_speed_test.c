@@ -6,7 +6,10 @@
 #include "game/item.h"
 #include "game/state.h"
 
+#include "area/map.h"
 #include "battle/records.h"
+#include "engine/game/00/data.h"
+#include "engine/game/00/game_00.h"
 #include "engine/input/pad/pad.h"
 #include "menu/gameui.h"
 #include "menu/panel.h"
@@ -24,6 +27,10 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#undef s_EncounterSpawnOffsets
 
 void ApplyMessageSpeed(int multiplier);
 void CheatsReset(void);
@@ -33,6 +40,100 @@ EnemyBattler g_BattleEnemyBattlers[8];
 u8 g_BattleDropChances[8];
 u8 s_EncounterSpawnChances[ENCOUNTER_ENEMY_COUNT];
 EncounterEnemy g_EncounterEnemies[ENCOUNTER_ENEMY_COUNT];
+AreaEncounterPlacement g_AreaEncounterPlacement;
+Offset2 s_EncounterEnemyOffsets[ENCOUNTER_ENEMY_OFFSET_COUNT] = {
+    {TO_COORD(3), 0},
+    {TO_COORD(2), TO_COORD_HALF(1)},
+    {TO_COORD(2), -TO_COORD_HALF(1)},
+    {TO_COORD(3), 0},
+    {TO_COORD(1), TO_COORD(3)},
+    {TO_COORD(1), -TO_COORD(3)},
+    {TO_COORD(4), TO_COORD_HALF(1)},
+    {TO_COORD(4), -TO_COORD_HALF(1)},
+    {TO_COORD(1), TO_COORD(3)},
+    {TO_COORD(1), -TO_COORD(3)},
+    {TO_COORD(1), 0},
+    {TO_COORD(1), TO_COORD(3)},
+    {TO_COORD(1), -TO_COORD(3)},
+    {TO_COORD(4), TO_COORD_HALF(1)},
+    {TO_COORD(4), -TO_COORD_HALF(1)},
+    {TO_COORD(1), 0},
+    {TO_COORD(1), TO_COORD(4)},
+    {TO_COORD(1), -TO_COORD(4)},
+    {TO_COORD(4), 0},
+    {TO_COORD(4), TO_COORD(3)},
+    {TO_COORD(4), -TO_COORD(3)},
+    {COORD_HALF, TO_COORD_HALF(1)},
+    {COORD_HALF, -TO_COORD_HALF(1)},
+    {COORD_HALF, TO_COORD_HALF(4)},
+    {COORD_HALF, -TO_COORD_HALF(4)},
+    {TO_COORD_HALF(3), 0},
+    {TO_COORD_HALF(3), TO_COORD(3)},
+    {TO_COORD_HALF(3), -TO_COORD(3)},
+    {COORD_HALF, TO_COORD_HALF(1)},
+    {COORD_HALF, -TO_COORD_HALF(1)},
+    {COORD_HALF, TO_COORD_HALF(4)},
+    {COORD_HALF, -TO_COORD_HALF(4)},
+    {TO_COORD_HALF(3), TO_COORD_HALF(1)},
+    {TO_COORD_HALF(3), -TO_COORD_HALF(1)},
+    {TO_COORD_HALF(3), TO_COORD_HALF(4)},
+    {TO_COORD_HALF(3), -TO_COORD_HALF(4)},
+};
+Step2 s_EncounterSpawnOffsets[ENCOUNTER_SPAWN_OFFSET_COUNT] = {
+    {0, 0},   {-1, -1}, {0, -1},  {1, -1},  {1, 0},  {1, 1},  {0, 1},   {-1, 1},  {-1, 0},
+    {-2, -2}, {-1, -2}, {0, -2},  {1, -2},  {2, -2}, {2, -1}, {2, 0},   {2, 1},   {2, 2},
+    {1, 2},   {0, 2},   {-1, 2},  {-2, 2},  {-2, 1}, {-2, 0}, {-2, -1}, {-3, -3}, {-2, -3},
+    {-1, -3}, {0, -3},  {1, -3},  {2, -3},  {3, -3}, {3, -2}, {3, -1},  {3, 0},   {3, 1},
+    {3, 2},   {3, 3},   {2, 3},   {1, 3},   {0, 3},  {-1, 3}, {-2, 3},  {-3, 3},  {-3, 2},
+    {-3, 1},  {-3, 0},  {-3, -1}, {-3, -2}, {0, 0},
+};
+static Enemy s_test_enemies[16];
+static s32 s_test_area_check_reach_ok = 1;
+static s32 s_test_area_can_walk_ok = 1;
+static bool s_test_area_on_screen_ok = true;
+u32 g_FrameCount;
+
+void* psx_host_ptr(uint32_t address)
+{
+    (void)address;
+    return s_test_enemies;
+}
+
+void* Port_HookTableBase(const char* name, const volatile void* default_base)
+{
+    if (name != NULL && strcmp(name, "enemies") == 0)
+    {
+        return s_test_enemies;
+    }
+    return (void*)default_base;
+}
+
+s32 Area_CheckReach(s32 pos_x, s32 pos_y, s32 reach)
+{
+    (void)pos_x;
+    (void)pos_y;
+    (void)reach;
+    return s_test_area_check_reach_ok;
+}
+
+s32 Area_CanWalkBetween(s16 from_x, s16 from_y, s16 to_x, s16 to_y)
+{
+    (void)from_x;
+    (void)from_y;
+    (void)to_x;
+    (void)to_y;
+    return s_test_area_can_walk_ok;
+}
+
+bool Area_IsFootprintOnScreen(s32 x, s32 y, s32 reach, s32 height)
+{
+    (void)x;
+    (void)y;
+    (void)reach;
+    (void)height;
+    return s_test_area_on_screen_ok;
+}
+
 s16 g_EncounterSteps;
 GameState g_Game;
 GameAreaState g_GameArea;
@@ -795,11 +896,12 @@ static int TestAllRemainingHooks(void)
     g_BattleEnemyBattlers[0].stats = g_Game.members[0].chr.stats;
     g_BattleEnemyBattlers[0].hp = 100;
     g_BattleEnemyBattlers[0].ap = 50;
-    /* Ryu HP: (200 + 50) * 1.10 = 275 bp -> 5.5/round (5 then 6); AP: 200 * 1.10 = 220 bp -> 2.2 */
+    /* Ryu HP: (200 + 50) * 1.10 = 275 bp -> 5.5/round (5 then 6); AP: (225+50)*1.10 = 303 bp -> 3
+     */
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == -5);
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == -6);
-    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == -2);
-    /* Enemy with identical stats heals symmetrically without +10% party edge (5.0 HP, 2.0 AP) */
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == -3);
+    /* Enemy with identical stats heals symmetrically without +10% party edge (5.0 HP, 2.75 AP) */
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 3) == -5);
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 3) == -5);
     CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 3) == -2);
@@ -1022,7 +1124,7 @@ static int TestCombatScaling(void)
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 5);
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 1) == 4);
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 3) == 5);
-    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 1);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 2);
     CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 2);
     CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 3) == 2);
     g_Game.members[0].chr.hp = 3;
@@ -1061,8 +1163,8 @@ static int TestCombatScaling(void)
     g_BattleEnemyBattlers[0].ap = 10;
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == -8); // 8.26/round vs old 6.6 max
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 3) == -7); // 7.50/round vs old 6.0 max
-    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == -3); // 3.58/round vs old 2.75 max
-    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 3) == -3); // 3.25/round vs old 2.50 max
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == -4); // 4.40/round with 225 bp AP base
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 3) == -4); // 4.00/round with 225 bp AP base
 
     Rewards_SetAbilityCategoryFn(NULL);
     Rewards_SetAbilityMagicFn(NULL);
@@ -1129,26 +1231,26 @@ static int TestAreaScaling(void)
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_ENEMY_LEVEL, 4, 0, 0, 42) == 4);
 
-    // Tougher unified enemy stat exponents: HP 1.30, AP 1.05, PWR/DEF/INT 1.08, AGI 0.65
-    CHECK(Filter(HOOK_ENEMY_STAT, 10, 0, 0, STAT_HP, 20, 4, 42) == 81);
-    CHECK(Filter(HOOK_ENEMY_STAT, 8, 0, 0, STAT_POWER, 20, 4, 42) == 45);
+    // Unified enemy stat exponents reduced by 10%: HP 1.17, AP 0.95, PWR/DEF/INT 0.97, AGI 0.58
+    CHECK(Filter(HOOK_ENEMY_STAT, 10, 0, 0, STAT_HP, 20, 4, 42) == 66);
+    CHECK(Filter(HOOK_ENEMY_STAT, 8, 0, 0, STAT_POWER, 20, 4, 42) == 38);
     CHECK(Filter(HOOK_ENEMY_STAT, 7, 0, 0, STAT_DEFENSE, 4, 4, 42) == 7);
     CHECK(Filter(HOOK_ENEMY_STAT, 0, 0, 0, STAT_AGILITY, 20, 4, 42) == 0);
     CHECK(Filter(HOOK_ENEMY_STAT, 20000, 0, 0, STAT_HP, 40, 4, 42) == 65534);
     CHECK(Filter(HOOK_ENEMY_STAT, 65535, 0, 0, STAT_HP, 20, 4, 42) == 65535);
     CHECK(Filter(HOOK_ENEMY_STAT, 20000, 0, 0, STAT_AP, 40, 4, 42) == 65534);
     CHECK(Filter(HOOK_ENEMY_STAT, 65535, 0, 0, STAT_AP, 20, 4, 42) == 65535);
-    CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_POWER, 20, 4, 42) == 2844);
-    CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_INTELLIGENCE, 20, 4, 42) == 2844);
+    CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_POWER, 20, 4, 42) == 2382);
+    CHECK(Filter(HOOK_ENEMY_STAT, 500, 0, 0, STAT_INTELLIGENCE, 20, 4, 42) == 2382);
     CHECK(Filter(HOOK_ENEMY_STAT, 10000, 0, 0, STAT_POWER, 20, 4, 42) == 32767);
-    // Unified exponents at 3x level: AGI 0.65, AP 1.05, INT 1.08
-    CHECK(Filter(HOOK_ENEMY_STAT, 5, 0, 0, STAT_AGILITY, 12, 4, 42) == 10);
-    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_AP, 12, 4, 42) == 317);
-    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_INTELLIGENCE, 12, 4, 42) == 328);
+    // Unified exponents at 3x level: AGI 0.58, AP 0.95, INT 0.97
+    CHECK(Filter(HOOK_ENEMY_STAT, 5, 0, 0, STAT_AGILITY, 12, 4, 42) == 9);
+    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_AP, 12, 4, 42) == 284);
+    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_INTELLIGENCE, 12, 4, 42) == 290);
     // Downscaling keeps positive stats >= 1
     CHECK(Filter(HOOK_ENEMY_STAT, 10, 0, 0, STAT_HP, 1, 25, 42) == 1);
-    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_AP, 1, 25, 42) == 3);
-    CHECK(Filter(HOOK_ENEMY_STAT, 50, 0, 0, STAT_AGILITY, 1, 25, 42) == 6);
+    CHECK(Filter(HOOK_ENEMY_STAT, 100, 0, 0, STAT_AP, 1, 25, 42) == 5);
+    CHECK(Filter(HOOK_ENEMY_STAT, 50, 0, 0, STAT_AGILITY, 1, 25, 42) == 8);
 
     // Area EXP follows effective/native level squared + 10% player edge, capped at u16
     options.monster_level_scaling = 2; // close: L19 -> round(2*(19/4)^2)*1.10 = 45*1.10 = 50
@@ -1184,14 +1286,14 @@ static int TestAreaScaling(void)
 
     g_BattleEnemyBattlers[2].enemy_id.byte.type = (u8)(ENEMY_ID_DRAK & 0xFF);
     CHECK(Filter(HOOK_ENEMY_LEVEL, 10, 2, 0, 125) == 19);
-    CHECK(Filter(HOOK_ENEMY_STAT, 340, 2, 0, STAT_HP, 19, 10, 125) == 111);
+    CHECK(Filter(HOOK_ENEMY_STAT, 340, 2, 0, STAT_HP, 19, 10, 125) == 124);
     g_Game.members[0].chr.level = 50;
     g_Game.members[1].chr.level = 50;
     g_Game.members[2].chr.level = 50;
     options.monster_level_scaling = 3; // equal: L50 -> Drak scales from baseline 45 to 50
     Rewards_Configure(&options);
     CHECK(Filter(HOOK_ENEMY_LEVEL, 10, 2, 0, 125) == 50);
-    CHECK(Filter(HOOK_ENEMY_STAT, 100, 2, 0, STAT_HP, 50, 10, 125) == 115);
+    CHECK(Filter(HOOK_ENEMY_STAT, 100, 2, 0, STAT_HP, 50, 10, 125) == 113);
 
     options.monster_level_scaling = 0;
     Rewards_Configure(&options);
@@ -1485,6 +1587,11 @@ static int TestEncounterPackScaling(void)
     memset(&g_Game, 0, sizeof(g_Game));
     memset(g_BattleEnemyBattlers, 0, sizeof(g_BattleEnemyBattlers));
     memset(g_EncounterEnemies, 0, sizeof(g_EncounterEnemies));
+    memset(&g_AreaEncounterPlacement, 0, sizeof(g_AreaEncounterPlacement));
+    memset(s_test_enemies, 0, sizeof(s_test_enemies));
+    s_test_area_check_reach_ok = 1;
+    s_test_area_can_walk_ok = 1;
+    s_test_area_on_screen_ok = true;
     s_spawn_queue_count = 0;
     Rewards_ResetRuntime();
     Rewards_SetQueueEnemySpawnFn(FakeQueueEnemySpawn);
@@ -1541,10 +1648,383 @@ static int TestEncounterPackScaling(void)
     CHECK(s_spawn_queue_count == 3);
     CHECK(Event(HOOK_BATTLE_END, 1) == 0);
 
+    // Full-area blocked check must NOT force-spawn reinforcements.
+    s_test_area_check_reach_ok = 0;
+    CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0);
+    CHECK(s_spawn_queue_count == 3);
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    s_test_area_check_reach_ok = 1;
+
     // Reset restores retail chances cleanly.
     Rewards_ResetRuntime();
     Rewards_SetQueueEnemySpawnFn(NULL);
     CHECK(memcmp(s_EncounterSpawnChances, kRetail, sizeof(kRetail)) == 0);
+    return 0;
+}
+
+static bool TestFootprintsClearRetail(int32_t ax, int32_t ay, uint8_t ra, int32_t bx, int32_t by,
+                                      uint8_t rb)
+{
+    const int64_t limit = (((int64_t)ra + 1) << 15) + (((int64_t)rb + 1) << 15);
+    const int64_t dx = (int64_t)ax - (int64_t)bx;
+    const int64_t dy = (int64_t)ay - (int64_t)by;
+    const int64_t adx = dx < 0 ? -dx : dx;
+    const int64_t ady = dy < 0 ? -dy : dy;
+    return adx >= limit || ady >= limit;
+}
+
+static bool TestCheckReachAll(void* user, int32_t x, int32_t y, uint8_t reach)
+{
+    (void)user;
+    (void)x;
+    (void)y;
+    (void)reach;
+    return true;
+}
+
+static bool TestCheckReachNone(void* user, int32_t x, int32_t y, uint8_t reach)
+{
+    (void)user;
+    (void)x;
+    (void)y;
+    (void)reach;
+    return false;
+}
+
+static bool TestWalkAll(void* user, int16_t fx, int16_t fy, int16_t tx, int16_t ty)
+{
+    (void)user;
+    (void)fx;
+    (void)fy;
+    (void)tx;
+    (void)ty;
+    return true;
+}
+
+static bool TestWalkOnlyFromTileX(void* user, int16_t fx, int16_t fy, int16_t tx, int16_t ty)
+{
+    const int16_t allowed_x = *(const int16_t*)user;
+    (void)fy;
+    (void)tx;
+    (void)ty;
+    return fx == allowed_x;
+}
+
+static bool TestOnScreenAll(void* user, int32_t x, int32_t y, uint8_t reach, uint8_t height)
+{
+    (void)user;
+    (void)x;
+    (void)y;
+    (void)reach;
+    (void)height;
+    return true;
+}
+
+static bool TestOnScreenMinX(void* user, int32_t x, int32_t y, uint8_t reach, uint8_t height)
+{
+    const int32_t min_x = *(const int32_t*)user;
+    (void)y;
+    (void)reach;
+    (void)height;
+    return x >= min_x;
+}
+
+static void FillPlacementTables(ReinforcementOffset* out_enemy, ReinforcementStep* out_spawn)
+{
+    for (size_t i = 0U; i < ENCOUNTER_ENEMY_OFFSET_COUNT; ++i)
+    {
+        out_enemy[i].x = s_EncounterEnemyOffsets[i].x;
+        out_enemy[i].y = s_EncounterEnemyOffsets[i].y;
+    }
+    for (size_t i = 0U; i < ENTITY_SPAWN_SEARCH_COUNT; ++i)
+    {
+        out_spawn[i].x = s_EncounterSpawnOffsets[i].x;
+        out_spawn[i].y = s_EncounterSpawnOffsets[i].y;
+    }
+}
+
+static int TestAbilityCategoryMap(int ability_id);
+
+static int TestReinforcementPlacementLogic(void)
+{
+    ReinforcementOffset enemy_offsets[ENCOUNTER_ENEMY_OFFSET_COUNT];
+    ReinforcementStep spawn_offsets[ENTITY_SPAWN_SEARCH_COUNT];
+    FillPlacementTables(enemy_offsets, spawn_offsets);
+
+    // 1. Three large Orcs (reach=2): existing Orc + 2 reinforcements must all clear each other.
+    {
+        const ReinforcementFootprint obstacles[1] = {{TO_COORD(18), TO_COORD(10), 2U}};
+        const ReinforcementFootprint party[2] = {
+            {TO_COORD(10), TO_COORD(10), 1U}, // Garr
+            {TO_COORD(10), TO_COORD(12), 0U}, // Ryu
+        };
+        const ReinforcementPlacementInput input = {
+            .origin_x = TO_COORD(10),
+            .origin_y = TO_COORD(10),
+            .scroll_dir = 0U,
+            .existing_enemy_count = 1,
+            .requested_count = 2,
+            .spawn_reach = 2U,
+            .spawn_height = 48U,
+            .obstacles = obstacles,
+            .obstacle_count = 1U,
+            .party = party,
+            .party_count = 2U,
+            .enemy_offsets = enemy_offsets,
+            .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
+            .spawn_offsets = spawn_offsets,
+            .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
+            .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll},
+        };
+        const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
+        CHECK(res.placed_count == 2);
+        for (int32_t i = 0; i < res.placed_count; ++i)
+        {
+            CHECK(TestFootprintsClearRetail(res.positions[i].x, res.positions[i].y, 2U,
+                                            obstacles[0].x, obstacles[0].y, obstacles[0].reach));
+            for (size_t p = 0U; p < 2U; ++p)
+            {
+                CHECK(TestFootprintsClearRetail(res.positions[i].x, res.positions[i].y, 2U,
+                                                party[p].x, party[p].y, party[p].reach));
+            }
+            for (int32_t j = i + 1; j < res.placed_count; ++j)
+            {
+                CHECK(TestFootprintsClearRetail(res.positions[i].x, res.positions[i].y, 2U,
+                                                res.positions[j].x, res.positions[j].y, 2U));
+            }
+        }
+    }
+
+    // 2. Mixed reaches (reach=0, reach=1, reach=2) + spawning reach=1 clears every footprint.
+    {
+        const ReinforcementFootprint obstacles[3] = {
+            {TO_COORD(18), TO_COORD(10), 0U},
+            {TO_COORD(16), TO_COORD(13), 1U},
+            {TO_COORD(16), TO_COORD(7), 2U},
+        };
+        const ReinforcementFootprint party[1] = {{TO_COORD(10), TO_COORD(10), 1U}};
+        const ReinforcementPlacementInput input = {
+            .origin_x = TO_COORD(10),
+            .origin_y = TO_COORD(10),
+            .scroll_dir = 0U,
+            .existing_enemy_count = 3,
+            .requested_count = 2,
+            .spawn_reach = 1U,
+            .spawn_height = 40U,
+            .obstacles = obstacles,
+            .obstacle_count = 3U,
+            .party = party,
+            .party_count = 1U,
+            .enemy_offsets = enemy_offsets,
+            .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
+            .spawn_offsets = spawn_offsets,
+            .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
+            .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll},
+        };
+        const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
+        CHECK(res.placed_count == 2);
+        for (int32_t i = 0; i < res.placed_count; ++i)
+        {
+            for (size_t o = 0U; o < 3U; ++o)
+            {
+                CHECK(TestFootprintsClearRetail(res.positions[i].x, res.positions[i].y, 1U,
+                                                obstacles[o].x, obstacles[o].y,
+                                                obstacles[o].reach));
+            }
+            CHECK(TestFootprintsClearRetail(res.positions[i].x, res.positions[i].y, 1U, party[0].x,
+                                            party[0].y, party[0].reach));
+        }
+    }
+
+    // 3. Party clearance: Garr/Peco (reach=1) pushes spawn further than reach=0 at the same spot.
+    {
+        const int32_t slot = 1 + ((2 * 1) / 2); // total=2, placed_index=1
+        const int32_t anchor_x = TO_COORD(10) + s_EncounterEnemyOffsets[slot].x + TO_COORD(5);
+        const int32_t anchor_y = TO_COORD(10) + s_EncounterEnemyOffsets[slot].y;
+        const ReinforcementFootprint party_garr[1] = {{anchor_x, anchor_y, 1U}};
+        const ReinforcementPlacementInput input = {
+            .origin_x = TO_COORD(10),
+            .origin_y = TO_COORD(10),
+            .scroll_dir = 0U,
+            .existing_enemy_count = 1,
+            .requested_count = 1,
+            .spawn_reach = 0U,
+            .spawn_height = 32U,
+            .obstacles = NULL,
+            .obstacle_count = 0U,
+            .party = party_garr,
+            .party_count = 1U,
+            .enemy_offsets = enemy_offsets,
+            .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
+            .spawn_offsets = spawn_offsets,
+            .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
+            .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll},
+        };
+        const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
+        CHECK(res.placed_count == 1);
+        CHECK(TestFootprintsClearRetail(res.positions[0].x, res.positions[0].y, 0U, anchor_x,
+                                        anchor_y, 1U));
+    }
+
+    // 4. All 4 scroll_dir rotations place at the exact retail rotated anchor when unobstructed.
+    {
+        const int32_t slot = 1 + ((2 * 1) / 2);
+        const int32_t raw_x = s_EncounterEnemyOffsets[slot].x + TO_COORD(5);
+        const int32_t raw_y = s_EncounterEnemyOffsets[slot].y;
+        for (uint8_t dir = 0U; dir < 4U; ++dir)
+        {
+            int32_t exp_x = raw_x;
+            int32_t exp_y = raw_y;
+            uint8_t step = dir;
+            while (step != 0U)
+            {
+                const int32_t tmp = exp_x;
+                exp_x = exp_y;
+                exp_y = -tmp;
+                step = (uint8_t)((step + 1U) & 0x3U);
+            }
+            const ReinforcementPlacementInput input = {
+                .origin_x = TO_COORD(20),
+                .origin_y = TO_COORD(30),
+                .scroll_dir = dir,
+                .existing_enemy_count = 1,
+                .requested_count = 1,
+                .spawn_reach = 0U,
+                .spawn_height = 32U,
+                .obstacles = NULL,
+                .obstacle_count = 0U,
+                .party = NULL,
+                .party_count = 0U,
+                .enemy_offsets = enemy_offsets,
+                .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
+                .spawn_offsets = spawn_offsets,
+                .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
+                .callbacks = {NULL, TestCheckReachAll, TestWalkAll, TestOnScreenAll},
+            };
+            const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
+            CHECK(res.placed_count == 1);
+            CHECK(res.positions[0].x == TO_COORD(20) + exp_x);
+            CHECK(res.positions[0].y == TO_COORD(30) + exp_y);
+        }
+    }
+
+    // 5. Walkability from at least one party member & on-screen check are enforced.
+    {
+        int16_t walkable_party_x = 12;
+        int32_t min_screen_x = TO_COORD(18);
+        const ReinforcementFootprint party[2] = {
+            {TO_COORD(10), TO_COORD(10), 0U},
+            {TO_COORD(12), TO_COORD(10), 0U},
+        };
+        const ReinforcementPlacementInput input = {
+            .origin_x = TO_COORD(10),
+            .origin_y = TO_COORD(10),
+            .scroll_dir = 0U,
+            .existing_enemy_count = 1,
+            .requested_count = 1,
+            .spawn_reach = 1U,
+            .spawn_height = 32U,
+            .obstacles = NULL,
+            .obstacle_count = 0U,
+            .party = party,
+            .party_count = 2U,
+            .enemy_offsets = enemy_offsets,
+            .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
+            .spawn_offsets = spawn_offsets,
+            .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
+            .callbacks = {&min_screen_x, TestCheckReachAll, TestWalkAll, TestOnScreenMinX},
+        };
+        const ReinforcementPlacementResult on_screen = Rewards_PlanReinforcementSpawns(&input);
+        CHECK(on_screen.placed_count == 1);
+        CHECK(on_screen.positions[0].x >= min_screen_x);
+
+        ReinforcementPlacementInput walk_input = input;
+        walk_input.callbacks.user = &walkable_party_x;
+        walk_input.callbacks.can_walk_between = TestWalkOnlyFromTileX;
+        walk_input.callbacks.is_footprint_on_screen = TestOnScreenAll;
+        CHECK(Rewards_PlanReinforcementSpawns(&walk_input).placed_count == 1);
+        walkable_party_x = 99;
+        CHECK(Rewards_PlanReinforcementSpawns(&walk_input).placed_count == 0);
+    }
+
+    // 6. Full-area blocked check never force-spawns.
+    {
+        const ReinforcementPlacementInput input = {
+            .origin_x = TO_COORD(10),
+            .origin_y = TO_COORD(10),
+            .scroll_dir = 0U,
+            .existing_enemy_count = 1,
+            .requested_count = 3,
+            .spawn_reach = 2U,
+            .spawn_height = 48U,
+            .obstacles = NULL,
+            .obstacle_count = 0U,
+            .party = NULL,
+            .party_count = 0U,
+            .enemy_offsets = enemy_offsets,
+            .enemy_offset_count = ENCOUNTER_ENEMY_OFFSET_COUNT,
+            .spawn_offsets = spawn_offsets,
+            .spawn_offset_count = ENTITY_SPAWN_SEARCH_COUNT,
+            .callbacks = {NULL, TestCheckReachNone, TestWalkAll, TestOnScreenAll},
+        };
+        const ReinforcementPlacementResult res = Rewards_PlanReinforcementSpawns(&input);
+        CHECK(res.placed_count == 0);
+    }
+
+    // 7. Spell crit runtime hook (guaranteed 100%, consume flag, non-spell excluded).
+    {
+        RewardOptions opts = {
+            .leveling_speed = 100,
+            .zenny_multiplier = 1,
+            .drop_rate_multiplier = 1,
+            .item_multiplier = 1,
+            .spell_crit_percent = 100,
+        };
+        memset(&g_Battle, 0, sizeof(g_Battle));
+        memset(&g_Game, 0, sizeof(g_Game));
+        memset(g_BattleEnemyBattlers, 0, sizeof(g_BattleEnemyBattlers));
+        Rewards_ResetRuntime();
+        Rewards_SetAbilityCategoryFn(TestAbilityCategoryMap);
+        Rewards_SetAbilityMagicFn(NULL);
+        Rewards_Configure(&opts);
+        g_Battle.party_count = 1;
+        g_Game.party_size = 1;
+        g_Game.members[0].chr.stats.intelligence = 50;
+        g_BattleEnemyBattlers[0].stats.intelligence = 50;
+        g_FrameCount = 123U;
+        // Category 1 = MagicAttack -> guaranteed 1.5x crit + consumed once.
+        CHECK(Event(HOOK_ABILITY_USE, 0, 3, 1) == 0);
+        CHECK(Filter(HOOK_HIT_HP, 200, 3) == 300);
+        CHECK(Rewards_ConsumeLastSpellCrit());
+        CHECK(!Rewards_ConsumeLastSpellCrit());
+        // Category 3 = PhysicalAttack -> excluded from spell crit.
+        CHECK(Event(HOOK_ABILITY_USE, 0, 3, 3) == 0);
+        CHECK(Filter(HOOK_HIT_HP, 200, 3) == 200);
+        CHECK(!Rewards_ConsumeLastSpellCrit());
+        // 0% disables spell crit.
+        opts.spell_crit_percent = 0;
+        Rewards_Configure(&opts);
+        CHECK(Event(HOOK_ABILITY_USE, 0, 3, 1) == 0);
+        CHECK(Filter(HOOK_HIT_HP, 200, 3) == 200);
+        CHECK(!Rewards_ConsumeLastSpellCrit());
+        // Field step AP regen check with boosted constants (20 rate, 550 flat).
+        opts.field_step_regen = 2; // 100%
+        opts.field_step_regen_percent = 100;
+        Rewards_Configure(&opts);
+        g_Game.members[0].chr.hp = 100;
+        g_Game.members[0].chr.stats.max_hp = 200;
+        g_Game.members[0].chr.ap = 0;
+        g_Game.members[0].chr.stats.max_ap = 100;
+        for (int s = 0; s < 10; ++s)
+        {
+            CHECK(Event(HOOK_FIELD_STEP) == 0);
+        }
+        // Per step fp = (100 * 20 + 550) * 100 / 100 = 2550; over 10 steps (scale 10000) -> 2 AP
+        // (vs old 15/400 -> 1900/step -> 1 AP in 10 steps).
+        CHECK(g_Game.members[0].chr.ap == 2);
+        Rewards_SetAbilityCategoryFn(NULL);
+        Rewards_ResetRuntime();
+    }
     return 0;
 }
 
@@ -1760,8 +2240,8 @@ int main(void)
     if (TestRewards() != 0 || TestLevelLock() != 0 || TestStealPityFishAndSkillNotes() != 0 ||
         TestPerCharLevelLockAndQolHooks() != 0 || TestAllRemainingHooks() != 0 ||
         TestCombatScaling() != 0 || TestAreaScaling() != 0 || TestEncounterPackScaling() != 0 ||
-        TestEnemyAbilityAndHealScaling() != 0 || TestReworkedRatesRngAndCurves() != 0 ||
-        TestAllMechanicsScalingAndLifecycle() != 0)
+        TestReinforcementPlacementLogic() != 0 || TestEnemyAbilityAndHealScaling() != 0 ||
+        TestReworkedRatesRngAndCurves() != 0 || TestAllMechanicsScalingAndLifecycle() != 0)
     {
         return 1;
     }
