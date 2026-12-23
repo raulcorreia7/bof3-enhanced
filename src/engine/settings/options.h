@@ -208,6 +208,7 @@ struct Settings
     bool linear_filter = false;
     int present_shader = static_cast<int>(platform::OutputFilter::Nearest);
     int tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
+    int pixel_art_smoothing = 0;
     int battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette);
     int texture_scale = static_cast<int>(platform::TextureScale::Off);
     int texture_policy = kDefaultTexturePolicy;

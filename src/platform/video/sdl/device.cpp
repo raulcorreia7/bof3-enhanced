@@ -984,8 +984,8 @@ bool NeedsDisplayTarget(unsigned logical_res) noexcept
 {
     const GPUContext& g = ActiveGPU();
     return logical_res > 1U || g.present.aa_mode != AntiAliasMode::Off || g.present.color_24bit ||
-           g.present.tex_3d_filter != 0 || g.present.dither_setting != 0 ||
-           g.present.texture_scale > 1;
+           g.present.tex_3d_filter != 0 || g.present.pixel_art_smoothing != 0 ||
+           g.present.dither_setting != 0 || g.present.texture_scale > 1;
 }
 
 unsigned TargetRenderScaleFor(unsigned logical_res) noexcept
@@ -2659,6 +2659,19 @@ void SetTexture3DFilter(int mode)
     SetTextureFilter(mode);
 }
 
+void SetPixelArtSmoothing(int level)
+{
+    const int clamped = ClampFxLevel(level, kMaxEffectIntensity);
+    if (ActiveGPU().present.pixel_art_smoothing == clamped)
+    {
+        return;
+    }
+    Draw_FlushBuffer();
+    ActiveGPU().present.pixel_art_smoothing = clamped;
+    ActiveGPU().motion_state.replay_dirty = true;
+    ApplyPendingInternalRes();
+}
+
 void SetTextureSource(std::unique_ptr<ITextureSource> source)
 {
     ActiveGPU().textures = std::move(source);
@@ -2978,7 +2991,7 @@ namespace
 OutputFilter SafeOutputFilter(int raw) noexcept
 {
     return raw >= static_cast<int>(OutputFilter::SharpBilinear) &&
-                   raw <= static_cast<int>(OutputFilter::Fsr1)
+                   raw <= static_cast<int>(OutputFilter::PixelArtSmooth)
                ? static_cast<OutputFilter>(raw)
                : OutputFilter::Nearest;
 }
@@ -2986,7 +2999,7 @@ OutputFilter SafeOutputFilter(int raw) noexcept
 TextureFilter SafeTextureFilter(int raw) noexcept
 {
     return raw >= static_cast<int>(TextureFilter::Nearest) &&
-                   raw <= static_cast<int>(TextureFilter::PixelArtAA)
+                   raw <= static_cast<int>(TextureFilter::PixelArtSmooth)
                ? static_cast<TextureFilter>(raw)
                : TextureFilter::Nearest;
 }
@@ -3055,6 +3068,7 @@ VideoConfigSnapshot GetVideoConfigSnapshot() noexcept
         .flash_reduction = g.present.flash_reduction,
         .character_micro_fx = g.present.light_controls.character_micro_fx,
         .transition_polish = g.present.post_effects.transition_polish,
+        .pixel_art_smoothing = g.present.pixel_art_smoothing,
         .vsync_mode = vsync,
     };
 }

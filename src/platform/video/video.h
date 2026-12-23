@@ -120,6 +120,7 @@ enum class TextureFilter : int
     Bilinear = 1,
     SharpBilinear = 2,
     PixelArtAA = 3,
+    PixelArtSmooth = 4,
 };
 
 enum class TextureScale : int
@@ -162,6 +163,7 @@ enum class OutputFilter : int
     Lanczos = 5,
     Cas = 6,
     Fsr1 = 7,
+    PixelArtSmooth = 8,
 };
 
 enum class PostAaMode : int
@@ -276,6 +278,7 @@ struct VideoConfigSnapshot
     bool flash_reduction = false;
     int character_micro_fx = 0;
     int transition_polish = 0;
+    int pixel_art_smoothing = 0;
     VsyncMode vsync_mode = VsyncMode::Auto;
 };
 
@@ -718,6 +721,7 @@ void SetAntiAliasMode(int mode);
 [[nodiscard]] int GetAntiAliasMode();
 void SetTextureFilter(int mode);
 void SetTexture3DFilter(int mode);
+void SetPixelArtSmoothing(int level);
 void SetTextureScale(int scale);
 void RegisterPostFilters() noexcept;
 // Packed 0xRRGGBB swatches. Negative entries end the optional screen-color mask.

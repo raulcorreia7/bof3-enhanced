@@ -937,7 +937,8 @@ void CheckChoiceRowFullScroll(const ui::Canvas& canvas, OverlayState& ov, std::s
 
 void CheckRenderingChoicesScroll(const ui::Canvas& canvas, OverlayState& ov)
 {
-    CheckChoiceRowFullScroll(canvas, ov, "Texture Filter", 4U);
+    CheckChoiceRowFullScroll(canvas, ov, "Texture Filter", 5U);
+    CheckChoiceRowFullScroll(canvas, ov, "Pixel Art Smoothing", 4U);
     CheckChoiceRowFullScroll(canvas, ov, "Texture Scaling", 5U);
     CheckChoiceRowFullScroll(canvas, ov, "Texture Policy", 4U);
     CheckChoiceRowFullScroll(canvas, ov, "Anti-Aliasing", 4U);
@@ -972,7 +973,7 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(has_sub("Post AA"));
     CHECK(has_sub("Display Effect"));
     CHECK(has_sub("Texture Filter") && has_sub("Texture Policy") && has_sub("Precise Geometry"));
-    CheckChoiceRowFullScroll(canvas, ov, "Output Filter", 8U);
+    CheckChoiceRowFullScroll(canvas, ov, "Output Filter", 9U);
     ov.menu.expanders["display.rendering:advanced"] = true;
     ui::detail::BuildMenuModel(ov, model);
     CHECK(has_sub("Motion Smoothing"));

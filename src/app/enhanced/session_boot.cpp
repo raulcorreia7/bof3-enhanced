@@ -1190,6 +1190,7 @@ void BeginCrashBackupSession(Session& app)
 void ApplyVideoFilters(const VideoFilterState& state)
 {
     platform::SetTextureFilter(state.texture_filter);
+    platform::SetPixelArtSmoothing(state.pixel_art_smoothing);
     platform::SetTexturePolicy(state.texture_policy);
     platform::SetOutputFilter(state.output_filter);
     platform::SetPostAaMode(state.post_aa_mode);

@@ -385,6 +385,7 @@ void CVideoFiltersFeature::OnSettings(const Settings& settings)
 {
     m_state = VideoFilterState{
         .texture_filter = settings.tex_3d_filter,
+        .pixel_art_smoothing = settings.pixel_art_smoothing,
         .texture_policy = settings.texture_policy,
         .output_filter = settings.present_shader,
         .post_aa_mode = settings.post_aa_mode,
