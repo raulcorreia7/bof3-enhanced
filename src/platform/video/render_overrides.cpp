@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <system_error>
 #include <unordered_map>
@@ -648,8 +649,10 @@ bool ApplyDynamicLightFloatField(RenderDynamicLight& l, std::string_view key,
         {"flicker_amp", &l.flicker_amp},
         {"flicker_hz", &l.flicker_hz},
     }};
-    const auto it = std::ranges::find_if(floats, [key](const auto& e) { return e.first == key; });
-    if (it == floats.end())
+    const std::span float_fields(floats);
+    const auto it =
+        std::ranges::find_if(float_fields, [key](const auto& e) { return e.first == key; });
+    if (it == float_fields.end())
     {
         return false;
     }

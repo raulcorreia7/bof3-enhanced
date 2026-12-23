@@ -6,6 +6,24 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-23
+
+### Fixed
+
+- Anchored `sim_start` and aligned the fractional motion-alpha tolerance in
+  `tests/runtime/engine_test.cpp` so `CheckPacedLoopHighHzUnlockForSmoothModes` and
+  `CheckPacedLoopSteamDeck60HzAnd90HzPacing` do not flake under ASan runner jitter.
+- Wrapped `std::array` range lookups in `std::span` in `src/ui/screens/hud_layout.cpp`,
+  `src/ui/screens/overlay.cpp`, `src/ui/screens/mod_theme.cpp`,
+  `src/platform/video/render_overrides.cpp`, and `src/ui/toolkit/game_font.cpp` for portable
+  `readability-qualified-auto` compliance across libstdc++, libc++, and MSVC STL.
+- Decomposed reinforcement placement and spell-crit helpers, added direct decomp includes, named
+  splitmix shift constants, and switched pass lookup to `std::ranges::any_of` in
+  `src/game/cheats/rewards.cpp` for clang-tidy compliance.
+- Split `CheckUnifiedEnemyStatExponents` and `CheckModernPresetCustomTransitions` in
+  `tests/runtime/engine_test_scaling.cpp` into focused helpers within the clang-tidy function-size
+  threshold.
+
 ## [0.7.1] - 2026-12-23
 
 ### Fixed
@@ -839,4 +857,5 @@ All user-visible changes to the port. The format follows
 [0.6.4]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.1...v0.6.4
 [0.7.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.4...v0.7.0
 [0.7.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0...v0.7.1
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.1...HEAD
+[0.7.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.1...v0.7.2
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.2...HEAD
