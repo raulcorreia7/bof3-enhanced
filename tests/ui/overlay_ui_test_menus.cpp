@@ -580,13 +580,15 @@ void CheckPresets(const ui::Row& preset)
     }
 }
 
-void CheckAtmospherePresetValues(const Settings& settings, int quality, int ao, bool env_light)
+void CheckAtmospherePresetValues(const Settings& settings, int quality, int ao, int rim, int shafts,
+                                 int water, int sheen)
 {
     CHECK(settings.radiance_cascades == quality && settings.soft_shadows == quality);
-    CHECK(settings.light_shafts == 0 && settings.rim_lighting == 0 &&
+    CHECK(settings.light_shafts == shafts && settings.rim_lighting == rim &&
           settings.ambient_occlusion == ao);
-    CHECK(settings.ambient_particles == 0 && settings.environment_light == env_light &&
-          settings.water_effects == 0 && settings.footstep_particles == 0);
+    CHECK(settings.ambient_particles == 0 && !settings.environment_light &&
+          settings.water_effects == water && settings.surface_sheen == sheen &&
+          settings.footstep_particles == 0);
 }
 
 void TestAtmosphereDisplay()
@@ -611,15 +613,15 @@ void TestAtmosphereDisplay()
     const auto& preset = model.sub_rows.front();
     CheckPresets(preset);
     preset.set(2);
-    CheckAtmospherePresetValues(settings, 1, 1, true);
+    CheckAtmospherePresetValues(settings, 2, 2, 1, 0, 2, 0);
     CHECK(settings.color_grade == 0);
     preset.set(3);
-    CheckAtmospherePresetValues(settings, 3, 3, true);
+    CheckAtmospherePresetValues(settings, 3, 2, 1, 1, 2, 1);
     CHECK(settings.color_grade == 0);
     slider->set(145);
     CHECK(preset.get() > preset.max);
     preset.set(0);
-    CheckAtmospherePresetValues(settings, 0, 0, false);
+    CheckAtmospherePresetValues(settings, 0, 0, 0, 0, 0, 0);
     CHECK(settings.light_intensity == 145);
     const auto group = std::ranges::find(model.sub_rows, "Time & Weather", &ui::Row::label);
     CHECK(group != model.sub_rows.end());
