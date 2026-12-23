@@ -158,6 +158,13 @@ struct PendingSlotOperation
     std::optional<runtime::StartSnapshot> snapshot{};
 };
 
+enum class OverlayFocusOwner : std::uint8_t
+{
+    Game = 0,
+    Menu,
+    UpdateBanner,
+};
+
 struct OverlayState
 {
     OverlayConfig cfg;
@@ -237,6 +244,7 @@ struct OverlayState
     std::uint64_t xrun_until_ns = 0U;
     std::uint16_t last_game_pad = 0;
     ui::detail::UpdatePromptState update_prompt;
+    OverlayFocusOwner focus_owner = OverlayFocusOwner::Game;
 };
 
 } // namespace runtime
@@ -248,6 +256,8 @@ inline constexpr float kHalf = 0.5F;
 
 [[nodiscard]] runtime::OverlayScreenState
 ResolveOverlayScreenState(const runtime::OverlayState& ov) noexcept;
+[[nodiscard]] runtime::OverlayFocusOwner
+ResolveOverlayFocusOwner(const runtime::OverlayState& ov) noexcept;
 [[nodiscard]] bool OverlayIsPaused(const runtime::OverlayState& ov) noexcept;
 [[nodiscard]] bool IsInteractiveMode(runtime::OverlayMode mode) noexcept;
 

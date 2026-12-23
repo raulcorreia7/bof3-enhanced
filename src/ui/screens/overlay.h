@@ -114,6 +114,8 @@ struct UpdatePromptInfo
     std::string summary;
     bool forced = false;
     bool pending_ready = false;
+    bool user_initiated = false;
+    std::uint64_t prompt_id = 0U;
 };
 
 struct OverlayConfig
