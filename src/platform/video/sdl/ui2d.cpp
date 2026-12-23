@@ -211,6 +211,7 @@ struct UI2dBatcher::Impl
         core::BoundHandle<SDL_GPUDevice, SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>;
 
     SDL_GPUDevice* device = nullptr;
+    SDL_GPUTextureFormat color_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     PipelineHandle pipeline;
     SamplerHandle sampler;
     SamplerHandle nearest_sampler;
@@ -311,6 +312,7 @@ bool UI2dBatcher::Init(SDL_GPUDevice* device, int color_format)
     }
     const auto fmt = static_cast<SDL_GPUTextureFormat>(color_format);
     m_impl->pipeline.Reset(device, CreateUIPipeline(device, vs.Get(), fs.Get(), fmt));
+    m_impl->color_format = m_impl->pipeline ? fmt : SDL_GPU_TEXTUREFORMAT_INVALID;
     m_impl->sampler.Reset(device, CreateSampler(device, SDL_GPU_FILTER_LINEAR));
     m_impl->nearest_sampler.Reset(device, CreateSampler(device, SDL_GPU_FILTER_NEAREST));
     m_impl->white_tex.Reset(device, CreateRgba8Texture(1, 1));
@@ -320,6 +322,42 @@ bool UI2dBatcher::Init(SDL_GPUDevice* device, int color_format)
         Shutdown();
         return false;
     }
+    return true;
+}
+
+bool UI2dBatcher::EnsureSwapchainFormat(int color_format)
+{
+    if (!m_impl || m_impl->device == nullptr)
+    {
+        return false;
+    }
+    const auto fmt = static_cast<SDL_GPUTextureFormat>(color_format);
+    if (fmt == SDL_GPU_TEXTUREFORMAT_INVALID)
+    {
+        return false;
+    }
+    if (m_impl->pipeline && fmt == m_impl->color_format)
+    {
+        return true;
+    }
+    const ShaderHandle vs =
+        CreateSpvShader(m_impl->device, platform::kUI2dVertSpv, platform::kUI2dVertSpvLen,
+                        SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+    const ShaderHandle fs =
+        CreateSpvShader(m_impl->device, platform::kUI2dFragSpv, platform::kUI2dFragSpvLen,
+                        SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
+    if (!vs || !fs)
+    {
+        return false;
+    }
+    Impl::PipelineHandle next;
+    next.Reset(m_impl->device, CreateUIPipeline(m_impl->device, vs.Get(), fs.Get(), fmt));
+    if (!next)
+    {
+        return false;
+    }
+    m_impl->pipeline = std::move(next);
+    m_impl->color_format = fmt;
     return true;
 }
 

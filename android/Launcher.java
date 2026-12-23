@@ -53,7 +53,7 @@ public final class Launcher extends Activity {
         Pattern.compile("\"tag_name\"\\s*:\\s*\"([vV]?[0-9A-Za-z.+-]+)\"");
 
     private SharedPreferences prefs;
-    private String selectedRenderer = "vulkan";
+    private String selectedRenderer = "auto";
     private String gpuVulkanLabel;
     private ExecutorService worker;
     private ExecutorService updateExecutor;

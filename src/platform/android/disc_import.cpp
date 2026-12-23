@@ -2123,23 +2123,28 @@ extern "C"
     {
         if (mode == nullptr)
         {
-            return "vulkan";
+            return "auto";
         }
         const std::string_view norm = TrimAscii(mode);
-        if (EqualsIgnoreCase(norm, "auto"))
+        if (EqualsIgnoreCase(norm, "vulkan"))
         {
-            return "auto";
+            return "vulkan";
+        }
+        if (EqualsIgnoreCase(norm, "opengles") || EqualsIgnoreCase(norm, "gles") ||
+            EqualsIgnoreCase(norm, "opengl"))
+        {
+            return "opengles";
         }
         if (EqualsIgnoreCase(norm, "software"))
         {
             return "software";
         }
-        return "vulkan";
+        return "auto";
     }
 
-    const char* bof3_android_disc_default_renderer(int32_t has_vulkan)
+    const char* bof3_android_disc_default_renderer(int32_t /*has_vulkan*/)
     {
-        return has_vulkan != 0 ? "vulkan" : "auto";
+        return "auto";
     }
 
     int32_t bof3_android_disc_is_candidate(const char* name)

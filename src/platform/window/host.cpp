@@ -787,7 +787,7 @@ std::optional<RendererMode> ParseRendererMode(std::string_view text) noexcept
     {
         return RendererMode::Vulkan;
     }
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
     if (core::EqualsIgnoreCaseAscii(trimmed, "opengles") ||
         core::EqualsIgnoreCaseAscii(trimmed, "gles") ||
         core::EqualsIgnoreCaseAscii(trimmed, "opengl"))
@@ -810,14 +810,55 @@ std::string_view RendererModeName(RendererMode mode) noexcept
         return "auto";
     case RendererMode::Vulkan:
         return "vulkan";
-#if defined(__EMSCRIPTEN__)
     case RendererMode::OpenGLES:
         return "opengles";
-#endif
     case RendererMode::Software:
         return "software";
     }
     return "auto";
+}
+
+RendererFallbackPlan ResolveRendererFallbackPlan(RendererMode mode, bool supports_vulkan,
+                                                 bool supports_gles) noexcept
+{
+    RendererFallbackPlan plan{};
+    const auto push = [&](ActiveRendererBackend backend)
+    {
+        if (plan.count < plan.order.size())
+        {
+            plan.order[plan.count++] = backend;
+        }
+    };
+    switch (mode)
+    {
+    case RendererMode::Auto:
+        if (supports_vulkan)
+        {
+            push(ActiveRendererBackend::Vulkan);
+        }
+        if (supports_gles)
+        {
+            push(ActiveRendererBackend::HardwareGLES);
+        }
+        push(ActiveRendererBackend::Software);
+        break;
+    case RendererMode::Vulkan:
+        if (supports_vulkan)
+        {
+            push(ActiveRendererBackend::Vulkan);
+        }
+        break;
+    case RendererMode::OpenGLES:
+        if (supports_gles)
+        {
+            push(ActiveRendererBackend::HardwareGLES);
+        }
+        break;
+    case RendererMode::Software:
+        push(ActiveRendererBackend::Software);
+        break;
+    }
+    return plan;
 }
 
 std::optional<RendererMode> ResolveRequestedRenderer(std::optional<RendererMode> cli_override,
@@ -861,7 +902,7 @@ std::string_view ActiveRendererName() noexcept
 
 namespace
 {
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 std::unique_ptr<IHostVideo> TryGlesCandidate(SDL_Window* window, const char* candidate,
                                              std::string& active_driver_out, std::string& error_out)
 {
@@ -922,7 +963,7 @@ bool InitSoftwareFallback(RendererMode mode)
     return true;
 }
 
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 bool InitHardwareGlesFallback(RendererMode mode)
 {
     std::string active_driver;
@@ -931,13 +972,7 @@ bool InitHardwareGlesFallback(RendererMode mode)
     if (!gles)
     {
         s_host.last_init_error = std::format("OpenGL ES renderer failed ({}).", gles_err);
-        if (mode == RendererMode::OpenGLES)
-        {
-            return false;
-        }
-        core::Log::Warn("video", "Hardware OpenGL ES unavailable ({}), trying software rendering",
-                        gles_err);
-        return InitSoftwareFallback(mode);
+        return false;
     }
     s_host.software = std::move(gles);
     s_host.last_init_error.clear();
@@ -977,7 +1012,7 @@ static bool InitRenderer()
         ResolveRequestedRenderer(s_host.preferred_renderer, core::GetEnv("BOF3_RENDERER"));
     if (!resolved.has_value())
     {
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
         s_host.last_init_error =
             "Renderer must be auto, vulkan, opengles (or gles/opengl), or software.";
 #else
@@ -987,31 +1022,76 @@ static bool InitRenderer()
     }
     const RendererMode mode = *resolved;
 #if defined(__EMSCRIPTEN__)
-    if (mode == RendererMode::Vulkan)
-    {
-        s_host.last_init_error = "Vulkan is unavailable in WebAssembly builds.";
-        return false;
-    }
-    if (mode == RendererMode::Auto || mode == RendererMode::OpenGLES)
-    {
-        return InitHardwareGlesFallback(mode);
-    }
+    constexpr bool kSupportsVulkan = false;
 #else
-    if (mode == RendererMode::Auto || mode == RendererMode::Vulkan)
+    constexpr bool kSupportsVulkan = true;
+#endif
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+    constexpr bool kSupportsGles = true;
+#else
+    constexpr bool kSupportsGles = false;
+#endif
+    const RendererFallbackPlan plan =
+        ResolveRendererFallbackPlan(mode, kSupportsVulkan, kSupportsGles);
+    if (plan.count == 0U)
     {
-        if (TryInitVulkanBackend(mode))
-        {
-            return true;
-        }
+#if defined(__EMSCRIPTEN__)
         if (mode == RendererMode::Vulkan)
         {
+            s_host.last_init_error = "Vulkan is unavailable in WebAssembly builds.";
             return false;
         }
-        core::Log::Warn("video", "Vulkan unavailable ({}), trying software rendering",
-                        s_host.last_init_error);
-    }
 #endif
-    return InitSoftwareFallback(mode);
+        s_host.last_init_error =
+            std::format("Renderer '{}' is unavailable on this platform.", RendererModeName(mode));
+        return false;
+    }
+    for (std::size_t i = 0U; i < plan.count; ++i)
+    {
+        const ActiveRendererBackend candidate = plan.order[i];
+        const bool has_fallback = (i + 1U) < plan.count;
+        if (candidate == ActiveRendererBackend::Vulkan)
+        {
+#if !defined(__EMSCRIPTEN__)
+            if (TryInitVulkanBackend(mode))
+            {
+                return true;
+            }
+            if (has_fallback)
+            {
+                const std::string_view next_name =
+                    plan.order[i + 1U] == ActiveRendererBackend::HardwareGLES
+                        ? std::string_view("hardware OpenGL ES")
+                        : std::string_view("software rendering");
+                core::Log::Warn("video", "Vulkan unavailable ({}), trying {}",
+                                s_host.last_init_error, next_name);
+            }
+#endif
+        }
+        else if (candidate == ActiveRendererBackend::HardwareGLES)
+        {
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+            if (InitHardwareGlesFallback(mode))
+            {
+                return true;
+            }
+            if (has_fallback)
+            {
+                core::Log::Warn("video",
+                                "Hardware OpenGL ES unavailable ({}), trying software rendering",
+                                s_host.last_init_error);
+            }
+#endif
+        }
+        else if (candidate == ActiveRendererBackend::Software)
+        {
+            if (InitSoftwareFallback(mode))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 bool InitHostPlatform()

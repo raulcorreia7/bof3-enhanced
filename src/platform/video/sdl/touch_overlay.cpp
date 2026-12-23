@@ -207,6 +207,7 @@ public:
     void OnDestroy() override;
 
 private:
+    void EnsureSwapchainPipeline();
     [[nodiscard]] bool EnsureBuffers(std::uint32_t vertex_bytes, std::uint32_t index_bytes);
     void Build();
     void BuildControl(TouchControl control);
@@ -231,6 +232,7 @@ private:
     SDL_Window* m_window = nullptr;
     SDL_GPUDevice* m_device = nullptr;
     GPUPipelineHandle m_pipeline;
+    SDL_GPUTextureFormat m_pipeline_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     GPUSamplerHandle m_sampler;
     GPUTextureHandle m_white;
     GPUBufferHandle m_vertex_buffer;
@@ -243,13 +245,27 @@ private:
     std::vector<std::uint32_t> m_indices;
 };
 
+void TouchOverlay::EnsureSwapchainPipeline()
+{
+    if (m_device == nullptr || m_window == nullptr)
+    {
+        return;
+    }
+    const SDL_GPUTextureFormat fmt = SDL_GetGPUSwapchainTextureFormat(m_device, m_window);
+    if (fmt == SDL_GPU_TEXTUREFORMAT_INVALID || (m_pipeline && fmt == m_pipeline_format))
+    {
+        return;
+    }
+    m_pipeline.Reset(m_device, CreatePipeline(m_device, fmt));
+    m_pipeline_format = m_pipeline ? fmt : SDL_GPU_TEXTUREFORMAT_INVALID;
+}
+
 void TouchOverlay::OnInit(SDL_Window* window, SDL_GPUDevice* device)
 {
     OnDestroy();
     m_window = window;
     m_device = device;
-    m_pipeline.Reset(device,
-                     CreatePipeline(device, SDL_GetGPUSwapchainTextureFormat(device, window)));
+    EnsureSwapchainPipeline();
     const SDL_GPUSamplerCreateInfo sampler{};
     m_sampler.Reset(device, SDL_CreateGPUSampler(device, &sampler));
     m_white.Reset(device, platform::gfx::detail::CreateTexture2D(
@@ -289,6 +305,7 @@ bool TouchOverlay::EnsureBuffers(std::uint32_t vertex_bytes, std::uint32_t index
 
 void TouchOverlay::OnPrepare(SDL_GPUCommandBuffer* cmd)
 {
+    EnsureSwapchainPipeline();
     Build();
     const auto vertex_bytes = static_cast<std::uint32_t>(std::span(m_vertices).size_bytes());
     const auto index_bytes = static_cast<std::uint32_t>(std::span(m_indices).size_bytes());
@@ -335,6 +352,7 @@ void TouchOverlay::OnPrepare(SDL_GPUCommandBuffer* cmd)
 
 void TouchOverlay::OnRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
 {
+    EnsureSwapchainPipeline();
     int width = 0;
     int height = 0;
     int pixel_width = 0;
@@ -369,6 +387,7 @@ void TouchOverlay::OnRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
 void TouchOverlay::OnDestroy()
 {
     m_pipeline = {};
+    m_pipeline_format = SDL_GPU_TEXTUREFORMAT_INVALID;
     m_sampler = {};
     m_white = {};
     m_vertex_buffer = {};

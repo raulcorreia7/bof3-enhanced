@@ -63,6 +63,7 @@ public:
     // color_format is an SDL_GPUTextureFormat value; kept integer here so this
     // public frontend header stays free of SDL3 header includes.
     [[nodiscard]] bool Init(SDL_GPUDevice* device, int color_format);
+    [[nodiscard]] bool EnsureSwapchainFormat(int color_format);
     void Shutdown();
 
     [[nodiscard]] SDL_GPUTexture* CreateRgba8Texture(int width, int height);
