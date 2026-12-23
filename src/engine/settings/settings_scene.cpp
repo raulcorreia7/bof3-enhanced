@@ -145,44 +145,44 @@ constexpr std::array<ScenePreset, 12> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 1: Crisp HD, clean low-overhead half-res GI + bilateral AO + surface detail.
-    {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, false, 2, 0, 2, 0, 0, 0, 0},
-    // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, water and surface detail.
-    {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 2, 0, 2, 0, 0, 0, 0},
-    // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, water, detail and sheen.
-    {3, 65, 80, 80, 0, 0, 0, 0, 0, 2, 1, 1, false, 2, 0, 2, 0, 1, 0, 0},
+    {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, false, 0, 0, 2, 0, 0, 0, 0},
+    // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, and surface detail.
+    {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 2, 0, 0, 0, 0},
+    // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, detail, and sheen.
+    {3, 65, 80, 80, 0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0, 1, 0, 0},
     // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
-    {4, 75, 90, 85, 7, 0, 5, 2, 0, 4, 2, 2, true, 2, 0, 2, 2, 0, 2, 2},
+    {4, 75, 90, 85, 7, 0, 5, 2, 0, 4, 2, 2, true, 0, 0, 2, 2, 0, 2, 2},
     // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
-    {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 2, 0, 2, 2, 2, 0, 2},
+    {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 0, 0, 2, 2, 2, 0, 2},
     // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
-    {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 2, 0, 2, 2, 2, 2, 2},
+    {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 0, 0, 2, 2, 2, 2, 2},
     // 7: Cinematic GI, energy-conserving GI + 20-minute solar day/night cycle.
-    {3, 80, 95, 85, 6, 0, 3, 0, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
+    {3, 80, 95, 85, 6, 0, 3, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 8: Christmas, crisp winter light + world-anchored snow + subtle mist.
-    {3, 70, 85, 75, 2, 3, 2, 2, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
+    {3, 70, 85, 75, 2, 3, 2, 2, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 9: Night, moonlit Oklab night + fireflies + soft mist.
-    {3, 75, 90, 80, 4, 1, 0, 2, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
+    {3, 75, 90, 80, 4, 1, 0, 2, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 10: Golden Hour, warm sunset + drifting petals & leaves.
-    {3, 75, 90, 85, 7, 4, 1, 0, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
+    {3, 75, 90, 85, 7, 4, 1, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
     // 11: Rainy Evening, twilight rain streaks + cool tone + mist.
-    {3, 70, 85, 80, 3, 2, 2, 2, 0, 3, 0, 0, true, 2, 0, 2, 0, 0, 0, 0},
+    {3, 70, 85, 80, 3, 2, 2, 2, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
 }};
 #else
 constexpr std::array<ScenePreset, 7> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 1: Crisp HD, clean low-overhead half-res GI + bilateral AO + surface detail.
-    {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, false, 2, 0, 2, 0, 0, 0, 0},
-    // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, water and surface detail.
-    {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 2, 0, 2, 0, 0, 0, 0},
-    // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, water, detail and sheen.
-    {3, 65, 80, 80, 0, 0, 0, 0, 0, 2, 1, 1, false, 2, 0, 2, 0, 1, 0, 0},
+    {1, 55, 75, 70, 0, 0, 0, 0, 0, 1, 0, 0, false, 0, 0, 2, 0, 0, 0, 0},
+    // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, and surface detail.
+    {2, 60, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 2, 0, 0, 0, 0},
+    // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, detail, and sheen.
+    {3, 65, 80, 80, 0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0, 1, 0, 0},
     // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
-    {4, 75, 90, 85, 7, 0, 5, 2, 0, 4, 2, 2, true, 2, 0, 2, 2, 0, 2, 2},
+    {4, 75, 90, 85, 7, 0, 5, 2, 0, 4, 2, 2, true, 0, 0, 2, 2, 0, 2, 2},
     // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
-    {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 2, 0, 2, 2, 2, 0, 2},
+    {3, 75, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 0, 0, 2, 2, 2, 0, 2},
     // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
-    {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 2, 0, 2, 2, 2, 2, 2},
+    {4, 85, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 0, 0, 2, 2, 2, 2, 2},
 }};
 #endif
 

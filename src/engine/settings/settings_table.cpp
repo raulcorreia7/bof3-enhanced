@@ -900,7 +900,6 @@ void ApplyCrispHdSceneDefaults(Settings& settings) noexcept
     constexpr int kCrispReach = 75;
     constexpr int kCrispShadowStrength = 70;
     constexpr int kCrispAo = 1;
-    constexpr int kCrispWater = 2;
     constexpr int kCrispDetail = 2;
     settings.radiance_cascades = kCrispQuality;
     settings.soft_shadows = kCrispQuality;
@@ -908,7 +907,7 @@ void ApplyCrispHdSceneDefaults(Settings& settings) noexcept
     settings.light_reach = kCrispReach;
     settings.shadow_strength = kCrispShadowStrength;
     settings.ambient_occlusion = kCrispAo;
-    settings.water_effects = kCrispWater;
+    settings.water_effects = 0;
     settings.scene_detail = kCrispDetail;
     settings.environment_light = false;
     settings.area_atmospheres = false;

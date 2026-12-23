@@ -496,7 +496,7 @@ void CheckModernHdCleanScene(const Settings& settings)
     CHECK(settings.radiance_cascades == 1 && settings.soft_shadows == 1 &&
           settings.light_intensity == 55 && settings.light_reach == 75 &&
           settings.shadow_strength == 70 && settings.ambient_occlusion == 1 &&
-          settings.water_effects == 2 && settings.scene_detail == 2);
+          settings.water_effects == 0 && settings.scene_detail == 2);
 }
 
 void CheckHdPresets(const fs::path& folder)
@@ -949,7 +949,7 @@ void CheckHd2dScenePresets()
     CHECK(hd.color_grade == 0 && hd.ambient_occlusion == 2 && !hd.environment_light &&
           hd.rim_lighting == 1 && hd.light_shafts == 0 && hd.surface_sheen == 0 &&
           hd.scene_detail == 2);
-    CHECK(hd.water_effects == 2 && hd.ambient_particles == 0 && hd.footstep_particles == 0);
+    CHECK(hd.water_effects == 0 && hd.ambient_particles == 0 && hd.footstep_particles == 0);
     Settings hd_plus{};
     CHECK(ApplySettingAssignment(hd_plus, "video.scene_preset=hd2d_plus"));
     CHECK(hd_plus.radiance_cascades == 3 && hd_plus.soft_shadows == 3 &&
@@ -958,7 +958,7 @@ void CheckHd2dScenePresets()
     CHECK(hd_plus.color_grade == 0 && hd_plus.ambient_occlusion == 2 &&
           !hd_plus.environment_light && hd_plus.rim_lighting == 1 && hd_plus.light_shafts == 1 &&
           hd_plus.surface_sheen == 1 && hd_plus.scene_detail == 2);
-    CHECK(hd_plus.water_effects == 2 && hd_plus.ambient_particles == 0 &&
+    CHECK(hd_plus.water_effects == 0 && hd_plus.ambient_particles == 0 &&
           hd_plus.footstep_particles == 0);
 
     // Switching from a preset with environment light to Crisp HD / 2D HD / 2D HD+ clears it.

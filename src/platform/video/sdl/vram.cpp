@@ -282,7 +282,8 @@ unsigned ClampInternalRes(unsigned requested)
 {
     unsigned scale = core::Clamp(requested, 1U, kMaxInternalRes);
     const unsigned max_dim = static_cast<unsigned>(std::max(kVRAMWidth, WideLogicalWidth()));
-    while (scale > 1U && max_dim * scale > kMaxTextureDim)
+    const unsigned tex_limit = EffectiveMaxTextureDim();
+    while (scale > 1U && max_dim * scale > tex_limit)
     {
         --scale;
     }
@@ -1341,6 +1342,44 @@ void ResetTargetsBeforeWideAlloc()
     }
 }
 
+namespace
+{
+bool AllocateWideTargetWithFallback(unsigned& scale, unsigned& w, unsigned& h,
+                                    SDL_GPUSampleCount& samples)
+{
+    constexpr SDL_GPUTextureUsageFlags kUsage =
+        SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    auto& targets = ActiveGPU().targets;
+    targets.wide_target = CreateVRAMTexture(w, h, kUsage);
+    if (!targets.wide_target && scale > 1U)
+    {
+        // Fall back to 1x native scale without MSAA on memory-constrained devices.
+        core::Log::Warn("psyz", "wide target {}x{} alloc failed; retrying 1x native", w, h);
+        scale = 1U;
+        w = static_cast<unsigned>(WideLogicalWidth());
+        h = static_cast<unsigned>(kWideBaseHeight);
+        samples = SDL_GPU_SAMPLECOUNT_1;
+        targets.wide_target = CreateVRAMTexture(w, h, kUsage);
+    }
+    if (!targets.wide_target)
+    {
+        return false;
+    }
+    if (samples != SDL_GPU_SAMPLECOUNT_1 && EnsureMsaaPipelines(samples))
+    {
+        SDL_GPUDevice* dev = ActiveGPU().res.device.get();
+        targets.wide_msaa_target.Reset(
+            dev, CreateMsaaTexture2D(dev, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, samples));
+        if (!targets.wide_msaa_target)
+        {
+            core::Log::Warn("psyz", "wide MSAA {}x{} alloc failed; continuing without MSAA", w, h);
+            targets.wide_requested_samples = SDL_GPU_SAMPLECOUNT_1;
+        }
+    }
+    return true;
+}
+} // namespace
+
 bool EnsureWideTarget(bool seed_from_vram)
 {
     if (psx::WidescreenHostExtraCols() <= 0 || !IsWidescreenScene() || !ActiveGPU().res.device ||
@@ -1348,39 +1387,32 @@ bool EnsureWideTarget(bool seed_from_vram)
     {
         return false;
     }
-    const unsigned scale = TargetRenderScaleFor(ActiveGPU().present.internal_res);
-    const unsigned w = static_cast<unsigned>(WideLogicalWidth()) * scale;
-    const unsigned h = static_cast<unsigned>(kWideBaseHeight) * scale;
-    const SDL_GPUSampleCount samples = ResolveMsaaSampleCount();
-    if (w == 0U || h == 0U || w > kMaxTextureDim || h > kMaxTextureDim)
+    unsigned scale = TargetRenderScaleFor(ActiveGPU().present.internal_res);
+    unsigned w = static_cast<unsigned>(WideLogicalWidth()) * scale;
+    unsigned h = static_cast<unsigned>(kWideBaseHeight) * scale;
+    SDL_GPUSampleCount samples = ResolveMsaaSampleCount();
+    const unsigned tex_limit = EffectiveMaxTextureDim();
+    if (w == 0U || h == 0U || w > tex_limit || h > tex_limit)
     {
         return false;
     }
-    if (ActiveGPU().targets.wide_requested_w == w && ActiveGPU().targets.wide_requested_h == h &&
-        ActiveGPU().targets.wide_requested_samples == samples)
+    auto& targets = ActiveGPU().targets;
+    if (targets.wide_requested_w == w && targets.wide_requested_h == h &&
+        targets.wide_requested_samples == samples)
     {
-        return static_cast<bool>(ActiveGPU().targets.wide_target);
+        return static_cast<bool>(targets.wide_target);
     }
     ResetTargetsBeforeWideAlloc();
-    ActiveGPU().targets.wide_requested_w = w;
-    ActiveGPU().targets.wide_requested_h = h;
-    ActiveGPU().targets.wide_requested_samples = samples;
-    const bool want_msaa = samples != SDL_GPU_SAMPLECOUNT_1 && EnsureMsaaPipelines(samples);
-    ActiveGPU().targets.wide_target =
-        CreateVRAMTexture(w, h, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    if (!ActiveGPU().targets.wide_target)
+    targets.wide_requested_w = w;
+    targets.wide_requested_h = h;
+    targets.wide_requested_samples = samples;
+    if (!AllocateWideTargetWithFallback(scale, w, h, samples))
     {
         return false;
     }
-    if (want_msaa)
-    {
-        SDL_GPUDevice* dev = ActiveGPU().res.device.get();
-        ActiveGPU().targets.wide_msaa_target.Reset(
-            dev, CreateMsaaTexture2D(dev, w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, samples));
-    }
-    ActiveGPU().targets.wide_target_w = w;
-    ActiveGPU().targets.wide_target_h = h;
-    ActiveGPU().targets.wide_target_scale = scale;
+    targets.wide_target_w = w;
+    targets.wide_target_h = h;
+    targets.wide_target_scale = scale;
     if (seed_from_vram)
     {
         SyncVRAMDisplayBuffersToWide();
@@ -1562,8 +1594,11 @@ void ApplyPendingInternalRes()
     ReleaseScaledTargets();
     if (want_display && !wide_only && !AllocateRequestedTarget(next_render, next_samples))
     {
+        core::Log::Warn("psyz", "display target {}x alloc failed; falling back to 1x native",
+                        next_render);
         gpu.present.internal_res = 1U;
-        gpu.present.pending_internal_res = std::max(1U, next_logical - 1U);
+        gpu.present.pending_internal_res = 1U;
+        gpu.targets.msaa_samples = SDL_GPU_SAMPLECOUNT_1;
         return;
     }
     gpu.present.internal_res = next_logical;
