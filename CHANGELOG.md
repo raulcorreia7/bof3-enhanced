@@ -6,9 +6,68 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.7.0-rc.4] - 2026-12-23
+
+### Added
+
+- Built the playable `bof3-enhanced` WebAssembly engine (`wasm-web` preset with static Emscripten
+  build, WebGL2/GLES2 and software fallback) replacing the shell stub, added a recursive disc folder
+  picker (`showDirectoryPicker`, `webkitdirectory`, and drag-and-drop folder import) with automatic
+  `Module.callMain` launch, and installed `python3-yaml` in `web.Dockerfile` (`#176`, `#177`).
+- Added linear view-space `SceneDepth` and `SceneDepthMidpoint` MRT targets (`R16_FLOAT` preferred
+  with fallbacks) and upgraded the shader stack with horizon-based GTAO and contact shadows,
+  depth-reconstructed normals and wet Fresnel sheen, exponential depth fog with new weather and
+  Oklab grades, Dual Kawase and Karis bloom, Khronos PBR Neutral tonemapping, tunable CAS sharpness,
+  HD-2D tilt-shift and bokeh DoF, depth-aware SMAA, and CMAA2 (`#173`).
+- Added `Time & Weather` and `Color & Surfaces` atmosphere resets, modern FX controls with curated
+  HD-2D Diorama, Thunderstorm, and Chrysm Sanctum scene presets, runtime GPU feature tier probing
+  and gating with a read-only status row, seven built-in area atmosphere presets, a master penalty
+  floor (`>= 1`), and faster (`-1`) master lesson pace (`#174`).
+- Added a Vulkan-first Android launcher with the HD splash emblem header, edition and status pills,
+  native ripple and focus-ring buttons, accessible touch targets and typography, and a universal SAF
+  disc picker supporting depth-3 folders, multi-file sets, custom CUE+BIN, standalone
+  `.iso`/`.img`/`.bin`/`.bfs`, and ZIP archives with zip-slip validation and Redump US SHA-1
+  verification (`#175`).
+- Unified scaling across all 15 ability categories, combat items, equipment regen, field hazards,
+  rewards, economy prices, and adventure rates, adding signed Dragon Trial (`cheats.dragon_trial`,
+  `-5` to `+16`), post-battle recovery and cleanse, and encounter pack-size and reinforcement
+  scaling (`#170`, `#172`).
+- Added a negotiated Vulkan profile ladder (Vulkan 1.3 with anisotropy down to 1.0 baseline) with
+  depth clipping enabled across graphics pipelines, startup logging of negotiated API version and
+  flags, and linear sampler anisotropy gated on the negotiated device feature (`#180`, `#183`).
+
 ### Changed
 
-- Changed the default Field Step Regen to Light (50%).
+- Changed the default Field Step Regen to Light (50%) (`#170`).
+- Reorganized the overlay into six tabs with maximum depth 2 (`Play`, `Gameplay`, `Display`,
+  `Audio`, `Controls`, `System`), placed Accessibility first under `System`, tucked custom update
+  URLs behind Advanced Sources, and expanded `radiance_cascades`, `soft_shadows`, and
+  `ambient_occlusion` to five levels (`off` to `ultra`) plus four-level intensity tiers (`off` to
+  `strong`) for atmosphere and post FX (`#178`).
+- Replaced the Android Java disc and theme stack with a C++23 disc core, C11 ABI, thin JNI bridge,
+  and declarative Material XML layouts compiled via `aapt2 link --java` (`#179`, `#182`).
+- Improved battle reveal outlines with an 8-connected outer rim, a 1-texel inner contrast bevel, and
+  colorblind-friendly two-tone palettes for party and enemies (`#168`).
+- Removed dead one-shot codemod tooling and split monolithic `engine_test`, `overlay_ui_test`, and
+  `gpu_conformance_test` files into focused translation units with identical CTest coverage
+  (`#181`).
+
+### Fixed
+
+- Stabilized Steam Deck FPS, smooth/fluid interpolation (deferred lazy fractional rendering at exact
+  live alpha, continuous 60 Hz and 90 Hz pacing, relaxed camera-pair match threshold), and
+  fast-forward pacing with scoped off-screen VBlank skipping (`#171`).
+- Smoothed night spell lighting with bilinear plus cardinal-feathered emission filtering, continuous
+  weighted emission for translucent additive quads, luminance-gated HDR emissive boost, and
+  protection from ground detail sharpening and planar reflections (`#169`).
+- Expanded ultrawide cull margins, raised the `Port_RingInset` overdraw margin to 128 px, and
+  extended wide backdrop wing emission to opaque full-width horizontal strips (`#173`).
+
+### Removed
+
+- Removed desktop and Android OpenGL ES fallback modes (`RendererMode::OpenGLES`,
+  `ActiveRendererBackend::HardwareGLES`) and Android manifest `glEsVersion` declarations while
+  preserving the Emscripten browser WebGL2/GLES2 path (`#175`, `#180`).
 
 ## [0.7.0-rc.3] - 2026-12-22
 
@@ -1000,4 +1059,5 @@ All user-visible changes to the port. The format follows
 [0.7.0-rc.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.6.4...v0.7.0-rc.1
 [0.7.0-rc.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0-rc.1...v0.7.0-rc.2
 [0.7.0-rc.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0-rc.2...v0.7.0-rc.3
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0-rc.3...HEAD
+[0.7.0-rc.4]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0-rc.3...v0.7.0-rc.4
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.0-rc.4...HEAD
