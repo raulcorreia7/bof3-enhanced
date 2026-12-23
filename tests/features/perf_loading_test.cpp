@@ -93,7 +93,7 @@ TEST_CASE("perf_loading: runtime policy vanilla and replay bypass")
     const runtime::Options options{};
     runtime::Settings settings{};
     const auto enhanced = runtime::PerfRuntimePolicy::Resolve(options, settings);
-    CHECK(enhanced.loading_turbo);
+    CHECK(!enhanced.loading_turbo);
     CHECK(enhanced.asset_cache);
     settings.loading_turbo = false;
     CHECK(!runtime::PerfRuntimePolicy::Resolve(options, settings).loading_turbo);

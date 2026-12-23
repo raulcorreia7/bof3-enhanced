@@ -185,6 +185,26 @@ enum class ScalingPreset : std::uint8_t
     Custom = 6,
 };
 
+enum class AudioPreset : std::uint8_t
+{
+    Vanilla = 0,
+    ModernStudio = 1,
+    WarmAnalog = 2,
+    WideCinema = 3,
+    HeadphonesNight = 4,
+    Custom = 5,
+};
+
+enum class FeedbackPreset : std::uint8_t
+{
+    VanillaOff = 0,
+    SubtleTactile = 1,
+    ModernImpact = 2,
+    ArcadeHeavy = 3,
+    HapticsOnly = 4,
+    Custom = 5,
+};
+
 struct HardwareProfile
 {
     int logical_cpus = 0;
@@ -210,6 +230,14 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept;
 void ApplyScalingPreset(Settings& settings, int preset) noexcept;
 
 [[nodiscard]] int DetectScalingPreset(const Settings& settings) noexcept;
+
+void ApplyAudioPreset(Settings& settings, int preset) noexcept;
+
+[[nodiscard]] int DetectAudioPreset(const Settings& settings) noexcept;
+
+void ApplyFeedbackPreset(Settings& settings, int preset) noexcept;
+
+[[nodiscard]] int DetectFeedbackPreset(const Settings& settings) noexcept;
 
 bool LoadPresetToml(std::string_view toml_text, std::string_view preset_name, Settings& settings,
                     std::string* error_out = nullptr);

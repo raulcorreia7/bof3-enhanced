@@ -10,6 +10,15 @@ namespace runtime::detail
 namespace
 {
 
+constexpr std::array<ChoiceOption, 6> kAudioPresetChoices = {{
+    {"vanilla", "Vanilla (PS1)", static_cast<int>(AudioPreset::Vanilla)},
+    {"modern_studio", "Modern Studio", static_cast<int>(AudioPreset::ModernStudio)},
+    {"warm_analog", "Warm Analog", static_cast<int>(AudioPreset::WarmAnalog)},
+    {"wide_cinema", "Wide Cinema", static_cast<int>(AudioPreset::WideCinema)},
+    {"headphones_night", "Headphones (Night)", static_cast<int>(AudioPreset::HeadphonesNight)},
+    {"custom", "Custom", static_cast<int>(AudioPreset::Custom)},
+}};
+
 constexpr std::array<ChoiceOption, 3> kAudioCharacterChoices = {{
     {"off", "Off", 0},
     {"warm", "Warm", 1},
@@ -34,6 +43,24 @@ constexpr std::array<ChoiceOption, 2> kMixQualityChoices = {{
 }};
 
 constexpr auto kAudioSettings = std::to_array<SettingSpec>({
+    {
+        .id = "audio.preset",
+        .type = SettingType::Choice,
+        .section = "audio",
+        .key = "preset",
+        .menu_page = SettingPage::Sound,
+        .menu_tier = SettingTier::Basic,
+        .label = "Sound DSP Preset",
+        .apply_mode = ApplyMode::Immediate,
+        .vanilla_off = true,
+        .save_in_bulk = false,
+        .help = "Curated DSP profile covering mix precision, resampling, tone, stereo width, and "
+                "latency",
+        .default_int = static_cast<int>(AudioPreset::Vanilla),
+        .choices = kAudioPresetChoices,
+        .get_int = &DetectAudioPreset,
+        .set_int = &ApplyAudioPreset,
+    },
     {
         .id = "audio.volume",
         .type = SettingType::FloatRange,

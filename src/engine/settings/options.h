@@ -300,6 +300,7 @@ struct Settings
     bool vibration_field = true;
     bool vibration_ui = true;
     int screen_shake = 0;
+    bool feedback_audio_ducking = false;
     bool turbo_confirm = false;
     int touch_opacity = 65;
     int touch_scale = 100;
@@ -317,7 +318,7 @@ struct Settings
     bool title_settings_shortcut = true;
     int crash_backup_minutes = 0;
     bool fast_cd_load = false;
-    bool loading_turbo = true;
+    bool loading_turbo = false;
     bool asset_cache = true;
     bool async_texture_decode = true;
     bool async_rewind = true;

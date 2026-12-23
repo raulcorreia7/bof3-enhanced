@@ -239,5 +239,6 @@ void TestTouchGamepadFeaturesAndScroll();
 void TestDevRoomHUDRendersProbes();
 void TestDevModeConsoleTabAndOverlays();
 void TestMenuGamerUXPolish();
+void TestDevUpdateModMenusUXRework();
 
 } // namespace runtime::test

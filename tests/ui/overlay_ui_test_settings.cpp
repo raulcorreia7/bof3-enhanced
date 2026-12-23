@@ -2014,4 +2014,328 @@ void TestMenuGamerUXPolish()
     CheckExpanderResetAndInput();
 }
 
+void CheckDeveloperPageUXRework(OverlayState& ov, Settings& settings)
+{
+    ui::MenuContext ctx = MakeTestMenuContext(ov, settings);
+    ctx.conditions.developer = true;
+    const ui::PageRegistry reg = ui::detail::BuildOverlayPageRegistry(ov, ctx);
+    const ui::BuiltPage page = reg.BuildPage("system.developer", ctx);
+    auto idx_of = [&](std::string_view id) -> int
+    {
+        const auto it = std::ranges::find(page.rows, id, &ui::Row::id);
+        return it == page.rows.end() ? -1 : static_cast<int>(it - page.rows.begin());
+    };
+    const int dev_room_idx = idx_of("group:dev_room");
+    const int debug_idx = idx_of("group:debug");
+    const int diag_idx = idx_of("group:diagnostics");
+    CHECK(dev_room_idx >= 0 && debug_idx > dev_room_idx && diag_idx > debug_idx);
+    CHECK(idx_of("action:dev_console_toggle") >= 0);
+    CHECK(idx_of("dev.build.version") >= 0);
+    const int prof_idx = idx_of("action:dev_profiler_toggle");
+    const int insp_idx = idx_of("action:dev_inspector_toggle");
+    CHECK(prof_idx >= 0 && insp_idx >= 0);
+    if (prof_idx >= 0)
+    {
+        CHECK(!ov.dev_hud.profiler_visible);
+        page.rows[static_cast<std::size_t>(prof_idx)].run();
+        CHECK(ov.dev_hud.profiler_visible);
+        page.rows[static_cast<std::size_t>(prof_idx)].run();
+        CHECK(!ov.dev_hud.profiler_visible);
+    }
+    if (insp_idx >= 0)
+    {
+        CHECK(!ov.dev_hud.inspector_visible);
+        page.rows[static_cast<std::size_t>(insp_idx)].run();
+        CHECK(ov.dev_hud.inspector_visible);
+        page.rows[static_cast<std::size_t>(insp_idx)].run();
+        CHECK(!ov.dev_hud.inspector_visible);
+    }
+}
+
+void CheckUpdatesPageUXRework(OverlayState& ov, Settings& settings)
+{
+    ui::MenuContext ctx = MakeTestMenuContext(ov, settings);
+    ctx.expander_open = [](std::string_view, bool) { return false; };
+    const ui::PageRegistry reg = ui::detail::BuildOverlayPageRegistry(ov, ctx);
+    const ui::BuiltPage closed = reg.BuildPage("system.updates", ctx);
+    auto idx_of = [](const ui::BuiltPage& p, std::string_view id) -> int
+    {
+        const auto it = std::ranges::find(p.rows, id, &ui::Row::id);
+        return it == p.rows.end() ? -1 : static_cast<int>(it - p.rows.begin());
+    };
+    const int actions_idx = idx_of(closed, "group:update_actions");
+    const int status_idx = idx_of(closed, "group:installed_build");
+    const int prefs_idx = idx_of(closed, "group:updates");
+    CHECK(actions_idx >= 0 && status_idx > actions_idx && prefs_idx > status_idx);
+    CHECK(idx_of(closed, "action:updates_force_reinstall") < 0);
+
+    ctx.expander_open = [](std::string_view key, bool) { return key == "system.updates:advanced"; };
+    const ui::BuiltPage open = reg.BuildPage("system.updates", ctx);
+    const int force_idx = idx_of(open, "action:updates_force_reinstall");
+    CHECK(force_idx >= 0);
+    if (force_idx >= 0)
+    {
+        CHECK(!open.rows[static_cast<std::size_t>(force_idx)].confirm.empty());
+    }
+}
+
+void CheckModsAndStoreUXRework()
+{
+    Settings settings{};
+    std::vector<std::pair<std::string, bool>> local_mods = {
+        {"Pack A", true},
+        {"Pack B", false},
+    };
+    OverlayController controller;
+    OverlayConfig cfg{};
+    cfg.settings = &settings;
+    cfg.offscreen = true;
+    cfg.mod_count = [&local_mods] { return local_mods.size(); };
+    cfg.mod_name = [&local_mods](std::size_t i) { return local_mods[i].first; };
+    cfg.mod_enabled = [&local_mods](std::size_t i) { return local_mods[i].second; };
+    cfg.toggle_mod = [&local_mods](std::size_t i)
+    {
+        local_mods[i].second = !local_mods[i].second;
+        return true;
+    };
+    cfg.mod_store_refresh = [](std::vector<ModStoreItem>&) { return std::string{}; };
+    cfg.mod_store_install = [](std::string_view) { return std::pair<bool, std::string>{true, {}}; };
+    cfg.mod_store_remove = [](std::string_view) { return std::pair<bool, std::string>{true, {}}; };
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    ui::MenuContext ctx = MakeTestMenuContext(ov, settings);
+    const ui::PageRegistry reg = ui::detail::BuildOverlayPageRegistry(ov, ctx);
+
+    // Offline idle store shows actionable Load Official Catalog CTA.
+    const ui::BuiltPage idle_store = reg.BuildPage("system.mod_store", ctx);
+    CHECK(std::ranges::any_of(idle_store.rows,
+                              [](const ui::Row& r) { return r.id == "store.retry"; }));
+
+    // Loaded catalog shows live per-category pack counts and active/disabled split.
+    auto make_item = [](std::string id, std::string name, std::string category, bool installed,
+                        bool update_available)
+    {
+        ModStoreItem item{};
+        item.id = std::move(id);
+        item.name = std::move(name);
+        item.category = std::move(category);
+        item.installed = installed;
+        item.update_available = update_available;
+        return item;
+    };
+    ov.mod_store_loaded = true;
+    ov.mod_store_items = {
+        make_item("a", "Pack A", "gameplay", true, true),
+        make_item("b", "Pack B", "visuals", true, false),
+        make_item("c", "Pack C", "language", false, false),
+    };
+    const ui::BuiltPage mods = reg.BuildPage("system.mods", ctx);
+    const auto summary_it = std::ranges::find(mods.rows, "mods.summary", &ui::Row::id);
+    CHECK(summary_it != mods.rows.end() && summary_it->label == "1 Active / 2 Installed");
+    CHECK(summary_it != mods.rows.end() && !summary_it->badges.empty());
+    CHECK(std::ranges::any_of(mods.rows,
+                              [](const ui::Row& r) { return r.id == "group:active_packs"; }));
+    CHECK(std::ranges::any_of(mods.rows, [](const ui::Row& r)
+                              { return r.id == "group:disabled_store_packs"; }));
+    const auto rm_it = std::ranges::find(mods.rows, "mods.store.remove:a", &ui::Row::id);
+    CHECK(rm_it != mods.rows.end() && !rm_it->confirm.empty());
+
+    const ui::BuiltPage store = reg.BuildPage("system.mod_store", ctx);
+    const auto filter_it = std::ranges::find(store.rows, "store.filter", &ui::Row::id);
+    CHECK(filter_it != store.rows.end());
+    if (filter_it != store.rows.end())
+    {
+        CHECK(filter_it->options.size() == 6U);
+        CHECK(filter_it->options[0] == "All (3)");
+        CHECK(filter_it->options[1] == "Installed (2)");
+        CHECK(filter_it->options[2] == "Updates (1)");
+        CHECK(filter_it->options[5] == "Languages (1)");
+    }
+
+    // Empty state exposes direct catalog link.
+    local_mods.clear();
+    ov.mod_store_items.clear();
+    const ui::BuiltPage empty_mods = reg.BuildPage("system.mods", ctx);
+    CHECK(std::ranges::any_of(
+        empty_mods.rows, [](const ui::Row& r)
+        { return r.kind == ui::Row::Kind::Link && r.link_page == "system.mod_store"; }));
+    controller.Close();
+}
+
+void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
+{
+    Gui gui;
+    const ui::Vec2 size{1280.0F, 720.0F};
+    const ui::UIFrame frame = ui::MakeFrame(size, 1.0F, {});
+    const ui::UITheme theme = ui::MakeNeutralTheme();
+    gui.Begin(size);
+    ov.active_backend = gui.backend.get();
+    ov.update_prompt.Show({
+        .current_version = "1.0.0",
+        .latest_version = "1.1.0",
+        .title = "Release 1.1.0",
+        .summary = "Improved menu UX, sharper badges, and safer update staging for players.",
+    });
+    CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Visible);
+    ui::detail::DrawUpdatePromptBanner(ov, frame, theme);
+    CHECK(ov.update_prompt.button_rects.size() == 4U);
+    SDL_Event key_ev{};
+    key_ev.type = SDL_EVENT_KEY_DOWN;
+    key_ev.key.key = SDLK_RIGHT;
+    CHECK(ui::detail::HandleUpdatePromptEvent(ov, key_ev));
+    CHECK(ov.update_prompt.focused == 1);
+    key_ev.key.key = SDLK_ESCAPE;
+    CHECK(ui::detail::HandleUpdatePromptEvent(ov, key_ev));
+    CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Dismissed);
+    CHECK(!ov.update_prompt.IsVisible());
+    ov.active_backend = nullptr;
+
+    // Dev HUD FPS budget pills across OK/WARN/DROP.
+    ui::DevHUDState hud{};
+    hud.profiler_visible = true;
+    InspectorSnapshot snap = MakeDevInspectorFixture();
+    for (const float ms : {12.0F, 22.0F, 40.0F})
+    {
+        snap.frame_ms = ms;
+        ui::Probe hud_probe;
+        ui::DrawDevProfilerHUD(ui::Canvas(gui.backend.get(), frame, &hud_probe), hud, snap, theme);
+        CHECK(std::ranges::any_of(hud_probe.items, [](const ui::ProbeItem& p)
+                                  { return p.name == "dev-profiler-budget"; }));
+    }
+
+    // Dev Room 1-5 jump, match-count pill, Ctrl+U search clear, and status pill.
+    runtime::Game game{};
+    game.dev_room.area_count = [] { return 2; };
+    game.dev_room.area = [](int id, runtime::DevRoomArea& out)
+    {
+        out = {};
+        out.id = id;
+        const std::string_view name = id == 0 ? "Cedar" : "McNeil";
+        std::ranges::copy(name, out.name);
+        return true;
+    };
+    ov.cfg.game = &game;
+    ui::DevRoomState dr{};
+    dr.initialized = true;
+    dr.EnterMapView();
+    runtime::DevRoomArea cedar{};
+    cedar.id = 0;
+    std::ranges::copy(std::string_view("Cedar"), cedar.name);
+    runtime::DevRoomArea mcneil{};
+    mcneil.id = 1;
+    std::ranges::copy(std::string_view("McNeil"), mcneil.name);
+    dr.areas = {cedar, mcneil};
+    ui::TextInputEvent jump_ev{};
+    jump_ev.text = "2";
+    CHECK(!ui::UpdateDevRoom(dr, jump_ev, 0U, ov));
+    CHECK(dr.focus_state == ui::DevRoomUiFocusState::ListPane && dr.map_room == 1);
+    CHECK(ui::detail::ResolveOverlayScreenState(ov) == OverlayScreenState::Playing);
+    ov.fast_forward_active = true;
+    CHECK(ui::detail::ResolveOverlayScreenState(ov) == OverlayScreenState::PlayingFastForward);
+    ov.fast_forward_active = false;
+    dr.result = "Warped to area";
+    ui::Probe dr_probe;
+    ui::DrawDevRoom(ui::Canvas(gui.backend.get(), frame, &dr_probe), dr, ui::Device::Keyboard,
+                    ov.bindings, theme);
+    CHECK(std::ranges::any_of(dr_probe.items, [](const ui::ProbeItem& p)
+                              { return p.name == "dev_room_match_count"; }));
+    CHECK(std::ranges::any_of(dr_probe.items, [](const ui::ProbeItem& p)
+                              { return p.name == "dev_room_status_pill"; }));
+    ui::TextInputEvent type_ev{};
+    type_ev.text = "ce";
+    (void)ui::UpdateDevRoom(dr, type_ev, 0U, ov);
+    CHECK(dr.search == "ce");
+    ui::TextInputEvent clear_ev{};
+    clear_ev.text = "\x15";
+    (void)ui::UpdateDevRoom(dr, clear_ev, 0U, ov);
+    CHECK(dr.search.empty());
+    ov.cfg.game = nullptr;
+    gui.End();
+}
+
+void CheckTouchAutoHidePresetPillsAndMasterPreview()
+{
+    // 1. Safe-area clamping on TouchLayout::Place with notch/cutout insets.
+    const core::Insets safe{.left = 44.0F, .top = 12.0F, .right = 44.0F, .bottom = 24.0F};
+    const platform::TouchLayout layout =
+        platform::TouchLayout::Place({.size = {1280.0F, 720.0F}, .safe = safe, .shortcuts = true});
+    for (std::size_t i = 0U; i < platform::kTouchControlCount; ++i)
+    {
+        const core::Rect& r = layout.rects[i];
+        CHECK(r.x0 >= safe.left && r.y0 >= safe.top);
+        CHECK(r.x1 <= 1280.0F - safe.right && r.y1 <= 720.0F - safe.bottom);
+    }
+
+    // 2. Touch controls auto-hide whenever any overlay screen or update banner is active.
+    Settings settings{};
+    OverlayController controller;
+    OverlayConfig cfg{};
+    cfg.settings = &settings;
+    cfg.offscreen = true;
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    ov.mode = OverlayMode::Hidden;
+    CHECK(ui::detail::ResolveOverlayScreenState(ov) == OverlayScreenState::Playing);
+    for (const OverlayMode mode : {OverlayMode::MainMenu, OverlayMode::Radial, OverlayMode::Console,
+                                   OverlayMode::PocketGuide, OverlayMode::DevRoom,
+                                   OverlayMode::QuickPause, OverlayMode::RewindBar})
+    {
+        ov.mode = mode;
+        CHECK(ui::detail::ResolveOverlayScreenState(ov) != OverlayScreenState::Playing);
+    }
+    ov.mode = OverlayMode::Hidden;
+
+    // 3. Active Preset Summary Pills on Display, Gameplay, and Audio root pages.
+    ui::MenuContext ctx = MakeTestMenuContext(ov, settings);
+    const ui::PageRegistry reg = ui::detail::BuildOverlayPageRegistry(ov, ctx);
+    for (const auto& [page_id, pill_id] :
+         std::array<std::pair<std::string_view, std::string_view>, 3>{{
+             {"gameplay", "gameplay.preset_pill"},
+             {"display", "display.preset_pill"},
+             {"audio", "audio.preset_pill"},
+         }})
+    {
+        const ui::BuiltPage built = reg.BuildPage(page_id, ctx);
+        const auto it = std::ranges::find(built.rows, pill_id, &ui::Row::id);
+        CHECK(it != built.rows.end() && !it->badges.empty());
+    }
+    ApplyAudioPreset(settings, static_cast<int>(AudioPreset::WideCinema));
+    CHECK(ui::detail::ActivePresetSummaryLabel("audio.preset", settings) == "Wide Cinema");
+    const ui::BuiltPage disp = reg.BuildPage("display", ctx);
+    const auto reset_disp = std::ranges::find(disp.rows, "action:reset_display", &ui::Row::id);
+    CHECK(reset_disp != disp.rows.end() && !reset_disp->badges.empty() &&
+          reset_disp->badges.front() == "Page");
+
+    // 4. Master 0-floor stat delta & next-skill preview.
+    const ui::detail::MasterGrowthPreview bunyan_start =
+        ui::detail::FormatMasterGrowthPreview(0, 10, 10);
+    CHECK(bunyan_start.stat_deltas.contains("PWR +2"));
+    CHECK(bunyan_start.stat_deltas.contains("INT +0"));
+    CHECK(bunyan_start.next_skill == "Next skill in 3 lv");
+    const ui::detail::MasterGrowthPreview bunyan_done =
+        ui::detail::FormatMasterGrowthPreview(0, 20, 10);
+    CHECK(bunyan_done.next_skill == "All learned");
+    const ui::detail::MasterGrowthPreview bais = ui::detail::FormatMasterGrowthPreview(11, 10, 5);
+    CHECK(bais.next_skill == "No skills (stat only)");
+    CHECK(ui::detail::FormatMasterGrowthPreview(-1, 10, 5).stat_deltas.empty());
+    controller.Close();
+}
+
+void TestDevUpdateModMenusUXRework()
+{
+    Settings settings{};
+    OverlayController controller;
+    OverlayConfig cfg{};
+    cfg.settings = &settings;
+    cfg.offscreen = true;
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    CheckDeveloperPageUXRework(ov, settings);
+    CheckUpdatesPageUXRework(ov, settings);
+    CheckUpdatePromptDevRoomAndHudUXRework(ov);
+    controller.Close();
+    CheckModsAndStoreUXRework();
+    CheckTouchAutoHidePresetPillsAndMasterPreview();
+}
+
 } // namespace runtime::test

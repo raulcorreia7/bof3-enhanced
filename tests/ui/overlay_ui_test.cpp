@@ -1839,6 +1839,7 @@ void RunInputAndTouchTests()
     TestZeroDuplicateOverlayEntries();
     TestConsoleReplAndScriptCommands();
     TestMenuGamerUXPolish();
+    TestDevUpdateModMenusUXRework();
 }
 
 } // namespace runtime::test

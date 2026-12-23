@@ -245,7 +245,6 @@ const runtime::Game& GameDescriptor()
         },
         .set_vanilla_mode = &SetVanillaMode,
         .native_hooks = &NativeHookBindings(),
-        .is_loading_transition = []() { return NativeIsLoadingTransition() != 0; },
     };
     return kGame;
 }
