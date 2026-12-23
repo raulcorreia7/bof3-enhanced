@@ -1777,7 +1777,8 @@ void FocusSubRowByPad(const ui::Canvas& canvas, OverlayState& ov, std::string_vi
     int target = -1;
     for (std::size_t i = 0; i < model.sub_rows.size(); ++i)
     {
-        if (model.sub_rows[i].label.starts_with(prefix))
+        if (model.sub_rows[i].kind != ui::Row::Kind::Header &&
+            model.sub_rows[i].label.starts_with(prefix))
         {
             target = static_cast<int>(i);
             break;
@@ -2393,6 +2394,15 @@ void CheckPresets(const ui::Row& preset)
     }
 }
 
+void CheckAtmospherePresetValues(const Settings& settings, int quality, int ao, bool env_light)
+{
+    CHECK(settings.radiance_cascades == quality && settings.soft_shadows == quality);
+    CHECK(settings.light_shafts == 0 && settings.rim_lighting == 0 &&
+          settings.ambient_occlusion == ao);
+    CHECK(settings.ambient_particles == 0 && settings.environment_light == env_light &&
+          settings.water_effects == 0 && settings.footstep_particles == 0);
+}
+
 void TestAtmosphereDisplay()
 {
     OverlayState ov;
@@ -2402,10 +2412,10 @@ void TestAtmosphereDisplay()
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
     const auto& rows = model[kTabDisplay].rows;
-    CHECK(std::ranges::find(rows, "Atmosphere", &ui::Row::label) != rows.end());
+    CHECK(std::ranges::find(rows, "Atmosphere & Lighting", &ui::Row::label) != rows.end());
     ui::detail::NavigateMenuPage(ov, "display.atmosphere");
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(model.sub_title == "Atmosphere");
+    CHECK(model.sub_title == "Atmosphere & Lighting");
     const auto slider = std::ranges::find(model.sub_rows, "Light Intensity", &ui::Row::label);
     CHECK(slider != model.sub_rows.end());
     if (slider == model.sub_rows.end() || model.sub_rows.size() < 2U)
@@ -2415,22 +2425,15 @@ void TestAtmosphereDisplay()
     const auto& preset = model.sub_rows.front();
     CheckPresets(preset);
     preset.set(2);
-    CHECK(settings.radiance_cascades == 1 && settings.soft_shadows == 1);
-    CHECK(!settings.light_shafts && !settings.rim_lighting && settings.ambient_occlusion);
-    CHECK(!settings.ambient_particles && settings.environment_light && !settings.water_effects &&
-          !settings.footstep_particles && settings.color_grade == 0);
+    CheckAtmospherePresetValues(settings, 1, 1, true);
+    CHECK(settings.color_grade == 0);
     preset.set(3);
-    CHECK(settings.radiance_cascades == 2 && settings.soft_shadows == 2);
-    CHECK(!settings.light_shafts && !settings.rim_lighting && settings.ambient_occlusion);
-    CHECK(!settings.ambient_particles && settings.environment_light && !settings.water_effects &&
-          !settings.footstep_particles && settings.color_grade == 0);
+    CheckAtmospherePresetValues(settings, 3, 3, true);
+    CHECK(settings.color_grade == 0);
     slider->set(145);
     CHECK(preset.get() > preset.max);
     preset.set(0);
-    CHECK(settings.radiance_cascades == 0 && settings.soft_shadows == 0);
-    CHECK(!settings.light_shafts && !settings.rim_lighting && !settings.ambient_occlusion);
-    CHECK(!settings.ambient_particles && !settings.environment_light && !settings.water_effects &&
-          !settings.footstep_particles);
+    CheckAtmospherePresetValues(settings, 0, 0, false);
     CHECK(settings.light_intensity == 145);
     const auto group = std::ranges::find(model.sub_rows, "Time & Weather", &ui::Row::label);
     CHECK(group != model.sub_rows.end());
@@ -2469,25 +2472,16 @@ void TestLocalizedSubmenus()
     CHECK(model.localization == &ov.localization);
     const auto& rows = model[kTabDisplay].rows;
     const auto filters = std::ranges::find(rows, "Filtros de imagem", &ui::Row::label);
-    CHECK(filters != rows.end() && filters->help == "Ajuda dos filtros");
     const auto reset = std::ranges::find(rows, "Repor imagem", &ui::Row::label);
     CHECK(reset != rows.end() && reset->confirm == "Repor?");
-    ui::detail::NavigateMenuPage(ov, "display.filters");
+    CHECK(filters == rows.end());
+    ui::detail::NavigateMenuPage(ov, "display.rendering");
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(model.sub_title == "Filtros de imagem");
+    CHECK(model.sub_title == "Rendering & Anti-Aliasing");
     ui::detail::NavigateMenuPage(ov, "system.mods");
     ui::detail::BuildMenuModel(ov, model);
     CHECK(model.sub_title == "Modificações");
     CHECK(model.sub_rows.front().label == "Screen Filters");
-}
-
-void StepEditMenuShell(OverlayState& ov, ui::NavMask dir)
-{
-    for (const ui::NavMask k : {kOk, dir, kOk})
-    {
-        ov.nav_fired = k;
-        ui::detail::DrawMainMenuShell(ov);
-    }
 }
 
 void TestLanguageRow()
@@ -2513,24 +2507,21 @@ void TestLanguageRow()
                                  "\"action.language.label\" = \"Idioma\"\n"
                                  "\"action.language.help\" = \"Mude o idioma dos menus.\"\n");
     };
-    ui::detail::OpenMenuOnTab(ov, "gameplay");
+    ui::detail::NavigateMenuPage(ov, "system.languages");
     ov.menu_alpha = 1.0F;
-    FocusRowByPad(canvas, ov, kTabGameplay, "Language");
-    const int focus = TabFocus(ov.menu, kTabGameplay);
-    StepEditMenuShell(ov, kR);
-    CHECK(language == 2 && TabFocus(ov.menu, kTabGameplay) == focus && !ov.settings_save_dirty);
     ui::Model model;
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
-    const auto row =
-        std::ranges::find(model[kTabGameplay].rows, "Language / Idioma", &ui::Row::label);
-    CHECK(model[kTabGameplay].name == "Jogo" && row != model[kTabGameplay].rows.end() &&
+    CHECK(std::ranges::find(model.sub_rows, "Language", &ui::Row::label) != model.sub_rows.end());
+    ov.cfg.select_language(2);
+    ui::detail::BuildMenuModel(ov, model);
+    const auto row = std::ranges::find(model.sub_rows, "Language / Idioma", &ui::Row::label);
+    CHECK(model[kTabGameplay].name == "Jogo" && row != model.sub_rows.end() &&
           row->help == "Mude o idioma dos menus." &&
           row->ValueText(row->get()) == "Português (Brasil)");
-    StepEditMenuShell(ov, kL);
+    ov.cfg.select_language(1);
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(language == 1 && model[kTabGameplay].name == "Gameplay" &&
-          HasRowLabel(model[kTabGameplay], "Language"));
+    CHECK(language == 1 && model[kTabGameplay].name == "Gameplay");
     ov.cfg.vanilla = true;
     ui::detail::BuildMenuModel(ov, model);
     CHECK(!HasRowLabel(model[kTabGameplay], "Language"));
@@ -2548,9 +2539,9 @@ void CheckGameplaySchemaSubpage(OverlayState& ov, ui::Model& model, std::string_
 
 void CheckGameFixesSubpage(OverlayState& ov, Settings& settings, ui::Model& model)
 {
-    ui::detail::NavigateMenuPage(ov, "gameplay.fixes");
+    ui::detail::NavigateMenuPage(ov, "gameplay.pacing");
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(model.sub_title == "Game Fixes");
+    CHECK(model.sub_title == "Pacing & QoL");
     const auto fix =
         std::ranges::find(model.sub_rows, "fixes.fix_desert_notes", &ui::Row::setting_id);
     CHECK(fix != model.sub_rows.end());
@@ -2566,21 +2557,10 @@ void CheckGameFixesSubpage(OverlayState& ov, Settings& settings, ui::Model& mode
 
 void CheckCheatsGrouping(OverlayState& ov, ui::Model& model)
 {
-    ui::detail::NavigateMenuPage(ov, "gameplay.cheats");
+    ui::detail::NavigateMenuPage(ov, "gameplay.balance");
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(model.sub_title == "Cheats & Assists");
-    const auto battle_sub = std::ranges::find(model.sub_rows, "Combat & Survival", &ui::Row::label);
-    CHECK(battle_sub != model.sub_rows.end() && battle_sub->kind == ui::Row::Kind::Link);
-    if (battle_sub != model.sub_rows.end())
-    {
-        battle_sub->run();
-    }
-    ui::detail::BuildMenuModel(ov, model);
-    CHECK(OnPage(ov.menu, "cheats.battle"));
-    CHECK(model.sub_title == "Combat & Survival");
-    CHECK(model.sub_breadcrumb == "Gameplay > Cheats & Assists");
-    CHECK(std::ranges::find(model.sub_rows, "Rewards & EXP", &ui::Row::label) ==
-          model.sub_rows.end());
+    CHECK(model.sub_title == "Balance & Scaling");
+    CHECK(model.sub_breadcrumb == "Gameplay");
     CHECK(std::ranges::find(model.sub_rows, "cheats.rng_mode", &ui::Row::setting_id) !=
           model.sub_rows.end());
     CHECK(std::ranges::find(model.sub_rows, "qol.fast_run", &ui::Row::setting_id) ==
@@ -2595,10 +2575,11 @@ void TestGameFixes()
     ui::Model model;
     InitManualTabs(model);
     CheckGameFixesSubpage(ov, settings, model);
-    CheckGameplaySchemaSubpage(ov, model, "gameplay.qol", "Quality of Life", "Fast Run");
-    CheckGameplaySchemaSubpage(ov, model, "gameplay.speed", "Speed & Loading", "Fast CD Loading");
+    CheckGameplaySchemaSubpage(ov, model, "gameplay.pacing", "Pacing & QoL", "Fast Run");
+    ov.menu.expanders["gameplay.pacing:advanced"] = true;
+    CheckGameplaySchemaSubpage(ov, model, "gameplay.pacing", "Pacing & QoL", "Fast CD Loading");
     CheckCheatsGrouping(ov, model);
-    ui::detail::NavigateMenuPage(ov, "gameplay.fixes");
+    ui::detail::NavigateMenuPage(ov, "gameplay.pacing");
     ov.cfg.vanilla = true;
     ui::detail::BuildMenuModel(ov, model);
     CHECK(model.sub_rows.empty());
@@ -2773,38 +2754,34 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(HasRowLabel(model[kTabDisplay], "Look Preset"));
     CHECK(HasRowLabel(model[kTabDisplay], "Aspect Ratio"));
     CHECK(HasRowLabel(model[kTabDisplay], "Widescreen"));
-    CHECK(HasRowLabel(model[kTabDisplay], "Color"));
+    CHECK(HasRowLabel(model[kTabDisplay], "Color & HDR"));
     CHECK(HasRowLabel(model[kTabDisplay], "VSync"));
-    CHECK(HasRowLabel(model[kTabDisplay], "Screen Filters"));
-    CHECK(HasRowLabel(model[kTabDisplay], "Rendering & Textures"));
-    CHECK(HasRowLabel(model[kTabDisplay], "HUD & Accessibility"));
-    FocusRowByPad(canvas, ov, kTabDisplay, "Screen Filters");
-    StepMenuPad(canvas, ov, kOk);
-    ui::detail::BuildMenuModel(ov, model);
+    CHECK(HasRowLabel(model[kTabDisplay], "Rendering & Anti-Aliasing"));
+    CHECK(HasRowLabel(model[kTabDisplay], "Atmosphere & Lighting"));
+    CHECK(HasRowLabel(model[kTabDisplay], "HUD & Overlays"));
     const auto has_sub = [&model](std::string_view label)
     {
         return std::ranges::any_of(model.sub_rows,
                                    [label](const ui::Row& r) { return r.label == label; });
     };
+    settings.texture_scale = 2;
+    FocusRowByPad(canvas, ov, kTabDisplay, "Rendering & Anti-Aliasing");
+    StepMenuPad(canvas, ov, kOk);
+    ui::detail::BuildMenuModel(ov, model);
     CHECK(HasRowLabel(model[kTabDisplay], "VSync"));
     CHECK(HasRowLabel(model[kTabDisplay], "Frame Limit"));
     CHECK(has_sub("Output Filter"));
     CHECK(has_sub("Post AA"));
     CHECK(has_sub("Display Effect"));
-    CheckChoiceRowFullScroll(canvas, ov, "Output Filter", 8U);
-    StepMenuPad(canvas, ov, kBack);
-    settings.texture_scale = 2;
-    FocusRowByPad(canvas, ov, kTabDisplay, "Rendering & Textures");
-    StepMenuPad(canvas, ov, kOk);
-    ui::detail::BuildMenuModel(ov, model);
     CHECK(has_sub("Texture Filter") && has_sub("Texture Policy") && has_sub("Precise Geometry"));
+    CheckChoiceRowFullScroll(canvas, ov, "Output Filter", 8U);
     ov.menu.expanders["display.rendering:advanced"] = true;
     ui::detail::BuildMenuModel(ov, model);
     CHECK(has_sub("Motion Smoothing"));
     CheckRenderingChoicesScroll(canvas, ov);
     settings.texture_scale = 0;
     StepMenuPad(canvas, ov, kBack);
-    FocusRowByPad(canvas, ov, kTabDisplay, "Atmosphere");
+    FocusRowByPad(canvas, ov, kTabDisplay, "Atmosphere & Lighting");
     StepMenuPad(canvas, ov, kOk);
     ui::detail::BuildMenuModel(ov, model);
     CHECK(has_sub("Scene Preset") && has_sub("Light Intensity"));
@@ -3043,7 +3020,7 @@ void TestSubviewBackRearmsHeldNavigation()
     ui::detail::OpenMenuOnTab(ov, "display");
     ov.menu_alpha = 1.0F;
     const ui::Canvas canvas(gui.backend.get(), ui::MakeFrame({1280.0F, 720.0F}, 1.0F, {}));
-    FocusRowByPad(canvas, ov, kTabDisplay, "Screen Filters");
+    FocusRowByPad(canvas, ov, kTabDisplay, "Rendering & Anti-Aliasing");
     ov.nav.Rearm(0);
 
     const auto step = [&](ui::NavMask held)
@@ -3055,7 +3032,7 @@ void TestSubviewBackRearmsHeldNavigation()
     };
 
     step(kOk);
-    CHECK(OnPage(ov.menu, "display.filters"));
+    CHECK(OnPage(ov.menu, "display.rendering"));
     const int parent_focus = TabFocus(ov.menu, kTabDisplay);
     step(kD);
     step(kD | kBack);
@@ -4823,19 +4800,13 @@ void CheckPartyEditorLayoutNoTruncate(const ui::Model& model, const ui::MenuStat
 
 void CheckLevelLockAllSubView(OverlayState& ov, Settings& settings, ui::Model& model)
 {
-    const ui::Row* lock_sub = FindSubRowByLabel(model, "Per-Character Level Lock");
-    CHECK(lock_sub != nullptr && lock_sub->kind == ui::Row::Kind::Link);
-    lock_sub->run();
-    ui::detail::BuildMenuModel(ov, model);
-    CHECK(OnPage(ov.menu, "cheats.level_lock"));
+    CHECK(OnPage(ov.menu, "gameplay.party_tools"));
     const ui::Row* lock_all_row = FindSubRowByLabel(model, "Level Lock (All)");
     CHECK(lock_all_row != nullptr && lock_all_row->get() == 0);
     lock_all_row->set(1);
     CHECK(settings.cheats.level_lock == 0xFF);
     lock_all_row->set(0);
     CHECK(settings.cheats.level_lock == 0);
-    ov.menu.PopPage();
-    ui::detail::BuildMenuModel(ov, model);
 }
 
 void TestPartyEditorSubView()
@@ -4847,14 +4818,13 @@ void TestPartyEditorSubView()
     OverlayState ov{};
     ov.cfg.game = &game;
     ov.cfg.settings = &settings;
-    ui::detail::NavigateMenuPage(ov, "gameplay.cheats");
+    ui::detail::NavigateMenuPage(ov, "gameplay.party_tools");
 
     ui::Model model{};
 
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
     CheckLevelLockAllSubView(ov, settings, model);
-    CHECK(FindSubRowByLabel(model, "Party Editor") == nullptr);
     RootPage(ov.menu);
     ov.menu.tab_id = "gameplay";
     ui::detail::BuildMenuModel(ov, model);
@@ -5505,9 +5475,9 @@ void CheckRegistrySearchQueries(const ui::PageRegistry& registry, const ui::Menu
     if (!output_hits.empty())
     {
         CHECK(output_hits.front().title == "Output Filter" &&
-              output_hits.front().page_id == "display.filters" &&
+              output_hits.front().page_id == "display.rendering" &&
               output_hits.front().row_id == "video.present_shader" &&
-              output_hits.front().path.find("Screen Filters") != std::string::npos);
+              output_hits.front().path.find("Rendering & Anti-Aliasing") != std::string::npos);
     }
     const std::vector<ui::SearchHit> synonym_hits = registry.Search("photosensitivity", ctx);
     CHECK(std::ranges::any_of(synonym_hits, [](const ui::SearchHit& hit)
@@ -5562,11 +5532,11 @@ void CheckSearchNavigation(OverlayController& controller, Settings& settings)
     if (model.sub_rows.size() > static_cast<std::size_t>(result_index))
     {
         const ui::Row& result = model.sub_rows[static_cast<std::size_t>(result_index)];
-        CHECK(result.label == "Output Filter" && result.link_page == "display.filters");
+        CHECK(result.label == "Output Filter" && result.link_page == "display.rendering");
         result.run();
     }
     ui::detail::BuildMenuModel(menu_ov, model);
-    CHECK(menu_ov.menu.CurrentPageID() == "display.filters" && menu_ov.menu.HasSubPage());
+    CHECK(menu_ov.menu.CurrentPageID() == "display.rendering" && menu_ov.menu.HasSubPage());
     CHECK(menu_ov.menu.CurrentFrame().focus_key == "video.present_shader");
     CHECK(!model.sub_rows.empty() &&
           model.sub_rows[static_cast<std::size_t>(menu_ov.menu.FocusIndex())].setting_id ==
@@ -5597,7 +5567,7 @@ void CheckModifiedOnlyFilterAndReset()
     OverlayState modified_ov;
     modified_ov.cfg.settings = &modified;
     modified_ov.menu.modified_only = true;
-    ui::detail::NavigateMenuPage(modified_ov, "display.filters");
+    ui::detail::NavigateMenuPage(modified_ov, "display.rendering");
     ui::Model model;
     ui::detail::BuildMenuModel(modified_ov, model);
     CHECK(std::ranges::any_of(model.sub_rows, [](const ui::Row& row)
@@ -5607,7 +5577,7 @@ void CheckModifiedOnlyFilterAndReset()
     modified.flash_reduction = true;
     modified.fullscreen = true;
     ui::detail::ResetSettingsGroup(modified_ov, "display", "display reset");
-    CHECK(!modified.flash_reduction && !modified.fullscreen && modified.present_shader == 1);
+    CHECK(modified.flash_reduction && !modified.fullscreen && modified.present_shader == 1);
 }
 
 void TestGlobalSearchAndNavigation()
@@ -5712,22 +5682,19 @@ void TestSharedComponentScaffolding()
     CHECK(ProbeHasName(probe, "No mods installed"));
 }
 
-constexpr std::array<std::string_view, 20> kLayoutProbePages = {
+constexpr std::array<std::string_view, 17> kLayoutProbePages = {
     "play",
     "play.memory_cards",
-    "gameplay.speed",
-    "gameplay.fixes",
-    "gameplay.qol",
-    "gameplay.cheats",
-    "cheats.battle",
+    "gameplay.pacing",
+    "gameplay.balance",
+    "gameplay.rewards",
+    "gameplay.party_tools",
     "display.rendering",
-    "display.filters",
     "display.color",
     "display.hud",
     "display.atmosphere",
     "audio",
     "controls",
-    "controls.prompts",
     "system",
     "system.accessibility",
     "system.updates",
@@ -5787,22 +5754,19 @@ struct ResponsiveStressCase
     float dpi;
 };
 
-constexpr std::array<std::string_view, 28> kResponsiveStressPages = {
+constexpr std::array<std::string_view, 25> kResponsiveStressPages = {
     "play",
     "play.memory_cards",
-    "gameplay.speed",
-    "gameplay.fixes",
-    "gameplay.qol",
-    "gameplay.cheats",
-    "cheats.battle",
+    "gameplay.pacing",
+    "gameplay.balance",
+    "gameplay.rewards",
+    "gameplay.party_tools",
     "display.rendering",
-    "display.filters",
     "display.color",
     "display.hud",
     "display.atmosphere",
     "audio",
     "controls",
-    "controls.prompts",
     "controls.gamepad",
     "controls.keyboard",
     "controls.radial",
@@ -6525,10 +6489,12 @@ void CheckShopPriceSliders(const ui::Model& model, Settings& settings)
 void CheckQolAndSpeedRows(OverlayState& ov, ui::Model& model)
 {
     ov.menu.tab_id = "gameplay";
-    ui::detail::NavigateMenuPage(ov, "gameplay.qol");
+    ui::detail::NavigateMenuPage(ov, "gameplay.pacing");
+    ov.menu.expanders["gameplay.pacing:advanced"] = true;
     ui::detail::BuildMenuModel(ov, model);
     for (const std::string_view id :
-         {"qol.fast_run", "qol.fast_run_speed", "qol.desert_compass", "qol.fairy_speed"})
+         {"qol.fast_run", "qol.fast_run_speed", "qol.desert_compass", "qol.fairy_speed",
+          "gameplay.loading_turbo", "qol.fast_cd_load"})
     {
         CHECK(std::ranges::find(model.sub_rows, id, &ui::Row::setting_id) != model.sub_rows.end());
     }
@@ -6536,22 +6502,13 @@ void CheckQolAndSpeedRows(OverlayState& ov, ui::Model& model)
         std::ranges::find(model.sub_rows, "qol.fast_run_speed", &ui::Row::setting_id);
     CHECK(speed_it != model.sub_rows.end() && speed_it->min == 50 && speed_it->max == 250 &&
           speed_it->step == 5 && speed_it->get() == 150);
-    ui::detail::NavigateMenuPage(ov, "gameplay.speed");
-    ov.menu.expanders["gameplay.speed:advanced"] = true;
-    ui::detail::BuildMenuModel(ov, model);
-    for (const std::string_view id : {"gameplay.loading_turbo", "qol.fast_cd_load"})
-    {
-        CHECK(std::ranges::find(model.sub_rows, id, &ui::Row::setting_id) != model.sub_rows.end());
-    }
 }
 
 void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model)
 {
-    ui::detail::NavigateMenuPage(ov, "gameplay.cheats");
-    ui::detail::NavigateMenuPage(ov, "cheats.battle");
+    ui::detail::NavigateMenuPage(ov, "gameplay.balance");
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(model.sub_breadcrumb == "Gameplay > Cheats & Assists" &&
-          model.sub_title == "Combat & Survival");
+    CHECK(model.sub_breadcrumb == "Gameplay" && model.sub_title == "Balance & Scaling");
     CHECK(FindSubRowByLabel(model, "Per-Character Level Lock") == nullptr);
     CHECK(std::ranges::find(model.sub_rows, "cheats.second_wind", &ui::Row::setting_id) ==
           model.sub_rows.end());
@@ -6569,8 +6526,6 @@ void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model
         std::ranges::find(model.sub_rows, "cheats.uncapped_damage", &ui::Row::setting_id);
     CHECK(dmg != model.sub_rows.end());
     dmg->set(1);
-    ui::detail::NavigateMenuPage(ov, "cheats.scaling");
-    ui::detail::BuildMenuModel(ov, model);
     const auto magic =
         std::ranges::find(model.sub_rows, "cheats.magic_int_scaling", &ui::Row::setting_id);
     const auto heal =
@@ -6592,7 +6547,7 @@ void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model
 
 void CheckEncounterRows(OverlayState& ov, Settings& settings, ui::Model& model)
 {
-    ui::detail::NavigateMenuPage(ov, "cheats.exploration");
+    ui::detail::NavigateMenuPage(ov, "gameplay.rewards");
     ui::detail::BuildMenuModel(ov, model);
     const auto enc =
         std::ranges::find(model.sub_rows, "cheats.encounter_rate", &ui::Row::setting_id);
@@ -6620,17 +6575,9 @@ void CheckPerCharLevelLockAndNativeMods(OverlayState& ov, Settings& settings)
     ui::Model model{};
     InitManualTabs(model);
     ov.menu.tab_id = "gameplay";
-    ui::detail::NavigateMenuPage(ov, "gameplay.cheats");
+    ui::detail::NavigateMenuPage(ov, "gameplay.party_tools");
     ui::detail::BuildMenuModel(ov, model);
-    const auto lock_it =
-        std::ranges::find(model.sub_rows, "Per-Character Level Lock", &ui::Row::label);
-    CHECK(lock_it != model.sub_rows.end());
-    const int lock_idx = static_cast<int>(lock_it - model.sub_rows.begin());
-    SetFocus(ov.menu, lock_idx);
-    lock_it->run();
-    ui::detail::BuildMenuModel(ov, model);
-    CHECK(OnPage(ov.menu, "cheats.level_lock") &&
-          model.sub_breadcrumb == "Gameplay > Cheats & Assists" &&
+    CHECK(OnPage(ov.menu, "gameplay.party_tools") &&
           FindSubRowByLabel(model, "Combat & Survival") == nullptr);
     constexpr std::array<std::string_view, 7> kChars = {
         "Level Lock: Ryu", "Level Lock: Nina", "Level Lock: Garr", "Level Lock: Teepo",
@@ -6652,7 +6599,7 @@ void CheckPerCharLevelLockAndNativeMods(OverlayState& ov, Settings& settings)
     }
     CHECK(settings.cheats.level_lock == 0);
     ov.menu.PopPage();
-    CHECK(OnPage(ov.menu, "gameplay.cheats") && ov.menu.FocusIndex() == lock_idx);
+    CHECK(!ov.menu.HasSubPage());
 
     ui::detail::NavigateMenuPage(ov, "system.mods");
     ui::detail::BuildMenuModel(ov, model);
@@ -6681,16 +6628,7 @@ void CheckActiveModsBannerAndLegacyRejection()
     ui::Model model{};
 
     InitManualTabs(model);
-    ui::detail::NavigateMenuPage(ov, "gameplay.cheats");
-    ui::detail::BuildMenuModel(ov, model);
-    CHECK(!model.sub_rows.empty() && model.sub_rows.front().kind == ui::Row::Kind::Header &&
-          model.sub_rows.front().label.contains("Active Mods (1): Second Wind"));
-
-    mod_on = false;
-    ui::detail::BuildMenuModel(ov, model);
-    CHECK(!model.sub_rows.empty() && model.sub_rows.front().kind != ui::Row::Kind::Header);
-
-    ui::detail::NavigateMenuPage(ov, "cheats.rewards");
+    ui::detail::NavigateMenuPage(ov, "gameplay.rewards");
     ui::detail::BuildMenuModel(ov, model);
     CHECK(std::ranges::find(model.sub_rows, "cheats.shared_training", &ui::Row::setting_id) ==
           model.sub_rows.end());
@@ -7387,12 +7325,10 @@ void CheckRadialSlotChoicesUnique(const OverlayState& ov)
 
 void CheckAllSettingsSubViewsUnique(OverlayState& ov, std::set<std::string>& seen_setting_ids)
 {
-    constexpr std::array<std::string_view, 17> kPages = {
-        "gameplay.fixes",    "gameplay.qol",         "gameplay.cheats",    "cheats.rewards",
-        "cheats.battle",     "cheats.skills",        "cheats.exploration", "cheats.minigames",
-        "cheats.level_lock", "cheats.party_actions", "display.filters",    "display.rendering",
-        "display.color",     "display.hud",          "display.atmosphere", "controls.sticks",
-        "system.mods",
+    constexpr std::array<std::string_view, 11> kPages = {
+        "gameplay.pacing",   "gameplay.balance",     "gameplay.rewards", "gameplay.party_tools",
+        "display.rendering", "display.color",        "display.hud",      "display.atmosphere",
+        "controls.sticks",   "system.accessibility", "system.mods",
     };
     ui::Model model{};
     InitManualTabs(model);
@@ -7400,8 +7336,7 @@ void CheckAllSettingsSubViewsUnique(OverlayState& ov, std::set<std::string>& see
     {
         ui::detail::NavigateMenuPage(ov, page);
         ov.menu.expanders[std::string(page) + ":advanced"] = true;
-        ov.menu.expanders[std::string(page) + ":section:Lighting"] = true;
-        ov.menu.expanders[std::string(page) + ":section:Shadows"] = true;
+        ov.menu.expanders[std::string(page) + ":section:Lighting & Shadows"] = true;
         ov.menu.expanders[std::string(page) + ":section:Time & Weather"] = true;
         ov.menu.expanders[std::string(page) + ":section:Color & Surfaces"] = true;
         ui::detail::BuildMenuModel(ov, model);
@@ -8161,6 +8096,34 @@ void CheckExpanderRowInput(OverlayState& ov, const ui::Canvas& canvas)
     CHECK(!ov.menu.HasSubPage());
 }
 
+void CheckSixTabMaxTwoLevelIA(OverlayState& ov, Settings& settings)
+{
+    ui::MenuContext ia_ctx = MakeTestMenuContext(ov, settings);
+    ia_ctx.conditions.developer = true;
+    const ui::PageRegistry ia_reg = ui::detail::BuildOverlayPageRegistry(ov, ia_ctx);
+    CHECK(ia_reg.Tabs(ia_ctx).size() == 6U);
+    for (const ui::PageSpec* page : ia_reg.Pages(ia_ctx))
+    {
+        CHECK_MSG(ia_reg.ParentChain(page->id).size() <= 2U,
+                  "page exceeds max depth 2: " + page->id);
+    }
+    const ui::BuiltPage sys_root = ia_reg.BuildPage("system", ia_ctx);
+    const auto first_link = std::ranges::find(sys_root.rows, ui::Row::Kind::Link, &ui::Row::kind);
+    CHECK(first_link != sys_root.rows.end() && first_link->link_page == "system.accessibility");
+    const ui::BuiltPage a11y = ia_reg.BuildPage("system.accessibility", ia_ctx);
+    CHECK(std::ranges::any_of(a11y.rows, [](const ui::Row& r)
+                              { return r.setting_id == "video.flash_reduction"; }));
+    ia_ctx.expander_open = [](std::string_view, bool) { return false; };
+    const ui::BuiltPage upd_closed = ia_reg.BuildPage("system.updates", ia_ctx);
+    CHECK(std::ranges::none_of(upd_closed.rows, [](const ui::Row& r)
+                               { return r.setting_id == "updates.feed_url"; }));
+    ia_ctx.expander_open = [](std::string_view key, bool)
+    { return key == "system.updates:advanced"; };
+    const ui::BuiltPage upd_open = ia_reg.BuildPage("system.updates", ia_ctx);
+    CHECK(std::ranges::any_of(upd_open.rows,
+                              [](const ui::Row& r) { return r.setting_id == "updates.feed_url"; }));
+}
+
 void CheckExpanderResetAndInput()
 {
     Settings settings{};
@@ -8197,18 +8160,19 @@ void CheckExpanderResetAndInput()
 
     // 4. Section resets clear only their targeted atmosphere section.
     settings.weather = 5;
-    settings.depth_fog = true;
+    settings.depth_fog = 2;
     settings.color_grade = 6;
-    settings.surface_sheen = true;
-    settings.depth_of_field = true;
+    settings.surface_sheen = 2;
+    settings.depth_of_field = 2;
     ui::detail::ResetSettingsSection(ov, "display.atmosphere", "Time & Weather",
                                      "Time & Weather reset");
-    CHECK(settings.weather == 0 && !settings.depth_fog);
-    CHECK(settings.color_grade == 6 && settings.surface_sheen && settings.depth_of_field);
+    CHECK(settings.weather == 0 && settings.depth_fog == 0);
+    CHECK(settings.color_grade == 6 && settings.surface_sheen == 2 && settings.depth_of_field == 2);
     ui::detail::ResetSettingsSection(ov, "display.atmosphere", "Color & Surfaces",
                                      "Color & Surfaces reset");
-    CHECK(settings.color_grade == 0 && !settings.surface_sheen && !settings.depth_of_field);
+    CHECK(settings.color_grade == 0 && settings.surface_sheen == 0 && settings.depth_of_field == 0);
 
+    CheckSixTabMaxTwoLevelIA(ov, settings);
     controller.Close();
 }
 

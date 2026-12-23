@@ -1457,11 +1457,11 @@ unsigned AtmosphereFlags(const FieldEnvironment& field, const FieldEffects& effe
     constexpr unsigned kDetail = 1U << 15U;
     constexpr unsigned kDaylight = 1U << 16U;
     unsigned flags = (static_cast<unsigned>(effects.color_grade) << kGrade) |
-                     (effects.scene_detail ? kDetail : 0U);
+                     (effects.scene_detail != 0 ? kDetail : 0U);
     if (IsOutside(field.region) || field.region == SceneWater)
     {
         flags |= (static_cast<unsigned>(effects.weather) << kWeather) |
-                 (effects.mist ? kMist : 0U) |
+                 (effects.mist != 0 ? kMist : 0U) |
                  (DayPhaseNorm(field, effects) >= 0.0F ? kDaylight : 0U);
     }
     return flags;
@@ -1475,7 +1475,7 @@ unsigned EnvironmentFlags(const FieldEnvironment& field, const FieldEffects& eff
     constexpr unsigned kFootsteps = 1U << 7U;
     const bool outside = IsOutside(field.region);
     unsigned flags = AtmosphereFlags(field, effects);
-    if (effects.ambient_particles &&
+    if (effects.ambient_particles != 0 &&
         ((outside && field.region != SceneMap && field.region != SceneOutdoorBattle) ||
          field.region == SceneMine || field.region == SceneCamp))
     {
@@ -1485,11 +1485,11 @@ unsigned EnvironmentFlags(const FieldEnvironment& field, const FieldEffects& eff
     {
         flags |= kSunlight;
     }
-    if (effects.water_effects && field.region == SceneWater)
+    if (effects.water_effects != 0 && field.region == SceneWater)
     {
         flags |= kWater;
     }
-    if (effects.footstep_particles && field.walking && (outside || field.region == SceneMine))
+    if (effects.footstep_particles != 0 && field.walking && (outside || field.region == SceneMine))
     {
         flags |= kFootsteps;
     }
@@ -2253,6 +2253,13 @@ void SetDisplayEffect(int mode)
 
 void SetFieldEffects(FieldEffects effects)
 {
+    effects.ambient_particles = ClampFxLevel(effects.ambient_particles, kMaxEffectIntensity);
+    effects.water_effects = ClampFxLevel(effects.water_effects, kMaxEffectIntensity);
+    effects.footstep_particles = ClampFxLevel(effects.footstep_particles, kMaxEffectIntensity);
+    effects.mist = ClampFxLevel(effects.mist, kMaxEffectIntensity);
+    effects.scene_detail = ClampFxLevel(effects.scene_detail, kMaxEffectIntensity);
+    effects.depth_fog = ClampFxLevel(effects.depth_fog, kMaxEffectIntensity);
+    effects.surface_sheen = ClampFxLevel(effects.surface_sheen, kMaxEffectIntensity);
     auto& gpu = ActiveGPU();
     if (gpu.present.field_effects == effects)
     {
@@ -2275,12 +2282,15 @@ void SetPostEffects(PostEffects effects)
 {
     constexpr int kMaxCasPercent = 100;
     auto& gpu = ActiveGPU();
+    effects.bloom = ClampFxLevel(effects.bloom, kMaxEffectIntensity);
+    effects.depth_of_field = ClampFxLevel(effects.depth_of_field, kMaxEffectIntensity);
     effects.cas_sharpness = core::Clamp(effects.cas_sharpness, 0, kMaxCasPercent);
     if (gpu.present.post_effects == effects)
     {
         return;
     }
-    const bool depth_changed = gpu.present.post_effects.depth_of_field != effects.depth_of_field;
+    const bool depth_changed =
+        (gpu.present.post_effects.depth_of_field != 0) != (effects.depth_of_field != 0);
     gpu.present.post_effects = effects;
     if (depth_changed)
     {
@@ -2329,8 +2339,11 @@ HdrSwapchainMode GetActiveHdrSwapchainMode() noexcept
 void SetSceneLighting(int radiance, int shadows, LightControls controls)
 {
     auto& gpu = ActiveGPU();
-    radiance = core::Clamp(radiance, 0, 2);
-    shadows = core::Clamp(shadows, 0, 2);
+    radiance = core::Clamp(radiance, 0, kMaxLightingQuality);
+    shadows = core::Clamp(shadows, 0, kMaxLightingQuality);
+    controls.ambient_occlusion = ClampFxLevel(controls.ambient_occlusion, kMaxLightingQuality);
+    controls.rim_lighting = ClampFxLevel(controls.rim_lighting, kMaxEffectIntensity);
+    controls.light_shafts = ClampFxLevel(controls.light_shafts, kMaxEffectIntensity);
     if (gpu.present.radiance_cascades == radiance && gpu.present.soft_shadows == shadows &&
         gpu.present.light_controls == controls)
     {

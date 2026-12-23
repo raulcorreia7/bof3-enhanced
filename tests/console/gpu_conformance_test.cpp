@@ -3906,14 +3906,14 @@ void TestLightControls()
     };
     const auto base = render(0, 0, {});
     const auto base_mid = render(0, 0, {}, {144, 144, 144});
-    for (const auto& controls : {platform::LightControls{.ambient_occlusion = true},
-                                 platform::LightControls{.rim_lighting = true},
-                                 platform::LightControls{.light_shafts = true}})
+    for (const auto& controls :
+         {platform::LightControls{.ambient_occlusion = 2},
+          platform::LightControls{.rim_lighting = 2}, platform::LightControls{.light_shafts = 2}})
     {
         const std::array<unsigned char, 3> color =
-            controls.rim_lighting ? std::array<unsigned char, 3>{144, 144, 144}
-                                  : std::array<unsigned char, 3>{240, 240, 240};
-        const auto& ref = controls.rim_lighting ? base_mid : base;
+            controls.rim_lighting != 0 ? std::array<unsigned char, 3>{144, 144, 144}
+                                       : std::array<unsigned char, 3>{240, 240, 240};
+        const auto& ref = controls.rim_lighting != 0 ? base_mid : base;
         const auto image = render(0, 0, controls, color);
         CHECK(image != ref);
         const auto overlay = GridIdx(110, 110, kSwapBufferWidth) * 3U;
@@ -3934,15 +3934,15 @@ void TestSceneLightLimits()
 {
     BeginCanvas(1U);
     platform::SetAspectMode(static_cast<int>(platform::AspectMode::Stretch));
-    const auto render = [](SceneEnvironment region, int quality, bool occlusion)
+    const auto render = [](SceneEnvironment region, int quality, int occlusion)
     {
         s_field_environment.region = region;
         platform::SetSceneLighting(quality, 0, {.ambient_occlusion = occlusion});
         DrawLightScene(true);
         return CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
     };
-    const auto base = render(SceneRoad, 0, false);
-    const auto field = render(SceneRoad, 0, true);
+    const auto base = render(SceneRoad, 0, 0);
+    const auto field = render(SceneRoad, 0, 2);
     const auto feet = GridIdx(186, 115, kSwapBufferWidth) * 3U;
     CHECK(field.at(feet) < base.at(feet));
     // Upper body / head of 2D sprite (height ~18px above feet) must not cast dark halos onto
@@ -4052,12 +4052,12 @@ void TestFieldEffects()
         CHECK((image != base) == changed);
         CHECK(image == CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight));
     };
-    check({.ambient_particles = true}, MakeFieldEnv(SceneMine, 64U), true);
+    check({.ambient_particles = 2}, MakeFieldEnv(SceneMine, 64U), true);
     check({.environment_light = true}, MakeFieldEnv(SceneWoods, 64U), true);
     check({.environment_light = true}, MakeFieldEnv(SceneMine, 64U), false);
-    check({.water_effects = true}, MakeFieldEnv(SceneWater, 64U), true);
-    check({.mist = true}, MakeFieldEnv(SceneRoad, 64U), true);
-    check({.mist = true}, MakeFieldEnv(SceneMine, 64U), false);
+    check({.water_effects = 2}, MakeFieldEnv(SceneWater, 64U), true);
+    check({.mist = 2}, MakeFieldEnv(SceneRoad, 64U), true);
+    check({.mist = 2}, MakeFieldEnv(SceneMine, 64U), false);
     check({.weather = 2}, MakeFieldEnv(SceneMine, 64U), false);
     for (int mode : {1, 2, 3, 4})
     {
@@ -4065,10 +4065,10 @@ void TestFieldEffects()
         check({.color_grade = mode}, MakeFieldEnv(SceneRoad, 64U), true);
     }
     TestWorldAnchoredWeather();
-    check({.scene_detail = true}, MakeFieldEnv(SceneMine, 64U), true);
-    check({.water_effects = true}, MakeFieldEnv(SceneRoad, 64U), false);
-    check({.footstep_particles = true}, MakeFieldEnv(SceneRoad, 22U, 160, 120, 1), true);
-    check({.footstep_particles = true}, MakeFieldEnv(SceneRoad, 22U, 160, 120, 0), false);
+    check({.scene_detail = 2}, MakeFieldEnv(SceneMine, 64U), true);
+    check({.water_effects = 2}, MakeFieldEnv(SceneRoad, 64U), false);
+    check({.footstep_particles = 2}, MakeFieldEnv(SceneRoad, 22U, 160, 120, 1), true);
+    check({.footstep_particles = 2}, MakeFieldEnv(SceneRoad, 22U, 160, 120, 0), false);
     platform::SetFieldEffects({});
     s_field_environment = {};
     platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
@@ -7310,8 +7310,8 @@ void ConfigureBattleRevealState(const BattleRevealCase& cfg)
     if (cfg.field_fx)
     {
         fx.color_grade = 1;
-        fx.scene_detail = true;
-        fx.ambient_particles = true;
+        fx.scene_detail = 2;
+        fx.ambient_particles = 2;
     }
     platform::SetFieldEffects(fx);
 }
@@ -7373,7 +7373,7 @@ void CheckBattleOcclusionMotionReplay(std::uint16_t clut, std::uint16_t unused, 
     platform::SetSceneLighting(1, 2);
     platform::FieldEffects fx{};
     fx.color_grade = 1;
-    fx.scene_detail = true;
+    fx.scene_detail = 2;
     platform::SetFieldEffects(fx);
     platform::SetMotionInterpolationMode(
         static_cast<int>(platform::MotionInterpolationMode::Smooth));

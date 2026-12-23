@@ -1,5 +1,6 @@
 #include "engine/settings/settings_table.h"
 
+#include "api/runtime/gameplay.h"
 #include "api/runtime/scaling_math.h"
 #include "engine/feature_flags.h"
 #include "engine/settings/options.h"
