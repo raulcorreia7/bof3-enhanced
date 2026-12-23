@@ -570,12 +570,17 @@ namespace
 {
 constexpr std::array<std::string_view, 2> kTouchFirstPlatforms = {"Android", "iOS"};
 
-bool TouchFirstPlatform()
+bool TouchFirstPlatform() noexcept
 {
     const std::string_view platform = SDL_GetPlatform();
     return std::ranges::find(kTouchFirstPlatforms, platform) != kTouchFirstPlatforms.end();
 }
 } // namespace
+
+bool IsTouchFirstPlatform() noexcept
+{
+    return TouchFirstPlatform();
+}
 
 class TouchEvents final : public IEventListener
 {
@@ -605,13 +610,22 @@ public:
             }
             break;
         case SDL_EVENT_FINGER_DOWN:
-            m_touch.Finger(FingerPhase::Down, f.fingerID, f.windowID, {f.x, f.y});
+            if (m_touch.Active())
+            {
+                m_touch.Finger(FingerPhase::Down, f.fingerID, f.windowID, {f.x, f.y});
+            }
             break;
         case SDL_EVENT_FINGER_MOTION:
-            m_touch.Finger(FingerPhase::Move, f.fingerID, f.windowID, {f.x, f.y});
+            if (m_touch.Active())
+            {
+                m_touch.Finger(FingerPhase::Move, f.fingerID, f.windowID, {f.x, f.y});
+            }
             break;
         case SDL_EVENT_FINGER_UP:
-            m_touch.Finger(FingerPhase::Up, f.fingerID, f.windowID, {f.x, f.y});
+            if (m_touch.Active())
+            {
+                m_touch.Finger(FingerPhase::Up, f.fingerID, f.windowID, {f.x, f.y});
+            }
             break;
         default:
             break;
@@ -699,9 +713,12 @@ void TouchInput::WindowChanged(std::uint32_t window_id)
 void TouchInput::Finger(FingerPhase phase, std::uint64_t id, std::uint32_t window_id,
                         core::Vec2 normalized)
 {
-    if (phase == FingerPhase::Down && (!m_active || window_id != m_window))
+    if (!m_active)
     {
-        m_active = true;
+        return;
+    }
+    if (phase == FingerPhase::Down && window_id != m_window)
+    {
         Configure(window_id);
     }
     const core::Vec2 position{normalized.x * m_size.x, normalized.y * m_size.y};

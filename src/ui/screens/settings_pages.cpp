@@ -8,6 +8,7 @@
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
 #include "features/cheats/cheats.h"
+#include "platform/input/pad_input.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/dev_room.h"
@@ -733,7 +734,10 @@ void BuildControlsPage(ui::PageBuilder& builder, ui::MenuContext& context)
     (void)builder.Setting("gameplay.turbo_confirm");
     LinkIfVisible(builder, context, "controls.sticks", {},
                   [ov_ptr = context.overlay] { return SticksModifiedSummary(ov_ptr); });
-    LinkWithModifiedSummary(builder, context, "controls.touch");
+    if (platform::IsTouchFirstPlatform())
+    {
+        LinkWithModifiedSummary(builder, context, "controls.touch");
+    }
     builder.EndGroup();
     ui::Row reset = LocalizeAction(ov.localization, "action.reset_controls",
                                    ui::Action(
