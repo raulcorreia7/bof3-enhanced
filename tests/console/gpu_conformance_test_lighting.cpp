@@ -2764,6 +2764,252 @@ void TestFieldMotionFallbacks()
     platform::SetMotionInterpolation(false);
 }
 
+namespace
+{
+
+struct RotMotionFixture
+{
+    psx::FieldCameraSnapshot prev_cam{};
+    psx::FieldCameraSnapshot cur_cam{};
+    platform::gfx::detail::FieldMotion::PreProjVertex sample_pre{};
+    std::uint16_t tex_tpage = 0U;
+    std::array<platform::gfx::detail::GPUVertex, 4> prev_persp{};
+    std::array<platform::gfx::detail::GPUVertex, 4> cur_persp{};
+    std::array<platform::gfx::detail::GPUVertex, 4> prev_gouraud{};
+    std::array<platform::gfx::detail::GPUVertex, 4> prev_semi{};
+};
+
+RotMotionFixture MakeRotMotionFixture()
+{
+    using platform::gfx::detail::kOpaqueAlpha;
+    using platform::gfx::detail::kSemiAlpha;
+    using platform::gfx::detail::kTpagePolygonBit;
+    const std::uint16_t no_tex_tp = platform::gfx::detail::kTpageNoTextureBit | kTpagePolygonBit;
+    const std::uint16_t gouraud_tp = no_tex_tp | platform::gfx::detail::kTpageCanDitherBit;
+    RotMotionFixture fx{};
+    fx.prev_cam = {.pitch = -682,
+                   .yaw = 512,
+                   .focal = 256.0F,
+                   .cx = 160.0F,
+                   .cy = 120.0F,
+                   .epoch = 7U,
+                   .valid = true};
+    fx.cur_cam = fx.prev_cam;
+    fx.cur_cam.yaw = 540;
+    fx.sample_pre = {-200.0F, -100.0F, 2048.0F, 256.0F, 160.0F, 120.0F, true};
+    fx.tex_tpage = kTpagePolygonBit | 2U;
+    fx.prev_persp = {{
+        {.x = 40, .y = 40, .u = 0, .v = 0, .clut = 1, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+        {.x = 80, .y = 44, .u = 16, .v = 0, .clut = 1, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+        {.x = 42, .y = 80, .u = 0, .v = 16, .clut = 1, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+        {.x = 84, .y = 86, .u = 16, .v = 16, .clut = 1, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+    }};
+    fx.cur_persp = {{
+        {.x = 66, .y = 58, .u = 0, .v = 0, .clut = 1, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+        {.x = 114, .y = 62, .u = 16, .v = 0, .clut = 1, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+        {.x = 68, .y = 98, .u = 0, .v = 16, .clut = 1, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+        {.x = 118, .y = 104, .u = 16, .v = 16, .clut = 1, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+    }};
+    fx.prev_gouraud = {{
+        {.x = 120, .y = 40, .tpage = gouraud_tp, .r = 100, .g = 50, .b = 20, .a = kOpaqueAlpha},
+        {.x = 150, .y = 44, .tpage = gouraud_tp, .r = 140, .g = 80, .b = 30, .a = kOpaqueAlpha},
+        {.x = 122, .y = 70, .tpage = gouraud_tp, .r = 80, .g = 40, .b = 15, .a = kOpaqueAlpha},
+        {.x = 152, .y = 76, .tpage = gouraud_tp, .r = 110, .g = 60, .b = 25, .a = kOpaqueAlpha},
+    }};
+    fx.prev_semi = {{
+        {.x = 180, .y = 40, .tpage = no_tex_tp, .r = 200, .g = 120, .b = 40, .a = kSemiAlpha},
+        {.x = 210, .y = 44, .tpage = no_tex_tp, .r = 200, .g = 120, .b = 40, .a = kSemiAlpha},
+        {.x = 182, .y = 70, .tpage = no_tex_tp, .r = 200, .g = 120, .b = 40, .a = kSemiAlpha},
+        {.x = 212, .y = 76, .tpage = no_tex_tp, .r = 200, .g = 120, .b = 40, .a = kSemiAlpha},
+    }};
+    return fx;
+}
+
+void SeedPreviousRotMotionPage(platform::gfx::detail::FieldMotion& motion,
+                               const RotMotionFixture& fx)
+{
+    motion.prev_camera = fx.prev_cam;
+    motion.cur_camera = fx.prev_cam;
+    motion.previous.Begin();
+    motion.current.Begin();
+    motion.vertices.clear();
+    motion.owner = {};
+    motion.sources = {};
+    motion.pending_preproj = {};
+    platform::gfx::detail::TrackFieldVertices(fx.prev_persp.data(), fx.prev_persp.size(), true);
+    motion.pending_preproj.fill(fx.sample_pre);
+    platform::gfx::detail::TrackFieldVertices(fx.prev_gouraud.data(), fx.prev_gouraud.size(),
+                                              false);
+    platform::gfx::detail::TrackFieldVertices(fx.prev_semi.data(), fx.prev_semi.size(), false);
+}
+
+void CheckRotMotionMatching(platform::gfx::detail::FieldMotion& motion, const RotMotionFixture& fx)
+{
+    using platform::gfx::detail::GPUVertex;
+    using platform::gfx::detail::kSemiAlpha;
+    using platform::gfx::detail::kTpageNoTextureBit;
+    using platform::gfx::detail::kTpagePolygonBit;
+    using platform::gfx::detail::TrackFieldVertices;
+    motion.previous = std::move(motion.current);
+    motion.current.Begin();
+    motion.prev_camera = fx.prev_cam;
+    motion.cur_camera = fx.cur_cam;
+    motion.rendering = true;
+    motion.tracked = 0U;
+    motion.matched = 0U;
+    motion.moved = 0U;
+    motion.vertices.clear();
+    motion.pending_preproj = {};
+    TrackFieldVertices(fx.cur_persp.data(), fx.cur_persp.size(), true);
+    CHECK(motion.tracked == 1U && motion.matched == 1U);
+    motion.pending_preproj.fill(fx.sample_pre);
+    TrackFieldVertices(fx.prev_gouraud.data(), fx.prev_gouraud.size(), false);
+    TrackFieldVertices(fx.prev_semi.data(), fx.prev_semi.size(), false);
+    CHECK(motion.tracked == 3U && motion.matched == 3U);
+    motion.pending_preproj = {};
+    const std::uint16_t fade_tp = kTpageNoTextureBit | kTpagePolygonBit;
+    const std::array<GPUVertex, 4> fade_2d = {{
+        {.x = 0, .y = 0, .tpage = fade_tp, .r = 10, .g = 10, .b = 10, .a = kSemiAlpha},
+        {.x = 320, .y = 0, .tpage = fade_tp, .r = 10, .g = 10, .b = 10, .a = kSemiAlpha},
+        {.x = 0, .y = 240, .tpage = fade_tp, .r = 10, .g = 10, .b = 10, .a = kSemiAlpha},
+        {.x = 320, .y = 240, .tpage = fade_tp, .r = 10, .g = 10, .b = 10, .a = kSemiAlpha},
+    }};
+    TrackFieldVertices(fade_2d.data(), fade_2d.size(), false);
+    CHECK(motion.tracked == 3U);
+}
+
+void CheckStaticRejectAndReproj(platform::gfx::detail::FieldMotion& motion,
+                                const RotMotionFixture& fx)
+{
+    using platform::gfx::detail::GPUVertex;
+    using platform::gfx::detail::kOpaqueAlpha;
+    using platform::gfx::detail::TrackFieldVertices;
+    motion.previous.surfaces[0].matched = false;
+    motion.prev_camera = fx.cur_cam;
+    motion.cur_camera = fx.cur_cam;
+    motion.tracked = 0U;
+    motion.matched = 0U;
+    motion.vertices.clear();
+    TrackFieldVertices(fx.cur_persp.data(), fx.cur_persp.size(), true);
+    CHECK(motion.tracked == 1U && motion.matched == 0U);
+    motion.prev_camera = fx.prev_cam;
+    motion.cur_camera = fx.cur_cam;
+    motion.vertices.clear();
+    motion.pending_preproj.fill(fx.sample_pre);
+    const std::array<GPUVertex, 4> unmatched = {{
+        {.x = 290,
+         .y = 100,
+         .u = 200,
+         .v = 200,
+         .clut = 9,
+         .tpage = fx.tex_tpage,
+         .a = kOpaqueAlpha},
+        {.x = 310,
+         .y = 104,
+         .u = 216,
+         .v = 200,
+         .clut = 9,
+         .tpage = fx.tex_tpage,
+         .a = kOpaqueAlpha},
+        {.x = 292,
+         .y = 120,
+         .u = 200,
+         .v = 216,
+         .clut = 9,
+         .tpage = fx.tex_tpage,
+         .a = kOpaqueAlpha},
+        {.x = 314,
+         .y = 126,
+         .u = 216,
+         .v = 216,
+         .clut = 9,
+         .tpage = fx.tex_tpage,
+         .a = kOpaqueAlpha},
+    }};
+    TrackFieldVertices(unmatched.data(), unmatched.size(), true);
+    CHECK(motion.vertices.size() == 4U && motion.vertices[0].projected.depth > 0.0F);
+    CHECK(motion.vertices.size() == 4U &&
+          std::fabs(motion.vertices[0].projected.x - (290.0F * 2.0F)) > 0.5F);
+}
+
+void CheckFlat2dTightRotationLimit(platform::gfx::detail::FieldMotion& motion,
+                                   const RotMotionFixture& fx)
+{
+    using platform::gfx::detail::GPUVertex;
+    using platform::gfx::detail::kOpaqueAlpha;
+    using platform::gfx::detail::TrackFieldVertices;
+    motion.previous.Begin();
+    motion.current.Begin();
+    motion.pending_preproj = {};
+    motion.rendering = false;
+    const std::array<GPUVertex, 4> flat_prev = {{
+        {.x = 20, .y = 20, .u = 0, .v = 0, .clut = 2, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+        {.x = 36, .y = 20, .u = 16, .v = 0, .clut = 2, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+        {.x = 20, .y = 36, .u = 0, .v = 16, .clut = 2, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+        {.x = 36, .y = 36, .u = 16, .v = 16, .clut = 2, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+    }};
+    TrackFieldVertices(flat_prev.data(), flat_prev.size(), true);
+    motion.previous = std::move(motion.current);
+    motion.current.Begin();
+    motion.rendering = true;
+    motion.tracked = 0U;
+    motion.matched = 0U;
+    const std::array<GPUVertex, 4> flat_cur = {{
+        {.x = 38, .y = 20, .u = 0, .v = 0, .clut = 2, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+        {.x = 54, .y = 20, .u = 16, .v = 0, .clut = 2, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+        {.x = 38, .y = 36, .u = 0, .v = 16, .clut = 2, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+        {.x = 54, .y = 36, .u = 16, .v = 16, .clut = 2, .tpage = fx.tex_tpage, .a = kOpaqueAlpha},
+    }};
+    TrackFieldVertices(flat_cur.data(), flat_cur.size(), true);
+    CHECK(motion.tracked == 1U && motion.matched == 0U);
+}
+
+} // namespace
+
+void TestRotatingCameraFieldMotion()
+{
+    BeginCanvas(2U);
+    auto& gpu = platform::gfx::detail::ActiveGPU();
+    auto& motion = gpu.motion_state.motion;
+    const auto saved_prev_cam = motion.prev_camera;
+    const auto saved_cur_cam = motion.cur_camera;
+    const auto saved_tracking = motion.tracking;
+    const auto saved_rendering = motion.rendering;
+    const auto saved_page = motion.page;
+    const auto saved_scale = motion.scale;
+    const auto saved_scissor = gpu.batch.scissor;
+    const auto saved_off_x = gpu.draw_offset_x;
+    const auto saved_off_y = gpu.draw_offset_y;
+    gpu.batch.scissor = {0, 0, 320, 240};
+    gpu.draw_offset_x = 0;
+    gpu.draw_offset_y = 0;
+    gpu.batch.vertex_count = 0U;
+    motion.page = 0;
+    motion.scale = 2U;
+    motion.tracking = true;
+    motion.rendering = false;
+
+    const RotMotionFixture fx = MakeRotMotionFixture();
+    SeedPreviousRotMotionPage(motion, fx);
+    CheckRotMotionMatching(motion, fx);
+    CheckStaticRejectAndReproj(motion, fx);
+    CheckFlat2dTightRotationLimit(motion, fx);
+
+    motion.prev_camera = saved_prev_cam;
+    motion.cur_camera = saved_cur_cam;
+    motion.tracking = saved_tracking;
+    motion.rendering = saved_rendering;
+    motion.page = saved_page;
+    motion.scale = saved_scale;
+    motion.previous.Begin();
+    motion.current.Begin();
+    motion.vertices.clear();
+    motion.pending_preproj = {};
+    gpu.batch.scissor = saved_scissor;
+    gpu.draw_offset_x = saved_off_x;
+    gpu.draw_offset_y = saved_off_y;
+}
+
 class CCpuOnlyUpscalerAdapter final : public platform::ITextureUpscaler
 {
 public:

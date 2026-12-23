@@ -337,6 +337,7 @@ enum class PostSlot : std::size_t
     TopFadePage0,
     TopFadePage1,
     LayerComposite,
+    LayerCompositeWide,
     WeatherParticle,
     Count,
 };
@@ -845,6 +846,7 @@ struct GPUBatchState
     std::size_t index_count = 0;
     bool batch_has_texture = false;
     bool batch_has_semitrans = false;
+    bool batch_has_textured_sub = false;
     bool batch_needs_dst = false;
     SDL_Rect pending_box{0, 0, 0, 0};
     SDL_Rect wide_pending_box{0, 0, 0, 0};
@@ -1154,6 +1156,7 @@ struct GPUContext : psx::GPURegisters
     void (*scene_filter_fn)(SDL_GPUCommandBuffer*, platform::gfx::detail::PassSource&) = nullptr;
     void (*layer_composite_fn)(SDL_GPUCommandBuffer*, platform::gfx::detail::PassSource&,
                                const SDL_Rect&, int) = nullptr;
+    void (*flatten_layer_pages_fn)(SDL_GPUCommandBuffer*, std::size_t) = nullptr;
     platform::gfx::detail::PostFilterFn post_filter_fn = nullptr;
     void (*post_warm_fn)() = nullptr;
     void (*gpu_rebuild_fn)(void*) noexcept = nullptr;

@@ -63,7 +63,8 @@ vec4 fetchUpscaledTexelAt(ivec2 upCoord, int scale, int shift, bool brightmap, o
     return color;
 }
 
-vec4 maskedBilinearWeights(vec4 c00, vec4 c10, vec4 c01, vec4 c11, vec2 f)
+vec4 maskedBilinearWeights(vec4 c00, vec4 c10, vec4 c01, vec4 c11, vec2 f,
+                           bool filterStp, bool wantStp)
 {
     vec4 raw = vec4((1.0 - f.x) * (1.0 - f.y),
                     f.x * (1.0 - f.y),
@@ -71,21 +72,53 @@ vec4 maskedBilinearWeights(vec4 c00, vec4 c10, vec4 c01, vec4 c11, vec2 f)
                     f.x * f.y);
     bvec4 opaque = bvec4(isTexelOpaque(c00), isTexelOpaque(c10),
                          isTexelOpaque(c01), isTexelOpaque(c11));
+    if (filterStp)
+    {
+        bvec4 stpMatch = bvec4((c00.a >= 0.5) == wantStp, (c10.a >= 0.5) == wantStp,
+                               (c01.a >= 0.5) == wantStp, (c11.a >= 0.5) == wantStp);
+        opaque = bvec4(opaque.x && stpMatch.x, opaque.y && stpMatch.y,
+                       opaque.z && stpMatch.z, opaque.w && stpMatch.w);
+    }
     return mix(vec4(0.0), raw, opaque);
 }
 
-bool blendFilteredTaps(vec4 c00, vec4 c10, vec4 c01, vec4 c11, vec2 f, inout vec4 texColor,
-                      out vec4 weights)
+bool pickWantStp(vec4 c00, vec4 c10, vec4 c01, vec4 c11, vec4 opaqueW)
 {
-    vec4 w = maskedBilinearWeights(c00, c10, c01, c11, f);
-    float totalW = dot(w, vec4(1.0));
-    if (totalW < 0.5)
+    vec4 stp1Mask = vec4(c00.a >= 0.5 ? 1.0 : 0.0,
+                         c10.a >= 0.5 ? 1.0 : 0.0,
+                         c01.a >= 0.5 ? 1.0 : 0.0,
+                         c11.a >= 0.5 ? 1.0 : 0.0);
+    float stp1W = dot(opaqueW, stp1Mask);
+    float stp0W = dot(opaqueW, 1.0 - stp1Mask);
+    return stp1W >= stp0W;
+}
+
+bool blendFilteredTaps(vec4 c00, vec4 c10, vec4 c01, vec4 c11, vec2 f, bool isSemiTrans,
+                       inout vec4 texColor, out vec4 weights)
+{
+    vec4 opaqueW = maskedBilinearWeights(c00, c10, c01, c11, f, false, false);
+    float totalOpaqueW = dot(opaqueW, vec4(1.0));
+    if (totalOpaqueW < 0.5)
     {
         return false;
     }
-    vec3 blended = (c00.rgb * w.x + c10.rgb * w.y + c01.rgb * w.z + c11.rgb * w.w) / totalW;
+    vec4 w = opaqueW;
+    float totalW = totalOpaqueW;
     float outAlpha = texColor.a;
-    if (!isTexelOpaque(texColor))
+    if (isSemiTrans)
+    {
+        bool wantStp = isTexelOpaque(texColor)
+                           ? (texColor.a >= 0.5)
+                           : pickWantStp(c00, c10, c01, c11, opaqueW);
+        w = maskedBilinearWeights(c00, c10, c01, c11, f, true, wantStp);
+        totalW = dot(w, vec4(1.0));
+        if (totalW <= 1e-4)
+        {
+            return false;
+        }
+        outAlpha = wantStp ? 1.0 : 0.0;
+    }
+    else if (!isTexelOpaque(texColor))
     {
         float bestW = w.x;
         outAlpha = c00.a;
@@ -93,6 +126,7 @@ bool blendFilteredTaps(vec4 c00, vec4 c10, vec4 c01, vec4 c11, vec2 f, inout vec
         if (w.z > bestW) { bestW = w.z; outAlpha = c01.a; }
         if (w.w > bestW) { outAlpha = c11.a; }
     }
+    vec3 blended = (c00.rgb * w.x + c10.rgb * w.y + c01.rgb * w.z + c11.rgb * w.w) / totalW;
     texColor = vec4(blended, outAlpha);
     weights = w / totalW;
     return true;
@@ -129,7 +163,8 @@ vec3 applySmartCas(vec3 e, vec4 b, vec4 d, vec4 f, vec4 h)
     return clamp(((nb + nd + nf + nh) * w + e) / (1.0 + 4.0 * w), vec3(0.0), vec3(1.0));
 }
 
-bool sampleVramBilinear(vec2 uv, ivec2 refCoord, out vec4 outColor, out float outCov)
+bool sampleVramBilinear(vec2 uv, ivec2 refCoord, bool isSemiTrans, out vec4 outColor,
+                        out float outCov)
 {
     ivec2 baseUV = ivec2(floor(uv));
     vec2 f = clamp(uv - vec2(baseUV), vec2(0.0), vec2(1.0));
@@ -137,21 +172,40 @@ bool sampleVramBilinear(vec2 uv, ivec2 refCoord, out vec4 outColor, out float ou
     vec4 c10 = fetchTexelAt(clampTapToPage(baseUV + ivec2(1, 0), refCoord));
     vec4 c01 = fetchTexelAt(clampTapToPage(baseUV + ivec2(0, 1), refCoord));
     vec4 c11 = fetchTexelAt(clampTapToPage(baseUV + ivec2(1, 1), refCoord));
-    vec4 w = maskedBilinearWeights(c00, c10, c01, c11, f);
-    outCov = dot(w, vec4(1.0));
-    if (outCov <= 1e-4)
+    vec4 w = maskedBilinearWeights(c00, c10, c01, c11, f, false, false);
+    float totalOpaqueW = dot(w, vec4(1.0));
+    if (totalOpaqueW <= 1e-4)
     {
+        outCov = 0.0;
         outColor = vec4(0.0);
         return false;
     }
+    float stp;
+    if (isSemiTrans)
+    {
+        bool wantStp = pickWantStp(c00, c10, c01, c11, w);
+        w = maskedBilinearWeights(c00, c10, c01, c11, f, true, wantStp);
+        outCov = dot(w, vec4(1.0));
+        if (outCov <= 1e-4)
+        {
+            outColor = vec4(0.0);
+            return false;
+        }
+        stp = wantStp ? 1.0 : 0.0;
+    }
+    else
+    {
+        outCov = totalOpaqueW;
+        stp = (c00.a * w.x + c10.a * w.y + c01.a * w.z + c11.a * w.w) / outCov;
+    }
     vec3 rgb = (c00.rgb * w.x + c10.rgb * w.y + c01.rgb * w.z + c11.rgb * w.w) / outCov;
-    float stp = (c00.a * w.x + c10.a * w.y + c01.a * w.z + c11.a * w.w) / outCov;
     outColor = vec4(rgb, stp);
     return true;
 }
 
 bool sampleUpscaledBilinear(vec2 upUv, ivec2 refUp, int upScale, int upShift, bool brightmap,
-                            out vec4 outColor, out vec3 outEmissive, out float outCov)
+                            bool isSemiTrans, out vec4 outColor, out vec3 outEmissive,
+                            out float outCov)
 {
     ivec2 baseUp = ivec2(floor(upUv));
     vec2 f = clamp(upUv - vec2(baseUp), vec2(0.0), vec2(1.0));
@@ -160,16 +214,35 @@ bool sampleUpscaledBilinear(vec2 upUv, ivec2 refUp, int upScale, int upShift, bo
     vec4 c10 = fetchUpscaledTexelAt(clampUpTapToPage(baseUp + ivec2(1, 0), refUp, upScale), upScale, upShift, brightmap, e10);
     vec4 c01 = fetchUpscaledTexelAt(clampUpTapToPage(baseUp + ivec2(0, 1), refUp, upScale), upScale, upShift, brightmap, e01);
     vec4 c11 = fetchUpscaledTexelAt(clampUpTapToPage(baseUp + ivec2(1, 1), refUp, upScale), upScale, upShift, brightmap, e11);
-    vec4 w = maskedBilinearWeights(c00, c10, c01, c11, f);
-    outCov = dot(w, vec4(1.0));
-    if (outCov <= 1e-4)
+    vec4 w = maskedBilinearWeights(c00, c10, c01, c11, f, false, false);
+    float totalOpaqueW = dot(w, vec4(1.0));
+    if (totalOpaqueW <= 1e-4)
     {
+        outCov = 0.0;
         outColor = vec4(0.0);
         outEmissive = vec3(0.0);
         return false;
     }
+    float stp;
+    if (isSemiTrans)
+    {
+        bool wantStp = pickWantStp(c00, c10, c01, c11, w);
+        w = maskedBilinearWeights(c00, c10, c01, c11, f, true, wantStp);
+        outCov = dot(w, vec4(1.0));
+        if (outCov <= 1e-4)
+        {
+            outColor = vec4(0.0);
+            outEmissive = vec3(0.0);
+            return false;
+        }
+        stp = wantStp ? 1.0 : 0.0;
+    }
+    else
+    {
+        outCov = totalOpaqueW;
+        stp = (c00.a * w.x + c10.a * w.y + c01.a * w.z + c11.a * w.w) / outCov;
+    }
     vec3 rgb = (c00.rgb * w.x + c10.rgb * w.y + c01.rgb * w.z + c11.rgb * w.w) / outCov;
-    float stp = (c00.a * w.x + c10.a * w.y + c01.a * w.z + c11.a * w.w) / outCov;
     outColor = vec4(rgb, stp);
     outEmissive = brightmap ? ((e00 * w.x + e10 * w.y + e01 * w.z + e11 * w.w) / outCov) : vec3(0.0);
     return true;
@@ -215,6 +288,7 @@ void main()
         return;
     }
 
+    bool isSemiTrans = vertexColor.a < 0.75;
     vec4 texColor = vec4(1.0, 1.0, 1.0, 0.0);
     vec3 emissive = vec3(0.0);
     if (textureMode != 0u)
@@ -228,7 +302,7 @@ void main()
         bool isSpriteQuad = (tpage & 0x0400u) != 0u;
         bool isFontPage = (tpage & 0x1fu) == 0x0fu;
         bool isSmart = texPolicy == 3u;
-        bool isSmartTerrain = isSmart && isPoly && !isSpriteQuad && !isFontPage && !isOverlay;
+        bool isSmartTerrain = isSmart && isPoly && !isSpriteQuad && !isFontPage && !isOverlay && !isSemiTrans;
         bool isSmartSprite = isSmart && !isSmartTerrain;
         uint effectiveFilter = isSmartSprite ? 3u : texFilter;
         bool policyMatch = (texPolicy == 0u) || (texPolicy == 1u && isPoly) ||
@@ -274,7 +348,7 @@ void main()
                     vec3 tapEm;
                     float tapCov;
                     if (sampleUpscaledBilinear(upUv, refUp, upScale, upShift,
-                                               brightmap, tapCol, tapEm, tapCov))
+                                               brightmap, isSemiTrans, tapCol, tapEm, tapCov))
                     {
                         accum = tapCol.rgb * tapCov;
                         emAccum = tapEm * tapCov;
@@ -292,7 +366,7 @@ void main()
                         vec3 tapEm;
                         float tapCov;
                         if (sampleUpscaledBilinear(upUv + major * frac, refUp, upScale, upShift,
-                                                   brightmap, tapCol, tapEm, tapCov))
+                                                   brightmap, isSemiTrans, tapCol, tapEm, tapCov))
                         {
                             accum += tapCol.rgb * tapCov;
                             emAccum += tapEm * tapCov;
@@ -331,7 +405,7 @@ void main()
                 vec4 c01 = fetchUpscaledTexelAt(clampUpTapToPage(baseUp + ivec2(0, 1), refUp, upScale), upScale, upShift, brightmap, e01);
                 vec4 c11 = fetchUpscaledTexelAt(clampUpTapToPage(baseUp + ivec2(1, 1), refUp, upScale), upScale, upShift, brightmap, e11);
                 vec4 weights;
-                if (!blendFilteredTaps(c00, c10, c01, c11, f, texColor, weights))
+                if (!blendFilteredTaps(c00, c10, c01, c11, f, isSemiTrans, texColor, weights))
                 {
                     discard;
                 }
@@ -364,7 +438,7 @@ void main()
                 {
                     vec4 tapCol;
                     float tapCov;
-                    if (sampleVramBilinear(filterUV, refCoord, tapCol, tapCov))
+                    if (sampleVramBilinear(filterUV, refCoord, isSemiTrans, tapCol, tapCov))
                     {
                         accum = tapCol.rgb * tapCov;
                         stpAccum = tapCol.a * tapCov;
@@ -379,7 +453,7 @@ void main()
                         float frac = (float(i) + 0.5) * invTaps - 0.5;
                         vec4 tapCol;
                         float tapCov;
-                        if (sampleVramBilinear(filterUV + major * frac, refCoord, tapCol, tapCov))
+                        if (sampleVramBilinear(filterUV + major * frac, refCoord, isSemiTrans, tapCol, tapCov))
                         {
                             accum += tapCol.rgb * tapCov;
                             stpAccum += tapCol.a * tapCov;
@@ -413,7 +487,7 @@ void main()
                 vec4 c01 = fetchTexelAt(clampTapToPage(baseUV + ivec2(0, 1), refCoord));
                 vec4 c11 = fetchTexelAt(clampTapToPage(baseUV + ivec2(1, 1), refCoord));
                 vec4 weights;
-                if (!blendFilteredTaps(c00, c10, c01, c11, f, texColor, weights))
+                if (!blendFilteredTaps(c00, c10, c01, c11, f, isSemiTrans, texColor, weights))
                 {
                     discard;
                 }
@@ -457,7 +531,6 @@ void main()
     }
     ivec3 c5 = rgb8 >> 3;
 
-    bool isSemiTrans = vertexColor.a < 0.75;
     bool texStp = (textureMode != 0u) && (texColor.a >= 0.5);
     bool doBlend = isSemiTrans && ((textureMode == 0u) || texStp);
 

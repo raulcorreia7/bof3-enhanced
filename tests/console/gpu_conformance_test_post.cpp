@@ -1597,6 +1597,148 @@ void TestHwBlendTexturedMixedStp()
     CHECK(dn.count == 0);
 }
 
+namespace
+{
+
+void UploadStpParityTestTexture()
+{
+    constexpr int kSize = 16;
+    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kSize) * kSize, 0U);
+    for (int y = 0; y < kSize; ++y)
+    {
+        for (int x = 0; x < kSize; ++x)
+        {
+            std::uint16_t px = 0U;
+            if (x < 4)
+            {
+                px = Rgb5551(28U, 4U, 4U, false);
+            }
+            else if (x < 8)
+            {
+                px = kStpBit;
+            }
+            else if (x < 12)
+            {
+                px = Rgb5551(4U, 28U, 4U, true);
+            }
+            tex[GridIdx(x, y, kSize)] = px;
+        }
+    }
+    RECT rect{kTexPageX, kTexPageY, kSize, kSize};
+    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(tex.data()));
+    DrawSync(0);
+}
+
+void CheckStpBoundaryTransition(const std::vector<std::uint8_t>& rgb, int cw, int mid_x, int py)
+{
+    int red_count = 0;
+    int bg_count = 0;
+    for (int x = mid_x - 6; x <= mid_x + 6; ++x)
+    {
+        const std::size_t off = GridIdx(x, py, cw) * 3U;
+        const int r = rgb[off];
+        const int g = rgb[off + 1U];
+        const int b = rgb[off + 2U];
+        const bool is_red = r >= 180 && g <= 64 && b <= 64;
+        const bool is_bg =
+            std::abs(r - 128) <= 16 && std::abs(g - 128) <= 16 && std::abs(b - 128) <= 16;
+        CHECK(is_red || is_bg);
+        red_count += is_red ? 1 : 0;
+        bg_count += is_bg ? 1 : 0;
+    }
+    CHECK(red_count > 0 && bg_count > 0);
+}
+
+void CheckStpParityBands(const std::vector<std::uint8_t>& rgb, int cw, int ch, int abr, int quad_y0,
+                         int quad_w, int quad_h)
+{
+    constexpr int kScale = 4;
+    const int min_w = (4 * kScale) + quad_w;
+    const int min_h = quad_y0 + quad_h;
+    CHECK(!rgb.empty() && cw >= min_w && ch >= min_h);
+    if (rgb.empty() || cw < min_w || ch < min_h)
+    {
+        return;
+    }
+    const auto px_at = [&](int x, int y)
+    {
+        const std::size_t off = GridIdx(x, y, cw) * 3U;
+        return std::array<int, 3>{rgb[off], rgb[off + 1U], rgb[off + 2U]};
+    };
+    const int py = quad_y0 + (quad_h / 2);
+    const auto p_red = px_at((4 * kScale) + (quad_w / 8), py);
+    const auto p_blk = px_at((4 * kScale) + ((quad_w * 3) / 8), py);
+    const auto p_grn = px_at((4 * kScale) + ((quad_w * 5) / 8), py);
+    const auto p_trn = px_at((4 * kScale) + ((quad_w * 7) / 8), py);
+    CHECK(p_red[0] >= 180 && p_red[1] <= 64 && p_red[2] <= 64);
+    CheckStpBoundaryTransition(rgb, cw, (4 * kScale) + (quad_w / 4), py);
+    CHECK(std::abs(p_blk[0] - 128) <= 16 && std::abs(p_blk[1] - 128) <= 16 &&
+          std::abs(p_blk[2] - 128) <= 16);
+    CHECK(std::abs(p_trn[0] - 128) <= 16 && std::abs(p_trn[1] - 128) <= 16 &&
+          std::abs(p_trn[2] - 128) <= 16);
+    if (abr == 1)
+    {
+        CHECK(p_grn[1] >= 200 && p_grn[0] >= 100);
+    }
+    else
+    {
+        CHECK(p_grn[1] <= 48 && p_grn[0] >= 90 && p_grn[2] >= 90);
+    }
+}
+
+void RunStpParityCase(platform::TexturePolicy policy, platform::TextureFilter filter, int tex_scale)
+{
+    constexpr int kScale = 4;
+    constexpr int kQuadW = 32;
+    constexpr int kQuadH = 16;
+    BeginCanvas(static_cast<unsigned>(kScale));
+    UploadStpParityTestTexture();
+    platform::SetTexturePolicy(static_cast<int>(policy));
+    platform::SetTextureFilter(static_cast<int>(filter));
+    platform::SetTextureScale(tex_scale);
+    platform::SetTextureScaleAlgo(static_cast<int>(platform::TextureScaleAlgo::Mmpx));
+
+    EmitTile(0, 0, kRuleCanvas, kRuleCanvas, 128U, 128U, 128U);
+    for (int abr : {1, 2})
+    {
+        const int y0 = abr == 1 ? 8 : 32;
+        auto* q = AllocPrim<POLY_FT4>();
+        SetPolyFT4(q);
+        SetSemiTrans(q, 1);
+        SetShadeTex(q, 1);
+        q->tpage = GetTPage(2, abr, kTexPageX, kTexPageY);
+        q->x0 = q->x2 = 4;
+        q->x1 = q->x3 = static_cast<std::int16_t>(4 + kQuadW);
+        q->y0 = q->y1 = static_cast<std::int16_t>(y0);
+        q->y2 = q->y3 = static_cast<std::int16_t>(y0 + kQuadH);
+        q->u0 = q->u2 = 0U;
+        q->u1 = q->u3 = 16U;
+        q->v0 = q->v1 = 0U;
+        q->v2 = q->v3 = 16U;
+        SubmitPrim(q);
+    }
+    DrawSync(0);
+    int cw = 0;
+    int ch = 0;
+    const auto rgb = CaptureFrameVec(cw, ch);
+    CheckStpParityBands(rgb, cw, ch, 1, 8 * kScale, kQuadW * kScale, kQuadH * kScale);
+    CheckStpParityBands(rgb, cw, ch, 2, 32 * kScale, kQuadW * kScale, kQuadH * kScale);
+}
+
+} // namespace
+
+void TestSemiTransStpParityFiltering()
+{
+    RunStpParityCase(platform::TexturePolicy::Smart, platform::TextureFilter::Bilinear, 0);
+    RunStpParityCase(platform::TexturePolicy::All, platform::TextureFilter::Bilinear, 0);
+    RunStpParityCase(platform::TexturePolicy::All, platform::TextureFilter::PixelArtAA, 0);
+    RunStpParityCase(platform::TexturePolicy::All, platform::TextureFilter::Bilinear, 2);
+    RunStpParityCase(platform::TexturePolicy::Smart, platform::TextureFilter::Bilinear, 2);
+    platform::SetTextureScale(0);
+    platform::SetTextureFilter(0);
+    platform::SetTexturePolicy(0);
+}
+
 void UploadDisjointPalettes()
 {
     // Offscreen CLUT upload must not clobber MSAA display target or force broken seed.
@@ -2496,6 +2638,128 @@ void TestZLayerIsolationAndWeather()
     platform::SetSceneLighting(0, 0);
     platform::ClearRenderAtmosphereOverride();
     platform::ClearWeatherModOverrides();
+    platform::KeepWidescreenOverscan(false);
+}
+
+namespace
+{
+
+void UploadOverlaySubTexture()
+{
+    constexpr int kSize = 16;
+    std::vector<std::uint16_t> tex(static_cast<std::size_t>(kSize) * kSize, 0U);
+    for (int y = 0; y < kSize; ++y)
+    {
+        for (int x = 0; x < kSize; ++x)
+        {
+            tex[GridIdx(x, y, kSize)] =
+                x < 8 ? Rgb5551(16U, 16U, 16U, true) : Rgb5551(0U, 0U, 28U, false);
+        }
+    }
+    RECT rect{kTexPageX, kTexPageY, kSize, kSize};
+    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(tex.data()));
+    DrawSync(0);
+}
+
+void EmitTexturedSubQuad(OT_TYPE* ot, int x0, int y0, int x1, int y1)
+{
+    auto* q = AllocPrim<POLY_FT4>();
+    SetPolyFT4(q);
+    SetSemiTrans(q, 1);
+    SetShadeTex(q, 1);
+    q->tpage = GetTPage(2, 2, kTexPageX, kTexPageY);
+    q->x0 = q->x2 = static_cast<std::int16_t>(x0);
+    q->x1 = q->x3 = static_cast<std::int16_t>(x1);
+    q->y0 = q->y1 = static_cast<std::int16_t>(y0);
+    q->y2 = q->y3 = static_cast<std::int16_t>(y1);
+    q->u0 = q->u2 = 0U;
+    q->u1 = q->u3 = 16U;
+    q->v0 = q->v1 = 0U;
+    q->v2 = q->v3 = 16U;
+    AddPrim(ot, q);
+}
+
+void VerifyOverlaySubBucket(int target_bucket)
+{
+    g_prim_pool_used = 0U;
+    OT_TYPE ot[8]{};
+    ClearOTagR(ot, 8);
+    // World backdrop (200, 200, 200)
+    EmitBattleFlatQuadToOt(&ot[7], 0, 320, 0, 240, 200U, 200U, 200U);
+    // AddPrim prepends, so emit later-drawn primitives first into ot[target_bucket].
+    // Drawn last: opaque green indicator on top of right edge of subtractive quad
+    EmitBattleFlatQuadToOt(&ot[target_bucket], 180, 210, 90, 130, 20U, 220U, 20U);
+    // Drawn third: untextured ABR=2 subtractive tile over world
+    EmitSemiTile(&ot[target_bucket], 220, 80, 280, 160, 120U, 120U, 120U, 2);
+    // Drawn second: textured ABR=2 sprite overlapping prior UI panel and raw world
+    EmitTexturedSubQuad(&ot[target_bucket], 60, 90, 180, 150);
+    // Drawn first: opaque UI panel (160, 160, 160)
+    EmitBattleFlatQuadToOt(&ot[target_bucket], 20, 120, 80, 160, 160U, 160U, 160U);
+
+    s_test_ot_buckets.valid = true;
+    for (std::size_t i = 0; i < 8U; ++i)
+    {
+        s_test_ot_buckets.heads[i] = &ot[i];
+    }
+    DrawOTag(ot + 7);
+    int cap_w = 0;
+    int cap_h = 0;
+    unsigned char* raw = platform::AllocCapturedCompositeFrame(cap_w, cap_h);
+    CHECK(raw != nullptr && cap_w == 320 && cap_h == 240);
+    if (raw != nullptr && cap_w == 320 && cap_h == 240)
+    {
+        const auto px_at = [&](int x, int y)
+        {
+            const auto off = GridIdx(x, y, cap_w) * 3U;
+            return std::array<int, 3>{raw[off], raw[off + 1U], raw[off + 2U]};
+        };
+        const auto world_bg = px_at(10, 10);
+        const auto ui_only = px_at(40, 120);
+        const auto sub_over_ui = px_at(80, 120);
+        const auto sub_opaque_blue = px_at(150, 120);
+        const auto sub_untex = px_at(250, 120);
+        const auto top_green = px_at(195, 110);
+        CHECK(world_bg[0] >= 180);
+        CHECK(ui_only[0] >= 140 && ui_only[0] <= 180);
+        CHECK(sub_over_ui[0] < 90 && sub_over_ui[1] < 90 && sub_over_ui[2] < 90);
+        CHECK(sub_opaque_blue[2] >= 185 && sub_opaque_blue[0] <= 48 && sub_opaque_blue[1] <= 48);
+        CHECK(sub_untex[0] < 110 && sub_untex[1] < 110 && sub_untex[2] < 110);
+        CHECK(top_green[1] >= 180 && top_green[0] <= 50 && top_green[2] <= 50);
+        std::free(raw);
+    }
+}
+
+} // namespace
+
+void TestIsolatedOverlayTexturedSubtractive()
+{
+    BeginCanvas(1U);
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, 320, 240);
+    draw.isbg = 1U;
+    PutDrawEnv(&draw);
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, 320, 240);
+    PutDispEnv(&disp);
+    SetDispMask(1);
+    DrawSync(0);
+    UploadOverlaySubTexture();
+    platform::KeepWidescreenOverscan(true);
+    platform::SetPostAaMode(static_cast<int>(platform::PostAaMode::Fxaa));
+    platform::SetLayerIsolationDebugMode(platform::LayerIsolationDebugMode::Composite);
+    psx::SetOrderingTableBuckets(&QueryTestOtBuckets);
+    psx::SetOrderingTableWorldEnd(
+        [](const void* root, FieldEnvironment* field) -> const void*
+        {
+            *field = g_field_environment;
+            return static_cast<const OT_TYPE*>(root) - 6;
+        });
+    VerifyOverlaySubBucket(1);
+    VerifyOverlaySubBucket(0);
+    psx::SetOrderingTableWorldEnd(nullptr);
+    psx::SetOrderingTableBuckets(nullptr);
+    platform::SetLayerIsolationDebugMode(platform::LayerIsolationDebugMode::Composite);
+    platform::SetPostAaMode(static_cast<int>(platform::PostAaMode::None));
     platform::KeepWidescreenOverscan(false);
 }
 
