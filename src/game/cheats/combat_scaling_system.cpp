@@ -603,13 +603,27 @@ static bool IsOffensiveItemAction() noexcept
     return (g_Items[s_active_action.id].flags & ITEM_TARGET_ENEMY_DEFAULT) != 0U;
 }
 
+static bool IsGuaranteedFullHeal(int64_t value, int target) noexcept
+{
+    if (value >= 0)
+    {
+        return false;
+    }
+    const sc::CombatantSnapshot def = SnapshotCombatant(target);
+    return def.max_hp > 0 && (-value) >= def.max_hp;
+}
+
 static int64_t ApplyItemHitHpScaling(int64_t value, int actor, int target) noexcept
 {
+    if (s_active_action.HasHealScaled(target))
+    {
+        return value;
+    }
     if (value < 0)
     {
         const bool same_team = IsPartySlot(actor) == IsPartySlot(target);
         const bool absorbed = !same_team || IsOffensiveItemAction();
-        if (s_active_action.HasHealScaled(target))
+        if (!absorbed && IsGuaranteedFullHeal(value, target))
         {
             return value;
         }
@@ -717,6 +731,10 @@ static int64_t ResolveNegativeAbilityHit(const CalcAbilityInfo& info, int64_t va
     {
         return value;
     }
+    if (IsPartySlot(actor) == IsPartySlot(target) && IsGuaranteedFullHeal(value, target))
+    {
+        return value;
+    }
     const bool allow_triage = IsPartySlot(actor) && IsPartySlot(target);
     const int64_t mag = sc::ScalingSystem::AbsClamped(value, sc::kDamageCapUncapped);
     const int64_t scaled = sc::ScalingSystem::ResolveOnce(
@@ -757,6 +775,10 @@ static sc::ScalingPlan AttachAbilityModifiers(sc::ScalingPlan plan,
 
 static int64_t ApplyAbilityHitHpScaling(int64_t value, int actor, int target) noexcept
 {
+    if (s_active_action.HasHealScaled(target))
+    {
+        return value;
+    }
     CalcAbilityInfo info{};
     if (!LookupAbilityInfo(s_active_action.id, info))
     {

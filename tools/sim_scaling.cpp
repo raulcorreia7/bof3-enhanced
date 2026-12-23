@@ -285,10 +285,10 @@ constexpr std::array<EnemyTemplate, 25> kEnemies = {{
      46, 50},
     {"Elder", sc::EnemyEncounterTier::MajorBoss, 34, 3800, 440, 140, 62, 48, 82, 94, 13, 4100, 2800,
      50, 54},
-    {"Dragon Lord", sc::EnemyEncounterTier::MajorBoss, 38, 4600, 520, 154, 70, 54, 92, 94, 14, 5400,
-     3400, 52, 56},
-    {"Myria", sc::EnemyEncounterTier::MajorBoss, 40, 5200, 600, 162, 74, 56, 98, 95, 14, 6500, 4000,
-     54, 58},
+    {"Dragon Lord", sc::EnemyEncounterTier::SuperBoss, 38, 18000, 520, 154, 70, 54, 92, 94, 14,
+     5400, 3400, 52, 56},
+    {"Myria", sc::EnemyEncounterTier::SuperBoss, 40, 20000, 600, 162, 74, 56, 98, 95, 14, 6500,
+     4000, 54, 58},
     {"Goo King", sc::EnemyEncounterTier::SuperBoss, 42, 5900, 720, 166, 78, 60, 112, 95, 16, 7500,
      5000, 60, 64},
     {"ArchMage", sc::EnemyEncounterTier::SuperBoss, 45, 6800, 999, 178, 86, 68, 132, 95, 16, 9000,
@@ -389,7 +389,7 @@ sc::CombatStatBlock ScaleEnemy(const EnemyTemplate& e, int target_lvl, sc::Scale
 {
     const auto scale = [&](std::int64_t val, sc::EnemyStatKind kind)
     {
-        return sc::ScaleEnemyStat({
+        return sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildEnemyStatPlan({
             .value = val,
             .kind = kind,
             .base_level = e.base_lvl,
@@ -403,7 +403,7 @@ sc::CombatStatBlock ScaleEnemy(const EnemyTemplate& e, int target_lvl, sc::Scale
             .overdrive_scaling = overdrive,
             .party_avg_level = target_lvl,
             .max_level = sc::kMaxLevelUnlocked,
-        });
+        }));
     };
     const bool untouched = e.tier == sc::EnemyEncounterTier::ScriptedEvent ||
                            (sc::IsBossEncounterTier(e.tier) && boss_mode == sc::kBossScalingNative);
@@ -512,7 +512,7 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .lucky_rng = lucky_rng,
         .curve = curve,
     });
-    const std::int64_t p_phys = sc::ScaleAbilityDamage({
+    const std::int64_t p_phys = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
         .value = PartyAttackBase(p.power, e.defense),
         .category = sc::AbilityScaleCategory::PhysicalAttack,
         .attacker = p,
@@ -524,21 +524,22 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .tier = tmpl.tier,
         .overdrive_scaling = overdrive,
         .curve = curve,
-    });
-    const std::int64_t p_magic = sc::ScaleAbilityDamage({
-        .value = 26 + (lvl * 2) + (p.intelligence / 2),
-        .category = sc::AbilityScaleCategory::MagicAttack,
-        .attacker = p,
-        .defender = e,
-        .magic_int_scaling = kMod,
-        .skill_pwr_scaling = kMod,
-        .is_party = true,
-        .is_boss = is_boss,
-        .tier = tmpl.tier,
-        .overdrive_scaling = overdrive,
-        .curve = curve,
-    });
-    const std::int64_t e_phys = sc::ScaleAbilityDamage({
+    }));
+    const std::int64_t p_magic =
+        sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
+            .value = 26 + (lvl * 2) + (p.intelligence / 2),
+            .category = sc::AbilityScaleCategory::MagicAttack,
+            .attacker = p,
+            .defender = e,
+            .magic_int_scaling = kMod,
+            .skill_pwr_scaling = kMod,
+            .is_party = true,
+            .is_boss = is_boss,
+            .tier = tmpl.tier,
+            .overdrive_scaling = overdrive,
+            .curve = curve,
+        }));
+    const std::int64_t e_phys = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
         .value = EnemyAttackBase(e.power, p.defense),
         .category = sc::AbilityScaleCategory::PhysicalAttack,
         .attacker = e,
@@ -553,26 +554,27 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .tier = tmpl.tier,
         .overdrive_scaling = overdrive,
         .curve = curve,
-    });
-    const std::int64_t e_spell = sc::ScaleAbilityDamage({
-        .value = tmpl.spell_base,
-        .category = sc::AbilityScaleCategory::MagicAttack,
-        .attacker = e,
-        .defender = p,
-        .magic_int_scaling = kMod,
-        .skill_pwr_scaling = kMod,
-        .enemy_base_level = tmpl.base_lvl,
-        .enemy_effective_level = lvl,
-        .world_tier = world_tier,
-        .is_party = false,
-        .is_boss = is_boss,
-        .tier = tmpl.tier,
-        .overdrive_scaling = overdrive,
-        .curve = curve,
-    });
+    }));
+    const std::int64_t e_spell =
+        sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
+            .value = tmpl.spell_base,
+            .category = sc::AbilityScaleCategory::MagicAttack,
+            .attacker = e,
+            .defender = p,
+            .magic_int_scaling = kMod,
+            .skill_pwr_scaling = kMod,
+            .enemy_base_level = tmpl.base_lvl,
+            .enemy_effective_level = lvl,
+            .world_tier = world_tier,
+            .is_party = false,
+            .is_boss = is_boss,
+            .tier = tmpl.tier,
+            .overdrive_scaling = overdrive,
+            .curve = curve,
+        }));
     // Representative party healing spell: Heal (early) -> Rejuvenate (mid) -> Restore (late).
     const std::int64_t base_heal = lvl >= 40 ? 150 : (lvl >= 15 ? 80 : 30);
-    const std::int64_t heal_amt = sc::ScaleHealAmount({
+    const std::int64_t heal_amt = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildHealPlan({
         .value = base_heal,
         .caster_int = p.intelligence,
         .target_hp = p.max_hp / 3,
@@ -582,10 +584,10 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .is_party = true,
         .overdrive_scaling = overdrive,
         .curve = curve,
-    });
+    }));
     std::int64_t dummy_uf = 0;
     const int d_turns = SimulateDragonUptimeTurns(p.max_ap, form, dummy_uf);
-    const std::int64_t item_dmg = sc::ScaleItemEffect({
+    const std::int64_t item_dmg = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildItemPlan({
         .value = 120,
         .kind = sc::ItemEffectKind::Damage,
         .source = sc::ItemUseSource::Consumable,
@@ -597,8 +599,8 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .is_party = true,
         .overdrive_scaling = overdrive,
         .curve = curve,
-    });
-    const std::int64_t item_heal = sc::ScaleItemEffect({
+    }));
+    const std::int64_t item_heal = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildItemPlan({
         .value = 150,
         .kind = sc::ItemEffectKind::HealHp,
         .source = sc::ItemUseSource::Consumable,
@@ -610,33 +612,35 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .is_party = true,
         .overdrive_scaling = overdrive,
         .curve = curve,
-    });
-    const std::int64_t weapon_eff_dmg = sc::ScaleItemEffect({
-        .value = 120,
-        .kind = sc::ItemEffectKind::Damage,
-        .source = sc::ItemUseSource::WeaponEffect,
-        .user_int = p.intelligence,
-        .user_pwr = p.power,
-        .defender_int = e.intelligence,
-        .magic_int_scaling = kMod,
-        .world_tier = world_tier,
-        .is_party = true,
-        .overdrive_scaling = overdrive,
-        .curve = curve,
-    });
-    const std::int64_t armor_eff_heal = sc::ScaleItemEffect({
-        .value = 150,
-        .kind = sc::ItemEffectKind::HealHp,
-        .source = sc::ItemUseSource::ArmorEffect,
-        .user_int = p.intelligence,
-        .target_hp = p.max_hp / 3,
-        .target_max_pool = p.max_hp,
-        .healing_int_scaling = kMod,
-        .world_tier = world_tier,
-        .is_party = true,
-        .overdrive_scaling = overdrive,
-        .curve = curve,
-    });
+    }));
+    const std::int64_t weapon_eff_dmg =
+        sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildItemPlan({
+            .value = 120,
+            .kind = sc::ItemEffectKind::Damage,
+            .source = sc::ItemUseSource::WeaponEffect,
+            .user_int = p.intelligence,
+            .user_pwr = p.power,
+            .defender_int = e.intelligence,
+            .magic_int_scaling = kMod,
+            .world_tier = world_tier,
+            .is_party = true,
+            .overdrive_scaling = overdrive,
+            .curve = curve,
+        }));
+    const std::int64_t armor_eff_heal =
+        sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildItemPlan({
+            .value = 150,
+            .kind = sc::ItemEffectKind::HealHp,
+            .source = sc::ItemUseSource::ArmorEffect,
+            .user_int = p.intelligence,
+            .target_hp = p.max_hp / 3,
+            .target_max_pool = p.max_hp,
+            .healing_int_scaling = kMod,
+            .world_tier = world_tier,
+            .is_party = true,
+            .overdrive_scaling = overdrive,
+            .curve = curve,
+        }));
     const std::int64_t buff_delta = sc::EvalStatChangeDelta({
         .delta = 10,
         .atk_int = p.intelligence,
@@ -678,17 +682,18 @@ SimRow EvalPair(const ArchetypeSpec& arch, const MasterSpec& master, const Drago
         .curve = curve,
         .world_tier = world_tier,
     });
-    const std::int64_t pct_hp_dmg = sc::ScaleAbilityDamage({
-        .value = 100,
-        .category = sc::AbilityScaleCategory::PercentHp,
-        .attacker = p,
-        .defender = e,
-        .magic_int_scaling = kMod,
-        .skill_pwr_scaling = kMod,
-        .is_party = true,
-        .overdrive_scaling = overdrive,
-        .curve = curve,
-    });
+    const std::int64_t pct_hp_dmg =
+        sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
+            .value = 100,
+            .category = sc::AbilityScaleCategory::PercentHp,
+            .attacker = p,
+            .defender = e,
+            .magic_int_scaling = kMod,
+            .skill_pwr_scaling = kMod,
+            .is_party = true,
+            .overdrive_scaling = overdrive,
+            .curve = curve,
+        }));
     const std::int32_t growth_pct =
         sc::GetScaleCurveProfile(curve).player_growth_pct +
         (sc::HeroicBoostActive(curve, overdrive) ? sc::kOverdriveGrowthBonusPct : 0) +
@@ -907,22 +912,24 @@ void WriteMarkdownReport(const std::string& path, const Metrics& m)
     const std::int64_t retail_magic_max = sc::EvalRetailMagicDamage(100, 80, 40, 7);
     const sc::CombatStatBlock ref_atk{.max_hp = 500, .power = 150, .intelligence = 80};
     const sc::CombatStatBlock ref_def{.max_hp = 500, .defense = 70, .intelligence = 40};
-    const std::int64_t unscaled_phys = sc::ScaleAbilityDamage({
-        .value = retail_phys,
-        .category = sc::AbilityScaleCategory::PhysicalAttack,
-        .attacker = ref_atk,
-        .defender = ref_def,
-        .is_party = true,
-        .curve = sc::ScaleCurve::Classic,
-    });
-    const std::int64_t unscaled_magic = sc::ScaleAbilityDamage({
-        .value = retail_magic,
-        .category = sc::AbilityScaleCategory::MagicAttack,
-        .attacker = ref_atk,
-        .defender = ref_def,
-        .is_party = true,
-        .curve = sc::ScaleCurve::Classic,
-    });
+    const std::int64_t unscaled_phys =
+        sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
+            .value = retail_phys,
+            .category = sc::AbilityScaleCategory::PhysicalAttack,
+            .attacker = ref_atk,
+            .defender = ref_def,
+            .is_party = true,
+            .curve = sc::ScaleCurve::Classic,
+        }));
+    const std::int64_t unscaled_magic =
+        sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
+            .value = retail_magic,
+            .category = sc::AbilityScaleCategory::MagicAttack,
+            .attacker = ref_atk,
+            .defender = ref_def,
+            .is_party = true,
+            .curve = sc::ScaleCurve::Classic,
+        }));
     out << "\n## Retail Baseline vs Enhanced Scaling Parity\n\n"
         << "- Retail 8-step variance table (`g_BattleDamageVariance`): "
            "`{85, 90, 95, 100, 105, 110, 115, 120}`\n"
@@ -998,7 +1005,7 @@ void WriteKnobTweakMatrix(const std::string& path)
                 : 0;
         const std::int64_t diff_pct =
             sc::EvalEncounterDifficultyPct(mob_lvl - tmpl.base_lvl, reinf);
-        const auto p_phys = sc::ScaleAbilityDamage({
+        const auto p_phys = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
             .value = PartyAttackBase(p.power, e.defense),
             .category = sc::AbilityScaleCategory::PhysicalAttack,
             .attacker = p,
@@ -1013,8 +1020,8 @@ void WriteKnobTweakMatrix(const std::string& path)
             .curve = curve,
             .party_avg_level = lvl,
             .max_level = sc::kMaxLevelUnlocked,
-        });
-        const auto p_hyb = sc::ScaleAbilityDamage({
+        }));
+        const auto p_hyb = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
             .value = PartyAttackBase((p.power + p.agility) / 2, e.defense),
             .category = sc::AbilityScaleCategory::HybridPhysical,
             .attacker = p,
@@ -1029,8 +1036,8 @@ void WriteKnobTweakMatrix(const std::string& path)
             .curve = curve,
             .party_avg_level = lvl,
             .max_level = sc::kMaxLevelUnlocked,
-        });
-        const auto p_mag = sc::ScaleAbilityDamage({
+        }));
+        const auto p_mag = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
             .value = 26 + (lvl * 2) + (p.intelligence / 2),
             .category = sc::AbilityScaleCategory::MagicAttack,
             .attacker = p,
@@ -1045,8 +1052,8 @@ void WriteKnobTweakMatrix(const std::string& path)
             .curve = curve,
             .party_avg_level = lvl,
             .max_level = sc::kMaxLevelUnlocked,
-        });
-        const auto p_drg = sc::ScaleAbilityDamage({
+        }));
+        const auto p_drg = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
             .value = 60 + (lvl * 3),
             .category = sc::AbilityScaleCategory::Dragon,
             .attacker = p,
@@ -1061,8 +1068,8 @@ void WriteKnobTweakMatrix(const std::string& path)
             .curve = curve,
             .party_avg_level = lvl,
             .max_level = sc::kMaxLevelUnlocked,
-        });
-        const auto p_brth = sc::ScaleAbilityDamage({
+        }));
+        const auto p_brth = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
             .value = 40 + (lvl * 2),
             .category = sc::AbilityScaleCategory::Breath,
             .attacker = p,
@@ -1077,8 +1084,8 @@ void WriteKnobTweakMatrix(const std::string& path)
             .curve = curve,
             .party_avg_level = lvl,
             .max_level = sc::kMaxLevelUnlocked,
-        });
-        const auto p_drain = sc::ScaleAbilityDamage({
+        }));
+        const auto p_drain = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
             .value = 50 + lvl,
             .category = sc::AbilityScaleCategory::DrainHp,
             .attacker = p,
@@ -1093,8 +1100,8 @@ void WriteKnobTweakMatrix(const std::string& path)
             .curve = curve,
             .party_avg_level = lvl,
             .max_level = sc::kMaxLevelUnlocked,
-        });
-        const auto p_pct = sc::ScaleAbilityDamage({
+        }));
+        const auto p_pct = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
             .value = 100,
             .category = sc::AbilityScaleCategory::PercentHp,
             .attacker = p,
@@ -1104,8 +1111,8 @@ void WriteKnobTweakMatrix(const std::string& path)
             .is_party = true,
             .overdrive_scaling = heroic,
             .curve = curve,
-        });
-        const auto p_item = sc::ScaleItemEffect({
+        }));
+        const auto p_item = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildItemPlan({
             .value = 120,
             .kind = sc::ItemEffectKind::Damage,
             .source = sc::ItemUseSource::Consumable,
@@ -1117,8 +1124,8 @@ void WriteKnobTweakMatrix(const std::string& path)
             .is_party = true,
             .overdrive_scaling = heroic,
             .curve = curve,
-        });
-        const auto p_weap = sc::ScaleItemEffect({
+        }));
+        const auto p_weap = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildItemPlan({
             .value = 120,
             .kind = sc::ItemEffectKind::Damage,
             .source = sc::ItemUseSource::WeaponEffect,
@@ -1130,7 +1137,7 @@ void WriteKnobTweakMatrix(const std::string& path)
             .is_party = true,
             .overdrive_scaling = heroic,
             .curve = curve,
-        });
+        }));
         const auto scrit = sc::EvalSpellCritChancePct({
             .base_pct = scrit_base,
             .caster_int = p.intelligence,
@@ -1187,7 +1194,7 @@ void WriteKnobTweakMatrix(const std::string& path)
             .curve = curve,
             .world_tier = wt,
         });
-        const auto e_phys = sc::ScaleAbilityDamage({
+        const auto e_phys = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
             .value = EnemyAttackBase(e.power, p.defense),
             .category = sc::AbilityScaleCategory::PhysicalAttack,
             .attacker = e,
@@ -1205,8 +1212,8 @@ void WriteKnobTweakMatrix(const std::string& path)
             .curve = curve,
             .party_avg_level = lvl,
             .max_level = sc::kMaxLevelUnlocked,
-        });
-        const auto e_mag = sc::ScaleAbilityDamage({
+        }));
+        const auto e_mag = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
             .value = tmpl.spell_base,
             .category = sc::AbilityScaleCategory::MagicAttack,
             .attacker = e,
@@ -1224,8 +1231,8 @@ void WriteKnobTweakMatrix(const std::string& path)
             .curve = curve,
             .party_avg_level = lvl,
             .max_level = sc::kMaxLevelUnlocked,
-        });
-        const auto e_brth = sc::ScaleAbilityDamage({
+        }));
+        const auto e_brth = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
             .value = std::max<std::int64_t>(1, tmpl.breath_base),
             .category = sc::AbilityScaleCategory::Breath,
             .attacker = e,
@@ -1243,8 +1250,8 @@ void WriteKnobTweakMatrix(const std::string& path)
             .curve = curve,
             .party_avg_level = lvl,
             .max_level = sc::kMaxLevelUnlocked,
-        });
-        const auto e_heal = sc::ScaleHealAmount({
+        }));
+        const auto e_heal = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildHealPlan({
             .value = 120,
             .caster_int = e.intelligence,
             .target_hp = e.max_hp / 2,
@@ -1261,7 +1268,7 @@ void WriteKnobTweakMatrix(const std::string& path)
             .curve = curve,
             .party_avg_level = lvl,
             .max_level = sc::kMaxLevelUnlocked,
-        });
+        }));
         const auto e_hit = sc::EvalPhysicalHitChancePct({
             .raw_accuracy = tmpl.acc,
             .atk_agi = e.agility,
@@ -1283,7 +1290,7 @@ void WriteKnobTweakMatrix(const std::string& path)
             .curve = curve,
             .world_tier = wt,
         });
-        const auto exp_r = sc::ScaleReward({
+        const auto exp_r = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildRewardPlan({
             .kind = sc::RewardKind::EnemyExp,
             .value = tmpl.exp,
             .base_level = tmpl.base_lvl,
@@ -1295,8 +1302,8 @@ void WriteKnobTweakMatrix(const std::string& path)
             .boss_scaling_mode = bm,
             .party_avg_level = lvl,
             .max_level = sc::kMaxLevelUnlocked,
-        });
-        const auto zen_r = sc::ScaleReward({
+        }));
+        const auto zen_r = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildRewardPlan({
             .kind = sc::RewardKind::EnemyZenny,
             .value = tmpl.zenny,
             .base_level = tmpl.base_lvl,
@@ -1308,7 +1315,7 @@ void WriteKnobTweakMatrix(const std::string& path)
             .boss_scaling_mode = bm,
             .party_avg_level = lvl,
             .max_level = sc::kMaxLevelUnlocked,
-        });
+        }));
         const double p_htk =
             static_cast<double>(e.max_hp) /
             static_cast<double>(std::max<std::int64_t>(1, std::max(p_phys, p_mag)));
@@ -1490,77 +1497,82 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
                             p.agility = std::max<std::int64_t>(
                                 1, std::llround(static_cast<double>(p.agility) * fm.agi_mult));
 
-                            const auto p_phys = sc::ScaleAbilityDamage({
-                                .value = PartyAttackBase(p.power, e.defense),
-                                .category = sc::AbilityScaleCategory::PhysicalAttack,
-                                .attacker = p,
-                                .defender = e,
-                                .magic_int_scaling = 125,
-                                .skill_pwr_scaling = 125,
-                                .is_party = true,
-                                .is_boss = true,
-                                .tier = myria.tier,
-                                .curve = curve,
-                                .party_avg_level = 50,
-                                .max_level = sc::kMaxLevelUnlocked,
-                            });
-                            const auto p_mag = sc::ScaleAbilityDamage({
-                                .value = 126 + (p.intelligence / 2),
-                                .category = sc::AbilityScaleCategory::MagicAttack,
-                                .attacker = p,
-                                .defender = e,
-                                .magic_int_scaling = 125,
-                                .skill_pwr_scaling = 125,
-                                .is_party = true,
-                                .is_boss = true,
-                                .tier = myria.tier,
-                                .curve = curve,
-                                .party_avg_level = 50,
-                                .max_level = sc::kMaxLevelUnlocked,
-                            });
-                            const auto e_phys = sc::ScaleAbilityDamage({
-                                .value = EnemyAttackBase(e.power, p.defense),
-                                .category = sc::AbilityScaleCategory::PhysicalAttack,
-                                .attacker = e,
-                                .defender = p,
-                                .magic_int_scaling = 125,
-                                .skill_pwr_scaling = 125,
-                                .enemy_base_level = myria.base_lvl,
-                                .enemy_effective_level = 50,
-                                .is_party = false,
-                                .is_boss = true,
-                                .tier = myria.tier,
-                                .curve = curve,
-                                .party_avg_level = 50,
-                                .max_level = sc::kMaxLevelUnlocked,
-                            });
-                            const auto e_mag = sc::ScaleAbilityDamage({
-                                .value = myria.spell_base,
-                                .category = sc::AbilityScaleCategory::MagicAttack,
-                                .attacker = e,
-                                .defender = p,
-                                .magic_int_scaling = 125,
-                                .skill_pwr_scaling = 125,
-                                .enemy_base_level = myria.base_lvl,
-                                .enemy_effective_level = 50,
-                                .is_party = false,
-                                .is_boss = true,
-                                .tier = myria.tier,
-                                .curve = curve,
-                                .party_avg_level = 50,
-                                .max_level = sc::kMaxLevelUnlocked,
-                            });
-                            const auto heal = sc::ScaleHealAmount({
-                                .value = 150,
-                                .caster_int = p.intelligence,
-                                .target_hp = p.max_hp / 3,
-                                .target_max_hp = p.max_hp,
-                                .healing_int_scaling = 125,
-                                .is_party = true,
-                                .curve = curve,
-                                .party_avg_level = 50,
-                                .max_level = sc::kMaxLevelUnlocked,
-                            });
+                            const auto p_phys =
+                                sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
+                                    .value = PartyAttackBase(p.power, e.defense),
+                                    .category = sc::AbilityScaleCategory::PhysicalAttack,
+                                    .attacker = p,
+                                    .defender = e,
+                                    .magic_int_scaling = 125,
+                                    .skill_pwr_scaling = 125,
+                                    .is_party = true,
+                                    .is_boss = true,
+                                    .tier = myria.tier,
+                                    .curve = curve,
+                                    .party_avg_level = 50,
+                                    .max_level = sc::kMaxLevelUnlocked,
+                                }));
+                            const auto p_mag =
+                                sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
+                                    .value = 126 + (p.intelligence / 2),
+                                    .category = sc::AbilityScaleCategory::MagicAttack,
+                                    .attacker = p,
+                                    .defender = e,
+                                    .magic_int_scaling = 125,
+                                    .skill_pwr_scaling = 125,
+                                    .is_party = true,
+                                    .is_boss = true,
+                                    .tier = myria.tier,
+                                    .curve = curve,
+                                    .party_avg_level = 50,
+                                    .max_level = sc::kMaxLevelUnlocked,
+                                }));
+                            const auto e_phys =
+                                sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
+                                    .value = EnemyAttackBase(e.power, p.defense),
+                                    .category = sc::AbilityScaleCategory::PhysicalAttack,
+                                    .attacker = e,
+                                    .defender = p,
+                                    .magic_int_scaling = 125,
+                                    .skill_pwr_scaling = 125,
+                                    .enemy_base_level = myria.base_lvl,
+                                    .enemy_effective_level = 50,
+                                    .is_party = false,
+                                    .is_boss = true,
+                                    .tier = myria.tier,
+                                    .curve = curve,
+                                    .party_avg_level = 50,
+                                    .max_level = sc::kMaxLevelUnlocked,
+                                }));
+                            const auto e_mag =
+                                sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
+                                    .value = myria.spell_base,
+                                    .category = sc::AbilityScaleCategory::MagicAttack,
+                                    .attacker = e,
+                                    .defender = p,
+                                    .magic_int_scaling = 125,
+                                    .skill_pwr_scaling = 125,
+                                    .enemy_base_level = myria.base_lvl,
+                                    .enemy_effective_level = 50,
+                                    .is_party = false,
+                                    .is_boss = true,
+                                    .tier = myria.tier,
+                                    .curve = curve,
+                                    .party_avg_level = 50,
+                                    .max_level = sc::kMaxLevelUnlocked,
+                                }));
+                            const auto heal =
+                                sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildHealPlan({
+                                    .value = 150,
+                                    .caster_int = p.intelligence,
+                                    .target_hp = p.max_hp / 3,
+                                    .target_max_hp = p.max_hp,
+                                    .healing_int_scaling = 125,
+                                    .is_party = true,
+                                    .curve = curve,
+                                    .party_avg_level = 50,
+                                    .max_level = sc::kMaxLevelUnlocked,
+                                }));
                             const auto hit = sc::EvalPhysicalHitChancePct({
                                 .raw_accuracy = arch.base_acc,
                                 .atk_agi = p.agility,
@@ -1670,7 +1682,7 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
                     std::int64_t val = ab.base_val;
                     if (ab.cat == sc::AbilityScaleCategory::Heal)
                     {
-                        val = sc::ScaleHealAmount({
+                        val = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildHealPlan({
                             .value = ab.base_val,
                             .caster_int = ryu50.intelligence,
                             .target_hp = ryu50.max_hp / 3,
@@ -1682,7 +1694,7 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
                             .curve = curve,
                             .party_avg_level = 50,
                             .max_level = sc::kMaxLevelUnlocked,
-                        });
+                        }));
                         if (ab.name == "WeaknessHit")
                         {
                             const auto prop =
@@ -1737,7 +1749,7 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
                     }
                     else
                     {
-                        val = sc::ScaleAbilityDamage({
+                        val = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
                             .value = ab.base_val,
                             .category = ab.cat,
                             .attacker = ryu50,
@@ -1752,7 +1764,7 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
                             .curve = curve,
                             .party_avg_level = 50,
                             .max_level = sc::kMaxLevelUnlocked,
-                        });
+                        }));
                         if (ab.name == "WeaknessHit")
                         {
                             const auto prop =
@@ -1768,22 +1780,23 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
                                                                 prop, sc::kDamageCapUncapped);
                         }
                     }
-                    const auto ref_phys = sc::ScaleAbilityDamage({
-                        .value = PartyAttackBase(ryu50.power, e.defense),
-                        .category = sc::AbilityScaleCategory::PhysicalAttack,
-                        .attacker = ryu50,
-                        .defender = e,
-                        .magic_int_scaling = 125,
-                        .skill_pwr_scaling = 125,
-                        .world_tier = wt,
-                        .is_party = true,
-                        .is_boss = true,
-                        .tier = myria.tier,
-                        .overdrive_scaling = heroic,
-                        .curve = curve,
-                        .party_avg_level = 50,
-                        .max_level = sc::kMaxLevelUnlocked,
-                    });
+                    const auto ref_phys =
+                        sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
+                            .value = PartyAttackBase(ryu50.power, e.defense),
+                            .category = sc::AbilityScaleCategory::PhysicalAttack,
+                            .attacker = ryu50,
+                            .defender = e,
+                            .magic_int_scaling = 125,
+                            .skill_pwr_scaling = 125,
+                            .world_tier = wt,
+                            .is_party = true,
+                            .is_boss = true,
+                            .tier = myria.tier,
+                            .overdrive_scaling = heroic,
+                            .curve = curve,
+                            .party_avg_level = 50,
+                            .max_level = sc::kMaxLevelUnlocked,
+                        }));
                     const double htk = ab.is_heal_or_revive ||
                                                ab.cat == sc::AbilityScaleCategory::StatChange ||
                                                ab.cat == sc::AbilityScaleCategory::Status
@@ -1814,7 +1827,7 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
                 ScaleEnemy(tmpl, std::max(tmpl.base_lvl, 30), sc::ScaleCurve::Balanced, 0,
                            sc::kBossScalingTiered, false);
             const std::int64_t total_hp = e.max_hp * pack;
-            const auto st_dmg = sc::ScaleAbilityDamage({
+            const auto st_dmg = sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
                 .value = 140,
                 .category = sc::AbilityScaleCategory::MagicAttack,
                 .attacker = ryu50,
@@ -1823,17 +1836,18 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
                 .is_party = true,
                 .tier = tmpl.tier,
                 .curve = sc::ScaleCurve::Balanced,
-            });
-            const auto aoe_dmg = sc::ScaleAbilityDamage({
-                .value = 112,
-                .category = sc::AbilityScaleCategory::MagicAttack,
-                .attacker = ryu50,
-                .defender = e,
-                .magic_int_scaling = 125,
-                .is_party = true,
-                .tier = tmpl.tier,
-                .curve = sc::ScaleCurve::Balanced,
-            });
+            }));
+            const auto aoe_dmg =
+                sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
+                    .value = 112,
+                    .category = sc::AbilityScaleCategory::MagicAttack,
+                    .attacker = ryu50,
+                    .defender = e,
+                    .magic_int_scaling = 125,
+                    .is_party = true,
+                    .tier = tmpl.tier,
+                    .curve = sc::ScaleCurve::Balanced,
+                }));
             const double aoe_eff =
                 static_cast<double>(aoe_dmg * pack) / std::max(1.0, static_cast<double>(st_dmg));
             ++perm_checks;
@@ -1858,30 +1872,32 @@ void WriteFullPermutationSweetSpotMatrix(const std::string& path)
                 const auto curve = static_cast<sc::ScaleCurve>(ci);
                 const sc::CombatStatBlock e =
                     ScaleEnemy(myria, 50, curve, 0, sc::kBossScalingTiered, false);
-                const auto phys = sc::ScaleAbilityDamage({
-                    .value = PartyAttackBase(ryu50.power, e.defense),
-                    .category = sc::AbilityScaleCategory::PhysicalAttack,
-                    .attacker = ryu50,
-                    .defender = e,
-                    .magic_int_scaling = slider == "magic_int_scaling" ? spct : 100,
-                    .skill_pwr_scaling = slider == "skill_pwr_scaling" ? spct : 100,
-                    .is_party = true,
-                    .is_boss = true,
-                    .tier = myria.tier,
-                    .curve = curve,
-                });
-                const auto mag = sc::ScaleAbilityDamage({
-                    .value = 126 + (ryu50.intelligence / 2),
-                    .category = sc::AbilityScaleCategory::MagicAttack,
-                    .attacker = ryu50,
-                    .defender = e,
-                    .magic_int_scaling = slider == "magic_int_scaling" ? spct : 100,
-                    .skill_pwr_scaling = slider == "skill_pwr_scaling" ? spct : 100,
-                    .is_party = true,
-                    .is_boss = true,
-                    .tier = myria.tier,
-                    .curve = curve,
-                });
+                const auto phys =
+                    sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
+                        .value = PartyAttackBase(ryu50.power, e.defense),
+                        .category = sc::AbilityScaleCategory::PhysicalAttack,
+                        .attacker = ryu50,
+                        .defender = e,
+                        .magic_int_scaling = slider == "magic_int_scaling" ? spct : 100,
+                        .skill_pwr_scaling = slider == "skill_pwr_scaling" ? spct : 100,
+                        .is_party = true,
+                        .is_boss = true,
+                        .tier = myria.tier,
+                        .curve = curve,
+                    }));
+                const auto mag =
+                    sc::ScalingSystem::ResolveOnce(sc::ScalingSystem::BuildAbilityPlan({
+                        .value = 126 + (ryu50.intelligence / 2),
+                        .category = sc::AbilityScaleCategory::MagicAttack,
+                        .attacker = ryu50,
+                        .defender = e,
+                        .magic_int_scaling = slider == "magic_int_scaling" ? spct : 100,
+                        .skill_pwr_scaling = slider == "skill_pwr_scaling" ? spct : 100,
+                        .is_party = true,
+                        .is_boss = true,
+                        .tier = myria.tier,
+                        .curve = curve,
+                    }));
                 ++perm_checks;
                 out << "slider_sweep,Ryu,Normal,Slider," << myria.name << ','
                     << static_cast<int>(myria.tier) << ",1," << kCurveNames[ci] << ",0,0," << slider
