@@ -6,208 +6,229 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **For Players**
+  - Redesigned Android touch controls with slim capsule shoulders (`L2`/`L1`, `R1`/`R2`), a compact
+    frosted top-center utility dock (menu, hide/show, radial wheel), slim bottom-center micro-capsules
+    (`FF`, `Sel`, `Start`), lifted D-Pad and face clusters so Cross never clips the bottom edge, a
+    four-arm D-Pad around a recessed pivot dish with no overlap artifact, and crisp vector PlayStation
+    face symbols.
+  - Added smooth touch control auto-dimming (`gameplay.touch_auto_dim`, default `true`), gently
+    dimming controls to 48% opacity after 3.5 seconds idle and restoring them on touch.
+  - Added five selectable enemy scaling formulas (`Classic`, `Balanced`, `Dynamic`, `Tactical`, and
+    `Overdrive`), an optional `cheats.overdrive_scaling` boost toggle (default `false`),
+    `cheats.enemy_pack_scaling` (`Off`, `Subtle +1`, `Balanced +2`, `Swarm +3`; default `Off`, random
+    normal encounters only), and `cheats.boss_scaling_mode` (`Native/Off`, `Level Matched`,
+    `Tiered Bosses`; default `Tiered Bosses` on `Modern`, `Hardcore`, and `Sandbox`).
+  - Added next-launch update staging (`Apply on next launch`), `Force Reinstall / Repair`,
+    `Verify Files`, release channels (`stable`, `beta`, `dev`), and a non-blocking four-choice
+    update prompt (`Update now`, `Apply on next launch`, `Skip this version`, `Later`) in both the
+    startup launcher and in-game Settings -> Updates.
+  - Added a non-blocking GitHub latest-release update banner to the Android launcher (tap to open
+    the verified release link, hold to dismiss).
+  - Expanded the built-in 8x12 pixel font (`game_font`) for Latin-1, Latin Extended-A/B (including
+    Vietnamese), Cyrillic (including Ukrainian, Belarusian, Serbian, and Macedonian), complete Greek,
+    smart quotes/guillemets, currency, and RPG symbols, with `.hex` and TTF/OTF fallback across all
+    13 locales.
+- **For Modders**
+  - Extended text export to generate modular translator-ready TOML files (`ui.toml`, `items.toml`,
+    `equipment.toml`, `abilities.toml`, `characters.toml`, `enemies.toml`, `masters.toml`,
+    `areas.toml`, `battle_messages.toml`, `dialogue/<area>.toml`, and `credits.toml`) with source
+    and control-code comments and strict TOML escaping, plus recursive hot-reload for
+    `localization/dialogue/*.toml`.
+  - Added pure-stdlib `tools/import_localization.py` to convert your own regional PS1/PSP discs or
+    PC-port text files (`US`/`UK`/`DE`/`FR`/`ES`/`IT`/`JP`/`ZH-CN`/`ZH-TW`) into deterministic
+    `bof3-locale-<lang>.pk4` packs with control-code parity checks.
+- **For Developers**
+  - Added `PendingUpdateManifest` (`pending_update.toml`) staging, validation, backup/rollback, and
+    startup bootstrap helpers plus `--check-update`, `--update-on-next-launch`, `--force-update`, and
+    `--update-channel=<stable|beta|dev>` CLI flags.
+  - Added `EnemyEncounterTier` (`Normal`, `ScriptedEvent`, `MiniBoss`, `MajorBoss`, `SuperBoss`),
+    the `kEncounterTierTable[56]` lookup table, `kEnemyLevelAnchor = 2.0`, and the standalone
+    `tools/sim_scaling.cpp` exhaustive simulator (25,200 scenarios across 12 levels, 7 party
+    archetypes including Kaiser, 5 tiers, 5 formulas, Overdrive toggle, and Dragon Trials `-5` to
+    `+16`).
+
+### Changed
+
+- **For Players**
+  - Made `video.area_atmospheres` opt-in (default `false`), refined filter/brightness isolation and
+    HDR handoff so FSR1/upscalers never run twice, and enabled `fast_run` at `125%` with `always_run`
+    in the `Modern` gameplay preset.
+  - Refined Android launcher spacing, stat-tile alignment, pill typography, and emblem elevation.
+  - Updated combat scaling to give Defense lower growth than Power across all tiers, cap player
+    bonuses hyperbolically, protect scripted fights (Dodai, Beyd, Nina) from scaling mutations, and
+    remove enemy spell triple-dipping and physical/breath double-dipping.
+
+### Fixed
+
+- **For Players**
+  - Fixed Dragon form AP upkeep subtracting AP twice (which could underflow `u16` and prevent
+    reverting) and running after turn-end AP regen instead of before it; AP regeneration is now
+    skipped while a party member is mid-revert.
+  - Fixed asymmetric black bars and notch gaps on Android by centering the game viewport edge-to-edge
+    across the full swapchain while keeping HUD overlays and touch controls inside safe insets.
+  - Fixed `TextLayer` vertical centering when shrinking long translations, proportional drop-shadow
+    alignment, and empty/zero-size clipping guards across dialogue boxes, battles, and menus.
+  - Fixed spell critical hit visual/audio feedback to trigger the proper battle effect sound and
+    effect allocation.
+  - Fixed extra enemy reinforcement spawning to enforce strict grid breathing room and visual
+    sprite separation, search retail formation slots before a tight 2.5-tile ring, and fall back
+    to smaller or different normal area companions (skipping rather than overlapping).
+
 ## [0.7.2] - 2026-12-23
 
 ### Fixed
 
-- Anchored `sim_start` and aligned the fractional motion-alpha tolerance in
-  `tests/runtime/engine_test.cpp` so `CheckPacedLoopHighHzUnlockForSmoothModes` and
-  `CheckPacedLoopSteamDeck60HzAnd90HzPacing` do not flake under ASan runner jitter.
-- Wrapped `std::array` range lookups in `std::span` in `src/ui/screens/hud_layout.cpp`,
-  `src/ui/screens/overlay.cpp`, `src/ui/screens/mod_theme.cpp`,
-  `src/platform/video/render_overrides.cpp`, and `src/ui/toolkit/game_font.cpp` for portable
-  `readability-qualified-auto` compliance across libstdc++, libc++, and MSVC STL.
-- Decomposed reinforcement placement and spell-crit helpers, added direct decomp includes, named
-  splitmix shift constants, and switched pass lookup to `std::ranges::any_of` in
-  `src/game/cheats/rewards.cpp` for clang-tidy compliance.
-- Split `CheckUnifiedEnemyStatExponents` and `CheckModernPresetCustomTransitions` in
-  `tests/runtime/engine_test_scaling.cpp` into focused helpers within the clang-tidy function-size
-  threshold.
+- **For Developers**
+  - Anchored `sim_start` and aligned the fractional motion-alpha tolerance in
+    `tests/runtime/engine_test.cpp` so paced-loop high-refresh and Steam Deck tests stay stable under
+    ASan runner jitter.
+  - Wrapped `std::array` range lookups in `std::span` across `hud_layout.cpp`, `overlay.cpp`,
+    `mod_theme.cpp`, `render_overrides.cpp`, and `game_font.cpp` for portable `clang-tidy`
+    compliance across libstdc++, libc++, and MSVC STL.
+  - Split reinforcement placement, spell-crit helpers, and scaling tests into smaller helpers with
+    direct includes, named splitmix constants, and `std::ranges::any_of` in `rewards.cpp` and
+    `engine_test_scaling.cpp`.
 
 ## [0.7.1] - 2026-12-23
 
 ### Fixed
 
-- Removed unused `kMenuOrderScaling` and `kMenuOrderSeventh` constants from
-  `src/ui/screens/settings_pages.cpp` that failed Clang, Emscripten, macOS, and Android `-Werror`
-  builds.
-- Replaced C++ `nullptr` with `NULL` in `tests/game/message_speed_test.c` for strict C17 GCC
-  compilation.
+- **For Developers**
+  - Removed unused `kMenuOrderScaling` and `kMenuOrderSeventh` constants in
+    `src/ui/screens/settings_pages.cpp` that broke Clang, Emscripten, macOS, and Android `-Werror`
+    builds.
+  - Replaced C++ `nullptr` with `NULL` in `tests/game/message_speed_test.c` for strict C17 GCC
+    compilation.
 
 ## [0.7.0] - 2026-12-23
 
 ### Added
 
-- Built the playable `bof3-enhanced` WebAssembly engine (`wasm-web` preset with static Emscripten
-  build, WebGL2/GLES2 and software fallback) replacing the shell stub, added a recursive disc folder
-  picker (`showDirectoryPicker`, `webkitdirectory`, and drag-and-drop folder import) with automatic
-  `Module.callMain` launch, added the `static-web-server` container image (`tools/web.Dockerfile`,
-  `make wasm-web-image`, and GHCR workflow), and installed `python3-yaml` in `web.Dockerfile`
-  (`#150`, `#152`, `#176`, `#177`).
-- Added `cheats.spell_crit_percent` (`Spell Crit Chance`, 1.5x damage, INT and opposed-INT scaling,
-  party edge, dedicated side-channel RNG, and crit feedback cues), defaulting to `10%` on `Modern`,
-  `Story`, `FastGrind`, and `Sandbox` and `0%` on `Vanilla` and `Hardcore` (`#189`).
-- Added multi-device widescreen detection (`platform::DetectWidescreenLayout` with
-  `WidescreenCategory` and `WidescreenFitMode` enums plus `constexpr` query methods), exact
-  safe-area clamping, PAR support, deadzone above `4:3`, centered pillarbox fit beyond
-  `kMaxWidescreenExtraCols`, and live HiDPI and display-scale refresh on resize/display events
-  (`#185`, `#187`).
-- Added linear view-space `SceneDepth` and `SceneDepthMidpoint` MRT targets (`R16_FLOAT` preferred
-  with fallbacks) and upgraded the shader stack with horizon-based GTAO and contact shadows,
-  depth-reconstructed normals and wet Fresnel sheen, exponential depth fog with new weather and
-  Oklab grades, Dual Kawase and Karis bloom, Khronos PBR Neutral tonemapping, tunable CAS sharpness,
-  HD-2D tilt-shift and bokeh DoF, depth-aware SMAA, and CMAA2 (`#173`).
-- Added `Time & Weather` and `Color & Surfaces` atmosphere resets, modern FX controls with curated
-  HD-2D Diorama, Thunderstorm, and Chrysm Sanctum scene presets, runtime GPU feature tier probing
-  and gating with a read-only status row, seven built-in area atmosphere presets (gated on
-  `!vanilla && environment_light` with live sync), a master penalty floor (`>= 1`), and faster
-  (`-1`) master lesson pace (`#174`, `#189`).
-- Added a negotiated Vulkan profile ladder (Vulkan 1.3 with anisotropy down to 1.0 baseline) with
-  depth clipping enabled across graphics pipelines, startup logging of negotiated API version and
-  flags, and linear sampler anisotropy gated on the negotiated device feature (`#180`, `#183`).
-- Added `video.decoupled_render` (`[display] decoupled_render`, `--decoupled-render`, locked off
-  under `--vanilla`) to render and present frames at the frame limit or display refresh rate
-  independently of Motion Smoothing while keeping PS1 simulation speed unchanged (`#151`).
-- Reworked gameplay RNG (`[cheats.battle] rng`: `original`, `modern`, `lucky`, `raw_modern`), rate
-  scaling (`escape_rate_mode` with smart pity and `escape_rate_percent`; `learn_rate_mode` with fast
-  pity and `learn_rate_percent`; `steal_rate_percent`), and non-linear progression
-  (`[cheats.scaling] scaling_curve` and `max_level` up to `255`) (`#153`).
-- Unified scaling across all 15 ability categories, combat items, equipment regen, field hazards,
-  rewards, economy prices, and adventure rates, adding signed Dragon Trial (`cheats.dragon_trial`,
-  `-5` to `+16`), post-battle recovery and cleanse, and encounter pack-size and reinforcement
-  scaling (`#170`, `#172`).
-- Added boot-time mod catalog refresh with explicit `core::StateMachine` catalog and pack state
-  machines plus a unified Browse/Installed Mods UI built on reusable filter and detail-card
-  components (`#146`, `#148`).
-- Added the `game_hq` (`Game HQ`) choice to `video.ui_font` (2x Scale2x/EPX edge-smoothed BOF3 pixel
-  glyphs) and optional drop-in custom modern TTF/OTF overrides (`ui.ttf`/`ui_bold.ttf` or `.otf`)
-  with `stbtt_InitFont` validation, Inter fallback, and hot reload.
-- Added exact 8-bucket PS1 ordering-table Z-layer tracking (`Backdrop` through `TopFade`) with
-  isolated `RGBA16F` per-page `GameUI` and `TopFade` compositing and the Dev Mode `layer` console
-  command; zero-frame-allocation SOA weather and depth-sorted particle subsystem (11 presets, 8
-  archetypes, Radiance Cascades spark light extraction, Luau hooks); true HDR swapchain output
-  (scRGB and HDR10 PQ with SDR fallback, tonemapping, and brightmap bloom); and `schema = 1`
-  shadow-casting, contact shadow, and water planar reflection controls.
-- Added Audio Studio DSP quality options under `[audio.output]` (Gaussian, cubic Hermite, or `sinc8`
-  interpolation; `hardware16` or `studio_float32` mixing/mastering with DC blocker and soft-knee
-  limiter; Mid/Side `stereo_width`; runtime-dispatched SSE2/AVX2/NEON/scalar DSP kernels).
-- Added rich ABI v2 `FeedbackEvent` metadata, data-driven multi-phase `HapticEnvelope` engine
-  (`schema = 1` TOML profiles, Android vibrator waveform seam, zero per-frame allocations),
-  elemental Radiance Cascades lighting impulses, single-surface Luau bindings (`events.on/off`,
-  `haptics.play`, `lighting.pulse`), and the `render.*` modding API with companion PBR texture
-  namespaces (`media/normals/`, `media/orm/`, `media/emissive/`) and hot reload.
-- Added Developer Mode tooling (`--dev-mode`: Profiler HUD `F10`, Developer Inspector `F11`,
-  upgraded Developer Console, and `docs/developer-mode.md`), connected 3x3 grand VR hall Dev Room
-  with minimap and extended testing hooks, runtime-dispatched SIMD kernels for VRAM/MPEG-1/texture
-  decoding, behind-occluder battle reveal (`display.battle_occlusion_reveal`), `Port_RingInset`
-  terrain overdraw margins, and super-ultrawide presets (`32_10`, `32_9`, up to 368 cols/side).
-- Expanded full-game localization (lifted limits, nested TOML tables, semantic game keys, live
-  hot-reload, and `tools/l10n_tool.py`), built-in 8x12 BOF3 pixel font, unblocked Enhanced Scripting
-  SDK (`schema = 1`, `api = 1`), unified modding/manifest/profile/settings/catalog schemas on
-  version `1`, and added optional 60fps opening movie pack discovery (`display.opening_movie`).
-- Added a Vulkan-first Android launcher with branded splash screens, HD splash emblem header,
-  edition and status pills, native ripple and gold focus-ring buttons, accessible touch targets, and
-  a universal SAF disc picker (depth-3 folders, multi-file sets, custom CUE+BIN, standalone
-  `.iso`/`.img`/`.bin`/`.bfs`, and ZIP archives with zip-slip validation and Redump US SHA-1
-  verification) (`#164`, `#175`).
+- **For Players**
+  - Built the playable `bof3-enhanced` WebAssembly engine (`wasm-web` preset, WebGL2/GLES2 and
+    software fallback) with a recursive disc folder picker (`showDirectoryPicker`,
+    `webkitdirectory`, and drag-and-drop) and automatic launch (`#150`, `#152`, `#176`, `#177`).
+  - Added `cheats.spell_crit_percent` (1.5x damage, INT and opposed-INT scaling, party edge,
+    dedicated side-channel RNG, and crit cues; default `10%` on `Modern`, `Story`, `FastGrind`, and
+    `Sandbox`, `0%` on `Vanilla` and `Hardcore`) (`#189`).
+  - Added multi-device widescreen detection (`platform::DetectWidescreenLayout`) with safe-area
+    clamping, PAR support, a deadzone above `4:3`, centered pillarbox fit beyond
+    `kMaxWidescreenExtraCols`, and live HiDPI refresh on resize (`#185`, `#187`).
+  - Upgraded lighting and post-processing with `SceneDepth` and `SceneDepthMidpoint` MRT targets,
+    GTAO and contact shadows, depth-reconstructed normals, wet Fresnel sheen, exponential depth fog,
+    Dual Kawase and Karis bloom, Khronos PBR Neutral tonemapping, tunable CAS sharpness, HD-2D
+    tilt-shift and bokeh DoF, depth-aware SMAA, and CMAA2 (`#173`).
+  - Added `Time & Weather` and `Color & Surfaces` atmosphere resets, HD-2D Diorama, Thunderstorm, and
+    Chrysm Sanctum scene presets, seven built-in area atmosphere presets (gated on
+    `!vanilla && environment_light`), a master penalty floor (`>= 1`), and faster (`-1`) master
+    lesson pace (`#174`, `#189`).
+  - Added `video.decoupled_render` to render and present at the frame limit or display refresh rate
+    while keeping PS1 simulation speed unchanged (`#151`).
+  - Reworked gameplay RNG (`original`, `modern`, `lucky`, `raw_modern`), smart escape/learn pity,
+    steal rate scaling, non-linear progression (`scaling_curve`, `max_level` up to `255`), signed
+    Dragon Trial (`-5` to `+16`), post-battle recovery and cleanse, and encounter pack-size and
+    reinforcement scaling (`#153`, `#170`, `#172`).
+  - Added the `game_hq` (`Game HQ`) 2x Scale2x/EPX font choice and drop-in custom TTF/OTF overrides
+    with Inter fallback and hot reload, plus an expanded full-game localization system and built-in
+    8x12 pixel font.
+  - Added Audio Studio DSP options (Gaussian, cubic Hermite, or `sinc8` interpolation; `hardware16`
+    or `studio_float32` mastering; Mid/Side `stereo_width`), true HDR swapchain output (scRGB/HDR10
+    PQ with SDR fallback), behind-occluder battle reveal, super-ultrawide presets (`32_10`, `32_9`),
+    optional 60fps opening movie pack discovery, and a connected 3x3 VR hall Dev Room.
+  - Added a Vulkan-first Android launcher with branded splash screens, HD emblem header, edition and
+    status pills, ripple and focus-ring buttons, larger touch targets, and universal SAF disc import
+    (folders, CUE+BIN, `.iso`/`.img`/`.bin`/`.bfs`, and guarded ZIP archives) (`#164`, `#175`).
+  - Added boot-time mod catalog refresh and a unified Browse/Installed Mods UI (`#146`, `#148`).
+- **For Modders**
+  - Added rich ABI v2 `FeedbackEvent` metadata, multi-phase `HapticEnvelope` TOML profiles,
+    elemental Radiance Cascades lighting impulses, `events.on/off`, `haptics.play`,
+    `lighting.pulse`, and `render.*` Luau APIs with companion PBR texture namespaces
+    (`media/normals/`, `media/orm/`, `media/emissive/`), unified `schema = 1` manifests/profiles, and
+    the unblocked Enhanced Scripting SDK.
+  - Added `tools/l10n_tool.py` and live localization hot-reload.
+- **For Developers**
+  - Added the negotiated Vulkan profile ladder (Vulkan 1.3 down to 1.0 baseline) with depth clipping
+    and startup API/feature logging (`#180`, `#183`).
+  - Added the `static-web-server` container image (`tools/web.Dockerfile`, `make wasm-web-image`,
+    and GHCR workflow) with `python3-yaml` installed.
+  - Added exact 8-bucket PS1 ordering-table Z-layer tracking (`Backdrop` through `TopFade`) with
+    isolated `RGBA16F` per-page compositing, SOA weather/particle subsystem, and Developer Mode
+    tooling (`--dev-mode`: Profiler HUD `F10`, Developer Inspector `F11`, Console, `layer` command,
+    `docs/developer-mode.md`).
 
 ### Changed
 
-- Updated `GameplayPreset::Modern` with sane QoL and scaling defaults: `max_level = 255`, all six
-  scaling sliders at `125%`, `monster_level_scaling = Close (-1)`, `leveling_speed = 150%`,
-  `message_speed = 2` (fast), `always_run = true`, `always_sort = true`, `master_learn_all = true`,
-  default walking `fast_run = false` at `100%`, and `vibration_strength = 75%` (`0%` on `Vanilla`)
-  (`#186`, `#189`).
-- Lowered enemy and boss combat scaling exponents by 10% (regular
-  `1.17 / 0.95 / 0.97 / 0.58 / 0.81`, boss `1.30 / 1.04 / 1.04 / 0.65 / 0.90`; EXP `2.00` and Zenny
-  `1.60` unchanged) and raised AP regen slightly (`kTurnRegenApBaseBp` `150U` to `225U`,
-  `kFieldRegenBaseApRate` `15U` to `20U`, `kFieldRegenBaseApFlat` `400U` to `550U`) (`#189`).
-- Kept **Crisp HD**, **2D HD**, and **2D HD+** scene presets clean with `environment_light = false`
-  and `ambient_particles = 0`, and applied clean Crisp HD scene defaults when selecting
-  `video.look_preset = modern_hd` (`#186`).
-- Changed the default Field Step Regen to Light (50%) (`#170`).
-- Reorganized the overlay into six tabs with maximum depth 2 (`Play`, `Gameplay`, `Display`,
-  `Audio`, `Controls`, `System`), placed Accessibility first under `System`, tucked custom update
-  URLs behind Advanced Sources, and expanded `radiance_cascades`, `soft_shadows`, and
-  `ambient_occlusion` to five levels (`off` to `ultra`) plus four-level intensity tiers (`off` to
-  `strong`) for atmosphere and post FX (`#178`).
-- Replaced the Android Java disc and theme stack with a C++23 disc core, C11 ABI, thin JNI bridge,
-  and declarative Material XML layouts compiled via `aapt2 link --java` (`#179`, `#182`).
-- Regenerated Steam icons, Windows `.ico`, macOS `.icns`, Steam capsules, and text-free library hero
-  from remastered HD masters, and added Android raster mipmaps, round icons, adaptive foreground
-  artwork, monochrome layer, TV banner, and splash emblem.
-- Improved battle reveal outlines with an 8-connected outer rim, a 1-texel inner contrast bevel, and
-  colorblind-friendly two-tone palettes for party and enemies (`#168`).
-- Replaced scattered turbo skip booleans with `HostSkipState` (`HostSkipMode`, `SkippedPageState`)
-  so invalid state combinations are impossible by construction (`#187`).
-- Quarantined SDL3 GPU video backend files under `src/platform/video/sdl/`, added shared
-  `quad_geometry.h` indexed weather particle rendering (33.3% less vertex upload), upgraded
-  `core::TaskPool` to Chase-Lev work stealing with `ParallelFor`, added SIMD SPU reverb dispatch,
-  consolidated cross-platform `tools/build_shaders.py` and `tools/doctor.cmake`, removed artificial
-  scaling caps while keeping ABI sentinel limits, improved Motion Smoothing (`SE(3)` camera SLERP
-  and VRR pacing), upgraded PGXP, polished the virtual touch gamepad and direct touch scrolling, and
-  removed dead codemod tooling while splitting monolithic test suites (`#145`, `#156`, `#181`).
-- Bumped `third_party/bof3-decomp` through `e8824ebd91` (`#4056`, `#4060`, `#4061`), unblocking
-  widescreen/rotated cell packet storage, widening cull margins, adding extended outer terrain ring
-  and scene record passes, and enabling dual-buffer `Area_CellUpload` (`#188`).
+- **For Players**
+  - Updated `GameplayPreset::Modern` defaults (`max_level = 255`, six scaling sliders at `125%`,
+    `monster_level_scaling = Close (-1)`, `leveling_speed = 150%`, `message_speed = 2`,
+    `always_run = true`, `always_sort = true`, `master_learn_all = true`, `fast_run = false` at
+    `100%`, `vibration_strength = 75%`; `0%` on `Vanilla`) (`#186`, `#189`).
+  - Lowered enemy and boss scaling exponents by 10% (regular `1.17 / 0.95 / 0.97 / 0.58 / 0.81`,
+    boss `1.30 / 1.04 / 1.04 / 0.65 / 0.90`; EXP `2.00` and Zenny `1.60` unchanged) and raised AP
+    regen slightly (`kTurnRegenApBaseBp` `150U` to `225U`, `kFieldRegenBaseApRate` `15U` to `20U`,
+    `kFieldRegenBaseApFlat` `400U` to `550U`) (`#189`).
+  - Kept **Crisp HD**, **2D HD**, and **2D HD+** clean (`environment_light = false`,
+    `ambient_particles = 0`), defaulted Field Step Regen to Light (50%), reorganized the overlay into
+    six tabs (`Play`, `Gameplay`, `Display`, `Audio`, `Controls`, `System`), expanded lighting/AO to
+    five levels (`off` to `ultra`) and FX to four levels (`off` to `strong`), and improved battle
+    reveal outlines with colorblind-friendly palettes (`#168`, `#170`, `#178`, `#186`).
+  - Regenerated Steam, Windows `.ico`, macOS `.icns`, and Android raster/adaptive/splash artwork
+    from HD masters.
+- **For Developers**
+  - Replaced the Android Java disc and theme stack with a C++23 disc core, C11 ABI, thin JNI bridge,
+    and Material XML layouts via `aapt2 link --java` (`#179`, `#182`).
+  - Replaced scattered turbo skip booleans with `HostSkipState` (`#187`), quarantined SDL3 GPU
+    backend files under `src/platform/video/sdl/`, added indexed `quad_geometry.h` particles (33.3%
+    less vertex upload), upgraded `core::TaskPool` to Chase-Lev work stealing, added SIMD SPU reverb
+    dispatch, consolidated `tools/build_shaders.py` and `tools/doctor.cmake`, improved Motion
+    Smoothing (`SE(3)` SLERP and VRR pacing), upgraded PGXP, polished the virtual touch gamepad, and
+    split monolithic test suites (`#145`, `#156`, `#181`).
+  - Bumped `third_party/bof3-decomp` through `e8824ebd91` (`#4056`, `#4060`, `#4061`) for
+    widescreen/rotated cell packet storage, wider cull margins, extended outer terrain rings, and
+    dual-buffer `Area_CellUpload` (`#188`).
 
 ### Fixed
 
-- Fixed black semi-transparent effects rendering by moving `isSemiTrans` before texture sampling,
-  excluding semi-transparent effects from `isSmartTerrain`, and enforcing STP-parity filtering so
-  `STP=0` and `STP=1` (including `0x8000` additive black) never blend or flip `outStp` (`#188`).
-- Fixed textured subtractive (`ABR=2`) effects inside isolated `GameUI` and `TopFade` overlay layers
-  by flushing on transitions and flattening prior populated pages before exact PS1 software
-  subtraction (`#188`).
-- Fixed rotating camera gaps, stutter, and effect detachment by scaling 3D perspective matching
-  limits during camera rotation, tracking 3D untextured world polygons, and reprojecting unmatched
-  3D vertices in Standard midpoint mode (`#188`).
-- Fixed frozen rendering during multi-VBlank Turbo/fast-forward by preserving dirty-page state
-  across `DisplayArea` flips, gating skip logic on `frame_replay.CanReplay()`, replaying dirty
-  displayed pages on present and pause, and clearing dirty state on reset and snapshot restore
-  (`#187`).
-- Fixed camp darkness and firefly particles forcing on when `environment_light = false` by gating
-  built-in area atmospheres on `!vanilla && environment_light` with live sync on setting changes
-  (`#189`).
-- Fixed reinforcement enemy spawn overlap by replacing hardcoded offsets with exact retail placement
-  (`origin`, `s_EncounterEnemyOffsets`, `scroll_dir` rotation, `s_EncounterSpawnOffsets` spiral,
-  outer rings, two-pass reach clearance against active enemies and party, walkability, and on-screen
-  checks) without force-spawning when no clear spot exists (`#189`).
-- Stabilized Steam Deck FPS, smooth/fluid interpolation (deferred lazy fractional rendering at exact
-  live alpha, continuous 60 Hz and 90 Hz pacing, relaxed camera-pair match threshold), and
-  fast-forward pacing with scoped off-screen VBlank skipping (`#171`).
-- Smoothed night spell lighting with bilinear plus cardinal-feathered emission filtering, continuous
-  weighted emission for translucent additive quads, luminance-gated HDR emissive boost, and
-  protection from ground detail sharpening and planar reflections (`#169`).
-- Expanded ultrawide cull margins, raised the `Port_RingInset` overdraw margin to 128 px, and
-  extended wide backdrop wing emission to opaque full-width horizontal strips (`#173`).
-- Fixed battle behind-occluder reveal false positives and page refreshes (`#149`), collapsible menu
-  reset UX (`#147`), swapped `yaw`/`roll` in `BuildCameraTransform`, widescreen camera-rotation edge
-  artifacts, Pocket Guide input bleed, touch gamepad init when other HUD elements are off, Android
-  lifecycle recovery, static `md4c` linking, Windows/macOS/Android/Linux ARM64 compiler errors,
-  release CI deduplication, and full-tree `clang-tidy 20.1.0` and `ruff` diagnostics (`#155`, `#157`
-  through `#161`, `#163`).
+- **For Players**
+  - Fixed black semi-transparent effects, textured subtractive (`ABR=2`) overlays inside `GameUI`
+    and `TopFade`, rotating camera gaps/stutter/effect detachment, and frozen frames during
+    multi-VBlank Turbo/fast-forward (`#187`, `#188`).
+  - Fixed camp darkness and fireflies forcing on when `environment_light = false` (`#189`).
+  - Fixed reinforcement enemy spawn overlap using exact retail placement and reach clearance without
+    force-spawning (`#189`).
+  - Stabilized Steam Deck FPS, smooth/fluid interpolation, fast-forward pacing, night spell
+    lighting, ultrawide cull margins (`Port_RingInset` 128 px), wide backdrop wing strips, battle
+    behind-occluder reveals, collapsible menu reset UX, camera `yaw`/`roll`, widescreen rotation
+    edges, Pocket Guide input bleed, touch gamepad init, and Android lifecycle recovery (`#149`,
+    `#155`, `#157` through `#161`, `#163`, `#169`, `#171`, `#173`).
+- **For Developers**
+  - Fixed static `md4c` linking, Windows/macOS/Android/Linux ARM64 compiler errors, release CI
+    deduplication, and full-tree `clang-tidy 20.1.0` and `ruff` diagnostics (`#155`, `#157` through
+    `#161`, `#163`).
 
 ### Removed
 
-- Removed desktop and Android OpenGL ES fallback modes (`RendererMode::OpenGLES`,
-  `ActiveRendererBackend::HardwareGLES`) and Android manifest `glEsVersion` declarations while
-  preserving the Emscripten browser WebGL2/GLES2 path (`#175`, `#180`).
+- **For Players**
+  - Removed desktop and Android OpenGL ES fallback modes and Android manifest `glEsVersion`
+    declarations while preserving the browser WebGL2/GLES2 path (`#175`, `#180`).
 
 ## [0.6.4] - 2026-12-21
 
 ### Added
 
 - Android **arm64-v8a** and **x86_64** APKs are now built and published with every release.
-- An expandable **Dev Room** overlay (requires Developer Mode) with cozy, room-scoped halls—Control,
-  World, Bestiary, Inventory and Training—covering live battle, actor, sprite, flag, asset and
+- An expandable **Dev Room** overlay (requires Developer Mode) with cozy, room-scoped halls (Control,
+  World, Bestiary, Inventory and Training) covering live battle, actor, sprite, flag, asset and
   diagnostics edits, party and inventory actions, and registered mod extensions.
 - A physical Dev Room reachable from any world map through a visible entrance beside the party's
   arrival point: a five-hall VR training room whose station pads open each hall, with mod-registered
   stations; stepping off and back onto the hub pad returns to the exact map position.
 - The Dev Room ignores assist locks and mod extension providers, rows and physical stations are
   unbounded; standard item stacks are given up to 255 and enemy HP edits reach 65,535.
-- **Leveling Speed** (`cheats.rewards.leveling_speed`, 50%–300%, default 150%; 100% is retail) is
+- **Leveling Speed** (`cheats.rewards.leveling_speed`, 50%-300%, default 150%; 100% is retail) is
   the single global EXP multiplier for all rewards, replacing the separate EXP Multiplier.
 - **Monster Level Scaling (Area)** (`cheats.scaling.monster_level_scaling`) uses party-level bands:
   **Off**, **Under** (`P - 2`), **Close** (`P - 1`, default), **Equal** (`P`), **Over** (`P + 2`)
@@ -240,7 +261,7 @@ All user-visible changes to the port. The format follows
 - A startup launcher (`bof3-launcher`) checks for and installs updates before the intro with
   backup/rollback, supports a configurable startup prompt, and preserves saves, mods and settings.
 - Release archives ship the launcher, desktop entry, icon set, and Steam library artwork (capsules,
-  grid, hero and logo). Fast Run speed is configurable from 100–200% (default 150%) and adjustable
+  grid, hero and logo). Fast Run speed is configurable from 100%-200% (default 150%) and adjustable
   from the radial **Fast Run** wedge.
 
 ### Changed
@@ -262,10 +283,10 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
-- **For Modders — Selectable 4x texture packs**: a `mods/` pack can set `textures = true` and ship
+- **For Modders: Selectable 4x texture packs**: a `mods/` pack can set `textures = true` and ship
   labeled `media/render/<width>x<height>-<fnv64>.png` overrides (optionally with a `profile`), with
   live enable/disable toggling. `--dump-textures` now writes `.json` metadata beside each capture.
-- **For Gamers — Display pacing and presets**
+- **For Players: Display pacing and presets**
   - Canonical nested settings schema (`schema_version = 2`) with `[display.*]`, `[audio.*]`,
     `[gameplay.*]`, `[cheats.*]`, `[controls.*]`, `[system.*]`, `[saves]`, `[mods]` and `[disc]`
     sections. Only canonical schema version 2 keys are accepted; an unreadable or invalid settings
@@ -273,7 +294,7 @@ All user-visible changes to the port. The format follows
     rejected without changing the pack.
   - Simplified Look Presets: **Vanilla**, **Enhanced**, **Smooth**, **Steam Deck**, **Modern HD**
     (4x rendering) and **Custom**. Only canonical preset names are accepted.
-  - **VSync** choice (`auto`, `off`, `on`) and **Frame Limit** (`vsync`, `adaptive`, `30`–`240`,
+  - **VSync** choice (`auto`, `off`, `on`) and **Frame Limit** (`vsync`, `adaptive`, `30`-`240`,
     `unlimited`; CLI `--frame-limit`), with best-ratio **Widescreen → Auto** selected by every look
     preset.
   - **Atmosphere** display page and scene presets: Vanilla, Crisp HD and HD-2D Warm are built by
@@ -323,7 +344,7 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
-- **For Gamers — Click-to-play setup and updates**
+- **For Players: Click-to-play setup and updates**
   - Redesigned in-window first-run disc picker with drag-and-drop highlighting, **Choose Disc
     Image…** and **Choose Folder…** buttons, manual path entry, remembered/recent and auto-detected
     locations, immediate USA-disc validation with plain errors and success feedback, controller/
@@ -338,7 +359,7 @@ All user-visible changes to the port. The format follows
     post-exit helper. CLI `--check-update` and `--download-update` remain for scripts.
   - One-line installers with in-place update and rollback, plus in-game Mod Store catalog browsing,
     installs, updates and removals over the shared background HTTP client.
-- **For Gamers — Dynamic UI and organization**
+- **For Players: Dynamic UI and organization**
   - Rebuilt overlay menus on a schema/registry-driven page system: six player-facing tabs (**Play,
     Gameplay, Display, Audio, Controls, System**), dynamic pages/rows/sections, deterministic
     ordering/visibility, global search with breadcrumbs and highlight, modified-only filters, reset
@@ -350,7 +371,7 @@ All user-visible changes to the port. The format follows
     visibility/enable conditions and deterministic search/cleanup when disabled.
   - Expanded the built-in Pocket Guide codex to 17 sections with markdown-aware headings, lists,
     tables and rules for built-in and local guides, plus a scrollable section sidebar.
-- **For Gamers — Audio, visuals and benchmarking**
+- **For Players: Audio, visuals and benchmarking**
   - Selectable fast-forward audio: pitch-preserving time stretch (default), pitch-shifted
     resampling, or mute (`Fast-Forward Audio`).
   - Local gameplay benchmarking and opt-in timing/audio tracing (`CORE_TRACE`).
@@ -385,21 +406,21 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
-- **For Gamers — Video & GPU**: present at the display's rate and offer Adaptive VSync; coalesce GPU
+- **For Players: Video & GPU**: present at the display's rate and offer Adaptive VSync; coalesce GPU
   idle waits, keep post pipelines warm and use O(1) LRU texcache eviction; cache FontAtlas advances,
   upload dirty sub-rects, O(L) FitText and reuse backend scratch.
-- **For Gamers — Visuals & Lighting**: redesigned linear-space GI/AO, world-anchored weather, Oklab
+- **For Players: Visuals & Lighting**: redesigned linear-space GI/AO, world-anchored weather, Oklab
   day/night and curated presets; polish GI/shadows, hybrid textures, weather, motion and pacing.
-- **For Gamers — Quality of life & Pocket Guide**: QoL suite, Pocket Guide, level-lock/steal fixes
+- **For Players: Quality of life & Pocket Guide**: QoL suite, Pocket Guide, level-lock/steal fixes
   and overlay-UX polish.
-- **For Developers — PhysFS VFS & logging**: PhysFS AssetSource VFS, image decode seam, spdlog
+- **For Developers: PhysFS VFS & logging**: PhysFS AssetSource VFS, image decode seam, spdlog
   backend, `--game-module` and `--allow-native-mods`.
-- **For Developers — IoC/mod API**: IoC hook ABI, strict Luau SDK and resilience hardening; hardened
+- **For Developers: IoC/mod API**: IoC hook ABI, strict Luau SDK and resilience hardening; hardened
   Luau storage/trampoline paths; callback allowlists, IRQ masks and resident pointer validation.
-- **For Developers — Loading, cache & rewind**: loading turbo-step, bounded LRU caches, UI scratch
+- **For Developers: Loading, cache & rewind**: loading turbo-step, bounded LRU caches, UI scratch
   arena and async LZ4 rewind; hardened async rewind ring buffer, fixed rewind UI/HUD/routing and
   added fuzz tests.
-- **For Developers — Android & platforms**: decomp unblock seams, platform/null backend isolation,
+- **For Developers: Android & platforms**: decomp unblock seams, platform/null backend isolation,
   slim Android Java and Classic audio/endian sync.
 
 ### Changed
@@ -442,11 +463,11 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
-- **For Gamers — Opt-in GitHub Mod Store**: Browse, install, update, and remove official `bof3-mods`
+- **For Players: Opt-in GitHub Mod Store**: Browse, install, update, and remove official `bof3-mods`
   `.pk4` packs directly from **Gameplay → Mods → Browse Official Mods (GitHub)** with zero network
   traffic on startup, strict HTTPS/host allowlist, and exact byte-size, SHA-256, and PK4 manifest
   verification.
-- **For Gamers — Cheats, Party Editor & Widescreen**: Added **Never Lose Fishing Lure**
+- **For Players: Cheats, Party Editor & Widescreen**: Added **Never Lose Fishing Lure**
   (`cheats.keep_fishing_lure`), organized **Cheats** into five collapsible categories
   (`Rewards & Multipliers`, `Battle & Combat`, `Skills, Steal & Masters`,
   `Exploration, Fishing & Shops`, and `Party Actions`), removed redundant Level 1 reset actions from
@@ -467,13 +488,13 @@ All user-visible changes to the port. The format follows
 
 ### Added
 
-- **For Gamers — Performance & Platforms**: Startup-dispatched SIMD software rendering
+- **For Players: Performance & Platforms**: Startup-dispatched SIMD software rendering
   (AVX-512BW/AVX2/SSE4.1/SSE2/NEON/Scalar), specialized rasterizer loops, and a **Performance**
-  preset with hardware auto-detection deliver up to 3.46x–4.32x faster low-end performance (plus 144
+  preset with hardware auto-detection deliver up to 3.46x-4.32x faster low-end performance (plus 144
   Hz / mismatched-refresh VSync pacing and Gamescope/SteamOS modal safety). Added 32-bit Windows x86
   MSVC support alongside Linux x64 and Windows x64, plus on-screen touch controls from
   `TouchPadController`.
-- **For Gamers — Visuals, Lighting & Resolution**: Monitor-native **Auto** defaults for Rendering
+- **For Players: Visuals, Lighting & Resolution**: Monitor-native **Auto** defaults for Rendering
   Resolution, Window Resolution (enumerating monitor modes and standard aspect ratios), Aspect
   Ratio, Widescreen, and optional HD Opening playback (keeping `--vanilla` strictly 1x / 4:3). Added
   opt-in **Radiance Cascades GI**, soft shadows, and outdoor lighting (OFF by default on Original),
@@ -481,12 +502,12 @@ All user-visible changes to the port. The format follows
   8x/16x texture scaling) with subpixel geometry precision (`video.precise_geometry`), automatic
   software fallback when Vulkan is unavailable, and auto-mounted local `pl_mpeg` 60 fps MPEG-1
   opening packs from `mods/`.
-- **For Gamers — UI & Title Parity**: Native PSX two-pass `GFX_LAYER_UI` **Settings** title choice
+- **For Players: UI & Title Parity**: Native PSX two-pass `GFX_LAYER_UI` **Settings** title choice
   matching New Game and Continue across fade-in, focus, circular wrap-around, SFX, and fade-out.
   Unified explicit **Select-to-Edit** navigation across all tabs, subviews, Party Editor, and mod
   settings (Confirm enters edit mode, Back reverts, browse Left/Right never mutates values), with
   unclipped footer layout.
-- **For Gamers — Gameplay & Quality of Life**: Per-ability escalating Examine learn pity, 4-attempt
+- **For Players: Gameplay & Quality of Life**: Per-ability escalating Examine learn pity, 4-attempt
   escalating Steal pity persisting across battles with per-slot reset, persistent **Always Sort**
   (`qol.always_sort`), per-character **Level Lock** (`cheats.level_lock`), **Free Skill Notes**
   (`cheats.free_skill_notes`), **Fish Multiplier** (`cheats.fish_multiplier`), Master Learn All and
@@ -494,17 +515,17 @@ All user-visible changes to the port. The format follows
   returning gear to the bag), Gameplay menu grouped into **Game Fixes**, **Quality of Life**, and
   **Cheats**, hold **L3** to fast-forward independently of **Tab**, 100x reward multiplier cap,
   fast-run toggle, and QoL info panel.
-- **For Gamers — Save & Recovery**: **Play → Save to Card** (and its radial action) settles walking,
+- **For Players: Save & Recovery**: **Play → Save to Card** (and its radial action) settles walking,
   transitions, and open field menus automatically, and during battles, cutscenes, shops, or on the
   world map writes an immediate suspend backup and queues the card save for the next safe field
   frame. Automatic crash backups recover cleanly after unexpected exits, and next-launch sanitized
   `<bundle>.share.zip` crash bundles exclude saves, memory cards, snapshots, and private paths.
-- **For Modders — Mod API v1 & Luau Scripting**: Isolated Luau 0.750 v1 packs with named game
+- **For Modders: Mod API v1 & Luau Scripting**: Isolated Luau 0.750 v1 packs with named game
   records, multi-file scripts, live settings, custom menu buttons, HUD drawing, development reload,
   load-stage hook registration, callback snapshotting, SHA-256 consent keys, verified local
   texture/sound/text replacement packs (`--asset-pack`), unified `*.pk4` discovery, and 7 gameplay
   script packs ported to Mod API v1 in `bof3-mods`. See the [mod API](docs/mod-api.md).
-- **For Developers — Architecture & Dependencies**: Retail game code loads as a separate shared
+- **For Developers: Architecture & Dependencies**: Retail game code loads as a separate shared
   module (`game.so`, `game.dylib`, or `game.dll`) built from pinned `bof3-decomp` `enhanced`
   (`42d3b76d36`, including PR #3810 battle-effect/Cyclone fixes and PR #3811 60-file playability and
   overlay table fixes). Aligned SDL3 to a direct `third_party/SDL` submodule (`release-3.4.22`),
