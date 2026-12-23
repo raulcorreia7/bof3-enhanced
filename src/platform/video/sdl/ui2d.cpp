@@ -125,6 +125,9 @@ SDL_GPUSampler* CreateSampler(SDL_GPUDevice* dev, SDL_GPUFilter filter)
     info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    // Keep 2D UI samplers crisp without anisotropic blur across screen-aligned quads.
+    info.enable_anisotropy = false;
+    info.max_anisotropy = 1.0F;
     SDL_GPUSampler* sampler = SDL_CreateGPUSampler(dev, &info);
     if (sampler == nullptr)
     {
