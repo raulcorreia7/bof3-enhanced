@@ -2347,7 +2347,10 @@ static int64_t HandleEscapeChanceHook(int64_t value, va_list context)
     return FilterEscapeChance(value, attempts);
 }
 
-static int32_t CombatantLevelFor(int slot) noexcept
+namespace
+{
+
+std::int32_t CombatantLevelFor(int slot) noexcept
 {
     if (!IsValidCombatant(slot))
     {
@@ -2355,60 +2358,115 @@ static int32_t CombatantLevelFor(int slot) noexcept
     }
     if (IsPartySlot(slot))
     {
-        return static_cast<int32_t>(g_Game.members[slot].chr.level);
+        return static_cast<std::int32_t>(g_Game.members[slot].chr.level);
     }
     const int enemy_slot = slot - BATTLE_PARTY_CHARACTERS_COUNT;
     return s_enemy_effective_level[enemy_slot] > 0 ? s_enemy_effective_level[enemy_slot]
                                                    : s_enemy_native_level[enemy_slot];
 }
 
-static int64_t HandleHitChanceHook(int64_t value, va_list context)
+struct HitHookContext
+{
+    int attacker = 0;
+    int defender = 0;
+    bool modern_rng = false;
+    bool lucky_rng = false;
+    bool scaling_active = false;
+};
+
+std::int64_t EvalEvadeHookValue(std::int64_t value, const HitHookContext& ctx,
+                                const Stats* atk_stats, const Stats* def_stats) noexcept
+{
+    const std::int64_t atk_agi =
+        atk_stats != nullptr ? static_cast<std::int64_t>(atk_stats->agility) : 0;
+    const std::int64_t def_agi =
+        def_stats != nullptr ? static_cast<std::int64_t>(def_stats->agility) : 0;
+    const std::int64_t atk_acc =
+        atk_stats != nullptr ? static_cast<std::int64_t>(atk_stats->accuracy) : sc::kPercent;
+    const std::int64_t evade_pct = sc::EvalPhysicalEvadeChancePct({
+        .raw_evasion = value,
+        .atk_agi = atk_agi,
+        .def_agi = def_agi,
+        .atk_accuracy = atk_acc,
+        .is_party_defender = IsPartySlot(ctx.defender),
+        .modern_rng = ctx.modern_rng,
+        .lucky_rng = ctx.lucky_rng,
+        .overdrive_scaling = OverdriveScalingActive(),
+    });
+    return evade_pct <= 0 ? -1 : (evade_pct - 1);
+}
+
+std::int64_t EvalStatusHookValue(std::int64_t value, const HitHookContext& ctx,
+                                 const Stats* atk_stats, const Stats* def_stats) noexcept
+{
+    const std::int64_t atk_int =
+        atk_stats != nullptr ? static_cast<std::int64_t>(atk_stats->intelligence) : 0;
+    const std::int64_t def_int =
+        def_stats != nullptr ? static_cast<std::int64_t>(def_stats->intelligence) : 0;
+    return sc::EvalStatusAbilityHitChancePct({
+        .base_hit_pct = value,
+        .atk_int = atk_int,
+        .def_int = def_int,
+        .resistance_pct = value <= 0 ? 0 : sc::kPercent,
+        .same_side_helpful = false,
+        .is_party_caster = IsPartySlot(ctx.attacker),
+        .modern_rng = ctx.modern_rng,
+        .lucky_rng = ctx.lucky_rng,
+    });
+}
+
+std::int64_t HandleHitChanceHook(std::int64_t value, va_list context)
 {
     const int attacker = va_arg(context, int);
     const int defender = va_arg(context, int);
-    const int is_evasion = va_arg(context, int);
-    const bool modern_rng = s_options.rng_mode == kRngModeModern;
-    const bool lucky_rng = s_options.rng_mode == kRngModeLucky;
-    const bool scaling_active = s_options.monster_level_scaling > sc::kAreaScalingOff ||
-                                s_options.world_tier != sc::kWorldTierNeutral ||
-                                s_options.skill_pwr_scaling != 0;
-    if (!modern_rng && !lucky_rng && !scaling_active)
+    const auto mode = static_cast<sc::HitChanceMode>(va_arg(context, int));
+    const HitHookContext ctx{
+        .attacker = attacker,
+        .defender = defender,
+        .modern_rng = s_options.rng_mode == kRngModeModern,
+        .lucky_rng = s_options.rng_mode == kRngModeLucky,
+        .scaling_active = s_options.monster_level_scaling > sc::kAreaScalingOff ||
+                          s_options.world_tier != sc::kWorldTierNeutral ||
+                          s_options.skill_pwr_scaling != 0,
+    };
+    if (!ctx.modern_rng && !ctx.lucky_rng && !ctx.scaling_active)
     {
         return value;
     }
     const Stats* const atk_stats = BattlerStatsFor(attacker);
     const Stats* const def_stats = BattlerStatsFor(defender);
-    const int64_t atk_agi = atk_stats != nullptr ? static_cast<int64_t>(atk_stats->agility) : 0;
-    const int64_t def_agi = def_stats != nullptr ? static_cast<int64_t>(def_stats->agility) : 0;
-    const int64_t atk_acc =
-        atk_stats != nullptr ? static_cast<int64_t>(atk_stats->accuracy) : sc::kPercent;
-    const int64_t def_eva = def_stats != nullptr ? static_cast<int64_t>(def_stats->evasion) : 0;
-    if (is_evasion == 0)
+    switch (mode)
     {
+    case sc::HitChanceMode::PhysicalOnEnemy:
         return sc::EvalPhysicalHitChancePct({
             .raw_accuracy = value,
-            .atk_agi = atk_agi,
-            .def_agi = def_agi,
-            .def_evasion = def_eva,
+            .atk_agi = atk_stats != nullptr ? static_cast<std::int64_t>(atk_stats->agility) : 0,
+            .def_agi = def_stats != nullptr ? static_cast<std::int64_t>(def_stats->agility) : 0,
+            .def_evasion = def_stats != nullptr ? static_cast<std::int64_t>(def_stats->evasion) : 0,
             .atk_level = CombatantLevelFor(attacker),
             .def_level = CombatantLevelFor(defender),
             .is_party_attacker = IsPartySlot(attacker),
-            .modern_rng = modern_rng,
-            .lucky_rng = lucky_rng,
+            .modern_rng = ctx.modern_rng,
+            .lucky_rng = ctx.lucky_rng,
         });
+    case sc::HitChanceMode::EvadeOnParty:
+        return EvalEvadeHookValue(value, ctx, atk_stats, def_stats);
+    case sc::HitChanceMode::Revive:
+        return sc::EvalReviveHitChancePct({
+            .raw_hit_pct = value,
+            .is_party_target = IsPartySlot(defender),
+            .modern_rng = ctx.modern_rng,
+            .lucky_rng = ctx.lucky_rng,
+            .scaling_active = ctx.scaling_active,
+        });
+    case sc::HitChanceMode::StatusOrAbility:
+        return EvalStatusHookValue(value, ctx, atk_stats, def_stats);
+    default:
+        return value;
     }
-    const int64_t evade_pct = sc::EvalPhysicalEvadeChancePct({
-        .raw_evasion = value,
-        .atk_agi = atk_agi,
-        .def_agi = def_agi,
-        .atk_accuracy = atk_acc,
-        .is_party_defender = IsPartySlot(defender),
-        .modern_rng = modern_rng,
-        .lucky_rng = lucky_rng,
-        .overdrive_scaling = OverdriveScalingActive(),
-    });
-    return evade_pct <= 0 ? -1 : (evade_pct - 1);
 }
+
+} // namespace
 
 static int64_t HandleLevelUpHook(int64_t value, va_list context)
 {

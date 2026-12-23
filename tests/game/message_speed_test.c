@@ -1531,6 +1531,10 @@ static int TestReworkedRatesRngAndCurves(void)
     CHECK(Filter(HOOK_CRIT_CHANCE, 10, 3, 0) == 10);
     CHECK(Filter(HOOK_HIT_CHANCE, 90, 0, 3, 0) == 99);
     CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 13);
+    CHECK(Filter(HOOK_HIT_CHANCE, 75, 0, 1, 2) == 100);
+    CHECK(Filter(HOOK_HIT_CHANCE, 0, 0, 3, 3) == 0);
+    CHECK(Filter(HOOK_HIT_CHANCE, 70, 0, 3, 3) >= 35);
+    CHECK(Filter(HOOK_HIT_CHANCE, 70, 0, 3, 3) <= 95);
 
     // Lucky (Generous) automatic fast pity & bonuses
     Rewards_ResetRuntime();
@@ -1562,6 +1566,7 @@ static int TestReworkedRatesRngAndCurves(void)
     CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 10);
     CHECK(Filter(HOOK_HIT_CHANCE, 90, 0, 3, 0) == 90);
     CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 10);
+    CHECK(Filter(HOOK_HIT_CHANCE, 75, 0, 1, 2) == 75);
 
     // Numeric rate percentages & clamping (<=255 for learn hook!)
     options.rng_mode = 0;
