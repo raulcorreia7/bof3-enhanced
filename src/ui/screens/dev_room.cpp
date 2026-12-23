@@ -1,6 +1,7 @@
 #include "ui/screens/dev_room.h"
 
 #include "base/build_info.h"
+#include "base/geometry.h"
 #include "base/strings.h"
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
@@ -16,6 +17,7 @@
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
+#include <SDL3/SDL_events.h>
 
 #include <algorithm>
 #include <array>
@@ -3409,6 +3411,255 @@ void DrawDevRoomMode(OverlayState& ov)
     }
     ui::DrawDevRoom(ui::Canvas(ov.active_backend, CurrentFrame(ov)), ov.dev_room, ActiveDevice(ov),
                     ov.bindings, ActiveTheme(ov));
+}
+
+namespace
+{
+constexpr float kNpcBoxMaxWidthPx = 680.0F;
+constexpr float kNpcBoxMinWidthPx = 300.0F;
+constexpr float kNpcBoxMarginPx = 22.0F;
+constexpr float kNpcBoxPadPx = 14.0F;
+constexpr float kNpcNameplateHeightPx = 24.0F;
+constexpr float kNpcNameplatePadPx = 12.0F;
+constexpr float kNpcNameplateOffsetYPx = 12.0F;
+constexpr float kNpcGreetingFontPx = 14.0F;
+constexpr float kNpcNameFontPx = 13.0F;
+constexpr float kNpcChoiceFontPx = 13.0F;
+constexpr float kNpcRowHeightPx = 22.0F;
+constexpr float kNpcSectionGapPx = 10.0F;
+constexpr float kNpcGreetingHeightPx = 26.0F;
+constexpr float kNpcGreetingTopOffsetPx = 4.0F;
+constexpr float kNpcBorderOuterPx = 2.0F;
+constexpr float kNpcBorderInnerPx = 1.5F;
+constexpr float kNpcCornerRadiusPx = 6.0F;
+constexpr float kNpcChoiceHighlightInsetPx = 4.0F;
+constexpr float kNpcDouble = 2.0F;
+constexpr std::size_t kNpcResultBufCap = 128U;
+
+constexpr Color4 kNpcGradTop{0.08F, 0.19F, 0.46F, 0.94F};
+constexpr Color4 kNpcGradBottom{0.03F, 0.08F, 0.24F, 0.96F};
+constexpr Color4 kNpcBorderDark{0.08F, 0.12F, 0.22F, 0.98F};
+constexpr Color4 kNpcBorderSilver{0.84F, 0.89F, 0.97F, 1.0F};
+constexpr Color4 kNpcBorderBevel{0.46F, 0.60F, 0.84F, 0.95F};
+constexpr Color4 kNpcNameplateBg{0.10F, 0.23F, 0.54F, 0.98F};
+constexpr Color4 kNpcNameGold{0.98F, 0.86F, 0.46F, 1.0F};
+constexpr Color4 kNpcChoiceActiveBg{0.28F, 0.48F, 0.86F, 0.42F};
+
+[[nodiscard]] bool IsNpcConfirmEvent(const SDL_Event& event) noexcept
+{
+    if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
+    {
+        return event.key.key == SDLK_RETURN || event.key.key == SDLK_SPACE ||
+               event.key.key == SDLK_Z;
+    }
+    return event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+           event.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH;
+}
+
+[[nodiscard]] bool IsNpcCancelEvent(const SDL_Event& event) noexcept
+{
+    if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
+    {
+        return event.key.key == SDLK_ESCAPE || event.key.key == SDLK_X ||
+               event.key.key == SDLK_BACKSPACE;
+    }
+    return event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+           event.gbutton.button == SDL_GAMEPAD_BUTTON_EAST;
+}
+
+[[nodiscard]] int KeyVerticalStep(SDL_Keycode key) noexcept
+{
+    if (key == SDLK_UP || key == SDLK_W)
+    {
+        return -1;
+    }
+    if (key == SDLK_DOWN || key == SDLK_S)
+    {
+        return 1;
+    }
+    return 0;
+}
+
+[[nodiscard]] int GamepadVerticalStep(std::uint8_t button) noexcept
+{
+    if (button == SDL_GAMEPAD_BUTTON_DPAD_UP)
+    {
+        return -1;
+    }
+    if (button == SDL_GAMEPAD_BUTTON_DPAD_DOWN)
+    {
+        return 1;
+    }
+    return 0;
+}
+
+[[nodiscard]] int NpcVerticalStep(const SDL_Event& event) noexcept
+{
+    if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
+    {
+        return KeyVerticalStep(event.key.key);
+    }
+    if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+    {
+        return GamepadVerticalStep(event.gbutton.button);
+    }
+    return 0;
+}
+
+void InvokeActiveNpcChoice(OverlayState& ov, const runtime::DevRoom& svc)
+{
+    ui::DevRoomNpcDialogState& st = ov.dev_room.npc_dialog;
+    if (svc.invoke_npc_choice == nullptr || st.dialog.choice_count <= 0)
+    {
+        st.open = false;
+        return;
+    }
+    char result_buf[kNpcResultBufCap] = {};
+    const bool ok =
+        svc.invoke_npc_choice(st.dialog.npc_index, st.cursor, result_buf, sizeof(result_buf));
+    st.open = false;
+    if (result_buf[0] != '\0')
+    {
+        PushToast(ov, result_buf, ok ? ActiveTheme(ov).accent : ActiveTheme(ov).danger);
+    }
+}
+
+void DrawJrpgDialogFrame(const ui::Canvas& c, const core::Rect& box)
+{
+    const Color32 top = ui::Color(kNpcGradTop, 1.0F);
+    const Color32 bot = ui::Color(kNpcGradBottom, 1.0F);
+    c.FillMultiColor(box, top, top, bot, bot);
+    c.Border(box, ui::Color(kNpcBorderDark, 1.0F), c.Px(kNpcBorderOuterPx), 0.0F);
+    c.Border(box.Inset(c.Px(kNpcBorderOuterPx)), ui::Color(kNpcBorderSilver, 1.0F),
+             c.Px(kNpcBorderInnerPx), 0.0F);
+    c.Border(box.Inset(c.Px(kNpcBorderOuterPx + kNpcBorderInnerPx)),
+             ui::Color(kNpcBorderBevel, 1.0F), c.Px(1.0F), 0.0F);
+}
+
+void DrawNpcNameplate(const ui::Canvas& c, const core::Rect& box,
+                      const runtime::DevRoomNpcDialog& dlg)
+{
+    const std::string plate_text =
+        dlg.role[0] != '\0' ? std::format("{}  ·  {}", dlg.name, dlg.role) : std::string(dlg.name);
+    const float font = c.Px(kNpcNameFontPx);
+    const float pad_x = c.Px(kNpcNameplatePadPx);
+    const float plate_h = c.Px(kNpcNameplateHeightPx);
+    const float plate_w = c.Measure(plate_text, font, true).x + (pad_x * kNpcDouble);
+    const float x0 = box.x0 + c.Px(kNpcBoxPadPx);
+    const float y0 = box.y0 - c.Px(kNpcNameplateOffsetYPx);
+    const core::Rect plate{x0, y0, std::min(x0 + plate_w, box.x1 - c.Px(kNpcBoxPadPx)),
+                           y0 + plate_h};
+    c.Fill(plate, ui::Color(kNpcNameplateBg, 1.0F), c.Px(kNpcCornerRadiusPx));
+    c.Border(plate, ui::Color(kNpcBorderSilver, 1.0F), c.Px(kNpcBorderInnerPx),
+             c.Px(kNpcCornerRadiusPx));
+    const std::string fitted = c.Fit(plate_text, font, plate.W() - (pad_x * kNpcDouble), true);
+    c.Text({plate.x0 + pad_x, plate.y0 + ((plate.H() - font) * kHalf)}, font,
+           ui::Color(kNpcNameGold, 1.0F), fitted, true, true);
+}
+} // namespace
+
+[[nodiscard]] bool TryOpenNearbyNpcDialog(OverlayState& ov, const runtime::DevRoom& svc,
+                                          const SDL_Event& event)
+{
+    if (!IsNpcConfirmEvent(event) || svc.nearby_npc_dialog == nullptr)
+    {
+        return false;
+    }
+    runtime::DevRoomNpcDialog dlg{};
+    if (!svc.nearby_npc_dialog(dlg) || !dlg.active)
+    {
+        return false;
+    }
+    ui::DevRoomNpcDialogState& st = ov.dev_room.npc_dialog;
+    st.open = true;
+    st.cursor = 0;
+    st.feedback.clear();
+    st.dialog = dlg;
+    return true;
+}
+
+bool HandleDevRoomNpcDialogEvent(OverlayState& ov, const SDL_Event& event)
+{
+    if (ov.mode != OverlayMode::Hidden || ov.cfg.game == nullptr || ov.cfg.settings == nullptr ||
+        !ov.cfg.settings->developer_mode)
+    {
+        ov.dev_room.npc_dialog.open = false;
+        return false;
+    }
+    const runtime::DevRoom& svc = ov.cfg.game->dev_room;
+    ui::DevRoomNpcDialogState& st = ov.dev_room.npc_dialog;
+    if (!st.open)
+    {
+        return TryOpenNearbyNpcDialog(ov, svc, event);
+    }
+    if (IsNpcCancelEvent(event))
+    {
+        st.open = false;
+        return true;
+    }
+    if (const int step = NpcVerticalStep(event); step != 0 && st.dialog.choice_count > 0)
+    {
+        st.cursor = (st.cursor + step + st.dialog.choice_count) % st.dialog.choice_count;
+        return true;
+    }
+    if (IsNpcConfirmEvent(event))
+    {
+        InvokeActiveNpcChoice(ov, svc);
+        return true;
+    }
+    return false;
+}
+
+void DrawDevRoomNpcDialog(OverlayState& ov, const ui::UIFrame& frame, const ui::UITheme& ui_theme)
+{
+    (void)ui_theme;
+    const ui::DevRoomNpcDialogState& st = ov.dev_room.npc_dialog;
+    if (!st.open || ov.mode != OverlayMode::Hidden || ov.active_backend == nullptr)
+    {
+        return;
+    }
+    const ui::Canvas c(ov.active_backend, frame);
+    const core::Rect safe = frame.Safe();
+    const float pad = c.Px(kNpcBoxPadPx);
+    const float margin = c.Px(kNpcBoxMarginPx);
+    const float row_h = c.Px(kNpcRowHeightPx);
+    const float width =
+        std::min(c.Px(kNpcBoxMaxWidthPx),
+                 std::max(c.Px(kNpcBoxMinWidthPx), safe.W() - (margin * kNpcDouble)));
+    const int rows = std::max(0, std::min(st.dialog.choice_count, runtime::kDevRoomMaxNpcChoices));
+    const float height = (pad * kNpcDouble) + c.Px(kNpcGreetingHeightPx) + c.Px(kNpcSectionGapPx) +
+                         (static_cast<float>(rows) * row_h);
+    const float x0 = safe.x0 + ((safe.W() - width) * kHalf);
+    const float y1 = safe.y1 - margin;
+    const core::Rect box{x0, y1 - height, x0 + width, y1};
+
+    DrawJrpgDialogFrame(c, box);
+    DrawNpcNameplate(c, box, st.dialog);
+    const float inner_x = box.x0 + pad;
+    const float inner_w = box.W() - (pad * kNpcDouble);
+    const float greet_font = c.Px(kNpcGreetingFontPx);
+    const std::string greeting = c.Fit(st.dialog.greeting, greet_font, inner_w, false);
+    c.Text({inner_x, box.y0 + pad + c.Px(kNpcGreetingTopOffsetPx)}, greet_font,
+           ui::Color(ui::kTextPrimary, 1.0F), greeting, false, true);
+
+    const float choice_font = c.Px(kNpcChoiceFontPx);
+    float cy = box.y0 + pad + c.Px(kNpcGreetingHeightPx) + c.Px(kNpcSectionGapPx);
+    for (int i = 0; i < rows; ++i)
+    {
+        const bool active = i == st.cursor;
+        if (active)
+        {
+            const core::Rect hl{inner_x - c.Px(kNpcChoiceHighlightInsetPx), cy,
+                                box.x1 - pad + c.Px(kNpcChoiceHighlightInsetPx), cy + row_h};
+            c.Fill(hl, ui::Color(kNpcChoiceActiveBg, 1.0F), c.Px(kNpcChoiceHighlightInsetPx));
+        }
+        const std::string label =
+            std::format("{} {}", active ? ">" : " ", st.dialog.choice_labels[i]);
+        c.Text({inner_x, cy + ((row_h - choice_font) * kHalf)}, choice_font,
+               ui::Color(active ? kNpcNameGold : ui::kTextPrimary, 1.0F), label, active, true);
+        cy += row_h;
+    }
+    c.Note(ui::ProbeKind::Region, "dev-room-npc-dialog", box);
 }
 
 } // namespace ui::detail

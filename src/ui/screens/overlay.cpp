@@ -515,8 +515,9 @@ void OnSDLEvent(OverlayState& ov, const SDL_Event& event)
         return;
     }
     if (HandleConsoleToggleKey(ov, event) || HandleDevRoomToggleKey(ov, event) ||
-        HandleDevHUDToggleKey(ov, event) || HandleDevRoomQuickJumpKey(ov, event) ||
-        event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED)
+        HandleDevHUDToggleKey(ov, event) || ui::detail::HandleDevRoomNpcDialogEvent(ov, event) ||
+        HandleDevRoomQuickJumpKey(ov, event) || event.type == SDL_EVENT_GAMEPAD_ADDED ||
+        event.type == SDL_EVENT_GAMEPAD_REMOVED)
     {
         return;
     }
@@ -753,6 +754,7 @@ void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false,
     DrawHUDScene(ui::Canvas(ov.active_backend, frame),
                  BuildHUDScene(ov, st, ui_theme, in_rewind ? &rewind : nullptr,
                                has_panel ? &panel : nullptr, has_dev_hud ? &dev_hud : nullptr));
+    ui::detail::DrawDevRoomNpcDialog(ov, frame, ui_theme);
     ui::detail::DrawUpdatePromptBanner(ov, frame, ui_theme);
     DrawDevOverlays(ov, frame, ui_theme);
     if (in_rewind && !suppress_rewind_input)
