@@ -1837,7 +1837,57 @@ void CheckGameplayPresets()
             .ceiling = sc::kApCostCeiling,
             .curve_mult = 1.05,
         });
+        CHECK(econ_plan.economy_curve_mult == 1.05);
+        CHECK(econ_plan.curve_edge_mult == 1.0);
         CHECK(sc::ScalingSystem::ResolveOnce(econ_plan) == 53);
+
+        // Separate difficulty_bonus_mult slot (zero aliasing with crit_mult) and pure double
+        // ratios in BuildRewardPlan / BuildEnemyStatPlan / BuildAbilityPlan.
+        sc::RewardScaleRequest rew_req{};
+        rew_req.kind = sc::RewardKind::EnemyExp;
+        rew_req.value = 100;
+        rew_req.base_level = 10;
+        rew_req.effective_level = 20;
+        rew_req.world_tier = 2;
+        rew_req.is_boss = true;
+        rew_req.tier = sc::EnemyEncounterTier::MajorBoss;
+        rew_req.boss_scaling_mode = sc::kBossScalingTiered;
+        rew_req.curve = sc::ScaleCurve::Balanced;
+        const sc::ScalingPlan rew_plan = sc::ScalingSystem::BuildRewardPlan(rew_req);
+        CHECK(rew_plan.difficulty_bonus_mult > 1.0);
+        CHECK(rew_plan.crit_mult == 1.0);
+        CHECK(sc::ScalingSystem::ResolveOnce(rew_plan) > 100);
+
+        sc::EnemyStatScaleRequest stat_req{};
+        stat_req.value = 1000;
+        stat_req.kind = sc::EnemyStatKind::Hp;
+        stat_req.base_level = 10;
+        stat_req.effective_level = 20;
+        stat_req.world_tier = 2;
+        stat_req.is_boss = true;
+        stat_req.tier = sc::EnemyEncounterTier::MajorBoss;
+        stat_req.boss_scaling_mode = sc::kBossScalingTiered;
+        stat_req.curve = sc::ScaleCurve::Tactical;
+        const sc::ScalingPlan stat_plan = sc::ScalingSystem::BuildEnemyStatPlan(stat_req);
+        CHECK(stat_plan.base_tier_mult > 1.0);
+        CHECK(stat_plan.boss_pressure_mult > 1.0);
+        CHECK(sc::ScalingSystem::ResolveOnce(stat_plan) > 1000);
+
+        // Pure single-pass rounding on BuildAbilityPlan (zero integer quantization before
+        // chaining WithElemental / WithCrit).
+        sc::AbilityScaleRequest mag_req{};
+        mag_req.value = 10;
+        mag_req.category = sc::AbilityScaleCategory::MagicAttack;
+        mag_req.is_party = true;
+        mag_req.attacker = {.power = 50, .defense = 40, .agility = 40, .intelligence = 120};
+        mag_req.defender = {.power = 40, .defense = 40, .agility = 40, .intelligence = 80};
+        mag_req.magic_int_scaling = 125;
+        mag_req.curve = sc::ScaleCurve::Balanced;
+        const sc::ScalingPlan mag_plan =
+            sc::ScalingSystem::BuildAbilityPlan(mag_req).WithElemental(1.25).WithCrit(1.50);
+        CHECK(mag_plan.stat_ratio_mult > 1.0);
+        CHECK(mag_plan.curve_edge_mult > 1.0);
+        CHECK(sc::ScalingSystem::ResolveOnce(mag_plan) > 10);
     }
 
     CheckUnboundCheatsAndCustomPresets();
