@@ -214,6 +214,10 @@ void RefreshLiveMetrics(OverlayState& ov, std::uint64_t now_ns)
 
 const platform::TouchPadController* ActiveTouchPad(const OverlayState& ov) noexcept
 {
+    if (ov.mode != OverlayMode::Hidden || ov.update_prompt.IsVisible())
+    {
+        return nullptr;
+    }
     return ov.cfg.input != nullptr ? ov.cfg.input->TouchPad() : nullptr;
 }
 

@@ -74,7 +74,7 @@ class TouchPadController
 {
 public:
     static constexpr std::size_t kMaxFingers = 10U;
-    static constexpr float kDefaultOpacity = 0.65F;
+    static constexpr float kDefaultOpacity = 0.55F;
 
     void Configure(const TouchLayoutInput& in) noexcept;
     [[nodiscard]] bool FingerDown(std::uint64_t id, core::Vec2 position) noexcept;

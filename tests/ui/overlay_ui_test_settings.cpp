@@ -2241,6 +2241,74 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
     gui.End();
 }
 
+void CheckTouchAutoHidePresetPillsAndMasterPreview()
+{
+    // 1. Safe-area clamping on TouchLayout::Place with notch/cutout insets.
+    const core::Insets safe{.left = 44.0F, .top = 12.0F, .right = 44.0F, .bottom = 24.0F};
+    const platform::TouchLayout layout =
+        platform::TouchLayout::Place({.size = {1280.0F, 720.0F}, .safe = safe, .shortcuts = true});
+    for (std::size_t i = 0U; i < platform::kTouchControlCount; ++i)
+    {
+        const core::Rect& r = layout.rects[i];
+        CHECK(r.x0 >= safe.left && r.y0 >= safe.top);
+        CHECK(r.x1 <= 1280.0F - safe.right && r.y1 <= 720.0F - safe.bottom);
+    }
+
+    // 2. Touch controls auto-hide whenever any overlay screen or update banner is active.
+    Settings settings{};
+    OverlayController controller;
+    OverlayConfig cfg{};
+    cfg.settings = &settings;
+    cfg.offscreen = true;
+    controller.Install(cfg);
+    OverlayState& ov = controller.State();
+    ov.mode = OverlayMode::Hidden;
+    CHECK(ui::detail::ResolveOverlayScreenState(ov) == OverlayScreenState::Playing);
+    for (const OverlayMode mode : {OverlayMode::MainMenu, OverlayMode::Radial, OverlayMode::Console,
+                                   OverlayMode::PocketGuide, OverlayMode::DevRoom,
+                                   OverlayMode::QuickPause, OverlayMode::RewindBar})
+    {
+        ov.mode = mode;
+        CHECK(ui::detail::ResolveOverlayScreenState(ov) != OverlayScreenState::Playing);
+    }
+    ov.mode = OverlayMode::Hidden;
+
+    // 3. Active Preset Summary Pills on Display, Gameplay, and Audio root pages.
+    ui::MenuContext ctx = MakeTestMenuContext(ov, settings);
+    const ui::PageRegistry reg = ui::detail::BuildOverlayPageRegistry(ov, ctx);
+    for (const auto& [page_id, pill_id] :
+         std::array<std::pair<std::string_view, std::string_view>, 3>{{
+             {"gameplay", "gameplay.preset_pill"},
+             {"display", "display.preset_pill"},
+             {"audio", "audio.preset_pill"},
+         }})
+    {
+        const ui::BuiltPage built = reg.BuildPage(page_id, ctx);
+        const auto it = std::ranges::find(built.rows, pill_id, &ui::Row::id);
+        CHECK(it != built.rows.end() && !it->badges.empty());
+    }
+    ApplyAudioPreset(settings, static_cast<int>(AudioPreset::WideCinema));
+    CHECK(ui::detail::ActivePresetSummaryLabel("audio.preset", settings) == "Wide Cinema");
+    const ui::BuiltPage disp = reg.BuildPage("display", ctx);
+    const auto reset_disp = std::ranges::find(disp.rows, "action:reset_display", &ui::Row::id);
+    CHECK(reset_disp != disp.rows.end() && !reset_disp->badges.empty() &&
+          reset_disp->badges.front() == "Page");
+
+    // 4. Master 0-floor stat delta & next-skill preview.
+    const ui::detail::MasterGrowthPreview bunyan_start =
+        ui::detail::FormatMasterGrowthPreview(0, 10, 10);
+    CHECK(bunyan_start.stat_deltas.contains("PWR +2"));
+    CHECK(bunyan_start.stat_deltas.contains("INT +0"));
+    CHECK(bunyan_start.next_skill == "Next skill in 3 lv");
+    const ui::detail::MasterGrowthPreview bunyan_done =
+        ui::detail::FormatMasterGrowthPreview(0, 20, 10);
+    CHECK(bunyan_done.next_skill == "All learned");
+    const ui::detail::MasterGrowthPreview bais = ui::detail::FormatMasterGrowthPreview(11, 10, 5);
+    CHECK(bais.next_skill == "No skills (stat only)");
+    CHECK(ui::detail::FormatMasterGrowthPreview(-1, 10, 5).stat_deltas.empty());
+    controller.Close();
+}
+
 void TestDevUpdateModMenusUXRework()
 {
     Settings settings{};
@@ -2255,6 +2323,7 @@ void TestDevUpdateModMenusUXRework()
     CheckUpdatePromptDevRoomAndHudUXRework(ov);
     controller.Close();
     CheckModsAndStoreUXRework();
+    CheckTouchAutoHidePresetPillsAndMasterPreview();
 }
 
 } // namespace runtime::test

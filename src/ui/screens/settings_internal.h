@@ -58,6 +58,17 @@ void BuildModStorePage(ui::PageBuilder& builder, ui::MenuContext& context);
 void BuildSearchPage(ui::PageBuilder& builder, ui::MenuContext& context);
 
 [[nodiscard]] bool HasPartyEditor(const runtime::OverlayState& ov) noexcept;
+
+struct MasterGrowthPreview
+{
+    std::string stat_deltas;
+    std::string next_skill;
+};
+
+[[nodiscard]] MasterGrowthPreview FormatMasterGrowthPreview(int master_id, int current_level,
+                                                            int master_since_level);
+[[nodiscard]] std::string ActivePresetSummaryLabel(std::string_view setting_id,
+                                                   const runtime::Settings& settings);
 [[nodiscard]] bool CanManageMods(const runtime::OverlayState& ov) noexcept;
 void PollModStore(runtime::OverlayState& ov);
 [[nodiscard]] ::ui::ViewState ResolveModStoreState(const runtime::OverlayState& ov) noexcept;
