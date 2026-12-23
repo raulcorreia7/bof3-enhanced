@@ -327,6 +327,24 @@ void SetWidescreenExtraCols(int extra_cols);
 void SetWidescreenMode(int extra_cols, bool automatic);
 void KeepWidescreenOverscan(bool enabled);
 void MarkWidescreenWorld(std::uint64_t vblank);
+
+struct WidescreenLayout
+{
+    int extra_cols = 0;
+    float effective_aspect = 0.0F;
+    float rendered_aspect = 0.0F;
+    bool can_auto_fill = false;
+    bool is_widescreen = false;
+    bool is_ultrawide = false;
+    bool is_portrait = false;
+    bool aspect_clamped = false;
+
+    [[nodiscard]] constexpr bool operator==(const WidescreenLayout&) const noexcept = default;
+};
+
+[[nodiscard]] WidescreenLayout DetectWidescreenLayout(int drawable_w, int drawable_h,
+                                                      PresentRect safe_area, float base_aspect,
+                                                      float pixel_aspect_ratio = 1.0F) noexcept;
 [[nodiscard]] int ResolveWidescreenExtraCols(int width, int height, float base_aspect) noexcept;
 [[nodiscard]] int GetWidescreenExtraCols();
 void SetPresentLinearFilter(bool linear);
