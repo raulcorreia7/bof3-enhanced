@@ -25,6 +25,8 @@ struct Strings
     std::string available_detail = "Download and install it now, or keep playing and update later.";
     std::string failed_title = "The update did not finish";
     std::string update_now = "Update now";
+    std::string apply_on_next_launch = "Apply on next launch";
+    std::string skip_version = "Skip this version";
     std::string try_again = "Try Again";
     std::string later = "Later";
     std::string play_now = "Play Now";

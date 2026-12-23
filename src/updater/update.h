@@ -20,6 +20,7 @@ namespace runtime
 inline constexpr std::string_view kDefaultUpdateRepository = "raulcorreia7/bof3-enhanced";
 inline constexpr std::string_view kDefaultUpdateChannel = "stable";
 inline constexpr std::string_view kDefaultUpdateTarget = "auto";
+inline constexpr std::string_view kPendingUpdateFileName = "pending_update.toml";
 inline constexpr std::string_view kUpdateReleaseAPIUrl =
     "https://api.github.com/repos/raulcorreia7/bof3-enhanced/releases/latest";
 inline constexpr std::string_view kUpdateReleaseDownloadBase =
@@ -89,6 +90,7 @@ struct UpdateDownload
 {
     bool ok = false;
     std::filesystem::path path;
+    std::string archive_sha256;
     std::string message;
 };
 
@@ -99,8 +101,40 @@ struct UpdateStaged
     std::filesystem::path work_dir;
     std::filesystem::path archive_path;
     std::filesystem::path payload_dir;
+    std::string archive_sha256;
     std::string message;
 };
+
+struct PendingUpdateManifest
+{
+    std::string version;
+    std::string tag;
+    std::filesystem::path staging_dir;
+    std::filesystem::path backup_dir;
+    std::string archive_sha256;
+    bool apply_on_next_launch = false;
+    bool forced = false;
+    std::string channel = std::string(kDefaultUpdateChannel);
+};
+
+enum class PendingApplyStatus : std::uint8_t
+{
+    None = 0,
+    Applied,
+    Scheduled,
+    InvalidCleaned,
+    Failed,
+};
+
+struct PendingApplyResult
+{
+    PendingApplyStatus status = PendingApplyStatus::None;
+    std::string version;
+    std::string message;
+};
+
+using PendingScheduleFn =
+    std::function<bool(const PendingUpdateManifest& manifest, std::string& error_out)>;
 
 struct UpdateExtractResult
 {
@@ -189,10 +223,44 @@ struct UpdateApplyResult
                                                         const std::filesystem::path& dest_dir);
 
 /// Download, verify and extract an update into one fresh unique folder under `work_root`.
+/// When `force_update` is true, re-downloads and SHA-256 verifies even when latest == current.
 [[nodiscard]] UpdateStaged StageUpdate(const UpdateCheck& check,
                                        const std::filesystem::path& work_root,
                                        const UpdateFetchFn& fetch = {},
-                                       const UpdateProgressFn& progress = {});
+                                       const UpdateProgressFn& progress = {},
+                                       bool force_update = false);
+
+/// Returns true for supported release channels (stable, beta, dev, and legacy prerelease).
+[[nodiscard]] bool IsValidUpdateChannel(std::string_view channel) noexcept;
+
+/// Path to pending_update.toml inside `data_dir`.
+[[nodiscard]] std::filesystem::path PendingUpdatePath(const std::filesystem::path& data_dir);
+
+/// Atomically persist a validated pending next-launch update manifest to `data_dir`.
+[[nodiscard]] bool WritePendingUpdate(const std::filesystem::path& data_dir,
+                                      const PendingUpdateManifest& manifest,
+                                      std::string& error_out);
+
+/// Load pending_update.toml from `data_dir`. Returns false when missing or malformed.
+[[nodiscard]] bool ReadPendingUpdate(const std::filesystem::path& data_dir,
+                                     PendingUpdateManifest& out, std::string& error_out);
+
+/// Remove pending_update.toml from `data_dir` if present.
+[[nodiscard]] bool ClearPendingUpdate(const std::filesystem::path& data_dir,
+                                      std::string* error_out = nullptr) noexcept;
+
+/// Validate pending update manifest fields, staging/backup isolation, and executable integrity.
+[[nodiscard]] bool ValidatePendingUpdate(const PendingUpdateManifest& manifest,
+                                         const std::filesystem::path& install_dir,
+                                         std::string& error_out);
+
+/// Check for pending_update.toml at startup, validate staging integrity, and apply or schedule
+/// the atomic swap. On validation failure, cleans up invalid staging, restores backup if needed,
+/// and clears the marker file.
+[[nodiscard]] PendingApplyResult
+ApplyPendingUpdateIfPresent(const std::filesystem::path& data_dir,
+                            const std::filesystem::path& install_dir,
+                            const PendingScheduleFn& schedule_fn = {});
 
 /// Normalized install and sibling staging/backup paths. The sibling paths stay outside the
 /// install folder even when install_dir carries a trailing separator.

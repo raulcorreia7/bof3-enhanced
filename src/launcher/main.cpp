@@ -5,6 +5,7 @@
 #include "launcher/state.h"
 #include "launcher/ui/card.h"
 #include "launcher/ui/window.h"
+#include "platform/window/update_process.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/theme.h"
 #include "updater/update.h"
@@ -91,6 +92,89 @@ int RunUpdateDownload(const Invocation& invocation, std::string_view command,
     return 0;
 }
 
+bool ShouldStageUpdate(const runtime::UpdateCheck& check, bool force) noexcept
+{
+    if (check.update_available)
+    {
+        return true;
+    }
+    return force && runtime::CompareVersions(check.latest_version, check.current_version) == 0;
+}
+
+int PersistPendingStageManifest(const Invocation& invocation, std::string_view command,
+                                const runtime::UpdateCheck& check,
+                                const runtime::UpdateDirectories& layout,
+                                const std::filesystem::path& data_root,
+                                const std::string& archive_sha256)
+{
+    const runtime::PendingUpdateManifest manifest{
+        .version = check.latest_version,
+        .tag = check.tag,
+        .staging_dir = layout.staging_dir,
+        .backup_dir = layout.backup_dir,
+        .archive_sha256 = archive_sha256,
+        .apply_on_next_launch = true,
+        .forced = invocation.settings.force_update,
+        .channel = invocation.settings.channel,
+    };
+    std::string write_error;
+    if (!runtime::WritePendingUpdate(data_root, manifest, write_error))
+    {
+        core::RemoveDirectoryQuietly(layout.staging_dir);
+        std::fprintf(stderr, "%.*s: %s\n", static_cast<int>(command.size()), command.data(),
+                     write_error.c_str());
+        return 1;
+    }
+    std::printf("%.*s: staged %s for next launch\n", static_cast<int>(command.size()),
+                command.data(), check.latest_version.c_str());
+    return 0;
+}
+
+int RunStageNextLaunch(const Invocation& invocation, std::string_view command,
+                       const runtime::UpdateCheck& check, const runtime::UpdateFetchFn& fetch)
+{
+    const bool force = invocation.settings.force_update;
+    if (!ShouldStageUpdate(check, force))
+    {
+        std::printf("%.*s: already up to date (%s)\n", static_cast<int>(command.size()),
+                    command.data(), check.current_version.c_str());
+        return 0;
+    }
+    const std::filesystem::path data_root = invocation.settings_file.parent_path();
+    std::string temp_error;
+    const std::filesystem::path temp_root =
+        platform::ResolveWritableUpdateTempRoot(data_root, &temp_error);
+    if (temp_root.empty())
+    {
+        std::fprintf(stderr, "%.*s: %s\n", static_cast<int>(command.size()), command.data(),
+                     temp_error.c_str());
+        return 1;
+    }
+    const runtime::UpdateStaged staged = runtime::StageUpdate(check, temp_root, fetch, {}, force);
+    if (!staged.ok)
+    {
+        std::fprintf(stderr, "%.*s: %s\n", static_cast<int>(command.size()), command.data(),
+                     staged.message.c_str());
+        return 1;
+    }
+    const runtime::UpdateDirectories layout =
+        runtime::ResolveUpdateDirectories(invocation.install_dir);
+    const runtime::UpdateApplyResult prepared = runtime::PrepareStagedUpdate(
+        layout.install_dir, staged.payload_dir, layout.staging_dir, layout.backup_dir);
+    if (!staged.work_dir.empty())
+    {
+        core::RemoveDirectoryQuietly(staged.work_dir);
+    }
+    if (!prepared.ok)
+    {
+        std::fprintf(stderr, "%.*s: %s\n", static_cast<int>(command.size()), command.data(),
+                     prepared.message.c_str());
+        return 1;
+    }
+    return PersistPendingStageManifest(invocation, command, check, layout, data_root,
+                                       staged.archive_sha256);
+}
+
 int RunUpdateCli(const Invocation& invocation, std::string_view command)
 {
     const runtime::UpdateSourceConfig config = invocation.settings.SourceConfig();
@@ -111,6 +195,10 @@ int RunUpdateCli(const Invocation& invocation, std::string_view command)
                      command.data(), check.error.c_str());
         return 1;
     }
+    if (invocation.update_on_next_launch_cli)
+    {
+        return RunStageNextLaunch(invocation, command, check, fetch);
+    }
     if (!invocation.download_update_cli)
     {
         return PrintUpdateStatus(command, check);
@@ -125,6 +213,12 @@ bool ExecuteAction(CardAction action, UpdateSession& session)
     case CardAction::UpdateNow:
         session.StartUpdate();
         return false;
+    case CardAction::ApplyOnNextLaunch:
+        session.ApplyOnNextLaunch();
+        return false;
+    case CardAction::SkipVersion:
+        session.SkipVersion();
+        return true;
     case CardAction::TryAgain:
         session.Retry();
         return false;
@@ -438,9 +532,36 @@ private:
     std::chrono::steady_clock::time_point m_started{};
 };
 
+bool ApplyPendingStartupUpdate(const Invocation& invocation)
+{
+    const std::filesystem::path data_root = invocation.settings_file.parent_path();
+    runtime::PendingScheduleFn schedule_fn;
+#if CORE_PLATFORM_WINDOWS
+    schedule_fn = [&invocation, &data_root](const runtime::PendingUpdateManifest& manifest,
+                                            std::string& error_out)
+    {
+        return platform::ScheduleSelfUpdate(invocation.install_dir, manifest.staging_dir,
+                                            manifest.backup_dir, invocation.game_executable,
+                                            invocation.launcher_executable, {}, data_root,
+                                            invocation.game_args, &error_out);
+    };
+#endif
+    const runtime::PendingApplyResult result =
+        runtime::ApplyPendingUpdateIfPresent(data_root, invocation.install_dir, schedule_fn);
+    if (result.status != runtime::PendingApplyStatus::None && !result.message.empty())
+    {
+        std::fprintf(stderr, "bof3-launcher: %s\n", result.message.c_str());
+    }
+    return result.status == runtime::PendingApplyStatus::Scheduled;
+}
+
 int RunLauncher(const Invocation& invocation)
 {
-    if (!invocation.settings.check_automatically)
+    if (ApplyPendingStartupUpdate(invocation))
+    {
+        return 0;
+    }
+    if (!invocation.settings.check_automatically && !invocation.settings.force_update)
     {
         return LaunchGame(invocation);
     }
@@ -456,10 +577,16 @@ int Main(int argc, char** argv)
         return core::RunUpdateHelper(argc, argv);
     }
     const Invocation invocation = ParseInvocation(argc, argv);
+    if (!invocation.cli_error.empty())
+    {
+        std::fprintf(stderr, "bof3-launcher: %s\n", invocation.cli_error.c_str());
+        return 2;
+    }
     const std::string command = argc > 0 && argv != nullptr && argv[0] != nullptr
                                     ? std::filesystem::path(argv[0]).stem().string()
                                     : std::string("bof3-launcher");
-    if (invocation.check_update_cli || invocation.download_update_cli)
+    if (invocation.check_update_cli || invocation.download_update_cli ||
+        invocation.update_on_next_launch_cli)
     {
         return RunUpdateCli(invocation, command);
     }

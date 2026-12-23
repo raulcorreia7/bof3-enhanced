@@ -36,6 +36,7 @@
 #include "ui/screens/menu.h"
 #include "ui/screens/pocket_guide.h"
 #include "ui/screens/settings_internal.h"
+#include "ui/screens/update_prompt.h"
 #include "ui/screens/views.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/canvas.h"
@@ -509,6 +510,10 @@ void OnSDLEvent(OverlayState& ov, const SDL_Event& event)
         }
         return;
     }
+    if (ui::detail::HandleUpdatePromptEvent(ov, event))
+    {
+        return;
+    }
     if (HandleConsoleToggleKey(ov, event) || HandleDevRoomToggleKey(ov, event) ||
         HandleDevHUDToggleKey(ov, event) || HandleDevRoomQuickJumpKey(ov, event) ||
         event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED)
@@ -748,6 +753,7 @@ void DrawGameOverlays(OverlayState& ov, bool suppress_rewind_input = false,
     DrawHUDScene(ui::Canvas(ov.active_backend, frame),
                  BuildHUDScene(ov, st, ui_theme, in_rewind ? &rewind : nullptr,
                                has_panel ? &panel : nullptr, has_dev_hud ? &dev_hud : nullptr));
+    ui::detail::DrawUpdatePromptBanner(ov, frame, ui_theme);
     DrawDevOverlays(ov, frame, ui_theme);
     if (in_rewind && !suppress_rewind_input)
     {
@@ -1884,6 +1890,7 @@ void OverlayController::AfterVBlank(const RouterOutput& router, bool presented,
     OverlayState& ov = *m_state;
     ov.last_game_pad = router.game_pad;
     ui::detail::PollModStore(ov);
+    ui::detail::PollUpdatePrompt(ov);
     HandleOverlayHotkeys(ov, router);
     SyncDevRoomRequests(ov);
     if (ov.ff_polled_this_tick)

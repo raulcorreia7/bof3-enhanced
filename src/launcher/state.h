@@ -33,6 +33,8 @@ enum class CardAction : std::uint8_t
 {
     None = 0,
     UpdateNow,
+    ApplyOnNextLaunch,
+    SkipVersion,
     TryAgain,
     Later,
 };

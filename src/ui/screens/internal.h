@@ -16,6 +16,7 @@
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
 #include "ui/screens/pocket_guide.h"
+#include "ui/screens/update_prompt.h"
 #include "ui/screens/views.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/skin_atlas.h"
@@ -220,6 +221,7 @@ struct OverlayState
     std::uint32_t last_xruns = 0U;
     std::uint64_t xrun_until_ns = 0U;
     std::uint16_t last_game_pad = 0;
+    ui::detail::UpdatePromptState update_prompt;
 };
 
 } // namespace runtime
