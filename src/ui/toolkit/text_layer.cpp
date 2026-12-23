@@ -10,6 +10,7 @@
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/game_font.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <string>
@@ -17,6 +18,52 @@
 
 namespace runtime
 {
+namespace
+{
+constexpr float kDefaultCellHeight = 12.0F;
+constexpr float kHalf = 0.5F;
+
+void RenderRun(const ui::Canvas& canvas, const ui::Rect& game_rect, float sx, float sy,
+               std::string_view text, int run_x, int run_y, int run_width, int run_height,
+               int palette)
+{
+    if (text.empty() || run_width <= 0 || run_height <= 0)
+    {
+        return;
+    }
+    const float base_font = static_cast<float>(run_height) * sy;
+    const float max_width = static_cast<float>(run_width) * sx;
+    if (base_font <= 0.0F || max_width <= 0.0F)
+    {
+        return;
+    }
+    const auto measured = canvas.MeasureGameTextFallback(text, base_font, false);
+    if (measured.x <= 0.0F)
+    {
+        return;
+    }
+    float draw_font = base_font;
+    if (measured.x > max_width)
+    {
+        draw_font *= max_width / measured.x;
+    }
+    if (draw_font <= 0.0F)
+    {
+        return;
+    }
+    const float draw_x = std::floor(game_rect.x0 + (static_cast<float>(run_x) * sx));
+    const float base_y = game_rect.y0 + (static_cast<float>(run_y) * sy);
+    const float draw_y = std::floor(base_y + ((base_font - draw_font) * kHalf));
+    const float shadow_off =
+        std::max(1.0F, std::floor(draw_font / static_cast<float>(ui::kGamePixelGlyphHeight)));
+    const ui::Color32 shadow = ui::Color(ui::GameTextShadowColor());
+    const ui::Color32 fg = ui::Color(ui::GameTextPaletteColor(palette));
+    canvas.GameTextFallback({draw_x + shadow_off, draw_y + shadow_off}, draw_font, shadow, text,
+                            false);
+    canvas.GameTextFallback({draw_x, draw_y}, draw_font, fg, text, false);
+}
+} // namespace
+
 bool TextLayer::Contains(std::string_view prefix) const
 {
     return m_owner.localization.ContainsPrefix(prefix);
@@ -49,8 +96,8 @@ runtime::TextCluster TextLayer::MeasureNext(std::string_view text) const
         }
         end = after;
     }
-    const auto size =
-        m_owner.active_backend->MeasureGameTextFallback(text.substr(0, end), 12.0F, false);
+    const auto size = m_owner.active_backend->MeasureGameTextFallback(text.substr(0, end),
+                                                                      kDefaultCellHeight, false);
     return {end, static_cast<int>(std::ceil(size.x)), cp == U' ' || cp >= U'\u2e80'};
 }
 
@@ -72,7 +119,7 @@ bool TextLayer::Draw(std::string_view text, int x, int y, int width, int height,
 
 void TextLayer::Render()
 {
-    if (m_runs.empty() || m_owner.cfg.machine == nullptr)
+    if (m_runs.empty() || m_owner.cfg.machine == nullptr || m_owner.active_backend == nullptr)
     {
         return;
     }
@@ -93,20 +140,8 @@ void TextLayer::Render()
     const ui::Canvas canvas(m_owner.active_backend, frame, nullptr, ui::Layer::Background);
     for (const auto& run : m_runs)
     {
-        const auto x = frame.game.x0 + (static_cast<float>(run.x) * sx);
-        const auto y = frame.game.y0 + (static_cast<float>(run.y) * sy);
-        float font = static_cast<float>(run.height) * sy;
-        const auto measured = canvas.MeasureGameTextFallback(run.text, font, false);
-        const auto width = static_cast<float>(run.width) * sx;
-        if (measured.x > width)
-        {
-            font *= width / measured.x;
-        }
-        const ui::Color32 shadow = ui::Color(ui::GameTextShadowColor());
-        const ui::Color32 fg = ui::Color(ui::GameTextPaletteColor(run.palette));
-        canvas.GameTextFallback({std::floor(x + sx), std::floor(y + sy)}, font, shadow, run.text,
-                                false);
-        canvas.GameTextFallback({std::floor(x), std::floor(y)}, font, fg, run.text, false);
+        RenderRun(canvas, frame.game, sx, sy, run.text, run.x, run.y, run.width, run.height,
+                  run.palette);
     }
 }
 }

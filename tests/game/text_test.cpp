@@ -100,10 +100,14 @@ TEST_CASE("text: decode codec and controls")
     CHECK_FALSE(bof3::DecodeText(TextForm::Resource, std::span(kMessage).first(2)).has_value());
     CHECK_FALSE(bof3::DecodeText(TextForm::Resource, std::span(kMessage).first(3)).has_value());
     CHECK(bof3::SameTextControls("A{PAGE}B{END}", "X{PAGE}Y{END}"));
+    CHECK(bof3::SameTextControls("{PAGE}{END}", "{PAGE}{END}"));
     CHECK_FALSE(bof3::SameTextControls("{PAGE}{END}", "{END}{PAGE}"));
     CHECK_FALSE(bof3::SameTextControls("{COLOR:05}", "{COLOR:04}"));
     CHECK_FALSE(bof3::SameTextControls("", "}"));
     CHECK_FALSE(bof3::SameTextControls("", "{"));
+    CHECK(bof3::HasBalancedControls("Hello {WAIT}{COLOR:02}Ryu{END}"));
+    CHECK_FALSE(bof3::HasBalancedControls("Hello {WAIT"));
+    CHECK(bof3::FormatControlMarkers("A{WAIT}B{NL}{END}") == "{WAIT} {NL} {END}");
     constexpr std::array<std::uint8_t, 5> kTitle{0x82, 0x60, '%', 's', 0};
     CHECK(bof3::DecodeText(TextForm::SaveTitle, kTitle) == "A{ARG}{END}");
     constexpr std::array<std::uint8_t, 3> kName{0x5d, 0, 0};
@@ -135,6 +139,18 @@ TEST_CASE("text: export inventory and guards")
     const std::string content(data->begin(), data->end());
     CHECK(content.contains(R"("slus-00422.bin.temp.emi.0.dialogue.0" = "A{COLOR:00}{END}")"));
     CHECK(content.contains("# 1 aliases 0"));
+    const auto modular = core::ReadFileBytes(root / "out/dialogue/temp.toml");
+    CHECK(modular.has_value());
+    if (modular)
+    {
+        const std::string mod_text(modular->begin(), modular->end());
+        CHECK(mod_text.contains("[game.dialogue.temp]"));
+        CHECK(mod_text.contains("# source: A{COLOR:00}{END}"));
+        CHECK(mod_text.contains("# controls: {COLOR:00} {END}"));
+    }
+    CHECK(fs::exists(root / "out/ui.toml", ec));
+    CHECK(fs::exists(root / "out/masters.toml", ec));
+    CHECK(fs::exists(root / "out/areas.toml", ec));
     CHECK_FALSE(bof3::ExportText(disc, catalog, root / "out", report));
     CHECK_FALSE(bof3::ExportText(disc, catalog, root / "output.pk4", report));
     CHECK(fs::create_directory(root / ".git", ec));
