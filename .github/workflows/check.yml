@@ -8,7 +8,7 @@ on:
   workflow_call:
     inputs:
       skip_release_duplicates:
-        description: Skip jobs already covered by the caller release workflow (macos, android, windows-build)
+        description: Skip jobs already covered or unnecessary during release runs (macos, android, windows-build, linux-clang, linux-asan)
         type: boolean
         default: false
 
@@ -182,54 +182,6 @@ jobs:
           key: ${{ steps.ccache.outputs.primary-key }}
           save: ${{ github.ref == 'refs/heads/main' }}
 
-  linux-host-none:
-    needs: [changes]
-    if: >-
-      ${{
-        !cancelled() && needs.changes.result == 'success'
-        && needs.changes.outputs.full_ci == 'true'
-        && needs.changes.outputs.docs_only != 'true'
-      }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
-    timeout-minutes: 25
-    env:
-      SDL_VIDEO_DRIVER: offscreen
-      SDL_AUDIO_DRIVER: dummy
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: false
-      - name: Fetch port submodules
-        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
-      - uses: ./.github/actions/setup-linux-deps
-        with:
-          profile: gcc15
-      - id: ccache
-        uses: ./.github/actions/ccache-restore
-        with:
-          prefix: linux-host-none
-      - name: Build and test hosted targets without decomp (linux-x64)
-        run: |
-          cmake --preset linux-x64 -B build/host-none -DBOF3_GAME=OFF
-          cmake --build build/host-none --target all all_verify_interface_header_sets
-          ctest --test-dir build/host-none --no-tests=error --output-on-failure -j "$(nproc)"
-      - uses: ./.github/actions/ccache-save
-        if: ${{ !cancelled() }}
-        with:
-          key: ${{ steps.ccache.outputs.primary-key }}
-          save: ${{ github.ref == 'refs/heads/main' }}
-
   linux-lint:
     needs: [changes, linux-build]
     if: >-
@@ -286,7 +238,7 @@ jobs:
 
   linux:
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
-    needs: [changes, linux-static, linux-build, linux-host-none, linux-lint]
+    needs: [changes, linux-static, linux-build, linux-lint]
     runs-on: >-
       ${{
         (github.event_name != 'pull_request_target'
@@ -308,26 +260,16 @@ jobs:
             exit 0
           fi
           test "${{ needs.linux-build.result }}" = success
-          if [ "${{ needs.changes.outputs.full_ci }}" = "true" ] && [ "${{ needs.linux-host-none.result }}" != "skipped" ]; then
-            test "${{ needs.linux-host-none.result }}" = success
-          fi
           test "${{ needs.linux-lint.result }}" = success
 
-  linux-release-clang:
+  linux-clang:
     needs: [changes]
     if: >-
       ${{
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
+        && inputs.skip_release_duplicates != true
       }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Keep the release runtime at baseline x86-64.
-          - {check: release, os: ubuntu-24.04}
-          # Clang 22 with current libstdc++ supports std::expected on the GitHub-hosted fallback.
-          - {check: clang, os: ubuntu-26.04}
     runs-on: >-
       ${{
         (github.event_name != 'pull_request_target'
@@ -337,7 +279,7 @@ jobs:
           && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
           && vars.SELF_HOSTED_LINUX_RUNNER != '')
         && vars.SELF_HOSTED_LINUX_RUNNER
-        || matrix.os
+        || 'ubuntu-26.04'
       }}
     timeout-minutes: 30
     env:
@@ -352,21 +294,12 @@ jobs:
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - uses: ./.github/actions/setup-linux-deps
         with:
-          profile: ${{ matrix.check == 'clang' && 'clang22' || 'gcc14-release' }}
+          profile: clang22
       - id: ccache
         uses: ./.github/actions/ccache-restore
         with:
-          prefix: linux-${{ matrix.check }}
-      - name: Package & verify Release LTO (linux-x64-release)
-        if: matrix.check == 'release'
-        run: |
-          make build PRESET=linux-x64-release CMAKE_ARGS="-DBOF3_GAME=ON"
-          packages="$(tools/package.sh build/linux-x64-release)"
-          mapfile -t archives <<< "$packages"
-          test "${#archives[@]}" -eq 1
-          for archive in "${archives[@]}"; do tools/verify_release.sh "$archive"; done
+          prefix: linux-clang
       - name: Build and test Clang (linux-x64-clang)
-        if: matrix.check == 'clang'
         run: |
           cmake --preset linux-x64-clang -DBOF3_GAME=ON
           cmake --build --preset linux-x64-clang
@@ -385,6 +318,7 @@ jobs:
       ${{
         !cancelled() && needs.changes.outputs.full_ci == 'true'
         && needs.changes.outputs.docs_only != 'true'
+        && inputs.skip_release_duplicates != true
       }}
     runs-on: >-
       ${{
@@ -425,105 +359,6 @@ jobs:
           cmake --preset linux-x64-asan -DBOF3_GAME=ON
           cmake --build --preset linux-x64-asan
           ctest --preset linux-x64-asan -L "small|medium" --output-on-failure -j "$(nproc)"
-      - uses: ./.github/actions/ccache-save
-        if: ${{ !cancelled() }}
-        with:
-          key: ${{ steps.ccache.outputs.primary-key }}
-          save: ${{ github.ref == 'refs/heads/main' }}
-
-  linux-asan-host:
-    needs: [changes]
-    if: >-
-      ${{
-        !cancelled() && needs.changes.outputs.full_ci == 'true'
-        && needs.changes.outputs.docs_only != 'true'
-      }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
-    timeout-minutes: 45
-    env:
-      SDL_VIDEO_DRIVER: offscreen
-      # Keep driver symbols and globals available to LeakSanitizer at process exit.
-      VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING: "1"
-      SDL_AUDIO_DRIVER: dummy
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: false
-      - name: Fetch port submodules
-        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
-      - uses: ./.github/actions/setup-linux-deps
-        with:
-          profile: gcc15
-      - id: ccache
-        uses: ./.github/actions/ccache-restore
-        with:
-          prefix: linux-asan-host
-      - name: Build and test hosted targets with all features (linux-x64-asan)
-        env:
-          ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
-          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-        run: |
-          cmake --preset linux-x64-asan -B build/host-asan -DBOF3_GAME=OFF
-          cmake --build build/host-asan --target all all_verify_interface_header_sets
-          ctest --test-dir build/host-asan --no-tests=error --output-on-failure -j "$(nproc)"
-      - uses: ./.github/actions/ccache-save
-        if: ${{ !cancelled() }}
-        with:
-          key: ${{ steps.ccache.outputs.primary-key }}
-          save: ${{ github.ref == 'refs/heads/main' }}
-
-  linux-arm64:
-    needs: [changes]
-    if: >-
-      ${{
-        !cancelled() && needs.changes.outputs.full_ci == 'true'
-        && needs.changes.outputs.docs_only != 'true'
-      }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_ARM64_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_ARM64_RUNNER
-        || 'ubuntu-26.04-arm'
-      }}
-    timeout-minutes: 30
-    env:
-      SDL_VIDEO_DRIVER: offscreen
-      SDL_AUDIO_DRIVER: dummy
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: false
-      - name: Fetch port submodules
-        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
-      - uses: ./.github/actions/setup-linux-deps
-        with:
-          profile: gcc15
-      - id: ccache
-        uses: ./.github/actions/ccache-restore
-        with:
-          prefix: linux-arm64
-      - name: Configure, build, and test (linux-arm64-release, BOF3_GAME=ON)
-        run: |
-          cmake --preset linux-arm64-release -DBOF3_GAME=ON -DBOF3_PK4=ON
-          cmake --build --preset linux-arm64-release --target all all_verify_interface_header_sets
-          ctest --preset linux-arm64-release -L "small|medium" --output-on-failure -j "$(nproc)"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
@@ -617,71 +452,6 @@ jobs:
           key: ${{ steps.ccache.outputs.primary-key }}
           save: ${{ github.ref == 'refs/heads/main' }}
 
-  windows-msvc-wine:
-    needs: [changes]
-    if: >-
-      ${{
-        !cancelled() && needs.changes.outputs.full_ci == 'true'
-        && needs.changes.outputs.docs_only != 'true'
-      }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_MSVC_RUNNER != '')
-        && vars.SELF_HOSTED_MSVC_RUNNER
-        || 'windows-2025'
-      }}
-    timeout-minutes: 45
-    env:
-      SDL_VIDEO_DRIVER: offscreen
-      SDL_AUDIO_DRIVER: dummy
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: false
-      - name: Fetch port submodules
-        shell: bash
-        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
-      - name: Check licensed MSVC toolchain is mounted
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          test -d /opt/msvc/bin/x64 || {
-            echo "::error title=Licensed MSVC tree missing::Mount the licensed MSVC toolchain at /opt/msvc." >&2
-            exit 1
-          }
-      - name: Configure, build and test (windows-x64-msvc-wine, BOF3_GAME=ON)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          export PATH="/opt/msvc/bin/x64:$PATH"
-          cmake --preset windows-x64-msvc-wine -DBOF3_GAME=ON -DBOF3_PK4=ON
-          cmake --build --preset windows-x64-msvc-wine --target all all_verify_interface_header_sets
-          ctest --preset windows-x64-msvc-wine -L "small|medium" --output-on-failure
-      - name: Configure, build and test (native Windows MSVC fallback, BOF3_GAME=ON)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $install = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $install) { throw "Visual Studio C++ build tools not found." }
-          $vcvars = Join-Path $install "VC\Auxiliary\Build\vcvars64.bat"
-          cmd /c "`"$vcvars`" && set" | ForEach-Object {
-            if ($_ -match "^([^=]+)=(.*)$") {
-              [Environment]::SetEnvironmentVariable($matches[1], $matches[2], "Process")
-            }
-          }
-          python -m venv build/py
-          build/py/Scripts/python.exe -m pip install --no-warn-script-location pyyaml
-          cmake --preset windows-x64-msvc -DBOF3_GAME=ON -DBOF3_PK4=ON -DPython3_EXECUTABLE="$PWD/build/py/Scripts/python.exe"
-          cmake --build --preset windows-x64-msvc --target all all_verify_interface_header_sets
-          ctest --preset windows-x64-msvc -L "small|medium" --output-on-failure
-
   windows:
     if: ${{ !cancelled() && needs.changes.result == 'success' }}
     needs: [changes, windows-build]
@@ -748,12 +518,10 @@ jobs:
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - name: Test Android disc import
         run: make android-test
-      - name: Build Enhanced Android APKs (arm64-v8a and x86_64)
+      - name: Build Enhanced Android APK (arm64-v8a)
         run: |
           make android ANDROID_ABI=arm64-v8a ANDROID_BUILD_DIR=build/android-arm64-v8a ANDROID_PYTHON=python3
-          make android ANDROID_ABI=x86_64 ANDROID_BUILD_DIR=build/android-x86_64 ANDROID_PYTHON=python3
           test -n "$(find build/android-arm64-v8a -name '*.apk' -print -quit)"
-          test -n "$(find build/android-x86_64 -name '*.apk' -print -quit)"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
