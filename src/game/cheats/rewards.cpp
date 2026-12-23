@@ -1,4 +1,5 @@
 #include "../qol/party_swap.h"
+#include "../runtime_lifecycle.h"
 #include "rewards_internal.h"
 
 // Cross-subsystem declarations owned by sibling modules.
@@ -433,6 +434,7 @@ static void HandleBattleStartEvent(va_list context)
     HandleBattleStartRecovery();
     s_current_exp_slot = -1;
     ClearActiveCombatAction();
+    bof3::ActiveLifecycleRegistry().Dispatch(bof3::LifecycleEvent::BattleStart);
 }
 
 static void HandleBattleEndEvent(va_list context)
@@ -454,6 +456,7 @@ static void HandleBattleEndEvent(va_list context)
     s_last_battle_exp = 0;
     s_current_exp_slot = -1;
     ClearActiveCombatAction();
+    bof3::ActiveLifecycleRegistry().Dispatch(bof3::LifecycleEvent::BattleEnd);
 }
 
 static void HandleFieldStepEvent(va_list context)

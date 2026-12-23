@@ -11,6 +11,7 @@
 #include "game/hooks.h"
 #include "game/party_editor.h"
 #include "game/qol_hud.h"
+#include "game/runtime_lifecycle.h"
 
 #include "qol/party_swap.h"
 #include "runtime/scaling_math.h"
@@ -170,10 +171,40 @@ void ApplyManagedCaps(const runtime::CheatFrame& frame)
     s_managed_caps[kCapAp].Apply(unlocked_levels, runtime::detail::kEnemyApCap);
 }
 
-void OnGameplayGameLoaded()
+void ResetGameplaySubsystems() noexcept
 {
+    CheatsReset();
     PartyEditorReset();
     ResetPartySwapState();
+    QolResetTelemetry();
+    ResetFeedback();
+}
+
+void ResetGameLoadedSubsystems() noexcept
+{
+    CheatsReset();
+    PartyEditorReset();
+    ResetPartySwapState();
+    QolResetTelemetry();
+}
+
+void EnsureLifecycleRegistered() noexcept
+{
+    bof3::ActiveLifecycleRegistry().Register("gameplay",
+                                             {
+                                                 .on_game_loaded = &ResetGameLoadedSubsystems,
+                                                 .on_session_reset = &ResetGameplaySubsystems,
+                                             });
+    bof3::ActiveLifecycleRegistry().Register("rewards",
+                                             {
+                                                 .on_session_reset = &Rewards_ResetRuntime,
+                                             });
+}
+
+void OnGameplayGameLoaded()
+{
+    EnsureLifecycleRegistered();
+    bof3::ActiveLifecycleRegistry().Dispatch(bof3::LifecycleEvent::GameLoaded);
 }
 
 void ApplyCheats(const runtime::CheatFrame& raw_frame)
@@ -213,6 +244,7 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
                 .y = y,
             });
         });
+    EnsureLifecycleRegistered();
     Rewards_SetGameLoadedFn(&OnGameplayGameLoaded);
     Rewards_Configure(&options);
     SetHookHandlers(&Rewards_FilterValue, &Rewards_OnEvent);
@@ -362,11 +394,8 @@ void ResetGameplay()
     SetHookFuncHandler(Rewards_CharApplyLevelUpsFuncId(), nullptr);
     SetFastRun(0);
     SetFastRunSpeed(runtime::kFastRunSpeedDefaultPercent);
-    CheatsReset();
-    PartyEditorReset();
-    ResetPartySwapState();
-    QolResetTelemetry();
-    ResetFeedback();
+    EnsureLifecycleRegistered();
+    bof3::ActiveLifecycleRegistry().Dispatch(bof3::LifecycleEvent::SessionReset);
 }
 
 bool SwapPartySlot(int slot, int char_id)

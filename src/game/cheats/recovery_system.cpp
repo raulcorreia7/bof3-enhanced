@@ -1,15 +1,15 @@
 #include "rewards_internal.h"
 
-enum class PostBattleRecoveryPhase : uint8_t
+enum class PostBattleRecoveryState : uint8_t
 {
     Idle = 0,
-    PendingWriteBack = 1,
-    Completed = 2,
+    PendingWriteBack,
+    PendingFieldClear,
+    Defeated,
+    Completed,
 };
 
-static PostBattleRecoveryPhase s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
-static bool s_battle_defeated = false;
-static bool s_pending_field_flag_clear = false;
+static PostBattleRecoveryState s_recovery_state = PostBattleRecoveryState::Idle;
 static uint64_t s_hp_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
 static uint64_t s_ap_regen_acc[BATTLE_PARTY_CHARACTERS_COUNT] = {0};
 static int s_field_regen_sign = 0;
@@ -21,18 +21,14 @@ void ResetRecoveryRuntime() noexcept
     memset(s_hp_regen_acc, 0, sizeof(s_hp_regen_acc));
     memset(s_ap_regen_acc, 0, sizeof(s_ap_regen_acc));
     s_field_regen_sign = 0;
-    s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
-    s_battle_defeated = false;
-    s_pending_field_flag_clear = false;
+    s_recovery_state = PostBattleRecoveryState::Idle;
     s_forced_auto_run = false;
     s_saved_auto_run = 0U;
 }
 
 void HandleBattleStartRecovery() noexcept
 {
-    s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
-    s_battle_defeated = false;
-    s_pending_field_flag_clear = false;
+    s_recovery_state = PostBattleRecoveryState::Idle;
 }
 
 void SyncAlwaysRunLatch(bool enable) noexcept
@@ -223,12 +219,14 @@ static void ApplyPostBattleRecovery()
             ApplyRecoveryToCharacter(&saved, mode, true);
         }
     }
-    s_pending_field_flag_clear = (g_GameMode == GAME_MODE_BATTLE);
+    s_recovery_state = (g_GameMode == GAME_MODE_BATTLE) ? PostBattleRecoveryState::PendingFieldClear
+                                                        : PostBattleRecoveryState::Completed;
 }
 
 static bool IsBattleDefeatOutcome() noexcept
 {
-    return s_battle_defeated || (g_Battle.outcome.result & BATTLE_RESULT_DEFEAT) != 0U;
+    return s_recovery_state == PostBattleRecoveryState::Defeated ||
+           (g_Battle.outcome.result & BATTLE_RESULT_DEFEAT) != 0U;
 }
 
 void MaybeFlushPendingPostBattleRecovery()
@@ -237,22 +235,24 @@ void MaybeFlushPendingPostBattleRecovery()
     {
         return;
     }
-    if (s_post_battle_recovery_phase == PostBattleRecoveryPhase::PendingWriteBack)
+    if (s_recovery_state == PostBattleRecoveryState::PendingWriteBack)
     {
         if (!IsBattleDefeatOutcome())
         {
             ApplyPostBattleRecovery();
-            s_post_battle_recovery_phase = PostBattleRecoveryPhase::Completed;
+            ClearFieldUnionStatusFlags();
+            s_recovery_state = PostBattleRecoveryState::Completed;
         }
         else
         {
-            s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
+            s_recovery_state = PostBattleRecoveryState::Idle;
         }
+        return;
     }
-    if (s_pending_field_flag_clear)
+    if (s_recovery_state == PostBattleRecoveryState::PendingFieldClear)
     {
         ClearFieldUnionStatusFlags();
-        s_pending_field_flag_clear = false;
+        s_recovery_state = PostBattleRecoveryState::Completed;
     }
 }
 
@@ -385,27 +385,25 @@ void HandleBattleEndRecovery(int result)
     if (result == kBattleVictory)
     {
         ApplyBenchExpShare();
-        s_post_battle_recovery_phase = PostBattleRecoveryPhase::PendingWriteBack;
+        s_recovery_state = PostBattleRecoveryState::PendingWriteBack;
     }
     else if (result == kBattleDefeat)
     {
-        s_battle_defeated = true;
-        s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
+        s_recovery_state = PostBattleRecoveryState::Defeated;
     }
     else if (result == kBattleEndToArea)
     {
-        s_post_battle_recovery_phase = PostBattleRecoveryPhase::PendingWriteBack;
+        s_recovery_state = PostBattleRecoveryState::PendingWriteBack;
     }
     else if (result == kBattleWriteBackComplete)
     {
         if (!IsBattleDefeatOutcome())
         {
             ApplyPostBattleRecovery();
-            s_post_battle_recovery_phase = PostBattleRecoveryPhase::Completed;
         }
         else
         {
-            s_post_battle_recovery_phase = PostBattleRecoveryPhase::Idle;
+            s_recovery_state = PostBattleRecoveryState::Idle;
         }
     }
 }
