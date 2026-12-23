@@ -70,6 +70,8 @@ struct RenderAtmosphereOverride
     std::optional<int> reflection_zone_mask = std::nullopt;
     std::optional<float> fog_density = std::nullopt;
     std::optional<std::uint32_t> fog_color = std::nullopt;
+    std::optional<std::uint32_t> ambient_color = std::nullopt;
+    std::optional<std::uint32_t> key_color = std::nullopt;
     std::optional<int> weather = std::nullopt;
     std::optional<int> color_grade = std::nullopt;
     std::optional<bool> ambient_particles = std::nullopt;
@@ -184,6 +186,8 @@ void SetRenderAtmosphereOverride(const RenderAtmosphereOverride& patch);
 void ClearRenderAtmosphereOverride();
 void SetRenderAreaAtmosphere(std::uint16_t area_id, const RenderAtmosphereOverride& patch);
 void ClearRenderAreaAtmosphere(std::uint16_t area_id);
+void SetBuiltinAreaAtmosphere(std::uint16_t area_id, std::string_view preset_name);
+void ClearBuiltinAreaAtmosphere();
 [[nodiscard]] RenderAtmosphereOverride GetEffectiveRenderAtmosphere() noexcept;
 [[nodiscard]] RenderAtmosphereOverride ResolveAtmosphereForArea(std::uint16_t area_id) noexcept;
 

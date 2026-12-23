@@ -65,7 +65,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .aa_mode = static_cast<int>(platform::AntiAliasMode::Msaa2x),
         .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
         .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
-        .post_aa_mode = static_cast<int>(platform::PostAaMode::Fxaa),
+        .post_aa_mode = static_cast<int>(platform::PostAaMode::Cmaa2),
         .color_24bit = true,
         .chroma_smooth = true,
         .widescreen_mode = kDefaultWidescreenMode,
@@ -107,7 +107,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
         .tex_3d_filter = static_cast<int>(platform::TextureFilter::PixelArtAA),
         .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
-        .post_aa_mode = static_cast<int>(platform::PostAaMode::Fxaa),
+        .post_aa_mode = static_cast<int>(platform::PostAaMode::Cmaa2),
         .dither_mode = static_cast<int>(platform::DitherMode::Deband),
         .color_24bit = true,
         .chroma_smooth = true,
@@ -377,7 +377,7 @@ ConfigLocationPair VideoTextureLocation(std::string_view id, std::string_view ke
     {
         return {"display.filters", "output_filter"};
     }
-    if (id == "video.post_aa" || id == "video.display_effect")
+    if (id == "video.post_aa" || id == "video.display_effect" || id == "video.cas_sharpness")
     {
         return {"display.filters", key};
     }

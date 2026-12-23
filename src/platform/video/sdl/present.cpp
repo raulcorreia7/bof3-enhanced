@@ -244,6 +244,20 @@ PresentUbo MakePresentUbo(const SDL_Rect& src_rect, unsigned src_tex_w, unsigned
 
 namespace
 {
+PresentUbo BuildPresentPassUbo(const PassSource& cur, const SDL_Rect& dst_rect,
+                               int output_filter) noexcept
+{
+    PresentUbo pubo =
+        MakePresentUbo(cur.rect, cur.tex_w, cur.tex_h, dst_rect, static_cast<float>(output_filter));
+    const int cas = ActiveGPU().present.post_effects.cas_sharpness;
+    if (output_filter == static_cast<int>(OutputFilter::Cas) && cas > 0)
+    {
+        constexpr float kPercentScale = 100.0F;
+        pubo.disp_h = static_cast<float>(cas) / kPercentScale;
+    }
+    return pubo;
+}
+
 void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
                      SDL_GPUTextureFormat target_fmt, SDL_GPUTexture* src_tex,
                      const SDL_Rect& src_rect, unsigned src_tex_w, unsigned src_tex_h,
@@ -284,8 +298,7 @@ void DrawPresentPass(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* target_tex,
                     ActiveGPU().present.present_linear);
         return;
     }
-    const PresentUbo pubo =
-        MakePresentUbo(cur.rect, cur.tex_w, cur.tex_h, dst_rect, static_cast<float>(output_filter));
+    const PresentUbo pubo = BuildPresentPassUbo(cur, dst_rect, output_filter);
     const auto& hdr = ActiveGPU().present.hdr;
     const PresentHdrUbo hdr_ubo{
         .swapchain_mode = static_cast<float>(ActiveGPU().present.active_hdr_mode),

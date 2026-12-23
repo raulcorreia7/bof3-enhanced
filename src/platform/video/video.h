@@ -392,17 +392,161 @@ struct FieldEffects
     int color_grade = 0;
     bool mist = false;
     bool scene_detail = false;
+    bool depth_fog = false;
+    bool surface_sheen = false;
 
     [[nodiscard]] bool Enabled() const noexcept
     {
         return ambient_particles || environment_light || water_effects || footstep_particles ||
-               day_night_cycle || weather || color_grade || mist || scene_detail;
+               day_night_cycle || weather || color_grade || mist || scene_detail || depth_fog ||
+               surface_sheen;
     }
 
     bool operator==(const FieldEffects&) const = default;
 };
 
+struct PostEffects
+{
+    bool bloom = false;
+    bool depth_of_field = false;
+    int cas_sharpness = 0;
+
+    [[nodiscard]] bool Enabled() const noexcept { return bloom || depth_of_field; }
+
+    bool operator==(const PostEffects&) const = default;
+};
+
+enum class GpuFeatureTier : std::uint8_t
+{
+    Basic = 0,
+    Standard = 1,
+    High = 2,
+    Ultra = 3,
+};
+
+struct GpuFeatureCapabilities
+{
+    GpuFeatureTier tier = GpuFeatureTier::Standard;
+    std::string_view driver = "unknown";
+    bool supports_scene_depth_mrt = true;
+    bool supports_hdr_float = true;
+    bool supports_compute = true;
+    bool supports_msaa_4x = true;
+    bool is_software = false;
+    bool is_constrained_driver = false;
+};
+
+struct RequestedRenderFeatures
+{
+    int radiance_cascades = 0;
+    int soft_shadows = 0;
+    bool ambient_occlusion = false;
+    bool rim_lighting = false;
+    bool light_shafts = false;
+    bool depth_fog = false;
+    bool surface_sheen = false;
+    bool depth_of_field = false;
+    bool bloom = false;
+    bool hdr_output = false;
+    bool compute_upscale = false;
+    AntiAliasMode aa_mode = AntiAliasMode::Off;
+    PostAaMode post_aa_mode = PostAaMode::None;
+};
+
+struct EffectiveRenderFeatures
+{
+    int radiance_cascades = 0;
+    int soft_shadows = 0;
+    bool ambient_occlusion = false;
+    bool rim_lighting = false;
+    bool light_shafts = false;
+    bool depth_fog = false;
+    bool surface_sheen = false;
+    bool depth_of_field = false;
+    bool bloom = false;
+    bool hdr_output = false;
+    bool compute_upscale = false;
+    bool depth_aware_effects = false;
+    AntiAliasMode aa_mode = AntiAliasMode::Off;
+    PostAaMode post_aa_mode = PostAaMode::None;
+};
+
+[[nodiscard]] constexpr const char* GpuFeatureTierName(GpuFeatureTier tier) noexcept
+{
+    switch (tier)
+    {
+    case GpuFeatureTier::Basic:
+        return "Basic";
+    case GpuFeatureTier::Standard:
+        return "Standard";
+    case GpuFeatureTier::High:
+        return "High";
+    case GpuFeatureTier::Ultra:
+        return "Ultra";
+    }
+    return "Standard";
+}
+
+[[nodiscard]] constexpr EffectiveRenderFeatures
+ResolveEffectiveRenderFeatures(const RequestedRenderFeatures& req,
+                               const GpuFeatureCapabilities& caps) noexcept
+{
+    EffectiveRenderFeatures out{
+        .radiance_cascades = req.radiance_cascades,
+        .soft_shadows = req.soft_shadows,
+        .ambient_occlusion = req.ambient_occlusion,
+        .rim_lighting = req.rim_lighting,
+        .light_shafts = req.light_shafts,
+        .depth_fog = req.depth_fog,
+        .surface_sheen = req.surface_sheen,
+        .depth_of_field = req.depth_of_field,
+        .bloom = req.bloom,
+        .hdr_output = req.hdr_output,
+        .compute_upscale = req.compute_upscale,
+        .depth_aware_effects = caps.supports_scene_depth_mrt,
+        .aa_mode = req.aa_mode,
+        .post_aa_mode = req.post_aa_mode,
+    };
+    if (!caps.supports_scene_depth_mrt)
+    {
+        out.depth_fog = false;
+        out.depth_of_field = false;
+        out.surface_sheen = false;
+        out.depth_aware_effects = false;
+    }
+    if (!caps.supports_hdr_float)
+    {
+        out.hdr_output = false;
+        out.bloom = false;
+    }
+    if (!caps.supports_compute)
+    {
+        out.compute_upscale = false;
+    }
+    if (!caps.supports_msaa_4x && out.aa_mode == AntiAliasMode::Msaa4x)
+    {
+        out.aa_mode = AntiAliasMode::Msaa2x;
+    }
+    if (caps.tier == GpuFeatureTier::Basic)
+    {
+        out.radiance_cascades = 0;
+        out.soft_shadows = 0;
+        out.ambient_occlusion = false;
+        out.depth_of_field = false;
+        out.bloom = false;
+        out.aa_mode = AntiAliasMode::Off;
+        if (out.post_aa_mode != PostAaMode::None)
+        {
+            out.post_aa_mode = PostAaMode::Cmaa2;
+        }
+    }
+    return out;
+}
+
+[[nodiscard]] GpuFeatureCapabilities QueryGpuFeatureCapabilities() noexcept;
+
 void SetFieldEffects(FieldEffects effects);
+void SetPostEffects(PostEffects effects);
 void SetTexturePolicy(int mode);
 void SetDitherMode(int mode);
 void SetColor24Bit(bool enabled);

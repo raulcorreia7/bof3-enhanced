@@ -95,6 +95,30 @@ void ResetSettingsGroup(OverlayState& ov, std::string_view group_id, std::string
     PushToast(ov, std::string(toast), ActiveTheme(ov).accent);
 }
 
+void ResetSettingsSection(OverlayState& ov, std::string_view group_id,
+                          std::string_view section_name, std::string_view toast)
+{
+    if (ov.cfg.settings == nullptr)
+    {
+        return;
+    }
+    Settings& st = *ov.cfg.settings;
+    const Settings defaults{};
+    for (const SettingSpec& spec : SettingsTable())
+    {
+        if (spec.menu_group == group_id && spec.menu_section == section_name)
+        {
+            CopySettingValue(spec, defaults, st);
+        }
+    }
+    if (ov.cfg.cheats != nullptr)
+    {
+        ov.cfg.cheats->SetSettings(st.cheats);
+    }
+    SaveCurrentSettings(ov);
+    PushToast(ov, std::string(toast), ActiveTheme(ov).accent);
+}
+
 void ResetSettingsPage(OverlayState& ov, SettingPage page, std::string_view toast)
 {
     if (ov.cfg.settings == nullptr)

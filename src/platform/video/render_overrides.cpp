@@ -15,6 +15,7 @@
 #include <optional>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -31,7 +32,7 @@ constexpr std::uint16_t kVRAMPageMask = 0x01FFU;
 constexpr std::int64_t kMaxU16 = 0xFFFF;
 constexpr int kMaxVRAMCoord = 255;
 constexpr std::size_t kGlowColorSlots = 4U;
-constexpr int kMaxWeatherOrGrade = 4;
+constexpr int kMaxWeatherOrGrade = 8;
 constexpr int kDecBase = 10;
 constexpr int kHexBase = 16;
 constexpr float kMinActiveIntensity = 0.001F;
@@ -140,6 +141,7 @@ constexpr std::array<std::string_view, 12> kNonEmissiveSpellNames = {{
 std::mutex s_overrides_mutex;
 RenderOverrides s_pack_overrides;
 RenderOverrides s_script_overrides;
+std::unordered_map<std::uint16_t, RenderAtmosphereOverride> s_builtin_area_atmosphere;
 std::array<RenderLightImpulse, kMaxActiveLightImpulses> s_impulses{};
 std::size_t s_active_impulse_count = 0U;
 bool s_impulses_enabled = true;
@@ -222,6 +224,14 @@ void SanitizeAtmosphere(RenderAtmosphereOverride& a) noexcept
     if (a.fog_color.has_value())
     {
         a.fog_color = MaskRgb(*a.fog_color);
+    }
+    if (a.ambient_color.has_value())
+    {
+        a.ambient_color = MaskRgb(*a.ambient_color);
+    }
+    if (a.key_color.has_value())
+    {
+        a.key_color = MaskRgb(*a.key_color);
     }
     if (a.weather.has_value())
     {
@@ -910,8 +920,9 @@ bool RenderAtmosphereOverride::Empty() const noexcept
     return !region && !day_phase && !sun_azimuth && !radiance_gain && !radiance_reach &&
            !shadow_strength && !shadow_softness && !ao_strength && !rim_strength &&
            !shaft_strength && !reflection_strength && !reflection_ripple && !reflection_zone_mask &&
-           !fog_density && !fog_color && !weather && !color_grade && !ambient_particles &&
-           !environment_light && !water_effects && !mist && !scene_detail && !glow_colors;
+           !fog_density && !fog_color && !ambient_color && !key_color && !weather && !color_grade &&
+           !ambient_particles && !environment_light && !water_effects && !mist && !scene_detail &&
+           !glow_colors;
 }
 
 void RenderAtmosphereOverride::MergeFrom(const RenderAtmosphereOverride& patch) noexcept
@@ -931,6 +942,8 @@ void RenderAtmosphereOverride::MergeFrom(const RenderAtmosphereOverride& patch) 
     MergeOptional(reflection_zone_mask, patch.reflection_zone_mask);
     MergeOptional(fog_density, patch.fog_density);
     MergeOptional(fog_color, patch.fog_color);
+    MergeOptional(ambient_color, patch.ambient_color);
+    MergeOptional(key_color, patch.key_color);
     MergeOptional(weather, patch.weather);
     MergeOptional(color_grade, patch.color_grade);
     MergeOptional(ambient_particles, patch.ambient_particles);
@@ -1048,10 +1061,41 @@ RenderAtmosphereOverride GetEffectiveRenderAtmosphere() noexcept
     return out;
 }
 
+void SetBuiltinAreaAtmosphere(std::uint16_t area_id, std::string_view preset_name)
+{
+    const auto preset = GetBuiltinAtmospherePreset(preset_name);
+    if (!preset.has_value())
+    {
+        return;
+    }
+    RenderAtmosphereOverride clean = *preset;
+    SanitizeAtmosphere(clean);
+    {
+        std::lock_guard lock(s_overrides_mutex);
+        s_builtin_area_atmosphere[area_id] = clean;
+    }
+    MarkRenderOverridesDirty();
+}
+
+void ClearBuiltinAreaAtmosphere()
+{
+    {
+        std::lock_guard lock(s_overrides_mutex);
+        s_builtin_area_atmosphere.clear();
+    }
+    MarkRenderOverridesDirty();
+}
+
 RenderAtmosphereOverride ResolveAtmosphereForArea(std::uint16_t area_id) noexcept
 {
     std::lock_guard lock(s_overrides_mutex);
-    RenderAtmosphereOverride out = s_pack_overrides.global_atmosphere;
+    RenderAtmosphereOverride out{};
+    if (const auto it = s_builtin_area_atmosphere.find(area_id);
+        it != s_builtin_area_atmosphere.end())
+    {
+        out.MergeFrom(it->second);
+    }
+    out.MergeFrom(s_pack_overrides.global_atmosphere);
     if (const auto it = s_pack_overrides.area_atmosphere.find(area_id);
         it != s_pack_overrides.area_atmosphere.end())
     {
@@ -1535,7 +1579,7 @@ std::size_t FillDynamicLightsLocked(RenderDynamicLight* out, std::size_t capacit
     return count;
 }
 
-constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 6>
+constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 13>
     kBuiltinAtmospherePresets = {{
         {"camp",
          RenderAtmosphereOverride{
@@ -1615,6 +1659,121 @@ constexpr std::array<std::pair<std::string_view, RenderAtmosphereOverride>, 6>
              .fog_density = 0.26F,
              .fog_color = 0x1E2A3AU,
              .weather = 2,
+             .environment_light = true,
+         }},
+        {"dauna-mine",
+         RenderAtmosphereOverride{
+             .region = SceneMine,
+             .radiance_gain = 1.25F,
+             .shadow_strength = 0.72F,
+             .ao_strength = 0.65F,
+             .rim_strength = 0.35F,
+             .shaft_strength = 0.18F,
+             .fog_density = 0.38F,
+             .fog_color = 0x26313EU,
+             .ambient_color = 0x26313EU,
+             .key_color = 0xF4B462U,
+             .ambient_particles = true,
+             .environment_light = true,
+         }},
+        {"cedar-woods",
+         RenderAtmosphereOverride{
+             .region = SceneWoods,
+             .day_phase = 0.08F,
+             .radiance_gain = 1.15F,
+             .shadow_strength = 0.55F,
+             .ao_strength = 0.52F,
+             .rim_strength = 0.42F,
+             .shaft_strength = 0.68F,
+             .fog_density = 0.22F,
+             .fog_color = 0x344A39U,
+             .ambient_color = 0x344A39U,
+             .key_color = 0xFFE8B0U,
+             .ambient_particles = true,
+             .environment_light = true,
+         }},
+        {"rhapala",
+         RenderAtmosphereOverride{
+             .region = SceneOutdoor,
+             .day_phase = 0.25F,
+             .radiance_gain = 1.18F,
+             .shadow_strength = 0.46F,
+             .ao_strength = 0.36F,
+             .rim_strength = 0.50F,
+             .shaft_strength = 0.40F,
+             .fog_density = 0.14F,
+             .fog_color = 0x587FA1U,
+             .ambient_color = 0x587FA1U,
+             .key_color = 0xFFF4DEU,
+             .ambient_particles = true,
+             .environment_light = true,
+             .water_effects = true,
+         }},
+        {"desert",
+         RenderAtmosphereOverride{
+             .region = SceneDesert,
+             .day_phase = 0.30F,
+             .radiance_gain = 1.32F,
+             .shadow_strength = 0.62F,
+             .ao_strength = 0.30F,
+             .rim_strength = 0.58F,
+             .shaft_strength = 0.52F,
+             .fog_density = 0.34F,
+             .fog_color = 0x7F6444U,
+             .ambient_color = 0x7F6444U,
+             .key_color = 0xFFE4A6U,
+             .weather = 7,
+             .ambient_particles = true,
+             .environment_light = true,
+         }},
+        {"volcano",
+         RenderAtmosphereOverride{
+             .region = SceneMine,
+             .radiance_gain = 1.42F,
+             .shadow_strength = 0.78F,
+             .ao_strength = 0.70F,
+             .rim_strength = 0.68F,
+             .shaft_strength = 0.28F,
+             .fog_density = 0.42F,
+             .fog_color = 0x3F231EU,
+             .ambient_color = 0x3F231EU,
+             .key_color = 0xFF7F3FU,
+             .weather = 6,
+             .ambient_particles = true,
+             .environment_light = true,
+         }},
+        {"caer-xhan",
+         RenderAtmosphereOverride{
+             .region = SceneOutdoor,
+             .day_phase = 0.54F,
+             .radiance_gain = 1.28F,
+             .shadow_strength = 0.66F,
+             .ao_strength = 0.58F,
+             .rim_strength = 0.62F,
+             .shaft_strength = 0.46F,
+             .fog_density = 0.26F,
+             .fog_color = 0x2C3B4FU,
+             .ambient_color = 0x2C3B4FU,
+             .key_color = 0x9CD9FFU,
+             .weather = 8,
+             .ambient_particles = true,
+             .environment_light = true,
+         }},
+        {"camp-night",
+         RenderAtmosphereOverride{
+             .region = SceneCamp,
+             .day_phase = 0.75F,
+             .radiance_gain = 1.22F,
+             .shadow_strength = 0.76F,
+             .ao_strength = 0.60F,
+             .rim_strength = 0.44F,
+             .shaft_strength = 0.12F,
+             .fog_density = 0.24F,
+             .fog_color = 0x1D2640U,
+             .ambient_color = 0x1D2640U,
+             .key_color = 0xFF9E44U,
+             .weather = 1,
+             .ambient_particles = true,
              .environment_light = true,
          }},
     }};

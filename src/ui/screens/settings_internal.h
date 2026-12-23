@@ -39,6 +39,8 @@ void ResetBindings(runtime::OverlayState& ov);
 void ResetAllSettings(runtime::OverlayState& ov);
 void ResetSettingsGroup(runtime::OverlayState& ov, std::string_view group_id,
                         std::string_view toast);
+void ResetSettingsSection(runtime::OverlayState& ov, std::string_view group_id,
+                          std::string_view section_name, std::string_view toast);
 void ResetSettingsPage(runtime::OverlayState& ov, runtime::SettingPage page,
                        std::string_view toast);
 [[nodiscard]] std::string SlotDetail(const runtime::OverlayState& ov, int slot);
