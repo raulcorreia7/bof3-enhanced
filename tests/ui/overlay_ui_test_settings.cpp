@@ -2174,13 +2174,71 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
         .current_version = "1.0.0",
         .latest_version = "1.1.0",
         .title = "Release 1.1.0",
-        .summary = "Improved menu UX, sharper badges, and safer update staging for players.",
+        .summary = "日本語の更新ノートが続く非常に長いリリースノート文字列です。"
+                   "Improved menu UX, sharper badges, and safer update staging.",
     });
     CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Visible);
     ui::detail::DrawUpdatePromptBanner(ov, frame, theme);
     CHECK(ov.update_prompt.button_rects.size() == 4U);
+    // Focus owner stays Game/Menu when banner appears, so menu/game keys are not hijacked.
+    ov.focus_owner = runtime::OverlayFocusOwner::Menu;
     SDL_Event key_ev{};
     key_ev.type = SDL_EVENT_KEY_DOWN;
+    key_ev.key.key = SDLK_RETURN;
+    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, key_ev));
+    CHECK(ov.update_prompt.IsVisible());
+    // Right-click and synthetic touch-mouse events are ignored on banner buttons.
+    const auto& later_rect = ov.update_prompt.button_rects[3];
+    const float bx = (later_rect.x0 + later_rect.x1) * 0.5F;
+    const float by = (later_rect.y0 + later_rect.y1) * 0.5F;
+    SDL_Event mouse_ev{};
+    mouse_ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    mouse_ev.button.button = SDL_BUTTON_RIGHT;
+    mouse_ev.button.x = bx;
+    mouse_ev.button.y = by;
+    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, mouse_ev));
+    mouse_ev.button.button = SDL_BUTTON_LEFT;
+    mouse_ev.button.which = SDL_TOUCH_MOUSEID;
+    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, mouse_ev));
+    // Direct finger tap inside the button dismisses the banner; tap outside passes through.
+    SDL_Event touch_ev{};
+    touch_ev.type = SDL_EVENT_FINGER_DOWN;
+    touch_ev.tfinger.fingerID = 7;
+    touch_ev.tfinger.x = 0.05F;
+    touch_ev.tfinger.y = 0.05F;
+    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, touch_ev));
+    touch_ev.tfinger.x = bx / size.x;
+    touch_ev.tfinger.y = by / size.y;
+    CHECK(ui::detail::HandleUpdatePromptEvent(ov, touch_ev));
+    touch_ev.type = SDL_EVENT_FINGER_UP;
+    CHECK(ui::detail::HandleUpdatePromptEvent(ov, touch_ev));
+    CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Dismissed);
+    // Dismissed banner suppresses duplicate non-manual polls, allows manual checks & new versions.
+    CHECK(!ov.update_prompt.ShouldPresent({.current_version = "1.0.0",
+                                           .latest_version = "1.1.0",
+                                           .title = "Release 1.1.0",
+                                           .summary = "",
+                                           .user_initiated = false}));
+    CHECK(ov.update_prompt.ShouldPresent({.current_version = "1.0.0",
+                                          .latest_version = "1.1.0",
+                                          .title = "Release 1.1.0",
+                                          .summary = "",
+                                          .user_initiated = true}));
+    CHECK(ov.update_prompt.ShouldPresent({.current_version = "1.0.0",
+                                          .latest_version = "1.2.0",
+                                          .title = "Release 1.2.0",
+                                          .summary = "",
+                                          .user_initiated = false}));
+    // Explicit banner focus enables keyboard navigation and releases focus on dismiss.
+    ov.update_prompt.Show({
+        .current_version = "1.0.0",
+        .latest_version = "1.2.0",
+        .title = "Release 1.2.0",
+        .summary = "Follow-up release.",
+        .user_initiated = true,
+    });
+    ui::detail::FocusUpdatePrompt(ov);
+    CHECK(ui::detail::ResolveOverlayFocusOwner(ov) == runtime::OverlayFocusOwner::UpdateBanner);
     key_ev.key.key = SDLK_RIGHT;
     CHECK(ui::detail::HandleUpdatePromptEvent(ov, key_ev));
     CHECK(ov.update_prompt.focused == 1);
@@ -2188,6 +2246,7 @@ void CheckUpdatePromptDevRoomAndHudUXRework(OverlayState& ov)
     CHECK(ui::detail::HandleUpdatePromptEvent(ov, key_ev));
     CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Dismissed);
     CHECK(!ov.update_prompt.IsVisible());
+    CHECK(ui::detail::ResolveOverlayFocusOwner(ov) != runtime::OverlayFocusOwner::UpdateBanner);
     ov.active_backend = nullptr;
 
     // Dev HUD FPS budget pills across OK/WARN/DROP.

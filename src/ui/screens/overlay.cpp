@@ -1396,6 +1396,15 @@ RebindKey ToRebindKey(const SDL_KeyboardEvent& key)
     return {.kind = RebindKind::Bind, .chord = chord};
 }
 
+OverlayFocusOwner ResolveOverlayFocusOwner(const OverlayState& ov) noexcept
+{
+    if (ov.focus_owner == OverlayFocusOwner::UpdateBanner && ov.update_prompt.IsVisible())
+    {
+        return OverlayFocusOwner::UpdateBanner;
+    }
+    return ov.mode == OverlayMode::Hidden ? OverlayFocusOwner::Game : OverlayFocusOwner::Menu;
+}
+
 OverlayScreenState ResolveOverlayScreenState(const OverlayState& ov) noexcept
 {
     if (ov.boot_phase != BootPhase::Running)
@@ -1572,6 +1581,8 @@ void ResetModeTransientState(OverlayState& ov, OverlayMode prev, OverlayMode nex
     }
     CancelWaitingSlotOperation(ov, next);
     ov.mode = next;
+    ov.focus_owner =
+        next == OverlayMode::Hidden ? OverlayFocusOwner::Game : OverlayFocusOwner::Menu;
     ov.title_settings.selected = false;
     ov.title_settings.hovered = false;
     ov.title_settings.clicked = false;
