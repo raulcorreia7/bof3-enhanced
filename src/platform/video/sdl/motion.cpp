@@ -367,13 +367,14 @@ CameraPairContext BuildCameraPair(const psx::FieldCameraSnapshot& prev_snap,
     };
 }
 
-bool CameraSnapMatches(const psx::FieldCameraSnapshot& a,
-                       const psx::FieldCameraSnapshot& b) noexcept
+bool CameraSnapshotsEqual(const psx::FieldCameraSnapshot& lhs,
+                          const psx::FieldCameraSnapshot& rhs) noexcept
 {
-    return a.valid == b.valid && a.epoch == b.epoch && a.x == b.x && a.y == b.y &&
-           a.height == b.height && a.pitch == b.pitch && a.roll == b.roll && a.yaw == b.yaw &&
-           a.offset_x == b.offset_x && a.offset_y == b.offset_y && a.offset_z == b.offset_z &&
-           a.focal == b.focal && a.cx == b.cx && a.cy == b.cy;
+    return lhs.valid == rhs.valid && lhs.epoch == rhs.epoch && lhs.x == rhs.x && lhs.y == rhs.y &&
+           lhs.height == rhs.height && lhs.pitch == rhs.pitch && lhs.roll == rhs.roll &&
+           lhs.yaw == rhs.yaw && lhs.offset_x == rhs.offset_x && lhs.offset_y == rhs.offset_y &&
+           lhs.offset_z == rhs.offset_z && lhs.focal == rhs.focal && lhs.cx == rhs.cx &&
+           lhs.cy == rhs.cy;
 }
 
 CameraPairContext GetCachedMidpointCamera(const FieldMotion& motion) noexcept
@@ -387,8 +388,8 @@ CameraPairContext GetCachedMidpointCamera(const FieldMotion& motion) noexcept
     };
 
     static thread_local Cache s_cache{};
-    if (!s_cache.init || !CameraSnapMatches(s_cache.prev, motion.prev_camera) ||
-        !CameraSnapMatches(s_cache.cur, motion.cur_camera))
+    if (!s_cache.init || !CameraSnapshotsEqual(s_cache.prev, motion.prev_camera) ||
+        !CameraSnapshotsEqual(s_cache.cur, motion.cur_camera))
     {
         s_cache.prev = motion.prev_camera;
         s_cache.cur = motion.cur_camera;
@@ -1339,24 +1340,26 @@ void InterpolateFractionalVertices(FieldMotion::FractionalFrame& frac, float alp
     const CameraPairContext cam = frac.has_camera_pair
                                       ? BuildCameraPair(frac.prev_camera, frac.cur_camera, alpha)
                                       : CameraPairContext{};
-    const std::size_t n = frac.vertices.size();
-    frac.scratch_vertices.resize(n);
-    if (n == 0U)
+    const std::size_t vertex_count = frac.vertices.size();
+    frac.scratch_vertices.resize(vertex_count);
+    if (vertex_count == 0U)
     {
         return;
     }
-    std::memcpy(frac.scratch_vertices.data(), frac.vertices.data(), n * sizeof(GPUVertex));
-    for (std::size_t i = 0; i < n; ++i)
+    std::memcpy(frac.scratch_vertices.data(), frac.vertices.data(),
+                vertex_count * sizeof(GPUVertex));
+    for (std::size_t i = 0; i < vertex_count; ++i)
     {
-        const auto& d = frac.deltas[i];
+        const auto& delta = frac.deltas[i];
         const bool can_move =
-            !d.is_overlay && (d.matched || d.has_world_anchor ||
-                              (reproject_unmatched && cam.valid && d.to_preproj.valid));
+            !delta.is_overlay && (delta.matched || delta.has_world_anchor ||
+                                  (reproject_unmatched && cam.valid && delta.to_preproj.valid));
         if (!can_move)
         {
             continue;
         }
-        InterpolateSingleVertex(frac.scratch_vertices[i], d, alpha, snap, reproject_unmatched, cam);
+        InterpolateSingleVertex(frac.scratch_vertices[i], delta, alpha, snap, reproject_unmatched,
+                                cam);
     }
 }
 

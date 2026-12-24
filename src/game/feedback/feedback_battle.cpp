@@ -218,9 +218,12 @@ float ComputeCastIntensity(const volatile Ability& ab, bool is_support, bool is_
                           kOffensiveCastBase);
 }
 
-uint8_t ClassifyAbilityStyle(int ability_id, float& out_cast_intensity)
+uint8_t ClassifyAbilityStyle(int ability_id, float* out_cast_intensity = nullptr)
 {
-    out_cast_intensity = 1.0F;
+    if (out_cast_intensity != nullptr)
+    {
+        *out_cast_intensity = 1.0F;
+    }
     if (ability_id < 0 || ability_id >= ABILITY_COUNT)
     {
         return FB_FLAVOR_DEFAULT;
@@ -233,7 +236,10 @@ uint8_t ClassifyAbilityStyle(int ability_id, float& out_cast_intensity)
     const uint8_t flags = (is_aoe_nuke || ab.power >= kSevereAbilityPower)
                               ? static_cast<uint8_t>(FB_FLAG_SEVERE)
                               : static_cast<uint8_t>(0U);
-    out_cast_intensity = ComputeCastIntensity(ab, is_support, is_aoe_nuke);
+    if (out_cast_intensity != nullptr)
+    {
+        *out_cast_intensity = ComputeCastIntensity(ab, is_support, is_aoe_nuke);
+    }
     return static_cast<uint8_t>(flavor | flags);
 }
 
@@ -242,8 +248,7 @@ uint8_t ResolveHitStyle(uint32_t elem_mask)
     uint8_t style = FB_FLAVOR_DEFAULT;
     if (g_Battle.action_type == BATTLE_ACTION_ABILITY)
     {
-        float unused_cast = 1.0F;
-        style = ClassifyAbilityStyle(g_Battle.action_id, unused_cast);
+        style = ClassifyAbilityStyle(g_Battle.action_id);
     }
     else if (elem_mask != 0U)
     {
@@ -929,7 +934,7 @@ void PushAbilityCastFeedback(int caster, int target, int ability_id, uint16_t cu
 {
     float cast_intensity = 1.0F;
     const auto style =
-        static_cast<uint8_t>(ClassifyAbilityStyle(ability_id, cast_intensity) | BossFlag());
+        static_cast<uint8_t>(ClassifyAbilityStyle(ability_id, &cast_intensity) | BossFlag());
     Bof3FeedbackEvent ev{};
     ev.cue = cue;
     ev.category = FB_CAT_COMBAT;
