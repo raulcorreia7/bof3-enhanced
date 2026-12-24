@@ -197,40 +197,6 @@ class LintSelectionTests(unittest.TestCase):
         finally:
             os.chdir(current)
 
-    def test_shards_partition_sources_and_allow_empty_shard(self):
-        self.assertEqual(lint.parse_shard("2/4"), (2, 4))
-        for bad in ("0/4", "5/4", "1/0", "1", "a/b"):
-            with self.subTest(bad=bad), self.assertRaises(ValueError):
-                lint.parse_shard(bad)
-
-        seen: list[str] = []
-        with (
-            patch.object(lint, "clang_tidy", return_value="/tools/tidy"),
-            patch.object(
-                lint.subprocess,
-                "run",
-                return_value=subprocess.CompletedProcess([], 0, stdout="", stderr=""),
-            ) as run,
-        ):
-            for idx in (1, 2, 3):
-                self.assertEqual(lint.run_lint(self.build, jobs=1, shard=(idx, 3)), 0)
-            seen = [call.args[0][-1] for call in run.call_args_list]
-        self.assertEqual(sorted(seen), lint.source_files(self.build))
-
-        empty_shard = 1 if lint.shard_for_source(self.root / "src/a.cpp", 2) == 2 else 2
-        with patch.object(lint, "clang_tidy") as resolve:
-            self.assertEqual(
-                lint.run_lint(self.build, jobs=1, changed=["src/a.cpp"], shard=(empty_shard, 2)),
-                0,
-            )
-            resolve.assert_not_called()
-
-        # Adding an unrelated file must not change shard assignment for existing files.
-        before = {s: lint.shard_for_source(Path(s), 4) for s in lint.source_files(self.build)}
-        (self.root / "src/extra.cpp").write_text("// extra\n")
-        after = {s: lint.shard_for_source(Path(s), 4) for s in before}
-        self.assertEqual(before, after)
-
     @patch.object(lint, "clang_tidy", return_value="/tools/clang-tidy")
     def test_analyzer_mode_runs_only_on_src_with_analyzer_checks(self, _resolve):
         with patch.object(

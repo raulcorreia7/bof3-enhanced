@@ -260,9 +260,9 @@ fast binary smoke and toolchain check. Use `HW_PROFILE_PRESET=<preset>` to pick 
   requirements against SteamOS 3.8 (glibc 2.41). Pass `--strict-abi` to fail on dev toolchain
   floors.
 
-Clang-tidy defaults to `min(cpu_count, 8)` workers (pass `--shard INDEX/TOTAL` to split a run across
-hosts). Use `make lint JOBS=1` or `python3 tools/lint.py --jobs 1` for one worker. The smallest of
-`JOBS`, `HEAVY_JOBS` and `--jobs` sets the limit within that cap.
+Clang-tidy defaults to `min(cpu_count, 8)` workers. Use `make lint JOBS=1` or
+`python3 tools/lint.py --jobs 1` for one worker. The smallest of `JOBS`, `HEAVY_JOBS` and `--jobs`
+sets the limit within that cap.
 
 Use [Test architecture](testing.md) to choose a test level, [Routes](routes.md) to exercise a
 retail-disc scenario, and [Releasing](releasing.md) for archive verification. `make help` lists the

@@ -18,7 +18,8 @@ All user-visible changes to the port. The format follows
   - Fixed `always_sort` so saved user sort orders apply immediately and stay synced across battle
     members and turns.
   - Hardened CD read bounds, EMI fast loader limits and sound bank closing, desert direction text
-    range, and mod table expansion.
+    range, mod table expansion, and shared decomp seam guards for zero-divisor, zero-entry, shift,
+    and overflow-slot safety.
 - **Graphics, Turbo & UI**
   - Smoothed turbo acceleration and frame pacing without screen flicker or graphics glitches.
   - Added GPU blend paths (`HwSub` and `HwMix50`), live actor anchors for spell effects, and
