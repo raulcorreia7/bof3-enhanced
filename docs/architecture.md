@@ -61,14 +61,14 @@ flowchart TD
     L1 --> L0
 ```
 
-| If you are changing... | Start here |
-| --- | --- |
-| Boot, session policy, or `EngineServices` | [`src/app/enhanced`](../src/app/enhanced), starting at `runtime::GameMain` |
-| Platform HAL contracts (`platform_api`) | [`src/platform/api`](../src/platform/api) (`IHostVideo`, `IUi2dRenderer`, `IWindowHost`, `ILauncherWindow`, `IHostOs`) |
-| Settings domains or `ISettingsRegistry` | [`src/engine/settings`](../src/engine/settings) (`cli_options.h`, `video_settings.h`, `audio_settings.h`, `gameplay_settings.h`, `ui_settings.h`, `mod_settings.h`, `debug_settings.h`, `settings_registry.h`) |
-| Menu contracts, navigation, or rendering | [`src/ui/menu/menu_contracts.h`](../src/ui/menu/menu_contracts.h), [Overlay boundaries](overlay-components.md), then [`src/ui`](../src/ui) |
-| Saves, snapshots, or loaded game images | [`src/runtime`](../src/runtime) and [`src/console`](../src/console) |
-| Game callbacks and shared ABI types | [`src/game`](../src/game) and [`src/api`](../src/api) |
+| If you are changing...                    | Start here                                                                                                                                                                                                     |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Boot, session policy, or `EngineServices` | [`src/app/enhanced`](../src/app/enhanced), starting at `runtime::GameMain`                                                                                                                                     |
+| Platform HAL contracts (`platform_api`)   | [`src/platform/api`](../src/platform/api) (`IHostVideo`, `IUi2dRenderer`, `IWindowHost`, `ILauncherWindow`, `IHostOs`)                                                                                         |
+| Settings domains or `ISettingsRegistry`   | [`src/engine/settings`](../src/engine/settings) (`cli_options.h`, `video_settings.h`, `audio_settings.h`, `gameplay_settings.h`, `ui_settings.h`, `mod_settings.h`, `debug_settings.h`, `settings_registry.h`) |
+| Menu contracts, navigation, or rendering  | [`src/ui/menu/menu_contracts.h`](../src/ui/menu/menu_contracts.h), [Overlay boundaries](overlay-components.md), then [`src/ui`](../src/ui)                                                                     |
+| Saves, snapshots, or loaded game images   | [`src/runtime`](../src/runtime) and [`src/console`](../src/console)                                                                                                                                            |
+| Game callbacks and shared ABI types       | [`src/game`](../src/game) and [`src/api`](../src/api)                                                                                                                                                          |
 
 ### Key Wave 5 contracts
 
