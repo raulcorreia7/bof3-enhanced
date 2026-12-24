@@ -29,7 +29,6 @@ struct ImageDecodeLimits
 
 enum class ImageDecoderBackend : std::uint8_t
 {
-    Wuffs,
     StbImage,
     None,
 };
@@ -37,7 +36,7 @@ enum class ImageDecoderBackend : std::uint8_t
 [[nodiscard]] ImageDecoderBackend ActiveImageDecoderBackend() noexcept;
 
 // Decodes an encoded image (PNG, BMP, JPEG, GIF, etc.) into tightly packed RGBA8888 pixels.
-// Uses Wuffs first when ENGINE_ENABLE_WUFFS is enabled, with automatic stb_image fallback.
+// Uses stb_image when ENGINE_HAS_STB_IMAGE is enabled.
 [[nodiscard]] std::optional<DecodedImage> DecodeRgba(std::span<const std::uint8_t> encoded,
                                                      const ImageDecodeLimits& limits = {});
 

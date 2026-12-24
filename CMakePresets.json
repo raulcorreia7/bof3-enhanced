@@ -37,8 +37,7 @@
                 "BOF3_LTO": "OFF",
                 "BOF3_FAST_LINKER": "ON",
                 "BOF3_CCACHE": "ON",
-                "BOF3_PREFER_SYSTEM_LIBS": "ON",
-                "BOF3_USE_SPDLOG": "OFF"
+                "BOF3_LINK_POLICY": "SYSTEM"
             }
         },
         {
@@ -364,7 +363,6 @@
                 "BOF3_RETROACHIEVEMENTS": "OFF",
                 "BOF3_USE_LIBCURL": "OFF",
                 "BOF3_USE_PHYSFS": "OFF",
-                "BOF3_USE_SPDLOG": "OFF",
                 "BOF3_CCACHE": "OFF"
             }
         },
@@ -402,7 +400,6 @@
                 "BOF3_WASM_OPT": "OFF",
                 "BOF3_USE_LIBCURL": "OFF",
                 "BOF3_USE_PHYSFS": "OFF",
-                "BOF3_USE_SPDLOG": "OFF",
                 "BOF3_CCACHE": "OFF"
             }
         }

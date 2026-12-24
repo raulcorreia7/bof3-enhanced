@@ -15,7 +15,7 @@ runs:
       if: runner.environment != 'self-hosted'
       uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
       with:
-        packages: 'platforms;android-35 build-tools;35.0.0 ndk;30.0.16248370 platform-tools'
+        packages: 'platforms;android-36 build-tools;36.0.0 ndk;30.0.16248370 platform-tools'
     - name: Resolve Android SDK and NDK
       shell: bash
       run: |
@@ -37,10 +37,10 @@ runs:
         sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
         missing=()
         if ! find "$sdk/platforms" -mindepth 2 -maxdepth 2 -name android.jar -print -quit 2>/dev/null | grep -q .; then
-          missing+=("platforms;android-35")
+          missing+=("platforms;android-36")
         fi
         if ! find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -name aapt2 -print -quit 2>/dev/null | grep -q .; then
-          missing+=("build-tools;35.0.0")
+          missing+=("build-tools;36.0.0")
         fi
         if [ ${#missing[@]} -gt 0 ]; then
           if [ ! -x "$sdkmanager" ]; then

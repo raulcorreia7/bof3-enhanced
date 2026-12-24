@@ -88,10 +88,6 @@ target_link_libraries(
     PUBLIC bof3_platform
     PRIVATE bof3_warnings
 )
-if(CORE_SPDLOG_TARGET)
-    target_link_libraries(bof3_core PRIVATE "${CORE_SPDLOG_TARGET}")
-    target_compile_definitions(bof3_core PRIVATE CORE_ENABLE_SPDLOG=1)
-endif()
 bof3_add_pch_anchor(bof3_stl_pch)
 bof3_enable_stl_pch(bof3_core <chrono>)
 

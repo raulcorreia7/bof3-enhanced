@@ -10,7 +10,6 @@ option(BOF3_WASM_THREADS "Enable WebAssembly threads (pthreads / Node worker_thr
 set(BOF3_USE_LIBCURL OFF CACHE BOOL "Disabled on WebAssembly (use browser fetch or offline mode)" FORCE)
 set(BOF3_RETROACHIEVEMENTS OFF CACHE BOOL "Disabled on WebAssembly" FORCE)
 set(BOF3_CLASSIC OFF CACHE BOOL "Disabled on WebAssembly" FORCE)
-set(BOF3_USE_SPDLOG OFF CACHE BOOL "Disabled on WebAssembly (built-in logger used)" FORCE)
 set(BOF3_USE_PHYSFS OFF CACHE BOOL "Disabled on WebAssembly (built-in VFS used)" FORCE)
 set(BOF3_FAST_LINKER OFF CACHE BOOL "Not applicable to wasm-ld" FORCE)
 set(BOF3_SPLIT_DWARF OFF CACHE BOOL "Not applicable to WebAssembly" FORCE)
