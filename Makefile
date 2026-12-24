@@ -20,7 +20,7 @@ GIT_CLIFF ?= $(if $(shell command -v git-cliff 2>/dev/null),git-cliff,uvx --quie
 KACL ?= $(if $(shell command -v kacl-cli 2>/dev/null),kacl-cli,uvx --quiet --from python-kacl==0.6.7 kacl-cli)
 
 .DEFAULT_GOAL := help
-.PHONY: help doctor setup sync presets decomp-bump dev build release debug test-dev headers tests package deploy android android-test bof3-classic-psx wasm-dev wasm-release test-wasm wasm-web-image changelog release-check release-notes release-prepare run run-dev test test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench format format-check check-luau check-boundaries lint check-fast check clean distclean distclean-all
+.PHONY: help doctor setup sync presets decomp-bump dev build release debug test-dev headers tests package deploy android android-test bof3-classic-psx wasm-dev wasm-release test-wasm wasm-web-image changelog release-check release-notes release-prepare run run-dev test test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench format format-check check-luau check-boundaries lint check-fast preflight check clean distclean distclean-all
 
 ##@ Start
 help: ## Show available targets.
@@ -62,8 +62,11 @@ android: ## Build test-signed Enhanced APK (ANDROID_ABI=arm64-v8a|x86_64).
 	ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" cmake --preset $(ANDROID_PRESET) -B "$(ANDROID_BUILD_DIR)" -DANDROID_ABI=$(ANDROID_ABI) -DBOF3_DECOMP_DIR="$(BOF3_DECOMP_DIR)" -DBOF3_GAME=ON -DBOF3_ANDROID_APP=ON -DBOF3_PK4=ON -DBOF3_SIM=OFF -DPython3_EXECUTABLE="$(shell command -v $(PYTHON))" $(CMAKE_ARGS)
 	cmake --build "$(ANDROID_BUILD_DIR)" --target bof3-enhanced bof3_game_module -j $(JOBS)
 	ANDROID_HOME="$(ANDROID_HOME)" ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" $(PYTHON) android/build.py "$(ANDROID_BUILD_DIR)" --test-sign $(if $(ANDROID_LOCALES_DIR),--locales-dir "$(ANDROID_LOCALES_DIR)",)
-android-test: ## Test Android packaging, Material XML resources, and native disc import on host.
+android-test: ## Test Android packaging, Material XML resources, Java/DEX compile, and native disc import on host.
 	$(PYTHON) -m unittest discover -s android/tests
+	@if command -v javac >/dev/null 2>&1 && [ -d "$(ANDROID_HOME)/build-tools" ] && [ -d "$(ANDROID_HOME)/platforms" ]; then \
+		ANDROID_HOME="$(ANDROID_HOME)" $(PYTHON) android/build.py --check-java; \
+	fi
 	@if [ -x build/linux-dev/tests/bof3_platform_suite ]; then ctest --test-dir build/linux-dev -R '^android_disc_import_test$$' --no-tests=error --output-on-failure; fi
 bof3-classic-psx: ## Verify the byte-matching PS1 binary in third_party/bof3-decomp.
 	$(MAKE) -C $(BOF3_DECOMP_DIR) check
@@ -133,9 +136,11 @@ check-luau: ## Verify strict named-type Luau SDK, types, and formatting.
 	$(PYTHON) tools/check_luau.py
 lint: $(BUILD_DIR)/build.ninja check-boundaries check-luau ## Run shader check, ast-grep, ruff, ripwire, and clang-tidy.
 	$(DEV_TASKS) lint --build $(BUILD_DIR) --jobs $(JOBS)
-check-fast: format-check check-boundaries check-luau ## Fast local gate: format, boundaries, Luau SDK, and release asset guard.
-	$(PYTHON) -m unittest tools/tests/test_check_boundaries.py tools/tests/test_release_assets.py tools/tests/test_wasm_shell.py tools/tests/test_single_schema.py
-check: format-check build headers lint test ## Full gate: format, build, headers, lint, tests, and optional slice.
+check-fast: ## Fast parallel local gate mirroring CI checks and Android Java/DEX compilation.
+	$(DEV_TASKS) preflight --skip-build --boundary-base "$(BOUNDARY_BASE)" --jobs $(JOBS)
+preflight: ## Fast local CI-parity check (parallel checks + linux-dev build/test + changed clang-tidy; FULL=1 adds ASan/APK).
+	$(DEV_TASKS) preflight --preset $(or $(PREFLIGHT_PRESET),linux-dev) --decomp-dir "$(BOF3_DECOMP_DIR)" --boundary-base "$(BOUNDARY_BASE)" --jobs $(JOBS) $(if $(TAG),--tag "$(TAG)") $(if $(filter 1,$(SKIP_BUILD)),--skip-build) $(if $(filter 1,$(FULL)),--full)
+check: format-check build lint test ## Full gate: format, build, lint, tests, and optional slice.
 	$(if $(DISC),$(MAKE) slice DISC="$(DISC)")
 
 ##@ Housekeeping

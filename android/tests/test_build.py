@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ANDROID_DIR = Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location("android_build", ANDROID_DIR / "build.py")
@@ -238,7 +240,7 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn('"--java"', build_py)
         self.assertNotIn("DiscIndex.java", build_py)
         self.assertNotIn("generate_index", build_py)
-        main_section = build_py[build_py.index("def main():") :]
+        main_section = build_py[build_py.index("def main(") :]
         self.assertLess(
             main_section.index("compile_resources("),
             main_section.index("dex("),
@@ -349,6 +351,31 @@ class AndroidBuildTest(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertNotIn("--edition", proc.stdout)
+        self.assertIn("--check-java", proc.stdout)
+
+    def test_check_java_dispatches_without_build_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sdk = Path(tmp) / "sdk"
+            sdk.mkdir()
+            platform_jar = sdk / "android.jar"
+            with (
+                mock.patch.dict(os.environ, {"ANDROID_HOME": str(sdk)}, clear=False),
+                mock.patch.object(
+                    android_build, "find_build_tools", return_value=sdk / "tools"
+                ) as m_tools,
+                mock.patch.object(
+                    android_build, "find_platform_jar", return_value=(platform_jar, 35)
+                ) as m_plat,
+                mock.patch.object(
+                    android_build, "compile_resources", return_value=(sdk / "a.apk", [])
+                ) as m_res,
+                mock.patch.object(android_build, "dex") as m_dex,
+            ):
+                android_build.main(["--check-java"])
+            m_tools.assert_called_once_with(sdk)
+            m_plat.assert_called_once_with(sdk)
+            m_res.assert_called_once()
+            m_dex.assert_called_once()
 
 
 if __name__ == "__main__":
