@@ -297,11 +297,23 @@ struct ScalingSystem
     const bool negative = plan.base_value < 0;
     const std::int64_t ceiling = plan.max_ceiling > 0 ? plan.max_ceiling : kDamageCapUncapped;
     const auto abs_base = static_cast<double>(AbsClamped(plan.base_value, ceiling));
-    const double product =
-        (abs_base * plan.base_tier_mult * plan.boss_pressure_mult * plan.stat_ratio_mult *
-         plan.curve_edge_mult * plan.formation_mult * plan.elemental_mult * plan.triage_mult *
-         plan.crit_mult * plan.economy_curve_mult * plan.difficulty_bonus_mult) +
-        static_cast<double>(plan.flat_bonus);
+    const bool immune = (plan.stat_ratio_mult == 0.0) || (plan.curve_edge_mult == 0.0) ||
+                        (plan.formation_mult == 0.0) || (plan.elemental_mult == 0.0) ||
+                        (plan.triage_mult == 0.0);
+    constexpr double kMinCombatModFloor = 0.25;
+    const double combat_raw = 1.0 + (plan.stat_ratio_mult - 1.0) + (plan.curve_edge_mult - 1.0) +
+                              (plan.formation_mult - 1.0) + (plan.elemental_mult - 1.0) +
+                              (plan.triage_mult - 1.0);
+    const bool is_combat = plan.outcome == OutcomeKind::Damage ||
+                           plan.outcome == OutcomeKind::Heal ||
+                           plan.outcome == OutcomeKind::RestoreAp;
+    const double combat_mult =
+        immune ? 0.0
+               : (is_combat ? std::max(kMinCombatModFloor, combat_raw) : std::max(0.0, combat_raw));
+    const double macro_mult = plan.base_tier_mult * plan.boss_pressure_mult *
+                              plan.difficulty_bonus_mult * plan.economy_curve_mult;
+    const double product = (abs_base * macro_mult * combat_mult * plan.crit_mult) +
+                           static_cast<double>(plan.flat_bonus);
     if (!std::isfinite(product) || product <= 0.0)
     {
         return 0;

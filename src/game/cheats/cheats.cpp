@@ -20,8 +20,11 @@
 
 extern "C"
 {
+#include "audio/se.h"
 #include "battle/functions.h"
 #include "engine/input/pad/pad.h"
+// NOLINTNEXTLINE(misc-include-cleaner)
+#include "slus/sound.h"
 
 #include <common/util.h>
     // NOLINTNEXTLINE(readability-identifier-naming)
@@ -78,9 +81,19 @@ void CheatTriggerSpellCritVisual(int actor)
     {
         return;
     }
+    constexpr std::uint32_t kPartyFirstSeBank = 3U;
     constexpr std::uint32_t kRetailCritSfxIndex = 3U;
     constexpr std::uint32_t kRetailScreenFlashEffectType = 2U;
-    Battle_PlayEffectSE(kRetailCritSfxIndex);
+    if (actor < BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        const u8 bank_slot = g_Game.members[actor].script_section.value;
+        if (bank_slot < BATTLE_PARTY_CHARACTERS_COUNT)
+        {
+            // NOLINTNEXTLINE(misc-include-cleaner)
+            SND_SEPlay(
+                static_cast<u16>(EMI_SE_ID(kPartyFirstSeBank + bank_slot, kRetailCritSfxIndex)));
+        }
+    }
     (void)Battle_AllocEffect__emi_battle_battle_03(BATTLE_EFFECT_MODE_BATTLER,
                                                    kRetailScreenFlashEffectType);
 }
