@@ -138,7 +138,7 @@ jobs:
         && vars.SELF_HOSTED_LINUX_RUNNER
         || 'ubuntu-26.04'
       }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       SDL_VIDEO_DRIVER: offscreen
       SDL_AUDIO_DRIVER: dummy

@@ -12,24 +12,24 @@ All user-visible changes to the port. The format follows
 
 - **Android**
   - Fixed the startup crash on Android devices (including Android 10 through Android 16) where the
-    launcher could not open the packaged `libgame.so` module because it looked for `game.so`
-    without the Android `lib` soname prefix.
+    launcher could not open the packaged `libgame.so` module because it looked for `game.so` without
+    the Android `lib` soname prefix.
   - Accepted `--renderer=opengles` on Android to match the launcher's OpenGL ES option instead of
     exiting during startup argument parsing.
   - Added 16 KB ELF page alignment (`-Wl,-z,max-page-size=16384`) for Android shared libraries and
     surfaced startup module errors via `SDL_LogError` and an on-screen error dialog.
 - **Battle & Gameplay**
-  - Fixed battle buff and foreground spell occlusion (Shield, Speed, Might, Protect, Barrier,
-    Focus, Leech Power, Fire Whip, and related battle effect overlays) so active spells draw solidly
-    in front of characters instead of fading behind occlusion silhouettes.
+  - Fixed battle buff and foreground spell occlusion (Shield, Speed, Might, Protect, Barrier, Focus,
+    Leech Power, Fire Whip, and related battle effect overlays) so active spells draw solidly in
+    front of characters instead of fading behind occlusion silhouettes.
   - Fixed the Adult Dauna Mine Garr mine-cart interaction on 64-bit native builds with portable
     `FIELD_DELTA` / `SIBLING_ADDR` / `SIBLING_REF` sibling-field pointer macros.
 
 ### Changed
 
 - **Overlay Menus & Navigation**
-  - Simplified labels and descriptions across Gameplay, Display, Controls, and System menus so
-    every control reads clearly in plain language.
+  - Simplified labels and descriptions across Gameplay, Display, Controls, and System menus so every
+    control reads clearly in plain language.
   - Added page-scoped **Reset Gameplay Settings** (moving **Reset All Settings** to
     `System > Diagnostics`), organized `Controls` into **Bindings & Wheel**, **Prompts & Input**,
     and **Rumble & Feedback**, grouped `System` links cleanly, and enabled natural 3-level
