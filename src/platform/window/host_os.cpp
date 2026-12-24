@@ -1,5 +1,7 @@
 #include "platform/api/host_os.h"
 
+#include "platform/api/events.h"
+#include "platform/api/handles.h"
 #include "platform/window/sdl_convert.h"
 #include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_dialog.h>
@@ -13,14 +15,12 @@
 #include <SDL3/SDL_video.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
 #include <vector>
-#include "platform/api/events.h"
-#include "platform/api/handles.h"
-#include <cstddef>
 
 namespace platform
 {
@@ -168,11 +168,12 @@ public:
         return name != nullptr ? std::string(name) : std::string{};
     }
 
-    [[nodiscard]] GamepadButtonLabel ButtonLabelForType(GamepadType type,
-                                                        GamepadButton button) const noexcept override
+    [[nodiscard]] GamepadButtonLabel
+    ButtonLabelForType(GamepadType type, GamepadButton button) const noexcept override
     {
         return FromSdlButtonLabel(SDL_GetGamepadButtonLabelForType(
-            ToSdlGamepadType(type), static_cast<SDL_GamepadButton>(detail::ToSdlGamepadButton(button))));
+            ToSdlGamepadType(type),
+            static_cast<SDL_GamepadButton>(detail::ToSdlGamepadButton(button))));
     }
 
     void StartTextInput(WindowHandle window) const override
@@ -193,8 +194,7 @@ public:
 
     bool WindowSize(WindowHandle window, int& width, int& height) const noexcept override
     {
-        return window &&
-               SDL_GetWindowSize(static_cast<SDL_Window*>(window.value), &width, &height);
+        return window && SDL_GetWindowSize(static_cast<SDL_Window*>(window.value), &width, &height);
     }
 
     bool WindowSizeInPixels(WindowHandle window, int& width, int& height) const noexcept override
@@ -205,7 +205,8 @@ public:
 
     [[nodiscard]] float WindowDisplayScale(WindowHandle window) const noexcept override
     {
-        return window ? std::max(1.0F, SDL_GetWindowDisplayScale(static_cast<SDL_Window*>(window.value)))
+        return window ? std::max(1.0F,
+                                 SDL_GetWindowDisplayScale(static_cast<SDL_Window*>(window.value)))
                       : 1.0F;
     }
 

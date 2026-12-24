@@ -1,5 +1,5 @@
+#include "platform/api/handles.h"
 #include "platform/api/window_host.h"
-
 #include "platform/video/sdl/vulkan_device.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
@@ -15,7 +15,6 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include "platform/api/handles.h"
 
 namespace platform
 {

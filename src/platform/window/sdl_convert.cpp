@@ -33,30 +33,18 @@ template <typename SdlT, typename DstT, std::size_t N>
 }
 
 constexpr std::array<std::pair<SDL_Keycode, KeyCode>, 25> kKeyCodeTable{{
-    {SDLK_RETURN, KeyCode::Return},
-    {SDLK_KP_ENTER, KeyCode::KpEnter},
-    {SDLK_ESCAPE, KeyCode::Escape},
-    {SDLK_BACKSPACE, KeyCode::Backspace},
-    {SDLK_TAB, KeyCode::Tab},
-    {SDLK_SPACE, KeyCode::Space},
-    {SDLK_UP, KeyCode::Up},
-    {SDLK_DOWN, KeyCode::Down},
-    {SDLK_LEFT, KeyCode::Left},
-    {SDLK_RIGHT, KeyCode::Right},
-    {SDLK_PAGEUP, KeyCode::PageUp},
-    {SDLK_PAGEDOWN, KeyCode::PageDown},
-    {SDLK_GRAVE, KeyCode::Grave},
-    {SDLK_F, KeyCode::F},
-    {SDLK_R, KeyCode::R},
-    {SDLK_S, KeyCode::S},
-    {SDLK_W, KeyCode::W},
-    {SDLK_V, KeyCode::V},
-    {SDLK_X, KeyCode::X},
-    {SDLK_Z, KeyCode::Z},
-    {SDLK_1, KeyCode::Num1},
-    {SDLK_9, KeyCode::Num9},
-    {SDLK_F9, KeyCode::F9},
-    {SDLK_F10, KeyCode::F10},
+    {SDLK_RETURN, KeyCode::Return}, {SDLK_KP_ENTER, KeyCode::KpEnter},
+    {SDLK_ESCAPE, KeyCode::Escape}, {SDLK_BACKSPACE, KeyCode::Backspace},
+    {SDLK_TAB, KeyCode::Tab},       {SDLK_SPACE, KeyCode::Space},
+    {SDLK_UP, KeyCode::Up},         {SDLK_DOWN, KeyCode::Down},
+    {SDLK_LEFT, KeyCode::Left},     {SDLK_RIGHT, KeyCode::Right},
+    {SDLK_PAGEUP, KeyCode::PageUp}, {SDLK_PAGEDOWN, KeyCode::PageDown},
+    {SDLK_GRAVE, KeyCode::Grave},   {SDLK_F, KeyCode::F},
+    {SDLK_R, KeyCode::R},           {SDLK_S, KeyCode::S},
+    {SDLK_W, KeyCode::W},           {SDLK_V, KeyCode::V},
+    {SDLK_X, KeyCode::X},           {SDLK_Z, KeyCode::Z},
+    {SDLK_1, KeyCode::Num1},        {SDLK_9, KeyCode::Num9},
+    {SDLK_F9, KeyCode::F9},         {SDLK_F10, KeyCode::F10},
     {SDLK_F11, KeyCode::F11},
 }};
 
@@ -154,8 +142,8 @@ void FillTouchEvent(const SDL_Event& ev, HostEvent& out) noexcept
     }
     else
     {
-        out.type =
-            ev.type == SDL_EVENT_FINGER_UP ? HostEventType::FingerUp : HostEventType::FingerCanceled;
+        out.type = ev.type == SDL_EVENT_FINGER_UP ? HostEventType::FingerUp
+                                                  : HostEventType::FingerCanceled;
     }
     out.touch.touch_id = ev.tfinger.touchID;
     out.touch.finger_id = ev.tfinger.fingerID;
@@ -184,9 +172,8 @@ void FillGamepadEvent(const SDL_Event& ev, HostEvent& out) noexcept
         out.type = ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? HostEventType::GamepadButtonDown
                                                             : HostEventType::GamepadButtonUp;
         out.gamepad.which = ev.gbutton.which;
-        out.gamepad.button =
-            LookupOrDefault(kGamepadButtonTable, static_cast<int>(ev.gbutton.button),
-                            GamepadButton::Other);
+        out.gamepad.button = LookupOrDefault(
+            kGamepadButtonTable, static_cast<int>(ev.gbutton.button), GamepadButton::Other);
         out.gamepad.down = ev.gbutton.down;
     }
 }
@@ -307,7 +294,8 @@ HostEvent TranslateEvent(const void* sdl_event) noexcept
     out.raw_type = ev.type;
     out.timestamp_ns = ev.common.timestamp;
     out.native = sdl_event;
-    if (const EventFiller fill = LookupOrDefault<std::uint32_t, EventFiller>(kEventFillers, ev.type, nullptr);
+    if (const EventFiller fill =
+            LookupOrDefault<std::uint32_t, EventFiller>(kEventFillers, ev.type, nullptr);
         fill != nullptr)
     {
         fill(ev, out);
