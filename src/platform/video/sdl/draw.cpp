@@ -2560,7 +2560,7 @@ extern "C"
     }
 
     bool DispatchFlushTargets(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_wide,
-                              bool draw_upscaled, bool skip_host)
+                              bool draw_upscaled)
     {
         platform::GPUContext& gpu = ActiveGPU();
         DrawBatchToTarget(cmd, {.target = gpu.targets.vram_1x.Get(),
@@ -2575,14 +2575,6 @@ extern "C"
                                 .use_upscaled = false,
                                 .canonical = true,
                                 .needs_dst = needs_dst});
-        if (skip_host)
-        {
-            if (IsMainDisplayScissor(gpu.batch.scissor))
-            {
-                gpu.motion_state.host_skip.MarkRectDirty(gpu.batch.scissor);
-            }
-            return true;
-        }
         DispatchScaledFlushTarget(cmd, needs_dst, draw_upscaled);
         const bool isolate_layer =
             draw_wide && gpu.present.LayerIsolationEligible(gpu.display_rgb24, draw_wide) &&
@@ -2634,12 +2626,6 @@ extern "C"
         Draw_ResetBuffer();
     }
 
-    bool ShouldSkipHostTargets() noexcept
-    {
-        return platform::HostPresentSkipEnabled() &&
-               ActiveGPU().motion_state.frame_replay.CanReplay();
-    }
-
     void MaybeFlattenLayerPagesForBypass(SDL_GPUCommandBuffer* cmd, bool draw_wide)
     {
         auto& gpu = ActiveGPU();
@@ -2669,11 +2655,10 @@ extern "C"
             Draw_ResetBuffer();
             return;
         }
-        const bool skip_host = ShouldSkipHostTargets();
-        const bool draw_wide =
-            !skip_host && psx::WidescreenHostExtraCols() > 0 && !ActiveGPU().display_rgb24 &&
-            IsMainDisplayScissor(ActiveGPU().batch.scissor) && EnsureWideTarget();
-        const bool draw_upscaled = !skip_host && ShouldDrawUpscaledBatch(draw_wide);
+        const bool draw_wide = psx::WidescreenHostExtraCols() > 0 && !ActiveGPU().display_rgb24 &&
+                               IsMainDisplayScissor(ActiveGPU().batch.scissor) &&
+                               EnsureWideTarget();
+        const bool draw_upscaled = ShouldDrawUpscaledBatch(draw_wide);
         const bool needs_dst = ActiveGPU().batch.batch_needs_dst;
         SDL_GPUCommandBuffer* cmd = AcquireFlushCommand(draw_upscaled);
         if (cmd == nullptr)
@@ -2685,9 +2670,8 @@ extern "C"
         {
             return;
         }
-        const bool isolated =
-            DispatchFlushTargets(cmd, needs_dst, draw_wide, draw_upscaled, skip_host);
-        if (!isolated && !skip_host && ActiveGPU().motion_state.motion.rendering)
+        const bool isolated = DispatchFlushTargets(cmd, needs_dst, draw_wide, draw_upscaled);
+        if (!isolated && ActiveGPU().motion_state.motion.rendering)
         {
             DrawFieldMidpoint(cmd, needs_dst, draw_upscaled);
         }

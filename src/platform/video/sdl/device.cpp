@@ -1490,8 +1490,9 @@ bool IsWidescreenScene() noexcept
     {
         return true;
     }
-    // The guest builds the next display page two VBlanks ahead of presentation.
-    constexpr std::uint64_t kWorldFrameLifetime = 4;
+    // The guest builds the next display page two VBlanks ahead of presentation; keep a modest
+    // buffer so 20/30 FPS scenes and turbo steps do not flicker 16:9 to 4:3 sidebars.
+    constexpr std::uint64_t kWorldFrameLifetime = 8;
     return gpu.present.widescreen_world_tick &&
            gpu.present.guest_draw_tick <= *gpu.present.widescreen_world_tick + kWorldFrameLifetime;
 }
@@ -2860,17 +2861,6 @@ float MotionInterpolationAlphaValue() noexcept
     return ActiveGPU().motion_state.motion.pending_alpha;
 }
 
-void SetHostPresentSkip(bool skip) noexcept
-{
-    ActiveGPU().motion_state.host_skip.mode =
-        skip ? HostSkipMode::SkipVisibleDraws : HostSkipMode::RenderLive;
-}
-
-bool HostPresentSkipEnabled() noexcept
-{
-    return ActiveGPU().motion_state.host_skip.IsSkipping();
-}
-
 bool ShouldSuppressWidescreenBackdrop() noexcept
 {
     const auto& gpu = ActiveGPU();
@@ -3291,7 +3281,6 @@ void ClearTargetsForSoftReset()
 void ResetGPUForSoftReset()
 {
     ActiveGPU().motion_state.frame_replay.Clear();
-    ActiveGPU().motion_state.host_skip.ClearDirty();
     Draw_Reset();
     ActiveGPU().present.widescreen_world_tick.reset();
     ActiveGPU().present.guest_draw_tick = 0;
@@ -3331,7 +3320,6 @@ void CSDL3Video::Present(bool flush_pending)
 void CSDL3Video::Reset()
 {
     ActiveGPU().motion_state.frame_replay.Clear();
-    ActiveGPU().motion_state.host_skip.ClearDirty();
     Draw_Reset();
 }
 
@@ -3349,15 +3337,6 @@ void CSDL3Video::DisplayArea(unsigned int x, unsigned int y)
 {
     ActiveGPU().motion_state.frame_replay.BeginDisplayFrame();
     ActiveGPU().motion_state.replay_dirty = false;
-    auto& skip = ActiveGPU().motion_state.host_skip;
-    if (skip.IsSkipping())
-    {
-        ++skip.skipped_display_frames;
-    }
-    else if (skip.readback_guard_frames > 0U)
-    {
-        --skip.readback_guard_frames;
-    }
     Draw_DisplayArea(x, y);
 }
 

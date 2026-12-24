@@ -143,77 +143,42 @@ TEST_CASE("perf_loading: loading turbo controller")
     constexpr unsigned kBatch = 16U;
     constexpr unsigned kTotalLoadVBlanks = 160U;
     runtime::LoadingTurboController ctrl(kBatch);
-    const auto t0 = std::chrono::steady_clock::now();
 
-    const auto bypass = ctrl.Plan(false, true, false, t0);
+    const auto bypass = ctrl.Plan(false, true, false);
     CHECK(!bypass.active);
-    CHECK(!bypass.skip_present);
     CHECK(bypass.batch_vblanks == 1U);
 
     unsigned remaining = kTotalLoadVBlanks;
     unsigned host_ticks = 0U;
-    unsigned presents = 0U;
-    auto now = t0;
     while (remaining > 0U)
     {
-        const auto plan = ctrl.Plan(true, true, false, now);
+        const auto plan = ctrl.Plan(true, true, false);
         CHECK(plan.active);
         CHECK(plan.batch_vblanks == kBatch);
         remaining = remaining > plan.batch_vblanks ? remaining - plan.batch_vblanks : 0U;
         ++host_ticks;
-        presents += plan.skip_present ? 0U : 1U;
-        now += std::chrono::milliseconds(1);
     }
     CHECK(host_ticks == 10U);
-    CHECK(presents == 1U);
-    CHECK(ctrl.Stats().skipped_presents == 9U);
+    CHECK(ctrl.Stats().turbo_ticks == 10U);
+    CHECK(ctrl.Stats().turbo_vblanks == kTotalLoadVBlanks);
 
-    now += std::chrono::milliseconds(runtime::LoadingTurboController::kHeartbeatIntervalMs);
-    const auto heartbeat = ctrl.Plan(true, true, false, now);
-    CHECK(heartbeat.active);
-    CHECK(!heartbeat.skip_present);
-
-    const auto done = ctrl.Plan(true, false, false, now);
+    const auto done = ctrl.Plan(true, false, false);
     CHECK(!done.active);
-    CHECK(!done.skip_present);
 }
 
 TEST_CASE("perf_loading: turbo defaults and immediate exit")
 {
     CHECK(platform::PacedLoop::kMaxBatchVBlanks == 64U);
     CHECK(runtime::LoadingTurboController::kDefaultBatchVBlanks == 128U);
-    CHECK(runtime::LoadingTurboController::kHeartbeatIntervalMs == 32);
 
     runtime::LoadingTurboController ctrl;
-    const auto t0 = std::chrono::steady_clock::now();
-    const auto enter = ctrl.Plan(true, true, false, t0);
+    const auto enter = ctrl.Plan(true, true, false);
     CHECK(enter.active);
-    CHECK(!enter.skip_present);
     CHECK(enter.batch_vblanks == 128U);
 
-    const auto mid = ctrl.Plan(true, true, false, t0 + std::chrono::milliseconds(16));
-    CHECK(mid.active);
-    CHECK(mid.skip_present);
-    CHECK(mid.batch_vblanks == 128U);
-
-    const auto hb = ctrl.Plan(true, true, false, t0 + std::chrono::milliseconds(32));
-    CHECK(hb.active);
-    CHECK(!hb.skip_present);
-
-    const auto mid2 = ctrl.Plan(true, true, false, t0 + std::chrono::milliseconds(33));
-    CHECK(mid2.active);
-    CHECK(mid2.skip_present);
-
-    // Exiting load immediately clears active and skip_present without waiting for heartbeat.
-    const auto exit = ctrl.Plan(true, false, false, t0 + std::chrono::milliseconds(34));
+    const auto exit = ctrl.Plan(true, false, false);
     CHECK(!exit.active);
-    CHECK(!exit.skip_present);
     CHECK(exit.batch_vblanks == 1U);
-
-    // Re-entering a new load starts with a visible frame immediately.
-    const auto reenter = ctrl.Plan(true, true, false, t0 + std::chrono::milliseconds(35));
-    CHECK(reenter.active);
-    CHECK(!reenter.skip_present);
 
     runtime::Settings preset{};
     runtime::ApplyGameplayPreset(preset, static_cast<int>(runtime::GameplayPreset::Vanilla));
@@ -231,21 +196,18 @@ TEST_CASE("perf_loading: default 128-vblank batch strictly requires pure blockin
 {
     CHECK(runtime::LoadingTurboController::kDefaultBatchVBlanks == 128U);
     runtime::LoadingTurboController ctrl;
-    const auto t0 = std::chrono::steady_clock::now();
 
-    const auto idle = ctrl.Plan(true, false, false, t0);
+    const auto idle = ctrl.Plan(true, false, false);
     CHECK(!idle.active);
     CHECK(idle.batch_vblanks == 1U);
 
-    const auto active = ctrl.Plan(true, true, false, t0 + std::chrono::milliseconds(1));
+    const auto active = ctrl.Plan(true, true, false);
     CHECK(active.active);
     CHECK(active.batch_vblanks == 128U);
-    CHECK(!active.skip_present);
 
-    const auto exited = ctrl.Plan(true, false, false, t0 + std::chrono::milliseconds(2));
+    const auto exited = ctrl.Plan(true, false, false);
     CHECK(!exited.active);
     CHECK(exited.batch_vblanks == 1U);
-    CHECK(!exited.skip_present);
 }
 
 TEST_CASE("perf_loading: CD drive data loading")
@@ -509,131 +471,15 @@ TEST_CASE("perf_loading: system RAM aware cache caps")
     CHECK(unknown_tex.max_bytes == platform::media::TextureDecodeCacheConfig::kDefaultMaxBytes);
 }
 
-unsigned SimulateGameplayTurboTicks(runtime::GameplayTurboController& ctrl, bool active,
-                                    unsigned vblanks_per_tick, unsigned cadence, unsigned phase,
-                                    unsigned ticks, unsigned& out_max_consecutive_frozen)
+TEST_CASE("perf_loading: turbo wall-clock batch budget stays responsive")
 {
-    unsigned host_presents = 0U;
-    unsigned consecutive_frozen = 0U;
-    unsigned max_frozen = 0U;
-    unsigned guest_vsync = 0U;
-    for (unsigned t = 0U; t < ticks; ++t)
-    {
-        const auto plan = ctrl.Plan(active);
-        bool any_host_presented = false;
-        for (unsigned s = 0U; s < vblanks_per_tick; ++s)
-        {
-            const bool skip_host = plan.ShouldSkipHostPresent(s, vblanks_per_tick);
-            const bool guest_presented = ((guest_vsync + phase) % cadence) == 0U;
-            ++guest_vsync;
-            if (guest_presented && !skip_host)
-            {
-                any_host_presented = true;
-            }
-        }
-        ctrl.RecordBatch(plan.active, any_host_presented);
-        if (any_host_presented)
-        {
-            ++host_presents;
-            consecutive_frozen = 0U;
-        }
-        else
-        {
-            ++consecutive_frozen;
-            max_frozen = std::max(max_frozen, consecutive_frozen);
-        }
-    }
-    out_max_consecutive_frozen = max_frozen;
-    return host_presents;
-}
-
-TEST_CASE("perf_loading: gameplay turbo 60/30/20 fps cadence avoids host freezes")
-{
-    CHECK(runtime::GameplayTurboController::kRenderTailVBlanks == 2U);
-    CHECK(runtime::GameplayTurboController::kMaxBatchMs == 10);
-
-    constexpr unsigned kTicks = 24U;
-    for (const unsigned speed : {2U, 3U, 4U, 6U, 8U, 16U})
-    {
-        // 60 FPS and 30 FPS content never miss a single host frame in any phase.
-        for (const unsigned cadence : {1U, 2U})
-        {
-            for (unsigned phase = 0U; phase < cadence; ++phase)
-            {
-                runtime::GameplayTurboController ctrl;
-                unsigned max_frozen = 0U;
-                const unsigned presents = SimulateGameplayTurboTicks(ctrl, true, speed, cadence,
-                                                                     phase, kTicks, max_frozen);
-                CHECK(presents == kTicks);
-                CHECK(max_frozen == 0U);
-            }
-        }
-    }
-
-    // 20 FPS content under 3x/6x never freezes indefinitely: if the trailing 2 VBlanks miss the
-    // render VBlank, the very next tick keeps host rendering active across the entire batch.
-    for (const unsigned speed : {3U, 6U})
-    {
-        for (unsigned phase = 0U; phase < 3U; ++phase)
-        {
-            runtime::GameplayTurboController ctrl;
-            unsigned max_frozen = 0U;
-            const unsigned presents =
-                SimulateGameplayTurboTicks(ctrl, true, speed, 3U, phase, kTicks, max_frozen);
-            CHECK(presents >= kTicks / 2U);
-            CHECK(max_frozen <= 1U);
-        }
-    }
-
-    // When a tick presents nothing, force_render_all latches on until a frame renders and clears
-    // immediately on Reset() or leaving gameplay turbo.
-    runtime::GameplayTurboController ctrl;
-    ctrl.RecordBatch(true, false);
-    const auto forced = ctrl.Plan(true);
-    CHECK(forced.force_render_all);
-    for (unsigned s = 0U; s < 8U; ++s)
-    {
-        CHECK(!forced.ShouldSkipHostPresent(s, 8U));
-    }
-    ctrl.RecordBatch(false, false);
-    CHECK(!ctrl.Plan(true).force_render_all);
-
-    ctrl.RecordBatch(true, false);
-    CHECK(ctrl.Plan(true).force_render_all);
-    ctrl.Reset();
-    CHECK(!ctrl.Plan(true).force_render_all);
-}
-
-TEST_CASE("perf_loading: gameplay turbo wall-clock budget and loading turbo preservation")
-{
-    runtime::GameplayTurboController ctrl;
+    CHECK(runtime::kTurboMaxBatchMs == 10);
     const auto t0 = std::chrono::steady_clock::now();
-
-    const auto gameplay = ctrl.Plan(true);
-    CHECK(gameplay.active);
-    CHECK(gameplay.max_batch_ms == 10);
-    CHECK(!gameplay.ShouldBreakBatch(0U, 8U, t0, t0 + std::chrono::milliseconds(9)));
-    CHECK(gameplay.ShouldBreakBatch(0U, 8U, t0, t0 + std::chrono::milliseconds(10)));
-    CHECK(gameplay.ShouldBreakBatch(6U, 8U, t0, t0 + std::chrono::milliseconds(25)));
-    // Never trigger an early break on the final VBlank of the batch.
-    CHECK(!gameplay.ShouldBreakBatch(7U, 8U, t0, t0 + std::chrono::milliseconds(25)));
-
-    // LoadingTurbo / inactive gameplay turbo preserves exact skip-until-last semantics and never
-    // breaks early by wall-clock budget.
-    const auto loading = ctrl.Plan(false);
-    CHECK(!loading.active);
-    for (unsigned s = 0U; s < 7U; ++s)
-    {
-        CHECK(loading.ShouldSkipHostPresent(s, 8U));
-    }
-    CHECK(!loading.ShouldSkipHostPresent(7U, 8U));
-    CHECK(!loading.ShouldBreakBatch(0U, 8U, t0, t0 + std::chrono::milliseconds(500)));
-
-    // An early break before any unskipped present latches force_render_all for the next tick.
-    ctrl.RecordBatch(gameplay.active, false);
-    CHECK(ctrl.Plan(true).force_render_all);
-    ctrl.RecordBatch(gameplay.active, true);
-    CHECK(!ctrl.Plan(true).force_render_all);
+    CHECK(!runtime::ShouldBreakTurboBatch(0U, 8U, t0, t0 + std::chrono::milliseconds(9)));
+    CHECK(runtime::ShouldBreakTurboBatch(0U, 8U, t0, t0 + std::chrono::milliseconds(10)));
+    CHECK(runtime::ShouldBreakTurboBatch(6U, 8U, t0, t0 + std::chrono::milliseconds(25)));
+    CHECK(!runtime::ShouldBreakTurboBatch(7U, 8U, t0, t0 + std::chrono::milliseconds(25)));
+    CHECK(!runtime::ShouldBreakTurboBatch(0U, 8U, t0, t0 + std::chrono::milliseconds(500), 0));
 }
 
 } // namespace
