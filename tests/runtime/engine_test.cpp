@@ -1624,11 +1624,6 @@ void CheckPacedLoopFastForwardSmoothAlpha(platform::NullHostVideo& video)
         (void)ff_loop.EndTick(video, ff_plan, false, false);
         CHECK(std::fabs(platform::MotionInterpolationAlphaValue() - 0.41F) < 0.05F);
     }
-    CHECK(!platform::HostPresentSkipEnabled());
-    platform::SetHostPresentSkip(true);
-    CHECK(platform::HostPresentSkipEnabled());
-    platform::SetHostPresentSkip(false);
-    CHECK(!platform::HostPresentSkipEnabled());
 }
 
 void CheckPacedLoopSteamDeck60HzAnd90HzPacing()

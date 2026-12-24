@@ -708,8 +708,6 @@ void SetMotionInterpolationMode(int mode);
 [[nodiscard]] int MotionInterpolationModeValue() noexcept;
 void SetMotionInterpolationAlpha(float vblank_alpha, bool fractional_present = true) noexcept;
 [[nodiscard]] float MotionInterpolationAlphaValue() noexcept;
-void SetHostPresentSkip(bool skip) noexcept;
-[[nodiscard]] bool HostPresentSkipEnabled() noexcept;
 [[nodiscard]] bool ShouldSuppressWidescreenBackdrop() noexcept;
 [[nodiscard]] double DisplayRefreshHz() noexcept;
 [[nodiscard]] std::uint64_t DisplayConfigGeneration() noexcept;

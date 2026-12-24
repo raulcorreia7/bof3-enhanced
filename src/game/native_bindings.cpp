@@ -2318,7 +2318,8 @@ extern "C"
         }
         if (g_SysThreads[0].entry == Game_UpdateCampMenu && g_GameMode == 0)
         {
-            return GameLoadPhase::PureBlockingLoad;
+            return EMI_IsReady() == 0 ? GameLoadPhase::PureBlockingLoad
+                                      : GameLoadPhase::GameplayOrBattle;
         }
         if (g_SysThreads[0].entry != Game_UpdateMain)
         {
@@ -2328,7 +2329,8 @@ extern "C"
         {
         case GAME_MODE_NEW_GAME:
         case GAME_MODE_AREA_LOAD:
-            return GameLoadPhase::PureBlockingLoad;
+            return EMI_IsReady() == 0 ? GameLoadPhase::PureBlockingLoad
+                                      : GameLoadPhase::GameplayOrBattle;
         case GAME_MODE_MENU:
         case GAME_MODE_SHOP:
         case GAME_MODE_ABILITY_MENU:
