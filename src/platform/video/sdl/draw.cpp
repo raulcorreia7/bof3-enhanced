@@ -1433,10 +1433,12 @@ ScreenQuadExtents ComputeScreenQuadExtents(const GPUVertex* verts) noexcept
     ComputeQuadExtents(verts, e.min_x, e.max_x, e.min_y, e.max_y);
     e.ox = ActiveGPU().draw_offset_x;
     e.oy = ActiveGPU().draw_offset_y;
+    constexpr int kPageHeight = kWideBaseHeight / 2;
+    const int page_y = (ActiveGPU().batch.scissor.y / kPageHeight) * kPageHeight;
     e.sx0 = e.min_x + e.ox;
     e.sx1 = e.max_x + e.ox;
-    e.sy0 = e.min_y + e.oy;
-    e.sy1 = e.max_y + e.oy;
+    e.sy0 = e.min_y + e.oy - page_y;
+    e.sy1 = e.max_y + e.oy - page_y;
     return e;
 }
 
@@ -1445,11 +1447,16 @@ bool BackdropExtentsMatch(const ScreenQuadExtents& e, bool is_semi) noexcept
     constexpr int kWideMinCoverW = 319;
     constexpr int kWideMinCoverH = 239;
     constexpr int kWideMinStripH = 16;
-    constexpr int kWideMinSemiBandH = 100;
+    constexpr int kShakeTol = 16;
+    const int width = e.max_x - e.min_x;
     const int height = e.max_y - e.min_y;
-    const bool full_height = e.sy0 <= 0 && e.sy1 >= kWideMinCoverH;
-    const bool wide_band = height >= kWideMinStripH && (!is_semi || height >= kWideMinSemiBandH);
-    return e.sx0 <= 0 && e.sx1 >= kWideMinCoverW && (full_height || wide_band);
+    const bool spans_w =
+        width >= kWideMinCoverW && e.sx0 <= kShakeTol && e.sx1 >= (kWideMinCoverW - kShakeTol);
+    const bool full_height =
+        height >= kWideMinCoverH && e.sy0 <= kShakeTol && e.sy1 >= (kWideMinCoverH - kShakeTol);
+    const bool wide_band = height >= kWideMinStripH;
+    (void)is_semi;
+    return spans_w && (full_height || wide_band);
 }
 
 bool FindAlignedBackdropCorners(const GPUVertex* verts, ScreenQuadExtents& e,
@@ -2138,7 +2145,14 @@ bool TryStretchFullscreenGlowQuad(std::array<GPUVertex, kQuadVertices>& stretche
     const ScreenQuadExtents e = ComputeScreenQuadExtents(vertices.data());
     constexpr int kWideMinCoverW = 319;
     constexpr int kWideMinCoverH = 239;
-    if (e.sx0 > 0 || e.sx1 < kWideMinCoverW || e.sy0 > 0 || e.sy1 < kWideMinCoverH)
+    constexpr int kShakeTol = 16;
+    const int width = e.max_x - e.min_x;
+    const int height = e.max_y - e.min_y;
+    const bool spans_w =
+        width >= kWideMinCoverW && e.sx0 <= kShakeTol && e.sx1 >= (kWideMinCoverW - kShakeTol);
+    const bool spans_h =
+        height >= kWideMinCoverH && e.sy0 <= kShakeTol && e.sy1 >= (kWideMinCoverH - kShakeTol);
+    if (!spans_w || !spans_h)
     {
         return false;
     }

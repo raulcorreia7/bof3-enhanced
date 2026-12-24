@@ -367,6 +367,37 @@ CameraPairContext BuildCameraPair(const psx::FieldCameraSnapshot& prev_snap,
     };
 }
 
+bool CameraSnapMatches(const psx::FieldCameraSnapshot& a,
+                       const psx::FieldCameraSnapshot& b) noexcept
+{
+    return a.valid == b.valid && a.epoch == b.epoch && a.x == b.x && a.y == b.y &&
+           a.height == b.height && a.pitch == b.pitch && a.roll == b.roll && a.yaw == b.yaw &&
+           a.offset_x == b.offset_x && a.offset_y == b.offset_y && a.offset_z == b.offset_z &&
+           a.focal == b.focal && a.cx == b.cx && a.cy == b.cy;
+}
+
+CameraPairContext GetCachedMidpointCamera(const FieldMotion& motion) noexcept
+{
+    struct Cache
+    {
+        psx::FieldCameraSnapshot prev{};
+        psx::FieldCameraSnapshot cur{};
+        CameraPairContext pair{};
+        bool init = false;
+    };
+
+    static thread_local Cache s_cache{};
+    if (!s_cache.init || !CameraSnapMatches(s_cache.prev, motion.prev_camera) ||
+        !CameraSnapMatches(s_cache.cur, motion.cur_camera))
+    {
+        s_cache.prev = motion.prev_camera;
+        s_cache.cur = motion.cur_camera;
+        s_cache.pair = BuildCameraPair(motion.prev_camera, motion.cur_camera, kMidpointAlpha);
+        s_cache.init = true;
+    }
+    return s_cache.pair;
+}
+
 bool EvaluatePreProjPoint(const FieldMotion::MotionDelta& d, float alpha,
                           const CameraPairContext& cam, bool reproject_unmatched, float& out_x,
                           float& out_y, float& out_depth) noexcept
@@ -597,8 +628,7 @@ void SetFieldMidpoint(FieldMotion& motion, std::span<const GPUVertex> origin,
     // to avoid filtering sprites. Scaled targets can represent half pixels.
     const bool snap = motion.scale == 1U;
     const bool record_frac = motion.fractional.valid && FractionalModeActive();
-    const CameraPairContext cam =
-        BuildCameraPair(motion.prev_camera, motion.cur_camera, kMidpointAlpha);
+    const CameraPairContext cam = GetCachedMidpointCamera(motion);
     const std::size_t base = ActiveGPU().batch.vertex_count;
     bool moved = false;
     for (std::size_t i = 0; i < origin.size(); ++i)
@@ -841,8 +871,7 @@ void TrackAnchoredVertices(FieldMotion& motion, std::size_t count)
     const bool snap = motion.scale == 1U;
     const int dx = static_cast<int>(std::lround(raw_dx)) / 2 * 2;
     const int dy = static_cast<int>(std::lround(raw_dy)) / 2 * 2;
-    const CameraPairContext cam =
-        BuildCameraPair(motion.prev_camera, motion.cur_camera, kMidpointAlpha);
+    const CameraPairContext cam = GetCachedMidpointCamera(motion);
     float shift_x = raw_dx;
     float shift_y = raw_dy;
     const bool used_world = ComputeWorldAnchorShift(*origin, owner, cam, shift_x, shift_y);
@@ -984,8 +1013,7 @@ void AppendHalfPixelVertices(FieldMotion& motion, std::span<const GPUVertex> ver
     const bool record_frac = motion.fractional.valid && FractionalModeActive();
     const bool snap = motion.scale == 1U;
     const CameraPairContext cam =
-        allow_reproj ? BuildCameraPair(motion.prev_camera, motion.cur_camera, kMidpointAlpha)
-                     : CameraPairContext{};
+        allow_reproj ? GetCachedMidpointCamera(motion) : CameraPairContext{};
     // Signed 11-bit positions fit in half-pixel units. Matched vertices overwrite their
     // slot later; unmatched 3D world vertices with pre-projection data reproject to cam.interp.
     for (std::size_t i = 0; i < verts.size(); ++i)
@@ -1311,11 +1339,24 @@ void InterpolateFractionalVertices(FieldMotion::FractionalFrame& frac, float alp
     const CameraPairContext cam = frac.has_camera_pair
                                       ? BuildCameraPair(frac.prev_camera, frac.cur_camera, alpha)
                                       : CameraPairContext{};
-    frac.scratch_vertices = frac.vertices;
-    for (std::size_t i = 0; i < frac.scratch_vertices.size(); ++i)
+    const std::size_t n = frac.vertices.size();
+    frac.scratch_vertices.resize(n);
+    if (n == 0U)
     {
-        InterpolateSingleVertex(frac.scratch_vertices[i], frac.deltas[i], alpha, snap,
-                                reproject_unmatched, cam);
+        return;
+    }
+    std::memcpy(frac.scratch_vertices.data(), frac.vertices.data(), n * sizeof(GPUVertex));
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const auto& d = frac.deltas[i];
+        const bool can_move =
+            !d.is_overlay && (d.matched || d.has_world_anchor ||
+                              (reproject_unmatched && cam.valid && d.to_preproj.valid));
+        if (!can_move)
+        {
+            continue;
+        }
+        InterpolateSingleVertex(frac.scratch_vertices[i], d, alpha, snap, reproject_unmatched, cam);
     }
 }
 
@@ -1410,6 +1451,119 @@ void RestoreMotionBatchState(GPUContext& gpu, const FieldMotion::MotionBatch& ba
     gpu.res.batch_ibuf_offset = ibuf_off;
 }
 
+bool StageAndUploadFrameSlices(SDL_GPUCommandBuffer* cmd, GPUContext& gpu,
+                               const FieldMotion::FractionalFrame& frac,
+                               StagedMotionSlice& out_slice)
+{
+    constexpr Uint32 kAlign = 16U;
+    const auto vtx_bytes =
+        static_cast<std::uint64_t>(frac.scratch_vertices.size()) * sizeof(GPUVertex);
+    const auto idx_bytes = static_cast<std::uint64_t>(frac.indices.size()) * sizeof(std::uint16_t);
+    const std::uint64_t vtx_aligned =
+        (vtx_bytes + kAlign - 1U) & ~static_cast<std::uint64_t>(kAlign - 1U);
+    if (vtx_bytes == 0U || vtx_bytes > kVbufRingBytes || idx_bytes > kIbufRingBytes ||
+        (vtx_aligned + idx_bytes) > kVtxTransferRingBytes)
+    {
+        return false;
+    }
+    if (!StageMotionSlice(frac.scratch_vertices.data(), frac.scratch_vertices.size(),
+                          frac.indices.data(), frac.indices.size(), out_slice.vtx_xfer,
+                          out_slice.idx_xfer, out_slice.vbuf_off, out_slice.ibuf_off,
+                          out_slice.vtx_bytes, out_slice.idx_bytes, out_slice.vbuf_cycle,
+                          out_slice.ibuf_cycle))
+    {
+        return false;
+    }
+    const ScopedCopyPass copy(cmd);
+    if (!copy)
+    {
+        return false;
+    }
+    const SDL_GPUTransferBufferLocation vsrc{gpu.res.vtx_transfer.Get(), out_slice.vtx_xfer};
+    const SDL_GPUBufferRegion vdst{gpu.res.vbuf.Get(), out_slice.vbuf_off, out_slice.vtx_bytes};
+    SDL_UploadToGPUBuffer(copy.Get(), &vsrc, &vdst, out_slice.vbuf_cycle);
+    if (out_slice.idx_bytes > 0U)
+    {
+        const SDL_GPUTransferBufferLocation isrc{gpu.res.vtx_transfer.Get(), out_slice.idx_xfer};
+        const SDL_GPUBufferRegion idst{gpu.res.ibuf.Get(), out_slice.ibuf_off, out_slice.idx_bytes};
+        SDL_UploadToGPUBuffer(copy.Get(), &isrc, &idst, out_slice.ibuf_cycle);
+    }
+    return true;
+}
+
+void UploadBatchDstCopyIfNeeded(SDL_GPUCommandBuffer* cmd, FieldMotion& motion,
+                                const FieldMotion::MotionBatch& batch, const GPUVertex* vptr,
+                                const SDL_Rect& clip)
+{
+    if (!batch.needs_dst)
+    {
+        return;
+    }
+    SDL_GPUTexture* dst_src = nullptr;
+    SDL_GPUTexture* dst_copy = nullptr;
+    const SDL_Rect dst_rect = ScaleRect(
+        VerticesBoundsInClip(vptr, batch.vertex_count, motion.fractional.extra_cols, clip, 1),
+        motion.scale);
+    PlanSingleDstCopy(cmd, motion.target.Get(), motion.dst.Get(), motion.msaa_target.Get(),
+                      motion.msaa_dst.Get(), motion.width * motion.scale,
+                      static_cast<unsigned>(kWideBaseHeight) * motion.scale, dst_rect,
+                      motion.msaa_dirty_rect, motion.msaa_needs_resolve, dst_src, dst_copy);
+    if (dst_src == nullptr)
+    {
+        return;
+    }
+    const ScopedCopyPass copy(cmd);
+    if (copy)
+    {
+        CopyTextureRegion(copy.Get(), dst_src, dst_copy, dst_rect);
+    }
+}
+
+void DispatchMidpointAuxPasses(SDL_GPUCommandBuffer* cmd, GPUContext& gpu,
+                               psx::SceneLayer scene_layer, Uint32 vbuf_off, float units_per_pixel)
+{
+    const bool lighting = gpu.LightingEnabled();
+    const bool battle_reveal = gpu.present.BattleRevealEnabled();
+    if (scene_layer == psx::SceneLayer::Inactive || (!lighting && !battle_reveal))
+    {
+        return;
+    }
+    DispatchLightMask(cmd, PostSlot::LightMidpoint, vbuf_off, units_per_pixel);
+    if (lighting)
+    {
+        DispatchMaterialNormal(cmd, PostSlot::MaterialNormalMidpoint, vbuf_off, units_per_pixel);
+    }
+    if (battle_reveal)
+    {
+        DispatchBattleActor(cmd, PostSlot::BattleActorMidpoint, vbuf_off, units_per_pixel);
+    }
+}
+
+void DispatchFractionalBatchDraw(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMotion& motion,
+                                 const FieldMotion::MotionBatch& batch, Uint32 vbuf_off,
+                                 Uint32 ibuf_off, const SDL_Rect& clip)
+{
+    const auto& frac = motion.fractional;
+    DrawBatchToTarget(cmd, {.target = motion.target.Get(),
+                            .dst_tex = motion.dst.Get(),
+                            .msaa_target = motion.msaa_target.Get(),
+                            .msaa_dst_tex = motion.msaa_dst.Get(),
+                            .msaa_dirty_rect = &motion.msaa_dirty_rect,
+                            .msaa_needs_resolve = &motion.msaa_needs_resolve,
+                            .vbuf_offset = vbuf_off,
+                            .ibuf_offset = ibuf_off,
+                            .scale = motion.scale,
+                            .offset_x_extra = frac.extra_cols,
+                            .target_w = static_cast<int>(motion.width),
+                            .target_h = kWideBaseHeight,
+                            .scissor_1x = clip,
+                            .use_upscaled = batch.use_upscaled,
+                            .canonical = !HasDisplayTarget() && frac.extra_cols == 0,
+                            .needs_dst = batch.needs_dst,
+                            .units_per_pixel = 1.0F});
+    DispatchMidpointAuxPasses(cmd, gpu, batch.scene_layer, vbuf_off, 1.0F);
+}
+
 bool ReplayFractionalBatch(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMotion& motion,
                            const FieldMotion::MotionBatch& batch)
 {
@@ -1424,40 +1578,9 @@ bool ReplayFractionalBatch(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMoti
         return false;
     }
     RestoreMotionBatchState(gpu, batch, slice.ibuf_off);
-
     const auto clip = BatchWideClip(frac.extra_cols);
     UploadFractionalBatch(cmd, gpu, motion, batch, vptr, clip, slice);
-    DrawBatchToTarget(cmd, {.target = motion.target.Get(),
-                            .dst_tex = motion.dst.Get(),
-                            .msaa_target = motion.msaa_target.Get(),
-                            .msaa_dst_tex = motion.msaa_dst.Get(),
-                            .msaa_dirty_rect = &motion.msaa_dirty_rect,
-                            .msaa_needs_resolve = &motion.msaa_needs_resolve,
-                            .vbuf_offset = slice.vbuf_off,
-                            .ibuf_offset = slice.ibuf_off,
-                            .scale = motion.scale,
-                            .offset_x_extra = frac.extra_cols,
-                            .target_w = static_cast<int>(motion.width),
-                            .target_h = kWideBaseHeight,
-                            .scissor_1x = clip,
-                            .use_upscaled = batch.use_upscaled,
-                            .canonical = !HasDisplayTarget() && frac.extra_cols == 0,
-                            .needs_dst = batch.needs_dst,
-                            .units_per_pixel = 1.0F});
-    const bool lighting = gpu.LightingEnabled();
-    const bool battle_reveal = gpu.present.BattleRevealEnabled();
-    if (batch.scene_layer != psx::SceneLayer::Inactive && (lighting || battle_reveal))
-    {
-        DispatchLightMask(cmd, PostSlot::LightMidpoint, slice.vbuf_off, 1.0F);
-        if (lighting)
-        {
-            DispatchMaterialNormal(cmd, PostSlot::MaterialNormalMidpoint, slice.vbuf_off, 1.0F);
-        }
-        if (battle_reveal)
-        {
-            DispatchBattleActor(cmd, PostSlot::BattleActorMidpoint, slice.vbuf_off, 1.0F);
-        }
-    }
+    DispatchFractionalBatchDraw(cmd, gpu, motion, batch, slice.vbuf_off, slice.ibuf_off, clip);
     return true;
 }
 
@@ -1585,12 +1708,7 @@ void DrawFieldMidpoint(SDL_GPUCommandBuffer* cmd, bool needs_dst, bool draw_upsc
                             .canonical = !HasDisplayTarget() && extra == 0,
                             .needs_dst = needs_dst,
                             .units_per_pixel = kHalfPixelUnits});
-    if (gpu.present.scene_layer != psx::SceneLayer::Inactive)
-    {
-        DispatchLightMask(cmd, PostSlot::LightMidpoint, vbuf_off, kHalfPixelUnits);
-        DispatchMaterialNormal(cmd, PostSlot::MaterialNormalMidpoint, vbuf_off, kHalfPixelUnits);
-        DispatchBattleActor(cmd, PostSlot::BattleActorMidpoint, vbuf_off, kHalfPixelUnits);
-    }
+    DispatchMidpointAuxPasses(cmd, gpu, gpu.present.scene_layer, vbuf_off, kHalfPixelUnits);
 }
 
 bool CanPresentFieldMotion(const GPUContext& gpu, float& out_alpha) noexcept
@@ -1619,16 +1737,32 @@ bool NeedsFractionalReplay(const FieldMotion& motion, float alpha) noexcept
 void ReplayFractionalBatches(SDL_GPUCommandBuffer* cmd, GPUContext& gpu, FieldMotion& motion)
 {
     const ScopedBatchState saved(gpu);
-    for (const auto& batch : motion.fractional.batches)
+    auto& frac = motion.fractional;
+    StagedMotionSlice frame_slice{};
+    const bool coalesced = StageAndUploadFrameSlices(cmd, gpu, frac, frame_slice);
+    const auto clip = BatchWideClip(frac.extra_cols);
+    for (const auto& batch : frac.batches)
     {
         if (batch.vertex_count == 0U || batch.index_count == 0U)
         {
             continue;
         }
-        if (!ReplayFractionalBatch(cmd, gpu, motion, batch))
+        if (!coalesced)
         {
-            break;
+            if (!ReplayFractionalBatch(cmd, gpu, motion, batch))
+            {
+                break;
+            }
+            continue;
         }
+        const auto vbuf_off =
+            frame_slice.vbuf_off + static_cast<Uint32>(batch.first_vertex * sizeof(GPUVertex));
+        const auto ibuf_off =
+            frame_slice.ibuf_off + static_cast<Uint32>(batch.first_index * sizeof(std::uint16_t));
+        RestoreMotionBatchState(gpu, batch, ibuf_off);
+        const GPUVertex* vptr = frac.scratch_vertices.data() + batch.first_vertex;
+        UploadBatchDstCopyIfNeeded(cmd, motion, batch, vptr, clip);
+        DispatchFractionalBatchDraw(cmd, gpu, motion, batch, vbuf_off, ibuf_off, clip);
     }
 }
 
