@@ -71,7 +71,7 @@ Local composite actions under `.github/actions/` deduplicate setup and caching a
 - `ccache-save` prints `ccache -s` on every run and saves caches on GitHub-hosted runners when
   `save` is `true` (default: `refs/heads/main`, plus release tags in `release.yml`).
 - `setup-android` installs Android host tools (`ninja-build`, `cmake`, `ccache`,
-  `default-jdk-headless`) and SDK packages (`platforms;android-35`, `build-tools;35.0.0`,
+  `default-jdk-headless`) and SDK packages (`platforms;android-36`, `build-tools;36.0.0`,
   `ndk;30.0.16248370`, `platform-tools`) on GitHub-hosted runners, then exports `ANDROID_HOME`,
   `ANDROID_SDK_ROOT`, and `ANDROID_NDK_HOME`.
 
@@ -85,7 +85,7 @@ selection.
 
 - The self-hosted Android image carries the licensed SDK/NDK under `/opt/android-sdk`; builds run
   with `ANDROID_HOME` and `ANDROID_NDK_HOME` already set. GitHub-hosted Android jobs use
-  `ubuntu-24.04`, install Platform 35, Build Tools 35.0.0, NDK r30 and host JDK/CMake/Ninja, and
+  `ubuntu-26.04`, install Platform 36, Build Tools 36.0.0, NDK r30 and host JDK/CMake/Ninja, and
   export `ANDROID_HOME`, `ANDROID_SDK_ROOT` and `ANDROID_NDK_HOME` before building.
 - MSVC runs on a dedicated self-hosted MSVC runner. The licensed MSVC tree is mounted at
   `/opt/msvc`; no Microsoft binaries are baked into the image.

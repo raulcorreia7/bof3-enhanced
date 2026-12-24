@@ -3,37 +3,45 @@
 set(_saved_verify_headers "${CMAKE_VERIFY_INTERFACE_HEADER_SETS}")
 set(CMAKE_VERIFY_INTERFACE_HEADER_SETS OFF)
 
-set(CORE_SPDLOG_TARGET "")
-if(BOF3_USE_SPDLOG)
-    find_package(spdlog CONFIG QUIET)
-    if(TARGET spdlog::spdlog_header_only)
-        set(CORE_SPDLOG_TARGET spdlog::spdlog_header_only)
-    elseif(TARGET spdlog::spdlog)
-        set(CORE_SPDLOG_TARGET spdlog::spdlog)
-    else()
-        message(STATUS "spdlog not found; using built-in zero-dependency logger")
+function(bof3_try_system_package out_found pkg)
+    set(${out_found} FALSE PARENT_SCOPE)
+    if(NOT BOF3_USE_SYSTEM_LIBS)
+        return()
     endif()
-endif()
+    find_package("${pkg}" ${ARGN} CONFIG QUIET)
+    if("${${pkg}_FOUND}")
+        set(${out_found} TRUE PARENT_SCOPE)
+    endif()
+endfunction()
 
 set(ENHANCED_HAS_PHYSFS FALSE)
 if(BOF3_ENHANCED OR BUILD_TESTING)
     if(BOF3_USE_PHYSFS)
-        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/physfs/CMakeLists.txt")
-            # Static vendored build so the released binary needs no system libphysfs.
-            add_subdirectory(
-                "${CMAKE_CURRENT_SOURCE_DIR}/third_party/physfs"
-                "${CMAKE_CURRENT_BINARY_DIR}/physfs"
-                SYSTEM
-                EXCLUDE_FROM_ALL
-            )
-            bof3_disable_ipo(physfs-static)
-            if(TARGET physfs-static)
-                set_target_properties(physfs-static PROPERTIES UNITY_BUILD OFF)
+        set(_physfs_from_system FALSE)
+        if(BOF3_USE_SYSTEM_LIBS)
+            bof3_try_system_package(_physfs_from_system PhysFS 3.2)
+            if(NOT _physfs_from_system AND NOT TARGET PhysFS::PhysFS AND NOT TARGET PhysFS::PhysFS-static)
+                find_package(PhysFS 3.2 QUIET)
             endif()
-        else()
-            find_package(PhysFS CONFIG QUIET)
-            if(NOT PhysFS_FOUND AND NOT TARGET PhysFS::PhysFS AND NOT TARGET PhysFS::PhysFS-static)
-                find_package(PhysFS QUIET)
+        endif()
+        if(NOT TARGET PhysFS::PhysFS AND NOT TARGET PhysFS::PhysFS-static AND NOT PHYSFS_LIBRARY)
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/physfs/CMakeLists.txt")
+                # Static vendored build so portable releases need no system libphysfs.
+                add_subdirectory(
+                    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/physfs"
+                    "${CMAKE_CURRENT_BINARY_DIR}/physfs"
+                    SYSTEM
+                    EXCLUDE_FROM_ALL
+                )
+                bof3_disable_ipo(physfs-static)
+                if(TARGET physfs-static)
+                    set_target_properties(physfs-static PROPERTIES UNITY_BUILD OFF)
+                endif()
+            else()
+                find_package(PhysFS CONFIG QUIET)
+                if(NOT PhysFS_FOUND AND NOT TARGET PhysFS::PhysFS AND NOT TARGET PhysFS::PhysFS-static)
+                    find_package(PhysFS QUIET)
+                endif()
             endif()
         endif()
         if(TARGET PhysFS::PhysFS OR TARGET PhysFS::PhysFS-static OR PHYSFS_LIBRARY)
@@ -45,31 +53,15 @@ if(BOF3_ENHANCED OR BUILD_TESTING)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb/stb_image.h")
         set(ENHANCED_STB_IMAGE_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
     endif()
-    if(BOF3_ENABLE_WUFFS)
-        find_path(
-            ENHANCED_WUFFS_INCLUDE_DIR
-            NAMES wuffs-v0.4.c
-            PATHS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/wuffs"
-            PATH_SUFFIXES wuffs
-        )
-        if(NOT ENHANCED_WUFFS_INCLUDE_DIR)
-            message(
-                FATAL_ERROR
-                "BOF3_ENABLE_WUFFS=ON requires wuffs-v0.4.c (place in third_party/wuffs or pass -DENHANCED_WUFFS_INCLUDE_DIR=...)"
-            )
-        endif()
-    endif()
 endif()
 
 # libzip 1.12.1 (BSD-3-Clause) reads PK4 packs. third_party/vendor.toml records the vendored sources.
 if(BOF3_PK4 AND BOF3_ENHANCED)
-    if(WIN32)
+    if(WIN32 AND NOT BOF3_USE_SYSTEM_LIBS)
         set(ZLIB_USE_STATIC_LIBS ON)
     endif()
     find_package(ZLIB REQUIRED)
-    if(BOF3_PREFER_SYSTEM_LIBS)
-        find_package(libzip 1.12.1 CONFIG QUIET)
-    endif()
+    bof3_try_system_package(_libzip_from_system libzip 1.12.1)
     if(NOT TARGET libzip::zip)
         set(libzip_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libzip")
         if(FETCHCONTENT_SOURCE_DIR_LIBZIP)
@@ -100,15 +92,13 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
     endif()
 endif()
 
-if(BOF3_PREFER_SYSTEM_LIBS)
-    find_package(tomlplusplus 3.4 CONFIG QUIET)
-    if(BOF3_SDL)
-        find_package(SDL3 3.4.20 CONFIG QUIET)
-    endif()
+bof3_try_system_package(_tomlpp_from_system tomlplusplus 3.4)
+if(BOF3_SDL)
+    bof3_try_system_package(_sdl3_from_system SDL3 3.4.20)
 endif()
 
 add_library(bof3_toml INTERFACE)
-if(BOF3_PREFER_SYSTEM_LIBS AND TARGET tomlplusplus::tomlplusplus)
+if(BOF3_USE_SYSTEM_LIBS AND TARGET tomlplusplus::tomlplusplus)
     target_link_libraries(bof3_toml INTERFACE tomlplusplus::tomlplusplus)
 else()
     target_include_directories(
@@ -129,8 +119,8 @@ target_include_directories(
 # MD_SPAN_INS shifts MD_SPAN_DEL between md4c 0.5.x and 0.6.x).
 set(BOF3_MD4C_TARGET "")
 if(BOF3_ENHANCED AND BOF3_SDL)
-    if(BOF3_PREFER_SYSTEM_LIBS)
-        find_package(md4c CONFIG QUIET)
+    if(BOF3_USE_SYSTEM_LIBS)
+        bof3_try_system_package(_md4c_from_system md4c)
         if(TARGET md4c::md4c)
             set(BOF3_MD4C_TARGET md4c::md4c)
         else()
@@ -196,7 +186,7 @@ if(EXISTS "${BOF3_SDL_DIR}/CMakeLists.txt")
 endif()
 
 set(ENHANCED_HAS_SDL FALSE)
-if(BOF3_SDL AND BOF3_PREFER_SYSTEM_LIBS AND TARGET SDL3::SDL3)
+if(BOF3_SDL AND BOF3_USE_SYSTEM_LIBS AND TARGET SDL3::SDL3)
     set(ENHANCED_HAS_SDL TRUE)
 elseif(BOF3_SDL AND _bof3_sdl_dir)
     set(ENHANCED_HAS_SDL TRUE)
