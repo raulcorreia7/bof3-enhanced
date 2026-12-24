@@ -367,16 +367,6 @@ CameraPairContext BuildCameraPair(const psx::FieldCameraSnapshot& prev_snap,
     };
 }
 
-bool CameraSnapshotsEqual(const psx::FieldCameraSnapshot& lhs,
-                          const psx::FieldCameraSnapshot& rhs) noexcept
-{
-    return lhs.valid == rhs.valid && lhs.epoch == rhs.epoch && lhs.x == rhs.x && lhs.y == rhs.y &&
-           lhs.height == rhs.height && lhs.pitch == rhs.pitch && lhs.roll == rhs.roll &&
-           lhs.yaw == rhs.yaw && lhs.offset_x == rhs.offset_x && lhs.offset_y == rhs.offset_y &&
-           lhs.offset_z == rhs.offset_z && lhs.focal == rhs.focal && lhs.cx == rhs.cx &&
-           lhs.cy == rhs.cy;
-}
-
 CameraPairContext GetCachedMidpointCamera(const FieldMotion& motion) noexcept
 {
     struct Cache
@@ -388,8 +378,7 @@ CameraPairContext GetCachedMidpointCamera(const FieldMotion& motion) noexcept
     };
 
     static thread_local Cache s_cache{};
-    if (!s_cache.init || !CameraSnapshotsEqual(s_cache.prev, motion.prev_camera) ||
-        !CameraSnapshotsEqual(s_cache.cur, motion.cur_camera))
+    if (!s_cache.init || s_cache.prev != motion.prev_camera || s_cache.cur != motion.cur_camera)
     {
         s_cache.prev = motion.prev_camera;
         s_cache.cur = motion.cur_camera;

@@ -12,7 +12,6 @@ namespace
 constexpr float kDishScoreScale = 100.0F;
 constexpr float kDishMinIntensity = 0.35F;
 constexpr float kFishingNibbleIntensity = 0.55F;
-constexpr int16_t kLeaderHeadOffsetY = 10;
 
 void PushMinigameLeaderCue(uint16_t cue, float intensity, uint8_t surface_type = 0U)
 {
@@ -22,26 +21,7 @@ void PushMinigameLeaderCue(uint16_t cue, float intensity, uint8_t surface_type =
     ev.intensity = intensity;
     ev.actor_slot = 0U;
     ev.surface_type = surface_type;
-    constexpr int16_t kValidMinScreenX = -64;
-    constexpr int16_t kValidMaxScreenX = 384;
-    constexpr int16_t kValidMaxScreenY = 260;
-    const int16_t lx = g_Game.members[0].screen_x.signed_value;
-    const int16_t ly = g_Game.members[0].screen_y.signed_value;
-    if ((lx != 0 || ly != 0) && lx > kValidMinScreenX && lx < kValidMaxScreenX && ly > 0 &&
-        ly < kValidMaxScreenY)
-    {
-        ev.screen_x = lx;
-        ev.screen_y = static_cast<int16_t>(ly - kLeaderHeadOffsetY);
-        ev.origin_x = ev.screen_x;
-        ev.origin_y = ev.screen_y;
-    }
-    else
-    {
-        ev.screen_x = FB_COORD_UNSET;
-        ev.screen_y = FB_COORD_UNSET;
-        ev.origin_x = FB_COORD_UNSET;
-        ev.origin_y = FB_COORD_UNSET;
-    }
+    Bof3FeedbackFillLeaderCoords(ev);
     Bof3FeedbackPushRich(&ev);
 }
 

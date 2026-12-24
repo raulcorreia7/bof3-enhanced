@@ -2228,52 +2228,42 @@ struct AdventureScaleRequest
     return static_cast<std::int32_t>(std::clamp<std::int64_t>(adjusted, 0, ceiling));
 }
 
-[[nodiscard]] constexpr std::int64_t EvalLearnDenomSmooth(std::int64_t denom, int attempts) noexcept
+[[nodiscard]] constexpr std::int64_t EvalLearnDenomSchedule(std::int64_t denom, int attempts,
+                                                            int guarantee_attempts,
+                                                            std::int64_t start,
+                                                            int max_shift) noexcept
 {
     if (denom <= 1)
     {
         return denom;
     }
-    if (attempts >= 4)
+    if (attempts >= guarantee_attempts)
     {
         return 1;
     }
+    const std::int64_t shifted = start >> std::clamp(attempts, 0, max_shift);
+    return std::max<std::int64_t>(1, shifted);
+}
+
+[[nodiscard]] constexpr std::int64_t EvalLearnDenomSmooth(std::int64_t denom, int attempts) noexcept
+{
     const std::int64_t start =
         std::min<std::int64_t>(denom, std::max<std::int64_t>(1, ((denom * 2) + 2) / 3));
-    const std::int64_t shifted = start >> std::clamp(attempts, 0, 7);
-    return std::max<std::int64_t>(1, shifted);
+    return EvalLearnDenomSchedule(denom, attempts, 4, start, 7);
 }
 
 [[nodiscard]] constexpr std::int64_t EvalLearnDenomPity(std::int64_t denom, int attempts) noexcept
 {
-    if (denom <= 1)
-    {
-        return denom;
-    }
-    if (attempts >= 3)
-    {
-        return 1;
-    }
     const std::int64_t start =
         std::min<std::int64_t>(std::max<std::int64_t>(1, (denom + 1) / 2), 8);
-    const std::int64_t shifted = start >> std::clamp(attempts, 0, 3);
-    return std::max<std::int64_t>(1, shifted);
+    return EvalLearnDenomSchedule(denom, attempts, 3, start, 3);
 }
 
 [[nodiscard]] constexpr std::int64_t EvalLearnDenomFast(std::int64_t denom, int attempts) noexcept
 {
-    if (denom <= 1)
-    {
-        return denom;
-    }
-    if (attempts >= 2)
-    {
-        return 1;
-    }
     const std::int64_t start =
         std::min<std::int64_t>(std::max<std::int64_t>(1, (denom + 3) / 4), 4);
-    const std::int64_t shifted = start >> std::clamp(attempts, 0, 2);
-    return std::max<std::int64_t>(1, shifted);
+    return EvalLearnDenomSchedule(denom, attempts, 2, start, 2);
 }
 
 // Clamped to 1..255 so HOOK_LEARN_ROLL_CHECK's ((RANDOM_MOD(d) & 0xFFU) == 0) never wraps/stalls.

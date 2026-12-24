@@ -37,7 +37,9 @@ uint8_t InferSurfaceType(unsigned area_id)
     return FB_SURFACE_STONE;
 }
 
-void FillLeaderCoords(Bof3FeedbackEvent& ev) noexcept
+} // namespace
+
+void Bof3FeedbackFillLeaderCoords(Bof3FeedbackEvent& ev) noexcept
 {
     constexpr int16_t kValidMinScreenX = -64;
     constexpr int16_t kValidMaxScreenX = 384;
@@ -62,6 +64,9 @@ void FillLeaderCoords(Bof3FeedbackEvent& ev) noexcept
     }
 }
 
+namespace
+{
+
 void PushFieldSurfaceCue(uint16_t cue, float intensity)
 {
     Bof3FeedbackEvent ev{};
@@ -70,7 +75,7 @@ void PushFieldSurfaceCue(uint16_t cue, float intensity)
     ev.intensity = intensity;
     ev.actor_slot = 0U;
     ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_SaveData.area_id));
-    FillLeaderCoords(ev);
+    Bof3FeedbackFillLeaderCoords(ev);
     Bof3FeedbackPushRich(&ev);
 }
 
@@ -139,7 +144,7 @@ void Bof3FeedbackFieldValue(int id, int64_t value, va_list context)
             ev.actor_slot = 0U;
             ev.surface_type = InferSurfaceType(static_cast<unsigned>(g_SaveData.area_id));
             ev.damage_ratio = ratio;
-            FillLeaderCoords(ev);
+            Bof3FeedbackFillLeaderCoords(ev);
             Bof3FeedbackPushRich(&ev);
         }
         break;

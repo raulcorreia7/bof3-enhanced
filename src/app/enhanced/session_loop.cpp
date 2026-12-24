@@ -549,9 +549,15 @@ void FinishStepAudio(Session& app, runtime::Machine& machine, runtime::VBlankSte
     }
 }
 
+struct VBlankStepConfig
+{
+    double audio_factor = 1.0;
+    bool use_async_spu = false;
+    bool allow_snapshots = true;
+};
+
 runtime::VBlankStep StepOneVBlank(Session& app, runtime::Machine& machine,
-                                  const runtime::Pads& pads, double audio_factor,
-                                  bool use_async_spu, bool allow_snapshots)
+                                  const runtime::Pads& pads, const VBlankStepConfig& config)
 {
     if (std::ranges::binary_search(app.script.card_saves,
                                    static_cast<std::int64_t>(machine.VSync())) &&
@@ -572,7 +578,7 @@ runtime::VBlankStep StepOneVBlank(Session& app, runtime::Machine& machine,
     const auto step_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                              std::chrono::steady_clock::now() - step_t0)
                              .count();
-    FinishStepAudio(app, machine, step, use_async_spu, audio_factor,
+    FinishStepAudio(app, machine, step, config.use_async_spu, config.audio_factor,
                     static_cast<float>(step_ns) / kNsPerUs);
     if (reporter != nullptr)
     {
@@ -581,12 +587,12 @@ runtime::VBlankStep StepOneVBlank(Session& app, runtime::Machine& machine,
     if (step.running)
     {
         ObserveVBlank(app, machine, step);
-        if (allow_snapshots)
+        if (config.allow_snapshots)
         {
             MaybeCaptureBackgroundSnapshots(app, machine, step);
         }
     }
-    TraceVBlankEvent(app, step, audio_factor, step_ns);
+    TraceVBlankEvent(app, step, config.audio_factor, step_ns);
     return step;
 }
 
@@ -1018,11 +1024,6 @@ private:
         }
     }
 
-    [[nodiscard]] bool IsTurboActive() const noexcept
-    {
-        return m_pacing.speed > 1U || m_loading_turbo.active;
-    }
-
     bool UpdateLoadingTurbo(const Session& app)
     {
         const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
@@ -1292,8 +1293,11 @@ private:
             .presented = false,
             .before_step = true,
         });
-        const runtime::VBlankStep step = StepOneVBlank(
-            m_app, *m_app.machine, step_pads, audio_factor, use_async_spu, allow_snapshots);
+        const runtime::VBlankStep step =
+            StepOneVBlank(m_app, *m_app.machine, step_pads,
+                          VBlankStepConfig{.audio_factor = audio_factor,
+                                           .use_async_spu = use_async_spu,
+                                           .allow_snapshots = allow_snapshots});
         m_app.features.OnVBlankAll(FeatureVBlankContext{
             .frame = step.frame,
             .vsync = step.vsync,

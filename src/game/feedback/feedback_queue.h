@@ -210,6 +210,8 @@ extern "C"
 
 #ifdef __cplusplus
 }
+
+void Bof3FeedbackFillLeaderCoords(Bof3FeedbackEvent& ev) noexcept;
 #endif
 
 #endif

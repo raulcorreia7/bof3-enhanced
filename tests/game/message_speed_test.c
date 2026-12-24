@@ -3147,6 +3147,65 @@ static int RunDragonApStep(u16 start_ap, int32_t raw_cost, int* out_pending, int
     return (int)m->chr.ap;
 }
 
+static int CheckDragonRegenAndWipeGuards(RewardOptions* opts)
+{
+    // Negative combat regen drain never underflows below 1 HP / 0 AP.
+    opts->battle_regen_percent = -200;
+    Rewards_Configure(opts);
+    g_Game.members[0].header.mode = 0;
+    g_Game.members[0].header.step = 0;
+    g_Game.members[0].chr.hp = 1U;
+    g_Game.members[0].chr.ap = 0U;
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 0 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    // Battle regen never ticks or revives a KO'd member or a defeated party.
+    opts->battle_regen_percent = 100;
+    Rewards_Configure(opts);
+    g_Game.members[0].chr.hp = 0U;
+    g_Game.members[0].chr.status = STATUS_KO;
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 0 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    g_Game.members[0].chr.hp = 50U;
+    g_Game.members[0].chr.status = 0U;
+    g_Battle.outcome.result = BATTLE_RESULT_DEFEAT;
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 0 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    g_Battle.outcome.result = 0U;
+    // All-party KO blocks post-battle recovery even without BATTLE_RESULT_DEFEAT (party wipe).
+    opts->post_battle_recovery = 4;
+    Rewards_Configure(opts);
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    g_Battle.party_count = 2U;
+    for (int i = 0; i < 2; ++i)
+    {
+        g_Game.members[i].chr.stats.max_hp = 100U;
+        g_Game.members[i].chr.hp = 0U;
+        g_Game.members[i].chr.status = STATUS_KO;
+        g_Game.members[i].u.turn.action_flags.value = 0U;
+    }
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
+    CHECK(g_Game.members[0].chr.hp == 0U && g_Game.members[1].chr.hp == 0U);
+    return 0;
+}
+
+static int CheckPostReiRecoveryTransition(void)
+{
+    g_Game.members[0].character_index = 0U;
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
+    g_Game.members[0].chr.stats.max_hp = 200U;
+    g_Game.members[0].chr.hp = 120U;
+    g_Game.members[0].chr.status = 0U;
+    g_SaveData.characters[0] = g_Game.members[0].chr;
+    g_Game.members[1].character_index = 1U;
+    g_Game.members[1].chr.character_id = CHAR_ID_REI;
+    g_Game.members[1].chr.stats.max_hp = 180U;
+    g_Game.members[1].chr.hp = 0U;
+    g_Game.members[1].chr.status = 0x6000U;
+    g_Game.members[1].chr.party_flags = 0x02U;
+    g_SaveData.characters[1] = g_Game.members[1].chr;
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
+    CHECK(g_Game.members[0].chr.hp == 200U);
+    return 0;
+}
+
 static int TestDragonApUpkeepNoUnderflowAndRevert(void)
 {
     RewardOptions opts = {.zenny_multiplier = 1,
@@ -3170,72 +3229,20 @@ static int TestDragonApUpkeepNoUnderflowAndRevert(void)
           g_Game.members[0].u.turn.target_flags == BATTLE_HIT_AP);
     CHECK((g_Game.members[0].u.turn.target_flags & BATTLE_HIT_AP_LANDED) == 0);
     CHECK(RunDragonApStep(8U, 8, &pending, &count) == 0 && pending == 1 && count == 1);
-    // Insufficient AP (7 < 8 and 0 < 8) triggers revert without u16 underflow, and skips AP regen.
     CHECK(RunDragonApStep(7U, 8, &pending, &count) == 7 && pending == 1 && count == 1);
     CHECK(g_Game.members[0].header.mode == 6 && g_Game.members[0].header.step == 4 &&
           g_Game.members[0].sub.sub_step == 4);
     CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
     CHECK(RunDragonApStep(0U, 8, &pending, &count) == 0 && pending == 1 && count == 1);
     CHECK(g_Game.members[0].header.mode == 6 && g_Game.members[0].header.step == 4);
-    // Zero / negative dragon_ap_percent yields 0 upkeep: no subtraction, no revert.
     opts.dragon_ap_percent = 0;
     Rewards_Configure(&opts);
     CHECK(RunDragonApStep(5U, 8, &pending, &count) == 5 && pending == 0 && count == 0);
     opts.dragon_ap_percent = -10000;
     Rewards_Configure(&opts);
     CHECK(RunDragonApStep(5U, 8, &pending, &count) == 5 && pending == 0 && count == 0);
-    // Negative combat regen drain never underflows below 1 HP / 0 AP.
-    opts.battle_regen_percent = -200;
-    Rewards_Configure(&opts);
-    g_Game.members[0].header.mode = 0;
-    g_Game.members[0].header.step = 0;
-    g_Game.members[0].chr.hp = 1U;
-    g_Game.members[0].chr.ap = 0U;
-    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 0 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
-    // Battle regen never ticks or revives a KO'd member or a defeated party.
-    opts.battle_regen_percent = 100;
-    Rewards_Configure(&opts);
-    g_Game.members[0].chr.hp = 0U;
-    g_Game.members[0].chr.status = STATUS_KO;
-    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 0 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
-    g_Game.members[0].chr.hp = 50U;
-    g_Game.members[0].chr.status = 0U;
-    g_Battle.outcome.result = BATTLE_RESULT_DEFEAT;
-    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 0 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
-    g_Battle.outcome.result = 0U;
-    // All-party KO blocks post-battle recovery even without BATTLE_RESULT_DEFEAT (party wipe).
-    opts.post_battle_recovery = 4;
-    Rewards_Configure(&opts);
-    CHECK(Event(HOOK_BATTLE_START) == 0);
-    g_Battle.party_count = 2U;
-    g_Game.members[0].chr.stats.max_hp = 100U;
-    g_Game.members[0].chr.hp = 0U;
-    g_Game.members[0].chr.status = STATUS_KO;
-    g_Game.members[0].u.turn.action_flags.value = 0U;
-    g_Game.members[1].chr.stats.max_hp = 100U;
-    g_Game.members[1].chr.hp = 0U;
-    g_Game.members[1].chr.status = STATUS_KO;
-    g_Game.members[1].u.turn.action_flags.value = 0U;
-    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
-    CHECK(g_Game.members[0].chr.hp == 0U && g_Game.members[1].chr.hp == 0U);
-    // Post-Rei story transition: Rei flagged ko+inactive (hp=0, status=0x6000, party_flags=0x02)
-    // alongside living Ryu recovers Ryu without crashing or overflowing.
-    g_Game.members[0].character_index = 0U;
-    g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
-    g_Game.members[0].chr.stats.max_hp = 200U;
-    g_Game.members[0].chr.hp = 120U;
-    g_Game.members[0].chr.status = 0U;
-    g_SaveData.characters[0] = g_Game.members[0].chr;
-    g_Game.members[1].character_index = 1U;
-    g_Game.members[1].chr.character_id = CHAR_ID_REI;
-    g_Game.members[1].chr.stats.max_hp = 180U;
-    g_Game.members[1].chr.hp = 0U;
-    g_Game.members[1].chr.status = 0x6000U;
-    g_Game.members[1].chr.party_flags = 0x02U;
-    g_SaveData.characters[1] = g_Game.members[1].chr;
-    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
-    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
-    CHECK(g_Game.members[0].chr.hp == 200U);
+    CHECK(CheckDragonRegenAndWipeGuards(&opts) == 0);
+    CHECK(CheckPostReiRecoveryTransition() == 0);
     Rewards_ResetRuntime();
     return 0;
 }
