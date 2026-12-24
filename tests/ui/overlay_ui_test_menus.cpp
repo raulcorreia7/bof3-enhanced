@@ -304,7 +304,9 @@ void CheckUpdatesAndModRootPages(const ui::PageRegistry& registry, ui::MenuConte
     CHECK(version_row != nullptr);
     if (version_row != nullptr)
     {
-        CHECK(version_row->label.find(runtime::GetBuildInfo().version) != std::string::npos);
+        const runtime::BuildInfo& build = runtime::GetBuildInfo();
+        CHECK(version_row->label.find(runtime::FormatDisplayVersion(
+                  build.version, build.git_commit)) != std::string::npos);
     }
     const ui::BuiltPage root = registry.BuildPage("mod.0", ctx);
     CHECK(FindRow(root.rows, "mod.toggle.0") != nullptr);
