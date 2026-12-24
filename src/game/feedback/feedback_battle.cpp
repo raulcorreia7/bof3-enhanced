@@ -294,10 +294,22 @@ void FillAbilityMetadata(int ability_id, Bof3FeedbackEvent& ev)
     ev.aoe = (((ab.targeting_flags & ABILITY_TARGET_FLAG_ALL) != 0) && !is_support) ? 1U : 0U;
 }
 
+constexpr int16_t kValidMinScreenX = -64;
+constexpr int16_t kValidMaxScreenX = 384;
+constexpr int16_t kValidMaxScreenY = 260;
+constexpr int16_t kPartyAnchorOffsetY = 14;
+constexpr int16_t kEnemyAnchorOffsetY = 16;
+
+bool IsValidScreenPos(int16_t x, int16_t y) noexcept
+{
+    return (x != 0 || y != 0) && x > kValidMinScreenX && x < kValidMaxScreenX && y > 0 &&
+           y < kValidMaxScreenY;
+}
+
 bool AssignBattlerAnchor(int16_t x, int16_t y, int16_t offset_y, int16_t& out_x,
                          int16_t& out_y) noexcept
 {
-    if (x == 0 && y == 0)
+    if (!IsValidScreenPos(x, y))
     {
         return false;
     }
@@ -306,10 +318,74 @@ bool AssignBattlerAnchor(int16_t x, int16_t y, int16_t offset_y, int16_t& out_x,
     return true;
 }
 
+bool IsActiveEnemyForAnchor(const EnemyBattler& eb) noexcept
+{
+    return (eb.header.flags & ACTOR_FLAG_IN_USE) != 0U && eb.type != GAME_NONE &&
+           (eb.status & STATUS_KO) == 0U && IsValidScreenPos(eb.screen_x, eb.screen_y);
+}
+
+bool IsActivePartyForAnchor(const PartyMember& pm) noexcept
+{
+    return (pm.header.flags & PARTY_MEMBER_FLAG_OCCUPIED) != 0U &&
+           (pm.chr.status & STATUS_KO) == 0U &&
+           IsValidScreenPos(pm.screen_x.signed_value, pm.screen_y.signed_value);
+}
+
+void AccumulateAnchor(int16_t x, int16_t y, int16_t offset_y, int& sum_x, int& sum_y,
+                      int& count) noexcept
+{
+    sum_x += x;
+    sum_y += y - offset_y;
+    ++count;
+}
+
+void SumEnemyAnchors(int& sum_x, int& sum_y, int& count) noexcept
+{
+    for (const EnemyBattler& eb : g_BattleEnemyBattlers)
+    {
+        if (IsActiveEnemyForAnchor(eb))
+        {
+            AccumulateAnchor(eb.screen_x, eb.screen_y, kEnemyAnchorOffsetY, sum_x, sum_y, count);
+        }
+    }
+}
+
+void SumPartyAnchors(int& sum_x, int& sum_y, int& count) noexcept
+{
+    for (const PartyMember& pm : g_Game.members)
+    {
+        if (IsActivePartyForAnchor(pm))
+        {
+            AccumulateAnchor(pm.screen_x.signed_value, pm.screen_y.signed_value,
+                             kPartyAnchorOffsetY, sum_x, sum_y, count);
+        }
+    }
+}
+
+bool FillSideCentroidAnchor(bool enemies, int16_t& out_x, int16_t& out_y) noexcept
+{
+    int sum_x = 0;
+    int sum_y = 0;
+    int count = 0;
+    if (enemies)
+    {
+        SumEnemyAnchors(sum_x, sum_y, count);
+    }
+    else
+    {
+        SumPartyAnchors(sum_x, sum_y, count);
+    }
+    if (count == 0)
+    {
+        return false;
+    }
+    out_x = static_cast<int16_t>(sum_x / count);
+    out_y = static_cast<int16_t>(sum_y / count);
+    return true;
+}
+
 void FillBattlerPos(int slot, int16_t& out_x, int16_t& out_y, bool is_target) noexcept
 {
-    constexpr int16_t kPartyAnchorOffsetY = 14;
-    constexpr int16_t kEnemyAnchorOffsetY = 16;
     if (slot >= 0 && slot < kPartyMemberCount &&
         AssignBattlerAnchor(g_Game.members[slot].screen_x.signed_value,
                             g_Game.members[slot].screen_y.signed_value, kPartyAnchorOffsetY, out_x,
@@ -327,7 +403,35 @@ void FillBattlerPos(int slot, int16_t& out_x, int16_t& out_y, bool is_target) no
     }
     const int16_t fx = is_target ? g_Battle.target_screen_x : g_Battle.active_screen_x;
     const int16_t fy = is_target ? g_Battle.target_screen_y : g_Battle.active_screen_y;
-    AssignBattlerAnchor(fx, fy, kPartyAnchorOffsetY, out_x, out_y);
+    if (AssignBattlerAnchor(fx, fy, kPartyAnchorOffsetY, out_x, out_y))
+    {
+        return;
+    }
+    const bool party_active = g_Battle.active_battler < kPartyMemberCount;
+    const bool use_enemies = is_target ? party_active : !party_active;
+    (void)FillSideCentroidAnchor(use_enemies, out_x, out_y);
+}
+
+void PushSideAnchoredCue(uint16_t cue, uint8_t category, float intensity, uint8_t style,
+                         bool enemies) noexcept
+{
+    Bof3FeedbackEvent ev{};
+    ev.cue = cue;
+    ev.category = category;
+    ev.style = style;
+    ev.intensity = intensity;
+    ev.actor_slot = kNoActorSlot;
+    ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
+    ev.screen_x = FB_COORD_UNSET;
+    ev.screen_y = FB_COORD_UNSET;
+    ev.origin_x = FB_COORD_UNSET;
+    ev.origin_y = FB_COORD_UNSET;
+    if (FillSideCentroidAnchor(enemies, ev.screen_x, ev.screen_y))
+    {
+        ev.origin_x = ev.screen_x;
+        ev.origin_y = ev.screen_y;
+    }
+    Bof3FeedbackPushRich(&ev);
 }
 
 void FillEventCoords(Bof3FeedbackEvent& ev, int target_slot, int origin_slot) noexcept
@@ -558,7 +662,14 @@ void HandleOtherHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
 {
     if (value <= 0)
     {
-        Bof3FeedbackPush(FB_CUE_HEAL, FB_CAT_COMBAT, kEnemyHealIntensity);
+        Bof3FeedbackEvent heal{};
+        heal.cue = FB_CUE_HEAL;
+        heal.category = FB_CAT_COMBAT;
+        heal.intensity = kEnemyHealIntensity;
+        heal.actor_slot = target >= 0 ? static_cast<uint8_t>(target) : kNoActorSlot;
+        heal.boss_flag = BossFlag() != 0U ? 1U : 0U;
+        FillEventCoords(heal, target, g_Battle.active_battler);
+        Bof3FeedbackPushRich(&heal);
         return;
     }
     bool lethal = false;
@@ -780,7 +891,7 @@ void EmitBossRoar()
         return;
     }
     s_boss_roar_emitted = 1;
-    Bof3FeedbackPush(FB_CUE_BOSS_ROAR, FB_CAT_COMBAT, 1.0F);
+    PushSideAnchoredCue(FB_CUE_BOSS_ROAR, FB_CAT_COMBAT, 1.0F, 0U, true);
 }
 
 void PushAbilityCastFeedback(int caster, int target, int ability_id, uint16_t cue)
@@ -833,8 +944,8 @@ void HandleAbilityUse(va_list context)
 void HandleEscapeResult(va_list context)
 {
     const int escaped = va_arg(context, int);
-    Bof3FeedbackPush(escaped != 0 ? FB_CUE_ESCAPE_SUCCESS : FB_CUE_ESCAPE_FAIL, FB_CAT_COMBAT,
-                     1.0F);
+    PushSideAnchoredCue(escaped != 0 ? FB_CUE_ESCAPE_SUCCESS : FB_CUE_ESCAPE_FAIL, FB_CAT_COMBAT,
+                        1.0F, 0U, false);
 }
 
 void HandleBattleEnd(va_list context)
@@ -856,10 +967,10 @@ void HandleBattleEnd(va_list context)
         break;
     }
     case kBattleDefeat:
-        Bof3FeedbackPush(FB_CUE_DEFEAT, FB_CAT_COMBAT, 1.0F);
+        PushSideAnchoredCue(FB_CUE_DEFEAT, FB_CAT_COMBAT, 1.0F, 0U, false);
         break;
     case kBattleEscape:
-        Bof3FeedbackPush(FB_CUE_ESCAPE_SUCCESS, FB_CAT_COMBAT, 1.0F);
+        PushSideAnchoredCue(FB_CUE_ESCAPE_SUCCESS, FB_CAT_COMBAT, 1.0F, 0U, false);
         break;
     default:
         break;
@@ -1074,20 +1185,41 @@ void HandleFormChange(va_list context)
     Bof3FeedbackPushRich(&ev);
 }
 
+void HandleBattleBefore() noexcept
+{
+    Bof3FeedbackBattleReset();
+    Bof3FeedbackEvent ev{};
+    ev.cue = FB_CUE_ENCOUNTER;
+    ev.category = FB_CAT_FIELD;
+    ev.intensity = 1.0F;
+    ev.actor_slot = 0U;
+    ev.screen_x = FB_COORD_UNSET;
+    ev.screen_y = FB_COORD_UNSET;
+    ev.origin_x = FB_COORD_UNSET;
+    ev.origin_y = FB_COORD_UNSET;
+    if (AssignBattlerAnchor(g_Game.members[0].screen_x.signed_value,
+                            g_Game.members[0].screen_y.signed_value, kPartyAnchorOffsetY,
+                            ev.screen_x, ev.screen_y))
+    {
+        ev.origin_x = ev.screen_x;
+        ev.origin_y = ev.screen_y;
+    }
+    Bof3FeedbackPushRich(&ev);
+}
+
 void Bof3FeedbackBattleEvent(int id, va_list context)
 {
     switch (id)
     {
     case HOOK_BATTLE_BEFORE:
-        Bof3FeedbackBattleReset();
-        Bof3FeedbackPush(FB_CUE_ENCOUNTER, FB_CAT_FIELD, 1.0F);
+        HandleBattleBefore();
         break;
     case HOOK_ENEMIES_READY:
         HandleEnemiesReady(context);
         break;
     case HOOK_BATTLE_START:
         Bof3FeedbackBattleReset();
-        Bof3FeedbackPushStyled(FB_CUE_BATTLE_START, FB_CAT_COMBAT, 1.0F, BossFlag());
+        PushSideAnchoredCue(FB_CUE_BATTLE_START, FB_CAT_COMBAT, 1.0F, BossFlag(), false);
         if (g_Battle.boss_flags != 0)
         {
             EmitBossRoar();

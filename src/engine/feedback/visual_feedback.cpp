@@ -729,8 +729,8 @@ float ResolveRetailPowerMul(std::uint8_t retail_power) noexcept
 }
 
 void ResolveBurstDirection(const AbilityVisualProfile& prof, const NormPos& target,
-                           const NormPos& origin, bool is_hit, bool drain, float& dir,
-                           float& cone) noexcept
+                           const NormPos& origin, bool has_origin, bool is_hit, bool drain,
+                           float& dir, float& cone) noexcept
 {
     dir = kUpAngle;
     cone = kPi;
@@ -740,7 +740,7 @@ void ResolveBurstDirection(const AbilityVisualProfile& prof, const NormPos& targ
         cone = kDrainCone;
         return;
     }
-    if (prof.directional && origin.screen_x != kDefaultCenterX)
+    if (prof.directional && has_origin)
     {
         dir = platform::ComputeVisualTrajectoryAngle(origin, target, kUpAngle);
         cone = kDirectionalCone;
@@ -850,8 +850,8 @@ platform::ParticleEmitParams MakeProfileEmit(const AbilityVisualProfile& prof,
 }
 
 void DispatchProfileBurst(const AbilityVisualProfile& prof, const NormPos& target,
-                          const NormPos& origin, int level, bool crit_boost, bool is_hit,
-                          int battle_modern_fx_level, const Gates& gates,
+                          const NormPos& origin, bool has_origin, int level, bool crit_boost,
+                          bool is_hit, int battle_modern_fx_level, const Gates& gates,
                           std::uint8_t retail_power = 0U, bool retail_aoe = false,
                           int exp_spell_aura_mode = 0) noexcept
 {
@@ -864,7 +864,7 @@ void DispatchProfileBurst(const AbilityVisualProfile& prof, const NormPos& targe
     const bool drain = IsDrainFamily(prof.family);
     float dir = kUpAngle;
     float cone = kPi;
-    ResolveBurstDirection(prof, target, origin, is_hit, drain, dir, cone);
+    ResolveBurstDirection(prof, target, origin, has_origin, is_hit, drain, dir, cone);
     const float count_f = static_cast<float>(ResolveProfileBaseCount(prof)) * scale *
                           retail_power_mul * PickF(retail_aoe, kAoeCountMul, 1.0F) *
                           CritMul(crit_boost, kCritCountMul);
@@ -1024,8 +1024,8 @@ void HandleStatusEvent(const FeedbackEvent& ev, const NormPos& target, int level
 {
     if (ev.spell_id != 0U)
     {
-        DispatchProfileBurst(LookupAbilityVisualProfile(ev.spell_id), target, target, level, false,
-                             false, 0, gates);
+        DispatchProfileBurst(LookupAbilityVisualProfile(ev.spell_id), target, target, false, level,
+                             false, false, 0, gates);
         return;
     }
     const auto& prof = LookupSustainedStatusProfile(ResolveStatusKind(ev.status_mask));
@@ -1447,14 +1447,14 @@ void EmitSpellAfterglow(const AbilityVisualProfile& prof, const NormPos& target,
 }
 
 void DispatchHealOrReviveCue(const FeedbackEvent& ev, const NormPos& target, const NormPos& origin,
-                             int plevel, int battle_modern_fx_level, int exp_spell_aura_mode,
-                             const Gates& gates) noexcept
+                             bool has_origin, int plevel, int battle_modern_fx_level,
+                             int exp_spell_aura_mode, const Gates& gates) noexcept
 {
     if (ev.spell_id != 0U)
     {
-        DispatchProfileBurst(LookupAbilityVisualProfile(ev.spell_id), target, origin, plevel, false,
-                             false, battle_modern_fx_level, gates, ev.power, ev.aoe != 0U,
-                             exp_spell_aura_mode);
+        DispatchProfileBurst(LookupAbilityVisualProfile(ev.spell_id), target, origin, has_origin,
+                             plevel, false, false, battle_modern_fx_level, gates, ev.power,
+                             ev.aoe != 0U, exp_spell_aura_mode);
         return;
     }
     constexpr float kPassiveRegenMaxIntensity = 0.65F;
@@ -1476,8 +1476,8 @@ void DispatchHealOrReviveCue(const FeedbackEvent& ev, const NormPos& target, con
     }
     const std::uint16_t fallback_id =
         ev.cue == FeedbackCueID::Revive ? kRevivePresetId : kHealPresetId;
-    DispatchProfileBurst(LookupAbilityVisualProfile(fallback_id), target, origin, plevel, false,
-                         false, battle_modern_fx_level, gates);
+    DispatchProfileBurst(LookupAbilityVisualProfile(fallback_id), target, origin, has_origin,
+                         plevel, false, false, battle_modern_fx_level, gates);
 }
 
 void DispatchHeartbeatCue(const FeedbackEvent& ev, const NormPos& target, int plevel,
@@ -1538,8 +1538,8 @@ void DispatchCritCue(const FeedbackEvent& ev, const NormPos& target, const NormP
 }
 
 bool DispatchCombatCue(const FeedbackEvent& ev, const NormPos& target, const NormPos& origin,
-                       int plevel, int battle_modern_fx_level, int exp_spell_aura_mode,
-                       const Gates& gates) noexcept
+                       bool has_origin, int plevel, int battle_modern_fx_level,
+                       int exp_spell_aura_mode, const Gates& gates) noexcept
 {
     switch (ev.cue)
     {
@@ -1569,7 +1569,7 @@ bool DispatchCombatCue(const FeedbackEvent& ev, const NormPos& target, const Nor
         {
             const auto& prof = LookupAbilityVisualProfile(ev.spell_id);
             const bool crit_or_heavy = ev.aoe || ((ev.style & runtime::kFeedbackFlagSevere) != 0U);
-            DispatchProfileBurst(prof, target, origin, plevel, crit_or_heavy, false,
+            DispatchProfileBurst(prof, target, origin, has_origin, plevel, crit_or_heavy, false,
                                  battle_modern_fx_level, gates, ev.power, ev.aoe != 0U,
                                  exp_spell_aura_mode);
             EmitSpellAfterglow(prof, target, gates);
@@ -1577,7 +1577,7 @@ bool DispatchCombatCue(const FeedbackEvent& ev, const NormPos& target, const Nor
         return true;
     case FeedbackCueID::Heal:
     case FeedbackCueID::Revive:
-        DispatchHealOrReviveCue(ev, target, origin, plevel, battle_modern_fx_level,
+        DispatchHealOrReviveCue(ev, target, origin, has_origin, plevel, battle_modern_fx_level,
                                 exp_spell_aura_mode, gates);
         return true;
     default:
@@ -1612,7 +1612,8 @@ void DispatchBossRoarCue(const NormPos& target, int battle_modern_fx_level,
 }
 
 bool DispatchOutcomeCue(const FeedbackEvent& ev, const NormPos& target, const NormPos& origin,
-                        int plevel, int battle_modern_fx_level, const Gates& gates) noexcept
+                        bool has_origin, int plevel, int battle_modern_fx_level,
+                        const Gates& gates) noexcept
 {
     switch (ev.cue)
     {
@@ -1647,7 +1648,7 @@ bool DispatchOutcomeCue(const FeedbackEvent& ev, const NormPos& target, const No
         return true;
     case FeedbackCueID::StatusRecover:
         DispatchProfileBurst(LookupAbilityVisualProfile(kStatusRecoverPresetId), target, origin,
-                             std::min(plevel, 1), false, false, 0, gates);
+                             has_origin, std::min(plevel, 1), false, false, 0, gates);
         return true;
     default:
         return false;
@@ -1776,13 +1777,15 @@ void DispatchVisualFeedbackEvent(const FeedbackEvent& ev, int combat_particles_l
     };
     const NormPos target = ToNormPos(ev.screen_x, ev.screen_y);
     const NormPos origin = ToNormPos(ev.origin_x, ev.origin_y);
+    const bool has_origin =
+        ev.origin_x != kFeedbackCoordUnset && ev.origin_y != kFeedbackCoordUnset;
     const int plevel = std::max(0, combat_particles_level);
-    if (DispatchCombatCue(ev, target, origin, plevel, battle_modern_fx_level,
+    if (DispatchCombatCue(ev, target, origin, has_origin, plevel, battle_modern_fx_level,
                           experimental_spell_aura_mode, gates))
     {
         return;
     }
-    if (DispatchOutcomeCue(ev, target, origin, plevel, battle_modern_fx_level, gates))
+    if (DispatchOutcomeCue(ev, target, origin, has_origin, plevel, battle_modern_fx_level, gates))
     {
         return;
     }

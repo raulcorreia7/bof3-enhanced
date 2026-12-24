@@ -542,7 +542,62 @@ SDL_GPUTexture* EnsureNormalFallbackTex(SDL_GPUCommandBuffer* cmd)
     return EnsureFallbackTex(cmd, ActiveGPU().targets.normal_fallback_tex, kNeutral);
 }
 
-LightSceneModUbo BuildLightSceneModUbo(const FieldEnvironment& field, int margin)
+struct LightViewAnchor
+{
+    float x = kOffscreenCoord;
+    float y = kOffscreenCoord;
+};
+
+constexpr int kSceneMinScreenX = -64;
+constexpr int kSceneMaxScreenX = 384;
+constexpr int kSceneMaxScreenY = 260;
+
+constexpr bool ValidSceneScreenPos(int x, int y) noexcept
+{
+    return (x != 0 || y != 0) && x > kSceneMinScreenX && x < kSceneMaxScreenX && y > 0 &&
+           y < kSceneMaxScreenY;
+}
+
+constexpr LightViewAnchor ProjectScreenToLightView(float sx, float sy, int wide_margin,
+                                                   const PresentUbo& view_ubo) noexcept
+{
+    constexpr int kPageHeight = kWideBaseHeight / 2;
+    const int overscan_y = static_cast<int>(view_ubo.tex_h) % kPageHeight;
+    return {
+        .x = sx + static_cast<float>(wide_margin) - view_ubo.tex_w,
+        .y = sy - static_cast<float>(overscan_y),
+    };
+}
+
+LightViewAnchor ProjectDynamicLightToView(const RenderDynamicLight& l,
+                                          const FieldEnvironment& field, int wide_margin,
+                                          const PresentUbo& view_ubo) noexcept
+{
+    float sx = l.x;
+    float sy = l.y;
+    if (l.space == LightSpace::World)
+    {
+        sx -= field.cam_x;
+        sy -= field.cam_y;
+    }
+    else if (l.space == LightSpace::Actor)
+    {
+        if (IsBattle(field.region) && (field.battle_visual_flags & SceneBattleVisActiveActor) != 0U)
+        {
+            sx += static_cast<float>(field.active_actor_x);
+            sy += static_cast<float>(field.active_actor_y);
+        }
+        else if (ValidSceneScreenPos(field.foot_x, field.foot_y))
+        {
+            sx += static_cast<float>(field.foot_x);
+            sy += static_cast<float>(field.foot_y);
+        }
+    }
+    return ProjectScreenToLightView(sx, sy, wide_margin, view_ubo);
+}
+
+LightSceneModUbo BuildLightSceneModUbo(const FieldEnvironment& field, int margin,
+                                       const PresentUbo& view_ubo)
 {
     LightSceneModUbo mod{};
     const auto lights = GetEffectiveDynamicLights();
@@ -557,24 +612,13 @@ LightSceneModUbo BuildLightSceneModUbo(const FieldEnvironment& field, int margin
         {
             break;
         }
-        float mx = l.x + static_cast<float>(margin);
-        float my = l.y;
-        if (l.space == LightSpace::World)
-        {
-            mx -= field.cam_x;
-            my -= field.cam_y;
-        }
-        else if (l.space == LightSpace::Actor)
-        {
-            mx += static_cast<float>(field.foot_x);
-            my += static_cast<float>(field.foot_y);
-        }
+        const LightViewAnchor pos = ProjectDynamicLightToView(l, field, margin, view_ubo);
         float flicker = 1.0F;
         if (l.flicker_amp > kFlickerEpsilon && l.flicker_hz > kFlickerEpsilon)
         {
             flicker = 1.0F + l.flicker_amp * std::sin(time_sec * l.flicker_hz * kTwoPi);
         }
-        mod.pos_radius[out_idx] = {mx, my, l.radius, std::max(0.0F, l.intensity * flicker)};
+        mod.pos_radius[out_idx] = {pos.x, pos.y, l.radius, std::max(0.0F, l.intensity * flicker)};
         const LinearRgb lin = Rgb24ToLinear(l.color_rgb);
         mod.color_pad[out_idx] = {lin.r, lin.g, lin.b, 0.0F};
         ++out_idx;
@@ -732,7 +776,7 @@ SDL_GPUTexture* GatherLighting(SDL_GPUCommandBuffer* cmd, const LightView& view,
         return nullptr;
     }
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
-    const LightSceneModUbo mod_ubo = BuildLightSceneModUbo(field, margin);
+    const LightSceneModUbo mod_ubo = BuildLightSceneModUbo(field, margin, view.ubo);
     auto* sampler = ActiveGPU().res.sampler.Get();
     const std::array<SDL_GPUTextureSamplerBinding, 2> inputs = {{{src, sampler}, {mask, sampler}}};
     DrawFullscreenPassUbos(cmd, pipe, scene, false, view.rect, inputs, &view.ubo,
@@ -795,7 +839,8 @@ struct DominantLightInfo
     float b_lin = 1.0F;
 };
 
-DominantLightInfo ResolveDominantDynamicLight(const FieldEnvironment& field, int margin) noexcept
+DominantLightInfo ResolveDominantDynamicLight(const FieldEnvironment& field, int margin,
+                                              const PresentUbo& view_ubo) noexcept
 {
     DominantLightInfo best{};
     const auto lights = GetEffectiveDynamicLights();
@@ -805,20 +850,9 @@ DominantLightInfo ResolveDominantDynamicLight(const FieldEnvironment& field, int
         {
             continue;
         }
-        float mx = l.x + static_cast<float>(margin);
-        float my = l.y;
-        if (l.space == LightSpace::World)
-        {
-            mx -= field.cam_x;
-            my -= field.cam_y;
-        }
-        else if (l.space == LightSpace::Actor)
-        {
-            mx += static_cast<float>(field.foot_x);
-            my += static_cast<float>(field.foot_y);
-        }
-        best.mx = mx;
-        best.my = my;
+        const LightViewAnchor pos = ProjectDynamicLightToView(l, field, margin, view_ubo);
+        best.mx = pos.x;
+        best.my = pos.y;
         best.radius = l.radius;
         best.strength = l.intensity;
         const LinearRgb lin = Rgb24ToLinear(l.color_rgb);
@@ -830,7 +864,8 @@ DominantLightInfo ResolveDominantDynamicLight(const FieldEnvironment& field, int
 }
 
 LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& field, float fade,
-                                 bool has_depth, const RenderAtmosphereOverride& atmo)
+                                 bool has_depth, const RenderAtmosphereOverride& atmo,
+                                 const PresentUbo& view_ubo)
 {
     const auto eff = ResolveEffectiveRenderFeatures(
         {
@@ -845,7 +880,7 @@ LightAoModUbo BuildLightAoModUbo(const GPUContext& gpu, const FieldEnvironment& 
     const float ao_rad = AmbientOcclusionRadiusScalar(eff.ambient_occlusion);
     const float shaft_mul = EffectIntensityScalar(eff.light_shafts);
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
-    const DominantLightInfo dom = ResolveDominantDynamicLight(field, margin);
+    const DominantLightInfo dom = ResolveDominantDynamicLight(field, margin, view_ubo);
     const float shadow_map_str =
         EffectIntensityScalar(gpu.present.light_controls.shadow_maps) * fade;
     const LightAoModUbo mod_ubo{
@@ -890,7 +925,8 @@ SDL_GPUTexture* GatherAoShadow(SDL_GPUCommandBuffer* cmd, const LightView& view,
         .extra_z = static_cast<float>(field.frame),
         .extra_w = fade,
     };
-    const LightAoModUbo mod_ubo = BuildLightAoModUbo(ActiveGPU(), field, fade, has_depth, atmo);
+    const LightAoModUbo mod_ubo =
+        BuildLightAoModUbo(ActiveGPU(), field, fade, has_depth, atmo, view.ubo);
     DrawFullscreenPassUbos(cmd, pipe, target, false, view.rect, inputs, &ubo,
                            static_cast<Uint32>(sizeof(ubo)), &mod_ubo,
                            static_cast<Uint32>(sizeof(mod_ubo)));
@@ -945,14 +981,15 @@ void FillEyeCandyUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
                             muted ? 0.0F : EffectIntensityScalar(lc.character_micro_fx)};
 }
 
-void FillAuraSlot(const BattleCombatantVisual& c, int margin, float aura_scalar,
-                  std::array<float, kVec4Count>& out_pos,
+void FillAuraSlot(const BattleCombatantVisual& c, int margin, const PresentUbo& view_ubo,
+                  float aura_scalar, std::array<float, kVec4Count>& out_pos,
                   std::array<float, kVec4Count>& out_col) noexcept
 {
     const CombatantAuraSignature sig = ResolveCombatantAuraSignature(c);
     const std::uint32_t rgb = sig.pigment.start_rgb;
-    out_pos = {static_cast<float>(c.screen_x + margin), static_cast<float>(c.screen_y),
-               sig.shader_kind, aura_scalar};
+    const LightViewAnchor pos = ProjectScreenToLightView(
+        static_cast<float>(c.screen_x), static_cast<float>(c.screen_y), margin, view_ubo);
+    out_pos = {pos.x, pos.y, sig.shader_kind, aura_scalar};
     const LinearRgb lin = Rgb24ToLinear(rgb);
     out_col = {lin.r, lin.g, lin.b, sig.beam_strength};
 }
@@ -1004,7 +1041,8 @@ struct CentroidAccum
 };
 
 // Axis between the party and enemy centroids, used by the battle style split shading.
-BattleSplit ComputeBattleSplit(const FieldEnvironment& field, int margin) noexcept
+BattleSplit ComputeBattleSplit(const FieldEnvironment& field, int margin,
+                               const PresentUbo& view_ubo) noexcept
 {
     BattleSplit split{};
     split.role_mode =
@@ -1015,15 +1053,16 @@ BattleSplit ComputeBattleSplit(const FieldEnvironment& field, int margin) noexce
     for (std::size_t i = 0U; i < count; ++i)
     {
         const BattleCombatantVisual& c = field.combatants[i];
-        const auto cx = static_cast<float>(c.screen_x + margin);
-        const auto cy = static_cast<float>(c.screen_y - kCombatantFootRaise);
+        const LightViewAnchor pos = ProjectScreenToLightView(
+            static_cast<float>(c.screen_x), static_cast<float>(c.screen_y - kCombatantFootRaise),
+            margin, view_ubo);
         if ((c.form_or_stat_hint & SceneCombatantEnemyFlag) != 0U)
         {
-            enemy.Add(cx, cy);
+            enemy.Add(pos.x, pos.y);
         }
         else
         {
-            party.Add(cx, cy);
+            party.Add(pos.x, pos.y);
         }
     }
     if (party.count > 0 && enemy.count > 0)
@@ -1044,20 +1083,26 @@ BattleSplit ComputeBattleSplit(const FieldEnvironment& field, int margin) noexce
     return split;
 }
 
-std::array<float, kVec4Count> BattleFocusPositions(const FieldEnvironment& field,
-                                                   int margin) noexcept
+std::array<float, kVec4Count> BattleFocusPositions(const FieldEnvironment& field, int margin,
+                                                   const PresentUbo& view_ubo) noexcept
 {
     const bool has_active = (field.battle_visual_flags & SceneBattleVisActiveActor) != 0U;
     const bool has_target = (field.battle_visual_flags & SceneBattleVisTargetActor) != 0U;
-    return {
-        has_active ? static_cast<float>(field.active_actor_x + margin) : kOffscreenCoord,
-        has_active ? static_cast<float>(field.active_actor_y) : kOffscreenCoord,
-        has_target ? static_cast<float>(field.target_actor_x + margin) : kOffscreenCoord,
-        has_target ? static_cast<float>(field.target_actor_y) : kOffscreenCoord,
-    };
+    const LightViewAnchor active =
+        has_active
+            ? ProjectScreenToLightView(static_cast<float>(field.active_actor_x),
+                                       static_cast<float>(field.active_actor_y), margin, view_ubo)
+            : LightViewAnchor{};
+    const LightViewAnchor target =
+        has_target
+            ? ProjectScreenToLightView(static_cast<float>(field.target_actor_x),
+                                       static_cast<float>(field.target_actor_y), margin, view_ubo)
+            : LightViewAnchor{};
+    return {active.x, active.y, target.x, target.y};
 }
 
-void FillBattleImpactFields(LightCompositeModUbo& ubo, int margin) noexcept
+void FillBattleImpactFields(LightCompositeModUbo& ubo, int margin,
+                            const PresentUbo& view_ubo) noexcept
 {
     ActiveBattleImpactPulse best{};
     if (QueryPeakBattleImpactPulse(best) && best.duration_sec > kMinImpactDuration)
@@ -1065,8 +1110,9 @@ void FillBattleImpactFields(LightCompositeModUbo& ubo, int margin) noexcept
         const float prog =
             std::clamp(best.elapsed_sec / best.duration_sec, kMinImpactProgress, 1.0F);
         const LinearRgb lin = Rgb24ToLinear(best.color_rgb);
-        ubo.battle_impact_pos = {best.screen_x + static_cast<float>(margin), best.screen_y,
-                                 best.radius, best.shockwave ? -prog : prog};
+        const LightViewAnchor pos =
+            ProjectScreenToLightView(best.screen_x, best.screen_y, margin, view_ubo);
+        ubo.battle_impact_pos = {pos.x, pos.y, best.radius, best.shockwave ? -prog : prog};
         ubo.battle_impact_color = {lin.r, lin.g, lin.b, best.intensity};
     }
 }
@@ -1079,7 +1125,7 @@ bool WantsAuraAnchors(const FieldEnvironment& field, float aura_scalar, int aura
 
 // Picks the two highest priority combatants and writes their aura anchors.
 void FillAuraAnchors(LightCompositeModUbo& ubo, const FieldEnvironment& field, int margin,
-                     float aura_scalar) noexcept
+                     const PresentUbo& view_ubo, float aura_scalar) noexcept
 {
     const float eff_aura = aura_scalar > kAuraVisibleMin ? aura_scalar : kExperimentalAuraStrength;
     int best_idx0 = -1;
@@ -1105,18 +1151,18 @@ void FillAuraAnchors(LightCompositeModUbo& ubo, const FieldEnvironment& field, i
     }
     if (best_idx0 >= 0)
     {
-        FillAuraSlot(field.combatants[static_cast<std::size_t>(best_idx0)], margin, eff_aura,
-                     ubo.aura_anchor0_pos, ubo.aura_anchor0_col);
+        FillAuraSlot(field.combatants[static_cast<std::size_t>(best_idx0)], margin, view_ubo,
+                     eff_aura, ubo.aura_anchor0_pos, ubo.aura_anchor0_col);
     }
     if (best_idx1 >= 0)
     {
-        FillAuraSlot(field.combatants[static_cast<std::size_t>(best_idx1)], margin, eff_aura,
-                     ubo.aura_anchor1_pos, ubo.aura_anchor1_col);
+        FillAuraSlot(field.combatants[static_cast<std::size_t>(best_idx1)], margin, view_ubo,
+                     eff_aura, ubo.aura_anchor1_pos, ubo.aura_anchor1_col);
     }
 }
 
 void FillBattleModernUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
-                               const FieldEnvironment& field) noexcept
+                               const FieldEnvironment& field, const PresentUbo& view_ubo) noexcept
 {
     const auto& lc = gpu.present.light_controls;
     const bool muted = gpu.present.flash_reduction;
@@ -1130,31 +1176,40 @@ void FillBattleModernUboFields(LightCompositeModUbo& ubo, const GPUContext& gpu,
                            ResolveRetailElementHint(field.active_element_mask)};
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
     const bool battle = IsBattle(field.region);
-    const BattleSplit split = battle ? ComputeBattleSplit(field, margin) : BattleSplit{};
+    const BattleSplit split = battle ? ComputeBattleSplit(field, margin, view_ubo) : BattleSplit{};
     ubo.style_control_params = {EffectIntensityScalar(lc.yoshikawa_style), split.role_mode,
                                 split.theta, split.proj};
     if (battle)
     {
-        ubo.battle_focus_pos = BattleFocusPositions(field, margin);
+        ubo.battle_focus_pos = BattleFocusPositions(field, margin, view_ubo);
+    }
+    else if (ValidSceneScreenPos(field.foot_x, field.foot_y))
+    {
+        constexpr int kFieldFocusLift = 12;
+        const LightViewAnchor leader = ProjectScreenToLightView(
+            static_cast<float>(field.foot_x), static_cast<float>(field.foot_y - kFieldFocusLift),
+            margin, view_ubo);
+        ubo.battle_focus_pos = {leader.x, leader.y, kOffscreenCoord, kOffscreenCoord};
     }
     if (!muted)
     {
-        FillBattleImpactFields(ubo, margin);
+        FillBattleImpactFields(ubo, margin, view_ubo);
     }
-    const DominantLightInfo dom = ResolveDominantDynamicLight(field, margin);
+    const DominantLightInfo dom = ResolveDominantDynamicLight(field, margin, view_ubo);
     const bool spell_dim =
         !muted && battle && (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
     ubo.direct_light_pos = {dom.mx, dom.my, dom.radius, spell_dim ? 1.0F : 0.0F};
     ubo.direct_light_color = {dom.r_lin, dom.g_lin, dom.b_lin, dom.strength};
     if (WantsAuraAnchors(field, aura_scalar, lc.experimental_spell_aura_mode))
     {
-        FillAuraAnchors(ubo, field, margin, aura_scalar);
+        FillAuraAnchors(ubo, field, margin, view_ubo, aura_scalar);
     }
 }
 
 LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const FieldEnvironment& field,
                                                float sun_phase, float fade, bool has_mat_buf,
-                                               bool has_depth, const RenderAtmosphereOverride& atmo)
+                                               bool has_depth, const RenderAtmosphereOverride& atmo,
+                                               const PresentUbo& view_ubo)
 {
     constexpr float kTwoPi = 6.28318530718F;
     const float sun_az = atmo.sun_azimuth.value_or(sun_phase >= 0.0F ? sun_phase * kTwoPi : 0.95F);
@@ -1194,7 +1249,7 @@ LightCompositeModUbo BuildLightCompositeModUbo(const GPUContext& gpu, const Fiel
         .depth_wet_params = {wetness, has_depth ? 1.0F : 0.0F, 0.0F, 0.0F},
     };
     FillEyeCandyUboFields(ubo, gpu, field, fade);
-    FillBattleModernUboFields(ubo, gpu, field);
+    FillBattleModernUboFields(ubo, gpu, field, view_ubo);
     return ubo;
 }
 
@@ -1248,8 +1303,8 @@ void CompositeLighting(SDL_GPUCommandBuffer* cmd, PassSource& src, const LightVi
                                                                  {gather, linear},
                                                                  {mat_tex, sampler},
                                                                  {depth_tex, sampler}}};
-    const LightCompositeModUbo mod_ubo =
-        BuildLightCompositeModUbo(gpu, field, sun_phase, fade, has_mat_buf, has_depth, atmo);
+    const LightCompositeModUbo mod_ubo = BuildLightCompositeModUbo(
+        gpu, field, sun_phase, fade, has_mat_buf, has_depth, atmo, view.ubo);
     DrawFullscreenPassUbos(cmd, pipe, target, false, capped, inputs, &view.ubo,
                            static_cast<Uint32>(sizeof(view.ubo)), &mod_ubo,
                            static_cast<Uint32>(sizeof(mod_ubo)));
@@ -1428,11 +1483,17 @@ void RunFieldEffects(SDL_GPUCommandBuffer* cmd, PassSource& src, PresentUbo ubo,
     ubo.src_y = static_cast<float>(src.rect.y);
     ubo.src_w = static_cast<float>(src.rect.w);
     ubo.src_h = static_cast<float>(src.rect.h);
-    ubo.preset = static_cast<float>(state.flags);
+    constexpr unsigned kFootstepFlag = 128U;
+    const bool valid_foot = ValidSceneScreenPos(field.foot_x, field.foot_y);
+    ubo.preset = static_cast<float>(valid_foot ? state.flags : (state.flags & ~kFootstepFlag));
     ubo.disp_h = static_cast<float>(field.frame);
     const int margin = (WideLogicalWidth() - kWideBaseWidth) / 2;
-    ubo.disp_w = static_cast<float>(field.foot_x + margin) - ubo.tex_w;
-    ubo.pad = static_cast<float>(field.foot_y);
+    const LightViewAnchor foot =
+        valid_foot ? ProjectScreenToLightView(static_cast<float>(field.foot_x),
+                                              static_cast<float>(field.foot_y), margin, ubo)
+                   : LightViewAnchor{};
+    ubo.disp_w = foot.x;
+    ubo.pad = foot.y;
     const FieldUbo field_ubo{ubo, field.cam_x, field.cam_y, field.cam_yaw, state.sun_phase};
     const FieldModUbo mod_ubo = BuildFieldModUbo(gpu, eff, atmo, state.mat_g, state.has_tint,
                                                  state.refl_strength, has_depth);
@@ -2011,8 +2072,29 @@ void QueuePendingBattleReveal(GPUContext& gpu, const RenderPassPlan& plan, const
                                          .mask = mask};
 }
 
-constexpr float kBattleSpellDefaultX = 160.0F;
-constexpr float kBattleSpellDefaultY = 124.0F;
+constexpr int kBattleMicroActorRaise = 14;
+constexpr int kFieldMicroFootRaise = 12;
+
+bool ComputeCombatantCentroid(const FieldEnvironment& field, float& out_x, float& out_y) noexcept
+{
+    CentroidAccum acc;
+    const auto count = std::min<std::size_t>(field.combatant_count, SCENE_MAX_BATTLE_COMBATANTS);
+    for (std::size_t i = 0U; i < count; ++i)
+    {
+        const BattleCombatantVisual& c = field.combatants[i];
+        if (ValidSceneScreenPos(c.screen_x, c.screen_y))
+        {
+            acc.Add(static_cast<float>(c.screen_x), static_cast<float>(c.screen_y));
+        }
+    }
+    if (acc.count == 0)
+    {
+        return false;
+    }
+    out_x = acc.MeanX();
+    out_y = acc.MeanY();
+    return true;
+}
 
 void MaybeEmitBattleSpellParticles(const GPUContext& gpu, const FieldEnvironment& field) noexcept
 {
@@ -2023,8 +2105,8 @@ void MaybeEmitBattleSpellParticles(const GPUContext& gpu, const FieldEnvironment
     {
         return;
     }
-    float sx = kBattleSpellDefaultX;
-    float sy = kBattleSpellDefaultY;
+    float sx = 0.0F;
+    float sy = 0.0F;
     if ((field.battle_visual_flags & SceneBattleVisTargetActor) != 0U)
     {
         sx = static_cast<float>(field.target_actor_x);
@@ -2035,7 +2117,12 @@ void MaybeEmitBattleSpellParticles(const GPUContext& gpu, const FieldEnvironment
         sx = static_cast<float>(field.active_actor_x);
         sy = static_cast<float>(field.active_actor_y);
     }
-    const VisualViewportCoord coord = MapScreenToVisualCoord(sx, sy);
+    else if (!ComputeCombatantCentroid(field, sx, sy))
+    {
+        return;
+    }
+    const VisualViewportCoord coord =
+        MapScreenToVisualCoord(sx, sy - static_cast<float>(kBattleMicroActorRaise));
     const bool spell_active = (field.battle_visual_flags & SceneBattleVisSpellActive) != 0U;
     (void)DispatchVisualMotif(
         MakeActiveSpellStreamMotif(coord, field.active_element_mask, level, spell_active),
@@ -2056,9 +2143,6 @@ constexpr MicroPresenceStyle kFieldMicroStyle{0.05F, 0.04F, 0.04F, 0.56F, 0.92F}
 constexpr std::uint64_t kBattleCadenceTicks = 28U;
 constexpr std::uint64_t kFieldCadenceTicks = 42U;
 constexpr std::size_t kMaxBattleMicroCount = 2U;
-constexpr float kBattleMicroDefaultY = 130.0F;
-constexpr int kBattleMicroActorRaise = 14;
-constexpr int kFieldMicroFootRaise = 12;
 constexpr float kBattleGlintEmissive = 0.35F;
 constexpr float kBattleMoteEmissive = 0.25F;
 constexpr float kFieldMicroEmissive = 0.22F;
@@ -2082,11 +2166,30 @@ void EmitBattleMicroPresence(GPUContext& gpu, const FieldEnvironment& field, int
     {
         return;
     }
+    float ax = 0.0F;
+    float ay = 0.0F;
+    if ((field.battle_visual_flags & SceneBattleVisActiveActor) != 0U)
+    {
+        ax = static_cast<float>(field.active_actor_x);
+        ay = static_cast<float>(field.active_actor_y - kBattleMicroActorRaise);
+    }
+    else if (field.combatant_count > 0U)
+    {
+        const auto count =
+            std::min<std::size_t>(field.combatant_count, SCENE_MAX_BATTLE_COMBATANTS);
+        const BattleCombatantVisual& c = field.combatants[tick % count];
+        if (!ValidSceneScreenPos(c.screen_x, c.screen_y))
+        {
+            return;
+        }
+        ax = static_cast<float>(c.screen_x);
+        ay = static_cast<float>(c.screen_y - kBattleMicroActorRaise);
+    }
+    else
+    {
+        return;
+    }
     gpu.present.last_micro_tick = tick;
-    const bool has_actor = (field.battle_visual_flags & SceneBattleVisActiveActor) != 0U;
-    const float ax = has_actor ? static_cast<float>(field.active_actor_x) : kBattleSpellDefaultX;
-    const float ay = has_actor ? static_cast<float>(field.active_actor_y - kBattleMicroActorRaise)
-                               : kBattleMicroDefaultY;
     const VisualViewportCoord coord = MapScreenToVisualCoord(ax, ay);
     const bool glint = (field.active_bmagic_id != 0U) || ((tick & 1U) != 0U);
     const auto count =
@@ -2101,6 +2204,10 @@ void EmitBattleMicroPresence(GPUContext& gpu, const FieldEnvironment& field, int
 void EmitFieldMicroPresence(GPUContext& gpu, const FieldEnvironment& field,
                             std::uint64_t tick) noexcept
 {
+    if (!ValidSceneScreenPos(field.foot_x, field.foot_y))
+    {
+        return;
+    }
     const bool moved =
         gpu.present.micro_foot_valid && (field.foot_x != gpu.present.last_micro_foot_x ||
                                          field.foot_y != gpu.present.last_micro_foot_y);

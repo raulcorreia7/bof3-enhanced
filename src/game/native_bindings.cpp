@@ -611,12 +611,20 @@ extern "C"
         }
         environment->foot_x = leader->screen_x.signed_value;
         environment->foot_y = leader->screen_y.signed_value;
-        environment->walking = !paused && leader->header.mode == 1 && leader->header.step == 2 &&
-                               leader->u.field.mode.unsigned_value == 1;
         environment->combatant_count = 0U;
-        if (!paused && ValidBattleScreenPos(environment->foot_x, environment->foot_y))
+        if (ValidBattleScreenPos(environment->foot_x, environment->foot_y))
         {
-            PopulateFieldLeaderAura(environment);
+            environment->walking = !paused && leader->header.mode == 1 &&
+                                   leader->header.step == 2 &&
+                                   leader->u.field.mode.unsigned_value == 1;
+            if (!paused)
+            {
+                PopulateFieldLeaderAura(environment);
+            }
+        }
+        else
+        {
+            environment->walking = 0;
         }
         return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
     }
@@ -860,6 +868,76 @@ extern "C"
         }
     }
 
+    static bool ResolveBattleSlotScreenPos(int slot, int16_t& out_x, int16_t& out_y) noexcept
+    {
+        if (slot >= 0 && slot < BATTLE_PARTY_CHARACTERS_COUNT)
+        {
+            const PartyMember& pm = g_Game.members[slot];
+            if (IsActivePartyCombatant(pm))
+            {
+                out_x = pm.screen_x.signed_value;
+                out_y = pm.screen_y.signed_value;
+                return true;
+            }
+            return false;
+        }
+        const int enemy_idx = slot - BATTLE_PARTY_CHARACTERS_COUNT;
+        if (enemy_idx >= 0 && enemy_idx < BATTLE_ENEMY_SLOT_COUNT)
+        {
+            const EnemyBattler& eb = g_BattleEnemyBattlers[enemy_idx];
+            if (IsActiveEnemyCombatant(eb))
+            {
+                out_x = eb.screen_x;
+                out_y = eb.screen_y;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool ResolveFirstPartyCombatantPos(const FieldEnvironment& environment, int16_t& out_x,
+                                              int16_t& out_y) noexcept
+    {
+        for (uint8_t i = 0U; i < environment.combatant_count; ++i)
+        {
+            const BattleCombatantVisual& c = environment.combatants[i];
+            if ((c.form_or_stat_hint & SceneCombatantEnemyFlag) == 0U &&
+                ValidBattleScreenPos(c.screen_x, c.screen_y))
+            {
+                out_x = c.screen_x;
+                out_y = c.screen_y;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static void ResolveBattleFocusAnchors(FieldEnvironment* environment) noexcept
+    {
+        if (!ValidBattleScreenPos(environment->active_actor_x, environment->active_actor_y) &&
+            !ResolveBattleSlotScreenPos(static_cast<int>(g_Battle.active_battler),
+                                        environment->active_actor_x, environment->active_actor_y))
+        {
+            (void)ResolveFirstPartyCombatantPos(*environment, environment->active_actor_x,
+                                                environment->active_actor_y);
+        }
+        if (ValidBattleScreenPos(environment->active_actor_x, environment->active_actor_y))
+        {
+            environment->battle_visual_flags |= SceneBattleVisActiveActor;
+        }
+        PopulateAoeTargetCentroid(environment);
+        if (!ValidBattleScreenPos(environment->target_actor_x, environment->target_actor_y))
+        {
+            (void)ResolveBattleSlotScreenPos(static_cast<int>(g_Battle.target),
+                                             environment->target_actor_x,
+                                             environment->target_actor_y);
+        }
+        if (ValidBattleScreenPos(environment->target_actor_x, environment->target_actor_y))
+        {
+            environment->battle_visual_flags |= SceneBattleVisTargetActor;
+        }
+    }
+
     static const void* PopulateBattleEnvironment(FieldEnvironment* environment)
     {
         const SceneEnvironment region = FieldRegion();
@@ -877,14 +955,6 @@ extern "C"
         environment->active_ability_id = ResolveActiveAbilityId(active_bmagic);
         environment->active_element_mask = ResolveActiveElementMask(environment->active_ability_id);
         uint8_t vis_flags = 0U;
-        if (ValidBattleScreenPos(g_Battle.active_screen_x, g_Battle.active_screen_y))
-        {
-            vis_flags |= SceneBattleVisActiveActor;
-        }
-        if (ValidBattleScreenPos(g_Battle.target_screen_x, g_Battle.target_screen_y))
-        {
-            vis_flags |= SceneBattleVisTargetActor;
-        }
         if (g_Battle.boss_flags != 0U || g_Battle.boss_event_hook != nullptr)
         {
             vis_flags |= SceneBattleVisBoss;
@@ -902,7 +972,7 @@ extern "C"
         }
         environment->battle_visual_flags = vis_flags;
         PopulateBattleCombatants(environment);
-        PopulateAoeTargetCentroid(environment);
+        ResolveBattleFocusAnchors(environment);
         return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
     }
 

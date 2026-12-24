@@ -39,13 +39,27 @@ uint8_t InferSurfaceType(unsigned area_id)
 
 void FillLeaderCoords(Bof3FeedbackEvent& ev) noexcept
 {
+    constexpr int16_t kValidMinScreenX = -64;
+    constexpr int16_t kValidMaxScreenX = 384;
+    constexpr int16_t kValidMaxScreenY = 260;
     constexpr int16_t kLeaderAnchorOffsetY = 10;
     const int16_t lx = g_Game.members[0].screen_x.signed_value;
     const int16_t ly = g_Game.members[0].screen_y.signed_value;
-    ev.screen_x = lx;
-    ev.screen_y = static_cast<int16_t>(ly - kLeaderAnchorOffsetY);
-    ev.origin_x = lx;
-    ev.origin_y = ev.screen_y;
+    if ((lx != 0 || ly != 0) && lx > kValidMinScreenX && lx < kValidMaxScreenX && ly > 0 &&
+        ly < kValidMaxScreenY)
+    {
+        ev.screen_x = lx;
+        ev.screen_y = static_cast<int16_t>(ly - kLeaderAnchorOffsetY);
+        ev.origin_x = lx;
+        ev.origin_y = ev.screen_y;
+    }
+    else
+    {
+        ev.screen_x = FB_COORD_UNSET;
+        ev.screen_y = FB_COORD_UNSET;
+        ev.origin_x = FB_COORD_UNSET;
+        ev.origin_y = FB_COORD_UNSET;
+    }
 }
 
 void PushFieldSurfaceCue(uint16_t cue, float intensity)
@@ -82,7 +96,7 @@ void HandleDesertWater()
         if (!s_desert_water_low_sent)
         {
             s_desert_water_low_sent = 1;
-            Bof3FeedbackPush(FB_CUE_DESERT_WATER_LOW, FB_CAT_FIELD, kDesertWaterLowIntensity);
+            PushFieldSurfaceCue(FB_CUE_DESERT_WATER_LOW, kDesertWaterLowIntensity);
         }
     }
     else if (reserve >= kDesertWaterLowThreshold)
@@ -148,7 +162,7 @@ void Bof3FeedbackFieldEvent(int id, va_list context)
         PushFieldSurfaceCue(FB_CUE_CHEST_OPEN, 1.0F);
         break;
     case HOOK_INTERACT:
-        Bof3FeedbackPush(FB_CUE_INTERACT, FB_CAT_FIELD, 1.0f);
+        PushFieldSurfaceCue(FB_CUE_INTERACT, 1.0F);
         break;
     case HOOK_PARTY_REST:
     {
