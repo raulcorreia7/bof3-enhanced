@@ -2,6 +2,7 @@
 
 #include "ui/toolkit/backend.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -166,9 +167,15 @@ private:
 
     struct BakedFace
     {
+        static constexpr std::size_t kAsciiCacheSize = 128U;
+
         FaceMetrics metrics{};
         std::unordered_map<char32_t, BakedGlyph> glyphs;
         std::unordered_map<char32_t, float> advances;
+        std::array<std::uint8_t, kAsciiCacheSize> ascii_glyph_valid{};
+        std::array<BakedGlyph, kAsciiCacheSize> ascii_glyphs{};
+        std::array<std::uint8_t, kAsciiCacheSize> ascii_adv_valid{};
+        std::array<float, kAsciiCacheSize> ascii_advances{};
     };
 
     [[nodiscard]] GlyphSource PickGlyphSource(char32_t cp, bool bold) const noexcept;

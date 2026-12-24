@@ -66,6 +66,9 @@ void DecodePsxRegionToRgbaScalar(std::span<const std::uint16_t> vram_shadow, int
                                  std::span<std::uint32_t> out_rgba) noexcept;
 [[nodiscard]] const char* ActiveTexDecodeSimdName() noexcept;
 
+void DilateTransparentEdges(std::span<std::uint32_t> rgba, int w, int h,
+                            int iterations = 2) noexcept;
+
 void UpscaleTextureRgba(std::span<const std::uint32_t> src, int w, int h, int scale,
                         const TexWindowParams& twin, std::span<std::uint32_t> dst,
                         TextureScaleAlgo algo = TextureScaleAlgo::Mmpx,

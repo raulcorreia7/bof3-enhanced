@@ -145,6 +145,9 @@ struct Session
     bool suspend_restore_failed = false;
     bool crash_backup_restore = false;
     bool first_run_defaults = false;
+    bool safe_mode_active = false;
+    bool boot_lock_cleared = false;
+    std::filesystem::path boot_lock_path;
     OverlayController overlay;
     SessionUpdater updater;
     SPULogger spu_log;

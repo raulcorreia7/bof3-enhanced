@@ -187,6 +187,16 @@ void SetActiveVisualViewportWidth(int width) noexcept;
 void StepBattleImpactPulses(float dt_sec) noexcept;
 [[nodiscard]] bool QueryPeakBattleImpactPulse(ActiveBattleImpactPulse& out) noexcept;
 
+// Coalesces multiple impact-pulse calls on the calling thread into a single lock acquire.
+class ScopedVisualFxLock final
+{
+public:
+    ScopedVisualFxLock() noexcept;
+    ~ScopedVisualFxLock() noexcept;
+    ScopedVisualFxLock(const ScopedVisualFxLock&) = delete;
+    ScopedVisualFxLock& operator=(const ScopedVisualFxLock&) = delete;
+};
+
 [[nodiscard]] VisualFxPolicy ResolveActiveVisualFxPolicy() noexcept;
 [[nodiscard]] ElementalVisualSignature
 ResolveElementalSignature(std::uint16_t retail_element_mask) noexcept;

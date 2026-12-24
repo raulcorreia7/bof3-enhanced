@@ -4,6 +4,19 @@
 #include "post_common.glsl"
 #include "color_space.glsl"
 
+// Interleaved Gradient Noise (Jorge Jimenez, 2014) mapped to a triangular PDF [-1, 1].
+float ignHash(vec2 p)
+{
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+float ignDitherTriangular(vec2 fragCoord)
+{
+    float u0 = ignHash(fragCoord);
+    float u1 = ignHash(fragCoord + vec2(17.0, 59.0));
+    return (u0 + u1) - 1.0;
+}
+
 void main()
 {
     PostBounds b = ComputePostBounds();
@@ -29,5 +42,12 @@ void main()
         }
     }
 
-    FragColor = vec4(clamp(acc / wSum, 0.0, 1.0), 1.0);
+    vec3 outColor = acc / wSum;
+    // Opt-in triangular-PDF IGN dithering guarded by params.y to avoid affecting classic output.
+    if (params.y > 0.5)
+    {
+        outColor += vec3(ignDitherTriangular(gl_FragCoord.xy) / 255.0);
+    }
+
+    FragColor = vec4(clamp(outColor, 0.0, 1.0), 1.0);
 }

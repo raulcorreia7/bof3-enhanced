@@ -383,6 +383,58 @@ int ActiveVisualViewportWidth() noexcept
     return s_visual_viewport_w.load(std::memory_order_relaxed);
 }
 
+namespace
+{
+thread_local int s_impact_lock_depth = 0;
+
+class ImpactLockGuard final
+{
+public:
+    explicit ImpactLockGuard(std::mutex& m) noexcept : m_mutex(m), m_owned(s_impact_lock_depth == 0)
+    {
+        if (m_owned)
+        {
+            m_mutex.lock();
+        }
+        ++s_impact_lock_depth;
+    }
+
+    ~ImpactLockGuard() noexcept
+    {
+        --s_impact_lock_depth;
+        if (m_owned)
+        {
+            m_mutex.unlock();
+        }
+    }
+
+    ImpactLockGuard(const ImpactLockGuard&) = delete;
+    ImpactLockGuard& operator=(const ImpactLockGuard&) = delete;
+
+private:
+    std::mutex& m_mutex;
+    bool m_owned = false;
+};
+} // namespace
+
+ScopedVisualFxLock::ScopedVisualFxLock() noexcept
+{
+    if (s_impact_lock_depth == 0)
+    {
+        s_impact_pulses_mutex.lock();
+    }
+    ++s_impact_lock_depth;
+}
+
+ScopedVisualFxLock::~ScopedVisualFxLock() noexcept
+{
+    --s_impact_lock_depth;
+    if (s_impact_lock_depth == 0)
+    {
+        s_impact_pulses_mutex.unlock();
+    }
+}
+
 void TriggerBattleImpactPulse(const BattleImpactPulse& pulse) noexcept
 {
     if (IsWeatherVanillaDisabled() || pulse.intensity <= kMinPulseIntensity ||
@@ -390,7 +442,7 @@ void TriggerBattleImpactPulse(const BattleImpactPulse& pulse) noexcept
     {
         return;
     }
-    const std::scoped_lock lock(s_impact_pulses_mutex);
+    const ImpactLockGuard lock(s_impact_pulses_mutex);
     std::size_t target = s_impact_pulses.size();
     float max_prog = -1.0F;
     std::size_t evict = 0U;
@@ -428,13 +480,13 @@ void TriggerBattleImpactPulse(const BattleImpactPulse& pulse) noexcept
 
 void ClearBattleImpactPulses() noexcept
 {
-    const std::scoped_lock lock(s_impact_pulses_mutex);
+    const ImpactLockGuard lock(s_impact_pulses_mutex);
     s_impact_pulses = {};
 }
 
 void StepBattleImpactPulses(float dt_sec) noexcept
 {
-    const std::scoped_lock lock(s_impact_pulses_mutex);
+    const ImpactLockGuard lock(s_impact_pulses_mutex);
     for (auto& pulse : s_impact_pulses)
     {
         if (!pulse.active)
@@ -451,7 +503,7 @@ void StepBattleImpactPulses(float dt_sec) noexcept
 
 bool QueryPeakBattleImpactPulse(ActiveBattleImpactPulse& out) noexcept
 {
-    const std::scoped_lock lock(s_impact_pulses_mutex);
+    const ImpactLockGuard lock(s_impact_pulses_mutex);
     bool found = false;
     for (const auto& pulse : s_impact_pulses)
     {

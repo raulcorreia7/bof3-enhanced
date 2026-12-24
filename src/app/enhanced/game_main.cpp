@@ -241,6 +241,12 @@ bool TryWriteSaveSnapshot(const Session& app, int status)
 void ShutdownSession(Session& app, int status, const char* why)
 {
     TryWriteSaveSnapshot(app, status);
+    if (status == 0 && !app.boot_lock_path.empty())
+    {
+        std::error_code ec;
+        std::filesystem::remove(app.boot_lock_path, ec);
+        app.boot_lock_cleared = true;
+    }
     if constexpr (runtime::kSaveStatesEnabled)
     {
         if (status == 0)
