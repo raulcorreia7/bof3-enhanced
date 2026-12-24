@@ -32,12 +32,14 @@ retrieved 2026-12-19.)
 
 ## Quick start
 
-1. Get the **Enhanced** archive for your operating system and CPU from the
-   [downloads repository](https://github.com/raulcorreia7/bof3-downloads/releases), or install and
-   update it in one line (re-run the same line to update the binaries):
+1. Download the Enhanced archive or APK for your platform (`linux-x64`, `windows-x64`,
+   `macos-arm64`, or Android `arm64-v8a`) from the
+   [latest release](https://github.com/raulcorreia7/bof3-enhanced/releases/latest) (a Web build is
+   also published on release, and desktop/Android releases bundle `languages.pk4`), or install and
+   update in one line:
 
    ```sh
-   # Linux x64, macOS arm64, Windows x86/x64
+   # Linux x64, macOS arm64
    curl -fsSL https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.sh | bash
    ```
 
@@ -46,22 +48,31 @@ retrieved 2026-12-19.)
    irm https://raw.githubusercontent.com/raulcorreia7/bof3-enhanced/main/steam/install.ps1 | iex
    ```
 
-1. Extract the archive and double-click `bof3-launcher` (`bof3-launcher.exe` on Windows): no
-   terminal is required. The launcher checks for a newer release before the startup movie, then
-   opens `bof3-enhanced`. When no update is available or the network is offline it goes straight to
-   the game. The first-run setup window can drop, browse for, or validate your USA `.cue`, `.bin`,
-   `.iso`, extracted folder or BIN folder, then remembers it in `bof3.toml`.
+1. Extract the archive and point the launcher at your own USA PlayStation disc (`SLUS-00422`): drop,
+   browse for, or pass your `.cue`, `.bin`, `.iso`, or extracted disc folder containing `SYSTEM.CNF`
+   and `SLUS_004.22`. The launcher remembers the path in `bof3.toml`.
 
-1. When an update is offered, choose **Update now** to download, verify and install it with rollback
-   on failure, preserving saves, mods, `bof3.toml`, guides and language files. Choose **Later** to
-   play the current build. A previous install stays at `INSTALL_DIR.previous` for rollback, and
-   **Try Again** appears if anything fails.
+1. Double-click `bof3-launcher` (`bof3-launcher.exe` on Windows) to launch and check for updates
+   with safe rollback on failure, or run the binary directly:
 
-The installers above and command-line disc paths remain available for scripts:
+   ```sh
+   bof3-enhanced "/path/to/Breath of Fire III (USA).cue"
+   ```
 
-```sh
-bof3-enhanced "/path/to/Breath of Fire III (USA).cue"
-```
+If a launch crashes before presenting a frame, a stale `boot.lock` sentinel triggers safe defaults
+automatically without overwriting `bof3.toml`. Pass `--safe-mode` to force recovery explicitly.
+
+## Modern defaults
+
+Enhanced ships ready to play with tuned **Modern** defaults (use `--vanilla` or the **Vanilla**
+preset for original presentation and rules):
+
+- **Display and pacing**: borderless fullscreen, automatic window resolution, 90 fps frame limit,
+  VSync off, decoupled renderer enabled, pause when unfocused.
+- **Rendering**: 4× internal resolution, 4× texture scaling, CMAA2 post-AA, MSAA 2×, translucent
+  battle occlusion, and Standard (60 fps) motion smoothing.
+- **Safety and QoL**: rewind and save states disabled by default; Modern progression rates default
+  to XP 125%, Zeny 2×, drops 3×, items 2×, bench XP 25%, and fish 3×.
 
 ## Gamers
 
@@ -101,26 +112,36 @@ Start from a clean clone:
 make setup                                              # fetch the pinned submodules
 make build                                              # build the dev preset binaries
 make run DISC="/path/to/Breath of Fire III (USA).cue"   # run the dev preset binary
-make test                                               # run the unit tests that need no game data
-make check                                              # the full gate: format, build, lint and tests
+make test                                               # run the 7 consolidated domain suites + standalone tests
+make check                                              # full gate: format, build, lint and tests
 ```
 
-Enhanced workspace workflow: do not work directly on `main` or the `enhanced` branch; use a feature
-branch or worktree and merge through review. Retail fixes belong in `bof3-decomp` via a pull request
-to its `main` branch, then forward-merge into `bof3-decomp/enhanced` and sync into this port. Mod
-changes prefer a feature branch on `bof3-mods` before release packaging. Never leak private
-workspace repositories into public ports.
+Key build and architecture details:
+
+- **10-layer Wave 5 DAG**: see [Architecture](docs/architecture.md) for `platform_api`, domain
+  settings headers, `ISettingsRegistry`, `menu_contracts.h`, and `EngineServices`.
+- **Native emit cache**: generated decomp C files cache directly through `BOF3_DECOMP_NATIVE_CACHE`
+  (default `build/.cache/native-emit`).
+- **Target CPU tuning**: pass `CPU_ARCH` (`portable`, `x86-64-v2`, `x86-64-v3`, `steamdeck`, or
+  `native`), or use the `linux-x64-steamdeck` and `linux-x64-native` release presets.
+- **Test layout**: desktop unit tests are consolidated into 7 domain suites (12 total executables).
+- **Balance simulator**: opt in with `-DBALANCE_SIM=ON` to build the standalone C++23 `balance-sim`
+  tool (`balance-sim --self-test`).
+
+Embedded Classic desktop targets and legacy build flags have been removed; build Classic from
+[bof3-classic](https://github.com/raulcorreia7/bof3-classic).
 
 ## Requirements
 
-To play, you need your USA disc and an Enhanced archive for Linux, macOS or Windows. The
-[player guide](docs/play.md) covers startup problems.
+To play, you need your USA disc and a release for `linux-x64`, `windows-x64`, `macos-arm64`, or
+Android `arm64-v8a` (plus the Web build published on release). The [player guide](docs/play.md)
+covers startup problems.
 
 To build, you need CMake 3.28+, Ninja, a C++23 compiler (GCC, Clang or MinGW-w64), Python with
-PyYAML and, on Linux, the SDL3 development headers. Run `make doctor` to check your host. Current
-GCC 16.2 and Clang 23.1 toolchains and CMake 4.5 are tested; Linux release archives keep the Ubuntu
-24.04 glibc 2.39 baseline for SteamOS and Steam Deck. [Building](docs/building.md#requirements)
-lists every package and option.
+PyYAML and, on Linux, the SDL3 development headers. Run `make doctor` to check your host. PR checks
+run on Ubuntu 26.04 with GCC 15 and Android SDK 36 (`ndk;30.0.16248370`), while portable `linux-x64`
+release archives keep the Ubuntu 24.04 glibc 2.39 baseline for SteamOS and Steam Deck.
+[Building](docs/building.md#requirements) lists every package and option.
 
 ## Docs
 
@@ -139,11 +160,12 @@ The tables above route each reader. These pages cover the rest of the port:
 ## Branches
 
 This repository tracks [Classic](https://github.com/raulcorreia7/bof3-classic) as its upstream. The
-Classic desktop product builds from that source tree. Only the `bof3-classic-headless` runner stays
-here for cross-edition tests. Both source trees have Android build support, and the release
-workflows attach test-signed Android APKs (arm64-v8a and x86_64) on self-hosted Android runners or
-GitHub-hosted fallback runners. Keep the two development histories separate, bring reviewed Classic
-fixes into a topic branch here, and publish only tested artifacts to the
+Classic desktop product builds from that source tree; embedded Classic desktop targets have been
+removed from this repository. Release workflows attach `linux-x64`, `windows-x64`, `macos-arm64`
+archives, the Android `arm64-v8a` APK, and the Web build, with `languages.pk4` bundled on desktop
+and Android. Keep the two development histories separate, bring reviewed Classic fixes into a topic
+branch here, and publish tested artifacts to
+[releases](https://github.com/raulcorreia7/bof3-enhanced/releases/latest) and the
 [downloads repository](https://github.com/raulcorreia7/bof3-downloads).
 
 ## License

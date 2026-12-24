@@ -6,6 +6,66 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-24
+
+### Added
+
+- **For Players**
+  - Added `--safe-mode` and automatic `boot.lock` crash recovery: if a previous run exits before
+    presenting a frame, the next launch starts with conservative defaults without modifying
+    `bof3.toml` (`#220`).
+  - Added Modern defaults and cleaner rendering presets (`90 fps`, VSync off, fullscreen on, 4×
+    internal and texture resolution, CMAA2, MSAA 2×, translucent battle occlusion, Standard 60 fps
+    motion smoothing, decoupled renderer, pause when unfocused, rewind and save states off, and
+    Modern XP 125% / Zeny 2× / drops 3× / items 2× / bench XP 25% / fish 3×) (`#210`).
+  - Added four guarded shader and upscaling upgrades (off in `--vanilla`/Classic): triangular-PDF
+    Interleaved Gradient Noise dithering in `post_deband.frag.glsl`, transparent-border RGB edge
+    dilation in `tex_upscale.cpp`, shared Khronos PBR Neutral tone mapping in `color_space.glsl`,
+    and a guarded `fwidth()` sharp bilinear path in `present.frag.glsl` (`#220`).
+  - Added Steam Deck (`linux-x64-steamdeck`) and native (`linux-x64-native`) Release presets driven
+    by target-scoped `CPU_ARCH` (`portable`, `x86-64-v2`, `x86-64-v3`, `steamdeck`, `native`)
+    (`#219`).
+  - Added an opt-in C++23 data-driven balance simulator (`-DBALANCE_SIM=ON`, `balance-sim`) with
+    non-compounding scaling parity and built-in `--self-test` (`#208`).
+
+### Changed
+
+- **For Developers**
+  - Implemented Wave 5A (`platform_api`): introduced zero-SDL3 platform interfaces, opaque handles,
+    backend factories, `EngineServices`, `core::IMemoryView`, pure C++23 `utf8`, aligned directory
+    layers, and shrank the boundary baseline from 31 to 7 (`#217`).
+  - Implemented Wave 5B: split `options.h` into 7 domain settings headers with backward-compatible
+    `bof3.toml` keys, added `ISettingsRegistry`, extracted pure `menu_contracts.h`, and refreshed
+    `docs/architecture.md` (`#218`).
+  - Consolidated desktop test executables from 48 down to 12 (7 domain suites + 5 standalone) and
+    scoped first-party compile flags to `bof3_project_options` with zero directory-scope leaks
+    (`#215`).
+  - Simplified CMake scripts, consolidated modules, purged embedded Classic desktop targets and
+    deprecated knobs (`#209`, `#213`), and bumped `third_party/bof3-decomp` to `d3beb7dc` and
+    `third_party/psyz` to `eca5239c` (`#219`).
+  - Removed `tools/decomp_python.py` and wrapper scripts in favor of `BOF3_DECOMP_NATIVE_CACHE`
+    (`#219`), trimmed releases to the four shipped platforms (`linux-x64`, `windows-x64`,
+    `macos-arm64`, Android `arm64-v8a`) plus Web with `languages.pk4` bundled (`#202`), and expanded
+    `tools/tests/test_workflows.py` to guard against private refs, Pillow/PIL, and prose dashes
+    (`#220`).
+  - Split strict contract headers, modularized engine/frontend (`#204`), and cleared `ast-grep`
+    errors, complexity suppressions, and dead code (`#207`).
+
+### Fixed
+
+- **For Players**
+  - Routed spell critical voices per caster, lowered crit rates, and eliminated compounding across
+    scaling modifiers (`#214`).
+  - Removed widescreen edge seams, stabilized turbo frame pacing, and fixed battle actor reveal
+    ordering (`#211`).
+  - Improved runtime performance with a guarded direct host EMI loader and LRU cache (zero timeskip)
+    (`#216`), removed redundant GPU stalls with non-blocking swapchain acquire (`#212`), and
+    eliminated per-frame UI allocations, double glyph hash lookups, and fine-grained particle/FX
+    locks (`#220`).
+  - Updated `docs/play.md`, `docs/releasing.md`, and `README.md` to accurately reflect bundled
+    `languages.pk4`, Modern defaults, and the Wave 5 architecture.
+  - Matched formatted display version in `overlay_ui_test` (`#205`).
+
 ## [0.8.1] - 2026-12-24
 
 ### Added
@@ -1073,4 +1133,5 @@ All user-visible changes to the port. The format follows
 [0.7.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.1...v0.7.2
 [0.8.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.2...v0.8.0
 [0.8.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.0...v0.8.1
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.1...HEAD
+[0.8.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.1...v0.8.2
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.2...HEAD
