@@ -29,7 +29,10 @@
 // clang-format on
 #else
   #include <SDL3/SDL_error.h>
+  #include <SDL3/SDL_iostream.h>
   #include <SDL3/SDL_process.h>
+  #include <SDL3/SDL_properties.h>
+  #include <SDL3/SDL_timer.h>
 #endif
 
 namespace platform::net
