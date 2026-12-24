@@ -95,6 +95,9 @@ apply_target_tuning()
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
+if(BOF3_BALANCE_SIM)
+    add_subdirectory(tools/balance_sim)
+endif()
 
 if(NOT ENHANCED_BUILD_GAME AND NOT _bof3_game_mode STREQUAL "OFF")
     message(
