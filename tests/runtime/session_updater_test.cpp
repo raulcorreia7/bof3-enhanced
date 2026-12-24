@@ -46,6 +46,7 @@ constexpr int kChecksumFieldWidth = 6;
 constexpr int kGzipWindowBits = 15 + 16;
 constexpr int kGzipMemLevel = 8;
 constexpr std::size_t kGzipChunkSize = 4096UZ;
+#endif
 
 [[nodiscard]] std::vector<std::byte> ToBytes(std::string_view text)
 {
@@ -54,7 +55,6 @@ constexpr std::size_t kGzipChunkSize = 4096UZ;
                            { return static_cast<std::byte>(static_cast<unsigned char>(c)); });
     return out;
 }
-#endif
 
 [[nodiscard]] std::vector<std::uint8_t> ToU8Bytes(std::string_view text)
 {
