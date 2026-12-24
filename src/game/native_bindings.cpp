@@ -1754,9 +1754,23 @@ extern "C"
                role == kFieldSurfaceSouthWall;
     }
 
+    bool AnyBattleFormEffectPlaying()
+    {
+        if ((g_Battle.flags & BATTLE_STATE_EFFECT_PLAYING) != 0U)
+        {
+            return true;
+        }
+        return std::ranges::any_of(std::span(g_Game.members).first(BATTLE_PARTY_CHARACTERS_COUNT),
+                                   [](const PartyMember& member)
+                                   {
+                                       return (member.u.turn.damage_flags.value &
+                                               BATTLER_DAMAGE_FORM_EFFECT_PLAYING) != 0U;
+                                   });
+    }
+
     uint8_t BattleCombatantRole(uint64_t name)
     {
-        if (g_GameMode != GAME_MODE_BATTLE || name == 0U)
+        if (g_GameMode != GAME_MODE_BATTLE || name == 0U || AnyBattleFormEffectPlaying())
         {
             return 0U;
         }

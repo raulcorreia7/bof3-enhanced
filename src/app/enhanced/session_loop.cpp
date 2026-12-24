@@ -86,9 +86,9 @@ struct ScopedHostPresentSkip
     bool active = false;
 };
 
-int EffectiveMotionMode(const Session& app) noexcept
+int EffectiveMotionMode(const Session& app, bool turbo_active) noexcept
 {
-    if (app.options.vanilla || app.achievements.Hardcore())
+    if (app.options.vanilla || app.achievements.Hardcore() || turbo_active)
     {
         return 0;
     }
@@ -837,7 +837,7 @@ public:
             {
                 m_was_paused = false;
                 m_loop.ResetClock();
-                const int motion_mode = EffectiveMotionMode(app);
+                const int motion_mode = EffectiveMotionMode(app, IsTurboActive());
                 platform::SetMotionInterpolationAlpha(0.0F);
                 psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
                 platform::SetMotionInterpolationMode(motion_mode);
@@ -893,7 +893,13 @@ public:
         const bool trace_loading = UpdateLoadingTurbo(app, input_done);
         m_pacing = ResolveTickPacingPolicy(app, m_loading_turbo);
         SyncFastForwardVsync(app, true);
-        const int motion_mode = EffectiveMotionMode(app);
+        const bool turbo_active = IsTurboActive();
+        if (turbo_active != m_was_turbo)
+        {
+            m_was_turbo = turbo_active;
+            platform::ResetFieldMotion();
+        }
+        const int motion_mode = EffectiveMotionMode(app, turbo_active);
         psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
         platform::SetMotionInterpolationMode(motion_mode);
         m_loop.SetFrameLimit(app.settings.frame_limit);
@@ -1030,6 +1036,11 @@ private:
         }
     }
 
+    [[nodiscard]] bool IsTurboActive() const noexcept
+    {
+        return m_pacing.speed > 1U || m_loading_turbo.active;
+    }
+
     [[nodiscard]] bool IsGameplayTurboActive(const Session& app) const noexcept
     {
         return !m_loading_turbo.active && !PerfRuntimePolicy::IsDeterministicMode(app.options) &&
@@ -1126,6 +1137,7 @@ private:
     std::uint16_t m_latched_port1 = 0U;
     bool m_ff_vsync_overridden = false;
     bool m_was_paused = false;
+    bool m_was_turbo = false;
     double m_audio_factor = kMinAudioFactor;
     double m_audio_ema = kMinAudioFactor;
     bool m_audio_ema_valid = false;
