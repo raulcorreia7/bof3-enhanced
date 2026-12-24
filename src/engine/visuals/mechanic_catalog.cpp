@@ -118,16 +118,16 @@ constexpr Style kPhysicalStyle{MF::PhysicalStrike,
                                LC::NonLuminous,
                                1U,
                                PK::ShimmerGlint,
-                               PK::Ember,
+                               PK::StarGlimmer,
                                0xFFFFFFU,
-                               0xFFFFFFU,
+                               0xD8E4F0U,
                                0.90F,
                                3.8F,
                                0.40F,
                                0.0F,
-                               0.30F,
+                               0.26F,
                                0.0F,
-                               0.85F,
+                               0.62F,
                                LP::Custom,
                                true,
                                false};
@@ -200,9 +200,9 @@ constexpr Style kWindStyle{MF::WindSpell,
                            false,
                            false};
 constexpr Style kEarthStyle{
-    MF::EarthSpell, LC::SubtleGlint, 1U,         PK::DesertSand, PK::Ember, kEarthStart,
-    kEarthEnd,      0.68F,           3.0F,       0.38F,          0.02F,     0.32F,
-    0.02F,          0.80F,           LP::Custom, false,          false};
+    MF::EarthSpell, LC::SubtleGlint, 1U,         PK::DesertSand, PK::AuraMote, kEarthStart,
+    kEarthEnd,      0.68F,           3.0F,       0.38F,          0.02F,        0.30F,
+    0.02F,          0.64F,           LP::Custom, false,          false};
 constexpr Style kScorchStyle{MF::EarthSpell,
                              LC::ElementalGlow,
                              1U,
@@ -364,10 +364,23 @@ constexpr Style kDebuffStyle{
     MF::DebuffStat, LC::NonLuminous, 1U,         PK::AuraMote, PK::DesertSand, 0xFFFFFFU,
     0xFFFFFFU,      0.34F,           2.8F,       0.18F,        0.0F,           0.32F,
     0.0F,           0.62F,           LP::Custom, false,        false};
-constexpr Style kDrainStyle{
-    MF::DrainLife, LC::SubtleGlint, 1U,         PK::Ember, PK::AuraMote, kDrainLifeStart,
-    kDrainLifeEnd, -0.06F,          2.4F,       0.38F,     0.0F,         0.32F,
-    0.0F,          0.78F,           LP::Custom, true,      false};
+constexpr Style kDrainStyle{MF::DrainLife,
+                            LC::SubtleGlint,
+                            1U,
+                            PK::AuraMote,
+                            PK::ShimmerGlint,
+                            kDrainLifeStart,
+                            kDrainLifeEnd,
+                            -0.06F,
+                            2.4F,
+                            0.38F,
+                            0.0F,
+                            0.32F,
+                            0.0F,
+                            0.78F,
+                            LP::Custom,
+                            true,
+                            false};
 constexpr Style kAilmentStyle{MF::AilmentInflict,
                               LC::NonLuminous,
                               1U,
@@ -418,7 +431,7 @@ constexpr AbilityVisualProfile MakePhys(std::uint16_t id, MF fam, std::uint8_t t
                                         std::uint32_t c0, std::uint32_t c1,
                                         float speed = kDefaultPhysicalSpeed,
                                         float grav = kDefaultPhysicalGravity,
-                                        PK p = PK::ShimmerGlint, PK s = PK::Ember) noexcept
+                                        PK p = PK::ShimmerGlint, PK s = PK::StarGlimmer) noexcept
 {
     Style st = kPhysicalStyle;
     st.family = fam;
@@ -964,7 +977,7 @@ constexpr std::array<GeneVisualProfile, kMechanicGeneCount> kGeneProfiles = {{
     {12U, LC::NonLuminous, PK::AuraMote, 0xC898E8U, 0x6A4888U}, // Mutant
     {13U, LC::SubtleGlint, PK::ChrysmSparkle, 0xC8F0FFU, 0x9A78E8U}, // Unknown
     {14U, LC::ElementalGlow, PK::ChrysmSparkle, 0xFFF0C0U, 0x74B8FFU}, // Trance
-    {15U, LC::NonLuminous, PK::Ember, 0xC8A888U, 0x6C5642U}, // Failure
+    {15U, LC::NonLuminous, PK::DesertSand, 0xC8A888U, 0x6C5642U}, // Failure
     {16U, LC::ElementalGlow, PK::AuraMote, 0x98F4D8U, 0x6C98FFU}, // Fusion
     {17U, LC::RadiantUltimate, PK::HolyMote, 0xFFF8D8U, 0xFF9C5AU}, // Infinity
 }};
@@ -978,10 +991,10 @@ constexpr DragonFormVisualProfile MakeDragonForm(std::uint8_t id, LC lum, PK p, 
 
 constexpr std::array<DragonFormVisualProfile, kMechanicDragonFormCount> kDragonFormProfiles = {{
     MakeDragonForm(0U, LC::SubtleGlint, PK::AuraMote, PK::ShimmerGlint, -0.14F, 0.28F, 98U),
-    MakeDragonForm(1U, LC::SubtleGlint, PK::Ember, PK::ShimmerGlint, -0.18F, 0.30F, 94U),
+    MakeDragonForm(1U, LC::SubtleGlint, PK::AuraMote, PK::ShimmerGlint, -0.18F, 0.24F, 94U),
     // 2: Warrior
-    MakeDragonForm(2U, LC::SubtleGlint, PK::ShimmerGlint, PK::StarGlimmer, -0.14F, 0.30F, 92U),
-    MakeDragonForm(3U, LC::SubtleGlint, PK::DesertSand, PK::Ember, -0.10F, 0.26F, 102U),
+    MakeDragonForm(2U, LC::SubtleGlint, PK::ShimmerGlint, PK::StarGlimmer, -0.14F, 0.24F, 92U),
+    MakeDragonForm(3U, LC::SubtleGlint, PK::DesertSand, PK::AuraMote, -0.10F, 0.20F, 102U),
     // 4: True Kaiser (radiant ivory-gold + light beam)
     MakeDragonForm(4U, LC::ElementalGlow, PK::HolyMote, PK::LightBeam, -0.22F, 0.42F, 82U),
     // 5: Trygon (alternates Flame/StarGlimmer)
@@ -989,11 +1002,11 @@ constexpr std::array<DragonFormVisualProfile, kMechanicDragonFormCount> kDragonF
     // 6: Wildfire
     MakeDragonForm(6U, LC::ElementalGlow, PK::FlameCinder, PK::Ember, -0.26F, 0.40F, 84U),
     // 7: Failure Kaiser
-    MakeDragonForm(7U, LC::SubtleGlint, PK::Ember, PK::AuraMote, -0.16F, 0.30F, 94U),
+    MakeDragonForm(7U, LC::SubtleGlint, PK::AuraMote, PK::DesertSand, -0.16F, 0.22F, 94U),
     // 8: Berserk Kaiser
-    MakeDragonForm(8U, LC::ElementalGlow, PK::FlameCinder, PK::LightBeam, -0.24F, 0.40F, 78U),
+    MakeDragonForm(8U, LC::ElementalGlow, PK::FlameCinder, PK::LightBeam, -0.24F, 0.32F, 78U),
     // 9: Whelp
-    MakeDragonForm(9U, LC::SubtleGlint, PK::Ember, PK::ShimmerGlint, -0.16F, 0.28F, 104U),
+    MakeDragonForm(9U, LC::SubtleGlint, PK::AuraMote, PK::ShimmerGlint, -0.16F, 0.22F, 104U),
     // 10: Hybrid
     MakeDragonForm(10U, LC::SubtleGlint, PK::ChrysmSparkle, PK::AuraMote, -0.16F, 0.34F, 90U),
     // 11: Tiamat (shadow-violet)
@@ -1007,7 +1020,7 @@ constexpr std::array<DragonFormVisualProfile, kMechanicDragonFormCount> kDragonF
     // 15..24: Party fusion variants
     MakeDragonForm(15U, LC::SubtleGlint, PK::AuraMote, PK::ChrysmSparkle, -0.16F, 0.30F, 92U),
     MakeDragonForm(16U, LC::SubtleGlint, PK::AuraMote, PK::ChrysmSparkle, -0.16F, 0.30F, 92U),
-    MakeDragonForm(17U, LC::SubtleGlint, PK::Ember, PK::AuraMote, -0.16F, 0.30F, 92U),
+    MakeDragonForm(17U, LC::SubtleGlint, PK::StarGlimmer, PK::AuraMote, -0.16F, 0.22F, 92U),
     MakeDragonForm(18U, LC::SubtleGlint, PK::FlameCinder, PK::AuraMote, -0.18F, 0.32F, 90U),
     MakeDragonForm(19U, LC::SubtleGlint, PK::ArcaneSpark, PK::AuraMote, -0.16F, 0.32F, 90U),
     MakeDragonForm(20U, LC::SubtleGlint, PK::ChrysmSparkle, PK::ArcaneSpark, -0.16F, 0.32F, 90U),
@@ -1016,7 +1029,7 @@ constexpr std::array<DragonFormVisualProfile, kMechanicDragonFormCount> kDragonF
     MakeDragonForm(23U, LC::SubtleGlint, PK::FrostShard, PK::AuraMote, -0.12F, 0.30F, 92U),
     MakeDragonForm(24U, LC::SubtleGlint, PK::AuraMote, PK::ShimmerGlint, -0.14F, 0.28F, 96U),
     // 25: Rei Weretiger
-    MakeDragonForm(25U, LC::ElementalGlow, PK::Ember, PK::ShimmerGlint, -0.22F, 0.36F, 82U),
+    MakeDragonForm(25U, LC::ElementalGlow, PK::StarGlimmer, PK::ShimmerGlint, -0.22F, 0.28F, 82U),
 }};
 
 constexpr std::array<SustainedStatusVisualProfile,
@@ -1040,8 +1053,8 @@ constexpr std::array<SustainedStatusVisualProfile,
          -0.12F, 0.04F, 0.90F, 0.46F, 0.24F, 92U},
         {SustainedStatusKind::StanceFocus, LC::SubtleGlint, PK::LightBeam, 0xFFE49AU, 0xF08C34U,
          -0.18F, 0.05F, 0.72F, 0.34F, 0.28F, 86U},
-        {SustainedStatusKind::BuffOffense, LC::SubtleGlint, PK::Ember, 0xFFB068U, 0xDC4C28U, -0.18F,
-         0.05F, 0.74F, 0.42F, 0.20F, 98U},
+        {SustainedStatusKind::BuffOffense, LC::SubtleGlint, PK::StarGlimmer, 0xFFB878U, 0xD8783CU,
+         -0.16F, 0.04F, 0.68F, 0.32F, 0.16F, 98U},
         {SustainedStatusKind::BuffDefense, LC::SubtleGlint, PK::AuraMote, 0xE8D28CU, 0xA48844U,
          -0.12F, 0.04F, 0.84F, 0.42F, 0.18F, 102U},
         {SustainedStatusKind::BuffSpeed, LC::SubtleGlint, PK::StarGlimmer, 0xA6FFD4U, 0x4CC89EU,

@@ -92,8 +92,6 @@ constexpr float kHalf = 0.5F;
 constexpr float kTwinkleBase = 0.55F;
 constexpr float kTwinkleAmp = 0.45F;
 constexpr float kTwinkleFreq = 7.5F;
-constexpr float kFadeInRate = 5.0F;
-constexpr float kFadeOutRate = 3.5F;
 constexpr float kLightIntensityScale = 0.20F;
 constexpr float kLightIntensityMax = 0.42F;
 constexpr float kLightIntensityMin = 0.02F;
@@ -714,8 +712,12 @@ float EffectiveAlpha(const ParticleSOA& pool, std::size_t i) noexcept
     {
         return pool.a[i] * (1.0F - t);
     }
-    const float fade_in = std::min(1.0F, t * kFadeInRate);
-    const float fade_out = std::min(1.0F, (1.0F - t) * kFadeOutRate);
+    const float raw_in = std::clamp(t / 0.12F, 0.0F, 1.0F);
+    const float ease_in = raw_in * raw_in * (3.0F - (2.0F * raw_in));
+    const float rem = 1.0F - t;
+    const float ease_out = rem * rem * rem;
+    const float fade_in = std::min(ease_in, 1.0F);
+    const float fade_out = (t > 0.12F) ? std::min(1.0F, ease_out / (0.88F * 0.88F * 0.88F)) : 1.0F;
     return pool.a[i] * fade_in * fade_out;
 }
 

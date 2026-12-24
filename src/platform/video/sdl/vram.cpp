@@ -1052,9 +1052,11 @@ void InvalidateClutStpMask(const SDL_Rect& area) noexcept
     const unsigned span = (b1 - b0) + 1U;
     const std::uint64_t clear_bits = (span >= 64U) ? ~0ULL : (((1ULL << span) - 1ULL) << b0);
     auto& mask = ActiveGPU().targets.clut16_all_stp_mask;
+    auto& non_stp_mask = ActiveGPU().targets.clut16_all_non_stp_mask;
     for (int y = clamped.y; y < clamped.y + clamped.h; ++y)
     {
         mask[static_cast<std::size_t>(y)] &= ~clear_bits;
+        non_stp_mask[static_cast<std::size_t>(y)] &= ~clear_bits;
     }
 }
 
@@ -1068,6 +1070,21 @@ bool Block16AllStp(const std::uint16_t* row_words, int start_x) noexcept
     {
         const std::uint16_t px = row_words[start_x + i];
         if (px != 0U && (px & kStpBit) == 0U)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Block16AllNonStp(const std::uint16_t* row_words, int start_x) noexcept
+{
+    constexpr int kBlockWidth = 16;
+    constexpr std::uint16_t kStpBit = 0x8000U;
+    for (int i = 0; i < kBlockWidth; ++i)
+    {
+        const std::uint16_t px = row_words[start_x + i];
+        if (px != 0U && (px & kStpBit) != 0U)
         {
             return false;
         }
@@ -1094,11 +1111,13 @@ void UpdateClutStpMaskFromLoad(const psx::VideoRect& rect, const SDL_Rect& area,
         return;
     }
     auto& mask = ActiveGPU().targets.clut16_all_stp_mask;
+    auto& non_stp_mask = ActiveGPU().targets.clut16_all_non_stp_mask;
     for (int y = area.y; y < area.y + area.h; ++y)
     {
         const std::uint16_t* row_words =
             src_words + (static_cast<std::size_t>(y - rect.y) * static_cast<std::size_t>(rect.w));
         std::uint64_t row_mask = mask[static_cast<std::size_t>(y)];
+        std::uint64_t row_non_stp = non_stp_mask[static_cast<std::size_t>(y)];
         for (int b = first_block; b < last_block_excl; ++b)
         {
             const int bx = b << kClutBlockShift;
@@ -1106,58 +1125,80 @@ void UpdateClutStpMaskFromLoad(const psx::VideoRect& rect, const SDL_Rect& area,
             {
                 row_mask |= (1ULL << static_cast<unsigned>(b));
             }
+            if (Block16AllNonStp(row_words, bx - rect.x))
+            {
+                row_non_stp |= (1ULL << static_cast<unsigned>(b));
+            }
         }
         mask[static_cast<std::size_t>(y)] = row_mask;
+        non_stp_mask[static_cast<std::size_t>(y)] = row_non_stp;
     }
 }
 
 namespace
 {
-bool Block16Le16AllStp(const std::uint8_t* base) noexcept
+void ClassifyBlock16Le16Stp(const std::uint8_t* base, bool& stp_ok, bool& non_stp_ok) noexcept
 {
     constexpr int kBlockWidth = 16;
     constexpr std::uint16_t kStpBit = 0x8000U;
+    stp_ok = true;
+    non_stp_ok = true;
     for (int i = 0; i < kBlockWidth; ++i)
     {
         const std::size_t off = static_cast<std::size_t>(i) * 2U;
         const auto px = static_cast<std::uint16_t>(
             base[off] | (static_cast<std::uint16_t>(base[off + 1U]) << 8U));
-        if (px != 0U && (px & kStpBit) == 0U)
+        if (px == 0U)
         {
-            return false;
+            continue;
         }
+        stp_ok = stp_ok && ((px & kStpBit) != 0U);
+        non_stp_ok = non_stp_ok && ((px & kStpBit) == 0U);
     }
-    return true;
 }
 
-std::uint64_t ComputeRowClutStpMask(const std::uint8_t* row_ptr) noexcept
+std::pair<std::uint64_t, std::uint64_t> ComputeRowClutStpMasks(const std::uint8_t* row_ptr) noexcept
 {
     constexpr int kBlockWidth = 16;
     constexpr int kBlocksPerRow = kVRAMWidth / kBlockWidth;
-    std::uint64_t row_mask = 0ULL;
+    std::uint64_t all_stp = 0ULL;
+    std::uint64_t all_non_stp = 0ULL;
     for (int b = 0; b < kBlocksPerRow; ++b)
     {
-        if (Block16Le16AllStp(row_ptr + (static_cast<std::size_t>(b) * kBlockWidth * 2U)))
+        bool stp_ok = false;
+        bool non_stp_ok = false;
+        ClassifyBlock16Le16Stp(row_ptr + (static_cast<std::size_t>(b) * kBlockWidth * 2U), stp_ok,
+                               non_stp_ok);
+        const std::uint64_t bit = 1ULL << static_cast<unsigned>(b);
+        if (stp_ok)
         {
-            row_mask |= (1ULL << static_cast<unsigned>(b));
+            all_stp |= bit;
+        }
+        if (non_stp_ok)
+        {
+            all_non_stp |= bit;
         }
     }
-    return row_mask;
+    return {all_stp, all_non_stp};
 }
 } // namespace
 
 void RebuildClutStpMaskFromVram(std::span<const std::uint8_t> vram_le16) noexcept
 {
     auto& mask = ActiveGPU().targets.clut16_all_stp_mask;
+    auto& non_stp_mask = ActiveGPU().targets.clut16_all_non_stp_mask;
     mask.fill(0ULL);
+    non_stp_mask.fill(0ULL);
     if (vram_le16.size() < kVRAMRgb5551Bytes)
     {
         return;
     }
     for (int y = 0; y < kVRAMHeight; ++y)
     {
-        mask[static_cast<std::size_t>(y)] = ComputeRowClutStpMask(
+        const auto [all_stp, all_non_stp] = ComputeRowClutStpMasks(
             vram_le16.data() + (static_cast<std::size_t>(y) * kVRAMWidth * 2U));
+        mask[static_cast<std::size_t>(y)] = all_stp;
+        non_stp_mask[static_cast<std::size_t>(y)] = all_non_stp;
     }
 }
 

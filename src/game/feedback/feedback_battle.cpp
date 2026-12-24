@@ -384,6 +384,16 @@ bool FillSideCentroidAnchor(bool enemies, int16_t& out_x, int16_t& out_y) noexce
     return true;
 }
 
+bool ResolveFallbackUseEnemies(int slot, bool is_target) noexcept
+{
+    if (slot >= 0 && slot < kMaxBattlerSlots)
+    {
+        return slot >= kPartyMemberCount;
+    }
+    return is_target ? (g_Battle.active_battler < kPartyMemberCount)
+                     : (g_Battle.active_battler >= kPartyMemberCount);
+}
+
 void FillBattlerPos(int slot, int16_t& out_x, int16_t& out_y, bool is_target) noexcept
 {
     if (slot >= 0 && slot < kPartyMemberCount &&
@@ -407,9 +417,7 @@ void FillBattlerPos(int slot, int16_t& out_x, int16_t& out_y, bool is_target) no
     {
         return;
     }
-    const bool party_active = g_Battle.active_battler < kPartyMemberCount;
-    const bool use_enemies = is_target ? party_active : !party_active;
-    (void)FillSideCentroidAnchor(use_enemies, out_x, out_y);
+    (void)FillSideCentroidAnchor(ResolveFallbackUseEnemies(slot, is_target), out_x, out_y);
 }
 
 void PushSideAnchoredCue(uint16_t cue, uint8_t category, float intensity, uint8_t style,
@@ -586,7 +594,7 @@ uint8_t ApplyElementalHitFlavor(int target, uint32_t elem_mask, bool is_crit, ui
     return style;
 }
 
-void HandlePartyHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
+void HandlePartyHit(int target, int64_t value, bool is_crit, uint32_t elem_mask, int attacker = -1)
 {
     const int old_hp = g_Game.members[target].chr.hp;
     if (value <= 0)
@@ -617,7 +625,8 @@ void HandlePartyHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
     ev.actor_slot = static_cast<uint8_t>(target);
     ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
     ev.damage_ratio = ratio;
-    FillEventCoords(ev, target, g_Battle.active_battler);
+    FillEventCoords(ev, target,
+                    attacker >= 0 ? attacker : static_cast<int>(g_Battle.active_battler));
     const int party_hit_ab = CurrentRetailAbilityId();
     if (party_hit_ab >= 0)
     {
@@ -658,8 +667,9 @@ float ComputeEnemyHitIntensity(int target, int64_t value, bool& out_lethal, floa
     return intensity;
 }
 
-void HandleOtherHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
+void HandleOtherHit(int target, int64_t value, bool is_crit, uint32_t elem_mask, int attacker = -1)
 {
+    const int origin = attacker >= 0 ? attacker : static_cast<int>(g_Battle.active_battler);
     if (value <= 0)
     {
         Bof3FeedbackEvent heal{};
@@ -668,7 +678,7 @@ void HandleOtherHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
         heal.intensity = kEnemyHealIntensity;
         heal.actor_slot = target >= 0 ? static_cast<uint8_t>(target) : kNoActorSlot;
         heal.boss_flag = BossFlag() != 0U ? 1U : 0U;
-        FillEventCoords(heal, target, g_Battle.active_battler);
+        FillEventCoords(heal, target, origin);
         Bof3FeedbackPushRich(&heal);
         return;
     }
@@ -692,7 +702,7 @@ void HandleOtherHit(int target, int64_t value, bool is_crit, uint32_t elem_mask)
     ev.actor_slot = target >= 0 ? static_cast<uint8_t>(target) : kNoActorSlot;
     ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
     ev.damage_ratio = ratio;
-    FillEventCoords(ev, target, g_Battle.active_battler);
+    FillEventCoords(ev, target, origin);
     const int other_hit_ab = CurrentRetailAbilityId();
     if (other_hit_ab >= 0)
     {
@@ -743,7 +753,7 @@ bool IsTargetDefending(int target)
     return false;
 }
 
-void PushZeroDamageCue(int target, uint32_t elem_mask)
+void PushZeroDamageCue(int target, uint32_t elem_mask, int attacker = -1)
 {
     const bool defending = IsTargetDefending(target);
     Bof3FeedbackEvent ev{};
@@ -754,7 +764,8 @@ void PushZeroDamageCue(int target, uint32_t elem_mask)
     ev.ability_category = FB_ABILITY_CAT_PHYSICAL;
     ev.actor_slot = target >= 0 ? static_cast<uint8_t>(target) : kNoActorSlot;
     ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
-    FillEventCoords(ev, target, g_Battle.active_battler);
+    FillEventCoords(ev, target,
+                    attacker >= 0 ? attacker : static_cast<int>(g_Battle.active_battler));
     Bof3FeedbackPushRich(&ev);
 }
 
@@ -789,16 +800,16 @@ void HandleDamageHook(int64_t value, va_list context)
     value = ResolveHurtReactionDamage(target, value);
     if (value == 0)
     {
-        PushZeroDamageCue(target, elem_mask);
+        PushZeroDamageCue(target, elem_mask, attacker);
         return;
     }
     const bool is_crit = (g_Battle.flags & BATTLE_STATE_CRITICAL) != 0;
     if (target >= 0 && target < kPartyMemberCount)
     {
-        HandlePartyHit(target, value, is_crit, elem_mask);
+        HandlePartyHit(target, value, is_crit, elem_mask, attacker);
         return;
     }
-    HandleOtherHit(target, value, is_crit, elem_mask);
+    HandleOtherHit(target, value, is_crit, elem_mask, attacker);
 }
 
 void HandleHitHp(int64_t value, va_list context)
@@ -894,6 +905,26 @@ void EmitBossRoar()
     PushSideAnchoredCue(FB_CUE_BOSS_ROAR, FB_CAT_COMBAT, 1.0F, 0U, true);
 }
 
+uint8_t ResolveSlotOrNone(int slot) noexcept
+{
+    return (slot >= 0 && slot < kMaxBattlerSlots) ? static_cast<uint8_t>(slot) : kNoActorSlot;
+}
+
+void MaybePushAssistReceiverCue(const Bof3FeedbackEvent& ev, uint16_t cue, int ability_id,
+                                int caster, int resolved_target)
+{
+    const bool is_assist = ability_id >= 0 && ability_id < ABILITY_COUNT &&
+                           (g_Abilities[ability_id].type & kAbilityTypeMask) == ABILITY_TYPE_ASSIST;
+    if (cue != FB_CUE_SPELL_CAST || !is_assist || resolved_target == caster)
+    {
+        return;
+    }
+    Bof3FeedbackEvent recv = ev;
+    recv.cue = FB_CUE_SPELL_IMPACT;
+    recv.actor_slot = ResolveSlotOrNone(resolved_target);
+    Bof3FeedbackPushRich(&recv);
+}
+
 void PushAbilityCastFeedback(int caster, int target, int ability_id, uint16_t cue)
 {
     float cast_intensity = 1.0F;
@@ -906,9 +937,16 @@ void PushAbilityCastFeedback(int caster, int target, int ability_id, uint16_t cu
     ev.intensity = cast_intensity;
     ev.actor_slot = caster >= 0 ? static_cast<uint8_t>(caster) : kNoActorSlot;
     ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
-    FillEventCoords(ev, target, caster);
+    const int resolved_target =
+        (target >= 0 && target < kMaxBattlerSlots) ? target : static_cast<int>(g_Battle.target);
+    if (cue == FB_CUE_SPELL_IMPACT)
+    {
+        ev.actor_slot = ResolveSlotOrNone(resolved_target);
+    }
+    FillEventCoords(ev, resolved_target, caster);
     FillAbilityMetadata(ability_id, ev);
     Bof3FeedbackPushRich(&ev);
+    MaybePushAssistReceiverCue(ev, cue, ability_id, caster, resolved_target);
 }
 
 void HandleAbilityUse(va_list context)

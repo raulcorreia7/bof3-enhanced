@@ -337,8 +337,37 @@ static void ApplyPostBattleRecovery()
 
 static bool IsBattleDefeatOutcome() noexcept
 {
-    return s_recovery_state == PostBattleRecoveryState::Defeated ||
-           (g_Battle.outcome.result & BATTLE_RESULT_DEFEAT) != 0U;
+    if (s_recovery_state == PostBattleRecoveryState::Defeated ||
+        (g_Battle.outcome.result & BATTLE_RESULT_DEFEAT) != 0U)
+    {
+        return true;
+    }
+    if (s_recovery_state == PostBattleRecoveryState::PendingWriteBack)
+    {
+        return false;
+    }
+    const unsigned count = std::min<unsigned>(g_Battle.party_count, BATTLE_PARTY_CHARACTERS_COUNT);
+    if (count == 0U)
+    {
+        return false;
+    }
+    bool saw_active = false;
+    for (unsigned slot = 0U; slot < count; ++slot)
+    {
+        const Character& chr = g_Game.members[slot].chr;
+        if (chr.stats.max_hp == 0U)
+        {
+            continue;
+        }
+        saw_active = true;
+        const bool dragon_active =
+            (g_Game.members[slot].u.turn.action_flags.value & BATTLER_ACTION_DRAGON_FORM) != 0U;
+        if (dragon_active || (chr.hp > 0U && (chr.status & STATUS_KO) == 0U))
+        {
+            return false;
+        }
+    }
+    return saw_active;
 }
 
 void MaybeFlushPendingPostBattleRecovery()

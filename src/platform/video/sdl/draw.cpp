@@ -1392,9 +1392,8 @@ void EmitWideWingQuad(int x0, int x1, int y0, int y1, const GPUVertex& top_ref,
     {
         return;
     }
-    const PsxBlendMode blend =
-        ResolveBlendMode(false, is_semi, ActiveGPU().cur_tpage, 0U, {0, 0, 0, 0});
-    FlushForHazard(false, blend, ActiveGPU().cur_tpage, 0, {0, 0, 0, 0}, wide_box, kQuadVertices,
+    const PsxBlendMode blend = ResolveBlendMode(false, is_semi, top_ref.tpage, 0U, {0, 0, 0, 0});
+    FlushForHazard(false, blend, top_ref.tpage, 0, {0, 0, 0, 0}, wide_box, kQuadVertices,
                    kQuadIndices);
     constexpr std::array<std::uint16_t, kQuadIndices> kIdx = {0, 1, 2, 2, 1, 3};
     AppendVertices(wing.data(), wing.size(), kIdx.data(), kIdx.size(), false, is_semi, blend,
@@ -1419,9 +1418,16 @@ bool BackdropExtentsMatch(int min_x, int max_x, int min_y, int max_y, bool is_se
     constexpr int kWideMinCoverW = 319;
     constexpr int kWideMinCoverH = 239;
     constexpr int kWideMinStripH = 16;
-    const bool full_height = min_y <= 0 && max_y >= kWideMinCoverH;
-    const bool opaque_strip = !is_semi && (max_y - min_y) >= kWideMinStripH;
-    return min_x <= 0 && max_x >= kWideMinCoverW && (full_height || opaque_strip);
+    const int ox = ActiveGPU().draw_offset_x;
+    const int oy = ActiveGPU().draw_offset_y;
+    const int sx0 = min_x + ox;
+    const int sx1 = max_x + ox;
+    const int sy0 = min_y + oy;
+    const int sy1 = max_y + oy;
+    const bool full_height = sy0 <= 0 && sy1 >= kWideMinCoverH;
+    const bool wide_band =
+        (max_y - min_y) >= kWideMinStripH && (!is_semi || (max_y - min_y) >= 100);
+    return sx0 <= 0 && sx1 >= kWideMinCoverW && (full_height || wide_band);
 }
 
 bool FindAlignedBackdropCorners(const GPUVertex* verts, int& min_x, int& max_x, int& min_y,
@@ -1455,7 +1461,7 @@ void MaybeAppendWideFadeWings(const GPUVertex* verts, std::size_t n_verts, bool 
                               bool is_semi)
 {
     const int extra = psx::WidescreenHostExtraCols();
-    if (extra <= 0 || is_textured || n_verts != kQuadVertices || ActiveGPU().draw_offset_x != 0 ||
+    if (extra <= 0 || is_textured || n_verts != kQuadVertices ||
         !IsFullWidthMainDisplayScissor(ActiveGPU().batch.scissor))
     {
         return;
@@ -1470,9 +1476,10 @@ void MaybeAppendWideFadeWings(const GPUVertex* verts, std::size_t n_verts, bool 
         return;
     }
     constexpr std::size_t kCornerBR = 3U;
-    EmitWideWingQuad(-extra, min_x, min_y, max_y, *corners[0], *corners[2], is_semi);
+    const int ox = ActiveGPU().draw_offset_x;
+    EmitWideWingQuad(-extra - ox, min_x, min_y, max_y, *corners[0], *corners[2], is_semi);
     const int right_x0 = max_x;
-    EmitWideWingQuad(right_x0, kWideBaseWidth + extra, min_y, max_y, *corners[1],
+    EmitWideWingQuad(right_x0, kWideBaseWidth + extra - ox, min_y, max_y, *corners[1],
                      *corners[kCornerBR], is_semi);
 }
 
@@ -1499,7 +1506,7 @@ bool BypassesViewportClip(const GPUVertex* verts, std::size_t n_verts, bool text
     const int extra = psx::WidescreenHostExtraCols();
     const auto& gpu = ActiveGPU();
     if (!gpu.batch.clip_to_viewport || extra <= 0 || textured || n_verts != kQuadVertices ||
-        gpu.draw_offset_x != 0 || !IsFullWidthMainDisplayScissor(gpu.batch.scissor))
+        !IsFullWidthMainDisplayScissor(gpu.batch.scissor))
     {
         return false;
     }
@@ -1508,9 +1515,10 @@ bool BypassesViewportClip(const GPUVertex* verts, std::size_t n_verts, bool text
     int min_y = 0;
     int max_y = 0;
     ComputeQuadExtents(verts, min_x, max_x, min_y, max_y);
+    const int ox = gpu.draw_offset_x;
     const int vis_extra = GetWidescreenExtraCols();
     const int bypass_extra = vis_extra > 0 ? vis_extra : extra;
-    if (min_x <= -bypass_extra && max_x >= kWideBaseWidth + bypass_extra - 1)
+    if (min_x + ox <= -bypass_extra && max_x + ox >= kWideBaseWidth + bypass_extra - 1)
     {
         return true;
     }
@@ -1900,7 +1908,8 @@ bool NeedsHwBlendSnap5(const GPUContext& gpu) noexcept
 
 namespace
 {
-bool ClutAllVisibleEntriesStp(std::uint16_t tpage, std::uint16_t clut) noexcept
+bool ClutRowMaskCovers(const std::array<std::uint64_t, kVRAMHeight>& table, std::uint16_t tpage,
+                       std::uint16_t clut) noexcept
 {
     constexpr unsigned kTpShift = 7U;
     constexpr unsigned kTpMask = 3U;
@@ -1912,7 +1921,7 @@ bool ClutAllVisibleEntriesStp(std::uint16_t tpage, std::uint16_t clut) noexcept
     const unsigned tp = (static_cast<unsigned>(tpage) >> kTpShift) & kTpMask;
     const unsigned cy = (static_cast<unsigned>(clut) >> kClutYShift) & kClutYMask;
     const unsigned bx = static_cast<unsigned>(clut) & kClutXMask;
-    const std::uint64_t row_mask = ActiveGPU().targets.clut16_all_stp_mask[cy];
+    const std::uint64_t row_mask = table[cy];
     if (tp == 0U)
     {
         return (row_mask & (1ULL << bx)) != 0ULL;
@@ -1923,7 +1932,27 @@ bool ClutAllVisibleEntriesStp(std::uint16_t tpage, std::uint16_t clut) noexcept
     }
     return false;
 }
+
+bool ClutAllVisibleEntriesStp(std::uint16_t tpage, std::uint16_t clut) noexcept
+{
+    return ClutRowMaskCovers(ActiveGPU().targets.clut16_all_stp_mask, tpage, clut);
+}
+
+bool ClutAllVisibleEntriesNonStp(std::uint16_t tpage, std::uint16_t clut) noexcept
+{
+    return ClutRowMaskCovers(ActiveGPU().targets.clut16_all_non_stp_mask, tpage, clut);
+}
 } // namespace
+
+PsxBlendMode ResolveAbr0BlendMode(const GPUContext& gpu, bool is_textured) noexcept
+{
+    if (is_textured)
+    {
+        return (NeedsHwBlendSnap5(gpu) || gpu.set_mask) ? PsxBlendMode::Software
+                                                        : PsxBlendMode::HwAddTex;
+    }
+    return NeedsHwBlendSnap5(gpu) ? PsxBlendMode::Software : PsxBlendMode::HwMix50;
+}
 
 PsxBlendMode ResolveCandidateBlendMode(const GPUContext& gpu, bool is_textured, std::uint16_t tpage,
                                        std::uint16_t clut) noexcept
@@ -1931,16 +1960,18 @@ PsxBlendMode ResolveCandidateBlendMode(const GPUContext& gpu, bool is_textured, 
     constexpr unsigned kAbrShift = 5U;
     constexpr unsigned kAbrSub = 2U;
     const unsigned abr = (static_cast<unsigned>(tpage) >> kAbrShift) & kTwoBitMask;
-    const bool clut_all_stp = is_textured && !gpu.set_mask &&
-                              ClutAllVisibleEntriesStp(tpage, clut) &&
-                              !PrimSamplesPendingTiles(tpage, clut);
+    const bool no_pending = is_textured && !gpu.set_mask && !PrimSamplesPendingTiles(tpage, clut);
+    if (no_pending && ClutAllVisibleEntriesNonStp(tpage, clut))
+    {
+        return PsxBlendMode::Opaque;
+    }
     if (abr == 0U)
     {
-        return (NeedsHwBlendSnap5(gpu) || (is_textured && !clut_all_stp)) ? PsxBlendMode::Software
-                                                                          : PsxBlendMode::HwMix50;
+        return ResolveAbr0BlendMode(gpu, is_textured);
     }
     if (abr == kAbrSub)
     {
+        const bool clut_all_stp = no_pending && ClutAllVisibleEntriesStp(tpage, clut);
         return (!is_textured || clut_all_stp) ? PsxBlendMode::HwSub : PsxBlendMode::Software;
     }
     if (!is_textured)
@@ -2082,12 +2113,69 @@ void FlushForOverlaySubTransition(bool textured, bool semi, std::uint16_t tpage)
     }
 }
 
+bool TryStretchFullscreenGlowQuad(std::array<GPUVertex, kQuadVertices>& stretched,
+                                  const std::array<GPUVertex, kQuadVertices>& vertices,
+                                  std::size_t n_verts, bool textured, bool semi) noexcept
+{
+    const int extra = psx::WidescreenHostExtraCols();
+    const auto& gpu = ActiveGPU();
+    if (extra <= 0 || !textured || !semi || n_verts != kQuadVertices ||
+        !IsFullWidthMainDisplayScissor(gpu.batch.scissor))
+    {
+        return false;
+    }
+    int min_x = 0;
+    int max_x = 0;
+    int min_y = 0;
+    int max_y = 0;
+    ComputeQuadExtents(vertices.data(), min_x, max_x, min_y, max_y);
+    constexpr int kWideMinCoverW = 319;
+    constexpr int kWideMinCoverH = 239;
+    const int ox = gpu.draw_offset_x;
+    const int oy = gpu.draw_offset_y;
+    if (min_x + ox > 0 || max_x + ox < kWideMinCoverW || min_y + oy > 0 ||
+        max_y + oy < kWideMinCoverH)
+    {
+        return false;
+    }
+    stretched = vertices;
+    const auto left_x = static_cast<std::int16_t>(-extra - ox);
+    const auto right_x = static_cast<std::int16_t>(kWideBaseWidth + extra - ox);
+    for (GPUVertex& v : stretched)
+    {
+        if (v.x == min_x)
+        {
+            v.x = left_x;
+            v.projected = {};
+        }
+        else if (v.x == max_x)
+        {
+            v.x = right_x;
+            v.projected = {};
+        }
+    }
+    return true;
+}
+
+PsxBlendMode ResolvePrimitiveBlend(const std::array<GPUVertex, kQuadVertices>& active_vertices,
+                                   std::size_t n_idx, bool textured, bool semi, std::uint16_t tpage,
+                                   std::uint16_t clut, const SDL_Rect& box)
+{
+    const bool overlap =
+        textured && semi && n_idx == kQuadIndices && QuadTrianglesOverlap(active_vertices);
+    return overlap ? PsxBlendMode::Software : ResolveBlendMode(textured, semi, tpage, clut, box);
+}
+
 void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::size_t n_verts,
                      const std::uint16_t* idx, std::size_t n_idx, bool textured, bool semi,
                      std::uint16_t tpage, std::uint16_t clut, std::uint16_t item_key)
 {
-    const auto* verts = vertices.data();
-    const bool bypass_clip = BypassesViewportClip(verts, n_verts, textured);
+    std::array<GPUVertex, kQuadVertices> stretched{};
+    const bool did_stretch =
+        TryStretchFullscreenGlowQuad(stretched, vertices, n_verts, textured, semi);
+    const auto& active_vertices = did_stretch ? stretched : vertices;
+    const auto* verts = active_vertices.data();
+    const bool bypass_clip = did_stretch || BypassesViewportClip(verts, n_verts, textured);
     const SDL_Rect box = VerticesBounds(verts, n_verts);
     const SDL_Rect pre_wide_box =
         bypass_clip ? SDL_Rect{0, 0, 0, 0} : WideVerticesBounds(verts, n_verts);
@@ -2102,10 +2190,8 @@ void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::
     }
     FlushForOverlaySubTransition(textured, semi, tpage);
     const SDL_Rect wide_box = bypass_clip ? WideVerticesBounds(verts, n_verts) : pre_wide_box;
-    const bool overlap =
-        textured && semi && n_idx == kQuadIndices && QuadTrianglesOverlap(vertices);
     const auto blend =
-        overlap ? PsxBlendMode::Software : ResolveBlendMode(textured, semi, tpage, clut, box);
+        ResolvePrimitiveBlend(active_vertices, n_idx, textured, semi, tpage, clut, box);
     FlushForHazard(textured, blend, tpage, clut, box, wide_box, n_verts, n_idx);
     if (textured)
     {

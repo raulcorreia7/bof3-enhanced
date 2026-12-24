@@ -36,7 +36,7 @@ constexpr std::uint16_t kStatusPetrified = 1U << 8U;
 constexpr std::uint16_t kStatusEgg = 1U << 11U;
 
 // Shared limits and decoding helpers.
-constexpr std::size_t kMaxBurstCount = 16U;
+constexpr std::size_t kMaxBurstCount = 10U;
 constexpr std::uint32_t kByteMask = 0xFFU;
 constexpr std::uint32_t kGeneIdShift = 16U;
 constexpr std::uint32_t kGeneCountShift = 8U;
@@ -186,32 +186,32 @@ constexpr std::size_t kParryMinCount = 3U;
 constexpr int kParryCountPerLevel = 3;
 
 // Dragon shift and revert bursts.
-constexpr BurstTuning kDragonShiftBurst{platform::ParticleKind::Ember,
+constexpr BurstTuning kDragonShiftBurst{platform::ParticleKind::AuraMote,
                                         platform::ParticleLayer::EffectFront,
                                         0.055F,
                                         0.050F,
-                                        0.44F,
-                                        0.96F,
+                                        0.40F,
+                                        0.86F,
+                                        0.52F,
                                         0.62F,
-                                        0.85F,
                                         0U,
                                         0U,
-                                        0.88F,
+                                        0.72F,
                                         kUpAngle,
                                         kPi,
                                         0.0F,
                                         2.6F};
-constexpr BurstTuning kDragonRevertBurst{platform::ParticleKind::Ember,
+constexpr BurstTuning kDragonRevertBurst{platform::ParticleKind::ShimmerGlint,
                                          platform::ParticleLayer::EffectFront,
                                          0.055F,
                                          0.050F,
-                                         0.24F,
-                                         0.72F,
-                                         0.42F,
-                                         0.35F,
+                                         0.22F,
+                                         0.66F,
+                                         0.38F,
+                                         0.28F,
                                          0U,
                                          0U,
-                                         0.62F,
+                                         0.52F,
                                          kUpAngle,
                                          kPi,
                                          0.0F,

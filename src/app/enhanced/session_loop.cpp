@@ -63,9 +63,9 @@ constexpr double kMinAudioFactor = 1.0;
 constexpr double kSilentAudioFactor = 0.0;
 constexpr unsigned kNoAudioSpeed = 0U;
 
-int EffectiveMotionMode(const Session& app, bool turbo_active) noexcept
+int EffectiveMotionMode(const Session& app) noexcept
 {
-    if (app.options.vanilla || app.achievements.Hardcore() || turbo_active)
+    if (app.options.vanilla || app.achievements.Hardcore())
     {
         return 0;
     }
@@ -846,7 +846,7 @@ public:
             {
                 m_was_paused = false;
                 m_loop.ResetClock();
-                const int motion_mode = EffectiveMotionMode(app, IsTurboActive());
+                const int motion_mode = EffectiveMotionMode(app);
                 platform::SetMotionInterpolationAlpha(0.0F);
                 psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
                 platform::SetMotionInterpolationMode(motion_mode);
@@ -901,13 +901,7 @@ public:
         const bool trace_loading = UpdateLoadingTurbo(app);
         m_pacing = ResolveTickPacingPolicy(app, m_loading_turbo);
         SyncFastForwardVsync(app, true);
-        const bool turbo_active = IsTurboActive();
-        if (turbo_active != m_was_turbo)
-        {
-            m_was_turbo = turbo_active;
-            platform::ResetFieldMotion();
-        }
-        const int motion_mode = EffectiveMotionMode(app, turbo_active);
+        const int motion_mode = EffectiveMotionMode(app);
         psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
         platform::SetMotionInterpolationMode(motion_mode);
         m_loop.SetFrameLimit(app.settings.frame_limit);
@@ -1117,7 +1111,6 @@ private:
     std::uint16_t m_latched_port1 = 0U;
     bool m_ff_vsync_overridden = false;
     bool m_was_paused = false;
-    bool m_was_turbo = false;
     double m_audio_factor = kMinAudioFactor;
     double m_audio_ema = kMinAudioFactor;
     bool m_audio_ema_valid = false;

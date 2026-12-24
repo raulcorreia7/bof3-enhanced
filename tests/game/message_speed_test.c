@@ -3186,6 +3186,50 @@ static int TestDragonApUpkeepNoUnderflowAndRevert(void)
     g_Game.members[0].chr.hp = 1U;
     g_Game.members[0].chr.ap = 0U;
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 0 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    // Battle regen never ticks or revives a KO'd member or a defeated party.
+    opts.battle_regen_percent = 100;
+    Rewards_Configure(&opts);
+    g_Game.members[0].chr.hp = 0U;
+    g_Game.members[0].chr.status = STATUS_KO;
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 0 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    g_Game.members[0].chr.hp = 50U;
+    g_Game.members[0].chr.status = 0U;
+    g_Battle.outcome.result = BATTLE_RESULT_DEFEAT;
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 0 && Filter(HOOK_TURN_REGEN_AP, 0, 0) == 0);
+    g_Battle.outcome.result = 0U;
+    // All-party KO blocks post-battle recovery even without BATTLE_RESULT_DEFEAT (party wipe).
+    opts.post_battle_recovery = 4;
+    Rewards_Configure(&opts);
+    CHECK(Event(HOOK_BATTLE_START) == 0);
+    g_Battle.party_count = 2U;
+    g_Game.members[0].chr.stats.max_hp = 100U;
+    g_Game.members[0].chr.hp = 0U;
+    g_Game.members[0].chr.status = STATUS_KO;
+    g_Game.members[0].u.turn.action_flags.value = 0U;
+    g_Game.members[1].chr.stats.max_hp = 100U;
+    g_Game.members[1].chr.hp = 0U;
+    g_Game.members[1].chr.status = STATUS_KO;
+    g_Game.members[1].u.turn.action_flags.value = 0U;
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
+    CHECK(g_Game.members[0].chr.hp == 0U && g_Game.members[1].chr.hp == 0U);
+    // Post-Rei story transition: Rei flagged ko+inactive (hp=0, status=0x6000, party_flags=0x02)
+    // alongside living Ryu recovers Ryu without crashing or overflowing.
+    g_Game.members[0].character_index = 0U;
+    g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
+    g_Game.members[0].chr.stats.max_hp = 200U;
+    g_Game.members[0].chr.hp = 120U;
+    g_Game.members[0].chr.status = 0U;
+    g_SaveData.characters[0] = g_Game.members[0].chr;
+    g_Game.members[1].character_index = 1U;
+    g_Game.members[1].chr.character_id = CHAR_ID_REI;
+    g_Game.members[1].chr.stats.max_hp = 180U;
+    g_Game.members[1].chr.hp = 0U;
+    g_Game.members[1].chr.status = 0x6000U;
+    g_Game.members[1].chr.party_flags = 0x02U;
+    g_SaveData.characters[1] = g_Game.members[1].chr;
+    CHECK(Event(HOOK_BATTLE_END, 1) == 0);
+    CHECK(Event(HOOK_BATTLE_END, 4) == 0);
+    CHECK(g_Game.members[0].chr.hp == 200U);
     Rewards_ResetRuntime();
     return 0;
 }

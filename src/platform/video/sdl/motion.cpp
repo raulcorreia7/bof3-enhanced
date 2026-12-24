@@ -1226,10 +1226,12 @@ bool MotionTargetReady(const GPUContext& gpu) noexcept
         FractionalModeActive() && motion.fractional.valid && motion.fractional.has_camera_pair;
     const std::size_t misses = motion.tracked - motion.matched;
     const bool match_ok =
-        camera_reproj ? (motion.matched > 0U && motion.matched * kMatchesPerMiss >= misses &&
-                         motion.matched * kMatchesPerMiss >= motion.previous.remaining)
-                      : (motion.matched >= misses * kMatchesPerMiss &&
-                         motion.matched >= motion.previous.remaining * kMatchesPerMiss);
+        camera_reproj
+            ? (motion.matched > 0U && motion.matched * kMatchesPerMiss >= misses &&
+               motion.matched * kMatchesPerMiss >= motion.previous.remaining)
+            : (motion.matched > 0U &&
+               (motion.matched >= misses * kMatchesPerMiss || motion.matched * 2U >= misses) &&
+               motion.matched >= motion.previous.remaining);
     const bool size_ok = motion.scale == scale && std::cmp_equal(motion.width, WideLogicalWidth());
     const bool display_ok = !gpu.present.debug_show_vram && !gpu.display_rgb24 && gpu.disp_on &&
                             IsWidescreenScene() && motion.target;
@@ -1250,12 +1252,14 @@ bool ResolveFractionalAlpha(const GPUContext& gpu, int mode, std::uint64_t dt,
         return false;
     }
     const std::uint64_t stride = std::max<std::uint64_t>(2U, motion.last_draw_stride);
-    if (dt > stride)
+    const std::uint64_t max_dt = (stride * 5U) / 2U;
+    if (dt > max_dt)
     {
         return false;
     }
     const float va = core::Clamp(motion.pending_alpha, 0.0F, 1.0F);
-    const float raw = (static_cast<float>(dt - 1U) + va) / static_cast<float>(stride);
+    const float raw =
+        std::clamp((static_cast<float>(dt - 1U) + va) / static_cast<float>(stride), 0.0F, 1.0F);
     constexpr float kSkipMinAlpha = 0.005F;
     constexpr float kMaxAlpha = 0.99F;
     const bool has_frac = motion.fractional.valid &&

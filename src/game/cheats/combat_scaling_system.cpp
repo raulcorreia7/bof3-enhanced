@@ -1262,6 +1262,15 @@ static int64_t ApplyCombatRegenDelta(const CombatPoolState& pool, uint64_t amoun
 
 static int64_t ComputeSlotRegenDelta(int slot, bool is_party, bool is_hp, int64_t value) noexcept
 {
+    if ((g_Battle.outcome.result & BATTLE_RESULT_DEFEAT) != 0U)
+    {
+        return value;
+    }
+    if (is_party &&
+        ((g_Game.members[slot].chr.status & STATUS_KO) != 0U || g_Game.members[slot].chr.hp == 0U))
+    {
+        return value;
+    }
     const bool healing = s_options.battle_regen_percent > 0;
     SyncBattleRegenSign(healing ? 1 : -1);
     const Stats* stats = BattlerStatsFor(slot);

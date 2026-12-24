@@ -959,6 +959,7 @@ struct GPUVramTargets
     std::array<std::uint64_t, platform::gfx::detail::kVRAMHeight> clut_row_last_tick{};
     std::array<std::uint8_t, platform::gfx::detail::kVRAMHeight> clut_row_churn{};
     std::array<std::uint64_t, platform::gfx::detail::kVRAMHeight> clut16_all_stp_mask{};
+    std::array<std::uint64_t, platform::gfx::detail::kVRAMHeight> clut16_all_non_stp_mask{};
     std::array<std::uint64_t, kVRAMPageSlots> page_upload_last_tick{};
     std::array<std::uint8_t, kVRAMPageSlots> page_upload_churn{};
     std::uint64_t upload_cache_clock = 0U;

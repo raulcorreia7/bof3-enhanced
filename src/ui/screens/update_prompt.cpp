@@ -447,6 +447,10 @@ void PollUpdatePrompt(runtime::OverlayState& ov)
         if (ov.update_prompt.ShouldPresent(*polled))
         {
             ov.update_prompt.Show(std::move(*polled));
+            if (ov.mode == runtime::OverlayMode::Hidden)
+            {
+                FocusUpdatePrompt(ov);
+            }
             SyncOverlayInputLayer(ov);
         }
     }
@@ -479,8 +483,10 @@ void DrawUpdatePromptContents(const ui::Canvas& c, UpdatePromptState& state, con
         y += kBannerGapPx;
     }
 
-    ui::DrawUIText(c, {x, y}, c.Px(kTrustFontPx), theme.text_muted, 1.0F,
-                   "Saves & settings are kept.", theme);
+    const std::string_view prompt_question = state.info.pending_ready
+                                                 ? "Update staged. Restart now to apply?"
+                                                 : "A new game update is available. Update now?";
+    ui::DrawUIText(c, {x, y}, c.Px(kTrustFontPx), theme.text_muted, 1.0F, prompt_question, theme);
     y += kLineHeightPx + kBannerGapPx;
 
     PopulateButtonRects(state, card, y);
