@@ -89,4 +89,19 @@ struct EmiEntryReplacement
                                    std::span<const EmiEntryReplacement> overrides,
                                    std::vector<std::uint8_t>& out_archive, std::string& error);
 
+struct FastEmiStats
+{
+    std::uint64_t loads = 0U;
+    std::uint64_t fallbacks = 0U;
+    std::uint64_t cache_hits = 0U;
+    std::uint64_t cache_misses = 0U;
+    std::uint64_t lz77_decodes = 0U;
+};
+
+[[nodiscard]] bool DecodeEmiLz77(std::span<const std::uint8_t> packed, std::uint8_t* dest,
+                                 std::size_t dest_cap, std::size_t* out_written = nullptr) noexcept;
+void InvalidateFastEmiCache() noexcept;
+[[nodiscard]] FastEmiStats GetFastEmiStats() noexcept;
+void ResetFastEmiStats() noexcept;
+
 } // namespace bof3

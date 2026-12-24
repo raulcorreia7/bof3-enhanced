@@ -46,11 +46,27 @@ public:
 
     [[nodiscard]] IDiscSource* AttachedDisc() const noexcept { return m_source; }
 
-    void DetachDisc() noexcept { m_source = nullptr; }
+    void DetachDisc() noexcept
+    {
+        m_source = nullptr;
+        ++m_disc_asset_epoch;
+    }
 
     void SetFastLoad(bool enabled) noexcept { m_fast_load = enabled; }
 
     [[nodiscard]] bool FastLoadEnabled() const noexcept { return m_fast_load; }
+
+    void SetAssetCacheEnabled(bool enabled) noexcept { m_asset_cache_enabled = enabled; }
+
+    [[nodiscard]] bool AssetCacheEnabled() const noexcept { return m_asset_cache_enabled; }
+
+    void SetDeterministicMode(bool enabled) noexcept { m_deterministic_mode = enabled; }
+
+    [[nodiscard]] bool DeterministicMode() const noexcept { return m_deterministic_mode; }
+
+    void BumpDiscAssetEpoch() noexcept { ++m_disc_asset_epoch; }
+
+    [[nodiscard]] std::uint64_t DiscAssetEpoch() const noexcept { return m_disc_asset_epoch; }
 
     static void RegisterAllowedCallback(CallbackFn cb) noexcept;
 
@@ -181,6 +197,9 @@ private:
     bool m_has_header = false;
     bool m_consumed = false;
     bool m_fast_load = false;
+    bool m_asset_cache_enabled = false;
+    bool m_deterministic_mode = false;
+    std::uint64_t m_disc_asset_epoch = 1ULL;
 
     std::uint8_t* m_read_buffer = nullptr;
     std::uint32_t m_read_lba = 0;
@@ -208,6 +227,18 @@ void DeliverCdSectors();
 void SetFastCdLoad(bool enabled);
 
 [[nodiscard]] bool IsFastCdLoadEnabled();
+
+void SetAssetCacheEnabled(bool enabled);
+
+[[nodiscard]] bool IsAssetCacheEnabled() noexcept;
+
+void SetDeterministicMode(bool enabled);
+
+[[nodiscard]] bool IsDeterministicMode() noexcept;
+
+void BumpDiscAssetEpoch();
+
+[[nodiscard]] std::uint64_t DiscAssetEpoch() noexcept;
 
 [[nodiscard]] bool IsCdDataLoading() noexcept;
 
