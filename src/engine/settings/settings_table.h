@@ -276,6 +276,4 @@ private:
     std::vector<Slot> m_providers;
 };
 
-[[nodiscard]] std::string FormatSettingsTOMLMarkdown();
-
 }

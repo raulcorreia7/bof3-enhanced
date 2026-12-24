@@ -116,19 +116,19 @@ void TestSaveThumbnailBackendLifetime()
 void CheckDeferredSlotCancellation(OverlayState& ov)
 {
     CHECK(ov.cfg.machine->RunVBlank({}).running);
-    CHECK(ov.cfg.machine->RunVBlank({}).running && !ov.cfg.machine->CanSnapshot());
+    CHECK((ov.cfg.machine->RunVBlank({}).running && !ov.cfg.machine->CanSnapshot()));
     ui::detail::DoLoadSlot(ov, 1);
     CHECK(!ui::detail::ProcessPendingSlot(ov, 5U));
     CHECK(ov.slot_operation.has_value());
     if (ov.slot_operation)
     {
         CHECK(!ui::detail::ProcessPendingSlot(ov, ov.slot_operation->deadline_ns));
-        CHECK(!ov.slot_operation && ov.toasts.back().text.find("timed out") != std::string::npos);
+        CHECK((!ov.slot_operation && ov.toasts.back().text.find("timed out") != std::string::npos));
     }
     ui::detail::DoSaveSlot(ov, 2);
     CHECK(!ui::detail::ProcessPendingSlot(ov, 6U));
     ui::detail::SetMode(ov, OverlayMode::MainMenu);
-    CHECK(!ov.slot_operation && ov.toasts.back().text == "Save Slot 2 canceled");
+    CHECK((!ov.slot_operation && ov.toasts.back().text == "Save Slot 2 canceled"));
 }
 
 void CheckCrossSessionSlotLoad(runtime::Machine& machine, const std::filesystem::path& folder,
@@ -143,12 +143,13 @@ void CheckCrossSessionSlotLoad(runtime::Machine& machine, const std::filesystem:
     machine.SetSnapshotRules("vanilla=false fast_cd=false text=1 leveling=100");
     if (!machine.CanSnapshot())
     {
-        CHECK(machine.RunVBlank({}).running && machine.CanSnapshot());
+        CHECK((machine.RunVBlank({}).running && machine.CanSnapshot()));
     }
     const auto cross_vsync = machine.VSync();
     ui::detail::DoSaveSlot(ov, kCrossSessionSlot);
     CHECK(!ui::detail::ProcessPendingSlot(ov, kCrossSaveNowNs));
-    CHECK(!ov.slot_operation && std::filesystem::exists(SaveStatePath(folder, kCrossSessionSlot)));
+    CHECK(
+        (!ov.slot_operation && std::filesystem::exists(SaveStatePath(folder, kCrossSessionSlot))));
 
     Settings session_settings;
     int reapplied = 0;
@@ -158,13 +159,13 @@ void CheckCrossSessionSlotLoad(runtime::Machine& machine, const std::filesystem:
     CHECK(machine.RunVBlank({}).running);
     if (!machine.CanSnapshot())
     {
-        CHECK(machine.RunVBlank({}).running && machine.CanSnapshot());
+        CHECK((machine.RunVBlank({}).running && machine.CanSnapshot()));
     }
     ov.active_slot = kInitialActiveSlot;
     ui::detail::DoLoadSlot(ov, kCrossSessionSlot);
     CHECK(ui::detail::ProcessPendingSlot(ov, kCrossLoadNowNs));
-    CHECK(!ov.slot_operation && machine.VSync() == cross_vsync &&
-          ov.active_slot == kCrossSessionSlot && reapplied == 1);
+    CHECK((!ov.slot_operation && machine.VSync() == cross_vsync &&
+           ov.active_slot == kCrossSessionSlot && reapplied == 1));
     ov.cfg.settings = nullptr;
     ov.cfg.on_settings_changed = {};
 }
@@ -177,24 +178,24 @@ void CheckDeferredSlotSaveAndLoad(runtime::Machine& machine, const std::filesyst
     ov.cfg.data_dir = folder;
     ov.mode = OverlayMode::MainMenu;
 
-    CHECK(machine.RunVBlank({}).running && !machine.CanSnapshot());
+    CHECK((machine.RunVBlank({}).running && !machine.CanSnapshot()));
     ui::detail::DoSaveSlot(ov, 1);
     CHECK(!ui::detail::ProcessPendingSlot(ov, 1U));
-    CHECK(ov.slot_operation && ov.slot_operation->deadline_ns != 0U);
-    CHECK(ov.mode == OverlayMode::Hidden && !std::filesystem::exists(path));
-    CHECK(machine.RunVBlank({}).running && machine.CanSnapshot());
+    CHECK((ov.slot_operation && ov.slot_operation->deadline_ns != 0U));
+    CHECK((ov.mode == OverlayMode::Hidden && !std::filesystem::exists(path)));
+    CHECK((machine.RunVBlank({}).running && machine.CanSnapshot()));
     const auto saved_vsync = machine.VSync();
     CHECK(!ui::detail::ProcessPendingSlot(ov, 2U));
     CHECK_MSG(!ov.slot_operation && std::filesystem::exists(path), ov.toasts.back().text);
 
     CHECK(machine.RunVBlank({}).running);
-    CHECK(machine.RunVBlank({}).running && !machine.CanSnapshot());
+    CHECK((machine.RunVBlank({}).running && !machine.CanSnapshot()));
     ui::detail::DoLoadSlot(ov, 1);
     CHECK(!ui::detail::ProcessPendingSlot(ov, 3U));
-    CHECK(ov.slot_operation && ov.slot_operation->deadline_ns != 0U);
-    CHECK(machine.RunVBlank({}).running && machine.CanSnapshot());
+    CHECK((ov.slot_operation && ov.slot_operation->deadline_ns != 0U));
+    CHECK((machine.RunVBlank({}).running && machine.CanSnapshot()));
     CHECK(ui::detail::ProcessPendingSlot(ov, 4U));
-    CHECK(!ov.slot_operation && machine.VSync() == saved_vsync);
+    CHECK((!ov.slot_operation && machine.VSync() == saved_vsync));
 
     CheckDeferredSlotCancellation(ov);
     CheckCrossSessionSlotLoad(machine, folder, ov);
@@ -295,20 +296,20 @@ void CheckSaveAlwaysDeferredFlows(OverlayController& controller, OverlayState& o
 {
     readiness = runtime::CardSaveReadiness::DeferredBattle;
     ui::detail::RequestCardSave(ov);
-    CHECK(ov.card_save.phase == CardSavePhase::Queued && suspend_calls == 1 &&
-          ov.card_save.status_label == "Card save queued");
+    CHECK((ov.card_save.phase == CardSavePhase::Queued && suspend_calls == 1 &&
+           ov.card_save.status_label == "Card save queued"));
     controller.StepPendingCardSave();
-    CHECK(open_calls == 3 && ov.card_save.phase == CardSavePhase::Queued);
+    CHECK((open_calls == 3 && ov.card_save.phase == CardSavePhase::Queued));
     readiness = runtime::CardSaveReadiness::Ready;
     controller.StepPendingCardSave();
-    CHECK(open_calls == 4 && ov.card_save.phase == CardSavePhase::Idle &&
-          ov.card_save.status_label.empty());
+    CHECK((open_calls == 4 && ov.card_save.phase == CardSavePhase::Idle &&
+           ov.card_save.status_label.empty()));
 
     readiness = runtime::CardSaveReadiness::DeferredWorldMap;
     ui::detail::RequestCardSave(ov);
-    CHECK(ov.card_save.phase == CardSavePhase::Queued && suspend_calls == 2);
+    CHECK((ov.card_save.phase == CardSavePhase::Queued && suspend_calls == 2));
     ui::detail::RequestCardSave(ov);
-    CHECK(ov.card_save.phase == CardSavePhase::Idle && ov.card_save.status_label.empty());
+    CHECK((ov.card_save.phase == CardSavePhase::Idle && ov.card_save.status_label.empty()));
 }
 
 void TestSaveAlwaysSettleQueueAndCancel()
@@ -339,25 +340,25 @@ void TestSaveAlwaysSettleQueueAndCancel()
 
     s_readiness = runtime::CardSaveReadiness::Ready;
     ui::detail::RequestCardSave(ov);
-    CHECK(open_calls == 1 && ov.card_save.phase == CardSavePhase::Idle);
+    CHECK((open_calls == 1 && ov.card_save.phase == CardSavePhase::Idle));
 
     s_readiness = runtime::CardSaveReadiness::SettleNeutral;
     ui::detail::RequestCardSave(ov);
-    CHECK(ov.card_save.phase == CardSavePhase::Settling && !ov.card_save.close_field_menu);
+    CHECK((ov.card_save.phase == CardSavePhase::Settling && !ov.card_save.close_field_menu));
     std::uint16_t pad = psx::detail::kUp | psx::detail::kCross;
-    CHECK(controller.ApplyCardSavePadOverride(pad) && pad == 0U);
+    CHECK((controller.ApplyCardSavePadOverride(pad) && pad == 0U));
     s_readiness = runtime::CardSaveReadiness::Ready;
     controller.StepPendingCardSave();
-    CHECK(open_calls == 2 && ov.card_save.phase == CardSavePhase::Idle);
+    CHECK((open_calls == 2 && ov.card_save.phase == CardSavePhase::Idle));
 
     s_readiness = runtime::CardSaveReadiness::CloseFieldMenu;
     ui::detail::RequestCardSave(ov);
-    CHECK(ov.card_save.phase == CardSavePhase::Settling && ov.card_save.close_field_menu);
+    CHECK((ov.card_save.phase == CardSavePhase::Settling && ov.card_save.close_field_menu));
     pad = psx::detail::kUp;
-    CHECK(controller.ApplyCardSavePadOverride(pad) && pad == psx::detail::kCircle);
+    CHECK((controller.ApplyCardSavePadOverride(pad) && pad == psx::detail::kCircle));
     s_readiness = runtime::CardSaveReadiness::Ready;
     controller.StepPendingCardSave();
-    CHECK(open_calls == 3 && ov.card_save.phase == CardSavePhase::Idle);
+    CHECK((open_calls == 3 && ov.card_save.phase == CardSavePhase::Idle));
 
     CheckSaveAlwaysDeferredFlows(controller, ov, s_readiness, open_calls, suspend_calls);
     controller.Close();
@@ -379,7 +380,7 @@ void TestRewindResetCancelAndLiveOffset()
     CHECK(buffer->Push(360U, snap));
     ov.last_rewind_vsync = 360U;
     controller.ResetRewindHistory(2242U);
-    CHECK(buffer->Size() == 0U && ov.last_rewind_vsync == 2242U);
+    CHECK((buffer->Size() == 0U && ov.last_rewind_vsync == 2242U));
 
     CHECK(buffer->Push(2422U, snap));
     ov.mode = OverlayMode::RewindBar;
@@ -393,7 +394,8 @@ void TestRewindResetCancelAndLiveOffset()
     CHECK(std::fabs(view.buffered_seconds - (120.0F / 59.94F)) < 0.02F);
 
     ui::detail::CancelRewindBar(ov);
-    CHECK(ov.mode == OverlayMode::Hidden && !ov.rewind_has_cancel && ov.rewind_cancel_snap.empty());
+    CHECK(
+        (ov.mode == OverlayMode::Hidden && !ov.rewind_has_cancel && ov.rewind_cancel_snap.empty()));
     controller.Close();
 }
 
@@ -435,7 +437,7 @@ void CheckRewindMenuEntries(OverlayState& ov)
         has_mem = has_mem || row.label == "Rewind Memory";
         has_async = has_async || row.label == "Async Rewind Compression";
     }
-    CHECK(has_enabled && has_mem && has_async);
+    CHECK((has_enabled && has_mem && has_async));
     RootPage(ov.menu);
 }
 
@@ -451,20 +453,20 @@ void CheckRewindBarRouting(OverlayState& ov, core::RewindBuffer& buffer,
     CHECK(buffer.Push(360U, snap));
     ov.nav_fired = ui::Bit(ui::NavKey::Confirm);
     ui::detail::SetMode(ov, OverlayMode::RewindBar);
-    CHECK(ov.nav_fired == 0U && ov.mode == OverlayMode::RewindBar);
+    CHECK((ov.nav_fired == 0U && ov.mode == OverlayMode::RewindBar));
 
     // 4. Out-of-range cursor is clamped to valid bounds in RewindView.
     ov.rewind_cursor = 99U;
     ov.rewind_cancel_vsync = 540U;
     const RewindBarViewData clamped = ui::detail::RewindView(ov);
-    CHECK(ov.mode == OverlayMode::RewindBar && clamped.frame_count == 2U && clamped.cursor == 1U);
+    CHECK((ov.mode == OverlayMode::RewindBar && clamped.frame_count == 2U && clamped.cursor == 1U));
 
     // 5. Hotkeys are restricted while RewindBar is open: Pause/QuickSave are blocked,
     // while Rewind/Menu cleanly cancel the rewind bar.
     RouterOutput router{};
     router.shell_triggers = ActionBit(InputAction::Pause) | ActionBit(InputAction::QuickSave);
     ui::detail::HandleHotkeys(ov, router);
-    CHECK(ov.mode == OverlayMode::RewindBar && !ov.slot_operation.has_value());
+    CHECK((ov.mode == OverlayMode::RewindBar && !ov.slot_operation.has_value()));
 
     router.shell_triggers = ActionBit(InputAction::Rewind);
     ui::detail::HandleHotkeys(ov, router);
@@ -513,7 +515,7 @@ ui::Rect ProbeRewindHUDRect(Gui& gui, const ui::UIFrame& frame, const Keybinding
             found_hud_rewind || (item.kind == ui::ProbeKind::Label && item.name == "Rewind");
     }
     gui.End();
-    CHECK(!rewind_rect.Empty() && found_hud_rewind);
+    CHECK((!rewind_rect.Empty() && found_hud_rewind));
     return rewind_rect;
 }
 
@@ -553,9 +555,9 @@ void CheckRewindBarPointerInput()
     gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(down)));
 
     const RewindBarViewData suppressed = DrawRewindPass(gui, frame, bindings, false);
-    CHECK(!suppressed.changed && suppressed.cursor == 10U);
+    CHECK((!suppressed.changed && suppressed.cursor == 10U));
     const RewindBarViewData dragged = DrawRewindPass(gui, frame, bindings, true);
-    CHECK(dragged.changed && dragged.cursor < 5U);
+    CHECK((dragged.changed && dragged.cursor < 5U));
 
     SDL_Event up{};
     up.type = SDL_EVENT_MOUSE_BUTTON_UP;
@@ -574,12 +576,12 @@ void CheckRewindBarPointerInput()
     wheel.wheel.y = -1.0F;
     gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(wheel)));
     const RewindBarViewData back = DrawRewindPass(gui, frame, bindings, true);
-    CHECK(back.changed && back.cursor == 9U);
+    CHECK((back.changed && back.cursor == 9U));
 
     wheel.wheel.y = 1.0F;
     gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(wheel)));
     const RewindBarViewData fwd = DrawRewindPass(gui, frame, bindings, true);
-    CHECK(fwd.changed && fwd.cursor == 11U);
+    CHECK((fwd.changed && fwd.cursor == 11U));
 }
 
 void TestRewindUIScrubHUDAndRouting()
@@ -811,12 +813,12 @@ void CheckPartyLevelRows(const ui::Model& model)
     CHECK(FindSubRowByLabel(model, "Reset All Characters to Level 1") == nullptr);
 
     const ui::Row* stash_row = FindSubRowByLabel(model, "Move Skills to Skill Note");
-    CHECK(stash_row != nullptr && stash_row->detail() == "2 equipped");
+    CHECK((stash_row != nullptr && stash_row->detail() == "2 equipped"));
     stash_row->run();
-    CHECK(s_fake_party_roster.stash_calls == 1 && s_fake_party_roster.chars[0].skill_count == 0);
+    CHECK((s_fake_party_roster.stash_calls == 1 && s_fake_party_roster.chars[0].skill_count == 0));
 
     const ui::Row* reset_def_row = FindSubRowByLabel(model, "Reset to Defaults");
-    CHECK(reset_def_row != nullptr && !reset_def_row->confirm.empty());
+    CHECK((reset_def_row != nullptr && !reset_def_row->confirm.empty()));
     s_fake_party_roster.reset_defaults_rc = -1;
     reset_def_row->run();
     s_fake_party_roster.reset_defaults_rc = 1;
@@ -827,17 +829,17 @@ void CheckPartyLevelRows(const ui::Model& model)
 void CheckPartyStatRows(const ui::Model& model)
 {
     const ui::Row* master_row = FindSubRowByLabel(model, "Current Master");
-    CHECK(master_row != nullptr && master_row->options.size() == 3U && master_row->get() == 0);
+    CHECK((master_row != nullptr && master_row->options.size() == 3U && master_row->get() == 0));
     master_row->set(2);
-    CHECK(s_fake_party_roster.chars[0].mentor_id == 1 && s_fake_party_roster.write_calls == 1);
+    CHECK((s_fake_party_roster.chars[0].mentor_id == 1 && s_fake_party_roster.write_calls == 1));
 
     const ui::Row* power_row = FindSubRowByLabel(model, "Base Power");
-    CHECK(power_row != nullptr && power_row->get() == 44);
+    CHECK((power_row != nullptr && power_row->get() == 44));
     power_row->set(99);
     CHECK(s_fake_party_roster.chars[0].base_power == 99);
 
     const ui::Row* reset_all_def_row = FindSubRowByLabel(model, "Reset All Characters to Defaults");
-    CHECK(reset_all_def_row != nullptr && !reset_all_def_row->confirm.empty());
+    CHECK((reset_all_def_row != nullptr && !reset_all_def_row->confirm.empty()));
     reset_all_def_row->run();
     CHECK(s_fake_party_roster.reset_all_defaults_calls == 1);
 }
@@ -858,10 +860,10 @@ void CheckPartyEditorBack(OverlayState& ov)
     const int pe_idx = static_cast<int>(pe_it - model[kTabGameplay].rows.begin());
     SetTabFocus(ov.menu, kTabGameplay, pe_idx);
     pe_it->run();
-    CHECK(OnPage(ov.menu, "gameplay.party_editor") && ov.menu.FocusIndex() == 0);
+    CHECK((OnPage(ov.menu, "gameplay.party_editor") && ov.menu.FocusIndex() == 0));
     ui::detail::BuildMenuModel(ov, model);
     ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Back), ui::Mouse{});
-    CHECK(!ov.menu.HasSubPage() && TabFocus(ov.menu, kTabGameplay) == pe_idx);
+    CHECK((!ov.menu.HasSubPage() && TabFocus(ov.menu, kTabGameplay) == pe_idx));
     gui.End();
 }
 
@@ -873,7 +875,7 @@ void CheckPartyEditorLayoutNoTruncate(const ui::Model& model, const ui::MenuStat
     const auto frame = ui::MakeFrame(size, 1.0F, {});
     const ui::Canvas canvas(gui.backend.get(), frame);
     const ui::Layout lay = ui::ComputeLayout(canvas, model, menu);
-    CHECK(!lay.rows.empty() && lay.footer.y1 <= frame.Safe().y1);
+    CHECK((!lay.rows.empty() && lay.footer.y1 <= frame.Safe().y1));
     const ui::RowBox& char_box = lay.rows.front();
     const float inner_w = char_box.arrow_r.x0 - char_box.arrow_l.x1;
     CHECK(ui::FitUIText(canvas, "Garr (Lv.13)", lay.font, inner_w, ui::MakeNeutralTheme(), true) ==
@@ -885,7 +887,7 @@ void CheckLevelLockAllSubView(OverlayState& ov, Settings& settings, ui::Model& m
 {
     CHECK(OnPage(ov.menu, "gameplay.party_tools"));
     const ui::Row* lock_all_row = FindSubRowByLabel(model, "Level Lock (All)");
-    CHECK(lock_all_row != nullptr && lock_all_row->get() == 0);
+    CHECK((lock_all_row != nullptr && lock_all_row->get() == 0));
     lock_all_row->set(1);
     CHECK(settings.cheats.level_lock == 0xFF);
     lock_all_row->set(0);
@@ -912,14 +914,14 @@ void TestPartyEditorSubView()
     ov.menu.tab_id = "gameplay";
     ui::detail::BuildMenuModel(ov, model);
     const auto pe_it = std::ranges::find(model[kTabGameplay].rows, "Party Editor", &ui::Row::label);
-    CHECK(pe_it != model[kTabGameplay].rows.end() && pe_it->kind == ui::Row::Kind::Link);
+    CHECK((pe_it != model[kTabGameplay].rows.end() && pe_it->kind == ui::Row::Kind::Link));
     pe_it->run();
     CHECK(OnPage(ov.menu, "gameplay.party_editor"));
 
     ui::detail::BuildMenuModel(ov, model);
     CHECK(model.sub_title == "Party Editor");
     const ui::Row* lock_char_row = FindSubRowByLabel(model, "Lock Level (0 EXP)");
-    CHECK(lock_char_row != nullptr && lock_char_row->get() == 0);
+    CHECK((lock_char_row != nullptr && lock_char_row->get() == 0));
     lock_char_row->set(1);
     CHECK(settings.cheats.level_lock == 1);
     lock_char_row->set(0);
@@ -950,7 +952,7 @@ void TestPartyEditorSubView()
     ui::Model model;
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(!model.grid.cards[kFirstSlotIndex].active && model.grid.cards[kEmptySlotIndex].active);
+    CHECK((!model.grid.cards[kFirstSlotIndex].active && model.grid.cards[kEmptySlotIndex].active));
     int ran_slot = 0;
     int ran_action = -1;
     model.grid.run = [&](int s, int a)
@@ -961,19 +963,19 @@ void TestPartyEditorSubView()
     SetFocus(ov.menu, kEmptySlotIndex);
     ov.menu.grid_action = kLoadAction;
     CHECK(ui::Update(canvas, model, ov.menu, kOk, {}) == ui::Result::None);
-    CHECK(ran_slot == 0 && !ov.menu.dialog);
+    CHECK((ran_slot == 0 && !ov.menu.dialog));
     // Secondary (West, the Delete key) removes, never saves; Search saves after confirming.
     SetFocus(ov.menu, kFirstSlotIndex);
     CHECK(ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Secondary), {}) ==
           ui::Result::None);
-    CHECK(ov.menu.dialog && ov.menu.dialog_text.find("Delete") != std::string::npos);
+    CHECK((ov.menu.dialog && ov.menu.dialog_text.find("Delete") != std::string::npos));
     CHECK(ui::Update(canvas, model, ov.menu, kBack, {}) != ui::Result::Changed);
-    CHECK(ran_slot == 0 && !ov.menu.dialog);
+    CHECK((ran_slot == 0 && !ov.menu.dialog));
     CHECK(ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Search), {}) == ui::Result::None);
-    CHECK(ov.menu.dialog && ov.menu.dialog_text.find("Overwrite") != std::string::npos);
+    CHECK((ov.menu.dialog && ov.menu.dialog_text.find("Overwrite") != std::string::npos));
     CHECK(ui::Update(canvas, model, ov.menu, kR, {}) == ui::Result::None);
     CHECK(ui::Update(canvas, model, ov.menu, kOk, {}) == ui::Result::Changed);
-    CHECK(ran_slot == kFirstSlotIndex && ran_action == kSaveAction && !ov.menu.dialog);
+    CHECK((ran_slot == kFirstSlotIndex && ran_action == kSaveAction && !ov.menu.dialog));
 }
 
 void CheckBindingsErgonomics(const ui::Canvas& canvas, OverlayState& ov)
@@ -985,8 +987,8 @@ void CheckBindingsErgonomics(const ui::Canvas& canvas, OverlayState& ov)
     ui::Model model;
     InitManualTabs(model);
     ui::detail::BuildMenuModel(ov, model);
-    CHECK(model.sub_rows.front().kind == ui::Row::Kind::Header &&
-          model.sub_rows.front().label == "PS1 Controller");
+    CHECK((model.sub_rows.front().kind == ui::Row::Kind::Header &&
+           model.sub_rows.front().label == "PS1 Controller"));
     CHECK(std::ranges::any_of(
         model.sub_rows, [](const ui::Row& r)
         { return r.kind == ui::Row::Kind::Header && r.label == "Overlay & Shortcuts"; }));
@@ -1003,7 +1005,7 @@ void CheckBindingsErgonomics(const ui::Canvas& canvas, OverlayState& ov)
     ui::detail::BuildMenuModel(ov, pad_model);
     const auto up_row = std::ranges::find_if(pad_model.sub_rows, [](const ui::Row& r)
                                              { return r.id == "binding:pad:up"; });
-    CHECK(up_row != pad_model.sub_rows.end() && up_row->detail);
+    CHECK((up_row != pad_model.sub_rows.end() && up_row->detail));
     if (up_row != pad_model.sub_rows.end() && up_row->detail)
     {
         const std::string value = up_row->detail();
@@ -1040,16 +1042,16 @@ void TestGamerOverlayErgonomics()
         ui::detail::OpenMenuOnTab(ov, "play");
         FocusRowByPad(canvas, ov, kPlayTabIndex, "Rewind Timeline");
         StepMenuPad(canvas, ov, kOk);
-        CHECK(ov.mode == OverlayMode::MainMenu && ov.menu.dialog);
+        CHECK((ov.mode == OverlayMode::MainMenu && ov.menu.dialog));
         StepMenuPad(canvas, ov, kR);
         StepMenuPad(canvas, ov, kOk);
-        CHECK(settings.rewind_enabled && !ov.menu.dialog);
+        CHECK((settings.rewind_enabled && !ov.menu.dialog));
     }
 
     // 4. Radial-assignable Soft Reset & Return to Title open safe confirmation dialogs.
     ui::detail::DispatchCommand(ov, ui::detail::OverlayCommand::PromptReturnToTitle);
-    CHECK(ov.mode == OverlayMode::MainMenu && ov.menu.dialog &&
-          ov.menu.dialog_text.find("title") != std::string::npos);
+    CHECK((ov.mode == OverlayMode::MainMenu && ov.menu.dialog &&
+           ov.menu.dialog_text.find("title") != std::string::npos));
     ui::detail::CloseAllMenus(ov);
     gui.End();
 }
@@ -1277,7 +1279,7 @@ void CheckFoundationTabAndPageOrder(const ui::PageRegistry& registry,
                                     const ui::MenuContext& context)
 {
     const std::vector<const ui::TabSpec*> tabs = registry.Tabs(context);
-    CHECK(tabs.size() == 2U && tabs[0]->id == "alpha" && tabs[1]->id == "zeta");
+    CHECK((tabs.size() == 2U && tabs[0]->id == "alpha" && tabs[1]->id == "zeta"));
     const std::vector<const ui::PageSpec*> pages = registry.Pages(context);
     int alpha_index = -1;
     int child_index = -1;
@@ -1297,7 +1299,7 @@ void CheckFoundationTabAndPageOrder(const ui::PageRegistry& registry,
             hidden_index = static_cast<int>(i);
         }
     }
-    CHECK(alpha_index >= 0 && child_index > alpha_index && hidden_index < 0);
+    CHECK((alpha_index >= 0 && child_index > alpha_index && hidden_index < 0));
 }
 
 ui::Contribution MakeFoundationContribution(std::string id, int order, const char* label)
@@ -1356,17 +1358,17 @@ void TestPageRegistryFoundation()
 void CheckRegistryTabsAndSystemPages(const ui::PageRegistry& registry)
 {
     CHECK(registry.TabCount() == 6U);
-    CHECK(registry.FindTab("play") != nullptr && registry.FindTab("gameplay") != nullptr &&
-          registry.FindTab("display") != nullptr && registry.FindTab("audio") != nullptr &&
-          registry.FindTab("controls") != nullptr && registry.FindTab("system") != nullptr);
-    CHECK(registry.FindPage("system.accessibility") != nullptr &&
-          registry.FindPage("system.updates") != nullptr &&
-          registry.FindPage("system.mods") != nullptr &&
-          registry.FindPage("system.mod_store") != nullptr &&
-          registry.FindPage("system.languages") != nullptr &&
-          registry.FindPage("system.guides") != nullptr &&
-          registry.FindPage("system.diagnostics") != nullptr &&
-          registry.FindPage("system.developer") != nullptr);
+    CHECK((registry.FindTab("play") != nullptr && registry.FindTab("gameplay") != nullptr &&
+           registry.FindTab("display") != nullptr && registry.FindTab("audio") != nullptr &&
+           registry.FindTab("controls") != nullptr && registry.FindTab("system") != nullptr));
+    CHECK((registry.FindPage("system.accessibility") != nullptr &&
+           registry.FindPage("system.updates") != nullptr &&
+           registry.FindPage("system.mods") != nullptr &&
+           registry.FindPage("system.mod_store") != nullptr &&
+           registry.FindPage("system.languages") != nullptr &&
+           registry.FindPage("system.guides") != nullptr &&
+           registry.FindPage("system.diagnostics") != nullptr &&
+           registry.FindPage("system.developer") != nullptr));
 }
 
 std::set<std::string> CollectRenderedSettingIds(const ui::PageRegistry& registry,
@@ -1429,7 +1431,7 @@ void CheckAccessibilityPresetSpecs()
 {
     for (const SettingPreset& preset : AccessibilityPresets())
     {
-        CHECK(!preset.id.empty() && !preset.label.empty() && !preset.overrides.empty());
+        CHECK((!preset.id.empty() && !preset.label.empty() && !preset.overrides.empty()));
         for (const SettingPresetOverride& override_value : preset.overrides)
         {
             CHECK_MSG(FindSetting(override_value.setting_id) != nullptr,
@@ -1482,10 +1484,10 @@ void CheckConditionAndPresetEvaluation()
     CHECK(!EvaluateSettingCondition("!vanilla, developer", cond));
     CHECK(EvaluateSettingCondition("vanilla,developer", cond));
     const std::span<const SettingPreset> presets = AccessibilityPresets();
-    CHECK(!presets.empty() && presets[0].id == "vision");
+    CHECK((!presets.empty() && presets[0].id == "vision"));
     Settings preset_settings{};
     ui::ApplySettingPreset(presets[0], preset_settings);
-    CHECK(preset_settings.flash_reduction && preset_settings.hud_opacity == 80);
+    CHECK((preset_settings.flash_reduction && preset_settings.hud_opacity == 80));
 }
 
 void CheckLockedSettingRow(std::string_view setting_id, const ui::MenuContext& locked_ctx)
@@ -1557,10 +1559,10 @@ void CheckRegistrySearchQueries(const ui::PageRegistry& registry, const ui::Menu
     CHECK(!output_hits.empty());
     if (!output_hits.empty())
     {
-        CHECK(output_hits.front().title == "Output Filter" &&
-              output_hits.front().page_id == "display.rendering" &&
-              output_hits.front().row_id == "video.present_shader" &&
-              output_hits.front().path.find("Rendering & Anti-Aliasing") != std::string::npos);
+        CHECK((output_hits.front().title == "Output Filter" &&
+               output_hits.front().page_id == "display.rendering" &&
+               output_hits.front().row_id == "video.present_shader" &&
+               output_hits.front().path.find("Rendering & Anti-Aliasing") != std::string::npos));
     }
     const std::vector<ui::SearchHit> synonym_hits = registry.Search("photosensitivity", ctx);
     CHECK(std::ranges::any_of(synonym_hits, [](const ui::SearchHit& hit)
@@ -1615,15 +1617,15 @@ void CheckSearchNavigation(OverlayController& controller, Settings& settings)
     if (model.sub_rows.size() > static_cast<std::size_t>(result_index))
     {
         const ui::Row& result = model.sub_rows[static_cast<std::size_t>(result_index)];
-        CHECK(result.label == "Output Filter" && result.link_page == "display.rendering");
+        CHECK((result.label == "Output Filter" && result.link_page == "display.rendering"));
         result.run();
     }
     ui::detail::BuildMenuModel(menu_ov, model);
-    CHECK(menu_ov.menu.CurrentPageID() == "display.rendering" && menu_ov.menu.HasSubPage());
+    CHECK((menu_ov.menu.CurrentPageID() == "display.rendering" && menu_ov.menu.HasSubPage()));
     CHECK(menu_ov.menu.CurrentFrame().focus_key == "video.present_shader");
-    CHECK(!model.sub_rows.empty() &&
-          model.sub_rows[static_cast<std::size_t>(menu_ov.menu.FocusIndex())].setting_id ==
-              "video.present_shader");
+    CHECK((!model.sub_rows.empty() &&
+           model.sub_rows[static_cast<std::size_t>(menu_ov.menu.FocusIndex())].setting_id ==
+               "video.present_shader"));
 }
 
 void CheckMemoryCardFocusPersistence(OverlayState& menu_ov)
@@ -1640,7 +1642,7 @@ void CheckMemoryCardFocusPersistence(OverlayState& menu_ov)
     CHECK(menu_ov.menu.CurrentFrame().focus_key == "memcard.slot2");
     ui::detail::NavigateMenuPage(menu_ov, "play");
     ui::detail::BuildMenuModel(menu_ov, model);
-    CHECK(!menu_ov.menu.HasSubPage() && menu_ov.menu.CurrentPageID() == "play");
+    CHECK((!menu_ov.menu.HasSubPage() && menu_ov.menu.CurrentPageID() == "play"));
 }
 
 void CheckModifiedOnlyFilterAndReset()
@@ -1660,8 +1662,8 @@ void CheckModifiedOnlyFilterAndReset()
     modified.flash_reduction = true;
     modified.fullscreen = false;
     ui::detail::ResetSettingsGroup(modified_ov, "display", "display reset");
-    CHECK(modified.flash_reduction && modified.fullscreen &&
-          modified.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA));
+    CHECK((modified.flash_reduction && modified.fullscreen &&
+           modified.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA)));
 }
 
 void TestGlobalSearchAndNavigation()
@@ -2075,9 +2077,9 @@ void TestDiscPickerValidation()
     CHECK(ov.boot.validation == BootValidationKind::Success);
     CHECK(ov.boot.validated_path == std::filesystem::path("/games/good.cue"));
     CHECK(ov.boot.validation_detail.find("Breath of Fire III") != std::string::npos);
-    CHECK(!ov.boot.accepted && ov.boot.success_deadline_ns != 0U);
+    CHECK((!ov.boot.accepted && ov.boot.success_deadline_ns != 0U));
     ui::detail::DismissBootPrompt(ov);
-    CHECK(ov.boot.accepted && !ov.boot.dismissed);
+    CHECK((ov.boot.accepted && !ov.boot.dismissed));
 }
 
 void TestDiscPickerRecents()
@@ -2151,7 +2153,7 @@ void CheckAccessibilitySheetPresets(Gui& gui, OverlayState& ov, Settings& settin
     CheckProbeContained(probe, "accessibility-card", "picker accessibility sheet");
     ov.nav_fired = kOk;
     DrawPickerGui(gui, ov, size, ui_theme, &probe);
-    CHECK(settings.flash_reduction && settings.hud_opacity == 80);
+    CHECK((settings.flash_reduction && settings.hud_opacity == 80));
     CHECK(ov.boot.accessibility_status.find("Vision Preset applied") != std::string::npos);
     CHECK(std::filesystem::exists(ov.cfg.settings_file));
     CHECK(ReadSettings(ov.cfg.settings_file).flash_reduction);
@@ -2160,8 +2162,8 @@ void CheckAccessibilitySheetPresets(Gui& gui, OverlayState& ov, Settings& settin
     CHECK(ov.boot.picker_focus == 1);
     ov.nav_fired = kOk;
     DrawPickerGui(gui, ov, size, ui_theme, &probe);
-    CHECK(!settings.muted && std::abs(settings.music_volume - 0.4F) < 0.02F &&
-          std::abs(settings.sfx_volume - 1.0F) < 0.02F);
+    CHECK((!settings.muted && std::abs(settings.music_volume - 0.4F) < 0.02F &&
+           std::abs(settings.sfx_volume - 1.0F) < 0.02F));
     ov.nav_fired = kR;
     DrawPickerGui(gui, ov, size, ui_theme, &probe);
     ov.nav_fired = kR;
@@ -2169,11 +2171,11 @@ void CheckAccessibilitySheetPresets(Gui& gui, OverlayState& ov, Settings& settin
     CHECK(ov.boot.picker_focus == 3);
     ov.nav_fired = kOk;
     DrawPickerGui(gui, ov, size, ui_theme, &probe);
-    CHECK(!settings.flash_reduction && settings.hud_opacity == kDefaultHUDOpacity);
+    CHECK((!settings.flash_reduction && settings.hud_opacity == kDefaultHUDOpacity));
     CHECK(ov.boot.accessibility_status.find("reset to defaults") != std::string::npos);
     ov.nav_fired = kBack;
     DrawPickerGui(gui, ov, size, ui_theme, &probe);
-    CHECK(!ov.boot.accessibility_open && ov.boot.picker_focus == 6);
+    CHECK((!ov.boot.accessibility_open && ov.boot.picker_focus == 6));
 }
 
 void CheckPickerPathAndRecovery(Gui& gui, OverlayState& ov, ui::Vec2 size,
@@ -2190,8 +2192,8 @@ void CheckPickerPathAndRecovery(Gui& gui, OverlayState& ov, ui::Vec2 size,
                               { return item.name == "boot-path-label"; }));
     const ui::Rect path_rect = ProbeRegion(probe, "boot-path");
     const ui::Rect focus_rect = ProbeRegion(probe, "focus");
-    CHECK(!path_rect.Empty() && focus_rect.x0 == path_rect.x0 && focus_rect.y0 == path_rect.y0 &&
-          focus_rect.x1 == path_rect.x1 && focus_rect.y1 == path_rect.y1);
+    CHECK((!path_rect.Empty() && focus_rect.x0 == path_rect.x0 && focus_rect.y0 == path_rect.y0 &&
+           focus_rect.x1 == path_rect.x1 && focus_rect.y1 == path_rect.y1));
     ui::detail::HandleDiscPickerPathPad(ov, kOk);
     {
         const std::scoped_lock lock(ov.boot.dialog_mutex);
@@ -2238,7 +2240,7 @@ void TestDiscPickerAccessibilityAndInput()
     DrawPickerGui(gui, ov, size, ui_theme, &probe);
     const ui::Rect keyboard_action = ProbeRegion(probe, "picker-action-1");
     const ui::Rect accessibility_action = ProbeRegion(probe, "picker-action-6");
-    CHECK(!keyboard_action.Empty() && !accessibility_action.Empty());
+    CHECK((!keyboard_action.Empty() && !accessibility_action.Empty()));
     SendMouseMotion(gui.backend.get(), RectCenter(keyboard_action));
     DrawPickerGui(gui, ov, size, ui_theme, &probe);
     CHECK(ov.boot.picker_focus == 1);

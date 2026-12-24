@@ -66,57 +66,6 @@ void* MemorySet(void* dst, int c, std::size_t n)
     return std::memset(dst, c, n);
 }
 
-std::size_t StringLength(const char* s)
-{
-    return s != nullptr ? std::strlen(s) : 0;
-}
-
-char* StringCopy(char* dst, const char* src)
-{
-    if (dst == nullptr || src == nullptr)
-    {
-        return dst;
-    }
-    const std::size_t len = std::strlen(src);
-    std::memcpy(dst, src, len + 1U);
-    return dst;
-}
-
-char* StringCopyN(char* dst, const char* src, std::size_t n)
-{
-    if (dst == nullptr || src == nullptr || n == 0)
-    {
-        return dst;
-    }
-    return std::strncpy(dst, src, n);
-}
-
-char* StringAppend(char* dst, const char* src)
-{
-    if (dst == nullptr || src == nullptr)
-    {
-        return dst;
-    }
-    const std::size_t dst_len = std::strlen(dst);
-    const std::size_t src_len = std::strlen(src);
-    std::memcpy(dst + dst_len, src, src_len + 1U);
-    return dst;
-}
-
-int StringCompare(const char* a, const char* b)
-{
-    return std::strcmp(a != nullptr ? a : "", b != nullptr ? b : "");
-}
-
-int StringCompareN(const char* a, const char* b, std::size_t n)
-{
-    if (n == 0)
-    {
-        return 0;
-    }
-    return std::strncmp(a != nullptr ? a : "", b != nullptr ? b : "", n);
-}
-
 } // namespace core
 
 extern "C" int CoreWriteFormatted(char* dst, const char* fmt, ...)
@@ -139,11 +88,6 @@ extern "C" int CoreWriteFormatted(char* dst, const char* fmt, ...)
 extern "C" void* CoreMemoryCopy(void* dst, const void* src, std::size_t n)
 {
     return core::MemoryCopy(dst, src, n);
-}
-
-extern "C" void* CoreMemoryMove(void* dst, const void* src, std::size_t n)
-{
-    return core::MemoryMove(dst, src, n);
 }
 
 extern "C" void* CoreMemorySet(void* dst, int c, std::size_t n)

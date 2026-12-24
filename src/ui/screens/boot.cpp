@@ -549,13 +549,6 @@ void DrawBootCardFrame(OverlayState& ov, std::string_view heading, std::string_v
 namespace runtime
 {
 
-bool RunBootDiscPicker(const runtime::Game& game, std::string_view message, const DiscCheck& check,
-                       const Settings* settings)
-{
-    return RunBootModal(game, BootPhase::Picker, std::string(game.title),
-                        BootPickerMessage(game, message), {}, &check, settings);
-}
-
 void RunBootFatal(const runtime::Game& game, std::string_view sentence,
                   const std::filesystem::path& log_path)
 {

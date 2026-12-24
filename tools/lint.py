@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MAX_JOBS = os.cpu_count() or 4
 CACHE_FILENAME = ".lint-cache.json"
 ANALYZER_CACHE_FILENAME = ".lint-analyzer-cache.json"
-CACHE_VERSION = 5
+CACHE_VERSION = 6
 ANALYZER_CHECKS = (
     "-*,clang-analyzer-*,-clang-analyzer-osx.*,"
     "-clang-analyzer-optin.core.EnumCastOutOfRange,-clang-analyzer-optin.performance.Padding"
@@ -298,24 +298,6 @@ def _save_lint_cache(cache_path: Path, entries: dict[str, str]) -> None:
         pass
 
 
-def shard_for_source(source: Path, total: int) -> int:
-    """Return the deterministic 1-based shard for a source path via blake2b."""
-    rel = _norm_path(source.resolve(), ROOT.resolve())
-    digest = hashlib.blake2b(rel.encode("utf-8"), digest_size=4).digest()
-    return (int.from_bytes(digest, "big") % total) + 1
-
-
-def parse_shard(spec: str) -> tuple[int, int]:
-    """Parse a 1-based ``INDEX/TOTAL`` shard selector."""
-    head, sep, tail = spec.partition("/")
-    if not sep or "/" in tail:
-        raise ValueError(f"expected INDEX/TOTAL, got {spec!r}")
-    index, total = int(head), int(tail)
-    if total < 1 or not 1 <= index <= total:
-        raise ValueError(f"shard {index}/{total} out of range")
-    return index, total
-
-
 def _strip_pch_args(tokens: list[str]) -> list[str]:
     out: list[str] = []
     i = 0
@@ -400,18 +382,11 @@ def _command_map(build: Path) -> dict[str, str]:
     return out
 
 
-def _filter_sources(
-    all_sources: list[str],
-    shard: tuple[int, int] | None,
-    analyzer: bool,
-) -> list[str]:
-    selected = all_sources
-    if analyzer:
-        src_root = (ROOT / "src").resolve()
-        selected = [s for s in selected if Path(s).resolve().is_relative_to(src_root)]
-    if shard:
-        selected = [s for s in selected if shard_for_source(Path(s), shard[1]) == shard[0]]
-    return selected
+def _filter_sources(all_sources: list[str], analyzer: bool) -> list[str]:
+    if not analyzer:
+        return all_sources
+    src_root = (ROOT / "src").resolve()
+    return [s for s in all_sources if Path(s).resolve().is_relative_to(src_root)]
 
 
 def _lint_base_digest(executable: str, analyzer: bool) -> str:
@@ -455,11 +430,17 @@ def _select_uncached_sources(
     return to_run, fingerprints, cached_hits
 
 
+def _source_size(path: str) -> int:
+    try:
+        return Path(path).stat().st_size
+    except OSError:
+        return 0
+
+
 def run_lint(
     build: Path,
     jobs: int | None = None,
     changed: list[str] | None = None,
-    shard: tuple[int, int] | None = None,
     use_cache: bool = False,
     analyzer: bool = False,
 ) -> int:
@@ -467,13 +448,12 @@ def run_lint(
     if not all_sources and not filtered:
         print(f"lint: no C++ sources in {build}/compile_commands.json", file=sys.stderr)
         return 1
-    sources = _filter_sources(all_sources, shard, analyzer)
+    sources = _filter_sources(all_sources, analyzer)
     resolved = build.resolve()
-    shard_label = f" (shard {shard[0]}/{shard[1]})" if shard else ""
     mode_label = "analyzer " if analyzer else ""
     if not sources:
         scope = "changed files" if filtered else "files"
-        print(f"lint: 0 {mode_label}{scope}{shard_label}, 0 with findings")
+        print(f"lint: 0 {mode_label}{scope}, 0 with findings")
         return 0
 
     try:
@@ -504,6 +484,7 @@ def run_lint(
 
     results: list[tuple[str, int, str]] = []
     if to_run:
+        to_run = sorted(to_run, key=_source_size, reverse=True)
         with cpp_compile_database(resolved) as db_dir:
 
             def tidy(source: str) -> tuple[str, int, str]:
@@ -538,10 +519,7 @@ def run_lint(
         sys.stdout.write(out)
     scope = "changed files" if filtered else "files"
     cache_note = f" ({cached_hits} cached)" if cached_hits else ""
-    print(
-        f"lint: {len(sources)} {mode_label}{scope}{shard_label}{cache_note}, "
-        f"{len(failed)} with findings"
-    )
+    print(f"lint: {len(sources)} {mode_label}{scope}{cache_note}, {len(failed)} with findings")
     return 1 if failed else 0
 
 
@@ -549,12 +527,6 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="lint.py")
     ap.add_argument("--build", type=Path, default=Path("build/linux-x64"))
     ap.add_argument("--jobs", type=int, default=None)
-    ap.add_argument(
-        "--shard",
-        type=str,
-        default=None,
-        help="run only 1-based shard INDEX/TOTAL of selected translation units",
-    )
     ap.add_argument(
         "--changed", action="store_true", help="lint changed standalone C++ translation units"
     )
@@ -571,17 +543,11 @@ def main(argv: list[str] | None = None) -> int:
         help="run clang-analyzer-* checks on src/ translation units only",
     )
     args = ap.parse_args(argv)
-    try:
-        shard = parse_shard(args.shard) if args.shard else None
-    except ValueError as error:
-        print(f"lint: invalid shard ({error})", file=sys.stderr)
-        return 2
     changed = args.files if args.files else (changed_paths() if args.changed else None)
     return run_lint(
         args.build,
         args.jobs,
         changed,
-        shard,
         use_cache=not args.no_cache,
         analyzer=args.analyzer,
     )

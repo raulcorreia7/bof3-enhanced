@@ -574,6 +574,4 @@ struct FeatureModuleEntry
 
 [[nodiscard]] std::span<const FeatureModuleEntry> CompiledFeatureCatalog() noexcept;
 
-[[nodiscard]] std::string FormatFeaturesMarkdown();
-
 }

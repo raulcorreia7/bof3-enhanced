@@ -74,11 +74,21 @@ SDL_GPUColorTargetBlendState PsxBlendStateFor(PsxBlendMode mode) noexcept
         return state;
     }
     state.enable_blend = true;
-    state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-    state.dst_color_blendfactor =
-        (mode == PsxBlendMode::HwAddTex) ? SDL_GPU_BLENDFACTOR_SRC_ALPHA : SDL_GPU_BLENDFACTOR_ONE;
-    state.color_blend_op =
-        (mode == PsxBlendMode::HwSub) ? SDL_GPU_BLENDOP_REVERSE_SUBTRACT : SDL_GPU_BLENDOP_ADD;
+    if (mode == PsxBlendMode::HwMix50)
+    {
+        state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_CONSTANT_COLOR;
+        state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_CONSTANT_COLOR;
+        state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+    }
+    else
+    {
+        state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        state.dst_color_blendfactor = (mode == PsxBlendMode::HwAddTex)
+                                          ? SDL_GPU_BLENDFACTOR_SRC_ALPHA
+                                          : SDL_GPU_BLENDFACTOR_ONE;
+        state.color_blend_op =
+            (mode == PsxBlendMode::HwSub) ? SDL_GPU_BLENDOP_REVERSE_SUBTRACT : SDL_GPU_BLENDOP_ADD;
+    }
     state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
     state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
     state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;

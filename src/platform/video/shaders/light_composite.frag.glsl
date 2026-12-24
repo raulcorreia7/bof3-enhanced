@@ -382,10 +382,26 @@ void main()
         float t = eyeCandyTime.x;
         float breathe = 0.72 + 0.16 * sin(t * 0.43 + p.y * 0.03) +
                         0.08 * sin(t * 0.97 + p.x * 0.04) + 0.04 * sin(t * 1.61);
-        vec2 normP = vUv - vec2(0.5, 0.54);
-        litLin += (1.0 - min(litLin, vec3(0.95))) * vec3(1.0, 0.88, 0.70) *
-                  min(0.045 * sunDirPad.w * breathe * exp(-dot(normP, normP) * 9.5), 0.06) *
-                  surf.inkGate;
+        vec3 warmCol = vec3(1.0, 0.88, 0.70);
+        float falloff = 0.45;
+        if (directLightColor.w > 0.005 && directLightPos.z > 4.0)
+        {
+            vec2 dv = p - directLightPos.xy;
+            float invR = 1.0 / max(directLightPos.z, 48.0);
+            falloff = exp(-dot(dv * invR, dv * invR) * 2.2);
+            warmCol = mix(warmCol, directLightColor.rgb, 0.45);
+        }
+        else
+        {
+            vec2 anchor = battleFocusPos.x > -500.0 ? battleFocusPos.xy : auraAnchor0Pos.xy;
+            if (anchor.x > -500.0)
+            {
+                vec2 dv = (p - anchor) / vec2(72.0, 64.0);
+                falloff = exp(-dot(dv, dv) * 1.8);
+            }
+        }
+        litLin += (1.0 - min(litLin, vec3(0.95))) * warmCol *
+                  min(0.045 * sunDirPad.w * breathe * falloff, 0.06) * surf.inkGate;
     }
     if (doPbr)
         litLin = evalPbrShadingPass(p, baseSrgb, baseLin, litLin, surf, fragPx, srcMin, srcMax,

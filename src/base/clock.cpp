@@ -245,11 +245,6 @@ std::optional<std::vector<VBlankAnchor>> ParseAnchorListStrict(std::string_view 
     return anchors;
 }
 
-std::vector<VBlankAnchor> ParseAnchorList(std::string_view list)
-{
-    return ParseAnchorListStrict(list).value_or(std::vector<VBlankAnchor>{});
-}
-
 std::string FormatAnchorPath(std::string_view pattern, const VBlankAnchor& anchor)
 {
     std::string path(pattern);

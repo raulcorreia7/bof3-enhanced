@@ -50,16 +50,16 @@ enum
 {
     kStealPitySteps = 4,
     kStealEnemySlots = 8,
-    kStealFairMissCap = 8,
+    kStealSmoothMissCap = 8,
     kDropEnemyTypes = 256,
-    kDropModernStep = 16,
-    kDropModernMissCap = 16,
+    kDropSmoothStep = 6,
+    kDropSmoothMissCap = 16,
     kDropLuckyStep = 32,
     kDropLuckyMissCap = 8,
-    kStealModernStep = 32,
+    kStealSmoothStep = 12,
     kStealLuckyStep = 64,
-    kEscapeModernFloor = 36,
-    kEscapeModernStep = 14,
+    kEscapeSmoothFloor = 24,
+    kEscapeSmoothStep = 6,
     kEscapeLuckyBonus = 16,
     kEscapeLuckyFloor = 48,
     kEscapeLuckyStep = 16,
@@ -67,10 +67,10 @@ enum
     kEscapePityFloor1 = 42,
     kEscapePityBonus2 = 28,
     kEscapePityFloor2 = 56,
-    kCritModernBonus = 1,
+    kCritSmoothBonus = 0,
     kCritLuckyBonus = 3,
     kLuckyExtraEdgePct = 2,
-    kEvadeModernBonus = 2,
+    kEvadeSmoothBonus = 0,
     kEvadeLuckyBonus = 4,
     kEvadeBonusCap = 75,
     kRngModeOriginal = 0,
@@ -262,6 +262,8 @@ int64_t HandleMasterTeachAgainHook(int64_t value, va_list context);
 int64_t HandleSkillInkFreeHook(int64_t value, va_list context);
 int64_t HandleApCostHook(int64_t value, va_list context);
 int64_t HandleDragonApCostHook(int64_t value, va_list context);
+int64_t ResolveDragonTurnApCost(int slot, int64_t base_upkeep) noexcept;
+void HandleFormChangeEvent(va_list context) noexcept;
 int64_t HandleShopBuyHook(int64_t value, va_list context);
 int64_t HandleShopSellHook(int64_t value, va_list context);
 int64_t HandleEquipRegenHook(int64_t value, va_list context);

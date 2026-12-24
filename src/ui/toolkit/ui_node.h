@@ -298,21 +298,11 @@ UINode HStack(std::vector<UINode> children = {}, float gap = 8.0F, Insets pad = 
 UINode Grid(int columns, std::vector<UINode> children = {}, float gap = 10.0F, Insets pad = {});
 UINode ZStack(std::vector<UINode> children = {}, Insets pad = {});
 UINode ScrollView(std::vector<UINode> children = {}, float scroll_y = 0.0F, float gap = 8.0F);
-UINode Panel(std::vector<UINode> children = {}, Insets pad = Insets::All(12.0F), float gap = 8.0F);
 UINode Card(std::string title, std::string subtitle = {}, std::vector<UINode> children = {},
             Tone tone = Tone::Neutral);
-UINode Banner(std::string title, std::string subtitle = {}, std::string sprite_name = {},
-              Tone tone = Tone::Accent);
 UINode Text(std::string text, float font_px = 0.0F, bool bold = false, Tone tone = Tone::Neutral);
 UINode Badge(std::string label, Tone tone = Tone::Info);
 UINode Image(std::string sprite_name, ImageFit fit = ImageFit::Contain, float aspect_ratio = 0.0F);
-UINode ProgressBar(float fraction, std::string label = {}, Tone tone = Tone::Accent,
-                   bool indeterminate = false);
-UINode Button(std::string label, std::string action_id = {}, Tone tone = Tone::Accent,
-              bool focused = false);
-UINode TabStrip(std::vector<std::string> tabs, int active_tab = 0);
-UINode Divider(float thickness = 1.0F);
-UINode Spacer(float size = 0.0F, float flex_grow = 1.0F);
 UINode Markdown(std::string source, float font_px = 0.0F);
 
 struct DetailCardBadge

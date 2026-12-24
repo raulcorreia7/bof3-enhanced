@@ -963,14 +963,17 @@ void CdDrive::AdvanceAsyncRead(std::uint64_t cycles)
     {
         m_cycle_budget -= sector_cycles;
         const std::span<const std::uint8_t> view = m_source->SectorView(m_read_lba, scratch);
-        if (view.empty())
+        if (view.empty() || m_read_buffer == nullptr || m_read_sector_offset > view.size() ||
+            m_read_sector_size > view.size() - m_read_sector_offset)
         {
             m_read_remaining = 0;
             m_status |= CdlStatError;
             break;
         }
-        core::MemoryCopy(m_read_buffer + (m_read_written * m_read_sector_size),
-                         view.data() + m_read_sector_offset, m_read_sector_size);
+        const std::size_t dst_offset =
+            static_cast<std::size_t>(m_read_written) * static_cast<std::size_t>(m_read_sector_size);
+        core::MemoryCopy(m_read_buffer + dst_offset, view.data() + m_read_sector_offset,
+                         m_read_sector_size);
         ++m_read_lba;
         m_head_lba = m_read_lba;
         ++m_read_written;
@@ -1216,11 +1219,6 @@ std::uint64_t DiscAssetEpoch() noexcept
 bool CdDrive::IsDataLoading() const noexcept
 {
     return IsReading() && (m_mode & CdlModeRT) == 0U;
-}
-
-bool IsCdDataLoading() noexcept
-{
-    return HasActiveConsole() && ActiveCd().IsDataLoading();
 }
 
 bool CaptureCdSnapshot(std::vector<std::uint8_t>& out)

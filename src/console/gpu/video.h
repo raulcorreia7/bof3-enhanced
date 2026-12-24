@@ -197,6 +197,8 @@ struct FieldCameraSnapshot
     float cy = 0.0F;
     std::uint64_t epoch = 0U;
     bool valid = false;
+
+    bool operator==(const FieldCameraSnapshot&) const noexcept = default;
 };
 
 struct PrimitiveOwner

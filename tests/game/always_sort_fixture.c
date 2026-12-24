@@ -127,3 +127,37 @@ uint8_t AlwaysSortFixtureStockAbility(int slot)
 {
     return g_SaveData.ability_stock[slot];
 }
+
+void AlwaysSortFixtureSeedItem(int category, int slot, uint8_t item_id, uint8_t count)
+{
+    g_ItemCategoryIds[category][slot] = item_id;
+    g_ItemCategoryCounts[category][slot] = count;
+}
+
+void AlwaysSortFixtureSeedMemberAbility(int member_slot, int slot, uint8_t ability_id)
+{
+    g_Game.members[member_slot].chr.abilities.attack[slot] = ability_id;
+}
+
+uint8_t AlwaysSortFixtureMemberAbility(int member_slot, int slot)
+{
+    return g_Game.members[member_slot].chr.abilities.attack[slot];
+}
+
+void AlwaysSortFixtureFireBattleEvent(int event_id, int arg)
+{
+    switch (event_id)
+    {
+    case 0:
+        (void)HOOK_EVENT(HOOK_BATTLE_START);
+        break;
+    case 1:
+        (void)HOOK_EVENT(HOOK_TURN_END, arg);
+        break;
+    case 2:
+        (void)HOOK_EVENT(HOOK_BATTLE_END, arg);
+        break;
+    default:
+        break;
+    }
+}

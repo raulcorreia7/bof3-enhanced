@@ -40,6 +40,10 @@ void ApplyDesertDirections(bool enabled) noexcept
     {
         return;
     }
+    if (!psx::FitsSnapshotRegion(kAreaTextAddress, kNotebookEnd))
+    {
+        return;
+    }
     auto* const table = psx::HostPointer(kAreaTextAddress);
     if (table == nullptr ||
         core::ReadLe16(table + (kNotebookSlot * kSlotEntryBytes)) != kNotebookStart ||

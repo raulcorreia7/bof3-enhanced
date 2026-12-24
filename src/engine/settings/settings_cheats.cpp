@@ -212,19 +212,19 @@ constexpr std::array<ChoiceOption, 4> kEscapeRateChoices = {{
     {"pity", "Smart Pity", 3},
 }};
 constexpr std::array<ChoiceOption, 9> kScalingCurveChoices = {{
-    {"classic", "Classic", 0},
-    {"balanced", "Balanced", 1},
-    {"dynamic", "Dynamic", 2},
-    {"tactical", "Tactical", 3},
-    {"overdrive", "Overdrive", 4},
-    {"glass_cannon", "Glass Cannon", 5},
-    {"arcane_surge", "Arcane Surge", 6},
-    {"iron_vanguard", "Iron Vanguard", 7},
-    {"chaos_trial", "Chaos Trial", 8},
+    {"classic", "Vanilla (Original)", 0},
+    {"dynamic", "Adaptive (Dynamic)", 2},
+    {"balanced", "Balanced (Standard)", 1},
+    {"tactical", "Tactical (High Strategy)", 3},
+    {"overdrive", "Power Fantasy (Fast Growth)", 4},
+    {"glass_cannon", "Glass Cannon (High Risk)", 5},
+    {"arcane_surge", "Magic Focus (Strong Spells)", 6},
+    {"iron_vanguard", "Tanky (High Defense)", 7},
+    {"chaos_trial", "Hardcore Chaos (Brutal)", 8},
 }};
 constexpr std::array<ChoiceOption, 3> kDifficultyScalingModeChoices = {{
     {"off", "Off", 0},
-    {"dragon_trial", "Dragon Trial", 1},
+    {"dragon_trial", "Dragon Trial (Adaptive)", 1},
     {"enemy_level", "Enemy Level Scaling", 2},
 }};
 constexpr std::array<ChoiceOption, 4> kDragonTrialDirectorChoices = {{
@@ -255,10 +255,10 @@ void SetScalingPreset(Settings& s, int v)
 
 constexpr std::array<ChoiceOption, 5> kEnemyPackScalingChoices = {{
     {"off", "Off", 0},
+    {"adaptive", "Adaptive (Dragon Trial)", 4},
     {"subtle", "Subtle (+1 max)", 1},
     {"balanced", "Balanced (+2 max)", 2},
     {"swarm", "Swarm (+3 max)", 3},
-    {"adaptive", "Adaptive (Dragon Trial)", 4},
 }};
 constexpr std::array<ChoiceOption, 3> kBossScalingModeChoices = {{
     {"native", "Native / Off", 0},

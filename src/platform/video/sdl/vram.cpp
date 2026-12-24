@@ -1039,6 +1039,161 @@ void ClearAllHwBlendDepth() noexcept
     ActiveGPU().batch.wide_hw_blend_dirty_box = {0, 0, 0, 0};
 }
 
+void InvalidateClutStpMask(const SDL_Rect& area) noexcept
+{
+    const SDL_Rect clamped = ClampToVRAM(area);
+    if (clamped.w <= 0 || clamped.h <= 0)
+    {
+        return;
+    }
+    constexpr int kClutBlockShift = 4;
+    const unsigned b0 = static_cast<unsigned>(clamped.x) >> kClutBlockShift;
+    const unsigned b1 = static_cast<unsigned>(clamped.x + clamped.w - 1) >> kClutBlockShift;
+    const unsigned span = (b1 - b0) + 1U;
+    const std::uint64_t clear_bits = (span >= 64U) ? ~0ULL : (((1ULL << span) - 1ULL) << b0);
+    auto& mask = ActiveGPU().targets.clut16_all_stp_mask;
+    auto& non_stp_mask = ActiveGPU().targets.clut16_all_non_stp_mask;
+    for (int y = clamped.y; y < clamped.y + clamped.h; ++y)
+    {
+        mask[static_cast<std::size_t>(y)] &= ~clear_bits;
+        non_stp_mask[static_cast<std::size_t>(y)] &= ~clear_bits;
+    }
+}
+
+namespace
+{
+struct ClutBlockTransparency
+{
+    bool all_semi = true;
+    bool all_opaque = true;
+
+    void Add(std::uint16_t px) noexcept
+    {
+        constexpr std::uint16_t kStpBit = 0x8000U;
+        if (px == 0U)
+        {
+            return;
+        }
+        all_semi = all_semi && ((px & kStpBit) != 0U);
+        all_opaque = all_opaque && ((px & kStpBit) == 0U);
+    }
+};
+
+ClutBlockTransparency ClassifyClutBlock(const std::uint16_t* row_words, int start_x) noexcept
+{
+    constexpr int kBlockWidth = 16;
+    ClutBlockTransparency out{};
+    for (int i = 0; i < kBlockWidth; ++i)
+    {
+        out.Add(row_words[start_x + i]);
+    }
+    return out;
+}
+} // namespace
+
+void UpdateClutStpMaskFromLoad(const psx::VideoRect& rect, const SDL_Rect& area,
+                               const std::uint16_t* src_words) noexcept
+{
+    if (src_words == nullptr || area.w <= 0 || area.h <= 0)
+    {
+        return;
+    }
+    constexpr int kBlockWidth = 16;
+    constexpr int kClutBlockShift = 4;
+    InvalidateClutStpMask(area);
+    const int x_end = area.x + area.w;
+    const int first_block = (area.x + kBlockWidth - 1) >> kClutBlockShift;
+    const int last_block_excl = x_end >> kClutBlockShift;
+    if (first_block >= last_block_excl)
+    {
+        return;
+    }
+    auto& mask = ActiveGPU().targets.clut16_all_stp_mask;
+    auto& non_stp_mask = ActiveGPU().targets.clut16_all_non_stp_mask;
+    for (int y = area.y; y < area.y + area.h; ++y)
+    {
+        const std::uint16_t* row_words =
+            src_words + (static_cast<std::size_t>(y - rect.y) * static_cast<std::size_t>(rect.w));
+        std::uint64_t row_mask = mask[static_cast<std::size_t>(y)];
+        std::uint64_t row_non_stp = non_stp_mask[static_cast<std::size_t>(y)];
+        for (int b = first_block; b < last_block_excl; ++b)
+        {
+            const int bx = b << kClutBlockShift;
+            const ClutBlockTransparency status = ClassifyClutBlock(row_words, bx - rect.x);
+            if (status.all_semi)
+            {
+                row_mask |= (1ULL << static_cast<unsigned>(b));
+            }
+            if (status.all_opaque)
+            {
+                row_non_stp |= (1ULL << static_cast<unsigned>(b));
+            }
+        }
+        mask[static_cast<std::size_t>(y)] = row_mask;
+        non_stp_mask[static_cast<std::size_t>(y)] = row_non_stp;
+    }
+}
+
+namespace
+{
+ClutBlockTransparency ClassifyClutBlockLe16(const std::uint8_t* block_le16) noexcept
+{
+    constexpr int kBlockWidth = 16;
+    constexpr unsigned kHighByteShift = 8U;
+    ClutBlockTransparency out{};
+    for (int i = 0; i < kBlockWidth; ++i)
+    {
+        const std::size_t off = static_cast<std::size_t>(i) * 2U;
+        out.Add(static_cast<std::uint16_t>(
+            block_le16[off] |
+            (static_cast<std::uint16_t>(block_le16[off + 1U]) << kHighByteShift)));
+    }
+    return out;
+}
+
+std::pair<std::uint64_t, std::uint64_t> ComputeRowClutStpMasks(const std::uint8_t* row_ptr) noexcept
+{
+    constexpr int kBlockWidth = 16;
+    constexpr int kBlocksPerRow = kVRAMWidth / kBlockWidth;
+    std::uint64_t all_stp = 0ULL;
+    std::uint64_t all_non_stp = 0ULL;
+    for (int b = 0; b < kBlocksPerRow; ++b)
+    {
+        const ClutBlockTransparency status =
+            ClassifyClutBlockLe16(row_ptr + (static_cast<std::size_t>(b) * kBlockWidth * 2U));
+        const std::uint64_t bit = 1ULL << static_cast<unsigned>(b);
+        if (status.all_semi)
+        {
+            all_stp |= bit;
+        }
+        if (status.all_opaque)
+        {
+            all_non_stp |= bit;
+        }
+    }
+    return {all_stp, all_non_stp};
+}
+} // namespace
+
+void RebuildClutStpMaskFromVram(std::span<const std::uint8_t> vram_le16) noexcept
+{
+    auto& mask = ActiveGPU().targets.clut16_all_stp_mask;
+    auto& non_stp_mask = ActiveGPU().targets.clut16_all_non_stp_mask;
+    mask.fill(0ULL);
+    non_stp_mask.fill(0ULL);
+    if (vram_le16.size() < kVRAMRgb5551Bytes)
+    {
+        return;
+    }
+    for (int y = 0; y < kVRAMHeight; ++y)
+    {
+        const auto [all_stp, all_non_stp] = ComputeRowClutStpMasks(
+            vram_le16.data() + (static_cast<std::size_t>(y) * kVRAMWidth * 2U));
+        mask[static_cast<std::size_t>(y)] = all_stp;
+        non_stp_mask[static_cast<std::size_t>(y)] = all_non_stp;
+    }
+}
+
 void ResetHwBlendDepth(const SDL_Rect& area) noexcept
 {
     const SDL_Rect c = ClampToVRAM(area);
@@ -2230,6 +2385,7 @@ bool RestoreVRAMAndGPUSnapshot(std::span<const std::uint8_t> vram_in,
         return false;
     }
     const bool want_shadow = RestoreShadowForSnapshot(vram_in, registers->display_rgb24);
+    RebuildClutStpMaskFromVram(vram_in);
     ApplyGPURegisters(*registers);
     ResetRestoredSceneState(ActiveGPU());
     MarkVRAMDirty(full);
@@ -2338,6 +2494,7 @@ extern "C"
         }
         MarkVRAMDirty(area);
         ResetHwBlendDepth(area);
+        InvalidateClutStpMask(area);
         ClearScaledTargets(area, r5, g5, b5);
         BeginFieldPage(area, r5, g5, b5);
         ResetClearedOverlayPages(area);
@@ -2413,6 +2570,7 @@ extern "C"
             UpdateRgb24ShadowLoad(rect, area, src_words);
             MarkShadowTilesValid(area);
         }
+        UpdateClutStpMaskFromLoad(rect, area, src_words);
         MarkVRAMDirty(area);
         ResetHwBlendDepth(area);
         MirrorLoadImageToDisplayTargets(area);
@@ -2898,6 +3056,7 @@ extern "C"
             return;
         }
         FinishMoveImageMetadata({sx, sy, cw, ch}, {dx, dy, cw, ch});
+        InvalidateClutStpMask({dx, dy, cw, ch});
     }
 }
 // NOLINTEND(readability-identifier-naming)

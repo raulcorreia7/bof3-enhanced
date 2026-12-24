@@ -53,7 +53,7 @@ void main()
     float outOpacity = max(opacity, (int(material.a * 255.0 + 0.5) == 253) ? peak : emission);
     if (header.x > 0.5)
     {
-        vec2 maskPos = maskRect.xy + gl_FragCoord.xy;
+        vec2 maskPos = gl_FragCoord.xy;
         int count = min(int(header.x + 0.5), 16);
         for (int i = 0; i < count; ++i)
         {

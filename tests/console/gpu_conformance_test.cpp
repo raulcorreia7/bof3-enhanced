@@ -1,5 +1,7 @@
 #include "../suite.h"
 
+#include <doctest.h>
+
 #if defined(TEST_CPU_VIDEO)
 
   #include "console/gpu/video.h"
@@ -45,9 +47,7 @@ bool RejectsOutOfBoundsTransfer(psx::IVideo& video)
 
 } // namespace
 
-namespace
-{
-int RunTest(int /*argc*/, char** /*argv*/)
+TEST_CASE("gpu_cpu_conformance_test: cpu video readback and bounds")
 {
     const auto video = psx::MakeHeadlessVideo();
     constexpr psx::VideoRect kRect{200, 100, 3, 2};
@@ -62,12 +62,8 @@ int RunTest(int /*argc*/, char** /*argv*/)
     constexpr std::array kOpaquePixel{0x686016F9U, 0x000007FFU}; // (-1, 0) + offset
     constexpr std::array kClippedPixel{0x68F80020U, 0x000107FEU}; // (-2, 1) + offset
     constexpr int kPrimitiveWords = 2;
-    if (video->PushPrim(kOpaquePixel.data(), kPrimitiveWords) != kPrimitiveWords ||
-        video->PushPrim(kClippedPixel.data(), kPrimitiveWords) != kPrimitiveWords)
-    {
-        std::fputs("cpu video did not consume both words of each primitive\n", stderr);
-        return 1;
-    }
+    CHECK(video->PushPrim(kOpaquePixel.data(), kPrimitiveWords) == kPrimitiveWords);
+    CHECK(video->PushPrim(kClippedPixel.data(), kPrimitiveWords) == kPrimitiveWords);
 
     TransferWords readback{};
     video->StoreImage(kRect, readback.data());
@@ -76,25 +72,10 @@ int RunTest(int /*argc*/, char** /*argv*/)
     // Player ed18744 GPUREAD after GP0 A0, E3/E4/E5, two 68 packets and C0.
     constexpr Pixels kExpected{1, 0x305F, 3, 4, 5, 6};
     constexpr std::uint64_t kExpectedHash = 0x6B9A29680526A4C7ULL;
-    if (pixels != kExpected || hash != kExpectedHash)
-    {
-        std::fprintf(stderr, "cpu video readback mismatch: %016llx, expected %016llx\n",
-                     static_cast<unsigned long long>(hash),
-                     static_cast<unsigned long long>(kExpectedHash));
-        return 1;
-    }
-    if (!RejectsOutOfBoundsTransfer(*video))
-    {
-        std::fputs("cpu video accepted a malformed transfer rectangle\n", stderr);
-        return 1;
-    }
-    std::printf("cpu video readback: %016llx\n", static_cast<unsigned long long>(hash));
-    return 0;
+    CHECK(pixels == kExpected);
+    CHECK(hash == kExpectedHash);
+    CHECK(RejectsOutOfBoundsTransfer(*video));
 }
-
-const test_suite::Entry kEntry{"gpu_cpu_conformance_test", RunTest};
-
-} // namespace
 
 #else
 
@@ -115,20 +96,10 @@ const test_suite::Entry kEntry{"gpu_cpu_conformance_test", RunTest};
 
 namespace psx::test
 {
-int g_failures = 0;
 alignas(8) std::array<std::uint8_t, 65536> g_prim_pool{};
 std::size_t g_prim_pool_used = 0U;
 FieldEnvironment g_field_environment{};
 const void* g_light_actor = nullptr;
-
-void Check(bool ok, const char* what, const char* file, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%d: FAILED: %s\n", file, line, what);
-        ++g_failures;
-    }
-}
 
 void SubmitPrim(void* prim)
 {
@@ -1287,7 +1258,7 @@ void RunConformanceRow(const ConformanceRow& row)
             row.name, d1_vram.count, d1_vram.first_x, d1_vram.first_y, d1_vram.expected,
             d1_vram.actual, d1_cap.count, d1_cap.first_x, d1_cap.first_y, d1_cap.expected,
             d1_cap.actual, d4.count, d4.first_x, d4.first_y, d4.expected, d4.actual);
-        ++g_failures;
+        FAIL_CHECK("conformance rule mismatch");
     }
 }
 
@@ -1634,14 +1605,14 @@ void CheckTexFilterBand(const std::vector<unsigned char>& rgb, int cw, bool expe
     const auto poly = AnalyzeGreenBand(rgb, cw, 8 * 4, 8 * 4, 16 * 4, 16 * 4);
     const auto sprt = AnalyzeGreenBand(rgb, cw, 40 * 4, 8 * 4, 8 * 4, 8 * 4);
     const auto edge = AnalyzeGreenBand(rgb, cw, 64 * 4, 8 * 4, 8 * 4, 8 * 4);
-    CHECK(poly.red_leaks == 0 && sprt.red_leaks == 0 && edge.red_leaks == 0);
+    CHECK((poly.red_leaks == 0 && sprt.red_leaks == 0 && edge.red_leaks == 0));
     if (expect_blended)
     {
-        CHECK(poly.mid_greens > 0 && sprt.mid_greens > 0 && edge.mid_greens > 0);
+        CHECK((poly.mid_greens > 0 && sprt.mid_greens > 0 && edge.mid_greens > 0));
     }
     else
     {
-        CHECK(poly.mid_greens == 0 && sprt.mid_greens == 0 && edge.mid_greens == 0);
+        CHECK((poly.mid_greens == 0 && sprt.mid_greens == 0 && edge.mid_greens == 0));
     }
 }
 
@@ -1659,12 +1630,12 @@ void TestTextureFilterSelectors()
     CheckTexFilterBand(nearest, cw, false);
     CheckTexFilterBand(bilinear, cw, true);
     CheckTexFilterBand(sharp, cw, true);
-    CHECK(sharp != nearest && sharp != bilinear);
+    CHECK((sharp != nearest && sharp != bilinear));
     const auto aa_poly = AnalyzeGreenBand(pixel_aa, cw, 8 * 4, 8 * 4, 16 * 4, 16 * 4);
     const auto aa_sprt = AnalyzeGreenBand(pixel_aa, cw, 40 * 4, 8 * 4, 8 * 4, 8 * 4);
     const auto aa_edge = AnalyzeGreenBand(pixel_aa, cw, 64 * 4, 8 * 4, 8 * 4, 8 * 4);
-    CHECK(aa_poly.red_leaks == 0 && aa_sprt.red_leaks == 0 && aa_edge.red_leaks == 0);
-    CHECK(aa_poly.mid_greens > 0 && aa_sprt.mid_greens == 0 && aa_edge.mid_greens == 0);
+    CHECK((aa_poly.red_leaks == 0 && aa_sprt.red_leaks == 0 && aa_edge.red_leaks == 0));
+    CHECK((aa_poly.mid_greens > 0 && aa_sprt.mid_greens == 0 && aa_edge.mid_greens == 0));
 }
 
 std::array<PreciseVertex, 4> s_slope{};
@@ -1779,7 +1750,7 @@ void TestLayeredSlope()
         CHECK(additive == opaque);
         const auto lit = CaptureLitSlope(scale, true);
         const auto expected = CaptureLitSlope(scale, false);
-        CHECK(!lit.empty() && lit == expected);
+        CHECK((!lit.empty() && lit == expected));
     }
     SetPrecision(false);
     SetProjectionHooks({});
@@ -1805,7 +1776,7 @@ void TestSubpixelSlope()
         int width = 0;
         int height = 0;
         const auto image = CaptureFrameVec(width, height);
-        CHECK(width >= 44 * scale && height >= 24 * scale && !image.empty());
+        CHECK((width >= 44 * scale && height >= 24 * scale && !image.empty()));
         if (width < 44 * scale || height < 24 * scale || image.empty())
         {
             continue;
@@ -1918,8 +1889,8 @@ void TestOutputFilterSelectors()
 
     // Each output filter pass produces a distinct result.
     CHECK(out_nearest != out_bilinear);
-    CHECK(out_sharp != out_nearest && out_sharp != out_bilinear);
-    CHECK(out_bicubic != out_nearest && out_bicubic != out_bilinear && out_bicubic != out_sharp);
+    CHECK((out_sharp != out_nearest && out_sharp != out_bilinear));
+    CHECK((out_bicubic != out_nearest && out_bicubic != out_bilinear && out_bicubic != out_sharp));
 
     // Game-frame capture stays completely unfiltered across every output scaling filter.
     CHECK(game_nearest == base_game);
@@ -1979,14 +1950,14 @@ void TestPostFilterChainAndLazyMemory()
     platform::SetPostFilter(static_cast<int>(platform::PostFilter::Crt));
     const auto out_crt = CapturePresentVec(kOutW, kOutH);
     const std::uint64_t bytes_crt = platform::GetVideoStats().vram_used_bytes;
-    CHECK(out_crt != out_none && out_crt != out_fxaa);
+    CHECK((out_crt != out_none && out_crt != out_fxaa));
     CHECK(bytes_crt > bytes_off);
     CHECK(CaptureFrameVec(gw, gh) == base_game);
 
     platform::SetPostFilter(static_cast<int>(platform::PostFilter::FxaaCrt));
     const auto out_both = CapturePresentVec(kOutW, kOutH);
     const std::uint64_t bytes_both = platform::GetVideoStats().vram_used_bytes;
-    CHECK(out_both != out_none && out_both != out_fxaa && out_both != out_crt);
+    CHECK((out_both != out_none && out_both != out_fxaa && out_both != out_crt));
     CHECK(bytes_both > bytes_crt);
     CHECK(CaptureFrameVec(gw, gh) == base_game);
 
@@ -2049,12 +2020,12 @@ void CheckWidescreenFramePixels(const std::vector<unsigned char>& wide_rgb, int 
     const auto center_green = px_at(extra + 20, 110);
     const auto left_fade = px_at(4, 200);
     const auto right_fade = px_at((cw / scale) - 5, 200);
-    CHECK(left_red[0] > 120U && left_red[2] < 60U);
-    CHECK(right_blue[2] > 120U && right_blue[0] < 60U);
-    CHECK(center_green[1] > 120U && center_green[0] < 60U);
-    CHECK(left_fade[0] > 16U && left_fade[1] > 16U && left_fade[2] > 16U);
-    CHECK(right_fade[0] == left_fade[0] && right_fade[1] == left_fade[1] &&
-          right_fade[2] == left_fade[2]);
+    CHECK((left_red[0] > 120U && left_red[2] < 60U));
+    CHECK((right_blue[2] > 120U && right_blue[0] < 60U));
+    CHECK((center_green[1] > 120U && center_green[0] < 60U));
+    CHECK((left_fade[0] > 16U && left_fade[1] > 16U && left_fade[2] > 16U));
+    CHECK((right_fade[0] == left_fade[0] && right_fade[1] == left_fade[1] &&
+           right_fade[2] == left_fade[2]));
 }
 
 void RunModernRenderConformanceTests()
@@ -2069,23 +2040,8 @@ void RunModernRenderConformanceTests()
     TestPresentationPipeline();
 }
 
-int RunGPUConformanceTest()
+void RunGPUConformanceSuiteBody()
 {
-    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
-    platform::RegisterPostFilters();
-    platform::RegisterTextureUpscaler();
-    platform::SetHeadlessMode(true);
-    if (!InitPlatform() || platform::SoftwareRendering())
-    {
-        if (platform::SoftwareRendering())
-        {
-            platform::ShutdownPlatform();
-        }
-        std::fprintf(stderr, "gpu_conformance_test: skipping (no GPU backend available)\n");
-        constexpr int kSkipReturnCode = 77;
-        return kSkipReturnCode;
-    }
-
     ResetGraph(0);
 
     TestPolygonCornerSampling();
@@ -2110,17 +2066,38 @@ int RunGPUConformanceTest()
     TestGPUComputeUpscalersMatchCPU();
     TestGPUBusyCounters();
     RunModernRenderConformanceTests();
-    platform::ShutdownPlatform();
+}
 
-    if (g_failures != 0)
+int RunGPUConformanceTest()
+{
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+    platform::RegisterPostFilters();
+    platform::RegisterTextureUpscaler();
+    platform::SetHeadlessMode(true);
+    if (!InitPlatform() || platform::SoftwareRendering())
     {
-        std::fprintf(stderr, "gpu_conformance_test: %d failure(s)\n", g_failures);
-        return 1;
+        if (platform::SoftwareRendering())
+        {
+            platform::ShutdownPlatform();
+        }
+        std::fprintf(stderr, "gpu_conformance_test: skipping (no GPU backend available)\n");
+        constexpr int kSkipReturnCode = 77;
+        return kSkipReturnCode;
     }
-    return 0;
+
+    doctest::Context ctx;
+    ctx.addFilter("test-case", "gpu_conformance_test*");
+    const int rc = ctx.run();
+    platform::ShutdownPlatform();
+    return rc;
 }
 
 } // namespace psx::test
+
+TEST_CASE("gpu_conformance_test: ps1 rules, hw blend, lighting, and post")
+{
+    psx::test::RunGPUConformanceSuiteBody();
+}
 
 namespace
 {

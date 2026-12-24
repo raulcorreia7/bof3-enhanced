@@ -47,16 +47,6 @@ bool FeatureAllowed(const IFeature& feature, bool vanilla)
     return !vanilla || !feature.VanillaDisabled();
 }
 
-std::string PadColumn(std::string_view text, std::size_t width)
-{
-    std::string out(text);
-    if (out.size() < width)
-    {
-        out.append(width - out.size(), ' ');
-    }
-    return out;
-}
-
 constexpr FeatureModuleEntry kCompiledFeatures[] = {
     {"hud", false},
     {"input_display", true},
@@ -1183,55 +1173,6 @@ void CFeedbackFeature::SyncEnabledMask() noexcept
 std::span<const FeatureModuleEntry> CompiledFeatureCatalog() noexcept
 {
     return {kCompiledFeatures, kCompiledFeatureCount};
-}
-
-std::string FormatFeaturesMarkdown()
-{
-    constexpr std::size_t kCols = 3U;
-    constexpr std::array<std::string_view, kCols> kHeaders = {"feature", "default", "vanilla"};
-    std::array<std::size_t, kCols> widths{};
-    for (std::size_t c = 0U; c < kCols; ++c)
-    {
-        widths[c] = kHeaders[c].size();
-    }
-    const auto catalog = CompiledFeatureCatalog();
-    std::vector<std::array<std::string, kCols>> rows;
-    rows.reserve(catalog.size());
-    for (const FeatureModuleEntry& entry : catalog)
-    {
-        std::array<std::string, kCols> row = {
-            std::string(entry.name),
-            std::string("Off"),
-            std::string(entry.vanilla_off ? "Disabled" : "Diagnostic"),
-        };
-        for (std::size_t c = 0U; c < kCols; ++c)
-        {
-            widths[c] = std::max(widths[c], row[c].size());
-        }
-        rows.push_back(std::move(row));
-    }
-    auto format_line = [&](const auto& cols)
-    {
-        std::string line = "|";
-        for (std::size_t c = 0U; c < kCols; ++c)
-        {
-            line += " " + PadColumn(cols[c], widths[c]) + " |";
-        }
-        line += '\n';
-        return line;
-    };
-    std::string out = format_line(kHeaders);
-    std::array<std::string, kCols> sep{};
-    for (std::size_t c = 0U; c < kCols; ++c)
-    {
-        sep[c] = std::string(widths[c], '-');
-    }
-    out += format_line(sep);
-    for (const auto& row : rows)
-    {
-        out += format_line(row);
-    }
-    return out;
 }
 
 }

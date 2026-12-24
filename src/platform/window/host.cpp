@@ -1602,7 +1602,7 @@ void SleepPacedNs(std::int64_t sleep_ns) noexcept
     }
     // Single OS sleep up to a short spin tail avoids SDL_DelayPrecise's 1 ms hrtimer loop
     // (~10 wakeups/frame) while landing on the deadline with microsecond precision.
-    constexpr std::int64_t kSpinTailNs = 250'000;
+    constexpr std::int64_t kSpinTailNs = 1'000'000;
     const std::uint64_t deadline_ns = SDL_GetTicksNS() + static_cast<std::uint64_t>(sleep_ns);
     if (sleep_ns > kSpinTailNs)
     {
@@ -1857,6 +1857,7 @@ PacedPlan PacedLoop::BeginTick(unsigned speed, bool uncapped, bool allow_idle_pr
     if (uncapped)
     {
         m_clock.Reset();
+        m_next_present_tp = {};
         out.vblanks = mult;
         out.present = true;
         TracePlan(speed, true, out.vblanks, false, 0U, 0, false);
@@ -1986,14 +1987,14 @@ PacedPlan PacedLoop::PlanCappedTick(PacedPlan out, unsigned speed, unsigned mult
                                     std::int64_t dt_ns, bool allow_idle_present)
 {
     m_clock.SetSpeedRatio(1, 1);
-    // Allow a second catch-up tick so 20-30ms host frames preserve the console
-    // rate, while the batch cap bounds the burst delivered to the audio ring.
-    m_clock.SetMaxCatchupTicks(kPlanCatchupTicks);
     const std::int64_t vblank_ns = m_clock.VBlankDurationNs();
     const double console_hz = vblank_ns > 0 ? static_cast<double>(core::FrameClock::kNsPerSecond) /
                                                   static_cast<double>(vblank_ns)
                                             : core::kDefaultDisplayRefreshHz;
     const bool driver_vsync = IsDriverVsyncActive();
+    // Under driver VSync at 1x speed, limit catch-up to 1 tick so a single host jitter
+    // blip does not trigger a 2-VBlank burst that misses the next VBlank too.
+    m_clock.SetMaxCatchupTicks((speed == 1U && driver_vsync) ? 1U : kPlanCatchupTicks);
     const bool high_rate_present = ShouldPresentHighRate(allow_idle_present, m_decoupled_render);
     const bool will_idle_present =
         high_rate_present && m_display_hz > console_hz * core::kIdleInterpolationRefreshMargin;

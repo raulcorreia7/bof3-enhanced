@@ -8,7 +8,6 @@
 #include "game/emi.h"
 #include "game/hooks.h"
 
-#include "../suite.h"
 #include "base/endian.h"
 #include <sys/lz77.h>
 
@@ -20,10 +19,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <doctest.h>
 #include <map>
 #include <memory>
 #include <optional>
-#include <source_location>
 #include <span>
 #include <string>
 #include <string_view>
@@ -88,15 +87,6 @@ constexpr std::size_t kScratchChunkSize = 1024U;
 constexpr std::size_t kBenchIterations = 50U;
 constexpr std::size_t kMagicOffset = 8U;
 constexpr std::size_t kTocEntryBytes = 16U;
-
-void Check(bool ok, std::source_location where = std::source_location::current())
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "%s:%u failed\n", where.file_name(), where.line());
-        std::exit(1);
-    }
-}
 
 class MemoryDisc final : public psx::IDiscSource
 {
@@ -313,12 +303,12 @@ void RunRetailLz77(std::span<const std::uint8_t> packed, std::uint32_t dest_gues
     {
         std::memset(sp, 0, kScratchChunkSize);
         const std::size_t chunk = std::min<std::size_t>(kScratchChunkSize, packed.size() - offset);
-        Check(chunk > 0U);
+        CHECK(chunk > 0U);
         std::memcpy(sp, packed.data() + offset, chunk);
         offset += chunk;
         status = LZ77_DecodeStep();
     }
-    Check(status == 15);
+    CHECK(status == 15);
 }
 
 void TestLz77BitIdentical()
@@ -328,23 +318,23 @@ void TestLz77BitIdentical()
 
     std::vector<std::uint8_t> host_out(expected.size() + 64U, 0xAAU);
     std::size_t written = 0U;
-    Check(bof3::DecodeEmiLz77(packed, host_out.data(), host_out.size(), &written));
-    Check(written == expected.size());
-    Check(std::equal(expected.begin(), expected.end(), host_out.begin()));
+    CHECK(bof3::DecodeEmiLz77(packed, host_out.data(), host_out.size(), &written));
+    CHECK(written == expected.size());
+    CHECK(std::equal(expected.begin(), expected.end(), host_out.begin()));
 
     auto* retail_dest = static_cast<std::uint8_t*>(psx_host_ptr(kLz77RefDestAddr));
     std::memset(retail_dest, 0x55, expected.size() + 64U);
     RunRetailLz77(packed, kLz77RefDestAddr);
-    Check(std::memcmp(retail_dest, host_out.data(), expected.size()) == 0);
+    CHECK(std::memcmp(retail_dest, host_out.data(), expected.size()) == 0);
 
     // Malformed cases must fail cleanly without overflowing.
     std::vector<std::uint8_t> bad_marker = packed;
     bad_marker[LZ77_MARKER_OFFSET] = 0xFEU;
-    Check(!bof3::DecodeEmiLz77(bad_marker, host_out.data(), host_out.size()));
-    Check(!bof3::DecodeEmiLz77(packed, host_out.data(), expected.size() - 1U));
+    CHECK(!bof3::DecodeEmiLz77(bad_marker, host_out.data(), host_out.size()));
+    CHECK(!bof3::DecodeEmiLz77(packed, host_out.data(), expected.size() - 1U));
     std::vector<std::uint8_t> no_end(packed.begin(), packed.end() - 1);
-    Check(!bof3::DecodeEmiLz77(no_end, host_out.data(), host_out.size()));
-    Check(!bof3::DecodeEmiLz77(std::span<const std::uint8_t>{packed.data(), 4U}, host_out.data(),
+    CHECK(!bof3::DecodeEmiLz77(no_end, host_out.data(), host_out.size()));
+    CHECK(!bof3::DecodeEmiLz77(std::span<const std::uint8_t>{packed.data(), 4U}, host_out.data(),
                                host_out.size()));
 }
 
@@ -370,23 +360,23 @@ int RecordOverlayCall(std::uint32_t load_arg, std::uint32_t /*first_word*/,
 void VerifyFastEmiCacheLifecycle()
 {
     auto stats = bof3::GetFastEmiStats();
-    Check(stats.loads == 1U && stats.cache_misses == 2U && stats.cache_hits == 0U &&
-          stats.lz77_decodes == 2U);
-    Check(Port_FastEmiArchiveLoad(0U) == 1);
+    CHECK((stats.loads == 1U && stats.cache_misses == 2U && stats.cache_hits == 0U &&
+           stats.lz77_decodes == 2U));
+    CHECK(Port_FastEmiArchiveLoad(0U) == 1);
     stats = bof3::GetFastEmiStats();
-    Check(stats.cache_hits == 2U && stats.lz77_decodes == 2U);
+    CHECK((stats.cache_hits == 2U && stats.lz77_decodes == 2U));
     psx::BumpDiscAssetEpoch();
-    Check(Port_FastEmiArchiveLoad(0U) == 1);
+    CHECK(Port_FastEmiArchiveLoad(0U) == 1);
     stats = bof3::GetFastEmiStats();
-    Check(stats.cache_misses == 4U && stats.lz77_decodes == 4U);
+    CHECK((stats.cache_misses == 4U && stats.lz77_decodes == 4U));
     bof3::InvalidateFastEmiCache();
-    Check(Port_FastEmiArchiveLoad(0U) == 1);
+    CHECK(Port_FastEmiArchiveLoad(0U) == 1);
     stats = bof3::GetFastEmiStats();
-    Check(stats.cache_misses == 6U && stats.lz77_decodes == 6U);
+    CHECK((stats.cache_misses == 6U && stats.lz77_decodes == 6U));
     psx::SetAssetCacheEnabled(false);
-    Check(Port_FastEmiArchiveLoad(0U) == 1);
+    CHECK(Port_FastEmiArchiveLoad(0U) == 1);
     stats = bof3::GetFastEmiStats();
-    Check(stats.cache_hits == 2U && stats.lz77_decodes == 8U);
+    CHECK((stats.cache_hits == 2U && stats.lz77_decodes == 8U));
 }
 
 void TestDirectHostEmiAndCache(MemoryDisc& disc)
@@ -421,53 +411,53 @@ void TestDirectHostEmiAndCache(MemoryDisc& disc)
     psx::SetDeterministicMode(false);
     g_EmiStreamMode = 0U;
     g_EmiStreamFlags = 0U;
-    Check(Port_FastEmiArchiveLoad(0U) == 1);
+    CHECK(Port_FastEmiArchiveLoad(0U) == 1);
     bof3::HookSystem::ClearEmiLoadEntry();
-    Check(s_overlay_hook_calls == 2 && s_first_bytes_left == kCopyPayloadSize &&
-          s_last_bytes_left <= psx::kSectorSize);
-    Check(core::ReadLe32(g_EmiStream.bytes + kOffRequestedSlot) == 0U && g_EmiStreamMode == 1U &&
-          g_EmiStream.bytes[kOffState] == 3U && g_EmiStream.bytes[kOffCdState] == kCdStateIdle &&
-          g_EmiStreamFlags == 0U && g_EmiStream.bytes[kOffReadStatus] == 0U &&
-          g_EmiStream.bytes[kOffVabUploadBusy] == 0U);
-    Check(g_EmiUploadRect.w == 0x20 && g_EmiUploadRect.h == 0x20 && g_EmiVRAMEntryCount == 2U &&
-          g_EmiVRAMRow == 1U && g_EmiVRAMStep == 0U);
-    Check(std::memcmp(psx_host_ptr(kCopyDestAddr), copy_data.data(), copy_data.size()) == 0 &&
-          std::memcmp(psx_host_ptr(kPackedDestAddr), packed_expected.data(),
-                      packed_expected.size()) == 0 &&
-          std::memcmp(psx_host_ptr(kQueuedDestAddr), packed_expected.data(),
-                      packed_expected.size()) == 0);
+    CHECK((s_overlay_hook_calls == 2 && s_first_bytes_left == kCopyPayloadSize &&
+           s_last_bytes_left <= psx::kSectorSize));
+    CHECK((core::ReadLe32(g_EmiStream.bytes + kOffRequestedSlot) == 0U && g_EmiStreamMode == 1U &&
+           g_EmiStream.bytes[kOffState] == 3U && g_EmiStream.bytes[kOffCdState] == kCdStateIdle &&
+           g_EmiStreamFlags == 0U && g_EmiStream.bytes[kOffReadStatus] == 0U &&
+           g_EmiStream.bytes[kOffVabUploadBusy] == 0U));
+    CHECK((g_EmiUploadRect.w == 0x20 && g_EmiUploadRect.h == 0x20 && g_EmiVRAMEntryCount == 2U &&
+           g_EmiVRAMRow == 1U && g_EmiVRAMStep == 0U));
+    CHECK((std::memcmp(psx_host_ptr(kCopyDestAddr), copy_data.data(), copy_data.size()) == 0 &&
+           std::memcmp(psx_host_ptr(kPackedDestAddr), packed_expected.data(),
+                       packed_expected.size()) == 0 &&
+           std::memcmp(psx_host_ptr(kQueuedDestAddr), packed_expected.data(),
+                       packed_expected.size()) == 0));
     VerifyFastEmiCacheLifecycle();
 }
 
 void TestFallbacks(MemoryDisc& disc)
 {
     psx::SetFastCdLoad(false);
-    Check(Port_FastEmiArchiveLoad(0U) == 0);
+    CHECK(Port_FastEmiArchiveLoad(0U) == 0);
     psx::SetFastCdLoad(true);
 
     bof3::HookSystem::SetVanillaMode(true);
-    Check(Port_FastEmiArchiveLoad(0U) == 0);
+    CHECK(Port_FastEmiArchiveLoad(0U) == 0);
     bof3::HookSystem::SetVanillaMode(false);
 
     psx::SetDeterministicMode(true);
-    Check(Port_FastEmiArchiveLoad(0U) == 0);
+    CHECK(Port_FastEmiArchiveLoad(0U) == 0);
     psx::SetDeterministicMode(false);
 
     g_EmiStreamMode = 2U;
     g_SndXA.bytes[kOffXaServiceState] = 1U; // SND_XA_STATE_SEEK
-    Check(Port_FastEmiArchiveLoad(0U) == 0);
+    CHECK(Port_FastEmiArchiveLoad(0U) == 0);
     g_SndXA.bytes[kOffXaServiceState] = 0U; // SND_XA_STATE_IDLE
-    Check(Port_FastEmiArchiveLoad(0U) == 1);
+    CHECK(Port_FastEmiArchiveLoad(0U) == 1);
     g_EmiStreamMode = 0U;
 
-    Check(Port_FastEmiArchiveLoad(EMI_SLOT_COUNT) == 0);
+    CHECK(Port_FastEmiArchiveLoad(EMI_SLOT_COUNT) == 0);
 
     // Invalid magic tag.
     const std::array<EmiBuildEntry, 1> bad_magic_entries = {{
         {EMI_ENTRY_COPY, kCopyDestAddr, 0U, std::vector<std::uint8_t>(64U, 1U)},
     }};
     WriteArchiveToDisc(disc, g_EmiSlotLbas[1], "BAD_TAG!", bad_magic_entries);
-    Check(Port_FastEmiArchiveLoad(1U) == 0);
+    CHECK(Port_FastEmiArchiveLoad(1U) == 0);
 
     // Unknown entry type.
     const std::array<EmiBuildEntry, 1> unknown_type_entries = {{
@@ -475,7 +465,7 @@ void TestFallbacks(MemoryDisc& disc)
     }};
     WriteArchiveToDisc(disc, g_EmiSlotLbas[2], std::string_view(g_EmiHeaderTag, EMI_MAGIC_SIZE),
                        unknown_type_entries);
-    Check(Port_FastEmiArchiveLoad(2U) == 0);
+    CHECK(Port_FastEmiArchiveLoad(2U) == 0);
 }
 
 void TestFastLoadThrottleFix(psx::Console& console)
@@ -485,10 +475,10 @@ void TestFastLoadThrottleFix(psx::Console& console)
     console.events.SetPendingVBlanks(4);
     std::vector<std::uint32_t> dest(
         psx::CdDrive::kFastLoadSectorsPerFrame * (psx::kSectorSize / 4U), 0U);
-    Check(console.cd.ReadSectors(static_cast<int>(psx::CdDrive::kFastLoadSectorsPerFrame),
+    CHECK(console.cd.ReadSectors(static_cast<int>(psx::CdDrive::kFastLoadSectorsPerFrame),
                                  dest.data(), CdlModeSpeed) == 1);
     psx::DeliverCdSectors();
-    Check(console.cd.ReadSync(nullptr) == 0);
+    CHECK(console.cd.ReadSync(nullptr) == 0);
 }
 
 long long MeasureHostEmiUs(bool use_cache)
@@ -501,12 +491,12 @@ long long MeasureHostEmiUs(bool use_cache)
     if (use_cache)
     {
         bof3::InvalidateFastEmiCache();
-        Check(Port_FastEmiArchiveLoad(3U) == 1);
+        CHECK(Port_FastEmiArchiveLoad(3U) == 1);
     }
     const auto t0 = std::chrono::steady_clock::now();
     for (std::size_t i = 0U; i < kBenchIterations; ++i)
     {
-        Check(Port_FastEmiArchiveLoad(3U) == 1);
+        CHECK(Port_FastEmiArchiveLoad(3U) == 1);
     }
     return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() -
                                                                  t0)
@@ -525,7 +515,7 @@ void BenchmarkEmiLoad(MemoryDisc& disc)
                        entries);
     const long long fast_us = MeasureHostEmiUs(false);
     const long long cached_us = MeasureHostEmiUs(true);
-    Check(psx::AttachDisc(disc));
+    CHECK(psx::AttachDisc(disc));
     psx::SetFastCdLoad(false);
     g_EmiStreamMode = 0U;
     g_EmiStreamFlags = 0U;
@@ -548,25 +538,22 @@ void BenchmarkEmiLoad(MemoryDisc& disc)
                 static_cast<long long>(retail_us), static_cast<unsigned long long>(retail_vblanks),
                 static_cast<double>(fast_us) / static_cast<double>(kBenchIterations),
                 static_cast<double>(cached_us) / static_cast<double>(kBenchIterations));
-    Check(g_EmiStream.bytes[kOffState] == 3U);
+    CHECK(g_EmiStream.bytes[kOffState] == 3U);
 }
 
 } // namespace
 
-namespace
-{
-int RunTest(int /*argc*/, char** /*argv*/)
+TEST_CASE("disc_catalog_test")
 {
     static_assert(bof3::kDiscCatalog.size() == EMI_SLOT_COUNT);
     for (std::size_t slot = 0; slot < bof3::kDiscCatalog.size(); ++slot)
     {
         const auto& file = bof3::kDiscCatalog[slot];
+        INFO("slot ", slot, " (", file.path, ")");
+        CHECK(file.lba == g_EmiSlotLbas[slot]);
         if (file.lba != g_EmiSlotLbas[slot])
         {
-            std::fprintf(stderr, "slot %zu (%.*s): catalog LBA %u, native LBA %u\n", slot,
-                         static_cast<int>(file.path.size()), file.path.data(), file.lba,
-                         g_EmiSlotLbas[slot]);
-            return 1;
+            return;
         }
     }
 
@@ -574,7 +561,13 @@ int RunTest(int /*argc*/, char** /*argv*/)
     console->Init();
     psx::SetActiveConsole(console.get());
     MemoryDisc disc;
-    Check(psx::AttachDisc(disc));
+    const bool attached = psx::AttachDisc(disc);
+    CHECK(attached);
+    if (!attached)
+    {
+        psx::SetActiveConsole(nullptr);
+        return;
+    }
 
     TestLz77BitIdentical();
     TestDirectHostEmiAndCache(disc);
@@ -584,9 +577,4 @@ int RunTest(int /*argc*/, char** /*argv*/)
 
     psx::DetachDisc();
     psx::SetActiveConsole(nullptr);
-    return 0;
 }
-
-const test_suite::Entry kEntry{"disc_catalog_test", RunTest};
-
-} // namespace

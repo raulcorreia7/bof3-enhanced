@@ -23,7 +23,6 @@ extern "C"
 
     int CheatReadVictory(VictoryState* out);
     void CheatSetRewards(uint32_t exp, int32_t zenny);
-    int GrantVictoryConsumable(uint8_t item_id);
 
 #ifdef __cplusplus
 }

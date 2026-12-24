@@ -20,6 +20,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <doctest.h>
 #include <filesystem>
 #include <limits>
 #include <memory>
@@ -40,19 +41,6 @@ using runtime::State;
 using runtime::StateName;
 using runtime::ToastKind;
 
-int s_failures = 0;
-
-void Check(bool ok, int line)
-{
-    if (!ok)
-    {
-        std::fprintf(stderr, "achievements_probe_test failed at line %d\n", line);
-        ++s_failures;
-    }
-}
-
-#define CHECK(expr) Check((expr), __LINE__)
-
 void CheckAreaReads()
 {
     constexpr auto kArea = 1326848U;
@@ -60,9 +48,9 @@ void CheckAreaReads()
     const auto read = []() -> std::uint16_t { return kValue; };
     std::array<std::uint8_t, 2> data{};
     constexpr std::array<std::uint8_t, 2> kExpected{52, 18};
-    CHECK(runtime::ReadArea(read, kArea, data) == 2U && data == kExpected);
+    CHECK((runtime::ReadArea(read, kArea, data) == 2U && data == kExpected));
     auto one = std::span(data).first(1);
-    CHECK(runtime::ReadArea(read, kArea + 1U, one) == 1U && one[0] == kExpected[1]);
+    CHECK((runtime::ReadArea(read, kArea + 1U, one) == 1U && one[0] == kExpected[1]));
     CHECK(runtime::ReadArea(read, kArea + 1U, data) == 0U);
     CHECK(runtime::ReadArea(read, kArea - 1U, data) == 0U);
     CHECK(runtime::ReadArea(nullptr, kArea, data) == 0U);
@@ -224,7 +212,7 @@ void CheckToasts(Probe& probe, const std::string& secret_token)
     probe.Configure({.enabled = true, .hardcore = false, .notifications = false, .username = "P"});
     probe.Login("", secret_token, false);
     const auto err_toasts = probe.TakePendingToasts();
-    CHECK(err_toasts.size() == 1U && err_toasts.front().kind == ToastKind::Error);
+    CHECK((err_toasts.size() == 1U && err_toasts.front().kind == ToastKind::Error));
 }
 
 void CheckAsyncTransportAndToasts()
@@ -300,27 +288,25 @@ int CheckDiscHash()
 #endif
 } // namespace
 
-namespace
+TEST_CASE(
+    "achievements_memory_test: area reads, ram peek, fsm, hardcore, credentials, and transport")
 {
-int RunTest(int argc, char** /*argv*/)
-{
-    if (argc == 1)
-    {
-        CheckAreaReads();
-        CheckFullRamPeek();
-        CheckFsmTransitions();
-        CheckHardcoreGate();
-        CheckCredentialsStore();
-        CheckAsyncTransportAndToasts();
-        return s_failures == 0 ? 0 : 1;
-    }
-#ifdef ENHANCED_RETROACHIEVEMENTS
-    return CheckDiscHash();
-#else
-    return 77;
-#endif
+    CheckAreaReads();
+    CheckFullRamPeek();
+    CheckFsmTransitions();
+    CheckHardcoreGate();
+    CheckCredentialsStore();
+    CheckAsyncTransportAndToasts();
 }
 
-const test_suite::Entry kEntry{"achievements_probe_test", RunTest};
+#ifdef ENHANCED_RETROACHIEVEMENTS
+namespace
+{
+int RunDiscHashTest(int /*argc*/, char** /*argv*/)
+{
+    return CheckDiscHash();
+}
 
+const test_suite::Entry kDiscEntry{"achievements_disc_test", RunDiscHashTest};
 } // namespace
+#endif

@@ -84,8 +84,8 @@ MakeDistribution(const std::vector<std::uint32_t>& values) noexcept
     return out;
 }
 
-void FillInteractionTimeDistributions(const std::vector<InteractionRecord>& records,
-                                      InteractionSummary& summary) noexcept
+void FillInteractionDistributions(const std::vector<InteractionRecord>& records,
+                                  InteractionSummary& summary) noexcept
 {
     std::vector<std::uint32_t> values;
     values.reserve(records.size());
@@ -107,23 +107,6 @@ void FillInteractionTimeDistributions(const std::vector<InteractionRecord>& reco
          summary.simulation_us);
     fill([](const InteractionRecord& record) { return record.present_wait_us; },
          summary.present_wait_us);
-}
-
-void FillInteractionFrameDistributions(const std::vector<InteractionRecord>& records,
-                                       InteractionSummary& summary) noexcept
-{
-    std::vector<std::uint32_t> values;
-    values.reserve(records.size());
-    const auto fill = [&](const auto& getter, InteractionDistribution& out) noexcept
-    {
-        values.clear();
-        for (const InteractionRecord& record : records)
-        {
-            values.push_back(getter(record));
-        }
-        std::ranges::sort(values);
-        out = MakeDistribution(values);
-    };
     fill([](const InteractionRecord& record) { return record.total_frames; }, summary.total_frames);
     fill([](const InteractionRecord& record) { return record.tick_wait_frames; },
          summary.tick_wait_frames);
@@ -794,8 +777,7 @@ InteractionSummary Metrics::ComputeInteractionSummaryImpl(std::size_t max_record
     {
         return summary;
     }
-    FillInteractionTimeDistributions(records, summary);
-    FillInteractionFrameDistributions(records, summary);
+    FillInteractionDistributions(records, summary);
     return summary;
 }
 

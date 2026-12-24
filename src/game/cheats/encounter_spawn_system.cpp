@@ -1223,7 +1223,9 @@ sc::DirectorBattleSample BuildDirectorSample(int result) noexcept
             continue;
         }
         ++alive_or_total;
-        if (chr.hp <= 0 || (chr.status & STATUS_KO) != 0)
+        const bool dragon_pending_revert =
+            (g_Game.members[i].u.turn.action_flags.value & BATTLER_ACTION_DRAGON_FORM) != 0U;
+        if (!dragon_pending_revert && (chr.hp <= 0 || (chr.status & STATUS_KO) != 0))
         {
             ++ko_count;
             continue;

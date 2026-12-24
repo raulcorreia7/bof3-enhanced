@@ -1238,16 +1238,6 @@ UINode ScrollView(std::vector<UINode> children, float scroll_y, float gap)
     return n;
 }
 
-UINode Panel(std::vector<UINode> children, Insets pad, float gap)
-{
-    UINode n{};
-    n.kind = NodeKind::Panel;
-    n.style.padding = pad;
-    n.style.gap = gap;
-    n.children = std::move(children);
-    return n;
-}
-
 UINode Card(std::string title, std::string subtitle, std::vector<UINode> children, Tone tone)
 {
     UINode n{};
@@ -1258,18 +1248,6 @@ UINode Card(std::string title, std::string subtitle, std::vector<UINode> childre
     n.style.padding = Insets::All(kDefaultCardPadPx);
     n.style.gap = kDefaultCardGapPx;
     n.children = std::move(children);
-    return n;
-}
-
-UINode Banner(std::string title, std::string subtitle, std::string sprite_name, Tone tone)
-{
-    UINode n{};
-    n.kind = NodeKind::Banner;
-    n.text = std::move(title);
-    n.subtitle = std::move(subtitle);
-    n.sprite_name = std::move(sprite_name);
-    n.tone = tone;
-    n.style.padding = Insets::All(kDefaultCardPadPx);
     return n;
 }
 
@@ -1300,54 +1278,6 @@ UINode Image(std::string sprite_name, ImageFit fit, float aspect_ratio)
     n.sprite_name = std::move(sprite_name);
     n.image_fit = fit;
     n.style.aspect_ratio = aspect_ratio;
-    return n;
-}
-
-UINode ProgressBar(float fraction, std::string label, Tone tone, bool indeterminate)
-{
-    UINode n{};
-    n.kind = NodeKind::ProgressBar;
-    n.value = fraction;
-    n.text = std::move(label);
-    n.tone = tone;
-    n.indeterminate = indeterminate;
-    return n;
-}
-
-UINode Button(std::string label, std::string action_id, Tone tone, bool focused)
-{
-    UINode n{};
-    n.kind = NodeKind::Button;
-    n.text = std::move(label);
-    n.action_id = std::move(action_id);
-    n.tone = tone;
-    n.focused = focused;
-    return n;
-}
-
-UINode TabStrip(std::vector<std::string> tabs, int active_tab)
-{
-    UINode n{};
-    n.kind = NodeKind::TabStrip;
-    n.tabs = std::move(tabs);
-    n.active_tab = active_tab;
-    return n;
-}
-
-UINode Divider(float thickness)
-{
-    UINode n{};
-    n.kind = NodeKind::Divider;
-    n.value = thickness;
-    return n;
-}
-
-UINode Spacer(float size, float flex_grow)
-{
-    UINode n{};
-    n.kind = NodeKind::Spacer;
-    n.value = size;
-    n.style.flex_grow = flex_grow;
     return n;
 }
 

@@ -449,10 +449,11 @@ SDL_Rect ApplyPresentShake(const PresentSourceSpec& src, SDL_Rect& src_rect,
         src_rect.x = shifted_src_x;
         shake_dx += consumed_dx;
     }
+    const float disp_h_f = static_cast<float>(std::max(1, src.disp_h));
     const int shake_px_x =
         static_cast<int>(std::lround(shake_dx * (static_cast<float>(dst_base.w) / disp_w_f)));
     const int shake_px_y =
-        static_cast<int>(std::lround(shake_dy * (static_cast<float>(dst_base.h) / 240.0F)));
+        static_cast<int>(std::lround(shake_dy * (static_cast<float>(dst_base.h) / disp_h_f)));
     return {dst_base.x + shake_px_x, dst_base.y + shake_px_y, dst_base.w, dst_base.h};
 }
 

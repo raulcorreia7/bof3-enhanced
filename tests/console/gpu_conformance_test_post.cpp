@@ -46,7 +46,7 @@ void TestDaylight()
     const auto night = RenderDaylightScene(4, 0, SceneRoad);
     const auto golden = RenderDaylightScene(7, 0, SceneRoad);
     CHECK(noon != night);
-    CHECK(golden != noon && golden != night);
+    CHECK((golden != noon && golden != night));
     CHECK(RenderDaylightScene(5, 2250, SceneRoad) == noon);
     CHECK(RenderDaylightScene(5, 6750, SceneRoad, 2250U,
                               SceneEnvFlagHasClock | SceneEnvFlagPaused) == noon);
@@ -210,8 +210,8 @@ void TestFractionalMotionModes()
         const auto a50 = CaptureFrameVec(w, h);
         platform::SetMotionInterpolationAlpha(0.5F);
         const auto a75 = CaptureFrameVec(w, h);
-        CHECK(!a0.empty() && !a25.empty() && !a50.empty() && !a75.empty());
-        CHECK(a25 != a0 && a25 != a50 && a75 != a50 && a75 != a25);
+        CHECK((!a0.empty() && !a25.empty() && !a50.empty() && !a75.empty()));
+        CHECK((a25 != a0 && a25 != a50 && a75 != a50 && a75 != a25));
         // On a 60 Hz cadence (va == 0.0), dt == 1 must stay at the endpoint without backward jumps.
         platform::SetMotionInterpolationAlpha(0.0F);
         DrawScrollingPage(0, 10, false, 24, 0, true);
@@ -221,7 +221,7 @@ void TestFractionalMotionModes()
         const auto hold1 = CaptureFrameVec(w, h);
         ConsumeOneVBlank();
         const auto mid = CaptureFrameVec(w, h);
-        CHECK(hold0 == hold1 && mid != hold0);
+        CHECK((hold0 == hold1 && mid != hold0));
         platform::SetMotionInterpolationMode(0);
         platform::SetMotionInterpolationAlpha(0.0F);
     }
@@ -579,7 +579,7 @@ void TestMotionDirectionReversal()
         {
             platform::SetMotionInterpolationAlpha(0.5F, true);
             const auto q25 = CaptureFrameVec(w, h);
-            CHECK(w == 320 * 4 && h == 240 * 4 && !q25.empty());
+            CHECK((w == 320 * 4 && h == 240 * 4 && !q25.empty()));
             if (w == 320 * 4 && h == 240 * 4 && !q25.empty())
             {
                 const auto px = [&](int x) { return GridIdx((x * 4) + 2, (12 * 4) + 2, w) * 3U; };
@@ -591,7 +591,7 @@ void TestMotionDirectionReversal()
         ConsumeOneVBlank();
         platform::SetMotionInterpolationAlpha(0.0F, true);
         const auto mid = CaptureFrameVec(w, h);
-        CHECK(w == 320 * 4 && h == 240 * 4 && !mid.empty());
+        CHECK((w == 320 * 4 && h == 240 * 4 && !mid.empty()));
         if (w == 320 * 4 && h == 240 * 4 && !mid.empty())
         {
             const auto px = [&](int x) { return GridIdx((x * 4) + 2, (12 * 4) + 2, w) * 3U; };
@@ -631,7 +631,7 @@ void TestFixed60HzCadenceLocksAlpha()
         ConsumeOneVBlank();
         platform::SetMotionInterpolationAlpha(0.0F, false);
         const auto midpoint = CaptureFrameVec(w, h);
-        CHECK(!midpoint.empty() && midpoint != endpoint);
+        CHECK((!midpoint.empty() && midpoint != endpoint));
         for (const float va : {0.25F, 0.5F, 0.75F, 0.99F})
         {
             platform::SetMotionInterpolationAlpha(va, false);
@@ -695,7 +695,7 @@ void TestSubpixelOrthographicUvMatchesInteger()
     }
     const auto integer_frame = RenderStripedQuadAtDepth(stripes, kScale, 0.0F);
     const auto subpixel_ortho = RenderStripedQuadAtDepth(stripes, kScale, -1.0F);
-    CHECK(!integer_frame.empty() && subpixel_ortho == integer_frame);
+    CHECK((!integer_frame.empty() && subpixel_ortho == integer_frame));
     platform::SetInternalResolution(1U);
 }
 
@@ -728,7 +728,7 @@ void CheckPgxpCPUOverwriteAndClamp(POLY_F4* f4)
                                reinterpret_cast<int32_t*>(&clamped->x1),
                                reinterpret_cast<int32_t*>(&clamped->x2),
                                reinterpret_cast<int32_t*>(&clamped->x3), &p, &flag);
-    CHECK(clamped->x0 == -1024 && clamped->x2 == -1024);
+    CHECK((clamped->x0 == -1024 && clamped->x2 == -1024));
     Draw_SetAreaStart(0, 0);
     Draw_SetAreaEnd(1023, 511);
     Draw_SetOffset(512, 0);
@@ -847,13 +847,13 @@ void TestWideBypassClipSemiTransMargins()
     int w = 0;
     int h = 0;
     const auto frame_a = CaptureFrameVec(w, h);
-    CHECK(w == kFullW && h == kHeight && !frame_a.empty());
+    CHECK((w == kFullW && h == kHeight && !frame_a.empty()));
     if (w == kFullW && h == kHeight && !frame_a.empty())
     {
         for (const int x : {10, kExtra + 160, kExtra + 319, kFullW - 10})
         {
             const auto idx = GridIdx(x, 120, w) * 3U;
-            CHECK(frame_a[idx] > 60U && frame_a[idx + 1U] < 16U && frame_a[idx + 2U] > 60U);
+            CHECK((frame_a[idx] > 60U && frame_a[idx + 1U] < 16U && frame_a[idx + 2U] > 60U));
         }
     }
     platform::DefaultVideo().SetViewportClip(false);
@@ -861,13 +861,13 @@ void TestWideBypassClipSemiTransMargins()
     platform::DefaultVideo().SetViewportClip(true);
     EmitFlatQuad(-kExtra, 320 + kExtra, 0, 239, 198U, 0U, 0U, true);
     const auto frame_b = CaptureFrameVec(w, h);
-    CHECK(w == kFullW && h == kHeight && !frame_b.empty());
+    CHECK((w == kFullW && h == kHeight && !frame_b.empty()));
     if (w == kFullW && h == kHeight && !frame_b.empty())
     {
         for (const int x : {10, kExtra + 160, kFullW - 10})
         {
             const auto idx = GridIdx(x, 120, w) * 3U;
-            CHECK(frame_b[idx] > 60U && frame_b[idx + 1U] > 60U && frame_b[idx + 2U] < 16U);
+            CHECK((frame_b[idx] > 60U && frame_b[idx + 1U] > 60U && frame_b[idx + 2U] < 16U));
         }
     }
     platform::DefaultVideo().SetViewportClip(false);
@@ -924,7 +924,7 @@ void TestNamedModelCullShiftNoWarp()
     ConsumeOneVBlank();
     ConsumeOneVBlank();
     const auto mid = CaptureFrameVec(w, h);
-    CHECK(w == 320 && h == kPageHeight && !mid.empty());
+    CHECK((w == 320 && h == kPageHeight && !mid.empty()));
     if (w == 320 && h == kPageHeight && !mid.empty())
     {
         CHECK(mid[GridIdx(75, 48, w) * 3U] == 0U);
@@ -1132,7 +1132,7 @@ void TestFluidCameraRotationBackfill()
     // At dt=1, pending_alpha=0.0 must hold alpha=0.0 (not flash cam1 at alpha=1.0).
     platform::SetMotionInterpolationAlpha(0.0F, true);
     const auto q0 = CaptureFrameVec(w, h);
-    CHECK(w == 320 * kScale && h == kPageHeight * kScale && !q0.empty());
+    CHECK((w == 320 * kScale && h == kPageHeight * kScale && !q0.empty()));
     if (w == 320 * kScale && h == kPageHeight * kScale && !q0.empty())
     {
         CHECK(q0[(GridIdx((259 * kScale) + 2, (115 * kScale) + 2, w) * 3U) + 1U] == 255U);
@@ -1141,7 +1141,7 @@ void TestFluidCameraRotationBackfill()
     platform::SetMotionInterpolationAlpha(0.5F, true);
     const auto q25 = CaptureFrameVec(w, h);
     SaveMotionPpmIfRequested("motion_se3_rotation_q25", w, h, q25);
-    CHECK(w == 320 * kScale && h == kPageHeight * kScale && !q25.empty());
+    CHECK((w == 320 * kScale && h == kPageHeight * kScale && !q25.empty()));
     if (w == 320 * kScale && h == kPageHeight * kScale && !q25.empty())
     {
         // Under PsyQ Z-axis yaw=0->128 (alpha=0.25), quad spans y~[112,136] vs cam1 y~[127,151].
@@ -1179,7 +1179,7 @@ void TestPreProjectionPerspectiveMidpoint()
     platform::SetMotionInterpolationAlpha(0.0F, true);
     const auto mid = CaptureFrameVec(w, h);
     SaveMotionPpmIfRequested("motion_preproj_persp_mid", w, h, mid);
-    CHECK(w == 320 * kScale && h == kPageHeight * kScale && !mid.empty());
+    CHECK((w == 320 * kScale && h == kPageHeight * kScale && !mid.empty()));
     if (w == 320 * kScale && h == kPageHeight * kScale && !mid.empty())
     {
         // True 3D midpoint Z=400 -> [166.25, 178.75]; naive 2D midpoint overhangs to x=185.0.
@@ -1222,7 +1222,7 @@ void TestDiscontinuityEpochSuppressesCutBlend()
     platform::SetMotionInterpolationAlpha(0.5F, true);
     const auto cut = CaptureFrameVec(w, h);
     SaveMotionPpmIfRequested("motion_epoch_hard_cut", w, h, cut);
-    CHECK(w == 320 * kScale && h == kPageHeight * kScale && !cut.empty());
+    CHECK((w == 320 * kScale && h == kPageHeight * kScale && !cut.empty()));
     if (w == 320 * kScale && h == kPageHeight * kScale && !cut.empty())
     {
         // At cut boundary (epoch 1 -> 2), red frame-0 quad must NOT leak and midpoint x=160 stays
@@ -1284,7 +1284,7 @@ void TestOverlayHUDStaysCrispDuringMotion()
     platform::SetMotionInterpolationAlpha(0.5F, true);
     const auto q25 = CaptureFrameVec(w, h);
     SaveMotionPpmIfRequested("motion_hud_crisp_q25", w, h, q25);
-    CHECK(w == 320 * kScale && h == kPageHeight * kScale && !q25.empty());
+    CHECK((w == 320 * kScale && h == kPageHeight * kScale && !q25.empty()));
     if (w == 320 * kScale && h == kPageHeight * kScale && !q25.empty())
     {
         // HUD quad stays locked at [200, 224) across every fractional alpha.
@@ -1324,13 +1324,13 @@ void CheckWidescreenUltraWings(int height, int max_extra, int presented_w)
     EmitSolidTile(-kExtra32x9, 0, kW32x9, height, 0U, 180U, 220U);
     DrawSync(0);
     const auto wide_32x9 = CaptureFrameVec(cw, ch);
-    CHECK(cw == kW32x9 && ch == height && !wide_32x9.empty());
+    CHECK((cw == kW32x9 && ch == height && !wide_32x9.empty()));
     if (cw == kW32x9 && ch == height && !wide_32x9.empty())
     {
         const auto left_px = SampleRgbPixel(wide_32x9, cw, 0, 120);
         const auto right_px = SampleRgbPixel(wide_32x9, cw, cw - 1, 120);
-        CHECK(left_px[1] > 140U && left_px[2] > 180U && left_px[0] < 32U);
-        CHECK(right_px[1] > 140U && right_px[2] > 180U && right_px[0] < 32U);
+        CHECK((left_px[1] > 140U && left_px[2] > 180U && left_px[0] < 32U));
+        CHECK((right_px[1] > 140U && right_px[2] > 180U && right_px[0] < 32U));
     }
 
     constexpr int kMaxRenderW = 320 + (2 * psx::kMaxWidescreenRenderExtraCols);
@@ -1338,12 +1338,12 @@ void CheckWidescreenUltraWings(int height, int max_extra, int presented_w)
     EmitSolidTile(-psx::kMaxWidescreenRenderExtraCols, 0, kMaxRenderW, height, 30U, 200U, 90U);
     DrawSync(0);
     const auto full_max = CaptureFrameVec(cw, ch);
-    CHECK(cw == presented_w && ch == height && !full_max.empty());
+    CHECK((cw == presented_w && ch == height && !full_max.empty()));
     if (cw == presented_w && ch == height && !full_max.empty())
     {
         const auto l = SampleRgbPixel(full_max, cw, 0, 120);
         const auto r = SampleRgbPixel(full_max, cw, cw - 1, 120);
-        CHECK(l[1] > 160U && r[1] > 160U);
+        CHECK((l[1] > 160U && r[1] > 160U));
     }
 }
 
@@ -1365,13 +1365,13 @@ void CheckWidescreenOverscanEdges(int height, int max_extra, int presented_w)
     int cw = 0;
     int ch = 0;
     const auto cropped = CaptureFrameVec(cw, ch);
-    CHECK(cw == presented_w && ch == height && !cropped.empty());
+    CHECK((cw == presented_w && ch == height && !cropped.empty()));
     if (cw == presented_w && ch == height && !cropped.empty())
     {
         const auto edge = SampleRgbPixel(cropped, cw, 0, 120);
         const auto right_edge = SampleRgbPixel(cropped, cw, cw - 1, 120);
-        CHECK(edge[1] > 200U && edge[0] < 32U && edge[2] < 32U);
-        CHECK(right_edge[1] > 200U && right_edge[0] < 32U && right_edge[2] < 32U);
+        CHECK((edge[1] > 200U && edge[0] < 32U && edge[2] < 32U));
+        CHECK((right_edge[1] > 200U && right_edge[0] < 32U && right_edge[2] < 32U));
     }
     platform::SetAspectMode(static_cast<int>(platform::AspectMode::FourThree));
     platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Nearest));
@@ -1382,8 +1382,8 @@ void CheckWidescreenOverscanEdges(int height, int max_extra, int presented_w)
     {
         const auto left_guard = SampleRgbPixel(shaken, presented_w, 0, 120);
         const auto interior = SampleRgbPixel(shaken, presented_w, 10, 120);
-        CHECK(left_guard[0] > 200U && left_guard[1] < 32U && left_guard[2] < 32U);
-        CHECK(interior[1] > 200U && interior[0] < 32U && interior[2] < 32U);
+        CHECK((left_guard[0] > 200U && left_guard[1] < 32U && left_guard[2] < 32U));
+        CHECK((interior[1] > 200U && interior[0] < 32U && interior[2] < 32U));
     }
 }
 
@@ -1645,11 +1645,11 @@ void CheckStpBoundaryTransition(const std::vector<std::uint8_t>& rgb, int cw, in
         const bool is_red = r >= 180 && g <= 64 && b <= 64;
         const bool is_bg =
             std::abs(r - 128) <= 16 && std::abs(g - 128) <= 16 && std::abs(b - 128) <= 16;
-        CHECK(is_red || is_bg);
+        CHECK((is_red || is_bg));
         red_count += is_red ? 1 : 0;
         bg_count += is_bg ? 1 : 0;
     }
-    CHECK(red_count > 0 && bg_count > 0);
+    CHECK((red_count > 0 && bg_count > 0));
 }
 
 void CheckStpParityBands(const std::vector<std::uint8_t>& rgb, int cw, int ch, int abr, int quad_y0,
@@ -1658,7 +1658,7 @@ void CheckStpParityBands(const std::vector<std::uint8_t>& rgb, int cw, int ch, i
     constexpr int kScale = 4;
     const int min_w = (4 * kScale) + quad_w;
     const int min_h = quad_y0 + quad_h;
-    CHECK(!rgb.empty() && cw >= min_w && ch >= min_h);
+    CHECK((!rgb.empty() && cw >= min_w && ch >= min_h));
     if (rgb.empty() || cw < min_w || ch < min_h)
     {
         return;
@@ -1673,19 +1673,19 @@ void CheckStpParityBands(const std::vector<std::uint8_t>& rgb, int cw, int ch, i
     const auto p_blk = px_at((4 * kScale) + ((quad_w * 3) / 8), py);
     const auto p_grn = px_at((4 * kScale) + ((quad_w * 5) / 8), py);
     const auto p_trn = px_at((4 * kScale) + ((quad_w * 7) / 8), py);
-    CHECK(p_red[0] >= 180 && p_red[1] <= 64 && p_red[2] <= 64);
+    CHECK((p_red[0] >= 180 && p_red[1] <= 64 && p_red[2] <= 64));
     CheckStpBoundaryTransition(rgb, cw, (4 * kScale) + (quad_w / 4), py);
-    CHECK(std::abs(p_blk[0] - 128) <= 16 && std::abs(p_blk[1] - 128) <= 16 &&
-          std::abs(p_blk[2] - 128) <= 16);
-    CHECK(std::abs(p_trn[0] - 128) <= 16 && std::abs(p_trn[1] - 128) <= 16 &&
-          std::abs(p_trn[2] - 128) <= 16);
+    CHECK((std::abs(p_blk[0] - 128) <= 16 && std::abs(p_blk[1] - 128) <= 16 &&
+           std::abs(p_blk[2] - 128) <= 16));
+    CHECK((std::abs(p_trn[0] - 128) <= 16 && std::abs(p_trn[1] - 128) <= 16 &&
+           std::abs(p_trn[2] - 128) <= 16));
     if (abr == 1)
     {
-        CHECK(p_grn[1] >= 200 && p_grn[0] >= 100);
+        CHECK((p_grn[1] >= 200 && p_grn[0] >= 100));
     }
     else
     {
-        CHECK(p_grn[1] <= 48 && p_grn[0] >= 90 && p_grn[2] >= 90);
+        CHECK((p_grn[1] <= 48 && p_grn[0] >= 90 && p_grn[2] >= 90));
     }
 }
 
@@ -1886,10 +1886,10 @@ void CheckRenderOverrideTOMLAndLayering()
     CHECK(platform::ResolveAtmosphereForArea(1U).fog_density.value_or(0.0F) < 0.25F);
     platform::SetRenderSpellRule(0x16DU, {.suppress = true, .gain = 0.5F});
     const auto s_rule = platform::ResolveRenderSpellRule(0x16DU);
-    CHECK(s_rule.has_value() && s_rule->suppress.has_value() && *s_rule->suppress);
+    CHECK((s_rule.has_value() && s_rule->suppress.has_value() && *s_rule->suppress));
     platform::ClearRenderModOverrides();
     const auto p_rule = platform::ResolveRenderSpellRule(0x16DU);
-    CHECK(p_rule.has_value() && p_rule->suppress.has_value() && !*p_rule->suppress);
+    CHECK((p_rule.has_value() && p_rule->suppress.has_value() && !*p_rule->suppress));
     platform::SetPackRenderOverrides({});
     CHECK(!platform::HasAnyRenderOverrides());
 }
@@ -1989,7 +1989,7 @@ void TestRenderOverridesAndCompanionPbr()
     std::vector<std::uint8_t> vram_mod;
     std::vector<std::uint8_t> gpu_mod;
     CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_mod, gpu_mod));
-    CHECK(mod_frame != base_frame && vram_mod == vram_base && gpu_mod == gpu_base);
+    CHECK((mod_frame != base_frame && vram_mod == vram_base && gpu_mod == gpu_base));
 
     CHECK(platform::RemoveRenderDynamicLight(light_id));
     platform::ClearRenderModOverrides();
@@ -2299,7 +2299,7 @@ void RunBattleRevealCase(const BattleRevealCase& cfg)
     std::vector<std::uint8_t> vram_sil;
     std::vector<std::uint8_t> gpu_sil;
     CHECK(platform::CaptureVRAMAndGPUSnapshot(vram_sil, gpu_sil));
-    CHECK(vram_sil == vram_off && gpu_sil == gpu_off && off_again == off_frame);
+    CHECK((vram_sil == vram_off && gpu_sil == gpu_off && off_again == off_frame));
     if (cfg.hdr_linear)
     {
         CHECK(platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::BattleReveal)
@@ -2340,8 +2340,8 @@ void CheckBattleOcclusionMotionReplay(std::uint16_t clut, std::uint16_t unused, 
     const auto m_off = run_motion_mode(platform::BattleOcclusionMode::Off);
     const auto m_sil = run_motion_mode(platform::BattleOcclusionMode::Silhouette);
     const auto m_trn = run_motion_mode(platform::BattleOcclusionMode::Translucent);
-    CHECK(!m_off.empty() && !m_sil.empty() && !m_trn.empty());
-    CHECK(m_sil != m_off && m_trn != m_off && m_sil != m_trn);
+    CHECK((!m_off.empty() && !m_sil.empty() && !m_trn.empty()));
+    CHECK((m_sil != m_off && m_trn != m_off && m_sil != m_trn));
     CHECK(BattlePixelDiff(m_off, m_sil, 320, 126, 112));
     CHECK(BattlePixelDiff(m_off, m_sil, 320, 190, 112));
     CHECK(BattlePixelDiff(m_off, m_trn, 320, 126, 112));
@@ -2649,7 +2649,7 @@ std::vector<std::uint8_t> RenderZLayerScene(platform::LayerIsolationDebugMode mo
     int cap_w = 0;
     int cap_h = 0;
     unsigned char* raw = platform::AllocCapturedCompositeFrame(cap_w, cap_h);
-    CHECK(raw != nullptr && cap_w == 320 && cap_h == 240);
+    CHECK((raw != nullptr && cap_w == 320 && cap_h == 240));
     std::vector<std::uint8_t> out;
     if (raw != nullptr && cap_w > 0 && cap_h > 0)
     {
@@ -2703,7 +2703,7 @@ void VerifyZLayerCompositeOutputs(const std::vector<std::uint8_t>& world_only,
 {
     if (world_only.empty() || ui_only.empty() || composite.empty())
     {
-        CHECK(!world_only.empty() && !ui_only.empty() && !composite.empty());
+        CHECK((!world_only.empty() && !ui_only.empty() && !composite.empty()));
         return;
     }
     const auto px_at = [](const std::vector<std::uint8_t>& f, int x, int y)
@@ -2714,9 +2714,9 @@ void VerifyZLayerCompositeOutputs(const std::vector<std::uint8_t>& world_only,
     const auto world_hud = px_at(world_only, 40, 224);
     const auto comp_hud = px_at(composite, 40, 224);
     CHECK(world_hud[2] < comp_hud[2]);
-    CHECK(comp_hud[0] == 28 || std::abs(comp_hud[0] - 28) <= 8);
-    CHECK(comp_hud[1] == 52 || std::abs(comp_hud[1] - 52) <= 8);
-    CHECK(comp_hud[2] == 128 || std::abs(comp_hud[2] - 128) <= 8);
+    CHECK((comp_hud[0] == 28 || std::abs(comp_hud[0] - 28) <= 8));
+    CHECK((comp_hud[1] == 52 || std::abs(comp_hud[1] - 52) <= 8));
+    CHECK((comp_hud[2] == 128 || std::abs(comp_hud[2] - 128) <= 8));
     CHECK(px_at(composite, 48, 200)[0] > comp_hud[0]);
     CHECK(px_at(composite, 112, 200)[1] > comp_hud[1]);
     CHECK(px_at(composite, 176, 200)[2] < comp_hud[2]);
@@ -2724,7 +2724,7 @@ void VerifyZLayerCompositeOutputs(const std::vector<std::uint8_t>& world_only,
     const auto ui_pill = px_at(ui_only, 288, 22);
     const auto comp_pill = px_at(composite, 288, 22);
     CHECK(comp_pill[0] > px_at(world_only, 288, 22)[0]);
-    CHECK(ui_pill[0] != comp_pill[0] || ui_pill[2] != comp_pill[2]);
+    CHECK((ui_pill[0] != comp_pill[0] || ui_pill[2] != comp_pill[2]));
 }
 
 void TestZLayerIsolationAndWeather()
@@ -2841,7 +2841,7 @@ void VerifyOverlaySubBucket(int target_bucket)
     int cap_w = 0;
     int cap_h = 0;
     unsigned char* raw = platform::AllocCapturedCompositeFrame(cap_w, cap_h);
-    CHECK(raw != nullptr && cap_w == 320 && cap_h == 240);
+    CHECK((raw != nullptr && cap_w == 320 && cap_h == 240));
     if (raw != nullptr && cap_w == 320 && cap_h == 240)
     {
         const auto px_at = [&](int x, int y)
@@ -2856,11 +2856,11 @@ void VerifyOverlaySubBucket(int target_bucket)
         const auto sub_untex = px_at(250, 120);
         const auto top_green = px_at(195, 110);
         CHECK(world_bg[0] >= 180);
-        CHECK(ui_only[0] >= 140 && ui_only[0] <= 180);
-        CHECK(sub_over_ui[0] < 90 && sub_over_ui[1] < 90 && sub_over_ui[2] < 90);
-        CHECK(sub_opaque_blue[2] >= 185 && sub_opaque_blue[0] <= 48 && sub_opaque_blue[1] <= 48);
-        CHECK(sub_untex[0] < 110 && sub_untex[1] < 110 && sub_untex[2] < 110);
-        CHECK(top_green[1] >= 180 && top_green[0] <= 50 && top_green[2] <= 50);
+        CHECK((ui_only[0] >= 140 && ui_only[0] <= 180));
+        CHECK((sub_over_ui[0] < 90 && sub_over_ui[1] < 90 && sub_over_ui[2] < 90));
+        CHECK((sub_opaque_blue[2] >= 185 && sub_opaque_blue[0] <= 48 && sub_opaque_blue[1] <= 48));
+        CHECK((sub_untex[0] < 110 && sub_untex[1] < 110 && sub_untex[2] < 110));
+        CHECK((top_green[1] >= 180 && top_green[0] <= 50 && top_green[2] <= 50));
         std::free(raw);
     }
 }
@@ -2910,8 +2910,8 @@ void CheckSceneDepthMrtReuse()
     const auto& gpu = platform::gfx::detail::ActiveGPU();
     CHECK(gpu.targets.scene_depth_mrt_supported);
     const auto fmt = gpu.targets.scene_depth_format;
-    CHECK(fmt == SDL_GPU_TEXTUREFORMAT_R32_FLOAT || fmt == SDL_GPU_TEXTUREFORMAT_R16_FLOAT ||
-          fmt == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT);
+    CHECK((fmt == SDL_GPU_TEXTUREFORMAT_R32_FLOAT || fmt == SDL_GPU_TEXTUREFORMAT_R16_FLOAT ||
+           fmt == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT));
     const auto& depth_slot =
         platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::SceneDepth);
     SDL_GPUTexture* first_tex = depth_slot.target.Get();
@@ -2962,11 +2962,11 @@ void CheckModernAtmosphereModes()
 void CheckKhronosTonemapCmaa2AndCas()
 {
     const auto black = platform::TonemapKhronosPbrNeutral({0.0F, 0.0F, 0.0F}, 1.0F);
-    CHECK(black[0] == 0.0F && black[1] == 0.0F && black[2] == 0.0F);
+    CHECK((black[0] == 0.0F && black[1] == 0.0F && black[2] == 0.0F));
     const auto bright = platform::TonemapKhronosPbrNeutral({4.0F, 2.0F, 1.0F}, 1.0F);
-    CHECK(bright[0] <= 1.0F && bright[0] > bright[1] && bright[1] > bright[2]);
+    CHECK((bright[0] <= 1.0F && bright[0] > bright[1] && bright[1] > bright[2]));
     const auto hdr = platform::TonemapKhronosPbrNeutral({4.0F, 2.0F, 1.0F}, 5.0F);
-    CHECK(hdr[0] > 1.0F && hdr[0] <= 5.0F);
+    CHECK((hdr[0] > 1.0F && hdr[0] <= 5.0F));
 
     BeginCanvas(2U);
     platform::SetWidescreenExtraCols(0);
@@ -2979,7 +2979,7 @@ void CheckKhronosTonemapCmaa2AndCas()
     platform::SetOutputFilter(static_cast<int>(platform::OutputFilter::Cas));
     DrawLightScene(true, 100, 0);
     const auto aa_cmaa2 = CapturePresentVec(kSwapBufferWidth, kSwapBufferHeight);
-    CHECK(!aa_cmaa2.empty() && aa_cmaa2 != aa_off);
+    CHECK((!aa_cmaa2.empty() && aa_cmaa2 != aa_off));
     CHECK(platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::Cmaa2Edge).pipe.Get() !=
           nullptr);
     CHECK(platform::gfx::detail::PostPass(platform::gfx::detail::PostSlot::Cmaa2Blend).pipe.Get() !=
@@ -3013,8 +3013,8 @@ void CheckUltrawideBackdropWings()
     const auto frame = CapturePresentVec(kOutW, 240);
     const auto left_off = GridIdx(10, 80, kOutW) * 3U;
     const auto right_off = GridIdx(kOutW - 10, 80, kOutW) * 3U;
-    CHECK(frame[left_off + 2U] > 120U && frame[left_off] > 30U);
-    CHECK(frame[right_off + 2U] > 120U && frame[right_off] > 30U);
+    CHECK((frame[left_off + 2U] > 120U && frame[left_off] > 30U));
+    CHECK((frame[right_off + 2U] > 120U && frame[right_off] > 30U));
     platform::SetWidescreenExtraCols(0);
 }
 
