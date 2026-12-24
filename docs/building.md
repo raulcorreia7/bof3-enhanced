@@ -51,16 +51,15 @@ make package                      # package bof3-enhanced under build/linux-x64-
 ```
 
 For local development, run `make setup` once to fetch pinned submodules. Then configure with
-`cmake --preset linux-x64 -DBOF3_LINK_POLICY=SYSTEM` (or the compatibility alias
-`-DBOF3_PREFER_SYSTEM_LIBS=ON`, or use `linux-dev`). Under `SYSTEM`, CMake looks for SDL3 3.4.20+,
-ZLIB, libzip 1.12.1+, PhysFS 3.2+, lz4 1.10+, md4c 0.5.2+, toml++ 3.4+, and doctest 2.4+ and falls
-back cleanly to the vendored source for each missing or older package. The default `PORTABLE` policy
-uses static vendored libraries for release distribution builds (with dynamic system linking for
-OS/ABI/driver libraries, shared `libSDL3.so` on Android, and the dynamic game module DSO). The
-notices and tests still use the pinned checkout. Enhanced uses the shared `formats::memcard` leaf
-from an installed `Formats` package, a sibling `formats/` source tree, or the pinned public
-`bof3-core`, `bof3-sdk` and `bof3-formats` repositories. Set `BOF3_SHARED_ROOT`, `BOF3_FORMATS_DIR`,
-or `CMAKE_PREFIX_PATH` to choose a local package.
+`cmake --preset linux-x64 -DBOF3_LINK_POLICY=SYSTEM` (or use `linux-dev`). Under `SYSTEM`, CMake
+looks for SDL3 3.4.20+, ZLIB, libzip 1.12.1+, PhysFS 3.2+, lz4 1.10+, md4c 0.5.2+, toml++ 3.4+, and
+doctest 2.4+ and falls back cleanly to the vendored source for each missing or older package. The
+default `PORTABLE` policy uses static vendored libraries for release distribution builds (with
+dynamic system linking for OS/ABI/driver libraries, shared `libSDL3.so` on Android, and the dynamic
+game module DSO). The notices and tests still use the pinned checkout. Enhanced uses the shared
+`formats::memcard` leaf from an installed `Formats` package, a sibling `formats/` source tree, or
+the pinned public `bof3-core`, `bof3-sdk` and `bof3-formats` repositories. Set `BOF3_SHARED_ROOT`,
+`BOF3_FORMATS_DIR`, or `CMAKE_PREFIX_PATH` to choose a local package.
 
 Desktop Enhanced builds enable [PK4 pack](packs.md) support by default. Install zlib development
 headers. Set `-DBOF3_PK4=OFF` to omit PK4 pack support. See [Packs](packs.md) for installation and
