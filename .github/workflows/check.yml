@@ -100,18 +100,25 @@ jobs:
           enable-cache: true
           cache-dependency-glob: ".github/workflows/check.yml"
       - name: Format, changelog, Python, and architecture checks
+        env:
+          SKIP_RELEASE_DUPLICATES: ${{ inputs.skip_release_duplicates }}
         run: |
+          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache ]; then
+            export UV_CACHE_DIR=/cache/uv
+          fi
           if clang-format --version 2>/dev/null | grep -q 'version 23\.1\.8'; then
             make format CHECK=1
           else
             make format CHECK=1 CLANG_FORMAT="uvx --quiet clang-format@23.1.8"
           fi
-          make release-check
+          if [ "$SKIP_RELEASE_DUPLICATES" != "true" ]; then
+            make release-check
+          fi
           python3 tools/check_luau.py --allow-missing-tools
           if python3 -c "import yaml" >/dev/null 2>&1; then
-            python3 -m unittest tools/tests/test_workflows.py tools/tests/test_release_assets.py tools/tests/test_check_boundaries.py tools/tests/test_ci_changes.py tools/tests/test_lint.py
+            python3 -m unittest discover -s tools/tests
           else
-            uvx --quiet --with pyyaml python -m unittest tools/tests/test_workflows.py tools/tests/test_release_assets.py tools/tests/test_check_boundaries.py tools/tests/test_ci_changes.py tools/tests/test_lint.py
+            uvx --quiet --with pyyaml python -m unittest discover -s tools/tests
           fi
           if command -v ast-grep >/dev/null 2>&1; then
             ast-grep test --config tools/ast-grep/sgconfig.yml --skip-snapshot-tests
@@ -163,7 +170,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/.cache/native-emit
-          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
+          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Configure, build, and test (linux-x64, BOF3_GAME=ON)
         run: |
           cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_PK4=ON
@@ -247,43 +254,39 @@ jobs:
         env:
           CLANG_TIDY_VERSION: "20.1.0"
         run: |
-          export CLANG_TIDY="$(uvx --quiet --from "clang-tidy==${CLANG_TIDY_VERSION}" python -c 'import shutil; print(shutil.which("clang-tidy"))')"
+          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache ]; then
+            export UV_CACHE_DIR=/cache/uv
+          fi
+          resolved_tidy=""
+          for candidate in clang-tidy clang-tidy-20; do
+            if command -v "$candidate" >/dev/null 2>&1 && "$candidate" --version 2>/dev/null | grep -q 'version 20\.1\.'; then
+              resolved_tidy="$(command -v "$candidate")"
+              break
+            fi
+          done
+          if [ -z "$resolved_tidy" ]; then
+            resolved_tidy="$(uvx --quiet --from "clang-tidy==${CLANG_TIDY_VERSION}" python -c 'import shutil; print(shutil.which("clang-tidy"))')"
+          fi
+          export CLANG_TIDY="$resolved_tidy"
+          export JOBS="$(( ($(nproc) + 1) / 2 ))"
+          LINT_CACHE_DIR="/cache/bof3-lint/s${{ matrix.shard }}"
+          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache ]; then
+            mkdir -p "$LINT_CACHE_DIR"
+            cp -f "$LINT_CACHE_DIR/.lint-cache.json" "$LINT_CACHE_DIR/.lint-analyzer-cache.json" build/linux-x64/ 2>/dev/null || true
+          fi
+          rc=0
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
-            python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/2"
-            python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/2" --analyzer
+            python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/2" --jobs "$JOBS" || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/2" --analyzer --jobs "$JOBS" || rc=$?
+            fi
           else
-            python3 tools/lint.py --build build/linux-x64 --changed --shard "${{ matrix.shard }}/2"
+            python3 tools/lint.py --build build/linux-x64 --changed --shard "${{ matrix.shard }}/2" --jobs "$JOBS" || rc=$?
           fi
-
-  linux:
-    if: ${{ !cancelled() && needs.changes.result == 'success' }}
-    needs: [changes, linux-checks, linux-build, linux-lint]
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
-    timeout-minutes: 5
-    steps:
-      - run: |
-          test "${{ needs.changes.result }}" = success
-          test "${{ needs.linux-checks.result }}" = success
-          if [ "${{ needs.changes.outputs.docs_only }}" = "true" ]; then
-            echo "Docs-only PR: skipping C/C++ build and lint."
-            exit 0
+          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache ]; then
+            cp -f build/linux-x64/.lint-cache.json build/linux-x64/.lint-analyzer-cache.json "$LINT_CACHE_DIR/" 2>/dev/null || true
           fi
-          if [ "${{ inputs.skip_release_duplicates }}" = "true" ]; then
-            echo "Release run: linux-x64-release build and test run in release.yml."
-            exit 0
-          fi
-          test "${{ needs.linux-build.result }}" = success
-          test "${{ needs.linux-lint.result }}" = success
+          exit "$rc"
 
   linux-clang:
     needs: [changes]
@@ -326,7 +329,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/.cache/native-emit
-          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
+          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Build and test Clang (linux-x64-clang)
         run: |
           cmake --preset linux-x64-clang -DBOF3_GAME=ON
@@ -383,7 +386,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/.cache/native-emit
-          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
+          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Configure, build and test (linux-x64-asan, BOF3_GAME=ON)
         env:
           ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
@@ -462,7 +465,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/.cache/native-emit
-          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
+          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Install the Python packages
         run: |
           python3 -m venv build/py
@@ -483,44 +486,12 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER="$CCACHE_BIN" \
             -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"
           cmake --build --preset windows-x64-mingw --target all all_verify_interface_header_sets
-          ctest --preset windows-x64-mingw -L "small|medium" --output-on-failure
+          ctest --preset windows-x64-mingw -L "small|medium" --output-on-failure -j "$(nproc)"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
         with:
           key: ${{ steps.ccache.outputs.primary-key }}
           save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-
-  windows:
-    if: ${{ !cancelled() && needs.changes.result == 'success' }}
-    needs: [changes, windows-build]
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
-    timeout-minutes: 5
-    steps:
-      - run: |
-          test "${{ needs.changes.result }}" = success
-          if [ "${{ needs.changes.outputs.docs_only }}" = "true" ]; then
-            echo "Docs-only PR: skipping Windows C/C++ build."
-            exit 0
-          fi
-          if [ "${{ needs.changes.outputs.full_ci }}" != "true" ]; then
-            echo "Fast PR gate: Windows runs on release, manual dispatch, or PRs labeled full-ci."
-            exit 0
-          fi
-          if [ "${{ needs.windows-build.result }}" = "skipped" ]; then
-            echo "Windows build skipped: native runner is not configured yet."
-            exit 0
-          fi
-          test "${{ needs.windows-build.result }}" = success
 
   android:
     needs: [changes]
@@ -556,7 +527,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/.cache/native-emit
-          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
+          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Fetch port submodules
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - name: Test Android disc import
@@ -634,7 +605,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/.cache/native-emit
-          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
+          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Install the Python packages
         if: steps.macos_host.outputs.native == 'true'
         run: |

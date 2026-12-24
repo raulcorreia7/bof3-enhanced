@@ -1941,7 +1941,7 @@ void CheckExpanderRowInput(OverlayState& ov, const ui::Canvas& canvas)
     CHECK(!ov.menu.HasSubPage());
 }
 
-void CheckSixTabMaxTwoLevelIA(OverlayState& ov, Settings& settings)
+void CheckSixTabIA(OverlayState& ov, Settings& settings)
 {
     ui::MenuContext ia_ctx = MakeTestMenuContext(ov, settings);
     ia_ctx.conditions.developer = true;
@@ -1949,9 +1949,13 @@ void CheckSixTabMaxTwoLevelIA(OverlayState& ov, Settings& settings)
     CHECK(ia_reg.Tabs(ia_ctx).size() == 6U);
     for (const ui::PageSpec* page : ia_reg.Pages(ia_ctx))
     {
-        CHECK_MSG(ia_reg.ParentChain(page->id).size() <= 2U,
-                  "page exceeds max depth 2: " + page->id);
+        CHECK_MSG(!ia_reg.ParentChain(page->id).empty(),
+                  "page has invalid parent chain: " + page->id);
     }
+    const std::vector<std::string> balance_chain = ia_reg.ParentChain("gameplay.balance.stats");
+    const std::vector<std::string> expected_chain = {"gameplay", "gameplay.balance",
+                                                     "gameplay.balance.stats"};
+    CHECK(balance_chain == expected_chain);
     const ui::BuiltPage sys_root = ia_reg.BuildPage("system", ia_ctx);
     const auto first_link = std::ranges::find(sys_root.rows, ui::Row::Kind::Link, &ui::Row::kind);
     CHECK(first_link != sys_root.rows.end() && first_link->link_page == "system.accessibility");
@@ -2043,7 +2047,7 @@ void CheckExpanderResetAndInput()
                                      "Color & Surfaces reset");
     CHECK(settings.color_grade == 0 && settings.surface_sheen == 0 && settings.depth_of_field == 0);
 
-    CheckSixTabMaxTwoLevelIA(ov, settings);
+    CheckSixTabIA(ov, settings);
     controller.Close();
 }
 

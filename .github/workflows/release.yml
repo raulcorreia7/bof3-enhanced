@@ -180,7 +180,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/.cache/native-emit
-          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
+          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Build, test, package and verify
         env:
           BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
@@ -263,7 +263,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/.cache/native-emit
-          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
+          key: native-emit-archive-${{ steps.ccache.outputs.decomp-rev }}
       - name: Install Python packages
         if: steps.macos_host.outputs.native == 'true'
         run: |

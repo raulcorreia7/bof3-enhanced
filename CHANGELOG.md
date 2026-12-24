@@ -6,6 +6,40 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-24
+
+### Fixed
+
+- **Android**
+  - Fixed the startup crash on Android devices (including Android 10 through Android 16) where the
+    launcher could not open the packaged `libgame.so` module because it looked for `game.so`
+    without the Android `lib` soname prefix.
+  - Accepted `--renderer=opengles` on Android to match the launcher's OpenGL ES option instead of
+    exiting during startup argument parsing.
+  - Added 16 KB ELF page alignment (`-Wl,-z,max-page-size=16384`) for Android shared libraries and
+    surfaced startup module errors via `SDL_LogError` and an on-screen error dialog.
+- **Battle & Gameplay**
+  - Fixed battle buff and foreground spell occlusion (Shield, Speed, Might, Protect, Barrier,
+    Focus, Leech Power, Fire Whip, and related battle effect overlays) so active spells draw solidly
+    in front of characters instead of fading behind occlusion silhouettes.
+  - Fixed the Adult Dauna Mine Garr mine-cart interaction on 64-bit native builds with portable
+    `FIELD_DELTA` / `SIBLING_ADDR` / `SIBLING_REF` sibling-field pointer macros.
+
+### Changed
+
+- **Overlay Menus & Navigation**
+  - Simplified labels and descriptions across Gameplay, Display, Controls, and System menus so
+    every control reads clearly in plain language.
+  - Added page-scoped **Reset Gameplay Settings** (moving **Reset All Settings** to
+    `System > Diagnostics`), organized `Controls` into **Bindings & Wheel**, **Prompts & Input**,
+    and **Rumble & Feedback**, grouped `System` links cleanly, and enabled natural 3-level
+    breadcrumbs for `Gameplay > Balance & Scaling > Stat & Combat Formulas`.
+  - Renamed `Post AA` to **Screen-Space Anti-Aliasing** and made **Visual Effects & Polish** and
+    **Experimental Visuals** collapsible by default under `Display > Atmosphere & Lighting`.
+- **Build Performance**
+  - Enabled `BOF3_DECOMP_NATIVE_BUNDLE=ARCHIVE` for faster builds after aligning `area030` fishing
+    shop declarations and fixing `ccache` macro-only PCH invalidation (`CCACHE_DEPEND=1`).
+
 ## [0.8.3] - 2026-12-24
 
 ### Fixed
@@ -1146,4 +1180,5 @@ All user-visible changes to the port. The format follows
 [0.8.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.0...v0.8.1
 [0.8.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.1...v0.8.2
 [0.8.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.2...v0.8.3
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.3...HEAD
+[0.8.4]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.3...v0.8.4
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.4...HEAD

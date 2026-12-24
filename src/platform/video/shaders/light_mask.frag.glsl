@@ -114,7 +114,8 @@ void main()
         }
         discard;
     }
-    float coverage = tag > 191.5 && tag < 252.5 ? (tag - 160.0) / 128.0 : 1.0;
+    float coverage = tag > 191.5 && tag < 251.5 ? (tag - 160.0) / 128.0 : 1.0;
+    bool isOpaqueEffect = int(round(tag)) == 252;
     if (tag > 252.5 && tag < 254.5)
         coverage = 0.94;
     // Authored masks replace automatic lamps and thresholds, including explicitly dark texels.
@@ -224,10 +225,10 @@ void main()
         writeSceneDepth(vViewDepth);
         return;
     }
+    uint fxPageIdx = pageKey & 0x1Fu;
     bool isBattleFxPage =
-        battle && (pageKey == 0x35u || pageKey == 0xB5u || pageKey == 0x3Du || pageKey == 0xBDu ||
-                   pageKey == 0x3Eu || pageKey == 0xBEu);
-    float outAlpha = (semi || isBattleFxPage) ? (253.0 / 255.0) : coverage;
+        battle && (fxPageIdx == 0x15u || fxPageIdx == 0x1Du || fxPageIdx == 0x1Eu);
+    float outAlpha = (semi || isBattleFxPage || isOpaqueEffect) ? (253.0 / 255.0) : coverage;
     FragColor = vec4(additive ? color : vec3(0.0), outAlpha);
     writeSceneDepth(vViewDepth);
 }

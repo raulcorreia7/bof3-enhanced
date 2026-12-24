@@ -1,3 +1,4 @@
+#include "base/strings.h"
 #include "platform/android/disc_import_abi.h"
 #include "platform/android/disc_import_internal.h"
 #include "sha1.hpp"
@@ -5,7 +6,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -231,46 +231,23 @@ void CopyCString(char* dst, std::size_t cap, std::string_view src) noexcept
 
 std::string ToLowerAscii(std::string_view input)
 {
-    std::string out(input);
-    std::ranges::transform(out, out.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return out;
+    return core::LowerAscii(input);
 }
 
 std::string_view TrimAscii(std::string_view s) noexcept
 {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front())) != 0)
-    {
-        s.remove_prefix(1UZ);
-    }
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())) != 0)
-    {
-        s.remove_suffix(1UZ);
-    }
-    return s;
+    return core::TrimAscii(s);
 }
 
 bool EqualsIgnoreCase(std::string_view a, std::string_view b) noexcept
 {
-    if (a.size() != b.size())
-    {
-        return false;
-    }
-    for (std::size_t i = 0UZ; i < a.size(); ++i)
-    {
-        if (std::tolower(static_cast<unsigned char>(a[i])) !=
-            std::tolower(static_cast<unsigned char>(b[i])))
-        {
-            return false;
-        }
-    }
-    return true;
+    return core::EqualsIgnoreCaseAscii(a, b);
 }
 
 bool EndsWithIgnoreCase(std::string_view name, std::string_view suffix) noexcept
 {
     return name.size() >= suffix.size() &&
-           EqualsIgnoreCase(name.substr(name.size() - suffix.size()), suffix);
+           core::EqualsIgnoreCaseAscii(name.substr(name.size() - suffix.size()), suffix);
 }
 
 bool IsCueFile(std::string_view name) noexcept

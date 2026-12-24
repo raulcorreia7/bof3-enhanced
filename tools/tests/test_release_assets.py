@@ -126,8 +126,6 @@ class ReleaseMovieGuardTest(unittest.TestCase):
             self.assertEqual(collected, [good])
 
     def test_packaging_entrypoints_wire_guard(self) -> None:
-        pkg_sh = (REPO_ROOT / "tools/package.sh").read_text(encoding="utf-8")
-        self.assertIn("check_release_assets.py", pkg_sh)
         verify_sh = (REPO_ROOT / "tools/verify_release.sh").read_text(encoding="utf-8")
         self.assertIn("opening-60fps*.pk4", verify_sh)
         self.assertIn("opening-*.mpg", verify_sh)

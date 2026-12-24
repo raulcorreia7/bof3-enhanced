@@ -25,6 +25,10 @@
   #include "platform/window/shared_library.h"
   #include "runtime/game_module_loader.h"
   #include "runtime/machine.h"
+  #include <SDL3/SDL_log.h>
+  #ifdef ENHANCED_ANDROID_APP
+    #include <SDL3/SDL_messagebox.h>
+  #endif
 
   #include <cstdio>
   #include <filesystem>
@@ -97,6 +101,15 @@ bool ExtractGameModuleArg(int argc, char** argv, std::filesystem::path& out_path
     return true;
 }
 
+void ReportSharedModuleStartupError(const std::string& message)
+{
+    std::fprintf(stderr, "bof3-enhanced: %s\n", message.c_str());
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "bof3-enhanced: %s", message.c_str());
+  #ifdef ENHANCED_ANDROID_APP
+    (void)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "BoF3 Enhanced", message.c_str(), nullptr);
+  #endif
+}
+
 int RunSharedGameModule(int argc, char** argv)
 {
     std::filesystem::path executable = core::MainExecutablePath();
@@ -108,7 +121,7 @@ int RunSharedGameModule(int argc, char** argv)
     std::string cli_error;
     if (!ExtractGameModuleArg(argc, argv, cli_game_module, cli_error))
     {
-        std::fprintf(stderr, "bof3-enhanced: %s\n", cli_error.c_str());
+        ReportSharedModuleStartupError(cli_error);
         return 2;
     }
     const std::filesystem::path module_path =
@@ -126,7 +139,7 @@ int RunSharedGameModule(int argc, char** argv)
     auto slot = runtime::GameModuleSlot::Create(module_path, host, ops, error);
     if (!slot || slot->Active() == nullptr)
     {
-        std::fprintf(stderr, "bof3-enhanced: %s\n", error.c_str());
+        ReportSharedModuleStartupError(error);
         return 2;
     }
     const runtime::LoadedGameModule& module = *slot->Active();
