@@ -1098,10 +1098,64 @@ bool ParseWeatherPresetsTOML(std::string_view text, WeatherPresetTable& out)
     return true;
 }
 
+namespace
+{
+thread_local int s_weather_lock_depth = 0;
+
+class WeatherLockGuard final
+{
+public:
+    explicit WeatherLockGuard(std::mutex& m) noexcept
+        : m_mutex(m), m_owned(s_weather_lock_depth == 0)
+    {
+        if (m_owned)
+        {
+            m_mutex.lock();
+        }
+        ++s_weather_lock_depth;
+    }
+
+    ~WeatherLockGuard() noexcept
+    {
+        --s_weather_lock_depth;
+        if (m_owned)
+        {
+            m_mutex.unlock();
+        }
+    }
+
+    WeatherLockGuard(const WeatherLockGuard&) = delete;
+    WeatherLockGuard& operator=(const WeatherLockGuard&) = delete;
+
+private:
+    std::mutex& m_mutex;
+    bool m_owned = false;
+};
+} // namespace
+
+ScopedWeatherLock::ScopedWeatherLock() noexcept
+{
+    auto& st = State();
+    if (s_weather_lock_depth == 0)
+    {
+        st.mutex.lock();
+    }
+    ++s_weather_lock_depth;
+}
+
+ScopedWeatherLock::~ScopedWeatherLock() noexcept
+{
+    --s_weather_lock_depth;
+    if (s_weather_lock_depth == 0)
+    {
+        State().mutex.unlock();
+    }
+}
+
 void SetWeatherVanillaDisabled(bool disabled) noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     st.vanilla_disabled = disabled;
     if (disabled)
     {
@@ -1112,14 +1166,14 @@ void SetWeatherVanillaDisabled(bool disabled) noexcept
 bool IsWeatherVanillaDisabled() noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     return st.vanilla_disabled;
 }
 
 void SetWeatherOverride(const WeatherConfig& config) noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     st.has_global_override = true;
     st.global_override = config;
 }
@@ -1127,7 +1181,7 @@ void SetWeatherOverride(const WeatherConfig& config) noexcept
 void ClearWeatherOverride() noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     st.has_global_override = false;
     st.global_override = {};
 }
@@ -1135,7 +1189,7 @@ void ClearWeatherOverride() noexcept
 void SetAreaWeatherOverride(std::uint16_t area_id, const WeatherConfig& config) noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     if (area_id < st.area_overrides.size())
     {
         st.area_overrides[area_id] = config;
@@ -1145,7 +1199,7 @@ void SetAreaWeatherOverride(std::uint16_t area_id, const WeatherConfig& config) 
 void ClearAreaWeatherOverride(std::uint16_t area_id) noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     if (area_id < st.area_overrides.size())
     {
         st.area_overrides[area_id].reset();
@@ -1155,14 +1209,14 @@ void ClearAreaWeatherOverride(std::uint16_t area_id) noexcept
 void SetPackWeatherTable(const WeatherPresetTable& table) noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     st.pack_table = table;
 }
 
 void ClearWeatherModOverrides() noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     st.has_global_override = false;
     st.global_override = {};
     st.pack_table = {};
@@ -1176,35 +1230,35 @@ void ClearWeatherModOverrides() noexcept
 WeatherConfig GetEffectiveWeather(std::uint16_t area_id) noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     return ResolveConfigLocked(st, area_id);
 }
 
 void SeedWeatherParticles(std::uint32_t seed) noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     st.pool.rng = seed != 0U ? seed : kDefaultSeed;
 }
 
 void ClearParticles() noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     st.pool.Reset();
 }
 
 std::size_t ActiveParticleCount() noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     return st.vanilla_disabled ? 0U : st.pool.count;
 }
 
 bool HasActiveWeatherParticles(std::uint16_t area_id) noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     if (st.vanilla_disabled)
     {
         return false;
@@ -1220,7 +1274,7 @@ bool HasActiveWeatherParticles(std::uint16_t area_id) noexcept
 void SetWeatherLogicalViewWidth(float width) noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     st.logical_view_w = std::max(kBaseViewWidth, width);
 }
 
@@ -1299,7 +1353,7 @@ bool IsColorShift(const RgbFloat& color, const RgbFloat& end_color, bool has_end
 std::size_t EmitParticles(const ParticleEmitParams& params) noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     if (st.vanilla_disabled || params.count == 0U)
     {
         return 0U;
@@ -1337,7 +1391,7 @@ void StepWeatherParticles(float dt_sec, std::uint16_t area_id, float cam_dx_norm
                           float cam_dy_norm) noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     if (st.vanilla_disabled || dt_sec <= 0.0F)
     {
         return;
@@ -1365,7 +1419,7 @@ std::size_t FillParticleVertices(WeatherParticleVertex* out, std::size_t capacit
         return 0U;
     }
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     if (st.vanilla_disabled || st.pool.count == 0U)
     {
         return 0U;
@@ -1421,7 +1475,7 @@ std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity,
         return 0U;
     }
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     if (st.vanilla_disabled || st.pool.count == 0U)
     {
         return 0U;
@@ -1466,7 +1520,7 @@ std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity,
 bool HasActiveParticleLights() noexcept
 {
     auto& st = State();
-    const std::scoped_lock lock(st.mutex);
+    const WeatherLockGuard lock(st.mutex);
     if (st.vanilla_disabled)
     {
         return false;

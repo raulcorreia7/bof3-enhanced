@@ -591,6 +591,10 @@ struct PixelFontAtlas
     static constexpr int kMaxHeight = 2048;
     static constexpr int kPad = 1;
     static constexpr std::size_t kRgbaBytes = 4U;
+    static constexpr std::size_t kAsciiCacheSize = 128U;
+    static constexpr std::uint8_t kAsciiUnknown = 0U;
+    static constexpr std::uint8_t kAsciiHit = 1U;
+    static constexpr std::uint8_t kAsciiMiss = 2U;
 
     explicit PixelFontAtlas(bool is_hq = false) noexcept : hq(is_hq) {}
 
@@ -603,6 +607,8 @@ struct PixelFontAtlas
     std::uint32_t generation = 0U;
     std::vector<std::uint8_t> rgba;
     std::unordered_map<char32_t, PackedPixelGlyph> cache;
+    std::array<PackedPixelGlyph, kAsciiCacheSize> ascii_cache{};
+    std::array<std::uint8_t, kAsciiCacheSize> ascii_state{};
     TextureHandle tex_handle = kInvalidTexture;
 
     void Reset()
@@ -616,6 +622,7 @@ struct PixelFontAtlas
         rgba.resize(bytes);
         std::ranges::fill(rgba, std::uint8_t{0U});
         cache.clear();
+        ascii_state.fill(kAsciiUnknown);
         dirty = true;
         ++generation;
     }
@@ -649,6 +656,14 @@ struct PixelFontAtlas
                 (void)cp;
                 entry.v0 *= scale_v;
                 entry.v1 *= scale_v;
+            }
+            for (std::size_t i = 0U; i < kAsciiCacheSize; ++i)
+            {
+                if (ascii_state[i] == kAsciiHit)
+                {
+                    ascii_cache[i].v0 *= scale_v;
+                    ascii_cache[i].v1 *= scale_v;
+                }
             }
             ++generation;
         }
@@ -821,6 +836,26 @@ struct PixelFontAtlas
 
     const PackedPixelGlyph* LookupOrPack(char32_t cp, const Localization* localization)
     {
+        if (cp < kAsciiCacheSize)
+        {
+            const auto idx = static_cast<std::size_t>(cp);
+            if (ascii_state[idx] == kAsciiHit)
+            {
+                return &ascii_cache[idx];
+            }
+            if (ascii_state[idx] == kAsciiMiss)
+            {
+                return nullptr;
+            }
+            if (const auto* game = LookupGamePixelGlyph(cp))
+            {
+                ascii_cache[idx] = PackGameGlyph(*game);
+                ascii_state[idx] = kAsciiHit;
+                return &ascii_cache[idx];
+            }
+            ascii_state[idx] = kAsciiMiss;
+            return nullptr;
+        }
         if (const auto it = cache.find(cp); it != cache.end())
         {
             return &it->second;
@@ -902,11 +937,14 @@ void AppendNativeListToGPU(const NativeDrawList& list, platform::GpuTextureHandl
 
 int RegisterNativeCaptureTex(
     TextureHandle handle, const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures,
-    std::unordered_map<TextureHandle, int>& seen, DrawFrameData& out)
+    std::vector<std::pair<TextureHandle, int>>& seen, DrawFrameData& out)
 {
-    if (const auto sit = seen.find(handle); sit != seen.end())
+    for (const auto& [cached_handle, cached_idx] : seen)
     {
-        return sit->second;
+        if (cached_handle == handle)
+        {
+            return cached_idx;
+        }
     }
     const auto tit = textures.find(handle);
     if (tit == textures.end() || tit->second.rgba.empty())
@@ -920,14 +958,14 @@ int RegisterNativeCaptureTex(
         .height = tit->second.height,
         .alpha8 = false,
     });
-    seen.emplace(handle, idx);
+    seen.emplace_back(handle, idx);
     return idx;
 }
 
 void AppendNativeListToCapture(
     const NativeDrawList& list,
     const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures,
-    std::unordered_map<TextureHandle, int>& seen, DrawFrameData& out)
+    std::vector<std::pair<TextureHandle, int>>& seen, DrawFrameData& out)
 {
     const auto base_vtx = static_cast<std::uint32_t>(out.vertices.size());
     const auto base_idx = static_cast<std::uint32_t>(out.indices.size());
@@ -1417,9 +1455,9 @@ struct Backend::Impl
         static constexpr std::array<std::uint8_t, 4> kWhitePixel = {255U, 255U, 255U, 255U};
         out.textures.push_back(m_atlas.Ready() ? m_atlas.TextureView()
                                                : CPUTextureView{kWhitePixel.data(), 1, 1, false});
-        std::unordered_map<TextureHandle, int> seen;
-        AppendNativeListToCapture(m_bg, m_textures, seen, out);
-        AppendNativeListToCapture(m_fg, m_textures, seen, out);
+        m_capture_seen.clear();
+        AppendNativeListToCapture(m_bg, m_textures, m_capture_seen, out);
+        AppendNativeListToCapture(m_fg, m_textures, m_capture_seen, out);
         return out;
     }
 
@@ -1869,6 +1907,7 @@ private:
 
     TextureHandle m_next_tex_handle = 1U;
     std::unordered_map<TextureHandle, ManagedNativeTexture> m_textures;
+    std::vector<std::pair<TextureHandle, int>> m_capture_seen;
 
     mutable NativeDrawList m_bg;
     mutable NativeDrawList m_fg;

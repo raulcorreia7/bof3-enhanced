@@ -214,6 +214,56 @@ class WorkflowValidationTest(unittest.TestCase):
         self.assertNotIn("submodules: recursive", web_text)
         self.assertIn("third_party/psyz third_party/SDL third_party/bof3-decomp", web_text)
 
+    def test_no_private_refs_pillow_or_prose_dashes(self) -> None:
+        private_terms = (
+            "remaster" + "-assets",
+            "cerb" + "erus",
+            "ath" + "ena",
+            "raulcorreia" + ".dev",
+            "/home/" + "rcorreia",
+            "~/bof3-" + "studio",
+        )
+        pillow_re = re.compile(r"(?im)(?:^\s*(?:from\s+pil\b|import\s+pil\b)|[\"']pillow\b)")
+        em_dash = "\u2014"
+        en_dash = "\u2013"
+        spaced_double_dash = " " + "--" + " "
+
+        for base in (REPO_ROOT / ".github", REPO_ROOT / "docs"):
+            if not base.exists():
+                continue
+            for path in sorted(base.rglob("*")):
+                if not path.is_file() or path.suffix.lower() not in {
+                    ".md",
+                    ".yml",
+                    ".yaml",
+                    ".txt",
+                }:
+                    continue
+                text = path.read_text(encoding="utf-8", errors="replace")
+                lowered = text.lower()
+                for term in private_terms:
+                    self.assertNotIn(term, lowered, f"{path}: private ref {term}")
+                if path.suffix.lower() == ".md":
+                    in_fence = False
+                    for lineno, line in enumerate(text.splitlines(), 1):
+                        stripped = line.lstrip()
+                        if stripped.startswith("```"):
+                            in_fence = not in_fence
+                            continue
+                        if in_fence:
+                            continue
+                        self.assertNotIn(em_dash, line, f"{path}:{lineno}: em dash")
+                        self.assertNotIn(en_dash, line, f"{path}:{lineno}: en dash")
+                        self.assertNotIn(
+                            spaced_double_dash, line, f"{path}:{lineno}: spaced double dash"
+                        )
+
+        for path in sorted((REPO_ROOT / "tools").rglob("*.py")):
+            if path.resolve() == Path(__file__).resolve() or path.name == "test_analyze.py":
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            self.assertIsNone(pillow_re.search(text), f"{path}: forbidden PIL/Pillow reference")
+
 
 if __name__ == "__main__":
     unittest.main()

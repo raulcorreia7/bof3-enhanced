@@ -230,6 +230,9 @@ constexpr OptionSpec kOptionSpecs[] = {
      "intro fade and suspend states, and keep memory cards in memory unless BOF3_SAVE_DIR names a "
      "folder. Switches after it still apply",
      0, SetFlag<&Options::vanilla>},
+    {"--safe-mode", "", "--safe-mode", "Settings",
+     "Start with conservative renderer and post-FX defaults without modifying the saved config", 0,
+     SetFlag<&Options::safe_mode>},
     {"--game-module", "", "--game-module PATH", "Developer",
      "Load a custom GameModule shared library (.so/.dll) instead of default game.so", 1,
      [](Options& o, std::span<const char* const> a)

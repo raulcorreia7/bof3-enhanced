@@ -50,6 +50,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -809,7 +810,24 @@ protected:
                                   static_cast<unsigned>(std::lround(AudioDecimation())));
     }
 
-    void LogReadyIfFirst(bool presented) { LogFirstFrame(m_first_frame, presented, m_started); }
+    void LogReadyIfFirst(bool presented)
+    {
+        if (m_first_frame && presented)
+        {
+            LogFirstFrame(m_first_frame, presented, m_started);
+        }
+    }
+
+    static void ClearBootLockIfFirst(Session& app, bool presented)
+    {
+        if (!presented || app.boot_lock_cleared || app.boot_lock_path.empty())
+        {
+            return;
+        }
+        app.boot_lock_cleared = true;
+        std::error_code ec;
+        std::filesystem::remove(app.boot_lock_path, ec);
+    }
 
     platform::IHostVideo& m_video;
     std::chrono::steady_clock::time_point m_started;
@@ -1016,6 +1034,7 @@ public:
             app.vsyncs = static_cast<std::int64_t>(step.vsync);
             app.frame = step.frame;
             LogReadyIfFirst(step.presented);
+            ClearBootLockIfFirst(app, step.presented);
         }
         if (sample.presented && sample.vblanks > 0U)
         {

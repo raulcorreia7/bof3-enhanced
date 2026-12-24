@@ -122,3 +122,23 @@ vec3 applySoftKneeAdditiveLimit(vec3 baseLin, vec3 litLin, float baseCap, float 
     float limited = (peak * cap) / max(peak + cap, 1e-5);
     return shadedBase + added * (limited / peak);
 }
+
+// Khronos PBR Neutral tonemapper (preserves base albedo hues and rolls highlights cleanly).
+vec3 tonemapKhronosPbrNeutral(vec3 rgb, float headroom)
+{
+    float h = max(headroom, 1.0);
+    vec3 color = max(rgb, vec3(0.0)) / h;
+    const float startCompression = 0.8 - 0.04;
+    const float desaturation = 0.15;
+    float x = min(color.r, min(color.g, color.b));
+    float offset = x < 0.08 ? (x - 6.25 * x * x) : 0.04;
+    color -= offset;
+    float peak = max3(color);
+    if (peak < startCompression)
+        return clamp(color, 0.0, 1.0) * h;
+    const float d = 1.0 - startCompression;
+    float newPeak = 1.0 - d * d / (peak + d - startCompression);
+    color *= newPeak / max(peak, 1e-6);
+    float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+    return clamp(mix(color, vec3(newPeak), g), 0.0, 1.0) * h;
+}

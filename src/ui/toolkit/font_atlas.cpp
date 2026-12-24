@@ -593,6 +593,18 @@ float FontAtlas::GlyphAdvance(const GlyphSource& source, const FaceMetrics& face
 
 float FontAtlas::CachedAdvance(BakedFace& face, char32_t cp, bool bold) const
 {
+    if (cp < BakedFace::kAsciiCacheSize)
+    {
+        const auto idx = static_cast<std::size_t>(cp);
+        if (face.ascii_adv_valid[idx] != 0U)
+        {
+            return face.ascii_advances[idx];
+        }
+        const float adv = GlyphAdvance(ResolveGlyphSource(cp, bold), face.metrics);
+        face.ascii_advances[idx] = adv;
+        face.ascii_adv_valid[idx] = 1U;
+        return adv;
+    }
     if (const auto it = face.advances.find(cp); it != face.advances.end())
     {
         return it->second;
@@ -844,6 +856,36 @@ void FontAtlas::SetGlyphUvs(int x, int y, int width, int height, BakedGlyph& g) 
     g.visible = true;
 }
 
+namespace
+{
+template <typename Face> const BakedGlyph* FindCachedGlyph(const Face& face, char32_t cp) noexcept
+{
+    if (cp < Face::kAsciiCacheSize)
+    {
+        const auto idx = static_cast<std::size_t>(cp);
+        return face.ascii_glyph_valid[idx] != 0U ? &face.ascii_glyphs[idx] : nullptr;
+    }
+    const auto it = face.glyphs.find(cp);
+    return it != face.glyphs.end() ? &it->second : nullptr;
+}
+
+template <typename Face>
+const BakedGlyph* StoreCachedGlyph(Face& face, char32_t cp, const BakedGlyph& g)
+{
+    if (cp < Face::kAsciiCacheSize)
+    {
+        const auto idx = static_cast<std::size_t>(cp);
+        face.ascii_advances[idx] = g.advance_x;
+        face.ascii_adv_valid[idx] = 1U;
+        face.ascii_glyphs[idx] = g;
+        face.ascii_glyph_valid[idx] = 1U;
+        return &face.ascii_glyphs[idx];
+    }
+    face.advances.emplace(cp, g.advance_x);
+    return &face.glyphs.emplace(cp, g).first->second;
+}
+} // namespace
+
 const BakedGlyph* FontAtlas::GetGlyph(char32_t cp, float baked_size, bool bold, FontLayout layout)
 {
     if (!m_ready)
@@ -851,14 +893,13 @@ const BakedGlyph* FontAtlas::GetGlyph(char32_t cp, float baked_size, bool bold, 
         return nullptr;
     }
     BakedFace& face = GetOrCreateFace(baked_size, bold, layout);
-    if (const auto it = face.glyphs.find(cp); it != face.glyphs.end())
+    if (const BakedGlyph* cached = FindCachedGlyph(face, cp))
     {
-        return &it->second;
+        return cached;
     }
     const GlyphSource source = ResolveGlyphSource(cp, bold);
     BakedGlyph g{};
     g.advance_x = GlyphAdvance(source, face.metrics);
-    face.advances.emplace(cp, g.advance_x);
     if (source.bitmap != nullptr)
     {
         BakeBitmapGlyph(*source.bitmap, baked_size, g);
@@ -868,13 +909,12 @@ const BakedGlyph* FontAtlas::GetGlyph(char32_t cp, float baked_size, bool bold, 
         BakeGlyphBitmap(source.font, source.index, face.metrics, source.icon, g);
         if (layout == FontLayout::Game && !source.icon && g.visible)
         {
-            // Accents and descenders can extend beyond the disc text cell.
             const float height = std::min(g.y1 - g.y0, baked_size);
             g.y0 = std::clamp(g.y0, 0.0F, baked_size - height);
             g.y1 = g.y0 + height;
         }
     }
-    return &face.glyphs.emplace(cp, g).first->second;
+    return StoreCachedGlyph(face, cp, g);
 }
 
 } // namespace ui
