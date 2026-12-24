@@ -996,9 +996,10 @@ int RunMachineBoundaryTest(std::string_view mode)
     const runtime::Game& game = bof3::GameDescriptor();
     const std::array<std::filesystem::path, 1> candidates{disc_path};
     const auto disc = psx::LocateDisc(candidates, game.boot_exe);
-    CHECK(disc != nullptr);
     if (!disc)
     {
+        std::fprintf(stderr, "machine_test: failed to locate boot exe '%.*s' in %s\n",
+                     static_cast<int>(game.boot_exe.size()), game.boot_exe.data(), env_disc);
         return 1;
     }
     if (mode == "--emi" && disc->Cue().empty())
