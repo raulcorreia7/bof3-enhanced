@@ -158,6 +158,11 @@ TEST_CASE("gpu_lifecycle: SurfaceLifecycleState atomic transitions Active -> Bac
     }
 
     auto& gpu = ActiveGPU();
+    if (gpu.res.device == nullptr)
+    {
+        ShutdownPlatform();
+        return;
+    }
     const SurfaceLifecycleState prev_state =
         gpu.res.surface_lifecycle.load(std::memory_order_acquire);
 
@@ -238,6 +243,11 @@ TEST_CASE("host_skip: zero-GPU visible draws, offscreen VRAM, and readback guard
         return;
     }
     auto& gpu = ActiveGPU();
+    if (gpu.res.device == nullptr)
+    {
+        ShutdownPlatform();
+        return;
+    }
     const HostSkipState prev_skip_state = gpu.motion_state.host_skip;
     const int prev_disp_x = gpu.disp_x;
     const int prev_disp_y = gpu.disp_y;
@@ -327,6 +337,11 @@ TEST_CASE("host_skip: double-buffered turbo flip replays dirty displayed page")
         return;
     }
     auto& gpu = ActiveGPU();
+    if (gpu.res.device == nullptr)
+    {
+        ShutdownPlatform();
+        return;
+    }
     auto& video = DefaultVideo();
     SetHostPresentSkip(false);
     ResetGPUForSoftReset();
@@ -524,6 +539,11 @@ TEST_CASE("host_skip: draws render live when frame_replay cannot replay")
         return;
     }
     auto& gpu = ActiveGPU();
+    if (gpu.res.device == nullptr)
+    {
+        ShutdownPlatform();
+        return;
+    }
     auto& video = DefaultVideo();
     SetHostPresentSkip(false);
     ResetGPUForSoftReset();
