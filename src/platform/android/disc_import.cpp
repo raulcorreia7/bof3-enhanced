@@ -37,6 +37,30 @@ namespace fs = std::filesystem;
 namespace
 {
 
+#if defined(O_CLOEXEC)
+constexpr int kOpenReadFlags = O_RDONLY | O_CLOEXEC;
+#elif defined(_WIN32)
+constexpr int kOpenReadFlags = O_RDONLY | O_BINARY;
+#else
+constexpr int kOpenReadFlags = O_RDONLY;
+#endif
+
+std::ptrdiff_t ReadFd(int fd, void* dst, std::size_t count) noexcept
+{
+#if defined(_WIN32)
+    constexpr std::size_t kMaxWinRead = static_cast<std::size_t>(std::numeric_limits<int>::max());
+    const auto clamped = static_cast<unsigned int>(std::min<std::size_t>(count, kMaxWinRead));
+    return ::read(fd, dst, clamped);
+#else
+    return ::read(fd, dst, count);
+#endif
+}
+
+} // namespace
+
+namespace
+{
+
 constexpr std::string_view kDiscDir = "disc";
 constexpr std::string_view kStagingDir = "disc-import";
 constexpr std::string_view kBackupDir = "disc-backup";
@@ -858,7 +882,7 @@ bool StreamTrackChunk(int fd, std::vector<char>& buffer, std::size_t want, SHA1&
                       std::ofstream* output, const std::string& track_name, std::size_t& out_count,
                       ErrorOut& err)
 {
-    const auto got = ::read(fd, buffer.data(), want);
+    const auto got = ReadFd(fd, buffer.data(), want);
     if (got < 0)
     {
         err.Fail("Read failed for " + track_name);
@@ -934,7 +958,7 @@ bool CopyFdStreamLoop(int fd, std::ofstream& out, int32_t idx, int32_t count,
         {
             return false;
         }
-        const auto got = ::read(fd, buffer.data(), buffer.size());
+        const auto got = ReadFd(fd, buffer.data(), buffer.size());
         if (got < 0)
         {
             err.Fail("Read failed for " + label);
@@ -1009,7 +1033,7 @@ std::optional<std::string> ReadFdBounded(int fd, std::size_t max_bytes, const st
     std::array<char, kReadChunkBytes> buf{};
     while (true)
     {
-        const auto got = ::read(fd, buf.data(), buf.size());
+        const auto got = ReadFd(fd, buf.data(), buf.size());
         if (got < 0)
         {
             err.Fail("Read failed for " + label);
@@ -1600,7 +1624,7 @@ bool RecordExtractedEntry(const fs::path& dest, std::string_view safe_rel, const
     {
         return true;
     }
-    const int file_fd = ::open(dest.c_str(), O_RDONLY | O_CLOEXEC);
+    const int file_fd = ::open(dest.c_str(), kOpenReadFlags);
     if (file_fd < 0)
     {
         err.Fail("Cannot reopen extracted file: " + leaf);
@@ -1844,7 +1868,7 @@ bool VerifyRedumpTracks(const fs::path& dir, const ProgressCtx& progress, ErrorO
         }
         const auto& track = s_active_tracks[i];
         const fs::path path = dir / track.name;
-        const FdGuard fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC), true);
+        const FdGuard fd(::open(path.c_str(), kOpenReadFlags), true);
         if (fd.Get() < 0)
         {
             err.Fail("Missing " + std::string(track.name));

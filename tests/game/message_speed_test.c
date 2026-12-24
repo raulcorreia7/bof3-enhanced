@@ -2923,18 +2923,23 @@ static int TestVisualClearanceAndCompanionFallback(void)
 
 static void SeedKoPartyMember(unsigned slot, u8 char_id, u8 fatigue)
 {
-    g_Game.members[slot].character_index = (u8)slot;
-    g_Game.members[slot].chr.character_id = char_id;
-    g_Game.members[slot].chr.hp = 0;
-    g_Game.members[slot].chr.ap = 5;
-    g_Game.members[slot].chr.willpower = 0;
-    g_Game.members[slot].chr.fatigue = fatigue;
-    g_Game.members[slot].chr.party_flags = PARTY_FLAG_JOINED | 0x04U;
-    g_Game.members[slot].chr.stats.max_hp = 200;
-    g_Game.members[slot].chr.stats.max_ap = 60;
-    g_Game.members[slot].chr.stats.willpower = 20;
-    g_Game.members[slot].chr.status = (u16)(STATUS_KO | STATUS_POISONED);
-    g_SaveData.characters[slot] = g_Game.members[slot].chr;
+    Character chr = {0};
+    chr.character_id = char_id;
+    chr.hp = 0;
+    chr.ap = 5;
+    chr.willpower = 0;
+    chr.fatigue = fatigue;
+    chr.party_flags = PARTY_FLAG_JOINED | 0x04U;
+    chr.stats.max_hp = 200;
+    chr.stats.max_ap = 60;
+    chr.stats.willpower = 20;
+    chr.status = (u16)(STATUS_KO | STATUS_POISONED);
+    g_SaveData.characters[slot] = chr;
+    if (slot < BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        g_Game.members[slot].character_index = (u8)slot;
+        g_Game.members[slot].chr = chr;
+    }
 }
 
 static int TestReviveOnlyAllParty(void)
