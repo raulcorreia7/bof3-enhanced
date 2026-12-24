@@ -1,0 +1,250 @@
+#include "report_writer.h"
+
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <string>
+
+namespace balance_sim
+{
+namespace
+{
+
+bool HasFormat(const std::string& formats, const char* needle)
+{
+    return formats.find(needle) != std::string::npos;
+}
+
+bool WriteTextFile(const std::filesystem::path& path, const std::string& body, std::string& error)
+{
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out)
+    {
+        error = "failed to open output file: " + path.string();
+        return false;
+    }
+    out << body;
+    return out.good();
+}
+
+std::string BuildSummaryJson(const SweepResults& r)
+{
+    std::ostringstream s;
+    s << std::fixed << std::setprecision(2);
+    s << "{\n"
+      << "  \"elapsed_ms\": " << r.elapsed_ms << ",\n"
+      << "  \"permutations\": " << r.permutations << ",\n"
+      << "  \"threads_used\": " << r.threads_used << ",\n"
+      << "  \"overflow_count\": " << r.overflow_count << ",\n"
+      << "  \"one_dmg_walls\": " << r.one_dmg_walls << ",\n"
+      << "  \"dragon_ap_underflows\": " << r.dragon_ap_underflows << ",\n"
+      << "  \"all_guardrails_pass\": " << (r.all_guardrails_pass ? "true" : "false") << ",\n"
+      << "  \"sweetspots\": [\n";
+    for (std::size_t i = 0; i < r.sweetspots.size(); ++i)
+    {
+        const auto& row = r.sweetspots[i];
+        s << "    {\"preset\": \"" << row.preset << "\", \"curve\": \"" << row.curve_name
+          << "\", \"mean_htk\": " << row.mean_htk << ", \"squishy_ttd\": " << row.squishy_ttd
+          << ", \"mean_heal_pct\": " << row.mean_heal_pct
+          << ", \"edge_vs_classic_pct\": " << row.edge_vs_classic_pct
+          << ", \"score\": " << row.sweet_spot_score
+          << ", \"dragon_uptime\": " << row.dragon_uptime_turns
+          << ", \"pass\": " << (row.fairness_pass ? "true" : "false") << "}";
+        s << (i + 1 < r.sweetspots.size() ? ",\n" : "\n");
+    }
+    s << "  ]\n}\n";
+    return s.str();
+}
+
+bool WriteCsvDomains(const std::filesystem::path& dir, const SweepResults& r, std::string& error)
+{
+    if (!r.curves.empty())
+    {
+        std::ostringstream s;
+        s << std::fixed << std::setprecision(2)
+          << "curve,name,mean_htk,mean_ttd,p50_dmg,p95_dmg,mean_heal_pct,edge_pct,score,overflows,"
+             "walls\n";
+        for (const auto& c : r.curves)
+        {
+            s << c.curve << ',' << c.curve_name << ',' << c.mean_htk << ',' << c.mean_ttd << ','
+              << c.p50_dmg << ',' << c.p95_dmg << ',' << c.mean_heal_pct << ','
+              << c.edge_vs_classic_pct << ',' << c.sweet_spot_score << ',' << c.overflow_count
+              << ',' << c.one_dmg_walls << '\n';
+        }
+        if (!WriteTextFile(dir / "curves.csv", s.str(), error))
+        {
+            return false;
+        }
+    }
+    if (!r.dragons.empty())
+    {
+        std::ostringstream s;
+        s << std::fixed << std::setprecision(2)
+          << "world_tier,best_curve,score,mean_htk,squishy_ttd,mean_heal_pct,reward_mult,pack_"
+             "delta,kaiser_uptime,pass\n";
+        for (const auto& d : r.dragons)
+        {
+            s << d.world_tier << ',' << d.best_curve << ',' << d.sweet_spot_score << ','
+              << d.mean_htk << ',' << d.squishy_ttd << ',' << d.mean_heal_pct << ','
+              << d.reward_mult << ',' << d.pack_delta << ',' << d.kaiser_uptime_turns << ','
+              << (d.fairness_pass ? "PASS" : "FAIL") << '\n';
+        }
+        if (!WriteTextFile(dir / "dragons.csv", s.str(), error))
+        {
+            return false;
+        }
+    }
+    if (!r.spells.empty())
+    {
+        std::ostringstream s;
+        s << "spell,category,level,curve,unblocked,available,mean_damage,max_damage\n";
+        for (const auto& sp : r.spells)
+        {
+            s << sp.spell_name << ',' << sp.category << ',' << sp.level << ',' << sp.curve << ','
+              << (sp.unblocked ? 1 : 0) << ',' << (sp.available ? 1 : 0) << ',' << sp.mean_damage
+              << ',' << sp.max_damage << '\n';
+        }
+        if (!WriteTextFile(dir / "spells.csv", s.str(), error))
+        {
+            return false;
+        }
+    }
+    if (!r.masters.empty())
+    {
+        std::ostringstream s;
+        s << std::fixed << std::setprecision(1)
+          << "character,master,level,hp,ap,pwr,def,agi,int,dpr\n";
+        for (const auto& m : r.masters)
+        {
+            s << m.character << ',' << m.master << ',' << m.level << ',' << m.hp << ',' << m.ap
+              << ',' << m.pwr << ',' << m.def << ',' << m.agi << ',' << m.intel << ',' << m.dpr
+              << '\n';
+        }
+        if (!WriteTextFile(dir / "masters.csv", s.str(), error))
+        {
+            return false;
+        }
+    }
+    if (!r.party.empty())
+    {
+        std::ostringstream s;
+        s << std::fixed << std::setprecision(2)
+          << "trio,formation,preset,mean_htk,squishy_ttd,mean_heal_pct,score\n";
+        for (const auto& p : r.party)
+        {
+            s << p.trio << ',' << p.formation << ',' << p.preset << ',' << p.mean_htk << ','
+              << p.squishy_ttd << ',' << p.mean_heal_pct << ',' << p.score << '\n';
+        }
+        if (!WriteTextFile(dir / "party.csv", s.str(), error))
+        {
+            return false;
+        }
+    }
+    if (!r.enemies.empty())
+    {
+        std::ostringstream s;
+        s << "name,tier,base_level,hp_lv50,hp_lv99,pwr_lv50,exp_lv50,zenny_lv50,hit_cap\n";
+        for (const auto& e : r.enemies)
+        {
+            s << '"' << e.name << '"' << ',' << e.tier << ',' << e.base_level << ','
+              << e.scaled_hp_lv50 << ',' << e.scaled_hp_lv99 << ',' << e.scaled_pwr_lv50 << ','
+              << e.scaled_exp_lv50 << ',' << e.scaled_zenny_lv50 << ',' << (e.hit_cap ? 1 : 0)
+              << '\n';
+        }
+        if (!WriteTextFile(dir / "enemies.csv", s.str(), error))
+        {
+            return false;
+        }
+    }
+    if (!r.sweetspots.empty())
+    {
+        std::ostringstream s;
+        s << std::fixed << std::setprecision(2)
+          << "preset,curve,curve_name,world_tier,mean_htk,squishy_ttd,mean_heal_pct,edge_pct,score,"
+             "dragon_uptime,pass\n";
+        for (const auto& ss : r.sweetspots)
+        {
+            s << ss.preset << ',' << ss.curve << ',' << ss.curve_name << ',' << ss.world_tier << ','
+              << ss.mean_htk << ',' << ss.squishy_ttd << ',' << ss.mean_heal_pct << ','
+              << ss.edge_vs_classic_pct << ',' << ss.sweet_spot_score << ','
+              << ss.dragon_uptime_turns << ',' << (ss.fairness_pass ? "PASS" : "FAIL") << '\n';
+        }
+        if (!WriteTextFile(dir / "sweetspot.csv", s.str(), error))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string BuildMarkdownReport(const SweepResults& r, const std::string& compare_pair)
+{
+    std::ostringstream s;
+    s << std::fixed << std::setprecision(2);
+    s << "# BOF3 Balance Simulation Report\n\n"
+      << "- Elapsed: " << r.elapsed_ms << " ms\n"
+      << "- Permutations: " << r.permutations << "\n"
+      << "- Threads: " << r.threads_used << "\n"
+      << "- Guardrails: " << (r.all_guardrails_pass ? "PASS" : "FAIL") << "\n\n";
+
+    if (!r.sweetspots.empty())
+    {
+        s << "## Presets & Sweet Spots\n\n"
+          << "| Preset | Curve | DT | Mean HTK | Squishy TTD | Heal% | Edge% | Score | Dragon "
+             "Uptime | Status |\n"
+          << "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n";
+        for (const auto& ss : r.sweetspots)
+        {
+            s << "| " << ss.preset << " | " << ss.curve_name << " | " << ss.world_tier << " | "
+              << ss.mean_htk << " | " << ss.squishy_ttd << " | " << ss.mean_heal_pct << " | "
+              << ss.edge_vs_classic_pct << " | " << ss.sweet_spot_score << " | "
+              << ss.dragon_uptime_turns << " | " << (ss.fairness_pass ? "PASS" : "FAIL") << " |\n";
+        }
+        s << '\n';
+    }
+    if (!compare_pair.empty() && r.sweetspots.size() >= 2)
+    {
+        const auto comma = compare_pair.find(',');
+        if (comma != std::string::npos)
+        {
+            const std::string a = compare_pair.substr(0, comma);
+            const std::string b = compare_pair.substr(comma + 1);
+            s << "## Comparison: " << a << " vs " << b << "\n\n"
+              << "See `sweetspot.csv` and `summary.json` for side-by-side metrics.\n\n";
+        }
+    }
+    return s.str();
+}
+
+} // namespace
+
+bool WriteSweepReports(const SweepResults& results, const CliOptions& options, std::string& error)
+{
+    const std::filesystem::path dir(options.out_dir);
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (ec)
+    {
+        error = "failed to create output directory: " + dir.string() + " (" + ec.message() + ")";
+        return false;
+    }
+    if (HasFormat(options.formats, "json") &&
+        !WriteTextFile(dir / "summary.json", BuildSummaryJson(results), error))
+    {
+        return false;
+    }
+    if (HasFormat(options.formats, "csv") && !WriteCsvDomains(dir, results, error))
+    {
+        return false;
+    }
+    if (HasFormat(options.formats, "md") &&
+        !WriteTextFile(dir / "report.md", BuildMarkdownReport(results, options.compare_pair),
+                       error))
+    {
+        return false;
+    }
+    return true;
+}
+
+} // namespace balance_sim
