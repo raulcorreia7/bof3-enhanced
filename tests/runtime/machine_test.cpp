@@ -4,6 +4,7 @@
 #include "console/cdrom/disc.h"
 #include "console/gpu/video.h"
 #include "console/memcard.h"
+#include "console/psyq/_abi.h"
 #include "console/psyq/libgpu.h"
 #include "console/snapshot.h"
 #include "console/spu/audio.h"
@@ -15,7 +16,6 @@
 #include "../suite.h"
 #include "base/endian.h"
 #include "base/hash.h"
-#include "platform/psx/gpu_types.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "replay_test.h"
@@ -201,9 +201,11 @@ void VerifyHostPointerFallbackRejected(const runtime::Machine& machine)
 {
     const auto heap_word = std::make_unique<std::uint64_t>(0U);
     CHECK(psx::PackableGuestAddress(heap_word.get()) == 0U);
+    // platform/psx/gpu_types.h redefines OT_TYPE to psx_uptr, which differs from uint64_t on Darwin
+    // arm64.
     auto* head =
-        reinterpret_cast<OT_TYPE*>(psx::ActiveArenas()->Region(psx::ArenaID::GfxPrim).data());
-    const OT_TYPE saved = *head;
+        reinterpret_cast<psyq_ot_tag_t*>(psx::ActiveArenas()->Region(psx::ArenaID::GfxPrim).data());
+    const psyq_ot_tag_t saved = *head;
     ClearOTagR(head, 1);
     AddPrim(head, heap_word.get());
     CHECK(psx::HasGPUTagHostFallback());
