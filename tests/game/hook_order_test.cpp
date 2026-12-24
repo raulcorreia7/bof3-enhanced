@@ -2,6 +2,7 @@
 #include "game/hooks.h"
 #include "game/listener.h"
 
+#include "../suite.h"
 #include "api/hooks/bof3_hook_abi.h"
 
 #include <cstdarg>
@@ -357,7 +358,9 @@ void TestListenerAndScopedGuards()
     bof3::HookSystem::UnbindSlot(bof3::HookSlot::Gameplay);
 }
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     TestHookBindingAndFieldCamera();
     TestListenerAndScopedGuards();
@@ -365,3 +368,7 @@ int main()
     TestGenericHookABIAndDomains();
     return 0;
 }
+
+const test_suite::Entry kEntry{"hook_order_test", RunTest};
+
+} // namespace

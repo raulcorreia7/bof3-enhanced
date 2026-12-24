@@ -1,5 +1,6 @@
 #include "console/cdrom/disc.h"
 
+#include "../suite.h"
 #include "platform/window/shared_library.h"
 #include "runtime/game.h"
 #include "runtime/game_module.h"
@@ -293,7 +294,9 @@ bool TestDefaultModuleFilename()
 }
 }
 
-int main(int argc, char** argv)
+namespace
+{
+int RunTest(int argc, char** argv)
 {
     if (argc != 4)
     {
@@ -338,3 +341,7 @@ int main(int argc, char** argv)
     std::printf("game_module_test: PASS\n");
     return 0;
 }
+
+const test_suite::Entry kEntry{"game_module_test", RunTest};
+
+} // namespace

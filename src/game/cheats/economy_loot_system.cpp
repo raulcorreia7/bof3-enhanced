@@ -3,6 +3,7 @@
 
 #include "rewards.h"
 #include "rewards_internal.h"
+#include "runtime/scaling_constants.h"
 #include "runtime/scaling_math.h"
 #include "runtime/scaling_system.h"
 
@@ -657,15 +658,6 @@ int64_t Rewards_MasterLevels(int64_t required)
     default:
         return required;
     }
-}
-
-static int64_t FilterApCost(int64_t cost, int32_t percent)
-{
-    return sc::ScaleEconomyPrice({
-        .kind = sc::EconomyKind::ApCost,
-        .value = cost,
-        .percent = percent,
-    });
 }
 
 static int64_t FilterShopPrice(int64_t price, int32_t percent)

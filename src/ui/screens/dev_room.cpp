@@ -2220,7 +2220,39 @@ std::string_view NextWrappedWord(std::string_view text, std::size_t& pos)
     return word;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+void EmitWrappedLine(const Canvas& c, std::string_view value, float x, float& y, float max_w,
+                     float font, float line_h, Color4 col, float alpha, const ui::UITheme& ui_theme,
+                     int& lines)
+{
+    DrawUIText(c, {x, y}, font, col, alpha, FitUIText(c, value, font, max_w, ui_theme), ui_theme);
+    y += line_h;
+    ++lines;
+}
+
+void WrapNextWord(const Canvas& c, std::string_view word, std::string& line, float x, float& y,
+                  float max_w, float font, float line_h, Color4 col, float alpha,
+                  const ui::UITheme& ui_theme, int& lines, int max_lines)
+{
+    std::string candidate = line.empty() ? std::string(word) : line + " " + std::string(word);
+    const bool overflows = MeasureUIText(c, candidate, font, ui_theme).x > max_w;
+    if (!line.empty() && overflows)
+    {
+        EmitWrappedLine(c, line, x, y, max_w, font, line_h, col, alpha, ui_theme, lines);
+        line.clear();
+        candidate = std::string(word);
+    }
+    if (lines >= max_lines)
+    {
+        return;
+    }
+    if (line.empty() && MeasureUIText(c, candidate, font, ui_theme).x > max_w)
+    {
+        EmitWrappedLine(c, candidate, x, y, max_w, font, line_h, col, alpha, ui_theme, lines);
+        return;
+    }
+    line = std::move(candidate);
+}
+
 float DrawWrappedText(const Canvas& c, std::string_view text, float x, float y, float max_w,
                       float font, float line_h, Color4 col, float alpha,
                       const ui::UITheme& ui_theme, int max_lines = kDrawAllLines)
@@ -2229,13 +2261,6 @@ float DrawWrappedText(const Canvas& c, std::string_view text, float x, float y, 
     {
         return y;
     }
-    const auto emit_line = [&](std::string_view value, int& lines)
-    {
-        DrawUIText(c, {x, y}, font, col, alpha, FitUIText(c, value, font, max_w, ui_theme),
-                   ui_theme);
-        y += line_h;
-        ++lines;
-    };
     std::string line;
     int lines = 0;
     std::size_t pos = 0;
@@ -2246,29 +2271,12 @@ float DrawWrappedText(const Canvas& c, std::string_view text, float x, float y, 
         {
             break;
         }
-        std::string candidate = line.empty() ? std::string(word) : line + " " + std::string(word);
-        if (!line.empty() && MeasureUIText(c, candidate, font, ui_theme).x > max_w)
-        {
-            emit_line(line, lines);
-            if (lines >= max_lines)
-            {
-                return y;
-            }
-            line.clear();
-            candidate = std::string(word);
-        }
-        if (line.empty() && MeasureUIText(c, candidate, font, ui_theme).x > max_w)
-        {
-            emit_line(candidate, lines);
-        }
-        else
-        {
-            line = std::move(candidate);
-        }
+        WrapNextWord(c, word, line, x, y, max_w, font, line_h, col, alpha, ui_theme, lines,
+                     max_lines);
     }
     if (!line.empty() && lines < max_lines)
     {
-        emit_line(line, lines);
+        EmitWrappedLine(c, line, x, y, max_w, font, line_h, col, alpha, ui_theme, lines);
     }
     return y;
 }
@@ -2651,88 +2659,85 @@ Rect RoomRect(const Rect& map_rect, float cell, int room)
     return {x0, y0, x0 + cell - gap, y0 + cell - gap};
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-void DrawMapView(const Canvas& c, const DevRoomState& st, const Rect& body,
-                 const ui::UITheme& ui_theme, float font)
+void DrawMapRoomCard(const Canvas& c, const DevRoomState& st, const Rect& rect, int room,
+                     const ui::UITheme& ui_theme, float font)
 {
-    const float pad = font * 0.8F;
-    const float gap = font * 1.0F;
-    const Rect map_rect{body.x0, body.y0, body.x0 + body.W() * 0.60F, body.y1};
-    const Rect info_rect{map_rect.x1 + gap, body.y0, body.x1, body.y1};
-    DrawGameSubBox(c, map_rect, ui_theme, 0.94F);
-    DrawGameSubBox(c, info_rect, ui_theme, 0.94F);
-    c.Note(ProbeKind::Region, "dev_room_map", map_rect);
-    c.Note(ProbeKind::Region, "dev_room_map_info", info_rect);
-
-    const float cell =
-        std::min((map_rect.W() - pad * 2.0F) / 3.0F, (map_rect.H() - pad * 2.0F) / 3.0F);
-    const float room_gap = cell * 0.08F;
-    const Rect center = RoomRect(map_rect, cell, static_cast<int>(DevRoomRoom::Arena));
-    const float corridor = cell * 0.18F;
-    const float center_x = (center.x0 + center.x1) * 0.5F;
-    const float center_y = (center.y0 + center.y1) * 0.5F;
-    const Rect vertical{center_x - corridor * 0.5F, center.y0 - cell, center_x + corridor * 0.5F,
-                        center.y1 + cell};
-    const Rect horizontal{center.x0 - cell, center_y - corridor * 0.5F, center.x1 + cell,
-                          center_y + corridor * 0.5F};
-    c.Fill(vertical, Color(ui_theme.accent_tint, 0.42F), corridor * 0.25F);
-    c.Fill(horizontal, Color(ui_theme.accent_tint, 0.42F), corridor * 0.25F);
-    c.Border(vertical, Color(ui_theme.border, 0.35F), c.Px(1.0F), corridor * 0.25F);
-    c.Border(horizontal, Color(ui_theme.border, 0.35F), c.Px(1.0F), corridor * 0.25F);
-    DrawCozyCornerArt(c, map_rect, cell, room_gap, ui_theme, font);
-
-    for (int room = 0; room < static_cast<int>(DevRoomRoom::Count); ++room)
+    const RoomInfo& info = kRoomInfo[static_cast<std::size_t>(room)];
+    const bool selected = st.map_room == room;
+    const float radius = font * 0.55F;
+    if (selected)
     {
-        const RoomInfo& info = kRoomInfo[static_cast<std::size_t>(room)];
-        const Rect rect = RoomRect(map_rect, cell, room);
-        const bool selected = st.map_room == room;
-        const float radius = font * 0.55F;
-        if (selected)
-        {
-            const float glow = c.Px(3.0F);
-            c.Fill({rect.x0 - glow, rect.y0 - glow, rect.x1 + glow, rect.y1 + glow},
-                   Color(ui_theme.accent, 0.18F), radius + glow * 0.5F);
-        }
-        c.Fill(rect, Color(selected ? ui_theme.accent_tint : ui_theme.card, 0.98F), radius);
-        c.Border(rect, Color(selected ? ui_theme.accent : ui_theme.border, 1.0F),
-                 c.Px(selected ? 2.6F : 1.1F), radius);
-        const float inset = font * 0.55F;
-        const Rect glyph_rect{rect.x0 + inset, rect.y0 + inset, rect.x0 + inset + font * 1.55F,
-                              rect.y0 + inset + font * 1.55F};
-        c.Fill(glyph_rect, Color(selected ? ui_theme.card : ui_theme.accent_tint, 0.85F),
-               font * 0.35F);
-        DrawRoomGlyph(c, room, glyph_rect, ui_theme, font);
-        const float tx = glyph_rect.x1 + font * 0.45F;
-        float ty = rect.y0 + inset + font * 0.05F;
-        const std::string title_with_key = std::format("[{}] {}", room + 1, info.title);
-        DrawUIText(c, {tx, ty}, font * 0.98F, ui_theme.text_primary, 1.0F,
-                   FitUIText(c, title_with_key, font * 0.98F, rect.x1 - tx - inset, ui_theme),
-                   ui_theme, true);
-        ty += font * 1.28F;
-        const std::size_t count = RoomCatalogCount(st, room);
-        const std::string badge = std::format("{} entries", count);
-        const float badge_font = font * 0.72F;
-        const float bw = MeasureUIText(c, badge, badge_font, ui_theme).x + (font * 0.55F);
-        const Rect count_pill{tx, ty, std::min(rect.x1 - inset, tx + bw), ty + (font * 1.02F)};
-        c.Fill(count_pill, Color(selected ? ui_theme.card : ui_theme.accent_tint, 0.88F),
-               font * 0.3F);
-        c.Border(count_pill, Color(selected ? ui_theme.accent : ui_theme.border, 0.55F), c.Px(1.0F),
-                 font * 0.3F);
-        DrawUIText(c, {count_pill.x0 + font * 0.27F, ty + font * 0.12F}, badge_font,
-                   selected ? ui_theme.accent : ui_theme.text_secondary, 1.0F,
-                   FitUIText(c, badge, badge_font, count_pill.W() - font * 0.4F, ui_theme),
-                   ui_theme, true);
-        ty += font * 1.38F;
-        DrawUIText(c, {rect.x0 + inset, ty}, font * 0.78F, ui_theme.text_secondary, 1.0F,
-                   FitUIText(c, info.short_label, font * 0.78F, rect.W() - inset * 2.0F, ui_theme),
-                   ui_theme);
-        if (selected)
-        {
-            DrawUIText(c, {rect.x0 + inset, rect.y1 - inset - font * 0.85F}, font * 0.8F,
-                       ui_theme.accent, 1.0F, "> enter hall", ui_theme, true);
-        }
+        const float glow = c.Px(3.0F);
+        c.Fill({rect.x0 - glow, rect.y0 - glow, rect.x1 + glow, rect.y1 + glow},
+               Color(ui_theme.accent, 0.18F), radius + glow * 0.5F);
     }
+    c.Fill(rect, Color(selected ? ui_theme.accent_tint : ui_theme.card, 0.98F), radius);
+    c.Border(rect, Color(selected ? ui_theme.accent : ui_theme.border, 1.0F),
+             c.Px(selected ? 2.6F : 1.1F), radius);
+    const float inset = font * 0.55F;
+    const Rect glyph_rect{rect.x0 + inset, rect.y0 + inset, rect.x0 + inset + font * 1.55F,
+                          rect.y0 + inset + font * 1.55F};
+    c.Fill(glyph_rect, Color(selected ? ui_theme.card : ui_theme.accent_tint, 0.85F), font * 0.35F);
+    DrawRoomGlyph(c, room, glyph_rect, ui_theme, font);
+    const float tx = glyph_rect.x1 + font * 0.45F;
+    float ty = rect.y0 + inset + font * 0.05F;
+    const std::string title_with_key = std::format("[{}] {}", room + 1, info.title);
+    DrawUIText(c, {tx, ty}, font * 0.98F, ui_theme.text_primary, 1.0F,
+               FitUIText(c, title_with_key, font * 0.98F, rect.x1 - tx - inset, ui_theme), ui_theme,
+               true);
+    ty += font * 1.28F;
+    const std::string badge = std::format("{} entries", RoomCatalogCount(st, room));
+    const float badge_font = font * 0.72F;
+    const float bw = MeasureUIText(c, badge, badge_font, ui_theme).x + (font * 0.55F);
+    const Rect count_pill{tx, ty, std::min(rect.x1 - inset, tx + bw), ty + (font * 1.02F)};
+    c.Fill(count_pill, Color(selected ? ui_theme.card : ui_theme.accent_tint, 0.88F), font * 0.3F);
+    c.Border(count_pill, Color(selected ? ui_theme.accent : ui_theme.border, 0.55F), c.Px(1.0F),
+             font * 0.3F);
+    DrawUIText(c, {count_pill.x0 + font * 0.27F, ty + font * 0.12F}, badge_font,
+               selected ? ui_theme.accent : ui_theme.text_secondary, 1.0F,
+               FitUIText(c, badge, badge_font, count_pill.W() - font * 0.4F, ui_theme), ui_theme,
+               true);
+    ty += font * 1.38F;
+    DrawUIText(c, {rect.x0 + inset, ty}, font * 0.78F, ui_theme.text_secondary, 1.0F,
+               FitUIText(c, info.short_label, font * 0.78F, rect.W() - inset * 2.0F, ui_theme),
+               ui_theme);
+    if (selected)
+    {
+        DrawUIText(c, {rect.x0 + inset, rect.y1 - inset - font * 0.85F}, font * 0.8F,
+                   ui_theme.accent, 1.0F, "> enter hall", ui_theme, true);
+    }
+}
 
+void DrawMapInfoFooter(const Canvas& c, const DevRoomState& st, const Rect& info_rect, float tx,
+                       float ty, float max_w, const ui::UITheme& ui_theme, float font, float pad)
+{
+    ty = std::max(ty + font * 0.25F, info_rect.y1 - pad - font * 2.9F);
+    c.Fill({tx, ty, info_rect.x1 - pad, ty + c.Px(1.0F)}, Color(ui_theme.border, 0.55F));
+    ty += font * 0.45F;
+    DrawUIText(
+        c, {tx, ty}, font * 0.82F, ui_theme.text_muted, 1.0F,
+        FitUIText(
+            c,
+            std::format("{} areas · {} scripted · {} items · {} abilities · {} shops · {} masters",
+                        st.areas.size(), st.encounters.size(), st.items.size(), st.abilities.size(),
+                        st.shops.size(), st.masters.size()),
+            font * 0.82F, max_w, ui_theme),
+        ui_theme);
+    ty += font * 1.15F;
+    DrawUIText(c, {tx, ty}, font * 0.76F, ui_theme.text_muted, 1.0F,
+               FitUIText(c, "1-5: jump  |  Confirm: enter  |  Arrows/Tab: move  |  Back: close",
+                         font * 0.76F, max_w, ui_theme),
+               ui_theme);
+    ty += font * 0.95F;
+    DrawUIText(c, {tx, ty}, font * 0.76F, ui_theme.accent, 0.9F,
+               FitUIText(c, "Pick a hall, then pick a tab. Everything is live; use a spare save.",
+                         font * 0.76F, max_w, ui_theme),
+               ui_theme);
+}
+
+void DrawMapInfoPanel(const Canvas& c, const DevRoomState& st, const Rect& info_rect,
+                      const ui::UITheme& ui_theme, float font, float pad)
+{
     float ty = info_rect.y0 + pad;
     const float tx = info_rect.x0 + pad;
     const float max_w = info_rect.W() - pad * 2.0F;
@@ -2764,28 +2769,42 @@ void DrawMapView(const Canvas& c, const DevRoomState& st, const Rect& body,
                              font * 1.1F, ui_theme.text_secondary, 1.0F, ui_theme, 2);
         ty += font * 0.18F;
     }
-    ty = std::max(ty + font * 0.25F, info_rect.y1 - pad - font * 2.9F);
-    c.Fill({tx, ty, info_rect.x1 - pad, ty + c.Px(1.0F)}, Color(ui_theme.border, 0.55F));
-    ty += font * 0.45F;
-    DrawUIText(
-        c, {tx, ty}, font * 0.82F, ui_theme.text_muted, 1.0F,
-        FitUIText(
-            c,
-            std::format("{} areas · {} scripted · {} items · {} abilities · {} shops · {} masters",
-                        st.areas.size(), st.encounters.size(), st.items.size(), st.abilities.size(),
-                        st.shops.size(), st.masters.size()),
-            font * 0.82F, max_w, ui_theme),
-        ui_theme);
-    ty += font * 1.15F;
-    DrawUIText(c, {tx, ty}, font * 0.76F, ui_theme.text_muted, 1.0F,
-               FitUIText(c, "1-5: jump  |  Confirm: enter  |  Arrows/Tab: move  |  Back: close",
-                         font * 0.76F, max_w, ui_theme),
-               ui_theme);
-    ty += font * 0.95F;
-    DrawUIText(c, {tx, ty}, font * 0.76F, ui_theme.accent, 0.9F,
-               FitUIText(c, "Pick a hall, then pick a tab. Everything is live; use a spare save.",
-                         font * 0.76F, max_w, ui_theme),
-               ui_theme);
+    DrawMapInfoFooter(c, st, info_rect, tx, ty, max_w, ui_theme, font, pad);
+}
+
+void DrawMapView(const Canvas& c, const DevRoomState& st, const Rect& body,
+                 const ui::UITheme& ui_theme, float font)
+{
+    const float pad = font * 0.8F;
+    const float gap = font * 1.0F;
+    const Rect map_rect{body.x0, body.y0, body.x0 + body.W() * 0.60F, body.y1};
+    const Rect info_rect{map_rect.x1 + gap, body.y0, body.x1, body.y1};
+    DrawGameSubBox(c, map_rect, ui_theme, 0.94F);
+    DrawGameSubBox(c, info_rect, ui_theme, 0.94F);
+    c.Note(ProbeKind::Region, "dev_room_map", map_rect);
+    c.Note(ProbeKind::Region, "dev_room_map_info", info_rect);
+
+    const float cell =
+        std::min((map_rect.W() - pad * 2.0F) / 3.0F, (map_rect.H() - pad * 2.0F) / 3.0F);
+    const Rect center = RoomRect(map_rect, cell, static_cast<int>(DevRoomRoom::Arena));
+    const float corridor = cell * 0.18F;
+    const float center_x = (center.x0 + center.x1) * 0.5F;
+    const float center_y = (center.y0 + center.y1) * 0.5F;
+    const Rect vertical{center_x - corridor * 0.5F, center.y0 - cell, center_x + corridor * 0.5F,
+                        center.y1 + cell};
+    const Rect horizontal{center.x0 - cell, center_y - corridor * 0.5F, center.x1 + cell,
+                          center_y + corridor * 0.5F};
+    c.Fill(vertical, Color(ui_theme.accent_tint, 0.42F), corridor * 0.25F);
+    c.Fill(horizontal, Color(ui_theme.accent_tint, 0.42F), corridor * 0.25F);
+    c.Border(vertical, Color(ui_theme.border, 0.35F), c.Px(1.0F), corridor * 0.25F);
+    c.Border(horizontal, Color(ui_theme.border, 0.35F), c.Px(1.0F), corridor * 0.25F);
+    DrawCozyCornerArt(c, map_rect, cell, cell * 0.08F, ui_theme, font);
+
+    for (int room = 0; room < static_cast<int>(DevRoomRoom::Count); ++room)
+    {
+        DrawMapRoomCard(c, st, RoomRect(map_rect, cell, room), room, ui_theme, font);
+    }
+    DrawMapInfoPanel(c, st, info_rect, ui_theme, font, pad);
 }
 
 Rect DrawHallSearchBox(const Canvas& c, const DevRoomState& st, const Rect& left,
@@ -3406,9 +3425,10 @@ bool UpdateDevRoom(DevRoomState& st, const TextInputEvent& text_ev, NavMask nav_
 
 // ---- Public overlay render ---------------------------------------------------
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
-void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
-                 const Keybindings& bindings, const ui::UITheme& ui_theme)
+namespace
+{
+void DrawDevRoomFooter(const Canvas& c, const DevRoomState& st, const Rect& footer, Device device,
+                       const Keybindings& bindings, const ui::UITheme& ui_theme, float font)
 {
     static constexpr std::array<HintSpec, 3> kMapHints = {{
         {"Navigate", {NavKey::Up, NavKey::Down}},
@@ -3421,6 +3441,27 @@ void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
         {"Back", {NavKey::Back, NavKey::Count}},
         {"Switch tab", {NavKey::TabPrev, NavKey::TabNext}},
     }};
+    const FooterHintBarSpec spec{
+        .area = footer,
+        .font = font,
+        .hint_font = font * 0.88F,
+        .status_font = font * 0.88F,
+        .alpha = 1.0F,
+        .pad = 0.0F,
+        .hints = st.InMapView() ? std::span<const HintSpec>(kMapHints)
+                                : std::span<const HintSpec>(kHallHints),
+        .status = {},
+        .probe_name = {},
+        .draw_box = false,
+    };
+    DrawFooterHintBar(c, spec, device, bindings, ui_theme);
+    DrawFooterStatusPill(c, footer, st.result, ui_theme, font);
+}
+} // namespace
+
+void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
+                 const Keybindings& bindings, const ui::UITheme& ui_theme)
+{
     const UIFrame& fr = c.Frame();
     const bool gs = ui_theme.HasGameStyle();
     const float font =
@@ -3449,21 +3490,7 @@ void DrawDevRoom(const Canvas& c, const DevRoomState& st, Device device,
         const Rect body{inner.x0, tabs.y1 + font * 0.6F, inner.x1, inner.y1};
         DrawHallView(c, st, body, ui_theme, font);
     }
-    const FooterHintBarSpec spec{
-        .area = footer,
-        .font = font,
-        .hint_font = font * 0.88F,
-        .status_font = font * 0.88F,
-        .alpha = 1.0F,
-        .pad = 0.0F,
-        .hints = st.InMapView() ? std::span<const HintSpec>(kMapHints)
-                                : std::span<const HintSpec>(kHallHints),
-        .status = {},
-        .probe_name = {},
-        .draw_box = false,
-    };
-    DrawFooterHintBar(c, spec, device, bindings, ui_theme);
-    DrawFooterStatusPill(c, footer, st.result, ui_theme, font);
+    DrawDevRoomFooter(c, st, footer, device, bindings, ui_theme, font);
 }
 
 // NOLINTEND(readability-magic-numbers, readability-math-missing-parentheses)

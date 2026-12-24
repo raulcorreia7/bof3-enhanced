@@ -89,94 +89,95 @@ static int ItemSortShouldSwap(u8 category, int32_t order, u8 left, u8 right)
     }
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void SortItems(u8 category, int32_t order)
+static void SwapItemSlot(u8* ids, u8* counts, unsigned slot) noexcept
 {
-    u8* ids;
-    u8* counts;
-    unsigned i;
-    unsigned j;
-    u8 tmp;
+    u8 tmp = ids[slot];
+    ids[slot] = ids[slot + 1U];
+    ids[slot + 1U] = tmp;
+    tmp = counts[slot];
+    counts[slot] = counts[slot + 1U];
+    counts[slot + 1U] = tmp;
+}
 
-    if (category > ITEM_CATEGORY_ACCESSORY || !SortOrderValidForItemCategory(category, order))
+static void CompactItemSlots(u8* ids, u8* counts)
+{
+    for (unsigned i = 0; i < INV_SLOTS_PER_CATEGORY - 1U; ++i)
     {
-        return;
-    }
-    ids = g_ItemCategoryIds[category];
-    counts = g_ItemCategoryCounts[category];
-    for (i = 0; i < INV_SLOTS_PER_CATEGORY - 1U; ++i)
-    {
-        for (j = 0; j < INV_SLOTS_PER_CATEGORY - 1U - i; ++j)
+        for (unsigned j = 0; j < INV_SLOTS_PER_CATEGORY - 1U - i; ++j)
         {
             if (ids[j] == 0U && ids[j + 1U] != 0U)
             {
-                tmp = ids[j];
-                ids[j] = ids[j + 1U];
-                ids[j + 1U] = tmp;
-                tmp = counts[j];
-                counts[j] = counts[j + 1U];
-                counts[j + 1U] = tmp;
-            }
-        }
-    }
-    for (i = 0; i < INV_SLOTS_PER_CATEGORY - 1U; ++i)
-    {
-        for (j = 0; j < INV_SLOTS_PER_CATEGORY - 1U - i; ++j)
-        {
-            if (ids[j] != 0U && ids[j + 1U] != 0U &&
-                ItemSortShouldSwap(category, order, ids[j], ids[j + 1U]))
-            {
-                tmp = ids[j];
-                ids[j] = ids[j + 1U];
-                ids[j + 1U] = tmp;
-                tmp = counts[j];
-                counts[j] = counts[j + 1U];
-                counts[j + 1U] = tmp;
+                SwapItemSlot(ids, counts, j);
             }
         }
     }
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void SortAbilityBuffer(u8* list, unsigned count, int32_t order)
+static void SortItems(u8 category, int32_t order)
 {
-    unsigned i;
-    unsigned j;
-    u8 tmp;
-
-    if (list == nullptr || count < 2U ||
-        (order != HOOK_SORT_ORDER_AP_DESC && order != HOOK_SORT_ORDER_AP_ASC))
+    if (category > ITEM_CATEGORY_ACCESSORY || !SortOrderValidForItemCategory(category, order))
     {
         return;
     }
-    for (i = 0; i < count - 1U; ++i)
+    u8* ids = g_ItemCategoryIds[category];
+    u8* counts = g_ItemCategoryCounts[category];
+    CompactItemSlots(ids, counts);
+    for (unsigned i = 0; i < INV_SLOTS_PER_CATEGORY - 1U; ++i)
     {
-        for (j = 0; j < count - 1U - i; ++j)
+        for (unsigned j = 0; j < INV_SLOTS_PER_CATEGORY - 1U - i; ++j)
+        {
+            if (ids[j] != 0U && ids[j + 1U] != 0U &&
+                ItemSortShouldSwap(category, order, ids[j], ids[j + 1U]))
+            {
+                SwapItemSlot(ids, counts, j);
+            }
+        }
+    }
+}
+
+static bool AbilityShouldSwap(u8 left, u8 right, int32_t order) noexcept
+{
+    if (left == 0U || right == 0U || left >= ABILITY_COUNT || right >= ABILITY_COUNT)
+    {
+        return false;
+    }
+    return (order == HOOK_SORT_ORDER_AP_DESC) ? (g_Abilities[left].cost < g_Abilities[right].cost)
+                                              : (g_Abilities[left].cost > g_Abilities[right].cost);
+}
+
+static void CompactAbilitySlots(u8* list, unsigned count)
+{
+    for (unsigned i = 0; i < count - 1U; ++i)
+    {
+        for (unsigned j = 0; j < count - 1U - i; ++j)
         {
             if (list[j] == 0U && list[j + 1U] != 0U)
             {
-                tmp = list[j];
+                const u8 tmp = list[j];
                 list[j] = list[j + 1U];
                 list[j + 1U] = tmp;
             }
         }
     }
-    for (i = 0; i < count - 1U; ++i)
+}
+
+static void SortAbilityBuffer(u8* list, unsigned count, int32_t order)
+{
+    if (list == nullptr || count < 2U ||
+        (order != HOOK_SORT_ORDER_AP_DESC && order != HOOK_SORT_ORDER_AP_ASC))
     {
-        for (j = 0; j < count - 1U - i; ++j)
+        return;
+    }
+    CompactAbilitySlots(list, count);
+    for (unsigned i = 0; i < count - 1U; ++i)
+    {
+        for (unsigned j = 0; j < count - 1U - i; ++j)
         {
-            if (list[j] != 0U && list[j + 1U] != 0U && list[j] < ABILITY_COUNT &&
-                list[j + 1U] < ABILITY_COUNT)
+            if (AbilityShouldSwap(list[j], list[j + 1U], order))
             {
-                const int swap = (order == HOOK_SORT_ORDER_AP_DESC)
-                                     ? (g_Abilities[list[j]].cost < g_Abilities[list[j + 1U]].cost)
-                                     : (g_Abilities[list[j]].cost > g_Abilities[list[j + 1U]].cost);
-                if (swap)
-                {
-                    tmp = list[j];
-                    list[j] = list[j + 1U];
-                    list[j + 1U] = tmp;
-                }
+                const u8 tmp = list[j];
+                list[j] = list[j + 1U];
+                list[j + 1U] = tmp;
             }
         }
     }
@@ -212,7 +213,23 @@ static void SortCharacterAbilities(u8 character_index, u8 ability_type, int32_t 
     SortAbilityBuffer(list, CHARACTER_ABILITY_COUNT, order);
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity,readability-function-size)
+static void SortAllLists(const int32_t* orders)
+{
+    for (u8 cat = ITEM_CATEGORY_ITEM; cat <= ITEM_CATEGORY_ACCESSORY; ++cat)
+    {
+        SortItems(cat, orders[cat]);
+    }
+    for (u8 chr = 0; chr < CHAR_INDEX_COUNT; ++chr)
+    {
+        for (u8 group = ABILITY_TYPE_HEAL; group <= ABILITY_TYPE_SKILL; ++group)
+        {
+            SortCharacterAbilities(chr, group, orders[HOOK_SORT_LIST_ABILITIES_HEAL + group]);
+        }
+    }
+    SortAbilityBuffer(g_SaveData.ability_stock, ABILITY_STOCK_SLOT_COUNT,
+                      orders[HOOK_SORT_LIST_ABILITY_STOCK]);
+}
+
 void AutoSortApply(int list_id, int character_index, int ability_id, const int32_t* orders,
                    size_t count)
 {
@@ -227,9 +244,8 @@ void AutoSortApply(int list_id, int character_index, int ability_id, const int32
     }
     if (list_id >= HOOK_SORT_LIST_ABILITIES_HEAL && list_id <= HOOK_SORT_LIST_ABILITIES_SKILL)
     {
-        u8 chr;
-        const u8 group = (u8)(list_id - HOOK_SORT_LIST_ABILITIES_HEAL);
-        for (chr = 0; chr < CHAR_INDEX_COUNT; ++chr)
+        const auto group = static_cast<u8>(list_id - HOOK_SORT_LIST_ABILITIES_HEAL);
+        for (u8 chr = 0; chr < CHAR_INDEX_COUNT; ++chr)
         {
             SortCharacterAbilities(chr, group, orders[list_id]);
         }
@@ -243,27 +259,10 @@ void AutoSortApply(int list_id, int character_index, int ability_id, const int32
     }
     if (ability_id > 0 && character_index >= 0 && character_index < CHAR_INDEX_COUNT)
     {
-        const u8 group = (u8)(g_Abilities[ability_id & BYTE_MASK].type & 3U);
-        SortCharacterAbilities((u8)character_index, group,
+        const auto group = static_cast<u8>(g_Abilities[ability_id & BYTE_MASK].type & 3U);
+        SortCharacterAbilities(static_cast<u8>(character_index), group,
                                orders[HOOK_SORT_LIST_ABILITIES_HEAL + group]);
         return;
     }
-    {
-        u8 cat;
-        u8 chr;
-        u8 group;
-        for (cat = ITEM_CATEGORY_ITEM; cat <= ITEM_CATEGORY_ACCESSORY; ++cat)
-        {
-            SortItems(cat, orders[cat]);
-        }
-        for (chr = 0; chr < CHAR_INDEX_COUNT; ++chr)
-        {
-            for (group = ABILITY_TYPE_HEAL; group <= ABILITY_TYPE_SKILL; ++group)
-            {
-                SortCharacterAbilities(chr, group, orders[HOOK_SORT_LIST_ABILITIES_HEAL + group]);
-            }
-        }
-        SortAbilityBuffer(g_SaveData.ability_stock, ABILITY_STOCK_SLOT_COUNT,
-                          orders[HOOK_SORT_LIST_ABILITY_STOCK]);
-    }
+    SortAllLists(orders);
 }

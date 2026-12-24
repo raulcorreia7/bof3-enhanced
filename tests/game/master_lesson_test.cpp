@@ -2,6 +2,7 @@
 #include "game/hooks.h"
 #include "game/qol/hud.h"
 
+#include "../suite.h"
 #include "master_lesson_fixture.h"
 #include "runtime/gameplay.h"
 
@@ -140,7 +141,9 @@ void CheckAlertOncePerSkill()
 }
 }
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     CheckLearnAllInOneTalk(0);
     CheckLearnAllInOneTalk(1);
@@ -150,3 +153,7 @@ int main()
     CheckAlertOncePerSkill();
     return 0;
 }
+
+const test_suite::Entry kEntry{"master_lesson_test", RunTest};
+
+} // namespace

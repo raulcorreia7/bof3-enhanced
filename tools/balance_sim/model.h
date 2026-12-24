@@ -288,6 +288,7 @@ struct CliOptions
     int threads = 0;
     bool quiet = false;
     bool show_help = false;
+    bool self_test = false;
 };
 
 } // namespace balance_sim

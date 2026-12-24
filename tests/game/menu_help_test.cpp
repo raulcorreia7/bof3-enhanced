@@ -4,6 +4,7 @@
 #include "game/text/text_inventory.h"
 #include "game/text/text_table.h"
 
+#include "../suite.h"
 #include "base/os.h"
 #include "menu_help_fixture.h"
 
@@ -91,7 +92,9 @@ const bof3::DiscTextTable* FindStartDialogueTable(const std::vector<bof3::DiscTe
 }
 }
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     const char* path = core::GetEnv("BOF3_DISC");
     if (path == nullptr || *path == '\0' || !std::filesystem::exists(path))
@@ -136,3 +139,7 @@ int main()
                                     *dialogue, payload);
     return ok ? 0 : 1;
 }
+
+const test_suite::Entry kEntry{"menu_help_test", RunTest};
+
+} // namespace

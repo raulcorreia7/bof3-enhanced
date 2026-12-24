@@ -1,5 +1,6 @@
 #include "console/cdrom/disc.h"
 
+#include "../suite.h"
 #include "engine/asset_mount.h"
 #include "engine/pack_archive.h"
 #ifdef ENGINE_TEXTURE_PACK
@@ -7,7 +8,7 @@
 
   #include "engine/media/textures.h"
   #include "platform/video/render_overrides.h"
-  #include "platform/video/video.h"
+  #include "platform/video/texture_source.h"
 #endif
 #include "engine/settings/options.h"
 #include "runtime/game.h"
@@ -362,8 +363,11 @@ bool Rejections()
 
 }
 
-int main()
+namespace
 {
+int RunTest(int /*argc*/, char** /*argv*/)
+{
+    runtime::RegisterPackLoader();
 #ifdef ENGINE_TEXTURE_PACK
     psx::SetPrimitiveOwner(nullptr,
                            {.sprite_key = [](const void*, bool*) -> std::uint64_t { return 1U; }});
@@ -382,3 +386,7 @@ int main()
     }
     return 0;
 }
+
+const test_suite::Entry kEntry{"packs_test", RunTest};
+
+} // namespace

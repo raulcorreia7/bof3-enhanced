@@ -1,6 +1,7 @@
 #include "engine/settings/settings_table.h"
 
 #include "api/runtime/gameplay.h"
+#include "api/runtime/scaling_constants.h"
 #include "api/runtime/scaling_math.h"
 #include "api/runtime/scaling_system.h"
 #include "engine/feature_flags.h"
@@ -49,6 +50,7 @@ struct LookPresetSpec
     int texture_policy = kDefaultTexturePolicy;
     bool precise_geometry = false;
     int motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off);
+    bool decoupled_render = false;
 };
 
 constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
@@ -60,6 +62,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .texture_policy = kDefaultTexturePolicy,
         .precise_geometry = false,
         .motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off),
+        .decoupled_render = false,
     },
     {
         .preset = LookPreset::Enhanced,
@@ -68,7 +71,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .aa_mode = static_cast<int>(platform::AntiAliasMode::Msaa2x),
         .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
         .pixel_art_smoothing = 1,
-        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
+        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Translucent),
         .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Cmaa2),
         .color_24bit = true,
@@ -76,15 +79,18 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .widescreen_mode = kDefaultWidescreenMode,
         .texture_policy = static_cast<int>(platform::TexturePolicy::Smart),
         .precise_geometry = true,
+        .motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Standard),
+        .decoupled_render = true,
     },
     {
         .preset = LookPreset::Smooth,
         .internal_res = kInternalRes4x,
         .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
-        .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
+        .aa_mode = static_cast<int>(platform::AntiAliasMode::Msaa2x),
+        .texture_scale = static_cast<int>(platform::TextureScale::Scale4x),
         .tex_3d_filter = static_cast<int>(platform::TextureFilter::SharpBilinear),
         .pixel_art_smoothing = 2,
-        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
+        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Translucent),
         .present_shader = static_cast<int>(platform::OutputFilter::Lanczos),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Smaa),
         .dither_mode = static_cast<int>(platform::DitherMode::Deband),
@@ -93,13 +99,16 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .widescreen_mode = kDefaultWidescreenMode,
         .texture_policy = static_cast<int>(platform::TexturePolicy::Smart),
         .precise_geometry = true,
+        .motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Standard),
+        .decoupled_render = true,
     },
     {
         .preset = LookPreset::SteamDeck,
         .internal_res = kInternalRes2x,
         .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
+        .aa_mode = static_cast<int>(platform::AntiAliasMode::Msaa2x),
         .texture_scale = static_cast<int>(platform::TextureScale::Scale2x),
-        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
+        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Translucent),
         .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Fxaa),
         .color_24bit = true,
@@ -107,15 +116,18 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .widescreen_mode = kDefaultWidescreenMode,
         .texture_policy = static_cast<int>(platform::TexturePolicy::Smart),
         .precise_geometry = true,
+        .motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Standard),
+        .decoupled_render = true,
     },
     {
         .preset = LookPreset::ModernHd,
         .internal_res = kInternalRes4x,
         .aspect_mode = static_cast<int>(platform::AspectMode::FourThree),
+        .aa_mode = static_cast<int>(platform::AntiAliasMode::Msaa2x),
         .texture_scale = static_cast<int>(platform::TextureScale::Scale4x),
         .tex_3d_filter = static_cast<int>(platform::TextureFilter::PixelArtAA),
         .pixel_art_smoothing = 2,
-        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Silhouette),
+        .battle_occlusion_reveal = static_cast<int>(platform::BattleOcclusionMode::Translucent),
         .present_shader = static_cast<int>(platform::OutputFilter::PixelArtAA),
         .post_aa_mode = static_cast<int>(platform::PostAaMode::Cmaa2),
         .dither_mode = static_cast<int>(platform::DitherMode::Deband),
@@ -125,6 +137,7 @@ constexpr std::array<LookPresetSpec, 5> kLookPresets = {{
         .texture_policy = static_cast<int>(platform::TexturePolicy::Smart),
         .precise_geometry = true,
         .motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Standard),
+        .decoupled_render = true,
     },
 }};
 
@@ -133,8 +146,11 @@ constexpr int kPresetMsgSpeedInstant = 0;
 constexpr int kPresetMsgSpeedFast = 2;
 constexpr int kPresetMsgSpeedTurbo = 4;
 constexpr int kPresetMultiplier1x = 1;
+constexpr int kPresetMultiplier2x = 2;
+constexpr int kPresetMultiplier3x = 3;
 constexpr int kPresetMultiplier5x = 5;
 constexpr int kPresetMultiplier10x = 10;
+constexpr int kPresetBenchExpModern = 25;
 constexpr int kPresetShopMin = runtime::detail::kShopPricePercentMin;
 constexpr int kPresetPercentOff = 0;
 constexpr int kPresetPercentHalf = 50;
@@ -171,6 +187,8 @@ struct GameplayPresetSpec
     bool always_sort = false;
     int zenny_multiplier = kPresetMultiplier1x;
     int drop_rate_multiplier = kPresetMultiplier1x;
+    int item_multiplier = kPresetMultiplier1x;
+    int fish_multiplier = kPresetMultiplier1x;
     int bench_exp_percent = kPresetPercentOff;
     int encounter_rate = kPresetPercentDefault;
     bool no_random_encounters = false;
@@ -228,12 +246,17 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .fast_run_speed = kPresetFastRunSpeedModern,
         .always_run = true,
         .always_sort = true,
+        .zenny_multiplier = kPresetMultiplier2x,
+        .drop_rate_multiplier = kPresetMultiplier3x,
+        .item_multiplier = kPresetMultiplier2x,
+        .fish_multiplier = kPresetMultiplier3x,
+        .bench_exp_percent = kPresetBenchExpModern,
         .post_battle_recovery = kPresetRecoveryCleanse,
         .field_step_regen = kPresetFieldRegenLight,
         .field_step_regen_percent = kPresetFieldRegenLightPercent,
         .master_learn_all = true,
         .master_penalty_mode = kPresetMasterPenaltyHalf,
-        .leveling_speed = runtime::detail::kLevelingSpeedDefaultPercent,
+        .leveling_speed = kPresetPercentScalingModern,
         .monster_level_scaling = runtime::kAreaScalingOff,
         .monster_level_offset = 0,
         .learn_rate_mode = 1,
@@ -246,7 +269,7 @@ constexpr std::array<GameplayPresetSpec, 6> kGameplayPresets = {{
         .battle_regen_percent = kPresetPercentScalingModern,
         .healing_int_scaling = kPresetPercentScalingModern,
         .skill_pwr_scaling = kPresetPercentScalingModern,
-        .crit_agi_scaling = kPresetPercentScalingModern,
+        .crit_agi_scaling = kPresetPercentDefault,
         .turn_speed_scaling = kPresetPercentScalingModern,
         .spell_crit_percent = runtime::detail::kSpellCritDefaultModern,
         .party_change_anywhere = runtime::kPartyChangeJoined,
@@ -847,7 +870,8 @@ bool MatchesLookDisplay(const Settings& s, const LookPresetSpec& p) noexcept
            s.aa_mode == p.aa_mode && s.texture_policy == p.texture_policy &&
            s.precise_geometry == p.precise_geometry &&
            s.battle_occlusion_reveal == p.battle_occlusion_reveal &&
-           s.motion_interpolation == p.motion_interpolation;
+           s.motion_interpolation == p.motion_interpolation &&
+           s.decoupled_render == p.decoupled_render;
 }
 
 bool MatchesLookFilters(const Settings& s, const LookPresetSpec& p) noexcept
@@ -874,6 +898,7 @@ bool MatchesGameplayCore(const Settings& s, const GameplayPresetSpec& p) noexcep
            c.always_run == p.always_run && c.always_sort == p.always_sort &&
            c.zenny_multiplier == p.zenny_multiplier &&
            c.drop_rate_multiplier == p.drop_rate_multiplier &&
+           c.item_multiplier == p.item_multiplier && c.fish_multiplier == p.fish_multiplier &&
            c.bench_exp_percent == p.bench_exp_percent &&
            c.party_change_anywhere == p.party_change_anywhere;
 }
@@ -967,20 +992,6 @@ void ClearSceneVisualEffects(Settings& settings) noexcept
     settings.footstep_particles = 0;
 }
 
-void ApplyModernHdSceneDefaults(Settings& settings) noexcept
-{
-    constexpr int kModernHdLightQuality = 1;
-    constexpr int kModernHdLightIntensity = 50;
-    constexpr int kModernHdLightReach = 70;
-    constexpr int kModernHdShadowStrength = 60;
-    ClearSceneVisualEffects(settings);
-    settings.radiance_cascades = kModernHdLightQuality;
-    settings.soft_shadows = kModernHdLightQuality;
-    settings.light_intensity = kModernHdLightIntensity;
-    settings.light_reach = kModernHdLightReach;
-    settings.shadow_strength = kModernHdShadowStrength;
-}
-
 void ApplyLookPreset(Settings& settings, int preset) noexcept
 {
     const std::span presets(kLookPresets);
@@ -1001,6 +1012,7 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.texture_policy = p.texture_policy;
     settings.precise_geometry = p.precise_geometry;
     settings.motion_interpolation = p.motion_interpolation;
+    settings.decoupled_render = p.decoupled_render;
     settings.texture_scale = p.texture_scale;
     settings.tex_3d_filter = p.tex_3d_filter;
     settings.pixel_art_smoothing = p.pixel_art_smoothing;
@@ -1012,14 +1024,7 @@ void ApplyLookPreset(Settings& settings, int preset) noexcept
     settings.color_24bit = p.color_24bit;
     settings.chroma_smooth = p.chroma_smooth;
     settings.linear_filter = p.linear_filter;
-    if (p.preset == LookPreset::ModernHd)
-    {
-        ApplyModernHdSceneDefaults(settings);
-    }
-    else
-    {
-        ClearSceneVisualEffects(settings);
-    }
+    ClearSceneVisualEffects(settings);
 }
 
 namespace
@@ -1082,6 +1087,8 @@ void ApplyGameplayPreset(Settings& settings, int preset) noexcept
     c.always_sort = p.always_sort;
     c.zenny_multiplier = p.zenny_multiplier;
     c.drop_rate_multiplier = p.drop_rate_multiplier;
+    c.item_multiplier = p.item_multiplier;
+    c.fish_multiplier = p.fish_multiplier;
     c.bench_exp_percent = p.bench_exp_percent;
     c.encounter_rate = p.encounter_rate;
     c.no_random_encounters = p.no_random_encounters;
@@ -1306,12 +1313,14 @@ void ApplyVanillaSettings(Settings& settings) noexcept
             ResetVanillaSetting(spec, settings);
         }
     }
-    settings.internal_res = kDefaultInternalRes;
+    settings.internal_res = kInternalRes1x;
     settings.aspect_mode = kDefaultAspectMode;
     settings.widescreen_mode = kDefaultWidescreenMode;
     settings.texture_policy = kDefaultTexturePolicy;
     settings.precise_geometry = false;
     settings.motion_interpolation = static_cast<int>(platform::MotionInterpolationMode::Off);
+    settings.decoupled_render = false;
+    settings.frame_limit = kFrameLimitFollowVsync;
     settings.texture_scale = static_cast<int>(platform::TextureScale::Off);
     settings.tex_3d_filter = static_cast<int>(platform::TextureFilter::Nearest);
     settings.pixel_art_smoothing = 0;
@@ -1488,7 +1497,6 @@ constexpr int kScalingPresetPct150 = 150;
 constexpr int kScalingPresetPct175 = 175;
 constexpr int kScalingPresetSpellCrit5 = 5;
 constexpr int kScalingPresetSpellCrit10 = 10;
-constexpr int kScalingPresetSpellCrit15 = 15;
 constexpr int kScalingPresetTierChallenge = 4;
 constexpr int kScalingPresetTierTactical = 3;
 constexpr int kScalingPresetTierHardcore = 6;
@@ -1517,10 +1525,10 @@ constexpr std::array<ScalingPresetSpec, 6> kScalingPresets = {{
         .magic_int_scaling = kScalingPresetPct125,
         .healing_int_scaling = kScalingPresetPct125,
         .skill_pwr_scaling = kScalingPresetPct125,
-        .crit_agi_scaling = kScalingPresetPct125,
+        .crit_agi_scaling = kScalingPresetPct100,
         .turn_speed_scaling = kScalingPresetPct125,
         .battle_regen_percent = kScalingPresetPct125,
-        .spell_crit_percent = kScalingPresetSpellCrit10,
+        .spell_crit_percent = kScalingPresetSpellCrit5,
         .max_level = runtime::detail::kMaxLevelUnlocked,
         .boss_scaling_mode = runtime::detail::kBossScalingNative,
         .enemy_pack_scaling = runtime::detail::kEnemyPackOff,
@@ -1537,10 +1545,10 @@ constexpr std::array<ScalingPresetSpec, 6> kScalingPresets = {{
         .magic_int_scaling = kScalingPresetPct125,
         .healing_int_scaling = kScalingPresetPct125,
         .skill_pwr_scaling = kScalingPresetPct125,
-        .crit_agi_scaling = kScalingPresetPct125,
+        .crit_agi_scaling = kScalingPresetPct100,
         .turn_speed_scaling = kScalingPresetPct125,
         .battle_regen_percent = kScalingPresetPct100,
-        .spell_crit_percent = kScalingPresetSpellCrit10,
+        .spell_crit_percent = kScalingPresetSpellCrit5,
         .max_level = runtime::detail::kMaxLevelUnlocked,
         .boss_scaling_mode = runtime::detail::kBossScalingTiered,
         .enemy_pack_scaling = runtime::detail::kEnemyPackSubtle,
@@ -1557,10 +1565,10 @@ constexpr std::array<ScalingPresetSpec, 6> kScalingPresets = {{
         .magic_int_scaling = kScalingPresetPct150,
         .healing_int_scaling = kScalingPresetPct150,
         .skill_pwr_scaling = kScalingPresetPct150,
-        .crit_agi_scaling = kScalingPresetPct150,
+        .crit_agi_scaling = kScalingPresetPct125,
         .turn_speed_scaling = kScalingPresetPct150,
         .battle_regen_percent = kScalingPresetPct75,
-        .spell_crit_percent = kScalingPresetSpellCrit10,
+        .spell_crit_percent = kScalingPresetSpellCrit5,
         .max_level = runtime::detail::kMaxLevelUnlocked,
         .boss_scaling_mode = runtime::detail::kBossScalingTiered,
         .enemy_pack_scaling = runtime::detail::kEnemyPackBalanced,
@@ -1598,10 +1606,10 @@ constexpr std::array<ScalingPresetSpec, 6> kScalingPresets = {{
         .magic_int_scaling = kScalingPresetPct175,
         .healing_int_scaling = kScalingPresetPct175,
         .skill_pwr_scaling = kScalingPresetPct175,
-        .crit_agi_scaling = kScalingPresetPct175,
+        .crit_agi_scaling = kScalingPresetPct125,
         .turn_speed_scaling = kScalingPresetPct175,
         .battle_regen_percent = kScalingPresetPct150,
-        .spell_crit_percent = kScalingPresetSpellCrit15,
+        .spell_crit_percent = kScalingPresetSpellCrit10,
         .max_level = runtime::detail::kMaxLevelUnlocked,
         .boss_scaling_mode = runtime::detail::kBossScalingTiered,
         .enemy_pack_scaling = runtime::detail::kEnemyPackSwarm,

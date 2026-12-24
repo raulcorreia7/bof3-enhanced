@@ -1,3 +1,4 @@
+#include "../suite.h"
 #include "base/arena.h"
 #include "base/bits.h"
 #include "base/clock.h"
@@ -6,6 +7,7 @@
 #include "base/fs.h"
 #include "base/hash.h"
 #include "base/log.h"
+#include "base/log_core.h"
 #include "base/math.h"
 #include "base/memory.h"
 #include "base/metrics.h"
@@ -1451,7 +1453,9 @@ CORE_NOINLINE void TestUTF8()
 }
 }
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     core::test::TestStringsAndFs();
     core::test::TestMathEpsilon();
@@ -1472,3 +1476,7 @@ int main()
     core::test::TestFileWatcher();
     return core::test::g_failures == 0 ? 0 : 1;
 }
+
+const test_suite::Entry kEntry{"core_test", RunTest};
+
+} // namespace

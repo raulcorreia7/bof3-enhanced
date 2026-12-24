@@ -2,6 +2,7 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_detail.h"
 #include "engine/settings/settings_table.h"
+#include "platform/video/video.h"
 
 #include <array>
 #include <cstddef>
@@ -20,47 +21,19 @@ int NormalizeHUDOpacity(std::int64_t raw)
     return static_cast<int>(core::Clamp<std::int64_t>(raw, 0, kMaxHUDOpacity));
 }
 
-#if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-constexpr std::array<ChoiceOption, 16> kSceneChoices = {{
+constexpr std::array<ChoiceOption, 5> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
     {"hd2d", "2D HD", 2, "hd2d_warm"},
     {"hd2d_plus", "2D HD+", 3},
-    {"hd2d_diorama", "HD-2D Diorama", 4},
-    {"thunderstorm", "Thunderstorm", 5},
-    {"chrysm_sanctum", "Chrysm Sanctum", 6},
-    {"cinematic_gi", "Cinematic GI", 7},
-    {"night", "Night", 8},
-    {"dusk", "Golden Hour", 9},
-    {"rainy", "Rainy Evening", 10},
-    {"eye_candy", "Eye Candy (Remaster+)", 11},
-    {"yoshikawa_hd2d", "Yoshikawa HD-2D (Experimental)", 12},
-    {"modern_hd2d", "Modernized HD-2D & Battle", 13},
-    {"experimental_remaster", "Experimental Remaster++ (Lab)", 14},
-    {"custom", "Custom", 15},
+    {"custom", "Custom", 4},
 }};
-#else
-constexpr std::array<ChoiceOption, 12> kSceneChoices = {{
-    {"vanilla", "Vanilla", 0},
-    {"crisp_hd", "Crisp HD", 1},
-    {"hd2d", "2D HD", 2, "hd2d_warm"},
-    {"hd2d_plus", "2D HD+", 3},
-    {"hd2d_diorama", "HD-2D Diorama", 4},
-    {"thunderstorm", "Thunderstorm", 5},
-    {"chrysm_sanctum", "Chrysm Sanctum", 6},
-    {"eye_candy", "Eye Candy (Remaster+)", 7},
-    {"yoshikawa_hd2d", "Yoshikawa HD-2D (Experimental)", 8},
-    {"modern_hd2d", "Modernized HD-2D & Battle", 9},
-    {"experimental_remaster", "Experimental Remaster++ (Lab)", 10},
-    {"custom", "Custom", 11},
-}};
-#endif
 
 constexpr std::array<ChoiceOption, 4> kExpPbrChoices = {{
-    {"off", "Standard (GGX Filtered)", 0},
-    {"anisotropic_cel", "Anisotropic Cel-Metals & Cloth", 1},
-    {"chrysm_iridescence", "Chrysm Thin-Film Iridescence", 2},
-    {"hybrid_plus", "Hybrid Remaster++", 3},
+    {"off", "Standard", 0},
+    {"anisotropic_cel", "Stylized Metals & Cloth", 1},
+    {"chrysm_iridescence", "Iridescent Crystal Sheen", 2},
+    {"hybrid_plus", "Hybrid Plus", 3},
 }};
 
 constexpr std::array<ChoiceOption, 4> kExpShadowChoices = {{
@@ -190,8 +163,7 @@ struct ScenePreset
     int yoshikawa_style = 0;
 };
 
-#if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-constexpr std::array<ScenePreset, 15> kScenePresets = {{
+constexpr std::array<ScenePreset, 4> kScenePresets = {{
     // 0: Vanilla, all scene lighting and FX off.
     {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
     // 1: Crisp HD, restrained in-world light sources with all extra FX off.
@@ -201,66 +173,7 @@ constexpr std::array<ScenePreset, 15> kScenePresets = {{
     // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, detail, and sheen.
     {3, 50, 80, 80,    0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
      1, 0,  0,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,     0, 0, 1},
-    // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
-    {4, 55, 90, 85,    7, 0, 5, 2, 0, 4, 2, 2, true, 0, 0, 2, 2,
-     0, 2,  1,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,    0, 0, 2},
-    // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
-    {3, 55, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 0, 0, 2, 2, 2, 0, 1},
-    // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
-    {4, 60, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 0, 0, 2, 2, 2, 2, 1},
-    // 7: Cinematic GI, energy-conserving GI + 20-minute solar day/night cycle.
-    {3, 60, 95, 85, 6, 0, 3, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
-    // 8: Night, moonlit Oklab night + fireflies + soft mist.
-    {3, 55, 90, 80, 4, 1, 0, 2, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
-    // 9: Golden Hour, warm sunset + drifting petals & leaves.
-    {3, 55, 90, 85, 7, 4, 1, 0, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
-    // 10: Rainy Evening, twilight rain streaks + cool tone + mist.
-    {3, 55, 85, 80, 3, 2, 2, 2, 0, 3, 0, 0, true, 0, 0, 2, 0, 0, 0, 0},
-    // 11: Eye Candy (Remaster+), full opt-in lighting and polish with authentic palette.
-    {2, 50, 80, 75,   0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
-     1, 0,  1,  true, 2, 2, 2, 2, 1, 0, 0, 0, 0,     1, 2, 1},
-    // 12: Yoshikawa HD-2D (Experimental), warm cel-inked sprite lighting + multi-bounce GI.
-    {3, 50, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 0, 0, 0, 0, 1, true,
-     2, 1,  0,  1,  0, 2, 2, 2, 2, 2, 2, 2, 0,     0, 0, 0, 0, 0, 0, 0, 2},
-    // 13: Modernized HD-2D & Battle, subtle remastered PBR, shadow maps, particles, and auras.
-    {3, 55, 85, 80, 0, 0, 0, 0, 0, 3, 2, 1, false, 0, 0, 2, 0, 1, 0, 1, true,
-     2, 2,  1,  2,  1, 2, 2, 2, 2, 2, 2, 2, 2,     2, 2, 1, 2, 0, 0, 0, 2},
-    // 14: Experimental Remaster++ (Lab), enables all alternative experimental paths.
-    {3, 55, 85, 80, 0, 0, 0, 0, 0, 3, 2, 1, false, 0, 0, 2, 0, 1, 0, 1, true,
-     2, 2,  1,  2,  1, 2, 2, 2, 2, 2, 2, 2, 2,     2, 2, 1, 2, 3, 3, 3, 3},
 }};
-#else
-constexpr std::array<ScenePreset, 11> kScenePresets = {{
-    // 0: Vanilla, all scene lighting and FX off.
-    {0, 65, 80, 80, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
-    // 1: Crisp HD, restrained in-world light sources with all extra FX off.
-    {1, 50, 70, 60, 0, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, 0, 0, 0, 0, 0},
-    // 2: 2D HD, balanced lighting/shadows, AO, subtle rim lighting, and surface detail.
-    {2, 50, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 2, 0, 0, 0, 0},
-    // 3: 2D HD+, high lighting/shadows, AO, rim lighting, light shafts, detail, and sheen.
-    {3, 50, 80, 80,    0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
-     1, 0,  0,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,     0, 0, 1},
-    // 4: HD-2D Diorama, golden hour with tilt-shift depth of field, depth fog, and bloom.
-    {4, 55, 90, 85,    7, 0, 5, 2, 0, 4, 2, 2, true, 0, 0, 2, 2,
-     0, 2,  1,  false, 0, 0, 0, 0, 0, 0, 0, 0, 0,    0, 0, 2},
-    // 5: Thunderstorm, overcast storm with wet surface sheen, depth fog, and bloom.
-    {3, 55, 95, 90, 9, 5, 7, 2, 0, 3, 2, 0, true, 0, 0, 2, 2, 2, 0, 1},
-    // 6: Chrysm Sanctum, blue hour with chrysm motes, depth fog, sheen, DoF, and bloom.
-    {4, 60, 100, 80, 8, 8, 6, 2, 2, 4, 2, 2, true, 0, 0, 2, 2, 2, 2, 1},
-    // 7: Eye Candy (Remaster+), full opt-in lighting and polish with authentic palette.
-    {2, 50, 80, 75,   0, 0, 0, 0, 0, 2, 1, 1, false, 0, 0, 2, 0,
-     1, 0,  1,  true, 2, 2, 2, 2, 1, 0, 0, 0, 0,     1, 2, 1},
-    // 8: Yoshikawa HD-2D (Experimental), warm cel-inked sprite lighting + multi-bounce GI.
-    {3, 50, 80, 75, 0, 0, 0, 0, 0, 2, 1, 0, false, 0, 0, 0, 0, 0, 0, 1, true,
-     2, 1,  0,  1,  0, 2, 2, 2, 2, 2, 2, 2, 0,     0, 0, 0, 0, 0, 0, 0, 2},
-    // 9: Modernized HD-2D & Battle, subtle remastered PBR, shadow maps, particles, and auras.
-    {3, 55, 85, 80, 0, 0, 0, 0, 0, 3, 2, 1, false, 0, 0, 2, 0, 1, 0, 1, true,
-     2, 2,  1,  2,  1, 2, 2, 2, 2, 2, 2, 2, 2,     2, 2, 1, 2, 0, 0, 0, 2},
-    // 10: Experimental Remaster++ (Lab), enables all alternative experimental paths.
-    {3, 55, 85, 80, 0, 0, 0, 0, 0, 3, 2, 1, false, 0, 0, 2, 0, 1, 0, 1, true,
-     2, 2,  1,  2,  1, 2, 2, 2, 2, 2, 2, 2, 2,     2, 2, 1, 2, 3, 3, 3, 3},
-}};
-#endif
 
 void ApplyScenePresetExtendedFlags(Settings& s, const ScenePreset& p) noexcept
 {
@@ -439,16 +352,8 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .save_in_bulk = false,
-#if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-        .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, "
-                "HD-2D Diorama, Thunderstorm, Chrysm Sanctum, Cinematic GI, Night, "
-                "Golden Hour, Rainy Evening, Eye Candy (Remaster+), or Custom). "
-                "Vanilla switches every effect off.",
-#else
-        .help = "Curated lighting and atmosphere preset (Vanilla, Crisp HD, 2D HD, 2D HD+, "
-                "HD-2D Diorama, Thunderstorm, Chrysm Sanctum, Eye Candy (Remaster+), or Custom). "
-                "Vanilla switches every effect off.",
-#endif
+        .help = "Clean lighting and shadow preset (Vanilla, Crisp HD, 2D HD, 2D HD+, or Custom). "
+                "None of these presets alter colors or ambience. Vanilla turns all effects off.",
         .default_int = 0,
         .choices = kSceneChoices,
         .get_int = &GetScenePreset,
@@ -528,7 +433,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Depth Fog",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Apply exponential atmospheric fog using linear scene depth "
+        .help = "Add soft distance fog across far terrain and backgrounds "
                 "(off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
@@ -562,7 +467,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Surface Sheen",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Add depth-normal Fresnel wet sheen highlights to terrain surfaces "
+        .help = "Add soft wet sheen highlights along terrain surfaces "
                 "(off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
@@ -579,7 +484,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Depth of Field",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Subtle HD-2D tilt-shift and Vogel bokeh depth of field using scene depth "
+        .help = "Soften distant backgrounds with a gentle camera focus blur "
                 "(off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
@@ -596,7 +501,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "HDR Bloom",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Karis-weighted Dual-Kawase bloom around bright light sources and spells "
+        .help = "Add a soft glow around bright lights and spells "
                 "(off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
@@ -615,7 +520,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Local lighting from field and battle effects on Vulkan (off, low, medium, high, "
                 "ultra)",
-        .menu_help = "Scales radiance cascade density, reach and refinement from Low to Ultra.",
+        .menu_help = "Improves the smoothness and reach of local light from Low to Ultra.",
         .default_int = 0,
         .choices = kQualityChoices,
         .get_int = &GetIntField<&Settings::radiance_cascades>,
@@ -664,7 +569,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Procedural Surface Micro-Relief",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "High-res luminance micro-normal relief for stone, wood, foliage, and terrain "
+        .help = "Add subtle surface texture depth to stone, wood, foliage, and terrain "
                 "(off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
@@ -783,7 +688,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Multi-Bounce Albedo GI",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Two-ring indirect color bleeding and contact-hardening penumbra shadows "
+        .help = "Add gentle bounce light between nearby surfaces and softer shadow edges "
                 "(off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
@@ -875,7 +780,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Ambient Occlusion",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Shade creases and ground near sprites using screen-space coverage "
+        .help = "Darken corners and ground right beside characters and objects "
                 "(off, low, medium, high, ultra).",
         .default_int = 0,
         .choices = kQualityChoices,
@@ -957,9 +862,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Area Atmospheres (Experimental)",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Apply experimental built-in per-area lighting, weather, and fog presets (disabled "
-                "unless built with -DENHANCED_EXPERIMENTAL_BUILTIN_ATMOSPHERES=ON). Mod overrides "
-                "still apply.",
+        .help = "Built-in per-area atmosphere presets are disabled; mod overrides still apply.",
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::area_atmospheres>,
         .set_bool = &SetBoolField<&Settings::area_atmospheres>,
@@ -1043,7 +946,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Transition Polish",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Smooth fade easing, sub-5-bit debanding, and highlight damping during transitions "
+        .help = "Smooth screen fades and reduce color banding during transitions "
                 "(off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
@@ -1077,8 +980,8 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "PBR Microfacet & Normals",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Cook-Torrance GGX shading with Kaplanyan specular filtering, warm gouache key, "
-                "cool wash shadows, and sepia-ink preservation (off, subtle, balanced, strong).",
+        .help = "Add richer surface shading with soft highlights and shadows while keeping the "
+                "original art style (off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::pbr_shading>,
@@ -1094,8 +997,8 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "2.5D Depth & Light Shadow Maps",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "View-depth height occlusion, contact-hardening penumbra, and radial point-light "
-                "shadows (off, subtle, balanced, strong).",
+        .help = "Add softer shadows from height, characters, and nearby lights "
+                "(off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::shadow_maps>,
@@ -1111,8 +1014,8 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Combat & Ability Particles",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Oklab-blended directional sparks, elemental spell bursts, parries, heals, "
-                "defeats, and dragon shifts (off, subtle, balanced, strong).",
+        .help = "Add directional sparks, spell bursts, parry flashes, heals, and dragon shifts "
+                "(off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::combat_particles>,
@@ -1235,7 +1138,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .help = "Which textures filtering and scaling apply to (smart, all, polys_only, or "
                 "sprites_only)",
         .menu_help = "Smart Hybrid keeps UI fonts and 2D sprites crisp while filtering 3D terrain.",
-        .default_int = kDefaultTexturePolicy,
+        .default_int = static_cast<int>(platform::TexturePolicy::Smart),
         .choices = kTexturePolicyChoices,
         .get_int = &GetIntField<&Settings::texture_policy>,
         .set_int = &SetIntField<&Settings::texture_policy>,
@@ -1251,7 +1154,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "PS1 15-bit dithering mode (auto, off, on, or deband)",
-        .default_int = 0,
+        .default_int = static_cast<int>(platform::DitherMode::Deband),
         .choices = kDitherChoices,
         .get_int = &GetIntField<&Settings::dither_mode>,
         .set_int = &SetIntField<&Settings::dither_mode>,
@@ -1266,8 +1169,9 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "24-bit Color",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "24-bit color output instead of 15-bit PS1 RGB555",
-        .default_bool = false,
+        .help =
+            "Use fuller 24-bit color instead of classic 15-bit PS1 color for smoother gradients",
+        .default_bool = true,
         .get_bool = &GetBoolField<&Settings::color_24bit>,
         .set_bool = &SetBoolField<&Settings::color_24bit>,
     },
@@ -1281,8 +1185,9 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "FMV Chroma Smoothing",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Smooth 24-bit MDEC movie chroma blocks while preserving luminance detail",
-        .default_bool = false,
+        .help = "Reduce blocky color artifacts in pre-rendered movie cutscenes while keeping them "
+                "sharp",
+        .default_bool = true,
         .get_bool = &GetBoolField<&Settings::chroma_smooth>,
         .set_bool = &SetBoolField<&Settings::chroma_smooth>,
     },
@@ -1296,7 +1201,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "HDR Output",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Negotiate scRGB or HDR10 PQ swapchain output with automatic SDR fallback.",
+        .help = "Enable HDR output on compatible displays, falling back cleanly to standard color.",
         .default_int = 0,
         .choices = kHdrChoices,
         .get_int = &GetIntField<&Settings::hdr_mode>,
@@ -1312,7 +1217,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "HDR Peak Nits",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Target display peak luminance in nits (200 to 4000).",
+        .help = "Brightest highlight level for your HDR display in nits (200 to 4000).",
         .default_int = 1000,
         .int_min = 200,
         .int_max = 4000,
@@ -1330,7 +1235,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "HDR Paper White Nits",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Reference white luminance for isolated GameUI and SDR surfaces (80 to 500).",
+        .help = "Brightness level for menus and normal white areas in HDR (80 to 500).",
         .default_int = 200,
         .int_min = 80,
         .int_max = 500,
@@ -1348,8 +1253,8 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Tone Mapping",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Tone mapping curve applied before swapchain encoding (none, reinhard, aces, agx, "
-                "khronos_pbr_neutral).",
+        .help = "Balance bright highlights and dark shadows for HDR or modern displays "
+                "(none, reinhard, aces, agx, khronos_pbr_neutral).",
         .default_int = 0,
         .choices = kTonemapChoices,
         .get_int = &GetIntField<&Settings::tonemap_mode>,
@@ -1366,7 +1271,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
         .help = "Keep fractional vertex positions and perspective-correct textures above 1x.",
-        .default_bool = false,
+        .default_bool = true,
         .get_bool = &GetBoolField<&Settings::precise_geometry>,
         .set_bool = &SetBoolField<&Settings::precise_geometry>,
     },
@@ -1382,7 +1287,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .vanilla_off = true,
         .help = "Smooth compatible field geometry between 30 Hz frames (off, standard, smooth, "
                 "or fluid). Uses original poses at cuts and keeps game timing.",
-        .default_int = 0,
+        .default_int = static_cast<int>(platform::MotionInterpolationMode::Standard),
         .choices = kMotionChoices,
         .get_int = &GetIntField<&Settings::motion_interpolation>,
         .set_int = &SetIntField<&Settings::motion_interpolation>,

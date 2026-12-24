@@ -159,6 +159,11 @@ jobs:
         uses: ./.github/actions/ccache-restore
         with:
           prefix: linux-build
+      - name: Cache native-emit output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/.cache/native-emit
+          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
       - name: Configure, build, and test (linux-x64, BOF3_GAME=ON)
         run: |
           cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_PK4=ON
@@ -232,17 +237,20 @@ jobs:
       - name: Cache clang-tidy results
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: build/linux-x64/.lint-cache.json
-          key: lint-v4-s${{ matrix.shard }}-ct20.1.0-${{ hashFiles('.clang-tidy') }}-${{ github.run_id }}
+          path: |
+            build/linux-x64/.lint-cache.json
+            build/linux-x64/.lint-analyzer-cache.json
+          key: lint-v5-s${{ matrix.shard }}-ct20.1.0-${{ hashFiles('.clang-tidy', 'tests/.clang-tidy') }}-${{ github.run_id }}
           restore-keys: |
-            lint-v4-s${{ matrix.shard }}-ct20.1.0-${{ hashFiles('.clang-tidy') }}-
-      - name: Run clang-tidy (changed files on PR, full tree on dispatch, release, or full-ci)
+            lint-v5-s${{ matrix.shard }}-ct20.1.0-${{ hashFiles('.clang-tidy', 'tests/.clang-tidy') }}-
+      - name: Run clang-tidy (changed files on PR, full tree + analyzer on dispatch, release, or full-ci)
         env:
           CLANG_TIDY_VERSION: "20.1.0"
         run: |
           export CLANG_TIDY="$(uvx --quiet --from "clang-tidy==${CLANG_TIDY_VERSION}" python -c 'import shutil; print(shutil.which("clang-tidy"))')"
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || [ "${{ needs.changes.outputs.full_ci }}" = "true" ]; then
             python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/2"
+            python3 tools/lint.py --build build/linux-x64 --shard "${{ matrix.shard }}/2" --analyzer
           else
             python3 tools/lint.py --build build/linux-x64 --changed --shard "${{ matrix.shard }}/2"
           fi
@@ -314,6 +322,11 @@ jobs:
         uses: ./.github/actions/ccache-restore
         with:
           prefix: linux-clang
+      - name: Cache native-emit output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/.cache/native-emit
+          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
       - name: Build and test Clang (linux-x64-clang)
         run: |
           cmake --preset linux-x64-clang -DBOF3_GAME=ON
@@ -366,6 +379,11 @@ jobs:
         uses: ./.github/actions/ccache-restore
         with:
           prefix: linux-asan
+      - name: Cache native-emit output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/.cache/native-emit
+          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
       - name: Configure, build and test (linux-x64-asan, BOF3_GAME=ON)
         env:
           ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
@@ -440,6 +458,11 @@ jobs:
         uses: ./.github/actions/ccache-restore
         with:
           prefix: win-x64
+      - name: Cache native-emit output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/.cache/native-emit
+          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
       - name: Install the Python packages
         run: |
           python3 -m venv build/py
@@ -516,7 +539,7 @@ jobs:
           && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
           && (vars.SELF_HOSTED_ANDROID_RUNNER != '' || vars.SELF_HOSTED_LINUX_RUNNER != ''))
         && (vars.SELF_HOSTED_ANDROID_RUNNER || vars.SELF_HOSTED_LINUX_RUNNER)
-        || 'ubuntu-24.04'
+        || 'ubuntu-26.04'
       }}
     timeout-minutes: 60
     steps:
@@ -528,7 +551,12 @@ jobs:
       - id: ccache
         uses: ./.github/actions/ccache-restore
         with:
-          prefix: android
+          prefix: android-arm64-v8a
+      - name: Cache native-emit output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/.cache/native-emit
+          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
       - name: Fetch port submodules
         run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - name: Test Android disc import
@@ -585,6 +613,9 @@ jobs:
           fi
       - name: Install build tools
         if: steps.macos_host.outputs.native == 'true'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
           brew install ninja ccache bash
           # Use Chrome's software Vulkan driver for offscreen tests on virtual Macs.
@@ -598,6 +629,12 @@ jobs:
         uses: ./.github/actions/ccache-restore
         with:
           prefix: macos-arm64
+      - name: Cache native-emit output
+        if: steps.macos_host.outputs.native == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/.cache/native-emit
+          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
       - name: Install the Python packages
         if: steps.macos_host.outputs.native == 'true'
         run: |

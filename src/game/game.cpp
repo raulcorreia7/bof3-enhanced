@@ -20,6 +20,7 @@
 #include "game/mod_hook_table.h"
 #include "game/native_runtime.h"
 #include "game/text/text_service.h"
+#include "game/world_state.h"
 
 #include "base/log.h"
 #include "mod/mod_api.h"
@@ -223,6 +224,16 @@ runtime::BattleHealth ReadBattleHealth()
     return health;
 }
 
+runtime::SceneState ReadSceneState()
+{
+    const WorldState world = ReadWorld();
+    return {
+        .scenario_id = world.scenario_id,
+        .has_position = world.has_position != 0,
+        .has_battle = world.has_battle != 0,
+    };
+}
+
 const runtime::Game& GameDescriptor()
 {
     // NOLINTNEXTLINE(readability-identifier-naming)
@@ -255,6 +266,7 @@ const runtime::Game& GameDescriptor()
         .loading_title = &IsLoadingTitle,
         .is_loading_transition = &IsLoadingTransition,
         .read_battle_health = &ReadBattleHealth,
+        .read_scene_state = &ReadSceneState,
         .set_vanilla_mode = &HookSystem::SetVanillaMode,
         .native_hooks = &HookSystem::NativeBindings(),
     };

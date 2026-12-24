@@ -3,6 +3,7 @@
 #include "base/geometry.h"
 #include "base/log.h"
 #include "internal.h"
+#include "platform/input/pad_input.h"
 #include "platform/input/touch_pad.h"
 #include "platform/video/quad_geometry.h"
 #include "platform/video/shaders/psx_spv.h"
@@ -22,13 +23,6 @@
 #include <numbers>
 #include <span>
 #include <vector>
-
-namespace platform::gfx::detail
-{
-SDL_GPUShader* CreateSpvShaderRaw(SDL_GPUDevice* dev, const std::uint8_t* code, std::size_t len,
-                                  SDL_GPUShaderStage stage, std::uint32_t samplers,
-                                  std::uint32_t uniform_buffers);
-}
 
 namespace platform
 {

@@ -1440,7 +1440,6 @@ void CheckSettingBadgeFlags()
 {
     const std::pair<const char*, const char*> badge_cases[] = {
         {"qol.intro_fade", "Requires Restart"},
-        {"video.aa_mode", "Advanced"},
         {"video.weather", "Experimental"},
     };
     for (const auto& [id, badge] : badge_cases)
@@ -1645,7 +1644,7 @@ void CheckMemoryCardFocusPersistence(OverlayState& menu_ov)
 void CheckModifiedOnlyFilterAndReset()
 {
     Settings modified{};
-    modified.present_shader = 4;
+    modified.present_shader = static_cast<int>(platform::OutputFilter::Nearest);
     OverlayState modified_ov;
     modified_ov.cfg.settings = &modified;
     modified_ov.menu.modified_only = true;
@@ -1657,9 +1656,10 @@ void CheckModifiedOnlyFilterAndReset()
     CHECK(std::ranges::none_of(model.sub_rows, [](const ui::Row& row)
                                { return row.setting_id == "video.post_aa"; }));
     modified.flash_reduction = true;
-    modified.fullscreen = true;
+    modified.fullscreen = false;
     ui::detail::ResetSettingsGroup(modified_ov, "display", "display reset");
-    CHECK(modified.flash_reduction && !modified.fullscreen && modified.present_shader == 1);
+    CHECK(modified.flash_reduction && modified.fullscreen &&
+          modified.present_shader == static_cast<int>(platform::OutputFilter::PixelArtAA));
 }
 
 void TestGlobalSearchAndNavigation()

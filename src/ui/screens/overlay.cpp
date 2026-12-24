@@ -1235,6 +1235,43 @@ void UpdateNav(OverlayState& ov, float dt)
     }
 }
 
+bool IsTitleOrLoadingScene(const runtime::Game& game)
+{
+    if (game.loading_title != nullptr && game.loading_title())
+    {
+        return true;
+    }
+    if (game.is_loading_transition != nullptr && game.is_loading_transition())
+    {
+        return true;
+    }
+    return game.read_title_menu != nullptr && game.read_title_menu().opacity > 0.0F;
+}
+
+bool ShouldDrawWidescreenGap(const OverlayState& ov)
+{
+    if (ov.mode == OverlayMode::MainMenu || platform::ShouldSuppressWidescreenBackdrop())
+    {
+        return false;
+    }
+    const runtime::Game* game = ov.cfg.game;
+    if (game == nullptr)
+    {
+        return true;
+    }
+    if (IsTitleOrLoadingScene(*game))
+    {
+        return false;
+    }
+    if (game->read_scene_state == nullptr)
+    {
+        return true;
+    }
+    constexpr std::int32_t kOpeningScenarioId = 16;
+    const runtime::SceneState world = game->read_scene_state();
+    return world.scenario_id != kOpeningScenarioId && (world.has_position || world.has_battle);
+}
+
 void DrawActiveOverlayLayers(OverlayState& ov)
 {
     if (ov.boot_phase != BootPhase::Running)
@@ -1248,7 +1285,7 @@ void DrawActiveOverlayLayers(OverlayState& ov)
         DrawForcedCaptureSurface(ov);
         return;
     }
-    if (ov.active_backend != nullptr && !ov.cfg.vanilla)
+    if (ov.active_backend != nullptr && !ov.cfg.vanilla && ShouldDrawWidescreenGap(ov))
     {
         ui::detail::EnsureSkinAtlasLoaded(ov);
         const ui::UIFrame gap_frame = ui::detail::CurrentFrame(ov);

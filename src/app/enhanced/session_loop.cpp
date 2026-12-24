@@ -25,12 +25,14 @@
 #include "engine/worker.h"
 #include "features/achievements/probe.h"
 #include "features/cheats/cheats.h"
+#include "features/feature_registry.h"
 #include "features/registry.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/diagnostics/digest_log.h"
 #include "runtime/game.h"
 #include "runtime/machine.h"
+#include "runtime/sim_setup_iface.h"
 #include "session.h"
 #include "ui/screens/overlay.h"
 
@@ -84,9 +86,9 @@ struct ScopedHostPresentSkip
     bool active = false;
 };
 
-int EffectiveMotionMode(const Session& app) noexcept
+int EffectiveMotionMode(const Session& app, bool turbo_active) noexcept
 {
-    if (app.options.vanilla || app.achievements.Hardcore())
+    if (app.options.vanilla || app.achievements.Hardcore() || turbo_active)
     {
         return 0;
     }
@@ -331,22 +333,12 @@ bool CaptureMachineSnapshot(const runtime::Machine& machine, SnapshotFileWriter&
     return writer.Commit(path, worker, view);
 }
 
-void MaybeCaptureBackgroundSnapshots(Session& app, const runtime::Machine& machine,
-                                     const runtime::VBlankStep& step)
+void MaybeCaptureCrashBackup(Session& app, const runtime::Machine& machine,
+                             const runtime::VBlankStep& step)
 {
-    if (!step.presented || !machine.CanSnapshot() || app.start_snapshot)
+    if (!app.crash_backup.IsEnabled())
     {
         return;
-    }
-    if (CCrashReporter* reporter = app.flight.Reporter();
-        reporter != nullptr && reporter->CapturesSnapshots() &&
-        step.frame >= app.next_flight_snapshot_frame)
-    {
-        if (machine.Snapshot(reporter->NextSnapshotBuffer()) == psx::SnapshotError::Ok)
-        {
-            reporter->PublishSnapshot(step.vsync, step.frame);
-            app.next_flight_snapshot_frame = step.frame + kDefaultSnapshotIntervalFrames;
-        }
     }
     const std::size_t img_count = machine.Images().Installed().size();
     if (app.crash_backup.ShouldCapture(step.vsync, img_count) &&
@@ -355,7 +347,31 @@ void MaybeCaptureBackgroundSnapshots(Session& app, const runtime::Machine& machi
     {
         app.crash_backup.RecordCapture(step.vsync, img_count);
     }
-    if (app.auto_save_area.ShouldCapture(step.vsync) &&
+}
+
+void MaybeCaptureBackgroundSnapshots(Session& app, const runtime::Machine& machine,
+                                     const runtime::VBlankStep& step)
+{
+    if (!step.presented || app.start_snapshot)
+    {
+        return;
+    }
+    CCrashReporter* reporter = app.flight.Reporter();
+    const bool want_flight = reporter != nullptr && reporter->CapturesSnapshots();
+    const bool want_backup = app.crash_backup.IsEnabled();
+    const bool want_autosave = app.auto_save_area.IsEnabled();
+    if ((!want_flight && !want_backup && !want_autosave) || !machine.CanSnapshot())
+    {
+        return;
+    }
+    if (want_flight && step.frame >= app.next_flight_snapshot_frame &&
+        machine.Snapshot(reporter->NextSnapshotBuffer()) == psx::SnapshotError::Ok)
+    {
+        reporter->PublishSnapshot(step.vsync, step.frame);
+        app.next_flight_snapshot_frame = step.frame + kDefaultSnapshotIntervalFrames;
+    }
+    MaybeCaptureCrashBackup(app, machine, step);
+    if (want_autosave && app.auto_save_area.ShouldCapture(step.vsync) &&
         CaptureMachineSnapshot(machine, app.auto_save_area.Writer(), app.auto_save_area.SavePath(),
                                &app.disk_worker))
     {
@@ -425,7 +441,7 @@ runtime::VBlankStep RunGameStep(Session& app, runtime::Machine& machine, const r
     CORE_ZONE_SCOPED_N("Session::RunGameStep");
     StepSessionScripts(app, pads.port1);
     SyncSessionAssistPolicy(app);
-    ApplyGameFixes(app);
+    const bool was_hardcore = app.achievements.Hardcore();
     runtime::Pads effective_pads = pads;
     effective_pads.port1 = ApplySessionScriptInputs(app, pads.port1);
     const auto step = machine.RunVBlank(effective_pads);
@@ -445,7 +461,11 @@ runtime::VBlankStep RunGameStep(Session& app, runtime::Machine& machine, const r
             }
             app.overlay.ShowToast(toast.text, style);
         }
-        SyncSessionAssistPolicy(app);
+        if (app.achievements.Hardcore() != was_hardcore)
+        {
+            SyncSessionAssistPolicy(app);
+            ApplyGameFixes(app);
+        }
     }
     return step;
 }
@@ -835,7 +855,7 @@ public:
             {
                 m_was_paused = false;
                 m_loop.ResetClock();
-                const int motion_mode = EffectiveMotionMode(app);
+                const int motion_mode = EffectiveMotionMode(app, IsTurboActive());
                 platform::SetMotionInterpolationAlpha(0.0F);
                 psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
                 platform::SetMotionInterpolationMode(motion_mode);
@@ -891,7 +911,13 @@ public:
         const bool trace_loading = UpdateLoadingTurbo(app, input_done);
         m_pacing = ResolveTickPacingPolicy(app, m_loading_turbo);
         SyncFastForwardVsync(app, true);
-        const int motion_mode = EffectiveMotionMode(app);
+        const bool turbo_active = IsTurboActive();
+        if (turbo_active != m_was_turbo)
+        {
+            m_was_turbo = turbo_active;
+            platform::ResetFieldMotion();
+        }
+        const int motion_mode = EffectiveMotionMode(app, turbo_active);
         psx::SetPrecision(app.settings.precise_geometry, motion_mode > 0);
         platform::SetMotionInterpolationMode(motion_mode);
         m_loop.SetFrameLimit(app.settings.frame_limit);
@@ -1028,6 +1054,11 @@ private:
         }
     }
 
+    [[nodiscard]] bool IsTurboActive() const noexcept
+    {
+        return m_pacing.speed > 1U || m_loading_turbo.active;
+    }
+
     [[nodiscard]] bool IsGameplayTurboActive(const Session& app) const noexcept
     {
         return !m_loading_turbo.active && !PerfRuntimePolicy::IsDeterministicMode(app.options) &&
@@ -1124,6 +1155,7 @@ private:
     std::uint16_t m_latched_port1 = 0U;
     bool m_ff_vsync_overridden = false;
     bool m_was_paused = false;
+    bool m_was_turbo = false;
     double m_audio_factor = kMinAudioFactor;
     double m_audio_ema = kMinAudioFactor;
     bool m_audio_ema_valid = false;

@@ -263,7 +263,7 @@ void NoteInputTimestamp(const SDL_Event& event) noexcept
 void ApplyFullscreenState(bool fullscreen)
 {
     s_host.fullscreen = fullscreen;
-    if (!s_host.window)
+    if (!s_host.window || s_host.headless_mode || IsWindowlessVideoDriver())
     {
         return;
     }
@@ -361,23 +361,6 @@ void HandleSystemEvent(const SDL_Event& event)
 }
 
 } // namespace
-
-bool ReadPointerButtonEvent(const SDL_Event& event, PointerButtonEvent& out) noexcept
-{
-    if (event.type != SDL_EVENT_MOUSE_BUTTON_DOWN && event.type != SDL_EVENT_MOUSE_BUTTON_UP)
-    {
-        return false;
-    }
-    out = PointerButtonEvent{
-        .is_down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN,
-        .is_up = event.type == SDL_EVENT_MOUSE_BUTTON_UP,
-        .is_left = event.button.button == SDL_BUTTON_LEFT,
-        .is_right = event.button.button == SDL_BUTTON_RIGHT,
-        .x = event.button.x,
-        .y = event.button.y,
-    };
-    return true;
-}
 
 void SetHostEventListener(HostEventPriority slot, IEventListener* listener) noexcept
 {
@@ -1211,7 +1194,8 @@ bool InitHostPlatform()
         SDL_GetWindowSizeInPixels(s_host.window.get(), &s_host.win_w, &s_host.win_h);
         platform::gfx::detail::GPUNotifyWindowResized(s_host.win_w, s_host.win_h);
     }
-    if (s_host.pending_fullscreen || s_host.fullscreen)
+    if ((s_host.pending_fullscreen || s_host.fullscreen) && !s_host.headless_mode &&
+        !IsWindowlessVideoDriver())
     {
         s_host.fullscreen_dirty = false;
         ApplyFullscreenState(true);
@@ -1697,7 +1681,9 @@ void SleepUntilNextWork(const PacedPlan& plan, SteadyTp present_end, SteadyTp ne
     const std::int64_t wait_ns = ClampWaitToPresentNs(
         plan.clock_plan.time_to_next_tick_ns - NsBetween(plan.sim_start, present_end),
         plan.idle_present, plan.present_interval_ns, next_present, present_end);
-    const auto sleep_ns = core::Clamp<std::int64_t>(wait_ns, 0, vblank_ns);
+    const std::int64_t max_sleep_ns =
+        plan.present_interval_ns > 0 ? std::max(vblank_ns, plan.present_interval_ns) : vblank_ns;
+    const auto sleep_ns = core::Clamp<std::int64_t>(wait_ns, 0, max_sleep_ns);
     if (sleep_ns > 0)
     {
         SleepPacedNs(sleep_ns);
@@ -1940,7 +1926,9 @@ void PacedLoop::SleepExplicitIdle(PacedPlan& out, std::int64_t vblank_ns) noexce
     std::int64_t wait_ns =
         ClampWaitToPresentNs(out.clock_plan.time_to_next_tick_ns, out.idle_present,
                              out.present_interval_ns, m_next_present_tp, out.sim_start);
-    wait_ns = core::Clamp<std::int64_t>(wait_ns, 0, vblank_ns);
+    wait_ns = core::Clamp<std::int64_t>(
+        wait_ns, 0,
+        m_decoupled_render && out.present_interval_ns > 0 ? out.present_interval_ns : vblank_ns);
     if (wait_ns > 0)
     {
         SleepPacedNs(wait_ns);
@@ -2107,10 +2095,10 @@ void WaitBeforeSoftwarePresent(SteadyTp sim_end, SteadyTp next_present,
     }
 }
 
-std::int64_t ResolveSoftwarePresentIntervalNs(const PacedPlan& plan,
-                                              std::int64_t vblank_ns) noexcept
+std::int64_t ResolveSoftwarePresentIntervalNs(const PacedPlan& plan, std::int64_t vblank_ns,
+                                              bool decoupled_render) noexcept
 {
-    if (plan.idle_present)
+    if (plan.idle_present || (decoupled_render && plan.present_interval_ns > 0))
     {
         return plan.present_interval_ns;
     }
@@ -2124,11 +2112,14 @@ float ElapsedMs(std::chrono::steady_clock::time_point from,
 }
 
 void RefreshLiveMotionAlpha(const PacedPlan& plan, bool uncapped, bool paused,
-                            std::int64_t vblank_ns,
+                            bool decoupled_render, std::int64_t vblank_ns,
                             std::chrono::steady_clock::time_point present_start) noexcept
 {
-    // Keep fractional interpolation active at 60 Hz too, not only when idle_present is true.
-    const bool interp_fractional = !uncapped && IsHighHzInterpolationEnabled();
+    // Enable smooth fractional alpha for Smooth/Fluid always, and for Standard when decoupled
+    // rendering is active.
+    const bool interp_fractional =
+        !uncapped && (IsHighHzInterpolationEnabled() ||
+                      (MotionInterpolationModeValue() > 0 && decoupled_render));
     const bool refresh_alpha = interp_fractional && !paused && vblank_ns > 0;
     const double live_alpha =
         refresh_alpha
@@ -2142,22 +2133,31 @@ void RefreshLiveMotionAlpha(const PacedPlan& plan, bool uncapped, bool paused,
 }
 } // namespace
 
+bool MaybeWaitBeforeSoftwarePresent(const PacedPlan& plan, bool uncapped, SteadyTp sim_end,
+                                    SteadyTp next_present, std::int64_t vblank_ns,
+                                    bool decoupled_render) noexcept
+{
+    if (uncapped || plan.driver_vsync || !plan.present)
+    {
+        return false;
+    }
+    WaitBeforeSoftwarePresent(sim_end, next_present,
+                              ResolveSoftwarePresentIntervalNs(plan, vblank_ns, decoupled_render));
+    return true;
+}
+
 PacedTickTiming PacedLoop::EndTick(IHostVideo& video, const PacedPlan& plan, bool uncapped,
                                    bool flush)
 {
     CORE_ZONE_SCOPED_N("PacedLoop::EndTick");
     const auto sim_end = std::chrono::steady_clock::now();
-    if (!uncapped && !plan.driver_vsync && plan.present)
-    {
-        WaitBeforeSoftwarePresent(
-            sim_end, m_next_present_tp,
-            ResolveSoftwarePresentIntervalNs(plan, m_clock.VBlankDurationNs()));
-    }
+    const bool waited_before = MaybeWaitBeforeSoftwarePresent(
+        plan, uncapped, sim_end, m_next_present_tp, m_clock.VBlankDurationNs(), m_decoupled_render);
     const auto present_start = std::chrono::steady_clock::now();
-    RefreshLiveMotionAlpha(plan, uncapped, m_clock.IsPaused(), m_clock.VBlankDurationNs(),
-                           present_start);
+    RefreshLiveMotionAlpha(plan, uncapped, m_clock.IsPaused(), m_decoupled_render,
+                           m_clock.VBlankDurationNs(), present_start);
     const auto present_end = PresentFrame(video, plan, flush, present_start);
-    if (!uncapped)
+    if (!uncapped && !waited_before)
     {
         SleepAfterPresent(plan, present_end);
     }

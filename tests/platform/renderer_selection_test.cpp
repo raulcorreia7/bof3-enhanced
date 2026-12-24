@@ -1,7 +1,9 @@
 #include "console/gpu/video.h"
 
 #include "base/raii.h"
+#include "platform/video/gpu_frame_replay.h"
 #include "platform/video/sdl/internal.h"
+#include "platform/video/sdl/vulkan_device.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 
@@ -12,7 +14,9 @@
 #include <doctest.h>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <variant>
 
 namespace platform
 {
@@ -265,13 +269,13 @@ TEST_CASE("host_skip: zero-GPU visible draws, offscreen VRAM, and readback guard
         gpu.batch.pending_box = gpu.batch.scissor;
     };
 
-    // 1. Visible display batch with skip_host=true, guard==0, and CanReplay()==true skips GPU
-    // submission completely.
+    // 1. Visible display batch with skip_host=true and CanReplay()==true executes the lightweight
+    // canonical 1x path (skipping scaled/wide/lighting host targets) and marks the page dirty.
     gpu.batch.scissor = {0, 0, 320, 240};
     const std::uint32_t batches_before_skip = gpu.present.frame_batches;
     push_dummy_tri();
     Draw_FlushBuffer();
-    CHECK(gpu.present.frame_batches == batches_before_skip);
+    CHECK(gpu.present.frame_batches == batches_before_skip + 1U);
     CHECK(gpu.batch.vertex_count == 0U);
     CHECK(gpu.motion_state.host_skip.HasAnyDirtyPage());
     CHECK(gpu.motion_state.host_skip.IsPageDirty(0U));
@@ -431,6 +435,80 @@ TEST_CASE("host_skip: double-buffered turbo flip replays dirty displayed page")
         CHECK(r > 200U);
         CHECK(g > 200U);
         CHECK(b < 30U);
+    }
+
+    // Exceeding 2 skipped display frames falls back to syncing canonical vram_1x and clears stale
+    // light/reveal/overlay page flags rather than replaying stale command logs.
+    SetHostPresentSkip(true);
+    video.ClearImage(page1, 0U, 128U, 255U);
+    video.DisplayArea(0U, 240U);
+    video.DisplayArea(0U, 0U);
+    video.DisplayArea(0U, 240U);
+    CHECK(gpu.motion_state.host_skip.skipped_display_frames == 3U);
+    gpu.present.battle_reveal_pages[1] = true;
+    gpu.present.game_ui_pages[1] = true;
+    SetHostPresentSkip(false);
+    video.Present(true);
+    CHECK(!gpu.motion_state.host_skip.HasAnyDirtyPage());
+    CHECK(gpu.motion_state.host_skip.skipped_display_frames == 0U);
+    CHECK(!gpu.present.battle_reveal_pages[1]);
+    CHECK(!gpu.present.game_ui_pages[1]);
+
+    // Widescreen backdrop suppression on display off, RGB24 FMV, and faded-out black frames.
+    const bool prev_disp_on = gpu.disp_on;
+    const bool prev_rgb24 = gpu.display_rgb24;
+    const bool prev_fade_valid = gpu.present.scene_fade_valid;
+    const float prev_fade = gpu.present.scene_fade;
+    gpu.disp_on = true;
+    gpu.display_rgb24 = false;
+    gpu.present.scene_fade_valid = false;
+    gpu.present.scene_fade = 1.0F;
+    CHECK(!ShouldSuppressWidescreenBackdrop());
+    gpu.disp_on = false;
+    CHECK(ShouldSuppressWidescreenBackdrop());
+    gpu.disp_on = true;
+    gpu.display_rgb24 = true;
+    CHECK(ShouldSuppressWidescreenBackdrop());
+    gpu.display_rgb24 = false;
+    gpu.present.scene_fade_valid = true;
+    gpu.present.scene_fade = 0.05F;
+    CHECK(ShouldSuppressWidescreenBackdrop());
+    gpu.present.scene_fade = 0.5F;
+    CHECK(!ShouldSuppressWidescreenBackdrop());
+    gpu.disp_on = prev_disp_on;
+    gpu.display_rgb24 = prev_rgb24;
+    gpu.present.scene_fade_valid = prev_fade_valid;
+    gpu.present.scene_fade = prev_fade;
+
+    // PrimCommand preserves battle_role across frame replay recording.
+    gpu.motion_state.frame_replay.Clear();
+    gpu.motion_state.frame_replay.BeginDisplayFrame();
+    gpu.motion_state.frame_replay.BeginDisplayFrame();
+    gpu.motion_state.frame_replay.Record(PrimCommand{.battle_role = 2U});
+    std::uint8_t seen_role = 0U;
+    gpu.motion_state.frame_replay.ForEachReplayCommand(
+        [&seen_role](const ReplayCommand& cmd, std::span<const std::uint32_t>)
+        {
+            if (const auto* prim = std::get_if<PrimCommand>(&cmd))
+            {
+                seen_role = prim->battle_role;
+            }
+        });
+    CHECK(seen_role == 2U);
+
+    // CPU-shadow StoreImage fast path returns exact RGB5551 words with zero GPU readback stall.
+    if (gpu.targets.rgb24_shadow_valid)
+    {
+        const psx::VideoRect shadow_rect{512, 0, 8, 8};
+        Draw_ClearImage(&shadow_rect, 255U, 0U, 0U);
+        std::array<GPUPacketWord, 32U> out_words{};
+        gpu.motion_state.host_skip.readback_guard_frames = 0U;
+        Draw_StoreImage(&shadow_rect, out_words.data());
+        CHECK(gpu.res.readback_count == 0);
+        CHECK(!gpu.res.readback_fence);
+        constexpr std::uint32_t kWordLowMask = 0xFFFFU;
+        constexpr std::uint32_t kRgb555Red = 0x001FU;
+        CHECK((out_words[0] & kWordLowMask) == kRgb555Red);
     }
 
     ResetGPUForSoftReset();

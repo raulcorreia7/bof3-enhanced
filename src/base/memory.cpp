@@ -77,8 +77,9 @@ char* StringCopy(char* dst, const char* src)
     {
         return dst;
     }
-    // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.strcpy)
-    return std::strcpy(dst, src);
+    const std::size_t len = std::strlen(src);
+    std::memcpy(dst, src, len + 1U);
+    return dst;
 }
 
 char* StringCopyN(char* dst, const char* src, std::size_t n)
@@ -96,8 +97,10 @@ char* StringAppend(char* dst, const char* src)
     {
         return dst;
     }
-    // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.strcpy)
-    return std::strcat(dst, src);
+    const std::size_t dst_len = std::strlen(dst);
+    const std::size_t src_len = std::strlen(src);
+    std::memcpy(dst + dst_len, src, src_len + 1U);
+    return dst;
 }
 
 int StringCompare(const char* a, const char* b)

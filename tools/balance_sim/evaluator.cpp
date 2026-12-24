@@ -14,11 +14,26 @@ namespace rd = runtime::detail;
 
 constexpr double kMinDamage = 1.0;
 constexpr double kPercentD = 100.0;
+constexpr double kMinCombatModFloor = 0.25;
 constexpr int kDefaultPlayerSoftCap = 99;
 constexpr int kMagicIntSoftCap = 99;
 constexpr double kMagicIntHalfK = 220.0;
 constexpr int kMinEffectiveStat = 1;
 constexpr int kFormationOffenseSlot = 0;
+
+// Combine orthogonal combat modifiers additively (matching ScalingSystem::ResolveOnce in #214).
+double CombineAdditiveCombatMult(double stat_ratio_mult, double curve_edge_mult,
+                                 double formation_mult, double elemental_mult) noexcept
+{
+    if (stat_ratio_mult == 0.0 || curve_edge_mult == 0.0 || formation_mult == 0.0 ||
+        elemental_mult == 0.0)
+    {
+        return 0.0;
+    }
+    const double raw = 1.0 + (stat_ratio_mult - 1.0) + (curve_edge_mult - 1.0) +
+                       (formation_mult - 1.0) + (elemental_mult - 1.0);
+    return std::max(kMinCombatModFloor, raw);
+}
 
 rd::ScaleCurve ToCurveEnum(int curve) noexcept
 {
@@ -211,8 +226,9 @@ int EvalPlayerPhysicalDamage(const StatBlock& attacker, const ScaledEnemy& enemy
         formation_id, slot, true, rd::FormationBonusKind::Offense, c));
     const double elem_pct = static_cast<double>(
         rd::EvalElementalPropertyScalePct(100, true, enemy.is_undead, is_dragon, c));
-    const double dmg = base_raw * skill_mult * (bonus_pct / kPercentD) * (opp_pct / kPercentD) *
-                       (form_pct / kPercentD) * (elem_pct / kPercentD);
+    const double combat_mult = CombineAdditiveCombatMult(
+        bonus_pct / kPercentD, opp_pct / kPercentD, form_pct / kPercentD, elem_pct / kPercentD);
+    const double dmg = base_raw * skill_mult * combat_mult;
     return std::clamp(static_cast<int>(std::llround(dmg)), 1, rd::kEnemyHpCap);
 }
 
@@ -231,9 +247,10 @@ int EvalPlayerSpellDamage(const StatBlock& caster, const ScaledEnemy& enemy, con
     const double elem_scale_pct = static_cast<double>(rd::EvalElementalPropertyScalePct(
         spell.elem_mod_pct, true, enemy.is_undead, spell.is_dragon, c));
     const double raw = static_cast<double>(std::max(1, spell.base_value));
-    const double dmg = raw * (bonus_pct / kPercentD) * (opp_pct / kPercentD) *
-                       (form_pct / kPercentD) * (elem_scale_pct / kPercentD) *
-                       (static_cast<double>(spell.elem_mod_pct) / kPercentD);
+    const double combat_mult =
+        CombineAdditiveCombatMult(bonus_pct / kPercentD, opp_pct / kPercentD, form_pct / kPercentD,
+                                  elem_scale_pct / kPercentD);
+    const double dmg = raw * (static_cast<double>(spell.elem_mod_pct) / kPercentD) * combat_mult;
     return std::clamp(static_cast<int>(std::llround(dmg)), 1, rd::kEnemyHpCap);
 }
 
@@ -247,9 +264,11 @@ int EvalEnemyHitDamage(const ScaledEnemy& enemy, const StatBlock& defender, int 
         100, rd::EvalOpposedFactorPct(enemy.stats.pwr, defender.def, 125, c)));
     const double form_pct = static_cast<double>(rd::EvalFormationCurveBonusPct(
         formation_id, slot, true, rd::FormationBonusKind::Defense, c));
-    const double edge_mult = std::max(0.5, 1.0 - (static_cast<double>(party_edge_pct) / kPercentD));
-    const double dmg =
-        base_raw * (opp_pct / kPercentD) * (form_pct / kPercentD) * dmg_taken_mult * edge_mult;
+    const int clamped_edge = std::clamp(party_edge_pct, 0, rd::kPartyEdgeHardCapPct);
+    const double edge_mult = 1.0 - (static_cast<double>(clamped_edge) / kPercentD);
+    const double combat_mult =
+        CombineAdditiveCombatMult(opp_pct / kPercentD, edge_mult, form_pct / kPercentD, 1.0);
+    const double dmg = base_raw * dmg_taken_mult * combat_mult;
     return std::clamp(static_cast<int>(std::llround(dmg)), 1, rd::kEnemyHpCap);
 }
 
@@ -262,8 +281,9 @@ int EvalHealAmount(const StatBlock& healer, int base_heal, int curve, int format
     const double form_pct = static_cast<double>(
         rd::EvalFormationCurveBonusPct(formation_id, slot == kFormationOffenseSlot ? 2 : slot, true,
                                        rd::FormationBonusKind::Heal, c));
-    const double heal = static_cast<double>(std::max(1, base_heal)) * (bonus_pct / kPercentD) *
-                        (form_pct / kPercentD);
+    const double combat_mult =
+        CombineAdditiveCombatMult(bonus_pct / kPercentD, 1.0, form_pct / kPercentD, 1.0);
+    const double heal = static_cast<double>(std::max(1, base_heal)) * combat_mult;
     return std::clamp(static_cast<int>(std::llround(heal)), 1, 9999);
 }
 

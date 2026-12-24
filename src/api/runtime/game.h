@@ -9,9 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -22,6 +20,7 @@ struct ScriptBridge;
 
 namespace runtime
 {
+class ISimSetup;
 class IUISkinProvider;
 class TextOutput;
 class OverlayRegistry;
@@ -30,6 +29,13 @@ struct BattleHealth
 {
     std::uint32_t current = 0;
     std::uint32_t maximum = 0;
+};
+
+struct SceneState
+{
+    std::int32_t scenario_id = 0;
+    bool has_position = false;
+    bool has_battle = false;
 };
 
 inline constexpr int kTitleSettingsArtW = 128;
@@ -64,22 +70,6 @@ enum class TitleSettingsRow : std::uint8_t
     Lit,
     IdleLocalized,
     LitLocalized,
-};
-
-class ISimSetup
-{
-public:
-    ISimSetup() = default;
-    virtual ~ISimSetup() = default;
-
-    ISimSetup(const ISimSetup&) = delete;
-    ISimSetup& operator=(const ISimSetup&) = delete;
-    ISimSetup(ISimSetup&&) = delete;
-    ISimSetup& operator=(ISimSetup&&) = delete;
-
-    virtual bool Load(const std::filesystem::path& path, std::string& error) = 0;
-    [[nodiscard]] virtual bool Active() const noexcept = 0;
-    virtual bool Apply() = 0;
 };
 
 enum class CardSaveReadiness : std::uint8_t
@@ -167,6 +157,7 @@ struct Game
     bool (*loading_title)() = nullptr;
     bool (*is_loading_transition)() = nullptr;
     BattleHealth (*read_battle_health)() = nullptr;
+    SceneState (*read_scene_state)() = nullptr;
     // Return the permitted byte range within a verified disc file.
     bool (*resolve_asset)(std::string_view path, std::size_t entry,
                           std::span<const std::uint8_t> archive, std::uint32_t& offset,

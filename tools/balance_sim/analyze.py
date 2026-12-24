@@ -8,7 +8,7 @@
 #     "plotly>=5.24",
 # ]
 # ///
-"""Analyze bof3-balance-sim CSV/JSON outputs and render interactive dashboard + SVGs."""
+"""Analyze balance-sim CSV/JSON outputs and render interactive dashboard + SVGs."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ FAIL_COLOR = "#f85149"
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Post-process bof3-balance-sim outputs into dashboard.html, SVGs, and markdown."
+        description="Post-process balance-sim outputs into dashboard.html, SVGs, and markdown."
     )
     parser.add_argument(
         "--in", dest="in_dir", default="build/balance-sim", help="Input directory with CSV/JSON"
@@ -48,13 +48,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--out", dest="out_dir", default="build/balance-sim", help="Output directory for reports"
     )
-    parser.add_argument(
-        "--run", action="store_true", help="Invoke bof3-balance-sim before analyzing"
-    )
+    parser.add_argument("--run", action="store_true", help="Invoke balance-sim before analyzing")
     parser.add_argument(
         "--binary",
-        default="build/balance-sim-build/bin/bof3-balance-sim",
-        help="Path to bof3-balance-sim binary (used with --run)",
+        default="build/balance-sim-build/bin/balance-sim",
+        help="Path to balance-sim binary (used with --run)",
     )
     parser.add_argument(
         "--config", default="tools/balance_sim/config.toml", help="TOML config path for --run"

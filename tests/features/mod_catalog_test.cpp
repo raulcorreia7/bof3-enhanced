@@ -1,3 +1,4 @@
+#include "../suite.h"
 #include "features/mods/mod_catalog.h"
 
 #include <cstddef>
@@ -87,7 +88,9 @@ bool Limited()
 }
 }
 
-int main(int argc, char** argv)
+namespace
+{
+int RunTest(int argc, char** argv)
 {
     if (!IsolatedPacks() || !BundledPacks() || !TexturePacks() || !ExtraTexturePacks() ||
         !ScriptEntryPacks() || !Limited())
@@ -106,3 +109,7 @@ int main(int argc, char** argv)
     }
     return 0;
 }
+
+const test_suite::Entry kEntry{"mod_catalog_test", RunTest};
+
+} // namespace

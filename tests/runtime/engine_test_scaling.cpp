@@ -9,6 +9,7 @@
 #include "engine/settings/settings_table.h"
 #include "engine_test_common.h"
 #include "features/cheats/cheats.h"
+#include "features/feature_registry.h"
 #include "features/registry.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
@@ -17,6 +18,7 @@
 #include "runtime/images.h"
 #include "runtime/machine.h"
 #include "runtime/overlay_registry.h"
+#include "runtime/scaling_constants.h"
 #include "runtime/scaling_math.h"
 #include "runtime/scaling_system.h"
 
@@ -186,7 +188,9 @@ void CheckAreaScalingPresets()
           vanilla.cheats.world_tier == runtime::detail::kWorldTierNeutral);
     Settings modern{};
     ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
-    CHECK(modern.cheats.leveling_speed == 150 &&
+    CHECK(modern.cheats.leveling_speed == 125 && modern.cheats.zenny_multiplier == 2 &&
+          modern.cheats.drop_rate_multiplier == 3 && modern.cheats.item_multiplier == 2 &&
+          modern.cheats.bench_exp_percent == 25 && modern.cheats.fish_multiplier == 3 &&
           modern.cheats.monster_level_scaling == runtime::kAreaScalingOff &&
           modern.cheats.monster_level_offset == 0 && modern.cheats.monster_level_target == 0 &&
           modern.cheats.world_tier == runtime::detail::kWorldTierNeutral);
@@ -196,7 +200,7 @@ void CheckAreaScalingPresets()
           modern.cheats.boss_scaling_mode == runtime::detail::kBossScalingNative &&
           modern.cheats.magic_int_scaling == 125 && modern.cheats.battle_regen_percent == 125 &&
           modern.cheats.healing_int_scaling == 125 && modern.cheats.skill_pwr_scaling == 125 &&
-          modern.cheats.crit_agi_scaling == 125 && modern.cheats.turn_speed_scaling == 125 &&
+          modern.cheats.crit_agi_scaling == 100 && modern.cheats.turn_speed_scaling == 125 &&
           modern.cheats.spell_crit_percent == runtime::detail::kSpellCritDefaultModern);
     CheckAreaScalingPresetsSecondary();
 }
@@ -535,6 +539,56 @@ void CheckUnifiedEnemyStatExponents()
                               .at_sentinel = true}) == 65535);
 }
 
+void CheckLoweredCritAndAdditivePlan()
+{
+    namespace sc = runtime::detail;
+    // Lowered physical and spell crit bounds (Lv 15 / Lv 35 Nina Modern profile).
+    CHECK(sc::kCritAgiMaxBonusPct == 8.0 && sc::kCritAgiHalfK == 300.0);
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Classic).crit_cap_pct == 6.0);
+    CHECK(sc::GetScaleCurveProfile(sc::ScaleCurve::Balanced).crit_cap_pct == 8.0);
+    CHECK(sc::kSpellCritDefaultModern == 5 && sc::kSpellCritIntDivisor == 45 &&
+          sc::kSpellCritPhysicalShareDivisor == 6 && sc::kSpellCritMaxNonGuaranteedPct == 45);
+    const std::int32_t nina_lv15 = sc::EvalSpellCritChancePct({
+        .base_pct = sc::kSpellCritDefaultModern,
+        .caster_int = 45,
+        .target_int = 25,
+        .caster_phys_crit = 12,
+        .is_party = true,
+        .curve = sc::ScaleCurve::Balanced,
+        .rng_bonus_pct = sc::kSpellCritModernBonus,
+    });
+    const std::int32_t nina_lv35 = sc::EvalSpellCritChancePct({
+        .base_pct = sc::kSpellCritDefaultModern,
+        .caster_int = 110,
+        .target_int = 45,
+        .caster_phys_crit = 18,
+        .is_party = true,
+        .curve = sc::ScaleCurve::Balanced,
+        .rng_bonus_pct = sc::kSpellCritModernBonus,
+    });
+    CHECK(nina_lv15 >= 6 && nina_lv15 <= 12);
+    CHECK(nina_lv35 >= 10 && nina_lv35 <= 16);
+    // Negative scaling never grants a positive party edge, and combined edge caps at 15%.
+    CHECK(sc::PartyEdgePercent(-100) == 0);
+    CHECK(sc::EffectivePartyEdgeForCurve(sc::ScaleCurve::Balanced, -100, true) == 0);
+    CHECK(sc::ResolvePartyEdgePct(sc::ScaleCurve::Balanced, -100, true, 10, 10) == 0);
+    CHECK(sc::ResolvePartyEdgePct(sc::ScaleCurve::Overdrive, 125, true, 10, 10) ==
+          sc::kPartyEdgeHardCapPct);
+    // Combat modifier slots compose additively in ResolveOnce while crit stays multiplicative.
+    const sc::ScalingPlan additive_plan =
+        sc::ScalingPlan{
+            .base_value = 100,
+            .outcome = sc::OutcomeKind::Damage,
+            .is_party = true,
+        }
+            .WithStatAxis(1.10)
+            .WithCurveEdge(1.10)
+            .WithFormation(1.10)
+            .WithElemental(1.20)
+            .WithCrit(1.50);
+    CHECK(sc::ScalingSystem::ResolveOnce(additive_plan) == 225);
+}
+
 void CheckSpellCritChanceAndDamage()
 {
     namespace sc = runtime::detail;
@@ -547,7 +601,7 @@ void CheckSpellCritChanceAndDamage()
         .target_int = 100,
         .caster_phys_crit = 16,
         .is_party = true,
-        .curve = sc::ScaleCurve::Classic,
+        .curve = sc::ScaleCurve::Balanced,
     });
     const std::int32_t enemy_spell_crit = sc::EvalSpellCritChancePct({
         .base_pct = 10,
@@ -555,7 +609,7 @@ void CheckSpellCritChanceAndDamage()
         .target_int = 100,
         .caster_phys_crit = 16,
         .is_party = false,
-        .curve = sc::ScaleCurve::Classic,
+        .curve = sc::ScaleCurve::Balanced,
     });
     CHECK(party_spell_crit > enemy_spell_crit);
     CHECK(party_spell_crit <= sc::kSpellCritMaxNonGuaranteedPct);
@@ -574,6 +628,7 @@ void CheckSpellCritChanceAndDamage()
         .rng_bonus_pct = sc::kSpellCritLuckyBonus,
     });
     CHECK(lucky_bonus == modern_bonus + (sc::kSpellCritLuckyBonus - sc::kSpellCritModernBonus));
+    CheckLoweredCritAndAdditivePlan();
     CHECK(sc::ApplySpellCritDamage(100) == 150);
     CHECK(sc::ApplySpellCritDamage(30000, sc::kDamageCapUncapped) == sc::kDamageCapUncapped);
     CHECK(sc::ApplySpellCritDamage(0) == 0);
@@ -1261,7 +1316,7 @@ void CheckVanillaLookPresetMatchesVanilla()
           preset.motion_interpolation == vanilla.motion_interpolation);
     CHECK(DetectLookPreset(preset) == static_cast<int>(LookPreset::Vanilla));
     // Default Settings matches LookPreset::Vanilla (battle_occlusion_reveal Off).
-    CHECK(DetectLookPreset(Settings{}) == static_cast<int>(LookPreset::Vanilla));
+    CHECK(DetectLookPreset(Settings{}) == static_cast<int>(LookPreset::ModernHd));
 }
 
 void CheckLookPresetDetection()
@@ -1498,48 +1553,35 @@ namespace
 {
 void CheckModernPresetCustomTransitions()
 {
-    Settings custom{};
-    ApplyGameplayPreset(custom, static_cast<int>(GameplayPreset::Modern));
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Modern));
-    custom.cheats.zenny_multiplier = 2;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.zenny_multiplier = 1;
-    custom.cheats.always_sort = false;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.always_sort = true;
-    custom.cheats.master_learn_all = false;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.master_learn_all = true;
-    custom.cheats.fast_run_speed = 150;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.fast_run_speed = 125;
+    auto check_flip = [](auto mutate)
+    {
+        Settings s{};
+        ApplyGameplayPreset(s, static_cast<int>(GameplayPreset::Modern));
+        CHECK(DetectGameplayPreset(s) == static_cast<int>(GameplayPreset::Modern));
+        mutate(s);
+        CHECK(DetectGameplayPreset(s) == static_cast<int>(GameplayPreset::Custom));
+    };
+    check_flip([](Settings& s) { s.cheats.zenny_multiplier = 3; });
+    check_flip([](Settings& s) { s.cheats.drop_rate_multiplier = 1; });
+    check_flip([](Settings& s) { s.cheats.item_multiplier = 1; });
+    check_flip([](Settings& s) { s.cheats.fish_multiplier = 1; });
+    check_flip([](Settings& s) { s.cheats.bench_exp_percent = 0; });
+    check_flip([](Settings& s) { s.cheats.always_sort = false; });
+    check_flip([](Settings& s) { s.cheats.master_learn_all = false; });
+    check_flip([](Settings& s) { s.cheats.fast_run_speed = 150; });
+    check_flip([](Settings& s) { s.cheats.leveling_speed = 200; });
+    check_flip([](Settings& s) { s.cheats.monster_level_scaling = runtime::kAreaScalingEqual; });
+    check_flip([](Settings& s) { s.cheats.monster_level_offset = 2; });
+    check_flip([](Settings& s) { s.cheats.monster_level_target = 25; });
+    check_flip([](Settings& s) { s.cheats.world_tier = 1; });
+    check_flip([](Settings& s) { s.cheats.max_level = runtime::detail::kMaxLevelRetail; });
+    check_flip([](Settings& s) { s.cheats.magic_int_scaling = 100; });
+    check_flip([](Settings& s) { s.cheats.spell_crit_percent = 0; });
     // Tweaking vibration_strength in Controls must NOT flip Gameplay Preset to Custom.
-    custom.vibration_strength = 42;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Modern));
-    custom.vibration_strength = 75;
-    custom.cheats.leveling_speed = 200;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.leveling_speed = 150;
-    custom.cheats.monster_level_scaling = runtime::kAreaScalingEqual;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.monster_level_scaling = runtime::kAreaScalingClose;
-    custom.cheats.monster_level_offset = 0;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.monster_level_offset = runtime::kAreaScalingOffsetDefault;
-    custom.cheats.monster_level_target = 25;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.monster_level_target = 0;
-    custom.cheats.world_tier = 1;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.world_tier = runtime::detail::kWorldTierNeutral;
-    custom.cheats.max_level = runtime::detail::kMaxLevelRetail;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.max_level = runtime::detail::kMaxLevelUnlocked;
-    custom.cheats.magic_int_scaling = 100;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
-    custom.cheats.magic_int_scaling = 125;
-    custom.cheats.spell_crit_percent = 0;
-    CHECK(DetectGameplayPreset(custom) == static_cast<int>(GameplayPreset::Custom));
+    Settings modern{};
+    ApplyGameplayPreset(modern, static_cast<int>(GameplayPreset::Modern));
+    modern.vibration_strength = 42;
+    CHECK(DetectGameplayPreset(modern) == static_cast<int>(GameplayPreset::Modern));
 }
 
 void CheckPresetSpellCritDefaults()
@@ -1739,7 +1781,7 @@ void CheckScalingPlanInvariants(const runtime::detail::AbilityScaleRequest& drai
                                             .WithFormation(2.50)
                                             .WithElemental(1.20)
                                             .WithCrit(1.50);
-    CHECK(sc::ScalingSystem::ResolveOnce(single_pass) == 198);
+    CHECK(sc::ScalingSystem::ResolveOnce(single_pass) == 195);
     const sc::ScalingPlan absorbed =
         sc::ScalingSystem::BuildAbilityPlan(drain_req, true).WithTriage(1.50).WithBossPressure(2.0);
     CHECK(absorbed.outcome == sc::OutcomeKind::AbsorbedElement &&

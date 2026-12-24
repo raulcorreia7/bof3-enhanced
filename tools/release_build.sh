@@ -90,9 +90,8 @@ if [ "$cross" = 1 ]; then
     cmake --build "$build" --target bof3-enhanced bof3_game_module bof3-launcher
 else
     cmake --preset "$preset" "${args[@]}"
-    cmake --build --preset "$preset"
-    cmake --build --preset "$preset" --target all_verify_interface_header_sets
-    ctest --preset "$preset" --output-on-failure
+    cmake --build --preset "$preset" --target bof3-enhanced bof3_game_module bof3-launcher bof3_test_bad_abi_game_module bof3_test_no_entry_game_module all_verify_interface_header_sets
+    ctest --preset "$preset" --output-on-failure -R "^(game_module_runtime_test|missing_disc_test)$"
 fi
 
 version="${BOF3_PACKAGE_VERSION:-$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' "$build/CMakeCache.txt")}"

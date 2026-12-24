@@ -1,3 +1,5 @@
+#include "../suite.h"
+
 namespace psx::test
 {
 int RunConsoleTest();
@@ -11,7 +13,9 @@ int RunMemcardTest();
 #endif
 } // namespace psx::test
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     int rc = 0;
     rc |= psx::test::RunConsoleTest();
@@ -25,3 +29,7 @@ int main()
 #endif
     return rc == 0 ? 0 : 1;
 }
+
+const test_suite::Entry kEntry{"psx_test", RunTest};
+
+} // namespace

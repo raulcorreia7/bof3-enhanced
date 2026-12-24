@@ -1,5 +1,6 @@
 #include "console/memcard.h"
 
+#include "../suite.h"
 #include "base/arena.h"
 #include "base/os.h"
 #include "base/scratch_arena.h"
@@ -150,7 +151,9 @@ void TestMemCardAndSaveStore(const std::filesystem::path& temp_dir)
 
 } // namespace
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     const std::filesystem::path temp_dir =
         std::filesystem::temp_directory_path() / "bof3-wasm-smoke-test";
@@ -172,3 +175,7 @@ int main()
     std::printf("wasm_smoke_test: ok\n");
     return 0;
 }
+
+const test_suite::Entry kEntry{"wasm_smoke_test", RunTest};
+
+} // namespace

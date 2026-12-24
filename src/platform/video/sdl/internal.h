@@ -7,9 +7,17 @@
 #include "base/math.h"
 #include "base/raii.h"
 #include "platform/video/gpu_frame_replay.h"
+#include "platform/video/texture_source.h"
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
-#include <SDL3/SDL.h>
+#include <SDL3/SDL_cpuinfo.h>
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_gpu.h>
+#include <SDL3/SDL_properties.h>
+#include <SDL3/SDL_rect.h>
+#include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_video.h>
 
 #include <array>
 #include <atomic>
@@ -1336,6 +1344,7 @@ struct HostSkipState
     HostSkipMode mode = HostSkipMode::RenderLive;
     SkippedPageState dirty_pages = SkippedPageState::Clean;
     unsigned readback_guard_frames = 0U;
+    unsigned skipped_display_frames = 0U;
 
     [[nodiscard]] constexpr bool IsSkipping() const noexcept
     {
@@ -1389,7 +1398,11 @@ struct HostSkipState
         }
     }
 
-    constexpr void ClearDirty() noexcept { dirty_pages = SkippedPageState::Clean; }
+    constexpr void ClearDirty() noexcept
+    {
+        dirty_pages = SkippedPageState::Clean;
+        skipped_display_frames = 0U;
+    }
 };
 
 struct GPUMotionState
@@ -1673,7 +1686,6 @@ EnsurePostTarget(PostPassResource& slot, unsigned w, unsigned h,
     return !is_android && tier != GpuFeatureTier::Basic;
 }
 
-[[nodiscard]] std::span<const VulkanDeviceProfile> VulkanFallbackProfiles(bool is_android) noexcept;
 PostPassResource& PostPass(PostSlot slot) noexcept;
 void ReleaseUnusedPostPasses();
 bool EnsureMsaaPipelines(SDL_GPUSampleCount samples);
@@ -1845,6 +1857,9 @@ std::uint8_t* MapUploadTransfer(Uint32 bytes, Uint32& out_offset);
 bool UploadTransferToTexture(SDL_GPUTexture* dst_tex, Uint32 offset, Uint32 pixels_per_row,
                              const SDL_Rect& dst_rect);
 void EnsurePresentTexture(unsigned w, unsigned h);
+SDL_GPUShader* CreateSpvShaderRaw(SDL_GPUDevice* dev, const std::uint8_t* code, std::size_t len,
+                                  SDL_GPUShaderStage stage, std::uint32_t samplers,
+                                  std::uint32_t uniform_buffers);
 SDL_GPUTexture* CreateTexture2D(SDL_GPUDevice* dev, unsigned w, unsigned h,
                                 SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage);
 SDL_GPUTexture* PrepareRgb24();

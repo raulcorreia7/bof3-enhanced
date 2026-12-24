@@ -20,8 +20,11 @@
 
 extern "C"
 {
+#include "audio/se.h"
 #include "battle/functions.h"
 #include "engine/input/pad/pad.h"
+// NOLINTNEXTLINE(misc-include-cleaner)
+#include "slus/sound.h"
 
 #include <common/util.h>
     // NOLINTNEXTLINE(readability-identifier-naming)
@@ -78,9 +81,19 @@ void CheatTriggerSpellCritVisual(int actor)
     {
         return;
     }
+    constexpr std::uint32_t kPartyFirstSeBank = 3U;
     constexpr std::uint32_t kRetailCritSfxIndex = 3U;
     constexpr std::uint32_t kRetailScreenFlashEffectType = 2U;
-    Battle_PlayEffectSE(kRetailCritSfxIndex);
+    if (actor < BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        const u8 bank_slot = g_Game.members[actor].script_section.value;
+        if (bank_slot < BATTLE_PARTY_CHARACTERS_COUNT)
+        {
+            // NOLINTNEXTLINE(misc-include-cleaner)
+            SND_SEPlay(
+                static_cast<u16>(EMI_SE_ID(kPartyFirstSeBank + bank_slot, kRetailCritSfxIndex)));
+        }
+    }
     (void)Battle_AllocEffect__emi_battle_battle_03(BATTLE_EFFECT_MODE_BATTLER,
                                                    kRetailScreenFlashEffectType);
 }
@@ -172,7 +185,23 @@ static int CanAddItem(const u8* ids, const u8* counts, u8 item_id, unsigned slot
     return slot < INV_SLOTS_PER_CATEGORY && (ids[slot] != item_id || counts[slot] < ITEM_STACK_MAX);
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void ReplayPendingDropQuantity(u8* pending_ids, u8* pending_counts, u8 drop_id,
+                                      unsigned quantity)
+{
+    if (quantity == 0U)
+    {
+        return;
+    }
+    const unsigned slot = FindItemSlot(pending_ids, pending_counts, drop_id);
+    if (slot >= INV_SLOTS_PER_CATEGORY)
+    {
+        return;
+    }
+    const unsigned total = quantity + (pending_ids[slot] == drop_id ? pending_counts[slot] : 0U);
+    pending_ids[slot] = drop_id;
+    pending_counts[slot] = total > ITEM_STACK_MAX ? ITEM_STACK_MAX : static_cast<u8>(total);
+}
+
 static int LeavesRoomForVictoryDrops(const u8* ids, const u8* counts, u8 item_id)
 {
     const BattleOutcome* outcome = &g_Battle.outcome;
@@ -192,26 +221,15 @@ static int LeavesRoomForVictoryDrops(const u8* ids, const u8* counts, u8 item_id
         const u16 key = outcome->drops.items[drop];
         if ((key >> BYTE_WIDTH) == ITEM_CATEGORY_ITEM)
         {
-            pending_quantities[(u8)key] += outcome->drops.item_counts[drop];
+            pending_quantities[static_cast<u8>(key)] += outcome->drops.item_counts[drop];
         }
     }
 
     // The rewards screen sorts packed item keys before paying them out.
     for (unsigned drop_id = 1; drop_id <= UINT8_MAX; ++drop_id)
     {
-        const unsigned quantity = pending_quantities[drop_id];
-        if (quantity == 0)
-        {
-            continue;
-        }
-        const unsigned slot = FindItemSlot(pending_ids, pending_counts, (u8)drop_id);
-        if (slot < INV_SLOTS_PER_CATEGORY)
-        {
-            const unsigned total =
-                quantity + (pending_ids[slot] == drop_id ? pending_counts[slot] : 0U);
-            pending_ids[slot] = (u8)drop_id;
-            pending_counts[slot] = total > ITEM_STACK_MAX ? ITEM_STACK_MAX : (u8)total;
-        }
+        ReplayPendingDropQuantity(pending_ids, pending_counts, static_cast<u8>(drop_id),
+                                  pending_quantities[drop_id]);
     }
     const unsigned slot = FindItemSlot(pending_ids, pending_counts, item_id);
     return CanAddItem(pending_ids, pending_counts, item_id, slot);
@@ -237,33 +255,38 @@ int GrantVictoryConsumable(u8 item_id)
     return 1;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static bool AdvanceMessageTick(int instant)
+{
+    if (g_UIMessageState.state == kMessageStateRun)
+    {
+        UI_MessageRunScript();
+        return true;
+    }
+    if (g_UIMessageState.state != kMessageStateTick)
+    {
+        return false;
+    }
+    if (instant != 0 || --g_UIMessageState.count == 0)
+    {
+        g_UIMessageState.count = 0;
+        g_UIMessageState.state = kMessageStateRun;
+        if (instant != 0)
+        {
+            UI_MessageRunScript();
+        }
+    }
+    return true;
+}
+
 static void StepMessageReveal(int steps, int instant)
 {
-    int step;
     if (g_UIPanelTasks[0].state != kMessagePanelDrawState || g_UIMessageState.cursor == nullptr)
     {
         return;
     }
-    for (step = 0; step < steps; ++step)
+    for (int step = 0; step < steps; ++step)
     {
-        if (g_UIMessageState.state == kMessageStateRun)
-        {
-            UI_MessageRunScript();
-        }
-        else if (g_UIMessageState.state == kMessageStateTick)
-        {
-            if (instant || --g_UIMessageState.count == 0)
-            {
-                g_UIMessageState.count = 0;
-                g_UIMessageState.state = kMessageStateRun;
-                if (instant)
-                {
-                    UI_MessageRunScript();
-                }
-            }
-        }
-        else
+        if (!AdvanceMessageTick(instant))
         {
             return;
         }

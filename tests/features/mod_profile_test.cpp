@@ -60,7 +60,7 @@ TEST_CASE("mod_profile: save and restore overrides")
     CHECK(runtime::SaveSettings(file, settings, &overrides));
     const auto saved = runtime::ReadSettings(file);
     CHECK(saved.internal_res == runtime::Settings{}.internal_res);
-    CHECK_FALSE(saved.chroma_smooth);
+    CHECK(saved.chroma_smooth == runtime::Settings{}.chroma_smooth);
     CHECK(saved.display_effect == 0);
     CHECK_FALSE(saved.audio_low_pass);
     CHECK(saved.audio_character == 0);
@@ -73,7 +73,7 @@ TEST_CASE("mod_profile: save and restore overrides")
     CHECK(overrides.launch.internal_res == 2U);
     CHECK(settings.texture_scale == saved.texture_scale);
     CHECK(settings.mute_on_focus_loss);
-    CHECK_FALSE(settings.chroma_smooth);
+    CHECK(settings.chroma_smooth == runtime::Settings{}.chroma_smooth);
     CHECK_FALSE(settings.audio_low_pass);
     CHECK(settings.audio_character == 0);
     CHECK(overrides.file.internal_res == runtime::Settings{}.internal_res);
@@ -129,7 +129,7 @@ character = "warm"
     profile.Disable(settings, overrides);
     CHECK_FALSE(profile.Enabled());
     CHECK(settings.internal_res == runtime::Settings{}.internal_res);
-    CHECK(settings.texture_scale == 0);
+    CHECK(settings.texture_scale == runtime::Settings{}.texture_scale);
     CHECK(settings.display_effect == 0);
     CHECK(settings.glow_colors == runtime::Settings{}.glow_colors);
     CHECK_FALSE(settings.audio_low_pass);
@@ -154,8 +154,8 @@ look_preset = "modern_hd"
     CHECK(profile.Enable("schema_version = 1\n[display.accessibility]\nflash_reduction=true",
                          settings, overrides));
     CHECK(settings.flash_reduction);
-    CHECK_FALSE(settings.color_24bit);
-    CHECK_FALSE(overrides.launch.color_24bit);
+    CHECK(settings.color_24bit == runtime::Settings{}.color_24bit);
+    CHECK(overrides.launch.color_24bit == runtime::Settings{}.color_24bit);
     profile.Disable(settings, overrides);
     CHECK_FALSE(settings.flash_reduction);
     CHECK(settings.internal_res == kHdScale);

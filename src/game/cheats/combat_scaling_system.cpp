@@ -2,6 +2,7 @@
 #include "../formulas/calc_rules.h"
 #include "rewards.h"
 #include "rewards_internal.h"
+#include "runtime/scaling_constants.h"
 #include "runtime/scaling_math.h"
 #include "runtime/scaling_system.h"
 
@@ -978,8 +979,7 @@ static int64_t EvalCritFlatBonus(int slot, int is_reprisal)
     return bonus;
 }
 
-static bool ApplyCritAgiScaling(int slot, int is_reprisal, int64_t value, int64_t& base,
-                                double& edge_mult, double& opposed_mult)
+static bool ApplyAdditiveCritAgi(int slot, int is_reprisal, int64_t& chance)
 {
     if (const Stats* stats = BattlerStatsFor(slot); stats != nullptr)
     {
@@ -987,22 +987,28 @@ static bool ApplyCritAgiScaling(int slot, int is_reprisal, int64_t value, int64_
         const int64_t delta = sc::EvalBoundedStatBonusDelta(
             stats->agility, sc::kCritAgiSoftCap, max_bonus_pct, sc::kCritAgiHalfK,
             s_options.crit_agi_scaling, ActiveScaleCurve(), OverdriveScalingActive());
-        base = s_options.crit_agi_scaling > 0 ? (value + delta) : (value - delta);
-        if (base <= 0)
+        chance = s_options.crit_agi_scaling > 0 ? (chance + delta) : (chance - delta);
+        if (chance <= 0)
         {
             return false;
         }
-        if (IsPartySlot(slot))
+        if (IsPartySlot(slot) && s_options.crit_agi_scaling > 0)
         {
-            const int32_t edge =
-                sc::PartyEdgePercent(s_options.crit_agi_scaling) + ExtraPlayerEdgePct();
-            edge_mult =
-                static_cast<double>(sc::kPercent + edge) / static_cast<double>(sc::kPercent);
+            constexpr int32_t kCritPartyEdgeDivisor = 5;
+            constexpr int32_t kCritMaxPartyEdgePct = 2;
+            chance +=
+                std::min(sc::PartyEdgePercent(s_options.crit_agi_scaling) / kCritPartyEdgeDivisor,
+                         kCritMaxPartyEdgePct);
         }
     }
     if (is_reprisal == 0)
     {
-        opposed_mult = EvalCritOpposedMult(slot);
+        constexpr int64_t kCritOpposedDivisor = 5;
+        constexpr int64_t kCritOpposedMaxShift = 3;
+        const int64_t opposed_pct =
+            std::llround(EvalCritOpposedMult(slot) * static_cast<double>(sc::kPercent));
+        chance += std::clamp((opposed_pct - sc::kPercent) / kCritOpposedDivisor,
+                             -kCritOpposedMaxShift, kCritOpposedMaxShift);
     }
     return true;
 }
@@ -1015,26 +1021,13 @@ int64_t HandleCritChanceHook(int64_t value, va_list context)
     {
         return value <= 0 ? 0 : value;
     }
-    int64_t base = value;
-    double edge_mult = 1.0;
-    double opposed_mult = 1.0;
-    if (s_options.crit_agi_scaling != 0 &&
-        !ApplyCritAgiScaling(slot, is_reprisal, value, base, edge_mult, opposed_mult))
+    int64_t chance = value;
+    if (s_options.crit_agi_scaling != 0 && !ApplyAdditiveCritAgi(slot, is_reprisal, chance))
     {
         return 0;
     }
-    const sc::ScalingPlan plan =
-        sc::ScalingPlan{
-            .base_value = base,
-            .outcome = sc::OutcomeKind::Damage,
-            .is_party = IsPartySlot(slot),
-            .min_floor = 0,
-            .max_ceiling = sc::kPercent,
-        }
-            .WithStatAxis(edge_mult)
-            .WithCurveEdge(opposed_mult)
-            .WithFlatBonus(EvalCritFlatBonus(slot, is_reprisal));
-    return sc::ScalingSystem::ResolveOnce(plan);
+    chance += EvalCritFlatBonus(slot, is_reprisal);
+    return std::clamp<int64_t>(chance, 0, sc::kPercent);
 }
 
 int64_t HandleTurnSpeedHook(int64_t value, va_list context)

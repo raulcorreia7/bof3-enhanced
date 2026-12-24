@@ -4,10 +4,12 @@
 #include "console/pad_bits.h"
 #include "console/snapshot.h"
 
+#include "../suite.h"
 #include "base/clock.h"
 #include "base/hash.h"
 #include "base/log.h"
 #include "engine/diagnostics/crash.h"
+#include "engine/diagnostics/format_stack.h"
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
@@ -18,6 +20,7 @@
 #include "engine_test_common.h"
 #include "features/cheats/cheat_settings.h"
 #include "features/cheats/cheats.h"
+#include "features/feature_registry.h"
 #include "features/registry.h"
 #include "features/rewind/rewind.h"
 #include "platform/audio/audio_out.h"
@@ -28,6 +31,7 @@
 #include "runtime/game.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
+#include "runtime/sim_setup_iface.h"
 #include "ui/screens/overlay.h"
 #ifdef ENHANCED_WITH_SIM
   #include "runtime/sim_setup.h"
@@ -1674,8 +1678,8 @@ void CheckPacedLoopSteamDeck60HzAnd90HzPacing()
 
 void CheckDecoupledExplicitRates(platform::NullHostVideo& video)
 {
-    // Decoupled render presents at explicit 120/240 Hz even with Motion Smoothing Off or Standard,
-    // while keeping fractional motion alpha disabled (0.0).
+    // Decoupled render presents at explicit 120/240 Hz: Off keeps alpha 0.0, while Standard
+    // receives smooth live fractional alpha.
     for (const int mode : {static_cast<int>(platform::MotionInterpolationMode::Off),
                            static_cast<int>(platform::MotionInterpolationMode::Standard)})
     {
@@ -1698,7 +1702,15 @@ void CheckDecoupledExplicitRates(platform::NullHostVideo& video)
             present_plan.clock_plan.alpha = 0.42;
             platform::SetMotionInterpolationAlpha(0.85F, true);
             (void)loop.EndTick(video, present_plan, false, false);
-            CHECK(platform::MotionInterpolationAlphaValue() == 0.0F);
+            if (mode == static_cast<int>(platform::MotionInterpolationMode::Off))
+            {
+                CHECK(platform::MotionInterpolationAlphaValue() == 0.0F);
+            }
+            else
+            {
+                CHECK(platform::MotionInterpolationAlphaValue() >= 0.42F);
+                CHECK(platform::MotionInterpolationAlphaValue() <= 1.0F);
+            }
         }
     }
 }
@@ -2157,7 +2169,9 @@ int RunEngineTest()
 
 } // namespace runtime::test
 
-int main(int argc, char** argv)
+namespace
+{
+int RunTest(int argc, char** argv)
 {
     if (argc > 1 && std::string_view(argv[1]) == "--print-settings-doc")
     {
@@ -2176,3 +2190,7 @@ int main(int argc, char** argv)
     }
     return runtime::test::RunEngineTest();
 }
+
+const test_suite::Entry kEntry{"engine_test", RunTest};
+
+} // namespace

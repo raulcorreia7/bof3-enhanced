@@ -496,11 +496,6 @@ palette. Only the exposed scene names are valid; other values are rejected. Chan
 **Custom** when the result differs from the presets. Your profile saves the individual controls
 independently of the existing display look preset.
 
-Build with `-DBOF3_EXTRA_SCENE_PRESETS=ON` to enable **Cinematic GI**, **Christmas**, **Night**,
-**Golden Hour** and **Rainy Evening**. Cinematic GI increases contrast, color and light reach with a
-20-minute solar cycle; the other three combine fixed outdoor lighting with weather, mist and color
-choices. Default builds reject those preset names.
-
 Expand a group to fine-tune the scene.
 
 - **Lighting** spreads color from local light sources such as the campfire, lamps, crystals and

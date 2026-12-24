@@ -55,8 +55,6 @@ disc and applies the same three file checks. Run either the Python command or th
 
 ```sh
 python3 tools/speedrun.py --decomp /path/to/matching-decomp
-cmake --preset linux-x64 -DBOF3_SPEEDRUN_DECOMP_DIR=/path/to/matching-decomp
-cmake --build --preset linux-x64 --target bof3-classic-verify
 ```
 
 The matching checkout is independent of `BOF3_DECOMP_DIR` and the native game. A missing, dirty or
@@ -70,19 +68,19 @@ settings or leaderboard eligibility. Use original hardware or a permitted emulat
 
 Every default is fixed at hardware behaviour and guarded by an automated test or boundary check:
 
-| Area                  | Hardware behaviour                                                                                                    | Source                                   | Guard                                        |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------- |
-| Resolution & sampling | 1x VRAM (`internal_res = 1`), nearest output & texture sampling, no post filters                                      | PSX-SPX GPU                              | `classic_test`                               |
-| Aspect ratio          | Exact PS1 visible area PAR (`128/105` for NTSC 320x240, `2560/2800 * 4/3`)                                            | PSX-SPX GPU Video Timings + ITU-R BT.601 | `classic_test`                               |
-| Colour & dithering    | 15-bit RGB555 output; 4x4 Bayer dithering obeys GP0 `E1h` bit 9 (`PSYZ_DITHER_AUTO`)                                  | PSX-SPX GP0 `E1h`                        | `classic_test`, `gpu_conformance_test`       |
-| Frame pacing          | Progressive NTSC `59.826 Hz` (`29913/500`) / PAL `50 Hz`, machine-time paced (`kVsyncOff`)                            | PSX-SPX GPU Video Timings                | `classic_test`, `engine_test`                |
-| HBlank / `VSync(1)`   | Deterministic GPU-cycle HBlank model (`3413` NTSC / `3406` PAL cycles/line, reaches `>= 0xF1`)                        | PSX-SPX GPU Timings                      | `classic_test`, `audio_cd_vsync_test`        |
-| Audio                 | 44.1 kHz stereo SPU (Gaussian interp, reverb, noise, PMON, sweep, capture), no host low-pass                          | PSX-SPX SPU                              | `classic_test`, `audio_test`                 |
-| CD-ROM                | Modelled 1x/2x seek & sector cadence (`fast_cd_load = false`)                                                         | PSX-SPX CD-ROM                           | `classic_test`, `audio_cd_vsync_test`        |
-| Memory cards          | Standard 128 KB raw images (`card1`/`card2`), hardware VBlank latency                                                 | PSX-SPX Memory Card                      | `classic_test`, `memcard_test`               |
-| Input                 | Digital pad (`0x41`) on port 1, fixed keyboard + gamepad + mobile touch pad, no turbo                                 | PSX-SPX Controllers                      | `classic_test`                               |
-| CLI & config          | Only `[DISC]`, `--fullscreen`, `--version`, `--build-info`, `--help`; only `disc`, `card1`, `card2`, `fullscreen`     | Scope contract                           | `classic_test`                               |
-| Link & layer boundary | No `bof3_engine`/cheats/rewind/UI2D/ImGui; no `<SDL3/...>` above frontend (`src/app/classic` lives in `bof3-classic`) | `arch_rules.txt`                         | `classic_headless_symbol_check`, `make lint` |
+| Area                  | Hardware behaviour                                                                                                  | Source                                   | Guard                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------- |
+| Resolution & sampling | 1x VRAM (`internal_res = 1`), nearest output & texture sampling, no post filters                                    | PSX-SPX GPU                              | `classic_test`                               |
+| Aspect ratio          | Exact PS1 visible area PAR (`128/105` for NTSC 320x240, `2560/2800 * 4/3`)                                          | PSX-SPX GPU Video Timings + ITU-R BT.601 | `classic_test`                               |
+| Colour & dithering    | 15-bit RGB555 output; 4x4 Bayer dithering obeys GP0 `E1h` bit 9 (`PSYZ_DITHER_AUTO`)                                | PSX-SPX GP0 `E1h`                        | `classic_test`, `gpu_conformance_test`       |
+| Frame pacing          | Progressive NTSC `59.826 Hz` (`29913/500`) / PAL `50 Hz`, machine-time paced (`kVsyncOff`)                          | PSX-SPX GPU Video Timings                | `classic_test`, `engine_test`                |
+| HBlank / `VSync(1)`   | Deterministic GPU-cycle HBlank model (`3413` NTSC / `3406` PAL cycles/line, reaches `>= 0xF1`)                      | PSX-SPX GPU Timings                      | `classic_test`, `audio_cd_vsync_test`        |
+| Audio                 | 44.1 kHz stereo SPU (Gaussian interp, reverb, noise, PMON, sweep, capture), no host low-pass                        | PSX-SPX SPU                              | `classic_test`, `audio_test`                 |
+| CD-ROM                | Modelled 1x/2x seek & sector cadence (`fast_cd_load = false`)                                                       | PSX-SPX CD-ROM                           | `classic_test`, `audio_cd_vsync_test`        |
+| Memory cards          | Standard 128 KB raw images (`card1`/`card2`), hardware VBlank latency                                               | PSX-SPX Memory Card                      | `classic_test`, `memcard_test`               |
+| Input                 | Digital pad (`0x41`) on port 1, fixed keyboard + gamepad + mobile touch pad, no turbo                               | PSX-SPX Controllers                      | `classic_test`                               |
+| CLI & config          | Only `[DISC]`, `--fullscreen`, `--version`, `--build-info`, `--help`; only `disc`, `card1`, `card2`, `fullscreen`   | Scope contract                           | `classic_test`                               |
+| Link & layer boundary | No `bof3_engine`/cheats/rewind/UI2D/ImGui; no `<SDL3/...>` above frontend (desktop Classic lives in `bof3-classic`) | `arch_rules.txt`                         | `classic_headless_symbol_check`, `make lint` |
 
 ## Host policies (where host hardware differs)
 
@@ -101,9 +99,10 @@ Every default is fixed at hardware behaviour and guarded by an automated test or
 
 ## What a new platform must implement
 
-`src/app/classic`, `src/runtime`, `src/game`, `src/console`, `src/base`, and `src/platform` never
-include SDL headers (enforced by `arch_rules.txt`). Bringing `bof3-classic` to another OS or console
-requires implementing only these narrow host interfaces (SDL3 is the first implementation):
+The standalone `bof3-classic` app, `src/runtime`, `src/game`, `src/console`, `src/base`, and
+`src/platform` never include SDL headers (enforced by `arch_rules.txt`). Bringing `bof3-classic` to
+another OS or console requires implementing only these narrow host interfaces (SDL3 is the first
+implementation):
 
 - **Video (`psx::IVideo`, `src/console/gpu/video.h`; presentation controls in
   `src/platform/video/video.h`):** VRAM transfers, GP0 primitives, display mode/range, and 1x

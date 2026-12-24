@@ -181,17 +181,25 @@ void UI_MessageRunScript(void)
     g_UIMessageState.state = s_next_state;
 }
 
+static int s_se_play_calls = 0;
+static uint16_t s_last_se_id = 0U;
+static int s_crit_flash_calls = 0;
+
 uint32_t Battle_AllocEffect__emi_battle_battle_03(int mode, uint32_t effect_type)
 {
     (void)mode;
     (void)effect_type;
+    ++s_crit_flash_calls;
     return 0U;
 }
 
-void Battle_PlayEffectSE(uint32_t effect_index)
+void SND_SEPlay(uint16_t se_id)
 {
-    (void)effect_index;
+    ++s_se_play_calls;
+    s_last_se_id = se_id;
 }
+
+extern void CheatTriggerSpellCritVisual(int actor);
 
 s16 Area_HeightSample(s32 x, s32 y)
 {
@@ -727,10 +735,10 @@ static int TestPerCharLevelLockAndQolHooks(void)
 
     options.magic_int_scaling = 100;
     Rewards_Configure(&options);
-    // Player offensive magic on enemy: hyperbolic Classic curve (+16% INT bonus, +4% edge -> 121%)
+    // Player offensive magic on enemy: additive Classic curve (+16% INT bonus, +4% edge -> 120%)
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
     const int64_t party_magic_eq = Filter(HOOK_HIT_HP, 1000, 3);
-    CHECK(party_magic_eq == 1210);
+    CHECK(party_magic_eq == 1200);
     // Physical ability ignored when skill_pwr_scaling == 0
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 1) == 0);
     CHECK(Filter(HOOK_HIT_HP, 1000, 3) == 1000);
@@ -1066,7 +1074,7 @@ static int TestCombatScaling(void)
     options.healing_int_scaling = 200;
     Rewards_Configure(&options);
     CHECK(Event(HOOK_ABILITY_USE, 0, 1, 10) == 0);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 1, 10) == 260);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 1, 10) == 258);
     CHECK(Event(HOOK_ABILITY_USE, 3, 3, 10) == 0);
     CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 3, 10) == 200);
 
@@ -1081,10 +1089,10 @@ static int TestCombatScaling(void)
     // Physical skill via HOOK_HIT_HP (hyperbolic Classic curve)
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 7) == 0);
     CHECK(Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 200); // skipped while ability is active
-    CHECK(Filter(HOOK_HIT_HP, 200, 3) == 236);
+    CHECK(Filter(HOOK_HIT_HP, 200, 3) == 234);
     // Basic attack via HOOK_DAMAGE after turn boundary clears active ability
     CHECK(Event(HOOK_TURN_END, 0) == 0);
-    CHECK(Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 236);
+    CHECK(Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 234);
     CHECK(Filter(HOOK_DAMAGE, 200, 3, 0, 0) == 200);
     // Breath category scales via max_hp (HP-normalized, never double-scaled); magic untouched at 0
     g_Game.members[0].chr.stats.max_hp = 1200;
@@ -1107,7 +1115,7 @@ static int TestCombatScaling(void)
     options.skill_pwr_scaling = 200;
     Rewards_Configure(&options);
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 7) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 200, 3) > 236);
+    CHECK(Filter(HOOK_HIT_HP, 200, 3) > 234);
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 7) == 0);
     CHECK(Filter(HOOK_HIT_HP, 200, 0) == 200);
 
@@ -1116,17 +1124,17 @@ static int TestCombatScaling(void)
     g_BattleEnemyBattlers[0].stats.agility = 120;
     options.crit_agi_scaling = 100;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 21);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 1) == 21);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 3, 0) == 19);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 19);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 1) == 19);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 3, 0) == 17);
     // Zero base crit stays strictly 0 (never grants free crits to enemies).
     CHECK(Filter(HOOK_CRIT_CHANCE, 0, 3, 0) == 0);
     g_Game.members[0].chr.stats.agility = 200;
     g_BattleEnemyBattlers[0].stats.agility = 200;
     options.crit_agi_scaling = 200;
     Rewards_Configure(&options);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 25);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 3, 0) == 23);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 0, 0) == 20);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 15, 3, 0) == 18);
     CHECK(Filter(HOOK_CRIT_CHANCE, 95, 0, 0) == 100); // clamped to 100%
 
     // HOOK_TURN_SPEED: hyperbolic AGI priority scaling, party edge, INT16_MAX cap
@@ -1155,15 +1163,15 @@ static int TestCombatScaling(void)
     g_Game.members[0].chr.stats.intelligence = 200;
     g_BattleEnemyBattlers[0].stats.intelligence = 200;
     CHECK(Event(HOOK_ABILITY_USE, 0, 3, 42) == 0);
-    CHECK(Filter(HOOK_HIT_HP, 200, 3) == 174);
+    CHECK(Filter(HOOK_HIT_HP, 200, 3) == 168);
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 42) == 0);
     CHECK(Filter(HOOK_HIT_HP, 200, 0) == 200);
 
     g_Game.members[0].chr.stats.intelligence = 110;
     g_BattleEnemyBattlers[0].stats.intelligence = 110;
     CHECK(Event(HOOK_ABILITY_USE, 0, 1, 10) == 0);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 1, 10) == 186);
-    CHECK(Filter(HOOK_HEAL_AMOUNT, -200, 3, 10) == -186);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 1, 10) == 178);
+    CHECK(Filter(HOOK_HEAL_AMOUNT, -200, 3, 10) == -178);
     CHECK(Event(HOOK_ABILITY_USE, 3, 0, 10) == 0);
     CHECK(Filter(HOOK_HEAL_AMOUNT, 200, 0, 10) == 200);
     CHECK(Filter(HOOK_HIT_HP, -200, 0) == -200); // never double-scales after heal
@@ -1173,18 +1181,18 @@ static int TestCombatScaling(void)
     g_Game.members[0].chr.stats.agility = 60;
     g_BattleEnemyBattlers[0].stats.power = 150;
     g_BattleEnemyBattlers[0].stats.agility = 60;
-    CHECK(Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 180);
+    CHECK(Filter(HOOK_DAMAGE, 200, 0, 3, 0) == 174);
     CHECK(Filter(HOOK_DAMAGE, 200, 3, 0, 0) == 200);
 
     g_Game.members[0].chr.stats.agility = 120;
     g_BattleEnemyBattlers[0].stats.agility = 120;
     CHECK(Filter(HOOK_CRIT_CHANCE, 25, 0, 0) == 23);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 25, 3, 0) == 21);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 7);
-    CHECK(Filter(HOOK_TURN_SPEED, 100, 0) == 97);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 25, 3, 0) == 23);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 8);
+    CHECK(Filter(HOOK_TURN_SPEED, 100, 0) == 93);
     CHECK(Filter(HOOK_TURN_SPEED, 100, 3) == 93);
 
-    // Negative combat regen (drain): party takes 10% less, Peco extra 10% less, non-lethal floors
+    // Negative combat regen (drain): zero party edge on negative setting, Peco innate bonus, floors
     CHECK(Event(HOOK_BATTLE_START) == 0);
     g_Game.members[0].chr.character_id = CHAR_ID_RYU_ADULT;
     g_Game.members[0].chr.stats.max_hp = 200;
@@ -1198,12 +1206,12 @@ static int TestCombatScaling(void)
     g_BattleEnemyBattlers[0].stats = g_Game.members[0].chr.stats;
     g_BattleEnemyBattlers[0].hp = 100;
     g_BattleEnemyBattlers[0].ap = 50;
-    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 4);
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 5);
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 5);
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 1) == 4);
     CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 3) == 5);
     CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 2);
-    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 2);
+    CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 0) == 3);
     CHECK(Filter(HOOK_TURN_REGEN_AP, 0, 3) == 2);
     g_Game.members[0].chr.hp = 3;
     g_Game.members[0].chr.ap = 1;
@@ -1354,7 +1362,7 @@ static int TestAreaScaling(void)
     CHECK(Filter(HOOK_ENEMY_EXP, 2, 0, 0, 30, 42) == 1);
     CHECK(Filter(HOOK_ENEMY_EXP, 15000, 0, 0, 1, 42) == 65535);
 
-    // Enemy Zenny scales up and down on HOOK_ENEMY_SPAWN by anchored ratio^1.60 * 1.10
+    // Enemy Zenny scales up (with +10% party edge) and down (no party edge) on HOOK_ENEMY_SPAWN
     options.monster_level_scaling = 2; // close: L4 -> L19
     Rewards_Configure(&options);
     g_BattleEnemyBattlers[0].zenny = 10;
@@ -1364,7 +1372,7 @@ static int TestAreaScaling(void)
     g_BattleEnemyBattlers[0].zenny = 100;
     CHECK(Filter(HOOK_ENEMY_LEVEL, 40, 0, 0, 42) == 19);
     CHECK(Event(HOOK_ENEMY_SPAWN, 0) == 0);
-    CHECK(g_BattleEnemyBattlers[0].zenny == 36);
+    CHECK(g_BattleEnemyBattlers[0].zenny == 33);
 
     // Anomalous ROM records: Dodai/Beyd skipped, Drak floors baseline at L45 (scales both ways)
     g_BattleEnemyBattlers[1].enemy_id.byte.type = ENEMY_ID_DODAI_1;
@@ -1492,9 +1500,9 @@ static int TestAreaScaling(void)
     g_Game.members[0].chr.stats.max_hp = 100;
     g_Game.members[0].chr.hp = 50;
     g_Game.members[0].chr.stats.defense = 100;
-    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 4);
+    CHECK(Filter(HOOK_TURN_REGEN_HP, 0, 0) == 5);
     g_Game.members[0].chr.stats.agility = 100;
-    CHECK(Filter(HOOK_CRIT_CHANCE, 5, 0, 0) == 12);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 5, 0, 0) == 9);
 
     Rewards_ResetRuntime();
     return 0;
@@ -1556,7 +1564,7 @@ static int TestReworkedRatesRngAndCurves(void)
     CHECK(Filter(HOOK_DROP_CHANCE, 16, 5, 0) == 32);
     CHECK(Filter(HOOK_REWARD_ITEM_COUNT, 1, SOURCE_BATTLE, ITEM_CATEGORY_ITEM, 1) == 1);
     CHECK(Filter(HOOK_DROP_CHANCE, 16, 5, 0) == 16);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 12);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 11);
     CHECK(Filter(HOOK_CRIT_CHANCE, 0, 0, 0) == 0);
     CHECK(Filter(HOOK_CRIT_CHANCE, 10, 3, 0) == 10);
     CHECK(Filter(HOOK_HIT_CHANCE, 90, 0, 3, 0) == 99);
@@ -1579,7 +1587,7 @@ static int TestReworkedRatesRngAndCurves(void)
     CHECK(Filter(HOOK_STEAL_CHANCE, 16, 0) == 88);
     CHECK(Filter(HOOK_DROP_CHANCE, 16, 6, 0) == 20);
     CHECK(Filter(HOOK_DROP_CHANCE, 16, 6, 0) == 52);
-    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 15);
+    CHECK(Filter(HOOK_CRIT_CHANCE, 10, 0, 0) == 13);
     CHECK(Filter(HOOK_HIT_CHANCE, 10, 3, 0, 1) == 13);
 
     // RawModern applies zero automatic fairness modifiers
@@ -2133,6 +2141,47 @@ static int TestReinforcementPlacementLogic(void)
         Rewards_SetAbilityCategoryFn(NULL);
         Rewards_ResetRuntime();
     }
+    // 8. Spell crit visual plays exact caster SE bank (0x0303/0x0403/0x0503) without mutating
+    // g_Game.current, skips party voice for enemies and invalid bank slots, and always flashes.
+    {
+        memset(&g_Battle, 0, sizeof(g_Battle));
+        memset(&g_Game, 0, sizeof(g_Game));
+        PartyMember sentinel_actor;
+        memset(&sentinel_actor, 0, sizeof(sentinel_actor));
+        g_Game.current = &sentinel_actor;
+        const uint8_t banks[3] = {2U, 0U, 1U};
+        const uint16_t expected_se[3] = {0x0503U, 0x0303U, 0x0403U};
+        for (int slot = 0; slot < 3; ++slot)
+        {
+            g_Game.members[slot].script_section.value = banks[slot];
+            g_Battle.active_battler = (u8)slot;
+            s_se_play_calls = 0;
+            s_last_se_id = 0U;
+            s_crit_flash_calls = 0;
+            CheatTriggerSpellCritVisual(slot);
+            CHECK(s_se_play_calls == 1);
+            CHECK(s_last_se_id == expected_se[slot]);
+            CHECK(s_crit_flash_calls == 1);
+            CHECK(g_Game.current == &sentinel_actor);
+        }
+        // Invalid bank_slot >= 3 skips SND_SEPlay but still flashes.
+        g_Game.members[0].script_section.value = 3U;
+        g_Battle.active_battler = 0U;
+        s_se_play_calls = 0;
+        s_crit_flash_calls = 0;
+        CheatTriggerSpellCritVisual(0);
+        CHECK(s_se_play_calls == 0);
+        CHECK(s_crit_flash_calls == 1);
+        // Enemy caster (actor >= 3) skips party voice but still flashes.
+        g_Battle.active_battler = 3U;
+        s_se_play_calls = 0;
+        s_crit_flash_calls = 0;
+        CheatTriggerSpellCritVisual(3);
+        CHECK(s_se_play_calls == 0);
+        CHECK(s_crit_flash_calls == 1);
+        CHECK(g_Game.current == &sentinel_actor);
+        g_Game.current = NULL;
+    }
     return 0;
 }
 
@@ -2531,7 +2580,8 @@ static int TestAllMechanicsScalingAndLifecycle(void)
     CHECK(Event(HOOK_FIELD_STEP) == 0);
     CHECK(g_SaveData.characters[0].hp == 100 && g_Game.members[0].chr.hp == 100);
     CHECK(g_SaveData.characters[0].ap == 60 && g_Game.members[0].chr.ap == 60);
-    CHECK(g_SaveData.characters[1].hp >= 50 && g_Game.members[1].chr.hp == g_SaveData.characters[1].hp);
+    CHECK(g_SaveData.characters[1].hp >= 50 &&
+          g_Game.members[1].chr.hp == g_SaveData.characters[1].hp);
     CHECK((g_Game.members[1].chr.status & STATUS_KO) == 0);
 
     // Frost Strike (ability_id = 49, HybridPhysical): normal, weak, resist, immune, absorb, and
@@ -2973,8 +3023,7 @@ static int TestReviveCleanseAndFullAllParty(void)
     for (unsigned idx = 0; idx < 4U; ++idx)
     {
         CHECK(g_SaveData.characters[idx].hp == 400 && g_SaveData.characters[idx].ap == 60);
-        CHECK(g_SaveData.characters[idx].willpower == 20 &&
-              g_SaveData.characters[idx].status == 0);
+        CHECK(g_SaveData.characters[idx].willpower == 20 && g_SaveData.characters[idx].status == 0);
     }
     Rewards_SetRebuildStatsFn(NULL);
     return 0;

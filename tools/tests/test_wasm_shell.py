@@ -69,7 +69,11 @@ class WASMShellAndDXTest(unittest.TestCase):
         workflow = (REPO_ROOT / ".github" / "workflows" / "web-image.yml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("submodules: recursive", workflow)
+        self.assertIn("submodules: false", workflow)
+        self.assertIn(
+            "git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp",
+            workflow,
+        )
 
     def test_sources_toml_example_is_schema_one_with_placeholders_only(self) -> None:
         example_path = REPO_ROOT / "web" / "sources.toml.example"
@@ -402,13 +406,11 @@ function buildZip(items) {
         dev_vars = by_name["wasm-dev"]["cacheVariables"]
         self.assertEqual(dev_vars["BOF3_USE_LIBCURL"], "OFF")
         self.assertEqual(dev_vars["BOF3_RETROACHIEVEMENTS"], "OFF")
-        self.assertEqual(dev_vars["BOF3_CLASSIC"], "OFF")
 
         web_vars = by_name["wasm-web"]["cacheVariables"]
         self.assertEqual(web_vars["BOF3_GAME"], "ON")
         self.assertEqual(web_vars["BOF3_SDL"], "ON")
         self.assertEqual(web_vars["BOF3_ENHANCED"], "ON")
-        self.assertEqual(web_vars["BOF3_CLASSIC"], "OFF")
         self.assertEqual(web_vars["BOF3_SIM"], "OFF")
         self.assertEqual(web_vars["BOF3_PK4"], "OFF")
         self.assertEqual(web_vars["BOF3_RETROACHIEVEMENTS"], "OFF")

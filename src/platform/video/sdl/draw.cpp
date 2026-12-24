@@ -1247,6 +1247,11 @@ void TagOpaqueLightVertices(std::span<GPUVertex> vertices, const psx::PrimitiveO
         TagAnchoredVertices(vertices, owner.anchored ? owner.anchor_y : (box.y + box.h));
         return;
     }
+    if (owner.anchored)
+    {
+        TagAnchoredVertices(vertices, owner.anchor_y);
+        return;
+    }
     if (owner.raised)
     {
         if (IsLantern(vertices.front()))
@@ -1258,11 +1263,6 @@ void TagOpaqueLightVertices(std::span<GPUVertex> vertices, const psx::PrimitiveO
         {
             SetLightTag(vertices, kLightRaisedAlpha);
         }
-        return;
-    }
-    if (owner.anchored)
-    {
-        TagAnchoredVertices(vertices, owner.anchor_y);
     }
 }
 
@@ -2626,21 +2626,6 @@ extern "C"
         Draw_ResetBuffer();
     }
 
-    bool TrySkipVisibleHostFlush() noexcept
-    {
-        auto& gpu = ActiveGPU();
-        if (!CanSkipVisibleHostDraw(gpu, gpu.batch.scissor))
-        {
-            return false;
-        }
-        // Zero-GPU fast-forward skip: defer visible framebuffer draws until the presented
-        // VBlank while keeping off-screen VRAM/CLUT uploads, readback-guarded frames, and
-        // non-replayable frames live.
-        gpu.motion_state.host_skip.MarkRectDirty(gpu.batch.scissor);
-        Draw_ResetBuffer();
-        return true;
-    }
-
     bool ShouldSkipHostTargets() noexcept
     {
         return platform::HostPresentSkipEnabled() &&
@@ -2674,10 +2659,6 @@ extern "C"
         if (!ActiveGPU().res.device && !InitPlatform())
         {
             Draw_ResetBuffer();
-            return;
-        }
-        if (TrySkipVisibleHostFlush())
-        {
             return;
         }
         const bool skip_host = ShouldSkipHostTargets();

@@ -1,6 +1,7 @@
 #include "base/log.h"
 
 #include "base/fs.h"
+#include "base/log_core.h"
 #include "base/math.h"
 #include "base/os.h"
 #include "base/raii.h"
@@ -18,9 +19,6 @@
 #include <filesystem>
 #include <format>
 #include <iterator>
-#ifdef CORE_ENABLE_SPDLOG
-  #include <memory>
-#endif
 #include <mutex>
 #include <optional>
 #include <source_location>
@@ -32,26 +30,14 @@
 #include <utility>
 #include <vector>
 
-#ifdef CORE_ENABLE_SPDLOG
-  #ifndef SPDLOG_NO_EXCEPTIONS
-    #define SPDLOG_NO_EXCEPTIONS
-  #endif
-  #include <spdlog/common.h>
-  #include <spdlog/logger.h>
-  #include <spdlog/sinks/basic_file_sink.h>
-  #include <spdlog/sinks/stdout_color_sinks.h>
-#endif
-
 namespace core
 {
 namespace
 {
 constexpr std::array<std::string_view, 5> kNames = {"error", "warn", "info", "debug", "trace"};
-#ifndef CORE_ENABLE_SPDLOG
 constexpr std::array<std::string_view, 5> kColors = {"\x1b[31m", "\x1b[33m", "", "\x1b[90m",
                                                      "\x1b[90m"};
 constexpr std::string_view kReset = "\x1b[0m";
-#endif
 constexpr int kMillisecondsPerSecond = 1000;
 constexpr std::size_t kTailRingBytes = std::size_t{64U} * 1024U;
 constexpr std::size_t kConsoleRingCapacity = 512U;
@@ -173,56 +159,6 @@ void FillSlot(LogSlot& slot, LogLevel level, std::string_view category,
     }
 }
 
-#ifdef CORE_ENABLE_SPDLOG
-spdlog::level::level_enum ToSpdlogLevel(LogLevel level) noexcept
-{
-    switch (level)
-    {
-    case LogLevel::Off:
-        return spdlog::level::off;
-    case LogLevel::Error:
-        return spdlog::level::err;
-    case LogLevel::Warn:
-        return spdlog::level::warn;
-    case LogLevel::Info:
-        return spdlog::level::info;
-    case LogLevel::Debug:
-        return spdlog::level::debug;
-    case LogLevel::Trace:
-        return spdlog::level::trace;
-    }
-    return spdlog::level::info;
-}
-
-std::shared_ptr<spdlog::logger> MakeStderrLogger()
-{
-    const auto mode = ColorWanted() ? spdlog::color_mode::always : spdlog::color_mode::never;
-    auto sink = std::make_shared<spdlog::sinks::stderr_color_sink_mt>(mode);
-    sink->set_pattern("%^%v%$");
-    auto logger = std::make_shared<spdlog::logger>("bof3_stderr", std::move(sink));
-    logger->set_level(spdlog::level::trace);
-    logger->flush_on(spdlog::level::err);
-    return logger;
-}
-
-std::shared_ptr<spdlog::logger> MakeFileLogger(const std::filesystem::path& file)
-{
-    // Verify writability first since we build with -fno-exceptions (SPDLOG_NO_EXCEPTIONS).
-    UniqueFile probe = OpenFile(file, "w");
-    if (!probe)
-    {
-        return nullptr;
-    }
-    probe.reset();
-    auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(file.string(), true);
-    sink->set_pattern("%v");
-    auto logger = std::make_shared<spdlog::logger>("bof3_file", std::move(sink));
-    logger->set_level(spdlog::level::trace);
-    logger->flush_on(spdlog::level::err);
-    return logger;
-}
-#endif
-
 struct Sink
 {
     std::array<LogSlot, kQueueCapacity> slots{};
@@ -242,12 +178,7 @@ struct Sink
     std::size_t console_count = 0U;
     std::uint64_t console_next_seq = 1U;
     std::mutex file_lock;
-#ifdef CORE_ENABLE_SPDLOG
-    std::shared_ptr<spdlog::logger> stderr_logger = MakeStderrLogger();
-    std::shared_ptr<spdlog::logger> file_logger;
-#else
     UniqueFile file;
-#endif
     std::filesystem::path path;
     std::size_t file_bytes = 0U;
     std::size_t max_file_bytes = Log::kDefaultMaxFileBytes;
@@ -284,18 +215,6 @@ void PushConsoleEntry(Sink& sink, std::int64_t epoch_ms, LogLevel level, std::st
 
 void RotateFileLocked(Sink& sink)
 {
-#ifdef CORE_ENABLE_SPDLOG
-    if (!sink.file_logger || sink.path.empty())
-    {
-        return;
-    }
-    sink.file_logger->flush();
-    sink.file_logger.reset();
-    std::error_code ec;
-    std::filesystem::rename(sink.path, PreviousLogPath(sink.path), ec);
-    sink.file_logger = MakeFileLogger(sink.path);
-    sink.file_bytes = 0U;
-#else
     if (!sink.file || sink.path.empty())
     {
         return;
@@ -306,23 +225,10 @@ void RotateFileLocked(Sink& sink)
     std::filesystem::rename(sink.path, PreviousLogPath(sink.path), ec);
     sink.file = OpenFile(sink.path, "w");
     sink.file_bytes = 0U;
-#endif
 }
 
 void WriteFileLineLocked(Sink& sink, LogLevel level, std::string_view line)
 {
-#ifdef CORE_ENABLE_SPDLOG
-    if (!sink.file_logger)
-    {
-        return;
-    }
-    sink.file_logger->log(ToSpdlogLevel(level), "{}", line);
-    sink.file_bytes += line.size() + 1U;
-    if (sink.max_file_bytes > 0U && sink.file_bytes >= sink.max_file_bytes)
-    {
-        RotateFileLocked(sink);
-    }
-#else
     if (!sink.file)
     {
         return;
@@ -338,7 +244,6 @@ void WriteFileLineLocked(Sink& sink, LogLevel level, std::string_view line)
     {
         RotateFileLocked(sink);
     }
-#endif
 }
 
 void WriteFormattedLine(Sink& sink, std::int64_t epoch_ms, LogLevel level,
@@ -352,12 +257,6 @@ void WriteFormattedLine(Sink& sink, std::int64_t epoch_ms, LogLevel level,
     }
     if (sink.to_stderr.load(std::memory_order_relaxed))
     {
-#ifdef CORE_ENABLE_SPDLOG
-        if (sink.stderr_logger)
-        {
-            sink.stderr_logger->log(ToSpdlogLevel(level), "{}", line);
-        }
-#else
         static const bool s_color = ColorWanted();
         const auto lvl_idx = static_cast<std::size_t>(std::max(0, static_cast<int>(level)));
         const std::string_view tint =
@@ -370,7 +269,6 @@ void WriteFormattedLine(Sink& sink, std::int64_t epoch_ms, LogLevel level,
         {
             (void)std::fflush(stderr);
         }
-#endif
     }
 }
 
@@ -437,28 +335,14 @@ void FlushOutputs(Sink& sink)
     EmitRepeats(sink);
     {
         const std::scoped_lock guard(sink.file_lock);
-#ifdef CORE_ENABLE_SPDLOG
-        if (sink.file_logger)
-        {
-            sink.file_logger->flush();
-        }
-#else
         if (sink.file)
         {
             (void)std::fflush(sink.file.get());
         }
-#endif
     }
     if (sink.to_stderr.load(std::memory_order_relaxed))
     {
-#ifdef CORE_ENABLE_SPDLOG
-        if (sink.stderr_logger)
-        {
-            sink.stderr_logger->flush();
-        }
-#else
         (void)std::fflush(stderr);
-#endif
     }
 }
 
@@ -796,22 +680,6 @@ bool Log::Open(const std::filesystem::path& file)
     {
         std::filesystem::rename(file, previous, ec);
     }
-#ifdef CORE_ENABLE_SPDLOG
-    auto opened = MakeFileLogger(file);
-    if (!opened)
-    {
-        Warn("log", "cannot write the log file \"{}\"; logging to the terminal only",
-             file.string());
-        return false;
-    }
-    Sink& sink = Instance();
-    RequestFlush(sink);
-    const std::scoped_lock guard(sink.file_lock);
-    sink.file_logger = std::move(opened);
-    sink.path = file;
-    sink.file_bytes = 0U;
-    return true;
-#else
     UniqueFile opened = OpenFile(file, "w");
     if (!opened)
     {
@@ -826,18 +694,13 @@ bool Log::Open(const std::filesystem::path& file)
     sink.path = file;
     sink.file_bytes = 0U;
     return true;
-#endif
 }
 
 std::filesystem::path Log::Path()
 {
     Sink& sink = Instance();
     const std::scoped_lock guard(sink.file_lock);
-#ifdef CORE_ENABLE_SPDLOG
-    return sink.file_logger ? sink.path : std::filesystem::path{};
-#else
     return sink.file ? sink.path : std::filesystem::path{};
-#endif
 }
 
 void Log::Flush()
@@ -850,19 +713,11 @@ void Log::Close()
     Sink& sink = Instance();
     RequestFlush(sink);
     const std::scoped_lock guard(sink.file_lock);
-#ifdef CORE_ENABLE_SPDLOG
-    if (sink.file_logger)
-    {
-        sink.file_logger->flush();
-        sink.file_logger.reset();
-    }
-#else
     if (sink.file)
     {
         (void)std::fflush(sink.file.get());
         sink.file.reset();
     }
-#endif
     sink.file_bytes = 0U;
 }
 

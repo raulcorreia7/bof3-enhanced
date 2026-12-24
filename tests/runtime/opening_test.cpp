@@ -1,3 +1,4 @@
+#include "../suite.h"
 #include "platform/video/mpeg1.h"
 #include "platform/video/video.h"
 
@@ -73,7 +74,9 @@ int CheckMalformedOpenings(std::vector<std::byte>& input)
 }
 }
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     auto input = BlackOpening();
     constexpr int kWrongHeight = 1440;
@@ -107,3 +110,7 @@ int main()
     }
     return CheckMalformedOpenings(input);
 }
+
+const test_suite::Entry kEntry{"opening_test", RunTest};
+
+} // namespace

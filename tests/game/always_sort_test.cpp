@@ -1,5 +1,6 @@
 #include "game/descriptor.h"
 
+#include "../suite.h"
 #include "always_sort_fixture.h"
 #include "api/runtime/gameplay.h"
 #include "engine/settings/options.h"
@@ -219,7 +220,9 @@ void CheckPersistenceRoundTrip()
 
 }
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     CheckRetailOff();
     CheckWeaponsAndManualClear();
@@ -228,3 +231,7 @@ int main()
     CheckPersistenceRoundTrip();
     return 0;
 }
+
+const test_suite::Entry kEntry{"always_sort_test", RunTest};
+
+} // namespace

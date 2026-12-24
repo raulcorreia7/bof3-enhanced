@@ -10,7 +10,6 @@ files:
   - "src/engine/**"
   - "src/features/**"
   - "src/game/**"
-  - "src/platform/**"
   - "src/runtime/**"
   - "src/ui/**"
 ignores:

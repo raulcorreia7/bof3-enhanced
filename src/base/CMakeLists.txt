@@ -26,7 +26,7 @@ add_custom_target(
         "-DDECOMP_DIR=${_decomp_commit_dir}"
         "-DGIT_EXECUTABLE=${ENHANCED_GIT_EXECUTABLE}"
         "-DBUILD_COMMIT=${BOF3_BUILD_COMMIT}"
-        -P "${PROJECT_SOURCE_DIR}/cmake/BuildCommit.cmake"
+        -P "${PROJECT_SOURCE_DIR}/cmake/Options.cmake"
     BYPRODUCTS "${_build_commit_header}"
     COMMENT "Updating build commit metadata"
     VERBATIM
@@ -71,6 +71,7 @@ target_sources(
             geometry.h
             hash.h
             log.h
+            log_core.h
             math.h
             memory.h
             profile.h
@@ -88,10 +89,6 @@ target_link_libraries(
     PUBLIC bof3_platform
     PRIVATE bof3_warnings
 )
-if(CORE_SPDLOG_TARGET)
-    target_link_libraries(bof3_core PRIVATE "${CORE_SPDLOG_TARGET}")
-    target_compile_definitions(bof3_core PRIVATE CORE_ENABLE_SPDLOG=1)
-endif()
 bof3_add_pch_anchor(bof3_stl_pch)
 bof3_enable_stl_pch(bof3_core <chrono>)
 

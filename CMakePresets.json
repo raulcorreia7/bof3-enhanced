@@ -1,10 +1,6 @@
 {
     "version": 6,
-    "cmakeMinimumRequired": {
-        "major": 3,
-        "minor": 28,
-        "patch": 0
-    },
+    "cmakeMinimumRequired": { "major": 3, "minor": 28, "patch": 0 },
     "configurePresets": [
         {
             "name": "base",
@@ -23,92 +19,38 @@
             }
         },
         {
+            "name": "linux-x64",
+            "displayName": "Linux x86_64 (Debug + tests)",
+            "inherits": "base",
+            "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+        },
+        {
             "name": "linux-dev",
-            "displayName": "Linux x86_64 Fast Dev (Ninja, -Og -g1, Split DWARF, PCH)",
+            "displayName": "Linux Fast Dev (-Og -g1, Split DWARF, PCH)",
             "inherits": "linux-x64",
             "cacheVariables": {
                 "CMAKE_C_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
                 "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
                 "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "OFF",
-                "BOF3_CLASSIC": "OFF",
                 "BOF3_PCH": "ON",
                 "BOF3_SPLIT_DWARF": "ON",
                 "BOF3_THIN_ARCHIVES": "ON",
                 "BOF3_LTO": "OFF",
                 "BOF3_FAST_LINKER": "ON",
                 "BOF3_CCACHE": "ON",
-                "BOF3_PREFER_SYSTEM_LIBS": "ON",
-                "BOF3_USE_SPDLOG": "OFF"
-            }
-        },
-        {
-            "name": "linux-classic",
-            "displayName": "Linux x86_64 Minimal Classic (Ninja, -Og -g1, zero Enhanced)",
-            "inherits": "linux-dev",
-            "cacheVariables": {
-                "BOF3_ENHANCED": "OFF",
-                "BOF3_CLASSIC": "ON",
-                "BOF3_PK4": "OFF",
-                "BOF3_SIM": "OFF"
-            }
-        },
-        {
-            "name": "linux-classic-release",
-            "displayName": "Linux x86_64 Minimal Classic (Release -O2, zero Enhanced)",
-            "inherits": "linux-x64-release",
-            "cacheVariables": {
-                "BOF3_ENHANCED": "OFF",
-                "BOF3_CLASSIC": "ON",
-                "BOF3_PK4": "OFF",
-                "BOF3_SIM": "OFF"
-            }
-        },
-        {
-            "name": "linux-x64",
-            "displayName": "Linux x86_64 (native 64-bit playable default + tests)",
-            "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Linux"
+                "BOF3_LINK_POLICY": "SYSTEM"
             }
         },
         {
             "name": "linux-x64-release",
-            "displayName": "Linux x86_64 (Release -O2)",
-            "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Linux"
-            },
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release",
-                "BOF3_LTO": "ON"
-            }
-        },
-        {
-            "name": "linux-arm64-release",
-            "displayName": "Linux arm64 (Release -O2)",
-            "inherits": "linux-x64-release"
-        },
-        {
-            "name": "linux-x64-native",
-            "displayName": "Linux x86_64 (Release tuned for this machine's CPU; local only, never for release)",
-            "inherits": "linux-x64-release",
-            "cacheVariables": {
-                "BOF3_PORT_ARCH": "native"
-            }
+            "displayName": "Linux x86_64 (Release -O2, LTO)",
+            "inherits": "linux-x64",
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "BOF3_LTO": "ON" }
         },
         {
             "name": "linux-x64-asan",
             "displayName": "Linux x86_64 (ASan + UBSan)",
-            "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Linux"
-            },
+            "inherits": "linux-x64",
             "cacheVariables": {
                 "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fsanitize-recover=address,undefined -fno-omit-frame-pointer",
                 "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fsanitize-recover=address,undefined -fno-omit-frame-pointer",
@@ -119,12 +61,7 @@
         {
             "name": "linux-x64-tsan",
             "displayName": "Linux x86_64 (TSan, Clang)",
-            "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Linux"
-            },
+            "inherits": "linux-x64",
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "clang",
                 "CMAKE_CXX_COMPILER": "clang++",
@@ -136,51 +73,24 @@
         },
         {
             "name": "linux-x64-clang",
-            "displayName": "Linux x86_64 (Clang playable + tests)",
-            "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Linux"
-            },
-            "cacheVariables": {
-                "CMAKE_C_COMPILER": "clang",
-                "CMAKE_CXX_COMPILER": "clang++"
-            }
+            "displayName": "Linux x86_64 (Clang)",
+            "inherits": "linux-x64",
+            "cacheVariables": { "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++" }
         },
         {
             "name": "windows-x64-mingw",
-            "displayName": "Windows x64 (MSYS2 MinGW64 full game + tests)",
+            "displayName": "Windows x64 (MSYS2 MinGW64)",
             "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Windows"
-            },
-            "cacheVariables": {
-                "CMAKE_C_COMPILER": "gcc",
-                "CMAKE_CXX_COMPILER": "g++"
-            }
-        },
-        {
-            "name": "windows-x86-mingw",
-            "displayName": "Windows x86 (MSYS2 MinGW32 full game + tests)",
-            "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Windows"
-            },
-            "cacheVariables": {
-                "CMAKE_C_COMPILER": "gcc",
-                "CMAKE_CXX_COMPILER": "g++"
-            }
+            "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+            "cacheVariables": { "CMAKE_C_COMPILER": "gcc", "CMAKE_CXX_COMPILER": "g++" }
         },
         {
             "name": "windows-msvc-base",
             "hidden": true,
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/${presetName}",
+            "architecture": { "value": "x64", "strategy": "external" },
+            "toolset": { "value": "host=x64", "strategy": "external" },
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "cl",
                 "CMAKE_CXX_COMPILER": "cl",
@@ -201,16 +111,8 @@
         },
         {
             "name": "windows-x64-msvc",
-            "displayName": "Windows x64 (MSVC full game + tests, static CRT)",
+            "displayName": "Windows x64 (MSVC RelWithDebInfo, static CRT)",
             "inherits": "windows-msvc-base",
-            "architecture": {
-                "value": "x64",
-                "strategy": "external"
-            },
-            "toolset": {
-                "value": "host=x64",
-                "strategy": "external"
-            },
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo",
                 "CMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO": "/DEBUG /INCREMENTAL:NO",
@@ -219,113 +121,20 @@
         },
         {
             "name": "windows-x64-msvc-release",
-            "displayName": "Windows x64 (MSVC Release full game + tests, static CRT)",
+            "displayName": "Windows x64 (MSVC Release, static CRT)",
             "inherits": "windows-msvc-base",
-            "architecture": {
-                "value": "x64",
-                "strategy": "external"
-            },
-            "toolset": {
-                "value": "host=x64",
-                "strategy": "external"
-            },
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "windows-x64-msvc-wine",
-            "displayName": "Windows x64 cross-build via msvc-wine (MSVC full game + tests, static CRT)",
-            "inherits": "windows-x64-msvc",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Linux"
-            },
-            "cacheVariables": {
-                "CMAKE_SYSTEM_NAME": "Windows",
-                "CMAKE_SYSTEM_PROCESSOR": "AMD64",
-                "CMAKE_CROSSCOMPILING_EMULATOR": "wine"
-            }
-        },
-        {
-            "name": "windows-x86-msvc",
-            "displayName": "Windows x86 (MSVC 32-bit full game + tests, static CRT)",
-            "inherits": "windows-msvc-base",
-            "architecture": {
-                "value": "x86",
-                "strategy": "external"
-            },
-            "toolset": {
-                "value": "host=x64",
-                "strategy": "external"
-            },
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-                "CMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO": "/DEBUG /INCREMENTAL:NO",
-                "CMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO": "/DEBUG /INCREMENTAL:NO"
-            }
-        },
-        {
-            "name": "windows-x86-msvc-release",
-            "displayName": "Windows x86 (MSVC 32-bit Release full game + tests, static CRT)",
-            "inherits": "windows-msvc-base",
-            "architecture": {
-                "value": "x86",
-                "strategy": "external"
-            },
-            "toolset": {
-                "value": "host=x64",
-                "strategy": "external"
-            },
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "windows-x86-msvc-wine",
-            "displayName": "Windows x86 cross-build via msvc-wine (MSVC 32-bit full game + tests, static CRT)",
-            "inherits": "windows-x86-msvc",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Linux"
-            },
-            "cacheVariables": {
-                "CMAKE_SYSTEM_NAME": "Windows",
-                "CMAKE_SYSTEM_PROCESSOR": "x86",
-                "CMAKE_CROSSCOMPILING_EMULATOR": "wine"
-            }
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
         },
         {
             "name": "macos-arm64",
-            "displayName": "macOS arm64 (Apple Silicon full game + tests)",
+            "displayName": "macOS arm64 (Apple Silicon)",
             "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Darwin"
-            },
-            "cacheVariables": {
-                "CMAKE_OSX_ARCHITECTURES": "arm64"
-            }
-        },
-        {
-            "name": "macos-x64",
-            "displayName": "macOS x86_64 (Intel full game + tests)",
-            "inherits": "base",
-            "condition": {
-                "type": "equals",
-                "lhs": "${hostSystemName}",
-                "rhs": "Darwin"
-            },
-            "cacheVariables": {
-                "CMAKE_OSX_ARCHITECTURES": "x86_64"
-            }
+            "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+            "cacheVariables": { "CMAKE_OSX_ARCHITECTURES": "arm64" }
         },
         {
             "name": "android-arm64",
-            "displayName": "Android arm64-v8a (NDK + SDL3 Vulkan, requires ANDROID_NDK_HOME)",
+            "displayName": "Android arm64-v8a (NDK + SDL3)",
             "inherits": "base",
             "toolchainFile": "$env{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake",
             "cacheVariables": {
@@ -338,15 +147,13 @@
         },
         {
             "name": "android-x86_64",
-            "displayName": "Android x86_64 (NDK + SDL3 Vulkan, requires ANDROID_NDK_HOME)",
+            "displayName": "Android x86_64 (NDK + SDL3)",
             "inherits": "android-arm64",
-            "cacheVariables": {
-                "ANDROID_ABI": "x86_64"
-            }
+            "cacheVariables": { "ANDROID_ABI": "x86_64" }
         },
         {
             "name": "wasm-dev",
-            "displayName": "WebAssembly Dev (Emscripten, headless Node.js tests)",
+            "displayName": "WebAssembly Dev (Emscripten, Node.js tests)",
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/${presetName}",
             "cacheVariables": {
@@ -358,13 +165,11 @@
                 "BOF3_GAME": "OFF",
                 "BOF3_SDL": "OFF",
                 "BOF3_ENHANCED": "OFF",
-                "BOF3_CLASSIC": "OFF",
                 "BOF3_SIM": "OFF",
                 "BOF3_PK4": "OFF",
                 "BOF3_RETROACHIEVEMENTS": "OFF",
                 "BOF3_USE_LIBCURL": "OFF",
                 "BOF3_USE_PHYSFS": "OFF",
-                "BOF3_USE_SPDLOG": "OFF",
                 "BOF3_CCACHE": "OFF"
             }
         },
@@ -381,7 +186,7 @@
         },
         {
             "name": "wasm-web",
-            "displayName": "WebAssembly Browser (Emscripten, playable SDL3 bof3-enhanced)",
+            "displayName": "WebAssembly Browser (Emscripten SDL3)",
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/${presetName}",
             "cacheVariables": {
@@ -394,7 +199,6 @@
                 "BOF3_GAME": "ON",
                 "BOF3_SDL": "ON",
                 "BOF3_ENHANCED": "ON",
-                "BOF3_CLASSIC": "OFF",
                 "BOF3_SIM": "OFF",
                 "BOF3_PK4": "OFF",
                 "BOF3_RETROACHIEVEMENTS": "OFF",
@@ -402,240 +206,40 @@
                 "BOF3_WASM_OPT": "OFF",
                 "BOF3_USE_LIBCURL": "OFF",
                 "BOF3_USE_PHYSFS": "OFF",
-                "BOF3_USE_SPDLOG": "OFF",
                 "BOF3_CCACHE": "OFF"
             }
         }
     ],
     "buildPresets": [
-        {
-            "name": "linux-dev",
-            "configurePreset": "linux-dev"
-        },
-        {
-            "name": "linux-classic",
-            "configurePreset": "linux-classic"
-        },
-        {
-            "name": "linux-classic-release",
-            "configurePreset": "linux-classic-release"
-        },
-        {
-            "name": "linux-x64",
-            "configurePreset": "linux-x64"
-        },
-        {
-            "name": "linux-x64-release",
-            "configurePreset": "linux-x64-release"
-        },
-        {
-            "name": "linux-arm64-release",
-            "configurePreset": "linux-arm64-release"
-        },
-        {
-            "name": "linux-x64-native",
-            "configurePreset": "linux-x64-native"
-        },
-        {
-            "name": "linux-x64-asan",
-            "configurePreset": "linux-x64-asan"
-        },
-        {
-            "name": "linux-x64-tsan",
-            "configurePreset": "linux-x64-tsan"
-        },
-        {
-            "name": "linux-x64-clang",
-            "configurePreset": "linux-x64-clang"
-        },
-        {
-            "name": "windows-x64-mingw",
-            "configurePreset": "windows-x64-mingw"
-        },
-        {
-            "name": "windows-x86-mingw",
-            "configurePreset": "windows-x86-mingw"
-        },
-        {
-            "name": "windows-x64-msvc",
-            "configurePreset": "windows-x64-msvc"
-        },
-        {
-            "name": "windows-x64-msvc-release",
-            "configurePreset": "windows-x64-msvc-release"
-        },
-        {
-            "name": "windows-x64-msvc-wine",
-            "configurePreset": "windows-x64-msvc-wine"
-        },
-        {
-            "name": "windows-x86-msvc",
-            "configurePreset": "windows-x86-msvc"
-        },
-        {
-            "name": "windows-x86-msvc-release",
-            "configurePreset": "windows-x86-msvc-release"
-        },
-        {
-            "name": "windows-x86-msvc-wine",
-            "configurePreset": "windows-x86-msvc-wine"
-        },
-        {
-            "name": "macos-arm64",
-            "configurePreset": "macos-arm64"
-        },
-        {
-            "name": "macos-x64",
-            "configurePreset": "macos-x64"
-        },
-        {
-            "name": "android-arm64",
-            "configurePreset": "android-arm64"
-        },
-        {
-            "name": "android-x86_64",
-            "configurePreset": "android-x86_64"
-        },
-        {
-            "name": "wasm-dev",
-            "configurePreset": "wasm-dev"
-        },
-        {
-            "name": "wasm-release",
-            "configurePreset": "wasm-release"
-        },
-        {
-            "name": "wasm-web",
-            "configurePreset": "wasm-web"
-        }
+        { "name": "linux-dev", "configurePreset": "linux-dev" },
+        { "name": "linux-x64", "configurePreset": "linux-x64" },
+        { "name": "linux-x64-release", "configurePreset": "linux-x64-release" },
+        { "name": "linux-x64-asan", "configurePreset": "linux-x64-asan" },
+        { "name": "linux-x64-tsan", "configurePreset": "linux-x64-tsan" },
+        { "name": "linux-x64-clang", "configurePreset": "linux-x64-clang" },
+        { "name": "windows-x64-mingw", "configurePreset": "windows-x64-mingw" },
+        { "name": "windows-x64-msvc", "configurePreset": "windows-x64-msvc" },
+        { "name": "windows-x64-msvc-release", "configurePreset": "windows-x64-msvc-release" },
+        { "name": "macos-arm64", "configurePreset": "macos-arm64" },
+        { "name": "android-arm64", "configurePreset": "android-arm64" },
+        { "name": "android-x86_64", "configurePreset": "android-x86_64" },
+        { "name": "wasm-dev", "configurePreset": "wasm-dev" },
+        { "name": "wasm-release", "configurePreset": "wasm-release" },
+        { "name": "wasm-web", "configurePreset": "wasm-web" }
     ],
     "testPresets": [
-        {
-            "name": "test-base",
-            "hidden": true,
-            "output": {
-                "outputOnFailure": true
-            },
-            "execution": {
-                "jobs": 0
-            }
-        },
-        {
-            "name": "linux-dev",
-            "inherits": "test-base",
-            "configurePreset": "linux-dev"
-        },
-        {
-            "name": "linux-classic",
-            "inherits": "test-base",
-            "configurePreset": "linux-classic"
-        },
-        {
-            "name": "linux-classic-release",
-            "inherits": "test-base",
-            "configurePreset": "linux-classic-release"
-        },
-        {
-            "name": "linux-x64",
-            "inherits": "test-base",
-            "configurePreset": "linux-x64"
-        },
-        {
-            "name": "linux-x64-release",
-            "inherits": "test-base",
-            "configurePreset": "linux-x64-release"
-        },
-        {
-            "name": "linux-arm64-release",
-            "inherits": "test-base",
-            "configurePreset": "linux-arm64-release"
-        },
-        {
-            "name": "linux-x64-native",
-            "inherits": "test-base",
-            "configurePreset": "linux-x64-native"
-        },
-        {
-            "name": "linux-x64-asan",
-            "inherits": "test-base",
-            "configurePreset": "linux-x64-asan",
-            "environment": {
-                "ASAN_OPTIONS": "halt_on_error=1:abort_on_error=1",
-                "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
-            }
-        },
-        {
-            "name": "linux-x64-tsan",
-            "inherits": "test-base",
-            "configurePreset": "linux-x64-tsan",
-            "environment": {
-                "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1"
-            }
-        },
-        {
-            "name": "linux-x64-clang",
-            "inherits": "test-base",
-            "configurePreset": "linux-x64-clang"
-        },
-        {
-            "name": "windows-x64-mingw",
-            "inherits": "test-base",
-            "configurePreset": "windows-x64-mingw"
-        },
-        {
-            "name": "windows-x86-mingw",
-            "inherits": "test-base",
-            "configurePreset": "windows-x86-mingw"
-        },
-        {
-            "name": "windows-x64-msvc",
-            "inherits": "test-base",
-            "configurePreset": "windows-x64-msvc"
-        },
-        {
-            "name": "windows-x64-msvc-release",
-            "inherits": "test-base",
-            "configurePreset": "windows-x64-msvc-release"
-        },
-        {
-            "name": "windows-x64-msvc-wine",
-            "inherits": "test-base",
-            "configurePreset": "windows-x64-msvc-wine"
-        },
-        {
-            "name": "windows-x86-msvc",
-            "inherits": "test-base",
-            "configurePreset": "windows-x86-msvc"
-        },
-        {
-            "name": "windows-x86-msvc-release",
-            "inherits": "test-base",
-            "configurePreset": "windows-x86-msvc-release"
-        },
-        {
-            "name": "windows-x86-msvc-wine",
-            "inherits": "test-base",
-            "configurePreset": "windows-x86-msvc-wine"
-        },
-        {
-            "name": "macos-arm64",
-            "inherits": "test-base",
-            "configurePreset": "macos-arm64"
-        },
-        {
-            "name": "macos-x64",
-            "inherits": "test-base",
-            "configurePreset": "macos-x64"
-        },
-        {
-            "name": "wasm-dev",
-            "inherits": "test-base",
-            "configurePreset": "wasm-dev"
-        },
-        {
-            "name": "wasm-release",
-            "inherits": "test-base",
-            "configurePreset": "wasm-release"
-        }
+        { "name": "test-base", "hidden": true, "output": { "outputOnFailure": true }, "execution": { "jobs": 0 } },
+        { "name": "linux-dev", "inherits": "test-base", "configurePreset": "linux-dev" },
+        { "name": "linux-x64", "inherits": "test-base", "configurePreset": "linux-x64" },
+        { "name": "linux-x64-release", "inherits": "test-base", "configurePreset": "linux-x64-release" },
+        { "name": "linux-x64-asan", "inherits": "test-base", "configurePreset": "linux-x64-asan", "environment": { "ASAN_OPTIONS": "halt_on_error=1:abort_on_error=1", "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1" } },
+        { "name": "linux-x64-tsan", "inherits": "test-base", "configurePreset": "linux-x64-tsan", "environment": { "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1" } },
+        { "name": "linux-x64-clang", "inherits": "test-base", "configurePreset": "linux-x64-clang" },
+        { "name": "windows-x64-mingw", "inherits": "test-base", "configurePreset": "windows-x64-mingw" },
+        { "name": "windows-x64-msvc", "inherits": "test-base", "configurePreset": "windows-x64-msvc" },
+        { "name": "windows-x64-msvc-release", "inherits": "test-base", "configurePreset": "windows-x64-msvc-release" },
+        { "name": "macos-arm64", "inherits": "test-base", "configurePreset": "macos-arm64" },
+        { "name": "wasm-dev", "inherits": "test-base", "configurePreset": "wasm-dev" },
+        { "name": "wasm-release", "inherits": "test-base", "configurePreset": "wasm-release" }
     ]
 }

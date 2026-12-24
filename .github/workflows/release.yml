@@ -39,7 +39,7 @@ jobs:
           && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
           && vars.SELF_HOSTED_LINUX_RUNNER != '')
         && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-24.04'
+        || 'ubuntu-26.04'
       }}
     timeout-minutes: 10
     outputs:
@@ -128,6 +128,7 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.should_run == 'true'
     name: build (${{ matrix.target }})
+    # Keep linux-x64 on ubuntu-24.04 for glibc 2.39 SteamOS/Ubuntu-LTS compatibility.
     runs-on: >-
       ${{
         (github.event_name != 'pull_request_target'
@@ -137,7 +138,7 @@ jobs:
           && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
           && vars.SELF_HOSTED_LINUX_RUNNER != '')
         && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-24.04'
+        || (matrix.target == 'windows-x64' && 'ubuntu-26.04' || 'ubuntu-24.04')
       }}
     timeout-minutes: 45
     strategy:
@@ -175,6 +176,11 @@ jobs:
         uses: ./.github/actions/ccache-restore
         with:
           prefix: release-${{ matrix.target }}
+      - name: Cache native-emit output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/.cache/native-emit
+          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
       - name: Build, test, package and verify
         env:
           BOF3_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
@@ -236,6 +242,9 @@ jobs:
           fi
       - name: Install macOS build tools
         if: steps.macos_host.outputs.native == 'true'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
           brew install ninja ccache bash
           # Use Chrome's software Vulkan driver for offscreen tests on virtual Macs.
@@ -249,6 +258,12 @@ jobs:
         uses: ./.github/actions/ccache-restore
         with:
           prefix: release-${{ matrix.target }}
+      - name: Cache native-emit output
+        if: steps.macos_host.outputs.native == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/.cache/native-emit
+          key: native-emit-${{ steps.ccache.outputs.decomp-rev }}
       - name: Install Python packages
         if: steps.macos_host.outputs.native == 'true'
         run: |
@@ -323,7 +338,7 @@ jobs:
           && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
           && vars.SELF_HOSTED_LINUX_RUNNER != '')
         && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-24.04'
+        || 'ubuntu-26.04'
       }}
     timeout-minutes: 15
     environment: release
