@@ -63,30 +63,6 @@ constexpr double kMinAudioFactor = 1.0;
 constexpr double kSilentAudioFactor = 0.0;
 constexpr unsigned kNoAudioSpeed = 0U;
 
-struct ScopedHostPresentSkip
-{
-    explicit ScopedHostPresentSkip(bool skip) noexcept : active(skip)
-    {
-        if (active)
-        {
-            platform::SetHostPresentSkip(true);
-        }
-    }
-
-    ScopedHostPresentSkip(const ScopedHostPresentSkip&) = delete;
-    ScopedHostPresentSkip& operator=(const ScopedHostPresentSkip&) = delete;
-
-    ~ScopedHostPresentSkip() noexcept
-    {
-        if (active)
-        {
-            platform::SetHostPresentSkip(false);
-        }
-    }
-
-    bool active = false;
-};
-
 int EffectiveMotionMode(const Session& app, bool turbo_active) noexcept
 {
     if (app.options.vanilla || app.achievements.Hardcore() || turbo_active)
@@ -784,16 +760,9 @@ public:
         return false;
     }
 
-    virtual void OnLoadingBatchExited() {}
-
-    [[nodiscard]] virtual GameplayTurboPlan BeginGameplayTurboBatch(const Session& /*app*/) const
+    [[nodiscard]] virtual bool ShouldApplyTurboBatchBudget(const Session& /*app*/) const
     {
-        return {};
-    }
-
-    virtual void EndGameplayTurboBatch(const GameplayTurboPlan& /*plan*/,
-                                       bool /*any_host_presented*/)
-    {
+        return false;
     }
 
     virtual FrameSample Present(Session& app, unsigned vblanks,
@@ -893,7 +862,6 @@ public:
         SyncFastForwardVsync(app, false);
         m_loading_controller.Reset();
         m_loading_turbo = {};
-        m_gameplay_turbo.Reset();
         m_pacing = {};
         m_loop.ResetClock();
         m_audio_factor = kMinAudioFactor;
@@ -926,7 +894,7 @@ public:
         {
             app.overlay.PollFastForward(m_router);
         }
-        const bool trace_loading = UpdateLoadingTurbo(app, input_done);
+        const bool trace_loading = UpdateLoadingTurbo(app);
         m_pacing = ResolveTickPacingPolicy(app, m_loading_turbo);
         SyncFastForwardVsync(app, true);
         const bool turbo_active = IsTurboActive();
@@ -956,21 +924,10 @@ public:
         return m_loading_turbo.active && !IsImmediateLoadingTransition(app);
     }
 
-    void OnLoadingBatchExited() override { m_loading_turbo.skip_present = false; }
-
-    [[nodiscard]] GameplayTurboPlan BeginGameplayTurboBatch(const Session& app) const override
+    [[nodiscard]] bool ShouldApplyTurboBatchBudget(const Session& app) const override
     {
-        GameplayTurboPlan plan = m_gameplay_turbo.Plan(IsGameplayTurboActive(app));
-        if (m_pacing.mode == TickPacingMode::CappedFastForward)
-        {
-            plan.force_render_all = true;
-        }
-        return plan;
-    }
-
-    void EndGameplayTurboBatch(const GameplayTurboPlan& plan, bool any_host_presented) override
-    {
-        m_gameplay_turbo.RecordBatch(plan.active, any_host_presented);
+        return !PerfRuntimePolicy::IsDeterministicMode(app.options) && Windowed(app.options) &&
+               (m_loading_turbo.active || m_pacing.mode == TickPacingMode::UncappedFastForward);
     }
 
     runtime::Pads PollInput(Session& app) override
@@ -1003,23 +960,6 @@ public:
 
     FrameSample Present(Session& app, unsigned vblanks, const runtime::VBlankStep& step) override
     {
-        if (m_loading_turbo.active && m_loading_turbo.skip_present)
-        {
-            const auto now = std::chrono::steady_clock::now();
-            const auto sim_ms = static_cast<float>(
-                std::chrono::duration<double, std::milli>(now - m_plan.sim_start).count());
-            const psx::AudioStats as = app.live_audio.Stats();
-            return FrameSample{.total_ms = sim_ms,
-                               .sim_ms = sim_ms,
-                               .audio_fill_ms = as.ring_fill_ms,
-                               .vblanks = vblanks,
-                               .audio_target_ms = as.target_fill_ms,
-                               .audio_drc_ratio = as.drc_ratio,
-                               .audio_underruns = as.underruns,
-                               .audio_overflows = as.overflows,
-                               .device_sample_rate = as.device_sample_rate,
-                               .audio_factor = static_cast<unsigned>(std::lround(m_audio_factor))};
-        }
         if (m_pending_interaction != 0U)
         {
             (void)core::Metrics::Instance().MarkInteractionPresented(m_pending_interaction);
@@ -1083,18 +1023,11 @@ private:
         return m_pacing.speed > 1U || m_loading_turbo.active;
     }
 
-    [[nodiscard]] bool IsGameplayTurboActive(const Session& app) const noexcept
-    {
-        return !m_loading_turbo.active && !PerfRuntimePolicy::IsDeterministicMode(app.options) &&
-               Windowed(app.options) && m_pacing.mode == TickPacingMode::UncappedFastForward;
-    }
-
-    bool UpdateLoadingTurbo(const Session& app, std::chrono::steady_clock::time_point input_done)
+    bool UpdateLoadingTurbo(const Session& app)
     {
         const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
         const bool blocking_load = IsImmediateLoadingTransition(app);
-        m_loading_turbo =
-            m_loading_controller.Plan(perf.loading_turbo, blocking_load, false, input_done);
+        m_loading_turbo = m_loading_controller.Plan(perf.loading_turbo, blocking_load, false);
         return blocking_load;
     }
 
@@ -1173,7 +1106,6 @@ private:
 
     LoadingTurboController m_loading_controller;
     LoadingTurboPlan m_loading_turbo{};
-    GameplayTurboController m_gameplay_turbo;
     TickPacingPolicy m_pacing{};
     RouterOutput m_router{};
     std::uint16_t m_latched_port1 = 0U;
@@ -1346,7 +1278,6 @@ private:
         m_app.overlay.StepPendingCardSave();
         if (m_host.ShouldBreakLoadingBatch(m_app))
         {
-            m_host.OnLoadingBatchExited();
             // Ensure the ready frame renders immediately after leaving loading turbo.
             any_presented = true;
             return true;
@@ -1376,38 +1307,29 @@ private:
     bool StepVBlanks(unsigned vblanks, runtime::VBlankStep& step)
     {
         CORE_ZONE_SCOPED_N("Session::StepVBlanks");
-        const GameplayTurboPlan turbo_plan = m_host.BeginGameplayTurboBatch(m_app);
+        const bool apply_budget = m_host.ShouldApplyTurboBatchBudget(m_app);
         const auto batch_start = std::chrono::steady_clock::now();
         bool any_presented = false;
-        bool any_host_presented = false;
         const double audio_factor = m_host.AudioDecimation();
         TraceTickBegin(vblanks, audio_factor);
         for (unsigned s = 0; s < vblanks; ++s)
         {
-            const bool skip_host_this = turbo_plan.ShouldSkipHostPresent(s, vblanks);
-            // Keep canonical PS1 VRAM/state exact on skipped VBlanks while preserving host
-            // rendering across the trailing cadence window during live gameplay turbo.
-            const ScopedHostPresentSkip skip_host(skip_host_this);
             step = RunSingleVBlank(PollStepInput(), audio_factor);
             any_presented = any_presented || step.presented;
-            any_host_presented = any_host_presented || (step.presented && !skip_host_this);
             m_app.vsyncs = static_cast<std::int64_t>(step.vsync);
             m_app.frame = step.frame;
             if (!step.running)
             {
-                m_host.EndGameplayTurboBatch(turbo_plan, any_host_presented);
                 step.presented = any_presented;
                 return false;
             }
             if (FinishVBlankStep(step, any_presented) ||
-                (turbo_plan.active &&
-                 turbo_plan.ShouldBreakBatch(s, vblanks, batch_start,
-                                             std::chrono::steady_clock::now())))
+                (apply_budget &&
+                 ShouldBreakTurboBatch(s, vblanks, batch_start, std::chrono::steady_clock::now())))
             {
                 break;
             }
         }
-        m_host.EndGameplayTurboBatch(turbo_plan, any_host_presented);
         step.presented = any_presented;
         m_host.AfterStep(step);
         return true;

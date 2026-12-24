@@ -523,53 +523,6 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
     RenderSwapchainOverlay(cmd, swapchain);
 }
 
-void SyncDisplayFromCanonicalVram(GPUContext& gpu)
-{
-    if (HasDisplayTarget() && gpu.targets.vram_1x)
-    {
-        const SDL_Rect full{0, 0, kVRAMWidth, kVRAMHeight};
-        const SDL_Rect scaled_full = ScaleRect(full, ActiveRenderScale());
-        BlitTexture(gpu.targets.vram_1x.Get(), full, gpu.targets.display_nx.Get(), scaled_full,
-                    false);
-        gpu.targets.msaa_dirty_rect = scaled_full;
-        gpu.targets.msaa_needs_resolve = false;
-    }
-    if (gpu.targets.wide_target)
-    {
-        SyncVRAMDisplayBuffersToWide();
-    }
-    ClearLightPages();
-    gpu.present.scene_fade = 1.0F;
-    gpu.present.scene_fade_valid = false;
-    gpu.motion_state.motion.tracking = false;
-    gpu.motion_state.motion.rendering = false;
-}
-
-void ReplaySkippedHostFrame()
-{
-    auto& gpu = ActiveGPU();
-    auto& skip = gpu.motion_state.host_skip;
-    if (!skip.HasAnyDirtyPage())
-    {
-        return;
-    }
-    if (!gpu.motion_state.frame_replay.CanReplay())
-    {
-        SyncDisplayFromCanonicalVram(gpu);
-        skip.ClearDirty();
-        return;
-    }
-    const HostSkipMode saved_mode = skip.mode;
-    const bool saved_tracking = gpu.motion_state.motion.tracking;
-    const bool saved_rendering = gpu.motion_state.motion.rendering;
-    skip.mode = HostSkipMode::RenderLive;
-    skip.ClearDirty();
-    ReplayRecordedFrames();
-    skip.mode = saved_mode;
-    gpu.motion_state.motion.tracking = saved_tracking;
-    gpu.motion_state.motion.rendering = saved_rendering;
-}
-
 void PreparePausedTargets(const RasterSettings& applied)
 {
     ApplyPendingWidescreen();
@@ -581,10 +534,6 @@ void PreparePausedTargets(const RasterSettings& applied)
     if (CurrentRasterSettings() != applied || gpu.motion_state.replay_dirty)
     {
         ReplayRecordedFrames();
-    }
-    else if (gpu.motion_state.host_skip.HasAnyDirtyPage())
-    {
-        ReplaySkippedHostFrame();
     }
 }
 
@@ -607,10 +556,6 @@ SDL_GPUTexture* PrepareFrameTargets(bool flush_pending, bool need_rgb24 = true,
     if (mode == PresentMode::Paused)
     {
         PreparePausedTargets(applied);
-    }
-    else if (mode == PresentMode::Running)
-    {
-        ReplaySkippedHostFrame();
     }
     return (need_rgb24 && ActiveGPU().disp_on && ActiveGPU().display_rgb24 &&
             !ActiveGPU().present.debug_show_vram)
