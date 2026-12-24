@@ -6,6 +6,17 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-24
+
+### Fixed
+
+- **Build & Packaging**
+  - Enabled `OBJCXX` on macOS (`CMakeLists.txt`) so Apple platforms configure and build cleanly with
+    SDL3 Objective-C++ sources.
+  - Disabled `UNITY_BUILD` for vendored `libzip` on Windows (`cmake/Dependencies.cmake`) to fix the
+    MinGW `zip.h` macro collision (`ZIP_ET_NONE`/`ZIP_ET_SYS`/`ZIP_ET_LIBZIP`) under
+    `-DDWORD_MAX=MAXDWORD -DWIN32_LEAN_AND_MEAN`.
+
 ## [0.8.2] - 2026-12-24
 
 ### Added
@@ -1134,4 +1145,5 @@ All user-visible changes to the port. The format follows
 [0.8.0]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.7.2...v0.8.0
 [0.8.1]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.0...v0.8.1
 [0.8.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.1...v0.8.2
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.2...HEAD
+[0.8.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.2...v0.8.3
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.3...HEAD
