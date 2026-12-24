@@ -73,10 +73,10 @@ Under **Gameplay**, you can change **Message Speed** or manage mods. Use **Contr
 gameplay inputs. [Settings and controls](settings.md)
 
 Open **Gameplay → Language** to change the menu language. Auto follows your device. Enhanced desktop
-releases do not bundle a language pack: download the optional 13-language `languages.pk4` from the
-[Mod Packs release](https://github.com/raulcorreia7/bof3-mods/releases), put it in a `languages/`
-folder beside the executable, and restart. The pack covers the older 397-string menu catalog, so new
-0.6 settings may fall back to English. If you move the executable, keep the `languages/` folder
+and Android releases now bundle the 13-language `languages.pk4` pack directly. To override or update
+it, place a newer `languages.pk4` from the
+[Mod Packs release](https://github.com/raulcorreia7/bof3-mods/releases) in a `languages/` folder
+beside the executable and restart. If you move the executable, keep any custom `languages/` folder
 beside it. In-game dialogue stays in its original language.
 
 ## Install and enable packs

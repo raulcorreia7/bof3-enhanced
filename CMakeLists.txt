@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(bof3-port VERSION 0.8.1 LANGUAGES C CXX ASM)
+project(bof3-port VERSION 0.8.2 LANGUAGES C CXX ASM)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 set(CMAKE_CXX_STANDARD 23)
