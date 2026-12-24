@@ -10,6 +10,7 @@
 #include "engine/settings/options.h"
 #include "engine/settings/setting_text.h"
 #include "engine/settings/settings_meta.h"
+#include "engine/settings/settings_registry.h"
 #include "engine/settings/settings_table.h"
 #include "engine_test_common.h"
 #include "platform/video/video.h"
@@ -1937,6 +1938,20 @@ void CheckCliOverridesAndConfigPath()
     CHECK(!saved.mute_output && std::abs(saved.volume - 1.0F) < 0.01F);
     fs::remove_all(folder);
     CheckAudioAndFeedbackPresets();
+    ISettingsRegistry& registry = DefaultSettingsRegistry();
+    CHECK(!registry.RegisteredSpecs().empty());
+    CHECK(registry.Find("audio.volume") != nullptr);
+    CHECK(registry.Find("no.such.setting") == nullptr);
+    int notified = 0;
+    const std::uint64_t sub =
+        registry.Subscribe("audio.", [&notified](std::string_view) { ++notified; });
+    std::string reg_err;
+    CHECK(registry.Apply(session, "audio.volume=0.5", &reg_err));
+    CHECK(notified == 1);
+    CHECK(std::abs(session.volume - kHalfVolume) < 0.01F);
+    registry.Unsubscribe(sub);
+    registry.NotifyChanged("audio.volume");
+    CHECK(notified == 1);
 }
 
 } // namespace runtime::test

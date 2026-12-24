@@ -12,75 +12,72 @@
 namespace runtime::detail
 {
 
-template <bool Settings::* Field> bool GetBoolField(const Settings& s)
+template <auto Field> bool GetBoolField(const Settings& s)
 {
     return s.*Field;
 }
 
-template <bool Settings::* Field> void SetBoolField(Settings& s, bool v)
+template <auto Field> void SetBoolField(Settings& s, bool v)
 {
     s.*Field = v;
 }
 
-template <int Settings::* Field> int GetIntField(const Settings& s)
+template <auto Field> int GetIntField(const Settings& s)
 {
     return s.*Field;
 }
 
-template <int Settings::* Field> void SetIntField(Settings& s, int v)
+template <auto Field> void SetIntField(Settings& s, int v)
 {
     s.*Field = v;
 }
 
-template <unsigned Settings::* Field> int GetUIntField(const Settings& s)
+template <auto Field> int GetUIntField(const Settings& s)
 {
     return static_cast<int>(s.*Field);
 }
 
-template <unsigned Settings::* Field> void SetUIntField(Settings& s, int v)
+template <auto Field> void SetUIntField(Settings& s, int v)
 {
     s.*Field = v > 0 ? static_cast<unsigned>(v) : 0U;
 }
 
-template <float Settings::* Field> float GetFloatField(const Settings& s)
+template <auto Field> float GetFloatField(const Settings& s)
 {
     return s.*Field;
 }
 
-template <float Settings::* Field> void SetFloatField(Settings& s, float v)
+template <auto Field> void SetFloatField(Settings& s, float v)
 {
     s.*Field = v;
 }
 
-template <std::string Settings::* Field> std::string GetStrField(const Settings& s)
+template <auto Field> std::string GetStrField(const Settings& s)
 {
     return s.*Field;
 }
 
-template <std::string Settings::* Field> void SetStrField(Settings& s, std::string_view v)
+template <auto Field> void SetStrField(Settings& s, std::string_view v)
 {
     s.*Field = std::string(v);
 }
 
-template <std::vector<std::string> Settings::* Field>
-std::vector<std::string> GetStringListField(const Settings& s)
+template <auto Field> std::vector<std::string> GetStringListField(const Settings& s)
 {
     return s.*Field;
 }
 
-template <std::vector<std::string> Settings::* Field>
-void SetStringListField(Settings& s, std::vector<std::string> value)
+template <auto Field> void SetStringListField(Settings& s, std::vector<std::string> value)
 {
     s.*Field = std::move(value);
 }
 
-template <std::filesystem::path Settings::* Field> std::string GetPathField(const Settings& s)
+template <auto Field> std::string GetPathField(const Settings& s)
 {
     return (s.*Field).generic_string();
 }
 
-template <std::filesystem::path Settings::* Field>
-void SetPathField(Settings& s, std::string_view v)
+template <auto Field> void SetPathField(Settings& s, std::string_view v)
 {
     s.*Field = std::filesystem::path(v);
 }

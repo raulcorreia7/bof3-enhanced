@@ -1,0 +1,21 @@
+#pragma once
+
+namespace runtime
+{
+
+inline constexpr int kDefaultHUDOpacity = 45;
+inline constexpr int kMetricsHUDOff = 0;
+inline constexpr int kMetricsHUDSimple = 1;
+inline constexpr int kMetricsHUDDetailed = 2;
+
+struct UiSettings
+{
+    bool flash_reduction = false;
+    int metrics_hud_mode = kMetricsHUDOff;
+    int hud_opacity = kDefaultHUDOpacity;
+    int hud_corner = 0;
+    // 0 = game (disc + pixel), 1 = pixel, 2 = modern (Inter), 3 = game_hq
+    int ui_font = 0;
+};
+
+} // namespace runtime

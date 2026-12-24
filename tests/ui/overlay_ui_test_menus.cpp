@@ -8,7 +8,6 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
-#include "engine/settings/video_settings.h"
 #include "features/cheats/cheats.h"
 #include "features/mods/script/manifest.h"
 #include "features/registry.h"
