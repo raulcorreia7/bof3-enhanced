@@ -50,6 +50,7 @@ class LintSelectionTests(unittest.TestCase):
             ["CMakeLists.txt"],
             ["cmake/Options.cmake"],
             [".clang-tidy"],
+            ["tests/.clang-tidy"],
             ["tools/lint.py"],
             ["src/deleted.h"],
             [],
@@ -216,11 +217,35 @@ class LintSelectionTests(unittest.TestCase):
             seen = [call.args[0][-1] for call in run.call_args_list]
         self.assertEqual(sorted(seen), lint.source_files(self.build))
 
+        empty_shard = 1 if lint.shard_for_source(self.root / "src/a.cpp", 2) == 2 else 2
         with patch.object(lint, "clang_tidy") as resolve:
             self.assertEqual(
-                lint.run_lint(self.build, jobs=1, changed=["src/a.cpp"], shard=(2, 2)), 0
+                lint.run_lint(self.build, jobs=1, changed=["src/a.cpp"], shard=(empty_shard, 2)),
+                0,
             )
             resolve.assert_not_called()
+
+        # Adding an unrelated file must not change shard assignment for existing files.
+        before = {s: lint.shard_for_source(Path(s), 4) for s in lint.source_files(self.build)}
+        (self.root / "src/extra.cpp").write_text("// extra\n")
+        after = {s: lint.shard_for_source(Path(s), 4) for s in before}
+        self.assertEqual(before, after)
+
+    @patch.object(lint, "clang_tidy", return_value="/tools/clang-tidy")
+    def test_analyzer_mode_runs_only_on_src_with_analyzer_checks(self, _resolve):
+        with patch.object(
+            lint.subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+        ) as run:
+            self.assertEqual(lint.run_lint(self.build, jobs=1, analyzer=True), 0)
+        targets = [call.args[0][-1] for call in run.call_args_list]
+        self.assertEqual(
+            sorted(targets),
+            sorted(str(self.root / p) for p in ("src/a.cpp", "src/b.cc", "src/new.cpp")),
+        )
+        for call in run.call_args_list:
+            self.assertIn(f"--checks={lint.ANALYZER_CHECKS}", call.args[0])
 
     def test_cpp_compile_database_filters_out_c_and_cmake_generated_units(self):
         commands = json.loads((self.build / "compile_commands.json").read_text())

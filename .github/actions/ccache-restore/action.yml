@@ -7,7 +7,7 @@ inputs:
     required: true
   max-size:
     description: Maximum ccache size.
-    default: 2G
+    default: 4G
   path:
     description: Workspace-relative ccache directory on GitHub-hosted runners.
     default: .ccache

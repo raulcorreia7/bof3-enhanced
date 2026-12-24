@@ -1,4 +1,5 @@
 InheritParentConfig: true
 Checks: >
+  -clang-analyzer-*,
   -readability-magic-numbers,
   -readability-function-cognitive-complexity
