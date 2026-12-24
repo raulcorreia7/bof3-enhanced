@@ -333,22 +333,12 @@ bool CaptureMachineSnapshot(const runtime::Machine& machine, SnapshotFileWriter&
     return writer.Commit(path, worker, view);
 }
 
-void MaybeCaptureBackgroundSnapshots(Session& app, const runtime::Machine& machine,
-                                     const runtime::VBlankStep& step)
+void MaybeCaptureCrashBackup(Session& app, const runtime::Machine& machine,
+                             const runtime::VBlankStep& step)
 {
-    if (!step.presented || !machine.CanSnapshot() || app.start_snapshot)
+    if (!app.crash_backup.IsEnabled())
     {
         return;
-    }
-    if (CCrashReporter* reporter = app.flight.Reporter();
-        reporter != nullptr && reporter->CapturesSnapshots() &&
-        step.frame >= app.next_flight_snapshot_frame)
-    {
-        if (machine.Snapshot(reporter->NextSnapshotBuffer()) == psx::SnapshotError::Ok)
-        {
-            reporter->PublishSnapshot(step.vsync, step.frame);
-            app.next_flight_snapshot_frame = step.frame + kDefaultSnapshotIntervalFrames;
-        }
     }
     const std::size_t img_count = machine.Images().Installed().size();
     if (app.crash_backup.ShouldCapture(step.vsync, img_count) &&
@@ -357,7 +347,31 @@ void MaybeCaptureBackgroundSnapshots(Session& app, const runtime::Machine& machi
     {
         app.crash_backup.RecordCapture(step.vsync, img_count);
     }
-    if (app.auto_save_area.ShouldCapture(step.vsync) &&
+}
+
+void MaybeCaptureBackgroundSnapshots(Session& app, const runtime::Machine& machine,
+                                     const runtime::VBlankStep& step)
+{
+    if (!step.presented || app.start_snapshot)
+    {
+        return;
+    }
+    CCrashReporter* reporter = app.flight.Reporter();
+    const bool want_flight = reporter != nullptr && reporter->CapturesSnapshots();
+    const bool want_backup = app.crash_backup.IsEnabled();
+    const bool want_autosave = app.auto_save_area.IsEnabled();
+    if ((!want_flight && !want_backup && !want_autosave) || !machine.CanSnapshot())
+    {
+        return;
+    }
+    if (want_flight && step.frame >= app.next_flight_snapshot_frame &&
+        machine.Snapshot(reporter->NextSnapshotBuffer()) == psx::SnapshotError::Ok)
+    {
+        reporter->PublishSnapshot(step.vsync, step.frame);
+        app.next_flight_snapshot_frame = step.frame + kDefaultSnapshotIntervalFrames;
+    }
+    MaybeCaptureCrashBackup(app, machine, step);
+    if (want_autosave && app.auto_save_area.ShouldCapture(step.vsync) &&
         CaptureMachineSnapshot(machine, app.auto_save_area.Writer(), app.auto_save_area.SavePath(),
                                &app.disk_worker))
     {
@@ -427,7 +441,7 @@ runtime::VBlankStep RunGameStep(Session& app, runtime::Machine& machine, const r
     CORE_ZONE_SCOPED_N("Session::RunGameStep");
     StepSessionScripts(app, pads.port1);
     SyncSessionAssistPolicy(app);
-    ApplyGameFixes(app);
+    const bool was_hardcore = app.achievements.Hardcore();
     runtime::Pads effective_pads = pads;
     effective_pads.port1 = ApplySessionScriptInputs(app, pads.port1);
     const auto step = machine.RunVBlank(effective_pads);
@@ -447,7 +461,11 @@ runtime::VBlankStep RunGameStep(Session& app, runtime::Machine& machine, const r
             }
             app.overlay.ShowToast(toast.text, style);
         }
-        SyncSessionAssistPolicy(app);
+        if (app.achievements.Hardcore() != was_hardcore)
+        {
+            SyncSessionAssistPolicy(app);
+            ApplyGameFixes(app);
+        }
     }
     return step;
 }

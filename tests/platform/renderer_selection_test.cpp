@@ -496,6 +496,21 @@ TEST_CASE("host_skip: double-buffered turbo flip replays dirty displayed page")
         });
     CHECK(seen_role == 2U);
 
+    // CPU-shadow StoreImage fast path returns exact RGB5551 words with zero GPU readback stall.
+    if (gpu.targets.rgb24_shadow_valid)
+    {
+        const psx::VideoRect shadow_rect{512, 0, 8, 8};
+        Draw_ClearImage(&shadow_rect, 255U, 0U, 0U);
+        std::array<GPUPacketWord, 32U> out_words{};
+        gpu.motion_state.host_skip.readback_guard_frames = 0U;
+        Draw_StoreImage(&shadow_rect, out_words.data());
+        CHECK(gpu.res.readback_count == 0);
+        CHECK(!gpu.res.readback_fence);
+        constexpr std::uint32_t kWordLowMask = 0xFFFFU;
+        constexpr std::uint32_t kRgb555Red = 0x001FU;
+        CHECK((out_words[0] & kWordLowMask) == kRgb555Red);
+    }
+
     ResetGPUForSoftReset();
     ShutdownPlatform();
 }

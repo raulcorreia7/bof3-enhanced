@@ -555,6 +555,35 @@ GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool head
     return caps;
 }
 
+void ConfigureFramesInFlight(SDL_GPUDevice* dev) noexcept
+{
+    constexpr Uint32 kTargetFramesInFlight = 3U;
+    constexpr Uint32 kFallbackFramesInFlight = 2U;
+    if (!SDL_SetGPUAllowedFramesInFlight(dev, kTargetFramesInFlight))
+    {
+        (void)SDL_SetGPUAllowedFramesInFlight(dev, kFallbackFramesInFlight);
+    }
+}
+
+bool ClaimWindowSurface()
+{
+    SDL_GPUDevice* dev = ActiveGPU().res.device.get();
+    SDL_Window* win = ActiveGPU().res.window;
+    if (SDL_ClaimWindowForGPUDevice(dev, win))
+    {
+        ActiveGPU().res.window_claim.Reset(dev, win);
+        ConfigureFramesInFlight(dev);
+        return true;
+    }
+    if (!IsWindowlessVideoDriver())
+    {
+        SetHostInitError(std::format("Vulkan presentation failed ({}).", SDL_GetError()));
+        return false;
+    }
+    core::Log::Warn("psyz", "no swapchain, presentation disabled: {}", SDL_GetError());
+    return true;
+}
+
 bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
 {
     const char* debug_env = core::GetEnv("PLATFORM_GPU_DEBUG");
@@ -594,18 +623,7 @@ bool CreateDeviceAndSwapchain(SDL_Window* window, bool headless)
         return true;
     }
 
-    if (SDL_ClaimWindowForGPUDevice(ActiveGPU().res.device.get(), ActiveGPU().res.window))
-    {
-        ActiveGPU().res.window_claim.Reset(ActiveGPU().res.device.get(), ActiveGPU().res.window);
-        return true;
-    }
-    if (!IsWindowlessVideoDriver())
-    {
-        SetHostInitError(std::format("Vulkan presentation failed ({}).", SDL_GetError()));
-        return false;
-    }
-    core::Log::Warn("psyz", "no swapchain, presentation disabled: {}", SDL_GetError());
-    return true;
+    return ClaimWindowSurface();
 }
 
 }
@@ -1108,10 +1126,6 @@ void ReleaseUnusedPostPasses()
     if (!any_drop)
     {
         return;
-    }
-    if (ActiveGPU().res.device && ActiveGPU().res.init_ok && ActiveGPU().res.cmd == nullptr)
-    {
-        SDL_WaitForGPUIdle(ActiveGPU().res.device.get());
     }
     for (std::size_t i = 0; i < kPostSlotCount; ++i)
     {

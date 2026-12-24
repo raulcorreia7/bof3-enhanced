@@ -392,7 +392,7 @@ bool EnsureTexScaleTransfer(Uint32 need_bytes)
     const Uint32 alloc_bytes = std::max(need_bytes, full_page);
     if (gpu.tex_cache.tex_scale_transfer)
     {
-        WaitGPUIdle();
+        // SDL3 defers release of in-flight transfer buffers until submitted work completes.
         gpu.tex_cache.tex_scale_transfer.Reset();
     }
     SDL_GPUDevice* dev = gpu.res.device.get();
@@ -846,7 +846,10 @@ bool CanBuildUpscaledMiss(GPUContext& gpu) noexcept
     // Amortize cold-cache upscaling across frames in live windowed play so area transitions do
     // not stall on dozens of synchronous CPU decodes and GPU compute dispatches in one frame.
     // Allow a higher ceiling when replacement packs are installed so authored assets load quickly.
-    const unsigned max_misses = gpu.textures != nullptr ? 12U : 6U;
+    constexpr unsigned kMaxPackMissesPerFrame = 8U;
+    constexpr unsigned kMaxScaleMissesPerFrame = 4U;
+    const unsigned max_misses =
+        gpu.textures != nullptr ? kMaxPackMissesPerFrame : kMaxScaleMissesPerFrame;
     if (!gpu.res.headless_mode && gpu.res.window_claim &&
         gpu.tex_cache.tex_scale_frame_misses >= max_misses)
     {
@@ -1184,14 +1187,9 @@ void ResetTexScaleTransferCursor() noexcept
     ActiveGPU().tex_cache.tex_scale_frame_misses = 0U;
 }
 
-void ReleaseTexScaleCache(bool gpu_already_idle)
+void ReleaseTexScaleCache(bool /*gpu_already_idle*/)
 {
     auto& gpu = ActiveGPU();
-    if (!gpu_already_idle && gpu.res.device &&
-        (!gpu.tex_cache.tex_scale_cache.empty() || gpu.tex_cache.tex_scale_transfer))
-    {
-        WaitGPUIdle();
-    }
     decltype(gpu.tex_cache.tex_scale_cache){}.swap(gpu.tex_cache.tex_scale_cache);
     gpu.tex_cache.tex_scale_lru.clear();
     gpu.tex_cache.tex_scale_cache_bytes = 0U;

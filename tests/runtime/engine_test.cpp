@@ -1677,8 +1677,8 @@ void CheckPacedLoopSteamDeck60HzAnd90HzPacing()
 
 void CheckDecoupledExplicitRates(platform::NullHostVideo& video)
 {
-    // Decoupled render presents at explicit 120/240 Hz even with Motion Smoothing Off or Standard,
-    // while keeping fractional motion alpha disabled (0.0).
+    // Decoupled render presents at explicit 120/240 Hz: Off keeps alpha 0.0, while Standard
+    // receives smooth live fractional alpha.
     for (const int mode : {static_cast<int>(platform::MotionInterpolationMode::Off),
                            static_cast<int>(platform::MotionInterpolationMode::Standard)})
     {
@@ -1701,7 +1701,15 @@ void CheckDecoupledExplicitRates(platform::NullHostVideo& video)
             present_plan.clock_plan.alpha = 0.42;
             platform::SetMotionInterpolationAlpha(0.85F, true);
             (void)loop.EndTick(video, present_plan, false, false);
-            CHECK(platform::MotionInterpolationAlphaValue() == 0.0F);
+            if (mode == static_cast<int>(platform::MotionInterpolationMode::Off))
+            {
+                CHECK(platform::MotionInterpolationAlphaValue() == 0.0F);
+            }
+            else
+            {
+                CHECK(platform::MotionInterpolationAlphaValue() >= 0.42F);
+                CHECK(platform::MotionInterpolationAlphaValue() <= 1.0F);
+            }
         }
     }
 }
