@@ -326,6 +326,20 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertIn("InitHardwareGlesFallback(mode)", host_cpp)
         self.assertIn("Software renderer unavailable", host_cpp)
 
+        loader_cpp = (repo_root / "src/runtime/game_module_loader.cpp").read_text(encoding="utf-8")
+        self.assertIn("DefaultGameModuleFilename(true)", loader_cpp)
+        shared_lib_cpp = (repo_root / "src/platform/window/shared_library.cpp").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("dladdr(", shared_lib_cpp)
+
+        options_cpp = (repo_root / "src/engine/settings/options.cpp").read_text(encoding="utf-8")
+        self.assertIn("#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)", options_cpp)
+
+        launcher_java = (ANDROID_DIR / "Launcher.java").read_text(encoding="utf-8")
+        self.assertNotIn("HttpURLConnection", launcher_java)
+        self.assertNotIn("UPDATE_API_URL", launcher_java)
+
     def test_cli_help_succeeds(self) -> None:
         proc = subprocess.run(
             [sys.executable, str(ANDROID_DIR / "build.py"), "--help"],

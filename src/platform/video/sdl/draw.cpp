@@ -1228,7 +1228,8 @@ void TagLightEffect(std::span<GPUVertex> vertices, bool raised)
 constexpr int kLightActorAlpha = 192;
 constexpr auto kLightRaisedAlpha = kOpaqueAlpha - 1;
 constexpr auto kLightLampAlpha = kLightRaisedAlpha - 1;
-constexpr int kLightMaxHeight = kLightLampAlpha - kLightActorAlpha - 1;
+constexpr auto kLightOpaqueEffectAlpha = kLightLampAlpha - 1;
+constexpr int kLightMaxHeight = kLightOpaqueEffectAlpha - kLightActorAlpha - 1;
 
 void TagAnchoredVertices(std::span<GPUVertex> vertices, int anchor_y) noexcept
 {
@@ -1263,6 +1264,13 @@ void TagOpaqueLightVertices(std::span<GPUVertex> vertices, const psx::PrimitiveO
         {
             SetLightTag(vertices, kLightRaisedAlpha);
         }
+        return;
+    }
+    const psx::DrawBucket bucket = ActiveGPU().present.draw_bucket;
+    if (bucket == psx::DrawBucket::Effect || bucket == psx::DrawBucket::EffectFront ||
+        (bucket == psx::DrawBucket::BattleScene && owner.name == 0U))
+    {
+        SetLightTag(vertices, kLightOpaqueEffectAlpha);
     }
 }
 

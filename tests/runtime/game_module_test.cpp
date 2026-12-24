@@ -290,6 +290,22 @@ bool TestDefaultModuleFilename()
                      resolved_name.c_str());
         return false;
     }
+    const std::string android_name = runtime::DefaultGameModuleFilename(true);
+    const std::string host_name = runtime::DefaultGameModuleFilename(false);
+    if (android_name != "lib" + host_name)
+    {
+        std::fprintf(stderr, "FAIL [android-name]: expected lib%s, got %s\n", host_name.c_str(),
+                     android_name.c_str());
+        return false;
+    }
+#if !defined(_WIN32) && !defined(__APPLE__)
+    if (android_name != "libgame.so")
+    {
+        std::fprintf(stderr, "FAIL [android-name]: expected libgame.so, got %s\n",
+                     android_name.c_str());
+        return false;
+    }
+#endif
     return true;
 }
 }

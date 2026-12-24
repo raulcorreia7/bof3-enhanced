@@ -209,7 +209,6 @@ fi
 # A Windows build must have the expected PE architecture and not need unbundled MinGW DLLs.
 if [ -n "$EXE" ] && command -v objdump >/dev/null 2>&1; then
     pe_arch="i386:x86-64"
-    if [[ "$PKG_BASENAME" == *-windows-x86.zip ]]; then pe_arch="i386"; fi
     for target_bin in "$BIN_NAME" "$GAME_MOD_NAME"; do
         if ! objdump -f "$ROOT_DIR/$target_bin" | grep -Fq "architecture: $pe_arch"; then
             echo "$target_bin is not a Windows $pe_arch binary" >&2

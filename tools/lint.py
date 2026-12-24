@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-MAX_JOBS = min(os.cpu_count() or 2, 8)
+MAX_JOBS = os.cpu_count() or 4
 CACHE_FILENAME = ".lint-cache.json"
 ANALYZER_CACHE_FILENAME = ".lint-analyzer-cache.json"
 CACHE_VERSION = 5
@@ -34,7 +34,7 @@ INCLUDED_SOURCE_SUFFIXES = (".inc", ".def", ".in")
 GLOBAL_TRIGGER_FILES = frozenset(
     {".clang-tidy", "tests/.clang-tidy", "CMakePresets.json", "tools/lint.py"}
 )
-GLOBAL_TRIGGER_DIRS = frozenset({"cmake", "third_party"})
+GLOBAL_TRIGGER_DIRS = frozenset({"cmake"})
 
 
 def _norm_path(path: Path, root: Path) -> str:

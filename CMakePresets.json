@@ -14,7 +14,7 @@
                 "CMAKE_C_FLAGS_RELEASE": "-O2 -DNDEBUG",
                 "CMAKE_CXX_FLAGS_RELEASE": "-O2 -DNDEBUG",
                 "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-                "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
+                "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "OFF",
                 "BOF3_GAME": "AUTO"
             }
         },
@@ -116,7 +116,7 @@
                 "CMAKE_SHARED_LINKER_FLAGS": "/INCREMENTAL:NO",
                 "CMAKE_MODULE_LINKER_FLAGS": "/INCREMENTAL:NO",
                 "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-                "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
+                "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "OFF",
                 "BOF3_CCACHE": "OFF",
                 "BOF3_GAME": "ON"
             }

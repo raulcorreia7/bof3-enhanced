@@ -2384,6 +2384,110 @@ void TestBattleOcclusionMoveImageAndMotion()
     CheckBattleOcclusionMotionReplay(clut, unused, tpage);
 }
 
+void EmitBattleBuffGemToOt(OT_TYPE* ot, int x0, int y0, int x1, int y1, std::uint16_t tpage)
+{
+    auto* gem = AllocPrim<POLY_G3>();
+    SetPolyG3(gem);
+    setRGB0(gem, 40, 200, 240);
+    setRGB1(gem, 180, 240, 255);
+    setRGB2(gem, 40, 120, 220);
+    setXY3(gem, static_cast<std::int16_t>(x0), static_cast<std::int16_t>(y0),
+           static_cast<std::int16_t>(x1), static_cast<std::int16_t>(y0),
+           static_cast<std::int16_t>((x0 + x1) / 2), static_cast<std::int16_t>(y1));
+    AddPrim(ot, gem);
+    auto* dm = AllocPrim<DR_MODE>();
+    SetDrawMode(dm, 0, 1, tpage, nullptr);
+    AddPrim(ot, dm);
+}
+
+void EmitBattleForegroundSpellScene(std::uint16_t clut, std::uint16_t actor_tpage)
+{
+    constexpr int kOutW = 320;
+    constexpr int kOutH = 240;
+    DISPENV disp{};
+    SetDefDispEnv(&disp, 0, 0, kOutW, kOutH);
+    PutDispEnv(&disp);
+    DRAWENV draw{};
+    SetDefDrawEnv(&draw, 0, 0, kOutW, kOutH);
+    draw.isbg = 1;
+    PutDrawEnv(&draw);
+    SetDispMask(1);
+
+    // 4-slot OT: [0]=GameUI(unused), [1]=Effect, [2]=BattleScene, [3]=Backdrop.
+    std::array<std::uint64_t, 4> layers{};
+    ClearOTagR(layers.data(), static_cast<int>(layers.size()));
+    EmitBattleFlatQuadToOt(&layers[1], 198, 214, 102, 126, 220, 180, 40);
+    const std::uint16_t buff_tpage =
+        getTPage(0, 0, 320, 256); // VRAM page 0x15 (Shield/Speed/Might)
+    EmitBattleBuffGemToOt(&layers[2], 102, 102, 118, 128, buff_tpage);
+    EmitBattleFlatQuadToOt(&layers[2], 122, 134, 90, 150, 80, 80, 80); // Terrain pillar
+    EmitBattleTexturedQuadToOt(&layers[2], 180, 100, 36, 40, clut, actor_tpage);
+    EmitBattleTexturedQuadToOt(&layers[2], 100, 100, 36, 40, clut, actor_tpage);
+    EmitBattleFlatQuadToOt(&layers[3], 0, kOutW, 0, kOutH, 0, 0, 0);
+
+    psx::SetOrderingTableWorldEnd(
+        [](const void* root, FieldEnvironment* field) -> const void*
+        {
+            *field = g_field_environment;
+            return static_cast<const OT_TYPE*>(root) - 3;
+        });
+    psx::SetOrderingTableBuckets(
+        [](const void* root, psx::OrderingTableBuckets* out) -> bool
+        {
+            const auto* base = static_cast<const OT_TYPE*>(root) - 3;
+            out->heads.fill(nullptr);
+            out->heads[static_cast<std::size_t>(psx::DrawBucket::Effect)] = &base[1];
+            out->heads[static_cast<std::size_t>(psx::DrawBucket::BattleScene)] = &base[2];
+            out->heads[static_cast<std::size_t>(psx::DrawBucket::Backdrop)] = &base[3];
+            out->valid = true;
+            return true;
+        });
+    DrawOTag(&layers[3]);
+    psx::SetOrderingTableBuckets(nullptr);
+    psx::SetOrderingTableWorldEnd(nullptr);
+    DrawSync(0);
+}
+
+void TestBattleForegroundSpellsNotRevealed()
+{
+    constexpr int kOutW = 320;
+    constexpr int kOutH = 240;
+    BeginCanvas(2U);
+    platform::SetWidescreenExtraCols(0);
+    platform::SetSceneLighting(1, 2);
+    platform::SetFieldEffects({});
+    std::uint16_t clut = 0;
+    std::uint16_t unused = 0;
+    UploadDiag4bppPageAndCluts(clut, unused);
+    const std::uint16_t actor_tpage = getTPage(0, 0, 320, 0);
+    auto render_mode = [&](platform::BattleOcclusionMode mode)
+    {
+        platform::SetBattleOcclusionReveal(mode);
+        EmitBattleForegroundSpellScene(clut, actor_tpage);
+        return CapturePresentVec(kOutW, kOutH);
+    };
+    const auto off_frame = render_mode(platform::BattleOcclusionMode::Off);
+    const auto sil_frame = render_mode(platform::BattleOcclusionMode::Silhouette);
+    const auto trn_frame = render_mode(platform::BattleOcclusionMode::Translucent);
+    // Terrain pillar covering party right edge (128, 112) must still reveal.
+    CHECK(BattlePixelDiff(off_frame, sil_frame, kOutW, 128, 112));
+    CHECK(BattlePixelDiff(off_frame, trn_frame, kOutW, 128, 112));
+    // Opaque foreground buff gem on page 0x15 (110, 108) and opaque Effect spell (206, 112)
+    // must match Off identically with zero silhouette or translucent bleed-through.
+    constexpr std::array<std::pair<int, int>, 2> kSpellPoints = {{
+        {110, 108},
+        {206, 112},
+    }};
+    for (const auto& [sx, sy] : kSpellPoints)
+    {
+        CHECK(!BattlePixelDiff(off_frame, sil_frame, kOutW, sx, sy));
+        CHECK(!BattlePixelDiff(off_frame, trn_frame, kOutW, sx, sy));
+    }
+    WriteBattleOcclusionShotIfRequested("fg_spell_off", off_frame, kOutW, kOutH);
+    WriteBattleOcclusionShotIfRequested("fg_spell_sil", sil_frame, kOutW, kOutH);
+    WriteBattleOcclusionShotIfRequested("fg_spell_trn", trn_frame, kOutW, kOutH);
+}
+
 void RunBattleRevealMatrix()
 {
     RunBattleRevealCase({.scale = 1U, .page_y = 0, .tag = "1x_p0_nolight"});
@@ -2417,6 +2521,7 @@ void RunBattleRevealMatrix()
                          .field_fx = true,
                          .hdr_linear = true,
                          .tag = "2x_16x9_p1_hdr"});
+    TestBattleForegroundSpellsNotRevealed();
 }
 
 void TestBattleOcclusionRevealAndOverdraw()

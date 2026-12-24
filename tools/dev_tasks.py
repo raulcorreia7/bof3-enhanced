@@ -10,6 +10,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -57,24 +58,58 @@ def _expand_md_sources() -> list[str]:
 
 def _c_cpp_files() -> list[str]:
     out = subprocess.check_output(
-        ["git", "ls-files", "-z", "src/*.c", "src/*.cpp", "src/*.h", "tests/*.cpp", "tests/*.h"],
+        [
+            "git",
+            "ls-files",
+            "-z",
+            "src/*.c",
+            "src/*.cpp",
+            "src/*.h",
+            "tests/*.cpp",
+            "tests/*.h",
+            ":!*_spv.c",
+            ":!*_spv.h",
+        ],
         cwd=REPO_ROOT,
     )
     return [entry.decode("utf-8") for entry in out.split(b"\0") if entry]
 
 
-def _run_clang_format(check: bool, jobs: int) -> None:
+def _resolve_clang_format_bin() -> list[str]:
     override = os.environ.get("CLANG_FORMAT", "").strip()
     fmt = (
         shlex.split(override)
         if override
         else _tool_cmd("clang-format", ["uvx", "--quiet", "clang-format@23.1.8"])
     )
+    if fmt[:1] == ["uvx"]:
+        resolved = subprocess.run(
+            [
+                *fmt[:-1],
+                "--from",
+                fmt[-1],
+                "python",
+                "-c",
+                "import shutil; print(shutil.which('clang-format') or '')",
+            ],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        binary = resolved.stdout.strip()
+        if resolved.returncode == 0 and binary:
+            return [binary]
+    return fmt
+
+
+def _run_clang_format(check: bool, jobs: int) -> None:
+    fmt = _resolve_clang_format_bin()
     files = _c_cpp_files()
     if not files:
         return
     args = ["--dry-run", "--Werror"] if check else ["-i"]
-    if fmt[0] == "clang-format" and shutil.which("xargs"):
+    if len(fmt) == 1 and shutil.which("xargs"):
         cmd = ["xargs", "-0", "-r", "-P", str(max(1, jobs)), "-n", "32", *fmt, *args]
         proc = subprocess.run(
             cmd,
@@ -95,12 +130,22 @@ def cmd_format(args: argparse.Namespace) -> None:
         "mdformat",
         ["uvx", "--quiet", "--with", "mdformat-gfm==0.4.1", "mdformat@0.7.21"],
     )
-    _run_clang_format(check=args.check, jobs=args.jobs)
     if args.check:
-        _run([*ruff, "format", "--check", *PY_SOURCES])
-        _run([*ruff, "check", *PY_SOURCES])
-        _run([*mdformat, "--check", "--wrap", "100", *_expand_md_sources()])
+        cmds = [
+            [*ruff, "format", "--check", *PY_SOURCES],
+            [*ruff, "check", *PY_SOURCES],
+            [*mdformat, "--check", "--wrap", "100", *_expand_md_sources()],
+        ]
+        with ThreadPoolExecutor(max_workers=len(cmds) + 1) as pool:
+            fmt_future = pool.submit(_run_clang_format, True, args.jobs)
+            other_futures = [pool.submit(_run, cmd, check=False) for cmd in cmds]
+            fmt_future.result()
+            codes = [f.result() for f in other_futures]
+        for code in codes:
+            if code != 0:
+                raise SystemExit(code)
     else:
+        _run_clang_format(check=False, jobs=args.jobs)
         _run([*ruff, "format", *PY_SOURCES])
         _run([*ruff, "check", "--fix", *PY_SOURCES])
         _run([*mdformat, "--wrap", "100", *_expand_md_sources()])

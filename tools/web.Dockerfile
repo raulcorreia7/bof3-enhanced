@@ -5,11 +5,17 @@
 FROM --platform=$BUILDPLATFORM emscripten/emsdk:7.0.5 AS builder
 WORKDIR /src
 ENV EM_CACHE=/var/cache/emscripten \
-    CCACHE_DIR=/var/cache/ccache
+    CCACHE_DIR=/var/cache/ccache \
+    CCACHE_COMPRESS=1 \
+    CCACHE_COMPRESSLEVEL=1 \
+    CCACHE_NOHASHDIR=1
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ccache ninja-build python3-yaml \
-    && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+    && printf 'Binary::apt::APT::Keep-Downloaded-Packages "true";\n' > /etc/apt/apt.conf.d/keep-cache \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends ccache ninja-build python3-yaml
 
 COPY CMakeLists.txt CMakePresets.json /src/
 COPY cmake /src/cmake
@@ -48,7 +54,7 @@ FROM ghcr.io/static-web-server/static-web-server:2
 LABEL org.opencontainers.image.title="bof3-enhanced-web" \
       org.opencontainers.image.description="Public static WebAssembly browser shell for bof3-enhanced (no disc images or game assets bundled)" \
       org.opencontainers.image.source="https://github.com/raulcorreia7/bof3-enhanced" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="MITNC-1.0"
 
 COPY --from=builder /stage/public /public
 COPY web/static-web-server.toml /etc/static-web-server/config.toml

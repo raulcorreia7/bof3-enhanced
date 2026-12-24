@@ -26,6 +26,7 @@ extern "C"
 
 #include "area/area.h"
 #include "area/map.h"
+#include "battle/functions.h"
 #include "battle/records.h"
 #include "engine/area/map/map.h"
 #include "engine/slus/slus.h"
@@ -67,6 +68,8 @@ extern "C"
 #include <scenario/state.h>
 
     uint32_t NativeActiveBattleMagicModuleID(void);
+    // NOLINTNEXTLINE(bugprone-reserved-identifier,readability-identifier-naming)
+    extern BattleEffect g_BattleEffects__emi_battle_battle_03[BATTLE_EFFECT_COUNT];
     uint16_t NativeActiveBattleMagicAbilityID(void);
 
     constexpr unsigned kNibbleBits = 4U;
@@ -1754,14 +1757,21 @@ extern "C"
                role == kFieldSurfaceSouthWall;
     }
 
-    bool AnyBattleFormEffectPlaying()
+    bool HasActiveBattleMagicEffect() noexcept
     {
-        if ((g_Battle.flags & BATTLE_STATE_EFFECT_PLAYING) != 0U)
+        return std::ranges::any_of(
+            g_BattleEffects__emi_battle_battle_03, [](const BattleEffect& effect) noexcept
+            { return effect.header.flags != 0U && effect.slot_mode == BATTLE_EFFECT_MODE_MAGIC; });
+    }
+
+    bool AnyBattleFormEffectPlaying() noexcept
+    {
+        if (HasActiveBattleMagicEffect())
         {
             return true;
         }
         return std::ranges::any_of(std::span(g_Game.members).first(BATTLE_PARTY_CHARACTERS_COUNT),
-                                   [](const PartyMember& member)
+                                   [](const PartyMember& member) noexcept
                                    {
                                        return (member.u.turn.damage_flags.value &
                                                BATTLER_DAMAGE_FORM_EFFECT_PLAYING) != 0U;

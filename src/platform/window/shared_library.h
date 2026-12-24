@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 namespace platform
 {
@@ -14,5 +15,7 @@ using SharedFunction = void (*)();
                                                        std::string& error_out);
 
 void CloseSharedLibrary(void* handle) noexcept;
+
+void ReportStartupError(std::string_view title, std::string_view message);
 
 }

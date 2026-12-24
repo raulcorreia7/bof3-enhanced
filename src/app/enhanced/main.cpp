@@ -97,6 +97,12 @@ bool ExtractGameModuleArg(int argc, char** argv, std::filesystem::path& out_path
     return true;
 }
 
+void ReportSharedModuleStartupError(const std::string& message)
+{
+    std::fprintf(stderr, "bof3-enhanced: %s\n", message.c_str());
+    platform::ReportStartupError("BoF3 Enhanced", message);
+}
+
 int RunSharedGameModule(int argc, char** argv)
 {
     std::filesystem::path executable = core::MainExecutablePath();
@@ -108,7 +114,7 @@ int RunSharedGameModule(int argc, char** argv)
     std::string cli_error;
     if (!ExtractGameModuleArg(argc, argv, cli_game_module, cli_error))
     {
-        std::fprintf(stderr, "bof3-enhanced: %s\n", cli_error.c_str());
+        ReportSharedModuleStartupError(cli_error);
         return 2;
     }
     const std::filesystem::path module_path =
@@ -126,7 +132,7 @@ int RunSharedGameModule(int argc, char** argv)
     auto slot = runtime::GameModuleSlot::Create(module_path, host, ops, error);
     if (!slot || slot->Active() == nullptr)
     {
-        std::fprintf(stderr, "bof3-enhanced: %s\n", error.c_str());
+        ReportSharedModuleStartupError(error);
         return 2;
     }
     const runtime::LoadedGameModule& module = *slot->Active();

@@ -274,7 +274,7 @@ constexpr OptionSpec kOptionSpecs[] = {
          }
      }},
     {"--renderer", "", "--renderer MODE", "Settings",
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
      "Select renderer backend (auto, vulkan, opengles, or software)", 1,
 #else
      "Select renderer backend (auto, vulkan, or software)", 1,
@@ -290,7 +290,7 @@ constexpr OptionSpec kOptionSpecs[] = {
          {
              o.renderer = "vulkan";
          }
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
          else if (core::EqualsIgnoreCaseAscii(mode, "opengles") ||
                   core::EqualsIgnoreCaseAscii(mode, "gles") ||
                   core::EqualsIgnoreCaseAscii(mode, "opengl"))
@@ -304,7 +304,7 @@ constexpr OptionSpec kOptionSpecs[] = {
          }
          else
          {
-#if defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
              o.parse_error = "--renderer expects auto, vulkan, opengles, or software";
 #else
              o.parse_error = "--renderer expects auto, vulkan, or software";

@@ -165,6 +165,12 @@ LoadedGameModule& LoadedGameModule::operator=(LoadedGameModule&& other) noexcept
     return *this;
 }
 
+std::string DefaultGameModuleFilename(bool android_soname)
+{
+    const std::string filename = core::SharedLibraryFilename(kDefaultGameModuleStem);
+    return android_soname ? ("lib" + filename) : filename;
+}
+
 std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path& executable_path)
 {
     return ResolvePath(executable_path, {});
@@ -183,12 +189,12 @@ std::filesystem::path LoadedGameModule::ResolvePath(const std::filesystem::path&
         return {override_path};
     }
 
-    const std::string filename = core::SharedLibraryFilename(kDefaultGameModuleStem);
 #if defined(__ANDROID__)
     // Android packages libgame.so in the APK nativeLibraryDir and resolves bare sonames via bionic.
     (void)executable_path;
-    return {filename};
+    return {DefaultGameModuleFilename(true)};
 #else
+    const std::string filename = DefaultGameModuleFilename(false);
     if (!executable_path.empty())
     {
         std::error_code ec;
@@ -236,6 +242,7 @@ std::expected<void, GameModuleError> ResolveDescriptor(const std::filesystem::pa
     }
     return ValidateDescriptor(module_path, host, descriptor_out);
 }
+
 } // namespace
 
 std::expected<LoadedGameModule, GameModuleError>
@@ -276,7 +283,7 @@ LoadedGameModule::Load(const std::filesystem::path& module_path, const GameModul
     loaded.m_ops = ops;
     loaded.m_descriptor = descriptor;
     loaded.m_path = module_path;
-    loaded.m_source_path = module_path;
+    loaded.m_source_path = loaded.m_path;
     return loaded;
 }
 
