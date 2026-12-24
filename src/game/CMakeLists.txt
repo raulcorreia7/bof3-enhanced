@@ -193,10 +193,12 @@ foreach(_nt IN ITEMS native_game native_game_classic_delta native_game_widescree
 endforeach()
 
 if(MSVC)
-    set(_port_c_args /J ${_native_opts} -DTARGET_PSX=0 -DBOF3_PORT=1 "/FI${_prelude}" "-I${_bof3_decomp_resolved}/src" "-I${_bof3_decomp_resolved}/include")
+    set(_port_c_args /J ${_native_opts} -DTARGET_PSX=0 -DBOF3_PORT=1 "/FI${_prelude}" "-I${_bof3_decomp_resolved}/src" "-I${_bof3_decomp_resolved}/include"
+        $<$<COMPILE_LANGUAGE:CXX>:/EHs-c-> $<$<COMPILE_LANGUAGE:CXX>:/GR->)
 else()
     set(_port_c_args -funsigned-char ${_native_opts} -DTARGET_PSX=0 -DBOF3_PORT=1 "SHELL:-include \"${_prelude}\""
-        "SHELL:-isystem \"${_bof3_decomp_resolved}/src\"" "SHELL:-isystem \"${_bof3_decomp_resolved}/include\"")
+        "SHELL:-isystem \"${_bof3_decomp_resolved}/src\"" "SHELL:-isystem \"${_bof3_decomp_resolved}/include\""
+        $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions> $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>)
 endif()
 
 function(add_game_object_library target)

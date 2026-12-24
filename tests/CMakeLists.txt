@@ -188,7 +188,7 @@ if(_sdl)
         endif()
         bof3_suite_add(bof3_platform_suite platform_test DOCTEST SOURCES ${_platform_cases} LIBS bof3_video_sdl bof3_host_io bof3_psx)
     endif()
-    if(TARGET bof3_android_disc)
+    if(TARGET bof3_android_disc AND NOT WIN32)
         bof3_suite_add(
             bof3_platform_suite android_disc_import_test DOCTEST SOURCES platform/android_disc_import_test.cpp
             LIBS bof3_android_disc libzip::zip ZLIB::ZLIB

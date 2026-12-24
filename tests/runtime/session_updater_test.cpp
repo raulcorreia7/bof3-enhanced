@@ -19,11 +19,16 @@
 #include <system_error>
 #include <utility>
 #include <vector>
-#include <zconf.h>
-#include <zlib.h>
+#if CORE_PLATFORM_WINDOWS
+  #include <zip.h>
+#else
+  #include <zconf.h>
+  #include <zlib.h>
+#endif
 
 namespace
 {
+#if !CORE_PLATFORM_WINDOWS
 constexpr std::size_t kTarBlock = 512UZ;
 constexpr std::size_t kTarNameMax = 100UZ;
 constexpr std::size_t kTarModeOffset = 100UZ;
@@ -41,6 +46,7 @@ constexpr int kChecksumFieldWidth = 6;
 constexpr int kGzipWindowBits = 15 + 16;
 constexpr int kGzipMemLevel = 8;
 constexpr std::size_t kGzipChunkSize = 4096UZ;
+#endif
 
 [[nodiscard]] std::vector<std::byte> ToBytes(std::string_view text)
 {
@@ -64,6 +70,7 @@ constexpr std::size_t kGzipChunkSize = 4096UZ;
     return picosha2::hash256_hex_string(begin, begin + bytes.size());
 }
 
+#if !CORE_PLATFORM_WINDOWS
 void WriteOctalField(char* field, std::size_t width, std::uint64_t value)
 {
     const std::string digits = std::format("{:0{}o}", value, width - 1U);
@@ -127,6 +134,7 @@ void AppendTarEntry(std::vector<std::byte>& tar, std::string_view name, char typ
     deflateEnd(&stream);
     return rc == Z_STREAM_END ? out : std::vector<std::byte>{};
 }
+#endif
 
 struct ArchiveFixture
 {
