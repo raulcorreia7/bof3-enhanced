@@ -5,6 +5,7 @@
 #include "ui/screens/hud_layout.h"
 #include "ui/toolkit/theme.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -97,6 +98,20 @@ bool Changed()
     return h.Open("updated") && !h.manager.Items()[0].enabled && !h.manager.Items()[1].enabled &&
            h.manager.Items()[kSun].enabled && h.Toggle(kSun) && !h.manager.HasScripts() &&
            h.manager.Manifest().empty();
+}
+
+bool MergedLanguages()
+{
+    Harness h;
+    if (!h.Open("language-root", "language-config"))
+    {
+        return false;
+    }
+    const auto names = h.manager.Languages();
+    return names.size() == 4U && names[0] == "Auto" && names[1] == "English" &&
+           std::ranges::find(names, "German (updated)") != names.end() &&
+           std::ranges::find(names, "French") != names.end() &&
+           std::ranges::find(names, "German") == names.end();
 }
 
 bool Localized()
@@ -262,8 +277,8 @@ bool DefaultEnabledAndOptOut()
 int main()
 {
     if (!Select() || ui::ActiveModTheme() || !Isolated() || !BundledAndInstalled() || !Changed() ||
-        !Localized() || !ConflictingLocales() || !Scripted() || !Textured() || !ExternalMedia() ||
-        !DefaultEnabledAndOptOut() || ui::ActiveWidescreenHUDLayout())
+        !MergedLanguages() || !Localized() || !ConflictingLocales() || !Scripted() || !Textured() ||
+        !ExternalMedia() || !DefaultEnabledAndOptOut() || ui::ActiveWidescreenHUDLayout())
     {
         std::fputs("Selection, exclusivity or invalidation failed\n", stderr);
         return 1;
