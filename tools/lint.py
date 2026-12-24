@@ -21,12 +21,19 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 MAX_JOBS = min(os.cpu_count() or 2, 8)
 CACHE_FILENAME = ".lint-cache.json"
-CACHE_VERSION = 4
+ANALYZER_CACHE_FILENAME = ".lint-analyzer-cache.json"
+CACHE_VERSION = 5
+ANALYZER_CHECKS = (
+    "-*,clang-analyzer-*,-clang-analyzer-osx.*,"
+    "-clang-analyzer-optin.core.EnumCastOutOfRange,-clang-analyzer-optin.performance.Padding"
+)
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.MULTILINE)
 CPP_SUFFIXES = (".cpp", ".cc", ".cxx")
 HEADER_SUFFIXES = (".h", ".hh", ".hpp", ".hxx", ".inl")
 INCLUDED_SOURCE_SUFFIXES = (".inc", ".def", ".in")
-GLOBAL_TRIGGER_FILES = frozenset({".clang-tidy", "CMakePresets.json", "tools/lint.py"})
+GLOBAL_TRIGGER_FILES = frozenset(
+    {".clang-tidy", "tests/.clang-tidy", "CMakePresets.json", "tools/lint.py"}
+)
 GLOBAL_TRIGGER_DIRS = frozenset({"cmake", "third_party"})
 
 
@@ -291,6 +298,13 @@ def _save_lint_cache(cache_path: Path, entries: dict[str, str]) -> None:
         pass
 
 
+def shard_for_source(source: Path, total: int) -> int:
+    """Return the deterministic 1-based shard for a source path via blake2b."""
+    rel = _norm_path(source.resolve(), ROOT.resolve())
+    digest = hashlib.blake2b(rel.encode("utf-8"), digest_size=4).digest()
+    return (int.from_bytes(digest, "big") % total) + 1
+
+
 def parse_shard(spec: str) -> tuple[int, int]:
     """Parse a 1-based ``INDEX/TOTAL`` shard selector."""
     head, sep, tail = spec.partition("/")
@@ -386,23 +400,80 @@ def _command_map(build: Path) -> dict[str, str]:
     return out
 
 
+def _filter_sources(
+    all_sources: list[str],
+    shard: tuple[int, int] | None,
+    analyzer: bool,
+) -> list[str]:
+    selected = all_sources
+    if analyzer:
+        src_root = (ROOT / "src").resolve()
+        selected = [s for s in selected if Path(s).resolve().is_relative_to(src_root)]
+    if shard:
+        selected = [s for s in selected if shard_for_source(Path(s), shard[1]) == shard[0]]
+    return selected
+
+
+def _lint_base_digest(executable: str, analyzer: bool) -> str:
+    root_resolved = ROOT.resolve()
+    cfg_file = root_resolved / ".clang-tidy"
+    cfg_bytes = cfg_file.read_bytes() if cfg_file.is_file() else b""
+    tests_cfg_file = root_resolved / "tests/.clang-tidy"
+    tests_cfg_bytes = tests_cfg_file.read_bytes() if tests_cfg_file.is_file() else b""
+    tool_id = os.getenv("CLANG_TIDY_VERSION") or Path(executable).name
+    mode_bytes = f"analyzer:{ANALYZER_CHECKS}".encode() if analyzer else b"default"
+    return _sha256_bytes(
+        tool_id.encode("utf-8") + b"\0" + mode_bytes + b"\0" + cfg_bytes + b"\0" + tests_cfg_bytes
+    )
+
+
+def _select_uncached_sources(
+    sources: list[str],
+    resolved: Path,
+    executable: str,
+    analyzer: bool,
+    cache_entries: dict[str, str],
+) -> tuple[list[str], dict[str, str], int]:
+    root_resolved = ROOT.resolve()
+    roots = tuple((root_resolved / folder).resolve() for folder in ("src", "tests"))
+    base_digest = _lint_base_digest(executable, analyzer)
+    cmd_by_src = _command_map(resolved)
+    file_cache: dict[Path, tuple[str, list[Path]]] = {}
+    fingerprints: dict[str, str] = {}
+    to_run: list[str] = []
+    cached_hits = 0
+    for source in sources:
+        fp = _tu_fingerprint(
+            Path(source), cmd_by_src.get(source, ""), base_digest, roots, file_cache
+        )
+        fingerprints[source] = fp
+        cache_key = _norm_path(Path(source), root_resolved)
+        if cache_entries.get(cache_key) == fp:
+            cached_hits += 1
+        else:
+            to_run.append(source)
+    return to_run, fingerprints, cached_hits
+
+
 def run_lint(
     build: Path,
     jobs: int | None = None,
     changed: list[str] | None = None,
     shard: tuple[int, int] | None = None,
     use_cache: bool = False,
+    analyzer: bool = False,
 ) -> int:
     all_sources, filtered = select_sources(build, changed)
     if not all_sources and not filtered:
         print(f"lint: no C++ sources in {build}/compile_commands.json", file=sys.stderr)
         return 1
-    sources = all_sources[shard[0] - 1 :: shard[1]] if shard else all_sources
+    sources = _filter_sources(all_sources, shard, analyzer)
     resolved = build.resolve()
     shard_label = f" (shard {shard[0]}/{shard[1]})" if shard else ""
+    mode_label = "analyzer " if analyzer else ""
     if not sources:
         scope = "changed files" if filtered else "files"
-        print(f"lint: 0 {scope}{shard_label}, 0 with findings")
+        print(f"lint: 0 {mode_label}{scope}{shard_label}, 0 with findings")
         return 0
 
     try:
@@ -421,49 +492,32 @@ def run_lint(
         print("lint: clang-tidy missing from tool environment", file=sys.stderr)
         return 1
 
-    cache_path = resolved / CACHE_FILENAME
+    cache_path = resolved / (ANALYZER_CACHE_FILENAME if analyzer else CACHE_FILENAME)
     cache_entries: dict[str, str] = _load_lint_cache(cache_path) if use_cache else {}
     fingerprints: dict[str, str] = {}
     to_run = sources
     cached_hits = 0
     if use_cache:
-        root_resolved = ROOT.resolve()
-        roots = tuple((root_resolved / folder).resolve() for folder in ("src", "tests"))
-        cfg_file = root_resolved / ".clang-tidy"
-        cfg_bytes = cfg_file.read_bytes() if cfg_file.is_file() else b""
-        tool_id = os.getenv("CLANG_TIDY_VERSION") or Path(executable).name
-        base_digest = _sha256_bytes(tool_id.encode("utf-8") + b"\0" + cfg_bytes)
-        cmd_by_src = _command_map(resolved)
-        file_cache: dict[Path, tuple[str, list[Path]]] = {}
-        to_run = []
-        for source in sources:
-            fp = _tu_fingerprint(
-                Path(source), cmd_by_src.get(source, ""), base_digest, roots, file_cache
-            )
-            fingerprints[source] = fp
-            cache_key = _norm_path(Path(source), root_resolved)
-            if cache_entries.get(cache_key) == fp:
-                cached_hits += 1
-            else:
-                to_run.append(source)
+        to_run, fingerprints, cached_hits = _select_uncached_sources(
+            sources, resolved, executable, analyzer, cache_entries
+        )
 
     results: list[tuple[str, int, str]] = []
     if to_run:
         with cpp_compile_database(resolved) as db_dir:
 
             def tidy(source: str) -> tuple[str, int, str]:
-                res = subprocess.run(
-                    [
-                        executable,
-                        "-p",
-                        str(db_dir),
-                        "--extra-arg=-Wno-ignored-gch",
-                        "--quiet",
-                        source,
-                    ],
-                    capture_output=True,
-                    text=True,
-                )
+                cmd = [
+                    executable,
+                    "-p",
+                    str(db_dir),
+                    "--extra-arg=-Wno-ignored-gch",
+                    "--quiet",
+                ]
+                if analyzer:
+                    cmd.append(f"--checks={ANALYZER_CHECKS}")
+                cmd.append(source)
+                res = subprocess.run(cmd, capture_output=True, text=True)
                 return source, res.returncode, res.stdout + res.stderr
 
             with ThreadPoolExecutor(workers) as pool:
@@ -484,7 +538,10 @@ def run_lint(
         sys.stdout.write(out)
     scope = "changed files" if filtered else "files"
     cache_note = f" ({cached_hits} cached)" if cached_hits else ""
-    print(f"lint: {len(sources)} {scope}{shard_label}{cache_note}, {len(failed)} with findings")
+    print(
+        f"lint: {len(sources)} {mode_label}{scope}{shard_label}{cache_note}, "
+        f"{len(failed)} with findings"
+    )
     return 1 if failed else 0
 
 
@@ -508,6 +565,11 @@ def main(argv: list[str] | None = None) -> int:
         help="lint specific repo-relative C++ translation units",
     )
     ap.add_argument("--no-cache", action="store_true", help="disable incremental lint cache")
+    ap.add_argument(
+        "--analyzer",
+        action="store_true",
+        help="run clang-analyzer-* checks on src/ translation units only",
+    )
     args = ap.parse_args(argv)
     try:
         shard = parse_shard(args.shard) if args.shard else None
@@ -515,7 +577,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"lint: invalid shard ({error})", file=sys.stderr)
         return 2
     changed = args.files if args.files else (changed_paths() if args.changed else None)
-    return run_lint(args.build, args.jobs, changed, shard, use_cache=not args.no_cache)
+    return run_lint(
+        args.build,
+        args.jobs,
+        changed,
+        shard,
+        use_cache=not args.no_cache,
+        analyzer=args.analyzer,
+    )
 
 
 if __name__ == "__main__":
