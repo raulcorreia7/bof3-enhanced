@@ -1652,6 +1652,54 @@ bool LoadInputScript(Session& app)
     return true;
 }
 
+static void ConfigureBootLockAndSafeMode(Session& app, const std::filesystem::path& exe_dir,
+                                         const std::filesystem::path& settings_dir)
+{
+    const std::filesystem::path lock_dir = settings_dir.empty() ? exe_dir : settings_dir;
+    app.boot_lock_path = lock_dir / "boot.lock";
+    std::error_code lock_ec;
+    const bool track_boot_lock = !app.options.vanilla && Windowed(app.options) &&
+                                 !app.options.offscreen && !lock_dir.empty();
+    const bool stale_boot_lock =
+        track_boot_lock && std::filesystem::exists(app.boot_lock_path, lock_ec);
+    app.safe_mode_active = app.options.safe_mode || stale_boot_lock;
+    if (app.safe_mode_active)
+    {
+        if (stale_boot_lock && !app.options.safe_mode)
+        {
+            core::Log::Warn("game",
+                            "previous startup did not complete cleanly ({}); entering safe mode "
+                            "without modifying saved config",
+                            app.boot_lock_path.string());
+        }
+        else
+        {
+            core::Log::Warn("game",
+                            "safe mode enabled; using conservative renderer defaults without "
+                            "modifying saved config");
+        }
+        app.settings.present_shader = static_cast<int>(platform::OutputFilter::Bilinear);
+        app.settings.post_aa_mode = static_cast<int>(platform::PostAaMode::None);
+        app.settings.aa_mode = static_cast<int>(platform::AntiAliasMode::Off);
+        app.settings.bloom = 0;
+        app.settings.depth_of_field = 0;
+        app.settings.cinematic_vignette = 0;
+        app.settings.texture_scale = static_cast<int>(platform::TextureScale::Off);
+        app.settings.internal_res = kInternalRes1x;
+        app.settings.display_effect = static_cast<int>(platform::DisplayEffect::None);
+    }
+    if (track_boot_lock)
+    {
+        std::error_code write_ec;
+        std::filesystem::create_directories(lock_dir, write_ec);
+        constexpr std::string_view kBootLockPayload = "boot\n";
+        (void)core::WriteFileAtomic(
+            app.boot_lock_path, std::span<const std::uint8_t>(
+                                    reinterpret_cast<const std::uint8_t*>(kBootLockPayload.data()),
+                                    kBootLockPayload.size()));
+    }
+}
+
 static void LoadLaunchSettings(Session& app, const runtime::Game& game,
                                const std::filesystem::path& exe_dir,
                                const std::filesystem::path& settings_dir)
@@ -1683,6 +1731,7 @@ static void LoadLaunchSettings(Session& app, const runtime::Game& game,
             ApplyReplayHeader(header, app.options, app.settings);
         }
     }
+    ConfigureBootLockAndSafeMode(app, exe_dir, settings_dir);
     app.launch_overrides.launch = app.settings;
     ConfigureLogging(app, exe_dir, settings_dir);
     if (!app.script.replay_rules.empty())

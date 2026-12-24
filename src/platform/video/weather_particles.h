@@ -170,4 +170,14 @@ std::size_t FillParticleLights(RenderDynamicLight* out, std::size_t capacity,
                                float logical_view_w = 0.0F) noexcept;
 [[nodiscard]] bool HasActiveParticleLights() noexcept;
 
+// Coalesces multiple weather particle queries/updates on the calling thread into one lock acquire.
+class ScopedWeatherLock final
+{
+public:
+    ScopedWeatherLock() noexcept;
+    ~ScopedWeatherLock() noexcept;
+    ScopedWeatherLock(const ScopedWeatherLock&) = delete;
+    ScopedWeatherLock& operator=(const ScopedWeatherLock&) = delete;
+};
+
 } // namespace platform

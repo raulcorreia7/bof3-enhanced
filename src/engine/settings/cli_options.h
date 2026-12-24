@@ -85,6 +85,7 @@ struct Options
     bool unthrottled = false;
     bool fast_cd_load = false;
     bool vanilla = false;
+    bool safe_mode = false;
     bool dev_mode = false;
     unsigned turbo = 0;
     std::string ui_open;

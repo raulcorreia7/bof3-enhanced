@@ -11,11 +11,21 @@ layout(set = 3, binding = 1) uniform PresentHdrUbo
 
 vec3 SampleSharpBilinear(PostBounds b)
 {
-    vec2 scale = max(texSize.zw / max(srcRect.zw, vec2(1.0)), vec2(1.0));
     vec2 p = b.pos - 0.5;
     vec2 fl = floor(p);
     vec2 fr = p - fl;
-    vec2 aa = clamp((fr - 0.5) * scale + 0.5, 0.0, 1.0);
+    vec2 aa;
+    // Opt-in fwidth() sub-texel AA path guarded by params.y for shimmer-free non-integer scales.
+    if (params.y > 0.5)
+    {
+        vec2 fw = max(fwidth(b.pos), vec2(1.0 / 64.0));
+        aa = clamp((fr - 0.5) / fw + 0.5, 0.0, 1.0);
+    }
+    else
+    {
+        vec2 scale = max(texSize.zw / max(srcRect.zw, vec2(1.0)), vec2(1.0));
+        aa = clamp((fr - 0.5) * scale + 0.5, 0.0, 1.0);
+    }
     return SampleClampedPos(b, fl + 0.5 + aa);
 }
 
@@ -222,24 +232,10 @@ vec3 TonemapAgx(vec3 rgb, float headroom)
     return clamp(pow(max(outset, vec3(0.0)), vec3(2.2)), 0.0, 1.0) * h;
 }
 
-// Khronos PBR Neutral tonemapper (preserves base albedo hues and rolls highlights cleanly).
+// Delegate Khronos PBR Neutral tone mapping to the shared color_space.glsl helper.
 vec3 TonemapKhronosPbrNeutral(vec3 rgb, float headroom)
 {
-    float h = max(headroom, 1.0);
-    vec3 color = max(rgb, vec3(0.0)) / h;
-    const float startCompression = 0.8 - 0.04;
-    const float desaturation = 0.15;
-    float x = min(color.r, min(color.g, color.b));
-    float offset = x < 0.08 ? (x - 6.25 * x * x) : 0.04;
-    color -= offset;
-    float peak = max3(color);
-    if (peak < startCompression)
-        return clamp(color, 0.0, 1.0) * h;
-    const float d = 1.0 - startCompression;
-    float newPeak = 1.0 - d * d / (peak + d - startCompression);
-    color *= newPeak / max(peak, 1e-6);
-    float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
-    return clamp(mix(color, vec3(newPeak), g), 0.0, 1.0) * h;
+    return tonemapKhronosPbrNeutral(rgb, headroom);
 }
 
 vec3 ApplyTonemapAndEncode(vec3 color)
