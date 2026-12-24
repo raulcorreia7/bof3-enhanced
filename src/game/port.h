@@ -32,6 +32,7 @@ extern "C"
     void Port_OnFrameBoundary(void);
     void Port_SetResumeSite(uint8_t site);
     int Port_ActivateOverlay(uint32_t load_arg, uint32_t first_word, uint32_t bytes_left);
+    int Port_FastEmiArchiveLoad(uint32_t emi_id);
     int Port_ViewportLeft(void);
     int Port_ViewportRight(void);
     int Port_RingInset(int inset);
@@ -72,6 +73,7 @@ extern "C"
 #define HOOK_SCRIPT_OPCODE(ctx, op) Port_HookScriptOpcode((void*)(ctx), (int)(op))
 #define HOOK_EMI_LOAD_ENTRY(load_arg, first_word, sz)                                              \
     Port_ActivateOverlay((uint32_t)(load_arg), (uint32_t)(first_word), (uint32_t)(sz))
+#define HOOK_EMI_ARCHIVE_LOAD(emi_id) Port_FastEmiArchiveLoad((uint32_t)(emi_id))
 #if defined(DECOMP_FEATURE_WIDESCREEN) && DECOMP_FEATURE_WIDESCREEN
   #include "field_camera.h"
   #define HOOK_FIELD_CAMERA(tick, id, mode, cam, dx, dy, dz)                                       \

@@ -564,7 +564,10 @@ void OnOverlaySettingsChanged(Session& app)
     {
         app.asset_cache->SetEnabled(perf.asset_cache);
     }
-    app.rewind.SetAllowAsyncCompress(!PerfRuntimePolicy::IsDeterministicMode(app.options));
+    const bool deterministic = PerfRuntimePolicy::IsDeterministicMode(app.options);
+    psx::SetAssetCacheEnabled(perf.asset_cache);
+    psx::SetDeterministicMode(deterministic);
+    app.rewind.SetAllowAsyncCompress(!deterministic);
     app.cheats.SetHardcoreLocked(locked);
     if (app.game != nullptr && app.game->dev_room.set_enabled != nullptr)
     {
@@ -637,6 +640,10 @@ ReloadOutcome ReloadModsTarget(Session& app)
         return {false, "mods reload blocked in vanilla or hardcore mode"};
     }
     const auto [ok, message] = ReloadSessionScriptMods(app);
+    if (ok)
+    {
+        psx::BumpDiscAssetEpoch();
+    }
     return {ok, message};
 }
 
@@ -2127,6 +2134,9 @@ bool PrepareToRun(Session& app, psx::IDiscSource& disc)
     }
     BeginCrashBackupSession(app);
     psx::SetFastCdLoad(EffectiveFastCdLoad(app.options, app.settings));
+    const PerfRuntimePolicy perf = PerfRuntimePolicy::Resolve(app.options, app.settings);
+    psx::SetAssetCacheEnabled(perf.asset_cache);
+    psx::SetDeterministicMode(PerfRuntimePolicy::IsDeterministicMode(app.options));
     const platform::HostHardwareInfo hw = platform::ProbeHostHardware();
     platform::SetTextureScaleCacheBudgetBytes(
         RecommendedTextureScaleCacheBudgetBytes(hw.system_ram_mib));

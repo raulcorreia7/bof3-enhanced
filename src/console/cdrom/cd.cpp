@@ -249,11 +249,17 @@ void CdDrive::Reset()
     XaDecoder* saved_xa = m_xa;
     IEventSink* const saved_sink = m_event_sink;
     const bool saved_fast = m_fast_load;
+    const bool saved_asset_cache = m_asset_cache_enabled;
+    const bool saved_deterministic = m_deterministic_mode;
+    const std::uint64_t saved_epoch = m_disc_asset_epoch;
     *this = CdDrive{};
     m_source = saved_source;
     m_xa = saved_xa;
     m_event_sink = saved_sink;
     m_fast_load = saved_fast;
+    m_asset_cache_enabled = saved_asset_cache;
+    m_deterministic_mode = saved_deterministic;
+    m_disc_asset_epoch = saved_epoch;
     CD_debug = 0;
     SyncToPsyqGlobals();
 }
@@ -323,6 +329,7 @@ std::uint8_t CdDrive::BuildStatusByte() const noexcept
 void CdDrive::AttachDisc(IDiscSource& source)
 {
     Reset();
+    ++m_disc_asset_epoch;
     m_source = &source;
     m_motor = true;
     m_last_speed_2x = true;
@@ -1162,10 +1169,7 @@ void DeliverCdSectors()
 {
     CdDrive& drive = ActiveCd();
     drive.SyncFromPsyqGlobals();
-    const std::size_t fast_cap =
-        (drive.FastLoadEnabled() && ActiveConsole()->events.PendingVBlanks() <= 1)
-            ? CdDrive::kFastLoadSectorsPerFrame
-            : 0U;
+    const std::size_t fast_cap = drive.FastLoadEnabled() ? CdDrive::kFastLoadSectorsPerFrame : 0U;
     drive.DeliverSectors(fast_cap, ActiveConsole()->events.IsPal());
     drive.SyncToPsyqGlobals();
 }
@@ -1178,6 +1182,36 @@ void SetFastCdLoad(bool enabled)
 bool IsFastCdLoadEnabled()
 {
     return ActiveCd().FastLoadEnabled();
+}
+
+void SetAssetCacheEnabled(bool enabled)
+{
+    ActiveCd().SetAssetCacheEnabled(enabled);
+}
+
+bool IsAssetCacheEnabled() noexcept
+{
+    return HasActiveConsole() && ActiveCd().AssetCacheEnabled();
+}
+
+void SetDeterministicMode(bool enabled)
+{
+    ActiveCd().SetDeterministicMode(enabled);
+}
+
+bool IsDeterministicMode() noexcept
+{
+    return HasActiveConsole() && ActiveCd().DeterministicMode();
+}
+
+void BumpDiscAssetEpoch()
+{
+    ActiveCd().BumpDiscAssetEpoch();
+}
+
+std::uint64_t DiscAssetEpoch() noexcept
+{
+    return HasActiveConsole() ? ActiveCd().DiscAssetEpoch() : 0ULL;
 }
 
 bool CdDrive::IsDataLoading() const noexcept
