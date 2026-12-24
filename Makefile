@@ -26,7 +26,7 @@ KACL ?= $(if $(shell command -v kacl-cli 2>/dev/null),kacl-cli,uvx --quiet --fro
 WASM_WEB_IMAGE ?= bof3-enhanced-web:local
 
 .DEFAULT_GOAL := help
-.PHONY: help doctor setup sync presets decomp-bump dev build release debug test-dev classic test-classic headers tests pgo package deploy android android-test bof3-classic-psx wasm-dev wasm-release test-wasm wasm-web-image changelog release-check release-notes release-prepare run run-dev test test-asan test-rpi3 test-steamdeck slice sim balance-sim soak bench format format-check check-luau check-boundaries lint check-fast check clean distclean distclean-all
+.PHONY: help doctor setup sync presets decomp-bump dev build release debug test-dev classic test-classic headers tests pgo package deploy android android-test bof3-classic-psx wasm-dev wasm-release test-wasm wasm-web-image changelog release-check release-notes release-prepare run run-dev test test-asan test-rpi3 test-steamdeck slice sim balance-sim balance-sim-report soak bench format format-check check-luau check-boundaries lint check-fast check clean distclean distclean-all
 
 ##@ Start
 help: ## Show available targets.
@@ -164,6 +164,9 @@ balance-sim: ## Build and run the opt-in C++23 data-driven balance simulator.
 	cmake --preset $(PRESET) -B build/balance-sim-build -DBOF3_GAME=OFF -DBOF3_BALANCE_SIM=ON $(CMAKE_ARGS)
 	cmake --build build/balance-sim-build --target bof3-balance-sim -j $(JOBS)
 	build/balance-sim-build/bin/bof3-balance-sim --config tools/balance_sim/config.toml --out build/balance-sim $(BALANCE_SIM_ARGS)
+
+balance-sim-report: balance-sim ## Run balance-sim and generate interactive Plotly dashboard and SVGs.
+	uv run tools/balance_sim/analyze.py --in build/balance-sim --out build/balance-sim
 
 soak: build ## Run headless random-input soak test (DISC, SEED=1, FRAMES=6000).
 	$(PYTHON) tools/simulate.py --soak-seeds $(or $(SEED),1)..$(or $(SEED),1) --soak-frames $(or $(FRAMES),6000) --binary $(GAME_BIN) $(if $(DISC),--disc "$(DISC)") --out $(BUILD_DIR)/observe/soak
