@@ -639,7 +639,9 @@ void CheckDiscSentence()
 void CheckSearchOrder()
 {
     Options options;
-    const Settings settings{.disc = "/configured", .internal_res = 3};
+    Settings settings;
+    settings.disc = "/configured";
+    settings.internal_res = 3;
     const std::vector<fs::path> want = {"/exe", "/cwd", "/configured"};
     CHECK(DiscCandidates(settings, "/exe", "/cwd") == want);
 

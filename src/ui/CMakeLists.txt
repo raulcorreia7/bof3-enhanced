@@ -107,6 +107,7 @@ target_sources(
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
             screens/text_layer.h
+            menu/menu_contracts.h
             menu/setting_row.h
             menu/ui_registry.h
             screens/console.h
