@@ -31,6 +31,13 @@ struct BattleHealth
     std::uint32_t maximum = 0;
 };
 
+struct SceneState
+{
+    std::int32_t scenario_id = 0;
+    bool has_position = false;
+    bool has_battle = false;
+};
+
 inline constexpr int kTitleSettingsArtW = 128;
 inline constexpr int kTitleSettingsArtH = 16;
 
@@ -150,6 +157,7 @@ struct Game
     bool (*loading_title)() = nullptr;
     bool (*is_loading_transition)() = nullptr;
     BattleHealth (*read_battle_health)() = nullptr;
+    SceneState (*read_scene_state)() = nullptr;
     // Return the permitted byte range within a verified disc file.
     bool (*resolve_asset)(std::string_view path, std::size_t entry,
                           std::span<const std::uint8_t> archive, std::uint32_t& offset,

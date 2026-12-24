@@ -521,13 +521,42 @@ void PresentToSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain,
     RenderSwapchainOverlay(cmd, swapchain);
 }
 
+void SyncDisplayFromCanonicalVram(GPUContext& gpu)
+{
+    if (HasDisplayTarget() && gpu.targets.vram_1x)
+    {
+        const SDL_Rect full{0, 0, kVRAMWidth, kVRAMHeight};
+        const SDL_Rect scaled_full = ScaleRect(full, ActiveRenderScale());
+        BlitTexture(gpu.targets.vram_1x.Get(), full, gpu.targets.display_nx.Get(), scaled_full,
+                    false);
+        gpu.targets.msaa_dirty_rect = scaled_full;
+        gpu.targets.msaa_needs_resolve = false;
+    }
+    if (gpu.targets.wide_target)
+    {
+        SyncVRAMDisplayBuffersToWide();
+    }
+    ClearLightPages();
+    gpu.present.scene_fade = 1.0F;
+    gpu.present.scene_fade_valid = false;
+    gpu.motion_state.motion.tracking = false;
+    gpu.motion_state.motion.rendering = false;
+}
+
 void ReplaySkippedHostFrame()
 {
     auto& gpu = ActiveGPU();
     auto& skip = gpu.motion_state.host_skip;
-    const std::size_t disp_page = DisplayPageIndex(gpu.disp_y);
-    if (!skip.IsPageDirty(disp_page))
+    if (!skip.HasAnyDirtyPage())
     {
+        return;
+    }
+    constexpr unsigned kMaxReplaySkippedFrames = 2U;
+    if (!gpu.motion_state.frame_replay.CanReplay() ||
+        skip.skipped_display_frames > kMaxReplaySkippedFrames)
+    {
+        SyncDisplayFromCanonicalVram(gpu);
+        skip.ClearDirty();
         return;
     }
     const HostSkipMode saved_mode = skip.mode;
