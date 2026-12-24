@@ -1336,6 +1336,7 @@ struct HostSkipState
     HostSkipMode mode = HostSkipMode::RenderLive;
     SkippedPageState dirty_pages = SkippedPageState::Clean;
     unsigned readback_guard_frames = 0U;
+    unsigned skipped_display_frames = 0U;
 
     [[nodiscard]] constexpr bool IsSkipping() const noexcept
     {
@@ -1389,7 +1390,11 @@ struct HostSkipState
         }
     }
 
-    constexpr void ClearDirty() noexcept { dirty_pages = SkippedPageState::Clean; }
+    constexpr void ClearDirty() noexcept
+    {
+        dirty_pages = SkippedPageState::Clean;
+        skipped_display_frames = 0U;
+    }
 };
 
 struct GPUMotionState

@@ -2890,6 +2890,14 @@ bool HostPresentSkipEnabled() noexcept
     return ActiveGPU().motion_state.host_skip.IsSkipping();
 }
 
+bool ShouldSuppressWidescreenBackdrop() noexcept
+{
+    const auto& gpu = ActiveGPU();
+    constexpr float kFadeSuppressThreshold = 0.05F;
+    return !gpu.disp_on || gpu.display_rgb24 ||
+           (gpu.present.scene_fade_valid && gpu.present.scene_fade <= kFadeSuppressThreshold);
+}
+
 double DisplayRefreshHz() noexcept
 {
     return DetectDisplayRefreshHz();
@@ -3361,7 +3369,11 @@ void CSDL3Video::DisplayArea(unsigned int x, unsigned int y)
     ActiveGPU().motion_state.frame_replay.BeginDisplayFrame();
     ActiveGPU().motion_state.replay_dirty = false;
     auto& skip = ActiveGPU().motion_state.host_skip;
-    if (!skip.IsSkipping() && skip.readback_guard_frames > 0U)
+    if (skip.IsSkipping())
+    {
+        ++skip.skipped_display_frames;
+    }
+    else if (skip.readback_guard_frames > 0U)
     {
         --skip.readback_guard_frames;
     }
@@ -3511,6 +3523,7 @@ int CSDL3Video::PushPrim(const std::uint32_t* packets, int max_len)
             PrimCommand{.anchor_y = owner.anchor_y,
                         .anchored = owner.anchored,
                         .raised = owner.raised,
+                        .battle_role = owner.battle_role,
                         .offset = owner.offset,
                         .item_key = item_key},
             std::span(packets, static_cast<std::size_t>(std::min(consumed, max_len))));

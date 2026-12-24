@@ -2335,17 +2335,12 @@ extern "C"
             return;
         }
         auto& gpu = ActiveGPU();
-        if (CanSkipVisibleHostDraw(gpu, area))
-        {
-            gpu.motion_state.host_skip.MarkRectDirty(area);
-            return;
-        }
+        const bool skip_host = CanSkipVisibleHostDraw(gpu, area);
         const std::uint8_t r5 = To15BitChannel(r);
         const std::uint8_t g5 = To15BitChannel(g);
         const std::uint8_t b5 = To15BitChannel(b);
-        FillTargetRect(ActiveGPU().targets.vram_1x.Get(), kVRAMWidth, kVRAMHeight, area, r5, g5,
-                       b5);
-        if (ActiveGPU().targets.rgb24_shadow_valid)
+        FillTargetRect(gpu.targets.vram_1x.Get(), kVRAMWidth, kVRAMHeight, area, r5, g5, b5);
+        if (gpu.targets.rgb24_shadow_valid)
         {
             constexpr unsigned kShiftG = 5U;
             constexpr unsigned kShiftB = 10U;
@@ -2358,6 +2353,11 @@ extern "C"
         }
         MarkVRAMDirty(area);
         ResetHwBlendDepth(area);
+        if (skip_host)
+        {
+            gpu.motion_state.host_skip.MarkRectDirty(area);
+            return;
+        }
         ClearScaledTargets(area, r5, g5, b5);
         BeginFieldPage(area, r5, g5, b5);
         ResetClearedOverlayPages(area);

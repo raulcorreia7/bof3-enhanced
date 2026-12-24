@@ -16,15 +16,12 @@ namespace ui
 namespace
 {
 constexpr float kMinGapWidthPx = 1.0F;
-constexpr float kSeamWidthPx = 1.0F;
 constexpr float kGapGradientAlphaTop = 0.88F;
 constexpr float kGapGradientAlphaBottom = 0.96F;
 constexpr float kGapTileAlpha = 0.28F;
-constexpr float kSeamAlpha = 0.42F;
 constexpr float kBannerAlpha = 0.28F;
 constexpr ui::Color4 kAzureTop{0.035F, 0.055F, 0.095F, 1.0F};
 constexpr ui::Color4 kAzureBottom{0.016F, 0.026F, 0.048F, 1.0F};
-constexpr ui::Color4 kBrassSeam{0.780F, 0.650F, 0.390F, 1.0F};
 
 void DrawTiledSkinPanel(const Canvas& canvas, const core::Rect& gap, const UITheme& theme,
                         float alpha)
@@ -56,7 +53,7 @@ void DrawTiledSkinPanel(const Canvas& canvas, const core::Rect& gap, const UIThe
     }
 }
 
-void DrawGapPanel(const Canvas& canvas, const core::Rect& gap, float seam_x, const UITheme& theme,
+void DrawGapPanel(const Canvas& canvas, const core::Rect& gap, const UITheme& theme,
                   const UITextureBank* textures, float alpha)
 {
     if (gap.W() < kMinGapWidthPx || gap.H() < kMinGapWidthPx)
@@ -78,9 +75,6 @@ void DrawGapPanel(const Canvas& canvas, const core::Rect& gap, float seam_x, con
         (void)textures->DrawSprite(canvas, theme.sprite_overrides->banner, gap, ImageFit::Cover,
                                    tint);
     }
-    const ui::Color4 seam_col = theme.game_skin ? kBrassSeam : theme.accent;
-    const core::Rect seam{seam_x, gap.y0, seam_x + kSeamWidthPx, gap.y1};
-    canvas.Fill(seam, ui::Color(seam_col, kSeamAlpha * alpha), 0.0F);
     canvas.Note(ProbeKind::Region, "widescreen_gap", gap);
 }
 } // namespace
@@ -112,13 +106,12 @@ void DrawWidescreenGapFrame(const Canvas& canvas, const UIFrame& frame, const UI
     if (left_w >= kMinGapWidthPx)
     {
         const core::Rect left_gap{0.0F, 0.0F, frame.game.x0, frame.size.y};
-        DrawGapPanel(canvas, left_gap, frame.game.x0 - kSeamWidthPx, theme, textures,
-                     clamped_alpha);
+        DrawGapPanel(canvas, left_gap, theme, textures, clamped_alpha);
     }
     if (right_w >= kMinGapWidthPx)
     {
         const core::Rect right_gap{frame.game.x1, 0.0F, frame.size.x, frame.size.y};
-        DrawGapPanel(canvas, right_gap, frame.game.x1, theme, textures, clamped_alpha);
+        DrawGapPanel(canvas, right_gap, theme, textures, clamped_alpha);
     }
 }
 
