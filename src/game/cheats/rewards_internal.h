@@ -184,7 +184,6 @@ extern RewardsQueueEnemySpawnFn s_queue_enemy_spawn_fn;
 extern RewardsRebuildStatsFn s_rebuild_stats_fn;
 extern RewardsSpellCritVisualFn s_spell_crit_voice_fn;
 extern RewardsSpellCritVisualFn s_spell_crit_flash_fn;
-extern RewardsSpellCritVisualFn s_spell_crit_visual_fn;
 extern RewardsGameLoadedFn s_game_loaded_fn;
 extern ActiveCombatAction s_active_action;
 extern int s_battle_difficulty_pct;

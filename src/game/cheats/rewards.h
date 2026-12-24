@@ -173,7 +173,6 @@ extern "C"
     typedef void (*RewardsGameLoadedFn)(void);
     void Rewards_SetSpellCritVoiceFn(RewardsSpellCritVisualFn fn);
     void Rewards_SetSpellCritFlashFn(RewardsSpellCritVisualFn fn);
-    void Rewards_SetSpellCritVisualFn(RewardsSpellCritVisualFn fn);
     void Rewards_SetGameLoadedFn(RewardsGameLoadedFn fn);
     void Rewards_ResetRuntime(void);
     bool Rewards_ConsumeLastSpellCrit(void);

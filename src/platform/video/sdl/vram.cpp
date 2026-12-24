@@ -1340,6 +1340,7 @@ void ResetTargetsBeforeWideAlloc()
         return;
     }
     NotifyGPURebuild();
+    WaitGPUIdle();
     ReleaseWideTargets();
     if (CanDropDisplayTargetsForWide())
     {
@@ -1585,6 +1586,7 @@ void ApplyPendingInternalRes()
         ResolveAllActiveMsaaTargets(cmd);
     }
     NotifyGPURebuild();
+    WaitGPUIdle();
     // The guest VRAM only contains the center 320 columns. Keep both display pages
     // until the new render target owns the frozen scene, including the margins.
     auto& gpu = ActiveGPU();

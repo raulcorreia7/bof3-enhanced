@@ -56,7 +56,6 @@ RewardsQueueEnemySpawnFn s_queue_enemy_spawn_fn = nullptr;
 RewardsRebuildStatsFn s_rebuild_stats_fn = nullptr;
 RewardsSpellCritVisualFn s_spell_crit_voice_fn = nullptr;
 RewardsSpellCritVisualFn s_spell_crit_flash_fn = nullptr;
-RewardsSpellCritVisualFn s_spell_crit_visual_fn = nullptr;
 RewardsGameLoadedFn s_game_loaded_fn = nullptr;
 ActiveCombatAction s_active_action{};
 int s_battle_difficulty_pct = sc::kPercent;
@@ -344,11 +343,6 @@ void Rewards_SetSpellCritVoiceFn(RewardsSpellCritVisualFn fn)
 void Rewards_SetSpellCritFlashFn(RewardsSpellCritVisualFn fn)
 {
     s_spell_crit_flash_fn = fn;
-}
-
-void Rewards_SetSpellCritVisualFn(RewardsSpellCritVisualFn fn)
-{
-    s_spell_crit_visual_fn = fn;
 }
 
 void Rewards_SetGameLoadedFn(RewardsGameLoadedFn fn)

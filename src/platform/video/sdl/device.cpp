@@ -2372,6 +2372,7 @@ void SetWidescreenExtraCols(int extra_cols)
     if (ActiveGPU().res.device && (ActiveGPU().targets.wide_target || ActiveGPU().targets.wide_dst))
     {
         NotifyGPURebuild();
+        WaitGPUIdle();
         ReleaseWideTargets();
     }
     psx::SetWidescreenHostExtraCols(render_extra);

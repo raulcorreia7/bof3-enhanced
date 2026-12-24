@@ -233,16 +233,41 @@ void yoshikawaBattleRevealPalette(bool isParty, bool isBoss, float styleLvl, ino
     }
 }
 
+const int kSpellElemFire = 1;
+const int kSpellElemFrost = 2;
+const int kSpellElemThunder = 3;
+const int kSpellElemWind = 4;
+const int kSpellElemEarth = 5;
+const int kSpellElemHoly = 6;
+
 vec2 yoshikawaSpellPrismOffset(int retailElem, vec2 p, float t)
 {
-    if (retailElem == 1)
-        return vec2(sin(p.y * 0.55 - t * 3.8) * 1.15, -0.55); // Fire heat-haze
-    if (retailElem == 3)
-        return vec2(sin(p.y * 1.15 + t * 6.5) * 1.0, 0.0); // Thunder/Psionic micro-shear
-    if (retailElem == 4)
-        return vec2(cos(p.y * 0.35 - t * 4.2), sin(p.x * 0.25 - t * 3.4)) * 0.90; // Wind slipstream
-    if (retailElem == 5)
-        return vec2(0.0, sin(p.x * 0.40 + t * 3.2) * 0.85); // Earth seismic ripple
+    const float kFireFreqY = 0.55;
+    const float kFireSpeed = 3.8;
+    const float kFireAmpX = 1.15;
+    const float kFireRiseY = -0.55;
+    const float kThunderFreqY = 1.15;
+    const float kThunderSpeed = 6.5;
+    const float kThunderAmpX = 1.00;
+    const float kWindFreqY = 0.35;
+    const float kWindFreqX = 0.25;
+    const float kWindSpeedY = 4.2;
+    const float kWindSpeedX = 3.4;
+    const float kWindAmp = 0.90;
+    const float kEarthFreqX = 0.40;
+    const float kEarthSpeed = 3.2;
+    const float kEarthAmpY = 0.85;
+
+    if (retailElem == kSpellElemFire)
+        return vec2(sin(p.y * kFireFreqY - t * kFireSpeed) * kFireAmpX, kFireRiseY);
+    if (retailElem == kSpellElemThunder)
+        return vec2(sin(p.y * kThunderFreqY + t * kThunderSpeed) * kThunderAmpX, 0.0);
+    if (retailElem == kSpellElemWind)
+        return vec2(cos(p.y * kWindFreqY - t * kWindSpeedY),
+                    sin(p.x * kWindFreqX - t * kWindSpeedX)) *
+               kWindAmp;
+    if (retailElem == kSpellElemEarth)
+        return vec2(0.0, sin(p.x * kEarthFreqX + t * kEarthSpeed) * kEarthAmpY);
     return vec2(0.0);
 }
 

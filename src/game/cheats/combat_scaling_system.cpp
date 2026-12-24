@@ -808,10 +808,6 @@ static double EvalSpellCritMult(sc::AbilityScaleCategory category, sc::AbilitySt
             {
                 s_spell_crit_flash_fn(actor);
             }
-            else if (s_spell_crit_voice_fn == nullptr && s_spell_crit_visual_fn != nullptr)
-            {
-                s_spell_crit_visual_fn(actor);
-            }
         }
         return static_cast<double>(
                    sc::GetScaleCurveProfile(ActiveScaleCurve()).spell_crit_dmg_pct) /

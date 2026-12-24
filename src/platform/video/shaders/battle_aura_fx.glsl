@@ -165,20 +165,33 @@ vec3 evalModernBattleArenaFx(vec2 p, vec3 litLin, vec4 material, bool ground, bo
 vec3 evalElementalSpellPrism(vec2 p, vec3 baseSrgb, vec3 litLin, vec4 material, int retailElem,
                              float t, vec2 maskToSrc, vec2 invSceneSize, bool hdrActive)
 {
+    const float kMinDispSq = 0.01;
+    const float kMinSurfaceAlpha = 0.10;
+    const float kRefractionMix = 0.35;
+    const float kFrostPrismOffsetX = 0.85;
+    const float kFrostPrismMix = 0.32;
+    const float kCoronaBase = 0.75;
+    const float kCoronaAmp = 0.25;
+    const float kCoronaSpeed = 2.9;
+    const float kCoronaSpatialFreq = 0.35;
+    const float kCoronaGain = 0.038;
+    const float kHolyCoronaGain = 0.048;
+    const float kHighlightCap = 0.95;
+
     vec2 disp = yoshikawaSpellPrismOffset(retailElem, p, t);
-    if (dot(disp, disp) > 0.01 && surface(p + disp).a >= 0.1)
+    if (dot(disp, disp) > kMinDispSq && surface(p + disp).a >= kMinSurfaceAlpha)
     {
         vec2 duv = clamp(srcRect.xy + (p + disp) * maskToSrc, srcRect.xy + vec2(0.5),
                          srcRect.xy + srcRect.zw - vec2(0.5)) *
                    invSceneSize;
         vec3 dCol = textureLod(scene, duv, 0.0).rgb;
         vec3 dLin = hdrActive ? pow(max(dCol, vec3(0.0)), vec3(2.2)) : srgbToLinear(dCol);
-        return mix(litLin, dLin, 0.35);
+        return mix(litLin, dLin, kRefractionMix);
     }
-    if (retailElem == 2)
+    if (retailElem == kSpellElemFrost)
     {
-        vec2 off = vec2(0.85, 0.0);
-        if (surface(p + off).a >= 0.1 && surface(p - off).a >= 0.1)
+        vec2 off = vec2(kFrostPrismOffsetX, 0.0);
+        if (surface(p + off).a >= kMinSurfaceAlpha && surface(p - off).a >= kMinSurfaceAlpha)
         {
             vec2 uvR = clamp(srcRect.xy + (p + off) * maskToSrc, srcRect.xy + vec2(0.5),
                              srcRect.xy + srcRect.zw - vec2(0.5)) *
@@ -189,12 +202,13 @@ vec3 evalElementalSpellPrism(vec2 p, vec3 baseSrgb, vec3 litLin, vec4 material, 
             vec3 prism = vec3(textureLod(scene, uvR, 0.0).r, baseSrgb.g,
                               textureLod(scene, uvB, 0.0).b);
             vec3 pLin = hdrActive ? pow(max(prism, vec3(0.0)), vec3(2.2)) : srgbToLinear(prism);
-            return mix(litLin, pLin, 0.32);
+            return mix(litLin, pLin, kFrostPrismMix);
         }
         return litLin;
     }
-    float corona = 0.75 + 0.25 * sin(t * 2.9 + (p.x - p.y) * 0.35);
-    return litLin + (1.0 - min(litLin, vec3(0.95))) * material.rgb * (0.038 * corona);
+    float corona = kCoronaBase + kCoronaAmp * sin(t * kCoronaSpeed + (p.x - p.y) * kCoronaSpatialFreq);
+    float gain = (retailElem == kSpellElemHoly) ? kHolyCoronaGain : kCoronaGain;
+    return litLin + (1.0 - min(litLin, vec3(kHighlightCap))) * material.rgb * (gain * corona);
 }
 
 vec3 evalSacredCrestAndTwinBeams(vec2 p, vec3 litLin, bool ground, bool actor, bool muted,
