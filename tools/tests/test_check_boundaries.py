@@ -33,7 +33,9 @@ class BoundaryStructureTests(unittest.TestCase):
             ("frontend", "src/platform/"),
             ("platform_api", "src/platform/api/"),
         ]
-        self.assertEqual(check_boundaries.layer("src/engine/settings/options.h", layers), "settings")
+        self.assertEqual(
+            check_boundaries.layer("src/engine/settings/options.h", layers), "settings"
+        )
         self.assertEqual(check_boundaries.layer("src/engine/worker.h", layers), "engine")
         self.assertEqual(
             check_boundaries.layer("src/platform/api/video_types.h", layers), "platform_api"

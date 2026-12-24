@@ -58,6 +58,8 @@ constexpr float kCastPowerScale = 100.0F;
 constexpr uint8_t kSevereAbilityPower = 80U;
 constexpr float kSuperComboBaseIntensity = 0.45F;
 constexpr float kSuperComboStepIntensity = 0.08F;
+constexpr uint8_t kAbilityTypeMask = 0x03U;
+constexpr uint8_t kBattleActorCastMode = 7U;
 constexpr float kEnemyHealIntensity = 0.8F;
 constexpr float kTurnRegenHealIntensity = 0.6F;
 
@@ -73,6 +75,9 @@ int s_boss_roar_emitted = 0;
 int s_last_level_char = -1;
 int s_last_level_val = -1;
 int s_super_combo_hits = 0;
+int s_early_cast_round = -1;
+int s_early_cast_actor = -1;
+int s_early_cast_action_id = -1;
 
 float ClampIntensity(float value, float min_val)
 {
@@ -778,6 +783,23 @@ void EmitBossRoar()
     Bof3FeedbackPush(FB_CUE_BOSS_ROAR, FB_CAT_COMBAT, 1.0F);
 }
 
+void PushAbilityCastFeedback(int caster, int target, int ability_id, uint16_t cue)
+{
+    float cast_intensity = 1.0F;
+    const auto style =
+        static_cast<uint8_t>(ClassifyAbilityStyle(ability_id, cast_intensity) | BossFlag());
+    Bof3FeedbackEvent ev{};
+    ev.cue = cue;
+    ev.category = FB_CAT_COMBAT;
+    ev.style = style;
+    ev.intensity = cast_intensity;
+    ev.actor_slot = caster >= 0 ? static_cast<uint8_t>(caster) : kNoActorSlot;
+    ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
+    FillEventCoords(ev, target, caster);
+    FillAbilityMetadata(ability_id, ev);
+    Bof3FeedbackPushRich(&ev);
+}
+
 void HandleAbilityUse(va_list context)
 {
     const int caster = va_arg(context, int);
@@ -787,28 +809,25 @@ void HandleAbilityUse(va_list context)
     {
         return;
     }
+    const bool already_emitted_early =
+        (s_early_cast_round == static_cast<int>(g_Battle.round) && s_early_cast_actor == caster &&
+         s_early_cast_action_id == ability_id);
+    const bool is_assist = ability_id >= 0 && ability_id < ABILITY_COUNT &&
+                           (g_Abilities[ability_id].type & kAbilityTypeMask) == ABILITY_TYPE_ASSIST;
     if (ability_id >= 0 && ability_id < ABILITY_COUNT &&
-        (g_AbilityTraits[ability_id].mask & BATTLE_ABILITY_ATTACK_POSE) != 0)
+        (g_AbilityTraits[ability_id].mask & BATTLE_ABILITY_ATTACK_POSE) != 0 && !is_assist)
     {
-        const uint8_t type_low = g_Abilities[ability_id].type & 0x03U;
-        if (type_low != ABILITY_TYPE_ASSIST)
-        {
-            return;
-        }
+        return;
     }
-    float cast_intensity = 1.0F;
-    const auto style =
-        static_cast<uint8_t>(ClassifyAbilityStyle(ability_id, cast_intensity) | BossFlag());
-    Bof3FeedbackEvent ev{};
-    ev.cue = FB_CUE_SPELL_CAST;
-    ev.category = FB_CAT_COMBAT;
-    ev.style = style;
-    ev.intensity = cast_intensity;
-    ev.actor_slot = caster >= 0 ? static_cast<uint8_t>(caster) : kNoActorSlot;
-    ev.boss_flag = BossFlag() != 0U ? 1U : 0U;
-    FillEventCoords(ev, target, caster);
-    FillAbilityMetadata(ability_id, ev);
-    Bof3FeedbackPushRich(&ev);
+    if (already_emitted_early)
+    {
+        if (is_assist)
+        {
+            PushAbilityCastFeedback(caster, target, ability_id, FB_CUE_SPELL_IMPACT);
+        }
+        return;
+    }
+    PushAbilityCastFeedback(caster, target, ability_id, FB_CUE_SPELL_CAST);
 }
 
 void HandleEscapeResult(va_list context)
@@ -857,6 +876,49 @@ void Bof3FeedbackBattleReset(void)
     s_last_level_char = -1;
     s_last_level_val = -1;
     s_super_combo_hits = 0;
+    s_early_cast_round = -1;
+    s_early_cast_actor = -1;
+    s_early_cast_action_id = -1;
+}
+
+void Bof3FeedbackBattlePollEarlyCast(void)
+{
+    if (g_GameMode != GAME_MODE_BATTLE || g_Battle.phase.mode != BATTLE_MODE_TURNS ||
+        g_Battle.action_type != BATTLE_ACTION_ABILITY)
+    {
+        s_early_cast_actor = -1;
+        s_early_cast_action_id = -1;
+        return;
+    }
+    const int ability_id = static_cast<int>(g_Battle.action_id);
+    if (ability_id <= 0 || ability_id >= ABILITY_COUNT)
+    {
+        return;
+    }
+    const int caster = static_cast<int>(g_Battle.active_battler);
+    const bool party_casting = (caster >= 0 && caster < kPartyMemberCount &&
+                                g_Game.members[caster].header.mode == kBattleActorCastMode);
+    if ((g_Battle.flags & BATTLE_STATE_EFFECT_LOADING) == 0U && !party_casting)
+    {
+        return;
+    }
+    const int round = static_cast<int>(g_Battle.round);
+    if (s_early_cast_round == round && s_early_cast_actor == caster &&
+        s_early_cast_action_id == ability_id)
+    {
+        return;
+    }
+    const uint8_t type_low = g_Abilities[ability_id].type & kAbilityTypeMask;
+    if ((g_AbilityTraits[ability_id].mask & BATTLE_ABILITY_ATTACK_POSE) != 0 &&
+        type_low != ABILITY_TYPE_ASSIST)
+    {
+        return;
+    }
+    s_early_cast_round = round;
+    s_early_cast_actor = caster;
+    s_early_cast_action_id = ability_id;
+    PushAbilityCastFeedback(caster, static_cast<int>(g_Battle.target), ability_id,
+                            FB_CUE_SPELL_CAST);
 }
 
 void HandleStatusHit(int64_t value, va_list context)

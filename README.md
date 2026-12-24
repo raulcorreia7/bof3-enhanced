@@ -168,4 +168,4 @@ branch here, and publish tested artifacts to
 
 ## License
 
-MITNC-1.0; see [LICENSE](LICENSE). [NOTICE](NOTICE) lists the third-party code and its licenses.
+CC0-1.0; see [LICENSE](LICENSE). [NOTICE](NOTICE) lists the third-party code and its licenses.

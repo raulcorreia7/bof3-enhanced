@@ -79,6 +79,27 @@ Verify each overlay surface across `1280x720`, `1280x800`, `1920x1080`, and `256
 - **First-run setup and mod browser:** Confirm clean badges (`Verified`), keyboard/gamepad focus
   outlines, and readable contrast in both default and custom themes.
 
+## Per-spell visual enhancement matrix (case-by-case)
+
+Every spell family combines early cast-start anticipation (triggered the first frame casting
+begins), single synchronized impact lighting (no duplicate burst), and brief trailing dissipation
+that ends with the retail animation:
+
+| Family / examples                                   | Anticipation (before)       | Impact / core (during)                  | Trail (after)                  | Budget / notes                     |
+| --------------------------------------------------- | --------------------------- | --------------------------------------- | ------------------------------ | ---------------------------------- |
+| Fire (`Flare`, `Fireblast`, `Inferno`, `Simoon`)    | Warm amber caster embers    | `FlameCinder` + `Ember`, Fire impulse   | Short rising ash (`0.22 s`)    | `0.28-0.36 s` life, `0.30 s` light |
+| Frost (`Frost`, `Iceblast`, `Blizzard`)             | Cool cyan crystalline motes | `FrostShard` + refraction prism         | Crisp sparkle fade (`0.22 s`)  | `0.34 s` life, `0.32 s` light      |
+| Thunder (`Jolt`, `Lightning`, `Myollnir`)           | Electric cobalt arc sparks  | `ArcaneSpark`, sharp `0.16 s` flash     | Minimal spark decay (`0.22 s`) | `0.24 s` life, `0.01 s` attack     |
+| Wind (`Cyclone`, `Typhoon`, `Tempest`)              | Celadon swirling petals     | `LeafPetal` + `ShimmerGlint`, Wind glow | Soft leaf settle (`0.22 s`)    | `0.34 s` life, `0.26 s` light      |
+| Earth (`Quake`, `Rockblast`, `Sirocco`)             | Grounded amber dust motes   | `DesertSand` + `Ember`, shockwave on T3 | Fast sand drop (`0.22 s`)      | `0.32-0.34 s` life, `0.30 s` light |
+| Holy (`Kyrie`, `Valhalla`, `Sanctuary`)             | Soft gold halo motes        | `HolyMote` + warm crest beam            | Gentle mote fade (`0.22 s`)    | `0.36 s` life, `0.36 s` light      |
+| Water (`Tsunami`, aquatic breath)                   | Cerulean droplet shimmer    | Cerulean chroma emitter + soft mist     | Brief spray fade (`0.22 s`)    | Distinct from Frost cyan           |
+| Wards (`Shield`, `Protect`, `Barrier`, `Speed`)     | Focused caster aura pulse   | Foreground `LightBeam`/`StarGlimmer`    | Zero opaque wall reveal bleed  | Never dimmed by occlusion mask     |
+| Buffs (`Might`, `Focus`, `Command`)                 | Warm/focus caster pulse     | Ember/Beam accent matching stat type    | Crisp fade (`0.22 s`)          | Assist pulse fires at resolution   |
+| Heal & Revive (`Heal`, `Rejuvenate`, `Raise`)       | Calm emerald-gold glow      | `HolyMote` + `LightBeam` (soft bloom)   | Short fade (`0.22 s`)          | Passive regen uses `0.44 s` pulse  |
+| Dragon Breaths (`Flame`, `Frost`, `Kaiser`, `Aura`) | Directional charge motes    | Wide element-matched stream + impulse   | Fast trail stop (`0.22 s`)     | `0.34-0.44 s` light, no ghosting   |
+| Shadow / Psionic (`Death`, `Shadowwalk`, `Mind`)    | Violet-crimson sparks       | `ChrysmSparkle` + `ArcaneSpark`         | Subtle dim fade (`0.22 s`)     | Restrained peak brightness         |
+
 ## Visual acceptance checklist
 
 - [ ] No black borders or `4:3` snaps during gameplay turbo (`2x` to `8x`).
@@ -86,6 +107,10 @@ Verify each overlay surface across `1280x720`, `1280x800`, `1920x1080`, and `256
 - [ ] Water ripples and Voronoi caustics stay anchored to the world while panning.
 - [ ] Shoreline foam blends softly with no popping on rocks or character sprites.
 - [ ] Turn regen shows a calm rising glow with zero harsh shimmer or shockwave.
-- [ ] Spells clearly animate before (caster glow), during (impact), and after (trailing fade).
+- [ ] Spells react on the first cast frame, fire one crisp impact burst, and finish cleanly with no
+  linger.
+- [ ] Foreground buff/ward spells (`Shield`, `Speed`, etc.) stay fully opaque, and translucent
+  occlusion borders read subtly.
+- [ ] Audio and spell cast feel match retail responsiveness with no added playback delay.
 - [ ] Update toast and launcher cards show plain player-facing notes with zero SHA/hash leaks.
 - [ ] `--vanilla` matches reference PS1 output with every enhancement disabled.

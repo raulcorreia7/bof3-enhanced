@@ -558,8 +558,8 @@ GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool head
 
 void ConfigureFramesInFlight(SDL_GPUDevice* dev) noexcept
 {
-    constexpr Uint32 kTargetFramesInFlight = 3U;
-    constexpr Uint32 kFallbackFramesInFlight = 2U;
+    constexpr Uint32 kTargetFramesInFlight = 2U;
+    constexpr Uint32 kFallbackFramesInFlight = 1U;
     if (!SDL_SetGPUAllowedFramesInFlight(dev, kTargetFramesInFlight))
     {
         (void)SDL_SetGPUAllowedFramesInFlight(dev, kFallbackFramesInFlight);

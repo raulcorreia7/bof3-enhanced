@@ -173,24 +173,41 @@ void main()
     float brightBgBoost = smoothstep(0.45, 0.90, bgLuma);
     float hdrRimGain = params.w > 0.5 ? 1.08 : 1.0;
 
+    const float kOutlineFillMin = 0.50;
+    const float kOutlineFillMax = 0.62;
+    const float kOutlineBevelMin = 0.14;
+    const float kOutlineBevelMax = 0.24;
+    const float kOutlineKeylineBoost = 0.12;
+    const float kOutlineRimStrength = 0.54;
+    const float kTranslucentTintStrength = 0.30;
+    const float kTranslucentTintMix = 0.18;
+    const float kTranslucentBodyMin = 0.46;
+    const float kTranslucentBodyMax = 0.56;
+    const float kTranslucentBevelMin = 0.06;
+    const float kTranslucentBevelMax = 0.11;
+    const float kTranslucentKeylineBoost = 0.08;
+    const float kTranslucentRimStrength = 0.42;
+
     vec3 outRgb;
     if (mode == 1)
     {
         vec3 fill = mix(fillDark, fillLight, 0.24 + 0.76 * luma709(actorRgb));
-        float fillAlpha = mix(0.56, 0.70, brightBgBoost);
+        float fillAlpha = mix(kOutlineFillMin, kOutlineFillMax, brightBgBoost);
         vec3 body = mix(base.rgb, fill, fillAlpha);
-        body = mix(body, keyline, innerBevel * mix(0.32, 0.48, brightBgBoost));
-        vec3 rimBase = mix(body, keyline, brightBgBoost * 0.25);
-        outRgb = mix(rimBase, rimColor * hdrRimGain, rim * 0.88);
+        body = mix(body, keyline, innerBevel * mix(kOutlineBevelMin, kOutlineBevelMax, brightBgBoost));
+        vec3 rimBase = mix(body, keyline, brightBgBoost * kOutlineKeylineBoost);
+        outRgb = mix(rimBase, rimColor * hdrRimGain, rim * kOutlineRimStrength);
     }
     else
     {
-        vec3 spriteColor = mix(actorRgb, actorRgb * mix(vec3(1.0), fillLight, 0.35), 0.20);
-        float bodyAlpha = mix(0.56, 0.64, brightBgBoost);
+        vec3 spriteColor = mix(actorRgb, actorRgb * mix(vec3(1.0), fillLight, kTranslucentTintStrength),
+                               kTranslucentTintMix);
+        float bodyAlpha = mix(kTranslucentBodyMin, kTranslucentBodyMax, brightBgBoost);
         vec3 body = mix(base.rgb, spriteColor, bodyAlpha);
-        body = mix(body, keyline, innerBevel * mix(0.28, 0.44, brightBgBoost));
-        vec3 rimBase = mix(body, keyline, brightBgBoost * 0.30);
-        outRgb = mix(rimBase, rimColor * hdrRimGain, rim * 0.84);
+        body = mix(body, keyline,
+                   innerBevel * mix(kTranslucentBevelMin, kTranslucentBevelMax, brightBgBoost));
+        vec3 rimBase = mix(body, keyline, brightBgBoost * kTranslucentKeylineBoost);
+        outRgb = mix(rimBase, rimColor, rim * kTranslucentRimStrength);
     }
     outRgb = mix(base.rgb, outRgb, alphaAA);
     result.rgb = params.w > 0.5 ? max(outRgb, vec3(0.0)) : clamp(outRgb, vec3(0.0), vec3(1.0));

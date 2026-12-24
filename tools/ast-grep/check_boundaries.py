@@ -67,9 +67,7 @@ RULE_DIR = Path("tools/ast-grep/rules")
 
 def unassigned_sources(paths: list[str], layers: list[tuple[str, str]] = LAYERS) -> list[str]:
     return [
-        path
-        for path in paths
-        if Path(path).suffix in SOURCE_SUFFIXES and not layer(path, layers)
+        path for path in paths if Path(path).suffix in SOURCE_SUFFIXES and not layer(path, layers)
     ]
 
 
