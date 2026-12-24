@@ -99,17 +99,17 @@ set(_engine_host_test_sources
     features/feedback_test.cpp
     features/flight_recorder_test.cpp
 )
-if(TARGET bof3_engine)
+if(TARGET bof3_engine_core)
     bof3_add_test(
         engine_host_test
         SOURCES ${_engine_host_test_sources}
-        LIBS bof3_engine bof3_game_save
+        LIBS bof3_features bof3_engine_core bof3_game_save
         DOCTEST
         NO_PCH
     )
     bof3_enable_stl_pch(engine_host_test <chrono> <doctest.h>)
     if(TARGET modding)
-        bof3_add_test(mod_script_test features/mods/script_test.cpp LIBS bof3_engine modding DOCTEST)
+        bof3_add_test(mod_script_test features/mods/script_test.cpp LIBS bof3_features modding DOCTEST)
         target_sources(engine_host_test PRIVATE features/mods/vm_test.cpp)
         target_link_libraries(engine_host_test PRIVATE modding)
         target_compile_definitions(engine_host_test PRIVATE MODDING_ENABLED=1)
@@ -167,7 +167,7 @@ add_test(NAME psyq_compat_cpp_test COMMAND psyq_compat_cpp_test)
 set_tests_properties(psyq_compat_cpp_test PROPERTIES LABELS small)
 
 if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
-    format_rescan_group(_engine_psx_link bof3_psx bof3_psx_backend bof3_frontend)
+    format_rescan_group(_engine_psx_link bof3_psx bof3_psx_backend bof3_video_sdl bof3_host_io)
 elseif(ENHANCED_BUILD_GAME)
     format_rescan_group(_engine_psx_link bof3_psx bof3_psx_backend)
 endif()
@@ -176,7 +176,7 @@ if(TARGET engine_host_test AND _engine_psx_link)
 endif()
 
 if(BOF3_PK4 AND BOF3_ENHANCED AND ENHANCED_HAS_SDL)
-    bof3_add_test(opening_test runtime/opening_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
+    bof3_add_test(opening_test runtime/opening_test.cpp LIBS bof3_engine_core ${_engine_psx_link} SDL3::SDL3)
 endif()
 
 # SDL-backed unit & conformance tests
@@ -204,7 +204,7 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
     endif()
     if(BOF3_PK4)
         target_sources(game_unit_test PRIVATE game/field_assets_test.cpp)
-        target_link_libraries(game_unit_test PRIVATE bof3_engine SDL3::SDL3)
+        target_link_libraries(game_unit_test PRIVATE bof3_engine_core bof3_ui_toolkit SDL3::SDL3)
         target_include_directories(
             game_unit_test SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/picosha2"
         )
@@ -227,14 +227,14 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
         )
         target_compile_options(field_records_test PRIVATE "$<TARGET_PROPERTY:bof3_title_menu,COMPILE_OPTIONS>")
     endif()
-    if(TARGET bof3_frontend)
+    if(TARGET bof3_video_sdl)
         bof3_add_test(
             platform_test
             SOURCES
                 platform/bundled_packs_test.cpp
                 platform/null_backends_test.cpp
                 platform/weather_particles_test.cpp
-            LIBS bof3_frontend bof3_psx
+            LIBS bof3_video_sdl bof3_host_io bof3_psx
             DOCTEST
         )
         if(TARGET bof3_psx_backend)
@@ -297,7 +297,7 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
             runtime/engine_test_scaling.cpp
             runtime/engine_test_settings.cpp
             runtime/input_hotplug_test.cpp
-        LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3
+        LIBS bof3_app_session ${_engine_psx_link} SDL3::SDL3
     )
     bof3_add_test(
         mechanics_sim_test
@@ -313,7 +313,7 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
         target_compile_definitions(engine_test PRIVATE ENHANCED_WITH_SIM=1)
         target_link_libraries(engine_test PRIVATE bof3_sim)
     endif()
-    bof3_add_test(localization_test base/localization_test.cpp LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3)
+    bof3_add_test(localization_test base/localization_test.cpp LIBS bof3_ui_toolkit ${_engine_psx_link} SDL3::SDL3)
     if(BOF3_PK4 AND BOF3_ENHANCED)
         bof3_add_test(
             updater_test
@@ -321,12 +321,12 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
                 runtime/update_pipeline_test.cpp
                 runtime/component_updater_test.cpp
             LIBS
-                bof3_engine
+                bof3_app_session
                 bof3_updater
                 bof3_build_info
                 bof3_machine
                 bof3_http
-                bof3_frontend
+                bof3_host_io
                 bof3_core
                 ${_engine_psx_link}
                 SDL3::SDL3
@@ -368,7 +368,7 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
             ui/overlay_ui_test_menus.cpp
             ui/overlay_ui_test_presets.cpp
             ui/overlay_ui_test_settings.cpp
-        LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3
+        LIBS bof3_ui_screens bof3_stb ${_engine_psx_link} SDL3::SDL3
     )
     bof3_enable_stl_pch(
         overlay_ui_test
@@ -377,7 +377,7 @@ if(ENHANCED_HAS_SDL AND BOF3_ENHANCED)
         "ui/screens/overlay.h"
         "ui/screens/views.h"
     )
-    bof3_add_test(ui_components_markdown_test ui/ui_components_markdown_test.cpp LIBS bof3_engine bof3_stb ${_engine_psx_link} SDL3::SDL3)
+    bof3_add_test(ui_components_markdown_test ui/ui_components_markdown_test.cpp LIBS bof3_ui_screens bof3_stb ${_engine_psx_link} SDL3::SDL3)
     bof3_add_test(
         gpu_conformance_test
         SOURCES
@@ -485,7 +485,7 @@ if(ENHANCED_BUILD_GAME)
         )
         target_include_directories(master_lesson_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
 
-        if(TARGET bof3_engine)
+        if(TARGET bof3_features)
             add_library(always_sort_fixture OBJECT game/always_sort_fixture.c)
             target_include_directories(
                 always_sort_fixture SYSTEM PRIVATE "${_bof3_decomp_resolved}/include" "${_bof3_decomp_resolved}/src"
@@ -502,7 +502,7 @@ if(ENHANCED_BUILD_GAME)
                     bof3_gameplay
                     bof3_game
                     bof3_code
-                    bof3_engine
+                    bof3_features
                     bof3_machine
                     ${_engine_psx_link}
                     SDL3::SDL3
@@ -759,11 +759,11 @@ if(TARGET bof3-classic-headless)
     endif()
 endif()
 
-if(TARGET bof3_engine)
+if(TARGET bof3_features)
     bof3_add_test(
         features_test
         SOURCES runtime/dev_mode_test.cpp
-        LIBS bof3_engine bof3_core
+        LIBS bof3_features bof3_core
         LABEL small
         DOCTEST
     )
@@ -777,7 +777,7 @@ if(TARGET bof3_engine)
                 features/rewind_fuzz_test.cpp
                 ui/hud_layout_test.cpp
         )
-        target_link_libraries(features_test PRIVATE ${_engine_psx_link} SDL3::SDL3)
+        target_link_libraries(features_test PRIVATE bof3_ui_screens ${_engine_psx_link} SDL3::SDL3)
     endif()
     if(BOF3_PK4 AND BOF3_ENHANCED)
         target_sources(features_test PRIVATE features/mod_profile_test.cpp)
@@ -799,7 +799,7 @@ endif()
 if(BOF3_PK4 AND BOF3_ENHANCED)
     if(ENHANCED_HAS_SDL)
         add_executable(mod_manager_test features/mod_manager_test.cpp)
-        target_link_libraries(mod_manager_test PRIVATE bof3_engine ${_engine_psx_link} SDL3::SDL3 bof3_warnings)
+        target_link_libraries(mod_manager_test PRIVATE bof3_features ${_engine_psx_link} SDL3::SDL3 bof3_warnings)
         add_test(
             NAME mod_manager_test
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/features/mod_manager_test.py" "$<TARGET_FILE:mod_manager_test>"
@@ -807,14 +807,14 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
         set_tests_properties(mod_manager_test PROPERTIES LABELS small)
     endif()
     add_executable(mod_catalog_test features/mod_catalog_test.cpp)
-    target_link_libraries(mod_catalog_test PRIVATE bof3_engine bof3_warnings)
+    target_link_libraries(mod_catalog_test PRIVATE bof3_features bof3_warnings)
     add_test(
         NAME mod_catalog_test
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/features/mod_catalog_test.py" "$<TARGET_FILE:mod_catalog_test>"
     )
     set_tests_properties(mod_catalog_test PROPERTIES LABELS small)
     add_executable(packs_test features/packs_test.cpp)
-    target_link_libraries(packs_test PRIVATE bof3_engine bof3_warnings)
+    target_link_libraries(packs_test PRIVATE bof3_features bof3_warnings)
     if(ENHANCED_HAS_SDL AND BOF3_TEXTURE_PACK)
         target_link_libraries(packs_test PRIVATE ${_engine_psx_link} SDL3::SDL3)
     endif()
@@ -855,10 +855,10 @@ if(TARGET bof3_game AND TARGET bof3_code AND TARGET bof3_machine)
         LIBS bof3_game bof3_code bof3_machine ${_engine_psx_link}
     )
 endif()
-if(TARGET bof3_engine AND ENHANCED_HAS_SDL)
+if(TARGET bof3_app_session AND ENHANCED_HAS_SDL)
     bof3_add_pch_anchor(
         bof3_test_engine_pch
-        LIBS bof3_engine ${_engine_psx_link} SDL3::SDL3
+        LIBS bof3_app_session ${_engine_psx_link} SDL3::SDL3
     )
 endif()
 bof3_reuse_pch(
@@ -876,11 +876,9 @@ bof3_reuse_pch(
 )
 bof3_reuse_pch(
     bof3_test_engine_pch
-    localization_test
     mod_manager_test
     opening_test
     packs_test
-    ui_components_markdown_test
 )
 bof3_disable_ipo(${_bof3_test_targets})
 foreach(_bof3_test_target IN LISTS _bof3_test_targets)

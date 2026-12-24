@@ -1,7 +1,7 @@
 #pragma once
 
 #include "features/cheats/cheat_settings.h" // IWYU pragma: export
-#include "features/registry.h"
+#include "features/feature_registry.h"
 #include "runtime/gameplay.h"
 
 #include <cstdint>

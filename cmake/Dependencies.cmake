@@ -79,6 +79,16 @@ if(BOF3_PK4 AND BOF3_ENHANCED)
             set(LIBZIP_DO_INSTALL OFF)
             set(CMAKE_POSITION_INDEPENDENT_CODE ON)
             add_subdirectory("${libzip_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/libzip" SYSTEM EXCLUDE_FROM_ALL)
+            if(NOT CMAKE_C_CLANG_TIDY AND NOT CMAKE_CXX_CLANG_TIDY)
+                set_source_files_properties(
+                    "${libzip_SOURCE_DIR}/lib/zip_progress.c"
+                    "${libzip_SOURCE_DIR}/lib/zip_source_pkware_decode.c"
+                    "${libzip_SOURCE_DIR}/lib/zip_source_pkware_encode.c"
+                    TARGET_DIRECTORY zip
+                    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
+                )
+                set_target_properties(zip PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE 24)
+            endif()
             bof3_disable_ipo(zip)
         endblock()
         if(MINGW)

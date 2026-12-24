@@ -18,7 +18,7 @@
 #include "features/mods/script/vm.h"
 #include "features/mods/script_session.h"
 #include "platform/video/render_overrides.h"
-#include "platform/video/video.h"
+#include "platform/video/texture_source.h"
 #include "platform/video/weather_particles.h"
 #include "platform/window/bundled_packs.h"
 #include "platform/window/host.h"

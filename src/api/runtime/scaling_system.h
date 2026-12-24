@@ -1,5 +1,7 @@
 #pragma once
 
+#include "scaling_constants.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -8,12 +10,8 @@
 namespace runtime::detail
 {
 // Core ABI and neutral sentinel constants shared by the scaling subsystem.
-inline constexpr int kBossScalingNative = 0;
 inline constexpr int kBattleStatCap = 32767; // Battle_ScaleStat / s16
 inline constexpr int kDamageCapUncapped = 32767; // BattleTurn.hp_change / s16
-inline constexpr int kAreaScalingOff = 0;
-inline constexpr int kMaxLevelRetail = 99;
-inline constexpr int kWorldTierNeutral = 0;
 
 // Forward declarations for domain request types defined in scaling_math.h.
 struct AbilityScaleRequest;

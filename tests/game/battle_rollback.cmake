@@ -8,7 +8,7 @@ target_link_libraries(battle_rollback_fixture PRIVATE bof3_psyq_compat bof3_warn
 add_executable(battle_rollback_test game/battle_rollback_test.cpp)
 target_link_libraries(
     battle_rollback_test PRIVATE battle_rollback_fixture bof3_game bof3_code bof3_gameplay
-                                 bof3_engine bof3_machine ${_engine_psx_link} SDL3::SDL3 bof3_warnings
+                                 bof3_features bof3_machine ${_engine_psx_link} SDL3::SDL3 bof3_warnings
 )
 foreach(mode IN ITEMS retail fixed)
     add_test(

@@ -2,7 +2,6 @@
 
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
-#include "features/cheats/cheats.h"
 
 #include <filesystem>
 #include <span>

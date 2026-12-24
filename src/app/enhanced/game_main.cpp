@@ -349,6 +349,9 @@ int RunGameMainImpl(int argc, char** argv, const runtime::Game& game, TextExport
                           ? std::filesystem::path(argv[0])
                           : std::filesystem::path(kEnhancedCommand);
     const std::string command = app->CommandName();
+#ifdef ENHANCED_PK4
+    RegisterPackLoader();
+#endif
     app->options = ParseOptions(argc, argv);
     if (!app->options.parse_error.empty())
     {

@@ -191,7 +191,7 @@ function(apply_target_tuning)
         endif()
     endif()
 
-    foreach(_hot_target IN ITEMS bof3_core bof3_psx bof3_frontend psyz bof3_lz4)
+    foreach(_hot_target IN ITEMS bof3_core bof3_psx bof3_host_io bof3_video_sdl psyz bof3_lz4)
         bof3_enable_hot_opt(${_hot_target})
     endforeach()
 
@@ -213,7 +213,8 @@ function(apply_ipo_targets)
         bof3_core
         bof3_platform
         bof3_psx
-        bof3_frontend
+        bof3_host_io
+        bof3_video_sdl
         bof3_http
         bof3_post_filters
         bof3_tex_upscale
@@ -222,7 +223,12 @@ function(apply_ipo_targets)
         bof3_machine
         bof3_digest_log
         bof3_sim
-        bof3_engine
+        bof3_settings
+        bof3_engine_core
+        bof3_ui_toolkit
+        bof3_features
+        bof3_ui_screens
+        bof3_app_session
         bof3_achievements
         modding
         bof3_game_save

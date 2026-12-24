@@ -2,7 +2,7 @@
 
 function(bof3_configure_shared_engine target)
     cmake_parse_arguments(ARG "" "OUTPUT_DIR" "" ${ARGN})
-    foreach(_export_target bof3_core bof3_platform bof3_machine bof3_psx psyz bof3_frontend)
+    foreach(_export_target bof3_core bof3_platform bof3_machine bof3_psx psyz bof3_host_io bof3_video_sdl)
         if(TARGET ${_export_target})
             set_target_properties(${_export_target} PROPERTIES ENHANCED_EXPORT_SYMBOLS ON)
         endif()

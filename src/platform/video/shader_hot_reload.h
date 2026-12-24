@@ -9,6 +9,12 @@
 #include <unordered_map>
 #include <vector>
 
+namespace platform
+{
+void SetShaderOverrideDirectory(const std::filesystem::path& dir);
+[[nodiscard]] std::filesystem::path ShaderOverrideDirectory();
+} // namespace platform
+
 namespace platform::gfx::detail
 {
 

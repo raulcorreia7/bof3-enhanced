@@ -7,7 +7,7 @@
 
   #include "engine/media/textures.h"
   #include "platform/video/render_overrides.h"
-  #include "platform/video/video.h"
+  #include "platform/video/texture_source.h"
 #endif
 #include "engine/settings/options.h"
 #include "runtime/game.h"
@@ -364,6 +364,7 @@ bool Rejections()
 
 int main()
 {
+    runtime::RegisterPackLoader();
 #ifdef ENGINE_TEXTURE_PACK
     psx::SetPrimitiveOwner(nullptr,
                            {.sprite_key = [](const void*, bool*) -> std::uint64_t { return 1U; }});

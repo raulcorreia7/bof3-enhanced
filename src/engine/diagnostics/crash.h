@@ -1,25 +1,20 @@
 #pragma once
 
-#include "base/scratch_arena.h"
-#include "engine/diagnostics/flight_replay.h"
-#include "engine/input/keybindings.h"
-
-#include <array>
-#include <atomic>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <mutex>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 namespace runtime
 {
+
+enum class ReplayState : std::uint8_t;
+struct RoutePress;
 
 inline constexpr int kDefaultHangTimeoutSeconds = 20;
 inline constexpr std::int64_t kDefaultSnapshotIntervalFrames = 300;
@@ -130,7 +125,7 @@ public:
     static constexpr std::size_t kReplayBufSize = 16384U;
     static constexpr std::size_t kSpanRingCapacity = 16384U;
 
-    CCrashReporter() = default;
+    CCrashReporter();
     ~CCrashReporter();
 
     CCrashReporter(const CCrashReporter&) = delete;
@@ -147,7 +142,7 @@ public:
     void SetRuntimeSettings(const CrashRuntimeSettings& settings) noexcept;
     void MarkRestoredTimeline() noexcept;
 
-    [[nodiscard]] bool CapturesSnapshots() const noexcept { return m_capture_snapshots; }
+    [[nodiscard]] bool CapturesSnapshots() const noexcept;
 
     [[nodiscard]] std::vector<std::uint8_t>& NextSnapshotBuffer() noexcept;
     void PublishSnapshot(std::uint64_t vsync, std::int64_t frame) noexcept;
@@ -157,10 +152,7 @@ public:
 
     std::string_view DumpFault(const char* reason, std::span<const std::uintptr_t> stack) noexcept;
 
-    [[nodiscard]] ReplayState State() const noexcept
-    {
-        return m_state.load(std::memory_order_acquire);
-    }
+    [[nodiscard]] ReplayState State() const noexcept;
 
     bool TransitionTo(ReplayState next) noexcept;
 
@@ -168,6 +160,8 @@ public:
     [[nodiscard]] std::size_t RecordedSpanCount() const noexcept;
 
 private:
+    struct Impl;
+
     static void HandleCrashSignal(const char* reason, std::span<const std::uintptr_t> stack);
     void WatchdogLoop();
 
@@ -189,72 +183,7 @@ private:
     void AnnounceFaultRaw(const char* reason, std::string_view dir,
                           std::string_view cmd) const noexcept;
 
-    std::array<char, kPathBufSize> m_crash_root{};
-    std::array<char, kPathBufSize> m_executable{};
-    std::array<char, kPathBufSize> m_binary_path{};
-    std::array<char, kBuildIDBufSize> m_build_id{};
-    std::array<char, kBuildIDBufSize> m_image_id_hex{};
-    std::array<char, kBuildIDBufSize> m_source_kind{};
-    std::array<char, kBuildIDBufSize> m_asset_fingerprint{};
-    std::array<char, kPathBufSize> m_disc{};
-    std::array<char, kPathBufSize> m_backup_state{};
-    std::array<char, kPathBufSize> m_bundle_dir{};
-    std::array<char, kReplayBufSize> m_replay_cmd{};
-    std::array<char, kLogBufSize> m_log_scratch{};
-    std::filesystem::path m_record_input_out;
-    std::string m_replay_header;
-    std::vector<RoutePress> m_recording;
-    bool m_recording_truncated = false;
-    std::atomic<std::uintptr_t> m_module_base{0U};
-
-    std::atomic<std::uint32_t> m_internal_res{1U};
-    std::atomic<bool> m_fast_cd_load{false};
-    std::atomic<bool> m_vanilla{false};
-    std::atomic<bool> m_unthrottled{false};
-    std::atomic<bool> m_ff_active{false};
-    std::atomic<bool> m_ff_uncapped{false};
-    std::atomic<std::uint32_t> m_ff_speed{kDefaultCrashFfSpeed};
-    std::atomic<bool> m_cheat_no_encounters{false};
-    std::atomic<bool> m_cheat_fast_run{false};
-    std::atomic<int> m_cheat_leveling_speed{150};
-    std::atomic<int> m_cheat_zenny_mult{1};
-    std::atomic<int> m_cheat_drop_mult{1};
-    std::atomic<int> m_cheat_item_mult{1};
-    std::atomic<int> m_rng_mode{0};
-
-    std::array<RoutePress, kSpanRingCapacity> m_spans{};
-    std::atomic<std::size_t> m_span_write_index{0};
-    bool m_has_open_span = false;
-    RoutePress m_open_span{};
-    std::array<RoutePress, 2> m_open_span_bufs{};
-    std::atomic<int> m_open_span_slot{-1};
-
-    std::array<std::vector<std::uint8_t>, 2> m_snap_bufs;
-    std::array<std::uint64_t, 2> m_snap_vsyncs{};
-    std::array<std::int64_t, 2> m_snap_frames{};
-    std::atomic<int> m_snap_active{-1};
-    core::ScratchLease m_scratch_lease;
-
-    std::array<std::array<char, kImagesBufSize>, 2> m_images_bufs{};
-    std::atomic<int> m_images_active{0};
-
-    std::atomic<std::uint64_t> m_last_vsync{0};
-    std::atomic<std::int64_t> m_last_frame{0};
-    std::atomic<bool> m_paused{false};
-    std::atomic<bool> m_timeline_restored{false};
-    std::atomic<bool> m_dumped{false};
-    std::atomic<bool> m_stop_watchdog{false};
-    std::atomic<ReplayState> m_state{ReplayState::Idle};
-
-    int m_hang_timeout_seconds = 0;
-    int m_hang_poll_ms = 0;
-    bool m_handlers_installed = false;
-    bool m_capture_snapshots = false;
-    void (*m_on_hang_exit)(int status, const char* reason, void* user) = nullptr;
-    void* m_on_hang_exit_user = nullptr;
-    std::mutex m_watchdog_mutex;
-    std::condition_variable m_watchdog_cv;
-    std::thread m_watchdog;
+    std::unique_ptr<Impl> m_impl;
 };
 
-}
+} // namespace runtime
