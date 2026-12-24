@@ -67,27 +67,29 @@ if(
     if(_bof3_ccache)
         get_filename_component(_bof3_launcher_name "${_bof3_ccache}" NAME_WE)
         string(TOLOWER "${_bof3_launcher_name}" _bof3_launcher_name)
+        set(_bof3_cxx_launcher_value "${_bof3_ccache}")
         if(NOT _bof3_pch_mode STREQUAL "OFF" AND _bof3_launcher_name STREQUAL "ccache")
+            set(_bof3_sloppiness_required pch_defines time_macros include_file_ctime include_file_mtime)
             set(_bof3_sloppiness "pch_defines,time_macros,include_file_ctime,include_file_mtime")
+            set(_bof3_sloppiness_needs_env TRUE)
             if(DEFINED ENV{CCACHE_SLOPPINESS} AND NOT "$ENV{CCACHE_SLOPPINESS}" STREQUAL "")
                 set(_bof3_sloppiness "$ENV{CCACHE_SLOPPINESS}")
-                foreach(
-                    _bof3_slop_item
-                    IN ITEMS pch_defines time_macros include_file_ctime include_file_mtime
-                )
+                set(_bof3_sloppiness_needs_env FALSE)
+                foreach(_bof3_slop_item IN LISTS _bof3_sloppiness_required)
                     if(NOT _bof3_sloppiness MATCHES "(^|,)${_bof3_slop_item}(,|$)")
                         string(APPEND _bof3_sloppiness ",${_bof3_slop_item}")
+                        set(_bof3_sloppiness_needs_env TRUE)
                     endif()
                 endforeach()
             endif()
-            set(_bof3_launcher_value
-                "${CMAKE_COMMAND};-E;env;CCACHE_SLOPPINESS=${_bof3_sloppiness};${_bof3_ccache}"
-            )
-        else()
-            set(_bof3_launcher_value "${_bof3_ccache}")
+            if(_bof3_sloppiness_needs_env)
+                set(_bof3_cxx_launcher_value
+                    "${CMAKE_COMMAND};-E;env;CCACHE_SLOPPINESS=${_bof3_sloppiness};${_bof3_ccache}"
+                )
+            endif()
         endif()
-        set(CMAKE_C_COMPILER_LAUNCHER "${_bof3_launcher_value}")
-        set(CMAKE_CXX_COMPILER_LAUNCHER "${_bof3_launcher_value}")
+        set(CMAKE_C_COMPILER_LAUNCHER "${_bof3_ccache}")
+        set(CMAKE_CXX_COMPILER_LAUNCHER "${_bof3_cxx_launcher_value}")
     endif()
 endif()
 

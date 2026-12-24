@@ -172,6 +172,48 @@ class WorkflowValidationTest(unittest.TestCase):
             self.assertNotIn("openbof3", text, str(path))
             self.assertNotIn("bof3-studio", text, str(path))
 
+    def test_wave1_ci_speedup_settings(self) -> None:
+        setup_linux = (REPO_ROOT / ".github/actions/setup-linux-deps/action.yml").read_text(
+            encoding="utf-8"
+        )
+        for profile in ("gcc15", "gcc14-release"):
+            match = re.search(rf"{profile}\)\s+pkgs=\(([^)]+)\)", setup_linux)
+            self.assertIsNotNone(match, profile)
+            assert match is not None
+            self.assertIn("mold", match.group(1).split(), profile)
+
+        ccache_doc = yaml.safe_load(
+            (REPO_ROOT / ".github/actions/ccache-restore/action.yml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(ccache_doc["inputs"]["max-size"]["default"], "4G")
+
+        wf_dir = REPO_ROOT / ".github/workflows"
+        check_doc = yaml.safe_load((wf_dir / "check.yml").read_text(encoding="utf-8"))
+        release_text = (wf_dir / "release.yml").read_text(encoding="utf-8")
+        android_doc = yaml.safe_load((wf_dir / "android.yml").read_text(encoding="utf-8"))
+        web_text = (wf_dir / "web-image.yml").read_text(encoding="utf-8")
+
+        check_android_ccache = next(
+            s for s in check_doc["jobs"]["android"]["steps"] if s.get("id") == "ccache"
+        )
+        self.assertEqual(check_android_ccache["with"]["prefix"], "android-arm64-v8a")
+        android_ccache = next(
+            s for s in android_doc["jobs"]["build"]["steps"] if s.get("id") == "ccache"
+        )
+        self.assertEqual(android_ccache["with"]["prefix"], "android-${{ matrix.abi }}")
+
+        for name, text in (
+            ("check.yml", (wf_dir / "check.yml").read_text(encoding="utf-8")),
+            ("release.yml", release_text),
+            ("android.yml", (wf_dir / "android.yml").read_text(encoding="utf-8")),
+        ):
+            self.assertIn("build/.cache/native-emit", text, name)
+
+        self.assertIn("HOMEBREW_NO_AUTO_UPDATE", release_text)
+        self.assertIn("HOMEBREW_NO_INSTALL_CLEANUP", release_text)
+        self.assertNotIn("submodules: recursive", web_text)
+        self.assertIn("third_party/psyz third_party/SDL third_party/bof3-decomp", web_text)
+
 
 if __name__ == "__main__":
     unittest.main()

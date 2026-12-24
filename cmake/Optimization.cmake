@@ -31,6 +31,19 @@ if(BOF3_LTO AND NOT MINGW AND CMAKE_BUILD_TYPE STREQUAL "Release")
                     "LINKER:--thinlto-cache-dir=${_bof3_thinlto_cache_dir}"
                 )
             endif()
+        elseif(APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+            include(CheckLinkerFlag)
+            set(_bof3_thinlto_cache_dir "${CMAKE_BINARY_DIR}/.thinlto-cache")
+            check_linker_flag(
+                CXX
+                "-flto=thin;LINKER:-cache_path_lto,${_bof3_thinlto_cache_dir}"
+                _bof3_has_thinlto_cache
+            )
+            if(_bof3_has_thinlto_cache)
+                set(_bof3_thinlto_cache_flags
+                    "LINKER:-cache_path_lto,${_bof3_thinlto_cache_dir}"
+                )
+            endif()
         endif()
     endif()
 endif()
