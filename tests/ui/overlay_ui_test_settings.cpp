@@ -1924,12 +1924,12 @@ void CheckExpanderRowInput(OverlayState& ov, const ui::Canvas& canvas)
     const ui::Result open_res = ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Right),
                                            ui::Mouse{}, ui::detail::ActiveTheme(ov));
     CHECK(open_res == ui::Result::Changed);
-    CHECK(ov.menu.IsExpanderOpen("display.rendering:advanced", false));
+    CHECK(ov.menu.IsExpanderOpen("gameplay.pacing:advanced", false));
     ui::detail::BuildMenuModel(ov, model);
     const ui::Result close_res = ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Left),
                                             ui::Mouse{}, ui::detail::ActiveTheme(ov));
     CHECK(close_res == ui::Result::Changed);
-    CHECK(!ov.menu.IsExpanderOpen("display.rendering:advanced", false));
+    CHECK(!ov.menu.IsExpanderOpen("gameplay.pacing:advanced", false));
     ui::detail::BuildMenuModel(ov, model);
     (void)ui::Update(canvas, model, ov.menu, ui::Bit(ui::NavKey::Left), ui::Mouse{},
                      ui::detail::ActiveTheme(ov));
@@ -1964,6 +1964,31 @@ void CheckSixTabMaxTwoLevelIA(OverlayState& ov, Settings& settings)
                               [](const ui::Row& r) { return r.setting_id == "updates.feed_url"; }));
 }
 
+void CheckRenderingGroupsPromoted(OverlayState& ov)
+{
+    ui::detail::NavigateMenuPage(ov, "display.rendering");
+    ui::Model render_model{};
+    ui::detail::BuildMenuModel(ov, render_model);
+    auto has_row = [&](std::string_view id)
+    {
+        return std::ranges::find(render_model.sub_rows, id, &ui::Row::id) !=
+               render_model.sub_rows.end();
+    };
+    auto has_setting = [&](std::string_view id)
+    {
+        return std::ranges::find(render_model.sub_rows, id, &ui::Row::setting_id) !=
+               render_model.sub_rows.end();
+    };
+    CHECK(has_row("group:display.rendering:Textures"));
+    CHECK(has_row("group:display.rendering:Geometry & Anti-Aliasing"));
+    CHECK(has_row("group:display.rendering:Output & Screen Filters"));
+    CHECK(has_row("group:display.rendering:Motion & Battle"));
+    CHECK(has_setting("video.aa_mode"));
+    CHECK(has_setting("video.motion_interpolation"));
+    CHECK(has_setting("video.decoupled_render"));
+    CHECK(!has_row("ui.advanced"));
+}
+
 void CheckExpanderResetAndInput()
 {
     Settings settings{};
@@ -1978,18 +2003,19 @@ void CheckExpanderResetAndInput()
     const ui::Canvas canvas(gui.backend.get(), frame, nullptr);
 
     // 1. Expanding Advanced on a subpage resets when popped and re-entered.
-    ov.menu.SetTab("display", "display");
-    ov.menu.PushPage("display.rendering");
-    CHECK(!ov.menu.IsExpanderOpen("display.rendering:advanced", false));
-    ov.menu.ToggleExpander("display.rendering:advanced", false);
-    CHECK(ov.menu.IsExpanderOpen("display.rendering:advanced", false));
+    ov.menu.SetTab("gameplay", "gameplay");
+    ov.menu.PushPage("gameplay.pacing");
+    CHECK(!ov.menu.IsExpanderOpen("gameplay.pacing:advanced", false));
+    ov.menu.ToggleExpander("gameplay.pacing:advanced", false);
+    CHECK(ov.menu.IsExpanderOpen("gameplay.pacing:advanced", false));
     CHECK(ov.menu.PopPage());
-    CHECK(!ov.menu.IsExpanderOpen("display.rendering:advanced", false));
-    ov.menu.PushPage("display.rendering");
-    CHECK(!ov.menu.IsExpanderOpen("display.rendering:advanced", false));
+    CHECK(!ov.menu.IsExpanderOpen("gameplay.pacing:advanced", false));
+    ov.menu.PushPage("gameplay.pacing");
+    CHECK(!ov.menu.IsExpanderOpen("gameplay.pacing:advanced", false));
 
     // 2. Advanced expander shows setting count detail and responds to Right/Left.
     CheckExpanderRowInput(ov, canvas);
+    CheckRenderingGroupsPromoted(ov);
 
     // 3. Switching tabs clears section expanders and resets Atmosphere defaults.
     ui::detail::NavigateMenuPage(ov, "display.atmosphere");
