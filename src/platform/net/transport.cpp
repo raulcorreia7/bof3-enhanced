@@ -298,7 +298,7 @@ public:
         uri.c_str(),
         nullptr,
     });
-    SDL_Process* const proc = SpawnCurlProcess(full_argv);
+    auto* const proc = static_cast<SDL_Process*>(SpawnCurlProcessRaw(full_argv));
     if (proc == nullptr)
     {
         last_error = std::format("could not start curl \"{}\": {}", exe, SDL_GetError());
@@ -306,7 +306,8 @@ public:
     }
     std::vector<std::byte> body;
     std::string read_error;
-    const bool ok_read = ReadProcessPipe(SDL_GetProcessOutput(proc), max_bytes, body, read_error);
+    const bool ok_read =
+        ReadProcessPipeRaw(SDL_GetProcessOutput(proc), max_bytes, body, read_error);
     if (!ok_read)
     {
         (void)SDL_KillProcess(proc, true);

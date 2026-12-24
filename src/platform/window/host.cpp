@@ -1,6 +1,6 @@
 #include "platform/window/host.h"
 
-#include "platform/window/host_events.h"
+#include "platform/window/sdl_convert.h"
 #ifdef __ANDROID__
   #include <SDL3/SDL_system.h>
 
@@ -23,6 +23,8 @@
 #include "base/raii.h"
 #include "base/strings.h"
 #include "base/trace.h"
+#include "platform/api/events.h"
+#include "platform/api/handles.h"
 #include "platform/input/pad_input.h"
 #include "platform/video/video.h"
 #include <SDL3/SDL.h>
@@ -399,11 +401,12 @@ void PollHostEvents()
             NoteInputTimestamp(event);
         }
         HandleSystemEvent(event);
+        const HostEvent host_event = detail::TranslateEvent(&event);
         for (IEventListener* listener : s_host.listeners)
         {
             if (listener != nullptr)
             {
-                listener->OnEvent(event);
+                listener->OnEvent(host_event);
             }
         }
     }
@@ -1315,9 +1318,9 @@ SafeFraction WindowSafeFraction() noexcept
             static_cast<float>(safe.x + safe.w) / w, static_cast<float>(safe.y + safe.h) / h};
 }
 
-SDL_Window* HostWindow() noexcept
+WindowHandle HostWindowHandle() noexcept
 {
-    return s_host.window.get();
+    return WindowHandle{s_host.window.get()};
 }
 
 bool IsHostWindowVisible() noexcept
@@ -1401,7 +1404,7 @@ std::pair<unsigned, unsigned> DesktopBounds(SDL_DisplayID disp) noexcept
 
 std::pair<unsigned, unsigned> AppendWindowModes(std::vector<std::pair<unsigned, unsigned>>& modes)
 {
-    auto* window = HostWindow();
+    auto* window = static_cast<SDL_Window*>(HostWindowHandle().value);
     const SDL_DisplayID display =
         window != nullptr ? SDL_GetDisplayForWindow(window) : SDL_GetPrimaryDisplay();
     AppendDisplayModes(display, modes);

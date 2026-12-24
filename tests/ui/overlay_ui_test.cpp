@@ -14,6 +14,7 @@
 #include "features/mods/script/manifest.h"
 #include "features/registry.h"
 #include "overlay_ui_test_common.h"
+#include "platform/api/events.h"
 #include "platform/input/touch_pad.h"
 #include "runtime/dev_room.h"
 #include "runtime/game.h"
@@ -477,21 +478,21 @@ void TestPointerEvents()
 {
     Gui gui;
     const ui::Canvas c(gui.backend.get(), ui::MakeFrame({1280, 720}, 1, {}));
-    SDL_Event e{};
-    e.type = SDL_EVENT_MOUSE_WHEEL;
-    e.wheel.mouse_x = 42;
-    e.wheel.mouse_y = 70;
-    e.wheel.y = 1;
-    e.wheel.direction = SDL_MOUSEWHEEL_FLIPPED;
+    platform::HostEvent e{};
+    e.type = platform::HostEventType::MouseWheel;
+    e.pointer.mouse_x = 42;
+    e.pointer.mouse_y = 70;
+    e.pointer.y = 1;
+    e.pointer.wheel_flipped = true;
     gui.backend->ProcessEvent(e);
     gui.Begin({1280, 720});
     CHECK(c.Input().mouse_pos.x == 42 && c.Input().mouse_pos.y == 70 &&
           c.Input().mouse_wheel == -1);
     gui.End();
-    e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
-    e.button.button = SDL_BUTTON_LEFT;
+    e.type = platform::HostEventType::MouseButtonDown;
+    e.pointer.button = platform::kMouseButtonLeft;
     gui.backend->ProcessEvent(e);
-    e.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    e.type = platform::HostEventType::WindowFocusLost;
     gui.backend->ProcessEvent(e);
     gui.Begin({1280, 720});
     CHECK(!c.Input().mouse_left_clicked);

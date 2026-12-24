@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/enhanced/engine_services.h"
 #include "app/enhanced/session_mods.h"
 #include "app/enhanced/session_updater.h"
 #include "console/memcard.h"
@@ -189,6 +190,7 @@ struct Session
     std::string disc_sha256;
     CSDLInput input;
     std::uint32_t soak_state = 0;
+    EngineServices services;
     int soak_hold = 0;
     std::uint16_t soak_buttons = 0;
     bool sim_setup_pending = false;

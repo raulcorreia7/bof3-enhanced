@@ -7,6 +7,8 @@
 #include "base/profile.h"
 #include "base/raii.h"
 #include "internal.h"
+#include "platform/api/handles.h"
+#include "platform/api/host_video.h"
 #include "platform/video/hdr_color.h"
 #include "platform/video/video.h"
 #include "platform/video/weather_particles.h"
@@ -480,7 +482,7 @@ void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     {
         return;
     }
-    hooks->OnPrepare(cmd);
+    hooks->OnPrepare(CommandBufferHandle{cmd});
     if (!hooks->HasRenderWork())
     {
         return;
@@ -491,7 +493,7 @@ void RenderSwapchainOverlay(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swapchain
     target.store_op = SDL_GPU_STOREOP_STORE;
     if (const ScopedRenderPass pass{cmd, &target, 1}; pass)
     {
-        hooks->OnRender(cmd, pass.Get());
+        hooks->OnRender(CommandBufferHandle{cmd}, RenderPassHandle{pass.Get()});
     }
 }
 

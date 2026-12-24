@@ -421,7 +421,7 @@ constexpr std::size_t kCurlArgCount = 15U;
     {
         const std::array<const char*, kCurlArgCount> argv =
             MakeCurlArgv(curl_exe, max_time_str, max_size_str, url_str);
-        SDL_Process* const proc = SpawnCurlProcess(argv);
+        auto* const proc = static_cast<SDL_Process*>(SpawnCurlProcessRaw(argv));
         if (proc == nullptr)
         {
             last_error =
@@ -434,7 +434,7 @@ constexpr std::size_t kCurlArgCount = 15U;
                 : max_bytes + kMaxHTTPHeaderBytes;
         HTTPResult result{};
         result.ok =
-            ReadProcessPipe(SDL_GetProcessOutput(proc), pipe_cap, result.body, result.error);
+            ReadProcessPipeRaw(SDL_GetProcessOutput(proc), pipe_cap, result.body, result.error);
         if (!result.ok)
         {
             (void)SDL_KillProcess(proc, true);
@@ -580,7 +580,7 @@ void WriteCurlPostInput(SDL_Process* proc, std::string_view post_data)
             ? std::numeric_limits<std::size_t>::max()
             : max_bytes + kMaxHTTPHeaderBytes;
     HTTPResult raw{};
-    raw.ok = ReadProcessPipe(SDL_GetProcessOutput(proc), pipe_cap, raw.body, raw.error);
+    raw.ok = ReadProcessPipeRaw(SDL_GetProcessOutput(proc), pipe_cap, raw.body, raw.error);
     if (!raw.ok)
     {
         (void)SDL_KillProcess(proc, true);

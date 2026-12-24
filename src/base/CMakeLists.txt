@@ -54,6 +54,7 @@ add_library(
     task_pool.cpp
     metrics.cpp
     scratch_arena.cpp
+    utf8.cpp
 )
 target_sources(
     bof3_core
@@ -74,6 +75,7 @@ target_sources(
             log_core.h
             math.h
             memory.h
+            memory_view.h
             profile.h
             raii.h
             scratch_arena.h
@@ -83,6 +85,7 @@ target_sources(
             task_pool.h
             metrics.h
             trace.h
+            utf8.h
 )
 target_link_libraries(
     bof3_core

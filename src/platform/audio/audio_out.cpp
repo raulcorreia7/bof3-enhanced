@@ -130,11 +130,11 @@ bool SDLCALL WatchAudioAppEvent(void* userdata, SDL_Event* event)
 
 } // namespace
 
-void AudioStreamDeleter::operator()(SDL_AudioStream* stream) const noexcept
+void AudioStreamDeleter::operator()(void* stream) const noexcept
 {
     if (stream != nullptr)
     {
-        SDL_DestroyAudioStream(stream);
+        SDL_DestroyAudioStream(static_cast<SDL_AudioStream*>(stream));
     }
 }
 
@@ -143,7 +143,7 @@ AudioOut::~AudioOut()
     Close();
 }
 
-void AudioOut::PullIntoStream(SDL_AudioStream* stream, int additional_amount)
+void AudioOut::PullIntoStream(void* stream, int additional_amount)
 {
     if (additional_amount <= 0)
     {
@@ -171,7 +171,7 @@ void AudioOut::PullIntoStream(SDL_AudioStream* stream, int additional_amount)
 }
 
 template <typename Sample, typename PullFn, typename MixFn>
-void AudioOut::PullTypedIntoStream(SDL_AudioStream* stream, int additional_amount, int frame_bytes,
+void AudioOut::PullTypedIntoStream(void* stream, int additional_amount, int frame_bytes,
                                    PullFn pull, MixFn mix_sfx_fn, bool low_pass)
 {
     int frames_needed = core::CeilDiv(additional_amount, frame_bytes);
@@ -187,7 +187,8 @@ void AudioOut::PullTypedIntoStream(SDL_AudioStream* stream, int additional_amoun
         ApplyLowPass(chunk, m_lp_alpha, m_lp_state, target_mix, m_lp_mix);
         m_tone.Apply(chunk, m_character.load(std::memory_order_relaxed));
         mix_sfx_fn(chunk);
-        SDL_PutAudioStreamData(stream, out.data(), batch * frame_bytes);
+        SDL_PutAudioStreamData(static_cast<SDL_AudioStream*>(stream), out.data(),
+                               batch * frame_bytes);
         frames_needed -= batch;
     }
 }
@@ -209,7 +210,7 @@ void AudioOut::PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_ra
     }
     if (m_stream && !m_in_background.load(std::memory_order_acquire))
     {
-        (void)SDL_ResumeAudioStreamDevice(m_stream.get());
+        (void)SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(m_stream.get()));
     }
 }
 
@@ -301,7 +302,7 @@ void AudioOut::RecoverForegroundStream()
     SetPaused(false);
     const std::scoped_lock lock(m_stream_mutex);
     if (m_initialized && !m_output_muted.load(std::memory_order_acquire) &&
-        (!m_stream || !SDL_ResumeAudioStreamDevice(m_stream.get())))
+        (!m_stream || !SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(m_stream.get()))))
     {
         m_stream.reset();
         (void)OpenStream();
@@ -353,7 +354,7 @@ bool AudioOut::HandleAppEvent(std::uint32_t event_type)
     return true;
 }
 
-void AudioOut::OnPullCallback(void* userdata, SDL_AudioStream* stream, int additional_amount,
+void AudioOut::OnPullCallback(void* userdata, void* stream, int additional_amount,
                               [[maybe_unused]] int total_amount)
 {
     if (auto* self = static_cast<AudioOut*>(userdata))
@@ -361,6 +362,15 @@ void AudioOut::OnPullCallback(void* userdata, SDL_AudioStream* stream, int addit
         self->PullIntoStream(stream, additional_amount);
     }
 }
+
+namespace
+{
+void SdlPullCallback(void* userdata, SDL_AudioStream* stream, int additional_amount,
+                     int total_amount)
+{
+    AudioOut::OnPullCallback(userdata, stream, additional_amount, total_amount);
+}
+} // namespace
 
 bool AudioOut::OnAppEventWatch(void* userdata, void* event_ptr)
 {
@@ -396,7 +406,7 @@ bool AudioOut::OpenStream()
     const SDL_AudioDeviceID dev_id = ResolvePlaybackDeviceID(m_device_name);
     SDL_AudioSpec desired{};
     const SDL_AudioSpec* desired_ptr = ResolvePreferredStreamSpec(dev_id, desired);
-    m_stream.reset(SDL_OpenAudioDeviceStream(dev_id, desired_ptr, &AudioOut::OnPullCallback, this));
+    m_stream.reset(SDL_OpenAudioDeviceStream(dev_id, desired_ptr, &SdlPullCallback, this));
     if (!m_stream)
     {
         core::Log::Error("audio", "failed to open SDL audio stream: {}", SDL_GetError());
@@ -405,7 +415,8 @@ bool AudioOut::OpenStream()
     // The device is paused here. Read its negotiated period before filling the host ring.
     SDL_AudioSpec dev_spec{};
     int dev_frames = 0;
-    const SDL_AudioDeviceID opened_device = SDL_GetAudioStreamDevice(m_stream.get());
+    const SDL_AudioDeviceID opened_device =
+        SDL_GetAudioStreamDevice(static_cast<SDL_AudioStream*>(m_stream.get()));
     (void)SDL_GetAudioDeviceFormat(opened_device, &dev_spec, &dev_frames);
     const std::uint32_t out_freq =
         dev_spec.freq > 0 ? static_cast<std::uint32_t>(dev_spec.freq) : kSampleRate;
@@ -418,7 +429,7 @@ bool AudioOut::OpenStream()
         .channels = kChannelsInt,
         .freq = static_cast<int>(out_freq),
     };
-    if (!SDL_SetAudioStreamFormat(m_stream.get(), &spec, nullptr))
+    if (!SDL_SetAudioStreamFormat(static_cast<SDL_AudioStream*>(m_stream.get()), &spec, nullptr))
     {
         core::Log::Error("audio", "failed to set SDL audio stream format: {}", SDL_GetError());
         m_stream.reset();
@@ -435,7 +446,8 @@ bool AudioOut::OpenStream()
     m_lp_state = {0.0F, 0.0F};
     m_lp_mix = 0.0F;
     m_use_float = use_float;
-    if (!m_paused.load(std::memory_order_acquire) && !SDL_ResumeAudioStreamDevice(m_stream.get()))
+    if (!m_paused.load(std::memory_order_acquire) &&
+        !SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(m_stream.get())))
     {
         core::Log::Warn("audio", "failed to resume SDL audio device: {}", SDL_GetError());
     }
@@ -611,10 +623,10 @@ void AudioOut::SetPaused(bool paused)
     }
     if (paused)
     {
-        (void)SDL_PauseAudioStreamDevice(m_stream.get());
+        (void)SDL_PauseAudioStreamDevice(static_cast<SDL_AudioStream*>(m_stream.get()));
         return;
     }
-    (void)SDL_ResumeAudioStreamDevice(m_stream.get());
+    (void)SDL_ResumeAudioStreamDevice(static_cast<SDL_AudioStream*>(m_stream.get()));
 }
 
 bool AudioOut::IsPaused() const
@@ -770,7 +782,7 @@ void AudioOut::Flush()
     const std::scoped_lock lock(m_stream_mutex);
     if (m_stream)
     {
-        (void)SDL_ClearAudioStream(m_stream.get());
+        (void)SDL_ClearAudioStream(static_cast<SDL_AudioStream*>(m_stream.get()));
     }
 }
 

@@ -109,7 +109,6 @@ set(_engine_core_headers
     perf_loading.h
     saves/save_cli.h
     saves/saves.h
-    utf8.h
     worker.h
 )
 
@@ -123,15 +122,16 @@ if(ENHANCED_HAS_SDL)
         diagnostics/observe.cpp
         diagnostics/spu_log.cpp
         visuals/mechanic_catalog.cpp
-        ../ui/screens/hud_layout.cpp
+        mod_manifest.cpp
+        ../ui/toolkit/hud_layout.cpp
     )
     list(
         APPEND _engine_core_headers
         feedback/visual_feedback.h
         visuals/mechanic_catalog.h
-        ../ui/screens/hud_layout.h
+        ../ui/toolkit/hud_layout.h
     )
-    # localization.cpp and utf8.cpp are compiled in bof3_ui_toolkit when SDL is enabled so the
+    # localization.cpp is compiled in bof3_ui_toolkit when SDL is enabled so the
     # launcher can use UI toolkit without linking bof3_psx/bof3_engine_core.
 endif()
 

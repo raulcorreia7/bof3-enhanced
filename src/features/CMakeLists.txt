@@ -2,9 +2,6 @@ if(NOT TARGET bof3_engine_core)
     return()
 endif()
 
-# Manifest parsing is needed by engine_core's native_mod_loader without pulling in bof3_features.
-target_sources(bof3_engine_core PRIVATE mods/script/manifest.cpp)
-
 add_library(
     bof3_features
     STATIC

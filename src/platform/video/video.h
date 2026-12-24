@@ -3,6 +3,7 @@
 #include "console/gpu/scene.h"
 #include "console/gpu/video.h"
 
+#include "platform/api/host_video.h"
 #include "platform/video/hdr_color.h"
 
 #include <array>
@@ -14,11 +15,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-struct SDL_GPUCommandBuffer;
-struct SDL_GPUDevice;
-struct SDL_GPURenderPass;
-struct SDL_Window;
 
 namespace platform
 {
@@ -782,21 +778,6 @@ unsigned char* AllocVRAMDump(int& width, int& height);
 unsigned char* AllocCapturedFrame(int& width, int& height);
 unsigned char* AllocCapturedCompositeFrame(int& width, int& height);
 unsigned char* AllocCapturedPresentFrame(int width, int height);
-
-class IOverlayHooks
-{
-public:
-    virtual ~IOverlayHooks() = default;
-
-    virtual void OnInit(SDL_Window* window, SDL_GPUDevice* device) = 0;
-    virtual void OnPrepare(SDL_GPUCommandBuffer* cmd) = 0;
-
-    [[nodiscard]] virtual bool HasRenderWork() const noexcept { return true; }
-
-    virtual void OnRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass) = 0;
-    virtual void OnFrame() = 0;
-    virtual void OnDestroy() = 0;
-};
 
 void SetOverlayHooks(IOverlayHooks* hooks);
 

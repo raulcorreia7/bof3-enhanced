@@ -13,6 +13,8 @@
   #include <rc_hash.h>
 #endif
 
+#include "base/memory_view.h"
+
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -67,6 +69,28 @@ void CheckAreaReads()
     CHECK(runtime::ReadArea(read, std::numeric_limits<std::uint32_t>::max(), one) == 0U);
 }
 
+struct ArenasView final : public core::IMemoryView
+{
+    explicit ArenasView(const psx::MemoryArenas* r) noexcept : raw(r) {}
+
+    const psx::MemoryArenas* raw = nullptr;
+
+    [[nodiscard]] std::size_t Read(std::uint32_t address,
+                                   std::span<std::uint8_t> out) const noexcept override
+    {
+        for (std::size_t i = 0U; i < out.size(); ++i)
+        {
+            const std::uint8_t* ptr = raw->Resolve(address + static_cast<std::uint32_t>(i));
+            if (ptr == nullptr)
+            {
+                return 0U;
+            }
+            out[i] = *ptr;
+        }
+        return out.size();
+    }
+};
+
 void CheckFullRamPeek()
 {
     std::vector<std::uint8_t> main_ram(psx::kRamSize, 0U);
@@ -88,30 +112,32 @@ void CheckFullRamPeek()
     arena_start[0] = 0xCCU;
     arena_start[1] = 0xDDU;
 
+    const ArenasView arena_view(arenas.get());
+
     std::array<std::uint8_t, 4> buf{};
     // Physical, KSEG0, and KSEG1 aliases all read the same top-of-RAM bytes.
     constexpr std::array<std::uint8_t, 4> kTopExpected{0xDEU, 0xADU, 0xBEU, 0xEFU};
-    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, psx::kRamSize - 4U, buf) == 4U);
+    CHECK(runtime::ReadPsxRam(&arena_view, main_ram, psx::kRamSize - 4U, buf) == 4U);
     CHECK(buf == kTopExpected);
-    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, psx::kRamBase + psx::kRamSize - 4U, buf) ==
+    CHECK(runtime::ReadPsxRam(&arena_view, main_ram, psx::kRamBase + psx::kRamSize - 4U, buf) ==
           4U);
     CHECK(buf == kTopExpected);
-    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, 0xA0000000U + psx::kRamSize - 4U, buf) == 4U);
+    CHECK(runtime::ReadPsxRam(&arena_view, main_ram, 0xA0000000U + psx::kRamSize - 4U, buf) == 4U);
     CHECK(buf == kTopExpected);
 
     // Cross-boundary read from main_ram (0x8000FFFE) into MemoryArenas (0x80010000).
     constexpr std::array<std::uint8_t, 4> kSeamExpected{0xAAU, 0xBBU, 0xCCU, 0xDDU};
-    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, 0x8000FFFEU, buf) == 4U);
+    CHECK(runtime::ReadPsxRam(&arena_view, main_ram, 0x8000FFFEU, buf) == 4U);
     CHECK(buf == kSeamExpected);
 
     // Out-of-bounds, unmapped, cross-RAM-boundary, and empty reads must fail cleanly.
-    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, psx::kRamSize - 3U, buf) == 0U);
-    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, psx::kRamSize, buf) == 0U);
-    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, psx::kScratchpadBase, buf) == 0U);
-    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, 0x80200000U, buf) == 0U);
-    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, std::numeric_limits<std::uint32_t>::max(),
+    CHECK(runtime::ReadPsxRam(&arena_view, main_ram, psx::kRamSize - 3U, buf) == 0U);
+    CHECK(runtime::ReadPsxRam(&arena_view, main_ram, psx::kRamSize, buf) == 0U);
+    CHECK(runtime::ReadPsxRam(&arena_view, main_ram, psx::kScratchpadBase, buf) == 0U);
+    CHECK(runtime::ReadPsxRam(&arena_view, main_ram, 0x80200000U, buf) == 0U);
+    CHECK(runtime::ReadPsxRam(&arena_view, main_ram, std::numeric_limits<std::uint32_t>::max(),
                               buf) == 0U);
-    CHECK(runtime::ReadPsxRam(arenas.get(), main_ram, 0U, {}) == 0U);
+    CHECK(runtime::ReadPsxRam(&arena_view, main_ram, 0U, {}) == 0U);
 }
 
 void CheckFsmTransitions()

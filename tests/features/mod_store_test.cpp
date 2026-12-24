@@ -4,7 +4,7 @@
 #include "features/mods/mod_store.h"
 #include "platform/net/http_client.h"
 #include "platform/net/transport.h"
-#include "ui/screens/hud_layout.h"
+#include "ui/toolkit/hud_layout.h"
 #include <picosha2.h>
 
 #include <atomic>

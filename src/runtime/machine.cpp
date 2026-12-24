@@ -20,6 +20,7 @@
 #include "base/hash.h"
 #include "base/log.h"
 #include "base/memory.h"
+#include "base/memory_view.h"
 #include "base/os.h"
 #include "base/scratch_arena.h"
 #include "runtime/game.h"
@@ -245,6 +246,11 @@ void ZeroInstalledDataBindings(std::span<const StateRegion> regions,
     }
 }
 
+[[nodiscard]] std::uint8_t* ResolveHostByte(std::uint32_t address) noexcept
+{
+    return psx::HostPointer(address);
+}
+
 bool IsPassThroughResidentSlotValue(std::uintptr_t raw) noexcept
 {
     if (raw == 0U || raw == std::numeric_limits<std::uintptr_t>::max())
@@ -258,7 +264,7 @@ bool IsPassThroughResidentSlotValue(std::uintptr_t raw) noexcept
             return true;
         }
         return (static_cast<std::uint64_t>(raw) >> kGuestAddrShift) == 0U &&
-               psx::HostPointer(static_cast<std::uint32_t>(raw)) != nullptr;
+               ResolveHostByte(static_cast<std::uint32_t>(raw)) != nullptr;
     }
     else
     {
@@ -304,7 +310,7 @@ void UnpackResidentPointerSlot(std::uint8_t* slot) noexcept
             return;
         }
         const auto guest = static_cast<std::uint32_t>(val & kRelocGuestMask);
-        std::uint8_t* const host = psx::HostPointer(guest);
+        std::uint8_t* const host = ResolveHostByte(guest);
         const auto ptr_val = reinterpret_cast<std::uintptr_t>(host);
         core::MemoryCopy(slot, &ptr_val, sizeof(ptr_val));
     }
@@ -316,7 +322,7 @@ void UnpackResidentPointerSlot(std::uint8_t* slot) noexcept
         {
             return;
         }
-        if (std::uint8_t* const host = psx::HostPointer(static_cast<std::uint32_t>(raw));
+        if (std::uint8_t* const host = ResolveHostByte(static_cast<std::uint32_t>(raw));
             host != nullptr)
         {
             const auto ptr_val = reinterpret_cast<std::uintptr_t>(host);
@@ -386,7 +392,7 @@ bool ValidResidentTags(const StatePointerSpan& span, std::span<const std::uint8_
         const auto address = tag & kGPUTagTermMask;
         if (address != 0U && address != kGPUTagTermMask &&
             ((address >> kGuestAddrShift) != 0U ||
-             psx::HostPointer(static_cast<std::uint32_t>(address)) == nullptr))
+             ResolveHostByte(static_cast<std::uint32_t>(address)) == nullptr))
         {
             return false;
         }
@@ -1302,6 +1308,30 @@ void Machine::SetResidentImagePath(const std::filesystem::path& path)
 std::uint64_t Machine::ResidentImageID() noexcept
 {
     return ::runtime::ResidentImageID();
+}
+
+const core::IMemoryView& LiveMemoryView() noexcept
+{
+    struct PsxLiveMemoryView final : public core::IMemoryView
+    {
+        [[nodiscard]] std::size_t Read(std::uint32_t address,
+                                       std::span<std::uint8_t> out) const noexcept override
+        {
+            for (std::size_t i = 0U; i < out.size(); ++i)
+            {
+                const std::uint8_t* ptr = ResolveHostByte(address + static_cast<std::uint32_t>(i));
+                if (ptr == nullptr)
+                {
+                    return 0U;
+                }
+                out[i] = *ptr;
+            }
+            return out.size();
+        }
+    };
+
+    static const PsxLiveMemoryView s_view;
+    return s_view;
 }
 
 } // namespace runtime

@@ -9,7 +9,7 @@
 #ifdef ENGINE_MOD_MANAGER
   #include "features/mods/mod_manager.h"
   #include "features/mods/script_session.h"
-  #include "ui/screens/hud_layout.h"
+  #include "ui/toolkit/hud_layout.h"
 #endif
 
 #include <array>

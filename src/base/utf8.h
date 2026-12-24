@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace ui
+namespace core
 {
 
 inline constexpr char32_t kReplacementCodepoint = U'\uFFFD';
@@ -13,4 +13,4 @@ inline constexpr char32_t kReplacementCodepoint = U'\uFFFD';
 
 void RemoveLastUTF8Codepoint(std::string_view& text) noexcept;
 
-} // namespace ui
+} // namespace core

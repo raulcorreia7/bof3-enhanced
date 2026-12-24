@@ -13,8 +13,8 @@
 #include "platform/window/host.h"
 #include "platform/window/shared_library.h"
 #include "runtime/game_module_loader.h"
-#include "ui/screens/hud_layout.h"
-#include "ui/screens/mod_theme.h"
+#include "ui/toolkit/hud_layout.h"
+#include "ui/toolkit/mod_theme.h"
 #include <picosha2.h>
 
 #include <algorithm>

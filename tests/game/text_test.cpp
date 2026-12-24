@@ -10,8 +10,8 @@
 
 #include "base/endian.h"
 #include "base/fs.h"
+#include "base/utf8.h"
 #include "engine/localization.h"
-#include "engine/utf8.h"
 #include "runtime/text_output.h"
 
 #include <algorithm>
@@ -418,8 +418,8 @@ TEST_CASE("text: end-to-end localization pack with game_data.toml and UTF-8 name
         [[nodiscard]] runtime::TextCluster MeasureNext(std::string_view text) const override
         {
             std::size_t end = 0U;
-            const char32_t cp = ui::NextUTF8Codepoint(text, end);
-            if (cp < U' ' || cp == ui::kReplacementCodepoint)
+            const char32_t cp = core::NextUTF8Codepoint(text, end);
+            if (cp < U' ' || cp == core::kReplacementCodepoint)
             {
                 return {};
             }

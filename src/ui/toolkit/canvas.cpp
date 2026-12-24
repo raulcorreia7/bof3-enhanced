@@ -1,10 +1,9 @@
 #include "ui/toolkit/canvas.h"
 
 #include "base/math.h"
+#include "platform/api/events.h"
 #include "ui/toolkit/backend.h"
 #include "ui/toolkit/draw_backend.h"
-#include <SDL3/SDL_events.h>
-#include <SDL3/SDL_keycode.h>
 
 #include <algorithm>
 #include <array>
@@ -312,31 +311,31 @@ Rect Placer::Place(Anchor anchor, Vec2 size, float margin, std::span<const Rect>
     return {};
 }
 
-void CaptureTextInputEvent(const SDL_Event& event, TextInputEvent& out)
+void CaptureTextInputEvent(const platform::HostEvent& event, TextInputEvent& out)
 {
-    if (event.type == SDL_EVENT_TEXT_INPUT && event.text.text != nullptr)
+    if (event.type == platform::HostEventType::TextInput && event.text != nullptr)
     {
-        out.text += event.text.text;
+        out.text += event.text;
         return;
     }
-    if (event.type != SDL_EVENT_KEY_DOWN)
+    if (event.type != platform::HostEventType::KeyDown)
     {
         return;
     }
-    const SDL_Keycode key = event.key.key;
-    out.backspace = out.backspace || key == SDLK_BACKSPACE;
+    const platform::KeyCode key = event.key.key;
+    out.backspace = out.backspace || key == platform::KeyCode::Backspace;
     if (event.key.repeat)
     {
         // Held backspace stays useful while editing; discrete commands fire once.
         return;
     }
-    out.enter = out.enter || key == SDLK_RETURN || key == SDLK_KP_ENTER;
-    out.escape = out.escape || key == SDLK_ESCAPE;
-    out.tab = out.tab || key == SDLK_TAB;
-    out.up = out.up || key == SDLK_UP;
-    out.down = out.down || key == SDLK_DOWN;
-    out.page_up = out.page_up || key == SDLK_PAGEUP;
-    out.page_down = out.page_down || key == SDLK_PAGEDOWN;
+    out.enter = out.enter || key == platform::KeyCode::Return || key == platform::KeyCode::KpEnter;
+    out.escape = out.escape || key == platform::KeyCode::Escape;
+    out.tab = out.tab || key == platform::KeyCode::Tab;
+    out.up = out.up || key == platform::KeyCode::Up;
+    out.down = out.down || key == platform::KeyCode::Down;
+    out.page_up = out.page_up || key == platform::KeyCode::PageUp;
+    out.page_down = out.page_down || key == platform::KeyCode::PageDown;
 }
 
 } // namespace ui

@@ -3,8 +3,9 @@
 #include "console/pad_bits.h"
 
 #include "base/strings.h"
+#include "platform/api/events.h"
+#include "platform/api/handles.h"
 #include "platform/input/pad_input.h"
-#include "platform/window/host_events.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_joystick.h>
 #include <SDL3/SDL_keyboard.h>
@@ -34,8 +35,13 @@ public:
     {
     }
 
-    void OnEvent(const SDL_Event& event) override
+    void OnEvent(const HostEvent& host_event) override
     {
+        if (host_event.native == nullptr)
+        {
+            return;
+        }
+        const auto& event = *static_cast<const SDL_Event*>(host_event.native);
         switch (event.type)
         {
         case SDL_EVENT_GAMEPAD_ADDED:
@@ -75,7 +81,7 @@ public:
         default:
             break;
         }
-        m_touch.Events().OnEvent(event);
+        m_touch.Events().OnEvent(host_event);
     }
 
 private:
@@ -167,7 +173,7 @@ std::uint64_t InputTicksNs() noexcept
 bool AddGamepadAndMerge(GamepadPool& pool, std::uint32_t id, bool log_events,
                         psx::PadDeviceState& out)
 {
-    if (SDL_Gamepad* pad = pool.Add(id, log_events))
+    if (const GamepadHandle pad = pool.Add(id, log_events))
     {
         MergeGamepadState(pad, out);
         return true;
