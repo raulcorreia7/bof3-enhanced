@@ -14,6 +14,7 @@ runs:
       if: runner.environment != 'self-hosted'
       shell: bash
       env:
+        DEBIAN_FRONTEND: noninteractive
         PROFILE: ${{ inputs.profile }}
       run: |
         set -euo pipefail
@@ -38,7 +39,7 @@ runs:
             pkgs=(ninja-build ccache cmake mold gcc-14 g++-14 python3-yaml libpipewire-0.3-dev libpulse-dev mesa-vulkan-drivers "${base_headers[@]}")
             ;;
           windows-x64)
-            pkgs=(ninja-build ccache cmake python3-yaml mingw-w64 libz-mingw-w64-dev wine)
+            pkgs=(ninja-build ccache cmake python3-yaml mingw-w64 libz-mingw-w64-dev)
             ;;
           *)
             echo "Unknown setup-linux-deps profile: $PROFILE" >&2
