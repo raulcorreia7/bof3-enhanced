@@ -30,17 +30,7 @@ permissions:
 
 jobs:
   prepare:
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       should_run: ${{ steps.meta.outputs.should_run }}
@@ -329,17 +319,7 @@ jobs:
         && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped')
         && needs.android.result == 'success'
       }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
     permissions:

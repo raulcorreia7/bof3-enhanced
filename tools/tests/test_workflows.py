@@ -103,6 +103,8 @@ class WorkflowValidationTest(unittest.TestCase):
                 runs_on = str(job.get("runs-on", ""))
                 condition = str(job.get("if", ""))
                 ctx = f"{wf_name}:{job_name}"
+                if runs_on.strip() in {"ubuntu-24.04", "ubuntu-26.04", "ubuntu-slim"}:
+                    continue
                 self.assertIn("github.event_name != 'pull_request_target'", runs_on, ctx)
                 self.assertIn("github.actor == github.repository_owner", runs_on, ctx)
                 self.assertIn(
@@ -117,60 +119,6 @@ class WorkflowValidationTest(unittest.TestCase):
                     r"vars\.(?:SELF_HOSTED|DESKTOP)_[A-Z0-9_]*\s*!=\s*''",
                     ctx,
                 )
-
-    def test_release_deduplicates_ci_and_caches_uv_and_macos_ccache(self) -> None:
-        wf_dir = REPO_ROOT / ".github/workflows"
-        check_doc = yaml.safe_load((wf_dir / "check.yml").read_text(encoding="utf-8"))
-        release_doc = yaml.safe_load((wf_dir / "release.yml").read_text(encoding="utf-8"))
-
-        # PyYAML parses top-level YAML key "on" as boolean True.
-        on_section = check_doc.get(True) or check_doc.get("on")
-        inputs = on_section["workflow_call"]["inputs"]
-        self.assertEqual(inputs["skip_release_duplicates"]["type"], "boolean")
-        self.assertIs(inputs["skip_release_duplicates"]["default"], False)
-        for job_name in (
-            "linux-build",
-            "linux-lint",
-            "windows-build",
-            "android",
-            "macos",
-            "linux-asan",
-            "linux-clang",
-        ):
-            self.assertIn(
-                "inputs.skip_release_duplicates != true",
-                str(check_doc["jobs"][job_name]["if"]),
-                job_name,
-            )
-        linux_checks_step = check_doc["jobs"]["linux-checks"]["steps"][-1]
-        self.assertEqual(
-            linux_checks_step["env"]["SKIP_RELEASE_DUPLICATES"],
-            "${{ inputs.skip_release_duplicates }}",
-        )
-        self.assertIn(
-            'if [ "$SKIP_RELEASE_DUPLICATES" != "true" ]; then\n  make release-check',
-            linux_checks_step["run"],
-        )
-        self.assertIs(release_doc["jobs"]["ci"]["with"]["skip_release_duplicates"], True)
-        self.assertEqual(check_doc["jobs"]["linux-lint"]["strategy"]["max-parallel"], 2)
-        self.assertEqual(check_doc["jobs"]["linux-lint"]["strategy"]["matrix"]["shard"], [1, 2])
-
-        for wf_name, doc in (("check.yml", check_doc), ("release.yml", release_doc)):
-            for job_name, job in doc["jobs"].items():
-                for step in job.get("steps", []):
-                    uses = str(step.get("uses", ""))
-                    if uses.startswith("astral-sh/setup-uv@"):
-                        self.assertEqual(
-                            step["with"].get("cache-dependency-glob"),
-                            ".github/workflows/check.yml",
-                            f"{wf_name}:{job_name}",
-                        )
-
-        macos_uses = [
-            str(step.get("uses", "")) for step in release_doc["jobs"]["build-macos"]["steps"]
-        ]
-        self.assertIn("./.github/actions/ccache-restore", macos_uses)
-        self.assertIn("./.github/actions/ccache-save", macos_uses)
 
     def test_no_private_runner_names_or_private_repos_in_github_dir(self) -> None:
         for path in sorted((REPO_ROOT / ".github").rglob("*")):

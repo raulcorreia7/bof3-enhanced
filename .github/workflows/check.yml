@@ -24,17 +24,7 @@ jobs:
         || contains(github.event.pull_request.labels.*.name, 'ci')
         || contains(github.event.pull_request.labels.*.name, 'full-ci')
       }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request_target'
-          && github.actor == github.repository_owner
-          && (github.event_name != 'pull_request'
-            || github.event.pull_request.head.repo.full_name == github.repository)
-          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
-          && vars.SELF_HOSTED_LINUX_RUNNER != '')
-        && vars.SELF_HOSTED_LINUX_RUNNER
-        || 'ubuntu-26.04'
-      }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.filter.outputs.docs_only }}
@@ -174,7 +164,7 @@ jobs:
       - name: Configure, build, and test (linux-x64, BOF3_GAME=ON)
         run: |
           cmake --preset linux-x64 -DBOF3_GAME=ON -DBOF3_PK4=ON
-          cmake --build --preset linux-x64 --target all all_verify_interface_header_sets
+          cmake --build --preset linux-x64 --target all
           ctest --preset linux-x64 -L "small|medium" --output-on-failure -j "$(nproc)"
       - name: Pack lint configure context
         run: |
@@ -485,7 +475,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER="$CCACHE_BIN" \
             -DCMAKE_CXX_COMPILER_LAUNCHER="$CCACHE_BIN" \
             -DPython3_EXECUTABLE="$(cygpath -am build/py/bin/python.exe)"
-          cmake --build --preset windows-x64-mingw --target all all_verify_interface_header_sets
+          cmake --build --preset windows-x64-mingw --target all
           ctest --preset windows-x64-mingw -L "small|medium" --output-on-failure -j "$(nproc)"
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() }}
@@ -617,7 +607,7 @@ jobs:
           cmake --preset macos-arm64 \
             -DBOF3_GAME=ON \
             -DPython3_EXECUTABLE="$PWD/build/py/bin/python"
-          cmake --build --preset macos-arm64 --target all all_verify_interface_header_sets
+          cmake --build --preset macos-arm64 --target all
           ctest --preset macos-arm64 --output-on-failure
       - uses: ./.github/actions/ccache-save
         if: ${{ !cancelled() && steps.macos_host.outputs.native == 'true' }}

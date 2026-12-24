@@ -6,6 +6,8 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 CC=gcc-14 CXX=g++-14 \
     CCACHE_DIR=/ccache \
     CCACHE_COMPRESS=1 \
+    CCACHE_COMPRESSLEVEL=1 \
+    CCACHE_NOHASHDIR=1 \
     CCACHE_SLOPPINESS=time_macros,include_file_mtime \
     CCACHE_MAXSIZE=10G \
     CMAKE_C_COMPILER_LAUNCHER=ccache \
