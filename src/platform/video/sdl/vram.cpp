@@ -432,7 +432,7 @@ bool EnsureSamplerTexture(GPUTextureHandle& tex, unsigned& tw, unsigned& th, uns
     }
     if (tex)
     {
-        WaitGPUIdle();
+        // SDL3 defers release of in-flight textures until submitted commands finish.
         tex.Reset();
     }
     tex = CreateVRAMTexture(w, h, SDL_GPU_TEXTUREUSAGE_SAMPLER);
@@ -2546,11 +2546,41 @@ extern "C"
         return true;
     }
 
+    bool TryReadStoreImageFromShadow(const psx::VideoRect& rect, GPUPacketWord* p) noexcept
+    {
+        const platform::GPUContext& gpu = ActiveGPU();
+        const SDL_Rect area{rect.x, rect.y, rect.w, rect.h};
+        if (gpu.res.readback_count != 0 || !HasRgb24Shadow() || !AreShadowTilesValid(area))
+        {
+            return false;
+        }
+        if (gpu.batch.index_count > 0 && SDL_HasRectIntersection(&gpu.batch.pending_box, &area))
+        {
+            return false;
+        }
+        const auto* shadow = gpu.targets.rgb24_shadow.data();
+        auto* dst = reinterpret_cast<std::uint16_t*>(p);
+        const auto row_words = static_cast<std::size_t>(rect.w);
+        const auto row_bytes = row_words * sizeof(std::uint16_t);
+        for (int row = 0; row < rect.h; ++row)
+        {
+            const auto src_off = (static_cast<std::size_t>(rect.y + row) * kVRAMWidth) +
+                                 static_cast<std::size_t>(rect.x);
+            std::memcpy(dst + (static_cast<std::size_t>(row) * row_words), shadow + src_off,
+                        row_bytes);
+        }
+        return true;
+    }
+
     void Draw_StoreImage(const psx::VideoRect* rect, GPUPacketWord* p)
     {
         if (rect == nullptr || p == nullptr || rect->w <= 0 || rect->h <= 0 || rect->x < 0 ||
             rect->y < 0 || rect->x + rect->w > kVRAMWidth || rect->y + rect->h > kVRAMHeight ||
             !ActiveGPU().res.device || !ActiveGPU().targets.vram_1x)
+        {
+            return;
+        }
+        if (TryReadStoreImageFromShadow(*rect, p))
         {
             return;
         }

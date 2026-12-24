@@ -715,16 +715,22 @@ void PresentToVisibleSwapchain(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* rgb24)
     SDL_GPUTexture* swapchain = nullptr;
     Uint32 sc_w = 0;
     Uint32 sc_h = 0;
+    const bool use_driver_vsync = ActiveGPU().present.use_driver_vsync;
     const std::uint64_t acquire_start = SDL_GetPerformanceCounter();
-    const bool acquired = SDL_WaitAndAcquireGPUSwapchainTexture(cmd, ActiveGPU().res.window,
-                                                                &swapchain, &sc_w, &sc_h);
+    const bool acquired =
+        use_driver_vsync
+            ? SDL_WaitAndAcquireGPUSwapchainTexture(cmd, ActiveGPU().res.window, &swapchain, &sc_w,
+                                                    &sc_h)
+            : SDL_AcquireGPUSwapchainTexture(cmd, ActiveGPU().res.window, &swapchain, &sc_w, &sc_h);
     ActiveGPU().present.acquire_wait_ticks = SDL_GetPerformanceCounter() - acquire_start;
     if (!acquired)
     {
         if (!ActiveGPU().res.swapchain_acquire_warned)
         {
             ActiveGPU().res.swapchain_acquire_warned = true;
-            core::Log::Warn("psyz", "SDL_WaitAndAcquireGPUSwapchainTexture failed: {}",
+            core::Log::Warn("psyz", "{} failed: {}",
+                            use_driver_vsync ? "SDL_WaitAndAcquireGPUSwapchainTexture"
+                                             : "SDL_AcquireGPUSwapchainTexture",
                             SDL_GetError());
         }
         return;
