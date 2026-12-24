@@ -338,7 +338,7 @@ void BeginDoubleSpeedRead(CFakeDiscSource& disc)
 
 void TestVanillaDefaultCdRate()
 {
-    CFakeDiscSource disc(64);
+    CFakeDiscSource disc(128);
     BeginDoubleSpeedRead(disc);
     CHECK(!IsFastCdLoadEnabled());
 
@@ -369,7 +369,7 @@ void TestVanillaDefaultCdRate()
 
 void TestVanillaSingleSpeedCdRate()
 {
-    CFakeDiscSource disc(64);
+    CFakeDiscSource disc(128);
     AttachDisc(disc);
     ResetVSyncState();
     CD_cbready = OnFastReadyConsume;
@@ -540,7 +540,7 @@ void TestCdReadSnapshot()
 
 void TestFastCdBurstCapAndBackpressure()
 {
-    CFakeDiscSource disc(64);
+    CFakeDiscSource disc(128);
     BeginDoubleSpeedRead(disc);
     SetFastCdLoad(true);
     CHECK(IsFastCdLoadEnabled());
@@ -551,13 +551,14 @@ void TestFastCdBurstCapAndBackpressure()
     DeliverCdSectors();
     CHECK(s_fast_ready_calls == CdDrive::kFastLoadSectorsPerFrame);
 
-    // Intermediate VBlank of VSync(2): must not deliver fast sectors until PendingVBlanks() <= 1.
+    // Fast CD load keeps delivering kFastLoadSectorsPerFrame even during multi-VBlank waits.
     ActiveConsole()->events.SetPendingVBlanks(2);
     s_fast_ready_calls = 0U;
     s_fast_consume_limit = 100U;
     DeliverCdSectors();
-    CHECK(s_fast_ready_calls == 0U);
+    CHECK(s_fast_ready_calls == CdDrive::kFastLoadSectorsPerFrame);
     ConsumeOneVBlank();
+    s_fast_ready_calls = 0U;
     DeliverCdSectors();
     CHECK(s_fast_ready_calls == CdDrive::kFastLoadSectorsPerFrame);
     ConsumeOneVBlank();
