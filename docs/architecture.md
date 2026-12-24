@@ -14,8 +14,7 @@ in the same change. A suffix such as `*3` counts occurrences in one file.
 The arrows show downward build dependencies (read each arrow as "depends on"). `arch_rules.txt`
 enforces every include edge via `ripwire . --arch=arch_rules.txt` (`violations=0`), and
 `make check-boundaries` enforces `tools/ast-grep/boundaries/baseline.txt` (`7` genuine OS,
-entrypoint, and Layer 2 shims, zero `<SDL3/*>` rows outside `src/app/enhanced/main.cpp`
-`SDL_main`).
+entrypoint, and Layer 2 shims, zero `<SDL3/*>` rows outside `src/app/enhanced/main.cpp` `SDL_main`).
 
 ```mermaid
 flowchart TD
@@ -75,16 +74,15 @@ flowchart TD
 - **`platform_api` (`src/platform/api/`)**: pure zero-SDL3 `INTERFACE` target defining opaque
   handles, engine-owned `HostEvent`, `IHostVideo`, `IUi2dRenderer`, `IWindowHost`,
   `ILauncherWindow`, `IHostOs`, and backend factories (`CreateVideoBackend`, `CreateAudioBackend`,
-  `CreateInputBackend`, `CreateWindowHost`, `CreateLauncherWindow`). Upper layers
-  (`src/engine/`, `src/features/`, `src/ui/`, `src/launcher/`) have zero `<SDL3/*>` includes.
+  `CreateInputBackend`, `CreateWindowHost`, `CreateLauncherWindow`). Upper layers (`src/engine/`,
+  `src/features/`, `src/ui/`, `src/launcher/`) have zero `<SDL3/*>` includes.
 - **Domain settings + `ISettingsRegistry` (`src/engine/settings/`)**: `options.h` composes seven
   focused domain headers (`cli_options.h`, `video_settings.h`, `audio_settings.h`,
-  `gameplay_settings.h`, `ui_settings.h`, `mod_settings.h`, `debug_settings.h`) while keeping
-  flat `Settings` field access and saved `bof3.toml` keys backward compatible.
-  `ISettingsRegistry` (`settings_registry.h`) provides schema lookup, dynamic registration, and
-  change subscription.
-- **Memory view (`src/base/memory_view.h`)**: pure `core::IMemoryView` lets `bof3_achievements`
-  read guest RAM without including `console/bus/` internals.
+  `gameplay_settings.h`, `ui_settings.h`, `mod_settings.h`, `debug_settings.h`) while keeping flat
+  `Settings` field access and saved `bof3.toml` keys backward compatible. `ISettingsRegistry`
+  (`settings_registry.h`) provides schema lookup, dynamic registration, and change subscription.
+- **Memory view (`src/base/memory_view.h`)**: pure `core::IMemoryView` lets `bof3_achievements` read
+  guest RAM without including `console/bus/` internals.
 - **Menu contracts (`src/ui/menu/menu_contracts.h`)**: pure `IMenuHost` and `IMenuContributor`
   interfaces keep contributors free of `options.h`, `settings_table.h`, `OverlayState`, and SDL3.
 - **Subsystem composition (`src/app/enhanced/engine_services.h`)**: `EngineServices` and
