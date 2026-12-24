@@ -21,6 +21,11 @@ int NormalizeHUDOpacity(std::int64_t raw)
     return static_cast<int>(core::Clamp<std::int64_t>(raw, 0, kMaxHUDOpacity));
 }
 
+int NormalizeUIScalePercent(std::int64_t raw)
+{
+    return static_cast<int>(core::Clamp<std::int64_t>(raw, kMinUIScalePercent, kMaxUIScalePercent));
+}
+
 constexpr std::array<ChoiceOption, 5> kSceneChoices = {{
     {"vanilla", "Vanilla", 0},
     {"crisp_hd", "Crisp HD", 1},
@@ -552,7 +557,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Sprite Ground Contact Shadows",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Ground-contact occlusion beneath character and enemy feet "
+        .help = "Soft dark contact shadows under character and enemy feet "
                 "(off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
@@ -586,7 +591,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Dynamic Water Caustics & Glint",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Animated water caustics and crystal or metallic specular shimmer "
+        .help = "Animated water ripples and subtle sparkle on crystals and metal "
                 "(off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
@@ -603,8 +608,8 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Spell & Crit Energy Shimmer",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Radial spell, breath, and crit glow lift on the 3D scene; automatically muted "
-                "when Flash Reduction is enabled (off, subtle, balanced, strong).",
+        .help = "Soft glow around spells, breath attacks, and crits; muted when Flash Reduction "
+                "is on (off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::spell_impact_fx>,
@@ -620,7 +625,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Cinematic Lens Polish",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Subtle pre-UI optical vignette and filmic micro-contrast "
+        .help = "Subtle darkened screen edges and richer contrast before menus "
                 "(off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
@@ -637,8 +642,8 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Cel-Inked Sprite Lighting",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "2.5D cylindrical sprite lighting with strict dark-ink linework preservation "
-                "and directional drop-shadows (off, subtle, balanced, strong).",
+        .help = "Adds soft directional light and shadows to sprites while keeping dark outlines "
+                "crisp (off, subtle, balanced, strong).",
         .default_int = 0,
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::sprite_lighting>,
@@ -654,8 +659,8 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Elemental Spell Particles",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Procedural elemental embers, frost shards, arcane sparks, and holy motes "
-                "during battle spells; muted when Flash Reduction is active.",
+        .help = "Adds floating embers, frost shards, sparks, and holy motes to spells; muted when "
+                "Flash Reduction is on.",
         .default_int = 0,
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::spell_particles>,
@@ -671,8 +676,8 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Spell Ribbon & Beam Polish",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Sub-pixel feathering and crystalline shimmer on battle spell polygons; "
-                "muted when Flash Reduction is active.",
+        .help = "Adds soft glowing edges and sparkle to battle spells; muted when Flash Reduction "
+                "is on.",
         .default_int = 0,
         .choices = kIntensityChoices,
         .get_int = &GetIntField<&Settings::spell_geometry_polish>,
@@ -1065,9 +1070,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Experimental PBR Path",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Select alternative experimental PBR shading path with BoF3 Chrysm mineral "
-                "interference and Yoshikawa gouache cel-metals (off, anisotropic_cel, "
-                "chrysm_iridescence, hybrid_plus).",
+        .help = "Try alternate metallic and crystal sheen on armor, weapons, and minerals.",
         .default_int = 0,
         .choices = kExpPbrChoices,
         .get_int = &GetIntField<&Settings::experimental_pbr_mode>,
@@ -1083,8 +1086,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Experimental Shadow Path",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Select alternative experimental cerulean sky-wash shadow and emitter volumetric "
-                "path (off, raymarch_umbra, emitter_volumetrics, hybrid_plus).",
+        .help = "Try alternate soft shadows and light beams around bright objects.",
         .default_int = 0,
         .choices = kExpShadowChoices,
         .get_int = &GetIntField<&Settings::experimental_shadow_mode>,
@@ -1100,8 +1102,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Experimental Spell & Aura Path",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Select alternative experimental spell prism and 8-fold Dragon crest halo path "
-                "with archetype-aware beams (off, elemental_prism, halo_ribbons, hybrid_plus).",
+        .help = "Try alternate prismatic light beams and dragon-crest halos during spells.",
         .default_int = 0,
         .choices = kExpSpellAuraChoices,
         .get_int = &GetIntField<&Settings::experimental_spell_aura_mode>,
@@ -1153,7 +1154,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Dithering",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "PS1 15-bit dithering mode (auto, off, on, or deband)",
+        .help = "Choose whether to keep the classic PS1 dot-pattern shading or smooth color bands.",
         .default_int = static_cast<int>(platform::DitherMode::Deband),
         .choices = kDitherChoices,
         .get_int = &GetIntField<&Settings::dither_mode>,
@@ -1270,7 +1271,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "Precise Geometry",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Keep fractional vertex positions and perspective-correct textures above 1x.",
+        .help = "Stops 3D walls and floors from wobbling or warping at higher resolutions.",
         .default_bool = true,
         .get_bool = &GetBoolField<&Settings::precise_geometry>,
         .set_bool = &SetBoolField<&Settings::precise_geometry>,
@@ -1395,7 +1396,7 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .menu_tier = SettingTier::Basic,
         .label = "VRAM Viewer",
         .apply_mode = ApplyMode::Immediate,
-        .help = "Show the full 1024x512 PS1 VRAM",
+        .help = "Show the live PS1 texture memory sheet on screen (for debugging and modding)",
         .default_bool = false,
         .get_bool = &GetBoolField<&Settings::debug_vram>,
         .set_bool = &SetBoolField<&Settings::debug_vram>,
@@ -1412,13 +1413,33 @@ constexpr auto kSceneSettings = std::to_array<SettingSpec>({
         .label = "UI Font",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Font used for Enhanced menus and localized text (game matches the disc skin with "
-                "BOF3 pixel fallback, pixel uses the built-in BOF3 bitmap font everywhere, modern "
-                "uses Inter or a custom TTF override, game_hq uses 2x smoothed BOF3 glyphs)",
+        .help = "Choose the text style for menus and overlays: original game style, crisp pixel, "
+                "smooth HD pixel, or clean modern font",
         .default_int = 0,
         .choices = kUIFontChoices,
         .get_int = &GetIntField<&Settings::ui_font>,
         .set_int = &SetIntField<&Settings::ui_font>,
+    },
+    {
+        .id = "video.ui_scale",
+        .type = SettingType::IntRange,
+        .section = "video",
+        .key = "ui_scale",
+        .config_section = "display.hud",
+        .config_key = "ui_scale",
+        .menu_page = SettingPage::Display,
+        .menu_tier = SettingTier::Basic,
+        .label = "UI Scale",
+        .apply_mode = ApplyMode::Immediate,
+        .help = "Make overlay menus, text, and HUD elements larger or smaller.",
+        .default_int = kDefaultUIScalePercent,
+        .int_min = kMinUIScalePercent,
+        .int_max = kMaxUIScalePercent,
+        .int_step = kUIScaleStepPercent,
+        .unit = "%",
+        .get_int = &GetIntField<&Settings::ui_scale_percent>,
+        .set_int = &SetIntField<&Settings::ui_scale_percent>,
+        .normalize_int = &NormalizeUIScalePercent,
     },
     {
         .id = "display.opening_movie",

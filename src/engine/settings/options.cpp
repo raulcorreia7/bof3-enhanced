@@ -132,7 +132,7 @@ constexpr OptionSpec kOptionSpecs[] = {
      "Stage and verify the update now so it applies atomically on the next launch", 0,
      SetFlag<&Options::update_on_next_launch>},
     {"--force-update", "", "--force-update", "Play",
-     "Re-download and SHA-256 verify even when already on the latest version", 0,
+     "Re-download and verify even when already on the latest version", 0,
      SetFlag<&Options::force_update>},
     {"--update-channel", "", "--update-channel=CH", "Play",
      "Select update channel for this run: stable, beta, or dev", 1,
@@ -618,8 +618,7 @@ std::string HelpText(bool all, const runtime::Game& game, std::string_view comma
         command = game.config_name;
     }
     std::string text =
-        std::format("Usage: {} [options] [DISC]\n\nPlay {} ({}) from your own disc.\n", command,
-                    game.title, game.region);
+        std::format("Usage: {} [options] [DISC]\n\n{} ({}).\n", command, game.title, game.region);
     for (const std::string_view group : {"Play", "Settings", "Developer"})
     {
         if (group == "Developer" && !all)

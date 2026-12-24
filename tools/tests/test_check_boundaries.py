@@ -26,6 +26,21 @@ class BoundaryStructureTests(unittest.TestCase):
         ):
             self.assertEqual(check_boundaries.layer(path), "core", path)
 
+    def test_longest_prefix_prevents_parent_layer_shadowing(self) -> None:
+        layers = [
+            ("engine", "src/engine/"),
+            ("settings", "src/engine/settings/"),
+            ("frontend", "src/platform/"),
+            ("platform_api", "src/platform/api/"),
+        ]
+        self.assertEqual(
+            check_boundaries.layer("src/engine/settings/options.h", layers), "settings"
+        )
+        self.assertEqual(check_boundaries.layer("src/engine/worker.h", layers), "engine")
+        self.assertEqual(
+            check_boundaries.layer("src/platform/api/video_types.h", layers), "platform_api"
+        )
+
     def test_unassigned_sources_reports_only_sources_without_layer(self) -> None:
         paths = [
             "src/base/metrics.cpp",

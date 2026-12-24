@@ -13,15 +13,21 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <utility>
 extern "C"
 {
 #include "game/character.h"
+#include "game/game.h"
 #include "game/item.h"
 #include "game/records.h"
 #include "game/state.h"
 
+#include "audio/se.h"
 #include "battle/records.h"
+#include "common/util.h"
+#include "match/bss_aliases.h"
 #include "slus/exports.h"
+#include "sys/sched.h" // NOLINT(misc-include-cleaner)
 
 #include <platform/native/types.h>
 }
@@ -41,10 +47,28 @@ static constexpr unsigned kSpellCritTargetShift = 8U;
 static constexpr unsigned kSpellCritMixShift1 = 30U;
 static constexpr unsigned kSpellCritMixShift2 = 27U;
 static constexpr unsigned kSpellCritMixShift3 = 31U;
+static constexpr uint32_t kPartyFirstSeBank = 3U;
+static constexpr uint32_t kPartyCastSeIndex = 5U;
+
+struct PrerolledSpellCrit
+{
+    bool valid = false;
+    bool is_crit = false;
+    int round = -1;
+    int actor = -1;
+    int ability_id = -1;
+};
+
 static uint64_t s_spell_crit_rng = kSpellCritSeed;
 static uint64_t s_spell_crit_seq = 0U;
 static bool s_last_hit_spell_crit = false;
+static PrerolledSpellCrit s_prerolled_spell_crit{};
 static int s_battle_regen_sign = 0;
+
+void ClearPrerolledSpellCrit() noexcept
+{
+    s_prerolled_spell_crit = {};
+}
 
 void ResetCombatScalingRuntime()
 {
@@ -54,6 +78,7 @@ void ResetCombatScalingRuntime()
     s_spell_crit_rng = kSpellCritSeed;
     s_spell_crit_seq = 0U;
     s_last_hit_spell_crit = false;
+    ClearPrerolledSpellCrit();
 }
 
 void ResetCombatBattleRegen() noexcept
@@ -713,14 +738,10 @@ static uint64_t NextSpellCritRoll(int actor, int target) noexcept
     return z % static_cast<uint64_t>(sc::kPercent);
 }
 
-static double EvalSpellCritMult(sc::AbilityScaleCategory category, sc::AbilityStatAxis primary_axis,
-                                int actor, int target, const sc::CombatantSnapshot& atk,
-                                const sc::CombatantSnapshot& def) noexcept
+static bool RollSpellCritForPair(int actor, int target, int ability_id,
+                                 const sc::CombatantSnapshot& atk,
+                                 const sc::CombatantSnapshot& def) noexcept
 {
-    if (s_options.spell_crit_percent <= 0 || !IsSpellCritEligible(category, primary_axis))
-    {
-        return 1.0;
-    }
     const Stats* const atk_stats = BattlerStatsFor(actor);
     const int32_t caster_phys_crit =
         atk_stats != nullptr ? static_cast<int32_t>(atk_stats->critical_chance) : 0;
@@ -734,14 +755,64 @@ static double EvalSpellCritMult(sc::AbilityScaleCategory category, sc::AbilitySt
         .rng_bonus_pct = SpellCritRngBonusPct(),
         .overdrive_scaling = OverdriveScalingActive(),
     });
-    if (chance >= sc::kPercent ||
-        (chance > 0 && NextSpellCritRoll(actor, target) < static_cast<uint64_t>(chance)))
+    if (chance >= sc::kPercent)
+    {
+        return true;
+    }
+    if (chance <= 0)
+    {
+        return false;
+    }
+    const int saved_id = s_active_action.id;
+    s_active_action.id = ability_id;
+    const uint64_t roll = NextSpellCritRoll(actor, target);
+    s_active_action.id = saved_id;
+    return std::cmp_less(roll, chance);
+}
+
+static int ResolvePrerollTarget(int actor) noexcept
+{
+    const int raw_target = static_cast<int>(g_Battle.target);
+    if (IsValidCombatant(raw_target) && IsPartySlot(raw_target) != IsPartySlot(actor))
+    {
+        return raw_target;
+    }
+    for (int slot = BATTLE_PARTY_CHARACTERS_COUNT; slot < COMBATANT_COUNT; ++slot)
+    {
+        if (ENEMY_COMBATANT(slot).type != GAME_NONE && ENEMY_COMBATANT(slot).hp > 0)
+        {
+            return slot;
+        }
+    }
+    return BATTLE_PARTY_CHARACTERS_COUNT;
+}
+
+static double EvalSpellCritMult(sc::AbilityScaleCategory category, sc::AbilityStatAxis primary_axis,
+                                int actor, int target, const sc::CombatantSnapshot& atk,
+                                const sc::CombatantSnapshot& def) noexcept
+{
+    if (s_options.spell_crit_percent <= 0 || !IsSpellCritEligible(category, primary_axis))
+    {
+        return 1.0;
+    }
+    const int round = static_cast<int>(g_Battle.round);
+    const bool use_prerolled = s_prerolled_spell_crit.valid &&
+                               s_prerolled_spell_crit.round == round &&
+                               s_prerolled_spell_crit.actor == actor &&
+                               s_prerolled_spell_crit.ability_id == s_active_action.id;
+    const bool is_crit = use_prerolled
+                             ? s_prerolled_spell_crit.is_crit
+                             : RollSpellCritForPair(actor, target, s_active_action.id, atk, def);
+    if (is_crit)
     {
         s_last_hit_spell_crit = true;
-        if (!s_active_action.spell_crit_visual_triggered && s_spell_crit_visual_fn != nullptr)
+        if (!s_active_action.spell_crit_visual_triggered)
         {
             s_active_action.spell_crit_visual_triggered = true;
-            s_spell_crit_visual_fn(actor);
+            if (s_spell_crit_flash_fn != nullptr)
+            {
+                s_spell_crit_flash_fn(actor);
+            }
         }
         return static_cast<double>(
                    sc::GetScaleCurveProfile(ActiveScaleCurve()).spell_crit_dmg_pct) /
@@ -1233,6 +1304,73 @@ void HandleTurnBoundaryEvent(va_list context, bool is_turn_end)
     ClearActiveCombatAction();
 }
 
+static bool MatchesPartyCastSe(int se_id, int actor) noexcept
+{
+    if (!IsPartySlot(actor))
+    {
+        return false;
+    }
+    const uint8_t bank_slot = g_Game.members[actor].script_section.value;
+    if (bank_slot >= BATTLE_PARTY_CHARACTERS_COUNT)
+    {
+        return false;
+    }
+    const int expected_cast_se =
+        static_cast<int>(EMI_SE_ID(kPartyFirstSeBank + bank_slot, kPartyCastSeIndex));
+    return se_id == expected_cast_se;
+}
+
+static bool IsEligiblePrerollCast(int ability_id) noexcept
+{
+    CalcAbilityInfo info{};
+    if (!LookupAbilityInfo(ability_id, info))
+    {
+        return false;
+    }
+    return IsSpellCritEligible(ToAbilityScaleCategory(info.category),
+                               ToAbilityStatAxis(info.primary_stat));
+}
+
+void HandleBattleSePlayEvent(va_list context)
+{
+    const int se_id = va_arg(context, int);
+    if (g_GameMode != GAME_MODE_BATTLE || g_Battle.action_type != BATTLE_ACTION_ABILITY ||
+        s_options.spell_crit_percent <= 0)
+    {
+        return;
+    }
+    const int actor = static_cast<int>(g_Battle.active_battler);
+    const int ability_id = static_cast<int>(g_Battle.action_id);
+    const int round = static_cast<int>(g_Battle.round);
+    if (!MatchesPartyCastSe(se_id, actor) || ability_id <= 0)
+    {
+        return;
+    }
+    if (s_prerolled_spell_crit.valid && s_prerolled_spell_crit.round == round &&
+        s_prerolled_spell_crit.actor == actor && s_prerolled_spell_crit.ability_id == ability_id)
+    {
+        return;
+    }
+    if (!IsEligiblePrerollCast(ability_id))
+    {
+        return;
+    }
+    const int target = ResolvePrerollTarget(actor);
+    const bool is_crit = RollSpellCritForPair(actor, target, ability_id, SnapshotCombatant(actor),
+                                              SnapshotCombatant(target));
+    s_prerolled_spell_crit = PrerolledSpellCrit{
+        .valid = true,
+        .is_crit = is_crit,
+        .round = round,
+        .actor = actor,
+        .ability_id = ability_id,
+    };
+    if (is_crit && s_spell_crit_voice_fn != nullptr)
+    {
+        s_spell_crit_voice_fn(actor);
+    }
+}
+
 void HandleAbilityUseEvent(va_list context)
 {
     const int attacker = va_arg(context, int);
@@ -1240,6 +1378,14 @@ void HandleAbilityUseEvent(va_list context)
     const int ability_id = va_arg(context, int);
     if (IsValidCombatant(attacker) && ability_id > 0)
     {
+        const bool keep_preroll = s_prerolled_spell_crit.valid &&
+                                  std::cmp_equal(s_prerolled_spell_crit.round, g_Battle.round) &&
+                                  s_prerolled_spell_crit.actor == attacker &&
+                                  s_prerolled_spell_crit.ability_id == ability_id;
+        if (!keep_preroll)
+        {
+            ClearPrerolledSpellCrit();
+        }
         s_active_action = ActiveCombatAction{
             .kind = CombatActionKind::Ability,
             .actor = attacker,

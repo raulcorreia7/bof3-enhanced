@@ -33,7 +33,7 @@ class CdDrive
 {
 public:
     static constexpr std::size_t kResultBytes = 8U;
-    static constexpr std::size_t kFastLoadSectorsPerFrame = 22U;
+    static constexpr std::size_t kFastLoadSectorsPerFrame = 24U;
 
     using CallbackFn = void (*)(unsigned char intr, unsigned char* result);
 

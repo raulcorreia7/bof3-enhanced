@@ -1,7 +1,7 @@
 #include "platform/video/sdl/vulkan_device.h"
 
 #include "base/log.h"
-#include "platform/video/video.h"
+#include "platform/api/video_types.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_properties.h>

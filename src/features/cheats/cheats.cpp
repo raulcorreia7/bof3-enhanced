@@ -1,8 +1,8 @@
 #include "features/cheats/cheats.h"
 
 #include "base/math.h"
+#include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
-#include "features/cheats/cheat_settings.h"
 #include "features/feature_registry.h"
 #include "features/registry.h"
 #include "runtime/gameplay.h"

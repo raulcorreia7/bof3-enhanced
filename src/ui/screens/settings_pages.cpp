@@ -158,7 +158,7 @@ void AddLanguageRow(OverlayState& ov, ui::PageBuilder& builder)
     builder.Add(std::move(row));
 }
 
-[[maybe_unused]] ui::Row MakeRewindRow(OverlayState& ov, Settings& st)
+ui::Row MakeRewindRow(OverlayState& ov, Settings& st)
 {
     auto detail = [&ov, &st]() -> std::string
     {
@@ -200,7 +200,7 @@ void AddLanguageRow(OverlayState& ov, ui::PageBuilder& builder)
             std::move(detail), {}, "Scrub backward through recent gameplay frames."));
 }
 
-[[maybe_unused]] void AppendQuickSlotRows(OverlayState& ov, ui::PageBuilder& builder)
+void AppendQuickSlotRows(OverlayState& ov, ui::PageBuilder& builder)
 {
     ui::Row save = LocalizeAction(ov.localization, "action.quick_save",
                                   ui::Action(
@@ -1373,9 +1373,9 @@ void BuildUpdatesPage(ui::PageBuilder& builder, ui::MenuContext& context)
     {
         AppendUpdateActionRow(
             builder, ov, "action:updates_force_reinstall", "Force Reinstall / Repair",
-            "Re-download and SHA-256 verify even if already on the latest version.",
+            "Re-download and verify even if already on the latest version.",
             ov.cfg.update_force_reinstall_async, "Starting force reinstall...",
-            "Re-download and SHA-256 verify this installation? Saves and settings are kept.");
+            "Re-download and verify this installation? Saves and settings are kept.");
         (void)builder.Setting("updates.channel");
         (void)builder.Setting("updates.target");
         (void)builder.Setting("updates.repository");
@@ -1878,8 +1878,8 @@ void RegisterDisplayPages(ui::PageRegistry& registry)
                                 kMenuOrderThird, false, GroupVisible("display.color", false)));
     registry.AddPage(SchemaPage("display.hud", "display", "display", "submenu.display_hud.label",
                                 "HUD & Overlays", "submenu.display_hud.help",
-                                "Performance HUD, position, opacity, UI font, input display and "
-                                "info panel.",
+                                "Performance HUD, position, opacity, UI font, UI scale, input "
+                                "display and info panel.",
                                 kMenuOrderFourth, false, GroupVisible("display.hud", false)));
 }
 

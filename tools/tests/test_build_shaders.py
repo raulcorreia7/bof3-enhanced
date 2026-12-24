@@ -34,10 +34,11 @@ class BuildShadersTest(unittest.TestCase):
         }
         header, source = build_shaders.render_enhanced(enhanced_data)
         self.assertIn("namespace platform", header)
-        self.assertIn("extern const std::uint8_t kPsxVertSpv[];", header)
-        self.assertIn("extern const std::size_t kPsxMsaaBlendFragSpvLen;", header)
+        self.assertIn('extern "C"', header)
+        self.assertIn("extern const uint8_t kPsxVertSpv[];", header)
+        self.assertIn("extern const size_t kPsxMsaaBlendFragSpvLen;", header)
         self.assertIn("  0x03, 0x02, 0x23, 0x07\n};", source)
-        self.assertIn("extern const std::size_t kUpscaleMmpxCompSpvLen = 4U;", source)
+        self.assertIn("const size_t kUpscaleMmpxCompSpvLen = 4U;", source)
 
         classic_data = {symbol: b"\x01\x02" for _, symbol, _ in build_shaders.CLASSIC_SHADERS}
         classic_header = build_shaders.render_classic(classic_data)

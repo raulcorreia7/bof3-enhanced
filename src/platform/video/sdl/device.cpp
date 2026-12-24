@@ -7,6 +7,7 @@
 #include "base/os.h"
 #include "internal.h"
 #include "platform/api/handles.h"
+#include "platform/api/video_types.h"
 #include "platform/input/pad_input.h"
 #include "platform/video/gpu_frame_replay.h"
 #include "platform/video/hdr_color.h"
@@ -558,8 +559,8 @@ GpuFeatureCapabilities ProbeGpuFeatureCapabilities(SDL_GPUDevice* dev, bool head
 
 void ConfigureFramesInFlight(SDL_GPUDevice* dev) noexcept
 {
-    constexpr Uint32 kTargetFramesInFlight = 3U;
-    constexpr Uint32 kFallbackFramesInFlight = 2U;
+    constexpr Uint32 kTargetFramesInFlight = 2U;
+    constexpr Uint32 kFallbackFramesInFlight = 1U;
     if (!SDL_SetGPUAllowedFramesInFlight(dev, kTargetFramesInFlight))
     {
         (void)SDL_SetGPUAllowedFramesInFlight(dev, kFallbackFramesInFlight);

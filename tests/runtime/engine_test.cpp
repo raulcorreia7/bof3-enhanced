@@ -13,12 +13,12 @@
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
 #include "engine/saves/saves.h"
+#include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/setting_text.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
 #include "engine_test_common.h"
-#include "features/cheats/cheat_settings.h"
 #include "features/cheats/cheats.h"
 #include "features/feature_registry.h"
 #include "features/registry.h"
@@ -2151,11 +2151,39 @@ void CheckUIFontSettingsRoundTrip()
     fs::remove_all(folder);
 }
 
+void CheckUIScaleSettingsRoundTrip()
+{
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path folder = fs::temp_directory_path() / ("bof3-uiscale-" + std::to_string(stamp));
+    fs::create_directories(folder);
+    const fs::path file = folder / "ui-scale.toml";
+
+    Settings defaults{};
+    CHECK(defaults.ui_scale_percent == kDefaultUIScalePercent);
+    std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_scale = 125\n";
+    CHECK(ReadSettings(file).ui_scale_percent == 125);
+    Settings scaled{};
+    CHECK(ApplySettingAssignment(scaled, "video.ui_scale=135"));
+    CHECK(scaled.ui_scale_percent == 135);
+    CHECK(SaveSettings(file, scaled));
+    CHECK(ReadSettings(file).ui_scale_percent == 135);
+    std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_scale = 50\n";
+    CHECK(ReadSettings(file).ui_scale_percent == kDefaultUIScalePercent);
+    std::ofstream(file) << "schema_version = 1\n[display.hud]\nui_scale = 300\n";
+    CHECK(ReadSettings(file).ui_scale_percent == kDefaultUIScalePercent);
+    CHECK(ApplySettingAssignment(scaled, "video.ui_scale=50"));
+    CHECK(scaled.ui_scale_percent == kMinUIScalePercent);
+    CHECK(ApplySettingAssignment(scaled, "video.ui_scale=300"));
+    CHECK(scaled.ui_scale_percent == kMaxUIScalePercent);
+    fs::remove_all(folder);
+}
+
 int RunEngineTest()
 {
     TestProgramImages();
     TestOptions();
     CheckUIFontSettingsRoundTrip();
+    CheckUIScaleSettingsRoundTrip();
     if (RunInputHotplugTest() != 0)
     {
         ++g_failures;

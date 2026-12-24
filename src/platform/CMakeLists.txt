@@ -11,6 +11,7 @@ target_sources(
             api/host_os.h
             api/host_video.h
             api/ui2d_renderer.h
+            api/video_types.h
             api/window_host.h
 )
 target_include_directories(platform_api INTERFACE "${PROJECT_SOURCE_DIR}/src")
@@ -67,7 +68,7 @@ if(ENHANCED_GLSLANG_VALIDATOR)
     file(GLOB ENHANCED_SHADER_GLSL_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/video/shaders/*.glsl")
     set(ENHANCED_GENERATED_SPV_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated_shaders")
     set(ENHANCED_GENERATED_SPV_HEADER "${ENHANCED_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.h")
-    set(ENHANCED_GENERATED_SPV_SOURCE "${ENHANCED_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.cpp")
+    set(ENHANCED_GENERATED_SPV_SOURCE "${ENHANCED_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.c")
     set(ENHANCED_GENERATED_SPV_STAMP "${ENHANCED_GENERATED_SPV_DIR}/platform/video/shaders/psx_spv.stamp")
     add_custom_command(
         OUTPUT "${ENHANCED_GENERATED_SPV_HEADER}" "${ENHANCED_GENERATED_SPV_SOURCE}"
@@ -81,11 +82,17 @@ if(ENHANCED_GLSLANG_VALIDATOR)
         COMMENT "Compiling GLSL shaders to SPIR-V data"
         VERBATIM
     )
-    target_sources(bof3_host_io PRIVATE "${ENHANCED_GENERATED_SPV_HEADER}" "${ENHANCED_GENERATED_SPV_SOURCE}")
-    target_include_directories(bof3_host_io BEFORE PRIVATE "${ENHANCED_GENERATED_SPV_DIR}")
+    add_library(bof3_psx_spv STATIC "${ENHANCED_GENERATED_SPV_HEADER}" "${ENHANCED_GENERATED_SPV_SOURCE}")
+    target_include_directories(bof3_psx_spv BEFORE PUBLIC "${ENHANCED_GENERATED_SPV_DIR}")
 else()
-    target_sources(bof3_host_io PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/video/shaders/psx_spv.cpp")
+    add_library(bof3_psx_spv STATIC "${CMAKE_CURRENT_SOURCE_DIR}/video/shaders/psx_spv.c")
+    target_include_directories(bof3_psx_spv PUBLIC "${PROJECT_SOURCE_DIR}/src")
 endif()
+if(ENHANCED_SHARED_GAME_MODULE)
+    set_target_properties(bof3_psx_spv PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+set_target_properties(bof3_psx_spv PROPERTIES UNITY_BUILD OFF)
+target_link_libraries(bof3_host_io PRIVATE bof3_psx_spv)
 
 target_sources(
     bof3_host_io
@@ -177,9 +184,7 @@ target_link_libraries(
         bof3_warnings
 )
 target_include_directories(bof3_video_sdl PUBLIC "${PROJECT_SOURCE_DIR}/src")
-if(ENHANCED_GENERATED_SPV_DIR)
-    target_include_directories(bof3_video_sdl BEFORE PRIVATE "${ENHANCED_GENERATED_SPV_DIR}")
-endif()
+target_link_libraries(bof3_video_sdl PRIVATE bof3_psx_spv)
 if(BOF3_PK4 AND BOF3_ENHANCED)
     target_sources(bof3_video_sdl PRIVATE video/mpeg1.cpp)
     target_compile_definitions(bof3_video_sdl PUBLIC ENGINE_MOD_STORE_HTTP=1)
@@ -202,6 +207,7 @@ target_link_libraries(
     PUBLIC bof3_video_sdl
     PRIVATE
         bof3_psx_backend_headers
+        bof3_psx_spv
         SDL3::SDL3
         bof3_warnings
 )

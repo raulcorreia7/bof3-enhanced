@@ -4,6 +4,7 @@
 #include "console/gpu/video.h"
 
 #include "platform/api/host_video.h"
+#include "platform/api/video_types.h"
 #include "platform/video/hdr_color.h"
 
 #include <array>
@@ -496,22 +497,6 @@ enum class GpuFeatureTier : std::uint8_t
     Ultra = 3,
 };
 
-[[nodiscard]] constexpr std::uint32_t MakeVulkanApiVersion(std::uint32_t major, std::uint32_t minor,
-                                                           std::uint32_t patch = 0U) noexcept
-{
-    constexpr std::uint32_t kMajorShift = 22U;
-    constexpr std::uint32_t kMinorShift = 12U;
-    return (major << kMajorShift) | (minor << kMinorShift) | patch;
-}
-
-struct VulkanDeviceFeatures
-{
-    bool anisotropy = false;
-    bool depth_clamping = false;
-    bool clip_distance = false;
-    bool indirect_draw_first_instance = false;
-};
-
 inline constexpr float kDefaultMaxAnisotropy = 8.0F;
 inline constexpr float kMaxAnisotropyLimit = 16.0F;
 
@@ -532,14 +517,6 @@ ResolveSamplerAnisotropy(bool linear_filter, bool device_anisotropy_supported,
     const float clamped = requested_max < kMaxAnisotropyLimit ? requested_max : kMaxAnisotropyLimit;
     return {.enabled = true, .max_anisotropy = clamped};
 }
-
-struct VulkanDeviceProfile
-{
-    std::uint32_t api_major = 1U;
-    std::uint32_t api_minor = 0U;
-    VulkanDeviceFeatures features{};
-    bool use_vulkan_options = true;
-};
 
 struct GpuFeatureCapabilities
 {

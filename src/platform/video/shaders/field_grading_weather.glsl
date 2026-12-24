@@ -55,36 +55,134 @@ vec3 particles(vec2 p, float t, int region, vec2 cam, float yaw, float aa, float
     return tint * dotShape * fade;
 }
 
-vec2 waterDomainWarp(vec2 p, float t)
+float evalWaterMask(vec3 c)
 {
-    vec2 q = vec2(sin(p.y * 0.14 + t * 0.91 + cos(p.x * 0.08 - t * 0.43)),
-                  cos(p.x * 0.13 - t * 0.67 + sin(p.y * 0.09 + t * 0.51)));
-    vec2 r = p + q * 3.8;
-    return vec2(sin(r.y * 0.27 + t * 1.37 + q.x * 1.2) + sin(r.x * 0.19 - t * 0.79),
-                cos(r.x * 0.23 - t * 1.13 + q.y * 1.1) + cos(r.y * 0.16 + t * 0.63));
+    float cyanExcess = min(c.g, c.b) - c.r;
+    float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    float luma = luma709(c);
+    return smoothstep(0.055, 0.135, cyanExcess) * smoothstep(0.18, 0.30, c.b) *
+           smoothstep(0.07, 0.16, chroma) * smoothstep(0.06, 0.14, luma);
+}
+
+vec2 evalWaterWaveGrad(vec2 wp, float t)
+{
+    // 4 rotated directional wave trains (world-anchored so camera pans never drag ripples).
+    const vec2 dirs[4] = vec2[4](vec2(0.866, 0.500), vec2(-0.629, 0.777),
+                                 vec2(0.326, -0.946), vec2(-0.940, -0.342));
+    const float freqs[4] = float[4](0.17, 0.29, 0.43, 0.67);
+    const float speeds[4] = float[4](1.05, 1.42, 1.93, 2.51);
+    const float amps[4] = float[4](0.42, 0.27, 0.18, 0.11);
+    vec2 grad = vec2(0.0);
+    for (int i = 0; i < 4; ++i)
+    {
+        float phase = dot(wp, dirs[i]) * freqs[i] + t * speeds[i];
+        float slope = cos(phase) * amps[i] * freqs[i];
+        grad += dirs[i] * slope;
+    }
+    return grad;
+}
+
+vec3 evalWaterWaveNormal(vec2 wp, float t, float strength)
+{
+    vec2 g = evalWaterWaveGrad(wp, t) * strength;
+    return normalize(vec3(-g.x, -g.y, 1.0));
+}
+
+float voronoiRidge(vec2 x, float t)
+{
+    vec2 n = floor(x);
+    vec2 f = fract(x);
+    float f1 = 8.0;
+    float f2 = 8.0;
+    for (int j = -1; j <= 1; ++j)
+    {
+        for (int i = -1; i <= 1; ++i)
+        {
+            vec2 g = vec2(float(i), float(j));
+            vec2 rnd = hash22(n + g);
+            vec2 o = 0.5 + 0.42 * sin(t + kTwoPi * rnd);
+            float d = length(g + o - f);
+            if (d < f1)
+            {
+                f2 = f1;
+                f1 = d;
+            }
+            else if (d < f2)
+            {
+                f2 = d;
+            }
+        }
+    }
+    float edge = f2 - f1;
+    return 1.0 - smoothstep(0.0, 0.18, edge);
+}
+
+float evalCellularCaustics(vec2 wp, float t)
+{
+    vec2 uv = wp * 0.042;
+    float c0 = voronoiRidge(uv + vec2(t * 0.08, -t * 0.05), t * 0.90);
+    float c1 = voronoiRidge(uv * 1.43 + vec2(-t * 0.06, t * 0.09) + vec2(4.7, 2.3), t * 1.15);
+    return clamp(pow(c0 * 0.62 + c1 * 0.58, 1.65), 0.0, 1.0);
 }
 
 vec3 water(vec2 p, float t, vec3 base, vec2 maskToSrc)
 {
-    if (min(base.g, base.b) - base.r < 0.075 || base.b < 0.23)
+    float wMask = evalWaterMask(base);
+    if (wMask <= 0.002)
         return base;
-    vec2 warp = waterDomainWarp(p, t);
-    float wave = 0.5 * (warp.x + warp.y);
-    vec2 q = p + vec2(round(warp.x * 0.52), -1.0 + round(warp.y * 0.18));
-    if (surface(q).a < 0.9)
-        return base;
-    vec3 refracted = colorAt(q, maskToSrc);
-    if (min(refracted.g, refracted.b) - refracted.r < 0.075)
-        return base;
-    float bankMask = 0.25 * ((surface(p + vec2(2.0, 0.0)).a > 0.98 ? 1.0 : 0.0) +
-                             (surface(p + vec2(-2.0, 0.0)).a > 0.98 ? 1.0 : 0.0) +
-                             (surface(p + vec2(0.0, 2.0)).a > 0.98 ? 1.0 : 0.0) +
-                             (surface(p + vec2(0.0, -2.0)).a > 0.98 ? 1.0 : 0.0));
-    float caustic = smoothstep(0.62, 1.35, wave) * bankMask;
-    float fresnel = pow(clamp(0.5 + 0.5 * (warp.x * 0.48 - warp.y * 0.32), 0.0, 1.0), 5.0) *
-                    bankMask;
-    vec3 glint = min(vec3(0.048, 0.066, 0.070) * (caustic * 0.72 + fresnel * 0.55), vec3(0.07));
-    vec3 color = mix(base, refracted, 0.14 * bankMask) + glint;
+
+    // Anchor ripples, caustics, and foam in world-space relative to camera scroll.
+    vec2 wp = p + camera.xy;
+    vec3 waveN = evalWaterWaveNormal(wp, t, 2.6);
+
+    // 8-tap soft shoreline openness mask (0 near bank, 1 in open water).
+    const vec2 taps[8] = vec2[8](vec2(2.0, 0.0), vec2(-2.0, 0.0), vec2(0.0, 2.0), vec2(0.0, -2.0),
+                                 vec2(3.5, 3.5), vec2(-3.5, 3.5), vec2(3.5, -3.5), vec2(-3.5, -3.5));
+    float openSum = 0.0;
+    for (int i = 0; i < 8; ++i)
+    {
+        vec2 tp = p + taps[i];
+        float aOk = surface(tp).a > 0.98 ? 1.0 : 0.0;
+        openSum += aOk * evalWaterMask(colorAt(tp, maskToSrc));
+    }
+    float bankMask = openSum * 0.125;
+    float shoreBand = smoothstep(0.10, 0.50, bankMask) * (1.0 - smoothstep(0.55, 0.92, bankMask));
+
+    // Smooth sub-pixel refraction attenuated smoothly near shorelines to avoid edge smearing.
+    vec2 refractOff = waveN.xy * (1.85 * bankMask);
+    vec2 q = p + refractOff;
+    vec3 refracted = base;
+    if (surface(q).a >= 0.9)
+    {
+        vec3 candidate = colorAt(q, maskToSrc);
+        float qMask = evalWaterMask(candidate);
+        refracted = mix(base, candidate, qMask);
+    }
+
+    // Subtle Beer-Lambert shallow-aqua to deep-cerulean absorption tint.
+    vec3 absorption = exp(-vec3(0.16, 0.06, 0.02) * (0.45 + 0.95 * bankMask));
+    vec3 body = mix(base, refracted * absorption, 0.28 * bankMask);
+
+    // Dual-layer cellular ridge caustics.
+    float caustic = evalCellularCaustics(wp + waveN.xy * 6.0, t) * (0.45 + 0.55 * bankMask);
+    vec3 causticTint = vec3(0.10, 0.16, 0.19) * caustic * bankMask;
+
+    // Schlick Fresnel (F0 = 0.02 for water) and soft sky/sun specular glint.
+    vec3 viewDir = vec3(0.0, 0.0, 1.0);
+    float ndv = clamp(dot(waveN, viewDir), 0.0, 1.0);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 4.0);
+    vec3 sunDir = normalize(vec3(0.35, -0.45, 0.82));
+    vec3 halfVec = normalize(sunDir + viewDir);
+    float spec = pow(max(dot(waveN, halfVec), 0.0), 40.0);
+    vec3 skyReflect = vec3(0.28, 0.42, 0.56);
+    vec3 glint = (skyReflect * fresnel * 0.48 + vec3(0.92, 0.96, 1.0) * spec * 0.28) * bankMask;
+
+    // Delicate animated foam ribbon along shallow shorelines.
+    float foamNoise = evalCellularCaustics(wp * 1.85 - vec2(t * 0.20, t * 0.14), t * 0.7);
+    float foam = shoreBand * smoothstep(0.25, 0.78, foamNoise + 0.35 * sin(t * 1.8 + wp.x * 0.12));
+    vec3 foamColor = vec3(0.84, 0.91, 0.95);
+
+    vec3 outCol = mix(body + min(causticTint + glint, vec3(0.16)), foamColor, foam * 0.24);
     for (int i = 1; i <= 12; ++i)
     {
         float h = float(i);
@@ -94,23 +192,28 @@ vec3 water(vec2 p, float t, vec3 base, vec2 maskToSrc)
         {
             float height = actorHeight(sampleTag);
             if (abs(height - h) < 0.65)
-                return mix(color, colorAt(samplePoint, maskToSrc), 0.18 * (1.0 - h / 13.0));
+            {
+                outCol = mix(outCol, colorAt(samplePoint, maskToSrc), 0.20 * (1.0 - h / 13.0));
+                break;
+            }
         }
     }
-    return color;
+    return mix(base, outCol, wMask);
 }
 
 vec3 planarReflection(vec2 p, float t, vec3 base, vec2 maskToSrc, float strength, float ripple,
                       int zoneMask)
 {
-    bool isWater = min(base.g, base.b) - base.r >= 0.065 && base.b >= 0.20;
+    float waterMask = evalWaterMask(base);
+    bool isWater = waterMask > 0.25;
     float baseLuma = luma709(base);
     bool isWetFloor = !isWater && baseLuma >= 0.08 && baseLuma <= 0.72;
     bool zoneActive = (((zoneMask & 1) != 0) && isWater) || (((zoneMask & 2) != 0) && isWetFloor);
     if (!zoneActive || strength <= 0.001)
         return base;
-    float wave = sin(0.32 * p.y + t * 1.7 + sin(p.x * 0.10)) + sin(0.17 * p.x - t);
-    float rx = round(wave * 0.65 * ripple);
+    vec2 wp = p + camera.xy;
+    vec3 waveN = evalWaterWaveNormal(wp, t, 2.2 * ripple);
+    float rx = waveN.x * 1.6;
     for (int i = 1; i <= 18; ++i)
     {
         float h = float(i);
@@ -120,12 +223,12 @@ vec3 planarReflection(vec2 p, float t, vec3 base, vec2 maskToSrc, float strength
         bool hitRaised = sampleTag > 0.9 && sampleTag < 0.98;
         if (hitActor && abs(actorHeight(sampleTag) - h) < 0.95)
         {
-            float fade = (1.0 - h / 19.0) * (isWater ? 1.0 : 0.65);
-            return mix(base, colorAt(samplePoint, maskToSrc), clamp(strength * 0.35 * fade, 0.0, 0.70));
+            float fade = (1.0 - h / 19.0) * (isWater ? waterMask : 0.65);
+            return mix(base, colorAt(samplePoint, maskToSrc), clamp(strength * 0.36 * fade, 0.0, 0.70));
         }
         if (hitRaised && i <= 14)
         {
-            float fade = (1.0 - h / 15.0) * (isWater ? 0.85 : 0.50);
+            float fade = (1.0 - h / 15.0) * (isWater ? 0.85 * waterMask : 0.50);
             return mix(base, colorAt(samplePoint, maskToSrc), clamp(strength * 0.28 * fade, 0.0, 0.60));
         }
     }

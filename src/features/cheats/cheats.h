@@ -1,6 +1,6 @@
 #pragma once
 
-#include "features/cheats/cheat_settings.h" // IWYU pragma: export
+#include "engine/settings/cheat_settings.h" // IWYU pragma: export
 #include "features/feature_registry.h"
 #include "runtime/gameplay.h"
 

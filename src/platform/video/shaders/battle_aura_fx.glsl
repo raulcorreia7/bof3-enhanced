@@ -15,7 +15,7 @@ float evalBattleImpactRefraction(vec2 p, vec2 maskToSrc, vec2 invSceneSize, inou
                      : exp(-(dist * dist) / max(rad * rad * 0.45, 16.0)) * (1.0 - prog) *
                            sin(dist * 0.45 - prog * 9.0);
     vec2 dir = dist > 0.5 ? (dv / dist) : vec2(0.0);
-    vec2 disp1x = dir * clamp(wave * 1.45 * min(modernParams.z, 1.0), -1.5, 1.5);
+    vec2 disp1x = dir * clamp(wave * 0.72 * min(modernParams.z, 1.0), -0.85, 0.85);
     if (dot(disp1x, disp1x) > 0.01 && surface(p + disp1x).a >= 0.1)
     {
         vec2 dispUv = clamp(srcRect.xy + (p + disp1x) * maskToSrc, srcRect.xy + vec2(0.5),
@@ -64,14 +64,15 @@ vec3 evalCharacterAuraAndBeam(vec2 pos, vec4 anchorPos, vec4 anchorCol, bool act
                     surface(pos + vec2(1.5, 0.0)).a > 0.9 ||
                     surface(pos + vec2(0.0, -1.5)).a > 0.9 ||
                     surface(pos + vec2(0.0, 1.5)).a > 0.9;
-        float breathe = 0.72 + 0.28 * sin(animTime * 1.9 + dy * 0.08);
+        float breathe = 0.82 + 0.18 * sin(animTime * 1.35 + dy * 0.04);
         if (edge)
-            add += col * min(0.044 * breathe * str, 0.045) * inkGate;
+            add += col * min(0.036 * breathe * str, 0.038) * inkGate;
         if (!muted && maxBase > 0.40)
         {
-            float sp = 0.5 + 0.5 * sin(animTime * 2.8 + pos.x * 0.63 - pos.y * 0.51);
-            add += mix(col, vec3(1.0), 0.35) * (pow(clamp(sp, 0.0, 1.0), 14.0) * 0.048 * str) *
-                   inkGate;
+            // Soft position-reactive body glow instead of high-frequency diagonal shimmer.
+            float bodyFalloff = exp(-dot(vec2(dx * 0.06, (dy + 14.0) * 0.045),
+                                         vec2(dx * 0.06, (dy + 14.0) * 0.045)));
+            add += mix(col, vec3(1.0), 0.25) * (0.020 * breathe * bodyFalloff * str) * inkGate;
         }
     }
     return add;
@@ -164,20 +165,33 @@ vec3 evalModernBattleArenaFx(vec2 p, vec3 litLin, vec4 material, bool ground, bo
 vec3 evalElementalSpellPrism(vec2 p, vec3 baseSrgb, vec3 litLin, vec4 material, int retailElem,
                              float t, vec2 maskToSrc, vec2 invSceneSize, bool hdrActive)
 {
+    const float kMinDispSq = 0.01;
+    const float kMinSurfaceAlpha = 0.10;
+    const float kRefractionMix = 0.35;
+    const float kFrostPrismOffsetX = 0.85;
+    const float kFrostPrismMix = 0.32;
+    const float kCoronaBase = 0.75;
+    const float kCoronaAmp = 0.25;
+    const float kCoronaSpeed = 2.9;
+    const float kCoronaSpatialFreq = 0.35;
+    const float kCoronaGain = 0.038;
+    const float kHolyCoronaGain = 0.048;
+    const float kHighlightCap = 0.95;
+
     vec2 disp = yoshikawaSpellPrismOffset(retailElem, p, t);
-    if (dot(disp, disp) > 0.01 && surface(p + disp).a >= 0.1)
+    if (dot(disp, disp) > kMinDispSq && surface(p + disp).a >= kMinSurfaceAlpha)
     {
         vec2 duv = clamp(srcRect.xy + (p + disp) * maskToSrc, srcRect.xy + vec2(0.5),
                          srcRect.xy + srcRect.zw - vec2(0.5)) *
                    invSceneSize;
         vec3 dCol = textureLod(scene, duv, 0.0).rgb;
         vec3 dLin = hdrActive ? pow(max(dCol, vec3(0.0)), vec3(2.2)) : srgbToLinear(dCol);
-        return mix(litLin, dLin, 0.35);
+        return mix(litLin, dLin, kRefractionMix);
     }
-    if (retailElem == 2)
+    if (retailElem == kSpellElemFrost)
     {
-        vec2 off = vec2(0.85, 0.0);
-        if (surface(p + off).a >= 0.1 && surface(p - off).a >= 0.1)
+        vec2 off = vec2(kFrostPrismOffsetX, 0.0);
+        if (surface(p + off).a >= kMinSurfaceAlpha && surface(p - off).a >= kMinSurfaceAlpha)
         {
             vec2 uvR = clamp(srcRect.xy + (p + off) * maskToSrc, srcRect.xy + vec2(0.5),
                              srcRect.xy + srcRect.zw - vec2(0.5)) *
@@ -188,12 +202,13 @@ vec3 evalElementalSpellPrism(vec2 p, vec3 baseSrgb, vec3 litLin, vec4 material, 
             vec3 prism = vec3(textureLod(scene, uvR, 0.0).r, baseSrgb.g,
                               textureLod(scene, uvB, 0.0).b);
             vec3 pLin = hdrActive ? pow(max(prism, vec3(0.0)), vec3(2.2)) : srgbToLinear(prism);
-            return mix(litLin, pLin, 0.32);
+            return mix(litLin, pLin, kFrostPrismMix);
         }
         return litLin;
     }
-    float corona = 0.75 + 0.25 * sin(t * 2.9 + (p.x - p.y) * 0.35);
-    return litLin + (1.0 - min(litLin, vec3(0.95))) * material.rgb * (0.038 * corona);
+    float corona = kCoronaBase + kCoronaAmp * sin(t * kCoronaSpeed + (p.x - p.y) * kCoronaSpatialFreq);
+    float gain = (retailElem == kSpellElemHoly) ? kHolyCoronaGain : kCoronaGain;
+    return litLin + (1.0 - min(litLin, vec3(kHighlightCap))) * material.rgb * (gain * corona);
 }
 
 vec3 evalSacredCrestAndTwinBeams(vec2 p, vec3 litLin, bool ground, bool actor, bool muted,

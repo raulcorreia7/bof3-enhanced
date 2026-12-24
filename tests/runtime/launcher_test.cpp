@@ -652,7 +652,7 @@ TEST_CASE("launcher: card decision, changelog, countdown and content presentatio
     CHECK(card.actions.size() == 2U);
     CHECK(card.actions[0] == runtime::CardAction::TryAgain);
     CHECK(card.actions[1] == runtime::CardAction::Later);
-    CHECK(card.notes == "Details: download failed");
+    CHECK(card.notes.empty());
     CHECK(card.message.find("3s") != std::string::npos);
 }
 

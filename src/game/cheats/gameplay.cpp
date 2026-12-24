@@ -36,7 +36,8 @@ extern "C"
     void CheatSetNoEncounters(int enabled);
     void CheatRestorePartyHpAp(void);
     void CheatGrantMaxZenny(void);
-    void CheatTriggerSpellCritVisual(int actor);
+    void CheatPlaySpellCritVoice(int actor);
+    void CheatTriggerSpellCritFlash(int actor);
     // NOLINTBEGIN(readability-identifier-naming)
     void Char_ApplyLevelUps(std::int32_t char_id);
     void Char_RebuildStats(Character* record);
@@ -236,7 +237,8 @@ void ApplyCheats(const runtime::CheatFrame& raw_frame)
     Rewards_SetAbilityCategoryFn(&AbilityScalingCategory);
     Rewards_SetAbilityInfoFn(&CalcAbilityLookup);
     Rewards_SetRebuildStatsFn(&Char_RebuildStats);
-    Rewards_SetSpellCritVisualFn(&CheatTriggerSpellCritVisual);
+    Rewards_SetSpellCritVoiceFn(&CheatPlaySpellCritVoice);
+    Rewards_SetSpellCritFlashFn(&CheatTriggerSpellCritFlash);
     Rewards_SetQueueEnemySpawnFn(
         [](std::uint16_t enemy_index, std::int32_t x, std::int32_t y)
         {

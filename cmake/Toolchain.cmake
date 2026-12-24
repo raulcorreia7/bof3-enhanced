@@ -398,8 +398,12 @@ function(bof3_link_project_options dir)
     endforeach()
     get_property(_subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
     foreach(_subdir IN LISTS _subdirs)
-        if(_subdir STREQUAL "${_bof3_decomp_resolved}" OR NOT (_subdir MATCHES "^${PROJECT_SOURCE_DIR}/third_party/"
-                                                              OR _subdir MATCHES "^${CMAKE_BINARY_DIR}/"))
+        if(_subdir STREQUAL "${_bof3_decomp_resolved}"
+           OR NOT (_subdir MATCHES "^${PROJECT_SOURCE_DIR}/third_party/"
+                   OR _subdir MATCHES "^${CMAKE_BINARY_DIR}/"
+                   OR (BOF3_SDL_DIR AND _subdir STREQUAL "${BOF3_SDL_DIR}")
+                   OR (BOF3_PSYZ_DIR AND _subdir STREQUAL "${BOF3_PSYZ_DIR}")
+                   OR (BOF3_CONTENT_DIR AND _subdir STREQUAL "${BOF3_CONTENT_DIR}")))
             bof3_link_project_options("${_subdir}")
         endif()
     endforeach()

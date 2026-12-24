@@ -6,6 +6,7 @@
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
+#include "updater/update.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -658,13 +659,18 @@ void FillAvailableCard(CardModel& model, const SessionSnapshot& snapshot, const 
     {
         model.badge = strings.available_badge;
         model.heading = strings.available_title;
-        model.versions = std::format(
-            "{}  ->  {}",
-            snapshot.check.current_version.empty() ? "installed" : snapshot.check.current_version,
-            snapshot.check.latest_version.empty() ? "new" : snapshot.check.latest_version);
+        model.versions =
+            std::format("{}  ->  {}",
+                        snapshot.check.current_version.empty()
+                            ? "installed"
+                            : StripVersionBuildMetadata(snapshot.check.current_version),
+                        snapshot.check.latest_version.empty()
+                            ? "new"
+                            : StripVersionBuildMetadata(snapshot.check.latest_version));
         model.title = snapshot.check.release_title;
         model.message = strings.available_detail;
-        model.notes = show_changelog ? snapshot.check.release_notes : std::string{};
+        model.notes =
+            show_changelog ? FormatPlayerChangelog(snapshot.check.release_notes) : std::string{};
         if (snapshot.content_update_available)
         {
             AppendRegisteredContent(model.notes, snapshot.content_summary);
@@ -698,7 +704,7 @@ void FillDownloadingCard(CardModel& model, const SessionSnapshot& snapshot, cons
                                                    : strings.content_progress_title;
     if (show_changelog && snapshot.self_update_available)
     {
-        model.notes = snapshot.check.release_notes;
+        model.notes = FormatPlayerChangelog(snapshot.check.release_notes);
     }
     if (!snapshot.self_update_available && !snapshot.content_summary.empty())
     {
@@ -730,10 +736,6 @@ void FillFailedCard(CardModel& model, const SessionSnapshot& snapshot, const Str
     model.badge = strings.failed_badge;
     model.heading = strings.failed_title;
     model.message = snapshot.error.empty() ? strings.failed_title : snapshot.error;
-    if (!snapshot.technical_detail.empty())
-    {
-        model.notes = std::format("Details: {}", snapshot.technical_detail);
-    }
     model.actions = {CardAction::TryAgain, CardAction::Later};
 }
 

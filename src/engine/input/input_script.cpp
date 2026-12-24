@@ -4,9 +4,9 @@
 #include "base/math.h"
 #include "base/strings.h"
 #include "engine/input/keybindings.h"
+#include "engine/settings/cheat_settings.h"
 #include "engine/settings/options.h"
 #include "engine/settings/settings_table.h"
-#include "features/cheats/cheat_settings.h"
 #include "runtime/gameplay.h"
 
 #include <algorithm>

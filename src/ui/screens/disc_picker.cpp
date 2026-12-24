@@ -771,7 +771,7 @@ void DrawPickerIntro(const ui::Canvas& c, const ui::Rect& area, const OverlaySta
                                   : ov.boot.title;
     DrawTextLine(c, area, y, title, f * kHeadingEm, ui_theme.accent, ui_theme, true, "boot-title");
     const std::string requirement =
-        PickerText(ov, "boot.requirement", "Bring your own USA PS1 disc (SLUS-00422).");
+        PickerText(ov, "boot.requirement", "Select your USA PS1 disc (SLUS-00422).");
     DrawTextLine(c, area, y, requirement, f * kBodyEm, ui_theme.text_secondary, ui_theme, false,
                  "boot-requirement");
     const std::string subtitle =

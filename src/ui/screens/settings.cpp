@@ -637,8 +637,12 @@ ui::UIFrame CurrentFrame(const OverlayState& ov)
                               ? ov.active_backend->Input().display_size
                               : ui::Vec2{ui::kDefaultDisplayW, ui::kDefaultDisplayH};
     const float dpi = ov.window ? platform::HostOs().WindowDisplayScale(ov.window) : 1.0F;
+    const int scale_pct = ov.cfg.settings != nullptr ? ov.cfg.settings->ui_scale_percent
+                                                     : runtime::kDefaultUIScalePercent;
+    const float ui_scale =
+        static_cast<float>(scale_pct) / static_cast<float>(runtime::kDefaultUIScalePercent);
     return ui::MakeFrame(disp, dpi, GameViewportRect(disp, dpi, ov.window),
-                         WindowSafeArea(disp, platform::WindowSafeFraction()));
+                         WindowSafeArea(disp, platform::WindowSafeFraction()), ui_scale);
 }
 
 void ExecuteSoftReset(OverlayState& ov)

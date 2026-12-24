@@ -1,7 +1,2 @@
 src/app/enhanced/main.cpp sdl SDL_main
-src/base/os_internal.h boundary core
 src/console/kernel/kernel.cpp os <ucontext.h> getcontext makecontext setcontext swapcontext*2 ucontext_t*2
-src/platform/video/sdl/packets.cpp sdk "console/psyq/precision.h"
-src/platform/video/sdl/vram.cpp sdk "console/bus/address_space.h" HostPointer InRam InScratchpad
-src/runtime/diagnostics/digest_log.cpp sdk "console/bus/arena.h" kArenaRangeBase
-src/runtime/machine.cpp sdk "console/bus/address_space.h" "console/bus/arena.h" HostPointer PackableGuestAddress

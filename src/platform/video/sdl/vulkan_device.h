@@ -1,6 +1,6 @@
 #pragma once
 
-#include "platform/video/video.h"
+#include "platform/api/video_types.h"
 
 #include <span>
 

@@ -260,6 +260,9 @@ private:
                                 const VoiceBlockParams& p);
     void RenderSimpleVoiceBlockFloat(std::size_t voice, int block, const VoiceBlockCtxFloat& ctx,
                                      const VoiceBlockParams& p);
+    void RenderScaledSimpleVoiceBlockFloat(std::size_t voice, int block,
+                                           const VoiceBlockCtxFloat& ctx,
+                                           const VoiceBlockParams& p);
     template <bool SimpleVoice>
     [[nodiscard]] bool RenderVoiceFrame(std::size_t voice, int i, const VoiceBlockCtx& ctx,
                                         const VoiceBlockParams& p);

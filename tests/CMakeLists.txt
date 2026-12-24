@@ -111,7 +111,7 @@ add_custom_command(
     VERBATIM
 )
 bof3_add_suite(bof3_base_suite)
-target_link_libraries(bof3_base_suite PRIVATE bof3_core bof3_build_info)
+target_link_libraries(bof3_base_suite PRIVATE bof3_core bof3_build_info bof3_scaling_math)
 target_include_directories(
     bof3_base_suite PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/api"
 )
@@ -384,7 +384,7 @@ if(ENHANCED_BUILD_GAME)
         add_library(bof3_field_records_test OBJECT game/field_records_test.cpp)
         target_compile_options(bof3_field_records_test PRIVATE "$<TARGET_PROPERTY:bof3_title_menu,COMPILE_OPTIONS>")
         target_link_libraries(bof3_field_records_test PRIVATE bof3_doctest bof3_psyq_compat bof3_game_code_headers bof3_project_options)
-        bof3_suite_add(bof3_game_code_suite field_records_test DOCTEST CASES game/field_records_test.cpp LIBS bof3_field_records_test)
+        bof3_suite_add(bof3_game_code_suite field_records_test DOCTEST CASES game/field_records_test.cpp LIBS bof3_field_records_test bof3_scaling_math)
     endif()
 endif()
 
