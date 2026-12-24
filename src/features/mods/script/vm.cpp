@@ -446,12 +446,14 @@ struct Vm::Impl
         }
     }
 
-    static int LuaModsOn(lua_State* state)
+    template <HookKind Kind, HookHandleKind HandleKind>
+    static int RegisterSimpleHook(lua_State* state, const char* fn_name, const char* kind_name,
+                                  std::map<std::string, std::vector<int>, std::less<>>& table)
     {
         auto& self = Self(state);
         if (!self.m_in_load && !self.m_limits.allow_runtime_hooks)
         {
-            luaL_error(state, "mods.on can only be called during script load");
+            luaL_error(state, "%s can only be called during script load", fn_name);
         }
         if (self.m_events.size() + self.m_filters.size() >= self.m_limits.max_registered_funcs)
         {
@@ -459,55 +461,35 @@ struct Vm::Impl
         }
         const char* api = Text(state, kMinArgIdx);
         luaL_checktype(state, kSecondArgIdx, LUA_TFUNCTION);
-        if (!self.SpecMatches(api, HookKind::Event))
+        if (!self.SpecMatches(api, Kind))
         {
-            luaL_error(state, "unknown event hook: %s", api);
+            luaL_error(state, "unknown %s hook: %s", kind_name, api);
         }
-        auto& hooks = self.m_events[std::string(api)];
+        auto& hooks = table[std::string(api)];
         if (hooks.size() >= self.m_limits.max_hooks_per_api)
         {
-            luaL_error(state, "too many event hooks for %s", api);
+            luaL_error(state, "too many %s hooks for %s", kind_name, api);
         }
         lua_pushvalue(state, kSecondArgIdx);
         const int ref = lua_ref(state, -1);
         lua_pop(state, 1);
         hooks.push_back(ref);
-        const int handle = self.RecordHandle(HookHandleKind::Event, api, -1, ref);
+        const int handle = self.RecordHandle(HandleKind, api, -1, ref);
         self.NotifyHooksChanged();
         lua_pushinteger(state, handle);
         return 1;
     }
 
+    static int LuaModsOn(lua_State* state)
+    {
+        return RegisterSimpleHook<HookKind::Event, HookHandleKind::Event>(state, "mods.on", "event",
+                                                                          Self(state).m_events);
+    }
+
     static int LuaModsFilter(lua_State* state)
     {
-        auto& self = Self(state);
-        if (!self.m_in_load && !self.m_limits.allow_runtime_hooks)
-        {
-            luaL_error(state, "mods.filter can only be called during script load");
-        }
-        if (self.m_events.size() + self.m_filters.size() >= self.m_limits.max_registered_funcs)
-        {
-            luaL_error(state, "hook name limit reached");
-        }
-        const char* api = Text(state, kMinArgIdx);
-        luaL_checktype(state, kSecondArgIdx, LUA_TFUNCTION);
-        if (!self.SpecMatches(api, HookKind::Value))
-        {
-            luaL_error(state, "unknown filter hook: %s", api);
-        }
-        auto& hooks = self.m_filters[std::string(api)];
-        if (hooks.size() >= self.m_limits.max_hooks_per_api)
-        {
-            luaL_error(state, "too many filter hooks for %s", api);
-        }
-        lua_pushvalue(state, kSecondArgIdx);
-        const int ref = lua_ref(state, -1);
-        lua_pop(state, 1);
-        hooks.push_back(ref);
-        const int handle = self.RecordHandle(HookHandleKind::Filter, api, -1, ref);
-        self.NotifyHooksChanged();
-        lua_pushinteger(state, handle);
-        return 1;
+        return RegisterSimpleHook<HookKind::Value, HookHandleKind::Filter>(
+            state, "mods.filter", "filter", Self(state).m_filters);
     }
 
     static void PushOptionalFunc(lua_State* state, const char* field)

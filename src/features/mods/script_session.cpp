@@ -6,6 +6,7 @@
 #include "base/log.h"
 #include "base/strings.h"
 #include "engine/localization.h"
+#include "engine/settings/options.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/mod_manager.h"
 #include "features/mods/script/manifest.h"
@@ -1025,8 +1026,7 @@ void ScriptSession::RenderClearSpellRules()
     }
 }
 
-// NOLINTNEXTLINE(readability-magic-numbers)
-void ScriptSession::RenderSetGlowColors(const std::array<int, 4>& colors)
+void ScriptSession::RenderSetGlowColors(const std::array<int, kGlowColorCount>& colors)
 {
     if (m_callbacks.render_set_glow_colors)
     {

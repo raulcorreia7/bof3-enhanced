@@ -23,7 +23,6 @@ Key contracts and limits:
 
 - [Building](docs/building.md): toolchain requirements, CMake presets, quick builds, and check commands.
 - [Makefile](Makefile): primary build, format, lint, boundary, Luau, test, Android, and release targets (`make check`, `make lint`, `make test`, `make format CHECK=1`, `make check-boundaries`, `make check-luau`).
-- [Justfile](justfile): one-command recipes (`dev`, `test-dev`, `classic`, `test-classic`, `check-boundaries`, `check`).
 - [CMakeLists.txt](CMakeLists.txt): top-level project version, build options, and targets.
 - [CMakePresets.json](CMakePresets.json): OS/arch and sanitizer presets (`linux-x64`, `linux-dev`, `linux-classic`, `android-arm64`).
 - [Enhanced main](src/app/enhanced/main.cpp): Enhanced desktop entry point.

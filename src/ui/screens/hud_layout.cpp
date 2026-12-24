@@ -70,16 +70,58 @@ constexpr std::array<NamedAspect, 6> kNamedAspects{{
     {"32:9", 32.0F / 9.0F},
 }};
 
-// NOLINTBEGIN(readability-magic-numbers)
+constexpr float kAspect4x3 = 4.0F / 3.0F;
+constexpr float kAspect16x10 = 16.0F / 10.0F;
+constexpr float kAspect16x9 = 16.0F / 9.0F;
+constexpr float kAspect18x9 = 18.0F / 9.0F;
+constexpr float kAspect21x9 = 21.0F / 9.0F;
+constexpr float kAspect32x9 = 32.0F / 9.0F;
+
+constexpr float kHud020 = 0.02F;
+constexpr float kHud025 = 0.025F;
+constexpr float kHud030 = 0.03F;
+constexpr float kHud035 = 0.035F;
+constexpr float kHud040 = 0.04F;
+constexpr float kHud045 = 0.045F;
+constexpr float kHud055 = 0.055F;
+constexpr float kHud060 = 0.06F;
+constexpr float kHud080 = 0.08F;
+constexpr float kHud090 = 0.09F;
+constexpr float kHud400 = 0.40F;
+constexpr float kHud420 = 0.42F;
+constexpr float kHud440 = 0.44F;
+constexpr float kHud460 = 0.46F;
+constexpr float kHud520 = 0.52F;
+constexpr float kHud560 = 0.56F;
+constexpr float kHud580 = 0.58F;
+constexpr float kHud600 = 0.60F;
+constexpr float kHud640 = 0.64F;
+constexpr float kHud660 = 0.66F;
+constexpr float kHud680 = 0.68F;
+constexpr float kHud700 = 0.70F;
+constexpr float kHud720 = 0.72F;
+constexpr float kHud740 = 0.74F;
+constexpr float kHud780 = 0.78F;
+constexpr float kHud800 = 0.80F;
+constexpr float kHud820 = 0.82F;
+constexpr float kHud840 = 0.84F;
+constexpr float kHud860 = 0.86F;
+constexpr float kHud880 = 0.88F;
+
 constexpr std::array<HUDLayoutProfile, 6> kDefaultProfiles{{
-    {4.0F / 3.0F, 0.02F, 0.02F, 0.02F, 0.03F, 0.88F, 0.035F, 0.88F, 0.84F, 0.80F, 0.86F},
-    {16.0F / 10.0F, 0.025F, 0.025F, 0.03F, 0.035F, 0.78F, 0.04F, 0.80F, 0.82F, 0.72F, 0.78F},
-    {16.0F / 9.0F, 0.03F, 0.025F, 0.035F, 0.035F, 0.70F, 0.04F, 0.74F, 0.80F, 0.66F, 0.72F},
-    {18.0F / 9.0F, 0.04F, 0.025F, 0.045F, 0.035F, 0.64F, 0.04F, 0.68F, 0.80F, 0.60F, 0.66F},
-    {21.0F / 9.0F, 0.055F, 0.03F, 0.06F, 0.04F, 0.56F, 0.045F, 0.60F, 0.78F, 0.52F, 0.58F},
-    {32.0F / 9.0F, 0.08F, 0.03F, 0.09F, 0.04F, 0.42F, 0.045F, 0.46F, 0.78F, 0.40F, 0.44F},
+    {kAspect4x3, kHud020, kHud020, kHud020, kHud030, kHud880, kHud035, kHud880, kHud840, kHud800,
+     kHud860},
+    {kAspect16x10, kHud025, kHud025, kHud030, kHud035, kHud780, kHud040, kHud800, kHud820, kHud720,
+     kHud780},
+    {kAspect16x9, kHud030, kHud025, kHud035, kHud035, kHud700, kHud040, kHud740, kHud800, kHud660,
+     kHud720},
+    {kAspect18x9, kHud040, kHud025, kHud045, kHud035, kHud640, kHud040, kHud680, kHud800, kHud600,
+     kHud660},
+    {kAspect21x9, kHud055, kHud030, kHud060, kHud040, kHud560, kHud045, kHud600, kHud780, kHud520,
+     kHud580},
+    {kAspect32x9, kHud080, kHud030, kHud090, kHud040, kHud420, kHud045, kHud460, kHud780, kHud400,
+     kHud440},
 }};
-// NOLINTEND(readability-magic-numbers)
 
 float Lerp(float a, float b, float t) noexcept
 {

@@ -718,12 +718,12 @@ State Probe::CurrentState() const noexcept
     return m_impl->fallback_state;
 }
 
-// NOLINTNEXTLINE(readability-convert-member-functions-to-static)
 bool Probe::IsHardcoreActive() const noexcept
 {
 #ifdef ENHANCED_RETROACHIEVEMENTS
     return m_impl->client != nullptr && m_impl->client->Hardcore();
 #else
+    (void)m_impl;
     return false;
 #endif
 }
@@ -769,7 +769,6 @@ std::string Probe::DiscHashValue() const
     return m_impl->disc_hash;
 }
 
-// NOLINTNEXTLINE(readability-convert-member-functions-to-static)
 std::string Probe::GameTitle() const
 {
 #ifdef ENHANCED_RETROACHIEVEMENTS
@@ -777,6 +776,8 @@ std::string Probe::GameTitle() const
     {
         return std::string(m_impl->client->GameTitle());
     }
+#else
+    (void)m_impl;
 #endif
     return {};
 }

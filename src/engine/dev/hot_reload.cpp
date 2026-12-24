@@ -103,10 +103,10 @@ std::uint64_t HotReloadManager::WatchFile(ReloadCategory category, std::string l
     return id;
 }
 
-std::uint64_t HotReloadManager::WatchDirectory(
-    ReloadCategory category, std::string label, std::filesystem::path dir,
-    std::vector<std::string> extensions, // NOLINT(performance-unnecessary-value-param)
-    bool recursive, std::uint32_t debounce_ms)
+std::uint64_t HotReloadManager::WatchDirectory(ReloadCategory category, std::string label,
+                                               std::filesystem::path dir,
+                                               const std::vector<std::string>& extensions,
+                                               bool recursive, std::uint32_t debounce_ms)
 {
     if (!IsValidCategory(category))
     {

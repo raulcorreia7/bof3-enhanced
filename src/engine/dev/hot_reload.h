@@ -71,7 +71,8 @@ public:
 
     std::uint64_t WatchDirectory(ReloadCategory category, std::string label,
                                  std::filesystem::path dir,
-                                 std::vector<std::string> extensions = {}, bool recursive = true,
+                                 const std::vector<std::string>& extensions = {},
+                                 bool recursive = true,
                                  std::uint32_t debounce_ms = core::kDefaultWatchDebounceMs);
 
     void ClearWatches(ReloadCategory category);
