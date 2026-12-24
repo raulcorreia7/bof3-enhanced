@@ -4,6 +4,7 @@
 #include "engine/settings/options.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
+#include "ui/menu/menu_contracts.h" // IWYU pragma: export
 #include "ui/screens/menu.h"
 
 #include <cstddef>
@@ -30,22 +31,6 @@ namespace ui
 class PageBuilder;
 class PageRegistry;
 
-class IMenuHost
-{
-public:
-    virtual ~IMenuHost() = default;
-
-    virtual void Navigate(std::string_view page_id, std::string_view focus_row = {}) = 0;
-    virtual void Back() = 0;
-    virtual void Close() = 0;
-    virtual void Toast(std::string_view message, bool error = false) = 0;
-    virtual void Confirm(std::string_view text, std::function<void()> on_confirm) = 0;
-    virtual void ApplySetting(std::string_view setting_id) = 0;
-    virtual void MarkModified(std::string_view setting_id, bool modified) = 0;
-    virtual void ShowRestartNotice(std::string_view setting_id) = 0;
-    virtual void Search(std::string_view query) = 0;
-};
-
 struct MenuContext
 {
     runtime::Settings* settings = nullptr;
@@ -64,15 +49,6 @@ struct MenuContext
     std::function<bool(std::string_view, bool)> expander_open{};
     std::function<void(std::string_view, bool)> expander_toggle{};
     std::function<void(std::string_view, std::string_view)> navigate_page{};
-};
-
-class IMenuContributor
-{
-public:
-    virtual ~IMenuContributor() = default;
-
-    [[nodiscard]] virtual std::string_view ID() const noexcept = 0;
-    virtual void Contribute(MenuContext& context, PageRegistry& registry) = 0;
 };
 
 struct TabSpec

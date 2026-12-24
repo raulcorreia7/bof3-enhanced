@@ -11,6 +11,7 @@ add_library(
     settings/settings_gameplay.cpp
     settings/settings_io.cpp
     settings/settings_meta.cpp
+    settings/settings_registry.cpp
     settings/settings_scene.cpp
     settings/settings_table.cpp
     settings/settings_updates.cpp
@@ -23,12 +24,19 @@ target_sources(
         FILES
             feature_flags.h
             input/keybindings.h
+            settings/audio_settings.h
+            settings/cli_options.h
+            settings/debug_settings.h
+            settings/gameplay_settings.h
+            settings/mod_settings.h
             settings/options.h
             settings/paths.h
             settings/setting_text.h
             settings/settings_detail.h
             settings/settings_meta.h
+            settings/settings_registry.h
             settings/settings_table.h
+            settings/ui_settings.h
             settings/video_settings.h
 )
 target_link_libraries(

@@ -3,7 +3,6 @@
 #include "engine/diagnostics/metrics.h"
 #include "engine/input/keybindings.h"
 #include "engine/settings/options.h"
-#include "engine/settings/video_settings.h"
 #include "platform/input/touch_pad.h"
 #include "runtime/dev_room.h"
 #include "runtime/gameplay.h"

@@ -11,32 +11,82 @@ in the same change. A suffix such as `*3` counts occurrences in one file.
 
 ## Layer graph and public surface
 
-The arrows show selected build dependencies. Read each arrow as “links to.”
+The arrows show downward build dependencies (read each arrow as "depends on"). `arch_rules.txt`
+enforces every include edge via `ripwire . --arch=arch_rules.txt` (`violations=0`), and
+`make check-boundaries` enforces `tools/ast-grep/boundaries/baseline.txt` (`7` genuine OS,
+entrypoint, and Layer 2 shims, zero `<SDL3/*>` rows outside `src/app/enhanced/main.cpp` `SDL_main`).
 
 ```mermaid
 flowchart TD
-    classic["Classic desktop"] --> game["Native game and code"]
-    classic --> frontend["SDL3 frontend"]
-    enhanced["Enhanced desktop"] --> game
-    enhanced --> engine["Engine and overlay"]
-    engine --> frontend
-    engine --> machine["Machine and overlay registry"]
-    game --> machine
-    frontend --> psx["PS1 hardware services"]
-    machine --> psx
-    psx --> core["Core utilities"]
-    core --> platform["Platform services"]
+    L9["Layer 9: Apps and Launcher (bof3-enhanced, bof3-launcher, headless)"]
+    L8["Layer 8: Game DSO (src/game/, bof3-decomp)"]
+    L7["Layer 7: UI Screens and Session (bof3_ui_screens, bof3_app_session)"]
+    L6["Layer 6: Features and Modding (bof3_features, modding, bof3_achievements)"]
+    L5["Layer 5: Engine Framework (bof3_settings, bof3_engine_core, bof3_ui_toolkit)"]
+    L4["Layer 4: Runtime Host (bof3_machine, save store, overlay registry)"]
+    L3["Layer 3: Platform HAL and Backends (platform_api, bof3_host_io, bof3_video_sdl)"]
+    L2["Layer 2: Virtual Console (bof3_psx, bof3_psyq_compat)"]
+    L1["Layer 1: Base and OS HAL (bof3_core, os_*, log_core.h, memory_view.h)"]
+    L0["Layer 0: Public ABI Contracts (src/api/hooks, src/api/mod, src/api/runtime)"]
+
+    L9 --> L7
+    L9 --> L5
+    L9 --> L3
+    L9 --> L1
+    L8 --> L4
+    L8 --> L2
+    L8 --> L1
+    L8 --> L0
+    L7 --> L6
+    L7 --> L5
+    L7 --> L4
+    L7 --> L3
+    L6 --> L5
+    L6 --> L4
+    L6 --> L3
+    L6 --> L0
+    L5 --> L4
+    L5 --> L3
+    L5 --> L2
+    L5 --> L1
+    L5 --> L0
+    L4 --> L2
+    L4 --> L1
+    L4 --> L0
+    L3 --> L2
+    L3 --> L1
+    L3 --> L0
+    L2 --> L1
+    L1 --> L0
 ```
 
-| If you are changing…                    | Start here                                                                                      |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Boot, session policy, or settings       | [`src/app/enhanced`](../src/app/enhanced), starting at `runtime::GameMain`                      |
-| Menu navigation or rendering            | [Overlay boundaries](overlay-components.md), then [`src/ui`](../src/ui)                         |
-| Saves, snapshots, or loaded game images | [`src/runtime`](../src/runtime) and [`src/console`](../src/console)                             |
-| Timing, video, audio, or host input     | [`src/platform`](../src/platform) for SDL3 and [`src/console`](../src/console) for PS1 behavior |
-| Game callbacks and shared types         | [`src/game`](../src/game) and [`src/runtime`](../src/runtime)                                   |
+| If you are changing...                    | Start here                                                                                                                                                                                                     |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Boot, session policy, or `EngineServices` | [`src/app/enhanced`](../src/app/enhanced), starting at `runtime::GameMain`                                                                                                                                     |
+| Platform HAL contracts (`platform_api`)   | [`src/platform/api`](../src/platform/api) (`IHostVideo`, `IUi2dRenderer`, `IWindowHost`, `ILauncherWindow`, `IHostOs`)                                                                                         |
+| Settings domains or `ISettingsRegistry`   | [`src/engine/settings`](../src/engine/settings) (`cli_options.h`, `video_settings.h`, `audio_settings.h`, `gameplay_settings.h`, `ui_settings.h`, `mod_settings.h`, `debug_settings.h`, `settings_registry.h`) |
+| Menu contracts, navigation, or rendering  | [`src/ui/menu/menu_contracts.h`](../src/ui/menu/menu_contracts.h), [Overlay boundaries](overlay-components.md), then [`src/ui`](../src/ui)                                                                     |
+| Saves, snapshots, or loaded game images   | [`src/runtime`](../src/runtime) and [`src/console`](../src/console)                                                                                                                                            |
+| Game callbacks and shared ABI types       | [`src/game`](../src/game) and [`src/api`](../src/api)                                                                                                                                                          |
 
-`arch_rules.txt` governs include edges, including helper layers omitted from the diagram.
+### Key Wave 5 contracts
+
+- **`platform_api` (`src/platform/api/`)**: pure zero-SDL3 `INTERFACE` target defining opaque
+  handles, engine-owned `HostEvent`, `IHostVideo`, `IUi2dRenderer`, `IWindowHost`,
+  `ILauncherWindow`, `IHostOs`, and backend factories (`CreateVideoBackend`, `CreateAudioBackend`,
+  `CreateInputBackend`, `CreateWindowHost`, `CreateLauncherWindow`). Upper layers (`src/engine/`,
+  `src/features/`, `src/ui/`, `src/launcher/`) have zero `<SDL3/*>` includes.
+- **Domain settings + `ISettingsRegistry` (`src/engine/settings/`)**: `options.h` composes seven
+  focused domain headers (`cli_options.h`, `video_settings.h`, `audio_settings.h`,
+  `gameplay_settings.h`, `ui_settings.h`, `mod_settings.h`, `debug_settings.h`) while keeping flat
+  `Settings` field access and saved `bof3.toml` keys backward compatible. `ISettingsRegistry`
+  (`settings_registry.h`) provides schema lookup, dynamic registration, and change subscription.
+- **Memory view (`src/base/memory_view.h`)**: pure `core::IMemoryView` lets `bof3_achievements` read
+  guest RAM without including `console/bus/` internals.
+- **Menu contracts (`src/ui/menu/menu_contracts.h`)**: pure `IMenuHost` and `IMenuContributor`
+  interfaces keep contributors free of `options.h`, `settings_table.h`, `OverlayState`, and SDL3.
+- **Subsystem composition (`src/app/enhanced/engine_services.h`)**: `EngineServices` and
+  `ISubsystem` organize session initialization, settings notifications, and shutdown hooks.
 
 **Game code and namespace rules:** `third_party/bof3-decomp` is read-only and compiles unmodified
 with `-DTARGET_PSX=0` against `src/console/psyq/` (`bof3_psyq_compat`). Code uses the seven flat C++

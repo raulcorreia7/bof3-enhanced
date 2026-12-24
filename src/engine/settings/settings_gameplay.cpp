@@ -44,8 +44,7 @@ void SetRngModeField(Settings& s, int v)
     }
 }
 
-template <int Port, std::string Settings::* Field>
-void SetCardNameField(Settings& s, std::string_view v)
+template <int Port, auto Field> void SetCardNameField(Settings& s, std::string_view v)
 {
     s.*Field = psx::CDiskCardStore::NormalizeCardName(Port, v);
 }

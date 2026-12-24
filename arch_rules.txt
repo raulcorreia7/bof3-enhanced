@@ -209,3 +209,7 @@ deny path ^(?:src/base/utf8\.h$|src/ui/toolkit/prompts\.h$) -> ^SDL3/
 deny path ^(?:src/ui/screens/views\.cpp$|src/ui/screens/views\.h$) -> ^SDL3/
 # The SDL event listener stays with the platform layer and its SDL adapters.
 deny path ^(?:src/api/|src/base/|src/console/|src/features/rewind/|src/game/|src/runtime/game_module_loader\.|src/runtime/machine\.|src/runtime/overlay_registry\.cpp$|src/runtime/saves/codec\.|src/runtime/sim_setup\.) -> ^src/platform/window/host_events\.h$
+# Pure Wave 5B contracts stay decoupled from god-headers, OverlayState, and SDL3.
+deny path ^src/ui/menu/menu_contracts\.h$ -> ^(?:src/engine/settings/options\.h$|src/engine/settings/settings_table\.h$|src/ui/screens/overlay\.h$|SDL3/)
+deny path ^src/engine/settings/settings_registry\.h$ -> ^(?:src/engine/settings/options\.h$|src/engine/settings/settings_table\.h$|src/ui/|SDL3/)
+deny path ^src/engine/settings/(?:audio|ui|mod|debug)_settings\.h$ -> ^(?:src/engine/settings/options\.h$|src/platform/|src/console/|src/ui/|SDL3/)
