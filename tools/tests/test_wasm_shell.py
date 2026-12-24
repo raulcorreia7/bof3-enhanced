@@ -406,13 +406,11 @@ function buildZip(items) {
         dev_vars = by_name["wasm-dev"]["cacheVariables"]
         self.assertEqual(dev_vars["BOF3_USE_LIBCURL"], "OFF")
         self.assertEqual(dev_vars["BOF3_RETROACHIEVEMENTS"], "OFF")
-        self.assertEqual(dev_vars["BOF3_CLASSIC"], "OFF")
 
         web_vars = by_name["wasm-web"]["cacheVariables"]
         self.assertEqual(web_vars["BOF3_GAME"], "ON")
         self.assertEqual(web_vars["BOF3_SDL"], "ON")
         self.assertEqual(web_vars["BOF3_ENHANCED"], "ON")
-        self.assertEqual(web_vars["BOF3_CLASSIC"], "OFF")
         self.assertEqual(web_vars["BOF3_SIM"], "OFF")
         self.assertEqual(web_vars["BOF3_PK4"], "OFF")
         self.assertEqual(web_vars["BOF3_RETROACHIEVEMENTS"], "OFF")

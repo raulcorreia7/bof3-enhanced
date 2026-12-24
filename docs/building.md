@@ -66,17 +66,16 @@ Desktop Enhanced builds enable [PK4 pack](packs.md) support by default. Install 
 headers. Set `-DBOF3_PK4=OFF` to omit PK4 pack support. See [Packs](packs.md) for installation and
 [Overlay boundaries](overlay-components.md) for UI boundaries.
 
-Release builds use `linux-x64-release`, `linux-arm64-release`, `windows-x64-mingw`, `macos-x64` and
-`macos-arm64` on native runners with `CMAKE_BUILD_TYPE=Release`. Each
-`bof3-<edition>-<version>-<os>-<arch>` archive includes the executable, game module, `NOTICE`,
-`CHANGELOG.md`, either `classic.md` or `README.md`, and a flat `steam/` directory with the OS icons,
-desktop entry and Steam artwork from [steam/README.md](../steam/README.md). Release binaries are
-linked without a symbol table (`-s` on Linux/MinGW); `tools/recompress_archive.py` rewrites
-`.tar.gz` and `.zip` packages at the strongest level for each format (gzip 9 / Deflate 9)
-reproducibly, independent of the CPack version. Windows uses ZIP. Linux and macOS use tar.gz.
-Packaging identical inputs with the same CPack version uses the source commit timestamp as
-`SOURCE_DATE_EPOCH` by default (or the current time outside Git); set `SOURCE_DATE_EPOCH` in seconds
-to pin it.
+Release builds use `linux-x64-release`, `windows-x64-mingw` and `macos-arm64` on native runners with
+`CMAKE_BUILD_TYPE=Release`. Each `bof3-<edition>-<version>-<os>-<arch>` archive includes the
+executable, game module, `NOTICE`, `CHANGELOG.md`, either `classic.md` or `README.md`, and a flat
+`steam/` directory with the OS icons, desktop entry and Steam artwork from
+[steam/README.md](../steam/README.md). Release binaries are linked without a symbol table (`-s` on
+Linux/MinGW); `tools/recompress_archive.py` rewrites `.tar.gz` and `.zip` packages at the strongest
+level for each format (gzip 9 / Deflate 9) reproducibly, independent of the CPack version. Windows
+uses ZIP. Linux and macOS use tar.gz. Packaging identical inputs with the same CPack version uses
+the source commit timestamp as `SOURCE_DATE_EPOCH` by default (or the current time outside Git); set
+`SOURCE_DATE_EPOCH` in seconds to pin it.
 
 `bof3-enhanced --version` prints the version, short Git commit and build type; `--build-info` adds
 the full commit hash, compiler and build target. The commit is read from Git at build time, so a new
@@ -122,20 +121,12 @@ and layout are used by Classic.
 
 Top-level build logic is split under `cmake/`:
 
-| File                       | Responsibility                                                                    |
-| -------------------------- | --------------------------------------------------------------------------------- |
-| `cmake/BuildCommit.cmake`  | Refresh the generated commit header only when its content changes                 |
-| `cmake/BuildInfo.cmake`    | Resolve compiler and target metadata for `--version` and `--build-info`           |
-| `cmake/Decomp.cmake`       | `bof3-decomp` checkout discovery and `CMAKE_CONFIGURE_DEPENDS` wiring             |
-| `cmake/Dependencies.cmake` | Third-party dependency resolution with interface header verification suspended    |
-| `cmake/GameModule.cmake`   | Shared engine executable and loadable `game` module link/export rules             |
-| `cmake/LinkRescan.cmake`   | Wrap mutually dependent static libraries in a linker rescan group when supported  |
-| `cmake/Notice.cmake`       | Third-party license notice generation for the engine and loadable game module     |
-| `cmake/Optimization.cmake` | Release IPO/LTO, link job pooling, stripping, hot-path tuning, and linker maps    |
-| `cmake/Options.cmake`      | Build feature options and platform-derived defaults                               |
-| `cmake/Packaging.cmake`    | Install rules and CPack packaging configuration                                   |
-| `cmake/Toolchain.cmake`    | `ccache`/`sccache`, fast linker, split DWARF, PCH, unity build, and warning flags |
-| `cmake/Version.cmake`      | Package version validation and display version resolution                         |
+| File                       | Responsibility                                                                         |
+| -------------------------- | -------------------------------------------------------------------------------------- |
+| `cmake/Options.cmake`      | Version, build/commit metadata (`-P`), decomp discovery, options, and Emscripten rules |
+| `cmake/Toolchain.cmake`    | `ccache`, fast linker, split DWARF, PCH, warnings, LTO, tuning, and game-module rules  |
+| `cmake/Dependencies.cmake` | Third-party dependency resolution with interface header verification suspended         |
+| `cmake/Packaging.cmake`    | License notice generation, install rules, and CPack packaging configuration            |
 
 ### Fast iterative preset (`linux-dev`)
 
@@ -148,7 +139,6 @@ cmake --build --preset linux-dev -j
 
 Key preset defaults:
 
-- `BOF3_CLASSIC=OFF` (skips the Classic target when iterating on Enhanced)
 - `BOF3_PCH=ON` (enables precompiled headers; pairs with `ccache` when
   `sloppiness=pch_defines,time_macros` is set)
 - `BOF3_SPLIT_DWARF=ON` (passes `-gsplit-dwarf` and `-gz=zstd` when supported to shrink links)
@@ -171,10 +161,6 @@ disc for run/slice/bench targets, and `--offscreen`/`--headless` select windowle
 
 Pass `PRESET=<name>` to `make` or invoke `cmake --preset <name>` directly. Run `make presets` (or
 inspect `CMakePresets.json`) for the full list of OS/arch and sanitizer presets.
-
-`linux-x64-native` is the Release build with `-march=native` on the port's own code, for playing on
-the machine that built it. Never use it for a release or a package: the binary may not start on
-another CPU.
 
 Pass `-DBOF3_GAME=ON` when calling `cmake --preset` directly to include all game translation units
 from `third_party/bof3-decomp` (the `Makefile` passes `BOF3_DECOMP_DIR` automatically).

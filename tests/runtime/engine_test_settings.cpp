@@ -1344,14 +1344,6 @@ void CheckScenePresetAtmosphereDefaults()
                   s.surface_sheen == 0 && s.yoshikawa_style == 0);
         }
     }
-#if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-    {
-        Settings s{};
-        CHECK(ApplySettingAssignment(s, "video.scene_preset=cinematic_gi"));
-        CHECK(s.ambient_particles == 0 && s.footstep_particles == 0 && s.rim_lighting == 0 &&
-              s.light_shafts == 0 && s.weather == 0);
-    }
-#endif
     Settings legacy_scene{};
     CHECK(!ApplySettingAssignment(legacy_scene, "video.scene_preset=remastered"));
     CHECK(!ApplySettingAssignment(legacy_scene, "video.scene_preset=moonlit"));
@@ -1366,18 +1358,9 @@ void CheckSceneLighting(const fs::path& folder)
     std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\n"
                            "radiance_cascades = \"bright\"\nsoft_shadows = \"none\"\n";
     CHECK(ReadSettings(file).radiance_cascades == 0 && ReadSettings(file).soft_shadows == 0);
-#if defined(ENHANCED_EXTRA_SCENE_PRESETS) && ENHANCED_EXTRA_SCENE_PRESETS
-    std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\nscene_preset = \"night\"\n";
-    const auto moonlit = ReadSettings(file);
-    CHECK(moonlit.day_night_cycle == 4 && moonlit.weather == 1 && moonlit.mist == 2);
-    CHECK(SaveSettings(file, moonlit));
-    const auto restored = ReadSettings(file);
-    CHECK(restored.day_night_cycle == 4 && restored.weather == 1 && restored.mist == 2);
-#else
     std::ofstream(file) << "schema_version = 1\n[display.atmosphere]\nscene_preset = \"night\"\n";
     const auto defaults = ReadSettings(file);
     CHECK(defaults.day_night_cycle == 0 && defaults.weather == 0 && defaults.mist == 0);
-#endif
     CheckCuratedScenePresets();
 }
 

@@ -34,7 +34,7 @@ if [ "${positional[1]:-enhanced}" != "enhanced" ]; then
     exit 2
 fi
 
-args=(-DBOF3_GAME=ON -DBOF3_PK4=ON -DBOF3_CLASSIC=OFF -DCMAKE_BUILD_TYPE=Release
+args=(-DBOF3_GAME=ON -DBOF3_PK4=ON -DCMAKE_BUILD_TYPE=Release
       "-DBOF3_LTO_JOBS=${BOF3_LTO_JOBS:-auto}" "-DBOF3_LINK_JOBS=${BOF3_LINK_JOBS:-1}"
       "-DBOF3_PACKAGE_VERSION=${BOF3_PACKAGE_VERSION:-}")
 if [ "${#cmake_extra[@]}" -gt 0 ]; then
@@ -90,7 +90,7 @@ if [ "$cross" = 1 ]; then
     cmake --build "$build" --target bof3-enhanced bof3_game_module bof3-launcher
 else
     cmake --preset "$preset" "${args[@]}"
-    cmake --build --preset "$preset" --target bof3-enhanced bof3_game_module bof3-launcher bof3_test_bad_abi_game_module bof3_test_no_entry_game_module
+    cmake --build --preset "$preset" --target bof3-enhanced bof3_game_module bof3-launcher bof3_test_bad_abi_game_module bof3_test_no_entry_game_module all_verify_interface_header_sets
     ctest --preset "$preset" --output-on-failure -R "^(game_module_runtime_test|missing_disc_test)$"
 fi
 
