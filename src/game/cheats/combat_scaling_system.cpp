@@ -25,8 +25,9 @@ extern "C"
 #include "audio/se.h"
 #include "battle/records.h"
 #include "common/util.h"
-#include "menu/gameui.h"
+#include "match/bss_aliases.h"
 #include "slus/exports.h"
+#include "sys/sched.h" // NOLINT(misc-include-cleaner)
 
 #include <platform/native/types.h>
 }
@@ -1378,7 +1379,7 @@ void HandleAbilityUseEvent(va_list context)
     if (IsValidCombatant(attacker) && ability_id > 0)
     {
         const bool keep_preroll = s_prerolled_spell_crit.valid &&
-                                  s_prerolled_spell_crit.round == g_Battle.round &&
+                                  std::cmp_equal(s_prerolled_spell_crit.round, g_Battle.round) &&
                                   s_prerolled_spell_crit.actor == attacker &&
                                   s_prerolled_spell_crit.ability_id == ability_id;
         if (!keep_preroll)

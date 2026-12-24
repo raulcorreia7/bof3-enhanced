@@ -810,7 +810,7 @@ void HandleAbilityUse(va_list context)
         return;
     }
     const bool already_emitted_early =
-        (s_early_cast_round == g_Battle.round && s_early_cast_actor == caster &&
+        (std::cmp_equal(s_early_cast_round, g_Battle.round) && s_early_cast_actor == caster &&
          s_early_cast_action_id == ability_id);
     const bool is_assist = ability_id >= 0 && ability_id < ABILITY_COUNT &&
                            (g_Abilities[ability_id].type & kAbilityTypeMask) == ABILITY_TYPE_ASSIST;

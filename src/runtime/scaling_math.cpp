@@ -255,6 +255,27 @@ ApplyEnemyWorldTierStat(std::int64_t value, const EnemyStatScaleRequest& req, bo
     return negative ? -amount : amount;
 }
 
+[[nodiscard]] std::int64_t ApplyEnemyRewardModifiers(std::int64_t out,
+                                                     const RewardScaleRequest& req, bool is_exp,
+                                                     bool is_boss, bool level_changed,
+                                                     std::int64_t cap) noexcept
+{
+    if (req.world_tier != kWorldTierNeutral)
+    {
+        const int resolved_party_lvl =
+            ResolvePartyAvgLevelForWorldTier(req.party_avg_level, req.effective_level);
+        const WorldTierProfile p =
+            EvalWorldTierProfile(req.world_tier, resolved_party_lvl, req.max_level);
+        out = EvalCurveFactor(out, is_exp ? p.exp_mult : p.zenny_mult, cap);
+    }
+    const double reward_mult = GetScaleCurveProfile(req.curve).enemy_reward_mult;
+    out = reward_mult != 1.0 ? EvalCurveFactor(out, reward_mult, cap) : out;
+    const bool apply_boss_bonus = is_boss && req.boss_scaling_mode == kBossScalingTiered &&
+                                  (level_changed || req.world_tier > kWorldTierNeutral);
+    return apply_boss_bonus ? ScalePercentRoundPositive(out, kPercent + kBossRewardBonusPct, cap)
+                            : out;
+}
+
 [[nodiscard]] std::int64_t ScaleEnemyRewardValue(const RewardScaleRequest& req) noexcept
 {
     if (req.tier == EnemyEncounterTier::ScriptedEvent)
@@ -285,25 +306,7 @@ ApplyEnemyWorldTierStat(std::int64_t value, const EnemyStatScaleRequest& req, bo
             out = ClampScaledResult(ApplyPartyFactor(out, kPercent + reward_edge), 1, cap);
         }
     }
-    if (req.world_tier != kWorldTierNeutral)
-    {
-        const int resolved_party_lvl =
-            ResolvePartyAvgLevelForWorldTier(req.party_avg_level, req.effective_level);
-        const WorldTierProfile p =
-            EvalWorldTierProfile(req.world_tier, resolved_party_lvl, req.max_level);
-        out = EvalCurveFactor(out, is_exp ? p.exp_mult : p.zenny_mult, cap);
-    }
-    const double reward_mult = GetScaleCurveProfile(req.curve).enemy_reward_mult;
-    if (reward_mult != 1.0)
-    {
-        out = EvalCurveFactor(out, reward_mult, cap);
-    }
-    if (is_boss && req.boss_scaling_mode == kBossScalingTiered &&
-        (level_changed || req.world_tier > kWorldTierNeutral))
-    {
-        out = ScalePercentRoundPositive(out, kPercent + kBossRewardBonusPct, cap);
-    }
-    return out;
+    return ApplyEnemyRewardModifiers(out, req, is_exp, is_boss, level_changed, cap);
 }
 
 [[nodiscard]] OutcomeKind ResolveItemOutcomeKind(const ItemScaleRequest& req,
@@ -1126,35 +1129,47 @@ std::int64_t ScaleAbilityDamage(const AbilityScaleRequest& req) noexcept
     }
 }
 
+[[nodiscard]] bool ShouldScaleHealAmount(const HealScaleRequest& req) noexcept
+{
+    if (req.value == 0)
+    {
+        return false;
+    }
+    if (req.is_party)
+    {
+        return req.healing_int_scaling != 0;
+    }
+    if (req.tier == EnemyEncounterTier::ScriptedEvent)
+    {
+        return false;
+    }
+    return HasLevelChanged(false, req.enemy_base_level, req.enemy_effective_level) ||
+           req.world_tier != kWorldTierNeutral;
+}
+
+[[nodiscard]] std::int64_t ScalePartyHealWithTriage(std::int64_t amount,
+                                                    const HealScaleRequest& req) noexcept
+{
+    amount = ScalePartyHealAmount(amount, req);
+    if (req.value > 0 && req.allow_triage)
+    {
+        const std::int64_t triage_pct = EvalTriageUrgencyPct(req.target_hp, req.target_max_hp);
+        return triage_pct != kPercent ? ScalePercentRoundPositive(amount, triage_pct, req.cap)
+                                      : amount;
+    }
+    return amount;
+}
+
 std::int64_t ScaleHealAmount(const HealScaleRequest& req) noexcept
 {
-    if (req.value == 0 || (!req.is_party && req.tier == EnemyEncounterTier::ScriptedEvent))
-    {
-        return req.value;
-    }
-    const bool enemy_scaled =
-        !req.is_party && HasLevelChanged(false, req.enemy_base_level, req.enemy_effective_level);
-    const bool wt_enemy = !req.is_party && req.world_tier != kWorldTierNeutral;
-    if (!enemy_scaled && !wt_enemy && req.healing_int_scaling == 0)
+    if (!ShouldScaleHealAmount(req))
     {
         return req.value;
     }
     const bool negative = req.value < 0;
-    std::int64_t amount = AbsDamageClamped(req.value, req.cap);
-    if (!req.is_party)
-    {
-        amount = ScaleEnemyHealAmount(amount, req);
-    }
-    else if (req.healing_int_scaling != 0)
-    {
-        amount = ScalePartyHealAmount(amount, req);
-        if (req.value > 0 && req.allow_triage)
-        {
-            const std::int64_t triage_pct = EvalTriageUrgencyPct(req.target_hp, req.target_max_hp);
-            amount = triage_pct != kPercent ? ScalePercentRoundPositive(amount, triage_pct, req.cap)
-                                            : amount;
-        }
-    }
+    const std::int64_t raw = AbsDamageClamped(req.value, req.cap);
+    const std::int64_t amount =
+        req.is_party ? ScalePartyHealWithTriage(raw, req) : ScaleEnemyHealAmount(raw, req);
     return negative ? -amount : amount;
 }
 
@@ -1596,23 +1611,9 @@ namespace
     return opposed_mult != 1.0 ? plan.WithCurveEdge(opposed_mult) : plan;
 }
 
-[[nodiscard]] ScalingPlan BuildEnemyRewardPlan(const RewardScaleRequest& req,
-                                               ScalingPlan plan) noexcept
+[[nodiscard]] double EvalEnemyRewardBaseMult(const RewardScaleRequest& req, bool is_exp,
+                                             bool level_changed) noexcept
 {
-    if (req.tier == EnemyEncounterTier::ScriptedEvent)
-    {
-        return plan;
-    }
-    bool skip_level = false;
-    const EnemyEncounterTier eff_tier =
-        EffectiveEnemyTierForScaling(req.tier, req.is_boss, req.boss_scaling_mode, skip_level);
-    const bool is_exp = req.kind == RewardKind::EnemyExp;
-    const bool is_boss = IsBossScaledTarget(req.is_boss, eff_tier, req.tier);
-    const bool level_changed = HasLevelChanged(skip_level, req.base_level, req.effective_level);
-    if (!level_changed && req.world_tier == kWorldTierNeutral)
-    {
-        return plan;
-    }
     double base_mult = GetScaleCurveProfile(req.curve).enemy_reward_mult;
     if (level_changed)
     {
@@ -1634,13 +1635,33 @@ namespace
             EvalWorldTierProfile(req.world_tier, resolved_party_lvl, req.max_level);
         base_mult *= is_exp ? p.exp_mult : p.zenny_mult;
     }
-    plan = base_mult != 1.0 ? plan.WithBaseTier(base_mult) : plan;
-    if (is_boss && req.boss_scaling_mode == kBossScalingTiered &&
-        (level_changed || req.world_tier > kWorldTierNeutral))
+    return base_mult;
+}
+
+[[nodiscard]] ScalingPlan BuildEnemyRewardPlan(const RewardScaleRequest& req,
+                                               ScalingPlan plan) noexcept
+{
+    if (req.tier == EnemyEncounterTier::ScriptedEvent)
     {
-        plan = plan.WithDifficultyBonus(EvalPercentMult(kPercent + kBossRewardBonusPct));
+        return plan;
     }
-    return plan;
+    bool skip_level = false;
+    const EnemyEncounterTier eff_tier =
+        EffectiveEnemyTierForScaling(req.tier, req.is_boss, req.boss_scaling_mode, skip_level);
+    const bool is_exp = req.kind == RewardKind::EnemyExp;
+    const bool is_boss = IsBossScaledTarget(req.is_boss, eff_tier, req.tier);
+    const bool level_changed = HasLevelChanged(skip_level, req.base_level, req.effective_level);
+    if (!level_changed && req.world_tier == kWorldTierNeutral)
+    {
+        return plan;
+    }
+    const double base_mult = EvalEnemyRewardBaseMult(req, is_exp, level_changed);
+    plan = base_mult != 1.0 ? plan.WithBaseTier(base_mult) : plan;
+    const bool apply_boss_bonus = is_boss && req.boss_scaling_mode == kBossScalingTiered &&
+                                  (level_changed || req.world_tier > kWorldTierNeutral);
+    return apply_boss_bonus
+               ? plan.WithDifficultyBonus(EvalPercentMult(kPercent + kBossRewardBonusPct))
+               : plan;
 }
 } // namespace
 

@@ -1311,34 +1311,42 @@ constexpr std::size_t kPrTagAffixLen = 3U;
            std::ranges::any_of(core_tok, IsAsciiDigit);
 }
 
+[[nodiscard]] std::string_view TrimTrailingSpace(std::string_view text) noexcept
+{
+    while (!text.empty() && text.back() == ' ')
+    {
+        text.remove_suffix(1U);
+    }
+    return text;
+}
+
+[[nodiscard]] std::string_view NextChangelogToken(std::string_view& rest) noexcept
+{
+    rest = TrimLeadingSpace(rest);
+    if (rest.empty())
+    {
+        return {};
+    }
+    const std::size_t end = rest.find(' ');
+    const std::string_view tok = rest.substr(0U, end);
+    rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end);
+    return tok;
+}
+
 [[nodiscard]] std::string CleanChangelogLine(std::string_view line, bool& had_bullet)
 {
     had_bullet = false;
-    line = TrimLeadingSpace(line);
+    line = TrimTrailingSpace(TrimLeadingSpace(line));
     if (line.starts_with("- ") || line.starts_with("* "))
     {
         had_bullet = true;
         line.remove_prefix(2U);
     }
-    while (!line.empty() && line.back() == ' ')
-    {
-        line.remove_suffix(1U);
-    }
     std::string cleaned;
     cleaned.reserve(line.size());
-    std::size_t pos = 0U;
-    while (pos < line.size())
+    for (std::string_view tok = NextChangelogToken(line); !tok.empty();
+         tok = NextChangelogToken(line))
     {
-        while (pos < line.size() && line[pos] == ' ')
-        {
-            ++pos;
-        }
-        const std::size_t start = pos;
-        while (pos < line.size() && line[pos] != ' ')
-        {
-            ++pos;
-        }
-        const std::string_view tok = line.substr(start, pos - start);
         if (ShouldSkipChangelogToken(tok))
         {
             continue;
