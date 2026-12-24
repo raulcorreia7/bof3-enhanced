@@ -282,9 +282,60 @@ def package(
         print(signed)
 
 
-def main():
+def _check_java(parser):
+    if not SDL.is_dir():
+        parser.error(f"SDL Java sources not found at {SDL}; run `make setup` first.")
+    sdk = Path(os.environ.get("ANDROID_HOME") or (Path.home() / "Android/sdk"))
+    if not sdk.is_dir():
+        parser.error(f"Android SDK not found at {sdk}; set ANDROID_HOME.")
+    tools = find_build_tools(sdk)
+    platform, target_api = find_platform_jar(sdk)
+    with tempfile.TemporaryDirectory(prefix="bof3-android-java-check-") as temp:
+        work = Path(temp)
+        _, gen_sources = compile_resources(work, tools, platform, target_api, "24", "0.0.0-check")
+        dex(work, tools, platform, "24", gen_sources)
+    print(f"OK: Android resources, manifest, Java, and DEX compiled (targetSdk={target_api})")
+
+
+def _make_signing(parser, args, work):
+    if args.keystore:
+        if KEYSTORE_PASSWORD_ENV not in os.environ:
+            parser.error(f"Set {KEYSTORE_PASSWORD_ENV} to sign with --keystore.")
+        return Signing(args.keystore.resolve(), f"env:{KEYSTORE_PASSWORD_ENV}", "release")
+    if args.test_sign:
+        signing = Signing(work / "test.p12", f"pass:{TEST_PASSWORD}", "test")
+        run(
+            "keytool",
+            "-genkeypair",
+            "-keystore",
+            signing.keystore,
+            "-alias",
+            "test",
+            "-storepass",
+            TEST_PASSWORD,
+            "-keypass",
+            TEST_PASSWORD,
+            "-keyalg",
+            "RSA",
+            "-keysize",
+            "2048",
+            "-validity",
+            "30",
+            "-dname",
+            "CN=Disposable Android Test",
+        )
+        return signing
+    return None
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("build", type=Path, help="Android CMake build directory")
+    parser.add_argument("build", nargs="?", type=Path, help="Android CMake build directory")
+    parser.add_argument(
+        "--check-java",
+        action="store_true",
+        help="Compile AndroidManifest.xml, res/, Java sources, and DEX without needing an NDK build",
+    )
     sign = parser.add_mutually_exclusive_group()
     sign.add_argument(
         "--test-sign", action="store_true", help="Sign test APKs with a disposable key"
@@ -304,7 +355,12 @@ def main():
         type=Path,
         help="Directory of optional non-language *.pk4 packs to bundle in Enhanced",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.check_java:
+        _check_java(parser)
+        return
+    if args.build is None:
+        parser.error("build directory is required unless --check-java is specified")
     build = args.build.resolve()
     cache = dict(
         (line.split(":", 1)[0], line.split("=", 1)[1])
@@ -343,33 +399,7 @@ def main():
         version = cache.get("BOF3_PACKAGE_VERSION") or cache["CMAKE_PROJECT_VERSION"] + "-dev"
         apk, gen_sources = compile_resources(work, tools, platform, target_api, api, version)
         dex(work, tools, platform, api, gen_sources)
-        signing = None
-        if args.keystore:
-            if KEYSTORE_PASSWORD_ENV not in os.environ:
-                parser.error(f"Set {KEYSTORE_PASSWORD_ENV} to sign with --keystore.")
-            signing = Signing(args.keystore.resolve(), f"env:{KEYSTORE_PASSWORD_ENV}", "release")
-        elif args.test_sign:
-            signing = Signing(work / "test.p12", f"pass:{TEST_PASSWORD}", "test")
-            run(
-                "keytool",
-                "-genkeypair",
-                "-keystore",
-                signing.keystore,
-                "-alias",
-                "test",
-                "-storepass",
-                TEST_PASSWORD,
-                "-keypass",
-                TEST_PASSWORD,
-                "-keyalg",
-                "RSA",
-                "-keysize",
-                "2048",
-                "-validity",
-                "30",
-                "-dname",
-                "CN=Disposable Android Test",
-            )
+        signing = _make_signing(parser, args, work)
         zip_notice = None
         if cache.get("BOF3_PK4") == "ON":
             zip_notice = ROOT / "third_party/libzip/LICENSE"

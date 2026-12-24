@@ -6,6 +6,25 @@ All user-visible changes to the port. The format follows
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-24
+
+### Fixed
+
+- **Android**
+  - Fixed missing `Uri` and `IOException` imports in `Launcher.java` that blocked APK compilation.
+  - Includes all Android 10 through Android 16 fixes from 0.8.4: `libgame.so` module loading,
+    `--renderer=opengles` support, 16 KB ELF page alignment, and on-screen startup error dialogs.
+- **Gameplay & Battle**
+  - Includes the Adult Dauna Mine Garr mine-cart fix on 64-bit builds and the battle buff /
+    foreground spell occlusion fix (Shield, Speed, Might, Protect, Barrier, Focus, Leech Power, Fire
+    Whip, and related overlays).
+
+### Changed
+
+- **Overlay Menus & License**
+  - Includes the plain-language settings menu overhaul, UI scale percentage, page-scoped Gameplay
+    reset, and restored `MITNC-1.0` project license.
+
 ## [0.8.4] - 2026-12-24
 
 ### Fixed
@@ -1181,4 +1200,5 @@ All user-visible changes to the port. The format follows
 [0.8.2]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.1...v0.8.2
 [0.8.3]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.2...v0.8.3
 [0.8.4]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.3...v0.8.4
-[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.4...HEAD
+[0.8.5]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.4...v0.8.5
+[unreleased]: https://github.com/raulcorreia7/bof3-enhanced/compare/v0.8.5...HEAD

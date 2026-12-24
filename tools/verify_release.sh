@@ -237,6 +237,10 @@ fi
 binary=("$ROOT_DIR/$BIN_NAME")
 is_wine=0
 if [ -n "$EXE" ] && [ "$(uname -s)" = Linux ]; then
+    if ! command -v "${VERIFY_WINE:-wine}" >/dev/null 2>&1; then
+        echo "Static verification passed; runtime smoke test skipped (wine not installed)."
+        exit 0
+    fi
     binary=("${VERIFY_WINE:-wine}" "$ROOT_DIR/$BIN_NAME")
     is_wine=1
     if [ -n "$DISC_PATH" ]; then
