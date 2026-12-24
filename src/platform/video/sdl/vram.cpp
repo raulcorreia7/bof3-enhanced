@@ -1340,7 +1340,6 @@ void ResetTargetsBeforeWideAlloc()
         return;
     }
     NotifyGPURebuild();
-    WaitGPUIdle();
     ReleaseWideTargets();
     if (CanDropDisplayTargetsForWide())
     {
@@ -1586,7 +1585,6 @@ void ApplyPendingInternalRes()
         ResolveAllActiveMsaaTargets(cmd);
     }
     NotifyGPURebuild();
-    WaitGPUIdle();
     // The guest VRAM only contains the center 320 columns. Keep both display pages
     // until the new render target owns the frozen scene, including the margins.
     auto& gpu = ActiveGPU();
@@ -2268,7 +2266,7 @@ extern "C"
         {
             return;
         }
-        if (HasDisplayTarget())
+        if (HasDisplayTarget() && IsMainDisplayScissor(area))
         {
             const unsigned rs = ActiveRenderScale();
             const SDL_Rect scaled = ScaleRect(area, rs);
@@ -2374,7 +2372,7 @@ extern "C"
         {
             return;
         }
-        if (HasDisplayTarget())
+        if (HasDisplayTarget() && IsMainDisplayScissor(area))
         {
             const SDL_Rect scaled = ScaleRect(area, ActiveRenderScale());
             BlitTexture(gpu.targets.vram_1x.Get(), area, gpu.targets.display_nx.Get(), scaled,

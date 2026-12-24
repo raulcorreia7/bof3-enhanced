@@ -350,9 +350,9 @@ void main()
                         texelFetch(scene, clamp(fragPx + ivec2(0, 1), srcMin, srcMax), 0).rgb) *
                        0.25;
             vec3 avgLin = hdrActive ? pow(max(avg, vec3(0.0)), vec3(2.2)) : srgbToLinear(avg);
-            float shimmer = 1.0 + 0.04 * sin(eyeCandyTime.x * 2.4 + (p.x + p.y) * 0.22) * yoshikawaParams.y;
-            litLin = mix(litLin, max(avgLin, litLin * 0.92) * shimmer,
-                         clamp(0.24 * yoshikawaParams.y * lumSpell, 0.0, 0.32));
+            float breathe = 1.0 + 0.015 * sin(eyeCandyTime.x * 1.4) * yoshikawaParams.y;
+            litLin = mix(litLin, max(avgLin, litLin * 0.94) * breathe,
+                         clamp(0.20 * yoshikawaParams.y * lumSpell, 0.0, 0.28));
         }
     }
     if (yoshikawaParams.z > 0.001 && doGi)

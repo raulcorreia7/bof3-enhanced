@@ -15,7 +15,7 @@ float evalBattleImpactRefraction(vec2 p, vec2 maskToSrc, vec2 invSceneSize, inou
                      : exp(-(dist * dist) / max(rad * rad * 0.45, 16.0)) * (1.0 - prog) *
                            sin(dist * 0.45 - prog * 9.0);
     vec2 dir = dist > 0.5 ? (dv / dist) : vec2(0.0);
-    vec2 disp1x = dir * clamp(wave * 1.45 * min(modernParams.z, 1.0), -1.5, 1.5);
+    vec2 disp1x = dir * clamp(wave * 0.72 * min(modernParams.z, 1.0), -0.85, 0.85);
     if (dot(disp1x, disp1x) > 0.01 && surface(p + disp1x).a >= 0.1)
     {
         vec2 dispUv = clamp(srcRect.xy + (p + disp1x) * maskToSrc, srcRect.xy + vec2(0.5),
@@ -64,14 +64,15 @@ vec3 evalCharacterAuraAndBeam(vec2 pos, vec4 anchorPos, vec4 anchorCol, bool act
                     surface(pos + vec2(1.5, 0.0)).a > 0.9 ||
                     surface(pos + vec2(0.0, -1.5)).a > 0.9 ||
                     surface(pos + vec2(0.0, 1.5)).a > 0.9;
-        float breathe = 0.72 + 0.28 * sin(animTime * 1.9 + dy * 0.08);
+        float breathe = 0.82 + 0.18 * sin(animTime * 1.35 + dy * 0.04);
         if (edge)
-            add += col * min(0.044 * breathe * str, 0.045) * inkGate;
+            add += col * min(0.036 * breathe * str, 0.038) * inkGate;
         if (!muted && maxBase > 0.40)
         {
-            float sp = 0.5 + 0.5 * sin(animTime * 2.8 + pos.x * 0.63 - pos.y * 0.51);
-            add += mix(col, vec3(1.0), 0.35) * (pow(clamp(sp, 0.0, 1.0), 14.0) * 0.048 * str) *
-                   inkGate;
+            // Soft position-reactive body glow instead of high-frequency diagonal shimmer.
+            float bodyFalloff = exp(-dot(vec2(dx * 0.06, (dy + 14.0) * 0.045),
+                                         vec2(dx * 0.06, (dy + 14.0) * 0.045)));
+            add += mix(col, vec3(1.0), 0.25) * (0.020 * breathe * bodyFalloff * str) * inkGate;
         }
     }
     return add;

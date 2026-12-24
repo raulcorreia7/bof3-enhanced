@@ -523,8 +523,7 @@ bool CdDrive::DrainReadDelay(std::uint64_t& cycles, std::uint32_t target_lba) no
 void CdDrive::FinishOrSchedule(std::uint8_t raw_command, std::uint64_t delay_cycles,
                                std::uint8_t* result)
 {
-    const bool bypass_latency = m_fast_load && (m_mode & CdlModeRT) == 0U;
-    if (bypass_latency)
+    if (m_fast_load)
     {
         m_status = BuildStatusByte();
         StatusResult(result, CdlComplete);
@@ -541,7 +540,7 @@ void CdDrive::StartReading()
     m_read_remaining = 0;
     const std::uint32_t target_lba = PosToLba(m_pos);
     const bool is_2x = (m_mode & CdlModeSpeed) != 0U;
-    const bool bypass = m_fast_load && (m_mode & CdlModeRT) == 0U;
+    const bool bypass = m_fast_load;
     const std::uint64_t delay = bypass ? 0ULL : ComputeReadStartupDelay(target_lba, is_2x);
     m_motor = true;
     m_last_speed_2x = is_2x;
@@ -710,7 +709,7 @@ int CdDrive::ExecuteSeekCommand(std::uint8_t raw_command, std::uint8_t* result)
         delay += kSpeedSwitchCycles;
         m_last_speed_2x = is_2x;
     }
-    if (m_fast_load && (m_mode & CdlModeRT) == 0U)
+    if (m_fast_load)
     {
         m_head_lba = m_lba;
     }
@@ -822,7 +821,7 @@ int CdDrive::ControlWrite(std::uint8_t command, const std::uint8_t* param, std::
         // the modelled mechanical/controller latency elapses in DeliverSectors().
         return 0;
     }
-    if (async_ack && (!m_fast_load || (m_mode & CdlModeRT) != 0U))
+    if (async_ack && !m_fast_load)
     {
         SchedulePendingCommand(command, kFirstResponseCycles, m_last_result.data(),
                                m_last_result_size);

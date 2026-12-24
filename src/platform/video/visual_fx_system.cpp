@@ -57,7 +57,7 @@ constexpr float kMinCustomImpulsePeak = 0.01F;
 constexpr float kFallbackImpulseRadius = 42.0F;
 constexpr float kFallbackImpulsePeakBase = 0.16F;
 constexpr float kFallbackImpulseDurationSec = 0.22F;
-constexpr float kImpulseAttackSec = 0.025F;
+constexpr float kImpulseAttackSec = 0.085F;
 constexpr float kImpulseDecayPower = 2.0F;
 constexpr float kMinCustomImpulseRadius = 28.0F;
 

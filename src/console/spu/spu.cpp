@@ -3253,11 +3253,20 @@ void SPU::RenderVoiceBlockFloatImpl(std::size_t voice, int block, const VoiceBlo
         return;
     }
     const VoiceBlockParams p = BuildVoiceBlockParams(voice);
-    const bool fast_simple =
-        SimpleVoice && p.fixed_vl && p.fixed_vr && p.bus_gain == kMixGainUnityQ8;
-    if (fast_simple)
+    if (SimpleVoice && p.fixed_vl && p.fixed_vr)
     {
-        RenderSimpleVoiceBlockFloat(voice, block, ctx, p);
+        if (p.bus_gain == kMixGainUnityQ8)
+        {
+            RenderSimpleVoiceBlockFloat(voice, block, ctx, p);
+            return;
+        }
+        VoiceBlockParams scaled = p;
+        const int vl_scaled = (static_cast<int>(p.fixed_vl_val) * p.bus_gain) / kMixGainUnityQ8;
+        const int vr_scaled = (static_cast<int>(p.fixed_vr_val) * p.bus_gain) / kMixGainUnityQ8;
+        scaled.fixed_vl_val = static_cast<std::int16_t>(std::clamp(vl_scaled, -32768, 32767));
+        scaled.fixed_vr_val = static_cast<std::int16_t>(std::clamp(vr_scaled, -32768, 32767));
+        scaled.bus_gain = kMixGainUnityQ8;
+        RenderSimpleVoiceBlockFloat(voice, block, ctx, scaled);
         return;
     }
     for (int i = 0; i < block; ++i)

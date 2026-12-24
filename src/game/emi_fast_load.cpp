@@ -787,10 +787,22 @@ void ResetFastEmiStats() noexcept
 extern "C" int Port_FastEmiArchiveLoad(std::uint32_t emi_id)
 {
     if (!psx::IsFastCdLoadEnabled() || bof3::HookSystem::IsVanillaMode() ||
-        psx::IsDeterministicMode() || g_EmiStreamMode == 2U || emi_id >= EMI_SLOT_COUNT)
+        psx::IsDeterministicMode() || emi_id >= EMI_SLOT_COUNT)
     {
         ++s_stats.fallbacks;
         return 0;
+    }
+    if (g_EmiStreamMode == 2U)
+    {
+        std::array<std::uint8_t, 8> sync_result{};
+        const bool xa_busy = g_SndXA.emi_service_state != SND_XA_STATE_IDLE;
+        const bool cd_active = CdSync(1, sync_result.data()) != CdlNoIntr &&
+                               (sync_result[0] & (CdlStatPlay | CdlStatSeek | CdlStatRead)) != 0U;
+        if (xa_busy || cd_active)
+        {
+            ++s_stats.fallbacks;
+            return 0;
+        }
     }
     psx::IDiscSource* disc = psx::AttachedDisc();
     if (disc == nullptr)

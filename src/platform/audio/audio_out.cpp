@@ -199,9 +199,10 @@ void AudioOut::PlayUISfx(std::span<const std::int16_t> stereo_pcm, int sample_ra
     {
         return;
     }
+    std::vector<std::int16_t> staged(stereo_pcm.begin(), stereo_pcm.end());
     {
         const std::scoped_lock lock(m_ui_sfx_mutex);
-        m_ui_sfx.pcm.assign(stereo_pcm.begin(), stereo_pcm.end());
+        m_ui_sfx.pcm.swap(staged);
         m_ui_sfx.pos = 0.0;
         m_ui_sfx.step = static_cast<double>(sample_rate) /
                         static_cast<double>(m_out_rate > 0U ? m_out_rate : kSampleRate);

@@ -971,7 +971,7 @@ VBlankStep Machine::RunVBlank(const Pads& pads)
 
     psx::DeliverCdSectors();
     psx::RunKernelVBlank();
-    if (m_async_audio_fn != nullptr)
+    if (m_async_audio_fn != nullptr && m_async_audio_factor <= 1.0)
     {
         psx::PumpAudioVBlankAsync(m_audio, m_async_audio_fn, m_async_audio_user,
                                   m_async_audio_factor);
@@ -979,6 +979,10 @@ VBlankStep Machine::RunVBlank(const Pads& pads)
     else
     {
         psx::PumpAudioVBlank(m_audio);
+        if (m_async_audio_fn != nullptr)
+        {
+            m_async_audio_fn(m_audio, m_async_audio_factor, m_async_audio_user);
+        }
     }
     psx::ConsumeOneVBlank();
     m_vsync = psx::VSyncCount();

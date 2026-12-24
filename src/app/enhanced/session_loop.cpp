@@ -730,7 +730,7 @@ TickPacingPolicy ResolveTickPacingPolicy(const Session& app, const LoadingTurboP
             .mode = TickPacingMode::UncappedFastForward,
             .speed = ff_speed,
             .uncapped_sim = true,
-            .override_vsync_limitless = app.options.unthrottled || IsFastForwardUncapped(app),
+            .override_vsync_limitless = app.options.unthrottled,
             .silence_audio = true,
         };
     }
@@ -960,7 +960,12 @@ public:
 
     [[nodiscard]] GameplayTurboPlan BeginGameplayTurboBatch(const Session& app) const override
     {
-        return m_gameplay_turbo.Plan(IsGameplayTurboActive(app));
+        GameplayTurboPlan plan = m_gameplay_turbo.Plan(IsGameplayTurboActive(app));
+        if (m_pacing.mode == TickPacingMode::CappedFastForward)
+        {
+            plan.force_render_all = true;
+        }
+        return plan;
     }
 
     void EndGameplayTurboBatch(const GameplayTurboPlan& plan, bool any_host_presented) override
@@ -1081,7 +1086,7 @@ private:
     [[nodiscard]] bool IsGameplayTurboActive(const Session& app) const noexcept
     {
         return !m_loading_turbo.active && !PerfRuntimePolicy::IsDeterministicMode(app.options) &&
-               Windowed(app.options) && m_pacing.IsGameplayTurbo();
+               Windowed(app.options) && m_pacing.mode == TickPacingMode::UncappedFastForward;
     }
 
     bool UpdateLoadingTurbo(const Session& app, std::chrono::steady_clock::time_point input_done)

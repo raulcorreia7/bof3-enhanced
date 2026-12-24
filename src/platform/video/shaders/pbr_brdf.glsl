@@ -69,25 +69,62 @@ float evalMicroReliefFactor(sampler2D sceneTex, ivec2 fragPx, ivec2 srcMin, ivec
     return clamp(dot(nMicro, lDir) - lDir.z, -0.22, 0.22);
 }
 
+vec2 waterCellHash22(vec2 p)
+{
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float waterVoronoiCaustic(vec2 x, float t)
+{
+    vec2 n = floor(x);
+    vec2 f = fract(x);
+    float f1 = 8.0;
+    float f2 = 8.0;
+    for (int j = -1; j <= 1; ++j)
+    {
+        for (int i = -1; i <= 1; ++i)
+        {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = 0.5 + 0.42 * sin(t + 6.2831853 * waterCellHash22(n + g));
+            float d = length(g + o - f);
+            if (d < f1)
+            {
+                f2 = f1;
+                f1 = d;
+            }
+            else if (d < f2)
+            {
+                f2 = d;
+            }
+        }
+    }
+    return 1.0 - smoothstep(0.0, 0.20, f2 - f1);
+}
+
 vec3 evalWaterCausticsAndGlint(vec2 p, vec3 baseSrgb, vec3 baseLin, vec3 litLin, float maxBase,
                                float animTime, bool isWaterField, float strength, float nUp,
                                float lumaGate)
 {
-    vec2 wp = p * 0.085;
-    float w1 = sin(wp.x * 2.1 + animTime * 0.85 + cos(wp.y * 1.7 - animTime * 0.65));
-    float w2 = cos(wp.y * 2.5 - animTime * 0.75 + sin(wp.x * 1.9 + animTime * 0.55));
-    float caustic = pow(clamp(0.5 + 0.5 * (w1 * w2), 0.0, 1.0), 4.0);
     float chroma = maxBase - min(baseSrgb.r, min(baseSrgb.g, baseSrgb.b));
-    bool waterLike = isWaterField || (baseSrgb.b > baseSrgb.r + 0.08 && chroma > 0.12);
-    if (waterLike)
+    float cyanExcess = min(baseSrgb.g, baseSrgb.b) - baseSrgb.r;
+    float waterMask =
+        isWaterField ? 1.0 : (smoothstep(0.055, 0.135, cyanExcess) * smoothstep(0.10, 0.20, chroma));
+    vec2 uv = p * 0.044;
+    if (waterMask > 0.01)
     {
-        vec3 cTint = vec3(0.52, 0.84, 1.0) * caustic * 0.14 * strength * nUp * lumaGate;
+        float c0 = waterVoronoiCaustic(uv + vec2(animTime * 0.07, -animTime * 0.05), animTime * 0.85);
+        float c1 = waterVoronoiCaustic(uv * 1.41 + vec2(-animTime * 0.05, animTime * 0.08) + vec2(3.1, 1.7),
+                                       animTime * 1.12);
+        float caustic = clamp(pow(c0 * 0.60 + c1 * 0.58, 1.6), 0.0, 1.0);
+        vec3 cTint = vec3(0.42, 0.78, 0.96) * caustic * 0.15 * strength * nUp * lumaGate * waterMask;
         return litLin + (1.0 - min(litLin, vec3(0.95))) * cTint;
     }
     if (maxBase > 0.62 && chroma > 0.16)
     {
         float glint =
-            pow(clamp(0.5 + 0.5 * sin(animTime * 1.4 + wp.x * 3.1 - wp.y * 2.7), 0.0, 1.0), 8.0);
+            pow(clamp(0.5 + 0.5 * sin(animTime * 1.4 + uv.x * 5.2 - uv.y * 4.5), 0.0, 1.0), 8.0);
         return litLin + baseLin * (glint * 0.12 * strength);
     }
     return litLin;
