@@ -91,9 +91,9 @@ void MergeLanguageDir(const std::filesystem::path& dir, std::vector<ModPack>& la
             continue;
         }
         const int existing = FindPack(languages, pack.id);
-        if (existing >= 0)
+        if (existing >= kFirstLanguage)
         {
-            languages[static_cast<std::size_t>(existing)] = std::move(pack);
+            languages[static_cast<std::size_t>(existing - kFirstLanguage)] = std::move(pack);
         }
         else
         {
