@@ -35,6 +35,8 @@ struct GameModuleProbeInfo
     std::filesystem::path path;
 };
 
+[[nodiscard]] std::string DefaultGameModuleFilename(bool android_soname);
+
 class LoadedGameModule
 {
 public:

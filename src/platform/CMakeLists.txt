@@ -265,5 +265,5 @@ if(BOF3_ENHANCED AND ((BOF3_PK4 AND TARGET libzip::zip) OR BOF3_ANDROID_APP))
         SYSTEM
         PRIVATE "${PROJECT_SOURCE_DIR}/third_party/sha1"
     )
-    target_link_libraries(bof3_android_disc PRIVATE libzip::zip ZLIB::ZLIB bof3_warnings)
+    target_link_libraries(bof3_android_disc PRIVATE bof3_core libzip::zip ZLIB::ZLIB bof3_warnings)
 endif()

@@ -126,8 +126,8 @@ else()
     set(BOF3_DECOMP_NATIVE_CACHE "${PROJECT_SOURCE_DIR}/build/.cache/native-emit" CACHE PATH "Cache dir for native.py emit output")
 endif()
 set(BOF3_DECOMP_GENERATOR_PYTHON "${ENHANCED_DECOMP_PYTHON}" CACHE FILEPATH "" FORCE)
-# Keep bundling OFF until decomp stops #undef'ing PSX_ADDR/HOOK_FRAME_BOUNDARY/HOOK_LOGO_MOVIE between bundled images.
-set(BOF3_DECOMP_NATIVE_BUNDLE "OFF" CACHE STRING "" FORCE)
+# Bundle decomp TUs into per-domain archives now that native_preamble.h and area030 prototypes are aligned.
+set(BOF3_DECOMP_NATIVE_BUNDLE "ARCHIVE" CACHE STRING "" FORCE)
 
 set(_override_sources
     "emi+etc+game+00/engine+area+map+area_setup_script.c"

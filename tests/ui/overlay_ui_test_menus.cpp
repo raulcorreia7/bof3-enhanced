@@ -983,7 +983,7 @@ void CheckDisplayAndAudioDevicePad(const ui::Canvas& canvas, OverlayState& ov, S
     CHECK(HasRowLabel(model[kTabDisplay], "VSync"));
     CHECK(HasRowLabel(model[kTabDisplay], "Frame Limit"));
     CHECK(has_sub("Output Filter"));
-    CHECK(has_sub("Post AA"));
+    CHECK(has_sub("Screen-Space Anti-Aliasing"));
     CHECK(has_sub("Display Effect"));
     CHECK(has_sub("Texture Filter") && has_sub("Texture Policy") && has_sub("Precise Geometry"));
     CheckChoiceRowFullScroll(canvas, ov, "Output Filter", 9U);
@@ -1336,7 +1336,7 @@ void CheckPadOnlyTabRows(OverlayState& ov)
     }
     CHECK(HasRowLabel(model[kTabGameplay], "Fast-Forward Speed"));
     CHECK(HasRowLabel(model[kTabGameplay], "Message Speed"));
-    CHECK(HasRowLabel(model[kTabGameplay], "Reset All Settings"));
+    CHECK(HasRowLabel(model[kTabGameplay], "Reset Gameplay Settings"));
     CHECK(HasRowLabel(model[kTabDisplay], "Aspect Ratio"));
     ui::detail::BuildMenuModel(ov, model);
     CHECK(model.tab_count == 6);

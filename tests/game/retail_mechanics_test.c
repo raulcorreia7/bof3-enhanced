@@ -1,4 +1,5 @@
 #include "area/area.h"
+#include "battle/records.h"
 #include "common/facing.h"
 #include "engine/area/map/map.h"
 #include "engine/slus/slus.h"
@@ -7,6 +8,8 @@
 #include "overlays/commu/commu00/00/commu00_00.h"
 #include "overlays/commu/commu01/07/commu01_07.h"
 #include "overlays/menu/start/08/start_08.h"
+#include "platform/mem.h"
+#include "sys/cd.h"
 #include "sys/sched.h"
 
 #include <stdio.h>
@@ -501,10 +504,43 @@ static int TestOverlayTableBounds(void)
     return 0;
 }
 
+static int TestSiblingFieldOffsets(void)
+{
+    PartyMember member;
+    EMIStream stream;
+    BattleState battle;
+    EnemyBattler enemy;
+    memset(&member, 0, sizeof(member));
+    memset(&stream, 0, sizeof(stream));
+    memset(&battle, 0, sizeof(battle));
+    memset(&enemy, 0, sizeof(enemy));
+
+    member.facing = FACING_UP;
+    CHECK(FIELD_DELTA(PartyMember, chr.character_id, facing) < 0);
+    CHECK(SIBLING_REF(&member.chr.character_id, PartyMember, chr.character_id, facing, u8) ==
+          FACING_UP);
+    CHECK(SIBLING_ADDR(&member.param, PartyMember, param, chr.character_id, u8) ==
+          &member.chr.character_id);
+
+    stream.read_status = 1;
+    CHECK(SIBLING_ADDR(&stream.ring_base, EMIStream, ring_base, state, u8) == &stream.state);
+    CHECK(SIBLING_REF(&stream.state, EMIStream, state, read_status, u8) == stream.read_status);
+
+    CHECK((const void*)SIBLING_ADDR(&battle.command_count, BattleState, command_count, member_index,
+                                    s8) == (const void*)&battle.member_index);
+    CHECK((u8*)&battle.flags + FIELD_DELTA(BattleState, flags, target_selector) ==
+          (u8*)&battle.target_selector);
+
+    CHECK((u8*)&enemy.name + FIELD_DELTA(EnemyBattler, name, stats.max_hp) ==
+          (u8*)&enemy.stats.max_hp);
+    CHECK((u8*)&enemy.name + FIELD_DELTA(EnemyBattler, name, hp) == (u8*)&enemy.hp);
+    return 0;
+}
+
 int RunRetailMechanicsTest(void)
 {
     return TestFishingRecords() || TestFishingLureLoss() || TestFairyWorkPower() ||
            TestFairyMerchantProgress() || TestBattleHealth() || TestSplitAreaSetup() ||
            TestEncounterRates() || TestVitalItemCounts() || TestFastRun() ||
-           TestSkillsTabHelpIds() || TestOverlayTableBounds();
+           TestSkillsTabHelpIds() || TestOverlayTableBounds() || TestSiblingFieldOffsets();
 }

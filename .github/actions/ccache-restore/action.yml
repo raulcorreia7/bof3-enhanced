@@ -34,8 +34,11 @@ runs:
         rev="$(git ls-tree HEAD third_party/bof3-decomp | awk '{print $3}')"
         echo "rev=$rev" >> "$GITHUB_OUTPUT"
         echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
-        echo "CCACHE_COMPRESSLEVEL=6" >> "$GITHUB_ENV"
-        echo "CCACHE_SLOPPINESS=time_macros,pch_defines,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
+        echo "CCACHE_COMPRESSLEVEL=1" >> "$GITHUB_ENV"
+        echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
+        echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
+        echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+        echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
         echo "CCACHE_MAXSIZE=$MAX_SIZE" >> "$GITHUB_ENV"
         if [ "${{ runner.environment }}" = "self-hosted" ]; then
           if [ -d /cache/ccache ]; then

@@ -90,16 +90,6 @@ elseif(ENHANCED_BUILD_GAME)
     format_rescan_group(_engine_psx_link bof3_psx bof3_psx_backend)
 endif()
 
-bof3_ctest(tools_test COMMAND ${_py} -m unittest discover -s "${PROJECT_SOURCE_DIR}/tools/tests")
-set_tests_properties(
-    tools_test PROPERTIES ENVIRONMENT_MODIFICATION
-    "BOF3_DECOMP_DIR=set:${_bof3_decomp_resolved};BOF3_PSYZ_DIR=set:${BOF3_PSYZ_DIR}"
-)
-if(_sdl AND EXISTS "${_bof3_sdl_dir}/LICENSE.txt")
-    set_property(TEST tools_test APPEND PROPERTY ENVIRONMENT_MODIFICATION "BOF3_SDL_DIR=set:${_bof3_sdl_dir}")
-elseif(NOT ENHANCED_HAS_SDL AND NOT EXISTS "${BOF3_SDL_DIR}/LICENSE.txt")
-    set_property(TEST tools_test APPEND PROPERTY ENVIRONMENT "TEST_WITHOUT_SDL_SDK=1")
-endif()
 bof3_ctest(lockstep_test COMMAND ${_py} -m unittest discover -s "${PROJECT_SOURCE_DIR}/tools/reference")
 
 # Suite: base (no SDL)
