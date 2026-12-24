@@ -4,9 +4,9 @@
 #include "base/os.h"
 #include "base/strings.h"
 #include "engine/settings/options.h"
+#include "platform/api/host_os.h"
 #include "updater/content.h"
 #include "updater/update.h"
-#include <SDL3/SDL_filesystem.h>
 
 #include <algorithm>
 #include <array>
@@ -301,14 +301,12 @@ std::filesystem::path ResolveSettingsFile(const std::filesystem::path& install_d
     {
         return install_dir / "bof3.toml";
     }
-    char* pref = SDL_GetPrefPath("", "bof3-port");
-    if (pref == nullptr)
+    const std::string pref = platform::HostOs().PrefPath("", "bof3-port");
+    if (pref.empty())
     {
         return {};
     }
-    const std::filesystem::path settings_dir(pref);
-    SDL_free(pref);
-    return settings_dir / "bof3.toml";
+    return std::filesystem::path(pref) / "bof3.toml";
 }
 
 template <typename Owner, std::size_t N>

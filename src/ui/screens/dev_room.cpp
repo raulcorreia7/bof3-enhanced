@@ -6,6 +6,7 @@
 #include "engine/input/keybindings.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
+#include "platform/api/events.h"
 #include "runtime/dev_room.h"
 #include "runtime/ui_skin.h"
 #include "ui/screens/internal.h"
@@ -17,7 +18,6 @@
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
-#include <SDL3/SDL_events.h>
 
 #include <algorithm>
 #include <array>
@@ -3601,63 +3601,64 @@ constexpr Color4 kNpcNameplateBg{0.10F, 0.23F, 0.54F, 0.98F};
 constexpr Color4 kNpcNameGold{0.98F, 0.86F, 0.46F, 1.0F};
 constexpr Color4 kNpcChoiceActiveBg{0.28F, 0.48F, 0.86F, 0.42F};
 
-[[nodiscard]] bool IsNpcConfirmEvent(const SDL_Event& event) noexcept
+[[nodiscard]] bool IsNpcConfirmEvent(const platform::HostEvent& event) noexcept
 {
-    if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
+    if (event.type == platform::HostEventType::KeyDown && !event.key.repeat)
     {
-        return event.key.key == SDLK_RETURN || event.key.key == SDLK_SPACE ||
-               event.key.key == SDLK_Z;
+        return event.key.key == platform::KeyCode::Return ||
+               event.key.key == platform::KeyCode::Space || event.key.key == platform::KeyCode::Z;
     }
-    return event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
-           event.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH;
+    return event.type == platform::HostEventType::GamepadButtonDown &&
+           event.gamepad.button == platform::GamepadButton::South;
 }
 
-[[nodiscard]] bool IsNpcCancelEvent(const SDL_Event& event) noexcept
+[[nodiscard]] bool IsNpcCancelEvent(const platform::HostEvent& event) noexcept
 {
-    if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
+    if (event.type == platform::HostEventType::KeyDown && !event.key.repeat)
     {
-        return event.key.key == SDLK_ESCAPE || event.key.key == SDLK_X ||
-               event.key.key == SDLK_BACKSPACE;
+        return event.key.key == platform::KeyCode::Escape ||
+               event.key.key == platform::KeyCode::X ||
+               event.key.key == platform::KeyCode::Backspace;
     }
-    return event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
-           event.gbutton.button == SDL_GAMEPAD_BUTTON_EAST;
+    return event.type == platform::HostEventType::GamepadButtonDown &&
+           event.gamepad.button == platform::GamepadButton::East;
 }
 
-[[nodiscard]] int KeyVerticalStep(SDL_Keycode key) noexcept
+[[nodiscard]] int KeyVerticalStep(platform::KeyCode key) noexcept
 {
-    if (key == SDLK_UP || key == SDLK_W)
+    if (key == platform::KeyCode::Up || key == platform::KeyCode::W)
     {
         return -1;
     }
-    if (key == SDLK_DOWN || key == SDLK_S)
+    if (key == platform::KeyCode::Down || key == platform::KeyCode::S)
     {
         return 1;
     }
     return 0;
 }
 
-[[nodiscard]] int GamepadVerticalStep(std::uint8_t button) noexcept
+[[nodiscard]] int GamepadVerticalStep(platform::GamepadButton button) noexcept
 {
-    if (button == SDL_GAMEPAD_BUTTON_DPAD_UP)
+    if (button == platform::GamepadButton::DpadUp)
     {
         return -1;
     }
-    if (button == SDL_GAMEPAD_BUTTON_DPAD_DOWN)
+    if (button == platform::GamepadButton::DpadDown)
     {
         return 1;
     }
     return 0;
 }
 
-[[nodiscard]] int NpcVerticalStep(const SDL_Event& event) noexcept
+[[nodiscard]] int NpcVerticalStep(const platform::HostEvent& event) noexcept
 {
-    if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
+    if (event.type == platform::HostEventType::KeyDown && !event.key.repeat)
     {
         return KeyVerticalStep(event.key.key);
     }
-    if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+    if (event.type == platform::HostEventType::GamepadButtonDown)
     {
-        return GamepadVerticalStep(event.gbutton.button);
+        return GamepadVerticalStep(event.gamepad.button);
     }
     return 0;
 }
@@ -3739,7 +3740,7 @@ void DrawNpcNameplate(const ui::Canvas& c, const core::Rect& box,
 } // namespace
 
 [[nodiscard]] bool TryOpenNearbyNpcDialog(OverlayState& ov, const runtime::DevRoom& svc,
-                                          const SDL_Event& event)
+                                          const platform::HostEvent& event)
 {
     if (!IsNpcConfirmEvent(event) || svc.nearby_npc_dialog == nullptr)
     {
@@ -3758,7 +3759,7 @@ void DrawNpcNameplate(const ui::Canvas& c, const core::Rect& box,
     return true;
 }
 
-bool HandleDevRoomNpcDialogEvent(OverlayState& ov, const SDL_Event& event)
+bool HandleDevRoomNpcDialogEvent(OverlayState& ov, const platform::HostEvent& event)
 {
     if (ov.mode != OverlayMode::Hidden || ov.cfg.game == nullptr || ov.cfg.settings == nullptr ||
         !ov.cfg.settings->developer_mode)

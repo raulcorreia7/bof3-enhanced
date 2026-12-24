@@ -13,7 +13,9 @@
 #include "features/mods/script/manifest.h"
 #include "features/registry.h"
 #include "overlay_ui_test_common.h"
+#include "platform/api/events.h"
 #include "platform/video/video.h"
+#include "platform/window/sdl_convert.h"
 #include "runtime/gameplay.h"
 #include "ui/menu/mod_menu_contributor.h"
 #include "ui/menu/setting_row.h"
@@ -1131,9 +1133,9 @@ void CheckPadSearch(const Gui& gui, OverlayState& ov, const auto& step)
     step(kU);
     step(kU);
     step(kOk);
-    SDL_Event text{};
-    text.type = SDL_EVENT_TEXT_INPUT;
-    text.text.text = "zzz";
+    platform::HostEvent text{};
+    text.type = platform::HostEventType::TextInput;
+    text.text = "zzz";
     gui.backend->ProcessEvent(text);
     step(kOk);
     CHECK(!ov.menu.search_typing && ov.menu.FocusIndex() == 0);
@@ -1157,17 +1159,17 @@ void CheckSearchInput(const Gui& gui, OverlayState& ov)
     CHECK(OnPage(ov.menu, "ui.search"));
     CHECK(ov.menu.search_typing);
 
-    SDL_Event text{};
-    text.type = SDL_EVENT_TEXT_INPUT;
-    text.text.text = "Output filter";
+    platform::HostEvent text{};
+    text.type = platform::HostEventType::TextInput;
+    text.text = "Output filter";
     gui.backend->ProcessEvent(text);
     step(kD);
     CHECK(ov.menu.SearchQuery() == "Output filter");
     CHECK(ov.menu.search_typing && ov.menu.FocusIndex() == 0);
 
-    SDL_Event key{};
-    key.type = SDL_EVENT_KEY_DOWN;
-    key.key.key = SDLK_RETURN;
+    platform::HostEvent key{};
+    key.type = platform::HostEventType::KeyDown;
+    key.key.key = platform::KeyCode::Return;
     gui.backend->ProcessEvent(key);
     step(kOk);
     CHECK(!ov.menu.search_typing);
@@ -1184,7 +1186,7 @@ void CheckSearchInput(const Gui& gui, OverlayState& ov)
     step(kU);
     step(kOk);
     CHECK(ov.menu.search_typing);
-    key.key.key = SDLK_ESCAPE;
+    key.key.key = platform::KeyCode::Escape;
     gui.backend->ProcessEvent(key);
     step(kBack);
     CHECK(!ov.menu.search_typing && OnPage(ov.menu, "ui.search"));
@@ -1555,9 +1557,9 @@ void CheckRadialPointer(const Gui& gui, OverlayState& ov, Settings& settings)
     event.type = SDL_EVENT_MOUSE_MOTION;
     event.motion.x = 320.0F;
     event.motion.y = 280.0F;
-    gui.backend->ProcessEvent(event);
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(event)));
     DrawRadialStep(gui, ov, 0);
-    gui.backend->ProcessEvent(event);
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(event)));
     DrawRadialStep(gui, ov, 0);
     // A real click/wheel targets the pointer even if it has not moved since opening.
     settings.radial_slots[3] = "fast_forward";
@@ -1567,7 +1569,7 @@ void CheckRadialPointer(const Gui& gui, OverlayState& ov, Settings& settings)
     event.wheel.mouse_y = 280.0F;
     event.wheel.y = 1.0F;
     event.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
-    gui.backend->ProcessEvent(event);
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(event)));
     DrawRadialStep(gui, ov, 0);
     CHECK(ov.radial.hovered == 3 && settings.fast_forward_speed == 3U);
     CHECK(ov.mode == OverlayMode::Radial);
@@ -1582,9 +1584,9 @@ void CheckRadialPointer(const Gui& gui, OverlayState& ov, Settings& settings)
     event.button.button = SDL_BUTTON_LEFT;
     event.button.x = 320.0F;
     event.button.y = 180.0F;
-    gui.backend->ProcessEvent(event);
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(event)));
     event.type = SDL_EVENT_MOUSE_BUTTON_UP;
-    gui.backend->ProcessEvent(event);
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(event)));
     DrawRadialStep(gui, ov, 0);
     CHECK(ov.mode == OverlayMode::Hidden);
     ui::detail::UpdateRadial(ov, {});
@@ -1599,9 +1601,9 @@ void CheckRadialClick(const Gui& gui, OverlayState& ov)
         ev.button.button = SDL_BUTTON_LEFT;
         ev.button.x = x;
         ev.button.y = y;
-        gui.backend->ProcessEvent(ev);
+        gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(ev)));
         ev.type = SDL_EVENT_MOUSE_BUTTON_UP;
-        gui.backend->ProcessEvent(ev);
+        gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(ev)));
         DrawRadialStep(gui, ov, 0);
     };
     ui::detail::SetMode(ov, OverlayMode::Radial);

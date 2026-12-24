@@ -2,13 +2,14 @@
 
 #include "base/strings.h"
 #include "engine/input/keybindings.h"
+#include "platform/api/events.h"
+#include "platform/api/host_os.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
-#include <SDL3/SDL_gamepad.h>
 
 #include <algorithm>
 #include <array>
@@ -64,24 +65,24 @@ struct Face
     Color32 color;
 };
 
-Face FaceFor(SDL_GamepadButtonLabel label, bool xbox)
+Face FaceFor(platform::GamepadButtonLabel label, bool xbox)
 {
     struct Entry
     {
-        SDL_GamepadButtonLabel label;
+        platform::GamepadButtonLabel label;
         char32_t glyph;
         Color32 color;
         bool xbox_only;
     };
 
     static constexpr std::array<Entry, 7> kFaces = {{
-        {SDL_GAMEPAD_BUTTON_LABEL_CROSS, 0x21E3, kBlue, false},
-        {SDL_GAMEPAD_BUTTON_LABEL_CIRCLE, 0x21E2, kRed, false},
-        {SDL_GAMEPAD_BUTTON_LABEL_SQUARE, 0x21E0, kPink, false},
-        {SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE, 0x21E1, kGreen, false},
-        {SDL_GAMEPAD_BUTTON_LABEL_B, 0x21D2, kRed, true},
-        {SDL_GAMEPAD_BUTTON_LABEL_X, 0x21D0, kBlue, true},
-        {SDL_GAMEPAD_BUTTON_LABEL_Y, 0x21D1, kXYellow, true},
+        {platform::GamepadButtonLabel::Cross, 0x21E3, kBlue, false},
+        {platform::GamepadButtonLabel::Circle, 0x21E2, kRed, false},
+        {platform::GamepadButtonLabel::Square, 0x21E0, kPink, false},
+        {platform::GamepadButtonLabel::Triangle, 0x21E1, kGreen, false},
+        {platform::GamepadButtonLabel::B, 0x21D2, kRed, true},
+        {platform::GamepadButtonLabel::X, 0x21D0, kBlue, true},
+        {platform::GamepadButtonLabel::Y, 0x21D1, kXYellow, true},
     }};
     for (const Entry& e : kFaces)
     {
@@ -121,14 +122,14 @@ std::size_t DeviceFamilyIndex(Device d) noexcept
 struct FaceTokenInfo
 {
     PadToken token;
-    SDL_GamepadButton button;
+    platform::GamepadButton button;
 };
 
 constexpr std::array<FaceTokenInfo, 4> kFaceTokens = {{
-    {PadToken::East, SDL_GAMEPAD_BUTTON_EAST},
-    {PadToken::South, SDL_GAMEPAD_BUTTON_SOUTH},
-    {PadToken::North, SDL_GAMEPAD_BUTTON_NORTH},
-    {PadToken::West, SDL_GAMEPAD_BUTTON_WEST},
+    {PadToken::East, platform::GamepadButton::East},
+    {PadToken::South, platform::GamepadButton::South},
+    {PadToken::North, platform::GamepadButton::North},
+    {PadToken::West, platform::GamepadButton::West},
 }};
 
 struct PlainTokenInfo
@@ -273,10 +274,11 @@ void DrawHintLabel(const Canvas& c, Vec2 pos, float row_h, float size, Vec2 lt, 
     c.Text({pos.x, pos.y + ((row_h - size) * kCenterFrac)}, size, Color(label_col), label);
 }
 
-SDL_GamepadType RepresentativeType(Device device)
+platform::GamepadType RepresentativeType(Device device)
 {
-    static constexpr std::array<SDL_GamepadType, 3> kTypes = {
-        SDL_GAMEPAD_TYPE_PS5, SDL_GAMEPAD_TYPE_XBOXONE, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO};
+    static constexpr std::array<platform::GamepadType, 3> kTypes = {
+        platform::GamepadType::PS5, platform::GamepadType::XboxOne,
+        platform::GamepadType::NintendoSwitchPro};
     return kTypes[DeviceFamilyIndex(device)];
 }
 } // namespace
@@ -315,7 +317,7 @@ Chip PadChip(Device device, PadToken token)
         if (ft.token == token)
         {
             const auto label =
-                SDL_GetGamepadButtonLabelForType(RepresentativeType(device), ft.button);
+                platform::HostOs().ButtonLabelForType(RepresentativeType(device), ft.button);
             const Face f = FaceFor(label, device == Device::Xbox);
             return Chip{UTF8(f.glyph), f.color, false, -1, {}};
         }

@@ -1,80 +1,35 @@
 #pragma once
 
-#include <cstdint>
+#include "platform/api/ui2d_renderer.h"
+
 #include <memory>
 #include <span>
-
-struct SDL_GPUCommandBuffer;
-struct SDL_GPUDevice;
-struct SDL_GPURenderPass;
-struct SDL_GPUTexture;
 
 namespace platform
 {
 
-struct UI2dVertex
-{
-    float x = 0.0F;
-    float y = 0.0F;
-    float u = 0.0F;
-    float v = 0.0F;
-    std::uint32_t col = 0U;
-};
-
-enum class UITexFilter : std::uint8_t
-{
-    Linear = 0,
-    Nearest = 1,
-    PixelArtAA = 2,
-};
-
-struct UI2dDrawCmd
-{
-    float clip_x0 = 0.0F;
-    float clip_y0 = 0.0F;
-    float clip_x1 = 0.0F;
-    float clip_y1 = 0.0F;
-    std::uint32_t elem_count = 0U;
-    std::uint32_t idx_offset = 0U;
-    std::uint32_t vtx_offset = 0U;
-    SDL_GPUTexture* texture = nullptr;
-    float tex_w = 0.0F;
-    float tex_h = 0.0F;
-    UITexFilter filter = UITexFilter::Linear;
-};
-
-struct UI2dSubRect
-{
-    int x = 0;
-    int y = 0;
-    int width = 0;
-    int height = 0;
-};
-
-class UI2dBatcher
+class UI2dBatcher final : public IUi2dRenderer
 {
 public:
     UI2dBatcher();
-    ~UI2dBatcher();
+    ~UI2dBatcher() override;
 
     UI2dBatcher(const UI2dBatcher&) = delete;
     UI2dBatcher& operator=(const UI2dBatcher&) = delete;
 
-    // color_format is an SDL_GPUTextureFormat value; kept integer here so this
-    // public frontend header stays free of SDL3 header includes.
-    [[nodiscard]] bool Init(SDL_GPUDevice* device, int color_format);
-    [[nodiscard]] bool EnsureSwapchainFormat(int color_format);
-    void Shutdown();
+    [[nodiscard]] bool Init(GpuDeviceHandle device, TextureFormat color_format) override;
+    [[nodiscard]] bool EnsureSwapchainFormat(TextureFormat color_format) override;
+    void Shutdown() override;
 
-    [[nodiscard]] SDL_GPUTexture* CreateRgba8Texture(int width, int height);
-    void ReleaseTexture(SDL_GPUTexture* tex);
-    void UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* tex, int width, int height,
-                            std::span<const std::uint8_t> rgba, UI2dSubRect region = {});
+    [[nodiscard]] GpuTextureHandle CreateRgba8Texture(int width, int height) override;
+    void ReleaseTexture(GpuTextureHandle tex) override;
+    void UploadTextureRgba8(CommandBufferHandle cmd, GpuTextureHandle tex, int width, int height,
+                            std::span<const std::uint8_t> rgba, UI2dSubRect region = {}) override;
 
-    void Prepare(SDL_GPUCommandBuffer* cmd, std::span<const UI2dVertex> vertices,
-                 std::span<const std::uint32_t> indices);
-    void Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, float display_w,
-                float display_h, float fb_w, float fb_h, std::span<const UI2dDrawCmd> cmds);
+    void Prepare(CommandBufferHandle cmd, std::span<const UI2dVertex> vertices,
+                 std::span<const std::uint32_t> indices) override;
+    void Render(CommandBufferHandle cmd, RenderPassHandle pass, float display_w, float display_h,
+                float fb_w, float fb_h, std::span<const UI2dDrawCmd> cmds) override;
 
 private:
     struct Impl;

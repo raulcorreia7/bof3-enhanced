@@ -1,7 +1,8 @@
 #pragma once
 
+#include "platform/api/events.h"
+#include "platform/api/handles.h"
 #include "ui/toolkit/draw_backend.h"
-#include <SDL3/SDL_gpu.h>
 
 #include <array>
 #include <cstdint>
@@ -10,9 +11,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-struct SDL_Window;
-union SDL_Event;
 
 namespace ui
 {
@@ -62,17 +60,18 @@ public:
     Backend(const Backend&) = delete;
     Backend& operator=(const Backend&) = delete;
 
-    bool InitGPU(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat color_format);
-    bool EnsureSwapchainFormat(SDL_GPUTextureFormat color_format);
+    bool InitGPU(platform::WindowHandle window, platform::GpuDeviceHandle device,
+                 platform::TextureFormat color_format);
+    bool EnsureSwapchainFormat(platform::TextureFormat color_format);
     bool InitHeadless();
     void Shutdown();
 
-    void ProcessEvent(const SDL_Event& event);
+    void ProcessEvent(const platform::HostEvent& event);
     void BeginFrame(Vec2 display_size);
     void EndFrame();
-    void PrepareGPU(SDL_GPUCommandBuffer* cmd);
+    void PrepareGPU(platform::CommandBufferHandle cmd);
     [[nodiscard]] bool HasGPUDrawCommands() const noexcept;
-    void RenderGPU(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
+    void RenderGPU(platform::CommandBufferHandle cmd, platform::RenderPassHandle pass);
 
     void SetLayer(Layer layer);
     [[nodiscard]] InputState Input() const;
@@ -110,7 +109,8 @@ public:
     void AddPolyline(std::span<const Vec2> pts, Color32 col, float thickness, bool closed);
     void AddText(Vec2 pos, float size, Color32 col, std::string_view text, bool bold);
     void AddGameTextFallback(Vec2 pos, float size, Color32 col, std::string_view text, bool bold);
-    void AddImage(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint);
+    void AddImage(platform::GpuTextureHandle texture, const Rect& dst, Vec2 uv0, Vec2 uv1,
+                  Color32 tint);
     void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint);
     void PushClipRect(const Rect& r, bool intersect);
     void PopClipRect();
@@ -120,6 +120,6 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
-void CaptureTextInputEvent(const SDL_Event& event, TextInputEvent& out);
+void CaptureTextInputEvent(const platform::HostEvent& event, TextInputEvent& out);
 
 } // namespace ui

@@ -299,7 +299,7 @@ void ApplyWindowResolution(OverlayState& ov, Settings& st,
     const auto [w, h] = available[static_cast<std::size_t>(idx)];
     st.window_width = w;
     st.window_height = h;
-    if (ov.window != nullptr && !st.fullscreen && w > 0U && h > 0U)
+    if (ov.window && !st.fullscreen && w > 0U && h > 0U)
     {
         platform::SetHostWindowSizeInPixels(static_cast<int>(w), static_cast<int>(h));
     }

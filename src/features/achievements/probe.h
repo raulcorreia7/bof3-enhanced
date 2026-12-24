@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/memory_view.h"
 #include "features/achievements/client.h"
 
 #include <cstddef>
@@ -16,7 +17,6 @@
 namespace psx
 {
 class IDiscSource;
-class MemoryArenas;
 } // namespace psx
 
 namespace runtime
@@ -75,9 +75,10 @@ bool ClearCredentials(const std::filesystem::path& path);
 // Reads from the full 2 MiB PS1 main RAM address space (physical 0x000000..0x1FFFFF,
 // KSEG0 0x80000000..0x801FFFFF, or KSEG1 0xA0000000..0xA01FFFFF).
 // Rejects empty, unmapped, and cross-boundary reads by returning 0.
-[[nodiscard]] std::size_t ReadPsxRam(const psx::MemoryArenas* arenas,
+[[nodiscard]] std::size_t ReadPsxRam(const core::IMemoryView* arenas,
                                      std::span<const std::uint8_t> main_ram, std::uint32_t address,
                                      std::span<std::uint8_t> bytes) noexcept;
+void SetLiveMemoryView(const core::IMemoryView* view) noexcept;
 [[nodiscard]] std::size_t ReadLivePsxRam(std::uint32_t address,
                                          std::span<std::uint8_t> bytes) noexcept;
 

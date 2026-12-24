@@ -1,5 +1,5 @@
+#include "base/utf8.h"
 #include "engine/localization.h"
-#include "engine/utf8.h"
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/menu.h"
@@ -126,8 +126,8 @@ bool UpdateSearchText(OverlayState& ov, bool clicked_cancel)
     while (pos < input.text.size())
     {
         const auto start = pos;
-        const auto cp = ui::NextUTF8Codepoint(input.text, pos);
-        if (cp >= U' ' && cp != ui::kReplacementCodepoint &&
+        const auto cp = core::NextUTF8Codepoint(input.text, pos);
+        if (cp >= U' ' && cp != core::kReplacementCodepoint &&
             query.size() + pos - start <= kMaxSearchBytes)
         {
             query.append(input.text, start, pos - start);
@@ -136,7 +136,7 @@ bool UpdateSearchText(OverlayState& ov, bool clicked_cancel)
     if (input.backspace && !query.empty())
     {
         std::string_view text = query;
-        ui::RemoveLastUTF8Codepoint(text);
+        core::RemoveLastUTF8Codepoint(text);
         query.resize(text.size());
     }
     const auto pad = ov.last_input_gamepad ? ov.nav_fired : 0U;

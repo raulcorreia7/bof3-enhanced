@@ -22,7 +22,7 @@
 #include <utility>
 
 #ifdef BOF3_HAS_UPDATER
-  #include "engine/utf8.h"
+  #include "base/utf8.h"
   #include "platform/window/update_process.h"
   #include "updater/update.h"
 #endif
@@ -74,7 +74,7 @@ constexpr std::size_t kMaxPromptSummaryChars = 160U;
     while (pos < src.size())
     {
         std::size_t probe = pos;
-        if (ui::NextUTF8Codepoint(src, probe) == 0U || probe > max_prefix)
+        if (core::NextUTF8Codepoint(src, probe) == 0U || probe > max_prefix)
         {
             break;
         }

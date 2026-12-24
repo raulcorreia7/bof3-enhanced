@@ -1,7 +1,7 @@
 #include "ui/toolkit/widgets.h"
 
 #include "base/math.h"
-#include "engine/utf8.h"
+#include "base/utf8.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/draw_backend.h"
@@ -185,7 +185,7 @@ std::size_t GameTextFallbackEnd(std::string_view text, std::size_t pos, const ui
     while (pos < text.size())
     {
         std::size_t after = pos;
-        const char32_t next = NextUTF8Codepoint(text, after);
+        const char32_t next = core::NextUTF8Codepoint(text, after);
         if (next == U'\r' || next == U'\n' || GameTextGlyph(next, theme) != nullptr)
         {
             break;
@@ -211,7 +211,7 @@ Vec2 LayoutGameText(const Canvas& c, int scale, std::string_view text, const ui:
     while (pos < text.size())
     {
         const std::size_t start = pos;
-        const char32_t cp = NextUTF8Codepoint(text, pos);
+        const char32_t cp = core::NextUTF8Codepoint(text, pos);
         if (cp == U'\r')
         {
             continue;
@@ -302,7 +302,7 @@ std::string FitUIText(const Canvas& c, std::string_view text, float size, float 
     }
     while (!text.empty())
     {
-        RemoveLastUTF8Codepoint(text);
+        core::RemoveLastUTF8Codepoint(text);
         auto candidate = std::string(text) + "...";
         if (MeasureUIText(c, candidate, size, theme, bold).x <= max_w)
         {

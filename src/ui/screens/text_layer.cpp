@@ -1,7 +1,7 @@
-#include "ui/toolkit/text_layer.h"
+#include "ui/screens/text_layer.h"
 
+#include "base/utf8.h"
 #include "engine/localization.h"
-#include "engine/utf8.h"
 #include "platform/video/video.h"
 #include "runtime/machine.h"
 #include "runtime/text_output.h"
@@ -81,15 +81,15 @@ runtime::TextCluster TextLayer::MeasureNext(std::string_view text) const
         return {};
     }
     std::size_t end = 0;
-    const auto cp = ui::NextUTF8Codepoint(text, end);
-    if (cp < U' ' || cp == ui::kReplacementCodepoint)
+    const auto cp = core::NextUTF8Codepoint(text, end);
+    if (cp < U' ' || cp == core::kReplacementCodepoint)
     {
         return {};
     }
     while (end < text.size())
     {
         auto after = end;
-        const auto mark = ui::NextUTF8Codepoint(text, after);
+        const auto mark = core::NextUTF8Codepoint(text, after);
         if (mark < U'\u0300' || mark > U'\u036f')
         {
             break;

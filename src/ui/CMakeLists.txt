@@ -7,7 +7,6 @@ add_library(
     bof3_ui_toolkit
     STATIC
     ../engine/localization.cpp
-    ../engine/utf8.cpp
     toolkit/backend.cpp
     toolkit/canvas.cpp
     toolkit/components.cpp
@@ -24,7 +23,8 @@ add_library(
     toolkit/ui_node.cpp
     toolkit/ui_state.cpp
     toolkit/widgets.cpp
-    screens/mod_theme.cpp
+    toolkit/hud_layout.cpp
+    toolkit/mod_theme.cpp
 )
 target_sources(
     bof3_ui_toolkit
@@ -49,11 +49,12 @@ target_sources(
             toolkit/ui_node.h
             toolkit/ui_state.h
             toolkit/widgets.h
-            screens/mod_theme.h
+            toolkit/hud_layout.h
+            toolkit/mod_theme.h
 )
 target_link_libraries(
     bof3_ui_toolkit
-    PUBLIC bof3_settings bof3_host_io bof3_core bof3_image_decode SDL3::SDL3
+    PUBLIC bof3_settings bof3_host_io bof3_core bof3_image_decode
     PRIVATE bof3_toml bof3_warnings
 )
 target_include_directories(bof3_ui_toolkit PUBLIC "${PROJECT_SOURCE_DIR}/src")
@@ -71,7 +72,7 @@ bof3_reuse_pch(bof3_settings bof3_ui_toolkit)
 add_library(
     bof3_ui_screens
     STATIC
-    toolkit/text_layer.cpp
+    screens/text_layer.cpp
     screens/bindings_view.cpp
     screens/boot.cpp
     screens/console.cpp
@@ -105,7 +106,7 @@ target_sources(
         FILE_SET HEADERS
         BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
         FILES
-            toolkit/text_layer.h
+            screens/text_layer.h
             menu/setting_row.h
             menu/ui_registry.h
             screens/console.h
@@ -121,7 +122,7 @@ target_sources(
 target_link_libraries(
     bof3_ui_screens
     PUBLIC bof3_ui_toolkit bof3_features bof3_engine_core bof3_video_sdl
-    PRIVATE bof3_toml SDL3::SDL3 bof3_warnings
+    PRIVATE bof3_toml bof3_warnings
 )
 target_include_directories(bof3_ui_screens PUBLIC "${PROJECT_SOURCE_DIR}/src")
 bof3_reuse_pch(bof3_features bof3_ui_screens)

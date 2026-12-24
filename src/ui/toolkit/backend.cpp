@@ -2,20 +2,16 @@
 
 #include "base/arena.h"
 #include "base/math.h"
+#include "base/utf8.h"
 #include "engine/localization.h"
-#include "engine/utf8.h"
+#include "platform/api/events.h"
+#include "platform/api/handles.h"
+#include "platform/api/host_os.h"
+#include "platform/api/ui2d_renderer.h"
 #include "platform/video/ui2d_sdl3.h"
-#include "platform/window/host_events.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/font_atlas.h"
 #include "ui/toolkit/game_font.h"
-#include <SDL3/SDL_events.h>
-#include <SDL3/SDL_gpu.h>
-#include <SDL3/SDL_keyboard.h>
-#include <SDL3/SDL_keycode.h>
-#include <SDL3/SDL_mouse.h>
-#include <SDL3/SDL_touch.h>
-#include <SDL3/SDL_video.h>
 
 #include <algorithm>
 #include <array>
@@ -301,7 +297,7 @@ struct NativeCmd
     Rect clip{};
     std::uint32_t elem_count = 0U;
     std::uint32_t idx_offset = 0U;
-    SDL_GPUTexture* custom_tex = nullptr;
+    platform::GpuTextureHandle custom_tex{};
     TextureHandle managed_tex = kInvalidTexture;
     bool uses_atlas = false;
 };
@@ -311,7 +307,7 @@ struct ManagedNativeTexture
     int width = 0;
     int height = 0;
     std::vector<std::uint8_t> rgba;
-    SDL_GPUTexture* gpu_tex = nullptr;
+    platform::GpuTextureHandle gpu_tex{};
     bool uploaded = false;
     Backend::TexFilter filter = Backend::TexFilter::Linear;
 };
@@ -346,8 +342,8 @@ struct NativeDrawList
         return clip_stack.empty() ? Rect{} : clip_stack.back();
     }
 
-    NativeCmd& AcquireCmd(SDL_GPUTexture* custom_tex, TextureHandle managed_tex = kInvalidTexture,
-                          bool uses_atlas = false)
+    NativeCmd& AcquireCmd(platform::GpuTextureHandle custom_tex,
+                          TextureHandle managed_tex = kInvalidTexture, bool uses_atlas = false)
     {
         const Rect clip = CurrentClip();
         if (!cmds.empty())
@@ -372,7 +368,7 @@ struct NativeDrawList
     }
 
     void PushQuad(Vec2 p0, Vec2 p1, Vec2 uv0, Vec2 uv1, Color32 c0, Color32 c1, Color32 c2,
-                  Color32 c3, SDL_GPUTexture* custom_tex = nullptr,
+                  Color32 c3, platform::GpuTextureHandle custom_tex = {},
                   TextureHandle managed_tex = kInvalidTexture, bool uses_atlas = false)
     {
         NativeCmd& cmd = AcquireCmd(custom_tex, managed_tex, uses_atlas);
@@ -407,7 +403,7 @@ struct NativeDrawList
         {
             normals[i] = EdgeOutwardNormal(cw_pts[i], cw_pts[(i + 1U) % n]);
         }
-        NativeCmd& cmd = AcquireCmd(nullptr);
+        NativeCmd& cmd = AcquireCmd({});
         const auto base = static_cast<std::uint32_t>(vertices.size());
         const Color32 col_trans = col & kRgbMask;
         for (std::size_t i = 0U; i < n; ++i)
@@ -473,7 +469,7 @@ struct NativeDrawList
             return;
         }
         const std::size_t segs = closed ? n : n - 1U;
-        NativeCmd& cmd = AcquireCmd(nullptr);
+        NativeCmd& cmd = AcquireCmd({});
         const auto base = static_cast<std::uint32_t>(vertices.size());
         const Color32 col_trans = col & kRgbMask;
         const float half_outer = half_inner + 1.0F;
@@ -555,15 +551,17 @@ struct NativeDrawList
 
     void RescaleAtlasV(float factor)
     {
-        ForEachCmdVertex([](const NativeCmd& c)
-                         { return c.custom_tex != nullptr || c.managed_tex != kInvalidTexture; },
-                         [factor](DrawVertex& v) { v.v *= factor; });
+        ForEachCmdVertex(
+            [](const NativeCmd& c)
+            { return static_cast<bool>(c.custom_tex) || c.managed_tex != kInvalidTexture; },
+            [factor](DrawVertex& v) { v.v *= factor; });
         white_uv.y *= factor;
     }
 
     void SetWhiteUv(Vec2 uv)
     {
-        ForEachCmdVertex([](const NativeCmd& c) { return c.custom_tex != nullptr || c.uses_atlas; },
+        ForEachCmdVertex([](const NativeCmd& c)
+                         { return static_cast<bool>(c.custom_tex) || c.uses_atlas; },
                          [uv](DrawVertex& v)
                          {
                              v.u = uv.x;
@@ -839,11 +837,11 @@ struct PixelFontAtlas
     }
 };
 
-SDL_GPUTexture*
-ResolveNativeGPUTexture(const NativeCmd& c, SDL_GPUTexture* atlas_tex,
+platform::GpuTextureHandle
+ResolveNativeGPUTexture(const NativeCmd& c, platform::GpuTextureHandle atlas_tex,
                         const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures)
 {
-    if (c.custom_tex != nullptr)
+    if (c.custom_tex)
     {
         return c.custom_tex;
     }
@@ -853,12 +851,12 @@ ResolveNativeGPUTexture(const NativeCmd& c, SDL_GPUTexture* atlas_tex,
         {
             return it->second.gpu_tex;
         }
-        return nullptr;
+        return {};
     }
-    return c.uses_atlas ? atlas_tex : nullptr;
+    return c.uses_atlas ? atlas_tex : platform::GpuTextureHandle{};
 }
 
-void AppendNativeListToGPU(const NativeDrawList& list, SDL_GPUTexture* atlas_tex,
+void AppendNativeListToGPU(const NativeDrawList& list, platform::GpuTextureHandle atlas_tex,
                            const std::unordered_map<TextureHandle, ManagedNativeTexture>& textures,
                            std::vector<platform::UI2dVertex>& verts,
                            std::vector<std::uint32_t>& idxs,
@@ -938,7 +936,7 @@ void AppendNativeListToCapture(
     for (const NativeCmd& c : list.cmds)
     {
         int tex_idx = 0;
-        if (c.custom_tex != nullptr)
+        if (c.custom_tex)
         {
             tex_idx = -1;
         }
@@ -968,7 +966,8 @@ struct Backend::Impl
 
     ~Impl() { Shutdown(); }
 
-    bool InitGPU(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat color_format)
+    bool InitGPU(platform::WindowHandle window, platform::GpuDeviceHandle device,
+                 platform::TextureFormat color_format)
     {
         Shutdown();
         if (!m_batcher.Init(device, color_format))
@@ -982,7 +981,7 @@ struct Backend::Impl
         return true;
     }
 
-    bool EnsureSwapchainFormat(SDL_GPUTextureFormat color_format)
+    bool EnsureSwapchainFormat(platform::TextureFormat color_format)
     {
         return m_gpu_mode && m_ready && m_batcher.EnsureSwapchainFormat(color_format);
     }
@@ -1004,16 +1003,16 @@ struct Backend::Impl
             m_batcher.ReleaseTexture(tex.gpu_tex);
         }
         m_textures.clear();
-        if (m_atlas_tex != nullptr)
+        if (m_atlas_tex)
         {
             m_batcher.ReleaseTexture(m_atlas_tex);
-            m_atlas_tex = nullptr;
+            m_atlas_tex = {};
         }
         m_atlas_tex_w = 0;
         m_atlas_tex_h = 0;
         m_atlas.Reset();
         m_batcher.Shutdown();
-        m_window = nullptr;
+        m_window = {};
         m_gpu_mode = false;
         m_ready = false;
     }
@@ -1074,31 +1073,31 @@ struct Backend::Impl
         m_touch_last = pos;
     }
 
-    void HandleTouchEvent(const SDL_Event& event) noexcept
+    void HandleTouchEvent(const platform::HostEvent& event) noexcept
     {
-        const SDL_TouchFingerEvent& f = event.tfinger;
+        const auto& f = event.touch;
         const Vec2 pos{f.x * m_display_size.x, f.y * m_display_size.y};
-        if (event.type == SDL_EVENT_FINGER_DOWN)
+        if (event.type == platform::HostEventType::FingerDown)
         {
             if (!m_touch_finger_id.has_value())
             {
-                m_touch_finger_id = f.fingerID;
+                m_touch_finger_id = f.finger_id;
                 m_touch_start = m_touch_last = m_mouse_pos = m_left_press_pos = pos;
                 m_touch_dragging = false;
                 m_left_pressed = true;
             }
             return;
         }
-        if (m_touch_finger_id != f.fingerID)
+        if (m_touch_finger_id != f.finger_id)
         {
             return;
         }
-        if (event.type == SDL_EVENT_FINGER_MOTION)
+        if (event.type == platform::HostEventType::FingerMotion)
         {
             HandleTouchMotion(pos);
             return;
         }
-        if (event.type == SDL_EVENT_FINGER_UP && !m_touch_dragging)
+        if (event.type == platform::HostEventType::FingerUp && !m_touch_dragging)
         {
             m_mouse_pos = pos;
             m_pending_left_click = true;
@@ -1107,22 +1106,26 @@ struct Backend::Impl
         ResetTouchFinger();
     }
 
-    static bool IsTouchFingerEvent(std::uint32_t type) noexcept
+    static bool IsTouchFingerEvent(platform::HostEventType type) noexcept
     {
-        return type == SDL_EVENT_FINGER_DOWN || type == SDL_EVENT_FINGER_MOTION ||
-               type == SDL_EVENT_FINGER_UP || type == SDL_EVENT_FINGER_CANCELED;
+        return type == platform::HostEventType::FingerDown ||
+               type == platform::HostEventType::FingerMotion ||
+               type == platform::HostEventType::FingerUp ||
+               type == platform::HostEventType::FingerCanceled;
     }
 
-    static bool IsSyntheticTouchMouseEvent(const SDL_Event& event) noexcept
+    static bool IsSyntheticTouchMouseEvent(const platform::HostEvent& event) noexcept
     {
-        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP)
+        if (event.type == platform::HostEventType::MouseButtonDown ||
+            event.type == platform::HostEventType::MouseButtonUp ||
+            event.type == platform::HostEventType::MouseMotion)
         {
-            return event.button.which == SDL_TOUCH_MOUSEID;
+            return event.pointer.from_touch;
         }
-        return event.type == SDL_EVENT_MOUSE_MOTION && event.motion.which == SDL_TOUCH_MOUSEID;
+        return false;
     }
 
-    void ProcessEvent(const SDL_Event& event)
+    void ProcessEvent(const platform::HostEvent& event)
     {
         if (m_text_input_active)
         {
@@ -1142,22 +1145,22 @@ struct Backend::Impl
         {
             HandlePointerButton(ptr);
         }
-        else if (event.type == SDL_EVENT_MOUSE_MOTION)
+        else if (event.type == platform::HostEventType::MouseMotion)
         {
-            m_mouse_pos = {event.motion.x, event.motion.y};
+            m_mouse_pos = {event.pointer.x, event.pointer.y};
         }
-        else if (event.type == SDL_EVENT_MOUSE_WHEEL)
+        else if (event.type == platform::HostEventType::MouseWheel)
         {
-            m_mouse_pos = {event.wheel.mouse_x, event.wheel.mouse_y};
-            m_pending_wheel +=
-                event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y;
+            m_mouse_pos = {event.pointer.mouse_x, event.pointer.mouse_y};
+            m_pending_wheel += event.pointer.wheel_flipped ? -event.pointer.y : event.pointer.y;
         }
-        else if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP)
+        else if (event.type == platform::HostEventType::KeyDown ||
+                 event.type == platform::HostEventType::KeyUp)
         {
-            UpdateArrowKey(event.key.key, event.type == SDL_EVENT_KEY_DOWN);
+            UpdateArrowKey(event.key.key, event.type == platform::HostEventType::KeyDown);
         }
-        else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
-                 event.type == SDL_EVENT_WILL_ENTER_BACKGROUND)
+        else if (event.type == platform::HostEventType::WindowFocusLost ||
+                 event.type == platform::HostEventType::WillEnterBackground)
         {
             ClearTransientInput();
         }
@@ -1174,16 +1177,16 @@ struct Backend::Impl
             m_pixel_atlases[1].Reset();
             m_font_revision = current_rev;
         }
-        if (m_gpu_mode && m_window != nullptr)
+        if (m_gpu_mode && m_window)
         {
             int w = 0;
             int h = 0;
-            SDL_GetWindowSize(m_window, &w, &h);
+            (void)platform::HostOs().WindowSize(m_window, w, h);
             if (w > 0 && h > 0)
             {
                 m_display_size = {static_cast<float>(w), static_cast<float>(h)};
             }
-            const float scale = SDL_GetWindowDisplayScale(m_window);
+            const float scale = platform::HostOs().WindowDisplayScale(m_window);
             m_dpi = std::isfinite(scale) && scale > 0.0F ? scale : 1.0F;
         }
         else if (std::isfinite(display_size.x) && std::isfinite(display_size.y) &&
@@ -1218,9 +1221,9 @@ struct Backend::Impl
 
     void EndFrame() {}
 
-    void PrepareGPU(SDL_GPUCommandBuffer* cmd)
+    void PrepareGPU(platform::CommandBufferHandle cmd)
     {
-        if (!m_ready || !m_gpu_mode || cmd == nullptr)
+        if (!m_ready || !m_gpu_mode || !cmd)
         {
             return;
         }
@@ -1241,19 +1244,19 @@ struct Backend::Impl
 
     [[nodiscard]] bool HasGPUDrawCommands() const noexcept { return !m_gpu_cmds.empty(); }
 
-    void RenderGPU(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
+    void RenderGPU(platform::CommandBufferHandle cmd, platform::RenderPassHandle pass)
     {
-        if (!m_ready || !m_gpu_mode || cmd == nullptr || pass == nullptr)
+        if (!m_ready || !m_gpu_mode || !cmd || !pass)
         {
             return;
         }
         float fb_w = m_display_size.x;
         float fb_h = m_display_size.y;
-        if (m_window != nullptr)
+        if (m_window)
         {
             int px_w = 0;
             int px_h = 0;
-            SDL_GetWindowSizeInPixels(m_window, &px_w, &px_h);
+            (void)platform::HostOs().WindowSizeInPixels(m_window, px_w, px_h);
             if (px_w <= 0 || px_h <= 0)
             {
                 return;
@@ -1313,15 +1316,15 @@ struct Backend::Impl
         {
             m_text_input = {};
         }
-        if (m_window != nullptr)
+        if (m_window)
         {
             if (active)
             {
-                SDL_StartTextInput(m_window);
+                platform::HostOs().StartTextInput(m_window);
             }
             else
             {
-                SDL_StopTextInput(m_window);
+                platform::HostOs().StopTextInput(m_window);
             }
         }
     }
@@ -1365,7 +1368,7 @@ struct Backend::Impl
         while (idx < text.size())
         {
             const std::size_t start = idx;
-            const char32_t cp = NextUTF8Codepoint(text, idx);
+            const char32_t cp = core::NextUTF8Codepoint(text, idx);
             if (cp == U'\r')
             {
                 continue;
@@ -1570,7 +1573,7 @@ struct Backend::Impl
         std::size_t idx = 0U;
         while (idx < text.size())
         {
-            const char32_t cp = NextUTF8Codepoint(text, idx);
+            const char32_t cp = core::NextUTF8Codepoint(text, idx);
             if (cp == U'\r')
             {
                 continue;
@@ -1592,10 +1595,10 @@ struct Backend::Impl
         }
     }
 
-    void PushTexturedQuad(const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint, SDL_GPUTexture* custom,
-                          TextureHandle managed)
+    void PushTexturedQuad(const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint,
+                          platform::GpuTextureHandle custom, TextureHandle managed)
     {
-        if ((custom == nullptr && managed == kInvalidTexture) || IsTransparent(tint) || dst.Empty())
+        if ((!custom && managed == kInvalidTexture) || IsTransparent(tint) || dst.Empty())
         {
             return;
         }
@@ -1603,14 +1606,15 @@ struct Backend::Impl
                               managed);
     }
 
-    void AddImage(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint)
+    void AddImage(platform::GpuTextureHandle texture, const Rect& dst, Vec2 uv0, Vec2 uv1,
+                  Color32 tint)
     {
         PushTexturedQuad(dst, uv0, uv1, tint, texture, kInvalidTexture);
     }
 
     void AddTextureQuad(TextureHandle handle, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint)
     {
-        PushTexturedQuad(dst, uv0, uv1, tint, nullptr, handle);
+        PushTexturedQuad(dst, uv0, uv1, tint, {}, handle);
     }
 
     void PushClipRect(const Rect& r, bool intersect)
@@ -1698,7 +1702,7 @@ private:
             const float gw = static_cast<float>(pg->width) * cell_scale;
             const float gh = static_cast<float>(pg->height) * cell_scale;
             dl.PushQuad({gx, y}, {gx + gw, y + gh}, {pg->u0, pg->v0}, {pg->u1, pg->v1}, col, col,
-                        col, col, nullptr, atlas.tex_handle, false);
+                        col, col, {}, atlas.tex_handle, false);
         }
         x += static_cast<float>(pg->advance) * cell_scale;
     }
@@ -1721,28 +1725,28 @@ private:
         {
             dl.PushQuad({x + (g->x0 * scale), y + (g->y0 * scale)},
                         {x + (g->x1 * scale), y + (g->y1 * scale)}, {g->u0, g->v0}, {g->u1, g->v1},
-                        col, col, col, col, nullptr, kInvalidTexture, true);
+                        col, col, col, col, {}, kInvalidTexture, true);
         }
         x += g->advance_x * scale;
     }
 
     NativeDrawList& ActiveList() noexcept { return m_layer == Layer::Background ? m_bg : m_fg; }
 
-    void UpdateArrowKey(SDL_Keycode key, bool down) noexcept
+    void UpdateArrowKey(platform::KeyCode key, bool down) noexcept
     {
-        if (key == SDLK_UP)
+        if (key == platform::KeyCode::Up)
         {
             m_arrow_down[static_cast<std::size_t>(ArrowKey::Up)] = down;
         }
-        else if (key == SDLK_DOWN)
+        else if (key == platform::KeyCode::Down)
         {
             m_arrow_down[static_cast<std::size_t>(ArrowKey::Down)] = down;
         }
-        else if (key == SDLK_LEFT)
+        else if (key == platform::KeyCode::Left)
         {
             m_arrow_down[static_cast<std::size_t>(ArrowKey::Left)] = down;
         }
-        else if (key == SDLK_RIGHT)
+        else if (key == platform::KeyCode::Right)
         {
             m_arrow_down[static_cast<std::size_t>(ArrowKey::Right)] = down;
         }
@@ -1763,21 +1767,21 @@ private:
         return true;
     }
 
-    void SyncAtlasTexture(SDL_GPUCommandBuffer* cmd)
+    void SyncAtlasTexture(platform::CommandBufferHandle cmd)
     {
         if (!m_atlas.Ready())
         {
             return;
         }
-        const bool recreated = m_atlas_tex == nullptr || m_atlas_tex_w != m_atlas.Width() ||
-                               m_atlas_tex_h != m_atlas.Height();
+        const bool recreated =
+            !m_atlas_tex || m_atlas_tex_w != m_atlas.Width() || m_atlas_tex_h != m_atlas.Height();
         if (recreated)
         {
             m_batcher.ReleaseTexture(m_atlas_tex);
             m_atlas_tex = m_batcher.CreateRgba8Texture(m_atlas.Width(), m_atlas.Height());
             m_atlas_tex_w = 0;
             m_atlas_tex_h = 0;
-            if (m_atlas_tex == nullptr)
+            if (!m_atlas_tex)
             {
                 return;
             }
@@ -1796,7 +1800,7 @@ private:
         }
     }
 
-    void SyncManagedTextures(SDL_GPUCommandBuffer* cmd)
+    void SyncManagedTextures(platform::CommandBufferHandle cmd)
     {
         for (PixelFontAtlas& atlas : m_pixel_atlases)
         {
@@ -1812,11 +1816,11 @@ private:
             {
                 continue;
             }
-            if (tex.gpu_tex == nullptr)
+            if (!tex.gpu_tex)
             {
                 tex.gpu_tex = m_batcher.CreateRgba8Texture(tex.width, tex.height);
             }
-            if (tex.gpu_tex != nullptr)
+            if (tex.gpu_tex)
             {
                 m_batcher.UploadTextureRgba8(cmd, tex.gpu_tex, tex.width, tex.height, tex.rgba);
                 tex.uploaded = true;
@@ -1833,8 +1837,8 @@ private:
     bool m_pixel_hq = false;
     std::uint64_t m_font_revision = 0U;
     platform::UI2dBatcher m_batcher;
-    SDL_Window* m_window = nullptr;
-    SDL_GPUTexture* m_atlas_tex = nullptr;
+    platform::WindowHandle m_window{};
+    platform::GpuTextureHandle m_atlas_tex{};
     int m_atlas_tex_w = 0;
     int m_atlas_tex_h = 0;
     bool m_gpu_mode = false;
@@ -1855,7 +1859,7 @@ private:
     bool m_frame_left_click = false;
     bool m_pending_right_click = false;
     bool m_frame_right_click = false;
-    std::optional<SDL_FingerID> m_touch_finger_id;
+    std::optional<std::uint64_t> m_touch_finger_id;
     Vec2 m_touch_start{-1.0F, -1.0F};
     Vec2 m_touch_last{-1.0F, -1.0F};
     bool m_touch_dragging = false;
@@ -1880,12 +1884,13 @@ Backend::Backend(const Localization* localization) : m_impl(std::make_unique<Imp
 
 Backend::~Backend() = default;
 
-bool Backend::InitGPU(SDL_Window* window, SDL_GPUDevice* device, SDL_GPUTextureFormat color_format)
+bool Backend::InitGPU(platform::WindowHandle window, platform::GpuDeviceHandle device,
+                      platform::TextureFormat color_format)
 {
     return m_impl->InitGPU(window, device, color_format);
 }
 
-bool Backend::EnsureSwapchainFormat(SDL_GPUTextureFormat color_format)
+bool Backend::EnsureSwapchainFormat(platform::TextureFormat color_format)
 {
     return m_impl->EnsureSwapchainFormat(color_format);
 }
@@ -1900,7 +1905,7 @@ void Backend::Shutdown()
     m_impl->Shutdown();
 }
 
-void Backend::ProcessEvent(const SDL_Event& event)
+void Backend::ProcessEvent(const platform::HostEvent& event)
 {
     m_impl->ProcessEvent(event);
 }
@@ -1915,7 +1920,7 @@ void Backend::EndFrame()
     m_impl->EndFrame();
 }
 
-void Backend::PrepareGPU(SDL_GPUCommandBuffer* cmd)
+void Backend::PrepareGPU(platform::CommandBufferHandle cmd)
 {
     m_impl->PrepareGPU(cmd);
 }
@@ -1925,7 +1930,7 @@ bool Backend::HasGPUDrawCommands() const noexcept
     return m_impl->HasGPUDrawCommands();
 }
 
-void Backend::RenderGPU(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
+void Backend::RenderGPU(platform::CommandBufferHandle cmd, platform::RenderPassHandle pass)
 {
     m_impl->RenderGPU(cmd, pass);
 }
@@ -2052,7 +2057,8 @@ void Backend::AddGameTextFallback(Vec2 pos, float size, Color32 col, std::string
     m_impl->AddText(pos, size, col, text, bold, FontLayout::Game);
 }
 
-void Backend::AddImage(SDL_GPUTexture* texture, const Rect& dst, Vec2 uv0, Vec2 uv1, Color32 tint)
+void Backend::AddImage(platform::GpuTextureHandle texture, const Rect& dst, Vec2 uv0, Vec2 uv1,
+                       Color32 tint)
 {
     m_impl->AddImage(texture, dst, uv0, uv1, tint);
 }

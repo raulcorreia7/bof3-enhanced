@@ -3,6 +3,8 @@
 #include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "engine/settings/paths.h"
+#include "platform/api/handles.h"
+#include "platform/api/host_os.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/feedback.h"
@@ -22,7 +24,6 @@
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
-#include <SDL3/SDL_video.h>
 
 #include <algorithm>
 #include <array>
@@ -598,7 +599,7 @@ ui::Device ActiveDevice(const OverlayState& ov)
                : ov.pad_device;
 }
 
-ui::Rect GameViewportRect(const ui::Vec2& disp, float dpi, SDL_Window* window)
+ui::Rect GameViewportRect(const ui::Vec2& disp, float dpi, platform::WindowHandle window)
 {
     ui::Rect game_rect{0.0F, 0.0F, disp.x, disp.y};
     const platform::DisplayViewport vp = platform::GetDisplayViewport();
@@ -608,11 +609,11 @@ ui::Rect GameViewportRect(const ui::Vec2& disp, float dpi, SDL_Window* window)
     }
     float sx = dpi > 0.0F ? dpi : 1.0F;
     float sy = sx;
-    if (window != nullptr && disp.x > 0.0F && disp.y > 0.0F)
+    if (window && disp.x > 0.0F && disp.y > 0.0F)
     {
         int px_w = 0;
         int px_h = 0;
-        SDL_GetWindowSizeInPixels(window, &px_w, &px_h);
+        platform::HostOs().WindowSizeInPixels(window, px_w, px_h);
         if (px_w > 0 && px_h > 0)
         {
             sx = static_cast<float>(px_w) / disp.x;
@@ -635,7 +636,7 @@ ui::UIFrame CurrentFrame(const OverlayState& ov)
     const ui::Vec2 disp = ov.active_backend != nullptr
                               ? ov.active_backend->Input().display_size
                               : ui::Vec2{ui::kDefaultDisplayW, ui::kDefaultDisplayH};
-    const float dpi = ov.window != nullptr ? SDL_GetWindowDisplayScale(ov.window) : 1.0F;
+    const float dpi = ov.window ? platform::HostOs().WindowDisplayScale(ov.window) : 1.0F;
     return ui::MakeFrame(disp, dpi, GameViewportRect(disp, dpi, ov.window),
                          WindowSafeArea(disp, platform::WindowSafeFraction()));
 }

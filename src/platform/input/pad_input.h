@@ -3,6 +3,7 @@
 #include "console/pad_bits.h"
 
 #include "base/raii.h"
+#include "platform/api/handles.h"
 #include "platform/input/null_input.h"
 #include "platform/input/touch_pad.h"
 #include "platform/window/host.h"
@@ -14,14 +15,12 @@
 #include <utility>
 #include <vector>
 
-struct SDL_Gamepad;
-
 namespace platform
 {
 
 [[nodiscard]] std::uint16_t PollDefaultKeyboard();
 void ConfigureGamepadHints();
-void MergeGamepadState(SDL_Gamepad* pad, psx::PadDeviceState& out);
+void MergeGamepadState(GamepadHandle pad, psx::PadDeviceState& out);
 [[nodiscard]] std::uint16_t PadStateToDigital(const psx::PadDeviceState& state) noexcept;
 
 class GamepadPool final : public IPadInputSource
@@ -40,7 +39,7 @@ public:
     bool OpenConnected(bool log_events = false);
     void Close();
     [[nodiscard]] bool HasID(std::uint32_t id) const noexcept;
-    SDL_Gamepad* Add(std::uint32_t id, bool log_events = false);
+    GamepadHandle Add(std::uint32_t id, bool log_events = false);
     bool Remove(std::uint32_t id, bool log_events = false);
     void OnButtonEvent(std::uint32_t id, std::uint8_t button, bool down) noexcept;
     void OnAxisEvent(std::uint32_t id, std::uint8_t axis, std::int16_t value) noexcept;
@@ -62,19 +61,19 @@ public:
 private:
     struct Deleter
     {
-        void operator()(SDL_Gamepad* pad) const noexcept;
+        void operator()(void* pad) const noexcept;
     };
 
     struct Slot
     {
         std::uint32_t id = 0U;
-        core::UniqueHandle<SDL_Gamepad, Deleter> pad;
+        core::UniqueHandle<void, Deleter> pad;
         psx::PadKind kind = psx::PadKind::Other;
         mutable psx::PadDeviceState state{};
         mutable bool dirty = true;
     };
 
-    [[nodiscard]] SDL_Gamepad* FindConnectedPad(std::uint32_t id) const noexcept;
+    [[nodiscard]] GamepadHandle FindConnectedPad(std::uint32_t id) const noexcept;
     [[nodiscard]] bool SampleSlot(const Slot& slot, psx::PadDeviceState& out) const;
 
     std::vector<Slot> m_pads;
@@ -164,7 +163,7 @@ public:
     DefaultPadHost(const DefaultPadHost&) = delete;
     DefaultPadHost& operator=(const DefaultPadHost&) = delete;
 
-    void OnEvent(const SDL_Event& event) override;
+    void OnEvent(const HostEvent& event) override;
     [[nodiscard]] std::uint16_t PollPort1();
 
 private:

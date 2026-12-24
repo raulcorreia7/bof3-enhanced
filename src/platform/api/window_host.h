@@ -1,0 +1,71 @@
+#pragma once
+
+#include "platform/api/handles.h"
+
+#include <string>
+#include <string_view>
+
+namespace platform
+{
+
+struct WindowSize
+{
+    int width = 0;
+    int height = 0;
+};
+
+// Pure window-host contract separating desktop/headless/mobile backends from upper layers.
+class IWindowHost
+{
+public:
+    virtual ~IWindowHost() = default;
+
+    [[nodiscard]] virtual bool Init(bool headless) = 0;
+    virtual void Shutdown() = 0;
+    virtual void PollEvents() = 0;
+    [[nodiscard]] virtual WindowHandle Handle() const noexcept = 0;
+    [[nodiscard]] virtual bool IsVisible() const noexcept = 0;
+    [[nodiscard]] virtual bool IsInBackground() const noexcept = 0;
+    [[nodiscard]] virtual bool IsHeadless() const noexcept = 0;
+    [[nodiscard]] virtual WindowSize Size() const noexcept = 0;
+    [[nodiscard]] virtual float DisplayScale() const noexcept = 0;
+    [[nodiscard]] virtual std::string LastInitError() const = 0;
+};
+
+// Optional thin launcher window host implemented inside Layer 3.
+struct LauncherFrameInput
+{
+    bool focus_prev = false;
+    bool focus_next = false;
+    bool confirm = false;
+    bool back = false;
+    bool quit = false;
+    bool mouse_moved = false;
+    bool clicked = false;
+    float mouse_x = -1.0F;
+    float mouse_y = -1.0F;
+    bool pointer_moved = false;
+};
+
+class ILauncherWindow
+{
+public:
+    virtual ~ILauncherWindow() = default;
+
+    [[nodiscard]] virtual bool Open(std::string_view title, int width, int height,
+                                    std::string* error_out) = 0;
+    virtual void Close() = 0;
+    [[nodiscard]] virtual bool IsOpen() const noexcept = 0;
+    [[nodiscard]] virtual WindowHandle Window() const noexcept = 0;
+    [[nodiscard]] virtual GpuDeviceHandle Device() const noexcept = 0;
+    [[nodiscard]] virtual TextureFormat SwapchainFormat() const noexcept = 0;
+    [[nodiscard]] virtual LauncherFrameInput PollEvents() = 0;
+    [[nodiscard]] virtual CommandBufferHandle BeginFrame() = 0;
+    [[nodiscard]] virtual RenderPassHandle BeginMainPass(CommandBufferHandle cmd, float r, float g,
+                                                         float b, float a) = 0;
+    virtual void EndMainPass(RenderPassHandle pass) = 0;
+    virtual void EndFrame(CommandBufferHandle cmd) = 0;
+    virtual void DelayFrameNs(std::uint64_t ns) const = 0;
+};
+
+} // namespace platform

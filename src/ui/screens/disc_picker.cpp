@@ -1,9 +1,10 @@
 #include "base/math.h"
-#include "base/raii.h"
 #include "engine/settings/options.h"
 #include "engine/settings/paths.h"
 #include "engine/settings/settings_meta.h"
 #include "engine/settings/settings_table.h"
+#include "platform/api/events.h"
+#include "platform/api/host_os.h"
 #include "platform/window/host.h"
 #include "runtime/game.h"
 #include "ui/menu/setting_row.h"
@@ -17,12 +18,6 @@
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
-#include <SDL3/SDL_clipboard.h>
-#include <SDL3/SDL_dialog.h>
-#include <SDL3/SDL_events.h>
-#include <SDL3/SDL_keycode.h>
-#include <SDL3/SDL_stdinc.h>
-#include <SDL3/SDL_timer.h>
 
 #include <algorithm>
 #include <array>
@@ -97,11 +92,6 @@ constexpr std::size_t kMaxStatusLines = 2U;
 constexpr unsigned char kAsciiPrintableMin = 0x20U;
 constexpr unsigned char kUTF8ContinuationMask = 0xC0U;
 constexpr unsigned char kUTF8ContinuationPrefix = 0x80U;
-
-struct SDLFreeDeleter
-{
-    void operator()(void* ptr) const noexcept { SDL_free(ptr); }
-};
 
 enum class PickerAction : std::uint8_t
 {
@@ -187,16 +177,16 @@ void SetPathInputActive(OverlayState& ov, bool active)
 
 void PasteClipboardToBootPath(OverlayState& ov)
 {
-    const core::UniqueHandle<char, SDLFreeDeleter> clip(SDL_GetClipboardText());
-    if (!clip)
+    const std::string clip = platform::HostOs().ClipboardText();
+    if (clip.empty())
     {
         return;
     }
-    for (const char* p = clip.get(); *p != '\0'; ++p)
+    for (const char ch : clip)
     {
-        if (static_cast<unsigned char>(*p) >= kAsciiPrintableMin)
+        if (static_cast<unsigned char>(ch) >= kAsciiPrintableMin)
         {
-            ov.boot.path_input.push_back(*p);
+            ov.boot.path_input.push_back(ch);
         }
     }
 }
@@ -1200,15 +1190,16 @@ void OpenDiscPickerDialog(OverlayState& ov, bool folder)
 {
     if (folder)
     {
-        SDL_ShowOpenFolderDialog(OnBootDialogResult, &ov.boot, ov.window, nullptr, false);
+        platform::HostOs().ShowOpenFolderDialog(OnBootDialogResult, &ov.boot, ov.window, nullptr,
+                                                false);
         return;
     }
-    static constexpr std::array<SDL_DialogFileFilter, 2> kFilters = {{
+    static constexpr std::array<platform::FileDialogFilter, 2> kFilters = {{
         {"PlayStation disc images", "cue;bin;iso"},
         {"All files", "*"},
     }};
-    SDL_ShowOpenFileDialog(OnBootDialogResult, &ov.boot, ov.window, kFilters.data(),
-                           static_cast<int>(kFilters.size()), nullptr, false);
+    platform::HostOs().ShowOpenFileDialog(OnBootDialogResult, &ov.boot, ov.window, kFilters,
+                                          nullptr, false);
 }
 
 void DismissBootPrompt(OverlayState& ov)
@@ -1255,7 +1246,7 @@ bool TryAcceptPendingBootDisc(OverlayState& ov)
                 ? PickerText(ov, "boot.success_detail", "Supported disc recognized")
                 : ov.boot.subtitle);
         ov.boot.message.clear();
-        ov.boot.success_deadline_ns = SDL_GetTicksNS() + kSuccessHoldNs;
+        ov.boot.success_deadline_ns = platform::HostOs().TicksNs() + kSuccessHoldNs;
         SetPathInputActive(ov, false);
         ov.boot.drag_over = false;
         return false;
@@ -1348,7 +1339,7 @@ void PopulateDiscPicker(OverlayState& ov, const runtime::Game& game, const Setti
     SetInitialPickerValidation(ov);
 }
 
-void HandleDiscPickerKeyDown(OverlayState& ov, const SDL_KeyboardEvent& key)
+void HandleDiscPickerKeyDown(OverlayState& ov, const platform::KeyEventData& key)
 {
     if (ov.boot_phase != BootPhase::Picker || ov.boot.accessibility_open)
     {
@@ -1356,17 +1347,17 @@ void HandleDiscPickerKeyDown(OverlayState& ov, const SDL_KeyboardEvent& key)
     }
     if (ov.boot.editing_path)
     {
-        if (key.key == SDLK_V && (key.mod & SDL_KMOD_CTRL) != 0U)
+        if (key.key == platform::KeyCode::V && platform::HasKeyMod(key.mod, platform::KeyMod::Ctrl))
         {
             PasteClipboardToBootPath(ov);
         }
         return;
     }
-    if (key.key == SDLK_ESCAPE)
+    if (key.key == platform::KeyCode::Escape)
     {
         DismissBootPrompt(ov);
     }
-    else if (key.key == SDLK_F)
+    else if (key.key == platform::KeyCode::F)
     {
         OpenDiscPickerDialog(ov, true);
     }
@@ -1395,23 +1386,24 @@ void HandleDiscPickerPathPad(OverlayState& ov, std::uint16_t fired)
     }
 }
 
-void HandleDiscPickerDrop(OverlayState& ov, const SDL_Event& event)
+void HandleDiscPickerDrop(OverlayState& ov, const platform::HostEvent& event)
 {
     if (ov.boot_phase != BootPhase::Picker)
     {
         return;
     }
-    if (event.type == SDL_EVENT_DROP_BEGIN || event.type == SDL_EVENT_DROP_POSITION)
+    if (event.type == platform::HostEventType::DropBegin ||
+        event.type == platform::HostEventType::DropPosition)
     {
         ov.boot.drag_over = true;
     }
-    else if (event.type == SDL_EVENT_DROP_FILE && event.drop.data != nullptr)
+    else if (event.type == platform::HostEventType::DropFile && event.text != nullptr)
     {
         const std::scoped_lock lock(ov.boot.dialog_mutex);
-        ov.boot.pending_path = event.drop.data;
+        ov.boot.pending_path = event.text;
         ov.boot.drag_over = false;
     }
-    else if (event.type == SDL_EVENT_DROP_COMPLETE)
+    else if (event.type == platform::HostEventType::DropComplete)
     {
         ov.boot.drag_over = false;
     }
