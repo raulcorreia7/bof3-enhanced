@@ -27,6 +27,31 @@ THEME = '[ui]\nstyle="modern"\n' + "".join(
 LOCALIZATION = "assets/localization.toml"
 
 
+def language_packs(root: Path) -> None:
+    base = root / "language-root/languages"
+    user = root / "language-config/languages"
+    base.mkdir(parents=True)
+    user.mkdir(parents=True)
+    write_pack(
+        base / "languages.pk4",
+        'api_version = 1\nid = "languages"\nname = "Languages"\n'
+        '\n[[languages]]\nid = "locale-de-de"\nname = "German"\n'
+        '\n[[languages]]\nid = "locale-fr-fr"\nname = "French"\n',
+        **{
+            "assets/localizations/de-de.toml": 'version = 1\n[strings]\n"tab.game.label" = "Spiel"\n',
+            "assets/localizations/fr-fr.toml": 'version = 1\n[strings]\n"tab.game.label" = "Jeu"\n',
+        },
+    )
+    write_pack(
+        user / "languages.pk4",
+        'api_version = 1\nid = "languages"\nname = "Languages"\n'
+        '\n[[languages]]\nid = "locale-de-de"\nname = "German (updated)"\n',
+        **{
+            "assets/localizations/de-de.toml": 'version = 1\n[strings]\n"tab.game.label" = "Spiel"\n',
+        },
+    )
+
+
 def localization_packs(root: Path) -> None:
     directory = root / "locales/mods"
     directory.mkdir(parents=True)
@@ -127,6 +152,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         localization_packs(root)
+        language_packs(root)
         scripted_packs(root)
         texture_packs(root)
         media_packs(root)

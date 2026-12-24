@@ -26,6 +26,12 @@ All user-visible changes to the port. The format follows
     `field_grading_weather`) and added `VisualFxSystem` multi-channel particle, light-impulse, and
     impact-wave choreography.
 
+### Fixed
+
+- **For Players**
+  - Fixed a startup crash when packaged language bundles are present by indexing merged locale
+    packs correctly.
+
 ## [0.8.0] - 2026-12-23
 
 ### Added
