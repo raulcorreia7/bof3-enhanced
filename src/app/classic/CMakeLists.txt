@@ -47,12 +47,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT _bof3_fast_ld_name STREQUAL "wild"
 endif()
 
 add_library(bof3_classic_game_module SHARED ../../game/classic_module_entry.cpp)
+format_rescan_group(_classic_module_link $<TARGET_FILE:bof3_game> bof3_code_classic)
 target_link_libraries(
     bof3_classic_game_module
     PRIVATE
         $<COMPILE_ONLY:bof3_game>
-        $<TARGET_FILE:bof3_game>
-        bof3_code_classic
+        ${_classic_module_link}
         bof3_warnings
 )
 add_dependencies(bof3_classic_game_module bof3_game bof3_build_commit)

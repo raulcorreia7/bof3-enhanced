@@ -159,15 +159,8 @@ if(ENHANCED_SHARED_GAME_MODULE)
         list(APPEND _bof3_module_archives $<TARGET_FILE:bof3_gameplay>)
         add_dependencies(bof3_game_module bof3_gameplay)
     endif()
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        list(JOIN _bof3_module_archives "," _bof3_module_archive_list)
-        target_link_libraries(
-            bof3_game_module
-            PRIVATE "$<LINK_GROUP:RESCAN,${_bof3_module_archive_list}>"
-        )
-    else()
-        target_link_libraries(bof3_game_module PRIVATE ${_bof3_module_archives})
-    endif()
+    format_rescan_group(_bof3_module_link ${_bof3_module_archives})
+    target_link_libraries(bof3_game_module PRIVATE ${_bof3_module_link})
     if(TARGET content::retail)
         target_link_libraries(bof3_game_module PRIVATE content::retail)
     endif()
