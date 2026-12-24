@@ -1468,30 +1468,38 @@ bool IsFullWidthBackdropQuad(const ScreenQuadExtents& extents) noexcept
            (SpansRetailViewportHeight(extents) || height >= kWideMinStripH);
 }
 
-bool ExtractAxisAlignedBackdropCorners(const GPUVertex* vertices, ScreenQuadExtents& extents,
-                                       std::array<const GPUVertex*, kQuadVertices>& corners)
+struct BackdropQuad
 {
-    extents = ComputeScreenQuadExtents(vertices);
-    if (!IsFullWidthBackdropQuad(extents))
+    ScreenQuadExtents extents{};
+    std::array<const GPUVertex*, kQuadVertices> corners{};
+};
+
+std::optional<BackdropQuad> FindBackdropQuad(const GPUVertex* vertices) noexcept
+{
+    BackdropQuad quad{.extents = ComputeScreenQuadExtents(vertices)};
+    if (!IsFullWidthBackdropQuad(quad.extents))
     {
-        return false;
+        return std::nullopt;
     }
-    corners.fill(nullptr);
     for (std::size_t i = 0; i < kQuadVertices; ++i)
     {
-        const bool is_left = vertices[i].x == extents.min_x;
-        const bool is_right = vertices[i].x == extents.max_x;
-        const bool is_top = vertices[i].y == extents.min_y;
-        const bool is_bot = vertices[i].y == extents.max_y;
+        const bool is_left = vertices[i].x == quad.extents.min_x;
+        const bool is_right = vertices[i].x == quad.extents.max_x;
+        const bool is_top = vertices[i].y == quad.extents.min_y;
+        const bool is_bot = vertices[i].y == quad.extents.max_y;
         if ((!is_left && !is_right) || (!is_top && !is_bot))
         {
-            return false;
+            return std::nullopt;
         }
         const std::size_t slot =
             static_cast<std::size_t>(is_right) | (static_cast<std::size_t>(is_bot) << 1U);
-        corners[slot] = &vertices[i];
+        quad.corners[slot] = &vertices[i];
     }
-    return std::ranges::all_of(corners, [](const GPUVertex* ptr) { return ptr != nullptr; });
+    if (!std::ranges::all_of(quad.corners, [](const GPUVertex* ptr) { return ptr != nullptr; }))
+    {
+        return std::nullopt;
+    }
+    return quad;
 }
 
 void AppendWidescreenBackdropWings(const GPUVertex* vertices, std::size_t vertex_count,
@@ -1503,17 +1511,17 @@ void AppendWidescreenBackdropWings(const GPUVertex* vertices, std::size_t vertex
     {
         return;
     }
-    ScreenQuadExtents extents{};
-    std::array<const GPUVertex*, kQuadVertices> corners{};
-    if (!ExtractAxisAlignedBackdropCorners(vertices, extents, corners))
+    const auto quad = FindBackdropQuad(vertices);
+    if (!quad)
     {
         return;
     }
     constexpr std::size_t kCornerBR = 3U;
-    EmitWideWingQuad(-extra - extents.draw_offset_x, extents.min_x, extents.min_y, extents.max_y,
-                     *corners[0], *corners[2], is_semi);
-    EmitWideWingQuad(extents.max_x, kWideBaseWidth + extra - extents.draw_offset_x, extents.min_y,
-                     extents.max_y, *corners[1], *corners[kCornerBR], is_semi);
+    EmitWideWingQuad(-extra - quad->extents.draw_offset_x, quad->extents.min_x, quad->extents.min_y,
+                     quad->extents.max_y, *quad->corners[0], *quad->corners[2], is_semi);
+    EmitWideWingQuad(quad->extents.max_x, kWideBaseWidth + extra - quad->extents.draw_offset_x,
+                     quad->extents.min_y, quad->extents.max_y, *quad->corners[1],
+                     *quad->corners[kCornerBR], is_semi);
 }
 
 template <typename Point>
@@ -1543,7 +1551,7 @@ bool BypassesViewportClip(const GPUVertex* verts, std::size_t n_verts, bool text
     {
         return false;
     }
-    ScreenQuadExtents extents = ComputeScreenQuadExtents(verts);
+    const ScreenQuadExtents extents = ComputeScreenQuadExtents(verts);
     const int vis_extra = GetWidescreenExtraCols();
     const int bypass_extra = vis_extra > 0 ? vis_extra : extra;
     if (extents.screen_left <= -bypass_extra &&
@@ -1551,8 +1559,7 @@ bool BypassesViewportClip(const GPUVertex* verts, std::size_t n_verts, bool text
     {
         return true;
     }
-    std::array<const GPUVertex*, kQuadVertices> corners{};
-    return ExtractAxisAlignedBackdropCorners(verts, extents, corners);
+    return FindBackdropQuad(verts).has_value();
 }
 
 void UpdateScissor()
@@ -1962,12 +1969,12 @@ bool ClutRowMaskCovers(const std::array<std::uint64_t, kVRAMHeight>& table, std:
     return false;
 }
 
-bool ClutAllVisibleEntriesStp(std::uint16_t tpage, std::uint16_t clut) noexcept
+bool IsClutFullySemiTransparent(std::uint16_t tpage, std::uint16_t clut) noexcept
 {
     return ClutRowMaskCovers(ActiveGPU().targets.clut16_all_stp_mask, tpage, clut);
 }
 
-bool ClutAllVisibleEntriesNonStp(std::uint16_t tpage, std::uint16_t clut) noexcept
+bool IsClutFullyOpaque(std::uint16_t tpage, std::uint16_t clut) noexcept
 {
     return ClutRowMaskCovers(ActiveGPU().targets.clut16_all_non_stp_mask, tpage, clut);
 }
@@ -1990,7 +1997,7 @@ PsxBlendMode ResolveCandidateBlendMode(const GPUContext& gpu, bool is_textured, 
     constexpr unsigned kAbrSub = 2U;
     const unsigned abr = (static_cast<unsigned>(tpage) >> kAbrShift) & kTwoBitMask;
     const bool no_pending = is_textured && !gpu.set_mask && !PrimSamplesPendingTiles(tpage, clut);
-    if (no_pending && ClutAllVisibleEntriesNonStp(tpage, clut))
+    if (no_pending && IsClutFullyOpaque(tpage, clut))
     {
         return PsxBlendMode::Opaque;
     }
@@ -2000,7 +2007,7 @@ PsxBlendMode ResolveCandidateBlendMode(const GPUContext& gpu, bool is_textured, 
     }
     if (abr == kAbrSub)
     {
-        const bool clut_all_stp = no_pending && ClutAllVisibleEntriesStp(tpage, clut);
+        const bool clut_all_stp = no_pending && IsClutFullySemiTransparent(tpage, clut);
         return (!is_textured || clut_all_stp) ? PsxBlendMode::HwSub : PsxBlendMode::Software;
     }
     if (!is_textured)
@@ -2142,27 +2149,26 @@ void FlushForOverlaySubTransition(bool textured, bool semi, std::uint16_t tpage)
     }
 }
 
-bool TryStretchWidescreenSpellOverlayQuad(std::array<GPUVertex, kQuadVertices>& stretched_vertices,
-                                          const std::array<GPUVertex, kQuadVertices>& vertices,
-                                          std::size_t vertex_count, bool is_textured,
-                                          bool is_semi) noexcept
+std::optional<std::array<GPUVertex, kQuadVertices>>
+StretchWidescreenSpellOverlay(const std::array<GPUVertex, kQuadVertices>& vertices,
+                              std::size_t vertex_count, bool is_textured, bool is_semi) noexcept
 {
     const int extra = psx::WidescreenHostExtraCols();
     const auto& gpu = ActiveGPU();
     if (extra <= 0 || !is_textured || !is_semi || vertex_count != kQuadVertices ||
         !IsFullWidthMainDisplayScissor(gpu.batch.scissor))
     {
-        return false;
+        return std::nullopt;
     }
     const ScreenQuadExtents extents = ComputeScreenQuadExtents(vertices.data());
-    if (!SpansRetailViewportWidth(extents) || !SpansRetailViewportHeight(extents))
+    if (!IsFullWidthBackdropQuad(extents))
     {
-        return false;
+        return std::nullopt;
     }
-    stretched_vertices = vertices;
+    std::array<GPUVertex, kQuadVertices> stretched = vertices;
     const auto left_x = static_cast<std::int16_t>(-extra - extents.draw_offset_x);
     const auto right_x = static_cast<std::int16_t>(kWideBaseWidth + extra - extents.draw_offset_x);
-    for (GPUVertex& v : stretched_vertices)
+    for (GPUVertex& v : stretched)
     {
         if (v.x == extents.min_x)
         {
@@ -2175,7 +2181,7 @@ bool TryStretchWidescreenSpellOverlayQuad(std::array<GPUVertex, kQuadVertices>& 
             v.projected = {};
         }
     }
-    return true;
+    return stretched;
 }
 
 PsxBlendMode ResolvePrimitiveBlend(const std::array<GPUVertex, kQuadVertices>& active_vertices,
@@ -2191,10 +2197,9 @@ void CommitPrimitive(const std::array<GPUVertex, kQuadVertices>& vertices, std::
                      const std::uint16_t* idx, std::size_t n_idx, bool textured, bool semi,
                      std::uint16_t tpage, std::uint16_t clut, std::uint16_t item_key)
 {
-    std::array<GPUVertex, kQuadVertices> stretched{};
-    const bool did_stretch =
-        TryStretchWidescreenSpellOverlayQuad(stretched, vertices, n_verts, textured, semi);
-    const auto& active_vertices = did_stretch ? stretched : vertices;
+    const auto stretched = StretchWidescreenSpellOverlay(vertices, n_verts, textured, semi);
+    const bool did_stretch = stretched.has_value();
+    const auto& active_vertices = did_stretch ? *stretched : vertices;
     const auto* verts = active_vertices.data();
     const bool bypass_clip = did_stretch || BypassesViewportClip(verts, n_verts, textured);
     const SDL_Rect box = VerticesBounds(verts, n_verts);

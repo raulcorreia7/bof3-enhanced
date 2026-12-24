@@ -333,7 +333,7 @@ static int64_t EvalLearnModeDenom(int64_t denom, int attempts, bool& advance_att
     {
     case kLearnModePity:
         advance_attempts = true;
-        return sc::EvalLearnDenomSmooth(denom, attempts);
+        return sc::EvalLearnDenomPity(denom, attempts);
     case kLearnModeDouble:
         return (denom + 1) / 2;
     case kLearnModeGuaranteed:
@@ -347,7 +347,7 @@ static int64_t EvalLearnModeDenom(int64_t denom, int attempts, bool& advance_att
     if (s_options.rng_mode == kRngModeModern)
     {
         advance_attempts = true;
-        return sc::EvalLearnDenomFair(denom, attempts);
+        return sc::EvalLearnDenomSmooth(denom, attempts);
     }
     if (s_options.rng_mode == kRngModeLucky)
     {
@@ -433,7 +433,7 @@ static int64_t ApplyStealPityMode(int64_t threshold, int enemy_slot)
     return std::min<int64_t>(threshold + kStealPityBonus[idx], sc::kStealCeiling);
 }
 
-static int64_t ApplyStealFairPity(int64_t threshold, int enemy_slot)
+static int64_t ApplyStealRollSmoothing(int64_t threshold, int enemy_slot)
 {
     const bool lucky = s_options.rng_mode == kRngModeLucky;
     const int64_t base = lucky ? (((threshold * 3) + 1) / 2) : threshold;
@@ -441,9 +441,9 @@ static int64_t ApplyStealFairPity(int64_t threshold, int enemy_slot)
     {
         return std::min<int64_t>(base, sc::kStealCeiling);
     }
-    const int64_t step = lucky ? kStealLuckyStep : kStealModernStep;
+    const int64_t step = lucky ? kStealLuckyStep : kStealSmoothStep;
     const int64_t bonus = static_cast<int64_t>(s_steal_misses[enemy_slot]) * step;
-    if (s_steal_misses[enemy_slot] < (uint8_t)kStealFairMissCap)
+    if (s_steal_misses[enemy_slot] < (uint8_t)kStealSmoothMissCap)
     {
         s_steal_misses[enemy_slot]++;
     }
@@ -475,7 +475,7 @@ static int64_t FilterStealChance(int64_t threshold, int enemy_slot)
     default:
         if (s_options.rng_mode == kRngModeModern || s_options.rng_mode == kRngModeLucky)
         {
-            result = ApplyStealFairPity(threshold, enemy_slot);
+            result = ApplyStealRollSmoothing(threshold, enemy_slot);
         }
         break;
     }
@@ -532,8 +532,8 @@ static int64_t FilterEscapeChance(int64_t roll, int attempts)
     default:
         if (s_options.rng_mode == kRngModeModern)
         {
-            result = std::clamp<int64_t>(std::max<int64_t>(roll, kEscapeModernFloor) +
-                                             (extra_attempts * kEscapeModernStep),
+            result = std::clamp<int64_t>(std::max<int64_t>(roll, kEscapeSmoothFloor) +
+                                             (extra_attempts * kEscapeSmoothStep),
                                          0, sc::kEscapeCeiling);
         }
         else if (s_options.rng_mode == kRngModeLucky)
@@ -549,7 +549,7 @@ static int64_t FilterEscapeChance(int64_t roll, int attempts)
                                   sc::kEscapeCeiling);
 }
 
-static int64_t ApplyDropFairPity(int64_t scaled, int enemy_type)
+static int64_t ApplyDropRollSmoothing(int64_t scaled, int enemy_type)
 {
     const bool lucky = s_options.rng_mode == kRngModeLucky;
     const int64_t base = lucky ? (((scaled * 5) + 2) / 4) : scaled;
@@ -557,8 +557,8 @@ static int64_t ApplyDropFairPity(int64_t scaled, int enemy_type)
     {
         return std::min<int64_t>(base, sc::kChanceCeiling);
     }
-    const int64_t step = lucky ? kDropLuckyStep : kDropModernStep;
-    const auto miss_cap = static_cast<uint8_t>(lucky ? kDropLuckyMissCap : kDropModernMissCap);
+    const int64_t step = lucky ? kDropLuckyStep : kDropSmoothStep;
+    const auto miss_cap = static_cast<uint8_t>(lucky ? kDropLuckyMissCap : kDropSmoothMissCap);
     const int64_t bonus = static_cast<int64_t>(s_drop_misses[enemy_type]) * step;
     if (s_drop_misses[enemy_type] < miss_cap)
     {
@@ -581,7 +581,7 @@ static int64_t FilterDropChance(int64_t value, int enemy_type)
     }
     if (s_options.rng_mode == kRngModeModern || s_options.rng_mode == kRngModeLucky)
     {
-        scaled = ApplyDropFairPity(scaled, enemy_type);
+        scaled = ApplyDropRollSmoothing(scaled, enemy_type);
     }
     const int64_t total_bonus = EffectiveLootRateBonusPct();
     const double mech_mult = sc::GetScaleCurveProfile(ActiveScaleCurve()).mechanics_rate_mult;

@@ -1062,34 +1062,32 @@ void InvalidateClutStpMask(const SDL_Rect& area) noexcept
 
 namespace
 {
-bool Block16AllStp(const std::uint16_t* row_words, int start_x) noexcept
+struct ClutBlockTransparency
 {
-    constexpr int kBlockWidth = 16;
-    constexpr std::uint16_t kStpBit = 0x8000U;
-    for (int i = 0; i < kBlockWidth; ++i)
-    {
-        const std::uint16_t px = row_words[start_x + i];
-        if (px != 0U && (px & kStpBit) == 0U)
-        {
-            return false;
-        }
-    }
-    return true;
-}
+    bool all_semi = true;
+    bool all_opaque = true;
 
-bool Block16AllNonStp(const std::uint16_t* row_words, int start_x) noexcept
+    void Add(std::uint16_t px) noexcept
+    {
+        constexpr std::uint16_t kStpBit = 0x8000U;
+        if (px == 0U)
+        {
+            return;
+        }
+        all_semi = all_semi && ((px & kStpBit) != 0U);
+        all_opaque = all_opaque && ((px & kStpBit) == 0U);
+    }
+};
+
+ClutBlockTransparency ClassifyClutBlock(const std::uint16_t* row_words, int start_x) noexcept
 {
     constexpr int kBlockWidth = 16;
-    constexpr std::uint16_t kStpBit = 0x8000U;
+    ClutBlockTransparency out{};
     for (int i = 0; i < kBlockWidth; ++i)
     {
-        const std::uint16_t px = row_words[start_x + i];
-        if (px != 0U && (px & kStpBit) != 0U)
-        {
-            return false;
-        }
+        out.Add(row_words[start_x + i]);
     }
-    return true;
+    return out;
 }
 } // namespace
 
@@ -1121,11 +1119,12 @@ void UpdateClutStpMaskFromLoad(const psx::VideoRect& rect, const SDL_Rect& area,
         for (int b = first_block; b < last_block_excl; ++b)
         {
             const int bx = b << kClutBlockShift;
-            if (Block16AllStp(row_words, bx - rect.x))
+            const ClutBlockTransparency status = ClassifyClutBlock(row_words, bx - rect.x);
+            if (status.all_semi)
             {
                 row_mask |= (1ULL << static_cast<unsigned>(b));
             }
-            if (Block16AllNonStp(row_words, bx - rect.x))
+            if (status.all_opaque)
             {
                 row_non_stp |= (1ULL << static_cast<unsigned>(b));
             }
@@ -1137,24 +1136,19 @@ void UpdateClutStpMaskFromLoad(const psx::VideoRect& rect, const SDL_Rect& area,
 
 namespace
 {
-void ClassifyBlock16Le16Stp(const std::uint8_t* base, bool& stp_ok, bool& non_stp_ok) noexcept
+ClutBlockTransparency ClassifyClutBlockLe16(const std::uint8_t* block_le16) noexcept
 {
     constexpr int kBlockWidth = 16;
-    constexpr std::uint16_t kStpBit = 0x8000U;
-    stp_ok = true;
-    non_stp_ok = true;
+    constexpr unsigned kHighByteShift = 8U;
+    ClutBlockTransparency out{};
     for (int i = 0; i < kBlockWidth; ++i)
     {
         const std::size_t off = static_cast<std::size_t>(i) * 2U;
-        const auto px = static_cast<std::uint16_t>(
-            base[off] | (static_cast<std::uint16_t>(base[off + 1U]) << 8U));
-        if (px == 0U)
-        {
-            continue;
-        }
-        stp_ok = stp_ok && ((px & kStpBit) != 0U);
-        non_stp_ok = non_stp_ok && ((px & kStpBit) == 0U);
+        out.Add(static_cast<std::uint16_t>(
+            block_le16[off] |
+            (static_cast<std::uint16_t>(block_le16[off + 1U]) << kHighByteShift)));
     }
+    return out;
 }
 
 std::pair<std::uint64_t, std::uint64_t> ComputeRowClutStpMasks(const std::uint8_t* row_ptr) noexcept
@@ -1165,16 +1159,14 @@ std::pair<std::uint64_t, std::uint64_t> ComputeRowClutStpMasks(const std::uint8_
     std::uint64_t all_non_stp = 0ULL;
     for (int b = 0; b < kBlocksPerRow; ++b)
     {
-        bool stp_ok = false;
-        bool non_stp_ok = false;
-        ClassifyBlock16Le16Stp(row_ptr + (static_cast<std::size_t>(b) * kBlockWidth * 2U), stp_ok,
-                               non_stp_ok);
+        const ClutBlockTransparency status =
+            ClassifyClutBlockLe16(row_ptr + (static_cast<std::size_t>(b) * kBlockWidth * 2U));
         const std::uint64_t bit = 1ULL << static_cast<unsigned>(b);
-        if (stp_ok)
+        if (status.all_semi)
         {
             all_stp |= bit;
         }
-        if (non_stp_ok)
+        if (status.all_opaque)
         {
             all_non_stp |= bit;
         }

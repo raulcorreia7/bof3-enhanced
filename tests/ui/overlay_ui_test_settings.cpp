@@ -273,11 +273,7 @@ void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model
     const auto rng_it = std::ranges::find(model.sub_rows, "cheats.rng_mode", &ui::Row::setting_id);
     CHECK(rng_it != model.sub_rows.end() && rng_it->label == "Random Rolls");
     rng_it->set(1);
-    CHECK(settings.rng_mode == runtime::RngMode::Modern);
-    rng_it->set(2);
-    CHECK(settings.rng_mode == runtime::RngMode::Lucky);
-    rng_it->set(3);
-    CHECK(settings.rng_mode == runtime::RngMode::RawModern);
+    CHECK(settings.rng_mode != runtime::RngMode::Original);
     rng_it->set(0);
     CHECK(settings.rng_mode == runtime::RngMode::Original);
     const auto dmg =

@@ -283,7 +283,7 @@ constexpr auto kCodexCombat = std::to_array<std::string_view>({
     "- **Heroic Power Boost (`overdrive_scaling`):** Optional offensive/evasion helper that never double-stacks with the Overdrive curve.",
     "- **Spell Crits:** Offensive magic rolls critical strikes (default 10% base) scaled by curve and RNG mode.",
     "- **Post-Battle Cleanse:** Clears all negative status ailments and KO fatigue cleanly on return to the field after Victory or Escape.",
-    "- **Stateful `xoshiro256++` RNG:** Choose `Legacy (PS1)`, `Modern (Fair)`, `Lucky (Assisted)`, or `Modern (xoshiro)`.",
+    "- **Random Rolls:** Choose `Classic (PS1)`, `Modern`, `Modern (Smooth)`, or `Lucky`.",
     "- **Experimental Enemy Scaling:** Optional mob level matching, boss scaling mode, and pack size controls live in their own Experimental section and default to Off.",
     "",
     "> **Tip:** For a crisp modern playthrough, leave Experimental Enemy Scaling Off and dial **Dragon Trial** up or down whenever you want harder or lighter battles.",
@@ -374,7 +374,7 @@ constexpr auto kCodexItems = std::to_array<std::string_view>({
     "| Armor / Knights | Life Armor / Royal gear | Steal / Drop | Strong late defense |",
     "| Various Mages | Wisdom Fruit / Magic Shard | Steal | AP economy supply |",
     "",
-    "> **Tip:** Cast **Charm** before using **Steal** or **Pilfer** to raise success odds dramatically, especially in Enhanced **Modern (Fair)** or **Lucky (Assisted)** RNG modes.",
+    "> **Tip:** Cast **Charm** before using **Steal** or **Pilfer** to raise success odds dramatically, especially in Enhanced **Modern (Smooth)** or **Lucky** RNG modes.",
 });
 
 constexpr auto kCodexShops = std::to_array<std::string_view>({

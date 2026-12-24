@@ -76,10 +76,10 @@ constexpr std::array<ChoiceOption, 4> kMessageSpeedChoices = {{
 }};
 
 constexpr std::array<ChoiceOption, 4> kRngChoices = {{
-    {"original", "Legacy (PS1)", static_cast<int>(runtime::RngMode::Original)},
-    {"modern", "Modern (Fair)", static_cast<int>(runtime::RngMode::Modern)},
-    {"lucky", "Lucky (Assisted)", static_cast<int>(runtime::RngMode::Lucky)},
-    {"raw_modern", "Modern (xoshiro)", static_cast<int>(runtime::RngMode::RawModern)},
+    {"original", "Classic (PS1)", static_cast<int>(runtime::RngMode::Original)},
+    {"raw_modern", "Modern", static_cast<int>(runtime::RngMode::RawModern)},
+    {"modern", "Modern (Smooth)", static_cast<int>(runtime::RngMode::Modern)},
+    {"lucky", "Lucky", static_cast<int>(runtime::RngMode::Lucky)},
 }};
 
 constexpr std::array<ChoiceOption, 4> kGlyphStyleChoices = {{
@@ -404,9 +404,9 @@ constexpr auto kGameplaySettings = std::to_array<SettingSpec>({
         .label = "Random Rolls",
         .apply_mode = ApplyMode::Immediate,
         .vanilla_off = true,
-        .help = "Classic (PS1) uses the original game luck. Modern (Fair) gives smoother, fairer "
-                "rolls with gentle bad-luck protection. Lucky (Assisted) leans slightly in your "
-                "favor. Modern (Unbiased) uses clean modern random rolls with no bad-luck boost.",
+        .help = "Classic (PS1) uses the original game luck. Modern uses clean modern random rolls. "
+                "Modern (Smooth) adds light roll smoothing to soften bad streaks. Lucky leans in "
+                "your favor.",
         .default_int = static_cast<int>(runtime::RngMode::Original),
         .choices = kRngChoices,
         .get_int = &GetRngModeField,

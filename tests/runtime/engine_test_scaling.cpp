@@ -385,8 +385,8 @@ void CheckScalingCurveAndRetailHelpers()
                               .base_level = 5,
                               .effective_level = 50,
                               .tier = sc::EnemyEncounterTier::ScriptedEvent}) == 100);
-    CHECK(sc::EvalLearnDenomFair(48, 0) == 32 && sc::EvalLearnDenomFair(48, 4) == 1);
-    CHECK(sc::EvalLearnDenomSmooth(48, 0) == 8 && sc::EvalLearnDenomSmooth(48, 3) == 1);
+    CHECK(sc::EvalLearnDenomSmooth(48, 0) == 32 && sc::EvalLearnDenomSmooth(48, 4) == 1);
+    CHECK(sc::EvalLearnDenomPity(48, 0) == 8 && sc::EvalLearnDenomPity(48, 3) == 1);
     CHECK(sc::EvalLearnDenomFast(48, 0) == 4 && sc::EvalLearnDenomFast(48, 2) == 1);
     CHECK(sc::ApplyLearnRatePercent(48, 0) == 0 && sc::ApplyLearnRatePercent(48, 1) == 255);
     CHECK(sc::ApplyEscapeRatePercent(32, 0) == -1 && sc::ApplyEscapeRatePercent(40, 200) == 64);
@@ -555,7 +555,7 @@ void CheckLoweredCritAndAdditivePlan()
         .caster_phys_crit = 12,
         .is_party = true,
         .curve = sc::ScaleCurve::Balanced,
-        .rng_bonus_pct = sc::kSpellCritModernBonus,
+        .rng_bonus_pct = sc::kSpellCritSmoothBonus,
     });
     const std::int32_t nina_lv35 = sc::EvalSpellCritChancePct({
         .base_pct = sc::kSpellCritDefaultModern,
@@ -564,7 +564,7 @@ void CheckLoweredCritAndAdditivePlan()
         .caster_phys_crit = 18,
         .is_party = true,
         .curve = sc::ScaleCurve::Balanced,
-        .rng_bonus_pct = sc::kSpellCritModernBonus,
+        .rng_bonus_pct = sc::kSpellCritSmoothBonus,
     });
     CHECK(nina_lv15 >= 6 && nina_lv15 <= 12);
     CHECK(nina_lv35 >= 10 && nina_lv35 <= 16);
@@ -618,7 +618,7 @@ void CheckSpellCritChanceAndDamage()
         .caster_int = 100,
         .target_int = 100,
         .is_party = true,
-        .rng_bonus_pct = sc::kSpellCritModernBonus,
+        .rng_bonus_pct = sc::kSpellCritSmoothBonus,
     });
     const std::int32_t lucky_bonus = sc::EvalSpellCritChancePct({
         .base_pct = 10,
@@ -627,7 +627,7 @@ void CheckSpellCritChanceAndDamage()
         .is_party = true,
         .rng_bonus_pct = sc::kSpellCritLuckyBonus,
     });
-    CHECK(lucky_bonus == modern_bonus + (sc::kSpellCritLuckyBonus - sc::kSpellCritModernBonus));
+    CHECK(lucky_bonus == modern_bonus + (sc::kSpellCritLuckyBonus - sc::kSpellCritSmoothBonus));
     CheckLoweredCritAndAdditivePlan();
     CHECK(sc::ApplySpellCritDamage(100) == 150);
     CHECK(sc::ApplySpellCritDamage(30000, sc::kDamageCapUncapped) == sc::kDamageCapUncapped);

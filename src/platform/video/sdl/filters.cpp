@@ -1664,7 +1664,7 @@ void StepWeatherForCurrentTick(GPUContext& gpu, const FieldEnvironment& field) n
     float cam_dx_norm = 0.0F;
     float cam_dy_norm = 0.0F;
     constexpr float kMaxCamDelta = 48.0F;
-    constexpr float kLogicalViewHeight = 240.0F;
+    const float logical_h = static_cast<float>(std::max(1, gpu.disp_h));
     if (!IsBattle(field.region) && gpu.present.cam_delta_valid &&
         gpu.present.last_weather_area_id == field.area_id)
     {
@@ -1673,7 +1673,7 @@ void StepWeatherForCurrentTick(GPUContext& gpu, const FieldEnvironment& field) n
         if (std::abs(raw_dx) < kMaxCamDelta && std::abs(raw_dy) < kMaxCamDelta)
         {
             cam_dx_norm = raw_dx / static_cast<float>(std::max(1, logical_w));
-            cam_dy_norm = raw_dy / kLogicalViewHeight;
+            cam_dy_norm = raw_dy / logical_h;
         }
     }
     gpu.present.last_weather_cam_x = field.cam_x;
@@ -2075,7 +2075,7 @@ void QueuePendingBattleReveal(GPUContext& gpu, const RenderPassPlan& plan, const
 constexpr int kBattleMicroActorRaise = 14;
 constexpr int kFieldMicroFootRaise = 12;
 
-bool ComputeCombatantCentroid(const FieldEnvironment& field, float& out_x, float& out_y) noexcept
+std::optional<LightViewAnchor> CombatantCentroid(const FieldEnvironment& field) noexcept
 {
     CentroidAccum acc;
     const auto count = std::min<std::size_t>(field.combatant_count, SCENE_MAX_BATTLE_COMBATANTS);
@@ -2089,11 +2089,9 @@ bool ComputeCombatantCentroid(const FieldEnvironment& field, float& out_x, float
     }
     if (acc.count == 0)
     {
-        return false;
+        return std::nullopt;
     }
-    out_x = acc.MeanX();
-    out_y = acc.MeanY();
-    return true;
+    return LightViewAnchor{acc.MeanX(), acc.MeanY()};
 }
 
 void MaybeEmitBattleSpellParticles(const GPUContext& gpu, const FieldEnvironment& field) noexcept
@@ -2117,7 +2115,12 @@ void MaybeEmitBattleSpellParticles(const GPUContext& gpu, const FieldEnvironment
         sx = static_cast<float>(field.active_actor_x);
         sy = static_cast<float>(field.active_actor_y);
     }
-    else if (!ComputeCombatantCentroid(field, sx, sy))
+    else if (const auto centroid = CombatantCentroid(field))
+    {
+        sx = centroid->x;
+        sy = centroid->y;
+    }
+    else
     {
         return;
     }

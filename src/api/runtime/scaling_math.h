@@ -371,7 +371,7 @@ inline constexpr int kSpellCritDefaultModern = 5;
 inline constexpr std::int64_t kSpellCritIntDivisor = 45;
 inline constexpr std::int32_t kSpellCritPhysicalShareDivisor = 6;
 inline constexpr std::int32_t kSpellCritMaxNonGuaranteedPct = 45;
-inline constexpr std::int32_t kSpellCritModernBonus = 1;
+inline constexpr std::int32_t kSpellCritSmoothBonus = 0;
 inline constexpr std::int32_t kSpellCritLuckyBonus = 2;
 inline constexpr std::int64_t kSpellCritDamagePercent = 150;
 
@@ -1416,9 +1416,9 @@ inline constexpr std::int64_t kHitLevelDeltaLimit = 5;
 inline constexpr std::int64_t kHitEvasionPenaltyCap = 18;
 inline constexpr std::int64_t kHitMinPct = 25;
 inline constexpr std::int64_t kEvadeMaxPct = 65;
-inline constexpr std::int64_t kHitModernBonusPct = 2;
+inline constexpr std::int64_t kHitSmoothBonusPct = 0;
 inline constexpr std::int64_t kHitLuckyBonusPct = 4;
-inline constexpr std::int64_t kEvadeModernBonusPct = 2;
+inline constexpr std::int64_t kEvadeSmoothBonusPct = 0;
 inline constexpr std::int64_t kEvadeLuckyBonusPct = 4;
 inline constexpr std::int64_t kEvadeOverdriveBonusPct = 3;
 inline constexpr std::int64_t kEnemyPhysicalOpposedMaxPct = 100;
@@ -1428,7 +1428,7 @@ inline constexpr std::int64_t kStatusIntAnchor = 60;
 inline constexpr std::int64_t kStatusIntDeltaScale = 28;
 inline constexpr std::int64_t kStatusMinPct = 35;
 inline constexpr std::int64_t kStatusMaxPct = 95;
-inline constexpr std::int64_t kStatusModernBonusPct = 4;
+inline constexpr std::int64_t kStatusSmoothBonusPct = 1;
 inline constexpr std::int64_t kStatusLuckyBonusPct = 7;
 inline constexpr std::int64_t kBuffStepCapPct = 50;
 inline constexpr double kBuffOverdriveBonusPct = 10.0;
@@ -2228,7 +2228,7 @@ struct AdventureScaleRequest
     return static_cast<std::int32_t>(std::clamp<std::int64_t>(adjusted, 0, ceiling));
 }
 
-[[nodiscard]] constexpr std::int64_t EvalLearnDenomFair(std::int64_t denom, int attempts) noexcept
+[[nodiscard]] constexpr std::int64_t EvalLearnDenomSmooth(std::int64_t denom, int attempts) noexcept
 {
     if (denom <= 1)
     {
@@ -2244,7 +2244,7 @@ struct AdventureScaleRequest
     return std::max<std::int64_t>(1, shifted);
 }
 
-[[nodiscard]] constexpr std::int64_t EvalLearnDenomSmooth(std::int64_t denom, int attempts) noexcept
+[[nodiscard]] constexpr std::int64_t EvalLearnDenomPity(std::int64_t denom, int attempts) noexcept
 {
     if (denom <= 1)
     {

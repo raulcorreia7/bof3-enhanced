@@ -548,7 +548,7 @@ std::int64_t EvalPhysicalHitChancePct(const HitChanceRequest& req) noexcept
         }
         else if (req.modern_rng)
         {
-            rng_bonus = kHitModernBonusPct;
+            rng_bonus = kHitSmoothBonusPct;
         }
     }
     const std::int64_t raw = std::clamp<std::int64_t>(
@@ -581,7 +581,7 @@ std::int64_t EvalPhysicalEvadeChancePct(const EvadeChanceRequest& req) noexcept
         }
         else if (req.modern_rng)
         {
-            rng_bonus = kEvadeModernBonusPct;
+            rng_bonus = kEvadeSmoothBonusPct;
         }
     }
     const std::int64_t od_bonus =
@@ -626,7 +626,7 @@ std::int64_t EvalStatusAbilityHitChancePct(const StatusHitRequest& req) noexcept
         }
         else if (req.modern_rng)
         {
-            rng_bonus = static_cast<double>(kStatusModernBonusPct);
+            rng_bonus = static_cast<double>(kStatusSmoothBonusPct);
         }
     }
     std::int64_t pct = std::llround(base + int_delta + rng_bonus + curve_bias);
