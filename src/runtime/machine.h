@@ -6,6 +6,7 @@
 #include "console/snapshot.h"
 #include "console/spu/audio.h"
 
+#include "base/memory_view.h"
 #include "runtime/game.h"
 #include "runtime/images.h"
 #include "runtime/overlay_registry.h"
@@ -66,6 +67,8 @@ struct StartSnapshot
     std::optional<psx::ResumeSites> sites;
     std::uint64_t saved_vsync = 0U;
 };
+
+[[nodiscard]] const core::IMemoryView& LiveMemoryView() noexcept;
 
 class Machine
 {

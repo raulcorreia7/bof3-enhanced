@@ -4,8 +4,7 @@
 #include "engine/localization.h"
 #include "features/mods/mod_catalog.h"
 #include "features/mods/mod_manager.h"
-#include <SDL3/SDL_locale.h>
-#include <SDL3/SDL_stdinc.h>
+#include "platform/api/host_os.h"
 
 #include <algorithm>
 #include <array>
@@ -33,9 +32,9 @@ int FindPack(const std::vector<ModPack>& packs, std::string_view id)
     return it == packs.end() ? kAutomatic : kFirstLanguage + static_cast<int>(it - packs.begin());
 }
 
-int MatchLocale(const std::vector<ModPack>& packs, const SDL_Locale& locale)
+int MatchLocale(const std::vector<ModPack>& packs, const platform::LocaleInfo& locale)
 {
-    if (locale.language == nullptr)
+    if (locale.language.empty())
     {
         return kAutomatic;
     }
@@ -45,7 +44,7 @@ int MatchLocale(const std::vector<ModPack>& packs, const SDL_Locale& locale)
         return kEnglish;
     }
     prefix += '-';
-    std::string region = locale.country ? core::LowerAscii(locale.country) : std::string{};
+    std::string region = core::LowerAscii(locale.country);
     if (prefix == "locale-zh-" && (region == "hk" || region == "mo"))
     {
         region = "tw";
@@ -63,12 +62,10 @@ int MatchLocale(const std::vector<ModPack>& packs, const SDL_Locale& locale)
 
 int SystemLanguage(const std::vector<ModPack>& packs)
 {
-    int count = 0;
-    const std::unique_ptr<SDL_Locale*, decltype(&SDL_free)> locales(SDL_GetPreferredLocales(&count),
-                                                                    &SDL_free);
-    for (int i = 0; locales && i < count; ++i)
+    const auto locales = platform::HostOs().PreferredLocales();
+    for (const auto& locale : locales)
     {
-        const int match = MatchLocale(packs, *locales.get()[i]);
+        const int match = MatchLocale(packs, locale);
         if (match != kAutomatic)
         {
             return match;

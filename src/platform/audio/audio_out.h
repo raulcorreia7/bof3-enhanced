@@ -16,17 +16,15 @@
 #include <string_view>
 #include <vector>
 
-struct SDL_AudioStream;
-
 namespace platform
 {
 
 struct AudioStreamDeleter
 {
-    void operator()(SDL_AudioStream* stream) const noexcept;
+    void operator()(void* stream) const noexcept;
 };
 
-using UniqueAudioStream = core::UniqueHandle<SDL_AudioStream, AudioStreamDeleter>;
+using UniqueAudioStream = core::UniqueHandle<void, AudioStreamDeleter>;
 
 class ToneFilter
 {
@@ -84,21 +82,21 @@ public:
     [[nodiscard]] psx::AudioStats Stats() const override;
 
     static bool OnAppEventWatch(void* userdata, void* event_ptr);
+    static void OnPullCallback(void* userdata, void* stream, int additional_amount,
+                               int total_amount);
 
 private:
     bool OpenStream();
     bool PrepareSpeedMode(double ff_substeps, int mode);
-    void PullIntoStream(SDL_AudioStream* stream, int additional_amount);
+    void PullIntoStream(void* stream, int additional_amount);
     template <typename Sample, typename PullFn, typename MixFn>
-    void PullTypedIntoStream(SDL_AudioStream* stream, int additional_amount, int frame_bytes,
-                             PullFn pull, MixFn mix_sfx_fn, bool low_pass);
+    void PullTypedIntoStream(void* stream, int additional_amount, int frame_bytes, PullFn pull,
+                             MixFn mix_sfx_fn, bool low_pass);
     void MixUISfxFloat(std::span<float> stereo, bool muted) noexcept;
     void MixUISfxS16(std::span<std::int16_t> stereo, bool muted) noexcept;
     void RecoverForegroundStream();
     void RecoverDefaultDeviceIfLost();
     bool HandleAppEvent(std::uint32_t event_type);
-    static void OnPullCallback(void* userdata, SDL_AudioStream* stream, int additional_amount,
-                               int total_amount);
 
     struct UISfxState
     {

@@ -3,11 +3,11 @@
 #include "base/geometry.h"
 #include "base/log.h"
 #include "internal.h"
+#include "platform/api/handles.h"
 #include "platform/input/pad_input.h"
 #include "platform/input/touch_pad.h"
 #include "platform/video/quad_geometry.h"
 #include "platform/video/shaders/psx_spv.h"
-#include "platform/video/video.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_gpu.h>
 #include <SDL3/SDL_video.h>
@@ -190,9 +190,9 @@ class TouchOverlay final : public IOverlayHooks
 public:
     explicit TouchOverlay(const TouchPadController& pad) noexcept : m_pad(pad) {}
 
-    void OnInit(SDL_Window* window, SDL_GPUDevice* device) override;
-    void OnPrepare(SDL_GPUCommandBuffer* cmd) override;
-    void OnRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass) override;
+    void OnInit(WindowHandle window, GpuDeviceHandle device) override;
+    void OnPrepare(CommandBufferHandle cmd) override;
+    void OnRender(CommandBufferHandle cmd, RenderPassHandle pass) override;
 
     void OnFrame() override {}
 
@@ -252,17 +252,17 @@ void TouchOverlay::EnsureSwapchainPipeline()
     m_pipeline_format = m_pipeline ? fmt : SDL_GPU_TEXTUREFORMAT_INVALID;
 }
 
-void TouchOverlay::OnInit(SDL_Window* window, SDL_GPUDevice* device)
+void TouchOverlay::OnInit(WindowHandle window, GpuDeviceHandle device)
 {
     OnDestroy();
-    m_window = window;
-    m_device = device;
+    m_window = static_cast<SDL_Window*>(window.value);
+    m_device = static_cast<SDL_GPUDevice*>(device.value);
     EnsureSwapchainPipeline();
     const SDL_GPUSamplerCreateInfo sampler{};
-    m_sampler.Reset(device, SDL_CreateGPUSampler(device, &sampler));
-    m_white.Reset(device, platform::gfx::detail::CreateTexture2D(
-                              device, 1U, 1U, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                              SDL_GPU_TEXTUREUSAGE_SAMPLER));
+    m_sampler.Reset(m_device, SDL_CreateGPUSampler(m_device, &sampler));
+    m_white.Reset(m_device, platform::gfx::detail::CreateTexture2D(
+                                m_device, 1U, 1U, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                SDL_GPU_TEXTUREUSAGE_SAMPLER));
 }
 
 bool TouchOverlay::EnsureBuffers(std::uint32_t vertex_bytes, std::uint32_t index_bytes)
@@ -295,8 +295,9 @@ bool TouchOverlay::EnsureBuffers(std::uint32_t vertex_bytes, std::uint32_t index
     return buffers && m_transfer;
 }
 
-void TouchOverlay::OnPrepare(SDL_GPUCommandBuffer* cmd)
+void TouchOverlay::OnPrepare(CommandBufferHandle cmd_handle)
 {
+    auto* cmd = static_cast<SDL_GPUCommandBuffer*>(cmd_handle.value);
     EnsureSwapchainPipeline();
     Build();
     const auto vertex_bytes = static_cast<std::uint32_t>(std::span(m_vertices).size_bytes());
@@ -342,8 +343,10 @@ void TouchOverlay::OnPrepare(SDL_GPUCommandBuffer* cmd)
     SDL_EndGPUCopyPass(copy);
 }
 
-void TouchOverlay::OnRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass)
+void TouchOverlay::OnRender(CommandBufferHandle cmd_handle, RenderPassHandle pass_handle)
 {
+    auto* cmd = static_cast<SDL_GPUCommandBuffer*>(cmd_handle.value);
+    auto* pass = static_cast<SDL_GPURenderPass*>(pass_handle.value);
     int width = 0;
     int height = 0;
     int pixel_width = 0;

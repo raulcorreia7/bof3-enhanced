@@ -6,6 +6,7 @@
 #include "base/math.h"
 #include "base/os.h"
 #include "internal.h"
+#include "platform/api/handles.h"
 #include "platform/input/pad_input.h"
 #include "platform/video/gpu_frame_replay.h"
 #include "platform/video/hdr_color.h"
@@ -1297,7 +1298,8 @@ bool InitGPUDevice(SDL_Window* window, bool headless)
     ActiveGPU().res.init_ok = true;
     if (ActiveGPU().overlay_hooks != nullptr)
     {
-        ActiveGPU().overlay_hooks->OnInit(ActiveGPU().res.window, ActiveGPU().res.device.get());
+        ActiveGPU().overlay_hooks->OnInit(WindowHandle{ActiveGPU().res.window},
+                                          GpuDeviceHandle{ActiveGPU().res.device.get()});
     }
     return true;
 }
@@ -2299,7 +2301,8 @@ void SetOverlayHooks(IOverlayHooks* hooks)
     ActiveGPU().overlay_hooks = hooks;
     if (hooks != nullptr && ActiveGPU().res.device)
     {
-        hooks->OnInit(ActiveGPU().res.window, ActiveGPU().res.device.get());
+        hooks->OnInit(WindowHandle{ActiveGPU().res.window},
+                      GpuDeviceHandle{ActiveGPU().res.device.get()});
     }
 }
 

@@ -7,8 +7,6 @@ files:
   - "src/ui/toolkit/**"
   - "src/engine/localization.cpp"
   - "src/engine/localization.h"
-  - "src/engine/utf8.cpp"
-  - "src/engine/utf8.h"
 ignores:
   - "src/ui/toolkit/canvas.h"
   - "src/ui/toolkit/canvas.cpp"

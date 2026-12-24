@@ -18,6 +18,7 @@
 #include "overlay_ui_test_common.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
+#include "platform/window/sdl_convert.h"
 #include "runtime/dev_room.h"
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
@@ -549,7 +550,7 @@ void CheckRewindBarPointerInput()
     down.button.button = SDL_BUTTON_LEFT;
     down.button.x = track_left_x;
     down.button.y = track_y;
-    gui.backend->ProcessEvent(down);
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(down)));
 
     const RewindBarViewData suppressed = DrawRewindPass(gui, frame, bindings, false);
     CHECK(!suppressed.changed && suppressed.cursor == 10U);
@@ -561,7 +562,7 @@ void CheckRewindBarPointerInput()
     up.button.button = SDL_BUTTON_LEFT;
     up.button.x = track_left_x;
     up.button.y = track_y;
-    gui.backend->ProcessEvent(up);
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(up)));
     gui.Begin({1280.0F, 720.0F});
     gui.End();
 
@@ -571,12 +572,12 @@ void CheckRewindBarPointerInput()
     wheel.wheel.mouse_x = rewind_rect.x0 + 40.0F;
     wheel.wheel.mouse_y = rewind_rect.y0 + 10.0F;
     wheel.wheel.y = -1.0F;
-    gui.backend->ProcessEvent(wheel);
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(wheel)));
     const RewindBarViewData back = DrawRewindPass(gui, frame, bindings, true);
     CHECK(back.changed && back.cursor == 9U);
 
     wheel.wheel.y = 1.0F;
-    gui.backend->ProcessEvent(wheel);
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(wheel)));
     const RewindBarViewData fwd = DrawRewindPass(gui, frame, bindings, true);
     CHECK(fwd.changed && fwd.cursor == 11U);
 }
@@ -1058,11 +1059,12 @@ void TestRebindKeys()
     const auto press =
         [](SDL_Scancode scancode, SDL_Keymod mod = SDL_KMOD_NONE, bool repeat = false)
     {
-        SDL_KeyboardEvent key{};
-        key.scancode = scancode;
-        key.mod = mod;
-        key.repeat = repeat;
-        return ui::detail::ToRebindKey(key);
+        SDL_Event ev{};
+        ev.type = SDL_EVENT_KEY_DOWN;
+        ev.key.scancode = scancode;
+        ev.key.mod = mod;
+        ev.key.repeat = repeat;
+        return ui::detail::ToRebindKey(platform::detail::TranslateEvent(&(ev)).key);
     };
     const auto index = static_cast<std::size_t>(InputAction::Count) - 1;
     Keybindings bindings;
@@ -2109,7 +2111,7 @@ void SendMouseMotion(ui::Backend* backend, ui::Vec2 pos)
     event.type = SDL_EVENT_MOUSE_MOTION;
     event.motion.x = pos.x;
     event.motion.y = pos.y;
-    backend->ProcessEvent(event);
+    backend->ProcessEvent(platform::detail::TranslateEvent(&(event)));
 }
 
 void SendMouseClick(ui::Backend* backend, ui::Vec2 pos)
@@ -2119,10 +2121,10 @@ void SendMouseClick(ui::Backend* backend, ui::Vec2 pos)
     down.button.button = SDL_BUTTON_LEFT;
     down.button.x = pos.x;
     down.button.y = pos.y;
-    backend->ProcessEvent(down);
+    backend->ProcessEvent(platform::detail::TranslateEvent(&(down)));
     SDL_Event up = down;
     up.type = SDL_EVENT_MOUSE_BUTTON_UP;
-    backend->ProcessEvent(up);
+    backend->ProcessEvent(platform::detail::TranslateEvent(&(up)));
 }
 
 ui::Vec2 RectCenter(const ui::Rect& rect)

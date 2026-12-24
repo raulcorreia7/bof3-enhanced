@@ -14,6 +14,7 @@
 #include "features/registry.h"
 #include "overlay_ui_test_common.h"
 #include "platform/input/touch_pad.h"
+#include "platform/window/sdl_convert.h"
 #include "runtime/dev_room.h"
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
@@ -859,23 +860,23 @@ void CheckKeyRepeatFiltering()
          {SDLK_RETURN, SDLK_ESCAPE, SDLK_TAB, SDLK_UP, SDLK_DOWN, SDLK_PAGEUP, SDLK_PAGEDOWN})
     {
         key.key.key = code;
-        ui::CaptureTextInputEvent(key, event);
+        ui::CaptureTextInputEvent(platform::detail::TranslateEvent(&(key)), event);
     }
     CHECK(!event.enter && !event.escape && !event.tab && !event.up && !event.down &&
           !event.page_up && !event.page_down);
     key.key.key = SDLK_BACKSPACE;
-    ui::CaptureTextInputEvent(key, event);
+    ui::CaptureTextInputEvent(platform::detail::TranslateEvent(&(key)), event);
     CHECK(event.backspace);
 
     ui::TextInputEvent pressed{};
     key.key.repeat = false;
     key.key.key = SDLK_RETURN;
-    ui::CaptureTextInputEvent(key, pressed);
+    ui::CaptureTextInputEvent(platform::detail::TranslateEvent(&(key)), pressed);
     CHECK(pressed.enter);
     SDL_Event text{};
     text.type = SDL_EVENT_TEXT_INPUT;
     text.text.text = "abc";
-    ui::CaptureTextInputEvent(text, pressed);
+    ui::CaptureTextInputEvent(platform::detail::TranslateEvent(&(text)), pressed);
     CHECK(pressed.text == "abc");
 }
 
@@ -1202,8 +1203,8 @@ void QueueLeftClick(ui::Backend& backend, ui::Vec2 size, ui::Vec2 pos)
     down.button.y = pos.y;
     SDL_Event up = down;
     up.type = SDL_EVENT_MOUSE_BUTTON_UP;
-    backend.ProcessEvent(down);
-    backend.ProcessEvent(up);
+    backend.ProcessEvent(platform::detail::TranslateEvent(&(down)));
+    backend.ProcessEvent(platform::detail::TranslateEvent(&(up)));
     backend.BeginFrame(size);
 }
 
@@ -1368,25 +1369,29 @@ void TestTouchBackendTapDragAndCancel()
     synth_down.button.y = 360.0F;
     SDL_Event synth_up = synth_down;
     synth_up.type = SDL_EVENT_MOUSE_BUTTON_UP;
-    gui.backend->ProcessEvent(fdown);
-    gui.backend->ProcessEvent(synth_down);
-    gui.backend->ProcessEvent(synth_up);
-    gui.backend->ProcessEvent(fup);
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(fdown)));
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(synth_down)));
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(synth_up)));
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(fup)));
     gui.backend->BeginFrame(screen);
     CHECK(gui.backend->Input().mouse_left_clicked);
     gui.backend->EndFrame();
 
-    gui.backend->ProcessEvent(MakeFingerEvent(SDL_EVENT_FINGER_DOWN, 99U, 0.5F, 0.6F));
-    gui.backend->ProcessEvent(MakeFingerEvent(SDL_EVENT_FINGER_MOTION, 99U, 0.5F, 0.45F));
-    gui.backend->ProcessEvent(MakeFingerEvent(SDL_EVENT_FINGER_UP, 99U, 0.5F, 0.45F));
+    const SDL_Event f_drag_down = MakeFingerEvent(SDL_EVENT_FINGER_DOWN, 99U, 0.5F, 0.6F);
+    const SDL_Event f_drag_move = MakeFingerEvent(SDL_EVENT_FINGER_MOTION, 99U, 0.5F, 0.45F);
+    const SDL_Event f_drag_up = MakeFingerEvent(SDL_EVENT_FINGER_UP, 99U, 0.5F, 0.45F);
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&f_drag_down));
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&f_drag_move));
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&f_drag_up));
     gui.backend->BeginFrame(screen);
     CHECK(!gui.backend->Input().mouse_left_clicked);
     CHECK(gui.backend->Input().mouse_wheel < -1.0F);
     gui.backend->EndFrame();
 
-    gui.backend->ProcessEvent(fdown);
-    gui.backend->ProcessEvent(MakeFingerEvent(SDL_EVENT_FINGER_CANCELED, 42U, 0.5F, 0.5F));
-    gui.backend->ProcessEvent(fup);
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(fdown)));
+    const SDL_Event f_cancel = MakeFingerEvent(SDL_EVENT_FINGER_CANCELED, 42U, 0.5F, 0.5F);
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&f_cancel));
+    gui.backend->ProcessEvent(platform::detail::TranslateEvent(&(fup)));
     gui.backend->BeginFrame(screen);
     CHECK(!gui.backend->Input().mouse_left_clicked);
     gui.backend->EndFrame();
@@ -2214,7 +2219,8 @@ void CheckUpdatePromptInteractions(OverlayState& ov, const ui::Vec2& size, const
     SDL_Event key_ev{};
     key_ev.type = SDL_EVENT_KEY_DOWN;
     key_ev.key.key = SDLK_RETURN;
-    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, key_ev) && ov.update_prompt.IsVisible());
+    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, platform::detail::TranslateEvent(&(key_ev))) &&
+          ov.update_prompt.IsVisible());
     const auto& later_rect = ov.update_prompt.button_rects[3];
     const float bx = (later_rect.x0 + later_rect.x1) * 0.5F;
     const float by = (later_rect.y0 + later_rect.y1) * 0.5F;
@@ -2223,21 +2229,21 @@ void CheckUpdatePromptInteractions(OverlayState& ov, const ui::Vec2& size, const
     mouse_ev.button.button = SDL_BUTTON_RIGHT;
     mouse_ev.button.x = bx;
     mouse_ev.button.y = by;
-    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, mouse_ev));
+    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, platform::detail::TranslateEvent(&(mouse_ev))));
     mouse_ev.button.button = SDL_BUTTON_LEFT;
     mouse_ev.button.which = SDL_TOUCH_MOUSEID;
-    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, mouse_ev));
+    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, platform::detail::TranslateEvent(&(mouse_ev))));
     SDL_Event touch_ev{};
     touch_ev.type = SDL_EVENT_FINGER_DOWN;
     touch_ev.tfinger.fingerID = 7;
     touch_ev.tfinger.x = 0.05F;
     touch_ev.tfinger.y = 0.05F;
-    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, touch_ev));
+    CHECK(!ui::detail::HandleUpdatePromptEvent(ov, platform::detail::TranslateEvent(&(touch_ev))));
     touch_ev.tfinger.x = bx / size.x;
     touch_ev.tfinger.y = by / size.y;
-    CHECK(ui::detail::HandleUpdatePromptEvent(ov, touch_ev));
+    CHECK(ui::detail::HandleUpdatePromptEvent(ov, platform::detail::TranslateEvent(&(touch_ev))));
     touch_ev.type = SDL_EVENT_FINGER_UP;
-    CHECK(ui::detail::HandleUpdatePromptEvent(ov, touch_ev));
+    CHECK(ui::detail::HandleUpdatePromptEvent(ov, platform::detail::TranslateEvent(&(touch_ev))));
     CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Dismissed);
 }
 
@@ -2270,9 +2276,10 @@ void CheckUpdatePromptFocusAndSuppress(OverlayState& ov)
     SDL_Event key_ev{};
     key_ev.type = SDL_EVENT_KEY_DOWN;
     key_ev.key.key = SDLK_RIGHT;
-    CHECK(ui::detail::HandleUpdatePromptEvent(ov, key_ev) && ov.update_prompt.focused == 1);
+    CHECK(ui::detail::HandleUpdatePromptEvent(ov, platform::detail::TranslateEvent(&(key_ev))) &&
+          ov.update_prompt.focused == 1);
     key_ev.key.key = SDLK_ESCAPE;
-    CHECK(ui::detail::HandleUpdatePromptEvent(ov, key_ev));
+    CHECK(ui::detail::HandleUpdatePromptEvent(ov, platform::detail::TranslateEvent(&(key_ev))));
     CHECK(ov.update_prompt.phase == ui::detail::UpdateBannerPhase::Dismissed &&
           !ov.update_prompt.IsVisible() &&
           ui::detail::ResolveOverlayFocusOwner(ov) != runtime::OverlayFocusOwner::UpdateBanner);

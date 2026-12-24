@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/clock.h"
+#include "platform/api/handles.h"
 
 #include <array>
 #include <chrono>
@@ -13,8 +14,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-
-struct SDL_Window;
 
 namespace platform
 {
@@ -97,7 +96,7 @@ void ShowHostInfoDialog(std::string_view title, std::string_view message);
 void ShutdownHostPlatform();
 
 [[nodiscard]] bool IsHeadlessMode() noexcept;
-[[nodiscard]] SDL_Window* HostWindow() noexcept;
+[[nodiscard]] WindowHandle HostWindowHandle() noexcept;
 
 struct SafeFraction
 {

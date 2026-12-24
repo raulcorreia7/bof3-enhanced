@@ -21,10 +21,13 @@
 #include "engine/settings/video_settings.h"
 #include "features/registry.h"
 #include "features/rewind/rewind.h"
+#include "platform/api/events.h"
+#include "platform/api/handles.h"
+#include "platform/api/host_os.h"
+#include "platform/api/host_video.h"
 #include "platform/input/touch_pad.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
-#include "platform/window/host_events.h"
 #include "runtime/game.h"
 #include "runtime/gameplay.h"
 #include "runtime/machine.h"
@@ -36,6 +39,7 @@
 #include "ui/screens/menu.h"
 #include "ui/screens/pocket_guide.h"
 #include "ui/screens/settings_internal.h"
+#include "ui/screens/text_layer.h"
 #include "ui/screens/update_prompt.h"
 #include "ui/screens/views.h"
 #include "ui/screens/widescreen_gap.h"
@@ -44,14 +48,7 @@
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/nav_input.h"
 #include "ui/toolkit/prompts.h"
-#include "ui/toolkit/text_layer.h"
 #include "ui/toolkit/theme.h"
-#include <SDL3/SDL_events.h>
-#include <SDL3/SDL_gpu.h>
-#include <SDL3/SDL_keyboard.h>
-#include <SDL3/SDL_stdinc.h>
-#include <SDL3/SDL_timer.h>
-#include <SDL3/SDL_video.h>
 
 #include <algorithm>
 #include <array>
@@ -281,13 +278,13 @@ bool NeedsOverlayUI(const OverlayState& ov) noexcept
              (!ui::detail::AssistsLocked(ov) && st->cheats.desert_compass) || st->flash_reduction));
 }
 
-SDL_GPUTextureFormat QuerySwapchainFormat(const OverlayState& ov) noexcept
+platform::TextureFormat QuerySwapchainFormat(const OverlayState& ov) noexcept
 {
-    if (ov.device == nullptr || ov.window == nullptr)
+    if (!ov.device || !ov.window)
     {
-        return SDL_GPU_TEXTUREFORMAT_INVALID;
+        return platform::kTextureFormatInvalid;
     }
-    return SDL_GetGPUSwapchainTextureFormat(ov.device, ov.window);
+    return platform::HostOs().SwapchainTextureFormat(ov.device, ov.window);
 }
 
 bool EnsureOverlayBackend(OverlayState& ov)
@@ -296,11 +293,11 @@ bool EnsureOverlayBackend(OverlayState& ov)
     {
         return true;
     }
-    if (ov.device == nullptr)
+    if (!ov.device)
     {
         return false;
     }
-    if (const auto fmt = QuerySwapchainFormat(ov); fmt != SDL_GPU_TEXTUREFORMAT_INVALID)
+    if (const auto fmt = QuerySwapchainFormat(ov); fmt != platform::kTextureFormatInvalid)
     {
         ov.target_format = fmt;
     }
@@ -342,60 +339,61 @@ void RefreshText(OverlayState& ov)
     game->connect_text(ov.cfg.disc, game->catalog, ov.text_layer.get());
 }
 
-void OnGPUInit(OverlayState& ov, SDL_Window* window, SDL_GPUDevice* device)
+void OnGPUInit(OverlayState& ov, platform::WindowHandle window, platform::GpuDeviceHandle device)
 {
-    if (device == nullptr)
+    if (!device)
     {
         return;
     }
     ov.window = window;
     ov.device = device;
-    const auto fmt = QuerySwapchainFormat(ov);
-    ov.target_format =
-        fmt == SDL_GPU_TEXTUREFORMAT_INVALID ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : fmt;
-    if (window != nullptr && ov.cfg.settings != nullptr && ov.cfg.settings->window_width > 0U &&
+    ov.target_format = QuerySwapchainFormat(ov);
+    if (window && ov.cfg.settings != nullptr && ov.cfg.settings->window_width > 0U &&
         ov.cfg.settings->window_height > 0U && !platform::IsFullscreen())
     {
-        SDL_SetWindowSize(window, static_cast<int>(ov.cfg.settings->window_width),
-                          static_cast<int>(ov.cfg.settings->window_height));
+        platform::HostOs().SetWindowSize(window, static_cast<int>(ov.cfg.settings->window_width),
+                                         static_cast<int>(ov.cfg.settings->window_height));
     }
     ui::detail::ApplyOverlayRuntimeSettings(ov);
 }
 
-void HandleWindowFocusOrScale(OverlayState& ov, const SDL_Event& event)
+void HandleWindowFocusOrScale(OverlayState& ov, const platform::HostEvent& event)
 {
-    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST)
+    if (event.type == platform::HostEventType::WindowFocusLost)
     {
         ov.window_focused = false;
         ov.focus_paused = ov.cfg.settings != nullptr && ov.cfg.settings->pause_on_focus_loss;
         ui::detail::SyncEffectiveAudio(ov);
     }
-    else if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED)
+    else if (event.type == platform::HostEventType::WindowFocusGained)
     {
         ov.window_focused = true;
         ov.focus_paused = false;
         ui::detail::SyncEffectiveAudio(ov);
     }
-    else if (event.type == SDL_EVENT_WINDOW_RESIZED && ov.cfg.settings != nullptr &&
-             !platform::IsFullscreen() && event.window.data1 > 0 && event.window.data2 > 0)
+    else if (event.type == platform::HostEventType::WindowResized && ov.cfg.settings != nullptr &&
+             !platform::IsFullscreen() && event.data1 > 0 && event.data2 > 0)
     {
-        ov.cfg.settings->window_width = static_cast<unsigned>(event.window.data1);
-        ov.cfg.settings->window_height = static_cast<unsigned>(event.window.data2);
+        ov.cfg.settings->window_width = static_cast<unsigned>(event.data1);
+        ov.cfg.settings->window_height = static_cast<unsigned>(event.data2);
         ui::detail::SaveCurrentSettings(ov);
     }
 }
 
-bool IsInteractiveInputEvent(Uint32 type) noexcept
+bool IsInteractiveInputEvent(platform::HostEventType type) noexcept
 {
-    return type == SDL_EVENT_KEY_DOWN || type == SDL_EVENT_KEY_UP || type == SDL_EVENT_TEXT_INPUT ||
-           type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || type == SDL_EVENT_GAMEPAD_BUTTON_UP ||
-           type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    return type == platform::HostEventType::KeyDown || type == platform::HostEventType::KeyUp ||
+           type == platform::HostEventType::TextInput ||
+           type == platform::HostEventType::GamepadButtonDown ||
+           type == platform::HostEventType::GamepadButtonUp ||
+           type == platform::HostEventType::GamepadAxisMotion;
 }
 
-bool HandleConsoleToggleKey(OverlayState& ov, const SDL_Event& event)
+bool HandleConsoleToggleKey(OverlayState& ov, const platform::HostEvent& event)
 {
-    if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat || event.key.key != SDLK_GRAVE ||
-        ov.cfg.settings == nullptr || !ov.cfg.settings->developer_mode)
+    if (event.type != platform::HostEventType::KeyDown || event.key.repeat ||
+        event.key.key != platform::KeyCode::Grave || ov.cfg.settings == nullptr ||
+        !ov.cfg.settings->developer_mode)
     {
         return false;
     }
@@ -410,14 +408,17 @@ bool HandleConsoleToggleKey(OverlayState& ov, const SDL_Event& event)
     return true;
 }
 
-bool HandleDevRoomQuickJumpKey(OverlayState& ov, const SDL_Event& event)
+bool HandleDevRoomQuickJumpKey(OverlayState& ov, const platform::HostEvent& event)
 {
-    if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat || ov.mode != OverlayMode::Hidden ||
-        ov.cfg.game == nullptr || ov.cfg.settings == nullptr || !ov.cfg.settings->developer_mode)
+    if (event.type != platform::HostEventType::KeyDown || event.key.repeat ||
+        ov.mode != OverlayMode::Hidden || ov.cfg.game == nullptr || ov.cfg.settings == nullptr ||
+        !ov.cfg.settings->developer_mode)
     {
         return false;
     }
-    if ((event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0U)
+    if (platform::HasKeyMod(event.key.mod, platform::KeyMod::Ctrl) ||
+        platform::HasKeyMod(event.key.mod, platform::KeyMod::Alt) ||
+        platform::HasKeyMod(event.key.mod, platform::KeyMod::Gui))
     {
         return false;
     }
@@ -427,15 +428,16 @@ bool HandleDevRoomQuickJumpKey(OverlayState& ov, const SDL_Event& event)
         return false;
     }
     const runtime::DevRoom& svc = ov.cfg.game->dev_room;
-    if (event.key.key == SDLK_R && svc.exit_world_room != nullptr)
+    if (event.key.key == platform::KeyCode::R && svc.exit_world_room != nullptr)
     {
         (void)svc.exit_world_room();
         return true;
     }
-    if (event.key.key >= SDLK_1 && event.key.key <= SDLK_9 && svc.hall_station != nullptr &&
+    if (event.key.raw_key >= static_cast<std::uint32_t>('1') &&
+        event.key.raw_key <= static_cast<std::uint32_t>('9') && svc.hall_station != nullptr &&
         svc.warp_area_at != nullptr && svc.diagnostics != nullptr)
     {
-        const int idx = static_cast<int>(event.key.key - SDLK_1);
+        const int idx = static_cast<int>(event.key.raw_key - static_cast<std::uint32_t>('1'));
         runtime::DevRoomWorldStation st{};
         runtime::DevRoomDiagnostics diag{};
         if (svc.hall_station(idx, st) && svc.diagnostics(diag))
@@ -447,19 +449,19 @@ bool HandleDevRoomQuickJumpKey(OverlayState& ov, const SDL_Event& event)
     return false;
 }
 
-bool HandleDevHUDToggleKey(OverlayState& ov, const SDL_Event& event)
+bool HandleDevHUDToggleKey(OverlayState& ov, const platform::HostEvent& event)
 {
-    if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat || ov.cfg.settings == nullptr ||
-        !ov.cfg.settings->developer_mode)
+    if (event.type != platform::HostEventType::KeyDown || event.key.repeat ||
+        ov.cfg.settings == nullptr || !ov.cfg.settings->developer_mode)
     {
         return false;
     }
-    if (event.key.key == SDLK_F10)
+    if (event.key.key == platform::KeyCode::F10)
     {
         ov.dev_hud.profiler_visible = !ov.dev_hud.profiler_visible;
         return true;
     }
-    if (event.key.key == SDLK_F11)
+    if (event.key.key == platform::KeyCode::F11)
     {
         ov.dev_hud.inspector_visible = !ov.dev_hud.inspector_visible;
         return true;
@@ -467,10 +469,11 @@ bool HandleDevHUDToggleKey(OverlayState& ov, const SDL_Event& event)
     return false;
 }
 
-bool HandleDevRoomToggleKey(OverlayState& ov, const SDL_Event& event)
+bool HandleDevRoomToggleKey(OverlayState& ov, const platform::HostEvent& event)
 {
-    if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat || event.key.key != SDLK_F9 ||
-        ov.cfg.settings == nullptr || !ov.cfg.settings->developer_mode)
+    if (event.type != platform::HostEventType::KeyDown || event.key.repeat ||
+        event.key.key != platform::KeyCode::F9 || ov.cfg.settings == nullptr ||
+        !ov.cfg.settings->developer_mode)
     {
         return false;
     }
@@ -485,46 +488,49 @@ bool HandleDevRoomToggleKey(OverlayState& ov, const SDL_Event& event)
     return true;
 }
 
-void UpdateLastInputDevice(OverlayState& ov, const SDL_Event& event) noexcept
+void UpdateLastInputDevice(OverlayState& ov, const platform::HostEvent& event) noexcept
 {
     constexpr int kAxisThreshold =
-        static_cast<int>(SDL_JOYSTICK_AXIS_MAX * ui::kUIStickReleaseDeadzone);
+        static_cast<int>(platform::kJoystickAxisMax * ui::kUIStickReleaseDeadzone);
     const auto type = event.type;
-    if (type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
-        (type == SDL_EVENT_GAMEPAD_AXIS_MOTION && std::abs(event.gaxis.value) > kAxisThreshold))
+    if (type == platform::HostEventType::GamepadButtonDown ||
+        (type == platform::HostEventType::GamepadAxisMotion &&
+         std::abs(event.gamepad.value) > kAxisThreshold))
     {
         ov.last_input_gamepad = true;
     }
-    else if (type == SDL_EVENT_KEY_DOWN || type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+    else if (type == platform::HostEventType::KeyDown ||
+             type == platform::HostEventType::MouseButtonDown)
     {
         ov.last_input_gamepad = false;
     }
 }
 
-bool IsModifierScancode(SDL_Scancode sc)
+bool IsModifierScancode(platform::ScanCode sc)
 {
-    return sc == SDL_SCANCODE_LCTRL || sc == SDL_SCANCODE_RCTRL || sc == SDL_SCANCODE_LALT ||
-           sc == SDL_SCANCODE_RALT || sc == SDL_SCANCODE_LSHIFT || sc == SDL_SCANCODE_RSHIFT ||
-           sc == SDL_SCANCODE_LGUI || sc == SDL_SCANCODE_RGUI;
+    return sc == platform::ScanCode::LeftCtrl || sc == platform::ScanCode::RightCtrl ||
+           sc == platform::ScanCode::LeftAlt || sc == platform::ScanCode::RightAlt ||
+           sc == platform::ScanCode::LeftShift || sc == platform::ScanCode::RightShift ||
+           sc == platform::ScanCode::LeftGui || sc == platform::ScanCode::RightGui;
 }
 
-std::string FormatKeyChord(const SDL_KeyboardEvent& key)
+std::string FormatKeyChord(const platform::KeyEventData& key)
 {
     std::string out;
-    if ((key.mod & SDL_KMOD_CTRL) != 0U)
+    if (platform::HasKeyMod(key.mod, platform::KeyMod::Ctrl))
     {
         out += "Ctrl+";
     }
-    if ((key.mod & SDL_KMOD_ALT) != 0U)
+    if (platform::HasKeyMod(key.mod, platform::KeyMod::Alt))
     {
         out += "Alt+";
     }
-    if ((key.mod & SDL_KMOD_SHIFT) != 0U)
+    if (platform::HasKeyMod(key.mod, platform::KeyMod::Shift))
     {
         out += "Shift+";
     }
-    const char* name = SDL_GetScancodeName(key.scancode);
-    if (name == nullptr || name[0] == '\0')
+    const std::string name = platform::HostOs().ScanCodeName(key.raw_scancode);
+    if (name.empty())
     {
         return {};
     }
@@ -532,7 +538,7 @@ std::string FormatKeyChord(const SDL_KeyboardEvent& key)
     return out;
 }
 
-void OnSDLEvent(OverlayState& ov, const SDL_Event& event)
+void OnSDLEvent(OverlayState& ov, const platform::HostEvent& event)
 {
     HandleWindowFocusOrScale(ov, event);
     UpdateLastInputDevice(ov, event);
@@ -543,7 +549,7 @@ void OnSDLEvent(OverlayState& ov, const SDL_Event& event)
     }
     if (ov.rebind.active)
     {
-        if (event.type == SDL_EVENT_KEY_DOWN &&
+        if (event.type == platform::HostEventType::KeyDown &&
             ov.rebind.HandleKeyDown(ui::detail::ToRebindKey(event.key), ov.bindings))
         {
             ui::detail::SaveCurrentKeybindings(ov);
@@ -556,14 +562,16 @@ void OnSDLEvent(OverlayState& ov, const SDL_Event& event)
     }
     if (HandleConsoleToggleKey(ov, event) || HandleDevRoomToggleKey(ov, event) ||
         HandleDevHUDToggleKey(ov, event) || ui::detail::HandleDevRoomNpcDialogEvent(ov, event) ||
-        HandleDevRoomQuickJumpKey(ov, event) || event.type == SDL_EVENT_GAMEPAD_ADDED ||
-        event.type == SDL_EVENT_GAMEPAD_REMOVED)
+        HandleDevRoomQuickJumpKey(ov, event) ||
+        event.type == platform::HostEventType::GamepadAdded ||
+        event.type == platform::HostEventType::GamepadRemoved)
     {
         return;
     }
     if (ov.IsGpuReady() && ov.active_backend != nullptr &&
-        (!IsInteractiveInputEvent(event.type) || event.type == SDL_EVENT_KEY_UP ||
-         event.type == SDL_EVENT_MOUSE_BUTTON_UP || ui::detail::IsInteractiveMode(ov.mode)))
+        (!IsInteractiveInputEvent(event.type) || event.type == platform::HostEventType::KeyUp ||
+         event.type == platform::HostEventType::MouseButtonUp ||
+         ui::detail::IsInteractiveMode(ov.mode)))
     {
         ov.active_backend->ProcessEvent(event);
     }
@@ -1164,17 +1172,14 @@ ui::NavMask CoarseNavMask(ui::NavMask held)
 
 ui::NavSample SampleHeldNav(OverlayState& ov)
 {
-    int count = 0;
-    const bool* keys = SDL_GetKeyboardState(&count);
-    const std::span<const bool> key_state(
-        keys, keys != nullptr && count > 0 ? static_cast<std::size_t>(count) : 0U);
+    const auto key_state = platform::HostOs().KeyboardState();
     ui::NavSample held = ov.nav_sampler.Sample(ui::detail::ActivePadState(ov), key_state);
-    const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0U;
+    const bool shift =
+        platform::HasKeyMod(platform::HostOs().CurrentKeyMod(), platform::KeyMod::Shift);
     const bool tab_nav_mode =
         ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::DevRoom ||
         (ov.mode == OverlayMode::PocketGuide && !ov.pocket_guide.search_active);
-    if (tab_nav_mode && key_state.size() > static_cast<std::size_t>(SDL_SCANCODE_TAB) &&
-        key_state[SDL_SCANCODE_TAB])
+    if (tab_nav_mode && platform::HostOs().IsKeyDown(platform::ScanCode::Tab))
     {
         const auto direction = shift ? ui::NavKey::TabPrev : ui::NavKey::TabNext;
         held.digital = static_cast<ui::NavMask>(held.digital | ui::Bit(direction));
@@ -1192,7 +1197,8 @@ void HandleOverlayHotkeys(OverlayState& ov, RouterOutput router)
     // Escape also defaults to the menu toggle. Let navigation unwind one level.
     constexpr ActionMask kMenu = ActionBit(InputAction::Menu);
     if ((ov.mode == OverlayMode::MainMenu || ov.mode == OverlayMode::PocketGuide) &&
-        (router.shell_triggers & kMenu) != 0U && SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_ESCAPE])
+        (router.shell_triggers & kMenu) != 0U &&
+        platform::HostOs().IsKeyDown(platform::ScanCode::Escape))
     {
         router.shell_triggers &= ~kMenu;
     }
@@ -1344,11 +1350,11 @@ void ConsumePendingOpenMenu(OverlayState& ov)
 
 void OnOverlayFrame(OverlayState& ov)
 {
-    if (ov.device == nullptr)
+    if (!ov.device)
     {
         return;
     }
-    const std::uint64_t now_ns = SDL_GetTicksNS();
+    const std::uint64_t now_ns = platform::HostOs().TicksNs();
     const float dt = ov.last_tick_ns == 0U
                          ? kDefaultFrameDtSec
                          : core::Clamp(static_cast<float>(now_ns - ov.last_tick_ns) * kNsToSec,
@@ -1409,17 +1415,17 @@ class COverlayBridge final : public platform::IOverlayHooks, public platform::IE
 public:
     explicit COverlayBridge(OverlayState& ov) noexcept : m_ov(ov) {}
 
-    void OnInit(SDL_Window* window, SDL_GPUDevice* device) override
+    void OnInit(platform::WindowHandle window, platform::GpuDeviceHandle device) override
     {
         OnGPUInit(m_ov, window, device);
     }
 
-    void OnPrepare(SDL_GPUCommandBuffer* cmd) override
+    void OnPrepare(platform::CommandBufferHandle cmd) override
     {
         if (m_ov.IsGpuReady() && m_ov.active_backend != nullptr)
         {
             if (const auto fmt = QuerySwapchainFormat(m_ov);
-                fmt != SDL_GPU_TEXTUREFORMAT_INVALID && fmt != m_ov.target_format)
+                fmt != platform::kTextureFormatInvalid && fmt != m_ov.target_format)
             {
                 if (m_ov.active_backend->EnsureSwapchainFormat(fmt))
                 {
@@ -1436,7 +1442,7 @@ public:
                m_ov.active_backend->HasGPUDrawCommands();
     }
 
-    void OnRender(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass) override
+    void OnRender(platform::CommandBufferHandle cmd, platform::RenderPassHandle pass) override
     {
         if (m_ov.IsGpuReady() && m_ov.active_backend != nullptr)
         {
@@ -1449,11 +1455,11 @@ public:
     void OnDestroy() override
     {
         ReleaseGPUResources(m_ov);
-        m_ov.window = nullptr;
-        m_ov.device = nullptr;
+        m_ov.window = {};
+        m_ov.device = {};
     }
 
-    void OnEvent(const SDL_Event& event) override { OnSDLEvent(m_ov, event); }
+    void OnEvent(const platform::HostEvent& event) override { OnSDLEvent(m_ov, event); }
 
 private:
     OverlayState& m_ov;
@@ -1465,17 +1471,17 @@ namespace ui::detail
 {
 using namespace runtime;
 
-RebindKey ToRebindKey(const SDL_KeyboardEvent& key)
+RebindKey ToRebindKey(const platform::KeyEventData& key)
 {
     if (key.repeat)
     {
         return {};
     }
-    if (key.scancode == SDL_SCANCODE_ESCAPE)
+    if (key.scancode == platform::ScanCode::Escape)
     {
         return {.kind = RebindKind::Cancel};
     }
-    if (key.scancode == SDL_SCANCODE_BACKSPACE)
+    if (key.scancode == platform::ScanCode::Backspace)
     {
         return {.kind = RebindKind::Clear};
     }
@@ -1609,7 +1615,7 @@ void SaveCurrentSettings(OverlayState& ov)
         std::vector<std::uint8_t>().swap(ov.rewind_cancel_snap);
     }
     ov.settings_save_dirty = true;
-    ov.settings_save_deadline_ns = SDL_GetTicksNS() + kSettingsDebounceNs;
+    ov.settings_save_deadline_ns = platform::HostOs().TicksNs() + kSettingsDebounceNs;
 }
 
 void ApplyOverlayRuntimeSettings(const OverlayState& ov)
@@ -1981,7 +1987,7 @@ void OverlayController::StepPaused()
 bool OverlayController::ProcessPendingSaveState()
 {
     return m_state && m_state->IsInstalled() && m_state->slot_operation &&
-           ui::detail::ProcessPendingSlot(*m_state, SDL_GetTicksNS());
+           ui::detail::ProcessPendingSlot(*m_state, platform::HostOs().TicksNs());
 }
 
 void OverlayController::StepPendingCardSave()

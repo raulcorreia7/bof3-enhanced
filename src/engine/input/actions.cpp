@@ -4,11 +4,11 @@
 #include "engine/input/host_input.h"
 #include "engine/input/keybindings.h"
 #include "engine/worker.h"
+#include "platform/api/events.h"
 #include "platform/input/input_sdl.h"
 #include "platform/input/pad_input.h"
 #include "platform/input/touch_pad.h"
 #include "platform/window/host.h"
-#include "platform/window/host_events.h"
 
 #include <algorithm>
 #include <array>

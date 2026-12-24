@@ -3,7 +3,7 @@
 #include "engine/localization.h"
 #include "engine/settings/options.h"
 #include "features/mods/mod_manager.h"
-#include "ui/screens/hud_layout.h"
+#include "ui/toolkit/hud_layout.h"
 #include "ui/toolkit/theme.h"
 
 #include <algorithm>

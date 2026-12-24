@@ -1,9 +1,11 @@
 #include "base/log.h"
 #include "base/math.h"
 #include "base/raii.h"
+#include "platform/api/events.h"
+#include "platform/api/handles.h"
+#include "platform/api/ui2d_renderer.h"
 #include "platform/video/shaders/psx_spv.h"
 #include "platform/video/ui2d_sdl3.h"
-#include "platform/window/host_events.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gpu.h>
@@ -23,19 +25,19 @@
 
 namespace platform
 {
-bool ReadPointerButtonEvent(const SDL_Event& event, PointerButtonEvent& out) noexcept
+bool ReadPointerButtonEvent(const HostEvent& event, PointerButtonEvent& out) noexcept
 {
-    if (event.type != SDL_EVENT_MOUSE_BUTTON_DOWN && event.type != SDL_EVENT_MOUSE_BUTTON_UP)
+    if (event.type != HostEventType::MouseButtonDown && event.type != HostEventType::MouseButtonUp)
     {
         return false;
     }
     out = PointerButtonEvent{
-        .is_down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN,
-        .is_up = event.type == SDL_EVENT_MOUSE_BUTTON_UP,
-        .is_left = event.button.button == SDL_BUTTON_LEFT,
-        .is_right = event.button.button == SDL_BUTTON_RIGHT,
-        .x = event.button.x,
-        .y = event.button.y,
+        .is_down = event.type == HostEventType::MouseButtonDown,
+        .is_up = event.type == HostEventType::MouseButtonUp,
+        .is_left = event.pointer.button == kMouseButtonLeft,
+        .is_right = event.pointer.button == kMouseButtonRight,
+        .x = event.pointer.x,
+        .y = event.pointer.y,
     };
     return true;
 }
@@ -302,7 +304,8 @@ struct UI2dBatcher::Impl
         constexpr std::uint8_t kMaxByte = 255U;
         static constexpr std::array<std::uint8_t, kRgbaBytesPerPixel> kWhitePx = {
             kMaxByte, kMaxByte, kMaxByte, kMaxByte};
-        owner.UploadTextureRgba8(cmd, white_tex.Get(), 1, 1, kWhitePx);
+        owner.UploadTextureRgba8(CommandBufferHandle{cmd}, GpuTextureHandle{white_tex.Get()}, 1, 1,
+                                 kWhitePx);
         white_uploaded = true;
     }
 };
@@ -314,9 +317,10 @@ UI2dBatcher::~UI2dBatcher()
     Shutdown();
 }
 
-bool UI2dBatcher::Init(SDL_GPUDevice* device, int color_format)
+bool UI2dBatcher::Init(GpuDeviceHandle device_handle, TextureFormat color_format)
 {
     Shutdown();
+    auto* device = static_cast<SDL_GPUDevice*>(device_handle.value);
     if (device == nullptr)
     {
         return false;
@@ -338,7 +342,7 @@ bool UI2dBatcher::Init(SDL_GPUDevice* device, int color_format)
     m_impl->color_format = m_impl->pipeline ? fmt : SDL_GPU_TEXTUREFORMAT_INVALID;
     m_impl->sampler.Reset(device, CreateSampler(device, SDL_GPU_FILTER_LINEAR));
     m_impl->nearest_sampler.Reset(device, CreateSampler(device, SDL_GPU_FILTER_NEAREST));
-    m_impl->white_tex.Reset(device, CreateRgba8Texture(1, 1));
+    m_impl->white_tex.Reset(device, static_cast<SDL_GPUTexture*>(CreateRgba8Texture(1, 1).value));
     m_impl->white_uploaded = false;
     if (!m_impl->pipeline || !m_impl->sampler || !m_impl->nearest_sampler || !m_impl->white_tex)
     {
@@ -348,7 +352,7 @@ bool UI2dBatcher::Init(SDL_GPUDevice* device, int color_format)
     return true;
 }
 
-bool UI2dBatcher::EnsureSwapchainFormat(int color_format)
+bool UI2dBatcher::EnsureSwapchainFormat(TextureFormat color_format)
 {
     if (!m_impl || m_impl->device == nullptr)
     {
@@ -392,19 +396,20 @@ void UI2dBatcher::Shutdown()
     }
 }
 
-SDL_GPUTexture* UI2dBatcher::CreateRgba8Texture(int width, int height)
+GpuTextureHandle UI2dBatcher::CreateRgba8Texture(int width, int height)
 {
     if (m_impl->device == nullptr || width <= 0 || height <= 0)
     {
-        return nullptr;
+        return {};
     }
-    return platform::gfx::detail::CreateTexture2D(
+    return GpuTextureHandle{platform::gfx::detail::CreateTexture2D(
         m_impl->device, static_cast<unsigned>(width), static_cast<unsigned>(height),
-        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER)};
 }
 
-void UI2dBatcher::ReleaseTexture(SDL_GPUTexture* tex)
+void UI2dBatcher::ReleaseTexture(GpuTextureHandle tex_handle)
 {
+    auto* tex = static_cast<SDL_GPUTexture*>(tex_handle.value);
     if (m_impl->device != nullptr && tex != nullptr)
     {
         SDL_ReleaseGPUTexture(m_impl->device, tex);
@@ -462,10 +467,12 @@ bool ResolveUploadRect(int width, int height, std::span<const std::uint8_t> rgba
 
 } // namespace
 
-void UI2dBatcher::UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* tex, int width,
-                                     int height, std::span<const std::uint8_t> rgba,
+void UI2dBatcher::UploadTextureRgba8(CommandBufferHandle cmd_handle, GpuTextureHandle tex_handle,
+                                     int width, int height, std::span<const std::uint8_t> rgba,
                                      UI2dSubRect region)
 {
+    auto* cmd = static_cast<SDL_GPUCommandBuffer*>(cmd_handle.value);
+    auto* tex = static_cast<SDL_GPUTexture*>(tex_handle.value);
     if (m_impl->device == nullptr || cmd == nullptr || tex == nullptr || width <= 0 || height <= 0)
     {
         return;
@@ -504,9 +511,10 @@ void UI2dBatcher::UploadTextureRgba8(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* 
     }
 }
 
-void UI2dBatcher::Prepare(SDL_GPUCommandBuffer* cmd, std::span<const UI2dVertex> vertices,
+void UI2dBatcher::Prepare(CommandBufferHandle cmd_handle, std::span<const UI2dVertex> vertices,
                           std::span<const std::uint32_t> indices)
 {
+    auto* cmd = static_cast<SDL_GPUCommandBuffer*>(cmd_handle.value);
     if (m_impl->device == nullptr || cmd == nullptr)
     {
         return;
@@ -541,9 +549,12 @@ void UI2dBatcher::Prepare(SDL_GPUCommandBuffer* cmd, std::span<const UI2dVertex>
     }
 }
 
-void UI2dBatcher::Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, float display_w,
-                         float display_h, float fb_w, float fb_h, std::span<const UI2dDrawCmd> cmds)
+void UI2dBatcher::Render(CommandBufferHandle cmd_handle, RenderPassHandle pass_handle,
+                         float display_w, float display_h, float fb_w, float fb_h,
+                         std::span<const UI2dDrawCmd> cmds)
 {
+    auto* cmd = static_cast<SDL_GPUCommandBuffer*>(cmd_handle.value);
+    auto* pass = static_cast<SDL_GPURenderPass*>(pass_handle.value);
     if (!m_impl->pipeline || !m_impl->vbuf || !m_impl->ibuf || cmds.empty() || display_w <= 0.0F ||
         display_h <= 0.0F || fb_w <= 0.0F || fb_h <= 0.0F)
     {
@@ -572,7 +583,8 @@ void UI2dBatcher::Render(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, flo
             continue;
         }
         SDL_SetGPUScissor(pass, &scissor);
-        SDL_GPUTexture* tex = c.texture != nullptr ? c.texture : m_impl->white_tex.Get();
+        SDL_GPUTexture* tex =
+            c.texture ? static_cast<SDL_GPUTexture*>(c.texture.value) : m_impl->white_tex.Get();
         SDL_GPUSampler* samp = c.filter == UITexFilter::Nearest ? m_impl->nearest_sampler.Get()
                                                                 : m_impl->sampler.Get();
         frag_state.Apply(cmd, pass, tex, samp, c);

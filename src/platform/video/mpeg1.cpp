@@ -802,7 +802,7 @@ private:
 
 int OpeningDisplayHeight()
 {
-    auto* window = platform::HostWindow();
+    auto* window = static_cast<SDL_Window*>(platform::HostWindowHandle().value);
     if (window == nullptr)
     {
         return kHeight;

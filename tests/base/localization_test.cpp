@@ -1,7 +1,8 @@
 #include "../suite.h"
 #include "../test_util.h"
+#include "base/utf8.h"
 #include "engine/localization.h"
-#include "engine/utf8.h"
+#include "platform/api/handles.h"
 #include "platform/window/host.h"
 #include "runtime/ui_skin.h"
 #include "ui/toolkit/backend.h"
@@ -195,11 +196,11 @@ bool CheckDecoder()
                                        "A𠀀";
     std::size_t pos = 0U;
     std::string_view tail = "A𠀀";
-    RemoveLastUTF8Codepoint(tail);
-    return tail == "A" && NextUTF8Codepoint(kText, pos) == kReplacementCodepoint &&
-           NextUTF8Codepoint(kText, pos) == kReplacementCodepoint &&
-           NextUTF8Codepoint(kText, pos) == U'A' && NextUTF8Codepoint(kText, pos) == U'𠀀' &&
-           pos == kText.size();
+    core::RemoveLastUTF8Codepoint(tail);
+    return tail == "A" && core::NextUTF8Codepoint(kText, pos) == core::kReplacementCodepoint &&
+           core::NextUTF8Codepoint(kText, pos) == core::kReplacementCodepoint &&
+           core::NextUTF8Codepoint(kText, pos) == U'A' &&
+           core::NextUTF8Codepoint(kText, pos) == U'𠀀' && pos == kText.size();
 }
 
 bool CheckGameFontCoverage()
@@ -262,8 +263,8 @@ bool CheckThirteenLocaleCorpusCoverage()
         std::size_t pos = 0U;
         while (pos < sample.size())
         {
-            const char32_t cp = NextUTF8Codepoint(sample, pos);
-            if (cp == kReplacementCodepoint)
+            const char32_t cp = core::NextUTF8Codepoint(sample, pos);
+            if (cp == core::kReplacementCodepoint)
             {
                 return false;
             }
@@ -434,14 +435,14 @@ bool RenderShot(SDL_GPUDevice* device, Backend& backend, int w, int h,
     backend.EndFrame();
 
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
-    backend.PrepareGPU(cmd);
+    backend.PrepareGPU(platform::CommandBufferHandle{cmd});
     SDL_GPUColorTargetInfo color_target{};
     color_target.texture = target;
     color_target.clear_color = {0.06F, 0.08F, 0.13F, 1.0F};
     color_target.load_op = SDL_GPU_LOADOP_CLEAR;
     color_target.store_op = SDL_GPU_STOREOP_STORE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color_target, 1U, nullptr);
-    backend.RenderGPU(cmd, pass);
+    backend.RenderGPU(platform::CommandBufferHandle{cmd}, platform::RenderPassHandle{pass});
     SDL_EndGPURenderPass(pass);
     SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
     SDL_WaitForGPUFences(device, true, &fence, 1U);
@@ -797,7 +798,9 @@ int RenderVulkanShots(const std::filesystem::path& out_dir)
     Localization locale;
     (void)locale.ApplyModCatalog(kCatalog, kSampleCjkHex);
     Backend backend(&locale);
-    if (!backend.InitGPU(nullptr, device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM))
+    if (!backend.InitGPU(
+            {}, platform::GpuDeviceHandle{device},
+            static_cast<platform::TextureFormat>(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM)))
     {
         std::fprintf(stderr, "Backend::InitGpu failed\n");
         SDL_DestroyGPUDevice(device);

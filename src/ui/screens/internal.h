@@ -6,21 +6,23 @@
 #include "engine/saves/saves.h"
 #include "engine/settings/settings_table.h"
 #include "features/rewind/rewind.h"
+#include "platform/api/events.h"
+#include "platform/api/handles.h"
 #include "platform/window/host.h"
 #include "runtime/machine.h"
 #include "ui/menu/ui_registry.h"
 #include "ui/screens/console.h"
 #include "ui/screens/dev_hud.h"
 #include "ui/screens/dev_room.h"
-#include "ui/screens/hud_layout.h"
 #include "ui/screens/menu.h"
 #include "ui/screens/overlay.h"
 #include "ui/screens/pocket_guide.h"
+#include "ui/screens/text_layer.h"
 #include "ui/screens/update_prompt.h"
 #include "ui/screens/views.h"
 #include "ui/toolkit/backend.h"
+#include "ui/toolkit/hud_layout.h"
 #include "ui/toolkit/skin_atlas.h"
-#include "ui/toolkit/text_layer.h"
 #include "ui/toolkit/theme.h"
 
 #include <array>
@@ -33,12 +35,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-struct SDL_GPUDevice;
-struct SDL_GPUTexture;
-struct SDL_Window;
-union SDL_Event;
-struct SDL_KeyboardEvent;
 
 namespace runtime
 {
@@ -179,9 +175,9 @@ struct OverlayState
     BootPhase boot_phase = BootPhase::Running;
     BootPromptState boot;
     OverlayBackendPhase backend_phase = OverlayBackendPhase::Uninstalled;
-    SDL_Window* window = nullptr;
-    SDL_GPUDevice* device = nullptr;
-    SDL_GPUTextureFormat target_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    platform::WindowHandle window{};
+    platform::GpuDeviceHandle device{};
+    platform::TextureFormat target_format = platform::kTextureFormatInvalid;
     ui::Localization localization;
     DynamicChoicesRegistry dynamic_choices;
     std::unique_ptr<TextLayer> text_layer;
@@ -394,7 +390,8 @@ void OpenConsole(runtime::OverlayState& ov);
 void DrawConsoleMode(runtime::OverlayState& ov);
 void OpenDevRoom(runtime::OverlayState& ov, int room = -1, int tab = -1);
 void DrawDevRoomMode(runtime::OverlayState& ov);
-[[nodiscard]] bool HandleDevRoomNpcDialogEvent(runtime::OverlayState& ov, const SDL_Event& event);
+[[nodiscard]] bool HandleDevRoomNpcDialogEvent(runtime::OverlayState& ov,
+                                               const platform::HostEvent& event);
 void DrawDevRoomNpcDialog(runtime::OverlayState& ov, const ui::UIFrame& frame,
                           const ui::UITheme& ui_theme);
 void OpenPocketGuide(runtime::OverlayState& ov);
@@ -412,8 +409,8 @@ void UpdateFastForward(runtime::OverlayState& ov, const runtime::RouterOutput& r
 void UpdateRadial(runtime::OverlayState& ov, const runtime::RouterOutput& router);
 void UpdateFastForwardAndRadial(runtime::OverlayState& ov, const runtime::RouterOutput& router);
 
-void HandleBootSDLEvent(runtime::OverlayState& ov, const SDL_Event& event);
-[[nodiscard]] runtime::RebindKey ToRebindKey(const SDL_KeyboardEvent& key);
+void HandleBootSDLEvent(runtime::OverlayState& ov, const platform::HostEvent& event);
+[[nodiscard]] runtime::RebindKey ToRebindKey(const platform::KeyEventData& key);
 void DrawBootCardFrame(runtime::OverlayState& ov, std::string_view heading,
                        std::string_view subtitle, std::string_view message, bool is_fatal);
 void DrawDiscPickerFrame(runtime::OverlayState& ov);
@@ -421,8 +418,8 @@ void DrawDiscPickerFrame(runtime::OverlayState& ov, const ui::Canvas& c,
                          const ui::UITheme* theme_override = nullptr);
 void OpenDiscPickerDialog(runtime::OverlayState& ov, bool folder);
 void DismissBootPrompt(runtime::OverlayState& ov);
-void HandleDiscPickerKeyDown(runtime::OverlayState& ov, const SDL_KeyboardEvent& key);
-void HandleDiscPickerDrop(runtime::OverlayState& ov, const SDL_Event& event);
+void HandleDiscPickerKeyDown(runtime::OverlayState& ov, const platform::KeyEventData& key);
+void HandleDiscPickerDrop(runtime::OverlayState& ov, const platform::HostEvent& event);
 void SetDiscPickerPathInput(runtime::OverlayState& ov, bool active);
 void HandleDiscPickerPathPad(runtime::OverlayState& ov, std::uint16_t fired);
 [[nodiscard]] bool TryAcceptPendingBootDisc(runtime::OverlayState& ov);

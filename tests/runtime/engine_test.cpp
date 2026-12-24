@@ -243,7 +243,7 @@ void CheckUnboundAbort()
 #ifndef _WIN32
     std::array<int, 2> fds{-1, -1};
     CHECK(::pipe(fds.data()) == 0);
-    const pid_t child = ::fork();
+    const auto child = ::fork();
     CHECK(child >= 0);
     if (child == 0)
     {

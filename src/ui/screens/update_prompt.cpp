@@ -1,19 +1,14 @@
 #include "ui/screens/update_prompt.h"
 
 #include "base/geometry.h"
-#include "engine/utf8.h"
-#include "platform/window/host_events.h"
+#include "base/utf8.h"
+#include "platform/api/events.h"
 #include "ui/screens/internal.h"
 #include "ui/screens/overlay.h"
 #include "ui/toolkit/canvas.h"
 #include "ui/toolkit/components.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
-#include <SDL3/SDL_events.h>
-#include <SDL3/SDL_gamepad.h>
-#include <SDL3/SDL_keycode.h>
-#include <SDL3/SDL_mouse.h>
-#include <SDL3/SDL_touch.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -99,7 +94,7 @@ constexpr float kDouble = 2.0F;
     while (pos < raw.size())
     {
         const std::size_t cp_start = pos;
-        const char32_t cp = ui::NextUTF8Codepoint(raw, pos);
+        const char32_t cp = core::NextUTF8Codepoint(raw, pos);
         if (cp == 0U)
         {
             break;
@@ -141,7 +136,7 @@ constexpr float kDouble = 2.0F;
     while (pos < text.size())
     {
         const std::size_t cp_start = pos;
-        const char32_t cp = ui::NextUTF8Codepoint(text, pos);
+        const char32_t cp = core::NextUTF8Codepoint(text, pos);
         if (cp == 0U)
         {
             break;
@@ -252,35 +247,35 @@ void MovePromptFocus(UpdatePromptState& state, int delta) noexcept
     state.focused = (state.focused + delta + count) % count;
 }
 
-[[nodiscard]] bool HandlePromptKeyEvent(runtime::OverlayState& ov, SDL_Keycode key)
+[[nodiscard]] bool HandlePromptKeyEvent(runtime::OverlayState& ov, platform::KeyCode key)
 {
     UpdatePromptState& state = ov.update_prompt;
     constexpr int kRowStep = static_cast<int>(kButtonsPerRow);
     switch (key)
     {
-    case SDLK_LEFT:
+    case platform::KeyCode::Left:
         MovePromptFocus(state, -1);
         return true;
-    case SDLK_RIGHT:
-    case SDLK_TAB:
+    case platform::KeyCode::Right:
+    case platform::KeyCode::Tab:
         MovePromptFocus(state, 1);
         return true;
-    case SDLK_UP:
+    case platform::KeyCode::Up:
         MovePromptFocus(state, -kRowStep);
         return true;
-    case SDLK_DOWN:
+    case platform::KeyCode::Down:
         MovePromptFocus(state, kRowStep);
         return true;
-    case SDLK_RETURN:
-    case SDLK_KP_ENTER:
-    case SDLK_SPACE:
+    case platform::KeyCode::Return:
+    case platform::KeyCode::KpEnter:
+    case platform::KeyCode::Space:
     {
         const auto idx = static_cast<std::size_t>(
             std::clamp(state.focused, 0, static_cast<int>(kUpdatePromptChoices.size()) - 1));
         (void)ApplyUpdatePromptChoice(ov, kUpdatePromptChoices[idx]);
         return true;
     }
-    case SDLK_ESCAPE:
+    case platform::KeyCode::Escape:
         (void)ApplyUpdatePromptChoice(ov, UpdatePromptChoice::Later);
         return true;
     default:
@@ -288,32 +283,33 @@ void MovePromptFocus(UpdatePromptState& state, int delta) noexcept
     }
 }
 
-[[nodiscard]] bool HandlePromptGamepadEvent(runtime::OverlayState& ov, std::uint8_t button)
+[[nodiscard]] bool HandlePromptGamepadEvent(runtime::OverlayState& ov,
+                                            platform::GamepadButton button)
 {
     UpdatePromptState& state = ov.update_prompt;
     constexpr int kRowStep = static_cast<int>(kButtonsPerRow);
     switch (button)
     {
-    case SDL_GAMEPAD_BUTTON_DPAD_LEFT:
+    case platform::GamepadButton::DpadLeft:
         MovePromptFocus(state, -1);
         return true;
-    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
+    case platform::GamepadButton::DpadRight:
         MovePromptFocus(state, 1);
         return true;
-    case SDL_GAMEPAD_BUTTON_DPAD_UP:
+    case platform::GamepadButton::DpadUp:
         MovePromptFocus(state, -kRowStep);
         return true;
-    case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
+    case platform::GamepadButton::DpadDown:
         MovePromptFocus(state, kRowStep);
         return true;
-    case SDL_GAMEPAD_BUTTON_SOUTH:
+    case platform::GamepadButton::South:
     {
         const auto idx = static_cast<std::size_t>(
             std::clamp(state.focused, 0, static_cast<int>(kUpdatePromptChoices.size()) - 1));
         (void)ApplyUpdatePromptChoice(ov, kUpdatePromptChoices[idx]);
         return true;
     }
-    case SDL_GAMEPAD_BUTTON_EAST:
+    case platform::GamepadButton::East:
         (void)ApplyUpdatePromptChoice(ov, UpdatePromptChoice::Later);
         return true;
     default:
@@ -594,12 +590,13 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
     return true;
 }
 
-[[nodiscard]] bool HandlePromptFingerEvent(runtime::OverlayState& ov, const SDL_Event& event)
+[[nodiscard]] bool HandlePromptFingerEvent(runtime::OverlayState& ov,
+                                           const platform::HostEvent& event)
 {
     UpdatePromptState& state = ov.update_prompt;
-    const SDL_TouchFingerEvent& finger = event.tfinger;
-    const auto finger_id = static_cast<std::uint64_t>(finger.fingerID);
-    if (event.type == SDL_EVENT_FINGER_CANCELED)
+    const auto& finger = event.touch;
+    const auto finger_id = finger.finger_id;
+    if (event.type == platform::HostEventType::FingerCanceled)
     {
         if (state.active_finger == finger_id)
         {
@@ -610,27 +607,29 @@ void HandlePromptMouseMotion(UpdatePromptState& state, float x, float y) noexcep
     }
     const float px = finger.x * state.display_w;
     const float py = finger.y * state.display_h;
-    if (event.type == SDL_EVENT_FINGER_DOWN)
+    if (event.type == platform::HostEventType::FingerDown)
     {
         return HandlePromptFingerDown(state, finger_id, px, py);
     }
-    return event.type == SDL_EVENT_FINGER_UP && HandlePromptFingerUp(ov, finger_id, px, py);
+    return event.type == platform::HostEventType::FingerUp &&
+           HandlePromptFingerUp(ov, finger_id, px, py);
 }
 
-[[nodiscard]] bool HandlePromptMouseEvent(runtime::OverlayState& ov, const SDL_Event& event)
+[[nodiscard]] bool HandlePromptMouseEvent(runtime::OverlayState& ov,
+                                          const platform::HostEvent& event)
 {
-    if (event.type == SDL_EVENT_MOUSE_MOTION)
+    if (event.type == platform::HostEventType::MouseMotion)
     {
-        if (event.motion.which != SDL_TOUCH_MOUSEID)
+        if (!event.pointer.from_touch)
         {
-            HandlePromptMouseMotion(ov.update_prompt, event.motion.x, event.motion.y);
+            HandlePromptMouseMotion(ov.update_prompt, event.pointer.x, event.pointer.y);
         }
         return false;
     }
-    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.which != SDL_TOUCH_MOUSEID &&
-        event.button.button == SDL_BUTTON_LEFT)
+    if (event.type == platform::HostEventType::MouseButtonDown && !event.pointer.from_touch &&
+        event.pointer.button == platform::kMouseButtonLeft)
     {
-        return HandlePromptMouseDown(ov, event.button.x, event.button.y);
+        return HandlePromptMouseDown(ov, event.pointer.x, event.pointer.y);
     }
     return false;
 }
@@ -641,12 +640,14 @@ bool HandleUpdatePromptEvent(runtime::OverlayState& ov, const platform::HostEven
     {
         return false;
     }
-    if (event.type == SDL_EVENT_FINGER_DOWN || event.type == SDL_EVENT_FINGER_UP ||
-        event.type == SDL_EVENT_FINGER_CANCELED)
+    if (event.type == platform::HostEventType::FingerDown ||
+        event.type == platform::HostEventType::FingerUp ||
+        event.type == platform::HostEventType::FingerCanceled)
     {
         return HandlePromptFingerEvent(ov, event);
     }
-    if (event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+    if (event.type == platform::HostEventType::MouseMotion ||
+        event.type == platform::HostEventType::MouseButtonDown)
     {
         return HandlePromptMouseEvent(ov, event);
     }
@@ -654,12 +655,12 @@ bool HandleUpdatePromptEvent(runtime::OverlayState& ov, const platform::HostEven
     {
         return false;
     }
-    if (event.type == SDL_EVENT_KEY_DOWN)
+    if (event.type == platform::HostEventType::KeyDown)
     {
         return HandlePromptKeyEvent(ov, event.key.key);
     }
-    return event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
-           HandlePromptGamepadEvent(ov, event.gbutton.button);
+    return event.type == platform::HostEventType::GamepadButtonDown &&
+           HandlePromptGamepadEvent(ov, event.gamepad.button);
 }
 
 } // namespace ui::detail

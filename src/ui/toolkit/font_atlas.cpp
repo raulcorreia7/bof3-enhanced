@@ -2,8 +2,8 @@
 
 #include "base/endian.h"
 #include "base/log.h"
+#include "base/utf8.h"
 #include "engine/localization.h"
-#include "engine/utf8.h"
 #include "ui/toolkit/draw_backend.h"
 #include "ui/toolkit/fonts.h"
 
@@ -526,9 +526,9 @@ FontAtlas::GlyphSource FontAtlas::PickGlyphSource(char32_t cp, bool bold) const 
 FontAtlas::GlyphSource FontAtlas::ResolveGlyphSource(char32_t cp, bool bold) const noexcept
 {
     GlyphSource source = PickGlyphSource(cp, bold);
-    if (source.font == nullptr && source.bitmap == nullptr && cp != kReplacementCodepoint)
+    if (source.font == nullptr && source.bitmap == nullptr && cp != core::kReplacementCodepoint)
     {
-        source = PickGlyphSource(kReplacementCodepoint, bold);
+        source = PickGlyphSource(core::kReplacementCodepoint, bold);
     }
     if (source.font == nullptr && source.bitmap == nullptr)
     {
@@ -617,7 +617,7 @@ Vec2 FontAtlas::MeasureText(std::string_view text, float size, bool bold, FontLa
     std::size_t pos = 0U;
     while (pos < text.size())
     {
-        const char32_t cp = NextUTF8Codepoint(text, pos);
+        const char32_t cp = core::NextUTF8Codepoint(text, pos);
         if (cp == U'\r')
         {
             continue;
@@ -657,7 +657,7 @@ std::string FontAtlas::FitText(std::string_view text, float size, float max_w, b
         {
             best_prefix = pos;
         }
-        const char32_t cp = NextUTF8Codepoint(text, pos);
+        const char32_t cp = core::NextUTF8Codepoint(text, pos);
         if (cp == U'\n')
         {
             prev_max_w = std::max(prev_max_w, line_w);

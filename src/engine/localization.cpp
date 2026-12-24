@@ -4,7 +4,7 @@
 #include "base/fs.h"
 #include "base/hash.h"
 #include "base/log.h"
-#include "engine/utf8.h"
+#include "base/utf8.h"
 
 #include <algorithm>
 #include <array>
@@ -242,12 +242,12 @@ bool ValidTranslation(std::string_view text)
     while (pos < text.size())
     {
         const std::size_t start = pos;
-        const char32_t cp = NextUTF8Codepoint(text, pos);
+        const char32_t cp = core::NextUTF8Codepoint(text, pos);
         constexpr auto kDelete = 0x7FU;
         constexpr auto kLastControl = 0x9FU;
         if (!IsScalar(static_cast<std::uint32_t>(cp)) || cp < U' ' ||
             (cp >= kDelete && cp <= kLastControl) ||
-            (cp == kReplacementCodepoint && pos - start == 1U))
+            (cp == core::kReplacementCodepoint && pos - start == 1U))
         {
             return false;
         }

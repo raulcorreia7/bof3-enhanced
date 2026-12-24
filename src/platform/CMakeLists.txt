@@ -1,3 +1,20 @@
+add_library(platform_api INTERFACE)
+target_sources(
+    platform_api
+    INTERFACE
+        FILE_SET HEADERS
+        BASE_DIRS "${PROJECT_SOURCE_DIR}/src"
+        FILES
+            api/events.h
+            api/factories.h
+            api/handles.h
+            api/host_os.h
+            api/host_video.h
+            api/ui2d_renderer.h
+            api/window_host.h
+)
+target_include_directories(platform_api INTERFACE "${PROJECT_SOURCE_DIR}/src")
+
 if(NOT ENHANCED_HAS_SDL OR NOT BOF3_ENHANCED)
     return()
 endif()
@@ -7,6 +24,9 @@ add_library(
     STATIC
     audio/audio_out.cpp
     window/bundled_packs.cpp
+    window/host_os.cpp
+    window/launcher_window.cpp
+    window/sdl_convert.cpp
     input/touch_pad.cpp
     window/shared_library.cpp
     window/update_process.cpp
@@ -15,7 +35,14 @@ add_library(
 )
 if((BOF3_PK4 OR BOF3_RETROACHIEVEMENTS) AND BOF3_ENHANCED)
     option(BOF3_USE_LIBCURL "Use libcurl for network transports when available" ON)
-    add_library(bof3_http STATIC net/http_client.cpp net/http_client_os.cpp net/transport.cpp)
+    add_library(
+        bof3_http
+        STATIC
+        net/curl_process.cpp
+        net/http_client.cpp
+        net/http_client_os.cpp
+        net/transport.cpp
+    )
     target_link_libraries(
         bof3_http
         PUBLIC bof3_core
@@ -82,7 +109,7 @@ target_sources(
 )
 target_link_libraries(
     bof3_host_io
-    PUBLIC bof3_core
+    PUBLIC bof3_core platform_api
     PRIVATE
         bof3_psx_backend_headers
         SDL3::SDL3
@@ -101,6 +128,7 @@ bof3_enable_stl_pch(bof3_host_io <chrono> <cmath>)
 add_library(
     bof3_video_sdl
     STATIC
+    api_factories.cpp
     input/input_sdl.cpp
     input/pad_input.cpp
     window/host.cpp

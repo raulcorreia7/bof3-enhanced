@@ -5,6 +5,7 @@
 #include "platform/input/pad_input.h"
 #include "platform/input/touch_pad.h"
 #include "platform/window/host.h"
+#include "platform/window/sdl_convert.h"
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_init.h>
@@ -566,11 +567,11 @@ void TestBackOpensMenuThenStepsBack()
     SDL_Event back{};
     back.type = SDL_EVENT_KEY_DOWN;
     back.key.key = SDLK_AC_BACK;
-    input.EventListener()->OnEvent(back);
+    input.EventListener()->OnEvent(platform::detail::TranslateEvent(&(back)));
     CHECK((input.PollRouter().shell_triggers & kMenu) != 0U);
     input.SetLayer(InputLayer::Overlay);
     (void)input.PollRouter();
-    input.EventListener()->OnEvent(back);
+    input.EventListener()->OnEvent(platform::detail::TranslateEvent(&(back)));
     CHECK((input.PollRouter().shell_triggers & kMenu) == 0U);
     CHECK(input.GamepadState().buttons[kEast]);
     (void)input.PollRouter();
@@ -602,14 +603,14 @@ void TestEventDrivenGamepadCacheTracksButtonsAxesAndFocusLoss()
     // Focus loss must clear cached pad state so held buttons never stick.
     SDL_Event focus_lost{};
     focus_lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
-    input.EventListener()->OnEvent(focus_lost);
+    input.EventListener()->OnEvent(platform::detail::TranslateEvent(&(focus_lost)));
     (void)input.PollRouter();
     CHECK(!input.GamepadState().buttons[kSouth]);
 
     // Focus gain must resync held state on the next sample.
     SDL_Event focus_gained{};
     focus_gained.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
-    input.EventListener()->OnEvent(focus_gained);
+    input.EventListener()->OnEvent(platform::detail::TranslateEvent(&(focus_gained)));
     (void)input.PollRouter();
     CHECK(input.GamepadState().buttons[kSouth]);
 
@@ -644,19 +645,19 @@ void TestTouchInputStaysDisabledOffMobile()
     fdown.tfinger.windowID = 1U;
     fdown.tfinger.x = 0.5F;
     fdown.tfinger.y = 0.5F;
-    touch.Events().OnEvent(fdown);
+    touch.Events().OnEvent(platform::detail::TranslateEvent(&(fdown)));
     CHECK(!touch.Active());
     SDL_Event fmove = fdown;
     fmove.type = SDL_EVENT_FINGER_MOTION;
-    touch.Events().OnEvent(fmove);
+    touch.Events().OnEvent(platform::detail::TranslateEvent(&(fmove)));
     SDL_Event fup = fdown;
     fup.type = SDL_EVENT_FINGER_UP;
-    touch.Events().OnEvent(fup);
+    touch.Events().OnEvent(platform::detail::TranslateEvent(&(fup)));
     CHECK(!touch.Active());
 
     CSDLInput input;
     input.Install({});
-    input.EventListener()->OnEvent(fdown);
+    input.EventListener()->OnEvent(platform::detail::TranslateEvent(&(fdown)));
     CHECK(input.TouchPad() == nullptr);
     input.Close();
 }
@@ -728,7 +729,7 @@ void TestOverlayLayerSuppressesTouchInput()
     fdown.tfinger.windowID = 1U;
     fdown.tfinger.x = 0.5F;
     fdown.tfinger.y = 0.5F;
-    touch.Events().OnEvent(fdown);
+    touch.Events().OnEvent(platform::detail::TranslateEvent(&(fdown)));
     CHECK(!touch.Pad().UIPointer().has_value());
     touch.SetSuppressed(false);
     CHECK(!touch.Suppressed());
@@ -736,7 +737,7 @@ void TestOverlayLayerSuppressesTouchInput()
     CSDLInput input;
     input.Install({});
     input.SetLayer(InputLayer::Overlay);
-    input.EventListener()->OnEvent(fdown);
+    input.EventListener()->OnEvent(platform::detail::TranslateEvent(&(fdown)));
     CHECK(input.PollRouter().game_pad == 0U);
     CHECK(!input.GamepadState().buttons[static_cast<std::size_t>(PadToken::South)]);
     input.SetLayer(InputLayer::Game);

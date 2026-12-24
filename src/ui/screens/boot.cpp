@@ -2,6 +2,8 @@
 #include "base/math.h"
 #include "engine/input/host_input.h"
 #include "engine/input/keybindings.h"
+#include "platform/api/events.h"
+#include "platform/api/host_os.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "runtime/game.h"
@@ -14,12 +16,6 @@
 #include "ui/toolkit/prompts.h"
 #include "ui/toolkit/theme.h"
 #include "ui/toolkit/widgets.h"
-#include <SDL3/SDL_clipboard.h>
-#include <SDL3/SDL_events.h>
-#include <SDL3/SDL_keyboard.h>
-#include <SDL3/SDL_keycode.h>
-#include <SDL3/SDL_scancode.h>
-#include <SDL3/SDL_timer.h>
 
 #include <algorithm>
 #include <array>
@@ -102,7 +98,7 @@ std::vector<BootButton> BootButtons(const OverlayState& ov)
                        {
                            if (s.active_backend != nullptr)
                            {
-                               SDL_SetClipboardText(s.boot.log_path.c_str());
+                               platform::HostOs().SetClipboardText(s.boot.log_path.c_str());
                            }
                        }});
     }
@@ -257,15 +253,14 @@ void AddBootNavKey(ui::NavMask& dst, bool active, ui::NavKey key)
     }
 }
 
-ui::NavMask PollBootExtraKeys(std::span<const bool> keys)
+ui::NavMask PollBootExtraKeys()
 {
-    const auto down = [keys](SDL_Scancode sc)
-    { return std::cmp_less(static_cast<std::size_t>(sc), keys.size()) && keys[sc]; };
+    const auto down = [](platform::ScanCode sc) { return platform::HostOs().IsKeyDown(sc); };
     ui::NavMask keyboard = 0U;
-    AddBootNavKey(keyboard, down(SDL_SCANCODE_W), ui::NavKey::Up);
-    AddBootNavKey(keyboard, down(SDL_SCANCODE_S), ui::NavKey::Down);
-    AddBootNavKey(keyboard, down(SDL_SCANCODE_A), ui::NavKey::Left);
-    AddBootNavKey(keyboard, down(SDL_SCANCODE_D), ui::NavKey::Right);
+    AddBootNavKey(keyboard, down(platform::ScanCode::W), ui::NavKey::Up);
+    AddBootNavKey(keyboard, down(platform::ScanCode::S), ui::NavKey::Down);
+    AddBootNavKey(keyboard, down(platform::ScanCode::A), ui::NavKey::Left);
+    AddBootNavKey(keyboard, down(platform::ScanCode::D), ui::NavKey::Right);
     return keyboard;
 }
 
@@ -281,10 +276,11 @@ bool PadRequestsNavigation(const PadDeviceState& pad) noexcept
 
 void StepBootLoopNav(OverlayState& ov, const PadDeviceState& pad)
 {
-    const std::uint64_t now_ns = SDL_GetTicksNS();
+    constexpr std::uint64_t kNsPerSecond = 1'000'000'000U;
+    const std::uint64_t now_ns = platform::HostOs().TicksNs();
     const float dt = ov.last_tick_ns == 0U ? 0.0F
                                            : std::min(static_cast<float>(now_ns - ov.last_tick_ns) /
-                                                          static_cast<float>(SDL_NS_PER_SECOND),
+                                                          static_cast<float>(kNsPerSecond),
                                                       kMaxBootDt);
     ov.last_tick_ns = now_ns;
     if (ov.boot.editing_path)
@@ -306,11 +302,8 @@ void StepBootLoopNav(OverlayState& ov, const PadDeviceState& pad)
         }
         return;
     }
-    int count = 0;
-    const bool* keys = SDL_GetKeyboardState(&count);
-    const std::span<const bool> key_state(
-        keys, keys != nullptr && count > 0 ? static_cast<std::size_t>(count) : 0U);
-    const ui::NavSample held = ov.nav_sampler.Sample(pad, key_state, PollBootExtraKeys(key_state));
+    const ui::NavSample held =
+        ov.nav_sampler.Sample(pad, platform::HostOs().KeyboardState(), PollBootExtraKeys());
     if (PadRequestsNavigation(pad) || held.analog != 0U)
     {
         ov.last_input_gamepad = true;
@@ -338,18 +331,18 @@ ui::Rect LayoutBootCardRect(const ui::UIFrame& frame, float margin, float hint_h
     return {left, top, left + card_w, top + card_h};
 }
 
-void HandleBootKeyDown(OverlayState& ov, const SDL_KeyboardEvent& key)
+void HandleBootKeyDown(OverlayState& ov, const platform::KeyEventData& key)
 {
     if (ov.boot_phase == BootPhase::Picker)
     {
         ui::detail::HandleDiscPickerKeyDown(ov, key);
         return;
     }
-    if (key.key == SDLK_ESCAPE)
+    if (key.key == platform::KeyCode::Escape)
     {
         DismissBoot(ov);
     }
-    else if (key.key == SDLK_F && ov.boot_phase == BootPhase::CrashRecovery &&
+    else if (key.key == platform::KeyCode::F && ov.boot_phase == BootPhase::CrashRecovery &&
              !ov.boot.crash_folder.empty())
     {
         (void)platform::OpenDirectoryURL(ov.boot.crash_folder);
@@ -461,7 +454,7 @@ bool RunBootModal(const runtime::Game& game, BootPhase phase, std::string title,
         StepBootLoopNav(ov, input.GamepadState());
         if (phase == BootPhase::Picker && ov.boot.validation == BootValidationKind::Success &&
             !ov.boot.accessibility_open && !ov.boot.editing_path &&
-            SDL_GetTicksNS() >= ov.boot.success_deadline_ns)
+            platform::HostOs().TicksNs() >= ov.boot.success_deadline_ns)
         {
             ov.boot.accepted = true;
             break;
@@ -483,13 +476,13 @@ namespace ui::detail
 {
 using namespace runtime;
 
-void HandleBootSDLEvent(OverlayState& ov, const SDL_Event& event)
+void HandleBootSDLEvent(OverlayState& ov, const platform::HostEvent& event)
 {
     if (ov.boot_phase == BootPhase::Picker)
     {
         HandleDiscPickerDrop(ov, event);
     }
-    if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
+    if (event.type == platform::HostEventType::KeyDown && !event.key.repeat)
     {
         HandleBootKeyDown(ov, event.key);
     }

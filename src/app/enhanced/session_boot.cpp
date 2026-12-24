@@ -1738,6 +1738,22 @@ void MountSessionVFS(Session& app, const std::filesystem::path& exe_dir, const r
     }
 }
 
+void StartSessionAchievements(Session& app, psx::IDiscSource& disc, const runtime::Game& game)
+{
+    app.achievements.Configure(BuildAchievementsConfig(app));
+#ifdef BOF3_HAS_HTTP
+    app.achievements.SetHTTPPost(
+        [](const runtime::Request& req) -> runtime::Response
+        {
+            const auto res =
+                platform::net::HTTPPost(req.url, req.post_data, req.content_type, req.user_agent);
+            return {.status = res.status, .body = res.body};
+        });
+#endif
+    SetLiveMemoryView(&LiveMemoryView());
+    app.achievements.Start(disc, game.read_area);
+}
+
 std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::path& settings_dir)
 {
     const runtime::Game& game = *app.game;
@@ -1776,17 +1792,7 @@ std::unique_ptr<psx::IDiscSource> OpenDisc(Session& app, const std::filesystem::
         return nullptr;
     }
     app.disc_sha256 = ComputeDiscIdentitySHA256(*disc, game.boot_exe);
-    app.achievements.Configure(BuildAchievementsConfig(app));
-#ifdef BOF3_HAS_HTTP
-    app.achievements.SetHTTPPost(
-        [](const runtime::Request& req) -> runtime::Response
-        {
-            const auto res =
-                platform::net::HTTPPost(req.url, req.post_data, req.content_type, req.user_agent);
-            return {.status = res.status, .body = res.body};
-        });
-#endif
-    app.achievements.Start(*disc, game.read_area);
+    StartSessionAchievements(app, *disc, game);
     core::Log::Info("disc", "{} (serial {})", disc->Describe(), game.serial);
     return disc;
 }

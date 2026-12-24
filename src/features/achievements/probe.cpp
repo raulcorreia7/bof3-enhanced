@@ -1,7 +1,5 @@
 #include "features/achievements/probe.h"
 
-#include "console/bus/address_space.h"
-#include "console/bus/arena.h"
 #include "console/cdrom/disc.h"
 
 #include "base/fs.h"
@@ -13,6 +11,8 @@
   #include <rc_consoles.h>
   #include <rc_hash.h>
 #endif
+
+#include "base/memory_view.h"
 
 #include <algorithm>
 #include <array>
@@ -40,23 +40,27 @@ namespace
 {
 // SLUS-00422 g_GameArea.area_id from the retail symbol table, relative to PS1 RAM.
 constexpr std::uint32_t kAreaOffset = 1326848U;
+constexpr std::uint32_t kPsxRamBase = 0x80000000U;
+constexpr std::uint32_t kPsxRamSize = 0x00200000U;
 constexpr std::uint32_t kKseg1RamBase = 0xA0000000U;
 constexpr std::size_t kMaxCredFileBytes = 4096U;
 constexpr std::string_view kCredHeader = "bof3-ra-cred-v1\n";
 
+std::atomic<const core::IMemoryView*> s_live_memory_view{nullptr};
+
 bool ResolveRamOffset(std::uint32_t address, std::uint32_t& out_offset) noexcept
 {
-    if (address < psx::kRamSize)
+    if (address < kPsxRamSize)
     {
         out_offset = address;
         return true;
     }
-    if (address >= psx::kRamBase && address - psx::kRamBase < psx::kRamSize)
+    if (address >= kPsxRamBase && address - kPsxRamBase < kPsxRamSize)
     {
-        out_offset = address - psx::kRamBase;
+        out_offset = address - kPsxRamBase;
         return true;
     }
-    if (address >= kKseg1RamBase && address - kKseg1RamBase < psx::kRamSize)
+    if (address >= kKseg1RamBase && address - kKseg1RamBase < kPsxRamSize)
     {
         out_offset = address - kKseg1RamBase;
         return true;
@@ -410,24 +414,24 @@ std::size_t ReadArea(AreaReader read, std::uint32_t address, std::span<std::uint
     return bytes.size();
 }
 
-std::size_t ReadPsxRam(const psx::MemoryArenas* arenas, std::span<const std::uint8_t> main_ram,
+std::size_t ReadPsxRam(const core::IMemoryView* arenas, std::span<const std::uint8_t> main_ram,
                        std::uint32_t address, std::span<std::uint8_t> bytes) noexcept
 {
     std::uint32_t offset = 0U;
-    if (bytes.empty() || !ResolveRamOffset(address, offset) ||
-        bytes.size() > psx::kRamSize - offset)
+    if (bytes.empty() || !ResolveRamOffset(address, offset) || bytes.size() > kPsxRamSize - offset)
     {
         return 0U;
     }
     for (std::size_t i = 0U; i < bytes.size(); ++i)
     {
         const std::uint32_t cur_off = offset + static_cast<std::uint32_t>(i);
-        const std::uint32_t guest = psx::kRamBase + cur_off;
+        const std::uint32_t guest = kPsxRamBase + cur_off;
         if (arenas != nullptr)
         {
-            if (const std::uint8_t* ptr = arenas->Resolve(guest); ptr != nullptr)
+            std::uint8_t byte = 0U;
+            if (arenas->Read(guest, std::span<std::uint8_t>(&byte, 1U)) == 1U)
             {
-                bytes[i] = *ptr;
+                bytes[i] = byte;
                 continue;
             }
         }
@@ -440,25 +444,24 @@ std::size_t ReadPsxRam(const psx::MemoryArenas* arenas, std::span<const std::uin
     return bytes.size();
 }
 
+void SetLiveMemoryView(const core::IMemoryView* view) noexcept
+{
+    s_live_memory_view.store(view, std::memory_order_release);
+}
+
 std::size_t ReadLivePsxRam(std::uint32_t address, std::span<std::uint8_t> bytes) noexcept
 {
     std::uint32_t offset = 0U;
-    if (bytes.empty() || !ResolveRamOffset(address, offset) ||
-        bytes.size() > psx::kRamSize - offset)
+    if (bytes.empty() || !ResolveRamOffset(address, offset) || bytes.size() > kPsxRamSize - offset)
     {
         return 0U;
     }
-    for (std::size_t i = 0U; i < bytes.size(); ++i)
+    const core::IMemoryView* view = s_live_memory_view.load(std::memory_order_acquire);
+    if (view == nullptr)
     {
-        const std::uint32_t guest = psx::kRamBase + offset + static_cast<std::uint32_t>(i);
-        const std::uint8_t* ptr = psx::HostPointer(guest);
-        if (ptr == nullptr)
-        {
-            return 0U;
-        }
-        bytes[i] = *ptr;
+        return 0U;
     }
-    return bytes.size();
+    return view->Read(kPsxRamBase + offset, bytes);
 }
 
 struct Probe::Impl
