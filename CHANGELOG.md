@@ -29,8 +29,8 @@ All user-visible changes to the port. The format follows
 ### Fixed
 
 - **For Players**
-  - Fixed a startup crash when packaged language bundles are present by indexing merged locale
-    packs correctly.
+  - Fixed a startup crash when packaged language bundles are present by indexing merged locale packs
+    correctly.
 
 ## [0.8.0] - 2026-12-23
 
