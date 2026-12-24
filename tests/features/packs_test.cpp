@@ -1,5 +1,6 @@
 #include "console/cdrom/disc.h"
 
+#include "../suite.h"
 #include "engine/asset_mount.h"
 #include "engine/pack_archive.h"
 #ifdef ENGINE_TEXTURE_PACK
@@ -362,7 +363,9 @@ bool Rejections()
 
 }
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     runtime::RegisterPackLoader();
 #ifdef ENGINE_TEXTURE_PACK
@@ -383,3 +386,7 @@ int main()
     }
     return 0;
 }
+
+const test_suite::Entry kEntry{"packs_test", RunTest};
+
+} // namespace

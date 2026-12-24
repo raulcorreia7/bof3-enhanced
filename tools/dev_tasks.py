@@ -227,10 +227,7 @@ def cmd_wasm(args: argparse.Namespace) -> None:
             "--preset",
             preset,
             "--target",
-            "wasm_smoke_test",
-            "core_test",
-            "dev_room_layout_test",
-            "mod_dispatch_test",
+            "bof3_base_suite",
             "-j",
             str(args.jobs),
         ]

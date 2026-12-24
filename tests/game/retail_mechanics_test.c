@@ -501,7 +501,7 @@ static int TestOverlayTableBounds(void)
     return 0;
 }
 
-int main(void)
+int RunRetailMechanicsTest(void)
 {
     return TestFishingRecords() || TestFishingLureLoss() || TestFairyWorkPower() ||
            TestFairyMerchantProgress() || TestBattleHealth() || TestSplitAreaSetup() ||

@@ -1,3 +1,4 @@
+#include "../suite.h"
 #include "engine/asset_source.h"
 #include "engine/localization.h"
 #include "engine/settings/options.h"
@@ -274,7 +275,9 @@ bool DefaultEnabledAndOptOut()
 }
 }
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     if (!Select() || ui::ActiveModTheme() || !Isolated() || !BundledAndInstalled() || !Changed() ||
         !MergedLanguages() || !Localized() || !ConflictingLocales() || !Scripted() || !Textured() ||
@@ -286,3 +289,7 @@ int main()
     Harness empty;
     return empty.Open() && empty.manager.Manifest().empty() ? 0 : 1;
 }
+
+const test_suite::Entry kEntry{"mod_manager_test", RunTest};
+
+} // namespace

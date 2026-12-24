@@ -12,8 +12,10 @@
 #include "game/emi.h"
 #include "game/native_runtime.h"
 
+#include "../suite.h"
 #include "base/endian.h"
 #include "base/hash.h"
+#include "platform/psx/gpu_types.h"
 #include "platform/video/video.h"
 #include "platform/window/host.h"
 #include "replay_test.h"
@@ -1039,8 +1041,14 @@ int RunMachineBoundaryTest(std::string_view mode)
 } // namespace
 } // namespace engine::test
 
-int main(int argc, char** argv)
+namespace
+{
+int RunTest(int argc, char** argv)
 {
     return runtime::test::RunMachineBoundaryTest(argc == 2 ? std::string_view(argv[1])
                                                            : std::string_view{});
 }
+
+const test_suite::Entry kEntry{"machine_test", RunTest};
+
+} // namespace

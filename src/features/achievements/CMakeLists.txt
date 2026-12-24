@@ -79,7 +79,7 @@ if(NOT _ra_target)
 
     # Upstream ships C sources without a CMake project. Match its library source groups
     # and leave the Libretro and external-client adapters out of native builds.
-    file(GLOB _ra_sources
+    file(GLOB _ra_sources CONFIGURE_DEPENDS
         "${_ra_source_dir}/src/rapi/*.c"
         "${_ra_source_dir}/src/rcheevos/*.c"
         "${_ra_source_dir}/src/rhash/*.c"

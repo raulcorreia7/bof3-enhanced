@@ -8,6 +8,7 @@
 #include "game/emi.h"
 #include "game/hooks.h"
 
+#include "../suite.h"
 #include "base/endian.h"
 #include <sys/lz77.h>
 
@@ -541,7 +542,9 @@ void BenchmarkEmiLoad(MemoryDisc& disc)
 
 } // namespace
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     static_assert(bof3::kDiscCatalog.size() == EMI_SLOT_COUNT);
     for (std::size_t slot = 0; slot < bof3::kDiscCatalog.size(); ++slot)
@@ -572,3 +575,7 @@ int main()
     psx::SetActiveConsole(nullptr);
     return 0;
 }
+
+const test_suite::Entry kEntry{"disc_catalog_test", RunTest};
+
+} // namespace

@@ -64,7 +64,7 @@ android: ## Build test-signed Enhanced APK (ANDROID_ABI=arm64-v8a|x86_64).
 	ANDROID_HOME="$(ANDROID_HOME)" ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" $(PYTHON) android/build.py "$(ANDROID_BUILD_DIR)" --test-sign $(if $(ANDROID_LOCALES_DIR),--locales-dir "$(ANDROID_LOCALES_DIR)",)
 android-test: ## Test Android packaging, Material XML resources, and native disc import on host.
 	$(PYTHON) -m unittest discover -s android/tests
-	@if [ -x build/linux-dev/tests/android_disc_import_test ]; then build/linux-dev/tests/android_disc_import_test; fi
+	@if [ -x build/linux-dev/tests/bof3_platform_suite ]; then ctest --test-dir build/linux-dev -R '^android_disc_import_test$$' --no-tests=error --output-on-failure; fi
 bof3-classic-psx: ## Verify the byte-matching PS1 binary in third_party/bof3-decomp.
 	$(MAKE) -C $(BOF3_DECOMP_DIR) check
 

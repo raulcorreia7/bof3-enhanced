@@ -6,6 +6,7 @@
 #include "game/native_runtime.h"
 #include "game/ui_skin.h"
 
+#include "../suite.h"
 #include "base/endian.h"
 #include "runtime/game.h"
 #include "runtime/images.h"
@@ -486,7 +487,9 @@ void TestAppendedResidentState()
 
 } // namespace bof3::test
 
-int main()
+namespace
+{
+int RunTest(int /*argc*/, char** /*argv*/)
 {
     bof3::test::TestAppendedResidentState();
     bof3::test::TestFieldCameraSampling();
@@ -503,3 +506,7 @@ int main()
     std::printf("game tests: all passed\n");
     return 0;
 }
+
+const test_suite::Entry kEntry{"game_test", RunTest};
+
+} // namespace

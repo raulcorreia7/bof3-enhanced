@@ -144,7 +144,7 @@ def main() -> None:
         damaged = (root / "base.pk4").read_bytes().replace(b"640", b"641")
         (root / "damaged.pk4").write_bytes(damaged)
         (root / "profile.toml").write_text("bad")
-        subprocess.run([sys.argv[1]], cwd=root, check=True)
+        subprocess.run(sys.argv[1:], cwd=root, check=True)
 
 
 if __name__ == "__main__":
