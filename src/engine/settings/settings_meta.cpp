@@ -305,13 +305,8 @@ constexpr SettingMetadata kMeta[] = {
      "clock time of day", "", false, false, true, false},
     {"video.environment_light", "display.atmosphere", "Time & Weather", 100, "!vanilla", "",
      "cloud dappled light", "", false, false, true, false},
-    {"video.area_atmospheres", "display.atmosphere", "Time & Weather", 95,
-#if defined(ENHANCED_BUILTIN_ATMOSPHERES) && ENHANCED_BUILTIN_ATMOSPHERES
-     "!vanilla",
-#else
-     "never",
-#endif
-     "", "area atmosphere biome preset override fog experimental", "", false, false, true, false},
+    {"video.area_atmospheres", "display.atmosphere", "Time & Weather", 95, "never", "",
+     "area atmosphere biome preset override fog experimental", "", false, false, true, false},
     {"video.weather", "display.atmosphere", "Time & Weather", 110, "!vanilla", "", "rain snow fog",
      "", false, false, true, false},
     {"video.mist", "display.atmosphere", "Time & Weather", 120, "!vanilla", "", "fog mist", "",

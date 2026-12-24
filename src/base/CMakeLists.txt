@@ -26,7 +26,7 @@ add_custom_target(
         "-DDECOMP_DIR=${_decomp_commit_dir}"
         "-DGIT_EXECUTABLE=${ENHANCED_GIT_EXECUTABLE}"
         "-DBUILD_COMMIT=${BOF3_BUILD_COMMIT}"
-        -P "${PROJECT_SOURCE_DIR}/cmake/BuildCommit.cmake"
+        -P "${PROJECT_SOURCE_DIR}/cmake/Options.cmake"
     BYPRODUCTS "${_build_commit_header}"
     COMMENT "Updating build commit metadata"
     VERBATIM
