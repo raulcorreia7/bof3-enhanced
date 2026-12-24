@@ -69,6 +69,7 @@ void Rewards_SetSortOrders(const int32_t* orders, size_t count)
         }
     }
     s_sort_orders_dirty = 0U;
+    DispatchAutoSort(-1, -1, 0);
 }
 
 void DispatchAutoSort(int list_id, int character_index, int ability_id)

@@ -1,5 +1,6 @@
 #include "auto_sort.h"
 
+#include <battle/records.h>
 #include <common/util.h>
 #include <cstddef>
 #include <cstdint>
@@ -8,6 +9,7 @@
 #include <game/game.h>
 #include <game/item.h>
 #include <game/records.h>
+#include <game/state.h>
 #include <menu/inventory.h>
 #include <menu/save_data.h>
 #include <platform/native/types.h>
@@ -121,6 +123,10 @@ static void SortItems(u8 category, int32_t order)
     }
     u8* ids = g_ItemCategoryIds[category];
     u8* counts = g_ItemCategoryCounts[category];
+    if (ids == nullptr || counts == nullptr)
+    {
+        return;
+    }
     CompactItemSlots(ids, counts);
     for (unsigned i = 0; i < INV_SLOTS_PER_CATEGORY - 1U; ++i)
     {
@@ -183,16 +189,14 @@ static void SortAbilityBuffer(u8* list, unsigned count, int32_t order)
     }
 }
 
-static void SortCharacterAbilities(u8 character_index, u8 ability_type, int32_t order)
+static void SortCharacterRecordAbilities(Character* record, u8 ability_type, int32_t order)
 {
-    Character* record;
     u8* list;
 
-    if (character_index >= CHAR_INDEX_COUNT || ability_type > ABILITY_TYPE_SKILL)
+    if (record == nullptr || ability_type > ABILITY_TYPE_SKILL)
     {
         return;
     }
-    record = &g_SaveData.characters[character_index];
     switch (ability_type)
     {
     case ABILITY_TYPE_HEAL:
@@ -213,17 +217,45 @@ static void SortCharacterAbilities(u8 character_index, u8 ability_type, int32_t 
     SortAbilityBuffer(list, CHARACTER_ABILITY_COUNT, order);
 }
 
+static void SortCharacterAbilities(u8 character_index, u8 ability_type, int32_t order)
+{
+    if (character_index >= CHAR_INDEX_COUNT || ability_type > ABILITY_TYPE_SKILL)
+    {
+        return;
+    }
+    Character* save_record = &g_SaveData.characters[character_index];
+    SortCharacterRecordAbilities(save_record, ability_type, order);
+    for (PartyMember& member : g_Game.members)
+    {
+        if (member.character_index == character_index ||
+            (save_record->character_id != 0U &&
+             member.chr.character_id == save_record->character_id))
+        {
+            SortCharacterRecordAbilities(&member.chr, ability_type, order);
+        }
+    }
+}
+
 static void SortAllLists(const int32_t* orders)
 {
     for (u8 cat = ITEM_CATEGORY_ITEM; cat <= ITEM_CATEGORY_ACCESSORY; ++cat)
     {
         SortItems(cat, orders[cat]);
     }
-    for (u8 chr = 0; chr < CHAR_INDEX_COUNT; ++chr)
+    for (Character& character : g_SaveData.characters)
     {
         for (u8 group = ABILITY_TYPE_HEAL; group <= ABILITY_TYPE_SKILL; ++group)
         {
-            SortCharacterAbilities(chr, group, orders[HOOK_SORT_LIST_ABILITIES_HEAL + group]);
+            SortCharacterRecordAbilities(&character, group,
+                                         orders[HOOK_SORT_LIST_ABILITIES_HEAL + group]);
+        }
+    }
+    for (PartyMember& member : g_Game.members)
+    {
+        for (u8 group = ABILITY_TYPE_HEAL; group <= ABILITY_TYPE_SKILL; ++group)
+        {
+            SortCharacterRecordAbilities(&member.chr, group,
+                                         orders[HOOK_SORT_LIST_ABILITIES_HEAL + group]);
         }
     }
     SortAbilityBuffer(g_SaveData.ability_stock, ABILITY_STOCK_SLOT_COUNT,

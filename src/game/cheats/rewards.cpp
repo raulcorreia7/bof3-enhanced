@@ -288,6 +288,7 @@ void Rewards_Configure(const RewardOptions* options)
     }
     ApplyEncounterSpawnScaling();
     SyncAlwaysRunLatch(s_options.always_run != 0U);
+    DispatchAutoSort(-1, -1, 0);
 }
 
 void Rewards_SetLevelUpFn(RewardsLevelUpFn fn)
@@ -473,6 +474,7 @@ static void HandleBattleStartEvent(va_list context)
     s_battle_difficulty_pct = sc::kPercent;
     s_casino_payout_scaled = false;
     HandleBattleStartRecovery();
+    DispatchAutoSort(-1, -1, 0);
     s_current_exp_slot = -1;
     ClearActiveCombatAction();
     bof3::ActiveLifecycleRegistry().Dispatch(bof3::LifecycleEvent::BattleStart);
@@ -489,7 +491,7 @@ static void HandleBattleEndEvent(va_list context)
                                     BuildDirectorSample(result));
     }
     HandleBattleEndRecovery(result);
-    DispatchAutoSort(HOOK_SORT_LIST_ITEMS, -1, 0);
+    DispatchAutoSort(-1, -1, 0);
     ResetStealState();
     ResetEncounterBattleEndState();
     s_battle_difficulty_pct = sc::kPercent;
@@ -517,9 +519,11 @@ static bool DispatchBattleOrFieldEvent(int id, va_list context)
         return true;
     case HOOK_TURN_START:
         HandleTurnBoundaryEvent(context, false);
+        DispatchAutoSort(-1, -1, 0);
         return true;
     case HOOK_TURN_END:
         HandleTurnBoundaryEvent(context, true);
+        DispatchAutoSort(-1, -1, 0);
         return true;
     case HOOK_FAIRY_TICK:
         HandleFairyTickEvent(context);

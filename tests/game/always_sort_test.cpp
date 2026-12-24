@@ -206,6 +206,48 @@ void CheckPersistenceRoundTrip()
     CHECK(AlwaysSortFixtureStockAbility(1) == 5U);
 }
 
+void CheckBattleAndImmediateApply()
+{
+    AlwaysSortFixtureReset();
+    std::array<int, runtime::kMaxSortLists> orders = runtime::kDefaultSortOrders;
+    orders[kListWeapons] = kOrderWeaponPower;
+    orders[kListAbilitiesAttack] = kOrderApDesc;
+
+    AlwaysSortFixtureSeedItem(kListWeapons, 0, 1U, 1U);
+    AlwaysSortFixtureSeedItem(kListWeapons, 1, 2U, 3U);
+    AlwaysSortFixtureSeedMemberAbility(0, 0, 1U);
+    AlwaysSortFixtureSeedMemberAbility(0, 1, 2U);
+
+    // Pre-existing unsorted lists sort immediately when always_sort is enabled.
+    Configure(true, orders);
+    CHECK(AlwaysSortFixtureItemID(kListWeapons, 0) == 2U);
+    CHECK(AlwaysSortFixtureMemberAbility(0, 0) == 2U);
+
+    // Depleted/unsorted slots and live battle-member abilities re-sort on battle boundaries.
+    AlwaysSortFixtureSeedItem(kListWeapons, 0, 0U, 0U);
+    AlwaysSortFixtureSeedItem(kListWeapons, 1, 1U, 2U);
+    AlwaysSortFixtureSeedItem(kListWeapons, 2, 2U, 1U);
+    AlwaysSortFixtureSeedMemberAbility(0, 0, 1U);
+    AlwaysSortFixtureSeedMemberAbility(0, 1, 3U);
+    AlwaysSortFixtureSeedMemberAbility(0, 2, 2U);
+    AlwaysSortFixtureFireBattleEvent(0, 0);
+    CHECK(AlwaysSortFixtureItemID(kListWeapons, 0) == 2U);
+    CHECK(AlwaysSortFixtureItemID(kListWeapons, 1) == 1U);
+    CHECK(AlwaysSortFixtureMemberAbility(0, 0) == 2U);
+    CHECK(AlwaysSortFixtureMemberAbility(0, 1) == 3U);
+    CHECK(AlwaysSortFixtureMemberAbility(0, 2) == 1U);
+
+    AlwaysSortFixtureSeedItem(kListWeapons, 0, 1U, 1U);
+    AlwaysSortFixtureSeedItem(kListWeapons, 1, 2U, 1U);
+    AlwaysSortFixtureFireBattleEvent(1, 0);
+    CHECK(AlwaysSortFixtureItemID(kListWeapons, 0) == 2U);
+
+    AlwaysSortFixtureSeedItem(kListWeapons, 0, 1U, 1U);
+    AlwaysSortFixtureSeedItem(kListWeapons, 1, 2U, 1U);
+    AlwaysSortFixtureFireBattleEvent(2, 1);
+    CHECK(AlwaysSortFixtureItemID(kListWeapons, 0) == 2U);
+}
+
 } // namespace
 
 TEST_CASE("always_sort_test: retail off, weapons, items, skills, and persistence")
@@ -215,4 +257,5 @@ TEST_CASE("always_sort_test: retail off, weapons, items, skills, and persistence
     CheckItemsArmorsAccessories();
     CheckSkillsAndStock();
     CheckPersistenceRoundTrip();
+    CheckBattleAndImmediateApply();
 }
