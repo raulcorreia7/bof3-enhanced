@@ -1379,31 +1379,6 @@ std::string_view ChoiceConfigName(const SettingSpec& spec, int value) noexcept
     return spec.choices[static_cast<std::size_t>(idx)].config_name;
 }
 
-namespace
-{
-std::string FormatSettingDefault(const SettingSpec& spec)
-{
-    switch (spec.type)
-    {
-    case SettingType::Bool:
-        return spec.default_bool ? "true" : "false";
-    case SettingType::Choice:
-        return spec.config_as_int ? std::to_string(spec.default_int)
-                                  : std::format("\"{}\"", ChoiceConfigName(spec, spec.default_int));
-    case SettingType::IntRange:
-        return std::to_string(spec.default_int);
-    case SettingType::FloatRange:
-        return std::format("{:.1f}", spec.default_float);
-    case SettingType::String:
-    case SettingType::Path:
-        return std::format("\"{}\"", spec.default_string);
-    case SettingType::StringList:
-        return "[]";
-    }
-    return {};
-}
-}
-
 void DynamicChoicesRegistry::Register(std::string_view setting_id, DynamicChoicesProvider provider)
 {
     for (Slot& slot : m_providers)
@@ -1427,42 +1402,6 @@ std::vector<DynamicChoice> DynamicChoicesRegistry::Resolve(const SettingSpec& sp
         }
     }
     return {};
-}
-
-void AppendCanonicalSectionTOML(std::string& out, std::string_view section, bool& first_section)
-{
-    bool section_written = false;
-    for (const SettingSpec& spec : SettingsTable())
-    {
-        if (SettingConfigSection(spec) != section || spec.id == "qol.fast_story")
-        {
-            continue;
-        }
-        if (!section_written)
-        {
-            if (!first_section)
-            {
-                out += '\n';
-            }
-            first_section = false;
-            out += std::format("[{}]\n", section);
-            section_written = true;
-        }
-        out += std::format("{} = {}  # {}\n", SettingConfigKey(spec), FormatSettingDefault(spec),
-                           spec.help);
-    }
-}
-
-std::string FormatSettingsTOMLMarkdown()
-{
-    std::string out = "```toml\n";
-    bool first_section = true;
-    for (const std::string_view section : kCanonicalConfigSections)
-    {
-        AppendCanonicalSectionTOML(out, section, first_section);
-    }
-    out += "```";
-    return out;
 }
 
 namespace

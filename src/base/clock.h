@@ -125,7 +125,6 @@ struct VBlankAnchor
 };
 
 [[nodiscard]] bool ParseVBlankAnchor(std::string_view text, VBlankAnchor& out);
-[[nodiscard]] std::vector<VBlankAnchor> ParseAnchorList(std::string_view list);
 [[nodiscard]] std::optional<std::vector<VBlankAnchor>> ParseAnchorListStrict(std::string_view list);
 [[nodiscard]] std::string FormatAnchorPath(std::string_view pattern, const VBlankAnchor& anchor);
 

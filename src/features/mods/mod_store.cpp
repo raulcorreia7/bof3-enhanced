@@ -454,29 +454,6 @@ StoreCatalogResult ParseModCatalog(std::string_view toml_text, bool custom_sourc
     return result;
 }
 
-StoreCatalogResult FetchModCatalog(std::string_view url, bool custom_source,
-                                   const platform::net::ITransport* transport)
-{
-    const platform::net::ITransport& active =
-        transport != nullptr ? *transport : platform::net::DefaultTransport();
-    const std::string normalized = platform::net::NormalizeSourceUri(url);
-    const auto policy = custom_source ? platform::net::TransferPolicy::UserConfigured
-                                      : platform::net::TransferPolicy::ReleaseOnly;
-    if (!platform::net::IsAllowedTransferUri(normalized, policy))
-    {
-        return StoreCatalogResult{
-            .ok = false, .entries = {}, .error = "Catalog source URI is not allowed by policy"};
-    }
-    const auto response = active.Fetch(normalized, kMaxModCatalogBytes, policy);
-    if (!response.ok)
-    {
-        return StoreCatalogResult{.ok = false, .entries = {}, .error = response.error};
-    }
-    const std::string_view text(reinterpret_cast<const char*>(response.body.data()),
-                                response.body.size());
-    return ParseModCatalog(text, custom_source, normalized);
-}
-
 StoreActionResult InstallModFromBytes(const StorePackEntry& entry, std::span<const std::byte> data,
                                       const std::filesystem::path& mods_dir)
 {

@@ -114,7 +114,7 @@ bof3_suite_add(
     bof3_base_suite mod_dispatch_test DOCTEST SOURCES game/mod_dispatch_test.cpp "${PROJECT_SOURCE_DIR}/src/game/mod_dispatch.cpp" "${_hook_table}"
 )
 if(EMSCRIPTEN)
-    bof3_suite_add(bof3_base_suite wasm_smoke_test SOURCES wasm/wasm_smoke_test.cpp LIBS bof3_machine bof3_psx)
+    bof3_suite_add(bof3_base_suite wasm_smoke_test DOCTEST SOURCES wasm/wasm_smoke_test.cpp LIBS bof3_machine bof3_psx)
 endif()
 
 # Suite: psx (console, rewind, CPU video conformance, achievements probe)

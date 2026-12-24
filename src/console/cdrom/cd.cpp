@@ -1218,11 +1218,6 @@ bool CdDrive::IsDataLoading() const noexcept
     return IsReading() && (m_mode & CdlModeRT) == 0U;
 }
 
-bool IsCdDataLoading() noexcept
-{
-    return HasActiveConsole() && ActiveCd().IsDataLoading();
-}
-
 bool CaptureCdSnapshot(std::vector<std::uint8_t>& out)
 {
     CdDrive& drive = ActiveCd();

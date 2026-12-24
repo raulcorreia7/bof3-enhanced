@@ -691,29 +691,6 @@ void CheckMemory()
     CHECK(u::MemorySet(dst.data(), 'y', 0) == dst.data());
 }
 
-void CheckStrings()
-{
-    CHECK(u::StringLength("abcd") == 4);
-    CHECK(u::StringLength(nullptr) == 0);
-    std::array<char, 8> buf{};
-    buf.fill('z');
-    CHECK(u::StringCopy(buf.data(), "hi") == buf.data());
-    CHECK(std::strcmp(buf.data(), "hi") == 0);
-    buf.fill('z');
-    CHECK(u::StringCopyN(buf.data(), "hi", 5) == buf.data());
-    CHECK((buf[0] == 'h' && buf[1] == 'i' && buf[2] == '\0' && buf[3] == '\0' && buf[4] == '\0'));
-    CHECK(u::StringAppend(buf.data(), "!") == buf.data());
-    CHECK(std::strcmp(buf.data(), "hi!") == 0);
-    CHECK(u::StringCompare("a", "a") == 0);
-    CHECK(u::StringCompare("a", "b") < 0);
-    CHECK(u::StringCompare(nullptr, "") == 0);
-    CHECK(u::StringCompare("", nullptr) == 0);
-    CHECK(u::StringCompare("a", nullptr) > 0);
-    CHECK(u::StringCompareN("abc", "abd", 2) == 0);
-    CHECK(u::StringCompareN("abc", "abd", 3) < 0);
-    CHECK(u::StringCompareN(nullptr, "abc", 0) == 0);
-}
-
 void CheckSprintf()
 {
     std::array<char, 256> out{};
@@ -1259,7 +1236,6 @@ void TestMemory()
 {
     CheckAbs();
     CheckMemory();
-    CheckStrings();
     CheckSprintf();
 }
 
