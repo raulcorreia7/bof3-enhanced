@@ -362,8 +362,7 @@ validated replacements of disc entries.
 Desktop Enhanced enables `BOF3_PK4` by default. Selectable mods also need SDL. zlib, libzip 1.12.1,
 and Luau 0.750 are vendored in `third_party/`; the build downloads none of them.
 `-DFETCHCONTENT_SOURCE_DIR_LIBZIP=` and `-DFETCHCONTENT_SOURCE_DIR_LUAU=` build from another source
-tree. With `-DBOF3_LINK_POLICY=SYSTEM` (or the compatibility alias `-DBOF3_PREFER_SYSTEM_LIBS=ON`),
-the build can use a compatible installed libzip.
+tree. With `-DBOF3_LINK_POLICY=SYSTEM`, the build can use a compatible installed libzip.
 
 The archive tests generate temporary packs with Python and run without a disc or graphics device.
 For example, configure an archive-only test build as follows.

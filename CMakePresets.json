@@ -48,6 +48,18 @@
             "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "BOF3_LTO": "ON" }
         },
         {
+            "name": "linux-x64-steamdeck",
+            "displayName": "Linux x86_64 Steam Deck (Release, znver2)",
+            "inherits": "linux-x64-release",
+            "cacheVariables": { "CPU_ARCH": "steamdeck" }
+        },
+        {
+            "name": "linux-x64-native",
+            "displayName": "Linux x86_64 Local Native (Release, -march=native)",
+            "inherits": "linux-x64-release",
+            "cacheVariables": { "CPU_ARCH": "native" }
+        },
+        {
             "name": "linux-x64-asan",
             "displayName": "Linux x86_64 (ASan + UBSan)",
             "inherits": "linux-x64",
@@ -214,6 +226,8 @@
         { "name": "linux-dev", "configurePreset": "linux-dev" },
         { "name": "linux-x64", "configurePreset": "linux-x64" },
         { "name": "linux-x64-release", "configurePreset": "linux-x64-release" },
+        { "name": "linux-x64-steamdeck", "configurePreset": "linux-x64-steamdeck" },
+        { "name": "linux-x64-native", "configurePreset": "linux-x64-native" },
         { "name": "linux-x64-asan", "configurePreset": "linux-x64-asan" },
         { "name": "linux-x64-tsan", "configurePreset": "linux-x64-tsan" },
         { "name": "linux-x64-clang", "configurePreset": "linux-x64-clang" },
@@ -232,6 +246,8 @@
         { "name": "linux-dev", "inherits": "test-base", "configurePreset": "linux-dev" },
         { "name": "linux-x64", "inherits": "test-base", "configurePreset": "linux-x64" },
         { "name": "linux-x64-release", "inherits": "test-base", "configurePreset": "linux-x64-release" },
+        { "name": "linux-x64-steamdeck", "inherits": "test-base", "configurePreset": "linux-x64-steamdeck" },
+        { "name": "linux-x64-native", "inherits": "test-base", "configurePreset": "linux-x64-native" },
         { "name": "linux-x64-asan", "inherits": "test-base", "configurePreset": "linux-x64-asan", "environment": { "ASAN_OPTIONS": "halt_on_error=1:abort_on_error=1", "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1" } },
         { "name": "linux-x64-tsan", "inherits": "test-base", "configurePreset": "linux-x64-tsan", "environment": { "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1" } },
         { "name": "linux-x64-clang", "inherits": "test-base", "configurePreset": "linux-x64-clang" },
