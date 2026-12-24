@@ -84,6 +84,8 @@ jobs:
           persist-credentials: false
           submodules: false
           fetch-depth: 2
+      - name: Fetch port submodules
+        run: git submodule update --init --depth 1 third_party/psyz third_party/SDL third_party/bof3-decomp
       - if: runner.environment != 'self-hosted'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:

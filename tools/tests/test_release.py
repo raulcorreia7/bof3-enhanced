@@ -40,6 +40,9 @@ SDK_ABSENT = (
     os.getenv("TEST_WITHOUT_SDL_SDK") == "1"
     and not (REPO_ROOT / "third_party/SDL/LICENSE.txt").is_file()
 )
+SUBMODULES_ABSENT = (
+    DECOMP is None and not (REPO_ROOT / "third_party/bof3-decomp/LICENSE").is_file()
+) or (PSYZ is None and not (REPO_ROOT / "third_party/psyz/LICENSE").is_file())
 
 
 def png_dimensions(data: bytes) -> tuple[int, int]:
@@ -111,6 +114,7 @@ class ReleasePackagingTest(unittest.TestCase):
                 tree.update(data)
             self.assertEqual(tree.hexdigest(), row["tree_sha256"], name)
 
+    @unittest.skipIf(SUBMODULES_ABSENT, "bof3-decomp or psyz submodule is absent")
     def test_notice_for_build_without_sdl(self) -> None:
         text = notices.render_notices(REPO_ROOT, decomp=DECOMP, psyz=PSYZ, include_sdl=False)
         self.assertIn("PsyZ (third_party/psyz) [Upstream directory map]", text)
@@ -120,6 +124,7 @@ class ReleasePackagingTest(unittest.TestCase):
         self.assertNotIn("SDL3", text)
         self.assertNotIn("MoltenVK", text)
 
+    @unittest.skipIf(SUBMODULES_ABSENT, "bof3-decomp or psyz submodule is absent")
     def test_missing_or_empty_psyz_license_fails_generation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -144,7 +149,7 @@ class ReleasePackagingTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 notices.render_notices(root, include_sdl=False)
 
-    @unittest.skipIf(SDK_ABSENT, "SDL SDK is absent")
+    @unittest.skipIf(SDK_ABSENT or SUBMODULES_ABSENT, "SDL SDK or port submodules are absent")
     def test_notices_cover_bundled_deps(self) -> None:
         with_default = notices.render_notices(REPO_ROOT, decomp=DECOMP, psyz=PSYZ, sdl=SDL)
         for dep in (
@@ -168,13 +173,14 @@ class ReleasePackagingTest(unittest.TestCase):
             self.assertIn(dep, with_default)
         self.assertNotIn("Dear ImGui", with_default)
 
-    @unittest.skipIf(SDK_ABSENT, "SDL SDK is absent")
+    @unittest.skipIf(SDK_ABSENT or SUBMODULES_ABSENT, "SDL SDK or port submodules are absent")
     def test_repo_notice_matches_generator(self) -> None:
         self.assertEqual(
             (REPO_ROOT / "NOTICE").read_text(encoding="utf-8"),
             notices.render_notices(REPO_ROOT, decomp=DECOMP, psyz=PSYZ, sdl=SDL),
         )
 
+    @unittest.skipIf(SUBMODULES_ABSENT, "bof3-decomp or psyz submodule is absent")
     def test_separate_engine_and_game_notices(self) -> None:
         engine_text = notices.render_notices(
             REPO_ROOT, decomp=DECOMP, psyz=PSYZ, include_sdl=False, scope="engine"
@@ -189,6 +195,7 @@ class ReleasePackagingTest(unittest.TestCase):
         self.assertIn("Breath of Fire III Decompilation", game_text)
         self.assertNotIn("PsyZ", game_text)
 
+    @unittest.skipIf(SUBMODULES_ABSENT, "bof3-decomp or psyz submodule is absent")
     def test_package_script_checks_engine_and_game_notices(self) -> None:
         package_sh = REPO_ROOT / "tools/package.sh"
         with tempfile.TemporaryDirectory() as tmp:

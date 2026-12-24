@@ -3,9 +3,14 @@
 #include "base/fs.h"
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_loadso.h>
+#include <SDL3/SDL_log.h>
+#ifdef ENHANCED_ANDROID_APP
+  #include <SDL3/SDL_messagebox.h>
+#endif
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #if defined(__ANDROID__)
   #include <dlfcn.h>
 #endif
@@ -80,6 +85,19 @@ void CloseSharedLibrary(void* handle) noexcept
     {
         SDL_UnloadObject(static_cast<SDL_SharedObject*>(handle));
     }
+}
+
+void ReportStartupError(std::string_view title, std::string_view message)
+{
+    const std::string title_str(title);
+    const std::string message_str(message);
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "bof3-enhanced: %s", message_str.c_str());
+#ifdef ENHANCED_ANDROID_APP
+    (void)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title_str.c_str(), message_str.c_str(),
+                                   nullptr);
+#else
+    (void)title_str;
+#endif
 }
 
 }

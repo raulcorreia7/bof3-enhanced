@@ -25,10 +25,6 @@
   #include "platform/window/shared_library.h"
   #include "runtime/game_module_loader.h"
   #include "runtime/machine.h"
-  #include <SDL3/SDL_log.h>
-  #ifdef ENHANCED_ANDROID_APP
-    #include <SDL3/SDL_messagebox.h>
-  #endif
 
   #include <cstdio>
   #include <filesystem>
@@ -104,10 +100,7 @@ bool ExtractGameModuleArg(int argc, char** argv, std::filesystem::path& out_path
 void ReportSharedModuleStartupError(const std::string& message)
 {
     std::fprintf(stderr, "bof3-enhanced: %s\n", message.c_str());
-    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "bof3-enhanced: %s", message.c_str());
-  #ifdef ENHANCED_ANDROID_APP
-    (void)SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "BoF3 Enhanced", message.c_str(), nullptr);
-  #endif
+    platform::ReportStartupError("BoF3 Enhanced", message);
 }
 
 int RunSharedGameModule(int argc, char** argv)
