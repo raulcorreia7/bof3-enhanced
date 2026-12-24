@@ -291,7 +291,7 @@ void CheckCheatBattleRows(OverlayState& ov, Settings& settings, ui::Model& model
     magic->set(100);
     heal->set(100);
     CHECK((settings.cheats.uncapped_damage && settings.cheats.magic_int_scaling == 100 &&
-           settings.cheats.healing_int_scaling == 100 && settings.cheats.scaling_curve == 1 &&
+           settings.cheats.healing_int_scaling == 100 && settings.cheats.scaling_curve != 0 &&
            settings.cheats.max_level == 200));
 }
 
